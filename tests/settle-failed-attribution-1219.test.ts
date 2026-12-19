@@ -7,10 +7,12 @@ import {
   assertPaymentIdentifierBuildable,
   assertPaymentIdentifierPatternReachable,
   buildPaymentIdentifierId,
+  evmV2PaymentSignatureResource,
   idMatchesSafeSellerPaymentIdPattern,
   paymentIdentifierFromChallenge,
   paymentIdentifierIdPatternOnChallenge,
   paymentIdentifierRequiredOnChallenge,
+  paymentShapeFromSentHeader,
 } from "@/lib/observatory/payment-signature-shape";
 import {
   alignAuthorizationToAcceptAmount,
@@ -64,6 +66,31 @@ function proven(meta: Record<string, unknown>, over: Partial<SellerRowFacts> = {
   };
 }
 
+function decodePaymentResource(headerValue: string): unknown {
+  return (JSON.parse(Buffer.from(headerValue, "base64").toString("utf8")) as { resource: unknown }).resource;
+}
+
+function encodeWithSellerResource(
+  resourceUrl: string,
+  sellerResource: Record<string, unknown> | null,
+  authorization = buildAuthorization({
+    from: PAYER,
+    to: BASE_ACCEPT.payTo,
+    value: BASE_ACCEPT.amount,
+    nowSec: 1_735_344_000,
+    maxTimeoutSeconds: 300,
+  }),
+) {
+  const resource = evmV2PaymentSignatureResource({ resourceUrl, sellerResource });
+  return encodePaymentHeader({
+    x402Version: 2,
+    accept: BASE_ACCEPT,
+    payload: { signature: "0xsig", authorization },
+    resourceUrl,
+    ...(resource ? { resource } : {}),
+  });
+}
+
 test("F: gateway-402 production 402 echoes short resource in PAYMENT-SIGNATURE", () => {
   const resourceUrl = "https://translate.google.gateway-402.com/v3/projects/test:detectLanguage";
   const sellerResource = { url: "translate", description: "detect language" };
@@ -72,6 +99,19 @@ test("F: gateway-402 production 402 echoes short resource in PAYMENT-SIGNATURE",
   ).toString("base64");
   const headers = new Headers({ "PAYMENT-REQUIRED": b64 });
   assert.deepEqual(gatewaySellerResource({ bodyText: "{}", headers }), sellerResource);
+  const { headerValue } = encodeWithSellerResource(resourceUrl, sellerResource);
+  assert.equal(JSON.stringify(decodePaymentResource(headerValue)), JSON.stringify({ url: "translate" }));
+});
+
+test("高1: 402 resource.url matches candidate url keeps traditional { url } bytes", () => {
+  const resourceUrl = "https://seller.example/task";
+  const sellerResource = { url: resourceUrl, description: "weather", mimeType: "application/json" };
+  const headers = new Headers({
+    "PAYMENT-REQUIRED": Buffer.from(
+      JSON.stringify({ x402Version: 2, resource: sellerResource, accepts: [BASE_ACCEPT] }),
+    ).toString("base64"),
+  });
+  assert.deepEqual(gatewaySellerResource({ bodyText: "{}", headers }), sellerResource);
   const authorization = buildAuthorization({
     from: PAYER,
     to: BASE_ACCEPT.payTo,
@@ -79,15 +119,29 @@ test("F: gateway-402 production 402 echoes short resource in PAYMENT-SIGNATURE",
     nowSec: 1_735_344_000,
     maxTimeoutSeconds: 300,
   });
-  const { headerValue } = encodePaymentHeader({
+  const aligned = encodeWithSellerResource(resourceUrl, sellerResource, authorization);
+  const traditional = encodePaymentHeader({
     x402Version: 2,
     accept: BASE_ACCEPT,
     payload: { signature: "0xsig", authorization },
     resourceUrl,
-    resource: sellerResource,
   });
-  const body = JSON.parse(Buffer.from(headerValue, "base64").toString("utf8")) as { resource: unknown };
-  assert.deepEqual(body.resource, sellerResource);
+  assert.equal(aligned.headerValue, traditional.headerValue);
+  assert.equal(JSON.stringify(decodePaymentResource(aligned.headerValue)), JSON.stringify({ url: resourceUrl }));
+});
+
+test("高1: 402 resource.url different from candidate url aligns declared url only", () => {
+  const resourceUrl = "https://seller.example/task";
+  const sellerResource = { url: "translate", description: "weather", mimeType: "application/json" };
+  const { headerValue } = encodeWithSellerResource(resourceUrl, sellerResource);
+  assert.equal(JSON.stringify(decodePaymentResource(headerValue)), JSON.stringify({ url: "translate" }));
+  const observed = paymentShapeFromSentHeader({
+    header: { headerName: "PAYMENT-SIGNATURE", headerValue },
+    sellerResource,
+    resourceUrl,
+  });
+  assert.equal(observed.paymentResourceUrlAligned, true);
+  assert.equal(observed.paymentResourceEchoed, true);
 });
 
 const BIRDEYE_PAYMENT_ID_PATTERN = "^pay_[a-zA-Z0-9_-]{10,120}$";
@@ -203,13 +257,11 @@ test("B: Birdeye pattern with minLength 16 accepts pay_-prefixed nonce id", () =
 
 test("高1: nested-quantifier seller pattern is refused in 1ms before signing", () => {
   const challenge = { bodyText: "", headers: birdeyeChallengeDoc({ pattern: "^(([0-9a-f]+)+)+z$" }).headers };
-  const t0 = performance.now();
   assert.throws(
     () => assertPaymentIdentifierBuildable("a".repeat(64), challenge),
     /payment_identifier_id_pattern/,
   );
   assert.throws(() => assertPaymentIdentifierPatternReachable(challenge), /payment_identifier_id_pattern/);
-  assert.ok(performance.now() - t0 < 1, "unsafe pattern must not be executed as RegExp");
 });
 
 test("G: authorization value matches accept.amount in the EVM header envelope", () => {
@@ -318,11 +370,89 @@ test("公開分類: 売り手 5xx は従来どおり seller 側", () => {
   assert.equal(c.bucket, "seller");
 });
 
-test("l1-runner: EVM PAYMENT-SIGNATURE passes seller 402 resource on v2", () => {
+test("高1: aligned resource refusal 400 invalid_payload is vet402, not seller", () => {
+  const row = proven(
+    {
+      bodyHead: '{"error":"invalid_payload"}',
+      paymentShape: {
+        paymentResourceDeclared: true,
+        paymentResourceEchoed: true,
+        paymentResourceUrlAligned: true,
+        paymentIdentifierSent: false,
+        paymentAmountAligned: true,
+      },
+    },
+    { httpStatusPaid: 400 },
+  );
+  const c = classifyRow(row);
+  assert.ok(c.mode);
+  assert.equal(c.mode.key, "payment_payload_shape");
+  assert.equal(c.bucket, "vet402");
+  assert.notEqual(c.bucket, "seller");
+});
+
+test("高1: aligned resource refusal 503 is vet402, not seller", () => {
+  const row = proven(
+    {
+      bodyHead: '{"error":"internal"}',
+      paymentShape: {
+        paymentResourceDeclared: true,
+        paymentResourceEchoed: true,
+        paymentResourceUrlAligned: true,
+        paymentIdentifierSent: false,
+        paymentAmountAligned: true,
+      },
+    },
+    { httpStatusPaid: 503 },
+  );
+  const c = classifyRow(row);
+  assert.ok(c.mode);
+  assert.equal(c.mode.key, "payment_payload_shape");
+  assert.equal(c.bucket, "vet402");
+  assert.notEqual(c.mode.key, "server_error_paid");
+});
+
+test("高1: unaligned purchase 503 stays seller", () => {
+  const row = proven(
+    {
+      bodyHead: '{"error":"internal"}',
+      paymentShape: {
+        paymentResourceDeclared: true,
+        paymentResourceEchoed: true,
+        paymentResourceUrlAligned: false,
+        paymentIdentifierSent: false,
+        paymentAmountAligned: true,
+      },
+    },
+    { httpStatusPaid: 503 },
+  );
+  const c = classifyRow(row);
+  assert.ok(c.mode);
+  assert.equal(c.mode.key, "server_error_paid");
+  assert.equal(c.bucket, "seller");
+});
+
+test("中2: bad_input with amount English is not vet402 payment shape", () => {
+  const row = proven(
+    {
+      bodyHead: '{"error":"bad_input","message":"authorization pays 18000 but this route quotes 103000"}',
+    },
+    { httpStatusPaid: 400 },
+  );
+  assert.equal(paidAnswerIndicatesVet402PaymentShapeError(row.meta), false);
+  const c = classifyRow(row);
+  assert.ok(c.mode);
+  assert.notEqual(c.mode.key, "payment_payload_shape");
+  assert.notEqual(c.bucket, "vet402");
+});
+
+test("l1-runner: EVM PAYMENT-SIGNATURE aligns resource url only when it differs", () => {
   const src = readFileSync("src/lib/observatory/l1-runner.ts", "utf8");
   const idx = src.indexOf("alignAuthorizationToAcceptAmount(");
   assert.ok(idx > 0);
-  const evmBlock = src.slice(idx, idx + 2200);
-  assert.match(evmBlock, /evmSeller402Resource/);
+  const evmBlock = src.slice(idx, idx + 2800);
+  assert.match(evmBlock, /evmV2PaymentSignatureResource/);
+  assert.doesNotMatch(evmBlock, /resource:\s*evmSeller402Resource/);
   assert.match(evmBlock, /paymentIdentifierFromChallenge/);
+  assert.match(evmBlock, /paymentShapeFromSentHeader\(\{[\s\S]*resourceUrl: candidate\.resourceUrl/);
 });

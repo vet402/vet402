@@ -33,6 +33,14 @@ function paymentResourceDeclaredOnRow(meta: unknown): boolean {
   return paymentShapeOnRow(meta)?.paymentResourceDeclared === true;
 }
 
+export function paymentResourceUrlAlignedOnRow(meta: unknown): boolean {
+  return paymentShapeOnRow(meta)?.paymentResourceUrlAligned === true;
+}
+
+function amountEnglishFallbackAllowed(err: string | null): boolean {
+  return err === null || err === "" || err === "verification_failed";
+}
+
 /** True when the 402 asked for an identifier or resource copy that the recorded header facts do not show. */
 export function paymentEnvelopeFactsIncomplete(meta: unknown): boolean {
   if (paymentIdentifierRequiredOnRow(meta) && !paymentIdentifierSentOnRow(meta)) return true;
@@ -71,8 +79,10 @@ export function paidAnswerIndicatesVet402PaymentShapeError(meta: unknown): boole
   if (reason === "amount-below-price" || reason === "insufficient_authorized_amount") {
     return !paymentAmountAlignedOnRow(meta);
   }
-  if (/authorization value too low/i.test(amountText)) return !paymentAmountAlignedOnRow(meta);
-  if (/authorization pays \d+ but this route quotes \d+/i.test(amountText)) {
+  if (amountEnglishFallbackAllowed(err) && /authorization value too low/i.test(amountText)) {
+    return !paymentAmountAlignedOnRow(meta);
+  }
+  if (amountEnglishFallbackAllowed(err) && /authorization pays \d+ but this route quotes \d+/i.test(amountText)) {
     return !paymentAmountAlignedOnRow(meta);
   }
   return false;

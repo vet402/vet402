@@ -1085,7 +1085,8 @@ export function encodePaymentHeader(input: {
     | { transaction: string };
   resourceUrl: string;
   /**
-   * v2 only. The seller's 402 `resource`, copied as is (arc-gateway.ts gatewaySellerResource).
+   * v2 only. Optional resource object for PAYMENT-SIGNATURE. EVM exact passes this only
+   * when the 402 resource.url differs from resourceUrl, and then only `{ url }`.
    * Left out, the header keeps `{ url: resourceUrl }`.
    */
   resource?: Record<string, unknown>;

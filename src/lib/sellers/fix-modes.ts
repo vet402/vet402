@@ -79,6 +79,7 @@ import { GATEWAY_NOT_CHARGED_EXPIRED } from "@/lib/observatory/arc-gateway-words
 import {
   paidAnswerIndicatesVet402PaymentShapeError,
   paymentEnvelopeFactsIncomplete,
+  paymentResourceUrlAlignedOnRow,
 } from "@/lib/sellers/payment-shape-classification";
 
 /** not_bought = vet402 が署名しなかった行（L1 の結果ではない・2026-09-29）。 */
@@ -925,6 +926,14 @@ function modeKeyOf(r: SellerRowFacts, held: HeldReason | null): string {
   if (isQueryNotSent(r)) return "query_not_sent";
   if (VET402_LIMIT_STATUSES.has(r.status)) return "vet402_limit";
   if (VET402_ERROR_STATUSES.has(r.status)) return "vet402_error";
+  if (
+    ev.signed &&
+    paymentResourceUrlAlignedOnRow(r.meta) &&
+    r.httpStatusPaid !== null &&
+    r.httpStatusPaid >= 400
+  ) {
+    return "payment_payload_shape";
+  }
   if (
     ev.signed &&
     !(r.httpStatusPaid !== null && r.httpStatusPaid >= 500) &&

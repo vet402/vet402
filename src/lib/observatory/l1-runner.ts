@@ -209,6 +209,7 @@ import {
 } from "./arc-gateway";
 import {
   assertPaymentIdentifierBuildable,
+  evmV2PaymentSignatureResource,
   paymentIdentifierFromChallenge,
   paymentIdentifierRequiredOnChallenge,
   paymentShapeFromSentHeader,
@@ -6075,10 +6076,17 @@ async function purchaseOne(input: {
         assertPaymentIdentifierBuildable(authorization.nonce.replace(/^0x/i, ""), challengeForPaymentHeader);
       }
       const { signature } = await signX402Payment({ account: signAccount, accept, authorization });
+      const evmAlignedResource =
+        challenge.x402Version === 2
+          ? evmV2PaymentSignatureResource({
+              resourceUrl: candidate.resourceUrl,
+              sellerResource: evmSeller402Resource,
+            })
+          : undefined;
       const evmHeaderExtras =
         challenge.x402Version === 2
           ? {
-              ...(evmSeller402Resource ? { resource: evmSeller402Resource } : {}),
+              ...(evmAlignedResource ? { resource: evmAlignedResource } : {}),
               ...(evmNeedsPaymentIdentifier
                 ? {
                     extensions: paymentIdentifierFromChallenge(
@@ -6097,10 +6105,14 @@ async function purchaseOne(input: {
         ...evmHeaderExtras,
       });
       if (challenge.x402Version === 2) {
-        const observed = paymentShapeFromSentHeader({ header, sellerResource: evmSeller402Resource });
+        const observed = paymentShapeFromSentHeader({
+          header,
+          sellerResource: evmSeller402Resource,
+          resourceUrl: candidate.resourceUrl,
+        });
         evmPaymentShapeMeta = {
           paymentIdentifierRequired: evmNeedsPaymentIdentifier,
-          paymentResourceDeclared: evmSeller402Resource !== null,
+          paymentResourceDeclared: typeof evmSeller402Resource?.url === "string",
           ...observed,
         };
       }

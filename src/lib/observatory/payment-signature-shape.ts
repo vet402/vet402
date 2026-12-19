@@ -274,7 +274,27 @@ export type PaymentShapeFromHeader = {
   paymentIdentifierSent: boolean;
   paymentResourceEchoed: boolean;
   paymentAmountAligned: boolean;
+  paymentResourceUrlAligned: boolean;
 };
+
+function resourceUrlOf(value: unknown): string | null {
+  const rec = asRecord(value);
+  return rec && typeof rec.url === "string" ? rec.url : null;
+}
+
+/**
+ * v2 EVM PAYMENT-SIGNATURE resource. Keep the traditional `{ url: resourceUrl }`
+ * unless the 402 resource.url differs from the url vet402 would send. Then send
+ * only `{ url: declaredUrl }`. Extra 402 fields stay off the header.
+ */
+export function evmV2PaymentSignatureResource(input: {
+  resourceUrl: string;
+  sellerResource: Record<string, unknown> | null;
+}): { url: string } | undefined {
+  const declaredUrl = resourceUrlOf(input.sellerResource);
+  if (declaredUrl !== null && declaredUrl !== input.resourceUrl) return { url: declaredUrl };
+  return undefined;
+}
 
 function decodeSentPaymentHeader(header: { headerName: string; headerValue: string }): Record<string, unknown> | null {
   const value = header.headerValue;
@@ -285,14 +305,6 @@ function decodeSentPaymentHeader(header: { headerName: string; headerValue: stri
   } catch {
     return null;
   }
-}
-
-function stableJson(value: unknown): string {
-  if (value === null || typeof value !== "object") return JSON.stringify(value);
-  if (Array.isArray(value)) return `[${value.map((item) => stableJson(item)).join(",")}]`;
-  const rec = value as Record<string, unknown>;
-  const keys = Object.keys(rec).sort();
-  return `{${keys.map((key) => `${JSON.stringify(key)}:${stableJson(rec[key])}`).join(",")}}`;
 }
 
 function identifierIdOnHeader(decoded: Record<string, unknown>): boolean {
@@ -309,14 +321,24 @@ function identifierIdOnHeader(decoded: Record<string, unknown>): boolean {
 export function paymentShapeFromSentHeader(input: {
   header: { headerName: string; headerValue: string };
   sellerResource: Record<string, unknown> | null;
+  resourceUrl?: string;
 }): PaymentShapeFromHeader {
   const decoded = decodeSentPaymentHeader(input.header);
   if (!decoded) {
-    return { paymentIdentifierSent: false, paymentResourceEchoed: false, paymentAmountAligned: false };
+    return {
+      paymentIdentifierSent: false,
+      paymentResourceEchoed: false,
+      paymentAmountAligned: false,
+      paymentResourceUrlAligned: false,
+    };
   }
   const paymentIdentifierSent = identifierIdOnHeader(decoded);
+  const sentUrl = resourceUrlOf(decoded.resource);
+  const declaredUrl = resourceUrlOf(input.sellerResource);
   const paymentResourceEchoed =
-    input.sellerResource !== null && stableJson(decoded.resource) === stableJson(input.sellerResource);
+    input.sellerResource !== null && sentUrl !== null && declaredUrl !== null && sentUrl === declaredUrl;
+  const paymentResourceUrlAligned =
+    typeof input.resourceUrl === "string" && sentUrl !== null && sentUrl !== input.resourceUrl;
   const payload = asRecord(decoded.payload);
   const authorization = asRecord(payload?.authorization);
   const accepted = asRecord(decoded.accepted);
@@ -324,5 +346,5 @@ export function paymentShapeFromSentHeader(input: {
     typeof authorization?.value === "string" &&
     typeof accepted?.amount === "string" &&
     authorization.value === accepted.amount;
-  return { paymentIdentifierSent, paymentResourceEchoed, paymentAmountAligned };
+  return { paymentIdentifierSent, paymentResourceEchoed, paymentAmountAligned, paymentResourceUrlAligned };
 }
