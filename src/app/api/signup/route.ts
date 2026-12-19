@@ -3,6 +3,7 @@ import { validateDashboardOrigin } from "@/lib/dashboard/csrf";
 import { setDashboardSessionCookie } from "@/lib/dashboard/auth";
 import { getClientIp } from "@/lib/api/ip-rate-limit";
 import { inviteRequired, runSignup } from "@/lib/dashboard/signup-core";
+import { allowedSiteOrigin } from "@/lib/site-url";
 import { exportDisallowedMethodHandlers, headFromGet } from "@/lib/api/method-not-allowed";
 
 // JSON signup endpoint for the JS fetch path. The core (rate limit, schema,
@@ -17,7 +18,7 @@ export async function POST(request: NextRequest) {
 
   const ip = getClientIp(request);
   const body = await request.json().catch(() => null);
-  const result = await runSignup(body, ip);
+  const result = await runSignup(body, ip, { siteUrl: allowedSiteOrigin(request.nextUrl.origin) });
 
   if (!result.ok) {
     const payload: Record<string, unknown> = { error: result.error };
