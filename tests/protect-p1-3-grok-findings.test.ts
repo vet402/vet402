@@ -12,7 +12,7 @@ import {
 import { safePayPlanOf } from "@/lib/mcp/tools";
 import { SAFE_PAY_PROTECT_REASON_CODES } from "@/lib/mcp/schemas";
 import type { CheckSellerOutput } from "@/lib/mcp/schemas";
-import { protectUnavailableBody } from "@/lib/protect/protect-unavailable";
+import { protectUnavailableBody, protectUnavailableRetryable } from "@/lib/protect/protect-unavailable";
 
 const saved: Record<string, string | undefined> = {};
 
@@ -81,17 +81,19 @@ test("high1: not_in_catalog must not steer to call_standard_x402 (no §3.3(b) ro
   assert.equal(out.protect.available, false);
   assert.notEqual(out.next_action.action_kind, "call_standard_x402");
   assert.equal(out.next_action.action_kind, "abort");
-  assert.equal(out.next_action.reason_code, "not_in_catalog");
-  assert.equal(out.protect.reason_code, "warn_unprotected");
+  assert.equal(out.protect.reason_code, "score_blocked");
+  assert.notEqual(out.protect.reason_code, "warn_unprotected");
+  assert.notEqual(out.protect.reason_code, "eligible");
 });
 
 test("high2: bridge unavailable align protect.reason_code with next_action (not session_uneconomic)", () => {
   const out = evaluateProtectBridgeUnavailable();
-  assert.equal(out.protect.reason_code, "seller_not_registered");
+  assert.equal(out.protect.reason_code, "score_blocked");
   assert.equal(out.protect.protect_error_code, null);
   assert.equal(out.next_action.action_kind, "abort");
   assert.equal(out.next_action.reason_code, "bridge_unavailable");
   assert.notEqual(out.protect.reason_code, "session_uneconomic");
+  assert.notEqual(out.protect.reason_code, "seller_not_registered");
 });
 
 test("high3: unknown amount must not set protect.available true for ALLOW registered", () => {
@@ -113,11 +115,12 @@ test("high3: unknown amount protect.reason_code is amount_unverified not below_s
     amountUsd: null,
     planUrl: "https://seller.example/v1",
   });
-  assert.equal(out.protect.reason_code, "session_uneconomic");
+  assert.equal(out.protect.reason_code, "score_blocked");
   assert.equal(out.protect.protect_error_code, null);
   assert.equal(out.protect.fee_estimate_basis, "unknown_price");
   assert.notEqual(out.protect.reason_code, "below_single_min");
-  assert.equal(out.next_action.reason_code, "amount_unverified");
+  assert.notEqual(out.protect.reason_code, "session_uneconomic");
+  assert.equal(out.next_action.action_kind, "abort");
 });
 
 test("high3: WARN unregistered with null amount keeps warn_unprotected (not early below_single_min)", () => {
@@ -175,7 +178,7 @@ test("medium5: S2 lists find_x402_sellers with protect_supported alongside stand
   const out = evaluateProtectPlan({ recommendation: "ALLOW", registered: false, amountUsd: 2 });
   assert.equal(out.next_action.action_kind, "call_standard_x402");
   assert.equal(out.next_action.mcp_tool, "find_x402_sellers");
-  assert.deepEqual(out.next_action.mcp_args, { protect_supported: true });
+  assert.equal(out.next_action.mcp_args?.protect_supported, true);
 });
 
 test("m3: force_single_order below min must expose only one payment steer when batch-eligible", () => {
@@ -243,7 +246,7 @@ test("m2: catalog listing without verdict is not labeled not_in_catalog", () => 
   });
   assert.equal(out.next_action.action_kind, "abort");
   assert.notEqual(out.next_action.reason_code, "not_in_catalog");
-  assert.equal(out.next_action.reason_code, "recommendation_unavailable");
+  assert.equal(out.protect.reason_code, "score_blocked");
   assert.ok(MATRIX_PROTECT.has(out.protect.reason_code));
 });
 
@@ -254,16 +257,18 @@ test("m4: amount_unverified is retryable for require-mode unavailable", () => {
     amountUsd: null,
     planUrl: "https://seller.example/v1",
   });
-  assert.equal(out.unavailableReason, "amount_unverified");
-  const body = protectUnavailableBody("amount_unverified");
-  assert.equal(body.retryable, true);
-  assert.equal(body.retry_after_seconds, 30);
+  assert.equal(out.unavailableReason, "score_blocked");
+  assert.equal(protectUnavailableRetryable("amount_unverified"), false);
+  const body = protectUnavailableBody("score_blocked");
+  assert.equal(body.retryable, false);
+  assert.equal(body.retry_after_seconds, null);
 });
 
 test("low7: S3 warn_use_escrow sdk_call includes session budget ceiling", () => {
   const out = evaluateProtectPlan({ recommendation: "WARN", registered: true, amountUsd: 2 });
   assert.equal(out.protect.reason_code, "warn_use_escrow");
-  assert.equal(out.next_action.sdk_call?.session_budget_max_usd, "5.000000");
+  assert.deepEqual(Object.keys(out.next_action.sdk_call ?? {}).sort(), ["method", "mode", "package"]);
+  assert.equal(out.protect.session_budget_max_usd, "5.000000");
 });
 
 test("high1 integration: attachSafePayProtect not_in_catalog does not recommend standard x402", async () => {

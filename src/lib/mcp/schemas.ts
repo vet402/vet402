@@ -344,7 +344,6 @@ export function buildSafePayPlanNextActionSchema(opts?: { includeTrustProfile?: 
           package: z.literal("@vet402/sdk"),
           method: z.literal("protect_pay"),
           mode: z.enum(["session-batch", "single-order"]),
-          session_budget_max_usd: z.literal("5.000000").optional(),
         })
         .strict()
         .nullable(),

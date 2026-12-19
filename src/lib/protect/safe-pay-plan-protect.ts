@@ -53,7 +53,6 @@ export type SafePayNextAction = {
     package: "@vet402/sdk";
     method: "protect_pay";
     mode: "session-batch" | "single-order";
-    session_budget_max_usd?: "5.000000";
   } | null;
   protect_recommended: boolean;
   reason_code: string;
@@ -200,7 +199,6 @@ type NextForOpts = {
   mcp_args?: Record<string, unknown> | null;
   /** Secondary protect_pay hint (e.g. session-batch when single-order forced below min). */
   sdk_call?: SafePayNextAction["sdk_call"];
-  session_budget_max_usd?: "5.000000";
 };
 
 function nextFor(
@@ -216,7 +214,6 @@ function nextFor(
           package: "@vet402/sdk" as const,
           method: "protect_pay" as const,
           mode,
-          ...(opts?.session_budget_max_usd ? { session_budget_max_usd: opts.session_budget_max_usd } : {}),
         }
       : null;
   return {
@@ -229,7 +226,32 @@ function nextFor(
   };
 }
 
-const FIND_PROTECT_REGISTERED_ARGS = { protect_supported: true } as const;
+function findRegisteredSellerArgs(planUrl: string | undefined): Record<string, unknown> {
+  const args: Record<string, unknown> = { protect_supported: true };
+  if (!planUrl) return args;
+  try {
+    const host = new URL(planUrl).hostname.toLowerCase();
+    if (host.length >= 3 && host.length <= 80) args.query = host;
+  } catch {
+    return args;
+  }
+  return args;
+}
+
+/** Fail-closed: no §3.3(b) pay row. score_blocked is the only §3.3(e) code whose matrix steer is abort. */
+function failClosedAbort(): ProtectPlanEval {
+  return {
+    protect: baseProtectFields({
+      available: false,
+      mode: null,
+      reason_code: "score_blocked",
+      protect_error_code: null,
+      ...unknownFeeFields(),
+    }),
+    next_action: nextFor("abort", "score_blocked", false, null),
+    unavailableReason: "score_blocked",
+  };
+}
 
 /** Six-state matrix (spec P1-3 §3.3(b)). Pure; used by MCP and REST eligibility. */
 export function evaluateProtectPlan(input: ProtectPlanEvalInput): ProtectPlanEval {
@@ -250,31 +272,11 @@ export function evaluateProtectPlan(input: ProtectPlanEvalInput): ProtectPlanEva
   }
 
   if (input.notInCatalog) {
-    return {
-      protect: baseProtectFields({
-        available: false,
-        mode: null,
-        reason_code: "warn_unprotected",
-        protect_error_code: null,
-        ...unknownFeeFields(),
-      }),
-      next_action: nextFor("abort", "not_in_catalog", false, null),
-      unavailableReason: "not_in_catalog",
-    };
+    return failClosedAbort();
   }
 
   if (input.recommendation === null) {
-    return {
-      protect: baseProtectFields({
-        available: false,
-        mode: null,
-        reason_code: "warn_unprotected",
-        protect_error_code: null,
-        ...unknownFeeFields(),
-      }),
-      next_action: nextFor("abort", "recommendation_unavailable", false, null),
-      unavailableReason: "recommendation_unavailable",
-    };
+    return failClosedAbort();
   }
 
   if (input.amountUsd === null) {
@@ -289,7 +291,7 @@ export function evaluateProtectPlan(input: ProtectPlanEvalInput): ProtectPlanEva
         }),
         next_action: nextFor("select_alternative", "warn_unprotected", false, null, {
           mcp_tool: "find_x402_sellers",
-          mcp_args: { ...FIND_PROTECT_REGISTERED_ARGS },
+          mcp_args: findRegisteredSellerArgs(input.planUrl),
         }),
         unavailableReason: "warn_unprotected",
       };
@@ -305,25 +307,12 @@ export function evaluateProtectPlan(input: ProtectPlanEvalInput): ProtectPlanEva
         }),
         next_action: nextFor("call_standard_x402", "seller_not_registered", false, null, {
           mcp_tool: "find_x402_sellers",
-          mcp_args: { ...FIND_PROTECT_REGISTERED_ARGS },
+          mcp_args: findRegisteredSellerArgs(input.planUrl),
         }),
         unavailableReason: "seller_not_registered",
       };
     }
-    return {
-      protect: baseProtectFields({
-        available: false,
-        mode: null,
-        reason_code: "session_uneconomic",
-        protect_error_code: null,
-        ...unknownFeeFields(),
-      }),
-      next_action: nextFor("call_mcp_tool", "amount_unverified", false, null, {
-        mcp_tool: "check_x402_seller",
-        mcp_args: input.planUrl ? { url: input.planUrl } : null,
-      }),
-      unavailableReason: "amount_unverified",
-    };
+    return failClosedAbort();
   }
 
   const feesUnknown = false;
@@ -396,7 +385,7 @@ export function evaluateProtectPlan(input: ProtectPlanEvalInput): ProtectPlanEva
       }),
       next_action: nextFor("call_standard_x402", "seller_not_registered", false, null, {
         mcp_tool: "find_x402_sellers",
-        mcp_args: { ...FIND_PROTECT_REGISTERED_ARGS },
+        mcp_args: findRegisteredSellerArgs(input.planUrl),
       }),
       unavailableReason: "seller_not_registered",
     };
@@ -413,7 +402,7 @@ export function evaluateProtectPlan(input: ProtectPlanEvalInput): ProtectPlanEva
       }),
       next_action: nextFor("select_alternative", "warn_unprotected", false, null, {
         mcp_tool: "find_x402_sellers",
-        mcp_args: { ...FIND_PROTECT_REGISTERED_ARGS },
+        mcp_args: findRegisteredSellerArgs(input.planUrl),
       }),
       unavailableReason: "warn_unprotected",
     };
@@ -442,24 +431,12 @@ export function evaluateProtectPlan(input: ProtectPlanEvalInput): ProtectPlanEva
         protect_error_code: null,
         ...feePart,
       }),
-      next_action: nextFor("call_sdk_protect_pay", "warn_use_escrow", true, mode, {
-        session_budget_max_usd: SESSION_BUDGET_MAX,
-      }),
+      next_action: nextFor("call_sdk_protect_pay", "warn_use_escrow", true, mode),
       unavailableReason: null,
     };
   }
 
-  return {
-    protect: baseProtectFields({
-      available: false,
-      mode: null,
-      reason_code: "seller_not_registered",
-      protect_error_code: null,
-      ...unknownFeeFields(),
-    }),
-    next_action: nextFor("call_standard_x402", "seller_not_registered", false, null),
-    unavailableReason: "seller_not_registered",
-  };
+  return failClosedAbort();
 }
 
 /** Registry unreadable or unconfigured: do not treat as seller_not_registered (spec P1-3 §3.3). */
@@ -468,7 +445,7 @@ export function evaluateProtectBridgeUnavailable(): ProtectPlanEval {
     protect: baseProtectFields({
       available: false,
       mode: null,
-      reason_code: "seller_not_registered",
+      reason_code: "score_blocked",
       protect_error_code: null,
       ...unknownFeeFields(),
     }),

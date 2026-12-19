@@ -9730,9 +9730,6 @@ components:
             mode:
               type: string
               enum: [session-batch, single-order]
-            session_budget_max_usd:
-              type: string
-              enum: ["5.000000"]
         protect_recommended: { type: boolean }
         reason_code: { type: string }
     ProtectTrustScoreView:
