@@ -9966,7 +9966,6 @@ components:
             - find_x402_sellers
             - check_x402_seller
             - get_agent_trust_profile
-            - verify_mandate
             - safe_pay_plan
             - check_after_payment
             - null

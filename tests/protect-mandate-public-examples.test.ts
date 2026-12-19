@@ -126,6 +126,34 @@ test("openapi mandate request example matches the 200 response published beside 
   assert.deepEqual(examples.response, withPlaceholderCheckedAt(actual.json));
 });
 
+test("openapi SafePayPlanNextActionV1 mcp_tool enum matches spec 3.4(a) and implementation", async () => {
+  const specTools = [
+    "find_x402_sellers",
+    "check_x402_seller",
+    "get_agent_trust_profile",
+    "safe_pay_plan",
+    "check_after_payment",
+    null,
+  ];
+  const spec = yamlLoad(readFileSync(join(ROOT, "docs/openapi.yaml"), "utf8")) as {
+    components?: {
+      schemas?: {
+        SafePayPlanNextActionV1?: {
+          properties?: { mcp_tool?: { enum?: Array<string | null> } };
+        };
+      };
+    };
+  };
+  const openapiEnum = spec.components?.schemas?.SafePayPlanNextActionV1?.properties?.mcp_tool?.enum;
+  assert.ok(Array.isArray(openapiEnum), "openapi mcp_tool enum");
+  assert.deepEqual([...openapiEnum].sort(), [...specTools].sort());
+  assert.equal(openapiEnum.includes("verify_mandate"), false);
+
+  const { safePayPlanNextActionMcpTools } = await import("@/lib/mcp/schemas");
+  const implTools = [...safePayPlanNextActionMcpTools({ includeTrustProfile: true }), null];
+  assert.deepEqual([...implTools].sort(), [...specTools].sort());
+});
+
 test("verify_mandate description names the production reason_code of the docs example", async () => {
   const endpoint = docsMandateEndpoint();
   const request = parseJsonObject(endpoint.request as string, "docs request JSON");
