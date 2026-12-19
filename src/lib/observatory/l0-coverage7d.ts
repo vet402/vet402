@@ -97,14 +97,19 @@ export function l0InCoverage7dLpSql(): SQL {
 /**
  * 列の先頭キー:
  *   0 = 窓の内の更新（旧規則の公開 fail → 1 回だけの fail → 古い順に、1 回 L0_COVERAGE7D_IN_WINDOW_PER_RUN 件まで）
- *   1 = 窓の外（分子を増やす）
- *   2 = 窓の内の残り（次の回へ）
+ *   1 = 一度も L0 行が無い出品（lp.last_probed_at IS NULL）
+ *   2 = 窓の外の残り（7 日より前に測った出品）
+ *   3 = 窓の内の残り（次の回へ）
+ * 2026-12-19: 1 と 2 を分ける。未測定を「窓の外の古い順」と同じ段に置くと、
+ * hostSpread と fillPriorityByDomain の頭打ちのあいだで後ろの頁まで届かず、
+ * 受取の大きいホストの未測定が何回も選ばれない（l0-coverage の回）。
  * 窓関数の中に窓関数は入れられないので、更新の順位は lp の列だけで並べる。
  */
 export function l0Coverage7dQueueClassSql(): SQL {
   const inWindow = l0InCoverage7dLpSql();
+  const neverProbed = sql`lp.last_probed_at IS NULL`;
   const refreshRank = sql`row_number() OVER (PARTITION BY ${inWindow} ORDER BY lp.rule_change_reprobe DESC NULLS LAST, (lp.probe_count = 1 AND lp.last_verdict = 'fail') DESC NULLS LAST, lp.last_probed_at ASC NULLS FIRST, e.id ASC)`;
-  return sql`CASE WHEN ${inWindow} AND ${refreshRank} <= ${L0_COVERAGE7D_IN_WINDOW_PER_RUN} THEN 0 WHEN NOT ${inWindow} THEN 1 ELSE 2 END`;
+  return sql`CASE WHEN ${inWindow} AND ${refreshRank} <= ${L0_COVERAGE7D_IN_WINDOW_PER_RUN} THEN 0 WHEN ${neverProbed} THEN 1 WHEN NOT ${inWindow} THEN 2 ELSE 3 END`;
 }
 
 export type L0RunMode = "full" | "coverage";

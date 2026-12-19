@@ -8,6 +8,9 @@ import { createAccountWithApiKey, getAccountByEmail } from "@/lib/db/accounts";
 import { createDashboardSession } from "@/lib/dashboard/session";
 import { secureCompare } from "@/lib/util/secure-compare";
 import { recordLimitRefKeyCreated } from "@/lib/keyless-daily/limit-ref";
+import { queueKeyIssuanceMail } from "@/lib/onboarding/key-issuance-mail";
+import { runAfterResponse } from "@/lib/util/after-response";
+import { logAndSwallowSafe } from "@/lib/util/log-safe";
 
 // 2026-08-06 (UX audit item 7 — progressive enhancement). Signup now has TWO
 // entry points that must behave identically: the JSON API route (used by the
@@ -61,7 +64,13 @@ function refOf(input: unknown): string | undefined {
   return typeof ref === "string" ? ref : undefined;
 }
 
-export async function runSignup(input: unknown, ip: string): Promise<SignupSuccess | SignupFailure> {
+export type SignupRequestContext = { siteUrl?: string };
+
+export async function runSignup(
+  input: unknown,
+  ip: string,
+  ctx?: SignupRequestContext,
+): Promise<SignupSuccess | SignupFailure> {
   const limited = await consumeIpRateLimit(`signup:${ip}`, SIGNUP_LIMIT, SIGNUP_WINDOW_MS);
   if (!limited.allowed) {
     return { ok: false, error: "rate_limit_exceeded", status: 429, retryAfter: limited.retryAfter };
@@ -90,6 +99,16 @@ export async function runSignup(input: unknown, ip: string): Promise<SignupSucce
     // 2026-12-13: 日の上限の get_key_url（?ref=）から来た鍵の作成を数える。応答の後に走り、作成の結果は変えない。
     // ref は検証の schema に入れない（形が変でも登録を 400 にしない）。どちらの道（API と Server Action）もここを通る。
     recordLimitRefKeyCreated(refOf(input));
+    const siteUrl = ctx?.siteUrl;
+    const email = parsed.data.email;
+    const apiKey = created.apiKey.key;
+    try {
+      runAfterResponse(async () => {
+        queueKeyIssuanceMail({ to: email, apiKey, siteUrl, omitKeyPrefix: true });
+      });
+    } catch (error) {
+      logAndSwallowSafe("key-issuance-mail.schedule")(error);
+    }
     return {
       ok: true,
       apiKey: created.apiKey.key,
