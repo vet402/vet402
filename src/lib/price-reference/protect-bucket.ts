@@ -5,7 +5,12 @@ import {
   isStaticallyAffiliatedForProtect,
   verifiedEmptyAffiliatedListsState,
 } from "@/lib/protect/affiliated-lists";
-import { selectDeduplicatedRows, type ProtectOutcomeRow } from "@/lib/protect/evidence";
+import {
+  selectDeduplicatedRows,
+  summarizeProtectEligible,
+  type PayerResolution,
+  type ProtectOutcomeRow,
+} from "@/lib/protect/evidence";
 
 export async function loadProtectAffiliatedLists(): Promise<Extract<AffiliatedListsState, { ok: true }>> {
   const state = await buildAffiliatedListsState();
@@ -36,4 +41,31 @@ export function countProtectVerdicts(
     else if (row.verdict === "fail") fail++;
   }
   return { pass, fail };
+}
+
+export function protectStatsForPriceReference(
+  rows: readonly ProtectOutcomeRow[],
+  affiliatedLists: AffiliatedListsState,
+  payerByUnitKey: ReadonlyMap<string, PayerResolution>,
+  observedAt: Date,
+): { protectPass: number; protectFail: number; protectRatePublishable: boolean } {
+  const summary = summarizeProtectEligible({
+    rows,
+    payerByUnitKey,
+    observedAt,
+    affiliatedLists,
+  });
+  if (!summary || summary.status !== "qualified") {
+    return {
+      protectPass: summary?.pass_30d ?? 0,
+      protectFail: summary?.fail_30d ?? 0,
+      protectRatePublishable: false,
+    };
+  }
+  const n = summary.pass_30d + summary.fail_30d;
+  return {
+    protectPass: summary.pass_30d,
+    protectFail: summary.fail_30d,
+    protectRatePublishable: n >= 3,
+  };
 }

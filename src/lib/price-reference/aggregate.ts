@@ -21,6 +21,8 @@ export type BucketAggregateInput = {
   purchases: readonly PurchaseRow[];
   protectPass: number;
   protectFail: number;
+  /** Set when payer independence and affiliated lists satisfy protect_evidence rules. */
+  protectRatePublishable?: boolean;
 };
 
 function isSettled(status: string): boolean {
@@ -96,7 +98,9 @@ export function buildBucketAggregate(body: BucketAggregateInput): Omit<PriceRefe
 
   let protect_pass_rate_30d: number | null = null;
   const protectN = body.protectPass + body.protectFail;
-  if (status === "ok" && protectN >= 3) protect_pass_rate_30d = round6(body.protectPass / protectN);
+  if (status === "ok" && protectN >= 3 && body.protectRatePublishable === true) {
+    protect_pass_rate_30d = round6(body.protectPass / protectN);
+  }
 
   return {
     type: "price_reference.v1",

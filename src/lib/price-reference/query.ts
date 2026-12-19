@@ -10,14 +10,17 @@ import {
   x402L1Purchases,
 } from "@/lib/db/schema";
 import { buildBucketAggregate, type BucketAggregateInput, type PurchaseRow } from "@/lib/price-reference/aggregate";
+import { isMissingSchemaError } from "@/lib/db/pg-errors";
 import {
-  matchesBucket,
+  endpointsForPriceCohort,
   networkMatches,
   originOf,
   originsExclusiveToUseBucket,
 } from "@/lib/price-reference/bucket-membership";
 import { ledgerUnitsToEur6, ledgerUnitsToUsd6, usd6ToMicro } from "@/lib/price-reference/ledger-usd";
-import { countProtectVerdicts, loadProtectAffiliatedLists } from "@/lib/price-reference/protect-bucket";
+import { protectStatsForPriceReference } from "@/lib/price-reference/protect-bucket";
+import { buildAffiliatedListsState } from "@/lib/protect/affiliated-lists";
+import { loadPayerResolutionsForRows } from "@/lib/protect/outcomes-read";
 import { signPriceReference } from "@/lib/price-reference/sign";
 import type { PriceReferenceInput, PriceReferenceV1 } from "@/lib/price-reference/types";
 import type { ProtectOutcomeRow } from "@/lib/protect/evidence";
@@ -65,6 +68,7 @@ export async function loadBucketAggregate(
 
   const endpointIds = endpoints.map((e) => e.id);
   let tagRows: { endpointId: string; useBucket: string }[] = [];
+  let inferUntagged = true;
   try {
     tagRows = await db
       .select({
@@ -73,8 +77,13 @@ export async function loadBucketAggregate(
       })
       .from(x402EndpointCapabilityTags)
       .where(inArray(x402EndpointCapabilityTags.endpointId, endpointIds));
-  } catch {
-    tagRows = [];
+  } catch (error) {
+    if (isMissingSchemaError(error)) {
+      tagRows = [];
+    } else {
+      tagRows = [];
+      inferUntagged = false;
+    }
   }
 
   const tagsByEndpoint = new Map<string, Set<CapabilityTag>>();
@@ -86,23 +95,14 @@ export async function loadBucketAggregate(
 
   const bucketExclusiveOrigins = originsExclusiveToUseBucket(endpoints, input.use_bucket, tagsByEndpoint);
 
-  const byOrigin = new Map<string, EndpointRow[]>();
-  for (const ep of endpoints) {
-    if (!networkMatches(ep.network, input.network)) continue;
-    const origin = originOf(ep.resourceUrl);
-    if (!origin) continue;
-    const list = byOrigin.get(origin) ?? [];
-    list.push(ep);
-    byOrigin.set(origin, list);
-  }
-
-  const inBucket: EndpointRow[] = [];
-  for (const eps of byOrigin.values()) {
-    if (!eps.every((ep) => matchesBucket(ep, input.use_bucket, tagsByEndpoint))) continue;
-    for (const ep of eps) {
-      if (matchesBucket(ep, input.use_bucket, tagsByEndpoint)) inBucket.push(ep);
-    }
-  }
+  const bucketMatch = { inferUntagged };
+  const inBucket = endpointsForPriceCohort(
+    endpoints,
+    input.use_bucket,
+    tagsByEndpoint,
+    input.network,
+    bucketMatch,
+  ) as EndpointRow[];
 
   const bucketIds = inBucket.map((e) => e.id);
   const listings_n = inBucket.length;
@@ -175,9 +175,10 @@ export async function loadBucketAggregate(
 
   let protectPass = 0;
   let protectFail = 0;
+  let protectRatePublishable = false;
   if (protectOrigins.size > 0) {
     try {
-      const affiliatedLists = await loadProtectAffiliatedLists();
+      const affiliatedLists = await buildAffiliatedListsState();
       const outcomeRows = await db
         .select({
           idempotencyKey: protectOutcomes.idempotencyKey,
@@ -219,12 +220,15 @@ export async function loadBucketAggregate(
           chain: row.chain,
         });
       }
-      const counts = countProtectVerdicts(asEvidence, affiliatedLists);
-      protectPass = counts.pass;
-      protectFail = counts.fail;
+      const payerByUnitKey = await loadPayerResolutionsForRows(db, asEvidence);
+      const stats = protectStatsForPriceReference(asEvidence, affiliatedLists, payerByUnitKey, now);
+      protectPass = stats.protectPass;
+      protectFail = stats.protectFail;
+      protectRatePublishable = stats.protectRatePublishable;
     } catch {
       protectPass = 0;
       protectFail = 0;
+      protectRatePublishable = false;
     }
   }
 
@@ -237,6 +241,7 @@ export async function loadBucketAggregate(
     purchases,
     protectPass,
     protectFail,
+    protectRatePublishable,
   };
   const unsigned = buildBucketAggregate(body);
   return signPriceReference(unsigned, now);

@@ -2,7 +2,12 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { verifiedEmptyAffiliatedListsState } from "@/lib/protect/affiliated-lists";
 import type { ProtectOutcomeRow } from "@/lib/protect/evidence";
-import { countProtectVerdicts, filterProtectRowsForOrigins } from "@/lib/price-reference/protect-bucket";
+import {
+  countProtectVerdicts,
+  filterProtectRowsForOrigins,
+  protectStatsForPriceReference,
+} from "@/lib/price-reference/protect-bucket";
+import { normalizedUnitKey } from "@/lib/protect/outcome-report";
 
 let rowSeq = 0;
 function row(origin: string, verdict: "pass" | "fail"): ProtectOutcomeRow {
@@ -30,6 +35,37 @@ test("filterProtectRowsForOrigins keeps only rows for bucket-exclusive origins",
   const kept = filterProtectRowsForOrigins(rows, new Set(["https://pure.example"]));
   assert.equal(kept.length, 1);
   assert.equal(kept[0]!.origin, "https://pure.example");
+});
+
+test("medium1: single payer with three fails is not publishable for price reference", () => {
+  const affiliated = verifiedEmptyAffiliatedListsState();
+  const rows = [
+    row("https://pure.example", "fail"),
+    row("https://pure.example", "fail"),
+    row("https://pure.example", "fail"),
+  ];
+  const payerByUnitKey = new Map(
+    rows.map((r) => {
+      const unitKey = normalizedUnitKey(r.paymentInfoHash, r.itemIndex);
+      return [unitKey, { payerKey: "payer-a", unresolved: false, amountAtomic: 1n }] as const;
+    }),
+  );
+  const stats = protectStatsForPriceReference(rows, affiliated, payerByUnitKey, new Date());
+  assert.equal(stats.protectFail, 3);
+  assert.equal(stats.protectRatePublishable, false);
+});
+
+test("medium1: affiliated list fetch failure blocks publishable protect rate", () => {
+  const affiliated = { ok: false as const };
+  const rows = [row("https://pure.example", "pass"), row("https://pure.example", "pass"), row("https://pure.example", "fail")];
+  const payerByUnitKey = new Map(
+    rows.map((r, i) => {
+      const unitKey = normalizedUnitKey(r.paymentInfoHash, r.itemIndex);
+      return [unitKey, { payerKey: `payer-${i}`, unresolved: false, amountAtomic: 1n }] as const;
+    }),
+  );
+  const stats = protectStatsForPriceReference(rows, affiliated, payerByUnitKey, new Date());
+  assert.equal(stats.protectRatePublishable, false);
 });
 
 test("protect pass rate ignores other-bucket host outcomes when origins set is exclusive", () => {

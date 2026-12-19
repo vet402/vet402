@@ -47,6 +47,7 @@ test("effective price uses median over delivered rate when sample is sufficient"
     purchases,
     protectPass: 2,
     protectFail: 1,
+    protectRatePublishable: true,
   });
   assert.equal(out.status, "ok");
   assert.equal(out.delivered_rate_30d, 0.75);
@@ -54,6 +55,31 @@ test("effective price uses median over delivered rate when sample is sufficient"
   assert.equal(out.price_usd!.median, "2.500000");
   assert.equal(out.effective_price_median_usd, "3.333334");
   assert.equal(out.protect_pass_rate_30d, 0.666667);
+});
+
+test("medium1: protect_pass_rate stays null when protectRatePublishable is false", () => {
+  const micros = [1_000_000n, 2_000_000n, 3_000_000n, 4_000_000n];
+  const purchases = micros.map((amountMicro, i) => ({
+    endpointId: `e${i}`,
+    status: "settled" as const,
+    httpStatusPaid: 200,
+    payloadNonEmpty: true,
+    amountMicro,
+    eurcMicro: null,
+  }));
+  const out = buildBucketAggregate({
+    input: { use_bucket: "weather", network: null },
+    listings_n: 4,
+    distinct_settled_30d: 10,
+    distinct_settled_usd_30d: 10,
+    distinct_settled_eurc_30d: 0,
+    purchases,
+    protectPass: 0,
+    protectFail: 3,
+    protectRatePublishable: false,
+  });
+  assert.equal(out.status, "ok");
+  assert.equal(out.protect_pass_rate_30d, null);
 });
 
 test("insufficient_sample masks protect_pass_rate even when pass and fail counts exist", () => {
