@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { exportDisallowedMethodHandlers } from "@/lib/api/method-not-allowed";
 import { publicRateLimit } from "@/lib/api/public-route";
-import { verifyAgreedTermsCapture } from "@/lib/protect/agreed-terms/verify";
+import { AgreedTermsInvalidInput, verifyAgreedTermsCapture } from "@/lib/protect/agreed-terms/verify";
 import { protectAgreedTermsEnabled } from "@/lib/protect/config";
 import { logServerErrorSafe } from "@/lib/util/log-safe";
 
@@ -115,6 +115,12 @@ export async function POST(request: NextRequest) {
       headers: { ...gate.headers, "Cache-Control": "no-store" },
     });
   } catch (error) {
+    if (error instanceof AgreedTermsInvalidInput) {
+      return NextResponse.json(
+        { error: "invalid_request", retryable: false },
+        { status: 400, headers: { ...gate.headers, "Cache-Control": "no-store" } },
+      );
+    }
     logServerErrorSafe("verify-agreed-terms", error);
     return NextResponse.json(
       { error: "temporarily_unavailable" },

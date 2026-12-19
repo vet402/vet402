@@ -287,6 +287,35 @@ test("review high 1: internal verifier still accepts a frozen now_unix argument"
   assert.equal(out.reason_code, "agreed_terms_valid");
 });
 
+function badChecksumAddress(addr: string): string {
+  const hex = addr.slice(2);
+  for (let i = 0; i < hex.length; i++) {
+    const c = hex[i]!;
+    if (/[a-f]/.test(c)) return `0x${hex.slice(0, i)}${c.toUpperCase()}${hex.slice(i + 1)}`;
+    if (/[A-F]/.test(c)) return `0x${hex.slice(0, i)}${c.toLowerCase()}${hex.slice(i + 1)}`;
+  }
+  throw new Error("address has no checksum letter to flip");
+}
+
+test("review low 5: bad EIP-55 checksum is 400, not 503", async () => {
+  setEnv("PROTECT_AGREED_TERMS_ENABLED", "true");
+  const { POST } = await import("@/app/api/v1/verify-agreed-terms/route");
+  const body = await publicBody(Math.floor(Date.now() / 1000) + 3600);
+  body.agreed_terms.message.buyerAgent = badChecksumAddress(body.agreed_terms.message.buyerAgent);
+  const res = await POST(
+    new NextRequest("http://localhost/api/v1/verify-agreed-terms", {
+      method: "POST",
+      headers: { "content-type": "application/json", "x-real-ip": "203.0.113.50" },
+      body: JSON.stringify(body),
+    }),
+  );
+  assert.equal(res.status, 400);
+  assert.notEqual(res.status, 503);
+  const json = (await res.json()) as { error?: string; retryable?: boolean };
+  assert.equal(json.error, "invalid_request");
+  if ("retryable" in json) assert.equal(json.retryable, false);
+});
+
 test("review mid 4: public POST body over 64 KiB is 413", async () => {
   setEnv("PROTECT_AGREED_TERMS_ENABLED", "true");
   const { POST } = await import("@/app/api/v1/verify-agreed-terms/route");

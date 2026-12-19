@@ -3,7 +3,7 @@ import { z } from "zod";
 import { getClientIp } from "@/lib/api/client-ip";
 import { consumeIpRateLimit, ipRateLimitHeaders } from "@/lib/api/ip-rate-limit";
 import { exportDisallowedMethodHandlers } from "@/lib/api/method-not-allowed";
-import { verifyAgreedTermsCapture } from "@/lib/protect/agreed-terms/verify";
+import { AgreedTermsInvalidInput, verifyAgreedTermsCapture } from "@/lib/protect/agreed-terms/verify";
 import { authorizeProtectBridge } from "@/lib/protect/bridge-auth";
 import { readProtectBridgeBody } from "@/lib/protect/bridge-body";
 import { BRIDGE } from "@/lib/protect/bridge-constants";
@@ -100,6 +100,9 @@ export async function POST(request: NextRequest) {
       { status: 200, headers: { "Cache-Control": "no-store", ...rlHeaders } },
     );
   } catch (error) {
+    if (error instanceof AgreedTermsInvalidInput) {
+      return bridgeErrorResponse(400, "E_BAD_REQUEST", "Schema validation failed.");
+    }
     logServerErrorSafe("protect-bridge.agreed-terms-evaluate", error);
     return bridgeErrorResponse(503, "E_BRIDGE_UNAVAILABLE", "Evaluate failed.");
   }

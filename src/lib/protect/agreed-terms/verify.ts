@@ -1,4 +1,4 @@
-import { getAddress, hashTypedData, recoverAddress, type Hex } from "viem";
+import { getAddress, hashTypedData, isAddress, recoverAddress, type Hex } from "viem";
 import {
   AGREED_TERMS_EIP712_TYPES,
   agreedTermsTypedDataDomain,
@@ -13,6 +13,19 @@ import {
 const HEX32 = /^0x[0-9a-fA-F]{64}$/;
 const HEX_SIG = /^0x[0-9a-fA-F]+$/;
 const EVM_ADDR = /^0x[0-9a-fA-F]{40}$/;
+
+export class AgreedTermsInvalidInput extends Error {
+  readonly retryable = false;
+  constructor() {
+    super("invalid_request");
+    this.name = "AgreedTermsInvalidInput";
+  }
+}
+
+function checksumAddressOk(addr: string): boolean {
+  if (addr === addr.toLowerCase()) return isAddress(addr);
+  return isAddress(addr, { strict: true });
+}
 
 function isoNow(now: Date): string {
   return now.toISOString();
@@ -105,6 +118,9 @@ export async function verifyAgreedTermsCapture(
 
   const parsed = parseAgreedTermsMessage(m);
   if (!parsed) return fail("agreed_terms_malformed", null, now);
+  if (!checksumAddressOk(m.buyerAgent) || !checksumAddressOk(m.sellerAgreementKey)) {
+    throw new AgreedTermsInvalidInput();
+  }
 
   if (!input.payment_info_hash || !HEX32.test(input.payment_info_hash)) {
     return fail("agreed_terms_malformed", null, now);
