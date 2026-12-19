@@ -83,7 +83,7 @@ async function sponsoredMessage(opts: TxOpts = {}) {
         key: (await Keypair.generate()).publicKey,
         state: {
           deactivationSlot: BigInt("18446744073709551615"),
-          lastExtendedSlot: 1,
+          lastExtendedSlot: 1n,
           lastExtendedSlotStartIndex: 0,
           addresses: [sourceAta, mint, destAta],
         },
@@ -278,7 +278,7 @@ test("rejects v0 address lookup tables", async () => {
       key: (await Keypair.generate()).publicKey,
       state: {
         deactivationSlot: BigInt("18446744073709551615"),
-        lastExtendedSlot: 1,
+        lastExtendedSlot: 1n,
         lastExtendedSlotStartIndex: 0,
         addresses: [feeSponsor.publicKey, payer.publicKey, sourceAta, MINT, destAta, new PublicKey(ASSOCIATED_TOKEN_PROGRAM_ID.toBase58())],
       },
