@@ -4286,7 +4286,7 @@ paths:
         scope protect-bridge, and draws no paid credits. vet402 builds a TrustScoreView
         from existing measurements and signs it with Ed25519 (keys at
         /.well-known/vet402-trust-keys.json). UNKNOWN means vet402 has no record for
-        the seller, not a bridge failure. 600 reads per minute per API key. Over the
+        the seller, not a bridge failure. 600 reads per minute per caller IP. Over the
         limit returns 429 E_RATE_LIMITED with Retry-After (seconds).
       security:
         - bearerAuth: []
@@ -4345,7 +4345,7 @@ paths:
         Idempotency-Key header must equal body.idempotencyKey. Same key and identical
         body returns 200 with replay true. Same key and a different body returns 409
         E_IDEMPOTENCY_CONFLICT. Bodies larger than 64 KiB return 413 E_PAYLOAD_TOO_LARGE
-        without reading the database. 120 writes per minute per API key. Over the limit
+        without reading the database. 120 writes per minute per caller IP. Over the limit
         returns 429 E_RATE_LIMITED with Retry-After (seconds), or 503 when the rate
         limit store is unavailable.
       security:
@@ -4395,6 +4395,121 @@ paths:
               schema: { $ref: "#/components/schemas/ProtectBridgeError" }
         "503":
           description: E_BRIDGE_UNAVAILABLE (ingest not configured, database unavailable, or ingest failed).
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ProtectBridgeError" }
+
+  /api/v1/protect-bridge/declarations:
+    post:
+      operationId: postProtectBridgeDeclaration
+      tags: [Protect]
+      summary: Register seller declaration.v2 acceptance criteria (Protect bridge, P2-1)
+      description: |
+        Bearer PROTECT_VET402_API_KEY only. Requires PROTECT_DECLARATION_V2_ENABLED=true.
+        Registers protect_declaration_registration.v1 with declaration_acceptance.v2 bounds.
+        Invalid acceptance (for example minBytes > maxBytes, out-of-range bounds, unsupported
+        JSON Schema keywords, or jsonSchemaSha256 mismatch) returns 400 E_INVALID_DECLARATION.
+        Idempotency-Key header must equal body.idempotencyKey. 120 writes per minute per caller IP.
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: Idempotency-Key
+          in: header
+          required: true
+          schema: { type: string, pattern: "^0x[0-9a-fA-F]{64}$" }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/ProtectDeclarationRegistration" }
+      responses:
+        "200":
+          description: Accepted, or replay of an identical registration.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ProtectOutcomeAck" }
+        "400":
+          description: E_BAD_REQUEST or E_INVALID_DECLARATION.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ProtectBridgeError" }
+        "401":
+          description: E_UNAUTHORIZED or E_SIGNATURE.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ProtectBridgeError" }
+        "409":
+          description: E_IDEMPOTENCY_CONFLICT.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ProtectBridgeError" }
+        "413":
+          description: E_PAYLOAD_TOO_LARGE.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ProtectBridgeError" }
+        "429":
+          description: E_RATE_LIMITED.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ProtectBridgeError" }
+        "503":
+          description: E_BRIDGE_UNAVAILABLE (feature disabled or database unavailable).
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ProtectBridgeError" }
+
+  /api/v1/protect-bridge/declaration-evaluate:
+    post:
+      operationId: postProtectBridgeDeclarationEvaluate
+      tags: [Protect]
+      summary: Evaluate declaration.v2 acceptance rules for one delivery (P2-1)
+      description: |
+        Bearer PROTECT_VET402_API_KEY only. Requires PROTECT_DECLARATION_V2_ENABLED=true.
+        Loads the latest registration for origin and declarationHash, applies deterministic
+        rule_violation rules (schema, size, freshness, latency for zkTLS only), and enforces
+        M92 NoAcceptanceFailWithoutProof before returning violations. 600 reads per minute per
+        caller IP.
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/ProtectDeclarationEvaluateRequest" }
+      responses:
+        "200":
+          description: Evaluation result.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ProtectDeclarationEvaluateResponse" }
+        "400":
+          description: E_BAD_REQUEST (schema validation or M92 NoAcceptanceFailWithoutProof violation).
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ProtectBridgeError" }
+        "404":
+          description: E_BAD_REQUEST when no declaration registration exists for origin and declarationHash.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ProtectBridgeError" }
+        "401":
+          description: E_UNAUTHORIZED.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ProtectBridgeError" }
+        "413":
+          description: E_PAYLOAD_TOO_LARGE.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ProtectBridgeError" }
+        "429":
+          description: E_RATE_LIMITED.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ProtectBridgeError" }
+        "503":
+          description: E_BRIDGE_UNAVAILABLE.
           content:
             application/json:
               schema: { $ref: "#/components/schemas/ProtectBridgeError" }
@@ -9169,6 +9284,7 @@ components:
             - E_RATE_LIMITED
             - E_PAYLOAD_TOO_LARGE
             - E_BRIDGE_UNAVAILABLE
+            - E_INVALID_DECLARATION
         message: { type: string }
     PriceReferenceV1:
       type: object
@@ -9218,6 +9334,80 @@ components:
             issued_at: { type: string, format: date-time }
             expires_at: { type: string, format: date-time }
             signature: { type: string }
+    DeclarationAcceptanceV2:
+      type: object
+      additionalProperties: false
+      required: [jsonSchemaSha256, minBytes, maxBytes, requiredKeys]
+      properties:
+        jsonSchemaSha256: { type: string, pattern: "^0x[0-9a-fA-F]{64}$" }
+        minBytes: { type: integer, minimum: 1, maximum: 1048576 }
+        maxBytes: { type: integer, minimum: 1, maximum: 1048576 }
+        requiredKeys:
+          type: array
+          maxItems: 32
+          items: { type: string, pattern: "^[a-zA-Z0-9_.-]{1,64}$" }
+        freshnessField: { type: [string, "null"], pattern: "^[a-zA-Z0-9_.-]{1,64}$" }
+        maxAgeSeconds: { type: [integer, "null"], minimum: 1, maximum: 86400 }
+        maxLatencyMs: { type: [integer, "null"], minimum: 100, maximum: 60000 }
+    ProtectDeclarationRegistration:
+      type: object
+      additionalProperties: false
+      required:
+        - type
+        - idempotencyKey
+        - origin
+        - declarationHash
+        - acceptance
+        - jsonSchema
+        - keyId
+        - signature
+      properties:
+        type: { type: string, enum: [protect_declaration_registration.v1] }
+        idempotencyKey: { type: string, pattern: "^0x[0-9a-fA-F]{64}$" }
+        origin: { type: string }
+        declarationHash: { type: string, pattern: "^0x[0-9a-fA-F]{64}$" }
+        acceptance: { $ref: "#/components/schemas/DeclarationAcceptanceV2" }
+        jsonSchema: { type: object, additionalProperties: true }
+        keyId: { type: string }
+        signature: { type: string, pattern: "^0x[0-9a-fA-F]+$" }
+    ProtectDeclarationEvaluateRequest:
+      type: object
+      additionalProperties: false
+      required:
+        - origin
+        - declarationHash
+        - observedAt
+        - responseBytes
+        - bodyJson
+        - hasBodyRevealProof
+        - zktls
+      properties:
+        origin: { type: string }
+        declarationHash: { type: string, pattern: "^0x[0-9a-fA-F]{64}$" }
+        observedAt: { type: integer, minimum: 0 }
+        responseBytes: { type: integer, minimum: 0 }
+        bodyJson: { nullable: true }
+        hasBodyRevealProof: { type: boolean }
+        zktls:
+          oneOf:
+            - type: object
+              additionalProperties: false
+              required: [latencyMs]
+              properties:
+                latencyMs: { type: integer, minimum: 0 }
+            - { type: "null" }
+    ProtectDeclarationEvaluateResponse:
+      type: object
+      additionalProperties: false
+      required: [type, violations, pass]
+      properties:
+        type: { type: string, enum: [declaration_evaluate.v1] }
+        violations:
+          type: array
+          items:
+            type: string
+            pattern: "^rule_violation:(schema|size|freshness|latency)$"
+        pass: { type: boolean }
     ProtectTrustScoreView:
       type: object
       required: [type, origin, payTo, chain, verdict, score, evidence, asOf, ttlSeconds, keyId, signature]

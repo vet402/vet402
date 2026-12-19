@@ -6,15 +6,15 @@ export declare function vet402PayTool(options: Vet402PayToolOptions): ({
     metadata?: import("@ai-sdk/provider").JSONObject;
     inputSchema: import("ai").FlexibleSchema<{
         url: string;
-        body?: string | undefined;
         method?: string | undefined;
+        body?: string | undefined;
         headers?: Record<string, string> | undefined;
     }>;
     contextSchema?: import("ai").FlexibleSchema<import("@ai-sdk/provider-utils").Context> | undefined;
     needsApproval?: boolean | import("@ai-sdk/provider-utils").ToolNeedsApprovalFunction<{
         url: string;
-        body?: string | undefined;
         method?: string | undefined;
+        body?: string | undefined;
         headers?: Record<string, string> | undefined;
     }, NoInfer<import("@ai-sdk/provider-utils").Context>> | undefined;
     onInputStart?: ((options: import("ai").ToolExecutionOptions<NoInfer<import("@ai-sdk/provider-utils").Context>>) => void | PromiseLike<void>) | undefined;
@@ -24,8 +24,8 @@ export declare function vet402PayTool(options: Vet402PayToolOptions): ({
     onInputAvailable?: ((options: {
         input: {
             url: string;
-            body?: string | undefined;
             method?: string | undefined;
+            body?: string | undefined;
             headers?: Record<string, string> | undefined;
         };
     } & import("ai").ToolExecutionOptions<NoInfer<import("@ai-sdk/provider-utils").Context>>) => void | PromiseLike<void>) | undefined;
@@ -33,8 +33,8 @@ export declare function vet402PayTool(options: Vet402PayToolOptions): ({
         toolCallId: string;
         input: {
             url: string;
-            body?: string | undefined;
             method?: string | undefined;
+            body?: string | undefined;
             headers?: Record<string, string> | undefined;
         };
         output: NoInfer<import("./pay-tool-core.js").Vet402PayToolResult>;
@@ -43,8 +43,8 @@ export declare function vet402PayTool(options: Vet402PayToolOptions): ({
     outputSchema?: import("ai").FlexibleSchema<import("./pay-tool-core.js").Vet402PayToolResult> | undefined;
     execute: import("ai").ToolExecuteFunction<{
         url: string;
-        body?: string | undefined;
         method?: string | undefined;
+        body?: string | undefined;
         headers?: Record<string, string> | undefined;
     }, import("./pay-tool-core.js").Vet402PayToolResult, NoInfer<import("@ai-sdk/provider-utils").Context>>;
 } & {
@@ -56,8 +56,8 @@ export declare function vet402PayTool(options: Vet402PayToolOptions): ({
     inputExamples?: {
         input: NoInfer<{
             url: string;
-            body?: string | undefined;
             method?: string | undefined;
+            body?: string | undefined;
             headers?: Record<string, string> | undefined;
         }>;
     }[] | undefined;
@@ -66,12 +66,12 @@ export declare function vet402PayTool(options: Vet402PayToolOptions): ({
     args?: never;
     supportsDeferredResults?: never;
 } & {
-    type?: undefined | "function";
+    type?: undefined | 'function';
 } & {
     execute: import("ai").ToolExecuteFunction<{
         url: string;
-        body?: string | undefined;
         method?: string | undefined;
+        body?: string | undefined;
         headers?: Record<string, string> | undefined;
     }, import("./pay-tool-core.js").Vet402PayToolResult, NoInfer<import("@ai-sdk/provider-utils").Context>>;
 }) | ({
@@ -81,15 +81,15 @@ export declare function vet402PayTool(options: Vet402PayToolOptions): ({
     metadata?: import("@ai-sdk/provider").JSONObject;
     inputSchema: import("ai").FlexibleSchema<{
         url: string;
-        body?: string | undefined;
         method?: string | undefined;
+        body?: string | undefined;
         headers?: Record<string, string> | undefined;
     }>;
     contextSchema?: import("ai").FlexibleSchema<import("@ai-sdk/provider-utils").Context> | undefined;
     needsApproval?: boolean | import("@ai-sdk/provider-utils").ToolNeedsApprovalFunction<{
         url: string;
-        body?: string | undefined;
         method?: string | undefined;
+        body?: string | undefined;
         headers?: Record<string, string> | undefined;
     }, NoInfer<import("@ai-sdk/provider-utils").Context>> | undefined;
     onInputStart?: ((options: import("ai").ToolExecutionOptions<NoInfer<import("@ai-sdk/provider-utils").Context>>) => void | PromiseLike<void>) | undefined;
@@ -99,8 +99,8 @@ export declare function vet402PayTool(options: Vet402PayToolOptions): ({
     onInputAvailable?: ((options: {
         input: {
             url: string;
-            body?: string | undefined;
             method?: string | undefined;
+            body?: string | undefined;
             headers?: Record<string, string> | undefined;
         };
     } & import("ai").ToolExecutionOptions<NoInfer<import("@ai-sdk/provider-utils").Context>>) => void | PromiseLike<void>) | undefined;
@@ -108,8 +108,8 @@ export declare function vet402PayTool(options: Vet402PayToolOptions): ({
         toolCallId: string;
         input: {
             url: string;
-            body?: string | undefined;
             method?: string | undefined;
+            body?: string | undefined;
             headers?: Record<string, string> | undefined;
         };
         output: NoInfer<import("./pay-tool-core.js").Vet402PayToolResult>;
@@ -118,8 +118,8 @@ export declare function vet402PayTool(options: Vet402PayToolOptions): ({
     outputSchema?: import("ai").FlexibleSchema<import("./pay-tool-core.js").Vet402PayToolResult> | undefined;
     execute: import("ai").ToolExecuteFunction<{
         url: string;
-        body?: string | undefined;
         method?: string | undefined;
+        body?: string | undefined;
         headers?: Record<string, string> | undefined;
     }, import("./pay-tool-core.js").Vet402PayToolResult, NoInfer<import("@ai-sdk/provider-utils").Context>>;
 } & {
@@ -131,8 +131,8 @@ export declare function vet402PayTool(options: Vet402PayToolOptions): ({
     inputExamples?: {
         input: NoInfer<{
             url: string;
-            body?: string | undefined;
             method?: string | undefined;
+            body?: string | undefined;
             headers?: Record<string, string> | undefined;
         }>;
     }[] | undefined;
@@ -141,12 +141,12 @@ export declare function vet402PayTool(options: Vet402PayToolOptions): ({
     args?: never;
     supportsDeferredResults?: never;
 } & {
-    type: "dynamic";
+    type: 'dynamic';
 } & {
     execute: import("ai").ToolExecuteFunction<{
         url: string;
-        body?: string | undefined;
         method?: string | undefined;
+        body?: string | undefined;
         headers?: Record<string, string> | undefined;
     }, import("./pay-tool-core.js").Vet402PayToolResult, NoInfer<import("@ai-sdk/provider-utils").Context>>;
 }) | ({
@@ -156,15 +156,15 @@ export declare function vet402PayTool(options: Vet402PayToolOptions): ({
     metadata?: import("@ai-sdk/provider").JSONObject;
     inputSchema: import("ai").FlexibleSchema<{
         url: string;
-        body?: string | undefined;
         method?: string | undefined;
+        body?: string | undefined;
         headers?: Record<string, string> | undefined;
     }>;
     contextSchema?: import("ai").FlexibleSchema<import("@ai-sdk/provider-utils").Context> | undefined;
     needsApproval?: boolean | import("@ai-sdk/provider-utils").ToolNeedsApprovalFunction<{
         url: string;
-        body?: string | undefined;
         method?: string | undefined;
+        body?: string | undefined;
         headers?: Record<string, string> | undefined;
     }, NoInfer<import("@ai-sdk/provider-utils").Context>> | undefined;
     onInputStart?: ((options: import("ai").ToolExecutionOptions<NoInfer<import("@ai-sdk/provider-utils").Context>>) => void | PromiseLike<void>) | undefined;
@@ -174,8 +174,8 @@ export declare function vet402PayTool(options: Vet402PayToolOptions): ({
     onInputAvailable?: ((options: {
         input: {
             url: string;
-            body?: string | undefined;
             method?: string | undefined;
+            body?: string | undefined;
             headers?: Record<string, string> | undefined;
         };
     } & import("ai").ToolExecutionOptions<NoInfer<import("@ai-sdk/provider-utils").Context>>) => void | PromiseLike<void>) | undefined;
@@ -183,8 +183,8 @@ export declare function vet402PayTool(options: Vet402PayToolOptions): ({
         toolCallId: string;
         input: {
             url: string;
-            body?: string | undefined;
             method?: string | undefined;
+            body?: string | undefined;
             headers?: Record<string, string> | undefined;
         };
         output: NoInfer<import("./pay-tool-core.js").Vet402PayToolResult>;
@@ -193,12 +193,12 @@ export declare function vet402PayTool(options: Vet402PayToolOptions): ({
     outputSchema?: import("ai").FlexibleSchema<import("./pay-tool-core.js").Vet402PayToolResult> | undefined;
     execute: import("ai").ToolExecuteFunction<{
         url: string;
-        body?: string | undefined;
         method?: string | undefined;
+        body?: string | undefined;
         headers?: Record<string, string> | undefined;
     }, import("./pay-tool-core.js").Vet402PayToolResult, NoInfer<import("@ai-sdk/provider-utils").Context>>;
 } & {
-    type: "provider";
+    type: 'provider';
     id: `${string}.${string}`;
     args: Record<string, unknown>;
     description?: never;
@@ -210,8 +210,8 @@ export declare function vet402PayTool(options: Vet402PayToolOptions): ({
 } & {
     execute: import("ai").ToolExecuteFunction<{
         url: string;
-        body?: string | undefined;
         method?: string | undefined;
+        body?: string | undefined;
         headers?: Record<string, string> | undefined;
     }, import("./pay-tool-core.js").Vet402PayToolResult, NoInfer<import("@ai-sdk/provider-utils").Context>>;
 }) | ({
@@ -221,15 +221,15 @@ export declare function vet402PayTool(options: Vet402PayToolOptions): ({
     metadata?: import("@ai-sdk/provider").JSONObject;
     inputSchema: import("ai").FlexibleSchema<{
         url: string;
-        body?: string | undefined;
         method?: string | undefined;
+        body?: string | undefined;
         headers?: Record<string, string> | undefined;
     }>;
     contextSchema?: import("ai").FlexibleSchema<import("@ai-sdk/provider-utils").Context> | undefined;
     needsApproval?: boolean | import("@ai-sdk/provider-utils").ToolNeedsApprovalFunction<{
         url: string;
-        body?: string | undefined;
         method?: string | undefined;
+        body?: string | undefined;
         headers?: Record<string, string> | undefined;
     }, NoInfer<import("@ai-sdk/provider-utils").Context>> | undefined;
     onInputStart?: ((options: import("ai").ToolExecutionOptions<NoInfer<import("@ai-sdk/provider-utils").Context>>) => void | PromiseLike<void>) | undefined;
@@ -239,8 +239,8 @@ export declare function vet402PayTool(options: Vet402PayToolOptions): ({
     onInputAvailable?: ((options: {
         input: {
             url: string;
-            body?: string | undefined;
             method?: string | undefined;
+            body?: string | undefined;
             headers?: Record<string, string> | undefined;
         };
     } & import("ai").ToolExecutionOptions<NoInfer<import("@ai-sdk/provider-utils").Context>>) => void | PromiseLike<void>) | undefined;
@@ -248,8 +248,8 @@ export declare function vet402PayTool(options: Vet402PayToolOptions): ({
         toolCallId: string;
         input: {
             url: string;
-            body?: string | undefined;
             method?: string | undefined;
+            body?: string | undefined;
             headers?: Record<string, string> | undefined;
         };
         output: NoInfer<import("./pay-tool-core.js").Vet402PayToolResult>;
@@ -258,12 +258,12 @@ export declare function vet402PayTool(options: Vet402PayToolOptions): ({
     outputSchema?: import("ai").FlexibleSchema<import("./pay-tool-core.js").Vet402PayToolResult> | undefined;
     execute: import("ai").ToolExecuteFunction<{
         url: string;
-        body?: string | undefined;
         method?: string | undefined;
+        body?: string | undefined;
         headers?: Record<string, string> | undefined;
     }, import("./pay-tool-core.js").Vet402PayToolResult, NoInfer<import("@ai-sdk/provider-utils").Context>>;
 } & {
-    type: "provider";
+    type: 'provider';
     id: `${string}.${string}`;
     args: Record<string, unknown>;
     description?: never;
@@ -275,8 +275,8 @@ export declare function vet402PayTool(options: Vet402PayToolOptions): ({
 } & {
     execute: import("ai").ToolExecuteFunction<{
         url: string;
-        body?: string | undefined;
         method?: string | undefined;
+        body?: string | undefined;
         headers?: Record<string, string> | undefined;
     }, import("./pay-tool-core.js").Vet402PayToolResult, NoInfer<import("@ai-sdk/provider-utils").Context>>;
 });
