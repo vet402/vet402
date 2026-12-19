@@ -883,6 +883,106 @@ export const SELLER_RETEST_REQUESTS: readonly SellerRetestRequest[] = [
     expiresOn: "2026-12-12",
     amountUnits: "5000",
   },
+  // 無料の測り直し（2026-12-20 売り手のメール・lonestaroracle.xyz・9 host）。売り手の言い分: 以前の配送なしは出品の例が汎用の
+  // プレースホルダだったから。各出品に本物の例を載せ直した。目録（cdp_bazaar）の過去の購入は 9〜10 月に 400/422
+  // （stake は symbol=AAPL を送って「Asset AAPL not supported」など）。今回の URL・本文は、2026-12-20 05:3x UTC に未払いで読んだ
+  // 各 402（v2 の PAYMENT-REQUIRED）の extensions.bazaar.info.input（売り手の例）をそのまま。例付きの要求でも 402 は同じ条件:
+  // Base USDC の exact（extra.name "USD Coin" / version "2"）・payTo 0x52Ab5391…（EIP-55 一致）・maxTimeoutSeconds 300。
+  // 同じ 402 に Solana と Arc testnet（eip155:5042）、portfolio は eip155:4663 も並ぶが、払うのは Base だけ。
+  // rattler.lonestaroracle.xyz/audit は 2.00 USDC（2000000）で、この表の 1 件の線（0.25 USDC）を超えるので入れない。
+  // payTo は実績のある売り手（delivered の日が 41 日・初回 2026-09-02）なので、実績のない売り手の 1 件 $0.10 の枠には当たらない。
+  // 8 件の合計 0.60 USDC。受取先の日次 $2 の内側（直近 14 日のこの受取先の 1 日の最大 0.25）。期限は依頼日の 1 か月後。
+  // 表の末尾に置く（Celo の feed の塊の位置は tests が固定）。2026-12-20 時点の待ちは usebuy の 1 件だけなので、1 回の先頭 10 件に入る。
+  {
+    id: "lonestaroracle-2026-12-20-stake-report",
+    requestedOn: "2026-12-20",
+    sellerDomain: "stake.lonestaroracle.xyz",
+    url: "https://stake.lonestaroracle.xyz/report?symbol=ETH",
+    method: "GET",
+    network: BASE_CAIP2,
+    payTo: "0x52Ab53912D37759B2ad364f22dD06B16714b6C06",
+    expiresOn: "2027-01-20",
+    amountUnits: "50000",
+  },
+  {
+    id: "lonestaroracle-2026-12-20-aero-pool",
+    requestedOn: "2026-12-20",
+    sellerDomain: "aero.lonestaroracle.xyz",
+    url: "https://aero.lonestaroracle.xyz/pool?address=0xcDAC0d6c6C59727a65F871236188350531885C43",
+    method: "GET",
+    network: BASE_CAIP2,
+    payTo: "0x52Ab53912D37759B2ad364f22dD06B16714b6C06",
+    expiresOn: "2027-01-20",
+    amountUnits: "50000",
+  },
+  {
+    id: "lonestaroracle-2026-12-20-contract-verify",
+    requestedOn: "2026-12-20",
+    sellerDomain: "contract.lonestaroracle.xyz",
+    url: "https://contract.lonestaroracle.xyz/verify?address=0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48&chain=eth",
+    method: "GET",
+    network: BASE_CAIP2,
+    payTo: "0x52Ab53912D37759B2ad364f22dD06B16714b6C06",
+    expiresOn: "2027-01-20",
+    amountUnits: "50000",
+  },
+  {
+    id: "lonestaroracle-2026-12-20-conflict",
+    requestedOn: "2026-12-20",
+    sellerDomain: "conflict.lonestaroracle.xyz",
+    url: "https://conflict.lonestaroracle.xyz/conflict?country=Sudan",
+    method: "GET",
+    network: BASE_CAIP2,
+    payTo: "0x52Ab53912D37759B2ad364f22dD06B16714b6C06",
+    expiresOn: "2027-01-20",
+    amountUnits: "50000",
+  },
+  {
+    id: "lonestaroracle-2026-12-20-doc-convert",
+    requestedOn: "2026-12-20",
+    sellerDomain: "doc.lonestaroracle.xyz",
+    url: "https://doc.lonestaroracle.xyz/convert",
+    method: "POST",
+    body: '{"url":"https://bitcoin.org/bitcoin.pdf"}',
+    network: BASE_CAIP2,
+    payTo: "0x52Ab53912D37759B2ad364f22dD06B16714b6C06",
+    expiresOn: "2027-01-20",
+    amountUnits: "50000",
+  },
+  {
+    id: "lonestaroracle-2026-12-20-portfolio-analyze",
+    requestedOn: "2026-12-20",
+    sellerDomain: "portfolio.lonestaroracle.xyz",
+    url: "https://portfolio.lonestaroracle.xyz/analyze?tickers=AAPL,MSFT,NVDA,SPY&weights=0.4,0.3,0.2,0.1",
+    method: "GET",
+    network: BASE_CAIP2,
+    payTo: "0x52Ab53912D37759B2ad364f22dD06B16714b6C06",
+    expiresOn: "2027-01-20",
+    amountUnits: "100000",
+  },
+  {
+    id: "lonestaroracle-2026-12-20-bundle-scan",
+    requestedOn: "2026-12-20",
+    sellerDomain: "bundle.lonestaroracle.xyz",
+    url: "https://bundle.lonestaroracle.xyz/scan?address=0x66Bdf3fab6C83275F23253c90443365279380ba3",
+    method: "GET",
+    network: BASE_CAIP2,
+    payTo: "0x52Ab53912D37759B2ad364f22dD06B16714b6C06",
+    expiresOn: "2027-01-20",
+    amountUnits: "100000",
+  },
+  {
+    id: "lonestaroracle-2026-12-20-content-repurpose",
+    requestedOn: "2026-12-20",
+    sellerDomain: "content.lonestaroracle.xyz",
+    url: "https://content.lonestaroracle.xyz/repurpose",
+    method: "POST",
+    body: '{"url":"https://ethereum.org/what-is-ethereum/","tone":"professional"}',
+    network: BASE_CAIP2,
+    payTo: "0x52Ab53912D37759B2ad364f22dD06B16714b6C06",
+    expiresOn: "2027-01-20",
+    amountUnits: "150000",
+  },
 ];
 
 /** テスト専用の短いリスト（本番依頼と同じ規則・模擬ホスト・9 件）。 */
