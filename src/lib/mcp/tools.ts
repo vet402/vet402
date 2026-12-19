@@ -50,6 +50,7 @@ import type { Erc8004CheckResult } from "@/lib/erc8004-check/types";
 import { getErc8004CheckCached } from "@/lib/erc8004-check/cache";
 import { pct1 } from "@/lib/util/pct";
 import type { FoundListing, HostExtras } from "./reads";
+import { agentTrustProfileEnabled } from "@/lib/protect/config";
 import { runCheckPaymentProof } from "@/lib/payment-proof/handle";
 import type { AfterPayDeps, AfterPayResult } from "@/lib/after-pay/check";
 import { AfterPayInputFailure, parseAfterPayMcpArgs, runAfterPay } from "@/lib/after-pay/handle";
@@ -165,6 +166,10 @@ export async function runCheckAfterPayment(
  * 測定は tests/mcp-find-p95.pg.test.ts（満たさなくなったらそのテストが落ちる）。
  */
 export const FIND_TOOL_ENABLED = true;
+
+export function agentTrustProfileToolListed(): boolean {
+  return agentTrustProfileEnabled();
+}
 
 export type SellerPageLoaders = Parameters<typeof resolveSellerPage>[1];
 
@@ -1267,32 +1272,35 @@ export function registerVet402Tools(server: McpServer, deps: McpDeps, state: Mcp
         );
       }),
   );
-  server.registerTool(
-    TOOL_NAMES.getAgentTrustProfile,
-    {
-      title: TOOL_TEXT.get_agent_trust_profile.title,
-      description: TOOL_TEXT.get_agent_trust_profile.description,
-      inputSchema: getAgentTrustProfileInput,
-      outputSchema: getAgentTrustProfileOutput,
-      annotations: { title: TOOL_TEXT.get_agent_trust_profile.title, ...ANNOTATIONS },
-    },
-    async (args) =>
-      guarded(state, TOOL_NAMES.getAgentTrustProfile, async () => {
-        const agentId = args.agentId?.trim() || null;
-        const origin = args.origin?.trim() || null;
-        const payTo = args.payTo?.trim() || null;
-        const chain = args.chain?.trim() || "eip155:8453";
-        if (!agentId && !origin && !payTo) return fail("missing_query");
-        const { buildAgentTrustProfile } = await import("@/lib/protect/agent-trust-profile");
-        const result = await buildAgentTrustProfile({ agentId, origin, payTo, chain });
-        if ("error" in result) {
-          if (result.error === "missing_query") return fail("missing_query");
-          if (result.error === "invalid_agent_id") return fail("invalid_agent_id");
-          return fail("temporarily_unavailable");
-        }
-        return ok(result as Record<string, unknown>);
-      }),
-  );
+  if (agentTrustProfileEnabled()) {
+    server.registerTool(
+      TOOL_NAMES.getAgentTrustProfile,
+      {
+        title: TOOL_TEXT.get_agent_trust_profile.title,
+        description: TOOL_TEXT.get_agent_trust_profile.description,
+        inputSchema: getAgentTrustProfileInput,
+        outputSchema: getAgentTrustProfileOutput,
+        annotations: { title: TOOL_TEXT.get_agent_trust_profile.title, ...ANNOTATIONS },
+      },
+      async (args) =>
+        guarded(state, TOOL_NAMES.getAgentTrustProfile, async () => {
+          const agentId = args.agentId?.trim() || null;
+          const origin = args.origin?.trim() || null;
+          const payTo = args.payTo?.trim() || null;
+          const chain = args.chain?.trim() || "eip155:8453";
+          if (!agentId && !origin && !payTo) return fail("missing_query");
+          const { buildAgentTrustProfile } = await import("@/lib/protect/agent-trust-profile");
+          const result = await buildAgentTrustProfile({ agentId, origin, payTo, chain });
+          if ("error" in result) {
+            if (result.error === "missing_query") return fail("missing_query");
+            if (result.error === "invalid_agent_id") return fail("invalid_agent_id");
+            if (result.error === "agent_trust_profile_disabled") return fail("agent_trust_profile_disabled");
+            return fail("temporarily_unavailable");
+          }
+          return ok(result as Record<string, unknown>);
+        }),
+    );
+  }
   server.registerTool(
     TOOL_NAMES.checkEndpoint,
     {

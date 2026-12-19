@@ -6,7 +6,7 @@ import { payeeId } from "@/lib/ids/canonical";
 import { parseAgentId } from "@/lib/chain/client";
 import { resolveAgentPayTargets } from "@/lib/erc8004-check/payto";
 import { protectOriginKeyFromOriginParam, protectOriginKeyFromUrl } from "@/lib/protect/origin-key";
-import { protectRankingBlendEnabled } from "@/lib/protect/config";
+import { agentTrustProfileEnabled, protectRankingBlendEnabled } from "@/lib/protect/config";
 import { signAgentTrustProfile } from "@/lib/protect/agent-trust-sign";
 import {
   adjustRecommendationWithProtect,
@@ -37,7 +37,7 @@ export type AgentTrustListing = {
   verdict: "ALLOW" | "WARN" | "BLOCK" | "UNKNOWN";
   reason_codes: string[];
   protect_supported: boolean;
-  protect_adjusted_lower_bound: number | null;
+  protect_adjusted_lower_bound: number;
 };
 
 function worstVerdict(a: Recommendation | "UNKNOWN", b: Recommendation | "UNKNOWN"): Recommendation | "UNKNOWN" {
@@ -46,9 +46,24 @@ function worstVerdict(a: Recommendation | "UNKNOWN", b: Recommendation | "UNKNOW
   return rank(a) >= rank(b) ? a : b;
 }
 
+function lowerBoundNumber(lb: number | null): number {
+  return lb ?? 0;
+}
+
+const EMPTY_ERC8004_FEEDBACK = {
+  verified_paid: 0,
+  mismatch: 0,
+  no_proof: 0,
+  unfetchable: 0,
+} as const;
+
 export async function buildAgentTrustProfile(
   query: AgentTrustQuery,
 ): Promise<Record<string, unknown> | { error: string }> {
+  if (!agentTrustProfileEnabled()) {
+    return { error: "agent_trust_profile_disabled" };
+  }
+
   const chain = query.chain?.trim() || "eip155:8453";
   const agentIdRaw = query.agentId?.trim() || null;
   const originRaw = query.origin?.trim() || null;
@@ -59,49 +74,10 @@ export async function buildAgentTrustProfile(
   const db = getDb();
   if (!db) return { error: "temporarily_unavailable" };
 
-  const identities: AgentTrustIdentity[] = [];
   const hostKeys = new Set<string>();
-
   if (originRaw) {
     const key = protectOriginKeyFromOriginParam(originRaw);
     if (key) hostKeys.add(key);
-    identities.push({
-      kind: "origin",
-      value: originRaw,
-      verification_basis: "well_known_seller_binding",
-      protect_seller_binding: false,
-    });
-  }
-  if (payToRaw && /^0x[0-9a-fA-F]{40}$/.test(payToRaw)) {
-    identities.push({
-      kind: "pay_to",
-      value: payToRaw.toLowerCase(),
-      verification_basis: "payment_proof_tx_match",
-      protect_seller_binding: false,
-    });
-  }
-  if (agentIdRaw) {
-    const id = parseAgentId(agentIdRaw);
-    if (id === null) return { error: "invalid_agent_id" };
-    identities.unshift({
-      kind: "erc8004_agent_id",
-      value: agentIdRaw,
-      verification_basis: "registry_agent_wallet_match",
-      protect_seller_binding: false,
-    });
-    const chainId = chain === "eip155:8453" ? 8453 : 0;
-    if (chainId > 0) {
-      const targets = await resolveAgentPayTargets(id, chainId);
-      for (const payTo of [targets.vet402PayTo, targets.owner, targets.agentWallet]) {
-        if (!payTo) continue;
-        identities.push({
-          kind: "pay_to",
-          value: payTo.toLowerCase(),
-          verification_basis: "registry_agent_wallet_match",
-          protect_seller_binding: false,
-        });
-      }
-    }
   }
 
   const endpointRefs: Awaited<ReturnType<typeof endpointsByDomain>> = [];
@@ -118,18 +94,17 @@ export async function buildAgentTrustProfile(
   }
   if (agentIdRaw) {
     const id = parseAgentId(agentIdRaw);
-    if (id !== null) {
-      const chainId = chain === "eip155:8453" ? 8453 : 0;
-      if (chainId > 0) {
-        const targets = await resolveAgentPayTargets(id, chainId);
-        for (const payTo of [targets.vet402PayTo, targets.owner, targets.agentWallet]) {
-          if (!payTo) continue;
-          try {
-            const pid = payeeId(chain, payTo);
-            endpointRefs.push(...(await endpointsByPayee(pid, 30)));
-          } catch {
-            continue;
-          }
+    if (id === null) return { error: "invalid_agent_id" };
+    const chainId = chain === "eip155:8453" ? 8453 : 0;
+    if (chainId > 0) {
+      const targets = await resolveAgentPayTargets(id, chainId);
+      for (const payTo of [targets.vet402PayTo, targets.owner, targets.agentWallet]) {
+        if (!payTo) continue;
+        try {
+          const pid = payeeId(chain, payTo);
+          endpointRefs.push(...(await endpointsByPayee(pid, 30)));
+        } catch {
+          continue;
         }
       }
     }
@@ -141,6 +116,7 @@ export async function buildAgentTrustProfile(
   let deliveredSum = 0;
   let judgedSum = 0;
   let protectQualified = 0;
+  let anyProtectSupportedListing = false;
 
   for (const ep of endpointRefs) {
     if (seenUrl.has(ep.canonical_url)) continue;
@@ -159,7 +135,7 @@ export async function buildAgentTrustProfile(
         verdict: "UNKNOWN",
         reason_codes: [],
         protect_supported: false,
-        protect_adjusted_lower_bound: null,
+        protect_adjusted_lower_bound: 0,
       });
       continue;
     }
@@ -172,20 +148,6 @@ export async function buildAgentTrustProfile(
       unseen: decision.l1_result_unseen ?? 0,
     };
     const blendOn = protectRankingBlendEnabled();
-    const adjusted = blendOn
-      ? await adjustRecommendationWithProtect({
-          canonicalUrl: ep.canonical_url,
-          recommendation: decision.recommendation,
-          reason_codes: decision.reason_codes,
-          vet402Delivered30d: delivery.delivered,
-          vet402PaidAttempts30d: delivery.paid,
-          vet402ResultUnseen30d: delivery.unseen,
-        })
-      : {
-          recommendation: decision.recommendation,
-          reason_codes: [...decision.reason_codes],
-          protect_evidence: null,
-        };
     const ctx = blendOn
       ? await buildProtectSellerContext({
           canonicalUrl: ep.canonical_url,
@@ -194,6 +156,21 @@ export async function buildAgentTrustProfile(
           vet402ResultUnseen30d: delivery.unseen,
         })
       : null;
+    const adjusted = blendOn
+      ? await adjustRecommendationWithProtect({
+          canonicalUrl: ep.canonical_url,
+          recommendation: decision.recommendation,
+          reason_codes: decision.reason_codes,
+          vet402Delivered30d: delivery.delivered,
+          vet402PaidAttempts30d: delivery.paid,
+          vet402ResultUnseen30d: delivery.unseen,
+          ctx,
+        })
+      : {
+          recommendation: decision.recommendation,
+          reason_codes: [...decision.reason_codes],
+          protect_evidence: null,
+        };
     const judgedForLb = findJudgedAttempts({
       paidAttempts30d: delivery.paid,
       resultUnseen30d: delivery.unseen,
@@ -202,6 +179,7 @@ export async function buildAgentTrustProfile(
       ctx?.rankingLowerBound ??
       (judgedForLb > 0 ? wilsonLower(delivery.delivered, judgedForLb) : null);
     if (ctx?.evidence.status === "qualified") protectQualified += 1;
+    if (ctx?.protectSupported) anyProtectSupportedListing = true;
     const judged = findJudgedAttempts({ paidAttempts30d: delivery.paid, resultUnseen30d: delivery.unseen });
     if (judged > 0) {
       deliveredSum += delivery.delivered;
@@ -213,14 +191,50 @@ export async function buildAgentTrustProfile(
       verdict: adjusted.recommendation,
       reason_codes: adjusted.reason_codes,
       protect_supported: ctx?.protectSupported ?? false,
-      protect_adjusted_lower_bound: lb,
+      protect_adjusted_lower_bound: lowerBoundNumber(lb),
     });
     const host = protectOriginKeyFromUrl(ep.canonical_url);
     if (host) hostKeys.add(host);
   }
 
+  const identities: AgentTrustIdentity[] = [];
+  let identityResolutionImplemented = false;
+  if (agentIdRaw) {
+    const id = parseAgentId(agentIdRaw);
+    if (id !== null) {
+      const chainId = chain === "eip155:8453" ? 8453 : 0;
+      if (chainId > 0) {
+        const targets = await resolveAgentPayTargets(id, chainId);
+        identityResolutionImplemented = true;
+        const binding = anyProtectSupportedListing;
+        identities.push({
+          kind: "erc8004_agent_id",
+          value: agentIdRaw,
+          verification_basis: "registry_agent_wallet_match",
+          protect_seller_binding: binding,
+        });
+        for (const payTo of [targets.vet402PayTo, targets.owner, targets.agentWallet]) {
+          if (!payTo) continue;
+          identities.push({
+            kind: "pay_to",
+            value: payTo.toLowerCase(),
+            verification_basis: "registry_agent_wallet_match",
+            protect_seller_binding: binding,
+          });
+        }
+      }
+    }
+  }
+
   const delivered_rate_30d = judgedSum > 0 ? Math.round((deliveredSum / judgedSum) * 1_000_000) / 1_000_000 : null;
-  const aggregateWilson = judgedSum > 0 ? wilsonLower(deliveredSum, judgedSum) : null;
+  const aggregateWilson = judgedSum > 0 ? wilsonLower(deliveredSum, judgedSum) : 0;
+
+  const profileReason =
+    identities.length === 0 && !identityResolutionImplemented
+      ? "identity_resolution_not_implemented"
+      : protectQualified > 0
+        ? "eligible"
+        : "seller_not_registered";
 
   const unsigned = {
     type: "agent_trust_profile.v1" as const,
@@ -232,12 +246,7 @@ export async function buildAgentTrustProfile(
     },
     identities: identities.slice(0, 32),
     listings,
-    erc8004_feedback_summary: {
-      verified_paid: null,
-      mismatch: null,
-      no_proof: null,
-      unfetchable: null,
-    },
+    erc8004_feedback_summary: { ...EMPTY_ERC8004_FEEDBACK },
     aggregate: {
       overall_verdict: overall,
       delivered_rate_30d,
@@ -248,10 +257,14 @@ export async function buildAgentTrustProfile(
       action_kind: "call_mcp_tool" as const,
       mcp_tool: "check_x402_seller" as const,
       mcp_args:
-        listings[0]?.url != null ? { url: listings[0].url } : originRaw ? { url: `https://${protectOriginKeyFromOriginParam(originRaw) ?? "unknown"}/` } : null,
+        listings[0]?.url != null
+          ? { url: listings[0].url }
+          : originRaw
+            ? { url: `https://${protectOriginKeyFromOriginParam(originRaw) ?? "unknown"}/` }
+            : null,
       sdk_call: null,
       protect_recommended: protectQualified > 0,
-      reason_code: protectQualified > 0 ? "eligible" : "seller_not_registered",
+      reason_code: profileReason,
     },
   };
 

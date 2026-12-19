@@ -74,7 +74,7 @@ export const TOOL_TEXT = {
       "Required: at least one of agentId (ERC-8004 decimal id), origin (https seller URL or host), or payTo (0x address). " +
       "Optional chain defaults to eip155:8453. " +
       "Returns a signed JSON profile with identities, per-listing ALLOW/WARN/BLOCK, Protect-adjusted ranking bounds, and an Ed25519 signature envelope (RFC 8785 JCS). " +
-      "Read-only. No API key. The HTTP twin is listed in /docs/api next to other keyless reads.",
+      "Listed only when AGENT_TRUST_PROFILE_ENABLED is on. Read-only. No API key. The matching keyless HTTP route is on /docs/api.",
   },
   safe_pay_plan: {
     title: "Plan a safe x402 payment without handing over a key",
@@ -258,6 +258,8 @@ export const ERROR_TEXT = {
   invalid_network: "network must be a CAIP-2 id or a published slug such as base or solana.",
   invalid_query: "query must be 1 to 80 characters with at least one non-space character, such as weather.",
   missing_query: "Pass at least one of agentId, origin, or payTo.",
+  agent_trust_profile_disabled:
+    "get_agent_trust_profile is off until AGENT_TRUST_PROFILE_ENABLED is on (same switch as the keyless HTTP profile route on /docs/api).",
   invalid_host: "The host of url is not one vet402 can look up.",
   invalid_payment_response:
     "payment_response must be base64 JSON whose decoded form has transaction and network strings.",

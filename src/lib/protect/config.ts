@@ -19,6 +19,11 @@ export function protectRankingBlendEnabled(): boolean {
   return envBool("PROTECT_RANKING_BLEND_ENABLED", false);
 }
 
+/** P1b rollout: MCP get_agent_trust_profile and GET /api/v1/agent-trust (default off). */
+export function agentTrustProfileEnabled(): boolean {
+  return envBool("AGENT_TRUST_PROFILE_ENABLED", false);
+}
+
 export function protectBlendWpMax(): number {
   return envFloat("PROTECT_BLEND_WP_MAX", 0.5);
 }

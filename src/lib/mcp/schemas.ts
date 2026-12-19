@@ -419,28 +419,99 @@ export const getAgentTrustProfileInput = z.object({
   chain: z.string().max(64).optional().describe('CAIP-2 chain id. Default "eip155:8453".'),
 });
 
+const agentTrustIdentitySchema = z
+  .object({
+    kind: z.enum(["erc8004_agent_id", "origin", "pay_to", "concordium_cis8004"]),
+    value: z.string().max(253),
+    verification_basis: z.enum([
+      "registry_agent_wallet_match",
+      "well_known_seller_binding",
+      "payment_proof_tx_match",
+      "concordium_registry",
+    ]),
+    protect_seller_binding: z.boolean(),
+  })
+  .strict();
+
+const agentTrustListingSchema = z
+  .object({
+    url: z.string().max(512),
+    verdict: z.enum(["ALLOW", "WARN", "BLOCK", "UNKNOWN"]),
+    reason_codes: z.array(z.string()),
+    protect_supported: z.boolean(),
+    protect_adjusted_lower_bound: z.number().min(0).max(1),
+  })
+  .strict();
+
+const agentTrustFeedbackSummarySchema = z
+  .object({
+    verified_paid: z.number().int().min(0),
+    mismatch: z.number().int().min(0),
+    no_proof: z.number().int().min(0),
+    unfetchable: z.number().int().min(0),
+  })
+  .strict();
+
+const agentTrustAggregateSchema = z
+  .object({
+    overall_verdict: z.enum(["ALLOW", "WARN", "BLOCK", "UNKNOWN"]),
+    delivered_rate_30d: z.number().min(0).max(1).nullable(),
+    wilson_lower_bound: z.number().min(0).max(1),
+    protect_qualified_listings: z.number().int().min(0),
+  })
+  .strict();
+
+const agentTrustNextActionSchema = z
+  .object({
+    action_kind: z.enum([
+      "call_mcp_tool",
+      "call_sdk_protect_pay",
+      "call_standard_x402",
+      "select_alternative",
+      "abort",
+    ]),
+    mcp_tool: z
+      .enum([
+        "find_x402_sellers",
+        "check_x402_seller",
+        "get_agent_trust_profile",
+        "safe_pay_plan",
+        "check_after_payment",
+      ])
+      .nullable(),
+    mcp_args: z.record(z.string(), z.unknown()).nullable(),
+    sdk_call: z.unknown().nullable(),
+    protect_recommended: z.boolean(),
+    reason_code: z.string(),
+  })
+  .strict();
+
 export const getAgentTrustProfileOutput = z
   .object({
     type: z.literal("agent_trust_profile.v1"),
-    query: z.object({
-      agentId: z.string().nullable(),
-      chain: z.string(),
-      origin: z.string().nullable(),
-      payTo: z.string().nullable(),
-    }),
-    identities: z.array(z.record(z.string(), z.unknown())),
-    listings: z.array(z.record(z.string(), z.unknown())),
-    erc8004_feedback_summary: z.record(z.string(), z.unknown()),
-    aggregate: z.record(z.string(), z.unknown()),
-    next_action: z.record(z.string(), z.unknown()),
-    signature_envelope: z.object({
-      algorithm: z.literal("Ed25519"),
-      canonicalization: z.literal("RFC8785-JCS"),
-      key_id: z.string(),
-      issued_at: iso,
-      expires_at: iso,
-      signature: z.string(),
-    }),
+    query: z
+      .object({
+        agentId: z.string().nullable(),
+        chain: z.string(),
+        origin: z.string().nullable(),
+        payTo: z.string().nullable(),
+      })
+      .strict(),
+    identities: z.array(agentTrustIdentitySchema).max(32),
+    listings: z.array(agentTrustListingSchema).max(100),
+    erc8004_feedback_summary: agentTrustFeedbackSummarySchema,
+    aggregate: agentTrustAggregateSchema,
+    next_action: agentTrustNextActionSchema,
+    signature_envelope: z
+      .object({
+        algorithm: z.literal("Ed25519"),
+        canonicalization: z.literal("RFC8785-JCS"),
+        key_id: z.string(),
+        issued_at: iso,
+        expires_at: iso,
+        signature: z.string(),
+      })
+      .strict(),
   })
   .strict();
 
@@ -538,7 +609,9 @@ export const checkSellerOutput = z
     protect_evidence: protectEvidenceSchema
       .nullable()
       .optional()
-      .describe("Protect lite lane outcomes for this seller origin (30d, masked per independence rules)."),
+      .describe(
+        "Protect lite lane outcomes for this listing resource key (30d, masked per independence rules).",
+      ),
     watch: z
       .object({
         hint: z.string(),

@@ -3040,17 +3040,17 @@ claims:
     verified_at: 2026-12-18
   - id: api_agent_trust_keyless_signed_profile
     surface: src/lib/docs/api-endpoints-data.tsx
-    quote: "Keyless signed agent_trust_profile.v1 for ERC-8004 agentId, seller origin, or payTo on Base"
-    means: "GET /api/v1/agent-trust は agentId・origin・payTo のいずれかで鍵なしの署名付き agent_trust_profile.v1 を返す（既定 chain eip155:8453）"
+    quote: "Keyless signed agent_trust_profile.v1 when AGENT_TRUST_PROFILE_ENABLED is on"
+    means: "AGENT_TRUST_PROFILE_ENABLED=true のとき GET /api/v1/agent-trust は agentId・origin・payTo のいずれかで鍵なしの署名付き agent_trust_profile.v1 を返す（既定 chain eip155:8453）。既定 off は 403 agent_trust_profile_disabled"
     check: null
-    why_unverifiable: "応答は署名と DB の Protect 集計に依存し、カナリア 1 URL では形を固定できない。tests/agent-trust-http.test.ts と DB 連携の agent-trust 系が入出力を固定する"
+    why_unverifiable: "応答は署名と DB の Protect 集計に依存し、カナリア 1 URL では形を固定できない。tests/agent-trust-http.test.ts が off/on の HTTP ゲートを固定する"
     verified_at: 2026-12-19
   - id: mcp_get_agent_trust_profile_read_only
     surface: src/lib/mcp/text.ts
     quote: "Read-only. No API key."
-    means: "MCP get_agent_trust_profile は読み取り専用で API キー不要。HTTP 版は GET /api/v1/agent-trust"
+    means: "AGENT_TRUST_PROFILE_ENABLED=true のとき MCP get_agent_trust_profile は読み取り専用で API キー不要（HTTP は GET /api/v1/agent-trust）。既定 off では tools/list に載らず HTTP は 403"
     check: null
-    why_unverifiable: "tests/mcp-route.test.ts が tools/list に get_agent_trust_profile を含めることと、鍵なし呼び出しを固定する"
+    why_unverifiable: "tests/mcp-route.test.ts が tools/list の有無（フラグ連動）を、tests/agent-trust-http.test.ts が HTTP 403 を固定する"
     verified_at: 2026-12-19
   - id: api_protect_bridge_trust_scope
     surface: src/lib/docs/api-endpoints-data.tsx

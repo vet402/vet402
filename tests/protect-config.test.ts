@@ -1,7 +1,7 @@
 // env -u DATABASE_URL ./node_modules/.bin/tsx --test tests/protect-config.test.ts
 import { test, afterEach } from "node:test";
 import assert from "node:assert/strict";
-import { protectRankingBlendEnabled } from "@/lib/protect/config";
+import { agentTrustProfileEnabled, protectRankingBlendEnabled } from "@/lib/protect/config";
 import {
   aggregateProtectEvidence,
   type ProtectOutcomeRow,
@@ -29,6 +29,18 @@ function setEnv(key: string, value: string | undefined) {
 test("PROTECT_RANKING_BLEND_ENABLED defaults to false when unset", () => {
   setEnv("PROTECT_RANKING_BLEND_ENABLED", undefined);
   assert.equal(protectRankingBlendEnabled(), false);
+});
+
+test("AGENT_TRUST_PROFILE_ENABLED defaults to false when unset", () => {
+  setEnv("AGENT_TRUST_PROFILE_ENABLED", undefined);
+  assert.equal(agentTrustProfileEnabled(), false);
+});
+
+test("AGENT_TRUST_PROFILE_ENABLED: 1 and true enable agent trust profile", () => {
+  setEnv("AGENT_TRUST_PROFILE_ENABLED", "1");
+  assert.equal(agentTrustProfileEnabled(), true);
+  setEnv("AGENT_TRUST_PROFILE_ENABLED", "true");
+  assert.equal(agentTrustProfileEnabled(), true);
 });
 
 test("PROTECT_RANKING_BLEND_ENABLED: 1 and true enable blend", () => {
