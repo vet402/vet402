@@ -4765,6 +4765,8 @@ paths:
           content:
             application/json:
               schema: { $ref: "#/components/schemas/ProtectBridgeError" }
+        "404":
+          description: Empty 404 when PROTECT_AGREED_TERMS_ENABLED is off, matching an unknown path.
         "413":
           description: E_PAYLOAD_TOO_LARGE.
           content:

@@ -504,7 +504,7 @@ export function apiDocEndpoints(at: Date = new Date()): ApiDocEndpoint[] {
   {
     method: "POST",
     path: "/api/v1/protect-bridge/agreed-terms-evaluate",
-    note: "vet402 Protect bridge read for AgreedTerms capture checks (P3-2, M30). Requires PROTECT_AGREED_TERMS_ENABLED=true and Bearer PROTECT_VET402_API_KEY. Verifies dual EIP-712 signatures, quote deadline (E_QUOTE_EXPIRED when expired), and capture_amount_base <= price <= payment_info_max_amount_base. 600 reads per minute per caller IP.",
+    note: "vet402 Protect bridge read for AgreedTerms capture checks (P3-2, M30). Requires PROTECT_AGREED_TERMS_ENABLED=true and Bearer PROTECT_VET402_API_KEY. When the flag is off the route answers 404, the same status as an unknown path. Verifies dual EIP-712 signatures, quote deadline (E_QUOTE_EXPIRED when expired), and capture_amount_base <= price <= payment_info_max_amount_base. 600 reads per minute per caller IP.",
     request: `{ "agreed_terms": { "type": "agreed_terms.v1", "message": { "paymentInfoHash": "0x…", "price": "900000", "declarationHash": "0x…", "deadline": "1700003600", "buyerAgent": "0x…", "sellerAgreementKey": "0x…", "quoteRef": "0x…", "chainId": "8453" }, "buyer_signature": "0x…", "seller_signature": "0x…" }, "capture_amount_base": "850000", "payment_info_max_amount_base": "1000000", "payment_info_hash": "0x…", "chain_id": "8453" }`,
     response: `{ "type": "agreed_terms_evaluate.v1", "valid": true, "reason_code": "agreed_terms_valid", "protect_error_code": null, "within_price_bounds": true, "buyer_signature_ok": true, "seller_signature_ok": true, "checked_at": "…" }`,
   },

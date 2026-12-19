@@ -1,4 +1,4 @@
-import { NextRequest } from "next/server";
+import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { getClientIp } from "@/lib/api/client-ip";
 import { consumeIpRateLimit, ipRateLimitHeaders } from "@/lib/api/ip-rate-limit";
@@ -9,6 +9,7 @@ import { readProtectBridgeBody } from "@/lib/protect/bridge-body";
 import { BRIDGE } from "@/lib/protect/bridge-constants";
 import { bridgeErrorResponse } from "@/lib/protect/bridge-errors";
 import { protectAgreedTermsBridgeReady } from "@/lib/protect/bridge-ready";
+import { protectAgreedTermsEnabled } from "@/lib/protect/config";
 import { logServerErrorSafe } from "@/lib/util/log-safe";
 
 export const dynamic = "force-dynamic";
@@ -54,6 +55,9 @@ async function rateLimitRead(request: NextRequest) {
 }
 
 export async function POST(request: NextRequest) {
+  if (!protectAgreedTermsEnabled()) {
+    return new NextResponse(null, { status: 404, headers: { "Cache-Control": "no-store" } });
+  }
   const raw = await readProtectBridgeBody(request);
   if (!raw.ok) {
     return bridgeErrorResponse(413, "E_PAYLOAD_TOO_LARGE", "Request body too large.");

@@ -114,7 +114,7 @@ test("POST /api/v1/verify-agreed-terms returns agreed_terms_disabled when flag i
   assert.equal(body.error, "agreed_terms_disabled");
 });
 
-test("protect-bridge agreed-terms-evaluate returns 503 when flag is off", async () => {
+test("protect-bridge agreed-terms-evaluate returns 404 when flag is off", async () => {
   setEnv("PROTECT_AGREED_TERMS_ENABLED", undefined);
   setEnv("PROTECT_VET402_API_KEY", "bridge-test-key");
   const { POST } = await import("@/app/api/v1/protect-bridge/agreed-terms-evaluate/route");
@@ -128,9 +128,7 @@ test("protect-bridge agreed-terms-evaluate returns 503 when flag is off", async 
     body: "{}",
   });
   const res = await POST(req);
-  assert.equal(res.status, 503);
-  const body = (await res.json()) as { code?: string };
-  assert.equal(body.code, "E_BRIDGE_UNAVAILABLE");
+  assert.equal(res.status, 404);
 });
 
 test("POST /api/v1/verify-agreed-terms accepts a valid dual-signed quote when flag is on", async () => {

@@ -316,6 +316,38 @@ test("review low 5: bad EIP-55 checksum is 400, not 503", async () => {
   if ("retryable" in json) assert.equal(json.retryable, false);
 });
 
+test("review low 6: flag-off bridge does not reveal enablement before auth", async () => {
+  setEnv("PROTECT_AGREED_TERMS_ENABLED", undefined);
+  setEnv("PROTECT_VET402_API_KEY", BRIDGE_KEY);
+  const { POST } = await import("@/app/api/v1/protect-bridge/agreed-terms-evaluate/route");
+  const noKey = await POST(
+    new NextRequest("http://localhost/api/v1/protect-bridge/agreed-terms-evaluate", {
+      method: "POST",
+      headers: { "content-type": "application/json", "x-real-ip": "203.0.113.51" },
+      body: "{}",
+    }),
+  );
+  const withKey = await POST(
+    new NextRequest("http://localhost/api/v1/protect-bridge/agreed-terms-evaluate", {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        authorization: `Bearer ${BRIDGE_KEY}`,
+        "x-real-ip": "203.0.113.52",
+      },
+      body: "{}",
+    }),
+  );
+  assert.equal(noKey.status, 404);
+  assert.equal(withKey.status, 404);
+  const noKeyText = await noKey.text();
+  const withKeyText = await withKey.text();
+  assert.equal(noKeyText, withKeyText);
+  assert.equal(noKeyText.includes("not enabled"), false);
+  assert.equal(noKeyText.includes("E_BRIDGE_UNAVAILABLE"), false);
+  assert.equal(noKeyText.includes("E_UNAUTHORIZED"), false);
+});
+
 test("review mid 4: public POST body over 64 KiB is 413", async () => {
   setEnv("PROTECT_AGREED_TERMS_ENABLED", "true");
   const { POST } = await import("@/app/api/v1/verify-agreed-terms/route");
