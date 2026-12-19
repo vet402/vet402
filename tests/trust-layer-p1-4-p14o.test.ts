@@ -8,7 +8,8 @@ import { checkSellerNextFields } from "@/lib/mcp/check-seller-next";
 import { verdictNextStep } from "@/lib/decision/verdict-next-step";
 import {
   findDiscoveryExtendedActive,
-  mcpFindDiscoveryExtended,
+  mcpFindDiscoveryBlendEnabled,
+  mcpFindDiscoveryFilterActive,
   parseFindDiscoveryOptions,
 } from "@/lib/find/find-discovery-query";
 import {
@@ -122,30 +123,19 @@ function mcpDeps(pool: FindListing[], untested: FoundListing[] = []): McpDeps {
   } as unknown as McpDeps;
 }
 
-test("p14o high1: protect_supported alone reads tag table and returns operator tags", async () => {
+test("p14o high1: protect_supported alone does not require tag table (D05)", async () => {
   flagsBlendOn();
   installRegistry(["weather.example"]);
-  let sawTagTableSql = false;
-  const failIfNoTagsCtx = (ctx?: FindAlternativesReadContext) => {
-    assert.equal(ctx?.requireCapabilityTagsTable, true, "extended find must require the tag table");
-  };
-  const db = {
-    execute: async (query: unknown) => {
-      const dialect = new PgDialect();
-      const { sql: text } = dialect.sqlToQuery(query as never);
-      if (text.includes("x402_endpoint_capability_tags")) sawTagTableSql = true;
-      return { rows: [sqlRow()] };
-    },
-  };
-  const readWithCtx = (like: string, limit: number, ctx?: FindAlternativesReadContext) => {
-    failIfNoTagsCtx(ctx);
-    return readFindAlternatives(db as never, like, { limit, minDeliveredPct: 80, windowDays: 30, ...ctx });
+  const pool = [listing("weather.example", 15, 18, ["weather"])];
+  const readWithCtx = (_like: string, _limit: number, ctx?: FindAlternativesReadContext) => {
+    assert.equal(ctx?.requireCapabilityTagsTable, false, "protect_supported filter must not require tag table");
+    assert.equal(ctx?.discoveryFilterActive, true);
+    return Promise.resolve({ fetchedAt: NOW, listings: pool });
   };
   const res = await handleFind(
     new Request("https://vet402.com/api/v1/find?q=weather&protect_supported=true"),
     { findAlternatives: readWithCtx, db: null },
   );
-  assert.equal(sawTagTableSql, true);
   assert.equal(res.status, 200);
   const body = await res.json();
   const alt = (body.alternatives as { capability_tags: string[] }[])[0];
@@ -154,10 +144,7 @@ test("p14o high1: protect_supported alone reads tag table and returns operator t
   const mcp = await findSellers(
     {
       findAlternatives: readWithCtx,
-      findUntested: async (_like: string, ctx?: FindAlternativesReadContext) => {
-        failIfNoTagsCtx(ctx);
-        return [];
-      },
+      findUntested: async () => [],
     } as unknown as McpDeps,
     { query: "weather", protect_supported: true },
   );
@@ -209,20 +196,27 @@ test("p14o medium 1: find SQL reads operator capability tags and tagged search i
   assert.equal(mcp.sellers[0]?.url, "https://weather.example/v1/forecast");
 });
 
-test("p14o medium 2: non-filtering discovery values match the no-argument ranking and body", async () => {
+test("p14o medium 2: non-filtering discovery values match plain find ranking and body (D04)", async () => {
   flagsBlendOn();
   assert.equal(findDiscoveryExtendedActive(false, 0), false);
-  assert.equal(mcpFindDiscoveryExtended({ protect_supported: false }), false);
-  assert.equal(mcpFindDiscoveryExtended({ capability_tags: [] }), false);
-  assert.equal(mcpFindDiscoveryExtended({ protect_supported: true }), true);
-  assert.equal(mcpFindDiscoveryExtended({ capability_tags: ["weather"] }), true);
+  assert.equal(mcpFindDiscoveryBlendEnabled(), true);
+  assert.equal(mcpFindDiscoveryFilterActive({ protect_supported: false }), false);
+  assert.equal(mcpFindDiscoveryFilterActive({ capability_tags: [] }), false);
+  assert.equal(mcpFindDiscoveryFilterActive({ protect_supported: true }), true);
+  assert.equal(mcpFindDiscoveryFilterActive({ capability_tags: ["weather"] }), true);
 
   const parsedFalse = parseFindDiscoveryOptions(new URLSearchParams("q=search&protect_supported=false"));
   assert.equal(parsedFalse.ok, true);
-  if (parsedFalse.ok) assert.equal(parsedFalse.options.extended, false);
+  if (parsedFalse.ok) {
+    assert.equal(parsedFalse.options.extended, true);
+    assert.equal(parsedFalse.options.filterActive, false);
+  }
   const parsedEmpty = parseFindDiscoveryOptions(new URLSearchParams("q=search&capability_tags="));
   assert.equal(parsedEmpty.ok, true);
-  if (parsedEmpty.ok) assert.equal(parsedEmpty.options.extended, false);
+  if (parsedEmpty.ok) {
+    assert.equal(parsedEmpty.options.extended, true);
+    assert.equal(parsedEmpty.options.filterActive, false);
+  }
 
   const pool = [listing("b.example", 15, 18), listing("a.example", 15, 18)];
   const deps = {
@@ -244,9 +238,9 @@ test("p14o medium 2: non-filtering discovery values match the no-argument rankin
   const emptyTagsBody = await emptyTags.json();
   assert.deepEqual(noProtectBody.alternatives, plainBody.alternatives);
   assert.deepEqual(emptyTagsBody.alternatives, plainBody.alternatives);
-  for (const alt of noProtectBody.alternatives as Record<string, unknown>[]) {
-    assert.equal("protect_supported" in alt, false);
-    assert.equal("capability_tags" in alt, false);
+  for (const alt of plainBody.alternatives as Record<string, unknown>[]) {
+    assert.equal("protect_supported" in alt, true);
+    assert.equal("wilson_lower_bound" in alt, true);
   }
 
   const mcpPlain = await findSellers(mcpDeps(pool), { query: "search" });

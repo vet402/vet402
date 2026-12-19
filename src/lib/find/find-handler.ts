@@ -85,7 +85,7 @@ async function prepareFindListings(
   protectMeta?: Awaited<ReturnType<typeof buildFindProtectRankMeta>>;
 }> {
   const { options } = discovery;
-  if (!options.extended) return { listings };
+  if (!options.filterActive) return { listings };
 
   const registry = await loadProtectRegistryForSellers();
   let pool = listings;
@@ -243,17 +243,24 @@ export async function handleFind(request: Request, deps: FindDeps): Promise<Resp
 
     const readCtx: FindAlternativesReadContext | undefined = discovery.options.extended
       ? {
-          requireCapabilityTagsTable: true,
-          discoveryFilterActive: true,
+          requireCapabilityTagsTable:
+            discovery.options.filterActive && discovery.options.capabilityTags.length > 0,
+          discoveryFilterActive: discovery.options.filterActive,
         }
       : undefined;
     const found = await listingsForLikes(likes, deps.findAlternatives, readCtx);
     const asOf = found.fetchedAt;
     const db = deps.db !== undefined ? deps.db : getDb();
-    const { listings: pool, protectMeta } = await prepareFindListings(found.listings, discovery, db);
+    const registry = discovery.options.extended ? await loadProtectRegistryForSellers() : null;
+    const { listings: pool, protectMeta: filterMeta } = await prepareFindListings(found.listings, discovery, db);
+    const protectMeta =
+      discovery.options.extended && registry
+        ? filterMeta ?? (await buildFindProtectRankMeta(db, pool, registry))
+        : filterMeta;
     const { protectFindRankingForListings } = await import("@/lib/protect/request-evidence");
-    const protectRanking =
-      discovery.options.extended && protectMeta && protectRankingBlendEnabled()
+    const protectRanking = !discovery.options.extended
+      ? null
+      : protectMeta
         ? protectFindRankingFromMeta(protectMeta)
         : await protectFindRankingForListings(pool);
     const ranked = rankFindAlternatives(pool, excludeUrl, undefined, job, protectRanking);

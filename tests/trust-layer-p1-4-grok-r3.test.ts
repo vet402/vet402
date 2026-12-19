@@ -78,12 +78,12 @@ test("grok r3 medium 4: WARN unregistered find_x402_sellers mcp_args includes qu
   assert.equal("protect_supported" in (na.mcp_args ?? {}), false);
 });
 
-test("grok r3 medium 3: blend alone does not activate find discovery extended", () => {
+test("grok r3 medium 3: blend alone does not activate listing filters", () => {
   setEnv("PROTECT_RANKING_BLEND_ENABLED", "true");
   assert.equal(findDiscoveryExtendedActive(false, 0), false);
 });
 
-test("grok r3 medium 3: blend on without discovery params keeps origin/main HTTP alt keys", async () => {
+test("grok r3 medium 3: blend on without filters still exposes P1-4 ranking fields (D04)", async () => {
   const restore = clearP14TrustFlags();
   process.env.PROTECT_RANKING_BLEND_ENABLED = "true";
   try {
@@ -106,8 +106,8 @@ test("grok r3 medium 3: blend on without discovery params keeps origin/main HTTP
     assert.equal(http.status, 200);
     const body = await http.json();
     for (const alt of body.alternatives as Record<string, unknown>[]) {
-      assert.deepEqual(Object.keys(alt).sort(), [...ORIGIN_MAIN_HTTP_ALT_KEYS].sort());
-      assert.equal("wilson_lower_bound" in alt, false);
+      assert.equal("wilson_lower_bound" in alt, true);
+      assert.equal("protect_supported" in alt, true);
     }
   } finally {
     restore();

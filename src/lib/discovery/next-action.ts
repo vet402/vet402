@@ -1,5 +1,4 @@
 import { trustLayerStructuredNextActionEnabled } from "@/lib/discovery/trust-layer-active";
-import { protectRankingBlendEnabled } from "@/lib/protect/config";
 import type { Recommendation } from "@/lib/decision/rules";
 import { jobOfPath, termsOfUrl } from "@/lib/find/terms";
 import {
@@ -66,11 +65,7 @@ function findQueryForAlternatives(url: string): string {
 }
 
 function findMcpArgsForAlternatives(url: string): Record<string, unknown> {
-  const args: Record<string, unknown> = { query: findQueryForAlternatives(url) };
-  if (protectRankingBlendEnabled()) {
-    args.protect_supported = true;
-  }
-  return args;
+  return { query: findQueryForAlternatives(url) };
 }
 
 function nextActionV1FromProtectEval(na: SafePayNextAction, url: string): NextActionV1 {

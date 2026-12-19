@@ -21,8 +21,10 @@ export function allowedFindQueryKeys(searchParams: URLSearchParams): readonly st
 }
 
 export type FindDiscoveryOptions = {
-  /** P1-4 find discovery fields, filters, and Protect-aware ranking are active. */
+  /** Blend flag on: Protect-aware ranking and P1-4 alternative fields (spec §3.1(c)). */
   extended: boolean;
+  /** Filters that narrow the listing set (protect_supported true or non-empty capability_tags). */
+  filterActive: boolean;
   protectSupportedFilter: boolean;
   capabilityTags: CapabilityTagV1[];
 };
@@ -47,8 +49,8 @@ export function p14FindDiscoveryFiltersEnabled(): boolean {
   return protectRankingBlendEnabled();
 }
 
-/** Extended ranking and extra fields run only when P1-4 discovery is on and a value actually filters. */
-export function findDiscoveryExtendedActive(
+/** Listing set is narrowed (not ranking-only). Spec §3.4(b) filters. */
+export function findDiscoveryFilterActive(
   protectSupportedFilter: boolean,
   capabilityTagCount: number,
 ): boolean {
@@ -56,18 +58,38 @@ export function findDiscoveryExtendedActive(
   return protectSupportedFilter || capabilityTagCount > 0;
 }
 
-export function mcpFindDiscoveryExtended(input: {
+/** @deprecated Use findDiscoveryFilterActive; kept for tests naming the filter-only gate. */
+export function findDiscoveryExtendedActive(
+  protectSupportedFilter: boolean,
+  capabilityTagCount: number,
+): boolean {
+  return findDiscoveryFilterActive(protectSupportedFilter, capabilityTagCount);
+}
+
+export function mcpFindDiscoveryBlendEnabled(): boolean {
+  return p14FindDiscoveryFiltersEnabled();
+}
+
+export function mcpFindDiscoveryFilterActive(input: {
   protect_supported?: boolean;
   capability_tags?: string[];
 }): boolean {
-  return findDiscoveryExtendedActive(
+  return findDiscoveryFilterActive(
     input.protect_supported === true,
     input.capability_tags?.length ?? 0,
   );
 }
 
+/** @deprecated Use mcpFindDiscoveryBlendEnabled or mcpFindDiscoveryFilterActive. */
+export function mcpFindDiscoveryExtended(input: {
+  protect_supported?: boolean;
+  capability_tags?: string[];
+}): boolean {
+  return mcpFindDiscoveryBlendEnabled();
+}
+
 export function parseFindDiscoveryOptions(searchParams: URLSearchParams): FindDiscoveryParse {
-  const filtersEnabled = p14FindDiscoveryFiltersEnabled();
+  const blendOn = p14FindDiscoveryFiltersEnabled();
   const hasProtect = searchParams.has("protect_supported");
   const hasTags = searchParams.has("capability_tags");
 
@@ -82,6 +104,13 @@ export function parseFindDiscoveryOptions(searchParams: URLSearchParams): FindDi
   let capabilityTags: CapabilityTagV1[] = [];
   if (hasTags) {
     const parts = parseCapabilityTagsParam(searchParams.get("capability_tags"));
+    if (!blendOn && parts && parts.length > 0) {
+      return {
+        ok: false,
+        error: "discovery_filter_unavailable",
+        reason_code: FIND_DISCOVERY_FILTER_REASON_CODE,
+      };
+    }
     const tagCheck = validateCapabilityTagsInput(parts);
     if (!tagCheck.ok) {
       return {
@@ -95,7 +124,7 @@ export function parseFindDiscoveryOptions(searchParams: URLSearchParams): FindDi
   }
 
   const filterRequested = protectSupportedFilter || capabilityTags.length > 0;
-  if (!filtersEnabled && filterRequested) {
+  if (!blendOn && filterRequested) {
     return {
       ok: false,
       error: "discovery_filter_unavailable",
@@ -103,19 +132,20 @@ export function parseFindDiscoveryOptions(searchParams: URLSearchParams): FindDi
     };
   }
 
-  if (!filtersEnabled) {
+  if (!blendOn) {
     return {
       ok: true,
-      options: { extended: false, protectSupportedFilter: false, capabilityTags: [] },
+      options: { extended: false, filterActive: false, protectSupportedFilter: false, capabilityTags: [] },
     };
   }
 
-  const extended = findDiscoveryExtendedActive(protectSupportedFilter, capabilityTags.length);
+  const filterActive = findDiscoveryFilterActive(protectSupportedFilter, capabilityTags.length);
 
   return {
     ok: true,
     options: {
-      extended,
+      extended: true,
+      filterActive,
       protectSupportedFilter,
       capabilityTags,
     },

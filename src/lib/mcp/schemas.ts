@@ -804,6 +804,7 @@ export const checkSellerOutput = z
 /** P1-4 both flags on: object next_action is required. P1-3 protect block stays optional. */
 export const safePayPlanOutputTrustFunnel = safePayPlanOutputLegacy
   .extend({
+    sdk_call: z.union([z.string(), z.null()]),
     protect: safePayProtectBlockSchema.optional(),
     next_action: nextActionV1Schema,
   })

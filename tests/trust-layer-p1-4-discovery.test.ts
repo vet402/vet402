@@ -176,7 +176,7 @@ test("GET /api/v1/find with blend off rejects invalid capability_tags", async ()
   );
   assert.equal(res.status, 400);
   const body = await res.json();
-  assert.equal(body.error, "invalid_capability_tag");
+  assert.equal(body.reason_code, "protect_ranking_blend_disabled");
   if (prev !== undefined) process.env.PROTECT_RANKING_BLEND_ENABLED = prev;
 });
 
