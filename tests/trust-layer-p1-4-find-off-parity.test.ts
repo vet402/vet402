@@ -10,6 +10,7 @@ import {
   originMainFindUrlOrder,
   ORIGIN_MAIN_HTTP_ALT_KEYS,
   ORIGIN_MAIN_MCP_SELLER_KEYS,
+  assertFindSellersOk,
 } from "./helpers/find-origin-main-legacy";
 
 let obsSeq = 0;
@@ -66,8 +67,7 @@ test("flags off: Wilson rank order matches origin/main legacy (unequal scores)",
     const httpUrls = (httpBody.alternatives as { url: string }[]).map((a) => a.url);
 
     const mcp = await findSellers(mcpDeps(pool), { query, limit: FIND_MAX_ALTERNATIVES });
-    assert.notEqual(mcp, "invalid_query");
-    if (mcp === "invalid_query") return;
+    assertFindSellersOk(mcp);
     const mcpUrls = mcp.sellers.map((s) => s.url);
 
     assert.deepEqual(httpUrls, expect);
@@ -90,8 +90,7 @@ test("flags off: Wilson tie rank matches origin/main (resourceKey localeCompare)
     const httpUrls = (httpBody.alternatives as { url: string }[]).map((a) => a.url);
 
     const mcp = await findSellers(mcpDeps(pool), { query, limit: FIND_MAX_ALTERNATIVES });
-    assert.notEqual(mcp, "invalid_query");
-    if (mcp === "invalid_query") return;
+    assertFindSellersOk(mcp);
     const mcpUrls = mcp.sellers.map((s) => s.url);
 
     assert.deepEqual(httpUrls, expect);
@@ -117,8 +116,7 @@ test("flags off: GET /api/v1/find and MCP responses match origin/main field sets
     }
 
     const mcp = await findSellers(mcpDeps(pool), { query, limit: 3 });
-    assert.notEqual(mcp, "invalid_query");
-    if (mcp === "invalid_query") return;
+    assertFindSellersOk(mcp);
     assert.equal("next_action" in mcp, false);
     for (const seller of mcp.sellers) {
       const row = seller as Record<string, unknown>;

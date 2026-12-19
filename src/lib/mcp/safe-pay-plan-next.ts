@@ -8,6 +8,7 @@ export function safePayPlanNextFields(input: {
   notInCatalog: boolean;
   url: string;
   protectSupported: boolean;
+  amountUsd?: number | null;
 }): { next_action?: NextActionV1Out } {
   if (!trustLayerStructuredNextActionEnabled()) return {};
   return {

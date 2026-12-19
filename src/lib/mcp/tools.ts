@@ -120,7 +120,7 @@ import {
 import { verdictNextStep } from "@/lib/decision/verdict-next-step";
 import { validateCapabilityTagsInput } from "@/lib/discovery/capability-tags";
 import { inferCapabilityTags, listingMatchesCapabilityTags } from "@/lib/discovery/infer-capability-tags";
-import { nextAfterCheck, nextAfterFind } from "@/lib/discovery/next-action";
+import { amountUsdFromVerifiedAmount, nextAfterCheck, nextAfterFind } from "@/lib/discovery/next-action";
 import { buildFindProtectRankMeta } from "@/lib/protect/find-ranking-meta";
 import {
   hostOfListingUrl,
@@ -825,6 +825,7 @@ export async function checkSeller(
       url: resource.canonical_url,
       protectSupported: protectSupportedSeller,
       legacyNext: verdictNextStep(decision.recommendation, decision.reason_codes),
+      verifiedAmount: vt?.amount ?? null,
     }),
     rules_version: decision.rules_version,
     alternatives: await alternativesForCheck(deps, {
@@ -859,6 +860,7 @@ export async function checkSeller(
       url: resource.canonical_url,
       protectSupported: protectSupportedSeller,
       legacyNext: verdictNextStep(adjusted.recommendation, adjusted.reason_codes),
+      verifiedAmount: vt?.amount ?? null,
     }),
   );
   const withProtect = { ...out, protect_evidence: adjusted.protect_evidence } as unknown as CheckSellerOutput;
@@ -1193,9 +1195,9 @@ export async function findSellers(
     protect_supported?: boolean;
     capability_tags?: string[];
   },
-): Promise<FindSellersOutput | "invalid_query"> {
+): Promise<FindSellersOutput | "invalid_query" | "invalid_capability_tag"> {
   const tagCheck = validateCapabilityTagsInput(input.capability_tags);
-  if (!tagCheck.ok) return "invalid_query";
+  if (!tagCheck.ok) return "invalid_capability_tag";
   const extended = mcpFindDiscoveryExtended(input);
 
   const query = (input.query ?? "").trim();
@@ -1396,6 +1398,7 @@ export function registerVet402Tools(server: McpServer, deps: McpDeps, state: Mcp
           const tags = validateCapabilityTagsInput(args.capability_tags);
           if (!tags.ok) return fail("invalid_capability_tag");
           const out = await findSellers(deps, { ...args, capability_tags: tags.tags });
+          if (out === "invalid_capability_tag") return fail("invalid_capability_tag");
           if (out === "invalid_query") return fail("invalid_query");
           return ok(out);
         }),
@@ -1652,6 +1655,9 @@ export function registerVet402Tools(server: McpServer, deps: McpDeps, state: Mcp
               notInCatalog: seller.not_in_catalog,
               url: args.url,
               protectSupported,
+              amountUsd:
+                (args as { amount_usd?: number | null }).amount_usd ??
+                amountUsdFromVerifiedAmount(seller.verified_terms?.amount),
             }),
           });
         }

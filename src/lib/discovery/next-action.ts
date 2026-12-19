@@ -1,5 +1,10 @@
 import { protectPayFunnelEnabled } from "@/lib/discovery/config";
 import type { Recommendation } from "@/lib/decision/rules";
+import { jobOfPath, termsOfUrl } from "@/lib/find/terms";
+import {
+  evaluateProtectPlan,
+  type SafePayNextAction,
+} from "@/lib/protect/safe-pay-plan-protect";
 
 export type NextActionKind =
   | "call_mcp_tool"
@@ -39,6 +44,75 @@ export function assertReasonCode(code: string): string {
   return code;
 }
 
+export function amountUsdFromVerifiedAmount(amount: string | null | undefined): number | null {
+  if (!amount || !/^[0-9]+$/.test(amount)) return null;
+  const n = Number(amount) / 1_000_000;
+  return Number.isFinite(n) && n > 0 ? n : null;
+}
+
+function findQueryForAlternatives(url: string): string {
+  const fromPath = jobOfPath(url).terms;
+  if (fromPath.length > 0) return fromPath.join(" ");
+  const fromUrl = termsOfUrl(url);
+  if (fromUrl.length > 0) return fromUrl.join(" ");
+  return "search";
+}
+
+function nextActionV1FromProtectEval(na: SafePayNextAction, url: string): NextActionV1 {
+  if (na.action_kind === "select_alternative") {
+    return {
+      action_kind: "select_alternative",
+      mcp_tool: "find_x402_sellers",
+      mcp_args: { query: findQueryForAlternatives(url), protect_supported: true },
+      sdk_call: null,
+      protect_recommended: false,
+      reason_code: assertReasonCode(na.reason_code),
+    };
+  }
+  return {
+    action_kind: na.action_kind,
+    mcp_tool: null,
+    mcp_args: null,
+    sdk_call: na.sdk_call,
+    protect_recommended: na.protect_recommended,
+    reason_code: assertReasonCode(na.reason_code),
+  };
+}
+
+function protectFunnelNextAfterCheck(input: {
+  recommendation: Recommendation;
+  url: string;
+  protectSupported: boolean;
+  amountUsd: number | null;
+}): NextActionV1 {
+  if (input.protectSupported) {
+    const evalOut = evaluateProtectPlan({
+      recommendation: input.recommendation,
+      registered: true,
+      amountUsd: input.amountUsd,
+    });
+    return nextActionV1FromProtectEval(evalOut.next_action, input.url);
+  }
+  if (input.recommendation === "WARN") {
+    return {
+      action_kind: "select_alternative",
+      mcp_tool: "find_x402_sellers",
+      mcp_args: { query: findQueryForAlternatives(input.url), protect_supported: true },
+      sdk_call: null,
+      protect_recommended: false,
+      reason_code: assertReasonCode("warn_unprotected"),
+    };
+  }
+  return {
+    action_kind: "call_mcp_tool",
+    mcp_tool: "safe_pay_plan",
+    mcp_args: { url: input.url },
+    sdk_call: null,
+    protect_recommended: false,
+    reason_code: assertReasonCode("plan_standard_pay"),
+  };
+}
+
 export function nextAfterFind(input: {
   hasSellers: boolean;
   query: string;
@@ -70,6 +144,7 @@ export function nextAfterCheck(input: {
   notInCatalog: boolean;
   url: string;
   protectSupported: boolean;
+  amountUsd?: number | null;
 }): NextActionV1 {
   if (input.notInCatalog) {
     return {
@@ -92,21 +167,20 @@ export function nextAfterCheck(input: {
       reason_code: assertReasonCode("score_blocked"),
     };
   }
+  const amountUsd = input.amountUsd ?? null;
   if (rec === "WARN") {
-    if (input.protectSupported && protectPayFunnelEnabled()) {
-      return {
-        action_kind: "call_sdk_protect_pay",
-        mcp_tool: "safe_pay_plan",
-        mcp_args: { url: input.url },
-        sdk_call: { package: "@vet402/sdk", method: "protect_pay", mode: "single-order" },
-        protect_recommended: true,
-        reason_code: assertReasonCode("warn_use_escrow"),
-      };
+    if (protectPayFunnelEnabled()) {
+      return protectFunnelNextAfterCheck({
+        recommendation: "WARN",
+        url: input.url,
+        protectSupported: input.protectSupported,
+        amountUsd,
+      });
     }
     return {
       action_kind: "select_alternative",
       mcp_tool: "find_x402_sellers",
-      mcp_args: { protect_supported: true },
+      mcp_args: { query: findQueryForAlternatives(input.url), protect_supported: true },
       sdk_call: null,
       protect_recommended: false,
       reason_code: assertReasonCode("warn_unprotected"),
@@ -114,14 +188,12 @@ export function nextAfterCheck(input: {
   }
   if (rec === "ALLOW") {
     if (input.protectSupported && protectPayFunnelEnabled()) {
-      return {
-        action_kind: "call_sdk_protect_pay",
-        mcp_tool: "safe_pay_plan",
-        mcp_args: { url: input.url },
-        sdk_call: { package: "@vet402/sdk", method: "protect_pay", mode: "single-order" },
-        protect_recommended: true,
-        reason_code: assertReasonCode("eligible"),
-      };
+      return protectFunnelNextAfterCheck({
+        recommendation: "ALLOW",
+        url: input.url,
+        protectSupported: true,
+        amountUsd,
+      });
     }
     return {
       action_kind: "call_mcp_tool",
@@ -147,6 +219,7 @@ export function nextAfterSafePayPlan(input: {
   notInCatalog: boolean;
   url: string;
   protectSupported: boolean;
+  amountUsd?: number | null;
 }): NextActionV1 {
   const base = nextAfterCheck(input);
   if (base.action_kind === "call_sdk_protect_pay" && !protectPayFunnelEnabled()) {

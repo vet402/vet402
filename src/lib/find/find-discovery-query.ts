@@ -39,7 +39,7 @@ function parseCapabilityTagsParam(raw: string | null): string[] | undefined {
 }
 
 export function findDiscoveryExtendedActive(hasProtectParam: boolean, hasTagsParam: boolean): boolean {
-  return protectRankingBlendEnabled() || hasProtectParam || hasTagsParam;
+  return hasProtectParam || hasTagsParam;
 }
 
 export function mcpFindDiscoveryExtended(input: {

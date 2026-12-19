@@ -2,6 +2,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { assertTestDatabaseIsNotProduction } from "./helpers/pg-test-guard";
+import { assertFindSellersOk } from "./helpers/find-origin-main-legacy";
 
 const TEST_DB = process.env.TEST_DATABASE_URL;
 
@@ -82,8 +83,7 @@ if (!TEST_DB) {
     const apiUrls = body.alternatives.map((a: { url: string }) => a.url);
 
     const mcp = await findSellers(deps as never, { query, limit: 10 });
-    assert.notEqual(mcp, "invalid_query");
-    if (mcp === "invalid_query") return;
+    assertFindSellersOk(mcp);
     const mcpUrls = mcp.sellers.map((s: { url: string }) => s.url);
 
     assert.deepEqual(mcpUrls.slice(0, apiUrls.length), apiUrls);
@@ -97,8 +97,7 @@ if (!TEST_DB) {
       findUntested: async () => [],
     };
     const out = await findSellers(deps as never, { query: "x" });
-    assert.notEqual(out, "invalid_query");
-    if (out === "invalid_query") return;
+    assertFindSellersOk(out);
     assert.deepEqual(out.sellers, []);
   });
 }

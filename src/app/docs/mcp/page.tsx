@@ -302,10 +302,12 @@ export default async function McpDocsPage() {
             <code className="text-brand-deep">find_x402_sellers</code> accepts up to 5 controlled tags. Unknown tags
             return <code className="text-brand-deep">invalid_capability_tag</code>. Optional{" "}
             <code className="text-brand-deep">protect_supported: true</code> filters to sellers with a vet402 Protect
-            registration on file. MCP answers also carry a machine-readable <code className="text-brand-deep">next_action</code>{" "}
-            object on <code className="text-brand-deep">find_x402_sellers</code>,{" "}
-            <code className="text-brand-deep">check_x402_seller</code>, and{" "}
-            <code className="text-brand-deep">safe_pay_plan</code>.
+            registration on file. When <code className="text-brand-deep">VET402_PROTECT_PAY_FUNNEL_ENABLED</code> is true,{" "}
+            <code className="text-brand-deep">check_x402_seller</code> and <code className="text-brand-deep">safe_pay_plan</code>{" "}
+            add a machine-readable <code className="text-brand-deep">next_action</code> object (legacy string{" "}
+            <code className="text-brand-deep">next_action</code> when the flag is off). Extended{" "}
+            <code className="text-brand-deep">find_x402_sellers</code> rows may include <code className="text-brand-deep">next_action</code>{" "}
+            when discovery filters are used.
           </p>
           <p className="m-0 font-mono text-[0.75rem] text-brand-lift">{CAPABILITY_TAGS_V1.join(", ")}</p>
         </section>

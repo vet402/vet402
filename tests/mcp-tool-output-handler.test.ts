@@ -4,6 +4,7 @@ import assert from "node:assert/strict";
 import { setMcpDepsForTest } from "@/lib/mcp/deps";
 import { checkEndpointOutput, checkPaymentProofOutput, findSellersOutput } from "@/lib/mcp/schemas";
 import { findSellers, runCheckPaymentProof, type McpDeps } from "@/lib/mcp/tools";
+import { assertFindSellersOk } from "./helpers/find-origin-main-legacy";
 import { readFileSync } from "node:fs";
 
 delete process.env.DATABASE_URL;
@@ -30,7 +31,7 @@ test("findSellers return value satisfies findSellersOutput", async () => {
     })) as McpDeps["findAlternatives"],
   });
   const out = await findSellers(BASE_DEPS as never, { query: "weather" });
-  assert.notEqual(out, "invalid_query");
+  assertFindSellersOk(out);
   const parsed = findSellersOutput.safeParse(out);
   assert.ok(parsed.success, parsed.success ? "" : parsed.error.message);
 });

@@ -1,6 +1,16 @@
+import assert from "node:assert/strict";
 import type { FindListing } from "@/lib/find/reads";
 import { rankFindAlternatives } from "@/lib/find/rank";
 import { jobOf } from "@/lib/find/terms";
+import type { findSellers } from "@/lib/mcp/tools";
+
+export type FindSellersResult = Awaited<ReturnType<typeof findSellers>>;
+export type FindSellersOk = Exclude<FindSellersResult, "invalid_query" | "invalid_capability_tag">;
+
+export function assertFindSellersOk(out: FindSellersResult): asserts out is FindSellersOk {
+  assert.notEqual(out, "invalid_query");
+  assert.notEqual(out, "invalid_capability_tag");
+}
 
 /** Wilson-only rank on origin/main when protect blend is off (protectRanking hook null). */
 export function originMainFindUrlOrder(

@@ -1,6 +1,6 @@
 import type { Recommendation } from "@/lib/decision/rules";
 import { trustLayerStructuredNextActionEnabled } from "@/lib/discovery/trust-layer-active";
-import { nextAfterCheck } from "@/lib/discovery/next-action";
+import { amountUsdFromVerifiedAmount, nextAfterCheck } from "@/lib/discovery/next-action";
 import type { NextActionV1Out } from "@/lib/mcp/schemas";
 
 export function checkSellerNextFields(input: {
@@ -9,6 +9,7 @@ export function checkSellerNextFields(input: {
   url: string;
   protectSupported: boolean;
   legacyNext: string | null;
+  verifiedAmount?: string | null;
 }): { next_action: string | NextActionV1Out | null; next_step?: string | null } {
   if (!trustLayerStructuredNextActionEnabled()) {
     return { next_action: input.legacyNext };
@@ -20,6 +21,7 @@ export function checkSellerNextFields(input: {
       notInCatalog: input.notInCatalog,
       url: input.url,
       protectSupported: input.protectSupported,
+      amountUsd: amountUsdFromVerifiedAmount(input.verifiedAmount),
     }),
   };
 }
