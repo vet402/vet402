@@ -85,18 +85,6 @@ function nextActionV1FromProtectEval(na: SafePayNextAction, url: string): NextAc
   };
 }
 
-/** P1-3 §3.3(a)③: no resolvable price — steer to standard x402, not protect_pay. */
-function unknownPriceNextAction(): SafePayNextAction {
-  return {
-    action_kind: "call_standard_x402",
-    mcp_tool: null,
-    mcp_args: null,
-    sdk_call: null,
-    protect_recommended: false,
-    reason_code: "unknown_price",
-  };
-}
-
 function protectFunnelNextFromEval(input: {
   recommendation: Recommendation;
   url: string;
@@ -105,15 +93,11 @@ function protectFunnelNextFromEval(input: {
   /** check_x402_seller still routes unregistered ALLOW to safe_pay_plan before pay. */
   steerCheckToPlan: boolean;
 }): NextActionV1 {
-  const priceKnown = input.amountUsd !== null;
-  const evalNa =
-    input.protectSupported && !priceKnown && (input.recommendation === "ALLOW" || input.recommendation === "WARN")
-      ? unknownPriceNextAction()
-      : evaluateProtectPlan({
-          recommendation: input.recommendation,
-          registered: input.protectSupported,
-          amountUsd: input.amountUsd,
-        }).next_action;
+  const evalNa = evaluateProtectPlan({
+    recommendation: input.recommendation,
+    registered: input.protectSupported,
+    amountUsd: input.amountUsd,
+  }).next_action;
 
   if (
     input.steerCheckToPlan &&

@@ -27,7 +27,7 @@ export type FindDiscoveryOptions = {
 export type FindDiscoveryParse =
   | { ok: true; options: FindDiscoveryOptions }
   | { ok: false; error: "invalid_query"; field: "protect_supported" }
-  | { ok: false; error: "invalid_capability_tag"; unknown: string[] };
+  | { ok: false; error: "invalid_capability_tag"; unknown: string[]; unknown_count: number };
 
 function parseCapabilityTagsParam(raw: string | null): string[] | undefined {
   if (raw === null) return undefined;
@@ -69,7 +69,14 @@ export function parseFindDiscoveryOptions(searchParams: URLSearchParams): FindDi
   if (hasTags) {
     const parts = parseCapabilityTagsParam(searchParams.get("capability_tags"));
     const tagCheck = validateCapabilityTagsInput(parts);
-    if (!tagCheck.ok) return { ok: false, error: "invalid_capability_tag", unknown: tagCheck.unknown };
+    if (!tagCheck.ok) {
+      return {
+        ok: false,
+        error: "invalid_capability_tag",
+        unknown: tagCheck.unknown,
+        unknown_count: tagCheck.unknown_count,
+      };
+    }
     capabilityTags = tagCheck.tags;
   }
 

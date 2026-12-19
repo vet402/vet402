@@ -762,9 +762,10 @@ export const checkSellerOutput = z
   })
   .strict();
 
-/** P1-4 pay funnel on: structured next_action on safe_pay_plan (no P1-3 protect block required). */
+/** P1-4 both flags on: object next_action is required. P1-3 protect block stays optional. */
 export const safePayPlanOutputTrustFunnel = safePayPlanOutputLegacy
   .extend({
+    protect: safePayProtectBlockSchema.optional(),
     next_action: nextActionV1Schema,
   })
   .strict();

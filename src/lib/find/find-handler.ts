@@ -82,7 +82,7 @@ async function prepareFindListings(
   const registry = await loadProtectRegistryForSellers();
   let pool = listings;
   if (options.capabilityTags.length > 0) {
-    pool = pool.filter((s) => listingMatchesCapabilityTags(s.url, s.description, options.capabilityTags));
+    pool = pool.filter((s) => listingMatchesCapabilityTags(s, options.capabilityTags));
   }
   if (options.protectSupportedFilter) {
     pool = pool.filter((s) => isListingProtectSupported(registry, s.url, s.payTo ?? null));
@@ -111,6 +111,7 @@ export async function handleFind(request: Request, deps: FindDeps): Promise<Resp
         {
           error: "invalid_capability_tag",
           unknown: discoveryParse.unknown,
+          unknown_count: discoveryParse.unknown_count,
           allowlist_url: FIND_CAPABILITY_TAGS_DOCS,
           documentation: FIND_DOCS,
         },
@@ -261,7 +262,7 @@ export async function handleFind(request: Request, deps: FindDeps): Promise<Resp
             wilson_lower_bound: wilson,
             protect_adjusted_lower_bound: meta?.protect_adjusted_lower_bound ?? wilson,
             protect_supported: meta?.protect_supported ?? false,
-            capability_tags: registeredCapabilityTags(s.url, s.description),
+            capability_tags: registeredCapabilityTags(s),
           };
         }),
         rule: FIND_RULE,

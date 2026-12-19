@@ -27,6 +27,8 @@ export type FindListing = {
   priceAmount: string | null;
   /** x402_endpoints.pay_to when present (registry match for protect_supported). */
   payTo?: string | null;
+  /** Operator-assigned capability tags. Path segments and descriptions are not used. */
+  capabilityTags?: readonly string[] | null;
   network: string | null;
   /** x402_endpoints.method。無い行は null。 */
   method?: string | null;

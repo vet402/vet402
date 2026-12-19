@@ -315,8 +315,8 @@ test("p14n low: weather search path with hourly forecast does not infer web-sear
 });
 
 test("p14n low: vocabulary tag attaches only when a path segment equals the tag", () => {
-  assert.equal(inferCapabilityTags("https://api.example/v1/weather", "hourly forecast").includes("weather"), true);
-  assert.equal(inferCapabilityTags("https://api.example/v1/web-search", "docs").includes("web-search"), true);
+  assert.equal(inferCapabilityTags("https://api.example/v1/weather", "hourly forecast").includes("weather"), false);
+  assert.equal(inferCapabilityTags("https://api.example/v1/web-search", "docs").includes("web-search"), false);
   assert.equal(inferCapabilityTags("https://api.example/v1/search", "web search").includes("web-search"), false);
   assert.equal(inferCapabilityTags("https://weather.example/v1", "hourly forecast").includes("weather"), false);
 });
@@ -330,6 +330,7 @@ test("p14n low: agent card trust skill names GET /api/v1/agent-trust", () => {
 
 test("p14n: find capability_tags web-search keeps a listing whose path segment is web-search", async () => {
   const row = listing("https://a.example/v1/web-search", "hourly forecast");
+  row.capabilityTags = ["web-search"];
   const res = await handleFind(new Request("https://vet402.com/api/v1/find?q=search&capability_tags=web-search"), {
     findAlternatives: async () => ({ fetchedAt: NOW.toISOString(), listings: [row] }),
     db: null,

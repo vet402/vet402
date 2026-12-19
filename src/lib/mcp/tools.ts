@@ -123,7 +123,8 @@ import {
 import { verdictNextStep } from "@/lib/decision/verdict-next-step";
 import { validateCapabilityTagsInput } from "@/lib/discovery/capability-tags";
 import { listingMatchesCapabilityTags, registeredCapabilityTags } from "@/lib/discovery/infer-capability-tags";
-import { amountUsdFromVerifiedAmount, nextAfterCheck, nextAfterFind } from "@/lib/discovery/next-action";
+import { amountUsdFromVerifiedAmount, nextAfterFind } from "@/lib/discovery/next-action";
+import { safePayPlanNextFields } from "@/lib/mcp/safe-pay-plan-next";
 import { buildFindProtectRankMeta, protectFindRankingFromMeta } from "@/lib/protect/find-ranking-meta";
 import {
   hostOfListingUrl,
@@ -1230,7 +1231,9 @@ export async function findSellers(
     rules_version: publicRulesVersion(new Date(asOf)),
     as_of: asOf,
     truncated: false,
-    ...(extended ? { next_action: nextAfterFind({ hasSellers: false, query: q }) } : {}),
+    ...(trustLayerStructuredNextActionEnabled()
+      ? { next_action: nextAfterFind({ hasSellers: false, query: q }) }
+      : {}),
   });
 
   if (input.query === undefined) {
@@ -1260,7 +1263,7 @@ export async function findSellers(
 
   let listings = pool.listings;
   if (extended && tagCheck.tags.length > 0) {
-    listings = listings.filter((s) => listingMatchesCapabilityTags(s.url, s.description, tagCheck.tags));
+    listings = listings.filter((s) => listingMatchesCapabilityTags(s, tagCheck.tags));
   }
   if (input.protect_supported === true && registry) {
     listings = listings.filter((s) => isListingProtectSupported(registry, s.url, s.payTo ?? null));
@@ -1303,7 +1306,7 @@ export async function findSellers(
       ...base,
       protect_adjusted_lower_bound: meta?.protect_adjusted_lower_bound ?? wilson,
       protect_supported: meta?.protect_supported ?? false,
-      capability_tags: registeredCapabilityTags(s.url, s.description),
+      capability_tags: registeredCapabilityTags(s),
     };
   };
 
@@ -1325,7 +1328,7 @@ export async function findSellers(
       rules_version: publicRulesVersion(new Date(pool.fetchedAt)),
       as_of: pool.fetchedAt,
       truncated: false,
-      ...(extended
+      ...(trustLayerStructuredNextActionEnabled()
         ? {
             next_action: nextAfterFind({
               hasSellers: sellers.length > 0,
@@ -1673,10 +1676,10 @@ export function registerVet402Tools(server: McpServer, deps: McpDeps, state: Mcp
         ? TOOL_TEXT.safe_pay_plan.descriptionProtect
         : TOOL_TEXT.safe_pay_plan.description,
       inputSchema: safePayPlanProtectEnabled() ? safePayPlanInput : safePayPlanInputLegacy,
-      outputSchema: safePayPlanProtectEnabled()
-        ? safePayPlanOutputProtect({ includeTrustProfile: agentTrustProfileToolListed() })
-        : trustLayerStructuredNextActionEnabled()
-          ? safePayPlanOutputTrustFunnel
+      outputSchema: trustLayerStructuredNextActionEnabled()
+        ? safePayPlanOutputTrustFunnel
+        : safePayPlanProtectEnabled()
+          ? safePayPlanOutputProtect({ includeTrustProfile: agentTrustProfileToolListed() })
           : safePayPlanOutputLegacy,
       annotations: { title: TOOL_TEXT.safe_pay_plan.title, ...ANNOTATIONS },
     },
@@ -1694,12 +1697,25 @@ export function registerVet402Tools(server: McpServer, deps: McpDeps, state: Mcp
           amount_usd: (args as { amount_usd?: number | null }).amount_usd,
         });
         if (!trustLayerStructuredNextActionEnabled()) return ok(built);
-        const nextAction = (built as { next_action?: { action_kind?: string } }).next_action;
-        return ok(
-          funnelOnlySafePayPlanBody(built, {
-            next_action: nextAction as Parameters<typeof funnelOnlySafePayPlanBody>[1]["next_action"],
-          }),
+        const amountUsd = await resolveProtectPlanAmountUsd(
+          args.url,
+          args.method,
+          built,
+          (args as { amount_usd?: number | null }).amount_usd,
         );
+        const protectSupported = await protectSupportedForListing(
+          deps,
+          seller.canonical_url ?? args.url,
+          seller.verified_terms?.pay_to ?? built.pay_to,
+        );
+        const nextFields = safePayPlanNextFields({
+          recommendation: built.recommendation,
+          notInCatalog: built.not_in_catalog,
+          url: seller.canonical_url ?? args.url,
+          protectSupported,
+          amountUsd,
+        });
+        return ok(funnelOnlySafePayPlanBody(built, nextFields));
       }),
   );
   server.registerTool(

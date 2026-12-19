@@ -1,31 +1,34 @@
-import { CAPABILITY_TAGS_V1, isCapabilityTagV1, type CapabilityTagV1 } from "@/lib/discovery/capability-tags";
+import { isCapabilityTagV1, type CapabilityTagV1 } from "@/lib/discovery/capability-tags";
+
+export type CapabilityTaggedListing = {
+  capabilityTags?: readonly string[] | null;
+};
 
 /**
- * Attach a vocabulary tag only when that tag equals one URL path segment.
- * Spec 3.4(b) lists the 16 tags and does not define generic needles such as "search".
+ * Path segments and descriptions are seller-controlled. Tags come only from
+ * operator-assigned listing rows.
  */
-export function inferCapabilityTags(url: string, _description: string | null): CapabilityTagV1[] {
-  let pathname = "";
-  try {
-    pathname = new URL(url).pathname.toLowerCase();
-  } catch {
-    return [];
-  }
-  const segments = new Set(pathname.split("/").filter(Boolean));
-  return CAPABILITY_TAGS_V1.filter((tag) => segments.has(tag) && isCapabilityTagV1(tag));
+export function inferCapabilityTags(_url: string, _description: string | null): CapabilityTagV1[] {
+  return [];
 }
 
-/** Listing tags are the registered vocabulary only. Unknown tokens are dropped. */
-export function registeredCapabilityTags(url: string, description: string | null): CapabilityTagV1[] {
-  return inferCapabilityTags(url, description).filter(isCapabilityTagV1);
+/** Listing tags are the operator-assigned vocabulary only. Unknown tokens are dropped. */
+export function registeredCapabilityTags(listing: CapabilityTaggedListing): CapabilityTagV1[] {
+  const raw = listing.capabilityTags ?? [];
+  const tags: CapabilityTagV1[] = [];
+  for (const item of raw) {
+    if (typeof item !== "string") continue;
+    const tag = item.trim().toLowerCase();
+    if (isCapabilityTagV1(tag) && !tags.includes(tag)) tags.push(tag);
+  }
+  return tags;
 }
 
 export function listingMatchesCapabilityTags(
-  url: string,
-  description: string | null,
+  listing: CapabilityTaggedListing,
   required: readonly CapabilityTagV1[],
 ): boolean {
   if (required.length === 0) return true;
-  const have = new Set(registeredCapabilityTags(url, description));
+  const have = new Set(registeredCapabilityTags(listing));
   return required.every((t) => have.has(t));
 }

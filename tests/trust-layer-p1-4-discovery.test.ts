@@ -13,7 +13,10 @@ import { readFileSync } from "node:fs";
 test("capability_tags: unknown tag is rejected", () => {
   const bad = validateCapabilityTagsInput(["web-search", "not-a-real-tag"]);
   assert.equal(bad.ok, false);
-  if (!bad.ok) assert.ok(bad.unknown.includes("not-a-real-tag"));
+  if (!bad.ok) {
+    assert.equal(JSON.stringify(bad).includes("not-a-real-tag"), false);
+    assert.equal(bad.unknown_count, 1);
+  }
   const ok = validateCapabilityTagsInput(["weather", "web-search"]);
   assert.equal(ok.ok, true);
   if (ok.ok) assert.deepEqual(ok.tags, ["weather", "web-search"]);
@@ -140,6 +143,7 @@ test("GET /api/v1/find with blend off omits P1-4 alternative fields", async () =
     paidAttempts30d: 12,
     resultUnseen30d: 0,
     lastAttemptAt: "2026-12-01T00:00:00.000Z",
+    capabilityTags: ["web-search"],
   };
   const res = await handleFind(new Request("https://vet402.com/api/v1/find?q=search"), {
     findAlternatives: async () => ({ fetchedAt: new Date().toISOString(), listings: [listing] }),

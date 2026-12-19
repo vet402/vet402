@@ -28,45 +28,48 @@ export const CAPABILITY_TAGS_ALLOWLIST_URL = "https://vet402.com/docs/mcp#capabi
 
 export const CAPABILITY_TAGS_MAX = 5;
 
-/** Echo unknown tags only when they already look like a tag token. */
-function unknownTagForResponse(raw: string): string {
-  const t = raw.trim().toLowerCase();
-  if (TAG_PATTERN.test(t) && t.length <= 32) return t;
-  return "invalid";
-}
-
 export function isCapabilityTagV1(tag: string): tag is CapabilityTagV1 {
   return TAG_SET.has(tag);
 }
 
 export type CapabilityTagValidation =
   | { ok: true; tags: CapabilityTagV1[] }
-  | { ok: false; code: "invalid_capability_tag"; unknown: string[] };
+  | { ok: false; code: "invalid_capability_tag"; unknown: string[]; unknown_count: number };
 
-/** Reject unknown tags, enforce max length and count. */
+function invalidTagResult(count: number): CapabilityTagValidation {
+  const n = Math.max(1, count);
+  return {
+    ok: false,
+    code: "invalid_capability_tag",
+    unknown: Array.from({ length: n }, () => "invalid"),
+    unknown_count: n,
+  };
+}
+
+/** Reject unknown tags, enforce max length and count. Never echo caller input. */
 export function validateCapabilityTagsInput(raw: unknown): CapabilityTagValidation {
   if (raw === undefined || raw === null) return { ok: true, tags: [] };
   if (!Array.isArray(raw)) {
-    return { ok: false, code: "invalid_capability_tag", unknown: [unknownTagForResponse(String(raw))] };
+    return invalidTagResult(1);
   }
   if (raw.length > CAPABILITY_TAGS_MAX) {
-    return { ok: false, code: "invalid_capability_tag", unknown: ["too_many_tags"] };
+    return invalidTagResult(raw.length);
   }
   const tags: CapabilityTagV1[] = [];
-  const unknown: string[] = [];
+  let unknownCount = 0;
   for (const item of raw) {
     if (typeof item !== "string") {
-      unknown.push(unknownTagForResponse(String(item)));
+      unknownCount += 1;
       continue;
     }
     const t = item.trim().toLowerCase();
     if (!TAG_PATTERN.test(t) || t.length > 32) {
-      unknown.push(unknownTagForResponse(item));
+      unknownCount += 1;
       continue;
     }
-    if (!isCapabilityTagV1(t)) unknown.push(t);
+    if (!isCapabilityTagV1(t)) unknownCount += 1;
     else if (!tags.includes(t)) tags.push(t);
   }
-  if (unknown.length > 0) return { ok: false, code: "invalid_capability_tag", unknown };
+  if (unknownCount > 0) return invalidTagResult(unknownCount);
   return { ok: true, tags };
 }

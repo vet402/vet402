@@ -73,6 +73,7 @@ function listing(host: string, delivered: number, attempts: number): FindListing
     resultUnseen30d: 0,
     lastAttemptAt: "2026-12-01T00:00:00.000Z",
     payTo: PAY_TO,
+    capabilityTags: ["web-search"],
   };
 }
 
@@ -169,7 +170,7 @@ test("p14l medium 3: capability_tags stay inside the registered vocabulary", () 
     "https://api.example/v1/weather?q=not-a-real-tag",
     "hourly xyzzy forecast with the word search",
   );
-  assert.ok(tags.length > 0);
+  assert.deepEqual(tags, []);
   for (const tag of tags) {
     assert.equal(isCapabilityTagV1(tag), true, tag);
     assert.equal((CAPABILITY_TAGS_V1 as readonly string[]).includes(tag), true, tag);
@@ -185,6 +186,7 @@ test("p14l medium 3: find rows do not emit tags outside the registered vocabular
   row.description = "hourly xyzzy forecast";
   row.url = "https://a.example/v1/web-search";
   row.resourceKey = "a.example/v1/web-search";
+  row.capabilityTags = ["web-search"];
   const res = await handleFind(
     new Request("https://vet402.com/api/v1/find?q=search&capability_tags=web-search"),
     {

@@ -57,7 +57,10 @@ test("p14k low 1: REST unknown capability_tags do not echo control characters", 
 test("p14k low 1: validateCapabilityTagsInput still names a token-shaped unknown tag", () => {
   const bad = validateCapabilityTagsInput(["not-a-real-tag"]);
   assert.equal(bad.ok, false);
-  if (!bad.ok) assert.deepEqual(bad.unknown, ["not-a-real-tag"]);
+  if (!bad.ok) {
+    assert.equal(JSON.stringify(bad).includes("not-a-real-tag"), false);
+    assert.equal(bad.unknown_count, 1);
+  }
 });
 
 test("p14k low 1: raw control characters in unknown tags are not returned", () => {

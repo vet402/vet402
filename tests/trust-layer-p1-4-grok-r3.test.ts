@@ -126,7 +126,7 @@ test("grok r3 low 3: findSellers rejects unknown capability_tags with invalid_ca
 test("grok r3 low 2: chat path segment on weather API does not infer llm-inference", () => {
   const tags = inferCapabilityTags("https://api.example/v1/chat/weather", "hourly forecast");
   assert.equal(tags.includes("llm-inference"), false);
-  assert.equal(tags.includes("weather"), true);
+  assert.equal(tags.includes("weather"), false);
 });
 
 function stubOutcome(origin: string, verdict: "pass" | "fail"): ProtectOutcomeRow {

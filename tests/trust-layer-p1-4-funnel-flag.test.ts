@@ -24,8 +24,8 @@ function withFunnelOn(run: () => void) {
   }
 }
 
-/** P1-3 §3.3(a)③: neither suggested_max_usd nor amount_usd nor live 402 price — no protect_pay. */
-test("when funnel flag is on, ALLOW + protect without resolved amount does not recommend protect_pay", () => {
+/** P1-4 copies P1-3: registered unknown price stays on evaluateProtectPlan, not a local pay branch. */
+test("when funnel flag is on, ALLOW + protect without resolved amount copies evaluateProtectPlan", () => {
   withFunnelOn(() => {
     const input = {
       recommendation: "ALLOW" as const,
@@ -34,13 +34,19 @@ test("when funnel flag is on, ALLOW + protect without resolved amount does not r
       protectSupported: true,
       amountUsd: null as number | null,
     };
+    const p13 = evaluateProtectPlan({
+      recommendation: "ALLOW",
+      registered: true,
+      amountUsd: null,
+    }).next_action;
     const check = nextAfterCheck(input);
     const plan = nextAfterSafePayPlan(input);
     for (const na of [check, plan]) {
-      assert.equal(na.action_kind, "call_standard_x402");
-      assert.equal(na.reason_code, "unknown_price");
-      assert.equal(na.protect_recommended, false);
-      assert.equal(na.sdk_call, null);
+      assert.equal(na.action_kind, p13.action_kind);
+      assert.equal(na.reason_code, p13.reason_code);
+      assert.equal(na.protect_recommended, p13.protect_recommended);
+      assert.equal(na.sdk_call?.mode ?? null, p13.sdk_call?.mode ?? null);
+      assert.notEqual(na.action_kind, "call_standard_x402");
     }
   });
 });
