@@ -1,7 +1,7 @@
 // ============================================================
 // Hedera-402 payer（2026-11-27）——Hedera（`hedera:mainnet` / `hedera:testnet`）上の x402 `exact` scheme。
 //
-// 正本: 改造していない `@x402/hedera` 2.31.0 の ExactHederaScheme と createClientHederaSigner。
+// 正本: 改造していない `@x402/hedera` 2.33.0 の ExactHederaScheme と createClientHederaSigner。
 // 払い手は HEDERA_PAYER_ACCOUNT_ID（0.0.x）と HEDERA_PAYER_PRIVATE_KEY（ECDSA secp256k1 の hex）。
 // 鍵の値はログ・誤り・記録に出さない（redact.ts の redactHederaSecret が誤りの本文から伏せる）。
 //
