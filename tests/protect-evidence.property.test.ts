@@ -78,6 +78,28 @@ test("unresolved share increases monotonically when unresolved rows are added", 
   assert.ok(share(e1) >= share(e0));
 });
 
+test("rule_violation reason codes count toward declaration_mismatch in fail_breakdown", () => {
+  const lists = verifiedEmptyAffiliatedListsState();
+  const h = "0x" + "ab".repeat(32);
+  const keys = new Map<string, PayerResolution>();
+  keys.set(normalizedUnitKey(h, null), { payerKey: "p1", unresolved: false, amountAtomic: 1n });
+  keys.set(normalizedUnitKey("0x" + "cd".repeat(32), null), { payerKey: "p2", unresolved: false, amountAtomic: 1n });
+  keys.set(normalizedUnitKey("0x" + "ef".repeat(32), null), { payerKey: "p3", unresolved: false, amountAtomic: 1n });
+  const fail = row({
+    paymentInfoHash: h,
+    verdict: "fail",
+    reasonCodes: ["rule_violation:size"],
+  });
+  const e = aggregateProtectEvidence({
+    rows: [fail, row({ paymentInfoHash: "0x" + "cd".repeat(32) }), row({ paymentInfoHash: "0x" + "ef".repeat(32) })],
+    payerByUnitKey: keys,
+    observedAt: new Date(),
+    affiliatedLists: lists,
+  });
+  assert.equal(e.fail_breakdown?.declaration_mismatch, 1);
+  assert.equal(e.fail_breakdown?.body_reveal, 0);
+});
+
 test("all unresolved payers => insufficient_independence or no_data, never qualified", () => {
   const rand = rng(42);
   for (let i = 0; i < 500; i++) {
