@@ -76,6 +76,6 @@ CI は `.github/workflows/ci.yml`（typecheck・lint・test・build・python-sdk
 
 ## 5. 構造上の注意 / Structural notes
 
-- 循環依存は型のみの import を含めると 48 件、実行時の import だけなら 6 件ある（madge 実測。`answer-check/run-one ↔ index`、`settlement-verify ↔ settlement-verify-tempo`、`decision/l1-window-purchases ↔ seller-facts`、`sellers/cached → seller-detail-cache-view → reputation`、`decision/rules-text ↔ integrity/integrity-copy`）。
+- 循環依存は型のみの import を含めると 48 件、実行時の import だけなら分割前は 6 件あった（madge 実測。`answer-check/run-one ↔ index`、`settlement-verify ↔ settlement-verify-tempo`、`decision/l1-window-purchases ↔ seller-facts`、`sellers/cached → seller-detail-cache-view → reputation`、`decision/rules-text ↔ integrity/integrity-copy`）。
 - `src` に 1,000 行を超えるファイルが 20 本ある（最大は `observatory/l1-runner.ts` の 6,594 行）。
 - 旧名 "Vouch" が環境変数（`VOUCH_API_KEY` など）・ログ接頭辞・Webhook ヘッダに残っている。公開互換を守るため変えていない。

@@ -58,7 +58,7 @@ A も B も、公開のヘッダ形式と `alg=ed25519` を変えないなら、
 
 コードは、いまの鍵と前の公開鍵を同時に JWKS へ出せる（`getResponseSigningJwks`）。
 
-1. 新しい Ed25519 PKCS#8 を作り、`VET402_RESPONSE_SIGNING_KEY` をそれに替える。値はこの文書に書かない。作るのは Takeshi。
+1. 新しい Ed25519 PKCS#8 を作り、`VET402_RESPONSE_SIGNING_KEY` をそれに替える。値はこの文書に書かない。作るのは運営者。
 2. 古い公開鍵を `VET402_RESPONSE_SIGNING_PREVIOUS_PUBLIC_JWK` に入れる。秘密鍵は入れない。
 3. デプロイして、メモリに残った古い秘密鍵を捨てる。
 4. `GET /.well-known/vet402-keys.json` に、新しい `kid` と古い `kid` の両方が出ることを見る。

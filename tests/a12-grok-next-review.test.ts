@@ -1,4 +1,4 @@
-// Repro inputs from ~/Takeshi_Automation/output/1219/reviews/a12_grok_next.out
+// Repro inputs from the A12 independent review (round g, 2026-12-20).
 // (canonical body: last VERDICT block removed).
 // Run: env -u DATABASE_URL npx tsx --test --test-concurrency=2 tests/a12-grok-next-review.test.ts
 import assert from "node:assert/strict";
