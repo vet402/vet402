@@ -3,8 +3,7 @@ import type * as schema from "@/lib/db/schema";
 
 type Db = NodePgDatabase<typeof schema>;
 import { diagnoseLive } from "@/lib/diagnose/diagnose";
-import type { CheckSellerDeps } from "@/lib/mcp/tools";
-import { checkSeller } from "@/lib/mcp/tools";
+import type { CheckSellerDeps, CheckSellerFn } from "@/lib/mcp/check-seller-deps";
 import { parseListingNetworkQuery } from "@/lib/answer/network-query";
 import { APPROVAL_NETWORK, APPROVE_PAGE_BASE } from "./constants";
 import { expiresAtFrom, insertApprovalRequest, mintApprovalInsertSecrets, newApprovalId } from "./store";
@@ -41,6 +40,7 @@ export async function requestPaymentApproval(
   db: Db,
   deps: CheckSellerDeps,
   input: RequestPaymentApprovalInput,
+  runCheckSeller: CheckSellerFn,
 ): Promise<RequestPaymentApprovalResult> {
   const url = input.url.trim();
   const method = methodOf(input.method);
@@ -58,7 +58,7 @@ export async function requestPaymentApproval(
     };
   }
 
-  const seller = await checkSeller(deps, {
+  const seller = await runCheckSeller(deps, {
     url,
     method,
     ...(parsedNet.pickOpts.network ? { network: parsedNet.pickOpts.network } : {}),

@@ -1,3 +1,7 @@
+// ============================================================
+// paidCheckX402Body、paidCheckX402Headers を export する。
+// 入口: paidCheckX402Body、paidCheckX402Headers。
+// ============================================================
 import { b64json, paymentRequirements } from "@/lib/x402/base-usdc";
 import { paidCheckPriceAtomic } from "./config";
 import { paidCheckBazaarExtension, paidCheckResource } from "./bazaar";

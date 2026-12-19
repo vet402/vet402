@@ -1,3 +1,7 @@
+// ============================================================
+// resetProKeylessSchemaReadyForTest、handleProKeylessHttp、handleProKeylessRecoveryHttp を export する。
+// 入口: resetProKeylessSchemaReadyForTest、handleProKeylessHttp、handleProKeylessRecoveryHttp。
+// ============================================================
 import { NextRequest, NextResponse } from "next/server";
 import { getDb } from "@/lib/db/client";
 import { isMissingSchemaError } from "@/lib/db/pg-errors";

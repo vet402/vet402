@@ -1,3 +1,7 @@
+// ============================================================
+// Shared response headers for public page Markdown mirrors.
+// 入口: markdownResponse。
+// ============================================================
 import { SITE_URL } from "@/lib/site-url";
 
 /**

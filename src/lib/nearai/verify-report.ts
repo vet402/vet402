@@ -1,3 +1,7 @@
+// ============================================================
+// VerifyQvlFn、NearReportVerifyResult、verifyNearReport を export する。
+// 入口: VerifyQvlFn、NearReportVerifyResult、verifyNearReport。
+// ============================================================
 import { createHash } from "node:crypto";
 import { getCollateralAndVerify, INTEL_PCS_URL, PHALA_PCCS_URL } from "@phala/dcap-qvl";
 import { ACCEPTED_TCB_CRYPTO, ACCEPTED_TCB_STRICT } from "./failure-class";

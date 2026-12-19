@@ -1,3 +1,7 @@
+// ============================================================
+// ENDPOINT_DB_EVENT_TYPES の出来事を x402DelistingEvents に insert する。
+// 入口: EndpointEventsDb, endpointDownFailThreshold, ENDPOINT_DB_EVENT_TYPES, DELIVERY_DB_EVENT_TYPES, EndpointDbEventType, recordEndpointEventsAfterProbe, recordDeliveryFailedEvent, recordDeliveryRefundedEvent。
+// ============================================================
 import { desc, eq, sql } from "drizzle-orm";
 import type { PostgresJsDatabase } from "drizzle-orm/postgres-js";
 import type { NeonHttpDatabase } from "drizzle-orm/neon-http";

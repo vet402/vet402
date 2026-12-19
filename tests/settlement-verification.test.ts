@@ -21,14 +21,16 @@ const read = (...p: string[]) => readFileSync(join(process.cwd(), ...p), "utf8")
 
 test("購入バッチは settled を名乗らない（照合を経ないと昇格しない）", () => {
   const runner = read("src", "lib", "observatory", "l1-runner.ts");
+  const classified = read("src", "lib", "observatory", "l1", "classify-response.ts");
+  const purchasePath = `${runner}\n${classified}`;
   assert.match(
-    runner,
+    purchasePath,
     /\? "settle_claimed"/,
     "購入直後の status が settle_claimed でない——売り手の主張を settled と呼んでいる",
   );
-  // 購入経路から settled を直接立てていないこと
+  // 購入経路から settled を直接立てていないこと（分類を分けたあとも、両方を見る）
   assert.doesNotMatch(
-    runner,
+    purchasePath,
     /claimedAndWellFormed\s*\n?\s*\?\s*"settled"/,
     "購入経路が settled を直接立てている",
   );

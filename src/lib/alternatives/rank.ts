@@ -1,3 +1,7 @@
+// ============================================================
+// PickVerdictAlternativesInput、rankVerdictAlternativeRows、toVerdictAlternative、pickVerdictAlternatives を export する。
+// 入口: PickVerdictAlternativesInput、rankVerdictAlternativeRows、toVerdictAlternative、pickVerdictAlternatives。
+// ============================================================
 import type { Recommendation } from "@/lib/decision/rules";
 import { VERDICT_ALTERNATIVES_MAX, type VerdictAlternative, type VerdictAlternativesIndexRow } from "./types";
 import { sameUseAs, type UseMatchKeys } from "./match";

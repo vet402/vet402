@@ -1,3 +1,6 @@
+type ApiKeyEnv = NodeJS.ProcessEnv | Readonly<Record<string, string | undefined>>;
+/** Non-empty `VET402_API_KEY` wins; empty string counts as unset and falls back to `VOUCH_API_KEY`. */
+export declare function resolveMcpBearerApiKey(env?: ApiKeyEnv): string | undefined;
 export type TrustScoreResult = {
     agentId: string;
     wallet: string | null;
@@ -314,3 +317,4 @@ export type ResolveResult = {
     endpoints?: ResolveEndpointRef[];
 };
 export declare function resolveQuery(q: string, method?: "GET" | "POST"): Promise<ResolveResult>;
+export {};

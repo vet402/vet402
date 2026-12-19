@@ -1,3 +1,8 @@
+// ============================================================
+// checkBinaryKind は check が binary_kind の AnswerVerdict を返す。
+// 入口: checkBinaryKind。
+// 注意: bodyHead が文字列でない行は空の応答にしない。
+// ============================================================
 import {
   binaryMediaTypeFromCatalog,
   binaryMediaTypeFromDocument,

@@ -1,3 +1,7 @@
+// ============================================================
+// offeredPayToFromProbeMeta、PaytoChangeSignals、paytoChangeSignalsOf を export する。
+// 入口: offeredPayToFromProbeMeta、PaytoChangeSignals、paytoChangeSignalsOf。
+// ============================================================
 import { toCaip2 } from "@/lib/observatory/chains";
 import type { VerifiedPayTo } from "./types";
 import type { ProbeInput } from "./seller-facts";

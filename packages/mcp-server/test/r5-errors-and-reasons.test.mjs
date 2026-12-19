@@ -8,7 +8,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { KNOWN_ERROR_CODES, sanitizeToolError } from "../dist/tool-errors.js";
-import { VouchApiError } from "../dist/vouch-client.js";
+import { VouchApiError } from "../dist/api-client.js";
 import { decideFromFailure, refusalReasonCodes, NON_REFUSAL_REASON_CODES } from "../dist/decision.js";
 import { resourceDecision, verifiedTermsNote } from "../dist/resource-decision.js";
 

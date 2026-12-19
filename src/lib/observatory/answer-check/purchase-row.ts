@@ -1,3 +1,8 @@
+// ============================================================
+// 購入行に残した 402 の記録を答えチェック用の文書にし、購入行から StoredAnswer を組む。
+// 入口: sellerDocumentFromChallenge402, storedAnswerFromPurchaseRow。
+// 注意: storedAnswerFromPurchaseRow のコメントはネットワーク無し、と書いている。
+// ============================================================
 import { l2ReadingOf } from "@/lib/observatory/l2-check";
 import { PURCHASE_EVIDENCE_VERSION } from "@/lib/observatory/purchase-evidence";
 import type { StoredAnswer } from "./types";

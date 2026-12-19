@@ -1,3 +1,7 @@
+// ============================================================
+// researchIntakeEnabled、INTAKE_PATH、INTAKE_MAX_CHARS、INTAKE_PER_MINUTE_PER_IP、INTAKE_QUESTIONS、IntakeQuestionId、IntakeAnswers、IntakeParse、ほか 4 個 を export する。
+// 入口: researchIntakeEnabled、INTAKE_PATH、INTAKE_MAX_CHARS、INTAKE_PER_MINUTE_PER_IP、INTAKE_QUESTIONS、IntakeQuestionId、IntakeAnswers、IntakeParse、parseIntakeForm、storeIntakeAnswers、intakeRateLimitKey、intakeLimitStatus。
+// ============================================================
 import { getDb } from "@/lib/db/client";
 import { researchIntakeAnswers } from "@/lib/db/schema";
 import { logServerErrorSafe } from "@/lib/util/log-safe";

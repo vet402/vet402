@@ -1,3 +1,7 @@
+// ============================================================
+// ChainGetLogsParams、getLogsChunkSize、getLogsChunkConcurrency、rangeTooWideReason、isRangeTooWideError、providerStatedRangeLimit、__resetLearnedRangeCapsForTests、isRateLimitError、ほか 3 個 を export する。
+// 入口: ChainGetLogsParams、getLogsChunkSize、getLogsChunkConcurrency、rangeTooWideReason、isRangeTooWideError、providerStatedRangeLimit、__resetLearnedRangeCapsForTests、isRateLimitError、isRequestLimitError、isGetLogsRetryableLimitError、getLogsChunked。
+// ============================================================
 import type { BlockTag } from "viem";
 import type { getPublicClient } from "./client";
 import { mapWithConcurrency } from "@/lib/util/concurrency";

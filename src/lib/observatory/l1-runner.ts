@@ -80,7 +80,6 @@ import {
   declaredPayTosFor,
   encodePaymentHeader,
   type ChallengeAccept,
-  evmChainFor,
   isArcL1Enabled,
   isArbitrumL1Enabled,
   isAvalancheL1Enabled,
@@ -91,18 +90,15 @@ import {
   selectAccept,
   signX402Payment,
 } from "./x402-payer";
-import { offeredAtOrBelowListing } from "./price-at-or-below";
 import { checkOfferReceipt } from "./offer-receipt";
 import { logServerErrorSafe, logServerWarnSafe } from "@/lib/util/log-safe";
 import { ARKIV_RULING_GATE_TIMEOUT_MS, checkArkivRuling as defaultCheckArkivRuling, createBatchRulingBreaker, type ArkivRulingCheck } from "./arkiv-ruling-gate";
-import { isWellFormedSettlementTx } from "@/lib/validation/settlement-tx";
 import { Keypair } from "@solana/web3.js";
 import {
   SOLANA_MAINNET_CAIP2,
   buildSolanaPaymentTransaction,
   encodeSolanaPaymentHeader,
   isSolanaL1Enabled,
-  selectSolanaAccept,
 } from "./sol402-payer";
 import type { Wallet as XrplWallet } from "xrpl";
 import { XRPL_MAINNET_CAIP2 } from "./chains";
@@ -178,8 +174,6 @@ import {
   isHederaL1Enabled,
   loadHederaPayer,
   readHederaExchangeRate,
-  selectHederaAccept,
-  tinybarsToLedgerUnits,
   wouldExceedHederaTotalCap,
   type HederaExchangeRate,
   type HederaNetwork,
@@ -196,13 +190,9 @@ import {
   gatewayLeafFacts,
   gatewayPostBodyUnknownExcludedCountSql,
   gatewayPrimaryExclusionSql,
-  gatewaySignedStatus,
-  hasSignableNativeArcAccept,
-  hasSignableOtherRailAccept,
   isArcGatewayL1Enabled,
   readArcGatewayAvailable as readArcGatewayAvailableProd,
   gatewaySellerResource,
-  selectArcGatewayAccept,
   signArcGatewayPayment,
   type ArcGatewaySigned,
   type ArcGatewaySigner,
@@ -235,7 +225,6 @@ import {
   isTempoL1Enabled,
   parseMppChallengesFromHeaders,
   parseMppReceipt,
-  selectMppChallenge,
   type MppxCharge,
 } from "./mpp-payer";
 // L2（宣言との一致）の判定と、支払い付き応答の本文の読み取り上限（2026-09-29・l2-check.ts）。
@@ -265,6 +254,9 @@ import {
   promotePinnedPurchaseCandidates,
   type PinnedPurchaseMeta,
 } from "./pinned-purchases";
+import { buildLedgerPayment, STELLAR_PUBNET_CAIP2 } from "./l1/build-payment";
+import { classifyPaidPurchaseResponse } from "./l1/classify-response";
+import { precheckPurchaseAccept } from "./l1/precheck";
 
 import {
   notSellerRetestRequestSourceSql,
@@ -275,6 +267,7 @@ import {
   type SellerRetestRequest,
 } from "./seller-retest-requests";
 
+export { purchaseLedgerNetwork } from "./l1/build-payment";
 
 export type L1BatchSummary = {
   attempted: number;
@@ -651,20 +644,10 @@ type Candidate = {
  * 1 度でも出た endpoint にも渡さない。
  */
 /**
- * Stellar pubnet の定数。stellar402-payer.ts と同じ文字列。ここから static import しない
+ * Stellar の USDC。stellar402-payer.ts と同じ文字列。そこからは static import しない
  * （旗 OFF のとき `@x402/stellar` を読まない。署名器は loadStellarPayerModule だけが読む）。
+ * pubnet の CAIP-2 は l1/build-payment.ts の STELLAR_PUBNET_CAIP2。
  */
-const STELLAR_PUBNET_CAIP2 = "stellar:pubnet";
-
-/**
- * 行に書く network。Stellar は壁の文字列を使わない（完全一致で選んでも、表記は定数に固定する）。
- * 壁の値をそのまま書く変異は、壁が定数と違う文字列でも定数を返すことで落ちる。
- */
-export function purchaseLedgerNetwork(input: { isXrpl: boolean; isStellar: boolean; acceptNetwork: string }): string {
-  if (input.isXrpl) return XRPL_MAINNET_CAIP2;
-  if (input.isStellar) return STELLAR_PUBNET_CAIP2;
-  return input.acceptNetwork;
-}
 const STELLAR_USDC_CLASSIC = "USDC:GA5ZSEJYB37JRC5AVCIA5MOP4RHTM335X2KGX3IHOJAPP5RE34K4KZVN";
 const STELLAR_USDC_SAC = "CCW67TSZV3SSS2HXMBQ5JFGCKJNXKZM7UQUWUZPUTHXSTZLEO7SJMI75";
 
@@ -5074,250 +5057,78 @@ async function purchaseOne(input: {
     ? { ...challenge, accepts: sellerRequestAccepts(challenge.accepts, candidate.sellerRequest) }
     : challenge;
 
-  // 同じネットワークの 402 額が 1 回の上限（またはその日の残り）を超えるとき、selectAccept は
-  // 目録と違う額（2026-12-06 から: 目録より高い額）を price_mismatch にするだけで、ここより前では「払ってよい額」を見ていない。
-  // 目録が上限以下でも、壁の額が上限を超えていれば署名しない・行も書かない。
-  if (candidate.tierAggMaxUnits !== undefined && candidate.network) {
-    const capUnits = candidate.tierAggMaxUnits;
-    const declaredNetwork = candidate.network.toLowerCase();
-    const onDeclaredNetwork = challengeForSelect.accepts.filter((raw) => {
-      if (typeof raw !== "object" || raw === null) return false;
-      const network = (raw as { network?: unknown }).network;
-      return typeof network === "string" && network.toLowerCase() === declaredNetwork;
-    });
-    const payableAtOrUnderCap = onDeclaredNetwork.some((raw) => {
-      const amountRaw = (raw as { amount?: unknown }).amount;
-      if (typeof amountRaw !== "string" && typeof amountRaw !== "number") return false;
-      try {
-        const units = BigInt(amountRaw);
-        // 2026-12-06: 同じ資産で宣言額以下の壁も目録どおりと読む（selectAccept と同じ述語・price-at-or-below.ts）。
-        const matchesCatalog =
-          candidate.priceAmount === null ||
-          String(amountRaw) === candidate.priceAmount ||
-          offeredAtOrBelowListing({
-            declaredAmount: candidate.priceAmount,
-            declaredAsset: candidate.priceAsset ?? null,
-            declaredNetwork: candidate.network,
-            offeredAmount: amountRaw,
-            offeredAsset: (raw as { asset?: unknown }).asset,
-            offeredNetwork: (raw as { network?: unknown }).network,
-          });
-        return units > 0n && units <= capUnits && matchesCatalog;
-      } catch {
-        return false;
-      }
-    });
-    const pricedOverCap = onDeclaredNetwork.some((raw) => {
-      const amountRaw = (raw as { amount?: unknown }).amount;
-      if (typeof amountRaw !== "string" && typeof amountRaw !== "number") return false;
-      try {
-        return BigInt(amountRaw) > capUnits;
-      } catch {
-        return false;
-      }
-    });
-    if (!payableAtOrUnderCap && pricedOverCap) {
-      return { kind: "budget_denied", settled: false, spent: 0n, skipReason: "tier_agg_lane_cap" };
-    }
+  const picked = precheckPurchaseAccept({
+    x402Version: challenge.x402Version,
+    selectAccepts: challengeForSelect.accepts,
+    recordedAccepts: challenge.accepts,
+    priceAmount: candidate.priceAmount,
+    priceAsset: candidate.priceAsset ?? null,
+    payTo: candidate.payTo,
+    network: candidate.network,
+    tierAggMaxUnits: candidate.tierAggMaxUnits,
+    pinnedNetwork: candidate.pinnedNetwork,
+    xrplDeclaredPayTos: candidate.xrplDeclaredPayTos,
+    stellarDeclaredPayTos: candidate.stellarDeclaredPayTos,
+    gatewayDeclaredPayTos: candidate.gatewayDeclaredPayTos,
+    arcDeclaredPayTos: candidate.arcDeclaredPayTos,
+    celoDeclaredPayTos: candidate.celoDeclaredPayTos,
+    bnbDeclaredPayTos: candidate.bnbDeclaredPayTos,
+    arbitrumDeclaredPayTos: candidate.arbitrumDeclaredPayTos,
+    avalancheDeclaredPayTos: candidate.avalancheDeclaredPayTos,
+    preferNetworks,
+    xrplLanePreferred,
+    stellarLanePreferred,
+    arcGatewayPreferred,
+    isXrplPrimary,
+    isStellarPrimary,
+    isSolana,
+    isTempo,
+    isHedera,
+    hederaNetwork,
+    isXrpl,
+    isStellar,
+    payerLabel,
+    xrplReady: Boolean(xrplPayer && xrplWallet),
+    xrplClassicAddress: xrplWallet ? xrplWallet.classicAddress : null,
+    selectXrplSecondaryAccept: xrplPayer ? xrplPayer.selectXrplSecondaryAccept : null,
+    selectXrplAccept: xrplPayer ? xrplPayer.selectXrplAccept : null,
+    stellarReady: Boolean(stellarPayer && stellarAddress),
+    stellarAddress,
+    selectStellarAccept: stellarPayer ? stellarPayer.selectStellarAccept : null,
+    solanaPayerAddress: isSolana && solanaKeypair ? solanaKeypair.publicKey.toBase58() : null,
+    mppChallenges,
+  });
+  isXrpl = picked.isXrpl;
+  isStellar = picked.isStellar;
+  payerLabel = picked.payerLabel;
+  if (picked.kind === "tier_agg_lane_cap") {
+    return { kind: "budget_denied", settled: false, spent: 0n, skipReason: "tier_agg_lane_cap" };
   }
-
-  const mppSelection = isTempo
-    ? selectMppChallenge(mppChallenges, {
-        declaredAmount: candidate.priceAmount,
-        declaredPayTo: candidate.payTo,
-        declaredAsset: candidate.priceAsset ?? null,
-        declaredNetwork: candidate.network,
-      })
-    : null;
-  // XRPL の secondary accept（2026-09-18）。レーンとして優先された Base 先頭の候補に限り、壁の 402 に
-  // 宣言どおりの XRPL の RLUSD accept があれば XRPL レールへ入る。通らなければ従来どおり EVM の
-  // selectAccept（Base）へ落ち、断られた理由だけを行の raw_response_meta.xrplLane に残す。
-  // 封筒は v2 だけ（正本に v1 の形が無い）。
-  const xrplSecondary =
-    xrplLanePreferred && !isXrplPrimary && !isSolana && !isTempo && xrplPayer && xrplWallet
-      ? challengeForSelect.x402Version === 2
-        ? xrplPayer.selectXrplSecondaryAccept(challengeForSelect.accepts, {
-            declaredAmount: candidate.priceAmount,
-            declaredNetwork: candidate.network,
-            declaredPayTo: candidate.payTo,
-            declaredXrplPayTos: candidate.xrplDeclaredPayTos,
-            lanePreferred: true,
-          })
-        : ({ accept: null, reason: "no_eligible_accept", detail: null } as const)
-      : null;
-  const xrplLaneRefusal =
-    xrplSecondary && !xrplSecondary.accept
-      ? { reason: xrplSecondary.reason, detail: challenge.x402Version === 2 ? xrplSecondary.detail : "x402_v1_unsupported" }
-      : null;
-  if (xrplSecondary?.accept) {
-    isXrpl = true;
-    payerLabel = xrplWallet!.classicAddress;
-  }
-  // Stellar の secondary accept（2026-10-18・段4）。レーンとして優先された Base 先頭の候補に限り、
-  // 壁の stellar:pubnet の USDC accept を selectStellarAccept で選ぶ。payTo はカタログが宣言した集合と
-  // 完全一致でなければ通らない。通らなければ EVM の selectAccept（Base）へ落ち、理由は xrplLane と同じく
-  // 行の raw_response_meta.stellarLane に残す。封筒は v2 だけ。
-  const stellarSecondary =
-    stellarLanePreferred && !isStellarPrimary && !isSolana && !isTempo && !isXrpl && stellarPayer && stellarAddress
-      ? challengeForSelect.x402Version === 2
-        ? stellarPayer.selectStellarAccept(challengeForSelect.accepts, {
-            declaredAmount: candidate.priceAmount,
-            declaredPayTo: candidate.payTo,
-            declaredPayTos: candidate.stellarDeclaredPayTos,
-            declaredNetwork: candidate.network,
-          })
-        : ({ accept: null, reason: "no_eligible_accept" as const, detail: null })
-      : null;
-  const stellarLaneRefusal =
-    stellarSecondary && !stellarSecondary.accept
-      ? { reason: stellarSecondary.reason, detail: challenge.x402Version === 2 ? stellarSecondary.detail : "x402_v1_unsupported" }
-      : null;
-  if (stellarSecondary?.accept) {
-    isStellar = true;
-    payerLabel = stellarAddress!;
-  }
-  // StellarAcceptSelection は accept の有無で stellarUnits（bigint）と signingAsset が分かれる。
-  // 他レーンの selection と一つの合併に溶かすと、成功側の bigint が失敗側の undefined と混ざり、
-  // 署名口へ渡せない。Stellar だけ型を保つ。secondary が断ったときは null のまま Base へ落とす。
-  const stellarSelection = stellarSecondary?.accept
-    ? stellarSecondary
-    : isStellar
-      ? stellarPayer!.selectStellarAccept(challengeForSelect.accepts, {
-          declaredAmount: candidate.priceAmount,
-          declaredPayTo: candidate.payTo,
-          declaredAsset: candidate.priceAsset ?? null,
-          declaredNetwork: candidate.network,
-        })
-      : null;
-  // Gateway は、他の有効チェーンに署名できる accept がある出品では選ばない（native_present は下の selectAccept へ落とす）。
-  // 署名できる accept が他に無いときの拒否だけ行に残す。
-  const gatewayPick =
-    arcGatewayPreferred && !isSolana && !isTempo && !isXrpl && !isStellar
-      ? selectArcGatewayAccept(challengeForSelect.accepts, {
-          nativeArcSignable: hasSignableNativeArcAccept(challengeForSelect.accepts),
-          otherChainSignable: hasSignableOtherRailAccept(challengeForSelect.accepts),
-          declaredAmount: candidate.priceAmount,
-          declaredPayTo: candidate.payTo,
-          declaredNetwork: candidate.network,
-          declaredAsset: candidate.priceAsset ?? null,
-          gatewayDeclaredPayTos: candidate.gatewayDeclaredPayTos,
-        })
-      : null;
-  if (
-    gatewayPick &&
-    !gatewayPick.accept &&
-    gatewayPick.reason !== "native_present" &&
-    !hasSignableOtherRailAccept(challengeForSelect.accepts) &&
-    !hasSignableNativeArcAccept(challengeForSelect.accepts)
-  ) {
+  if (picked.kind === "gateway_refused") {
     await record({
-      status: gatewayPick.reason,
-      rawResponseMeta: tagMeta({
-        phase: "select",
-        declaredAmount: candidate.priceAmount,
-        declaredPayTo: candidate.payTo,
-        circleGateway: { reason: gatewayPick.reason },
-      }),
+      status: picked.status,
+      rawResponseMeta: tagMeta(picked.meta),
     });
-    return { kind: "skipped", settled: false, spent: 0n, skipReason: `gateway_${gatewayPick.reason}` };
+    return { kind: "skipped", settled: false, spent: 0n, skipReason: picked.skipReason };
   }
-  // Hedera の選択は型を保つ（tinybars は accept があるときだけ bigint）。Stellar と同じ理由。
-  const hederaSelection = isHedera
-    ? selectHederaAccept(challengeForSelect.accepts, {
-        declaredAmount: candidate.priceAmount,
-        declaredPayTo: candidate.payTo,
-        network: hederaNetwork,
-      })
-    : null;
-  const selection = gatewayPick?.accept
-    ? gatewayPick
-    : mppSelection
-    ? mppSelection
-    : xrplSecondary?.accept
-    ? xrplSecondary
-    : stellarSelection !== null
-    ? stellarSelection
-    : hederaSelection !== null
-    ? hederaSelection
-    : isSolana
-    ? selectSolanaAccept(challengeForSelect.accepts, {
-        declaredAmount: candidate.priceAmount,
-        declaredPayTo: candidate.payTo,
-        payerAddress: solanaKeypair?.publicKey.toBase58() ?? null,
-        declaredAsset: candidate.priceAsset ?? null,
-        declaredNetwork: candidate.network,
-      })
-    : isXrplPrimary
-      ? xrplPayer!.selectXrplAccept(challengeForSelect.accepts, {
-          declaredAmount: candidate.priceAmount,
-          declaredPayTo: candidate.payTo,
-          declaredAsset: candidate.priceAsset ?? null,
-          declaredNetwork: candidate.network,
-        })
-      : selectAccept(challengeForSelect.accepts, {
-          declaredAmount: candidate.priceAmount,
-          declaredPayTo: candidate.payTo,
-          // 宣言額はカタログの先頭 accept（e.network）の値。別チェーンの accept とは比べない。
-          declaredNetwork: candidate.network,
-          // 宣言資産（2026-12-06）: 宣言網・宣言資産の accept は宣言額以下なら壁の額で払う（price-at-or-below.ts）。
-          declaredAsset: candidate.priceAsset ?? null,
-          preferNetworks,
-          // 優先された別チェーン（Arc・Celo）の accept の payTo は、カタログがそのチェーンについて宣言した集合と照合する
-          // （2026-09-19）。優先していない accept（Base）の照合先は従来どおり candidate.payTo。
-          declaredPayTosByNetwork: { [ARC_CAIP2]: candidate.arcDeclaredPayTos, [CELO_CAIP2]: candidate.celoDeclaredPayTos, [BNB_CAIP2]: candidate.bnbDeclaredPayTos, [ARBITRUM_CAIP2]: candidate.arbitrumDeclaredPayTos, [AVALANCHE_CAIP2]: candidate.avalancheDeclaredPayTos },
-        });
-  if (gatewayPick?.accept) isArcGateway = true;
-  // network を書いた予約（2026-11-27・pinned-purchases.ts）: 選ばれた accept がその network でなければ、署名も記帳もしない。
-  // 優先は並べ替えるだけなので、Celo の accept が壁に無い・受取先が宣言と合わない・未入金の買い直し（preferNetworks: []）の
-  // ときは Base が選ばれうる。Base で買うと予約の 1 件を使い切り、その口の Celo の証拠が窓のあいだ取れなくなる。
-  if (candidate.pinnedNetwork && selection.accept && String(selection.accept.network).toLowerCase() !== candidate.pinnedNetwork.toLowerCase()) {
+  if (picked.isArcGateway) isArcGateway = true;
+  if (picked.kind === "pinned_network_not_selected") {
     return { kind: "skipped", settled: false, spent: 0n, skipReason: "pinned_network_not_selected" };
   }
-  // ここから先の台帳の network・別枠（reserveSpend の cappedChainFor）・残高の chain（payerChain）は
-  // すべて「選んだ accept の network」で決まる——Base 先頭の exa の行を Arc の accept で買えば、
-  // 行は eip155:5042・別枠 arc・残高 arc になる（tests/l1-lane-accept-preference.pg.test.ts）。
-  // XRPL の封筒は v2 だけ（正本に v1 の形が無い）。v1 の壁には署名しない。
-  const xrplV1Wall = isXrpl && selection.accept !== null && challenge.x402Version !== 2;
-  // Stellar の exact も v2 だけ（@x402/stellar の client は v2 の payload を返す）。v1 の壁には署名しない。
-  const stellarV1Wall = isStellar && selection.accept !== null && challenge.x402Version !== 2;
-  // Hedera の exact も v2 だけ（@x402/hedera の client は v2 の payload を返す）。v1 の壁は Stellar と同じ扱い。
-  const hederaV1Wall = isHedera && selection.accept !== null && challenge.x402Version !== 2;
-  if (!selection.accept || xrplV1Wall || stellarV1Wall || hederaV1Wall) {
+  if (picked.kind === "no_accept") {
     await record({
-      status: xrplV1Wall || stellarV1Wall || hederaV1Wall ? "no_eligible_accept" : selection.reason!,
-      rawResponseMeta: {
-        phase: "select",
-        declaredAmount: candidate.priceAmount,
-        declaredPayTo: candidate.payTo,
-        ...(mppSelection
-          ? {
-              protocol: "mpp",
-              detail: mppSelection.detail,
-              challenges: mppChallenges.slice(0, 4).map((c) => ({
-                id: c.id,
-                realm: c.realm,
-                method: c.method,
-                intent: c.intent,
-                chainId: c.request?.methodDetails.chainId ?? null,
-                currency: c.request?.currency ?? null,
-                amount: c.request?.amount ?? null,
-                recipient: c.request?.recipient ?? null,
-                expires: c.expires,
-              })),
-            }
-          : {
-              challengeAccepts: challenge.accepts.slice(0, 4),
-              ...(xrplLaneRefusal ? { xrplLane: xrplLaneRefusal } : {}),
-              ...(stellarLaneRefusal ? { stellarLane: stellarLaneRefusal } : {}),
-              // XRPL の no_eligible_accept の内訳（asset_not_usd = XRP 建てだけの壁・v1 は RLUSD のみ）。
-              ...(xrplV1Wall || stellarV1Wall || hederaV1Wall ? { reason: "x402_v1_unsupported" } : "detail" in selection && selection.detail ? { reason: selection.detail } : {}),
-            }),
-      },
+      status: picked.status,
+      rawResponseMeta: picked.meta,
     });
-    const selectSkipReason = xrplV1Wall || stellarV1Wall || hederaV1Wall ? "x402_v1_unsupported" : (selection.reason ?? "no_eligible_accept");
-    return { kind: "skipped", settled: false, spent: 0n, skipReason: `select_${selectSkipReason}` };
+    return { kind: "skipped", settled: false, spent: 0n, skipReason: picked.skipReason };
   }
-  const accept = selection.accept;
+  const accept = picked.accept;
+  const selection = picked.selection;
+  const xrplLaneRefusal = picked.xrplLaneRefusal;
+  const stellarLaneRefusal = picked.stellarLaneRefusal;
+  const mppSelection = picked.mppSelection;
+  const stellarSelection = picked.stellarSelection;
+  const hederaSelection = picked.hederaSelection;
   // XRPL の IOU は "0.01" のような単位の 10 進文字列（selectXrplAccept が 6 桁 units に落とす）。
   // EVM / Solana は基本単位の整数文字列。台帳（amount_units / spent_units）は常に 6 桁 units。
   // Hedera（2026-11-27）: 壁の額は tinybar。台帳の 6 桁へは Hedera ネットワークの為替で切り上げる。為替は予約より前に
@@ -5340,31 +5151,27 @@ async function purchaseOne(input: {
       return { kind: "hedera_lane_unavailable", settled: false, spent: 0n, skipReason: "hedera_total_cap" };
     }
   }
-  const amount: bigint =
-    isHedera && hederaRate && hederaTinybars !== null
-      ? tinybarsToLedgerUnits(hederaTinybars, hederaRate)
-      : "amountUnits" in selection
-        ? (selection.amountUnits as bigint)
-        : BigInt(accept.amount);
-  // 台帳に残す Hedera の事実（照合は nativeAmount の tinybar で完全一致を見る・settlement-verify-hedera.ts）。
-  const hederaMeta =
-    isHedera && hederaRate && hederaTinybars !== null
-      ? {
-          asset: HBAR_ASSET,
-          nativeAmount: String(hederaTinybars),
-          feePayer: typeof accept.extra?.feePayer === "string" ? accept.extra.feePayer : null,
-          exchangeRate: {
-            source: "hedera_mirror_node_network_exchangerate",
-            centEquivalent: String(hederaRate.centEquivalent),
-            hbarEquivalent: String(hederaRate.hbarEquivalent),
-            expirationTime: hederaRate.expirationTime,
-          },
-        }
-      : null;
-  const amountUnitsText = String(amount);
-  // 行に書く network は定数（2026-09-17 レビュー #1）。selectXrplAccept は完全一致しか通さないので accept.network と
-  // 同じ値だが、別枠の `LIKE 'xrpl:%'` と照合の `=== "xrpl:0"` が壁の表記に依存しないことをここで固定する。
-  const ledgerNetwork = purchaseLedgerNetwork({ isXrpl, isStellar, acceptNetwork: accept.network });
+  // 額・台帳の network / asset・残高の chain。予約の DB 読み（resolveBlindPurchasePlan）より前。payTo は変えない。
+  const {
+    amount,
+    amountUnitsText,
+    hederaMeta,
+    ledgerNetwork,
+    ledgerAsset,
+    payerChain,
+  } = buildLedgerPayment({
+    isHedera,
+    isXrpl,
+    isStellar,
+    isTempo,
+    isSolana,
+    hederaRate,
+    hederaTinybars,
+    selection,
+    accept,
+    stellarUsdcClassic: STELLAR_USDC_CLASSIC,
+    stellarUsdcSac: STELLAR_USDC_SAC,
+  });
   const blindPlan = blindSampleAllowed
     ? await resolveBlindPurchasePlan({
         db,
@@ -5381,30 +5188,6 @@ async function purchaseOne(input: {
     requestUserAgentKind = "blind";
     blindRowExtras = { blindUntil: blindPlan.blindUntil, blindSalt: blindPlan.blindSalt };
   }
-  // asset も定数の大文字 hex で書く（2026-09-18 レビュー S2）: 壁が `RLUSD` リテラルや小文字 hex を名乗っても、
-  // 台帳・照合・索引（index-xrpl.ts）が同じ 1 つの表記を読む。封筒の accepted には壁の原文をそのまま返す。
-  // Arc も定数で書く（2026-09-19 レビュー N3）: selectAccept は固定 USDC と大小無視で一致した accept しか通さないので
-  // 同じアドレスだが、台帳の表記を壁の書き方に依存させない。Base は従来どおり壁の原文。
-  // Celo も定数で書く（2026-10-10・Arc と同じ理由）。
-  const ledgerAsset = isXrpl
-    ? RLUSD_CURRENCY_HEX
-    : isStellar
-      ? accept.asset === STELLAR_USDC_CLASSIC
-        ? STELLAR_USDC_CLASSIC
-        : STELLAR_USDC_SAC
-      : isHedera
-      ? HBAR_ASSET
-      : accept.network === ARC_CAIP2
-      ? ARC_CHAIN.usdc
-      : accept.network === CELO_CAIP2
-        ? CELO_CHAIN.usdc
-        : accept.network === BNB_CAIP2
-          ? BNB_CHAIN.usdc
-          : accept.network === ARBITRUM_CAIP2
-            ? ARBITRUM_CHAIN.usdc
-            : accept.network === AVALANCHE_CAIP2
-              ? AVALANCHE_CHAIN.usdc
-              : accept.asset;
   // 支払い付き POST の本文（2026-09-17 Issue #29）。売り手が 402 で宣言した input.body を
   // そのまま送り、無ければ従来どおり `{}`。規則は declared-input.ts。
   // 2026-11-22（オーナー承認）: 宣言が無いとき、operator の行だけ一覧の例の本文を送る（selectPaidRequestBody の順）。
@@ -5616,8 +5399,7 @@ async function purchaseOne(input: {
   // XRPL（2026-09-17）は独立の seed。残高は RLUSD + 手数料ぶんの XRP（payer-funds.ts）。
   // Celo（2026-10-10）も同じ: 同じ EOA だが Celo の USDC は別。ここで "celo" に分けないと、Celo の accept に署名する前に
   // **Base の残高**を見てしまう（Celo が空でも署名し、売り手の 402 を settle_failed として記録する——Issue #29 と同じ事故）。
-  const evmPayChainId = evmChainFor(accept.network)?.chainId;
-  const payerChain: PayerChain = isTempo ? "tempo" : isSolana ? "solana" : isXrpl ? "xrpl" : isStellar ? "stellar" : isHedera ? "hedera" : evmPayChainId === 5042 ? "arc" : evmPayChainId === 42220 ? "celo" : evmPayChainId === 56 ? "bnb" : evmPayChainId === 42161 ? "arbitrum" : evmPayChainId === 43114 ? "avalanche" : "base";
+  // payerChain は buildLedgerPayment（arc_gateway は含めない。Gateway の残高は直下の枝）。
   const payerOwner = isSolana
     ? solanaKeypair!.publicKey.toBase58()
     : isXrpl
@@ -6378,18 +6160,12 @@ async function purchaseOne(input: {
     // 「決済したと言うが、識別子がトランザクションIDですらない」ことの区別——
     // 後者は売り手についての所見なので、delivered_no_receipt（レシートを主張して
     // いない）に潰さず独立した status にする。
-    const claimedSettlement = settlement?.success === true && !!settlement.transaction;
-    const settlementTxWellFormed =
-      claimedSettlement &&
-      isWellFormedSettlementTx(settlement!.transaction, isSolana ? "solana" : isXrpl ? "xrpl" : isStellar ? "stellar" : isHedera ? "hedera" : "evm");
-
     // 2026-08-23 監査 C-4: ここで `settled` と名乗らない。
     // settled の定義は「我々がチェーンで確認した」であって、売り手が success:true と
     // 返したことではない。購入直後にチェーンを読みに行くと、確定を待つ間に
     // バッチのデッドラインを食い潰す（しかも確定前の tx を確認済みと刻む事故になる）。
     // だから購入は `settle_claimed` で置き、日次の照合 cron が
     // `settled` / `settle_claim_refuted` へ確定させる。
-    const claimedAndWellFormed = claimedSettlement && settlementTxWellFormed;
     // 2026-09-19（レビュー 2 巡目 W-4）: 資格情報を境界で落とした要求が 401/402 で
     // 返ってきても、**status は変えない**（`settle_failed` のまま）。
     //
@@ -6418,22 +6194,20 @@ async function purchaseOne(input: {
     // request_error にすると遅延回収（recover-late.ts は request_error を「署名していない行」として外す）
     // から外れ、売り手が後で決済した tx が台帳に結び付かない。status は常に settle_failed のままにし、
     // 我々の機械の中の失敗だったことは transportFailure.side の印だけで残す（今は印を残すだけで、読む側はまだ無い）。
-    const transportSide = !paid ? paidTransportFailureSide(paidErrorRaw) : null;
     // Gateway には支払いごとの tx が無い。応答なし・402・500 は settle_failed。
     // 200 で受領証が無い行は delivered_no_receipt。請求は照合が settled に上げる。
-    const status = isArcGateway ? gatewaySignedStatus(paid, claimedSettlement) : !paid
-      ? "settle_failed"
-      : claimedAndWellFormed
-        ? "settle_claimed"
-        : claimedSettlement
-          ? "settle_claimed_unverifiable" // 決済したと主張したが識別子が形式不正
-          : paid.status === 200
-            ? "delivered_no_receipt" // goods returned but no settlement receipt header
-            : "settle_failed";
-    // summary の互換のため「売り手が決済を主張したか」は残すが、これは
-    // settled ではない。名前で取り違えないよう別名にしてある。
-    // Gateway は売り手が tx を名乗っても、ここでは settled にしない。
-    const settled = isArcGateway ? false : claimedAndWellFormed;
+    // summary の settled はオンチェーン確認ではない。Gateway は請求があっても false。
+    const { status, settled, transportSide } = classifyPaidPurchaseResponse({
+      paid,
+      settlement,
+      isSolana,
+      isXrpl,
+      isStellar,
+      isHedera,
+      isArcGateway,
+      paidErrorRaw,
+      transportFailureSide: paidTransportFailureSide,
+    });
 
     // Resolve the reservation in place — spent_units stays exactly what was
     // reserved (signed = counted, success or not); only the outcome is filled in.
@@ -6588,7 +6362,7 @@ async function purchaseOne(input: {
       rawSettlement: safeSettlement,
       rawResponseMeta: { ...safeMeta, ...pgSanitizedMark(sanitizedFields) },
     };
-    let recordedStatus = status;
+    let recordedStatus: typeof status | "settle_claim_refuted" = status;
     // 2026-09-04 監査 P1-1: 売り手が**別の購入で既に使われた tx**をレシートとして
     // 返した。部分一意 index（x402_l1_purchases_tx_unique）が書き込みを弾いた
     // ——それ自体が売り手についての所見なので、行を in_flight のまま残さず

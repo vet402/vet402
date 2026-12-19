@@ -1,3 +1,7 @@
+// ============================================================
+// A2A agent card for the well-known path.
+// 入口: agentCardForSettled。
+// ============================================================
 import { FIND_MAX_ALTERNATIVES } from "@/lib/find/rank";
 import { HOME_H1, homeBodyForSettledCount } from "@/lib/og/home-copy";
 import { SITE_URL } from "@/lib/site-url";
