@@ -1,0 +1,36 @@
+# PLAN 2.1.0 candidates (frozen types.ts 2.0.0 non-breaking)
+
+D-2: Phase 2 and Phase 3 contract additions stay in this file until beta evidence justifies a `2.1.0` freeze. Phase 1 does not change `types.ts` or `openapi.vet402-bridge.yaml`.
+
+## P2-1: declaration.v2 (`declaration_acceptance.v2`)
+
+- JSON Schema: `https://vet402.com/schemas/declaration_acceptance.v2.json` (repo: `public/schemas/declaration_acceptance.v2.json`).
+- Registration bounds: `1 <= minBytes <= maxBytes <= 1048576`. Violations return HTTP `400` with `E_INVALID_DECLARATION`.
+- `freshnessField` and `maxAgeSeconds` must be set together or both omitted.
+- Deterministic rules (no LLM, FR-J-02):
+  - `rule_violation:schema`: kind 2 `body_reveal` or zkTLS disclosed body fails the registered JSON Schema (after SHA-256 match on the schema document).
+  - `rule_violation:size`: `responseBytes < minBytes || responseBytes > maxBytes`.
+  - `rule_violation:freshness`: disclosed `freshnessField` (RFC 3339 or Unix seconds) older than `observedAt - maxAgeSeconds`; future values beyond `observedAt + maxAgeSeconds` violate unless within 60 seconds of `observedAt` (DeliveryStatement.observedAt, Unix seconds UTC).
+  - `rule_violation:latency`: only when zkTLS proof is present; compare proof `latencyMs` to `maxLatencyMs`.
+- M92 invariant: `NoAcceptanceFailWithoutProof` (acceptance-rule fail requires body_reveal proof, or zkTLS proof for latency-only fails).
+- vet402 bridge (behind `PROTECT_DECLARATION_V2_ENABLED`, default `false`): `POST /api/v1/protect-bridge/declarations`, `POST /api/v1/protect-bridge/declaration-evaluate`. Protect service calls evaluate before posting outcomes; `rule_violation:*` reason codes aggregate into `fail_breakdown.declaration_mismatch` on ingest.
+
+## P2-2: get_price_reference
+
+- MCP `get_price_reference` and `GET /api/v1/price-reference` with `use_bucket` (16 capability tags), k-anonymity guard (`listings_n >= 3 && distinct_settled_30d >= 10`), Ed25519+JCS signed `price_reference.v1`.
+
+## P2-3: seller_attestation.v1
+
+- Signed seller attestations, TTL max 7 days, neutral frequency caps, revocation list design.
+
+## P3-1: mandate.v1 and verify_mandate
+
+- MCP `verify_mandate`, ERC-7710/7715 draft alignment, `zk_range_proof` (`groth16_bn254`), fail-closed revocation check.
+
+## P3-2: AgreedTerms
+
+- EIP-712 dual signatures, `sellerAgreementKey` separation, `quoteRef` and M30 `capture_amount` bounds, `E_QUOTE_EXPIRED`.
+
+## P3-3: parentOrderRef
+
+- `parentCommitment = keccak256(abi.encode(parentPaymentInfoHash, parentChainHash, salt))`, `SubcontractBind` EIP-712, no raw parent hash on-chain.

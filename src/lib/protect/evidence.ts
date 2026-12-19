@@ -97,7 +97,8 @@ function mapFailBreakdown(codes: string[]): FailBreakdown {
   for (const c of codes) {
     if (c === "seller_equivocation") b.equivocation += 1;
     else if (c === "undecryptable_body") b.undecryptable += 1;
-    else if (c === "delivered_hash_mismatch" || c.startsWith("rule_violation:")) b.body_reveal += 1;
+    else if (c.startsWith("rule_violation:")) b.declaration_mismatch += 1;
+    else if (c === "delivered_hash_mismatch") b.body_reveal += 1;
     else if (c === "pass_zktls") b.zktls_mismatch += 1;
     else if (c === "declaration_mismatch") b.declaration_mismatch += 1;
     else b.other += 1;
