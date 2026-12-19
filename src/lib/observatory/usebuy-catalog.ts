@@ -9,6 +9,8 @@
 //
 // 完全な取得のあと、gateway.usebuy.ai 上で売り手の一覧に無い active 行は
 // operator を除き閉じる（同じ URL・method の重複 source を resolve で拾わないため）。
+// /v1/catalog は 1 レスポンス＝全量の前提。payment+capabilities が揃い 1 件以上パースできたときだけ
+// complete とし、失敗・空・形欠けは syncCatalog と reconcile の両方で delist しない（MPP と同型）。
 // cron は足さない。/api/cron/catalog-sync-aux（01:30 UTC）が 402 Index の後に呼ぶ。
 // ============================================================
 import { sql } from "drizzle-orm";
@@ -149,6 +151,34 @@ export function parseUsebuyCatalogCapabilities(body: unknown): ParsedCatalogItem
   return out.sort((a, b) => a.resourceKey.localeCompare(b.resourceKey));
 }
 
+/** payment と capabilities[] が揃っているか。欠けた 200 は「完全な一覧」と見なさない。 */
+export function usebuyCatalogDocumentIsWellFormed(body: unknown): boolean {
+  const root = asRecord(body);
+  if (!root) return false;
+  if (!asRecord(root.payment)) return false;
+  return Array.isArray(root.capabilities);
+}
+
+/** パース済み本文から CatalogFetchResult を作る（fetch のモック・単体テスト用）。 */
+export function finishUsebuyCatalogFetch(body: unknown): CatalogFetchResult {
+  if (!usebuyCatalogDocumentIsWellFormed(body)) {
+    return {
+      items: [],
+      totalCount: 0,
+      fetchedCount: 0,
+      complete: false,
+      stoppedBecause: "page_shape",
+    };
+  }
+  const items = parseUsebuyCatalogCapabilities(body);
+  const n = items.length;
+  // MPP directory と同じ: 0 件は delist 判定に使わない（空応答・厳しすぎるパースの両方）。
+  if (n === 0) {
+    return { items, totalCount: 0, fetchedCount: 0, complete: false, stoppedBecause: "page_shape" };
+  }
+  return { items, totalCount: n, fetchedCount: n, complete: true };
+}
+
 export async function fetchUsebuyCatalog(
   options: { fetchImpl?: FetchImpl; catalogUrl?: string } = {},
 ): Promise<CatalogFetchResult> {
@@ -168,7 +198,18 @@ export async function fetchUsebuyCatalog(
         lastPageError: String(res.status),
       };
     }
-    body = await res.json();
+    try {
+      body = await res.json();
+    } catch {
+      return {
+        items: [],
+        totalCount: 0,
+        fetchedCount: 0,
+        complete: false,
+        stoppedBecause: "page_failed",
+        lastPageError: "unreadable_body",
+      };
+    }
   } catch {
     return {
       items: [],
@@ -179,10 +220,10 @@ export async function fetchUsebuyCatalog(
       lastPageError: "network_or_timeout",
     };
   }
-  const items = parseUsebuyCatalogCapabilities(body);
-  const n = items.length;
-  return { items, totalCount: n, fetchedCount: n, complete: true };
+  return finishUsebuyCatalogFetch(body);
 }
+
+export type UsebuySyncSummary = SyncSummary & { ghostDelisted: number };
 
 /**
  * 売り手の完全な一覧に無い gateway.usebuy.ai の active 行を閉じる（operator は別管理）。
@@ -235,15 +276,16 @@ export async function reconcileGatewayUsebuyGhostListings(
 /** 本番配線: Usebuy gateway catalog → x402_endpoints と幽霊行の reconcile。 */
 export async function syncUsebuyCatalog(
   options: { fetchResult?: CatalogFetchResult; today?: string } = {},
-): Promise<SyncSummary> {
+): Promise<UsebuySyncSummary> {
   const db = getDb();
   if (!db) throw new Error("DATABASE_URL is not configured");
   const today = options.today ?? todayUtc();
   const fetchResult = options.fetchResult ?? (await fetchUsebuyCatalog());
   const summary = await syncCatalog({ fetchResult, today, source: USEBUY_CATALOG_SOURCE });
+  let ghostDelisted = 0;
   if (fetchResult.complete) {
     const keys = new Set(fetchResult.items.map((i) => i.resourceKey));
-    await reconcileGatewayUsebuyGhostListings(db, keys, today);
+    ghostDelisted = await reconcileGatewayUsebuyGhostListings(db, keys, today);
   }
-  return summary;
+  return { ...summary, ghostDelisted };
 }

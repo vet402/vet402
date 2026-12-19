@@ -112,6 +112,7 @@ export async function GET(request: NextRequest) {
       upserted: ub.upserted,
       skipped: ub.skipped,
       delisted: ub.events.filter((e) => e.eventType === "delisted").length,
+      ghostDelisted: ub.ghostDelisted,
     };
   } catch (error) {
     logServerErrorSafe("cron.catalog-sync-aux.usebuy-catalog", error);
