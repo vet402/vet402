@@ -1,6 +1,6 @@
 // /sellers/plan browser proof and pay (2026-12-19). DB なし。署名はモック。
 // Run: env -u DATABASE_URL ./node_modules/.bin/tsx --test tests/seller-plan-browser-pay.test.ts
-import { test } from "node:test";
+import { test, afterEach } from "node:test";
 import assert from "node:assert/strict";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { createElement } from "react";
@@ -33,8 +33,15 @@ import { createMemorySellerPlanStore } from "@/lib/billing/seller-plan-memory";
 import type { SellerPlanDeps } from "@/lib/billing/seller-plan-core";
 import { SELLER_PLAN_PATH, SELLER_PLAN_TIER_29, SELLER_PLAN_TIER_99 } from "@/lib/billing/seller-plan-terms";
 import { SITE_EVENTS, sellerPlanHostViewHost } from "@/lib/site-events";
+import { __setDbForTests } from "@/lib/db/client";
+import { setAfterResponseSchedulerForTest } from "@/lib/util/after-response";
 import type { EthProvider } from "@/lib/wallet/eip1193";
 import { facilitatorFor, FakeBaseChain, headerFor, payer, signAuthorization } from "./helpers/pro-usdc-fakes";
+
+afterEach(() => {
+  setAfterResponseSchedulerForTest(null);
+  __setDbForTests(null);
+});
 
 const HOST = "shop.example";
 const T0 = Date.parse("2026-12-12T00:00:00.000Z");
@@ -456,6 +463,7 @@ test("r3 low: signSellerPlanPayment header verifies on handleSellerPlan", async 
   const { header, amountAtomic } = await signSellerPlanPayment(eth, payer.address, quoteBody, Math.floor(T0 / 1000));
   assert.equal(amountAtomic, SELLER_PLAN_TIER_99.amountAtomic);
   assert.equal(getAddress(quoteBody.accepts[0].payTo), getAddress(SELLER_PLAN_PAY_TO));
+  const store = deps.store as ReturnType<typeof createMemorySellerPlanStore>;
   const paid = await handleSellerPlan(
     new NextRequest(`https://vet402.com${SELLER_PLAN_PATH}?host=${encodeURIComponent(HOST)}`, {
       method: "POST",
@@ -463,9 +471,10 @@ test("r3 low: signSellerPlanPayment header verifies on handleSellerPlan", async 
     }),
     deps,
   );
-  assert.notEqual(paid.status, 403);
   const paidBody = await paid.json();
-  assert.notEqual(paidBody.error, "host_not_proven");
+  assert.equal(paid.status, 200, JSON.stringify(paidBody));
+  assert.equal(paidBody.charged, true);
+  assert.equal(store.ledger.length, 1);
 });
 
 test("funnel events are listed and stored per host on /sellers/plan", async () => {
@@ -1269,6 +1278,124 @@ test("public site-events POST does not record seller_plan_paid", () => {
   );
   assert.match(route, /seller_plan_proof_issued/);
   assert.match(route, /seller_plan_proof_confirmed/);
+});
+
+test("pp8 low: settled 200 uses a completion message and unfinished settlement keeps the pending sentence", async () => {
+  const { sellerPlanBrowserPayResultMessage } = await import("@/lib/billing/seller-plan-browser");
+  const settled = sellerPlanBrowserPayResultMessage({
+    ok: true,
+    charged: true,
+    period_end: "2027-01-11T00:00:00.000Z",
+  });
+  assert.match(settled, /active until 2027-01-11T00:00:00.000Z/);
+  assert.doesNotMatch(settled, /when settlement finishes/);
+  assert.doesNotMatch(settled, /\b(we|our|us)\b/i);
+  assert.doesNotMatch(settled, /—/);
+  assert.doesNotMatch(settled, /;/);
+  const pending = sellerPlanBrowserPayResultMessage({ charged: true, error: "seller_plan_pending" });
+  assert.equal(pending, "Payment received. The seller plan activates when settlement finishes on Base.");
+  const src = readFileSync("src/components/sellers/SellerPlanBrowserPay.tsx", "utf8");
+  assert.match(src, /sellerPlanBrowserPayResultMessage/);
+  assert.doesNotMatch(
+    src,
+    /setMessage\("Payment received\. The seller plan activates when settlement finishes on Base."\)/,
+  );
+});
+
+function flattenSql(node: unknown, text: string[], params: unknown[]): void {
+  if (node == null) return;
+  if (typeof node === "string" || node instanceof String) {
+    const value = String(node);
+    params.push(value);
+    text.push(value);
+    return;
+  }
+  if (Array.isArray(node)) {
+    for (const item of node) flattenSql(item, text, params);
+    return;
+  }
+  if (typeof node !== "object") return;
+  const o = node as { value?: unknown; queryChunks?: unknown[]; encoder?: unknown };
+  if ("encoder" in o && "value" in o) {
+    params.push(o.value);
+    text.push("?");
+    return;
+  }
+  if (Array.isArray(o.queryChunks)) {
+    flattenSql(o.queryChunks, text, params);
+    return;
+  }
+  if (Array.isArray(o.value) && o.value.every((part) => typeof part === "string")) {
+    text.push(o.value.join(""));
+  }
+}
+
+function sqlOf(q: unknown): { text: string; params: unknown[] } {
+  const text: string[] = [];
+  const params: unknown[] = [];
+  flattenSql(q, text, params);
+  return { text: text.join("").replace(/\s+/g, " ").trim(), params };
+}
+
+test("pp8 low: public proof_confirmed is stored only after the host proof is confirmed", async () => {
+  const siteEvents: unknown[][] = [];
+  let proven = false;
+  __setDbForTests({
+    insert: () => ({ values: () => ({ onConflictDoUpdate: () => ({ returning: async () => [] }) }) }),
+    execute: async (q: unknown) => {
+      const sql = sqlOf(q);
+      if (sql.text.includes("INSERT INTO site_events_daily")) {
+        siteEvents.push(sql.params);
+        return { rows: [], rowCount: 1 };
+      }
+      if (sql.text.includes("FROM seller_plan_proofs")) {
+        return { rows: proven ? [{ n: 1 }] : [] };
+      }
+      if (sql.text.includes("FROM x402_endpoints") && sql.text.includes("LIMIT 1")) {
+        return { rows: [{ listed: 1 }] };
+      }
+      return { rows: [], rowCount: 0 };
+    },
+  } as never);
+  const pending: Promise<unknown>[] = [];
+  setAfterResponseSchedulerForTest((fn) => {
+    pending.push(Promise.resolve().then(fn));
+  });
+  const { POST } = await import("../src/app/api/v1/site-events/route");
+  const send = async (event: string) => {
+    const res = await POST(
+      new Request("http://localhost/api/v1/site-events", {
+        method: "POST",
+        headers: {
+          "user-agent": "Mozilla/5.0",
+          "sec-fetch-site": "same-origin",
+          "content-type": "application/json",
+        },
+        body: JSON.stringify({ e: event, p: "/sellers/plan", r: HOST }),
+      }) as never,
+    );
+    await Promise.all(pending);
+    pending.length = 0;
+    return res;
+  };
+
+  assert.equal((await send("seller_plan_proof_issued")).status, 204);
+  assert.equal(siteEvents.filter((params) => params.includes("seller_plan_proof_issued")).length, 1);
+
+  assert.equal((await send("seller_plan_proof_confirmed")).status, 204);
+  assert.equal(siteEvents.filter((params) => params.includes("seller_plan_proof_confirmed")).length, 0);
+
+  proven = true;
+  assert.equal((await send("seller_plan_proof_confirmed")).status, 204);
+  assert.equal(siteEvents.filter((params) => params.includes("seller_plan_proof_confirmed")).length, 1);
+
+  const eventsSrc = readFileSync("src/lib/site-events.ts", "utf8");
+  const routeSrc = readFileSync("src/app/api/v1/site-events/route.ts", "utf8");
+  assert.match(eventsSrc + routeSrc, /seller_plan_proof_issued/);
+  assert.match(
+    eventsSrc + routeSrc,
+    /proof_issued[\s\S]{0,240}(challenge|issued before|before confirm|before the host)/i,
+  );
 });
 
 test("manual POST instructions say an active grant still charges on a headerless extend", () => {

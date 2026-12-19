@@ -67,6 +67,8 @@ export async function POST(request: NextRequest) {
     return new NextResponse(null, { status: 204, headers: { "cache-control": "no-store" } });
   }
 
+  // proof_issued stays on this public route: the challenge is issued before confirm, so a listed host may count it while unproven.
+  // proof_confirmed is stored only when seller_plan_proofs already has that host.
   if (event === "seller_plan_proof_issued" || event === "seller_plan_proof_confirmed") {
     recordSellerPlanFunnelStep(pathRaw, refRaw, event);
     return new NextResponse(null, { status: 204, headers: { "cache-control": "no-store" } });

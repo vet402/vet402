@@ -227,6 +227,28 @@ export function sellerPlanBrowserPaymentSettled(body: {
   return false;
 }
 
+export const SELLER_PLAN_SETTLEMENT_PENDING_MESSAGE =
+  "Payment received. The seller plan activates when settlement finishes on Base.";
+
+/** 200 with a grant is complete. charged true without a finished grant keeps the pending sentence. */
+export function sellerPlanBrowserPayResultMessage(body: {
+  ok?: boolean;
+  charged?: boolean | "unknown";
+  error?: string;
+  period_end?: string;
+}): string {
+  if (body.error === "seller_plan_pending" || body.charged === "unknown") {
+    return SELLER_PLAN_SETTLEMENT_PENDING_MESSAGE;
+  }
+  if (sellerPlanBrowserPaymentSettled(body) && typeof body.period_end === "string") {
+    return sellerPlanGrantActiveMessage(body.period_end);
+  }
+  if (sellerPlanBrowserPaymentSettled(body)) {
+    return sellerPlanGrantAlreadyActiveMessage();
+  }
+  return SELLER_PLAN_SETTLEMENT_PENDING_MESSAGE;
+}
+
 export function sellerPlanBrowserPayRequestHeaders(extra?: HeadersInit): Headers {
   const headers = new Headers(extra);
   headers.set(SELLER_PLAN_BROWSER_PAY_HEADER, "1");
@@ -412,7 +434,12 @@ export async function runSellerPlanBrowserPay(input: {
       message: sellerPlanGrantActiveMessage(payBody.period_end),
     };
   }
-  if (!payRes.ok) return { kind: "error", message: payBody.error ?? "payment_failed" };
+  if (!payRes.ok) {
+    if (payBody.charged === true || payBody.charged === "unknown" || payBody.error === "seller_plan_pending") {
+      return { kind: "error", message: sellerPlanBrowserPayResultMessage(payBody) };
+    }
+    return { kind: "error", message: payBody.error ?? "payment_failed" };
+  }
   if (!sellerPlanBrowserPaymentSettled(payBody)) {
     return { kind: "error", message: payBody.error ?? "payment_not_settled" };
   }

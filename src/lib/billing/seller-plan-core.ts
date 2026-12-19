@@ -475,6 +475,7 @@ async function grantResponse(c: Ctx, key: AuthorizationKey, tx: string, paymentR
   return json(
     {
       ok: true,
+      charged: true,
       plan: "seller",
       host: c.host,
       period_end: granted.periodEnd,
@@ -824,6 +825,7 @@ export async function handleSellerPlan(request: NextRequest, deps: SellerPlanDep
   }
   const blocked = await settleOpenRowsFirst(c, intake.key.payer, nowSec);
   if (blocked) return blocked;
+  // ブラウザが拒んだ署名でも、払う側がヘッダ無しで自分から送れば文書どおり延長として清算する。署名は保存せず、有効は 300 秒以内。
   if (browserPayRequest(request)) {
     const dup = await refuseBrowserDuplicatePayment(deps.store, read.host, intake.key.payer, now());
     if (dup) return dup;

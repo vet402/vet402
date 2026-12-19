@@ -13,6 +13,7 @@ import { getDb } from "@/lib/db/client";
 import { isMissingSchemaError } from "@/lib/db/pg-errors";
 import { parseSellerHostParam } from "@/lib/sellers/host";
 import { readSellerHostListed } from "@/lib/sellers/reader";
+import { rowsOf } from "@/lib/settlements/upsert";
 import { SITE_URL } from "@/lib/site-url";
 import { runAfterResponse } from "@/lib/util/after-response";
 import { logAndSwallowSafe } from "@/lib/util/log-safe";
@@ -418,6 +419,11 @@ async function upsertSellerPlanFunnelStep(host: string, event: string, now: Date
   try {
     const listed = await readSellerHostListed(db, host);
     if (!listed) return;
+    // seller_plan_proof_issued stays countable before confirm: the page issues a challenge first, and that step happens before the host is proven.
+    if (event === "seller_plan_proof_confirmed") {
+      const proven = rowsOf(await db.execute(sql`SELECT 1 AS n FROM seller_plan_proofs WHERE host = ${host}`));
+      if (proven.length === 0) return;
+    }
     await upsertSiteEvent(event, "/sellers/plan", host, now);
   } catch (error) {
     if (isMissingSchemaError(error)) return;

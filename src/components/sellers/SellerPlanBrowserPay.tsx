@@ -13,6 +13,7 @@ import {
   sellerPlanBrowserForgetStoredSignature,
   sellerPlanBrowserMayConfirmProof,
   sellerPlanBrowserMayIssueProof,
+  sellerPlanBrowserPayResultMessage,
   sellerPlanBrowserPhaseAfterHostAsync,
   sellerPlanBrowserPhaseFromHostState,
   sellerPlanBrowserReadProof,
@@ -254,7 +255,7 @@ export default function SellerPlanBrowserPay({ host }: Props) {
       }
       funnelEvent("paid", startedHost);
       setPhase((p) => sellerPlanBrowserPhaseAfterHostAsync(startedHost, hostRef.current, p, "pay_settled"));
-      setMessage("Payment received. The seller plan activates when settlement finishes on Base.");
+      setMessage(sellerPlanBrowserPayResultMessage(result.body));
     } catch {
       if (hostRef.current === startedHost) setMessage("Signing or payment failed.");
     } finally {
