@@ -23,7 +23,27 @@
       "additionalProperties": false,
       "required": ["use_bucket", "network"],
       "properties": {
-        "use_bucket": { "type": "string" },
+        "use_bucket": {
+          "type": "string",
+          "enum": [
+            "web-search",
+            "market-data",
+            "crypto-price",
+            "news-feed",
+            "weather",
+            "llm-inference",
+            "embedding",
+            "image-gen",
+            "audio-tts",
+            "code-exec",
+            "doc-parse",
+            "translation",
+            "kyc-verify",
+            "onchain-analytics",
+            "social-data",
+            "storage"
+          ]
+        },
         "network": { "type": ["string", "null"] }
       }
     },
@@ -59,7 +79,7 @@
         "key_id": { "type": "string" },
         "issued_at": { "type": "string", "format": "date-time" },
         "expires_at": { "type": "string", "format": "date-time" },
-        "signature": { "type": "string" }
+        "signature": { "type": "string", "pattern": "^0x[0-9a-fA-F]{128}$" }
       }
     }
   }

@@ -1,11 +1,12 @@
 # Price reference: `x402_endpoint_capability_tags` (2026-12-19)
 
 Operator steps for the curated `use_bucket` tags that feed `get_price_reference` and `GET /api/v1/price-reference`.
-No charge, no MCP behavior change beyond bucket assignment. Until this table exists, vet402 keeps answering from URL inference only.
+No charge. Signed prices use operator tags. Untagged listings are not inferred and stay out of the signed cohort (推定しない).
+`protect_pass_rate_30d` is null in the first release because Protect outcome rows do not yet carry `use_bucket` (Protect 率は null).
 
 ## Before deploy
 
-When the table is missing (`42P01`), `loadBucketAggregate` answers from URL inference only. Other tag read failures disable inference until reads succeed again, so signed `price_usd` is not built from guessed buckets (`src/lib/price-reference/query.ts`). Apply the DDL before relying on operator-curated tags in production.
+When the table is missing (`42P01`), `loadBucketAggregate` fails and the HTTP route returns 503 `temporarily_unavailable`. vet402 does not sign an empty cohort for a missing table (`src/lib/price-reference/query.ts`). Apply the DDL before serving price reference in production.
 
 ## Apply the table (owner approval first)
 
@@ -32,16 +33,17 @@ When finished: `cd - && git worktree remove /tmp/vet402-cap-tags`.
 
 ## After apply
 
-- Rows are optional. An empty table does not break the API: inference still assigns buckets.
-- To curate a listing, insert `(endpoint_id, use_bucket)` where `use_bucket` is one of the 16 tags in `src/lib/discovery/capability-tags.ts`.
-- When an endpoint has any curated tag rows, inference is disabled for that listing. It is included only if the requested `use_bucket` is among those tags. Listings tagged for other buckets only are excluded even when the URL would infer the requested bucket.
+- An empty table is a measured zero. Tagged `listings_n` is 0, status is `insufficient_sample`, and the body is signed.
+- To curate a listing, insert `(endpoint_id, use_bucket)` where `use_bucket` is one of the tags in `src/lib/discovery/capability-tags.ts`.
+- A listing enters the signed cohort when it has the requested `use_bucket` tag. Untagged listings stay out even when the URL or description would look like that bucket (推定しない).
+- `protect_pass_rate_30d` stays null in this first release (Protect 率は null).
 
 ## Rollback
 
-The table has no FK from other tables. Dropping it reverts to inference-only behavior:
+The table has no FK from other tables. Dropping it makes the tag read fail with `42P01`, and the API returns 503:
 
 ```sh
 psql "$DATABASE_URL" -X -v ON_ERROR_STOP=1 -c "DROP TABLE IF EXISTS x402_endpoint_capability_tags;"
 ```
 
-Only drop after deploy rollback or when intentionally abandoning curated tags.
+Drop the table after deploy rollback, or when curated tags are abandoned on purpose. Do not drop it while the route is live.

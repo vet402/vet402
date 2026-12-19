@@ -30,3 +30,25 @@ test("high1: tag read failure returns temporarily_unavailable (no signed 200)", 
   assert.equal(result.ok, false);
   if (!result.ok) assert.equal(result.code, "temporarily_unavailable");
 });
+
+test("medium2: missing capability tag table (42P01) returns temporarily_unavailable (no signed 200)", async () => {
+  installTestKey();
+  const db = {
+    select() {
+      return {
+        from() {
+          return {
+            where: async () => {
+              throw Object.assign(new Error('relation "x402_endpoint_capability_tags" does not exist'), {
+                code: "42P01",
+              });
+            },
+          };
+        },
+      };
+    },
+  };
+  const result = await loadSignedPriceReference(db as never, { use_bucket: "weather", network: null });
+  assert.equal(result.ok, false);
+  if (!result.ok) assert.equal(result.code, "temporarily_unavailable");
+});

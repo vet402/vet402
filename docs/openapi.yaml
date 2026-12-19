@@ -9563,7 +9563,25 @@ components:
           type: object
           required: [use_bucket, network]
           properties:
-            use_bucket: { type: string }
+            use_bucket:
+              type: string
+              enum:
+                - web-search
+                - market-data
+                - crypto-price
+                - news-feed
+                - weather
+                - llm-inference
+                - embedding
+                - image-gen
+                - audio-tts
+                - code-exec
+                - doc-parse
+                - translation
+                - kyc-verify
+                - onchain-analytics
+                - social-data
+                - storage
             network: { oneOf: [{ type: string }, { type: "null" }] }
         status: { type: string, enum: [ok, insufficient_sample] }
         listings_n: { type: integer, minimum: 0 }

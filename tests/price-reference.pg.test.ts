@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { sql } from "drizzle-orm";
+import { sql, type SQL } from "drizzle-orm";
 import { generateKeyPairSync } from "node:crypto";
 import {
   x402EndpointCapabilityTags,
@@ -17,6 +17,16 @@ function installTestKey() {
   resetResponseSigningCacheForTests();
 }
 
+async function deleteOwnRows(
+  db: { execute: (query: SQL) => Promise<unknown> },
+  host: string,
+) {
+  const prefix = `https://${host}%`;
+  await db.execute(sql`DELETE FROM x402_l1_purchases WHERE endpoint_id IN (SELECT id FROM x402_endpoints WHERE resource_url LIKE ${prefix})`);
+  await db.execute(sql`DELETE FROM x402_endpoint_capability_tags WHERE endpoint_id IN (SELECT id FROM x402_endpoints WHERE resource_url LIKE ${prefix})`);
+  await db.execute(sql`DELETE FROM x402_endpoints WHERE resource_url LIKE ${prefix}`);
+}
+
 test("loadBucketAggregate reads curated tags and L1 purchases", async (t) => {
   const url = process.env.TEST_DATABASE_URL;
   if (!url) {
@@ -30,76 +40,78 @@ test("loadBucketAggregate reads curated tags and L1 purchases", async (t) => {
   const client = postgres(url, { max: 1, idle_timeout: 2, connect_timeout: 5 });
   const db = drizzle(client, { schema });
   const now = new Date("2026-12-19T00:00:00.000Z");
-  try {
   const host = `wt-p22-price-${Date.now()}.example`;
   const resourceUrl = `https://${host}/v1/pdf/parse`;
+  try {
+    const before = await loadBucketAggregate(db, { use_bucket: "doc-parse", network: null }, now);
+    const beforeListings = before?.listings_n ?? 0;
 
-  const before = await loadBucketAggregate(db, { use_bucket: "doc-parse", network: null }, now);
-  const beforeListings = before?.listings_n ?? 0;
+    await deleteOwnRows(db, host);
 
-  await db.execute(sql`DELETE FROM x402_l1_purchases WHERE endpoint_id IN (SELECT id FROM x402_endpoints WHERE resource_url = ${resourceUrl})`);
-  await db.execute(sql`DELETE FROM x402_endpoint_capability_tags WHERE endpoint_id IN (SELECT id FROM x402_endpoints WHERE resource_url = ${resourceUrl})`);
-  await db.execute(sql`DELETE FROM x402_endpoints WHERE resource_url = ${resourceUrl}`);
-
-  const [ep] = await db
-    .insert(x402Endpoints)
-    .values({
-      resourceKey: resourceUrl,
-      resourceUrl,
-      source: "cdp_bazaar",
-      status: "active",
-      description: "pdf document parse",
-      network: "eip155:8453",
-      priceAmount: "1000000",
-      priceAsset: "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
-    })
-    .returning({ id: x402Endpoints.id });
-
-  await db.insert(x402EndpointCapabilityTags).values({ endpointId: ep!.id, useBucket: "doc-parse" });
-
-  const endpoints = Array.from({ length: 3 }, (_, i) => `https://${host}/extra-${i}`);
-  const extraIds: string[] = [];
-  for (const u of endpoints) {
-    const [row] = await db
+    const [ep] = await db
       .insert(x402Endpoints)
       .values({
-        resourceKey: u,
-        resourceUrl: u,
+        resourceKey: resourceUrl,
+        resourceUrl,
         source: "cdp_bazaar",
         status: "active",
-        description: "pdf parse",
+        description: "pdf document parse",
         network: "eip155:8453",
+        priceAmount: "1000000",
+        priceAsset: "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
       })
       .returning({ id: x402Endpoints.id });
-    extraIds.push(row!.id);
-    await db.insert(x402EndpointCapabilityTags).values({ endpointId: row!.id, useBucket: "doc-parse" });
-  }
 
-  const purchaseAt = new Date(now.getTime() - 2 * 86_400_000);
-  const allIds = [ep!.id, ...extraIds];
-  for (let i = 0; i < 10; i++) {
-    const endpointId = allIds[i % allIds.length]!;
-    await db.insert(x402L1Purchases).values({
-      endpointId,
-      attemptedAt: purchaseAt,
-      status: "settled",
-      network: "eip155:8453",
-      asset: "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
-      amountUnits: "1000000",
-      spentUnits: "1000000",
-      httpStatusPaid: 200,
-      payloadNonEmpty: true,
-    });
-  }
+    await db.insert(x402EndpointCapabilityTags).values({ endpointId: ep!.id, useBucket: "doc-parse" });
 
-  const body = await loadBucketAggregate(db, { use_bucket: "doc-parse", network: null }, now);
-  assert.ok(body);
-  assert.equal(body!.listings_n, beforeListings + 4);
-  assert.ok((body!.distinct_settled_30d ?? 0) >= 4);
-  assert.equal(body!.status, "insufficient_sample");
-  assert.equal(body!.price_usd, null);
-  assert.match(body!.signature_envelope.signature, /^0x[0-9a-f]{128}$/);
+    const endpoints = Array.from({ length: 3 }, (_, i) => `https://${host}/extra-${i}`);
+    const extraIds: string[] = [];
+    for (const u of endpoints) {
+      const [row] = await db
+        .insert(x402Endpoints)
+        .values({
+          resourceKey: u,
+          resourceUrl: u,
+          source: "cdp_bazaar",
+          status: "active",
+          description: "pdf parse",
+          network: "eip155:8453",
+        })
+        .returning({ id: x402Endpoints.id });
+      extraIds.push(row!.id);
+      await db.insert(x402EndpointCapabilityTags).values({ endpointId: row!.id, useBucket: "doc-parse" });
+    }
+
+    const purchaseAt = new Date(now.getTime() - 2 * 86_400_000);
+    const allIds = [ep!.id, ...extraIds];
+    for (let i = 0; i < 10; i++) {
+      const endpointId = allIds[i % allIds.length]!;
+      await db.insert(x402L1Purchases).values({
+        endpointId,
+        attemptedAt: purchaseAt,
+        status: "settled",
+        network: "eip155:8453",
+        asset: "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+        amountUnits: "1000000",
+        spentUnits: "1000000",
+        httpStatusPaid: 200,
+        payloadNonEmpty: true,
+      });
+    }
+
+    const body = await loadBucketAggregate(db, { use_bucket: "doc-parse", network: null }, now);
+    assert.ok(body);
+    assert.equal(body!.listings_n, beforeListings + 4);
+    assert.ok((body!.distinct_settled_30d ?? 0) >= 4);
+    assert.equal(body!.status, "insufficient_sample");
+    assert.equal(body!.price_usd, null);
+    assert.match(body!.signature_envelope.signature, /^0x[0-9a-f]{128}$/);
   } finally {
+    try {
+      await deleteOwnRows(db, host);
+    } catch {
+      // Table may be absent in a broken local DB. Do not DROP shared tables here.
+    }
     await client.end({ timeout: 3 });
   }
 });
@@ -117,13 +129,10 @@ test("loadBucketAggregate does not count untagged listings in the signed cohort"
   const client = postgres(url, { max: 1, idle_timeout: 2, connect_timeout: 5 });
   const db = drizzle(client, { schema });
   const now = new Date("2026-12-19T00:00:00.000Z");
+  const host = `wt-p22-infer-${Date.now()}.example`;
+  const resourceUrl = `https://${host}/v1/kyc/verify`;
   try {
-    const host = `wt-p22-infer-${Date.now()}.example`;
-    const resourceUrl = `https://${host}/v1/kyc/verify`;
-
-    await db.execute(sql`DELETE FROM x402_l1_purchases WHERE endpoint_id IN (SELECT id FROM x402_endpoints WHERE resource_url = ${resourceUrl})`);
-    await db.execute(sql`DELETE FROM x402_endpoint_capability_tags WHERE endpoint_id IN (SELECT id FROM x402_endpoints WHERE resource_url = ${resourceUrl})`);
-    await db.execute(sql`DELETE FROM x402_endpoints WHERE resource_url = ${resourceUrl}`);
+    await deleteOwnRows(db, host);
 
     const before = await loadBucketAggregate(db, { use_bucket: "kyc-verify", network: null }, now);
     const beforeN = before?.listings_n ?? 0;
@@ -143,11 +152,16 @@ test("loadBucketAggregate does not count untagged listings in the signed cohort"
     assert.equal(body!.protect_pass_rate_30d, null);
     assert.match(body!.signature_envelope.signature, /^0x[0-9a-f]{128}$/);
   } finally {
+    try {
+      await deleteOwnRows(db, host);
+    } catch {
+      // Keep the shared tag table. Cleanup is limited to this test host.
+    }
     await client.end({ timeout: 3 });
   }
 });
 
-test("loadBucketAggregate answers when x402_endpoint_capability_tags is missing", async (t) => {
+test("price-reference pg tests insert and delete only their own rows", async (t) => {
   const url = process.env.TEST_DATABASE_URL;
   if (!url) {
     t.skip("TEST_DATABASE_URL is not set");
@@ -160,28 +174,10 @@ test("loadBucketAggregate answers when x402_endpoint_capability_tags is missing"
   const client = postgres(url, { max: 1, idle_timeout: 2, connect_timeout: 5 });
   const db = drizzle(client, { schema });
   const now = new Date("2026-12-19T00:00:00.000Z");
-  const capabilityTagsSql = `CREATE TABLE IF NOT EXISTS x402_endpoint_capability_tags (
-  endpoint_id uuid NOT NULL REFERENCES x402_endpoints(id) ON DELETE CASCADE,
-  use_bucket text NOT NULL,
-  created_at timestamptz DEFAULT now(),
-  CONSTRAINT x402_endpoint_capability_tags_uq UNIQUE (endpoint_id, use_bucket)
-);
-CREATE INDEX IF NOT EXISTS x402_endpoint_capability_tags_bucket_idx
-  ON x402_endpoint_capability_tags (use_bucket);`;
+  const host = `wt-p22-ownrows-${Date.now()}.example`;
+  const resourceUrl = `https://${host}/v1/weather/forecast`;
   try {
-    const dbNameRows = await db.execute(sql`SELECT current_database() AS name`);
-    const dbName = String((dbNameRows as unknown as { name: string }[])[0]?.name ?? "");
-    if (!/_test|test_|^test$/i.test(dbName)) {
-      t.skip(`refusing DROP on non-test database: ${dbName}`);
-      return;
-    }
-
-    const host = `wt-p22-notags-${Date.now()}.example`;
-    const resourceUrl = `https://${host}/v1/weather/forecast`;
-
-    await db.execute(sql`DROP TABLE IF EXISTS x402_endpoint_capability_tags`);
-    await db.execute(sql`DELETE FROM x402_endpoints WHERE resource_url = ${resourceUrl}`);
-
+    await deleteOwnRows(db, host);
     await db.insert(x402Endpoints).values({
       resourceKey: resourceUrl,
       resourceUrl,
@@ -190,13 +186,17 @@ CREATE INDEX IF NOT EXISTS x402_endpoint_capability_tags_bucket_idx
       description: "weather forecast api",
       network: "eip155:8453",
     });
-
     const body = await loadBucketAggregate(db, { use_bucket: "weather", network: null }, now);
     assert.ok(body);
     assert.match(body!.signature_envelope.signature, /^0x[0-9a-f]{128}$/);
-
-    await db.execute(sql.raw(capabilityTagsSql));
+    const tableRows = await db.execute(sql`SELECT to_regclass('public.x402_endpoint_capability_tags') AS name`);
+    assert.ok(String((tableRows as unknown as { name: string | null }[])[0]?.name ?? ""));
   } finally {
+    try {
+      await deleteOwnRows(db, host);
+    } catch {
+      // Keep the shared tag table.
+    }
     await client.end({ timeout: 3 });
   }
 });
@@ -216,13 +216,10 @@ test("EURC settled purchases do not affect price_usd median", async (t) => {
   const now = new Date("2026-12-19T00:00:00.000Z");
   const usdc = "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913";
   const eurc = "0x60a3E35Cc4bA33E8699B11cFa08Cb3788595954C";
+  const host = `wt-p22-eurc-${Date.now()}.example`;
+  const resourceUrl = `https://${host}/v1/weather/live`;
   try {
-    const host = `wt-p22-eurc-${Date.now()}.example`;
-    const resourceUrl = `https://${host}/v1/weather/live`;
-
-    await db.execute(sql`DELETE FROM x402_l1_purchases WHERE endpoint_id IN (SELECT id FROM x402_endpoints WHERE resource_url LIKE ${`https://${host}%`})`);
-    await db.execute(sql`DELETE FROM x402_endpoint_capability_tags WHERE endpoint_id IN (SELECT id FROM x402_endpoints WHERE resource_url LIKE ${`https://${host}%`})`);
-    await db.execute(sql`DELETE FROM x402_endpoints WHERE resource_url LIKE ${`https://${host}%`}`);
+    await deleteOwnRows(db, host);
 
     const endpointIds: string[] = [];
     for (let i = 0; i < 10; i++) {
@@ -273,6 +270,11 @@ test("EURC settled purchases do not affect price_usd median", async (t) => {
     assert.equal(body!.status, "ok");
     assert.equal(body!.price_usd!.median, "1.000000");
   } finally {
+    try {
+      await deleteOwnRows(db, host);
+    } catch {
+      // Keep the shared tag table.
+    }
     await client.end({ timeout: 3 });
   }
 });

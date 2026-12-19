@@ -276,8 +276,9 @@ export default async function ApiDocsPage() {
           MCP <code className="text-brand-deep">get_price_reference</code> and{" "}
           <code className="text-brand-deep">GET /api/v1/price-reference</code> take{" "}
           <code className="text-brand-deep">use_bucket</code> from this closed list.
-          When vet402 has a curated tag for a listing, price reference uses that tag.
-          When no curated tag exists, vet402 infers a bucket from the URL path and description.
+          A listing enters the signed cohort when an operator tagged that listing with the requested use_bucket.
+          vet402 does not infer a use_bucket from the URL path or description. Untagged listings stay out of the signed cohort (推定しない).
+          protect_pass_rate_30d is null in the first release because Protect outcome rows do not yet carry use_bucket (Protect 率は null).
         </p>
         <ul className="list-disc space-y-1 pl-5 text-brand">
           {CAPABILITY_TAGS.map((tag) => (

@@ -8,7 +8,6 @@ import {
   x402Endpoints,
   x402L1Purchases,
 } from "@/lib/db/schema";
-import { isMissingSchemaError } from "@/lib/db/pg-errors";
 import { listingExistedInWindow } from "@/lib/price-reference/bucket-membership";
 import { buildBucketAggregate } from "@/lib/price-reference/aggregate";
 import {
@@ -49,21 +48,13 @@ export async function loadBucketAggregate(
 ): Promise<PriceReferenceV1 | null> {
   const since = new Date(now.getTime() - WINDOW_DAYS * 86_400_000);
 
-  let bucketTagRows: { endpointId: string; useBucket: string }[] = [];
-  try {
-    bucketTagRows = await db
-      .select({
-        endpointId: x402EndpointCapabilityTags.endpointId,
-        useBucket: x402EndpointCapabilityTags.useBucket,
-      })
-      .from(x402EndpointCapabilityTags)
-      .where(eq(x402EndpointCapabilityTags.useBucket, input.use_bucket));
-  } catch (error) {
-    if (isMissingSchemaError(error)) {
-      return emptySigned(input, now);
-    }
-    throw error;
-  }
+  const bucketTagRows = await db
+    .select({
+      endpointId: x402EndpointCapabilityTags.endpointId,
+      useBucket: x402EndpointCapabilityTags.useBucket,
+    })
+    .from(x402EndpointCapabilityTags)
+    .where(eq(x402EndpointCapabilityTags.useBucket, input.use_bucket));
 
   const taggedIds = [...new Set(bucketTagRows.map((row) => row.endpointId))];
   if (taggedIds.length === 0) {
