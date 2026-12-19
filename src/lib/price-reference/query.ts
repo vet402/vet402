@@ -108,9 +108,7 @@ export async function loadBucketAggregate(
     tagsByEndpoint.set(row.endpointId, set);
   }
 
-  const bucketIds = endpoints
-    .filter((e) => e.status === "active" || e.status == null)
-    .map((e) => e.id);
+  const bucketIds = endpoints.filter((e) => e.status === "active").map((e) => e.id);
 
   let purchaseRows: RawPurchaseSnapshotRow[] = [];
   if (bucketIds.length > 0) {

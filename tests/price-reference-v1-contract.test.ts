@@ -248,3 +248,29 @@ test("loadBucketAggregate filters listings by operator tag and does not LIKE-sca
     true,
   );
 });
+
+test("null status listings stay out of signed cohort and purchase roll-up", () => {
+  const active = listing("active-1", "https://vendor.example/v1/weather/a", "weather");
+  const untaggedStatus = {
+    ...listing("null-status", "https://vendor.example/v1/weather/n", "weather"),
+    status: null as unknown as string,
+  };
+  const tagsByEndpoint = new Map<string, Set<CapabilityTag>>([
+    [active.id, new Set<CapabilityTag>(["weather"])],
+    [untaggedStatus.id, new Set<CapabilityTag>(["weather"])],
+  ]);
+  const body = priceReferenceUnsignedFromSnapshot({
+    input: { use_bucket: "weather", network: null },
+    now: NOW,
+    endpoints: [active, untaggedStatus],
+    exclusivityEndpoints: [active, untaggedStatus],
+    tagsByEndpoint,
+    inferUntagged: false,
+    purchaseRows: [purchase(active.id), purchase(untaggedStatus.id)],
+    protectRows: [],
+    affiliatedLists: verifiedEmptyAffiliatedListsState(),
+    payerByUnitKey: new Map(),
+  });
+  assert.equal(body.listings_n, 1);
+  assert.equal(body.distinct_settled_30d, 1);
+});

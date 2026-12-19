@@ -106,7 +106,7 @@ export function priceReferenceUnsignedFromSnapshot(
 
   const endpoints = snapshot.endpoints.filter((e) => listingExistedInWindow(e, since, now));
 
-  const activeEndpoints = endpoints.filter((e) => e.status === "active" || e.status == null);
+  const activeEndpoints = endpoints.filter((e) => e.status === "active");
   const inBucket = endpointsForPriceCohort(
     activeEndpoints,
     input.use_bucket,
