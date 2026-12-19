@@ -1,6 +1,6 @@
 import { round6 } from "@/lib/protect/evidence";
-import { usdPercentiles } from "@/lib/price-reference/percentile";
-import { microToUsd6, usd6ToMicro } from "@/lib/price-reference/ledger-usd";
+import { medianMicro, usdPercentiles } from "@/lib/price-reference/percentile";
+import { microToUsd6 } from "@/lib/price-reference/ledger-usd";
 import type { PriceReferenceStatus, PriceReferenceV1, PriceReferenceInput } from "@/lib/price-reference/types";
 
 export type PurchaseRow = {
@@ -51,10 +51,18 @@ export function buildBucketAggregate(body: BucketAggregateInput): Omit<PriceRefe
   const delivered = usdSettledRows.filter(isDeliveredRow).length;
   const settledUsd = usdSettledRows.length;
 
-  const settledWithPrice = usdSettledRows.filter((p) => p.amountMicro !== null && p.amountMicro > 0n);
-  const priceMicros = settledWithPrice
-    .map((p) => p.amountMicro)
-    .filter((m): m is bigint => m !== null && m > 0n);
+  const amountsByListing = new Map<string, bigint[]>();
+  for (const row of usdSettledRows) {
+    if (row.amountMicro === null || row.amountMicro <= 0n) continue;
+    const list = amountsByListing.get(row.endpointId) ?? [];
+    list.push(row.amountMicro);
+    amountsByListing.set(row.endpointId, list);
+  }
+  const priceMicros: bigint[] = [];
+  for (const amounts of amountsByListing.values()) {
+    const listingMedian = medianMicro(amounts);
+    if (listingMedian !== null && listingMedian > 0n) priceMicros.push(listingMedian);
+  }
 
   const usdSampleOk = body.distinct_settled_usd_30d >= 10 && priceMicros.length > 0;
 
@@ -72,11 +80,14 @@ export function buildBucketAggregate(body: BucketAggregateInput): Omit<PriceRefe
     delivered_rate_30d = round6(delivered / settledUsd);
     price_usd = usdPercentiles(priceMicros);
     if (price_usd && delivered_rate_30d > 0) {
-      const medianMicro = usd6ToMicro(price_usd.median);
-      if (medianMicro !== null) {
-        const effectiveMicro = BigInt(Math.ceil(Number(medianMicro) / delivered_rate_30d));
-        effective_price_median_usd = microToUsd6(effectiveMicro);
-        const medianUsd = Number(medianMicro) / 1_000_000;
+      const signedMedian = medianMicro(priceMicros);
+      if (signedMedian !== null) {
+        const rateMicro = BigInt(Math.round(delivered_rate_30d * 1_000_000));
+        if (rateMicro > 0n) {
+          const effectiveMicro = (signedMedian * 1_000_000n + rateMicro - 1n) / rateMicro;
+          effective_price_median_usd = microToUsd6(effectiveMicro);
+        }
+        const medianUsd = Number(microToUsd6(signedMedian));
         if (medianUsd > 0) delivered_per_dollar = round6(delivered_rate_30d / medianUsd);
       }
     }

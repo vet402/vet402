@@ -13,6 +13,7 @@ import { buildBucketAggregate, type BucketAggregateInput, type PurchaseRow } fro
 import { isMissingSchemaError } from "@/lib/db/pg-errors";
 import {
   endpointsForPriceCohort,
+  listingExistedInWindow,
   networkMatches,
   originOf,
   originsExclusiveToUseBucket,
@@ -35,6 +36,10 @@ type EndpointRow = {
   resourceUrl: string;
   description: string | null;
   network: string | null;
+  status: string;
+  lastSeenAt: Date | null;
+  delistedAt: Date | null;
+  firstSeenAt: Date | null;
 };
 
 type Db = NeonHttpDatabase<typeof schema> | PostgresJsDatabase<typeof schema>;
@@ -45,15 +50,28 @@ export async function loadBucketAggregate(
   now = new Date(),
 ): Promise<PriceReferenceV1 | null> {
   const since = new Date(now.getTime() - WINDOW_DAYS * 86_400_000);
-  const endpoints = await db
+  const loaded = await db
     .select({
       id: x402Endpoints.id,
       resourceUrl: x402Endpoints.resourceUrl,
       description: x402Endpoints.description,
       network: x402Endpoints.network,
+      status: x402Endpoints.status,
+      lastSeenAt: x402Endpoints.lastSeenAt,
+      delistedAt: x402Endpoints.delistedAt,
+      firstSeenAt: x402Endpoints.firstSeenAt,
     })
     .from(x402Endpoints)
-    .where(eq(x402Endpoints.status, "active"));
+    .where(
+      or(
+        eq(x402Endpoints.status, "active"),
+        gte(x402Endpoints.lastSeenAt, since),
+        gte(x402Endpoints.delistedAt, since),
+        and(isNull(x402Endpoints.lastSeenAt), isNull(x402Endpoints.delistedAt)),
+      ),
+    );
+
+  const endpoints = loaded.filter((e) => listingExistedInWindow(e, since, now));
 
   if (endpoints.length === 0) {
     const unsigned = buildBucketAggregate({
@@ -95,11 +113,17 @@ export async function loadBucketAggregate(
     tagsByEndpoint.set(row.endpointId, set);
   }
 
-  const bucketExclusiveOrigins = originsExclusiveToUseBucket(endpoints, input.use_bucket, tagsByEndpoint);
-
   const bucketMatch = { inferUntagged };
-  const inBucket = endpointsForPriceCohort(
+  const bucketExclusiveOrigins = originsExclusiveToUseBucket(
     endpoints,
+    input.use_bucket,
+    tagsByEndpoint,
+    bucketMatch,
+  );
+
+  const activeEndpoints = endpoints.filter((e) => e.status === "active" || e.status == null);
+  const inBucket = endpointsForPriceCohort(
+    activeEndpoints,
     input.use_bucket,
     tagsByEndpoint,
     input.network,
@@ -173,71 +197,65 @@ export async function loadBucketAggregate(
   let protectFail = 0;
   let protectRatePublishable = false;
   if (protectOrigins.size > 0) {
-    try {
-      const affiliatedLists = await buildAffiliatedListsState();
-      const protectWhere: SQL[] = [
-        gte(protectOutcomes.decidedAt, since),
-        lte(protectOutcomes.decidedAt, now),
-        inArray(protectOutcomes.origin, [...protectOrigins]),
-      ];
-      if (input.network) {
-        protectWhere.push(eq(protectOutcomes.chain, input.network));
-      }
-      const outcomeRows = await db
-        .select({
-          idempotencyKey: protectOutcomes.idempotencyKey,
-          paymentInfoHash: protectOutcomes.paymentInfoHash,
-          itemIndex: protectOutcomes.itemIndex,
-          lane: protectOutcomes.lane,
-          amount: protectOutcomes.amount,
-          verdict: protectOutcomes.verdict,
-          reasonCodes: protectOutcomes.reasonCodes,
-          captureTxHash: protectOutcomes.captureTxHash,
-          voidTxHash: protectOutcomes.voidTxHash,
-          decidedAt: protectOutcomes.decidedAt,
-          affiliated: protectOutcomes.affiliated,
-          origin: protectOutcomes.origin,
-          receiver: protectOutcomes.receiver,
-          chain: protectOutcomes.chain,
-        })
-        .from(protectOutcomes)
-        .where(and(...protectWhere));
-      const asEvidence: ProtectOutcomeRow[] = [];
-      for (const row of outcomeRows) {
-        const evidenceRow = {
-          idempotencyKey: row.idempotencyKey,
-          paymentInfoHash: row.paymentInfoHash,
-          itemIndex: row.itemIndex,
-          lane: row.lane,
-          amount: row.amount,
-          verdict: row.verdict as "pass" | "fail",
-          reasonCodes: Array.isArray(row.reasonCodes) ? (row.reasonCodes as string[]) : [],
-          captureTxHash: row.captureTxHash,
-          voidTxHash: row.voidTxHash,
-          decidedAt: row.decidedAt.toISOString(),
-          affiliated: row.affiliated,
-          origin: row.origin,
-          receiver: row.receiver,
-          chain: row.chain,
-        };
-        asEvidence.push(evidenceRow);
-      }
-      const scopedEvidence = filterProtectOutcomesForPriceReference(
-        asEvidence,
-        protectOrigins,
-        input.network,
-        now,
-      );
-      const payerByUnitKey = await loadPayerResolutionsForRows(db, scopedEvidence);
-      const stats = protectStatsForPriceReference(scopedEvidence, affiliatedLists, payerByUnitKey, now);
-      protectPass = stats.protectPass;
-      protectFail = stats.protectFail;
-      protectRatePublishable = stats.protectRatePublishable;
-    } catch {
-      protectPass = 0;
-      protectFail = 0;
-      protectRatePublishable = false;
+    const affiliatedLists = await buildAffiliatedListsState();
+    const protectWhere: SQL[] = [
+      gte(protectOutcomes.decidedAt, since),
+      lte(protectOutcomes.decidedAt, now),
+      inArray(protectOutcomes.origin, [...protectOrigins]),
+    ];
+    if (input.network) {
+      protectWhere.push(eq(protectOutcomes.chain, input.network));
     }
+    const outcomeRows = await db
+      .select({
+        idempotencyKey: protectOutcomes.idempotencyKey,
+        paymentInfoHash: protectOutcomes.paymentInfoHash,
+        itemIndex: protectOutcomes.itemIndex,
+        lane: protectOutcomes.lane,
+        amount: protectOutcomes.amount,
+        verdict: protectOutcomes.verdict,
+        reasonCodes: protectOutcomes.reasonCodes,
+        captureTxHash: protectOutcomes.captureTxHash,
+        voidTxHash: protectOutcomes.voidTxHash,
+        decidedAt: protectOutcomes.decidedAt,
+        affiliated: protectOutcomes.affiliated,
+        origin: protectOutcomes.origin,
+        receiver: protectOutcomes.receiver,
+        chain: protectOutcomes.chain,
+      })
+      .from(protectOutcomes)
+      .where(and(...protectWhere));
+    const asEvidence: ProtectOutcomeRow[] = [];
+    for (const row of outcomeRows) {
+      const evidenceRow = {
+        idempotencyKey: row.idempotencyKey,
+        paymentInfoHash: row.paymentInfoHash,
+        itemIndex: row.itemIndex,
+        lane: row.lane,
+        amount: row.amount,
+        verdict: row.verdict as "pass" | "fail",
+        reasonCodes: Array.isArray(row.reasonCodes) ? (row.reasonCodes as string[]) : [],
+        captureTxHash: row.captureTxHash,
+        voidTxHash: row.voidTxHash,
+        decidedAt: row.decidedAt.toISOString(),
+        affiliated: row.affiliated,
+        origin: row.origin,
+        receiver: row.receiver,
+        chain: row.chain,
+      };
+      asEvidence.push(evidenceRow);
+    }
+    const scopedEvidence = filterProtectOutcomesForPriceReference(
+      asEvidence,
+      protectOrigins,
+      input.network,
+      now,
+    );
+    const payerByUnitKey = await loadPayerResolutionsForRows(db, scopedEvidence);
+    const stats = protectStatsForPriceReference(scopedEvidence, affiliatedLists, payerByUnitKey, now);
+    protectPass = stats.protectPass;
+    protectFail = stats.protectFail;
+    protectRatePublishable = stats.protectRatePublishable;
   }
 
   const body: BucketAggregateInput = {
