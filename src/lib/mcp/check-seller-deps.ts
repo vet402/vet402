@@ -1,0 +1,35 @@
+// ============================================================
+// check_x402_seller と request_payment_approval が共有する読み手の型。
+// approve/request は tools を import しない（実行時循環を避ける）。
+// ============================================================
+import type { decide as decideFn } from "@/lib/decision/decide";
+import type {
+  resolve as resolveFn,
+  resolveForRoute as resolveForRouteFn,
+  EndpointRef,
+} from "@/lib/resolve/lookup";
+import type { AlternativeGate } from "@/lib/alternatives/confirm";
+import type { VerdictAlternativesIndex } from "@/lib/alternatives/types";
+import type { CheckSellerOutput, L1PurchaseOut } from "./schemas";
+
+/** ① check_x402_seller が読む読み手だけ（tests の最小 fake deps 用）。 */
+export type CheckSellerDeps = {
+  resolve: typeof resolveFn;
+  resolveForRoute?: typeof resolveForRouteFn;
+  captureUsageNetwork?: (network: string) => void;
+  decide: typeof decideFn;
+  l1Purchases: (endpointId: string) => Promise<L1PurchaseOut[]>;
+  verdictAlternativesIndex?: () => Promise<VerdictAlternativesIndex | null>;
+  verdictAlternativesGate?: AlternativeGate;
+  endpointById?: (observatoryId: string) => Promise<{ ref: EndpointRef; network: string | null } | null>;
+  sameResourceListings?: (
+    resourceIdHex: string,
+    primaryObservatoryId: string,
+  ) => Promise<{ ref: EndpointRef; network: string | null }[]>;
+  now?: () => Date;
+};
+
+export type CheckSellerFn = (
+  deps: CheckSellerDeps,
+  input: { url: string; method?: string; observatoryId?: string; network?: string },
+) => Promise<CheckSellerOutput>;
