@@ -76,6 +76,10 @@ import { declaredInputWasSent, paidAnswerNamesInputError } from "@/lib/sellers/s
 import { L1_REQUEST_TIMEOUT_MS } from "@/lib/observatory/l1-timing";
 import { PAYER_FUNDS_GATE_SINCE, payerFundsAtSigning, type FundsAtSigning } from "@/lib/observatory/payer-balance-history";
 import { GATEWAY_NOT_CHARGED_EXPIRED } from "@/lib/observatory/arc-gateway-words";
+import {
+  paidAnswerIndicatesVet402PaymentShapeError,
+  paymentEnvelopeFactsIncomplete,
+} from "@/lib/sellers/payment-shape-classification";
 
 /** not_bought = vet402 が署名しなかった行（L1 の結果ではない・2026-09-29）。 */
 export type FixSide = "seller" | "vet402" | "unsorted" | "not_bought";
@@ -303,6 +307,14 @@ const BASE_FIX_MODES: readonly FixMode[] = [
     key: "vet402_error",
     title: "vet402's own run did not finish",
     what: "vet402's request did not complete on its side (its run was cut off, or a step failed inside vet402).",
+    fix: NOTHING_FOR_SELLER,
+    side: "vet402",
+    effort: 1,
+  },
+  {
+    key: "payment_payload_shape",
+    title: "vet402 sent the wrong payment envelope",
+    what: "vet402 signed the payment, but the PAYMENT-SIGNATURE shape did not match what the seller's 402 declared. Examples include copying the wrong resource, omitting a required payment-identifier extension, or authorizing less than the quoted accept amount.",
     fix: NOTHING_FOR_SELLER,
     side: "vet402",
     effort: 1,
@@ -913,6 +925,13 @@ function modeKeyOf(r: SellerRowFacts, held: HeldReason | null): string {
   if (isQueryNotSent(r)) return "query_not_sent";
   if (VET402_LIMIT_STATUSES.has(r.status)) return "vet402_limit";
   if (VET402_ERROR_STATUSES.has(r.status)) return "vet402_error";
+  if (
+    ev.signed &&
+    !(r.httpStatusPaid !== null && r.httpStatusPaid >= 500) &&
+    (paidAnswerIndicatesVet402PaymentShapeError(r.meta) || paymentEnvelopeFactsIncomplete(r.meta))
+  ) {
+    return "payment_payload_shape";
+  }
   // 判定保留・課金なし（S1-1: settled_4xx だけ、証拠 (a)〜(e) を満たす入力検証 400/422 が seller 側）
   if (held === "settled_4xx") {
     if (isSettledSellerFixableInput(r, ev)) return "seller_fixable_input";

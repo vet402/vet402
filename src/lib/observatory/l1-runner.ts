@@ -75,6 +75,7 @@ import {
   CELO_CAIP2,
   CELO_CHAIN,
   MAX_PER_PURCHASE_UNITS,
+  alignAuthorizationToAcceptAmount,
   buildAuthorization,
   declaredPayTosFor,
   encodePaymentHeader,
@@ -206,6 +207,12 @@ import {
   type ArcGatewaySigned,
   type ArcGatewaySigner,
 } from "./arc-gateway";
+import {
+  assertPaymentIdentifierBuildable,
+  paymentIdentifierFromChallenge,
+  paymentIdentifierRequiredOnChallenge,
+  paymentShapeFromSentHeader,
+} from "./payment-signature-shape";
 import { createHash, randomBytes } from "node:crypto";
 import {
   BLIND_L1_USER_AGENT,
@@ -5822,6 +5829,13 @@ async function purchaseOne(input: {
   if (isArcGateway) commitArcGateway(amount);
   else payerFunds.commit(payerChain, payerOwner, amount);
 
+  const challengeForPaymentHeader = { bodyText: firstBody, headers: first.headers };
+  const evmSeller402Resource =
+    challenge.x402Version === 2 ? gatewaySellerResource(challengeForPaymentHeader) : null;
+  const evmNeedsPaymentIdentifier =
+    challenge.x402Version === 2 && paymentIdentifierRequiredOnChallenge(challengeForPaymentHeader);
+  let evmPaymentShapeMeta: Record<string, unknown> | null = null;
+
   try {
     // Sign — from here on the money is live, so the ledger row ALWAYS carries
     // spent_units, whatever the seller does next.
@@ -6046,21 +6060,50 @@ async function purchaseOne(input: {
       authNonce = gatewaySigned.authorization.nonce;
       header = gatewaySigned.header;
     } else {
-      const authorization = buildAuthorization({
-        from: signAccount.address,
-        to: accept.payTo,
-        value: accept.amount,
-        nowSec: Math.floor(Date.now() / 1000),
-        maxTimeoutSeconds: accept.maxTimeoutSeconds,
-      });
+      const authorization = alignAuthorizationToAcceptAmount(
+        buildAuthorization({
+          from: signAccount.address,
+          to: accept.payTo,
+          value: accept.amount,
+          nowSec: Math.floor(Date.now() / 1000),
+          maxTimeoutSeconds: accept.maxTimeoutSeconds,
+        }),
+        accept.amount,
+      );
       authNonce = authorization.nonce;
+      if (evmNeedsPaymentIdentifier) {
+        assertPaymentIdentifierBuildable(authorization.nonce.replace(/^0x/i, ""), challengeForPaymentHeader);
+      }
       const { signature } = await signX402Payment({ account: signAccount, accept, authorization });
+      const evmHeaderExtras =
+        challenge.x402Version === 2
+          ? {
+              ...(evmSeller402Resource ? { resource: evmSeller402Resource } : {}),
+              ...(evmNeedsPaymentIdentifier
+                ? {
+                    extensions: paymentIdentifierFromChallenge(
+                      authorization.nonce.replace(/^0x/i, ""),
+                      challengeForPaymentHeader,
+                    ),
+                  }
+                : {}),
+            }
+          : {};
       header = encodePaymentHeader({
         x402Version: challenge.x402Version,
         accept,
         payload: { signature, authorization },
         resourceUrl: candidate.resourceUrl,
+        ...evmHeaderExtras,
       });
+      if (challenge.x402Version === 2) {
+        const observed = paymentShapeFromSentHeader({ header, sellerResource: evmSeller402Resource });
+        evmPaymentShapeMeta = {
+          paymentIdentifierRequired: evmNeedsPaymentIdentifier,
+          paymentResourceDeclared: evmSeller402Resource !== null,
+          ...observed,
+        };
+      }
     }
     // 署名の直後に nonce を確定させる。ここから先で落ちても、行には
     // 「何に署名したか」が残る（予約行は既にあるので UPDATE）。
@@ -6450,6 +6493,7 @@ async function purchaseOne(input: {
       // census / retest の候補から来た行（2026-09-28）。どちらでもなければ鍵ごと無い。
       ...(selectionMeta ?? {}),
       ...(gatewayMeta ?? {}),
+      ...(evmPaymentShapeMeta ? { paymentShape: evmPaymentShapeMeta } : {}),
     };
     // 売り手から来た文字列（本文の先頭・受領証・tx）は pgSafeJson / pgSafeText を通す（2026-09-29）。通さないと
     // バイナリの本文の U+0000 で UPDATE ごと落ち、払った後の行が tx も HTTP status も無い settle_failed になった。
