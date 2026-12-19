@@ -65,6 +65,45 @@ const SESSION_BUDGET_MIN = "0.500000" as const;
 const SESSION_BUDGET_MAX = "5.000000" as const;
 const LITE_PER_ORDER_MAX_USD = 5;
 const SINGLE_ORDER_MIN_USD = 0.5;
+const LIVE_402_BODY_CAP_BYTES = 256 * 1024;
+
+async function readLive402Challenge(
+  res: Response,
+): Promise<{ text: string; unreadable: boolean; replay: Response }> {
+  const replayOf = (text: string) =>
+    new Response(text, { status: res.status, headers: res.headers });
+  const body = res.body;
+  if (!body || typeof body.getReader !== "function") {
+    return { text: "", unreadable: true, replay: replayOf("") };
+  }
+  const reader = body.getReader();
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      if (!value || value.byteLength === 0) continue;
+      total += value.byteLength;
+      if (total > LIVE_402_BODY_CAP_BYTES) {
+        void reader.cancel();
+        return { text: "", unreadable: true, replay: replayOf("") };
+      }
+      chunks.push(value);
+    }
+  } catch {
+    void reader.cancel();
+    return { text: "", unreadable: true, replay: replayOf("") };
+  }
+  const merged = new Uint8Array(total);
+  let offset = 0;
+  for (const chunk of chunks) {
+    merged.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+  const text = new TextDecoder("utf-8").decode(merged);
+  return { text, unreadable: false, replay: replayOf(text) };
+}
 
 export type DirectAmountInspection =
   | { status: "known"; amountUsd: number }
@@ -144,6 +183,7 @@ async function scanLive402Amount(
 ): Promise<Live402Scan> {
   let live: Awaited<ReturnType<typeof diagnoseLive>>;
   let challengeText = "";
+  let challengeUnreadable = false;
   const innerFetch = deps?.fetchImpl ?? pinnedFetch;
   try {
     live = await diagnoseLive({
@@ -153,17 +193,19 @@ async function scanLive402Amount(
       fetchImpl: async (reqUrl, init, pin) => {
         const res = await innerFetch(reqUrl, init, pin);
         if (res.status === 402) {
-          try {
-            challengeText = await res.clone().text();
-          } catch {
-            challengeText = "";
-          }
+          const read = await readLive402Challenge(res);
+          challengeUnreadable = read.unreadable;
+          challengeText = read.text;
+          return read.replay;
         }
         return res;
       },
     });
   } catch {
     return { matchedUsd: null, sawCandidate: false, liveFetchFailed: true };
+  }
+  if (challengeUnreadable) {
+    return { matchedUsd: null, sawCandidate: false, liveFetchFailed: false };
   }
   if (!live.ok || live.body.http_status !== 402) {
     return { matchedUsd: null, sawCandidate: false, liveFetchFailed: false };

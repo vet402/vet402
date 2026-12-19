@@ -167,3 +167,76 @@ test("r_m mid1: live_quote_unavailable is not retryable (spec 3.3(d))", async ()
   assert.equal(body.retryable, false);
   assert.equal(body.retry_after_seconds, null);
 });
+
+test("r_m mid2: live 402 body over 256 KiB is unread and does not protect-pay", async () => {
+  setEnv("SAFE_PAY_PLAN_PROTECT_ENABLED", "true");
+  const cap = 256 * 1024;
+  const chunkSize = 16 * 1024;
+  const totalBytes = 512 * 1024;
+  let pulled = 0;
+  const body = new ReadableStream<Uint8Array>(
+    {
+      pull(controller) {
+        if (pulled >= totalBytes) {
+          controller.close();
+          return;
+        }
+        const next = new Uint8Array(Math.min(chunkSize, totalBytes - pulled));
+        next.fill(0x78);
+        pulled += next.byteLength;
+        controller.enqueue(next);
+      },
+    },
+    { highWaterMark: 0 },
+  );
+
+  const resolved = await resolveProtectPlanAmount(
+    URL,
+    "GET",
+    { suggested_max_usd: null, pay_to: PAY, network: "eip155:8453" },
+    null,
+    {
+      fetchImpl: async () => new Response(body, { status: 402, headers: { "content-type": "application/json" } }),
+      resolve: async () => PUBLIC,
+      dbPresent: false,
+      catalogLookup: async () => "absent" as const,
+    },
+  );
+  assert.equal(resolved.amountStatus, "unknown");
+  assert.equal(resolved.amountUsd, null);
+  assert.ok(pulled <= cap + chunkSize, `pulled ${pulled} bytes past the 256 KiB cap`);
+  assert.ok(pulled < totalBytes, `pulled the whole ${totalBytes} byte body`);
+
+  pulled = 0;
+  const body2 = new ReadableStream<Uint8Array>(
+    {
+      pull(controller) {
+        if (pulled >= totalBytes) {
+          controller.close();
+          return;
+        }
+        const next = new Uint8Array(Math.min(chunkSize, totalBytes - pulled));
+        next.fill(0x78);
+        pulled += next.byteLength;
+        controller.enqueue(next);
+      },
+    },
+    { highWaterMark: 0 },
+  );
+  const seller = stubSeller();
+  const plan = { ...safePayPlanOf(URL, seller), suggested_max_usd: null, pay_to: PAY, network: "eip155:8453" };
+  const out = await attachSafePayProtect(URL, plan, seller, {
+    registry: { ok: true, active: new Map([["seller.example", PAY]]) },
+    liveDeps: {
+      fetchImpl: async () => new Response(body2, { status: 402, headers: { "content-type": "application/json" } }),
+      resolve: async () => PUBLIC,
+      dbPresent: false,
+      catalogLookup: async () => "absent" as const,
+    },
+  });
+  assert.equal(out.protect.available, false);
+  assert.equal(out.next_action.action_kind, "abort");
+  assert.equal(out.next_action.sdk_call, null);
+  assert.notEqual(out.next_action.action_kind, "call_sdk_protect_pay");
+  assert.ok(pulled < totalBytes, `attach pulled the whole ${totalBytes} byte body`);
+});

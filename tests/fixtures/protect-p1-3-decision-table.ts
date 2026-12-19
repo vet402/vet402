@@ -539,5 +539,11 @@ export const PROTECT_P13_SPEC_GAPS: readonly ProtectP13SpecGap[] = [
     "missing": "既知額が 0 以下または非有限",
     "chosen": "R24。`abort`、支払いなし、`protect.reason_code` と `next_action.reason_code` は `invalid_amount_usd`",
     "reason": "(a') 369 は呼び出し元 `amount_usd` の MCP エラー。`suggested_max_usd` とライブ 402 の 0 以下は同じ不正額として支払い指示を出さない。`below_single_min` にしない。検証済み価格が 0 以下なら呼び出し側の額で置き換えない閉じ方"
+  },
+  {
+    "id": "G24",
+    "missing": "ライブ 402 本文が 256 KiB を超える",
+    "chosen": "ストリームを読みながら数え、超えたらそこで止めて読めない扱い。金額不明、支払いなし",
+    "reason": "巨大本文を全部文字列化しない。読めない 402 で Protect 支払いを出さない"
   }
 ];

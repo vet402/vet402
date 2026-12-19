@@ -81,6 +81,7 @@ test("machine SPEC_GAP list matches markdown including G19", () => {
   assert.ok(fromMd.some((g) => g.id === "G19"));
   assert.ok(fromMd.some((g) => g.id === "G22"));
   assert.ok(fromMd.some((g) => g.id === "G23"));
+  assert.ok(fromMd.some((g) => g.id === "G24"));
   assert.deepEqual(
     PROTECT_P13_SPEC_GAPS.map((g) => g.id),
     fromMd.map((g) => g.id),

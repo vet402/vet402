@@ -153,6 +153,7 @@ S2 の「Protect 登録済代替を併記」（399）と S4 の「`protect_suppo
 | G21 | 判定が4値以外、またはどの行にも当たらない入力 | R23。`recommendation_unavailable`、`abort`、`retryable=false` | 最終 return を S3 成功と兼ねない。未知判定で Protect 支払いを出さない |
 | G22 | ライブ 402 取得が throw したとき | R25。`protect.reason_code` も `next_action.reason_code` も `live_quote_unavailable`、`abort`、`retryable=false`。評価順は登録有の直後、金額不明より前 | 構造化せずに落とさない。台帳が読めたのに売り手の 402 だけ取れないことを `bridge_unavailable` と言わない。§3.3(d) 414: 再試行可は `session_uneconomic` と `bridge_unavailable` だけ。一覧に無いので `retryable=false`、`retry_after_seconds` も付けない。本体判定 `BLOCK` は取得より前に決める |
 | G23 | 既知額が 0 以下または非有限 | R24。`abort`、支払いなし、`protect.reason_code` と `next_action.reason_code` は `invalid_amount_usd` | (a') 369 は呼び出し元 `amount_usd` の MCP エラー。`suggested_max_usd` とライブ 402 の 0 以下は同じ不正額として支払い指示を出さない。`below_single_min` にしない。検証済み価格が 0 以下なら呼び出し側の額で置き換えない閉じ方 |
+| G24 | ライブ 402 本文が 256 KiB を超える | ストリームを読みながら数え、超えたらそこで止めて読めない扱い。金額不明、支払いなし | 巨大本文を全部文字列化しない。読めない 402 で Protect 支払いを出さない |
 
 ## r1〜r5 の点検の高と、この表の行
 
@@ -213,3 +214,4 @@ S2 の「Protect 登録済代替を併記」（399）と S4 の「`protect_suppo
 - 金額既知の中止なのに `unknown_price` → G7 の失敗。
 - 判定が4値以外なのに `warn_use_escrow` または `call_sdk_protect_pay` → R23 の失敗。
 - 一覧外の reason で `retryable=true` → (d) 414 と G15 の失敗。
+- 256 KiB を超えるライブ 402 本文を全部読んで額を採用する → G24 の失敗。
