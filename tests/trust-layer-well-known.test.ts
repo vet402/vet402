@@ -4,6 +4,8 @@ import assert from "node:assert/strict";
 import { GET as getKeys } from "@/app/.well-known/vet402-keys.json/route";
 import { GET as getTrustKeys } from "@/app/.well-known/vet402-trust-keys.json/route";
 import { GET as agentRedirect } from "@/app/.well-known/agent.json/route";
+import { GET as agentCard } from "@/app/.well-known/agent-card.json/route";
+import { agentCardForSettled } from "@/lib/a2a/agent-card";
 import { generateKeyPairSync } from "node:crypto";
 import { resetResponseSigningCacheForTests } from "@/lib/signing/response-signature";
 
@@ -22,6 +24,16 @@ test("vet402-trust-keys.json matches vet402-keys.json kids", async () => {
     a.keys.map((k) => k.kid),
     b.keys.map((k) => k.kid),
   );
+});
+
+test("agent-card.json keeps find/check and appends agent_trust_profile and safe_pay_plan", async () => {
+  const res = await agentCard({} as import("next/server").NextRequest);
+  const body = (await res.json()) as ReturnType<typeof agentCardForSettled>;
+  assert.deepEqual(body.defaultInputModes, ["text/plain"]);
+  assert.deepEqual(body.skills.map((s) => s.id), ["find", "check", "agent_trust_profile", "safe_pay_plan"]);
+  const fromLib = agentCardForSettled(null);
+  assert.deepEqual(body.skills[0], fromLib.skills[0]);
+  assert.deepEqual(body.skills[1], fromLib.skills[1]);
 });
 
 test("agent.json redirects to agent-card with 308", async () => {

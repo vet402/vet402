@@ -4,6 +4,14 @@ import assert from "node:assert/strict";
 import { rulesVersionAt } from "@/lib/decision/rules-version";
 import { publicRulesVersion } from "@/lib/decision/rules-version-public";
 import { verdictNextStep } from "@/lib/decision/verdict-next-step";
+import { nextAfterCheck } from "@/lib/discovery/next-action";
+
+function cachedNextFor(recommendation: "ALLOW" | "WARN" | "BLOCK", url: string) {
+  return {
+    next_step: verdictNextStep(recommendation),
+    next_action: nextAfterCheck({ recommendation, notInCatalog: false, url, protectSupported: false }),
+  };
+}
 import { readFileSync } from "node:fs";
 import { NextRequest } from "next/server";
 import { privateKeyToAccount } from "viem/accounts";
@@ -141,6 +149,7 @@ function staleAfterFirstFill(staleReadAt: string) {
         method_url: "https://vet402.com/docs/methodology",
         as_of: "2026-11-18T09:00:00.000Z",
         truncated: false,
+        next_step: null,
         next_action: null,
         rules_version: CACHE_RULES_VERSION,
         alternatives: [],
@@ -281,7 +290,7 @@ test("stale refresh failure returns 503 without stale body", async () => {
       method_url: "https://vet402.com/docs/methodology",
       as_of: "2026-11-18T09:00:00.000Z",
       truncated: false,
-      next_action: verdictNextStep("ALLOW"),
+      ...cachedNextFor("ALLOW", URL_A),
       rules_version: CACHE_RULES_VERSION,
       alternatives: [],
       inputShapeHash: null,
@@ -338,7 +347,7 @@ test("spending_halted change is visible after cacheReadAt ages out", async () =>
           method_url: "https://vet402.com/docs/methodology",
           as_of: asOf,
           truncated: false,
-          next_action: verdictNextStep("ALLOW"),
+          ...cachedNextFor("ALLOW", URL_A),
           rules_version: CACHE_RULES_VERSION,
           alternatives: [],
           inputShapeHash: null,
@@ -681,7 +690,7 @@ test("checkSellerFreezeForCache round-trips output", () => {
     method_url: "https://vet402.com/docs/methodology",
     as_of: "2026-11-18T10:00:00.000Z",
     truncated: false,
-    next_action: verdictNextStep("ALLOW"),
+    ...cachedNextFor("ALLOW", URL_A),
     rules_version: CACHE_RULES_VERSION,
     alternatives: [],
     inputShapeHash: null,
@@ -764,7 +773,7 @@ test("prefetched payload is used when unstable_cache cacheReadAt is stale", asyn
       method_url: "https://vet402.com/docs/methodology",
       as_of: asOf,
       truncated: false,
-      next_action: verdictNextStep("ALLOW"),
+      ...cachedNextFor("ALLOW", URL_A),
       rules_version: CACHE_RULES_VERSION,
       alternatives: [],
       inputShapeHash: null,
@@ -799,7 +808,7 @@ test("prefetched payload is used when unstable_cache cacheReadAt is stale", asyn
       method_url: "https://vet402.com/docs/methodology",
       as_of: "2026-11-18T09:00:00.000Z",
       truncated: false,
-      next_action: verdictNextStep("ALLOW"),
+      ...cachedNextFor("ALLOW", URL_A),
       rules_version: CACHE_RULES_VERSION,
       alternatives: [],
       inputShapeHash: null,
@@ -903,7 +912,7 @@ test("stale cache waits for an in-flight prefetch before reading again", async (
       method_url: "https://vet402.com/docs/methodology",
       as_of: "2026-11-18T09:00:00.000Z",
       truncated: false,
-      next_action: verdictNextStep("ALLOW"),
+      ...cachedNextFor("ALLOW", URL_A),
       rules_version: CACHE_RULES_VERSION,
       alternatives: [],
       inputShapeHash: null,
@@ -944,7 +953,7 @@ test("stale cache waits for an in-flight prefetch before reading again", async (
       method_url: "https://vet402.com/docs/methodology",
       as_of: asOf,
       truncated: false,
-      next_action: verdictNextStep("ALLOW"),
+      ...cachedNextFor("ALLOW", URL_A),
       rules_version: CACHE_RULES_VERSION,
       alternatives: [],
       inputShapeHash: null,

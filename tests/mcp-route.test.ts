@@ -185,6 +185,9 @@ test("#7（入力）② の query は 80 字まで。超えたら入力エラー
   assert.match(String(hintBody.structuredContent?.note ?? ""), /weather/);
   const lim = await post(call("find_x402_sellers", { query: "weather", limit: 11 }), V2025);
   assert.equal((lim.json.result as { isError?: boolean }).isError, true, "limit は 10 まで");
+  const badTag = await post(call("find_x402_sellers", { query: "weather", capability_tags: ["not-listed"] }), V2025);
+  assert.equal((badTag.json.result as { isError?: boolean }).isError, true);
+  assert.match((badTag.json.result as { content: { text: string }[] }).content[0]!.text, /invalid_capability_tag/);
 });
 
 test("#8 GET と DELETE は 405（JSON クライアント）。GET + Accept text/html は /docs/mcp へ 303", async () => {

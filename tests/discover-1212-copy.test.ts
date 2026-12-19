@@ -96,7 +96,7 @@ test("agent card names find and check, both mouths, and no unpaid transport", ()
     assert.equal(again.supportedInterfaces[0]?.url.endsWith("/mcp"), true);
     assert.deepEqual(
       again.skills.map((s) => s.id),
-      ["find", "check"],
+      ["find", "check", "agent_trust_profile", "safe_pay_plan"],
     );
     assert.match(again.skills[0]!.description, /^Which x402 API will actually deliver for this task\?/);
     assert.match(again.skills[1]!.description, /^Did this x402 seller deliver when vet402 paid it\?/);

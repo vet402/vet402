@@ -36,6 +36,7 @@ import {
 } from "@/lib/mcp/public-limits";
 import { TOOL_TEXT } from "@/lib/mcp/text";
 import { TOOL_NAMES } from "@/lib/mcp/tools";
+import { CAPABILITY_TAGS_V1 } from "@/lib/discovery/capability-tags";
 import { MCP_DOCS_TOOL_APPROVAL } from "@/lib/docs/mcp-try-in-chat";
 import { MCP_CONNECT_STEPS, MCP_READ_ONLY_LINE, MCP_REFUSED_SECTION } from "@/lib/docs/mcp-first-prompts";
 import { TryInChat } from "@/components/docs/TryInChat";
@@ -289,6 +290,24 @@ export default async function McpDocsPage() {
           />
             </div>
           </details>
+        </section>
+
+        <section id="capability-tags" className="scroll-mt-32 space-y-3">
+          <h2 className="sec-head">
+            <span className="sec-no">§</span>
+            <span>Capability tags for find_x402_sellers</span>
+          </h2>
+          <p className="m-0 text-[0.8125rem] text-brand">
+            Optional <code className="text-brand-deep">capability_tags</code> on{" "}
+            <code className="text-brand-deep">find_x402_sellers</code> accepts up to 5 controlled tags. Unknown tags
+            return <code className="text-brand-deep">invalid_capability_tag</code>. Optional{" "}
+            <code className="text-brand-deep">protect_supported: true</code> filters to sellers with a vet402 Protect
+            registration on file. MCP answers also carry a machine-readable <code className="text-brand-deep">next_action</code>{" "}
+            object on <code className="text-brand-deep">find_x402_sellers</code>,{" "}
+            <code className="text-brand-deep">check_x402_seller</code>, and{" "}
+            <code className="text-brand-deep">safe_pay_plan</code>.
+          </p>
+          <p className="m-0 font-mono text-[0.75rem] text-brand-lift">{CAPABILITY_TAGS_V1.join(", ")}</p>
         </section>
 
         <section id="limits" className="scroll-mt-32 space-y-3">

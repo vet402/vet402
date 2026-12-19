@@ -56,11 +56,54 @@ export const checkEndpointInput = z.object({
   url: z.string().optional().describe(INPUT_TEXT.sellerUrl),
 });
 
+export const nextActionV1Schema = z
+  .object({
+    action_kind: z.enum([
+      "call_mcp_tool",
+      "call_sdk_protect_pay",
+      "call_standard_x402",
+      "select_alternative",
+      "abort",
+    ]),
+    mcp_tool: z
+      .enum([
+        "find_x402_sellers",
+        "check_x402_seller",
+        "get_agent_trust_profile",
+        "safe_pay_plan",
+        "check_after_payment",
+      ])
+      .nullable(),
+    mcp_args: z.record(z.string(), z.unknown()).nullable(),
+    sdk_call: z
+      .object({
+        package: z.literal("@vet402/sdk"),
+        method: z.literal("protect_pay"),
+        mode: z.enum(["session-batch", "single-order"]),
+      })
+      .strict()
+      .nullable(),
+    protect_recommended: z.boolean(),
+    reason_code: z.string(),
+  })
+  .strict();
+
+export type NextActionV1Out = z.infer<typeof nextActionV1Schema>;
+
 export const findSellersInput = z.object({
   query: z.string().max(MAX_QUERY_CHARS, "invalid_query").optional().describe(INPUT_TEXT.query),
   limit: z.number().int().min(1).max(10).optional().describe(INPUT_TEXT.limit),
   // 省略時は true。既定は findSellers が undefined を true として扱う（limit と同じ）。
   include_seller_text: z.boolean().optional(),
+  protect_supported: z
+    .boolean()
+    .optional()
+    .describe("When true, return only sellers registered for vet402 Protect escrow."),
+  capability_tags: z
+    .array(z.string())
+    .max(5)
+    .optional()
+    .describe("Up to 5 controlled capability tags. Unknown tags are rejected."),
 });
 
 export const check8004AgentInput = z.object({
@@ -325,6 +368,7 @@ export const safePayPlanOutput = z
     method_url: z.string(),
     as_of: z.string(),
     rules_version: z.string(),
+    next_action: nextActionV1Schema,
   })
   .strict();
 
@@ -463,7 +507,11 @@ export const checkSellerOutput = z
     method_url: z.string(),
     as_of: iso,
     truncated: z.boolean(),
-    next_action: z.string().nullable(),
+    next_action: nextActionV1Schema.nullable(),
+    next_step: z
+      .string()
+      .nullable()
+      .describe("Plain-language guidance for humans (same content as before next_action was machine-readable)."),
     rules_version: z.string(),
     alternatives: z
       .array(verdictAlternativeSchema)
@@ -650,6 +698,9 @@ export const findSellersOutput = z
           result_unseen_30d: z.number().int(),
           delivered_rate_pct: z.number().nullable(),
           wilson_lower_bound: z.number(),
+          protect_adjusted_lower_bound: z.number(),
+          protect_supported: z.boolean(),
+          capability_tags: z.array(z.string()),
           last_attempt_at: z.string().nullable(),
           record_url: z.string(),
         })
@@ -671,6 +722,7 @@ export const findSellersOutput = z
     rules_version: z.string(),
     as_of: iso,
     truncated: z.boolean(),
+    next_action: nextActionV1Schema,
   })
   .strict();
 

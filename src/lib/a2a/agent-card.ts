@@ -13,7 +13,7 @@ export function agentCardForSettled(settled: number | null) {
   return {
     name: "vet402",
     description: `${HOME_H1} ${homeBodyForSettledCount(settled)}`,
-    version: "2026-12-12",
+    version: "2026-12-18",
     documentationUrl: `${site}/docs`,
     provider: {
       organization: "vet402",
@@ -56,6 +56,22 @@ export function agentCardForSettled(settled: number | null) {
           `check_x402_seller at ${site}/mcp reads the free record.`,
         tags: ["x402", "check"],
         examples: [`GET ${site}/api/v1/check?url=https://api.exa.ai/search`],
+      },
+      {
+        id: "agent_trust_profile",
+        name: "Get Agent Trust Profile",
+        description:
+          "Retrieve a signed agent-level trust profile unifying ERC-8004 agentId, origin, payTo, and Protect escrow outcomes via MCP get_agent_trust_profile.",
+        tags: ["x402", "erc-8004", "identity", "reputation"],
+        examples: [`MCP get_agent_trust_profile at ${site}/mcp`],
+      },
+      {
+        id: "safe_pay_plan",
+        name: "Pay plan with Protect escrow",
+        description:
+          "Generate a pre-payment plan with automatic routing to @vet402/sdk protect_pay delivery-verified escrow via MCP safe_pay_plan.",
+        tags: ["x402", "escrow", "payments", "protect"],
+        examples: [`MCP safe_pay_plan at ${site}/mcp`],
       },
     ],
   };

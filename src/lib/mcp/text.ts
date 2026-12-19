@@ -249,6 +249,8 @@ export const ERROR_TEXT = {
   invalid_method: "method must be 1 to 10 letters, such as GET or POST.",
   invalid_network: "network must be a CAIP-2 id or a published slug such as base or solana.",
   invalid_query: "query must be 1 to 80 characters with at least one non-space character, such as weather.",
+  invalid_capability_tag:
+    "Each capability_tags entry must be one of the 16 controlled tags on https://vet402.com/docs/mcp#capability-tags (at most 5 tags).",
   invalid_host: "The host of url is not one vet402 can look up.",
   invalid_payment_response:
     "payment_response must be base64 JSON whose decoded form has transaction and network strings.",

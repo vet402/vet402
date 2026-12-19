@@ -48,6 +48,7 @@ const SELLER_ALLOW: CheckSellerOutput = {
   method_url: "https://vet402.com/how-verdicts-work",
   as_of: "2026-01-01T00:00:00.000Z",
   truncated: false,
+  next_step: null,
   next_action: null,
   rules_version: "test",
   alternatives: [],

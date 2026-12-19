@@ -102,6 +102,11 @@ import {
   TOOL_TEXT,
 } from "./text";
 import { verdictNextStep } from "@/lib/decision/verdict-next-step";
+import { validateCapabilityTagsInput } from "@/lib/discovery/capability-tags";
+import { inferCapabilityTags, listingMatchesCapabilityTags } from "@/lib/discovery/infer-capability-tags";
+import { nextAfterCheck, nextAfterFind, nextAfterSafePayPlan } from "@/lib/discovery/next-action";
+import { buildFindProtectRankMeta } from "@/lib/protect/find-ranking-meta";
+import { hostOfListingUrl, isProtectSupportedHost, loadProtectRegisteredHosts } from "@/lib/protect/seller-origins";
 import { lostSalesMcpPayload, type SellerLostSalesRead } from "@/lib/sellers/lost-sales";
 import { getDb } from "@/lib/db/client";
 import {
@@ -196,7 +201,16 @@ export type McpDeps = {
   /** 同じ resource_id の他の出品（same_resource_listings）。省略時は lookup の alternateEndpointRowsForResourceId。 */
   sameResourceListings?: (resourceIdHex: string, primaryObservatoryId: string) => Promise<{ ref: EndpointRef; network: string | null }[]>;
   now?: () => Date;
+  /** Protect-registered seller hosts (tests inject; production loads from protect_outcomes). */
+  protectRegisteredHosts?: () => Promise<ReadonlySet<string>>;
 };
+
+async function protectHostsOf(deps: Pick<McpDeps, "protectRegisteredHosts">): Promise<Set<string>> {
+  if (deps.protectRegisteredHosts) return new Set(await deps.protectRegisteredHosts());
+  const db = getDb();
+  if (!db) return new Set();
+  return loadProtectRegisteredHosts(db);
+}
 
 /** ① check_x402_seller が読む読み手だけ（tests の最小 fake deps 用）。 */
 export type CheckSellerDeps = Pick<
@@ -210,6 +224,7 @@ export type CheckSellerDeps = Pick<
   | "verdictAlternativesGate"
   | "endpointById"
   | "sameResourceListings"
+  | "protectRegisteredHosts"
 > & {
   now?: () => Date;
 };
@@ -583,7 +598,13 @@ export async function checkSeller(
             diagnose_url: null,
             as_of: now.toISOString(),
             truncated: false,
-            next_action: null,
+            next_step: null,
+            next_action: nextAfterCheck({
+              recommendation: null,
+              notInCatalog: false,
+              url: anchor.canonical_url,
+              protectSupported: false,
+            }),
             rules_version: publicRulesVersion(now),
             alternatives: [],
             inputShapeHash: null,
@@ -673,7 +694,13 @@ export async function checkSeller(
           diagnose_url: diagnoseUrlFor(input.url),
           as_of: now.toISOString(),
           truncated: false,
-          next_action: null,
+          next_step: null,
+          next_action: nextAfterCheck({
+            recommendation: null,
+            notInCatalog: true,
+            url: input.url,
+            protectSupported: false,
+          }),
           rules_version: publicRulesVersion(now),
           alternatives: [],
           inputShapeHash: null,
@@ -682,6 +709,8 @@ export async function checkSeller(
       ),
     });
   }
+  const registeredProtectHosts = await protectHostsOf(deps);
+  const protectSupportedSeller = isProtectSupportedHost(hostOfListingUrl(resource.canonical_url), registeredProtectHosts);
   const facts = decision.facts as SellerFacts;
   const vt = decision.verified_terms;
   const out: Omit<CheckSellerOutput, "watch"> = {
@@ -757,7 +786,13 @@ export async function checkSeller(
     // 判定は 5 分キャッシュされる。キャッシュから返した文書に「今」を付けない（判定を作った時刻）。
     as_of: decision.scoredAt,
     truncated: false,
-    next_action: verdictNextStep(decision.recommendation, decision.reason_codes),
+    next_step: verdictNextStep(decision.recommendation, decision.reason_codes),
+    next_action: nextAfterCheck({
+      recommendation: decision.recommendation,
+      notInCatalog: false,
+      url: resource.canonical_url,
+      protectSupported: protectSupportedSeller,
+    }),
     rules_version: decision.rules_version,
     alternatives: await alternativesForCheck(deps, {
       recommendation: decision.recommendation,
@@ -786,7 +821,11 @@ const SAFE_PAY_DEFAULT_NETWORKS = new Set(["eip155:8453", "base"]);
  * The plan safePay follows for one URL, built from the same reads as check_x402_seller. Keyless: it names
  * who to pay, the alternatives safePay would pay automatically, and a maxUsd. The caller's wallet signs.
  */
-export function safePayPlanOf(url: string, seller: CheckSellerOutput): SafePayPlanOutput {
+export function safePayPlanOf(
+  url: string,
+  seller: CheckSellerOutput,
+  opts?: { protectSupported?: boolean },
+): SafePayPlanOutput {
   const vt = seller.verified_terms;
   const price = vt && /^[0-9]+$/.test(vt.amount) ? Number(vt.amount) / 1_000_000 : null;
   const subjectHash = seller.inputShapeHash;
@@ -843,6 +882,12 @@ export function safePayPlanOf(url: string, seller: CheckSellerOutput): SafePayPl
     method_url: METHOD_URL,
     as_of: seller.as_of,
     rules_version: seller.rules_version,
+    next_action: nextAfterSafePayPlan({
+      recommendation: seller.recommendation,
+      notInCatalog: seller.not_in_catalog,
+      url,
+      protectSupported: opts?.protectSupported ?? false,
+    }),
   };
 }
 
@@ -1055,20 +1100,34 @@ function shrinkLostSaleListings(out: CheckEndpointOutput): void {
 
 export async function findSellers(
   deps: McpDeps,
-  input: { query?: string; limit?: number; include_seller_text?: boolean },
+  input: {
+    query?: string;
+    limit?: number;
+    include_seller_text?: boolean;
+    protect_supported?: boolean;
+    capability_tags?: string[];
+  },
 ): Promise<FindSellersOutput | "invalid_query"> {
+  const tagCheck = validateCapabilityTagsInput(input.capability_tags);
+
   const query = (input.query ?? "").trim();
+  const emptyBase = (asOf: string, q: string): FindSellersOutput => ({
+    query: q,
+    sellers: [],
+    untested: [],
+    method_url: METHOD_URL,
+    rate_formula: FIND_RATE_FORMULA,
+    rules_version: publicRulesVersion(new Date(asOf)),
+    as_of: asOf,
+    truncated: false,
+    next_action: nextAfterFind(false),
+  });
+
   if (input.query === undefined) {
+    const asOf = (deps.now?.() ?? new Date()).toISOString();
     return {
-      query: "",
-      sellers: [],
-      untested: [],
+      ...emptyBase(asOf, ""),
       note: TOOL_EMPTY_HINT.find_x402_sellers,
-      method_url: METHOD_URL,
-      rate_formula: FIND_RATE_FORMULA,
-      rules_version: publicRulesVersion(deps.now?.() ?? new Date()),
-      as_of: (deps.now?.() ?? new Date()).toISOString(),
-      truncated: false,
     };
   }
   if (!query) return "invalid_query";
@@ -1076,52 +1135,64 @@ export async function findSellers(
   const terms = job.terms;
   if (terms.length === 0) {
     const asOf = (deps.now?.() ?? new Date()).toISOString();
-    return {
-      query,
-      sellers: [],
-      untested: [],
-      method_url: METHOD_URL,
-      rate_formula: FIND_RATE_FORMULA,
-      rules_version: publicRulesVersion(new Date(asOf)),
-      as_of: asOf,
-      truncated: false,
-    };
+    return emptyBase(asOf, query);
   }
   const likes = likesOfTerms(terms);
   if (likes.length === 0) return "invalid_query";
   const limit = Math.min(Math.max(input.limit ?? 5, 1), 10);
-  // 省略時は true。false のときだけ売り手の文を出さない。
   const includeSellerText = input.include_seller_text !== false;
-  const [pool, untestedLists] = await Promise.all([
+  const [pool, untestedLists, registeredHosts] = await Promise.all([
     listingsForLikes(likes, (like, poolLimit) => deps.findAlternatives(like, poolLimit)),
     Promise.all(likes.map((like) => deps.findUntested(like))),
+    protectHostsOf(deps),
   ]);
+
+  let listings = pool.listings;
+  if (tagCheck.ok && tagCheck.tags.length > 0) {
+    listings = listings.filter((s) => listingMatchesCapabilityTags(s.url, s.description, tagCheck.tags));
+  }
+  if (input.protect_supported === true) {
+    listings = listings.filter((s) => isProtectSupportedHost(hostOfListingUrl(s.url), registeredHosts));
+  }
+
+  const protectMeta = await buildFindProtectRankMeta(getDb(), listings, registeredHosts);
+  const ranked = rankFindAlternatives(listings, null, limit, job, protectMeta);
+
   const seenUrl = new Set<string>();
   const untested = untestedLists.flat().filter((row) => {
     if (seenUrl.has(row.url)) return false;
     seenUrl.add(row.url);
     return true;
   });
-  const ranked = rankFindAlternatives(pool.listings, null, limit, job);
-  const mapSeller = (s: FindListing) => ({
-    url: s.url,
-    ...sellerDescriptionFields(s.description, includeSellerText),
-    text_source: "seller" as const,
-    price_usd: priceUsdOf(s.priceAmount),
-    network: s.network,
-    delivered_30d: s.delivered30d,
-    paid_attempts_30d: s.paidAttempts30d,
-    result_unseen_30d: s.resultUnseen30d ?? 0,
-    // 分母は署名した試行 − 結果未確認（202・HTTP なし・FIND_RATE_FORMULA v1.1-wilson95）。
-    delivered_rate_pct: pct1(s.delivered30d, findJudgedAttempts(s)),
-    wilson_lower_bound: wilsonLower(s.delivered30d, findJudgedAttempts(s)),
-    last_attempt_at: s.lastAttemptAt,
-    record_url: recordUrlOf(s.observatoryId),
-  });
+
+  const mapSeller = (s: FindListing) => {
+    const meta = protectMeta.get(s.resourceKey.toLowerCase());
+    const wilson = wilsonLower(s.delivered30d, findJudgedAttempts(s));
+    const tags = inferCapabilityTags(s.url, s.description);
+    return {
+      url: s.url,
+      ...sellerDescriptionFields(s.description, includeSellerText),
+      text_source: "seller" as const,
+      price_usd: priceUsdOf(s.priceAmount),
+      network: s.network,
+      delivered_30d: s.delivered30d,
+      paid_attempts_30d: s.paidAttempts30d,
+      result_unseen_30d: s.resultUnseen30d ?? 0,
+      delivered_rate_pct: pct1(s.delivered30d, findJudgedAttempts(s)),
+      wilson_lower_bound: wilson,
+      protect_adjusted_lower_bound: meta?.protect_adjusted_lower_bound ?? wilson,
+      protect_supported: meta?.protect_supported ?? false,
+      capability_tags: tags,
+      last_attempt_at: s.lastAttemptAt,
+      record_url: recordUrlOf(s.observatoryId),
+    };
+  };
+
+  const sellers = ranked.alternatives.map(mapSeller);
   return fitBudget<FindSellersOutput>(
     {
       query,
-      sellers: ranked.alternatives.map(mapSeller),
+      sellers,
       untested: untested.map((s) => ({
         url: s.url,
         ...sellerDescriptionFields(s.description, includeSellerText),
@@ -1135,6 +1206,7 @@ export async function findSellers(
       rules_version: publicRulesVersion(new Date(pool.fetchedAt)),
       as_of: pool.fetchedAt,
       truncated: false,
+      next_action: nextAfterFind(sellers.length > 0),
     },
     ["untested", "sellers"],
   );
@@ -1219,7 +1291,9 @@ export function registerVet402Tools(server: McpServer, deps: McpDeps, state: Mcp
       },
       async (args) =>
         guarded(state, TOOL_NAMES.findSellers, async () => {
-          const out = await findSellers(deps, args);
+          const tags = validateCapabilityTagsInput(args.capability_tags);
+          if (!tags.ok) return fail("invalid_capability_tag");
+          const out = await findSellers(deps, { ...args, capability_tags: tags.tags });
           return out === "invalid_query" ? fail("invalid_query") : ok(out);
         }),
     );
@@ -1425,7 +1499,9 @@ export function registerVet402Tools(server: McpServer, deps: McpDeps, state: Mcp
         if (!args.url?.trim()) return fail("missing_x402_url");
         if (!isHttpsAbsoluteUrl(args.url)) return fail("invalid_url");
         const seller = await checkSeller(deps, { url: args.url, method: args.method });
-        return ok(safePayPlanOf(args.url, seller));
+        const hosts = await protectHostsOf(deps);
+        const supported = isProtectSupportedHost(hostOfListingUrl(seller.canonical_url ?? args.url), hosts);
+        return ok(safePayPlanOf(args.url, seller, { protectSupported: supported }));
       }),
   );
   server.registerTool(

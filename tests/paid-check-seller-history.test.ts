@@ -99,6 +99,7 @@ test("free GET /api/v1/check top-level key set is stable (no history)", async ()
     "method",
     "method_url",
     "next_action",
+    "next_step",
     "not_in_catalog",
     "note",
     "pay_to_flags",
