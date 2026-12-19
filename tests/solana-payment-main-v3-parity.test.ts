@@ -4,8 +4,6 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import crypto from "node:crypto";
 import * as web3 from "@solana/web3.js";
-// SDK dist types pin packages/sdk's web3.js (hoist can leave root on another patch).
-import * as sdkWeb3 from "../packages/sdk/node_modules/@solana/web3.js";
 import { buildSolanaPaymentTransaction, SOLANA_MAINNET_CAIP2, SOLANA_USDC_MINT } from "@/lib/observatory/sol402-payer";
 import { buildSvmPaymentTransaction } from "../packages/sdk/dist/svm-pay.js";
 import { createSplTokenLite } from "../packages/sdk/dist/spl-token-lite.js";
@@ -48,8 +46,8 @@ test("buildSolanaPaymentTransaction: signed wire bytes match origin/main golden"
 });
 
 test("buildSvmPaymentTransaction: message and payer-signed bytes match origin/main golden", async () => {
-  const payer = sdkWeb3.Keypair.fromSeed(new Uint8Array(32).fill(inputs.l1PayerSeedFill));
-  const { transaction, messageBytes } = buildSvmPaymentTransaction(sdkWeb3, {
+  const payer = await keypairFromSeedFill(inputs.l1PayerSeedFill);
+  const { transaction, messageBytes } = buildSvmPaymentTransaction(web3, {
     accept: accept(inputs.sdkAmount),
     payerAddress: payer.publicKey.toBase58(),
     recentBlockhash: inputs.blockhash,
@@ -88,22 +86,22 @@ test("MPP fee-sponsored pull: payer-signed wire bytes match origin/main golden",
 });
 
 test("spl-token-lite on v3: ATA and TransferChecked bytes match @solana/spl-token via isolated web3 v1 oracle", async () => {
-  const mint = new sdkWeb3.PublicKey(SOLANA_USDC_MINT);
-  const lite = createSplTokenLite(sdkWeb3);
+  const mint = new web3.PublicKey(SOLANA_USDC_MINT);
+  const lite = createSplTokenLite(web3);
   const owners: string[] = [];
   for (let i = 0; i < 8; i++) {
-    owners.push((await sdkWeb3.Keypair.generate()).publicKey.toBase58());
+    owners.push((await web3.Keypair.generate()).publicKey.toBase58());
   }
   const oracleAtas = runSolanaWeb3V1Oracle({ op: "atas", mint: SOLANA_USDC_MINT, owners });
   for (let i = 0; i < owners.length; i++) {
     assert.equal(
-      lite.getAssociatedTokenAddressSync(mint, new sdkWeb3.PublicKey(owners[i]!)).toBase58(),
+      lite.getAssociatedTokenAddressSync(mint, new web3.PublicKey(owners[i]!)).toBase58(),
       oracleAtas[i],
       owners[i],
     );
   }
-  const owner = await sdkWeb3.Keypair.generate();
-  const payTo = await sdkWeb3.Keypair.generate();
+  const owner = await web3.Keypair.generate();
+  const payTo = await web3.Keypair.generate();
   const liteIx = lite.createTransferCheckedInstruction(
     lite.getAssociatedTokenAddressSync(mint, owner.publicKey),
     mint,

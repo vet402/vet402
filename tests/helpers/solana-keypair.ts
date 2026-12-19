@@ -6,13 +6,13 @@ const fromSeedCache = new Map<number, Promise<Keypair>>();
 export function keypairFromSeedFill(fill: number): Promise<Keypair> {
   const cached = fromSeedCache.get(fill);
   if (cached) return cached;
-  const created = Promise.resolve(Keypair.fromSeed(new Uint8Array(32).fill(fill)));
+  const created = Keypair.fromSeed(new Uint8Array(32).fill(fill));
   fromSeedCache.set(fill, created);
   return created;
 }
 
 export function keypairGenerate(): Promise<Keypair> {
-  return Promise.resolve(Keypair.generate());
+  return Keypair.generate();
 }
 
 export async function publicKeyBase58FromSeedFill(fill: number): Promise<string> {
