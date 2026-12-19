@@ -83,30 +83,81 @@ test("tools/list copy starts with the approved first sentences", () => {
 });
 
 test("agent card names find and check, both mouths, and no unpaid transport", () => {
-  const high = agentCardForSettled(17_381);
-  const low = agentCardForSettled(16_999);
-  for (const card of [high, low]) {
-    const again = JSON.parse(JSON.stringify(card)) as typeof card;
-    assert.equal("protocolVersion" in again, false);
-    assert.equal(again.name, "vet402");
-    assert.equal(again.capabilities.streaming, false);
-    assert.equal(again.capabilities.pushNotifications, false);
-    assert.equal("preferredTransport" in again, false);
-    assert.equal(again.supportedInterfaces[0]?.protocolVersion, "1.0");
-    assert.equal(again.supportedInterfaces[0]?.url.endsWith("/mcp"), true);
-    assert.deepEqual(again.skills.map((s) => s.id).slice(0, 2), ["find", "check"]);
-    assert.match(again.skills[0]!.description, /^Which x402 API will actually deliver for this task\?/);
-    assert.match(again.skills[1]!.description, /^Did this x402 seller deliver when vet402 paid it\?/);
-    assert.match(again.skills[0]!.description, /\/api\/v1\/find\?q=/);
-    assert.match(again.skills[1]!.description, /\/api\/v1\/check\?url=/);
-    assert.match(again.skills[1]!.description, /\/api\/v1\/paid\/check\?url=/);
-    assert.doesNotMatch(JSON.stringify(again), /\/api\/v1\/paid\/find/);
-    assert.equal(/\b(we|our|us)\b/i.test(JSON.stringify(again)), false);
-    assert.doesNotMatch(again.skills[0]!.description, /plain words|how to call it/);
+  const saved = {
+    funnel: process.env.VET402_PROTECT_PAY_FUNNEL_ENABLED,
+    protect: process.env.SAFE_PAY_PLAN_PROTECT_ENABLED,
+    blend: process.env.PROTECT_RANKING_BLEND_ENABLED,
+    trust: process.env.AGENT_TRUST_PROFILE_ENABLED,
+  };
+  delete process.env.VET402_PROTECT_PAY_FUNNEL_ENABLED;
+  delete process.env.SAFE_PAY_PLAN_PROTECT_ENABLED;
+  delete process.env.PROTECT_RANKING_BLEND_ENABLED;
+  delete process.env.AGENT_TRUST_PROFILE_ENABLED;
+  try {
+    const high = agentCardForSettled(17_381);
+    const low = agentCardForSettled(16_999);
+    for (const card of [high, low]) {
+      const again = JSON.parse(JSON.stringify(card)) as typeof card;
+      assert.equal("protocolVersion" in again, false);
+      assert.equal(again.name, "vet402");
+      assert.equal(again.capabilities.streaming, false);
+      assert.equal(again.capabilities.pushNotifications, false);
+      assert.equal("preferredTransport" in again, false);
+      assert.equal(again.supportedInterfaces[0]?.protocolVersion, "1.0");
+      assert.equal(again.supportedInterfaces[0]?.url.endsWith("/mcp"), true);
+      assert.deepEqual(again.skills.map((s) => s.id), ["find", "check", "safe_pay_plan"]);
+      assert.match(again.skills[0]!.description, /^Which x402 API will actually deliver for this task\?/);
+      assert.match(again.skills[1]!.description, /^Did this x402 seller deliver when vet402 paid it\?/);
+      assert.match(again.skills[0]!.description, /\/api\/v1\/find\?q=/);
+      assert.match(again.skills[1]!.description, /\/api\/v1\/check\?url=/);
+      assert.match(again.skills[1]!.description, /\/api\/v1\/paid\/check\?url=/);
+      assert.doesNotMatch(JSON.stringify(again), /\/api\/v1\/paid\/find/);
+      assert.equal(/\b(we|our|us)\b/i.test(JSON.stringify(again)), false);
+      assert.doesNotMatch(again.skills[0]!.description, /plain words|how to call it/);
+    }
+    assert.match(high.description, /17,000\+/);
+    assert.equal(low.description.includes("17,000"), false);
+    assert.match(high.description, /^Your agent's first x402 call should be one that delivers\./);
+  } finally {
+    if (saved.funnel === undefined) delete process.env.VET402_PROTECT_PAY_FUNNEL_ENABLED;
+    else process.env.VET402_PROTECT_PAY_FUNNEL_ENABLED = saved.funnel;
+    if (saved.protect === undefined) delete process.env.SAFE_PAY_PLAN_PROTECT_ENABLED;
+    else process.env.SAFE_PAY_PLAN_PROTECT_ENABLED = saved.protect;
+    if (saved.blend === undefined) delete process.env.PROTECT_RANKING_BLEND_ENABLED;
+    else process.env.PROTECT_RANKING_BLEND_ENABLED = saved.blend;
+    if (saved.trust === undefined) delete process.env.AGENT_TRUST_PROFILE_ENABLED;
+    else process.env.AGENT_TRUST_PROFILE_ENABLED = saved.trust;
   }
-  assert.match(high.description, /17,000\+/);
-  assert.equal(low.description.includes("17,000"), false);
-  assert.match(high.description, /^Your agent's first x402 call should be one that delivers\./);
+});
+
+test("agent card flag-on skills keep find and check and add the enabled extras", () => {
+  const saved = {
+    funnel: process.env.VET402_PROTECT_PAY_FUNNEL_ENABLED,
+    protect: process.env.SAFE_PAY_PLAN_PROTECT_ENABLED,
+    blend: process.env.PROTECT_RANKING_BLEND_ENABLED,
+    trust: process.env.AGENT_TRUST_PROFILE_ENABLED,
+  };
+  process.env.VET402_PROTECT_PAY_FUNNEL_ENABLED = "true";
+  process.env.SAFE_PAY_PLAN_PROTECT_ENABLED = "true";
+  process.env.AGENT_TRUST_PROFILE_ENABLED = "true";
+  try {
+    const card = agentCardForSettled(17_000);
+    assert.deepEqual(card.skills.map((s) => s.id), [
+      "find",
+      "check",
+      "agent_trust_profile",
+      "safe_pay_plan",
+    ]);
+  } finally {
+    if (saved.funnel === undefined) delete process.env.VET402_PROTECT_PAY_FUNNEL_ENABLED;
+    else process.env.VET402_PROTECT_PAY_FUNNEL_ENABLED = saved.funnel;
+    if (saved.protect === undefined) delete process.env.SAFE_PAY_PLAN_PROTECT_ENABLED;
+    else process.env.SAFE_PAY_PLAN_PROTECT_ENABLED = saved.protect;
+    if (saved.blend === undefined) delete process.env.PROTECT_RANKING_BLEND_ENABLED;
+    else process.env.PROTECT_RANKING_BLEND_ENABLED = saved.blend;
+    if (saved.trust === undefined) delete process.env.AGENT_TRUST_PROFILE_ENABLED;
+    else process.env.AGENT_TRUST_PROFILE_ENABLED = saved.trust;
+  }
 });
 
 test("/docs HTML index keeps a title, and JSON callers still get the 308 body", async () => {
