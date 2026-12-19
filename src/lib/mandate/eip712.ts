@@ -84,22 +84,31 @@ export function allowedOriginsHashForTargetOrigin(targetOrigin: string): Hex {
   return keccak256(new TextEncoder().encode(targetOrigin));
 }
 
-export async function verifyMandateEip712Signature(mandate: MandateV1): Promise<boolean> {
+export async function mandateEip712Digest(mandate: MandateV1): Promise<Hex> {
+  const domain = mandateEip712Domain(mandate.chain_id);
+  const { hashTypedData } = await import("viem");
+  return hashTypedData({
+    domain,
+    types: MANDATE_EIP712_TYPES,
+    primaryType: "Mandate",
+    message: mandateTypedDataMessage(mandate),
+  });
+}
+
+export async function recoverMandateSigner(mandate: MandateV1): Promise<Hex | null> {
   try {
-    const domain = mandateEip712Domain(mandate.chain_id);
-    const { hashTypedData } = await import("viem");
-    const digest = hashTypedData({
-      domain,
-      types: MANDATE_EIP712_TYPES,
-      primaryType: "Mandate",
-      message: mandateTypedDataMessage(mandate),
-    });
+    const digest = await mandateEip712Digest(mandate);
     const recovered = await recoverAddress({
       hash: digest,
       signature: mandate.signature as Hex,
     });
-    return getAddress(recovered) === delegateAddress(mandate);
+    return getAddress(recovered);
   } catch {
-    return false;
+    return null;
   }
+}
+
+/** True when the signature recovers to an EOA. Issuer binding is a separate check. */
+export async function verifyMandateEip712Signature(mandate: MandateV1): Promise<boolean> {
+  return (await recoverMandateSigner(mandate)) !== null;
 }

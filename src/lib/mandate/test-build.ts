@@ -7,17 +7,23 @@ import {
   MANDATE_EIP712_TYPES,
   minimalBudgetCommitment,
 } from "./eip712";
-import { encodeGroth16RangeProofStub, verifyGroth16Bn254RangeProof } from "./groth16-stub";
+import { encodeGroth16RangeProofStub } from "./groth16-stub";
 import { zkRangeBudgetCommitment } from "./groth16-stub";
-
-export { verifyGroth16Bn254RangeProof };
 
 /** Test issuer key (Anvil slot 0). Never use in production mandates. */
 export const MANDATE_TEST_PRIVATE_KEY =
   "0xac0974bec39a17e36ba4a6b4d238ff944bacb478cbed5efcae784d7bf4f2ff80" as const;
 
+/** Test delegate key (Anvil slot 1). Distinct from the issuer so self-sign is visible. */
+export const MANDATE_TEST_DELEGATE_PRIVATE_KEY =
+  "0x59c6995e998f97a5a0044966f0945389dc9e86dae88c7a8412f4603b6b78690d" as const;
+
 export function mandateTestAccount(privateKey: Hex = MANDATE_TEST_PRIVATE_KEY): PrivateKeyAccount {
   return privateKeyToAccount(privateKey);
+}
+
+export function mandateTestDelegateAccount(): PrivateKeyAccount {
+  return privateKeyToAccount(MANDATE_TEST_DELEGATE_PRIVATE_KEY);
 }
 
 export async function signMandateV1(
@@ -45,7 +51,8 @@ export async function buildMinimalExactMandate(opts: {
   const nonce = opts.nonce ?? (`0x${"11".repeat(32)}` as Hex);
   const issuedAt = opts.issuedAt ?? "2026-01-01T00:00:00.000Z";
   const expiresAt = opts.expiresAt ?? "2027-01-01T00:00:00.000Z";
-  const delegate = `0x${(opts.account ?? mandateTestAccount()).address.slice(2).toLowerCase()}`;
+  const issuer = opts.account ?? mandateTestAccount();
+  const delegate = `0x${mandateTestDelegateAccount().address.slice(2).toLowerCase()}`;
   const targetOrigin = opts.targetOrigin ?? "https://seller.example";
   const { allowedOriginsHashForTargetOrigin } = await import("./eip712");
   const base: Omit<MandateV1, "signature"> = {
@@ -68,7 +75,7 @@ export async function buildMinimalExactMandate(opts: {
     issued_at: issuedAt,
     expires_at: expiresAt,
   };
-  return signMandateV1(base, opts.account);
+  return signMandateV1(base, issuer);
 }
 
 export async function buildZkRangeMandate(opts: {
@@ -78,7 +85,8 @@ export async function buildZkRangeMandate(opts: {
   targetOrigin?: string;
 }): Promise<MandateV1> {
   const nonce = opts.nonce ?? (`0x${"33".repeat(32)}` as Hex);
-  const delegate = `0x${(opts.account ?? mandateTestAccount()).address.slice(2).toLowerCase()}`;
+  const issuer = opts.account ?? mandateTestAccount();
+  const delegate = `0x${mandateTestDelegateAccount().address.slice(2).toLowerCase()}`;
   const targetOrigin = opts.targetOrigin ?? "https://seller.example";
   const { allowedOriginsHashForTargetOrigin } = await import("./eip712");
   const budget = zkRangeBudgetCommitment(nonce, opts.maxAmountBase);
@@ -100,5 +108,5 @@ export async function buildZkRangeMandate(opts: {
     issued_at: "2026-01-01T00:00:00.000Z",
     expires_at: "2027-01-01T00:00:00.000Z",
   };
-  return signMandateV1(base, opts.account);
+  return signMandateV1(base, issuer);
 }

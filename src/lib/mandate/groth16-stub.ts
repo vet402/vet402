@@ -3,8 +3,8 @@ import { keccak256, toBytes, type Hex } from "viem";
 const TAG = "vet402.groth16_bn254.range.v1";
 
 /**
- * Stub Groth16 (bn254) verifier for 2.1.0 mandate range proofs.
- * Production replaces this with a fixed verification key (Circom/snarkjs).
+ * Test-only encoder that puts maxAmountBase in the first 32 bytes.
+ * verifyMandate must not accept this format (spec_v2.2.md §1.2 line 58).
  */
 export function encodeGroth16RangeProofStub(maxAmountBase: bigint): Hex {
   const maxHex = maxAmountBase.toString(16).padStart(64, "0");

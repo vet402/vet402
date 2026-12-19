@@ -3,16 +3,18 @@ import type { MandateRevocationFetcher } from "./revocation";
 import { checkMandateRevoked } from "./revocation";
 import {
   allowedOriginsHashForTargetOrigin,
+  delegateAddress,
   minimalBudgetCommitment,
   parseEvmChainId,
-  verifyMandateEip712Signature,
+  recoverMandateSigner,
 } from "./eip712";
-import { verifyGroth16Bn254RangeProof } from "./groth16-stub";
+import { verifyMandateIssuer } from "./issuer";
+import { consumeMandateNonce } from "./nonce-store";
 import type { MandateV1, VerifyMandateResponse } from "./types";
 import { mandateV1Schema, verifyMandateInputSchema } from "./types";
 
 export { minimalBudgetCommitment, allowedOriginsHashForTargetOrigin };
-export { zkRangeBudgetCommitment, encodeGroth16RangeProofStub } from "./groth16-stub";
+export { zkRangeBudgetCommitment } from "./groth16-stub";
 
 function failure(
   partial: Pick<VerifyMandateResponse, "reason_code"> &
@@ -43,7 +45,7 @@ function success(mandate: MandateV1, at: Date): VerifyMandateResponse {
 }
 
 function checkOrigin(mandate: MandateV1, targetOrigin: string): boolean | null {
-  if (mandate.allowed_origins_hash === null) return true;
+  if (mandate.allowed_origins_hash === null) return false;
   const hash = allowedOriginsHashForTargetOrigin(targetOrigin);
   return hash.toLowerCase() === mandate.allowed_origins_hash.toLowerCase();
 }
@@ -52,17 +54,6 @@ function checkMinimalBudget(mandate: MandateV1, requested_amount_base: string): 
   const requested = BigInt(requested_amount_base);
   const exactCommitment = minimalBudgetCommitment(mandate.nonce as Hex, requested);
   return exactCommitment.toLowerCase() === mandate.budget_commitment.toLowerCase();
-}
-
-function checkZkBudget(mandate: MandateV1, requested_amount_base: string): boolean {
-  if (mandate.proof_system !== "groth16_bn254") return false;
-  if (!mandate.zk_proof_hex) return false;
-  return verifyGroth16Bn254RangeProof({
-    nonce: mandate.nonce as Hex,
-    budget_commitment: mandate.budget_commitment as Hex,
-    requested_amount_base,
-    zk_proof_hex: mandate.zk_proof_hex,
-  });
 }
 
 export type VerifyMandateOptions = {
@@ -97,8 +88,20 @@ export async function verifyMandate(
     );
   }
 
-  const sigOk = await verifyMandateEip712Signature(mandate);
-  if (!sigOk) {
+  const recovered = await recoverMandateSigner(mandate);
+  const issuerOk = await verifyMandateIssuer(mandate);
+  // Production issuer check is fail-closed (SPEC_GAP). A recovered delegate
+  // signature is never treated as issuer approval.
+  if (!issuerOk || recovered === null) {
+    return failure(
+      {
+        reason_code: "mandate_signature_invalid",
+        requires_refundability: mandate.requires_refundability,
+      },
+      at,
+    );
+  }
+  if (recovered.toLowerCase() === delegateAddress(mandate).toLowerCase()) {
     return failure(
       {
         reason_code: "mandate_signature_invalid",
@@ -126,7 +129,20 @@ export async function verifyMandate(
   if (mandate.disclosure_mode === "minimal" && mandate.proof_system === "none") {
     withinBudget = checkMinimalBudget(mandate, requested_amount_base);
   } else if (mandate.disclosure_mode === "zk_range_proof") {
-    withinBudget = checkZkBudget(mandate, requested_amount_base);
+    // SPEC_GAP: spec_v2.2.md §4.4 lines 785-788 select groth16_bn254, but no
+    // real verifier or verification key is specified. The plaintext-cap stub
+    // is not a range proof. Fail closed. Closest listed code: mandate_zk_proof_invalid
+    // (lines 889). No "verifier unavailable" code exists in lines 880-891.
+    return failure(
+      {
+        reason_code: "mandate_zk_proof_invalid",
+        origin_allowed: originOk,
+        within_budget: false,
+        revoked: null,
+        requires_refundability: mandate.requires_refundability,
+      },
+      at,
+    );
   } else {
     return failure(
       {
@@ -143,10 +159,7 @@ export async function verifyMandate(
   if (!withinBudget) {
     return failure(
       {
-        reason_code:
-          mandate.disclosure_mode === "zk_range_proof"
-            ? "mandate_zk_proof_invalid"
-            : "mandate_budget_exceeded",
+        reason_code: "mandate_budget_exceeded",
         origin_allowed: originOk,
         within_budget: false,
         revoked: null,
@@ -170,6 +183,20 @@ export async function verifyMandate(
     );
   }
   if (rev.revoked) {
+    return failure(
+      {
+        reason_code: "mandate_revoked",
+        origin_allowed: originOk,
+        within_budget: true,
+        revoked: true,
+        requires_refundability: mandate.requires_refundability,
+      },
+      at,
+    );
+  }
+
+  const nonceFresh = await consumeMandateNonce(mandate.chain_id, mandate.nonce);
+  if (!nonceFresh) {
     return failure(
       {
         reason_code: "mandate_revoked",

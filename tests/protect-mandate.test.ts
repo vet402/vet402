@@ -3,13 +3,26 @@ import { test, afterEach } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { buildMinimalExactMandate, buildZkRangeMandate } from "@/lib/mandate/test-build";
+import {
+  buildMinimalExactMandate,
+  buildZkRangeMandate,
+  mandateTestAccount,
+  mandateTestDelegateAccount,
+  signMandateV1,
+} from "@/lib/mandate/test-build";
 import { verifyMandate } from "@/lib/mandate/verify";
 import type { VerifyMandateResponse } from "@/lib/mandate/types";
 import {
   clearMandateRevocationCacheForTests,
   setMandateRevocationFetcherForTests,
+  setMandateRevocationListVerifierForTests,
 } from "@/lib/mandate/revocation";
+import { setMandateIssuerVerifierForTests } from "@/lib/mandate/issuer";
+import {
+  clearMandateNonceStoreForTests,
+  setMandateNonceStoreForTests,
+} from "@/lib/mandate/nonce-store";
+import { allowedOriginsHashForTargetOrigin, minimalBudgetCommitment } from "@/lib/mandate/eip712";
 
 function assertVerified(
   out: VerifyMandateResponse | { error: "invalid_input" },
@@ -21,9 +34,18 @@ const ROOT = process.cwd();
 const emptyRevocations = async () =>
   ({ type: "vet402_mandate_revocations.v1" as const, revoked_nonces: [] });
 
+function armLaterChecks(): void {
+  setMandateIssuerVerifierForTests(async () => true);
+  setMandateRevocationListVerifierForTests(async () => true);
+}
+
 afterEach(() => {
   setMandateRevocationFetcherForTests(null);
+  setMandateRevocationListVerifierForTests(null);
   clearMandateRevocationCacheForTests();
+  setMandateIssuerVerifierForTests(null);
+  setMandateNonceStoreForTests(null);
+  clearMandateNonceStoreForTests();
 });
 
 test("public mandate.v1.json and verify_mandate_io.v1.json match spec $id", () => {
@@ -38,6 +60,7 @@ test("public mandate.v1.json and verify_mandate_io.v1.json match spec $id", () =
 });
 
 test("minimal exact mandate: valid path", async () => {
+  armLaterChecks();
   setMandateRevocationFetcherForTests(emptyRevocations);
   const mandate = await buildMinimalExactMandate({ amountBase: 500_000n });
   const out = await verifyMandate(
@@ -57,6 +80,7 @@ test("minimal exact mandate: valid path", async () => {
 });
 
 test("minimal: budget exceeded when requested does not match commitment", async () => {
+  armLaterChecks();
   setMandateRevocationFetcherForTests(emptyRevocations);
   const mandate = await buildMinimalExactMandate({ amountBase: 100_000n });
   const out = await verifyMandate({
@@ -70,6 +94,7 @@ test("minimal: budget exceeded when requested does not match commitment", async 
 });
 
 test("zk_range_proof groth16: within max cap", async () => {
+  armLaterChecks();
   setMandateRevocationFetcherForTests(emptyRevocations);
   const mandate = await buildZkRangeMandate({ maxAmountBase: 1_000_000n });
   const out = await verifyMandate({
@@ -78,11 +103,12 @@ test("zk_range_proof groth16: within max cap", async () => {
     target_origin: "https://seller.example",
   });
   assertVerified(out);
-  assert.equal(out.valid, true);
-  assert.equal(out.reason_code, "mandate_valid");
+  assert.equal(out.valid, false);
+  assert.equal(out.reason_code, "mandate_zk_proof_invalid");
 });
 
 test("zk_range_proof: over cap fails", async () => {
+  armLaterChecks();
   setMandateRevocationFetcherForTests(emptyRevocations);
   const mandate = await buildZkRangeMandate({ maxAmountBase: 100_000n });
   const out = await verifyMandate({
@@ -130,6 +156,7 @@ test("signature mismatch rejected", async () => {
 });
 
 test("disallowed origin rejected", async () => {
+  armLaterChecks();
   setMandateRevocationFetcherForTests(emptyRevocations);
   const mandate = await buildMinimalExactMandate({
     amountBase: 10n,
@@ -146,6 +173,7 @@ test("disallowed origin rejected", async () => {
 });
 
 test("revoked nonce rejected", async () => {
+  armLaterChecks();
   const mandate = await buildMinimalExactMandate({ amountBase: 10n });
   const fetcher = async () => ({
     type: "vet402_mandate_revocations.v1" as const,
@@ -167,6 +195,7 @@ test("revoked nonce rejected", async () => {
 });
 
 test("revocation check unavailable is fail-closed", async () => {
+  armLaterChecks();
   const mandate = await buildMinimalExactMandate({ amountBase: 10n });
   const fetcher = async () => "unavailable" as const;
   setMandateRevocationFetcherForTests(fetcher);
@@ -184,10 +213,9 @@ test("revocation check unavailable is fail-closed", async () => {
 });
 
 test("onchain_erc7710 revocation source is fail-closed", async () => {
+  armLaterChecks();
   setMandateRevocationFetcherForTests(emptyRevocations);
-  const { signMandateV1, mandateTestAccount } = await import("@/lib/mandate/test-build");
-  const { minimalBudgetCommitment, allowedOriginsHashForTargetOrigin } = await import("@/lib/mandate/eip712");
-  const account = mandateTestAccount();
+  const issuer = mandateTestAccount();
   const nonce = `0x${"55".repeat(32)}` as const;
   const targetOrigin = "https://seller.example";
   const base = {
@@ -196,7 +224,7 @@ test("onchain_erc7710 revocation source is fail-closed", async () => {
     chain_id: "eip155:8453",
     nonce,
     principal_commitment: `0x${"22".repeat(32)}`,
-    delegate_agent: `0x${account.address.slice(2).toLowerCase()}`,
+    delegate_agent: `0x${mandateTestDelegateAccount().address.slice(2).toLowerCase()}`,
     disclosure_mode: "minimal" as const,
     proof_system: "none" as const,
     budget_commitment: minimalBudgetCommitment(nonce, 10n),
@@ -207,7 +235,7 @@ test("onchain_erc7710 revocation source is fail-closed", async () => {
     issued_at: "2026-01-01T00:00:00.000Z",
     expires_at: "2027-01-01T00:00:00.000Z",
   };
-  const mandate = await signMandateV1(base, account);
+  const mandate = await signMandateV1(base, issuer);
   const out = await verifyMandate({
     mandate,
     requested_amount_base: "10",
@@ -216,4 +244,18 @@ test("onchain_erc7710 revocation source is fail-closed", async () => {
   assertVerified(out);
   assert.equal(out.valid, false);
   assert.equal(out.reason_code, "revocation_check_unavailable");
+});
+
+test("production issuer check stays fail-closed without a spec principal", async () => {
+  setMandateRevocationFetcherForTests(emptyRevocations);
+  setMandateRevocationListVerifierForTests(async () => true);
+  const mandate = await buildMinimalExactMandate({ amountBase: 10n });
+  const out = await verifyMandate({
+    mandate,
+    requested_amount_base: "10",
+    target_origin: "https://seller.example",
+  });
+  assertVerified(out);
+  assert.equal(out.valid, false);
+  assert.equal(out.reason_code, "mandate_signature_invalid");
 });

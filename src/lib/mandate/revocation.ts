@@ -10,13 +10,57 @@ type CacheEntry = { expiresAt: number; list: MandateRevocationList | "unavailabl
 
 const cache = new Map<string, CacheEntry>();
 
-export type MandateRevocationFetcher = (url: string) => Promise<MandateRevocationList | "unavailable">;
+export type MandateRevocationFetcher = (url: string) => Promise<MandateRevocationList | "unavailable" | unknown>;
+
+export type MandateRevocationListVerifier = (list: unknown, locator: string) => Promise<boolean>;
 
 let testFetcher: MandateRevocationFetcher | null = null;
+let testVerifier: MandateRevocationListVerifier | null = null;
+let testClock: (() => number) | null = null;
 
 /** Tests inject a fetcher (no network). */
 export function setMandateRevocationFetcherForTests(fetcher: MandateRevocationFetcher | null): void {
   testFetcher = fetcher;
+}
+
+/** Tests inject a list verifier. Production default cannot verify (SPEC_GAP). */
+export function setMandateRevocationListVerifierForTests(verifier: MandateRevocationListVerifier | null): void {
+  testVerifier = verifier;
+}
+
+export function setMandateRevocationClockForTests(clock: (() => number) | null): void {
+  testClock = clock;
+}
+
+export function mandateRevocationCacheSizeForTests(): number {
+  return cache.size;
+}
+
+function cacheNow(): number {
+  return testClock ? testClock() : Date.now();
+}
+
+function pruneExpiredCache(now: number): void {
+  for (const [locator, entry] of cache) {
+    if (entry.expiresAt <= now) cache.delete(locator);
+  }
+}
+
+/**
+ * SPEC_GAP: spec_v2.2.md §4.4 line 833 names https_signed_list but does not
+ * define the list schema, signing key, or algorithm. Fail closed.
+ */
+async function defaultListVerifier(_list: unknown, _locator: string): Promise<boolean> {
+  return false;
+}
+
+function asRevocationList(list: unknown): MandateRevocationList | null {
+  if (!list || typeof list !== "object") return null;
+  const row = list as { type?: unknown; revoked_nonces?: unknown };
+  if (row.type !== "vet402_mandate_revocations.v1") return null;
+  if (!Array.isArray(row.revoked_nonces)) return null;
+  if (!row.revoked_nonces.every((n) => typeof n === "string")) return null;
+  return { type: "vet402_mandate_revocations.v1", revoked_nonces: row.revoked_nonces as string[] };
 }
 
 async function defaultFetcher(_url: string): Promise<MandateRevocationList | "unavailable"> {
@@ -35,14 +79,25 @@ export async function checkMandateRevoked(
   if (!locator.startsWith("https://")) {
     return { revoked: null, unavailable: true };
   }
-  const now = Date.now();
+  const now = cacheNow();
+  pruneExpiredCache(now);
   let entry = cache.get(locator);
   if (!entry || entry.expiresAt <= now) {
-    const list = await fetcher(locator);
-    entry = {
-      list,
-      expiresAt: now + MANDATE_REVOCATION_CACHE_TTL_SECONDS * 1000,
-    };
+    const fetched = await fetcher(locator);
+    if (fetched === "unavailable") {
+      entry = {
+        list: "unavailable",
+        expiresAt: now + MANDATE_REVOCATION_CACHE_TTL_SECONDS * 1000,
+      };
+    } else {
+      const verifier = testVerifier ?? defaultListVerifier;
+      const signed = await verifier(fetched, locator);
+      const parsed = signed ? asRevocationList(fetched) : null;
+      entry = {
+        list: parsed ?? "unavailable",
+        expiresAt: now + MANDATE_REVOCATION_CACHE_TTL_SECONDS * 1000,
+      };
+    }
     cache.set(locator, entry);
   }
   if (entry.list === "unavailable") {

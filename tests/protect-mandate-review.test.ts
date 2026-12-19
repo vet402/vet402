@@ -1,0 +1,336 @@
+// env -u DATABASE_URL ./node_modules/.bin/tsx --test --test-concurrency=2 tests/protect-mandate-review.test.ts
+import { test, afterEach } from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import {
+  buildMinimalExactMandate,
+  buildZkRangeMandate,
+  mandateTestAccount,
+  signMandateV1,
+} from "@/lib/mandate/test-build";
+import { verifyMandate } from "@/lib/mandate/verify";
+import { encodeGroth16RangeProofStub } from "@/lib/mandate/groth16-stub";
+import { allowedOriginsHashForTargetOrigin, minimalBudgetCommitment } from "@/lib/mandate/eip712";
+import type { VerifyMandateResponse } from "@/lib/mandate/types";
+import {
+  clearMandateRevocationCacheForTests,
+  mandateRevocationCacheSizeForTests,
+  setMandateRevocationClockForTests,
+  setMandateRevocationFetcherForTests,
+  setMandateRevocationListVerifierForTests,
+} from "@/lib/mandate/revocation";
+import {
+  clearMandateNonceStoreForTests,
+  createMemoryMandateNonceStore,
+  createPgMandateNonceStore,
+  setMandateNonceStoreForTests,
+} from "@/lib/mandate/nonce-store";
+import { setMandateIssuerVerifierForTests } from "@/lib/mandate/issuer";
+
+function assertVerified(
+  out: VerifyMandateResponse | { error: "invalid_input" },
+): asserts out is VerifyMandateResponse {
+  assert.equal("error" in out, false);
+}
+
+const emptyRevocations = async () => ({
+  type: "vet402_mandate_revocations.v1" as const,
+  revoked_nonces: [] as string[],
+});
+
+afterEach(() => {
+  setMandateRevocationFetcherForTests(null);
+  setMandateRevocationListVerifierForTests(null);
+  setMandateRevocationClockForTests(null);
+  clearMandateRevocationCacheForTests();
+  setMandateIssuerVerifierForTests(null);
+  setMandateNonceStoreForTests(null);
+  clearMandateNonceStoreForTests();
+});
+
+test("review high1: delegate self-signature is not mandate_valid", async () => {
+  setMandateRevocationFetcherForTests(emptyRevocations);
+  setMandateRevocationListVerifierForTests(async () => true);
+  const account = mandateTestAccount();
+  const nonce = `0x${"11".repeat(32)}` as const;
+  const targetOrigin = "https://seller.example";
+  const selfSigned = await signMandateV1(
+    {
+      type: "mandate.v1",
+      adapter_kind: "ap2_intent_v0",
+      chain_id: "eip155:8453",
+      nonce,
+      principal_commitment: `0x${"22".repeat(32)}`,
+      delegate_agent: `0x${account.address.slice(2).toLowerCase()}`,
+      disclosure_mode: "minimal",
+      proof_system: "none",
+      budget_commitment: minimalBudgetCommitment(nonce, 500_000n),
+      zk_proof_hex: null,
+      allowed_origins_hash: allowedOriginsHashForTargetOrigin(targetOrigin),
+      requires_refundability: true,
+      revocation_source: {
+        kind: "https_signed_list",
+        locator: "https://issuer.example/mandate-revocations.json",
+      },
+      issued_at: "2026-01-01T00:00:00.000Z",
+      expires_at: "2027-01-01T00:00:00.000Z",
+    },
+    account,
+  );
+  const out = await verifyMandate(
+    {
+      mandate: selfSigned,
+      requested_amount_base: "500000",
+      target_origin: targetOrigin,
+    },
+    { revocationFetcher: emptyRevocations },
+  );
+  assertVerified(out);
+  assert.equal(out.valid, false);
+  assert.notEqual(out.reason_code, "mandate_valid");
+});
+
+test("review high2: plaintext-cap groth16 stub proof is not mandate_valid", async () => {
+  setMandateRevocationFetcherForTests(emptyRevocations);
+  setMandateRevocationListVerifierForTests(async () => true);
+  setMandateIssuerVerifierForTests(async () => true);
+  const maxAmountBase = 1_000_000n;
+  const proof = encodeGroth16RangeProofStub(maxAmountBase);
+  assert.equal(BigInt(proof.slice(0, 66)), maxAmountBase);
+  const mandate = await buildZkRangeMandate({ maxAmountBase });
+  assert.equal(mandate.zk_proof_hex?.slice(0, 66).toLowerCase(), proof.slice(0, 66).toLowerCase());
+  const out = await verifyMandate(
+    {
+      mandate,
+      requested_amount_base: "1",
+      target_origin: "https://seller.example",
+    },
+    { revocationFetcher: emptyRevocations },
+  );
+  assertVerified(out);
+  assert.equal(out.valid, false);
+  assert.notEqual(out.reason_code, "mandate_valid");
+});
+
+test("review high2: verify.ts does not export the plaintext-cap proof encoder", async () => {
+  const verifyExports = await import("@/lib/mandate/verify");
+  assert.equal("encodeGroth16RangeProofStub" in verifyExports, false);
+});
+
+test("review mid3: allowed_origins_hash null rejects every origin", async () => {
+  setMandateRevocationFetcherForTests(emptyRevocations);
+  setMandateRevocationListVerifierForTests(async () => true);
+  setMandateIssuerVerifierForTests(async () => true);
+  const account = mandateTestAccount();
+  const { mandateTestDelegateAccount } = await import("@/lib/mandate/test-build");
+  const nonce = `0x${"11".repeat(32)}` as const;
+  const mandate = await signMandateV1(
+    {
+      type: "mandate.v1",
+      adapter_kind: "ap2_intent_v0",
+      chain_id: "eip155:8453",
+      nonce,
+      principal_commitment: `0x${"22".repeat(32)}`,
+      delegate_agent: `0x${mandateTestDelegateAccount().address.slice(2).toLowerCase()}`,
+      disclosure_mode: "minimal",
+      proof_system: "none",
+      budget_commitment: minimalBudgetCommitment(nonce, 10n),
+      zk_proof_hex: null,
+      allowed_origins_hash: null,
+      requires_refundability: true,
+      revocation_source: {
+        kind: "https_signed_list",
+        locator: "https://issuer.example/mandate-revocations.json",
+      },
+      issued_at: "2026-01-01T00:00:00.000Z",
+      expires_at: "2027-01-01T00:00:00.000Z",
+    },
+    account,
+  );
+  const out = await verifyMandate(
+    {
+      mandate,
+      requested_amount_base: "10",
+      target_origin: "https://other.example",
+    },
+    { revocationFetcher: emptyRevocations },
+  );
+  assertVerified(out);
+  assert.equal(out.valid, false);
+  assert.equal(out.origin_allowed, false);
+  assert.equal(out.reason_code, "mandate_origin_disallowed");
+});
+
+test("review mid4: unsigned https_signed_list is not mandate_valid", async () => {
+  setMandateIssuerVerifierForTests(async () => true);
+  const mandate = await buildMinimalExactMandate({ amountBase: 10n });
+  const unsigned = async () => ({ revoked_nonces: [] as string[] });
+  setMandateRevocationFetcherForTests(unsigned as never);
+  const out = await verifyMandate(
+    {
+      mandate,
+      requested_amount_base: "10",
+      target_origin: "https://seller.example",
+    },
+    { revocationFetcher: unsigned as never },
+  );
+  assertVerified(out);
+  assert.equal(out.valid, false);
+  assert.notEqual(out.reason_code, "mandate_valid");
+});
+
+test("review mid5: second use of the same nonce is rejected", async () => {
+  setMandateRevocationFetcherForTests(emptyRevocations);
+  setMandateRevocationListVerifierForTests(async () => true);
+  setMandateIssuerVerifierForTests(async () => true);
+  setMandateNonceStoreForTests(createMemoryMandateNonceStore());
+  const mandate = await buildMinimalExactMandate({ amountBase: 10n });
+  const req = {
+    mandate,
+    requested_amount_base: "10",
+    target_origin: "https://seller.example",
+  };
+  const first = await verifyMandate(req, { revocationFetcher: emptyRevocations });
+  const second = await verifyMandate(req, { revocationFetcher: emptyRevocations });
+  assertVerified(first);
+  assertVerified(second);
+  assert.equal(first.valid, true);
+  assert.equal(first.reason_code, "mandate_valid");
+  assert.equal(second.valid, false);
+  assert.notEqual(second.reason_code, "mandate_valid");
+});
+
+test("review mid5: memory nonce store accepts a nonce once", async () => {
+  const store = createMemoryMandateNonceStore();
+  assert.equal(await store.consume("eip155:8453", `0x${"ab".repeat(32)}`), true);
+  assert.equal(await store.consume("eip155:8453", `0x${"ab".repeat(32)}`), false);
+});
+
+test("review mid5: pg nonce store SQL records a nonce once", async () => {
+  const seen = new Set<string>();
+  const db = {
+    execute: async (q: { queryChunks?: unknown } | unknown) => {
+      const text = JSON.stringify(q);
+      const keyMatch = text.match(/0x[0-9a-f]{64}/i);
+      const chainMatch = text.match(/eip155:[0-9]+/);
+      const key = `${chainMatch?.[0] ?? ""}:${(keyMatch?.[0] ?? "").toLowerCase()}`;
+      if (seen.has(key)) return [];
+      seen.add(key);
+      return [{ nonce: keyMatch?.[0] ?? "inserted" }];
+    },
+  };
+  const store = createPgMandateNonceStore(db);
+  const nonce = `0x${"cd".repeat(32)}`;
+  assert.equal(await store.consume("eip155:8453", nonce), true);
+  assert.equal(await store.consume("eip155:8453", nonce), false);
+});
+
+test("review mid5: migration adds mandate_used_nonces without applying it", () => {
+  const sql = readFileSync(join(process.cwd(), "scripts/sql/2026-12-20-mandate-used-nonces.sql"), "utf8");
+  assert.match(sql, /CREATE TABLE IF NOT EXISTS mandate_used_nonces/);
+  assert.match(sql, /PRIMARY KEY \(chain_id, nonce\)/);
+});
+
+test("review mid6: expired revocation cache is refetched", async () => {
+  setMandateIssuerVerifierForTests(async () => true);
+  setMandateRevocationListVerifierForTests(async () => true);
+  setMandateNonceStoreForTests(createMemoryMandateNonceStore());
+  let fetches = 0;
+  const fetcher = async () => {
+    fetches += 1;
+    return emptyRevocations();
+  };
+  setMandateRevocationFetcherForTests(fetcher);
+  let now = Date.parse("2026-06-01T00:00:00.000Z");
+  setMandateRevocationClockForTests(() => now);
+  const mandate = await buildMinimalExactMandate({
+    amountBase: 10n,
+    nonce: `0x${"aa".repeat(32)}`,
+  });
+  const req = {
+    mandate,
+    requested_amount_base: "10",
+    target_origin: "https://seller.example",
+  };
+  const first = await verifyMandate(req, { revocationFetcher: fetcher, now: new Date(now) });
+  assertVerified(first);
+  assert.equal(fetches, 1);
+  now += 61_000;
+  const mandate2 = await buildMinimalExactMandate({
+    amountBase: 10n,
+    nonce: `0x${"bb".repeat(32)}`,
+    revocationLocator: "https://issuer.example/mandate-revocations.json",
+  });
+  const second = await verifyMandate(
+    {
+      mandate: mandate2,
+      requested_amount_base: "10",
+      target_origin: "https://seller.example",
+    },
+    { revocationFetcher: fetcher, now: new Date(now) },
+  );
+  assertVerified(second);
+  assert.equal(fetches, 2);
+});
+
+test("review mid6: expired cache entries for other locators are dropped", async () => {
+  setMandateIssuerVerifierForTests(async () => true);
+  setMandateRevocationListVerifierForTests(async () => true);
+  setMandateNonceStoreForTests(createMemoryMandateNonceStore());
+  const fetcher = async () => emptyRevocations();
+  setMandateRevocationFetcherForTests(fetcher);
+  let now = Date.parse("2026-06-01T00:00:00.000Z");
+  setMandateRevocationClockForTests(() => now);
+  const a = await buildMinimalExactMandate({
+    amountBase: 10n,
+    nonce: `0x${"01".repeat(32)}`,
+    revocationLocator: "https://issuer.example/r/1",
+  });
+  const b = await buildMinimalExactMandate({
+    amountBase: 10n,
+    nonce: `0x${"02".repeat(32)}`,
+    revocationLocator: "https://issuer.example/r/2",
+  });
+  await verifyMandate(
+    { mandate: a, requested_amount_base: "10", target_origin: "https://seller.example" },
+    { revocationFetcher: fetcher, now: new Date(now) },
+  );
+  await verifyMandate(
+    { mandate: b, requested_amount_base: "10", target_origin: "https://seller.example" },
+    { revocationFetcher: fetcher, now: new Date(now) },
+  );
+  assert.equal(mandateRevocationCacheSizeForTests(), 2);
+  now += 61_000;
+  const c = await buildMinimalExactMandate({
+    amountBase: 10n,
+    nonce: `0x${"03".repeat(32)}`,
+    revocationLocator: "https://issuer.example/r/3",
+  });
+  await verifyMandate(
+    { mandate: c, requested_amount_base: "10", target_origin: "https://seller.example" },
+    { revocationFetcher: fetcher, now: new Date(now) },
+  );
+  assert.equal(mandateRevocationCacheSizeForTests(), 1);
+});
+
+test("review low7: zk over cap uses mandate_budget_exceeded when a real verifier exists", async () => {
+  // Until a real verifier exists, zk_range_proof stays fail-closed and is not valid.
+  setMandateRevocationFetcherForTests(emptyRevocations);
+  setMandateRevocationListVerifierForTests(async () => true);
+  setMandateIssuerVerifierForTests(async () => true);
+  const mandate = await buildZkRangeMandate({ maxAmountBase: 100_000n });
+  const out = await verifyMandate({
+    mandate,
+    requested_amount_base: "200000",
+    target_origin: "https://seller.example",
+  });
+  assertVerified(out);
+  assert.equal(out.valid, false);
+});
+
+test("allowed origin hash still matches the target origin helper", () => {
+  const hash = allowedOriginsHashForTargetOrigin("https://seller.example");
+  assert.equal(hash.startsWith("0x"), true);
+  assert.equal(hash.length, 66);
+});
