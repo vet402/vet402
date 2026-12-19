@@ -1,0 +1,142 @@
+// env -u DATABASE_URL ./node_modules/.bin/tsx --test --test-concurrency=2 tests/protect-p1-3-rm-findings.test.ts
+// Reproductions from p13fix_r_m.out. Expected values follow the decision table, not the current implementation.
+import { test, afterEach } from "node:test";
+import assert from "node:assert/strict";
+import { BASE_USDC } from "@/lib/observatory/x402-payer";
+import { attachSafePayProtect, evaluateProtectPlan, resolveProtectPlanAmount } from "@/lib/protect/safe-pay-plan-protect";
+import { safePayPlanOf } from "@/lib/mcp/tools";
+import type { CheckSellerOutput } from "@/lib/mcp/schemas";
+
+const PAY = "0x1111111111111111111111111111111111111111";
+const PUBLIC = [{ address: "93.184.216.34", family: 4 as const }];
+const URL = "https://seller.example/v1";
+
+const saved: Record<string, string | undefined> = {};
+
+afterEach(() => {
+  for (const [k, v] of Object.entries(saved)) {
+    if (v === undefined) delete process.env[k];
+    else process.env[k] = v;
+  }
+  for (const k of Object.keys(saved)) delete saved[k];
+});
+
+function setEnv(key: string, value: string | undefined) {
+  if (!(key in saved)) saved[key] = process.env[key];
+  if (value === undefined) delete process.env[key];
+  else process.env[key] = value;
+}
+
+function accept(amount: string, payTo = PAY, network = "eip155:8453", asset = BASE_USDC) {
+  return { scheme: "exact", network, amount, asset, payTo };
+}
+
+function stubSeller(): CheckSellerOutput {
+  return {
+    evidence_age: null,
+    canonical_url: URL,
+    method: "GET",
+    not_in_catalog: false,
+    recommendation: "ALLOW",
+    reason_codes: [],
+    reasons: [],
+    refunds: null,
+    delivery: null,
+    l0_status: "pass",
+    verified_terms: null,
+    verified_pay_to_by_network: [],
+    pay_to_flags: [],
+    spending_halted: null,
+    alternatives: [],
+    same_host_listings: [],
+    same_resource_listings: [],
+    diagnose_url: null,
+    record_url: null,
+    inputShapeHash: null,
+    rules_version: "2026-12-12.3",
+    as_of: "2026-01-01T00:00:00.000Z",
+    watch_hint: null,
+  } as unknown as CheckSellerOutput;
+}
+
+function liveDeps(accepts: unknown[]) {
+  return {
+    fetchImpl: async () =>
+      new Response(
+        JSON.stringify({
+          x402Version: 2,
+          resource: { url: URL },
+          accepts,
+        }),
+        { status: 402, headers: { "content-type": "application/json" } },
+      ),
+    resolve: async () => PUBLIC,
+    dbPresent: false,
+    catalogLookup: async () => "absent" as const,
+  };
+}
+
+test("r_m high1: 1 USDC plus a 0 amount row on the same payTo and network proceeds to protect_pay", async () => {
+  setEnv("SAFE_PAY_PLAN_PROTECT_ENABLED", "true");
+  const resolved = await resolveProtectPlanAmount(
+    URL,
+    "GET",
+    { suggested_max_usd: null, pay_to: PAY, network: "eip155:8453" },
+    null,
+    liveDeps([accept("1000000"), accept("0")]),
+  );
+  assert.equal(resolved.amountStatus, "known");
+  assert.equal(resolved.amountUsd, 1);
+
+  const seller = stubSeller();
+  const plan = { ...safePayPlanOf(URL, seller), suggested_max_usd: null, pay_to: PAY, network: "eip155:8453" };
+  const out = await attachSafePayProtect(URL, plan, seller, {
+    registry: { ok: true, active: new Map([["seller.example", PAY]]) },
+    liveDeps: liveDeps([accept("1000000"), accept("0")]),
+  });
+  assert.equal(out.protect.available, true);
+  assert.equal(out.protect.reason_code, "eligible");
+  assert.equal(out.next_action.action_kind, "call_sdk_protect_pay");
+  assert.deepEqual(out.next_action.sdk_call, {
+    package: "@vet402/sdk",
+    method: "protect_pay",
+    mode: "single-order",
+  });
+});
+
+test("r_m high1: two different positive amounts on the same payTo and network stay unverified", async () => {
+  const resolved = await resolveProtectPlanAmount(
+    URL,
+    "GET",
+    { suggested_max_usd: null, pay_to: PAY, network: "eip155:8453" },
+    null,
+    liveDeps([accept("1000000"), accept("2000000")]),
+  );
+  assert.equal(resolved.amountStatus, "unverified");
+  assert.equal(resolved.amountUsd, null);
+
+  const out = evaluateProtectPlan({
+    recommendation: "ALLOW",
+    registered: true,
+    amountUsd: resolved.amountUsd,
+    amountStatus: resolved.amountStatus,
+    sessionEconomicOk: true,
+    planUrl: URL,
+  });
+  assert.equal(out.protect.available, false);
+  assert.equal(out.protect.reason_code, "amount_unverified");
+  assert.equal(out.next_action.action_kind, "abort");
+  assert.equal(out.next_action.sdk_call, null);
+});
+
+test("r_m high1: a lone 0 amount live row stays invalid_amount_usd", async () => {
+  const resolved = await resolveProtectPlanAmount(
+    URL,
+    "GET",
+    { suggested_max_usd: null, pay_to: PAY, network: "eip155:8453" },
+    null,
+    liveDeps([accept("0")]),
+  );
+  assert.equal(resolved.amountStatus, "invalid");
+  assert.equal(resolved.amountUsd, 0);
+});

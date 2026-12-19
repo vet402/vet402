@@ -170,19 +170,22 @@ async function scanLive402Amount(
   }
   const payTo = plan.pay_to?.toLowerCase() || null;
   const planNet = plan.network ? canonicalNetwork(plan.network) : null;
-  const candidates: UsdcCandidate[] = [];
+  const usable: UsdcCandidate[] = [];
+  const invalidZero: UsdcCandidate[] = [];
   const seen = new Set<string>();
   const pushCandidate = (row: { network: string; amount: string; asset: string; payTo?: string }) => {
     const net = canonicalNetwork(row.network);
+    const pay = row.payTo?.toLowerCase();
+    if (!net || !pay) return;
     const pin = pinnedAssetFor(net, row.asset);
     if (!pin || pin.kind !== "usdc") return;
     const usd = usdFromLiveAcceptAmount(row.amount, pin.decimals);
-    if (usd === null) return;
-    const pay = row.payTo?.toLowerCase();
-    const key = `${net}\0${pay ?? ""}\0${usd}\0${row.amount}`;
+    if (usd === null || !Number.isFinite(usd)) return;
+    const key = `${net}\0${pay}\0${usd}\0${row.amount}`;
     if (seen.has(key)) return;
     seen.add(key);
-    candidates.push({ usd, net, payTo: pay });
+    if (usd > 0) usable.push({ usd, net, payTo: pay });
+    else invalidZero.push({ usd, net, payTo: pay });
   };
   for (const row of live.payableAccepts) pushCandidate(row);
   const parsed = challengeText ? parseChallengeText(challengeText) : null;
@@ -197,22 +200,31 @@ async function scanLive402Amount(
       pushCandidate(row);
     }
   }
-  if (candidates.length === 0) return { matchedUsd: null, sawCandidate: false, liveFetchFailed: false };
+  if (usable.length === 0 && invalidZero.length === 0) {
+    return { matchedUsd: null, sawCandidate: false, liveFetchFailed: false };
+  }
 
-  const matched = candidates.filter((row) => {
+  const matchesPlan = (row: UsdcCandidate) => {
     if (planNet && payTo) return row.net === planNet && row.payTo === payTo;
     if (planNet && row.net !== planNet) return false;
     if (payTo && row.payTo !== payTo) return false;
     return true;
-  });
-  if (planNet && payTo && matched.length === 0) {
+  };
+  const matchedUsable = usable.filter(matchesPlan);
+  if (matchedUsable.length > 0) {
+    const uniqueRows = [
+      ...new Set(matchedUsable.map((row) => `${row.net}\0${row.payTo ?? ""}\0${row.usd}`)),
+    ];
+    if (uniqueRows.length === 1) {
+      return { matchedUsd: matchedUsable[0]!.usd, sawCandidate: true, liveFetchFailed: false };
+    }
     return { matchedUsd: null, sawCandidate: true, liveFetchFailed: false };
   }
-  const uniqueRows = [
-    ...new Set(matched.map((row) => `${row.net}\0${row.payTo ?? ""}\0${row.usd}`)),
-  ];
-  if (uniqueRows.length === 1) return { matchedUsd: matched[0]!.usd, sawCandidate: true, liveFetchFailed: false };
-  return { matchedUsd: null, sawCandidate: matched.length > 0 || candidates.length > 0, liveFetchFailed: false };
+  const matchedInvalid = invalidZero.filter(matchesPlan);
+  if (matchedInvalid.length > 0) {
+    return { matchedUsd: 0, sawCandidate: true, liveFetchFailed: false };
+  }
+  return { matchedUsd: null, sawCandidate: true, liveFetchFailed: false };
 }
 
 /** Spec 3.3(a)②: live 402 accepts[].amount / maxAmountRequired when verified price is absent. */
