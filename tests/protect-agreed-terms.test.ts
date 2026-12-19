@@ -101,6 +101,7 @@ test("valid dual signatures and capture bounds → agreed_terms_valid", async ()
     terms,
     capture_amount_base: CAPTURE,
     payment_info_max_amount_base: MAX_AMOUNT,
+    payment_info_hash: PAYMENT_HASH,
     now_unix: NOW,
   });
   assert.equal(out.valid, true);
@@ -114,6 +115,7 @@ test("expired deadline → E_QUOTE_EXPIRED / agreed_terms_expired", async () => 
     terms,
     capture_amount_base: CAPTURE,
     payment_info_max_amount_base: MAX_AMOUNT,
+    payment_info_hash: PAYMENT_HASH,
     now_unix: NOW,
   });
   assert.equal(out.valid, false);
@@ -127,6 +129,7 @@ test("capture exceeds agreed price → fail closed", async () => {
     terms,
     capture_amount_base: PRICE + 1n,
     payment_info_max_amount_base: MAX_AMOUNT,
+    payment_info_hash: PAYMENT_HASH,
     now_unix: NOW,
   });
   assert.equal(out.valid, false);
@@ -139,6 +142,7 @@ test("agreed price exceeds payment max → fail closed", async () => {
     terms,
     capture_amount_base: CAPTURE,
     payment_info_max_amount_base: MAX_AMOUNT,
+    payment_info_hash: PAYMENT_HASH,
     now_unix: NOW,
   });
   assert.equal(out.valid, false);
@@ -154,6 +158,7 @@ test("wrong buyer signature → agreed_terms_buyer_signature_invalid", async () 
     terms,
     capture_amount_base: CAPTURE,
     payment_info_max_amount_base: MAX_AMOUNT,
+    payment_info_hash: PAYMENT_HASH,
     now_unix: NOW,
   });
   assert.equal(out.reason_code, "agreed_terms_buyer_signature_invalid");
@@ -169,6 +174,7 @@ test("wrong seller signature → agreed_terms_seller_signature_invalid", async (
     terms,
     capture_amount_base: CAPTURE,
     payment_info_max_amount_base: MAX_AMOUNT,
+    payment_info_hash: PAYMENT_HASH,
     now_unix: NOW,
   });
   assert.equal(out.reason_code, "agreed_terms_seller_signature_invalid");
@@ -201,6 +207,7 @@ test("now equal to deadline stays valid", async () => {
     terms,
     capture_amount_base: CAPTURE,
     payment_info_max_amount_base: MAX_AMOUNT,
+    payment_info_hash: PAYMENT_HASH,
     now_unix: NOW,
   });
   assert.equal(out.valid, true);
@@ -213,6 +220,7 @@ test("capture equal to price and price equal to max stay within bounds", async (
     terms,
     capture_amount_base: MAX_AMOUNT,
     payment_info_max_amount_base: MAX_AMOUNT,
+    payment_info_hash: PAYMENT_HASH,
     now_unix: NOW,
   });
   assert.equal(out.valid, true);
@@ -274,6 +282,7 @@ test("delivery-domain signature does not satisfy Vet402AgreedTerms", async () =>
     },
     capture_amount_base: CAPTURE,
     payment_info_max_amount_base: MAX_AMOUNT,
+    payment_info_hash: PAYMENT_HASH,
     now_unix: NOW,
   });
   assert.equal(out.valid, false);

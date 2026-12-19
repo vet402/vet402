@@ -202,6 +202,36 @@ test("review high 1: expired quote cannot be revived by caller now_unix, includi
   assert.equal(out.protect_error_code, "E_QUOTE_EXPIRED");
 });
 
+test("review mid 2: missing payment_info_hash is valid false", async () => {
+  const terms = await signedTerms(1_700_000_000 + 3600);
+  const out = await verifyAgreedTermsCapture({
+    terms,
+    capture_amount_base: CAPTURE,
+    payment_info_max_amount_base: MAX_AMOUNT,
+    now_unix: 1_700_000_000,
+  });
+  assert.equal(out.valid, false);
+  assert.equal(out.reason_code, "agreed_terms_malformed");
+});
+
+test("review mid 2: public POST without payment_info_hash is not valid true", async () => {
+  setEnv("PROTECT_AGREED_TERMS_ENABLED", "true");
+  const { POST } = await import("@/app/api/v1/verify-agreed-terms/route");
+  const body = await publicBody(Math.floor(Date.now() / 1000) + 3600);
+  const { payment_info_hash: _omit, ...withoutHash } = body;
+  const res = await POST(
+    new NextRequest("http://localhost/api/v1/verify-agreed-terms", {
+      method: "POST",
+      headers: { "content-type": "application/json", "x-real-ip": "203.0.113.46" },
+      body: JSON.stringify(withoutHash),
+    }),
+  );
+  assert.equal(res.status, 200);
+  const json = (await res.json()) as { valid?: boolean; reason_code?: string };
+  assert.equal(json.valid, false);
+  assert.equal(json.reason_code, "agreed_terms_malformed");
+});
+
 test("review high 1: internal verifier still accepts a frozen now_unix argument", async () => {
   const terms = await signedTerms(1_700_000_000 + 3600);
   const out = await verifyAgreedTermsCapture({

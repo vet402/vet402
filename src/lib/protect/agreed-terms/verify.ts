@@ -105,7 +105,10 @@ export async function verifyAgreedTermsCapture(
   const parsed = parseAgreedTermsMessage(m);
   if (!parsed) return fail("agreed_terms_malformed", null, now);
 
-  if (input.payment_info_hash && input.payment_info_hash.toLowerCase() !== m.paymentInfoHash.toLowerCase()) {
+  if (!input.payment_info_hash || !HEX32.test(input.payment_info_hash)) {
+    return fail("agreed_terms_malformed", null, now);
+  }
+  if (input.payment_info_hash.toLowerCase() !== m.paymentInfoHash.toLowerCase()) {
     return fail("agreed_terms_payment_info_mismatch", null, now);
   }
 
