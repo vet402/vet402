@@ -79,6 +79,27 @@ function usdSettledEndpointFloorInCopy(text: string): number {
   return Number(match![1]);
 }
 
+test("OpenAPI and API list name the delivery-judgeable purchase floor from the USD-settled endpoint constant", async () => {
+  const { PRICE_REFERENCE_MIN_DISTINCT_SETTLED_USD_30D } = await import("@/lib/price-reference/aggregate");
+  const openapi = readFileSync(join(ROOT, "docs/openapi.yaml"), "utf8");
+  const start = openapi.indexOf("  /api/v1/price-reference:");
+  const end = openapi.indexOf("  /api/v1/price-reference/bulk:");
+  assert.ok(start >= 0 && end > start, "price-reference OpenAPI block");
+  const block = openapi.slice(start, end);
+  assert.match(
+    block,
+    new RegExp(`at least ${PRICE_REFERENCE_MIN_DISTINCT_SETTLED_USD_30D} settled USD purchases.*payload_non_empty`, "is"),
+  );
+
+  const { apiDocEndpoints } = await import("@/lib/docs/api-endpoints-data");
+  const card = apiDocEndpoints().find((e) => e.path.startsWith("/api/v1/price-reference?"));
+  assert.ok(card, "price-reference API list card");
+  assert.match(
+    String(card!.note),
+    new RegExp(`at least ${PRICE_REFERENCE_MIN_DISTINCT_SETTLED_USD_30D} settled USD purchases.*payload_non_empty`, "is"),
+  );
+});
+
 test("OpenAPI and API list name the USD-settled endpoint floor from the implementation constant", async () => {
   const { PRICE_REFERENCE_MIN_DISTINCT_SETTLED_USD_30D } = await import("@/lib/price-reference/aggregate");
   const openapi = readFileSync(join(ROOT, "docs/openapi.yaml"), "utf8");

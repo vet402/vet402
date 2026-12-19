@@ -210,6 +210,16 @@ function isDelivered(status: string, httpStatusPaid: number | null, payloadNonEm
   return payloadNonEmpty === true;
 }
 
+function isDeliveryJudgeable(
+  status: string,
+  amountMicro: bigint | null,
+  payloadNonEmpty: boolean | null,
+): boolean {
+  if (amountMicro === null || amountMicro <= 0n) return false;
+  if (status !== "settled") return false;
+  return payloadNonEmpty != null;
+}
+
 export type Spec42ComputeParams = {
   input: Spec42Input;
   now: Date;
@@ -237,7 +247,7 @@ export function spec42ComputeUnsigned(params: Spec42ComputeParams): Spec42Unsign
   const tags = tagsByEndpointFromRows(params.tagRows);
 
   const windowListings = params.listings.filter((e) => listingExistedInWindow(e, since, now));
-  const active = windowListings.filter((e) => e.status === "active" || !e.status);
+  const active = windowListings.filter((e) => e.status === "active");
   const inBucket = active.filter(
     (ep) => listingInBucket(ep, input.use_bucket, tags) && networkMatches(ep.network, input.network),
   );
@@ -288,12 +298,21 @@ export function spec42ComputeUnsigned(params: Spec42ComputeParams): Spec42Unsign
       const micro = ledgerUsdcToMicro(p.amountUnits, p.network, p.asset);
       return micro !== null && micro > 0n;
     });
-    const delivered = usdSettled.filter((p) => isDelivered(p.status, p.httpStatusPaid, p.payloadNonEmpty)).length;
+    const judgeableUsd = usdSettled.filter((p) =>
+      isDeliveryJudgeable(
+        p.status,
+        ledgerUsdcToMicro(p.amountUnits, p.network, p.asset),
+        p.payloadNonEmpty,
+      ),
+    );
+    const delivered = judgeableUsd.filter((p) => isDelivered(p.status, p.httpStatusPaid, p.payloadNonEmpty)).length;
     if (usdSettled.length > 0) {
-      delivered_rate_30d = round6(delivered / usdSettled.length);
       price_usd = percentileStrings(listingMedians);
+      if (judgeableUsd.length >= 10) {
+        delivered_rate_30d = round6(delivered / judgeableUsd.length);
+      }
       const med = medianMicro(listingMedians);
-      if (med !== null && delivered_rate_30d > 0 && price_usd) {
+      if (med !== null && delivered_rate_30d != null && delivered_rate_30d > 0 && price_usd) {
         const rateMicro = BigInt(Math.round(delivered_rate_30d * 1_000_000));
         if (rateMicro > 0n) {
           effective_price_median_usd = microToUsd6(divRoundHalfUp(med * 1_000_000n, rateMicro));

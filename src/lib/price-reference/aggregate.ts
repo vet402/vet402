@@ -48,9 +48,16 @@ function isDeliveredRow(row: PurchaseRow): boolean {
   return row.payloadNonEmpty === true;
 }
 
+/** Settled USD row where delivery can be judged (payload_non_empty was recorded). */
+function isDeliveryJudgeableRow(row: PurchaseRow): boolean {
+  if (row.amountMicro === null || row.amountMicro <= 0n) return false;
+  if (!isSettled(row.status)) return false;
+  return row.payloadNonEmpty != null;
+}
+
 /**
  * 配送実績補正（spec P2-2）:
- *   delivered_rate_30d = delivered / settled（30 日・バケット内の vet402 L1 購入）
+ *   delivered_rate_30d = delivered / judgeable（判定できる settled USD のみ。payload_non_empty 未記録は除外）
  *   effective_price_median_usd = median(price) / delivered_rate（配送成功あたりの期待支払い）
  *   delivered_per_dollar = delivered_rate / median(price)
  *
@@ -60,7 +67,9 @@ export function buildBucketAggregate(body: BucketAggregateInput): Omit<PriceRefe
   const settledRows = body.purchases.filter((p) => isSettled(p.status));
 
   const usdSettledRows = settledRows.filter((p) => p.amountMicro !== null && p.amountMicro > 0n);
-  const delivered = usdSettledRows.filter(isDeliveredRow).length;
+  const judgeableUsdRows = usdSettledRows.filter(isDeliveryJudgeableRow);
+  const delivered = judgeableUsdRows.filter(isDeliveredRow).length;
+  const judgeableUsd = judgeableUsdRows.length;
   const settledUsd = usdSettledRows.length;
 
   const amountsByListing = new Map<string, bigint[]>();
@@ -93,9 +102,11 @@ export function buildBucketAggregate(body: BucketAggregateInput): Omit<PriceRefe
   let delivered_per_dollar: number | null = null;
 
   if (status === "ok" && usdSampleOk && settledUsd > 0) {
-    delivered_rate_30d = round6(delivered / settledUsd);
     price_usd = usdPercentiles(priceMicros);
-    if (price_usd && delivered_rate_30d > 0) {
+    if (judgeableUsd >= PRICE_REFERENCE_MIN_DISTINCT_SETTLED_USD_30D) {
+      delivered_rate_30d = round6(delivered / judgeableUsd);
+    }
+    if (price_usd && delivered_rate_30d != null && delivered_rate_30d > 0) {
       const signedMedian = medianMicro(priceMicros);
       if (signedMedian !== null) {
         const rateMicro = BigInt(Math.round(delivered_rate_30d * 1_000_000));

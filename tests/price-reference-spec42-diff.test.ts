@@ -347,7 +347,7 @@ test("spec42 diff: audit review cases match implementation", () => {
       assert.equal(body.status, "ok");
       assert.equal(body.listings_n, 10);
       assert.equal(body.price_usd?.median, "1.000000");
-      assert.equal(body.delivered_rate_30d, 0);
+      assert.equal(body.delivered_rate_30d, null);
       assert.equal(body.effective_price_median_usd, null);
     }
     if (scenario.id === "AUDIT_HIGH_legacy_translation_tag_out_of_window") {
