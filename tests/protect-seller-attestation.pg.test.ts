@@ -3,6 +3,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { randomBytes } from "node:crypto";
+import type { OrderOutcomeReport } from "@/lib/protect/outcome-report";
 
 const TEST_DB = process.env.TEST_DATABASE_URL;
 
@@ -14,9 +15,7 @@ if (!TEST_DB) {
     const { generateKeyPairSync, createPrivateKey, sign } = await import("node:crypto");
     const { loadProtectOutcomesForHost } = await import("@/lib/protect/outcomes-query");
     const { insertProtectOutcome } = await import("@/lib/protect/outcomes-store");
-    const outcomeReport = await import("@/lib/protect/outcome-report");
-    const { bodyForOutcomeSignature } = outcomeReport;
-    type OrderOutcomeReport = outcomeReport.OrderOutcomeReport;
+    const { bodyForOutcomeSignature } = await import("@/lib/protect/outcome-report");
     const { sql } = await import("drizzle-orm");
     const { getDb } = await import("@/lib/db/client");
 
