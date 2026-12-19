@@ -295,5 +295,5 @@ test("r_m low2: bidi hostname is not copied into find_x402_sellers query", () =>
   assert.equal(out.protect.reason_code, "seller_not_registered");
   assert.equal(out.next_action.mcp_tool, "find_x402_sellers");
   assert.deepEqual(out.next_action.mcp_args, { protect_supported: true });
-  assert.equal(out.next_action.mcp_args?.query, undefined);
+  assert.equal(Object.hasOwn(out.next_action.mcp_args ?? {}, "query"), false);
 });
