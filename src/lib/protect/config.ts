@@ -32,3 +32,8 @@ export function safePayPlanProtectEnabled(): boolean {
 export function protectLiteSessionEconomicOk(): boolean {
   return envBool("PROTECT_LITE_SESSION_ECONOMIC", true);
 }
+
+/** P2-1 declaration.v2 bridge ingest and evaluate (default off; does not affect payments). */
+export function protectDeclarationV2Enabled(): boolean {
+  return envBool("PROTECT_DECLARATION_V2_ENABLED", false);
+}
