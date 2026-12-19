@@ -3706,11 +3706,6 @@ export async function runL1Batch(
     conservativeWorstMs,
   });
   const deadline = createDeadline(purchaseBudgetMs);
-  if (purchaseBudgetMs <= 0) {
-    summary.stoppedForDeadline = true;
-    summary.notAttempted = candidates.length;
-    return summary;
-  }
 
   // 3.7 売り手依頼の 1 回きり買い直し（2026-10-30）。Base の主候補ループの前に、依頼リストだけを
   // 最大 SELLER_RETEST_MAX_PER_RUN 件（census / retest の枠とは別）。playground の 1 件指定では走らない。
