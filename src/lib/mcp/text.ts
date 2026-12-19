@@ -78,7 +78,18 @@ export const TOOL_TEXT = {
   },
   safe_pay_plan: {
     title: "Plan a safe x402 payment without handing over a key",
+    /** Origin/main tools/list description when SAFE_PAY_PLAN_PROTECT_ENABLED is off. */
     description:
+      "Required: url (absolute https, for example https://api.exa.ai/search). " +
+      "Returns the plan safePay from @vet402/sdk follows for this x402 URL, so your own wallet can sign it. vet402 holds no key and this tool does not pay. " +
+      "pay_original is true when vet402 says ALLOW for the URL. pay_to, network and asset are the terms of the last purchase where content came back, and suggested_max_usd is its price, to pass as maxUsd. " +
+      "alternatives lists listings from other sellers that delivered the same use in the last 30 days when vet402 says WARN or BLOCK. same_input_shape is true when a listing's input_shape_hash equals this listing's, and pay_automatically is true when safePay would pay it without asking. " +
+      "Any other alternative needs your own decision before a payment. steps says the order in plain words, and sdk_call is the SDK line that runs it. " +
+      "A URL that vet402 has no record of comes back with not_in_catalog set to true and pay_original false. " +
+      "It changes no data, needs no API key and has no charge. Up to 120 calls per minute per IP. " +
+      `How safePay works is at ${SITE}/docs/safe-pay.`,
+    /** tools/list only when SAFE_PAY_PLAN_PROTECT_ENABLED is on (spec P1-3). */
+    descriptionProtect:
       "Required: url (absolute https, for example https://api.exa.ai/search). " +
       "Returns the plan safePay from @vet402/sdk follows for this x402 URL, so your own wallet can sign it. vet402 holds no key and this tool does not pay. " +
       "pay_original is true when vet402 says ALLOW for the URL. pay_to, network and asset are the terms of the last purchase where content came back, and suggested_max_usd is its price, to pass as maxUsd. " +

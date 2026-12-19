@@ -21,8 +21,7 @@ export type SafePayProtectBlock = {
     | "score_blocked"
     | "session_uneconomic"
     | "below_single_min"
-    | "above_lite_max"
-    | "bridge_unavailable";
+    | "above_lite_max";
   protect_error_code: "E_SCORE_BLOCK" | "E_SESSION_UNECONOMIC" | "E_BELOW_SINGLE_MIN" | null;
   fee_payer: "seller_deducted";
   fee_estimate_basis: "single_order_exact" | "session_batch_1usd_target" | "unknown_price";
@@ -80,13 +79,23 @@ function usdNumberFromAtomicLedger(ledger: string): number | null {
   return Number.isFinite(n) && n > 0 ? n : null;
 }
 
+export type Live402AmountUsdDeps = Pick<
+  Parameters<typeof diagnoseLive>[0],
+  "fetchImpl" | "resolve" | "now" | "dbPresent" | "catalogLookup" | "timeoutMs"
+>;
+
 /** Spec 3.3(a)②: live 402 accepts[].amount / maxAmountRequired when verified price is absent. */
 export async function live402AmountUsdForPlan(
   url: string,
   method: string | undefined,
   plan: Pick<SafePayPlanOutput, "pay_to" | "network">,
+  deps?: Live402AmountUsdDeps,
 ): Promise<number | null> {
-  const live = await diagnoseLive({ url, method: method?.toUpperCase() === "POST" ? "POST" : "GET" });
+  const live = await diagnoseLive({
+    url,
+    method: method?.toUpperCase() === "POST" ? "POST" : "GET",
+    ...deps,
+  });
   if (!live.ok || live.body.http_status !== 402) return null;
   const payTo = plan.pay_to?.toLowerCase();
   const planNet = plan.network ? canonicalNetwork(plan.network) : null;
@@ -328,6 +337,22 @@ export function evaluateProtectPlan(input: ProtectPlanEvalInput): ProtectPlanEva
     };
   }
 
+  // Spec §3.3(b) has no row for recommendation null (e.g. not_in_catalog). Nearest match: S2 — treat as
+  // Protect-not-actionable and steer to standard x402 rather than abort.
+  if (input.recommendation === null) {
+    return {
+      protect: baseProtectFields({
+        available: false,
+        mode: null,
+        reason_code: "seller_not_registered",
+        protect_error_code: null,
+        ...feePart,
+      }),
+      next_action: nextFor("call_standard_x402", "seller_not_registered", false, null),
+      unavailableReason: "seller_not_registered",
+    };
+  }
+
   return {
     protect: baseProtectFields({
       available: false,
@@ -336,19 +361,20 @@ export function evaluateProtectPlan(input: ProtectPlanEvalInput): ProtectPlanEva
       protect_error_code: null,
       ...unknownFeeFields(),
     }),
-    next_action: nextFor("abort", "seller_not_registered", false, null),
+    next_action: nextFor("call_standard_x402", "seller_not_registered", false, null),
     unavailableReason: "seller_not_registered",
   };
 }
 
 /** Registry unreadable or unconfigured: do not treat as seller_not_registered (spec P1-3 §3.3). */
 export function evaluateProtectBridgeUnavailable(): ProtectPlanEval {
+  // protect.reason_code stays within §3.3(e); bridge_unavailable is only on E_PROTECT_UNAVAILABLE (§3.3(d)).
   return {
     protect: baseProtectFields({
       available: false,
       mode: null,
-      reason_code: "bridge_unavailable",
-      protect_error_code: null,
+      reason_code: "session_uneconomic",
+      protect_error_code: "E_SESSION_UNECONOMIC",
       ...unknownFeeFields(),
     }),
     next_action: nextFor("abort", "bridge_unavailable", false, null),

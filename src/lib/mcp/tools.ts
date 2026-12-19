@@ -82,6 +82,8 @@ import {
   safePayPlanInput,
   safePayPlanInputLegacy,
   safePayPlanOutput,
+  safePayPlanOutputLegacy,
+  safePayPlanOutputProtect,
   requestPaymentApprovalInput,
   requestPaymentApprovalOutput,
   getPaymentApprovalInput,
@@ -1489,9 +1491,13 @@ export function registerVet402Tools(server: McpServer, deps: McpDeps, state: Mcp
     TOOL_NAMES.safePayPlan,
     {
       title: TOOL_TEXT.safe_pay_plan.title,
-      description: TOOL_TEXT.safe_pay_plan.description,
+      description: safePayPlanProtectEnabled()
+        ? TOOL_TEXT.safe_pay_plan.descriptionProtect
+        : TOOL_TEXT.safe_pay_plan.description,
       inputSchema: safePayPlanProtectEnabled() ? safePayPlanInput : safePayPlanInputLegacy,
-      outputSchema: safePayPlanOutput,
+      outputSchema: safePayPlanProtectEnabled()
+        ? safePayPlanOutputProtect({ includeTrustProfile: agentTrustProfileToolListed() })
+        : safePayPlanOutputLegacy,
       annotations: { title: TOOL_TEXT.safe_pay_plan.title, ...ANNOTATIONS },
     },
     async (args) =>

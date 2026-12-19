@@ -3,7 +3,6 @@ import { exportDisallowedMethodHandlers } from "@/lib/api/method-not-allowed";
 import { mcpDeps } from "@/lib/mcp/deps";
 import { isHttpsAbsoluteUrl } from "@/lib/mcp/schemas";
 import { runSafePayProtectEligibility } from "@/lib/protect/safe-pay-eligibility";
-import { protectUnavailableBody } from "@/lib/protect/protect-unavailable";
 import { logServerErrorSafe } from "@/lib/util/log-safe";
 
 export const dynamic = "force-dynamic";
@@ -67,10 +66,10 @@ export async function POST(request: NextRequest) {
     );
   } catch (error) {
     logServerErrorSafe("safe-pay.protect-eligibility", error);
-    const unavailable = protectUnavailableBody("bridge_unavailable");
-    const h: Record<string, string> = { "Cache-Control": "no-store" };
-    if (unavailable.retry_after_seconds !== null) h["Retry-After"] = String(unavailable.retry_after_seconds);
-    return Response.json(unavailable, { status: 503, headers: h });
+    return Response.json(
+      { code: "E_INTERNAL", message: "Protect eligibility check failed." },
+      { status: 500, headers: { "Cache-Control": "no-store" } },
+    );
   }
 }
 

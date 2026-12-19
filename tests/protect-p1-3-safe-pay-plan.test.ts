@@ -23,8 +23,10 @@ import {
 } from "@/lib/protect/safe-pay-plan-protect";
 import { isOriginRegistered } from "@/lib/protect/registry-snapshot";
 import { safePayPlanOf, buildSafePayPlan } from "@/lib/mcp/tools";
-import { safePayPlanInputLegacy } from "@/lib/mcp/schemas";
+import { safePayPlanInputLegacy, safePayPlanOutputLegacy } from "@/lib/mcp/schemas";
+import { TOOL_TEXT } from "@/lib/mcp/text";
 import type { CheckSellerOutput } from "@/lib/mcp/schemas";
+import { parseBody } from "./mcp-route.test";
 
 const saved: Record<string, string | undefined> = {};
 
@@ -236,12 +238,21 @@ test("SAFE_PAY_PLAN_PROTECT_ENABLED off ignores invalid amount_usd like origin/m
   assert.equal(parsed.success, true);
 });
 
-test("evaluateProtectBridgeUnavailable aborts without call_standard_x402", () => {
+test("evaluateProtectBridgeUnavailable maps protect block to session_uneconomic (spec 3.3(e))", () => {
   const out = evaluateProtectBridgeUnavailable();
-  assert.equal(out.protect.reason_code, "bridge_unavailable");
+  assert.equal(out.protect.reason_code, "session_uneconomic");
+  assert.equal(out.protect.protect_error_code, "E_SESSION_UNECONOMIC");
   assert.equal(out.next_action.action_kind, "abort");
+  assert.equal(out.next_action.reason_code, "bridge_unavailable");
   assert.equal(out.next_action.protect_recommended, false);
   assert.equal(out.unavailableReason, "bridge_unavailable");
+});
+
+test("evaluateProtectPlan null recommendation aligns with S2 (seller_not_registered + call_standard_x402)", () => {
+  const out = evaluateProtectPlan({ recommendation: null, registered: true, amountUsd: 2 });
+  assert.equal(out.protect.reason_code, "seller_not_registered");
+  assert.equal(out.next_action.action_kind, "call_standard_x402");
+  assert.equal(out.unavailableReason, "seller_not_registered");
 });
 
 test("registeredFromRegistry treats unconfigured as bridgeUnavailable", () => {
@@ -263,9 +274,71 @@ test("attachSafePayProtect returns bridge_unavailable when registry cannot load"
   const out = await attachSafePayProtect(url, plan, seller, {
     registry: { ok: false, reason: "unavailable" },
   });
-  assert.equal(out.protect?.reason_code, "bridge_unavailable");
+  assert.equal(out.protect?.reason_code, "session_uneconomic");
   assert.equal(out.next_action?.action_kind, "abort");
-  assert.notEqual(out.next_action?.action_kind, "call_standard_x402");
+  assert.equal(out.next_action?.reason_code, "bridge_unavailable");
+});
+
+test("SAFE_PAY_PLAN_PROTECT_ENABLED off keeps safe_pay_plan tools/list metadata identical to origin/main", async () => {
+  setEnv("SAFE_PAY_PLAN_PROTECT_ENABLED", undefined);
+  delete process.env.DATABASE_URL;
+  const V2025 = { "mcp-protocol-version": "2025-06-18" };
+  const init = {
+    jsonrpc: "2.0",
+    id: 1,
+    method: "initialize",
+    params: { protocolVersion: "2025-06-18", capabilities: {}, clientInfo: { name: "test-client", version: "1.0.0" } },
+  };
+  const { POST } = await import("@/app/api/mcp/route");
+  const { NextRequest } = await import("next/server");
+  let ipSeq = 0;
+  const post = async (body: unknown, extraHeaders: Record<string, string> = {}) => {
+    const req = new NextRequest("http://localhost:3000/api/mcp", {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        accept: "application/json, text/event-stream",
+        "x-real-ip": `198.51.100.${++ipSeq % 250}`,
+        ...extraHeaders,
+      },
+      body: JSON.stringify(body),
+    });
+    const res = await POST(req);
+    const text = await res.text();
+    return parseBody(res.headers.get("content-type") ?? "", text);
+  };
+  await post(init, V2025);
+  const listed = await post({ jsonrpc: "2.0", id: 2, method: "tools/list", params: {} }, V2025);
+  const tool = (listed.result as {
+    tools: {
+      name: string;
+      title?: string;
+      description?: string;
+      inputSchema?: { properties?: Record<string, unknown> };
+      outputSchema?: { properties?: Record<string, unknown> };
+    }[];
+  }).tools.find((t) => t.name === "safe_pay_plan");
+  assert.ok(tool);
+  const originMainFace = {
+    title: TOOL_TEXT.safe_pay_plan.title,
+    description: TOOL_TEXT.safe_pay_plan.description,
+    inputKeys: Object.keys(safePayPlanInputLegacy.shape).sort(),
+    outputKeys: Object.keys(safePayPlanOutputLegacy.shape).sort(),
+  };
+  assert.deepEqual(
+    {
+      title: tool.title,
+      description: tool.description,
+      inputKeys: Object.keys(tool.inputSchema?.properties ?? {}).sort(),
+      outputKeys: Object.keys(tool.outputSchema?.properties ?? {}).sort(),
+    },
+    originMainFace,
+  );
+  assert.equal("amount_usd" in (tool.inputSchema?.properties ?? {}), false);
+  const outProps = Object.keys(tool.outputSchema?.properties ?? {});
+  assert.deepEqual(outProps.sort(), Object.keys(safePayPlanOutputLegacy.shape).sort());
+  assert.equal(outProps.includes("protect"), false);
+  assert.equal(outProps.includes("next_action"), false);
 });
 
 test("registry snapshot verifies Ed25519 signature and matches deliveryKey", () => {
