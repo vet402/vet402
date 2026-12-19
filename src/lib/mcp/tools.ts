@@ -776,7 +776,8 @@ export async function checkSeller(
   let funnelProtectAmountUsd: number | null | undefined = undefined;
   if (trustLayerStructuredNextActionEnabled()) {
     try {
-      funnelProtectAmountUsd = await resolveProtectPlanAmountUsd(
+      const resolveAmount = deps.resolveProtectPlanAmountUsd ?? resolveProtectPlanAmountUsd;
+      funnelProtectAmountUsd = await resolveAmount(
         resource.canonical_url,
         resource.method ?? undefined,
         {
@@ -788,7 +789,8 @@ export async function checkSeller(
       );
     } catch (error) {
       logServerErrorSafe("check_seller_protect_amount", error);
-      funnelProtectAmountUsd = null;
+      // Leave undefined so checkSellerNextFields falls back to verified_terms.amount.
+      funnelProtectAmountUsd = undefined;
     }
   }
   const checkNextFields = (fields: Parameters<typeof checkSellerNextFields>[0]) =>

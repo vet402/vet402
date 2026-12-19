@@ -129,6 +129,11 @@ test("D12 WARN unregistered alternative mcp_args is query only (row D12)", () =>
   assert.match(row("D12").alt_mcp_args, /query/);
 });
 
+test("D15 and D16 rows name the check amount throw outcomes", () => {
+  assert.match(row("D15").next_action, /above_lite_max/);
+  assert.match(row("D16").next_action, /call_sdk_protect_pay/);
+});
+
 test("D01 agent card off flags shape (row D01)", () => {
   setEnv("VET402_PROTECT_PAY_FUNNEL_ENABLED", undefined);
   setEnv("SAFE_PAY_PLAN_PROTECT_ENABLED", undefined);

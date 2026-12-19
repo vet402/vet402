@@ -29,6 +29,8 @@ export type CheckSellerDeps = {
   now?: () => Date;
   /** Protect-registered seller hosts (tests inject; production loads from the signed registry). */
   protectRegisteredHosts?: () => Promise<ReadonlySet<string>>;
+  /** Tests inject a throwing resolver. Production uses resolveProtectPlanAmountUsd. */
+  resolveProtectPlanAmountUsd?: typeof import("@/lib/protect/safe-pay-plan-protect").resolveProtectPlanAmountUsd;
 };
 
 export type CheckSellerFn = (
