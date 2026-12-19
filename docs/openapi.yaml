@@ -3851,7 +3851,22 @@ paths:
                 properties:
                   code: { type: string, enum: [E_PROTECT_UNAVAILABLE] }
                   message: { type: string }
-                  reason_code: { type: string }
+                  reason_code:
+                    type: string
+                    enum:
+                      - seller_not_registered
+                      - warn_unprotected
+                      - score_blocked
+                      - session_uneconomic
+                      - below_single_min
+                      - above_lite_max
+                      - bridge_unavailable
+                      - amount_unknown
+                      - amount_unverified
+                      - not_in_catalog
+                      - recommendation_unavailable
+                      - invalid_amount_usd
+                      - live_quote_unavailable
                   retryable: { type: boolean }
                   retry_after_seconds: { type: integer, nullable: true }
         "500":
@@ -10090,6 +10105,13 @@ components:
             - session_uneconomic
             - below_single_min
             - above_lite_max
+            - bridge_unavailable
+            - amount_unknown
+            - amount_unverified
+            - not_in_catalog
+            - recommendation_unavailable
+            - invalid_amount_usd
+            - live_quote_unavailable
         protect_error_code:
           type: string
           nullable: true
