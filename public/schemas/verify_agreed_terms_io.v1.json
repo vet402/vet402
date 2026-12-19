@@ -1,0 +1,60 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://vet402.com/schemas/verify_agreed_terms_io.v1.json",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["request", "response"],
+  "properties": {
+    "request": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["agreed_terms", "capture_amount_base", "payment_info_max_amount_base"],
+      "properties": {
+        "agreed_terms": { "$ref": "https://vet402.com/schemas/agreed_terms.v1.json" },
+        "capture_amount_base": { "type": "string", "pattern": "^[0-9]+$" },
+        "payment_info_max_amount_base": { "type": "string", "pattern": "^[0-9]+$" },
+        "payment_info_hash": { "type": "string", "pattern": "^0x[0-9a-fA-F]{64}$" },
+        "now_unix": { "type": "integer", "minimum": 0 }
+      }
+    },
+    "response": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "valid",
+        "reason_code",
+        "protect_error_code",
+        "within_price_bounds",
+        "buyer_signature_ok",
+        "seller_signature_ok",
+        "checked_at"
+      ],
+      "properties": {
+        "valid": { "type": "boolean" },
+        "reason_code": {
+          "type": "string",
+          "enum": [
+            "agreed_terms_valid",
+            "agreed_terms_expired",
+            "agreed_terms_buyer_signature_invalid",
+            "agreed_terms_seller_signature_invalid",
+            "agreed_terms_capture_exceeds_price",
+            "agreed_terms_price_exceeds_max",
+            "agreed_terms_payment_info_mismatch",
+            "agreed_terms_chain_mismatch",
+            "agreed_terms_disabled",
+            "agreed_terms_malformed"
+          ]
+        },
+        "protect_error_code": {
+          "type": ["string", "null"],
+          "pattern": "^E_[A-Z0-9_]{2,46}$"
+        },
+        "within_price_bounds": { "type": ["boolean", "null"] },
+        "buyer_signature_ok": { "type": ["boolean", "null"] },
+        "seller_signature_ok": { "type": ["boolean", "null"] },
+        "checked_at": { "type": "string", "format": "date-time" }
+      }
+    }
+  }
+}
