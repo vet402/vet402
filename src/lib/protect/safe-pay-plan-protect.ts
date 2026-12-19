@@ -21,7 +21,12 @@ export type SafePayProtectBlock = {
     | "score_blocked"
     | "session_uneconomic"
     | "below_single_min"
-    | "above_lite_max";
+    | "above_lite_max"
+    | "not_in_catalog"
+    | "recommendation_unavailable"
+    | "bridge_unavailable"
+    | "amount_unknown"
+    | "amount_unverified";
   protect_error_code: "E_SCORE_BLOCK" | "E_SESSION_UNECONOMIC" | "E_BELOW_SINGLE_MIN" | null;
   fee_payer: "seller_deducted";
   fee_estimate_basis: "single_order_exact" | "session_batch_1usd_target" | "unknown_price";
@@ -88,21 +93,33 @@ export type Live402AmountUsdDeps = Pick<
   "fetchImpl" | "resolve" | "now" | "dbPresent" | "catalogLookup" | "timeoutMs"
 >;
 
-/** Spec 3.3(a)②: live 402 accepts[].amount / maxAmountRequired when verified price is absent. */
-export async function live402AmountUsdForPlan(
+export type ProtectAmountStatus = "known" | "unknown" | "unverified";
+
+export type ProtectAmountResolution = {
+  amountUsd: number | null;
+  amountStatus: ProtectAmountStatus;
+};
+
+type Live402Scan = {
+  matchedUsd: number | null;
+  sawCandidate: boolean;
+};
+
+async function scanLive402Amount(
   url: string,
   method: string | undefined,
   plan: Pick<SafePayPlanOutput, "pay_to" | "network">,
   deps?: Live402AmountUsdDeps,
-): Promise<number | null> {
+): Promise<Live402Scan> {
   const live = await diagnoseLive({
     url,
     method: method?.toUpperCase() === "POST" ? "POST" : "GET",
     ...deps,
   });
-  if (!live.ok || live.body.http_status !== 402) return null;
+  if (!live.ok || live.body.http_status !== 402) return { matchedUsd: null, sawCandidate: false };
   const payTo = plan.pay_to?.toLowerCase();
   const planNet = plan.network ? canonicalNetwork(plan.network) : null;
+  let sawCandidate = false;
   for (const row of live.payableAccepts) {
     const pin = pinnedAssetFor(canonicalNetwork(row.network), row.asset);
     if (!pin || pin.kind !== "usdc") continue;
@@ -110,11 +127,40 @@ export async function live402AmountUsdForPlan(
     if (!ledger) continue;
     const usd = usdNumberFromAtomicLedger(ledger);
     if (usd === null) continue;
+    sawCandidate = true;
     const net = canonicalNetwork(row.network);
     const rowPayTo = row.payTo?.toLowerCase();
-    if (planNet && net === planNet && payTo && rowPayTo === payTo) return usd;
+    if (planNet && net === planNet && payTo && rowPayTo === payTo) {
+      return { matchedUsd: usd, sawCandidate: true };
+    }
   }
-  return null;
+  return { matchedUsd: null, sawCandidate };
+}
+
+/** Spec 3.3(a)②: live 402 accepts[].amount / maxAmountRequired when verified price is absent. */
+export async function live402AmountUsdForPlan(
+  url: string,
+  method: string | undefined,
+  plan: Pick<SafePayPlanOutput, "pay_to" | "network">,
+  deps?: Live402AmountUsdDeps,
+): Promise<number | null> {
+  const scan = await scanLive402Amount(url, method, plan, deps);
+  return scan.matchedUsd;
+}
+
+export async function resolveProtectPlanAmount(
+  url: string,
+  method: string | undefined,
+  plan: Pick<SafePayPlanOutput, "suggested_max_usd" | "pay_to" | "network">,
+  callerAmountUsd?: number | null,
+  deps?: Live402AmountUsdDeps,
+): Promise<ProtectAmountResolution> {
+  const direct = resolvePlanAmountUsd(plan, callerAmountUsd);
+  if (direct !== null) return { amountUsd: direct, amountStatus: "known" };
+  const scan = await scanLive402Amount(url, method, plan, deps);
+  if (scan.matchedUsd !== null) return { amountUsd: scan.matchedUsd, amountStatus: "known" };
+  if (scan.sawCandidate) return { amountUsd: null, amountStatus: "unverified" };
+  return { amountUsd: null, amountStatus: "unknown" };
 }
 
 export async function resolveProtectPlanAmountUsd(
@@ -123,16 +169,17 @@ export async function resolveProtectPlanAmountUsd(
   plan: Pick<SafePayPlanOutput, "suggested_max_usd" | "pay_to" | "network">,
   callerAmountUsd?: number | null,
 ): Promise<number | null> {
-  const direct = resolvePlanAmountUsd(plan, callerAmountUsd);
-  if (direct !== null) return direct;
-  return live402AmountUsdForPlan(url, method, plan);
+  const resolved = await resolveProtectPlanAmount(url, method, plan, callerAmountUsd);
+  return resolved.amountUsd;
 }
 
-function feeFieldsForAmount(amountUsd: number, mode: "single-order" | "session-batch"): Pick<
-  SafePayProtectBlock,
-  "fee_estimate_basis" | "fee_base_units" | "fee_estimate_usd"
-> {
-  if (mode === "session-batch" && amountUsd < SINGLE_ORDER_MIN_USD) {
+function feeFieldsForAmount(
+  amountUsd: number | null,
+  amountStatus: ProtectAmountStatus,
+  sessionBatch: boolean,
+): Pick<SafePayProtectBlock, "fee_estimate_basis" | "fee_base_units" | "fee_estimate_usd"> {
+  if (amountStatus !== "known" || amountUsd === null) return unknownFeeFields();
+  if (sessionBatch && amountUsd < SINGLE_ORDER_MIN_USD) {
     const batchBase = amountBaseFromUsd(1);
     const fee = batchFeeFor(batchBase);
     return {
@@ -180,13 +227,18 @@ export type ProtectPlanEvalInput = {
   recommendation: "ALLOW" | "WARN" | "BLOCK" | null;
   registered: boolean;
   amountUsd: number | null;
+  amountStatus?: ProtectAmountStatus;
   forceSingleOrder?: boolean;
   sessionEconomicOk?: boolean;
   /** Plan URL for next_action MCP args (amount verification). */
   planUrl?: string;
   /** When true, steer is abort-only (not in §3.3(b) six-state matrix). */
   notInCatalog?: boolean;
+  /** Registry snapshot could not be read. Distinct from registered=false. */
+  registryUnreadable?: boolean;
 };
+
+export type ProtectBridgeEvalInput = Omit<ProtectPlanEvalInput, "registered" | "registryUnreadable">;
 
 export type ProtectPlanEval = {
   protect: SafePayProtectBlock;
@@ -239,175 +291,146 @@ function findRegisteredSellerArgs(planUrl: string | undefined): Record<string, u
   return args;
 }
 
-/** Fail-closed abort when there is no §3.3(b) pay row. Matrix reason stays on eight-value enum; steer may differ. */
-function abortOutsideMatrix(
-  matrixReason: SafePayProtectBlock["reason_code"],
-  steerReason: string,
+function amountStatusOf(input: Pick<ProtectPlanEvalInput, "amountUsd" | "amountStatus">): ProtectAmountStatus {
+  if (input.amountStatus) return input.amountStatus;
+  if (input.amountUsd !== null && Number.isFinite(input.amountUsd) && input.amountUsd > 0) return "known";
+  return "unknown";
+}
+
+function closedEval(
+  reason: SafePayProtectBlock["reason_code"],
   unavailableReason: ProtectUnavailableReasonCode,
+  fees: Pick<SafePayProtectBlock, "fee_estimate_basis" | "fee_base_units" | "fee_estimate_usd">,
+  next: SafePayNextAction,
+  protect_error_code: SafePayProtectBlock["protect_error_code"] = null,
 ): ProtectPlanEval {
   return {
     protect: baseProtectFields({
       available: false,
       mode: null,
-      reason_code: matrixReason,
-      protect_error_code: null,
-      ...unknownFeeFields(),
+      reason_code: reason,
+      protect_error_code,
+      ...fees,
     }),
-    next_action: nextFor("abort", steerReason, false, null),
+    next_action: next,
     unavailableReason,
   };
 }
 
-/** Six-state matrix (spec P1-3 §3.3(b)). Pure; used by MCP and REST eligibility. */
+function warnOrAllowS6Next(
+  recommendation: "ALLOW" | "WARN",
+  allowKind: "call_standard_x402",
+  reason: string,
+): SafePayNextAction {
+  if (recommendation === "WARN") return nextFor("select_alternative", reason, false, null);
+  return nextFor(allowKind, reason, false, null);
+}
+
+/** Decision table P1-3. Pure; used by MCP and REST eligibility. */
 export function evaluateProtectPlan(input: ProtectPlanEvalInput): ProtectPlanEval {
   const sessionOk = input.sessionEconomicOk ?? protectLiteSessionEconomicOk();
+  const amountStatus = amountStatusOf(input);
+  const knownAmount = amountStatus === "known" ? input.amountUsd : null;
+  const closedFees = feeFieldsForAmount(knownAmount, amountStatus, false);
 
   if (input.recommendation === "BLOCK") {
-    return {
-      protect: baseProtectFields({
-        available: false,
-        mode: null,
-        reason_code: "score_blocked",
-        protect_error_code: "E_SCORE_BLOCK",
-        ...unknownFeeFields(),
-      }),
-      next_action: nextFor("abort", "score_blocked", false, null),
-      unavailableReason: "score_blocked",
-    };
-  }
-
-  if (input.notInCatalog) {
-    return abortOutsideMatrix("warn_unprotected", "not_in_catalog", "not_in_catalog");
-  }
-
-  if (input.recommendation === null) {
-    return abortOutsideMatrix(
-      "warn_unprotected",
-      "recommendation_unavailable",
-      "recommendation_unavailable",
+    return closedEval(
+      "score_blocked",
+      "score_blocked",
+      closedFees,
+      nextFor("abort", "score_blocked", false, null),
+      "E_SCORE_BLOCK",
     );
   }
 
-  if (input.amountUsd === null) {
-    if (input.recommendation === "WARN" && !input.registered) {
-      return {
-        protect: baseProtectFields({
-          available: false,
-          mode: null,
-          reason_code: "warn_unprotected",
-          protect_error_code: null,
-          ...unknownFeeFields(),
-        }),
-        next_action: nextFor("select_alternative", "warn_unprotected", false, null, {
-          mcp_tool: "find_x402_sellers",
-          mcp_args: findRegisteredSellerArgs(input.planUrl),
-        }),
-        unavailableReason: "warn_unprotected",
-      };
-    }
-    if (input.recommendation === "ALLOW" && !input.registered) {
-      return {
-        protect: baseProtectFields({
-          available: false,
-          mode: null,
-          reason_code: "seller_not_registered",
-          protect_error_code: null,
-          ...unknownFeeFields(),
-        }),
-        next_action: nextFor("call_standard_x402", "seller_not_registered", false, null, {
-          mcp_tool: "find_x402_sellers",
-          mcp_args: findRegisteredSellerArgs(input.planUrl),
-        }),
-        unavailableReason: "seller_not_registered",
-      };
-    }
-    return abortOutsideMatrix("session_uneconomic", "amount_unverified", "amount_unverified");
+  if (input.notInCatalog) {
+    return closedEval("not_in_catalog", "not_in_catalog", closedFees, nextFor("abort", "not_in_catalog", false, null));
   }
 
-  const feesUnknown = false;
-
-  if (input.amountUsd > LITE_PER_ORDER_MAX_USD) {
-    return {
-      protect: baseProtectFields({
-        available: false,
-        mode: null,
-        reason_code: "above_lite_max",
-        protect_error_code: null,
-        ...feeFieldsForAmount(input.amountUsd, "single-order"),
-      }),
-      next_action: nextFor("call_standard_x402", "above_lite_max", false, null),
-      unavailableReason: "above_lite_max",
-    };
+  if (input.recommendation === null) {
+    return closedEval(
+      "recommendation_unavailable",
+      "recommendation_unavailable",
+      closedFees,
+      nextFor("abort", "recommendation_unavailable", false, null),
+    );
   }
 
-  if (input.forceSingleOrder && input.amountUsd < SINGLE_ORDER_MIN_USD) {
-    const protectFields = baseProtectFields({
-      available: false,
-      mode: null,
-      reason_code: "below_single_min",
-      protect_error_code: "E_BELOW_SINGLE_MIN",
-      ...feeFieldsForAmount(input.amountUsd, "single-order"),
-    });
-    return {
-      protect: protectFields,
-      next_action: nextFor("call_standard_x402", "below_single_min", false, null),
-      unavailableReason: "below_single_min",
-    };
+  if (input.registryUnreadable) {
+    return closedEval(
+      "bridge_unavailable",
+      "bridge_unavailable",
+      closedFees,
+      nextFor("abort", "bridge_unavailable", false, null),
+    );
   }
-
-  if (!sessionOk) {
-    const feePart = feesUnknown ? unknownFeeFields() : feeFieldsForAmount(input.amountUsd!, "session-batch");
-    return {
-      protect: baseProtectFields({
-        available: false,
-        mode: null,
-        reason_code: "session_uneconomic",
-        protect_error_code: "E_SESSION_UNECONOMIC",
-        ...feePart,
-      }),
-      next_action: nextFor("call_standard_x402", "session_uneconomic", false, null),
-      unavailableReason: "session_uneconomic",
-    };
-  }
-
-  const mode: "session-batch" | "single-order" =
-    input.amountUsd < SINGLE_ORDER_MIN_USD ? "session-batch" : "single-order";
-
-  const feePart = feeFieldsForAmount(input.amountUsd, mode === "session-batch" ? "session-batch" : "single-order");
 
   if (input.recommendation === "ALLOW" && !input.registered) {
-    return {
-      protect: baseProtectFields({
-        available: false,
-        mode: null,
-        reason_code: "seller_not_registered",
-        protect_error_code: null,
-        ...feePart,
-      }),
-      next_action: nextFor("call_standard_x402", "seller_not_registered", false, null, {
+    return closedEval(
+      "seller_not_registered",
+      "seller_not_registered",
+      closedFees,
+      nextFor("call_standard_x402", "seller_not_registered", false, null, {
         mcp_tool: "find_x402_sellers",
         mcp_args: findRegisteredSellerArgs(input.planUrl),
       }),
-      unavailableReason: "seller_not_registered",
-    };
+    );
   }
 
   if (input.recommendation === "WARN" && !input.registered) {
-    return {
-      protect: baseProtectFields({
-        available: false,
-        mode: null,
-        reason_code: "warn_unprotected",
-        protect_error_code: null,
-        ...feePart,
-      }),
-      next_action: nextFor("select_alternative", "warn_unprotected", false, null, {
+    return closedEval(
+      "warn_unprotected",
+      "warn_unprotected",
+      closedFees,
+      nextFor("select_alternative", "warn_unprotected", false, null, {
         mcp_tool: "find_x402_sellers",
         mcp_args: findRegisteredSellerArgs(input.planUrl),
       }),
-      unavailableReason: "warn_unprotected",
-    };
+    );
   }
+
+  if (amountStatus === "unknown") {
+    const reason = "amount_unknown";
+    return closedEval(reason, reason, unknownFeeFields(), nextFor("abort", reason, false, null));
+  }
+
+  if (amountStatus === "unverified" || knownAmount === null) {
+    const reason = "amount_unverified";
+    return closedEval(reason, reason, unknownFeeFields(), nextFor("abort", reason, false, null));
+  }
+
+  if (knownAmount > LITE_PER_ORDER_MAX_USD) {
+    return closedEval(
+      "above_lite_max",
+      "above_lite_max",
+      closedFees,
+      warnOrAllowS6Next(input.recommendation, "call_standard_x402", "above_lite_max"),
+    );
+  }
+
+  if (input.forceSingleOrder && knownAmount < SINGLE_ORDER_MIN_USD) {
+    return closedEval(
+      "below_single_min",
+      "below_single_min",
+      closedFees,
+      warnOrAllowS6Next(input.recommendation, "call_standard_x402", "below_single_min"),
+      "E_BELOW_SINGLE_MIN",
+    );
+  }
+
+  if (!sessionOk) {
+    return closedEval(
+      "session_uneconomic",
+      "session_uneconomic",
+      closedFees,
+      warnOrAllowS6Next(input.recommendation, "call_standard_x402", "session_uneconomic"),
+      "E_SESSION_UNECONOMIC",
+    );
+  }
+
+  const mode: "session-batch" | "single-order" =
+    knownAmount < SINGLE_ORDER_MIN_USD ? "session-batch" : "single-order";
+  const feePart = feeFieldsForAmount(knownAmount, "known", mode === "session-batch");
 
   if (input.recommendation === "ALLOW" && input.registered) {
     return {
@@ -423,40 +446,32 @@ export function evaluateProtectPlan(input: ProtectPlanEvalInput): ProtectPlanEva
     };
   }
 
-  if (input.recommendation === "WARN" && input.registered) {
-    return {
-      protect: baseProtectFields({
-        available: true,
-        mode,
-        reason_code: "warn_use_escrow",
-        protect_error_code: null,
-        ...feePart,
-      }),
-      next_action: nextFor("call_sdk_protect_pay", "warn_use_escrow", true, mode),
-      unavailableReason: null,
-    };
-  }
-
-  return abortOutsideMatrix(
-    "warn_unprotected",
-    "recommendation_unavailable",
-    "recommendation_unavailable",
-  );
-}
-
-/** Registry unreadable or unconfigured: do not treat as seller_not_registered (spec P1-3 §3.3). */
-export function evaluateProtectBridgeUnavailable(): ProtectPlanEval {
   return {
     protect: baseProtectFields({
-      available: false,
-      mode: null,
-      reason_code: "seller_not_registered",
+      available: true,
+      mode,
+      reason_code: "warn_use_escrow",
       protect_error_code: null,
-      ...unknownFeeFields(),
+      ...feePart,
     }),
-    next_action: nextFor("abort", "bridge_unavailable", false, null),
-    unavailableReason: "bridge_unavailable",
+    next_action: nextFor("call_sdk_protect_pay", "warn_use_escrow", true, mode),
+    unavailableReason: null,
   };
+}
+
+/** Registry unreadable or unconfigured: do not treat as seller_not_registered (P1-3 decision table R04). */
+export function evaluateProtectBridgeUnavailable(input?: ProtectBridgeEvalInput): ProtectPlanEval {
+  return evaluateProtectPlan({
+    recommendation: input?.recommendation ?? "ALLOW",
+    registered: false,
+    registryUnreadable: true,
+    amountUsd: input?.amountUsd ?? null,
+    amountStatus: input?.amountStatus,
+    forceSingleOrder: input?.forceSingleOrder,
+    sessionEconomicOk: input?.sessionEconomicOk,
+    planUrl: input?.planUrl,
+    notInCatalog: input?.notInCatalog,
+  });
 }
 
 export function sellerOriginFromUrl(url: string, canonicalUrl: string | null): string | null {
@@ -497,16 +512,14 @@ export async function attachSafePayProtect(
   const registry = opts.registry ?? (await loadProtectRegistry());
   const origin = sellerOriginFromUrl(url, plan.canonical_url);
   const { registered, bridgeUnavailable } = registeredFromRegistry(registry, origin, plan.pay_to, plan.canonical_url);
-  if (bridgeUnavailable) {
-    const evalOut = evaluateProtectBridgeUnavailable();
-    return { ...plan, protect: evalOut.protect, next_action: evalOut.next_action };
-  }
-  const amountUsd = await resolveProtectPlanAmountUsd(url, seller.method ?? undefined, plan, opts.amount_usd);
+  const amount = await resolveProtectPlanAmount(url, seller.method ?? undefined, plan, opts.amount_usd);
 
   const evalOut = evaluateProtectPlan({
     recommendation: plan.recommendation,
     registered,
-    amountUsd,
+    registryUnreadable: bridgeUnavailable,
+    amountUsd: amount.amountUsd,
+    amountStatus: amount.amountStatus,
     forceSingleOrder: opts.force_single_order,
     notInCatalog: plan.not_in_catalog,
     planUrl: url,

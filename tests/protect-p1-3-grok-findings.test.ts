@@ -82,16 +82,18 @@ test("high1: not_in_catalog must not steer to call_standard_x402 (no §3.3(b) ro
   assert.notEqual(out.next_action.action_kind, "call_standard_x402");
   assert.equal(out.next_action.action_kind, "abort");
   assert.equal(out.next_action.reason_code, "not_in_catalog");
-  assert.equal(out.protect.reason_code, "warn_unprotected");
+  assert.equal(out.protect.reason_code, "not_in_catalog");
   assert.notEqual(out.protect.reason_code, "score_blocked");
   assert.notEqual(out.protect.reason_code, "eligible");
+  assert.notEqual(out.protect.reason_code, "warn_unprotected");
 });
 
 test("high2: bridge unavailable steer bridge_unavailable without score_blocked", () => {
   const out = evaluateProtectBridgeUnavailable();
-  assert.equal(out.protect.reason_code, "seller_not_registered");
+  assert.equal(out.protect.reason_code, "bridge_unavailable");
   assert.equal(out.protect.protect_error_code, null);
   assert.notEqual(out.protect.reason_code, "score_blocked");
+  assert.notEqual(out.protect.reason_code, "seller_not_registered");
   assert.equal(out.next_action.action_kind, "abort");
   assert.equal(out.next_action.reason_code, "bridge_unavailable");
   assert.equal(out.unavailableReason, "bridge_unavailable");
@@ -110,21 +112,22 @@ test("high3: unknown amount must not set protect.available true for ALLOW regist
   assert.notEqual(out.next_action.action_kind, "call_sdk_protect_pay");
 });
 
-test("high3: unknown amount protect.reason_code is amount_unverified not below_single_min", () => {
+test("high3: unknown amount protect.reason_code is amount_unknown not below_single_min (R07)", () => {
   const out = evaluateProtectPlan({
     recommendation: "ALLOW",
     registered: true,
     amountUsd: null,
     planUrl: "https://seller.example/v1",
   });
-  assert.equal(out.protect.reason_code, "session_uneconomic");
+  assert.equal(out.protect.reason_code, "amount_unknown");
   assert.equal(out.protect.protect_error_code, null);
   assert.equal(out.protect.fee_estimate_basis, "unknown_price");
   assert.notEqual(out.protect.reason_code, "below_single_min");
   assert.notEqual(out.protect.reason_code, "score_blocked");
+  assert.notEqual(out.protect.reason_code, "session_uneconomic");
   assert.equal(out.next_action.action_kind, "abort");
-  assert.equal(out.next_action.reason_code, "amount_unverified");
-  assert.equal(out.unavailableReason, "amount_unverified");
+  assert.equal(out.next_action.reason_code, "amount_unknown");
+  assert.equal(out.unavailableReason, "amount_unknown");
 });
 
 test("high3: WARN unregistered with null amount keeps warn_unprotected (not early below_single_min)", () => {
@@ -229,12 +232,14 @@ test("m1: SAFE_PAY_PROTECT_REASON_CODES are spec §3.3(e) matrix eight only", ()
   ]);
 });
 
-const MATRIX_PROTECT = new Set(SAFE_PAY_PROTECT_REASON_CODES);
+const MATRIX_PROTECT = new Set<string>(SAFE_PAY_PROTECT_REASON_CODES);
 
 test("m1: protect.reason_code stays on matrix enum for steer-only bridge abort", () => {
   const out = evaluateProtectBridgeUnavailable();
-  assert.ok(MATRIX_PROTECT.has(out.protect.reason_code));
+  assert.equal(out.protect.reason_code, "bridge_unavailable");
   assert.equal(out.next_action.reason_code, "bridge_unavailable");
+  assert.equal(out.protect.reason_code, out.next_action.reason_code);
+  assert.equal(MATRIX_PROTECT.has(out.protect.reason_code), false);
 });
 
 test("m2: catalog listing without verdict is not labeled not_in_catalog", () => {
@@ -248,23 +253,25 @@ test("m2: catalog listing without verdict is not labeled not_in_catalog", () => 
   assert.equal(out.next_action.action_kind, "abort");
   assert.notEqual(out.next_action.reason_code, "not_in_catalog");
   assert.equal(out.next_action.reason_code, "recommendation_unavailable");
-  assert.equal(out.protect.reason_code, "warn_unprotected");
+  assert.equal(out.protect.reason_code, "recommendation_unavailable");
   assert.notEqual(out.protect.reason_code, "score_blocked");
-  assert.ok(MATRIX_PROTECT.has(out.protect.reason_code));
+  assert.notEqual(out.protect.reason_code, "warn_unprotected");
+  assert.equal(MATRIX_PROTECT.has(out.protect.reason_code), false);
 });
 
-test("m4: amount_unverified is retryable for require-mode unavailable", () => {
+test("m4: amount_unverified is retryable for require-mode unavailable (R09)", () => {
   const out = evaluateProtectPlan({
     recommendation: "ALLOW",
     registered: true,
     amountUsd: null,
+    amountStatus: "unverified",
     planUrl: "https://seller.example/v1",
   });
   assert.equal(out.unavailableReason, "amount_unverified");
-  assert.equal(protectUnavailableRetryable("amount_unverified"), false);
+  assert.equal(protectUnavailableRetryable("amount_unverified"), true);
   const body = protectUnavailableBody("amount_unverified");
-  assert.equal(body.retryable, false);
-  assert.equal(body.retry_after_seconds, null);
+  assert.equal(body.retryable, true);
+  assert.equal(body.retry_after_seconds, 30);
 });
 
 test("low7: S3 warn_use_escrow sdk_call shape matches §3.3.4 schema", () => {

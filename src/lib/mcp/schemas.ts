@@ -313,6 +313,16 @@ export const SAFE_PAY_PROTECT_REASON_CODES = [
   "above_lite_max",
 ] as const;
 
+/** P1-3 decision table: honest abort reasons sit outside the eight-value spec enum (G6). */
+export const SAFE_PAY_PROTECT_OUTPUT_REASON_CODES = [
+  ...SAFE_PAY_PROTECT_REASON_CODES,
+  "not_in_catalog",
+  "recommendation_unavailable",
+  "bridge_unavailable",
+  "amount_unknown",
+  "amount_unverified",
+] as const;
+
 const SAFE_PAY_NEXT_ACTION_MCP_TOOLS_BASE = [
   "find_x402_sellers",
   "check_x402_seller",
@@ -359,7 +369,7 @@ export const safePayProtectBlockSchema = z
   .object({
     available: z.boolean(),
     mode: z.enum(["session-batch", "single-order"]).nullable(),
-    reason_code: z.enum(SAFE_PAY_PROTECT_REASON_CODES),
+    reason_code: z.enum(SAFE_PAY_PROTECT_OUTPUT_REASON_CODES),
     protect_error_code: z.enum(["E_SCORE_BLOCK", "E_SESSION_UNECONOMIC", "E_BELOW_SINGLE_MIN"]).nullable(),
     fee_payer: z.literal("seller_deducted"),
     fee_estimate_basis: z.enum(["single_order_exact", "session_batch_1usd_target", "unknown_price"]),

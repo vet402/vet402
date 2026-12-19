@@ -1,0 +1,474 @@
+/** Machine-readable copy of tests/fixtures/protect-p1-3-decision-table.md. Same row IDs. */
+
+export type ProtectP13DecisionRow = {
+  id: string;
+  input_summary: string;
+  available: string;
+  mode: string;
+  protect_reason_code: string;
+  protect_error_code: string;
+  retryable: string;
+  action_kind: string;
+  next_reason_code: string;
+  sdk_call: string;
+  fee_estimate_basis: string;
+  fee: string;
+  rationale: string;
+};
+
+export type ProtectP13SpecGap = {
+  id: string;
+  missing: string;
+  chosen: string;
+  reason: string;
+};
+
+export const PROTECT_P13_DECISION_TABLE: readonly ProtectP13DecisionRow[] = [
+  {
+    "id": "R01",
+    "input_summary": "本体判定 `BLOCK`。登録 有/無/台帳読めない、カタログ 内/外、金額 既知/不明/未検証、額の帯すべて、`forceSingleOrder` 両方、`sessionEconomicOk` 両方のすべて",
+    "available": "false",
+    "mode": "null",
+    "protect_reason_code": "`score_blocked`",
+    "protect_error_code": "`E_SCORE_BLOCK`",
+    "retryable": "false",
+    "action_kind": "`abort`",
+    "next_reason_code": "`score_blocked`",
+    "sdk_call": "無",
+    "fee_estimate_basis": "金額既知なら `single_order_exact`（`<0.5` でも単発の式）。不明または未検証なら `unknown_price`",
+    "fee": "既知なら `batchFeeFor`。不明または未検証なら null",
+    "rationale": "402: 「`BLOCK`（Protect 登録有無を問わない）」available false、`score_blocked`、`E_SCORE_BLOCK`、`abort`。414: `score_blocked` は再試行不可。手数料は (a)③ 361 と (c) 406〜407。`BLOCK` かつ金額既知の手数料根拠は `SPEC_GAP`。選んだ値は上記。理由は額が取れているのに `unknown_price` と書かないため"
+  },
+  {
+    "id": "R02",
+    "input_summary": "本体判定 `ALLOW`/`WARN`/`null`、カタログ 外。登録・金額・帯・旗のすべて",
+    "available": "false",
+    "mode": "null",
+    "protect_reason_code": "`not_in_catalog`",
+    "protect_error_code": "null",
+    "retryable": "false",
+    "action_kind": "`abort`",
+    "next_reason_code": "`not_in_catalog`",
+    "sdk_call": "無",
+    "fee_estimate_basis": "R01 と同じ金額規則",
+    "fee": "R01 と同じ",
+    "rationale": "`SPEC_GAP`。§3.3 にカタログ外の行が無い。(e) 443〜452 の8値にも無い。選んだ値: `not_in_catalog`、`abort`、再試行不可。理由: 未掲載を未登録や WARN や BLOCK と言わない。標準 x402 も出さない。一覧外なので (d) 414 のフェイルクローズで再試行不可"
+  },
+  {
+    "id": "R03",
+    "input_summary": "本体判定 `null`、カタログ 内。登録・金額・帯・旗のすべて",
+    "available": "false",
+    "mode": "null",
+    "protect_reason_code": "`recommendation_unavailable`",
+    "protect_error_code": "null",
+    "retryable": "true",
+    "action_kind": "`abort`",
+    "next_reason_code": "`recommendation_unavailable`",
+    "sdk_call": "無",
+    "fee_estimate_basis": "R01 と同じ金額規則",
+    "fee": "R01 と同じ",
+    "rationale": "`SPEC_GAP`。S1〜S6 は判定が `ALLOW`/`WARN`/`BLOCK` の行だけ（398〜403）。選んだ値: `recommendation_unavailable`、`abort`、`retryable=true`。理由: 判定が無いことを WARN や未登録や BLOCK と言わない。判定の欠測は一時障害になり得るので再試行可。支払い指示は出さない"
+  },
+  {
+    "id": "R04",
+    "input_summary": "本体判定 `ALLOW`/`WARN`、カタログ 内、登録 台帳読めない。金額・帯・旗のすべて",
+    "available": "false",
+    "mode": "null",
+    "protect_reason_code": "`bridge_unavailable`",
+    "protect_error_code": "null",
+    "retryable": "true",
+    "action_kind": "`abort`",
+    "next_reason_code": "`bridge_unavailable`",
+    "sdk_call": "無",
+    "fee_estimate_basis": "R01 と同じ金額規則",
+    "fee": "R01 と同じ",
+    "rationale": "(d) 413: エラー側 `reason_code` に `bridge_unavailable`。(d) 414: 一時的障害として `retryable: true`。`protect.reason_code` にこの値を載せることは (e) 443〜452 に無く `SPEC_GAP`。選んだ値: `protect.reason_code` も `bridge_unavailable`。理由: 台帳が読めないことを未登録と言わない。`session_uneconomic` や `score_blocked` にもしない。`next_action` と食い違わせない。S2 の `call_standard_x402` は出さない"
+  },
+  {
+    "id": "R05",
+    "input_summary": "本体判定 `ALLOW`、カタログ 内、登録 無。金額 既知/不明/未検証、帯・旗のすべて",
+    "available": "false",
+    "mode": "null",
+    "protect_reason_code": "`seller_not_registered`",
+    "protect_error_code": "null",
+    "retryable": "false",
+    "action_kind": "`call_standard_x402`",
+    "next_reason_code": "`seller_not_registered`",
+    "sdk_call": "無",
+    "fee_estimate_basis": "金額既知なら `single_order_exact`（`<0.5` でも単発の式。mode が null で session-batch も束ね提案も出さない）。不明または未検証は `unknown_price`",
+    "fee": "既知なら `batchFeeFor`。不明または未検証は null",
+    "rationale": "399: 「`ALLOW` + Protect 未登録」available false、`seller_not_registered`、`call_standard_x402`（Protect 登録済代替を併記）。414: 再試行不可。S2 は金額を条件にしていないので、不明・未検証・帯・旗のすべてに同じ行を使う。金額不明時の手数料は 361。手数料根拠は 68行。`<0.5` でも session-batch を出さず束ねも提案しないので `single_order_exact` と `batchFeeFor`"
+  },
+  {
+    "id": "R06",
+    "input_summary": "本体判定 `WARN`、カタログ 内、登録 無。金額・帯・旗のすべて",
+    "available": "false",
+    "mode": "null",
+    "protect_reason_code": "`warn_unprotected`",
+    "protect_error_code": "null",
+    "retryable": "false",
+    "action_kind": "`select_alternative`",
+    "next_reason_code": "`warn_unprotected`",
+    "sdk_call": "無",
+    "fee_estimate_basis": "R05 と同じ",
+    "fee": "R05 と同じ",
+    "rationale": "401: 「`WARN` + Protect 未登録」available false、`warn_unprotected`、`select_alternative`（`protect_supported: true` 優先）。414: 再試行不可。S4 も金額を条件にしていない"
+  },
+  {
+    "id": "R07",
+    "input_summary": "本体判定 `ALLOW`、カタログ 内、登録 有、金額 不明。帯は無視。旗のすべて",
+    "available": "false",
+    "mode": "null",
+    "protect_reason_code": "`amount_unknown`",
+    "protect_error_code": "null",
+    "retryable": "true",
+    "action_kind": "`abort`",
+    "next_reason_code": "`amount_unknown`",
+    "sdk_call": "無",
+    "fee_estimate_basis": "`unknown_price`",
+    "fee": "null",
+    "rationale": "361: 取得不能なら手数料 null、`fee_estimate_basis: \"unknown_price\"`。available と reason と next_action は `SPEC_GAP`。選んだ値: available false、`amount_unknown`、`abort`、`sdk_call` 無、`retryable=true`。理由: 額が無いと (a)2 の3区分（363〜365）のどれにも入らず、S1 の経済性 OK も言えない。`below_single_min` や `session_uneconomic` や `score_blocked` にしない。取得失敗は一時障害になり得る"
+  },
+  {
+    "id": "R08",
+    "input_summary": "本体判定 `WARN`、カタログ 内、登録 有、金額 不明。帯は無視。旗のすべて",
+    "available": "false",
+    "mode": "null",
+    "protect_reason_code": "`amount_unknown`",
+    "protect_error_code": "null",
+    "retryable": "true",
+    "action_kind": "`abort`",
+    "next_reason_code": "`amount_unknown`",
+    "sdk_call": "無",
+    "fee_estimate_basis": "`unknown_price`",
+    "fee": "null",
+    "rationale": "R07 と同じ。S3 も経済性 OK が条件（400）"
+  },
+  {
+    "id": "R09",
+    "input_summary": "本体判定 `ALLOW`、カタログ 内、登録 有、金額 未検証。帯は無視。旗のすべて",
+    "available": "false",
+    "mode": "null",
+    "protect_reason_code": "`amount_unverified`",
+    "protect_error_code": "null",
+    "retryable": "true",
+    "action_kind": "`abort`",
+    "next_reason_code": "`amount_unverified`",
+    "sdk_call": "無",
+    "fee_estimate_basis": "`unknown_price`",
+    "fee": "null",
+    "rationale": "`SPEC_GAP`。仕様に「未検証」は無い。(a)② 360 はライブ 402 の `maxAmountRequired` を金額源にするが、当該計画の額として使えない場合の出力は書いていない。選んだ値: R07 と同じ形で reason だけ `amount_unverified`。理由: 未検証の額で Protect も標準 x402 も勧めない。`session_uneconomic` はガス上振れ（403）であり、再試行可の意味も違う。検証の失敗は一時障害になり得るので `retryable=true`"
+  },
+  {
+    "id": "R10",
+    "input_summary": "本体判定 `WARN`、カタログ 内、登録 有、金額 未検証。帯は無視。旗のすべて",
+    "available": "false",
+    "mode": "null",
+    "protect_reason_code": "`amount_unverified`",
+    "protect_error_code": "null",
+    "retryable": "true",
+    "action_kind": "`abort`",
+    "next_reason_code": "`amount_unverified`",
+    "sdk_call": "無",
+    "fee_estimate_basis": "`unknown_price`",
+    "fee": "null",
+    "rationale": "R09 と同じ。`SPEC_GAP`。仕様に「未検証」は無い。(a)② 360 はライブ 402 の `maxAmountRequired` を金額源にするが、当該計画の額として使えない場合の出力は書いていない。選んだ値: R07 と同じ形で reason だけ `amount_unverified`。理由: 未検証の額で Protect も標準 x402 も勧めない。`session_uneconomic` はガス上振れ（403）であり、再試行可の意味も違う。検証の失敗は一時障害になり得るので `retryable=true`"
+  },
+  {
+    "id": "R11",
+    "input_summary": "本体判定 `ALLOW`、カタログ 内、登録 有、金額 既知、帯 `>5`。`forceSingleOrder` 両方、`sessionEconomicOk` 両方",
+    "available": "false",
+    "mode": "null",
+    "protect_reason_code": "`above_lite_max`",
+    "protect_error_code": "null",
+    "retryable": "false",
+    "action_kind": "`call_standard_x402`",
+    "next_reason_code": "`above_lite_max`",
+    "sdk_call": "無",
+    "fee_estimate_basis": "`single_order_exact`",
+    "fee": "`batchFeeFor`",
+    "rationale": "365: 「`amount_usd > 5.00`」は S6 `above_lite_max`（available false）。403: S6、`protect_error_code` は `above_lite_max` だけ `null`。414: 再試行不可。403 の次手は「session-batch 束ね提案または `call_standard_x402`」。束ね予算の上限は (e) 467 で `\"5.000000\"` なので、`>5` では束ねられない。選んだ次手は `call_standard_x402`。`WARN` ではないので S4 にはしない。lite 上限とガス上振れが同時のときは上限を先にする。理由は上限超過が決定的で、再試行しても額が変わらないため。この優先は `SPEC_GAP`"
+  },
+  {
+    "id": "R12",
+    "input_summary": "本体判定 `WARN`、カタログ 内、登録 有、金額 既知、帯 `>5`。旗のすべて",
+    "available": "false",
+    "mode": "null",
+    "protect_reason_code": "`above_lite_max`",
+    "protect_error_code": "null",
+    "retryable": "false",
+    "action_kind": "`select_alternative`",
+    "next_reason_code": "`above_lite_max`",
+    "sdk_call": "無",
+    "fee_estimate_basis": "`single_order_exact`",
+    "fee": "`batchFeeFor`",
+    "rationale": "365 と 403 は R11 と同じ。S6 の次手に `select_alternative` は無く `SPEC_GAP`。選んだ値: `select_alternative`。理由: `WARN` を標準 x402 へ送ると S4 の「代替を選べ」と食い違う。支払い指示は出さない"
+  },
+  {
+    "id": "R13",
+    "input_summary": "本体判定 `ALLOW`、カタログ 内、登録 有、金額 既知、帯 `<0.5`、`forceSingleOrder=true`。`sessionEconomicOk` 両方",
+    "available": "false",
+    "mode": "null",
+    "protect_reason_code": "`below_single_min`",
+    "protect_error_code": "`E_BELOW_SINGLE_MIN`",
+    "retryable": "false",
+    "action_kind": "`call_standard_x402`",
+    "next_reason_code": "`below_single_min`",
+    "sdk_call": "無",
+    "fee_estimate_basis": "`single_order_exact`",
+    "fee": "`batchFeeFor`",
+    "rationale": "364: 「単発強制時のみ S6 `below_single_min`」。403: `E_BELOW_SINGLE_MIN`。414: 再試行不可。次手は 403 の二択のうち、単発強制なので束ね提案を出さない。`available=false` なので `sdk_call` は出さない。手数料根拠は `SPEC_GAP`（上記「手数料の書き方」）。`sessionEconomicOk=false` が同時でも `below_single_min` を先にする。理由は呼び手が単発を強制しており、束ねの経済性より先に単発下限が効くため。この優先は `SPEC_GAP`"
+  },
+  {
+    "id": "R14",
+    "input_summary": "本体判定 `WARN`、カタログ 内、登録 有、金額 既知、帯 `<0.5`、`forceSingleOrder=true`。`sessionEconomicOk` 両方",
+    "available": "false",
+    "mode": "null",
+    "protect_reason_code": "`below_single_min`",
+    "protect_error_code": "`E_BELOW_SINGLE_MIN`",
+    "retryable": "false",
+    "action_kind": "`select_alternative`",
+    "next_reason_code": "`below_single_min`",
+    "sdk_call": "無",
+    "fee_estimate_basis": "`single_order_exact`",
+    "fee": "`batchFeeFor`",
+    "rationale": "R13 と同じ S6。次手だけ `WARN` なので `select_alternative`。`SPEC_GAP` の理由は R12 と同じ"
+  },
+  {
+    "id": "R15",
+    "input_summary": "本体判定 `ALLOW`、カタログ 内、登録 有、金額 既知、帯 `<0.5`、`forceSingleOrder=false`、`sessionEconomicOk=false`",
+    "available": "false",
+    "mode": "null",
+    "protect_reason_code": "`session_uneconomic`",
+    "protect_error_code": "`E_SESSION_UNECONOMIC`",
+    "retryable": "true",
+    "action_kind": "`call_standard_x402`",
+    "next_reason_code": "`session_uneconomic`",
+    "sdk_call": "無",
+    "fee_estimate_basis": "`single_order_exact`",
+    "fee": "`batchFeeFor`",
+    "rationale": "403: 「ガス上振れ」は S6 `session_uneconomic`、`E_SESSION_UNECONOMIC`。414: 再試行可。入力名 `sessionEconomicOk` は仕様に無く `SPEC_GAP`。次手は 403 の `call_standard_x402`。再試行可なので、呼び手は後で Protect をやり直せる。手数料根拠は 68行。mode が null で session-batch も束ね提案も出さないので、`<0.5` でも `single_order_exact` と `batchFeeFor`"
+  },
+  {
+    "id": "R16",
+    "input_summary": "本体判定 `WARN`、カタログ 内、登録 有、金額 既知、帯 `<0.5`、`forceSingleOrder=false`、`sessionEconomicOk=false`",
+    "available": "false",
+    "mode": "null",
+    "protect_reason_code": "`session_uneconomic`",
+    "protect_error_code": "`E_SESSION_UNECONOMIC`",
+    "retryable": "true",
+    "action_kind": "`select_alternative`",
+    "next_reason_code": "`session_uneconomic`",
+    "sdk_call": "無",
+    "fee_estimate_basis": "`single_order_exact`",
+    "fee": "`batchFeeFor`",
+    "rationale": "R15 と同じ S6。次手は `WARN` なので `select_alternative`。`SPEC_GAP`。手数料根拠は 68行。mode が null で session-batch も束ね提案も出さないので、`<0.5` でも `single_order_exact` と `batchFeeFor`"
+  },
+  {
+    "id": "R17",
+    "input_summary": "本体判定 `ALLOW`、カタログ 内、登録 有、金額 既知、帯 `0.5〜5`、`sessionEconomicOk=false`。`forceSingleOrder` 両方",
+    "available": "false",
+    "mode": "null",
+    "protect_reason_code": "`session_uneconomic`",
+    "protect_error_code": "`E_SESSION_UNECONOMIC`",
+    "retryable": "true",
+    "action_kind": "`call_standard_x402`",
+    "next_reason_code": "`session_uneconomic`",
+    "sdk_call": "無",
+    "fee_estimate_basis": "`single_order_exact`",
+    "fee": "`batchFeeFor`",
+    "rationale": "403 と 414 は R15 と同じ。`0.5〜5` の mode は single-order（363）だが、S6 は mode を限定していない。`sessionEconomicOk=false` をこの帯にも当てることは `SPEC_GAP`。選んだ理由: ガス上振れは単発でも Protect の経済性を崩し得る"
+  },
+  {
+    "id": "R18",
+    "input_summary": "本体判定 `WARN`、カタログ 内、登録 有、金額 既知、帯 `0.5〜5`、`sessionEconomicOk=false`。`forceSingleOrder` 両方",
+    "available": "false",
+    "mode": "null",
+    "protect_reason_code": "`session_uneconomic`",
+    "protect_error_code": "`E_SESSION_UNECONOMIC`",
+    "retryable": "true",
+    "action_kind": "`select_alternative`",
+    "next_reason_code": "`session_uneconomic`",
+    "sdk_call": "無",
+    "fee_estimate_basis": "`single_order_exact`",
+    "fee": "`batchFeeFor`",
+    "rationale": "R17 と同じ。次手は `WARN` なので `select_alternative`。`SPEC_GAP`"
+  },
+  {
+    "id": "R19",
+    "input_summary": "本体判定 `ALLOW`、カタログ 内、登録 有、金額 既知、帯 `<0.5`、`forceSingleOrder=false`、`sessionEconomicOk=true`",
+    "available": "true",
+    "mode": "`session-batch`",
+    "protect_reason_code": "`eligible`",
+    "protect_error_code": "null",
+    "retryable": "n/a",
+    "action_kind": "`call_sdk_protect_pay`",
+    "next_reason_code": "`eligible`",
+    "sdk_call": "有（mode `session-batch`）",
+    "fee_estimate_basis": "`session_batch_1usd_target`",
+    "fee": "`\"0.010000\"`",
+    "rationale": "364: `0 < amount_usd < 0.50` は `mode: \"session-batch\"`、`fee_estimate_basis: \"session_batch_1usd_target\"`、手数料 `\"0.010000\"`。398: S1 available true、`eligible`、`call_sdk_protect_pay`。mode が `\"single-order\"` / `\"session-batch\"` の両方を許す（398）ので、帯で 364 を使う"
+  },
+  {
+    "id": "R20",
+    "input_summary": "本体判定 `WARN`、カタログ 内、登録 有、金額 既知、帯 `<0.5`、`forceSingleOrder=false`、`sessionEconomicOk=true`",
+    "available": "true",
+    "mode": "`session-batch`",
+    "protect_reason_code": "`warn_use_escrow`",
+    "protect_error_code": "null",
+    "retryable": "n/a",
+    "action_kind": "`call_sdk_protect_pay`",
+    "next_reason_code": "`warn_use_escrow`",
+    "sdk_call": "有（mode `session-batch`）",
+    "fee_estimate_basis": "`session_batch_1usd_target`",
+    "fee": "`\"0.010000\"`",
+    "rationale": "364 は R19 と同じ。400: S3 available true、`warn_use_escrow`、`call_sdk_protect_pay`（天井 `FR-P-08` 適用明記）"
+  },
+  {
+    "id": "R21",
+    "input_summary": "本体判定 `ALLOW`、カタログ 内、登録 有、金額 既知、帯 `0.5〜5`、`sessionEconomicOk=true`。`forceSingleOrder` 両方",
+    "available": "true",
+    "mode": "`single-order`",
+    "protect_reason_code": "`eligible`",
+    "protect_error_code": "null",
+    "retryable": "n/a",
+    "action_kind": "`call_sdk_protect_pay`",
+    "next_reason_code": "`eligible`",
+    "sdk_call": "有（mode `single-order`）",
+    "fee_estimate_basis": "`single_order_exact`",
+    "fee": "`batchFeeFor`",
+    "rationale": "363: `0.50 <= amount_usd <= 5.00` は `mode: \"single-order\"`、`fee_estimate_basis: \"single_order_exact\"`、`batchFeeFor`。398: S1。`forceSingleOrder=true` でもこの帯はもともと単発なので出力は同じ"
+  },
+  {
+    "id": "R22",
+    "input_summary": "本体判定 `WARN`、カタログ 内、登録 有、金額 既知、帯 `0.5〜5`、`sessionEconomicOk=true`。`forceSingleOrder` 両方",
+    "available": "true",
+    "mode": "`single-order`",
+    "protect_reason_code": "`warn_use_escrow`",
+    "protect_error_code": "null",
+    "retryable": "n/a",
+    "action_kind": "`call_sdk_protect_pay`",
+    "next_reason_code": "`warn_use_escrow`",
+    "sdk_call": "有（mode `single-order`）",
+    "fee_estimate_basis": "`single_order_exact`",
+    "fee": "`batchFeeFor`",
+    "rationale": "363 は R21 と同じ。400: S3"
+  }
+];
+
+export const PROTECT_P13_SPEC_GAPS: readonly ProtectP13SpecGap[] = [
+  {
+    "id": "G1",
+    "missing": "カタログ外の行と `protect.reason_code`",
+    "chosen": "R02。`not_in_catalog`、`abort`、再試行不可",
+    "reason": "未掲載を S2/S4/S5 の既存コードにすると、未登録・WARN・BLOCK のどれかを偽る"
+  },
+  {
+    "id": "G2",
+    "missing": "本体判定 `null` の行",
+    "chosen": "R03。`recommendation_unavailable`、`abort`、`retryable=true`",
+    "reason": "判定欠測を WARN や未登録や BLOCK と言わない。一時障害になり得る"
+  },
+  {
+    "id": "G3",
+    "missing": "台帳読めないときの `protect.reason_code`",
+    "chosen": "R04。`bridge_unavailable`、`abort`、`retryable=true`",
+    "reason": "(d) はエラー側だけこの値を持つ。(e) の8値に無い。未登録ともガス不経済とも BLOCK とも言わない"
+  },
+  {
+    "id": "G4",
+    "missing": "金額不明のときの available / reason / next_action",
+    "chosen": "R07/R08。`amount_unknown`、`abort`、手数料は仕様どおり `unknown_price`",
+    "reason": "(a)③ は手数料欄だけ。S1/S3 の経済性 OK を金額無しで立てない"
+  },
+  {
+    "id": "G5",
+    "missing": "金額未検証",
+    "chosen": "R09/R10。`amount_unverified`、`abort`、`unknown_price`、`retryable=true`",
+    "reason": "仕様に語が無い。未検証額で払わせない。`session_uneconomic` にしない"
+  },
+  {
+    "id": "G6",
+    "missing": "(e) の8値と、(d) の7値と、正直な reason の衝突",
+    "chosen": "G1〜G5 の reason は8値の外に出す",
+    "reason": "8値に押し込むと、r1〜r5 と同じ偽コードが再発する。スキーマ拡張は別判断"
+  },
+  {
+    "id": "G7",
+    "missing": "`available=false` かつ金額既知の手数料",
+    "chosen": "既知なら計算する。不明・未検証だけ `unknown_price`",
+    "reason": "(a)③ は取得不能のときだけ `unknown_price`"
+  },
+  {
+    "id": "G8",
+    "missing": "`BLOCK` かつ金額既知の手数料根拠",
+    "chosen": "`single_order_exact` と `batchFeeFor`",
+    "reason": "額が取れている"
+  },
+  {
+    "id": "G9",
+    "missing": "`<0.5` かつ単発強制の手数料根拠",
+    "chosen": "`single_order_exact`",
+    "reason": "呼び手が単発を強制している"
+  },
+  {
+    "id": "G10",
+    "missing": "S6 の次手が二択で、`WARN` の次手が無い",
+    "chosen": "`ALLOW` は `call_standard_x402`。`WARN` は `select_alternative`。`>5` では束ねない",
+    "reason": "支払い指示を1つにする。`WARN` を標準 x402 に送らない"
+  },
+  {
+    "id": "G11",
+    "missing": "`forceSingleOrder` かつ `<0.5` かつ `available=false` の次手",
+    "chosen": "`sdk_call` 無。`ALLOW` は標準 x402、`WARN` は代替選択",
+    "reason": "仕様は S6 とだけ書く。`available=false` で `protect_pay` を出さない"
+  },
+  {
+    "id": "G12",
+    "missing": "`sessionEconomicOk` という入力名",
+    "chosen": "false を S6 のガス上振れとして扱う",
+    "reason": "S6 403 の「ガス上振れ」に対応する入力名が仕様に無い"
+  },
+  {
+    "id": "G13",
+    "missing": "`0.5〜5` の single-order にガス上振れを当てるか",
+    "chosen": "当てる（R17/R18）",
+    "reason": "S6 は mode を限定していない"
+  },
+  {
+    "id": "G14",
+    "missing": "S6 の複数条件が同時のときの優先",
+    "chosen": "`>5` を先、次に単発下限、次にガス上振れ",
+    "reason": "決定的な拒否を、再試行可の経済性より先にする"
+  },
+  {
+    "id": "G15",
+    "missing": "金額不明・未検証・判定欠測の `retryable`",
+    "chosen": "true",
+    "reason": "(d) の一覧外は false だが、この表の規則は一時障害を再試行可にする。取得・判定・検証の失敗は一時になり得る"
+  },
+  {
+    "id": "G16",
+    "missing": "`next_action.reason_code` の値",
+    "chosen": "常に `protect.reason_code` と同じ",
+    "reason": "§3.3(b) は next_action の kind だけを書き、reason の一致は書いていない。この表の規則で揃える"
+  },
+  {
+    "id": "G17",
+    "missing": "カタログ内判定 `null` とカタログ外の区別",
+    "chosen": "R03 と R02 で reason を分ける",
+    "reason": "掲載済みなのに `not_in_catalog` と言わない"
+  },
+  {
+    "id": "G18",
+    "missing": "登録無かつ金額不明の S2/S4",
+    "chosen": "仕様どおり S2/S4 のまま。標準 x402 または代替選択",
+    "reason": "S2/S4 は金額を条件にしていない。登録有の金額不明（R07〜R10）とは分ける"
+  },
+  {
+    "id": "G19",
+    "missing": "登録無かつ金額既知で S2/S4 と S6 が同時に真になる優先",
+    "chosen": "評価順 5/6 で S2/S4 を先にする（R05/R06）。S6 には入れない",
+    "reason": "S2/S4 は金額を条件にしていない。未登録の `$6`（`above_lite_max`）や、未登録で単発強制の `$0.20`（`below_single_min`）を S6 にすると、未登録を上限超過や単発下限と言い換える。仕様はこの同時成立の優先を書いていない"
+  }
+];

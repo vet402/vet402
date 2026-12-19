@@ -28,13 +28,23 @@ const REASONS = [
   "score_blocked",
   "below_single_min",
   "above_lite_max",
+  "amount_unknown",
+  "amount_unverified",
+  "recommendation_unavailable",
+  "not_in_catalog",
 ] as const;
 
 for (const reason of REASONS) {
   test(`protectUnavailableBody(${reason})`, () => {
     const b = protectUnavailableBody(reason);
     assert.equal(b.reason_code, reason);
-    if (reason === "session_uneconomic" || reason === "bridge_unavailable") {
+    if (
+      reason === "session_uneconomic" ||
+      reason === "bridge_unavailable" ||
+      reason === "amount_unknown" ||
+      reason === "amount_unverified" ||
+      reason === "recommendation_unavailable"
+    ) {
       assert.equal(b.retryable, true);
       assert.equal(b.retry_after_seconds, 30);
     } else {

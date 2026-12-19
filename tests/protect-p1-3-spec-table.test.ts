@@ -26,7 +26,7 @@ type SpecRow = {
   input: ProtectPlanEvalInput | "bridge";
   verdict: "ALLOW" | "WARN" | "BLOCK" | null;
   available: boolean;
-  reason_code: (typeof SPEC_PROTECT_REASON_CODES)[number];
+  reason_code: string;
   next_reason_code: string;
   protect_error_code: "E_SCORE_BLOCK" | "E_SESSION_UNECONOMIC" | "E_BELOW_SINGLE_MIN" | null;
   retryable: boolean | null;
@@ -214,9 +214,9 @@ const SPEC_TABLE: SpecRow[] = [
     action_kind: "abort",
     payment_kind: null,
     mode: null,
-    fee_estimate_basis: "unknown_price",
+    fee_estimate_basis: "single_order_exact",
     unavailableReason: "score_blocked",
-    spec_ref: "spec_v2.2.md L402 §3.3(b) S5",
+    spec_ref: "spec_v2.2.md L402 §3.3(b) S5; decision table R01 known amount uses single_order_exact",
   },
   {
     id: "S5 BLOCK wins over catalog-out and unknown amount",
@@ -265,12 +265,12 @@ const SPEC_TABLE: SpecRow[] = [
     next_reason_code: "above_lite_max",
     protect_error_code: null,
     retryable: false,
-    action_kind: "call_standard_x402",
-    payment_kind: "call_standard_x402",
+    action_kind: "select_alternative",
+    payment_kind: null,
     mode: null,
     fee_estimate_basis: "single_order_exact",
     unavailableReason: "above_lite_max",
-    spec_ref: "spec_v2.2.md L365 §3.3(a); L403 §3.3(b) S6",
+    spec_ref: "spec_v2.2.md L365 §3.3(a); L403 §3.3(b) S6; decision table R12 WARN uses select_alternative",
   },
   {
     id: "S6 ALLOW registered 0.20 force single standard x402 only",
@@ -305,16 +305,16 @@ const SPEC_TABLE: SpecRow[] = [
     },
     verdict: "ALLOW",
     available: false,
-    reason_code: "below_single_min",
-    next_reason_code: "below_single_min",
-    protect_error_code: "E_BELOW_SINGLE_MIN",
+    reason_code: "seller_not_registered",
+    next_reason_code: "seller_not_registered",
+    protect_error_code: null,
     retryable: false,
     action_kind: "call_standard_x402",
     payment_kind: "call_standard_x402",
     mode: null,
     fee_estimate_basis: "single_order_exact",
-    unavailableReason: "below_single_min",
-    spec_ref: "spec_v2.2.md L403 §3.3(b) S6 below_single_min",
+    unavailableReason: "seller_not_registered",
+    spec_ref: "spec_v2.2.md L399 §3.3(b) S2; decision table R05/G19: unregistered ALLOW stays S2 even when force-single below min",
   },
   {
     id: "S6 ALLOW registered session uneconomic",
@@ -343,87 +343,87 @@ const SPEC_TABLE: SpecRow[] = [
     input: { recommendation: null, registered: true, amountUsd: 2, notInCatalog: true, planUrl: PLAN_URL },
     verdict: null,
     available: false,
-    reason_code: "warn_unprotected",
+    reason_code: "not_in_catalog",
     next_reason_code: "not_in_catalog",
     protect_error_code: null,
     retryable: false,
     action_kind: "abort",
     payment_kind: null,
     mode: null,
-    fee_estimate_basis: "unknown_price",
+    fee_estimate_basis: "single_order_exact",
     unavailableReason: "not_in_catalog",
-    spec_ref: "spec_v2.2.md L414 §3.3(d) fail-closed steer (no §3.3(b) row)",
+    spec_ref: "spec_v2.2.md L414 §3.3(d) fail-closed steer (no §3.3(b) row); decision table R02",
   },
   {
     id: "FC catalog-out ALLOW registered must not be eligible",
     input: { recommendation: "ALLOW", registered: true, amountUsd: 2, notInCatalog: true, planUrl: PLAN_URL },
     verdict: "ALLOW",
     available: false,
-    reason_code: "warn_unprotected",
+    reason_code: "not_in_catalog",
     next_reason_code: "not_in_catalog",
     protect_error_code: null,
     retryable: false,
     action_kind: "abort",
     payment_kind: null,
     mode: null,
-    fee_estimate_basis: "unknown_price",
+    fee_estimate_basis: "single_order_exact",
     unavailableReason: "not_in_catalog",
-    spec_ref: "spec_v2.2.md L414 §3.3(d) fail-closed (catalog-out, not S1)",
+    spec_ref: "spec_v2.2.md L414 §3.3(d) fail-closed (catalog-out, not S1); decision table R02",
   },
   {
     id: "FC in-catalog recommendation null abort",
     input: { recommendation: null, registered: true, amountUsd: 2, notInCatalog: false, planUrl: PLAN_URL },
     verdict: null,
     available: false,
-    reason_code: "warn_unprotected",
+    reason_code: "recommendation_unavailable",
     next_reason_code: "recommendation_unavailable",
     protect_error_code: null,
-    retryable: false,
+    retryable: true,
     action_kind: "abort",
     payment_kind: null,
     mode: null,
-    fee_estimate_basis: "unknown_price",
+    fee_estimate_basis: "single_order_exact",
     unavailableReason: "recommendation_unavailable",
-    spec_ref: "spec_v2.2.md L414 §3.3(d) fail-closed (no matrix steer)",
+    spec_ref: "spec_v2.2.md L414 §3.3(d) fail-closed (no matrix steer); decision table R03",
   },
   {
     id: "FC unknown amount ALLOW registered abort",
     input: { recommendation: "ALLOW", registered: true, amountUsd: null, planUrl: PLAN_URL },
     verdict: "ALLOW",
     available: false,
-    reason_code: "session_uneconomic",
-    next_reason_code: "amount_unverified",
+    reason_code: "amount_unknown",
+    next_reason_code: "amount_unknown",
     protect_error_code: null,
-    retryable: false,
+    retryable: true,
     action_kind: "abort",
     payment_kind: null,
     mode: null,
     fee_estimate_basis: "unknown_price",
-    unavailableReason: "amount_unverified",
-    spec_ref: "spec_v2.2.md L361–362 §3.3(a)③ unknown_price; L414 §3.3(d) fail-closed",
+    unavailableReason: "amount_unknown",
+    spec_ref: "spec_v2.2.md L361–362 §3.3(a)③ unknown_price; decision table R07",
   },
   {
     id: "FC unknown amount WARN registered abort",
     input: { recommendation: "WARN", registered: true, amountUsd: null, planUrl: PLAN_URL },
     verdict: "WARN",
     available: false,
-    reason_code: "session_uneconomic",
-    next_reason_code: "amount_unverified",
+    reason_code: "amount_unknown",
+    next_reason_code: "amount_unknown",
     protect_error_code: null,
-    retryable: false,
+    retryable: true,
     action_kind: "abort",
     payment_kind: null,
     mode: null,
     fee_estimate_basis: "unknown_price",
-    unavailableReason: "amount_unverified",
-    spec_ref: "spec_v2.2.md L361–362 §3.3(a)③; L414 §3.3(d)",
+    unavailableReason: "amount_unknown",
+    spec_ref: "spec_v2.2.md L361–362 §3.3(a)③; decision table R08",
   },
   {
     id: "FC registry bridge unavailable abort retryable",
     input: "bridge",
     verdict: null,
     available: false,
-    reason_code: "seller_not_registered",
+    reason_code: "bridge_unavailable",
     next_reason_code: "bridge_unavailable",
     protect_error_code: null,
     retryable: true,
@@ -432,7 +432,7 @@ const SPEC_TABLE: SpecRow[] = [
     mode: null,
     fee_estimate_basis: "unknown_price",
     unavailableReason: "bridge_unavailable",
-    spec_ref: "spec_v2.2.md L413–414 §3.3(d) bridge_unavailable retryable",
+    spec_ref: "spec_v2.2.md L413–414 §3.3(d) bridge_unavailable retryable; decision table R04",
   },
 ];
 
@@ -455,7 +455,9 @@ test("SPEC_TABLE rows cite spec_v2.2 §3.3", () => {
 });
 
 test("unknown E_PROTECT_UNAVAILABLE reason is not retryable", () => {
-  assert.equal(protectUnavailableRetryable("amount_unverified"), false);
+  assert.equal(protectUnavailableRetryable("amount_unverified"), true);
+  assert.equal(protectUnavailableRetryable("amount_unknown"), true);
+  assert.equal(protectUnavailableRetryable("recommendation_unavailable"), true);
   assert.equal(protectUnavailableRetryable("not_in_catalog"), false);
   assert.equal(protectUnavailableRetryable("unknown_reason"), false);
   assert.equal(protectUnavailableBody("session_uneconomic").retryable, true);
@@ -471,9 +473,17 @@ for (const row of SPEC_TABLE) {
     }
     assert.equal(out.protect.available, row.available, row.id);
     assert.equal(out.protect.reason_code, row.reason_code, row.id);
+    assert.equal(out.protect.reason_code, out.next_action.reason_code, `${row.id} decision table G16`);
     assert.ok(
-      (SPEC_PROTECT_REASON_CODES as readonly string[]).includes(out.protect.reason_code),
-      `${row.id} protect.reason_code must be one of the eight spec values`,
+      [
+        ...SPEC_PROTECT_REASON_CODES,
+        "not_in_catalog",
+        "recommendation_unavailable",
+        "bridge_unavailable",
+        "amount_unknown",
+        "amount_unverified",
+      ].includes(out.protect.reason_code),
+      `${row.id} protect.reason_code must be a decision-table value (G6)`,
     );
     assert.equal(out.protect.protect_error_code, row.protect_error_code, row.id);
     assert.equal(out.protect.mode, row.mode, row.id);
@@ -511,11 +521,9 @@ for (const row of SPEC_TABLE) {
     } else {
       assert.equal(typeof row.retryable, "boolean");
       assert.equal(protectUnavailableRetryable(out.unavailableReason ?? ""), row.retryable);
-      if (out.unavailableReason === "bridge_unavailable" || out.unavailableReason === "session_uneconomic") {
-        const body = protectUnavailableBody(out.unavailableReason);
+      if (out.unavailableReason) {
+        const body = protectUnavailableBody(out.unavailableReason as Parameters<typeof protectUnavailableBody>[0]);
         assert.equal(body.retryable, row.retryable);
-      } else if (out.unavailableReason) {
-        assert.equal(protectUnavailableRetryable(out.unavailableReason), false);
       }
       assert.notEqual(out.protect.reason_code, "eligible");
       assert.notEqual(out.protect.reason_code, "warn_use_escrow");

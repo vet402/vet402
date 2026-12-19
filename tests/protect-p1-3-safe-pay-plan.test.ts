@@ -167,7 +167,7 @@ const STATES = [
     name: "unknown price ALLOW registered",
     in: { recommendation: "ALLOW" as const, registered: true, amountUsd: null, planUrl: "https://seller.example/v1" },
     available: false,
-    reason: "session_uneconomic",
+    reason: "amount_unknown",
     action: "abort",
     mode: null,
   },
@@ -175,7 +175,7 @@ const STATES = [
     name: "unknown price WARN registered",
     in: { recommendation: "WARN" as const, registered: true, amountUsd: null, planUrl: "https://seller.example/v1" },
     available: false,
-    reason: "session_uneconomic",
+    reason: "amount_unknown",
     action: "abort",
     mode: null,
   },
@@ -210,7 +210,7 @@ test("E_PROTECT_UNAVAILABLE retryable flags match spec", () => {
   assert.equal(retryable.retryable, true);
   assert.equal(retryable.retry_after_seconds, 30);
   assert.equal(protectUnavailableBody("bridge_unavailable").retryable, true);
-  assert.equal(protectUnavailableRetryable("amount_unverified"), false);
+  assert.equal(protectUnavailableRetryable("amount_unverified"), true);
   assert.equal(protectUnavailableBody("warn_unprotected").retryable, false);
   assert.equal(protectUnavailableBody("seller_not_registered").retry_after_seconds, null);
   assert.equal(protectUnavailableRetryable("unknown_reason"), false);
@@ -241,9 +241,10 @@ test("SAFE_PAY_PLAN_PROTECT_ENABLED off ignores invalid amount_usd like origin/m
 
 test("evaluateProtectBridgeUnavailable maps protect to matrix code and steers bridge_unavailable", () => {
   const out = evaluateProtectBridgeUnavailable();
-  assert.equal(out.protect.reason_code, "seller_not_registered");
+  assert.equal(out.protect.reason_code, "bridge_unavailable");
   assert.equal(out.protect.protect_error_code, null);
   assert.notEqual(out.protect.reason_code, "score_blocked");
+  assert.notEqual(out.protect.reason_code, "seller_not_registered");
   assert.equal(out.next_action.action_kind, "abort");
   assert.equal(out.next_action.reason_code, "bridge_unavailable");
   assert.equal(out.next_action.protect_recommended, false);
@@ -254,9 +255,10 @@ test("evaluateProtectPlan null recommendation aborts (no §3.3(b) row)", () => {
   const out = evaluateProtectPlan({ recommendation: null, registered: true, amountUsd: 2, notInCatalog: true });
   assert.equal(out.next_action.action_kind, "abort");
   assert.equal(out.protect.available, false);
-  assert.equal(out.protect.reason_code, "warn_unprotected");
+  assert.equal(out.protect.reason_code, "not_in_catalog");
   assert.notEqual(out.protect.reason_code, "eligible");
   assert.notEqual(out.protect.reason_code, "warn_use_escrow");
+  assert.notEqual(out.protect.reason_code, "warn_unprotected");
   assert.equal(out.unavailableReason, "not_in_catalog");
   assert.equal(out.next_action.reason_code, "not_in_catalog");
 });
@@ -280,7 +282,7 @@ test("attachSafePayProtect returns bridge_unavailable when registry cannot load"
   const out = await attachSafePayProtect(url, plan, seller, {
     registry: { ok: false, reason: "unavailable" },
   });
-  assert.equal(out.protect?.reason_code, "seller_not_registered");
+  assert.equal(out.protect?.reason_code, "bridge_unavailable");
   assert.equal(out.next_action?.action_kind, "abort");
   assert.equal(out.next_action?.reason_code, "bridge_unavailable");
 });

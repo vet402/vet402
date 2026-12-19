@@ -4,9 +4,8 @@ import { protectUnavailableBody } from "@/lib/protect/protect-unavailable";
 import { loadProtectRegistry } from "@/lib/protect/registry-snapshot";
 import {
   evaluateProtectPlan,
-  evaluateProtectBridgeUnavailable,
   registeredFromRegistry,
-  resolveProtectPlanAmountUsd,
+  resolveProtectPlanAmount,
   sellerOriginFromUrl,
   type ProtectPlanEval,
 } from "@/lib/protect/safe-pay-plan-protect";
@@ -35,17 +34,13 @@ export async function runSafePayProtectEligibility(
   const origin = sellerOriginFromUrl(input.url, base.canonical_url);
   const { registered, bridgeUnavailable } = registeredFromRegistry(registry, origin, base.pay_to, base.canonical_url);
   const require = input.protect_mode === "require";
-  if (bridgeUnavailable) {
-    if (require) {
-      return { enabled: true, status: 503, unavailable: protectUnavailableBody("bridge_unavailable") };
-    }
-    return { enabled: true, status: 200, eval: evaluateProtectBridgeUnavailable(), plan_url: input.url };
-  }
-  const amountUsd = await resolveProtectPlanAmountUsd(input.url, input.method, base, input.amount_usd);
+  const amount = await resolveProtectPlanAmount(input.url, input.method, base, input.amount_usd);
   const evalOut = evaluateProtectPlan({
     recommendation: base.recommendation,
     registered,
-    amountUsd,
+    registryUnreadable: bridgeUnavailable,
+    amountUsd: amount.amountUsd,
+    amountStatus: amount.amountStatus,
     forceSingleOrder: input.force_single_order,
     sessionEconomicOk: protectLiteSessionEconomicOk(),
     notInCatalog: base.not_in_catalog,
@@ -55,6 +50,9 @@ export async function runSafePayProtectEligibility(
   if (require) {
     if (!evalOut.protect.available) {
       const reason = evalOut.unavailableReason ?? evalOut.protect.reason_code;
+      if (bridgeUnavailable && evalOut.unavailableReason === "bridge_unavailable") {
+        return { enabled: true, status: 503, unavailable: protectUnavailableBody("bridge_unavailable") };
+      }
       return {
         enabled: true,
         status: 503,
