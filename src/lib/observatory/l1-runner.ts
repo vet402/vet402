@@ -5920,7 +5920,8 @@ async function purchaseOne(input: {
         });
         evmPaymentShapeMeta = {
           paymentIdentifierRequired: evmNeedsPaymentIdentifier,
-          paymentResourceDeclared: declaredPaymentResourceUrl(evmSeller402Resource) !== null,
+          paymentResourceDeclared:
+            declaredPaymentResourceUrl(evmSeller402Resource, candidate.resourceUrl) !== null,
           ...observed,
         };
       }

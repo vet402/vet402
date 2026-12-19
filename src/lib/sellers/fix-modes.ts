@@ -77,12 +77,11 @@ import { L1_REQUEST_TIMEOUT_MS } from "@/lib/observatory/l1-timing";
 import { PAYER_FUNDS_GATE_SINCE, payerFundsAtSigning, type FundsAtSigning } from "@/lib/observatory/payer-balance-history";
 import { GATEWAY_NOT_CHARGED_EXPIRED } from "@/lib/observatory/arc-gateway-words";
 import {
+  alignedUrlRefusalKeepsTraditionalClass,
   paidAnswerHasAmountEnglish,
   paidAnswerIndicatesVet402PaymentShapeError,
-  paymentAmountEnglishWithAlignedAmountOnRow,
   paymentAmountRecordedUnalignedOnRow,
   paymentEnvelopeFactsIncomplete,
-  paymentIdentifierSentButRequiredOnRow,
   paymentResourceEchoedMismatchOnRow,
   paymentResourceUrlAlignedOnRow,
 } from "@/lib/sellers/payment-shape-classification";
@@ -940,10 +939,7 @@ function modeKeyOf(r: SellerRowFacts, held: HeldReason | null): string {
   if (VET402_ERROR_STATUSES.has(r.status)) return "vet402_error";
   // Attribution table (first match wins). Deposited rows and HTTP 200 stay traditional.
   if (ev.signed && !paymentDepositedOnRow(r) && r.httpStatusPaid !== 200) {
-    const keepTraditionalEnvelopeClass =
-      paymentIdentifierSentButRequiredOnRow(r.meta) ||
-      paymentResourceEchoedMismatchOnRow(r.meta) ||
-      paymentAmountEnglishWithAlignedAmountOnRow(r.meta);
+    const keepTraditionalEnvelopeClass = alignedUrlRefusalKeepsTraditionalClass(r.meta);
     if (!keepTraditionalEnvelopeClass) {
       if (
         !(r.httpStatusPaid !== null && r.httpStatusPaid >= 500) &&

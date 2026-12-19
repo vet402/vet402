@@ -140,7 +140,19 @@ export function paymentAmountEnglishWithAlignedAmountOnRow(meta: unknown): boole
   return amountEnglishInAnswer(fields);
 }
 
+/** Seller clearly refused the payment (signature, echoed resource copy, amount quote, …), not an ambiguous payload. */
+export function paidAnswerIndicatesClearSellerRefusal(meta: unknown): boolean {
+  const fields = paidAnswerFields(meta);
+  if (!fields) return false;
+  if (fields.err === "invalid_signature") return true;
+  if (/signature verification failed/i.test(fields.msg)) return true;
+  if (paymentResourceEchoedMismatchOnRow(meta)) return true;
+  if (paymentIdentifierSentButRequiredOnRow(meta)) return true;
+  if (paymentAmountEnglishWithAlignedAmountOnRow(meta)) return true;
+  return false;
+}
+
 /** Rows 2 and 3: aligned URL must not override traditional classification. */
 export function alignedUrlRefusalKeepsTraditionalClass(meta: unknown): boolean {
-  return paymentIdentifierSentButRequiredOnRow(meta) || paymentAmountEnglishWithAlignedAmountOnRow(meta);
+  return paidAnswerIndicatesClearSellerRefusal(meta);
 }

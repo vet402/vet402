@@ -10,7 +10,9 @@ import {
   declaredPaymentResourceUrl,
   evmV2PaymentSignatureResource,
   idMatchesSafeSellerPaymentIdPattern,
+  parseSafeSellerPaymentIdPattern,
   paymentIdentifierFromChallenge,
+  resolvePaymentResourceUrl,
   paymentIdentifierIdPatternOnChallenge,
   paymentIdentifierRequiredOnChallenge,
   paymentShapeFromSentHeader,
@@ -24,6 +26,8 @@ import {
 } from "@/lib/observatory/x402-payer";
 import { classifyRow, type SellerRowFacts } from "@/lib/sellers/fix-modes";
 import {
+  alignedUrlRefusalKeepsTraditionalClass,
+  paidAnswerIndicatesClearSellerRefusal,
   paidAnswerIndicatesVet402PaymentShapeError,
   paymentEnvelopeFactsIncomplete,
   paymentResourceEchoedMismatchOnRow,
@@ -208,6 +212,37 @@ test("B: Birdeye-style 402 requires payment-identifier on PAYMENT-SIGNATURE", ()
     extensions: Record<string, { info: { id: string } }>;
   };
   assert.match(body.extensions["payment-identifier"].info.id, new RegExp(BIRDEYE_PAYMENT_ID_PATTERN));
+});
+
+test("高1: safe id pattern char classes agree with RegExp on generated strings", () => {
+  const rejects = ["^pre[z-a]{1}$", "^x[9-_]{1}$"];
+  for (const raw of rejects) {
+    assert.equal(parseSafeSellerPaymentIdPattern(raw), null, raw);
+  }
+  const accepted = [
+    BIRDEYE_PAYMENT_ID_PATTERN,
+    "^id[-a-z]{2,4}$",
+    "^id[a-z\\-0-9]{2,4}$",
+    "^tok[a-zA-Z0-9_-]{1,12}$",
+  ];
+  const boundary = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_-";
+  for (const raw of accepted) {
+    const spec = parseSafeSellerPaymentIdPattern(raw);
+    assert.ok(spec, raw);
+    const re = new RegExp(raw);
+    for (let n = 0; n < 240; n++) {
+      const span = spec.maxSuffix - spec.minSuffix + 1;
+      const len = spec.minSuffix + (n % span);
+      let suffix = "";
+      for (let i = 0; i < len; i++) suffix += boundary[(n + i) % boundary.length]!;
+      const sampleId: string = spec.prefix + suffix;
+      assert.equal(
+        idMatchesSafeSellerPaymentIdPattern(sampleId, spec),
+        re.test(sampleId),
+        `${raw} ${sampleId}`,
+      );
+    }
+  }
 });
 
 test("payment-identifier: impossible seller pattern stops before extensions", () => {
@@ -783,6 +818,56 @@ test("再現1: translate echoed mismatch with aligned URL is seller", () => {
   assert.equal(c.bucket, "seller");
 });
 
+const ALIGNED_URL_CLASS_CASES: {
+  name: string;
+  bodyHead: string;
+  traditionalSeller: boolean;
+}[] = [
+  {
+    name: "invalid_signature on 402",
+    bodyHead: '{"error":"invalid_signature","message":"signature verification failed"}',
+    traditionalSeller: true,
+  },
+  {
+    name: "invalid_payload stays unsorted",
+    bodyHead: '{"error":"invalid_payload"}',
+    traditionalSeller: false,
+  },
+  {
+    name: "bad_input amount English with aligned amount stays seller",
+    bodyHead: '{"error":"bad_input","message":"authorization pays 18000 but this route quotes 103000"}',
+    traditionalSeller: true,
+  },
+  {
+    name: "bad_input query missing from 高 stays unsorted",
+    bodyHead: '{"error":"bad_input","message":"query missing"}',
+    traditionalSeller: false,
+  },
+];
+
+for (const row of ALIGNED_URL_CLASS_CASES) {
+  test(`中2: aligned URL 400/402/422 body drives seller vs unsorted — ${row.name}`, () => {
+    const meta = { bodyHead: row.bodyHead, paymentShape: ALIGNED_SHAPE };
+    if (row.traditionalSeller) {
+      assert.equal(alignedUrlRefusalKeepsTraditionalClass(meta), true);
+      assert.equal(paidAnswerIndicatesClearSellerRefusal(meta), true);
+    } else {
+      assert.equal(alignedUrlRefusalKeepsTraditionalClass(meta), false);
+    }
+    const sellerRow = unpaid402SellerRow(meta);
+    const c = classifyRow(sellerRow);
+    assert.ok(c.mode);
+    if (row.traditionalSeller) {
+      assert.equal(c.mode.key, "payment_refused");
+      assert.equal(c.bucket, "seller");
+    } else {
+      assert.equal(c.bucket, "unsorted");
+      assert.notEqual(c.bucket, "seller");
+    }
+    assert.notEqual(c.mode.key, "payment_envelope_shape");
+  });
+}
+
 test("再現2: unpaid aligned query missing is unsorted", () => {
   const row = proven(
     {
@@ -948,20 +1033,23 @@ const CANDIDATE_RESOURCE_URL = "https://seller.example/task";
 const RESOURCE_MISMATCH_EMPTY_URL_BODY =
   '{"error":"verification_failed","message":"Resource mismatch: expected https://seller.example/task, got "}';
 
-const UNDECLARED_RESOURCE_URLS: { name: string; url: string }[] = [
+const UNDECLARED_RESOURCE_URLS: { name: string; url: string; noCandidateOnly?: boolean }[] = [
   { name: "empty", url: "" },
   { name: "space", url: " " },
   { name: "nul", url: "\u0000" },
   { name: "https with trailing nul", url: "https://seller.example/task\u0000" },
   { name: "ftp", url: "ftp://x" },
-  { name: "slash relative", url: "/relative" },
+  { name: "slash relative without candidate", url: "/relative", noCandidateOnly: true },
   { name: "relative path", url: "relative/path" },
+  { name: "userinfo", url: "https://user:pass@seller.example/task" },
+  { name: "protocol-relative", url: "//other.example/path" },
 ];
 
 for (const row of UNDECLARED_RESOURCE_URLS) {
   test(`宣言 URL ではない resource.url は未宣言: ${row.name}`, () => {
     const sellerResource = { url: row.url, mimeType: "application/json" };
     assert.equal(declaredPaymentResourceUrl(sellerResource), null);
+    if (row.noCandidateOnly) return;
     assert.equal(evmV2PaymentSignatureResource({ resourceUrl: CANDIDATE_RESOURCE_URL, sellerResource }), undefined);
     const { headerValue } = encodeWithSellerResource(CANDIDATE_RESOURCE_URL, sellerResource);
     assert.equal(JSON.stringify(decodePaymentResource(headerValue)), JSON.stringify({ url: CANDIDATE_RESOURCE_URL }));
@@ -987,6 +1075,38 @@ for (const row of UNDECLARED_RESOURCE_URLS) {
     assert.notEqual(classified.mode.key, "payment_refused");
   });
 }
+
+test("中3: root-relative 402 resource.url echoes seller text; shape flags use resolved absolute URLs", () => {
+  const candidate = "https://base-only.example/apis/v2/foo";
+  const declared = "/apis/v2/apollo/emailer_campaigns/search";
+  const sellerResource = { url: declared, mimeType: "application/json", description: "Paid resource" };
+  assert.equal(declaredPaymentResourceUrl(sellerResource, candidate), declared);
+  assert.equal(
+    resolvePaymentResourceUrl(declared, candidate),
+    "https://base-only.example/apis/v2/apollo/emailer_campaigns/search",
+  );
+  const { headerValue } = encodeWithSellerResource(candidate, sellerResource);
+  assert.equal(JSON.stringify(decodePaymentResource(headerValue)), JSON.stringify({ url: declared }));
+  const observed = paymentShapeFromSentHeader({
+    header: { headerName: "PAYMENT-SIGNATURE", headerValue },
+    sellerResource,
+    resourceUrl: candidate,
+  });
+  assert.equal(observed.paymentResourceEchoed, true);
+  assert.equal(observed.paymentResourceUrlAligned, true);
+});
+
+test("低4: userinfo on declared resource.url is undeclared and omitted from PAYMENT-SIGNATURE", () => {
+  const credentialed = "https://user:pass@seller.example/task";
+  const sellerResource = { url: credentialed, mimeType: "application/json" };
+  assert.equal(declaredPaymentResourceUrl(sellerResource), null);
+  assert.equal(
+    evmV2PaymentSignatureResource({ resourceUrl: CANDIDATE_RESOURCE_URL, sellerResource }),
+    undefined,
+  );
+  const { headerValue } = encodeWithSellerResource(CANDIDATE_RESOURCE_URL, sellerResource);
+  assert.equal(JSON.stringify(decodePaymentResource(headerValue)), JSON.stringify({ url: CANDIDATE_RESOURCE_URL }));
+});
 
 test("正しい別 URL の宣言は従来どおり echo し、mismatch は seller", () => {
   const sellerResource = { url: "https://other.example/task", mimeType: "application/json" };

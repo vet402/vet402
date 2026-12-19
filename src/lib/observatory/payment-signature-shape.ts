@@ -55,6 +55,12 @@ function charClassPredicate(inner: string): ((c: string) => boolean) | null {
       i += 2;
       continue;
     }
+    // RegExp class: leading or trailing `-` is a literal hyphen, not a range endpoint.
+    if (inner[i] === "-" && (i === 0 || i === inner.length - 1)) {
+      allowed.add("-");
+      i += 1;
+      continue;
+    }
     if (i + 2 < inner.length && inner[i + 1] === "-") {
       const a = inner[i]!;
       const b = inner[i + 2]!;
@@ -290,19 +296,88 @@ function hasEdgeSpaceOrControl(url: string): boolean {
   return edge(first) || edge(last);
 }
 
+function urlHasUserinfo(parsed: URL): boolean {
+  return parsed.username.length > 0 || parsed.password.length > 0;
+}
+
+function isPathRootRelative(url: string): boolean {
+  return url.startsWith("/") && !url.startsWith("//");
+}
+
+function hasEmbeddedControlChar(url: string): boolean {
+  for (let i = 0; i < url.length; i++) {
+    const c = url.charCodeAt(i);
+    if (c <= 0x1f || c === 0x7f) return true;
+  }
+  return false;
+}
+
+/** Resolve a seller-declared resource.url (absolute or root-relative) against the candidate purchase URL. */
+export function resolvePaymentResourceUrl(
+  declaredText: string,
+  candidateResourceUrl: string,
+): string | null {
+  try {
+    if (/^https?:\/\//i.test(declaredText)) {
+      const parsed = new URL(declaredText);
+      if (parsed.protocol !== "http:" && parsed.protocol !== "https:") return null;
+      if (urlHasUserinfo(parsed)) return null;
+      return parsed.href;
+    }
+    if (!isPathRootRelative(declaredText)) return null;
+    const base = new URL(candidateResourceUrl);
+    const resolved = new URL(declaredText, base);
+    if (resolved.protocol !== "http:" && resolved.protocol !== "https:") return null;
+    if (resolved.origin !== base.origin) return null;
+    if (urlHasUserinfo(resolved)) return null;
+    return resolved.href;
+  } catch {
+    return null;
+  }
+}
+
 /**
- * A 402 resource.url is a declaration only when it is an absolute http(s) URL
- * with no leading or trailing space or control character (U+0000–U+001F, U+007F).
+ * A 402 resource.url is a declaration when it is absolute http(s) without userinfo, or a
+ * root-relative path that resolves to the candidate URL origin. Returns the seller's original
+ * text for PAYMENT-SIGNATURE (not the resolved absolute form).
  */
 export function declaredPaymentResourceUrl(
   sellerResource: Record<string, unknown> | null,
+  candidateResourceUrl?: string,
 ): string | null {
   const url = resourceUrlOf(sellerResource);
-  if (url === null || url.length === 0 || hasEdgeSpaceOrControl(url)) return null;
+  if (url === null || url.length === 0 || hasEdgeSpaceOrControl(url) || hasEmbeddedControlChar(url)) {
+    return null;
+  }
+  if (url.startsWith("//")) return null;
+  if (isPathRootRelative(url)) {
+    if (typeof candidateResourceUrl !== "string" || candidateResourceUrl.length === 0) return null;
+    return resolvePaymentResourceUrl(url, candidateResourceUrl) !== null ? url : null;
+  }
   try {
     const parsed = new URL(url);
     if (parsed.protocol !== "http:" && parsed.protocol !== "https:") return null;
+    if (urlHasUserinfo(parsed)) return null;
     return url;
+  } catch {
+    return null;
+  }
+}
+
+function resolveSentResourceUrl(
+  sentUrl: string | null,
+  candidateResourceUrl: string | undefined,
+): string | null {
+  if (sentUrl === null) return null;
+  if (typeof candidateResourceUrl === "string" && candidateResourceUrl.length > 0) {
+    const resolved = resolvePaymentResourceUrl(sentUrl, candidateResourceUrl);
+    if (resolved !== null) return resolved;
+  }
+  try {
+    const parsed = new URL(sentUrl);
+    if (parsed.protocol !== "http:" && parsed.protocol !== "https:") return null;
+    if (urlHasUserinfo(parsed)) return null;
+    return parsed.href;
   } catch {
     return null;
   }
@@ -317,7 +392,7 @@ export function evmV2PaymentSignatureResource(input: {
   resourceUrl: string;
   sellerResource: Record<string, unknown> | null;
 }): { url: string } | undefined {
-  const declaredUrl = declaredPaymentResourceUrl(input.sellerResource);
+  const declaredUrl = declaredPaymentResourceUrl(input.sellerResource, input.resourceUrl);
   if (declaredUrl !== null && declaredUrl !== input.resourceUrl) return { url: declaredUrl };
   return undefined;
 }
@@ -360,9 +435,15 @@ export function paymentShapeFromSentHeader(input: {
   }
   const paymentIdentifierSent = identifierIdOnHeader(decoded);
   const sentUrl = resourceUrlOf(decoded.resource);
-  const declaredUrl = declaredPaymentResourceUrl(input.sellerResource);
+  const declaredUrl = declaredPaymentResourceUrl(input.sellerResource, input.resourceUrl);
+  const resolvedSent = resolveSentResourceUrl(sentUrl, input.resourceUrl);
+  const resolvedDeclared =
+    declaredUrl !== null ? resolveSentResourceUrl(declaredUrl, input.resourceUrl) : null;
   const paymentResourceEchoed =
-    input.sellerResource !== null && sentUrl !== null && declaredUrl !== null && sentUrl === declaredUrl;
+    input.sellerResource !== null &&
+    resolvedSent !== null &&
+    resolvedDeclared !== null &&
+    resolvedSent === resolvedDeclared;
   const paymentResourceUrlAligned =
     typeof input.resourceUrl === "string" && sentUrl !== null && sentUrl !== input.resourceUrl;
   const payload = asRecord(decoded.payload);
