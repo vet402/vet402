@@ -11,6 +11,11 @@ import {
   validateRegisteredJsonSchemaSha,
   type DeclarationAcceptanceV2,
 } from "@/lib/protect/declaration-acceptance-v2";
+import {
+  protectDeclarationRegistrationSchema,
+  protectRegistrationValidationFromZod,
+} from "@/lib/protect/declaration-registration";
+import { registrationJsonSchemaSubsetError } from "@/lib/protect/json-schema-validate";
 
 const schemaDoc = {
   $schema: "https://json-schema.org/draft/2020-12/schema",
@@ -156,4 +161,40 @@ test("M92 NoAcceptanceFailWithoutProof", () => {
     }),
     true,
   );
+});
+
+test("acceptance Zod bounds out of range → E_INVALID_DECLARATION", () => {
+  const parsed = protectDeclarationRegistrationSchema.safeParse({
+    type: "protect_declaration_registration.v1",
+    idempotencyKey: "0x" + "11".repeat(32),
+    origin: "bounds.example",
+    declarationHash: "0x" + "22".repeat(32),
+    acceptance: {
+      jsonSchemaSha256: schemaHash,
+      minBytes: 1,
+      maxBytes: 1_048_577,
+      requiredKeys: ["id"],
+    },
+    jsonSchema: schemaDoc,
+    keyId: "kid",
+    signature: "0x01",
+  });
+  assert.equal(parsed.success, false);
+  if (!parsed.success) {
+    const err = protectRegistrationValidationFromZod(parsed.error);
+    assert.equal(err.code, "E_INVALID_DECLARATION");
+  }
+});
+
+test("registration rejects unsupported JSON Schema keywords", () => {
+  const err = registrationJsonSchemaSubsetError({
+    type: "object",
+    properties: { x: { $ref: "#/defs/x" } },
+  });
+  assert.ok(err?.includes("$ref"));
+});
+
+test("PLAN documents fail_breakdown mapping for rule_violation codes", () => {
+  const plan = readFileSync(join(process.cwd(), "docs/PLAN_2.1.0_candidates.md"), "utf8");
+  assert.match(plan, /fail_breakdown\.declaration_mismatch/);
 });

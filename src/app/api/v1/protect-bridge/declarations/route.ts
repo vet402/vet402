@@ -14,8 +14,10 @@ import {
 import {
   headerIdempotencyMatchesDeclaration,
   protectDeclarationRegistrationSchema,
+  protectRegistrationValidationFromZod,
   verifyDeclarationRegistrationSignature,
 } from "@/lib/protect/declaration-registration";
+import { registrationJsonSchemaSubsetError } from "@/lib/protect/json-schema-validate";
 import { insertProtectDeclarationRegistration } from "@/lib/protect/declarations-store";
 import { logServerErrorSafe } from "@/lib/util/log-safe";
 
@@ -57,9 +59,14 @@ export async function POST(request: NextRequest) {
   }
   const parsed = protectDeclarationRegistrationSchema.safeParse(json);
   if (!parsed.success) {
-    return bridgeErrorResponse(400, "E_BAD_REQUEST", "Schema validation failed.");
+    const err = protectRegistrationValidationFromZod(parsed.error);
+    return bridgeErrorResponse(400, err.code, err.message);
   }
   const report = parsed.data;
+  const schemaSubsetErr = registrationJsonSchemaSubsetError(report.jsonSchema);
+  if (schemaSubsetErr) {
+    return bridgeErrorResponse(400, "E_INVALID_DECLARATION", schemaSubsetErr);
+  }
   const bounds = validateDeclarationAcceptanceBounds(report.acceptance);
   if (bounds) {
     return bridgeErrorResponse(400, bounds.code, bounds.message);

@@ -13,7 +13,7 @@ D-2: Phase 2 and Phase 3 contract additions stay in this file until beta evidenc
   - `rule_violation:freshness`: disclosed `freshnessField` (RFC 3339 or Unix seconds) older than `observedAt - maxAgeSeconds`; future values beyond `observedAt + maxAgeSeconds` violate unless within 60 seconds of `observedAt` (DeliveryStatement.observedAt, Unix seconds UTC).
   - `rule_violation:latency`: only when zkTLS proof is present; compare proof `latencyMs` to `maxLatencyMs`.
 - M92 invariant: `NoAcceptanceFailWithoutProof` (acceptance-rule fail requires body_reveal proof, or zkTLS proof for latency-only fails).
-- vet402 bridge (behind `PROTECT_DECLARATION_V2_ENABLED`, default `false`): `POST /api/v1/protect-bridge/declarations`, `POST /api/v1/protect-bridge/declaration-evaluate`.
+- vet402 bridge (behind `PROTECT_DECLARATION_V2_ENABLED`, default `false`): `POST /api/v1/protect-bridge/declarations`, `POST /api/v1/protect-bridge/declaration-evaluate`. Protect service calls evaluate before posting outcomes; `rule_violation:*` reason codes aggregate into `fail_breakdown.declaration_mismatch` on ingest.
 
 ## P2-2: get_price_reference
 

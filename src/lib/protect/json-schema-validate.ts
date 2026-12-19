@@ -2,8 +2,79 @@
 
 export type JsonSchemaDoc = Record<string, unknown>;
 
+const ROOT_ONLY_KEYS = new Set(["$schema", "$id"]);
+const SUPPORTED_KEYWORDS = new Set([
+  ...ROOT_ONLY_KEYS,
+  "type",
+  "enum",
+  "pattern",
+  "minLength",
+  "maxLength",
+  "minimum",
+  "maximum",
+  "minItems",
+  "maxItems",
+  "items",
+  "additionalProperties",
+  "required",
+  "properties",
+]);
+const UNSUPPORTED_KEYWORDS = new Set([
+  "$ref",
+  "$defs",
+  "definitions",
+  "allOf",
+  "anyOf",
+  "oneOf",
+  "not",
+  "if",
+  "then",
+  "else",
+  "contains",
+  "dependentRequired",
+  "dependentSchemas",
+  "prefixItems",
+  "unevaluatedProperties",
+  "unevaluatedItems",
+]);
+
 function isObject(v: unknown): v is Record<string, unknown> {
   return typeof v === "object" && v !== null && !Array.isArray(v);
+}
+
+/** Registration-time guard: reject schemas the runtime evaluator cannot apply (spec §4.1). */
+export function registrationJsonSchemaSubsetError(
+  schema: JsonSchemaDoc,
+  atRoot = true,
+): string | null {
+  for (const key of Object.keys(schema)) {
+    if (UNSUPPORTED_KEYWORDS.has(key)) {
+      return `Unsupported JSON Schema keyword: ${key}.`;
+    }
+    if (!atRoot && ROOT_ONLY_KEYS.has(key)) {
+      return `JSON Schema meta keyword ${key} is only allowed at the document root.`;
+    }
+    if (!SUPPORTED_KEYWORDS.has(key)) {
+      return `Unsupported JSON Schema keyword: ${key}.`;
+    }
+  }
+
+  const properties = schema.properties;
+  if (isObject(properties)) {
+    for (const sub of Object.values(properties)) {
+      if (!isObject(sub)) continue;
+      const err = registrationJsonSchemaSubsetError(sub, false);
+      if (err) return err;
+    }
+  }
+
+  const items = schema.items;
+  if (isObject(items)) {
+    const err = registrationJsonSchemaSubsetError(items, false);
+    if (err) return err;
+  }
+
+  return null;
 }
 
 function typeMatches(value: unknown, typeName: string): boolean {

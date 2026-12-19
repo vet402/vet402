@@ -190,5 +190,31 @@ if (!TEST_DB) {
       assert.equal(evalBody.pass, true);
       assert.deepEqual(evalBody.violations, []);
     });
+
+    test("declaration-evaluate returns 404 for unknown registration", async () => {
+      setEnv("DATABASE_URL", TEST_DB);
+      setEnv("PROTECT_VET402_API_KEY", API_KEY);
+      setEnv("PROTECT_BRIDGE_PUBLIC_JWKS", jwks);
+      setEnv("PROTECT_DECLARATION_V2_ENABLED", "true");
+      const { POST: postEval } = await import("@/app/api/v1/protect-bridge/declaration-evaluate/route");
+      const evalRes = await postEval(
+        new NextRequest("http://localhost/api/v1/protect-bridge/declaration-evaluate", {
+          method: "POST",
+          headers: { authorization: `Bearer ${API_KEY}`, "content-type": "application/json" },
+          body: JSON.stringify({
+            origin: "missing-seller.example",
+            declarationHash: "0x" + "77".repeat(32),
+            observedAt: 1_700_000_000,
+            responseBytes: 20,
+            bodyJson: { ok: true },
+            hasBodyRevealProof: true,
+            zktls: null,
+          }),
+        }),
+      );
+      assert.equal(evalRes.status, 404);
+      const body = (await evalRes.json()) as { code: string };
+      assert.equal(body.code, "E_BAD_REQUEST");
+    });
   });
 }

@@ -49,3 +49,16 @@ export function headerIdempotencyMatchesDeclaration(
   if (!headerKey) return false;
   return headerKey.toLowerCase() === report.idempotencyKey.toLowerCase();
 }
+
+/** Map Zod failures on acceptance fields to E_INVALID_DECLARATION (spec §4.1). */
+export function protectRegistrationValidationFromZod(error: z.ZodError): {
+  code: "E_INVALID_DECLARATION" | "E_BAD_REQUEST";
+  message: string;
+} {
+  const declarationOnly =
+    error.issues.length > 0 && error.issues.every((issue) => issue.path[0] === "acceptance");
+  if (declarationOnly) {
+    return { code: "E_INVALID_DECLARATION", message: "Invalid declaration acceptance." };
+  }
+  return { code: "E_BAD_REQUEST", message: "Schema validation failed." };
+}

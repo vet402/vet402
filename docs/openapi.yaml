@@ -4223,7 +4223,7 @@ paths:
         scope protect-bridge, and draws no paid credits. vet402 builds a TrustScoreView
         from existing measurements and signs it with Ed25519 (keys at
         /.well-known/vet402-trust-keys.json). UNKNOWN means vet402 has no record for
-        the seller, not a bridge failure. 600 reads per minute per API key. Over the
+        the seller, not a bridge failure. 600 reads per minute per caller IP. Over the
         limit returns 429 E_RATE_LIMITED with Retry-After (seconds).
       security:
         - bearerAuth: []
@@ -4282,7 +4282,7 @@ paths:
         Idempotency-Key header must equal body.idempotencyKey. Same key and identical
         body returns 200 with replay true. Same key and a different body returns 409
         E_IDEMPOTENCY_CONFLICT. Bodies larger than 64 KiB return 413 E_PAYLOAD_TOO_LARGE
-        without reading the database. 120 writes per minute per API key. Over the limit
+        without reading the database. 120 writes per minute per caller IP. Over the limit
         returns 429 E_RATE_LIMITED with Retry-After (seconds), or 503 when the rate
         limit store is unavailable.
       security:
@@ -4344,9 +4344,9 @@ paths:
       description: |
         Bearer PROTECT_VET402_API_KEY only. Requires PROTECT_DECLARATION_V2_ENABLED=true.
         Registers protect_declaration_registration.v1 with declaration_acceptance.v2 bounds.
-        Invalid acceptance (for example minBytes > maxBytes or jsonSchemaSha256 mismatch) returns
-        400 E_INVALID_DECLARATION. Idempotency-Key header must equal body.idempotencyKey.
-        120 writes per minute per API key.
+        Invalid acceptance (for example minBytes > maxBytes, out-of-range bounds, unsupported
+        JSON Schema keywords, or jsonSchemaSha256 mismatch) returns 400 E_INVALID_DECLARATION.
+        Idempotency-Key header must equal body.idempotencyKey. 120 writes per minute per caller IP.
       security:
         - bearerAuth: []
       parameters:
@@ -4405,7 +4405,8 @@ paths:
         Bearer PROTECT_VET402_API_KEY only. Requires PROTECT_DECLARATION_V2_ENABLED=true.
         Loads the latest registration for origin and declarationHash, applies deterministic
         rule_violation rules (schema, size, freshness, latency for zkTLS only), and enforces
-        M92 NoAcceptanceFailWithoutProof before returning violations.
+        M92 NoAcceptanceFailWithoutProof before returning violations. 600 reads per minute per
+        caller IP.
       security:
         - bearerAuth: []
       requestBody:
@@ -4420,7 +4421,12 @@ paths:
             application/json:
               schema: { $ref: "#/components/schemas/ProtectDeclarationEvaluateResponse" }
         "400":
-          description: E_BAD_REQUEST (unknown registration or M92 violation).
+          description: E_BAD_REQUEST (schema validation or M92 NoAcceptanceFailWithoutProof violation).
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ProtectBridgeError" }
+        "404":
+          description: E_BAD_REQUEST when no declaration registration exists for origin and declarationHash.
           content:
             application/json:
               schema: { $ref: "#/components/schemas/ProtectBridgeError" }
