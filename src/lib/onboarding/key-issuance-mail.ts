@@ -8,26 +8,32 @@ import {
   keyedFirstCallDecisionCurl,
   keyedFirstCallHostedMcpJson,
 } from "@/lib/docs/signup-first-call";
+import { getAccountById } from "@/lib/db/accounts";
 import { sendMail } from "@/lib/mail/send";
 import { SITE_URL } from "@/lib/site-url";
 import { SUPPORT_EMAIL } from "@/lib/support";
-import { logServerErrorSafe } from "@/lib/util/log-safe";
+import { runAfterResponse } from "@/lib/util/after-response";
+import { logAndSwallowSafe, logServerErrorSafe } from "@/lib/util/log-safe";
 
 export const KEY_ISSUANCE_MAIL_SUBJECT = "Your vet402 API key is ready";
 
 export function buildKeyIssuanceMail(input: {
-  keyPrefix: string;
+  keyPrefix?: string;
   siteUrl?: string;
 }): { subject: string; text: string } {
   const siteUrl = input.siteUrl ?? SITE_URL;
   const curl = keyedFirstCallDecisionCurl("YOUR_KEY", siteUrl);
   const mcp = keyedFirstCallHostedMcpJson("YOUR_KEY", siteUrl);
+  const keyHint =
+    input.keyPrefix !== undefined
+      ? `Your key starts with ${input.keyPrefix}. Paste the full secret you copied on screen wherever this message says YOUR_KEY.`
+      : "Paste the full secret you copied on screen wherever this message says YOUR_KEY.";
   const text = [
     "Hi,",
     "",
     "Here is how to make a first keyed call with the API key you just created.",
     "",
-    `Your key starts with ${input.keyPrefix}. Paste the full secret you copied on screen wherever this message says YOUR_KEY.`,
+    keyHint,
     "",
     "One line (resolve, then decision):",
     curl,
@@ -44,11 +50,17 @@ export function buildKeyIssuanceMail(input: {
   return { subject: KEY_ISSUANCE_MAIL_SUBJECT, text };
 }
 
-export function queueKeyIssuanceMail(input: { to: string; apiKey: string; siteUrl?: string }): void {
+export function queueKeyIssuanceMail(input: {
+  to: string;
+  apiKey: string;
+  siteUrl?: string;
+  /** Signup shows the full secret on screen; skip mailing even a prefix hint. */
+  omitKeyPrefix?: boolean;
+}): void {
   const to = input.to.trim();
   if (!to) return;
   const mail = buildKeyIssuanceMail({
-    keyPrefix: apiKeyMailPrefix(input.apiKey),
+    keyPrefix: input.omitKeyPrefix ? undefined : apiKeyMailPrefix(input.apiKey),
     siteUrl: input.siteUrl,
   });
   void sendMail({
@@ -64,4 +76,26 @@ export function queueKeyIssuanceMail(input: { to: string; apiKey: string; siteUr
       new Error("sent" in outcome ? `send_failed: ${outcome.error}` : "send_failed"),
     );
   });
+}
+
+/** Account lookup and mail run only after the HTTP response (rotate/create must not lose the one-time secret). */
+export function scheduleKeyIssuanceMailForUser(input: {
+  userId: string;
+  apiKey: string;
+  siteUrl?: string;
+}): void {
+  try {
+    runAfterResponse(async () => {
+      const account = await getAccountById(input.userId);
+      if (account?.email) {
+        queueKeyIssuanceMail({
+          to: account.email,
+          apiKey: input.apiKey,
+          siteUrl: input.siteUrl,
+        });
+      }
+    });
+  } catch (error) {
+    logAndSwallowSafe("key-issuance-mail.schedule")(error);
+  }
 }

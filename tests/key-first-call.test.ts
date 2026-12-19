@@ -47,6 +47,42 @@ test("keyedFirstCallHostedMcpJson names http transport and Authorization", () =>
   assertPublicEnglish(json, "mcp json");
 });
 
+test("apiKeyMailPrefix never mails a short dev key in full", () => {
+  const short = "vouch_test_key_abc";
+  const prefix = apiKeyMailPrefix(short);
+  assert.ok(!prefix.includes(short));
+  const mail = buildKeyIssuanceMail({ keyPrefix: prefix, siteUrl: "https://vet402.com" });
+  assert.doesNotMatch(mail.text, new RegExp(short));
+});
+
+test("keyedFirstCallDecisionUrl keeps method=POST for the exa sample spellings", () => {
+  const origin = "https://vet402.com";
+  const canonical = encodeURIComponent("https://api.exa.ai/search");
+  for (const payee of ["", "https://api.exa.ai/search/", "https://API.exa.ai/search"]) {
+    const url = keyedFirstCallDecisionUrl(origin, payee || null);
+    assert.match(url, /method=POST/, payee || "(default sample)");
+    assert.ok(url.includes(canonical), payee || "(default sample)");
+  }
+});
+
+test("signup issuance mail omits any key prefix hint", () => {
+  const mail = buildKeyIssuanceMail({ siteUrl: "https://preview.example" });
+  assert.doesNotMatch(mail.text, /Your key starts with/);
+  assert.match(mail.text, /Paste the full secret you copied on screen/);
+  assert.match(mail.text, /https:\/\/preview\.example\/api\/v1\/decision/);
+});
+
+test("dashboard key routes schedule issuance mail after the JSON body", () => {
+  for (const rel of ["src/app/api/dashboard/keys/route.ts", "src/app/api/dashboard/keys/[id]/rotate/route.ts"]) {
+    const src = read(rel);
+    assert.match(src, /scheduleKeyIssuanceMailForUser/);
+    assert.doesNotMatch(src, /await getAccountById/);
+    const mailAt = src.lastIndexOf("scheduleKeyIssuanceMailForUser");
+    const jsonAt = src.lastIndexOf("NextResponse.json", mailAt);
+    assert.ok(jsonAt >= 0 && mailAt > jsonAt, rel);
+  }
+});
+
 test("issuance mail leaves out the full secret and includes prefix plus YOUR_KEY placeholders", () => {
   const full = `vouch_live_${"a".repeat(48)}`;
   const mail = buildKeyIssuanceMail({ keyPrefix: apiKeyMailPrefix(full), siteUrl: "https://vet402.com" });

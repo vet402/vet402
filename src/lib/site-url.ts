@@ -5,3 +5,11 @@
 // NEXT_PUBLIC_ プレフィックスなのでクライアントコンポーネントからも参照できる
 // （ビルド時にインライン化される）。Vercel 側の env 設定は不要 — フォールバックが本番値。
 export const SITE_URL = process.env.NEXT_PUBLIC_SITE_URL ?? "https://vet402.com";
+
+/** Request host for issuance mail when the dashboard runs on a preview origin. */
+export function requestOriginFromHeaders(headers: Headers): string {
+  const host = (headers.get("x-forwarded-host") ?? headers.get("host") ?? "").split(",")[0]?.trim();
+  if (!host) return SITE_URL;
+  const proto = (headers.get("x-forwarded-proto") ?? "https").split(",")[0]?.trim() || "https";
+  return `${proto}://${host}`;
+}

@@ -17,7 +17,7 @@ export async function POST(request: NextRequest) {
 
   const ip = getClientIp(request);
   const body = await request.json().catch(() => null);
-  const result = await runSignup(body, ip);
+  const result = await runSignup(body, ip, { siteUrl: request.nextUrl.origin });
 
   if (!result.ok) {
     const payload: Record<string, unknown> = { error: result.error };

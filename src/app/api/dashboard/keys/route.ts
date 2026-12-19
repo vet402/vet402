@@ -12,8 +12,7 @@ import { planEnforcedForKey, plansEnforcedForKeys } from "@/lib/billing/enforced
 import { billingPlanIdFromAuth, sellerChangeAlertsLimitFor } from "@/lib/billing/plans";
 import { paidChangeNotifyEnabled } from "@/lib/observatory/paid-change-notify";
 import { recordLimitRefKeyCreated } from "@/lib/keyless-daily/limit-ref";
-import { getAccountById } from "@/lib/db/accounts";
-import { queueKeyIssuanceMail } from "@/lib/onboarding/key-issuance-mail";
+import { scheduleKeyIssuanceMailForUser } from "@/lib/onboarding/key-issuance-mail";
 
 export async function GET(request: NextRequest) {
   const auth = await authorizeDashboardRequest(request);
@@ -73,10 +72,14 @@ export async function POST(request: NextRequest) {
     // 2026-12-10: 鍵を作った直後の画面に見張りの枠を出す。売り手の見張りが本番で有効なとき（PAID_CHANGE_NOTIFY=1）だけ数を返す。
     // 2026-12-13: 日の上限の get_key_url（?ref=）から来た鍵の作成を数える。応答の後に走り、作成の応答は変えない。
     recordLimitRefKeyCreated((body as { ref?: unknown } | null)?.ref);
-    const account = await getAccountById(userId);
-    if (account?.email) queueKeyIssuanceMail({ to: account.email, apiKey: created.key });
     const sellerWatchCap = paidChangeNotifyEnabled() ? sellerChangeAlertsLimitFor(billingPlanIdFromAuth(created.plan)) : null;
-    return NextResponse.json({ ...created, sellerWatchCap }, { status: 201 });
+    const res = NextResponse.json({ ...created, sellerWatchCap }, { status: 201 });
+    scheduleKeyIssuanceMailForUser({
+      userId,
+      apiKey: created.key,
+      siteUrl: request.nextUrl.origin,
+    });
+    return res;
   } catch (error) {
     if (error instanceof Error && error.message === "key_limit_reached") {
       return NextResponse.json({ error: "key_limit_reached" }, { status: 400 });
