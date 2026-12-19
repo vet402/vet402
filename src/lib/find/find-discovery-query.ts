@@ -38,10 +38,24 @@ function parseCapabilityTagsParam(raw: string | null): string[] | undefined {
   return parts;
 }
 
+export function findDiscoveryExtendedActive(hasProtectParam: boolean, hasTagsParam: boolean): boolean {
+  return protectRankingBlendEnabled() || hasProtectParam || hasTagsParam;
+}
+
+export function mcpFindDiscoveryExtended(input: {
+  protect_supported?: boolean;
+  capability_tags?: string[];
+}): boolean {
+  return findDiscoveryExtendedActive(
+    input.protect_supported !== undefined,
+    input.capability_tags !== undefined,
+  );
+}
+
 export function parseFindDiscoveryOptions(searchParams: URLSearchParams): FindDiscoveryParse {
   const hasProtect = searchParams.has("protect_supported");
   const hasTags = searchParams.has("capability_tags");
-  const extended = protectRankingBlendEnabled() || hasProtect || hasTags;
+  const extended = findDiscoveryExtendedActive(hasProtect, hasTags);
 
   let protectSupportedFilter = false;
   if (hasProtect) {

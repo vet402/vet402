@@ -897,9 +897,9 @@ export const findSellersOutput = z
           result_unseen_30d: z.number().int(),
           delivered_rate_pct: z.number().nullable(),
           wilson_lower_bound: z.number(),
-          protect_adjusted_lower_bound: z.number(),
-          protect_supported: z.boolean(),
-          capability_tags: z.array(z.string()),
+          protect_adjusted_lower_bound: z.number().optional(),
+          protect_supported: z.boolean().optional(),
+          capability_tags: z.array(z.string()).optional(),
           last_attempt_at: z.string().nullable(),
           record_url: z.string(),
         })
@@ -921,7 +921,7 @@ export const findSellersOutput = z
     rules_version: z.string(),
     as_of: iso,
     truncated: z.boolean(),
-    next_action: nextActionV1Schema,
+    next_action: nextActionV1Schema.optional(),
   })
   .strict();
 

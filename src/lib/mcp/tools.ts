@@ -35,6 +35,7 @@ import type { VerdictAlternativesIndex } from "@/lib/alternatives/types";
 import { logServerErrorSafe } from "@/lib/util/log-safe";
 import type { FindListing } from "@/lib/find/reads";
 import { likesOfTerms, listingsForLikes } from "@/lib/find/pool";
+import { mcpFindDiscoveryExtended } from "@/lib/find/find-discovery-query";
 import { jobOf } from "@/lib/find/terms";
 import {
   FIND_WINDOW_DAYS,
@@ -1162,6 +1163,7 @@ export async function findSellers(
   },
 ): Promise<FindSellersOutput | "invalid_query"> {
   const tagCheck = validateCapabilityTagsInput(input.capability_tags);
+  const extended = mcpFindDiscoveryExtended(input);
 
   const query = (input.query ?? "").trim();
   const emptyBase = (asOf: string, q: string): FindSellersOutput => ({
@@ -1173,7 +1175,7 @@ export async function findSellers(
     rules_version: publicRulesVersion(new Date(asOf)),
     as_of: asOf,
     truncated: false,
-    next_action: nextAfterFind(false),
+    ...(extended ? { next_action: nextAfterFind(false) } : {}),
   });
 
   if (input.query === undefined) {
@@ -1197,11 +1199,11 @@ export async function findSellers(
   const [pool, untestedLists, registeredHosts] = await Promise.all([
     listingsForLikes(likes, (like, poolLimit) => deps.findAlternatives(like, poolLimit)),
     Promise.all(likes.map((like) => deps.findUntested(like))),
-    protectHostsOf(deps),
+    extended ? protectHostsOf(deps) : Promise.resolve(new Set<string>()),
   ]);
 
   let listings = pool.listings;
-  if (tagCheck.ok && tagCheck.tags.length > 0) {
+  if (extended && tagCheck.ok && tagCheck.tags.length > 0) {
     listings = listings.filter((s) => listingMatchesCapabilityTags(s.url, s.description, tagCheck.tags));
   }
   if (input.protect_supported === true) {
@@ -1209,10 +1211,10 @@ export async function findSellers(
   }
 
   const { protectFindRankingForListings } = await import("@/lib/protect/request-evidence");
-  const [protectRanking, protectMeta] = await Promise.all([
-    protectFindRankingForListings(listings),
-    buildFindProtectRankMeta(getDb(), listings, registeredHosts),
-  ]);
+  const protectRanking = await protectFindRankingForListings(listings);
+  const protectMeta = extended
+    ? await buildFindProtectRankMeta(getDb(), listings, registeredHosts)
+    : null;
   const ranked = rankFindAlternatives(listings, null, limit, job, protectRanking);
 
   const seenUrl = new Set<string>();
@@ -1223,10 +1225,8 @@ export async function findSellers(
   });
 
   const mapSeller = (s: FindListing) => {
-    const meta = protectMeta.get(s.resourceKey.toLowerCase());
     const wilson = wilsonLower(s.delivered30d, findJudgedAttempts(s));
-    const tags = inferCapabilityTags(s.url, s.description);
-    return {
+    const base = {
       url: s.url,
       ...sellerDescriptionFields(s.description, includeSellerText),
       text_source: "seller" as const,
@@ -1237,11 +1237,16 @@ export async function findSellers(
       result_unseen_30d: s.resultUnseen30d ?? 0,
       delivered_rate_pct: pct1(s.delivered30d, findJudgedAttempts(s)),
       wilson_lower_bound: wilson,
-      protect_adjusted_lower_bound: meta?.protect_adjusted_lower_bound ?? wilson,
-      protect_supported: meta?.protect_supported ?? false,
-      capability_tags: tags,
       last_attempt_at: s.lastAttemptAt,
       record_url: recordUrlOf(s.observatoryId),
+    };
+    if (!extended) return base;
+    const meta = protectMeta!.get(s.resourceKey.toLowerCase());
+    return {
+      ...base,
+      protect_adjusted_lower_bound: meta?.protect_adjusted_lower_bound ?? wilson,
+      protect_supported: meta?.protect_supported ?? false,
+      capability_tags: inferCapabilityTags(s.url, s.description),
     };
   };
 
@@ -1263,7 +1268,7 @@ export async function findSellers(
       rules_version: publicRulesVersion(new Date(pool.fetchedAt)),
       as_of: pool.fetchedAt,
       truncated: false,
-      next_action: nextAfterFind(sellers.length > 0),
+      ...(extended ? { next_action: nextAfterFind(sellers.length > 0) } : {}),
     },
     ["untested", "sellers"],
   );
