@@ -1,13 +1,9 @@
-<<<<<<< HEAD
-import { KEYLESS_DAILY_FREE_LIMIT, keylessDailyEnabled, overagePriceUsdcLabel } from "@/lib/keyless-daily/config";
-import { paidCheckRails } from "@/lib/paid-check/config";
-
-=======
 // ============================================================
 // PRICING_OG_TITLE、PRICING_OG_DESCRIPTION を export する。
 // 入口: PRICING_OG_TITLE、PRICING_OG_DESCRIPTION。
 // ============================================================
->>>>>>> 0e2b42d1 (Add module headers to src/lib/og files that start with code.)
+import { KEYLESS_DAILY_FREE_LIMIT, keylessDailyEnabled, overagePriceUsdcLabel } from "@/lib/keyless-daily/config";
+import { paidCheckRails } from "@/lib/paid-check/config";
 export const PRICING_OG_TITLE = "vet402 pricing: free x402 seller checks, paid limits";
 // 2026-12-14: 鍵なしの /api/v1/check は 1 IP・1 UTC 日あたり KEYLESS_DAILY_FREE_LIMIT 回まで無料、その先は 1 回 overagePriceAtomic の 402。
 // 数と値段は keyless-daily/config.ts から作る（旗が閉じていれば書かない）。
