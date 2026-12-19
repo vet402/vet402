@@ -1,0 +1,57 @@
+"use client";
+
+import { useMemo, useState } from "react";
+import CodeBlock from "@/components/docs/CodeBlock";
+import { SITE_URL } from "@/lib/site-url";
+import {
+  SIGNUP_FIRST_CALL_SAMPLE_URL,
+  keyedFirstCallDecisionCurl,
+  keyedFirstCallHostedMcpJson,
+} from "@/lib/docs/signup-first-call";
+
+type FirstCallSnippetsProps = {
+  apiKey: string;
+  /** Page origin when known (client). Falls back to SITE_URL on the server. */
+  origin?: string;
+};
+
+export function FirstCallSnippets({ apiKey, origin }: FirstCallSnippetsProps) {
+  const [payeeUrl, setPayeeUrl] = useState("");
+  const siteOrigin =
+    origin ??
+    (typeof window !== "undefined" ? window.location.origin : SITE_URL);
+
+  const curl = useMemo(
+    () => keyedFirstCallDecisionCurl(apiKey, siteOrigin, payeeUrl),
+    [apiKey, siteOrigin, payeeUrl],
+  );
+  const mcp = useMemo(
+    () => keyedFirstCallHostedMcpJson(apiKey, siteOrigin),
+    [apiKey, siteOrigin],
+  );
+
+  return (
+    <div className="space-y-6">
+      <label className="block space-y-2 text-[0.8125rem]">
+        <span className="doc-caption block">Payee URL for the example call (optional)</span>
+        <input
+          type="url"
+          inputMode="url"
+          autoComplete="off"
+          className="doc-input text-[1.0625rem]"
+          placeholder={SIGNUP_FIRST_CALL_SAMPLE_URL}
+          value={payeeUrl}
+          onChange={(e) => setPayeeUrl(e.target.value)}
+        />
+      </label>
+      <CodeBlock
+        label="curl: resolve a URL, then read the decision (keyed)"
+        code={curl}
+      />
+      <CodeBlock
+        label="Cursor / Claude Desktop mcp.json (hosted MCP with your key)"
+        code={mcp}
+      />
+    </div>
+  );
+}
