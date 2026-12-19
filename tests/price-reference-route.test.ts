@@ -86,3 +86,67 @@ test("bulk stays 404 when PRICE_REFERENCE_BULK_ENABLED is true and PRICE_REFEREN
   const res = await bulkGET(new NextRequest("http://localhost/api/v1/price-reference/bulk"));
   assert.equal(res.status, 404);
 });
+
+/** Any property read on the injected DB counts as a touch, and any call fails as an unreachable DB would. */
+function makeDbSpy() {
+  const spy = { touches: 0 };
+  const fail = () => {
+    throw new Error("db spy: unreachable");
+  };
+  const handler: ProxyHandler<object> = {
+    get() {
+      spy.touches += 1;
+      return new Proxy(fail, handler);
+    },
+    apply() {
+      spy.touches += 1;
+      throw new Error("db spy: unreachable");
+    },
+  };
+  return { spy, db: new Proxy(fail, handler) };
+}
+
+function withUnreachableDatabaseUrl<T>(fn: () => Promise<T>): Promise<T> {
+  const prev = process.env.DATABASE_URL;
+  process.env.DATABASE_URL = "postgres://probe:probe@127.0.0.1:1/unreachable";
+  return fn().finally(() => {
+    if (prev === undefined) delete process.env.DATABASE_URL;
+    else process.env.DATABASE_URL = prev;
+  });
+}
+
+function probeRequest(method = "GET"): NextRequest {
+  return new NextRequest("http://localhost/api/v1/price-reference?use_bucket=weather", {
+    method,
+    headers: { "x-real-ip": "203.0.113.10" },
+  });
+}
+
+test("PRICE_REFERENCE_ENABLED off: GET, HEAD and POST answer 404 before the IP limit and never touch the DB", async () => {
+  delete process.env.PRICE_REFERENCE_ENABLED;
+  await withUnreachableDatabaseUrl(async () => {
+    const { spy, db } = makeDbSpy();
+    __setDbForTests(db);
+    const get = await priceGET(probeRequest());
+    const head = await priceHEAD(probeRequest("HEAD"));
+    const post = await pricePOST(probeRequest("POST"));
+    const bulk = await bulkGET(new NextRequest("http://localhost/api/v1/price-reference/bulk"));
+    assert.equal(get.status, 404);
+    assert.equal(head.status, 404);
+    assert.equal(post.status, 404);
+    assert.equal(bulk.status, 404);
+    assert.equal(get.headers.get("x-ratelimit-limit"), null);
+    assert.equal(spy.touches, 0);
+  });
+});
+
+test("the DB spy above does see the IP limit when the flag is on (control for the flag-off case)", async () => {
+  process.env.PRICE_REFERENCE_ENABLED = "true";
+  await withUnreachableDatabaseUrl(async () => {
+    const { spy, db } = makeDbSpy();
+    __setDbForTests(db);
+    const res = await priceGET(probeRequest());
+    assert.notEqual(res.status, 404);
+    assert.ok(spy.touches > 0);
+  });
+});
