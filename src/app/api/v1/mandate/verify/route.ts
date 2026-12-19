@@ -43,15 +43,16 @@ export async function POST(request: NextRequest) {
     );
   }
 
-  const gate = await publicRateLimit(request, "mandate-verify", RL_LIMIT, RL_WINDOW_MS);
-  if (!gate.ok) return gate.response;
-
+  // Flag before the IP limit: with the flag off this route answers without consuming the IP limit, so it never reads the DB.
   if (!mandateVerifyEnabled()) {
     return NextResponse.json(
       { error: "mandate_verify_disabled" },
-      { status: 403, headers: { ...gate.headers, "Cache-Control": "no-store" } },
+      { status: 403, headers: { "Cache-Control": "no-store" } },
     );
   }
+
+  const gate = await publicRateLimit(request, "mandate-verify", RL_LIMIT, RL_WINDOW_MS);
+  if (!gate.ok) return gate.response;
 
   let body: unknown;
   try {
