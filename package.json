@@ -118,7 +118,8 @@
     "jsdom": "^30.0.1",
     "tailwindcss": "^4",
     "tsx": "^4.20.3",
-    "typescript": "^5"
+    "@typescript/native": "npm:typescript@^7",
+    "typescript": "npm:@typescript/typescript6@^6.0.2"
   },
   "overrides": {
     "@tailwindcss/postcss": {
