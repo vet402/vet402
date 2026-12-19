@@ -5824,18 +5824,52 @@ async function purchaseOne(input: {
     return { kind: "halted", settled: false, spent: 0n, haltReason: preSignHalt.reason, skipReason: "pre_sign_halt" };
   }
 
-  // ここから先は署名する。このバッチの残高の見積もりから差し引く（決済は非同期なので、
-  // 成立を待たずに「使った」とみなす——過大に見積もって署名し続けないため）。
-  // Gateway はウォレットの USDC ではなく、バッチ内の Gateway available から引く。
-  if (isArcGateway) commitArcGateway(amount);
-  else payerFunds.commit(payerChain, payerOwner, amount);
-
   const challengeForPaymentHeader = { bodyText: firstBody, headers: first.headers };
   const evmSeller402Resource =
     challenge.x402Version === 2 ? gatewaySellerResource(challengeForPaymentHeader) : null;
   const evmNeedsPaymentIdentifier =
     challenge.x402Version === 2 && paymentIdentifierRequiredOnChallenge(challengeForPaymentHeader);
   let evmPaymentShapeMeta: Record<string, unknown> | null = null;
+  const evmPaymentPath =
+    !(mppSelection && mppSelection.accept) &&
+    !isSolana &&
+    !isXrpl &&
+    !isStellar &&
+    !isHedera &&
+    !isArcGateway;
+  let evmAuthorization: ReturnType<typeof buildAuthorization> | null = null;
+  if (evmPaymentPath && evmNeedsPaymentIdentifier) {
+    evmAuthorization = alignAuthorizationToAcceptAmount(
+      buildAuthorization({
+        from: signAccount.address,
+        to: accept.payTo,
+        value: accept.amount,
+        nowSec: Math.floor(Date.now() / 1000),
+        maxTimeoutSeconds: accept.maxTimeoutSeconds,
+      }),
+      accept.amount,
+    );
+    try {
+      assertPaymentIdentifierBuildable(evmAuthorization.nonce.replace(/^0x/i, ""), challengeForPaymentHeader);
+    } catch (error) {
+      await releaseUnsignedReservation(db, reservation.rowId, {
+        status: "request_error",
+        rawResponseMeta: tagMeta({
+          phase: "pre_sign",
+          reason: "payment_identifier_unbuildable",
+          error: redactForLog(error),
+        }),
+      });
+      invalidateDecisionCache(candidate.id);
+      return { kind: "skipped", settled: false, spent: 0n, skipReason: "payment_identifier_unbuildable" };
+    }
+  }
+
+  // ここから先は署名する。このバッチの残高の見積もりから差し引く（決済は非同期なので、
+  // 成立を待たずに「使った」とみなす——過大に見積もって署名し続けないため）。
+  // Gateway はウォレットの USDC ではなく、バッチ内の Gateway available から引く。
+  if (isArcGateway) commitArcGateway(amount);
+  else payerFunds.commit(payerChain, payerOwner, amount);
 
   try {
     // Sign — from here on the money is live, so the ledger row ALWAYS carries
@@ -6061,20 +6095,19 @@ async function purchaseOne(input: {
       authNonce = gatewaySigned.authorization.nonce;
       header = gatewaySigned.header;
     } else {
-      const authorization = alignAuthorizationToAcceptAmount(
-        buildAuthorization({
-          from: signAccount.address,
-          to: accept.payTo,
-          value: accept.amount,
-          nowSec: Math.floor(Date.now() / 1000),
-          maxTimeoutSeconds: accept.maxTimeoutSeconds,
-        }),
-        accept.amount,
-      );
+      const authorization =
+        evmAuthorization ??
+        alignAuthorizationToAcceptAmount(
+          buildAuthorization({
+            from: signAccount.address,
+            to: accept.payTo,
+            value: accept.amount,
+            nowSec: Math.floor(Date.now() / 1000),
+            maxTimeoutSeconds: accept.maxTimeoutSeconds,
+          }),
+          accept.amount,
+        );
       authNonce = authorization.nonce;
-      if (evmNeedsPaymentIdentifier) {
-        assertPaymentIdentifierBuildable(authorization.nonce.replace(/^0x/i, ""), challengeForPaymentHeader);
-      }
       const { signature } = await signX402Payment({ account: signAccount, accept, authorization });
       const evmAlignedResource =
         challenge.x402Version === 2

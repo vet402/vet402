@@ -80,6 +80,28 @@ function amountEnglishInAnswer(fields: { reason: string | null; amountText: stri
   return false;
 }
 
+function resourceMismatchInAnswer(fields: { err: string | null; msg: string }): boolean {
+  if (fields.err === "resource_mismatch") return true;
+  return fields.err === "verification_failed" && /resource mismatch/i.test(fields.msg);
+}
+
+/** Amount English in the paid answer, independent of the error name. */
+export function paidAnswerHasAmountEnglish(meta: unknown): boolean {
+  const fields = paidAnswerFields(meta);
+  return fields !== null && amountEnglishInAnswer(fields);
+}
+
+/** Recorded authorization did not match the declared accept amount. */
+export function paymentAmountRecordedUnalignedOnRow(meta: unknown): boolean {
+  return paymentShapeOnRow(meta)?.paymentAmountAligned === false;
+}
+
+/** Declared resource was copied, yet the seller still answered resource mismatch. */
+export function paymentResourceEchoedMismatchOnRow(meta: unknown): boolean {
+  const fields = paidAnswerFields(meta);
+  return paymentResourceEchoedOnRow(meta) && fields !== null && resourceMismatchInAnswer(fields);
+}
+
 /** True when the 402 asked for an identifier or resource copy that the recorded header facts do not show. */
 export function paymentEnvelopeFactsIncomplete(meta: unknown): boolean {
   if (paymentIdentifierRequiredOnRow(meta) && !paymentIdentifierSentOnRow(meta)) return true;
@@ -92,10 +114,7 @@ export function paidAnswerIndicatesVet402PaymentShapeError(meta: unknown): boole
   if (!fields) return false;
   const { jsonParsed, err, reason, msg, amountText } = fields;
   if (err === "payment_identifier_required") return !paymentIdentifierSentOnRow(meta);
-  if (err === "verification_failed") {
-    if (/resource mismatch/i.test(msg) && !paymentResourceEchoedOnRow(meta)) return true;
-  }
-  if (err === "resource_mismatch") return !paymentResourceEchoedOnRow(meta);
+  if (resourceMismatchInAnswer({ err, msg })) return !paymentResourceEchoedOnRow(meta);
   if (reason === "amount-below-price" || reason === "insufficient_authorized_amount") {
     return !paymentAmountAlignedOnRow(meta);
   }
