@@ -78,6 +78,7 @@ import { PAYER_FUNDS_GATE_SINCE, payerFundsAtSigning, type FundsAtSigning } from
 import { GATEWAY_NOT_CHARGED_EXPIRED } from "@/lib/observatory/arc-gateway-words";
 import {
   paidAnswerHasAmountEnglish,
+  paidAnswerIndicatesVet402PaymentShapeError,
   paymentAmountEnglishWithAlignedAmountOnRow,
   paymentAmountRecordedUnalignedOnRow,
   paymentEnvelopeFactsIncomplete,
@@ -954,6 +955,17 @@ function modeKeyOf(r: SellerRowFacts, held: HeldReason | null): string {
       if (
         !(r.httpStatusPaid !== null && r.httpStatusPaid >= 500) &&
         paymentEnvelopeFactsIncomplete(r.meta)
+      ) {
+        return "payment_envelope_shape";
+      }
+      // 記録済みの paymentShape で、宣言として読めない resource や未 echo の mismatch は売り手側にしない。
+      if (
+        !(r.httpStatusPaid !== null && r.httpStatusPaid >= 500) &&
+        r.meta !== null &&
+        typeof r.meta === "object" &&
+        r.meta.paymentShape !== undefined &&
+        r.meta.paymentShape !== null &&
+        paidAnswerIndicatesVet402PaymentShapeError(r.meta)
       ) {
         return "payment_envelope_shape";
       }

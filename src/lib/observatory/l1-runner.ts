@@ -199,6 +199,7 @@ import {
 } from "./arc-gateway";
 import {
   assertPaymentIdentifierBuildable,
+  declaredPaymentResourceUrl,
   evmV2PaymentSignatureResource,
   paymentIdentifierFromChallenge,
   paymentIdentifierRequiredOnChallenge,
@@ -5919,7 +5920,7 @@ async function purchaseOne(input: {
         });
         evmPaymentShapeMeta = {
           paymentIdentifierRequired: evmNeedsPaymentIdentifier,
-          paymentResourceDeclared: typeof evmSeller402Resource?.url === "string",
+          paymentResourceDeclared: declaredPaymentResourceUrl(evmSeller402Resource) !== null,
           ...observed,
         };
       }

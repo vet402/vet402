@@ -282,6 +282,32 @@ function resourceUrlOf(value: unknown): string | null {
   return rec && typeof rec.url === "string" ? rec.url : null;
 }
 
+function hasEdgeSpaceOrControl(url: string): boolean {
+  if (url.length === 0) return false;
+  const first = url.charCodeAt(0);
+  const last = url.charCodeAt(url.length - 1);
+  const edge = (c: number) => c <= 0x1f || c === 0x7f || c === 0x20;
+  return edge(first) || edge(last);
+}
+
+/**
+ * A 402 resource.url is a declaration only when it is an absolute http(s) URL
+ * with no leading or trailing space or control character (U+0000–U+001F, U+007F).
+ */
+export function declaredPaymentResourceUrl(
+  sellerResource: Record<string, unknown> | null,
+): string | null {
+  const url = resourceUrlOf(sellerResource);
+  if (url === null || url.length === 0 || hasEdgeSpaceOrControl(url)) return null;
+  try {
+    const parsed = new URL(url);
+    if (parsed.protocol !== "http:" && parsed.protocol !== "https:") return null;
+    return url;
+  } catch {
+    return null;
+  }
+}
+
 /**
  * v2 EVM PAYMENT-SIGNATURE resource. Keep the traditional `{ url: resourceUrl }`
  * unless the 402 resource.url differs from the url vet402 would send. Then send
@@ -291,7 +317,7 @@ export function evmV2PaymentSignatureResource(input: {
   resourceUrl: string;
   sellerResource: Record<string, unknown> | null;
 }): { url: string } | undefined {
-  const declaredUrl = resourceUrlOf(input.sellerResource);
+  const declaredUrl = declaredPaymentResourceUrl(input.sellerResource);
   if (declaredUrl !== null && declaredUrl !== input.resourceUrl) return { url: declaredUrl };
   return undefined;
 }
@@ -334,7 +360,7 @@ export function paymentShapeFromSentHeader(input: {
   }
   const paymentIdentifierSent = identifierIdOnHeader(decoded);
   const sentUrl = resourceUrlOf(decoded.resource);
-  const declaredUrl = resourceUrlOf(input.sellerResource);
+  const declaredUrl = declaredPaymentResourceUrl(input.sellerResource);
   const paymentResourceEchoed =
     input.sellerResource !== null && sentUrl !== null && declaredUrl !== null && sentUrl === declaredUrl;
   const paymentResourceUrlAligned =

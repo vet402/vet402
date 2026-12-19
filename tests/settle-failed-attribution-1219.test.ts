@@ -7,6 +7,7 @@ import {
   assertPaymentIdentifierBuildable,
   assertPaymentIdentifierPatternReachable,
   buildPaymentIdentifierId,
+  declaredPaymentResourceUrl,
   evmV2PaymentSignatureResource,
   idMatchesSafeSellerPaymentIdPattern,
   paymentIdentifierFromChallenge,
@@ -25,6 +26,7 @@ import { classifyRow, type SellerRowFacts } from "@/lib/sellers/fix-modes";
 import {
   paidAnswerIndicatesVet402PaymentShapeError,
   paymentEnvelopeFactsIncomplete,
+  paymentResourceEchoedMismatchOnRow,
 } from "@/lib/sellers/payment-shape-classification";
 
 const BASE_ACCEPT: ChallengeAccept = {
@@ -91,7 +93,7 @@ function encodeWithSellerResource(
   });
 }
 
-test("F: gateway-402 production 402 echoes short resource in PAYMENT-SIGNATURE", () => {
+test("F: gateway-402 production 402 short resource.url is not an http(s) declaration", () => {
   const resourceUrl = "https://translate.google.gateway-402.com/v3/projects/test:detectLanguage";
   const sellerResource = { url: "translate", description: "detect language" };
   const b64 = Buffer.from(
@@ -100,7 +102,7 @@ test("F: gateway-402 production 402 echoes short resource in PAYMENT-SIGNATURE",
   const headers = new Headers({ "PAYMENT-REQUIRED": b64 });
   assert.deepEqual(gatewaySellerResource({ bodyText: "{}", headers }), sellerResource);
   const { headerValue } = encodeWithSellerResource(resourceUrl, sellerResource);
-  assert.equal(JSON.stringify(decodePaymentResource(headerValue)), JSON.stringify({ url: "translate" }));
+  assert.equal(JSON.stringify(decodePaymentResource(headerValue)), JSON.stringify({ url: resourceUrl }));
 });
 
 test("高1: 402 resource.url matches candidate url keeps traditional { url } bytes", () => {
@@ -132,9 +134,9 @@ test("高1: 402 resource.url matches candidate url keeps traditional { url } byt
 
 test("高1: 402 resource.url different from candidate url aligns declared url only", () => {
   const resourceUrl = "https://seller.example/task";
-  const sellerResource = { url: "translate", description: "weather", mimeType: "application/json" };
+  const sellerResource = { url: "https://other.example/declared", description: "weather", mimeType: "application/json" };
   const { headerValue } = encodeWithSellerResource(resourceUrl, sellerResource);
-  assert.equal(JSON.stringify(decodePaymentResource(headerValue)), JSON.stringify({ url: "translate" }));
+  assert.equal(JSON.stringify(decodePaymentResource(headerValue)), JSON.stringify({ url: "https://other.example/declared" }));
   const observed = paymentShapeFromSentHeader({
     header: { headerName: "PAYMENT-SIGNATURE", headerValue },
     sellerResource,
@@ -940,4 +942,113 @@ test("低1: identifier pattern mismatch still stops before funds commit", () => 
   assert.match(beforeCommit, /assertPaymentIdentifierBuildable\(/);
   assert.match(beforeCommit, /payment_identifier_unbuildable/);
   assert.match(beforeCommit, /spent:\s*0n/);
+});
+
+const CANDIDATE_RESOURCE_URL = "https://seller.example/task";
+const RESOURCE_MISMATCH_EMPTY_URL_BODY =
+  '{"error":"verification_failed","message":"Resource mismatch: expected https://seller.example/task, got "}';
+
+const UNDECLARED_RESOURCE_URLS: { name: string; url: string }[] = [
+  { name: "empty", url: "" },
+  { name: "space", url: " " },
+  { name: "nul", url: "\u0000" },
+  { name: "https with trailing nul", url: "https://seller.example/task\u0000" },
+  { name: "ftp", url: "ftp://x" },
+  { name: "slash relative", url: "/relative" },
+  { name: "relative path", url: "relative/path" },
+];
+
+for (const row of UNDECLARED_RESOURCE_URLS) {
+  test(`宣言 URL ではない resource.url は未宣言: ${row.name}`, () => {
+    const sellerResource = { url: row.url, mimeType: "application/json" };
+    assert.equal(declaredPaymentResourceUrl(sellerResource), null);
+    assert.equal(evmV2PaymentSignatureResource({ resourceUrl: CANDIDATE_RESOURCE_URL, sellerResource }), undefined);
+    const { headerValue } = encodeWithSellerResource(CANDIDATE_RESOURCE_URL, sellerResource);
+    assert.equal(JSON.stringify(decodePaymentResource(headerValue)), JSON.stringify({ url: CANDIDATE_RESOURCE_URL }));
+    const observed = paymentShapeFromSentHeader({
+      header: { headerName: "PAYMENT-SIGNATURE", headerValue },
+      sellerResource,
+      resourceUrl: CANDIDATE_RESOURCE_URL,
+    });
+    assert.equal(observed.paymentResourceEchoed, false);
+    assert.equal(observed.paymentResourceUrlAligned, false);
+    const classified = classifyRow(
+      unpaid402SellerRow({
+        bodyHead: RESOURCE_MISMATCH_EMPTY_URL_BODY,
+        paymentShape: {
+          paymentIdentifierRequired: false,
+          paymentResourceDeclared: false,
+          ...observed,
+        },
+      }),
+    );
+    assert.ok(classified.mode);
+    assert.notEqual(classified.bucket, "seller");
+    assert.notEqual(classified.mode.key, "payment_refused");
+  });
+}
+
+test("正しい別 URL の宣言は従来どおり echo し、mismatch は seller", () => {
+  const sellerResource = { url: "https://other.example/task", mimeType: "application/json" };
+  assert.equal(declaredPaymentResourceUrl(sellerResource), "https://other.example/task");
+  assert.deepEqual(evmV2PaymentSignatureResource({ resourceUrl: CANDIDATE_RESOURCE_URL, sellerResource }), {
+    url: "https://other.example/task",
+  });
+  const { headerValue } = encodeWithSellerResource(CANDIDATE_RESOURCE_URL, sellerResource);
+  assert.equal(JSON.stringify(decodePaymentResource(headerValue)), JSON.stringify({ url: "https://other.example/task" }));
+  const observed = paymentShapeFromSentHeader({
+    header: { headerName: "PAYMENT-SIGNATURE", headerValue },
+    sellerResource,
+    resourceUrl: CANDIDATE_RESOURCE_URL,
+  });
+  assert.equal(observed.paymentResourceEchoed, true);
+  assert.equal(observed.paymentResourceUrlAligned, true);
+  const classified = classifyRow(
+    unpaid402SellerRow({
+      bodyHead: `{"error":"verification_failed","message":"Resource mismatch: expected https://other.example/task, got https://other.example/task"}`,
+      paymentShape: {
+        paymentIdentifierRequired: false,
+        paymentResourceDeclared: true,
+        ...observed,
+      },
+    }),
+  );
+  assert.ok(classified.mode);
+  assert.equal(classified.mode.key, "payment_refused");
+  assert.equal(classified.bucket, "seller");
+});
+
+test("再現: 空 URL と Resource mismatch 本文は seller にならない", () => {
+  const sellerResource = { url: "", mimeType: "application/json" };
+  assert.equal(declaredPaymentResourceUrl(sellerResource), null);
+  const { headerValue } = encodeWithSellerResource(CANDIDATE_RESOURCE_URL, sellerResource);
+  assert.equal(JSON.stringify(decodePaymentResource(headerValue)), JSON.stringify({ url: CANDIDATE_RESOURCE_URL }));
+  const observed = paymentShapeFromSentHeader({
+    header: { headerName: "PAYMENT-SIGNATURE", headerValue },
+    sellerResource,
+    resourceUrl: CANDIDATE_RESOURCE_URL,
+  });
+  const meta = {
+    bodyHead: RESOURCE_MISMATCH_EMPTY_URL_BODY,
+    paymentShape: {
+      paymentIdentifierRequired: false,
+      paymentResourceDeclared: false,
+      ...observed,
+    },
+  };
+  assert.equal(paymentResourceEchoedMismatchOnRow(meta), false);
+  const classified = classifyRow(unpaid402SellerRow(meta));
+  assert.ok(classified.mode);
+  assert.notEqual(classified.bucket, "seller");
+  assert.notEqual(classified.mode.key, "payment_refused");
+});
+
+test("l1-runner: paymentResourceDeclared は宣言 URL 判定の結果だけで決める", () => {
+  const src = l1RunnerSource();
+  const commitAt = fundsCommitIndex(src);
+  const idx = src.indexOf("const builtAuthorization = buildAuthorization({", commitAt);
+  assert.ok(idx > commitAt);
+  const evmBlock = src.slice(idx, idx + 2800);
+  assert.match(evmBlock, /paymentResourceDeclared:/);
+  assert.doesNotMatch(evmBlock, /paymentResourceDeclared:\s*typeof evmSeller402Resource\?\.url === "string"/);
 });
