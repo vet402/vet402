@@ -3,6 +3,12 @@ import { medianMicro, usdPercentiles } from "@/lib/price-reference/percentile";
 import { microToUsd6 } from "@/lib/price-reference/ledger-usd";
 import type { PriceReferenceStatus, PriceReferenceV1, PriceReferenceInput } from "@/lib/price-reference/types";
 
+/** k-anonymity and USD sample floors for price_reference.v1. Public docs read these values. */
+export const PRICE_REFERENCE_MIN_LISTINGS_N = 3;
+export const PRICE_REFERENCE_MIN_DISTINCT_SETTLED_30D = 10;
+export const PRICE_REFERENCE_MIN_DISTINCT_SETTLED_USD_30D = 10;
+export const PRICE_REFERENCE_MIN_USD_READABLE_LISTINGS = 1;
+
 export type PurchaseRow = {
   endpointId: string;
   status: string;
@@ -63,10 +69,14 @@ export function buildBucketAggregate(body: BucketAggregateInput): Omit<PriceRefe
     if (listingMedian !== null && listingMedian > 0n) priceMicros.push(listingMedian);
   }
 
-  const usdSampleOk = body.distinct_settled_usd_30d >= 10 && priceMicros.length > 0;
+  const usdSampleOk =
+    body.distinct_settled_usd_30d >= PRICE_REFERENCE_MIN_DISTINCT_SETTLED_USD_30D &&
+    priceMicros.length >= PRICE_REFERENCE_MIN_USD_READABLE_LISTINGS;
 
   const sufficient =
-    body.listings_n >= 3 && body.distinct_settled_30d >= 10 && (settledRows.length === 0 || usdSampleOk);
+    body.listings_n >= PRICE_REFERENCE_MIN_LISTINGS_N &&
+    body.distinct_settled_30d >= PRICE_REFERENCE_MIN_DISTINCT_SETTLED_30D &&
+    (settledRows.length === 0 || usdSampleOk);
 
   const status: PriceReferenceStatus = sufficient ? "ok" : "insufficient_sample";
 

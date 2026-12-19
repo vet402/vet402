@@ -18,6 +18,11 @@ import { inviteRequired } from "@/lib/dashboard/signup-core";
 import { mcpCheckRateLimitedNextStep } from "@/lib/api/next-step";
 import { mcpBucketCapPhrase } from "@/lib/mcp/public-limits";
 import { SITE_URL } from "@/lib/site-url";
+import {
+  PRICE_REFERENCE_MIN_DISTINCT_SETTLED_30D,
+  PRICE_REFERENCE_MIN_LISTINGS_N,
+  PRICE_REFERENCE_MIN_USD_READABLE_LISTINGS,
+} from "@/lib/price-reference/aggregate";
 import { MCP_DOCS_CONNECT_CURSOR } from "@/lib/docs/mcp-page-text";
 import {
   API_DOCS_PRIMARY_INTEGRATION_LEAD,
@@ -381,7 +386,7 @@ export function apiDocEndpoints(at: Date = new Date()): ApiDocEndpoint[] {
   {
     method: "GET",
     path: "/api/v1/price-reference?use_bucket=weather",
-    note: "Behind PRICE_REFERENCE_ENABLED. Default off. While the flag is off this path answers 404 like an unknown API route. Key-less signed price_reference.v1 for a capability use_bucket (16 allowed tags). Aggregates active listings and vet402 L1 settled purchases in the last 30 days. When listings_n is below 3 or distinct_settled_30d is below 10, status is insufficient_sample and price fields are null. Optional network (CAIP-2, for example eip155:8453) limits listings and purchases to that network. Listings without a network are omitted when network is set. MCP get_price_reference is listed only when the flag is on and returns the same JSON. No key and no charge.",
+    note: `Behind PRICE_REFERENCE_ENABLED. Default off. While the flag is off this path answers 404 like an unknown API route. Key-less signed price_reference.v1 for a capability use_bucket (16 allowed tags). Aggregates active listings and vet402 L1 settled purchases in the last 30 days. When listings_n is below ${PRICE_REFERENCE_MIN_LISTINGS_N} or distinct_settled_30d is below ${PRICE_REFERENCE_MIN_DISTINCT_SETTLED_30D}, status is insufficient_sample and price fields are null. When settled purchases exist, status stays insufficient_sample unless at least ${PRICE_REFERENCE_MIN_USD_READABLE_LISTINGS} listing has a USD-readable price. Optional network (CAIP-2, for example eip155:8453) limits listings and purchases to that network. Listings without a network are omitted when network is set. MCP get_price_reference is listed only when the flag is on and returns the same JSON. No key and no charge.`,
     response: `{ "type": "price_reference.v1", "input": { "use_bucket": "weather", "network": null }, "status": "insufficient_sample", "listings_n": 0, "distinct_settled_30d": 0, "price_usd": null, "delivered_rate_30d": null, "effective_price_median_usd": null, "delivered_per_dollar": null, "protect_pass_rate_30d": null, "signature_envelope": { "algorithm": "Ed25519", "canonicalization": "RFC8785-JCS", "key_id": "…", "issued_at": "…", "expires_at": "…", "signature": "0x…" } }`,
   },
   {

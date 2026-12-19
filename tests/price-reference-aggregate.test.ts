@@ -1,6 +1,10 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { buildBucketAggregate } from "@/lib/price-reference/aggregate";
+import { readFileSync } from "node:fs";
+import {
+  buildBucketAggregate,
+  PRICE_REFERENCE_MIN_USD_READABLE_LISTINGS,
+} from "@/lib/price-reference/aggregate";
 
 const usdPurchase = (amountMicro: bigint, delivered = true) => ({
   endpointId: "a",
@@ -9,6 +13,12 @@ const usdPurchase = (amountMicro: bigint, delivered = true) => ({
   payloadNonEmpty: true,
   amountMicro,
   eurcMicro: null,
+});
+
+test("USD-readable listing floor is the exported implementation constant", () => {
+  assert.equal(PRICE_REFERENCE_MIN_USD_READABLE_LISTINGS, 1);
+  const src = readFileSync("src/lib/price-reference/aggregate.ts", "utf8");
+  assert.match(src, /priceMicros\.length >= PRICE_REFERENCE_MIN_USD_READABLE_LISTINGS/);
 });
 
 test("k-anonymity masks price fields when listings or distinct settled are low", () => {

@@ -43,6 +43,35 @@ test("public price-reference docs say the surface is behind PRICE_REFERENCE_ENAB
   }
 });
 
+test("OpenAPI and API list name the USD-readable listing floor from the implementation", async () => {
+  const {
+    PRICE_REFERENCE_MIN_LISTINGS_N,
+    PRICE_REFERENCE_MIN_DISTINCT_SETTLED_30D,
+    PRICE_REFERENCE_MIN_USD_READABLE_LISTINGS,
+  } = await import("@/lib/price-reference/aggregate");
+  const openapi = readFileSync(join(ROOT, "docs/openapi.yaml"), "utf8");
+  const start = openapi.indexOf("  /api/v1/price-reference:");
+  const end = openapi.indexOf("  /api/v1/price-reference/bulk:");
+  assert.ok(start >= 0 && end > start, "price-reference OpenAPI block");
+  const block = openapi.slice(start, end);
+  assert.match(block, new RegExp(`listings_n is below ${PRICE_REFERENCE_MIN_LISTINGS_N}`));
+  assert.match(block, new RegExp(`distinct_settled_30d is below ${PRICE_REFERENCE_MIN_DISTINCT_SETTLED_30D}`));
+  assert.match(
+    block,
+    new RegExp(`at least ${PRICE_REFERENCE_MIN_USD_READABLE_LISTINGS} listing[s]? .*USD-readable`, "i"),
+  );
+
+  const { apiDocEndpoints } = await import("@/lib/docs/api-endpoints-data");
+  const card = apiDocEndpoints().find((e) => e.path.startsWith("/api/v1/price-reference?"));
+  assert.ok(card, "price-reference API list card");
+  assert.match(card!.note, new RegExp(`listings_n is below ${PRICE_REFERENCE_MIN_LISTINGS_N}`));
+  assert.match(card!.note, new RegExp(`distinct_settled_30d is below ${PRICE_REFERENCE_MIN_DISTINCT_SETTLED_30D}`));
+  assert.match(
+    card!.note,
+    new RegExp(`at least ${PRICE_REFERENCE_MIN_USD_READABLE_LISTINGS} listing[s]? .*USD-readable`, "i"),
+  );
+});
+
 test("capability-tag DDL steps work before merge and before the flag is on", () => {
   const body = readFileSync(join(ROOT, "docs/operations/price-reference-capability-tags.md"), "utf8");
   assert.match(body, /scripts\/sql\/2026-12-19-price-reference-capability-tags\.sql/);
