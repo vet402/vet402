@@ -479,14 +479,6 @@ export const getPriceReferenceOutput = z
       })
       .strict()
       .nullable(),
-    price_eurc: z
-      .object({
-        p25: z.string(),
-        median: z.string(),
-        p75: z.string(),
-      })
-      .strict()
-      .nullable(),
     delivered_rate_30d: z.number().min(0).max(1).nullable(),
     effective_price_median_usd: z.string().nullable(),
     delivered_per_dollar: z.number().min(0).nullable(),

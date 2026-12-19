@@ -1,10 +1,9 @@
 import {
   type AffiliatedListsState,
-  buildAffiliatedListsState,
   isAffiliatedForProtect,
   isStaticallyAffiliatedForProtect,
-  verifiedEmptyAffiliatedListsState,
 } from "@/lib/protect/affiliated-lists";
+import { networkMatches } from "@/lib/price-reference/bucket-membership";
 import {
   selectDeduplicatedRows,
   summarizeProtectEligible,
@@ -12,10 +11,22 @@ import {
   type ProtectOutcomeRow,
 } from "@/lib/protect/evidence";
 
-export async function loadProtectAffiliatedLists(): Promise<Extract<AffiliatedListsState, { ok: true }>> {
-  const state = await buildAffiliatedListsState();
-  if (state.ok) return state;
-  return verifiedEmptyAffiliatedListsState();
+const PROTECT_WINDOW_MS = 30 * 24 * 60 * 60 * 1000;
+
+export function filterProtectOutcomesForPriceReference(
+  rows: readonly ProtectOutcomeRow[],
+  origins: ReadonlySet<string>,
+  network: string | null,
+  observedAt: Date,
+): ProtectOutcomeRow[] {
+  const observedMs = observedAt.getTime();
+  return rows.filter((row) => {
+    if (!origins.has(row.origin)) return false;
+    if (!networkMatches(row.chain, network)) return false;
+    const decided = Date.parse(row.decidedAt);
+    if (!Number.isFinite(decided) || decided > observedMs) return false;
+    return observedMs - decided >= 0 && observedMs - decided <= PROTECT_WINDOW_MS;
+  });
 }
 
 export function filterProtectRowsForOrigins(

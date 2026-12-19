@@ -17,7 +17,6 @@ export type BucketAggregateInput = {
   listings_n: number;
   distinct_settled_30d: number;
   distinct_settled_usd_30d: number;
-  distinct_settled_eurc_30d: number;
   purchases: readonly PurchaseRow[];
   protectPass: number;
   protectFail: number;
@@ -43,7 +42,7 @@ function isDeliveredRow(row: PurchaseRow): boolean {
  *   effective_price_median_usd = median(price) / delivered_rate（配送成功あたりの期待支払い）
  *   delivered_per_dollar = delivered_rate / median(price)
  *
- * delivered_rate と effective_price は USDC 換算可能な settled のみ（EURC は price_eur に分離）。
+ * delivered_rate と effective_price は USDC 換算可能な settled のみ（EURC は USD 欄に混ぜない）。
  */
 export function buildBucketAggregate(body: BucketAggregateInput): Omit<PriceReferenceV1, "signature_envelope"> {
   const settledRows = body.purchases.filter((p) => isSettled(p.status));
@@ -57,24 +56,15 @@ export function buildBucketAggregate(body: BucketAggregateInput): Omit<PriceRefe
     .map((p) => p.amountMicro)
     .filter((m): m is bigint => m !== null && m > 0n);
 
-  const eurcSettledWithPrice = settledRows.filter((p) => p.eurcMicro !== null && p.eurcMicro > 0n);
-  const eurcMicros = eurcSettledWithPrice
-    .map((p) => p.eurcMicro)
-    .filter((m): m is bigint => m !== null && m > 0n);
-
   const usdSampleOk = body.distinct_settled_usd_30d >= 10 && priceMicros.length > 0;
-  const eurcSampleOk = body.distinct_settled_eurc_30d >= 10 && eurcMicros.length > 0;
 
   const sufficient =
-    body.listings_n >= 3 &&
-    body.distinct_settled_30d >= 10 &&
-    (settledRows.length === 0 || usdSampleOk || eurcSampleOk);
+    body.listings_n >= 3 && body.distinct_settled_30d >= 10 && (settledRows.length === 0 || usdSampleOk);
 
   const status: PriceReferenceStatus = sufficient ? "ok" : "insufficient_sample";
 
   let delivered_rate_30d: number | null = null;
   let price_usd = null as ReturnType<typeof usdPercentiles>;
-  let price_eurc = null as ReturnType<typeof usdPercentiles>;
   let effective_price_median_usd: string | null = null;
   let delivered_per_dollar: number | null = null;
 
@@ -92,10 +82,6 @@ export function buildBucketAggregate(body: BucketAggregateInput): Omit<PriceRefe
     }
   }
 
-  if (status === "ok" && eurcSampleOk && eurcMicros.length > 0) {
-    price_eurc = usdPercentiles(eurcMicros);
-  }
-
   let protect_pass_rate_30d: number | null = null;
   const protectN = body.protectPass + body.protectFail;
   if (status === "ok" && protectN >= 3 && body.protectRatePublishable === true) {
@@ -109,7 +95,6 @@ export function buildBucketAggregate(body: BucketAggregateInput): Omit<PriceRefe
     listings_n: body.listings_n,
     distinct_settled_30d: body.distinct_settled_30d,
     price_usd: status === "ok" ? price_usd : null,
-    price_eurc: status === "ok" ? price_eurc : null,
     delivered_rate_30d: status === "ok" ? delivered_rate_30d : null,
     effective_price_median_usd: status === "ok" ? effective_price_median_usd : null,
     delivered_per_dollar: status === "ok" ? delivered_per_dollar : null,

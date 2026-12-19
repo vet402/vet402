@@ -32,8 +32,6 @@ export type PriceReferenceV1 = {
   listings_n: number;
   distinct_settled_30d: number;
   price_usd: PriceUsdBand | null;
-  /** EURC ledger units at 6 decimal places (EUR, not USD). Null when no EURC-priced settled rows. */
-  price_eurc: PriceUsdBand | null;
   delivered_rate_30d: number | null;
   effective_price_median_usd: string | null;
   delivered_per_dollar: number | null;

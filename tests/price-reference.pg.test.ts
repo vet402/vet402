@@ -168,6 +168,13 @@ test("loadBucketAggregate answers when x402_endpoint_capability_tags is missing"
 CREATE INDEX IF NOT EXISTS x402_endpoint_capability_tags_bucket_idx
   ON x402_endpoint_capability_tags (use_bucket);`;
   try {
+    const dbNameRows = await db.execute(sql`SELECT current_database() AS name`);
+    const dbName = String((dbNameRows as unknown as { name: string }[])[0]?.name ?? "");
+    if (!/_test|test_|^test$/i.test(dbName)) {
+      t.skip(`refusing DROP on non-test database: ${dbName}`);
+      return;
+    }
+
     const host = `wt-p22-notags-${Date.now()}.example`;
     const resourceUrl = `https://${host}/v1/weather/forecast`;
 

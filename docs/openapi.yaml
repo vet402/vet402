@@ -9460,7 +9460,6 @@ components:
         - listings_n
         - distinct_settled_30d
         - price_usd
-        - price_eurc
         - delivered_rate_30d
         - effective_price_median_usd
         - delivered_per_dollar
@@ -9478,15 +9477,6 @@ components:
         listings_n: { type: integer, minimum: 0 }
         distinct_settled_30d: { type: integer, minimum: 0 }
         price_usd:
-          oneOf:
-            - type: object
-              required: [p25, median, p75]
-              properties:
-                p25: { type: string }
-                median: { type: string }
-                p75: { type: string }
-            - type: "null"
-        price_eurc:
           oneOf:
             - type: object
               required: [p25, median, p75]

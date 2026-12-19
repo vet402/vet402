@@ -1,4 +1,4 @@
-import { and, eq, gte, inArray, isNull, lte, or, sql } from "drizzle-orm";
+import { and, eq, gte, inArray, isNull, lte, or, sql, type SQL } from "drizzle-orm";
 import type { CapabilityTag } from "@/lib/discovery/capability-tags";
 import type { NeonHttpDatabase } from "drizzle-orm/neon-http";
 import type { PostgresJsDatabase } from "drizzle-orm/postgres-js";
@@ -18,7 +18,10 @@ import {
   originsExclusiveToUseBucket,
 } from "@/lib/price-reference/bucket-membership";
 import { ledgerUnitsToEur6, ledgerUnitsToUsd6, usd6ToMicro } from "@/lib/price-reference/ledger-usd";
-import { protectStatsForPriceReference } from "@/lib/price-reference/protect-bucket";
+import {
+  filterProtectOutcomesForPriceReference,
+  protectStatsForPriceReference,
+} from "@/lib/price-reference/protect-bucket";
 import { buildAffiliatedListsState } from "@/lib/protect/affiliated-lists";
 import { loadPayerResolutionsForRows } from "@/lib/protect/outcomes-read";
 import { signPriceReference } from "@/lib/price-reference/sign";
@@ -58,7 +61,6 @@ export async function loadBucketAggregate(
       listings_n: 0,
       distinct_settled_30d: 0,
       distinct_settled_usd_30d: 0,
-      distinct_settled_eurc_30d: 0,
       purchases: [],
       protectPass: 0,
       protectFail: 0,
@@ -159,13 +161,7 @@ export async function loadBucketAggregate(
       .filter((p) => p.status === "settled" && p.amountMicro !== null && p.amountMicro > 0n)
       .map((p) => p.endpointId),
   );
-  const settledEurcEndpoints = new Set(
-    purchases
-      .filter((p) => p.status === "settled" && p.eurcMicro !== null && p.eurcMicro > 0n)
-      .map((p) => p.endpointId),
-  );
   const distinct_settled_usd_30d = settledUsdEndpoints.size;
-  const distinct_settled_eurc_30d = settledEurcEndpoints.size;
 
   const protectOrigins = new Set<string>();
   for (const ep of inBucket) {
@@ -179,6 +175,14 @@ export async function loadBucketAggregate(
   if (protectOrigins.size > 0) {
     try {
       const affiliatedLists = await buildAffiliatedListsState();
+      const protectWhere: SQL[] = [
+        gte(protectOutcomes.decidedAt, since),
+        lte(protectOutcomes.decidedAt, now),
+        inArray(protectOutcomes.origin, [...protectOrigins]),
+      ];
+      if (input.network) {
+        protectWhere.push(eq(protectOutcomes.chain, input.network));
+      }
       const outcomeRows = await db
         .select({
           idempotencyKey: protectOutcomes.idempotencyKey,
@@ -197,13 +201,10 @@ export async function loadBucketAggregate(
           chain: protectOutcomes.chain,
         })
         .from(protectOutcomes)
-        .where(
-          and(gte(protectOutcomes.decidedAt, since), inArray(protectOutcomes.origin, [...protectOrigins])),
-        );
+        .where(and(...protectWhere));
       const asEvidence: ProtectOutcomeRow[] = [];
       for (const row of outcomeRows) {
-        if (!protectOrigins.has(row.origin)) continue;
-        asEvidence.push({
+        const evidenceRow = {
           idempotencyKey: row.idempotencyKey,
           paymentInfoHash: row.paymentInfoHash,
           itemIndex: row.itemIndex,
@@ -218,10 +219,17 @@ export async function loadBucketAggregate(
           origin: row.origin,
           receiver: row.receiver,
           chain: row.chain,
-        });
+        };
+        asEvidence.push(evidenceRow);
       }
-      const payerByUnitKey = await loadPayerResolutionsForRows(db, asEvidence);
-      const stats = protectStatsForPriceReference(asEvidence, affiliatedLists, payerByUnitKey, now);
+      const scopedEvidence = filterProtectOutcomesForPriceReference(
+        asEvidence,
+        protectOrigins,
+        input.network,
+        now,
+      );
+      const payerByUnitKey = await loadPayerResolutionsForRows(db, scopedEvidence);
+      const stats = protectStatsForPriceReference(scopedEvidence, affiliatedLists, payerByUnitKey, now);
       protectPass = stats.protectPass;
       protectFail = stats.protectFail;
       protectRatePublishable = stats.protectRatePublishable;
@@ -237,7 +245,6 @@ export async function loadBucketAggregate(
     listings_n,
     distinct_settled_30d,
     distinct_settled_usd_30d,
-    distinct_settled_eurc_30d,
     purchases,
     protectPass,
     protectFail,
