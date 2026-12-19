@@ -15,6 +15,7 @@ export const MANDATE_EIP712_TYPES = {
     { name: "disclosure_mode", type: "string" },
     { name: "proof_system", type: "string" },
     { name: "budget_commitment", type: "bytes32" },
+    { name: "zk_proof_hex", type: "bytes" },
     { name: "allowed_origins_hash", type: "bytes32" },
     { name: "requires_refundability", type: "bool" },
     { name: "revocation_kind", type: "string" },
@@ -43,6 +44,11 @@ function bytes32OrZero(hex: string | null): Hex {
   return hex as Hex;
 }
 
+function bytesOrEmpty(hex: string | null): Hex {
+  if (!hex) return "0x";
+  return hex as Hex;
+}
+
 export function mandateTypedDataMessage(mandate: MandateV1) {
   return {
     type: mandate.type,
@@ -54,6 +60,7 @@ export function mandateTypedDataMessage(mandate: MandateV1) {
     disclosure_mode: mandate.disclosure_mode,
     proof_system: mandate.proof_system,
     budget_commitment: mandate.budget_commitment as Hex,
+    zk_proof_hex: bytesOrEmpty(mandate.zk_proof_hex),
     allowed_origins_hash: bytes32OrZero(mandate.allowed_origins_hash),
     requires_refundability: mandate.requires_refundability,
     revocation_kind: mandate.revocation_source.kind,

@@ -14,7 +14,6 @@ import type { MandateV1, VerifyMandateResponse } from "./types";
 import { mandateV1Schema, verifyMandateInputSchema } from "./types";
 
 export { minimalBudgetCommitment, allowedOriginsHashForTargetOrigin };
-export { zkRangeBudgetCommitment } from "./groth16-stub";
 
 function failure(
   partial: Pick<VerifyMandateResponse, "reason_code"> &
@@ -78,7 +77,26 @@ export async function verifyMandate(
 
   const issued = Date.parse(mandate.issued_at);
   const expires = Date.parse(mandate.expires_at);
-  if (!Number.isFinite(issued) || !Number.isFinite(expires) || issued > at.getTime() || at.getTime() >= expires) {
+  // SPEC_GAP: spec_v2.2.md §4.4 lines 880-891 have no not-yet-valid or invalid-datetime code.
+  if (!Number.isFinite(issued) || !Number.isFinite(expires)) {
+    return failure(
+      {
+        reason_code: "mandate_datetime_invalid",
+        requires_refundability: mandate.requires_refundability,
+      },
+      at,
+    );
+  }
+  if (issued > at.getTime()) {
+    return failure(
+      {
+        reason_code: "mandate_not_yet_valid",
+        requires_refundability: mandate.requires_refundability,
+      },
+      at,
+    );
+  }
+  if (at.getTime() >= expires) {
     return failure(
       {
         reason_code: "mandate_expired",
@@ -130,9 +148,9 @@ export async function verifyMandate(
     withinBudget = checkMinimalBudget(mandate, requested_amount_base);
   } else if (mandate.disclosure_mode === "zk_range_proof") {
     // SPEC_GAP: spec_v2.2.md §4.4 lines 785-788 select groth16_bn254, but no
-    // real verifier or verification key is specified. The plaintext-cap stub
-    // is not a range proof. Fail closed. Closest listed code: mandate_zk_proof_invalid
-    // (lines 889). No "verifier unavailable" code exists in lines 880-891.
+    // real verifier or verification key is specified. Fail closed. Closest
+    // listed code: mandate_zk_proof_invalid (lines 889). Over-cap zk also
+    // returns this code until a real verifier exists.
     return failure(
       {
         reason_code: "mandate_zk_proof_invalid",
@@ -157,11 +175,16 @@ export async function verifyMandate(
   }
 
   if (!withinBudget) {
+    // SPEC_GAP: spec_v2.2.md §4.4 line 58 asks for "within cap", but minimal
+    // + proof_system none hides the cap. hash(nonce, requested) can confirm
+    // an exact-amount mandate. A mismatch cannot tell under-cap from over-cap.
+    // Closest listed code would be mandate_budget_exceeded (line 887), which
+    // is false for requested 400000 against a 500000 commitment.
     return failure(
       {
-        reason_code: "mandate_budget_exceeded",
+        reason_code: "mandate_budget_unverified",
         origin_allowed: originOk,
-        within_budget: false,
+        within_budget: null,
         revoked: null,
         requires_refundability: mandate.requires_refundability,
       },
@@ -195,14 +218,29 @@ export async function verifyMandate(
     );
   }
 
-  const nonceFresh = await consumeMandateNonce(mandate.chain_id, mandate.nonce);
-  if (!nonceFresh) {
+  const nonceStatus = await consumeMandateNonce(mandate.chain_id, mandate.nonce);
+  if (nonceStatus === "unavailable") {
+    // SPEC_GAP: §4.4 has no retryable nonce-store failure code. Response
+    // schema lines 863-893 also have no retryable field.
     return failure(
       {
-        reason_code: "mandate_revoked",
+        reason_code: "mandate_nonce_check_unavailable",
         origin_allowed: originOk,
         within_budget: true,
-        revoked: true,
+        revoked: false,
+        requires_refundability: mandate.requires_refundability,
+      },
+      at,
+    );
+  }
+  if (nonceStatus === "reused") {
+    // SPEC_GAP: §4.4 line 885 lists mandate_revoked, which is a different event.
+    return failure(
+      {
+        reason_code: "mandate_nonce_reused",
+        origin_allowed: originOk,
+        within_budget: true,
+        revoked: false,
         requires_refundability: mandate.requires_refundability,
       },
       at,

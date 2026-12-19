@@ -10,8 +10,12 @@ import {
   signMandateV1,
 } from "@/lib/mandate/test-build";
 import { verifyMandate } from "@/lib/mandate/verify";
-import { encodeGroth16RangeProofStub } from "@/lib/mandate/groth16-stub";
-import { allowedOriginsHashForTargetOrigin, minimalBudgetCommitment } from "@/lib/mandate/eip712";
+import {
+  allowedOriginsHashForTargetOrigin,
+  mandateEip712Digest,
+  minimalBudgetCommitment,
+  recoverMandateSigner,
+} from "@/lib/mandate/eip712";
 import type { VerifyMandateResponse } from "@/lib/mandate/types";
 import {
   clearMandateRevocationCacheForTests,
@@ -96,13 +100,12 @@ test("review high2: plaintext-cap groth16 stub proof is not mandate_valid", asyn
   setMandateRevocationListVerifierForTests(async () => true);
   setMandateIssuerVerifierForTests(async () => true);
   const maxAmountBase = 1_000_000n;
-  const proof = encodeGroth16RangeProofStub(maxAmountBase);
-  assert.equal(BigInt(proof.slice(0, 66)), maxAmountBase);
   const mandate = await buildZkRangeMandate({ maxAmountBase });
-  assert.equal(mandate.zk_proof_hex?.slice(0, 66).toLowerCase(), proof.slice(0, 66).toLowerCase());
+  const plaintextCapProof = `0x${maxAmountBase.toString(16).padStart(64, "0")}${"00".repeat(32)}`;
+  const withPlaintextCap = { ...mandate, zk_proof_hex: plaintextCapProof };
   const out = await verifyMandate(
     {
-      mandate,
+      mandate: withPlaintextCap,
       requested_amount_base: "1",
       target_origin: "https://seller.example",
     },
@@ -314,8 +317,8 @@ test("review mid6: expired cache entries for other locators are dropped", async 
   assert.equal(mandateRevocationCacheSizeForTests(), 1);
 });
 
-test("review low7: zk over cap uses mandate_budget_exceeded when a real verifier exists", async () => {
-  // Until a real verifier exists, zk_range_proof stays fail-closed and is not valid.
+test("review low7: zk over cap returns mandate_zk_proof_invalid until a real verifier exists", async () => {
+  // Until a real verifier exists, over-cap zk_range_proof stays fail-closed as mandate_zk_proof_invalid.
   setMandateRevocationFetcherForTests(emptyRevocations);
   setMandateRevocationListVerifierForTests(async () => true);
   setMandateIssuerVerifierForTests(async () => true);
@@ -327,10 +330,162 @@ test("review low7: zk over cap uses mandate_budget_exceeded when a real verifier
   });
   assertVerified(out);
   assert.equal(out.valid, false);
+  assert.equal(out.reason_code, "mandate_zk_proof_invalid");
 });
 
 test("allowed origin hash still matches the target origin helper", () => {
   const hash = allowedOriginsHashForTargetOrigin("https://seller.example");
   assert.equal(hash.startsWith("0x"), true);
   assert.equal(hash.length, 66);
+});
+
+test("review r3 mid1: 400000 under a 500000 commitment is not mandate_budget_exceeded", async () => {
+  setMandateRevocationFetcherForTests(emptyRevocations);
+  setMandateRevocationListVerifierForTests(async () => true);
+  setMandateIssuerVerifierForTests(async () => true);
+  setMandateNonceStoreForTests(createMemoryMandateNonceStore());
+  const mandate = await buildMinimalExactMandate({ amountBase: 500_000n });
+  const out = await verifyMandate(
+    {
+      mandate,
+      requested_amount_base: "400000",
+      target_origin: "https://seller.example",
+    },
+    { revocationFetcher: emptyRevocations },
+  );
+  assertVerified(out);
+  assert.equal(out.valid, false);
+  assert.notEqual(out.reason_code, "mandate_budget_exceeded");
+  assert.equal(out.reason_code, "mandate_budget_unverified");
+  assert.equal(out.within_budget, null);
+});
+
+test("review r3 mid2: second use of the same nonce is reused, revoked false", async () => {
+  setMandateRevocationFetcherForTests(emptyRevocations);
+  setMandateRevocationListVerifierForTests(async () => true);
+  setMandateIssuerVerifierForTests(async () => true);
+  setMandateNonceStoreForTests(createMemoryMandateNonceStore());
+  const mandate = await buildMinimalExactMandate({ amountBase: 10n });
+  const req = {
+    mandate,
+    requested_amount_base: "10",
+    target_origin: "https://seller.example",
+  };
+  const first = await verifyMandate(req, { revocationFetcher: emptyRevocations });
+  const second = await verifyMandate(req, { revocationFetcher: emptyRevocations });
+  assertVerified(first);
+  assertVerified(second);
+  assert.equal(first.valid, true);
+  assert.equal(second.valid, false);
+  assert.equal(second.reason_code, "mandate_nonce_reused");
+  assert.equal(second.revoked, false);
+});
+
+test("review r3 mid2: nonce store exception is retryable unavailable, revoked false", async () => {
+  setMandateRevocationFetcherForTests(emptyRevocations);
+  setMandateRevocationListVerifierForTests(async () => true);
+  setMandateIssuerVerifierForTests(async () => true);
+  setMandateNonceStoreForTests({
+    consume: async () => {
+      throw new Error("mandate_used_nonces missing");
+    },
+  });
+  const mandate = await buildMinimalExactMandate({
+    amountBase: 10n,
+    nonce: `0x${"ee".repeat(32)}`,
+  });
+  const out = await verifyMandate(
+    {
+      mandate,
+      requested_amount_base: "10",
+      target_origin: "https://seller.example",
+    },
+    { revocationFetcher: emptyRevocations },
+  );
+  assertVerified(out);
+  assert.equal(out.valid, false);
+  assert.equal(out.reason_code, "mandate_nonce_check_unavailable");
+  assert.equal(out.revoked, false);
+  assert.notEqual(out.reason_code, "mandate_revoked");
+});
+
+test("review r3 low1: issued_at in 2099 is not mandate_expired", async () => {
+  setMandateRevocationFetcherForTests(emptyRevocations);
+  const mandate = await buildMinimalExactMandate({
+    amountBase: 1n,
+    issuedAt: "2099-01-01T00:00:00.000Z",
+    expiresAt: "2100-01-01T00:00:00.000Z",
+  });
+  const out = await verifyMandate(
+    {
+      mandate,
+      requested_amount_base: "1",
+      target_origin: "https://seller.example",
+    },
+    { now: new Date("2026-12-20T00:00:00.000Z"), revocationFetcher: emptyRevocations },
+  );
+  assertVerified(out);
+  assert.equal(out.valid, false);
+  assert.notEqual(out.reason_code, "mandate_expired");
+  assert.equal(out.reason_code, "mandate_not_yet_valid");
+});
+
+test("review r3 low1: unparseable issued_at is not mandate_expired", async () => {
+  setMandateRevocationFetcherForTests(emptyRevocations);
+  const mandate = await buildMinimalExactMandate({
+    amountBase: 1n,
+    issuedAt: "not-a-datetime",
+    expiresAt: "2027-01-01T00:00:00.000Z",
+  });
+  const out = await verifyMandate(
+    {
+      mandate,
+      requested_amount_base: "1",
+      target_origin: "https://seller.example",
+    },
+    { now: new Date("2026-12-20T00:00:00.000Z"), revocationFetcher: emptyRevocations },
+  );
+  assertVerified(out);
+  assert.equal(out.valid, false);
+  assert.notEqual(out.reason_code, "mandate_expired");
+  assert.equal(out.reason_code, "mandate_datetime_invalid");
+});
+
+test("review r3 low2: swapping zk_proof_hex breaks EIP-712 signer recovery", async () => {
+  const mandate = await buildZkRangeMandate({ maxAmountBase: 1_000_000n });
+  const issuer = mandateTestAccount().address.toLowerCase();
+  const original = await recoverMandateSigner(mandate);
+  assert.equal(original?.toLowerCase(), issuer);
+  const digestBefore = await mandateEip712Digest(mandate);
+  const swapped = { ...mandate, zk_proof_hex: "0xdeadbeef" };
+  const digestAfter = await mandateEip712Digest(swapped);
+  assert.notEqual(digestAfter, digestBefore);
+  const recovered = await recoverMandateSigner(swapped);
+  assert.notEqual(recovered?.toLowerCase(), issuer);
+});
+
+test("review r3 low3: public mandate path and tests do not import the range-proof stub module", async () => {
+  const { readdirSync, readFileSync } = await import("node:fs");
+  const { join } = await import("node:path");
+  const stubImport = /from ["'][^"']*groth16-stub["']/;
+  const mandateDir = join(process.cwd(), "src/lib/mandate");
+  for (const name of readdirSync(mandateDir)) {
+    if (!name.endsWith(".ts")) continue;
+    const src = readFileSync(join(mandateDir, name), "utf8");
+    assert.equal(stubImport.test(src), false, name);
+  }
+  const testDir = join(process.cwd(), "tests");
+  for (const name of readdirSync(testDir)) {
+    if (!name.endsWith(".ts")) continue;
+    const src = readFileSync(join(testDir, name), "utf8");
+    assert.equal(stubImport.test(src), false, name);
+  }
+});
+
+test("review r3 low3: verify_mandate description says zk_range_proof is rejected without verification", async () => {
+  const { TOOL_TEXT } = await import("@/lib/mcp/text");
+  const description = TOOL_TEXT.verify_mandate.description;
+  assert.match(description, /zk_range_proof/);
+  assert.match(description, /mandate_zk_proof_invalid/);
+  assert.match(description, /does not verify/);
 });

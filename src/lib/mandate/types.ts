@@ -55,6 +55,12 @@ export const verifyMandateReasonCodeSchema = z.enum([
   "mandate_origin_disallowed",
   "mandate_zk_proof_invalid",
   "revocation_check_unavailable",
+  // SPEC_GAP: spec_v2.2.md §4.4 lines 880-891 list none of the codes below.
+  "mandate_budget_unverified",
+  "mandate_nonce_reused",
+  "mandate_nonce_check_unavailable",
+  "mandate_not_yet_valid",
+  "mandate_datetime_invalid",
 ]);
 
 export type VerifyMandateReasonCode = z.infer<typeof verifyMandateReasonCodeSchema>;

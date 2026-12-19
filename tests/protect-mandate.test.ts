@@ -79,7 +79,7 @@ test("minimal exact mandate: valid path", async () => {
   assert.equal(out.revoked, false);
 });
 
-test("minimal: budget exceeded when requested does not match commitment", async () => {
+test("minimal: commitment mismatch is unverifiable budget, not mandate_budget_exceeded", async () => {
   armLaterChecks();
   setMandateRevocationFetcherForTests(emptyRevocations);
   const mandate = await buildMinimalExactMandate({ amountBase: 100_000n });
@@ -90,7 +90,8 @@ test("minimal: budget exceeded when requested does not match commitment", async 
   });
   assertVerified(out);
   assert.equal(out.valid, false);
-  assert.equal(out.reason_code, "mandate_budget_exceeded");
+  assert.notEqual(out.reason_code, "mandate_budget_exceeded");
+  assert.equal(out.reason_code, "mandate_budget_unverified");
 });
 
 test("zk_range_proof groth16: within max cap", async () => {
@@ -107,7 +108,7 @@ test("zk_range_proof groth16: within max cap", async () => {
   assert.equal(out.reason_code, "mandate_zk_proof_invalid");
 });
 
-test("zk_range_proof: over cap fails", async () => {
+test("zk_range_proof over cap still returns mandate_zk_proof_invalid until a real verifier exists", async () => {
   armLaterChecks();
   setMandateRevocationFetcherForTests(emptyRevocations);
   const mandate = await buildZkRangeMandate({ maxAmountBase: 100_000n });

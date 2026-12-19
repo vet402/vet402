@@ -51,16 +51,33 @@ export function getMandateNonceStore(): MandateNonceStore {
   return memorySingleton;
 }
 
-export async function consumeMandateNonce(chainId: string, nonce: string): Promise<boolean> {
-  if (testStore) return testStore.consume(chainId, nonce);
+export type MandateNonceConsumeStatus = "fresh" | "reused" | "unavailable";
+
+async function consumeFromStore(
+  store: MandateNonceStore,
+  chainId: string,
+  nonce: string,
+): Promise<MandateNonceConsumeStatus> {
+  try {
+    return (await store.consume(chainId, nonce)) ? "fresh" : "reused";
+  } catch {
+    return "unavailable";
+  }
+}
+
+export async function consumeMandateNonce(
+  chainId: string,
+  nonce: string,
+): Promise<MandateNonceConsumeStatus> {
+  if (testStore) return consumeFromStore(testStore, chainId, nonce);
   try {
     const { getDb } = await import("@/lib/db/client");
     const db = getDb();
     if (db) {
-      return createPgMandateNonceStore(db).consume(chainId, nonce);
+      return consumeFromStore(createPgMandateNonceStore(db), chainId, nonce);
     }
   } catch {
-    return false;
+    return "unavailable";
   }
-  return memorySingleton.consume(chainId, nonce);
+  return consumeFromStore(memorySingleton, chainId, nonce);
 }

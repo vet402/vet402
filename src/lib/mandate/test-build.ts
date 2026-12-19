@@ -1,4 +1,4 @@
-import type { Hex, PrivateKeyAccount } from "viem";
+import { keccak256, toBytes, type Hex, type PrivateKeyAccount } from "viem";
 import { privateKeyToAccount } from "viem/accounts";
 import type { MandateV1 } from "./types";
 import {
@@ -7,8 +7,6 @@ import {
   MANDATE_EIP712_TYPES,
   minimalBudgetCommitment,
 } from "./eip712";
-import { encodeGroth16RangeProofStub } from "./groth16-stub";
-import { zkRangeBudgetCommitment } from "./groth16-stub";
 
 /** Test issuer key (Anvil slot 0). Never use in production mandates. */
 export const MANDATE_TEST_PRIVATE_KEY =
@@ -89,8 +87,8 @@ export async function buildZkRangeMandate(opts: {
   const delegate = `0x${mandateTestDelegateAccount().address.slice(2).toLowerCase()}`;
   const targetOrigin = opts.targetOrigin ?? "https://seller.example";
   const { allowedOriginsHashForTargetOrigin } = await import("./eip712");
-  const budget = zkRangeBudgetCommitment(nonce, opts.maxAmountBase);
-  const proof = encodeGroth16RangeProofStub(opts.maxAmountBase);
+  const budget = keccak256(toBytes(`mandate-test-zk:${nonce}:${opts.maxAmountBase.toString()}`));
+  const proof = `0x${"ab".repeat(48)}` as Hex;
   const base: Omit<MandateV1, "signature"> = {
     type: "mandate.v1",
     adapter_kind: "erc7710",
