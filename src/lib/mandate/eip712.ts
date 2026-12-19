@@ -111,7 +111,18 @@ export async function mandateEip712Digest(mandate: MandateV1): Promise<Hex> {
   });
 }
 
+let recoverCallCountForTests = 0;
+
+export function mandateRecoverCallCountForTests(): number {
+  return recoverCallCountForTests;
+}
+
+export function resetMandateRecoverCallCountForTests(): void {
+  recoverCallCountForTests = 0;
+}
+
 export async function recoverMandateSigner(mandate: MandateV1): Promise<Hex | null> {
+  recoverCallCountForTests += 1;
   try {
     const digest = await mandateEip712Digest(mandate);
     const recovered = await recoverAddress({

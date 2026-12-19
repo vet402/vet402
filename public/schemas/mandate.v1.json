@@ -31,7 +31,7 @@
     "disclosure_mode": { "type": "string", "enum": ["minimal", "zk_range_proof"] },
     "proof_system": { "type": "string", "enum": ["none", "groth16_bn254", "bulletproofs_ristretto255", "plonk_bn254"] },
     "budget_commitment": { "type": "string", "pattern": "^0x[0-9a-fA-F]{64}$" },
-    "zk_proof_hex": { "type": ["string", "null"], "pattern": "^0x[0-9a-fA-F]+$" },
+    "zk_proof_hex": { "type": ["string", "null"], "pattern": "^0x(?:[0-9a-fA-F]{2})+$", "maxLength": 8194 },
     "allowed_origins_hash": { "type": ["string", "null"], "pattern": "^0x[0-9a-fA-F]{64}$" },
     "requires_refundability": { "type": "boolean" },
     "revocation_source": {
@@ -45,6 +45,6 @@
     },
     "issued_at": { "type": "string", "format": "date-time" },
     "expires_at": { "type": "string", "format": "date-time" },
-    "signature": { "type": "string", "pattern": "^0x[0-9a-fA-F]+$" }
+    "signature": { "type": "string", "pattern": "^0x(?:[0-9a-fA-F]{2})+$", "minLength": 132, "maxLength": 16386 }
   }
 }

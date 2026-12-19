@@ -4290,6 +4290,51 @@ paths:
         "409": { description: "proof_unavailable: the sealed day payload does not match its own receipt lines (reported, never rebuilt)" }
         "429": { description: Rate limited }
 
+  /api/v1/mandate/verify:
+    post:
+      operationId: verifyMandate
+      tags: [Trust]
+      summary: Verify enterprise payment mandate (P3-1)
+      description: |
+        Keyless. Off by default until `MANDATE_VERIFY_ENABLED` is true (same
+        switch as MCP `verify_mandate`). Bodies over 64 KiB return 413.
+        60 requests per minute per IP.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [mandate, requested_amount_base, target_origin]
+              properties:
+                mandate:
+                  $ref: "#/components/schemas/MandateV1"
+                requested_amount_base:
+                  type: string
+                  pattern: "^[0-9]+$"
+                target_origin:
+                  type: string
+                  format: uri
+                  maxLength: 253
+      responses:
+        "200":
+          description: Verification result.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/VerifyMandateResponseV1"
+        "400":
+          description: invalid_mandate_input.
+        "403":
+          description: mandate_verify_disabled when MANDATE_VERIFY_ENABLED is off.
+        "413":
+          description: body_too_large when the body is over 64 KiB.
+        "429":
+          description: Rate limited (60 requests per minute per IP).
+        "503":
+          description: temporarily_unavailable.
+
   /api/v1/parent-order-ref/verify:
     post:
       operationId: verifyParentOrderRef
@@ -9658,7 +9703,7 @@ components:
           type: string
           enum: [none, groth16_bn254, bulletproofs_ristretto255, plonk_bn254]
         budget_commitment: { type: string, pattern: "^0x[0-9a-fA-F]{64}$" }
-        zk_proof_hex: { type: ["string", "null"], pattern: "^0x[0-9a-fA-F]+$" }
+        zk_proof_hex: { type: ["string", "null"], pattern: "^0x(?:[0-9a-fA-F]{2})+$", maxLength: 8194 }
         allowed_origins_hash: { type: ["string", "null"], pattern: "^0x[0-9a-fA-F]{64}$" }
         requires_refundability: { type: boolean }
         revocation_source:
@@ -9670,7 +9715,7 @@ components:
             locator: { type: string, maxLength: 256 }
         issued_at: { type: string, format: date-time }
         expires_at: { type: string, format: date-time }
-        signature: { type: string, pattern: "^0x[0-9a-fA-F]+$" }
+        signature: { type: string, pattern: "^0x(?:[0-9a-fA-F]{2})+$", minLength: 132, maxLength: 16386 }
     VerifyMandateResponseV1:
       type: object
       additionalProperties: false

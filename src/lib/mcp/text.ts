@@ -76,7 +76,7 @@ export const TOOL_TEXT = {
       "For disclosure_mode minimal with proof_system none, vet402 cannot check the hidden cap, so within_budget stays null and the result is mandate_budget_unverified. " +
       "vet402 does not verify zk_range_proof. Those mandates return mandate_zk_proof_invalid. An over-cap zk_range_proof also returns mandate_zk_proof_invalid. " +
       "Fail-closed revocation uses an HTTPS list cache TTL of 60s. " +
-      "Listed only when MANDATE_VERIFY_ENABLED is on. Read-only. No API key. Does not execute payments.",
+      "Listed only when MANDATE_VERIFY_ENABLED is on. Read-only. No API key. Does not execute payments. The matching HTTP route is POST /api/v1/mandate/verify.",
   },
   verify_parent_order_ref: {
     title: "Verify subcontract parent order linkage",

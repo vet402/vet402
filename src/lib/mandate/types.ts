@@ -3,7 +3,37 @@ import { VERIFY_MANDATE_REASON_CODES } from "./reason-codes";
 
 const hex32 = z.string().regex(/^0x[0-9a-fA-F]{64}$/);
 const hex40 = z.string().regex(/^0x[0-9a-fA-F]{40}$/);
-const hexBytes = z.string().regex(/^0x[0-9a-fA-F]+$/);
+
+/** EOA ECDSA signatures are 65 bytes. */
+export const MANDATE_SIGNATURE_MIN_BYTES = 65;
+/**
+ * ERC-1271 contract signatures can be longer than 65 bytes. 8192 bytes covers
+ * a large Safe owner set (65 bytes per owner plus framing) and still rejects
+ * unbounded hex before recover or EIP-712 hashing.
+ */
+export const MANDATE_SIGNATURE_MAX_BYTES = 8192;
+/**
+ * groth16_bn254 proofs are a few hundred bytes. 4096 bytes leaves encoding room
+ * and stops unbounded zk_proof_hex from entering EIP-712 hashing.
+ */
+export const MANDATE_ZK_PROOF_MAX_BYTES = 4096;
+
+function hexByteLength(value: string): number {
+  return (value.length - 2) / 2;
+}
+
+const hexBytes = z
+  .string()
+  .regex(/^0x(?:[0-9a-fA-F]{2})+$/)
+  .refine((value) => hexByteLength(value) <= MANDATE_ZK_PROOF_MAX_BYTES);
+
+const signatureHex = z
+  .string()
+  .regex(/^0x(?:[0-9a-fA-F]{2})+$/)
+  .refine((value) => {
+    const n = hexByteLength(value);
+    return n >= MANDATE_SIGNATURE_MIN_BYTES && n <= MANDATE_SIGNATURE_MAX_BYTES;
+  });
 const isoDateTime = z.string().min(10);
 const httpsOrigin = z
   .string()
@@ -41,7 +71,7 @@ export const mandateV1Schema = z
     revocation_source: mandateRevocationSourceSchema,
     issued_at: isoDateTime,
     expires_at: isoDateTime,
-    signature: hexBytes,
+    signature: signatureHex,
   })
   .strict();
 
