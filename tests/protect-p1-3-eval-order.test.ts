@@ -16,7 +16,7 @@ import type { RegistryLoadResult } from "@/lib/protect/registry-snapshot";
 
 const PAY = "0x1111111111111111111111111111111111111111";
 const PUBLIC = [{ address: "93.184.216.34", family: 4 as const }];
-const EIGHT = new Set<string>(SAFE_PAY_PROTECT_REASON_CODES);
+const PUBLIC_PROTECT = new Set<string>(SAFE_PAY_PROTECT_REASON_CODES);
 
 const saved: Record<string, string | undefined> = {};
 
@@ -169,7 +169,8 @@ test("step2 catalog-out decides before ledger read and live 402 fetch", async ()
   assert.equal(out.protect.available, false);
   assert.equal(out.next_action.action_kind, "abort");
   assert.equal(out.next_action.sdk_call, null);
-  assert.equal(EIGHT.has(out.protect.reason_code), true);
+  assert.equal(PUBLIC_PROTECT.has(out.protect.reason_code), true);
+  assert.equal(out.protect.reason_code, "not_in_catalog");
 });
 
 test("step3 in-catalog recommendation null decides before ledger read and live 402 fetch", async () => {
@@ -189,7 +190,8 @@ test("step3 in-catalog recommendation null decides before ledger read and live 4
   assert.equal(counts.registryReads, 0);
   assert.equal(counts.fetches, 0);
   assert.equal(out.next_action.action_kind, "abort");
-  assert.equal(EIGHT.has(out.protect.reason_code), true);
+  assert.equal(PUBLIC_PROTECT.has(out.protect.reason_code), true);
+  assert.equal(out.protect.reason_code, "recommendation_unavailable");
 });
 
 test("step4 unrecognized recommendation decides before ledger read and live 402 fetch", async () => {
@@ -210,7 +212,8 @@ test("step4 unrecognized recommendation decides before ledger read and live 402 
   assert.equal(counts.fetches, 0);
   assert.equal(out.next_action.action_kind, "abort");
   assert.notEqual(out.next_action.action_kind, "call_sdk_protect_pay");
-  assert.equal(EIGHT.has(out.protect.reason_code), true);
+  assert.equal(PUBLIC_PROTECT.has(out.protect.reason_code), true);
+  assert.equal(out.protect.reason_code, "recommendation_unavailable");
 });
 
 test("step5 unreadable registry does not call diagnoseLive", async () => {
@@ -226,7 +229,8 @@ test("step5 unreadable registry does not call diagnoseLive", async () => {
   assert.equal(counts.fetches, 0);
   assert.equal(out.next_action.action_kind, "abort");
   assert.equal(out.next_action.reason_code, "bridge_unavailable");
-  assert.equal(EIGHT.has(out.protect.reason_code), true);
+  assert.equal(out.protect.reason_code, "bridge_unavailable");
+  assert.equal(PUBLIC_PROTECT.has(out.protect.reason_code), true);
   assert.notEqual(out.protect.reason_code, "seller_not_registered");
 });
 
@@ -274,6 +278,8 @@ test("known amount 0 is invalid and emits no payment instruction", () => {
   assert.notEqual(out.next_action.action_kind, "call_standard_x402");
   assert.equal(out.next_action.sdk_call, null);
   assert.equal(out.next_action.action_kind, "abort");
+  assert.equal(out.protect.reason_code, "invalid_amount_usd");
+  assert.notEqual(out.protect.reason_code, "below_single_min");
 });
 
 test("known negative and non-finite amounts emit no payment instruction", () => {
@@ -288,6 +294,8 @@ test("known negative and non-finite amounts emit no payment instruction", () => 
     assert.equal(out.protect.available, false, String(amountUsd));
     assert.equal(out.next_action.action_kind, "abort", String(amountUsd));
     assert.equal(out.next_action.sdk_call, null, String(amountUsd));
+    assert.equal(out.protect.reason_code, "invalid_amount_usd", String(amountUsd));
+    assert.notEqual(out.protect.reason_code, "below_single_min", String(amountUsd));
   }
 });
 
@@ -316,6 +324,8 @@ test("live 402 matching amount 0 is invalid and does not protect-pay", async () 
   assert.equal(out.protect.available, false);
   assert.equal(out.next_action.action_kind, "abort");
   assert.equal(out.next_action.sdk_call, null);
+  assert.equal(out.protect.reason_code, "invalid_amount_usd");
+  assert.notEqual(out.protect.reason_code, "below_single_min");
 });
 
 test("same payTo and network with two USDC amounts is unverified", async () => {
@@ -371,7 +381,7 @@ test("registered ALLOW with two matching live amounts does not protect-pay", asy
   assert.equal(out.next_action.action_kind, "abort");
 });
 
-test("protect.reason_code stays inside spec §3.3(e) eight values on gap rows", () => {
+test("protect.reason_code stays on the public contract list on gap rows", () => {
   const rows = [
     evaluateProtectPlan({ recommendation: "ALLOW", registered: true, amountUsd: 2, notInCatalog: true }),
     evaluateProtectPlan({ recommendation: null, registered: true, amountUsd: 2, notInCatalog: false }),
@@ -388,9 +398,26 @@ test("protect.reason_code stays inside spec §3.3(e) eight values on gap rows", 
       amountUsd: null,
       amountStatus: "unverified",
     }),
+    evaluateProtectPlan({
+      recommendation: "ALLOW",
+      registered: true,
+      amountUsd: 0,
+      amountStatus: "known",
+    }),
   ];
-  for (const out of rows) {
-    assert.equal(EIGHT.has(out.protect.reason_code), true, out.protect.reason_code);
+  const expected = [
+    "not_in_catalog",
+    "recommendation_unavailable",
+    "bridge_unavailable",
+    "amount_unknown",
+    "amount_unverified",
+    "invalid_amount_usd",
+  ];
+  for (let i = 0; i < rows.length; i++) {
+    const out = rows[i]!;
+    assert.equal(out.protect.reason_code, expected[i], expected[i]);
+    assert.equal(out.protect.reason_code, out.next_action.reason_code, expected[i]);
+    assert.equal(PUBLIC_PROTECT.has(out.protect.reason_code), true, out.protect.reason_code);
     assert.equal(safePayProtectBlockSchema.shape.reason_code.safeParse(out.protect.reason_code).success, true);
     assert.equal(out.protect.available, false);
     assert.equal(out.next_action.sdk_call, null);

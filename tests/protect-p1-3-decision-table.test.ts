@@ -30,10 +30,7 @@ function stripMd(value: string): string {
   return value.replace(/`/g, "").replace(/^"|"$/g, "");
 }
 
-function expectedProtectReason(row: ProtectP13DecisionRow, input: CaseInput): string {
-  if (row.id === "R02") {
-    return input.recommendation === "WARN" ? "warn_unprotected" : "seller_not_registered";
-  }
+function expectedProtectReason(row: ProtectP13DecisionRow, _input: CaseInput): string {
   return stripMd(row.protect_reason_code);
 }
 
@@ -500,9 +497,7 @@ for (const c of CASES) {
     assert.equal(out.protect.protect_error_code, err === "null" ? null : err, `${c.rowId} protect_error_code`);
     assert.equal(out.next_action.action_kind, action, `${c.rowId} action_kind`);
     assert.equal(out.next_action.reason_code, nextReason, `${c.rowId} next_action.reason_code`);
-    if (reason === nextReason) {
-      assert.equal(out.protect.reason_code, out.next_action.reason_code, `${c.rowId} matrix reason codes must match`);
-    }
+    assert.equal(out.protect.reason_code, out.next_action.reason_code, `${c.rowId} protect and next_action reason codes must match`);
     assert.deepEqual(out.next_action.sdk_call, sdk, `${c.rowId} sdk_call`);
     assert.equal(out.protect.fee_estimate_basis, fee.basis, `${c.rowId} fee_estimate_basis`);
     assert.equal(out.protect.fee_estimate_usd, fee.usd, `${c.rowId} fee_estimate_usd`);
@@ -540,7 +535,7 @@ test("h5-1 registry stop is bridge_unavailable not seller_not_registered (R04)",
     amountUsd: 2,
     planUrl: PLAN_URL,
   });
-  assert.equal(out.protect.reason_code, "session_uneconomic");
+  assert.equal(out.protect.reason_code, "bridge_unavailable");
   assert.notEqual(out.protect.reason_code, "seller_not_registered");
   assert.equal(out.next_action.reason_code, "bridge_unavailable");
   assert.equal(out.next_action.action_kind, "abort");
@@ -557,7 +552,8 @@ test("h5-2 unverified amount is amount_unverified not session_uneconomic (R09/R1
       amountStatus: "unverified",
       planUrl: PLAN_URL,
     });
-    assert.equal(out.protect.reason_code, "session_uneconomic");
+    assert.equal(out.protect.reason_code, "amount_unverified");
+    assert.notEqual(out.protect.reason_code, "session_uneconomic");
     assert.equal(out.next_action.reason_code, "amount_unverified");
     assert.equal(out.unavailableReason, "amount_unverified");
     assert.equal(out.protect.fee_estimate_basis, "unknown_price");
@@ -575,9 +571,10 @@ test("h5-3 catalog-out and missing verdict are not warn_unprotected (R02/R03)", 
     notInCatalog: true,
     planUrl: PLAN_URL,
   });
-  assert.equal(catalogOut.protect.reason_code, "seller_not_registered");
+  assert.equal(catalogOut.protect.reason_code, "not_in_catalog");
   assert.equal(catalogOut.next_action.reason_code, "not_in_catalog");
   assert.notEqual(catalogOut.protect.reason_code, "warn_unprotected");
+  assert.notEqual(catalogOut.protect.reason_code, "seller_not_registered");
   assert.equal(catalogOut.next_action.action_kind, "abort");
 
   const missing = evaluateProtectPlan({
@@ -587,8 +584,9 @@ test("h5-3 catalog-out and missing verdict are not warn_unprotected (R02/R03)", 
     notInCatalog: false,
     planUrl: PLAN_URL,
   });
-  assert.equal(missing.protect.reason_code, "seller_not_registered");
+  assert.equal(missing.protect.reason_code, "recommendation_unavailable");
   assert.equal(missing.next_action.reason_code, "recommendation_unavailable");
   assert.notEqual(missing.protect.reason_code, "warn_unprotected");
+  assert.notEqual(missing.protect.reason_code, "seller_not_registered");
   assert.equal(missing.next_action.action_kind, "abort");
 });

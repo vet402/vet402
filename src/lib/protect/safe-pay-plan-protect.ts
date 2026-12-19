@@ -4,8 +4,18 @@ import {
   formatFeeEstimateUsd,
 } from "@/lib/protect/batch-fee";
 import { diagnoseLive } from "@/lib/diagnose/diagnose";
-import { canonicalNetwork, pinnedAssetFor, usdAtomic } from "@/lib/diagnose/assets";
+import { parseChallengeText } from "@/lib/diagnose/parse";
+import {
+  canonicalNetwork,
+  isKnownMainnet,
+  payToOk,
+  pinnedAssetFor,
+  READABLE_SCHEMES,
+  usdAtomic,
+} from "@/lib/diagnose/assets";
+import { pinnedFetch } from "@/lib/net/pinned-fetch";
 import type { ProtectUnavailableReasonCode } from "@/lib/protect/protect-unavailable";
+import type { SafePayProtectReasonCode } from "@/lib/protect/protect-reason-codes";
 import { type RegistryLoadResult, isOriginRegistered, loadProtectRegistry } from "@/lib/protect/registry-snapshot";
 import { protectLiteSessionEconomicOk, safePayPlanProtectEnabled } from "@/lib/protect/config";
 import type { CheckSellerOutput, SafePayPlanOutput } from "@/lib/mcp/schemas";
@@ -13,15 +23,7 @@ import type { CheckSellerOutput, SafePayPlanOutput } from "@/lib/mcp/schemas";
 export type SafePayProtectBlock = {
   available: boolean;
   mode: "session-batch" | "single-order" | null;
-  reason_code:
-    | "eligible"
-    | "seller_not_registered"
-    | "warn_use_escrow"
-    | "warn_unprotected"
-    | "score_blocked"
-    | "session_uneconomic"
-    | "below_single_min"
-    | "above_lite_max";
+  reason_code: SafePayProtectReasonCode;
   protect_error_code: "E_SCORE_BLOCK" | "E_SESSION_UNECONOMIC" | "E_BELOW_SINGLE_MIN" | null;
   fee_payer: "seller_deducted";
   fee_estimate_basis: "single_order_exact" | "session_batch_1usd_target" | "unknown_price";
@@ -98,6 +100,13 @@ function usdNumberFromAtomicLedger(ledger: string): number | null {
   return Number.isFinite(n) && n >= 0 ? n : null;
 }
 
+function usdFromLiveAcceptAmount(amount: string, decimals: number): number | null {
+  if (/^0+$/.test(amount)) return 0;
+  const ledger = usdAtomic(amount, decimals);
+  if (!ledger) return null;
+  return usdNumberFromAtomicLedger(ledger);
+}
+
 function isInvalidKnownAmount(amountUsd: number | null): boolean {
   return amountUsd !== null && (!Number.isFinite(amountUsd) || amountUsd <= 0);
 }
@@ -134,11 +143,24 @@ async function scanLive402Amount(
   deps?: Live402AmountUsdDeps,
 ): Promise<Live402Scan> {
   let live: Awaited<ReturnType<typeof diagnoseLive>>;
+  let challengeText = "";
+  const innerFetch = deps?.fetchImpl ?? pinnedFetch;
   try {
     live = await diagnoseLive({
       url,
       method: method?.toUpperCase() === "POST" ? "POST" : "GET",
       ...deps,
+      fetchImpl: async (reqUrl, init, pin) => {
+        const res = await innerFetch(reqUrl, init, pin);
+        if (res.status === 402) {
+          try {
+            challengeText = await res.clone().text();
+          } catch {
+            challengeText = "";
+          }
+        }
+        return res;
+      },
     });
   } catch {
     return { matchedUsd: null, sawCandidate: false, liveFetchFailed: true };
@@ -149,18 +171,31 @@ async function scanLive402Amount(
   const payTo = plan.pay_to?.toLowerCase() || null;
   const planNet = plan.network ? canonicalNetwork(plan.network) : null;
   const candidates: UsdcCandidate[] = [];
-  for (const row of live.payableAccepts) {
-    const pin = pinnedAssetFor(canonicalNetwork(row.network), row.asset);
-    if (!pin || pin.kind !== "usdc") continue;
-    const ledger = usdAtomic(row.amount, pin.decimals);
-    if (!ledger) continue;
-    const usd = usdNumberFromAtomicLedger(ledger);
-    if (usd === null) continue;
-    candidates.push({
-      usd,
-      net: canonicalNetwork(row.network),
-      payTo: row.payTo?.toLowerCase(),
-    });
+  const seen = new Set<string>();
+  const pushCandidate = (row: { network: string; amount: string; asset: string; payTo?: string }) => {
+    const net = canonicalNetwork(row.network);
+    const pin = pinnedAssetFor(net, row.asset);
+    if (!pin || pin.kind !== "usdc") return;
+    const usd = usdFromLiveAcceptAmount(row.amount, pin.decimals);
+    if (usd === null) return;
+    const pay = row.payTo?.toLowerCase();
+    const key = `${net}\0${pay ?? ""}\0${usd}\0${row.amount}`;
+    if (seen.has(key)) return;
+    seen.add(key);
+    candidates.push({ usd, net, payTo: pay });
+  };
+  for (const row of live.payableAccepts) pushCandidate(row);
+  const parsed = challengeText ? parseChallengeText(challengeText) : null;
+  if (parsed?.versionOk) {
+    for (const row of parsed.accepts) {
+      if (!READABLE_SCHEMES.has(row.scheme.toLowerCase())) continue;
+      if (!isKnownMainnet(row.network)) continue;
+      if (!payToOk(row.network, row.payTo)) continue;
+      const pin = pinnedAssetFor(canonicalNetwork(row.network), row.asset);
+      if (!pin?.purchasable || pin.kind !== "usdc") continue;
+      if (!/^0+$/.test(row.amount)) continue;
+      pushCandidate(row);
+    }
   }
   if (candidates.length === 0) return { matchedUsd: null, sawCandidate: false, liveFetchFailed: false };
 
@@ -173,8 +208,10 @@ async function scanLive402Amount(
   if (planNet && payTo && matched.length === 0) {
     return { matchedUsd: null, sawCandidate: true, liveFetchFailed: false };
   }
-  const uniqueUsd = [...new Set(matched.map((row) => row.usd))];
-  if (uniqueUsd.length === 1) return { matchedUsd: uniqueUsd[0]!, sawCandidate: true, liveFetchFailed: false };
+  const uniqueRows = [
+    ...new Set(matched.map((row) => `${row.net}\0${row.payTo ?? ""}\0${row.usd}`)),
+  ];
+  if (uniqueRows.length === 1) return { matchedUsd: matched[0]!.usd, sawCandidate: true, liveFetchFailed: false };
   return { matchedUsd: null, sawCandidate: matched.length > 0 || candidates.length > 0, liveFetchFailed: false };
 }
 
@@ -366,13 +403,6 @@ function amountStatusOf(input: Pick<ProtectPlanEvalInput, "amountUsd" | "amountS
   return "unknown";
 }
 
-function gapProtectReason(
-  recommendation: ProtectPlanEvalInput["recommendation"],
-): SafePayProtectBlock["reason_code"] {
-  if (recommendation === "WARN") return "warn_unprotected";
-  return "seller_not_registered";
-}
-
 function closedEval(
   reason: SafePayProtectBlock["reason_code"],
   unavailableReason: ProtectUnavailableReasonCode,
@@ -394,13 +424,11 @@ function closedEval(
 }
 
 function gapAbortEval(
-  recommendation: ProtectPlanEvalInput["recommendation"],
   unavailableReason: ProtectUnavailableReasonCode,
   fees: Pick<SafePayProtectBlock, "fee_estimate_basis" | "fee_base_units" | "fee_estimate_usd">,
-  nextReason: string,
-  protectReason: SafePayProtectBlock["reason_code"] = gapProtectReason(recommendation),
+  reason: SafePayProtectReasonCode,
 ): ProtectPlanEval {
-  return closedEval(protectReason, unavailableReason, fees, nextFor("abort", nextReason, false, null));
+  return closedEval(reason, unavailableReason, fees, nextFor("abort", reason, false, null));
 }
 
 function warnOrAllowS6Next(
@@ -430,35 +458,23 @@ export function evaluateProtectPlan(input: ProtectPlanEvalInput): ProtectPlanEva
   }
 
   if (input.notInCatalog) {
-    return gapAbortEval(input.recommendation, "not_in_catalog", closedFees, "not_in_catalog");
+    return gapAbortEval("not_in_catalog", closedFees, "not_in_catalog");
   }
 
   if (input.recommendation === null) {
-    return gapAbortEval(input.recommendation, "recommendation_unavailable", closedFees, "recommendation_unavailable");
+    return gapAbortEval("recommendation_unavailable", closedFees, "recommendation_unavailable");
   }
 
   if (input.recommendation !== "ALLOW" && input.recommendation !== "WARN") {
-    return gapAbortEval(input.recommendation, "recommendation_unavailable", closedFees, "recommendation_unavailable");
+    return gapAbortEval("recommendation_unavailable", closedFees, "recommendation_unavailable");
   }
 
   if (amountStatus === "invalid") {
-    return gapAbortEval(
-      input.recommendation,
-      "invalid_amount_usd",
-      unknownFeeFields(),
-      "invalid_amount_usd",
-      "below_single_min",
-    );
+    return gapAbortEval("invalid_amount_usd", unknownFeeFields(), "invalid_amount_usd");
   }
 
   if (input.registryUnreadable) {
-    return gapAbortEval(
-      input.recommendation,
-      "bridge_unavailable",
-      closedFees,
-      "bridge_unavailable",
-      "session_uneconomic",
-    );
+    return gapAbortEval("bridge_unavailable", closedFees, "bridge_unavailable");
   }
 
   if (input.recommendation === "ALLOW" && !input.registered) {
@@ -486,23 +502,11 @@ export function evaluateProtectPlan(input: ProtectPlanEvalInput): ProtectPlanEva
   }
 
   if (amountStatus === "unknown") {
-    return gapAbortEval(
-      input.recommendation,
-      "amount_unknown",
-      unknownFeeFields(),
-      "amount_unknown",
-      "session_uneconomic",
-    );
+    return gapAbortEval("amount_unknown", unknownFeeFields(), "amount_unknown");
   }
 
   if (amountStatus === "unverified" || knownAmount === null) {
-    return gapAbortEval(
-      input.recommendation,
-      "amount_unverified",
-      unknownFeeFields(),
-      "amount_unverified",
-      "session_uneconomic",
-    );
+    return gapAbortEval("amount_unverified", unknownFeeFields(), "amount_unverified");
   }
 
   if (knownAmount > LITE_PER_ORDER_MAX_USD) {
@@ -566,7 +570,7 @@ export function evaluateProtectPlan(input: ProtectPlanEvalInput): ProtectPlanEva
     };
   }
 
-  return gapAbortEval(input.recommendation, "recommendation_unavailable", closedFees, "recommendation_unavailable");
+  return gapAbortEval("recommendation_unavailable", closedFees, "recommendation_unavailable");
 }
 
 /** Registry unreadable or unconfigured: do not treat as seller_not_registered (P1-3 decision table R04). */

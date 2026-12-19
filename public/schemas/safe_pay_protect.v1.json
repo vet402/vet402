@@ -1,0 +1,61 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://vet402.com/schemas/safe_pay_protect.v1.json",
+  "title": "safe_pay_protect.v1",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "available",
+    "mode",
+    "reason_code",
+    "protect_error_code",
+    "fee_payer",
+    "fee_estimate_basis",
+    "fee_base_units",
+    "fee_estimate_usd",
+    "session_batch_1usd_fee_usd",
+    "session_budget_min_usd",
+    "session_budget_max_usd",
+    "sdk_package",
+    "sdk_method"
+  ],
+  "properties": {
+    "available": { "type": "boolean" },
+    "mode": { "type": ["string", "null"], "enum": ["session-batch", "single-order", null] },
+    "reason_code": {
+      "type": "string",
+      "enum": [
+        "eligible",
+        "seller_not_registered",
+        "warn_use_escrow",
+        "warn_unprotected",
+        "score_blocked",
+        "session_uneconomic",
+        "below_single_min",
+        "above_lite_max",
+        "bridge_unavailable",
+        "amount_unknown",
+        "amount_unverified",
+        "not_in_catalog",
+        "recommendation_unavailable",
+        "invalid_amount_usd"
+      ]
+    },
+    "protect_error_code": {
+      "type": ["string", "null"],
+      "enum": ["E_SCORE_BLOCK", "E_SESSION_UNECONOMIC", "E_BELOW_SINGLE_MIN", null]
+    },
+    "fee_payer": { "const": "seller_deducted" },
+    "fee_estimate_basis": {
+      "type": "string",
+      "enum": ["single_order_exact", "session_batch_1usd_target", "unknown_price"]
+    },
+    "fee_base_units": { "type": ["string", "null"], "pattern": "^[0-9]+$" },
+    "fee_estimate_usd": { "type": ["string", "null"], "pattern": "^[0-9]+\\.[0-9]{6}$" },
+    "session_batch_1usd_fee_usd": { "const": "0.010000" },
+    "session_budget_min_usd": { "const": "0.500000" },
+    "session_budget_max_usd": { "const": "5.000000" },
+    "sdk_package": { "const": "@vet402/sdk" },
+    "sdk_method": { "const": "protect_pay" }
+  }
+}

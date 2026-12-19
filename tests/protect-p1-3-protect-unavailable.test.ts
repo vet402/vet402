@@ -32,6 +32,7 @@ const REASONS = [
   "amount_unverified",
   "recommendation_unavailable",
   "not_in_catalog",
+  "invalid_amount_usd",
 ] as const;
 
 for (const reason of REASONS) {

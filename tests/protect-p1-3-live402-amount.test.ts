@@ -131,6 +131,79 @@ test("missing keys with two USDC rows stay unverified", async () => {
   assert.equal(resolved.amountUsd, null);
 });
 
+test("same USD with different payTo and missing plan pay_to is unverified", async () => {
+  const resolved = await resolveProtectPlanAmount(
+    URL,
+    "GET",
+    { suggested_max_usd: null, pay_to: null, network: "eip155:8453" },
+    null,
+    {
+      fetchImpl: async () =>
+        new Response(
+          challengeBody([
+            { ...accept("1000000"), payTo: "0xaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" },
+            { ...accept("1000000"), payTo: "0xbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb" },
+          ]),
+          { status: 402, headers: { "content-type": "application/json" } },
+        ),
+      resolve: async () => PUBLIC,
+      dbPresent: false,
+      catalogLookup: async () => "absent",
+    },
+  );
+  assert.equal(resolved.amountStatus, "unverified");
+  assert.equal(resolved.amountUsd, null);
+});
+
+test("same USD with different network and missing plan network is unverified", async () => {
+  const resolved = await resolveProtectPlanAmount(
+    URL,
+    "GET",
+    { suggested_max_usd: null, pay_to: PAY, network: null },
+    null,
+    {
+      fetchImpl: async () =>
+        new Response(
+          challengeBody([
+            accept("1000000"),
+            {
+              ...accept("1000000"),
+              network: "eip155:42161",
+              asset: "0xaf88d065e77c8cC2239327C5EDb3A432268e5831",
+            },
+          ]),
+          { status: 402, headers: { "content-type": "application/json" } },
+        ),
+      resolve: async () => PUBLIC,
+      dbPresent: false,
+      catalogLookup: async () => "absent",
+    },
+  );
+  assert.equal(resolved.amountStatus, "unverified");
+  assert.equal(resolved.amountUsd, null);
+});
+
+test("duplicate rows with the same payTo network and amount count as one", async () => {
+  const resolved = await resolveProtectPlanAmount(
+    URL,
+    "GET",
+    { suggested_max_usd: null, pay_to: null, network: "eip155:8453" },
+    null,
+    {
+      fetchImpl: async () =>
+        new Response(challengeBody([accept("1000000"), accept("1000000")]), {
+          status: 402,
+          headers: { "content-type": "application/json" },
+        }),
+      resolve: async () => PUBLIC,
+      dbPresent: false,
+      catalogLookup: async () => "absent",
+    },
+  );
+  assert.equal(resolved.amountStatus, "known");
+  assert.equal(resolved.amountUsd, 1);
+});
+
 test("both keys present still reject a mismatched live USDC row", async () => {
   const resolved = await resolveProtectPlanAmount(
     URL,
