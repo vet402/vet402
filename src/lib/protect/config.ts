@@ -42,3 +42,8 @@ export function protectLiteSessionEconomicOk(): boolean {
 export function protectDeclarationV2Enabled(): boolean {
   return envBool("PROTECT_DECLARATION_V2_ENABLED", false);
 }
+
+/** P3-2 AgreedTerms verification (MCP + protect-bridge evaluate; default off). */
+export function protectAgreedTermsEnabled(): boolean {
+  return envBool("PROTECT_AGREED_TERMS_ENABLED", false);
+}

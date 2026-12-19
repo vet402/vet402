@@ -8,7 +8,8 @@ export type BridgeErrorCode =
   | "E_RATE_LIMITED"
   | "E_PAYLOAD_TOO_LARGE"
   | "E_BRIDGE_UNAVAILABLE"
-  | "E_INVALID_DECLARATION";
+  | "E_INVALID_DECLARATION"
+  | "E_QUOTE_EXPIRED";
 
 export function bridgeErrorResponse(
   status: number,

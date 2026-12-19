@@ -5,11 +5,15 @@ import { jobOf } from "@/lib/find/terms";
 import type { findSellers } from "@/lib/mcp/tools";
 
 export type FindSellersResult = Awaited<ReturnType<typeof findSellers>>;
-export type FindSellersOk = Exclude<FindSellersResult, "invalid_query" | "invalid_capability_tag">;
+export type FindSellersOk = Exclude<
+  FindSellersResult,
+  "invalid_query" | "invalid_capability_tag" | "protect_ranking_blend_disabled"
+>;
 
 export function assertFindSellersOk(out: FindSellersResult): asserts out is FindSellersOk {
   assert.notEqual(out, "invalid_query");
   assert.notEqual(out, "invalid_capability_tag");
+  assert.notEqual(out, "protect_ranking_blend_disabled");
 }
 
 /** Wilson-only rank on origin/main when protect blend is off (protectRanking hook null). */

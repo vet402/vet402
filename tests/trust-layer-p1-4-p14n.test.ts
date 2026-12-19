@@ -322,6 +322,7 @@ test("p14n low: vocabulary tag attaches only when a path segment equals the tag"
 });
 
 test("p14n low: agent card trust skill names GET /api/v1/agent-trust", () => {
+  setEnv("AGENT_TRUST_PROFILE_ENABLED", "true");
   const skill = agentCardForSettled(17_000).skills.find((s) => s.id === "agent_trust_profile");
   assert.ok(skill);
   assert.match(skill!.description, new RegExp(`GET ${SITE_URL}/api/v1/agent-trust`));

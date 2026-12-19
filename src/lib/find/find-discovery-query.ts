@@ -8,6 +8,9 @@ import { protectRankingBlendEnabled } from "@/lib/protect/config";
 export const FIND_QUERY_BASE = ["url", "q"] as const;
 export const FIND_QUERY_DISCOVERY = ["protect_supported", "capability_tags"] as const;
 
+/** Reason code when discovery filters are sent while PROTECT_RANKING_BLEND_ENABLED is off. */
+export const FIND_DISCOVERY_FILTER_REASON_CODE = "protect_ranking_blend_disabled" as const;
+
 /** Query names permitted for this request (unknown names → 400 invalid_query). */
 export function allowedFindQueryKeys(searchParams: URLSearchParams): readonly string[] {
   if (protectRankingBlendEnabled()) return [...FIND_QUERY_BASE, ...FIND_QUERY_DISCOVERY];
@@ -27,7 +30,8 @@ export type FindDiscoveryOptions = {
 export type FindDiscoveryParse =
   | { ok: true; options: FindDiscoveryOptions }
   | { ok: false; error: "invalid_query"; field: "protect_supported" }
-  | { ok: false; error: "invalid_capability_tag"; unknown: string[]; unknown_count: number };
+  | { ok: false; error: "invalid_capability_tag"; unknown: string[]; unknown_count: number }
+  | { ok: false; error: "discovery_filter_unavailable"; reason_code: typeof FIND_DISCOVERY_FILTER_REASON_CODE };
 
 function parseCapabilityTagsParam(raw: string | null): string[] | undefined {
   if (raw === null) return undefined;
@@ -63,12 +67,7 @@ export function mcpFindDiscoveryExtended(input: {
 }
 
 export function parseFindDiscoveryOptions(searchParams: URLSearchParams): FindDiscoveryParse {
-  if (!p14FindDiscoveryFiltersEnabled()) {
-    return {
-      ok: true,
-      options: { extended: false, protectSupportedFilter: false, capabilityTags: [] },
-    };
-  }
+  const filtersEnabled = p14FindDiscoveryFiltersEnabled();
   const hasProtect = searchParams.has("protect_supported");
   const hasTags = searchParams.has("capability_tags");
 
@@ -93,6 +92,22 @@ export function parseFindDiscoveryOptions(searchParams: URLSearchParams): FindDi
       };
     }
     capabilityTags = tagCheck.tags;
+  }
+
+  const filterRequested = protectSupportedFilter || capabilityTags.length > 0;
+  if (!filtersEnabled && filterRequested) {
+    return {
+      ok: false,
+      error: "discovery_filter_unavailable",
+      reason_code: FIND_DISCOVERY_FILTER_REASON_CODE,
+    };
+  }
+
+  if (!filtersEnabled) {
+    return {
+      ok: true,
+      options: { extended: false, protectSupportedFilter: false, capabilityTags: [] },
+    };
   }
 
   const extended = findDiscoveryExtendedActive(protectSupportedFilter, capabilityTags.length);

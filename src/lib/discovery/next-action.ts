@@ -1,4 +1,5 @@
 import { trustLayerStructuredNextActionEnabled } from "@/lib/discovery/trust-layer-active";
+import { protectRankingBlendEnabled } from "@/lib/protect/config";
 import type { Recommendation } from "@/lib/decision/rules";
 import { jobOfPath, termsOfUrl } from "@/lib/find/terms";
 import {
@@ -64,12 +65,20 @@ function findQueryForAlternatives(url: string): string {
   return "x402";
 }
 
+function findMcpArgsForAlternatives(url: string): Record<string, unknown> {
+  const args: Record<string, unknown> = { query: findQueryForAlternatives(url) };
+  if (protectRankingBlendEnabled()) {
+    args.protect_supported = true;
+  }
+  return args;
+}
+
 function nextActionV1FromProtectEval(na: SafePayNextAction, url: string): NextActionV1 {
   if (na.action_kind === "select_alternative") {
     return {
       action_kind: "select_alternative",
       mcp_tool: "find_x402_sellers",
-      mcp_args: { query: findQueryForAlternatives(url), protect_supported: true },
+      mcp_args: findMcpArgsForAlternatives(url),
       sdk_call: null,
       protect_recommended: false,
       reason_code: assertReasonCode(na.reason_code),
@@ -166,7 +175,7 @@ export function nextAfterCheck(input: {
     return {
       action_kind: "abort",
       mcp_tool: "find_x402_sellers",
-      mcp_args: { query: findQueryForAlternatives(input.url), protect_supported: true },
+      mcp_args: findMcpArgsForAlternatives(input.url),
       sdk_call: null,
       protect_recommended: false,
       reason_code: assertReasonCode("score_blocked"),
@@ -186,7 +195,7 @@ export function nextAfterCheck(input: {
     return {
       action_kind: "select_alternative",
       mcp_tool: "find_x402_sellers",
-      mcp_args: { query: findQueryForAlternatives(input.url), protect_supported: true },
+      mcp_args: findMcpArgsForAlternatives(input.url),
       sdk_call: null,
       protect_recommended: false,
       reason_code: assertReasonCode("warn_unprotected"),

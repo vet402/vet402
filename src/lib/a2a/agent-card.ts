@@ -5,6 +5,7 @@
 import { trustLayerStructuredNextActionEnabled } from "@/lib/discovery/trust-layer-active";
 import { FIND_MAX_ALTERNATIVES } from "@/lib/find/rank";
 import { HOME_H1, homeBodyForSettledCount } from "@/lib/og/home-copy";
+import { agentTrustProfileEnabled, protectRankingBlendEnabled } from "@/lib/protect/config";
 import { SITE_URL } from "@/lib/site-url";
 
 /**
@@ -16,6 +17,10 @@ import { SITE_URL } from "@/lib/site-url";
 export function agentCardForSettled(settled: number | null) {
   const site = SITE_URL;
   const funnelOn = trustLayerStructuredNextActionEnabled();
+  const trustProfileOn = agentTrustProfileEnabled();
+  const version =
+    funnelOn || trustProfileOn || protectRankingBlendEnabled() ? "2026-12-18" : "2026-12-12";
+
   const safePayPlanSkill = funnelOn
     ? {
         id: "safe_pay_plan",
@@ -35,10 +40,49 @@ export function agentCardForSettled(settled: number | null) {
         examples: [`MCP safe_pay_plan at ${site}/mcp`],
       };
 
+  const skills = [
+    {
+      id: "find",
+      name: "Find an API that delivers",
+      description:
+        "Which x402 API will actually deliver for this task? " +
+        `Free GET ${site}/api/v1/find?q= takes one string of 3 to 80 characters and matches it to listing URLs and descriptions. ` +
+        "A row needs a vet402 paid test in the last 30 days and a delivered rate of at least 80%. " +
+        `At most ${FIND_MAX_ALTERNATIVES} rows come back. No account and no API key. ` +
+        `find_x402_sellers at ${site}/mcp uses the same ranking and accepts a limit up to 10.`,
+      tags: ["x402", "find"],
+      examples: [`GET ${site}/api/v1/find?q=weather`],
+    },
+    {
+      id: "check",
+      name: "Check a seller",
+      description:
+        "Did this x402 seller deliver when vet402 paid it? " +
+        `Free GET ${site}/api/v1/check?url= returns ALLOW, WARN or BLOCK from purchases vet402 made with its own money, with the transaction linked where one exists. ` +
+        `Paid GET ${site}/api/v1/paid/check?url= is 0.002 USDC on Base, with no account. vet402 does not charge that call when it has no record of the URL. ` +
+        `check_x402_seller at ${site}/mcp reads the free record.`,
+      tags: ["x402", "check"],
+      examples: [`GET ${site}/api/v1/check?url=https://api.exa.ai/search`],
+    },
+  ];
+
+  if (trustProfileOn) {
+    skills.push({
+      id: "agent_trust_profile",
+      name: "Get Agent Trust Profile",
+      description:
+        `Retrieve a signed agent-level trust profile unifying ERC-8004 agentId, origin, payTo, and Protect escrow outcomes via GET ${site}/api/v1/agent-trust or MCP get_agent_trust_profile.`,
+      tags: ["x402", "erc-8004", "identity", "reputation"],
+      examples: [`GET ${site}/api/v1/agent-trust?origin=https://api.exa.ai`],
+    });
+  }
+
+  skills.push(safePayPlanSkill);
+
   return {
     name: "vet402",
     description: `${HOME_H1} ${homeBodyForSettledCount(settled)}`,
-    version: "2026-12-18",
+    version,
     documentationUrl: `${site}/docs`,
     provider: {
       organization: "vet402",
@@ -58,39 +102,6 @@ export function agentCardForSettled(settled: number | null) {
     },
     defaultInputModes: ["text/plain"],
     defaultOutputModes: ["application/json"],
-    skills: [
-      {
-        id: "find",
-        name: "Find an API that delivers",
-        description:
-          "Which x402 API will actually deliver for this task? " +
-          `Free GET ${site}/api/v1/find?q= takes one string of 3 to 80 characters and matches it to listing URLs and descriptions. ` +
-          "A row needs a vet402 paid test in the last 30 days and a delivered rate of at least 80%. " +
-          `At most ${FIND_MAX_ALTERNATIVES} rows come back. No account and no API key. ` +
-          `find_x402_sellers at ${site}/mcp uses the same ranking and accepts a limit up to 10.`,
-        tags: ["x402", "find"],
-        examples: [`GET ${site}/api/v1/find?q=weather`],
-      },
-      {
-        id: "check",
-        name: "Check a seller",
-        description:
-          "Did this x402 seller deliver when vet402 paid it? " +
-          `Free GET ${site}/api/v1/check?url= returns ALLOW, WARN or BLOCK from purchases vet402 made with its own money, with the transaction linked where one exists. ` +
-          `Paid GET ${site}/api/v1/paid/check?url= is 0.002 USDC on Base, with no account. vet402 does not charge that call when it has no record of the URL. ` +
-          `check_x402_seller at ${site}/mcp reads the free record.`,
-        tags: ["x402", "check"],
-        examples: [`GET ${site}/api/v1/check?url=https://api.exa.ai/search`],
-      },
-      {
-        id: "agent_trust_profile",
-        name: "Get Agent Trust Profile",
-        description:
-          `Retrieve a signed agent-level trust profile unifying ERC-8004 agentId, origin, payTo, and Protect escrow outcomes via GET ${site}/api/v1/agent-trust or MCP get_agent_trust_profile.`,
-        tags: ["x402", "erc-8004", "identity", "reputation"],
-        examples: [`GET ${site}/api/v1/agent-trust?origin=https://api.exa.ai`],
-      },
-      safePayPlanSkill,
-    ],
+    skills,
   };
 }

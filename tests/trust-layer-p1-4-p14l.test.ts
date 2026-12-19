@@ -337,8 +337,8 @@ test("p14l low 1: agent card pay-plan skill name matches the spec example", () =
   assert.equal(skill!.name, "Safe Pay Plan with Protect Escrow");
 });
 
-test("p14l medium 2: MCP find sellers keep display score order", async () => {
-  setEnv("PROTECT_RANKING_BLEND_ENABLED", undefined);
+test("p14l medium 2: MCP find sellers keep display score order when blend is on", async () => {
+  setEnv("PROTECT_RANKING_BLEND_ENABLED", "true");
   const pool = [listing("b.example", 15, 18), listing("a.example", 9, 10)];
   const out = await findSellers(
     {

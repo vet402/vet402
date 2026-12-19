@@ -126,6 +126,20 @@ export async function handleFind(request: Request, deps: FindDeps): Promise<Resp
         baseHeaders,
       );
     }
+    if (discoveryParse.error === "discovery_filter_unavailable") {
+      return json(
+        request,
+        400,
+        {
+          error: "invalid_query",
+          reason_code: discoveryParse.reason_code,
+          message: ERROR_TEXT.protect_ranking_blend_disabled,
+          allowed: [...allowedQuery],
+          documentation: FIND_DOCS,
+        },
+        baseHeaders,
+      );
+    }
     return json(
       request,
       400,
@@ -227,10 +241,12 @@ export async function handleFind(request: Request, deps: FindDeps): Promise<Resp
       );
     }
 
-    const readCtx: FindAlternativesReadContext | undefined =
-      discovery.options.extended && discovery.options.capabilityTags.length > 0
-        ? { requireCapabilityTagsTable: true }
-        : undefined;
+    const readCtx: FindAlternativesReadContext | undefined = discovery.options.extended
+      ? {
+          requireCapabilityTagsTable: discovery.options.capabilityTags.length > 0,
+          discoveryFilterActive: true,
+        }
+      : undefined;
     const found = await listingsForLikes(likes, deps.findAlternatives, readCtx);
     const asOf = found.fetchedAt;
     const db = deps.db !== undefined ? deps.db : getDb();

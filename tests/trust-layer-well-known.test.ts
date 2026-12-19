@@ -30,7 +30,7 @@ test("agent-card.json keeps find/check and appends agent_trust_profile and safe_
   const res = await agentCard({} as import("next/server").NextRequest);
   const body = (await res.json()) as ReturnType<typeof agentCardForSettled>;
   assert.deepEqual(body.defaultInputModes, ["text/plain"]);
-  assert.deepEqual(body.skills.map((s) => s.id), ["find", "check", "agent_trust_profile", "safe_pay_plan"]);
+  assert.deepEqual(body.skills.map((s) => s.id), ["find", "check", "safe_pay_plan"]);
   const fromLib = agentCardForSettled(null);
   assert.deepEqual(body.skills[0], fromLib.skills[0]);
   assert.deepEqual(body.skills[1], fromLib.skills[1]);

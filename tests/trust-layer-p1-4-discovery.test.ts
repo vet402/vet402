@@ -31,7 +31,7 @@ test("agent-card preserves find and check skills and appends trust funnel skills
   assert.deepEqual(card.defaultInputModes, ["text/plain"]);
   const ids = card.skills.map((s) => s.id);
   assert.deepEqual(ids.slice(0, 2), ["find", "check"]);
-  assert.deepEqual(ids.slice(2), ["agent_trust_profile", "safe_pay_plan"]);
+  assert.deepEqual(ids.slice(2), ["safe_pay_plan"]);
   const find = card.skills[0]!;
   const check = card.skills[1]!;
   assert.match(find.description, /^Which x402 API will actually deliver for this task\?/);
@@ -161,23 +161,22 @@ test("GET /api/v1/find with blend off omits P1-4 alternative fields", async () =
     new Request("https://vet402.com/api/v1/find?q=search&capability_tags=web-search&protect_supported=true"),
     deps,
   );
-  assert.equal(withDiscovery.status, 200);
+  assert.equal(withDiscovery.status, 400);
   const withBody = await withDiscovery.json();
-  const withAlt = withBody.alternatives[0] as Record<string, unknown>;
-  assert.equal("protect_supported" in withAlt, false);
-  assert.equal("capability_tags" in withAlt, false);
-  assert.deepEqual(withBody.alternatives, body.alternatives);
+  assert.equal(withBody.reason_code, "protect_ranking_blend_disabled");
   if (prev !== undefined) process.env.PROTECT_RANKING_BLEND_ENABLED = prev;
 });
 
-test("GET /api/v1/find with blend off ignores invalid capability_tags", async () => {
+test("GET /api/v1/find with blend off rejects invalid capability_tags", async () => {
   const prev = process.env.PROTECT_RANKING_BLEND_ENABLED;
   delete process.env.PROTECT_RANKING_BLEND_ENABLED;
   const res = await handleFind(
     new Request("https://vet402.com/api/v1/find?q=search&capability_tags=not-listed"),
     { findAlternatives: async () => ({ fetchedAt: new Date().toISOString(), listings: [] }), db: null },
   );
-  assert.equal(res.status, 200);
+  assert.equal(res.status, 400);
+  const body = await res.json();
+  assert.equal(body.error, "invalid_capability_tag");
   if (prev !== undefined) process.env.PROTECT_RANKING_BLEND_ENABLED = prev;
 });
 

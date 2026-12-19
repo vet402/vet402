@@ -3,6 +3,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { PgDialect } from "drizzle-orm/pg-core";
 import { agentCardForSettled } from "@/lib/a2a/agent-card";
+import { FIND_DISCOVERY_FILTER_REASON_CODE } from "@/lib/find/find-discovery-query";
 import { handleFind } from "@/lib/find/find-handler";
 import type { FindListing } from "@/lib/find/reads";
 import {
@@ -12,11 +13,7 @@ import {
   type FindAlternativesReadContext,
 } from "@/lib/find/reads";
 import { findSellers } from "@/lib/mcp/tools";
-import {
-  clearP14TrustFlags,
-  originMainFindUrlOrder,
-  assertFindSellersOk,
-} from "./helpers/find-origin-main-legacy";
+import { clearP14TrustFlags } from "./helpers/find-origin-main-legacy";
 
 const fetchedAt = "2026-12-18T12:00:00.000Z";
 let obsSeq = 0;
@@ -37,42 +34,28 @@ function listing(host: string, delivered: number, attempts: number): FindListing
   };
 }
 
-test("flags off: protect_supported=true matches plain find on REST and MCP", async () => {
+test("flags off: protect_supported=true is rejected on REST and MCP", async () => {
   const restore = clearP14TrustFlags();
   try {
     const pool = [listing("b.example", 15, 18), listing("a.example", 9, 10)];
     const query = "search";
-    const expect = originMainFindUrlOrder(pool, query, null, 3);
     const deps = {
       findAlternatives: async () => ({ fetchedAt, listings: pool }),
       db: null,
     };
-    const plain = await handleFind(new Request(`https://vet402.com/api/v1/find?q=${query}`), deps);
     const filtered = await handleFind(
       new Request(`https://vet402.com/api/v1/find?q=${query}&protect_supported=true`),
       deps,
     );
-    assert.equal(plain.status, 200);
-    assert.equal(filtered.status, 200);
-    const plainBody = await plain.json();
-    const filteredBody = await filtered.json();
-    assert.deepEqual(filteredBody.alternatives, plainBody.alternatives);
-    assert.deepEqual(
-      (plainBody.alternatives as { url: string }[]).map((a) => a.url),
-      expect,
-    );
+    assert.equal(filtered.status, 400);
+    const body = await filtered.json();
+    assert.equal(body.reason_code, FIND_DISCOVERY_FILTER_REASON_CODE);
 
-    const mcpPlain = await findSellers(
-      { findAlternatives: async () => ({ fetchedAt, listings: pool }), findUntested: async () => [] } as never,
-      { query },
-    );
     const mcpFiltered = await findSellers(
       { findAlternatives: async () => ({ fetchedAt, listings: pool }), findUntested: async () => [] } as never,
       { query, protect_supported: true },
     );
-    assertFindSellersOk(mcpPlain);
-    assertFindSellersOk(mcpFiltered);
-    assert.deepEqual(mcpFiltered.sellers, mcpPlain.sellers);
+    assert.equal(mcpFiltered, FIND_DISCOVERY_FILTER_REASON_CODE);
   } finally {
     restore();
   }

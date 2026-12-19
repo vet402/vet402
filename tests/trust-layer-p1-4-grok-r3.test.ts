@@ -75,7 +75,7 @@ test("grok r3 medium 4: WARN unregistered find_x402_sellers mcp_args includes qu
   assert.equal(na.action_kind, "select_alternative");
   assert.equal(na.mcp_tool, "find_x402_sellers");
   assert.ok(typeof na.mcp_args?.query === "string" && na.mcp_args.query.length > 0);
-  assert.equal(na.mcp_args?.protect_supported, true);
+  assert.equal("protect_supported" in (na.mcp_args ?? {}), false);
 });
 
 test("grok r3 medium 3: blend alone does not activate find discovery extended", () => {

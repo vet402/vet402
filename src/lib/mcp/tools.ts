@@ -55,13 +55,22 @@ import { sellerAttestationApiEnabled } from "@/lib/seller-attestation/config";
 import { parseSellerAttestationOrigin } from "@/lib/seller-attestation/origin";
 import { SELLER_ATTESTATION_SIGNING_UNAVAILABLE_MESSAGE } from "@/lib/seller-attestation/unavailable";
 import type { FoundListing, HostExtras } from "./reads";
-import { p14FindDiscoveryFiltersEnabled } from "@/lib/find/find-discovery-query";
+import {
+  FIND_DISCOVERY_FILTER_REASON_CODE,
+  p14FindDiscoveryFiltersEnabled,
+} from "@/lib/find/find-discovery-query";
 import { CapabilityTagsTableMissingError } from "@/lib/find/reads";
-import { agentTrustProfileEnabled, protectRankingBlendEnabled, safePayPlanProtectEnabled } from "@/lib/protect/config";
+import {
+  agentTrustProfileEnabled,
+  protectAgreedTermsEnabled,
+  protectRankingBlendEnabled,
+  safePayPlanProtectEnabled,
+} from "@/lib/protect/config";
 import { attachSafePayProtect, resolveProtectPlanAmountUsd } from "@/lib/protect/safe-pay-plan-protect";
 import { trustLayerStructuredNextActionEnabled } from "@/lib/discovery/trust-layer-active";
 import { checkSellerNextFields } from "@/lib/mcp/check-seller-next";
 import { funnelOnlySafePayPlanBody } from "@/lib/mcp/safe-pay-plan-next";
+import { runVerifyAgreedTerms } from "@/lib/mcp/verify-agreed-terms";
 import { parentOrderRefEnabled } from "@/lib/parent-order-ref/config";
 import { runCheckPaymentProof } from "@/lib/payment-proof/handle";
 import type { AfterPayDeps, AfterPayResult } from "@/lib/after-pay/check";
@@ -101,6 +110,8 @@ import {
   getPaymentApprovalOutput,
   getAgentTrustProfileInput,
   getAgentTrustProfileOutput,
+  verifyAgreedTermsInput,
+  verifyAgreedTermsOutput,
   verifyParentOrderRefInput,
   verifyParentOrderRefOutput,
   type SafePayPlanOutput,
@@ -172,6 +183,7 @@ export const TOOL_NAMES = {
   requestPaymentApproval: "request_payment_approval",
   getPaymentApproval: "get_payment_approval",
   getAgentTrustProfile: "get_agent_trust_profile",
+  verifyAgreedTerms: "verify_agreed_terms",
   verifyParentOrderRef: "verify_parent_order_ref",
 } as const;
 
@@ -750,13 +762,24 @@ export async function checkSeller(
     : false;
   const facts = decision.facts as SellerFacts;
   const vt = decision.verified_terms;
-  const funnelProtectAmountUsd = trustLayerStructuredNextActionEnabled()
-    ? await resolveProtectPlanAmountUsd(resource.canonical_url, resource.method ?? undefined, {
-        suggested_max_usd: amountUsdFromVerifiedAmount(vt?.amount),
-        pay_to: vt?.pay_to ?? null,
-        network: vt?.network ?? null,
-      }, null)
-    : undefined;
+  let funnelProtectAmountUsd: number | null | undefined = undefined;
+  if (trustLayerStructuredNextActionEnabled()) {
+    try {
+      funnelProtectAmountUsd = await resolveProtectPlanAmountUsd(
+        resource.canonical_url,
+        resource.method ?? undefined,
+        {
+          suggested_max_usd: amountUsdFromVerifiedAmount(vt?.amount),
+          pay_to: vt?.pay_to ?? null,
+          network: vt?.network ?? null,
+        },
+        null,
+      );
+    } catch (error) {
+      logServerErrorSafe("check_seller_protect_amount", error);
+      funnelProtectAmountUsd = null;
+    }
+  }
   const checkNextFields = (fields: Parameters<typeof checkSellerNextFields>[0]) =>
     checkSellerNextFields({
       ...fields,
@@ -1211,14 +1234,17 @@ export async function findSellers(
     protect_supported?: boolean;
     capability_tags?: string[];
   },
-): Promise<FindSellersOutput | "invalid_query" | "invalid_capability_tag"> {
+): Promise<
+  FindSellersOutput | "invalid_query" | "invalid_capability_tag" | typeof FIND_DISCOVERY_FILTER_REASON_CODE
+> {
   const discoveryOn = p14FindDiscoveryFiltersEnabled();
-  const tagCheck = discoveryOn
-    ? validateCapabilityTagsInput(input.capability_tags)
-    : ({ ok: true as const, tags: [] as import("@/lib/discovery/capability-tags").CapabilityTagV1[] });
+  const tagCheck = validateCapabilityTagsInput(input.capability_tags);
   if (!tagCheck.ok) return "invalid_capability_tag";
+  if (!discoveryOn && (input.protect_supported === true || tagCheck.tags.length > 0)) {
+    return FIND_DISCOVERY_FILTER_REASON_CODE;
+  }
   const extended = mcpFindDiscoveryExtended({
-    protect_supported: discoveryOn ? input.protect_supported : false,
+    protect_supported: input.protect_supported,
     capability_tags: tagCheck.tags,
   });
 
@@ -1256,8 +1282,12 @@ export async function findSellers(
   const limit = Math.min(Math.max(input.limit ?? 5, 1), 10);
   const includeSellerText = input.include_seller_text !== false;
   const registryPromise = extended ? loadProtectRegistryForSellers() : null;
-  const readCtx =
-    extended && tagCheck.tags.length > 0 ? ({ requireCapabilityTagsTable: true } as const) : undefined;
+  const readCtx = extended
+    ? ({
+        requireCapabilityTagsTable: tagCheck.tags.length > 0,
+        discoveryFilterActive: true,
+      } as const)
+    : undefined;
   const [pool, untestedLists, registry] = await Promise.all([
     listingsForLikes(likes, deps.findAlternatives, readCtx),
     Promise.all(likes.map((like) => deps.findUntested(like, readCtx))),
@@ -1443,12 +1473,11 @@ export function registerVet402Tools(server: McpServer, deps: McpDeps, state: Mcp
       },
       async (args) =>
         guarded(state, TOOL_NAMES.findSellers, async () => {
-          const tags = p14FindDiscoveryFiltersEnabled()
-            ? validateCapabilityTagsInput(args.capability_tags)
-            : { ok: true as const, tags: undefined };
+          const tags = validateCapabilityTagsInput(args.capability_tags);
           if (!tags.ok) return fail("invalid_capability_tag");
           const out = await findSellers(deps, { ...args, capability_tags: tags.tags });
           if (out === "invalid_capability_tag") return fail("invalid_capability_tag");
+          if (out === FIND_DISCOVERY_FILTER_REASON_CODE) return fail(FIND_DISCOVERY_FILTER_REASON_CODE);
           if (out === "invalid_query") return fail("invalid_query");
           return ok(out);
         }),
@@ -1525,6 +1554,33 @@ export function registerVet402Tools(server: McpServer, deps: McpDeps, state: Mcp
             if (result.error === "invalid_agent_id") return fail("invalid_agent_id");
             if (result.error === "agent_trust_profile_disabled") return fail("agent_trust_profile_disabled");
             return fail("temporarily_unavailable");
+          }
+          return ok(result as Record<string, unknown>);
+        }),
+    );
+  }
+  if (protectAgreedTermsEnabled()) {
+    server.registerTool(
+      TOOL_NAMES.verifyAgreedTerms,
+      {
+        title: TOOL_TEXT.verify_agreed_terms.title,
+        description: TOOL_TEXT.verify_agreed_terms.description,
+        inputSchema: verifyAgreedTermsInput,
+        outputSchema: verifyAgreedTermsOutput,
+        annotations: { title: TOOL_TEXT.verify_agreed_terms.title, ...ANNOTATIONS },
+      },
+      async (args) =>
+        guarded(state, TOOL_NAMES.verifyAgreedTerms, async () => {
+          const result = await runVerifyAgreedTerms({
+            agreed_terms: args.agreed_terms,
+            capture_amount_base: args.capture_amount_base,
+            payment_info_max_amount_base: args.payment_info_max_amount_base,
+            payment_info_hash: args.payment_info_hash,
+            chain_id: args.chain_id,
+          });
+          if ("error" in result) {
+            if (result.error === "agreed_terms_disabled") return fail("agreed_terms_disabled");
+            return fail("invalid_agreed_terms_request");
           }
           return ok(result as Record<string, unknown>);
         }),

@@ -99,7 +99,9 @@ export const findSellersInput = z.object({
   protect_supported: z
     .boolean()
     .optional()
-    .describe("When true, return only sellers registered for vet402 Protect escrow."),
+    .describe(
+      "When PROTECT_RANKING_BLEND_ENABLED is true, true returns only sellers registered for vet402 Protect escrow. When the flag is off, true is rejected with protect_ranking_blend_disabled.",
+    ),
   capability_tags: z
     .array(z.enum(CAPABILITY_TAGS_V1))
     .max(CAPABILITY_TAGS_MAX)
@@ -648,6 +650,48 @@ export const getAgentTrustProfileOutput = z
         signature: z.string(),
       })
       .strict(),
+  })
+  .strict();
+
+const agreedTermsMessageMcpSchema = z
+  .object({
+    paymentInfoHash: z.string().regex(/^0x[0-9a-fA-F]{64}$/),
+    price: z.string().regex(/^[0-9]+$/),
+    declarationHash: z.string().regex(/^0x[0-9a-fA-F]{64}$/),
+    deadline: z.string().regex(/^[0-9]+$/),
+    buyerAgent: z.string().regex(/^0x[0-9a-fA-F]{40}$/),
+    sellerAgreementKey: z.string().regex(/^0x[0-9a-fA-F]{40}$/),
+    quoteRef: z.string().regex(/^0x[0-9a-fA-F]{64}$/),
+    chainId: z.string().regex(/^[0-9]+$/),
+  })
+  .strict();
+
+export const verifyAgreedTermsInput = z
+  .object({
+    agreed_terms: z
+      .object({
+        type: z.literal("agreed_terms.v1"),
+        message: agreedTermsMessageMcpSchema,
+        buyer_signature: z.string().regex(/^0x[0-9a-fA-F]+$/),
+        seller_signature: z.string().regex(/^0x[0-9a-fA-F]+$/),
+      })
+      .strict(),
+    capture_amount_base: z.string().regex(/^[0-9]+$/),
+    payment_info_max_amount_base: z.string().regex(/^[0-9]+$/),
+    payment_info_hash: z.string().regex(/^0x[0-9a-fA-F]{64}$/).optional(),
+    chain_id: z.string().regex(/^[0-9]+$/).optional(),
+  })
+  .strict();
+
+export const verifyAgreedTermsOutput = z
+  .object({
+    valid: z.boolean(),
+    reason_code: z.string(),
+    protect_error_code: z.string().nullable(),
+    within_price_bounds: z.boolean().nullable(),
+    buyer_signature_ok: z.boolean().nullable(),
+    seller_signature_ok: z.boolean().nullable(),
+    checked_at: z.string(),
   })
   .strict();
 
