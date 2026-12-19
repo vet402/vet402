@@ -722,8 +722,10 @@ test("Lone Star Oracle re-measure (2026-12-20): 8 one-time Base rebuys with the 
   );
   // RattlerAI asks 2.00 USDC: over the 0.25 USDC line for one re-measure, so it is not in the list.
   assert.equal(SELLER_RETEST_REQUESTS.some((r) => r.url.includes("rattler.lonestaroracle.xyz")), false);
-  // The block sits at the end, after every earlier request.
-  assert.equal(SELLER_RETEST_REQUESTS.at(-1)?.id, "lonestaroracle-2026-12-20-content-repurpose");
+  // The block sits after every earlier request. Only the ZapToll block (2026-12-20) follows it.
+  const lsoLast = SELLER_RETEST_REQUESTS.findIndex((r) => r.id === "lonestaroracle-2026-12-20-content-repurpose");
+  assert.equal(lsoLast, SELLER_RETEST_REQUESTS.length - 1 - SELLER_RETEST_REQUESTS.filter((r) => r.id.startsWith("zaptoll-")).length);
+  assert.equal(SELLER_RETEST_REQUESTS[lsoLast + 1]?.id, "zaptoll-2026-12-20-token-verdict");
   // Seller examples as published in each 402 (extensions.bazaar.info.input), not made up here.
   const byId = new Map(rows.map((r) => [r.id, r]));
   assert.equal(byId.get("lonestaroracle-2026-12-20-stake-report")?.url, "https://stake.lonestaroracle.xyz/report?symbol=ETH");
@@ -763,4 +765,69 @@ test("Lone Star Oracle re-measure (2026-12-20): 8 one-time Base rebuys with the 
   }
   // Whole block: 0.60 USDC, under 1 USDC and under the $2 per-payTo day.
   assert.equal(total, 600_000n);
+});
+
+test("ZapToll re-measure (2026-12-20): 4 one-time Base GET rebuys with the seller's own examples, slipcheck, fieldpanel and /v1/ left out", async () => {
+  const { SELLER_RETEST_REQUESTS } = await import("@/lib/observatory/seller-retest-requests");
+  const { sellerRequestAccepts, sellerRequestGateOf, sellerRequestUnpaidOf, validateSellerRequest402 } = await import(
+    "@/lib/observatory/seller-retest"
+  );
+  const { BASE_CAIP2, BASE_USDC } = await import("@/lib/observatory/x402-payer");
+  const { isAddress } = await import("viem");
+  const rows = SELLER_RETEST_REQUESTS.filter((r) => r.id.startsWith("zaptoll-"));
+  assert.deepEqual(
+    rows.map((r) => [r.id.replace("zaptoll-2026-12-20-", ""), r.amountUnits]),
+    [
+      ["token-verdict", "20000"],
+      ["property-lookup", "50000"],
+      ["stock-quote", "3000"],
+      ["crypto-quote", "3000"],
+    ],
+  );
+  // slipcheck is a POST that needs a receipt image, fieldpanel asks 2 to 10 USDC (over the 0.25 USDC line),
+  // and the /v1/ routes have no x402 accepts (ZapToll credits with an API key). None of them is in the list.
+  assert.equal(SELLER_RETEST_REQUESTS.some((r) => /zaptoll\.com\/(x402\/(slipcheck|fieldpanel)|v1\/)/.test(r.url)), false);
+  // The block sits at the end, after every earlier request.
+  assert.deepEqual(SELLER_RETEST_REQUESTS.slice(-4).map((r) => r.id), rows.map((r) => r.id));
+  // Seller examples as published in each 402 (bazaar input for token-verdict, example.request for the other three).
+  const byId = new Map(rows.map((r) => [r.id, r]));
+  assert.equal(
+    byId.get("zaptoll-2026-12-20-token-verdict")?.url,
+    "https://zaptoll.com/x402/token-verdict?address=JUPyiwrYJFskUPiHa7hkeR8VUtAeFoSYbKedZNsDvCN&chain=solana",
+  );
+  assert.equal(byId.get("zaptoll-2026-12-20-property-lookup")?.url, "https://zaptoll.com/x402/property-lookup?address=350+5th+Ave%2C+New+York%2C+NY+10118");
+  assert.equal(byId.get("zaptoll-2026-12-20-stock-quote")?.url, "https://zaptoll.com/x402/stock-quote?tickers=NVDA%2CAAPL");
+  assert.equal(byId.get("zaptoll-2026-12-20-crypto-quote")?.url, "https://zaptoll.com/x402/crypto-quote?symbols=BTC%2CETH%2CSOL");
+  let total = 0n;
+  for (const req of rows) {
+    assert.equal(req.requestedBy, undefined, req.id);
+    assert.equal(req.requestedOn, "2026-12-20", req.id);
+    assert.equal(req.expiresOn, "2027-01-20", req.id);
+    assert.equal(req.method, "GET", req.id);
+    assert.equal(req.body, undefined, req.id);
+    assert.equal(req.network, BASE_CAIP2, req.id);
+    assert.equal(req.payTo, "0xC37944C2d2328e7F3409b5feB9B21A2c762dC2dD", req.id);
+    assert.equal(isAddress(req.payTo, { strict: true }), true, req.id);
+    assert.equal(new URL(req.url).host, req.sellerDomain, req.id);
+    const amount = BigInt(req.amountUnits ?? "0");
+    // Inside the 0.25 USDC line, and inside the 0.10 USDC cap for a seller with no delivery record.
+    assert.ok(amount > 0n && amount <= 100_000n, req.id);
+    total += amount;
+    assert.equal(sellerRequestUnpaidOf(req, "0x0000000000000000000000000000000000000001").url, req.url, req.id);
+    const gate = sellerRequestGateOf(req);
+    const accept = { scheme: "exact", network: BASE_CAIP2, amount: req.amountUnits!, asset: BASE_USDC, payTo: req.payTo, maxTimeoutSeconds: 60 };
+    assert.equal(validateSellerRequest402({ x402Version: 2, accepts: [accept] }, gate).ok, true, req.id);
+    assert.deepEqual(sellerRequestAccepts([accept], gate), [accept], req.id);
+    // Only Base is taken: the same terms on another chain are not signed.
+    assert.deepEqual(sellerRequestAccepts([{ ...accept, network: "eip155:42161" }], gate), [], req.id);
+    assert.equal(validateSellerRequest402({ x402Version: 2, accepts: [{ ...accept, network: "eip155:42161" }] }, gate).ok, false, req.id);
+    assert.equal(validateSellerRequest402({ x402Version: 2, accepts: [{ ...accept, amount: String(amount + 1n) }] }, gate).ok, false, req.id);
+    assert.equal(
+      validateSellerRequest402({ x402Version: 2, accepts: [{ ...accept, payTo: "0x0000000000000000000000000000000000000002" }] }, gate).ok,
+      false,
+      req.id,
+    );
+  }
+  // Whole block: 0.076 USDC, under 1 USDC and under the $2 per-payTo day.
+  assert.equal(total, 76_000n);
 });
