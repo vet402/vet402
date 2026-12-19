@@ -1,3 +1,7 @@
+// ============================================================
+// JUDGMENT_DAY_RE、JUDGMENT_PUBLIC_NOTE、JUDGMENT_NOT_FOUND_CACHE_CONTROL、JUDGMENT_UNAVAILABLE_CACHE_CONTROL、JUDGMENT_TRANSIENT_CACHE_CONTROL、isTransientJudgment、INTERNAL_KEY_NAMES、utcDayOf、ほか 3 個 を export する。
+// 入口: JUDGMENT_DAY_RE、JUDGMENT_PUBLIC_NOTE、JUDGMENT_NOT_FOUND_CACHE_CONTROL、JUDGMENT_UNAVAILABLE_CACHE_CONTROL、JUDGMENT_TRANSIENT_CACHE_CONTROL、isTransientJudgment、INTERNAL_KEY_NAMES、utcDayOf、secondsUntilNextUtcDay、judgmentCacheControl、toPublicJudgment。
+// ============================================================
 import type { DecisionResult, DecisionSubject, RegistryStatus } from "@/lib/decision/decide";
 import type { L1Basis } from "@/lib/decision/rules";
 import type { Evidence, Freshness, SellerFacts, VerifiedPayTo, VerifiedTerms } from "@/lib/decision/types";

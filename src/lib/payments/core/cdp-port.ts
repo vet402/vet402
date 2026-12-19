@@ -1,3 +1,7 @@
+// ============================================================
+// CDP_PRE_BROADCAST_REASONS、CdpSettleSignal、classifyCdpSettle、logSafeReason を export する。
+// 入口: CDP_PRE_BROADCAST_REASONS、CdpSettleSignal、classifyCdpSettle、logSafeReason。
+// ============================================================
 import type { SettleOutcome, SettleResult } from "@/lib/x402/cdp-facilitator";
 
 /**

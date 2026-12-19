@@ -1,3 +1,7 @@
+// ============================================================
+// RepresentativeTxRow、pickRepresentativeTxRow を export する。
+// 入口: RepresentativeTxRow、pickRepresentativeTxRow。
+// ============================================================
 export type RepresentativeTxRow = {
   attempted_at?: string | Date;
   delivered?: boolean;

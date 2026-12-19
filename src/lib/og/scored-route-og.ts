@@ -1,3 +1,7 @@
+// ============================================================
+// SIGNUP_OG_TITLE、SIGNUP_OG_DESCRIPTION、STATUS_OG_TITLE、STATUS_OG_DESCRIPTION、SELLERS_INDEX_OG_TITLE、SELLERS_INDEX_OG_DESCRIPTION を export する。
+// 入口: SIGNUP_OG_TITLE、SIGNUP_OG_DESCRIPTION、STATUS_OG_TITLE、STATUS_OG_DESCRIPTION、SELLERS_INDEX_OG_TITLE、SELLERS_INDEX_OG_DESCRIPTION。
+// ============================================================
 import { BILLING_PLANS } from "@/lib/billing/plans";
 import { SIGNUP_TITLE } from "@/lib/og/zero-click-1130-copy";
 

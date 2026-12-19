@@ -1,3 +1,8 @@
+// ============================================================
+// ANCHOR_MESSAGE_PREFIX の calldata を作り、verifyAnchorBaseTx のあと ledger_anchors.anchored_tx を更新する。
+// 入口: ANCHOR_BASE_CHAIN_ID, ANCHOR_MESSAGE_PREFIX, ANCHOR_COMMITMENTS_TAG, anchorCalldataMessage, buildAnchorCalldata, parseAnchorCalldata, parseAnchorCommitmentsHash, createAnchorBaseRpc, verifyAnchorBaseTx, registerLedgerAnchorTx, enrichAnchorRow。
+// 注意: registerLedgerAnchorTx は chainId が ANCHOR_BASE_CHAIN_ID でないと書かない。tx.value が 0 でない、または from と to が違う取引は verifyAnchorBaseTx が拒否する。
+// ============================================================
 import { createPublicClient, http, hexToString, stringToHex, type Address, type Hex } from "viem";
 import { base } from "viem/chains";
 import { sql } from "drizzle-orm";

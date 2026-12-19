@@ -1,3 +1,7 @@
+// ============================================================
+// AgentWalletIndexResult、latestWalletPerAgent、AgentWalletIndexDeps、indexAgentWallets を export する。
+// 入口: AgentWalletIndexResult、latestWalletPerAgent、AgentWalletIndexDeps、indexAgentWallets。
+// ============================================================
 import { parseAbiItem, zeroAddress, type Address } from "viem";
 import { getLogsChunked } from "@/lib/chain/chunked-logs";
 import { getIndexerPublicClient, isValidAddress } from "@/lib/chain/client";

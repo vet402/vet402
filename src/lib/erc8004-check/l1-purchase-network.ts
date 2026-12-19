@@ -1,3 +1,7 @@
+// ============================================================
+// Network (CAIP-2) for a vet402 L1 purchase row, keyed by tx hash (case-insensitive).
+// 入口: lookupL1PurchaseNetwork。
+// ============================================================
 import { sql } from "drizzle-orm";
 import { publicPurchaseVisible } from "@/lib/observatory/blind";
 import { canonicalNetworkId } from "@/lib/observatory/chains";

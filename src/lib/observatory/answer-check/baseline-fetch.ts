@@ -1,3 +1,7 @@
+// ============================================================
+// バッチ内の endpoint ごとに、全期間で最も古い complete 2xx JSON 行を基準形として 1 回の問い合わせで取る。
+// 入口: fetchEndpointShapeBaselines。
+// ============================================================
 import { getDb } from "@/lib/db/client";
 import { sql } from "drizzle-orm";
 import { BODY_HEAD_CHARS } from "@/lib/observatory/l2-check";

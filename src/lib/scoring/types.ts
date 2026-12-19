@@ -1,3 +1,7 @@
+// ============================================================
+// Recommendation、DataCoverage、TrustSignals、ScoreComponent、ScoreBreakdown、TrustScoreResult、ScoreRequestContext を export する。
+// 入口: Recommendation、DataCoverage、TrustSignals、ScoreComponent、ScoreBreakdown、TrustScoreResult、ScoreRequestContext。
+// ============================================================
 export type Recommendation = "ALLOW" | "WARN" | "BLOCK";
 
 export type DataCoverage = {

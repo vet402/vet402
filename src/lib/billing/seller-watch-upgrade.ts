@@ -1,3 +1,7 @@
+// ============================================================
+// planUpgradeRequiredBody、freeSellerWatchUpgradeBody を export する。
+// 入口: planUpgradeRequiredBody、freeSellerWatchUpgradeBody。
+// ============================================================
 import { BILLING_PLANS } from "@/lib/billing/plans";
 import { proUsdcClientCapNote } from "@/lib/billing/pro-usdc-copy";
 import { proUsdcPayFields } from "@/lib/billing/pro-usdc-plan";

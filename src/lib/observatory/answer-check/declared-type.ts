@@ -1,3 +1,8 @@
+// ============================================================
+// checkDeclaredType は check が declared_type の AnswerVerdict を返す。
+// 入口: checkDeclaredType。
+// 注意: fail にするのは JSON Schema の type で宣言された型と違うときだけ。見本の値から推した型との違いは not_checked。
+// ============================================================
 import { declaredOutputOf, l2DeclarationKindOf, liveOutputExampleOf, liveOutputSchemaOf } from "@/lib/observatory/l2-check";
 import { completeBodyOf } from "./body";
 import type { AnswerVerdict, StoredAnswer } from "./types";

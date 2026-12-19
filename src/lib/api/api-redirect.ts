@@ -1,3 +1,7 @@
+// ============================================================
+// API redirects keep Location and return a JSON body (unlike HTML page redirects).
+// 入口: apiJsonRedirect。
+// ============================================================
 import { NextResponse } from "next/server";
 
 /** API redirects keep Location and return a JSON body (unlike HTML page redirects). */
