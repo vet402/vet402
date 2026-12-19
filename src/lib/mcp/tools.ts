@@ -1656,7 +1656,7 @@ export function registerVet402Tools(server: McpServer, deps: McpDeps, state: Mcp
               url: args.url,
               protectSupported,
               amountUsd:
-                (args as { amount_usd?: number | null }).amount_usd ??
+                base.suggested_max_usd ??
                 amountUsdFromVerifiedAmount(seller.verified_terms?.amount),
             }),
           });

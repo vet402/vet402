@@ -84,7 +84,7 @@ export const nextActionV1Schema = z
       .strict()
       .nullable(),
     protect_recommended: z.boolean(),
-    reason_code: z.string(),
+    reason_code: z.string().regex(/^(?:[a-z][a-z0-9_]{1,47}|rule_violation:[a-z0-9_]{1,32})$/),
   })
   .strict();
 
@@ -101,7 +101,6 @@ export const findSellersInput = z.object({
     .describe("When true, return only sellers registered for vet402 Protect escrow."),
   capability_tags: z
     .array(z.string())
-    .max(5)
     .optional()
     .describe("Up to 5 controlled capability tags. Unknown tags are rejected."),
 });

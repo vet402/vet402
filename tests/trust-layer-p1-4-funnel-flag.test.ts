@@ -31,7 +31,7 @@ test("when funnel flag is on, BLOCK next_action is abort", () => {
     protectSupported: false,
   });
   assert.equal(na.action_kind, "abort");
-  assert.equal(na.mcp_tool, null);
+  assert.equal(na.mcp_tool, "find_x402_sellers");
   if (prev === undefined) delete process.env.VET402_PROTECT_PAY_FUNNEL_ENABLED;
   else process.env.VET402_PROTECT_PAY_FUNNEL_ENABLED = prev;
 });
@@ -51,7 +51,7 @@ test("when funnel flag is on, safe_pay_plan gets structured next_action", () => 
     notInCatalog: false,
     url: "https://api.exa.ai/search",
     protectSupported: false,
-  }).reason_code, "standard_x402_from_plan");
+  }).reason_code, "seller_not_registered");
   if (prev === undefined) delete process.env.VET402_PROTECT_PAY_FUNNEL_ENABLED;
   else process.env.VET402_PROTECT_PAY_FUNNEL_ENABLED = prev;
 });

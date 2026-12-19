@@ -35,10 +35,10 @@ export type NextActionV1 = {
   reason_code: string;
 };
 
-const REASON = /^[a-z][a-z0-9_]{0,47}$/;
+const REASON = /^(?:[a-z][a-z0-9_]{1,47}|rule_violation:[a-z0-9_]{1,32})$/;
 
 export function assertReasonCode(code: string): string {
-  if (!REASON.test(code) && !code.startsWith("rule_violation:")) {
+  if (!REASON.test(code)) {
     throw new Error(`invalid reason_code: ${code}`);
   }
   return code;
@@ -55,7 +55,13 @@ function findQueryForAlternatives(url: string): string {
   if (fromPath.length > 0) return fromPath.join(" ");
   const fromUrl = termsOfUrl(url);
   if (fromUrl.length > 0) return fromUrl.join(" ");
-  return "search";
+  try {
+    const host = new URL(url).hostname.toLowerCase().replace(/^www\./, "");
+    if (host.length > 0) return host.slice(0, 80);
+  } catch {
+    /* ignore malformed URL; callers already require https */
+  }
+  return "x402";
 }
 
 function nextActionV1FromProtectEval(na: SafePayNextAction, url: string): NextActionV1 {
@@ -160,8 +166,8 @@ export function nextAfterCheck(input: {
   if (rec === "BLOCK") {
     return {
       action_kind: "abort",
-      mcp_tool: null,
-      mcp_args: null,
+      mcp_tool: "find_x402_sellers",
+      mcp_args: { query: findQueryForAlternatives(input.url), protect_supported: true },
       sdk_call: null,
       protect_recommended: false,
       reason_code: assertReasonCode("score_blocked"),
@@ -239,7 +245,7 @@ export function nextAfterSafePayPlan(input: {
       mcp_args: null,
       sdk_call: null,
       protect_recommended: false,
-      reason_code: assertReasonCode("standard_x402_from_plan"),
+      reason_code: assertReasonCode("seller_not_registered"),
     };
   }
   return base;
