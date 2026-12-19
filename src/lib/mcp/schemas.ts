@@ -1162,6 +1162,27 @@ export const checkAfterPaymentOutput = z
   })
   .strict();
 
+export {
+  verifyParentOrderRefRequestSchema as verifyParentOrderRefInput,
+} from "@/lib/parent-order-ref/schema";
+
+export const verifyParentOrderRefOutput = z
+  .object({
+    valid: z.boolean(),
+    reason_code: z.enum([
+      "parent_order_ref_valid",
+      "subcontract_signature_invalid",
+      "subcontract_child_hash_mismatch",
+      "parent_commitment_mismatch",
+      "subcontract_bind_expired",
+      "subcontract_bind_not_yet_valid",
+      "parent_reveal_commitment_mismatch",
+    ]),
+    checked_at: iso,
+    parent_commitment: z.string().regex(/^0x[0-9a-fA-F]{64}$/),
+  })
+  .strict();
+
 export type { VerdictAlternative } from "@/lib/alternatives/types";
 export type CheckSellerOutput = z.infer<typeof checkSellerOutput>;
 export type CheckEndpointOutput = z.infer<typeof checkEndpointOutput>;

@@ -55,6 +55,7 @@ import { parseSellerAttestationOrigin } from "@/lib/seller-attestation/origin";
 import { SELLER_ATTESTATION_SIGNING_UNAVAILABLE_MESSAGE } from "@/lib/seller-attestation/unavailable";
 import type { FoundListing, HostExtras } from "./reads";
 import { agentTrustProfileEnabled } from "@/lib/protect/config";
+import { parentOrderRefEnabled } from "@/lib/parent-order-ref/config";
 import { runCheckPaymentProof } from "@/lib/payment-proof/handle";
 import type { AfterPayDeps, AfterPayResult } from "@/lib/after-pay/check";
 import { AfterPayInputFailure, parseAfterPayMcpArgs, runAfterPay } from "@/lib/after-pay/handle";
@@ -96,6 +97,8 @@ import {
   getPaymentApprovalOutput,
   getAgentTrustProfileInput,
   getAgentTrustProfileOutput,
+  verifyParentOrderRefInput,
+  verifyParentOrderRefOutput,
   type SafePayPlanOutput,
   isHttpsAbsoluteUrl,
   SELLER_TEXT_MAX_CHARS,
@@ -153,6 +156,7 @@ export const TOOL_NAMES = {
   getPaymentApproval: "get_payment_approval",
   getPriceReference: "get_price_reference",
   getAgentTrustProfile: "get_agent_trust_profile",
+  verifyParentOrderRef: "verify_parent_order_ref",
 } as const;
 
 const FIND_MIN_DELIVERED_PCT = Math.round(FIND_MIN_DELIVERED_RATE * 100);
@@ -182,6 +186,10 @@ export const FIND_TOOL_ENABLED = true;
 
 export function agentTrustProfileToolListed(): boolean {
   return agentTrustProfileEnabled();
+}
+
+export function verifyParentOrderRefToolListed(): boolean {
+  return parentOrderRefEnabled();
 }
 
 export type SellerPageLoaders = Parameters<typeof resolveSellerPage>[1];
@@ -1326,6 +1334,28 @@ export function registerVet402Tools(server: McpServer, deps: McpDeps, state: Mcp
         );
       }),
   );
+  if (parentOrderRefEnabled()) {
+    server.registerTool(
+      TOOL_NAMES.verifyParentOrderRef,
+      {
+        title: TOOL_TEXT.verify_parent_order_ref.title,
+        description: TOOL_TEXT.verify_parent_order_ref.description,
+        inputSchema: verifyParentOrderRefInput,
+        outputSchema: verifyParentOrderRefOutput,
+        annotations: { title: TOOL_TEXT.verify_parent_order_ref.title, ...ANNOTATIONS },
+      },
+      async (args) =>
+        guarded(state, TOOL_NAMES.verifyParentOrderRef, async () => {
+          const { verifyParentOrderRef } = await import("@/lib/parent-order-ref/verify");
+          const result = await verifyParentOrderRef(args, { ignoreEnabledGate: true });
+          if ("error" in result) {
+            if (result.error === "invalid_request") return fail("invalid_parent_order_ref_request");
+            return fail("parent_order_ref_disabled");
+          }
+          return ok(result as Record<string, unknown>);
+        }),
+    );
+  }
   if (agentTrustProfileEnabled()) {
     server.registerTool(
       TOOL_NAMES.getAgentTrustProfile,

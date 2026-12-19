@@ -38,3 +38,8 @@ D-2: Phase 2 and Phase 3 contract additions stay in this file until beta evidenc
 ## P3-3: parentOrderRef
 
 - `parentCommitment = keccak256(abi.encode(parentPaymentInfoHash, parentChainHash, salt))`, `SubcontractBind` EIP-712, no raw parent hash on-chain.
+- Intermediary B signs EIP-712 `SubcontractBind { childPaymentInfoHash, parentCommitment, role: "subcontract", issuedAt }` under domain `Vet402SubcontractBind` / `version: "1"`.
+- JSON Schema: `https://vet402.com/schemas/parent_order_ref.v1.json`, `https://vet402.com/schemas/verify_parent_order_ref_io.v1.json` (repo: `public/schemas/`).
+- vet402 bridge (behind `PARENT_ORDER_REF_ENABLED`, default `false`): MCP `verify_parent_order_ref`, `POST /api/v1/parent-order-ref/verify`. Responses expose `parent_commitment` only; raw parent `paymentInfoHash` never appears in API/MCP output.
+- Fail-closed reason codes: `subcontract_signature_invalid`, `subcontract_child_hash_mismatch`, `parent_commitment_mismatch`, `subcontract_bind_expired`, `parent_reveal_commitment_mismatch`, and related codes in `verify_parent_order_ref_io.v1.json`.
+- 2.1.0 freeze adds `parentOrderRef` on `SettleRequest` and `parentCommitment` on Protect outcome ingest (not wired while flag is off).
