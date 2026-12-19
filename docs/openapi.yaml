@@ -4305,6 +4305,82 @@ paths:
         "409": { description: "proof_unavailable: the sealed day payload does not match its own receipt lines (reported, never rebuilt)" }
         "429": { description: Rate limited }
 
+  /api/v1/mandate/verify:
+    post:
+      operationId: verifyMandate
+      tags: [Trust]
+      summary: Verify enterprise payment mandate (P3-1)
+      description: |
+        Keyless. Off by default until `MANDATE_VERIFY_ENABLED` is true (same
+        switch as MCP `verify_mandate`). Bodies over 64 KiB return 413.
+        60 requests per minute per IP.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [mandate, requested_amount_base, target_origin]
+              properties:
+                mandate:
+                  $ref: "#/components/schemas/MandateV1"
+                requested_amount_base:
+                  type: string
+                  pattern: "^[0-9]+$"
+                target_origin:
+                  type: string
+                  format: uri
+                  maxLength: 253
+            example:
+              mandate:
+                type: mandate.v1
+                adapter_kind: ap2_intent_v0
+                chain_id: "eip155:8453"
+                nonce: "0x1111111111111111111111111111111111111111111111111111111111111111"
+                principal_commitment: "0x2222222222222222222222222222222222222222222222222222222222222222"
+                delegate_agent: "0x70997970c51812dc3a010c7d01b50e0d17dc79c8"
+                disclosure_mode: minimal
+                proof_system: none
+                budget_commitment: "0x57377abe2e22493537cc0402a3bf708749862e142ebbca1a17398988d10b6d03"
+                zk_proof_hex: null
+                allowed_origins_hash: "0x9437f43cf55c13ced64192f7072897dffd9ab55679097ec0af97d4d6d3bc33bd"
+                requires_refundability: true
+                revocation_source:
+                  kind: https_signed_list
+                  locator: "https://issuer.example/mandate-revocations.json"
+                issued_at: "2026-01-01T00:00:00.000Z"
+                expires_at: "2027-01-01T00:00:00.000Z"
+                signature: "0x9e40185fb18d2543559871533dee4d6dea6a4b0a7c162b2da46c649c5fda5d1d05a252a1b004075a1b1a442c292975683cfc6f63c3c96b23cfccdaf2cae3b4231b"
+              requested_amount_base: "500000"
+              target_origin: "https://seller.example"
+      responses:
+        "200":
+          description: Verification result.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/VerifyMandateResponseV1"
+              example:
+                valid: false
+                revoked: null
+                within_budget: null
+                origin_allowed: null
+                requires_refundability: null
+                reason_code: mandate_signature_invalid
+                retryable: false
+                checked_at: "…"
+        "400":
+          description: invalid_mandate_input.
+        "403":
+          description: mandate_verify_disabled when MANDATE_VERIFY_ENABLED is off.
+        "413":
+          description: body_too_large when the body is over 64 KiB.
+        "429":
+          description: Rate limited (60 requests per minute per IP).
+        "503":
+          description: temporarily_unavailable.
+
   /api/v1/parent-order-ref/verify:
     post:
       operationId: verifyParentOrderRef
@@ -9730,6 +9806,89 @@ components:
             type: string
             pattern: "^rule_violation:(schema|size|freshness|latency)$"
         pass: { type: boolean }
+    MandateV1:
+      type: object
+      additionalProperties: false
+      description: Enterprise delegation mandate (P3-1). JSON Schema canonical copy at /schemas/mandate.v1.json.
+      required:
+        - type
+        - adapter_kind
+        - chain_id
+        - nonce
+        - principal_commitment
+        - delegate_agent
+        - disclosure_mode
+        - proof_system
+        - budget_commitment
+        - zk_proof_hex
+        - allowed_origins_hash
+        - requires_refundability
+        - revocation_source
+        - issued_at
+        - expires_at
+        - signature
+      properties:
+        type: { const: mandate.v1 }
+        adapter_kind: { type: string, enum: [erc7710, erc7715, ap2_intent_v0] }
+        chain_id: { type: string, pattern: "^[a-z0-9-]+:[a-zA-Z0-9-]+$" }
+        nonce: { type: string, pattern: "^0x[0-9a-fA-F]{64}$" }
+        principal_commitment: { type: string, pattern: "^0x[0-9a-fA-F]{64}$" }
+        delegate_agent: { type: string, pattern: "^0x[0-9a-fA-F]{40}$" }
+        disclosure_mode: { type: string, enum: [minimal, zk_range_proof] }
+        proof_system:
+          type: string
+          enum: [none, groth16_bn254, bulletproofs_ristretto255, plonk_bn254]
+        budget_commitment: { type: string, pattern: "^0x[0-9a-fA-F]{64}$" }
+        zk_proof_hex: { type: ["string", "null"], pattern: "^0x(?:[0-9a-fA-F]{2})+$", maxLength: 8194 }
+        allowed_origins_hash: { type: ["string", "null"], pattern: "^0x[0-9a-fA-F]{64}$" }
+        requires_refundability: { type: boolean }
+        revocation_source:
+          type: object
+          additionalProperties: false
+          required: [kind, locator]
+          properties:
+            kind: { type: string, enum: [onchain_erc7710, https_signed_list] }
+            locator: { type: string, maxLength: 256 }
+        issued_at: { type: string, format: date-time }
+        expires_at: { type: string, format: date-time }
+        signature: { type: string, pattern: "^0x(?:[0-9a-fA-F]{2})+$", minLength: 132, maxLength: 16386 }
+    VerifyMandateResponseV1:
+      type: object
+      additionalProperties: false
+      description: MCP verify_mandate output (P3-1). Listed when MANDATE_VERIFY_ENABLED is true.
+      required:
+        - valid
+        - revoked
+        - within_budget
+        - origin_allowed
+        - requires_refundability
+        - reason_code
+        - retryable
+        - checked_at
+      properties:
+        valid: { type: boolean }
+        revoked: { type: boolean, nullable: true }
+        within_budget: { type: boolean, nullable: true }
+        origin_allowed: { type: boolean, nullable: true }
+        requires_refundability: { type: boolean, nullable: true }
+        reason_code:
+          type: string
+          enum:
+            - mandate_valid
+            - mandate_expired
+            - mandate_revoked
+            - mandate_signature_invalid
+            - mandate_budget_exceeded
+            - mandate_origin_disallowed
+            - mandate_zk_proof_invalid
+            - revocation_check_unavailable
+            - mandate_budget_unverified
+            - mandate_nonce_reused
+            - mandate_nonce_check_unavailable
+            - mandate_not_yet_valid
+            - mandate_datetime_invalid
+        retryable: { type: boolean }
+        checked_at: { type: string, format: date-time }
     AgreedTermsV1:
       type: object
       additionalProperties: false
@@ -12618,6 +12777,8 @@ components:
             - agent_trust_profile_disabled
             - agreed_terms_disabled
             - parent_order_ref_disabled
+            - mandate_verify_disabled
+            - invalid_mandate_input
             - demo_budget_exhausted
             # 2026-09-04: デモ経由の L1 実購入が cron と同じ l1-purchase リースを取るようになった（409）。
             - l1_busy
