@@ -442,6 +442,13 @@ export function apiDocEndpoints(at: Date = new Date()): ApiDocEndpoint[] {
     response: `{ "id": "…", "status": "done", "requested_at": "…", "closed_at": "…", "refund_by": null, "evidence_purchase_id": "…", "payment": "settled" }`,
   },
   {
+    method: "POST",
+    path: "/api/v1/verify-agreed-terms",
+    note: "Keyless AgreedTerms verification for negotiated x402 prices (P3-2). Off until PROTECT_AGREED_TERMS_ENABLED is true (default off returns 403 agreed_terms_disabled). Body must include agreed_terms.v1 with buyer and seller EIP-712 signatures on Vet402AgreedTerms, capture_amount_base, and payment_info_max_amount_base. Omitting payment_info_hash or chain_id returns valid false with reason_code agreed_terms_malformed. Expired quotes return valid false with protect_error_code E_QUOTE_EXPIRED. Capture bound violations return protect_error_code E_CAPTURE_BOUNDS. Same switch as MCP verify_agreed_terms. Bodies over 64 KiB return 413 payload_too_large. 120 requests per minute per IP.",
+    request: `{ "agreed_terms": { "type": "agreed_terms.v1", "message": { "paymentInfoHash": "0x…", "price": "900000", "declarationHash": "0x…", "deadline": "1700003600", "buyerAgent": "0x…", "sellerAgreementKey": "0x…", "quoteRef": "0x…", "chainId": "8453" }, "buyer_signature": "0x…", "seller_signature": "0x…" }, "capture_amount_base": "850000", "payment_info_max_amount_base": "1000000", "payment_info_hash": "0x…", "chain_id": "8453" }`,
+    response: `{ "valid": true, "reason_code": "agreed_terms_valid", "protect_error_code": null, "within_price_bounds": true, "buyer_signature_ok": true, "seller_signature_ok": true, "checked_at": "…" }`,
+  },
+  {
     method: "GET",
     path: "/api/v1/agent-trust?origin=https://api.exa.ai",
     note: "Keyless signed agent_trust_profile.v1 when AGENT_TRUST_PROFILE_ENABLED is on (default off returns 403 agent_trust_profile_disabled). ERC-8004 agentId, seller origin, or payTo on Base (chain default eip155:8453). Pass at least one of agentId, origin, or payTo. Includes catalog listings with ALLOW/WARN/BLOCK, Protect evidence bounds, and an Ed25519 signature envelope (RFC 8785 JCS, keys at /.well-known/vet402-keys.json). 30 requests per minute per IP.",
@@ -453,6 +460,13 @@ export function apiDocEndpoints(at: Date = new Date()): ApiDocEndpoint[] {
     note: "P3-3 subcontract parentOrderRef verification. Keyless when PARENT_ORDER_REF_ENABLED is on (default off returns 403 parent_order_ref_disabled). Body matches verify_parent_order_ref_io.v1 request. Response exposes parent_commitment only, never raw parent paymentInfoHash. 60 requests per minute per IP. subcontract_bind.issued_at must be within 604800 seconds before the time you send the request (and at most 300 seconds ahead), and the signature must be made over that issued_at. The example issued_at 1700000000 is a fixed sample: sent as is today it returns valid false with reason_code subcontract_bind_expired. The example response holds only when issued_at is inside that window and the signature matches.",
     request: `{ "child_payment_info_hash": "0x2222222222222222222222222222222222222222222222222222222222222222", "parent_order_ref": { "type": "parent_order_ref.v1", "parent_commitment": "0x313091fd86ba1fc5ca9b7bbe0c872eb4165e8f2f4cf0dbaa0f8235f9334ba1ab", "subcontract_bind": { "child_payment_info_hash": "0x2222222222222222222222222222222222222222222222222222222222222222", "parent_commitment": "0x313091fd86ba1fc5ca9b7bbe0c872eb4165e8f2f4cf0dbaa0f8235f9334ba1ab", "role": "subcontract", "issued_at": 1700000000, "signature": "0x99e0e510175181c4227a3cb2c3358e8acd8786abd5c57c72d7e00c227575ab7b5f84c88c01b87be6108999465df24f441925d44df812257e4cffc1cb4a3050061c" }, "subcontractor_agent": "0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266" }, "chain_id": 8453 }`,
     response: `{ "valid": true, "reason_code": "parent_order_ref_valid", "checked_at": "…", "parent_commitment": "0x…" }`,
+  },
+  {
+    method: "POST",
+    path: "/api/v1/mandate/verify",
+    note: "P3-1 mandate.v1 verification. Keyless when MANDATE_VERIFY_ENABLED is on (default off returns 403 mandate_verify_disabled). Body matches verify_mandate_io.v1 request. Bodies over 64 KiB return 413 body_too_large. Production issuer check stays fail-closed because mandate.v1 has no principal address, so the example body returns valid false and reason_code mandate_signature_invalid. 60 requests per minute per IP. Does not execute payments.",
+    request: `{ "mandate": { "type": "mandate.v1", "adapter_kind": "ap2_intent_v0", "chain_id": "eip155:8453", "nonce": "0x1111111111111111111111111111111111111111111111111111111111111111", "principal_commitment": "0x2222222222222222222222222222222222222222222222222222222222222222", "delegate_agent": "0x70997970c51812dc3a010c7d01b50e0d17dc79c8", "disclosure_mode": "minimal", "proof_system": "none", "budget_commitment": "0x57377abe2e22493537cc0402a3bf708749862e142ebbca1a17398988d10b6d03", "zk_proof_hex": null, "allowed_origins_hash": "0x9437f43cf55c13ced64192f7072897dffd9ab55679097ec0af97d4d6d3bc33bd", "requires_refundability": true, "revocation_source": { "kind": "https_signed_list", "locator": "https://issuer.example/mandate-revocations.json" }, "issued_at": "2026-01-01T00:00:00.000Z", "expires_at": "2027-01-01T00:00:00.000Z", "signature": "0x9e40185fb18d2543559871533dee4d6dea6a4b0a7c162b2da46c649c5fda5d1d05a252a1b004075a1b1a442c292975683cfc6f63c3c96b23cfccdaf2cae3b4231b" }, "requested_amount_base": "500000", "target_origin": "https://seller.example" }`,
+    response: `{ "valid": false, "revoked": null, "within_budget": null, "origin_allowed": null, "requires_refundability": null, "reason_code": "mandate_signature_invalid", "retryable": false, "checked_at": "…" }`,
   },
   {
     method: "GET",
@@ -476,7 +490,7 @@ export function apiDocEndpoints(at: Date = new Date()): ApiDocEndpoint[] {
   {
     method: "POST",
     path: "/api/v1/safe-pay/protect-eligibility",
-    note: "Key-less Protect routing check for one x402 URL (P1-3). Active only when SAFE_PAY_PLAN_PROTECT_ENABLED is true; otherwise 404 E_NOT_ENABLED. Body includes url, optional method, amount_usd, force_single_order, and protect_mode (require returns 503 E_PROTECT_UNAVAILABLE with reason_code and retryable when protect_pay cannot proceed). Does not move funds.",
+    note: "Key-less Protect routing check for one x402 URL (P1-3). Active only when SAFE_PAY_PLAN_PROTECT_ENABLED is true. Otherwise 404 E_NOT_ENABLED. Body includes url, optional method, amount_usd, force_single_order, and protect_mode. require returns 503 E_PROTECT_UNAVAILABLE with reason_code and retryable when protect_pay cannot proceed. protect.reason_code uses the public list in safe_pay_protect.v1.json. Does not move funds.",
     request: `{ "url": "https://api.example.com/v1/quote", "protect_mode": "require" }`,
     response: `{ "url": "https://api.example.com/v1/quote", "protect": { "available": true, "mode": "single-order", "reason_code": "eligible", "sdk_method": "protect_pay" }, "next_action": { "action_kind": "call_sdk_protect_pay", "protect_recommended": true, "reason_code": "eligible" } }`,
   },
@@ -493,6 +507,13 @@ export function apiDocEndpoints(at: Date = new Date()): ApiDocEndpoint[] {
     note: "vet402 Protect bridge read for declaration.v2 rule checks (P2-1). Requires PROTECT_DECLARATION_V2_ENABLED=true and Bearer PROTECT_VET402_API_KEY. Loads the latest registration for origin and declarationHash, returns rule_violation codes and pass, after M92 NoAcceptanceFailWithoutProof. Unknown registration returns 404 E_BAD_REQUEST. Latency rules apply only when zktls is non-null. 600 reads per minute per caller IP.",
     request: `{ "origin": "seller.example", "declarationHash": "0x…", "observedAt": 1700000000, "responseBytes": 120, "bodyJson": { "ok": true }, "hasBodyRevealProof": true, "zktls": null }`,
     response: `{ "type": "declaration_evaluate.v1", "violations": [], "pass": true }`,
+  },
+  {
+    method: "POST",
+    path: "/api/v1/protect-bridge/agreed-terms-evaluate",
+    note: "vet402 Protect bridge read for AgreedTerms capture checks (P3-2, M30). Requires PROTECT_AGREED_TERMS_ENABLED=true and Bearer PROTECT_VET402_API_KEY. When the flag is off the route answers 404, the same status as an unknown path. Verifies dual EIP-712 signatures, quote deadline (E_QUOTE_EXPIRED when expired), and capture_amount_base <= price <= payment_info_max_amount_base (E_CAPTURE_BOUNDS when a bound fails). 600 reads per minute per caller IP.",
+    request: `{ "agreed_terms": { "type": "agreed_terms.v1", "message": { "paymentInfoHash": "0x…", "price": "900000", "declarationHash": "0x…", "deadline": "1700003600", "buyerAgent": "0x…", "sellerAgreementKey": "0x…", "quoteRef": "0x…", "chainId": "8453" }, "buyer_signature": "0x…", "seller_signature": "0x…" }, "capture_amount_base": "850000", "payment_info_max_amount_base": "1000000", "payment_info_hash": "0x…", "chain_id": "8453" }`,
+    response: `{ "type": "agreed_terms_evaluate.v1", "valid": true, "reason_code": "agreed_terms_valid", "protect_error_code": null, "within_price_bounds": true, "buyer_signature_ok": true, "seller_signature_ok": true, "checked_at": "…" }`,
   },
   {
     method: "GET",

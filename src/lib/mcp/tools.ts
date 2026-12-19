@@ -54,7 +54,9 @@ import { sellerAttestationApiEnabled } from "@/lib/seller-attestation/config";
 import { parseSellerAttestationOrigin } from "@/lib/seller-attestation/origin";
 import { SELLER_ATTESTATION_SIGNING_UNAVAILABLE_MESSAGE } from "@/lib/seller-attestation/unavailable";
 import type { FoundListing, HostExtras } from "./reads";
-import { agentTrustProfileEnabled } from "@/lib/protect/config";
+import { mandateVerifyEnabled } from "@/lib/mandate/config";
+import { agentTrustProfileEnabled, protectAgreedTermsEnabled } from "@/lib/protect/config";
+import { runVerifyAgreedTerms } from "@/lib/mcp/verify-agreed-terms";
 import { parentOrderRefEnabled } from "@/lib/parent-order-ref/config";
 import { runCheckPaymentProof } from "@/lib/payment-proof/handle";
 import type { AfterPayDeps, AfterPayResult } from "@/lib/after-pay/check";
@@ -95,6 +97,10 @@ import {
   getPaymentApprovalOutput,
   getAgentTrustProfileInput,
   getAgentTrustProfileOutput,
+  verifyMandateInput,
+  verifyMandateOutput,
+  verifyAgreedTermsInput,
+  verifyAgreedTermsOutput,
   verifyParentOrderRefInput,
   verifyParentOrderRefOutput,
   type SafePayPlanOutput,
@@ -155,6 +161,8 @@ export const TOOL_NAMES = {
   requestPaymentApproval: "request_payment_approval",
   getPaymentApproval: "get_payment_approval",
   getAgentTrustProfile: "get_agent_trust_profile",
+  verifyMandate: "verify_mandate",
+  verifyAgreedTerms: "verify_agreed_terms",
   verifyParentOrderRef: "verify_parent_order_ref",
 } as const;
 
@@ -182,6 +190,10 @@ export async function runCheckAfterPayment(
  * 測定は tests/mcp-find-p95.pg.test.ts（満たさなくなったらそのテストが落ちる）。
  */
 export const FIND_TOOL_ENABLED = true;
+
+export function mandateVerifyToolListed(): boolean {
+  return mandateVerifyEnabled();
+}
 
 export function agentTrustProfileToolListed(): boolean {
   return agentTrustProfileEnabled();
@@ -1363,6 +1375,56 @@ export function registerVet402Tools(server: McpServer, deps: McpDeps, state: Mcp
             if (result.error === "invalid_agent_id") return fail("invalid_agent_id");
             if (result.error === "agent_trust_profile_disabled") return fail("agent_trust_profile_disabled");
             return fail("temporarily_unavailable");
+          }
+          return ok(result as Record<string, unknown>);
+        }),
+    );
+  }
+  if (mandateVerifyEnabled()) {
+    server.registerTool(
+      TOOL_NAMES.verifyMandate,
+      {
+        title: TOOL_TEXT.verify_mandate.title,
+        description: TOOL_TEXT.verify_mandate.description,
+        inputSchema: verifyMandateInput,
+        outputSchema: verifyMandateOutput,
+        annotations: { title: TOOL_TEXT.verify_mandate.title, ...ANNOTATIONS },
+      },
+      async (args) =>
+        guarded(state, TOOL_NAMES.verifyMandate, async () => {
+          const { verifyMandate } = await import("@/lib/mandate/verify");
+          const result = await verifyMandate({
+            mandate: args.mandate,
+            requested_amount_base: args.requested_amount_base,
+            target_origin: args.target_origin,
+          });
+          if ("error" in result) return fail("invalid_mandate_input");
+          return ok(result as Record<string, unknown>);
+        }),
+    );
+  }
+  if (protectAgreedTermsEnabled()) {
+    server.registerTool(
+      TOOL_NAMES.verifyAgreedTerms,
+      {
+        title: TOOL_TEXT.verify_agreed_terms.title,
+        description: TOOL_TEXT.verify_agreed_terms.description,
+        inputSchema: verifyAgreedTermsInput,
+        outputSchema: verifyAgreedTermsOutput,
+        annotations: { title: TOOL_TEXT.verify_agreed_terms.title, ...ANNOTATIONS },
+      },
+      async (args) =>
+        guarded(state, TOOL_NAMES.verifyAgreedTerms, async () => {
+          const result = await runVerifyAgreedTerms({
+            agreed_terms: args.agreed_terms,
+            capture_amount_base: args.capture_amount_base,
+            payment_info_max_amount_base: args.payment_info_max_amount_base,
+            payment_info_hash: args.payment_info_hash,
+            chain_id: args.chain_id,
+          });
+          if ("error" in result) {
+            if (result.error === "agreed_terms_disabled") return fail("agreed_terms_disabled");
+            return fail("invalid_agreed_terms_request");
           }
           return ok(result as Record<string, unknown>);
         }),

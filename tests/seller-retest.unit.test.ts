@@ -698,3 +698,69 @@ test("Celo facilitator feed rows: 25 one-time Celo rebuys (24 from 2026-12-14, 1
   // Whole block: 0.194879 USDC (0.189879 + 0.005), well inside the Celo lane's $2/day.
   assert.equal(total, 194_879n);
 });
+
+test("Lone Star Oracle re-measure (2026-12-20): 8 one-time Base rebuys with the seller's own examples, RattlerAI left out over the line", async () => {
+  const { SELLER_RETEST_REQUESTS } = await import("@/lib/observatory/seller-retest-requests");
+  const { sellerRequestAccepts, sellerRequestGateOf, sellerRequestUnpaidOf, validateSellerRequest402 } = await import(
+    "@/lib/observatory/seller-retest"
+  );
+  const { BASE_CAIP2, BASE_USDC } = await import("@/lib/observatory/x402-payer");
+  const { isAddress } = await import("viem");
+  const rows = SELLER_RETEST_REQUESTS.filter((r) => r.id.startsWith("lonestaroracle-"));
+  assert.deepEqual(
+    rows.map((r) => [r.id.replace("lonestaroracle-2026-12-20-", ""), r.amountUnits]),
+    [
+      ["stake-report", "50000"],
+      ["aero-pool", "50000"],
+      ["contract-verify", "50000"],
+      ["conflict", "50000"],
+      ["doc-convert", "50000"],
+      ["portfolio-analyze", "100000"],
+      ["bundle-scan", "100000"],
+      ["content-repurpose", "150000"],
+    ],
+  );
+  // RattlerAI asks 2.00 USDC: over the 0.25 USDC line for one re-measure, so it is not in the list.
+  assert.equal(SELLER_RETEST_REQUESTS.some((r) => r.url.includes("rattler.lonestaroracle.xyz")), false);
+  // The block sits at the end, after every earlier request.
+  assert.equal(SELLER_RETEST_REQUESTS.at(-1)?.id, "lonestaroracle-2026-12-20-content-repurpose");
+  // Seller examples as published in each 402 (extensions.bazaar.info.input), not made up here.
+  const byId = new Map(rows.map((r) => [r.id, r]));
+  assert.equal(byId.get("lonestaroracle-2026-12-20-stake-report")?.url, "https://stake.lonestaroracle.xyz/report?symbol=ETH");
+  assert.equal(byId.get("lonestaroracle-2026-12-20-conflict")?.url, "https://conflict.lonestaroracle.xyz/conflict?country=Sudan");
+  assert.deepEqual(JSON.parse(byId.get("lonestaroracle-2026-12-20-doc-convert")!.body!), { url: "https://bitcoin.org/bitcoin.pdf" });
+  assert.deepEqual(JSON.parse(byId.get("lonestaroracle-2026-12-20-content-repurpose")!.body!), {
+    url: "https://ethereum.org/what-is-ethereum/",
+    tone: "professional",
+  });
+  let total = 0n;
+  for (const req of rows) {
+    assert.equal(req.requestedBy, undefined, req.id);
+    assert.equal(req.requestedOn, "2026-12-20", req.id);
+    assert.equal(req.expiresOn, "2027-01-20", req.id);
+    assert.equal(req.network, BASE_CAIP2, req.id);
+    assert.equal(req.payTo, "0x52Ab53912D37759B2ad364f22dD06B16714b6C06", req.id);
+    assert.equal(isAddress(req.payTo, { strict: true }), true, req.id);
+    assert.equal(new URL(req.url).host, req.sellerDomain, req.id);
+    const amount = BigInt(req.amountUnits ?? "0");
+    assert.ok(amount > 0n && amount <= 250_000n, req.id);
+    total += amount;
+    if (req.method === "POST") JSON.parse(req.body ?? "");
+    else assert.equal(req.body, undefined, req.id);
+    assert.equal(sellerRequestUnpaidOf(req, "0x0000000000000000000000000000000000000001").url, req.url, req.id);
+    const gate = sellerRequestGateOf(req);
+    const accept = { scheme: "exact", network: BASE_CAIP2, amount: req.amountUnits!, asset: BASE_USDC, payTo: req.payTo, maxTimeoutSeconds: 300 };
+    // The live 402 also lists Solana and Arc testnet. Only the Base USDC accept is taken.
+    const solana = { ...accept, network: "solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp", asset: "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v", payTo: "3nmeVj5m9Uq2hSTfsVsn3tJMHRJQNMKR1AjzyUJbrSgw" };
+    assert.equal(validateSellerRequest402({ x402Version: 2, accepts: [solana, accept] }, gate).ok, true, req.id);
+    assert.deepEqual(sellerRequestAccepts([solana, accept], gate), [accept], req.id);
+    assert.equal(validateSellerRequest402({ x402Version: 2, accepts: [{ ...accept, amount: String(amount + 1n) }] }, gate).ok, false, req.id);
+    assert.equal(
+      validateSellerRequest402({ x402Version: 2, accepts: [{ ...accept, payTo: "0x0000000000000000000000000000000000000002" }] }, gate).ok,
+      false,
+      req.id,
+    );
+  }
+  // Whole block: 0.60 USDC, under 1 USDC and under the $2 per-payTo day.
+  assert.equal(total, 600_000n);
+});

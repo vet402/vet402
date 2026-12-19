@@ -3108,6 +3108,27 @@ claims:
     check: null
     why_unverifiable: "tests/protect-p1-3-safe-pay-plan.test.ts がフラグ off/on の挙動と行列を固定する"
     verified_at: 2026-12-19
+  - id: mcp_verify_mandate_invalid_input
+    surface: src/lib/mcp/text.ts
+    quote: "mandate must be mandate.v1, requested_amount_base must be digits only, and target_origin must be an https URL within 253 characters"
+    means: "MANDATE_VERIFY_ENABLED=true のとき MCP verify_mandate は Zod 入力（mandate.v1・requested_amount_base・target_origin）が仕様外なら invalid_mandate_input で拒否する。決済は実行しない"
+    check: null
+    why_unverifiable: "tests/protect-mandate.test.ts が verifyMandate 本体の行列を、tests/mcp-route.test.ts が tools/list のフラグ連動を固定する"
+    verified_at: 2026-12-19
+  - id: mcp_verify_mandate_disabled
+    surface: src/lib/mcp/text.ts
+    quote: "verify_mandate is off until MANDATE_VERIFY_ENABLED is on"
+    means: "既定 off では verify_mandate は tools/list に載らない（tests/helpers/mcp-tools-list-flags-off.ts のフラグ集合）。MCP_ENABLED は別スイッチ"
+    check: null
+    why_unverifiable: "tests/mcp-route.test.ts が MANDATE_VERIFY_ENABLED=true 時の掲載を固定する"
+    verified_at: 2026-12-19
+  - id: mcp_verify_mandate_read_only
+    surface: src/lib/mcp/text.ts
+    quote: "Does not execute payments"
+    means: "verify_mandate は mandate.v1 の署名・期限・予算・失効を検証するだけで、支払い・settle・台帳は触らない（P3-1）"
+    check: null
+    why_unverifiable: "tests/protect-mandate.test.ts が検証結果の reason_code 行列を固定する"
+    verified_at: 2026-12-19
   - id: api_protect_bridge_trust_scope
     surface: src/lib/docs/api-endpoints-data.tsx
     quote: "Requires Bearer PROTECT_VET402_API_KEY"
