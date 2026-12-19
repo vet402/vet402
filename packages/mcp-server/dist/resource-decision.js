@@ -13,7 +13,7 @@
 //     「カタログに無い」と分かる応答（REFUSE・resource_uncatalogued）にする
 // 「カタログに無い」は ALLOW ではない。判定の材料が無いので REFUSE のまま。
 // ============================================================
-import { fetchDecision, resolveQuery, VouchApiError, } from "./vouch-client.js";
+import { fetchDecision, resolveQuery, VouchApiError, } from "./api-client.js";
 const SHA256_RE = /^[0-9a-f]{64}$/;
 /** 呼び手の誤り。メッセージは我々が組み立てる（上流の文字列を含まない）ので tool-errors がそのまま通す。 */
 export const INVALID_TARGET_PREFIX = "invalid_target:";

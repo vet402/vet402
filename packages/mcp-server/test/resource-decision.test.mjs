@@ -14,7 +14,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { resourceDecision, assertTarget, INVALID_TARGET_PREFIX } from "../dist/resource-decision.js";
 import { sanitizeToolError } from "../dist/tool-errors.js";
-import { VouchApiError } from "../dist/vouch-client.js";
+import { VouchApiError } from "../dist/api-client.js";
 
 const API = "https://vet402.test/api/v1";
 const RID = "a".repeat(64);
