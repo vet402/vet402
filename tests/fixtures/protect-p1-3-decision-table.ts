@@ -462,8 +462,8 @@ export const PROTECT_P13_SPEC_GAPS: readonly ProtectP13SpecGap[] = [
   {
     "id": "G8",
     "missing": "`BLOCK` かつ金額既知の手数料根拠",
-    "chosen": "`single_order_exact` と `batchFeeFor`",
-    "reason": "額が取れている"
+    "chosen": "`single_order_exact` と `batchFeeFor`。額 `0` は既知ではなく不正額なので `unknown_price`",
+    "reason": "正の有限額が取れているときだけ計算する。`0` は R24 の不正額であり、`BLOCK` でも既知額の手数料にしない"
   },
   {
     "id": "G9",
@@ -566,5 +566,11 @@ export const PROTECT_P13_SPEC_GAPS: readonly ProtectP13SpecGap[] = [
     "missing": "呼び出し額が `1e9` 超",
     "chosen": "R26。`abort`、支払いなし、`protect.reason_code` と `next_action.reason_code` は `invalid_amount_usd`",
     "reason": "(a') は `1e9` 超を `invalid_amount_usd` で拒否する。`above_lite_max` と標準 x402 にはしない"
+  },
+  {
+    "id": "G26",
+    "missing": "代替検索の `query` に載せるホスト",
+    "chosen": "`URL` として読め、ホストが長さ 3〜80 のときだけ載せる。読めない URL は `query` を付けない",
+    "reason": "双方向制御文字をホストに含む文字列は `URL` 構築が失敗し、`query` には入らない。生の計画 URL は載せない"
   }
 ];

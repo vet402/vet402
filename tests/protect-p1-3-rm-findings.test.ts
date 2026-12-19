@@ -270,3 +270,30 @@ test("r_m mid3: caller amount of exactly 1e9 stays a known amount", () => {
     amountUsd: 1_000_000_000,
   });
 });
+
+test("r_m low1: BLOCK with amount 0 keeps unknown_price because 0 is not a known amount", () => {
+  const out = evaluateProtectPlan({
+    recommendation: "BLOCK",
+    registered: true,
+    amountUsd: 0,
+    amountStatus: "known",
+  });
+  assert.equal(out.protect.reason_code, "score_blocked");
+  assert.equal(out.protect.fee_estimate_basis, "unknown_price");
+  assert.equal(out.protect.fee_estimate_usd, null);
+  assert.equal(out.next_action.action_kind, "abort");
+  assert.equal(out.next_action.sdk_call, null);
+});
+
+test("r_m low2: bidi hostname is not copied into find_x402_sellers query", () => {
+  const out = evaluateProtectPlan({
+    recommendation: "ALLOW",
+    registered: false,
+    amountUsd: 2,
+    planUrl: "https://seller\u202Eexample.com/v1",
+  });
+  assert.equal(out.protect.reason_code, "seller_not_registered");
+  assert.equal(out.next_action.mcp_tool, "find_x402_sellers");
+  assert.deepEqual(out.next_action.mcp_args, { protect_supported: true });
+  assert.equal(out.next_action.mcp_args?.query, undefined);
+});

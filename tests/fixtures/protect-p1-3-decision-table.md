@@ -139,7 +139,7 @@ S2 の「Protect 登録済代替を併記」（399）と S4 の「`protect_suppo
 | G5 | 金額未検証 | R09/R10。`amount_unverified`、`abort`、`unknown_price`、`retryable=false` | 仕様に語が無い。未検証額で払わせない。`session_uneconomic` にしない。(d) 414 の一覧外なので再試行不可 |
 | G6 | (e) の8値と、(d) の7値と、正直な reason の衝突 | G1〜G5 と R24 と R25 の reason は8値の外に出し、公開契約の `protect.reason_code` 一覧に足す | 8値に押し込むと、金額不明・台帳不能・カタログ外・ライブ 402 取得失敗を偽の行列コードで返す。公開契約と実装は同じ一覧から作る |
 | G7 | `available=false` かつ金額既知の手数料 | 既知なら計算する。不明・未検証だけ `unknown_price` | (a)③ は取得不能のときだけ `unknown_price` |
-| G8 | `BLOCK` かつ金額既知の手数料根拠 | `single_order_exact` と `batchFeeFor` | 額が取れている |
+| G8 | `BLOCK` かつ金額既知の手数料根拠 | `single_order_exact` と `batchFeeFor`。額 `0` は既知ではなく不正額なので `unknown_price` | 正の有限額が取れているときだけ計算する。`0` は R24 の不正額であり、`BLOCK` でも既知額の手数料にしない |
 | G9 | `<0.5` かつ単発強制の手数料根拠 | `single_order_exact` | 呼び手が単発を強制している |
 | G10 | S6 の次手が二択で、`WARN` の次手が無い | `ALLOW` は `call_standard_x402`。`WARN` は `select_alternative`。`>5` では束ねない | 支払い指示を1つにする。`WARN` を標準 x402 に送らない |
 | G11 | `forceSingleOrder` かつ `<0.5` かつ `available=false` の次手 | `sdk_call` 無。`ALLOW` は標準 x402、`WARN` は代替選択 | 仕様は S6 とだけ書く。`available=false` で `protect_pay` を出さない |
@@ -157,6 +157,7 @@ S2 の「Protect 登録済代替を併記」（399）と S4 の「`protect_suppo
 | G23 | 既知額が 0 以下または非有限 | R24。`abort`、支払いなし、`protect.reason_code` と `next_action.reason_code` は `invalid_amount_usd` | (a') 369 は呼び出し元 `amount_usd` の MCP エラー。`suggested_max_usd` とライブ 402 の 0 以下は同じ不正額として支払い指示を出さない。`below_single_min` にしない。検証済み価格が 0 以下なら呼び出し側の額で置き換えない閉じ方 |
 | G24 | ライブ 402 本文が 256 KiB を超える | ストリームを読みながら数え、超えたらそこで止めて読めない扱い。金額不明、支払いなし | 巨大本文を全部文字列化しない。読めない 402 で Protect 支払いを出さない |
 | G25 | 呼び出し額が `1e9` 超 | R26。`abort`、支払いなし、`protect.reason_code` と `next_action.reason_code` は `invalid_amount_usd` | (a') は `1e9` 超を `invalid_amount_usd` で拒否する。`above_lite_max` と標準 x402 にはしない |
+| G26 | 代替検索の `query` に載せるホスト | `URL` として読め、ホストが長さ 3〜80 のときだけ載せる。読めない URL は `query` を付けない | 双方向制御文字をホストに含む文字列は `URL` 構築が失敗し、`query` には入らない。生の計画 URL は載せない |
 
 ## r1〜r5 の点検の高と、この表の行
 
