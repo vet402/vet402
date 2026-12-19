@@ -1,3 +1,7 @@
+// ============================================================
+// 取引の主張と受領の署名文を組む。文面に This signature does not move funds. が入る。
+// 入口: TRADE_DISPUTE_CHAIN, PayerClaimDelivery, SellerClaimDelivery, SellerPaymentSeen, formatBodySha256, parseBodySha256Field, tradeDisputeLegSignMessage, tradeDisputeDeliveryReceiptMessage。
+// ============================================================
 import { SIGNING_DOMAIN } from "@/lib/verify-message";
 
 export const TRADE_DISPUTE_CHAIN = "eip155:84532";

@@ -1,3 +1,7 @@
+// ============================================================
+// MCP_REGISTRY_PUBLISHED_LATEST、compareSemver、mcpServerVersion、generateListingFiles、LISTING_OUTPUT_PATHS、LISTING_DESTINATION_LABELS を export する。
+// 入口: MCP_REGISTRY_PUBLISHED_LATEST、compareSemver、mcpServerVersion、generateListingFiles、LISTING_OUTPUT_PATHS、LISTING_DESTINATION_LABELS。
+// ============================================================
 import {
   PAY_TO,
   PRICE_ATOMIC,

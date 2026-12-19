@@ -1,3 +1,7 @@
+// ============================================================
+// HealthStatus、shouldRecordSnapshot、SnapshotMeta、recordHealthSnapshotIfDue、DaySummary、HealthSnapshotRow、PublicHealthCause、publicCausesFromSnapshotDetail、ほか 13 個 を export する。
+// 入口: HealthStatus、shouldRecordSnapshot、SnapshotMeta、recordHealthSnapshotIfDue、DaySummary、HealthSnapshotRow、PublicHealthCause、publicCausesFromSnapshotDetail、topPublicCausesForDay、sevenUtcDaysEndingYesterday、rollupSevenDaySamples、summarizeByDay、ほか 9 個。
+// ============================================================
 import { asc, desc, gte } from "drizzle-orm";
 import { getDb } from "@/lib/db/client";
 import { isMissingSchemaError } from "@/lib/db/pg-errors";

@@ -1,3 +1,7 @@
+// ============================================================
+// NpmDownloadsRead、parseNpmDownloadsBody、fetchSdkDownloads を export する。
+// 入口: NpmDownloadsRead、parseNpmDownloadsBody、fetchSdkDownloads。
+// ============================================================
 import { unstable_cache } from "next/cache";
 
 const NPM_DOWNLOADS_URL = "https://api.npmjs.org/downloads/point/last-month/@vet402/sdk";

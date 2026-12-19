@@ -1,3 +1,7 @@
+// ============================================================
+// HostCalledVsDelivered、buildHostCalledVsDelivered、resultUnseenLine、calledVsDeliveredLines、readHostCalledVsDelivered を export する。
+// 入口: HostCalledVsDelivered、buildHostCalledVsDelivered、resultUnseenLine、calledVsDeliveredLines、readHostCalledVsDelivered。
+// ============================================================
 import { sql } from "drizzle-orm";
 import { getDb } from "@/lib/db/client";
 import { publicPurchaseVisible } from "@/lib/observatory/blind";

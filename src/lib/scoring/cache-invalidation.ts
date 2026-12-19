@@ -1,3 +1,7 @@
+// ============================================================
+// invalidateScoreCacheForListChange を export する。
+// 入口: invalidateScoreCacheForListChange。
+// ============================================================
 import type { Address } from "viem";
 import { invalidateResolverCache, resolveAgentIdByWallet } from "@/lib/chain/agent-resolver";
 import { isValidAddress } from "@/lib/chain/client";

@@ -1,3 +1,7 @@
+// ============================================================
+// readThrough、DiscoverSellerRefundPayTosOptions、discoverSellerRefundPayTos、readSellerRefundStats、readPayToRefundStats を export する。
+// 入口: readThrough、DiscoverSellerRefundPayTosOptions、discoverSellerRefundPayTos、readSellerRefundStats、readPayToRefundStats。
+// ============================================================
 import { sql } from "drizzle-orm";
 import { BASE_BLOCK_TIME_SCHEDULE, timestampOfBlock } from "@/lib/chain/block-clock";
 import { getDb } from "@/lib/db/client";

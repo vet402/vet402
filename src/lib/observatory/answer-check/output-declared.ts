@@ -1,3 +1,7 @@
+// ============================================================
+// 402 文書の JSON 出力宣言（必須キーまたはプロパティ）があるか。
+// 入口: jsonOutputDeclaredFromChallenge。
+// ============================================================
 import { declaredOutputOf, liveOutputExampleOf, liveOutputSchemaOf } from "@/lib/observatory/l2-check";
 import type { StoredAnswer } from "./types";
 

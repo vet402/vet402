@@ -1,3 +1,7 @@
+// ============================================================
+// upsertOwnerAgent、removeOwnerAgent、removeAgentFromIndex、OwnerAgentChanges、upsertOwnerAgents、deleteOwnerAgentPairs、removeAgentsFromIndexExcept、OwnerWriteOptions、ほか 1 個 を export する。
+// 入口: upsertOwnerAgent、removeOwnerAgent、removeAgentFromIndex、OwnerAgentChanges、upsertOwnerAgents、deleteOwnerAgentPairs、removeAgentsFromIndexExcept、OwnerWriteOptions、applyOwnerAgentChanges。
+// ============================================================
 import { and, eq, sql } from "drizzle-orm";
 import type { Address } from "viem";
 import { getDb } from "./client";

@@ -1,3 +1,7 @@
+// ============================================================
+// カタログ写しの行を complete、partial、fetch_failed に分け、出どころごとの公開用の並びに足す。
+// 入口: CatalogSnapshotRow, CatalogSnapshotStatus, catalogSnapshotStatus, enrichCatalogSnapshot, PublicCatalogSnapshot, publicCatalogSnapshots。
+// ============================================================
 import { SNAPSHOT_ONLY_SOURCES } from "./listing-sources";
 
 export type CatalogSnapshotRow = {

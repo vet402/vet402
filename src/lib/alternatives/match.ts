@@ -1,3 +1,7 @@
+// ============================================================
+// declarationShapeHash、declarationHashOfStored、listingCategoryKey、UseMatchKeys、keysForListing、sameUseAs を export する。
+// 入口: declarationShapeHash、declarationHashOfStored、listingCategoryKey、UseMatchKeys、keysForListing、sameUseAs。
+// ============================================================
 import { createHash } from "node:crypto";
 import { termsOfUrl } from "@/lib/find/terms";
 

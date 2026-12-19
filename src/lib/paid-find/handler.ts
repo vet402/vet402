@@ -1,3 +1,7 @@
+// ============================================================
+// PaidFindHandlerDeps、handlePaidFind を export する。
+// 入口: PaidFindHandlerDeps、handlePaidFind。
+// ============================================================
 import { NextRequest, NextResponse } from "next/server";
 import { publicRateLimit } from "@/lib/api/public-route";
 import { paidCheckRails } from "@/lib/paid-check/config";
