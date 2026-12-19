@@ -72,7 +72,8 @@ export const TOOL_TEXT = {
     title: "Verify enterprise payment mandate",
     description:
       "Required: mandate (mandate.v1), requested_amount_base (unsigned integer string), and target_origin (https seller origin). " +
-      "Checks EIP-712 issuer signature, issued_at, expires_at, origin hash, and a minimal exact-amount budget commitment. " +
+      "Checks EIP-712 issuer signature, issued_at, expires_at, and origin hash. " +
+      "For disclosure_mode minimal with proof_system none, vet402 cannot check the hidden cap, so within_budget stays null and the result is mandate_budget_unverified. " +
       "vet402 does not verify zk_range_proof. Those mandates return mandate_zk_proof_invalid. An over-cap zk_range_proof also returns mandate_zk_proof_invalid. " +
       "Fail-closed revocation uses an HTTPS list cache TTL of 60s. " +
       "Listed only when MANDATE_VERIFY_ENABLED is on. Read-only. No API key. Does not execute payments.",

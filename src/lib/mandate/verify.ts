@@ -1,10 +1,8 @@
-import type { Hex } from "viem";
 import type { MandateRevocationFetcher } from "./revocation";
 import { checkMandateRevoked } from "./revocation";
 import {
   allowedOriginsHashForTargetOrigin,
   delegateAddress,
-  minimalBudgetCommitment,
   parseEvmChainId,
   recoverMandateSigner,
 } from "./eip712";
@@ -15,7 +13,8 @@ import type { MandateV1, VerifyMandateResponse } from "./types";
 import { mandateV1Schema, verifyMandateInputSchema } from "./types";
 import type { VerifyMandateReasonCode } from "./reason-codes";
 
-export { minimalBudgetCommitment, allowedOriginsHashForTargetOrigin };
+export { allowedOriginsHashForTargetOrigin };
+export { minimalBudgetCommitment } from "./eip712";
 
 function failure(
   partial: Pick<VerifyMandateResponse, "reason_code"> &
@@ -51,12 +50,6 @@ function checkOrigin(mandate: MandateV1, targetOrigin: string): boolean {
   if (mandate.allowed_origins_hash === null) return false;
   const hash = allowedOriginsHashForTargetOrigin(targetOrigin);
   return hash.toLowerCase() === mandate.allowed_origins_hash.toLowerCase();
-}
-
-function checkMinimalBudget(mandate: MandateV1, requested_amount_base: string): boolean {
-  const requested = BigInt(requested_amount_base);
-  const exactCommitment = minimalBudgetCommitment(mandate.nonce as Hex, requested);
-  return exactCommitment.toLowerCase() === mandate.budget_commitment.toLowerCase();
 }
 
 export type VerifyMandateOptions = {
@@ -137,20 +130,19 @@ export async function verifyMandate(
   }
 
   // Stage: budget (none / zk).
+  // minimal + none hides the cap. Without issuer salt and without a range-proof
+  // verifier, vet402 cannot set within_budget true. Spec has no cap-disclosure mode.
   let withinBudget: boolean;
   if (mandate.disclosure_mode === "minimal" && mandate.proof_system === "none") {
-    withinBudget = checkMinimalBudget(mandate, requested_amount_base);
-    if (!withinBudget) {
-      return failure(
-        {
-          reason_code: "mandate_budget_unverified",
-          revoked: false,
-          origin_allowed: true,
-          within_budget: null,
-        },
-        at,
-      );
-    }
+    return failure(
+      {
+        reason_code: "mandate_budget_unverified",
+        revoked: false,
+        origin_allowed: true,
+        within_budget: null,
+      },
+      at,
+    );
   } else if (mandate.disclosure_mode === "zk_range_proof") {
     const zk = await verifyMandateZkRange(mandate, requested_amount_base);
     if (zk === "unavailable" || zk.ok === false) {

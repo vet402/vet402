@@ -51,6 +51,9 @@ afterEach(() => {
   setMandateIssuerVerifierForTests(null);
   setMandateNonceStoreForTests(null);
   clearMandateNonceStoreForTests();
+  void import("@/lib/mandate/zk").then(({ setMandateZkRangeVerifierForTests }) => {
+    setMandateZkRangeVerifierForTests(null);
+  });
 });
 
 test("review high1: delegate self-signature is not mandate_valid", async () => {
@@ -69,7 +72,7 @@ test("review high1: delegate self-signature is not mandate_valid", async () => {
       delegate_agent: `0x${account.address.slice(2).toLowerCase()}`,
       disclosure_mode: "minimal",
       proof_system: "none",
-      budget_commitment: minimalBudgetCommitment(nonce, 500_000n),
+      budget_commitment: minimalBudgetCommitment(nonce, `0x${"ab".repeat(32)}`, 500_000n),
       zk_proof_hex: null,
       allowed_origins_hash: allowedOriginsHashForTargetOrigin(targetOrigin),
       requires_refundability: true,
@@ -138,7 +141,7 @@ test("review mid3: allowed_origins_hash null rejects every origin", async () => 
       delegate_agent: `0x${mandateTestDelegateAccount().address.slice(2).toLowerCase()}`,
       disclosure_mode: "minimal",
       proof_system: "none",
-      budget_commitment: minimalBudgetCommitment(nonce, 10n),
+      budget_commitment: minimalBudgetCommitment(nonce, `0x${"ab".repeat(32)}`, 10n),
       zk_proof_hex: null,
       allowed_origins_hash: null,
       requires_refundability: true,
@@ -194,8 +197,17 @@ test("review mid5: second use of the same nonce is rejected", async () => {
     requested_amount_base: "10",
     target_origin: "https://seller.example",
   };
-  const first = await verifyMandate(req, { revocationFetcher: emptyRevocations });
-  const second = await verifyMandate(req, { revocationFetcher: emptyRevocations });
+  const { setMandateZkRangeVerifierForTests } = await import("@/lib/mandate/zk");
+  setMandateZkRangeVerifierForTests(async () => ({ ok: true, within_budget: true }));
+  const zkMandate = await buildZkRangeMandate({ maxAmountBase: 10n });
+  const zkReq = {
+    mandate: zkMandate,
+    requested_amount_base: "10",
+    target_origin: "https://seller.example",
+  };
+  const first = await verifyMandate(zkReq, { revocationFetcher: emptyRevocations });
+  const second = await verifyMandate(zkReq, { revocationFetcher: emptyRevocations });
+  setMandateZkRangeVerifierForTests(null);
   assertVerified(first);
   assertVerified(second);
   assert.equal(first.valid, true);
@@ -371,8 +383,17 @@ test("review r3 mid2: second use of the same nonce is reused, revoked false", as
     requested_amount_base: "10",
     target_origin: "https://seller.example",
   };
-  const first = await verifyMandate(req, { revocationFetcher: emptyRevocations });
-  const second = await verifyMandate(req, { revocationFetcher: emptyRevocations });
+  const { setMandateZkRangeVerifierForTests } = await import("@/lib/mandate/zk");
+  setMandateZkRangeVerifierForTests(async () => ({ ok: true, within_budget: true }));
+  const zkMandate = await buildZkRangeMandate({ maxAmountBase: 10n });
+  const zkReq = {
+    mandate: zkMandate,
+    requested_amount_base: "10",
+    target_origin: "https://seller.example",
+  };
+  const first = await verifyMandate(zkReq, { revocationFetcher: emptyRevocations });
+  const second = await verifyMandate(zkReq, { revocationFetcher: emptyRevocations });
+  setMandateZkRangeVerifierForTests(null);
   assertVerified(first);
   assertVerified(second);
   assert.equal(first.valid, true);
@@ -490,4 +511,55 @@ test("review r3 low3: verify_mandate description says zk_range_proof is rejected
   assert.match(description, /zk_range_proof/);
   assert.match(description, /mandate_zk_proof_invalid/);
   assert.match(description, /does not verify/);
+});
+
+test("review r5 high1: salted budget commitment is not recovered by brute force of 1 through 5000000", async () => {
+  const { encodeAbiParameters, keccak256, parseAbiParameters } = await import("viem");
+  const nonce = `0x${"11".repeat(32)}` as const;
+  const salt = `0x${"ab".repeat(32)}` as const;
+  const cap = 5_000_000n;
+  const commitment = minimalBudgetCommitment(nonce, salt, cap);
+  const expected = keccak256(
+    encodeAbiParameters(parseAbiParameters("bytes32, bytes32, uint256"), [nonce, salt, cap]),
+  );
+  assert.equal(commitment.toLowerCase(), expected.toLowerCase());
+  const unsalted = (amount: bigint) =>
+    keccak256(encodeAbiParameters(parseAbiParameters("bytes32, uint256"), [nonce, amount]));
+  assert.notEqual(commitment.toLowerCase(), unsalted(cap).toLowerCase());
+  let matched: bigint | null = null;
+  for (let amount = 1n; amount <= cap; amount++) {
+    if (unsalted(amount).toLowerCase() === commitment.toLowerCase()) {
+      matched = amount;
+      break;
+    }
+    const saltedGuess = minimalBudgetCommitment(nonce, `0x${"00".repeat(32)}`, amount);
+    if (saltedGuess.toLowerCase() === commitment.toLowerCase()) {
+      matched = amount;
+      break;
+    }
+  }
+  assert.equal(matched, null);
+});
+
+test("review r5 high1: proof_system none minimal never returns within_budget true", async () => {
+  setMandateRevocationFetcherForTests(emptyRevocations);
+  setMandateRevocationListVerifierForTests(async () => true);
+  setMandateIssuerVerifierForTests(async () => true);
+  setMandateNonceStoreForTests(createMemoryMandateNonceStore());
+  const mandate = await buildMinimalExactMandate({ amountBase: 500_000n });
+  const out = await verifyMandate(
+    {
+      mandate,
+      requested_amount_base: "500000",
+      target_origin: "https://seller.example",
+    },
+    { revocationFetcher: emptyRevocations },
+  );
+  assertVerified(out);
+  assert.notEqual(out.within_budget, true);
+  assert.equal(out.within_budget, null);
+  assert.equal(out.valid, false);
+  assert.equal(out.reason_code, "mandate_budget_unverified");
+  assert.equal("salt" in out, false);
+  assert.equal(JSON.stringify(out).includes("salt"), false);
 });

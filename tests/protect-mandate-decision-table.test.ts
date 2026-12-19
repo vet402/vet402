@@ -173,7 +173,7 @@ async function runRow(row: DecisionRow): Promise<VerifyMandateResponse | { error
           delegate_agent: `0x${account.address.slice(2).toLowerCase()}`,
           disclosure_mode: "minimal",
           proof_system: "none",
-          budget_commitment: minimalBudgetCommitment(nonce, 10n),
+          budget_commitment: minimalBudgetCommitment(nonce, `0x${"ab".repeat(32)}`, 10n),
           zk_proof_hex: null,
           allowed_origins_hash: allowedOriginsHashForTargetOrigin(targetOrigin),
           requires_refundability: true,
@@ -276,7 +276,7 @@ async function runRow(row: DecisionRow): Promise<VerifyMandateResponse | { error
           delegate_agent: `0x${mandateTestDelegateAccount().address.slice(2).toLowerCase()}`,
           disclosure_mode: "minimal",
           proof_system: "none",
-          budget_commitment: minimalBudgetCommitment(nonce, 10n),
+          budget_commitment: minimalBudgetCommitment(nonce, `0x${"ab".repeat(32)}`, 10n),
           zk_proof_hex: null,
           allowed_origins_hash: allowedOriginsHashForTargetOrigin(targetOrigin),
           requires_refundability: true,
@@ -306,7 +306,8 @@ async function runRow(row: DecisionRow): Promise<VerifyMandateResponse | { error
     }
     case "NONCE-1": {
       armLaterChecks();
-      const mandate = await buildMinimalExactMandate({ amountBase: 10n });
+      setMandateZkRangeVerifierForTests(async () => ({ ok: true, within_budget: true }));
+      const mandate = await buildZkRangeMandate({ maxAmountBase: 10n });
       const req = { mandate, requested_amount_base: "10", target_origin: "https://seller.example" };
       const first = await verifyMandate(req, { now, revocationFetcher: emptyRevocations });
       assert.equal("error" in first, false);
@@ -354,7 +355,7 @@ async function runRow(row: DecisionRow): Promise<VerifyMandateResponse | { error
           delegate_agent: `0x${mandateTestDelegateAccount().address.slice(2).toLowerCase()}`,
           disclosure_mode: "minimal",
           proof_system: "none",
-          budget_commitment: minimalBudgetCommitment(nonce, 10n),
+          budget_commitment: minimalBudgetCommitment(nonce, `0x${"ab".repeat(32)}`, 10n),
           zk_proof_hex: null,
           allowed_origins_hash: null,
           requires_refundability: true,
@@ -433,7 +434,7 @@ async function runRow(row: DecisionRow): Promise<VerifyMandateResponse | { error
           delegate_agent: `0x${mandateTestDelegateAccount().address.slice(2).toLowerCase()}`,
           disclosure_mode: "minimal",
           proof_system: "groth16_bn254",
-          budget_commitment: minimalBudgetCommitment(nonce, 10n),
+          budget_commitment: minimalBudgetCommitment(nonce, `0x${"ab".repeat(32)}`, 10n),
           zk_proof_hex: `0x${"ab".repeat(48)}`,
           allowed_origins_hash: allowedOriginsHashForTargetOrigin(targetOrigin),
           requires_refundability: true,
@@ -451,36 +452,24 @@ async function runRow(row: DecisionRow): Promise<VerifyMandateResponse | { error
         { now, revocationFetcher: emptyRevocations },
       );
     }
+    case "BUD-Z5": {
+      armLaterChecks();
+      setMandateZkRangeVerifierForTests(async () => ({ ok: true, within_budget: true }));
+      const mandate = await buildZkRangeMandate({
+        maxAmountBase: 1_000_000n,
+        requiresRefundability: true,
+      });
+      return verifyMandate(
+        { mandate, requested_amount_base: "500000", target_origin: "https://seller.example" },
+        { now, revocationFetcher: emptyRevocations },
+      );
+    }
     case "REF-1": {
       armLaterChecks();
-      const issuer = mandateTestAccount();
-      const nonce = `0x${"77".repeat(32)}` as const;
-      const targetOrigin = "https://seller.example";
-      const mandate = await signMandateV1(
-        {
-          type: "mandate.v1",
-          adapter_kind: "ap2_intent_v0",
-          chain_id: "eip155:8453",
-          nonce,
-          principal_commitment: `0x${"22".repeat(32)}`,
-          delegate_agent: `0x${mandateTestDelegateAccount().address.slice(2).toLowerCase()}`,
-          disclosure_mode: "minimal",
-          proof_system: "none",
-          budget_commitment: minimalBudgetCommitment(nonce, 10n),
-          zk_proof_hex: null,
-          allowed_origins_hash: allowedOriginsHashForTargetOrigin(targetOrigin),
-          requires_refundability: false,
-          revocation_source: {
-            kind: "https_signed_list",
-            locator: "https://issuer.example/mandate-revocations.json",
-          },
-          issued_at: "2026-01-01T00:00:00.000Z",
-          expires_at: "2027-01-01T00:00:00.000Z",
-        },
-        issuer,
-      );
+      setMandateZkRangeVerifierForTests(async () => ({ ok: true, within_budget: true }));
+      const mandate = await buildZkRangeMandate({ maxAmountBase: 10n });
       return verifyMandate(
-        { mandate, requested_amount_base: "10", target_origin: targetOrigin },
+        { mandate, requested_amount_base: "10", target_origin: "https://seller.example" },
         { now, revocationFetcher: emptyRevocations },
       );
     }

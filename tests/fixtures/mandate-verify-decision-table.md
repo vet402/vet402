@@ -5,6 +5,9 @@
 規則:
 - 確かめていない欄は `null`。失敗した段より後の欄も `null`。
 - zk を検証できないとき `within_budget` は `null`。
+- `disclosure_mode: minimal` かつ `proof_system: none` では、上限を隠したまま vet402 は上限内かを確かめられない。`within_budget` は `null`、`valid` は `false`、`reason_code` は `mandate_budget_unverified`。一致しても `true` にしない。
+- `within_budget` を `true` にできるのは、実際の範囲証明の検証器が受理したときだけ。仕様の `disclosure_mode` は `minimal` と `zk_range_proof` だけで、上限を開示するモード名は無い（SPEC_GAP）。
+- `budget_commitment` は発行者だけが持つ 32 バイト salt を含む `keccak256(abi.encode(nonce, salt, max))`。salt は mandate にも応答にも載せない。salt 無しの `keccak256(abi.encode(nonce, max))` は公開値から上限を総当たりできる。
 - 返金性を確かめる手段が無い chain では `requires_refundability` は `null`（`false` と言わない）。
 - `reason_code` は公開契約の一覧だけ。仕様にも公開契約にも無かった値は SPEC_GAP として公開契約へ足す。
 - nonce は origin と予算より先に「使用済みか」を見る。消費は全段が通った成功時だけ。途中失敗で nonce を焼かない。
@@ -37,12 +40,13 @@ SPEC_GAP（仕様の応答 enum 880〜891 に無い。公開契約へ足す）:
 | NONCE-2 | nonce | nonce store throws or cannot be read | false | false | null | null | null | mandate_nonce_check_unavailable | true | SPEC_GAP. spec §4.4 789. Response schema 863-893 has no retryable field |
 | ORIG-1 | origin | target_origin hash does not match allowed_origins_hash | false | false | null | false | null | mandate_origin_disallowed | false | spec §4.4 826, 888 |
 | ORIG-2 | origin | allowed_origins_hash is null | false | false | null | false | null | mandate_origin_disallowed | false | spec §4.4 826 null means no origin is allowed |
-| BUD-N1 | budget_none | minimal plus proof_system none and commitment matches requested amount | true | false | true | true | true | mandate_valid | false | spec §1.2 58, §4.4 787. Refundability copied from the signed EVM mandate 809, 879 |
-| BUD-N2 | budget_none | minimal plus proof_system none and commitment does not match | false | false | null | true | null | mandate_budget_unverified | false | SPEC_GAP. spec §1.2 58 asks within cap. Minimal hides the cap. 887 exceeded is false for an under-cap mismatch |
+| BUD-N1 | budget_none | minimal plus proof_system none cannot verify the hidden cap | false | false | null | true | null | mandate_budget_unverified | false | SPEC_GAP. spec §1.2 58 asks within cap. §4.4 787 names Salted Keccak plus issuer signature. Minimal hides the cap, so within_budget stays null even when a commitment is present |
+| BUD-N2 | budget_none | minimal plus proof_system none and requested amount differs from any checkable cap | false | false | null | true | null | mandate_budget_unverified | false | SPEC_GAP. spec §1.2 58 asks within cap. Minimal hides the cap. 887 exceeded is false for an under-cap mismatch |
 | BUD-Z1 | budget_zk | zk_range_proof cannot be verified and requested amount is within the hidden cap | false | false | null | true | null | mandate_zk_proof_invalid | false | spec §4.4 785-788 groth16 selected, no verification key. 889. Unverified budget stays null |
 | BUD-Z2 | budget_zk | zk_range_proof cannot be verified and requested amount is over the hidden cap | false | false | null | true | null | mandate_zk_proof_invalid | false | spec §4.4 889. Cap is not observed without a verifier, so within_budget stays null |
 | BUD-Z3 | budget_zk | injected verifier accepts the proof and requested amount is over the cap | false | false | false | true | null | mandate_budget_exceeded | false | spec §4.4 887. Reachable only when a range-proof verifier is present |
 | BUD-Z4 | budget_zk | disclosure_mode and proof_system disagree | false | false | null | true | null | mandate_zk_proof_invalid | false | spec §4.4 822-823. Unverified budget stays null |
-| REF-1 | refundability | all prior stages passed on eip155 and signed requires_refundability is false | true | false | true | true | false | mandate_valid | false | spec §4.4 809, 879. EVM signed field is the refundability check |
+| BUD-Z5 | budget_zk | injected range-proof verifier accepts and requested amount is within the cap | true | false | true | true | true | mandate_valid | false | spec §4.4 785-788. within_budget true only when a range-proof verifier is present. Spec has no disclosure_mode that reveals the cap |
+| REF-1 | refundability | range-proof verifier accepted on eip155 and signed requires_refundability is false | true | false | true | true | false | mandate_valid | false | spec §4.4 809, 879. EVM signed field is the refundability check. Reachable only after a range-proof verifier accepts |
 
 機械可読の写し: `tests/fixtures/mandate-verify-decision-table.json`。試験は md と json の行が一致すること、および各行の応答がこの表どおりであることを見る。表は実装に合わせて変えない。

@@ -81,9 +81,18 @@ export function mandateEip712Domain(chainId: string) {
   };
 }
 
-/** Salted Keccak budget commitment for minimal mode (max amount is not revealed on the wire). */
-export function minimalBudgetCommitment(nonce: Hex, maxAmountBase: bigint): Hex {
-  const encoded = encodeAbiParameters(parseAbiParameters("bytes32, uint256"), [nonce, maxAmountBase]);
+/**
+ * Salted Keccak budget commitment for minimal mode.
+ * Spec §4.4 line 787 names a Salted Keccak commitment. Salt stays with the issuer
+ * and is not a mandate.v1 field. keccak(nonce, max) without salt lets a holder of
+ * the public nonce brute-force the hidden cap.
+ */
+export function minimalBudgetCommitment(nonce: Hex, salt: Hex, maxAmountBase: bigint): Hex {
+  const encoded = encodeAbiParameters(parseAbiParameters("bytes32, bytes32, uint256"), [
+    nonce,
+    salt,
+    maxAmountBase,
+  ]);
   return keccak256(encoded);
 }
 

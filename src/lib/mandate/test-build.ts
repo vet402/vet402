@@ -1,3 +1,4 @@
+import { randomBytes } from "node:crypto";
 import { keccak256, toBytes, type Hex, type PrivateKeyAccount } from "viem";
 import { privateKeyToAccount } from "viem/accounts";
 import type { MandateV1 } from "./types";
@@ -53,6 +54,7 @@ export async function buildMinimalExactMandate(opts: {
   const delegate = `0x${mandateTestDelegateAccount().address.slice(2).toLowerCase()}`;
   const targetOrigin = opts.targetOrigin ?? "https://seller.example";
   const { allowedOriginsHashForTargetOrigin } = await import("./eip712");
+  const salt = `0x${randomBytes(32).toString("hex")}` as Hex;
   const base: Omit<MandateV1, "signature"> = {
     type: "mandate.v1",
     adapter_kind: "ap2_intent_v0",
@@ -62,7 +64,7 @@ export async function buildMinimalExactMandate(opts: {
     delegate_agent: delegate,
     disclosure_mode: "minimal",
     proof_system: "none",
-    budget_commitment: minimalBudgetCommitment(nonce, opts.amountBase),
+    budget_commitment: minimalBudgetCommitment(nonce, salt, opts.amountBase),
     zk_proof_hex: null,
     allowed_origins_hash: allowedOriginsHashForTargetOrigin(targetOrigin),
     requires_refundability: true,
@@ -81,6 +83,7 @@ export async function buildZkRangeMandate(opts: {
   nonce?: Hex;
   account?: PrivateKeyAccount;
   targetOrigin?: string;
+  requiresRefundability?: boolean;
 }): Promise<MandateV1> {
   const nonce = opts.nonce ?? (`0x${"33".repeat(32)}` as Hex);
   const issuer = opts.account ?? mandateTestAccount();
@@ -101,7 +104,7 @@ export async function buildZkRangeMandate(opts: {
     budget_commitment: budget,
     zk_proof_hex: proof,
     allowed_origins_hash: allowedOriginsHashForTargetOrigin(targetOrigin),
-    requires_refundability: false,
+    requires_refundability: opts.requiresRefundability ?? false,
     revocation_source: { kind: "https_signed_list", locator: "https://issuer.example/revocations.json" },
     issued_at: "2026-01-01T00:00:00.000Z",
     expires_at: "2027-01-01T00:00:00.000Z",

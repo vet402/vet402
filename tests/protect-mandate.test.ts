@@ -59,7 +59,7 @@ test("public mandate.v1.json and verify_mandate_io.v1.json match spec $id", () =
   assert.equal(io.$id, "https://vet402.com/schemas/verify_mandate_io.v1.json");
 });
 
-test("minimal exact mandate: valid path", async () => {
+test("minimal plus proof_system none cannot set within_budget true", async () => {
   armLaterChecks();
   setMandateRevocationFetcherForTests(emptyRevocations);
   const mandate = await buildMinimalExactMandate({ amountBase: 500_000n });
@@ -72,9 +72,9 @@ test("minimal exact mandate: valid path", async () => {
     { revocationFetcher: emptyRevocations },
   );
   assertVerified(out);
-  assert.equal(out.valid, true);
-  assert.equal(out.reason_code, "mandate_valid");
-  assert.equal(out.within_budget, true);
+  assert.equal(out.valid, false);
+  assert.equal(out.reason_code, "mandate_budget_unverified");
+  assert.equal(out.within_budget, null);
   assert.equal(out.origin_allowed, true);
   assert.equal(out.revoked, false);
 });
@@ -229,7 +229,7 @@ test("onchain_erc7710 revocation source is fail-closed", async () => {
     delegate_agent: `0x${mandateTestDelegateAccount().address.slice(2).toLowerCase()}`,
     disclosure_mode: "minimal" as const,
     proof_system: "none" as const,
-    budget_commitment: minimalBudgetCommitment(nonce, 10n),
+    budget_commitment: minimalBudgetCommitment(nonce, `0x${"ab".repeat(32)}`, 10n),
     zk_proof_hex: null,
     allowed_origins_hash: allowedOriginsHashForTargetOrigin(targetOrigin),
     requires_refundability: true,
