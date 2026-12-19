@@ -2492,7 +2492,7 @@ export const protectOutcomes = pgTable(
   ],
 );
 
-/** Operator-curated use_bucket tags for P2-2 get_price_reference (spec v2.2 §4.2). Inference fills gaps when empty. */
+/** Operator-curated use_bucket tags for P2-2 get_price_reference (spec v2.2 §4.2). Untagged listings are left out of the cohort (no inference). */
 export const x402EndpointCapabilityTags = pgTable(
   "x402_endpoint_capability_tags",
   {
