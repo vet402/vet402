@@ -1,6 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
+  endpointsForPriceCohort,
   matchesBucket,
   networkMatches,
   originsExclusiveToUseBucket,
@@ -34,6 +35,31 @@ test("counterexample B: operator embedding tag blocks exa web-search inference",
   };
   assert.equal(matchesBucket(ep, "web-search", tags), false);
   assert.equal(matchesBucket(ep, "embedding", tags), true);
+});
+
+test("high1: tag read failure disables inference (counterexample A without curated rows)", () => {
+  const tags = new Map<string, Set<CapabilityTag>>();
+  const ep = {
+    id: "w-tagged",
+    resourceUrl: "https://vendor.example/v1/weather/forecast",
+    description: null,
+  };
+  assert.equal(matchesBucket(ep, "weather", tags, { inferUntagged: false }), false);
+  assert.equal(matchesBucket(ep, "weather", tags, { inferUntagged: true }), true);
+});
+
+test("high2: price cohort keeps weather listing on mixed-origin host", () => {
+  const tags = new Map<string, Set<CapabilityTag>>();
+  const endpoints = [
+    { id: "w1", resourceUrl: "https://shop.example/v1/weather/forecast", description: "weather" },
+    { id: "t1", resourceUrl: "https://shop.example/v1/translate", description: "translation API" },
+    { id: "w2", resourceUrl: "https://pure.example/v1/weather/forecast", description: "weather" },
+  ];
+  const cohort = endpointsForPriceCohort(endpoints, "weather", tags, null);
+  assert.equal(cohort.length, 2);
+  assert.ok(cohort.some((e) => e.id === "w1"));
+  assert.ok(cohort.some((e) => e.id === "w2"));
+  assert.equal(cohort.some((e) => e.id === "t1"), false);
 });
 
 test("originsExclusive drops hosts that also list another use bucket", () => {

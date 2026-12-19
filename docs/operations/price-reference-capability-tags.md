@@ -5,7 +5,7 @@ No charge, no MCP behavior change beyond bucket assignment. Until this table exi
 
 ## Before deploy
 
-The application code is safe when the table is missing or empty: `loadBucketAggregate` catches tag read errors and falls back to `inferUseBucket` (`src/lib/price-reference/query.ts`). Apply the DDL before relying on operator-curated tags in production.
+When the table is missing (`42P01`), `loadBucketAggregate` answers from URL inference only. Other tag read failures disable inference until reads succeed again, so signed `price_usd` is not built from guessed buckets (`src/lib/price-reference/query.ts`). Apply the DDL before relying on operator-curated tags in production.
 
 ## Apply the table (owner approval first)
 
