@@ -391,7 +391,7 @@ test("高1: aligned resource refusal 400 invalid_payload is vet402, not seller",
   assert.notEqual(c.bucket, "seller");
 });
 
-test("高1: aligned resource refusal 503 is vet402, not seller", () => {
+test("表5: aligned resource refusal 503 stays traditional seller", () => {
   const row = proven(
     {
       bodyHead: '{"error":"internal"}',
@@ -407,9 +407,9 @@ test("高1: aligned resource refusal 503 is vet402, not seller", () => {
   );
   const c = classifyRow(row);
   assert.ok(c.mode);
-  assert.equal(c.mode.key, "payment_payload_shape");
-  assert.equal(c.bucket, "vet402");
-  assert.notEqual(c.mode.key, "server_error_paid");
+  assert.equal(c.mode.key, "server_error_paid");
+  assert.equal(c.bucket, "seller");
+  assert.notEqual(c.mode.key, "payment_payload_shape");
 });
 
 test("高1: unaligned purchase 503 stays seller", () => {
@@ -440,6 +440,192 @@ test("中2: bad_input with amount English is not vet402 payment shape", () => {
     { httpStatusPaid: 400 },
   );
   assert.equal(paidAnswerIndicatesVet402PaymentShapeError(row.meta), false);
+  const c = classifyRow(row);
+  assert.ok(c.mode);
+  assert.notEqual(c.mode.key, "payment_payload_shape");
+  assert.notEqual(c.bucket, "vet402");
+});
+
+const ALIGNED_SHAPE = {
+  paymentResourceDeclared: true,
+  paymentResourceEchoed: true,
+  paymentResourceUrlAligned: true,
+  paymentIdentifierSent: true,
+  paymentAmountAligned: true,
+};
+
+test("表1: settled aligned 400 with tx stays traditional settled_then_rejected", () => {
+  const row = proven(
+    {
+      bodyHead: '{"error":"bad_input","message":"query missing"}',
+      paymentShape: ALIGNED_SHAPE,
+    },
+    { status: "settled", txHash: TX, httpStatusPaid: 400 },
+  );
+  const c = classifyRow(row);
+  assert.ok(c.mode);
+  assert.equal(c.held, "settled_4xx");
+  assert.equal(c.mode.key, "settled_then_rejected");
+  assert.equal(c.bucket, "unsorted");
+  assert.notEqual(c.mode.key, "payment_payload_shape");
+  assert.notEqual(c.bucket, "vet402");
+});
+
+test("表1: named tx on settle_failed aligned 400 stays traditional other", () => {
+  const row = proven(
+    {
+      bodyHead: '{"error":"bad_input","message":"query missing"}',
+      paymentShape: ALIGNED_SHAPE,
+    },
+    { status: "settle_failed", txHash: TX, httpStatusPaid: 400 },
+  );
+  const c = classifyRow(row);
+  assert.ok(c.mode);
+  assert.equal(c.mode.key, "other");
+  assert.notEqual(c.mode.key, "payment_payload_shape");
+  assert.notEqual(c.bucket, "vet402");
+});
+
+test("表2: unpaid aligned identifier already sent but required is not vet402", () => {
+  const row = proven(
+    {
+      bodyHead: `{"success":false,"error":"payment_identifier_required","message":"Payment identifier is required for this endpoint"}`,
+      paymentShape: ALIGNED_SHAPE,
+    },
+    { httpStatusPaid: 400 },
+  );
+  assert.equal(paidAnswerIndicatesVet402PaymentShapeError(row.meta), false);
+  const c = classifyRow(row);
+  assert.ok(c.mode);
+  assert.equal(c.mode.key, "refused_no_charge");
+  assert.notEqual(c.mode.key, "payment_payload_shape");
+  assert.notEqual(c.bucket, "vet402");
+});
+
+test("表3: unpaid aligned bad_input amount English with declared amount stays traditional", () => {
+  const row = proven(
+    {
+      bodyHead: '{"error":"bad_input","message":"authorization pays 18000 but this route quotes 103000"}',
+      paymentShape: ALIGNED_SHAPE,
+    },
+    { httpStatusPaid: 400 },
+  );
+  assert.equal(paidAnswerIndicatesVet402PaymentShapeError(row.meta), false);
+  const c = classifyRow(row);
+  assert.ok(c.mode);
+  assert.equal(c.mode.key, "refused_no_charge");
+  assert.notEqual(c.mode.key, "payment_payload_shape");
+  assert.notEqual(c.bucket, "vet402");
+});
+
+test("表4: unpaid aligned 400 invalid_payload stays vet402", () => {
+  const row = proven(
+    {
+      bodyHead: '{"error":"invalid_payload"}',
+      paymentShape: { ...ALIGNED_SHAPE, paymentIdentifierSent: false },
+    },
+    { httpStatusPaid: 400 },
+  );
+  const c = classifyRow(row);
+  assert.ok(c.mode);
+  assert.equal(c.mode.key, "payment_payload_shape");
+  assert.equal(c.bucket, "vet402");
+});
+
+test("表4: unpaid aligned 402 stays vet402", () => {
+  const row = proven(
+    {
+      bodyHead: '{"error":"invalid_payload"}',
+      paymentShape: { ...ALIGNED_SHAPE, paymentIdentifierSent: false },
+    },
+    { httpStatusPaid: 402 },
+  );
+  const c = classifyRow(row);
+  assert.ok(c.mode);
+  assert.equal(c.mode.key, "payment_payload_shape");
+  assert.equal(c.bucket, "vet402");
+});
+
+test("表4: unpaid aligned 422 stays vet402", () => {
+  const row = proven(
+    {
+      bodyHead: '{"error":"invalid_payload"}',
+      paymentShape: { ...ALIGNED_SHAPE, paymentIdentifierSent: false },
+    },
+    { httpStatusPaid: 422 },
+  );
+  const c = classifyRow(row);
+  assert.ok(c.mode);
+  assert.equal(c.mode.key, "payment_payload_shape");
+  assert.equal(c.bucket, "vet402");
+});
+
+test("表5: unpaid aligned 404 stays traditional refused_no_charge", () => {
+  const row = proven(
+    {
+      bodyHead: '{"error":"not_found"}',
+      paymentShape: ALIGNED_SHAPE,
+    },
+    { httpStatusPaid: 404 },
+  );
+  const c = classifyRow(row);
+  assert.ok(c.mode);
+  assert.equal(c.mode.key, "refused_no_charge");
+  assert.equal(c.bucket, "unsorted");
+  assert.notEqual(c.mode.key, "payment_payload_shape");
+});
+
+test("表5: unpaid aligned 410 stays traditional refused_no_charge", () => {
+  const row = proven(
+    {
+      bodyHead: '{"error":"gone"}',
+      paymentShape: ALIGNED_SHAPE,
+    },
+    { httpStatusPaid: 410 },
+  );
+  const c = classifyRow(row);
+  assert.ok(c.mode);
+  assert.equal(c.mode.key, "refused_no_charge");
+  assert.notEqual(c.mode.key, "payment_payload_shape");
+  assert.notEqual(c.bucket, "vet402");
+});
+
+test("表5: unpaid aligned 429 stays traditional refused_no_charge", () => {
+  const row = proven(
+    {
+      bodyHead: '{"error":"rate"}',
+      paymentShape: ALIGNED_SHAPE,
+    },
+    { httpStatusPaid: 429 },
+  );
+  const c = classifyRow(row);
+  assert.ok(c.mode);
+  assert.equal(c.mode.key, "refused_no_charge");
+  assert.equal(c.bucket, "unsorted");
+  assert.notEqual(c.mode.key, "payment_payload_shape");
+});
+
+test("表6: unaligned unpaid 400 invalid_payload stays traditional", () => {
+  const row = proven(
+    {
+      bodyHead: '{"error":"invalid_payload"}',
+      paymentShape: { ...ALIGNED_SHAPE, paymentResourceUrlAligned: false, paymentIdentifierSent: false },
+    },
+    { httpStatusPaid: 400 },
+  );
+  const c = classifyRow(row);
+  assert.ok(c.mode);
+  assert.equal(c.mode.key, "refused_no_charge");
+  assert.notEqual(c.mode.key, "payment_payload_shape");
+});
+
+test("低1: truncated amount English without error key is not vet402", () => {
+  const meta = {
+    bodyHead: '{"message":"authorization pays 18000 but this route quotes 103000"',
+    paymentShape: { paymentAmountAligned: false },
+  };
+  assert.equal(paidAnswerIndicatesVet402PaymentShapeError(meta), false);
+  const row = proven(meta, { httpStatusPaid: 400 });
   const c = classifyRow(row);
   assert.ok(c.mode);
   assert.notEqual(c.mode.key, "payment_payload_shape");
