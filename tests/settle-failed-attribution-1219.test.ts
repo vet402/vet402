@@ -306,7 +306,7 @@ test("公開分類: 記録の無い過去行は従来どおりで、echo 済み 
   for (const row of [resourceMismatch, birdeye, amountLow]) {
     const c = classifyRow(row);
     assert.ok(c.mode);
-    assert.notEqual(c.mode.key, "payment_payload_shape", row.meta?.bodyHead as string);
+    assert.notEqual(c.mode.key, "payment_envelope_shape", row.meta?.bodyHead as string);
     assert.notEqual(c.bucket, "vet402");
   }
   const echoedStillSeller: SellerRowFacts = {
@@ -343,7 +343,7 @@ test("公開分類: 封筒不完全の記録がある拒否は vet402 側", () =
   assert.equal(paymentEnvelopeFactsIncomplete(row.meta), true);
   const c = classifyRow(row);
   assert.ok(c.mode);
-  assert.equal(c.mode.key, "payment_payload_shape");
+  assert.equal(c.mode.key, "payment_envelope_shape");
   assert.equal(c.bucket, "vet402");
 });
 
@@ -358,7 +358,7 @@ test("中1: identifier already sent but seller still says required → seller", 
   assert.equal(paidAnswerIndicatesVet402PaymentShapeError(row.meta), false);
   const c = classifyRow(row);
   assert.ok(c.mode);
-  assert.notEqual(c.mode.key, "payment_payload_shape");
+  assert.notEqual(c.mode.key, "payment_envelope_shape");
   assert.notEqual(c.bucket, "vet402");
 });
 
@@ -387,7 +387,7 @@ test("表7: URL を揃えた未入金の 400/402/422 で原因を本文から決
   const c = classifyRow(row);
   assert.ok(c.mode);
   assert.equal(c.bucket, "unsorted");
-  assert.notEqual(c.mode.key, "payment_payload_shape");
+  assert.notEqual(c.mode.key, "payment_envelope_shape");
   assert.notEqual(c.bucket, "seller");
   assert.notEqual(c.bucket, "vet402");
 });
@@ -410,7 +410,7 @@ test("表5: aligned resource refusal 503 stays traditional seller", () => {
   assert.ok(c.mode);
   assert.equal(c.mode.key, "server_error_paid");
   assert.equal(c.bucket, "seller");
-  assert.notEqual(c.mode.key, "payment_payload_shape");
+  assert.notEqual(c.mode.key, "payment_envelope_shape");
 });
 
 test("高1: unaligned purchase 503 stays seller", () => {
@@ -443,7 +443,7 @@ test("中2: bad_input with amount English is not vet402 payment shape", () => {
   assert.equal(paidAnswerIndicatesVet402PaymentShapeError(row.meta), false);
   const c = classifyRow(row);
   assert.ok(c.mode);
-  assert.notEqual(c.mode.key, "payment_payload_shape");
+  assert.notEqual(c.mode.key, "payment_envelope_shape");
   assert.notEqual(c.bucket, "vet402");
 });
 
@@ -468,7 +468,7 @@ test("表1: settled aligned 400 with tx stays traditional settled_then_rejected"
   assert.equal(c.held, "settled_4xx");
   assert.equal(c.mode.key, "settled_then_rejected");
   assert.equal(c.bucket, "unsorted");
-  assert.notEqual(c.mode.key, "payment_payload_shape");
+  assert.notEqual(c.mode.key, "payment_envelope_shape");
   assert.notEqual(c.bucket, "vet402");
 });
 
@@ -483,7 +483,7 @@ test("表1: named tx on settle_failed aligned 400 stays traditional other", () =
   const c = classifyRow(row);
   assert.ok(c.mode);
   assert.equal(c.mode.key, "other");
-  assert.notEqual(c.mode.key, "payment_payload_shape");
+  assert.notEqual(c.mode.key, "payment_envelope_shape");
   assert.notEqual(c.bucket, "vet402");
 });
 
@@ -499,7 +499,7 @@ test("表2: unpaid aligned identifier already sent but required is not vet402", 
   const c = classifyRow(row);
   assert.ok(c.mode);
   assert.equal(c.mode.key, "refused_no_charge");
-  assert.notEqual(c.mode.key, "payment_payload_shape");
+  assert.notEqual(c.mode.key, "payment_envelope_shape");
   assert.notEqual(c.bucket, "vet402");
 });
 
@@ -515,7 +515,7 @@ test("表3: unpaid aligned bad_input amount English with declared amount stays t
   const c = classifyRow(row);
   assert.ok(c.mode);
   assert.equal(c.mode.key, "refused_no_charge");
-  assert.notEqual(c.mode.key, "payment_payload_shape");
+  assert.notEqual(c.mode.key, "payment_envelope_shape");
   assert.notEqual(c.bucket, "vet402");
 });
 
@@ -530,7 +530,7 @@ test("表7: URL を揃えた未入金の 400/402/422 で原因を本文から決
   const c = classifyRow(row);
   assert.ok(c.mode);
   assert.equal(c.bucket, "unsorted");
-  assert.notEqual(c.mode.key, "payment_payload_shape");
+  assert.notEqual(c.mode.key, "payment_envelope_shape");
   assert.notEqual(c.bucket, "seller");
   assert.notEqual(c.bucket, "vet402");
 });
@@ -546,7 +546,7 @@ test("表7: URL を揃えた未入金の 400/402/422 で原因を本文から決
   const c = classifyRow(row);
   assert.ok(c.mode);
   assert.equal(c.bucket, "unsorted");
-  assert.notEqual(c.mode.key, "payment_payload_shape");
+  assert.notEqual(c.mode.key, "payment_envelope_shape");
   assert.notEqual(c.bucket, "seller");
   assert.notEqual(c.bucket, "vet402");
 });
@@ -562,7 +562,7 @@ test("表7: URL を揃えた未入金の 400/402/422 で原因を本文から決
   const c = classifyRow(row);
   assert.ok(c.mode);
   assert.equal(c.bucket, "unsorted");
-  assert.notEqual(c.mode.key, "payment_payload_shape");
+  assert.notEqual(c.mode.key, "payment_envelope_shape");
   assert.notEqual(c.bucket, "seller");
   assert.notEqual(c.bucket, "vet402");
 });
@@ -579,7 +579,7 @@ test("表5: unpaid aligned 404 stays traditional refused_no_charge", () => {
   assert.ok(c.mode);
   assert.equal(c.mode.key, "refused_no_charge");
   assert.equal(c.bucket, "unsorted");
-  assert.notEqual(c.mode.key, "payment_payload_shape");
+  assert.notEqual(c.mode.key, "payment_envelope_shape");
 });
 
 test("表5: unpaid aligned 410 stays traditional refused_no_charge", () => {
@@ -593,7 +593,7 @@ test("表5: unpaid aligned 410 stays traditional refused_no_charge", () => {
   const c = classifyRow(row);
   assert.ok(c.mode);
   assert.equal(c.mode.key, "refused_no_charge");
-  assert.notEqual(c.mode.key, "payment_payload_shape");
+  assert.notEqual(c.mode.key, "payment_envelope_shape");
   assert.notEqual(c.bucket, "vet402");
 });
 
@@ -609,7 +609,7 @@ test("表5: unpaid aligned 429 stays traditional refused_no_charge", () => {
   assert.ok(c.mode);
   assert.equal(c.mode.key, "refused_no_charge");
   assert.equal(c.bucket, "unsorted");
-  assert.notEqual(c.mode.key, "payment_payload_shape");
+  assert.notEqual(c.mode.key, "payment_envelope_shape");
 });
 
 test("表6: unaligned unpaid 400 invalid_payload stays traditional", () => {
@@ -623,7 +623,7 @@ test("表6: unaligned unpaid 400 invalid_payload stays traditional", () => {
   const c = classifyRow(row);
   assert.ok(c.mode);
   assert.equal(c.mode.key, "refused_no_charge");
-  assert.notEqual(c.mode.key, "payment_payload_shape");
+  assert.notEqual(c.mode.key, "payment_envelope_shape");
 });
 
 test("低1: truncated amount English without paymentShape is not vet402", () => {
@@ -634,7 +634,7 @@ test("低1: truncated amount English without paymentShape is not vet402", () => 
   const row = proven(meta, { httpStatusPaid: 400 });
   const c = classifyRow(row);
   assert.ok(c.mode);
-  assert.notEqual(c.mode.key, "payment_payload_shape");
+  assert.notEqual(c.mode.key, "payment_envelope_shape");
   assert.notEqual(c.bucket, "vet402");
 });
 
@@ -648,7 +648,7 @@ test("表5: truncated amount English with recorded unaligned amount is vet402", 
   );
   const c = classifyRow(row);
   assert.ok(c.mode);
-  assert.equal(c.mode.key, "payment_payload_shape");
+  assert.equal(c.mode.key, "payment_envelope_shape");
   assert.equal(c.bucket, "vet402");
 });
 
@@ -669,7 +669,7 @@ test("表1: HTTP 200 with incomplete envelope stays traditional", () => {
   );
   const c = classifyRow(row);
   assert.ok(c.mode);
-  assert.notEqual(c.mode.key, "payment_payload_shape");
+  assert.notEqual(c.mode.key, "payment_envelope_shape");
   assert.notEqual(c.bucket, "vet402");
 });
 
@@ -691,7 +691,7 @@ test("表2: unpaid 402 identifier already sent but required is seller", () => {
   assert.ok(c.mode);
   assert.equal(c.mode.key, "payment_refused");
   assert.equal(c.bucket, "seller");
-  assert.notEqual(c.mode.key, "payment_payload_shape");
+  assert.notEqual(c.mode.key, "payment_envelope_shape");
 });
 
 test("表3: unpaid echoed resource mismatch stays seller", () => {
@@ -703,7 +703,7 @@ test("表3: unpaid echoed resource mismatch stays seller", () => {
   assert.ok(c.mode);
   assert.equal(c.mode.key, "payment_refused");
   assert.equal(c.bucket, "seller");
-  assert.notEqual(c.mode.key, "payment_payload_shape");
+  assert.notEqual(c.mode.key, "payment_envelope_shape");
 });
 
 test("表4: unpaid aligned amount English with declared amount is seller on 402", () => {
@@ -715,7 +715,7 @@ test("表4: unpaid aligned amount English with declared amount is seller on 402"
   assert.ok(c.mode);
   assert.equal(c.mode.key, "payment_refused");
   assert.equal(c.bucket, "seller");
-  assert.notEqual(c.mode.key, "payment_payload_shape");
+  assert.notEqual(c.mode.key, "payment_envelope_shape");
 });
 
 test("表5: unpaid amount English with amount aligned false is vet402 even for bad_input", () => {
@@ -728,7 +728,7 @@ test("表5: unpaid amount English with amount aligned false is vet402 even for b
   );
   const c = classifyRow(row);
   assert.ok(c.mode);
-  assert.equal(c.mode.key, "payment_payload_shape");
+  assert.equal(c.mode.key, "payment_envelope_shape");
   assert.equal(c.bucket, "vet402");
 });
 
@@ -760,7 +760,7 @@ test("表6: unpaid incomplete envelope stays vet402", () => {
   assert.equal(paymentEnvelopeFactsIncomplete(row.meta), true);
   const c = classifyRow(row);
   assert.ok(c.mode);
-  assert.equal(c.mode.key, "payment_payload_shape");
+  assert.equal(c.mode.key, "payment_envelope_shape");
   assert.equal(c.bucket, "vet402");
 });
 
@@ -794,7 +794,7 @@ test("再現2: unpaid aligned query missing is unsorted", () => {
   assert.equal(c.bucket, "unsorted");
   assert.notEqual(c.bucket, "seller");
   assert.notEqual(c.bucket, "vet402");
-  assert.notEqual(c.mode.key, "payment_payload_shape");
+  assert.notEqual(c.mode.key, "payment_envelope_shape");
 });
 
 test("再現3: bad_input amount English with amount aligned false is vet402", () => {
@@ -813,11 +813,11 @@ test("再現3: bad_input amount English with amount aligned false is vet402", ()
   );
   const c = classifyRow(row);
   assert.ok(c.mode);
-  assert.equal(c.mode.key, "payment_payload_shape");
+  assert.equal(c.mode.key, "payment_envelope_shape");
   assert.equal(c.bucket, "vet402");
 });
 
-test("中2: settled HTTP 200 decode-miss envelope is not payment_payload_shape", () => {
+test("中2: settled HTTP 200 decode-miss envelope is not payment_envelope_shape", () => {
   const row = proven(
     {
       bodyHead: "",
@@ -834,7 +834,7 @@ test("中2: settled HTTP 200 decode-miss envelope is not payment_payload_shape",
   );
   const c = classifyRow(row);
   assert.ok(c.mode);
-  assert.notEqual(c.mode.key, "payment_payload_shape");
+  assert.notEqual(c.mode.key, "payment_envelope_shape");
   assert.notEqual(c.bucket, "vet402");
 });
 

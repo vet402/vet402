@@ -317,7 +317,7 @@ const BASE_FIX_MODES: readonly FixMode[] = [
     effort: 1,
   },
   {
-    key: "payment_payload_shape",
+    key: "payment_envelope_shape",
     title: "vet402 sent the wrong payment envelope",
     what: "vet402 signed the payment, but the PAYMENT-SIGNATURE shape did not match what the seller's 402 declared. Examples include copying the wrong resource, omitting a required payment-identifier extension, or authorizing less than the quoted accept amount.",
     fix: NOTHING_FOR_SELLER,
@@ -949,13 +949,13 @@ function modeKeyOf(r: SellerRowFacts, held: HeldReason | null): string {
         paymentAmountRecordedUnalignedOnRow(r.meta) &&
         paidAnswerHasAmountEnglish(r.meta)
       ) {
-        return "payment_payload_shape";
+        return "payment_envelope_shape";
       }
       if (
         !(r.httpStatusPaid !== null && r.httpStatusPaid >= 500) &&
         paymentEnvelopeFactsIncomplete(r.meta)
       ) {
-        return "payment_payload_shape";
+        return "payment_envelope_shape";
       }
       // URL を揃えた未入金の 400/402/422 で、原因を本文から決められないものは unsorted（other）にする。
       // keepTraditional 以外は本文を見ずにここへ落とす。
