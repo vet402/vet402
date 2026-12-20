@@ -45,6 +45,7 @@ import {
   paidAnswerIndicatesClearSellerRefusal,
   paymentEnvelopeFactsIncomplete,
   paymentEnvelopeFlagsAlignedOnRow,
+  paymentEnvelopeJudgementOnRow,
   paymentResourceEchoedMismatchOnRow,
   paymentVet402EnvelopeMismatchOnRow,
 } from "@/lib/sellers/payment-shape-classification";
@@ -2010,7 +2011,7 @@ test("fix-modes: modeKeyOf の出口関所は seller 側 mode を other に落�
   assert.ok(outlet > 0);
   const outletBlock = src.slice(outlet, outlet + 320);
   assert.match(outletBlock, /modeKeyBeforeSellerEnvelopeOutlet/);
-  assert.match(outletBlock, /paymentVet402EnvelopeMismatchOnRow/);
+  assert.match(outletBlock, /paymentEnvelopeJudgementOnRow/);
   assert.match(outletBlock, /fixMode\(key\)\.side === "seller"/);
 });
 
@@ -2105,4 +2106,125 @@ test("旗の無い行（paymentShape なし）は従来分類のまま（証拠�
   const c = classifyRow(row);
   assert.equal(c.mode?.key, "seller_fixable_input");
   assert.equal(c.bucket, "seller");
+});
+
+const INVALID_SIGNATURE_BODY = '{"error":"invalid_signature","message":"signature verification failed"}';
+
+test("高1 r23 再現1: resource declared only with invalid_signature stays seller", () => {
+  const row = unpaid402SellerRow({
+    bodyHead: INVALID_SIGNATURE_BODY,
+    paymentShape: { paymentResourceDeclared: true },
+  });
+  assert.equal(paymentVet402EnvelopeMismatchOnRow(row.meta), false);
+  assert.equal(paymentEnvelopeFactsIncomplete(row.meta), false);
+  const traditional = classifyRow(unpaid402SellerRow({ bodyHead: INVALID_SIGNATURE_BODY }));
+  const c = classifyRow(row);
+  assert.ok(c.mode);
+  assert.ok(traditional.mode);
+  assert.equal(c.bucket, "seller");
+  assert.equal(c.mode.key, traditional.mode.key);
+  assert.notEqual(c.mode.key, "payment_envelope_shape");
+});
+
+test("高1 r23 再現2: paymentAmountAligned false alone stays payment_envelope_shape", () => {
+  const row = unpaid402SellerRow({
+    bodyHead: "",
+    paymentShape: { paymentAmountAligned: false },
+  });
+  assert.equal(paymentVet402EnvelopeMismatchOnRow(row.meta), true);
+  const c = classifyRow(row);
+  assert.ok(c.mode);
+  assert.equal(c.mode.key, "payment_envelope_shape");
+  assert.equal(c.bucket, "vet402");
+});
+
+test("高1 r23 再現3: deposited seller_fixable_input with identifier required only stays seller", () => {
+  const row = proven(
+    { bodyHead: PYDANTIC_INPUT_ERROR, paymentShape: { paymentIdentifierRequired: true } },
+    { status: "settled", txHash: TX, httpStatusPaid: 400 },
+  );
+  assert.equal(paymentVet402EnvelopeMismatchOnRow(row.meta), false);
+  assert.equal(paymentEnvelopeFactsIncomplete(row.meta), false);
+  const traditional = classifyRow(
+    proven({ bodyHead: PYDANTIC_INPUT_ERROR }, { status: "settled", txHash: TX, httpStatusPaid: 400 }),
+  );
+  const c = classifyRow(row);
+  assert.ok(c.mode);
+  assert.ok(traditional.mode);
+  assert.equal(c.mode.key, "seller_fixable_input");
+  assert.equal(c.bucket, "seller");
+  assert.equal(c.mode.key, traditional.mode.key);
+});
+
+const FLAG_STATES: Array<boolean | null | undefined> = [true, false, null, undefined];
+
+function isBooleanFlag(v: unknown): v is boolean {
+  return v === true || v === false;
+}
+
+function expectedEnvelopeMismatch(shape: Record<string, unknown>): boolean {
+  if (shape.paymentResourceDeclaredUnusable === true) return true;
+  if (shape.paymentAmountAligned === false) return true;
+  if (shape.paymentResourceDeclared === true && shape.paymentResourceEchoed === false) return true;
+  if (shape.paymentIdentifierRequired === true && shape.paymentIdentifierSent === false) return true;
+  return false;
+}
+
+test("高1 r23: 旗の全組で欠測は不一致にも facts incomplete にも使わない", () => {
+  let cases = 0;
+  for (const paymentAmountAligned of FLAG_STATES) {
+    for (const paymentResourceDeclared of FLAG_STATES) {
+      for (const paymentResourceEchoed of FLAG_STATES) {
+        for (const paymentIdentifierRequired of FLAG_STATES) {
+          for (const paymentIdentifierSent of FLAG_STATES) {
+            const paymentShape: Record<string, unknown> = {};
+            if (paymentAmountAligned !== undefined) paymentShape.paymentAmountAligned = paymentAmountAligned;
+            if (paymentResourceDeclared !== undefined) paymentShape.paymentResourceDeclared = paymentResourceDeclared;
+            if (paymentResourceEchoed !== undefined) paymentShape.paymentResourceEchoed = paymentResourceEchoed;
+            if (paymentIdentifierRequired !== undefined) {
+              paymentShape.paymentIdentifierRequired = paymentIdentifierRequired;
+            }
+            if (paymentIdentifierSent !== undefined) paymentShape.paymentIdentifierSent = paymentIdentifierSent;
+            const meta = { bodyHead: INVALID_SIGNATURE_BODY, paymentShape };
+            const mismatch = expectedEnvelopeMismatch(paymentShape);
+            const judgement = paymentEnvelopeJudgementOnRow(meta);
+            const anyMissing =
+              !isBooleanFlag(paymentAmountAligned) ||
+              !isBooleanFlag(paymentResourceDeclared) ||
+              !isBooleanFlag(paymentResourceEchoed) ||
+              !isBooleanFlag(paymentIdentifierRequired) ||
+              !isBooleanFlag(paymentIdentifierSent);
+            assert.equal(
+              judgement,
+              mismatch ? "mismatch" : anyMissing ? "unknown" : "aligned",
+              JSON.stringify(paymentShape),
+            );
+            assert.equal(
+              paymentVet402EnvelopeMismatchOnRow(meta),
+              mismatch,
+              JSON.stringify(paymentShape),
+            );
+            assert.equal(
+              paymentEnvelopeFactsIncomplete(meta),
+              (paymentIdentifierRequired === true && paymentIdentifierSent === false) ||
+                (paymentResourceDeclared === true && paymentResourceEchoed === false),
+              JSON.stringify(paymentShape),
+            );
+            const row = unpaid402SellerRow(meta);
+            const c = classifyRow(row);
+            assert.ok(c.mode);
+            if (mismatch) {
+              assert.notEqual(c.bucket, "seller", JSON.stringify(paymentShape));
+            } else {
+              const traditional = classifyRow(unpaid402SellerRow({ bodyHead: INVALID_SIGNATURE_BODY }));
+              assert.equal(c.mode.key, traditional.mode?.key, JSON.stringify(paymentShape));
+              assert.equal(c.bucket, traditional.bucket, JSON.stringify(paymentShape));
+            }
+            cases++;
+          }
+        }
+      }
+    }
+  }
+  assert.equal(cases, 4 ** 5);
 });

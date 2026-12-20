@@ -77,11 +77,8 @@ import { L1_REQUEST_TIMEOUT_MS } from "@/lib/observatory/l1-timing";
 import { PAYER_FUNDS_GATE_SINCE, payerFundsAtSigning, type FundsAtSigning } from "@/lib/observatory/payer-balance-history";
 import { GATEWAY_NOT_CHARGED_EXPIRED } from "@/lib/observatory/arc-gateway-words";
 import {
-  paidAnswerHasAmountEnglish,
-  paymentAmountRecordedUnalignedOnRow,
-  paymentEnvelopeFactsIncomplete,
+  paymentEnvelopeJudgementOnRow,
   paymentResourceDeclaredUnusableOnRow,
-  paymentVet402EnvelopeMismatchOnRow,
 } from "@/lib/sellers/payment-shape-classification";
 
 /** not_bought = vet402 が署名しなかった行（L1 の結果ではない・2026-09-29）。 */
@@ -938,18 +935,9 @@ export function modeKeyBeforeSellerEnvelopeOutlet(r: SellerRowFacts, held: HeldR
   // Attribution table (first match wins). Deposited rows and HTTP 200 stay traditional.
   if (ev.signed && !paymentDepositedOnRow(r) && r.httpStatusPaid !== 200) {
     if (!(r.httpStatusPaid !== null && r.httpStatusPaid >= 500)) {
-      if (paymentVet402EnvelopeMismatchOnRow(r.meta)) {
+      if (paymentEnvelopeJudgementOnRow(r.meta) === "mismatch") {
         if (paymentResourceDeclaredUnusableOnRow(r.meta)) {
           return "other";
-        }
-        if (paymentAmountRecordedUnalignedOnRow(r.meta) && paidAnswerHasAmountEnglish(r.meta)) {
-          return "payment_envelope_shape";
-        }
-        if (paymentEnvelopeFactsIncomplete(r.meta)) {
-          return "payment_envelope_shape";
-        }
-        if (paymentAmountRecordedUnalignedOnRow(r.meta)) {
-          return "payment_envelope_shape";
         }
         return "payment_envelope_shape";
       }
@@ -1013,7 +1001,7 @@ export function modeKeyBeforeSellerEnvelopeOutlet(r: SellerRowFacts, held: HeldR
 
 function modeKeyOf(r: SellerRowFacts, held: HeldReason | null): string {
   const key = modeKeyBeforeSellerEnvelopeOutlet(r, held);
-  if (paymentVet402EnvelopeMismatchOnRow(r.meta) && fixMode(key).side === "seller") {
+  if (paymentEnvelopeJudgementOnRow(r.meta) === "mismatch" && fixMode(key).side === "seller") {
     return "other";
   }
   return key;

@@ -29,10 +29,6 @@ function paymentIdentifierRequiredOnRow(meta: unknown): boolean {
   return paymentShapeOnRow(meta)?.paymentIdentifierRequired === true;
 }
 
-function paymentResourceDeclaredOnRow(meta: unknown): boolean {
-  return paymentShapeOnRow(meta)?.paymentResourceDeclared === true;
-}
-
 export function paymentResourceDeclaredUnusableOnRow(meta: unknown): boolean {
   return paymentShapeOnRow(meta)?.paymentResourceDeclaredUnusable === true;
 }
@@ -100,16 +96,51 @@ export function paymentAmountRecordedUnalignedOnRow(meta: unknown): boolean {
   return paymentShapeOnRow(meta)?.paymentAmountAligned === false;
 }
 
+export type PaymentEnvelopeJudgement = "mismatch" | "aligned" | "unknown";
+
+function isBooleanFlag(v: unknown): v is boolean {
+  return v === true || v === false;
+}
+
+function pairJudgement(declaredOrRequired: unknown, echoedOrSent: unknown): PaymentEnvelopeJudgement {
+  if (!isBooleanFlag(declaredOrRequired) || !isBooleanFlag(echoedOrSent)) return "unknown";
+  if (declaredOrRequired === true && echoedOrSent === false) return "mismatch";
+  return "aligned";
+}
+
+function amountJudgement(aligned: unknown): PaymentEnvelopeJudgement {
+  if (aligned === false) return "mismatch";
+  if (aligned === true) return "aligned";
+  return "unknown";
+}
+
+function combineJudgements(parts: PaymentEnvelopeJudgement[]): PaymentEnvelopeJudgement {
+  if (parts.includes("mismatch")) return "mismatch";
+  if (parts.includes("unknown")) return "unknown";
+  return "aligned";
+}
+
+/**
+ * Amount, resource copy, and identifier flags as mismatch, aligned, or unknown.
+ * Missing or non-boolean flags stay unknown unless another flag is an explicit mismatch.
+ */
+export function paymentEnvelopeJudgementOnRow(meta: unknown): PaymentEnvelopeJudgement {
+  if (paymentResourceDeclaredUnusableOnRow(meta)) return "mismatch";
+  const shape = paymentShapeOnRow(meta);
+  if (!shape) return "unknown";
+  return combineJudgements([
+    amountJudgement(shape.paymentAmountAligned),
+    pairJudgement(shape.paymentResourceDeclared, shape.paymentResourceEchoed),
+    pairJudgement(shape.paymentIdentifierRequired, shape.paymentIdentifierSent),
+  ]);
+}
+
 /**
  * PAYMENT-SIGNATURE facts show vet402's envelope disagreed with the 402 declaration or requirement
  * (independent of the seller's error message text).
  */
 export function paymentVet402EnvelopeMismatchOnRow(meta: unknown): boolean {
-  if (paymentResourceDeclaredUnusableOnRow(meta)) return true;
-  if (paymentResourceDeclaredOnRow(meta) && !paymentResourceEchoedOnRow(meta)) return true;
-  if (paymentAmountRecordedUnalignedOnRow(meta)) return true;
-  if (paymentIdentifierRequiredOnRow(meta) && !paymentIdentifierSentOnRow(meta)) return true;
-  return false;
+  return paymentEnvelopeJudgementOnRow(meta) === "mismatch";
 }
 
 export function paymentEnvelopeFlagsAlignedOnRow(meta: unknown): boolean {
@@ -131,8 +162,10 @@ export function paymentResourceEchoedMismatchOnRow(meta: unknown): boolean {
 
 /** True when the 402 asked for an identifier or resource copy that the recorded header facts do not show. */
 export function paymentEnvelopeFactsIncomplete(meta: unknown): boolean {
-  if (paymentIdentifierRequiredOnRow(meta) && !paymentIdentifierSentOnRow(meta)) return true;
-  if (paymentResourceDeclaredOnRow(meta) && !paymentResourceEchoedOnRow(meta)) return true;
+  const shape = paymentShapeOnRow(meta);
+  if (!shape) return false;
+  if (shape.paymentIdentifierRequired === true && shape.paymentIdentifierSent === false) return true;
+  if (shape.paymentResourceDeclared === true && shape.paymentResourceEchoed === false) return true;
   return false;
 }
 
