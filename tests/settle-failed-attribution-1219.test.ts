@@ -1475,7 +1475,7 @@ test("高1: resource 欄が無い 402 は両旗が偽のまま mismatch は従�
   assert.equal(classified.bucket, "seller");
 });
 
-test("高1: 4KB 超 resource は欄あり・gateway は null ・宣言 URL が候補と違えば settled は seller にならない", () => {
+test("高1: 4KB 超 resource は欄あり・gateway は null ・宣言 URL が候補と違えば settled は PR 前のキー", () => {
   const pad = (n: number) => ({
     url: "https://other.example/declared",
     description: "d".repeat(n),
@@ -1514,8 +1514,12 @@ test("高1: 4KB 超 resource は欄あり・gateway は null ・宣言 URL が�
     ),
   );
   assert.ok(settled.mode);
-  assert.notEqual(settled.bucket, "seller");
-  assert.notEqual(settled.mode.key, "seller_fixable_input");
+  const traditional4k = classifyRow(
+    proven({ bodyHead: PYDANTIC_INPUT_ERROR }, { status: "settled", txHash: TX, httpStatusPaid: 422 }),
+  );
+  assert.equal(settled.mode.key, traditional4k.mode?.key);
+  assert.equal(settled.mode.key, "seller_fixable_input");
+  assert.equal(settled.bucket, "seller");
 });
 
 function challengeWithResource(resource: unknown | undefined): { bodyText: string; headers: Headers } {
@@ -1561,7 +1565,7 @@ const RESOURCE_FIELD_FLAG_TABLE: {
   },
 ];
 
-test("高1 r20: resource が https 文字列だけの 402 は使える宣言として記録され settled_4xx は seller_fixable_input にならない", () => {
+test("高1 r20: resource が https 文字列だけの 402 は使える宣言として記録され settled_4xx は PR 前のキー", () => {
   const declared = "https://merchant.example/v1/search";
   const challenge = challengeWithResource(declared);
   assert.equal(gatewaySellerResource(challenge), null);
@@ -1589,8 +1593,12 @@ test("高1 r20: resource が https 文字列だけの 402 は使える宣言と�
   );
   assert.equal(paymentVet402EnvelopeMismatchOnRow(row.meta), true);
   const settled = classifyRow(row);
-  assert.notEqual(settled.mode?.key, "seller_fixable_input");
-  assert.notEqual(settled.bucket, "seller");
+  const traditionalHttps = classifyRow(
+    proven({ bodyHead: PYDANTIC_INPUT_ERROR }, { status: "settled", txHash: TX, httpStatusPaid: 422 }),
+  );
+  assert.equal(settled.mode?.key, traditionalHttps.mode?.key);
+  assert.equal(settled.mode?.key, "seller_fixable_input");
+  assert.equal(settled.bucket, "seller");
 });
 
 for (const row of RESOURCE_FIELD_FLAG_TABLE) {
@@ -1610,7 +1618,7 @@ for (const row of RESOURCE_FIELD_FLAG_TABLE) {
 
 for (const row of RESOURCE_FIELD_FLAG_TABLE.filter((r) => r.declared && r.unusable)) {
   for (const httpStatusPaid of [402, 422] as const) {
-    test(`欄あり・使えない → modeKeyOf は seller にならない (${row.name}, paid ${httpStatusPaid})`, () => {
+    test(`欄あり・使えない → 未入金は seller にならず入金済みは PR 前のキー (${row.name}, paid ${httpStatusPaid})`, () => {
       const challenge = challengeWithResource(row.resource);
       const flags = paymentResourceShapeFlags({
         ...challenge,
@@ -1641,8 +1649,12 @@ for (const row of RESOURCE_FIELD_FLAG_TABLE.filter((r) => r.declared && r.unusab
             { status: "settled", txHash: TX, httpStatusPaid: 422 },
           ),
         );
-        assert.notEqual(settled.bucket, "seller");
-        assert.notEqual(settled.mode?.key, "seller_fixable_input");
+        const traditionalUnusable = classifyRow(
+          proven({ bodyHead: PYDANTIC_INPUT_ERROR }, { status: "settled", txHash: TX, httpStatusPaid: 422 }),
+        );
+        assert.equal(settled.mode?.key, traditionalUnusable.mode?.key);
+        assert.equal(settled.mode?.key, "seller_fixable_input");
+        assert.equal(settled.bucket, "seller");
       }
     });
   }
@@ -1793,18 +1805,22 @@ const MISMATCH_FLAG_SHAPES: { name: string; paymentShape: Record<string, unknown
 
 for (const flag of MISMATCH_FLAG_SHAPES) {
   for (const httpStatusPaid of [400, 422]) {
-    test(`高1 r19: deposited settled ${httpStatusPaid} mismatch ${flag.name} is other, not seller`, () => {
+    test(`高1 r19: deposited settled ${httpStatusPaid} mismatch ${flag.name} stays PR-before seller_fixable_input`, () => {
       const row = proven(
         { bodyHead: PYDANTIC_INPUT_ERROR, paymentShape: flag.paymentShape },
         { status: "settled", txHash: TX, httpStatusPaid },
       );
       assert.equal(paymentVet402EnvelopeMismatchOnRow(row.meta), true);
+      const traditional = classifyRow(
+        proven({ bodyHead: PYDANTIC_INPUT_ERROR }, { status: "settled", txHash: TX, httpStatusPaid }),
+      );
       const c = classifyRow(row);
       assert.ok(c.mode);
+      assert.ok(traditional.mode);
       assert.equal(c.held, "settled_4xx");
-      assert.equal(c.mode.key, "other");
-      assert.notEqual(c.bucket, "seller");
-      assert.notEqual(c.mode.key, "seller_fixable_input");
+      assert.equal(c.mode.key, traditional.mode.key);
+      assert.equal(c.mode.key, "seller_fixable_input");
+      assert.equal(c.bucket, "seller");
     });
   }
 }
@@ -1905,7 +1921,7 @@ function originMainModeKey(r: SellerRowFacts): string {
   return "other";
 }
 
-test("出口の関所プロパティ: 旗×本文×HTTP×入金で mismatch は seller にならず aligned は出口前 modeKey", () => {
+test("出口の関所プロパティ: 未入金 mismatch は seller にならず、入金済みは出口前 modeKey", () => {
   let cases = 0;
   for (let seed = 0; seed < 64; seed++) {
     const paymentShape = paymentShapeFromSeed(seed);
@@ -1923,7 +1939,8 @@ test("出口の関所プロパティ: 旗×本文×HTTP×入金で mismatch は 
         });
         const c = classifyRow(row);
         cases++;
-        if (mismatch) {
+        const deposited = deposit.status === "settled" || Boolean(deposit.txHash);
+        if (mismatch && !deposited) {
           assert.notEqual(
             c.bucket,
             "seller",
@@ -1934,9 +1951,23 @@ test("出口の関所プロパティ: 旗×本文×HTTP×入金で mismatch は 
             "seller",
             `seed=${seed} http=${httpStatusPaid}`,
           );
-          if (deposit.status === "settled" && (httpStatusPaid === 400 || httpStatusPaid === 422)) {
-            assert.notEqual(c.mode?.key, "seller_fixable_input", `seed=${seed} http=${httpStatusPaid}`);
-          }
+        } else if (deposited) {
+          const traditional = classifyRow(
+            proven(
+              { bodyHead: meta.bodyHead },
+              { httpStatusPaid, status: deposit.status, txHash: deposit.txHash },
+            ),
+          );
+          assert.equal(
+            c.mode?.key,
+            traditional.mode?.key,
+            `seed=${seed} http=${httpStatusPaid} status=${deposit.status} body=${meta.bodyHead}`,
+          );
+          assert.equal(
+            c.bucket,
+            traditional.bucket,
+            `seed=${seed} http=${httpStatusPaid} status=${deposit.status} body=${meta.bodyHead}`,
+          );
         } else {
           assert.equal(
             c.mode?.key,
@@ -2005,34 +2036,48 @@ test("差分: 食い違い偽の行は origin/main の modeKey と一致する",
   assert.ok(compared > 0);
 });
 
-test("fix-modes: modeKeyOf の出口関所は seller 側 mode を other に落とす", () => {
+test("fix-modes: modeKeyOf の出口関所は未入金の seller 側 mode を other に落とす", () => {
   const src = readFileSync("src/lib/sellers/fix-modes.ts", "utf8");
   const outlet = src.indexOf("function modeKeyOf(r: SellerRowFacts, held: HeldReason | null): string {");
   assert.ok(outlet > 0);
-  const outletBlock = src.slice(outlet, outlet + 320);
+  const outletBlock = src.slice(outlet, outlet + 420);
   assert.match(outletBlock, /modeKeyBeforeSellerEnvelopeOutlet/);
   assert.match(outletBlock, /paymentEnvelopeJudgementOnRow/);
   assert.match(outletBlock, /fixMode\(key\)\.side === "seller"/);
+  assert.match(outletBlock, /paymentDepositedOnRow/);
 });
 
-test("高2: 入金済み HTTP 503 食い違いは server_error_paid ではなく other", () => {
+test("高2: 入金済み HTTP 503 食い違いは PR 前の server_error_paid", () => {
   const row = proven(
     { bodyHead: "", paymentShape: { ...UNUSABLE_DECL_SHAPE } },
     { status: "settled", txHash: TX, httpStatusPaid: 503 },
   );
   assert.equal(paymentVet402EnvelopeMismatchOnRow(row.meta), true);
+  const traditional = classifyRow(
+    proven({ bodyHead: "" }, { status: "settled", txHash: TX, httpStatusPaid: 503 }),
+  );
   const c = classifyRow(row);
-  assert.equal(c.mode?.key, "other");
-  assert.notEqual(c.bucket, "seller");
+  assert.equal(c.mode?.key, traditional.mode?.key);
+  assert.equal(c.mode?.key, "server_error_paid");
+  assert.equal(c.bucket, "seller");
 });
 
-test("高2: 入金済み HTTP 200 食い違いは seller にならない", () => {
+test("高2: 入金済み HTTP 200 食い違いは PR 前と同じ分類", () => {
   const row = proven(
     { bodyHead: '{"error":"resource_mismatch"}', paymentShape: { ...UNUSABLE_DECL_SHAPE } },
-    { status: "settled", txHash: TX, httpStatusPaid: 200 },
+    { status: "settled", txHash: TX, httpStatusPaid: 200, payloadNonEmpty: false },
   );
   assert.equal(paymentVet402EnvelopeMismatchOnRow(row.meta), true);
+  const traditional = classifyRow(
+    proven(
+      { bodyHead: '{"error":"resource_mismatch"}' },
+      { status: "settled", txHash: TX, httpStatusPaid: 200, payloadNonEmpty: false },
+    ),
+  );
   const c = classifyRow(row);
+  assert.equal(c.mode?.key, traditional.mode?.key);
+  assert.equal(c.mode?.key, "accepted_not_delivered");
+  assert.equal(c.bucket, traditional.bucket);
   assert.notEqual(c.bucket, "seller");
 });
 
@@ -2227,4 +2272,120 @@ test("高1 r23: 旗の全組で欠測は不一致にも facts incomplete にも�
     }
   }
   assert.equal(cases, 4 ** 5);
+});
+
+const GATEWAY_IDENTIFIER_REQUIRED_SHAPE = {
+  paymentIdentifierRequired: true,
+  paymentIdentifierSent: false,
+  paymentResourceDeclared: true,
+  paymentResourceDeclaredUnusable: false,
+  paymentResourceEchoed: true,
+  paymentAmountAligned: true,
+  paymentResourceUrlAligned: false,
+};
+
+test("高1 r24 再現: Arc Gateway identifier required deposited seller stays PR-before key", () => {
+  const row = proven(
+    { bodyHead: PYDANTIC_INPUT_ERROR, paymentShape: GATEWAY_IDENTIFIER_REQUIRED_SHAPE },
+    { status: "settled", txHash: TX, httpStatusPaid: 400 },
+  );
+  assert.equal(paymentEnvelopeJudgementOnRow(row.meta), "mismatch");
+  const traditional = classifyRow(
+    proven({ bodyHead: PYDANTIC_INPUT_ERROR }, { status: "settled", txHash: TX, httpStatusPaid: 400 }),
+  );
+  const c = classifyRow(row);
+  assert.ok(c.mode);
+  assert.ok(traditional.mode);
+  assert.equal(c.mode.key, traditional.mode.key);
+  assert.equal(c.mode.key, "seller_fixable_input");
+  assert.equal(c.bucket, "seller");
+});
+
+test("高2 r24 再現: unusable resource deposited seller stays PR-before key", () => {
+  const row = proven(
+    { bodyHead: PYDANTIC_INPUT_ERROR, paymentShape: { ...UNUSABLE_DECL_SHAPE } },
+    { status: "settled", txHash: TX, httpStatusPaid: 400 },
+  );
+  assert.equal(paymentEnvelopeJudgementOnRow(row.meta), "mismatch");
+  const traditional = classifyRow(
+    proven({ bodyHead: PYDANTIC_INPUT_ERROR }, { status: "settled", txHash: TX, httpStatusPaid: 400 }),
+  );
+  const c = classifyRow(row);
+  assert.ok(c.mode);
+  assert.ok(traditional.mode);
+  assert.equal(c.mode.key, traditional.mode.key);
+  assert.equal(c.mode.key, "seller_fixable_input");
+  assert.equal(c.bucket, "seller");
+});
+
+test("未入金 mismatch stays payment_envelope_shape", () => {
+  const row = unpaid402SellerRow({
+    bodyHead: INVALID_SIGNATURE_BODY,
+    paymentShape: GATEWAY_IDENTIFIER_REQUIRED_SHAPE,
+  });
+  assert.equal(paymentEnvelopeJudgementOnRow(row.meta), "mismatch");
+  const c = classifyRow(row);
+  assert.ok(c.mode);
+  assert.equal(c.mode.key, "payment_envelope_shape");
+  assert.equal(c.bucket, "vet402");
+});
+
+test("未入金 unusable resource stays mismatch and not seller", () => {
+  const row = unpaid402SellerRow({
+    bodyHead: INVALID_SIGNATURE_BODY,
+    paymentShape: { ...UNUSABLE_DECL_SHAPE },
+  });
+  assert.equal(paymentEnvelopeJudgementOnRow(row.meta), "mismatch");
+  const c = classifyRow(row);
+  assert.ok(c.mode);
+  assert.notEqual(c.bucket, "seller");
+  assert.equal(c.mode.key, "other");
+});
+
+test("入金済み×旗の全組は PR 前と同じキー", () => {
+  let cases = 0;
+  for (const paymentAmountAligned of FLAG_STATES) {
+    for (const paymentResourceDeclared of FLAG_STATES) {
+      for (const paymentResourceEchoed of FLAG_STATES) {
+        for (const paymentIdentifierRequired of FLAG_STATES) {
+          for (const paymentIdentifierSent of FLAG_STATES) {
+            for (const paymentResourceDeclaredUnusable of [true, false, undefined] as const) {
+              const paymentShape: Record<string, unknown> = {};
+              if (paymentAmountAligned !== undefined) paymentShape.paymentAmountAligned = paymentAmountAligned;
+              if (paymentResourceDeclared !== undefined) paymentShape.paymentResourceDeclared = paymentResourceDeclared;
+              if (paymentResourceEchoed !== undefined) paymentShape.paymentResourceEchoed = paymentResourceEchoed;
+              if (paymentIdentifierRequired !== undefined) {
+                paymentShape.paymentIdentifierRequired = paymentIdentifierRequired;
+              }
+              if (paymentIdentifierSent !== undefined) paymentShape.paymentIdentifierSent = paymentIdentifierSent;
+              if (paymentResourceDeclaredUnusable !== undefined) {
+                paymentShape.paymentResourceDeclaredUnusable = paymentResourceDeclaredUnusable;
+              }
+              for (const httpStatusPaid of [200, 400, 422, 503] as const) {
+                const payloadNonEmpty = httpStatusPaid === 200 ? false : undefined;
+                const row = proven(
+                  { bodyHead: PYDANTIC_INPUT_ERROR, paymentShape },
+                  { status: "settled", txHash: TX, httpStatusPaid, payloadNonEmpty },
+                );
+                const traditional = classifyRow(
+                  proven(
+                    { bodyHead: PYDANTIC_INPUT_ERROR },
+                    { status: "settled", txHash: TX, httpStatusPaid, payloadNonEmpty },
+                  ),
+                );
+                const c = classifyRow(row);
+                assert.equal(
+                  c.mode?.key,
+                  traditional.mode?.key,
+                  JSON.stringify({ paymentShape, httpStatusPaid }),
+                );
+                cases++;
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+  assert.equal(cases, 4 ** 5 * 3 * 4);
 });

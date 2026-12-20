@@ -932,7 +932,8 @@ export function modeKeyBeforeSellerEnvelopeOutlet(r: SellerRowFacts, held: HeldR
   if (isQueryNotSent(r)) return "query_not_sent";
   if (VET402_LIMIT_STATUSES.has(r.status)) return "vet402_limit";
   if (VET402_ERROR_STATUSES.has(r.status)) return "vet402_error";
-  // Attribution table (first match wins). Deposited rows and HTTP 200 stay traditional.
+  // Attribution table (first match wins). Deposited rows keep the traditional key.
+  // Unpaid signed rows that are not HTTP 200 or 5xx use payment_envelope_shape on mismatch.
   if (ev.signed && !paymentDepositedOnRow(r) && r.httpStatusPaid !== 200) {
     if (!(r.httpStatusPaid !== null && r.httpStatusPaid >= 500)) {
       if (paymentEnvelopeJudgementOnRow(r.meta) === "mismatch") {
@@ -1001,7 +1002,11 @@ export function modeKeyBeforeSellerEnvelopeOutlet(r: SellerRowFacts, held: HeldR
 
 function modeKeyOf(r: SellerRowFacts, held: HeldReason | null): string {
   const key = modeKeyBeforeSellerEnvelopeOutlet(r, held);
-  if (paymentEnvelopeJudgementOnRow(r.meta) === "mismatch" && fixMode(key).side === "seller") {
+  if (
+    !paymentDepositedOnRow(r) &&
+    paymentEnvelopeJudgementOnRow(r.meta) === "mismatch" &&
+    fixMode(key).side === "seller"
+  ) {
     return "other";
   }
   return key;
