@@ -2391,7 +2391,7 @@ test("入金済み×旗の全組は PR 前と同じキー", () => {
   assert.equal(cases, 4 ** 5 * 3 * 4);
 });
 
-test("高1 r24: Gateway v2 PAYMENT-SIGNATURE can carry payment-identifier", () => {
+test("SFX25: Arc Gateway v2 PAYMENT-SIGNATURE header bytes stay signArcGateway output (no payment-identifier)", () => {
   const challenge = {
     bodyText: JSON.stringify({
       x402Version: 2,
@@ -2401,27 +2401,20 @@ test("高1 r24: Gateway v2 PAYMENT-SIGNATURE can carry payment-identifier", () =
     headers: new Headers(),
   };
   const header = gatewayStylePaymentHeader(challenge, CANDIDATE_RESOURCE_URL);
-  const before = JSON.parse(Buffer.from(header.headerValue, "base64").toString("utf8")) as {
+  const decoded = JSON.parse(Buffer.from(header.headerValue, "base64").toString("utf8")) as {
     extensions?: unknown;
   };
-  assert.equal(before.extensions, undefined);
-  const attached = paymentHeaderWithChallengeIdentifier(header, "ab".repeat(32), challenge);
-  const observed = paymentShapeFromSentHeader({
-    header: attached,
-    sellerResource: gatewaySellerResource(challenge),
-    resourceUrl: CANDIDATE_RESOURCE_URL,
-    challengeAcceptAmount: BASE_ACCEPT.amount,
-  });
-  assert.equal(observed.paymentIdentifierSent, true);
+  assert.equal(decoded.extensions, undefined);
   const meta = paymentShapeMetaForEvmSignedHeader({
     challengeForPaymentHeader: challenge,
-    header: attached,
+    header,
     candidateResourceUrl: CANDIDATE_RESOURCE_URL,
     paymentIdentifierRequired: true,
     challengeAcceptAmount: BASE_ACCEPT.amount,
+    omitPaymentIdentifierSent: true,
   });
-  assert.equal(meta.paymentIdentifierSent, true);
-  assert.equal(paymentEnvelopeJudgementOnRow({ paymentShape: meta }), "aligned");
+  assert.equal("paymentIdentifierSent" in meta, false);
+  assert.equal(paymentEnvelopeJudgementOnRow({ paymentShape: meta }), "unknown");
 });
 
 test("高1 r24: Gateway v1 X-PAYMENT cannot carry payment-identifier", () => {
@@ -2442,11 +2435,19 @@ test("高1 r24: Gateway v1 X-PAYMENT cannot carry payment-identifier", () => {
   assert.equal(decoded.extensions, undefined);
 });
 
-test("l1-runner: Arc Gateway v2 copies payment-identifier onto the signed header", () => {
+test("l1-runner: Arc Gateway v2 does not mutate signed header for payment-identifier", () => {
   const src = l1RunnerSource();
   const gatewayIdx = src.indexOf("} else if (isArcGateway)");
   assert.ok(gatewayIdx > 0);
   const gatewayBlock = src.slice(gatewayIdx, gatewayIdx + 2800);
-  assert.match(gatewayBlock, /paymentHeaderWithChallengeIdentifier\(/);
-  assert.match(gatewayBlock, /evmNeedsPaymentIdentifier/);
+  assert.doesNotMatch(gatewayBlock, /paymentHeaderWithChallengeIdentifier\(/);
+  assert.match(gatewayBlock, /header = gatewaySigned\.header/);
+});
+
+test("l1-runner: Arc Gateway paymentShape omits paymentIdentifierSent", () => {
+  const src = l1RunnerSource();
+  const gatewayIdx = src.indexOf("} else if (isArcGateway)");
+  assert.ok(gatewayIdx > 0);
+  const sharedShape = src.slice(gatewayIdx, gatewayIdx + 5200);
+  assert.match(sharedShape, /omitPaymentIdentifierSent:\s*isArcGateway/);
 });

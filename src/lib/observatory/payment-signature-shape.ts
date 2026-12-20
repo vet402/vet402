@@ -551,6 +551,8 @@ export function paymentShapeMetaForEvmSignedHeader(input: {
   candidateResourceUrl: string;
   paymentIdentifierRequired: boolean;
   challengeAcceptAmount?: string;
+  /** Arc Gateway: sent identifier is not recorded (unknown attribution). */
+  omitPaymentIdentifierSent?: boolean;
 }): Record<string, unknown> {
   const sellerResource = sellerResourceForPaymentShape(input.challengeForPaymentHeader);
   const resourceFlags = paymentResourceShapeFlags({
@@ -564,10 +566,12 @@ export function paymentShapeMetaForEvmSignedHeader(input: {
     resourceUrl: input.candidateResourceUrl,
     challengeAcceptAmount: input.challengeAcceptAmount,
   });
+  const { paymentIdentifierSent, ...restObserved } = observed;
   return {
     paymentIdentifierRequired: input.paymentIdentifierRequired,
     paymentResourceDeclared: resourceFlags.paymentResourceDeclared,
     paymentResourceDeclaredUnusable: resourceFlags.paymentResourceDeclaredUnusable,
-    ...observed,
+    ...restObserved,
+    ...(input.omitPaymentIdentifierSent ? {} : { paymentIdentifierSent }),
   };
 }
