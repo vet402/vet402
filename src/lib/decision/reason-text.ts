@@ -6,7 +6,7 @@ import { REASON_CODES, reasonCodeDocOf } from "./reason-codes";
 
 export const REASON_TEXT: Readonly<Record<string, string>> = {
   l0_pass: "The latest probe returned a valid HTTP 402 payment request from this URL.",
-  l0_fail: "Two probes in a row returned no valid HTTP 402 payment request.",
+  l0_fail: "Two probes in a row failed vet402's 402 check.",
   l0_unverified:
     "vet402 has not measured a valid HTTP 402 recently, and a companion code names why when vet402 recorded one.",
   l0_unverified_single_fail:
