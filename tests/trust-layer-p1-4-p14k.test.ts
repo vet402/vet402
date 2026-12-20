@@ -1,33 +1,14 @@
 // env -u DATABASE_URL ./node_modules/.bin/tsx --test --test-concurrency=2 tests/trust-layer-p1-4-p14k.test.ts
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { execFileSync } from "node:child_process";
-import { readFileSync } from "node:fs";
 import { validateCapabilityTagsInput } from "@/lib/discovery/capability-tags";
 import { handleFind } from "@/lib/find/find-handler";
 import { inferCapabilityTags } from "@/lib/discovery/infer-capability-tags";
 
-function originMainFile(path: string): string {
-  return execFileSync("git", ["show", `origin/main:${path}`], { encoding: "utf8" });
-}
-
-test("p14k medium 1: L1 index402 purchase files match origin/main", () => {
-  for (const path of [
-    "src/lib/observatory/l1-402index-priority.ts",
-    "src/lib/observatory/l1-runner.ts",
-  ]) {
-    assert.equal(readFileSync(path, "utf8"), originMainFile(path), path);
-  }
-});
-
-test("p14k medium 2: L1 purchase deadline files match origin/main", () => {
-  for (const path of [
-    "src/lib/observatory/l1-runner.ts",
-    "src/lib/observatory/l1-timing.ts",
-  ]) {
-    assert.equal(readFileSync(path, "utf8"), originMainFile(path), path);
-  }
-});
+// #529 の PR 範囲の見張り。main 入り後は L1 の以後の変更を落とすので外した（2026-12-20）
+// 削除: p14k medium 1: L1 index402 purchase files match origin/main（origin/main 完全一致のみ）
+// #529 の PR 範囲の見張り。main 入り後は L1 の以後の変更を落とすので外した（2026-12-20）
+// 削除: p14k medium 2: L1 purchase deadline files match origin/main（origin/main 完全一致のみ）
 
 test("p14k low 1: REST unknown capability_tags do not echo control characters", async () => {
   const prev = process.env.PROTECT_RANKING_BLEND_ENABLED;
