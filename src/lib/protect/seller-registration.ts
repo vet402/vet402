@@ -11,6 +11,15 @@ export type SellerProtectRegistration = {
 
 const UNAVAILABLE_REGISTRY: RegistryLoadResult = { ok: false, reason: "unavailable" };
 
+/** protect_supported find cannot treat an unreadable registry as zero matches. */
+export class ProtectRegistryUnavailableError extends Error {
+  readonly code = "bridge_unavailable" as const;
+  constructor() {
+    super("protect registry is unavailable");
+    this.name = "ProtectRegistryUnavailableError";
+  }
+}
+
 export async function loadSellerProtectRegistration(
   load: () => Promise<RegistryLoadResult> = loadProtectRegistryForSellers,
 ): Promise<SellerProtectRegistration> {

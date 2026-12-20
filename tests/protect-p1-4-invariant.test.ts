@@ -8,6 +8,7 @@ import { handleFind } from "@/lib/find/find-handler";
 import { loadSellerProtectRegistration } from "@/lib/protect/seller-registration";
 import type { FindListing } from "@/lib/find/reads";
 import { findSellers, registerVet402Tools, type McpDeps } from "@/lib/mcp/tools";
+import { ProtectRegistryUnavailableError } from "@/lib/protect/seller-registration";
 import { protectUnavailableBody } from "@/lib/protect/protect-unavailable";
 import type { CheckSellerDeps } from "@/lib/mcp/check-seller-deps";
 import { wilsonLower, findJudgedAttempts } from "@/lib/find/rank";
@@ -191,8 +192,10 @@ test("MCP find_x402_sellers protect_supported=true with registry throw is unavai
       throw new Error("registry snapshot exploded");
     },
   } as unknown as McpDeps;
-  const direct = await findSellers(deps, { query: "weather", protect_supported: true });
-  assert.equal(direct, "bridge_unavailable");
+  await assert.rejects(
+    () => findSellers(deps, { query: "weather", protect_supported: true }),
+    ProtectRegistryUnavailableError,
+  );
 
   const handlers = new Map<
     string,
