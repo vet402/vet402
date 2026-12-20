@@ -78,12 +78,9 @@ import { PAYER_FUNDS_GATE_SINCE, payerFundsAtSigning, type FundsAtSigning } from
 import { GATEWAY_NOT_CHARGED_EXPIRED } from "@/lib/observatory/arc-gateway-words";
 import {
   paidAnswerHasAmountEnglish,
-  alignedUrlBodyBlindUnsorted,
-  paidAnswerIndicatesClearSellerRefusal,
   paymentAmountRecordedUnalignedOnRow,
   paymentEnvelopeFactsIncomplete,
   paymentResourceDeclaredUnusableOnRow,
-  paymentResourceUrlAlignedOnRow,
   paymentVet402EnvelopeMismatchOnRow,
 } from "@/lib/sellers/payment-shape-classification";
 
@@ -907,7 +904,6 @@ function paidMode(code: number | null, settled: boolean): string {
 }
 
 const REJECTED_INPUT_HTTP = new Set([400, 404, 415, 422]);
-const ALIGNED_URL_UNSORTED_HTTP = new Set([400, 402, 422]);
 
 /** 入金済み: settle 成立、または行に tx がある。 */
 function paymentDepositedOnRow(r: Pick<SellerRowFacts, "status" | "txHash">): boolean {
@@ -955,14 +951,6 @@ function modeKeyOf(r: SellerRowFacts, held: HeldReason | null): string {
           return "payment_envelope_shape";
         }
         return "payment_envelope_shape";
-      }
-      // URL を揃えた未入金の 400/402/422 で、原因を本文から決められないものは unsorted（other）にする。
-      if (
-        paymentResourceUrlAlignedOnRow(r.meta) &&
-        ALIGNED_URL_UNSORTED_HTTP.has(r.httpStatusPaid ?? -1) &&
-        alignedUrlBodyBlindUnsorted(r.meta)
-      ) {
-        return "other";
       }
     }
   }

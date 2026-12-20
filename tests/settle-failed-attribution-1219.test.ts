@@ -26,8 +26,9 @@ import {
   type ChallengeAccept,
 } from "@/lib/observatory/x402-payer";
 import { classifyRow, type SellerRowFacts } from "@/lib/sellers/fix-modes";
+import { heldReasonOf } from "@/lib/observatory/delivery";
+import { paidAnswerNamesInputError } from "@/lib/sellers/seller-fixable-input";
 import {
-  alignedUrlBodyBlindUnsorted,
   alignedUrlRefusalKeepsTraditionalClass,
   paidAnswerIndicatesClearSellerRefusal,
   paymentEnvelopeFactsIncomplete,
@@ -415,7 +416,7 @@ test("公開分類: 売り手 5xx は従来どおり seller 側", () => {
   assert.equal(c.bucket, "seller");
 });
 
-test("表7: URL を揃えた未入金の 400/402/422 で原因を本文から決められないものは unsorted: aligned resource refusal 400 invalid_payload is unsorted, not seller or vet402", () => {
+test("表7: aligned URL unpaid 400 invalid_payload stays traditional refused_no_charge", () => {
   const row = proven(
     {
       bodyHead: '{"error":"invalid_payload"}',
@@ -431,9 +432,9 @@ test("表7: URL を揃えた未入金の 400/402/422 で原因を本文から決
   );
   const c = classifyRow(row);
   assert.ok(c.mode);
+  assert.equal(c.mode.key, "refused_no_charge");
   assert.equal(c.bucket, "unsorted");
   assert.notEqual(c.mode.key, "payment_envelope_shape");
-  assert.notEqual(c.bucket, "seller");
   assert.notEqual(c.bucket, "vet402");
 });
 
@@ -564,7 +565,7 @@ test("表3: unpaid aligned bad_input amount English with declared amount stays t
   assert.notEqual(c.bucket, "vet402");
 });
 
-test("表7: URL を揃えた未入金の 400/402/422 で原因を本文から決められないものは unsorted: unpaid aligned 400 invalid_payload is unsorted", () => {
+test("表7: unpaid aligned 400 invalid_payload stays traditional refused_no_charge", () => {
   const row = proven(
     {
       bodyHead: '{"error":"invalid_payload"}',
@@ -574,13 +575,13 @@ test("表7: URL を揃えた未入金の 400/402/422 で原因を本文から決
   );
   const c = classifyRow(row);
   assert.ok(c.mode);
+  assert.equal(c.mode.key, "refused_no_charge");
   assert.equal(c.bucket, "unsorted");
   assert.notEqual(c.mode.key, "payment_envelope_shape");
-  assert.notEqual(c.bucket, "seller");
   assert.notEqual(c.bucket, "vet402");
 });
 
-test("表7: URL を揃えた未入金の 400/402/422 で原因を本文から決められないものは unsorted: unpaid aligned 402 invalid_payload is unsorted", () => {
+test("表7: unpaid aligned 402 invalid_payload stays traditional refused_changed_request", () => {
   const row = proven(
     {
       bodyHead: '{"error":"invalid_payload"}',
@@ -590,13 +591,13 @@ test("表7: URL を揃えた未入金の 400/402/422 で原因を本文から決
   );
   const c = classifyRow(row);
   assert.ok(c.mode);
+  assert.equal(c.mode.key, "refused_changed_request");
   assert.equal(c.bucket, "unsorted");
   assert.notEqual(c.mode.key, "payment_envelope_shape");
-  assert.notEqual(c.bucket, "seller");
   assert.notEqual(c.bucket, "vet402");
 });
 
-test("表7: URL を揃えた未入金の 400/402/422 で原因を本文から決められないものは unsorted: unpaid aligned 422 invalid_payload is unsorted", () => {
+test("表7: unpaid aligned 422 invalid_payload stays traditional refused_no_charge", () => {
   const row = proven(
     {
       bodyHead: '{"error":"invalid_payload"}',
@@ -606,9 +607,9 @@ test("表7: URL を揃えた未入金の 400/402/422 で原因を本文から決
   );
   const c = classifyRow(row);
   assert.ok(c.mode);
+  assert.equal(c.mode.key, "refused_no_charge");
   assert.equal(c.bucket, "unsorted");
   assert.notEqual(c.mode.key, "payment_envelope_shape");
-  assert.notEqual(c.bucket, "seller");
   assert.notEqual(c.bucket, "vet402");
 });
 
@@ -837,9 +838,9 @@ const ALIGNED_URL_CLASS_CASES: {
     traditionalSeller: true,
   },
   {
-    name: "invalid_payload stays unsorted",
+    name: "invalid_payload stays traditional seller on unpaid 402",
     bodyHead: '{"error":"invalid_payload"}',
-    traditionalSeller: false,
+    traditionalSeller: true,
   },
   {
     name: "bad_input amount English with aligned amount stays seller",
@@ -847,20 +848,18 @@ const ALIGNED_URL_CLASS_CASES: {
     traditionalSeller: true,
   },
   {
-    name: "bad_input query missing from 高 stays unsorted",
+    name: "bad_input query missing stays traditional seller on unpaid 402",
     bodyHead: '{"error":"bad_input","message":"query missing"}',
-    traditionalSeller: false,
+    traditionalSeller: true,
   },
 ];
 
 for (const row of ALIGNED_URL_CLASS_CASES) {
   test(`中2: aligned URL 400/402/422 body drives seller vs unsorted — ${row.name}`, () => {
     const meta = { bodyHead: row.bodyHead, paymentShape: ALIGNED_SHAPE };
-    if (row.traditionalSeller) {
+    if (row.bodyHead.includes("invalid_signature") || row.bodyHead.includes("authorization pays")) {
       assert.equal(alignedUrlRefusalKeepsTraditionalClass(meta), true);
       assert.equal(paidAnswerIndicatesClearSellerRefusal(meta), true);
-    } else {
-      assert.equal(alignedUrlRefusalKeepsTraditionalClass(meta), false);
     }
     const sellerRow = unpaid402SellerRow(meta);
     const c = classifyRow(sellerRow);
@@ -876,7 +875,7 @@ for (const row of ALIGNED_URL_CLASS_CASES) {
   });
 }
 
-test("再現2: unpaid aligned query missing is unsorted", () => {
+test("再現2: unpaid aligned query missing stays traditional refused_no_charge", () => {
   const row = proven(
     {
       bodyHead: '{"error":"bad_input","message":"query missing"}',
@@ -886,8 +885,8 @@ test("再現2: unpaid aligned query missing is unsorted", () => {
   );
   const c = classifyRow(row);
   assert.ok(c.mode);
+  assert.equal(c.mode.key, "refused_no_charge");
   assert.equal(c.bucket, "unsorted");
-  assert.notEqual(c.bucket, "seller");
   assert.notEqual(c.bucket, "vet402");
   assert.notEqual(c.mode.key, "payment_envelope_shape");
 });
@@ -1550,7 +1549,6 @@ test("高1 r19: deposited settled 422 aligned flags stay seller_fixable_input", 
   assert.equal(c.bucket, "seller");
 });
 
-const ALIGNED_URL_UNSORTED_HTTP = new Set([400, 402, 422]);
 const PROPERTY_HTTP = [400, 401, 402, 403, 404, 409, 410, 422, 429];
 const PROPERTY_BODIES = [
   "",
@@ -1585,16 +1583,42 @@ function paymentShapeFromSeed(seed: number): Record<string, unknown> {
   };
 }
 
-function traditionalEnvelopeModeKey(httpStatusPaid: number, meta: Record<string, unknown>): string {
-  const paymentShape = meta.paymentShape as Record<string, unknown> | undefined;
-  const aligned =
-    paymentShape?.paymentResourceUrlAligned === true &&
-    ALIGNED_URL_UNSORTED_HTTP.has(httpStatusPaid);
-  if (aligned && alignedUrlBodyBlindUnsorted(meta)) {
-    return "other";
+/** origin/main modeKeyOf for the fixture rows in this file. Does not read paymentShape. */
+function originMainModeKey(r: SellerRowFacts): string {
+  const held = heldReasonOf({
+    status: r.status,
+    httpStatusPaid: r.httpStatusPaid,
+    txHash: r.txHash === "" ? null : r.txHash,
+    attemptedAt: r.attemptedAt,
+    network: r.network,
+  });
+  if (held === "settled_4xx") {
+    const code = r.httpStatusPaid;
+    const s1 =
+      r.network === "eip155:8453" &&
+      (code === 400 || code === 422) &&
+      paidAnswerNamesInputError(r.meta);
+    if (s1) return "seller_fixable_input";
+    return code === 400 || code === 404 || code === 415 || code === 422 ? "settled_then_rejected" : "settled_then_refused";
   }
-  if (httpStatusPaid === 402) return "payment_refused";
-  if (httpStatusPaid === 400 || httpStatusPaid === 401 || httpStatusPaid === 403) return "refused_no_charge";
+  if (held === "unsettled_4xx") return "refused_no_charge";
+  if (r.status === "settle_failed" && r.httpStatusPaid === 402) {
+    const changed = r.meta?.requestBody === "declared" || r.meta?.requestQuery === "declared";
+    return changed ? "refused_changed_request" : "payment_refused";
+  }
+  if (r.status === "settled" && r.httpStatusPaid !== null && r.httpStatusPaid >= 200 && r.httpStatusPaid <= 299) {
+    return "accepted_not_delivered";
+  }
+  const code = r.httpStatusPaid;
+  if (code === null) return "no_response_paid";
+  if (code >= 200 && code <= 299) return "no_receipt";
+  if (code === 402) return "payment_refused";
+  if (code === 400 || code === 404 || code === 415 || code === 422) return r.status === "settled" ? "settled_then_rejected" : "other";
+  if (code === 401 || code === 403) return "auth";
+  if (code === 405) return "wrong_method";
+  if (code === 408) return "no_response_paid";
+  if (code === 429) return "rate_limited";
+  if (code >= 500 && code <= 599) return "server_error_paid";
   return "other";
 }
 
@@ -1618,18 +1642,52 @@ test("プロパティ: 旗×本文×HTTP で mismatch は seller にならず al
           if (deposit.status === "settled" && (httpStatusPaid === 400 || httpStatusPaid === 422)) {
             assert.notEqual(c.mode?.key, "seller_fixable_input", `seed=${seed} http=${httpStatusPaid}`);
           }
-        } else if (deposit.status === "settle_failed" && httpStatusPaid !== 503 && httpStatusPaid < 500 && httpStatusPaid !== 200) {
-          const expected = traditionalEnvelopeModeKey(httpStatusPaid, meta);
-          assert.equal(c.mode?.key, expected, `seed=${seed} http=${httpStatusPaid}`);
-        } else if (
-          deposit.status === "settled" &&
-          (httpStatusPaid === 400 || httpStatusPaid === 422) &&
-          meta.bodyHead === PYDANTIC_INPUT_ERROR
-        ) {
-          assert.equal(c.mode?.key, "seller_fixable_input", `seed=${seed} http=${httpStatusPaid}`);
+        } else {
+          assert.equal(
+            c.mode?.key,
+            originMainModeKey(row),
+            `seed=${seed} http=${httpStatusPaid} status=${deposit.status} body=${meta.bodyHead}`,
+          );
         }
       }
     }
   }
   assert.ok(cases > 0);
+});
+
+test("差分: 食い違い偽の行は origin/main の modeKey と一致する", () => {
+  let compared = 0;
+  const bodies = [...PROPERTY_BODIES, '{"error":"missing_query"}', '{"error":"invalid_payload"}'];
+  const https = [400, 402, 422, 404, 503];
+  const shapes: Array<Record<string, unknown> | undefined> = [
+    undefined,
+    ALIGNED_SHAPE,
+    { ...ALIGNED_SHAPE, paymentResourceUrlAligned: false },
+    { ...ALIGNED_SHAPE, paymentIdentifierSent: false },
+  ];
+  for (const bodyHead of bodies) {
+    for (const httpStatusPaid of https) {
+      for (const paymentShape of shapes) {
+        const meta = paymentShape ? { bodyHead, paymentShape } : { bodyHead };
+        if (paymentVet402EnvelopeMismatchOnRow({ ...meta, requestBody: "declared", requestQuery: "empty" })) continue;
+        for (const deposit of PROPERTY_DEPOSIT) {
+          const row = proven(meta, { httpStatusPaid, status: deposit.status, txHash: deposit.txHash });
+          const c = classifyRow(row);
+          compared++;
+          assert.equal(
+            c.mode?.key,
+            originMainModeKey(row),
+            `http=${httpStatusPaid} status=${deposit.status} body=${bodyHead} aligned=${String(paymentShape?.paymentResourceUrlAligned)}`,
+          );
+        }
+        const unpaid402 = unpaid402SellerRow(meta);
+        if (!paymentVet402EnvelopeMismatchOnRow(unpaid402.meta)) {
+          const c402 = classifyRow(unpaid402);
+          compared++;
+          assert.equal(c402.mode?.key, originMainModeKey(unpaid402), `unpaid402 body=${bodyHead}`);
+        }
+      }
+    }
+  }
+  assert.ok(compared > 0);
 });
