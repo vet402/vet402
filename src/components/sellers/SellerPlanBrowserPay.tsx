@@ -401,6 +401,8 @@ export default function SellerPlanBrowserPay({ host }: Props) {
         return;
       }
       if (result.kind === "error") {
+        setSignatureHeld(false);
+        setHeldPaymentHeader(null);
         setMessage(result.message);
         return;
       }

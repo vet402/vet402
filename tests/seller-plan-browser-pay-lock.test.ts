@@ -171,3 +171,147 @@ for (const c of cases) {
     }
   });
 }
+
+async function mountHeldThenResend(resendStatus: number, resendBody: Record<string, unknown>) {
+  let signCalls = 0;
+  let signedPosts = 0;
+  let lastSignedHeader: string | null = null;
+  dom.window.sessionStorage.clear();
+  dom.window.sessionStorage.setItem(`vet402:seller-plan:proof:${HOST}`, PROOF);
+  (dom.window as unknown as { ethereum?: unknown }).ethereum = {
+    request: async (args: { method: string }) => {
+      if (args.method === "eth_requestAccounts") return [payer.address];
+      if (args.method === "eth_chainId") return "0x2105";
+      if (args.method === "eth_signTypedData_v4") {
+        signCalls += 1;
+        return `0x${"ab".repeat(65)}`;
+      }
+      throw new Error(`unexpected ${args.method}`);
+    },
+  };
+  globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+    const url = String(input);
+    const method = init?.method ?? "GET";
+    if (url.includes("/api/v1/site-events")) return new Response(null, { status: 204 });
+    if (method === "GET" && url.includes("/api/v1/billing/seller-plan")) {
+      return Response.json({ host: HOST, active: false });
+    }
+    if (method === "POST" && url.includes("/api/v1/billing/seller-plan")) {
+      const headers = new Headers(init?.headers);
+      const signed = headers.get("PAYMENT-SIGNATURE");
+      if (signed) {
+        signedPosts += 1;
+        if (signedPosts === 1) {
+          lastSignedHeader = signed;
+          return Response.json({ charged: "unknown" }, { status: 503 });
+        }
+        assert.equal(signed, lastSignedHeader, "resend must reuse the held PAYMENT-SIGNATURE");
+        return Response.json(resendBody, { status: resendStatus });
+      }
+      return Response.json(matchingQuote402(), { status: 402 });
+    }
+    return new Response("nope", { status: 404 });
+  }) as typeof fetch;
+
+  const host = dom.window.document.createElement("div");
+  dom.window.document.body.appendChild(host);
+  const root = createRoot(host);
+  await React.act(async () => {
+    root.render(React.createElement(SellerPlanBrowserPay, { host: HOST }));
+  });
+  await waitFor(() => Boolean(buttonNamed(host, "Connect wallet")), "connect button");
+  await React.act(async () => {
+    buttonNamed(host, "Connect wallet")!.dispatchEvent(new dom.window.MouseEvent("click", { bubbles: true }));
+  });
+  await waitFor(() => {
+    const sign = buttonNamed(host, "Sign payment on Base");
+    return Boolean(sign && !sign.disabled);
+  }, "enabled sign button");
+  await React.act(async () => {
+    buttonNamed(host, "Sign payment on Base")!.dispatchEvent(new dom.window.MouseEvent("click", { bubbles: true }));
+  });
+  await waitFor(() => signCalls === 1, "first signature");
+  await waitFor(() => Boolean(buttonNamed(host, "Resend same payment")), "resend after hold");
+  await React.act(async () => {
+    buttonNamed(host, "Resend same payment")!.dispatchEvent(new dom.window.MouseEvent("click", { bubbles: true }));
+  });
+  await waitFor(() => signedPosts === 2, "resend POST");
+  return {
+    host,
+    signCalls: () => signCalls,
+    signedPosts: () => signedPosts,
+    done: async () => {
+      await React.act(async () => root.unmount());
+      host.remove();
+    },
+  };
+}
+
+function statusText(root: ParentNode): string {
+  return root.querySelector("[role=status]")?.textContent ?? "";
+}
+
+test("pp15 medium: resend definite refusal clears hold, shows the refusal, and allows a new signature", async () => {
+  const ui = await mountHeldThenResend(409, { error: "seller_plan_signature_refused", charged: false });
+  try {
+    await waitFor(() => {
+      const sign = buttonNamed(ui.host, "Sign payment on Base");
+      return Boolean(sign && !sign.disabled);
+    }, "sign button after definite refusal");
+    assert.equal(buttonNamed(ui.host, "Resend same payment"), undefined);
+    assert.equal(buttonNamed(ui.host, "Check status"), undefined);
+    assert.equal(statusText(ui.host), "seller_plan_signature_refused");
+    assert.equal(ui.signCalls(), 1);
+  } finally {
+    await ui.done();
+  }
+});
+
+test("pp15: resend hold keeps the held payment and does not ask for a new signature", async () => {
+  const ui = await mountHeldThenResend(503, { charged: "unknown" });
+  try {
+    await waitFor(() => Boolean(buttonNamed(ui.host, "Resend same payment")), "resend remains after hold");
+    const sign = buttonNamed(ui.host, "Sign payment on Base");
+    assert.ok(!sign || sign.disabled, "sign button stays locked on hold");
+    assert.ok(buttonNamed(ui.host, "Check status"));
+    assert.equal(ui.signCalls(), 1);
+    assert.equal(ui.signedPosts(), 2);
+  } finally {
+    await ui.done();
+  }
+});
+
+test("pp15: resend settled clears hold", async () => {
+  const ui = await mountHeldThenResend(200, {
+    ok: true,
+    charged: true,
+    period_end: "2027-01-19T00:00:00.000Z",
+  });
+  try {
+    await waitFor(() => /seller plan is recorded|active until/i.test(ui.host.textContent ?? ""), "paid after settled resend");
+    assert.equal(buttonNamed(ui.host, "Resend same payment"), undefined);
+    assert.equal(buttonNamed(ui.host, "Check status"), undefined);
+    assert.equal(buttonNamed(ui.host, "Sign payment on Base"), undefined);
+    assert.equal(ui.signCalls(), 1);
+  } finally {
+    await ui.done();
+  }
+});
+
+test("pp15: resend active clears hold", async () => {
+  const ui = await mountHeldThenResend(200, {
+    ok: false,
+    charged: false,
+    error: "seller_plan_already_paid",
+    period_end: "2027-01-19T00:00:00.000Z",
+  });
+  try {
+    await waitFor(() => /This seller plan is active until/i.test(ui.host.textContent ?? ""), "paid after active resend");
+    assert.equal(buttonNamed(ui.host, "Resend same payment"), undefined);
+    assert.equal(buttonNamed(ui.host, "Check status"), undefined);
+    assert.equal(buttonNamed(ui.host, "Sign payment on Base"), undefined);
+    assert.equal(ui.signCalls(), 1);
+  } finally {
+    await ui.done();
+  }
+});
