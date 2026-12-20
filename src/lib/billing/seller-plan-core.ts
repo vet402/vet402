@@ -266,7 +266,15 @@ function authorizationValueInvalid(charge: LimitedCharge): NextResponse {
  * settleRefusal: 今のヘッダでは新しく settle できない理由（期限まで 60 秒を切った再送など）。
  * あるときは、まだ settle を呼んでいない行を settle せず、その理由で断る（何も引かれていない）。2026-12-16 再監査 H1。
  */
-type Ctx = { deps: SellerPlanDeps; now: () => number; host: string; listed?: boolean; settleRefusal?: string };
+type Ctx = {
+  deps: SellerPlanDeps;
+  now: () => number;
+  host: string;
+  listed?: boolean;
+  settleRefusal?: string;
+  /** Browser /sellers/plan pay POST (x-vet402-seller-plan-browser: 1). */
+  browserPay?: boolean;
+};
 
 type Intake = { payment: BasePaymentPayload; auth: Eip3009Authorization; key: AuthorizationKey; hash: string };
 
@@ -697,23 +705,22 @@ function openPaymentRefusal(holdUntil: number, nowSec: number): NextResponse {
   );
 }
 
+async function rememberBrowserRefusedPaymentOpen(c: Ctx, key: AuthorizationKey): Promise<NextResponse | null> {
+  if (!c.browserPay) return null;
+  try {
+    await c.deps.store.rememberBrowserRefusedAuthorization(key);
+  } catch (error) {
+    if (isMissingSchemaError(error)) return notReady();
+    throw error;
+  }
+  return null;
+}
+
 async function openAndSettle(c: Ctx, intake: Intake, quote: SellerPlanQuote): Promise<NextResponse> {
   if (!(c.deps.cdpConfigured ?? cdpConfigured)()) {
     return json({ error: "facilitator_unconfigured", charged: false }, 503);
   }
   const paid = sellerPlanRequirements(intake.auth.value);
-  try {
-    const verified = await (c.deps.verifyPayment ?? verifyPayment)(
-      intake.payment,
-      sellerPlanResourceUrl(c.host),
-      fetch,
-      paid,
-      { bazaar: false },
-    );
-    if (!verified.isValid) return refuse402(c.host, verified.invalidReason ?? "payment_invalid", quote);
-  } catch {
-    return json({ error: "facilitator_unavailable", charged: false }, 502);
-  }
   const inserted = await c.deps.store.insertReceived({
     ...intake.key,
     authHash: intake.hash,
@@ -726,12 +733,30 @@ async function openAndSettle(c: Ctx, intake: Intake, quote: SellerPlanQuote): Pr
   });
   if (!inserted) {
     const row = await c.deps.store.get(intake.key);
-    // 同じ鍵の行が無いのに入らなかった = 同じ host の別の署名が先に開いた行を取った（同時の 2 本目）。settle しない。
+    // 同じ鍵の行が無いのに入らなかった = 同じ host の別の署名が先に開いた行を取った（同時の 2 本目）。facilitator に送らない。
     if (!row) {
       const nowSec = Math.floor(c.now() / 1000);
+      const notReady = await rememberBrowserRefusedPaymentOpen(c, intake.key);
+      if (notReady) return notReady;
       return openPaymentRefusal(nowSec + 60, nowSec);
     }
     return continueRow(c, intake, row);
+  }
+  try {
+    const verified = await (c.deps.verifyPayment ?? verifyPayment)(
+      intake.payment,
+      sellerPlanResourceUrl(c.host),
+      fetch,
+      paid,
+      { bazaar: false },
+    );
+    if (!verified.isValid) {
+      await c.deps.store.markFailed(intake.key, verified.invalidReason ?? "payment_invalid");
+      return refuse402(c.host, verified.invalidReason ?? "payment_invalid", quote);
+    }
+  } catch {
+    await c.deps.store.markFailed(intake.key, "facilitator_unavailable");
+    return json({ error: "facilitator_unavailable", charged: false }, 502);
   }
   return claimAndSettle(c, intake);
 }
@@ -806,7 +831,8 @@ export async function handleSellerPlan(request: NextRequest, deps: SellerPlanDep
   }
   if (!(await checkSignature(payment))) return refuse(read.host, "signature_does_not_match_from");
 
-  const c: Ctx = { deps, now, host: read.host, listed: hostListed };
+  const browserPay = browserPayRequest(request);
+  const c: Ctx = { deps, now, host: read.host, listed: hostListed, browserPay };
   let existing: SellerAuthRow | null;
   try {
     existing = await readRow(deps.store, intake.key);
@@ -824,7 +850,11 @@ export async function handleSellerPlan(request: NextRequest, deps: SellerPlanDep
     return refuse402(read.host, reason, loaded.quote);
   }
   const blocked = await settleOpenRowsFirst(c, intake.key.payer, nowSec);
-  if (blocked) return blocked;
+  if (blocked) {
+    const notReady = await rememberBrowserRefusedPaymentOpen(c, intake.key);
+    if (notReady) return notReady;
+    return blocked;
+  }
   if (await deps.store.isBrowserRefusedAuthorization(intake.key)) {
     return json({ error: "seller_plan_signature_refused", charged: false }, 409);
   }
