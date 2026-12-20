@@ -33,7 +33,7 @@ function paymentResourceDeclaredOnRow(meta: unknown): boolean {
   return paymentShapeOnRow(meta)?.paymentResourceDeclared === true;
 }
 
-function paymentResourceDeclaredUnusableOnRow(meta: unknown): boolean {
+export function paymentResourceDeclaredUnusableOnRow(meta: unknown): boolean {
   return paymentShapeOnRow(meta)?.paymentResourceDeclaredUnusable === true;
 }
 
@@ -100,6 +100,22 @@ export function paymentAmountRecordedUnalignedOnRow(meta: unknown): boolean {
   return paymentShapeOnRow(meta)?.paymentAmountAligned === false;
 }
 
+/**
+ * PAYMENT-SIGNATURE facts show vet402's envelope disagreed with the 402 declaration or requirement
+ * (independent of the seller's error message text).
+ */
+export function paymentVet402EnvelopeMismatchOnRow(meta: unknown): boolean {
+  if (paymentResourceDeclaredUnusableOnRow(meta)) return true;
+  if (paymentResourceDeclaredOnRow(meta) && !paymentResourceEchoedOnRow(meta)) return true;
+  if (paymentAmountRecordedUnalignedOnRow(meta)) return true;
+  if (paymentIdentifierRequiredOnRow(meta) && !paymentIdentifierSentOnRow(meta)) return true;
+  return false;
+}
+
+export function paymentEnvelopeFlagsAlignedOnRow(meta: unknown): boolean {
+  return !paymentVet402EnvelopeMismatchOnRow(meta);
+}
+
 /** Seller declared a resource.url vet402 could not use, and the paid answer is resource mismatch. */
 export function paymentResourceDeclaredUnusableMismatchOnRow(meta: unknown): boolean {
   if (!paymentResourceDeclaredUnusableOnRow(meta)) return false;
@@ -117,29 +133,6 @@ export function paymentResourceEchoedMismatchOnRow(meta: unknown): boolean {
 export function paymentEnvelopeFactsIncomplete(meta: unknown): boolean {
   if (paymentIdentifierRequiredOnRow(meta) && !paymentIdentifierSentOnRow(meta)) return true;
   if (paymentResourceDeclaredOnRow(meta) && !paymentResourceEchoedOnRow(meta)) return true;
-  return false;
-}
-
-export function paidAnswerIndicatesVet402PaymentShapeError(meta: unknown): boolean {
-  const fields = paidAnswerFields(meta);
-  if (!fields) return false;
-  const { jsonParsed, err, reason, msg, amountText } = fields;
-  if (err === "payment_identifier_required") {
-    return paymentIdentifierRequiredOnRow(meta) && !paymentIdentifierSentOnRow(meta);
-  }
-  if (resourceMismatchInAnswer({ err, msg })) {
-    if (paymentResourceDeclaredUnusableOnRow(meta)) return false;
-    return paymentResourceDeclaredOnRow(meta) && !paymentResourceEchoedOnRow(meta);
-  }
-  if (reason === "amount-below-price" || reason === "insufficient_authorized_amount") {
-    return paymentAmountRecordedUnalignedOnRow(meta);
-  }
-  if (amountEnglishFallbackAllowed(err, jsonParsed) && /authorization value too low/i.test(amountText)) {
-    return paymentAmountRecordedUnalignedOnRow(meta);
-  }
-  if (amountEnglishFallbackAllowed(err, jsonParsed) && /authorization pays \d+ but this route quotes \d+/i.test(amountText)) {
-    return paymentAmountRecordedUnalignedOnRow(meta);
-  }
   return false;
 }
 
@@ -170,5 +163,19 @@ export function paidAnswerIndicatesClearSellerRefusal(meta: unknown): boolean {
 
 /** Rows 2 and 3: aligned URL must not override traditional classification. */
 export function alignedUrlRefusalKeepsTraditionalClass(meta: unknown): boolean {
-  return paidAnswerIndicatesClearSellerRefusal(meta);
+  return paymentEnvelopeFlagsAlignedOnRow(meta) && paidAnswerIndicatesClearSellerRefusal(meta);
+}
+
+/**
+ * Aligned URL rows that should fall to unsorted without reading the seller message further
+ * (invalid_payload, query missing, …). Excludes traditional seller bodies such as
+ * payment_identifier_required when the 402 did not require an identifier.
+ */
+export function alignedUrlBodyBlindUnsorted(meta: unknown): boolean {
+  if (paidAnswerIndicatesClearSellerRefusal(meta)) return false;
+  const fields = paidAnswerFields(meta);
+  if (fields?.err === "payment_identifier_required" && !paymentIdentifierRequiredOnRow(meta)) {
+    return false;
+  }
+  return true;
 }

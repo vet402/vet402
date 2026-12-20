@@ -77,13 +77,14 @@ import { L1_REQUEST_TIMEOUT_MS } from "@/lib/observatory/l1-timing";
 import { PAYER_FUNDS_GATE_SINCE, payerFundsAtSigning, type FundsAtSigning } from "@/lib/observatory/payer-balance-history";
 import { GATEWAY_NOT_CHARGED_EXPIRED } from "@/lib/observatory/arc-gateway-words";
 import {
-  alignedUrlRefusalKeepsTraditionalClass,
   paidAnswerHasAmountEnglish,
+  alignedUrlBodyBlindUnsorted,
+  paidAnswerIndicatesClearSellerRefusal,
   paymentAmountRecordedUnalignedOnRow,
   paymentEnvelopeFactsIncomplete,
-  paymentResourceDeclaredUnusableMismatchOnRow,
-  paymentResourceEchoedMismatchOnRow,
+  paymentResourceDeclaredUnusableOnRow,
   paymentResourceUrlAlignedOnRow,
+  paymentVet402EnvelopeMismatchOnRow,
 } from "@/lib/sellers/payment-shape-classification";
 
 /** not_bought = vet402 が署名しなかった行（L1 の結果ではない・2026-09-29）。 */
@@ -939,32 +940,27 @@ function modeKeyOf(r: SellerRowFacts, held: HeldReason | null): string {
   if (VET402_ERROR_STATUSES.has(r.status)) return "vet402_error";
   // Attribution table (first match wins). Deposited rows and HTTP 200 stay traditional.
   if (ev.signed && !paymentDepositedOnRow(r) && r.httpStatusPaid !== 200) {
-    const keepTraditionalEnvelopeClass = alignedUrlRefusalKeepsTraditionalClass(r.meta);
-    if (!keepTraditionalEnvelopeClass) {
-      if (
-        !(r.httpStatusPaid !== null && r.httpStatusPaid >= 500) &&
-        paymentAmountRecordedUnalignedOnRow(r.meta) &&
-        paidAnswerHasAmountEnglish(r.meta)
-      ) {
+    if (!(r.httpStatusPaid !== null && r.httpStatusPaid >= 500)) {
+      if (paymentVet402EnvelopeMismatchOnRow(r.meta)) {
+        if (paymentResourceDeclaredUnusableOnRow(r.meta)) {
+          return "other";
+        }
+        if (paymentAmountRecordedUnalignedOnRow(r.meta) && paidAnswerHasAmountEnglish(r.meta)) {
+          return "payment_envelope_shape";
+        }
+        if (paymentEnvelopeFactsIncomplete(r.meta)) {
+          return "payment_envelope_shape";
+        }
+        if (paymentAmountRecordedUnalignedOnRow(r.meta)) {
+          return "payment_envelope_shape";
+        }
         return "payment_envelope_shape";
-      }
-      if (
-        !(r.httpStatusPaid !== null && r.httpStatusPaid >= 500) &&
-        paymentEnvelopeFactsIncomplete(r.meta)
-      ) {
-        return "payment_envelope_shape";
-      }
-      if (
-        !(r.httpStatusPaid !== null && r.httpStatusPaid >= 500) &&
-        paymentResourceDeclaredUnusableMismatchOnRow(r.meta)
-      ) {
-        return "other";
       }
       // URL を揃えた未入金の 400/402/422 で、原因を本文から決められないものは unsorted（other）にする。
-      // keepTraditional 以外は本文を見ずにここへ落とす。
       if (
         paymentResourceUrlAlignedOnRow(r.meta) &&
-        ALIGNED_URL_UNSORTED_HTTP.has(r.httpStatusPaid ?? -1)
+        ALIGNED_URL_UNSORTED_HTTP.has(r.httpStatusPaid ?? -1) &&
+        alignedUrlBodyBlindUnsorted(r.meta)
       ) {
         return "other";
       }
