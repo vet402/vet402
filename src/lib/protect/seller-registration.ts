@@ -33,25 +33,83 @@ export async function loadSellerProtectRegistration(
 }
 
 /**
- * Inputs for one protect registry lookup. Host comes from canonical_url when present, else inputUrl.
- * pay_to prefers verified_terms, then catalog endpoint pay_to (find has no verified_terms).
+ * Full listing material for one protect registry lookup. Host comes from canonical_url when present,
+ * else inputUrl. pay_to prefers verified_terms, then catalog endpoint pay_to (empty or whitespace skips).
  */
-export type ListingRegistrationResolveInput = {
+export type ListingRegistrationMaterial = {
   inputUrl: string;
   canonicalUrl?: string | null;
-  verifiedPayTo?: string | null;
+  verifiedTermsPayTo?: string | null;
   endpointPayTo?: string | null;
 };
+
+/** @deprecated use ListingRegistrationMaterial */
+export type ListingRegistrationResolveInput = ListingRegistrationMaterial & {
+  verifiedPayTo?: string | null;
+};
+
+function normalizedPayToField(value: string | null | undefined): string | null {
+  if (value == null) return null;
+  const trimmed = value.trim();
+  return trimmed ? trimmed.toLowerCase() : null;
+}
+
+function effectiveRegistrationPayTo(
+  verifiedTermsPayTo: string | null | undefined,
+  endpointPayTo: string | null | undefined,
+): string | null {
+  const verified = normalizedPayToField(verifiedTermsPayTo);
+  if (verified) return verified;
+  return normalizedPayToField(endpointPayTo);
+}
+
+export function resolvedListingRegistrationKeys(material: ListingRegistrationMaterial): {
+  listingUrl: string;
+  payTo: string | null;
+} {
+  const canonical = material.canonicalUrl?.trim() || null;
+  const listingUrl = canonical ?? material.inputUrl;
+  const payTo = effectiveRegistrationPayTo(material.verifiedTermsPayTo, material.endpointPayTo);
+  return { listingUrl, payTo };
+}
+
+export function listingRegistrationMaterialForCheck(input: {
+  inputUrl: string;
+  canonicalUrl: string | null | undefined;
+  verifiedTermsPayTo: string | null | undefined;
+  catalogPayTo: string | null | undefined;
+}): ListingRegistrationMaterial {
+  return {
+    inputUrl: input.inputUrl,
+    canonicalUrl: input.canonicalUrl,
+    verifiedTermsPayTo: input.verifiedTermsPayTo,
+    endpointPayTo: input.catalogPayTo,
+  };
+}
+
+export function listingRegistrationResolveInput(
+  material: ListingRegistrationMaterial,
+): ListingRegistrationResolveInput {
+  const verified = material.verifiedTermsPayTo ?? null;
+  return {
+    inputUrl: material.inputUrl,
+    canonicalUrl: material.canonicalUrl,
+    verifiedTermsPayTo: verified,
+    endpointPayTo: material.endpointPayTo,
+    verifiedPayTo: verified,
+  };
+}
 
 export function listingRegistrationLookupMaterial(input: ListingRegistrationResolveInput): {
   listingUrl: string;
   payTo: string | null;
 } {
-  const canonical = input.canonicalUrl?.trim() || null;
-  const listingUrl = canonical ?? input.inputUrl;
-  const raw = input.verifiedPayTo ?? input.endpointPayTo ?? null;
-  const payTo = typeof raw === "string" && raw.trim() ? raw.trim().toLowerCase() : null;
-  return { listingUrl, payTo };
+  return resolvedListingRegistrationKeys({
+    inputUrl: input.inputUrl,
+    canonicalUrl: input.canonicalUrl,
+    verifiedTermsPayTo: input.verifiedTermsPayTo ?? input.verifiedPayTo,
+    endpointPayTo: input.endpointPayTo,
+  });
 }
 
 /** Single 3-valued registration verdict for check, safe_pay_plan, and find. */
@@ -69,17 +127,22 @@ export function resolveFindListingRegistration(
   registry: RegistryLoadResult,
   listing: { url: string; payTo?: string | null },
 ): SellerProtectRegistrationStatus {
-  return resolveListingRegistration(registry, {
-    inputUrl: listing.url,
-    endpointPayTo: listing.payTo ?? null,
-  });
+  return resolveListingRegistration(
+    registry,
+    listingRegistrationResolveInput({
+      inputUrl: listing.url,
+      canonicalUrl: listing.url,
+      verifiedTermsPayTo: null,
+      endpointPayTo: listing.payTo ?? null,
+    }),
+  );
 }
 
 export function listingProtectRegistrationStatus(
   loaded: SellerProtectRegistration,
-  input: ListingRegistrationResolveInput,
+  material: ListingRegistrationMaterial,
 ): SellerProtectRegistrationStatus {
-  return resolveListingRegistration(loaded.registry, input);
+  return resolveListingRegistration(loaded.registry, listingRegistrationResolveInput(material));
 }
 
 /** Legacy boolean gate: only explicit registry match counts as supported. */
