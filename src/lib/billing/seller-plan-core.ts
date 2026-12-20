@@ -19,9 +19,10 @@ import { parseSellerHostParam } from "@/lib/sellers/host";
 import { getClientIp } from "@/lib/api/client-ip";
 import { consumeIpRateLimit, type IpRateLimitResult } from "@/lib/api/ip-rate-limit";
 import { MAX_PER_PURCHASE_UNITS } from "@/lib/observatory/x402-payer";
+import { recordSellerPlanFunnelStep } from "@/lib/site-events";
 
 import { PRO_USDC_CONFIRM_SEC, PRO_USDC_MAX_VALID_BEFORE_AHEAD_SEC, PRO_USDC_MAX_WINDOW_SEC } from "./pro-usdc-plan";
-import { confirmSellerPlanChallenge, issueSellerPlanChallenge, sellerPlanSafeFetch } from "./seller-plan-proof";
+import { confirmSellerPlanChallenge, issueSellerPlanChallenge, sellerPlanSafeFetch, sellerPlanTokenHash } from "./seller-plan-proof";
 import type { SellerAuthRow, SellerPlanStore } from "./seller-plan-store";
 import { sellerPlanBracketLabel } from "@/lib/sellers/seller-plan-labels";
 import { isSellerPlanPrice, normalizeReceiptAtomic, sellerPlanTierForReceipt, sellerPlanUsdFromAtomic, type SellerPlanTierName } from "./seller-plan-tiers";
@@ -34,6 +35,7 @@ import {
 } from "./seller-plan-terms";
 
 const noStore = { "Cache-Control": "no-store" } as const;
+const grantStatusCache = { "Cache-Control": "no-store", Vary: "x-vet402-seller-plan-proof" } as const;
 const EXPOSE = "WWW-Authenticate, PAYMENT-REQUIRED, PAYMENT-RESPONSE, X-Payment-Status";
 
 export type SellerFetch = (url: string, init?: RequestInit) => Promise<Response>;
@@ -49,6 +51,8 @@ export type SellerPlanDeps = {
   fetchImpl?: SellerFetch;
   /** 証明の口の回数制限。既定は consumeIpRateLimit（本番は DB の枠）。 */
   rateLimit?: (key: string, limit: number, windowMs: number) => Promise<IpRateLimitResult>;
+  /** Called only after a successful settlement that extends the grant. */
+  recordSellerPlanPaid?: (host: string) => void;
 };
 
 /**
@@ -262,7 +266,15 @@ function authorizationValueInvalid(charge: LimitedCharge): NextResponse {
  * settleRefusal: 今のヘッダでは新しく settle できない理由（期限まで 60 秒を切った再送など）。
  * あるときは、まだ settle を呼んでいない行を settle せず、その理由で断る（何も引かれていない）。2026-12-16 再監査 H1。
  */
-type Ctx = { deps: SellerPlanDeps; now: () => number; host: string; listed?: boolean; settleRefusal?: string };
+type Ctx = {
+  deps: SellerPlanDeps;
+  now: () => number;
+  host: string;
+  listed?: boolean;
+  settleRefusal?: string;
+  /** Browser /sellers/plan pay POST (x-vet402-seller-plan-browser: 1). */
+  browserPay?: boolean;
+};
 
 type Intake = { payment: BasePaymentPayload; auth: Eip3009Authorization; key: AuthorizationKey; hash: string };
 
@@ -460,9 +472,18 @@ async function grantResponse(c: Ctx, key: AuthorizationKey, tx: string, paymentR
     "X-Payment-Status": first || granted.extended ? "settled" : "already_settled",
   };
   if (paymentResponse) headers["PAYMENT-RESPONSE"] = paymentResponse;
+  if (granted.extended) {
+    try {
+      if (c.deps.recordSellerPlanPaid) c.deps.recordSellerPlanPaid(c.host);
+      else recordSellerPlanFunnelStep("/sellers/plan", c.host, "seller_plan_paid");
+    } catch {
+      /* funnel must not undo a settled payment */
+    }
+  }
   return json(
     {
       ok: true,
+      charged: first || granted.extended,
       plan: "seller",
       host: c.host,
       period_end: granted.periodEnd,
@@ -557,6 +578,7 @@ async function continueRow(c: Ctx, intake: Intake, row: SellerAuthRow): Promise<
   if (row.state === "settled" && row.tx) return grantResponse(c, intake.key, row.tx, row.paymentResponse, false);
   const unlisted = c.listed === false;
   if (row.state === "failed") return unlisted ? hostNotListed() : refuseWithQuote(c.deps.store, c.host, row.failureReason ?? "payment_failed");
+  if (row.state === "verifying") return waitUnknown();
   // released でもチェーンを先に読む。第三者がその認可をチェーンに出していれば、払われている（2026-12-14 監査 高2）。
   const decided = await chainDecision(c, row);
   if (decided) return decided;
@@ -581,6 +603,41 @@ function retryAtFor(row: SellerAuthRow, nowSec: number): number {
 
 /** 1 回の要求で読む、終わっていない行の上限。超えたら新しい署名は止める。 */
 const OPEN_ROWS_PER_REQUEST = 4;
+
+/** Browser /sellers/plan pay POST sets this so a second signature for the same quote is not settled (API extend omits it). */
+export const SELLER_PLAN_BROWSER_PAY_HEADER = "x-vet402-seller-plan-browser";
+
+function browserPayRequest(request: NextRequest): boolean {
+  return request.headers.get(SELLER_PLAN_BROWSER_PAY_HEADER) === "1";
+}
+
+function grantIsActive(periodEnd: string, nowMs: number): boolean {
+  return Date.parse(periodEnd) > nowMs;
+}
+
+async function refuseBrowserDuplicatePayment(
+  store: SellerPlanStore,
+  host: string,
+  payer: string,
+  nowMs: number,
+): Promise<NextResponse | null> {
+  const nowIso = new Date(nowMs).toISOString();
+  const prior = (await store.latestFulfilledGrant(host, payer, nowIso)) ?? (await store.grantForHost(host));
+  if (!prior || !grantIsActive(prior.periodEnd, nowMs)) return null;
+  return json(
+    {
+      ok: false,
+      charged: false,
+      error: "seller_plan_already_paid",
+      host,
+      period_end: prior.periodEnd,
+      extended: false,
+      days: SELLER_PLAN_PERIOD_DAYS,
+      renews: false,
+    },
+    200,
+  );
+}
 
 /**
  * 新しい署名を settle する前に、その host の終わっていない行をチェーンで確かめる（Pro の proRowBlocksNewPayment と
@@ -649,11 +706,54 @@ function openPaymentRefusal(holdUntil: number, nowSec: number): NextResponse {
   );
 }
 
-async function openAndSettle(c: Ctx, intake: Intake, quote: SellerPlanQuote): Promise<NextResponse> {
-  if (!(c.deps.cdpConfigured ?? cdpConfigured)()) {
-    return json({ error: "facilitator_unconfigured", charged: false }, 503);
+async function rememberBrowserRefusedPaymentOpen(c: Ctx, key: AuthorizationKey): Promise<NextResponse | null> {
+  if (!c.browserPay) return null;
+  try {
+    await c.deps.store.rememberBrowserRefusedAuthorization(key);
+  } catch (error) {
+    if (isMissingSchemaError(error)) return notReady();
+    throw error;
   }
-  const paid = sellerPlanRequirements(intake.auth.value);
+  return null;
+}
+
+async function insertOpenRow(c: Ctx, intake: Intake, quote: SellerPlanQuote, paid: ReturnType<typeof sellerPlanRequirements>) {
+  return c.deps.store.insertReceived({
+    ...intake.key,
+    authHash: intake.hash,
+    host: c.host,
+    payTo: paid.payTo.toLowerCase(),
+    valueAtomic: intake.auth.value,
+    tier: quote.tier,
+    validAfter: Number(intake.auth.validAfter),
+    validBefore: Number(intake.auth.validBefore),
+  });
+}
+
+async function afterOpenInsert(
+  c: Ctx,
+  intake: Intake,
+  inserted: boolean,
+): Promise<NextResponse | null> {
+  if (inserted) return null;
+  const row = await c.deps.store.get(intake.key);
+  // 同じ鍵の行が無いのに入らなかった = 同じ host の別の署名が先に開いた行を取った（同時の 2 本目）。facilitator に送らない。
+  if (!row) {
+    const nowSec = Math.floor(c.now() / 1000);
+    const notReady = await rememberBrowserRefusedPaymentOpen(c, intake.key);
+    if (notReady) return notReady;
+    return openPaymentRefusal(nowSec + 60, nowSec);
+  }
+  return continueRow(c, intake, row);
+}
+
+/** SQL 前: verify が通ってから received を入れる。検証前の行は作らない。 */
+async function openAndSettleAfterVerify(
+  c: Ctx,
+  intake: Intake,
+  quote: SellerPlanQuote,
+  paid: ReturnType<typeof sellerPlanRequirements>,
+): Promise<NextResponse> {
   try {
     const verified = await (c.deps.verifyPayment ?? verifyPayment)(
       intake.payment,
@@ -666,24 +766,51 @@ async function openAndSettle(c: Ctx, intake: Intake, quote: SellerPlanQuote): Pr
   } catch {
     return json({ error: "facilitator_unavailable", charged: false }, 502);
   }
-  const inserted = await c.deps.store.insertReceived({
-    ...intake.key,
-    authHash: intake.hash,
-    host: c.host,
-    payTo: paid.payTo.toLowerCase(),
-    valueAtomic: intake.auth.value,
-    tier: quote.tier,
-    validAfter: Number(intake.auth.validAfter),
-    validBefore: Number(intake.auth.validBefore),
-  });
-  if (!inserted) {
-    const row = await c.deps.store.get(intake.key);
-    // 同じ鍵の行が無いのに入らなかった = 同じ host の別の署名が先に開いた行を取った（同時の 2 本目）。settle しない。
-    if (!row) {
-      const nowSec = Math.floor(c.now() / 1000);
-      return openPaymentRefusal(nowSec + 60, nowSec);
+  const inserted = await insertOpenRow(c, intake, quote, paid);
+  const blocked = await afterOpenInsert(c, intake, inserted);
+  if (blocked) return blocked;
+  return claimAndSettle(c, intake);
+}
+
+async function openAndSettle(c: Ctx, intake: Intake, quote: SellerPlanQuote): Promise<NextResponse> {
+  if (!(c.deps.cdpConfigured ?? cdpConfigured)()) {
+    return json({ error: "facilitator_unconfigured", charged: false }, 503);
+  }
+  const paid = sellerPlanRequirements(intake.auth.value);
+  if (!(await c.deps.store.canWriteVerifying())) {
+    return openAndSettleAfterVerify(c, intake, quote, paid);
+  }
+  let inserted: boolean;
+  try {
+    inserted = await insertOpenRow(c, intake, quote, paid);
+  } catch (error) {
+    if (!(await c.deps.store.canWriteVerifying())) {
+      return openAndSettleAfterVerify(c, intake, quote, paid);
     }
-    return continueRow(c, intake, row);
+    throw error;
+  }
+  const blocked = await afterOpenInsert(c, intake, inserted);
+  if (blocked) return blocked;
+  try {
+    const verified = await (c.deps.verifyPayment ?? verifyPayment)(
+      intake.payment,
+      sellerPlanResourceUrl(c.host),
+      fetch,
+      paid,
+      { bazaar: false },
+    );
+    if (!verified.isValid) {
+      await c.deps.store.markFailed(intake.key, verified.invalidReason ?? "payment_invalid");
+      return refuse402(c.host, verified.invalidReason ?? "payment_invalid", quote);
+    }
+  } catch {
+    await c.deps.store.markFailed(intake.key, "facilitator_unavailable");
+    return json({ error: "facilitator_unavailable", charged: false }, 502);
+  }
+  if (!(await c.deps.store.markVerified(intake.key))) {
+    const row = await c.deps.store.get(intake.key);
+    if (!row) return json({ error: "temporarily_unavailable", charged: false }, 503, { "Retry-After": "2" });
+    if (row.state !== "received") return continueRow(c, intake, row);
   }
   return claimAndSettle(c, intake);
 }
@@ -758,7 +885,8 @@ export async function handleSellerPlan(request: NextRequest, deps: SellerPlanDep
   }
   if (!(await checkSignature(payment))) return refuse(read.host, "signature_does_not_match_from");
 
-  const c: Ctx = { deps, now, host: read.host, listed: hostListed };
+  const browserPay = browserPayRequest(request);
+  const c: Ctx = { deps, now, host: read.host, listed: hostListed, browserPay };
   let existing: SellerAuthRow | null;
   try {
     existing = await readRow(deps.store, intake.key);
@@ -776,8 +904,75 @@ export async function handleSellerPlan(request: NextRequest, deps: SellerPlanDep
     return refuse402(read.host, reason, loaded.quote);
   }
   const blocked = await settleOpenRowsFirst(c, intake.key.payer, nowSec);
-  if (blocked) return blocked;
+  if (blocked) {
+    const notReady = await rememberBrowserRefusedPaymentOpen(c, intake.key);
+    if (notReady) return notReady;
+    return blocked;
+  }
+  try {
+    if (await deps.store.isBrowserRefusedAuthorization(intake.key)) {
+      return json({ error: "seller_plan_signature_refused", charged: false }, 409);
+    }
+  } catch (error) {
+    if (isMissingSchemaError(error)) return notReady();
+    throw error;
+  }
+  if (browserPayRequest(request)) {
+    const dup = await refuseBrowserDuplicatePayment(deps.store, read.host, intake.key.payer, now());
+    if (dup) {
+      try {
+        await deps.store.rememberBrowserRefusedAuthorization(intake.key);
+      } catch (error) {
+        if (isMissingSchemaError(error)) return notReady();
+        throw error;
+      }
+      return dup;
+    }
+  }
   return openAndSettle(c, intake, loaded.quote);
+}
+
+/** Matches seller-plan-browser SELLER_PLAN_PROOF_HEADER. */
+export const SELLER_PLAN_PROOF_HEADER = "x-vet402-seller-plan-proof";
+
+function readSellerPlanProofToken(request: NextRequest): string | null {
+  const raw = request.headers.get(SELLER_PLAN_PROOF_HEADER);
+  if (typeof raw === "string" && /^[0-9a-f]{64}$/.test(raw)) return raw;
+  return null;
+}
+
+/** Read-only grant status for /sellers/plan. Does not settle. */
+export async function handleSellerPlanGrantStatus(request: NextRequest, deps: SellerPlanDeps): Promise<NextResponse> {
+  const read = readHost(request);
+  if ("error" in read) return json({ error: "host_invalid" }, 400, grantStatusCache);
+  if (!read.host) return json({ error: "host_required" }, 400, grantStatusCache);
+  try {
+    const token = readSellerPlanProofToken(request);
+    const holdsProof = Boolean(token && (await deps.store.proofMatches(read.host, sellerPlanTokenHash(token))));
+    if (token && !holdsProof && (await deps.store.proofBindingMissing(read.host))) {
+      return json({ host: read.host, error: "seller_plan_proof_reissue_required" }, 200, grantStatusCache);
+    }
+    if (!holdsProof) {
+      const loaded = await loadQuote(deps.store, read.host);
+      if (!loaded.ok) {
+        loaded.response.headers.set("Cache-Control", "no-store");
+        loaded.response.headers.set("Vary", "x-vet402-seller-plan-proof");
+        return loaded.response;
+      }
+      return json({ host: read.host, amountAtomic: loaded.quote.amountAtomic }, 200, grantStatusCache);
+    }
+    const grant = await deps.store.grantForHost(read.host);
+    const nowMs = nowOf(deps);
+    const active = Boolean(grant && grantIsActive(grant.periodEnd, nowMs));
+    return json({ host: read.host, active }, 200, grantStatusCache);
+  } catch (error) {
+    if (isMissingSchemaError(error)) {
+      const response = notReady();
+      response.headers.set("Vary", "x-vet402-seller-plan-proof");
+      return response;
+    }
+    throw error;
+  }
 }
 
 export async function handleSellerPlanProof(

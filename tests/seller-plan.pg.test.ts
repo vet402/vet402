@@ -11,6 +11,7 @@ import type { Hex } from "viem";
 
 import { assertTestDatabaseIsNotProduction } from "./helpers/pg-test-guard";
 import { SELLER_PLAN_PG_LOCK, holdPgFileLock } from "./helpers/pg-file-lock";
+import { applySellerPlanPgMigrations } from "./helpers/seller-plan-pg-migrate";
 
 const TEST_DB = process.env.TEST_DATABASE_URL;
 const DAY = 86_400_000;
@@ -53,11 +54,7 @@ if (!TEST_DB) {
   });
 
   test("prove, pay, replay, extend, refuse an unproven host, and count the week", async () => {
-    execFileSync(
-      "psql",
-      [TEST_DB, "-q", "-v", "ON_ERROR_STOP=1", "-f", join(process.cwd(), "scripts/sql/2026-12-12-seller-plan.sql")],
-      { stdio: "pipe" },
-    );
+    applySellerPlanPgMigrations(TEST_DB);
     const { getDb } = await import("@/lib/db/client");
     const { sql } = await import("drizzle-orm");
     const { rowsOf } = await import("@/lib/settlements/upsert");
@@ -377,12 +374,14 @@ if (!TEST_DB) {
     // 再監査: 同じ host に別々の署名を同時に 2 本。部分一意索引が関所になり、settle は 1 回、もう 1 本は 409。
     // settle を遅らせて 2 本を重ねる（1 本目が終わってから 2 本目が来るのは正しい延長で、競合ではない）。
     const raceSettleCalls: { key: string; request: number }[] = [];
+    let raceVerifies = 0;
     const slow = facilitatorFor(chain, { mode: "slow_settled", calls: raceSettleCalls, request: 0, slowMs: 300 });
     // verify も遅らせ、2 本とも「開いた行なし」を読んだ後で INSERT に来るようにする（関所が無ければ両方 settle する形）。
     const slowVerify = slow.verifyPayment!;
     const raceDeps = {
       ...deps,
       verifyPayment: async (...args: Parameters<typeof slowVerify>) => {
+        raceVerifies += 1;
         await new Promise((r) => setTimeout(r, 200));
         return slowVerify(...args);
       },
@@ -399,6 +398,7 @@ if (!TEST_DB) {
     const refused = ra.status === 409 ? ra : rb;
     assert.equal(((await refused.json()) as { error: string }).error, "seller_plan_payment_open");
     assert.equal(raceSettleCalls.length, 1);
+    assert.equal(raceVerifies, 1);
     assert.equal(await ledgerFor(), raceLedger + 1);
     const openNow = rowsOf<{ n: string }>(
       await db.execute(sql`SELECT count(*)::text AS n FROM seller_plan_authorizations WHERE host = ${LOST} AND state IN ('received', 'settling', 'pending')`),
@@ -560,7 +560,7 @@ if (!TEST_DB) {
     const db = getDb();
     assert.ok(db);
     const file = join(process.cwd(), "scripts/sql/2026-12-12-seller-plan.sql");
-    execFileSync("psql", [TEST_DB, "-q", "-v", "ON_ERROR_STOP=1", "-f", file], { stdio: "pipe" });
+    applySellerPlanPgMigrations(TEST_DB);
     assert.equal(await sellerPlanSchemaReadyOn(db), true);
 
     // 新5: 関所の索引が無い表では払わせない（トランザクションの中で外して読み、戻す）。
@@ -604,5 +604,50 @@ if (!TEST_DB) {
       execFileSync("psql", [TEST_DB, "-q", "-v", "ON_ERROR_STOP=1", "-f", file], { stdio: "pipe" });
     }
     assert.equal(await sellerPlanSchemaReadyOn(db), true);
+  });
+
+  test("pp12 deploy-order: without refused-nonces table headerless POST stays ready while browser signed POST is 503", async () => {
+    const { execFileSync: execPsql } = await import("node:child_process");
+    const { join: joinPath } = await import("node:path");
+    applySellerPlanPgMigrations(TEST_DB);
+    const { getDb } = await import("@/lib/db/client");
+    const { sql } = await import("drizzle-orm");
+    const {
+      resetSellerPlanSchemaReadyForTest,
+      sellerPlanBrowserRefusedNoncesReadyOn,
+      sellerPlanSchemaReadyOn,
+      handleSellerPlanHttp,
+    } = await import("@/lib/billing/seller-plan-handler");
+    const { SELLER_PLAN_BROWSER_PAY_HEADER } = await import("@/lib/billing/seller-plan-core");
+    const { SELLER_PLAN_PATH } = await import("@/lib/billing/seller-plan-terms");
+    const db = getDb();
+    assert.ok(db);
+    resetSellerPlanSchemaReadyForTest();
+    try {
+      await db.execute(sql`DROP TABLE IF EXISTS seller_plan_browser_refused_nonces`);
+      assert.equal(await sellerPlanSchemaReadyOn(db), true);
+      assert.equal(await sellerPlanBrowserRefusedNoncesReadyOn(db), false);
+      const quote = await handleSellerPlanHttp(
+        new NextRequest(`https://vet402.com${SELLER_PLAN_PATH}?host=shop.example`, { method: "POST" }),
+      );
+      assert.equal(quote.status, 402);
+      const browser = await handleSellerPlanHttp(
+        new NextRequest(`https://vet402.com${SELLER_PLAN_PATH}?host=shop.example`, {
+          method: "POST",
+          headers: { "PAYMENT-SIGNATURE": "opaque", [SELLER_PLAN_BROWSER_PAY_HEADER]: "1" },
+        }),
+      );
+      const browserBody = await browser.json();
+      assert.equal(browser.status, 503, JSON.stringify(browserBody));
+      assert.equal(browserBody.error, "seller_plan_not_ready");
+      assert.doesNotMatch(JSON.stringify(browserBody), /scripts\/sql\//);
+    } finally {
+      resetSellerPlanSchemaReadyForTest();
+      execPsql(
+        "psql",
+        [TEST_DB, "-q", "-v", "ON_ERROR_STOP=1", "-f", joinPath(process.cwd(), "scripts/sql/2026-12-20-seller-plan-refused-nonces.sql")],
+        { stdio: "pipe" },
+      );
+    }
   });
 }

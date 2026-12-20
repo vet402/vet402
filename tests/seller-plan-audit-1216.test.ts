@@ -111,6 +111,7 @@ test("N1: a received row that was never settled is not settled for a host that l
     }),
     true,
   );
+  assert.equal(await w.store.markVerified(authorizationKey(SELLER_PLAN_NETWORK, auth)), true);
   w.listed.now = false;
   const res = await handleSellerPlan(payReq(HOST, { "PAYMENT-SIGNATURE": header }), w.deps);
   const body = (await res.json()) as Record<string, unknown>;
@@ -199,8 +200,9 @@ for (const listedNow of [true, false]) {
     const again = await handleSellerPlan(payReq(HOST, { "PAYMENT-SIGNATURE": header }), w.deps);
     const body = (await again.json()) as Record<string, unknown>;
     assert.equal(again.status, 200, JSON.stringify(body));
-    assert.notEqual(body.charged, false);
+    assert.equal(body.charged, false);
     assert.equal(body.extended, false);
+    assert.equal(again.headers.get("X-Payment-Status"), "already_settled");
     assert.equal(w.settles.length, 1);
   });
 
@@ -250,8 +252,9 @@ test("H1: a received row that was never settled is not settled by a resend with 
     valueAtomic: auth.value,
     tier: "29",
     validAfter: Number(auth.validAfter),
-    validBefore: Number(auth.validBefore),
-  });
+      validBefore: Number(auth.validBefore),
+    });
+  assert.equal(await w.store.markVerified(authorizationKey(SELLER_PLAN_NETWORK, auth)), true);
   w.clock.ms = NEAR_EXPIRY_MS;
   const res = await handleSellerPlan(payReq(HOST, { "PAYMENT-SIGNATURE": header }), w.deps);
   const body = (await res.json()) as Record<string, unknown>;
@@ -329,8 +332,9 @@ test("L3: a received row resent with its value in hex is a fixed 400, not an int
     valueAtomic: auth.value,
     tier: "29",
     validAfter: Number(auth.validAfter),
-    validBefore: Number(auth.validBefore),
-  });
+      validBefore: Number(auth.validBefore),
+    });
+  assert.equal(await w.store.markVerified(authorizationKey(SELLER_PLAN_NETWORK, auth)), true);
   const hex = `0x${BigInt(auth.value).toString(16)}`;
   const res = await handleSellerPlan(payReq(HOST, { "PAYMENT-SIGNATURE": withValue(header, hex) }), w.deps);
   const text = await res.text();
@@ -389,6 +393,7 @@ async function insertReceivedFor(store: ReturnType<typeof createMemorySellerPlan
     validAfter: Number(auth.validAfter),
     validBefore: Number(auth.validBefore),
   });
+  await store.markVerified(authorizationKey(SELLER_PLAN_NETWORK, auth));
   return auth;
 }
 

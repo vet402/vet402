@@ -5,6 +5,7 @@ import { buttonClass } from "@/components/ui/Button";
 import { BASE_CHAIN_ID } from "@/lib/x402/base-usdc";
 import { BASE_USDC, BASE_USDC_EIP712_NAME, BASE_USDC_EIP712_VERSION } from "@/lib/observatory/x402-payer";
 import { APPROVAL_AUTH_VALID_BEFORE_SEC } from "@/lib/approve/constants";
+import { browserEthProvider, ethRequestAccounts, type EthProvider } from "@/lib/wallet/eip1193";
 
 type Props = {
   id: string;
@@ -15,14 +16,8 @@ type Props = {
   actionToken: string | null;
 };
 
-type EthProvider = {
-  request(args: { method: string; params?: unknown[] }): Promise<unknown>;
-};
-
 function provider(): EthProvider | null {
-  if (typeof window === "undefined") return null;
-  const eth = (window as Window & { ethereum?: EthProvider }).ethereum;
-  return eth ?? null;
+  return browserEthProvider();
 }
 
 export default function ApproveWallet({ id, payTo, amount, status, eip3009Nonce, actionToken }: Props) {
@@ -79,8 +74,7 @@ export default function ApproveWallet({ id, payTo, amount, status, eip3009Nonce,
     }
     setBusy(true);
     try {
-      const accounts = (await eth.request({ method: "eth_requestAccounts" })) as string[];
-      setAccount(accounts[0]?.toLowerCase() ?? null);
+      setAccount(await ethRequestAccounts(eth));
       setMessage(null);
     } catch {
       setMessage("Wallet connection was rejected.");

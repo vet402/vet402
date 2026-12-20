@@ -10,7 +10,7 @@ export type SellerAuthKey = { network: string; payer: string; nonce: string };
 
 export type SellerReceipt = { receivedAtomic: string; windowEnd: string };
 
-export type SellerAuthState = "received" | "settling" | "pending" | "released" | "settled" | "failed";
+export type SellerAuthState = "verifying" | "received" | "settling" | "pending" | "released" | "settled" | "failed";
 
 export type SellerAuthRow = SellerAuthKey & {
   authHash: string;
@@ -48,6 +48,8 @@ export interface SellerPlanStore {
   /** 直近30日の受取。表が無いときは例外（安い段の 0 を返さない）。 */
   receipt(host: string): Promise<SellerReceipt>;
   proven(host: string): Promise<boolean>;
+  /** True when this host was proven with this token hash. */
+  proofMatches(host: string, tokenHash: string): Promise<boolean>;
   /** 期限内の他のトークンは消さない（他人の連打で持ち主の証明を消させない）。期限切れだけ掃除する。 */
   issueChallenge(host: string, tokenHash: string, expiresAtIso: string, nowIso: string): Promise<void>;
   consumeChallenge(host: string, tokenHash: string, nowIso: string): Promise<boolean>;
@@ -55,10 +57,18 @@ export interface SellerPlanStore {
   /** 有効な目録（x402_endpoints の active）にある host か。無い host の枠は中身が無いので売らない。 */
   listed(host: string): Promise<boolean>;
   /**
-   * 行を入れる。同じ鍵の行がある、または同じ host に開いた行（received・settling・pending）があれば false。
+   * 行を入れる。同じ鍵の行がある、または同じ host に開いた行（verifying・received・settling・pending）があれば false。
    * 後者は部分一意索引 seller_plan_authorizations_one_open_per_host が締める（同時の 2 本目を settle させない関所）。
+   * 検証前の行は verifying。SQL 前の DB では received のまま入れる。
    */
   insertReceived(row: SellerInsert): Promise<boolean>;
+  /**
+   * state の check 制約と開いた行の一意索引が verifying を許すか。
+   * 読めない・許さないときは false（旧順: verify のあと received を入れる）。
+   */
+  canWriteVerifying(): Promise<boolean>;
+  /** verifying を received にする。既に received なら false。 */
+  markVerified(k: SellerAuthKey): Promise<boolean>;
   markSettling(k: SellerAuthKey): Promise<boolean>;
   finishSettled(k: SellerAuthKey, tx: string, paymentResponse: string | null, isOwnWallet: boolean): Promise<boolean>;
   finishPending(k: SellerAuthKey, reason: string): Promise<boolean>;
@@ -67,15 +77,30 @@ export interface SellerPlanStore {
   markFailed(k: SellerAuthKey, reason: string): Promise<boolean>;
   grantIfNeeded(k: SellerAuthKey, nowIso: string, days: number): Promise<SellerGrant | null>;
   periodEnd(host: string): Promise<string | null>;
+  /** Host grant row, including an expired period_end. Null when the host has never been granted. */
+  grantForHost(
+    host: string,
+  ): Promise<{ periodEnd: string; tier: SellerPlanTierName; amountAtomic: string } | null>;
+  /** Settled, fulfilled payment for this host and payer. Expired period_end is not returned. */
+  latestFulfilledGrant(
+    host: string,
+    payer: string,
+    nowIso: string,
+  ): Promise<{ periodEnd: string; tier: SellerPlanTierName; amountAtomic: string } | null>;
+  /** Proven host row exists but proofs.token_hash is unset (pre-migration confirm). */
+  proofBindingMissing(host: string): Promise<boolean>;
+  /** Browser pay refused this authorization before settle; do not clear it on any entry. */
+  rememberBrowserRefusedAuthorization(k: SellerAuthKey): Promise<void>;
+  isBrowserRefusedAuthorization(k: SellerAuthKey): Promise<boolean>;
   /**
    * 新しい署名を settle する前に読む、その host の終わっていない行。
-   * received・settling・pending は払い手を問わず全部（host ごとに 1 つ。開いた行の一意は崩さない）。
+   * verifying・received・settling・pending は払い手を問わず全部（host ごとに 1 つ。開いた行の一意は崩さない）。
    * released は、valid_before が nowSec より後で、payer（小文字）が新しい署名と同じ払い手の行だけ。
    * 別の払い手の released は新しい署名を止めない（他人の断られた署名で持ち主を止めさせない・2026-12-14 監査 中B）。
    * その行は cron（rowsToResolve）がチェーンで読んで決着させる。
    */
   openRowsForHost(host: string, payer: string, nowSec: number, limit: number): Promise<SellerAuthRow[]>;
-  /** cron がチェーンで読み直す行。pending・released と、minAgeSec より古い received・settling。古い順。 */
+  /** cron がチェーンで読み直す行。pending・released と、minAgeSec より古い verifying・received・settling。古い順。 */
   rowsToResolve(minAgeSec: number, limit: number): Promise<SellerAuthRow[]>;
   /** settled で枠がまだ付いていない行（付与の前に落ちた行）。 */
   settledUnfulfilled(limit: number): Promise<SellerAuthRow[]>;

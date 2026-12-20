@@ -4,6 +4,8 @@
 // ============================================================
 import { sql, type SQL } from "drizzle-orm";
 
+import { isMissingSchemaError } from "@/lib/db/pg-errors";
+import { sellerPlanBrowserRefusedLedgerHasBeenReady } from "./seller-plan-refused-ready";
 import { rowsOf } from "@/lib/settlements/upsert";
 import { readHostReceipt } from "@/lib/sellers/seller-plan-offer";
 import { sellerPlanBuyableListingWhere } from "@/lib/observatory/seller-plan-retest-waitlist";
@@ -56,6 +58,20 @@ function toRow(r: Raw): SellerAuthRow {
 
 const keyWhere = (k: SellerAuthKey) => sql`network = ${k.network} AND payer = ${k.payer} AND nonce = ${k.nonce}`;
 
+const CHECK_VIOLATION = "23514";
+
+function isCheckViolationError(error: unknown): boolean {
+  let current: unknown = error;
+  for (let depth = 0; depth < 5 && current; depth++) {
+    if (typeof current === "object" && current !== null && "code" in current && (current as { code?: unknown }).code === CHECK_VIOLATION) {
+      return true;
+    }
+    current =
+      typeof current === "object" && current !== null && "cause" in current ? (current as { cause?: unknown }).cause : undefined;
+  }
+  return false;
+}
+
 function ledgerFrom(upd: string, isOwnWallet: boolean) {
   return sql`
     INSERT INTO x402_overage_payments (network, rail, payer, amount_atomic, tx, route, is_own_wallet, payment_key)
@@ -72,11 +88,50 @@ export function createPgSellerPlanStore(db: Exec): SellerPlanStore {
     return r ? toRow(r) : null;
   };
   const changed = async (q: SQL) => rowsOf<Raw>(await db.execute(q)).length === 1;
+  let verifyingReadyAt: number | null = null;
+  let verifyingNotReadyUntil = 0;
+  const verifyingStateReady = async () => {
+    const nowMs = Date.now();
+    if (verifyingReadyAt !== null) return true;
+    if (nowMs < verifyingNotReadyUntil) return false;
+    try {
+      const row = rowsOf<{ ready: boolean }>(
+        await db.execute(sql`
+          SELECT
+            COALESCE(pg_get_constraintdef(c.oid), '') LIKE '%verifying%'
+            AND COALESCE(pg_get_indexdef(i.oid), '') LIKE '%verifying%' AS ready
+          FROM pg_constraint c
+          JOIN pg_class t ON t.oid = c.conrelid
+          LEFT JOIN pg_class i ON i.relname = 'seller_plan_authorizations_one_open_per_host'
+          WHERE t.relname = 'seller_plan_authorizations'
+            AND c.conname = 'seller_plan_authorizations_state_check'
+        `),
+      )[0];
+      if (row?.ready === true) {
+        verifyingReadyAt = nowMs;
+        return true;
+      }
+    } catch {
+      /* SQL 前 */
+    }
+    verifyingNotReadyUntil = nowMs + 60_000;
+    return false;
+  };
+  const rememberVerifyingUnavailable = () => {
+    verifyingReadyAt = null;
+    verifyingNotReadyUntil = Date.now() + 60_000;
+  };
 
   return {
     receipt: (host) => readHostReceipt(db, host),
     async proven(host) {
       const row = rowsOf<Raw>(await db.execute(sql`SELECT 1 AS n FROM seller_plan_proofs WHERE host = ${host}`))[0];
+      return Boolean(row);
+    },
+    async proofMatches(host, tokenHash) {
+      const row = rowsOf<Raw>(
+        await db.execute(sql`SELECT 1 AS n FROM seller_plan_proofs WHERE host = ${host} AND token_hash = ${tokenHash}`),
+      )[0];
       return Boolean(row);
     },
     // 枠の中身（測り直し）を届ける側が買える listing があるかだけを見る。条件は届ける側と同じ式・同じ上限
@@ -110,24 +165,41 @@ export function createPgSellerPlanStore(db: Exec): SellerPlanStore {
             WHERE host = ${host} AND token_hash = ${tokenHash} AND expires_at > ${nowIso}::timestamptz
             RETURNING host
           )
-          INSERT INTO seller_plan_proofs (host, method)
-          SELECT DISTINCT host, 'well_known' FROM consumed
-          ON CONFLICT (host) DO UPDATE SET method = EXCLUDED.method
+          INSERT INTO seller_plan_proofs (host, method, token_hash)
+          SELECT DISTINCT host, 'well_known', ${tokenHash} FROM consumed
+          ON CONFLICT (host) DO UPDATE SET method = EXCLUDED.method, token_hash = EXCLUDED.token_hash
           RETURNING host
         `),
       )[0];
       return Boolean(row);
     },
     get: (k) => one(sql`SELECT ${COLS} FROM seller_plan_authorizations WHERE ${keyWhere(k)}`),
-    insertReceived: (row: SellerInsert) =>
+    canWriteVerifying: () => verifyingStateReady(),
+    insertReceived: async (row: SellerInsert) => {
+      const write = async (state: "verifying" | "received") =>
+        changed(sql`
+          INSERT INTO seller_plan_authorizations (
+            network, payer, nonce, auth_hash, host, state, pay_to, value_atomic, valid_after, valid_before, tier
+          ) VALUES (
+            ${row.network}, ${row.payer}, ${row.nonce}, ${row.authHash}, ${row.host}, ${state},
+            ${row.payTo}, ${row.valueAtomic}::numeric, ${row.validAfter}, ${row.validBefore}, ${row.tier}
+          )
+          ON CONFLICT DO NOTHING
+          RETURNING 1
+        `);
+      if (!(await verifyingStateReady())) return write("received");
+      try {
+        return await write("verifying");
+      } catch (error) {
+        if (!isCheckViolationError(error)) throw error;
+        rememberVerifyingUnavailable();
+        throw error;
+      }
+    },
+    markVerified: (k) =>
       changed(sql`
-        INSERT INTO seller_plan_authorizations (
-          network, payer, nonce, auth_hash, host, state, pay_to, value_atomic, valid_after, valid_before, tier
-        ) VALUES (
-          ${row.network}, ${row.payer}, ${row.nonce}, ${row.authHash}, ${row.host}, 'received',
-          ${row.payTo}, ${row.valueAtomic}::numeric, ${row.validAfter}, ${row.validBefore}, ${row.tier}
-        )
-        ON CONFLICT DO NOTHING
+        UPDATE seller_plan_authorizations SET state = 'received'
+        WHERE ${keyWhere(k)} AND state = 'verifying'
         RETURNING 1
       `),
     markSettling: (k) =>
@@ -166,7 +238,7 @@ export function createPgSellerPlanStore(db: Exec): SellerPlanStore {
         WITH upd AS (
           UPDATE seller_plan_authorizations
           SET state = 'settled', tx = ${tx}
-          WHERE ${keyWhere(k)} AND state IN ('received', 'settling', 'pending', 'released') AND tx IS NULL
+          WHERE ${keyWhere(k)} AND state IN ('verifying', 'received', 'settling', 'pending', 'released') AND tx IS NULL
           RETURNING network, payer, nonce, tx, value_atomic
         ),
         led AS (${ledgerFrom("upd", isOwnWallet)})
@@ -176,7 +248,7 @@ export function createPgSellerPlanStore(db: Exec): SellerPlanStore {
       changed(sql`
         UPDATE seller_plan_authorizations
         SET state = 'failed', failure_reason = ${reason}
-        WHERE ${keyWhere(k)} AND state IN ('received', 'settling', 'pending', 'released')
+        WHERE ${keyWhere(k)} AND state IN ('verifying', 'received', 'settling', 'pending', 'released')
         RETURNING 1
       `),
     async grantIfNeeded(k, nowIso, days): Promise<SellerGrant | null> {
@@ -221,13 +293,63 @@ export function createPgSellerPlanStore(db: Exec): SellerPlanStore {
       const row = rowsOf<Raw>(await db.execute(sql`SELECT period_end FROM seller_plan_grants WHERE host = ${host}`))[0];
       return asIso(row?.period_end);
     },
+    async grantForHost(host) {
+      const row = rowsOf<Raw>(
+        await db.execute(sql`
+          SELECT
+            to_char(g.period_end AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS period_end,
+            g.tier,
+            g.amount_atomic::text AS amount_atomic
+          FROM seller_plan_grants g
+          WHERE g.host = ${host}
+        `),
+      )[0];
+      if (!row?.period_end) return null;
+      const periodEnd = asIso(row.period_end);
+      if (!periodEnd) return null;
+      return {
+        periodEnd,
+        tier: String(row.tier) as SellerPlanTierName,
+        amountAtomic: String(row.amount_atomic),
+      };
+    },
+    async latestFulfilledGrant(host, payer, nowIso) {
+      const row = rowsOf<Raw>(
+        await db.execute(sql`
+          SELECT
+            to_char(g.period_end AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS period_end,
+            g.tier,
+            g.amount_atomic::text AS amount_atomic
+          FROM seller_plan_grants g
+          WHERE g.host = ${host}
+            AND lower(g.payer) = lower(${payer})
+            AND g.period_end > ${nowIso}::timestamptz
+            AND EXISTS (
+              SELECT 1 FROM seller_plan_authorizations a
+              WHERE a.host = g.host
+                AND lower(a.payer) = lower(${payer})
+                AND a.state = 'settled'
+                AND a.fulfilled_at IS NOT NULL
+            )
+        `),
+      )[0];
+      if (!row?.period_end) return null;
+      const periodEnd = asIso(row.period_end);
+      if (!periodEnd) return null;
+      if (!(Date.parse(periodEnd) > Date.parse(nowIso))) return null;
+      return {
+        periodEnd,
+        tier: String(row.tier) as SellerPlanTierName,
+        amountAtomic: String(row.amount_atomic),
+      };
+    },
     openRowsForHost: async (host, payer, nowSec, limit) =>
       rowsOf<Raw>(
         await db.execute(sql`
           SELECT ${COLS} FROM seller_plan_authorizations
           WHERE host = ${host}
             AND (
-              state IN ('received', 'settling', 'pending')
+              state IN ('verifying', 'received', 'settling', 'pending')
               OR (state = 'released' AND valid_before > ${nowSec} AND payer = ${payer.toLowerCase()})
             )
           ORDER BY created_at ASC
@@ -239,7 +361,7 @@ export function createPgSellerPlanStore(db: Exec): SellerPlanStore {
         await db.execute(sql`
           SELECT ${COLS} FROM seller_plan_authorizations
           WHERE state IN ('pending', 'released')
-             OR (state IN ('received', 'settling') AND created_at <= now() - make_interval(secs => ${minAgeSec}::int))
+             OR (state IN ('verifying', 'received', 'settling') AND created_at <= now() - make_interval(secs => ${minAgeSec}::int))
           ORDER BY created_at ASC
           LIMIT ${limit}
         `),
@@ -253,5 +375,40 @@ export function createPgSellerPlanStore(db: Exec): SellerPlanStore {
           LIMIT ${limit}
         `),
       ).map(toRow),
+    async proofBindingMissing(host) {
+      const row = rowsOf<Raw>(
+        await db.execute(sql`
+          SELECT token_hash FROM seller_plan_proofs WHERE host = ${host} LIMIT 1
+        `),
+      )[0];
+      if (!row) return false;
+      const hash = row.token_hash;
+      return hash === null || hash === undefined;
+    },
+    async rememberBrowserRefusedAuthorization(k) {
+      await db.execute(sql`
+        INSERT INTO seller_plan_browser_refused_nonces (network, payer, nonce)
+        VALUES (${k.network}, ${k.payer.toLowerCase()}, ${k.nonce})
+        ON CONFLICT DO NOTHING
+      `);
+    },
+    async isBrowserRefusedAuthorization(k) {
+      try {
+        const row = rowsOf<Raw>(
+          await db.execute(sql`
+            SELECT 1 AS n FROM seller_plan_browser_refused_nonces
+            WHERE network = ${k.network} AND payer = ${k.payer.toLowerCase()} AND nonce = ${k.nonce}
+            LIMIT 1
+          `),
+        )[0];
+        return Boolean(row);
+      } catch (error) {
+        if (isMissingSchemaError(error)) {
+          if (sellerPlanBrowserRefusedLedgerHasBeenReady()) throw error;
+          return false;
+        }
+        throw error;
+      }
+    },
   };
 }

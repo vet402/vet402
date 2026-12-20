@@ -13,6 +13,7 @@ import { getDb } from "@/lib/db/client";
 import { isMissingSchemaError } from "@/lib/db/pg-errors";
 import { parseSellerHostParam } from "@/lib/sellers/host";
 import { readSellerHostListed } from "@/lib/sellers/reader";
+import { rowsOf } from "@/lib/settlements/upsert";
 import { SITE_URL } from "@/lib/site-url";
 import { runAfterResponse } from "@/lib/util/after-response";
 import { logAndSwallowSafe } from "@/lib/util/log-safe";
@@ -84,6 +85,10 @@ export const SITE_EVENTS = [
   "waitlist_submit_failed",
   // 2026-12-19: /sellers/plan?host= で一覧にある host だけ。source はその host（参照元ラベルではない）。公開集計には出さない。
   "seller_plan_host_view",
+  // 2026-12-19: browser seller-plan funnel on /sellers/plan?host=. source is the host; not in public aggregates.
+  "seller_plan_proof_issued",
+  "seller_plan_proof_confirmed",
+  "seller_plan_paid",
 ] as const;
 
 /** home_result_state: stored in `source` (state word only, not a referrer host). */
@@ -379,6 +384,51 @@ async function upsertSellerPlanHostView(host: string, now: Date): Promise<void> 
     return;
   }
   await upsertSiteEvent("seller_plan_host_view", "/sellers/plan", host, now);
+}
+
+const SELLER_PLAN_FUNNEL_EVENTS = new Set([
+  "seller_plan_proof_issued",
+  "seller_plan_proof_confirmed",
+  "seller_plan_paid",
+]);
+
+/**
+ * seller_plan_proof_* from the page, and seller_plan_paid only after settlement. Same host gate as seller_plan_host_view.
+ */
+export function recordSellerPlanFunnelStep(pathRaw: string, refRaw: string, event: string): void {
+  try {
+    if (!SELLER_PLAN_FUNNEL_EVENTS.has(event)) return;
+    const host = sellerPlanHostViewHost(pathRaw, refRaw);
+    if (!host) return;
+    const now = new Date();
+    runAfterResponse(() => upsertSellerPlanFunnelStep(host, event, now));
+  } catch (error) {
+    logAndSwallowSafe("seller_plan_funnel.schedule")(error);
+  }
+}
+
+async function upsertSellerPlanFunnelStep(host: string, event: string, now: Date): Promise<void> {
+  let db: ReturnType<typeof getDb>;
+  try {
+    db = getDb();
+  } catch (error) {
+    logAndSwallowSafe("seller_plan_funnel.record")(error);
+    return;
+  }
+  if (!db) return;
+  try {
+    const listed = await readSellerHostListed(db, host);
+    if (!listed) return;
+    // seller_plan_proof_issued stays countable before confirm: the page issues a challenge first, and that step happens before the host is proven.
+    if (event === "seller_plan_proof_confirmed") {
+      const proven = rowsOf(await db.execute(sql`SELECT 1 AS n FROM seller_plan_proofs WHERE host = ${host}`));
+      if (proven.length === 0) return;
+    }
+    await upsertSiteEvent(event, "/sellers/plan", host, now);
+  } catch (error) {
+    if (isMissingSchemaError(error)) return;
+    logAndSwallowSafe("seller_plan_funnel.record")(error);
+  }
 }
 
 async function upsertSellerPageView(host: string, now: Date): Promise<void> {
