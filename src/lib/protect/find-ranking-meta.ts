@@ -4,7 +4,10 @@ import { aggregateProtectEvidence, type ProtectOutcomeRow } from "@/lib/protect/
 import type { AffiliatedListsState } from "@/lib/protect/affiliated-lists";
 import { protectRankingBlendEnabled } from "@/lib/protect/config";
 import { affiliatedListsForRequest } from "@/lib/protect/request-evidence";
-import { isListingProtectSupported } from "@/lib/protect/seller-origins";
+import {
+  protectSupportedFromListingRegistration,
+  resolveFindListingRegistration,
+} from "@/lib/protect/seller-registration";
 import type { RegistryLoadResult } from "@/lib/protect/registry-snapshot";
 import type { Db } from "@/lib/find/reads";
 import { protectResourceKeyFromCanonicalUrl } from "@/lib/protect/origin-key";
@@ -46,7 +49,7 @@ export async function buildFindProtectRankMeta(
   const resourceByListingKey = new Map<string, string>();
 
   for (const s of listings) {
-    if (isListingProtectSupported(registry, s.url, s.payTo ?? null)) {
+    if (protectSupportedFromListingRegistration(resolveFindListingRegistration(registry, s))) {
       const resourceKey = protectResourceKeyFromCanonicalUrl(s.url);
       if (resourceKey) resourceByListingKey.set(s.resourceKey.toLowerCase(), resourceKey);
     }
@@ -70,7 +73,7 @@ export async function buildFindProtectRankMeta(
   const observedAt = new Date();
   for (const s of listings) {
     const vet402Wilson = vet402WilsonForListing(s);
-    const supported = isListingProtectSupported(registry, s.url, s.payTo ?? null);
+    const supported = protectSupportedFromListingRegistration(resolveFindListingRegistration(registry, s));
     let adjusted = vet402Wilson;
     const resourceKey = resourceByListingKey.get(s.resourceKey.toLowerCase());
     if (supported && resourceKey && affiliatedLists) {

@@ -25,7 +25,10 @@ import {
 import { capabilityTagsPublicFields, listingMatchesCapabilityTags } from "@/lib/discovery/infer-capability-tags";
 import { buildFindProtectRankMeta, protectFindRankingFromMeta } from "@/lib/protect/find-ranking-meta";
 import { protectRankingBlendEnabled } from "@/lib/protect/config";
-import { isListingProtectSupported } from "@/lib/protect/seller-origins";
+import {
+  protectSupportedFromListingRegistration,
+  resolveFindListingRegistration,
+} from "@/lib/protect/seller-registration";
 import { loadSellerProtectRegistration } from "@/lib/protect/seller-registration";
 import { protectUnavailableBody } from "@/lib/protect/protect-unavailable";
 import type { RegistryLoadResult } from "@/lib/protect/registry-snapshot";
@@ -99,7 +102,7 @@ async function prepareFindListings(
     pool = pool.filter((s) => listingMatchesCapabilityTags(s, options.capabilityTags));
   }
   if (options.protectSupportedFilter) {
-    pool = pool.filter((s) => isListingProtectSupported(registry, s.url, s.payTo ?? null));
+    pool = pool.filter((s) => protectSupportedFromListingRegistration(resolveFindListingRegistration(registry, s)));
   }
   const protectMeta = await buildFindProtectRankMeta(db, pool, registry);
   return { listings: pool, protectMeta };

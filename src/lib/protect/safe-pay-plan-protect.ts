@@ -19,7 +19,9 @@ import type { SafePayProtectReasonCode } from "@/lib/protect/protect-reason-code
 import { type RegistryLoadResult, isOriginRegistered, loadProtectRegistry } from "@/lib/protect/registry-snapshot";
 import {
   listingProtectRegistrationStatus,
+  resolveListingRegistration,
   type SellerProtectRegistration,
+  type SellerProtectRegistrationStatus,
 } from "@/lib/protect/seller-registration";
 import { protectLiteSessionEconomicOk, safePayPlanProtectEnabled } from "@/lib/protect/config";
 import { trustLayerStructuredNextActionEnabled } from "@/lib/discovery/trust-layer-active";
@@ -680,13 +682,18 @@ export function registeredFromRegistry(
   payTo: string | null | undefined,
   canonicalUrl?: string | null,
 ): { registered: boolean; bridgeUnavailable: boolean } {
-  if (registry.ok === false) {
-    return { registered: false, bridgeUnavailable: true };
+  if (!origin) {
+    return { registered: false, bridgeUnavailable: registry.ok === false };
   }
-  if (!origin) return { registered: false, bridgeUnavailable: false };
+  const inputUrl = canonicalUrl ?? `https://${origin}`;
+  const status = resolveListingRegistration(registry, {
+    inputUrl,
+    canonicalUrl: canonicalUrl ?? null,
+    verifiedPayTo: payTo,
+  });
   return {
-    registered: isOriginRegistered(registry.active, origin, payTo, canonicalUrl ?? null),
-    bridgeUnavailable: false,
+    registered: status === "registered",
+    bridgeUnavailable: status === "unavailable",
   };
 }
 
@@ -700,6 +707,8 @@ export async function attachSafePayProtect(
     registry?: RegistryLoadResult;
     /** When set, registry is not loaded again (one read per request). */
     sellerRegistration?: SellerProtectRegistration;
+    /** When set, registration is not derived again inside attachSafePayProtect (same verdict as check). */
+    listingRegistrationStatus?: SellerProtectRegistrationStatus;
     liveDeps?: Live402AmountUsdDeps;
   },
 ): Promise<SafePayPlanOutput & { protect: SafePayProtectBlock; next_action: SafePayNextAction }> {
@@ -735,19 +744,23 @@ export async function attachSafePayProtect(
 
   let registered: boolean;
   let bridgeUnavailable: boolean;
-  if (opts.sellerRegistration) {
-    const listingStatus = listingProtectRegistrationStatus(
-      opts.sellerRegistration,
-      url,
-      plan.pay_to ?? seller.verified_terms?.pay_to,
-    );
-    bridgeUnavailable = listingStatus === "unavailable";
-    registered = listingStatus === "registered";
-  } else {
-    const registry = opts.registry ?? (await loadProtectRegistry());
-    const origin = sellerOriginFromUrl(url, plan.canonical_url);
-    ({ registered, bridgeUnavailable } = registeredFromRegistry(registry, origin, plan.pay_to, plan.canonical_url));
-  }
+  const listingStatus: SellerProtectRegistrationStatus =
+    opts.listingRegistrationStatus ??
+    (opts.sellerRegistration
+      ? listingProtectRegistrationStatus(opts.sellerRegistration, {
+          inputUrl: url,
+          canonicalUrl: plan.canonical_url,
+          verifiedPayTo: seller.verified_terms?.pay_to,
+          endpointPayTo: plan.pay_to,
+        })
+      : resolveListingRegistration(opts.registry ?? (await loadProtectRegistry()), {
+          inputUrl: url,
+          canonicalUrl: plan.canonical_url,
+          verifiedPayTo: seller.verified_terms?.pay_to,
+          endpointPayTo: plan.pay_to,
+        }));
+  bridgeUnavailable = listingStatus === "unavailable";
+  registered = listingStatus === "registered";
 
   if (bridgeUnavailable) {
     // D20: P1-4 funnel treats an unreadable registry as unregistered and continues.

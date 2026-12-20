@@ -4,14 +4,13 @@ import { protectUnavailableBody } from "@/lib/protect/protect-unavailable";
 import { loadProtectRegistry } from "@/lib/protect/registry-snapshot";
 import {
   evaluateProtectPlan,
-  registeredFromRegistry,
   resolveProtectPlanAmount,
-  sellerOriginFromUrl,
   inspectPlanAmountUsd,
   type Live402AmountUsdDeps,
   type ProtectAmountResolution,
   type ProtectPlanEval,
 } from "@/lib/protect/safe-pay-plan-protect";
+import { resolveListingRegistration } from "@/lib/protect/seller-registration";
 
 export type ProtectEligibilityInput = {
   url: string;
@@ -75,8 +74,13 @@ export async function runSafePayProtectEligibility(
     });
   } else {
     const registry = await loadProtectRegistry();
-    const origin = sellerOriginFromUrl(input.url, base.canonical_url);
-    const { registered, bridgeUnavailable } = registeredFromRegistry(registry, origin, base.pay_to, base.canonical_url);
+    const listingStatus = resolveListingRegistration(registry, {
+      inputUrl: input.url,
+      canonicalUrl: base.canonical_url,
+      verifiedPayTo: base.pay_to,
+    });
+    const bridgeUnavailable = listingStatus === "unavailable";
+    const registered = listingStatus === "registered";
     if (bridgeUnavailable) {
       evalOut = evaluateProtectPlan({
         ...evalBase,

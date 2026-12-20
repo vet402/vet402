@@ -150,18 +150,15 @@ import { validateCapabilityTagsInput } from "@/lib/discovery/capability-tags";
 import { capabilityTagsPublicFields, listingMatchesCapabilityTags } from "@/lib/discovery/infer-capability-tags";
 import { funnelOnlySafePayPlanBody } from "@/lib/mcp/safe-pay-plan-next";
 import { buildFindProtectRankMeta, protectFindRankingFromMeta } from "@/lib/protect/find-ranking-meta";
-import {
-  hostOfListingUrl,
-  isListingProtectSupported,
-  isProtectSupportedHost,
-  loadProtectRegistryForSellers,
-} from "@/lib/protect/seller-origins";
+import { hostOfListingUrl, isProtectSupportedHost, loadProtectRegistryForSellers } from "@/lib/protect/seller-origins";
 import {
   loadSellerProtectRegistration,
   listingProtectRegistrationStatus,
   protectSupportedFromListingRegistration,
+  resolveFindListingRegistration,
   ProtectRegistryUnavailableError,
   type SellerProtectRegistration,
+  type SellerProtectRegistrationStatus,
 } from "@/lib/protect/seller-registration";
 import { amountUsdFromVerifiedAmount, nextActionV1FromProtectNext, nextAfterFind } from "@/lib/discovery/next-action";
 import { protectUnavailableBody } from "@/lib/protect/protect-unavailable";
@@ -316,7 +313,10 @@ async function protectSupportedForListing(
   }
   const loaded =
     sellerRegistration ?? (await loadSellerProtectRegistration(protectRegistryLoader(deps)));
-  const status = listingProtectRegistrationStatus(loaded, listingUrl, payTo);
+  const status = listingProtectRegistrationStatus(loaded, {
+    inputUrl: listingUrl,
+    endpointPayTo: payTo,
+  });
   return protectSupportedFromListingRegistration(status);
 }
 
@@ -806,11 +806,11 @@ export async function checkSeller(
     : null;
   const protectSupportedSeller = sellerRegistration
     ? protectSupportedFromListingRegistration(
-        listingProtectRegistrationStatus(
-          sellerRegistration,
-          resource.canonical_url,
-          decision.verified_terms?.pay_to,
-        ),
+        listingProtectRegistrationStatus(sellerRegistration, {
+          inputUrl: input.url,
+          canonicalUrl: resource.canonical_url,
+          verifiedPayTo: decision.verified_terms?.pay_to,
+        }),
       )
     : false;
   const facts = decision.facts as SellerFacts;
@@ -1040,7 +1040,11 @@ export function safePayPlanOf(url: string, seller: CheckSellerOutput): SafePayPl
 export async function buildSafePayPlan(
   url: string,
   seller: CheckSellerOutput,
-  opts?: { amount_usd?: number | null; sellerRegistration?: SellerProtectRegistration },
+  opts?: {
+    amount_usd?: number | null;
+    sellerRegistration?: SellerProtectRegistration;
+    listingRegistrationStatus?: SellerProtectRegistrationStatus;
+  },
 ): Promise<SafePayPlanOutput> {
   const base = safePayPlanOf(url, seller);
   if (!safePayPlanProtectEnabled()) return base;
@@ -1048,6 +1052,7 @@ export async function buildSafePayPlan(
   return attachSafePayProtect(url, base, seller, {
     amount_usd: opts?.amount_usd,
     sellerRegistration,
+    listingRegistrationStatus: opts?.listingRegistrationStatus,
   });
 }
 
@@ -1373,7 +1378,9 @@ export async function findSellers(
     listings = listings.filter((s) => listingMatchesCapabilityTags(s, tagCheck.tags));
   }
   if (input.protect_supported === true && registry) {
-    listings = listings.filter((s) => isListingProtectSupported(registry, s.url, s.payTo ?? null));
+    listings = listings.filter(
+      (s) => protectSupportedFromListingRegistration(resolveFindListingRegistration(registry, s)) === true,
+    );
   }
 
   const { protectFindRankingForListings } = await import("@/lib/protect/request-evidence");
@@ -1395,7 +1402,9 @@ export async function findSellers(
     untestedPool = untestedPool.filter((s) => listingMatchesCapabilityTags(s, tagCheck.tags));
   }
   if (input.protect_supported === true && registry) {
-    untestedPool = untestedPool.filter((s) => isListingProtectSupported(registry, s.url, s.payTo ?? null));
+    untestedPool = untestedPool.filter(
+      (s) => protectSupportedFromListingRegistration(resolveFindListingRegistration(registry, s)) === true,
+    );
   }
   const untested = untestedPool;
 
@@ -1886,9 +1895,18 @@ export function registerVet402Tools(server: McpServer, deps: McpDeps, state: Mcp
         }
         const amountCheck = validateSafePayPlanAmountUsd((args as { amount_usd?: unknown }).amount_usd);
         if (amountCheck !== "ok") return fail(amountCheck);
+        const listingRegistrationStatus =
+          sellerRegistration !== undefined
+            ? listingProtectRegistrationStatus(sellerRegistration, {
+                inputUrl: args.url,
+                canonicalUrl: seller.canonical_url,
+                verifiedPayTo: seller.verified_terms?.pay_to,
+              })
+            : undefined;
         const built = await buildSafePayPlan(args.url, seller, {
           amount_usd: (args as { amount_usd?: number | null }).amount_usd,
           sellerRegistration,
+          listingRegistrationStatus,
         });
         if (!trustLayerStructuredNextActionEnabled()) return ok(built);
         if (!("next_action" in built) || !("protect" in built)) {
