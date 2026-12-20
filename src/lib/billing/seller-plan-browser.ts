@@ -157,6 +157,7 @@ export function sellerPlanGrantStatusKnown(
   statusRes: { ok: boolean },
   status: SellerPlanGrantStatusBody,
 ): status is SellerPlanGrantStatusBody & { active: boolean } {
+  if (sellerPlanProofReissueRequired(statusRes, status)) return false;
   return statusRes.ok && typeof status.active === "boolean";
 }
 
@@ -365,7 +366,17 @@ export type SellerPlanGrantStatusBody = {
   host?: string;
   active?: boolean;
   amountAtomic?: string | null;
+  error?: string;
 };
+
+export const SELLER_PLAN_PROOF_REISSUE_REQUIRED = "seller_plan_proof_reissue_required";
+
+export function sellerPlanProofReissueRequired(
+  statusRes: { ok: boolean },
+  status: SellerPlanGrantStatusBody,
+): boolean {
+  return statusRes.ok && status.error === SELLER_PLAN_PROOF_REISSUE_REQUIRED;
+}
 
 export type SellerPlanBrowserPayResult =
   | { kind: "active"; periodEnd?: string; message: string }

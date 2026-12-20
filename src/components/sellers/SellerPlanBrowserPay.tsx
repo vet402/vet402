@@ -24,6 +24,7 @@ import {
   sellerPlanGrantAlreadyActiveMessage,
   sellerPlanGrantStatusHeaders,
   sellerPlanGrantStatusKnown,
+  sellerPlanProofReissueRequired,
   sellerPlanGrantStatusUrl,
   sellerPlanProofConfirmUrl,
   sellerPlanProofUrl,
@@ -50,6 +51,7 @@ export default function SellerPlanBrowserPay({ host }: Props) {
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
   const [statusUnknown, setStatusUnknown] = useState(false);
+  const [proofReissueRequired, setProofReissueRequired] = useState(false);
   const [signatureHeld, setSignatureHeld] = useState(false);
   const [heldPaymentHeader, setHeldPaymentHeader] = useState<string | null>(null);
   const payInFlight = useRef(false);
@@ -62,6 +64,7 @@ export default function SellerPlanBrowserPay({ host }: Props) {
     setQuotedAtomic(null);
     setMessage(null);
     setStatusUnknown(false);
+    setProofReissueRequired(false);
     setSignatureHeld(false);
     setHeldPaymentHeader(null);
     try {
@@ -86,6 +89,14 @@ export default function SellerPlanBrowserPay({ host }: Props) {
         });
         const json = (await res.json().catch(() => ({}))) as SellerPlanGrantStatusBody;
         if (cancelled || hostRef.current !== host) return;
+        if (sellerPlanProofReissueRequired(res, json)) {
+          setProofReissueRequired(true);
+          setStatusUnknown(false);
+          setMessage(
+            "This host was proven before vet402 stored proof tokens. Issue a new token, replace the file at well-known, and confirm again before paying.",
+          );
+          return;
+        }
         if (!sellerPlanGrantStatusKnown(res, json)) {
           if (storedProof) {
             setStatusUnknown(true);
@@ -239,12 +250,21 @@ export default function SellerPlanBrowserPay({ host }: Props) {
       });
       const status = (await statusRes.json().catch(() => ({}))) as SellerPlanGrantStatusBody;
       if (hostRef.current !== startedHost) return;
+      if (sellerPlanProofReissueRequired(statusRes, status)) {
+        setProofReissueRequired(true);
+        setStatusUnknown(false);
+        setMessage(
+          "This host was proven before vet402 stored proof tokens. Issue a new token, replace the file at well-known, and confirm again before paying.",
+        );
+        return;
+      }
       if (!sellerPlanGrantStatusKnown(statusRes, status)) {
         setStatusUnknown(true);
         setMessage(SELLER_PLAN_STATUS_UNKNOWN_MESSAGE);
         return;
       }
       setStatusUnknown(false);
+      setProofReissueRequired(false);
       if (status.active === true) {
         setPhase((p) => sellerPlanBrowserPhaseAfterHostAsync(startedHost, hostRef.current, p, "pay_settled"));
         setMessage(sellerPlanGrantAlreadyActiveMessage());
@@ -271,15 +291,24 @@ export default function SellerPlanBrowserPay({ host }: Props) {
       });
       const status = (await statusRes.json().catch(() => ({}))) as SellerPlanGrantStatusBody;
       if (hostRef.current !== startedHost) return;
+      if (sellerPlanProofReissueRequired(statusRes, status)) {
+        setProofReissueRequired(true);
+        setStatusUnknown(false);
+        setMessage(
+          "This host was proven before vet402 stored proof tokens. Issue a new token, replace the file at well-known, and confirm again before paying.",
+        );
+        return;
+      }
       if (!sellerPlanGrantStatusKnown(statusRes, status)) {
         setStatusUnknown(true);
         setMessage(SELLER_PLAN_STATUS_UNKNOWN_MESSAGE);
         return;
       }
       setStatusUnknown(false);
+      setProofReissueRequired(false);
       if (status.active === true) {
         setSignatureHeld(false);
-    setHeldPaymentHeader(null);
+        setHeldPaymentHeader(null);
         setPhase((p) => sellerPlanBrowserPhaseAfterHostAsync(startedHost, hostRef.current, p, "pay_settled"));
         setMessage(sellerPlanGrantAlreadyActiveMessage());
       }
@@ -294,7 +323,7 @@ export default function SellerPlanBrowserPay({ host }: Props) {
   }, [host, token]);
 
   const pay = useCallback(async () => {
-    if (!mayRequestPaymentSignature(phase) || !account || !quotedAtomic || busy || payInFlight.current || statusUnknown || signatureHeld) return;
+    if (!mayRequestPaymentSignature(phase) || !account || !quotedAtomic || busy || payInFlight.current || statusUnknown || signatureHeld || proofReissueRequired) return;
     const startedHost = host;
     const eth = browserEthProvider();
     if (!eth) {
@@ -345,7 +374,7 @@ export default function SellerPlanBrowserPay({ host }: Props) {
       payInFlight.current = false;
       setBusy(false);
     }
-  }, [account, busy, host, phase, quotedAtomic, signatureHeld, statusUnknown, token]);
+  }, [account, busy, host, phase, proofReissueRequired, quotedAtomic, signatureHeld, statusUnknown, token]);
 
   const resendPayment = useCallback(async () => {
     if (!heldPaymentHeader || busy || payInFlight.current) return;
@@ -456,6 +485,10 @@ export default function SellerPlanBrowserPay({ host }: Props) {
                 </button>
               ) : null}
             </>
+          ) : proofReissueRequired ? (
+            <p className="text-sm text-brand-deep">
+              Issue a new proof token in step 1, replace the file at <code>{wellKnown}</code>, then confirm in step 2 before vet402 asks for a payment signature.
+            </p>
           ) : mayRequestPaymentSignature(phase) ? (
             <>
               {priceLine ? (
@@ -463,7 +496,7 @@ export default function SellerPlanBrowserPay({ host }: Props) {
                   Price for 30 days on Base: <strong>{priceLine}</strong>
                 </p>
               ) : null}
-              <button type="button" className={buttonClass()} disabled={busy || !account || !quotedAtomic || statusUnknown || signatureHeld} onClick={() => void pay()}>
+              <button type="button" className={buttonClass()} disabled={busy || !account || !quotedAtomic || statusUnknown || signatureHeld || proofReissueRequired} onClick={() => void pay()}>
                 Sign payment on Base
               </button>
             </>

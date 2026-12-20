@@ -855,6 +855,9 @@ export async function handleSellerPlanGrantStatus(request: NextRequest, deps: Se
   try {
     const token = readSellerPlanProofToken(request);
     const holdsProof = Boolean(token && (await deps.store.proofMatches(read.host, sellerPlanTokenHash(token))));
+    if (token && !holdsProof && (await deps.store.proofBindingMissing(read.host))) {
+      return json({ host: read.host, error: "seller_plan_proof_reissue_required" }, 200, grantStatusCache);
+    }
     if (!holdsProof) {
       const loaded = await loadQuote(deps.store, read.host);
       if (!loaded.ok) {

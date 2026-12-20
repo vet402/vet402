@@ -9421,7 +9421,7 @@ paths:
         with `charged` false and no `PAYMENT-REQUIRED` header, before settle.
         Prove the host with `POST /api/v1/billing/seller-plan/proof` and
         `POST /api/v1/billing/seller-plan/proof/confirm` first.
-        Apply `scripts/sql/2026-12-20-seller-plan-proof-token-hash.sql` before deploy.
+        Grant status GET with `x-vet402-seller-plan-proof` may answer 503 with reason `seller_plan_proof_token_hash_not_ready` when the proof hash column is missing, or 200 with `seller_plan_proof_reissue_required` when the host was proven before that column existed.
         A proven host with no listing the plan's re-measure can buy returns
         404 `host_not_listed` with `charged` false and a `detail`, before the
         402 and before settle. A listing counts when it is active in the

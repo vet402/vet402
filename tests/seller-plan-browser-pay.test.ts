@@ -87,6 +87,7 @@ test("mayRequestPaymentSignature: unproven host never asks for a signature", () 
   assert.match(src, /Confirm the proof before/);
   const payStart = src.indexOf("const pay = useCallback");
   const payEnd = src.indexOf("}, [account, busy, host, phase, quotedAtomic, signatureHeld, statusUnknown, token]);");
+  assert.match(src, /heldPaymentHeader/);
   assert.ok(payStart > 0 && payEnd > payStart);
   const payBody = src.slice(payStart, payEnd);
   assert.match(payBody, /runSellerPlanBrowserPay/);
@@ -1660,6 +1661,52 @@ test("status GET 200 active false still asks for a quote", async () => {
   assert.equal(result.kind, "settled");
 });
 
+test("pp11: 503 unknown pay keeps header for resend without a second wallet sign", async () => {
+  const heldHeader = "same-payment-header-value";
+  let signCalls = 0;
+  let payPosts = 0;
+  const { runSellerPlanBrowserPay, runSellerPlanBrowserResendPayment } = await import("@/lib/billing/seller-plan-browser");
+  const first = await runSellerPlanBrowserPay({
+    host: HOST,
+    account: payer.address,
+    phase: "proven",
+    displayAtomic: SELLER_PLAN_TIER_99.amountAtomic,
+    proofToken: "ab".repeat(32),
+    eth: { request: async () => "0x" + "11".repeat(65) },
+    fetchImpl: async (_url, init) => {
+      if ((init?.method ?? "GET") === "GET") {
+        return Response.json({ host: HOST, active: false });
+      }
+      if (!init?.headers || !(init.headers instanceof Headers) || !init.headers.get("PAYMENT-SIGNATURE")) {
+        return Response.json(matchingQuote402(), { status: 402 });
+      }
+      payPosts += 1;
+      if (payPosts === 1) {
+        return Response.json({ charged: "unknown", error: "seller_plan_pending" }, { status: 503 });
+      }
+      return Response.json({ ok: true, charged: true, period_end: "2027-01-19T00:00:00.000Z" });
+    },
+    signPayment: async () => {
+      signCalls += 1;
+      return { header: heldHeader, amountAtomic: SELLER_PLAN_TIER_99.amountAtomic };
+    },
+  });
+  assert.equal(signCalls, 1);
+  assert.equal(first.kind, "hold");
+  if (first.kind === "hold") assert.equal(first.paymentHeader, heldHeader);
+  const second = await runSellerPlanBrowserResendPayment({ host: HOST, paymentHeader: heldHeader, fetchImpl: async (_url, init) => {
+    assert.ok(init?.headers instanceof Headers);
+    assert.equal(init.headers.get("PAYMENT-SIGNATURE"), heldHeader);
+    payPosts += 1;
+    return Response.json({ ok: true, charged: true, period_end: "2027-01-19T00:00:00.000Z" });
+  } });
+  assert.equal(signCalls, 1);
+  assert.equal(second.kind, "settled");
+  const src = readFileSync("src/components/sellers/SellerPlanBrowserPay.tsx", "utf8");
+  assert.match(src, /Resend same payment/);
+  assert.match(src, /runSellerPlanBrowserResendPayment/);
+});
+
 test("unknown grant status disables the sign button and shows the wait message", async () => {
   const { SELLER_PLAN_STATUS_UNKNOWN_MESSAGE } = await import("@/lib/billing/seller-plan-browser");
   assert.equal(SELLER_PLAN_STATUS_UNKNOWN_MESSAGE, STATUS_UNKNOWN_MESSAGE);
@@ -1791,8 +1838,35 @@ test("pp10 low: missing proofs.token_hash 503 does not name the migration file p
   assert.doesNotMatch(confirmText, /2026-12-20-seller-plan-proof-token-hash\.sql/);
 });
 
-test("docs say to apply the 2026-12-20 seller-plan token_hash SQL before deploy", () => {
-  const spec = readFileSync("docs/openapi.yaml", "utf8");
-  assert.match(spec, /2026-12-20-seller-plan-proof-token-hash\.sql/);
-  assert.match(spec, /before deploy/i);
+test("public buySellerPlan docs name proof readiness reason codes, not SQL paths", () => {
+  for (const file of ["docs/openapi.yaml", "data/listings/openapi.json"] as const) {
+    const spec = readFileSync(file, "utf8");
+    const start = spec.indexOf(file.endsWith(".json") ? '"operationId": "buySellerPlan"' : "operationId: buySellerPlan");
+    assert.ok(start >= 0, file);
+    const slice = spec.slice(start, start + 6000);
+    assert.match(slice, /seller_plan_proof_token_hash_not_ready/);
+    assert.match(slice, /seller_plan_proof_reissue_required/);
+    assert.doesNotMatch(slice, /2026-12-20-seller-plan-proof-token-hash\.sql/);
+  }
+});
+
+test("pp11: legacy proven host without token_hash returns reissue guidance", async () => {
+  const deps = payDeps();
+  const store = deps.store as ReturnType<typeof createMemorySellerPlanStore>;
+  store.proveWithoutTokenHash(HOST);
+  const token = "ab".repeat(32);
+  const { handleSellerPlanGrantStatus } = await import("@/lib/billing/seller-plan-core");
+  const res = await handleSellerPlanGrantStatus(
+    new NextRequest(`https://vet402.com${SELLER_PLAN_PATH}?host=${encodeURIComponent(HOST)}`, {
+      method: "GET",
+      headers: { "x-vet402-seller-plan-proof": token },
+    }),
+    deps,
+  );
+  const body = await res.json();
+  assert.equal(res.status, 200);
+  assert.equal(body.error, "seller_plan_proof_reissue_required");
+  const paySrc = readFileSync("src/components/sellers/SellerPlanBrowserPay.tsx", "utf8");
+  assert.match(paySrc, /proofReissueRequired/);
+  assert.match(paySrc, /Issue a new proof token in step 1/);
 });
