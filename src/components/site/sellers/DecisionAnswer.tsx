@@ -156,15 +156,50 @@ function safe(v: string, n = 40): string {
 const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
 
 /**
+ * l0_fail のあとに足す、記録された fail_reason ごとの事実の 1 文（2026-12-20）。
+ * 402 が返らなかった群は "no valid 402 payment request" を書き、402 が返った群はその中身の食い違いを書く。
+ * 頁は reason-codes.ts 以外の判定組み立てを読まないので、この表はここに置く。
+ */
+export const L0_FAIL_FACT: Readonly<Record<string, string>> = {
+  no_402: "The latest unpaid request got no valid 402 payment request.",
+  dns: "The host name did not resolve, so the probe got no valid 402 payment request.",
+  timeout: "The probe timed out before a response, so it got no valid 402 payment request.",
+  network: "The connection failed before a response, so the probe got no valid 402 payment request.",
+  redirect_limit: "The listed URL redirected more times than vet402 follows, so the probe got no valid 402 payment request.",
+  tls: "The TLS handshake failed, so the probe got no valid 402 payment request.",
+  unsafe_target: "vet402 sent no request to a non-public address, so the probe got no valid 402 payment request.",
+  rate_limited: "The endpoint answered 429, so the probe got no valid 402 payment request.",
+  path_template: "The listed URL still has an unfilled path parameter, so vet402 sent no request and got no valid 402 payment request.",
+  request_shape: "The endpoint answered 400 or 422 before asking for payment, so the probe got no valid 402 payment request.",
+  method_undeclared: "The listing had no declared HTTP method and was not probed, so the probe got no valid 402 payment request.",
+  accepts_invalid: "The 402 had no payable accept with an amount, a payTo and an asset.",
+  price_mismatch: "The 402 price differs from the listing.",
+  metadata_mismatch: "The 402 payTo or network differs from the listing.",
+  no_mpp_challenge: "The 402 carried no Payment challenge an MPP client can pay.",
+  body_over_cap: "The 402 body was larger than vet402 reads, so the envelope was not read in full.",
+  stale_declaration: "The 402 payTo or network differs from a stale catalog declaration.",
+};
+
+const L0_FAIL_UNRECORDED = "The probe records do not name the cause.";
+
+function l0FailFactOf(reason: string | null): string {
+  if (!reason) return L0_FAIL_UNRECORDED;
+  const code = safe(reason);
+  if (!code) return L0_FAIL_UNRECORDED;
+  return L0_FAIL_FACT[code] ?? `The latest probe recorded the reason code ${code}.`;
+}
+
+/**
  * 答えを決めたコードごとの説明（2026-09-29 監査 7 周目: 文は理由コードの表 reason-codes.ts の meaning そのもの。頁に規則の
  * 写しを書かない）。頁が足すのは応答の数と時刻（l1_basis・facts）だけ。表で effect が none の語と知らない語は null（書かない）。
+ * 2026-12-20: l0_fail は meaning のあとへ fail_reason ごとの事実の 1 文を足す。
  */
 export function codeExplanation(code: string, a: Pick<Answer, "reasonCodes" | "basis" | "l2MissingKeys" | "l0FailReason">): string | null {
   const doc = reasonCodeDocOf(code);
   if (!doc || doc.effect === "none") return null;
+  if (code === "l0_fail") return `${doc.meaning} ${l0FailFactOf(a.l0FailReason)}`;
   const b = a.basis;
   const detail: string[] = [];
-  if (code === "l0_fail" && a.l0FailReason && safe(a.l0FailReason)) detail.push(`reason ${safe(a.l0FailReason)}`);
   if (code === "l0_unverified") {
     const cause = a.reasonCodes.find((c) => isL0Cause(c))?.slice("l0_unverified_".length);
     if (cause) detail.push(`cause ${safe(cause)}`);
