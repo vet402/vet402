@@ -1,10 +1,16 @@
 // env -u DATABASE_URL ./node_modules/.bin/tsx --test --test-concurrency=2 tests/trust-layer-p1-4-check-amount-throw.test.ts
+import { generateKeyPairSync, sign as edSign } from "node:crypto";
 import { test, afterEach } from "node:test";
 import assert from "node:assert/strict";
 import { buildDecision, type DecisionResult, type DecisionSubject } from "@/lib/decision/decide";
 import type { SellerFacts } from "@/lib/decision/types";
 import { checkSeller } from "@/lib/mcp/tools";
 import type { CheckSellerDeps } from "@/lib/mcp/check-seller-deps";
+import { jcsSerialize } from "@/lib/signing/jcs";
+import {
+  REGISTRY_SNAPSHOT_TYPE,
+  resetProtectRegistryCacheForTests,
+} from "@/lib/protect/registry-snapshot";
 import { PROTECT_P14_DECISION_TABLE } from "./fixtures/protect-p1-4-decision-table";
 
 const saved: Record<string, string | undefined> = {};
@@ -15,6 +21,7 @@ afterEach(() => {
     else process.env[k] = v;
   }
   for (const k of Object.keys(saved)) delete saved[k];
+  resetProtectRegistryCacheForTests();
 });
 
 function setEnv(key: string, value: string | undefined) {
@@ -27,6 +34,23 @@ function flagsBothOn() {
   setEnv("VET402_PROTECT_PAY_FUNNEL_ENABLED", "true");
   setEnv("SAFE_PAY_PLAN_PROTECT_ENABLED", "true");
   setEnv("PROTECT_RANKING_BLEND_ENABLED", undefined);
+  installRegistry(["api.example.org"]);
+}
+
+function installRegistry(origins: string[]) {
+  const { privateKey, publicKey } = generateKeyPairSync("ed25519");
+  const asOf = Math.floor(Date.now() / 1000);
+  const body = {
+    type: REGISTRY_SNAPSHOT_TYPE,
+    asOf,
+    items: origins.map((origin) => ({ origin, deliveryKey: PAY_TO, declarations: [] })),
+  };
+  const sig = edSign(null, Buffer.from(jcsSerialize(body), "utf8"), privateKey).toString("hex");
+  const snap = { ...body, signature: `0x${sig}` };
+  const der = publicKey.export({ format: "der", type: "spki" }) as Buffer;
+  setEnv("PROTECT_REGISTRY_SNAPSHOT_PUBLIC_KEY", `0x${der.subarray(der.length - 32).toString("hex")}`);
+  setEnv("PROTECT_REGISTRY_SNAPSHOT_JSON", JSON.stringify(snap));
+  resetProtectRegistryCacheForTests();
 }
 
 const PAY_TO = "0x1111111111111111111111111111111111111111";

@@ -114,7 +114,7 @@ function decisionOf(recommendation: "ALLOW" | "WARN", amountAtomic: string | nul
       purchase_id: "eip155:8453:0x01",
       pay_to: PAY_TO,
       asset: "USDC",
-      amount: amountAtomic ?? "0",
+      amount: amountAtomic ?? "",
       decimals: 6,
       network: "eip155:8453",
       scheme: "exact",
