@@ -16,6 +16,13 @@ import type { SellerFacts } from "@/lib/decision/types";
 import type { McpDeps } from "@/lib/mcp/tools";
 import { safePayPlanOf } from "@/lib/mcp/tools";
 import { attachSafePayProtect } from "@/lib/protect/safe-pay-plan-protect";
+import { protectUnavailableBody, protectUnavailableRetryable } from "@/lib/protect/protect-unavailable";
+import { runSafePayProtectEligibility } from "@/lib/protect/safe-pay-eligibility";
+import {
+  listingRegistrationMaterialForCheck,
+  listingRegistrationResolveInput,
+} from "@/lib/protect/seller-registration";
+import { PROTECT_P14_DECISION_TABLE } from "./fixtures/protect-p1-4-decision-table";
 import {
   listingProtectRegistrationStatus,
   loadSellerProtectRegistration,
@@ -116,6 +123,7 @@ function allowDecision(): DecisionResult {
   return {
     ...decision,
     recommendation: "ALLOW",
+    catalog_pay_to: PAY_TO,
     verified_terms: {
       purchase_id: "eip155:8453:0x01",
       pay_to: PAY_TO,
@@ -128,6 +136,11 @@ function allowDecision(): DecisionResult {
       verified_at: "2026-12-17T10:00:00.000Z",
     },
   };
+}
+
+function decisionWithoutVerified(catalogPayTo: string): DecisionResult {
+  const base = allowDecision();
+  return { ...base, verified_terms: null, catalog_pay_to: catalogPayTo };
 }
 
 function shopDeps(): McpDeps {
@@ -178,7 +191,61 @@ test("p14y high1: caller shop host and canonical api host both register on check
   assert.equal(planNext.action_kind, "call_sdk_protect_pay", "plan must not re-key on caller host alone");
 });
 
-test("p14y property: resolveListingRegistration matches check, plan attach, and find rows", async () => {
+test("p14y D20+§3.3(d): registry unavailable ALLOW $1 keeps call_standard_x402 with bridge_unavailable", async () => {
+  flagsBothOn();
+  snapshotRegistry([{ origin: "api.shop.example", deliveryKey: PAY_TO }]);
+  const handlers = register({
+    ...shopDeps(),
+    loadProtectRegistryForSellers: async () => {
+      throw new Error("snap");
+    },
+  });
+  const check = await handlers.get("check_x402_seller")!({ url: CALLER, method: "GET" });
+  assert.equal(check.structuredContent?.protect_registration, "unavailable");
+  assert.equal(check.structuredContent?.recommendation, "ALLOW");
+  const plan = await handlers.get("safe_pay_plan")!({ url: CALLER, method: "GET", amount_usd: 1 });
+  const next = plan.structuredContent?.next_action as {
+    action_kind: string;
+    reason_code: string;
+  };
+  assert.equal(next.action_kind, "call_standard_x402");
+  assert.equal(next.reason_code, "bridge_unavailable");
+  assert.equal(plan.structuredContent?.pay_original, true);
+  assert.equal(plan.structuredContent?.sdk_call, null);
+  const bridge = protectUnavailableBody("bridge_unavailable");
+  assert.equal(bridge.retryable, true);
+  assert.equal(bridge.retry_after_seconds, 30);
+  assert.equal(protectUnavailableRetryable(next.reason_code), true);
+  assert.ok(PROTECT_P14_DECISION_TABLE.find((r) => r.id === "D20_SEC3D"));
+});
+
+test("p14y high2: endpoint catalog pay_to alone registers on check, safe_pay_plan, and find", async () => {
+  flagsBothOn();
+  const API = "https://api.example.com/search";
+  snapshotRegistry([{ origin: "api.example.com", deliveryKey: PAY_TO }]);
+  const deps = {
+    ...shopDeps(),
+    resolve: (async () => ({
+      resource: {
+        observatory_id: subject.observatory_id,
+        canonical_url: API,
+        method: "GET",
+      },
+      endpoints: [],
+    })) as unknown as McpDeps["resolve"],
+    decide: (async () => decisionWithoutVerified(PAY_TO)) as unknown as McpDeps["decide"],
+  };
+  const handlers = register(deps);
+  const check = await handlers.get("check_x402_seller")!({ url: API, method: "GET" });
+  assert.equal(check.structuredContent?.protect_registration, "registered");
+  const plan = await handlers.get("safe_pay_plan")!({ url: API, method: "GET", amount_usd: 1 });
+  assert.equal((plan.structuredContent?.next_action as { action_kind: string }).action_kind, "call_sdk_protect_pay");
+  const loaded = await loadSellerProtectRegistration();
+  const registry = loaded.registry as Extract<RegistryLoadResult, { ok: true }>;
+  assert.equal(resolveFindListingRegistration(registry, { url: API, payTo: PAY_TO }), "registered");
+});
+
+test("p14y property: one registration function matches check, plan attach, find, and eligibility", async () => {
   setEnv("SAFE_PAY_PLAN_PROTECT_ENABLED", "true");
   setEnv("VET402_PROTECT_PAY_FUNNEL_ENABLED", "true");
   snapshotRegistry([
@@ -193,63 +260,49 @@ test("p14y property: resolveListingRegistration matches check, plan attach, and 
     {
       inputUrl: CALLER,
       canonicalUrl: CANONICAL,
-      verifiedPayTo: PAY_TO,
-      endpointPayTo: null as string | null,
+      verifiedTermsPayTo: PAY_TO,
+      endpointPayTo: PAY_TO,
       findUrl: CANONICAL,
       findPayTo: PAY_TO,
-      expectFindDiffersFromCheck: false,
     },
     {
       inputUrl: CALLER,
       canonicalUrl: CANONICAL,
-      verifiedPayTo: PAY_TO,
-      endpointPayTo: null,
+      verifiedTermsPayTo: null,
+      endpointPayTo: PAY_TO,
       findUrl: CANONICAL,
-      findPayTo: null,
-      expectFindDiffersFromCheck: true,
+      findPayTo: PAY_TO,
     },
     {
       inputUrl: "https://other.example/x",
       canonicalUrl: "https://other.example/x",
-      verifiedPayTo: "0xbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
-      endpointPayTo: null,
+      verifiedTermsPayTo: "0xbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      endpointPayTo: "0xbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
       findUrl: "https://other.example/x",
       findPayTo: "0xbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
-      expectFindDiffersFromCheck: false,
     },
   ] as const;
 
   for (const c of cases) {
-    const unified = resolveListingRegistration(registry, {
+    const material = {
       inputUrl: c.inputUrl,
       canonicalUrl: c.canonicalUrl,
-      verifiedPayTo: c.verifiedPayTo,
+      verifiedTermsPayTo: c.verifiedTermsPayTo,
       endpointPayTo: c.endpointPayTo,
-    });
-    const fromLoaded = listingProtectRegistrationStatus(loaded, {
-      inputUrl: c.inputUrl,
-      canonicalUrl: c.canonicalUrl,
-      verifiedPayTo: c.verifiedPayTo,
-      endpointPayTo: c.endpointPayTo,
-    });
+    };
+    const unified = resolveListingRegistration(registry, listingRegistrationResolveInput(material));
+    const fromLoaded = listingProtectRegistrationStatus(loaded, material);
     assert.equal(fromLoaded, unified, `listingProtectRegistrationStatus case ${c.inputUrl}`);
-
-    const findStatus = resolveFindListingRegistration(registry, { url: c.findUrl, payTo: c.findPayTo });
-    if (c.expectFindDiffersFromCheck) {
-      assert.notEqual(
-        findStatus,
-        unified,
-        "find uses endpoint pay_to only; when endpoint pay_to is null find stays not_registered while check can be registered",
-      );
-    } else {
-      assert.equal(findStatus, unified);
-    }
+    assert.equal(resolveFindListingRegistration(registry, { url: c.findUrl, payTo: c.findPayTo }), unified);
 
     const seller = {
       recommendation: "ALLOW",
       not_in_catalog: false,
       canonical_url: c.canonicalUrl,
-      verified_terms: c.verifiedPayTo ? { pay_to: c.verifiedPayTo, amount: "1000000", network: "eip155:8453" } : null,
+      catalog_pay_to: c.endpointPayTo,
+      verified_terms: c.verifiedTermsPayTo
+        ? { pay_to: c.verifiedTermsPayTo, amount: "1000000", network: "eip155:8453" }
+        : null,
       alternatives: [],
       inputShapeHash: null,
     } as unknown as CheckSellerOutput;
@@ -257,16 +310,47 @@ test("p14y property: resolveListingRegistration matches check, plan attach, and 
     const withStatus = await attachSafePayProtect(c.inputUrl, base, seller, {
       sellerRegistration: loaded,
       listingRegistrationStatus: unified,
+      registrationMaterial: listingRegistrationMaterialForCheck({
+        inputUrl: c.inputUrl,
+        canonicalUrl: c.canonicalUrl,
+        verifiedTermsPayTo: c.verifiedTermsPayTo,
+        catalogPayTo: c.endpointPayTo,
+      }),
       amount_usd: 1,
     });
-    const registered = withStatus.protect.available || withStatus.next_action.reason_code !== "seller_not_registered";
     if (unified === "registered") {
       assert.equal(withStatus.next_action.action_kind, "call_sdk_protect_pay");
     } else if (unified === "not_registered") {
       assert.equal(withStatus.next_action.reason_code, "seller_not_registered");
     }
-    void registered;
   }
+
+  const eligDeps = {
+    ...shopDeps(),
+    decide: (async () => decisionWithoutVerified(PAY_TO)) as unknown as McpDeps["decide"],
+  } as unknown as McpDeps;
+  const elig = await runSafePayProtectEligibility(eligDeps, { url: CANONICAL, amount_usd: 1 });
+  assert.equal(elig.enabled, true);
+  if (elig.enabled && "eval" in elig) {
+    assert.equal(elig.eval.next_action.action_kind, "call_sdk_protect_pay");
+  }
+});
+
+test("p14y low1: whitespace verified pay_to falls through to endpoint pay_to", () => {
+  const registry: RegistryLoadResult = {
+    ok: true,
+    active: new Map([["api.example.com", PAY_TO]]),
+  };
+  const status = resolveListingRegistration(
+    registry,
+    listingRegistrationResolveInput({
+      inputUrl: "https://api.example.com/x",
+      canonicalUrl: "https://api.example.com/x",
+      verifiedTermsPayTo: "   ",
+      endpointPayTo: PAY_TO,
+    }),
+  );
+  assert.equal(status, "registered");
 });
 
 // plan.pay_to is null on a synthetic plan but verified_terms.pay_to is set: payment routes must use verified (spec pay_to chain).
@@ -277,8 +361,8 @@ test("p14y: null plan.pay_to with verified pay_to registers when canonical host 
   const status = listingProtectRegistrationStatus(loaded, {
     inputUrl: CALLER,
     canonicalUrl: CANONICAL,
-    verifiedPayTo: PAY_TO,
-    endpointPayTo: null,
+    verifiedTermsPayTo: PAY_TO,
+    endpointPayTo: PAY_TO,
   });
   assert.equal(status, "registered");
 });

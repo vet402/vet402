@@ -247,6 +247,19 @@ export const PROTECT_P14_DECISION_TABLE: readonly ProtectP14DecisionRow[] = [
     agent_card: "N/A",
     rationale: "p14_grok_next 中3",
   },
+  {
+    id: "D20_SEC3D",
+    input_summary:
+      "D20+§3.3(d): registry unavailable・ALLOW・金額既知。`protect_registration` unavailable",
+    find_ranking: "N/A",
+    find_filter: "N/A",
+    find_response: "N/A",
+    next_action:
+      "safe_pay_plan は中止しない。`call_standard_x402`・pay_original true・reason_code bridge_unavailable・retryable・30s。seller_not_registered にしない",
+    alt_mcp_args: "N/A",
+    agent_card: "N/A",
+    rationale: "p14_r_y high1 D20+§3.3(d)",
+  },
 ];
 
 export const PROTECT_P14_INVARIANT_TABLE: readonly ProtectP14InvariantRow[] = [

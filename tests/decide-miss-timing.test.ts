@@ -312,6 +312,7 @@ function seededDecision(): DecisionResult {
     l1_basis: null,
     l1_result_unseen: null,
     verified_terms: null,
+    catalog_pay_to: null,
     verified_pay_to_by_network: [],
     pay_to_flags: [],
     evidence: [],
