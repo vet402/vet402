@@ -56,9 +56,9 @@ export default function SellerPlanBrowserPay({ host }: Props) {
   const [heldPaymentHeader, setHeldPaymentHeader] = useState<string | null>(null);
   const payInFlight = useRef(false);
   const hostRef = useRef(host);
-  hostRef.current = host;
-
-  useEffect(() => {
+  const [trackedHost, setTrackedHost] = useState(host);
+  if (trackedHost !== host) {
+    setTrackedHost(host);
     setPhase("idle");
     setToken(null);
     setQuotedAtomic(null);
@@ -67,6 +67,13 @@ export default function SellerPlanBrowserPay({ host }: Props) {
     setProofReissueRequired(false);
     setSignatureHeld(false);
     setHeldPaymentHeader(null);
+  }
+
+  useEffect(() => {
+    hostRef.current = host;
+  }, [host]);
+
+  useEffect(() => {
     try {
       sellerPlanBrowserForgetStoredSignature(host, sessionStorage);
     } catch {
