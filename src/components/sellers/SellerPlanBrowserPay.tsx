@@ -10,6 +10,7 @@ import {
   mayRequestPaymentSignature,
   priceLabelFromAtomic,
   runSellerPlanBrowserPay,
+  runSellerPlanBrowserResendPayment,
   SELLER_PLAN_STATUS_UNKNOWN_MESSAGE,
   sellerPlanBrowserForgetStoredSignature,
   sellerPlanBrowserMayConfirmProof,
@@ -50,6 +51,7 @@ export default function SellerPlanBrowserPay({ host }: Props) {
   const [message, setMessage] = useState<string | null>(null);
   const [statusUnknown, setStatusUnknown] = useState(false);
   const [signatureHeld, setSignatureHeld] = useState(false);
+  const [heldPaymentHeader, setHeldPaymentHeader] = useState<string | null>(null);
   const payInFlight = useRef(false);
   const hostRef = useRef(host);
   hostRef.current = host;
@@ -61,6 +63,7 @@ export default function SellerPlanBrowserPay({ host }: Props) {
     setMessage(null);
     setStatusUnknown(false);
     setSignatureHeld(false);
+    setHeldPaymentHeader(null);
     try {
       sellerPlanBrowserForgetStoredSignature(host, sessionStorage);
     } catch {
@@ -276,6 +279,7 @@ export default function SellerPlanBrowserPay({ host }: Props) {
       setStatusUnknown(false);
       if (status.active === true) {
         setSignatureHeld(false);
+    setHeldPaymentHeader(null);
         setPhase((p) => sellerPlanBrowserPhaseAfterHostAsync(startedHost, hostRef.current, p, "pay_settled"));
         setMessage(sellerPlanGrantAlreadyActiveMessage());
       }
@@ -323,6 +327,7 @@ export default function SellerPlanBrowserPay({ host }: Props) {
       }
       if (sellerPlanBrowserPayHoldsSignature(result)) {
         setSignatureHeld(true);
+        setHeldPaymentHeader(result.paymentHeader);
         setMessage(result.message);
         return;
       }
@@ -341,6 +346,47 @@ export default function SellerPlanBrowserPay({ host }: Props) {
       setBusy(false);
     }
   }, [account, busy, host, phase, quotedAtomic, signatureHeld, statusUnknown, token]);
+
+  const resendPayment = useCallback(async () => {
+    if (!heldPaymentHeader || busy || payInFlight.current) return;
+    const startedHost = host;
+    payInFlight.current = true;
+    setBusy(true);
+    setMessage(null);
+    try {
+      const result = await runSellerPlanBrowserResendPayment({
+        host: startedHost,
+        paymentHeader: heldPaymentHeader,
+      });
+      if (hostRef.current !== startedHost) return;
+      if (result.kind === "active") {
+        setSignatureHeld(false);
+        setHeldPaymentHeader(null);
+        setPhase((p) => sellerPlanBrowserPhaseAfterHostAsync(startedHost, hostRef.current, p, "pay_settled"));
+        setMessage(result.message);
+        return;
+      }
+      if (sellerPlanBrowserPayHoldsSignature(result)) {
+        setHeldPaymentHeader(result.paymentHeader);
+        setMessage(result.message);
+        return;
+      }
+      if (result.kind === "error") {
+        setMessage(result.message);
+        return;
+      }
+      funnelEvent("paid", startedHost);
+      setSignatureHeld(false);
+      setHeldPaymentHeader(null);
+      setPhase((p) => sellerPlanBrowserPhaseAfterHostAsync(startedHost, hostRef.current, p, "pay_settled"));
+      setMessage(sellerPlanBrowserPayResultMessage(result.body));
+    } catch {
+      if (hostRef.current === startedHost) setMessage("Payment resend failed.");
+    } finally {
+      payInFlight.current = false;
+      setBusy(false);
+    }
+  }, [busy, heldPaymentHeader, host]);
 
   const wellKnown = sellerPlanWellKnownDisplay(host);
   const priceLine = quotedAtomic ? priceLabelFromAtomic(quotedAtomic) : null;
@@ -404,6 +450,11 @@ export default function SellerPlanBrowserPay({ host }: Props) {
               <button type="button" className={buttonClass()} disabled={busy} onClick={() => void checkStatus()}>
                 Check status
               </button>
+              {heldPaymentHeader ? (
+                <button type="button" className={`${buttonClass()} mt-2`} disabled={busy} onClick={() => void resendPayment()}>
+                  Resend same payment
+                </button>
+              ) : null}
             </>
           ) : mayRequestPaymentSignature(phase) ? (
             <>

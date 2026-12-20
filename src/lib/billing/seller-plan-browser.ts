@@ -370,7 +370,7 @@ export type SellerPlanGrantStatusBody = {
 export type SellerPlanBrowserPayResult =
   | { kind: "active"; periodEnd?: string; message: string }
   | { kind: "settled"; body: { ok?: boolean; charged?: boolean | "unknown"; error?: string; period_end?: string } }
-  | { kind: "hold"; charged: boolean | "unknown"; error?: string; message: string }
+  | { kind: "hold"; charged: boolean | "unknown"; error?: string; message: string; paymentHeader: string }
   | { kind: "error"; message: string };
 
 /** Payment POST may already have charged. The page must not ask for another signature. */
@@ -393,6 +393,54 @@ type SignPayment = (
   paymentRequiredBody: SellerPlan402Body & { x402Version?: number; resource?: unknown },
   nowSec?: number,
 ) => Promise<{ header: string; amountAtomic: string }>;
+
+type SellerPlanPayJson = {
+  error?: string;
+  charged?: boolean | "unknown";
+  ok?: boolean;
+  period_end?: string;
+};
+
+function sellerPlanBrowserPayFromPost(payRes: Response, payBody: SellerPlanPayJson, paymentHeader: string): SellerPlanBrowserPayResult {
+  if (payRes.ok && payBody.error === "seller_plan_already_paid" && typeof payBody.period_end === "string") {
+    return {
+      kind: "active",
+      periodEnd: payBody.period_end,
+      message: sellerPlanGrantActiveMessage(payBody.period_end),
+    };
+  }
+  if (!payRes.ok) {
+    if (sellerPlanPayResponseMayHaveCharged(payBody)) {
+      return {
+        kind: "hold",
+        charged: payBody.charged === true || payBody.charged === "unknown" ? payBody.charged : true,
+        error: payBody.error,
+        message: sellerPlanBrowserPayResultMessage(payBody),
+        paymentHeader,
+      };
+    }
+    return { kind: "error", message: payBody.error ?? "payment_failed" };
+  }
+  if (!sellerPlanBrowserPaymentSettled(payBody)) {
+    return { kind: "error", message: payBody.error ?? "payment_not_settled" };
+  }
+  return { kind: "settled", body: payBody };
+}
+
+/** Resend the same PAYMENT-SIGNATURE after an inconclusive pay POST (no new wallet signature). */
+export async function runSellerPlanBrowserResendPayment(input: {
+  host: string;
+  paymentHeader: string;
+  fetchImpl?: typeof fetch;
+}): Promise<SellerPlanBrowserPayResult> {
+  const fetchImpl = input.fetchImpl ?? fetch;
+  const payRes = await fetchImpl(sellerPlanPayPostUrl(input.host), {
+    method: "POST",
+    headers: sellerPlanBrowserPayRequestHeaders({ "PAYMENT-SIGNATURE": input.paymentHeader }),
+  });
+  const payBody = (await payRes.json().catch(() => ({}))) as SellerPlanPayJson;
+  return sellerPlanBrowserPayFromPost(payRes, payBody, input.paymentHeader);
+}
 
 /** Ask the server before any wallet signature. A live grant never calls signPayment. */
 export async function runSellerPlanBrowserPay(input: {
@@ -455,32 +503,6 @@ export async function runSellerPlanBrowserPay(input: {
     method: "POST",
     headers: sellerPlanBrowserPayRequestHeaders({ "PAYMENT-SIGNATURE": header }),
   });
-  const payBody = (await payRes.json().catch(() => ({}))) as {
-    error?: string;
-    charged?: boolean | "unknown";
-    ok?: boolean;
-    period_end?: string;
-  };
-  if (payRes.ok && payBody.error === "seller_plan_already_paid" && typeof payBody.period_end === "string") {
-    return {
-      kind: "active",
-      periodEnd: payBody.period_end,
-      message: sellerPlanGrantActiveMessage(payBody.period_end),
-    };
-  }
-  if (!payRes.ok) {
-    if (sellerPlanPayResponseMayHaveCharged(payBody)) {
-      return {
-        kind: "hold",
-        charged: payBody.charged === true || payBody.charged === "unknown" ? payBody.charged : true,
-        error: payBody.error,
-        message: sellerPlanBrowserPayResultMessage(payBody),
-      };
-    }
-    return { kind: "error", message: payBody.error ?? "payment_failed" };
-  }
-  if (!sellerPlanBrowserPaymentSettled(payBody)) {
-    return { kind: "error", message: payBody.error ?? "payment_not_settled" };
-  }
-  return { kind: "settled", body: payBody };
+  const payBody = (await payRes.json().catch(() => ({}))) as SellerPlanPayJson;
+  return sellerPlanBrowserPayFromPost(payRes, payBody, header);
 }
