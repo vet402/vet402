@@ -2,7 +2,9 @@
  * x402 v2 PAYMENT-SIGNATURE shape: seller challenge extensions and paid-answer patterns
  * that mean vet402 sent the wrong payment envelope (not a seller refusal).
  */
+import net from "node:net";
 import { challengeDocumentOf } from "./arc-gateway";
+import { isPublicUnicastIp } from "@/lib/net/public-address";
 
 function asRecord(v: unknown): Record<string, unknown> | null {
   return typeof v === "object" && v !== null && !Array.isArray(v) ? (v as Record<string, unknown>) : null;
@@ -366,12 +368,27 @@ export function declaredPaymentResourceUrl(
   }
   try {
     const parsed = new URL(url);
-    if (parsed.protocol !== "http:" && parsed.protocol !== "https:") return null;
+    if (parsed.protocol !== "https:") return null;
     if (urlHasUserinfo(parsed)) return null;
+    if (!isUsableHttpsDeclarationHost(parsed.hostname)) return null;
     return url;
   } catch {
     return null;
   }
+}
+
+function declarationHostnameForIpCheck(hostname: string): string {
+  const h = hostname.toLowerCase();
+  if (h.startsWith("[") && h.endsWith("]")) return h.slice(1, -1);
+  return h;
+}
+
+function isUsableHttpsDeclarationHost(hostname: string): boolean {
+  const bare = declarationHostnameForIpCheck(hostname);
+  if (bare === "localhost" || bare.endsWith(".localhost")) return false;
+  const ipKind = net.isIP(bare);
+  if (ipKind === 4 || ipKind === 6) return isPublicUnicastIp(bare);
+  return true;
 }
 
 function resolveSentResourceUrl(
