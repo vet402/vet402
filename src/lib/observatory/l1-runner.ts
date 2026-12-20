@@ -201,6 +201,7 @@ import {
   assertPaymentIdentifierBuildable,
   evmV2PaymentSignatureResource,
   paymentIdentifierFromChallenge,
+  paymentIdentifierIdConstraintsOnChallenge,
   paymentIdentifierRequiredOnChallenge,
   paymentShapeMetaForEvmSignedHeader,
 } from "./payment-signature-shape";
@@ -5624,19 +5625,22 @@ async function purchaseOne(input: {
   let evmPaymentNonce: string | null = null;
   if (evmPaymentPath && evmNeedsPaymentIdentifier) {
     evmPaymentNonce = `0x${randomBytes(32).toString("hex")}`;
-    try {
-      assertPaymentIdentifierBuildable(evmPaymentNonce.replace(/^0x/i, ""), challengeForPaymentHeader);
-    } catch (error) {
-      await releaseUnsignedReservation(db, reservation.rowId, {
-        status: "request_error",
-        rawResponseMeta: tagMeta({
-          phase: "pre_sign",
-          reason: "payment_identifier_unbuildable",
-          error: redactForLog(error),
-        }),
-      });
-      invalidateDecisionCache(candidate.id);
-      return { kind: "skipped", settled: false, spent: 0n, skipReason: "payment_identifier_unbuildable" };
+    const evmIdentifierConstraints = paymentIdentifierIdConstraintsOnChallenge(challengeForPaymentHeader);
+    if (evmIdentifierConstraints.pattern !== null) {
+      try {
+        assertPaymentIdentifierBuildable(evmPaymentNonce.replace(/^0x/i, ""), challengeForPaymentHeader);
+      } catch (error) {
+        await releaseUnsignedReservation(db, reservation.rowId, {
+          status: "request_error",
+          rawResponseMeta: tagMeta({
+            phase: "pre_sign",
+            reason: "payment_identifier_unbuildable",
+            error: redactForLog(error),
+          }),
+        });
+        invalidateDecisionCache(candidate.id);
+        return { kind: "skipped", settled: false, spent: 0n, skipReason: "payment_identifier_unbuildable" };
+      }
     }
   }
 
@@ -5918,6 +5922,7 @@ async function purchaseOne(input: {
         header,
         candidateResourceUrl: candidate.resourceUrl,
         paymentIdentifierRequired: challenge.x402Version === 2 && evmNeedsPaymentIdentifier,
+        challengeAcceptAmount: accept.amount,
       });
     }
     // 署名の直後に nonce を確定させる。ここから先で落ちても、行には
