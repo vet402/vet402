@@ -925,7 +925,8 @@ function isSettledSellerFixableInput(r: SellerRowFacts, ev: SellerSideEvidence):
  * 判定の順（2026-09-29）: vet402 の側 → 判定保留（held）→ 課金なし → 売り手の側。
  * 保留と課金なしは seller の側に置かない（件数にも入れない）。
  */
-function modeKeyOf(r: SellerRowFacts, held: HeldReason | null): string {
+/** Mode key before the seller-side envelope-mismatch outlet (for tests and PR tables). */
+export function modeKeyBeforeSellerEnvelopeOutlet(r: SellerRowFacts, held: HeldReason | null): string {
   const ev = evidenceOf(r);
   // vet402 の側（落ち度・制限を示せる）
   if (held === "payer_unfunded") return "payer_unfunded";
@@ -957,7 +958,6 @@ function modeKeyOf(r: SellerRowFacts, held: HeldReason | null): string {
   // 判定保留・課金なし（S1-1: settled_4xx だけ、証拠 (a)〜(e) を満たす入力検証 400/422 が seller 側）
   if (held === "settled_4xx") {
     if (isSettledSellerFixableInput(r, ev)) {
-      if (paymentDepositedOnRow(r) && paymentVet402EnvelopeMismatchOnRow(r.meta)) return "other";
       return "seller_fixable_input";
     }
     return REJECTED_INPUT_HTTP.has(r.httpStatusPaid ?? -1) ? "settled_then_rejected" : "settled_then_refused";
@@ -1009,6 +1009,14 @@ function modeKeyOf(r: SellerRowFacts, held: HeldReason | null): string {
     default:
       return "other";
   }
+}
+
+function modeKeyOf(r: SellerRowFacts, held: HeldReason | null): string {
+  const key = modeKeyBeforeSellerEnvelopeOutlet(r, held);
+  if (paymentVet402EnvelopeMismatchOnRow(r.meta) && fixMode(key).side === "seller") {
+    return "other";
+  }
+  return key;
 }
 
 /**
