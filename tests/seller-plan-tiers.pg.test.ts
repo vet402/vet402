@@ -8,6 +8,7 @@ import { NextRequest } from "next/server";
 import type { Hex } from "viem";
 
 import { assertTestDatabaseIsNotProduction } from "./helpers/pg-test-guard";
+import { applySellerPlanPgMigrations } from "./helpers/seller-plan-pg-migrate";
 import { SELLER_PLAN_PG_LOCK, holdPgFileLock } from "./helpers/pg-file-lock";
 
 const TEST_DB = process.env.TEST_DATABASE_URL;
@@ -32,11 +33,7 @@ if (!TEST_DB) {
   });
 
   test("402 follows the 30-day Base USDC receipt, and a lower price does not settle", async () => {
-    execFileSync(
-      "psql",
-      [TEST_DB, "-q", "-v", "ON_ERROR_STOP=1", "-f", join(process.cwd(), "scripts/sql/2026-12-12-seller-plan.sql")],
-      { stdio: "pipe" },
-    );
+    applySellerPlanPgMigrations(TEST_DB);
     const { getDb } = await import("@/lib/db/client");
     const { sql } = await import("drizzle-orm");
     const { createPgSellerPlanStore } = await import("@/lib/billing/seller-plan-pg");

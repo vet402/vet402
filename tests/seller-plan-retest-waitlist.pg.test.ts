@@ -9,6 +9,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 
 import { assertTestDatabaseIsNotProduction } from "./helpers/pg-test-guard";
+import { applySellerPlanPgMigrations } from "./helpers/seller-plan-pg-migrate";
 import { SELLER_PLAN_PG_LOCK, holdPgFileLock } from "./helpers/pg-file-lock";
 
 const TEST_DB = process.env.TEST_DATABASE_URL;
@@ -44,11 +45,7 @@ if (!TEST_DB) {
   });
 
   test("a form request for a plan host is bought ahead of the others, once, from its cheapest eligible listing", async () => {
-    execFileSync(
-      "psql",
-      [TEST_DB, "-q", "-v", "ON_ERROR_STOP=1", "-f", join(process.cwd(), "scripts/sql/2026-12-12-seller-plan.sql")],
-      { stdio: "pipe" },
-    );
+    applySellerPlanPgMigrations(TEST_DB);
     const { getDb } = await import("@/lib/db/client");
     const { sql } = await import("drizzle-orm");
     const { sellerPlanWaitlistRetestRequests } = await import("@/lib/observatory/seller-plan-retest-waitlist");

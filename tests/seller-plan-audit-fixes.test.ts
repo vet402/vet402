@@ -370,6 +370,7 @@ test("再監査: two different signatures for the same host at the same time set
   const refused = a.status === 409 ? a : b;
   assert.equal((await refused.json()).error, "seller_plan_payment_open");
   assert.equal(w.settles.length, 1);
+  assert.equal(w.verifies(), 1);
   assert.equal(w.store.ledger.length, 1);
 });
 

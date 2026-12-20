@@ -9528,6 +9528,7 @@ paths:
         with `charged` false and no `PAYMENT-REQUIRED` header, before settle.
         Prove the host with `POST /api/v1/billing/seller-plan/proof` and
         `POST /api/v1/billing/seller-plan/proof/confirm` first.
+        Grant status GET with `x-vet402-seller-plan-proof` may answer 503 with reason `seller_plan_proof_token_hash_not_ready` when the proof hash column is missing, or 200 with `seller_plan_proof_reissue_required` when the host was proven before that column existed.
         A proven host with no listing the plan's re-measure can buy returns
         404 `host_not_listed` with `charged` false and a `detail`, before the
         402 and before settle. A listing counts when it is active in the
@@ -9554,16 +9555,24 @@ paths:
         When vet402 reads the earlier payment on chain as
         paid, the plan is applied from it and the new signature is not used.
         A cron reads unfinished payments on chain and applies the plan without
-        a resend. Purchases are counted on
+        a resend. On HTTP 200, `charged` says whether this call took a payment.
+        The first settle and a later extend set `charged` true. The same
+        signature sent again returns `already_settled` with `charged` false.
+        The same signature sent again while that payment is `verifying`,
+        `settling`, or `pending` returns 202 `seller_plan_pending` with
+        `charged` `unknown`. A `received` row that has not called settle
+        can still settle on that resend.
+        Purchases are counted on
         `GET /api/v1/usage/weekly` as `pro.seller_plan` (ledger route
         `seller:plan-30d`). They are not in `paid_ledger` and not in
         `revenue_4w_atomic`. Every call to this route (the catalog, a host's
         price, and a signature) is limited to 30 a minute per caller; past that
         the call is 429 `rate_limited` with a `Retry-After` header, before
-        settle. `charged` is false, except when the call resends a signature
-        vet402 already received for that host: then `charged` is true if it
-        settled or `unknown` if it is not finished; send that same signature
-        again after `Retry-After` to read the result. When vet402 cannot read
+        settle. On that 429, `charged` is false, except when the call
+        resends a signature vet402 already received for that host: then
+        `charged` is true if it settled, or `unknown` if it is not
+        finished. Send that same signature again after `Retry-After` to
+        read the result. When vet402 cannot read
         its records for a signed call, `charged` is `unknown`. A host that is not in
         the catalog is 404 `host_not_listed` for a new signature; a signature
         already received for it still returns its result.
@@ -9580,7 +9589,11 @@ paths:
         "200":
           description: >
             Seller plan applied for the host. `renews` is false. `extended` is
-            false when the same signature is sent again.
+            false when the same signature is sent again. `charged` says whether
+            this call took a payment. The first settle and a later extend set
+            `charged` true. The same signature sent again returns
+            `X-Payment-Status` `already_settled`, `extended` false, and
+            `charged` false.
         "202":
           description: >
             The same signature is still unresolved. Do not pay again. Send the
