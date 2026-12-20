@@ -280,8 +280,8 @@ export default async function ApiDocsPage() {
           When the flag is on they take{" "}
           <code className="text-brand-deep">use_bucket</code> from this closed list.
           A listing enters the signed cohort when an operator tagged that listing with the requested use_bucket.
-          vet402 does not infer a use_bucket from the URL path or description. Untagged listings stay out of the signed cohort (推定しない).
-          protect_pass_rate_30d is null in the first release because Protect outcome rows do not yet carry use_bucket (Protect 率は null).
+          vet402 does not infer a use_bucket from the URL path or description. Untagged listings stay out of the signed cohort.
+          protect_pass_rate_30d is null in the first release because Protect outcome rows do not yet carry use_bucket.
         </p>
         <ul className="list-disc space-y-1 pl-5 text-brand">
           {CAPABILITY_TAGS.map((tag) => (

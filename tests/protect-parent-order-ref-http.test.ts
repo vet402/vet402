@@ -5,6 +5,7 @@ import { generatePrivateKey, privateKeyToAccount } from "viem/accounts";
 import type { Hex } from "viem";
 import { computeParentCommitment } from "@/lib/parent-order-ref/commitment";
 import { signSubcontractBind } from "@/lib/parent-order-ref/sign";
+import { __setDbForTests } from "@/lib/db/client";
 
 const saved: Record<string, string | undefined> = {};
 
@@ -14,6 +15,7 @@ afterEach(() => {
     else process.env[k] = v;
   }
   for (const k of Object.keys(saved)) delete saved[k];
+  __setDbForTests(null);
 });
 
 function setEnv(key: string, value: string | undefined) {
@@ -22,17 +24,74 @@ function setEnv(key: string, value: string | undefined) {
   else process.env[key] = value;
 }
 
-test("POST verify returns 403 when PARENT_ORDER_REF_ENABLED is false", async () => {
-  setEnv("PARENT_ORDER_REF_ENABLED", "false");
-  const { POST } = await import("@/app/api/v1/parent-order-ref/verify/route");
-  const { NextRequest } = await import("next/server");
-  const req = new NextRequest("http://localhost:3000/api/v1/parent-order-ref/verify", {
-    method: "POST",
-    headers: { "content-type": "application/json" },
-    body: JSON.stringify({}),
+/** Any property read on the injected DB counts as a touch, and any call fails as an unreachable DB would. */
+function makeDbSpy() {
+  const spy = { touches: 0 };
+  const fail = () => {
+    throw new Error("db spy: unreachable");
+  };
+  const handler: ProxyHandler<object> = {
+    get() {
+      spy.touches += 1;
+      return new Proxy(fail, handler);
+    },
+    apply() {
+      spy.touches += 1;
+      throw new Error("db spy: unreachable");
+    },
+  };
+  return { spy, db: new Proxy(fail, handler) };
+}
+
+async function withUnreachableDatabaseUrl<T>(fn: () => Promise<T>): Promise<T> {
+  const prev = process.env.DATABASE_URL;
+  process.env.DATABASE_URL = "postgres://probe:probe@127.0.0.1:1/unreachable";
+  try {
+    return await fn();
+  } finally {
+    if (prev === undefined) delete process.env.DATABASE_URL;
+    else process.env.DATABASE_URL = prev;
+  }
+}
+
+test("POST verify with the flag off answers 403 before the IP limit and never touches the DB", async () => {
+  setEnv("PARENT_ORDER_REF_ENABLED", undefined);
+  await withUnreachableDatabaseUrl(async () => {
+    const { spy, db } = makeDbSpy();
+    __setDbForTests(db);
+    const { POST } = await import("@/app/api/v1/parent-order-ref/verify/route");
+    const { NextRequest } = await import("next/server");
+    const req = new NextRequest("http://localhost:3000/api/v1/parent-order-ref/verify", {
+      method: "POST",
+      headers: { "content-type": "application/json", "x-real-ip": "203.0.113.11" },
+      body: "{}",
+    });
+    const res = await POST(req);
+    assert.equal(res.status, 403);
+    const body = (await res.json()) as { error?: string };
+    assert.equal(body.error, "parent_order_ref_disabled");
+    assert.equal(res.headers.get("cache-control"), "no-store");
+    assert.equal(res.headers.get("x-ratelimit-limit"), null);
+    assert.equal(spy.touches, 0);
   });
-  const res = await POST(req);
-  assert.equal(res.status, 403);
+});
+
+test("the DB spy above does see the IP limit when the flag is on (control for the flag-off case)", async () => {
+  setEnv("PARENT_ORDER_REF_ENABLED", "true");
+  await withUnreachableDatabaseUrl(async () => {
+    const { spy, db } = makeDbSpy();
+    __setDbForTests(db);
+    const { POST } = await import("@/app/api/v1/parent-order-ref/verify/route");
+    const { NextRequest } = await import("next/server");
+    const req = new NextRequest("http://localhost:3000/api/v1/parent-order-ref/verify", {
+      method: "POST",
+      headers: { "content-type": "application/json", "x-real-ip": "203.0.113.12" },
+      body: "{}",
+    });
+    const res = await POST(req);
+    assert.notEqual(res.status, 403);
+    assert.ok(spy.touches > 0);
+  });
 });
 
 test("POST verify returns 200 when flag on and bind is valid", async () => {

@@ -1,8 +1,8 @@
 # Price reference: `x402_endpoint_capability_tags` (2026-12-19)
 
 Operator steps for the curated `use_bucket` tags that feed `get_price_reference` and `GET /api/v1/price-reference`.
-No charge. Signed prices use operator tags. Untagged listings are not inferred and stay out of the signed cohort (推定しない).
-`protect_pass_rate_30d` is null in the first release because Protect outcome rows do not yet carry `use_bucket` (Protect 率は null).
+No charge. Signed prices use operator tags. Untagged listings are not inferred and stay out of the signed cohort.
+`protect_pass_rate_30d` is null in the first release because Protect outcome rows do not yet carry `use_bucket`.
 
 The public surface sits behind `PRICE_REFERENCE_ENABLED` (default off). While the flag is off, HTTP answers 404 like an unknown API route and does not read this table. MCP does not list `get_price_reference`.
 
@@ -37,8 +37,8 @@ Apply before `PRICE_REFERENCE_ENABLED` is true.
 
 - An empty table is a measured zero. Tagged `listings_n` is 0, status is `insufficient_sample`, and the body is signed.
 - To curate a listing, insert `(endpoint_id, use_bucket)` where `use_bucket` is one of the tags in `src/lib/discovery/capability-tags.ts`.
-- A listing enters the signed cohort when it has the requested `use_bucket` tag. Untagged listings stay out even when the URL or description would look like that bucket (推定しない).
-- `protect_pass_rate_30d` stays null in this first release (Protect 率は null).
+- A listing enters the signed cohort when it has the requested `use_bucket` tag. Untagged listings stay out even when the URL or description would look like that bucket.
+- `protect_pass_rate_30d` stays null in this first release.
 - Turn `PRICE_REFERENCE_ENABLED` on only after the table exists.
 
 ## Rollback
