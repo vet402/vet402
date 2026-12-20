@@ -57,7 +57,6 @@ CREATE TABLE IF NOT EXISTS seller_plan_proofs (
   ),
   CONSTRAINT seller_plan_proofs_method_check CHECK (method = 'well_known')
 );
-ALTER TABLE seller_plan_proofs ADD COLUMN IF NOT EXISTS token_hash text;
 
 CREATE TABLE IF NOT EXISTS seller_plan_grants (
   host text PRIMARY KEY,

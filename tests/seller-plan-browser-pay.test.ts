@@ -1476,6 +1476,12 @@ test("refused-nonce migration and store wire-up exist", () => {
 test("forward SQL adds seller_plan_proofs.token_hash for databases that already applied 2026-12-12", () => {
   const sql = readFileSync("scripts/sql/2026-12-20-seller-plan-proof-token-hash.sql", "utf8");
   assert.match(sql, /ALTER TABLE seller_plan_proofs ADD COLUMN IF NOT EXISTS token_hash text/);
+  const dated = readFileSync("scripts/sql/2026-12-12-seller-plan.sql", "utf8");
+  assert.doesNotMatch(dated, /ALTER TABLE seller_plan_proofs ADD COLUMN IF NOT EXISTS token_hash/);
+  const migrate = readFileSync("tests/helpers/seller-plan-pg-migrate.ts", "utf8");
+  const first = migrate.indexOf("2026-12-12-seller-plan.sql");
+  const second = migrate.indexOf("2026-12-20-seller-plan-proof-token-hash.sql");
+  assert.ok(first >= 0 && second > first, "fresh seller-plan DBs apply 12-12 then 12-20 token_hash");
 });
 
 test("unproven host can confirm proof and then pay", async () => {
