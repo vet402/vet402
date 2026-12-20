@@ -127,7 +127,7 @@ test("1: 説明文は答えを決めたコード別で、理由コードの表�
   })!;
   assert.deepEqual(l0.decisive, ["l0_fail"]);
   const whyL0 = decisionWhy(l0, false);
-  assert.deepEqual(whyL0, [`${meaning("l0_fail")} (reason no_402)`]);
+  assert.deepEqual(whyL0, [`${meaning("l0_fail")} The latest unpaid request got no valid 402 payment request.`]);
   assert.ok(!whyL0.includes(COUNTING_NOTE), "l0_fail には数え方の違いを書かない（keyring-agent…/swap-token 型）");
 
   const stale = answerOf({
