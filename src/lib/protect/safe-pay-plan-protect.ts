@@ -22,6 +22,7 @@ import {
   type SellerProtectRegistration,
 } from "@/lib/protect/seller-registration";
 import { protectLiteSessionEconomicOk, safePayPlanProtectEnabled } from "@/lib/protect/config";
+import { trustLayerStructuredNextActionEnabled } from "@/lib/discovery/trust-layer-active";
 import type { CheckSellerOutput, SafePayPlanOutput } from "@/lib/mcp/schemas";
 
 export type SafePayProtectBlock = {
@@ -749,6 +750,15 @@ export async function attachSafePayProtect(
   }
 
   if (bridgeUnavailable) {
+    // D20: P1-4 funnel treats an unreadable registry as unregistered and continues.
+    // P1-3 (funnel off) still aborts with bridge_unavailable.
+    if (trustLayerStructuredNextActionEnabled()) {
+      const evalOut = evaluateProtectPlan({
+        ...evalBase,
+        registered: false,
+      });
+      return { ...plan, protect: evalOut.protect, next_action: evalOut.next_action };
+    }
     const evalOut = evaluateProtectPlan({
       ...evalBase,
       registered: false,

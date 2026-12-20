@@ -264,7 +264,15 @@ test("safe_pay_plan uses one registry read and one payment kind when registry th
   assert.equal(plan.isError, undefined);
   assert.equal(calls.count, 1);
   const sc = plan.structuredContent!;
-  assert.deepEqual(paymentKinds(sc), []);
-  assert.equal((sc.next_action as { action_kind: string }).action_kind, "abort");
+  // D20: registry throw continues as unregistered. ALLOW uses standard x402, not abort.
+  assert.deepEqual(paymentKinds(sc), ["standard_x402"]);
+  assert.equal((sc.next_action as { action_kind: string }).action_kind, "call_standard_x402");
+  assert.equal(sc.pay_original, true);
+  assert.equal(sc.sdk_call, null);
+  assert.deepEqual(sc.steps, [
+    "safePay checks the URL with vet402 and gets ALLOW.",
+    "Your wallet signs one payment to pay_to, up to suggested_max_usd.",
+    "safePay checks that the answer arrived and signs a receipt with your wallet.",
+  ]);
   assert.ok(PROTECT_P14_DECISION_TABLE.find((r) => r.id === "D20"));
 });

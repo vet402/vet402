@@ -163,4 +163,39 @@ test("D20 registry throw does not 503 safe_pay_plan", async () => {
   assert.equal(plan.isError, undefined);
   const next = plan.structuredContent?.next_action as { action_kind: string };
   assert.notEqual(next.action_kind, "call_sdk_protect_pay");
+  assert.equal(next.action_kind, "call_standard_x402");
+  assert.equal(plan.structuredContent?.pay_original, true);
+  assert.equal(plan.structuredContent?.sdk_call, null);
+});
+
+test("D20 registry throw keeps WARN on select_alternative and BLOCK on abort", async () => {
+  flagsBothOn();
+  for (const recommendation of ["WARN", "BLOCK"] as const) {
+    const { deps } = throwingRegistryDeps(recommendation);
+    const handlers = new Map<string, (args: Record<string, unknown>) => Promise<{ isError?: boolean; structuredContent?: Record<string, unknown> }>>();
+    registerVet402Tools(
+      {
+        registerTool: (name: string, _meta: unknown, h: (args: Record<string, unknown>) => Promise<{ isError?: boolean; structuredContent?: Record<string, unknown> }>) => {
+          handlers.set(name, h);
+        },
+      } as never,
+      {
+        ...(deps as unknown as McpDeps),
+        sellerPage: {} as McpDeps["sellerPage"],
+        hostExtras: async () => ({}) as never,
+        findAlternatives: async () => ({ fetchedAt: NOW.toISOString(), listings: [] }),
+        findUntested: async () => [],
+      } as unknown as McpDeps,
+      { unavailable: false },
+    );
+    const plan = await handlers.get("safe_pay_plan")!({ url: "https://api.example.org/x", method: "GET" });
+    assert.equal(plan.isError, undefined, recommendation);
+    const next = plan.structuredContent?.next_action as { action_kind: string };
+    assert.notEqual(next.action_kind, "call_sdk_protect_pay", recommendation);
+    if (recommendation === "WARN") {
+      assert.equal(next.action_kind, "select_alternative");
+    } else {
+      assert.equal(next.action_kind, "abort");
+    }
+  }
 });
