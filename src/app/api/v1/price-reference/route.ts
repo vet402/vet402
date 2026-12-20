@@ -20,7 +20,9 @@ export async function GET(request: NextRequest) {
   const gate = await publicRateLimit(request, "price-reference", RESOLVE_KEYLESS_LIMIT, RESOLVE_KEYLESS_WINDOW_MS);
   if (!gate.ok) {
     const headers = new Headers(gate.response.headers);
-    headers.set("Cache-Control", "no-store");
+    for (const [k, v] of Object.entries(withNoindex({ "Cache-Control": "no-store" }))) {
+      headers.set(k, v);
+    }
     return new Response(gate.response.body, { status: gate.response.status, headers });
   }
   const url = new URL(request.url);

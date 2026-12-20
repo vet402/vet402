@@ -13,19 +13,33 @@ const DOCS = [
   "src/app/docs/api/page.tsx",
 ] as const;
 
+const NO_JAPANESE = /[\u3040-\u30ff\u4e00-\u9fff]/;
+
+function priceReferenceSection(rel: (typeof DOCS)[number], body: string): string {
+  if (rel.endsWith("page.tsx")) {
+    const start = body.indexOf('id="capability-tags"');
+    assert.ok(start >= 0, "docs/api page must have capability-tags section");
+    const end = body.indexOf("</section>", start);
+    assert.ok(end > start);
+    return body.slice(start, end);
+  }
+  return body;
+}
+
 test("public price-reference docs say untagged listings are not inferred", () => {
   for (const rel of DOCS) {
-    const body = readFileSync(join(ROOT, rel), "utf8");
-    assert.match(body, /推定しない/, `${rel} must say 推定しない`);
+    const body = priceReferenceSection(rel, readFileSync(join(ROOT, rel), "utf8"));
+    assert.doesNotMatch(body, NO_JAPANESE, `${rel} public copy must stay English-only`);
+    assert.match(body, /not inferred|does not infer/i, `${rel} must say untagged listings are not inferred`);
     assert.doesNotMatch(body, /URL inference|infers a bucket|from URL inference/i, `${rel} still describes URL inference`);
   }
 });
 
 test("public price-reference docs say Protect rate is null in the first release", () => {
   for (const rel of DOCS) {
-    const body = readFileSync(join(ROOT, rel), "utf8");
-    assert.match(body, /Protect 率は null/, `${rel} must say Protect 率は null`);
-    assert.match(body, /protect_pass_rate_30d/, `${rel} must name protect_pass_rate_30d`);
+    const body = priceReferenceSection(rel, readFileSync(join(ROOT, rel), "utf8"));
+    assert.doesNotMatch(body, NO_JAPANESE, `${rel} public copy must stay English-only`);
+    assert.match(body, /protect_pass_rate_30d.*null|null.*protect_pass_rate_30d/is, `${rel} must say protect_pass_rate_30d is null in v1`);
   }
 });
 
