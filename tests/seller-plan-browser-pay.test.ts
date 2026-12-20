@@ -2019,6 +2019,113 @@ test("pp12 low2: charged true without period_end keeps the settlement pending se
   assert.equal(pending, "Payment received. The seller plan activates when settlement finishes on Base.");
 });
 
+test("pp13: empty 504 pay POST holds the same signature for resend", async () => {
+  const heldHeader = "pp13-empty-504-header";
+  let signCalls = 0;
+  const { runSellerPlanBrowserPay } = await import("@/lib/billing/seller-plan-browser");
+  const result = await runSellerPlanBrowserPay({
+    host: HOST,
+    account: payer.address,
+    phase: "proven",
+    displayAtomic: SELLER_PLAN_TIER_99.amountAtomic,
+    proofToken: "ab".repeat(32),
+    eth: { request: async () => "0x" + "33".repeat(65) },
+    fetchImpl: async (_url, init) => {
+      if ((init?.method ?? "GET") === "GET") {
+        return Response.json({ host: HOST, active: false });
+      }
+      if (!init?.headers || !(init.headers instanceof Headers) || !init.headers.get("PAYMENT-SIGNATURE")) {
+        return Response.json(matchingQuote402(), { status: 402 });
+      }
+      return new Response("", { status: 504 });
+    },
+    signPayment: async () => {
+      signCalls += 1;
+      return { header: heldHeader, amountAtomic: SELLER_PLAN_TIER_99.amountAtomic };
+    },
+  });
+  assert.equal(signCalls, 1);
+  assert.equal(result.kind, "hold");
+  if (result.kind === "hold") assert.equal(result.paymentHeader, heldHeader);
+});
+
+test("pp13: charged false with unknown error on 502 holds the signature", async () => {
+  const {
+    sellerPlanBrowserPayFromHttpPost,
+    sellerPlanPayResponseDefiniteRefusal,
+    sellerPlanPayResponseMayHaveCharged,
+  } = await import("@/lib/billing/seller-plan-browser");
+  const header = "pp13-unknown-error";
+  const body = { charged: false as const, error: "proxy_gateway_timeout" };
+  assert.equal(sellerPlanPayResponseMayHaveCharged(body), false);
+  assert.equal(sellerPlanPayResponseDefiniteRefusal(body), false);
+  const result = sellerPlanBrowserPayFromHttpPost(502, body, header);
+  assert.equal(result.kind, "hold");
+  if (result.kind === "hold") assert.equal(result.paymentHeader, header);
+});
+
+test("pp13: definite refusal charged false stays error so a new signature is allowed", async () => {
+  const { sellerPlanBrowserPayFromHttpPost } = await import("@/lib/billing/seller-plan-browser");
+  for (const error of [
+    "seller_plan_signature_refused",
+    "seller_plan_payment_open",
+    "host_not_proven",
+  ] as const) {
+    const result = sellerPlanBrowserPayFromHttpPost(409, { charged: false, error }, "hdr");
+    assert.equal(result.kind, "error", error);
+    if (result.kind === "error") assert.equal(result.message, error);
+  }
+});
+
+test("pp13 property: inconclusive pay POST never allows Sign payment until hold clears", async () => {
+  const {
+    SELLER_PLAN_DEFINITE_PAY_REFUSAL_ERRORS,
+    sellerPlanBrowserPayFromHttpPost,
+    sellerPlanBrowserPayHoldsSignature,
+    sellerPlanPayResponseDefiniteRefusal,
+    sellerPlanPayResponseMayHaveCharged,
+  } = await import("@/lib/billing/seller-plan-browser");
+  const paySrc = readFileSync("src/components/sellers/SellerPlanBrowserPay.tsx", "utf8");
+  assert.match(paySrc, /Sign payment on Base/);
+  const statuses = [400, 402, 403, 404, 409, 429, 500, 502, 503, 504];
+  const bodies: import("@/lib/billing/seller-plan-browser").SellerPlanPayPostBody[] = [
+    {},
+    { charged: true },
+    { charged: "unknown" },
+    { charged: "unknown", error: "seller_plan_pending" },
+    { charged: false },
+    { charged: false, error: "seller_plan_not_ready" },
+    { charged: false, error: "not_in_whitelist" },
+    ...[...SELLER_PLAN_DEFINITE_PAY_REFUSAL_ERRORS].map((error) => ({ charged: false as const, error })),
+  ];
+  const header = "property-header";
+  for (const status of statuses) {
+    for (const body of bodies) {
+      const result = sellerPlanBrowserPayFromHttpPost(status, body, header);
+      const mayCharge = sellerPlanPayResponseMayHaveCharged(body);
+      const definite = sellerPlanPayResponseDefiniteRefusal(body);
+      if (mayCharge || (!definite && !mayCharge)) {
+        assert.equal(
+          sellerPlanBrowserPayHoldsSignature(result),
+          true,
+          `status ${status} body ${JSON.stringify(body)}`,
+        );
+        if (sellerPlanBrowserPayHoldsSignature(result)) {
+          assert.equal(result.paymentHeader, header);
+        }
+      } else {
+        assert.equal(result.kind, "error", `status ${status} body ${JSON.stringify(body)}`);
+      }
+      const signatureHeld = sellerPlanBrowserPayHoldsSignature(result);
+      const allowsSignButton =
+        mayRequestPaymentSignature("proven") && !signatureHeld && !definite && result.kind !== "settled" && result.kind !== "active";
+      if (signatureHeld) {
+        assert.equal(allowsSignButton, false, `status ${status} body ${JSON.stringify(body)}`);
+      }
+    }
+  }
+});
+
 test("pp11: legacy proven host without token_hash returns reissue guidance", async () => {
   const deps = payDeps();
   const store = deps.store as ReturnType<typeof createMemorySellerPlanStore>;

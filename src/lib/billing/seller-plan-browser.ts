@@ -401,6 +401,49 @@ export function sellerPlanPayResponseMayHaveCharged(body: {
   return body.charged === true || body.charged === "unknown" || body.error === "seller_plan_pending";
 }
 
+/** Server refusal before settle with charged explicitly false (safe to sign again after). */
+export const SELLER_PLAN_DEFINITE_PAY_REFUSAL_ERRORS = new Set([
+  "authorization_conflict",
+  "authorization_window_too_long",
+  "amount_below_tier",
+  "amount_is_not_the_quote",
+  "canceled",
+  "expired_unused",
+  "facilitator_unavailable",
+  "facilitator_unconfigured",
+  "host_invalid",
+  "host_not_listed",
+  "host_not_proven",
+  "host_required",
+  "payment_already_used",
+  "payment_failed",
+  "payment_invalid",
+  "payment_released",
+  "rate_limited",
+  "seller_plan_already_paid",
+  "seller_plan_payment_open",
+  "seller_plan_signature_refused",
+  "signature_does_not_match_from",
+  "temporarily_unavailable",
+  "used_elsewhere",
+  "valid_before_too_late",
+  "valid_before_too_soon",
+]);
+
+export type SellerPlanPayPostBody = {
+  error?: string;
+  charged?: boolean | "unknown";
+  ok?: boolean;
+  period_end?: string;
+};
+
+/** charged:false and a fixed seller-plan refusal code — not an inconclusive HTTP failure. */
+export function sellerPlanPayResponseDefiniteRefusal(body: SellerPlanPayPostBody): boolean {
+  if (body.charged !== false) return false;
+  const error = body.error;
+  return typeof error === "string" && SELLER_PLAN_DEFINITE_PAY_REFUSAL_ERRORS.has(error);
+}
+
 type SignPayment = (
   eth: EthProvider,
   account: string,
@@ -408,19 +451,12 @@ type SignPayment = (
   nowSec?: number,
 ) => Promise<{ header: string; amountAtomic: string }>;
 
-type SellerPlanPayJson = {
-  error?: string;
-  charged?: boolean | "unknown";
-  ok?: boolean;
-  period_end?: string;
-};
-
-function grantPeriodEndShowsActive(payBody: SellerPlanPayJson): boolean {
+function grantPeriodEndShowsActive(payBody: SellerPlanPayPostBody): boolean {
   if (typeof payBody.period_end !== "string") return false;
   return Date.parse(payBody.period_end) > Date.now();
 }
 
-function sellerPlanBrowserPayFromPost(payRes: Response, payBody: SellerPlanPayJson, paymentHeader: string): SellerPlanBrowserPayResult {
+function sellerPlanBrowserPayFromPost(payRes: Response, payBody: SellerPlanPayPostBody, paymentHeader: string): SellerPlanBrowserPayResult {
   if (
     payRes.ok &&
     payBody.charged === false &&
@@ -450,7 +486,16 @@ function sellerPlanBrowserPayFromPost(payRes: Response, payBody: SellerPlanPayJs
         paymentHeader,
       };
     }
-    return { kind: "error", message: payBody.error ?? "payment_failed" };
+    if (sellerPlanPayResponseDefiniteRefusal(payBody)) {
+      return { kind: "error", message: payBody.error ?? "payment_failed" };
+    }
+    return {
+      kind: "hold",
+      charged: "unknown",
+      error: payBody.error,
+      message: SELLER_PLAN_SETTLEMENT_PENDING_MESSAGE,
+      paymentHeader,
+    };
   }
   if (!sellerPlanBrowserPaymentSettled(payBody)) {
     return { kind: "error", message: payBody.error ?? "payment_not_settled" };
@@ -469,7 +514,7 @@ export async function runSellerPlanBrowserResendPayment(input: {
     method: "POST",
     headers: sellerPlanBrowserPayRequestHeaders({ "PAYMENT-SIGNATURE": input.paymentHeader }),
   });
-  const payBody = (await payRes.json().catch(() => ({}))) as SellerPlanPayJson;
+  const payBody = (await payRes.json().catch(() => ({}))) as SellerPlanPayPostBody;
   return sellerPlanBrowserPayFromPost(payRes, payBody, input.paymentHeader);
 }
 
@@ -544,6 +589,16 @@ export async function runSellerPlanBrowserPay(input: {
       paymentHeader: header,
     };
   }
-  const payBody = (await payRes.json().catch(() => ({}))) as SellerPlanPayJson;
+  const payBody = (await payRes.json().catch(() => ({}))) as SellerPlanPayPostBody;
   return sellerPlanBrowserPayFromPost(payRes, payBody, header);
+}
+
+/** Test and property harness for pay POST status × JSON without fetch. */
+export function sellerPlanBrowserPayFromHttpPost(
+  status: number,
+  payBody: SellerPlanPayPostBody,
+  paymentHeader: string,
+): SellerPlanBrowserPayResult {
+  const ok = status >= 200 && status < 300;
+  return sellerPlanBrowserPayFromPost({ ok, status } as Response, payBody, paymentHeader);
 }
