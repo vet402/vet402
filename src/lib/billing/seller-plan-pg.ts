@@ -4,6 +4,7 @@
 // ============================================================
 import { sql, type SQL } from "drizzle-orm";
 
+import { isMissingSchemaError } from "@/lib/db/pg-errors";
 import { rowsOf } from "@/lib/settlements/upsert";
 import { readHostReceipt } from "@/lib/sellers/seller-plan-offer";
 import { sellerPlanBuyableListingWhere } from "@/lib/observatory/seller-plan-retest-waitlist";
@@ -327,14 +328,19 @@ export function createPgSellerPlanStore(db: Exec): SellerPlanStore {
       `);
     },
     async isBrowserRefusedAuthorization(k) {
-      const row = rowsOf<Raw>(
-        await db.execute(sql`
-          SELECT 1 AS n FROM seller_plan_browser_refused_nonces
-          WHERE network = ${k.network} AND payer = ${k.payer.toLowerCase()} AND nonce = ${k.nonce}
-          LIMIT 1
-        `),
-      )[0];
-      return Boolean(row);
+      try {
+        const row = rowsOf<Raw>(
+          await db.execute(sql`
+            SELECT 1 AS n FROM seller_plan_browser_refused_nonces
+            WHERE network = ${k.network} AND payer = ${k.payer.toLowerCase()} AND nonce = ${k.nonce}
+            LIMIT 1
+          `),
+        )[0];
+        return Boolean(row);
+      } catch (error) {
+        if (isMissingSchemaError(error)) return false;
+        throw error;
+      }
     },
   };
 }

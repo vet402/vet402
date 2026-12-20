@@ -831,7 +831,12 @@ export async function handleSellerPlan(request: NextRequest, deps: SellerPlanDep
   if (browserPayRequest(request)) {
     const dup = await refuseBrowserDuplicatePayment(deps.store, read.host, intake.key.payer, now());
     if (dup) {
-      await deps.store.rememberBrowserRefusedAuthorization(intake.key);
+      try {
+        await deps.store.rememberBrowserRefusedAuthorization(intake.key);
+      } catch (error) {
+        if (isMissingSchemaError(error)) return notReady();
+        throw error;
+      }
       return dup;
     }
   }
