@@ -9,7 +9,7 @@ import { SELLER_PLAN_PG_LOCK, holdPgFileLock } from "./helpers/pg-file-lock";
 import { applySellerPlanPgMigrations } from "./helpers/seller-plan-pg-migrate";
 
 const TEST_DB = process.env.TEST_DATABASE_URL;
-const HOST = "shop.example";
+const HOST = "planpay-1220.pg.invalid";
 const USDC = "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913";
 const SELLER_PAY_TO = "0x1234567890abcdef1234567890abcdef12345678";
 const B_NONCE = (`0x${"f2".repeat(32)}` as Hex).toLowerCase();
