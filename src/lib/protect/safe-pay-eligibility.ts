@@ -1,17 +1,21 @@
-import { checkSeller, safePayPlanOf, type McpDeps } from "@/lib/mcp/tools";
+import { checkSellerBundle, safePayPlanOf, type McpDeps } from "@/lib/mcp/tools";
 import { protectLiteSessionEconomicOk, safePayPlanProtectEnabled } from "@/lib/protect/config";
 import { protectUnavailableBody } from "@/lib/protect/protect-unavailable";
-import { loadProtectRegistry } from "@/lib/protect/registry-snapshot";
+import { loadProtectRegistryForSellers } from "@/lib/protect/seller-origins";
 import {
   evaluateProtectPlan,
-  registeredFromRegistry,
   resolveProtectPlanAmount,
-  sellerOriginFromUrl,
   inspectPlanAmountUsd,
   type Live402AmountUsdDeps,
   type ProtectAmountResolution,
   type ProtectPlanEval,
 } from "@/lib/protect/safe-pay-plan-protect";
+import {
+  listingProtectRegistrationStatus,
+  listingRegistrationMaterialForCheck,
+  loadSellerProtectRegistration,
+} from "@/lib/protect/seller-registration";
+import { trustLayerStructuredNextActionEnabled } from "@/lib/discovery/trust-layer-active";
 
 export type ProtectEligibilityInput = {
   url: string;
@@ -53,7 +57,13 @@ export async function runSafePayProtectEligibility(
 > {
   if (!safePayPlanProtectEnabled()) return { enabled: false };
 
-  const seller = await checkSeller(deps, { url: input.url, method: input.method });
+  const sellerRegistration = await loadSellerProtectRegistration(
+    () => (deps.loadProtectRegistryForSellers ?? loadProtectRegistryForSellers)(),
+  );
+  const { seller, catalogPayTo } = await checkSellerBundle(
+    { ...deps, sellerProtectRegistrationForRequest: sellerRegistration },
+    { url: input.url, method: input.method },
+  );
   const base = safePayPlanOf(input.url, seller);
   const require = input.protect_mode === "require";
   const directAmount = directAmountResolution(base, input.amount_usd);
@@ -74,14 +84,21 @@ export async function runSafePayProtectEligibility(
       registered: false,
     });
   } else {
-    const registry = await loadProtectRegistry();
-    const origin = sellerOriginFromUrl(input.url, base.canonical_url);
-    const { registered, bridgeUnavailable } = registeredFromRegistry(registry, origin, base.pay_to, base.canonical_url);
+    const material = listingRegistrationMaterialForCheck({
+      inputUrl: input.url,
+      canonicalUrl: base.canonical_url,
+      verifiedTermsPayTo: seller.verified_terms?.pay_to,
+      catalogPayTo,
+    });
+    const listingStatus = listingProtectRegistrationStatus(sellerRegistration, material);
+    const bridgeUnavailable = listingStatus === "unavailable";
+    const registered = listingStatus === "registered";
     if (bridgeUnavailable) {
       evalOut = evaluateProtectPlan({
         ...evalBase,
         registered: false,
-        registryUnreadable: true,
+        registryUnavailableContinue: trustLayerStructuredNextActionEnabled(),
+        registryUnreadable: !trustLayerStructuredNextActionEnabled(),
       });
     } else if (!registered) {
       evalOut = evaluateProtectPlan({

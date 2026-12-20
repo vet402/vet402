@@ -85,13 +85,14 @@ export function productionMcpDeps(): McpDeps {
     },
     hostExtras: getHostExtrasCached,
     lostSales: getSellerLostSalesCached,
-    findAlternatives: (like, poolLimit) =>
+    findAlternatives: (like, poolLimit, ctx) =>
       readFindAlternatives(db(), like, {
         limit: poolLimit,
         minDeliveredPct: FIND_MIN_DELIVERED_PCT,
         windowDays: FIND_WINDOW_DAYS,
+        ...ctx,
       }),
-    findUntested: (like) => readFindUntested(db(), like),
+    findUntested: (like, ctx) => readFindUntested(db(), like, ctx),
     verdictAlternativesIndex: () => getVerdictAlternativesIndexCached(db()),
     verdictAlternativesGate: productionAlternativeGate,
   };

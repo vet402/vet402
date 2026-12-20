@@ -9,6 +9,7 @@ import { z } from "zod";
 import { ERC8004_NO_PROOF_REASONS, ERC8004_UNREADABLE_REASONS } from "@/lib/erc8004-check/types";
 import { SAFE_PAY_PROTECT_REASON_CODES } from "@/lib/protect/protect-reason-codes";
 import { LOST_SALES_WINDOW_DAYS, SELLER_LOST_KINDS } from "@/lib/sellers/lost-sales";
+import { CAPABILITY_TAGS_MAX, CAPABILITY_TAGS_V1 } from "@/lib/discovery/capability-tags";
 import { INPUT_TEXT } from "./text";
 import { mandateV1Schema, verifyMandateReasonCodeSchema } from "@/lib/mandate/types";
 
@@ -61,11 +62,56 @@ export const checkEndpointInput = z.object({
   url: z.string().optional().describe(INPUT_TEXT.sellerUrl),
 });
 
+export const nextActionV1Schema = z
+  .object({
+    action_kind: z.enum([
+      "call_mcp_tool",
+      "call_sdk_protect_pay",
+      "call_standard_x402",
+      "select_alternative",
+      "abort",
+    ]),
+    mcp_tool: z
+      .enum([
+        "find_x402_sellers",
+        "check_x402_seller",
+        "get_agent_trust_profile",
+        "safe_pay_plan",
+        "check_after_payment",
+      ])
+      .nullable(),
+    mcp_args: z.record(z.string(), z.unknown()).nullable(),
+    sdk_call: z
+      .object({
+        package: z.literal("@vet402/sdk"),
+        method: z.literal("protect_pay"),
+        mode: z.enum(["session-batch", "single-order"]),
+      })
+      .strict()
+      .nullable(),
+    protect_recommended: z.boolean(),
+    reason_code: z.string().regex(/^(?:[a-z][a-z0-9_]{1,47}|rule_violation:[a-z0-9_]{1,32})$/),
+  })
+  .strict();
+
+export type NextActionV1Out = z.infer<typeof nextActionV1Schema>;
+
 export const findSellersInput = z.object({
   query: z.string().max(MAX_QUERY_CHARS, "invalid_query").optional().describe(INPUT_TEXT.query),
   limit: z.number().int().min(1).max(10).optional().describe(INPUT_TEXT.limit),
   // 省略時は true。既定は findSellers が undefined を true として扱う（limit と同じ）。
   include_seller_text: z.boolean().optional(),
+  protect_supported: z
+    .boolean()
+    .optional()
+    .describe(
+      "When PROTECT_RANKING_BLEND_ENABLED is true, true returns only sellers registered for vet402 Protect escrow. When the flag is off, true is rejected with protect_ranking_blend_disabled.",
+    ),
+  capability_tags: z
+    .array(z.enum(CAPABILITY_TAGS_V1))
+    .max(CAPABILITY_TAGS_MAX)
+    .optional()
+    .describe(`Up to ${CAPABILITY_TAGS_MAX} controlled capability tags. Unknown tags are rejected.`),
 });
 
 export const check8004AgentInput = z.object({
@@ -413,7 +459,7 @@ export function safePayPlanOutputProtect(opts?: { includeTrustProfile?: boolean 
 
 export const safePayPlanOutput = safePayPlanOutputProtect({ includeTrustProfile: true });
 
-export type SafePayPlanOutput = z.infer<typeof safePayPlanOutput>;
+export type SafePayPlanOutput = z.infer<typeof safePayPlanOutputLegacy>;
 
 const capabilityTagEnum = z.enum([
   "web-search",
@@ -823,6 +869,31 @@ export const checkSellerOutput = z
   })
   .strict();
 
+/** P1-4 both flags on: object next_action is required. P1-3 protect block stays optional. */
+export const safePayPlanOutputTrustFunnel = safePayPlanOutputLegacy
+  .extend({
+    sdk_call: z.union([z.string(), z.null()]),
+    protect: safePayProtectBlockSchema.optional(),
+    next_action: nextActionV1Schema,
+  })
+  .strict();
+
+/** P1-4 funnel/ranking flags on: machine-readable next_action; legacy plain string moves to next_step. */
+export const sellerProtectRegistrationStatusSchema = z.enum(["registered", "not_registered", "unavailable"]);
+
+export const checkSellerOutputTrustFunnel = checkSellerOutput
+  .omit({ next_action: true })
+  .extend({
+    next_step: z.string().nullable(),
+    next_action: nextActionV1Schema.nullable(),
+    protect_registration: sellerProtectRegistrationStatusSchema
+      .optional()
+      .describe(
+        "Protect registry verdict for this listing (host + pay_to). Distinct from protectSupported-style booleans in next_action routing.",
+      ),
+  })
+  .strict();
+
 const sellerAttestationSignatureEnvelope = z
   .object({
     algorithm: z.literal("Ed25519"),
@@ -1044,6 +1115,10 @@ export const findSellersOutput = z
           result_unseen_30d: z.number().int(),
           delivered_rate_pct: z.number().nullable(),
           wilson_lower_bound: z.number(),
+          protect_adjusted_lower_bound: z.number().optional(),
+          protect_supported: z.boolean().optional(),
+          capability_tags: z.union([z.array(z.string()), z.null()]).optional(),
+          capability_tags_reason: z.literal("capability_tags_unavailable").optional(),
           last_attempt_at: z.string().nullable(),
           record_url: z.string(),
         })
@@ -1065,6 +1140,7 @@ export const findSellersOutput = z
     rules_version: z.string(),
     as_of: iso,
     truncated: z.boolean(),
+    next_action: nextActionV1Schema.optional(),
   })
   .strict();
 

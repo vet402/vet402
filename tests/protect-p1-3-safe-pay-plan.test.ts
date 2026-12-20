@@ -260,6 +260,8 @@ test("SAFE_PAY_PLAN_PROTECT_ENABLED does not change check_x402_seller output", a
   const on = await checkSeller(checkDeps(), { url: "https://seller.example/v1" });
   assert.deepEqual(on, off);
   assert.equal("protect" in off, false);
+  assert.equal("catalog_pay_to" in off, false);
+  assert.equal("catalog_pay_to" in on, false);
 });
 
 test("evaluateProtectBridgeUnavailable maps protect to bridge_unavailable", () => {

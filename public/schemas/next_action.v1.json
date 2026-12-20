@@ -1,0 +1,40 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://vet402.com/schemas/next_action.v1.json",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["action_kind", "protect_recommended", "reason_code"],
+  "properties": {
+    "action_kind": {
+      "type": "string",
+      "enum": ["call_mcp_tool", "call_sdk_protect_pay", "call_standard_x402", "select_alternative", "abort"]
+    },
+    "mcp_tool": {
+      "type": ["string", "null"],
+      "enum": [
+        "find_x402_sellers",
+        "check_x402_seller",
+        "get_agent_trust_profile",
+        "safe_pay_plan",
+        "check_after_payment",
+        null
+      ]
+    },
+    "mcp_args": { "type": ["object", "null"] },
+    "sdk_call": {
+      "type": ["object", "null"],
+      "additionalProperties": false,
+      "required": ["package", "method", "mode"],
+      "properties": {
+        "package": { "const": "@vet402/sdk" },
+        "method": { "const": "protect_pay" },
+        "mode": { "type": "string", "enum": ["session-batch", "single-order"] }
+      }
+    },
+    "protect_recommended": { "type": "boolean" },
+    "reason_code": {
+      "type": "string",
+      "pattern": "^(?:[a-z][a-z0-9_]{1,47}|rule_violation:[a-z0-9_]{1,32})$"
+    }
+  }
+}

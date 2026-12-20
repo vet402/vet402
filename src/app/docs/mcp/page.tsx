@@ -36,6 +36,7 @@ import {
 } from "@/lib/mcp/public-limits";
 import { TOOL_TEXT } from "@/lib/mcp/text";
 import { TOOL_NAMES } from "@/lib/mcp/tools";
+import { CAPABILITY_TAGS_V1 } from "@/lib/discovery/capability-tags";
 import { MCP_DOCS_TOOL_APPROVAL } from "@/lib/docs/mcp-try-in-chat";
 import { MCP_CONNECT_STEPS, MCP_READ_ONLY_LINE, MCP_REFUSED_SECTION } from "@/lib/docs/mcp-first-prompts";
 import { TryInChat } from "@/components/docs/TryInChat";
@@ -289,6 +290,36 @@ export default async function McpDocsPage() {
           />
             </div>
           </details>
+        </section>
+
+        <section id="capability-tags" className="scroll-mt-32 space-y-3">
+          <h2 className="sec-head">
+            <span className="sec-no">§</span>
+            <span>Capability tags for find_x402_sellers</span>
+          </h2>
+          <p className="m-0 text-[0.8125rem] text-brand">
+            When <code className="text-brand-deep">PROTECT_RANKING_BLEND_ENABLED</code> is true, optional{" "}
+            <code className="text-brand-deep">capability_tags</code> on{" "}
+            <code className="text-brand-deep">find_x402_sellers</code> accepts up to 5 controlled tags. Unknown tags
+            return <code className="text-brand-deep">invalid_capability_tag</code>. Optional{" "}
+            <code className="text-brand-deep">protect_supported: true</code> keeps only sellers whose listing host and{" "}
+            <code className="text-brand-deep">pay_to</code> both match the signed Protect registry. When the blend flag
+            is off, <code className="text-brand-deep">protect_supported: true</code> or a non-empty{" "}
+            <code className="text-brand-deep">capability_tags</code> list returns{" "}
+            <code className="text-brand-deep">invalid_query</code> with{" "}
+            <code className="text-brand-deep">protect_ranking_blend_disabled</code>. Capability tags on a listing come
+            from operator-assigned rows, not from the
+            URL path.
+            When <code className="text-brand-deep">VET402_PROTECT_PAY_FUNNEL_ENABLED</code> and{" "}
+            <code className="text-brand-deep">SAFE_PAY_PLAN_PROTECT_ENABLED</code> are both true,{" "}
+            <code className="text-brand-deep">check_x402_seller</code> and <code className="text-brand-deep">safe_pay_plan</code>{" "}
+            add a machine-readable <code className="text-brand-deep">next_action</code> object. When either flag is off,{" "}
+            <code className="text-brand-deep">check_x402_seller</code> keeps the legacy string{" "}
+            <code className="text-brand-deep">next_action</code>.{" "}
+            <code className="text-brand-deep">find_x402_sellers</code> includes <code className="text-brand-deep">next_action</code>{" "}
+            when both flags are true, including calls that omit discovery filters.
+          </p>
+          <p className="m-0 font-mono text-[0.75rem] text-brand-lift">{CAPABILITY_TAGS_V1.join(", ")}</p>
         </section>
 
         <section id="limits" className="scroll-mt-32 space-y-3">

@@ -314,6 +314,10 @@ export const ERROR_TEXT = {
   invalid_method: "method must be 1 to 10 letters, such as GET or POST.",
   invalid_network: "network must be a CAIP-2 id or a published slug such as base or solana.",
   invalid_query: "query must be 1 to 80 characters with at least one non-space character, such as weather.",
+  invalid_capability_tag:
+    "Each capability_tags entry must be one of the 16 controlled tags on https://vet402.com/docs/mcp#capability-tags (at most 5 tags).",
+  protect_ranking_blend_disabled:
+    "protect_supported and capability_tags apply only when PROTECT_RANKING_BLEND_ENABLED is on (default off).",
   missing_query: "Pass at least one of agentId, origin, or payTo.",
   parent_order_ref_disabled:
     "verify_parent_order_ref is off until PARENT_ORDER_REF_ENABLED is on (same switch as POST /api/v1/parent-order-ref/verify).",

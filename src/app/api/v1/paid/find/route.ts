@@ -21,11 +21,12 @@ function findWithStore(request: NextRequest): Promise<Response> {
     );
   }
   return handleFind(request, {
-    findAlternatives: (like, limit) =>
+    findAlternatives: (like, limit, ctx) =>
       readFindAlternatives(db, like, {
         limit,
         minDeliveredPct: FIND_MIN_DELIVERED_PCT,
         windowDays: FIND_WINDOW_DAYS,
+        ...ctx,
       }),
   });
 }
