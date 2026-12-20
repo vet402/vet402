@@ -101,7 +101,7 @@ export type DecisionResult = {
    */
   verified_terms: VerifiedTerms | null;
   /**
-   * x402_endpoints.pay_to for protect registration lookup (role=payer). null when payee or missing.
+   * x402_endpoints.pay_to for protect registration lookup. Same value on payer and payee.
    * Payment decisions use verified_terms; this is the catalog-declared pay_to only.
    */
   catalog_pay_to: string | null;
@@ -493,6 +493,7 @@ export async function decide(req: DecideRequest): Promise<DecisionResult | null>
       if (req.missTiming) req.missTiming.db_decide_registry_wait = performance.now() - tWait;
       return registry;
     };
+    const catalogPayTo = loaded.endpoint.payTo ?? null;
     if (req.role === "payer") {
       let score: { trustScore: number; recommendation: Recommendation } | null = null;
       const payTo = loaded.endpoint.payTo;
@@ -545,7 +546,7 @@ export async function decide(req: DecideRequest): Promise<DecisionResult | null>
         req.missTiming.db_decide_refunds_wait = performance.now() - tRefundsWait;
       }
       return attachSellerRefundsToDecision(
-        { ...built, catalog_pay_to: loaded.endpoint.payTo ?? null },
+        { ...built, catalog_pay_to: catalogPayTo },
         loaded.endpoint.canonicalUrl,
         undefined,
         refundsP,
@@ -565,7 +566,7 @@ export async function decide(req: DecideRequest): Promise<DecisionResult | null>
     });
     if (req.missTiming) req.missTiming.db_decide_build = performance.now() - tBuild;
     return attachSellerRefundsToDecision(
-      { ...built, catalog_pay_to: null },
+      { ...built, catalog_pay_to: catalogPayTo },
       loaded.endpoint.canonicalUrl,
     );
   };
