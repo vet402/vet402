@@ -32,17 +32,31 @@ function isSafeIdChar(c: string): boolean {
   return c.length === 1 && /^[a-zA-Z0-9_-]$/.test(c);
 }
 
-/** Accept only `^<literal prefix>[<alnum/_ -> class>]{m,n}$` (seller patterns are never executed as RegExp). */
+const PARSEABLE_ID_SUFFIX_CAP = 128;
+
+/** Accept `^prefix[class]{m,n}$`, `+`, `*` quantifiers (seller patterns are never executed as RegExp). */
 export function parseSafeSellerPaymentIdPattern(raw: string): SafeSellerPaymentIdPattern | null {
   if (typeof raw !== "string" || raw.length === 0) return null;
-  const single = raw.match(/^\^([^[\]\\^$.*+?{}()|]+)\[([^\]]+)\]\{(\d+)\}\$$/);
-  const ranged = raw.match(/^\^([^[\]\\^$.*+?{}()|]+)\[([^\]]+)\]\{(\d+),(\d+)\}\$$/);
-  const m = ranged ?? single;
+  const m = raw.match(/^\^([^\[]*)\[([^\]]+)\](\{(\d+),(\d+)\}|\{(\d+)\}|\+|\*)\$$/);
   if (!m) return null;
   const prefix = m[1]!;
   const classInner = m[2]!;
-  const minSuffix = Number(m[3]);
-  const maxSuffix = ranged ? Number(m[4]) : minSuffix;
+  const quant = m[3]!;
+  let minSuffix: number;
+  let maxSuffix: number;
+  if (quant === "+") {
+    minSuffix = 1;
+    maxSuffix = PARSEABLE_ID_SUFFIX_CAP;
+  } else if (quant === "*") {
+    minSuffix = 0;
+    maxSuffix = PARSEABLE_ID_SUFFIX_CAP;
+  } else if (m[4] !== undefined && m[5] !== undefined) {
+    minSuffix = Number(m[4]);
+    maxSuffix = Number(m[5]);
+  } else {
+    minSuffix = Number(m[6]);
+    maxSuffix = minSuffix;
+  }
   if (!Number.isInteger(minSuffix) || !Number.isInteger(maxSuffix) || minSuffix < 0 || maxSuffix < minSuffix) {
     return null;
   }
@@ -221,10 +235,6 @@ export function assertPaymentIdentifierBuildable(
   challenge: { bodyText: string; headers: Headers },
 ): string {
   const c = challengeConstraints(challenge);
-  const rawPattern = idSchemaOnChallenge(challenge)?.pattern;
-  if (typeof rawPattern === "string" && rawPattern.length > 0 && c.pattern === null) {
-    throw new Error("payment_identifier_id_pattern");
-  }
   return buildPaymentIdentifierId(uniqueMaterial, c.pattern, {
     minLength: c.minLength,
     maxLength: c.maxLength,
@@ -236,10 +246,6 @@ export function paymentIdentifierFromChallenge(
   challenge: { bodyText: string; headers: Headers },
 ): Record<string, unknown> {
   const c = challengeConstraints(challenge);
-  const rawPattern = idSchemaOnChallenge(challenge)?.pattern;
-  if (typeof rawPattern === "string" && rawPattern.length > 0 && c.pattern === null) {
-    throw new Error("payment_identifier_id_pattern");
-  }
   const id = buildPaymentIdentifierId(uniqueMaterial, c.pattern, {
     minLength: c.minLength,
     maxLength: c.maxLength,
@@ -271,10 +277,6 @@ export function paymentIdentifierExtensions(
 /** Probe whether any realistic one-time material can satisfy the seller pattern (before gateway sign). */
 export function assertPaymentIdentifierPatternReachable(challenge: { bodyText: string; headers: Headers }): void {
   const c = challengeConstraints(challenge);
-  const rawPattern = idSchemaOnChallenge(challenge)?.pattern;
-  if (typeof rawPattern === "string" && rawPattern.length > 0 && c.pattern === null) {
-    throw new Error("payment_identifier_id_pattern");
-  }
   if (!c.pattern) return;
   buildPaymentIdentifierId("f".repeat(32), c.pattern, {
     minLength: c.minLength,
@@ -285,7 +287,7 @@ export function assertPaymentIdentifierPatternReachable(challenge: { bodyText: s
 export type PaymentShapeFromHeader = {
   paymentIdentifierSent: boolean;
   paymentResourceEchoed: boolean;
-  paymentAmountAligned: boolean;
+  paymentAmountAligned: boolean | null;
   paymentResourceUrlAligned: boolean;
 };
 
@@ -466,19 +468,21 @@ function identifierIdOnHeader(decoded: Record<string, unknown>): boolean {
 
 /**
  * Flags for public attribution come from the header bytes that were built,
- * not from the 402 challenge. An undecodable header leaves every flag false.
+ * not from the 402 challenge. Amount alignment is unknown when the header cannot be read.
  */
 export function paymentShapeFromSentHeader(input: {
   header: { headerName: string; headerValue: string };
   sellerResource: Record<string, unknown> | null;
   resourceUrl?: string;
+  /** 402 accept.amount before any authorization alignment (compare sent value to this). */
+  challengeAcceptAmount?: string;
 }): PaymentShapeFromHeader {
   const decoded = decodeSentPaymentHeader(input.header);
   if (!decoded) {
     return {
       paymentIdentifierSent: false,
       paymentResourceEchoed: false,
-      paymentAmountAligned: false,
+      paymentAmountAligned: null,
       paymentResourceUrlAligned: false,
     };
   }
@@ -497,11 +501,21 @@ export function paymentShapeFromSentHeader(input: {
     typeof input.resourceUrl === "string" && sentUrl !== null && sentUrl !== input.resourceUrl;
   const payload = asRecord(decoded.payload);
   const authorization = asRecord(payload?.authorization);
-  const accepted = asRecord(decoded.accepted);
-  const paymentAmountAligned =
-    typeof authorization?.value === "string" &&
-    typeof accepted?.amount === "string" &&
-    authorization.value === accepted.amount;
+  const sentValue = authorization?.value;
+  const declaredAmount = input.challengeAcceptAmount;
+  let paymentAmountAligned: boolean | null;
+  if (typeof sentValue !== "string") {
+    paymentAmountAligned = null;
+  } else if (typeof declaredAmount === "string") {
+    paymentAmountAligned = sentValue === declaredAmount;
+  } else {
+    const accepted = asRecord(decoded.accepted);
+    if (typeof accepted?.amount !== "string") {
+      paymentAmountAligned = null;
+    } else {
+      paymentAmountAligned = sentValue === accepted.amount;
+    }
+  }
   return { paymentIdentifierSent, paymentResourceEchoed, paymentAmountAligned, paymentResourceUrlAligned };
 }
 
@@ -511,6 +525,7 @@ export function paymentShapeMetaForEvmSignedHeader(input: {
   header: { headerName: string; headerValue: string };
   candidateResourceUrl: string;
   paymentIdentifierRequired: boolean;
+  challengeAcceptAmount?: string;
 }): Record<string, unknown> {
   const sellerResource = sellerResourceForPaymentShape(input.challengeForPaymentHeader);
   const resourceFlags = paymentResourceShapeFlags({
@@ -522,6 +537,7 @@ export function paymentShapeMetaForEvmSignedHeader(input: {
     header: input.header,
     sellerResource,
     resourceUrl: input.candidateResourceUrl,
+    challengeAcceptAmount: input.challengeAcceptAmount,
   });
   return {
     paymentIdentifierRequired: input.paymentIdentifierRequired,
