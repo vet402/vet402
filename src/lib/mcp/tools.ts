@@ -163,6 +163,7 @@ import {
   type SellerProtectRegistration,
 } from "@/lib/protect/seller-registration";
 import { amountUsdFromVerifiedAmount, nextActionV1FromProtectNext, nextAfterFind } from "@/lib/discovery/next-action";
+import { protectUnavailableBody } from "@/lib/protect/protect-unavailable";
 import { lostSalesMcpPayload, type SellerLostSalesRead } from "@/lib/sellers/lost-sales";
 import { getDb } from "@/lib/db/client";
 import {
@@ -1296,7 +1297,11 @@ export async function findSellers(
     capability_tags?: string[];
   },
 ): Promise<
-  FindSellersOutput | "invalid_query" | "invalid_capability_tag" | typeof FIND_DISCOVERY_FILTER_REASON_CODE
+  | FindSellersOutput
+  | "invalid_query"
+  | "invalid_capability_tag"
+  | "bridge_unavailable"
+  | typeof FIND_DISCOVERY_FILTER_REASON_CODE
 > {
   const discoveryOn = p14FindDiscoveryFiltersEnabled();
   if (!discoveryOn) {
@@ -1358,6 +1363,9 @@ export async function findSellers(
     ? await loadSellerProtectRegistration(protectRegistryLoader(deps))
     : null;
   const registry = sellerRegistration?.registry ?? null;
+  if (input.protect_supported === true && registry?.ok === false) {
+    return "bridge_unavailable";
+  }
   const [pool, untestedLists] = await Promise.all([
     listingsForLikes(likes, deps.findAlternatives, readCtx),
     Promise.all(likes.map((like) => deps.findUntested(like, readCtx))),
@@ -1549,6 +1557,14 @@ export function registerVet402Tools(server: McpServer, deps: McpDeps, state: Mcp
           if (out === "invalid_capability_tag") return fail("invalid_capability_tag");
           if (out === FIND_DISCOVERY_FILTER_REASON_CODE) return fail(FIND_DISCOVERY_FILTER_REASON_CODE);
           if (out === "invalid_query") return fail("invalid_query");
+          if (out === "bridge_unavailable") {
+            state.unavailable = true;
+            const body = protectUnavailableBody("bridge_unavailable");
+            return {
+              isError: true,
+              content: [{ type: "text", text: JSON.stringify(body) }],
+            };
+          }
           return ok(out);
         }),
     );

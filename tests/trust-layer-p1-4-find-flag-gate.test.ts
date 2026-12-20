@@ -116,6 +116,7 @@ test("blend on: protect_supported alone does not require tag table (D05)", async
         return Promise.resolve({ fetchedAt, listings: pool });
       },
       db: null,
+      protectRegistrationForRequest: async () => ({ registry: { ok: true, active: new Map() } }),
     });
     assert.equal(http.status, 200);
     await assert.rejects(

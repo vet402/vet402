@@ -80,6 +80,7 @@ test("p14rq high1: flag/blend matrix rejects silent unfiltered discovery respons
   for (const flags of FLAG_ROWS) {
     applyFlags(flags);
     const blendOn = flags.blend === "true";
+    if (blendOn) installRegistry(["registered.example"]);
     for (const filterCase of FILTER_CASES) {
       const shouldReject = !blendOn && filterCase.label !== "neither";
       const http = await handleFind(

@@ -7,7 +7,8 @@ import { PROTECT_P14_INVARIANT_TABLE } from "./fixtures/protect-p1-4-decision-ta
 import { handleFind } from "@/lib/find/find-handler";
 import { loadSellerProtectRegistration } from "@/lib/protect/seller-registration";
 import type { FindListing } from "@/lib/find/reads";
-import { registerVet402Tools, type McpDeps } from "@/lib/mcp/tools";
+import { findSellers, registerVet402Tools, type McpDeps } from "@/lib/mcp/tools";
+import { protectUnavailableBody } from "@/lib/protect/protect-unavailable";
 import type { CheckSellerDeps } from "@/lib/mcp/check-seller-deps";
 import { wilsonLower, findJudgedAttempts } from "@/lib/find/rank";
 
@@ -152,6 +153,81 @@ test("find blend on: registry throw returns 200 with Wilson ranking", async () =
   const body = (await res.json()) as { alternatives: { wilson_lower_bound: number }[] };
   assert.equal(body.alternatives.length, 1);
   assert.equal(body.alternatives[0]!.wilson_lower_bound, wilson);
+});
+
+test("find blend on: protect_supported=true with registry throw returns 503 bridge_unavailable", async () => {
+  setEnv("PROTECT_RANKING_BLEND_ENABLED", "true");
+  const listing = sampleListing();
+  const expected = protectUnavailableBody("bridge_unavailable");
+  const res = await handleFind(
+    new Request("https://vet402.com/api/v1/find?q=weather&protect_supported=true"),
+    {
+      findAlternatives: async () => ({ fetchedAt: "2026-12-20T00:00:00.000Z", listings: [listing] }),
+      db: null,
+      protectRegistrationForRequest: () =>
+        loadSellerProtectRegistration(async () => {
+          throw new Error("registry snapshot exploded");
+        }),
+    },
+  );
+  assert.equal(res.status, 503);
+  const body = (await res.json()) as Record<string, unknown>;
+  assert.equal(body.code, expected.code);
+  assert.equal(body.reason_code, "bridge_unavailable");
+  assert.equal(body.retryable, true);
+  assert.equal(body.retry_after_seconds, 30);
+  assert.equal(Array.isArray(body.alternatives), false);
+});
+
+test("MCP find_x402_sellers protect_supported=true with registry throw is unavailable, not empty 200", async () => {
+  setEnv("PROTECT_RANKING_BLEND_ENABLED", "true");
+  const listing = sampleListing();
+  const expected = protectUnavailableBody("bridge_unavailable");
+  const deps = {
+    now: () => new Date("2026-12-20T00:00:00Z"),
+    findAlternatives: async () => ({ fetchedAt: "2026-12-20T00:00:00.000Z", listings: [listing] }),
+    findUntested: async () => [],
+    loadProtectRegistryForSellers: async () => {
+      throw new Error("registry snapshot exploded");
+    },
+  } as unknown as McpDeps;
+  const direct = await findSellers(deps, { query: "weather", protect_supported: true });
+  assert.equal(direct, "bridge_unavailable");
+
+  const handlers = new Map<
+    string,
+    (args: Record<string, unknown>) => Promise<{
+      isError?: boolean;
+      structuredContent?: Record<string, unknown>;
+      content?: { type: string; text: string }[];
+    }>
+  >();
+  const state = { unavailable: false };
+  registerVet402Tools(
+    {
+      registerTool: (
+        name: string,
+        _meta: unknown,
+        h: (args: Record<string, unknown>) => Promise<{
+          isError?: boolean;
+          structuredContent?: Record<string, unknown>;
+          content?: { type: string; text: string }[];
+        }>,
+      ) => {
+        handlers.set(name, h);
+      },
+    } as never,
+    deps,
+    state,
+  );
+  const mcp = await handlers.get("find_x402_sellers")!({ query: "weather", protect_supported: true });
+  assert.equal(mcp.isError, true);
+  assert.equal(state.unavailable, true);
+  const payload = JSON.parse(mcp.content?.[0]?.text ?? "{}") as Record<string, unknown>;
+  assert.equal(payload.code, expected.code);
+  assert.equal(payload.reason_code, "bridge_unavailable");
+  assert.equal(payload.retryable, true);
+  assert.equal(payload.retry_after_seconds, 30);
 });
 
 test("safe_pay_plan uses one registry read and one payment kind when registry throws", async () => {

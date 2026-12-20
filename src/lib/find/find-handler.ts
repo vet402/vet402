@@ -27,6 +27,7 @@ import { buildFindProtectRankMeta, protectFindRankingFromMeta } from "@/lib/prot
 import { protectRankingBlendEnabled } from "@/lib/protect/config";
 import { isListingProtectSupported } from "@/lib/protect/seller-origins";
 import { loadSellerProtectRegistration } from "@/lib/protect/seller-registration";
+import { protectUnavailableBody } from "@/lib/protect/protect-unavailable";
 import type { RegistryLoadResult } from "@/lib/protect/registry-snapshot";
 import type { Db } from "@/lib/find/reads";
 import { getDb } from "@/lib/db/client";
@@ -261,6 +262,14 @@ export async function handleFind(request: Request, deps: FindDeps): Promise<Resp
       ? await (deps.protectRegistrationForRequest ?? loadSellerProtectRegistration)()
       : null;
     const registry = registryLoad?.registry ?? null;
+    if (discovery.options.protectSupportedFilter && registry?.ok === false) {
+      return json(
+        request,
+        503,
+        { ...protectUnavailableBody("bridge_unavailable"), documentation: FIND_DOCS },
+        baseHeaders,
+      );
+    }
     const { listings: pool, protectMeta: filterMeta } = await prepareFindListings(
       found.listings,
       discovery,
