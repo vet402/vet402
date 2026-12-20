@@ -86,7 +86,7 @@ test("mayRequestPaymentSignature: unproven host never asks for a signature", () 
   assert.match(src, /mayRequestPaymentSignature\(phase\)/);
   assert.match(src, /Confirm the proof before/);
   const payStart = src.indexOf("const pay = useCallback");
-  const payEnd = src.indexOf("}, [account, busy, host, phase, quotedAtomic, signatureHeld, statusUnknown, token]);");
+  const payEnd = src.indexOf("}, [account, busy, host, phase, proofReissueRequired, quotedAtomic, signatureHeld, statusUnknown, token]);");
   assert.match(src, /heldPaymentHeader/);
   assert.ok(payStart > 0 && payEnd > payStart);
   const payBody = src.slice(payStart, payEnd);
@@ -1713,7 +1713,7 @@ test("unknown grant status disables the sign button and shows the wait message",
   const src = readFileSync("src/components/sellers/SellerPlanBrowserPay.tsx", "utf8");
   assert.match(src, /SELLER_PLAN_STATUS_UNKNOWN_MESSAGE/);
   assert.match(src, /statusUnknown/);
-  assert.match(src, /disabled=\{busy \|\| !account \|\| !quotedAtomic \|\| statusUnknown \|\| signatureHeld\}/);
+  assert.match(src, /disabled=\{busy \|\| !account \|\| !quotedAtomic \|\| statusUnknown \|\| signatureHeld \|\| proofReissueRequired\}/);
   assert.match(src, /sellerPlanBrowserPayHoldsSignature/);
 });
 
@@ -1839,14 +1839,23 @@ test("pp10 low: missing proofs.token_hash 503 does not name the migration file p
 });
 
 test("public buySellerPlan docs name proof readiness reason codes, not SQL paths", () => {
-  for (const file of ["docs/openapi.yaml", "data/listings/openapi.json"] as const) {
-    const spec = readFileSync(file, "utf8");
-    const start = spec.indexOf(file.endsWith(".json") ? '"operationId": "buySellerPlan"' : "operationId: buySellerPlan");
-    assert.ok(start >= 0, file);
-    const slice = spec.slice(start, start + 6000);
-    assert.match(slice, /seller_plan_proof_token_hash_not_ready/);
-    assert.match(slice, /seller_plan_proof_reissue_required/);
-    assert.doesNotMatch(slice, /2026-12-20-seller-plan-proof-token-hash\.sql/);
+  const sliceJson = (text: string) => {
+    const start = text.indexOf('"/api/v1/billing/seller-plan"');
+    const end = text.indexOf('"/api/v1/billing/seller-plan/proof"', start);
+    return text.slice(start, end);
+  };
+  const sliceYaml = (text: string) => {
+    const start = text.indexOf("\n  /api/v1/billing/seller-plan:");
+    const end = text.indexOf("\n  /api/v1/billing/seller-plan/proof:", start);
+    return text.slice(start, end);
+  };
+  for (const [file, slice] of [
+    ["data/listings/openapi.json", sliceJson(readFileSync("data/listings/openapi.json", "utf8"))],
+    ["docs/openapi.yaml", sliceYaml(readFileSync("docs/openapi.yaml", "utf8"))],
+  ] as const) {
+    assert.match(slice, /seller_plan_proof_token_hash_not_ready/, file);
+    assert.match(slice, /seller_plan_proof_reissue_required/, file);
+    assert.doesNotMatch(slice, /2026-12-20-seller-plan-proof-token-hash\.sql/, file);
   }
 });
 
