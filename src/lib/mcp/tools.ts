@@ -89,6 +89,8 @@ import {
   safePayPlanInput,
   safePayPlanInputLegacy,
   safePayPlanOutput,
+  getPriceReferenceInput,
+  getPriceReferenceOutput,
   safePayPlanOutputLegacy,
   safePayPlanOutputProtect,
   requestPaymentApprovalInput,
@@ -133,6 +135,8 @@ import {
 import { PURCHASE_RECEIPT_DOCS, PURCHASE_RECEIPT_JWKS_URL } from "@/lib/receipts/purchase-receipt-public";
 import { requestPaymentApproval } from "@/lib/approve/request";
 import { getPaymentApproval } from "@/lib/approve/get";
+import { runGetPriceReference } from "@/lib/price-reference/handle";
+import { priceReferenceEnabled } from "@/lib/price-reference/config";
 import type { CheckSellerDeps } from "./check-seller-deps";
 
 export type { CheckSellerDeps } from "./check-seller-deps";
@@ -160,6 +164,7 @@ export const TOOL_NAMES = {
   safePayPlan: "safe_pay_plan",
   requestPaymentApproval: "request_payment_approval",
   getPaymentApproval: "get_payment_approval",
+  getPriceReference: "get_price_reference",
   getAgentTrustProfile: "get_agent_trust_profile",
   verifyMandate: "verify_mandate",
   verifyAgreedTerms: "verify_agreed_terms",
@@ -201,6 +206,10 @@ export function agentTrustProfileToolListed(): boolean {
 
 export function verifyParentOrderRefToolListed(): boolean {
   return parentOrderRefEnabled();
+}
+
+export function priceReferenceToolListed(): boolean {
+  return priceReferenceEnabled();
 }
 
 export type SellerPageLoaders = Parameters<typeof resolveSellerPage>[1];
@@ -1657,6 +1666,33 @@ export function registerVet402Tools(server: McpServer, deps: McpDeps, state: Mcp
         return ok(out);
       }),
   );
+  if (priceReferenceEnabled()) {
+    server.registerTool(
+      TOOL_NAMES.getPriceReference,
+      {
+        title: TOOL_TEXT.get_price_reference.title,
+        description: TOOL_TEXT.get_price_reference.description,
+        inputSchema: getPriceReferenceInput,
+        outputSchema: getPriceReferenceOutput,
+        annotations: { title: TOOL_TEXT.get_price_reference.title, ...ANNOTATIONS },
+      },
+      async (args) =>
+        guarded(state, TOOL_NAMES.getPriceReference, async () => {
+          const result = await runGetPriceReference(
+            typeof args.use_bucket === "string" ? args.use_bucket : undefined,
+            typeof args.network === "string" ? args.network : undefined,
+          );
+          if (!result.ok) {
+            if (result.code === "missing_use_bucket") return fail("missing_use_bucket");
+            if (result.code === "invalid_use_bucket") return fail("invalid_use_bucket");
+            if (result.code === "invalid_network") return fail("invalid_network");
+            if (result.code === "signature_unavailable") return fail("signature_unavailable");
+            return fail("temporarily_unavailable");
+          }
+          return ok(result.body);
+        }),
+    );
+  }
   server.registerTool(
     TOOL_NAMES.getPaymentApproval,
     {

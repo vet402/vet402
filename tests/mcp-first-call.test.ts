@@ -6,6 +6,7 @@ import { parseBody } from "./mcp-route.test";
 
 delete process.env.DATABASE_URL;
 process.env.PROXY_HEADER_SOURCE = "generic";
+process.env.PRICE_REFERENCE_ENABLED = "true";
 
 const V2025 = { "mcp-protocol-version": "2025-06-18" };
 const init = {
@@ -74,6 +75,7 @@ test("tools/list descriptions start with required arguments", async () => {
     "check_8004_agent",
     "check_concordium_agent",
     "check_nearai_attestation",
+    "get_price_reference",
   ] as const) {
     const t = tools.find((x) => x.name === name);
     assert.ok(t, name);
@@ -121,6 +123,7 @@ const FIRST_FAILS: FirstFailCase[] = [
   { tool: "safe_pay_plan", args: {}, code: "missing_x402_url", hint: /api\.exa\.ai\/search/ },
   { tool: "check_8004_agent", args: {}, code: "invalid_agent_id", hint: /agentId/ },
   { tool: "check_concordium_agent", args: {}, code: "invalid_concordium_agent", hint: /1350/ },
+  { tool: "get_price_reference", args: {}, code: "missing_use_bucket", hint: /weather/ },
 ];
 
 for (const c of FIRST_FAILS) {

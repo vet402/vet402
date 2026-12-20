@@ -74,6 +74,7 @@ export type ClientUsageRoute =
   | "rest:decision"
   | "rest:presign"
   | "rest:find"
+  | "rest:price_reference"
   | "paid:find"
   | typeof SAFEPAY_USAGE_ROUTE
   | McpUsageRoute

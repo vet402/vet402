@@ -182,6 +182,12 @@ export function getResponseSigningJwks(): Vet402Jwks {
   return { keys };
 }
 
+/** Kid of the configured response signing key without signing probe bytes. */
+export function getResponseSigningKid(): string | null {
+  const loaded = loadSigningKey();
+  return loaded?.kid ?? null;
+}
+
 /**
  * 応答署名と同じ鍵で、呼び手が作ったバイト列に署名する（2026-11-30 A-L4 購入受領証）。
  * 新しい鍵は作らない。呼び手はバイト列の先頭に用途の接頭辞を付け、応答署名（JCS の "{" で始まる）と取り違えない形にする。
