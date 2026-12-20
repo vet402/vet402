@@ -12,6 +12,8 @@ import {
   REGISTRY_SNAPSHOT_TYPE,
   resetProtectRegistryCacheForTests,
 } from "@/lib/protect/registry-snapshot";
+import { evaluateProtectPlan } from "@/lib/protect/safe-pay-plan-protect";
+import { protectUnavailableBody, protectUnavailableRetryable } from "@/lib/protect/protect-unavailable";
 import { runSafePayProtectEligibility } from "@/lib/protect/safe-pay-eligibility";
 import { resolveFindListingRegistration } from "@/lib/protect/seller-registration";
 import type { RegistryLoadResult } from "@/lib/protect/registry-snapshot";
@@ -202,4 +204,129 @@ test("p14z high1: find-registered seller without verified_terms is registered on
     assert.equal(elig.eval.next_action.action_kind, "call_sdk_protect_pay");
   }
 });
+
+type Rec = "ALLOW" | "WARN" | "BLOCK";
+type Reg = "registered" | "not_registered" | "unavailable";
+
+const TABLE: Record<Rec, Record<Reg, { reason_code: string; retryable: boolean; action_kind: string }>> = {
+  ALLOW: {
+    registered: { reason_code: "eligible", retryable: false, action_kind: "call_sdk_protect_pay" },
+    not_registered: { reason_code: "seller_not_registered", retryable: false, action_kind: "call_standard_x402" },
+    unavailable: { reason_code: "bridge_unavailable", retryable: true, action_kind: "call_standard_x402" },
+  },
+  WARN: {
+    registered: { reason_code: "warn_use_escrow", retryable: false, action_kind: "call_sdk_protect_pay" },
+    not_registered: { reason_code: "warn_unprotected", retryable: false, action_kind: "select_alternative" },
+    unavailable: { reason_code: "bridge_unavailable", retryable: true, action_kind: "select_alternative" },
+  },
+  BLOCK: {
+    registered: { reason_code: "score_blocked", retryable: false, action_kind: "abort" },
+    not_registered: { reason_code: "score_blocked", retryable: false, action_kind: "abort" },
+    unavailable: { reason_code: "score_blocked", retryable: false, action_kind: "abort" },
+  },
+};
+
+test("p14z high2: recommendation x registration table pins reason_code and retryable", () => {
+  flagsBothOn();
+  for (const recommendation of ["ALLOW", "WARN", "BLOCK"] as const) {
+    for (const registration of ["registered", "not_registered", "unavailable"] as const) {
+      const expected = TABLE[recommendation][registration];
+      const out = evaluateProtectPlan({
+        recommendation,
+        registered: registration === "registered",
+        registryUnavailableContinue: registration === "unavailable",
+        amountUsd: 1,
+        sessionEconomicOk: true,
+        planUrl: API,
+      });
+      assert.equal(out.next_action.reason_code, expected.reason_code, `${recommendation} ${registration} reason`);
+      assert.equal(out.protect.reason_code, expected.reason_code, `${recommendation} ${registration} protect`);
+      assert.equal(out.next_action.action_kind, expected.action_kind, `${recommendation} ${registration} action`);
+      assert.equal(
+        protectUnavailableRetryable(out.next_action.reason_code),
+        expected.retryable,
+        `${recommendation} ${registration} retryable`,
+      );
+      if (expected.retryable) {
+        const body = protectUnavailableBody("bridge_unavailable");
+        assert.equal(body.retryable, true);
+        assert.equal(body.retry_after_seconds, 30);
+      }
+    }
+  }
+});
+
+test("p14z high2: WARN registry unavailable on plan and eligibility is bridge_unavailable retryable", async () => {
+  flagsBothOn();
+  const { buildDecision } = await import("@/lib/decision/decide");
+  const decision = {
+    ...buildDecision({
+      role: "payer",
+      subject: {
+        type: "resource",
+        id: "r".repeat(64),
+        endpoint_id: "e".repeat(64),
+        observatory_id: OBS,
+        canonical_url: API,
+        method: "GET",
+      },
+      facts: {
+        l0: { status: "pass", observed_at: "2026-12-17T00:00:00Z", dialect: "v2", fail_reason: null },
+        l1: {
+          n_delivered: 8,
+          n_settled: 8,
+          n_attempts: 8,
+          n_inconclusive: 0,
+          n_probe_error: 0,
+          p50_ms: 1,
+          p95_ms: 1,
+          last_purchase_id: "eip155:8453:0x01",
+          observed_at: "2026-12-17T10:00:00Z",
+          last_attempt_at: "2026-12-17T10:00:00Z",
+        },
+        l2: { status: "undeclared", declaration_hash: null, response_hash: null, diff_hash: null, missing_keys: null, observed_at: null },
+        availability_7d: 1,
+        availability_30d: 1,
+        offer_stability: "stable",
+        payees: [`eip155:8453:${PAY_TO}`],
+        settlement_30d_real: 8,
+        settlement_30d_raw: 8,
+        settlement_30d_test: 0,
+        settlement_30d_measurement: 0,
+        unique_payers_30d_real: 4,
+        wash_dominated: false,
+      },
+      options: {},
+      score: null,
+      registry: { status: "off", tx_hash: null },
+      now: new Date("2026-12-20T00:00:00Z"),
+    }),
+    recommendation: "WARN" as const,
+    catalog_pay_to: PAY_TO,
+    verified_terms: null,
+  };
+  const deps = {
+    ...realDecideDeps(async () => {
+      throw new Error("snap");
+    }),
+    decide: (async () => decision) as unknown as McpDeps["decide"],
+  } as unknown as McpDeps;
+
+  const handlers = register(deps);
+  const plan = await handlers.get("safe_pay_plan")!({ url: API, method: "GET", amount_usd: 1 });
+  const planNext = plan.structuredContent?.next_action as { action_kind: string; reason_code: string };
+  assert.equal(planNext.reason_code, "bridge_unavailable");
+  assert.equal(planNext.action_kind, "select_alternative");
+  assert.equal(protectUnavailableRetryable(planNext.reason_code), true);
+  assert.equal(protectUnavailableBody("bridge_unavailable").retry_after_seconds, 30);
+
+  const elig = await runSafePayProtectEligibility(deps, { url: API, amount_usd: 1 });
+  assert.equal(elig.enabled, true);
+  if (elig.enabled && "eval" in elig) {
+    assert.equal(elig.eval.next_action.reason_code, "bridge_unavailable");
+    assert.equal(elig.eval.next_action.action_kind, "select_alternative");
+    assert.equal(protectUnavailableRetryable(elig.eval.next_action.reason_code), true);
+  }
+});
+
 

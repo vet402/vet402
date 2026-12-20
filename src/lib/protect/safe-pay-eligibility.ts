@@ -94,7 +94,7 @@ export async function runSafePayProtectEligibility(
       evalOut = evaluateProtectPlan({
         ...evalBase,
         registered: false,
-        registryUnavailableContinue: trustLayerStructuredNextActionEnabled() && base.recommendation === "ALLOW",
+        registryUnavailableContinue: trustLayerStructuredNextActionEnabled(),
         registryUnreadable: !trustLayerStructuredNextActionEnabled(),
       });
     } else if (!registered) {

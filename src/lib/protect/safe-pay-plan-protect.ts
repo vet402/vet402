@@ -410,7 +410,7 @@ export type ProtectPlanEvalInput = {
   notInCatalog?: boolean;
   /** Registry snapshot could not be read. Distinct from registered=false. */
   registryUnreadable?: boolean;
-  /** P1-4 D20+§3.3(d): unreadable registry but ALLOW continues with call_standard_x402 and bridge_unavailable. */
+  /** P1-4 D20+§3.3(d): unreadable registry continues with bridge_unavailable. BLOCK still aborts. */
   registryUnavailableContinue?: boolean;
   /** Live 402 quote fetch threw. Distinct from registryUnreadable and amount_unknown. */
   liveQuoteUnavailable?: boolean;
@@ -537,6 +537,19 @@ export function evaluateProtectPlan(input: ProtectPlanEvalInput): ProtectPlanEva
     );
   }
 
+  if (input.registryUnavailableContinue) {
+    const unregisteredNext =
+      input.recommendation === "WARN"
+        ? nextFor("select_alternative", "bridge_unavailable", false, null, {
+            mcp_tool: "find_x402_sellers",
+            mcp_args: findRegisteredSellerArgs(input.planUrl),
+          })
+        : input.recommendation === "ALLOW"
+          ? nextFor("call_standard_x402", "bridge_unavailable", false, null)
+          : nextFor("abort", "bridge_unavailable", false, null);
+    return closedEval("bridge_unavailable", "bridge_unavailable", closedFees, unregisteredNext);
+  }
+
   if (input.notInCatalog) {
     return gapAbortEval("not_in_catalog", closedFees, "not_in_catalog");
   }
@@ -555,18 +568,6 @@ export function evaluateProtectPlan(input: ProtectPlanEvalInput): ProtectPlanEva
 
   if (input.registryUnreadable) {
     return gapAbortEval("bridge_unavailable", closedFees, "bridge_unavailable");
-  }
-
-  if (
-    input.registryUnavailableContinue &&
-    input.recommendation === "ALLOW"
-  ) {
-    return closedEval(
-      "bridge_unavailable",
-      "bridge_unavailable",
-      closedFees,
-      nextFor("call_standard_x402", "bridge_unavailable", false, null),
-    );
   }
 
   if (input.recommendation === "ALLOW" && !input.registered) {

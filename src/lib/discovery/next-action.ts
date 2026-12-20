@@ -99,8 +99,7 @@ function protectFunnelNextFromEval(input: {
   /** check_x402_seller still routes unregistered ALLOW to safe_pay_plan before pay. */
   steerCheckToPlan: boolean;
 }): NextActionV1 {
-  const registryUnavailableContinue =
-    input.listingRegistrationStatus === "unavailable" && input.recommendation === "ALLOW";
+  const registryUnavailableContinue = input.listingRegistrationStatus === "unavailable";
   const evalNa = evaluateProtectPlan({
     recommendation: input.recommendation,
     registered: input.protectSupported,
