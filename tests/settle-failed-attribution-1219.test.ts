@@ -27,11 +27,13 @@ import {
 } from "@/lib/observatory/x402-payer";
 import { classifyRow, type SellerRowFacts } from "@/lib/sellers/fix-modes";
 import {
+  alignedUrlBodyBlindUnsorted,
   alignedUrlRefusalKeepsTraditionalClass,
   paidAnswerIndicatesClearSellerRefusal,
-  paidAnswerIndicatesVet402PaymentShapeError,
   paymentEnvelopeFactsIncomplete,
+  paymentEnvelopeFlagsAlignedOnRow,
   paymentResourceEchoedMismatchOnRow,
+  paymentVet402EnvelopeMismatchOnRow,
 } from "@/lib/sellers/payment-shape-classification";
 
 const BASE_ACCEPT: ChallengeAccept = {
@@ -389,11 +391,16 @@ test("中1: identifier already sent but seller still says required → seller", 
   const row = proven(
     {
       bodyHead: `{"success":false,"error":"payment_identifier_required","message":"Payment identifier is required for this endpoint"}`,
-      paymentShape: { paymentIdentifierSent: true, paymentResourceEchoed: false, paymentAmountAligned: false },
+      paymentShape: {
+        paymentIdentifierSent: true,
+        paymentResourceEchoed: true,
+        paymentResourceUrlAligned: true,
+        paymentAmountAligned: true,
+      },
     },
     { httpStatusPaid: 400 },
   );
-  assert.equal(paidAnswerIndicatesVet402PaymentShapeError(row.meta), false);
+  assert.equal(paymentEnvelopeFlagsAlignedOnRow(row.meta), true);
   const c = classifyRow(row);
   assert.ok(c.mode);
   assert.notEqual(c.mode.key, "payment_envelope_shape");
@@ -478,7 +485,7 @@ test("中2: bad_input with amount English is not vet402 payment shape", () => {
     },
     { httpStatusPaid: 400 },
   );
-  assert.equal(paidAnswerIndicatesVet402PaymentShapeError(row.meta), false);
+  assert.equal(paymentVet402EnvelopeMismatchOnRow(row.meta), false);
   const c = classifyRow(row);
   assert.ok(c.mode);
   assert.notEqual(c.mode.key, "payment_envelope_shape");
@@ -533,7 +540,7 @@ test("表2: unpaid aligned identifier already sent but required is not vet402", 
     },
     { httpStatusPaid: 400 },
   );
-  assert.equal(paidAnswerIndicatesVet402PaymentShapeError(row.meta), false);
+  assert.equal(paymentVet402EnvelopeMismatchOnRow(row.meta), false);
   const c = classifyRow(row);
   assert.ok(c.mode);
   assert.equal(c.mode.key, "refused_no_charge");
@@ -549,7 +556,7 @@ test("表3: unpaid aligned bad_input amount English with declared amount stays t
     },
     { httpStatusPaid: 400 },
   );
-  assert.equal(paidAnswerIndicatesVet402PaymentShapeError(row.meta), false);
+  assert.equal(paymentVet402EnvelopeMismatchOnRow(row.meta), false);
   const c = classifyRow(row);
   assert.ok(c.mode);
   assert.equal(c.mode.key, "refused_no_charge");
@@ -668,7 +675,7 @@ test("低1: truncated amount English without paymentShape is not vet402", () => 
   const meta = {
     bodyHead: '{"message":"authorization pays 18000 but this route quotes 103000"',
   };
-  assert.equal(paidAnswerIndicatesVet402PaymentShapeError(meta), false);
+  assert.equal(paymentVet402EnvelopeMismatchOnRow(meta), false);
   const row = proven(meta, { httpStatusPaid: 400 });
   const c = classifyRow(row);
   assert.ok(c.mode);
@@ -1100,7 +1107,7 @@ test("中1: unusable declared resource + resource mismatch is unsorted, not vet4
   assert.ok(unusable.mode);
   assert.equal(unusable.bucket, "unsorted");
   assert.equal(unusable.mode.key, "other");
-  assert.equal(paidAnswerIndicatesVet402PaymentShapeError({ bodyHead: mismatchBody, paymentShape: shapeBase }), false);
+  assert.equal(paymentVet402EnvelopeMismatchOnRow({ bodyHead: mismatchBody, paymentShape: shapeBase }), true);
 
   const vet402NoEcho = classifyRow(
     proven(
@@ -1359,4 +1366,162 @@ test("高1: gatewaySellerResource が null の 402 は (a) の旗になり、mis
     assert.equal(classified.mode.key, "payment_refused");
     assert.equal(classified.bucket, "seller");
   }
+});
+
+const UNUSABLE_DECL_SHAPE = {
+  paymentIdentifierRequired: false,
+  paymentIdentifierSent: false,
+  paymentResourceDeclared: false,
+  paymentResourceDeclaredUnusable: true,
+  paymentResourceEchoed: false,
+  paymentAmountAligned: true,
+  paymentResourceUrlAligned: false,
+};
+
+test("高1 r18 再現1: unusable declaration + invalid_payload resource mismatch text stays unsorted", () => {
+  const bodyHead =
+    '{"error":"invalid_payload","message":"Resource mismatch: expected https://seller.example/task, got https://seller.example/task"}';
+  const classified = classifyRow(unpaid402SellerRow({ bodyHead, paymentShape: UNUSABLE_DECL_SHAPE }));
+  assert.ok(classified.mode);
+  assert.equal(classified.bucket, "unsorted");
+  assert.notEqual(classified.bucket, "seller");
+  assert.equal(classified.mode.key, "other");
+});
+
+test("高1 r18 再現2: unusable declaration + generic signature verification failed stays unsorted", () => {
+  const bodyHead = '{"error":"verification_failed","message":"signature verification failed"}';
+  const classified = classifyRow(unpaid402SellerRow({ bodyHead, paymentShape: UNUSABLE_DECL_SHAPE }));
+  assert.ok(classified.mode);
+  assert.equal(classified.bucket, "unsorted");
+  assert.notEqual(classified.bucket, "seller");
+  assert.equal(classified.mode.key, "other");
+});
+
+test("中1 r18: aligned URL + echo + identifier not required + payment_identifier_required body stays seller", () => {
+  const classified = classifyRow(
+    unpaid402SellerRow({
+      bodyHead: IDENTIFIER_REQUIRED_BODY,
+      paymentShape: {
+        paymentIdentifierRequired: false,
+        paymentIdentifierSent: false,
+        paymentResourceDeclared: true,
+        paymentResourceDeclaredUnusable: false,
+        paymentResourceEchoed: true,
+        paymentResourceUrlAligned: true,
+        paymentAmountAligned: true,
+      },
+    }),
+  );
+  assert.ok(classified.mode);
+  assert.equal(classified.mode.key, "payment_refused");
+  assert.equal(classified.bucket, "seller");
+});
+
+test("中1 r18: aligned URL + echo + identifier required not sent + payment_identifier_required body is unsorted", () => {
+  const classified = classifyRow(
+    unpaid402SellerRow({
+      bodyHead: IDENTIFIER_REQUIRED_BODY,
+      paymentShape: {
+        paymentIdentifierRequired: true,
+        paymentIdentifierSent: false,
+        paymentResourceDeclared: true,
+        paymentResourceDeclaredUnusable: false,
+        paymentResourceEchoed: true,
+        paymentResourceUrlAligned: true,
+        paymentAmountAligned: true,
+      },
+    }),
+  );
+  assert.ok(classified.mode);
+  assert.equal(classified.mode.key, "payment_envelope_shape");
+  assert.equal(classified.bucket, "vet402");
+});
+
+const PRIVATE_DECLARATION_URLS: { name: string; url: string }[] = [
+  { name: "http loopback", url: "http://127.0.0.1/path" },
+  { name: "http link-local", url: "http://169.254.169.254/" },
+  { name: "https loopback", url: "https://127.0.0.1/path" },
+  { name: "https rfc1918 10", url: "https://10.0.0.1/x" },
+  { name: "https rfc1918 172", url: "https://172.16.0.1/x" },
+  { name: "https rfc1918 192", url: "https://192.168.1.1/x" },
+  { name: "https ::1", url: "https://[::1]/x" },
+  { name: "https ula", url: "https://[fc00::1]/x" },
+  { name: "https public host only", url: "http://seller.example/task" },
+];
+
+for (const row of PRIVATE_DECLARATION_URLS) {
+  test(`低1 r18: declaration URL host policy — ${row.name}`, () => {
+    const sellerResource = { url: row.url, mimeType: "application/json" };
+    const declared = declaredPaymentResourceUrl(sellerResource, CANDIDATE_RESOURCE_URL);
+    if (row.name === "https public host only") {
+      assert.equal(declared, null, "http absolute URLs are not declarations");
+      return;
+    }
+    assert.equal(declared, null);
+    assert.equal(paymentResourceDeclaredUnusable(sellerResource, CANDIDATE_RESOURCE_URL), true);
+  });
+}
+
+const ALIGNED_URL_UNSORTED_HTTP = new Set([400, 402, 422]);
+const PROPERTY_HTTP = [400, 401, 402, 403, 404, 409, 410, 422, 429];
+const PROPERTY_BODIES = [
+  "",
+  '{"error":"resource_mismatch","message":"x"}',
+  '{"error":"verification_failed","message":"Resource mismatch: expected a, got b"}',
+  '{"error":"verification_failed","message":"signature verification failed"}',
+  '{"error":"invalid_signature","message":"signature verification failed"}',
+  '{"error":"invalid_payload","message":"Resource mismatch: expected a, got b"}',
+  '{"error":"payment_identifier_required","message":"Payment identifier is required for this endpoint"}',
+  '{"error":"arbitrary","message":"noise"}',
+];
+
+function randomBool(seed: number): boolean {
+  return ((seed * 1_103_515_245 + 12_345) >>> 0) & 1 ? true : false;
+}
+
+function paymentShapeFromSeed(seed: number): Record<string, unknown> {
+  const pick = (bit: number) => randomBool(seed + bit);
+  return {
+    paymentResourceDeclaredUnusable: pick(1),
+    paymentResourceDeclared: pick(2),
+    paymentResourceEchoed: pick(3),
+    paymentIdentifierRequired: pick(4),
+    paymentIdentifierSent: pick(5),
+    paymentAmountAligned: pick(6) ? true : false,
+    paymentResourceUrlAligned: pick(7),
+  };
+}
+
+function traditionalEnvelopeModeKey(httpStatusPaid: number, meta: Record<string, unknown>): string {
+  const paymentShape = meta.paymentShape as Record<string, unknown> | undefined;
+  const aligned =
+    paymentShape?.paymentResourceUrlAligned === true &&
+    ALIGNED_URL_UNSORTED_HTTP.has(httpStatusPaid);
+  if (aligned && alignedUrlBodyBlindUnsorted(meta)) {
+    return "other";
+  }
+  if (httpStatusPaid === 402) return "payment_refused";
+  if (httpStatusPaid === 400 || httpStatusPaid === 401 || httpStatusPaid === 403) return "refused_no_charge";
+  return "other";
+}
+
+test("プロパティ: 旗×本文×HTTP で mismatch は seller にならず aligned は従来 modeKey", () => {
+  let cases = 0;
+  for (let seed = 0; seed < 64; seed++) {
+    const paymentShape = paymentShapeFromSeed(seed);
+    const meta = { bodyHead: PROPERTY_BODIES[seed % PROPERTY_BODIES.length]!, paymentShape };
+    const mismatch = paymentVet402EnvelopeMismatchOnRow(meta);
+    for (const httpStatusPaid of PROPERTY_HTTP) {
+      const row = proven(meta, { httpStatusPaid, status: "settle_failed", txHash: null });
+      const c = classifyRow(row);
+      cases++;
+      if (mismatch) {
+        assert.notEqual(c.bucket, "seller", `seed=${seed} http=${httpStatusPaid} body=${meta.bodyHead}`);
+      } else if (httpStatusPaid !== 503 && httpStatusPaid < 500 && httpStatusPaid !== 200) {
+        const expected = traditionalEnvelopeModeKey(httpStatusPaid, meta);
+        assert.equal(c.mode?.key, expected, `seed=${seed} http=${httpStatusPaid}`);
+      }
+    }
+  }
+  assert.ok(cases > 0);
 });
