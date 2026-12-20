@@ -724,7 +724,14 @@ test("Lone Star Oracle re-measure (2026-12-20): 8 one-time Base rebuys with the 
   assert.equal(SELLER_RETEST_REQUESTS.some((r) => r.url.includes("rattler.lonestaroracle.xyz")), false);
   // The block sits after every earlier request. Only the ZapToll block (2026-12-20) follows it.
   const lsoLast = SELLER_RETEST_REQUESTS.findIndex((r) => r.id === "lonestaroracle-2026-12-20-content-repurpose");
-  assert.equal(lsoLast, SELLER_RETEST_REQUESTS.length - 1 - SELLER_RETEST_REQUESTS.filter((r) => r.id.startsWith("zaptoll-")).length);
+  const tailDec20SellerBlocks = SELLER_RETEST_REQUESTS.filter(
+    (r) =>
+      r.id.startsWith("zaptoll-") ||
+      r.id.startsWith("delynith-") ||
+      r.id.startsWith("lotcost-") ||
+      r.id.startsWith("relayrace-"),
+  ).length;
+  assert.equal(lsoLast, SELLER_RETEST_REQUESTS.length - 1 - tailDec20SellerBlocks);
   assert.equal(SELLER_RETEST_REQUESTS[lsoLast + 1]?.id, "zaptoll-2026-12-20-token-verdict");
   // Seller examples as published in each 402 (extensions.bazaar.info.input), not made up here.
   const byId = new Map(rows.map((r) => [r.id, r]));
@@ -787,8 +794,9 @@ test("ZapToll re-measure (2026-12-20): 4 one-time Base GET rebuys with the selle
   // slipcheck is a POST that needs a receipt image, fieldpanel asks 2 to 10 USDC (over the 0.25 USDC line),
   // and the /v1/ routes have no x402 accepts (ZapToll credits with an API key). None of them is in the list.
   assert.equal(SELLER_RETEST_REQUESTS.some((r) => /zaptoll\.com\/(x402\/(slipcheck|fieldpanel)|v1\/)/.test(r.url)), false);
-  // The block sits at the end, after every earlier request.
-  assert.deepEqual(SELLER_RETEST_REQUESTS.slice(-4).map((r) => r.id), rows.map((r) => r.id));
+  // The four ZapToll rows sit together right after Lone Star Oracle (later 2026-12-20 blocks follow).
+  const ztFirst = SELLER_RETEST_REQUESTS.findIndex((r) => r.id === "zaptoll-2026-12-20-token-verdict");
+  assert.deepEqual(SELLER_RETEST_REQUESTS.slice(ztFirst, ztFirst + 4).map((r) => r.id), rows.map((r) => r.id));
   // Seller examples as published in each 402 (bazaar input for token-verdict, example.request for the other three).
   const byId = new Map(rows.map((r) => [r.id, r]));
   assert.equal(
@@ -830,4 +838,124 @@ test("ZapToll re-measure (2026-12-20): 4 one-time Base GET rebuys with the selle
   }
   // Whole block: 0.076 USDC, under 1 USDC and under the $2 per-payTo day.
   assert.equal(total, 76_000n);
+});
+
+test("Delynith re-measure (2026-12-20): 4 one-time Base GET rebuys with bazaar query examples from the live 402", async () => {
+  const { SELLER_RETEST_REQUESTS } = await import("@/lib/observatory/seller-retest-requests");
+  const { sellerRequestAccepts, sellerRequestGateOf, sellerRequestUnpaidOf, validateSellerRequest402 } = await import(
+    "@/lib/observatory/seller-retest"
+  );
+  const { BASE_CAIP2, BASE_USDC } = await import("@/lib/observatory/x402-payer");
+  const { isAddress } = await import("viem");
+  const rows = SELLER_RETEST_REQUESTS.filter((r) => r.id.startsWith("delynith-"));
+  assert.deepEqual(
+    rows.map((r) => [r.id.replace("delynith-2026-12-20-", ""), r.amountUnits]),
+    [
+      ["contract-risk", "10000"],
+      ["token-risk", "10000"],
+      ["calldata-risk", "10000"],
+      ["eip7702-risk", "10000"],
+    ],
+  );
+  const byId = new Map(rows.map((r) => [r.id, r]));
+  assert.equal(
+    byId.get("delynith-2026-12-20-contract-risk")?.url,
+    "https://x402.delynith.com/v1/contract-risk?chain=base&address=0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+  );
+  assert.match(
+    byId.get("delynith-2026-12-20-calldata-risk")?.url ?? "",
+    /^https:\/\/x402\.delynith\.com\/v1\/calldata-risk\?data=0x095ea7b3/,
+  );
+  let total = 0n;
+  for (const req of rows) {
+    assert.equal(req.requestedBy, undefined, req.id);
+    assert.equal(req.requestedOn, "2026-12-20", req.id);
+    assert.equal(req.expiresOn, "2027-01-20", req.id);
+    assert.equal(req.method, "GET", req.id);
+    assert.equal(req.body, undefined, req.id);
+    assert.equal(req.network, BASE_CAIP2, req.id);
+    assert.equal(req.payTo, "0x22d16E70361597080E3354EbcA25bd1cD11bD6E2", req.id);
+    assert.equal(isAddress(req.payTo, { strict: true }), true, req.id);
+    assert.equal(new URL(req.url).host, req.sellerDomain, req.id);
+    const amount = BigInt(req.amountUnits ?? "0");
+    assert.ok(amount > 0n && amount <= 250_000n, req.id);
+    total += amount;
+    assert.equal(sellerRequestUnpaidOf(req, "0x0000000000000000000000000000000000000001").url, req.url, req.id);
+    const gate = sellerRequestGateOf(req);
+    const accept = { scheme: "exact", network: BASE_CAIP2, amount: req.amountUnits!, asset: BASE_USDC, payTo: req.payTo, maxTimeoutSeconds: 120 };
+    assert.equal(validateSellerRequest402({ x402Version: 2, accepts: [accept] }, gate).ok, true, req.id);
+    assert.deepEqual(sellerRequestAccepts([accept], gate), [accept], req.id);
+    assert.equal(validateSellerRequest402({ x402Version: 2, accepts: [{ ...accept, amount: String(amount + 1n) }] }, gate).ok, false, req.id);
+  }
+  assert.equal(total, 40_000n);
+});
+
+test("LotCost re-measure (2026-12-20): 1 one-time Base POST rebuy with the bazaar body example", async () => {
+  const { SELLER_RETEST_REQUESTS } = await import("@/lib/observatory/seller-retest-requests");
+  const { sellerRequestGateOf, validateSellerRequest402 } = await import("@/lib/observatory/seller-retest");
+  const { BASE_CAIP2, BASE_USDC } = await import("@/lib/observatory/x402-payer");
+  const { isAddress } = await import("viem");
+  const rows = SELLER_RETEST_REQUESTS.filter((r) => r.id.startsWith("lotcost-"));
+  assert.deepEqual(rows.map((r) => r.id), ["lotcost-2026-12-20-landed-check"]);
+  const req = rows[0]!;
+  assert.equal(req.requestedOn, "2026-12-20");
+  assert.equal(req.expiresOn, "2027-01-20");
+  assert.equal(req.sellerDomain, "lotcost.worker.beacon.host");
+  assert.equal(req.method, "POST");
+  assert.equal(req.amountUnits, "10000");
+  assert.equal(req.payTo, "0x87c372788808f03E7250a335497EF3236aC949b2");
+  assert.equal(isAddress(req.payTo, { strict: true }), true);
+  const body = JSON.parse(req.body!);
+  assert.equal(body.currency, "USD");
+  assert.equal(body.rows.length, 2);
+  const gate = sellerRequestGateOf(req);
+  const accept = { scheme: "exact", network: BASE_CAIP2, amount: req.amountUnits!, asset: BASE_USDC, payTo: req.payTo, maxTimeoutSeconds: 300 };
+  assert.equal(validateSellerRequest402({ x402Version: 2, accepts: [accept] }, gate).ok, true);
+});
+
+test("RelayRace re-measure (2026-12-20): 4 one-time Base POST rebuys with manifest examples, cheapest four SKUs", async () => {
+  const { SELLER_RETEST_REQUESTS } = await import("@/lib/observatory/seller-retest-requests");
+  const { sellerRequestAccepts, sellerRequestGateOf, validateSellerRequest402 } = await import(
+    "@/lib/observatory/seller-retest"
+  );
+  const { BASE_CAIP2, BASE_USDC } = await import("@/lib/observatory/x402-payer");
+  const { isAddress } = await import("viem");
+  const rows = SELLER_RETEST_REQUESTS.filter((r) => r.id.startsWith("relayrace-"));
+  assert.deepEqual(
+    rows.map((r) => [r.id.replace("relayrace-2026-12-20-", ""), r.amountUnits]),
+    [
+      ["crypto-price", "2000"],
+      ["crypto-gas", "2000"],
+      ["crypto-hash", "2000"],
+      ["geo-distance", "2000"],
+    ],
+  );
+  const byId = new Map(rows.map((r) => [r.id, r]));
+  assert.deepEqual(JSON.parse(byId.get("relayrace-2026-12-20-crypto-price")!.body!), { pair: "BTC-USD" });
+  assert.deepEqual(JSON.parse(byId.get("relayrace-2026-12-20-geo-distance")!.body!), {
+    lat1: 41.9,
+    lon1: 12.5,
+    lat2: 45.46,
+    lon2: 9.19,
+  });
+  let total = 0n;
+  for (const req of rows) {
+    assert.equal(req.requestedOn, "2026-12-20", req.id);
+    assert.equal(req.expiresOn, "2027-01-20", req.id);
+    assert.equal(req.method, "POST", req.id);
+    assert.equal(req.network, BASE_CAIP2, req.id);
+    assert.equal(req.payTo, "0x175562431dFcb38aB3a1762B7fc1fbC08A93BbbB", req.id);
+    assert.equal(isAddress(req.payTo, { strict: true }), true, req.id);
+    assert.equal(new URL(req.url).host, req.sellerDomain, req.id);
+    const amount = BigInt(req.amountUnits ?? "0");
+    assert.ok(amount > 0n && amount <= 250_000n, req.id);
+    total += amount;
+    JSON.parse(req.body ?? "");
+    const gate = sellerRequestGateOf(req);
+    const accept = { scheme: "exact", network: BASE_CAIP2, amount: req.amountUnits!, asset: BASE_USDC, payTo: req.payTo, maxTimeoutSeconds: 120 };
+    assert.equal(validateSellerRequest402({ x402Version: 2, accepts: [accept] }, gate).ok, true, req.id);
+    assert.deepEqual(sellerRequestAccepts([accept], gate), [accept], req.id);
+  }
+  assert.equal(total, 8_000n);
+  assert.deepEqual(SELLER_RETEST_REQUESTS.slice(-4).map((r) => r.id), rows.map((r) => r.id));
 });

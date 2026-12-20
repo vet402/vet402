@@ -1037,6 +1037,124 @@ export const SELLER_RETEST_REQUESTS: readonly SellerRetestRequest[] = [
     expiresOn: "2027-01-20",
     amountUnits: "3000",
   },
+  // 無料の測り直し（seller_retest・2026-12-19 UTC host=x402.delynith.com）。
+  // URL は https://x402.delynith.com/.well-known/x402 の endpoints と catalog。402 は 2026-12-20 に未払いで読んだ。
+  // 例は extensions.bazaar.info.input.queryParams をそのまま（llms.txt の 0x… プレースホルダではなく 402 が返す例）。
+  // どれも v2 の PAYMENT-REQUIRED。accept は Base USDC の exact 1 つ（extra.name "USD Coin" / version "2"）・payTo 0x22d16E7…・
+  // maxTimeoutSeconds 120。typed-data-risk / safe-risk / preflight は入れない（4 件の上限のため額の小さい 10000 を4本）。
+  // 4 件の合計 0.04 USDC。期限は依頼日の 1 か月後。ZapToll の直後に置く。
+  {
+    id: "delynith-2026-12-20-contract-risk",
+    requestedOn: "2026-12-20",
+    sellerDomain: "x402.delynith.com",
+    url: "https://x402.delynith.com/v1/contract-risk?chain=base&address=0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+    method: "GET",
+    network: BASE_CAIP2,
+    payTo: "0x22d16E70361597080E3354EbcA25bd1cD11bD6E2",
+    expiresOn: "2027-01-20",
+    amountUnits: "10000",
+  },
+  {
+    id: "delynith-2026-12-20-token-risk",
+    requestedOn: "2026-12-20",
+    sellerDomain: "x402.delynith.com",
+    url: "https://x402.delynith.com/v1/token-risk?chain=base&address=0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+    method: "GET",
+    network: BASE_CAIP2,
+    payTo: "0x22d16E70361597080E3354EbcA25bd1cD11bD6E2",
+    expiresOn: "2027-01-20",
+    amountUnits: "10000",
+  },
+  {
+    id: "delynith-2026-12-20-calldata-risk",
+    requestedOn: "2026-12-20",
+    sellerDomain: "x402.delynith.com",
+    url: "https://x402.delynith.com/v1/calldata-risk?data=0x095ea7b30000000000000000000000001111111111111111111111111111111111111111ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff&value=0",
+    method: "GET",
+    network: BASE_CAIP2,
+    payTo: "0x22d16E70361597080E3354EbcA25bd1cD11bD6E2",
+    expiresOn: "2027-01-20",
+    amountUnits: "10000",
+  },
+  {
+    id: "delynith-2026-12-20-eip7702-risk",
+    requestedOn: "2026-12-20",
+    sellerDomain: "x402.delynith.com",
+    url: "https://x402.delynith.com/v1/eip7702-risk?chain=base&address=0x22d16E70361597080E3354EbcA25bd1cD11bD6E2",
+    method: "GET",
+    network: BASE_CAIP2,
+    payTo: "0x22d16E70361597080E3354EbcA25bd1cD11bD6E2",
+    expiresOn: "2027-01-20",
+    amountUnits: "10000",
+  },
+  // 無料の測り直し（seller_retest・2026-12-19 UTC host=lotcost.worker.beacon.host）。
+  // 出品は /.well-known/x402 の 1 件（POST /v1/landed/check）だけ。402 は 2026-12-20 に売り手の例本文で未払いで読んだ。
+  // 本文は extensions.bazaar.info.input.body を JSON 文字列にしたもの（キー順は例のとおり）。Base USDC exact 10000・payTo 0x87c372…・
+  // maxTimeoutSeconds 300。ホストに他の x402 出品が無いので 1 件。合計 0.01 USDC。
+  {
+    id: "lotcost-2026-12-20-landed-check",
+    requestedOn: "2026-12-20",
+    sellerDomain: "lotcost.worker.beacon.host",
+    url: "https://lotcost.worker.beacon.host/v1/landed/check",
+    method: "POST",
+    body: '{"currency":"USD","marginBps":4000,"rows":[{"sku":"LAMP","qty":12,"goods":"120.00","direct":"6.00","grams":6000,"cm3":96000},{"sku":"STOOL","qty":6,"goods":"180.00","direct":"12.00","grams":18000,"cm3":288000}],"charges":[{"ref":"Freight","amount":"60.01","by":"weight"},{"ref":"Insurance","amount":"5.00","by":"value"}]}',
+    network: BASE_CAIP2,
+    payTo: "0x87c372788808f03E7250a335497EF3236aC949b2",
+    expiresOn: "2027-01-20",
+    amountUnits: "10000",
+  },
+  // 無料の測り直し（seller_retest・2026-12-19 UTC host=relayrace.info）。
+  // URL は https://relayrace.info/.well-known/x402 の resourceAccepts。402 は 2026-12-20 に各 example 本文で未払いで読んだ。
+  // 額の小さい Base USDC の exact 4 件（各 2000・0.002 USDC）。payTo 0x175562… は resourceAccepts で共通。maxTimeoutSeconds 120。
+  // catalog_audit（10000）や documents/extract（15000）は 4 件の枠内でも合計を抑えるため 2000 の4本。合計 0.008 USDC。
+  {
+    id: "relayrace-2026-12-20-crypto-price",
+    requestedOn: "2026-12-20",
+    sellerDomain: "relayrace.info",
+    url: "https://relayrace.info/agentmarket/v1/crypto/price",
+    method: "POST",
+    body: '{"pair":"BTC-USD"}',
+    network: BASE_CAIP2,
+    payTo: "0x175562431dFcb38aB3a1762B7fc1fbC08A93BbbB",
+    expiresOn: "2027-01-20",
+    amountUnits: "2000",
+  },
+  {
+    id: "relayrace-2026-12-20-crypto-gas",
+    requestedOn: "2026-12-20",
+    sellerDomain: "relayrace.info",
+    url: "https://relayrace.info/agentmarket/v1/crypto/gas",
+    method: "POST",
+    body: '{"chain":"base"}',
+    network: BASE_CAIP2,
+    payTo: "0x175562431dFcb38aB3a1762B7fc1fbC08A93BbbB",
+    expiresOn: "2027-01-20",
+    amountUnits: "2000",
+  },
+  {
+    id: "relayrace-2026-12-20-crypto-hash",
+    requestedOn: "2026-12-20",
+    sellerDomain: "relayrace.info",
+    url: "https://relayrace.info/agentmarket/v1/crypto/hash",
+    method: "POST",
+    body: '{"text":"agentmarket"}',
+    network: BASE_CAIP2,
+    payTo: "0x175562431dFcb38aB3a1762B7fc1fbC08A93BbbB",
+    expiresOn: "2027-01-20",
+    amountUnits: "2000",
+  },
+  {
+    id: "relayrace-2026-12-20-geo-distance",
+    requestedOn: "2026-12-20",
+    sellerDomain: "relayrace.info",
+    url: "https://relayrace.info/agentmarket/v1/geo/distance",
+    method: "POST",
+    body: '{"lat1":41.9,"lon1":12.5,"lat2":45.46,"lon2":9.19}',
+    network: BASE_CAIP2,
+    payTo: "0x175562431dFcb38aB3a1762B7fc1fbC08A93BbbB",
+    expiresOn: "2027-01-20",
+    amountUnits: "2000",
+  },
 ];
 
 /** テスト専用の短いリスト（本番依頼と同じ規則・模擬ホスト・9 件）。 */
