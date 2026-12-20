@@ -73,6 +73,35 @@ export function createPgSellerPlanStore(db: Exec): SellerPlanStore {
     return r ? toRow(r) : null;
   };
   const changed = async (q: SQL) => rowsOf<Raw>(await db.execute(q)).length === 1;
+  let verifyingReadyAt: number | null = null;
+  let verifyingNotReadyUntil = 0;
+  const verifyingStateReady = async () => {
+    const nowMs = Date.now();
+    if (verifyingReadyAt !== null) return true;
+    if (nowMs < verifyingNotReadyUntil) return false;
+    try {
+      const row = rowsOf<{ ready: boolean }>(
+        await db.execute(sql`
+          SELECT
+            COALESCE(pg_get_constraintdef(c.oid), '') LIKE '%verifying%'
+            AND COALESCE(pg_get_indexdef(i.oid), '') LIKE '%verifying%' AS ready
+          FROM pg_constraint c
+          JOIN pg_class t ON t.oid = c.conrelid
+          LEFT JOIN pg_class i ON i.relname = 'seller_plan_authorizations_one_open_per_host'
+          WHERE t.relname = 'seller_plan_authorizations'
+            AND c.conname = 'seller_plan_authorizations_state_check'
+        `),
+      )[0];
+      if (row?.ready === true) {
+        verifyingReadyAt = nowMs;
+        return true;
+      }
+    } catch {
+      /* SQL 前 */
+    }
+    verifyingNotReadyUntil = nowMs + 60_000;
+    return false;
+  };
 
   return {
     receipt: (host) => readHostReceipt(db, host),
@@ -126,15 +155,23 @@ export function createPgSellerPlanStore(db: Exec): SellerPlanStore {
       return Boolean(row);
     },
     get: (k) => one(sql`SELECT ${COLS} FROM seller_plan_authorizations WHERE ${keyWhere(k)}`),
-    insertReceived: (row: SellerInsert) =>
-      changed(sql`
+    insertReceived: async (row: SellerInsert) => {
+      const state = (await verifyingStateReady()) ? "verifying" : "received";
+      return changed(sql`
         INSERT INTO seller_plan_authorizations (
           network, payer, nonce, auth_hash, host, state, pay_to, value_atomic, valid_after, valid_before, tier
         ) VALUES (
-          ${row.network}, ${row.payer}, ${row.nonce}, ${row.authHash}, ${row.host}, 'received',
+          ${row.network}, ${row.payer}, ${row.nonce}, ${row.authHash}, ${row.host}, ${state},
           ${row.payTo}, ${row.valueAtomic}::numeric, ${row.validAfter}, ${row.validBefore}, ${row.tier}
         )
         ON CONFLICT DO NOTHING
+        RETURNING 1
+      `);
+    },
+    markVerified: (k) =>
+      changed(sql`
+        UPDATE seller_plan_authorizations SET state = 'received'
+        WHERE ${keyWhere(k)} AND state = 'verifying'
         RETURNING 1
       `),
     markSettling: (k) =>
@@ -173,7 +210,7 @@ export function createPgSellerPlanStore(db: Exec): SellerPlanStore {
         WITH upd AS (
           UPDATE seller_plan_authorizations
           SET state = 'settled', tx = ${tx}
-          WHERE ${keyWhere(k)} AND state IN ('received', 'settling', 'pending', 'released') AND tx IS NULL
+          WHERE ${keyWhere(k)} AND state IN ('verifying', 'received', 'settling', 'pending', 'released') AND tx IS NULL
           RETURNING network, payer, nonce, tx, value_atomic
         ),
         led AS (${ledgerFrom("upd", isOwnWallet)})
@@ -183,7 +220,7 @@ export function createPgSellerPlanStore(db: Exec): SellerPlanStore {
       changed(sql`
         UPDATE seller_plan_authorizations
         SET state = 'failed', failure_reason = ${reason}
-        WHERE ${keyWhere(k)} AND state IN ('received', 'settling', 'pending', 'released')
+        WHERE ${keyWhere(k)} AND state IN ('verifying', 'received', 'settling', 'pending', 'released')
         RETURNING 1
       `),
     async grantIfNeeded(k, nowIso, days): Promise<SellerGrant | null> {
@@ -284,7 +321,7 @@ export function createPgSellerPlanStore(db: Exec): SellerPlanStore {
           SELECT ${COLS} FROM seller_plan_authorizations
           WHERE host = ${host}
             AND (
-              state IN ('received', 'settling', 'pending')
+              state IN ('verifying', 'received', 'settling', 'pending')
               OR (state = 'released' AND valid_before > ${nowSec} AND payer = ${payer.toLowerCase()})
             )
           ORDER BY created_at ASC
@@ -296,7 +333,7 @@ export function createPgSellerPlanStore(db: Exec): SellerPlanStore {
         await db.execute(sql`
           SELECT ${COLS} FROM seller_plan_authorizations
           WHERE state IN ('pending', 'released')
-             OR (state IN ('received', 'settling') AND created_at <= now() - make_interval(secs => ${minAgeSec}::int))
+             OR (state IN ('verifying', 'received', 'settling') AND created_at <= now() - make_interval(secs => ${minAgeSec}::int))
           ORDER BY created_at ASC
           LIMIT ${limit}
         `),

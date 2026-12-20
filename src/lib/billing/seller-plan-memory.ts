@@ -141,20 +141,29 @@ export function createMemorySellerPlanStore(options: MemorySellerPlanOptions = {
       if (rows.has(key)) return false;
       // pg の部分一意索引（host ごとに開いた行は 1 つ）と同じ。
       for (const other of rows.values()) {
-        if (other.host === row.host && (other.state === "received" || other.state === "settling" || other.state === "pending")) {
+        if (
+          other.host === row.host &&
+          (other.state === "verifying" || other.state === "received" || other.state === "settling" || other.state === "pending")
+        ) {
           return false;
         }
       }
       rows.set(key, {
         ...row,
         createdAtMs: clock(),
-        state: "received",
+        state: "verifying",
         tx: null,
         paymentResponse: null,
         failureReason: null,
         fulfilled: false,
         settleCalls: 0,
       });
+      return true;
+    },
+    async markVerified(k) {
+      const row = rows.get(idOf(k));
+      if (!row || row.state !== "verifying") return false;
+      row.state = "received";
       return true;
     },
     async markSettling(k) {
@@ -255,7 +264,8 @@ export function createMemorySellerPlanStore(options: MemorySellerPlanOptions = {
         .filter(
           (row) =>
             row.host === host &&
-            (row.state === "received" ||
+            (row.state === "verifying" ||
+              row.state === "received" ||
               row.state === "settling" ||
               row.state === "pending" ||
               (row.state === "released" && row.validBefore > nowSec && row.payer === who)),
@@ -270,7 +280,7 @@ export function createMemorySellerPlanStore(options: MemorySellerPlanOptions = {
           (row) =>
             row.state === "pending" ||
             row.state === "released" ||
-            ((row.state === "received" || row.state === "settling") && row.createdAtMs <= cutoff),
+            ((row.state === "verifying" || row.state === "received" || row.state === "settling") && row.createdAtMs <= cutoff),
         )
         .slice(0, limit)
         .map(view);

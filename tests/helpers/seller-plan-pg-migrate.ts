@@ -5,6 +5,7 @@ const SELLER_PLAN_SQL = [
   "2026-12-12-seller-plan.sql",
   "2026-12-20-seller-plan-proof-token-hash.sql",
   "2026-12-20-seller-plan-refused-nonces.sql",
+  "2026-12-20-seller-plan-verifying-state.sql",
 ] as const;
 
 export function applySellerPlanPgMigrations(databaseUrl: string): void {

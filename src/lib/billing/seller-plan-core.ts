@@ -578,6 +578,7 @@ async function continueRow(c: Ctx, intake: Intake, row: SellerAuthRow): Promise<
   if (row.state === "settled" && row.tx) return grantResponse(c, intake.key, row.tx, row.paymentResponse, false);
   const unlisted = c.listed === false;
   if (row.state === "failed") return unlisted ? hostNotListed() : refuseWithQuote(c.deps.store, c.host, row.failureReason ?? "payment_failed");
+  if (row.state === "verifying") return waitUnknown();
   // released でもチェーンを先に読む。第三者がその認可をチェーンに出していれば、払われている（2026-12-14 監査 高2）。
   const decided = await chainDecision(c, row);
   if (decided) return decided;
@@ -757,6 +758,11 @@ async function openAndSettle(c: Ctx, intake: Intake, quote: SellerPlanQuote): Pr
   } catch {
     await c.deps.store.markFailed(intake.key, "facilitator_unavailable");
     return json({ error: "facilitator_unavailable", charged: false }, 502);
+  }
+  if (!(await c.deps.store.markVerified(intake.key))) {
+    const row = await c.deps.store.get(intake.key);
+    if (!row) return json({ error: "temporarily_unavailable", charged: false }, 503, { "Retry-After": "2" });
+    if (row.state !== "received") return continueRow(c, intake, row);
   }
   return claimAndSettle(c, intake);
 }
