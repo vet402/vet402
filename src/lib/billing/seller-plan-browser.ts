@@ -252,10 +252,13 @@ export function sellerPlanBrowserPayResultMessage(body: {
   if (body.error === "seller_plan_pending" || body.charged === "unknown") {
     return SELLER_PLAN_SETTLEMENT_PENDING_MESSAGE;
   }
-  if (sellerPlanBrowserPaymentSettled(body) && typeof body.period_end === "string") {
-    return sellerPlanGrantActiveMessage(body.period_end);
-  }
   if (sellerPlanBrowserPaymentSettled(body)) {
+    if (typeof body.period_end === "string") {
+      return sellerPlanGrantActiveMessage(body.period_end);
+    }
+    if (body.charged === true) {
+      return SELLER_PLAN_SETTLEMENT_PENDING_MESSAGE;
+    }
     return sellerPlanGrantAlreadyActiveMessage();
   }
   return SELLER_PLAN_SETTLEMENT_PENDING_MESSAGE;
@@ -412,7 +415,24 @@ type SellerPlanPayJson = {
   period_end?: string;
 };
 
+function grantPeriodEndShowsActive(payBody: SellerPlanPayJson): boolean {
+  if (typeof payBody.period_end !== "string") return false;
+  return Date.parse(payBody.period_end) > Date.now();
+}
+
 function sellerPlanBrowserPayFromPost(payRes: Response, payBody: SellerPlanPayJson, paymentHeader: string): SellerPlanBrowserPayResult {
+  if (
+    payRes.ok &&
+    payBody.charged === false &&
+    grantPeriodEndShowsActive(payBody) &&
+    (payBody.ok === true || payBody.error === "seller_plan_already_paid")
+  ) {
+    return {
+      kind: "active",
+      periodEnd: payBody.period_end,
+      message: sellerPlanGrantActiveMessage(payBody.period_end!),
+    };
+  }
   if (payRes.ok && payBody.error === "seller_plan_already_paid" && typeof payBody.period_end === "string") {
     return {
       kind: "active",
@@ -510,10 +530,20 @@ export async function runSellerPlanBrowserPay(input: {
   if (!input.eth) return { kind: "error", message: "No browser wallet found (EIP-1193)." };
   const signPayment = input.signPayment ?? signSellerPlanPayment;
   const { header } = await signPayment(input.eth, input.account, quoteBody, input.nowSec);
-  const payRes = await fetchImpl(sellerPlanPayPostUrl(input.host), {
-    method: "POST",
-    headers: sellerPlanBrowserPayRequestHeaders({ "PAYMENT-SIGNATURE": header }),
-  });
+  let payRes: Response;
+  try {
+    payRes = await fetchImpl(sellerPlanPayPostUrl(input.host), {
+      method: "POST",
+      headers: sellerPlanBrowserPayRequestHeaders({ "PAYMENT-SIGNATURE": header }),
+    });
+  } catch {
+    return {
+      kind: "hold",
+      charged: true,
+      message: SELLER_PLAN_SETTLEMENT_PENDING_MESSAGE,
+      paymentHeader: header,
+    };
+  }
   const payBody = (await payRes.json().catch(() => ({}))) as SellerPlanPayJson;
   return sellerPlanBrowserPayFromPost(payRes, payBody, header);
 }
