@@ -847,6 +847,13 @@ export const checkSellerOutput = z
       .describe(
         "Since 2026-12-06. sha256 of the checked listing's input shape only (method, query and body field names, types, required, keys sorted). Descriptions and the output schema do not change it. null when the listing declares no readable input or no query/body field or is not in the catalog.",
       ),
+    catalog_pay_to: z
+      .string()
+      .nullable()
+      .optional()
+      .describe(
+        "Catalog x402_endpoints.pay_to for protect registration lookup. Payment still follows verified_terms.",
+      ),
     protect_evidence: protectEvidenceSchema
       .nullable()
       .optional()
@@ -879,11 +886,18 @@ export const safePayPlanOutputTrustFunnel = safePayPlanOutputLegacy
   .strict();
 
 /** P1-4 funnel/ranking flags on: machine-readable next_action; legacy plain string moves to next_step. */
+export const sellerProtectRegistrationStatusSchema = z.enum(["registered", "not_registered", "unavailable"]);
+
 export const checkSellerOutputTrustFunnel = checkSellerOutput
   .omit({ next_action: true })
   .extend({
     next_step: z.string().nullable(),
     next_action: nextActionV1Schema.nullable(),
+    protect_registration: sellerProtectRegistrationStatusSchema
+      .optional()
+      .describe(
+        "Protect registry verdict for this listing (host + pay_to). Distinct from protectSupported-style booleans in next_action routing.",
+      ),
   })
   .strict();
 

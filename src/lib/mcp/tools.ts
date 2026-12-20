@@ -154,7 +154,9 @@ import { hostOfListingUrl, isProtectSupportedHost, loadProtectRegistryForSellers
 import {
   loadSellerProtectRegistration,
   listingProtectRegistrationStatus,
+  listingRegistrationMaterialForCheck,
   protectSupportedFromListingRegistration,
+  type ListingRegistrationMaterial,
   resolveFindListingRegistration,
   ProtectRegistryUnavailableError,
   type SellerProtectRegistration,
@@ -315,6 +317,8 @@ async function protectSupportedForListing(
     sellerRegistration ?? (await loadSellerProtectRegistration(protectRegistryLoader(deps)));
   const status = listingProtectRegistrationStatus(loaded, {
     inputUrl: listingUrl,
+    canonicalUrl: listingUrl,
+    verifiedTermsPayTo: null,
     endpointPayTo: payTo,
   });
   return protectSupportedFromListingRegistration(status);
@@ -804,14 +808,20 @@ export async function checkSeller(
     ? (deps.sellerProtectRegistrationForRequest ??
       (await loadSellerProtectRegistration(protectRegistryLoader(deps as McpDeps))))
     : null;
-  const protectSupportedSeller = sellerRegistration
-    ? protectSupportedFromListingRegistration(
-        listingProtectRegistrationStatus(sellerRegistration, {
-          inputUrl: input.url,
-          canonicalUrl: resource.canonical_url,
-          verifiedPayTo: decision.verified_terms?.pay_to,
-        }),
-      )
+  const listingRegistrationMaterial: ListingRegistrationMaterial | null = sellerRegistration
+    ? listingRegistrationMaterialForCheck({
+        inputUrl: input.url,
+        canonicalUrl: resource.canonical_url,
+        verifiedTermsPayTo: decision.verified_terms?.pay_to,
+        catalogPayTo: decision.catalog_pay_to,
+      })
+    : null;
+  const listingRegistrationStatus =
+    sellerRegistration && listingRegistrationMaterial
+      ? listingProtectRegistrationStatus(sellerRegistration, listingRegistrationMaterial)
+      : null;
+  const protectSupportedSeller = listingRegistrationStatus
+    ? protectSupportedFromListingRegistration(listingRegistrationStatus)
     : false;
   const facts = decision.facts as SellerFacts;
   const vt = decision.verified_terms;
@@ -917,11 +927,14 @@ export async function checkSeller(
     // 判定は 5 分キャッシュされる。キャッシュから返した文書に「今」を付けない（判定を作った時刻）。
     as_of: decision.scoredAt,
     truncated: false,
+    catalog_pay_to: decision.catalog_pay_to ?? null,
+    ...(listingRegistrationStatus ? { protect_registration: listingRegistrationStatus } : {}),
     ...checkNextFields({
       recommendation: decision.recommendation,
       notInCatalog: false,
       url: resource.canonical_url,
       protectSupported: protectSupportedSeller,
+      listingRegistrationStatus,
       legacyNext: verdictNextStep(decision.recommendation, decision.reason_codes),
       verifiedAmount: vt?.amount ?? null,
     }),
@@ -957,6 +970,7 @@ export async function checkSeller(
       notInCatalog: false,
       url: resource.canonical_url,
       protectSupported: protectSupportedSeller,
+      listingRegistrationStatus,
       legacyNext: verdictNextStep(adjusted.recommendation, adjusted.reason_codes),
       verifiedAmount: vt?.amount ?? null,
     }),
@@ -1044,6 +1058,7 @@ export async function buildSafePayPlan(
     amount_usd?: number | null;
     sellerRegistration?: SellerProtectRegistration;
     listingRegistrationStatus?: SellerProtectRegistrationStatus;
+    registrationMaterial?: ListingRegistrationMaterial;
   },
 ): Promise<SafePayPlanOutput> {
   const base = safePayPlanOf(url, seller);
@@ -1053,6 +1068,7 @@ export async function buildSafePayPlan(
     amount_usd: opts?.amount_usd,
     sellerRegistration,
     listingRegistrationStatus: opts?.listingRegistrationStatus,
+    registrationMaterial: opts?.registrationMaterial,
   });
 }
 
@@ -1895,18 +1911,21 @@ export function registerVet402Tools(server: McpServer, deps: McpDeps, state: Mcp
         }
         const amountCheck = validateSafePayPlanAmountUsd((args as { amount_usd?: unknown }).amount_usd);
         if (amountCheck !== "ok") return fail(amountCheck);
+        const registrationMaterial = listingRegistrationMaterialForCheck({
+          inputUrl: args.url,
+          canonicalUrl: seller.canonical_url,
+          verifiedTermsPayTo: seller.verified_terms?.pay_to,
+          catalogPayTo: seller.catalog_pay_to ?? null,
+        });
         const listingRegistrationStatus =
           sellerRegistration !== undefined
-            ? listingProtectRegistrationStatus(sellerRegistration, {
-                inputUrl: args.url,
-                canonicalUrl: seller.canonical_url,
-                verifiedPayTo: seller.verified_terms?.pay_to,
-              })
+            ? listingProtectRegistrationStatus(sellerRegistration, registrationMaterial)
             : undefined;
         const built = await buildSafePayPlan(args.url, seller, {
           amount_usd: (args as { amount_usd?: number | null }).amount_usd,
           sellerRegistration,
           listingRegistrationStatus,
+          registrationMaterial,
         });
         if (!trustLayerStructuredNextActionEnabled()) return ok(built);
         if (!("next_action" in built) || !("protect" in built)) {

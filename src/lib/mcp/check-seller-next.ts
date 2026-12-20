@@ -6,6 +6,7 @@ import {
   type NextActionKind,
 } from "@/lib/discovery/next-action";
 import type { NextActionV1Out } from "@/lib/mcp/schemas";
+import type { SellerProtectRegistrationStatus } from "@/lib/protect/seller-registration";
 
 const NEXT_STEP_BY_KIND: Record<NextActionKind, string> = {
   call_sdk_protect_pay: "Follow next_action for the payment instruction.",
@@ -20,6 +21,7 @@ export function checkSellerNextFields(input: {
   notInCatalog: boolean;
   url: string;
   protectSupported: boolean;
+  listingRegistrationStatus?: SellerProtectRegistrationStatus | null;
   legacyNext: string | null;
   verifiedAmount?: string | null;
   amountUsd?: number | null;
@@ -32,6 +34,7 @@ export function checkSellerNextFields(input: {
     notInCatalog: input.notInCatalog,
     url: input.url,
     protectSupported: input.protectSupported,
+    listingRegistrationStatus: input.listingRegistrationStatus,
     amountUsd:
       input.amountUsd !== undefined
         ? input.amountUsd

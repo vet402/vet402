@@ -11105,6 +11105,19 @@ components:
           description: >-
             Since 2026-12-07, shown only. Same as DecisionResult.pay_to_flags.
             Empty when nothing matched or the URL is not in the catalog.
+        catalog_pay_to:
+          type: string
+          nullable: true
+          description: >-
+            Catalog x402_endpoints.pay_to used for protect registration lookup when
+            the protect pay funnel flags are on. Payment still follows verified_terms.
+        protect_registration:
+          type: string
+          enum: [registered, not_registered, unavailable]
+          description: >-
+            Protect registry verdict for this listing host and pay_to. Present when
+            trust-layer structured next_action is enabled. Distinct from boolean
+            protect_supported on find listings.
         spending_halted: { type: boolean, nullable: true }
         freshness:
           type: object

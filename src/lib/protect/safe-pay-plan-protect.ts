@@ -19,7 +19,10 @@ import type { SafePayProtectReasonCode } from "@/lib/protect/protect-reason-code
 import { type RegistryLoadResult, isOriginRegistered, loadProtectRegistry } from "@/lib/protect/registry-snapshot";
 import {
   listingProtectRegistrationStatus,
+  listingRegistrationMaterialForCheck,
   resolveListingRegistration,
+  listingRegistrationResolveInput,
+  type ListingRegistrationMaterial,
   type SellerProtectRegistration,
   type SellerProtectRegistrationStatus,
 } from "@/lib/protect/seller-registration";
@@ -407,6 +410,8 @@ export type ProtectPlanEvalInput = {
   notInCatalog?: boolean;
   /** Registry snapshot could not be read. Distinct from registered=false. */
   registryUnreadable?: boolean;
+  /** P1-4 D20+§3.3(d): unreadable registry but ALLOW continues with call_standard_x402 and bridge_unavailable. */
+  registryUnavailableContinue?: boolean;
   /** Live 402 quote fetch threw. Distinct from registryUnreadable and amount_unknown. */
   liveQuoteUnavailable?: boolean;
 };
@@ -552,6 +557,18 @@ export function evaluateProtectPlan(input: ProtectPlanEvalInput): ProtectPlanEva
     return gapAbortEval("bridge_unavailable", closedFees, "bridge_unavailable");
   }
 
+  if (
+    input.registryUnavailableContinue &&
+    input.recommendation === "ALLOW"
+  ) {
+    return closedEval(
+      "bridge_unavailable",
+      "bridge_unavailable",
+      closedFees,
+      nextFor("call_standard_x402", "bridge_unavailable", false, null),
+    );
+  }
+
   if (input.recommendation === "ALLOW" && !input.registered) {
     return closedEval(
       "seller_not_registered",
@@ -686,11 +703,15 @@ export function registeredFromRegistry(
     return { registered: false, bridgeUnavailable: registry.ok === false };
   }
   const inputUrl = canonicalUrl ?? `https://${origin}`;
-  const status = resolveListingRegistration(registry, {
-    inputUrl,
-    canonicalUrl: canonicalUrl ?? null,
-    verifiedPayTo: payTo,
-  });
+  const status = resolveListingRegistration(
+    registry,
+    listingRegistrationResolveInput({
+      inputUrl,
+      canonicalUrl: canonicalUrl ?? null,
+      verifiedTermsPayTo: payTo,
+      endpointPayTo: null,
+    }),
+  );
   return {
     registered: status === "registered",
     bridgeUnavailable: status === "unavailable",
@@ -709,6 +730,8 @@ export async function attachSafePayProtect(
     sellerRegistration?: SellerProtectRegistration;
     /** When set, registration is not derived again inside attachSafePayProtect (same verdict as check). */
     listingRegistrationStatus?: SellerProtectRegistrationStatus;
+    /** When set, overrides listing URL and pay_to material (same object as check). */
+    registrationMaterial?: ListingRegistrationMaterial;
     liveDeps?: Live402AmountUsdDeps;
   },
 ): Promise<SafePayPlanOutput & { protect: SafePayProtectBlock; next_action: SafePayNextAction }> {
@@ -744,31 +767,32 @@ export async function attachSafePayProtect(
 
   let registered: boolean;
   let bridgeUnavailable: boolean;
+  const registrationMaterial: ListingRegistrationMaterial =
+    opts.registrationMaterial ??
+    listingRegistrationMaterialForCheck({
+      inputUrl: url,
+      canonicalUrl: plan.canonical_url,
+      verifiedTermsPayTo: seller.verified_terms?.pay_to,
+      catalogPayTo: seller.catalog_pay_to,
+    });
   const listingStatus: SellerProtectRegistrationStatus =
     opts.listingRegistrationStatus ??
     (opts.sellerRegistration
-      ? listingProtectRegistrationStatus(opts.sellerRegistration, {
-          inputUrl: url,
-          canonicalUrl: plan.canonical_url,
-          verifiedPayTo: seller.verified_terms?.pay_to,
-          endpointPayTo: plan.pay_to,
-        })
-      : resolveListingRegistration(opts.registry ?? (await loadProtectRegistry()), {
-          inputUrl: url,
-          canonicalUrl: plan.canonical_url,
-          verifiedPayTo: seller.verified_terms?.pay_to,
-          endpointPayTo: plan.pay_to,
-        }));
+      ? listingProtectRegistrationStatus(opts.sellerRegistration, registrationMaterial)
+      : resolveListingRegistration(
+          opts.registry ?? (await loadProtectRegistry()),
+          listingRegistrationResolveInput(registrationMaterial),
+        ));
   bridgeUnavailable = listingStatus === "unavailable";
   registered = listingStatus === "registered";
 
   if (bridgeUnavailable) {
-    // D20: P1-4 funnel treats an unreadable registry as unregistered and continues.
-    // P1-3 (funnel off) still aborts with bridge_unavailable.
+    // D20+§3.3(d): funnel continues standard x402 with bridge_unavailable (retryable). P1-3 aborts.
     if (trustLayerStructuredNextActionEnabled()) {
       const evalOut = evaluateProtectPlan({
         ...evalBase,
         registered: false,
+        registryUnavailableContinue: true,
       });
       return { ...plan, protect: evalOut.protect, next_action: evalOut.next_action };
     }

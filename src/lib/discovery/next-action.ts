@@ -5,6 +5,7 @@ import {
   evaluateProtectPlan,
   type SafePayNextAction,
 } from "@/lib/protect/safe-pay-plan-protect";
+import type { SellerProtectRegistrationStatus } from "@/lib/protect/seller-registration";
 
 export type NextActionKind =
   | "call_mcp_tool"
@@ -93,13 +94,17 @@ function protectFunnelNextFromEval(input: {
   recommendation: Recommendation;
   url: string;
   protectSupported: boolean;
+  listingRegistrationStatus?: SellerProtectRegistrationStatus | null;
   amountUsd: number | null;
   /** check_x402_seller still routes unregistered ALLOW to safe_pay_plan before pay. */
   steerCheckToPlan: boolean;
 }): NextActionV1 {
+  const registryUnavailableContinue =
+    input.listingRegistrationStatus === "unavailable" && input.recommendation === "ALLOW";
   const evalNa = evaluateProtectPlan({
     recommendation: input.recommendation,
     registered: input.protectSupported,
+    registryUnavailableContinue,
     amountUsd: input.amountUsd,
   }).next_action;
 
@@ -153,6 +158,7 @@ export function nextAfterCheck(input: {
   notInCatalog: boolean;
   url: string;
   protectSupported: boolean;
+  listingRegistrationStatus?: SellerProtectRegistrationStatus | null;
   amountUsd?: number | null;
 }): NextActionV1 {
   if (input.notInCatalog) {
@@ -183,6 +189,7 @@ export function nextAfterCheck(input: {
         recommendation: "WARN",
         url: input.url,
         protectSupported: input.protectSupported,
+        listingRegistrationStatus: input.listingRegistrationStatus,
         amountUsd,
         steerCheckToPlan: true,
       });
@@ -202,6 +209,7 @@ export function nextAfterCheck(input: {
         recommendation: "ALLOW",
         url: input.url,
         protectSupported: input.protectSupported,
+        listingRegistrationStatus: input.listingRegistrationStatus,
         amountUsd,
         steerCheckToPlan: true,
       });

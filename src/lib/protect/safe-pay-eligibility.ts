@@ -1,7 +1,7 @@
 import { checkSeller, safePayPlanOf, type McpDeps } from "@/lib/mcp/tools";
 import { protectLiteSessionEconomicOk, safePayPlanProtectEnabled } from "@/lib/protect/config";
 import { protectUnavailableBody } from "@/lib/protect/protect-unavailable";
-import { loadProtectRegistry } from "@/lib/protect/registry-snapshot";
+import { loadProtectRegistryForSellers } from "@/lib/protect/seller-origins";
 import {
   evaluateProtectPlan,
   resolveProtectPlanAmount,
@@ -10,7 +10,12 @@ import {
   type ProtectAmountResolution,
   type ProtectPlanEval,
 } from "@/lib/protect/safe-pay-plan-protect";
-import { resolveListingRegistration } from "@/lib/protect/seller-registration";
+import {
+  listingProtectRegistrationStatus,
+  listingRegistrationMaterialForCheck,
+  loadSellerProtectRegistration,
+} from "@/lib/protect/seller-registration";
+import { trustLayerStructuredNextActionEnabled } from "@/lib/discovery/trust-layer-active";
 
 export type ProtectEligibilityInput = {
   url: string;
@@ -73,19 +78,24 @@ export async function runSafePayProtectEligibility(
       registered: false,
     });
   } else {
-    const registry = await loadProtectRegistry();
-    const listingStatus = resolveListingRegistration(registry, {
+    const sellerRegistration = await loadSellerProtectRegistration(
+      () => (deps.loadProtectRegistryForSellers ?? loadProtectRegistryForSellers)(),
+    );
+    const material = listingRegistrationMaterialForCheck({
       inputUrl: input.url,
       canonicalUrl: base.canonical_url,
-      verifiedPayTo: base.pay_to,
+      verifiedTermsPayTo: seller.verified_terms?.pay_to,
+      catalogPayTo: seller.catalog_pay_to ?? null,
     });
+    const listingStatus = listingProtectRegistrationStatus(sellerRegistration, material);
     const bridgeUnavailable = listingStatus === "unavailable";
     const registered = listingStatus === "registered";
     if (bridgeUnavailable) {
       evalOut = evaluateProtectPlan({
         ...evalBase,
         registered: false,
-        registryUnreadable: true,
+        registryUnavailableContinue: trustLayerStructuredNextActionEnabled() && base.recommendation === "ALLOW",
+        registryUnreadable: !trustLayerStructuredNextActionEnabled(),
       });
     } else if (!registered) {
       evalOut = evaluateProtectPlan({
