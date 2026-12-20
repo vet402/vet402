@@ -22,9 +22,15 @@ if (!TEST_DB) {
   const OPEN_NONCE = "0xopennonce1201";
   const RETIRED_PAYER = "0x000000000000000000000000000000000000d101";
   const RETIRED_TX = `0x${"d2".repeat(32)}`;
-  const BLIND_AT = "2026-11-20T12:00:00Z";
-  const OPEN_AT = "2026-11-20T10:00:00Z";
-  const RETIRED_AT = "2026-11-20T11:00:00Z";
+  // rolling_days 30 / find windowDays 30 は now() 基準。固定日だと日付が進むと窓の外に出る。
+  const isoUtcHourDaysAgo = (daysAgo: number, hourUtc: number): string => {
+    const d = new Date(Date.now() - daysAgo * 86_400_000);
+    d.setUTCHours(hourUtc, 0, 0, 0);
+    return d.toISOString().replace(/\.\d{3}Z$/, "Z");
+  };
+  const OPEN_AT = isoUtcHourDaysAgo(3, 10);
+  const RETIRED_AT = isoUtcHourDaysAgo(3, 11);
+  const BLIND_AT = isoUtcHourDaysAgo(3, 12);
   const REFUND_BLIND_TX = `0x${"b3".repeat(32)}`;
   const REFUND_OPEN_TX = `0x${"c3".repeat(32)}`;
   const PAY_TO = "0x000000000000000000000000000000000000e101";
@@ -194,7 +200,7 @@ if (!TEST_DB) {
 
     const kys = await readKysSellerRecord(db, HOST);
     assert.ok(kys);
-    assert.equal(kys.l1.all_time.last_attempt_at?.startsWith("2026-11-20T11:00:00"), true);
+    assert.equal(kys.l1.all_time.last_attempt_at?.startsWith(RETIRED_AT.slice(0, 19)), true);
     assert.equal(JSON.stringify(kys).includes(BLIND_AT), false);
 
     const found = await readFindAlternatives(db, `%${HOST}%`, { limit: 20, minDeliveredPct: 0, windowDays: 30 });
