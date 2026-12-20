@@ -9521,16 +9521,21 @@ paths:
         a resend. On HTTP 200, `charged` says whether this call took a payment.
         The first settle and a later extend set `charged` true. The same
         signature sent again returns `already_settled` with `charged` false.
+        The same signature sent again while that payment is `verifying`,
+        `settling`, or `pending` returns 202 `seller_plan_pending` with
+        `charged` `unknown`. A `received` row that has not called settle
+        can still settle on that resend.
         Purchases are counted on
         `GET /api/v1/usage/weekly` as `pro.seller_plan` (ledger route
         `seller:plan-30d`). They are not in `paid_ledger` and not in
         `revenue_4w_atomic`. Every call to this route (the catalog, a host's
         price, and a signature) is limited to 30 a minute per caller; past that
         the call is 429 `rate_limited` with a `Retry-After` header, before
-        settle. `charged` is false, except when the call resends a signature
-        vet402 already received for that host: then `charged` is true if it
-        settled or `unknown` if it is not finished; send that same signature
-        again after `Retry-After` to read the result. When vet402 cannot read
+        settle. On that 429, `charged` is false, except when the call
+        resends a signature vet402 already received for that host: then
+        `charged` is true if it settled, or `unknown` if it is not
+        finished. Send that same signature again after `Retry-After` to
+        read the result. When vet402 cannot read
         its records for a signed call, `charged` is `unknown`. A host that is not in
         the catalog is 404 `host_not_listed` for a new signature; a signature
         already received for it still returns its result.
