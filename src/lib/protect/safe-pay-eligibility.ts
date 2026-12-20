@@ -57,7 +57,13 @@ export async function runSafePayProtectEligibility(
 > {
   if (!safePayPlanProtectEnabled()) return { enabled: false };
 
-  const seller = await checkSeller(deps, { url: input.url, method: input.method });
+  const sellerRegistration = await loadSellerProtectRegistration(
+    () => (deps.loadProtectRegistryForSellers ?? loadProtectRegistryForSellers)(),
+  );
+  const seller = await checkSeller(
+    { ...deps, sellerProtectRegistrationForRequest: sellerRegistration },
+    { url: input.url, method: input.method },
+  );
   const base = safePayPlanOf(input.url, seller);
   const require = input.protect_mode === "require";
   const directAmount = directAmountResolution(base, input.amount_usd);
@@ -78,9 +84,6 @@ export async function runSafePayProtectEligibility(
       registered: false,
     });
   } else {
-    const sellerRegistration = await loadSellerProtectRegistration(
-      () => (deps.loadProtectRegistryForSellers ?? loadProtectRegistryForSellers)(),
-    );
     const material = listingRegistrationMaterialForCheck({
       inputUrl: input.url,
       canonicalUrl: base.canonical_url,

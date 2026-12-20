@@ -329,4 +329,21 @@ test("p14z high2: WARN registry unavailable on plan and eligibility is bridge_un
   }
 });
 
+test("p14z medium2: eligibility reads protect registration once per request", async () => {
+  flagsBothOn();
+  installDecideFakeDb();
+  const payer = await decide({ role: "payer", observatoryId: OBS, operatorBlacklist: false, skipScore: true });
+  assert.ok(payer);
+  let loads = 0;
+  const counted = {
+    ...realDecideDeps(async () => {
+      loads += 1;
+      return snapshotRegistry([{ origin: "api.example.com", deliveryKey: PAY_TO }]);
+    }),
+    decide: (async () => payer) as unknown as McpDeps["decide"],
+  } as unknown as McpDeps;
+  await runSafePayProtectEligibility(counted, { url: API, amount_usd: 1 });
+  assert.equal(loads, 1);
+});
+
 
