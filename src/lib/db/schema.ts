@@ -2496,6 +2496,20 @@ export const protectOutcomes = pgTable(
   ],
 );
 
+/** Operator-curated use_bucket tags for P2-2 get_price_reference (spec v2.2 §4.2). Untagged listings are left out of the cohort (no inference). */
+export const x402EndpointCapabilityTags = pgTable(
+  "x402_endpoint_capability_tags",
+  {
+    endpointId: uuid("endpoint_id").notNull(),
+    useBucket: text("use_bucket").notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true }).defaultNow(),
+  },
+  (t) => [
+    uniqueIndex("x402_endpoint_capability_tags_uq").on(t.endpointId, t.useBucket),
+    index("x402_endpoint_capability_tags_bucket_idx").on(t.useBucket),
+  ],
+);
+
 export const protectOutcomePayersInternal = pgTable(
   "protect_outcome_payers_internal",
   {

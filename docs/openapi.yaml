@@ -4305,6 +4305,76 @@ paths:
         "409": { description: "proof_unavailable: the sealed day payload does not match its own receipt lines (reported, never rebuilt)" }
         "429": { description: Rate limited }
 
+  /api/v1/price-reference:
+    get:
+      operationId: getPriceReference
+      tags: [Observatory]
+      summary: Signed delivery-adjusted price reference for a use bucket
+      description: |
+        Behind PRICE_REFERENCE_ENABLED. Default off. While the flag is off the path answers 404 like an unknown API route.
+        Key-less read of price_reference.v1 for one of the 16 capability use_bucket values.
+        Aggregates active listings and vet402 L1 settled purchases in the last 30 days.
+        When listings_n is below 3 or distinct_settled_30d is below 10, status is insufficient_sample
+        and price_usd, effective_price_median_usd, and delivered_per_dollar are null.
+        When settled purchases exist, status stays insufficient_sample unless at least 1 listing has a USD-readable price and USD-settled endpoints are at least 10.
+        delivered_rate_30d, effective_price_median_usd, and delivered_per_dollar stay null unless at least 10 settled USD purchases in the bucket have payload_non_empty recorded (unknown payload rows are excluded from the rate).
+        MCP get_price_reference is listed only when PRICE_REFERENCE_ENABLED is on and returns the same JSON shape.
+      security: []
+      parameters:
+        - in: query
+          name: use_bucket
+          required: true
+          schema:
+            type: string
+            enum:
+              - web-search
+              - market-data
+              - crypto-price
+              - news-feed
+              - weather
+              - llm-inference
+              - embedding
+              - image-gen
+              - audio-tts
+              - code-exec
+              - doc-parse
+              - translation
+              - kyc-verify
+              - onchain-analytics
+              - social-data
+              - storage
+        - in: query
+          name: network
+          required: false
+          schema: { type: string }
+          description: Optional CAIP-2 filter such as eip155:8453.
+      responses:
+        "200":
+          description: Signed price reference
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/PriceReferenceV1" }
+        "400":
+          description: missing_use_bucket, invalid_use_bucket, or invalid_network
+        "404":
+          description: PRICE_REFERENCE_ENABLED is off. Default off. Same JSON 404 as an unknown API path.
+        "503":
+          description: temporarily_unavailable or signature_unavailable
+  /api/v1/price-reference/bulk:
+    get:
+      operationId: getPriceReferenceBulk
+      tags: [Observatory]
+      summary: Reserved bulk time series (disabled by default)
+      description: |
+        Behind PRICE_REFERENCE_ENABLED and PRICE_REFERENCE_BULK_ENABLED. Default off.
+        Returns 404 unless both flags are true. No payment is taken in the current release.
+      security: []
+      responses:
+        "404":
+          description: Bulk export is not enabled
+        "501":
+          description: Enabled but not implemented yet
+
   /api/v1/mandate/verify:
     post:
       operationId: verifyMandate
@@ -9669,6 +9739,63 @@ components:
         issued_at: { type: string, format: date-time }
         expires_at: { type: string, format: date-time }
         signature: { type: string, pattern: "^0x[0-9a-fA-F]{128}$" }
+    PriceReferenceV1:
+      type: object
+      required:
+        - type
+        - input
+        - status
+        - listings_n
+        - distinct_settled_30d
+        - price_usd
+        - delivered_rate_30d
+        - effective_price_median_usd
+        - delivered_per_dollar
+        - protect_pass_rate_30d
+        - signature_envelope
+      properties:
+        type: { type: string, enum: [price_reference.v1] }
+        input:
+          type: object
+          required: [use_bucket, network]
+          properties:
+            use_bucket:
+              type: string
+              enum:
+                - web-search
+                - market-data
+                - crypto-price
+                - news-feed
+                - weather
+                - llm-inference
+                - embedding
+                - image-gen
+                - audio-tts
+                - code-exec
+                - doc-parse
+                - translation
+                - kyc-verify
+                - onchain-analytics
+                - social-data
+                - storage
+            network: { oneOf: [{ type: string }, { type: "null" }] }
+        status: { type: string, enum: [ok, insufficient_sample] }
+        listings_n: { type: integer, minimum: 0 }
+        distinct_settled_30d: { type: integer, minimum: 0 }
+        price_usd:
+          oneOf:
+            - type: object
+              required: [p25, median, p75]
+              properties:
+                p25: { type: string }
+                median: { type: string }
+                p75: { type: string }
+            - type: "null"
+        delivered_rate_30d: { oneOf: [{ type: number }, { type: "null" }] }
+        effective_price_median_usd: { oneOf: [{ type: string }, { type: "null" }] }
+        delivered_per_dollar: { oneOf: [{ type: number }, { type: "null" }] }
+        protect_pass_rate_30d: { oneOf: [{ type: number }, { type: "null" }] }
+        signature_envelope: { $ref: "#/components/schemas/Vet402TrustSignatureEnvelope" }
     ProtectEvidencePublicV1:
       type: object
       required:
@@ -12861,6 +12988,12 @@ components:
             - week_invalid
             - week_not_started
             - not_applied
+            # --- P2-2 price reference ---
+            - missing_use_bucket
+            - invalid_use_bucket
+            - signature_unavailable
+            - not_available
+            - not_implemented
         details:
           type: object
           description: Present for `invalid_request` — Zod validation error detail (flattened).
