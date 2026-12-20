@@ -717,12 +717,8 @@ async function rememberBrowserRefusedPaymentOpen(c: Ctx, key: AuthorizationKey):
   return null;
 }
 
-async function openAndSettle(c: Ctx, intake: Intake, quote: SellerPlanQuote): Promise<NextResponse> {
-  if (!(c.deps.cdpConfigured ?? cdpConfigured)()) {
-    return json({ error: "facilitator_unconfigured", charged: false }, 503);
-  }
-  const paid = sellerPlanRequirements(intake.auth.value);
-  const inserted = await c.deps.store.insertReceived({
+async function insertOpenRow(c: Ctx, intake: Intake, quote: SellerPlanQuote, paid: ReturnType<typeof sellerPlanRequirements>) {
+  return c.deps.store.insertReceived({
     ...intake.key,
     authHash: intake.hash,
     host: c.host,
@@ -732,17 +728,69 @@ async function openAndSettle(c: Ctx, intake: Intake, quote: SellerPlanQuote): Pr
     validAfter: Number(intake.auth.validAfter),
     validBefore: Number(intake.auth.validBefore),
   });
-  if (!inserted) {
-    const row = await c.deps.store.get(intake.key);
-    // 同じ鍵の行が無いのに入らなかった = 同じ host の別の署名が先に開いた行を取った（同時の 2 本目）。facilitator に送らない。
-    if (!row) {
-      const nowSec = Math.floor(c.now() / 1000);
-      const notReady = await rememberBrowserRefusedPaymentOpen(c, intake.key);
-      if (notReady) return notReady;
-      return openPaymentRefusal(nowSec + 60, nowSec);
-    }
-    return continueRow(c, intake, row);
+}
+
+async function afterOpenInsert(
+  c: Ctx,
+  intake: Intake,
+  inserted: boolean,
+): Promise<NextResponse | null> {
+  if (inserted) return null;
+  const row = await c.deps.store.get(intake.key);
+  // 同じ鍵の行が無いのに入らなかった = 同じ host の別の署名が先に開いた行を取った（同時の 2 本目）。facilitator に送らない。
+  if (!row) {
+    const nowSec = Math.floor(c.now() / 1000);
+    const notReady = await rememberBrowserRefusedPaymentOpen(c, intake.key);
+    if (notReady) return notReady;
+    return openPaymentRefusal(nowSec + 60, nowSec);
   }
+  return continueRow(c, intake, row);
+}
+
+/** SQL 前: verify が通ってから received を入れる。検証前の行は作らない。 */
+async function openAndSettleAfterVerify(
+  c: Ctx,
+  intake: Intake,
+  quote: SellerPlanQuote,
+  paid: ReturnType<typeof sellerPlanRequirements>,
+): Promise<NextResponse> {
+  try {
+    const verified = await (c.deps.verifyPayment ?? verifyPayment)(
+      intake.payment,
+      sellerPlanResourceUrl(c.host),
+      fetch,
+      paid,
+      { bazaar: false },
+    );
+    if (!verified.isValid) return refuse402(c.host, verified.invalidReason ?? "payment_invalid", quote);
+  } catch {
+    return json({ error: "facilitator_unavailable", charged: false }, 502);
+  }
+  const inserted = await insertOpenRow(c, intake, quote, paid);
+  const blocked = await afterOpenInsert(c, intake, inserted);
+  if (blocked) return blocked;
+  return claimAndSettle(c, intake);
+}
+
+async function openAndSettle(c: Ctx, intake: Intake, quote: SellerPlanQuote): Promise<NextResponse> {
+  if (!(c.deps.cdpConfigured ?? cdpConfigured)()) {
+    return json({ error: "facilitator_unconfigured", charged: false }, 503);
+  }
+  const paid = sellerPlanRequirements(intake.auth.value);
+  if (!(await c.deps.store.canWriteVerifying())) {
+    return openAndSettleAfterVerify(c, intake, quote, paid);
+  }
+  let inserted: boolean;
+  try {
+    inserted = await insertOpenRow(c, intake, quote, paid);
+  } catch (error) {
+    if (!(await c.deps.store.canWriteVerifying())) {
+      return openAndSettleAfterVerify(c, intake, quote, paid);
+    }
+    throw error;
+  }
+  const blocked = await afterOpenInsert(c, intake, inserted);
+  if (blocked) return blocked;
   try {
     const verified = await (c.deps.verifyPayment ?? verifyPayment)(
       intake.payment,

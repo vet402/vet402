@@ -34,11 +34,14 @@ export type MemorySellerPlanOptions = {
   now?: () => number;
   /** 目録にある host。省略は全部ある扱い。 */
   listedHosts?: readonly string[];
+  /** false なら SQL 前の DB と同じ。insertReceived は received。既定は verifying 可。 */
+  verifyingWritable?: boolean;
 };
 
 export function createMemorySellerPlanStore(options: MemorySellerPlanOptions = {}): MemorySellerPlanStore {
   const clock = options.now ?? Date.now;
   const listedHosts = options.listedHosts ? new Set(options.listedHosts) : null;
+  const verifyingWritable = options.verifyingWritable !== false;
   const challenges = new Map<string, Challenge[]>();
   const proofs = new Set<string>();
   const proofHashes = new Map<string, string | null>();
@@ -136,6 +139,9 @@ export function createMemorySellerPlanStore(options: MemorySellerPlanOptions = {
       return listedHosts === null || listedHosts.has(host);
     },
     get,
+    async canWriteVerifying() {
+      return verifyingWritable;
+    },
     async insertReceived(row: SellerInsert) {
       const key = idOf(row);
       if (rows.has(key)) return false;
@@ -151,7 +157,7 @@ export function createMemorySellerPlanStore(options: MemorySellerPlanOptions = {
       rows.set(key, {
         ...row,
         createdAtMs: clock(),
-        state: "verifying",
+        state: verifyingWritable ? "verifying" : "received",
         tx: null,
         paymentResponse: null,
         failureReason: null,

@@ -160,6 +160,54 @@ test("same signature resent while verify is in flight stays failed with zero set
   assert.equal(settles.length, 0);
 });
 
+test("without verifying state, verify runs before any received row and a same-signature resend does not settle", async () => {
+  const store = createMemorySellerPlanStore({ now: () => T0, verifyingWritable: false });
+  store.setReceipt("500000000", "2026-12-12T00:00:00.000Z");
+  const chain = new FakeBaseChain(() => Math.floor(T0 / 1000));
+  const settles: { key: string; request: number }[] = [];
+  const base = facilitatorFor(chain, { mode: "settled", calls: settles, request: 0 });
+  const verifyHold = deferred<void>();
+  const verifyStarted = deferred<void>();
+  let claimCalls = 0;
+  const originalMarkSettling = store.markSettling.bind(store);
+  store.markSettling = async (k) => {
+    claimCalls += 1;
+    return originalMarkSettling(k);
+  };
+  const deps: SellerPlanDeps = {
+    store,
+    nowMs: () => T0,
+    verifyPayment: async (...args) => {
+      verifyStarted.resolve();
+      await verifyHold.promise;
+      return base.verifyPayment!(...args);
+    },
+    settlePayment: base.settlePayment,
+    cdpConfigured: () => true,
+    isOwnWallet: async () => false,
+    resolver: null,
+    fetchImpl: async () => new Response("nope", { status: 404 }),
+    rateLimit: allowAll,
+  };
+  await proveHost(deps);
+  const { header, nonce } = await signedHeader();
+  const first = handleSellerPlan(payReq(header), deps);
+  await verifyStarted.promise;
+  const key = authorizationKey(SELLER_PLAN_NETWORK, { from: payer.address, nonce });
+  assert.equal(await store.get(key), null, "received row must not exist before verify succeeds");
+  const second = handleSellerPlan(payReq(header), deps);
+  await new Promise((r) => setTimeout(r, 30));
+  assert.equal(await store.get(key), null);
+  assert.equal(claimCalls, 0);
+  assert.equal(settles.length, 0);
+  verifyHold.resolve();
+  const [firstRes, secondRes] = await Promise.all([first, second]);
+  const statuses = [firstRes.status, secondRes.status].sort();
+  assert.ok(statuses.includes(200), JSON.stringify({ first: firstRes.status, second: secondRes.status }));
+  assert.equal(settles.length, 1);
+  assert.equal((await store.get(key))?.state, "settled");
+});
+
 test("a pre-existing received row still settles on resend", async () => {
   const store = createMemorySellerPlanStore({ now: () => T0 });
   store.setReceipt("500000000", "2026-12-12T00:00:00.000Z");

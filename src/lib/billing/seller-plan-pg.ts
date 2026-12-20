@@ -58,6 +58,20 @@ function toRow(r: Raw): SellerAuthRow {
 
 const keyWhere = (k: SellerAuthKey) => sql`network = ${k.network} AND payer = ${k.payer} AND nonce = ${k.nonce}`;
 
+const CHECK_VIOLATION = "23514";
+
+function isCheckViolationError(error: unknown): boolean {
+  let current: unknown = error;
+  for (let depth = 0; depth < 5 && current; depth++) {
+    if (typeof current === "object" && current !== null && "code" in current && (current as { code?: unknown }).code === CHECK_VIOLATION) {
+      return true;
+    }
+    current =
+      typeof current === "object" && current !== null && "cause" in current ? (current as { cause?: unknown }).cause : undefined;
+  }
+  return false;
+}
+
 function ledgerFrom(upd: string, isOwnWallet: boolean) {
   return sql`
     INSERT INTO x402_overage_payments (network, rail, payer, amount_atomic, tx, route, is_own_wallet, payment_key)
@@ -102,6 +116,10 @@ export function createPgSellerPlanStore(db: Exec): SellerPlanStore {
     }
     verifyingNotReadyUntil = nowMs + 60_000;
     return false;
+  };
+  const rememberVerifyingUnavailable = () => {
+    verifyingReadyAt = null;
+    verifyingNotReadyUntil = Date.now() + 60_000;
   };
 
   return {
@@ -156,18 +174,27 @@ export function createPgSellerPlanStore(db: Exec): SellerPlanStore {
       return Boolean(row);
     },
     get: (k) => one(sql`SELECT ${COLS} FROM seller_plan_authorizations WHERE ${keyWhere(k)}`),
+    canWriteVerifying: () => verifyingStateReady(),
     insertReceived: async (row: SellerInsert) => {
-      const state = (await verifyingStateReady()) ? "verifying" : "received";
-      return changed(sql`
-        INSERT INTO seller_plan_authorizations (
-          network, payer, nonce, auth_hash, host, state, pay_to, value_atomic, valid_after, valid_before, tier
-        ) VALUES (
-          ${row.network}, ${row.payer}, ${row.nonce}, ${row.authHash}, ${row.host}, ${state},
-          ${row.payTo}, ${row.valueAtomic}::numeric, ${row.validAfter}, ${row.validBefore}, ${row.tier}
-        )
-        ON CONFLICT DO NOTHING
-        RETURNING 1
-      `);
+      const write = async (state: "verifying" | "received") =>
+        changed(sql`
+          INSERT INTO seller_plan_authorizations (
+            network, payer, nonce, auth_hash, host, state, pay_to, value_atomic, valid_after, valid_before, tier
+          ) VALUES (
+            ${row.network}, ${row.payer}, ${row.nonce}, ${row.authHash}, ${row.host}, ${state},
+            ${row.payTo}, ${row.valueAtomic}::numeric, ${row.validAfter}, ${row.validBefore}, ${row.tier}
+          )
+          ON CONFLICT DO NOTHING
+          RETURNING 1
+        `);
+      if (!(await verifyingStateReady())) return write("received");
+      try {
+        return await write("verifying");
+      } catch (error) {
+        if (!isCheckViolationError(error)) throw error;
+        rememberVerifyingUnavailable();
+        throw error;
+      }
     },
     markVerified: (k) =>
       changed(sql`

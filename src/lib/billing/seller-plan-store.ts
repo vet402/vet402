@@ -62,6 +62,11 @@ export interface SellerPlanStore {
    * 検証前の行は verifying。SQL 前の DB では received のまま入れる。
    */
   insertReceived(row: SellerInsert): Promise<boolean>;
+  /**
+   * state の check 制約と開いた行の一意索引が verifying を許すか。
+   * 読めない・許さないときは false（旧順: verify のあと received を入れる）。
+   */
+  canWriteVerifying(): Promise<boolean>;
   /** verifying を received にする。既に received なら false。 */
   markVerified(k: SellerAuthKey): Promise<boolean>;
   markSettling(k: SellerAuthKey): Promise<boolean>;
