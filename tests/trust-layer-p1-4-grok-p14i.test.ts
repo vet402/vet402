@@ -1,7 +1,6 @@
 // env -u DATABASE_URL ./node_modules/.bin/tsx --test --test-concurrency=2 tests/trust-layer-p1-4-grok-p14i.test.ts
 import { test, afterEach } from "node:test";
 import assert from "node:assert/strict";
-import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { nextAfterCheck, nextAfterSafePayPlan, assertReasonCode } from "@/lib/discovery/next-action";
 import { nextActionV1Schema, findSellersInput } from "@/lib/mcp/schemas";
@@ -26,33 +25,16 @@ function setEnv(key: string, value: string | undefined) {
   else process.env[key] = value;
 }
 
-function originMainFile(path: string): string {
-  return execFileSync("git", ["show", `origin/main:${path}`], { encoding: "utf8" });
-}
-
-test("p14i medium 1: index402 paid-host predicate matches origin/main", () => {
-  const path = "src/lib/observatory/l1-402index-priority.ts";
-  assert.equal(readFileSync(path, "utf8"), originMainFile(path));
-  const src = readFileSync(path, "utf8");
+// #529 の PR 範囲の見張り。main 入り後は L1 の以後の変更を落とすので外した（2026-12-20）
+test("p14i medium 1: index402 paid-host predicate requires spent_units digits", () => {
+  const src = readFileSync("src/lib/observatory/l1-402index-priority.ts", "utf8");
   assert.match(src, /spent_units ~ '\^\[0-9\]\+\$'/);
 });
 
-test("p14i medium 1: index402TargetsSql host join matches origin/main", () => {
-  const path = "src/lib/observatory/l1-runner.ts";
-  assert.equal(readFileSync(path, "utf8"), originMainFile(path));
-});
-
-test("p14i medium 2: L1 purchase deadline stop matches origin/main", () => {
-  for (const path of [
-    "src/lib/observatory/l1-runner.ts",
-    "src/lib/observatory/l1-timing.ts",
-    "tests/l1-purchase-timeout-cutoff.pg.test.ts",
-    "tests/l1-cron-setup-budget.test.ts",
-    "tests/observatory-l1-deadline.test.ts",
-  ]) {
-    assert.equal(readFileSync(path, "utf8"), originMainFile(path), path);
-  }
-});
+// #529 の PR 範囲の見張り。main 入り後は L1 の以後の変更を落とすので外した（2026-12-20）
+// 削除: p14i medium 1: index402TargetsSql host join matches origin/main（origin/main 完全一致のみ）
+// #529 の PR 範囲の見張り。main 入り後は L1 の以後の変更を落とすので外した（2026-12-20）
+// 削除: p14i medium 2: L1 purchase deadline stop matches origin/main（origin/main 完全一致のみ）
 
 test("p14i medium 3: funnel on ALLOW unregistered safe_pay_plan uses seller_not_registered", () => {
   setEnv("VET402_PROTECT_PAY_FUNNEL_ENABLED", "true");

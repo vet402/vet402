@@ -44,6 +44,12 @@ export type SellerInsert = Omit<
 
 export type SellerGrant = { periodEnd: string; extended: boolean };
 
+/** Browser pay: row insert outcome when an active host grant is checked in the same instant as insert. */
+export type SellerBrowserInsertResult =
+  | { kind: "inserted" }
+  | { kind: "not_inserted" }
+  | { kind: "active_grant"; periodEnd: string };
+
 export interface SellerPlanStore {
   /** 直近30日の受取。表が無いときは例外（安い段の 0 を返さない）。 */
   receipt(host: string): Promise<SellerReceipt>;
@@ -62,6 +68,11 @@ export interface SellerPlanStore {
    * 検証前の行は verifying。SQL 前の DB では received のまま入れる。
    */
   insertReceived(row: SellerInsert): Promise<boolean>;
+  /**
+   * Browser pay only. Active grant on host (period_end in the future) blocks insert; otherwise same as insertReceived.
+   * Grant check and insert run in one step on pg so a grant that appears after an early duplicate read still blocks settle.
+   */
+  insertReceivedBrowser(row: SellerInsert, payer: string, nowIso: string): Promise<SellerBrowserInsertResult>;
   /**
    * state の check 制約と開いた行の一意索引が verifying を許すか。
    * 読めない・許さないときは false（旧順: verify のあと received を入れる）。

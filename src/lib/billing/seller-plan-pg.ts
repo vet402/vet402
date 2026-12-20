@@ -12,7 +12,15 @@ import { sellerPlanBuyableListingWhere } from "@/lib/observatory/seller-plan-ret
 import { MAX_PER_PURCHASE_UNITS } from "@/lib/observatory/x402-payer";
 
 import { SELLER_PLAN_ROUTE } from "./seller-plan-terms";
-import type { SellerAuthKey, SellerAuthRow, SellerAuthState, SellerGrant, SellerInsert, SellerPlanStore } from "./seller-plan-store";
+import type {
+  SellerAuthKey,
+  SellerAuthRow,
+  SellerAuthState,
+  SellerBrowserInsertResult,
+  SellerGrant,
+  SellerInsert,
+  SellerPlanStore,
+} from "./seller-plan-store";
 import type { SellerPlanTierName } from "./seller-plan-tiers";
 
 type Exec = { execute(q: SQL): Promise<unknown> };
@@ -187,6 +195,45 @@ export function createPgSellerPlanStore(db: Exec): SellerPlanStore {
           ON CONFLICT DO NOTHING
           RETURNING 1
         `);
+      if (!(await verifyingStateReady())) return write("received");
+      try {
+        return await write("verifying");
+      } catch (error) {
+        if (!isCheckViolationError(error)) throw error;
+        rememberVerifyingUnavailable();
+        throw error;
+      }
+    },
+    insertReceivedBrowser: async (row, payer, nowIso) => {
+      const write = async (state: "verifying" | "received"): Promise<SellerBrowserInsertResult> => {
+        const out = rowsOf<Raw>(
+          await db.execute(sql`
+            WITH blocked AS (
+              SELECT to_char(g.period_end AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS period_end
+              FROM seller_plan_grants g
+              WHERE g.host = ${row.host}
+                AND g.period_end > ${nowIso}::timestamptz
+              LIMIT 1
+            ),
+            ins AS (
+              INSERT INTO seller_plan_authorizations (
+                network, payer, nonce, auth_hash, host, state, pay_to, value_atomic, valid_after, valid_before, tier
+              )
+              SELECT
+                ${row.network}, ${row.payer}, ${row.nonce}, ${row.authHash}, ${row.host}, ${state},
+                ${row.payTo}, ${row.valueAtomic}::numeric, ${row.validAfter}, ${row.validBefore}, ${row.tier}
+              WHERE NOT EXISTS (SELECT 1 FROM blocked)
+              ON CONFLICT DO NOTHING
+              RETURNING 1
+            )
+            SELECT (SELECT period_end FROM blocked) AS blocked_period, EXISTS (SELECT 1 FROM ins) AS inserted
+          `),
+        )[0];
+        const blockedPeriod = asIso(out?.blocked_period);
+        if (blockedPeriod) return { kind: "active_grant", periodEnd: blockedPeriod };
+        if (out?.inserted === true || out?.inserted === "t" || out?.inserted === "true") return { kind: "inserted" };
+        return { kind: "not_inserted" };
+      };
       if (!(await verifyingStateReady())) return write("received");
       try {
         return await write("verifying");
