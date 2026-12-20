@@ -438,3 +438,37 @@ test("a well-known token is not the host name, and another host's file does not 
   assert.notEqual(elsewhere.status, 200);
   assert.equal(await d.store.proven(OTHER), false);
 });
+
+test("pp10 medium: charged is true on first settle and extend, and false when the same signature is sent again", async () => {
+  const { deps, settles, store } = world();
+  const d = deps();
+  await prove(d, HOST);
+  const firstHeader = await sellerHeader(`0x${"81".repeat(32)}`);
+  const first = await handleSellerPlan(payReq(HOST, { "PAYMENT-SIGNATURE": firstHeader }), d);
+  const firstBody = await first.json();
+  assert.equal(first.status, 200, JSON.stringify(firstBody));
+  assert.equal(firstBody.extended, true);
+  assert.equal(firstBody.charged, true);
+  assert.equal(first.headers.get("X-Payment-Status"), "settled");
+  assert.equal(settles.length, 1);
+  assert.equal(store.ledger.length, 1);
+
+  const replay = await handleSellerPlan(payReq(HOST, { "PAYMENT-SIGNATURE": firstHeader }), d);
+  const replayBody = await replay.json();
+  assert.equal(replay.status, 200, JSON.stringify(replayBody));
+  assert.equal(replayBody.extended, false);
+  assert.equal(replayBody.charged, false);
+  assert.equal(replay.headers.get("X-Payment-Status"), "already_settled");
+  assert.equal(settles.length, 1);
+  assert.equal(store.ledger.length, 1);
+
+  const extendHeader = await sellerHeader(`0x${"82".repeat(32)}`);
+  const extend = await handleSellerPlan(payReq(HOST, { "PAYMENT-SIGNATURE": extendHeader }), d);
+  const extendBody = await extend.json();
+  assert.equal(extend.status, 200, JSON.stringify(extendBody));
+  assert.equal(extendBody.extended, true);
+  assert.equal(extendBody.charged, true);
+  assert.equal(extend.headers.get("X-Payment-Status"), "settled");
+  assert.equal(settles.length, 2);
+  assert.equal(store.ledger.length, 2);
+});

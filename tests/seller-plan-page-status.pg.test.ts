@@ -9,6 +9,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { NextRequest } from "next/server";
 
 import { assertTestDatabaseIsNotProduction } from "./helpers/pg-test-guard";
+import { applySellerPlanPgMigrations } from "./helpers/seller-plan-pg-migrate";
 import { SELLER_PLAN_PG_LOCK, holdPgFileLock } from "./helpers/pg-file-lock";
 
 const TEST_DB = process.env.TEST_DATABASE_URL;
@@ -35,11 +36,7 @@ if (!TEST_DB) {
   });
 
   test("the page's tier is the 402's tier, a host the 402 refuses gets no pay steps, and an active grant shows its end", async () => {
-    execFileSync(
-      "psql",
-      [TEST_DB, "-q", "-v", "ON_ERROR_STOP=1", "-f", join(process.cwd(), "scripts/sql/2026-12-12-seller-plan.sql")],
-      { stdio: "pipe" },
-    );
+    applySellerPlanPgMigrations(TEST_DB);
     const { getDb } = await import("@/lib/db/client");
     const { sql } = await import("drizzle-orm");
     const { createPgSellerPlanStore } = await import("@/lib/billing/seller-plan-pg");
