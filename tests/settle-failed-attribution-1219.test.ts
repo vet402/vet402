@@ -2126,25 +2126,68 @@ function evmV1PaymentHeader(resourceUrl: string) {
   });
 }
 
-for (const kind of ["Gateway", "EVM x402 v1"] as const) {
-  for (const row of SIGNATURE_SHAPE_UNUSABLE_RESOURCES) {
-    test(`署名記録 ${kind}: ${row.name} は欄あり・使えない`, () => {
-      const challenge = challengeWithResource(row.resource);
-      const header =
-        kind === "Gateway"
-          ? gatewayStylePaymentHeader(challenge, CANDIDATE_RESOURCE_URL)
-          : evmV1PaymentHeader(CANDIDATE_RESOURCE_URL);
-      const meta = paymentShapeMetaForEvmSignedHeader({
-        challengeForPaymentHeader: challenge,
-        header,
-        candidateResourceUrl: CANDIDATE_RESOURCE_URL,
-        paymentIdentifierRequired: false,
-      });
-      assert.equal(meta.paymentResourceDeclared, true);
-      assert.equal(meta.paymentResourceDeclaredUnusable, true);
+for (const row of SIGNATURE_SHAPE_UNUSABLE_RESOURCES) {
+  test(`署名記録 Gateway: ${row.name} は欄あり・使えない`, () => {
+    const challenge = challengeWithResource(row.resource);
+    const header = gatewayStylePaymentHeader(challenge, CANDIDATE_RESOURCE_URL);
+    const meta = paymentShapeMetaForEvmSignedHeader({
+      challengeForPaymentHeader: challenge,
+      header,
+      candidateResourceUrl: CANDIDATE_RESOURCE_URL,
+      paymentIdentifierRequired: false,
     });
-  }
+    assert.equal(meta.paymentResourceDeclared, true);
+    assert.equal(meta.paymentResourceDeclaredUnusable, true);
+  });
 }
+
+for (const row of SIGNATURE_SHAPE_UNUSABLE_RESOURCES) {
+  test(`署名記録 EVM x402 v1: ${row.name} は resource 旗を記録しない`, () => {
+    const challenge = challengeWithResource(row.resource);
+    const header = evmV1PaymentHeader(CANDIDATE_RESOURCE_URL);
+    const meta = paymentShapeMetaForEvmSignedHeader({
+      challengeForPaymentHeader: challenge,
+      header,
+      candidateResourceUrl: CANDIDATE_RESOURCE_URL,
+      paymentIdentifierRequired: false,
+    });
+    assert.equal("paymentResourceDeclared" in meta, false);
+    assert.equal("paymentResourceDeclaredUnusable" in meta, false);
+    assert.equal("paymentResourceEchoed" in meta, false);
+    assert.equal("paymentResourceUrlAligned" in meta, false);
+    assert.equal(paymentEnvelopeJudgementOnRow({ paymentShape: meta }), "unknown");
+  });
+}
+
+test("高1: EVM x402 v1 は 402 に resource があっても未入金・売り手拒否は従来キー", () => {
+  const challenge = challengeWithResource({
+    url: "https://other.example/task",
+    mimeType: "application/json",
+  });
+  const header = evmV1PaymentHeader(CANDIDATE_RESOURCE_URL);
+  const meta = paymentShapeMetaForEvmSignedHeader({
+    challengeForPaymentHeader: challenge,
+    header,
+    candidateResourceUrl: CANDIDATE_RESOURCE_URL,
+    paymentIdentifierRequired: false,
+    challengeAcceptAmount: BASE_ACCEPT.amount,
+  });
+  assert.equal(paymentVet402EnvelopeMismatchOnRow({ paymentShape: meta }), false);
+  const bodyHead = RESOURCE_MISMATCH_SAME_URL_BODY;
+  const classified = classifyRow(
+    unpaid402SellerRow({
+      bodyHead,
+      paymentShape: meta,
+    }),
+  );
+  const traditional = classifyRow(unpaid402SellerRow({ bodyHead }));
+  assert.ok(classified.mode);
+  assert.ok(traditional.mode);
+  assert.equal(classified.mode.key, traditional.mode.key);
+  assert.equal(classified.bucket, traditional.bucket);
+  assert.equal(classified.mode.key, "payment_refused");
+  assert.equal(classified.bucket, "seller");
+});
 
 test("旗の無い行（paymentShape なし）は従来分類のまま（証拠なし）", () => {
   const row = proven({ bodyHead: PYDANTIC_INPUT_ERROR }, { status: "settled", txHash: TX, httpStatusPaid: 400 });

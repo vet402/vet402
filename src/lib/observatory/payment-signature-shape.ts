@@ -555,22 +555,37 @@ export function paymentShapeMetaForEvmSignedHeader(input: {
   omitPaymentIdentifierSent?: boolean;
 }): Record<string, unknown> {
   const sellerResource = sellerResourceForPaymentShape(input.challengeForPaymentHeader);
-  const resourceFlags = paymentResourceShapeFlags({
-    bodyText: input.challengeForPaymentHeader.bodyText,
-    headers: input.challengeForPaymentHeader.headers,
-    candidateResourceUrl: input.candidateResourceUrl,
-  });
+  const decoded = decodeSentPaymentHeader(input.header);
+  const v1PaymentHeader = decoded?.x402Version === 1;
+  const resourceFlags = v1PaymentHeader
+    ? null
+    : paymentResourceShapeFlags({
+        bodyText: input.challengeForPaymentHeader.bodyText,
+        headers: input.challengeForPaymentHeader.headers,
+        candidateResourceUrl: input.candidateResourceUrl,
+      });
   const observed = paymentShapeFromSentHeader({
     header: input.header,
     sellerResource,
     resourceUrl: input.candidateResourceUrl,
     challengeAcceptAmount: input.challengeAcceptAmount,
   });
-  const { paymentIdentifierSent, ...restObserved } = observed;
+  const {
+    paymentIdentifierSent,
+    paymentResourceEchoed,
+    paymentResourceUrlAligned,
+    ...restObserved
+  } = observed;
   return {
     paymentIdentifierRequired: input.paymentIdentifierRequired,
-    paymentResourceDeclared: resourceFlags.paymentResourceDeclared,
-    paymentResourceDeclaredUnusable: resourceFlags.paymentResourceDeclaredUnusable,
+    ...(resourceFlags
+      ? {
+          paymentResourceDeclared: resourceFlags.paymentResourceDeclared,
+          paymentResourceDeclaredUnusable: resourceFlags.paymentResourceDeclaredUnusable,
+          paymentResourceEchoed,
+          paymentResourceUrlAligned,
+        }
+      : {}),
     ...restObserved,
     ...(input.omitPaymentIdentifierSent ? {} : { paymentIdentifierSent }),
   };
