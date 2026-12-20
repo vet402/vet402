@@ -1,0 +1,86 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://vet402.com/schemas/price_reference.v1.json",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "type",
+    "input",
+    "status",
+    "listings_n",
+    "distinct_settled_30d",
+    "price_usd",
+    "delivered_rate_30d",
+    "effective_price_median_usd",
+    "delivered_per_dollar",
+    "protect_pass_rate_30d",
+    "signature_envelope"
+  ],
+  "properties": {
+    "type": { "type": "string", "const": "price_reference.v1" },
+    "input": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["use_bucket", "network"],
+      "properties": {
+        "use_bucket": {
+          "type": "string",
+          "enum": [
+            "web-search",
+            "market-data",
+            "crypto-price",
+            "news-feed",
+            "weather",
+            "llm-inference",
+            "embedding",
+            "image-gen",
+            "audio-tts",
+            "code-exec",
+            "doc-parse",
+            "translation",
+            "kyc-verify",
+            "onchain-analytics",
+            "social-data",
+            "storage"
+          ]
+        },
+        "network": { "type": ["string", "null"], "pattern": "^[a-z0-9-]+:[a-zA-Z0-9-]+$" }
+      }
+    },
+    "status": { "type": "string", "enum": ["ok", "insufficient_sample"] },
+    "listings_n": { "type": "integer", "minimum": 0 },
+    "distinct_settled_30d": { "type": "integer", "minimum": 0 },
+    "price_usd": {
+      "oneOf": [
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["p25", "median", "p75"],
+          "properties": {
+            "p25": { "type": "string", "pattern": "^[0-9]+\\.[0-9]{6}$" },
+            "median": { "type": "string", "pattern": "^[0-9]+\\.[0-9]{6}$" },
+            "p75": { "type": "string", "pattern": "^[0-9]+\\.[0-9]{6}$" }
+          }
+        },
+        { "type": "null" }
+      ]
+    },
+    "delivered_rate_30d": { "type": ["number", "null"] },
+    "effective_price_median_usd": { "type": ["string", "null"], "pattern": "^[0-9]+\\.[0-9]{6}$" },
+    "delivered_per_dollar": { "type": ["number", "null"] },
+    "protect_pass_rate_30d": { "type": ["number", "null"] },
+    "signature_envelope": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["algorithm", "canonicalization", "key_id", "issued_at", "expires_at", "signature"],
+      "properties": {
+        "algorithm": { "type": "string", "const": "Ed25519" },
+        "canonicalization": { "type": "string", "const": "RFC8785-JCS" },
+        "key_id": { "type": "string", "pattern": "^[a-zA-Z0-9._-]{4,64}$" },
+        "issued_at": { "type": "string", "format": "date-time" },
+        "expires_at": { "type": "string", "format": "date-time" },
+        "signature": { "type": "string", "pattern": "^0x[0-9a-fA-F]{128}$" }
+      }
+    }
+  }
+}
