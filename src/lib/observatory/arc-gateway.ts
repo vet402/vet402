@@ -176,6 +176,40 @@ export function challengeDocumentOf(input: { bodyText: string; headers: Headers 
   return null;
 }
 
+/** Whether the challenge document used for accepts includes a `resource` key (any JSON value). */
+export function challengeResourceFieldPresent(input: { bodyText: string; headers: Headers }): boolean {
+  const doc = challengeDocumentOf(input);
+  const rec = asRecord(doc);
+  return rec !== null && Object.prototype.hasOwnProperty.call(rec, "resource");
+}
+
+/** Raw `resource` from the same challenge document `gatewaySellerResource` reads, or undefined when the key is absent. */
+export function challengeResourceRaw(input: { bodyText: string; headers: Headers }): unknown {
+  const doc = challengeDocumentOf(input);
+  const rec = asRecord(doc);
+  if (!rec || !Object.prototype.hasOwnProperty.call(rec, "resource")) return undefined;
+  return rec.resource;
+}
+
+/**
+ * Normalize the live 402 `resource` for payment-shape flags and declaration-url checks.
+ * Unlike `gatewaySellerResource`, keeps oversized objects and string resources (signing still uses
+ * `gatewaySellerResource`, which returns null for those cases).
+ */
+export function sellerResourceForPaymentShape(input: {
+  bodyText: string;
+  headers: Headers;
+}): Record<string, unknown> | null {
+  const raw = challengeResourceRaw(input);
+  if (raw === undefined) return null;
+  if (typeof raw === "string") return { url: raw };
+  const resource = asRecord(raw);
+  if (!resource) return {};
+  const json = JSON.stringify(resource);
+  if (Buffer.byteLength(json, "utf8") > GATEWAY_RESOURCE_MAX_BYTES) return resource;
+  return JSON.parse(json) as Record<string, unknown>;
+}
+
 /**
  * The `resource` of the 402 document parseChallenge read the accepts from (PAYMENT-REQUIRED
  * header first, then the body), copied as is. A relative url is not rewritten: Circle's
@@ -184,8 +218,7 @@ export function challengeDocumentOf(input: { bodyText: string; headers: Headers 
  * keeps `{ url: resourceUrl }`.
  */
 export function gatewaySellerResource(input: { bodyText: string; headers: Headers }): Record<string, unknown> | null {
-  const doc = challengeDocumentOf(input);
-  const resource = asRecord(asRecord(doc)?.resource);
+  const resource = asRecord(challengeResourceRaw(input));
   if (!resource) return null;
   const json = JSON.stringify(resource);
   if (Buffer.byteLength(json, "utf8") > GATEWAY_RESOURCE_MAX_BYTES) return null;

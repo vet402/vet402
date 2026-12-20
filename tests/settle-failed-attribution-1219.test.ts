@@ -2,13 +2,19 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
-import { GATEWAY_RESOURCE_MAX_BYTES, gatewaySellerResource } from "@/lib/observatory/arc-gateway";
+import {
+  GATEWAY_RESOURCE_MAX_BYTES,
+  gatewaySellerResource,
+  sellerResourceForPaymentShape,
+} from "@/lib/observatory/arc-gateway";
 import {
   assertPaymentIdentifierBuildable,
   assertPaymentIdentifierPatternReachable,
   buildPaymentIdentifierId,
   declaredPaymentResourceUrl,
   paymentResourceDeclaredUnusable,
+  paymentResourceDeclaredOnChallenge,
+  paymentResourceShapeFlags,
   evmV2PaymentSignatureResource,
   idMatchesSafeSellerPaymentIdPattern,
   parseSafeSellerPaymentIdPattern,
@@ -1072,7 +1078,7 @@ for (const row of UNDECLARED_RESOURCE_URLS) {
         bodyHead: RESOURCE_MISMATCH_EMPTY_URL_BODY,
         paymentShape: {
           paymentIdentifierRequired: false,
-          paymentResourceDeclared: false,
+          paymentResourceDeclared: true,
           paymentResourceDeclaredUnusable: true,
           ...observed,
         },
@@ -1089,7 +1095,7 @@ for (const row of UNDECLARED_RESOURCE_URLS) {
 test("中1: unusable declared resource + resource mismatch is unsorted, not vet402 or seller", () => {
   const shapeBase = {
     paymentIdentifierRequired: false,
-    paymentResourceDeclared: false,
+    paymentResourceDeclared: true,
     paymentResourceDeclaredUnusable: true,
     paymentResourceEchoed: false,
     paymentIdentifierSent: false,
@@ -1242,7 +1248,7 @@ test("再現: 空 URL と Resource mismatch 本文は seller にならない", (
     bodyHead: RESOURCE_MISMATCH_EMPTY_URL_BODY,
     paymentShape: {
       paymentIdentifierRequired: false,
-      paymentResourceDeclared: false,
+      paymentResourceDeclared: true,
       paymentResourceDeclaredUnusable: true,
       ...observed,
     },
@@ -1257,14 +1263,15 @@ test("再現: 空 URL と Resource mismatch 本文は seller にならない", (
   assert.equal(classified.bucket, "unsorted");
 });
 
-test("l1-runner: paymentResourceDeclared は宣言 URL 判定の結果だけで決める", () => {
+test("l1-runner: paymentShape は paymentResourceShapeFlags と sellerResourceForPaymentShape を使う", () => {
   const src = l1RunnerSource();
   const commitAt = fundsCommitIndex(src);
   const idx = src.indexOf("const builtAuthorization = buildAuthorization({", commitAt);
   assert.ok(idx > commitAt);
-  const evmBlock = src.slice(idx, idx + 2800);
-  assert.match(evmBlock, /paymentResourceDeclared:/);
-  assert.doesNotMatch(evmBlock, /paymentResourceDeclared:\s*typeof evmSeller402Resource\?\.url === "string"/);
+  const evmBlock = src.slice(idx, idx + 3200);
+  assert.match(evmBlock, /paymentResourceShapeFlags\(/);
+  assert.match(evmBlock, /sellerResource: evmSeller402ResourceForShape/);
+  assert.doesNotMatch(evmBlock, /paymentResourceDeclared:\s*declaredPaymentResourceUrl/);
 });
 
 const UNREADABLE_402_RESOURCE_FLAGS = {
@@ -1327,50 +1334,215 @@ for (const row of THIRD_BRANCH_TABLE) {
   });
 }
 
-test("高1: gatewaySellerResource が null の 402 は (a) の旗になり、mismatch は従来の payment_refused", () => {
-  const missing = gatewaySellerResource({
-    bodyText: JSON.stringify({ x402Version: 2, accepts: [BASE_ACCEPT] }),
-    headers: new Headers(),
+test("高1: resource 欄が無い 402 は両旗が偽のまま mismatch は従来の payment_refused", () => {
+  const headers = new Headers();
+  const bodyText = JSON.stringify({ x402Version: 2, accepts: [BASE_ACCEPT] });
+  assert.equal(gatewaySellerResource({ bodyText, headers }), null);
+  const flags = paymentResourceShapeFlags({
+    bodyText,
+    headers,
+    candidateResourceUrl: CANDIDATE_RESOURCE_URL,
   });
-  assert.equal(missing, null);
-  const pad = (n: number) => ({ url: "https://seller.example/task", description: "d".repeat(n) });
+  assert.deepEqual(flags, { paymentResourceDeclared: false, paymentResourceDeclaredUnusable: false });
+  const sellerResource = null;
+  const { headerValue } = encodeWithSellerResource(CANDIDATE_RESOURCE_URL, sellerResource);
+  const observed = paymentShapeFromSentHeader({
+    header: { headerName: "PAYMENT-SIGNATURE", headerValue },
+    sellerResource,
+    resourceUrl: CANDIDATE_RESOURCE_URL,
+  });
+  const classified = classifyRow(
+    unpaid402SellerRow({
+      bodyHead: RESOURCE_MISMATCH_SAME_URL_BODY,
+      paymentShape: {
+        paymentIdentifierRequired: false,
+        ...flags,
+        ...observed,
+      },
+    }),
+  );
+  assert.ok(classified.mode);
+  assert.equal(classified.mode.key, "payment_refused");
+  assert.equal(classified.bucket, "seller");
+});
+
+test("高1: 4KB 超 resource は欄あり・gateway は null ・宣言 URL が候補と違えば settled は seller にならない", () => {
+  const pad = (n: number) => ({
+    url: "https://other.example/declared",
+    description: "d".repeat(n),
+  });
   const base = Buffer.byteLength(JSON.stringify(pad(0)), "utf8");
   const overCap = pad(GATEWAY_RESOURCE_MAX_BYTES - base + 1);
-  const oversized = gatewaySellerResource({
-    bodyText: JSON.stringify({ x402Version: 2, resource: overCap, accepts: [BASE_ACCEPT] }),
-    headers: new Headers(),
+  const bodyText = JSON.stringify({ x402Version: 2, resource: overCap, accepts: [BASE_ACCEPT] });
+  const headers = new Headers();
+  assert.equal(gatewaySellerResource({ bodyText, headers }), null);
+  const flags = paymentResourceShapeFlags({
+    bodyText,
+    headers,
+    candidateResourceUrl: CANDIDATE_RESOURCE_URL,
   });
-  assert.equal(oversized, null);
-  for (const sellerResource of [missing, oversized]) {
-    const { headerValue } = encodeWithSellerResource(CANDIDATE_RESOURCE_URL, sellerResource);
-    const observed = paymentShapeFromSentHeader({
-      header: { headerName: "PAYMENT-SIGNATURE", headerValue },
-      sellerResource,
-      resourceUrl: CANDIDATE_RESOURCE_URL,
-    });
-    assert.equal(observed.paymentResourceEchoed, false);
-    assert.equal(observed.paymentResourceUrlAligned, false);
-    const classified = classifyRow(
-      unpaid402SellerRow({
-        bodyHead: RESOURCE_MISMATCH_SAME_URL_BODY,
+  assert.deepEqual(flags, { paymentResourceDeclared: true, paymentResourceDeclaredUnusable: false });
+  const shapeResource = sellerResourceForPaymentShape({ bodyText, headers });
+  const { headerValue } = encodeWithSellerResource(CANDIDATE_RESOURCE_URL, null);
+  const observed = paymentShapeFromSentHeader({
+    header: { headerName: "PAYMENT-SIGNATURE", headerValue },
+    sellerResource: shapeResource,
+    resourceUrl: CANDIDATE_RESOURCE_URL,
+  });
+  assert.equal(observed.paymentResourceEchoed, false);
+  const settled = classifyRow(
+    proven(
+      {
+        bodyHead: PYDANTIC_INPUT_ERROR,
         paymentShape: {
-          paymentIdentifierRequired: false,
-          paymentResourceDeclared: false,
-          paymentResourceDeclaredUnusable: false,
           ...observed,
+          ...flags,
+          paymentIdentifierRequired: false,
+          paymentAmountAligned: true,
         },
-      }),
-    );
-    assert.ok(classified.mode);
-    assert.equal(classified.mode.key, "payment_refused");
-    assert.equal(classified.bucket, "seller");
-  }
+      },
+      { status: "settled", txHash: TX, httpStatusPaid: 422 },
+    ),
+  );
+  assert.ok(settled.mode);
+  assert.notEqual(settled.bucket, "seller");
+  assert.notEqual(settled.mode.key, "seller_fixable_input");
 });
+
+function challengeWithResource(resource: unknown | undefined): { bodyText: string; headers: Headers } {
+  const doc: Record<string, unknown> = { x402Version: 2, accepts: [BASE_ACCEPT] };
+  if (resource !== undefined) doc.resource = resource;
+  return { bodyText: JSON.stringify(doc), headers: new Headers() };
+}
+
+const RESOURCE_FIELD_FLAG_TABLE: {
+  name: string;
+  resource: unknown | undefined;
+  declared: boolean;
+  unusable: boolean;
+}[] = [
+  { name: "欠落", resource: undefined, declared: false, unusable: false },
+  { name: "null", resource: null, declared: true, unusable: true },
+  {
+    name: "文字列 https",
+    resource: "https://merchant.example/v1/search",
+    declared: true,
+    unusable: false,
+  },
+  { name: "文字列 http", resource: "http://merchant.example/v1/search", declared: true, unusable: true },
+  { name: "数値", resource: 42, declared: true, unusable: true },
+  { name: "配列", resource: ["/x"], declared: true, unusable: true },
+  { name: "url 欠落 object", resource: { mimeType: "application/json" }, declared: true, unusable: true },
+  { name: "url 数値", resource: { url: 7 }, declared: true, unusable: true },
+  {
+    name: "4KB 超",
+    resource: (() => {
+      const pad = (n: number) => ({ url: "https://seller.example/task", description: "d".repeat(n) });
+      const base = Buffer.byteLength(JSON.stringify(pad(0)), "utf8");
+      return pad(GATEWAY_RESOURCE_MAX_BYTES - base + 1);
+    })(),
+    declared: true,
+    unusable: false,
+  },
+  {
+    name: "正常 object",
+    resource: { url: "https://other.example/task", mimeType: "application/json" },
+    declared: true,
+    unusable: false,
+  },
+];
+
+test("高1 r20: resource が https 文字列だけの 402 は使える宣言として記録され settled_4xx は seller_fixable_input にならない", () => {
+  const declared = "https://merchant.example/v1/search";
+  const challenge = challengeWithResource(declared);
+  assert.equal(gatewaySellerResource(challenge), null);
+  const flags = paymentResourceShapeFlags({
+    ...challenge,
+    candidateResourceUrl: CANDIDATE_RESOURCE_URL,
+  });
+  assert.deepEqual(flags, { paymentResourceDeclared: true, paymentResourceDeclaredUnusable: false });
+  const shapeResource = sellerResourceForPaymentShape(challenge);
+  assert.deepEqual(shapeResource, { url: declared });
+  assert.equal(declaredPaymentResourceUrl(shapeResource, CANDIDATE_RESOURCE_URL), declared);
+  const { headerValue } = encodeWithSellerResource(CANDIDATE_RESOURCE_URL, null);
+  const observed = paymentShapeFromSentHeader({
+    header: { headerName: "PAYMENT-SIGNATURE", headerValue },
+    sellerResource: shapeResource,
+    resourceUrl: CANDIDATE_RESOURCE_URL,
+  });
+  assert.equal(observed.paymentResourceEchoed, false);
+  const row = proven(
+    {
+      bodyHead: PYDANTIC_INPUT_ERROR,
+      paymentShape: { ...observed, ...flags, paymentIdentifierRequired: false, paymentAmountAligned: true },
+    },
+    { status: "settled", txHash: TX, httpStatusPaid: 422 },
+  );
+  assert.equal(paymentVet402EnvelopeMismatchOnRow(row.meta), true);
+  const settled = classifyRow(row);
+  assert.notEqual(settled.mode?.key, "seller_fixable_input");
+  assert.notEqual(settled.bucket, "seller");
+});
+
+for (const row of RESOURCE_FIELD_FLAG_TABLE) {
+  test(`resource 欄の形 → 記録旗: ${row.name}`, () => {
+    const challenge = challengeWithResource(row.resource);
+    assert.equal(paymentResourceDeclaredOnChallenge(challenge), row.declared);
+    const flags = paymentResourceShapeFlags({
+      ...challenge,
+      candidateResourceUrl: CANDIDATE_RESOURCE_URL,
+    });
+    assert.deepEqual(flags, {
+      paymentResourceDeclared: row.declared,
+      paymentResourceDeclaredUnusable: row.unusable,
+    });
+  });
+}
+
+for (const row of RESOURCE_FIELD_FLAG_TABLE.filter((r) => r.declared && r.unusable)) {
+  for (const httpStatusPaid of [402, 422] as const) {
+    test(`欄あり・使えない → modeKeyOf は seller にならない (${row.name}, paid ${httpStatusPaid})`, () => {
+      const challenge = challengeWithResource(row.resource);
+      const flags = paymentResourceShapeFlags({
+        ...challenge,
+        candidateResourceUrl: CANDIDATE_RESOURCE_URL,
+      });
+      const shapeResource = sellerResourceForPaymentShape(challenge);
+      const { headerValue } = encodeWithSellerResource(CANDIDATE_RESOURCE_URL, gatewaySellerResource(challenge));
+      const observed = paymentShapeFromSentHeader({
+        header: { headerName: "PAYMENT-SIGNATURE", headerValue },
+        sellerResource: shapeResource,
+        resourceUrl: CANDIDATE_RESOURCE_URL,
+      });
+      const paymentShape = {
+        ...observed,
+        ...flags,
+        paymentIdentifierRequired: false,
+        paymentIdentifierSent: false,
+        paymentAmountAligned: true,
+      };
+      const unpaid = classifyRow(
+        unpaid402SellerRow({ bodyHead: RESOURCE_MISMATCH_EMPTY_URL_BODY, paymentShape }),
+      );
+      assert.notEqual(unpaid.bucket, "seller");
+      if (httpStatusPaid === 422) {
+        const settled = classifyRow(
+          proven(
+            { bodyHead: PYDANTIC_INPUT_ERROR, paymentShape },
+            { status: "settled", txHash: TX, httpStatusPaid: 422 },
+          ),
+        );
+        assert.notEqual(settled.bucket, "seller");
+        assert.notEqual(settled.mode?.key, "seller_fixable_input");
+      }
+    });
+  }
+}
 
 const UNUSABLE_DECL_SHAPE = {
   paymentIdentifierRequired: false,
   paymentIdentifierSent: false,
-  paymentResourceDeclared: false,
+  paymentResourceDeclared: true,
   paymentResourceDeclaredUnusable: true,
   paymentResourceEchoed: false,
   paymentAmountAligned: true,
@@ -1468,7 +1640,7 @@ const MISMATCH_FLAG_SHAPES: { name: string; paymentShape: Record<string, unknown
     name: "declared unusable",
     paymentShape: {
       paymentResourceDeclaredUnusable: true,
-      paymentResourceDeclared: false,
+      paymentResourceDeclared: true,
       paymentResourceEchoed: false,
       paymentAmountAligned: true,
       paymentIdentifierRequired: false,
@@ -1572,9 +1744,11 @@ function randomBool(seed: number): boolean {
 
 function paymentShapeFromSeed(seed: number): Record<string, unknown> {
   const pick = (bit: number) => randomBool(seed + bit);
+  const paymentResourceDeclared = pick(2);
+  const paymentResourceDeclaredUnusable = paymentResourceDeclared ? pick(1) : false;
   return {
-    paymentResourceDeclaredUnusable: pick(1),
-    paymentResourceDeclared: pick(2),
+    paymentResourceDeclaredUnusable,
+    paymentResourceDeclared,
     paymentResourceEchoed: pick(3),
     paymentIdentifierRequired: pick(4),
     paymentIdentifierSent: pick(5),

@@ -193,17 +193,17 @@ import {
   isArcGatewayL1Enabled,
   readArcGatewayAvailable as readArcGatewayAvailableProd,
   gatewaySellerResource,
+  sellerResourceForPaymentShape,
   signArcGatewayPayment,
   type ArcGatewaySigned,
   type ArcGatewaySigner,
 } from "./arc-gateway";
 import {
   assertPaymentIdentifierBuildable,
-  declaredPaymentResourceUrl,
   evmV2PaymentSignatureResource,
   paymentIdentifierFromChallenge,
   paymentIdentifierRequiredOnChallenge,
-  paymentResourceDeclaredUnusable,
+  paymentResourceShapeFlags,
   paymentShapeFromSentHeader,
 } from "./payment-signature-shape";
 import { createHash, randomBytes } from "node:crypto";
@@ -5611,6 +5611,8 @@ async function purchaseOne(input: {
   const challengeForPaymentHeader = { bodyText: firstBody, headers: first.headers };
   const evmSeller402Resource =
     challenge.x402Version === 2 ? gatewaySellerResource(challengeForPaymentHeader) : null;
+  const evmSeller402ResourceForShape =
+    challenge.x402Version === 2 ? sellerResourceForPaymentShape(challengeForPaymentHeader) : null;
   const evmNeedsPaymentIdentifier =
     challenge.x402Version === 2 && paymentIdentifierRequiredOnChallenge(challengeForPaymentHeader);
   let evmPaymentShapeMeta: Record<string, unknown> | null = null;
@@ -5916,17 +5918,18 @@ async function purchaseOne(input: {
       if (challenge.x402Version === 2) {
         const observed = paymentShapeFromSentHeader({
           header,
-          sellerResource: evmSeller402Resource,
+          sellerResource: evmSeller402ResourceForShape,
           resourceUrl: candidate.resourceUrl,
+        });
+        const resourceFlags = paymentResourceShapeFlags({
+          bodyText: firstBody,
+          headers: first.headers,
+          candidateResourceUrl: candidate.resourceUrl,
         });
         evmPaymentShapeMeta = {
           paymentIdentifierRequired: evmNeedsPaymentIdentifier,
-          paymentResourceDeclared:
-            declaredPaymentResourceUrl(evmSeller402Resource, candidate.resourceUrl) !== null,
-          paymentResourceDeclaredUnusable: paymentResourceDeclaredUnusable(
-            evmSeller402Resource,
-            candidate.resourceUrl,
-          ),
+          paymentResourceDeclared: resourceFlags.paymentResourceDeclared,
+          paymentResourceDeclaredUnusable: resourceFlags.paymentResourceDeclaredUnusable,
           ...observed,
         };
       }

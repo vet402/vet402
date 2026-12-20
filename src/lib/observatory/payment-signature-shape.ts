@@ -3,7 +3,11 @@
  * that mean vet402 sent the wrong payment envelope (not a seller refusal).
  */
 import net from "node:net";
-import { challengeDocumentOf } from "./arc-gateway";
+import {
+  challengeResourceFieldPresent,
+  sellerResourceForPaymentShape,
+  challengeDocumentOf,
+} from "./arc-gateway";
 import { isPublicUnicastIp } from "@/lib/net/public-address";
 
 function asRecord(v: unknown): Record<string, unknown> | null {
@@ -343,13 +347,31 @@ export function resolvePaymentResourceUrl(
  * root-relative path that resolves to the candidate URL origin. Returns the seller's original
  * text for PAYMENT-SIGNATURE (not the resolved absolute form).
  */
-/** Seller 402 carried a resource.url string, but it cannot be used as a PAYMENT-SIGNATURE declaration. */
+/** The live 402 challenge document includes a `resource` field (value may be unusable). */
+export function paymentResourceDeclaredOnChallenge(input: { bodyText: string; headers: Headers }): boolean {
+  return challengeResourceFieldPresent(input);
+}
+
+/** Shape flags for `paymentResourceDeclared` and `paymentResourceDeclaredUnusable` from the live 402. */
+export function paymentResourceShapeFlags(input: {
+  bodyText: string;
+  headers: Headers;
+  candidateResourceUrl?: string;
+}): { paymentResourceDeclared: boolean; paymentResourceDeclaredUnusable: boolean } {
+  if (!paymentResourceDeclaredOnChallenge(input)) {
+    return { paymentResourceDeclared: false, paymentResourceDeclaredUnusable: false };
+  }
+  const shapeResource = sellerResourceForPaymentShape(input);
+  const unusable = declaredPaymentResourceUrl(shapeResource, input.candidateResourceUrl) === null;
+  return { paymentResourceDeclared: true, paymentResourceDeclaredUnusable: unusable };
+}
+
+/** Seller 402 carried a resource, but it cannot be used as a PAYMENT-SIGNATURE declaration. */
 export function paymentResourceDeclaredUnusable(
   sellerResource: Record<string, unknown> | null,
   candidateResourceUrl?: string,
 ): boolean {
-  const url = resourceUrlOf(sellerResource);
-  if (url === null) return false;
+  if (sellerResource === null) return false;
   return declaredPaymentResourceUrl(sellerResource, candidateResourceUrl) === null;
 }
 
