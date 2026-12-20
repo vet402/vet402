@@ -189,7 +189,7 @@
         false,
         "not_checked",
         null,
-        "{\"bodyBytes\":11,\"bodyCapBytes\":262144,\"bodyHead\":\"unavailable\",\"contentType\":\"text/plain\",\"paidTimeoutMs\":1000,\"phase\":\"paid\",\"requestBody\":\"none\",\"requestUserAgentKind\":\"vet402\",\"responseBytes\":11,\"responseSha256\":\"ba691ba042bcedd9a61a36f5969026bc95859dccdc7e47f24e6bce35673baf2f\",\"status\":500}",
+        "{\"bodyBytes\":11,\"bodyCapBytes\":262144,\"bodyHead\":\"unavailable\",\"contentType\":\"text/plain\",\"paidTimeoutMs\":1000,\"paymentShape\":{\"paymentAmountAligned\":true,\"paymentIdentifierRequired\":false,\"paymentIdentifierSent\":false,\"paymentResourceDeclared\":false,\"paymentResourceDeclaredUnusable\":false,\"paymentResourceEchoed\":false,\"paymentResourceUrlAligned\":false},\"phase\":\"paid\",\"requestBody\":\"none\",\"requestUserAgentKind\":\"vet402\",\"responseBytes\":11,\"responseSha256\":\"ba691ba042bcedd9a61a36f5969026bc95859dccdc7e47f24e6bce35673baf2f\",\"status\":500}",
         "«uuid:2»"
       ],
       "sql": "update \"x402_l1_purchases\" set \"status\" = $1, \"tx_hash\" = $2, \"http_status_paid\" = $3, \"latency_ms\" = $4, \"payload_non_empty\" = $5, \"content_type_match\" = $6, \"l2_schema\" = $7, \"raw_settlement\" = $8, \"raw_response_meta\" = $9 where \"x402_l1_purchases\".\"id\" = $10"
