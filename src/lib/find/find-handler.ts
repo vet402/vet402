@@ -25,7 +25,9 @@ import {
 import { capabilityTagsPublicFields, listingMatchesCapabilityTags } from "@/lib/discovery/infer-capability-tags";
 import { buildFindProtectRankMeta, protectFindRankingFromMeta } from "@/lib/protect/find-ranking-meta";
 import { protectRankingBlendEnabled } from "@/lib/protect/config";
-import { isListingProtectSupported, loadProtectRegistryForSellers } from "@/lib/protect/seller-origins";
+import { isListingProtectSupported } from "@/lib/protect/seller-origins";
+import { loadSellerProtectRegistration } from "@/lib/protect/seller-registration";
+import type { RegistryLoadResult } from "@/lib/protect/registry-snapshot";
 import type { Db } from "@/lib/find/reads";
 import { getDb } from "@/lib/db/client";
 const FIND_DOCS = "https://vet402.com/docs/api#endpoints";
@@ -43,6 +45,8 @@ export type FindDeps = {
   ) => Promise<{ fetchedAt: string; listings: FindListing[] }>;
   /** Override for tests; production uses getDb() from the route. */
   db?: Db | null;
+  /** Override for tests; production uses loadSellerProtectRegistration(). */
+  protectRegistrationForRequest?: () => Promise<import("@/lib/protect/seller-registration").SellerProtectRegistration>;
 };
 
 export const FIND_RULE =
@@ -80,6 +84,7 @@ async function prepareFindListings(
   listings: FindListing[],
   discovery: ReturnType<typeof parseFindDiscoveryOptions> & { ok: true },
   db: Db | null,
+  registry: RegistryLoadResult | null,
 ): Promise<{
   listings: FindListing[];
   protectMeta?: Awaited<ReturnType<typeof buildFindProtectRankMeta>>;
@@ -87,7 +92,7 @@ async function prepareFindListings(
   const { options } = discovery;
   if (!options.filterActive) return { listings };
 
-  const registry = await loadProtectRegistryForSellers();
+  if (!registry) return { listings };
   let pool = listings;
   if (options.capabilityTags.length > 0) {
     pool = pool.filter((s) => listingMatchesCapabilityTags(s, options.capabilityTags));
@@ -252,8 +257,16 @@ export async function handleFind(request: Request, deps: FindDeps): Promise<Resp
     const found = await listingsForLikes(likes, deps.findAlternatives, readCtx);
     const asOf = found.fetchedAt;
     const db = deps.db !== undefined ? deps.db : getDb();
-    const registry = discovery.options.extended ? await loadProtectRegistryForSellers() : null;
-    const { listings: pool, protectMeta: filterMeta } = await prepareFindListings(found.listings, discovery, db);
+    const registryLoad = discovery.options.extended
+      ? await (deps.protectRegistrationForRequest ?? loadSellerProtectRegistration)()
+      : null;
+    const registry = registryLoad?.registry ?? null;
+    const { listings: pool, protectMeta: filterMeta } = await prepareFindListings(
+      found.listings,
+      discovery,
+      db,
+      registry,
+    );
     const protectMeta =
       discovery.options.extended && registry
         ? filterMeta ?? (await buildFindProtectRankMeta(db, pool, registry))

@@ -70,10 +70,13 @@ import {
   protectRankingBlendEnabled,
   safePayPlanProtectEnabled,
 } from "@/lib/protect/config";
-import { attachSafePayProtect, resolveProtectPlanAmountUsd } from "@/lib/protect/safe-pay-plan-protect";
+import {
+  attachSafePayProtect,
+  resolveProtectPlanAmountUsd,
+  type SafePayNextAction,
+} from "@/lib/protect/safe-pay-plan-protect";
 import { trustLayerStructuredNextActionEnabled } from "@/lib/discovery/trust-layer-active";
 import { checkSellerNextFields } from "@/lib/mcp/check-seller-next";
-import { funnelOnlySafePayPlanBody } from "@/lib/mcp/safe-pay-plan-next";
 import { runVerifyAgreedTerms } from "@/lib/mcp/verify-agreed-terms";
 import { parentOrderRefEnabled } from "@/lib/parent-order-ref/config";
 import { runCheckPaymentProof } from "@/lib/payment-proof/handle";
@@ -142,8 +145,7 @@ import {
 import { verdictNextStep } from "@/lib/decision/verdict-next-step";
 import { validateCapabilityTagsInput } from "@/lib/discovery/capability-tags";
 import { capabilityTagsPublicFields, listingMatchesCapabilityTags } from "@/lib/discovery/infer-capability-tags";
-import { amountUsdFromVerifiedAmount, nextAfterFind } from "@/lib/discovery/next-action";
-import { safePayPlanNextFields } from "@/lib/mcp/safe-pay-plan-next";
+import { funnelOnlySafePayPlanBody } from "@/lib/mcp/safe-pay-plan-next";
 import { buildFindProtectRankMeta, protectFindRankingFromMeta } from "@/lib/protect/find-ranking-meta";
 import {
   hostOfListingUrl,
@@ -151,6 +153,13 @@ import {
   isProtectSupportedHost,
   loadProtectRegistryForSellers,
 } from "@/lib/protect/seller-origins";
+import {
+  loadSellerProtectRegistration,
+  listingProtectRegistrationStatus,
+  protectSupportedFromListingRegistration,
+  type SellerProtectRegistration,
+} from "@/lib/protect/seller-registration";
+import { amountUsdFromVerifiedAmount, nextActionV1FromProtectNext, nextAfterFind } from "@/lib/discovery/next-action";
 import { lostSalesMcpPayload, type SellerLostSalesRead } from "@/lib/sellers/lost-sales";
 import { getDb } from "@/lib/db/client";
 import {
@@ -277,23 +286,26 @@ export type McpDeps = {
   loadProtectRegistryForSellers?: typeof loadProtectRegistryForSellers;
 };
 
+function protectRegistryLoader(
+  deps: Pick<McpDeps, "loadProtectRegistryForSellers">,
+): () => Promise<import("@/lib/protect/registry-snapshot").RegistryLoadResult> {
+  return () => (deps.loadProtectRegistryForSellers ?? loadProtectRegistryForSellers)();
+}
+
 async function protectSupportedForListing(
   deps: Pick<McpDeps, "protectRegisteredHosts" | "loadProtectRegistryForSellers">,
   listingUrl: string,
   payTo: string | null | undefined,
+  sellerRegistration?: SellerProtectRegistration,
 ): Promise<boolean> {
-  try {
-    if (deps.protectRegisteredHosts) {
-      const hosts = await deps.protectRegisteredHosts();
-      return isProtectSupportedHost(hostOfListingUrl(listingUrl), hosts);
-    }
-    const loadRegistry = deps.loadProtectRegistryForSellers ?? loadProtectRegistryForSellers;
-    const registry = await loadRegistry();
-    return isListingProtectSupported(registry, listingUrl, payTo);
-  } catch (error) {
-    logServerErrorSafe("protect_registry_load", error);
-    return false;
+  if (deps.protectRegisteredHosts) {
+    const hosts = await deps.protectRegisteredHosts();
+    return isProtectSupportedHost(hostOfListingUrl(listingUrl), hosts);
   }
+  const loaded =
+    sellerRegistration ?? (await loadSellerProtectRegistration(protectRegistryLoader(deps)));
+  const status = listingProtectRegistrationStatus(loaded, listingUrl, payTo);
+  return protectSupportedFromListingRegistration(status);
 }
 
 /**
@@ -776,8 +788,18 @@ export async function checkSeller(
       ),
     });
   }
-  const protectSupportedSeller = trustLayerStructuredNextActionEnabled()
-    ? await protectSupportedForListing(deps, resource.canonical_url, decision.verified_terms?.pay_to)
+  const sellerRegistration = trustLayerStructuredNextActionEnabled()
+    ? (deps.sellerProtectRegistrationForRequest ??
+      (await loadSellerProtectRegistration(protectRegistryLoader(deps as McpDeps))))
+    : null;
+  const protectSupportedSeller = sellerRegistration
+    ? protectSupportedFromListingRegistration(
+        listingProtectRegistrationStatus(
+          sellerRegistration,
+          resource.canonical_url,
+          decision.verified_terms?.pay_to,
+        ),
+      )
     : false;
   const facts = decision.facts as SellerFacts;
   const vt = decision.verified_terms;
@@ -1006,11 +1028,15 @@ export function safePayPlanOf(url: string, seller: CheckSellerOutput): SafePayPl
 export async function buildSafePayPlan(
   url: string,
   seller: CheckSellerOutput,
-  opts?: { amount_usd?: number | null },
+  opts?: { amount_usd?: number | null; sellerRegistration?: SellerProtectRegistration },
 ): Promise<SafePayPlanOutput> {
   const base = safePayPlanOf(url, seller);
   if (!safePayPlanProtectEnabled()) return base;
-  return attachSafePayProtect(url, base, seller, { amount_usd: opts?.amount_usd });
+  const sellerRegistration = opts?.sellerRegistration ?? (await loadSellerProtectRegistration());
+  return attachSafePayProtect(url, base, seller, {
+    amount_usd: opts?.amount_usd,
+    sellerRegistration,
+  });
 }
 
 function validateSafePayPlanAmountUsd(raw: unknown): "ok" | "invalid_amount_usd" {
@@ -1311,7 +1337,6 @@ export async function findSellers(
   if (likes.length === 0) return "invalid_query";
   const limit = Math.min(Math.max(input.limit ?? 5, 1), 10);
   const includeSellerText = input.include_seller_text !== false;
-  const registryPromise = blendOn ? loadProtectRegistryForSellers() : null;
   const readCtx = blendOn
     ? ({
         requireCapabilityTagsTable: filterActive && tagCheck.tags.length > 0,
@@ -1319,10 +1344,13 @@ export async function findSellers(
         discoveryFilterActive: filterActive,
       } as const)
     : undefined;
-  const [pool, untestedLists, registry] = await Promise.all([
+  const sellerRegistration = blendOn
+    ? await loadSellerProtectRegistration(protectRegistryLoader(deps))
+    : null;
+  const registry = sellerRegistration?.registry ?? null;
+  const [pool, untestedLists] = await Promise.all([
     listingsForLikes(likes, deps.findAlternatives, readCtx),
     Promise.all(likes.map((like) => deps.findUntested(like, readCtx))),
-    registryPromise,
   ]);
 
   let listings = pool.listings;
@@ -1822,7 +1850,14 @@ export function registerVet402Tools(server: McpServer, deps: McpDeps, state: Mcp
       guarded(state, TOOL_NAMES.safePayPlan, async () => {
         if (!args.url?.trim()) return fail("missing_x402_url");
         if (!isHttpsAbsoluteUrl(args.url)) return fail("invalid_url");
-        const seller = await checkSeller(deps, { url: args.url, method: args.method });
+        const sellerRegistration = safePayPlanProtectEnabled()
+          ? await loadSellerProtectRegistration(protectRegistryLoader(deps))
+          : undefined;
+        const planDeps: CheckSellerDeps =
+          sellerRegistration !== undefined
+            ? { ...deps, sellerProtectRegistrationForRequest: sellerRegistration }
+            : deps;
+        const seller = await checkSeller(planDeps, { url: args.url, method: args.method });
         if (!safePayPlanProtectEnabled()) {
           return ok(safePayPlanOf(args.url, seller));
         }
@@ -1830,27 +1865,18 @@ export function registerVet402Tools(server: McpServer, deps: McpDeps, state: Mcp
         if (amountCheck !== "ok") return fail(amountCheck);
         const built = await buildSafePayPlan(args.url, seller, {
           amount_usd: (args as { amount_usd?: number | null }).amount_usd,
+          sellerRegistration,
         });
         if (!trustLayerStructuredNextActionEnabled()) return ok(built);
-        const amountUsd = await resolveProtectPlanAmountUsd(
-          args.url,
-          args.method,
-          built,
-          (args as { amount_usd?: number | null }).amount_usd,
+        if (!("next_action" in built) || !("protect" in built)) {
+          return ok(built);
+        }
+        const planUrl = seller.canonical_url ?? args.url;
+        const next_action = nextActionV1FromProtectNext(
+          (built as { next_action: SafePayNextAction }).next_action,
+          planUrl,
         );
-        const protectSupported = await protectSupportedForListing(
-          deps,
-          seller.canonical_url ?? args.url,
-          seller.verified_terms?.pay_to ?? built.pay_to,
-        );
-        const nextFields = safePayPlanNextFields({
-          recommendation: built.recommendation,
-          notInCatalog: built.not_in_catalog,
-          url: seller.canonical_url ?? args.url,
-          protectSupported,
-          amountUsd,
-        });
-        return ok(funnelOnlySafePayPlanBody(built, nextFields));
+        return ok(funnelOnlySafePayPlanBody(built, { next_action }));
       }),
   );
   server.registerTool(

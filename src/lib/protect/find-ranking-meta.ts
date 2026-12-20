@@ -12,6 +12,7 @@ import {
   loadPayerResolutionsForRows,
   loadProtectOutcomesForResourceKeys,
 } from "@/lib/protect/outcomes-read";
+import { logServerErrorSafe } from "@/lib/util/log-safe";
 
 export type FindProtectRankMeta = {
   protect_supported: boolean;
@@ -56,10 +57,14 @@ export async function buildFindProtectRankMeta(
   let affiliatedLists: AffiliatedListsState | null = null;
   const blendRanking = protectRankingBlendEnabled();
   if (blendRanking && db && resourceByListingKey.size > 0) {
-    byResource = await loadProtectOutcomesForResourceKeys(db, [...new Set(resourceByListingKey.values())]);
-    const allRows = [...byResource.values()].flat();
-    payerByUnitKey = await loadPayerResolutionsForRows(db, allRows);
-    affiliatedLists = await affiliatedListsForRequest();
+    try {
+      byResource = await loadProtectOutcomesForResourceKeys(db, [...new Set(resourceByListingKey.values())]);
+      const allRows = [...byResource.values()].flat();
+      payerByUnitKey = await loadPayerResolutionsForRows(db, allRows);
+      affiliatedLists = await affiliatedListsForRequest();
+    } catch (error) {
+      logServerErrorSafe("find_protect_outcomes", error);
+    }
   }
 
   const observedAt = new Date();
