@@ -131,7 +131,7 @@ test("rank off: disabled protect ranking hook does not reorder Wilson ties (main
 
 test("GET /api/v1/find with blend off omits P1-4 alternative fields", async () => {
   const prev = process.env.PROTECT_RANKING_BLEND_ENABLED;
-  delete process.env.PROTECT_RANKING_BLEND_ENABLED;
+  process.env.PROTECT_RANKING_BLEND_ENABLED = "false";
   const listing: FindListing = {
     resourceKey: "a.example/v1/web-search",
     url: "https://a.example/v1/web-search",
@@ -164,12 +164,13 @@ test("GET /api/v1/find with blend off omits P1-4 alternative fields", async () =
   assert.equal(withDiscovery.status, 400);
   const withBody = await withDiscovery.json();
   assert.equal(withBody.reason_code, "protect_ranking_blend_disabled");
-  if (prev !== undefined) process.env.PROTECT_RANKING_BLEND_ENABLED = prev;
+  if (prev === undefined) delete process.env.PROTECT_RANKING_BLEND_ENABLED;
+  else process.env.PROTECT_RANKING_BLEND_ENABLED = prev;
 });
 
 test("GET /api/v1/find with blend off rejects invalid capability_tags", async () => {
   const prev = process.env.PROTECT_RANKING_BLEND_ENABLED;
-  delete process.env.PROTECT_RANKING_BLEND_ENABLED;
+  process.env.PROTECT_RANKING_BLEND_ENABLED = "false";
   const res = await handleFind(
     new Request("https://vet402.com/api/v1/find?q=search&capability_tags=not-listed"),
     { findAlternatives: async () => ({ fetchedAt: new Date().toISOString(), listings: [] }), db: null },
@@ -177,7 +178,8 @@ test("GET /api/v1/find with blend off rejects invalid capability_tags", async ()
   assert.equal(res.status, 400);
   const body = await res.json();
   assert.equal(body.reason_code, "protect_ranking_blend_disabled");
-  if (prev !== undefined) process.env.PROTECT_RANKING_BLEND_ENABLED = prev;
+  if (prev === undefined) delete process.env.PROTECT_RANKING_BLEND_ENABLED;
+  else process.env.PROTECT_RANKING_BLEND_ENABLED = prev;
 });
 
 test("GET /api/v1/find rejects unknown capability_tags when blend is on", async () => {

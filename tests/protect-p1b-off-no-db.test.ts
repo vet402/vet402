@@ -11,7 +11,7 @@ afterEach(() => {
 });
 
 test("blend off: adjustRecommendationWithProtect does not touch the database", async () => {
-  delete process.env.PROTECT_RANKING_BLEND_ENABLED;
+  process.env.PROTECT_RANKING_BLEND_ENABLED = "false";
   assert.equal(protectRankingBlendEnabled(), false);
   let executeCalls = 0;
   __setDbForTests({

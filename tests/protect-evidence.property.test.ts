@@ -5,6 +5,7 @@ import { verifiedEmptyAffiliatedListsState } from "@/lib/protect/affiliated-list
 import {
   aggregateProtectEvidence,
   selectDeduplicatedRows,
+  summarizeProtectEligible,
   type ProtectOutcomeRow,
   type PayerResolution,
 } from "@/lib/protect/evidence";
@@ -120,6 +121,53 @@ test("all unresolved payers => insufficient_independence or no_data, never quali
     });
     assert.notEqual(e.status, "qualified");
   }
+});
+
+test("non-qualified evidence masks fail_breakdown", () => {
+  const h = "0x" + "44".repeat(32);
+  const fail = row({
+    paymentInfoHash: h,
+    verdict: "fail",
+    reasonCodes: ["timeout"],
+  });
+  const e = aggregateProtectEvidence({
+    rows: [fail],
+    payerByUnitKey: new Map([[normalizedUnitKey(h, null), { payerKey: "only-one", unresolved: false, amountAtomic: 1n }]]),
+    observedAt: new Date(),
+    affiliatedLists: verifiedEmptyAffiliatedListsState(),
+  });
+  assert.equal(e.status, "insufficient_independence");
+  assert.equal(e.fail_breakdown, null);
+  assert.equal(e.resolved_30d, null);
+  assert.equal(e.count_bucket, "1-2");
+});
+
+test("all unresolved payers => share 1.0 and not qualified", () => {
+  const rows: ProtectOutcomeRow[] = [];
+  const payers = new Map<string, PayerResolution>();
+  for (let j = 0; j < 3; j++) {
+    const h = `0x${(j + 1).toString(16).padStart(2, "0")}${"11".repeat(31)}`;
+    rows.push(row({ paymentInfoHash: h, amount: "1000000" }));
+    payers.set(normalizedUnitKey(h, null), { payerKey: null, unresolved: true, amountAtomic: 1_000_000n });
+  }
+  const lists = verifiedEmptyAffiliatedListsState();
+  const summary = summarizeProtectEligible({
+    rows,
+    payerByUnitKey: payers,
+    observedAt: new Date(),
+    affiliatedLists: lists,
+  });
+  assert.ok(summary);
+  assert.equal(summary!.max_payer_share_30d, 1);
+  assert.equal(summary!.distinct_payers_30d, 0);
+  assert.equal(summary!.qualified, false);
+  const e = aggregateProtectEvidence({
+    rows,
+    payerByUnitKey: payers,
+    observedAt: new Date(),
+    affiliatedLists: lists,
+  });
+  assert.notEqual(e.status, "qualified");
 });
 
 test("Wilson lower bound in [0,1] and approaches p as n grows", () => {

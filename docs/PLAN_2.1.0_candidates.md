@@ -18,7 +18,10 @@ D-2: Phase 2 and Phase 3 contract additions stay in this file until beta evidenc
 ## P2-2: get_price_reference
 
 - JSON Schema: `https://vet402.com/schemas/price_reference.v1.json` (repo: `public/schemas/price_reference.v1.json`).
-- MCP `get_price_reference` and `GET /api/v1/price-reference` with `use_bucket` (16 capability tags), k-anonymity guard (`listings_n >= 3 && distinct_settled_30d >= 10`), Ed25519+JCS signed `price_reference.v1`. USDC rows feed `price_usd` and delivery-adjusted USD fields; EURC ledger rows are excluded from USD price fields (no FX).
+- MCP `get_price_reference` and `GET /api/v1/price-reference` with `use_bucket` (16 capability tags), k-anonymity guard (`listings_n >= 3 && distinct_settled_30d >= 10`), Ed25519+JCS signed `price_reference.v1`. USDC rows feed `price_usd` and delivery-adjusted USD fields. EURC ledger rows are excluded from USD price fields (no FX).
+- `GET /api/v1/price-reference/bulk` reads the same signed `price_reference.v1` rows in bulk.
+- `PRICE_REFERENCE_ENABLED` gates the MCP tool and both HTTP routes (default `false`).
+- `PRICE_REFERENCE_MIN_USD_READABLE_LISTINGS` is the extra USD-readable listing floor used with the k-anonymity guard.
 
 ## P2-3: seller_attestation.v1
 

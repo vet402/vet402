@@ -91,7 +91,7 @@ test("agent card names find and check, both mouths, and no unpaid transport", ()
   };
   delete process.env.VET402_PROTECT_PAY_FUNNEL_ENABLED;
   delete process.env.SAFE_PAY_PLAN_PROTECT_ENABLED;
-  delete process.env.PROTECT_RANKING_BLEND_ENABLED;
+  process.env.PROTECT_RANKING_BLEND_ENABLED = "false";
   delete process.env.AGENT_TRUST_PROFILE_ENABLED;
   try {
     const high = agentCardForSettled(17_381);

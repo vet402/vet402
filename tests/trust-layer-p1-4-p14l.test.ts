@@ -310,7 +310,7 @@ function paymentKinds(out: Record<string, unknown>): string[] {
 test("p14l medium 4: both flags on ALLOW registered plan has one payment instruction", async () => {
   setEnv("VET402_PROTECT_PAY_FUNNEL_ENABLED", "true");
   setEnv("SAFE_PAY_PLAN_PROTECT_ENABLED", "true");
-  setEnv("PROTECT_RANKING_BLEND_ENABLED", undefined);
+  setEnv("PROTECT_RANKING_BLEND_ENABLED", "false");
   installRegistry(["api.example.org"]);
 
   type Handler = (args: Record<string, unknown>) => Promise<{

@@ -33,7 +33,7 @@ function setEnv(key: string, value: string | undefined) {
 function flagsBothOn() {
   setEnv("VET402_PROTECT_PAY_FUNNEL_ENABLED", "true");
   setEnv("SAFE_PAY_PLAN_PROTECT_ENABLED", "true");
-  setEnv("PROTECT_RANKING_BLEND_ENABLED", undefined);
+  setEnv("PROTECT_RANKING_BLEND_ENABLED", "false");
   installRegistry(["api.example.org"]);
 }
 

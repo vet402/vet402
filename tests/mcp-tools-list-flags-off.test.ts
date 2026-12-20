@@ -35,7 +35,8 @@ async function toolsListFlagsOff() {
   delete process.env.DATABASE_URL;
   for (const name of MCP_TOOLS_LIST_FLAGS_OFF) {
     stashEnv(name);
-    delete process.env[name];
+    if (name === "PROTECT_RANKING_BLEND_ENABLED") process.env[name] = "false";
+    else delete process.env[name];
   }
   return fetchMcpToolsListFlagsOff();
 }

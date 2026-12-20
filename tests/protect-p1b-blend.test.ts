@@ -88,7 +88,7 @@ test("testnet and affiliated-only rows yield no_data on mainnet aggregation", ()
 });
 
 test("flag off: protect verdict adjust leaves recommendation and reason_codes", () => {
-  setEnv("PROTECT_RANKING_BLEND_ENABLED", undefined);
+  setEnv("PROTECT_RANKING_BLEND_ENABLED", "false");
   assert.equal(protectRankingBlendEnabled(), false);
   const evidence = aggregateProtectEvidence({
     rows: [],
@@ -107,7 +107,7 @@ test("flag off: protect verdict adjust leaves recommendation and reason_codes", 
 });
 
 test("flag off: find rank order matches legacy Wilson sort", () => {
-  setEnv("PROTECT_RANKING_BLEND_ENABLED", undefined);
+  setEnv("PROTECT_RANKING_BLEND_ENABLED", "false");
   const pool = [
     listing("https://a.example/x", 9, 10),
     listing("https://b.example/x", 8, 10),

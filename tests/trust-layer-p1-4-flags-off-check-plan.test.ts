@@ -26,7 +26,8 @@ function clearTrustFlags() {
     "SAFE_PAY_PLAN_PROTECT_ENABLED",
   ]) {
     if (!(k in saved)) saved[k] = process.env[k];
-    delete process.env[k];
+    if (k === "PROTECT_RANKING_BLEND_ENABLED") process.env[k] = "false";
+    else delete process.env[k];
   }
 }
 

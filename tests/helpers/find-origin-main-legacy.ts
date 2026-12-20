@@ -77,7 +77,7 @@ export function clearP14TrustFlags(): () => void {
     funnel: process.env.VET402_PROTECT_PAY_FUNNEL_ENABLED,
     profile: process.env.AGENT_TRUST_PROFILE_ENABLED,
   };
-  delete process.env.PROTECT_RANKING_BLEND_ENABLED;
+  process.env.PROTECT_RANKING_BLEND_ENABLED = "false";
   delete process.env.VET402_PROTECT_PAY_FUNNEL_ENABLED;
   delete process.env.AGENT_TRUST_PROFILE_ENABLED;
   return () => {
