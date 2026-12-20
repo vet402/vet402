@@ -101,8 +101,8 @@ export type DecisionResult = {
    */
   verified_terms: VerifiedTerms | null;
   /**
-   * x402_endpoints.pay_to for protect registration lookup. Same value on payer and payee.
-   * Payment decisions use verified_terms; this is the catalog-declared pay_to only.
+   * x402_endpoints.pay_to for protect registration lookup (server-internal). Same value on payer and payee.
+   * Not sent on REST/MCP/SDK public responses (presentDecision omits it). Payment uses verified_terms.
    */
   catalog_pay_to: string | null;
   /**
@@ -174,8 +174,10 @@ export const DECISION_SCORE_NOTE =
  * キャッシュと冪等の保存は score 付きの全体で持ち、配る直前にここを通す。
  */
 export function presentDecision<T extends DecisionResult>(result: T, opts: { includeScore: boolean }): T {
-  if (opts.includeScore) return result;
-  const { score: _omit, ...rest } = result;
+  const { catalog_pay_to: _catalog, ...withoutCatalog } = result;
+  void _catalog;
+  if (opts.includeScore) return withoutCatalog as T;
+  const { score: _omit, ...rest } = withoutCatalog;
   void _omit;
   return rest as T;
 }

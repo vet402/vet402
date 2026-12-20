@@ -182,6 +182,24 @@ test("p14z high1: payee decide after loadBuyerFacts returns the same catalog_pay
   assert.equal(payee.catalog_pay_to, payer.catalog_pay_to);
 });
 
+test("p14z: check_x402_seller never exposes catalog_pay_to (protect funnel flag off)", async () => {
+  setEnv("VET402_PROTECT_PAY_FUNNEL_ENABLED", undefined);
+  setEnv("SAFE_PAY_PLAN_PROTECT_ENABLED", undefined);
+  setEnv("PROTECT_RANKING_BLEND_ENABLED", undefined);
+  installDecideFakeDb();
+  const handlers = register(realDecideDeps());
+  const check = await handlers.get("check_x402_seller")!({ url: API, method: "GET" });
+  assert.equal("catalog_pay_to" in (check.structuredContent ?? {}), false);
+});
+
+test("p14z: check_x402_seller never exposes catalog_pay_to (protect funnel flags on)", async () => {
+  flagsBothOn();
+  installDecideFakeDb();
+  const handlers = register(realDecideDeps());
+  const check = await handlers.get("check_x402_seller")!({ url: API, method: "GET" });
+  assert.equal("catalog_pay_to" in (check.structuredContent ?? {}), false);
+});
+
 test("p14z high1: find-registered seller without verified_terms is registered on check, plan, and eligibility via payer decide", async () => {
   flagsBothOn();
   installDecideFakeDb();
@@ -192,7 +210,7 @@ test("p14z high1: find-registered seller without verified_terms is registered on
   const handlers = register(deps);
   const check = await handlers.get("check_x402_seller")!({ url: API, method: "GET" });
   assert.equal(check.structuredContent?.verified_terms, null);
-  assert.equal(check.structuredContent?.catalog_pay_to, PAY_TO);
+  assert.equal("catalog_pay_to" in (check.structuredContent ?? {}), false);
   assert.equal(check.structuredContent?.protect_registration, "registered");
 
   const plan = await handlers.get("safe_pay_plan")!({ url: API, method: "GET", amount_usd: 1 });

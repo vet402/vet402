@@ -1,4 +1,4 @@
-import { checkSeller, safePayPlanOf, type McpDeps } from "@/lib/mcp/tools";
+import { checkSellerBundle, safePayPlanOf, type McpDeps } from "@/lib/mcp/tools";
 import { protectLiteSessionEconomicOk, safePayPlanProtectEnabled } from "@/lib/protect/config";
 import { protectUnavailableBody } from "@/lib/protect/protect-unavailable";
 import { loadProtectRegistryForSellers } from "@/lib/protect/seller-origins";
@@ -60,7 +60,7 @@ export async function runSafePayProtectEligibility(
   const sellerRegistration = await loadSellerProtectRegistration(
     () => (deps.loadProtectRegistryForSellers ?? loadProtectRegistryForSellers)(),
   );
-  const seller = await checkSeller(
+  const { seller, catalogPayTo } = await checkSellerBundle(
     { ...deps, sellerProtectRegistrationForRequest: sellerRegistration },
     { url: input.url, method: input.method },
   );
@@ -88,7 +88,7 @@ export async function runSafePayProtectEligibility(
       inputUrl: input.url,
       canonicalUrl: base.canonical_url,
       verifiedTermsPayTo: seller.verified_terms?.pay_to,
-      catalogPayTo: seller.catalog_pay_to ?? null,
+      catalogPayTo,
     });
     const listingStatus = listingProtectRegistrationStatus(sellerRegistration, material);
     const bridgeUnavailable = listingStatus === "unavailable";

@@ -16,7 +16,7 @@ import {
 import { pinnedFetch } from "@/lib/net/pinned-fetch";
 import type { ProtectUnavailableReasonCode } from "@/lib/protect/protect-unavailable";
 import type { SafePayProtectReasonCode } from "@/lib/protect/protect-reason-codes";
-import { type RegistryLoadResult, isOriginRegistered, loadProtectRegistry } from "@/lib/protect/registry-snapshot";
+import { type RegistryLoadResult, loadProtectRegistry } from "@/lib/protect/registry-snapshot";
 import {
   listingProtectRegistrationStatus,
   listingRegistrationMaterialForCheck,
@@ -734,6 +734,8 @@ export async function attachSafePayProtect(
     listingRegistrationStatus?: SellerProtectRegistrationStatus;
     /** When set, overrides listing URL and pay_to material (same object as check). */
     registrationMaterial?: ListingRegistrationMaterial;
+    /** Catalog endpoint pay_to for registration lookup (not exposed on check_x402_seller). */
+    catalogPayTo?: string | null;
     liveDeps?: Live402AmountUsdDeps;
   },
 ): Promise<SafePayPlanOutput & { protect: SafePayProtectBlock; next_action: SafePayNextAction }> {
@@ -767,15 +769,13 @@ export async function attachSafePayProtect(
     return { ...plan, protect: evalOut.protect, next_action: evalOut.next_action };
   }
 
-  let registered: boolean;
-  let bridgeUnavailable: boolean;
   const registrationMaterial: ListingRegistrationMaterial =
     opts.registrationMaterial ??
     listingRegistrationMaterialForCheck({
       inputUrl: url,
       canonicalUrl: plan.canonical_url,
       verifiedTermsPayTo: seller.verified_terms?.pay_to,
-      catalogPayTo: seller.catalog_pay_to ?? plan.pay_to ?? null,
+      catalogPayTo: opts.catalogPayTo ?? plan.pay_to ?? null,
     });
   const listingStatus: SellerProtectRegistrationStatus =
     opts.listingRegistrationStatus ??
@@ -785,8 +785,8 @@ export async function attachSafePayProtect(
           opts.registry ?? (await loadProtectRegistry()),
           listingRegistrationResolveInput(registrationMaterial),
         ));
-  bridgeUnavailable = listingStatus === "unavailable";
-  registered = listingStatus === "registered";
+  const bridgeUnavailable = listingStatus === "unavailable";
+  const registered = listingStatus === "registered";
 
   if (bridgeUnavailable) {
     // D20+§3.3(d): funnel continues standard x402 with bridge_unavailable (retryable). P1-3 aborts.

@@ -58,6 +58,8 @@ type Surface = {
    * ここを消さない限り赤になる（例外が居残らない）。
    */
   pendingImpl?: Record<string, { fields: string[]; why: string }>;
+  /** 公開 OpenAPI に無いがサーバ内部の型だけが持つ欄（presentDecision 等で配信前に落とす）。 */
+  internalImpl?: Record<string, { fields: string[]; why: string }>;
 };
 
 const SURFACES: Surface[] = [
@@ -108,7 +110,6 @@ const SURFACES: Surface[] = [
       // 2026-09-29 監査 5 周目（高）: vet402 が最後に配達を確かめた購入で払った条件（payTo・asset・額・network・
       // scheme・時刻）。呼び手が受け取った 402 と照合する材料。role=payee と未配達では null。
       "verified_terms",
-      "catalog_pay_to",
       "refunds",
       // 2026-11-22: vet402 が払って配達を確かめた受取先を網ごとに。402 の (network, payTo) がここに無ければ
       // その網の受取先は未確認（SDK の payee_unverified_on_rail と同じ穴をサーバの応答でも見せる）。payee は []。
@@ -128,6 +129,12 @@ const SURFACES: Surface[] = [
       "packages/mcp-server/src/api-client.ts": {
         fields: ["l1_basis", "verified_terms", "reasons", "evidence_age", "verified_pay_to_by_network", "pay_to_flags", "l1_result_unseen"],
         why: "2026-09-29.2 の判定規則の変更は src/lib/decision の担当範囲で、MCP の型は別担当。実行時は応答をそのまま受ける。型に足したらこの例外を消す。",
+      },
+    },
+    internalImpl: {
+      "src/lib/decision/decide.ts": {
+        fields: ["catalog_pay_to"],
+        why: "decide() の戻りだけ。REST/MCP/SDK の公開応答は presentDecision が除外する。protect 登録照合の内部材料。",
       },
     },
   },
@@ -817,7 +824,12 @@ for (const surface of SURFACES) {
           assert.ok(!members.includes(f), `${rel} は ${f} を持った: pendingImpl の例外を消す`);
         }
       }
-      const expected = pending ? surface.fields.filter((f) => !pending.fields.includes(f)) : surface.fields;
+      const internal = surface.internalImpl?.[rel];
+      if (internal) {
+        assert.ok(internal.why.length > 0, "internalImpl には理由が要る");
+      }
+      let expected = pending ? surface.fields.filter((f) => !pending.fields.includes(f)) : [...surface.fields];
+      if (internal) expected = [...expected, ...internal.fields];
       assert.deepEqual(
         sorted(members),
         sorted(expected),

@@ -847,13 +847,6 @@ export const checkSellerOutput = z
       .describe(
         "Since 2026-12-06. sha256 of the checked listing's input shape only (method, query and body field names, types, required, keys sorted). Descriptions and the output schema do not change it. null when the listing declares no readable input or no query/body field or is not in the catalog.",
       ),
-    catalog_pay_to: z
-      .string()
-      .nullable()
-      .optional()
-      .describe(
-        "Catalog x402_endpoints.pay_to for protect registration lookup. Payment still follows verified_terms.",
-      ),
     protect_evidence: protectEvidenceSchema
       .nullable()
       .optional()

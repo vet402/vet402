@@ -599,11 +599,15 @@ async function sameResourceListingsForCheck(
   });
 }
 
-export async function checkSeller(
+export type CheckSellerBundle = { seller: CheckSellerOutput; catalogPayTo: string | null };
+
+export async function checkSellerBundle(
   deps: CheckSellerDeps,
   input: { url: string; method?: string; observatoryId?: string; network?: string },
   timing?: CheckSellerCacheTiming,
-): Promise<CheckSellerOutput> {
+): Promise<CheckSellerBundle> {
+  let catalogPayTo: string | null = null;
+  const pack = (seller: CheckSellerOutput): CheckSellerBundle => ({ seller, catalogPayTo });
   const now = (deps.now ?? (() => new Date()))();
   const method = input.method ? input.method.toUpperCase() : undefined;
   const resolveOpts = {
@@ -664,15 +668,16 @@ export async function checkSeller(
         resource_id: anchor.resource_id,
         observatory_id: "00000000-0000-0000-0000-000000000000",
       });
-      return withWatchHint({
-        ...fitBudget<CheckSellerOutput>(
-          {
-            evidence_age: null,
-            canonical_url: anchor.canonical_url,
-            method: anchor.method,
-            not_in_catalog: false,
-            recommendation: null,
-            network_unmatched: true,
+      return pack(
+        withWatchHint({
+          ...fitBudget<CheckSellerOutput>(
+            {
+              evidence_age: null,
+              canonical_url: anchor.canonical_url,
+              method: anchor.method,
+              not_in_catalog: false,
+              recommendation: null,
+              network_unmatched: true,
             reason_codes: [],
             reasons: [],
             delivery: null,
@@ -706,7 +711,8 @@ export async function checkSeller(
           } as unknown as CheckSellerOutput,
           ["same_resource_listings"],
         ),
-      });
+        }),
+      );
     }
   }
   const decideReq = {
@@ -737,6 +743,7 @@ export async function checkSeller(
     decision = await deps.decide(decideReq);
     const l1 = await l1Settled;
     if (decision) {
+      catalogPayTo = decision.catalog_pay_to ?? null;
       if (!l1.ok) throw l1.error;
       purchases = l1.rows;
       if (timing) {
@@ -756,13 +763,14 @@ export async function checkSeller(
     const same = (endpoints ?? []).filter((e) => host !== null && hostnameOf(e.canonical_url) === host).slice(0, 5);
     // 判定が無いときは掲載の主網だけ（以前どおり。鍵つきは not_in_catalog を数えない）。
     emitUsageNetwork(deps, listingNetwork);
-    return withWatchHint({
-      ...fitBudget<CheckSellerOutput>(
-        {
-          evidence_age: null,
-          canonical_url: null,
-          method: method ?? null,
-          not_in_catalog: true,
+    return pack(
+      withWatchHint({
+        ...fitBudget<CheckSellerOutput>(
+          {
+            evidence_age: null,
+            canonical_url: null,
+            method: method ?? null,
+            not_in_catalog: true,
           recommendation: null,
           reason_codes: [],
           reasons: [],
@@ -802,7 +810,8 @@ export async function checkSeller(
         } as unknown as CheckSellerOutput,
         ["same_host_listings"],
       ),
-    });
+      }),
+    );
   }
   const sellerRegistration = trustLayerStructuredNextActionEnabled()
     ? (deps.sellerProtectRegistrationForRequest ??
@@ -813,7 +822,7 @@ export async function checkSeller(
         inputUrl: input.url,
         canonicalUrl: resource.canonical_url,
         verifiedTermsPayTo: decision.verified_terms?.pay_to,
-        catalogPayTo: decision.catalog_pay_to,
+        catalogPayTo,
       })
     : null;
   const listingRegistrationStatus =
@@ -927,7 +936,6 @@ export async function checkSeller(
     // 判定は 5 分キャッシュされる。キャッシュから返した文書に「今」を付けない（判定を作った時刻）。
     as_of: decision.scoredAt,
     truncated: false,
-    catalog_pay_to: decision.catalog_pay_to ?? null,
     ...(listingRegistrationStatus ? { protect_registration: listingRegistrationStatus } : {}),
     ...checkNextFields({
       recommendation: decision.recommendation,
@@ -976,7 +984,15 @@ export async function checkSeller(
     }),
   );
   const withProtect = { ...out, protect_evidence: adjusted.protect_evidence } as unknown as CheckSellerOutput;
-  return withWatchHint(withProtect);
+  return pack(withWatchHint(withProtect));
+}
+
+export async function checkSeller(
+  deps: CheckSellerDeps,
+  input: { url: string; method?: string; observatoryId?: string; network?: string },
+  timing?: CheckSellerCacheTiming,
+): Promise<CheckSellerOutput> {
+  return (await checkSellerBundle(deps, input, timing)).seller;
 }
 
 // ------------------------------------------------------------
@@ -1059,6 +1075,7 @@ export async function buildSafePayPlan(
     sellerRegistration?: SellerProtectRegistration;
     listingRegistrationStatus?: SellerProtectRegistrationStatus;
     registrationMaterial?: ListingRegistrationMaterial;
+    catalogPayTo?: string | null;
   },
 ): Promise<SafePayPlanOutput> {
   const base = safePayPlanOf(url, seller);
@@ -1069,6 +1086,7 @@ export async function buildSafePayPlan(
     sellerRegistration,
     listingRegistrationStatus: opts?.listingRegistrationStatus,
     registrationMaterial: opts?.registrationMaterial,
+    catalogPayTo: opts?.catalogPayTo,
   });
 }
 
@@ -1905,7 +1923,10 @@ export function registerVet402Tools(server: McpServer, deps: McpDeps, state: Mcp
           sellerRegistration !== undefined
             ? { ...deps, sellerProtectRegistrationForRequest: sellerRegistration }
             : deps;
-        const seller = await checkSeller(planDeps, { url: args.url, method: args.method });
+        const { seller, catalogPayTo } = await checkSellerBundle(planDeps, {
+          url: args.url,
+          method: args.method,
+        });
         if (!safePayPlanProtectEnabled()) {
           return ok(safePayPlanOf(args.url, seller));
         }
@@ -1915,7 +1936,7 @@ export function registerVet402Tools(server: McpServer, deps: McpDeps, state: Mcp
           inputUrl: args.url,
           canonicalUrl: seller.canonical_url,
           verifiedTermsPayTo: seller.verified_terms?.pay_to,
-          catalogPayTo: seller.catalog_pay_to ?? null,
+          catalogPayTo,
         });
         const listingRegistrationStatus =
           sellerRegistration !== undefined
@@ -1926,6 +1947,7 @@ export function registerVet402Tools(server: McpServer, deps: McpDeps, state: Mcp
           sellerRegistration,
           listingRegistrationStatus,
           registrationMaterial,
+          catalogPayTo,
         });
         if (!trustLayerStructuredNextActionEnabled()) return ok(built);
         if (!("next_action" in built) || !("protect" in built)) {

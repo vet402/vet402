@@ -1073,11 +1073,6 @@
             },
             "type": "array"
           },
-          "catalog_pay_to": {
-            "description": "Catalog x402_endpoints.pay_to used for protect registration lookup when the protect pay funnel flags are on. Payment still follows verified_terms.",
-            "nullable": true,
-            "type": "string"
-          },
           "protect_registration": {
             "description": "Protect registry verdict for this listing host and pay_to. Present when trust-layer structured next_action is enabled.",
             "enum": [
