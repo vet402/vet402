@@ -773,7 +773,7 @@ export async function attachSafePayProtect(
       inputUrl: url,
       canonicalUrl: plan.canonical_url,
       verifiedTermsPayTo: seller.verified_terms?.pay_to,
-      catalogPayTo: seller.catalog_pay_to,
+      catalogPayTo: seller.catalog_pay_to ?? plan.pay_to ?? null,
     });
   const listingStatus: SellerProtectRegistrationStatus =
     opts.listingRegistrationStatus ??

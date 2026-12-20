@@ -649,6 +649,8 @@ export type DecisionResult = {
   caller_policy?: CallerPolicy;
   /** 最後に配達を確かめた購入の payTo・額・network 等。ALLOW でも無いことがある（XRPL 等）。 */
   verified_terms?: VerifiedTerms | null;
+  /** Catalog x402_endpoints.pay_to for protect registration (role=payer). null when payee or missing. */
+  catalog_pay_to?: string | null;
   /**
    * vet402 が払って配達を確かめた受取先を網ごとに（2026-11-22・role=payer）。無い古いサーバではキー自体が無い。
    * 402 の network と payTo の組がここに無ければ、その網の受取先は未確認（`payee_unverified_on_rail`）。

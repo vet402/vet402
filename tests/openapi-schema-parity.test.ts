@@ -108,6 +108,7 @@ const SURFACES: Surface[] = [
       // 2026-09-29 監査 5 周目（高）: vet402 が最後に配達を確かめた購入で払った条件（payTo・asset・額・network・
       // scheme・時刻）。呼び手が受け取った 402 と照合する材料。role=payee と未配達では null。
       "verified_terms",
+      "catalog_pay_to",
       "refunds",
       // 2026-11-22: vet402 が払って配達を確かめた受取先を網ごとに。402 の (network, payTo) がここに無ければ
       // その網の受取先は未確認（SDK の payee_unverified_on_rail と同じ穴をサーバの応答でも見せる）。payee は []。

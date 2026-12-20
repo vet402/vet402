@@ -249,13 +249,12 @@ export const PROTECT_P14_DECISION_TABLE: readonly ProtectP14DecisionRow[] = [
   },
   {
     id: "D20_SEC3D",
-    input_summary:
-      "D20+§3.3(d): registry unavailable・ALLOW・金額既知。`protect_registration` unavailable",
+    input_summary: "D20+§3.3(d): registry unavailable・ALLOW・金額既知",
     find_ranking: "N/A",
     find_filter: "N/A",
     find_response: "N/A",
     next_action:
-      "safe_pay_plan は中止しない。`call_standard_x402`・pay_original true・reason_code bridge_unavailable・retryable・30s。seller_not_registered にしない",
+      "safe_pay_plan は中止しない。`call_standard_x402`・pay_original true・reason_code bridge_unavailable・retryable・30s。seller_not_registered にしない。check は protect_registration unavailable",
     alt_mcp_args: "N/A",
     agent_card: "N/A",
     rationale: "p14_r_y high1 D20+§3.3(d)",

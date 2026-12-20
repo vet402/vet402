@@ -25,7 +25,7 @@ function cellsOf(line: string): string[] {
 function parseDecisionRows(md: string): ProtectP14DecisionRow[] {
   const rows: ProtectP14DecisionRow[] = [];
   for (const line of md.split("\n")) {
-    if (!/^\| D\d{2} \|/.test(line)) continue;
+    if (!/^\| D\d{2}(?:_[A-Z0-9]+)? \|/.test(line)) continue;
     const c = cellsOf(line);
     assert.equal(c.length, 9, `${c[0] ?? "?"} must have 9 columns`);
     rows.push({

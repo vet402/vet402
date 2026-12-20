@@ -67,7 +67,7 @@
 | D18 | funnel 両方 on、check の金額解決が null、verified `$9` | N/A | N/A | N/A | throw と同じく検証済み額へ戻し S6 `above_lite_max`。`call_sdk_protect_pay` にしない | N/A | N/A | p14_grok_next 中2 |
 | D19 | funnel 両方 on、check の金額解決が null、検証済み額なし | N/A | N/A | N/A | Protect 支払いを勧めない（`call_sdk_protect_pay` にしない） | N/A | N/A | p14_grok_next 中2 |
 | D20 | funnel 両方 on、`loadProtectRegistryForSellers` が throw | N/A | N/A | N/A | check は ALLOW/WARN/BLOCK を返す。未登録として続行し `call_sdk_protect_pay` にしない。503 にしない | N/A | N/A | p14_grok_next 中3 |
-| D20+§3.3(d) | D20 と同じく registry unavailable・ALLOW・金額既知 | N/A | N/A | N/A | 続行可。`call_standard_x402`・reason_code `bridge_unavailable`・再試行可（30s）。`seller_not_registered` にしない。check は `protect_registration: unavailable` | N/A | N/A | p14_r_y high1 |
+| D20_SEC3D | D20+§3.3(d): registry unavailable・ALLOW・金額既知 | N/A | N/A | N/A | safe_pay_plan は中止しない。`call_standard_x402`・pay_original true・reason_code bridge_unavailable・retryable・30s。seller_not_registered にしない。check は protect_registration unavailable | N/A | N/A | p14_r_y high1 D20+§3.3(d) |
 
 ## safe_pay_plan / check 本文と next_action（不変条件）
 

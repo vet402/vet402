@@ -11260,7 +11260,7 @@ components:
         the same document; there is no facts-less mode. `score` is the
         transitional 0–100 opinion, present only with `include_score=1`
         (since 2026-09-29.3), and is never the basis of `recommendation`.
-      required: [subject, role, payer, recommendation, reason_codes, facts, spending_halted, not_attempted_reason, freshness, l1_basis, verified_terms, verified_pay_to_by_network, evidence, degraded, policy, rules_version, registry, scoredAt, cacheExpiresAt, disclaimer]
+      required: [subject, role, payer, recommendation, reason_codes, facts, spending_halted, not_attempted_reason, freshness, l1_basis, verified_terms, catalog_pay_to, verified_pay_to_by_network, evidence, degraded, policy, rules_version, registry, scoredAt, cacheExpiresAt, disclaimer]
       properties:
         evidence_age:
           nullable: true
@@ -11522,6 +11522,13 @@ components:
             scheme: { type: string, enum: [exact, charge], description: "exact for x402, charge for MPP (Tempo)." }
             protocol: { type: string, enum: [x402, mpp] }
             verified_at: { type: string, format: date-time, description: "When that purchase was made (ISO 8601 UTC)." }
+        catalog_pay_to:
+          type: string
+          nullable: true
+          description: >-
+            Since 2026-12-20. Catalog x402_endpoints.pay_to for protect registration
+            lookup (role=payer). null for role=payee or when the column is empty.
+            Payment decisions still use verified_terms.
         verified_pay_to_by_network:
           type: array
           items: { $ref: "#/components/schemas/VerifiedPayTo" }
