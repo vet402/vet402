@@ -1519,6 +1519,7 @@ test("async pay completion does not change phase after the host switches", async
   const src = readFileSync("src/components/sellers/SellerPlanBrowserPay.tsx", "utf8");
   assert.match(src, /sellerPlanBrowserPhaseAfterHostAsync/);
   assert.match(src, /hostRef/);
+  assert.match(src, /useLayoutEffect\(\(\) => \{\s*\n\s*hostRef\.current = host;/);
 });
 
 test("latestFulfilledGrant ignores an expired period_end", async () => {

@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { buttonClass } from "@/components/ui/Button";
 import { sendSiteEvent } from "@/lib/analytics";
 import {
@@ -69,7 +69,7 @@ export default function SellerPlanBrowserPay({ host }: Props) {
     setHeldPaymentHeader(null);
   }
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     hostRef.current = host;
   }, [host]);
 

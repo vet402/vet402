@@ -8,7 +8,9 @@ import { SELLER_PLAN_PAY_TO, SELLER_PLAN_TIER_99 } from "@/lib/billing/seller-pl
 import { payer } from "./helpers/pro-usdc-fakes";
 
 const HOST = "shop.example";
+const OTHER_HOST = "other-shop.example";
 const PROOF = "ab".repeat(32);
+const OTHER_PROOF = "cd".repeat(32);
 
 const dom = new JSDOM("<!doctype html><html><body></body></html>", {
   url: "https://vet402.com/sellers/plan?host=shop.example",
@@ -313,5 +315,134 @@ test("pp15: resend active clears hold", async () => {
     assert.equal(ui.signCalls(), 1);
   } finally {
     await ui.done();
+  }
+});
+
+function grantStatusFor(hostName: string) {
+  return async (input: RequestInfo | URL, init?: RequestInit) => {
+    const url = String(input);
+    const method = init?.method ?? "GET";
+    if (url.includes("/api/v1/site-events")) return new Response(null, { status: 204 });
+    if (method === "GET" && url.includes("/api/v1/billing/seller-plan")) {
+      const q = new URL(url, "https://vet402.com").searchParams.get("host");
+      assert.equal(q, hostName);
+      return Response.json({ host: hostName, active: false });
+    }
+    if (method === "POST" && url.includes("/api/v1/billing/seller-plan")) {
+      const q = new URL(url, "https://vet402.com").searchParams.get("host");
+      assert.equal(q, hostName);
+      const headers = new Headers(init?.headers);
+      if (headers.get("PAYMENT-SIGNATURE")) {
+        return deferredPayResponse;
+      }
+      return Response.json(matchingQuote402(), { status: 402 });
+    }
+    return new Response("nope", { status: 404 });
+  };
+}
+
+let deferredPayResponse: Promise<Response>;
+
+async function mountPayThenSwitchHostBeforeSettle(settle: () => Response) {
+  let signCalls = 0;
+  let signedPosts = 0;
+  let resolveDeferred!: (response: Response) => void;
+  deferredPayResponse = new Promise<Response>((resolve) => {
+    resolveDeferred = resolve;
+  });
+  dom.window.sessionStorage.clear();
+  dom.window.sessionStorage.setItem(`vet402:seller-plan:proof:${HOST}`, PROOF);
+  dom.window.sessionStorage.setItem(`vet402:seller-plan:proof:${OTHER_HOST}`, OTHER_PROOF);
+  (dom.window as unknown as { ethereum?: unknown }).ethereum = {
+    request: async (args: { method: string }) => {
+      if (args.method === "eth_requestAccounts") return [payer.address];
+      if (args.method === "eth_chainId") return "0x2105";
+      if (args.method === "eth_signTypedData_v4") {
+        signCalls += 1;
+        return `0x${"ab".repeat(65)}`;
+      }
+      throw new Error(`unexpected ${args.method}`);
+    },
+  };
+  globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+    const url = String(input);
+    const method = init?.method ?? "GET";
+    if (method === "POST" && url.includes("/api/v1/billing/seller-plan")) {
+      const headers = new Headers(init?.headers);
+      if (headers.get("PAYMENT-SIGNATURE")) {
+        signedPosts += 1;
+        assert.equal(signedPosts, 1);
+        return deferredPayResponse;
+      }
+    }
+    const hostArg = new URL(url, "https://vet402.com").searchParams.get("host") ?? HOST;
+    return grantStatusFor(hostArg)(input, init);
+  }) as typeof fetch;
+
+  const mount = dom.window.document.createElement("div");
+  dom.window.document.body.appendChild(mount);
+  const root = createRoot(mount);
+  await React.act(async () => {
+    root.render(React.createElement(SellerPlanBrowserPay, { host: HOST }));
+  });
+  await waitFor(() => Boolean(buttonNamed(mount, "Connect wallet")), "connect button");
+  await React.act(async () => {
+    buttonNamed(mount, "Connect wallet")!.dispatchEvent(new dom.window.MouseEvent("click", { bubbles: true }));
+  });
+  await waitFor(() => {
+    const sign = buttonNamed(mount, "Sign payment on Base");
+    return Boolean(sign && !sign.disabled);
+  }, "enabled sign button on first host");
+  await React.act(async () => {
+    buttonNamed(mount, "Sign payment on Base")!.dispatchEvent(new dom.window.MouseEvent("click", { bubbles: true }));
+  });
+  await waitFor(() => signedPosts === 1, "signed pay POST in flight");
+  globalThis.fetch = grantStatusFor(OTHER_HOST) as typeof fetch;
+  await React.act(async () => {
+    root.render(React.createElement(SellerPlanBrowserPay, { host: OTHER_HOST }));
+  });
+  resolveDeferred(settle());
+  await React.act(async () => {
+    await new Promise((r) => setTimeout(r, 50));
+  });
+  return {
+    mount,
+    signCalls: () => signCalls,
+    done: async () => {
+      await React.act(async () => root.unmount());
+      mount.remove();
+    },
+  };
+}
+
+function assertNoLeakedPayState(root: ParentNode): void {
+  assert.equal(buttonNamed(root, "Resend same payment"), undefined);
+  assert.equal(buttonNamed(root, "Check status"), undefined);
+  assert.doesNotMatch(root.textContent ?? "", /This seller plan is recorded for this host/);
+  assert.doesNotMatch(root.textContent ?? "", /does not ask for another payment signature until the seller plan status is confirmed/);
+  assert.doesNotMatch(root.textContent ?? "", new RegExp(PROOF));
+}
+
+test("pp22: host switch before pay POST settles does not leak hold or paid UI from the previous host", async () => {
+  const holdUi = await mountPayThenSwitchHostBeforeSettle(() =>
+    Response.json({ charged: "unknown" }, { status: 503 }),
+  );
+  try {
+    assertNoLeakedPayState(holdUi.mount);
+    assert.match(holdUi.mount.textContent ?? "", new RegExp(OTHER_PROOF));
+  } finally {
+    await holdUi.done();
+  }
+});
+
+test("pp22: host switch before pay POST settles does not mark the new host paid", async () => {
+  const paidUi = await mountPayThenSwitchHostBeforeSettle(() =>
+    Response.json({ ok: true, charged: true, period_end: "2027-01-19T00:00:00.000Z" }),
+  );
+  try {
+    assertNoLeakedPayState(paidUi.mount);
+    assert.match(paidUi.mount.textContent ?? "", new RegExp(OTHER_PROOF));
+  } finally {
+    await paidUi.done();
   }
 });
