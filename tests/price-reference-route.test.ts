@@ -9,6 +9,7 @@ import {
 } from "@/app/api/v1/price-reference/route";
 import { GET as unmatchedGET, POST as unmatchedPOST } from "@/app/api/[...unmatched]/route";
 import { __setDbForTests } from "@/lib/db/client";
+import { RESOLVE_KEYLESS_LIMIT } from "@/lib/api/keyless-limits";
 
 afterEach(() => {
   delete process.env.PRICE_REFERENCE_ENABLED;
@@ -148,4 +149,20 @@ test("the DB spy above does see the IP limit when the flag is on (control for th
     assert.notEqual(res.status, 404);
     assert.ok(spy.touches > 0);
   });
+});
+
+test("rate-limited GET adds x-robots-tag noindex", async () => {
+  process.env.PRICE_REFERENCE_ENABLED = "true";
+  const ip = "203.0.113.44";
+  let last: Response | null = null;
+  for (let i = 0; i <= RESOLVE_KEYLESS_LIMIT; i++) {
+    last = await priceGET(
+      new NextRequest("http://localhost/api/v1/price-reference?use_bucket=weather", {
+        headers: { "x-real-ip": ip },
+      }),
+    );
+  }
+  assert.ok(last);
+  assert.equal(last!.status, 429);
+  assert.equal(last!.headers.get("x-robots-tag"), "noindex");
 });
