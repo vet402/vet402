@@ -1462,6 +1462,94 @@ for (const row of PRIVATE_DECLARATION_URLS) {
   });
 }
 
+const PYDANTIC_INPUT_ERROR = `{"detail":[{"type":"missing","loc":["body","query"],"msg":"Field required","input":{}}]}`;
+
+const MISMATCH_FLAG_SHAPES: { name: string; paymentShape: Record<string, unknown> }[] = [
+  {
+    name: "declared unusable",
+    paymentShape: {
+      paymentResourceDeclaredUnusable: true,
+      paymentResourceDeclared: false,
+      paymentResourceEchoed: false,
+      paymentAmountAligned: true,
+      paymentIdentifierRequired: false,
+      paymentIdentifierSent: false,
+    },
+  },
+  {
+    name: "declared not echoed",
+    paymentShape: {
+      paymentResourceDeclaredUnusable: false,
+      paymentResourceDeclared: true,
+      paymentResourceEchoed: false,
+      paymentAmountAligned: true,
+      paymentIdentifierRequired: false,
+      paymentIdentifierSent: false,
+    },
+  },
+  {
+    name: "amount unaligned",
+    paymentShape: {
+      paymentResourceDeclaredUnusable: false,
+      paymentResourceDeclared: true,
+      paymentResourceEchoed: true,
+      paymentAmountAligned: false,
+      paymentIdentifierRequired: false,
+      paymentIdentifierSent: false,
+    },
+  },
+  {
+    name: "identifier required not sent",
+    paymentShape: {
+      paymentResourceDeclaredUnusable: false,
+      paymentResourceDeclared: true,
+      paymentResourceEchoed: true,
+      paymentAmountAligned: true,
+      paymentIdentifierRequired: true,
+      paymentIdentifierSent: false,
+    },
+  },
+];
+
+for (const flag of MISMATCH_FLAG_SHAPES) {
+  for (const httpStatusPaid of [400, 422]) {
+    test(`高1 r19: deposited settled ${httpStatusPaid} mismatch ${flag.name} is other, not seller`, () => {
+      const row = proven(
+        { bodyHead: PYDANTIC_INPUT_ERROR, paymentShape: flag.paymentShape },
+        { status: "settled", txHash: TX, httpStatusPaid },
+      );
+      assert.equal(paymentVet402EnvelopeMismatchOnRow(row.meta), true);
+      const c = classifyRow(row);
+      assert.ok(c.mode);
+      assert.equal(c.held, "settled_4xx");
+      assert.equal(c.mode.key, "other");
+      assert.notEqual(c.bucket, "seller");
+      assert.notEqual(c.mode.key, "seller_fixable_input");
+    });
+  }
+}
+
+test("高1 r19: deposited settled 400 without paymentShape stays seller_fixable_input", () => {
+  const row = proven({ bodyHead: PYDANTIC_INPUT_ERROR }, { status: "settled", txHash: TX, httpStatusPaid: 400 });
+  assert.equal(paymentVet402EnvelopeMismatchOnRow(row.meta), false);
+  const c = classifyRow(row);
+  assert.ok(c.mode);
+  assert.equal(c.mode.key, "seller_fixable_input");
+  assert.equal(c.bucket, "seller");
+});
+
+test("高1 r19: deposited settled 422 aligned flags stay seller_fixable_input", () => {
+  const row = proven(
+    { bodyHead: PYDANTIC_INPUT_ERROR, paymentShape: ALIGNED_SHAPE },
+    { status: "settled", txHash: TX, httpStatusPaid: 422 },
+  );
+  assert.equal(paymentVet402EnvelopeMismatchOnRow(row.meta), false);
+  const c = classifyRow(row);
+  assert.ok(c.mode);
+  assert.equal(c.mode.key, "seller_fixable_input");
+  assert.equal(c.bucket, "seller");
+});
+
 const ALIGNED_URL_UNSORTED_HTTP = new Set([400, 402, 422]);
 const PROPERTY_HTTP = [400, 401, 402, 403, 404, 409, 410, 422, 429];
 const PROPERTY_BODIES = [
@@ -1473,6 +1561,11 @@ const PROPERTY_BODIES = [
   '{"error":"invalid_payload","message":"Resource mismatch: expected a, got b"}',
   '{"error":"payment_identifier_required","message":"Payment identifier is required for this endpoint"}',
   '{"error":"arbitrary","message":"noise"}',
+  PYDANTIC_INPUT_ERROR,
+];
+const PROPERTY_DEPOSIT = [
+  { status: "settle_failed" as const, txHash: null },
+  { status: "settled" as const, txHash: TX },
 ];
 
 function randomBool(seed: number): boolean {
@@ -1512,14 +1605,29 @@ test("プロパティ: 旗×本文×HTTP で mismatch は seller にならず al
     const meta = { bodyHead: PROPERTY_BODIES[seed % PROPERTY_BODIES.length]!, paymentShape };
     const mismatch = paymentVet402EnvelopeMismatchOnRow(meta);
     for (const httpStatusPaid of PROPERTY_HTTP) {
-      const row = proven(meta, { httpStatusPaid, status: "settle_failed", txHash: null });
-      const c = classifyRow(row);
-      cases++;
-      if (mismatch) {
-        assert.notEqual(c.bucket, "seller", `seed=${seed} http=${httpStatusPaid} body=${meta.bodyHead}`);
-      } else if (httpStatusPaid !== 503 && httpStatusPaid < 500 && httpStatusPaid !== 200) {
-        const expected = traditionalEnvelopeModeKey(httpStatusPaid, meta);
-        assert.equal(c.mode?.key, expected, `seed=${seed} http=${httpStatusPaid}`);
+      for (const deposit of PROPERTY_DEPOSIT) {
+        const row = proven(meta, { httpStatusPaid, status: deposit.status, txHash: deposit.txHash });
+        const c = classifyRow(row);
+        cases++;
+        if (mismatch) {
+          assert.notEqual(
+            c.bucket,
+            "seller",
+            `seed=${seed} http=${httpStatusPaid} status=${deposit.status} body=${meta.bodyHead}`,
+          );
+          if (deposit.status === "settled" && (httpStatusPaid === 400 || httpStatusPaid === 422)) {
+            assert.notEqual(c.mode?.key, "seller_fixable_input", `seed=${seed} http=${httpStatusPaid}`);
+          }
+        } else if (deposit.status === "settle_failed" && httpStatusPaid !== 503 && httpStatusPaid < 500 && httpStatusPaid !== 200) {
+          const expected = traditionalEnvelopeModeKey(httpStatusPaid, meta);
+          assert.equal(c.mode?.key, expected, `seed=${seed} http=${httpStatusPaid}`);
+        } else if (
+          deposit.status === "settled" &&
+          (httpStatusPaid === 400 || httpStatusPaid === 422) &&
+          meta.bodyHead === PYDANTIC_INPUT_ERROR
+        ) {
+          assert.equal(c.mode?.key, "seller_fixable_input", `seed=${seed} http=${httpStatusPaid}`);
+        }
       }
     }
   }

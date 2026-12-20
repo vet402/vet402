@@ -968,7 +968,10 @@ function modeKeyOf(r: SellerRowFacts, held: HeldReason | null): string {
   }
   // 判定保留・課金なし（S1-1: settled_4xx だけ、証拠 (a)〜(e) を満たす入力検証 400/422 が seller 側）
   if (held === "settled_4xx") {
-    if (isSettledSellerFixableInput(r, ev)) return "seller_fixable_input";
+    if (isSettledSellerFixableInput(r, ev)) {
+      if (paymentDepositedOnRow(r) && paymentVet402EnvelopeMismatchOnRow(r.meta)) return "other";
+      return "seller_fixable_input";
+    }
     return REJECTED_INPUT_HTTP.has(r.httpStatusPaid ?? -1) ? "settled_then_rejected" : "settled_then_refused";
   }
   if (held === "unsettled_4xx") return "refused_no_charge";
