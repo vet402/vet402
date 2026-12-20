@@ -240,6 +240,8 @@ test("高1: safe id pattern char classes agree with RegExp on generated strings"
     "^id[-a-z]{2,4}$",
     "^id[a-z\\-0-9]{2,4}$",
     "^tok[a-zA-Z0-9_-]{1,12}$",
+    "^[a-zA-Z0-9_-]+$",
+    "^pay_[a-zA-Z0-9_-]*$",
   ];
   const boundary = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_-";
   for (const raw of accepted) {
@@ -261,13 +263,12 @@ test("高1: safe id pattern char classes agree with RegExp on generated strings"
   }
 });
 
-test("payment-identifier: impossible seller pattern stops before extensions", () => {
+test("payment-identifier: unparseable seller pattern falls back to default id shape", () => {
   const { headers } = birdeyeChallengeDoc({ pattern: "^x{3}$" });
   const challenge = { bodyText: "", headers };
-  assert.throws(
-    () => assertPaymentIdentifierBuildable("abcd".repeat(8), challenge),
-    /payment_identifier_id_pattern/,
-  );
+  const id = assertPaymentIdentifierBuildable("abcd".repeat(8), challenge);
+  assert.ok(id.startsWith("pay_"));
+  assert.doesNotThrow(() => assertPaymentIdentifierPatternReachable(challenge));
 });
 
 test("B: Birdeye pattern with minLength 16 accepts pay_-prefixed nonce id", () => {
@@ -308,13 +309,111 @@ test("B: Birdeye pattern with minLength 16 accepts pay_-prefixed nonce id", () =
   assert.equal(idMatchesSafeSellerPaymentIdPattern(id, spec!, { minLength: 16 }), true);
 });
 
-test("高1: nested-quantifier seller pattern is refused in 1ms before signing", () => {
+test("高1: nested-quantifier seller pattern falls back without blocking purchase", () => {
   const challenge = { bodyText: "", headers: birdeyeChallengeDoc({ pattern: "^(([0-9a-f]+)+)+z$" }).headers };
-  assert.throws(
-    () => assertPaymentIdentifierBuildable("a".repeat(64), challenge),
-    /payment_identifier_id_pattern/,
-  );
-  assert.throws(() => assertPaymentIdentifierPatternReachable(challenge), /payment_identifier_id_pattern/);
+  const id = assertPaymentIdentifierBuildable("a".repeat(64), challenge);
+  assert.ok(id.length >= 16);
+  assert.doesNotThrow(() => assertPaymentIdentifierPatternReachable(challenge));
+});
+
+test("中3 r22: + quantifier id pattern with minLength builds without pre-sign skip", () => {
+  const paymentIdentifierExt: Record<string, unknown> = {
+    info: { required: true },
+    schema: {
+      properties: {
+        id: {
+          type: "string",
+          pattern: "^[a-zA-Z0-9_-]+$",
+          minLength: 16,
+          maxLength: 128,
+        },
+      },
+    },
+  };
+  const doc = {
+    x402Version: 2,
+    resource: { url: "https://seller.example/task" },
+    accepts: [BASE_ACCEPT],
+    extensions: { "payment-identifier": paymentIdentifierExt },
+  };
+  const headers = new Headers({
+    "PAYMENT-REQUIRED": Buffer.from(JSON.stringify(doc)).toString("base64"),
+  });
+  const challenge = { bodyText: "", headers };
+  const spec = parseSafeSellerPaymentIdPattern("^[a-zA-Z0-9_-]+$");
+  assert.ok(spec);
+  const material = "f".repeat(32);
+  const id = assertPaymentIdentifierBuildable(material, challenge);
+  assert.ok(id.length >= 16 && id.length <= 128);
+  assert.equal(idMatchesSafeSellerPaymentIdPattern(id, spec!, { minLength: 16, maxLength: 128 }), true);
+  const src = l1RunnerSource();
+  const commitAt = fundsCommitIndex(src);
+  const beforeCommit = src.slice(Math.max(0, commitAt - 2200), commitAt);
+  assert.match(beforeCommit, /paymentIdentifierIdConstraintsOnChallenge\(/);
+  assert.match(beforeCommit, /evmIdentifierConstraints\.pattern !== null/);
+});
+
+test("高1 r22: undecodable header or non-string amount leaves paymentAmountAligned null", () => {
+  const resourceUrl = CANDIDATE_RESOURCE_URL;
+  const sellerResource = { url: resourceUrl };
+  const baseInput = {
+    header: { headerName: "PAYMENT-SIGNATURE", headerValue: "" },
+    sellerResource,
+    resourceUrl,
+    challengeAcceptAmount: BASE_ACCEPT.amount,
+  };
+  for (const headerValue of ["e30=", "!!!not-base64!!!"]) {
+    const observed = paymentShapeFromSentHeader({ ...baseInput, header: { headerName: "PAYMENT-SIGNATURE", headerValue } });
+    assert.equal(observed.paymentAmountAligned, null);
+    const classified = classifyRow(
+      unpaid402SellerRow({
+        bodyHead: '{"error":"invalid_signature"}',
+        paymentShape: { paymentIdentifierRequired: false, paymentResourceDeclared: false, ...observed },
+      }),
+    );
+    assert.notEqual(classified.mode?.key, "payment_envelope_shape");
+    assert.equal(paymentVet402EnvelopeMismatchOnRow({ paymentShape: observed }), false);
+  }
+  const numericValueHeader = Buffer.from(
+    JSON.stringify({
+      x402Version: 2,
+      accepted: { amount: "1000" },
+      payload: { signature: "0xsig", authorization: { value: 10_000 } },
+    }),
+  ).toString("base64");
+  const numericObserved = paymentShapeFromSentHeader({
+    ...baseInput,
+    header: { headerName: "PAYMENT-SIGNATURE", headerValue: numericValueHeader },
+  });
+  assert.equal(numericObserved.paymentAmountAligned, null);
+  assert.equal(paymentVet402EnvelopeMismatchOnRow({ paymentShape: numericObserved }), false);
+});
+
+test("中2 r22: amount aligned compares 402 accept.amount to sent authorization.value", () => {
+  const resourceUrl = CANDIDATE_RESOURCE_URL;
+  const sellerResource = { url: resourceUrl };
+  const authorization = buildAuthorization({
+    from: PAYER,
+    to: BASE_ACCEPT.payTo,
+    value: "1000",
+    nowSec: 1_735_344_000,
+    maxTimeoutSeconds: 300,
+  });
+  const acceptOnWire = { ...BASE_ACCEPT, amount: "1000" };
+  const { headerValue } = encodePaymentHeader({
+    x402Version: 2,
+    accept: acceptOnWire,
+    payload: { signature: "0xsig", authorization },
+    resourceUrl,
+  });
+  const observed = paymentShapeFromSentHeader({
+    header: { headerName: "PAYMENT-SIGNATURE", headerValue },
+    sellerResource,
+    resourceUrl,
+    challengeAcceptAmount: "2000",
+  });
+  assert.equal(observed.paymentAmountAligned, false);
+  assert.equal(paymentVet402EnvelopeMismatchOnRow({ paymentShape: observed }), true);
 });
 
 test("G: authorization value matches accept.amount in the EVM header envelope", () => {
@@ -932,7 +1031,7 @@ test("中2: settled HTTP 200 decode-miss envelope is not payment_envelope_shape"
         paymentIdentifierSent: false,
         paymentResourceDeclared: true,
         paymentResourceEchoed: false,
-        paymentAmountAligned: false,
+        paymentAmountAligned: null,
         paymentResourceUrlAligned: false,
       },
     },
@@ -1030,8 +1129,8 @@ test("低1: payment-identifier required path with maxTimeoutSeconds 5 and a 6s f
   assert.equal(validBefore - signedAt, Number(fresh.validBefore) - signedAt);
 });
 
-test("低1: identifier pattern mismatch still stops before funds commit", () => {
-  const { headers } = birdeyeChallengeDoc({ pattern: "^x{3}$" });
+test("低1: parsed pattern that cannot fit material still stops before funds commit", () => {
+  const { headers } = birdeyeChallengeDoc({ pattern: "^x[a-f]{1,2}$" });
   const challenge = { bodyText: "", headers };
   assert.throws(
     () => assertPaymentIdentifierBuildable("abcd".repeat(8), challenge),
