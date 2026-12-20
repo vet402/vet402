@@ -4,7 +4,16 @@
 // ============================================================
 import { SELLER_PLAN_ROUTE } from "./seller-plan-terms";
 import type { SellerPlanTierName } from "./seller-plan-tiers";
-import type { SellerAuthKey, SellerAuthRow, SellerGrant, SellerInsert, SellerLedgerRow, SellerPlanStore, SellerReceipt } from "./seller-plan-store";
+import type {
+  SellerAuthKey,
+  SellerAuthRow,
+  SellerBrowserInsertResult,
+  SellerGrant,
+  SellerInsert,
+  SellerLedgerRow,
+  SellerPlanStore,
+  SellerReceipt,
+} from "./seller-plan-store";
 
 type Challenge = { tokenHash: string; expiresAtMs: number };
 type MemRow = SellerAuthRow & { createdAtMs: number };
@@ -165,6 +174,54 @@ export function createMemorySellerPlanStore(options: MemorySellerPlanOptions = {
         settleCalls: 0,
       });
       return true;
+    },
+    async insertReceivedBrowser(row, payer, nowIso): Promise<SellerBrowserInsertResult> {
+      const nowMs = Date.parse(nowIso);
+      const who = payer.toLowerCase();
+      const hasFulfilled = [...rows.values()].some(
+        (r) =>
+          r.host === row.host &&
+          r.payer.toLowerCase() === who &&
+          r.state === "settled" &&
+          r.fulfilled,
+      );
+      const grant = grants.get(row.host);
+      let activePeriodEnd: string | null = null;
+      if (hasFulfilled && grant && grant.payer.toLowerCase() === who && grant.periodEnd > nowMs) {
+        activePeriodEnd = new Date(grant.periodEnd).toISOString();
+      } else if (grant && grant.periodEnd > nowMs) {
+        activePeriodEnd = new Date(grant.periodEnd).toISOString();
+      }
+      if (activePeriodEnd) {
+        return { kind: "active_grant", periodEnd: activePeriodEnd };
+      }
+      const inserted = await (async () => {
+        const key = idOf(row);
+        if (rows.has(key)) return false;
+        for (const other of rows.values()) {
+          if (
+            other.host === row.host &&
+            (other.state === "verifying" ||
+              other.state === "received" ||
+              other.state === "settling" ||
+              other.state === "pending")
+          ) {
+            return false;
+          }
+        }
+        rows.set(key, {
+          ...row,
+          createdAtMs: clock(),
+          state: verifyingWritable ? "verifying" : "received",
+          tx: null,
+          paymentResponse: null,
+          failureReason: null,
+          fulfilled: false,
+          settleCalls: 0,
+        });
+        return true;
+      })();
+      return inserted ? { kind: "inserted" } : { kind: "not_inserted" };
     },
     async markVerified(k) {
       const row = rows.get(idOf(k));
