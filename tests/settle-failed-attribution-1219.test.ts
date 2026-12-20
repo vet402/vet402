@@ -19,6 +19,7 @@ import {
   idMatchesSafeSellerPaymentIdPattern,
   parseSafeSellerPaymentIdPattern,
   paymentIdentifierFromChallenge,
+  paymentHeaderWithChallengeIdentifier,
   resolvePaymentResourceUrl,
   paymentIdentifierIdPatternOnChallenge,
   paymentIdentifierRequiredOnChallenge,
@@ -2388,4 +2389,64 @@ test("入金済み×旗の全組は PR 前と同じキー", () => {
     }
   }
   assert.equal(cases, 4 ** 5 * 3 * 4);
+});
+
+test("高1 r24: Gateway v2 PAYMENT-SIGNATURE can carry payment-identifier", () => {
+  const challenge = {
+    bodyText: JSON.stringify({
+      x402Version: 2,
+      accepts: [BASE_ACCEPT],
+      extensions: { "payment-identifier": { info: { required: true } } },
+    }),
+    headers: new Headers(),
+  };
+  const header = gatewayStylePaymentHeader(challenge, CANDIDATE_RESOURCE_URL);
+  const before = JSON.parse(Buffer.from(header.headerValue, "base64").toString("utf8")) as {
+    extensions?: unknown;
+  };
+  assert.equal(before.extensions, undefined);
+  const attached = paymentHeaderWithChallengeIdentifier(header, "ab".repeat(32), challenge);
+  const observed = paymentShapeFromSentHeader({
+    header: attached,
+    sellerResource: gatewaySellerResource(challenge),
+    resourceUrl: CANDIDATE_RESOURCE_URL,
+    challengeAcceptAmount: BASE_ACCEPT.amount,
+  });
+  assert.equal(observed.paymentIdentifierSent, true);
+  const meta = paymentShapeMetaForEvmSignedHeader({
+    challengeForPaymentHeader: challenge,
+    header: attached,
+    candidateResourceUrl: CANDIDATE_RESOURCE_URL,
+    paymentIdentifierRequired: true,
+    challengeAcceptAmount: BASE_ACCEPT.amount,
+  });
+  assert.equal(meta.paymentIdentifierSent, true);
+  assert.equal(paymentEnvelopeJudgementOnRow({ paymentShape: meta }), "aligned");
+});
+
+test("高1 r24: Gateway v1 X-PAYMENT cannot carry payment-identifier", () => {
+  const header = evmV1PaymentHeader(CANDIDATE_RESOURCE_URL);
+  const challenge = {
+    bodyText: JSON.stringify({
+      x402Version: 1,
+      accepts: [BASE_ACCEPT],
+      extensions: { "payment-identifier": { info: { required: true } } },
+    }),
+    headers: new Headers(),
+  };
+  const attached = paymentHeaderWithChallengeIdentifier(header, "ab".repeat(32), challenge);
+  assert.equal(attached.headerValue, header.headerValue);
+  const decoded = JSON.parse(Buffer.from(attached.headerValue, "base64").toString("utf8")) as {
+    extensions?: unknown;
+  };
+  assert.equal(decoded.extensions, undefined);
+});
+
+test("l1-runner: Arc Gateway v2 copies payment-identifier onto the signed header", () => {
+  const src = l1RunnerSource();
+  const gatewayIdx = src.indexOf("} else if (isArcGateway)");
+  assert.ok(gatewayIdx > 0);
+  const gatewayBlock = src.slice(gatewayIdx, gatewayIdx + 2800);
+  assert.match(gatewayBlock, /paymentHeaderWithChallengeIdentifier\(/);
+  assert.match(gatewayBlock, /evmNeedsPaymentIdentifier/);
 });

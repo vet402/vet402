@@ -519,6 +519,31 @@ export function paymentShapeFromSentHeader(input: {
   return { paymentIdentifierSent, paymentResourceEchoed, paymentAmountAligned, paymentResourceUrlAligned };
 }
 
+/**
+ * Copy payment-identifier onto a v2 PAYMENT-SIGNATURE header.
+ * v1 X-PAYMENT has no extensions field, so the original header is returned.
+ */
+export function paymentHeaderWithChallengeIdentifier(
+  header: { headerName: string; headerValue: string },
+  uniqueMaterial: string,
+  challenge: { bodyText: string; headers: Headers },
+): { headerName: string; headerValue: string } {
+  const decoded = decodeSentPaymentHeader(header);
+  if (!decoded || decoded.x402Version !== 2) return header;
+  const existing = asRecord(decoded.extensions) ?? {};
+  const next = {
+    ...decoded,
+    extensions: {
+      ...existing,
+      ...paymentIdentifierFromChallenge(uniqueMaterial, challenge),
+    },
+  };
+  return {
+    headerName: header.headerName,
+    headerValue: Buffer.from(JSON.stringify(next), "utf8").toString("base64"),
+  };
+}
+
 /** Row meta.paymentShape for EVM x402 v1/v2 and Arc Gateway after the payment header bytes exist. */
 export function paymentShapeMetaForEvmSignedHeader(input: {
   challengeForPaymentHeader: { bodyText: string; headers: Headers };

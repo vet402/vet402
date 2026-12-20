@@ -199,7 +199,9 @@ import {
 } from "./arc-gateway";
 import {
   assertPaymentIdentifierBuildable,
+  assertPaymentIdentifierPatternReachable,
   evmV2PaymentSignatureResource,
+  paymentHeaderWithChallengeIdentifier,
   paymentIdentifierFromChallenge,
   paymentIdentifierIdConstraintsOnChallenge,
   paymentIdentifierRequiredOnChallenge,
@@ -5643,6 +5645,22 @@ async function purchaseOne(input: {
       }
     }
   }
+  if (isArcGateway && evmNeedsPaymentIdentifier) {
+    try {
+      assertPaymentIdentifierPatternReachable(challengeForPaymentHeader);
+    } catch (error) {
+      await releaseUnsignedReservation(db, reservation.rowId, {
+        status: "request_error",
+        rawResponseMeta: tagMeta({
+          phase: "pre_sign",
+          reason: "payment_identifier_unbuildable",
+          error: redactForLog(error),
+        }),
+      });
+      invalidateDecisionCache(candidate.id);
+      return { kind: "skipped", settled: false, spent: 0n, capChain: "arc_gateway", skipReason: "payment_identifier_unbuildable" };
+    }
+  }
 
   // ここから先は署名する。このバッチの残高の見積もりから差し引く（決済は非同期なので、
   // 成立を待たずに「使った」とみなす——過大に見積もって署名し続けないため）。
@@ -5873,6 +5891,13 @@ async function purchaseOne(input: {
       }
       authNonce = gatewaySigned.authorization.nonce;
       header = gatewaySigned.header;
+      if (challenge.x402Version === 2 && evmNeedsPaymentIdentifier) {
+        header = paymentHeaderWithChallengeIdentifier(
+          header,
+          gatewaySigned.authorization.nonce.replace(/^0x/i, ""),
+          challengeForPaymentHeader,
+        );
+      }
     } else {
       const builtAuthorization = buildAuthorization({
         from: signAccount.address,
