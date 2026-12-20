@@ -1,6 +1,8 @@
 // env -u DATABASE_URL ./node_modules/.bin/tsx --test tests/protect-resource-scope.test.ts
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { protectConsecutiveFailBlock } from "@/lib/protect/consecutive-fail";
 import type { ProtectOutcomeRow } from "@/lib/protect/evidence";
 import { aggregateProtectEvidence } from "@/lib/protect/evidence";
@@ -98,6 +100,43 @@ test("toPublicProtectEvidence keeps count_bucket for insufficient_independence",
   assert.equal(ev.status, "insufficient_independence");
   assert.equal(ev.count_bucket, "1-2");
   assert.equal(toPublicProtectEvidence(ev).count_bucket, "1-2");
+  assert.equal(ev.last_decided_at, null);
+});
+
+test("insufficient_independence masks last_decided_at when lists are available", () => {
+  const decidedAt = "2026-12-01T12:00:00.000Z";
+  const lists = verifiedEmptyAffiliatedListsState();
+  const ev = aggregateProtectEvidence({
+    rows: [
+      {
+        idempotencyKey: "0x" + "99".repeat(32),
+        paymentInfoHash: "0x" + "99".repeat(32),
+        itemIndex: null,
+        lane: "lite",
+        amount: "1",
+        verdict: "pass",
+        reasonCodes: [],
+        captureTxHash: null,
+        voidTxHash: null,
+        decidedAt,
+        affiliated: false,
+        origin: "seller.example/z",
+        receiver: RECEIVER,
+        chain: "eip155:8453",
+      },
+    ],
+    payerByUnitKey: new Map([
+      [
+        normalizedUnitKey("0x" + "99".repeat(32), null),
+        { payerKey: "p1", unresolved: false, amountAtomic: 1n },
+      ],
+    ]),
+    observedAt: new Date("2026-12-18T00:00:00.000Z"),
+    affiliatedLists: lists,
+  });
+  assert.equal(ev.status, "insufficient_independence");
+  assert.equal(ev.resolved_30d, null);
+  assert.equal(ev.last_decided_at, null);
 });
 
 test("protect_supported false when only affiliated rows remain after exclusion", () => {
@@ -174,4 +213,13 @@ test("blend on: sibling resource five-fail streak does not BLOCK this resource",
     if (saved === undefined) delete process.env.PROTECT_RANKING_BLEND_ENABLED;
     else process.env.PROTECT_RANKING_BLEND_ENABLED = saved;
   }
+});
+
+test("OpenAPI documents last_decided_at only for qualified protect evidence", () => {
+  const openapi = readFileSync(join(process.cwd(), "docs/openapi.yaml"), "utf8");
+  assert.match(
+    openapi,
+    /last_decided_at:[\s\S]*?null when counts are masked \(insufficient_independence or no_data\)/,
+    "ProtectEvidencePublicV1 last_decided_at description",
+  );
 });
