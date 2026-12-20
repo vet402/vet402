@@ -7,18 +7,33 @@ import { withNoindex } from "@/lib/api/public-read-robots";
 import { isHttpsAbsoluteUrl } from "@/lib/mcp/schemas";
 import { priceUsdOf, sanitizeSellerText } from "@/lib/mcp/tools";
 import { ERROR_TEXT, recordUrlOf } from "@/lib/mcp/text";
-import type { FindListing } from "@/lib/find/reads";
+import { CapabilityTagsTableMissingError, type FindAlternativesReadContext, type FindListing } from "@/lib/find/reads";
 import { pct1 } from "@/lib/util/pct";
 import { logServerErrorSafe } from "@/lib/util/log-safe";
 import { signedJson } from "@/lib/signing/response-signature";
-import { FIND_WINDOW_DAYS, findJudgedAttempts, rankFindAlternatives } from "./rank";
+import { FIND_WINDOW_DAYS, findJudgedAttempts, rankFindAlternatives, wilsonLower } from "./rank";
 import { publicRulesVersion } from "@/lib/decision/rules-version-public";
 import { FIND_RATE_FORMULA } from "@/lib/delivery/delivery-rate";
 import { callWithFor } from "./call-with";
 import { likesOfTerms, listingsForLikes } from "./pool";
 import { jobOf, jobOfPath, type ParsedJob } from "./terms";
-
-const ALLOWED_QUERY = ["url", "q"] as const;
+import {
+  allowedFindQueryKeys,
+  FIND_CAPABILITY_TAGS_DOCS,
+  parseFindDiscoveryOptions,
+} from "./find-discovery-query";
+import { capabilityTagsPublicFields, listingMatchesCapabilityTags } from "@/lib/discovery/infer-capability-tags";
+import { buildFindProtectRankMeta, protectFindRankingFromMeta } from "@/lib/protect/find-ranking-meta";
+import { protectRankingBlendEnabled } from "@/lib/protect/config";
+import {
+  protectSupportedFromListingRegistration,
+  resolveFindListingRegistration,
+} from "@/lib/protect/seller-registration";
+import { loadSellerProtectRegistration } from "@/lib/protect/seller-registration";
+import { protectUnavailableBody } from "@/lib/protect/protect-unavailable";
+import type { RegistryLoadResult } from "@/lib/protect/registry-snapshot";
+import type { Db } from "@/lib/find/reads";
+import { getDb } from "@/lib/db/client";
 const FIND_DOCS = "https://vet402.com/docs/api#endpoints";
 const FIND_LICENSE = "CC-BY-4.0";
 const FIND_LICENSE_URL = "https://creativecommons.org/licenses/by/4.0/";
@@ -27,7 +42,15 @@ const CACHE_OK = "public, s-maxage=60, stale-while-revalidate=300";
 const CACHE_ERR = "no-store";
 
 export type FindDeps = {
-  findAlternatives: (like: string, limit: number) => Promise<{ fetchedAt: string; listings: FindListing[] }>;
+  findAlternatives: (
+    like: string,
+    limit: number,
+    ctx?: FindAlternativesReadContext,
+  ) => Promise<{ fetchedAt: string; listings: FindListing[] }>;
+  /** Override for tests; production uses getDb() from the route. */
+  db?: Db | null;
+  /** Override for tests; production uses loadSellerProtectRegistration(). */
+  protectRegistrationForRequest?: () => Promise<import("@/lib/protect/seller-registration").SellerProtectRegistration>;
 };
 
 export const FIND_RULE =
@@ -61,15 +84,79 @@ function originAndPath(raw: string): string {
   return `${u.protocol}//${u.host}${u.pathname}`;
 }
 
+async function prepareFindListings(
+  listings: FindListing[],
+  discovery: ReturnType<typeof parseFindDiscoveryOptions> & { ok: true },
+  db: Db | null,
+  registry: RegistryLoadResult | null,
+): Promise<{
+  listings: FindListing[];
+  protectMeta?: Awaited<ReturnType<typeof buildFindProtectRankMeta>>;
+}> {
+  const { options } = discovery;
+  if (!options.filterActive) return { listings };
+
+  if (!registry) return { listings };
+  let pool = listings;
+  if (options.capabilityTags.length > 0) {
+    pool = pool.filter((s) => listingMatchesCapabilityTags(s, options.capabilityTags));
+  }
+  if (options.protectSupportedFilter) {
+    pool = pool.filter((s) => protectSupportedFromListingRegistration(resolveFindListingRegistration(registry, s)));
+  }
+  const protectMeta = await buildFindProtectRankMeta(db, pool, registry);
+  return { listings: pool, protectMeta };
+}
+
 export async function handleFind(request: Request, deps: FindDeps): Promise<Response> {
   const url = new URL(request.url);
   const baseHeaders: Record<string, string> = {};
 
-  const badQuery = rejectUnknownQuery(url.searchParams, [...ALLOWED_QUERY], baseHeaders);
+  const allowedQuery = allowedFindQueryKeys(url.searchParams);
+  const badQuery = rejectUnknownQuery(url.searchParams, allowedQuery, baseHeaders);
   if (badQuery) {
     const body = await badQuery.json();
     return json(request, 400, { ...body, documentation: FIND_DOCS }, baseHeaders);
   }
+
+  const discoveryParse = parseFindDiscoveryOptions(url.searchParams);
+  if (!discoveryParse.ok) {
+    if (discoveryParse.error === "invalid_capability_tag") {
+      return json(
+        request,
+        400,
+        {
+          error: "invalid_capability_tag",
+          unknown: discoveryParse.unknown,
+          unknown_count: discoveryParse.unknown_count,
+          allowlist_url: FIND_CAPABILITY_TAGS_DOCS,
+          documentation: FIND_DOCS,
+        },
+        baseHeaders,
+      );
+    }
+    if (discoveryParse.error === "discovery_filter_unavailable") {
+      return json(
+        request,
+        400,
+        {
+          error: "invalid_query",
+          reason_code: discoveryParse.reason_code,
+          message: ERROR_TEXT.protect_ranking_blend_disabled,
+          allowed: [...allowedQuery],
+          documentation: FIND_DOCS,
+        },
+        baseHeaders,
+      );
+    }
+    return json(
+      request,
+      400,
+      { error: "invalid_query", allowed: [...allowedQuery], documentation: FIND_DOCS },
+      baseHeaders,
+    );
+  }
+  const discovery = discoveryParse;
 
   const urlRaw = url.searchParams.get("url");
   const qRaw = url.searchParams.get("q");
@@ -79,7 +166,7 @@ export async function handleFind(request: Request, deps: FindDeps): Promise<Resp
     return json(
       request,
       400,
-      { error: "invalid_query", allowed: [...ALLOWED_QUERY], documentation: FIND_DOCS },
+      { error: "invalid_query", allowed: [...allowedQuery], documentation: FIND_DOCS },
       baseHeaders,
     );
   }
@@ -109,7 +196,7 @@ export async function handleFind(request: Request, deps: FindDeps): Promise<Resp
       return json(
         request,
         400,
-        { error: "invalid_query", allowed: [...ALLOWED_QUERY], documentation: FIND_DOCS },
+        { error: "invalid_query", allowed: [...allowedQuery], documentation: FIND_DOCS },
         baseHeaders,
       );
     }
@@ -163,11 +250,46 @@ export async function handleFind(request: Request, deps: FindDeps): Promise<Resp
       );
     }
 
-    const found = await listingsForLikes(likes, deps.findAlternatives);
+    const readCtx: FindAlternativesReadContext | undefined = discovery.options.extended
+      ? {
+          requireCapabilityTagsTable:
+            discovery.options.filterActive && discovery.options.capabilityTags.length > 0,
+          includeCapabilityTags: true,
+          discoveryFilterActive: discovery.options.filterActive,
+        }
+      : undefined;
+    const found = await listingsForLikes(likes, deps.findAlternatives, readCtx);
     const asOf = found.fetchedAt;
+    const db = deps.db !== undefined ? deps.db : getDb();
+    const registryLoad = discovery.options.extended
+      ? await (deps.protectRegistrationForRequest ?? loadSellerProtectRegistration)()
+      : null;
+    const registry = registryLoad?.registry ?? null;
+    if (discovery.options.protectSupportedFilter && registry?.ok === false) {
+      return json(
+        request,
+        503,
+        { ...protectUnavailableBody("bridge_unavailable"), documentation: FIND_DOCS },
+        baseHeaders,
+      );
+    }
+    const { listings: pool, protectMeta: filterMeta } = await prepareFindListings(
+      found.listings,
+      discovery,
+      db,
+      registry,
+    );
+    const protectMeta =
+      discovery.options.extended && registry
+        ? filterMeta ?? (await buildFindProtectRankMeta(db, pool, registry))
+        : filterMeta;
     const { protectFindRankingForListings } = await import("@/lib/protect/request-evidence");
-    const protectRanking = await protectFindRankingForListings(found.listings);
-    const ranked = rankFindAlternatives(found.listings, excludeUrl, undefined, job, protectRanking);
+    const protectRanking = !discovery.options.extended
+      ? null
+      : protectMeta
+        ? protectFindRankingFromMeta(protectMeta)
+        : await protectFindRankingForListings(pool);
+    const ranked = rankFindAlternatives(pool, excludeUrl, undefined, job, protectRanking);
 
     return signedJson(
       request,
@@ -175,22 +297,35 @@ export async function handleFind(request: Request, deps: FindDeps): Promise<Resp
         basis,
         input,
         query_terms: queryTerms,
-        alternatives: ranked.alternatives.map((s, i) => ({
-          url: s.url,
-          seller_description: sanitizeSellerText(s.description),
-          text_source: "seller" as const,
-          price_usd: priceUsdOf(s.priceAmount),
-          network: s.network,
-          delivered_30d: s.delivered30d,
-          paid_attempts_30d: s.paidAttempts30d,
-          result_unseen_30d: s.resultUnseen30d ?? 0,
-          delivered_rate_pct: pct1(s.delivered30d, findJudgedAttempts(s)),
-          last_paid_test_at: s.lastAttemptAt,
-          record_url: recordUrlOf(s.observatoryId),
-          rank: i + 1,
-          next: i + 1 < ranked.alternatives.length ? i + 2 : null,
-          call_with: callWithFor(s),
-        })),
+        alternatives: ranked.alternatives.map((s, i) => {
+          const judged = findJudgedAttempts(s);
+          const wilson = wilsonLower(s.delivered30d, judged);
+          const meta = protectMeta?.get(s.resourceKey.toLowerCase());
+          const base = {
+            url: s.url,
+            seller_description: sanitizeSellerText(s.description),
+            text_source: "seller" as const,
+            price_usd: priceUsdOf(s.priceAmount),
+            network: s.network,
+            delivered_30d: s.delivered30d,
+            paid_attempts_30d: s.paidAttempts30d,
+            result_unseen_30d: s.resultUnseen30d ?? 0,
+            delivered_rate_pct: pct1(s.delivered30d, judged),
+            last_paid_test_at: s.lastAttemptAt,
+            record_url: recordUrlOf(s.observatoryId),
+            rank: i + 1,
+            next: i + 1 < ranked.alternatives.length ? i + 2 : null,
+            call_with: callWithFor(s),
+          };
+          if (!discovery.options.extended) return base;
+          return {
+            ...base,
+            wilson_lower_bound: wilson,
+            protect_adjusted_lower_bound: meta?.protect_adjusted_lower_bound ?? wilson,
+            protect_supported: meta?.protect_supported ?? false,
+            ...capabilityTagsPublicFields(s),
+          };
+        }),
         rule: FIND_RULE,
         method_url: FIND_METHOD_URL,
         window_days: FIND_WINDOW_DAYS,
@@ -202,6 +337,14 @@ export async function handleFind(request: Request, deps: FindDeps): Promise<Resp
       { headers: withNoindex(successHeaders(asOf, baseHeaders)) },
     );
   } catch (error) {
+    if (error instanceof CapabilityTagsTableMissingError) {
+      return json(
+        request,
+        503,
+        { error: "temporarily_unavailable", reason: error.code, documentation: FIND_DOCS },
+        baseHeaders,
+      );
+    }
     logServerErrorSafe("find", error);
     return json(request, 503, { error: "temporarily_unavailable" }, baseHeaders);
   }

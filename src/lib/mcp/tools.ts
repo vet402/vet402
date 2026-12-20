@@ -35,6 +35,10 @@ import type { VerdictAlternativesIndex } from "@/lib/alternatives/types";
 import { logServerErrorSafe } from "@/lib/util/log-safe";
 import type { FindListing } from "@/lib/find/reads";
 import { likesOfTerms, listingsForLikes } from "@/lib/find/pool";
+import {
+  mcpFindDiscoveryBlendEnabled,
+  mcpFindDiscoveryFilterActive,
+} from "@/lib/find/find-discovery-query";
 import { jobOf } from "@/lib/find/terms";
 import {
   FIND_WINDOW_DAYS,
@@ -54,16 +58,31 @@ import { sellerAttestationApiEnabled } from "@/lib/seller-attestation/config";
 import { parseSellerAttestationOrigin } from "@/lib/seller-attestation/origin";
 import { SELLER_ATTESTATION_SIGNING_UNAVAILABLE_MESSAGE } from "@/lib/seller-attestation/unavailable";
 import type { FoundListing, HostExtras } from "./reads";
+import {
+  FIND_DISCOVERY_FILTER_REASON_CODE,
+  p14FindDiscoveryFiltersEnabled,
+} from "@/lib/find/find-discovery-query";
+import { CapabilityTagsTableMissingError } from "@/lib/find/reads";
 import { mandateVerifyEnabled } from "@/lib/mandate/config";
-import { agentTrustProfileEnabled, protectAgreedTermsEnabled } from "@/lib/protect/config";
+import {
+  agentTrustProfileEnabled,
+  protectAgreedTermsEnabled,
+  protectRankingBlendEnabled,
+  safePayPlanProtectEnabled,
+} from "@/lib/protect/config";
+import {
+  attachSafePayProtect,
+  resolveProtectPlanAmountUsd,
+  type SafePayNextAction,
+} from "@/lib/protect/safe-pay-plan-protect";
+import { trustLayerStructuredNextActionEnabled } from "@/lib/discovery/trust-layer-active";
+import { checkSellerNextFields } from "@/lib/mcp/check-seller-next";
 import { runVerifyAgreedTerms } from "@/lib/mcp/verify-agreed-terms";
 import { parentOrderRefEnabled } from "@/lib/parent-order-ref/config";
 import { runCheckPaymentProof } from "@/lib/payment-proof/handle";
 import type { AfterPayDeps, AfterPayResult } from "@/lib/after-pay/check";
 import { AfterPayInputFailure, parseAfterPayMcpArgs, runAfterPay } from "@/lib/after-pay/handle";
 import { productionAfterPayDeps } from "@/lib/after-pay/deps";
-import { attachSafePayProtect } from "@/lib/protect/safe-pay-plan-protect";
-import { safePayPlanProtectEnabled } from "@/lib/protect/config";
 import { checkConcordiumAgent, isConcordiumAgent } from "./concordium";
 import { checkNearAiAttestation } from "./nearai";
 import {
@@ -84,6 +103,7 @@ import {
   checkAfterPaymentOutput,
   checkSellerInput,
   checkSellerOutput,
+  checkSellerOutputTrustFunnel,
   findSellersInput,
   findSellersOutput,
   safePayPlanInput,
@@ -92,6 +112,7 @@ import {
   getPriceReferenceInput,
   getPriceReferenceOutput,
   safePayPlanOutputLegacy,
+  safePayPlanOutputTrustFunnel,
   safePayPlanOutputProtect,
   requestPaymentApprovalInput,
   requestPaymentApprovalOutput,
@@ -125,6 +146,24 @@ import {
   TOOL_TEXT,
 } from "./text";
 import { verdictNextStep } from "@/lib/decision/verdict-next-step";
+import { validateCapabilityTagsInput } from "@/lib/discovery/capability-tags";
+import { capabilityTagsPublicFields, listingMatchesCapabilityTags } from "@/lib/discovery/infer-capability-tags";
+import { funnelOnlySafePayPlanBody } from "@/lib/mcp/safe-pay-plan-next";
+import { buildFindProtectRankMeta, protectFindRankingFromMeta } from "@/lib/protect/find-ranking-meta";
+import { hostOfListingUrl, isProtectSupportedHost, loadProtectRegistryForSellers } from "@/lib/protect/seller-origins";
+import {
+  loadSellerProtectRegistration,
+  listingProtectRegistrationStatus,
+  listingRegistrationMaterialForCheck,
+  protectSupportedFromListingRegistration,
+  type ListingRegistrationMaterial,
+  resolveFindListingRegistration,
+  ProtectRegistryUnavailableError,
+  type SellerProtectRegistration,
+  type SellerProtectRegistrationStatus,
+} from "@/lib/protect/seller-registration";
+import { amountUsdFromVerifiedAmount, nextActionV1FromProtectNext, nextAfterFind } from "@/lib/discovery/next-action";
+import { protectUnavailableBody } from "@/lib/protect/protect-unavailable";
 import { lostSalesMcpPayload, type SellerLostSalesRead } from "@/lib/sellers/lost-sales";
 import { getDb } from "@/lib/db/client";
 import {
@@ -225,8 +264,15 @@ export type McpDeps = {
   hostExtras: (host: string) => Promise<HostExtras>;
   /** 直近30日・全網の受けそこね。省略時は lost_sales_30d を null にする（読んで 0 件、とは書かない）。 */
   lostSales?: (host: string) => Promise<SellerLostSalesRead>;
-  findAlternatives: (like: string, poolLimit: number) => Promise<{ fetchedAt: string; listings: FindListing[] }>;
-  findUntested: (like: string) => Promise<FoundListing[]>;
+  findAlternatives: (
+    like: string,
+    poolLimit: number,
+    ctx?: import("@/lib/find/reads").FindAlternativesReadContext,
+  ) => Promise<{ fetchedAt: string; listings: FindListing[] }>;
+  findUntested: (
+    like: string,
+    ctx?: import("@/lib/find/reads").FindAlternativesReadContext,
+  ) => Promise<FoundListing[]>;
   /** Cached ALLOW pool for verdict alternatives (F19). Omit in tests that do not need it. */
   verdictAlternativesIndex?: () => Promise<VerdictAlternativesIndex | null>;
   /** Shows a row only after the full decision confirmed ALLOW for it (F19). Omit in tests to skip the gate. */
@@ -245,7 +291,38 @@ export type McpDeps = {
   /** 同じ resource_id の他の出品（same_resource_listings）。省略時は lookup の alternateEndpointRowsForResourceId。 */
   sameResourceListings?: (resourceIdHex: string, primaryObservatoryId: string) => Promise<{ ref: EndpointRef; network: string | null }[]>;
   now?: () => Date;
+  /** Protect-registered seller hosts (tests inject; production loads from protect_outcomes). */
+  protectRegisteredHosts?: () => Promise<ReadonlySet<string>>;
+  /** Tests inject a throwing registry loader. Production uses loadProtectRegistryForSellers. */
+  loadProtectRegistryForSellers?: typeof loadProtectRegistryForSellers;
 };
+
+function protectRegistryLoader(
+  deps: Pick<McpDeps, "loadProtectRegistryForSellers">,
+): () => Promise<import("@/lib/protect/registry-snapshot").RegistryLoadResult> {
+  return () => (deps.loadProtectRegistryForSellers ?? loadProtectRegistryForSellers)();
+}
+
+async function protectSupportedForListing(
+  deps: Pick<McpDeps, "protectRegisteredHosts" | "loadProtectRegistryForSellers">,
+  listingUrl: string,
+  payTo: string | null | undefined,
+  sellerRegistration?: SellerProtectRegistration,
+): Promise<boolean> {
+  if (deps.protectRegisteredHosts) {
+    const hosts = await deps.protectRegisteredHosts();
+    return isProtectSupportedHost(hostOfListingUrl(listingUrl), hosts);
+  }
+  const loaded =
+    sellerRegistration ?? (await loadSellerProtectRegistration(protectRegistryLoader(deps)));
+  const status = listingProtectRegistrationStatus(loaded, {
+    inputUrl: listingUrl,
+    canonicalUrl: listingUrl,
+    verifiedTermsPayTo: null,
+    endpointPayTo: payTo,
+  });
+  return protectSupportedFromListingRegistration(status);
+}
 
 /**
  * 出品の id で引いた判定（記録ページ・GET /api/v1/check?endpoint=）で、その id が無いか、問いの URL・method の出品でないとき。
@@ -522,11 +599,15 @@ async function sameResourceListingsForCheck(
   });
 }
 
-export async function checkSeller(
+export type CheckSellerBundle = { seller: CheckSellerOutput; catalogPayTo: string | null };
+
+export async function checkSellerBundle(
   deps: CheckSellerDeps,
   input: { url: string; method?: string; observatoryId?: string; network?: string },
   timing?: CheckSellerCacheTiming,
-): Promise<CheckSellerOutput> {
+): Promise<CheckSellerBundle> {
+  let catalogPayTo: string | null = null;
+  const pack = (seller: CheckSellerOutput): CheckSellerBundle => ({ seller, catalogPayTo });
   const now = (deps.now ?? (() => new Date()))();
   const method = input.method ? input.method.toUpperCase() : undefined;
   const resolveOpts = {
@@ -587,15 +668,16 @@ export async function checkSeller(
         resource_id: anchor.resource_id,
         observatory_id: "00000000-0000-0000-0000-000000000000",
       });
-      return withWatchHint({
-        ...fitBudget<CheckSellerOutput>(
-          {
-            evidence_age: null,
-            canonical_url: anchor.canonical_url,
-            method: anchor.method,
-            not_in_catalog: false,
-            recommendation: null,
-            network_unmatched: true,
+      return pack(
+        withWatchHint({
+          ...fitBudget<CheckSellerOutput>(
+            {
+              evidence_age: null,
+              canonical_url: anchor.canonical_url,
+              method: anchor.method,
+              not_in_catalog: false,
+              recommendation: null,
+              network_unmatched: true,
             reason_codes: [],
             reasons: [],
             delivery: null,
@@ -616,14 +698,21 @@ export async function checkSeller(
             diagnose_url: null,
             as_of: now.toISOString(),
             truncated: false,
-            next_action: null,
+            ...checkSellerNextFields({
+              recommendation: null,
+              notInCatalog: false,
+              url: anchor.canonical_url,
+              protectSupported: false,
+              legacyNext: null,
+            }),
             rules_version: publicRulesVersion(now),
             alternatives: [],
             inputShapeHash: null,
-          },
+          } as unknown as CheckSellerOutput,
           ["same_resource_listings"],
         ),
-      });
+        }),
+      );
     }
   }
   const decideReq = {
@@ -654,6 +743,7 @@ export async function checkSeller(
     decision = await deps.decide(decideReq);
     const l1 = await l1Settled;
     if (decision) {
+      catalogPayTo = decision.catalog_pay_to ?? null;
       if (!l1.ok) throw l1.error;
       purchases = l1.rows;
       if (timing) {
@@ -673,13 +763,14 @@ export async function checkSeller(
     const same = (endpoints ?? []).filter((e) => host !== null && hostnameOf(e.canonical_url) === host).slice(0, 5);
     // 判定が無いときは掲載の主網だけ（以前どおり。鍵つきは not_in_catalog を数えない）。
     emitUsageNetwork(deps, listingNetwork);
-    return withWatchHint({
-      ...fitBudget<CheckSellerOutput>(
-        {
-          evidence_age: null,
-          canonical_url: null,
-          method: method ?? null,
-          not_in_catalog: true,
+    return pack(
+      withWatchHint({
+        ...fitBudget<CheckSellerOutput>(
+          {
+            evidence_age: null,
+            canonical_url: null,
+            method: method ?? null,
+            not_in_catalog: true,
           recommendation: null,
           reason_codes: [],
           reasons: [],
@@ -706,18 +797,73 @@ export async function checkSeller(
           diagnose_url: diagnoseUrlFor(input.url),
           as_of: now.toISOString(),
           truncated: false,
-          next_action: null,
+          ...checkSellerNextFields({
+            recommendation: null,
+            notInCatalog: true,
+            url: input.url,
+            protectSupported: false,
+            legacyNext: null,
+          }),
           rules_version: publicRulesVersion(now),
           alternatives: [],
           inputShapeHash: null,
-        },
+        } as unknown as CheckSellerOutput,
         ["same_host_listings"],
       ),
-    });
+      }),
+    );
   }
+  const sellerRegistration = trustLayerStructuredNextActionEnabled()
+    ? (deps.sellerProtectRegistrationForRequest ??
+      (await loadSellerProtectRegistration(protectRegistryLoader(deps as McpDeps))))
+    : null;
+  const listingRegistrationMaterial: ListingRegistrationMaterial | null = sellerRegistration
+    ? listingRegistrationMaterialForCheck({
+        inputUrl: input.url,
+        canonicalUrl: resource.canonical_url,
+        verifiedTermsPayTo: decision.verified_terms?.pay_to,
+        catalogPayTo,
+      })
+    : null;
+  const listingRegistrationStatus =
+    sellerRegistration && listingRegistrationMaterial
+      ? listingProtectRegistrationStatus(sellerRegistration, listingRegistrationMaterial)
+      : null;
+  const protectSupportedSeller = listingRegistrationStatus
+    ? protectSupportedFromListingRegistration(listingRegistrationStatus)
+    : false;
   const facts = decision.facts as SellerFacts;
   const vt = decision.verified_terms;
-  const out: Omit<CheckSellerOutput, "watch"> = {
+  let funnelProtectAmountUsd: number | null | undefined = undefined;
+  if (trustLayerStructuredNextActionEnabled()) {
+    try {
+      const resolveAmount = deps.resolveProtectPlanAmountUsd ?? resolveProtectPlanAmountUsd;
+      funnelProtectAmountUsd = await resolveAmount(
+        resource.canonical_url,
+        resource.method ?? undefined,
+        {
+          suggested_max_usd: amountUsdFromVerifiedAmount(vt?.amount),
+          pay_to: vt?.pay_to ?? null,
+          network: vt?.network ?? null,
+        },
+        null,
+      );
+      if (funnelProtectAmountUsd === null) {
+        // Same as throw: fall back to verified_terms.amount.
+        funnelProtectAmountUsd = undefined;
+      }
+    } catch (error) {
+      logServerErrorSafe("check_seller_protect_amount", error);
+      // Leave undefined so checkSellerNextFields falls back to verified_terms.amount.
+      funnelProtectAmountUsd = undefined;
+    }
+  }
+  const checkNextFields = (fields: Parameters<typeof checkSellerNextFields>[0]) =>
+    checkSellerNextFields({
+      ...fields,
+      amountUsd: funnelProtectAmountUsd,
+    });
+  const out = {
     evidence_age: decision.evidence_age ?? null,
     canonical_url: resource.canonical_url,
     method: resource.method,
@@ -790,7 +936,16 @@ export async function checkSeller(
     // 判定は 5 分キャッシュされる。キャッシュから返した文書に「今」を付けない（判定を作った時刻）。
     as_of: decision.scoredAt,
     truncated: false,
-    next_action: verdictNextStep(decision.recommendation, decision.reason_codes),
+    ...(listingRegistrationStatus ? { protect_registration: listingRegistrationStatus } : {}),
+    ...checkNextFields({
+      recommendation: decision.recommendation,
+      notInCatalog: false,
+      url: resource.canonical_url,
+      protectSupported: protectSupportedSeller,
+      listingRegistrationStatus,
+      legacyNext: verdictNextStep(decision.recommendation, decision.reason_codes),
+      verifiedAmount: vt?.amount ?? null,
+    }),
     rules_version: decision.rules_version,
     alternatives: await alternativesForCheck(deps, {
       recommendation: decision.recommendation,
@@ -799,7 +954,7 @@ export async function checkSeller(
       declarationHash: facts?.l2?.declaration_hash ?? null,
     }),
     inputShapeHash: decision.inputShapeHash ?? null,
-  };
+  } as unknown as CheckSellerOutput;
   fitBudget(out, ["reasons"]);
   if (Buffer.byteLength(JSON.stringify(out), "utf8") > MAX_STRUCTURED_BYTES) {
     fitBudget(out, ["l1_purchases", "reason_codes"]);
@@ -816,9 +971,28 @@ export async function checkSeller(
   });
   out.recommendation = adjusted.recommendation;
   out.reason_codes = adjusted.reason_codes;
-  out.next_action = verdictNextStep(adjusted.recommendation, adjusted.reason_codes);
-  const withProtect = { ...out, protect_evidence: adjusted.protect_evidence };
-  return withWatchHint(withProtect);
+  Object.assign(
+    out,
+    checkNextFields({
+      recommendation: adjusted.recommendation,
+      notInCatalog: false,
+      url: resource.canonical_url,
+      protectSupported: protectSupportedSeller,
+      listingRegistrationStatus,
+      legacyNext: verdictNextStep(adjusted.recommendation, adjusted.reason_codes),
+      verifiedAmount: vt?.amount ?? null,
+    }),
+  );
+  const withProtect = { ...out, protect_evidence: adjusted.protect_evidence } as unknown as CheckSellerOutput;
+  return pack(withWatchHint(withProtect));
+}
+
+export async function checkSeller(
+  deps: CheckSellerDeps,
+  input: { url: string; method?: string; observatoryId?: string; network?: string },
+  timing?: CheckSellerCacheTiming,
+): Promise<CheckSellerOutput> {
+  return (await checkSellerBundle(deps, input, timing)).seller;
 }
 
 // ------------------------------------------------------------
@@ -896,11 +1070,24 @@ export function safePayPlanOf(url: string, seller: CheckSellerOutput): SafePayPl
 export async function buildSafePayPlan(
   url: string,
   seller: CheckSellerOutput,
-  opts?: { amount_usd?: number | null },
+  opts?: {
+    amount_usd?: number | null;
+    sellerRegistration?: SellerProtectRegistration;
+    listingRegistrationStatus?: SellerProtectRegistrationStatus;
+    registrationMaterial?: ListingRegistrationMaterial;
+    catalogPayTo?: string | null;
+  },
 ): Promise<SafePayPlanOutput> {
   const base = safePayPlanOf(url, seller);
   if (!safePayPlanProtectEnabled()) return base;
-  return attachSafePayProtect(url, base, seller, { amount_usd: opts?.amount_usd });
+  const sellerRegistration = opts?.sellerRegistration ?? (await loadSellerProtectRegistration());
+  return attachSafePayProtect(url, base, seller, {
+    amount_usd: opts?.amount_usd,
+    sellerRegistration,
+    listingRegistrationStatus: opts?.listingRegistrationStatus,
+    registrationMaterial: opts?.registrationMaterial,
+    catalogPayTo: opts?.catalogPayTo,
+  });
 }
 
 function validateSafePayPlanAmountUsd(raw: unknown): "ok" | "invalid_amount_usd" {
@@ -1142,20 +1329,52 @@ function shrinkLostSaleListings(out: CheckEndpointOutput): void {
 
 export async function findSellers(
   deps: McpDeps,
-  input: { query?: string; limit?: number; include_seller_text?: boolean },
-): Promise<FindSellersOutput | "invalid_query"> {
+  input: {
+    query?: string;
+    limit?: number;
+    include_seller_text?: boolean;
+    protect_supported?: boolean;
+    capability_tags?: string[];
+  },
+): Promise<
+  FindSellersOutput | "invalid_query" | "invalid_capability_tag" | typeof FIND_DISCOVERY_FILTER_REASON_CODE
+> {
+  const discoveryOn = p14FindDiscoveryFiltersEnabled();
+  if (!discoveryOn) {
+    if (input.protect_supported === true) return FIND_DISCOVERY_FILTER_REASON_CODE;
+    const raw = input.capability_tags;
+    if (raw && raw.some((t) => typeof t === "string" && t.trim().length > 0)) {
+      return FIND_DISCOVERY_FILTER_REASON_CODE;
+    }
+  }
+  const tagCheck = validateCapabilityTagsInput(input.capability_tags);
+  if (!tagCheck.ok) return "invalid_capability_tag";
+  const blendOn = mcpFindDiscoveryBlendEnabled();
+  const filterActive = mcpFindDiscoveryFilterActive({
+    protect_supported: input.protect_supported,
+    capability_tags: tagCheck.tags,
+  });
+
   const query = (input.query ?? "").trim();
+  const emptyBase = (asOf: string, q: string): FindSellersOutput => ({
+    query: q,
+    sellers: [],
+    untested: [],
+    method_url: METHOD_URL,
+    rate_formula: FIND_RATE_FORMULA,
+    rules_version: publicRulesVersion(new Date(asOf)),
+    as_of: asOf,
+    truncated: false,
+    ...(trustLayerStructuredNextActionEnabled()
+      ? { next_action: nextAfterFind({ hasSellers: false, query: q }) }
+      : {}),
+  });
+
   if (input.query === undefined) {
+    const asOf = (deps.now?.() ?? new Date()).toISOString();
     return {
-      query: "",
-      sellers: [],
-      untested: [],
+      ...emptyBase(asOf, ""),
       note: TOOL_EMPTY_HINT.find_x402_sellers,
-      method_url: METHOD_URL,
-      rate_formula: FIND_RATE_FORMULA,
-      rules_version: publicRulesVersion(deps.now?.() ?? new Date()),
-      as_of: (deps.now?.() ?? new Date()).toISOString(),
-      truncated: false,
     };
   }
   if (!query) return "invalid_query";
@@ -1163,54 +1382,97 @@ export async function findSellers(
   const terms = job.terms;
   if (terms.length === 0) {
     const asOf = (deps.now?.() ?? new Date()).toISOString();
-    return {
-      query,
-      sellers: [],
-      untested: [],
-      method_url: METHOD_URL,
-      rate_formula: FIND_RATE_FORMULA,
-      rules_version: publicRulesVersion(new Date(asOf)),
-      as_of: asOf,
-      truncated: false,
-    };
+    return emptyBase(asOf, query);
   }
   const likes = likesOfTerms(terms);
   if (likes.length === 0) return "invalid_query";
   const limit = Math.min(Math.max(input.limit ?? 5, 1), 10);
-  // 省略時は true。false のときだけ売り手の文を出さない。
   const includeSellerText = input.include_seller_text !== false;
+  const readCtx = blendOn
+    ? ({
+        requireCapabilityTagsTable: filterActive && tagCheck.tags.length > 0,
+        includeCapabilityTags: true,
+        discoveryFilterActive: filterActive,
+      } as const)
+    : undefined;
+  const sellerRegistration = blendOn
+    ? await loadSellerProtectRegistration(protectRegistryLoader(deps))
+    : null;
+  const registry = sellerRegistration?.registry ?? null;
+  if (input.protect_supported === true && registry?.ok === false) {
+    throw new ProtectRegistryUnavailableError();
+  }
   const [pool, untestedLists] = await Promise.all([
-    listingsForLikes(likes, (like, poolLimit) => deps.findAlternatives(like, poolLimit)),
-    Promise.all(likes.map((like) => deps.findUntested(like))),
+    listingsForLikes(likes, deps.findAlternatives, readCtx),
+    Promise.all(likes.map((like) => deps.findUntested(like, readCtx))),
   ]);
+
+  let listings = pool.listings;
+  if (filterActive && tagCheck.tags.length > 0) {
+    listings = listings.filter((s) => listingMatchesCapabilityTags(s, tagCheck.tags));
+  }
+  if (input.protect_supported === true && registry) {
+    listings = listings.filter(
+      (s) => protectSupportedFromListingRegistration(resolveFindListingRegistration(registry, s)) === true,
+    );
+  }
+
+  const { protectFindRankingForListings } = await import("@/lib/protect/request-evidence");
+  const protectMeta = blendOn && registry ? await buildFindProtectRankMeta(getDb(), listings, registry) : null;
+  const protectRanking = !blendOn
+    ? null
+    : protectMeta
+      ? protectFindRankingFromMeta(protectMeta)
+      : await protectFindRankingForListings(listings);
+  const ranked = rankFindAlternatives(listings, null, limit, job, protectRanking);
+
   const seenUrl = new Set<string>();
-  const untested = untestedLists.flat().filter((row) => {
+  let untestedPool = untestedLists.flat().filter((row) => {
     if (seenUrl.has(row.url)) return false;
     seenUrl.add(row.url);
     return true;
   });
-  const { protectFindRankingForListings } = await import("@/lib/protect/request-evidence");
-  const protectRanking = await protectFindRankingForListings(pool.listings);
-  const ranked = rankFindAlternatives(pool.listings, null, limit, job, protectRanking);
-  const mapSeller = (s: FindListing) => ({
-    url: s.url,
-    ...sellerDescriptionFields(s.description, includeSellerText),
-    text_source: "seller" as const,
-    price_usd: priceUsdOf(s.priceAmount),
-    network: s.network,
-    delivered_30d: s.delivered30d,
-    paid_attempts_30d: s.paidAttempts30d,
-    result_unseen_30d: s.resultUnseen30d ?? 0,
-    // 分母は署名した試行 − 結果未確認（202・HTTP なし・FIND_RATE_FORMULA v1.1-wilson95）。
-    delivered_rate_pct: pct1(s.delivered30d, findJudgedAttempts(s)),
-    wilson_lower_bound: wilsonLower(s.delivered30d, findJudgedAttempts(s)),
-    last_attempt_at: s.lastAttemptAt,
-    record_url: recordUrlOf(s.observatoryId),
-  });
+  if (filterActive && tagCheck.tags.length > 0) {
+    untestedPool = untestedPool.filter((s) => listingMatchesCapabilityTags(s, tagCheck.tags));
+  }
+  if (input.protect_supported === true && registry) {
+    untestedPool = untestedPool.filter(
+      (s) => protectSupportedFromListingRegistration(resolveFindListingRegistration(registry, s)) === true,
+    );
+  }
+  const untested = untestedPool;
+
+  const mapSeller = (s: FindListing) => {
+    const wilson = wilsonLower(s.delivered30d, findJudgedAttempts(s));
+    const base = {
+      url: s.url,
+      ...sellerDescriptionFields(s.description, includeSellerText),
+      text_source: "seller" as const,
+      price_usd: priceUsdOf(s.priceAmount),
+      network: s.network,
+      delivered_30d: s.delivered30d,
+      paid_attempts_30d: s.paidAttempts30d,
+      result_unseen_30d: s.resultUnseen30d ?? 0,
+      delivered_rate_pct: pct1(s.delivered30d, findJudgedAttempts(s)),
+      wilson_lower_bound: wilson,
+      last_attempt_at: s.lastAttemptAt,
+      record_url: recordUrlOf(s.observatoryId),
+    };
+    if (!blendOn) return base;
+    const meta = protectMeta!.get(s.resourceKey.toLowerCase());
+    return {
+      ...base,
+      protect_adjusted_lower_bound: meta?.protect_adjusted_lower_bound ?? wilson,
+      protect_supported: meta?.protect_supported ?? false,
+      ...capabilityTagsPublicFields(s),
+    };
+  };
+
+  const sellers = ranked.alternatives.map(mapSeller);
   return fitBudget<FindSellersOutput>(
     {
       query,
-      sellers: ranked.alternatives.map(mapSeller),
+      sellers,
       untested: untested.map((s) => ({
         url: s.url,
         ...sellerDescriptionFields(s.description, includeSellerText),
@@ -1224,6 +1486,15 @@ export async function findSellers(
       rules_version: publicRulesVersion(new Date(pool.fetchedAt)),
       as_of: pool.fetchedAt,
       truncated: false,
+      ...(trustLayerStructuredNextActionEnabled()
+        ? {
+            next_action: nextAfterFind({
+              hasSellers: sellers.length > 0,
+              query,
+              topSellerUrl: sellers[0]?.url ?? null,
+            }),
+          }
+        : {}),
     },
     ["untested", "sellers"],
   );
@@ -1288,6 +1559,26 @@ async function guarded(state: McpRequestState, tool: string, run: () => Promise<
   try {
     return await run();
   } catch (error) {
+    if (error instanceof CapabilityTagsTableMissingError) {
+      state.unavailable = true;
+      return {
+        isError: true,
+        content: [
+          {
+            type: "text",
+            text: JSON.stringify({ error: "temporarily_unavailable", reason: error.code }),
+          },
+        ],
+      };
+    }
+    if (error instanceof ProtectRegistryUnavailableError) {
+      state.unavailable = true;
+      const body = protectUnavailableBody("bridge_unavailable");
+      return {
+        isError: true,
+        content: [{ type: "text", text: JSON.stringify(body) }],
+      };
+    }
     // 入力の URL や DB の例外の本文（params）を生で出さない。log-safe が伏せる。
     logServerErrorSafe(`mcp.${tool}`, error);
     state.unavailable = true;
@@ -1308,8 +1599,13 @@ export function registerVet402Tools(server: McpServer, deps: McpDeps, state: Mcp
       },
       async (args) =>
         guarded(state, TOOL_NAMES.findSellers, async () => {
-          const out = await findSellers(deps, args);
-          return out === "invalid_query" ? fail("invalid_query") : ok(out);
+          const tags = validateCapabilityTagsInput(args.capability_tags);
+          if (!tags.ok) return fail("invalid_capability_tag");
+          const out = await findSellers(deps, { ...args, capability_tags: tags.tags });
+          if (out === "invalid_capability_tag") return fail("invalid_capability_tag");
+          if (out === FIND_DISCOVERY_FILTER_REASON_CODE) return fail(FIND_DISCOVERY_FILTER_REASON_CODE);
+          if (out === "invalid_query") return fail("invalid_query");
+          return ok(out);
         }),
     );
   }
@@ -1319,7 +1615,7 @@ export function registerVet402Tools(server: McpServer, deps: McpDeps, state: Mcp
       title: TOOL_TEXT.check_x402_seller.title,
       description: TOOL_TEXT.check_x402_seller.description,
       inputSchema: checkSellerInput,
-      outputSchema: checkSellerOutput,
+      outputSchema: trustLayerStructuredNextActionEnabled() ? checkSellerOutputTrustFunnel : checkSellerOutput,
       annotations: { title: TOOL_TEXT.check_x402_seller.title, ...ANNOTATIONS },
     },
     async (args) =>
@@ -1609,24 +1905,60 @@ export function registerVet402Tools(server: McpServer, deps: McpDeps, state: Mcp
         ? TOOL_TEXT.safe_pay_plan.descriptionProtect
         : TOOL_TEXT.safe_pay_plan.description,
       inputSchema: safePayPlanProtectEnabled() ? safePayPlanInput : safePayPlanInputLegacy,
-      outputSchema: safePayPlanProtectEnabled()
-        ? safePayPlanOutputProtect({ includeTrustProfile: agentTrustProfileToolListed() })
-        : safePayPlanOutputLegacy,
+      outputSchema: trustLayerStructuredNextActionEnabled()
+        ? safePayPlanOutputTrustFunnel
+        : safePayPlanProtectEnabled()
+          ? safePayPlanOutputProtect({ includeTrustProfile: agentTrustProfileToolListed() })
+          : safePayPlanOutputLegacy,
       annotations: { title: TOOL_TEXT.safe_pay_plan.title, ...ANNOTATIONS },
     },
     async (args) =>
       guarded(state, TOOL_NAMES.safePayPlan, async () => {
         if (!args.url?.trim()) return fail("missing_x402_url");
         if (!isHttpsAbsoluteUrl(args.url)) return fail("invalid_url");
-        const seller = await checkSeller(deps, { url: args.url, method: args.method });
-        if (!safePayPlanProtectEnabled()) return ok(safePayPlanOf(args.url, seller));
+        const sellerRegistration = safePayPlanProtectEnabled()
+          ? await loadSellerProtectRegistration(protectRegistryLoader(deps))
+          : undefined;
+        const planDeps: CheckSellerDeps =
+          sellerRegistration !== undefined
+            ? { ...deps, sellerProtectRegistrationForRequest: sellerRegistration }
+            : deps;
+        const { seller, catalogPayTo } = await checkSellerBundle(planDeps, {
+          url: args.url,
+          method: args.method,
+        });
+        if (!safePayPlanProtectEnabled()) {
+          return ok(safePayPlanOf(args.url, seller));
+        }
         const amountCheck = validateSafePayPlanAmountUsd((args as { amount_usd?: unknown }).amount_usd);
         if (amountCheck !== "ok") return fail(amountCheck);
-        return ok(
-          await buildSafePayPlan(args.url, seller, {
-            amount_usd: (args as { amount_usd?: number | null }).amount_usd,
-          }),
+        const registrationMaterial = listingRegistrationMaterialForCheck({
+          inputUrl: args.url,
+          canonicalUrl: seller.canonical_url,
+          verifiedTermsPayTo: seller.verified_terms?.pay_to,
+          catalogPayTo,
+        });
+        const listingRegistrationStatus =
+          sellerRegistration !== undefined
+            ? listingProtectRegistrationStatus(sellerRegistration, registrationMaterial)
+            : undefined;
+        const built = await buildSafePayPlan(args.url, seller, {
+          amount_usd: (args as { amount_usd?: number | null }).amount_usd,
+          sellerRegistration,
+          listingRegistrationStatus,
+          registrationMaterial,
+          catalogPayTo,
+        });
+        if (!trustLayerStructuredNextActionEnabled()) return ok(built);
+        if (!("next_action" in built) || !("protect" in built)) {
+          return ok(built);
+        }
+        const planUrl = seller.canonical_url ?? args.url;
+        const next_action = nextActionV1FromProtectNext(
+          (built as { next_action: SafePayNextAction }).next_action,
+          planUrl,
         );
+        return ok(funnelOnlySafePayPlanBody(built, { next_action }));
       }),
   );
   server.registerTool(

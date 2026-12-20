@@ -30,11 +30,12 @@ export async function GET(request: NextRequest) {
     );
   }
   const res = await handleFind(request, {
-    findAlternatives: (like, limit) =>
+    findAlternatives: (like, limit, ctx) =>
       readFindAlternatives(db, like, {
         limit,
         minDeliveredPct: FIND_MIN_DELIVERED_PCT,
         windowDays: FIND_WINDOW_DAYS,
+        ...ctx,
       }),
   });
   // 鍵なしの 200 だけ rest:find。client は recordClientUsage（応答の後・失敗は捨てる）。429/400/503 は数えない。
