@@ -23,6 +23,7 @@ import {
   paymentIdentifierIdPatternOnChallenge,
   paymentIdentifierRequiredOnChallenge,
   paymentShapeFromSentHeader,
+  paymentShapeMetaForEvmSignedHeader,
 } from "@/lib/observatory/payment-signature-shape";
 import {
   alignAuthorizationToAcceptAmount,
@@ -31,7 +32,12 @@ import {
   encodePaymentHeader,
   type ChallengeAccept,
 } from "@/lib/observatory/x402-payer";
-import { classifyRow, type SellerRowFacts } from "@/lib/sellers/fix-modes";
+import {
+  classifyRow,
+  fixMode,
+  modeKeyBeforeSellerEnvelopeOutlet,
+  type SellerRowFacts,
+} from "@/lib/sellers/fix-modes";
 import { heldReasonOf } from "@/lib/observatory/delivery";
 import { paidAnswerNamesInputError } from "@/lib/sellers/seller-fixable-input";
 import {
@@ -960,11 +966,11 @@ test("l1-runner: EVM PAYMENT-SIGNATURE aligns resource url only when it differs"
   assert.ok(commitAt > 0);
   const idx = src.indexOf("const builtAuthorization = buildAuthorization({", commitAt);
   assert.ok(idx > commitAt);
-  const evmBlock = src.slice(idx, idx + 2800);
+  const evmBlock = src.slice(idx, idx + 3600);
   assert.match(evmBlock, /evmV2PaymentSignatureResource/);
   assert.doesNotMatch(evmBlock, /resource:\s*evmSeller402Resource/);
   assert.match(evmBlock, /paymentIdentifierFromChallenge/);
-  assert.match(evmBlock, /paymentShapeFromSentHeader\(\{[\s\S]*resourceUrl: candidate\.resourceUrl/);
+  assert.match(evmBlock, /paymentShapeMetaForEvmSignedHeader\(/);
 });
 
 function l1RunnerSource(): string {
@@ -1263,15 +1269,18 @@ test("再現: 空 URL と Resource mismatch 本文は seller にならない", (
   assert.equal(classified.bucket, "unsorted");
 });
 
-test("l1-runner: paymentShape は paymentResourceShapeFlags と sellerResourceForPaymentShape を使う", () => {
+test("l1-runner: EVM v1/v2 と Arc Gateway 署名後に paymentShapeMetaForEvmSignedHeader を書く", () => {
   const src = l1RunnerSource();
   const commitAt = fundsCommitIndex(src);
   const idx = src.indexOf("const builtAuthorization = buildAuthorization({", commitAt);
   assert.ok(idx > commitAt);
-  const evmBlock = src.slice(idx, idx + 3200);
-  assert.match(evmBlock, /paymentResourceShapeFlags\(/);
-  assert.match(evmBlock, /sellerResource: evmSeller402ResourceForShape/);
-  assert.doesNotMatch(evmBlock, /paymentResourceDeclared:\s*declaredPaymentResourceUrl/);
+  const evmBlock = src.slice(idx, idx + 2800);
+  assert.doesNotMatch(evmBlock, /if \(challenge\.x402Version === 2\) \{[\s\S]*paymentShapeFromSentHeader/);
+  const gatewayIdx = src.indexOf("} else if (isArcGateway)");
+  assert.ok(gatewayIdx > 0);
+  const sharedShape = src.slice(gatewayIdx, gatewayIdx + 5200);
+  assert.match(sharedShape, /paymentShapeMetaForEvmSignedHeader\(/);
+  assert.match(sharedShape, /evmPaymentPath \|\| isArcGateway/);
 });
 
 const UNREADABLE_402_RESOURCE_FLAGS = {
@@ -1721,7 +1730,7 @@ test("高1 r19: deposited settled 422 aligned flags stay seller_fixable_input", 
   assert.equal(c.bucket, "seller");
 });
 
-const PROPERTY_HTTP = [400, 401, 402, 403, 404, 409, 410, 422, 429];
+const PROPERTY_HTTP = [200, 400, 401, 402, 403, 404, 409, 410, 422, 429, 500, 503];
 const PROPERTY_BODIES = [
   "",
   '{"error":"resource_mismatch","message":"x"}',
@@ -1796,7 +1805,7 @@ function originMainModeKey(r: SellerRowFacts): string {
   return "other";
 }
 
-test("プロパティ: 旗×本文×HTTP で mismatch は seller にならず aligned は従来 modeKey", () => {
+test("出口の関所プロパティ: 旗×本文×HTTP×入金で mismatch は seller にならず aligned は出口前 modeKey", () => {
   let cases = 0;
   for (let seed = 0; seed < 64; seed++) {
     const paymentShape = paymentShapeFromSeed(seed);
@@ -1805,6 +1814,13 @@ test("プロパティ: 旗×本文×HTTP で mismatch は seller にならず al
     for (const httpStatusPaid of PROPERTY_HTTP) {
       for (const deposit of PROPERTY_DEPOSIT) {
         const row = proven(meta, { httpStatusPaid, status: deposit.status, txHash: deposit.txHash });
+        const held = heldReasonOf({
+          status: row.status,
+          httpStatusPaid: row.httpStatusPaid,
+          txHash: row.txHash === "" ? null : row.txHash,
+          attemptedAt: row.attemptedAt,
+          network: row.network,
+        });
         const c = classifyRow(row);
         cases++;
         if (mismatch) {
@@ -1813,13 +1829,18 @@ test("プロパティ: 旗×本文×HTTP で mismatch は seller にならず al
             "seller",
             `seed=${seed} http=${httpStatusPaid} status=${deposit.status} body=${meta.bodyHead}`,
           );
+          assert.notEqual(
+            fixMode(c.mode?.key ?? "other").side,
+            "seller",
+            `seed=${seed} http=${httpStatusPaid}`,
+          );
           if (deposit.status === "settled" && (httpStatusPaid === 400 || httpStatusPaid === 422)) {
             assert.notEqual(c.mode?.key, "seller_fixable_input", `seed=${seed} http=${httpStatusPaid}`);
           }
         } else {
           assert.equal(
             c.mode?.key,
-            originMainModeKey(row),
+            modeKeyBeforeSellerEnvelopeOutlet(row, held),
             `seed=${seed} http=${httpStatusPaid} status=${deposit.status} body=${meta.bodyHead}`,
           );
         }
@@ -1848,20 +1869,141 @@ test("差分: 食い違い偽の行は origin/main の modeKey と一致する",
           const row = proven(meta, { httpStatusPaid, status: deposit.status, txHash: deposit.txHash });
           const c = classifyRow(row);
           compared++;
+          const held = heldReasonOf({
+            status: row.status,
+            httpStatusPaid: row.httpStatusPaid,
+            txHash: row.txHash === "" ? null : row.txHash,
+            attemptedAt: row.attemptedAt,
+            network: row.network,
+          });
           assert.equal(
             c.mode?.key,
-            originMainModeKey(row),
+            modeKeyBeforeSellerEnvelopeOutlet(row, held),
             `http=${httpStatusPaid} status=${deposit.status} body=${bodyHead} aligned=${String(paymentShape?.paymentResourceUrlAligned)}`,
           );
         }
         const unpaid402 = unpaid402SellerRow(meta);
         if (!paymentVet402EnvelopeMismatchOnRow(unpaid402.meta)) {
           const c402 = classifyRow(unpaid402);
+          const held402 = heldReasonOf({
+            status: unpaid402.status,
+            httpStatusPaid: unpaid402.httpStatusPaid,
+            txHash: unpaid402.txHash === "" ? null : unpaid402.txHash,
+            attemptedAt: unpaid402.attemptedAt,
+            network: unpaid402.network,
+          });
           compared++;
-          assert.equal(c402.mode?.key, originMainModeKey(unpaid402), `unpaid402 body=${bodyHead}`);
+          assert.equal(
+            c402.mode?.key,
+            modeKeyBeforeSellerEnvelopeOutlet(unpaid402, held402),
+            `unpaid402 body=${bodyHead}`,
+          );
         }
       }
     }
   }
   assert.ok(compared > 0);
+});
+
+test("fix-modes: modeKeyOf の出口関所は seller 側 mode を other に落とす", () => {
+  const src = readFileSync("src/lib/sellers/fix-modes.ts", "utf8");
+  const outlet = src.indexOf("function modeKeyOf(r: SellerRowFacts, held: HeldReason | null): string {");
+  assert.ok(outlet > 0);
+  const outletBlock = src.slice(outlet, outlet + 320);
+  assert.match(outletBlock, /modeKeyBeforeSellerEnvelopeOutlet/);
+  assert.match(outletBlock, /paymentVet402EnvelopeMismatchOnRow/);
+  assert.match(outletBlock, /fixMode\(key\)\.side === "seller"/);
+});
+
+test("高2: 入金済み HTTP 503 食い違いは server_error_paid ではなく other", () => {
+  const row = proven(
+    { bodyHead: "", paymentShape: { ...UNUSABLE_DECL_SHAPE } },
+    { status: "settled", txHash: TX, httpStatusPaid: 503 },
+  );
+  assert.equal(paymentVet402EnvelopeMismatchOnRow(row.meta), true);
+  const c = classifyRow(row);
+  assert.equal(c.mode?.key, "other");
+  assert.notEqual(c.bucket, "seller");
+});
+
+test("高2: 入金済み HTTP 200 食い違いは seller にならない", () => {
+  const row = proven(
+    { bodyHead: '{"error":"resource_mismatch"}', paymentShape: { ...UNUSABLE_DECL_SHAPE } },
+    { status: "settled", txHash: TX, httpStatusPaid: 200 },
+  );
+  assert.equal(paymentVet402EnvelopeMismatchOnRow(row.meta), true);
+  const c = classifyRow(row);
+  assert.notEqual(c.bucket, "seller");
+});
+
+const SIGNATURE_SHAPE_UNUSABLE_RESOURCES: { name: string; resource: unknown }[] = [
+  { name: "http resource", resource: { url: "http://seller.example/item" } },
+  { name: "null resource", resource: null },
+  { name: "empty object", resource: {} },
+  { name: "trailing space url", resource: { url: "https://seller.example/item " } },
+];
+
+function gatewayStylePaymentHeader(
+  challenge: { bodyText: string; headers: Headers },
+  resourceUrl: string,
+) {
+  const sellerResource = gatewaySellerResource(challenge);
+  const authorization = buildAuthorization({
+    from: PAYER,
+    to: BASE_ACCEPT.payTo,
+    value: BASE_ACCEPT.amount,
+    nowSec: 1_735_344_000,
+    maxTimeoutSeconds: 300,
+  });
+  return encodePaymentHeader({
+    x402Version: 2,
+    accept: BASE_ACCEPT,
+    payload: { signature: `0x${"aa".repeat(65)}`, authorization },
+    resourceUrl,
+    ...(sellerResource ? { resource: sellerResource } : {}),
+  });
+}
+
+function evmV1PaymentHeader(resourceUrl: string) {
+  const authorization = buildAuthorization({
+    from: PAYER,
+    to: BASE_ACCEPT.payTo,
+    value: BASE_ACCEPT.amount,
+    nowSec: 1_735_344_000,
+    maxTimeoutSeconds: 300,
+  });
+  return encodePaymentHeader({
+    x402Version: 1,
+    accept: BASE_ACCEPT,
+    payload: { signature: `0x${"bb".repeat(65)}`, authorization },
+    resourceUrl,
+  });
+}
+
+for (const kind of ["Gateway", "EVM x402 v1"] as const) {
+  for (const row of SIGNATURE_SHAPE_UNUSABLE_RESOURCES) {
+    test(`署名記録 ${kind}: ${row.name} は欄あり・使えない`, () => {
+      const challenge = challengeWithResource(row.resource);
+      const header =
+        kind === "Gateway"
+          ? gatewayStylePaymentHeader(challenge, CANDIDATE_RESOURCE_URL)
+          : evmV1PaymentHeader(CANDIDATE_RESOURCE_URL);
+      const meta = paymentShapeMetaForEvmSignedHeader({
+        challengeForPaymentHeader: challenge,
+        header,
+        candidateResourceUrl: CANDIDATE_RESOURCE_URL,
+        paymentIdentifierRequired: false,
+      });
+      assert.equal(meta.paymentResourceDeclared, true);
+      assert.equal(meta.paymentResourceDeclaredUnusable, true);
+    });
+  }
+}
+
+test("旗の無い行（paymentShape なし）は従来分類のまま（証拠なし）", () => {
+  const row = proven({ bodyHead: PYDANTIC_INPUT_ERROR }, { status: "settled", txHash: TX, httpStatusPaid: 400 });
+  assert.equal(paymentVet402EnvelopeMismatchOnRow(row.meta), false);
+  const c = classifyRow(row);
+  assert.equal(c.mode?.key, "seller_fixable_input");
+  assert.equal(c.bucket, "seller");
 });
