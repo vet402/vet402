@@ -602,4 +602,49 @@ if (!TEST_DB) {
     }
     assert.equal(await sellerPlanSchemaReadyOn(db), true);
   });
+
+  test("pp12 deploy-order: without refused-nonces table headerless POST stays ready while browser signed POST is 503", async () => {
+    const { execFileSync: execPsql } = await import("node:child_process");
+    const { join: joinPath } = await import("node:path");
+    applySellerPlanPgMigrations(TEST_DB);
+    const { getDb } = await import("@/lib/db/client");
+    const { sql } = await import("drizzle-orm");
+    const {
+      resetSellerPlanSchemaReadyForTest,
+      sellerPlanBrowserRefusedNoncesReadyOn,
+      sellerPlanSchemaReadyOn,
+      handleSellerPlanHttp,
+    } = await import("@/lib/billing/seller-plan-handler");
+    const { SELLER_PLAN_BROWSER_PAY_HEADER } = await import("@/lib/billing/seller-plan-core");
+    const { SELLER_PLAN_PATH } = await import("@/lib/billing/seller-plan-terms");
+    const db = getDb();
+    assert.ok(db);
+    resetSellerPlanSchemaReadyForTest();
+    try {
+      await db.execute(sql`DROP TABLE IF EXISTS seller_plan_browser_refused_nonces`);
+      assert.equal(await sellerPlanSchemaReadyOn(db), true);
+      assert.equal(await sellerPlanBrowserRefusedNoncesReadyOn(db), false);
+      const quote = await handleSellerPlanHttp(
+        new NextRequest(`https://vet402.com${SELLER_PLAN_PATH}?host=shop.example`, { method: "POST" }),
+      );
+      assert.equal(quote.status, 402);
+      const browser = await handleSellerPlanHttp(
+        new NextRequest(`https://vet402.com${SELLER_PLAN_PATH}?host=shop.example`, {
+          method: "POST",
+          headers: { "PAYMENT-SIGNATURE": "opaque", [SELLER_PLAN_BROWSER_PAY_HEADER]: "1" },
+        }),
+      );
+      const browserBody = await browser.json();
+      assert.equal(browser.status, 503, JSON.stringify(browserBody));
+      assert.equal(browserBody.error, "seller_plan_not_ready");
+      assert.doesNotMatch(JSON.stringify(browserBody), /scripts\/sql\//);
+    } finally {
+      resetSellerPlanSchemaReadyForTest();
+      execPsql(
+        "psql",
+        [TEST_DB, "-q", "-v", "ON_ERROR_STOP=1", "-f", joinPath(process.cwd(), "scripts/sql/2026-12-20-seller-plan-refused-nonces.sql")],
+        { stdio: "pipe" },
+      );
+    }
+  });
 }

@@ -1721,7 +1721,8 @@ function sellerPlanSqlText(q: unknown): string {
   return sqlOf(q).text;
 }
 
-function dbWithSellerPlanSchema(opts: { proofTokenHash: boolean }) {
+function dbWithSellerPlanSchema(opts: { proofTokenHash: boolean; browserRefusedNonces?: boolean }) {
+  const browserRefused = opts.browserRefusedNonces !== false;
   return {
     insert: () => ({
       values: () => ({
@@ -1733,6 +1734,9 @@ function dbWithSellerPlanSchema(opts: { proofTokenHash: boolean }) {
     execute: async (q: unknown) => {
       const text = sellerPlanSqlText(q);
       if (text.includes("AS ready") || text.includes("as ready")) {
+        if (text.includes("seller_plan_browser_refused_nonces")) {
+          return { rows: [{ ready: browserRefused }] };
+        }
         const asksProofTokenHash =
           text.includes("table_name = 'seller_plan_proofs'") && text.includes("column_name = 'token_hash'");
         if (asksProofTokenHash && !opts.proofTokenHash) return { rows: [{ ready: false }] };
@@ -1857,6 +1861,162 @@ test("public buySellerPlan docs name proof readiness reason codes, not SQL paths
     assert.match(slice, /seller_plan_proof_reissue_required/, file);
     assert.doesNotMatch(slice, /2026-12-20-seller-plan-proof-token-hash\.sql/, file);
   }
+});
+
+test("pp12 deploy-order: code before refused-nonce SQL keeps headerless seller-plan POST on 402 not 503", async () => {
+  resetSellerPlanSchemaReadyForTest();
+  __setDbForTests(dbWithSellerPlanSchema({ proofTokenHash: true, browserRefusedNonces: false }) as never);
+  const res = await handleSellerPlanHttp(
+    new NextRequest(`https://vet402.com${SELLER_PLAN_PATH}?host=${encodeURIComponent(HOST)}`, { method: "POST" }),
+  );
+  const body = await res.json();
+  assert.equal(res.status, 402, JSON.stringify(body));
+  assert.doesNotMatch(JSON.stringify(body), /scripts\/sql\//);
+});
+
+test("pp12 high: browser pay POST without refused-nonce table is 503 without naming SQL paths", async () => {
+  resetSellerPlanSchemaReadyForTest();
+  __setDbForTests(dbWithSellerPlanSchema({ proofTokenHash: true, browserRefusedNonces: false }) as never);
+  const res = await handleSellerPlanHttp(
+    new NextRequest(`https://vet402.com${SELLER_PLAN_PATH}?host=${encodeURIComponent(HOST)}`, {
+      method: "POST",
+      headers: { "PAYMENT-SIGNATURE": "opaque", [SELLER_PLAN_BROWSER_PAY_HEADER]: "1" },
+    }),
+  );
+  const body = await res.json();
+  assert.equal(res.status, 503, JSON.stringify(body));
+  assert.equal(body.error, "seller_plan_not_ready");
+  assert.doesNotMatch(JSON.stringify(body), /scripts\/sql\//);
+});
+
+test("pp12 high: without refused-nonce table headerless POST can still settle a signature the browser path would have refused", async () => {
+  const deps = payDeps();
+  const store = deps.store as ReturnType<typeof createMemorySellerPlanStore>;
+  const originalRemember = store.rememberBrowserRefusedAuthorization.bind(store);
+  const originalRefused = store.isBrowserRefusedAuthorization.bind(store);
+  store.rememberBrowserRefusedAuthorization = async () => {
+    throw Object.assign(new Error('relation "seller_plan_browser_refused_nonces" does not exist'), { code: "42P01" });
+  };
+  store.isBrowserRefusedAuthorization = async () => false;
+  await proveHost(deps);
+  const quoteBody = await quoteHost(deps);
+  await handleSellerPlan(
+    new NextRequest(`https://vet402.com${SELLER_PLAN_PATH}?host=${encodeURIComponent(HOST)}`, {
+      method: "POST",
+      headers: {
+        "PAYMENT-SIGNATURE": await signedHeader(quoteBody, "c0", SELLER_PLAN_TIER_99.amountAtomic, T0),
+        [SELLER_PLAN_BROWSER_PAY_HEADER]: "1",
+      },
+    }),
+    deps,
+  );
+  assert.equal(store.ledger.length, 1);
+  const dupHeader = await signedHeader(quoteBody, "c1", SELLER_PLAN_TIER_99.amountAtomic, T0);
+  const browserDup = await handleSellerPlan(
+    new NextRequest(`https://vet402.com${SELLER_PLAN_PATH}?host=${encodeURIComponent(HOST)}`, {
+      method: "POST",
+      headers: { "PAYMENT-SIGNATURE": dupHeader, [SELLER_PLAN_BROWSER_PAY_HEADER]: "1" },
+    }),
+    deps,
+  );
+  assert.equal(browserDup.status, 503);
+  assert.equal(store.ledger.length, 1);
+  const headerless = await handleSellerPlan(
+    new NextRequest(`https://vet402.com${SELLER_PLAN_PATH}?host=${encodeURIComponent(HOST)}`, {
+      method: "POST",
+      headers: { "PAYMENT-SIGNATURE": dupHeader },
+    }),
+    deps,
+  );
+  assert.equal(headerless.status, 200, JSON.stringify(await headerless.clone().json()));
+  assert.equal(store.ledger.length, 2);
+  store.rememberBrowserRefusedAuthorization = originalRemember;
+  store.isBrowserRefusedAuthorization = originalRefused;
+});
+
+test("pp12 low1: failed refused-nonce remember returns 503 without already_paid and leaves the nonce unsettled", async () => {
+  const deps = payDeps();
+  const store = deps.store as ReturnType<typeof createMemorySellerPlanStore>;
+  store.rememberBrowserRefusedAuthorization = async () => {
+    throw Object.assign(new Error('relation "seller_plan_browser_refused_nonces" does not exist'), { code: "42P01" });
+  };
+  await proveHost(deps);
+  const quoteBody = await quoteHost(deps);
+  await handleSellerPlan(
+    new NextRequest(`https://vet402.com${SELLER_PLAN_PATH}?host=${encodeURIComponent(HOST)}`, {
+      method: "POST",
+      headers: {
+        "PAYMENT-SIGNATURE": await signedHeader(quoteBody, "d0", SELLER_PLAN_TIER_99.amountAtomic, T0),
+        [SELLER_PLAN_BROWSER_PAY_HEADER]: "1",
+      },
+    }),
+    deps,
+  );
+  assert.equal(store.ledger.length, 1);
+  const dupHeader = await signedHeader(quoteBody, "d1", SELLER_PLAN_TIER_99.amountAtomic, T0);
+  const dup = await handleSellerPlan(
+    new NextRequest(`https://vet402.com${SELLER_PLAN_PATH}?host=${encodeURIComponent(HOST)}`, {
+      method: "POST",
+      headers: { "PAYMENT-SIGNATURE": dupHeader, [SELLER_PLAN_BROWSER_PAY_HEADER]: "1" },
+    }),
+    deps,
+  );
+  const dupBody = await dup.json();
+  assert.equal(dup.status, 503, JSON.stringify(dupBody));
+  assert.notEqual(dupBody.error, "seller_plan_already_paid");
+  assert.equal(store.ledger.length, 1);
+});
+
+test("pp12 medium2: resend with ok true charged false and future period_end shows active not payment_failed", async () => {
+  const { runSellerPlanBrowserResendPayment } = await import("@/lib/billing/seller-plan-browser");
+  const future = new Date(Date.now() + 86_400_000).toISOString();
+  const result = await runSellerPlanBrowserResendPayment({
+    host: HOST,
+    paymentHeader: "held-signature",
+    fetchImpl: async () =>
+      Response.json({ ok: true, charged: false, period_end: future, extended: false }),
+  });
+  assert.equal(result.kind, "active");
+  if (result.kind === "active") {
+    assert.equal(result.periodEnd, future);
+    assert.match(result.message, /active until/);
+  }
+});
+
+test("pp12 medium1: pay POST connection failure keeps signature for resend without a second wallet sign", async () => {
+  const heldHeader = "network-drop-header";
+  let signCalls = 0;
+  const { runSellerPlanBrowserPay } = await import("@/lib/billing/seller-plan-browser");
+  const result = await runSellerPlanBrowserPay({
+    host: HOST,
+    account: payer.address,
+    phase: "proven",
+    displayAtomic: SELLER_PLAN_TIER_99.amountAtomic,
+    proofToken: "ab".repeat(32),
+    eth: { request: async () => "0x" + "22".repeat(65) },
+    fetchImpl: async (_url, init) => {
+      if ((init?.method ?? "GET") === "GET") {
+        return Response.json({ host: HOST, active: false });
+      }
+      if (!init?.headers || !(init.headers instanceof Headers) || !init.headers.get("PAYMENT-SIGNATURE")) {
+        return Response.json(matchingQuote402(), { status: 402 });
+      }
+      throw new TypeError("fetch failed");
+    },
+    signPayment: async () => {
+      signCalls += 1;
+      return { header: heldHeader, amountAtomic: SELLER_PLAN_TIER_99.amountAtomic };
+    },
+  });
+  assert.equal(signCalls, 1);
+  assert.equal(result.kind, "hold");
+  if (result.kind === "hold") assert.equal(result.paymentHeader, heldHeader);
+});
+
+test("pp12 low2: charged true without period_end keeps the settlement pending sentence", async () => {
+  const { sellerPlanBrowserPayResultMessage } = await import("@/lib/billing/seller-plan-browser");
+  const pending = sellerPlanBrowserPayResultMessage({ ok: true, charged: true });
+  assert.equal(pending, "Payment received. The seller plan activates when settlement finishes on Base.");
 });
 
 test("pp11: legacy proven host without token_hash returns reissue guidance", async () => {
