@@ -193,7 +193,6 @@ import {
   isArcGatewayL1Enabled,
   readArcGatewayAvailable as readArcGatewayAvailableProd,
   gatewaySellerResource,
-  sellerResourceForPaymentShape,
   signArcGatewayPayment,
   type ArcGatewaySigned,
   type ArcGatewaySigner,
@@ -203,8 +202,7 @@ import {
   evmV2PaymentSignatureResource,
   paymentIdentifierFromChallenge,
   paymentIdentifierRequiredOnChallenge,
-  paymentResourceShapeFlags,
-  paymentShapeFromSentHeader,
+  paymentShapeMetaForEvmSignedHeader,
 } from "./payment-signature-shape";
 import { createHash, randomBytes } from "node:crypto";
 import {
@@ -5611,8 +5609,6 @@ async function purchaseOne(input: {
   const challengeForPaymentHeader = { bodyText: firstBody, headers: first.headers };
   const evmSeller402Resource =
     challenge.x402Version === 2 ? gatewaySellerResource(challengeForPaymentHeader) : null;
-  const evmSeller402ResourceForShape =
-    challenge.x402Version === 2 ? sellerResourceForPaymentShape(challengeForPaymentHeader) : null;
   const evmNeedsPaymentIdentifier =
     challenge.x402Version === 2 && paymentIdentifierRequiredOnChallenge(challengeForPaymentHeader);
   let evmPaymentShapeMeta: Record<string, unknown> | null = null;
@@ -5915,24 +5911,14 @@ async function purchaseOne(input: {
         resourceUrl: candidate.resourceUrl,
         ...evmHeaderExtras,
       });
-      if (challenge.x402Version === 2) {
-        const observed = paymentShapeFromSentHeader({
-          header,
-          sellerResource: evmSeller402ResourceForShape,
-          resourceUrl: candidate.resourceUrl,
-        });
-        const resourceFlags = paymentResourceShapeFlags({
-          bodyText: firstBody,
-          headers: first.headers,
-          candidateResourceUrl: candidate.resourceUrl,
-        });
-        evmPaymentShapeMeta = {
-          paymentIdentifierRequired: evmNeedsPaymentIdentifier,
-          paymentResourceDeclared: resourceFlags.paymentResourceDeclared,
-          paymentResourceDeclaredUnusable: resourceFlags.paymentResourceDeclaredUnusable,
-          ...observed,
-        };
-      }
+    }
+    if ((evmPaymentPath || isArcGateway) && header) {
+      evmPaymentShapeMeta = paymentShapeMetaForEvmSignedHeader({
+        challengeForPaymentHeader,
+        header,
+        candidateResourceUrl: candidate.resourceUrl,
+        paymentIdentifierRequired: challenge.x402Version === 2 && evmNeedsPaymentIdentifier,
+      });
     }
     // 署名の直後に nonce を確定させる。ここから先で落ちても、行には
     // 「何に署名したか」が残る（予約行は既にあるので UPDATE）。

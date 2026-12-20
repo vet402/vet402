@@ -504,3 +504,29 @@ export function paymentShapeFromSentHeader(input: {
     authorization.value === accepted.amount;
   return { paymentIdentifierSent, paymentResourceEchoed, paymentAmountAligned, paymentResourceUrlAligned };
 }
+
+/** Row meta.paymentShape for EVM x402 v1/v2 and Arc Gateway after the payment header bytes exist. */
+export function paymentShapeMetaForEvmSignedHeader(input: {
+  challengeForPaymentHeader: { bodyText: string; headers: Headers };
+  header: { headerName: string; headerValue: string };
+  candidateResourceUrl: string;
+  paymentIdentifierRequired: boolean;
+}): Record<string, unknown> {
+  const sellerResource = sellerResourceForPaymentShape(input.challengeForPaymentHeader);
+  const resourceFlags = paymentResourceShapeFlags({
+    bodyText: input.challengeForPaymentHeader.bodyText,
+    headers: input.challengeForPaymentHeader.headers,
+    candidateResourceUrl: input.candidateResourceUrl,
+  });
+  const observed = paymentShapeFromSentHeader({
+    header: input.header,
+    sellerResource,
+    resourceUrl: input.candidateResourceUrl,
+  });
+  return {
+    paymentIdentifierRequired: input.paymentIdentifierRequired,
+    paymentResourceDeclared: resourceFlags.paymentResourceDeclared,
+    paymentResourceDeclaredUnusable: resourceFlags.paymentResourceDeclaredUnusable,
+    ...observed,
+  };
+}
