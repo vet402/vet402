@@ -17,6 +17,10 @@ import { pinnedFetch } from "@/lib/net/pinned-fetch";
 import type { ProtectUnavailableReasonCode } from "@/lib/protect/protect-unavailable";
 import type { SafePayProtectReasonCode } from "@/lib/protect/protect-reason-codes";
 import { type RegistryLoadResult, isOriginRegistered, loadProtectRegistry } from "@/lib/protect/registry-snapshot";
+import {
+  listingProtectRegistrationStatus,
+  type SellerProtectRegistration,
+} from "@/lib/protect/seller-registration";
 import { protectLiteSessionEconomicOk, safePayPlanProtectEnabled } from "@/lib/protect/config";
 import type { CheckSellerOutput, SafePayPlanOutput } from "@/lib/mcp/schemas";
 
@@ -693,6 +697,8 @@ export async function attachSafePayProtect(
     amount_usd?: number | null;
     force_single_order?: boolean;
     registry?: RegistryLoadResult;
+    /** When set, registry is not loaded again (one read per request). */
+    sellerRegistration?: SellerProtectRegistration;
     liveDeps?: Live402AmountUsdDeps;
   },
 ): Promise<SafePayPlanOutput & { protect: SafePayProtectBlock; next_action: SafePayNextAction }> {
@@ -726,9 +732,17 @@ export async function attachSafePayProtect(
     return { ...plan, protect: evalOut.protect, next_action: evalOut.next_action };
   }
 
-  const registry = opts.registry ?? (await loadProtectRegistry());
-  const origin = sellerOriginFromUrl(url, plan.canonical_url);
-  const { registered, bridgeUnavailable } = registeredFromRegistry(registry, origin, plan.pay_to, plan.canonical_url);
+  let registered: boolean;
+  let bridgeUnavailable: boolean;
+  if (opts.sellerRegistration) {
+    const listingStatus = listingProtectRegistrationStatus(opts.sellerRegistration, url, plan.pay_to ?? undefined);
+    bridgeUnavailable = listingStatus === "unavailable";
+    registered = listingStatus === "registered";
+  } else {
+    const registry = opts.registry ?? (await loadProtectRegistry());
+    const origin = sellerOriginFromUrl(url, plan.canonical_url);
+    ({ registered, bridgeUnavailable } = registeredFromRegistry(registry, origin, plan.pay_to, plan.canonical_url));
+  }
 
   if (bridgeUnavailable) {
     const evalOut = evaluateProtectPlan({

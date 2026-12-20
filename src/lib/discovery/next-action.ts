@@ -68,7 +68,7 @@ function findMcpArgsForAlternatives(url: string): Record<string, unknown> {
   return { query: findQueryForAlternatives(url) };
 }
 
-function nextActionV1FromProtectEval(na: SafePayNextAction, url: string): NextActionV1 {
+export function nextActionV1FromProtectNext(na: SafePayNextAction, url: string): NextActionV1 {
   if (na.action_kind === "select_alternative") {
     return {
       action_kind: "select_alternative",
@@ -119,7 +119,7 @@ function protectFunnelNextFromEval(input: {
       reason_code: assertReasonCode("plan_standard_pay"),
     };
   }
-  return nextActionV1FromProtectEval(evalNa, input.url);
+  return nextActionV1FromProtectNext(evalNa, input.url);
 }
 
 export function nextAfterFind(input: {

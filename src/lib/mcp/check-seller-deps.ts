@@ -33,6 +33,8 @@ export type CheckSellerDeps = {
   resolveProtectPlanAmountUsd?: typeof import("@/lib/protect/safe-pay-plan-protect").resolveProtectPlanAmountUsd;
   /** Tests inject a throwing registry loader. Production uses loadProtectRegistryForSellers. */
   loadProtectRegistryForSellers?: typeof import("@/lib/protect/seller-origins").loadProtectRegistryForSellers;
+  /** MCP request scope: one registry read shared by check and safe_pay_plan in the same call. */
+  sellerProtectRegistrationForRequest?: import("@/lib/protect/seller-registration").SellerProtectRegistration;
 };
 
 export type CheckSellerFn = (

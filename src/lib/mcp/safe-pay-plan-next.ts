@@ -35,8 +35,13 @@ export function funnelOnlySafePayPlanBody(
     };
   }
   if (next?.action_kind === "call_standard_x402") {
+    const protect =
+      "protect" in base && base.protect && typeof base.protect === "object"
+        ? { ...(base.protect as { available: boolean }), available: false }
+        : undefined;
     const shaped = {
       ...base,
+      ...(protect ? { protect } : {}),
       pay_original: true,
       sdk_call: null,
       steps: base.steps,
