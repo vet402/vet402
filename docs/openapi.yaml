@@ -9826,7 +9826,9 @@ components:
                 other: { type: integer }
         blend_weight: { type: number, minimum: 0, maximum: 0.5 }
         blend_applied: { type: boolean }
-        last_decided_at: { oneOf: [{ type: string, format: date-time }, { type: "null" }] }
+        last_decided_at:
+          oneOf: [{ type: string, format: date-time }, { type: "null" }]
+          description: Latest eligible protect_outcomes decidedAt when status is qualified; null when counts are masked (insufficient_independence or no_data) so a timestamp cannot hint at a single purchase.
     SellerAttestationV1:
       type: object
       required:

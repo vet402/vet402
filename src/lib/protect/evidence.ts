@@ -364,7 +364,7 @@ export function aggregateProtectEvidence(input: ProtectEvidenceInput): ProtectEv
     fail_breakdown: masked ? null : fail_breakdown,
     blend_weight: w_p,
     blend_applied,
-    last_decided_at,
+    last_decided_at: masked ? null : last_decided_at,
     protect_adjusted_lower_bound: masked ? null : protect_adjusted_lower_bound,
     w_p,
   };
