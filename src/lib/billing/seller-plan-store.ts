@@ -79,6 +79,11 @@ export interface SellerPlanStore {
     payer: string,
     nowIso: string,
   ): Promise<{ periodEnd: string; tier: SellerPlanTierName; amountAtomic: string } | null>;
+  /** Proven host row exists but proofs.token_hash is unset (pre-migration confirm). */
+  proofBindingMissing(host: string): Promise<boolean>;
+  /** Browser pay refused this authorization before settle; do not clear it on any entry. */
+  rememberBrowserRefusedAuthorization(k: SellerAuthKey): Promise<void>;
+  isBrowserRefusedAuthorization(k: SellerAuthKey): Promise<boolean>;
   /**
    * 新しい署名を settle する前に読む、その host の終わっていない行。
    * received・settling・pending は払い手を問わず全部（host ごとに 1 つ。開いた行の一意は崩さない）。

@@ -825,10 +825,15 @@ export async function handleSellerPlan(request: NextRequest, deps: SellerPlanDep
   }
   const blocked = await settleOpenRowsFirst(c, intake.key.payer, nowSec);
   if (blocked) return blocked;
-  // ブラウザが拒んだ署名でも、払う側がヘッダ無しで自分から送れば文書どおり延長として清算する。署名は保存せず、有効は 300 秒以内。
+  if (await deps.store.isBrowserRefusedAuthorization(intake.key)) {
+    return json({ error: "seller_plan_signature_refused", charged: false }, 409);
+  }
   if (browserPayRequest(request)) {
     const dup = await refuseBrowserDuplicatePayment(deps.store, read.host, intake.key.payer, now());
-    if (dup) return dup;
+    if (dup) {
+      await deps.store.rememberBrowserRefusedAuthorization(intake.key);
+      return dup;
+    }
   }
   return openAndSettle(c, intake, loaded.quote);
 }

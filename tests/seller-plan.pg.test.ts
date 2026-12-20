@@ -11,6 +11,7 @@ import type { Hex } from "viem";
 
 import { assertTestDatabaseIsNotProduction } from "./helpers/pg-test-guard";
 import { SELLER_PLAN_PG_LOCK, holdPgFileLock } from "./helpers/pg-file-lock";
+import { applySellerPlanPgMigrations } from "./helpers/seller-plan-pg-migrate";
 
 const TEST_DB = process.env.TEST_DATABASE_URL;
 const DAY = 86_400_000;
@@ -53,11 +54,7 @@ if (!TEST_DB) {
   });
 
   test("prove, pay, replay, extend, refuse an unproven host, and count the week", async () => {
-    execFileSync(
-      "psql",
-      [TEST_DB, "-q", "-v", "ON_ERROR_STOP=1", "-f", join(process.cwd(), "scripts/sql/2026-12-12-seller-plan.sql")],
-      { stdio: "pipe" },
-    );
+    applySellerPlanPgMigrations(TEST_DB);
     const { getDb } = await import("@/lib/db/client");
     const { sql } = await import("drizzle-orm");
     const { rowsOf } = await import("@/lib/settlements/upsert");
@@ -560,7 +557,7 @@ if (!TEST_DB) {
     const db = getDb();
     assert.ok(db);
     const file = join(process.cwd(), "scripts/sql/2026-12-12-seller-plan.sql");
-    execFileSync("psql", [TEST_DB, "-q", "-v", "ON_ERROR_STOP=1", "-f", file], { stdio: "pipe" });
+    applySellerPlanPgMigrations(TEST_DB);
     assert.equal(await sellerPlanSchemaReadyOn(db), true);
 
     // 新5: 関所の索引が無い表では払わせない（トランザクションの中で外して読み、戻す）。

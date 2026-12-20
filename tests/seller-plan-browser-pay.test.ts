@@ -664,10 +664,51 @@ test("unsettled already-paid response is charged false and is not treated as a n
     deps,
   );
   const reuseBody = await reuse.json();
-  // The payer may send their own unused signature to the headerless API. That is a documented extend, not a replay attack.
-  assert.equal(reuse.status, 200, JSON.stringify(reuseBody));
-  assert.equal(reuseBody.extended, true);
-  assert.equal(store.ledger.length, 2);
+  assert.equal(reuse.status, 409, JSON.stringify(reuseBody));
+  assert.equal(reuseBody.error, "seller_plan_signature_refused");
+  assert.equal(store.ledger.length, 1);
+});
+
+test("pp11: browser-refused nonce cannot settle on headerless POST", async () => {
+  const deps = payDeps();
+  const store = deps.store as ReturnType<typeof createMemorySellerPlanStore>;
+  await proveHost(deps);
+  const quoteBody = await quoteHost(deps);
+  const first = await handleSellerPlan(
+    new NextRequest(`https://vet402.com${SELLER_PLAN_PATH}?host=${encodeURIComponent(HOST)}`, {
+      method: "POST",
+      headers: {
+        "PAYMENT-SIGNATURE": await signedHeader(quoteBody, "aa", SELLER_PLAN_TIER_99.amountAtomic, T0),
+        [SELLER_PLAN_BROWSER_PAY_HEADER]: "1",
+      },
+    }),
+    deps,
+  );
+  assert.equal(first.status, 200);
+  assert.equal(store.ledger.length, 1);
+  const refusedHeader = await signedHeader(quoteBody, "ab", SELLER_PLAN_TIER_99.amountAtomic, T0);
+  const refused = await handleSellerPlan(
+    new NextRequest(`https://vet402.com${SELLER_PLAN_PATH}?host=${encodeURIComponent(HOST)}`, {
+      method: "POST",
+      headers: { "PAYMENT-SIGNATURE": refusedHeader, [SELLER_PLAN_BROWSER_PAY_HEADER]: "1" },
+    }),
+    deps,
+  );
+  const refusedBody = await refused.json();
+  assert.equal(refusedBody.error, "seller_plan_already_paid");
+  assert.equal(refusedBody.charged, false);
+  assert.equal(store.ledger.length, 1);
+  const extend = await handleSellerPlan(
+    new NextRequest(`https://vet402.com${SELLER_PLAN_PATH}?host=${encodeURIComponent(HOST)}`, {
+      method: "POST",
+      headers: { "PAYMENT-SIGNATURE": refusedHeader },
+    }),
+    deps,
+  );
+  const extendBody = await extend.json();
+  assert.equal(extend.status, 409, JSON.stringify(extendBody));
+  assert.equal(extendBody.error, "seller_plan_signature_refused");
+  assert.equal(store.ledger.length, 1);
 });
 
 test("sessionStorage does not keep PAYMENT-SIGNATURE and clears a leftover value", async () => {
@@ -1418,25 +1459,22 @@ test("manual POST instructions say an active grant still charges on a headerless
   assert.doesNotMatch(sentence, /;/);
 });
 
-test("refused-nonce table and migration are not on this branch", () => {
-  assert.equal(existsSync("scripts/sql/2026-12-20-seller-plan-refused-nonces.sql"), false);
-  const sqlDir = readdirSync("scripts/sql").filter((name) => name.endsWith(".sql"));
-  for (const name of sqlDir) {
-    const text = readFileSync(`scripts/sql/${name}`, "utf8");
-    assert.doesNotMatch(text, /seller_plan_browser_refused_nonces/);
-  }
+test("refused-nonce migration and store wire-up exist", () => {
+  assert.equal(existsSync("scripts/sql/2026-12-20-seller-plan-refused-nonces.sql"), true);
+  const sql = readFileSync("scripts/sql/2026-12-20-seller-plan-refused-nonces.sql", "utf8");
+  assert.match(sql, /seller_plan_browser_refused_nonces/);
   const memory = readFileSync("src/lib/billing/seller-plan-memory.ts", "utf8");
-  assert.doesNotMatch(memory, /rememberRefusedNonce|hasRefusedNonce/);
+  assert.match(memory, /rememberBrowserRefusedAuthorization/);
   const pg = readFileSync("src/lib/billing/seller-plan-pg.ts", "utf8");
-  assert.doesNotMatch(pg, /seller_plan_browser_refused_nonces/);
-  const handler = readFileSync("src/lib/billing/seller-plan-handler.ts", "utf8");
-  assert.doesNotMatch(handler, /seller_plan_browser_refused_nonces/);
+  assert.match(pg, /seller_plan_browser_refused_nonces/);
+  const core = readFileSync("src/lib/billing/seller-plan-core.ts", "utf8");
+  assert.match(core, /seller_plan_signature_refused/);
+  assert.match(core, /rememberBrowserRefusedAuthorization/);
 });
 
 test("forward SQL adds seller_plan_proofs.token_hash for databases that already applied 2026-12-12", () => {
   const sql = readFileSync("scripts/sql/2026-12-20-seller-plan-proof-token-hash.sql", "utf8");
   assert.match(sql, /ALTER TABLE seller_plan_proofs ADD COLUMN IF NOT EXISTS token_hash text/);
-  assert.doesNotMatch(sql, /seller_plan_browser_refused_nonces/);
 });
 
 test("unproven host can confirm proof and then pay", async () => {

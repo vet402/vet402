@@ -9,6 +9,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { NextRequest } from "next/server";
 
 import { assertTestDatabaseIsNotProduction } from "./helpers/pg-test-guard";
+import { applySellerPlanPgMigrations } from "./helpers/seller-plan-pg-migrate";
 import { SELLER_PLAN_PG_LOCK, holdPgFileLock } from "./helpers/pg-file-lock";
 
 const TEST_DB = process.env.TEST_DATABASE_URL;

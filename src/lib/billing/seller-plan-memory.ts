@@ -25,6 +25,8 @@ export type MemorySellerPlanStore = SellerPlanStore & {
   setReceipt(receivedAtomic: string, windowEnd: string): void;
   failSchema(step: "proven" | "receipt"): void;
   grantOf(host: string): { periodEnd: string; tier: string; amountAtomic: string } | null;
+  /** Test helper: host proven before token_hash column existed. */
+  proveWithoutTokenHash(host: string): void;
 };
 
 export type MemorySellerPlanOptions = {
@@ -39,7 +41,8 @@ export function createMemorySellerPlanStore(options: MemorySellerPlanOptions = {
   const listedHosts = options.listedHosts ? new Set(options.listedHosts) : null;
   const challenges = new Map<string, Challenge[]>();
   const proofs = new Set<string>();
-  const proofHashes = new Map<string, string>();
+  const proofHashes = new Map<string, string | null>();
+  const refusedBrowser = new Set<string>();
   const rows = new Map<string, MemRow>();
   const grants = new Map<string, GrantRow>();
   const ledger: SellerLedgerRow[] = [];
@@ -97,7 +100,22 @@ export function createMemorySellerPlanStore(options: MemorySellerPlanOptions = {
     },
     async proofMatches(host, tokenHash) {
       if (provenFailure) throw provenFailure;
-      return proofs.has(host) && proofHashes.get(host) === tokenHash;
+      const bound = proofHashes.get(host);
+      return proofs.has(host) && typeof bound === "string" && bound === tokenHash;
+    },
+    async proofBindingMissing(host) {
+      if (provenFailure) throw provenFailure;
+      return proofs.has(host) && proofHashes.get(host) == null;
+    },
+    proveWithoutTokenHash(host) {
+      proofs.add(host);
+      proofHashes.set(host, null);
+    },
+    async rememberBrowserRefusedAuthorization(k) {
+      refusedBrowser.add(idOf(k));
+    },
+    async isBrowserRefusedAuthorization(k) {
+      return refusedBrowser.has(idOf(k));
     },
     async issueChallenge(host, tokenHash, expiresAtIso, nowIso) {
       const nowMs = Date.parse(nowIso);

@@ -309,5 +309,32 @@ export function createPgSellerPlanStore(db: Exec): SellerPlanStore {
           LIMIT ${limit}
         `),
       ).map(toRow),
+    async proofBindingMissing(host) {
+      const row = rowsOf<Raw>(
+        await db.execute(sql`
+          SELECT token_hash FROM seller_plan_proofs WHERE host = ${host} LIMIT 1
+        `),
+      )[0];
+      if (!row) return false;
+      const hash = row.token_hash;
+      return hash === null || hash === undefined;
+    },
+    async rememberBrowserRefusedAuthorization(k) {
+      await db.execute(sql`
+        INSERT INTO seller_plan_browser_refused_nonces (network, payer, nonce)
+        VALUES (${k.network}, ${k.payer.toLowerCase()}, ${k.nonce})
+        ON CONFLICT DO NOTHING
+      `);
+    },
+    async isBrowserRefusedAuthorization(k) {
+      const row = rowsOf<Raw>(
+        await db.execute(sql`
+          SELECT 1 AS n FROM seller_plan_browser_refused_nonces
+          WHERE network = ${k.network} AND payer = ${k.payer.toLowerCase()} AND nonce = ${k.nonce}
+          LIMIT 1
+        `),
+      )[0];
+      return Boolean(row);
+    },
   };
 }
