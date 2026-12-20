@@ -12,6 +12,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { assertTestDatabaseIsNotProduction } from "./helpers/pg-test-guard";
+import { assertFindSellersOk } from "./helpers/find-origin-main-legacy";
 
 const TEST_DB = process.env.TEST_DATABASE_URL;
 
@@ -101,7 +102,7 @@ if (!TEST_DB) {
         const s = performance.now();
         const out = await findSellers(deps, { query: q, limit: 10 });
         times.push(performance.now() - s);
-        assert.notEqual(out, "invalid_query");
+        assertFindSellersOk(out);
       }
     }
     times.sort((a, b) => a - b);
@@ -113,7 +114,8 @@ if (!TEST_DB) {
         `n=${times.length} p50=${p50.toFixed(1)} ms p95=${p95.toFixed(1)} ms max=${times[times.length - 1].toFixed(1)} ms`,
     );
     const w = await findSellers(deps, { query: "weather" });
-    assert.ok(w !== "invalid_query" && w.sellers.every((s) => s.delivered_30d >= 1));
+    assertFindSellersOk(w);
+    assert.ok(w.sellers.every((s) => s.delivered_30d >= 1));
     if (FIND_TOOL_ENABLED) assert.ok(p95 <= P95_LIMIT_MS, `p95 ${p95.toFixed(1)} ms が ${P95_LIMIT_MS} ms を超えた。FIND_TOOL_ENABLED を false にする`);
     await db.execute(sql`TRUNCATE x402_endpoints, x402_l1_purchases`);
   });

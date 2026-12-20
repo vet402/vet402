@@ -1073,6 +1073,15 @@
             },
             "type": "array"
           },
+          "protect_registration": {
+            "description": "Protect registry verdict for this listing host and pay_to. Present when trust-layer structured next_action is enabled.",
+            "enum": [
+              "registered",
+              "not_registered",
+              "unavailable"
+            ],
+            "type": "string"
+          },
           "reason_codes": {
             "items": {
               "type": "string"

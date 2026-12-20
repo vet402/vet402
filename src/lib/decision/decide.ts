@@ -101,6 +101,11 @@ export type DecisionResult = {
    */
   verified_terms: VerifiedTerms | null;
   /**
+   * x402_endpoints.pay_to for protect registration lookup (server-internal). Same value on payer and payee.
+   * Not sent on REST/MCP/SDK public responses (presentDecision omits it). Payment uses verified_terms.
+   */
+  catalog_pay_to: string | null;
+  /**
    * 2026-11-22: vet402 が払って配達を確かめた受取先を網ごとに（role=payer・(network, pay_to) ごとに最新・新しい順・最大 10）。
    * 受け取った 402 の network と payTo の組がここに無ければ、その網の受取先は vet402 が確かめていない。
    * 無ければ []。payee は常に []。XRPL は verified_terms と同じ理由で載せない。
@@ -169,8 +174,10 @@ export const DECISION_SCORE_NOTE =
  * キャッシュと冪等の保存は score 付きの全体で持ち、配る直前にここを通す。
  */
 export function presentDecision<T extends DecisionResult>(result: T, opts: { includeScore: boolean }): T {
-  if (opts.includeScore) return result;
-  const { score: _omit, ...rest } = result;
+  const { catalog_pay_to: _catalog, ...withoutCatalog } = result;
+  void _catalog;
+  if (opts.includeScore) return withoutCatalog as T;
+  const { score: _omit, ...rest } = withoutCatalog;
   void _omit;
   return rest as T;
 }
@@ -287,6 +294,7 @@ export function buildDecision(input: BuildInput): DecisionResult {
       l1_basis,
       l1_result_unseen: options.l1Timeline?.n_paid_result_unseen ?? 0,
       verified_terms: input.verifiedTerms ?? null,
+      catalog_pay_to: null,
       verified_pay_to_by_network: input.verifiedPayToByNetwork ? input.verifiedPayToByNetwork.map((v) => ({ ...v })) : [],
       // 見せるだけ。decidePayer の後に作り、d を書き換えない。
       pay_to_flags: payToFlagsForPayer(input),
@@ -324,6 +332,7 @@ export function buildDecision(input: BuildInput): DecisionResult {
     l1_basis: null,
     l1_result_unseen: null,
     verified_terms: null,
+    catalog_pay_to: null,
     verified_pay_to_by_network: [],
     pay_to_flags: [],
     evidence: [],
@@ -486,6 +495,7 @@ export async function decide(req: DecideRequest): Promise<DecisionResult | null>
       if (req.missTiming) req.missTiming.db_decide_registry_wait = performance.now() - tWait;
       return registry;
     };
+    const catalogPayTo = loaded.endpoint.payTo ?? null;
     if (req.role === "payer") {
       let score: { trustScore: number; recommendation: Recommendation } | null = null;
       const payTo = loaded.endpoint.payTo;
@@ -537,7 +547,12 @@ export async function decide(req: DecideRequest): Promise<DecisionResult | null>
         await refundsP;
         req.missTiming.db_decide_refunds_wait = performance.now() - tRefundsWait;
       }
-      return attachSellerRefundsToDecision(built, loaded.endpoint.canonicalUrl, undefined, refundsP);
+      return attachSellerRefundsToDecision(
+        { ...built, catalog_pay_to: catalogPayTo },
+        loaded.endpoint.canonicalUrl,
+        undefined,
+        refundsP,
+      );
     }
     const facts = await loadBuyerFacts(req.payerId);
     const registry = await waitRegistryOf();
@@ -552,7 +567,10 @@ export async function decide(req: DecideRequest): Promise<DecisionResult | null>
       spendingHalted: halt.halted,
     });
     if (req.missTiming) req.missTiming.db_decide_build = performance.now() - tBuild;
-    return attachSellerRefundsToDecision(built, loaded.endpoint.canonicalUrl);
+    return attachSellerRefundsToDecision(
+      { ...built, catalog_pay_to: catalogPayTo },
+      loaded.endpoint.canonicalUrl,
+    );
   };
 
   let result: DecisionResult;
