@@ -11526,8 +11526,8 @@ components:
           type: string
           nullable: true
           description: >-
-            Since 2026-12-20. Catalog x402_endpoints.pay_to for protect registration
-            lookup (role=payer). null for role=payee or when the column is empty.
+            Since 2026-12-20. Catalog x402_endpoints.pay_to for both payer and
+            payee. null when the endpoint has no pay_to.
             Payment decisions still use verified_terms.
         verified_pay_to_by_network:
           type: array

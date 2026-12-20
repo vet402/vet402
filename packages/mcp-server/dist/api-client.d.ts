@@ -203,7 +203,7 @@ export type DecisionResult = {
      * PayRefuseReason, unchanged. Sits beside `recommendation`; never rewrites it.
      */
     caller_policy?: CallerPolicy;
-    /** Catalog x402_endpoints.pay_to for protect registration (role=payer). null when payee or missing. */
+    /** Catalog x402_endpoints.pay_to for both payer and payee. null when the endpoint has no pay_to. */
     catalog_pay_to?: string | null;
     /** Host-level refund totals (J4, 2026-11-17); null when unreadable. */
     refunds?: {
