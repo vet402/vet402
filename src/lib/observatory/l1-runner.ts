@@ -201,7 +201,6 @@ import {
   assertPaymentIdentifierBuildable,
   evmV2PaymentSignatureResource,
   paymentIdentifierFromChallenge,
-  paymentIdentifierIdConstraintsOnChallenge,
   paymentIdentifierRequiredOnChallenge,
   paymentShapeMetaForEvmSignedHeader,
 } from "./payment-signature-shape";
@@ -5625,22 +5624,19 @@ async function purchaseOne(input: {
   let evmPaymentNonce: string | null = null;
   if (evmPaymentPath && evmNeedsPaymentIdentifier) {
     evmPaymentNonce = `0x${randomBytes(32).toString("hex")}`;
-    const evmIdentifierConstraints = paymentIdentifierIdConstraintsOnChallenge(challengeForPaymentHeader);
-    if (evmIdentifierConstraints.pattern !== null) {
-      try {
-        assertPaymentIdentifierBuildable(evmPaymentNonce.replace(/^0x/i, ""), challengeForPaymentHeader);
-      } catch (error) {
-        await releaseUnsignedReservation(db, reservation.rowId, {
-          status: "request_error",
-          rawResponseMeta: tagMeta({
-            phase: "pre_sign",
-            reason: "payment_identifier_unbuildable",
-            error: redactForLog(error),
-          }),
-        });
-        invalidateDecisionCache(candidate.id);
-        return { kind: "skipped", settled: false, spent: 0n, skipReason: "payment_identifier_unbuildable" };
-      }
+    try {
+      assertPaymentIdentifierBuildable(evmPaymentNonce.replace(/^0x/i, ""), challengeForPaymentHeader);
+    } catch (error) {
+      await releaseUnsignedReservation(db, reservation.rowId, {
+        status: "request_error",
+        rawResponseMeta: tagMeta({
+          phase: "pre_sign",
+          reason: "payment_identifier_unbuildable",
+          error: redactForLog(error),
+        }),
+      });
+      invalidateDecisionCache(candidate.id);
+      return { kind: "skipped", settled: false, spent: 0n, skipReason: "payment_identifier_unbuildable" };
     }
   }
   // ここから先は署名する。このバッチの残高の見積もりから差し引く（決済は非同期なので、

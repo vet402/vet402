@@ -351,8 +351,8 @@ test("中3 r22: + quantifier id pattern with minLength builds without pre-sign s
   const src = l1RunnerSource();
   const commitAt = fundsCommitIndex(src);
   const beforeCommit = src.slice(Math.max(0, commitAt - 2200), commitAt);
-  assert.match(beforeCommit, /paymentIdentifierIdConstraintsOnChallenge\(/);
-  assert.match(beforeCommit, /evmIdentifierConstraints\.pattern !== null/);
+  assert.match(beforeCommit, /assertPaymentIdentifierBuildable\(/);
+  assert.match(beforeCommit, /evmNeedsPaymentIdentifier/);
 });
 
 test("高1 r22: undecodable header or non-string amount leaves paymentAmountAligned null", () => {
@@ -2493,4 +2493,59 @@ test("l1-runner: Arc Gateway paymentShape omits paymentIdentifierSent", () => {
   assert.ok(gatewayIdx > 0);
   const sharedShape = src.slice(gatewayIdx, gatewayIdx + 5200);
   assert.match(sharedShape, /omitPaymentIdentifierSent:\s*isArcGateway/);
+});
+
+function requiredIdentifierChallenge(idSchema: Record<string, unknown> | null): {
+  bodyText: string;
+  headers: Headers;
+} {
+  const paymentIdentifierExt: Record<string, unknown> = { info: { required: true } };
+  if (idSchema) paymentIdentifierExt.schema = { properties: { id: idSchema } };
+  const doc = {
+    x402Version: 2,
+    resource: { url: CANDIDATE_RESOURCE_URL },
+    accepts: [BASE_ACCEPT],
+    extensions: { "payment-identifier": paymentIdentifierExt },
+  };
+  return {
+    bodyText: JSON.stringify(doc),
+    headers: new Headers({
+      "PAYMENT-REQUIRED": Buffer.from(JSON.stringify(doc)).toString("base64"),
+    }),
+  };
+}
+
+test("中1 r27: required identifier with minLength 129 and no pattern cannot build a nonce id", () => {
+  const challenge = requiredIdentifierChallenge({ type: "string", minLength: 129 });
+  assert.equal(paymentIdentifierRequiredOnChallenge(challenge), true);
+  assert.equal(paymentIdentifierIdPatternOnChallenge(challenge), null);
+  const material = "ab".repeat(32);
+  assert.throws(() => assertPaymentIdentifierBuildable(material, challenge), /payment_identifier_id_shape/);
+  assert.throws(() => paymentIdentifierFromChallenge(material, challenge), /payment_identifier_id_shape/);
+});
+
+test("中1 r27: required identifier with no pattern and no length bounds builds pay_ plus hex", () => {
+  const challenge = requiredIdentifierChallenge(null);
+  assert.equal(paymentIdentifierRequiredOnChallenge(challenge), true);
+  assert.equal(paymentIdentifierIdPatternOnChallenge(challenge), null);
+  const material = "ab".repeat(32);
+  const id = assertPaymentIdentifierBuildable(material, challenge);
+  assert.equal(id, `pay_${material}`);
+  const ext = paymentIdentifierFromChallenge(material, challenge) as {
+    "payment-identifier": { info: { id: string } };
+  };
+  assert.equal(ext["payment-identifier"].info.id, `pay_${material}`);
+});
+
+test("中1 r27: required identifier checks buildability before funds commit even when pattern is absent", () => {
+  const src = l1RunnerSource();
+  const commitAt = fundsCommitIndex(src);
+  const identAt = src.lastIndexOf("if (evmPaymentPath && evmNeedsPaymentIdentifier)", commitAt);
+  assert.ok(identAt > 0);
+  const block = src.slice(identAt, commitAt);
+  assert.match(block, /assertPaymentIdentifierBuildable\(/);
+  assert.doesNotMatch(block, /pattern !== null/);
+  assert.match(block, /releaseUnsignedReservation/);
+  assert.match(block, /payment_identifier_unbuildable/);
+  assert.match(block, /spent:\s*0n/);
 });
