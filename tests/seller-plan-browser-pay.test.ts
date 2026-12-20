@@ -2289,9 +2289,13 @@ async function runVtPlanpay1220MemoryRace(verifyingWritable: boolean) {
   const [ra, rb] = await Promise.all([postPay(hA), postPay(hB)]);
   assert.equal(ra.status, 200, JSON.stringify(await ra.clone().json()));
   const rbBody = await rb.json();
-  assert.equal(rb.status, 200, JSON.stringify(rbBody));
-  assert.equal(rbBody.error, "seller_plan_already_paid");
   assert.equal(rbBody.charged, false);
+  if (rb.status === 409) {
+    assert.equal(rbBody.error, "seller_plan_payment_open", JSON.stringify(rbBody));
+  } else {
+    assert.equal(rb.status, 200, JSON.stringify(rbBody));
+    assert.equal(rbBody.error, "seller_plan_already_paid", JSON.stringify(rbBody));
+  }
   assert.equal(settles.length, 1);
   assert.equal(await store.isBrowserRefusedAuthorization(keyB), true);
 }

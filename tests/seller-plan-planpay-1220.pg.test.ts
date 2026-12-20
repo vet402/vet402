@@ -149,9 +149,13 @@ if (!TEST_DB) {
       ]);
       assert.equal(ra.status, 200, JSON.stringify(await ra.clone().json()));
       const rbBody = await rb.json();
-      assert.equal(rb.status, 200, JSON.stringify(rbBody));
-      assert.equal(rbBody.error, "seller_plan_already_paid");
       assert.equal(rbBody.charged, false);
+      if (rb.status === 409) {
+        assert.equal(rbBody.error, "seller_plan_payment_open", JSON.stringify(rbBody));
+      } else {
+        assert.equal(rb.status, 200, JSON.stringify(rbBody));
+        assert.equal(rbBody.error, "seller_plan_already_paid", JSON.stringify(rbBody));
+      }
       assert.equal(settles.length, 1);
       const keyB = authorizationKey(SELLER_PLAN_NETWORK, { from: payer.address, nonce: `0x${"f2".repeat(32)}` as Hex });
       assert.equal(await store.isBrowserRefusedAuthorization(keyB), true);

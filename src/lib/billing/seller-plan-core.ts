@@ -943,14 +943,9 @@ export async function handleSellerPlan(request: NextRequest, deps: SellerPlanDep
   }
   const blocked = await settleOpenRowsFirst(c, intake.key.payer, nowSec);
   if (blocked) {
-    // ブラウザの同時 2 署名は insertReceivedBrowser 側の枠と遅延で already_paid に寄せる。
-    // resolver が無いと open 行だけで payment_open になり、先に settle が終わっていても 409 のまま返る。
-    const deferBrowserOpen = browserPay && blocked.status === 409;
-    if (!deferBrowserOpen) {
-      const notReady = await rememberBrowserRefusedPaymentOpen(c, intake.key);
-      if (notReady) return notReady;
-      return blocked;
-    }
+    const notReady = await rememberBrowserRefusedPaymentOpen(c, intake.key);
+    if (notReady) return notReady;
+    return blocked;
   }
   try {
     if (await deps.store.isBrowserRefusedAuthorization(intake.key)) {
