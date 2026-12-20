@@ -5,6 +5,7 @@
 import { sql, type SQL } from "drizzle-orm";
 
 import { isMissingSchemaError } from "@/lib/db/pg-errors";
+import { sellerPlanBrowserRefusedLedgerHasBeenReady } from "./seller-plan-refused-ready";
 import { rowsOf } from "@/lib/settlements/upsert";
 import { readHostReceipt } from "@/lib/sellers/seller-plan-offer";
 import { sellerPlanBuyableListingWhere } from "@/lib/observatory/seller-plan-retest-waitlist";
@@ -375,7 +376,10 @@ export function createPgSellerPlanStore(db: Exec): SellerPlanStore {
         )[0];
         return Boolean(row);
       } catch (error) {
-        if (isMissingSchemaError(error)) return false;
+        if (isMissingSchemaError(error)) {
+          if (sellerPlanBrowserRefusedLedgerHasBeenReady()) throw error;
+          return false;
+        }
         throw error;
       }
     },

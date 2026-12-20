@@ -22,6 +22,11 @@ import {
   type SellerPlanDeps,
 } from "./seller-plan-core";
 import { createPgSellerPlanStore } from "./seller-plan-pg";
+import {
+  markSellerPlanBrowserRefusedReady,
+  resetSellerPlanBrowserRefusedReady,
+  sellerPlanBrowserRefusedReadyAt,
+} from "./seller-plan-refused-ready";
 
 const noStore = { "Cache-Control": "no-store" } as const;
 
@@ -29,7 +34,6 @@ let readyAt: number | null = null;
 let notReadyUntil = 0;
 let tokenHashReadyAt: number | null = null;
 let tokenHashNotReadyUntil = 0;
-let browserRefusedReadyAt: number | null = null;
 let browserRefusedNotReadyUntil = 0;
 
 export function resetSellerPlanSchemaReadyForTest(): void {
@@ -37,9 +41,15 @@ export function resetSellerPlanSchemaReadyForTest(): void {
   notReadyUntil = 0;
   tokenHashReadyAt = null;
   tokenHashNotReadyUntil = 0;
-  browserRefusedReadyAt = null;
   browserRefusedNotReadyUntil = 0;
+  resetSellerPlanBrowserRefusedReady();
 }
+
+export function markSellerPlanBrowserRefusedReadyForTest(): void {
+  markSellerPlanBrowserRefusedReady(Date.now());
+}
+
+export { sellerPlanBrowserRefusedLedgerHasBeenReady } from "./seller-plan-refused-ready";
 
 export const SELLER_PLAN_PROOF_TOKEN_HASH_NOT_READY = "seller_plan_proof_token_hash_not_ready";
 const SELLER_PLAN_PROOF_TOKEN_HASH_SQL = "scripts/sql/2026-12-20-seller-plan-proof-token-hash.sql";
@@ -137,11 +147,11 @@ async function proofTokenHashReady(nowMs: number): Promise<boolean> {
 async function browserRefusedNoncesReady(nowMs: number): Promise<boolean> {
   const db = getDb();
   if (!db) return false;
-  if (browserRefusedReadyAt !== null) return true;
+  if (sellerPlanBrowserRefusedReadyAt() !== null) return true;
   if (nowMs < browserRefusedNotReadyUntil) return false;
   try {
     if (await sellerPlanBrowserRefusedNoncesReadyOn(db)) {
-      browserRefusedReadyAt = nowMs;
+      markSellerPlanBrowserRefusedReady(nowMs);
       return true;
     }
   } catch {

@@ -861,8 +861,13 @@ export async function handleSellerPlan(request: NextRequest, deps: SellerPlanDep
     if (notReady) return notReady;
     return blocked;
   }
-  if (await deps.store.isBrowserRefusedAuthorization(intake.key)) {
-    return json({ error: "seller_plan_signature_refused", charged: false }, 409);
+  try {
+    if (await deps.store.isBrowserRefusedAuthorization(intake.key)) {
+      return json({ error: "seller_plan_signature_refused", charged: false }, 409);
+    }
+  } catch (error) {
+    if (isMissingSchemaError(error)) return notReady();
+    throw error;
   }
   if (browserPayRequest(request)) {
     const dup = await refuseBrowserDuplicatePayment(deps.store, read.host, intake.key.payer, now());
