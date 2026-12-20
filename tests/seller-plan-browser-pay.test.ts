@@ -2249,3 +2249,57 @@ test("pp11: legacy proven host without token_hash returns reissue guidance", asy
   assert.match(paySrc, /proofReissueRequired/);
   assert.match(paySrc, /Issue a new proof token in step 1/);
 });
+
+async function runVtPlanpay1220MemoryRace(verifyingWritable: boolean) {
+  const store = createMemorySellerPlanStore({ now: () => T0, verifyingWritable });
+  store.setReceipt("500000000", "2026-12-12T00:00:00.000Z");
+  const chain = new FakeBaseChain(() => Math.floor(T0 / 1000));
+  const settles: { key: string; request: number }[] = [];
+  const base = facilitatorFor(chain, { mode: "slow_settled", calls: settles, request: 0, slowMs: 300 });
+  const B_NONCE = `0x${"f2".repeat(32)}`.toLowerCase();
+  const insertBrowser = store.insertReceivedBrowser.bind(store);
+  store.insertReceivedBrowser = async (row, payer, nowIso) => {
+    if (row.nonce.toLowerCase() === B_NONCE) await new Promise((r) => setTimeout(r, 500));
+    return insertBrowser(row, payer, nowIso);
+  };
+  const deps: SellerPlanDeps = {
+    store,
+    nowMs: () => T0,
+    verifyPayment: base.verifyPayment,
+    settlePayment: base.settlePayment,
+    cdpConfigured: () => true,
+    isOwnWallet: async () => false,
+    resolver: null,
+    fetchImpl: async () => new Response("nope", { status: 404 }),
+    rateLimit: allowAll,
+  };
+  await proveHost(deps);
+  const quoteBody = await quoteHost(deps);
+  const postPay = (header: string) =>
+    handleSellerPlan(
+      new NextRequest(`https://vet402.com${SELLER_PLAN_PATH}?host=${encodeURIComponent(HOST)}`, {
+        method: "POST",
+        headers: { "PAYMENT-SIGNATURE": header, [SELLER_PLAN_BROWSER_PAY_HEADER]: "1" },
+      }),
+      deps,
+    );
+  const hA = await signedHeader(quoteBody, "f1", SELLER_PLAN_TIER_99.amountAtomic, T0);
+  const hB = await signedHeader(quoteBody, "f2", SELLER_PLAN_TIER_99.amountAtomic, T0);
+  const keyB = { network: "eip155:8453", payer: payer.address.toLowerCase(), nonce: `0x${"f2".repeat(32)}` };
+  const [ra, rb] = await Promise.all([postPay(hA), postPay(hB)]);
+  assert.equal(ra.status, 200, JSON.stringify(await ra.clone().json()));
+  const rbBody = await rb.json();
+  assert.equal(rb.status, 200, JSON.stringify(rbBody));
+  assert.equal(rbBody.error, "seller_plan_already_paid");
+  assert.equal(rbBody.charged, false);
+  assert.equal(settles.length, 1);
+  assert.equal(await store.isBrowserRefusedAuthorization(keyB), true);
+}
+
+test("vt_planpay_1220: browser race after verifying-state SQL does not settle twice", async () => {
+  await runVtPlanpay1220MemoryRace(true);
+});
+
+test("vt_planpay_1220: browser race before verifying-state SQL does not settle twice", async () => {
+  await runVtPlanpay1220MemoryRace(false);
+});

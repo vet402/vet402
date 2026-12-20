@@ -615,6 +615,22 @@ function grantIsActive(periodEnd: string, nowMs: number): boolean {
   return Date.parse(periodEnd) > nowMs;
 }
 
+function browserAlreadyPaidResponse(host: string, periodEnd: string): NextResponse {
+  return json(
+    {
+      ok: false,
+      charged: false,
+      error: "seller_plan_already_paid",
+      host,
+      period_end: periodEnd,
+      extended: false,
+      days: SELLER_PLAN_PERIOD_DAYS,
+      renews: false,
+    },
+    200,
+  );
+}
+
 async function refuseBrowserDuplicatePayment(
   store: SellerPlanStore,
   host: string,
@@ -624,19 +640,26 @@ async function refuseBrowserDuplicatePayment(
   const nowIso = new Date(nowMs).toISOString();
   const prior = (await store.latestFulfilledGrant(host, payer, nowIso)) ?? (await store.grantForHost(host));
   if (!prior || !grantIsActive(prior.periodEnd, nowMs)) return null;
-  return json(
-    {
-      ok: false,
-      charged: false,
-      error: "seller_plan_already_paid",
-      host,
-      period_end: prior.periodEnd,
-      extended: false,
-      days: SELLER_PLAN_PERIOD_DAYS,
-      renews: false,
-    },
-    200,
-  );
+  return browserAlreadyPaidResponse(host, prior.periodEnd);
+}
+
+async function finishBrowserActiveGrant(c: Ctx, key: AuthorizationKey, periodEnd: string): Promise<NextResponse> {
+  const notReady = await rememberBrowserRefusedPaymentOpen(c, key);
+  if (notReady) return notReady;
+  return browserAlreadyPaidResponse(c.host, periodEnd);
+}
+
+async function browserDuplicateBeforeSettle(c: Ctx, payer: string, key: AuthorizationKey): Promise<NextResponse | null> {
+  if (!c.browserPay) return null;
+  const dup = await refuseBrowserDuplicatePayment(c.deps.store, c.host, payer, c.now());
+  if (!dup) return null;
+  try {
+    await c.deps.store.rememberBrowserRefusedAuthorization(key);
+  } catch (error) {
+    if (isMissingSchemaError(error)) return notReady();
+    throw error;
+  }
+  return dup;
 }
 
 /**
@@ -717,8 +740,15 @@ async function rememberBrowserRefusedPaymentOpen(c: Ctx, key: AuthorizationKey):
   return null;
 }
 
-async function insertOpenRow(c: Ctx, intake: Intake, quote: SellerPlanQuote, paid: ReturnType<typeof sellerPlanRequirements>) {
-  return c.deps.store.insertReceived({
+type OpenInsertOutcome = { inserted: boolean; activeGrantPeriodEnd?: string };
+
+async function insertOpenRow(
+  c: Ctx,
+  intake: Intake,
+  quote: SellerPlanQuote,
+  paid: ReturnType<typeof sellerPlanRequirements>,
+): Promise<OpenInsertOutcome> {
+  const row = {
     ...intake.key,
     authHash: intake.hash,
     host: c.host,
@@ -727,15 +757,19 @@ async function insertOpenRow(c: Ctx, intake: Intake, quote: SellerPlanQuote, pai
     tier: quote.tier,
     validAfter: Number(intake.auth.validAfter),
     validBefore: Number(intake.auth.validBefore),
-  });
+  };
+  if (c.browserPay) {
+    const result = await c.deps.store.insertReceivedBrowser(row, intake.key.payer, new Date(c.now()).toISOString());
+    if (result.kind === "active_grant") return { inserted: false, activeGrantPeriodEnd: result.periodEnd };
+    return { inserted: result.kind === "inserted" };
+  }
+  const inserted = await c.deps.store.insertReceived(row);
+  return { inserted };
 }
 
-async function afterOpenInsert(
-  c: Ctx,
-  intake: Intake,
-  inserted: boolean,
-): Promise<NextResponse | null> {
-  if (inserted) return null;
+async function afterOpenInsert(c: Ctx, intake: Intake, outcome: OpenInsertOutcome): Promise<NextResponse | null> {
+  if (outcome.activeGrantPeriodEnd) return finishBrowserActiveGrant(c, intake.key, outcome.activeGrantPeriodEnd);
+  if (outcome.inserted) return null;
   const row = await c.deps.store.get(intake.key);
   // 同じ鍵の行が無いのに入らなかった = 同じ host の別の署名が先に開いた行を取った（同時の 2 本目）。facilitator に送らない。
   if (!row) {
@@ -766,9 +800,11 @@ async function openAndSettleAfterVerify(
   } catch {
     return json({ error: "facilitator_unavailable", charged: false }, 502);
   }
-  const inserted = await insertOpenRow(c, intake, quote, paid);
-  const blocked = await afterOpenInsert(c, intake, inserted);
+  const insertOutcome = await insertOpenRow(c, intake, quote, paid);
+  const blocked = await afterOpenInsert(c, intake, insertOutcome);
   if (blocked) return blocked;
+  const dupBeforeSettle = await browserDuplicateBeforeSettle(c, intake.key.payer, intake.key);
+  if (dupBeforeSettle) return dupBeforeSettle;
   return claimAndSettle(c, intake);
 }
 
@@ -780,16 +816,16 @@ async function openAndSettle(c: Ctx, intake: Intake, quote: SellerPlanQuote): Pr
   if (!(await c.deps.store.canWriteVerifying())) {
     return openAndSettleAfterVerify(c, intake, quote, paid);
   }
-  let inserted: boolean;
+  let insertOutcome: OpenInsertOutcome;
   try {
-    inserted = await insertOpenRow(c, intake, quote, paid);
+    insertOutcome = await insertOpenRow(c, intake, quote, paid);
   } catch (error) {
     if (!(await c.deps.store.canWriteVerifying())) {
       return openAndSettleAfterVerify(c, intake, quote, paid);
     }
     throw error;
   }
-  const blocked = await afterOpenInsert(c, intake, inserted);
+  const blocked = await afterOpenInsert(c, intake, insertOutcome);
   if (blocked) return blocked;
   try {
     const verified = await (c.deps.verifyPayment ?? verifyPayment)(
@@ -812,6 +848,8 @@ async function openAndSettle(c: Ctx, intake: Intake, quote: SellerPlanQuote): Pr
     if (!row) return json({ error: "temporarily_unavailable", charged: false }, 503, { "Retry-After": "2" });
     if (row.state !== "received") return continueRow(c, intake, row);
   }
+  const dupBeforeSettle = await browserDuplicateBeforeSettle(c, intake.key.payer, intake.key);
+  if (dupBeforeSettle) return dupBeforeSettle;
   return claimAndSettle(c, intake);
 }
 
