@@ -45,8 +45,8 @@ export const REASON_CODES: readonly ReasonCodeDoc[] = [
     code: "l0_fail",
     role: "payer",
     effect: "BLOCK",
-    meaning: "Two probes in a row got no valid 402 payment request.",
-    forPayer: "Do not pay: the URL is not answering as an x402 seller right now.",
+    meaning: "Two probes in a row failed vet402's 402 check.",
+    forPayer: "Do not pay: two probes in a row failed vet402's 402 check.",
     sellerCanFix: "yes",
   },
   {
