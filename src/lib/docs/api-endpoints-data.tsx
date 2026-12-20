@@ -18,6 +18,12 @@ import { inviteRequired } from "@/lib/dashboard/signup-core";
 import { mcpCheckRateLimitedNextStep } from "@/lib/api/next-step";
 import { mcpBucketCapPhrase } from "@/lib/mcp/public-limits";
 import { SITE_URL } from "@/lib/site-url";
+import {
+  PRICE_REFERENCE_MIN_DISTINCT_SETTLED_30D,
+  PRICE_REFERENCE_MIN_DISTINCT_SETTLED_USD_30D,
+  PRICE_REFERENCE_MIN_LISTINGS_N,
+  PRICE_REFERENCE_MIN_USD_READABLE_LISTINGS,
+} from "@/lib/price-reference/aggregate";
 import { MCP_DOCS_CONNECT_CURSOR } from "@/lib/docs/mcp-page-text";
 import {
   API_DOCS_PRIMARY_INTEGRATION_LEAD,
@@ -377,6 +383,18 @@ export function apiDocEndpoints(at: Date = new Date()): ApiDocEndpoint[] {
     path: "/api/v1/reliability",
     note: "Key-less, signed read of aggregate L1 purchase outcomes for the trailing 30 days: attempts, settled, delivered, settled but not delivered, inconclusive, and the same split by chain, with the same definitions as l1 on /api/v1/observatory/state. Refunds are USDC transfers to the vet402 Base payer wallet from a payTo vet402 paid, with the refund index read-through time. No seller is named. The report is recomputed after 6 hours. computedAt is the time to cite. 30 requests a minute per IP. 503 when the database cannot be read.",
     response: `{ "status": "ok", "windowDays": 30, "windowStart": "…", "windowEnd": "…", "computedAt": "…", "nextRefreshBy": "…", "totals": { "attempts": 0, "settled": 0, "delivered": 0, "settledNotDelivered": 0, "inconclusive": 0, "inconclusiveSettled": 0 }, "byChain": [ { "chain": "Base", "label": "Base", "network": "eip155:8453", "attempts": 0, "settled": 0, "delivered": 0, "settledNotDelivered": 0, "inconclusive": 0, "inconclusiveSettled": 0 } ], "refunds": { "readThrough": "…", "refundTransfers": 0, "refundedUnits": "0", "networksRead": ["eip155:8453"] }, "byTier": null, "byTierNote": "…", "definitions": { … } }`,
+  },
+  {
+    method: "GET",
+    path: "/api/v1/price-reference?use_bucket=weather",
+    note: `Behind PRICE_REFERENCE_ENABLED. Default off. While the flag is off this path answers 404 like an unknown API route. Key-less signed price_reference.v1 for a capability use_bucket (16 allowed tags). Aggregates active listings and vet402 L1 settled purchases in the last 30 days. When listings_n is below ${PRICE_REFERENCE_MIN_LISTINGS_N} or distinct_settled_30d is below ${PRICE_REFERENCE_MIN_DISTINCT_SETTLED_30D}, status is insufficient_sample and price fields are null. When settled purchases exist, status stays insufficient_sample unless at least ${PRICE_REFERENCE_MIN_USD_READABLE_LISTINGS} listing has a USD-readable price and USD-settled endpoints are at least ${PRICE_REFERENCE_MIN_DISTINCT_SETTLED_USD_30D}. delivered_rate_30d, effective_price_median_usd, and delivered_per_dollar stay null unless at least ${PRICE_REFERENCE_MIN_DISTINCT_SETTLED_USD_30D} settled USD purchases in the bucket have payload_non_empty recorded (unknown payload rows are excluded from the rate). Optional network (CAIP-2, for example eip155:8453) limits listings and purchases to that network. Listings without a network are omitted when network is set. MCP get_price_reference is listed only when the flag is on and returns the same JSON. No key and no charge.`,
+    response: `{ "type": "price_reference.v1", "input": { "use_bucket": "weather", "network": null }, "status": "insufficient_sample", "listings_n": 0, "distinct_settled_30d": 0, "price_usd": null, "delivered_rate_30d": null, "effective_price_median_usd": null, "delivered_per_dollar": null, "protect_pass_rate_30d": null, "signature_envelope": { "algorithm": "Ed25519", "canonicalization": "RFC8785-JCS", "key_id": "…", "issued_at": "…", "expires_at": "…", "signature": "0x…" } }`,
+  },
+  {
+    method: "GET",
+    path: "/api/v1/price-reference/bulk",
+    note: "Reserved bulk time series for price_reference.v1. Behind PRICE_REFERENCE_ENABLED and PRICE_REFERENCE_BULK_ENABLED. Default off. Returns 404 unless both flags are true. No charge in the current release.",
+    response: `{ "error": "not_found", "path": "/api/v1/price-reference/bulk", "message": "No API route matches this path. See the documented endpoints at /docs/api, or the machine-readable schema at /openapi.yaml.", "documentation": "https://vet402.com/docs/api", "schema": "https://vet402.com/openapi.yaml" }`,
   },
   {
     method: "GET",

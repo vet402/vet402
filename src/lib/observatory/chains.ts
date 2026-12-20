@@ -531,10 +531,22 @@ const NETWORK_USDC_ASSET: Record<string, string> = {
   "eip155:43114": "0xb97ef9ef8734c71904d8002f8b6bc66dd9c48a6e",
 };
 
+/** EURC on EVM chains vet402 may record in L1 purchases (6 decimal stablecoin units, spec P2-2). */
+const NETWORK_EURC_ASSET: Record<string, string> = {
+  "eip155:8453": "0x60a3e35cc4ba33e8699b11cfa08cb3788595954c",
+  "eip155:43114": "0xc891eb4cbdeff6e073e859e987815ed1505c2acd",
+};
+
 export function usdcAssetForNetwork(network: string | null | undefined): string | null {
   if (!network) return null;
   const id = (toCaip2(network) ?? network).toLowerCase();
   return NETWORK_USDC_ASSET[id] ?? null;
+}
+
+export function eurcAssetForNetwork(network: string | null | undefined): string | null {
+  if (!network) return null;
+  const id = (toCaip2(network) ?? network).toLowerCase();
+  return NETWORK_EURC_ASSET[id] ?? null;
 }
 
 /** Block-explorer URL for a settlement tx on the given network, or null when the chain has no explorer here or the tx is not well-formed for it. */

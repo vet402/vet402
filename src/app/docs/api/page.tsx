@@ -16,6 +16,7 @@ import { pageMetadata, breadcrumbJsonLd, publisherOrg, webApiJsonLd } from "@/li
 import { safeJsonLd } from "@/lib/util/json-ld";
 import { buildMonth } from "@/lib/build-month";
 import { API_DOCS_ANSWER } from "@/lib/docs/api-page-text";
+import { CAPABILITY_TAGS } from "@/lib/discovery/capability-tags";
 import { inviteRequired } from "@/lib/dashboard/signup-core";
 import QuickStart from "@/components/docs/QuickStart";
 import { docsKeyedDecisionCurl } from "@/lib/docs/signup-first-call";
@@ -40,6 +41,7 @@ const TOC: TocItem[] = [
   { href: "#verdicts", label: "Decision verdicts & reason codes" },
   { href: "#score-bands", label: "Score bands" },
   { href: "#rate-limits", label: "Rate limits" },
+  { href: "#capability-tags", label: "Capability tags (use_bucket)" },
   {
     href: "#endpoints",
     label: "Endpoints",
@@ -266,6 +268,28 @@ export default async function ApiDocsPage() {
             this line once. It draws one unit from the monthly quota of keyed calls on the Free plan.
           </p>
         </div>
+      </section>
+
+      <section id="capability-tags" className="scroll-mt-32 space-y-3">
+        <h2 className="sec-head">Capability tags (use_bucket)</h2>
+        <p className="max-w-[62ch] text-brand">
+          MCP <code className="text-brand-deep">get_price_reference</code> and{" "}
+          <code className="text-brand-deep">GET /api/v1/price-reference</code> sit behind{" "}
+          <code className="text-brand-deep">PRICE_REFERENCE_ENABLED</code> (default off).
+          While the flag is off the HTTP path answers 404 like an unknown API route and MCP does not list the tool.
+          When the flag is on they take{" "}
+          <code className="text-brand-deep">use_bucket</code> from this closed list.
+          A listing enters the signed cohort when an operator tagged that listing with the requested use_bucket.
+          vet402 does not infer a use_bucket from the URL path or description. Untagged listings stay out of the signed cohort.
+          protect_pass_rate_30d is null in the first release because Protect outcome rows do not yet carry use_bucket.
+        </p>
+        <ul className="list-disc space-y-1 pl-5 text-brand">
+          {CAPABILITY_TAGS.map((tag) => (
+            <li key={tag}>
+              <code className="text-brand-deep">{tag}</code>
+            </li>
+          ))}
+        </ul>
       </section>
 
       <ApiDocsRest inviteRequired={inviteRequired()} />

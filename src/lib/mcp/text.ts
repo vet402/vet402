@@ -68,6 +68,15 @@ export const TOOL_TEXT = {
       "When approved, returns payment_header (X-PAYMENT or PAYMENT-SIGNATURE) once if retrieval_token matches. A second poll returns approved with payment_header null. " +
       "After paying, use check_payment_proof and check_after_payment as described in after_pay. vet402 does not relay payment to the seller.",
   },
+  get_price_reference: {
+    title: "Delivery-adjusted price reference by use",
+    description:
+      "Required: use_bucket (one of the 16 capability tags, for example web-search or weather). " +
+      "Optional: network (CAIP-2, for example eip155:8453). " +
+      "Returns a signed price_reference.v1 summary for that use bucket from vet402 listings and L1 purchase outcomes in the last 30 days. " +
+      "vet402 does not charge for this read and does not pay any seller. " +
+      `Allowed use_bucket values are at ${SITE}/docs/api#capability-tags.`,
+  },
   verify_mandate: {
     title: "Verify enterprise payment mandate",
     description:
@@ -266,6 +275,10 @@ export const INPUT_TEXT = {
   approval_id: "The id returned by request_payment_approval.",
   approval_retrieval_token:
     "The retrieval_token returned once by request_payment_approval. Required to read payment_header. Do not put it in the approval_url.",
+  use_bucket:
+    "Use category (spec capability tag), for example web-search, weather, or llm-inference. Must be one of the 16 allowed tags.",
+  price_reference_network:
+    "Optional CAIP-2 network filter, for example eip155:8453. When omitted, purchases across networks in the bucket are included.",
 } as const;
 
 /** 出力に載る固定文。 */
@@ -282,6 +295,8 @@ export const OUTPUT_TEXT = {
   otherChainsPage:
     "This host has no active Base listing, so its public page lists the latest purchase of each listing on other chains. next_purchase_earliest_at stays null on that page.",
 } as const;
+
+const USE_BUCKET_DOC = "See https://vet402.com/docs/api#capability-tags.";
 
 /** エラーの語（isError の本文）。 */
 export const ERROR_TEXT = {
@@ -342,6 +357,9 @@ export const ERROR_TEXT = {
   chain_unreadable: "The ERC-8004 registry or the feedback URI could not be read right now. Retry in 30 seconds.",
   missing_approval_id: "Pass id from request_payment_approval.",
   approval_not_found: "No payment approval request matches this id.",
+  missing_use_bucket: `Pass use_bucket, for example weather. ${USE_BUCKET_DOC}`,
+  invalid_use_bucket: `use_bucket is not in the allowed vocabulary. ${USE_BUCKET_DOC}`,
+  signature_unavailable: "Signed price reference is not available right now. Retry in 30 seconds.",
 } as const;
 
 /** 検査用: 固定文を全部 1 本の配列で返す（tests/mcp-plain-english.test.ts）。 */
