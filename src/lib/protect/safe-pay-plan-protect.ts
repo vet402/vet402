@@ -735,7 +735,11 @@ export async function attachSafePayProtect(
   let registered: boolean;
   let bridgeUnavailable: boolean;
   if (opts.sellerRegistration) {
-    const listingStatus = listingProtectRegistrationStatus(opts.sellerRegistration, url, plan.pay_to ?? undefined);
+    const listingStatus = listingProtectRegistrationStatus(
+      opts.sellerRegistration,
+      url,
+      plan.pay_to ?? seller.verified_terms?.pay_to,
+    );
     bridgeUnavailable = listingStatus === "unavailable";
     registered = listingStatus === "registered";
   } else {
