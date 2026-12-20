@@ -242,6 +242,10 @@ export function sellerPlanBrowserPaymentSettled(body: {
 export const SELLER_PLAN_SETTLEMENT_PENDING_MESSAGE =
   "Payment received. The seller plan activates when settlement finishes on Base.";
 
+/** Pay POST outcome unclear (HTTP failure, empty body, or inconclusive 2xx). Do not imply charged. */
+export const SELLER_PLAN_PAY_STATUS_UNKNOWN_MESSAGE =
+  "Payment status unknown. Check status or resend the same payment.";
+
 /** 200 with a grant is complete. charged true without a finished grant keeps the pending sentence. */
 export function sellerPlanBrowserPayResultMessage(body: {
   ok?: boolean;
@@ -456,7 +460,28 @@ function grantPeriodEndShowsActive(payBody: SellerPlanPayPostBody): boolean {
   return Date.parse(payBody.period_end) > Date.now();
 }
 
-function sellerPlanBrowserPayFromPost(payRes: Response, payBody: SellerPlanPayPostBody, paymentHeader: string): SellerPlanBrowserPayResult {
+function sellerPlanBrowserPayHoldMessage(payBody: SellerPlanPayPostBody): string {
+  if (sellerPlanPayResponseMayHaveCharged(payBody)) {
+    return sellerPlanBrowserPayResultMessage(payBody);
+  }
+  return SELLER_PLAN_PAY_STATUS_UNKNOWN_MESSAGE;
+}
+
+function sellerPlanBrowserPayHoldCharged(payBody: SellerPlanPayPostBody): boolean | "unknown" {
+  if (payBody.charged === true) return true;
+  if (payBody.charged === "unknown") return "unknown";
+  if (sellerPlanPayResponseMayHaveCharged(payBody)) return true;
+  return "unknown";
+}
+
+/**
+ * Classify a signed pay POST: settled, active, definite refusal (charged:false + known code), or hold everything else.
+ */
+export function classifySellerPlanBrowserPayPost(
+  payRes: { ok: boolean },
+  payBody: SellerPlanPayPostBody,
+  paymentHeader: string,
+): SellerPlanBrowserPayResult {
   if (
     payRes.ok &&
     payBody.charged === false &&
@@ -476,31 +501,23 @@ function sellerPlanBrowserPayFromPost(payRes: Response, payBody: SellerPlanPayPo
       message: sellerPlanGrantActiveMessage(payBody.period_end),
     };
   }
-  if (!payRes.ok) {
-    if (sellerPlanPayResponseMayHaveCharged(payBody)) {
-      return {
-        kind: "hold",
-        charged: payBody.charged === true || payBody.charged === "unknown" ? payBody.charged : true,
-        error: payBody.error,
-        message: sellerPlanBrowserPayResultMessage(payBody),
-        paymentHeader,
-      };
-    }
-    if (sellerPlanPayResponseDefiniteRefusal(payBody)) {
-      return { kind: "error", message: payBody.error ?? "payment_failed" };
-    }
-    return {
-      kind: "hold",
-      charged: "unknown",
-      error: payBody.error,
-      message: SELLER_PLAN_SETTLEMENT_PENDING_MESSAGE,
-      paymentHeader,
-    };
+  if (payRes.ok && sellerPlanBrowserPaymentSettled(payBody)) {
+    return { kind: "settled", body: payBody };
   }
-  if (!sellerPlanBrowserPaymentSettled(payBody)) {
-    return { kind: "error", message: payBody.error ?? "payment_not_settled" };
+  if (sellerPlanPayResponseDefiniteRefusal(payBody)) {
+    return { kind: "error", message: payBody.error ?? "payment_failed" };
   }
-  return { kind: "settled", body: payBody };
+  return {
+    kind: "hold",
+    charged: sellerPlanBrowserPayHoldCharged(payBody),
+    error: payBody.error,
+    message: sellerPlanBrowserPayHoldMessage(payBody),
+    paymentHeader,
+  };
+}
+
+function sellerPlanBrowserPayFromPost(payRes: Response, payBody: SellerPlanPayPostBody, paymentHeader: string): SellerPlanBrowserPayResult {
+  return classifySellerPlanBrowserPayPost(payRes, payBody, paymentHeader);
 }
 
 /** Resend the same PAYMENT-SIGNATURE after an inconclusive pay POST (no new wallet signature). */
@@ -584,8 +601,8 @@ export async function runSellerPlanBrowserPay(input: {
   } catch {
     return {
       kind: "hold",
-      charged: true,
-      message: SELLER_PLAN_SETTLEMENT_PENDING_MESSAGE,
+      charged: "unknown",
+      message: SELLER_PLAN_PAY_STATUS_UNKNOWN_MESSAGE,
       paymentHeader: header,
     };
   }

@@ -374,12 +374,14 @@ if (!TEST_DB) {
     // 再監査: 同じ host に別々の署名を同時に 2 本。部分一意索引が関所になり、settle は 1 回、もう 1 本は 409。
     // settle を遅らせて 2 本を重ねる（1 本目が終わってから 2 本目が来るのは正しい延長で、競合ではない）。
     const raceSettleCalls: { key: string; request: number }[] = [];
+    let raceVerifies = 0;
     const slow = facilitatorFor(chain, { mode: "slow_settled", calls: raceSettleCalls, request: 0, slowMs: 300 });
     // verify も遅らせ、2 本とも「開いた行なし」を読んだ後で INSERT に来るようにする（関所が無ければ両方 settle する形）。
     const slowVerify = slow.verifyPayment!;
     const raceDeps = {
       ...deps,
       verifyPayment: async (...args: Parameters<typeof slowVerify>) => {
+        raceVerifies += 1;
         await new Promise((r) => setTimeout(r, 200));
         return slowVerify(...args);
       },
@@ -396,6 +398,7 @@ if (!TEST_DB) {
     const refused = ra.status === 409 ? ra : rb;
     assert.equal(((await refused.json()) as { error: string }).error, "seller_plan_payment_open");
     assert.equal(raceSettleCalls.length, 1);
+    assert.equal(raceVerifies, 1);
     assert.equal(await ledgerFor(), raceLedger + 1);
     const openNow = rowsOf<{ n: string }>(
       await db.execute(sql`SELECT count(*)::text AS n FROM seller_plan_authorizations WHERE host = ${LOST} AND state IN ('received', 'settling', 'pending')`),

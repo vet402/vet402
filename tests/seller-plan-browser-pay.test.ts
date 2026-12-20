@@ -2049,6 +2049,102 @@ test("pp13: empty 504 pay POST holds the same signature for resend", async () =>
   if (result.kind === "hold") assert.equal(result.paymentHeader, heldHeader);
 });
 
+test("pp15 high: inconclusive HTTP 200 holds the signature and does not allow another sign", async () => {
+  const { sellerPlanBrowserPayFromHttpPost, sellerPlanBrowserPayHoldsSignature } = await import(
+    "@/lib/billing/seller-plan-browser"
+  );
+  const header = "pp15-pending-n1";
+  const result = sellerPlanBrowserPayFromHttpPost(
+    200,
+    { error: "seller_plan_pending", charged: "unknown" },
+    header,
+  );
+  assert.equal(sellerPlanBrowserPayHoldsSignature(result), true);
+  if (result.kind === "hold") {
+    assert.equal(result.paymentHeader, header);
+    assert.notEqual(result.charged, false);
+  }
+});
+
+test("pp15: fetch throw after sign uses unknown status message without charged true", async () => {
+  const { runSellerPlanBrowserPay, SELLER_PLAN_PAY_STATUS_UNKNOWN_MESSAGE } = await import(
+    "@/lib/billing/seller-plan-browser"
+  );
+  const result = await runSellerPlanBrowserPay({
+    host: HOST,
+    account: payer.address,
+    phase: "proven",
+    displayAtomic: SELLER_PLAN_TIER_99.amountAtomic,
+    proofToken: "ab".repeat(32),
+    eth: { request: async () => "0x" + "cc".repeat(65) },
+    fetchImpl: async (_url, init) => {
+      if ((init?.method ?? "GET") === "GET") {
+        return Response.json({ host: HOST, active: false });
+      }
+      if (!init?.headers || !(init.headers instanceof Headers) || !init.headers.get("PAYMENT-SIGNATURE")) {
+        return Response.json(matchingQuote402(), { status: 402 });
+      }
+      throw new Error("network down");
+    },
+    signPayment: async () => ({ header: "signed-after-network-down", amountAtomic: SELLER_PLAN_TIER_99.amountAtomic }),
+  });
+  assert.equal(result.kind, "hold");
+  if (result.kind === "hold") {
+    assert.equal(result.charged, "unknown");
+    assert.equal(result.message, SELLER_PLAN_PAY_STATUS_UNKNOWN_MESSAGE);
+    assert.equal(result.paymentHeader, "signed-after-network-down");
+  }
+});
+
+test("pp15: parallel browser nonces: second is payment_open, facilitator verify once, refused ledger", async () => {
+  const store = createMemorySellerPlanStore({ now: () => T0 });
+  store.setReceipt("500000000", "2026-12-12T00:00:00.000Z");
+  const chain = new FakeBaseChain(() => Math.floor(T0 / 1000));
+  const settles: { key: string; request: number }[] = [];
+  let verifies = 0;
+  const base = facilitatorFor(chain, { mode: "slow_settled", calls: settles, request: 0, slowMs: 200 });
+  const verify = base.verifyPayment!;
+  const deps: SellerPlanDeps = {
+    store,
+    nowMs: () => T0,
+    verifyPayment: async (...args) => {
+      verifies += 1;
+      await new Promise((r) => setTimeout(r, 50));
+      return verify(...args);
+    },
+    settlePayment: base.settlePayment,
+    cdpConfigured: () => true,
+    isOwnWallet: async () => false,
+    resolver: null,
+    fetchImpl: async () => new Response("nope", { status: 404 }),
+    rateLimit: allowAll,
+  };
+  await proveHost(deps);
+  const quoteBody = await quoteHost(deps);
+  const signHeader = async (byte: string) =>
+    signedHeader(quoteBody, byte, SELLER_PLAN_TIER_99.amountAtomic, T0);
+  const postPay = (header: string) =>
+    handleSellerPlan(
+      new NextRequest(`https://vet402.com${SELLER_PLAN_PATH}?host=${encodeURIComponent(HOST)}`, {
+        method: "POST",
+        headers: { "PAYMENT-SIGNATURE": header, [SELLER_PLAN_BROWSER_PAY_HEADER]: "1" },
+      }),
+      deps,
+    );
+  const hA = await signHeader("e1");
+  const hB = await signHeader("e2");
+  const keyB = { network: "eip155:8453", payer: payer.address.toLowerCase(), nonce: `0x${"e2".repeat(32)}` };
+  const [ra, rb] = await Promise.all([postPay(hA), postPay(hB)]);
+  assert.deepEqual([ra.status, rb.status].sort(), [200, 409]);
+  const refused = ra.status === 409 ? ra : rb;
+  const refusedBody = await refused.json();
+  assert.equal(refusedBody.error, "seller_plan_payment_open");
+  assert.equal(refusedBody.charged, false);
+  assert.equal(verifies, 1);
+  assert.equal(settles.length, 1);
+  assert.equal(await store.isBrowserRefusedAuthorization(keyB), true);
+});
+
 test("pp13: charged false with unknown error on 502 holds the signature", async () => {
   const {
     sellerPlanBrowserPayFromHttpPost,
@@ -2083,11 +2179,13 @@ test("pp13 property: inconclusive pay POST never allows Sign payment until hold 
     sellerPlanBrowserPayFromHttpPost,
     sellerPlanBrowserPayHoldsSignature,
     sellerPlanPayResponseDefiniteRefusal,
-    sellerPlanPayResponseMayHaveCharged,
   } = await import("@/lib/billing/seller-plan-browser");
   const paySrc = readFileSync("src/components/sellers/SellerPlanBrowserPay.tsx", "utf8");
   assert.match(paySrc, /Sign payment on Base/);
-  const statuses = [400, 402, 403, 404, 409, 429, 500, 502, 503, 504];
+  assert.match(paySrc, /classifySellerPlanBrowserPayPost|sellerPlanBrowserPayHoldsSignature/);
+  const browserSrc = readFileSync("src/lib/billing/seller-plan-browser.ts", "utf8");
+  assert.match(browserSrc, /export function classifySellerPlanBrowserPayPost/);
+  const statuses = [200, 400, 402, 403, 404, 409, 429, 500, 502, 503, 504];
   const bodies: import("@/lib/billing/seller-plan-browser").SellerPlanPayPostBody[] = [
     {},
     { charged: true },
@@ -2102,19 +2200,18 @@ test("pp13 property: inconclusive pay POST never allows Sign payment until hold 
   for (const status of statuses) {
     for (const body of bodies) {
       const result = sellerPlanBrowserPayFromHttpPost(status, body, header);
-      const mayCharge = sellerPlanPayResponseMayHaveCharged(body);
       const definite = sellerPlanPayResponseDefiniteRefusal(body);
-      if (mayCharge || (!definite && !mayCharge)) {
+      if (result.kind === "settled" || result.kind === "active") {
+        assert.equal(sellerPlanBrowserPayHoldsSignature(result), false, `status ${status} body ${JSON.stringify(body)}`);
+      } else if (definite) {
+        assert.equal(result.kind, "error", `status ${status} body ${JSON.stringify(body)}`);
+      } else {
         assert.equal(
           sellerPlanBrowserPayHoldsSignature(result),
           true,
           `status ${status} body ${JSON.stringify(body)}`,
         );
-        if (sellerPlanBrowserPayHoldsSignature(result)) {
-          assert.equal(result.paymentHeader, header);
-        }
-      } else {
-        assert.equal(result.kind, "error", `status ${status} body ${JSON.stringify(body)}`);
+        if (result.kind === "hold") assert.equal(result.paymentHeader, header);
       }
       const signatureHeld = sellerPlanBrowserPayHoldsSignature(result);
       const allowsSignButton =
