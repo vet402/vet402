@@ -537,16 +537,17 @@ export function evaluateProtectPlan(input: ProtectPlanEvalInput): ProtectPlanEva
     );
   }
 
-  if (input.registryUnavailableContinue) {
+  if (
+    input.registryUnavailableContinue &&
+    (input.recommendation === "ALLOW" || input.recommendation === "WARN")
+  ) {
     const unregisteredNext =
       input.recommendation === "WARN"
         ? nextFor("select_alternative", "bridge_unavailable", false, null, {
             mcp_tool: "find_x402_sellers",
             mcp_args: findRegisteredSellerArgs(input.planUrl),
           })
-        : input.recommendation === "ALLOW"
-          ? nextFor("call_standard_x402", "bridge_unavailable", false, null)
-          : nextFor("abort", "bridge_unavailable", false, null);
+        : nextFor("call_standard_x402", "bridge_unavailable", false, null);
     return closedEval("bridge_unavailable", "bridge_unavailable", closedFees, unregisteredNext);
   }
 

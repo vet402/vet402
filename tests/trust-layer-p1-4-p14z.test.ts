@@ -256,6 +256,35 @@ test("p14z high2: recommendation x registration table pins reason_code and retry
   }
 });
 
+test("p14z high: registryUnavailableContinue applies only to ALLOW and WARN", () => {
+  flagsBothOn();
+  const blocked = evaluateProtectPlan({
+    recommendation: "BLOCK",
+    registered: false,
+    registryUnavailableContinue: true,
+    amountUsd: 1,
+    sessionEconomicOk: true,
+    planUrl: API,
+  });
+  assert.equal(blocked.next_action.action_kind, "abort");
+  assert.equal(blocked.next_action.reason_code, "score_blocked");
+  assert.equal(blocked.protect.reason_code, "score_blocked");
+  assert.equal(protectUnavailableRetryable(blocked.next_action.reason_code), false);
+
+  const missing = evaluateProtectPlan({
+    recommendation: null,
+    registered: false,
+    registryUnavailableContinue: true,
+    amountUsd: 1,
+    sessionEconomicOk: true,
+    planUrl: API,
+  });
+  assert.equal(missing.next_action.action_kind, "abort");
+  assert.equal(missing.next_action.reason_code, "recommendation_unavailable");
+  assert.equal(missing.protect.reason_code, "recommendation_unavailable");
+  assert.equal(protectUnavailableRetryable(missing.next_action.reason_code), false);
+});
+
 test("p14z high2: WARN registry unavailable on plan and eligibility is bridge_unavailable retryable", async () => {
   flagsBothOn();
   const { buildDecision } = await import("@/lib/decision/decide");
