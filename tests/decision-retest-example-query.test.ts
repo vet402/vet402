@@ -114,6 +114,110 @@ test("example query match is case-insensitive on method", async () => {
   assert.equal(retestExampleQueryMatches(listing, retest), true);
 });
 
+test("coerceRetestExampleCandidates treats broken or non-array JSON as no candidates", async () => {
+  const { coerceRetestExampleCandidates } = await import("@/lib/decision/retest-example-query");
+  assert.deepEqual(coerceRetestExampleCandidates(null), { candidates: [], rejected: false });
+  assert.deepEqual(coerceRetestExampleCandidates([{ id: "a" }]), { candidates: [{ id: "a" }], rejected: false });
+  assert.deepEqual(coerceRetestExampleCandidates('{"not":"array"}'), { candidates: [], rejected: true });
+  assert.deepEqual(coerceRetestExampleCandidates("{"), { candidates: [], rejected: true });
+  assert.deepEqual(coerceRetestExampleCandidates(42), { candidates: [], rejected: true });
+});
+
+test("lonestaroracle 402 examples: listing, stored queryParams, and retest URL align", async () => {
+  const { retestExampleQueryMatches, SELLER_RETEST_REQUEST_SOURCE } = await import("@/lib/decision/retest-example-query");
+  const { canonicalUrl } = await import("@/lib/ids/canonical");
+  const { declaredQueryParamsForStore, declaredRequestUrlFromDoc } = await import("@/lib/observatory/declared-input-rules");
+  const PAY_LISTING = "0x52ab53912d37759b2ad364f22dd06b16714b6c06";
+  const PAY_RETEST = "0x52Ab53912D37759B2ad364F22dD06B16714b6C06";
+  const NET = "eip155:8453";
+
+  const cases = [
+    {
+      host: "stake",
+      path: "/report",
+      queryParams: { symbol: "ETH" },
+      retest: "https://stake.lonestaroracle.xyz/report?symbol=ETH",
+    },
+    {
+      host: "aero",
+      path: "/pool",
+      queryParams: { address: "0xcDAC0d6c6C59727a65F871236188350531885C43" },
+      retest: "https://aero.lonestaroracle.xyz/pool?address=0xcDAC0d6c6C59727a65F871236188350531885C43",
+    },
+    {
+      host: "contract",
+      path: "/verify",
+      queryParams: {
+        address: "0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48",
+        chain: "eth",
+      },
+      retest:
+        "https://contract.lonestaroracle.xyz/verify?address=0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48&chain=eth",
+    },
+    {
+      host: "conflict",
+      path: "/conflict",
+      queryParams: { country: "Sudan" },
+      retest: "https://conflict.lonestaroracle.xyz/conflict?country=Sudan",
+    },
+    {
+      host: "portfolio",
+      path: "/analyze",
+      queryParams: { tickers: "AAPL,MSFT,NVDA,SPY", weights: "0.4,0.3,0.2,0.1" },
+      retest:
+        "https://portfolio.lonestaroracle.xyz/analyze?tickers=AAPL,MSFT,NVDA,SPY&weights=0.4,0.3,0.2,0.1",
+    },
+    {
+      host: "bundle",
+      path: "/scan",
+      queryParams: { address: "0x66Bdf3fab6C83275F23253c90443365279380ba3" },
+      retest: "https://bundle.lonestaroracle.xyz/scan?address=0x66Bdf3fab6C83275F23253c90443365279380ba3",
+    },
+  ] as const;
+
+  for (const c of cases) {
+    const listingUrl = `https://${c.host}.lonestaroracle.xyz${c.path}`;
+    const doc = { extensions: { bazaar: { info: { input: { queryParams: c.queryParams } } } } };
+    const stored = declaredQueryParamsForStore({ resourceUrl: listingUrl, document: doc });
+    assert.ok(stored, `${c.host}: queryParams should store`);
+    const built = declaredRequestUrlFromDoc({ resourceUrl: listingUrl, document: doc });
+    assert.equal(built.source, "declared", `${c.host}: 402 declares query`);
+    const want = canonicalUrl(c.retest);
+    const gotBuilt = canonicalUrl(built.url);
+    assert.ok(want && gotBuilt && want.url === gotBuilt.url, `${c.host}: request URL from 402`);
+    const listing = {
+      canonicalUrl: listingUrl,
+      method: "GET",
+      network: NET,
+      payTo: PAY_LISTING,
+      declaredInput: { query: "declared", body: "empty", queryParams: stored },
+    };
+    assert.equal(
+      retestExampleQueryMatches(listing, {
+        source: SELLER_RETEST_REQUEST_SOURCE,
+        canonicalUrl: c.retest,
+        method: "GET",
+        network: NET,
+        payTo: PAY_RETEST,
+      }),
+      true,
+      `${c.host}: retest row matches listing example`,
+    );
+  }
+});
+
+test("example query candidates SQL orders and caps before json_agg", () => {
+  const src = readFileSync(join(process.cwd(), "src/lib/decision/seller-facts.ts"), "utf8");
+  const marker = ") AS retest_example_candidates`";
+  const end = src.indexOf(marker);
+  assert.ok(end > 0, "retest_example_candidates subquery");
+  const chunk = src.slice(end - 3500, end + marker.length);
+  assert.match(chunk, /resource_id IS DISTINCT FROM x402_endpoints\.resource_id/);
+  const orderIdx = chunk.indexOf("ORDER BY s.first_seen_at DESC NULLS LAST, s.id DESC");
+  const limitIdx = chunk.indexOf("LIMIT ${PURCHASE_SIBLING_LIMIT}", orderIdx);
+  assert.ok(orderIdx > 0 && limitIdx > orderIdx, "ORDER BY then LIMIT in candidate subquery");
+});
+
 test("public copy names the flag and does not claim the new path while it is off", () => {
   const methodology = readFileSync(join(process.cwd(), "src/app/observatory/methodology/page.tsx"), "utf8");
   const llms = readFileSync(join(process.cwd(), "public/llms.txt"), "utf8");

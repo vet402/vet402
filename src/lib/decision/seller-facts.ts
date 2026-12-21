@@ -49,6 +49,7 @@ import { paytoChangeSignalsOf, type PaytoChangeSignals } from "./payto-change";
 import type { Dialect, Evidence, L2Status, OfferStability, SellerFacts, VerifiedPayTo, VerifiedTerms } from "./types";
 import { endpointIdInSql, fetchL1WindowPurchaseRows, fetchLastDeliveredPurchaseRow, purchaseInputFromL1WindowRow } from "./l1-window-purchases";
 import {
+  coerceRetestExampleCandidates,
   retestExampleQueryEnabled,
   retestExampleQueryMatches,
   SELLER_RETEST_REQUEST_SOURCE,
@@ -970,22 +971,30 @@ export async function loadSellerFacts(endpointUuid: string, opts: LoadSellerFact
              ${
                opts.includeSiblingPurchases === true && retestExampleQueryEnabled()
                  ? sql`, (
-               SELECT coalesce(json_agg(json_build_object(
-                 'id', s.id::text,
-                 'source', s.source,
-                 'canonical_url', coalesce(s.canonical_url, s.resource_url),
-                 'method', coalesce(s.method, 'GET'),
-                 'network', s.network,
-                 'pay_to', s.pay_to
-               )), '[]'::json)
-               FROM x402_endpoints s
-               WHERE s.source = ${SELLER_RETEST_REQUEST_SOURCE}
-                 AND s.id <> x402_endpoints.id
-                 AND s.resource_key = x402_endpoints.resource_key
-                 AND lower(coalesce(s.method, 'GET')) = lower(coalesce(x402_endpoints.method, 'GET'))
-                 AND s.network = x402_endpoints.network
-                 AND (CASE WHEN s.pay_to ~* '^0x' THEN lower(s.pay_to) ELSE s.pay_to END)
-                   = (CASE WHEN x402_endpoints.pay_to ~* '^0x' THEN lower(x402_endpoints.pay_to) ELSE x402_endpoints.pay_to END)
+               SELECT coalesce(
+                 (SELECT json_agg(cand.obj) FROM (
+                   SELECT json_build_object(
+                     'id', s.id::text,
+                     'source', s.source,
+                     'canonical_url', coalesce(s.canonical_url, s.resource_url),
+                     'method', coalesce(s.method, 'GET'),
+                     'network', s.network,
+                     'pay_to', s.pay_to
+                   ) AS obj
+                   FROM x402_endpoints s
+                   WHERE s.source = ${SELLER_RETEST_REQUEST_SOURCE}
+                     AND s.id <> x402_endpoints.id
+                     AND s.resource_key = x402_endpoints.resource_key
+                     AND (s.resource_id IS DISTINCT FROM x402_endpoints.resource_id)
+                     AND lower(coalesce(s.method, 'GET')) = lower(coalesce(x402_endpoints.method, 'GET'))
+                     AND s.network = x402_endpoints.network
+                     AND (CASE WHEN s.pay_to ~* '^0x' THEN lower(s.pay_to) ELSE s.pay_to END)
+                       = (CASE WHEN x402_endpoints.pay_to ~* '^0x' THEN lower(x402_endpoints.pay_to) ELSE x402_endpoints.pay_to END)
+                   ORDER BY s.first_seen_at DESC NULLS LAST, s.id DESC
+                   LIMIT ${PURCHASE_SIBLING_LIMIT}
+                 ) cand),
+                 '[]'::json
+               )
              ) AS retest_example_candidates`
                  : sql``
              }
@@ -997,11 +1006,18 @@ export async function loadSellerFacts(endpointUuid: string, opts: LoadSellerFact
   const exampleQuerySiblingIds: string[] = [];
   if (opts.includeSiblingPurchases === true && retestExampleQueryEnabled()) {
     const raw = ep.retest_example_candidates;
-    const candidates = Array.isArray(raw) ? raw : typeof raw === "string" ? (JSON.parse(raw) as unknown[]) : [];
+    const { candidates, rejected } = coerceRetestExampleCandidates(raw);
+    if (rejected) {
+      logServerErrorSafe("decision.retest_example_candidates", new Error("unreadable retest_example_candidates"));
+    }
+    const resourceIdSiblingIdSet = new Set(
+      (Array.isArray(ep.purchase_endpoint_ids) ? ep.purchase_endpoint_ids : []).filter((id) => id !== ep.id),
+    );
     for (const c of candidates) {
       if (!c || typeof c !== "object") continue;
       const row = c as Record<string, unknown>;
       if (typeof row.id !== "string") continue;
+      if (resourceIdSiblingIdSet.has(row.id)) continue;
       if (
         retestExampleQueryMatches(
           {

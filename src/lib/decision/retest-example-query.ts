@@ -131,3 +131,19 @@ export function declaredInputWithStoredQueryParams(
   if (!queryParams) return summary;
   return { ...summary, queryParams };
 }
+
+/** DB の retest_example_candidates を配列に読む。壊れている・型が違うときは空（判定は続行）。 */
+export function coerceRetestExampleCandidates(raw: unknown): { candidates: unknown[]; rejected: boolean } {
+  if (raw === null || raw === undefined) return { candidates: [], rejected: false };
+  if (Array.isArray(raw)) return { candidates: raw, rejected: false };
+  if (typeof raw === "string") {
+    try {
+      const parsed = JSON.parse(raw) as unknown;
+      if (Array.isArray(parsed)) return { candidates: parsed, rejected: false };
+      return { candidates: [], rejected: true };
+    } catch {
+      return { candidates: [], rejected: true };
+    }
+  }
+  return { candidates: [], rejected: true };
+}

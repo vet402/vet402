@@ -37,7 +37,6 @@ if (!TEST_DB) {
     let seq = 0;
     const FLAG = "DECISION_RETEST_EXAMPLE_QUERY";
     const prevFlag = process.env[FLAG];
-
     const listingUrl = (host: string) => `https://${host}/report`;
     const retestUrl = (host: string, q = "symbol=ETH") => `https://${host}/report?${q}`;
 
@@ -288,6 +287,70 @@ if (!TEST_DB) {
         assert.equal(loaded?.facts.l1.n_attempts, 0);
         const d = await decidePayer(listing);
         assert.ok(d.reason_codes.includes("l1_not_attempted"), `reason_codes=${d.reason_codes.join(",")}`);
+      });
+    });
+
+    await t.test("同じ resource_id・URL が一致する依頼の失敗は旗 on でも旗 off と同じ判定", async () => {
+      await withFlag(true, async () => {
+        const url = "https://ex.example/q?chain=eth";
+        const listing = await mkListing("ridmatch.example", {
+          url,
+          declaredInput: { query: "declared", body: "empty", queryParams: { chain: "eth" } },
+        });
+        await probePass(listing);
+        const onBefore = await decidePayer(listing);
+        const canon = canonicalUrl(url);
+        const rid = resourceId("GET", url);
+        const [retest] = await db
+          .insert(schema.x402Endpoints)
+          .values({
+            resourceKey: normalizeResourceKey(url),
+            resourceUrl: url,
+            canonicalUrl: canon?.url ?? url,
+            resourceId: rid,
+            source: "seller_retest_request",
+            network: NET,
+            method: "GET",
+            payTo: PAY_CHECKSUM,
+            status: "active",
+          })
+          .returning();
+        await buy(retest.id as string, 2, 500);
+        const loadedOn = await loadSellerFacts(listing, { includeSiblingPurchases: true });
+        assert.equal(loadedOn?.facts.l1.n_attempts, 0, "例クエリ経路に同じ resource_id は入れない");
+        const onAfter = await decidePayer(listing);
+        assert.ok(!onAfter.reason_codes.includes("l1_paid_not_delivered"), `reason_codes=${onAfter.reason_codes.join(",")}`);
+      });
+      await withFlag(false, async () => {
+        const url = "https://ex2.example/q?chain=eth";
+        const listing = await mkListing("ridmatch-off.example", {
+          url,
+          declaredInput: { query: "declared", body: "empty", queryParams: { chain: "eth" } },
+        });
+        await probePass(listing);
+        const offBefore = await decidePayer(listing);
+        const canon = canonicalUrl(url);
+        const rid = resourceId("GET", url);
+        const [retest] = await db
+          .insert(schema.x402Endpoints)
+          .values({
+            resourceKey: normalizeResourceKey(url),
+            resourceUrl: url,
+            canonicalUrl: canon?.url ?? url,
+            resourceId: rid,
+            source: "seller_retest_request",
+            network: NET,
+            method: "GET",
+            payTo: PAY_CHECKSUM,
+            status: "active",
+          })
+          .returning();
+        await buy(retest.id as string, 2, 500);
+        const offAfter = await decidePayer(listing);
+        assert.deepEqual(
+          { recommendation: offAfter.recommendation, reason_codes: offAfter.reason_codes },
+          { recommendation: offBefore.recommendation, reason_codes: offBefore.reason_codes },
+        );
       });
     });
 
