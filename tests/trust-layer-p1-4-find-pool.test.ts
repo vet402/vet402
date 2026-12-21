@@ -74,7 +74,7 @@ test("D04 blend on plain MCP find widens the SQL pool to 100", async () => {
 });
 
 test("blend off plain find keeps the legacy pool size", async () => {
-  setEnv("PROTECT_RANKING_BLEND_ENABLED", undefined);
+  setEnv("PROTECT_RANKING_BLEND_ENABLED", "false");
   const limits: number[] = [];
   const res = await handleFind(new Request("https://vet402.com/api/v1/find?q=search"), {
     findAlternatives: async (_like, limit) => {

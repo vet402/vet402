@@ -26,14 +26,34 @@ test("vet402-trust-keys.json matches vet402-keys.json kids", async () => {
   );
 });
 
-test("agent-card.json keeps find/check and appends agent_trust_profile and safe_pay_plan", async () => {
-  const res = await agentCard({} as import("next/server").NextRequest);
-  const body = (await res.json()) as ReturnType<typeof agentCardForSettled>;
-  assert.deepEqual(body.defaultInputModes, ["text/plain"]);
-  assert.deepEqual(body.skills.map((s) => s.id), ["find", "check", "safe_pay_plan"]);
-  const fromLib = agentCardForSettled(null);
-  assert.deepEqual(body.skills[0], fromLib.skills[0]);
-  assert.deepEqual(body.skills[1], fromLib.skills[1]);
+test("agent-card.json keeps find/check and appends safe_pay_plan by default", async () => {
+  const prev = process.env.AGENT_TRUST_PROFILE_ENABLED;
+  delete process.env.AGENT_TRUST_PROFILE_ENABLED;
+  try {
+    const res = await agentCard({} as import("next/server").NextRequest);
+    const body = (await res.json()) as ReturnType<typeof agentCardForSettled>;
+    assert.deepEqual(body.defaultInputModes, ["text/plain"]);
+    assert.deepEqual(body.skills.map((s) => s.id), ["find", "check", "safe_pay_plan"]);
+    const fromLib = agentCardForSettled(null);
+    assert.deepEqual(body.skills[0], fromLib.skills[0]);
+    assert.deepEqual(body.skills[1], fromLib.skills[1]);
+  } finally {
+    if (prev === undefined) delete process.env.AGENT_TRUST_PROFILE_ENABLED;
+    else process.env.AGENT_TRUST_PROFILE_ENABLED = prev;
+  }
+});
+
+test("agent-card.json appends agent_trust_profile and safe_pay_plan when the trust profile flag is on", async () => {
+  const prev = process.env.AGENT_TRUST_PROFILE_ENABLED;
+  process.env.AGENT_TRUST_PROFILE_ENABLED = "true";
+  try {
+    const res = await agentCard({} as import("next/server").NextRequest);
+    const body = (await res.json()) as ReturnType<typeof agentCardForSettled>;
+    assert.deepEqual(body.skills.map((s) => s.id), ["find", "check", "agent_trust_profile", "safe_pay_plan"]);
+  } finally {
+    if (prev === undefined) delete process.env.AGENT_TRUST_PROFILE_ENABLED;
+    else process.env.AGENT_TRUST_PROFILE_ENABLED = prev;
+  }
 });
 
 test("agent.json redirects to agent-card with 308", async () => {

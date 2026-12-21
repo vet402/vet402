@@ -45,7 +45,10 @@ export function normalizeJsonKeys(value: unknown): unknown {
 function applyFlagsOff(): void {
   delete process.env.DATABASE_URL;
   process.env.PROXY_HEADER_SOURCE = "generic";
-  for (const name of MCP_TOOLS_LIST_FLAGS_OFF) delete process.env[name];
+  for (const name of MCP_TOOLS_LIST_FLAGS_OFF) {
+    if (name === "PROTECT_RANKING_BLEND_ENABLED") process.env[name] = "false";
+    else delete process.env[name];
+  }
 }
 
 let ipSeq = 0;

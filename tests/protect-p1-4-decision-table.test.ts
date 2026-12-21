@@ -42,7 +42,7 @@ function row(id: string) {
 }
 
 test("D03 blend off rejects non-empty capability_tags before tag validation (row D03)", () => {
-  setEnv("PROTECT_RANKING_BLEND_ENABLED", undefined);
+  setEnv("PROTECT_RANKING_BLEND_ENABLED", "false");
   const parsed = parseFindDiscoveryOptions(new URLSearchParams("q=search&capability_tags=not-listed"));
   assert.equal(parsed.ok, false);
   if (parsed.ok) return;
@@ -199,7 +199,7 @@ test("D17 funnel call_standard_x402 keeps standard pay steps (row D17 / I03)", (
 test("D01 agent card off flags shape (row D01)", () => {
   setEnv("VET402_PROTECT_PAY_FUNNEL_ENABLED", undefined);
   setEnv("SAFE_PAY_PLAN_PROTECT_ENABLED", undefined);
-  setEnv("PROTECT_RANKING_BLEND_ENABLED", undefined);
+  setEnv("PROTECT_RANKING_BLEND_ENABLED", "false");
   setEnv("AGENT_TRUST_PROFILE_ENABLED", undefined);
   const card = agentCardForSettled(17_000);
   assert.equal(card.version, "2026-12-12");

@@ -5,6 +5,7 @@ import { verifiedEmptyAffiliatedListsState } from "@/lib/protect/affiliated-list
 import {
   aggregateProtectEvidence,
   selectDeduplicatedRows,
+  summarizeProtectEligible,
   type ProtectOutcomeRow,
   type PayerResolution,
 } from "@/lib/protect/evidence";
@@ -120,6 +121,93 @@ test("all unresolved payers => insufficient_independence or no_data, never quali
     });
     assert.notEqual(e.status, "qualified");
   }
+});
+
+test("non-qualified evidence masks fail_breakdown", () => {
+  const h = "0x" + "44".repeat(32);
+  const fail = row({
+    paymentInfoHash: h,
+    verdict: "fail",
+    reasonCodes: ["timeout"],
+  });
+  const e = aggregateProtectEvidence({
+    rows: [fail],
+    payerByUnitKey: new Map([[normalizedUnitKey(h, null), { payerKey: "only-one", unresolved: false, amountAtomic: 1n }]]),
+    observedAt: new Date(),
+    affiliatedLists: verifiedEmptyAffiliatedListsState(),
+  });
+  assert.equal(e.status, "insufficient_independence");
+  assert.equal(e.fail_breakdown, null);
+  assert.equal(e.resolved_30d, null);
+  assert.equal(e.count_bucket, "1-2");
+});
+
+test("mixed resolved and unresolved payers add unresolved usd to the max known share and stay unqualified", () => {
+  const amounts = [
+    { hash: "0x" + "a1".repeat(32), amount: "10", payerKey: "payer-a", unresolved: false },
+    { hash: "0x" + "b2".repeat(32), amount: "1", payerKey: "payer-b", unresolved: false },
+    { hash: "0x" + "c3".repeat(32), amount: "1", payerKey: "payer-c", unresolved: false },
+    { hash: "0x" + "d4".repeat(32), amount: "90", payerKey: null, unresolved: true },
+  ] as const;
+  const rows: ProtectOutcomeRow[] = [];
+  const payers = new Map<string, PayerResolution>();
+  for (const item of amounts) {
+    rows.push(row({ paymentInfoHash: item.hash, amount: item.amount }));
+    payers.set(normalizedUnitKey(item.hash, null), {
+      payerKey: item.payerKey,
+      unresolved: item.unresolved,
+      amountAtomic: BigInt(item.amount),
+    });
+  }
+  const lists = verifiedEmptyAffiliatedListsState();
+  const summary = summarizeProtectEligible({
+    rows,
+    payerByUnitKey: payers,
+    observedAt: new Date(),
+    affiliatedLists: lists,
+  });
+  assert.ok(summary);
+  const maxKnown = 10;
+  const unresolved = 90;
+  const total = 10 + 1 + 1 + 90;
+  assert.equal(summary!.distinct_payers_30d, 3);
+  assert.equal(summary!.max_payer_share_30d, (maxKnown + unresolved) / total);
+  assert.equal(summary!.qualified, false);
+  const e = aggregateProtectEvidence({
+    rows,
+    payerByUnitKey: payers,
+    observedAt: new Date(),
+    affiliatedLists: lists,
+  });
+  assert.notEqual(e.status, "qualified");
+});
+
+test("all unresolved payers => share 1.0 and not qualified", () => {
+  const rows: ProtectOutcomeRow[] = [];
+  const payers = new Map<string, PayerResolution>();
+  for (let j = 0; j < 3; j++) {
+    const h = `0x${(j + 1).toString(16).padStart(2, "0")}${"11".repeat(31)}`;
+    rows.push(row({ paymentInfoHash: h, amount: "1000000" }));
+    payers.set(normalizedUnitKey(h, null), { payerKey: null, unresolved: true, amountAtomic: 1_000_000n });
+  }
+  const lists = verifiedEmptyAffiliatedListsState();
+  const summary = summarizeProtectEligible({
+    rows,
+    payerByUnitKey: payers,
+    observedAt: new Date(),
+    affiliatedLists: lists,
+  });
+  assert.ok(summary);
+  assert.equal(summary!.max_payer_share_30d, 1);
+  assert.equal(summary!.distinct_payers_30d, 0);
+  assert.equal(summary!.qualified, false);
+  const e = aggregateProtectEvidence({
+    rows,
+    payerByUnitKey: payers,
+    observedAt: new Date(),
+    affiliatedLists: lists,
+  });
+  assert.notEqual(e.status, "qualified");
 });
 
 test("Wilson lower bound in [0,1] and approaches p as n grows", () => {

@@ -23,3 +23,10 @@ test("PLAN lists Phase 2 and 3 candidate IDs P2-1 through P3-3", () => {
     assert.match(text, new RegExp(id));
   }
 });
+
+test("PLAN P2-2 registers bulk route, enable flag, and USD-readable listing floor", () => {
+  const text = readFileSync(PLAN, "utf8");
+  assert.match(text, /GET \/api\/v1\/price-reference\/bulk/);
+  assert.match(text, /PRICE_REFERENCE_ENABLED/);
+  assert.match(text, /PRICE_REFERENCE_MIN_USD_READABLE_LISTINGS/);
+});

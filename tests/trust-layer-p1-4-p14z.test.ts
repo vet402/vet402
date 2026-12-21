@@ -185,7 +185,7 @@ test("p14z high1: payee decide after loadBuyerFacts returns the same catalog_pay
 test("p14z: check_x402_seller never exposes catalog_pay_to (protect funnel flag off)", async () => {
   setEnv("VET402_PROTECT_PAY_FUNNEL_ENABLED", undefined);
   setEnv("SAFE_PAY_PLAN_PROTECT_ENABLED", undefined);
-  setEnv("PROTECT_RANKING_BLEND_ENABLED", undefined);
+  setEnv("PROTECT_RANKING_BLEND_ENABLED", "false");
   installDecideFakeDb();
   const handlers = register(realDecideDeps());
   const check = await handlers.get("check_x402_seller")!({ url: API, method: "GET" });

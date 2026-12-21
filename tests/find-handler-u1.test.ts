@@ -1,11 +1,30 @@
-import { test } from "node:test";
+import { test, afterEach } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import type { FindListing } from "@/lib/find/reads";
 import { FIND_RULE, handleFind, type FindDeps } from "@/lib/find/find-handler";
 import { searchLikePattern } from "@/lib/observatory/reader";
 import { FIND_POOL_SIZE, rankFindAlternatives } from "@/lib/find/rank";
+import { FIND_DISCOVERY_FILTER_POOL_SIZE } from "@/lib/find/pool";
 import { beforePaySnippets, BEFORE_PAY_MCP_LINE } from "@/lib/find/snippets";
+
+const savedBlend: { set: boolean; value: string | undefined } = { set: false, value: undefined };
+
+afterEach(() => {
+  if (!savedBlend.set) return;
+  if (savedBlend.value === undefined) delete process.env.PROTECT_RANKING_BLEND_ENABLED;
+  else process.env.PROTECT_RANKING_BLEND_ENABLED = savedBlend.value;
+  savedBlend.set = false;
+});
+
+function setBlend(value: string | undefined) {
+  if (!savedBlend.set) {
+    savedBlend.value = process.env.PROTECT_RANKING_BLEND_ENABLED;
+    savedBlend.set = true;
+  }
+  if (value === undefined) delete process.env.PROTECT_RANKING_BLEND_ENABLED;
+  else process.env.PROTECT_RANKING_BLEND_ENABLED = value;
+}
 
 function row(partial: Partial<FindListing> & Pick<FindListing, "url" | "resourceKey">): FindListing {
   return {
@@ -48,6 +67,7 @@ test("handleFind: invalid query when both url and q", async () => {
 });
 
 test("handleFind: two words in the URL still calls findAlternatives once", async () => {
+  setBlend("false");
   let calls = 0;
   const likes: string[] = [];
   const res = await handleFind(
@@ -94,6 +114,7 @@ test("handleFind: q under 3 or over 80 is invalid_query without DB", async () =>
 });
 
 test("handleFind: a one-word use word calls findAlternatives once, and a non-use word does not", async () => {
+  setBlend("false");
   let calls = 0;
   const hit = await handleFind(new Request("https://vet402.com/api/v1/find?q=search"), deps(async (like, limit) => {
     calls++;
@@ -117,12 +138,95 @@ test("handleFind: a one-word use word calls findAlternatives once, and a non-use
 });
 
 test("handleFind: one call when first term already fills three slots", async () => {
+  setBlend("false");
   let calls = 0;
   const res = await handleFind(
     new Request("https://vet402.com/api/v1/find?url=https://api.example.com/v1/weather/forecast"),
     deps(async (_like, limit) => {
       calls++;
       assert.equal(limit, FIND_POOL_SIZE);
+      return {
+        fetchedAt: "2026-11-10T11:00:00.000Z",
+        listings: [
+          row({ url: "https://a.example/1/weather", resourceKey: "a.example/1/weather", observatoryId: "1", delivered30d: 30, paidAttempts30d: 30 }),
+          row({ url: "https://a.example/2/weather", resourceKey: "a.example/2/weather", observatoryId: "2", delivered30d: 29, paidAttempts30d: 30 }),
+          row({ url: "https://a.example/3/weather", resourceKey: "a.example/3/weather", observatoryId: "3", delivered30d: 28, paidAttempts30d: 30 }),
+        ],
+      };
+    }),
+  );
+  assert.equal(res.status, 200);
+  assert.equal(calls, 1);
+  const body = await res.json();
+  assert.equal(body.alternatives.length, 3);
+});
+
+test("handleFind flag on: two words in the URL still calls findAlternatives once with pool 100", async () => {
+  setBlend("true");
+  let calls = 0;
+  const likes: string[] = [];
+  const res = await handleFind(
+    new Request("https://vet402.com/api/v1/find?url=https://api.example.com/v1/weather/forecast"),
+    deps(async (like, limit) => {
+      calls++;
+      likes.push(like);
+      assert.equal(limit, FIND_DISCOVERY_FILTER_POOL_SIZE);
+      assert.equal(limit, 100);
+      return {
+        fetchedAt: "2026-11-10T11:00:00.000Z",
+        listings: [
+          row({
+            url: "https://other.example/search",
+            resourceKey: "other.example/search",
+            observatoryId: "1",
+            delivered30d: 5,
+            paidAttempts30d: 5,
+          }),
+        ],
+      };
+    }),
+  );
+  assert.equal(res.status, 200);
+  assert.equal(calls, 1);
+  assert.deepEqual(likes, [searchLikePattern("weather")]);
+  const body = await res.json();
+  assert.deepEqual(body.query_terms, ["weather"]);
+});
+
+test("handleFind flag on: a one-word use word calls findAlternatives once with pool 100, and a non-use word does not", async () => {
+  setBlend("true");
+  let calls = 0;
+  const hit = await handleFind(new Request("https://vet402.com/api/v1/find?q=search"), deps(async (like, limit) => {
+    calls++;
+    assert.equal(like, searchLikePattern("search"));
+    assert.equal(limit, FIND_DISCOVERY_FILTER_POOL_SIZE);
+    assert.equal(limit, 100);
+    return { fetchedAt: "2026-11-10T11:00:00.000Z", listings: [] };
+  }));
+  assert.equal(hit.status, 200);
+  assert.equal(calls, 1);
+  assert.deepEqual((await hit.json()).query_terms, ["search"]);
+
+  const miss = await handleFind(new Request("https://vet402.com/api/v1/find?q=abc"), deps(async () => {
+    calls++;
+    return { fetchedAt: "2026-11-10T11:00:00.000Z", listings: [] };
+  }));
+  assert.equal(miss.status, 200);
+  assert.equal(calls, 1);
+  const body = await miss.json();
+  assert.deepEqual(body.query_terms, []);
+  assert.deepEqual(body.alternatives, []);
+});
+
+test("handleFind flag on: one call when first term already fills three slots with pool 100", async () => {
+  setBlend("true");
+  let calls = 0;
+  const res = await handleFind(
+    new Request("https://vet402.com/api/v1/find?url=https://api.example.com/v1/weather/forecast"),
+    deps(async (_like, limit) => {
+      calls++;
+      assert.equal(limit, FIND_DISCOVERY_FILTER_POOL_SIZE);
+      assert.equal(limit, 100);
       return {
         fetchedAt: "2026-11-10T11:00:00.000Z",
         listings: [

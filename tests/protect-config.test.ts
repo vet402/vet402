@@ -50,6 +50,11 @@ test("PROTECT_RANKING_BLEND_ENABLED defaults to false when unset", () => {
   assert.equal(protectRankingBlendEnabled(), false);
 });
 
+test("PROTECT_RANKING_BLEND_ENABLED false disables blend", () => {
+  setEnv("PROTECT_RANKING_BLEND_ENABLED", "false");
+  assert.equal(protectRankingBlendEnabled(), false);
+});
+
 test("AGENT_TRUST_PROFILE_ENABLED defaults to false when unset", () => {
   setEnv("AGENT_TRUST_PROFILE_ENABLED", undefined);
   assert.equal(agentTrustProfileEnabled(), false);
@@ -129,14 +134,24 @@ function qualifiedEvidence(vet402WilsonLb: number) {
   });
 }
 
-test("P1a default: qualified Protect evidence does not blend into ranking lower bound", () => {
-  setEnv("PROTECT_RANKING_BLEND_ENABLED", undefined);
+test("explicit blend off: qualified Protect evidence does not blend into ranking lower bound", () => {
+  setEnv("PROTECT_RANKING_BLEND_ENABLED", "false");
   const vet402Wilson = 0.42;
   const ev = qualifiedEvidence(vet402Wilson);
   assert.equal(ev.status, "qualified");
   assert.equal(ev.blend_applied, false);
   assert.equal(ev.blend_weight, 0);
   assert.equal(ev.protect_adjusted_lower_bound, vet402Wilson);
+});
+
+test("flag on: qualified Protect evidence blends into ranking lower bound", () => {
+  setEnv("PROTECT_RANKING_BLEND_ENABLED", "true");
+  const vet402Wilson = 0.42;
+  const ev = qualifiedEvidence(vet402Wilson);
+  assert.equal(ev.status, "qualified");
+  assert.equal(ev.blend_applied, true);
+  assert.ok(ev.blend_weight > 0);
+  assert.notEqual(ev.protect_adjusted_lower_bound, vet402Wilson);
 });
 
 test("when blend is enabled, qualified evidence applies Wilson blend", () => {

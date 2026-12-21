@@ -283,6 +283,7 @@ test("affiliated lists unavailable masks counts bucket bounds and last_decided_a
   assert.equal(ev.fail_30d, null);
   assert.equal(ev.pass_rate_30d, null);
   assert.equal(ev.wilson_lower_bound, null);
+  assert.equal(ev.fail_breakdown, null);
   assert.equal(ev.protect_adjusted_lower_bound, null);
   assert.equal(ev.last_decided_at, null);
 });

@@ -26,7 +26,7 @@ test("reference vs parseFindDiscoveryOptions on generated blend/protect/tags inp
     const blendOn = rng() < 0.5;
     const prev = process.env.PROTECT_RANKING_BLEND_ENABLED;
     if (blendOn) process.env.PROTECT_RANKING_BLEND_ENABLED = "true";
-    else delete process.env.PROTECT_RANKING_BLEND_ENABLED;
+    else process.env.PROTECT_RANKING_BLEND_ENABLED = "false";
 
     const protectRoll = rng();
     const protectParam =

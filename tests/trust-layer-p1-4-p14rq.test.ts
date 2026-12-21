@@ -53,8 +53,8 @@ type FlagRow = { blend: string | undefined; funnel: string | undefined; protect:
 type FilterCase = { label: string; restQuery: string; mcp: Record<string, unknown> };
 
 const FLAG_ROWS: FlagRow[] = [
-  { blend: undefined, funnel: undefined, protect: undefined },
-  { blend: undefined, funnel: "true", protect: "true" },
+  { blend: "false", funnel: undefined, protect: undefined },
+  { blend: "false", funnel: "true", protect: "true" },
   { blend: "true", funnel: undefined, protect: undefined },
   { blend: "true", funnel: "true", protect: "true" },
 ];
@@ -108,6 +108,7 @@ test("p14rq high1: flag/blend matrix rejects silent unfiltered discovery respons
 });
 
 test("p14rq high1b: funnel on without blend omits protect_supported from find mcp_args", () => {
+  setEnv("PROTECT_RANKING_BLEND_ENABLED", "false");
   setEnv("VET402_PROTECT_PAY_FUNNEL_ENABLED", "true");
   setEnv("SAFE_PAY_PLAN_PROTECT_ENABLED", "true");
   const na = nextAfterCheck({
