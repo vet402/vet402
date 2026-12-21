@@ -33,7 +33,7 @@ export const L0_REASON_CODES: readonly L0ReasonCode[] = [
     code: "no_402",
     verdict: "fail",
     meaning:
-      "The endpoint answered with a status other than 402: content without payment (2xx), an API key demand (401/403), 404, a server error (5xx), or a 400/422 to a GET.",
+      "The endpoint answered with a status other than 402: content without payment (2xx), an API key demand (401/403), 404, HTTP 410, a server error (5xx), or a 400/422 to a GET.",
   },
   {
     code: "accepts_invalid",

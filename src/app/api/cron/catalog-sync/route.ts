@@ -51,6 +51,7 @@ export async function GET(request: NextRequest) {
           }
         : null,
       passStale: result.watchdog.stale,
+      bazaarRetired410: result.retired410,
     });
   } catch (error) {
     logServerErrorSafe("cron.catalog-sync", error);

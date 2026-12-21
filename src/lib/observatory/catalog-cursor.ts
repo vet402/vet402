@@ -18,6 +18,13 @@ import { logServerErrorSafe } from "@/lib/util/log-safe";
 import { CATALOG_SOURCE, CATALOG_URL, isImportableResourceUrl, parseCatalogItem, retryAfterMs, type ParsedCatalogItem } from "./catalog-source";
 import { loadCursorCircleListing, upsertCatalogCursorPage } from "./catalog-sync";
 import { PASS_STALE_ALERT_HOURS as FRESHNESS_HOURS, readCdpPassFreshness } from "./catalog-freshness";
+import {
+  LOG_TAG_BAZAAR_RETIRED_410,
+  bazaarRetired410DelistDryRun,
+  bazaarRetired410DelistEnabled,
+  delistBazaarRetired410Listings,
+  type BazaarRetired410Result,
+} from "./bazaar-retired-410";
 
 /** 1 回の呼び出しで取る lease の長さ（Vercel の 300 秒の上限より短い）。 */
 export const CATALOG_CURSOR_LEASE_SECONDS = 290;
@@ -122,6 +129,8 @@ export type CatalogCursorCallResult =
       closure: CatalogClosureResult;
       /** 呼び出しの最後に毎回 1 回走る見張りの結果。 */
       watchdog: CatalogPassFreshness;
+      /** HTTP 410 が続き Bazaar で 7 日見えていない active 行の閉じる回（旗 off なら DB を読まず flag_off）。 */
+      retired410: BazaarRetired410Result;
     };
 
 type Db = NonNullable<ReturnType<typeof getDb>>;
@@ -153,7 +162,8 @@ type PageOutcome =
 
 /**
  * cron の 1 回の呼び出し。lease を取り、next_offset から締切まで読み、ページごとに upsert とカーソルの保存をし、
- * total を越えたら周回を閉じる。最後に closeCatalogListings と checkCatalogPassFreshness を 1 回ずつ呼ぶ。
+ * total を越えたら周回を閉じる。最後に closeCatalogListings と checkCatalogPassFreshness を 1 回ずつ呼び、
+ * そのあと HTTP 410 の引退閉じを 1 回呼ぶ。410 の失敗は同期の成否に入れない。
  */
 export async function runCatalogCursorCall(options: CatalogCursorCallOptions = {}): Promise<CatalogCursorCallResult> {
   const db = getDb();
@@ -366,6 +376,7 @@ export async function runCatalogCursorCall(options: CatalogCursorCallOptions = {
     // ---- 7. 閉じる回と見張り（lease を取れた呼び出しで毎回 1 回） ----
     const closure = await closeCatalogListings({ now: clock() });
     const watchdog = await checkCatalogPassFreshness({ now: clock() });
+    const retired410 = await delistRetired410WithoutFailingSync(clock());
     return {
       skipped: null,
       passSeq: closedPass ? passSeq + 1 : passSeq,
@@ -377,6 +388,7 @@ export async function runCatalogCursorCall(options: CatalogCursorCallOptions = {
       total,
       closedPass,
       closure,
+      retired410,
       watchdog,
     };
   } finally {
@@ -426,6 +438,22 @@ export async function closeCatalogListings(input: {
     await db.execute(sql`SELECT count(*)::int AS n FROM x402_endpoints WHERE status = 'active' AND source = ${CATALOG_SOURCE}`),
   );
   return { candidates: 0, activeCdpRows: Number(rows[0]?.n ?? 0), capped: false, closedIds: [], eventsWritten: 0 };
+}
+
+/** 410 の閉じる回。失敗しても同期・既存の閉鎖・見張りは落とさない。 */
+export async function delistRetired410WithoutFailingSync(now: Date): Promise<BazaarRetired410Result> {
+  try {
+    return await delistBazaarRetired410Listings({ now });
+  } catch (error) {
+    logServerErrorSafe(LOG_TAG_BAZAAR_RETIRED_410, error);
+    return {
+      candidates: 0,
+      closedIds: [],
+      enabled: bazaarRetired410DelistEnabled(),
+      dryRun: bazaarRetired410DelistDryRun(),
+      skipReason: "retired_410_failed",
+    };
+  }
 }
 
 /** 見張り。stale のとき LOG_TAG_PASS_STALE で logServerErrorSafe に出す（既存のアラートの経路）。 */
