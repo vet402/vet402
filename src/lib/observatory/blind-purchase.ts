@@ -92,6 +92,22 @@ export function isBaseEvmPurchaseNetwork(network: string | null | undefined): bo
   return typeof network === "string" && BASE_NETWORKS.has(network);
 }
 
+/**
+ * 売り手の依頼（candidate.sellerRequest）と有料の優先測り直しは盲検の標本に入れない。
+ * 普通の巡回は入れる。週次 plan-weekly も sellerRequest があるので入れない。
+ * 週次の接頭辞だけが付き sellerRequest が無い候補は、従来どおり入れてよい。
+ */
+export function l1CandidateMayEnterBlindSample(input: {
+  sellerRequest?: unknown;
+  priorityRetestId?: string | null;
+  weeklyRequestPrefix: string;
+}): boolean {
+  if (input.sellerRequest) return false;
+  const id = input.priorityRetestId;
+  if (!id) return true;
+  return id.startsWith(input.weeklyRequestPrefix);
+}
+
 export type BlindPurchasePlan = {
   blind: boolean;
   blindUntil: Date | null;
