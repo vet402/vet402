@@ -231,6 +231,15 @@ test("seller pages and pricing link to the seller plan", () => {
   assert.match(quoted, /Seller plan: 299 USDC for 30 days/);
   assert.match(line, /href="\/sellers\/plan\?host=shop\.example"/);
 
+  // 2026-12-21 funnel loop: the badge jump appears only when the page renders the badge block.
+  assert.doesNotMatch(line, /href="#badge"/);
+  for (const activeUntil of [null, "2027-01-14 00:30"]) {
+    const withBadge = renderToStaticMarkup(createElement(SellerPlanLine, { host: "Shop.Example", activeUntil, badge: true }));
+    assert.match(withBadge, /href="#badge"[^>]*>Copy the record badge for your docs</);
+  }
+  assert.match(read("src/app/sellers/[host]/page.tsx"), /planLine\(detail\.host, true\)/);
+  assert.match(read("src/app/sellers/[host]/page.tsx"), /planLine\(data\.other\.host\)/);
+  assert.match(read("src/components/site/sellers/SellerHostBadgeSection.tsx"), /id="badge"/);
   assert.match(read("src/app/sellers/[host]/page.tsx"), /<SellerPlanLine host=/);
   assert.match(read("src/app/x402/sellers/[host]/page.tsx"), /<SellerPlanLine host=\{host\}/);
 

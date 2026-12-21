@@ -10,15 +10,19 @@ export type SellerPlanLineOffer = { tier: string; usd: string } | null;
  * 2026-12-16: 値段は「Seller plan: N USDC for 30 days」で1回だけ書く。
  * 枠が有効なら（activeUntil）、期限と次の測り直しの申し込みへの導線を出す。
  * 本文の列の外に置く頁（/sellers/<host>）は、呼び手が .sheet で包む。
+ * 2026-12-21 funnel loop (r2): `badge` adds a same-page link to #badge. Pass it only where the page renders
+ * SellerHostBadgeSection (the Base detail branch of /sellers/[host]).
  */
 export function SellerPlanLine({
   host,
   offer = null,
   activeUntil = null,
+  badge = false,
 }: {
   host: string;
   offer?: SellerPlanLineOffer;
   activeUntil?: string | null;
+  badge?: boolean;
 }) {
   const safe = parseSellerHostParam(host);
   if (!safe) return null;
@@ -43,6 +47,13 @@ export function SellerPlanLine({
           </TrackedLink>
         </p>
       )}
+      {badge ? (
+        <p className="doc-p text-[0.8125rem]">
+          <a href="#badge" className="doc-link">
+            Copy the record badge for your docs
+          </a>
+        </p>
+      ) : null}
     </>
   );
 }
