@@ -18,6 +18,7 @@ import { logServerErrorSafe } from "@/lib/util/log-safe";
 import { CATALOG_SOURCE, CATALOG_URL, isImportableResourceUrl, parseCatalogItem, retryAfterMs, type ParsedCatalogItem } from "./catalog-source";
 import { loadCursorCircleListing, upsertCatalogCursorPage } from "./catalog-sync";
 import { PASS_STALE_ALERT_HOURS as FRESHNESS_HOURS, readCdpPassFreshness } from "./catalog-freshness";
+import { delistBazaarRetired410Listings, type BazaarRetired410Result } from "./bazaar-retired-410";
 
 /** 1 回の呼び出しで取る lease の長さ（Vercel の 300 秒の上限より短い）。 */
 export const CATALOG_CURSOR_LEASE_SECONDS = 290;
@@ -122,6 +123,8 @@ export type CatalogCursorCallResult =
       closure: CatalogClosureResult;
       /** 呼び出しの最後に毎回 1 回走る見張りの結果。 */
       watchdog: CatalogPassFreshness;
+      /** HTTP 410 が続き Bazaar で 7 日見えていない active 行の閉じる回（旗 off なら件数だけ）。 */
+      retired410: BazaarRetired410Result;
     };
 
 type Db = NonNullable<ReturnType<typeof getDb>>;
@@ -365,6 +368,7 @@ export async function runCatalogCursorCall(options: CatalogCursorCallOptions = {
     await release();
     // ---- 7. 閉じる回と見張り（lease を取れた呼び出しで毎回 1 回） ----
     const closure = await closeCatalogListings({ now: clock() });
+    const retired410 = await delistBazaarRetired410Listings({ now: clock() });
     const watchdog = await checkCatalogPassFreshness({ now: clock() });
     return {
       skipped: null,
@@ -377,6 +381,7 @@ export async function runCatalogCursorCall(options: CatalogCursorCallOptions = {
       total,
       closedPass,
       closure,
+      retired410,
       watchdog,
     };
   } finally {

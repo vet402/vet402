@@ -16,6 +16,7 @@ import TrackView from "@/components/site/TrackView";
 import {
   MIN_CONSECUTIVE_FAILS_TO_PUBLISH,
 } from "@/lib/observatory/l0-probe";
+import { BAZAAR_RETIRED_410_METHODOLOGY_SENTENCE } from "@/lib/observatory/bazaar-retired-410";
 import { SETTLE_DROP_MIN_PREV_CALLS, SETTLE_DROP_RATIO } from "@/lib/observatory/catalog-diff";
 import {
   EIP3009_CHAINS_TEXT,
@@ -753,7 +754,9 @@ export default async function ObservatoryMethodologyPage() {
           continues from the page where the previous run stopped, so one full read of the catalog takes several runs.
           When a full read closes, the listings it saw and the catalog&apos;s own reported total are published as{" "}
           <code>latestSnapshot</code> (<code>fetchedCount</code> and <code>totalCount</code>). A read in which more than 5% of the pages could not be read is marked incomplete. A later incomplete run does not replace a complete snapshot of that day.
-          A Bazaar listing is not marked delisted at present, and that includes a listing that is also in the Circle x402 discovery. The rules below apply to the MPP directory and the Circle x402 discovery. The MPP directory is fetched once a day, at 01:30 UTC.
+          The Bazaar fetch does not mark a listing delisted when a run stops before the end of the catalog, and a listing that is also in the Circle x402 discovery follows the same rule for the Bazaar side.{" "}
+          {BAZAAR_RETIRED_410_METHODOLOGY_SENTENCE} The rules below apply
+          to catalog absence on the MPP directory and the Circle x402 discovery. The MPP directory is fetched once a day, at 01:30 UTC.
           A listing that leaves the MPP directory is not judged delisted until the next complete 01:30 UTC fetch.
           The Circle x402 discovery is fetched at 01:30 UTC, on the same run. A listing that leaves the Circle x402 discovery is not judged delisted until the next complete fetch of that catalog.
           A key that another catalog still lists is not recorded as delisted. An incomplete fetch counts the keys in that fetch and the keys in each fetch since the previous complete fetch.

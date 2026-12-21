@@ -12,6 +12,7 @@ import { NextRequest } from "next/server";
 import { publishedVerdict } from "@/lib/observatory/l0-probe";
 import { PAID_ATTEMPT_STATUSES, UNVERIFIED_REACH_REASONS, unverifiedBreakdownPart } from "@/lib/observatory/reader";
 import { OBSERVATORY_VOCABULARY } from "@/lib/observatory/vocabulary";
+import { BAZAAR_RETIRED_410_METHODOLOGY_SENTENCE } from "@/lib/observatory/bazaar-retired-410";
 
 const ROOT = process.cwd();
 const read = (rel: string) => readFileSync(join(ROOT, rel), "utf8");
@@ -43,7 +44,7 @@ test("Freshness のカタログ再取得は Bazaar が約 2 時間おき（00:05
   assert.match(line, /22:05 UTC/);
   assert.match(line, /roughly two hours apart/);
   assert.match(line, /continues from the page where the previous run stopped/);
-  assert.match(line, /A Bazaar listing is not marked delisted at present/);
+  assert.match(line, /VET402_BAZAAR_RETIRED_410_DELIST is on \(default off\)/);
   assert.equal(/Both runs refetch the Bazaar catalog|01:00 UTC and 13:00 UTC/.test(line), false);
   assert.match(line, /The MPP directory is fetched once a day, at 01:30 UTC/);
   assert.match(line, /not judged delisted until the next complete 01:30 UTC fetch/);
@@ -83,7 +84,8 @@ test("方法論 §9 は索引の昇格、request_error でファイルから外�
   assert.equal(src.includes("probing with a guessed method reports false deaths"), false);
   assert.match(src, /the request uses GET/);
   assert.match(src, /read in runs scheduled roughly two hours apart \(00:05 UTC to 22:05 UTC\)/);
-  assert.match(src, /A Bazaar listing is not marked delisted at present/);
+  assert.match(src, /BAZAAR_RETIRED_410_METHODOLOGY_SENTENCE/);
+  assert.ok(BAZAAR_RETIRED_410_METHODOLOGY_SENTENCE.includes("VET402_BAZAAR_RETIRED_410_DELIST"));
   assert.match(src, /A later incomplete run does not replace a complete snapshot of that day/);
   assert.equal(src.includes("short day is visible"), false);
   assert.match(src, /The MPP directory is fetched once a day, at 01:30 UTC/);
