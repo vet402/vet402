@@ -13,6 +13,7 @@ import {
   CDP_GET_DISCOVERED_URL,
   listingSource,
   NOT_LISTED_FAQ_ID,
+  sellerWellKnownPublicUrlsText,
   syncTimesText,
 } from "@/lib/observatory/listing-sources";
 import { DECLARED_BODY_MAX_BYTES } from "@/lib/observatory/declared-input-rules";
@@ -35,6 +36,7 @@ const CIRCLE = listingSource("circle_discovery");
 const BLOCKY402 = listingSource("blocky402_discovery");
 const CELO_DISCOVERY = listingSource("celo_discovery");
 const SELLER_WELL_KNOWN = listingSource("seller_well_known");
+const SELLER_WELL_KNOWN_URLS_TEXT = sellerWellKnownPublicUrlsText();
 const INDEX402 = listingSource("402index");
 const USEBUY_CATALOG = listingSource("usebuy_catalog");
 const INCENTIV = listingSource("incentiv_discovery");
@@ -133,7 +135,7 @@ export const FAQS: FaqItem[] = [
       `For Tempo, vet402 also reads the MPP directory (${MPP.url}), with a sync that starts at ${syncTimesText(MPP.sync_times_utc)}. ` +
       `For Hedera, vet402 also reads the ${BLOCKY402.name} list (${BLOCKY402.url}), with a sync that starts at ${syncTimesText(BLOCKY402.sync_times_utc)}. ` +
       `For Celo, vet402 also reads the ${CELO_DISCOVERY.name} list (${CELO_DISCOVERY.url}), with a sync that starts at ${syncTimesText(CELO_DISCOVERY.sync_times_utc)}. ` +
-      `vet402 also reads the /.well-known/x402 list some sellers publish on their own host (for example ${SELLER_WELL_KNOWN.url}), with a sync that starts at ${syncTimesText(SELLER_WELL_KNOWN.sync_times_utc)}. ` +
+      `vet402 also reads the /.well-known/x402 list some sellers publish on their own host (${SELLER_WELL_KNOWN_URLS_TEXT}), with a sync that starts at ${syncTimesText(SELLER_WELL_KNOWN.sync_times_utc)}. ` +
       `vet402 also reads the ${INDEX402.name} (${INDEX402.url}), with a sync that starts at ${syncTimesText(INDEX402.sync_times_utc)}. ` +
       `For gateway.usebuy.ai, vet402 also reads the ${USEBUY_CATALOG.name} (${USEBUY_CATALOG.url}), with a sync that starts at ${syncTimesText(USEBUY_CATALOG.sync_times_utc)}. ` +
       `For Incentiv (eip155:24101), vet402 also reads the ${INCENTIV.name} (${INCENTIV.url}), with a sync that starts at ${syncTimesText(INCENTIV.sync_times_utc)}. ` +

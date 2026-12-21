@@ -4,48 +4,176 @@
 // facilitator の掲示板に載らない売り手でも、自分のホストの /.well-known/x402 に有料の URL を並べている
 // ことがある。2026-12-10 実測: agents.aigora.org（Celo のエージェント市場）は 6 件を並べ、各 URL は
 // POST で 402 を返し、PAYMENT-REQUIRED に accepts と extensions.bazaar（method）を持つ。
-// Celo facilitator の掲示板（celo_discovery）には載っていない。
 //
 //   https://<host>/.well-known/x402 → resources[] → 各 URL の 402 → x402_endpoints（source = seller_well_known）
 //
-// 読むホストは SELLER_WELL_KNOWN_HOSTS に手で足す（売り手からの申し出か、こちらで見つけたもの）。
-// cron は足さない。/api/cron/catalog-sync-aux（01:30 UTC）が Celo の後に呼ぶ。
-// 1 つでも読めなかったら complete=false にして delist を出さない（CDP と同じ規則）。
+// 読むホストは SELLER_WELL_KNOWN_HOSTS に手で足す。同期の前に、別の出どころに載っている active 行が
+// あれば新規の二重出品は入れない（自分の seller_well_known 行が既にあるキーは更新する）。
+// ホストの完全さは1つの真偽値。manifest が 200、resources が空でない配列、捨てた項目が 0、
+// 要求数と時間の上限に当たらず、全項目が 402 の回だけ、そのホストの manifest から消えた行を閉じる。
+// 1つでも欠ければ、そのホストの既存 active 行は全部残す。402 の取り込みと更新は、完全でないホストでも行う。
+// 別ホストの不完全さは、完全なホストの閉じ方に影響しない。
+// method の宣言が無い項目は、GET が 402 でなければ（500 台でも）空の JSON の POST を試す。GET が例外や時間切れのときは POST を試さない。
+// 40時間前の cdp_bazaar が残るキーは行が2本になる。これは仕様で、L1 は 36時間見えていない cdp_bazaar を買わないので買いは1回。
 // ============================================================
-import { parseCatalogItem, type CatalogFetchResult, type ParsedCatalogItem } from "./catalog-source";
+import {
+  parseCatalogItem,
+  CATALOG_SOURCE,
+  type CatalogFetchResult,
+  type ParsedCatalogItem,
+} from "./catalog-source";
 import { syncCatalog, type SyncSummary } from "./catalog-sync";
 import { SELLER_WELL_KNOWN_SOURCE, SELLER_WELL_KNOWN_HOSTS } from "./listing-sources";
+import { CDP_BAZAAR_L1_FRESH_HOURS } from "./l1-runner";
+import { SELLER_RETEST_REQUEST_SOURCE } from "./seller-retest-requests";
 import { safeFetch } from "@/lib/net/safe-fetch";
+import { getDb } from "@/lib/db/client";
+import { x402Endpoints } from "@/lib/db/schema";
+import { and, eq, inArray } from "drizzle-orm";
+import { logServerErrorSafe } from "@/lib/util/log-safe";
 
 export { SELLER_WELL_KNOWN_SOURCE, SELLER_WELL_KNOWN_HOSTS };
 
 export const SELLER_WELL_KNOWN_MAX_RESOURCES_PER_HOST = 50;
+export const SELLER_WELL_KNOWN_HOST_DEADLINE_MS = 60_000;
 const TIMEOUT_MS = 8_000;
 
+const DUPLICATE_EXCLUDED_SOURCES = [SELLER_WELL_KNOWN_SOURCE, SELLER_RETEST_REQUEST_SOURCE] as const;
+
 type FetchImpl = (url: string, init?: RequestInit) => Promise<Response>;
+
+export type WellKnownResourceEntry = {
+  url: string;
+  method: string | null;
+};
+
+export type WellKnownRejectReason = "userinfo" | "port" | "fragment" | "scheme" | "host" | "unparseable" | "method";
+
+export type SellerWellKnownFetchResult = CatalogFetchResult & {
+  incompleteHosts: string[];
+  /** ホストごとに1つ。偽なら、そのホストの既存 active 行は全部残す。 */
+  hostComplete: Record<string, boolean>;
+  rejectedByReason: Partial<Record<WellKnownRejectReason, number>>;
+};
 
 function asRecord(v: unknown): Record<string, unknown> | null {
   return v && typeof v === "object" && !Array.isArray(v) ? (v as Record<string, unknown>) : null;
 }
 
-/** /.well-known/x402 の resources を、そのホストの https URL だけに絞って返す。 */
-export function wellKnownResources(host: string, body: unknown): string[] {
+function rawResourceUrl(raw: unknown): string | null {
+  if (typeof raw === "string") return raw;
+  const rec = asRecord(raw);
+  const resource = rec?.resource;
+  if (typeof resource === "string") return resource;
+  const nested = asRecord(resource)?.url;
+  return typeof nested === "string" ? nested : null;
+}
+
+function authorityOf(raw: string): string | null {
+  const scheme = raw.indexOf("://");
+  if (scheme < 0) return null;
+  const rest = raw.slice(scheme + 3);
+  return rest.split(/[/?#]/)[0] ?? null;
+}
+
+function explicitPortInRaw(raw: string): boolean {
+  const authority = authorityOf(raw);
+  if (!authority) return false;
+  const hostport = authority.includes("@") ? authority.slice(authority.lastIndexOf("@") + 1) : authority;
+  if (hostport.startsWith("[")) return /\]:\d+$/.test(hostport);
+  return /:\d+$/.test(hostport);
+}
+
+function rejectReason(host: string, raw: string): WellKnownRejectReason | null {
+  let u: URL;
+  try {
+    u = new URL(raw);
+  } catch {
+    return "unparseable";
+  }
+  if (u.username !== "" || u.password !== "" || (authorityOf(raw) ?? "").includes("@")) return "userinfo";
+  if (explicitPortInRaw(raw)) return "port";
+  if (raw.includes("#") || u.hash !== "") return "fragment";
+  if (u.protocol !== "https:") return "scheme";
+  if (u.hostname.toLowerCase() !== host.toLowerCase()) return "host";
+  return null;
+}
+
+function canonicalHttpsUrl(host: string, raw: string): string {
+  const u = new URL(raw);
+  if (u.hostname.toLowerCase() !== host.toLowerCase()) return u.toString();
+  return u.toString();
+}
+
+function explicitDeclaredMethod(raw: unknown): string | null {
+  const rec = asRecord(raw);
+  if (!rec) return null;
+  const top = typeof rec.method === "string" ? rec.method.toUpperCase() : null;
+  if (top) return top;
+  const bazaar = asRecord(asRecord(rec.extensions)?.bazaar);
+  const input = asRecord(asRecord(bazaar?.info)?.input);
+  const fromBazaar = typeof input?.method === "string" ? input.method.toUpperCase() : null;
+  return fromBazaar;
+}
+
+/** 未払いは GET と POST だけ。それ以外が宣言されていれば捨てる対象と同じ。 */
+function declaredMethod(raw: unknown): "GET" | "POST" | null {
+  const m = explicitDeclaredMethod(raw);
+  if (m === "GET" || m === "POST") return m;
+  return null;
+}
+
+function unsupportedDeclaredMethod(raw: unknown): boolean {
+  const m = explicitDeclaredMethod(raw);
+  return m !== null && m !== "GET" && m !== "POST";
+}
+
+function bump(counts: Partial<Record<WellKnownRejectReason, number>>, reason: WellKnownRejectReason): void {
+  counts[reason] = (counts[reason] ?? 0) + 1;
+}
+
+/** /.well-known/x402 の resources を検査し、正規化した https URL だけ返す。 */
+export function wellKnownResourceEntries(
+  host: string,
+  body: unknown,
+  rejectedByReason: Partial<Record<WellKnownRejectReason, number>> = {},
+  limits?: { truncated: boolean },
+): WellKnownResourceEntry[] {
   const list = asRecord(body)?.resources;
   if (!Array.isArray(list)) return [];
-  const out: string[] = [];
-  for (const raw of list) {
-    if (typeof raw !== "string") continue;
-    let u: URL;
-    try {
-      u = new URL(raw);
-    } catch {
+  const out: WellKnownResourceEntry[] = [];
+  const seen = new Set<string>();
+  for (let i = 0; i < list.length; i++) {
+    const raw = list[i];
+    if (unsupportedDeclaredMethod(raw)) {
+      bump(rejectedByReason, "method");
       continue;
     }
-    if (u.protocol !== "https:" || u.hostname.toLowerCase() !== host.toLowerCase()) continue;
-    if (!out.includes(u.toString())) out.push(u.toString());
-    if (out.length >= SELLER_WELL_KNOWN_MAX_RESOURCES_PER_HOST) break;
+    const url = rawResourceUrl(raw);
+    if (!url || url === "") {
+      bump(rejectedByReason, "unparseable");
+      continue;
+    }
+    const reason = rejectReason(host, url);
+    if (reason) {
+      bump(rejectedByReason, reason);
+      continue;
+    }
+    const canonical = canonicalHttpsUrl(host, url);
+    if (seen.has(canonical)) continue;
+    seen.add(canonical);
+    out.push({ url: canonical, method: declaredMethod(raw) });
+    if (out.length >= SELLER_WELL_KNOWN_MAX_RESOURCES_PER_HOST) {
+      if (limits && i < list.length - 1) limits.truncated = true;
+      break;
+    }
   }
   return out;
+}
+
+/** /.well-known/x402 の resources を URL 文字列だけにした一覧（後方互換）。 */
+export function wellKnownResources(host: string, body: unknown): string[] {
+  return wellKnownResourceEntries(host, body).map((e) => e.url);
 }
 
 /** 402 の答え（v2 の PAYMENT-REQUIRED か本文）を目録の 1 件の形にする。402 でなければ null。 */
@@ -77,68 +205,284 @@ export function catalogItemFrom402(url: string, body: Record<string, unknown>): 
   return parseCatalogItem({ ...body, resource: resourceUrl, x402Version: body.x402Version ?? 2 });
 }
 
-async function timed(fetchImpl: FetchImpl, url: string, init?: RequestInit): Promise<Response> {
-  // 2026-12-12 監査 F-04: リダイレクトは safeFetch が各段で公開アドレスかを確かめて追う。
-  return fetchImpl(url, { ...init, signal: AbortSignal.timeout(TIMEOUT_MS) });
+type HostBudget = { requests: number; maxRequests: number; deadlineAt: number };
+
+async function timed(fetchImpl: FetchImpl, url: string, budget: HostBudget, init?: RequestInit): Promise<Response> {
+  if (budget.requests >= budget.maxRequests) throw new Error("request_cap");
+  const remain = budget.deadlineAt - Date.now();
+  if (remain <= 0) throw new Error("host_deadline");
+  budget.requests += 1;
+  const ms = Math.min(TIMEOUT_MS, remain);
+  const pending = fetchImpl(url, { ...init, signal: AbortSignal.timeout(ms) });
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    return await Promise.race([
+      pending,
+      new Promise<Response>((_, reject) => {
+        timer = setTimeout(() => reject(new Error("host_deadline")), ms);
+      }),
+    ]);
+  } finally {
+    if (timer) clearTimeout(timer);
+    pending.catch(() => {});
+  }
 }
 
-/** 1 つの URL の 402 を取る。GET が 402 でなければ空の JSON の POST を試す（POST の売り手は GET に説明を返すことがある）。 */
-export async function probe402(fetchImpl: FetchImpl, url: string): Promise<Record<string, unknown> | null> {
-  const get = await timed(fetchImpl, url, { method: "GET" });
-  const fromGet = await paymentRequiredOf(get);
-  if (fromGet) return fromGet;
-  const post = await timed(fetchImpl, url, { method: "POST", headers: { "content-type": "application/json" }, body: "{}" });
-  return paymentRequiredOf(post);
+type ProbeOutcome =
+  | { kind: "paid"; body: Record<string, unknown> }
+  | { kind: "skip" }
+  | { kind: "fail" };
+
+async function probeOne(
+  fetchImpl: FetchImpl,
+  url: string,
+  budget: HostBudget,
+  method: string,
+  init?: RequestInit,
+): Promise<ProbeOutcome> {
+  const res = await timed(fetchImpl, url, budget, { method, ...init });
+  if (res.status === 402) {
+    const body = await paymentRequiredOf(res);
+    if (body) return { kind: "paid", body };
+  }
+  if (res.status >= 500) return { kind: "fail" };
+  return { kind: "skip" };
+}
+
+/** method が分かる行は未払いを 1 回。宣言が無い行は GET のあと、402 でなければ（500 台でも）POST。GET が例外や時間切れのときは POST しない。 */
+export async function probe402(fetchImpl: FetchImpl, url: string, budget?: HostBudget, method?: string | null): Promise<Record<string, unknown> | null> {
+  const outcome = await probe402Outcome(fetchImpl, url, budget, method);
+  return outcome.kind === "paid" ? outcome.body : null;
+}
+
+export async function probe402Outcome(
+  fetchImpl: FetchImpl,
+  url: string,
+  budget?: HostBudget,
+  method?: string | null,
+): Promise<ProbeOutcome> {
+  const hostBudget = budget ?? { requests: 0, maxRequests: 4, deadlineAt: Date.now() + TIMEOUT_MS * 2 };
+  const post = { headers: { "content-type": "application/json" }, body: "{}" };
+  if (method === "GET") {
+    return probeOne(fetchImpl, url, hostBudget, "GET");
+  }
+  if (method === "POST") {
+    return probeOne(fetchImpl, url, hostBudget, "POST", post);
+  }
+  const get = await probeOne(fetchImpl, url, hostBudget, "GET");
+  if (get.kind === "paid") return get;
+  return probeOne(fetchImpl, url, hostBudget, "POST", post);
+}
+
+function isSellerWellKnownFetchResult(
+  result: SellerWellKnownFetchResult | CatalogFetchResult,
+): result is SellerWellKnownFetchResult {
+  return Array.isArray((result as SellerWellKnownFetchResult).incompleteHosts)
+    && typeof (result as SellerWellKnownFetchResult).hostComplete === "object"
+    && (result as SellerWellKnownFetchResult).hostComplete !== null;
+}
+
+function hostOfResourceKey(resourceKey: string): string {
+  const slash = resourceKey.indexOf("/");
+  const hostport = slash >= 0 ? resourceKey.slice(0, slash) : resourceKey;
+  const colon = hostport.indexOf(":");
+  return (colon >= 0 ? hostport.slice(0, colon) : hostport).toLowerCase();
 }
 
 export async function fetchSellerWellKnown(
-  options: { fetchImpl?: FetchImpl; hosts?: readonly string[] } = {},
-): Promise<CatalogFetchResult> {
+  options: {
+    fetchImpl?: FetchImpl;
+    hosts?: readonly string[];
+    hostDeadlineMs?: number;
+    maxRequestsPerHost?: number;
+  } = {},
+): Promise<SellerWellKnownFetchResult> {
   const fetchImpl: FetchImpl = options.fetchImpl ?? ((u, i) => safeFetch(u, i, { httpsOnly: true, crossOriginBody: "refuse" }));
   const hosts = options.hosts ?? SELLER_WELL_KNOWN_HOSTS;
+  if (hosts.length === 0) {
+    return {
+      items: [],
+      totalCount: 0,
+      fetchedCount: 0,
+      complete: false,
+      incompleteHosts: [],
+      hostComplete: {},
+      rejectedByReason: {},
+      stoppedBecause: "page_failed",
+      lastPageError: "no_hosts",
+    };
+  }
+  const hostDeadlineMs = options.hostDeadlineMs ?? SELLER_WELL_KNOWN_HOST_DEADLINE_MS;
+  const maxRequestsPerHost = options.maxRequestsPerHost ?? 1 + SELLER_WELL_KNOWN_MAX_RESOURCES_PER_HOST * 2;
   const items: ParsedCatalogItem[] = [];
+  const incompleteHosts: string[] = [];
+  const hostComplete: Record<string, boolean> = {};
+  const rejectedByReason: Partial<Record<WellKnownRejectReason, number>> = {};
   let totalCount = 0;
   let fetchedCount = 0;
   let lastPageError: string | undefined;
+
   for (const host of hosts) {
-    let resources: string[] = [];
+    const budget: HostBudget = { requests: 0, maxRequests: maxRequestsPerHost, deadlineAt: Date.now() + hostDeadlineMs };
+    let hostOk = true;
+    let manifestRead = false;
+    let entries: WellKnownResourceEntry[] = [];
     try {
-      const res = await timed(fetchImpl, `https://${host}/.well-known/x402`);
+      const res = await timed(fetchImpl, `https://${host}/.well-known/x402`, budget);
       if (!res.ok) {
         lastPageError = String(res.status);
+        hostOk = false;
         totalCount += 1;
-        continue;
-      }
-      resources = wellKnownResources(host, await res.json());
-    } catch {
-      lastPageError = "network_or_timeout";
-      totalCount += 1;
-      continue;
-    }
-    totalCount += resources.length;
-    for (const url of resources) {
-      try {
-        const body = await probe402(fetchImpl, url);
-        if (!body) {
-          lastPageError = "not_402";
-          continue;
+      } else {
+        const body = await res.json();
+        const resourcesRaw = asRecord(body)?.resources;
+        const resourcesNonEmpty = Array.isArray(resourcesRaw) && resourcesRaw.length > 0;
+        const rejectedBefore = { ...rejectedByReason };
+        const limits = { truncated: false };
+        entries = wellKnownResourceEntries(host, body, rejectedByReason, limits);
+        const rejectedNow = (Object.keys(rejectedByReason) as WellKnownRejectReason[]).some(
+          (k) => (rejectedByReason[k] ?? 0) > (rejectedBefore[k] ?? 0),
+        );
+        if (rejectedNow) {
+          logServerErrorSafe(
+            "observatory.seller-well-known.rejected",
+            new Error(
+              `host=${host} userinfo=${rejectedByReason.userinfo ?? 0} port=${rejectedByReason.port ?? 0} fragment=${rejectedByReason.fragment ?? 0} scheme=${rejectedByReason.scheme ?? 0} host_mismatch=${rejectedByReason.host ?? 0} unparseable=${rejectedByReason.unparseable ?? 0} method=${rejectedByReason.method ?? 0}`,
+            ),
+          );
         }
-        const item = catalogItemFrom402(url, body);
-        fetchedCount += 1;
-        if (item.resourceKey && !items.some((i) => i.resourceKey === item.resourceKey)) items.push(item);
-      } catch {
-        lastPageError = "network_or_timeout";
+        manifestRead = true;
+        if (!resourcesNonEmpty || rejectedNow || limits.truncated) hostOk = false;
+      }
+    } catch (error) {
+      entries = [];
+      manifestRead = false;
+      lastPageError = error instanceof Error && error.message === "request_cap" ? "request_cap" : "network_or_timeout";
+      hostOk = false;
+      totalCount += 1;
+    }
+
+    if (manifestRead) {
+      totalCount += entries.length;
+      for (const entry of entries) {
+        try {
+          const outcome = await probe402Outcome(fetchImpl, entry.url, budget, entry.method);
+          if (outcome.kind === "paid") {
+            const item = catalogItemFrom402(entry.url, outcome.body);
+            fetchedCount += 1;
+            if (item.resourceKey && !items.some((i) => i.resourceKey === item.resourceKey)) items.push(item);
+          } else {
+            hostOk = false;
+            if (outcome.kind === "fail") lastPageError = "probe_failed";
+          }
+        } catch (error) {
+          hostOk = false;
+          const msg = error instanceof Error ? error.message : "";
+          if (msg === "request_cap" || msg === "host_deadline") {
+            lastPageError = msg === "request_cap" ? "request_cap" : "network_or_timeout";
+            break;
+          }
+          lastPageError = "network_or_timeout";
+        }
       }
     }
+
+    hostComplete[host] = hostOk;
+    if (!hostOk) incompleteHosts.push(host);
   }
-  const complete = fetchedCount >= totalCount;
-  return { items, totalCount, fetchedCount, complete, ...(complete ? {} : { stoppedBecause: "page_failed" as const, lastPageError }) };
+
+  const complete = hosts.length > 0 && incompleteHosts.length === 0;
+  return {
+    items,
+    totalCount,
+    fetchedCount,
+    complete,
+    incompleteHosts,
+    hostComplete,
+    rejectedByReason,
+    ...(complete ? {} : { stoppedBecause: "page_failed" as const, lastPageError }),
+  };
+}
+
+async function retainKeysForHosts(hosts: readonly string[]): Promise<string[]> {
+  if (hosts.length === 0) return [];
+  const db = getDb();
+  if (!db) return [];
+  const rows = await db
+    .select({ resourceKey: x402Endpoints.resourceKey })
+    .from(x402Endpoints)
+    .where(and(eq(x402Endpoints.source, SELLER_WELL_KNOWN_SOURCE), eq(x402Endpoints.status, "active")));
+  const wanted = new Set(hosts.map((h) => h.toLowerCase()));
+  return rows.map((r) => r.resourceKey).filter((key) => wanted.has(hostOfResourceKey(key)));
+}
+
+function countsAsDuplicateListing(row: { source: string; lastSeenAt: Date | null }): boolean {
+  if (row.source === CATALOG_SOURCE) {
+    if (!row.lastSeenAt) return false;
+    const freshMs = CDP_BAZAAR_L1_FRESH_HOURS * 60 * 60 * 1000;
+    return row.lastSeenAt.getTime() > Date.now() - freshMs;
+  }
+  return true;
+}
+
+/** 別の出どころに載っている active 行がある新規キーは取り込まない（自分の行は更新する）。 */
+export async function filterNewDuplicateListings(items: readonly ParsedCatalogItem[]): Promise<ParsedCatalogItem[]> {
+  const db = getDb();
+  if (!db || items.length === 0) return [...items];
+  const keys = [...new Set(items.map((i) => i.resourceKey))];
+  const rows = await db
+    .select({
+      resourceKey: x402Endpoints.resourceKey,
+      source: x402Endpoints.source,
+      lastSeenAt: x402Endpoints.lastSeenAt,
+    })
+    .from(x402Endpoints)
+    .where(and(eq(x402Endpoints.status, "active"), inArray(x402Endpoints.resourceKey, keys)));
+
+  const ownWellKnown = new Set(
+    rows.filter((r) => r.source === SELLER_WELL_KNOWN_SOURCE).map((r) => r.resourceKey),
+  );
+  const blocked = new Set<string>();
+  for (const row of rows) {
+    if ((DUPLICATE_EXCLUDED_SOURCES as readonly string[]).includes(row.source)) continue;
+    if (!countsAsDuplicateListing(row)) continue;
+    blocked.add(row.resourceKey);
+  }
+
+  return items.filter((item) => ownWellKnown.has(item.resourceKey) || !blocked.has(item.resourceKey));
 }
 
 /** 本番配線: 売り手の /.well-known/x402 → x402_endpoints（source = seller_well_known）。 */
 export async function syncSellerWellKnown(
-  options: { fetchResult?: CatalogFetchResult; today?: string } = {},
+  options: {
+    fetchResult?: SellerWellKnownFetchResult | CatalogFetchResult;
+    today?: string;
+    hosts?: readonly string[];
+    fetchImpl?: FetchImpl;
+    hostDeadlineMs?: number;
+    maxRequestsPerHost?: number;
+  } = {},
 ): Promise<SyncSummary> {
-  const fetchResult = options.fetchResult ?? (await fetchSellerWellKnown());
+  const fetched =
+    options.fetchResult ??
+    (await fetchSellerWellKnown({
+      hosts: options.hosts,
+      fetchImpl: options.fetchImpl,
+      hostDeadlineMs: options.hostDeadlineMs,
+      maxRequestsPerHost: options.maxRequestsPerHost,
+    }));
+  const split = isSellerWellKnownFetchResult(fetched) ? fetched : null;
+  const incompleteHosts = split ? split.incompleteHosts : fetched.complete ? [] : [...(options.hosts ?? SELLER_WELL_KNOWN_HOSTS)];
+  const retainKeys = await retainKeysForHosts(incompleteHosts);
+  const filteredItems = await filterNewDuplicateListings(fetched.items);
+  const anyHostComplete = split ? Object.values(split.hostComplete).some(Boolean) : fetched.complete;
+  const fetchResult: CatalogFetchResult = {
+    items: filteredItems,
+    totalCount: fetched.totalCount,
+    fetchedCount: fetched.fetchedCount,
+    complete: incompleteHosts.length === 0 ? fetched.complete : anyHostComplete,
+    retainKeys,
+    ...(fetched.complete ? {} : { stoppedBecause: fetched.stoppedBecause, lastPageError: fetched.lastPageError }),
+  };
   return syncCatalog({ fetchResult, today: options.today, source: SELLER_WELL_KNOWN_SOURCE });
 }

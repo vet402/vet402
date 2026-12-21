@@ -232,6 +232,8 @@ export type CatalogFetchResult = {
   stoppedBecause?: "page_failed" | "page_shape" | "deadline";
   /** What the page that ran out of retries last answered: its HTTP status or "network_or_timeout" / "unreadable_body" (for the log only). */
   lastPageError?: string;
+  /** Keys treated as present for delist, without upserting. Used when one seller host failed. */
+  retainKeys?: readonly string[];
 };
 
 export type FetchFullCatalogOptions = {
