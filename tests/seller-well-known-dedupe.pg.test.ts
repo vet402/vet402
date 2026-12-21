@@ -33,6 +33,47 @@ if (!TEST_DB) {
       },
     });
 
+  const l1Ctx = { limit: 100, laneExclusions: [], firstPurchasesSelectable: true, censusFirstSelectable: true };
+
+  async function l1CandidatesForUrl(url: string): Promise<{ id: string; source: string }[]> {
+    const { getDb } = await import("@/lib/db/client");
+    const { l1TargetsSqlBuilders } = await import("@/lib/observatory/l1-runner");
+    const db = getDb()!;
+    const raw = await db.execute(l1TargetsSqlBuilders(l1Ctx).targetsSql(false));
+    const candidates = (Array.isArray(raw) ? raw : ((raw as { rows?: unknown[] }).rows ?? [])) as {
+      id: string;
+      source: string;
+      resource_url: string;
+    }[];
+    return candidates.filter((r) => r.resource_url === url).map((r) => ({ id: r.id, source: r.source }));
+  }
+
+  async function seedPair(
+    key: string,
+    url: string,
+    cdp: { status: string; lastSeen: "fresh" | "stale" } | null,
+    wellKnown: boolean,
+  ): Promise<void> {
+    const { getDb } = await import("@/lib/db/client");
+    const { sql } = await import("drizzle-orm");
+    const db = getDb()!;
+    if (cdp) {
+      const lastAt =
+        cdp.lastSeen === "fresh" ? sql`now()` : sql`now() - interval '40 hours'`;
+      await db.execute(sql`
+        INSERT INTO x402_endpoints (resource_key, resource_url, source, method, network, pay_to, price_amount, price_asset, raw_accepts, status, last_seen_at)
+        VALUES (${key}, ${url}, 'cdp_bazaar', 'GET', 'eip155:8453', ${payTo}, '1000', ${BASE_USDC}, ${accepts}::jsonb, ${cdp.status}, ${lastAt})
+      `);
+    }
+    if (wellKnown) {
+      await db.execute(sql`
+        INSERT INTO x402_endpoints (resource_key, resource_url, source, method, network, pay_to, price_amount, price_asset, raw_accepts, status, last_seen_at)
+        VALUES (${key}, ${url}, 'seller_well_known', 'GET', 'eip155:8453', ${payTo}, '1000', ${BASE_USDC}, ${accepts}::jsonb, 'active', now())
+      `);
+    }
+    await db.execute(sql`INSERT INTO x402_l0_probes (endpoint_id, method, verdict) SELECT id, 'GET', 'pass' FROM x402_endpoints WHERE resource_url = ${url}`);
+  }
+
   test("cdp_bazaar に 36 時間以内の active があるキーは seller_well_known を新規に作らない", async () => {
     const { getDb } = await import("@/lib/db/client");
     const { sql } = await import("drizzle-orm");
@@ -216,5 +257,99 @@ if (!TEST_DB) {
     const ours = candidates.filter((r) => r.resource_url === url);
     assert.equal(ours.length, 1, "L1 の候補が 1 件でない");
     assert.equal(ours[0]?.source, "seller_well_known");
+  });
+
+  test("L1: 鮮度のある cdp_bazaar と seller_well_known が並んでも候補は cdp の 1 件", async () => {
+    const { getDb } = await import("@/lib/db/client");
+    const { sql } = await import("drizzle-orm");
+    const db = getDb()!;
+    await db.execute(sql`TRUNCATE x402_l0_probes, x402_endpoints, x402_catalog_snapshots, x402_delisting_events`);
+    const key = "fresh-dup.example/api";
+    const url = "https://fresh-dup.example/api";
+    await seedPair(key, url, { status: "active", lastSeen: "fresh" }, true);
+    const ours = await l1CandidatesForUrl(url);
+    assert.equal(ours.length, 1);
+    assert.equal(ours[0]?.source, "cdp_bazaar");
+  });
+
+  test("L1: 40 時間前の cdp_bazaar と seller_well_known なら seller_well_known の 1 件", async () => {
+    const { getDb } = await import("@/lib/db/client");
+    const { sql } = await import("drizzle-orm");
+    const db = getDb()!;
+    await db.execute(sql`TRUNCATE x402_l0_probes, x402_endpoints, x402_catalog_snapshots, x402_delisting_events`);
+    const key = "stale-dup.example/api";
+    const url = "https://stale-dup.example/api";
+    await seedPair(key, url, { status: "active", lastSeen: "stale" }, true);
+    const ours = await l1CandidatesForUrl(url);
+    assert.equal(ours.length, 1);
+    assert.equal(ours[0]?.source, "seller_well_known");
+  });
+
+  test("L1: delisted の cdp_bazaar と seller_well_known なら seller_well_known の 1 件", async () => {
+    const { getDb } = await import("@/lib/db/client");
+    const { sql } = await import("drizzle-orm");
+    const db = getDb()!;
+    await db.execute(sql`TRUNCATE x402_l0_probes, x402_endpoints, x402_catalog_snapshots, x402_delisting_events`);
+    const key = "delisted-dup.example/api";
+    const url = "https://delisted-dup.example/api";
+    await seedPair(key, url, { status: "delisted", lastSeen: "fresh" }, true);
+    const ours = await l1CandidatesForUrl(url);
+    assert.equal(ours.length, 1);
+    assert.equal(ours[0]?.source, "seller_well_known");
+  });
+
+  test("L1: seller_well_known だけなら 1 件", async () => {
+    const { getDb } = await import("@/lib/db/client");
+    const { sql } = await import("drizzle-orm");
+    const db = getDb()!;
+    await db.execute(sql`TRUNCATE x402_l0_probes, x402_endpoints, x402_catalog_snapshots, x402_delisting_events`);
+    const key = "wk-only.example/api";
+    const url = "https://wk-only.example/api";
+    await seedPair(key, url, null, true);
+    const ours = await l1CandidatesForUrl(url);
+    assert.equal(ours.length, 1);
+    assert.equal(ours[0]?.source, "seller_well_known");
+  });
+
+  test("L1: seller_well_known 行が無い DB では cdp と circle の候補 id・並びは従来どおり", async () => {
+    const { getDb } = await import("@/lib/db/client");
+    const { sql } = await import("drizzle-orm");
+    const { l1TargetsSqlBuilders } = await import("@/lib/observatory/l1-runner");
+    const db = getDb()!;
+    await db.execute(sql`TRUNCATE x402_l0_probes, x402_endpoints, x402_catalog_snapshots, x402_delisting_events`);
+    const rows = [
+      { key: "wk1e-a.example/v1", source: "cdp_bazaar", payers: 3 },
+      { key: "wk1e-b.example/v1", source: "circle_discovery", payers: 1 },
+      { key: "wk1e-c.example/v1", source: "cdp_bazaar", payers: 2 },
+    ] as const;
+    for (const r of rows) {
+      const url = `https://${r.key}`;
+      await db.execute(sql`
+        INSERT INTO x402_endpoints (resource_key, resource_url, source, method, network, pay_to, price_amount, price_asset, raw_accepts, status, quality_payers_30d, last_seen_at)
+        VALUES (${r.key}, ${url}, ${r.source}, 'GET', 'eip155:8453', ${payTo}, '1000', ${BASE_USDC}, ${accepts}::jsonb, 'active', ${r.payers}, now())
+      `);
+    }
+    await db.execute(sql`INSERT INTO x402_l0_probes (endpoint_id, method, verdict) SELECT id, 'GET', 'pass' FROM x402_endpoints`);
+    const swk = (await db.execute(
+      sql`SELECT count(*)::int AS n FROM x402_endpoints WHERE source = 'seller_well_known'`,
+    )) as unknown;
+    const swkN = ((Array.isArray(swk) ? swk : ((swk as { rows?: { n: number }[] }).rows ?? [])) as { n: number }[])[0]?.n;
+    assert.equal(swkN, 0);
+    const run = async () => {
+      const raw = await db.execute(l1TargetsSqlBuilders({ ...l1Ctx, limit: 1000 }).targetsSql(false));
+      return (
+        (Array.isArray(raw) ? raw : ((raw as { rows?: unknown[] }).rows ?? [])) as { id: string; resource_url: string }[]
+      ).map((r) => `${r.resource_url.replace(/^https:\/\//, "")}:${r.id}`);
+    };
+    const first = await run();
+    const second = await run();
+    assert.equal(first.length, 3);
+    assert.deepEqual(first, second, "並びが実行ごとに変わらない");
+    const keys = first.map((x) => x.slice(0, x.lastIndexOf(":")));
+    assert.deepEqual(
+      keys,
+      ["wk1e-a.example/v1", "wk1e-c.example/v1", "wk1e-b.example/v1"],
+      "quality_payers_30d の降順（3, 2, 1）",
+    );
   });
 }

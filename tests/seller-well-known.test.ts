@@ -433,6 +433,43 @@ test("DELETE 宣言の項目には未払い要求を送らず manifest の 1 回
   assert.equal(r.hostComplete?.["apix402data.com"], false);
 });
 
+test("hosts が空配列のとき complete は false", async () => {
+  const r = await fetchSellerWellKnown({ hosts: [] });
+  assert.equal(r.complete, false);
+  assert.equal(r.items.length, 0);
+});
+
+test("1 ホストの manifest が 50 件を超えたら complete=false", async () => {
+  const resources = Array.from({ length: 51 }, (_, i) => ({
+    resource: `https://cap.example/r${i}`,
+    method: "GET",
+  }));
+  const r = await fetchSellerWellKnown({
+    hosts: ["cap.example"],
+    fetchImpl: async (url) => {
+      if (url.endsWith("/.well-known/x402")) {
+        return new Response(JSON.stringify({ resources }), { status: 200 });
+      }
+      return new Response("{}", {
+        status: 402,
+        headers: {
+          "payment-required": Buffer.from(
+            JSON.stringify({
+              x402Version: 2,
+              resource: url,
+              accepts: apixAccepts("1000"),
+              extensions: { bazaar: { info: { input: { type: "http", method: "GET" } } } },
+            }),
+          ).toString("base64"),
+        },
+      });
+    },
+  });
+  assert.equal(r.complete, false);
+  assert.equal(r.hostComplete?.["cap.example"], false);
+  assert.ok(r.items.length <= 50);
+});
+
 test("既定の fetchImpl は safeFetch を使う", () => {
   const src = readFileSync(join(__dirname, "../src/lib/observatory/seller-well-known.ts"), "utf8");
   assert.ok(src.includes('safeFetch(u, i, { httpsOnly: true, crossOriginBody: "refuse" })'), "default fetch must go through safeFetch");

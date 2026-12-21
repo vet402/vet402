@@ -299,6 +299,19 @@ export async function fetchSellerWellKnown(
 ): Promise<SellerWellKnownFetchResult> {
   const fetchImpl: FetchImpl = options.fetchImpl ?? ((u, i) => safeFetch(u, i, { httpsOnly: true, crossOriginBody: "refuse" }));
   const hosts = options.hosts ?? SELLER_WELL_KNOWN_HOSTS;
+  if (hosts.length === 0) {
+    return {
+      items: [],
+      totalCount: 0,
+      fetchedCount: 0,
+      complete: false,
+      incompleteHosts: [],
+      hostComplete: {},
+      rejectedByReason: {},
+      stoppedBecause: "page_failed",
+      lastPageError: "no_hosts",
+    };
+  }
   const hostDeadlineMs = options.hostDeadlineMs ?? SELLER_WELL_KNOWN_HOST_DEADLINE_MS;
   const maxRequestsPerHost = options.maxRequestsPerHost ?? 1 + SELLER_WELL_KNOWN_MAX_RESOURCES_PER_HOST * 2;
   const items: ParsedCatalogItem[] = [];
@@ -378,7 +391,7 @@ export async function fetchSellerWellKnown(
     if (!hostOk) incompleteHosts.push(host);
   }
 
-  const complete = incompleteHosts.length === 0;
+  const complete = hosts.length > 0 && incompleteHosts.length === 0;
   return {
     items,
     totalCount,
