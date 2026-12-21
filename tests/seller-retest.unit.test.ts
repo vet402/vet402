@@ -133,6 +133,9 @@ test("blockscout celo request is on the seller retest list and Base requests sta
     "aigora-2026-12-12-x-search",
     "aigora-2026-12-12-x-user-posts",
     ...SELLER_RETEST_REQUESTS.filter((r) => r.id.startsWith("celofeed-")).map((r) => r.id),
+    "agentguard-2026-12-21-celo-market-brief",
+    "usebuy-2026-12-21-youtube-videos-search",
+    "landingen24h-2026-12-21-celo-ar-dolar-casa-all",
   ].sort());
   for (const row of SELLER_RETEST_REQUESTS.filter((r) => m3CeloIds.includes(r.id))) {
     // Celo の M3 の1回は 1 セント（10000）まで。全体の上限 MAX_PER_PURCHASE_UNITS（$1）とは別の、この表だけの線。
@@ -730,7 +733,10 @@ test("Lone Star Oracle re-measure (2026-12-20): 8 one-time Base rebuys with the 
       r.id.startsWith("delynith-") ||
       r.id.startsWith("lotcost-") ||
       r.id.startsWith("relayrace-") ||
-      r.id.startsWith("scriptmasterlabs-"),
+      r.id.startsWith("scriptmasterlabs-") ||
+      r.id === "agentguard-2026-12-21-celo-market-brief" ||
+      r.id === "usebuy-2026-12-21-youtube-videos-search" ||
+      r.id === "landingen24h-2026-12-21-celo-ar-dolar-casa-all",
   ).length;
   assert.equal(lsoLast, SELLER_RETEST_REQUESTS.length - 1 - tailDec20SellerBlocks);
   assert.equal(SELLER_RETEST_REQUESTS[lsoLast + 1]?.id, "zaptoll-2026-12-20-token-verdict");
@@ -961,5 +967,214 @@ test("RelayRace re-measure (2026-12-20): 4 one-time Base POST rebuys with manife
   const rrFirst = SELLER_RETEST_REQUESTS.findIndex((r) => r.id === "relayrace-2026-12-20-crypto-price");
   assert.deepEqual(SELLER_RETEST_REQUESTS.slice(rrFirst, rrFirst + 4).map((r) => r.id), rows.map((r) => r.id));
   assert.equal(SELLER_RETEST_REQUESTS[rrFirst + 4]?.id, "scriptmasterlabs-2026-12-21-delivery-check-kit");
-  assert.equal(rrFirst + 4, SELLER_RETEST_REQUESTS.length - 1);
+  assert.equal(SELLER_RETEST_REQUESTS[rrFirst + 5]?.id, "agentguard-2026-12-21-celo-market-brief");
+  assert.equal(rrFirst + 7, SELLER_RETEST_REQUESTS.length - 1);
+});
+
+const CELO_RETEST_1221 = [
+  {
+    id: "agentguard-2026-12-21-celo-market-brief",
+    url: "https://agentguard-brief.onrender.com/market-brief",
+    method: "GET" as const,
+    payTo: "0x00D96E0A1b77ff3f6EA5BF5Df1b5A177f75d1319",
+    amount: "1000",
+  },
+  {
+    id: "usebuy-2026-12-21-youtube-videos-search",
+    url: "https://gateway.usebuy.ai/v1/social/youtube/videos/search",
+    method: "POST" as const,
+    payTo: "0x20faAca5F980E29639A0FCC6dcA6988E18ed333B",
+    amount: "5000",
+    body: '{"query":"example"}',
+  },
+  {
+    id: "landingen24h-2026-12-21-celo-ar-dolar-casa-all",
+    url: "https://landingen24h.com/celo/ar/dolar?casa=all",
+    method: "GET" as const,
+    payTo: "0xb6d00A148AD63Fd9CCDd484B687c6012bA1561E1",
+    amount: "10000",
+  },
+] as const;
+
+test("Celo retest 2026-12-21: three vet402 rows sit after seller applications and match the unpaid 402", async () => {
+  const { SELLER_RETEST_REQUESTS } = await import("@/lib/observatory/seller-retest-requests");
+  const { sellerRequestAccepts, sellerRequestGateOf, sellerRequestUnpaidOf, validateSellerRequest402 } = await import(
+    "@/lib/observatory/seller-retest"
+  );
+  const { CELO_CAIP2, CELO_USDC } = await import("@/lib/observatory/x402-payer");
+  const { isAddress } = await import("viem");
+  assert.equal(SELLER_RETEST_REQUESTS[0]?.id, "kristo-2026-12-06-signal");
+  const scriptIdx = SELLER_RETEST_REQUESTS.findIndex((r) => r.id === "scriptmasterlabs-2026-12-21-delivery-check-kit");
+  assert.ok(scriptIdx >= 0);
+  assert.deepEqual(
+    SELLER_RETEST_REQUESTS.slice(scriptIdx + 1).map((r) => r.id),
+    CELO_RETEST_1221.map((c) => c.id),
+  );
+  for (const c of CELO_RETEST_1221) {
+    const req = SELLER_RETEST_REQUESTS.find((r) => r.id === c.id);
+    assert.ok(req, c.id);
+    assert.equal(req!.requestedBy, "vet402", c.id);
+    assert.equal(req!.requestedOn, "2026-12-21", c.id);
+    assert.equal(req!.expiresOn, "2027-01-21", c.id);
+    assert.equal(req!.url, c.url, c.id);
+    assert.equal(req!.method, c.method, c.id);
+    assert.equal(req!.network, CELO_CAIP2, c.id);
+    assert.equal(req!.payTo, c.payTo, c.id);
+    assert.equal(req!.amountUnits, c.amount, c.id);
+    assert.equal(isAddress(req!.payTo, { strict: true }), true, c.id);
+    if (c.method === "POST") assert.equal(req!.body, c.body, c.id);
+    else assert.equal(req!.body, undefined, c.id);
+    const unpaid = sellerRequestUnpaidOf(req!, "0x0000000000000000000000000000000000000001");
+    assert.equal(unpaid.url, c.url, c.id);
+    const gate = sellerRequestGateOf(req!);
+    const accept = {
+      scheme: "exact",
+      network: CELO_CAIP2,
+      amount: c.amount,
+      asset: CELO_USDC,
+      payTo: c.payTo,
+      maxTimeoutSeconds: 300,
+      extra: { name: "USDC", version: "2" },
+    };
+    assert.equal(validateSellerRequest402({ x402Version: 2, accepts: [accept] }, gate).ok, true, c.id);
+    assert.equal(sellerRequestAccepts([accept], gate).length, 1, c.id);
+  }
+});
+
+test("landingen24h 2026-12-21 new id stays pending after the 2026-11-13 id completed, and shares the endpoint resource key", async () => {
+  const { SELLER_RETEST_REQUESTS } = await import("@/lib/observatory/seller-retest-requests");
+  const { pendingSellerRetestRequests } = await import("@/lib/observatory/seller-retest");
+  const { normalizeResourceKey } = await import("@/lib/observatory/catalog-source");
+  const oldReq = SELLER_RETEST_REQUESTS.find((r) => r.id === "landingen24h-2026-11-13-celo-ar-dolar");
+  const newReq = SELLER_RETEST_REQUESTS.find((r) => r.id === "landingen24h-2026-12-21-celo-ar-dolar-casa-all");
+  assert.ok(oldReq);
+  assert.ok(newReq);
+  assert.equal(oldReq!.url, "https://landingen24h.com/celo/ar/dolar");
+  assert.equal(newReq!.url, "https://landingen24h.com/celo/ar/dolar?casa=all");
+  assert.equal(normalizeResourceKey(oldReq!.url), "landingen24h.com/celo/ar/dolar");
+  assert.equal(normalizeResourceKey(newReq!.url), normalizeResourceKey(oldReq!.url));
+  const pending = pendingSellerRetestRequests(
+    [oldReq!, newReq!],
+    new Set(["landingen24h-2026-11-13-celo-ar-dolar"]),
+    "2026-12-21",
+  );
+  assert.deepEqual(
+    pending.map((r) => r.id),
+    ["landingen24h-2026-12-21-celo-ar-dolar-casa-all"],
+  );
+  const urlIsNotTheCompletionKey = pendingSellerRetestRequests(
+    [newReq!],
+    new Set([oldReq!.url, newReq!.url]),
+    "2026-12-21",
+  );
+  assert.deepEqual(
+    urlIsNotTheCompletionKey.map((r) => r.id),
+    ["landingen24h-2026-12-21-celo-ar-dolar-casa-all"],
+  );
+});
+
+test("Celo retest 2026-12-21 picks only the Celo USDC accept when the 402 lists several", async () => {
+  const { SELLER_RETEST_REQUESTS } = await import("@/lib/observatory/seller-retest-requests");
+  const { sellerRequestAccepts, sellerRequestGateOf, validateSellerRequest402 } = await import("@/lib/observatory/seller-retest");
+  const { CELO_CAIP2, CELO_USDC } = await import("@/lib/observatory/x402-payer");
+  const youtube = SELLER_RETEST_REQUESTS.find((r) => r.id === "usebuy-2026-12-21-youtube-videos-search");
+  const land = SELLER_RETEST_REQUESTS.find((r) => r.id === "landingen24h-2026-12-21-celo-ar-dolar-casa-all");
+  assert.ok(youtube);
+  assert.ok(land);
+  const youtubeAccepts = [
+    {
+      scheme: "exact",
+      network: CELO_CAIP2,
+      amount: "5000",
+      asset: CELO_USDC,
+      payTo: "0x20faAca5F980E29639A0FCC6dcA6988E18ed333B",
+      maxTimeoutSeconds: 300,
+      extra: { name: "USDC", version: "2" },
+    },
+    {
+      scheme: "exact",
+      network: CELO_CAIP2,
+      amount: "5000",
+      asset: "0x48065fbBE25f71C9282ddf5e1cD6D6A887483D5e",
+      payTo: "0x20faAca5F980E29639A0FCC6dcA6988E18ed333B",
+      maxTimeoutSeconds: 300,
+      extra: { name: "Tether USD", version: "1" },
+    },
+    {
+      scheme: "exact",
+      network: CELO_CAIP2,
+      amount: "5000",
+      asset: "0xD2ab3C9A02DBBAB236BfEC45D1d755DF4267F771",
+      payTo: "0x20faAca5F980E29639A0FCC6dcA6988E18ed333B",
+      maxTimeoutSeconds: 300,
+      extra: { name: "Tether America USD", version: "1" },
+    },
+    {
+      scheme: "exact",
+      network: "eip155:11142220",
+      amount: "5000",
+      asset: "0x01C5C0122039549AD1493B8220cABEdD739BC44E",
+      payTo: "0x20faAca5F980E29639A0FCC6dcA6988E18ed333B",
+      maxTimeoutSeconds: 300,
+      extra: { name: "USDC", version: "2" },
+    },
+  ];
+  const youtubeGate = sellerRequestGateOf(youtube!);
+  const youtubePicked = sellerRequestAccepts(youtubeAccepts, youtubeGate);
+  assert.equal(youtubePicked.length, 1);
+  assert.equal(youtubePicked[0]?.asset.toLowerCase(), CELO_USDC.toLowerCase());
+  assert.equal(youtubePicked[0]?.network, CELO_CAIP2);
+  const youtubeVerdict = validateSellerRequest402({ x402Version: 2, accepts: youtubeAccepts }, youtubeGate);
+  assert.equal(youtubeVerdict.ok, true);
+  if (youtubeVerdict.ok) assert.equal(youtubeVerdict.asset?.toLowerCase(), CELO_USDC.toLowerCase());
+
+  const landAccepts = [
+    {
+      scheme: "exact",
+      network: CELO_CAIP2,
+      amount: "15000000000000000000",
+      asset: "0x0DC4F92879B7670e5f4e4e6e3c801D229129D90D",
+      payTo: "0xb6d00A148AD63Fd9CCDd484B687c6012bA1561E1",
+      maxTimeoutSeconds: 300,
+      extra: { name: "Peso Argentino", version: "1", assetTransferMethod: "permit2" },
+    },
+    {
+      scheme: "exact",
+      network: CELO_CAIP2,
+      amount: "10000",
+      asset: CELO_USDC,
+      payTo: "0xb6d00A148AD63Fd9CCDd484B687c6012bA1561E1",
+      maxTimeoutSeconds: 300,
+      extra: { name: "USDC", version: "2" },
+    },
+    {
+      scheme: "exact",
+      network: CELO_CAIP2,
+      amount: "10000",
+      asset: "0x48065fbBE25f71C9282ddf5e1cD6D6A887483D5e",
+      payTo: "0xb6d00A148AD63Fd9CCDd484B687c6012bA1561E1",
+      maxTimeoutSeconds: 300,
+      extra: { name: "Tether USD", version: "1" },
+    },
+    {
+      scheme: "exact",
+      network: CELO_CAIP2,
+      amount: "10000",
+      asset: "0xD2ab3C9A02DBBAB236BfEC45D1d755DF4267F771",
+      payTo: "0xb6d00A148AD63Fd9CCDd484B687c6012bA1561E1",
+      maxTimeoutSeconds: 300,
+      extra: { name: "Tether America USD", version: "1" },
+    },
+  ];
+  const landGate = sellerRequestGateOf(land!);
+  const landPicked = sellerRequestAccepts(landAccepts, landGate);
+  assert.equal(landPicked.length, 1);
+  assert.equal(landPicked[0]?.asset.toLowerCase(), CELO_USDC.toLowerCase());
+  assert.equal(landPicked[0]?.amount, "10000");
+  const landVerdict = validateSellerRequest402({ x402Version: 2, accepts: landAccepts }, landGate);
+  assert.equal(landVerdict.ok, true);
+  if (landVerdict.ok) {
+    assert.equal(landVerdict.asset?.toLowerCase(), CELO_USDC.toLowerCase());
+    assert.equal(landVerdict.amountUnits, 10000n);
+  }
 });
