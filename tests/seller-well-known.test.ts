@@ -206,7 +206,8 @@ test("402 以外の応答では新規に取り込まない", async () => {
     },
   });
   assert.equal(r.items.length, 0);
-  assert.deepEqual(r.probeRetainKeys, ["apix402data.com/api/census"]);
+  assert.equal(r.hostComplete?.["apix402data.com"], false);
+  assert.equal(r.complete, false);
 });
 
 test("Promise.race で先に切れた fetch の遅い拒否は unhandledRejection にならない", async () => {
@@ -348,6 +349,66 @@ test("well-known が読めないホストは complete=false で delist を出さ
   assert.equal(r.items.length, 0);
 });
 
+test("method の宣言が無い項目は GET が 503 でも POST の 402 を取り込む", async () => {
+  const calls: string[] = [];
+  const r = await fetchSellerWellKnown({
+    hosts: ["agents.aigora.org"],
+    fetchImpl: async (url, init) => {
+      calls.push(`${init?.method ?? "GET"} ${url}`);
+      if (url.endsWith("/.well-known/x402")) {
+        return new Response(JSON.stringify({ resources: ["https://agents.aigora.org/extract"] }), { status: 200 });
+      }
+      if ((init?.method ?? "GET") === "GET") return new Response("down", { status: 503 });
+      return new Response("{}", { status: 402, headers: { "payment-required": b64 } });
+    },
+  });
+  assert.equal(r.items.length, 1);
+  assert.equal(r.items[0]?.resourceUrl, "https://agents.aigora.org/extract");
+  assert.ok(calls.includes("GET https://agents.aigora.org/extract"));
+  assert.ok(calls.includes("POST https://agents.aigora.org/extract"));
+  assert.equal(r.hostComplete?.["agents.aigora.org"], true);
+});
+
+test("method の宣言が無い項目は GET が例外なら POST を試さない", async () => {
+  const calls: string[] = [];
+  const r = await fetchSellerWellKnown({
+    hosts: ["agents.aigora.org"],
+    fetchImpl: async (url, init) => {
+      calls.push(`${init?.method ?? "GET"} ${url}`);
+      if (url.endsWith("/.well-known/x402")) {
+        return new Response(JSON.stringify({ resources: ["https://agents.aigora.org/extract"] }), { status: 200 });
+      }
+      if ((init?.method ?? "GET") === "GET") throw new Error("socket hang up");
+      return new Response("{}", { status: 402, headers: { "payment-required": b64 } });
+    },
+  });
+  assert.equal(r.items.length, 0);
+  assert.equal(calls.some((c) => c.startsWith("POST ")), false);
+  assert.equal(r.hostComplete?.["agents.aigora.org"], false);
+});
+
+test("method の宣言が無い項目は GET が時間切れなら POST を試さない", async () => {
+  const calls: string[] = [];
+  const r = await fetchSellerWellKnown({
+    hosts: ["agents.aigora.org"],
+    fetchImpl: async (url, init) => {
+      calls.push(`${init?.method ?? "GET"} ${url}`);
+      if (url.endsWith("/.well-known/x402")) {
+        return new Response(JSON.stringify({ resources: ["https://agents.aigora.org/extract"] }), { status: 200 });
+      }
+      if ((init?.method ?? "GET") === "GET") {
+        const err = new Error("The operation was aborted due to timeout");
+        err.name = "TimeoutError";
+        throw err;
+      }
+      return new Response("{}", { status: 402, headers: { "payment-required": b64 } });
+    },
+  });
+  assert.equal(calls.some((c) => c.startsWith("POST ")), false);
+  assert.equal(r.items.length, 0);
+  assert.equal(r.hostComplete?.["agents.aigora.org"], false);
+});
+
 test("DELETE 宣言の項目には未払い要求を送らず manifest の 1 回だけ", async () => {
   const calls: string[] = [];
   const r = await fetchSellerWellKnown({
@@ -369,7 +430,7 @@ test("DELETE 宣言の項目には未払い要求を送らず manifest の 1 回
   assert.equal(calls.length, 1);
   assert.ok(calls[0]!.endsWith("/.well-known/x402"));
   assert.ok((r.rejectedByReason?.method ?? 0) >= 1);
-  assert.ok(r.hostsRetainAllActive?.includes("apix402data.com"));
+  assert.equal(r.hostComplete?.["apix402data.com"], false);
 });
 
 test("既定の fetchImpl は safeFetch を使う", () => {

@@ -171,7 +171,7 @@ if (!TEST_DB) {
     assert.equal(byUrl["https://apix402data.com/api/gone"], "delisted");
   });
 
-  // 無料枠で 200 を返す口を持つ売り手でも manifest から消えた行は閉じるため、非 402 の兄弟だけではホストを不完全にしない。
+  // 200 の項目は新規に入れない。そのホストは完全ではないので、既存の active 行も閉じない。
   test("200 の項目は新規に入れず、既存行は閉じない", async () => {
     const { getDb } = await import("@/lib/db/client");
     const { sql } = await import("drizzle-orm");
@@ -378,5 +378,288 @@ if (!TEST_DB) {
       ]),
     );
     assert.equal(byUrl[censusUrl], "active", "空配列では閉じない");
+  });
+
+  test("manifest が /extract だけのとき、200・404・429・503 ではどちらも閉じず、402 では /legacy を閉じる", async () => {
+    const { getDb } = await import("@/lib/db/client");
+    const { sql } = await import("drizzle-orm");
+    const { syncSellerWellKnown } = await import("@/lib/observatory/seller-well-known");
+    const db = getDb()!;
+    const extract = "https://agents.aigora.org/extract";
+    const legacy = "https://agents.aigora.org/legacy";
+    const celo402 = (url: string) =>
+      new Response("{}", {
+        status: 402,
+        headers: {
+          "payment-required": Buffer.from(
+            JSON.stringify({
+              x402Version: 2,
+              resource: url,
+              accepts: [
+                {
+                  scheme: "exact",
+                  network: "eip155:42220",
+                  amount: "10000",
+                  asset: "0xcebA9300f2b948710d2653dD7B07f33A8B32118C",
+                  payTo: "0x9478B729d8FE37575fE79FDe6259e0179a839d15",
+                },
+              ],
+              extensions: { bazaar: { info: { input: { method: "POST" } } } },
+            }),
+          ).toString("base64"),
+        },
+      });
+    const statusesOf = async () => {
+      const rows = (await db.execute(
+        sql`SELECT resource_url, status FROM x402_endpoints WHERE source = 'seller_well_known' ORDER BY resource_url`,
+      )) as unknown;
+      return Object.fromEntries(
+        ((Array.isArray(rows) ? rows : ((rows as { rows?: unknown[] }).rows ?? [])) as { resource_url: string; status: string }[]).map((r) => [
+          r.resource_url,
+          r.status,
+        ]),
+      ) as Record<string, string>;
+    };
+    const seedBoth = async () => {
+      await db.execute(sql`TRUNCATE x402_endpoints, x402_catalog_snapshots, x402_delisting_events`);
+      await syncSellerWellKnown({
+        today: "2026-12-20",
+        hosts: ["agents.aigora.org"],
+        fetchImpl: async (url) => {
+          if (url.endsWith("/.well-known/x402")) {
+            return new Response(
+              JSON.stringify({
+                resources: [
+                  { resource: extract, method: "GET" },
+                  { resource: legacy, method: "GET" },
+                ],
+              }),
+              { status: 200 },
+            );
+          }
+          return celo402(url);
+        },
+      });
+      const seeded = await statusesOf();
+      assert.equal(seeded[extract], "active");
+      assert.equal(seeded[legacy], "active");
+    };
+
+    for (const status of [200, 404, 429, 503]) {
+      await seedBoth();
+      await syncSellerWellKnown({
+        today: "2026-12-21",
+        hosts: ["agents.aigora.org"],
+        fetchImpl: async (url) => {
+          if (url.endsWith("/.well-known/x402")) {
+            return new Response(JSON.stringify({ resources: [{ resource: extract, method: "GET" }] }), { status: 200 });
+          }
+          return new Response("no", { status });
+        },
+      });
+      const byUrl = await statusesOf();
+      assert.equal(byUrl[extract], "active", `${status}: extract を閉じた`);
+      assert.equal(byUrl[legacy], "active", `${status}: legacy を閉じた`);
+    }
+
+    await seedBoth();
+    await syncSellerWellKnown({
+      today: "2026-12-21",
+      hosts: ["agents.aigora.org"],
+      fetchImpl: async (url) => {
+        if (url.endsWith("/.well-known/x402")) {
+          return new Response(JSON.stringify({ resources: [{ resource: extract, method: "GET" }] }), { status: 200 });
+        }
+        return celo402(url);
+      },
+    });
+    const paid = await statusesOf();
+    assert.equal(paid[extract], "active", "402: extract が残らない");
+    assert.equal(paid[legacy], "delisted", "402: legacy を閉じない");
+  });
+
+  test("別ホストの不完全さは、完全なホストから消えた行の閉じ方に影響しない", async () => {
+    const { getDb } = await import("@/lib/db/client");
+    const { sql } = await import("drizzle-orm");
+    const { syncSellerWellKnown } = await import("@/lib/observatory/seller-well-known");
+    const db = getDb()!;
+    await db.execute(sql`TRUNCATE x402_endpoints, x402_catalog_snapshots, x402_delisting_events`);
+
+    const extract = "https://agents.aigora.org/extract";
+    const legacy = "https://agents.aigora.org/legacy";
+    const census = "https://apix402data.com/api/census";
+    const gone = "https://apix402data.com/api/gone";
+    const celo402 = (url: string) =>
+      new Response("{}", {
+        status: 402,
+        headers: {
+          "payment-required": Buffer.from(
+            JSON.stringify({
+              x402Version: 2,
+              resource: url,
+              accepts: [
+                {
+                  scheme: "exact",
+                  network: "eip155:42220",
+                  amount: "10000",
+                  asset: "0xcebA9300f2b948710d2653dD7B07f33A8B32118C",
+                  payTo: "0x9478B729d8FE37575fE79FDe6259e0179a839d15",
+                },
+              ],
+              extensions: { bazaar: { info: { input: { method: "POST" } } } },
+            }),
+          ).toString("base64"),
+        },
+      });
+
+    await syncSellerWellKnown({
+      today: "2026-12-20",
+      hosts: ["agents.aigora.org", "apix402data.com"],
+      fetchImpl: async (url) => {
+        if (url === "https://agents.aigora.org/.well-known/x402") {
+          return new Response(
+            JSON.stringify({
+              resources: [
+                { resource: extract, method: "GET" },
+                { resource: legacy, method: "GET" },
+              ],
+            }),
+            { status: 200 },
+          );
+        }
+        if (url === "https://apix402data.com/.well-known/x402") {
+          return new Response(
+            JSON.stringify({
+              resources: [
+                { resource: census, method: "GET", accepts: accepts("1000") },
+                { resource: gone, method: "GET", accepts: accepts("1000") },
+              ],
+            }),
+            { status: 200 },
+          );
+        }
+        if (url.includes("aigora")) return celo402(url);
+        return live402(url, "1000");
+      },
+    });
+
+    await syncSellerWellKnown({
+      today: "2026-12-21",
+      hosts: ["agents.aigora.org", "apix402data.com"],
+      fetchImpl: async (url) => {
+        if (url === "https://agents.aigora.org/.well-known/x402") {
+          return new Response(JSON.stringify({ resources: [{ resource: extract, method: "GET" }] }), { status: 200 });
+        }
+        if (url === "https://apix402data.com/.well-known/x402") {
+          return new Response(
+            JSON.stringify({ resources: [{ resource: census, method: "GET", accepts: accepts("1000") }] }),
+            { status: 200 },
+          );
+        }
+        if (url.includes("aigora")) return new Response("free", { status: 200 });
+        return live402(url, "1000");
+      },
+    });
+
+    const rows = (await db.execute(
+      sql`SELECT resource_url, status FROM x402_endpoints WHERE source = 'seller_well_known' ORDER BY resource_url`,
+    )) as unknown;
+    const byUrl = Object.fromEntries(
+      ((Array.isArray(rows) ? rows : ((rows as { rows?: unknown[] }).rows ?? [])) as { resource_url: string; status: string }[]).map((r) => [
+        r.resource_url,
+        r.status,
+      ]),
+    );
+    assert.equal(byUrl[extract], "active", "不完全なホストの extract を閉じた");
+    assert.equal(byUrl[legacy], "active", "不完全なホストの legacy を閉じた");
+    assert.equal(byUrl[census], "active");
+    assert.equal(byUrl[gone], "delisted", "完全なホストから消えた行を閉じない");
+  });
+
+  test("完全でないホストでも 402 の項目は更新し、manifest から消えた行は閉じない", async () => {
+    const { getDb } = await import("@/lib/db/client");
+    const { sql } = await import("drizzle-orm");
+    const { syncSellerWellKnown } = await import("@/lib/observatory/seller-well-known");
+    const db = getDb()!;
+    await db.execute(sql`TRUNCATE x402_endpoints, x402_catalog_snapshots, x402_delisting_events`);
+
+    const extract = "https://agents.aigora.org/extract";
+    const legacy = "https://agents.aigora.org/legacy";
+    const free = "https://agents.aigora.org/free";
+    const celo402 = (url: string, amount: string) =>
+      new Response("{}", {
+        status: 402,
+        headers: {
+          "payment-required": Buffer.from(
+            JSON.stringify({
+              x402Version: 2,
+              resource: url,
+              accepts: [
+                {
+                  scheme: "exact",
+                  network: "eip155:42220",
+                  amount,
+                  asset: "0xcebA9300f2b948710d2653dD7B07f33A8B32118C",
+                  payTo: "0x9478B729d8FE37575fE79FDe6259e0179a839d15",
+                },
+              ],
+              extensions: { bazaar: { info: { input: { method: "POST" } } } },
+            }),
+          ).toString("base64"),
+        },
+      });
+
+    await syncSellerWellKnown({
+      today: "2026-12-20",
+      hosts: ["agents.aigora.org"],
+      fetchImpl: async (url) => {
+        if (url.endsWith("/.well-known/x402")) {
+          return new Response(
+            JSON.stringify({
+              resources: [
+                { resource: extract, method: "GET" },
+                { resource: legacy, method: "GET" },
+              ],
+            }),
+            { status: 200 },
+          );
+        }
+        return celo402(url, "10000");
+      },
+    });
+
+    await syncSellerWellKnown({
+      today: "2026-12-21",
+      hosts: ["agents.aigora.org"],
+      fetchImpl: async (url) => {
+        if (url.endsWith("/.well-known/x402")) {
+          return new Response(
+            JSON.stringify({
+              resources: [
+                { resource: extract, method: "GET" },
+                { resource: free, method: "GET" },
+              ],
+            }),
+            { status: 200 },
+          );
+        }
+        if (url === free) return new Response("free", { status: 200 });
+        return celo402(url, "250000");
+      },
+    });
+
+    const rows = (await db.execute(
+      sql`SELECT resource_url, status, price_amount FROM x402_endpoints WHERE source = 'seller_well_known' ORDER BY resource_url`,
+    )) as unknown;
+    const list = (Array.isArray(rows) ? rows : ((rows as { rows?: unknown[] }).rows ?? [])) as {
+      resource_url: string;
+      status: string;
+      price_amount: string;
+    }[];
+    const byUrl = Object.fromEntries(list.map((r) => [r.resource_url, r]));
+    assert.equal(byUrl[extract]?.status, "active");
+    assert.equal(byUrl[extract]?.price_amount, "250000", "不完全なホストでも 402 の額を更新しない");
+    assert.equal(byUrl[legacy]?.status, "active", "不完全なホストで legacy を閉じた");
+    assert.equal(byUrl[free], undefined, "200 の新規を入れた");
   });
 }

@@ -168,4 +168,53 @@ if (!TEST_DB) {
     const row = ((Array.isArray(hit) ? hit : ((hit as { rows?: unknown[] }).rows ?? [])) as { source: string }[])[0];
     assert.equal(row?.source, "seller_well_known");
   });
+
+  test("40時間前の cdp_bazaar と seller_well_known が並んでも L1 の候補は 1 件", async () => {
+    const { getDb } = await import("@/lib/db/client");
+    const { sql } = await import("drizzle-orm");
+    const { syncSellerWellKnown } = await import("@/lib/observatory/seller-well-known");
+    const { l1TargetsSqlBuilders } = await import("@/lib/observatory/l1-runner");
+    const db = getDb()!;
+    await db.execute(sql`TRUNCATE x402_l0_probes, x402_endpoints, x402_catalog_snapshots, x402_delisting_events`);
+
+    const key = "apix402data.com/api/gate402";
+    const url = "https://apix402data.com/api/gate402";
+    await db.execute(sql`
+      INSERT INTO x402_endpoints (resource_key, resource_url, source, method, network, pay_to, price_amount, price_asset, raw_accepts, status, last_seen_at)
+      VALUES (${key}, ${url}, 'cdp_bazaar', 'GET', 'eip155:8453', ${payTo}, '1000', ${BASE_USDC}, ${accepts}::jsonb, 'active', now() - interval '40 hours')
+    `);
+
+    await syncSellerWellKnown({
+      today: "2026-12-21",
+      hosts: ["apix402data.com"],
+      fetchImpl: async (u) => {
+        if (u.endsWith("/.well-known/x402")) {
+          return new Response(JSON.stringify({ resources: [{ resource: url, method: "GET" }] }), { status: 200 });
+        }
+        return live402(url);
+      },
+    });
+
+    const active = (await db.execute(
+      sql`SELECT source FROM x402_endpoints WHERE resource_key = ${key} AND status = 'active' ORDER BY source`,
+    )) as unknown;
+    const sources = ((Array.isArray(active) ? active : ((active as { rows?: unknown[] }).rows ?? [])) as { source: string }[]).map(
+      (r) => r.source,
+    );
+    assert.deepEqual(sources, ["cdp_bazaar", "seller_well_known"]);
+
+    await db.execute(sql`INSERT INTO x402_l0_probes (endpoint_id, method, verdict) SELECT id, 'GET', 'pass' FROM x402_endpoints`);
+    const raw = await db.execute(
+      l1TargetsSqlBuilders({
+        limit: 100,
+        laneExclusions: [],
+        firstPurchasesSelectable: true,
+        censusFirstSelectable: true,
+      }).targetsSql(false),
+    );
+    const candidates = (Array.isArray(raw) ? raw : ((raw as { rows?: unknown[] }).rows ?? [])) as { source: string; resource_url: string }[];
+    const ours = candidates.filter((r) => r.resource_url === url);
+    assert.equal(ours.length, 1, "L1 の候補が 1 件でない");
+    assert.equal(ours[0]?.source, "seller_well_known");
+  });
 }
