@@ -81,8 +81,12 @@ function bodySha(body: string): string {
   return hashDeliveredBody(body);
 }
 
+let lastIssuedMs = 0;
 function issuedNow(): string {
-  return new Date().toISOString();
+  const wall = Date.now();
+  const ms = wall > lastIssuedMs ? wall : lastIssuedMs + 1;
+  lastIssuedMs = ms;
+  return new Date(ms).toISOString();
 }
 
 type PaymentInfoParties = {
