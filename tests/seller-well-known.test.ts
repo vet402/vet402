@@ -2,10 +2,17 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
-import { fetchSellerWellKnown, wellKnownResources, catalogItemFrom402 } from "@/lib/observatory/seller-well-known";
+import {
+  fetchSellerWellKnown,
+  wellKnownResources,
+  wellKnownResourceEntries,
+  catalogItemFrom402,
+} from "@/lib/observatory/seller-well-known";
+import { parseCatalogItem } from "@/lib/observatory/catalog-source";
 import { SELLER_WELL_KNOWN_HOSTS } from "@/lib/observatory/listing-sources";
 
 const fx = JSON.parse(readFileSync(join(__dirname, "fixtures/seller-well-known-aigora-2026-12-10.json"), "utf8"));
+const apixFx = JSON.parse(readFileSync(join(__dirname, "fixtures/seller-well-known-apix402data-2026-12-21.json"), "utf8"));
 const b64 = Buffer.from(JSON.stringify(fx.paymentRequired)).toString("base64");
 
 test("well-known は同じホストの https だけを取る（他ホスト・http は捨てる）", () => {
@@ -24,8 +31,33 @@ test("402 の本文を目録の 1 件にする（Celo・POST・payTo）", () => 
   assert.match(item.payTo ?? "", /^0x[0-9a-f]{40}$/);
 });
 
-test("Aigora が既定のホストに入っている", () => {
+test("Aigora と apix402data が既定のホストに入っている", () => {
   assert.ok(SELLER_WELL_KNOWN_HOSTS.includes("agents.aigora.org"));
+  assert.ok(SELLER_WELL_KNOWN_HOSTS.includes("apix402data.com"));
+});
+
+test("apix402data の fixture は accepts 付き resources を 9 件読める（402 実測なし）", () => {
+  const entries = wellKnownResourceEntries("apix402data.com", apixFx);
+  assert.equal(entries.length, 9);
+  assert.ok(entries.every((e) => e.inline && Array.isArray(e.inline.accepts) && e.inline.accepts.length > 0));
+  const item = parseCatalogItem(entries[0]!.inline!);
+  assert.equal(item.method, "GET");
+  assert.match(item.payTo ?? "", /^0x[0-9a-f]{40}$/);
+  assert.ok(item.network?.startsWith("eip155:"));
+});
+
+test("apix402data fixture を模擬 fetch で 9 件取り込める", async () => {
+  const r = await fetchSellerWellKnown({
+    hosts: ["apix402data.com"],
+    fetchImpl: async (url) => {
+      if (url.endsWith("/.well-known/x402")) return new Response(JSON.stringify(apixFx), { status: 200 });
+      return new Response("gone", { status: 410 });
+    },
+  });
+  assert.equal(r.totalCount, 9);
+  assert.equal(r.fetchedCount, 9);
+  assert.equal(r.complete, true);
+  assert.equal(r.items.length, 9);
 });
 
 test("GET が 200 の説明でも POST の 402 で取れる・1 つ読めないと complete=false", async () => {

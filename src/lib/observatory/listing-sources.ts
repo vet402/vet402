@@ -45,7 +45,7 @@ export const CELO_DISCOVERY_SOURCE = "celo_discovery";
 export const CELO_DISCOVERY_URL = "https://api.x402.celo.org/discovery/resources";
 export const SELLER_WELL_KNOWN_SOURCE = "seller_well_known";
 /** /.well-known/x402 を読む売り手のホスト。売り手の申し出か、こちらで見つけたものを手で足す。 */
-export const SELLER_WELL_KNOWN_HOSTS: readonly string[] = ["agents.aigora.org"];
+export const SELLER_WELL_KNOWN_HOSTS: readonly string[] = ["agents.aigora.org", "apix402data.com"];
 
 /** 402 Index の公開 API（2026-12-16）。x402_endpoints.source に入る値とベース URL。 */
 export const INDEX402_DISCOVERY_SOURCE = "402index";

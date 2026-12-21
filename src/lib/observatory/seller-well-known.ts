@@ -28,24 +28,58 @@ function asRecord(v: unknown): Record<string, unknown> | null {
   return v && typeof v === "object" && !Array.isArray(v) ? (v as Record<string, unknown>) : null;
 }
 
-/** /.well-known/x402 の resources を、そのホストの https URL だけに絞って返す。 */
-export function wellKnownResources(host: string, body: unknown): string[] {
+export type WellKnownResourceEntry = { url: string; /** accepts 付きの manifest オブジェクト。402 実測が要らない。 */ inline?: Record<string, unknown> };
+
+function resourceUrlOnHost(host: string, raw: unknown): string | null {
+  if (typeof raw === "string") {
+    try {
+      const u = new URL(raw);
+      if (u.protocol !== "https:" || u.hostname.toLowerCase() !== host.toLowerCase()) return null;
+      return u.toString();
+    } catch {
+      return null;
+    }
+  }
+  const rec = asRecord(raw);
+  const resource = rec?.resource;
+  const url =
+    typeof resource === "string"
+      ? resource
+      : typeof asRecord(resource)?.url === "string"
+        ? (asRecord(resource)!.url as string)
+        : null;
+  if (!url) return null;
+  try {
+    const u = new URL(url);
+    if (u.protocol !== "https:" || u.hostname.toLowerCase() !== host.toLowerCase()) return null;
+    return u.toString();
+  } catch {
+    return null;
+  }
+}
+
+/** /.well-known/x402 の resources を、そのホストの https URL だけに絞って返す（文字列 URL と accepts 付きオブジェクトの両方）。 */
+export function wellKnownResourceEntries(host: string, body: unknown): WellKnownResourceEntry[] {
   const list = asRecord(body)?.resources;
   if (!Array.isArray(list)) return [];
-  const out: string[] = [];
+  const out: WellKnownResourceEntry[] = [];
+  const seen = new Set<string>();
   for (const raw of list) {
-    if (typeof raw !== "string") continue;
-    let u: URL;
-    try {
-      u = new URL(raw);
-    } catch {
-      continue;
-    }
-    if (u.protocol !== "https:" || u.hostname.toLowerCase() !== host.toLowerCase()) continue;
-    if (!out.includes(u.toString())) out.push(u.toString());
+    const url = resourceUrlOnHost(host, raw);
+    if (!url || seen.has(url)) continue;
+    seen.add(url);
+    const rec = asRecord(raw);
+    const inline =
+      rec && Array.isArray(rec.accepts) && rec.accepts.length > 0 ? rec : undefined;
+    out.push({ url, ...(inline ? { inline } : {}) });
     if (out.length >= SELLER_WELL_KNOWN_MAX_RESOURCES_PER_HOST) break;
   }
   return out;
+}
+
+/** /.well-known/x402 の resources を URL 文字列だけにした一覧（後方互換）。 */
+export function wellKnownResources(host: string, body: unknown): string[] {
+  return wellKnownResourceEntries(host, body).map((e) => e.url);
 }
 
 /** 402 の答え（v2 の PAYMENT-REQUIRED か本文）を目録の 1 件の形にする。402 でなければ null。 */
@@ -101,7 +135,6 @@ export async function fetchSellerWellKnown(
   let fetchedCount = 0;
   let lastPageError: string | undefined;
   for (const host of hosts) {
-    let resources: string[] = [];
     try {
       const res = await timed(fetchImpl, `https://${host}/.well-known/x402`);
       if (!res.ok) {
@@ -109,26 +142,31 @@ export async function fetchSellerWellKnown(
         totalCount += 1;
         continue;
       }
-      resources = wellKnownResources(host, await res.json());
+      const entries = wellKnownResourceEntries(host, await res.json());
+      totalCount += entries.length;
+      for (const entry of entries) {
+        try {
+          let body: Record<string, unknown> | null =
+            entry.inline && Array.isArray(entry.inline.accepts) && entry.inline.accepts.length > 0
+              ? { ...entry.inline, resource: entry.inline.resource ?? entry.url }
+              : null;
+          if (!body) body = await probe402(fetchImpl, entry.url);
+          if (!body) {
+            lastPageError = "not_402";
+            continue;
+          }
+          const item = catalogItemFrom402(entry.url, body);
+          fetchedCount += 1;
+          if (item.resourceKey && !items.some((i) => i.resourceKey === item.resourceKey)) items.push(item);
+        } catch {
+          lastPageError = "network_or_timeout";
+        }
+      }
+      continue;
     } catch {
       lastPageError = "network_or_timeout";
       totalCount += 1;
       continue;
-    }
-    totalCount += resources.length;
-    for (const url of resources) {
-      try {
-        const body = await probe402(fetchImpl, url);
-        if (!body) {
-          lastPageError = "not_402";
-          continue;
-        }
-        const item = catalogItemFrom402(url, body);
-        fetchedCount += 1;
-        if (item.resourceKey && !items.some((i) => i.resourceKey === item.resourceKey)) items.push(item);
-      } catch {
-        lastPageError = "network_or_timeout";
-      }
     }
   }
   const complete = fetchedCount >= totalCount;
