@@ -4,8 +4,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { sql, eq } from "drizzle-orm";
-import type { PostgresJsDatabase } from "drizzle-orm/postgres-js";
-import * as schema from "@/lib/db/schema";
 import { assertTestDatabaseIsNotProduction } from "./helpers/pg-test-guard";
 import { getDb } from "@/lib/db/client";
 import { x402DelistingEvents, x402Endpoints, x402L0Probes, x402L1Purchases } from "@/lib/db/schema";
@@ -23,7 +21,6 @@ import { resourceId as toResourceId } from "@/lib/ids/canonical";
 
 const TEST_DB = process.env.TEST_DATABASE_URL;
 const KEY = "retired410.example/v1/gone";
-const URL = `https://${KEY}`;
 const NOW = new Date("2031-08-10T12:00:00.000Z");
 const OLD_SEEN = new Date(NOW.getTime() - (BAZAAR_RETIRED_410_MIN_UNSEEN_DAYS + 1) * 24 * 60 * 60 * 1000);
 const CDP = CATALOG_SOURCE;
@@ -73,20 +70,26 @@ if (!TEST_DB) {
       probes: { httpStatus: number | null; probedAt: Date; method?: string }[];
       purchase?: { status: string };
       withCatalogPass?: boolean;
+      key?: string;
+      reset?: boolean;
     },
   ): Promise<string> {
-    await db.execute(
-      sql`TRUNCATE x402_endpoints, x402_l0_probes, x402_delisting_events, x402_l1_purchases, x402_catalog_passes, x402_catalog_cursors CASCADE`,
-    );
-    if (opts.withCatalogPass !== false) {
-      await seedStrongPass(db, new Date(NOW.getTime() - 12 * 60 * 60 * 1000));
+    if (opts.reset !== false) {
+      await db.execute(
+        sql`TRUNCATE x402_endpoints, x402_l0_probes, x402_delisting_events, x402_l1_purchases, x402_catalog_passes, x402_catalog_cursors CASCADE`,
+      );
+      if (opts.withCatalogPass !== false) {
+        await seedStrongPass(db, new Date(NOW.getTime() - 12 * 60 * 60 * 1000));
+      }
     }
     const method = opts.method ?? "GET";
+    const key = opts.key ?? KEY;
+    const url = `https://${key}`;
     const [row] = await db
       .insert(x402Endpoints)
       .values({
-        resourceKey: KEY,
-        resourceUrl: URL,
+        resourceKey: key,
+        resourceUrl: url,
         source: opts.source ?? CATALOG_SOURCE,
         method,
         network: "eip155:8453",
@@ -95,8 +98,8 @@ if (!TEST_DB) {
         priceAsset: "0x833589fcd6edb6e08f4c7c32d4f71b54bda02913",
         status: opts.status ?? "active",
         lastSeenAt: opts.lastSeenAt ?? OLD_SEEN,
-        canonicalUrl: URL,
-        resourceId: toResourceId(method, URL),
+        canonicalUrl: url,
+        resourceId: toResourceId(method, url),
       })
       .returning();
     const endpointId = row!.id;
@@ -350,23 +353,93 @@ if (!TEST_DB) {
           { httpStatus: 410, probedAt: new Date("2031-08-02T00:00:00.000Z") },
         ],
       });
-      const pg = db as PostgresJsDatabase<typeof schema>;
-      await assert.rejects(
-        () =>
-          pg.transaction(async (tx) =>
-            applyBazaarRetired410ClosureWrites(tx as NonNullable<ReturnType<typeof getDb>>, {
-              now: NOW,
-              today: "2031-08-10",
-              breakBeforeDelistEvents: true,
-            }),
-          ),
-        /bazaar_retired_410_test_break/,
-      );
-      const [ep] = await db.select().from(x402Endpoints).where(eq(x402Endpoints.id, endpointId));
-      assert.equal(ep?.status, "active");
-      const events = await db.select().from(x402DelistingEvents).where(eq(x402DelistingEvents.endpointId, endpointId));
-      assert.equal(events.length, 0);
+      await db.execute(sql`
+        CREATE OR REPLACE FUNCTION retired410_refuse_delist_event() RETURNS trigger AS $f$
+        BEGIN RAISE EXCEPTION 'retired410_delist_event_blocked'; END $f$ LANGUAGE plpgsql`);
+      await db.execute(sql`
+        CREATE TRIGGER retired410_refuse_delist_event_trg
+        BEFORE INSERT ON x402_delisting_events
+        FOR EACH ROW
+        WHEN (NEW.event_type = 'delisted')
+        EXECUTE FUNCTION retired410_refuse_delist_event()`);
+      try {
+        await assert.rejects(
+          () => applyBazaarRetired410ClosureWrites(db, { now: NOW, today: "2031-08-10" }),
+          (error: unknown) =>
+            /retired410_delist_event_blocked/.test(
+              `${String(error)} ${String((error as { cause?: unknown }).cause)}`,
+            ),
+        );
+        const [ep] = await db.select().from(x402Endpoints).where(eq(x402Endpoints.id, endpointId));
+        assert.equal(ep?.status, "active");
+        const events = await db.select().from(x402DelistingEvents).where(eq(x402DelistingEvents.endpointId, endpointId));
+        assert.equal(events.length, 0);
+      } finally {
+        await db.execute(sql`DROP TRIGGER IF EXISTS retired410_refuse_delist_event_trg ON x402_delisting_events`);
+        await db.execute(sql`DROP FUNCTION IF EXISTS retired410_refuse_delist_event()`);
+      }
     });
+  });
+
+  test("判定履歴の1件が失敗しても残りの閉じた行は書き続ける", async () => {
+    const db = getDb()!;
+    await withEnv(
+      { [BAZAAR_RETIRED_410_DELIST_ENV]: "on", PAID_CHANGE_NOTIFY: "1" },
+      async () => {
+        const firstId = await seedEndpoint(db, {
+          key: "retired410.example/v1/gone-a",
+          lastSeenAt: new Date(OLD_SEEN.getTime() - 24 * 60 * 60 * 1000),
+          probes: [
+            { httpStatus: 410, probedAt: new Date("2031-08-01T00:00:00.000Z") },
+            { httpStatus: 410, probedAt: new Date("2031-08-02T00:00:00.000Z") },
+          ],
+        });
+        const secondId = await seedEndpoint(db, {
+          key: "retired410.example/v1/gone-b",
+          reset: false,
+          probes: [
+            { httpStatus: 410, probedAt: new Date("2031-08-01T00:00:00.000Z") },
+            { httpStatus: 410, probedAt: new Date("2031-08-02T00:00:00.000Z") },
+          ],
+        });
+        if (!/^[0-9a-f-]{36}$/i.test(firstId)) throw new Error("endpoint id is not a uuid");
+        await db.execute(sql.raw(`
+          CREATE OR REPLACE FUNCTION retired410_refuse_one_verdict() RETURNS trigger AS $f$
+          BEGIN
+            IF NEW.event_type = 'verdict_changed' AND NEW.endpoint_id = '${firstId}'::uuid THEN
+              RAISE EXCEPTION 'retired410_verdict_history_blocked';
+            END IF;
+            RETURN NEW;
+          END $f$ LANGUAGE plpgsql`));
+        await db.execute(sql`
+          CREATE TRIGGER retired410_refuse_one_verdict_trg
+          BEFORE INSERT ON x402_delisting_events
+          FOR EACH ROW
+          EXECUTE FUNCTION retired410_refuse_one_verdict()`);
+        const lines: string[] = [];
+        const originalError = console.error;
+        console.error = (...args: unknown[]) => {
+          lines.push(args.map(String).join(" "));
+        };
+        try {
+          const closed = await applyBazaarRetired410ClosureWrites(db, { now: NOW, today: "2031-08-10" });
+          assert.deepEqual(closed.slice().sort(), [firstId, secondId].slice().sort());
+          const statuses = await db.select({ id: x402Endpoints.id, status: x402Endpoints.status }).from(x402Endpoints);
+          assert.equal(statuses.every((row) => row.status === "delisted"), true);
+          const verdicts = await db
+            .select()
+            .from(x402DelistingEvents)
+            .where(eq(x402DelistingEvents.eventType, "verdict_changed"));
+          assert.equal(verdicts.some((row) => row.endpointId === firstId), false);
+          assert.equal(verdicts.some((row) => row.endpointId === secondId), true);
+          assert.equal(lines.some((line) => line.includes(firstId)), true);
+        } finally {
+          console.error = originalError;
+          await db.execute(sql`DROP TRIGGER IF EXISTS retired410_refuse_one_verdict_trg ON x402_delisting_events`);
+          await db.execute(sql`DROP FUNCTION IF EXISTS retired410_refuse_one_verdict()`);
+        }
+      },
+    );
   });
 
   test("dry-run on では UPDATE しない", async () => {

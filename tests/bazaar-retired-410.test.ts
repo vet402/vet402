@@ -134,3 +134,25 @@ test("閉鎖 SQL は UPDATE と delisted 出来事を1文にする", () => {
   const updateSql = src.slice(start, end);
   assert.match(updateSql, /bazaarRetired410CandidateWhereSql\(input\.now, "e"\)/);
 });
+
+test("本番の閉鎖関数に試験用の壊し口が無い", () => {
+  const src = readFileSync(join(process.cwd(), "src/lib/observatory/bazaar-retired-410.ts"), "utf8");
+  assert.equal(src.includes("breakBeforeDelistEvents"), false);
+  assert.equal(src.includes("bazaar_retired_410_test_break"), false);
+});
+
+test("判定履歴の書き込みは1行ごとに失敗を残りの行から切り離す", () => {
+  const src = readFileSync(join(process.cwd(), "src/lib/observatory/bazaar-retired-410.ts"), "utf8");
+  const loop = src.slice(src.indexOf("for (const endpointId of closedIds)"));
+  assert.match(loop, /try \{/);
+  assert.match(loop, /recordVerdictChangeOnCatalogStatus/);
+  assert.match(loop, /catch \(error\)/);
+  assert.match(loop, /logServerErrorSafe/);
+  assert.match(loop, /endpointId/);
+});
+
+test("catalog-cursor の retired410 コメントは旗 off で DB を読まず flag_off と書く", () => {
+  const src = readFileSync(join(process.cwd(), "src/lib/observatory/catalog-cursor.ts"), "utf8");
+  assert.match(src, /旗 off なら DB を読まず flag_off/);
+  assert.equal(src.includes("旗 off なら件数だけ"), false);
+});

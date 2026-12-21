@@ -16,7 +16,7 @@ import { getDb } from "@/lib/db/client";
 import { CATALOG_SOURCE } from "./catalog-source";
 import { readCdpPassFreshness } from "./catalog-freshness";
 import { recordVerdictChangeOnCatalogStatus } from "./probe-transition";
-import { logServerWarnSafe } from "@/lib/util/log-safe";
+import { logServerErrorSafe, logServerWarnSafe } from "@/lib/util/log-safe";
 
 export const LOG_TAG_BAZAAR_RETIRED_410 = "observatory.bazaar-retired-410";
 export const BAZAAR_RETIRED_410_DELIST_ENV = "VET402_BAZAAR_RETIRED_410_DELIST";
@@ -137,11 +137,8 @@ function todayUtcFrom(now: Date): string {
 
 async function runClosureWrites(
   db: Db,
-  input: { now: Date; today: string; breakBeforeDelistEvents?: boolean },
+  input: { now: Date; today: string },
 ): Promise<string[]> {
-  const eventType = input.breakBeforeDelistEvents
-    ? sql`CAST('bazaar_retired_410_test_break' AS integer)::text`
-    : sql`'delisted'`;
   const flippedRaw = await db.execute(sql`
     WITH closed AS (
       UPDATE x402_endpoints e
@@ -160,7 +157,7 @@ async function runClosureWrites(
     )
     INSERT INTO x402_delisting_events (endpoint_id, event_type, detected_on, prev_value, new_value, notified)
     SELECT closed.id,
-           ${eventType},
+           'delisted',
            ${input.today},
            ${JSON.stringify({ status: "active", reconcile: "bazaar_retired_410" })}::jsonb,
            ${JSON.stringify({ status: "delisted" })}::jsonb,
@@ -170,7 +167,16 @@ async function runClosureWrites(
   `);
   const closedIds = rowsOf<{ id: string }>(flippedRaw).map((r) => r.id);
   for (const endpointId of closedIds) {
-    await recordVerdictChangeOnCatalogStatus(db, endpointId, "active", "delisted", input.today);
+    try {
+      await recordVerdictChangeOnCatalogStatus(db, endpointId, "active", "delisted", input.today);
+    } catch (error) {
+      logServerErrorSafe(
+        LOG_TAG_BAZAAR_RETIRED_410,
+        new Error(
+          `verdict_history_failed id=${endpointId}: ${error instanceof Error ? error.message : String(error)}`,
+        ),
+      );
+    }
   }
   return closedIds;
 }
@@ -178,7 +184,7 @@ async function runClosureWrites(
 /** status 更新と delisted 出来事を1文で書く。判定履歴は既存の delist 経路と同じくその後に書く。 */
 export async function applyBazaarRetired410ClosureWrites(
   db: Db,
-  input: { now: Date; today: string; breakBeforeDelistEvents?: boolean },
+  input: { now: Date; today: string },
 ): Promise<string[]> {
   return runClosureWrites(db, input);
 }

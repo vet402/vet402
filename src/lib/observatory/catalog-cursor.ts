@@ -129,7 +129,7 @@ export type CatalogCursorCallResult =
       closure: CatalogClosureResult;
       /** 呼び出しの最後に毎回 1 回走る見張りの結果。 */
       watchdog: CatalogPassFreshness;
-      /** HTTP 410 が続き Bazaar で 7 日見えていない active 行の閉じる回（旗 off なら件数だけ）。 */
+      /** HTTP 410 が続き Bazaar で 7 日見えていない active 行の閉じる回（旗 off なら DB を読まず flag_off）。 */
       retired410: BazaarRetired410Result;
     };
 
