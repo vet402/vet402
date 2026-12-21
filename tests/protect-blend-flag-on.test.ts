@@ -1,4 +1,4 @@
-// env -u DATABASE_URL ./node_modules/.bin/tsx --test --test-concurrency=2 tests/protect-blend-default-on.test.ts
+// env -u DATABASE_URL ./node_modules/.bin/tsx --test --test-concurrency=2 tests/protect-blend-flag-on.test.ts
 import { test, afterEach } from "node:test";
 import assert from "node:assert/strict";
 import { protectRankingBlendEnabled } from "@/lib/protect/config";
@@ -41,13 +41,13 @@ function listing(host: string, tags?: string[]): FindListing {
   };
 }
 
-test("PROTECT_RANKING_BLEND_ENABLED defaults to true when unset", () => {
+test("PROTECT_RANKING_BLEND_ENABLED defaults to false when unset", () => {
   setEnv("PROTECT_RANKING_BLEND_ENABLED", undefined);
-  assert.equal(protectRankingBlendEnabled(), true);
+  assert.equal(protectRankingBlendEnabled(), false);
 });
 
-test("default on: REST find accepts protect_supported and capability_tags", async () => {
-  setEnv("PROTECT_RANKING_BLEND_ENABLED", undefined);
+test("flag on: REST find accepts protect_supported and capability_tags", async () => {
+  setEnv("PROTECT_RANKING_BLEND_ENABLED", "true");
   setEnv("DATABASE_URL", undefined);
   const pool = [listing("a.example", ["web-search"])];
   const deps = {
@@ -74,8 +74,8 @@ test("default on: REST find accepts protect_supported and capability_tags", asyn
   assert.equal(taggedBody.alternatives[0]?.capability_tags?.includes("web-search"), true);
 });
 
-test("default on: MCP find accepts protect_supported and capability_tags", async () => {
-  setEnv("PROTECT_RANKING_BLEND_ENABLED", undefined);
+test("flag on: MCP find accepts protect_supported and capability_tags", async () => {
+  setEnv("PROTECT_RANKING_BLEND_ENABLED", "true");
   const pool = [listing("a.example", ["web-search"])];
   const deps = {
     findAlternatives: async () => ({ fetchedAt, listings: pool }),

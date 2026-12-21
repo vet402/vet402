@@ -16,7 +16,7 @@ function envFloat(name: string, defaultValue: number): number {
 }
 
 export function protectRankingBlendEnabled(): boolean {
-  return envBool("PROTECT_RANKING_BLEND_ENABLED", true);
+  return envBool("PROTECT_RANKING_BLEND_ENABLED", false);
 }
 
 /** P1b rollout: MCP get_agent_trust_profile and GET /api/v1/agent-trust (default off). */

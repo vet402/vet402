@@ -161,8 +161,8 @@ test("handleFind: one call when first term already fills three slots", async () 
   assert.equal(body.alternatives.length, 3);
 });
 
-test("handleFind default on: two words in the URL still calls findAlternatives once with pool 100", async () => {
-  setBlend(undefined);
+test("handleFind flag on: two words in the URL still calls findAlternatives once with pool 100", async () => {
+  setBlend("true");
   let calls = 0;
   const likes: string[] = [];
   const res = await handleFind(
@@ -193,8 +193,8 @@ test("handleFind default on: two words in the URL still calls findAlternatives o
   assert.deepEqual(body.query_terms, ["weather"]);
 });
 
-test("handleFind default on: a one-word use word calls findAlternatives once with pool 100, and a non-use word does not", async () => {
-  setBlend(undefined);
+test("handleFind flag on: a one-word use word calls findAlternatives once with pool 100, and a non-use word does not", async () => {
+  setBlend("true");
   let calls = 0;
   const hit = await handleFind(new Request("https://vet402.com/api/v1/find?q=search"), deps(async (like, limit) => {
     calls++;
@@ -218,8 +218,8 @@ test("handleFind default on: a one-word use word calls findAlternatives once wit
   assert.deepEqual(body.alternatives, []);
 });
 
-test("handleFind default on: one call when first term already fills three slots with pool 100", async () => {
-  setBlend(undefined);
+test("handleFind flag on: one call when first term already fills three slots with pool 100", async () => {
+  setBlend("true");
   let calls = 0;
   const res = await handleFind(
     new Request("https://vet402.com/api/v1/find?url=https://api.example.com/v1/weather/forecast"),

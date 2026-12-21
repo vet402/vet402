@@ -45,9 +45,9 @@ test("PROTECT_LITE_SESSION_ECONOMIC defaults to true when unset", () => {
   assert.equal(protectLiteSessionEconomicOk(), true);
 });
 
-test("PROTECT_RANKING_BLEND_ENABLED defaults to true when unset", () => {
+test("PROTECT_RANKING_BLEND_ENABLED defaults to false when unset", () => {
   setEnv("PROTECT_RANKING_BLEND_ENABLED", undefined);
-  assert.equal(protectRankingBlendEnabled(), true);
+  assert.equal(protectRankingBlendEnabled(), false);
 });
 
 test("PROTECT_RANKING_BLEND_ENABLED false disables blend", () => {
@@ -144,8 +144,8 @@ test("explicit blend off: qualified Protect evidence does not blend into ranking
   assert.equal(ev.protect_adjusted_lower_bound, vet402Wilson);
 });
 
-test("default on: qualified Protect evidence blends into ranking lower bound", () => {
-  setEnv("PROTECT_RANKING_BLEND_ENABLED", undefined);
+test("flag on: qualified Protect evidence blends into ranking lower bound", () => {
+  setEnv("PROTECT_RANKING_BLEND_ENABLED", "true");
   const vet402Wilson = 0.42;
   const ev = qualifiedEvidence(vet402Wilson);
   assert.equal(ev.status, "qualified");
