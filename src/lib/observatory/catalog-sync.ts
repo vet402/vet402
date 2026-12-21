@@ -44,11 +44,6 @@ import { logServerErrorSafe } from "@/lib/util/log-safe";
 import { writeResourceAliases } from "@/lib/resolve/aliases";
 import { writeBazaarQualityMeta } from "./catalog-bazaar-quality";
 import { writeEndpointTemporaryHostMeta } from "./catalog-endpoint-temporary-host";
-import { declaredInputForCatalogMove, declaredInputWithStoredQueryParams } from "@/lib/decision/retest-example-query";
-
-function storedDeclaredInput(item: ParsedCatalogItem): unknown {
-  return declaredInputWithStoredQueryParams(item.declaredInput ?? null, item.declaredQueryParams ?? null);
-}
 
 export type SyncSummary = {
   snapshotDate: string;
@@ -247,6 +242,29 @@ async function loadSiblingListing(db: Db, sibling: string): Promise<SiblingListi
   const keys = new Set<string>();
   for (const snap of since) for (const key of keysOf(snap.resourceKeys)) keys.add(key);
   return { keys, latestComplete: false, absenceProven: true };
+}
+
+/** この目録が宣言を持たないとき、移動先の declared_input は古い値のままにする。 */
+function declaredInputForMove(incoming: ParsedCatalogItem["declaredInput"], prior: unknown): unknown {
+  if (incoming && (incoming.query !== "empty" || incoming.body !== "empty")) return incoming;
+  return prior ?? null;
+}
+
+export { declaredInputForMove };
+
+/** queryParams キーがあるオブジェクトだけ、そのキーを外した写し。それ以外（null を含む）は同じ値。 */
+export function stripQueryParams(value: unknown): unknown {
+  if (typeof value !== "object" || value === null) return value;
+  if (!Object.prototype.hasOwnProperty.call(value, "queryParams")) return value;
+  const copy = { ...(value as Record<string, unknown>) };
+  delete copy.queryParams;
+  return copy;
+}
+
+/** queryParams が null、または土台が null・非オブジェクトなら土台をそのまま返す。 */
+export function withQueryParams(base: unknown, queryParams: Record<string, unknown> | null): unknown {
+  if (queryParams === null || base === null || typeof base !== "object") return base;
+  return { ...(base as Record<string, unknown>), queryParams };
 }
 
 type SiblingIdentity = { id: string; resourceKey: string; status: string };
@@ -569,7 +587,7 @@ export async function syncCatalog(
             priceAsset: item.priceAsset,
             description: item.description,
             declaredSchema: item.declaredSchema,
-            declaredInput: storedDeclaredInput(item),
+            declaredInput: withQueryParams(item.declaredInput ?? null, item.declaredQueryParams ?? null),
             qualityCalls30d: item.qualityCalls30d,
             qualityPayers30d: item.qualityPayers30d,
             qualityLastCalledAt: item.qualityLastCalledAt,
@@ -705,7 +723,7 @@ export async function syncCatalog(
           priceAsset: item.priceAsset,
           description: item.description,
           declaredSchema: item.declaredSchema,
-          declaredInput: declaredInputForCatalogMove(storedDeclaredInput(item) as ParsedCatalogItem["declaredInput"], prior?.declaredInput),
+          declaredInput: withQueryParams(declaredInputForMove(item.declaredInput, stripQueryParams(prior?.declaredInput)), item.declaredQueryParams ?? null),
           qualityCalls30d: item.qualityCalls30d ?? prior?.qualityCalls30d ?? null,
           qualityPayers30d: item.qualityPayers30d ?? prior?.qualityPayers30d ?? null,
           qualityLastCalledAt: item.qualityLastCalledAt ?? prior?.qualityLastCalledAt ?? null,
@@ -1180,7 +1198,7 @@ export async function upsertCatalogCursorPage(
             priceAsset: item.priceAsset,
             description: item.description,
             declaredSchema: item.declaredSchema,
-            declaredInput: storedDeclaredInput(item),
+            declaredInput: withQueryParams(item.declaredInput ?? null, item.declaredQueryParams ?? null),
             qualityCalls30d: item.qualityCalls30d,
             qualityPayers30d: item.qualityPayers30d,
             qualityLastCalledAt: item.qualityLastCalledAt,
@@ -1294,7 +1312,7 @@ export async function upsertCatalogCursorPage(
           priceAsset: item.priceAsset,
           description: item.description,
           declaredSchema: item.declaredSchema,
-          declaredInput: declaredInputForCatalogMove(storedDeclaredInput(item) as ParsedCatalogItem["declaredInput"], row.declaredInput),
+          declaredInput: withQueryParams(declaredInputForMove(item.declaredInput, stripQueryParams(row.declaredInput)), item.declaredQueryParams ?? null),
           qualityCalls30d: item.qualityCalls30d ?? row.qualityCalls30d ?? null,
           qualityPayers30d: item.qualityPayers30d ?? row.qualityPayers30d ?? null,
           qualityLastCalledAt: item.qualityLastCalledAt ?? row.qualityLastCalledAt ?? null,

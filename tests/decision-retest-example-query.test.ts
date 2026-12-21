@@ -84,15 +84,97 @@ test("listing query must be contained in the retest URL, and extra names must be
   );
 });
 
-test("catalog move keeps prior query/body but drops queryParams when the new snapshot declares empty", async () => {
-  const { declaredInputForCatalogMove } = await import("@/lib/decision/retest-example-query");
+type DeclaredInputMove = { query: "declared" | "empty" | "refused"; body: "declared" | "empty" } | null | undefined;
+
+/** origin/main の declaredInputForMove。declaredQueryParams が null のとき結果はこれと一致する。 */
+function originMainDeclaredInputForMove(incoming: DeclaredInputMove, prior: unknown): unknown {
+  if (incoming && (incoming.query !== "empty" || incoming.body !== "empty")) return incoming;
+  return prior ?? null;
+}
+
+test("declaredInputForMove in catalog-sync matches origin/main byte for byte", () => {
+  const src = readFileSync(join(process.cwd(), "src/lib/observatory/catalog-sync.ts"), "utf8");
+  const origin = [
+    "function declaredInputForMove(incoming: ParsedCatalogItem[\"declaredInput\"], prior: unknown): unknown {",
+    "  if (incoming && (incoming.query !== \"empty\" || incoming.body !== \"empty\")) return incoming;",
+    "  return prior ?? null;",
+    "}",
+  ].join("\n");
+  assert.equal(src.includes(origin), true, "declaredInputForMove must match origin/main");
+  assert.equal(src.includes("declaredInputForCatalogMove"), false);
+});
+
+test("catalog move with declaredQueryParams null matches origin/main declaredInputForMove for every prior/incoming pair", async () => {
+  const { stripQueryParams, withQueryParams, declaredInputForMove } = await import("@/lib/observatory/catalog-sync");
+  const priors: unknown[] = [
+    null,
+    undefined,
+    { query: "declared", body: "empty" },
+    { query: "declared", body: "empty", extra: "keep" },
+    "declared-as-string",
+    ["declared", "as-array"],
+  ];
+  const incomings: DeclaredInputMove[] = [
+    null,
+    undefined,
+    { query: "empty", body: "empty" },
+    { query: "declared", body: "empty" },
+    { query: "empty", body: "declared" },
+  ];
+  for (const prior of priors) {
+    for (const incoming of incomings) {
+      const got = withQueryParams(declaredInputForMove(incoming, stripQueryParams(prior)), null);
+      const want = originMainDeclaredInputForMove(incoming, prior);
+      assert.deepEqual(got, want, `prior=${JSON.stringify(prior)} incoming=${JSON.stringify(incoming)}`);
+    }
+  }
+});
+
+test("catalog move drops only queryParams when prior stored them and the new snapshot declares empty", async () => {
+  const { stripQueryParams, withQueryParams, declaredInputForMove } = await import("@/lib/observatory/catalog-sync");
   const prior = { query: "declared", body: "empty", queryParams: { symbol: "ETH" } };
-  const incoming = { query: "empty", body: "empty" };
-  assert.deepEqual(declaredInputForCatalogMove(incoming, prior), { query: "declared", body: "empty" });
-  assert.deepEqual(
-    declaredInputForCatalogMove({ query: "declared", body: "empty", queryParams: { x: "1" } } as never, prior),
-    { query: "declared", body: "empty", queryParams: { x: "1" } },
-  );
+  const incoming: DeclaredInputMove = { query: "empty", body: "empty" };
+  const got = withQueryParams(declaredInputForMove(incoming, stripQueryParams(prior)), null);
+  assert.deepEqual(got, { query: "declared", body: "empty" });
+  assert.equal("queryParams" in (got as object), false);
+});
+
+test("stripQueryParams copies only when queryParams is present, otherwise returns the same value", async () => {
+  const { stripQueryParams } = await import("@/lib/observatory/catalog-sync");
+  assert.equal(stripQueryParams(null), null);
+  assert.equal(stripQueryParams(undefined), undefined);
+  const plain = { query: "declared", body: "empty" };
+  assert.equal(stripQueryParams(plain), plain);
+  const withQp = { query: "declared", body: "empty", queryParams: { symbol: "ETH" } };
+  const stripped = stripQueryParams(withQp);
+  assert.deepEqual(stripped, { query: "declared", body: "empty" });
+  assert.notEqual(stripped, withQp);
+  assert.equal(stripQueryParams("x"), "x");
+});
+
+test("withQueryParams returns the base when queryParams is null or the base is null or not an object", async () => {
+  const { withQueryParams } = await import("@/lib/observatory/catalog-sync");
+  const base = { query: "declared", body: "empty" };
+  assert.equal(withQueryParams(base, null), base);
+  assert.equal(withQueryParams(null, { symbol: "ETH" }), null);
+  assert.equal(withQueryParams("x", { symbol: "ETH" }), "x");
+  assert.deepEqual(withQueryParams(base, { symbol: "ETH" }), {
+    query: "declared",
+    body: "empty",
+    queryParams: { symbol: "ETH" },
+  });
+});
+
+test("catalog-sync update and insert sites write declared_input in the specified order", () => {
+  const src = readFileSync(join(process.cwd(), "src/lib/observatory/catalog-sync.ts"), "utf8");
+  const updatePrior =
+    "declaredInput: withQueryParams(declaredInputForMove(item.declaredInput, stripQueryParams(prior?.declaredInput)), item.declaredQueryParams ?? null)";
+  const updateRow =
+    "declaredInput: withQueryParams(declaredInputForMove(item.declaredInput, stripQueryParams(row.declaredInput)), item.declaredQueryParams ?? null)";
+  const insert = "declaredInput: withQueryParams(item.declaredInput ?? null, item.declaredQueryParams ?? null)";
+  assert.equal(src.includes(updatePrior), true, "syncCatalog transfer update");
+  assert.equal(src.includes(updateRow), true, "cursor transfer update");
+  assert.equal(src.split(insert).length - 1, 2, "both insert sites");
 });
 
 test("example query match is case-insensitive on method", async () => {
@@ -211,11 +293,26 @@ test("example query candidates SQL orders and caps before json_agg", () => {
   const marker = ") AS retest_example_candidates`";
   const end = src.indexOf(marker);
   assert.ok(end > 0, "retest_example_candidates subquery");
-  const chunk = src.slice(end - 3500, end + marker.length);
+  const start = src.lastIndexOf("SELECT json_agg(cand.obj)", end);
+  assert.ok(start > 0 && start < end, "candidate json_agg");
+  const chunk = src.slice(start, end + marker.length);
   assert.match(chunk, /resource_id IS DISTINCT FROM x402_endpoints\.resource_id/);
   const orderIdx = chunk.indexOf("ORDER BY s.first_seen_at DESC NULLS LAST, s.id DESC");
-  const limitIdx = chunk.indexOf("LIMIT ${PURCHASE_SIBLING_LIMIT}", orderIdx);
-  assert.ok(orderIdx > 0 && limitIdx > orderIdx, "ORDER BY then LIMIT in candidate subquery");
+  const limitIdx = chunk.indexOf("LIMIT ${RETEST_EXAMPLE_CANDIDATE_LIMIT + 1}", orderIdx);
+  assert.ok(orderIdx > 0 && limitIdx > orderIdx, "ORDER BY then LIMIT+1 in candidate subquery");
+  assert.equal(chunk.includes("LIMIT ${PURCHASE_SIBLING_LIMIT}"), false, "candidate cap is not PURCHASE_SIBLING_LIMIT");
+});
+
+test("retest example candidate cap is 500 and overflow discards every candidate", async () => {
+  const { RETEST_EXAMPLE_CANDIDATE_LIMIT, takeRetestExampleCandidates } = await import("@/lib/decision/seller-facts");
+  assert.equal(RETEST_EXAMPLE_CANDIDATE_LIMIT, 500);
+  const under = Array.from({ length: 500 }, (_, i) => ({ id: String(i) }));
+  assert.equal(takeRetestExampleCandidates(under).length, 500);
+  const over = Array.from({ length: 501 }, (_, i) => ({ id: String(i) }));
+  assert.deepEqual(takeRetestExampleCandidates(over), [], "501 candidates must discard all, not keep a prefix");
+  const src = readFileSync(join(process.cwd(), "src/lib/decision/seller-facts.ts"), "utf8");
+  assert.match(src, /const PURCHASE_SIBLING_LIMIT = 50;/);
+  assert.match(src, /export const RETEST_EXAMPLE_CANDIDATE_LIMIT = 500;/);
 });
 
 test("public copy names the flag and does not claim the new path while it is off", () => {

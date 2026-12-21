@@ -103,35 +103,6 @@ export function retestExampleQueryMatches(listing: RetestExampleListing, retest:
   return Boolean(want && got && want.url === got.url);
 }
 
-/**
- * 持ち主の移動: 目録に宣言が無い（query/body が empty）ときは query/body だけ prior を残し、
- * 撤回された queryParams は載せない。
- */
-export function declaredInputForCatalogMove(
-  incoming: { query?: string; body?: string } | null | undefined,
-  prior: unknown,
-): unknown {
-  const query = incoming?.query;
-  const body = incoming?.body;
-  if (incoming && (query !== "empty" || body !== "empty")) return incoming;
-  if (!prior || typeof prior !== "object" || Array.isArray(prior)) return incoming ?? null;
-  const p = prior as { query?: unknown; body?: unknown };
-  return {
-    query: typeof p.query === "string" ? p.query : "empty",
-    body: typeof p.body === "string" ? p.body : "empty",
-  };
-}
-
-/** カタログへ書く declared_input。要約の 2 語に、比べられる見本があるときだけ queryParams を足す。 */
-export function declaredInputWithStoredQueryParams(
-  summary: { query: string; body: string } | null | undefined,
-  queryParams: Record<string, unknown> | null,
-): unknown {
-  if (!summary) return null;
-  if (!queryParams) return summary;
-  return { ...summary, queryParams };
-}
-
 /** DB の retest_example_candidates を配列に読む。壊れている・型が違うときは空（判定は続行）。 */
 export function coerceRetestExampleCandidates(raw: unknown): { candidates: unknown[]; rejected: boolean } {
   if (raw === null || raw === undefined) return { candidates: [], rejected: false };

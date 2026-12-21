@@ -320,6 +320,10 @@ if (!TEST_DB) {
         assert.equal(loadedOn?.facts.l1.n_attempts, 0, "例クエリ経路に同じ resource_id は入れない");
         const onAfter = await decidePayer(listing);
         assert.ok(!onAfter.reason_codes.includes("l1_paid_not_delivered"), `reason_codes=${onAfter.reason_codes.join(",")}`);
+        assert.deepEqual(
+          { recommendation: onAfter.recommendation, reason_codes: onAfter.reason_codes, evidence: onAfter.evidence },
+          { recommendation: onBefore.recommendation, reason_codes: onBefore.reason_codes, evidence: onBefore.evidence },
+        );
       });
       await withFlag(false, async () => {
         const url = "https://ex2.example/q?chain=eth";
@@ -390,6 +394,17 @@ if (!TEST_DB) {
         const sameD = await decidePayer(sameRidListing);
         assert.ok(sameD.reason_codes.includes("l1_not_attempted"), `reason_codes=${sameD.reason_codes.join(",")}`);
       });
+    });
+
+    // 51 件目の一致する失敗が届く pg 試験は置かない。
+    // 候補 SQL は s.resource_key = 出品の resource_key かつ s.source = seller_retest_request。
+    // schema.ts 819 行: uniqueIndex("x402_endpoints_key_source_unique").on(t.resourceKey, t.source)
+    // 同じ resource_key かつ同じ source の行は 1 つしか作れないので、1 出品の候補は高々 1 件。
+    await t.test("resource_key と source の一意制約で、1 出品に seller_retest_request 候補は 2 件作れない", async () => {
+      const listing = await mkListing("uniq.example");
+      await mkRetest("uniq.example");
+      await assert.rejects(() => mkRetest("uniq.example"));
+      void listing;
     });
   });
 }

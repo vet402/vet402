@@ -876,6 +876,18 @@ export function verifiedPayToByNetworkOf(
  */
 const PURCHASE_SIBLING_LIMIT = 50;
 
+/** 例クエリ候補の上限。PURCHASE_SIBLING_LIMIT とは別。501 件読んだら全部捨てる。 */
+export const RETEST_EXAMPLE_CANDIDATE_LIMIT = 500;
+
+/** 上限を超えた候補は先頭だけ残さず全部捨てる。良い結果だけ数えるのを防ぐ。 */
+export function takeRetestExampleCandidates(candidates: readonly unknown[]): unknown[] {
+  if (candidates.length > RETEST_EXAMPLE_CANDIDATE_LIMIT) {
+    logServerErrorSafe("decision.retest_example_candidates", new Error("retest example candidates exceeded the cap"));
+    return [];
+  }
+  return [...candidates];
+}
+
 /**
  * 2026-12-16: 判定が読む兄弟行の購入は「良い方の材料」だけ。この出品自身の行は全部残し、兄弟の行（siblingListing）は
  * 配達（rowViewOf の delivered・/sellers と同じ分類）だけを残す。兄弟の失敗・払ったのに届かなかった・決済が未確定・
@@ -991,7 +1003,7 @@ export async function loadSellerFacts(endpointUuid: string, opts: LoadSellerFact
                      AND (CASE WHEN s.pay_to ~* '^0x' THEN lower(s.pay_to) ELSE s.pay_to END)
                        = (CASE WHEN x402_endpoints.pay_to ~* '^0x' THEN lower(x402_endpoints.pay_to) ELSE x402_endpoints.pay_to END)
                    ORDER BY s.first_seen_at DESC NULLS LAST, s.id DESC
-                   LIMIT ${PURCHASE_SIBLING_LIMIT}
+                   LIMIT ${RETEST_EXAMPLE_CANDIDATE_LIMIT + 1}
                  ) cand),
                  '[]'::json
                )
@@ -1006,10 +1018,11 @@ export async function loadSellerFacts(endpointUuid: string, opts: LoadSellerFact
   const exampleQuerySiblingIds: string[] = [];
   if (opts.includeSiblingPurchases === true && retestExampleQueryEnabled()) {
     const raw = ep.retest_example_candidates;
-    const { candidates, rejected } = coerceRetestExampleCandidates(raw);
+    const { candidates: readCandidates, rejected } = coerceRetestExampleCandidates(raw);
     if (rejected) {
       logServerErrorSafe("decision.retest_example_candidates", new Error("unreadable retest_example_candidates"));
     }
+    const candidates = takeRetestExampleCandidates(readCandidates);
     const resourceIdSiblingIdSet = new Set(
       (Array.isArray(ep.purchase_endpoint_ids) ? ep.purchase_endpoint_ids : []).filter((id) => id !== ep.id),
     );
