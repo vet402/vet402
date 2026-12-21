@@ -982,7 +982,7 @@ export async function loadSellerFacts(endpointUuid: string, opts: LoadSellerFact
                WHERE s.source = ${SELLER_RETEST_REQUEST_SOURCE}
                  AND s.id <> x402_endpoints.id
                  AND s.resource_key = x402_endpoints.resource_key
-                 AND coalesce(s.method, 'GET') = coalesce(x402_endpoints.method, 'GET')
+                 AND lower(coalesce(s.method, 'GET')) = lower(coalesce(x402_endpoints.method, 'GET'))
                  AND s.network = x402_endpoints.network
                  AND (CASE WHEN s.pay_to ~* '^0x' THEN lower(s.pay_to) ELSE s.pay_to END)
                    = (CASE WHEN x402_endpoints.pay_to ~* '^0x' THEN lower(x402_endpoints.pay_to) ELSE x402_endpoints.pay_to END)
@@ -1058,6 +1058,7 @@ export async function loadSellerFacts(endpointUuid: string, opts: LoadSellerFact
   const purchaseRowsP = fetchL1WindowPurchaseRows(db, purchaseEndpointIds, {
     siblingsDeliveredOnlyFor: ep.id,
     siblingsIncludeFailuresIds: exampleQuerySiblingIds,
+    exampleQueryListingPayTo: exampleQuerySiblingIds.length > 0 ? ep.pay_to : null,
   });
   const sidesP = readRecordSidesForEndpoints(db, purchaseEndpointIds).catch((error) => {
     logServerErrorSafe("decision.seller_view", error);

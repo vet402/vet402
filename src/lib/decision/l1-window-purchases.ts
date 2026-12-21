@@ -126,6 +126,12 @@ function rowsFrom(raw: unknown): Record<string, unknown>[] {
   return (Array.isArray(raw) ? raw : ((raw as { rows?: unknown[] }).rows ?? [])) as Record<string, unknown>[];
 }
 
+/** 例のクエリ経路: 購入行の pay_to が出品と同じときだけ数える（EVM は大小無視）。無ければ数えない。 */
+function purchasePayToMatchesListingSql(alias: string, listingPayTo: string): SQL {
+  return sql`${sql.raw(alias)}.pay_to IS NOT NULL AND (CASE WHEN ${sql.raw(alias)}.pay_to ~* '^0x' THEN lower(${sql.raw(alias)}.pay_to) ELSE ${sql.raw(alias)}.pay_to END)
+    = (CASE WHEN ${listingPayTo} ~* '^0x' THEN lower(${listingPayTo}) ELSE ${listingPayTo} END)`;
+}
+
 export async function fetchL1WindowPurchaseRows(
   db: Db,
   endpointIds: PurchaseEndpointIds,
@@ -142,6 +148,8 @@ export async function fetchL1WindowPurchaseRows(
      * （失敗も元の出品へ届ける）。同じ resource_id の兄弟は今までどおり配達だけ。
      */
     siblingsIncludeFailuresIds?: readonly string[];
+    /** 例のクエリの依頼行を読むとき、購入行 pay_to がこの出品 pay_to と一致する行だけ。 */
+    exampleQueryListingPayTo?: string | null;
   } = {},
 ): Promise<Record<string, unknown>[]> {
   const ids = typeof endpointIds === "string" ? [endpointIds] : [...new Set(endpointIds)];
@@ -161,13 +169,18 @@ export async function fetchL1WindowPurchaseRows(
            AND p.attempted_at > now() - ${WINDOW_INTERVAL}
            AND ${sql.raw(publicPurchaseVisible("p"))}
          ORDER BY p.attempted_at DESC, p.id DESC LIMIT ${L1_WINDOW_PURCHASE_LIMIT})`;
+    const listingPayTo =
+      failureSiblings.length > 0 && typeof opts.exampleQueryListingPayTo === "string" && opts.exampleQueryListingPayTo !== ""
+        ? opts.exampleQueryListingPayTo
+        : null;
     const failureSelect =
-      failureSiblings.length === 0
+      failureSiblings.length === 0 || listingPayTo === null
         ? sql``
         : sql`
         UNION ALL
         (SELECT ${cols}, p.attempted_at AS ord_at, p.id AS ord_id
          FROM x402_l1_purchases p WHERE ${endpointIdInSql(sql`p.endpoint_id`, failureSiblings)}
+           AND ${purchasePayToMatchesListingSql("p", listingPayTo)}
            AND p.attempted_at > now() - ${WINDOW_INTERVAL}
            AND ${sql.raw(publicPurchaseVisible("p"))}
          ORDER BY p.attempted_at DESC, p.id DESC LIMIT ${L1_WINDOW_PURCHASE_LIMIT})`;

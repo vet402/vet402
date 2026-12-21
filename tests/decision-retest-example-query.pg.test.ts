@@ -202,6 +202,71 @@ if (!TEST_DB) {
       });
     });
 
+    await t.test("購入行の pay_to が違う: 依頼 endpoint は一致しても数えない", async () => {
+      await withFlag(true, async () => {
+        const listing = await mkListing("prowpay.example");
+        await probePass(listing);
+        const retest = await mkRetest("prowpay.example");
+        await buy(retest, 2, 500, { payTo: OTHER_PAY });
+        const loaded = await loadSellerFacts(listing, { includeSiblingPurchases: true });
+        assert.equal(loaded?.facts.l1.n_attempts, 0);
+        const d = await decidePayer(listing);
+        assert.ok(!d.reason_codes.includes("l1_paid_not_delivered"), `reason_codes=${d.reason_codes.join(",")}`);
+      });
+    });
+
+    await t.test("購入行に pay_to が無い: 数えない", async () => {
+      await withFlag(true, async () => {
+        const listing = await mkListing("nopayrow.example");
+        await probePass(listing);
+        const retest = await mkRetest("nopayrow.example");
+        seq++;
+        const tx = `0x${seq.toString(16).padStart(64, "0")}`;
+        await db.insert(schema.x402L1Purchases).values({
+          endpointId: retest,
+          attemptedAt: hoursAgo(2),
+          status: "settled",
+          httpStatusPaid: 200,
+          payloadNonEmpty: true,
+          txHash: tx,
+          network: NET,
+          payTo: null,
+          asset: "0x833589fcd6edb6e08f4c7c32d4f71b54bda02913",
+          amountUnits: "50000",
+        });
+        const loaded = await loadSellerFacts(listing, { includeSiblingPurchases: true });
+        assert.equal(loaded?.facts.l1.n_attempts, 0);
+      });
+    });
+
+    await t.test("method の大小: 出品 get と依頼 GET で例のクエリを数える", async () => {
+      await withFlag(true, async () => {
+        seq++;
+        const url = listingUrl("methodcase.example");
+        const canon = canonicalUrl(url);
+        const [listing] = await db
+          .insert(schema.x402Endpoints)
+          .values({
+            resourceKey: normalizeResourceKey(url),
+            resourceUrl: url,
+            canonicalUrl: canon?.url ?? url,
+            resourceId: resourceId("GET", url),
+            source: "cdp_bazaar",
+            network: NET,
+            method: "get",
+            payTo: PAY,
+            status: "active",
+            declaredInput: { query: "declared", body: "empty", queryParams: { symbol: "ETH" } },
+          })
+          .returning();
+        await probePass(listing.id as string);
+        const retest = await mkRetest("methodcase.example");
+        await buy(retest, 2, 200);
+        const loaded = await loadSellerFacts(listing.id as string, { includeSiblingPurchases: true });
+        assert.equal(loaded?.facts.l1.n_settled, 1);
+      });
+    });
+
     await t.test("pay_to が違う: 依頼の pay_to が出品と違えば数えない", async () => {
       await withFlag(true, async () => {
         const listing = await mkListing("pay.example");

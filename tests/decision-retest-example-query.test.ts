@@ -84,6 +84,36 @@ test("listing query must be contained in the retest URL, and extra names must be
   );
 });
 
+test("catalog move keeps prior query/body but drops queryParams when the new snapshot declares empty", async () => {
+  const { declaredInputForCatalogMove } = await import("@/lib/decision/retest-example-query");
+  const prior = { query: "declared", body: "empty", queryParams: { symbol: "ETH" } };
+  const incoming = { query: "empty", body: "empty" };
+  assert.deepEqual(declaredInputForCatalogMove(incoming, prior), { query: "declared", body: "empty" });
+  assert.deepEqual(
+    declaredInputForCatalogMove({ query: "declared", body: "empty", queryParams: { x: "1" } } as never, prior),
+    { query: "declared", body: "empty", queryParams: { x: "1" } },
+  );
+});
+
+test("example query match is case-insensitive on method", async () => {
+  const { retestExampleQueryMatches } = await import("@/lib/decision/retest-example-query");
+  const listing = {
+    canonicalUrl: "https://stake.example/report",
+    method: "get",
+    network: "eip155:8453",
+    payTo: "0x" + "a".repeat(40),
+    declaredInput: { query: "declared", body: "empty", queryParams: { symbol: "ETH" } },
+  };
+  const retest = {
+    source: "seller_retest_request",
+    canonicalUrl: "https://stake.example/report?symbol=ETH",
+    method: "GET",
+    network: "eip155:8453",
+    payTo: "0x" + "a".repeat(40),
+  };
+  assert.equal(retestExampleQueryMatches(listing, retest), true);
+});
+
 test("public copy names the flag and does not claim the new path while it is off", () => {
   const methodology = readFileSync(join(process.cwd(), "src/app/observatory/methodology/page.tsx"), "utf8");
   const llms = readFileSync(join(process.cwd(), "public/llms.txt"), "utf8");
