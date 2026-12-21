@@ -12,13 +12,14 @@ import {
  * Public outage line. Does not run scoring probes here — layout used to
  * import both engines on every HTML page and `connection()` forced the home
  * memo dynamic. The same two-probe answer lives at GET /api/health (rate
- * limited, 60s memo). This client reads that JSON once per minute.
+ * limited, 60s memo). This client reads that JSON every five minutes, and only
+ * while the tab is visible (2026-12-22: tabs left open made most of the calls).
  *
  * On `/` the strip is not painted (`variant="quiet"`). The same sentence is
  * the second sentence of the ledger read-at line, so the headline does not move.
  */
 const CACHE_KEY = "vet402.liveness";
-const CACHE_TTL_MS = 60_000;
+const CACHE_TTL_MS = 5 * 60_000;
 
 type Listener = (message: string | null) => void;
 let currentMessage: string | null = null;
@@ -106,6 +107,7 @@ export function StatusBanner({ variant = "strip" }: { variant?: "quiet" | "strip
     };
 
     const load = (bypassCache: boolean) => {
+      if (bypassCache && document.visibilityState === "hidden") return;
       if (!bypassCache) {
         const cached = readCache();
         if (cached !== undefined) {
@@ -132,9 +134,15 @@ export function StatusBanner({ variant = "strip" }: { variant?: "quiet" | "strip
     // The interval bypasses the cache. A cache hit on the tick would skip the
     // fetch for another full TTL, so a recovered index would stay on screen.
     const id = window.setInterval(() => load(true), CACHE_TTL_MS);
+    // A tab that comes back reads the cache first, so it fetches only when the cache is old.
+    const onVisible = () => {
+      if (document.visibilityState === "visible") load(false);
+    };
+    document.addEventListener("visibilitychange", onVisible);
     return () => {
       cancelled = true;
       window.clearInterval(id);
+      document.removeEventListener("visibilitychange", onVisible);
     };
   }, []);
 

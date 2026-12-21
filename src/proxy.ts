@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { isSellersPath, sellersRateLimitResponse } from "@/lib/sellers/page-limit";
 import { isPublicScorePagePath, publicScoreRateLimitResponse } from "@/lib/scoring/public-page-limit";
+import { isRecordPagePath, recordPageRateLimitResponse } from "@/lib/observatory/record-page-limit";
 import { invalidPayeeAddressHtml, isMalformedPayeePath } from "@/lib/payee/invalid-address-page";
 import { wantsDocsJson } from "@/lib/docs/docs-index";
 
@@ -55,6 +56,11 @@ export async function proxy(request: NextRequest) {
   // 鍵なしの /payee/*・/agent/* 採点頁: 10 回/分/IP（監査 R3 whitehat-01）。
   if (isPublicScorePagePath(request.nextUrl.pathname)) {
     const limited = await publicScoreRateLimitResponse(request);
+    if (limited) return limited;
+  }
+  // /observatory/e/*: 300 回/時/IP（2026-12-22 費用。1 つの IP が 1 日に約 18,000 頁を読んだ）。
+  if (isRecordPagePath(request.nextUrl.pathname)) {
+    const limited = await recordPageRateLimitResponse(request);
     if (limited) return limited;
   }
   const nonce = generateNonce();
