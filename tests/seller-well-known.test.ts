@@ -31,6 +31,46 @@ test("resource URL の userinfo・ポート・fragment は捨てる", () => {
   assert.equal(entries[0]?.url, "https://apix402data.com/api/census");
 });
 
+test("accepts 付き well-known の body.resource も正規化した URL で目録に入る", async () => {
+  const r = await fetchSellerWellKnown({
+    hosts: ["agents.aigora.org"],
+    fetchImpl: async (url) => {
+      if (url.endsWith("/.well-known/x402")) {
+        return new Response(
+          JSON.stringify({
+            resources: [
+              {
+                resource: "https://user:s3cret@agents.aigora.org:8443/extract#frag",
+                method: "POST",
+                extraUnknown: "should-not-persist",
+                accepts: [
+                  {
+                    scheme: "exact",
+                    network: "eip155:42220",
+                    amount: "1000000",
+                    payTo: "0x76e142933e3ca09d3108bfa02facfec7abd879ff",
+                    asset: "0xcebA9300f2b948710d2653dD7B07f33A8B32118C",
+                  },
+                ],
+              },
+            ],
+          }),
+          { status: 200 },
+        );
+      }
+      return new Response("gone", { status: 410 });
+    },
+  });
+  assert.equal(r.items.length, 1);
+  assert.equal(r.items[0]?.resourceUrl, "https://agents.aigora.org/extract");
+  assert.equal(JSON.stringify(r.items[0]).includes("s3cret"), false);
+  assert.equal(JSON.stringify(r.items[0]).includes("user:"), false);
+  assert.equal(JSON.stringify(r.items[0]).includes(":8443"), false);
+  assert.equal(JSON.stringify(r.items[0]).includes("#frag"), false);
+  assert.equal("extraUnknown" in (r.items[0] as object), false);
+  assert.equal(JSON.stringify(r.items[0]).includes("should-not-persist"), false);
+});
+
 test("402 の本文を目録の 1 件にする（Celo・POST・payTo）", () => {
   const item = catalogItemFrom402("https://agents.aigora.org/extract", fx.paymentRequired);
   assert.equal(item.resourceUrl, "https://agents.aigora.org/extract");

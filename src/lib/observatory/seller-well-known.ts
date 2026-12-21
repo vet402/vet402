@@ -161,7 +161,7 @@ export async function fetchSellerWellKnown(
             lastPageError = "not_402";
             continue;
           }
-          const item = catalogItemFrom402(entry.url, body);
+          const item = catalogItemFrom402(entry.url, { ...body, resource: entry.url });
           fetchedCount += 1;
           if (item.resourceKey && !items.some((i) => i.resourceKey === item.resourceKey)) items.push(item);
         } catch {

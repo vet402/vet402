@@ -14,8 +14,8 @@ import {
   BAZAAR_RETIRED_410_DELIST_DRY_RUN_ENV,
   BAZAAR_RETIRED_410_MIN_UNSEEN_DAYS,
   applyBazaarRetired410ClosureWrites,
+  bazaarRetired410CandidateWhereSql,
   delistBazaarRetired410Listings,
-  resetBazaarRetired410OffCountCacheForTests,
 } from "@/lib/observatory/bazaar-retired-410";
 import { CATALOG_SOURCE } from "@/lib/observatory/catalog-source";
 import { USEBUY_CATALOG_SOURCE } from "@/lib/observatory/listing-sources";
@@ -70,7 +70,7 @@ if (!TEST_DB) {
       status?: string;
       method?: string;
       lastSeenAt?: Date;
-      probes: { httpStatus: number; probedAt: Date; method?: string }[];
+      probes: { httpStatus: number | null; probedAt: Date; method?: string }[];
       purchase?: { status: string };
       withCatalogPass?: boolean;
     },
@@ -125,8 +125,7 @@ if (!TEST_DB) {
     return endpointId;
   }
 
-  test("旗 off では active のまま・件数だけ返す", async () => {
-    resetBazaarRetired410OffCountCacheForTests();
+  test("旗 off では active のまま・件数 SQL を打たない", async () => {
     const db = getDb()!;
     await withEnv({ [BAZAAR_RETIRED_410_DELIST_ENV]: undefined, [BAZAAR_RETIRED_410_DELIST_DRY_RUN_ENV]: undefined }, async () => {
       await seedEndpoint(db, {
@@ -136,13 +135,91 @@ if (!TEST_DB) {
         ],
       });
       const r = await delistBazaarRetired410Listings({ now: NOW });
-      assert.equal(r.candidates, 1);
+      assert.equal(r.candidates, 0);
       assert.equal(r.closedIds.length, 0);
       assert.equal(r.enabled, false);
-      const r2 = await delistBazaarRetired410Listings({ now: NOW });
-      assert.equal(r2.candidates, 1, "同一 UTC 日は件数 SQL を再実行しない");
       const [ep] = await db.select({ status: x402Endpoints.status }).from(x402Endpoints);
       assert.equal(ep?.status, "active");
+    });
+  });
+
+  test("410→402→410 は閉じない", async () => {
+    const db = getDb()!;
+    await withEnv({ [BAZAAR_RETIRED_410_DELIST_ENV]: "on" }, async () => {
+      await seedEndpoint(db, {
+        probes: [
+          { httpStatus: 410, probedAt: new Date("2031-08-01T00:00:00.000Z") },
+          { httpStatus: 402, probedAt: new Date("2031-08-05T00:00:00.000Z") },
+          { httpStatus: 410, probedAt: new Date("2031-08-09T00:00:00.000Z") },
+        ],
+      });
+      assert.equal((await delistBazaarRetired410Listings({ now: NOW })).closedIds.length, 0);
+    });
+  });
+
+  test("410→410→402 は閉じない", async () => {
+    const db = getDb()!;
+    await withEnv({ [BAZAAR_RETIRED_410_DELIST_ENV]: "on" }, async () => {
+      await seedEndpoint(db, {
+        probes: [
+          { httpStatus: 410, probedAt: new Date("2031-08-01T00:00:00.000Z") },
+          { httpStatus: 410, probedAt: new Date("2031-08-05T00:00:00.000Z") },
+          { httpStatus: 402, probedAt: new Date("2031-08-09T00:00:00.000Z") },
+        ],
+      });
+      assert.equal((await delistBazaarRetired410Listings({ now: NOW })).closedIds.length, 0);
+    });
+  });
+
+  test("410→410→500 は閉じない", async () => {
+    const db = getDb()!;
+    await withEnv({ [BAZAAR_RETIRED_410_DELIST_ENV]: "on" }, async () => {
+      await seedEndpoint(db, {
+        probes: [
+          { httpStatus: 410, probedAt: new Date("2031-08-01T00:00:00.000Z") },
+          { httpStatus: 410, probedAt: new Date("2031-08-05T00:00:00.000Z") },
+          { httpStatus: 500, probedAt: new Date("2031-08-09T00:00:00.000Z") },
+        ],
+      });
+      assert.equal((await delistBazaarRetired410Listings({ now: NOW })).closedIds.length, 0);
+    });
+  });
+
+  test("410→410→null は閉じない", async () => {
+    const db = getDb()!;
+    await withEnv({ [BAZAAR_RETIRED_410_DELIST_ENV]: "on" }, async () => {
+      await seedEndpoint(db, {
+        probes: [
+          { httpStatus: 410, probedAt: new Date("2031-08-01T00:00:00.000Z") },
+          { httpStatus: 410, probedAt: new Date("2031-08-05T00:00:00.000Z") },
+          { httpStatus: null, probedAt: new Date("2031-08-09T00:00:00.000Z") },
+        ],
+      });
+      assert.equal((await delistBazaarRetired410Listings({ now: NOW })).closedIds.length, 0);
+    });
+  });
+
+  test("402→410→410 は閉じる", async () => {
+    const db = getDb()!;
+    await withEnv({ [BAZAAR_RETIRED_410_DELIST_ENV]: "on", [BAZAAR_RETIRED_410_DELIST_DRY_RUN_ENV]: undefined }, async () => {
+      const endpointId = await seedEndpoint(db, {
+        probes: [
+          { httpStatus: 402, probedAt: new Date("2031-08-01T00:00:00.000Z") },
+          { httpStatus: 410, probedAt: new Date("2031-08-05T00:00:00.000Z") },
+          { httpStatus: 410, probedAt: new Date("2031-08-09T00:00:00.000Z") },
+        ],
+      });
+      assert.deepEqual((await delistBazaarRetired410Listings({ now: NOW })).closedIds, [endpointId]);
+    });
+  });
+
+  test("1時刻だけは閉じない", async () => {
+    const db = getDb()!;
+    await withEnv({ [BAZAAR_RETIRED_410_DELIST_ENV]: "on" }, async () => {
+      await seedEndpoint(db, {
+        probes: [{ httpStatus: 410, probedAt: new Date("2031-08-09T00:00:00.000Z") }],
+      });
+      assert.equal((await delistBazaarRetired410Listings({ now: NOW })).closedIds.length, 0);
     });
   });
 
@@ -324,7 +401,7 @@ if (!TEST_DB) {
     });
   });
 
-  test("旗 off の件数 SQL は Index Scan 系のプランになりうる", async () => {
+  test("件数 SQL の計画は本物の証拠条件を含み Seq Scan だけでは合格しない", async () => {
     const db = getDb()!;
     await seedEndpoint(db, {
       probes: [
@@ -332,17 +409,42 @@ if (!TEST_DB) {
         { httpStatus: 410, probedAt: new Date("2031-08-02T00:00:00.000Z") },
       ],
     });
-    const plan = rowsOf<{ "QUERY PLAN": string }>(
-      await db.execute(sql`
-        EXPLAIN (FORMAT TEXT)
-        SELECT count(*)::int AS n
-        FROM x402_endpoints e
-        WHERE e.source = ${CDP}
-          AND e.status = 'active'
-          AND e.last_seen_at < ${NOW.toISOString()}::timestamptz - make_interval(days => ${BAZAAR_RETIRED_410_MIN_UNSEEN_DAYS})`),
-    );
-    const text = plan.map((r) => r["QUERY PLAN"]).join("\n");
-    assert.match(text, /Index Scan|Bitmap|Seq Scan/i);
+    await db.execute(sql`SET enable_seqscan = off`);
+    try {
+      const plan = rowsOf<{ "QUERY PLAN": string }>(
+        await db.execute(sql`
+          EXPLAIN (FORMAT TEXT)
+          SELECT count(*)::int AS n
+          FROM x402_endpoints e
+          WHERE ${bazaarRetired410CandidateWhereSql(NOW, "e")}`),
+      );
+      const text = plan.map((r) => r["QUERY PLAN"]).join("\n");
+      assert.match(text, /x402_l0_probes/);
+      assert.match(text, /Index Scan|Bitmap Index Scan|Bitmap Heap Scan/i);
+      assert.equal(/Seq Scan/i.test(text) && !/Index Scan|Bitmap/i.test(text), false);
+    } finally {
+      await db.execute(sql`SET enable_seqscan = on`);
+    }
+  });
+
+  test("数えたあとに last_seen_at が戻った行は閉じない", async () => {
+    const db = getDb()!;
+    await withEnv({ [BAZAAR_RETIRED_410_DELIST_ENV]: "on" }, async () => {
+      const endpointId = await seedEndpoint(db, {
+        probes: [
+          { httpStatus: 410, probedAt: new Date("2031-08-01T00:00:00.000Z") },
+          { httpStatus: 410, probedAt: new Date("2031-08-02T00:00:00.000Z") },
+        ],
+      });
+      await db
+        .update(x402Endpoints)
+        .set({ lastSeenAt: NOW })
+        .where(eq(x402Endpoints.id, endpointId));
+      const closed = await applyBazaarRetired410ClosureWrites(db, { now: NOW, today: "2031-08-10" });
+      assert.equal(closed.length, 0);
+      const [ep] = await db.select({ status: x402Endpoints.status }).from(x402Endpoints).where(eq(x402Endpoints.id, endpointId));
+      assert.equal(ep?.status, "active");
+    });
   });
 }
 

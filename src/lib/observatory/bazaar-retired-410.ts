@@ -4,17 +4,15 @@
 // 狭い条件のみ（2026-12-21）:
 //   source = cdp_bazaar, status = active,
 //   直近7日以内に強い Bazaar 周回が1回以上閉じている（鮮度が古くないこと）
-//   最新の L0 プローブが 410、直前の L0 プローブも 410（別の probed_at・出品と同じ HTTP method）、
-//   同一 probed_at に 410 以外が混ざる時刻は 410 の証拠に数えない、
+//   出品と同じ HTTP method の L0 を probed_at でまとめ、直近 2 時刻が揃い、
+//   その 2 時刻がどちらも全部 410 のときだけ閉じる（null は 410 ではない）、
 //   last_seen_at が 7 日より前。
 // 書き込みは VET402_BAZAAR_RETIRED_410_DELIST=on のときだけ（既定 off）。
 // VET402_BAZAAR_RETIRED_410_DELIST_DRY_RUN=on なら件数だけ（UPDATE しない）。
+// 旗も dry-run も off のときは DB を読まない。
 // ============================================================
 import { sql, type SQL } from "drizzle-orm";
-import type { PostgresJsDatabase } from "drizzle-orm/postgres-js";
 import { getDb } from "@/lib/db/client";
-import * as schema from "@/lib/db/schema";
-import { x402DelistingEvents } from "@/lib/db/schema";
 import { CATALOG_SOURCE } from "./catalog-source";
 import { readCdpPassFreshness } from "./catalog-freshness";
 import { recordVerdictChangeOnCatalogStatus } from "./probe-transition";
@@ -32,7 +30,7 @@ export const BAZAAR_RETIRED_410_MAX_PER_RUN = 50;
 
 /** 方法論 §4・llms.txt の Freshness と同じ英文（旗 off でも嘘にならない書き方）。 */
 export const BAZAAR_RETIRED_410_METHODOLOGY_SENTENCE =
-  "When the environment variable VET402_BAZAAR_RETIRED_410_DELIST is on (default off), vet402 may mark an active CDP Bazaar listing delisted only after a complete CDP Bazaar catalog pass has finished within the last 7 days, when its latest two L0 probes both answered HTTP 410 at different times using the listing HTTP method, and the listing has not appeared in a Bazaar fetch for more than 7 days. L0 probes on a different HTTP method than the listing do not count. A single 410 probe, 410 probes that share the same probe time, 404, 5xx, or a timeout does not qualify. When the flag is off, vet402 logs how many rows would match at most once per UTC day.";
+  "When the environment variable VET402_BAZAAR_RETIRED_410_DELIST is on (default off), vet402 may mark an active CDP Bazaar listing delisted only after a complete CDP Bazaar catalog pass has finished within the last 7 days, when the listing HTTP method has L0 probes at two different times and the two most recent of those times both have every probe answering HTTP 410, and the listing has not appeared in a Bazaar fetch for more than 7 days. L0 probes on a different HTTP method than the listing do not count. A single 410 probe time, a later probe that is not HTTP 410, 404, 5xx, a timeout, or a missing status does not qualify.";
 
 export function bazaarRetired410DelistEnabled(): boolean {
   return process.env[BAZAAR_RETIRED_410_DELIST_ENV]?.trim().toLowerCase() === "on";
@@ -60,8 +58,8 @@ function rowsOf<T>(raw: unknown): T[] {
 }
 
 /**
- * endpoint 行 `e` が、出品 method に一致する L0 だけを見て「別時刻に 410 が2回」あるか。
- * 同一 probed_at に 410 以外が1本でもあればその時刻は数えない。
+ * endpoint 行 `e` が、出品 method に一致する L0 だけを見て「直近 2 時刻が両方とも全部 410」か。
+ * 非 410 の時刻を先に捨てない。null の status は 410 ではない。
  */
 export function bazaarRetired410L0EvidenceSql(e = "e"): SQL {
   const ep = sql.raw(e);
@@ -72,21 +70,23 @@ export function bazaarRetired410L0EvidenceSql(e = "e"): SQL {
       WHERE p.endpoint_id = ${ep}.id AND p.method = ${ep}.method
     ),
     per_ts AS (
-      SELECT probed_at, bool_and(http_status = 410) AS all_410
+      SELECT probed_at, bool_and(COALESCE(http_status = 410, false)) AS all410
       FROM method_probes
       GROUP BY probed_at
     ),
-    qualifying AS (
-      SELECT probed_at FROM per_ts WHERE all_410
+    recent AS (
+      SELECT probed_at, all410
+      FROM per_ts
       ORDER BY probed_at DESC
       LIMIT 2
     )
-    SELECT (SELECT count(*)::int FROM qualifying) = 2
-      AND (SELECT count(DISTINCT probed_at)::int FROM qualifying) = 2
+    SELECT (SELECT count(*)::int FROM recent) = 2
+      AND (SELECT count(DISTINCT probed_at)::int FROM recent) = 2
+      AND COALESCE((SELECT bool_and(all410) FROM recent), false)
   )`;
 }
 
-/** 件数・UPDATE の picked で共通の WHERE（`e` = x402_endpoints の別名）。 */
+/** 件数・UPDATE の WHERE で共通の条件（`e` = x402_endpoints の別名）。 */
 export function bazaarRetired410CandidateWhereSql(now: Date, e = "e"): SQL {
   const ep = sql.raw(e);
   return sql`
@@ -118,15 +118,6 @@ export async function bazaarRetired410CatalogGate(db: Db, now: Date): Promise<Ba
   return { ok: true };
 }
 
-let offCountUtcDay: string | null = null;
-let offCountCached = 0;
-
-/** 試験用: 旗 off の日次カウントキャッシュを消す。 */
-export function resetBazaarRetired410OffCountCacheForTests(): void {
-  offCountUtcDay = null;
-  offCountCached = 0;
-}
-
 /** 閉じる条件を満たす active な cdp_bazaar 行の件数（上限前）。 */
 export async function countBazaarRetired410Candidates(now: Date): Promise<number> {
   const db = getDb();
@@ -140,20 +131,6 @@ export async function countBazaarRetired410Candidates(now: Date): Promise<number
   return Number(rows[0]?.n ?? 0);
 }
 
-async function countBazaarRetired410CandidatesThrottled(now: Date, enabled: boolean): Promise<number> {
-  if (enabled) {
-    return countBazaarRetired410Candidates(now);
-  }
-  const day = now.toISOString().slice(0, 10);
-  if (offCountUtcDay === day) {
-    return offCountCached;
-  }
-  const n = await countBazaarRetired410Candidates(now);
-  offCountUtcDay = day;
-  offCountCached = n;
-  return n;
-}
-
 function todayUtcFrom(now: Date): string {
   return now.toISOString().slice(0, 10);
 }
@@ -162,62 +139,62 @@ async function runClosureWrites(
   db: Db,
   input: { now: Date; today: string; breakBeforeDelistEvents?: boolean },
 ): Promise<string[]> {
+  const eventType = input.breakBeforeDelistEvents
+    ? sql`CAST('bazaar_retired_410_test_break' AS integer)::text`
+    : sql`'delisted'`;
   const flippedRaw = await db.execute(sql`
-    WITH picked AS (
-      SELECT e.id
-      FROM x402_endpoints e
-      WHERE ${bazaarRetired410CandidateWhereSql(input.now, "e")}
-      ORDER BY e.last_seen_at ASC NULLS FIRST, e.id ASC
-      LIMIT ${BAZAAR_RETIRED_410_MAX_PER_RUN}
+    WITH closed AS (
+      UPDATE x402_endpoints e
+      SET status = 'delisted', delisted_at = now()
+      WHERE e.id IN (
+        SELECT picked.id FROM (
+          SELECT e2.id
+          FROM x402_endpoints e2
+          WHERE ${bazaarRetired410CandidateWhereSql(input.now, "e2")}
+          ORDER BY e2.last_seen_at ASC NULLS FIRST, e2.id ASC
+          LIMIT ${BAZAAR_RETIRED_410_MAX_PER_RUN}
+        ) picked
+      )
+      AND ${bazaarRetired410CandidateWhereSql(input.now, "e")}
+      RETURNING e.id
     )
-    UPDATE x402_endpoints e
-    SET status = 'delisted', delisted_at = now()
-    FROM picked p
-    WHERE e.id = p.id
-    RETURNING e.id::text AS id
+    INSERT INTO x402_delisting_events (endpoint_id, event_type, detected_on, prev_value, new_value, notified)
+    SELECT closed.id,
+           ${eventType},
+           ${input.today},
+           ${JSON.stringify({ status: "active", reconcile: "bazaar_retired_410" })}::jsonb,
+           ${JSON.stringify({ status: "delisted" })}::jsonb,
+           false
+    FROM closed
+    RETURNING endpoint_id::text AS id
   `);
   const closedIds = rowsOf<{ id: string }>(flippedRaw).map((r) => r.id);
-  if (closedIds.length === 0) {
-    return [];
-  }
-  if (input.breakBeforeDelistEvents) {
-    throw new Error("bazaar_retired_410_test_break");
-  }
-  await db.insert(x402DelistingEvents).values(
-    closedIds.map((endpointId) => ({
-      endpointId,
-      eventType: "delisted" as const,
-      detectedOn: input.today,
-      prevValue: { status: "active", reconcile: "bazaar_retired_410" },
-      newValue: { status: "delisted" },
-    })),
-  );
   for (const endpointId of closedIds) {
     await recordVerdictChangeOnCatalogStatus(db, endpointId, "active", "delisted", input.today);
   }
   return closedIds;
 }
 
-/** status 更新・delisting event・verdict_changed を1トランザクションで書く。 */
+/** status 更新と delisted 出来事を1文で書く。判定履歴は既存の delist 経路と同じくその後に書く。 */
 export async function applyBazaarRetired410ClosureWrites(
   db: Db,
   input: { now: Date; today: string; breakBeforeDelistEvents?: boolean },
 ): Promise<string[]> {
-  if (typeof (db as { batch?: unknown }).batch === "function") {
-    return runClosureWrites(db, input);
-  }
-  return (db as PostgresJsDatabase<typeof schema>).transaction(async (tx) =>
-    runClosureWrites(tx as Db, input),
-  );
+  return runClosureWrites(db, input);
 }
 
 /**
- * 候補を数え、旗が on で dry-run でなければ delisted にする。
- * 旗が off のときは件数だけログに出す（UPDATE しない）。件数 SQL は UTC 日1回まで。
+ * 旗が on か dry-run が on のときだけ候補を数える。
+ * 旗が on で dry-run でなければ delisted にする。
+ * 旗も dry-run も off のときは DB を読まない。
  */
 export async function delistBazaarRetired410Listings(input: { now: Date; detectedOn?: string }): Promise<BazaarRetired410Result> {
   const enabled = bazaarRetired410DelistEnabled();
   const dryRun = bazaarRetired410DelistDryRun();
+  if (!enabled && !dryRun) {
+    return { candidates: 0, closedIds: [], enabled, dryRun, skipReason: "flag_off" };
+  }
+
   const db = getDb();
   if (!db) throw new Error("DATABASE_URL is not configured");
 
@@ -230,7 +207,7 @@ export async function delistBazaarRetired410Listings(input: { now: Date; detecte
     return { candidates: 0, closedIds: [], enabled, dryRun, skipReason: gate.reason };
   }
 
-  const candidates = await countBazaarRetired410CandidatesThrottled(input.now, enabled);
+  const candidates = await countBazaarRetired410Candidates(input.now);
   const write = enabled && !dryRun;
 
   logServerWarnSafe(
