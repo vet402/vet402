@@ -729,7 +729,8 @@ test("Lone Star Oracle re-measure (2026-12-20): 8 one-time Base rebuys with the 
       r.id.startsWith("zaptoll-") ||
       r.id.startsWith("delynith-") ||
       r.id.startsWith("lotcost-") ||
-      r.id.startsWith("relayrace-"),
+      r.id.startsWith("relayrace-") ||
+      r.id.startsWith("scriptmasterlabs-"),
   ).length;
   assert.equal(lsoLast, SELLER_RETEST_REQUESTS.length - 1 - tailDec20SellerBlocks);
   assert.equal(SELLER_RETEST_REQUESTS[lsoLast + 1]?.id, "zaptoll-2026-12-20-token-verdict");
@@ -957,5 +958,8 @@ test("RelayRace re-measure (2026-12-20): 4 one-time Base POST rebuys with manife
     assert.deepEqual(sellerRequestAccepts([accept], gate), [accept], req.id);
   }
   assert.equal(total, 8_000n);
-  assert.deepEqual(SELLER_RETEST_REQUESTS.slice(-4).map((r) => r.id), rows.map((r) => r.id));
+  const rrFirst = SELLER_RETEST_REQUESTS.findIndex((r) => r.id === "relayrace-2026-12-20-crypto-price");
+  assert.deepEqual(SELLER_RETEST_REQUESTS.slice(rrFirst, rrFirst + 4).map((r) => r.id), rows.map((r) => r.id));
+  assert.equal(SELLER_RETEST_REQUESTS[rrFirst + 4]?.id, "scriptmasterlabs-2026-12-21-delivery-check-kit");
+  assert.equal(rrFirst + 4, SELLER_RETEST_REQUESTS.length - 1);
 });

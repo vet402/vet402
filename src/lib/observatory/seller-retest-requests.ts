@@ -1155,6 +1155,31 @@ export const SELLER_RETEST_REQUESTS: readonly SellerRetestRequest[] = [
     expiresOn: "2027-01-20",
     amountUnits: "2000",
   },
+  // 無料の測り直し（seller_retest・2026-12-20 10:51Z host=dual.scriptmasterlabs.com）。
+  // 申し込み: GET https://dual.scriptmasterlabs.com/api/x402/buy/x402-delivery-check-kit を入力なしで1回。
+  // 売り手の言い分は、この route は L0 は通るが Base の有料試験がまだない、というもの。公開 check（2026-12-20 23:37 UTC）も
+  // l0_pass・l1_not_attempted・paid_attempts 0。
+  // 402 は 2026-12-20 23:36 UTC に入力なしの GET で未払いで読んだ。v2 の PAYMENT-REQUIRED。accept は Base USDC の exact 1 つ
+  // （eip155:8453・asset 0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913・extra.name "USD Coin" / version "2"）・amount 10000・
+  // payTo 0x5BBd32e0478e49A7540EF2D760E0B0F9AA6328b2（EIP-55 一致）・maxTimeoutSeconds 300。
+  // extensions.bazaar.info.input は method GET・queryParams {}。入力の例は空で、入力なしの GET で 402 が返る。
+  // 額 0.01 USDC（10000）は 1 件の線（0.25 USDC）の内側。GET で入力なし。
+  // 登録ドメイン scriptmasterlabs.com は delivered の日が 4 日（2026-11-13・11-19・11-21・12-01）・初回 2026-11-13 なので
+  // 実績のある売り手。実績のない売り手の 1 件 $0.10 の枠には当たらない。
+  // 同じ payTo を今載せている host の公開 export（31 日）では、1 日の spent 最大 105000（2026-12-01）。
+  // 直近 14 日と当日（2026-12-20）は 0。受取先の日次 $2 の内側。同じ URL の依頼は表に無い。期限は依頼日の 1 か月後。
+  // 表の末尾に置く（RelayRace の直後。Celo の feed の塊の位置は tests が固定）。
+  {
+    id: "scriptmasterlabs-2026-12-21-delivery-check-kit",
+    requestedOn: "2026-12-20",
+    sellerDomain: "dual.scriptmasterlabs.com",
+    url: "https://dual.scriptmasterlabs.com/api/x402/buy/x402-delivery-check-kit",
+    method: "GET",
+    network: BASE_CAIP2,
+    payTo: "0x5BBd32e0478e49A7540EF2D760E0B0F9AA6328b2",
+    expiresOn: "2027-01-20",
+    amountUnits: "10000",
+  },
 ];
 
 /** テスト専用の短いリスト（本番依頼と同じ規則・模擬ホスト・9 件）。 */
