@@ -158,10 +158,10 @@ export default async function SellerPage({ params, searchParams }: Props) {
   if (data.kind === "none") notFound();
   // 2026-12-16: 段（402 と同じ読み取り）と、有効な枠の期限。読めないものは出さない。
   const planStatus = await readSellerPlanHostStatus(host, { buyable: false });
-  const planLine = (lineHost: string) => (
+  const planLine = (lineHost: string, badge = false) => (
     // 本文の列（.sheet）に揃える（2026-12-16: main の左端にはみ出していた）。
     <div className="sheet py-0 max-sm:py-0">
-      <SellerPlanLine host={lineHost} offer={planStatus?.offer ?? null} activeUntil={planStatus?.activeUntil ?? null} />
+      <SellerPlanLine host={lineHost} offer={planStatus?.offer ?? null} activeUntil={planStatus?.activeUntil ?? null} badge={badge} />
     </div>
   );
   // 30日の節が落ちても、頁の残りは出す。404 の host には問い合わせを走らせない。
@@ -217,7 +217,7 @@ export default async function SellerPage({ params, searchParams }: Props) {
     : [];
   return (
     <main className="px-4 pt-8 pb-4 sm:px-6 md:px-8 md:pt-12">
-      {planLine(detail.host)}
+      {planLine(detail.host, true)}
       {structuredData.map((doc, i) => (
         <script
           key={i}
