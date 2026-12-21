@@ -1,6 +1,7 @@
-// /connect#celo: one screen from a Celo x402 key to the first paid call.
-// Page and tests read these strings. Monthly count comes from BILLING_PLANS, the same
-// source as FREE_MONTHLY_SCORE_LOOKUPS on /signup.
+// /connect#celo: one screen from npm install to a Celo x402 payment that vet402 checks first.
+// The page and tests/connect-celo-guard.test.ts read these strings.
+// The code uses vet402BeforePaymentHook as published in @vet402/sdk 0.11.0 (packages/sdk/src/before-payment.ts).
+// Monthly count comes from BILLING_PLANS, the same source /signup reads.
 import { BILLING_PLANS } from "@/lib/billing/plans";
 import { VERDICT_DOCS } from "@/lib/decision/rules-text";
 
@@ -8,79 +9,40 @@ export const CONNECT_CELO_ID = "celo";
 
 export const CONNECT_CELO_HEADING = "Check a Celo seller before your agent pays";
 
-/** Same figure /signup prints as FREE_MONTHLY_SCORE_LOOKUPS. */
-export const FREE_MONTHLY_SCORE_LOOKUPS = BILLING_PLANS.free.monthlyLimit.toLocaleString("en-US");
+export const CONNECT_CELO_STEPS = [
+  "Install the vet402 SDK next to the x402 client. No key is needed for this check.",
+  "Register the hook once. It runs after your client picks a payment option and before your wallet signs.",
+  "To read a seller's record in your own app, get a free key and call GET /api/v1/decision.",
+] as const;
 
-export const CONNECT_CELO_MONTHLY = `A free key includes ${FREE_MONTHLY_SCORE_LOOKUPS} keyed calls a month.`;
+export const CONNECT_CELO_INSTALL = "npm install @vet402/sdk @x402/fetch @x402/evm viem";
+
+export const CONNECT_CELO_HOOK_LINE = "client.onBeforePaymentCreation(vet402BeforePaymentHook());";
+
+export const CONNECT_CELO_CODE = `import { wrapFetchWithPayment, x402Client } from "@x402/fetch";
+import { ExactEvmScheme } from "@x402/evm/exact/client";
+import { privateKeyToAccount } from "viem/accounts";
+import { vet402BeforePaymentHook } from "@vet402/sdk";
+
+const signer = privateKeyToAccount(process.env.EVM_PRIVATE_KEY);
+const client = new x402Client().register("eip155:42220", new ExactEvmScheme(signer));
+${CONNECT_CELO_HOOK_LINE}
+export const payFetch = wrapFetchWithPayment(fetch, client);`;
+
+export const CONNECT_CELO_STOPS =
+  "The payment stops before signing when the verdict is BLOCK, or when vet402 reports that the payTo, amount, or asset in the 402 does not match its record. The error names the reason code.";
+
+export const CONNECT_CELO_PASSES =
+  "The payment goes ahead when the verdict is ALLOW or WARN and the terms match. It also goes ahead when vet402 has no record of the URL, or answers with an error. Pass onUnknown: \"refuse\" or onLookupError: \"refuse\" to stop in those cases.";
+
+export const CONNECT_CELO_MONTHLY = `A free key includes ${BILLING_PLANS.free.monthlyLimit.toLocaleString("en-US")} keyed calls a month.`;
 
 export const CONNECT_CELO_KEY_NOTE =
   "Keep the key in a server environment variable. Leave the key out of browser code.";
-
-export const CONNECT_CELO_STEPS = [
-  "Get a free key at /signup. Email only, no card. The key is shown once.",
-  "Call GET /api/v1/decision with the Celo seller URL, method POST, and network eip155:42220.",
-  "Save the guard and register it on the @x402/fetch client before the first payment.",
-] as const;
 
 export const CONNECT_CELO_CURL = [
   `curl -s -H "Authorization: Bearer $VET402_API_KEY" \\`,
   `  "https://vet402.com/api/v1/decision?url=https%3A%2F%2Fgateway.usebuy.ai%2Fchainstack%2Fcelo&method=POST&network=eip155%3A42220"`,
 ].join("\n");
 
-export const CONNECT_CELO_HOOK_LINE = `client.onBeforePaymentCreation(vet402Guard("POST")); // the HTTP method you pay with`;
-
-export const CONNECT_CELO_MISSING_URL =
-  "When the 402 has no resource.url, the guard skips the lookup and the payment goes ahead.";
-
-export const CONNECT_CELO_FAIL_OPEN =
-  "When vet402 answers with a status other than 2xx, a body that is not JSON, no recommendation, HTTP 429, or no answer in 5 seconds, the payment goes ahead. Without a key, the payment goes ahead.";
-
-export const CONNECT_CELO_PAYTO =
-  "When verified_terms.network matches the selected network and pay_to differs from selectedRequirements.payTo, the guard stops the payment. The reason states that payTo differs from the last delivered purchase. A 0x address match ignores case. A payTo mismatch on another network does not stop the payment.";
-
 export const CONNECT_CELO_VERDICTS = `recommendation is ALLOW, WARN or BLOCK. ALLOW: ${VERDICT_DOCS.ALLOW} WARN: ${VERDICT_DOCS.WARN} BLOCK: ${VERDICT_DOCS.BLOCK}`;
-
-export const CONNECT_CELO_KEYLESS =
-  "A keyless path already exists. @vet402/sdk exports vet402BeforePaymentHook, which posts the 402 to POST /api/v1/check/presign and compares payTo, amount, and asset. The keyed GET /api/v1/decision counts against that key monthly cap and returns the decision document with purchase history.";
-
-export const CONNECT_CELO_GUARD = `// Ask vet402 before each x402 payment. BLOCK stops it. A payTo that differs from the last delivered purchase on the same network also stops it. If vet402 is down, payment goes ahead.
-export const vet402Guard = (method = "GET") => async ({ paymentRequired, selectedRequirements }) => {
-  const key = process.env.VET402_API_KEY;
-  if (!key) return;
-  const url = paymentRequired?.resource?.url;
-  if (!url) return;
-  const q = new URLSearchParams({
-    url,
-    method,
-    network: selectedRequirements.network,
-  });
-  try {
-    const res = await fetch(\`\${process.env.VET402_API ?? "https://vet402.com/api/v1"}/decision?\${q}\`, {
-      headers: { Authorization: \`Bearer \${key}\` },
-      signal: AbortSignal.timeout(5000),
-    });
-    if (!res.ok) return;
-    let body;
-    try {
-      body = await res.json();
-    } catch {
-      return;
-    }
-    const recommendation = body?.recommendation;
-    if (recommendation !== "ALLOW" && recommendation !== "WARN" && recommendation !== "BLOCK") return;
-    if (recommendation === "BLOCK") return { abort: true, reason: \`vet402 BLOCK: \${body.reason_codes?.join(", ")}\` };
-    const terms = body.verified_terms;
-    const selectedPayTo = selectedRequirements?.payTo;
-    if (
-      terms &&
-      typeof terms.network === "string" &&
-      terms.network === selectedRequirements.network &&
-      typeof terms.pay_to === "string" &&
-      typeof selectedPayTo === "string" &&
-      terms.pay_to.toLowerCase() !== selectedPayTo.toLowerCase()
-    ) {
-      return { abort: true, reason: "payTo differs from the last delivered purchase" };
-    }
-  } catch {}
-};
-`;
