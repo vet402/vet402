@@ -1,0 +1,219 @@
+// seller_well_known の同期: ホストごとの完全さ、消えた行、失敗ホストの行を閉じないこと。
+// Run: env -u DATABASE_URL TEST_DATABASE_URL=postgres://localhost/vet402_manifest_1221 \
+//   npx tsx --test --test-force-exit --test-concurrency=1 tests/seller-well-known-sync.pg.test.ts
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { assertTestDatabaseIsNotProduction } from "./helpers/pg-test-guard";
+
+const TEST_DB = process.env.TEST_DATABASE_URL;
+
+if (!TEST_DB) {
+  test("seller well-known sync (skipped: TEST_DATABASE_URL not set)", { skip: true }, () => {});
+} else {
+  assertTestDatabaseIsNotProduction(TEST_DB);
+  process.env.DATABASE_URL = TEST_DB;
+
+  const payTo = "0x76e142933e3ca09d3108bfa02facfec7abd879ff";
+  const BASE_USDC = "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913";
+  const accepts = (amount: string) => [
+    { scheme: "exact", network: "eip155:8453", amount, asset: BASE_USDC, payTo, maxTimeoutSeconds: 300 },
+  ];
+  const live402 = (url: string, amount: string) =>
+    new Response("{}", {
+      status: 402,
+      headers: {
+        "payment-required": Buffer.from(
+          JSON.stringify({
+            x402Version: 2,
+            resource: url,
+            accepts: accepts(amount),
+            extensions: { bazaar: { info: { input: { type: "http", method: "GET" } } } },
+          }),
+        ).toString("base64"),
+      },
+    });
+
+  test("失敗したホストの既存行は閉じず、成功したホストから消えた行は閉じる", async () => {
+    const { getDb } = await import("@/lib/db/client");
+    const { sql } = await import("drizzle-orm");
+    const { syncSellerWellKnown } = await import("@/lib/observatory/seller-well-known");
+    const db = getDb()!;
+    await db.execute(sql`TRUNCATE x402_endpoints, x402_catalog_snapshots, x402_delisting_events`);
+
+    const day1 = async (url: string) => {
+      if (url.endsWith("/.well-known/x402") && url.includes("aigora")) {
+        return new Response(JSON.stringify({ resources: ["https://agents.aigora.org/extract"] }), { status: 200 });
+      }
+      if (url.endsWith("/.well-known/x402")) {
+        return new Response(
+          JSON.stringify({
+            resources: [
+              { resource: "https://apix402data.com/api/census", method: "GET", accepts: accepts("1000") },
+              { resource: "https://apix402data.com/api/gone", method: "GET", accepts: accepts("1000") },
+            ],
+          }),
+          { status: 200 },
+        );
+      }
+      if (url.includes("aigora")) {
+        return new Response("{}", {
+          status: 402,
+          headers: {
+            "payment-required": Buffer.from(
+              JSON.stringify({
+                x402Version: 2,
+                resource: url,
+                accepts: [
+                  {
+                    scheme: "exact",
+                    network: "eip155:42220",
+                    amount: "10000",
+                    asset: "0xcebA9300f2b948710d2653dD7B07f33A8B32118C",
+                    payTo: "0x9478B729d8FE37575fE79FDe6259e0179a839d15",
+                  },
+                ],
+                extensions: { bazaar: { info: { input: { method: "POST" } } } },
+              }),
+            ).toString("base64"),
+          },
+        });
+      }
+      return live402(url, "1000");
+    };
+
+    await syncSellerWellKnown({
+      today: "2026-12-20",
+      hosts: ["agents.aigora.org", "apix402data.com"],
+      fetchImpl: async (url, init) => {
+        if ((init?.method ?? "GET") === "GET" && url.includes("aigora") && !url.endsWith("/.well-known/x402")) {
+          return new Response("{}", { status: 200 });
+        }
+        return day1(url);
+      },
+    });
+
+    const before = (await db.execute(sql`SELECT resource_url, status FROM x402_endpoints WHERE source = 'seller_well_known' ORDER BY resource_url`)) as unknown;
+    const beforeRows = (Array.isArray(before) ? before : ((before as { rows?: unknown[] }).rows ?? [])) as {
+      resource_url: string;
+      status: string;
+    }[];
+    assert.equal(beforeRows.filter((r) => r.status === "active").length, 3);
+
+    await syncSellerWellKnown({
+      today: "2026-12-21",
+      hosts: ["agents.aigora.org", "apix402data.com"],
+      fetchImpl: async (url) => {
+        if (url === "https://agents.aigora.org/.well-known/x402") return new Response("down", { status: 503 });
+        if (url === "https://apix402data.com/.well-known/x402") {
+          return new Response(
+            JSON.stringify({
+              resources: [{ resource: "https://apix402data.com/api/census", method: "GET", accepts: accepts("1000") }],
+            }),
+            { status: 200 },
+          );
+        }
+        return live402(url, "1000");
+      },
+    });
+
+    const after = (await db.execute(
+      sql`SELECT resource_url, status FROM x402_endpoints WHERE source = 'seller_well_known' ORDER BY resource_url`,
+    )) as unknown;
+    const rows = (Array.isArray(after) ? after : ((after as { rows?: unknown[] }).rows ?? [])) as {
+      resource_url: string;
+      status: string;
+    }[];
+    const byUrl = Object.fromEntries(rows.map((r) => [r.resource_url, r.status]));
+    assert.equal(byUrl["https://agents.aigora.org/extract"], "active", "failed host rows stay open");
+    assert.equal(byUrl["https://apix402data.com/api/census"], "active");
+    assert.equal(byUrl["https://apix402data.com/api/gone"], "delisted", "row missing from a complete host is closed");
+  });
+
+  test("完全なホストの manifest から消えた行は閉じる", async () => {
+    const { getDb } = await import("@/lib/db/client");
+    const { sql } = await import("drizzle-orm");
+    const { syncSellerWellKnown } = await import("@/lib/observatory/seller-well-known");
+    const db = getDb()!;
+    await db.execute(sql`TRUNCATE x402_endpoints, x402_catalog_snapshots, x402_delisting_events`);
+
+    const manifest = (urls: string[]) =>
+      JSON.stringify({
+        resources: urls.map((resource) => ({ resource, method: "GET", accepts: accepts("1000") })),
+      });
+
+    await syncSellerWellKnown({
+      today: "2026-12-20",
+      hosts: ["apix402data.com"],
+      fetchImpl: async (url) => {
+        if (url.endsWith("/.well-known/x402")) {
+          return new Response(manifest(["https://apix402data.com/api/census", "https://apix402data.com/api/gone"]), { status: 200 });
+        }
+        return live402(url, "1000");
+      },
+    });
+    await syncSellerWellKnown({
+      today: "2026-12-21",
+      hosts: ["apix402data.com"],
+      fetchImpl: async (url) => {
+        if (url.endsWith("/.well-known/x402")) return new Response(manifest(["https://apix402data.com/api/census"]), { status: 200 });
+        return live402(url, "1000");
+      },
+    });
+    const after = (await db.execute(
+      sql`SELECT resource_url, status FROM x402_endpoints WHERE source = 'seller_well_known' ORDER BY resource_url`,
+    )) as unknown;
+    const rows = (Array.isArray(after) ? after : ((after as { rows?: unknown[] }).rows ?? [])) as {
+      resource_url: string;
+      status: string;
+    }[];
+    const byUrl = Object.fromEntries(rows.map((r) => [r.resource_url, r.status]));
+    assert.equal(byUrl["https://apix402data.com/api/census"], "active");
+    assert.equal(byUrl["https://apix402data.com/api/gone"], "delisted");
+  });
+
+  test("402 以外で採った申告は accepts_by_source に印を残し、402 なら印を消す", async () => {
+    const { getDb } = await import("@/lib/db/client");
+    const { sql } = await import("drizzle-orm");
+    const { syncSellerWellKnown } = await import("@/lib/observatory/seller-well-known");
+    const db = getDb()!;
+    await db.execute(sql`TRUNCATE x402_endpoints, x402_catalog_snapshots, x402_delisting_events`);
+    const manifest = JSON.stringify({
+      resources: [{ resource: "https://apix402data.com/api/census", method: "GET", accepts: accepts("1000") }],
+    });
+    await syncSellerWellKnown({
+      today: "2026-12-20",
+      hosts: ["apix402data.com"],
+      fetchImpl: async (url) => {
+        if (url.endsWith("/.well-known/x402")) return new Response(manifest, { status: 200 });
+        return new Response("free", { status: 200 });
+      },
+    });
+    const declared = (await db.execute(
+      sql`SELECT price_amount, accepts_by_source FROM x402_endpoints WHERE resource_url = 'https://apix402data.com/api/census'`,
+    )) as unknown;
+    const declaredRow = ((Array.isArray(declared) ? declared : ((declared as { rows?: unknown[] }).rows ?? [])) as {
+      price_amount: string;
+      accepts_by_source: Record<string, unknown>;
+    }[])[0];
+    assert.equal(declaredRow?.price_amount, "1000");
+    assert.deepEqual(declaredRow?.accepts_by_source?.seller_well_known_declared, ["manifest"]);
+
+    await syncSellerWellKnown({
+      today: "2026-12-21",
+      hosts: ["apix402data.com"],
+      fetchImpl: async (url) => {
+        if (url.endsWith("/.well-known/x402")) return new Response(manifest, { status: 200 });
+        return live402(url, "2500");
+      },
+    });
+    const live = (await db.execute(
+      sql`SELECT price_amount, accepts_by_source FROM x402_endpoints WHERE resource_url = 'https://apix402data.com/api/census'`,
+    )) as unknown;
+    const liveRow = ((Array.isArray(live) ? live : ((live as { rows?: unknown[] }).rows ?? [])) as {
+      price_amount: string;
+      accepts_by_source: Record<string, unknown>;
+    }[])[0];
+    assert.equal(liveRow?.price_amount, "2500");
+    assert.equal(liveRow?.accepts_by_source?.seller_well_known_declared, undefined);
+  });
+}

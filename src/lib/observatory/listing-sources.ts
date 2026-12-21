@@ -45,7 +45,19 @@ export const CELO_DISCOVERY_SOURCE = "celo_discovery";
 export const CELO_DISCOVERY_URL = "https://api.x402.celo.org/discovery/resources";
 export const SELLER_WELL_KNOWN_SOURCE = "seller_well_known";
 /** /.well-known/x402 を読む売り手のホスト。売り手の申し出か、こちらで見つけたものを手で足す。 */
-export const SELLER_WELL_KNOWN_HOSTS: readonly string[] = ["agents.aigora.org"];
+export const SELLER_WELL_KNOWN_HOSTS: readonly string[] = ["agents.aigora.org", "apix402data.com"];
+
+/** 売り手ホストの /.well-known/x402。公開文はここから並べ、件数は書かない。 */
+export function sellerWellKnownPublicUrl(host: string): string {
+  return `https://${host}/.well-known/x402`;
+}
+
+/** FAQ と listing_sources が同じホスト一覧を出す。件数は書かない。 */
+export function sellerWellKnownPublicUrlsText(): string {
+  const urls = SELLER_WELL_KNOWN_HOSTS.map(sellerWellKnownPublicUrl);
+  if (urls.length <= 1) return urls[0] ?? "";
+  return `${urls.slice(0, -1).join(", ")} and ${urls[urls.length - 1]}`;
+}
 
 /** 402 Index の公開 API（2026-12-16）。x402_endpoints.source に入る値とベース URL。 */
 export const INDEX402_DISCOVERY_SOURCE = "402index";
@@ -135,7 +147,7 @@ export const LISTING_SOURCES: readonly ListingSource[] = [
   {
     source: SELLER_WELL_KNOWN_SOURCE,
     name: "Sellers' own /.well-known/x402",
-    url: "https://agents.aigora.org/.well-known/x402",
+    url: sellerWellKnownPublicUrlsText(),
     protocol: "x402",
     // 新しい cron は足さない。既存の aux（01:30 UTC）の中で Celo の後に取る（2026-12-10）。
     sync_times_utc: ["01:30"],

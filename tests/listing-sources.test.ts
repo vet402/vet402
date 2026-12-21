@@ -18,6 +18,8 @@ import {
   CIRCLE_DISCOVERY_URL,
   INDEX402_DISCOVERY_SOURCE,
   USEBUY_CATALOG_SOURCE,
+  SELLER_WELL_KNOWN_HOSTS,
+  sellerWellKnownPublicUrlsText,
   LISTING_SOURCES,
   LISTING_SYNC_CRON_PATHS,
   NOT_LISTED_DOC_URL,
@@ -93,6 +95,12 @@ test("出どころの URL と source は取り込みのコードの定数と一�
   assert.equal(circle.url, CIRCLE_DISCOVERY_URL);
   assert.equal(circle.url, "https://api.circle.com/v2/x402/discovery/resources");
   assert.deepEqual(circle.sync_times_utc, ["01:30"]);
+  const wellKnown = LISTING_SOURCES.find((s) => s.source === "seller_well_known");
+  assert.ok(wellKnown);
+  assert.equal(wellKnown.url, sellerWellKnownPublicUrlsText());
+  for (const host of ["agents.aigora.org", "apix402data.com"]) {
+    assert.ok(wellKnown.url.includes(`https://${host}/.well-known/x402`), `${host} の well-known URL が listing_sources に無い`);
+  }
   const circleSrc = readFileSync(join(ROOT, "src/lib/observatory/circle-discovery.ts"), "utf8");
   assert.match(circleSrc, /syncCatalog\(/);
   assert.equal(circleSrc.includes("keepLearnedPayTo"), false);
@@ -163,6 +171,10 @@ test("FAQ の節は出どころ・時刻・条件・POST の扱いを書く（�
   assert.match(a, /does not read the PayAI discovery list as listings/);
   assert.ok(!/not in that catalog/.test(a), "他の facilitator のルートが CDP に無いとは書かない");
   assert.ok(!/appears on vet402 after the next sync/.test(a), "途中で止まる回を無視した言い方");
+  for (const host of ["agents.aigora.org", "apix402data.com"]) {
+    assert.ok(SELLER_WELL_KNOWN_HOSTS.includes(host), `${host} が well-known のホスト一覧に無い`);
+    assert.ok(a.includes(`https://${host}/.well-known/x402`), `${host} の well-known URL が FAQ に無い`);
+  }
   assert.ok(a.includes("sends {} as the body"));
   assert.match(a, /unpaid POST gets 400 or 422 with neither a WWW-Authenticate nor a PAYMENT-REQUIRED header, L0 records it as unverified/);
   assert.match(a, /On a GET route, a 400 or 422 is an L0 fail/);

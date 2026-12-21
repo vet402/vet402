@@ -57,6 +57,8 @@ export type ParsedCatalogItem = {
   /** Bazaar curated flag; null when the item is not Bazaar-shaped (Circle, MPP). */
   bazaarCurated: boolean | null;
   rawAccepts: unknown | null;
+  /** true when accepts came from the seller manifest because the unpaid probe was not 402. */
+  acceptsDeclared?: boolean;
 };
 
 /**
@@ -229,6 +231,8 @@ export type CatalogFetchResult = {
   stoppedBecause?: "page_failed" | "page_shape" | "deadline";
   /** What the page that ran out of retries last answered: its HTTP status or "network_or_timeout" / "unreadable_body" (for the log only). */
   lastPageError?: string;
+  /** Keys treated as present for delist, without upserting. Used when one seller host failed. */
+  retainKeys?: readonly string[];
 };
 
 export type FetchFullCatalogOptions = {
