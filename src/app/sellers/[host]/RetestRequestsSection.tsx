@@ -34,8 +34,8 @@ export function retestOutcomeSentence(p: RetestPurchaseOutcome): string {
 
 export function retestNoPurchaseSentence(r: Pick<RetestRequestWithOutcomes, "expiresOn">, todayUtc: string): string {
   return todayUtc > r.expiresOn
-    ? `No purchase was recorded before the request closed on ${r.expiresOn}.`
-    : `Not bought yet. The request is open until ${r.expiresOn}.`;
+    ? `No public result was recorded before the request closed on ${r.expiresOn}.`
+    : `No public result yet. The request is open until ${r.expiresOn}.`;
 }
 
 export default async function RetestRequestsSection({ host }: { host: string }) {

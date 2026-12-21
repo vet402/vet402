@@ -77,8 +77,14 @@ test("outcome sentences", () => {
   assert.match(retestOutcomeSentence({ ...p, delivered: false, httpStatusPaid: 500 }), /settled on-chain.*HTTP 500/);
   assert.match(retestOutcomeSentence({ ...p, delivered: false, status: "no_eligible_accept", httpStatusPaid: null }), /^The 402 offered no payment option/);
   assert.equal(retestOutcomeSentence({ ...p, delivered: false, status: "something_new" }), "Recorded as something_new.");
-  assert.match(retestNoPurchaseSentence({ expiresOn: "2026-12-01" }, "2026-12-06"), /closed on 2026-12-01/);
-  assert.match(retestNoPurchaseSentence({ expiresOn: "2027-01-06" }, "2026-12-06"), /open until 2027-01-06/);
+  assert.equal(
+    retestNoPurchaseSentence({ expiresOn: "2026-12-01" }, "2026-12-06"),
+    "No public result was recorded before the request closed on 2026-12-01.",
+  );
+  assert.equal(
+    retestNoPurchaseSentence({ expiresOn: "2027-01-06" }, "2026-12-06"),
+    "No public result yet. The request is open until 2027-01-06.",
+  );
 });
 
 test("the seller page renders the section in both page kinds and shows no mail text or dispute body", () => {
