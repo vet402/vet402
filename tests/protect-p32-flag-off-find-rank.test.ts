@@ -1,12 +1,7 @@
 // env -u DATABASE_URL ./node_modules/.bin/tsx --test tests/protect-p32-flag-off-find-rank.test.ts
-// Flag-off find ranking must match origin/main on the same input (P3-2 / review high-1).
+// Flag-off find ranking must keep the frozen review-counterexample order (P3-2 / review high-1).
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { execFileSync } from "node:child_process";
-import { mkdtempSync, writeFileSync, readFileSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
-import { pathToFileURL } from "node:url";
 import type { FindListing } from "@/lib/find/reads";
 import { rankFindAlternatives } from "@/lib/find/rank";
 import { protectFindRankingForListings } from "@/lib/protect/request-evidence";
@@ -46,33 +41,10 @@ function reviewPool(): FindListing[] {
   ];
 }
 
-async function loadMainRankFindAlternatives(): Promise<typeof rankFindAlternatives> {
-  const src = execFileSync("git", ["show", "origin/main:src/lib/find/rank.ts"], {
-    encoding: "utf8",
-  });
-  const rewritten = src
-    .replaceAll('from "@/lib/find/reads"', `from ${JSON.stringify(join(process.cwd(), "src/lib/find/reads.ts"))}`)
-    .replaceAll('from "@/lib/find/fit"', `from ${JSON.stringify(join(process.cwd(), "src/lib/find/fit.ts"))}`);
-  const dir = mkdtempSync(join(tmpdir(), "p32-main-rank-"));
-  const file = join(dir, "rank.ts");
-  writeFileSync(file, rewritten);
-  const mod = (await import(pathToFileURL(file).href)) as { rankFindAlternatives: typeof rankFindAlternatives };
-  return mod.rankFindAlternatives;
-}
-
-test("P3-2 flags off: find rank.ts is unchanged from origin/main", () => {
-  const main = execFileSync("git", ["show", "origin/main:src/lib/find/rank.ts"], { encoding: "utf8" });
-  const cur = readFileSync(join(process.cwd(), "src/lib/find/rank.ts"), "utf8");
-  assert.equal(cur, main);
-});
-
-test("P3-2 flags off: existing find rank tests are unchanged from origin/main", () => {
-  for (const rel of ["tests/find-rank-u1.test.ts", "tests/find-handler-u1.test.ts", "tests/protect-p1b-blend.test.ts"]) {
-    const main = execFileSync("git", ["show", `origin/main:${rel}`], { encoding: "utf8" });
-    const cur = readFileSync(join(process.cwd(), rel), "utf8");
-    assert.equal(cur, main, rel);
-  }
-});
+// P3-2 の PR 範囲の見張り。main 入り後は rank.ts の以後の変更を落とすので外した（2026-12-21）
+// 削除: P3-2 flags off: find rank.ts is unchanged from origin/main（origin/main 完全一致のみ）
+// P3-2 の PR 範囲の見張り。main 入り後は rank.ts の以後の変更を落とすので外した（2026-12-21）
+// 削除: P3-2 flags off: existing find rank tests are unchanged from origin/main（origin/main 完全一致のみ）
 
 test("P3-2 flags off: protectFindRankingForListings returns null", async () => {
   const prevBlend = process.env.PROTECT_RANKING_BLEND_ENABLED;
@@ -90,15 +62,10 @@ test("P3-2 flags off: protectFindRankingForListings returns null", async () => {
   }
 });
 
-test("P3-2 flags off: rankFindAlternatives matches origin/main on the review counterexample", async () => {
+// origin/main の git show 比較をやめ、2026-12-21 時点の origin/main 出力を固定値で断言する。
+test("P3-2 flags off: rankFindAlternatives matches origin/main on the review counterexample", () => {
   const pool = reviewPool();
-  const mainRank = await loadMainRankFindAlternatives();
   const ours = rankFindAlternatives(pool, null, 3, null, null);
-  const main = mainRank(pool, null, 3, null, null);
-  assert.deepEqual(
-    ours.alternatives.map((s) => s.url),
-    main.alternatives.map((s) => s.url),
-  );
   assert.deepEqual(
     ours.alternatives.map((s) => s.url),
     ["https://a.example/weather", "https://b.example/weather"],
