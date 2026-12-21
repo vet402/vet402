@@ -840,7 +840,7 @@ export function disputeHref(endpointId: string, attemptedAt: string | null): str
 
 function DisputeLink({ endpointId, attemptedAt }: { endpointId: string; attemptedAt: string | null }) {
   return (
-    <Link href={disputeHref(endpointId, attemptedAt)} className={TAP}>
+    <Link prefetch={false} href={disputeHref(endpointId, attemptedAt)} className={TAP}>
       {attemptedAt ? "Dispute this purchase" : "Dispute this record"}
     </Link>
   );
@@ -1507,7 +1507,7 @@ export function SellerDetailView({
       <p className="doc-p">
         Use &ldquo;Dispute this purchase&rdquo; on the row: it opens{" "}
         {newest ? (
-          <Link href={disputeHref(newest.endpointId, newest.latest?.facts.attemptedAt ?? newest.otherChain?.attemptedAt ?? null)} className="underline">
+          <Link prefetch={false} href={disputeHref(newest.endpointId, newest.latest?.facts.attemptedAt ?? newest.otherChain?.attemptedAt ?? null)} className="underline">
             Dispute this record
           </Link>
         ) : (

@@ -44,15 +44,27 @@ test("only record pages are counted, and the proxy applies the limit", () => {
 // Next drops the prefetch headers before the proxy runs, so a prefetch counts like a click. A list of 40 links
 // would use up the hour by scrolling. Every link to a record page turns prefetch off instead.
 test("every Link to a record page has prefetch off", () => {
-  const files = execSync("grep -rl 'observatory/e/' src --include='*.tsx'", { encoding: "utf8" }).trim().split("\n");
-  const missing: string[] = [];
+  const files = execSync("grep -rl 'observatory/e/' src --include='*.tsx' --include='*.ts'", { encoding: "utf8" }).trim().split("\n");
+  // Helpers that build a record page URL (for example disputeHref) count as record links too.
+  const helpers = new Set<string>();
   for (const f of files) {
     const src = readFileSync(f, "utf8");
-    for (const m of src.matchAll(/<Link\b[\s\S]*?href=\{?[`"]\/observatory\/e\/[\s\S]*?>/g)) {
-      if (!/prefetch=\{false\}/.test(m[0])) missing.push(`${f}: ${m[0].slice(0, 80)}`);
+    for (const m of src.matchAll(/function (\w+)\([^)]*\)[^{]*\{[\s\S]{0,400}?\breturn `\/observatory\/e\//g)) helpers.add(m[1]);
+  }
+  const target = new RegExp(`\\/observatory\\/e\\/|\\b(${[...helpers].join("|") || "\\$none"})\\(`);
+  const missing: string[] = [];
+  let seen = 0;
+  for (const f of files.filter((x) => x.endsWith(".tsx"))) {
+    const src = readFileSync(f, "utf8");
+    for (const m of src.matchAll(/<(Link|TrackedLink)\b[\s\S]*?>/g)) {
+      const hrefAt = m[0].indexOf("href=");
+      if (hrefAt < 0 || !target.test(m[0].slice(hrefAt, hrefAt + 160))) continue;
+      seen += 1;
+      if (!/prefetch=\{false\}/.test(m[0])) missing.push(`${f}: ${m[0].slice(0, 90)}`);
     }
   }
-  assert.ok(files.length >= 9, "the search found the files with record links");
+  assert.ok(helpers.has("disputeHref"), "the helper search found disputeHref");
+  assert.ok(seen >= 15, `the search found the record links (${seen})`);
   assert.deepEqual(missing, []);
 });
 
