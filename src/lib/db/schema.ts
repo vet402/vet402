@@ -800,7 +800,8 @@ export const x402Endpoints = pgTable(
     undeclaredQuery: jsonb("undeclared_query"),
     /**
      * 送る規則（declared-input-rules.ts）をこの掲載の宣言に当てた要約 `{ query, body }`（2026-09-29・
-     * declared-input-summary.ts）。値・本文は持たない。/sellers と retest の「vet402 が送っていなかった」判定が読む。
+     * declared-input-summary.ts）。/sellers と retest の「vet402 が送っていなかった」判定が読む。
+     * 2026-12-21: 比べられるときだけ `queryParams` に見本の名前と値を足す（判定の例クエリ照合。公開の要約は query / body のまま）。
      * catalog-sync が毎日書く。NULL は「まだ読んでいない」（判定はスキーマだけで行う）。
      */
     declaredInput: jsonb("declared_input"),

@@ -250,6 +250,23 @@ function declaredInputForMove(incoming: ParsedCatalogItem["declaredInput"], prio
   return prior ?? null;
 }
 
+export { declaredInputForMove };
+
+/** queryParams キーがあるオブジェクトだけ、そのキーを外した写し。それ以外（null を含む）は同じ値。 */
+export function stripQueryParams(value: unknown): unknown {
+  if (typeof value !== "object" || value === null) return value;
+  if (!Object.prototype.hasOwnProperty.call(value, "queryParams")) return value;
+  const copy = { ...(value as Record<string, unknown>) };
+  delete copy.queryParams;
+  return copy;
+}
+
+/** queryParams が null、または土台が null・非オブジェクトなら土台をそのまま返す。 */
+export function withQueryParams(base: unknown, queryParams: Record<string, unknown> | null): unknown {
+  if (queryParams === null || base === null || typeof base !== "object") return base;
+  return { ...(base as Record<string, unknown>), queryParams };
+}
+
 type SiblingIdentity = { id: string; resourceKey: string; status: string };
 type BlobRow = SiblingIdentity & { source: string; rawAccepts: unknown; acceptsBySource: unknown };
 
@@ -571,7 +588,7 @@ export async function syncCatalog(
             priceAsset: item.priceAsset,
             description: item.description,
             declaredSchema: item.declaredSchema,
-            declaredInput: item.declaredInput ?? null,
+            declaredInput: withQueryParams(item.declaredInput ?? null, item.declaredQueryParams ?? null),
             qualityCalls30d: item.qualityCalls30d,
             qualityPayers30d: item.qualityPayers30d,
             qualityLastCalledAt: item.qualityLastCalledAt,
@@ -707,7 +724,7 @@ export async function syncCatalog(
           priceAsset: item.priceAsset,
           description: item.description,
           declaredSchema: item.declaredSchema,
-          declaredInput: declaredInputForMove(item.declaredInput, prior?.declaredInput),
+          declaredInput: withQueryParams(declaredInputForMove(item.declaredInput, stripQueryParams(prior?.declaredInput)), item.declaredQueryParams ?? null),
           qualityCalls30d: item.qualityCalls30d ?? prior?.qualityCalls30d ?? null,
           qualityPayers30d: item.qualityPayers30d ?? prior?.qualityPayers30d ?? null,
           qualityLastCalledAt: item.qualityLastCalledAt ?? prior?.qualityLastCalledAt ?? null,
@@ -1182,7 +1199,7 @@ export async function upsertCatalogCursorPage(
             priceAsset: item.priceAsset,
             description: item.description,
             declaredSchema: item.declaredSchema,
-            declaredInput: item.declaredInput ?? null,
+            declaredInput: withQueryParams(item.declaredInput ?? null, item.declaredQueryParams ?? null),
             qualityCalls30d: item.qualityCalls30d,
             qualityPayers30d: item.qualityPayers30d,
             qualityLastCalledAt: item.qualityLastCalledAt,
@@ -1296,7 +1313,7 @@ export async function upsertCatalogCursorPage(
           priceAsset: item.priceAsset,
           description: item.description,
           declaredSchema: item.declaredSchema,
-          declaredInput: declaredInputForMove(item.declaredInput, row.declaredInput),
+          declaredInput: withQueryParams(declaredInputForMove(item.declaredInput, stripQueryParams(row.declaredInput)), item.declaredQueryParams ?? null),
           qualityCalls30d: item.qualityCalls30d ?? row.qualityCalls30d ?? null,
           qualityPayers30d: item.qualityPayers30d ?? row.qualityPayers30d ?? null,
           qualityLastCalledAt: item.qualityLastCalledAt ?? row.qualityLastCalledAt ?? null,

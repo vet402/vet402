@@ -19,7 +19,7 @@
 // No scoring imports. isMainnet is the chain-identity check for Circle's
 // primary accept. CDP Bazaar items still use accepts[0].
 // ============================================================
-import { declaredInputSummary } from "./declared-input-rules";
+import { declaredInputSummary, declaredQueryParamsForStore } from "./declared-input-rules";
 import type { DeclaredInputSummary } from "./declared-input-summary";
 import { isMainnet } from "./chains";
 
@@ -51,6 +51,8 @@ export type ParsedCatalogItem = {
    * /sellers と retest が「vet402 が宣言を送っていなかった」を、送る規則と同じ情報源で判定するため。
    */
   declaredInput?: DeclaredInputSummary | null;
+  /** 2026-12-21: 送る規則が declared のときの見本。catalog-sync が declared_input.queryParams に書く。 */
+  declaredQueryParams?: Record<string, string> | null;
   qualityCalls30d: number | null;
   qualityPayers30d: number | null;
   qualityLastCalledAt: Date | null;
@@ -208,6 +210,7 @@ export function parseCatalogItem(item: unknown): ParsedCatalogItem {
     description: asString(rec.description) ?? (bazaar ? null : asString(metadata?.description)),
     declaredSchema,
     declaredInput: declaredInputSummary({ resourceUrl, document: rec }),
+    declaredQueryParams: declaredQueryParamsForStore({ resourceUrl, document: rec }),
     qualityCalls30d: asFiniteNumber(quality?.l30DaysTotalCalls),
     qualityPayers30d: asFiniteNumber(quality?.l30DaysUniquePayers),
     qualityLastCalledAt: asDate(quality?.lastCalledAt),

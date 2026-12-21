@@ -247,6 +247,18 @@ export function declaredInputSummary(input: { resourceUrl: string; document: unk
 }
 
 /**
+ * 判定が例のクエリを比べるための見本（2026-12-21）。送る規則が declared のときだけ、
+ * 足す対の名前と値を残す。公開の要約 declared_input.query / body とは別に、比べられないときは null。
+ */
+export function declaredQueryParamsForStore(input: { resourceUrl: string; document: unknown }): Record<string, string> | null {
+  const built = declaredRequestUrlFromDoc(input);
+  if (built.source !== "declared" || !built.query) return null;
+  const out: Record<string, string> = {};
+  for (const [name, value] of new URLSearchParams(built.query)) out[name] = value;
+  return Object.keys(out).length > 0 ? out : null;
+}
+
+/**
  * 支払い付き POST の本文の出どころの順（2026-11-22・オーナー承認 21:51）。
  *   ① 売り手依頼の買い直しの本文（sellerRequestUnpaid）
  *   ② 売り手の 402 が宣言した本文
