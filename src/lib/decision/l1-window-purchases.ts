@@ -137,13 +137,40 @@ export async function fetchL1WindowPurchaseRows(
      * この出品の行の読める件数は、兄弟を読まないときと同じ 200。
      */
     siblingsDeliveredOnlyFor?: string;
+    /**
+     * 2026-12-21: 宣言した例のクエリの売り手測り直し。この id の行は配達に限らず読む
+     * （失敗も元の出品へ届ける）。同じ resource_id の兄弟は今までどおり配達だけ。
+     */
+    siblingsIncludeFailuresIds?: readonly string[];
   } = {},
 ): Promise<Record<string, unknown>[]> {
   const ids = typeof endpointIds === "string" ? [endpointIds] : [...new Set(endpointIds)];
   const own = opts.siblingsDeliveredOnlyFor;
   if (ids.length > 1 && own) {
-    const siblings = ids.filter((id) => id !== own);
+    const includeFailures = new Set((opts.siblingsIncludeFailuresIds ?? []).filter((id) => id !== own));
+    const siblings = ids.filter((id) => id !== own && !includeFailures.has(id));
+    const failureSiblings = ids.filter((id) => includeFailures.has(id));
     const cols = purchaseColumnsFor(endpointIds);
+    const siblingSelect =
+      siblings.length === 0
+        ? sql``
+        : sql`
+        UNION ALL
+        (SELECT ${cols}, p.attempted_at AS ord_at, p.id AS ord_id
+         FROM x402_l1_purchases p WHERE ${endpointIdInSql(sql`p.endpoint_id`, siblings)} AND ${sql.raw(deliveredPredicate("p"))}
+           AND p.attempted_at > now() - ${WINDOW_INTERVAL}
+           AND ${sql.raw(publicPurchaseVisible("p"))}
+         ORDER BY p.attempted_at DESC, p.id DESC LIMIT ${L1_WINDOW_PURCHASE_LIMIT})`;
+    const failureSelect =
+      failureSiblings.length === 0
+        ? sql``
+        : sql`
+        UNION ALL
+        (SELECT ${cols}, p.attempted_at AS ord_at, p.id AS ord_id
+         FROM x402_l1_purchases p WHERE ${endpointIdInSql(sql`p.endpoint_id`, failureSiblings)}
+           AND p.attempted_at > now() - ${WINDOW_INTERVAL}
+           AND ${sql.raw(publicPurchaseVisible("p"))}
+         ORDER BY p.attempted_at DESC, p.id DESC LIMIT ${L1_WINDOW_PURCHASE_LIMIT})`;
     const rows = rowsFrom(
       await db.execute(sql`
       SELECT * FROM (
@@ -151,12 +178,8 @@ export async function fetchL1WindowPurchaseRows(
          FROM x402_l1_purchases p WHERE p.endpoint_id = ${own}::uuid AND p.attempted_at > now() - ${WINDOW_INTERVAL}
            AND ${sql.raw(publicPurchaseVisible("p"))}
          ORDER BY p.attempted_at DESC, p.id DESC LIMIT ${L1_WINDOW_PURCHASE_LIMIT})
-        UNION ALL
-        (SELECT ${cols}, p.attempted_at AS ord_at, p.id AS ord_id
-         FROM x402_l1_purchases p WHERE ${endpointIdInSql(sql`p.endpoint_id`, siblings)} AND ${sql.raw(deliveredPredicate("p"))}
-           AND p.attempted_at > now() - ${WINDOW_INTERVAL}
-           AND ${sql.raw(publicPurchaseVisible("p"))}
-         ORDER BY p.attempted_at DESC, p.id DESC LIMIT ${L1_WINDOW_PURCHASE_LIMIT})
+        ${siblingSelect}
+        ${failureSelect}
       ) u
       ORDER BY u.ord_at DESC, u.ord_id DESC
     `),

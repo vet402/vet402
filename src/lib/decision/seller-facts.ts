@@ -48,6 +48,11 @@ import { logServerErrorSafe } from "@/lib/util/log-safe";
 import { paytoChangeSignalsOf, type PaytoChangeSignals } from "./payto-change";
 import type { Dialect, Evidence, L2Status, OfferStability, SellerFacts, VerifiedPayTo, VerifiedTerms } from "./types";
 import { endpointIdInSql, fetchL1WindowPurchaseRows, fetchLastDeliveredPurchaseRow, purchaseInputFromL1WindowRow } from "./l1-window-purchases";
+import {
+  retestExampleQueryEnabled,
+  retestExampleQueryMatches,
+  SELLER_RETEST_REQUEST_SOURCE,
+} from "./retest-example-query";
 import type { L1Timeline } from "./rules";
 import { parseL2Detail, type PurchaseInput, type SellerRowView } from "./purchase-input";
 export { parseL2Detail, type PurchaseInput, type SellerRowView };
@@ -881,7 +886,9 @@ export function siblingDeliveriesOnly(
   endpoint: { method: string | null; declaredSchema: unknown; declaredInput?: unknown },
   now: number = Date.now(),
 ): PurchaseInput[] {
-  return purchases.filter((p) => p.siblingListing !== true || rowViewOf(p, endpoint, now).delivered);
+  return purchases.filter(
+    (p) => p.siblingListing !== true || p.exampleQuerySibling === true || rowViewOf(p, endpoint, now).delivered,
+  );
 }
 
 /**
@@ -940,6 +947,9 @@ export async function loadSellerFacts(endpointUuid: string, opts: LoadSellerFact
     declared_input: unknown | null;
     listing_status: string | null;
     purchase_endpoint_ids: string[] | null;
+    retest_example_candidates: unknown;
+    resource_key: string | null;
+    source: string | null;
   }>(
     await db.execute(sql`
       SELECT id::text AS id, resource_id, endpoint_hash, coalesce(canonical_url, resource_url) AS canonical_url,
@@ -957,18 +967,83 @@ export async function loadSellerFacts(endpointUuid: string, opts: LoadSellerFact
                         s.id
                LIMIT ${PURCHASE_SIBLING_LIMIT}
              )` : sql`NULL::text[]`} AS purchase_endpoint_ids
+             ${
+               opts.includeSiblingPurchases === true && retestExampleQueryEnabled()
+                 ? sql`, (
+               SELECT coalesce(json_agg(json_build_object(
+                 'id', s.id::text,
+                 'source', s.source,
+                 'canonical_url', coalesce(s.canonical_url, s.resource_url),
+                 'method', coalesce(s.method, 'GET'),
+                 'network', s.network,
+                 'pay_to', s.pay_to
+               )), '[]'::json)
+               FROM x402_endpoints s
+               WHERE s.source = ${SELLER_RETEST_REQUEST_SOURCE}
+                 AND s.id <> x402_endpoints.id
+                 AND s.resource_key = x402_endpoints.resource_key
+                 AND coalesce(s.method, 'GET') = coalesce(x402_endpoints.method, 'GET')
+                 AND s.network = x402_endpoints.network
+                 AND (CASE WHEN s.pay_to ~* '^0x' THEN lower(s.pay_to) ELSE s.pay_to END)
+                   = (CASE WHEN x402_endpoints.pay_to ~* '^0x' THEN lower(x402_endpoints.pay_to) ELSE x402_endpoints.pay_to END)
+             ) AS retest_example_candidates`
+                 : sql``
+             }
       FROM x402_endpoints WHERE id = ${endpointUuid}::uuid LIMIT 1
     `),
   );
   const ep = eps[0];
   if (!ep) return null;
+  const exampleQuerySiblingIds: string[] = [];
+  if (opts.includeSiblingPurchases === true && retestExampleQueryEnabled()) {
+    const raw = ep.retest_example_candidates;
+    const candidates = Array.isArray(raw) ? raw : typeof raw === "string" ? (JSON.parse(raw) as unknown[]) : [];
+    for (const c of candidates) {
+      if (!c || typeof c !== "object") continue;
+      const row = c as Record<string, unknown>;
+      if (typeof row.id !== "string") continue;
+      if (
+        retestExampleQueryMatches(
+          {
+            canonicalUrl: ep.canonical_url,
+            method: ep.method,
+            network: ep.network,
+            payTo: ep.pay_to,
+            declaredInput: ep.declared_input,
+          },
+          {
+            source: String(row.source ?? ""),
+            canonicalUrl: String(row.canonical_url ?? ""),
+            method: row.method === null || row.method === undefined ? null : String(row.method),
+            network: row.network === null || row.network === undefined ? null : String(row.network),
+            payTo: row.pay_to === null || row.pay_to === undefined ? null : String(row.pay_to),
+          },
+        )
+      ) {
+        exampleQuerySiblingIds.push(row.id);
+      }
+    }
+  }
   // 自分は必ず入れる（resource_id 等が無い出品は配列が空）。
-  const purchaseEndpointIds = [...new Set([ep.id, ...(Array.isArray(ep.purchase_endpoint_ids) ? ep.purchase_endpoint_ids : [])])];
-  // 2026-12-16: 兄弟の行は配達だけを読む（「良い方の材料」だけ・失敗は主行の行だけから数える）。
-  const purchaseEp = (alias: string) =>
-    purchaseEndpointIds.length > 1
-      ? sql`(${sql.raw(alias)}.endpoint_id = ${ep.id}::uuid OR (${endpointIdInSql(sql.raw(`${alias}.endpoint_id`), purchaseEndpointIds)} AND ${sql.raw(deliveredPredicate(alias))}))`
-      : endpointIdInSql(sql.raw(`${alias}.endpoint_id`), purchaseEndpointIds);
+  const purchaseEndpointIds = [
+    ...new Set([ep.id, ...(Array.isArray(ep.purchase_endpoint_ids) ? ep.purchase_endpoint_ids : []), ...exampleQuerySiblingIds]),
+  ];
+  const exampleQuerySiblingSet = new Set(exampleQuerySiblingIds);
+  const resourceIdSiblingIds = purchaseEndpointIds.filter((id) => id !== ep.id && !exampleQuerySiblingSet.has(id));
+  // 2026-12-16: 同じ resource_id の兄弟は配達だけ。2026-12-21: 例のクエリの依頼行は失敗も読む。
+  const purchaseEp = (alias: string) => {
+    if (purchaseEndpointIds.length <= 1) return endpointIdInSql(sql.raw(`${alias}.endpoint_id`), purchaseEndpointIds);
+    const parts = [sql`${sql.raw(alias)}.endpoint_id = ${ep.id}::uuid`];
+    if (resourceIdSiblingIds.length > 0) {
+      parts.push(
+        sql`(${endpointIdInSql(sql.raw(`${alias}.endpoint_id`), resourceIdSiblingIds)} AND ${sql.raw(deliveredPredicate(alias))})`,
+      );
+    }
+    if (exampleQuerySiblingIds.length > 0) {
+      parts.push(endpointIdInSql(sql.raw(`${alias}.endpoint_id`), exampleQuerySiblingIds));
+    }
+    return sql`(${sql.join(parts, sql` OR `)})`;
+  };
 
   const probeRowsP = db.execute(sql`
     SELECT probed_at::text AS probed_at, verdict, dialect, fail_reason, price_consistent, metadata_consistent,
@@ -980,7 +1055,10 @@ export async function loadSellerFacts(endpointUuid: string, opts: LoadSellerFact
     FROM x402_l0_probes WHERE endpoint_id = ${endpointUuid}::uuid AND probed_at > now() - interval '30 days'
     ORDER BY probed_at DESC LIMIT 200
   `);
-  const purchaseRowsP = fetchL1WindowPurchaseRows(db, purchaseEndpointIds, { siblingsDeliveredOnlyFor: ep.id });
+  const purchaseRowsP = fetchL1WindowPurchaseRows(db, purchaseEndpointIds, {
+    siblingsDeliveredOnlyFor: ep.id,
+    siblingsIncludeFailuresIds: exampleQuerySiblingIds,
+  });
   const sidesP = readRecordSidesForEndpoints(db, purchaseEndpointIds).catch((error) => {
     logServerErrorSafe("decision.seller_view", error);
     return null;
@@ -1091,9 +1169,16 @@ export async function loadSellerFacts(endpointUuid: string, opts: LoadSellerFact
     l0HasProbeBeforeWindow = hasBefore;
   }
 
-  // 2026-12-16: 兄弟の行は配達だけ（SQL でも絞っている。分類（sides）で配達でないと読めた行もここで外す）。
+  // 2026-12-16: 同じ resource_id の兄弟は配達だけ（SQL でも絞っている。分類で配達でないと読めた行もここで外す）。
+  // 2026-12-21: 例のクエリの依頼行は失敗も残す。
   const purchases = siblingDeliveriesOnly(
-    purchaseRows.map<PurchaseInput>((r) => purchaseInputFromL1WindowRow(r, sides, ep.id)),
+    purchaseRows.map<PurchaseInput>((r) => {
+      const input = purchaseInputFromL1WindowRow(r, sides, ep.id);
+      if (typeof r.endpoint_id === "string" && exampleQuerySiblingSet.has(r.endpoint_id)) {
+        return { ...input, exampleQuerySibling: true };
+      }
+      return input;
+    }),
     { method: ep.raw_method, declaredSchema: ep.declared_schema ?? null, declaredInput: ep.declared_input ?? null },
   );
 

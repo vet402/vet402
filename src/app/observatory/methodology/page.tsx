@@ -841,6 +841,17 @@ export default async function ObservatoryMethodologyPage() {
         </p>
         <MethodologyL1IdentityParagraph at={at} />
         <p className="doc-p">
+          A seller retest whose URL adds a query is a different resource from the catalog listing, because
+          resource_id keeps the query. The listing decision reads a purchase on another row when that row
+          shares the same resource_id, payTo and network. Flag <code>DECISION_RETEST_EXAMPLE_QUERY</code> is
+          off by default. While that flag is off, a retest purchase on a URL with an added query does not
+          change the listing decision. While that flag is on, vet402 counts that retest purchase on the
+          listing only when the extra query matches the stored declared example in name and value, method,
+          network and payTo match, and the purchase is publicly visible. A seller-side failure on that
+          example query then counts on the listing as well. Evidence for that purchase points at the retest
+          row purchases page, whose resource URL includes the example query.
+        </p>
+        <p className="doc-p">
           <strong>The priority list, and why it exists.</strong> The{" "}
           {PRIORITY_SELLER_HOSTS.length} hosts named below are not on the{" "}
           {SWEEP_WINDOW_DAYS}-day window. They may be re-purchased once every{" "}

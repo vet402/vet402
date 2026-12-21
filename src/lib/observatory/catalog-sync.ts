@@ -44,6 +44,11 @@ import { logServerErrorSafe } from "@/lib/util/log-safe";
 import { writeResourceAliases } from "@/lib/resolve/aliases";
 import { writeBazaarQualityMeta } from "./catalog-bazaar-quality";
 import { writeEndpointTemporaryHostMeta } from "./catalog-endpoint-temporary-host";
+import { declaredInputWithStoredQueryParams } from "@/lib/decision/retest-example-query";
+
+function storedDeclaredInput(item: ParsedCatalogItem): unknown {
+  return declaredInputWithStoredQueryParams(item.declaredInput ?? null, item.declaredQueryParams ?? null);
+}
 
 export type SyncSummary = {
   snapshotDate: string;
@@ -246,7 +251,9 @@ async function loadSiblingListing(db: Db, sibling: string): Promise<SiblingListi
 
 /** この目録が宣言を持たないとき、移動先の declared_input は古い値のままにする。 */
 function declaredInputForMove(incoming: ParsedCatalogItem["declaredInput"], prior: unknown): unknown {
-  if (incoming && (incoming.query !== "empty" || incoming.body !== "empty")) return incoming;
+  const query = incoming && typeof incoming === "object" ? (incoming as { query?: unknown }).query : undefined;
+  const body = incoming && typeof incoming === "object" ? (incoming as { body?: unknown }).body : undefined;
+  if (incoming && (query !== "empty" || body !== "empty")) return incoming;
   return prior ?? null;
 }
 
@@ -570,7 +577,7 @@ export async function syncCatalog(
             priceAsset: item.priceAsset,
             description: item.description,
             declaredSchema: item.declaredSchema,
-            declaredInput: item.declaredInput ?? null,
+            declaredInput: storedDeclaredInput(item),
             qualityCalls30d: item.qualityCalls30d,
             qualityPayers30d: item.qualityPayers30d,
             qualityLastCalledAt: item.qualityLastCalledAt,
@@ -706,7 +713,7 @@ export async function syncCatalog(
           priceAsset: item.priceAsset,
           description: item.description,
           declaredSchema: item.declaredSchema,
-          declaredInput: declaredInputForMove(item.declaredInput, prior?.declaredInput),
+          declaredInput: declaredInputForMove(storedDeclaredInput(item) as ParsedCatalogItem["declaredInput"], prior?.declaredInput),
           qualityCalls30d: item.qualityCalls30d ?? prior?.qualityCalls30d ?? null,
           qualityPayers30d: item.qualityPayers30d ?? prior?.qualityPayers30d ?? null,
           qualityLastCalledAt: item.qualityLastCalledAt ?? prior?.qualityLastCalledAt ?? null,
@@ -1181,7 +1188,7 @@ export async function upsertCatalogCursorPage(
             priceAsset: item.priceAsset,
             description: item.description,
             declaredSchema: item.declaredSchema,
-            declaredInput: item.declaredInput ?? null,
+            declaredInput: storedDeclaredInput(item),
             qualityCalls30d: item.qualityCalls30d,
             qualityPayers30d: item.qualityPayers30d,
             qualityLastCalledAt: item.qualityLastCalledAt,
@@ -1295,7 +1302,7 @@ export async function upsertCatalogCursorPage(
           priceAsset: item.priceAsset,
           description: item.description,
           declaredSchema: item.declaredSchema,
-          declaredInput: declaredInputForMove(item.declaredInput, row.declaredInput),
+          declaredInput: declaredInputForMove(storedDeclaredInput(item) as ParsedCatalogItem["declaredInput"], row.declaredInput),
           qualityCalls30d: item.qualityCalls30d ?? row.qualityCalls30d ?? null,
           qualityPayers30d: item.qualityPayers30d ?? row.qualityPayers30d ?? null,
           qualityLastCalledAt: item.qualityLastCalledAt ?? row.qualityLastCalledAt ?? null,
