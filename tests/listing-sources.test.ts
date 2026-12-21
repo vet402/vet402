@@ -97,10 +97,8 @@ test("出どころの URL と source は取り込みのコードの定数と一�
   assert.deepEqual(circle.sync_times_utc, ["01:30"]);
   const wellKnown = LISTING_SOURCES.find((s) => s.source === "seller_well_known");
   assert.ok(wellKnown);
-  assert.equal(wellKnown.url, sellerWellKnownPublicUrlsText());
-  for (const host of ["agents.aigora.org", "apix402data.com"]) {
-    assert.ok(wellKnown.url.includes(`https://${host}/.well-known/x402`), `${host} の well-known URL が listing_sources に無い`);
-  }
+  assert.equal(wellKnown.url, "https://agents.aigora.org/.well-known/x402");
+  assert.ok(sellerWellKnownPublicUrlsText().includes("https://apix402data.com/.well-known/x402"), "FAQ 用の文言は全ホストを並べる");
   const circleSrc = readFileSync(join(ROOT, "src/lib/observatory/circle-discovery.ts"), "utf8");
   assert.match(circleSrc, /syncCatalog\(/);
   assert.equal(circleSrc.includes("keepLearnedPayTo"), false);

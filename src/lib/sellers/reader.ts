@@ -214,16 +214,8 @@ function withExampleInput(inner: ReturnType<typeof sql>) {
  */
 export const SELLER_REQUEST_LISTING_SOURCE = "seller_retest_request";
 
-/** Base の出品（active・代表 network が Base）。同じ resource_key が複数 source にあるときは 1 件にする。 */
-const BASE_LISTING = sql`e.status = 'active' AND e.network IN (${BASE_A}, ${BASE_B})
-  AND e.id = (
-    SELECT e2.id FROM x402_endpoints e2
-    WHERE e2.resource_key = e.resource_key
-      AND e2.status = 'active'
-      AND e2.network IN (${BASE_A}, ${BASE_B})
-    ORDER BY CASE WHEN e2.source = 'cdp_bazaar' THEN 0 WHEN e2.source = 'seller_well_known' THEN 1 ELSE 2 END, e2.id
-    LIMIT 1
-  )`;
+/** Base の出品（active・代表 network が Base）。 */
+const BASE_LISTING = sql`e.status = 'active' AND e.network IN (${BASE_A}, ${BASE_B})`;
 /** その出品の Base の行と、network の無い行（支払い前に止まった行）。他のチェーンで買った行は入れない。 */
 const BASE_ROW = sql`coalesce(pu.network, '') IN (${BASE_A}, ${BASE_B}, '')`;
 

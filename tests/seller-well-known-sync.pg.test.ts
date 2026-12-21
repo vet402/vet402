@@ -171,49 +171,54 @@ if (!TEST_DB) {
     assert.equal(byUrl["https://apix402data.com/api/gone"], "delisted");
   });
 
-  test("402 以外で採った申告は accepts_by_source に印を残し、402 なら印を消す", async () => {
+  test("200 の項目は新規に入れず、既存行は閉じない", async () => {
     const { getDb } = await import("@/lib/db/client");
     const { sql } = await import("drizzle-orm");
     const { syncSellerWellKnown } = await import("@/lib/observatory/seller-well-known");
     const db = getDb()!;
     await db.execute(sql`TRUNCATE x402_endpoints, x402_catalog_snapshots, x402_delisting_events`);
-    const manifest = JSON.stringify({
-      resources: [{ resource: "https://apix402data.com/api/census", method: "GET", accepts: accepts("1000") }],
-    });
+
+    const censusUrl = "https://apix402data.com/api/census";
+    const gateUrl = "https://apix402data.com/api/gate402";
+    const manifest = (urls: string[]) =>
+      JSON.stringify({
+        resources: urls.map((resource) => ({ resource, method: "GET", accepts: accepts("1000") })),
+      });
+
     await syncSellerWellKnown({
       today: "2026-12-20",
       hosts: ["apix402data.com"],
       fetchImpl: async (url) => {
-        if (url.endsWith("/.well-known/x402")) return new Response(manifest, { status: 200 });
-        return new Response("free", { status: 200 });
+        if (url.endsWith("/.well-known/x402")) return new Response(manifest([censusUrl, gateUrl]), { status: 200 });
+        return live402(url, "1000");
       },
     });
-    const declared = (await db.execute(
-      sql`SELECT price_amount, accepts_by_source FROM x402_endpoints WHERE resource_url = 'https://apix402data.com/api/census'`,
+    const beforeCount = (await db.execute(
+      sql`SELECT count(*)::int AS n FROM x402_endpoints WHERE source = 'seller_well_known' AND status = 'active'`,
     )) as unknown;
-    const declaredRow = ((Array.isArray(declared) ? declared : ((declared as { rows?: unknown[] }).rows ?? [])) as {
-      price_amount: string;
-      accepts_by_source: Record<string, unknown>;
-    }[])[0];
-    assert.equal(declaredRow?.price_amount, "1000");
-    assert.deepEqual(declaredRow?.accepts_by_source?.seller_well_known_declared, ["manifest"]);
+    const nBefore = ((Array.isArray(beforeCount) ? beforeCount : ((beforeCount as { rows?: unknown[] }).rows ?? [])) as { n: number }[])[0]?.n;
+    assert.equal(nBefore, 2);
 
     await syncSellerWellKnown({
       today: "2026-12-21",
       hosts: ["apix402data.com"],
       fetchImpl: async (url) => {
-        if (url.endsWith("/.well-known/x402")) return new Response(manifest, { status: 200 });
-        return live402(url, "2500");
+        if (url.endsWith("/.well-known/x402")) return new Response(manifest([censusUrl, gateUrl, "https://apix402data.com/api/new402"]), { status: 200 });
+        if (url === gateUrl || url === "https://apix402data.com/api/new402") return new Response("free", { status: 200 });
+        return live402(url, "1000");
       },
     });
-    const live = (await db.execute(
-      sql`SELECT price_amount, accepts_by_source FROM x402_endpoints WHERE resource_url = 'https://apix402data.com/api/census'`,
+    const rows = (await db.execute(
+      sql`SELECT resource_url, status FROM x402_endpoints WHERE source = 'seller_well_known' ORDER BY resource_url`,
     )) as unknown;
-    const liveRow = ((Array.isArray(live) ? live : ((live as { rows?: unknown[] }).rows ?? [])) as {
-      price_amount: string;
-      accepts_by_source: Record<string, unknown>;
-    }[])[0];
-    assert.equal(liveRow?.price_amount, "2500");
-    assert.equal(liveRow?.accepts_by_source?.seller_well_known_declared, undefined);
+    const byUrl = Object.fromEntries(
+      ((Array.isArray(rows) ? rows : ((rows as { rows?: unknown[] }).rows ?? [])) as { resource_url: string; status: string }[]).map((r) => [
+        r.resource_url,
+        r.status,
+      ]),
+    );
+    assert.equal(byUrl[censusUrl], "active");
+    assert.equal(byUrl[gateUrl], "active", "200 でも既存行は閉じない");
+    assert.equal(byUrl["https://apix402data.com/api/new402"], undefined, "200 の新規は入れない");
   });
 }

@@ -147,7 +147,7 @@ export const LISTING_SOURCES: readonly ListingSource[] = [
   {
     source: SELLER_WELL_KNOWN_SOURCE,
     name: "Sellers' own /.well-known/x402",
-    url: sellerWellKnownPublicUrlsText(),
+    url: "https://agents.aigora.org/.well-known/x402",
     protocol: "x402",
     // 新しい cron は足さない。既存の aux（01:30 UTC）の中で Celo の後に取る（2026-12-10）。
     sync_times_utc: ["01:30"],

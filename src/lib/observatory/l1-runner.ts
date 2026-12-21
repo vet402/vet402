@@ -2534,17 +2534,6 @@ export function l1TargetsSqlBuilders(ctx: L1TargetsSqlContext) {
       AND lower(e.resource_url) LIKE 'https://%'
       -- L0 の目録の同期で 36 時間見えていない cdp_bazaar の行は候補にしない（2026-10-30 設計 v5 の 5）。circle・mpp は今のまま。
       AND (e.source <> ${CATALOG_SOURCE} OR e.last_seen_at > now() - make_interval(hours => ${CDP_BAZAAR_L1_FRESH_HOURS}))
-      -- 同じ URL が cdp_bazaar など別 source にもあるとき、seller_well_known 側は買わない。
-      AND NOT (
-        e.source = 'seller_well_known'
-        AND EXISTS (
-          SELECT 1 FROM x402_endpoints o
-          WHERE o.resource_key = e.resource_key
-            AND o.id <> e.id
-            AND o.status = 'active'
-            AND o.source <> 'seller_well_known'
-        )
-      )
       -- 売り手ごとの日次上限（budget.ts SELLER_DAILY_CAP_USD）に当日もう届いた受取先・ホストは候補にしない。
       -- 締めるのは reserveSpend の同じ 1 文（ここは 402 を取りに行く無駄を省くだけ・バッチ開始時点の値）。
       ${sellerCapExclusionSql(sellerCapAddUnits)}

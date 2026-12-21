@@ -154,15 +154,6 @@ type StoredAccepts = { rawAccepts: unknown[] | null; acceptsBySource: Record<str
  * accepts_by_source が NULL の既存行で相手がまだ載せているときは、今回の取得に無い要素を
  * 相手の slice として 1 回だけ残す。
  */
-const DECLARED_ACCEPTS_SLICE = "seller_well_known_declared";
-
-function withDeclaredAcceptsMark(bySource: Record<string, unknown[]>, declared: boolean): Record<string, unknown[]> {
-  const next = { ...bySource };
-  if (declared) next[DECLARED_ACCEPTS_SLICE] = ["manifest"];
-  else delete next[DECLARED_ACCEPTS_SLICE];
-  return next;
-}
-
 function composeAccepts(input: {
   existingBySource: unknown;
   existingRaw: unknown;
@@ -585,7 +576,7 @@ export async function syncCatalog(
             qualityPayers30d: item.qualityPayers30d,
             qualityLastCalledAt: item.qualityLastCalledAt,
             rawAccepts: stored.rawAccepts,
-            acceptsBySource: withDeclaredAcceptsMark(stored.acceptsBySource, item.acceptsDeclared === true),
+            acceptsBySource: stored.acceptsBySource,
             ...idsOf(item),
           };
         }),

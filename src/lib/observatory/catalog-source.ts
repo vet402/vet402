@@ -57,8 +57,6 @@ export type ParsedCatalogItem = {
   /** Bazaar curated flag; null when the item is not Bazaar-shaped (Circle, MPP). */
   bazaarCurated: boolean | null;
   rawAccepts: unknown | null;
-  /** true when accepts came from the seller manifest because the unpaid probe was not 402. */
-  acceptsDeclared?: boolean;
 };
 
 /**

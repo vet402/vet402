@@ -82,7 +82,7 @@ test("https でない URL と許可ホスト以外は捨て、ホスト名の部
   });
   assert.deepEqual(
     entries.map((e) => e.url),
-    ["https://APIX402DATA.COM/api/census"],
+    ["https://apix402data.com/api/census"],
   );
 });
 
@@ -142,11 +142,12 @@ test("Aigora と apix402data が既定のホストに入っている", () => {
   assert.ok(SELLER_WELL_KNOWN_HOSTS.includes("apix402data.com"));
 });
 
-test("apix402data の fixture は accepts 付き resources を読む", () => {
+test("apix402data の fixture は accepts 付き resources の URL を読む（価格は 402 だけ）", () => {
   const entries = wellKnownResourceEntries("apix402data.com", apixFx);
   assert.equal(entries.length, apixFx.resources.length);
-  assert.ok(entries.every((e) => e.inline && Array.isArray(e.inline.accepts) && e.inline.accepts.length > 0));
-  const item = parseCatalogItem({ ...entries[0]!.inline!, resource: entries[0]!.url });
+  const row = apixFx.resources[0] as { resource: string; method: string; accepts: unknown[] };
+  assert.equal(entries[0]?.url, new URL(row.resource).toString());
+  const item = parseCatalogItem({ ...row, resource: entries[0]!.url });
   assert.equal(item.method, "GET");
   assert.match(item.payTo ?? "", /^0x[0-9a-f]{40}$/);
   assert.ok(item.network?.startsWith("eip155:"));
@@ -178,13 +179,12 @@ test("accepts 付きの行でも未払いを1回送り、402 なら実物の acc
   });
   assert.equal(r.items.length, 1);
   assert.equal(r.items[0]?.priceAmount, "250000");
-  assert.equal(r.items[0]?.acceptsDeclared, undefined);
   const probes = calls.filter((c) => !c.includes("/.well-known/x402"));
   assert.equal(probes.length, 1);
   assert.equal(probes[0], "GET https://apix402data.com/v1/intel/demand");
 });
 
-test("402 以外なら manifest の申告を採り、申告だと分かる印を残す", async () => {
+test("402 以外の応答では新規に取り込まない", async () => {
   const r = await fetchSellerWellKnown({
     hosts: ["apix402data.com"],
     fetchImpl: async (url) => {
@@ -196,7 +196,6 @@ test("402 以外なら manifest の申告を採り、申告だと分かる印を
                 resource: "https://apix402data.com/api/census",
                 method: "GET",
                 accepts: apixAccepts("1000000"),
-                extensions: { bazaar: { info: { input: { type: "http", method: "GET" } } } },
               },
             ],
           }),
@@ -206,36 +205,34 @@ test("402 以外なら manifest の申告を採り、申告だと分かる印を
       return new Response("free tier", { status: 200 });
     },
   });
-  assert.equal(r.items.length, 1);
-  assert.equal(r.items[0]?.priceAmount, "1000000");
-  assert.equal(r.items[0]?.acceptsDeclared, true);
+  assert.equal(r.items.length, 0);
+  assert.deepEqual(r.probeRetainKeys, ["apix402data.com/api/census"]);
 });
 
-test("入力不足の 400 でも申告の accepts を採る", async () => {
-  const r = await fetchSellerWellKnown({
-    hosts: ["apix402data.com"],
-    fetchImpl: async (url) => {
-      if (url.endsWith("/.well-known/x402")) {
-        return new Response(
-          JSON.stringify({
-            resources: [
-              {
-                resource: "https://apix402data.com/api/gate402",
-                method: "POST",
-                accepts: apixAccepts("5000"),
-                extensions: { bazaar: { info: { input: { type: "http", method: "POST" } } } },
-              },
-            ],
-          }),
-          { status: 200 },
-        );
-      }
-      return new Response("need input", { status: 400 });
-    },
-  });
-  assert.equal(r.items.length, 1);
-  assert.equal(r.items[0]?.priceAmount, "5000");
-  assert.equal(r.items[0]?.acceptsDeclared, true);
+test("Promise.race で先に切れた fetch の遅い拒否は unhandledRejection にならない", async () => {
+  let rejections = 0;
+  const onRejection = () => {
+    rejections += 1;
+  };
+  process.on("unhandledRejection", onRejection);
+  try {
+    const r = await fetchSellerWellKnown({
+      hosts: ["agents.aigora.org"],
+      hostDeadlineMs: 25,
+      fetchImpl: async (url) => {
+        if (url.endsWith("/.well-known/x402")) {
+          await new Promise((resolve) => setTimeout(resolve, 120));
+          return new Response(JSON.stringify({ resources: [] }), { status: 200 });
+        }
+        return new Response("{}", { status: 200 });
+      },
+    });
+    assert.equal(r.hostComplete?.["agents.aigora.org"], false);
+    await new Promise((resolve) => setTimeout(resolve, 150));
+    assert.equal(rejections, 0);
+  } finally {
+    process.off("unhandledRejection", onRejection);
+  }
 });
 
 test("apix402data fixture は各行を1回ずつ未払いで叩き、402 なら9件取り込める", async () => {
