@@ -6,6 +6,8 @@
 // 2026-12-16 注: この行は目録に同じ URL（同じ resource_id）の掲載があっても作る（resource_key と source で 1 行）。
 // 購入はこの行に付き、目録の行（判定の主行）には付かない。判定（decision/seller-facts.ts loadSellerFacts）は、
 // 同じ resource_id で pay_to・network が同じ兄弟行の購入も読む。
+// 2026-12-21: 旗 DECISION_RETEST_EXAMPLE_QUERY が on のときだけ、宣言した例のクエリで resource_id が違う依頼行も、
+// 条件を満たせば判定が読む。旗が off のときは今までどおり resource_id の一致だけ。
 // ============================================================
 import { eq, sql } from "drizzle-orm";
 import { canonicalUrl, endpointHash, payeeId, resourceId } from "@/lib/ids/canonical";

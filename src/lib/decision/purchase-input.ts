@@ -84,6 +84,11 @@ export type PurchaseInput = {
    * 宣言で測ったもの。買い直しの行には宣言が無い）。省略・false はこの出品自身の行。
    */
   siblingListing?: boolean;
+  /**
+   * 2026-12-21: 宣言した例のクエリの売り手測り直し。siblingListing でも失敗を残す（良い結果だけにしない）。
+   * 同じ resource_id の兄弟では立てない。
+   */
+  exampleQuerySibling?: boolean;
   /** 2026-12-16: 兄弟行の購入のときだけ、その行の id（根拠の URL を兄弟の購入の頁へ向けるため）。 */
   endpointId?: string;
 };

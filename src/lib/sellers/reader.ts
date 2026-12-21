@@ -242,6 +242,16 @@ function str(v: unknown): string | null {
   return typeof v === "string" && v !== "" ? v : null;
 }
 
+/** 公開・分類用: declared_input は query/body の要約だけ（queryParams は判定用に DB に残す）。 */
+function declaredInputSummaryFromDb(v: unknown): Record<string, unknown> | null {
+  const raw = asRecord(v);
+  if (!raw) return null;
+  const out: Record<string, unknown> = {};
+  if (typeof raw.query === "string") out.query = raw.query;
+  if (typeof raw.body === "string") out.body = raw.body;
+  return Object.keys(out).length > 0 ? out : null;
+}
+
 export function toRowFacts(r: Record<string, unknown>): SellerRowFacts {
   const authFromCol = str(r.auth_nonce);
   const authNonce = authFromCol ?? (r.has_auth_nonce === true || r.has_auth_nonce === "t" ? "1" : null);
@@ -258,7 +268,7 @@ export function toRowFacts(r: Record<string, unknown>): SellerRowFacts {
     method: str(r.method),
     meta: asRecord(r.meta_min),
     schema: asRecord(r.schema_min),
-    declaredInput: asRecord(r.declared_input),
+    declaredInput: declaredInputSummaryFromDb(r.declared_input),
     unpaidStatus: toInt(r.unpaid_status),
     selection: str(r.selection),
     verifyReason: str(r.settlement_verify_reason),
