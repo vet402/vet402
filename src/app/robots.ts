@@ -64,6 +64,10 @@ export const SEO_TOOL_CRAWLERS = [
   "MJ12bot",
   "DotBot",
   "BLEXBot",
+  // 2026-12-22 cost: Barkrowler (Babbar, SEO), and MirendilBot, which alone made about 10,400 of the
+  // 53,600 record page requests of 3 days.
+  "Barkrowler",
+  "MirendilBot",
 ] as const;
 export const SEO_TOOL_DISALLOW_EXTRA = ["/observatory/e/"] as const;
 

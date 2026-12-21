@@ -70,7 +70,7 @@ export default async function RetestRequestsSection({ host }: { host: string }) 
                 {r.purchases.map((p) => (
                   <li key={`${p.endpointId}:${p.attemptedAt}`} className="doc-p">
                     <time dateTime={p.attemptedAt}>{utcMinute(p.attemptedAt)}</time>: {retestOutcomeSentence(p)}{" "}
-                    <Link href={`/observatory/e/${p.endpointId}`} className="underline">
+                    <Link prefetch={false} href={`/observatory/e/${p.endpointId}`} className="underline">
                       Record
                     </Link>
                   </li>

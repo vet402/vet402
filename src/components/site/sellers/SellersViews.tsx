@@ -75,7 +75,7 @@ export const RECORD_NOTIFY_ANCHOR = "notify";
  */
 function NotifyLink({ endpointId }: { endpointId: string }) {
   return (
-    <Link href={`/observatory/e/${endpointId}#${RECORD_NOTIFY_ANCHOR}`} className={TAP}>
+    <Link prefetch={false} href={`/observatory/e/${endpointId}#${RECORD_NOTIFY_ANCHOR}`} className={TAP}>
       Email me when this result changes
     </Link>
   );
@@ -840,7 +840,7 @@ export function disputeHref(endpointId: string, attemptedAt: string | null): str
 
 function DisputeLink({ endpointId, attemptedAt }: { endpointId: string; attemptedAt: string | null }) {
   return (
-    <Link href={disputeHref(endpointId, attemptedAt)} className={TAP}>
+    <Link prefetch={false} href={disputeHref(endpointId, attemptedAt)} className={TAP}>
       {attemptedAt ? "Dispute this purchase" : "Dispute this record"}
     </Link>
   );
@@ -1192,7 +1192,7 @@ function ListingCard({
   const baseAttemptLabel = r && otherPurchaseIsNewer(l) ? "Latest Base attempt" : "Latest attempt";
   return (
     <li className="border-b border-hair py-4" id={`listing-${l.endpointId}`}>
-      <Link href={`/observatory/e/${l.endpointId}`} className={`${TAP} font-semibold [overflow-wrap:anywhere]`} title={l.resourceUrl}>
+      <Link prefetch={false} href={`/observatory/e/${l.endpointId}`} className={`${TAP} font-semibold [overflow-wrap:anywhere]`} title={l.resourceUrl}>
         {l.resourceKey}
       </Link>
       <span className="block text-xs font-normal text-brand-lift">{l.method ?? "method undeclared"}</span>
@@ -1397,7 +1397,7 @@ export function SellerDetailView({
           <ul className="doc-p list-disc pl-5">
             {(detail.withdrawnRoutes ?? []).map((w) => (
               <li key={w.endpointId}>
-                <Link href={`/observatory/e/${w.endpointId}`} className="underline">
+                <Link prefetch={false} href={`/observatory/e/${w.endpointId}`} className="underline">
                   {w.resourceKey}
                 </Link>
               </li>
@@ -1507,7 +1507,7 @@ export function SellerDetailView({
       <p className="doc-p">
         Use &ldquo;Dispute this purchase&rdquo; on the row: it opens{" "}
         {newest ? (
-          <Link href={disputeHref(newest.endpointId, newest.latest?.facts.attemptedAt ?? newest.otherChain?.attemptedAt ?? null)} className="underline">
+          <Link prefetch={false} href={disputeHref(newest.endpointId, newest.latest?.facts.attemptedAt ?? newest.otherChain?.attemptedAt ?? null)} className="underline">
             Dispute this record
           </Link>
         ) : (
@@ -1570,7 +1570,7 @@ function OtherChainListingsTable({ listings }: { listings: readonly SellerOtherC
         {listings.map((l) => (
           <tr key={l.endpointId}>
             <td>
-              <Link href={`/observatory/e/${l.endpointId}`} className="block max-w-[14rem] break-all underline sm:max-w-[26rem]">
+              <Link prefetch={false} href={`/observatory/e/${l.endpointId}`} className="block max-w-[14rem] break-all underline sm:max-w-[26rem]">
                 {l.resourceKey}
               </Link>
               <span className="block text-xs font-normal">
