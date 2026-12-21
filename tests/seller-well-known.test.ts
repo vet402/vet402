@@ -348,6 +348,30 @@ test("well-known が読めないホストは complete=false で delist を出さ
   assert.equal(r.items.length, 0);
 });
 
+test("DELETE 宣言の項目には未払い要求を送らず manifest の 1 回だけ", async () => {
+  const calls: string[] = [];
+  const r = await fetchSellerWellKnown({
+    hosts: ["apix402data.com"],
+    fetchImpl: async (url, init) => {
+      calls.push(`${init?.method ?? "GET"} ${url}`);
+      if (url.endsWith("/.well-known/x402")) {
+        return new Response(
+          JSON.stringify({
+            resources: [{ resource: "https://apix402data.com/api/census", method: "DELETE", accepts: apixAccepts("1000") }],
+          }),
+          { status: 200 },
+        );
+      }
+      return live402(url, "1000");
+    },
+  });
+  assert.equal(r.items.length, 0);
+  assert.equal(calls.length, 1);
+  assert.ok(calls[0]!.endsWith("/.well-known/x402"));
+  assert.ok((r.rejectedByReason?.method ?? 0) >= 1);
+  assert.ok(r.hostsRetainAllActive?.includes("apix402data.com"));
+});
+
 test("既定の fetchImpl は safeFetch を使う", () => {
   const src = readFileSync(join(__dirname, "../src/lib/observatory/seller-well-known.ts"), "utf8");
   assert.ok(src.includes('safeFetch(u, i, { httpsOnly: true, crossOriginBody: "refuse" })'), "default fetch must go through safeFetch");

@@ -10,6 +10,7 @@
 // 読むホストは SELLER_WELL_KNOWN_HOSTS に手で足す。同期の前に、別の出どころに載っている active 行が
 // あれば新規の二重出品は入れない（自分の seller_well_known 行が既にあるキーは更新する）。
 // ホストごとに完全さを見る。manifest 自体を読めなかったホストの既存行は閉じない。
+// 捨てた URL・空の resources・未対応の HTTP method が1件でもあれば、そのホストの既存 active 行はまとめて閉じない。
 // 402 でない項目は新規には入れないが、既存行は retainKeys で残す。
 // ============================================================
 import {
@@ -44,7 +45,7 @@ export type WellKnownResourceEntry = {
   method: string | null;
 };
 
-export type WellKnownRejectReason = "userinfo" | "port" | "fragment" | "scheme" | "host" | "unparseable";
+export type WellKnownRejectReason = "userinfo" | "port" | "fragment" | "scheme" | "host" | "unparseable" | "method";
 
 export type SellerWellKnownFetchResult = CatalogFetchResult & {
   incompleteHosts: string[];
@@ -52,6 +53,8 @@ export type SellerWellKnownFetchResult = CatalogFetchResult & {
   rejectedByReason: Partial<Record<WellKnownRejectReason, number>>;
   /** Manifest 上はあったが 402 で取れなかったキー（既存行を retainKeys で残す）。 */
   probeRetainKeys: string[];
+  /** 捨てた項目・空の resources などがあり、そのホストの既存 active 行はまとめて閉じない。 */
+  hostsRetainAllActive: string[];
 };
 
 function asRecord(v: unknown): Record<string, unknown> | null {
@@ -103,16 +106,27 @@ function canonicalHttpsUrl(host: string, raw: string): string {
   return u.toString();
 }
 
-function declaredMethod(raw: unknown): string | null {
+function explicitDeclaredMethod(raw: unknown): string | null {
   const rec = asRecord(raw);
   if (!rec) return null;
   const top = typeof rec.method === "string" ? rec.method.toUpperCase() : null;
-  if (top === "GET" || top === "POST" || top === "HEAD" || top === "DELETE") return top;
+  if (top) return top;
   const bazaar = asRecord(asRecord(rec.extensions)?.bazaar);
   const input = asRecord(asRecord(bazaar?.info)?.input);
   const fromBazaar = typeof input?.method === "string" ? input.method.toUpperCase() : null;
-  if (fromBazaar === "GET" || fromBazaar === "POST" || fromBazaar === "HEAD" || fromBazaar === "DELETE") return fromBazaar;
+  return fromBazaar;
+}
+
+/** 未払いは GET と POST だけ。それ以外が宣言されていれば捨てる対象と同じ。 */
+function declaredMethod(raw: unknown): "GET" | "POST" | null {
+  const m = explicitDeclaredMethod(raw);
+  if (m === "GET" || m === "POST") return m;
   return null;
+}
+
+function unsupportedDeclaredMethod(raw: unknown): boolean {
+  const m = explicitDeclaredMethod(raw);
+  return m !== null && m !== "GET" && m !== "POST";
 }
 
 function bump(counts: Partial<Record<WellKnownRejectReason, number>>, reason: WellKnownRejectReason): void {
@@ -130,8 +144,12 @@ export function wellKnownResourceEntries(
   const out: WellKnownResourceEntry[] = [];
   const seen = new Set<string>();
   for (const raw of list) {
+    if (unsupportedDeclaredMethod(raw)) {
+      bump(rejectedByReason, "method");
+      continue;
+    }
     const url = rawResourceUrl(raw);
-    if (!url) {
+    if (!url || url === "") {
       bump(rejectedByReason, "unparseable");
       continue;
     }
@@ -240,8 +258,8 @@ export async function probe402Outcome(
   method?: string | null,
 ): Promise<ProbeOutcome> {
   const hostBudget = budget ?? { requests: 0, maxRequests: 4, deadlineAt: Date.now() + TIMEOUT_MS * 2 };
-  if (method === "GET" || method === "HEAD" || method === "DELETE") {
-    return probeOne(fetchImpl, url, hostBudget, method);
+  if (method === "GET") {
+    return probeOne(fetchImpl, url, hostBudget, "GET");
   }
   if (method === "POST") {
     return probeOne(fetchImpl, url, hostBudget, "POST", {
@@ -262,7 +280,8 @@ function isSellerWellKnownFetchResult(
 ): result is SellerWellKnownFetchResult {
   return Array.isArray((result as SellerWellKnownFetchResult).incompleteHosts)
     && typeof (result as SellerWellKnownFetchResult).hostComplete === "object"
-    && (result as SellerWellKnownFetchResult).hostComplete !== null;
+    && (result as SellerWellKnownFetchResult).hostComplete !== null
+    && Array.isArray((result as SellerWellKnownFetchResult).hostsRetainAllActive);
 }
 
 function hostOfResourceKey(resourceKey: string): string {
@@ -289,6 +308,7 @@ export async function fetchSellerWellKnown(
   const hostComplete: Record<string, boolean> = {};
   const rejectedByReason: Partial<Record<WellKnownRejectReason, number>> = {};
   const probeRetainKeys: string[] = [];
+  const hostsRetainAllActive: string[] = [];
   let totalCount = 0;
   let fetchedCount = 0;
   let lastPageError: string | undefined;
@@ -304,8 +324,11 @@ export async function fetchSellerWellKnown(
         manifestOk = false;
         totalCount += 1;
       } else {
+        const body = await res.json();
+        const resourcesRaw = asRecord(body)?.resources;
+        const resourcesEmptyOrMissing = !Array.isArray(resourcesRaw) || resourcesRaw.length === 0;
         const rejectedBefore = { ...rejectedByReason };
-        entries = wellKnownResourceEntries(host, await res.json(), rejectedByReason);
+        entries = wellKnownResourceEntries(host, body, rejectedByReason);
         const rejectedNow = (Object.keys(rejectedByReason) as WellKnownRejectReason[]).some(
           (k) => (rejectedByReason[k] ?? 0) > (rejectedBefore[k] ?? 0),
         );
@@ -313,9 +336,12 @@ export async function fetchSellerWellKnown(
           logServerErrorSafe(
             "observatory.seller-well-known.rejected",
             new Error(
-              `host=${host} userinfo=${rejectedByReason.userinfo ?? 0} port=${rejectedByReason.port ?? 0} fragment=${rejectedByReason.fragment ?? 0} scheme=${rejectedByReason.scheme ?? 0} host_mismatch=${rejectedByReason.host ?? 0} unparseable=${rejectedByReason.unparseable ?? 0}`,
+              `host=${host} userinfo=${rejectedByReason.userinfo ?? 0} port=${rejectedByReason.port ?? 0} fragment=${rejectedByReason.fragment ?? 0} scheme=${rejectedByReason.scheme ?? 0} host_mismatch=${rejectedByReason.host ?? 0} unparseable=${rejectedByReason.unparseable ?? 0} method=${rejectedByReason.method ?? 0}`,
             ),
           );
+        }
+        if (resourcesEmptyOrMissing || rejectedNow) {
+          hostsRetainAllActive.push(host);
         }
       }
     } catch (error) {
@@ -371,6 +397,7 @@ export async function fetchSellerWellKnown(
     hostComplete,
     rejectedByReason,
     probeRetainKeys,
+    hostsRetainAllActive,
     ...(complete ? {} : { stoppedBecause: "page_failed" as const, lastPageError }),
   };
 }
@@ -461,7 +488,10 @@ export async function syncSellerWellKnown(
     }));
   const split = isSellerWellKnownFetchResult(fetched) ? fetched : null;
   const incompleteHosts = split ? split.incompleteHosts : fetched.complete ? [] : [...(options.hosts ?? SELLER_WELL_KNOWN_HOSTS)];
-  const retainFromHosts = await retainKeysForHosts(incompleteHosts);
+  const retainAllHosts = split
+    ? [...new Set([...incompleteHosts, ...split.hostsRetainAllActive])]
+    : incompleteHosts;
+  const retainFromHosts = await retainKeysForHosts(retainAllHosts);
   const retainFromProbes = split ? await retainKeysForProbeSkips(split.probeRetainKeys) : [];
   const retainKeys = [...new Set([...retainFromHosts, ...retainFromProbes])];
   const filteredItems = await filterNewDuplicateListings(fetched.items);
