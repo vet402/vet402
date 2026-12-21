@@ -512,12 +512,15 @@ test("sellerPlanWeeklyRetestRequests reads scheduling pepper via blind wallet en
   assert.equal(sellerPlanWeeklySchedulingPepper(process.env, null), null);
 });
 
-test("l1-runner: plan-weekly purchases may enter blind sample; paid priority retest still cannot", () => {
+test("l1-runner: plan-weekly purchases carry sellerRequest and cannot enter the blind sample; paid priority retest still cannot", () => {
   const src = readFileSync(join(process.cwd(), "src/lib/observatory/l1-runner.ts"), "utf8");
   const lane = src.slice(src.indexOf("planWeeklyRequests"), src.indexOf("// END seller_request_lane"));
   assert.match(lane, /SELLER_PLAN_WEEKLY_REQUEST_PREFIX/);
   assert.match(lane, /priorityRetestId/);
-  const blind = src.slice(src.indexOf("const blindSampleAllowed"), src.indexOf("const blindSampleAllowed") + 320);
+  assert.match(lane, /sellerRequest:\s*extras\.sellerRequest/);
+  const blind = src.slice(src.indexOf("const blindSampleAllowed"), src.indexOf("const blindSampleAllowed") + 420);
+  assert.match(blind, /l1CandidateMayEnterBlindSample/);
+  assert.match(blind, /sellerRequest:\s*candidate\.sellerRequest/);
   assert.match(blind, /SELLER_PLAN_WEEKLY_REQUEST_PREFIX/);
 });
 

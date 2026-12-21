@@ -212,6 +212,7 @@ import {
   blindSampleHit,
   hiddenSampleShare,
   isBaseEvmPurchaseNetwork,
+  l1CandidateMayEnterBlindSample,
   loadBlindWalletAccount,
   resolveBlindPurchasePlan,
 } from "./blind-purchase";
@@ -4919,11 +4920,14 @@ async function purchaseOne(input: {
     return { kind: "skipped", settled: false, spent: 0n, skipReason: "not_purchasable_listing" };
   }
 
-  // 有料の優先測り直しの購入は盲検の標本に入れない（毎時 :17 に来る購入で、盲検の財布と UA を見分けさせない）。
-  // 週次（plan-weekly:）は売り手依頼と同じく盲検の標本に入りうる（財布・UA・額の見え方を他の購入と揃える）。
-  const blindSampleAllowed =
-    !candidate.priorityRetestId ||
-    candidate.priorityRetestId.startsWith(SELLER_PLAN_WEEKLY_REQUEST_PREFIX);
+  // 売り手の依頼による購入は盲検の標本に入れない。公開の財布と vet402 の UA で買う。
+  // 有料の優先測り直しの購入も入れない（毎時 :17 に来る購入で、盲検の財布と UA を見分けさせない）。
+  // 週次（plan-weekly:）も sellerRequest があるので入れない。普通の巡回の抽選は変えない。
+  const blindSampleAllowed = l1CandidateMayEnterBlindSample({
+    sellerRequest: candidate.sellerRequest,
+    priorityRetestId: candidate.priorityRetestId,
+    weeklyRequestPrefix: SELLER_PLAN_WEEKLY_REQUEST_PREFIX,
+  });
   if (
     blindSampleAllowed &&
     blindPurchasesBaseEligible() &&
