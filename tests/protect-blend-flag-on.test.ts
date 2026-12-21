@@ -24,21 +24,30 @@ function setEnv(key: string, value: string | undefined) {
 }
 
 const fetchedAt = "2026-12-18T12:00:00.000Z";
+const REGISTERED_PAY_TO = "0x2222222222222222222222222222222222222222";
 
-function listing(host: string, tags?: string[]): FindListing {
+function listing(host: string, tags?: string[], payTo?: string | null): FindListing {
   return {
     resourceKey: `${host}/v1/search`.toLowerCase(),
     url: `https://${host}/v1/search`,
     description: "Search the web",
-    observatoryId: "00000000-0000-4000-8000-000000000001",
+    observatoryId: `00000000-0000-4000-8000-${host.length.toString().padStart(12, "0")}`,
     network: "eip155:8453",
     priceAmount: "10000",
-    delivered30d: 15,
-    paidAttempts30d: 18,
+    payTo: payTo ?? null,
+    delivered30d: host.startsWith("plain") ? 30 : 15,
+    paidAttempts30d: host.startsWith("plain") ? 32 : 18,
     resultUnseen30d: 0,
     lastAttemptAt: "2026-12-01T00:00:00.000Z",
     capabilityTags: tags,
   };
+}
+
+function registeredActive(): Map<string, string> {
+  return new Map([
+    ["protect.example", REGISTERED_PAY_TO],
+    ["https://protect.example", REGISTERED_PAY_TO],
+  ]);
 }
 
 test("PROTECT_RANKING_BLEND_ENABLED defaults to false when unset", () => {
@@ -49,21 +58,29 @@ test("PROTECT_RANKING_BLEND_ENABLED defaults to false when unset", () => {
 test("flag on: REST find accepts protect_supported and capability_tags", async () => {
   setEnv("PROTECT_RANKING_BLEND_ENABLED", "true");
   setEnv("DATABASE_URL", undefined);
-  const pool = [listing("a.example", ["web-search"])];
+  const registered = listing("protect.example", ["web-search"], REGISTERED_PAY_TO);
+  const unregistered = listing("plain.example", ["web-search"], "0x1111111111111111111111111111111111111111");
+  const pool = [unregistered, registered];
   const deps = {
     findAlternatives: async () => ({ fetchedAt, listings: pool }),
     db: null,
-    protectRegistrationForRequest: async () => ({ registry: { ok: true as const, active: new Map() } }),
+    protectRegistrationForRequest: async () => ({ registry: { ok: true as const, active: registeredActive() } }),
   };
   const filtered = await handleFind(
     new Request("https://vet402.com/api/v1/find?q=search&protect_supported=true"),
     deps,
   );
-  assert.notEqual(filtered.status, 400);
-  if (filtered.status === 400) {
-    const body = await filtered.json();
-    assert.notEqual(body.reason_code, FIND_DISCOVERY_FILTER_REASON_CODE);
-  }
+  assert.equal(filtered.status, 200);
+  const filteredBody = await filtered.json();
+  assert.deepEqual(
+    (filteredBody.alternatives as { url: string; protect_supported?: boolean }[]).map((row) => row.url),
+    [registered.url],
+  );
+  assert.equal(filteredBody.alternatives[0]?.protect_supported, true);
+  assert.equal(
+    (filteredBody.alternatives as { url: string }[]).some((row) => row.url === unregistered.url),
+    false,
+  );
 
   const tagged = await handleFind(
     new Request("https://vet402.com/api/v1/find?q=search&capability_tags=web-search"),
@@ -76,15 +93,28 @@ test("flag on: REST find accepts protect_supported and capability_tags", async (
 
 test("flag on: MCP find accepts protect_supported and capability_tags", async () => {
   setEnv("PROTECT_RANKING_BLEND_ENABLED", "true");
-  const pool = [listing("a.example", ["web-search"])];
+  const registered = listing("protect.example", ["web-search"], REGISTERED_PAY_TO);
+  const unregistered = listing("plain.example", ["web-search"], "0x1111111111111111111111111111111111111111");
+  const pool = [unregistered, registered];
   const deps = {
     findAlternatives: async () => ({ fetchedAt, listings: pool }),
     findUntested: async () => [],
     db: null,
-    loadProtectRegistryForSellers: async () => ({ ok: true, active: new Map() }),
+    loadProtectRegistryForSellers: async () => ({ ok: true, active: registeredActive() }),
   };
   const protect = await findSellers(deps as never, { query: "search", protect_supported: true });
   assert.notEqual(protect, FIND_DISCOVERY_FILTER_REASON_CODE);
+  assert.notEqual(typeof protect, "string");
+  if (typeof protect === "string") return;
+  assert.deepEqual(
+    protect.sellers.map((row) => row.url),
+    [registered.url],
+  );
+  assert.equal(protect.sellers[0]?.protect_supported, true);
+  assert.equal(
+    protect.sellers.some((row) => row.url === unregistered.url),
+    false,
+  );
   const tags = await findSellers(deps as never, { query: "search", capability_tags: ["web-search"] });
   assert.notEqual(tags, FIND_DISCOVERY_FILTER_REASON_CODE);
   assert.notEqual(tags, "invalid_capability_tag");

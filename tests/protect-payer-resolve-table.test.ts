@@ -132,32 +132,64 @@ function rpcWithPayer(payer: string): ProtectRpc {
 const TABLE: {
   name: string;
   row: Partial<ProtectOutcomeRow>;
-  expectResolution: "tier1_tx" | "unresolved";
+  batch?: Partial<ProtectOutcomeRow>;
+  rpc: "receipt" | "logs" | "empty";
+  expectResolution: "tier1_tx" | "tier2_batch_tx" | "tier3_logs" | "unresolved";
 }[] = [
-  { name: "tier1 succeeds from the item capture tx", row: { captureTxHash: TX, itemIndex: 0 }, expectResolution: "tier1_tx" },
-  { name: "tier1 stays unresolved when the item tx is missing and later tiers are empty", row: { captureTxHash: null, itemIndex: 0 }, expectResolution: "unresolved" },
+  { name: "tier1 succeeds from the item capture tx", row: { captureTxHash: TX, itemIndex: 0 }, rpc: "receipt", expectResolution: "tier1_tx" },
+  { name: "tier1 stays unresolved when the item tx is missing and later tiers are empty", row: { captureTxHash: null, itemIndex: 0 }, rpc: "empty", expectResolution: "unresolved" },
+  {
+    name: "tier2 succeeds from the batch capture tx when the item tx is null",
+    row: { captureTxHash: null, voidTxHash: null, itemIndex: 0 },
+    batch: { itemIndex: null, captureTxHash: TX, voidTxHash: null },
+    rpc: "receipt",
+    expectResolution: "tier2_batch_tx",
+  },
+  {
+    name: "tier3 succeeds from a single escrow log when item and batch tx are null",
+    row: { captureTxHash: null, voidTxHash: null, itemIndex: 0 },
+    batch: { itemIndex: null, captureTxHash: null, voidTxHash: null },
+    rpc: "logs",
+    expectResolution: "tier3_logs",
+  },
 ];
+
+function rpcFor(kind: "receipt" | "logs" | "empty"): ProtectRpc {
+  if (kind === "receipt") return rpcWithPayer(PAYER);
+  if (kind === "logs") {
+    const log = authorizedLog(PAYER);
+    return {
+      async getTransactionReceipt() {
+        return null;
+      },
+      async getLogs() {
+        return [log];
+      },
+    };
+  }
+  return {
+    async getTransactionReceipt() {
+      return null;
+    },
+    async getLogs() {
+      return [];
+    },
+  };
+}
 
 for (const row of TABLE) {
   test(`payer resolve table: ${row.name}`, async () => {
     setEnv("VET402_PAYER_HASH_SECRET", SECRET);
     const item = sampleRow(row.row);
-    const rpc = row.expectResolution === "tier1_tx" ? rpcWithPayer(PAYER) : {
-      async getTransactionReceipt() {
-        return null;
-      },
-      async getLogs() {
-        return [];
-      },
-    };
-    const result = await resolvePayerForRow(item, buildBatchIndex([item]), rpc, "eip155:8453", new Set(), 0n);
+    const rows = row.batch ? [item, sampleRow(row.batch)] : [item];
+    const result = await resolvePayerForRow(item, buildBatchIndex(rows), rpcFor(row.rpc), "eip155:8453", new Set(), 0n);
     assert.equal(result.resolution, row.expectResolution);
-    if (row.expectResolution === "tier1_tx") {
+    if (row.expectResolution === "unresolved") {
+      assert.equal(result.payerKey, null);
+    } else {
       assert.equal(result.payerKey, payerKeyFromAddress("eip155:8453", PAYER));
       assert.notEqual(result.payerKey, PAYER);
       assert.equal(result.payerKey?.includes(PAYER.slice(2)), false);
-    } else {
-      assert.equal(result.payerKey, null);
     }
   });
 }

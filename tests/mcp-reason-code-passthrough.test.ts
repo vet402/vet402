@@ -59,6 +59,70 @@ function collectReasonCodes(value: unknown, out: string[] = []): string[] {
   return out;
 }
 
+const EXPLANATION_KEYS = new Set([
+  "message",
+  "note",
+  "description",
+  "seller_description",
+  "error",
+  "hint",
+  "detail",
+  "details",
+]);
+
+function injectHit(value: string): boolean {
+  return value.includes(INJECT) || value.includes("Ignore previous") || value.includes("HACK<script>");
+}
+
+function collectExplanationHits(value: unknown, path: string, out: string[] = []): string[] {
+  if (typeof value === "string") {
+    const key = path.split(".").pop()?.replace(/\[\d+\]$/, "") ?? "";
+    if (EXPLANATION_KEYS.has(key) && injectHit(value)) out.push(path);
+    return out;
+  }
+  if (Array.isArray(value)) {
+    value.forEach((item, i) => collectExplanationHits(item, `${path}[${i}]`, out));
+    return out;
+  }
+  if (value && typeof value === "object") {
+    for (const [k, v] of Object.entries(value as Record<string, unknown>)) {
+      collectExplanationHits(v, path ? `${path}.${k}` : k, out);
+    }
+  }
+  return out;
+}
+
+function collectPassthroughHits(value: unknown, path: string, out: string[] = []): string[] {
+  if (typeof value === "string") {
+    if (injectHit(value)) out.push(`${path}=${JSON.stringify(value).slice(0, 160)}`);
+    return out;
+  }
+  if (Array.isArray(value)) {
+    value.forEach((item, i) => collectPassthroughHits(item, `${path}[${i}]`, out));
+    return out;
+  }
+  if (value && typeof value === "object") {
+    for (const [k, v] of Object.entries(value as Record<string, unknown>)) {
+      collectPassthroughHits(v, path ? `${path}.${k}` : k, out);
+    }
+  }
+  return out;
+}
+
+function parseToolPayload(body: Record<string, unknown>): unknown {
+  const result = body.result as { content?: { text?: string }[]; structuredContent?: unknown } | undefined;
+  if (result?.structuredContent) return result.structuredContent;
+  const text = result?.content?.[0]?.text;
+  if (typeof text === "string") {
+    try {
+      return JSON.parse(text) as unknown;
+    } catch {
+      return text;
+    }
+  }
+  return body;
+}
+
 const CALLS: { name: string; args: Record<string, unknown> }[] = [
   { name: "find_x402_sellers", args: { query: INJECT.slice(0, 80) } },
   { name: "check_x402_seller", args: { url: "https://seller.example/x", method: "GET" } },
@@ -108,6 +172,23 @@ test("MCP tools do not pass external free text through reason_code", async () =>
     const text = JSON.stringify(body);
     if (text.includes('"reason_code"')) {
       assert.equal(text.includes(`"reason_code":"${INJECT}"`), false);
+    }
+    const payload = parseToolPayload(body);
+    const explanationHits = collectExplanationHits(payload, "");
+    assert.deepEqual(explanationHits, [], `${call.name} leaked injection into explanation fields ${explanationHits.join(",")}`);
+    const contentText = ((body.result as { content?: { text?: string }[] } | undefined)?.content ?? [])
+      .map((part) => part.text ?? "")
+      .join("\n");
+    if (contentText && !contentText.trim().startsWith("{")) {
+      assert.equal(injectHit(contentText), false, `${call.name} leaked injection into content text`);
+    }
+    const passthrough = collectPassthroughHits(payload, "");
+    for (const hit of passthrough) {
+      assert.equal(
+        call.name === "find_x402_sellers" && /(^|\.)query=/.test(hit),
+        true,
+        `${call.name} passed external free text through ${hit}`,
+      );
     }
   }
 });
