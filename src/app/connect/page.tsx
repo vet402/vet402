@@ -17,6 +17,21 @@ import {
   CONNECT_PASTE_HREF,
   CONNECT_SIGNUP_HREF,
 } from "@/lib/connect/snippets";
+import {
+  CONNECT_CELO_CURL,
+  CONNECT_CELO_FAIL_OPEN,
+  CONNECT_CELO_GUARD,
+  CONNECT_CELO_HEADING,
+  CONNECT_CELO_HOOK_LINE,
+  CONNECT_CELO_ID,
+  CONNECT_CELO_KEYLESS,
+  CONNECT_CELO_KEY_NOTE,
+  CONNECT_CELO_MISSING_URL,
+  CONNECT_CELO_MONTHLY,
+  CONNECT_CELO_PAYTO,
+  CONNECT_CELO_STEPS,
+  CONNECT_CELO_VERDICTS,
+} from "@/lib/connect/celo-guard";
 import { breadcrumbJsonLd, pageMetadata, webPageJsonLd } from "@/lib/seo";
 import { safeJsonLd } from "@/lib/util/json-ld";
 import styles from "./connect.module.css";
@@ -255,6 +270,37 @@ export default async function ConnectPage() {
               Get API key
             </Link>
           </p>
+        </section>
+
+        <section className={styles.keyless} id={CONNECT_CELO_ID} aria-labelledby="connect-celo-heading">
+          <h2 id="connect-celo-heading" className={styles.sectionHeading}>
+            {CONNECT_CELO_HEADING}
+          </h2>
+          <ol className={styles.steps}>
+            <li>
+              <span className={styles.mark}>1.</span> {CONNECT_CELO_STEPS[0]}{" "}
+              <Link href={CONNECT_SIGNUP_HREF} className={styles.link}>
+                Get API key
+              </Link>
+              . {CONNECT_CELO_MONTHLY} {CONNECT_CELO_KEY_NOTE}
+            </li>
+            <li>
+              <span className={styles.mark}>2.</span> {CONNECT_CELO_STEPS[1]}
+            </li>
+          </ol>
+          <MonoCode code={CONNECT_CELO_CURL} label="curl a Celo seller decision" />
+          <p className={styles.intro}>{CONNECT_CELO_VERDICTS}</p>
+          <ol className={styles.steps} start={3}>
+            <li>
+              <span className={styles.mark}>3.</span> {CONNECT_CELO_STEPS[2]}
+            </li>
+          </ol>
+          <MonoCode code={CONNECT_CELO_GUARD} label="vet402 guard for @x402/fetch" />
+          <MonoCode code={CONNECT_CELO_HOOK_LINE} label="Register the guard on the x402 client" />
+          <p className={styles.intro}>{CONNECT_CELO_MISSING_URL}</p>
+          <p className={styles.intro}>{CONNECT_CELO_PAYTO}</p>
+          <p className={styles.intro}>{CONNECT_CELO_FAIL_OPEN}</p>
+          <p className={styles.intro}>{CONNECT_CELO_KEYLESS}</p>
         </section>
 
         <ConnectChooser choices={CONNECT_CHOICES} signupHref={CONNECT_SIGNUP_HREF} />
