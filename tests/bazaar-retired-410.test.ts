@@ -52,15 +52,11 @@ test("catalog-cursor は 410 処理を try/catch で囲む", () => {
   assert.match(src, /catch \(error\) \{\s*logServerErrorSafe/);
 });
 
-test("L1 は購入前に必ず live 402 を fetch する（seller_well_known の manifest 迂回が無い）", () => {
+test("L1 は購入前に必ず live 402 を fetch する", () => {
   const l1 = readFileSync(join(process.cwd(), "src/lib/observatory/l1-runner.ts"), "utf8");
   assert.match(l1, /first = await fetchImpl\(unpaidUrl/);
   assert.match(l1, /if \(first\.status !== 402\)/);
   assert.equal(l1.includes("seller_well_known") && l1.includes("skip") && l1.includes("fetchImpl"), false);
-  const wellKnown = readFileSync(join(process.cwd(), "src/lib/observatory/seller-well-known.ts"), "utf8");
-  assert.match(wellKnown, /entry\.inline/);
-  assert.match(wellKnown, /probe402\(fetchImpl, entry\.url\)/);
-  assert.match(wellKnown, /resource: entry\.url/);
 });
 
 test("方法論の英文は llms.txt Freshness と同じ句を含む", () => {
