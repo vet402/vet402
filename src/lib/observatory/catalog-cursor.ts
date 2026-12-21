@@ -367,9 +367,9 @@ export async function runCatalogCursorCall(options: CatalogCursorCallOptions = {
 
     await release();
     // ---- 7. 閉じる回と見張り（lease を取れた呼び出しで毎回 1 回） ----
+    const watchdog = await checkCatalogPassFreshness({ now: clock() });
     const closure = await closeCatalogListings({ now: clock() });
     const retired410 = await delistBazaarRetired410Listings({ now: clock() });
-    const watchdog = await checkCatalogPassFreshness({ now: clock() });
     return {
       skipped: null,
       passSeq: closedPass ? passSeq + 1 : passSeq,

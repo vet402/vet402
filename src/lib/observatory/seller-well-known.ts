@@ -30,15 +30,27 @@ function asRecord(v: unknown): Record<string, unknown> | null {
 
 export type WellKnownResourceEntry = { url: string; /** accepts 付きの manifest オブジェクト。402 実測が要らない。 */ inline?: Record<string, unknown> };
 
+function stripWellKnownResourceUrlParts(u: URL): void {
+  u.username = "";
+  u.password = "";
+  u.hash = "";
+  if (u.port) u.port = "";
+}
+
 function resourceUrlOnHost(host: string, raw: unknown): string | null {
-  if (typeof raw === "string") {
+  const hostLc = host.toLowerCase();
+  const accept = (url: string): string | null => {
     try {
-      const u = new URL(raw);
-      if (u.protocol !== "https:" || u.hostname.toLowerCase() !== host.toLowerCase()) return null;
+      const u = new URL(url);
+      if (u.protocol !== "https:" || u.hostname.toLowerCase() !== hostLc) return null;
+      stripWellKnownResourceUrlParts(u);
       return u.toString();
     } catch {
       return null;
     }
+  };
+  if (typeof raw === "string") {
+    return accept(raw);
   }
   const rec = asRecord(raw);
   const resource = rec?.resource;
@@ -49,13 +61,7 @@ function resourceUrlOnHost(host: string, raw: unknown): string | null {
         ? (asRecord(resource)!.url as string)
         : null;
   if (!url) return null;
-  try {
-    const u = new URL(url);
-    if (u.protocol !== "https:" || u.hostname.toLowerCase() !== host.toLowerCase()) return null;
-    return u.toString();
-  } catch {
-    return null;
-  }
+  return accept(url);
 }
 
 /** /.well-known/x402 の resources を、そのホストの https URL だけに絞って返す（文字列 URL と accepts 付きオブジェクトの両方）。 */

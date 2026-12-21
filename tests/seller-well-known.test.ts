@@ -23,6 +23,14 @@ test("well-known は同じホストの https だけを取る（他ホスト・ht
   assert.deepEqual(wellKnownResources("agents.aigora.org", { resources: "nope" }), []);
 });
 
+test("resource URL の userinfo・ポート・fragment は捨てる", () => {
+  const entries = wellKnownResourceEntries("apix402data.com", {
+    resources: ["https://user:pass@apix402data.com:8443/api/census#frag"],
+  });
+  assert.equal(entries.length, 1);
+  assert.equal(entries[0]?.url, "https://apix402data.com/api/census");
+});
+
 test("402 の本文を目録の 1 件にする（Celo・POST・payTo）", () => {
   const item = catalogItemFrom402("https://agents.aigora.org/extract", fx.paymentRequired);
   assert.equal(item.resourceUrl, "https://agents.aigora.org/extract");
