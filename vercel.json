@@ -1,5 +1,6 @@
 {
   "ignoreCommand": "node scripts/vercel-ignore-build.mjs",
+  "buildCommand": "node scripts/db-required-build.mjs",
   "crons": [
     {
       "path": "/api/cron/index-funders",
