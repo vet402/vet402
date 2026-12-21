@@ -93,3 +93,27 @@ test("no page render fetches this site's own state document", () => {
   assert.ok(meta.length > 0);
   assert.doesNotMatch(meta, /await|homeDescription/, "it runs on every page that inherits the root share image");
 });
+
+// 2026-12-22: the card's document has no alternatives, so it must never be stored under the API's key.
+test("the record card uses its own 60 second cache key, and the API keeps its own", async () => {
+  const mod = await import("@/lib/api/check-seller-cache");
+  const keys: string[][] = [];
+  const revalidate: unknown[] = [];
+  const stored = { out: { not_in_catalog: false, recommendation: null }, cacheReadAt: new Date().toISOString() };
+  mod.__setCheckSellerCacheForTests(((_fn: unknown, k: string[], o: { revalidate?: number }) => {
+    keys.push(k);
+    revalidate.push(o.revalidate);
+    return async () => stored;
+  }) as never);
+  try {
+    const input = { url: "https://api.example.com/v1/x", method: "GET", observatoryId: "00000000-0000-4000-8000-000000000001" };
+    await mod.getCheckSellerCached({} as CheckSellerDeps, input);
+    await mod.getRecordCardCheckCached({} as CheckSellerDeps, input);
+    await readRecordPageCheck(input.url, { observatoryId: input.observatoryId, method: "GET" });
+  } finally {
+    mod.__setCheckSellerCacheForTests(null);
+  }
+  assert.deepEqual(keys.map((k) => k[0]), ["check-seller:v5", "check-seller-card:v1", "check-seller-card:v1"]);
+  assert.deepEqual(keys[0].slice(1), keys[1].slice(1));
+  assert.deepEqual(revalidate, [60, 60, 60]);
+});

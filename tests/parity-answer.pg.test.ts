@@ -44,7 +44,7 @@ if (!TEST_DB) {
     const { NextRequest } = await import("next/server");
     const { canonicalUrl, resourceId } = await import("@/lib/ids/canonical");
     const { decisionCache } = await import("@/lib/decision/cache");
-    const { mcpDeps } = await import("@/lib/mcp/deps");
+    const { mcpDeps, setMcpDepsForTest } = await import("@/lib/mcp/deps");
     const { checkSeller, safePayPlanOf } = await import("@/lib/mcp/tools");
     const { handleCheck } = await import("@/lib/api/check-handler");
     const { handleKeylessCheckRoute } = await import("@/lib/api/keyless-check-route");
@@ -135,8 +135,21 @@ if (!TEST_DB) {
       switch (entry) {
         case "record_page": {
           // /observatory/e/[id]/page.tsx（S3）: readRecordPageCheck(url, { observatoryId, method })
-          const out = await readRecordPageCheck(row.resource_url, { timeoutMs: 30_000, observatoryId: row.id, method: row.method });
-          return out ? normCheck(out as never) : EMPTY;
+          // 2026-12-22: カードが描かない2つの読み（代替の候補・同じ URL の他の出品）を、頁の配線ごと呼んでいないことも見る。
+          const base = mcpDeps();
+          const unused: string[] = [];
+          setMcpDepsForTest({
+            ...base,
+            verdictAlternativesIndex: async () => (unused.push("alternatives"), null),
+            sameResourceListings: async () => (unused.push("same_resource"), []),
+          });
+          try {
+            const out = await readRecordPageCheck(row.resource_url, { timeoutMs: 30_000, observatoryId: row.id, method: row.method });
+            assert.deepEqual(unused, [], "record page must not read what the card does not draw");
+            return out ? normCheck(out as never) : EMPTY;
+          } finally {
+            setMcpDepsForTest(null);
+          }
         }
         case "card_reread":
           // SellerVerdictCard（S3）: /api/v1/check?url=&method=&endpoint=<この出品の id>
@@ -220,6 +233,14 @@ if (!TEST_DB) {
           decisionCache.clear();
           const got = await listingEntry(e, row);
           if (got.observatory_id !== row.id) diffs.push({ key: `${w.id}|listing:${keyOf[row.id]}|${e}`, detail: `want ${row.id} / ${e}=${show(got)}` });
+          // 2026-12-22: 記録ページは別の読み方をするので、判定・理由コード・理由の文も endpoint 付き check と比べる。
+          if (e === "record_page") {
+            decisionCache.clear();
+            const ref = await listingEntry("card_reread", row);
+            if (got.recommendation !== ref.recommendation || got.reason_codes !== ref.reason_codes || got.texts !== ref.texts) {
+              diffs.push({ key: `${w.id}|listing:${keyOf[row.id]}|${e}|verdict`, detail: `check=${show(ref)} / ${e}=${show(got)}` });
+            }
+          }
         }
       }
 

@@ -6,6 +6,7 @@
 import { cache } from "react";
 import { homeBodyForSettledCount } from "@/lib/og/home-copy";
 import { getObservatoryStatsCached } from "@/lib/observatory/cached-reads";
+import { validateL1SettledTwoTier } from "@/lib/observatory/settled-two-tier";
 
 export function settledFromPublicState(body: unknown): number | null {
   if (!body || typeof body !== "object") return null;
@@ -21,7 +22,9 @@ export function settledFromPublicState(body: unknown): number | null {
  */
 export const readProductionSettledPurchases = cache(async (): Promise<number | null> => {
   try {
-    return settledFromPublicState(await getObservatoryStatsCached());
+    const stats = await getObservatoryStatsCached();
+    // The state route answers 503 when the two tiers do not add up. Say no count then, as before.
+    return validateL1SettledTwoTier(stats.l1).ok ? settledFromPublicState(stats) : null;
   } catch {
     return null;
   }
