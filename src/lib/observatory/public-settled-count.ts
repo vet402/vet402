@@ -1,13 +1,11 @@
 // ============================================================
-// 公開の state 文書から l1.settled を読む。homeDescription は homeBodyForSettledCount に渡す。
-// 入口: PUBLIC_SETTLED_STATE_URL, settledFromPublicState, readProductionSettledPurchases, homeDescription。
-// 注意: readProductionSettledPurchases のコメントは No database connection。
+// 公開の state 文書と同じ共有の読み（5 分）から l1.settled を読む。homeDescription は homeBodyForSettledCount に渡す。
+// 入口: settledFromPublicState, readProductionSettledPurchases, homeDescription。
+// 注意: 自分のサイトへ HTTP で読みに行かない。
 // ============================================================
 import { cache } from "react";
 import { homeBodyForSettledCount } from "@/lib/og/home-copy";
-
-/** The public state document. Same field the production homepage publishes as Settled purchases. */
-export const PUBLIC_SETTLED_STATE_URL = "https://vet402.com/api/v1/observatory/state";
+import { getObservatoryStatsCached } from "@/lib/observatory/cached-reads";
 
 export function settledFromPublicState(body: unknown): number | null {
   if (!body || typeof body !== "object") return null;
@@ -16,16 +14,14 @@ export function settledFromPublicState(body: unknown): number | null {
   return typeof n === "number" && Number.isFinite(n) ? n : null;
 }
 
-/** Read l1.settled from the public production state document. No database connection. */
+/**
+ * The settled-purchase count of the public state document, from the same shared 5-minute read the
+ * state route publishes it from. No HTTP request to this site (2026-12-21: this read used to fetch
+ * the state document on every page render).
+ */
 export const readProductionSettledPurchases = cache(async (): Promise<number | null> => {
   try {
-    const res = await fetch(PUBLIC_SETTLED_STATE_URL, {
-      headers: { accept: "application/json" },
-      signal: AbortSignal.timeout(4000),
-      cache: "no-store",
-    });
-    if (!res.ok) return null;
-    return settledFromPublicState(await res.json());
+    return settledFromPublicState(await getObservatoryStatsCached());
   } catch {
     return null;
   }
