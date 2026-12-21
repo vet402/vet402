@@ -16,7 +16,7 @@ function missing(): Response {
 
 export function GET(): Response {
   const token = process.env.SELLER_PLAN_SELF_PROOF_TOKEN;
-  if (typeof token !== "string" || !TOKEN.test(token)) return missing();
+  if (typeof token !== "string" || token.length !== 64 || !TOKEN.test(token)) return missing();
   return new Response(token, {
     status: 200,
     headers: {
