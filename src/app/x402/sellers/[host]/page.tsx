@@ -180,7 +180,7 @@ export function ReputationSellerArticle({
         {latestRecordId ? (
           <p className="doc-p mt-8">
             Get an email when this record changes:{" "}
-            <Link href={`/observatory/e/${latestRecordId}`} className="underline">
+            <Link prefetch={false} href={`/observatory/e/${latestRecordId}`} className="underline">
               open the latest record and use the alert form
             </Link>
             .

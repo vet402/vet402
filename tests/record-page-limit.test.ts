@@ -2,6 +2,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
+import { execSync } from "node:child_process";
 import {
   RECORD_PAGE_RL_LIMIT,
   RECORD_PAGE_RL_WINDOW_MS,
@@ -31,11 +32,6 @@ test("record pages answer 429 with Retry-After after 300 requests in one hour fr
   assert.ok(html.includes("record pages more than 300 times in the last hour"));
   assert.ok(html.includes(`href="${PATH}"`));
   assert.equal(await recordPageRateLimitResponse(req("203.0.113.72")), null, "another IP still passes");
-  assert.equal(
-    await recordPageRateLimitResponse(req("203.0.113.71", { "next-router-prefetch": "1" })),
-    null,
-    "prefetches use their own bucket",
-  );
 });
 
 test("only record pages are counted, and the proxy applies the limit", () => {
@@ -45,10 +41,26 @@ test("only record pages are counted, and the proxy applies the limit", () => {
   assert.match(readFileSync("src/proxy.ts", "utf8"), /isRecordPagePath\(request\.nextUrl\.pathname\)/);
 });
 
+// Next drops the prefetch headers before the proxy runs, so a prefetch counts like a click. A list of 40 links
+// would use up the hour by scrolling. Every link to a record page turns prefetch off instead.
+test("every Link to a record page has prefetch off", () => {
+  const files = execSync("grep -rl 'observatory/e/' src --include='*.tsx'", { encoding: "utf8" }).trim().split("\n");
+  const missing: string[] = [];
+  for (const f of files) {
+    const src = readFileSync(f, "utf8");
+    for (const m of src.matchAll(/<Link\b[\s\S]*?href=\{?[`"]\/observatory\/e\/[\s\S]*?>/g)) {
+      if (!/prefetch=\{false\}/.test(m[0])) missing.push(`${f}: ${m[0].slice(0, 80)}`);
+    }
+  }
+  assert.ok(files.length >= 9, "the search found the files with record links");
+  assert.deepEqual(missing, []);
+});
+
 test("the status strip polls every five minutes and not from a hidden tab", () => {
   const src = readFileSync("src/components/site/StatusBanner.tsx", "utf8");
   assert.match(src, /CACHE_TTL_MS = 5 \* 60_000/);
   assert.match(src, /if \(bypassCache && document\.visibilityState === "hidden"\) return;/);
+  assert.match(src, /if \(document\.visibilityState !== "hidden"\) load\(false\);/);
 });
 
 test("the host receipt starts from the host's listings, not from every settlement", () => {

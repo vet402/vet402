@@ -270,7 +270,7 @@ export default async function ImpactPage() {
                           {r.at.slice(0, 16).replace("T", " ")}
                         </td>
                         <td className="break-all">
-                          <Link href={`/observatory/e/${r.endpointId}`} className="underline">
+                          <Link prefetch={false} href={`/observatory/e/${r.endpointId}`} className="underline">
                             {r.resourceKey}
                           </Link>
                         </td>

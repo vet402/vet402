@@ -444,7 +444,7 @@ export default async function ObservatoryPage({
                 {overview.rows.map((row) => (
                   <tr key={row.id}>
                     <td className="whitespace-nowrap">
-                      <Link
+                      <Link prefetch={false}
                         href={`/observatory/e/${row.id}`}
                         className="flex min-h-11 min-w-0 max-w-[11rem] items-center truncate underline decoration-1 hover:decoration-2 sm:max-w-[24rem]"
                         title={row.resourceKey}

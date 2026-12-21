@@ -130,7 +130,8 @@ export function StatusBanner({ variant = "strip" }: { variant?: "quiet" | "strip
         });
     };
 
-    load(false);
+    // A tab opened in the background reads nothing until it is shown.
+    if (document.visibilityState !== "hidden") load(false);
     // The interval bypasses the cache. A cache hit on the tick would skip the
     // fetch for another full TTL, so a recovered index would stay on screen.
     const id = window.setInterval(() => load(true), CACHE_TTL_MS);

@@ -73,7 +73,7 @@ export default async function DecisionsPage() {
     <tr key={`${r.at}-${i}`}>
       <td className="whitespace-nowrap text-brand-lift">{r.at.slice(0, 16).replace("T", " ")}</td>
       <td className="max-w-[12rem] text-brand sm:max-w-[18rem]">
-        <Link
+        <Link prefetch={false}
           href={`/observatory/e/${r.endpointId}`}
           className="block truncate underline"
           title={r.resourceKey}

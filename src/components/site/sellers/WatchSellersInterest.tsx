@@ -13,7 +13,7 @@ export function WatchSellersInterest({ recordId }: { recordId: string | null }) 
       <p className="doc-p mt-4 text-sm text-brand-lift" aria-live="polite">
         Thanks. Until then, each{" "}
         {recordId ? (
-          <Link href={`/observatory/e/${recordId}`} className="underline">
+          <Link prefetch={false} href={`/observatory/e/${recordId}`} className="underline">
             record page
           </Link>
         ) : (
