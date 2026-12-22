@@ -738,6 +738,17 @@ export default async function PrivacyPage() {
               the agent id or account that was asked about and the fixed caller name <code>vet402.com-mcp</code>,
               and nothing about the person asking.
             </li>
+            {/* 2026-12-23 オーナー承認（06:03）。MCP の gateway_pay_plan（src/lib/mcp/gateway-pay-plan.ts・src/lib/gateway/api.ts）。
+                文は承認どおり。tests/gateway-pay-plan.test.ts が文と、送る中身・ヘッダーを固定する。 */}
+            <li>
+              <strong>Circle</strong> Gateway API (<code>gateway-api.circle.com</code>). Since 2026-12-23, when the{" "}
+              <code>gateway_pay_plan</code> MCP tool is called, vet402&apos;s servers send Circle the wallet address
+              given in that call, to read its Gateway USDC balance and to get fee estimates. A fee request also carries
+              the chains and an amount taken from seller prices. The IP address and User-Agent of the person asking are
+              not sent. vet402 does not write the wallet address to its database. The server keeps the result in memory
+              and reuses it for up to 30 seconds for the same address. The entry can stay in memory until it is replaced
+              or the server process ends.
+            </li>
             {/* 2026-12-08 privacy D7: src/lib/x402/cdp-facilitator.ts（verify / settle）。paid/check は
                 paidCheckDiscovery で resource.url を route だけに替える（441a3ac8）。鍵なしの超過分（keyless-daily/overage-payment.ts）
                 も overageResource で route だけ（origin + path）を 402 に出し、CDP へは払い手の resource をその値に替えて渡す
