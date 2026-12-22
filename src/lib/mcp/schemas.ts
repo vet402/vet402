@@ -582,6 +582,20 @@ export const requestPaymentApprovalInput = z.object({
   agent_purpose: z.string().max(280).optional().describe(INPUT_TEXT.agent_purpose),
 });
 
+/** 承認払いの2つの tool の next_action。NextActionV1 の欄に mcp_args_needed と retry_after_seconds を足した形。 */
+export const approvalNextActionSchema = z
+  .object({
+    action_kind: z.enum(["call_mcp_tool", "call_standard_x402", "abort"]),
+    mcp_tool: z.enum(["get_payment_approval", "request_payment_approval", "check_after_payment"]).nullable(),
+    mcp_args: z.record(z.string(), z.unknown()).nullable(),
+    sdk_call: z.null(),
+    protect_recommended: z.boolean(),
+    reason_code: z.string(),
+    mcp_args_needed: z.array(z.string()),
+    retry_after_seconds: z.number().int().nullable(),
+  })
+  .strict();
+
 export const requestPaymentApprovalOutput = z
   .object({
     refused: z.boolean().optional(),
@@ -603,6 +617,8 @@ export const requestPaymentApprovalOutput = z
       .strict()
       .optional(),
     tried: z.array(z.object({ url: z.string(), codes: z.array(z.string()) }).strict()).optional(),
+    next_step: z.string().optional(),
+    next_action: approvalNextActionSchema.optional(),
   })
   .strict();
 
@@ -632,6 +648,9 @@ export const getPaymentApprovalOutput = z
         get_purchase_receipts: z.string(),
       })
       .strict(),
+    record_url: z.string().nullable(),
+    next_step: z.string(),
+    next_action: approvalNextActionSchema,
   })
   .strict();
 

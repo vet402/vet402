@@ -2602,7 +2602,8 @@ paths:
         and the feedback's public https feedbackURI (no redirects, 256 KB cap),
         `check_payment_proof` and `check_after_payment`, which read the transaction over the
         RPC of its chain, `check_concordium_agent`, which reads vet402-concordium.fly.dev,
-        `request_payment_approval`, which requests the x402 URL to read its payment terms, and
+        `request_payment_approval`, which requests the x402 URL to read its payment terms,
+        `get_payment_approval`, which reads USDC on Base when the signed header is no longer held, and
         `gateway_pay_plan` (listed when `GATEWAY_PAY_PLAN_ENABLED` is on), which sends the
         wallet address to the Circle Gateway API at gateway-api.circle.com.
         Calls are counted per client kind and UTC day in `client_usage_daily`

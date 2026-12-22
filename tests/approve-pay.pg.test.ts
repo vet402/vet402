@@ -19,6 +19,7 @@ import { handleApprovalWalletCheck } from "@/lib/approve/handle-wallet-check";
 import { handleApprovalReject } from "@/lib/approve/handle-reject";
 import { getPaymentApproval } from "@/lib/approve/get";
 import { newRetrievalToken } from "@/lib/approve/secrets";
+import { resourceId } from "@/lib/ids/canonical";
 import { BASE_USDC } from "@/lib/observatory/x402-payer";
 import { TERMS_BASE_NETWORK } from "../packages/sdk/src/terms-match";
 import { assertTestDatabaseIsNotProduction } from "./helpers/pg-test-guard";
@@ -208,9 +209,48 @@ if (!TEST_DB) {
       assert.ok(first.payment_header);
       assert.equal(first.payment_header?.value.length > 0, true);
 
-      const second = await getPaymentApproval(db, id, secrets.retrievalToken);
+      assert.equal(first.next_action.reason_code, "pay_seller_once");
+      assert.equal(wrong.next_action.reason_code, "retrieval_token_required");
+
+      // 2回目はヘッダが無いのでチェーンを読む（試験では偽の読み手）。行に残った payer と nonce で聞き、期限内は新しい承認へ進めない。
+      const row = await getApprovalById(db, id);
+      const nowSec = Math.floor(Date.now() / 1000);
+      const askWith = (used: boolean, blockTimestamp: number) =>
+        getPaymentApproval(db, id, secrets.retrievalToken, {
+          readAuthorization: async (input) => {
+            assert.equal(input.payer, PAY_ACCOUNT.address.toLowerCase());
+            assert.equal(input.nonce, row?.eip3009Nonce);
+            return { used, blockTimestamp };
+          },
+        });
+      const second = await askWith(false, nowSec);
       if (second === "missing") return;
       assert.equal(second.payment_header, null);
+      assert.equal(second.next_action.reason_code, "authorization_unused_live");
+      const later = await askWith(false, nowSec + 3_600);
+      assert.equal(later !== "missing" && later.next_action.mcp_tool, "request_payment_approval");
+      const used = await askWith(true, nowSec + 3_600);
+      assert.equal(used !== "missing" && used.next_action.reason_code, "authorization_used");
+    });
+
+    await t.test("record_url is the record page of the listing on Base with the same method", async () => {
+      await db.execute(sql`TRUNCATE payment_approval_requests`);
+      const url = "https://api.example.org/record-url-s1";
+      await db.delete(schema.x402Endpoints).where(eq(schema.x402Endpoints.resourceUrl, url));
+      const [ep] = await db
+        .insert(schema.x402Endpoints)
+        .values({ resourceKey: `GET ${url}`, resourceUrl: url, resourceId: resourceId("GET", url), method: "GET", network: TERMS_BASE_NETWORK, status: "active" })
+        .returning();
+      try {
+        const id = "test-record-url";
+        const secrets = await insertPending(db, id, "record-url-s1");
+        assert.equal((await signPendingRow(db, id)).code, "approved");
+        const out = await getPaymentApproval(db, id, secrets.retrievalToken);
+        assert.ok(out !== "missing" && out.payment_header);
+        assert.equal(out.record_url, `https://vet402.com/observatory/e/${ep!.id}`);
+      } finally {
+        await db.delete(schema.x402Endpoints).where(eq(schema.x402Endpoints.id, ep!.id));
+      }
     });
 
     await t.test("same signature cannot approve a second pending id", async () => {
