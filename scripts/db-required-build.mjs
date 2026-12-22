@@ -3,7 +3,9 @@
 // CI と手元は package.json の "next build" のまま。
 // DB_REQUIRED_GATE=enforce のときだけ --enforce。既定は observe。
 // observe では、関門の起動そのものに失敗しても（tsx が無い・起動できない・時間切れ）1行出して next build に進む。
-// enforce のときだけ止める（起動の失敗は 2、関門の 1/2 はそのまま）。関門の子プロセスは全体で 60 秒まで。
+// enforce のときだけ止める。node を起動できない・時間切れ・シグナルで終わったときは 2。
+// 起動したあとの失敗は子の終了コードのまま（tsx が無いと node が 1 で終わる）。関門の 1/2 もそのまま。
+// 関門の子プロセスは全体で 60 秒まで。
 // next build 自体の起動失敗は今どおり止める。
 import { spawnSync } from "node:child_process";
 import { createRequire } from "node:module";

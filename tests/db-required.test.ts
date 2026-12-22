@@ -251,3 +251,10 @@ test("ホスト名だけがエラー文にあっても消す", async () => {
   const out = redactSecrets("getaddrinfo ENOTFOUND db-secret-host.example.internal", url);
   assert.equal(out.includes("db-secret-host"), false, out);
 });
+
+test("パスワードがホスト名の一部でも、ホスト名が崩れた形で残らない", async () => {
+  const { redactSecrets } = await import("../scripts/db-required");
+  const url = "postgres://u:p@ep-secret-host-9.example.invalid";
+  const out = redactSecrets("getaddrinfo ENOTFOUND ep-secret-host-9.example.invalid", url);
+  assert.equal(out, "getaddrinfo ENOTFOUND [redacted]");
+});

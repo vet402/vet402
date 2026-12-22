@@ -97,17 +97,17 @@ export function redactSecrets(text: string, url: string | undefined): string {
     out = out.split(url).join("[redacted]");
     try {
       const parsed = new URL(url);
-      if (parsed.password) {
-        out = out.split(parsed.password).join("[redacted]");
-        const decoded = safeDecode(parsed.password);
-        if (decoded) out = out.split(decoded).join("[redacted]");
+      // 消す語を集め、長い順に消す。短い語（パスワード等）を先に消すと、それを含む長い語（ホスト名等）が崩れた形で残る。
+      // ホスト名も消す（getaddrinfo ENOTFOUND <host> などでホスト名だけが残らないように）。
+      const words = new Set<string>();
+      for (const part of [parsed.password, parsed.username, parsed.hostname]) {
+        if (!part) continue;
+        words.add(part);
+        const decoded = safeDecode(part);
+        if (decoded) words.add(decoded);
       }
-      // getaddrinfo ENOTFOUND <host> などでホスト名だけが残らないようにする。
-      if (parsed.hostname) out = out.split(parsed.hostname).join("[redacted]");
-      if (parsed.username) {
-        out = out.split(parsed.username).join("[redacted]");
-        const decoded = safeDecode(parsed.username);
-        if (decoded) out = out.split(decoded).join("[redacted]");
+      for (const word of [...words].sort((a, b) => b.length - a.length)) {
+        out = out.split(word).join("[redacted]");
       }
     } catch {
       /* URL でなければそのまま */
