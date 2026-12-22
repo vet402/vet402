@@ -789,10 +789,16 @@ export function evmIndexFailures(summaries: readonly EvmIndexSummary[]): string[
  * 外したチェーンは `skipped: excluded_from_this_run` で要約に残す（読み手が「回っていない」と分かるように）。
  */
 export async function indexEvm(
-  options: { budgetMs?: number; classifier?: WashClassifier; excludeChains?: readonly string[] } = {},
+  options: {
+    budgetMs?: number;
+    classifier?: WashClassifier;
+    excludeChains?: readonly string[];
+    /** Test seam: 1 本の走査（既定は indexEvmChain）。各本に渡る予算を確かめるのに使う。 */
+    indexChain?: typeof indexEvmChain;
+  } = {},
 ): Promise<EvmIndexSummary[]> {
   const out: EvmIndexSummary[] = [];
-  const { excludeChains = [], ...chainOptions } = options;
+  const { excludeChains = [], indexChain = indexEvmChain, ...chainOptions } = options;
   const chains = evmChainsForRun(excludeChains);
   const perChain = perChainBudgetMs(options.budgetMs ?? 120_000, chains);
   for (const chain of EVM_INDEX_CHAINS) {
@@ -801,7 +807,7 @@ export async function indexEvm(
       continue;
     }
     try {
-      out.push(await indexEvmChain(chain, { ...chainOptions, budgetMs: perChain }));
+      out.push(await indexChain(chain, { ...chainOptions, budgetMs: perChain }));
     } catch (error) {
       // 2026-09-04: 原因文字列を切らない（120 字で切って原因が読めなかった）。呼び手は
       // `skipped` が error: で始まる chain を「失敗」と数えて ok:false にする。
