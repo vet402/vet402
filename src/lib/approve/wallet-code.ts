@@ -1,0 +1,78 @@
+// ============================================================
+// 承認払いの財布の形を、署名の前に確かめる（J2 #7・2026-12-22）。
+//
+// 承認払いは EOA の ECDSA 署名（EIP-3009 TransferWithAuthorization）だけを扱う（verify-signature.ts は ecrecover だけ）。
+// EIP-7702 で委任された EOA（コードが 0xef0100 + 20 バイト）は、鍵の持ち主のほかに委任先のコードも財布を動かせる。
+// 鍵が漏れた財布に掃き出し用の委任が付いている例もあるので、人が署名する前に止めて理由を返す。
+// コントラクトの財布（Safe など）は ECDSA で検証できず、署名しても signature_mismatch で落ちるだけなので、先に止める。
+// 実測 2026-12-22: Base USDC の実装 0x2ce6311d…d779（version 2）のコードに ERC-1271 の selector 0x1626ba7e は見当たらない。
+// だから「USDC が委任先に判定させる」とは書かない。止める理由は委任先が財布を動かせることだけ。
+//
+// 読めないとき（RPC の失敗・時間切れ）は止める側に倒す。
+// 理由: 止めても人はもう一度押せば済むが、通すと委任の付いた財布の署名を渡すことになり、渡した署名は取り消せない。
+//
+// お金の流れ（誰に・いくら・どのチェーン）は変えない。止める方向だけ。
+// ============================================================
+import { getAddress, type Address } from "viem";
+import { getPublicClient } from "@/lib/chain/client";
+import { BASE_CHAIN_ID } from "@/lib/chain/config";
+
+/** EIP-7702 の委任の印（0xef0100 の後に委任先の 20 バイト）。 */
+export const EIP7702_DELEGATION_PREFIX = "0xef0100";
+const EIP7702_DESIGNATOR_HEX_LEN = 2 + (3 + 20) * 2;
+
+export type WalletCodeKind = "eoa" | "eip7702_delegated" | "contract";
+
+export type WalletCodeReader = (address: Address) => Promise<string | undefined | null>;
+
+export type ApprovalWalletCheck =
+  | { ok: true }
+  | { ok: false; code: "eip7702_delegated_wallet" | "contract_wallet" | "wallet_code_unreadable"; reason: string };
+
+export const WALLET_CHECK_REASON = {
+  eip7702_delegated_wallet:
+    "This wallet has an EIP-7702 delegation, so code at another address can also act for it. vet402 stops before signing. Use a wallet without a delegation.",
+  contract_wallet:
+    "This address is a smart contract wallet. Payment approval takes a plain EOA signature only, so vet402 stops before signing.",
+  wallet_code_unreadable:
+    "vet402 could not read this wallet's code on Base, so it stops before signing. Try again in a minute.",
+} as const;
+
+/** undefined は viem が "0x"（コード無し）を変換した値。null は RPC の result: null で、読めなかった扱い（呼び手が先に止める）。 */
+export function classifyWalletCode(code: string | undefined): WalletCodeKind {
+  if (code === undefined) return "eoa";
+  const c = code.toLowerCase();
+  if (c === "" || c === "0x") return "eoa";
+  if (c.startsWith(EIP7702_DELEGATION_PREFIX) && c.length === EIP7702_DESIGNATOR_HEX_LEN) return "eip7702_delegated";
+  return "contract";
+}
+
+export async function checkApprovalWallet(address: string, readCode: WalletCodeReader): Promise<ApprovalWalletCheck> {
+  let addr: Address;
+  try {
+    addr = getAddress(address);
+  } catch {
+    return { ok: false, code: "wallet_code_unreadable", reason: WALLET_CHECK_REASON.wallet_code_unreadable };
+  }
+  let code: string | undefined | null;
+  try {
+    code = await readCode(addr);
+  } catch {
+    return { ok: false, code: "wallet_code_unreadable", reason: WALLET_CHECK_REASON.wallet_code_unreadable };
+  }
+  // RPC の result: null は「コードが無い」ではなく「読めなかった」。EOA と呼ばずに止める。
+  if (code === null || (code !== undefined && !/^0x[0-9a-fA-F]*$/.test(code))) {
+    return { ok: false, code: "wallet_code_unreadable", reason: WALLET_CHECK_REASON.wallet_code_unreadable };
+  }
+  const kind = classifyWalletCode(code);
+  if (kind === "eoa") return { ok: true };
+  if (kind === "eip7702_delegated") {
+    return { ok: false, code: "eip7702_delegated_wallet", reason: WALLET_CHECK_REASON.eip7702_delegated_wallet };
+  }
+  return { ok: false, code: "contract_wallet", reason: WALLET_CHECK_REASON.contract_wallet };
+}
+
+/** 本番の読み手: Base の RPC で eth_getCode（latest）。 */
+export const readBaseWalletCode: WalletCodeReader = async (address) => {
+  return getPublicClient(BASE_CHAIN_ID).getCode({ address, blockTag: "latest" });
+};
