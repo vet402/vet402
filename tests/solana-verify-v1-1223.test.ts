@@ -159,7 +159,10 @@ function answer(method: string, params: unknown[]): unknown {
             : null,
         ],
       };
+    case "getFirstAvailableBlock":
+      return 0;
     case "getSignaturesForAddress":
+      if ((params[1] as { before?: string } | undefined)?.before) return [];
       return current && landed
         ? [{ signature: currentSig, slot: SLOT, err, memo: null, blockTime: current.blockTime === undefined ? BLOCK_TIME : current.blockTime, confirmationStatus: "finalized" }]
         : [];

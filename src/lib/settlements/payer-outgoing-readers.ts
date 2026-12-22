@@ -119,7 +119,8 @@ const ROBINHOOD_CHAIN = defineChain({
 });
 
 export type PayerOutgoingReadResult =
-  | { ok: true; transfers: ChainTransfer[]; readThroughMs?: number }
+  /** stoppedBy: 途中で止まった理由。readThroughMs まで（その時刻を含む）は読み切っている。 */
+  | { ok: true; transfers: ChainTransfer[]; readThroughMs?: number; stoppedBy?: { reason: "budget" | "read_failed"; detail: string } }
   | { ok: false; detail: string };
 
 export type PayerOutgoingReader = (q: {
@@ -330,13 +331,15 @@ function makeAlchemyFirstEvmPayerOutgoingReader(cfg: EvmOutgoingConfig): PayerOu
     throwIfAborted(query.signal);
     const deadline = typeof query.timeoutMs === "number" ? Date.now() + query.timeoutMs : Infinity;
     let alchemyDetail: string | undefined;
+    // Alchemy が黙り込んでも RPC に回せるよう、使ってよい時間は残りの半分まで。
+    const alchemyDeadline = deadline === Infinity ? Infinity : Date.now() + (deadline - Date.now()) / 2;
     if (isAlchemyEnabled(cfg.chainId)) {
       try {
         const viaAlchemy = await readPayerOutgoingViaTransferPages(
           query.payer,
           query.from,
           query.to,
-          deadline,
+          alchemyDeadline,
           query.signal,
           (payer, opts) => alchemyFetch(payer, { ...opts, contractAddress: cfg.token, chainId: cfg.chainId }),
           { contractAddress: cfg.token, chainId: cfg.chainId },
@@ -363,8 +366,9 @@ function makeAlchemyFirstEvmPayerOutgoingReader(cfg: EvmOutgoingConfig): PayerOu
     if (remainingMs <= 0) return payerOutgoingFail("Error: transfer read ran past its time limit");
     const viaRpc = await rpcReader({ ...query, timeoutMs: remainingMs });
     // 両方だめだった時は、先に試した Alchemy の理由も残す（RPC の理由だけだと、索引側の故障に気づけない）。
+    // 保存は 300 字まで（redactForLog）なので、後ろの Alchemy の理由が切れないよう RPC の理由を縮める。
     if (viaRpc.ok || !alchemyDetail) return viaRpc;
-    return payerOutgoingFail(`${viaRpc.detail} [alchemy: ${alchemyDetail}]`);
+    return payerOutgoingFail(`${viaRpc.detail.slice(0, 170)} [alchemy: ${alchemyDetail}]`);
   };
 }
 
@@ -825,6 +829,33 @@ export function makeStellarPayerOutgoingReader(client?: StellarHorizonLateReadCl
   };
 }
 
+const SOLANA_PAYER_SIGNATURES_PER_PAGE = 1_000;
+const SOLANA_PAYER_MAX_PAGES = 20;
+
+type SolanaHistoryFloorClient = {
+  getFirstAvailableBlock(): Promise<number | bigint>;
+  getBlockTime(slot: number | bigint): Promise<number | bigint | null>;
+};
+
+/**
+ * 署名の一覧が、窓の始端より古い署名を見せずに尽きた時の判定。口座の履歴が本当に短いのか、RPC が古い履歴を
+ * 捨てているのかは一覧だけでは分からない（2026-12-23: publicnode は約 1 日分しか持たず、窓が「ok・0 件」になった）。
+ * RPC が持つ最初のブロックが窓の始端より古い時だけ「本当に短い」とみなす。確かめられなければ null 以外（理由）を返す。
+ */
+async function solanaHistoryGap(c: SolanaHistoryFloorClient, fromSeconds: number): Promise<string | null> {
+  try {
+    const first = await c.getFirstAvailableBlock();
+    if (first == null) return "solana_history_floor_unknown";
+    if (BigInt(first) === 0n) return null; // 創始ブロックから持っている
+    const time = await c.getBlockTime(first);
+    if (time == null || !Number.isFinite(Number(time)) || Number(time) <= 0) return "solana_history_floor_unknown";
+    if (Number(time) < fromSeconds) return null;
+    return `solana_history_too_short: rpc_first_block=${new Date(Number(time) * 1000).toISOString()}`;
+  } catch (e) {
+    return `solana_history_floor_unknown: ${formatPayerOutgoingFailure(e)}`;
+  }
+}
+
 export function makeSolanaPayerOutgoingReader(): PayerOutgoingReader {
   return async ({ network, payer, from, to, timeoutMs, signal }) => {
     if (network !== SOLANA_MAINNET_CAIP2) return payerOutgoingFail("wrong_network");
@@ -832,6 +863,8 @@ export function makeSolanaPayerOutgoingReader(): PayerOutgoingReader {
     const url = process.env.SOLANA_RPC_URL?.trim();
     if (!url) return payerOutgoingFail("missing_rpc: SOLANA_RPC_URL");
     const deadline = typeof timeoutMs === "number" ? Date.now() + timeoutMs : Infinity;
+    // 取引は 1 本ずつ読むので、締切の少し手前で止まり、読めた所までを返す（呼び手の時間切れに捨てられない）。
+    const softDeadline = typeof timeoutMs === "number" ? Date.now() + timeoutMs * 0.9 : Infinity;
     const { Connection, PublicKey } = await import("@solana/web3.js");
     const conn = new Connection(url, {
       commitment: "confirmed",
@@ -860,11 +893,13 @@ export function makeSolanaPayerOutgoingReader(): PayerOutgoingReader {
     const sigs: { signature: string; blockTime: number }[] = [];
     let before: string | undefined;
     let sigScanComplete = false;
-    for (let pages = 0; pages < 20; pages++) {
+    for (let pages = 0; pages < SOLANA_PAYER_MAX_PAGES; pages++) {
       throwIfAborted(signal);
       if (Date.now() > deadline) return payerOutgoingFail("Error: transfer read ran past its time limit");
-      const page = await conn.getSignaturesForAddress(new PublicKey(account), { limit: 100, ...(before ? { before } : {}) });
+      const page = await conn.getSignaturesForAddress(new PublicKey(account), { limit: SOLANA_PAYER_SIGNATURES_PER_PAGE, ...(before ? { before } : {}) });
       if (page.length === 0) {
+        const gap = await solanaHistoryGap(conn as unknown as SolanaHistoryFloorClient, fromSeconds);
+        if (gap) return payerOutgoingFail(gap);
         sigScanComplete = true;
         break;
       }
@@ -882,7 +917,8 @@ export function makeSolanaPayerOutgoingReader(): PayerOutgoingReader {
         if (!Number.isFinite(blockTime)) return payerOutgoingFail("solana_signature_without_block_time");
         if (blockTime <= toSeconds) sigs.push({ signature: s.signature, blockTime });
       }
-      if (reached || page.length < 100) {
+      // 読み終わりは「窓の始端より古い署名を見た」時だけ。短いページでは終わらず、空のページまで進む。
+      if (reached) {
         sigScanComplete = true;
         break;
       }
@@ -891,10 +927,29 @@ export function makeSolanaPayerOutgoingReader(): PayerOutgoingReader {
     if (!sigScanComplete) return payerOutgoingFail("solana_signature_scan_incomplete");
     const out: ChainTransfer[] = [];
     const seen = new Set<string>();
+    // 古い順に読む。途中で止まっても「この時刻までは読み切った」と言えるので、次の回はその続きから進める。
+    sigs.reverse();
+    const stopBefore = (blockTime: number, stoppedBy: { reason: "budget" | "read_failed"; detail: string }): PayerOutgoingReadResult => {
+      const readThroughMs = blockTime * 1000 - 1;
+      if (readThroughMs <= from.getTime()) return payerOutgoingFail(stoppedBy.detail);
+      // 止まった取引と同じ秒の送金は、次の回にもう一度読む。
+      return { ok: true, transfers: out.filter((t) => Date.parse(t.blockTime) <= readThroughMs).reverse(), readThroughMs, stoppedBy };
+    };
+    let readAny = false;
     for (const { signature, blockTime } of sigs) {
       throwIfAborted(signal);
-      if (Date.now() > deadline) return payerOutgoingFail("Error: transfer read ran past its time limit");
-      const tx = await conn.getParsedTransaction(signature, { maxSupportedTransactionVersion: 1, commitment: "confirmed" });
+      if (Date.now() > softDeadline) {
+        return stopBefore(blockTime, { reason: "budget", detail: "Error: transfer read ran past its time limit" });
+      }
+      let tx: Awaited<ReturnType<typeof conn.getParsedTransaction>>;
+      try {
+        tx = await conn.getParsedTransaction(signature, { maxSupportedTransactionVersion: 1, commitment: "confirmed" });
+      } catch (e) {
+        throwIfAborted(signal);
+        if (!readAny) throw e;
+        return stopBefore(blockTime, { reason: "read_failed", detail: formatPayerOutgoingFailure(e) });
+      }
+      readAny = true;
       // 署名の一覧にあるのに中身が返らない取引は「送金なし」ではなく「読めなかった」。
       if (!tx?.meta) return payerOutgoingFail("solana_transaction_unread");
       if (tx.meta.err) continue;
@@ -922,7 +977,7 @@ export function makeSolanaPayerOutgoingReader(): PayerOutgoingReader {
         blockTime: new Date(blockTime * 1000).toISOString(),
       });
     }
-    return payerOutgoingOk(out);
+    return payerOutgoingOk(out.reverse());
   };
 }
 
