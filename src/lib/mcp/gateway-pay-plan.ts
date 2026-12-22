@@ -32,7 +32,46 @@ export function gatewayPayPlanEnabled(): boolean {
   return process.env.GATEWAY_PAY_PLAN_ENABLED?.trim() === "true";
 }
 
+/** Same-address results are reused this long (one call reads Circle up to 4 times). */
+export const GATEWAY_PLAN_CACHE_TTL_MS = 30_000;
+/** Addresses held at most. The oldest entry is dropped first. */
+export const GATEWAY_PLAN_CACHE_MAX = 500;
+
+/** Per-process cache of plans by lowercase address. Plans with unread balances are not kept. */
+export class GatewayPlanCache {
+  private readonly entries = new Map<string, { at: number; value: GatewayPayPlanOut }>();
+  constructor(
+    private readonly nowMs: () => number = () => Date.now(),
+    private readonly ttlMs = GATEWAY_PLAN_CACHE_TTL_MS,
+    private readonly max = GATEWAY_PLAN_CACHE_MAX,
+  ) {}
+  get(address: string): GatewayPayPlanOut | null {
+    const key = address.toLowerCase();
+    const hit = this.entries.get(key);
+    if (!hit) return null;
+    if (this.nowMs() - hit.at >= this.ttlMs) {
+      this.entries.delete(key);
+      return null;
+    }
+    return hit.value;
+  }
+  set(address: string, value: GatewayPayPlanOut): void {
+    const key = address.toLowerCase();
+    this.entries.delete(key);
+    this.entries.set(key, { at: this.nowMs(), value });
+    while (this.entries.size > this.max) {
+      const oldest = this.entries.keys().next().value;
+      if (oldest === undefined) break;
+      this.entries.delete(oldest);
+    }
+  }
+}
+
+const productionCache = new GatewayPlanCache();
+
 export type GatewayPayPlanDeps = {
+  /** Reuse of same-address results. Production passes the process cache. Tests pass none or their own. */
+  cache?: GatewayPlanCache | null;
   /** Circle reads (tests pass a fake Circle). */
   fetch?: GatewayFetch;
   /** Catalog sellers (tests pass rows). Default: readGatewaySellers on the database. */
@@ -110,6 +149,8 @@ export async function buildGatewayPayPlan(address: string, deps: GatewayPayPlanD
     notes: [OUTPUT_TEXT.gateway_plan_note, OUTPUT_TEXT.gateway_batched_note, OUTPUT_TEXT.gateway_mint_note, OUTPUT_TEXT.gateway_celo_note],
   };
 }
+
+export type GatewayPayPlanOut = Awaited<ReturnType<typeof buildGatewayPayPlan>>;
 
 export const gatewayPayPlanInput = z
   .object({
@@ -204,7 +245,9 @@ export async function runGatewayPayPlanTool(
     return { isError: true, content: [{ type: "text", text: JSON.stringify(body) }] };
   }
   try {
-    const out = await buildGatewayPayPlan(address, deps);
+    const cached = deps.cache?.get(address) ?? null;
+    const out = cached ?? (await buildGatewayPayPlan(address, deps));
+    if (!cached && deps.cache && out.balances.status === "ok") deps.cache.set(address, out);
     return { structuredContent: out, content: [{ type: "text", text: JSON.stringify(out) }] };
   } catch (error) {
     logServerErrorSafe(`mcp.${GATEWAY_PAY_PLAN_TOOL}`, error);
@@ -236,6 +279,6 @@ export function registerGatewayPayPlanTool(
         openWorldHint: true,
       },
     },
-    async (args) => runGatewayPayPlanTool(args, deps ?? {}, state),
+    async (args) => runGatewayPayPlanTool(args, deps ?? { cache: productionCache }, state),
   );
 }

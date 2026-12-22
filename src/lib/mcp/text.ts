@@ -116,7 +116,7 @@ export const TOOL_TEXT = {
     title: "Circle Gateway balance and sellers it can pay",
     description:
       "Required: address (a 0x EVM wallet address). " +
-      "Reads the Circle Gateway USDC balance of that address on each Gateway chain from Circle's key-less API, then lists vet402 catalog sellers that this balance can pay, the route, and the fee Circle estimates. " +
+      "Reads the Circle Gateway USDC balance of that address on each Gateway chain from Circle's key-less API, then lists vet402 catalog sellers whose 402 terms, as copied in the vet402 catalog, this balance could pay, with the route and the fee Circle estimates. check_x402_seller reads the latest record for one URL. " +
       "Route gateway_batched: the seller accepts Circle Gateway batched payments (GatewayWalletBatched) on a chain where the address holds enough Gateway balance. Circle lists no per-payment fee for it. " +
       "Route mint_then_exact: Circle mints USDC from the Gateway balance to the same address on the seller's chain, then that address signs the usual exact payment. " +
       "Celo is not a Circle Gateway chain. When Circle cannot be read, balances are unknown and are not reported as 0. " +

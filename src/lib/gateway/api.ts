@@ -88,18 +88,42 @@ export async function gatewayRead(
     throw new GatewayReadError(name === "TimeoutError" || name === "AbortError" ? "timeout" : "network");
   }
   if (!res.ok) throw new GatewayReadError(`http_${res.status}`);
-  let text: string;
-  try {
-    text = await res.text();
-  } catch {
-    throw new GatewayReadError("network");
-  }
-  if (text.length > GATEWAY_MAX_BODY_BYTES) throw new GatewayReadError("too_large");
+  const text = await readBodyCapped(res, GATEWAY_MAX_BODY_BYTES);
   try {
     return JSON.parse(text) as unknown;
   } catch {
     throw new GatewayReadError("invalid_json");
   }
+}
+
+/** Reads the body as UTF-8, counting bytes as they arrive. Stops and cancels the stream past `max` bytes. */
+async function readBodyCapped(res: Response, max: number): Promise<string> {
+  if (!res.body) return "";
+  const reader = res.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+  try {
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      total += value.byteLength;
+      if (total > max) {
+        await reader.cancel().catch(() => undefined);
+        throw new GatewayReadError("too_large");
+      }
+      chunks.push(value);
+    }
+  } catch (error) {
+    if (error instanceof GatewayReadError) throw error;
+    throw new GatewayReadError("network");
+  }
+  const all = new Uint8Array(total);
+  let at = 0;
+  for (const c of chunks) {
+    all.set(c, at);
+    at += c.byteLength;
+  }
+  return new TextDecoder().decode(all);
 }
 
 function asRecord(v: unknown): Record<string, unknown> | null {

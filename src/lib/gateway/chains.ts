@@ -3,8 +3,8 @@
 //
 // Contracts, tokens and domains come from this table, never from a seller's 402.
 // Source: developers.circle.com (supported-blockchains, contract-addresses) and
-// GET /v1/info + GET /v1/x402/supported read on 2026-12-22. The test
-// tests/gateway-chains.test.ts compares this table with those two responses.
+// GET /v1/info + GET /v1/x402/supported read on 2026-12-22. The tests in
+// tests/gateway-pay-plan.test.ts ("fixed table matches ...") compare this table with those responses.
 //
 // Solana (domain 5) is a Gateway domain, but this table holds EVM chains because the
 // address the tool reads is an EVM address. Celo is not a Gateway chain.

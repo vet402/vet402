@@ -337,11 +337,87 @@ test("output names Celo as outside Gateway and says vet402 is not a delegate", a
   assert.ok(out.notes.some((n) => /not a Gateway delegate/.test(n)));
 });
 
+test("a chain missing from Circle's balances answer is unknown, not 0", async () => {
+  const fake = fakeCircle({ balances: { 26: "2" } });
+  const drop = (async (input: string | URL | Request, init?: RequestInit) => {
+    const res = await fake.fetch(input, init);
+    if (!String(input).endsWith("/v1/balances")) return res;
+    const j = (await res.json()) as { token: string; balances: { domain: number }[] };
+    return Response.json({ ...j, balances: j.balances.filter((b) => b.domain !== 6) });
+  }) as typeof fetch;
+  const out = await plan({ fetch: drop, calls: fake.calls }, [arcBatchedSeller]);
+  assert.equal(out.balances.chains.find((c) => c.domain === 6)?.available_usdc, null);
+  assert.equal(out.balances.chains.find((c) => c.domain === 26)?.available_usdc, "2");
+  assert.equal(out.balances.total_available_usdc, null);
+});
+
+test("mint_then_exact needs price plus fee: 0.05 USDC on Arc does not pay a 0.01 Base seller at a 0.056045 fee", async () => {
+  const out = await plan(fakeCircle({ balances: { 26: "0.05" } }), [baseExactSeller]);
+  assert.equal(out.sellers.items.length, 0);
+  assert.equal(out.fees_status, "ok");
+  const enough = await plan(fakeCircle({ balances: { 26: "0.066045" } }), [baseExactSeller]);
+  assert.equal(enough.sellers.items[0]?.payable, "yes");
+});
+
+test("a Circle body over 256 KB is refused while reading, and the stream is not read to the end", async () => {
+  const { gatewayRead, GatewayReadError, GATEWAY_MAX_BODY_BYTES } = await import("@/lib/gateway/api");
+  let pulled = 0;
+  let cancelled = false;
+  const chunk = new Uint8Array(64 * 1024).fill(0x20);
+  const endless = (async () =>
+    new Response(
+      new ReadableStream<Uint8Array>({
+        pull(controller) {
+          pulled += 1;
+          controller.enqueue(chunk);
+        },
+        cancel() {
+          cancelled = true;
+        },
+      }),
+      { status: 200 },
+    )) as typeof fetch;
+  await assert.rejects(gatewayRead({ method: "GET", path: "/v1/info" }, { fetch: endless }), (e: unknown) => e instanceof GatewayReadError && e.reason === "too_large");
+  assert.ok(pulled <= GATEWAY_MAX_BODY_BYTES / chunk.byteLength + 2, `pulled ${pulled} chunks`);
+  assert.equal(cancelled, true);
+  // Multi-byte characters count as bytes: 100k three-byte characters are 300 KB.
+  const wide = (async () => new Response(`"${"\u3042".repeat(100_000)}"`, { status: 200 })) as typeof fetch;
+  await assert.rejects(gatewayRead({ method: "GET", path: "/v1/info" }, { fetch: wide }), (e: unknown) => e instanceof GatewayReadError && e.reason === "too_large");
+  const small = (async () => new Response(JSON.stringify({ ok: "\u3042" }), { status: 200 })) as typeof fetch;
+  assert.deepEqual(await gatewayRead({ method: "GET", path: "/v1/info" }, { fetch: small }), { ok: "\u3042" });
+});
+
+test("same address within 30 seconds reuses the plan, then reads Circle again. Unread balances are not kept", async () => {
+  const { GatewayPlanCache, runGatewayPayPlanTool, GATEWAY_PLAN_CACHE_TTL_MS } = await import("@/lib/mcp/gateway-pay-plan");
+  assert.equal(GATEWAY_PLAN_CACHE_TTL_MS, 30_000);
+  let clock = 0;
+  const cache = new GatewayPlanCache(() => clock);
+  const fake = fakeCircle({ balances: { 26: "2" } });
+  const deps = { fetch: fake.fetch, readSellers: async () => [], cache };
+  const state = { unavailable: false };
+  const balanceReads = () => fake.calls.filter((c) => c.url.endsWith("/v1/balances")).length;
+  await runGatewayPayPlanTool({ address: USER }, deps, state);
+  clock = 29_999;
+  await runGatewayPayPlanTool({ address: USER.toUpperCase().replace("0X", "0x") }, deps, state);
+  assert.equal(balanceReads(), 1, "second call within 30 s read Circle");
+  await runGatewayPayPlanTool({ address: "0x3333333333333333333333333333333333333333" }, deps, state);
+  assert.equal(balanceReads(), 2, "another address shares the entry");
+  clock = 30_000;
+  await runGatewayPayPlanTool({ address: USER }, deps, state);
+  assert.equal(balanceReads(), 3, "entry outlived 30 s");
+
+  const down = fakeCircle({ balances: { status: 500 } });
+  const downDeps = { fetch: down.fetch, readSellers: async () => [], cache: new GatewayPlanCache(() => 0) };
+  await runGatewayPayPlanTool({ address: USER }, downDeps, state);
+  await runGatewayPayPlanTool({ address: USER }, downDeps, state);
+  assert.equal(down.calls.length, 2, "an unknown result was cached");
+});
+
 // ------------------------------------------------------------
 // MCP route
 // ------------------------------------------------------------
 
-async function post(body: unknown) {
+async function post(body: unknown, ip = "192.0.2.77") {
   const { POST } = await import("@/app/api/mcp/route");
   const { NextRequest } = await import("next/server");
   const res = await POST(
@@ -350,7 +426,7 @@ async function post(body: unknown) {
       headers: {
         "content-type": "application/json",
         accept: "application/json, text/event-stream",
-        "x-real-ip": "192.0.2.77",
+        "x-real-ip": ip,
         "mcp-protocol-version": "2025-06-18",
       },
       body: JSON.stringify(body),
@@ -417,4 +493,28 @@ test("flag on: a bad address is an input error before any Circle read", async ()
       assert.equal(JSON.parse(result.content[0].text).error, "invalid_gateway_address");
     }
   });
+});
+
+test("flag on: gateway_pay_plan has its own per-IP bucket mcp_gateway (default 15 per minute)", async () => {
+  const { DEFAULT_GATEWAY_RATE_PER_MIN } = await import("@/app/api/mcp/route");
+  assert.equal(DEFAULT_GATEWAY_RATE_PER_MIN, 15);
+  const prev = process.env.MCP_GATEWAY_RATE_PER_MIN;
+  process.env.MCP_GATEWAY_RATE_PER_MIN = "2";
+  try {
+    await withFlag("true", async () => {
+      const callIt = () => post({ jsonrpc: "2.0", id: 9, method: "tools/call", params: { name: "gateway_pay_plan", arguments: { address: "0x12" } } }, "192.0.2.88");
+      assert.equal((await callIt()).res.status, 200);
+      assert.equal((await callIt()).res.status, 200);
+      const third = await callIt();
+      assert.equal(third.res.status, 429);
+      // Another tool from the same IP is not in this bucket.
+      const other = await post({ jsonrpc: "2.0", id: 2, method: "tools/list", params: {} }, "192.0.2.88");
+      assert.equal(other.res.status, 200);
+      // Another IP has its own count.
+      assert.equal((await post({ jsonrpc: "2.0", id: 9, method: "tools/call", params: { name: "gateway_pay_plan", arguments: { address: "0x12" } } }, "192.0.2.89")).res.status, 200);
+    });
+  } finally {
+    if (prev === undefined) delete process.env.MCP_GATEWAY_RATE_PER_MIN;
+    else process.env.MCP_GATEWAY_RATE_PER_MIN = prev;
+  }
 });
