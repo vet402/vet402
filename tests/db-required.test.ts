@@ -86,11 +86,11 @@ test("関門の子プロセスの上限は全体で 60 秒", async () => {
 
 test("observe: 関門を起動できなくても1行出して next build に進む・enforce は 2 で止める", async () => {
   const { runDbRequiredGate } = await import("../scripts/db-required-build.mjs");
-  const tsx = join(tmpdir(), "db-required-no-such-tsx-binary");
-  const observe = runDbRequiredGate({ env: { PATH: process.env.PATH }, tsx });
+  const command = join(tmpdir(), "db-required-no-such-node-binary");
+  const observe = runDbRequiredGate({ env: { PATH: process.env.PATH }, command });
   assert.equal(observe.proceed, true);
   assert.match(observe.line ?? "", /could not start .*observe/);
-  const enforce = runDbRequiredGate({ env: { PATH: process.env.PATH, DB_REQUIRED_GATE: "enforce" }, tsx });
+  const enforce = runDbRequiredGate({ env: { PATH: process.env.PATH, DB_REQUIRED_GATE: "enforce" }, command });
   assert.equal(enforce.proceed, false);
   assert.equal(enforce.exitCode, 2);
   assert.match(enforce.line ?? "", /could not start .*enforce/);
@@ -101,13 +101,12 @@ test("observe: 関門が時間切れでも進む・enforce は 2 で止める", 
   const s = tempScript("setTimeout(() => process.exit(0), 20000);\n");
   try {
     const t0 = Date.now();
-    const observe = runDbRequiredGate({ env: { PATH: process.env.PATH }, tsx: process.execPath, script: s.path, timeoutMs: 300 });
+    const observe = runDbRequiredGate({ env: { PATH: process.env.PATH }, script: s.path, timeoutMs: 300 });
     assert.ok(Date.now() - t0 < 10_000, "時間切れで打ち切っていない");
     assert.equal(observe.proceed, true);
     assert.match(observe.line ?? "", /timed out after 300ms .*observe/);
     const enforce = runDbRequiredGate({
       env: { PATH: process.env.PATH, DB_REQUIRED_GATE: "enforce" },
-      tsx: process.execPath,
       script: s.path,
       timeoutMs: 300,
     });
@@ -122,11 +121,10 @@ test("関門が 1 で終わると enforce は 1 で止め、observe は進む", 
   const { runDbRequiredGate } = await import("../scripts/db-required-build.mjs");
   const s = tempScript("process.exit(1);\n");
   try {
-    const observe = runDbRequiredGate({ env: { PATH: process.env.PATH }, tsx: process.execPath, script: s.path });
+    const observe = runDbRequiredGate({ env: { PATH: process.env.PATH }, script: s.path });
     assert.deepEqual(observe, { proceed: true, exitCode: 0, line: null });
     const enforce = runDbRequiredGate({
       env: { PATH: process.env.PATH, DB_REQUIRED_GATE: "enforce" },
-      tsx: process.execPath,
       script: s.path,
     });
     assert.deepEqual(enforce, { proceed: false, exitCode: 1, line: null });
@@ -218,4 +216,38 @@ test("PRICE_REFERENCE_ENABLED off・capability tags の表が無くても find �
     if (prev.blend === undefined) delete process.env.PROTECT_RANKING_BLEND_ENABLED;
     else process.env.PROTECT_RANKING_BLEND_ENABLED = prev.blend;
   }
+});
+
+test("時間切れのあと関門の本体も残らず、標準出力が上限の直後に閉じる", async () => {
+  const { spawn } = await import("node:child_process");
+  const s = tempScript("");
+  const hang = s.path.replace(/gate\.mjs$/, "hang.ts");
+  writeFileSync(hang, "const wait: number = 20000;\nsetTimeout(() => process.exit(0), wait);\n");
+  const build = join(process.cwd(), "scripts/db-required-build.mjs");
+  const driver =
+    `import(${JSON.stringify(build)}).then((m) => {` +
+    `const r = m.runDbRequiredGate({ env: { PATH: process.env.PATH }, script: ${JSON.stringify(hang)}, timeoutMs: 1500 });` +
+    `console.error(JSON.stringify(r)); });`;
+  try {
+    const t0 = Date.now();
+    const result = await new Promise<{ ms: number; err: string }>((resolve) => {
+      const child = spawn(process.execPath, ["-e", driver], { cwd: process.cwd(), stdio: ["ignore", "pipe", "pipe"] });
+      let err = "";
+      child.stdout.resume();
+      child.stderr.on("data", (d) => (err += String(d)));
+      // close は子と、標準出力を受け継いだ全員が閉じたときに来る。孫が残ればここまで 20 秒かかる。
+      child.on("close", () => resolve({ ms: Date.now() - t0, err }));
+    });
+    assert.match(result.err, /timed out after 1500ms/, result.err);
+    assert.ok(result.ms < 8_000, `標準出力が閉じるまで ${result.ms}ms（関門の本体が残っている）`);
+  } finally {
+    s.cleanup();
+  }
+});
+
+test("ホスト名だけがエラー文にあっても消す", async () => {
+  const { redactSecrets } = await import("../scripts/db-required");
+  const url = "postgres://app:pw@db-secret-host.example.internal:5432/db";
+  const out = redactSecrets("getaddrinfo ENOTFOUND db-secret-host.example.internal", url);
+  assert.equal(out.includes("db-secret-host"), false, out);
 });

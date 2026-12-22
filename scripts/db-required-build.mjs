@@ -26,16 +26,19 @@ export const GATE_TIMEOUT_MS = 60_000;
 
 /**
  * 関門を1回走らせ、next build に進むかを返す。
- * @param {{ env?: Record<string, string | undefined>, tsx?: string, script?: string, timeoutMs?: number }} [opts]
+ * @param {{ env?: Record<string, string | undefined>, command?: string, preArgs?: string[], script?: string, timeoutMs?: number }} [opts]
  * @returns {{ proceed: boolean, exitCode: number, line: string | null }}
  */
 export function runDbRequiredGate(opts = {}) {
   const env = opts.env ?? process.env;
-  const tsx = opts.tsx ?? join(ROOT, "node_modules/.bin/tsx");
+  // tsx の CLI は本体を孫の node で動かすので、時間切れの SIGKILL が親にしか届かず、孫が標準出力を握って残る。
+  // node --import tsx で本体を直接の子にし、強制終了が本体に届くようにする。
+  const command = opts.command ?? process.execPath;
+  const preArgs = opts.preArgs ?? ["--import", "tsx"];
   const script = opts.script ?? join(ROOT, "scripts/db-required.ts");
   const timeoutMs = opts.timeoutMs ?? GATE_TIMEOUT_MS;
   const enforce = env.DB_REQUIRED_GATE === "enforce";
-  const r = spawnSync(tsx, [script, ...dbRequiredGateArgs(env)], {
+  const r = spawnSync(command, [...preArgs, script, ...dbRequiredGateArgs(env)], {
     stdio: "inherit",
     cwd: ROOT,
     env,

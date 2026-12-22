@@ -102,6 +102,8 @@ export function redactSecrets(text: string, url: string | undefined): string {
         const decoded = safeDecode(parsed.password);
         if (decoded) out = out.split(decoded).join("[redacted]");
       }
+      // getaddrinfo ENOTFOUND <host> などでホスト名だけが残らないようにする。
+      if (parsed.hostname) out = out.split(parsed.hostname).join("[redacted]");
       if (parsed.username) {
         out = out.split(parsed.username).join("[redacted]");
         const decoded = safeDecode(parsed.username);
