@@ -299,6 +299,9 @@ export const EVM_INDEX_CHAINS: EvmIndexChain[] = [
     // 1 秒の見積もりのままだと 2 日ぶんの走査が 1 日に届かず、遅れの判定も 2.2 倍甘い。日数は据え置き、ブロック数を実測に合わせる。
     initialLookbackBlocks: 192_000n * 7n,
     maxBlocksPerRun: 192_000n * 2n,
+    // 2026-12-21: 08:24〜08:45 UTC の回は 140273010〜140608480 を区切り無しで読む途中で 20 分の予算が切れ、
+    // チェックポイントが 140273009 のまま進まなかった。Arc と同じく 20,000 ブロック（≈ 2.5 時間・1,000 ブロック／2 秒の読みで ≈ 40 秒）ずつ読み切って保存する。
+    subWindowBlocks: 20_000n,
     confirmations: 64n,
     blocksPerDay: 192_000n,
     makeClient: () => {
