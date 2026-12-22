@@ -133,6 +133,7 @@ export function CheckPanel({ example }: { example: HomeExample | null }) {
           {decision?.observatoryId ? (
             <p className="mt-4">
               <TrackedLink
+                prefetch={false}
                 href={`/observatory/e/${decision.observatoryId}`}
                 event="lp_cta_click"
                 props={{ position: "hero_example_record" }}

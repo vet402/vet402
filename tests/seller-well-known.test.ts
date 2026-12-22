@@ -2,11 +2,45 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
-import { fetchSellerWellKnown, wellKnownResources, catalogItemFrom402 } from "@/lib/observatory/seller-well-known";
+import {
+  fetchSellerWellKnown,
+  wellKnownResources,
+  wellKnownResourceEntries,
+  catalogItemFrom402,
+} from "@/lib/observatory/seller-well-known";
+import { parseCatalogItem } from "@/lib/observatory/catalog-source";
 import { SELLER_WELL_KNOWN_HOSTS } from "@/lib/observatory/listing-sources";
 
 const fx = JSON.parse(readFileSync(join(__dirname, "fixtures/seller-well-known-aigora-2026-12-10.json"), "utf8"));
+const apixFx = JSON.parse(readFileSync(join(__dirname, "fixtures/seller-well-known-apix402data-2026-12-21.json"), "utf8"));
 const b64 = Buffer.from(JSON.stringify(fx.paymentRequired)).toString("base64");
+
+const apixAccepts = (amount: string, payTo = "0x76E142933e3ca09d3108BFa02facfEc7abD879ff") => [
+  {
+    scheme: "exact",
+    network: "eip155:8453",
+    amount,
+    asset: "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+    payTo,
+    maxTimeoutSeconds: 300,
+    extra: { name: "USD Coin", version: "2" },
+  },
+];
+
+const live402 = (url: string, amount: string, payTo?: string) =>
+  new Response("{}", {
+    status: 402,
+    headers: {
+      "payment-required": Buffer.from(
+        JSON.stringify({
+          x402Version: 2,
+          resource: url,
+          accepts: apixAccepts(amount, payTo),
+          extensions: { bazaar: { info: { input: { type: "http", method: "GET" } } } },
+        }),
+      ).toString("base64"),
+    },
+  });
 
 test("well-known は同じホストの https だけを取る（他ホスト・http は捨てる）", () => {
   assert.deepEqual(wellKnownResources("agents.aigora.org", fx.wellKnown), [
@@ -14,6 +48,85 @@ test("well-known は同じホストの https だけを取る（他ホスト・ht
     "https://agents.aigora.org/x/search",
   ]);
   assert.deepEqual(wellKnownResources("agents.aigora.org", { resources: "nope" }), []);
+});
+
+test("resource URL の userinfo・明示ポート・fragment は書き換えずにその1件を捨てる", () => {
+  const body = {
+    resources: [
+      "https://user:s3cret@apix402data.com/api/census",
+      "https://apix402data.com:8443/api/census",
+      "https://apix402data.com:443/api/census",
+      "https://apix402data.com/api/census#frag",
+      "https://apix402data.com/api/ok",
+    ],
+  };
+  const entries = wellKnownResourceEntries("apix402data.com", body);
+  assert.deepEqual(
+    entries.map((e) => e.url),
+    ["https://apix402data.com/api/ok"],
+  );
+  assert.equal(
+    entries.some((e) => e.url.includes("s3cret") || e.url.includes("user:") || e.url.includes(":8443") || e.url.includes("#frag")),
+    false,
+  );
+});
+
+test("https でない URL と許可ホスト以外は捨て、ホスト名の部分一致では通さない", () => {
+  const entries = wellKnownResourceEntries("apix402data.com", {
+    resources: [
+      "http://apix402data.com/api/census",
+      "https://evil.apix402data.com/api/census",
+      "https://apix402data.com.evil.example/api/census",
+      "https://APIX402DATA.COM/api/census",
+    ],
+  });
+  assert.deepEqual(
+    entries.map((e) => e.url),
+    ["https://apix402data.com/api/census"],
+  );
+});
+
+test("捨てた URL の理由を数え、userinfo の値は結果にもログ用の文言にも出さない", async () => {
+  const logs: string[] = [];
+  const orig = console.error;
+  console.error = (...args: unknown[]) => {
+    logs.push(args.map(String).join(" "));
+  };
+  try {
+    const r = await fetchSellerWellKnown({
+      hosts: ["apix402data.com"],
+      fetchImpl: async (url) => {
+        if (url.endsWith("/.well-known/x402")) {
+          return new Response(
+            JSON.stringify({
+              resources: [
+                {
+                  resource: "https://user:s3cret@apix402data.com/api/census",
+                  method: "GET",
+                  accepts: apixAccepts("1000"),
+                },
+                {
+                  resource: "https://apix402data.com/api/ok",
+                  method: "GET",
+                  accepts: apixAccepts("1000"),
+                },
+              ],
+            }),
+            { status: 200 },
+          );
+        }
+        return live402(url, "1000");
+      },
+    });
+    assert.equal(r.items.length, 1);
+    assert.equal(r.items[0]?.resourceUrl, "https://apix402data.com/api/ok");
+    assert.equal(JSON.stringify(r).includes("s3cret"), false);
+    assert.ok((r.rejectedByReason?.userinfo ?? 0) >= 1);
+    assert.equal(logs.join("\n").includes("s3cret"), false);
+    assert.equal(logs.join("\n").includes("user:s3cret"), false);
+  } finally {
+    console.error = orig;
+  }
 });
 
 test("402 の本文を目録の 1 件にする（Celo・POST・payTo）", () => {
@@ -24,8 +137,192 @@ test("402 の本文を目録の 1 件にする（Celo・POST・payTo）", () => 
   assert.match(item.payTo ?? "", /^0x[0-9a-f]{40}$/);
 });
 
-test("Aigora が既定のホストに入っている", () => {
+test("Aigora と apix402data が既定のホストに入っている", () => {
   assert.ok(SELLER_WELL_KNOWN_HOSTS.includes("agents.aigora.org"));
+  assert.ok(SELLER_WELL_KNOWN_HOSTS.includes("apix402data.com"));
+});
+
+test("apix402data の fixture は accepts 付き resources の URL を読む（価格は 402 だけ）", () => {
+  const entries = wellKnownResourceEntries("apix402data.com", apixFx);
+  assert.equal(entries.length, apixFx.resources.length);
+  const row = apixFx.resources[0] as { resource: string; method: string; accepts: unknown[] };
+  assert.equal(entries[0]?.url, new URL(row.resource).toString());
+  const item = parseCatalogItem({ ...row, resource: entries[0]!.url });
+  assert.equal(item.method, "GET");
+  assert.match(item.payTo ?? "", /^0x[0-9a-f]{40}$/);
+  assert.ok(item.network?.startsWith("eip155:"));
+});
+
+test("accepts 付きの行でも未払いを1回送り、402 なら実物の accepts を採る", async () => {
+  const calls: string[] = [];
+  const r = await fetchSellerWellKnown({
+    hosts: ["apix402data.com"],
+    fetchImpl: async (url, init) => {
+      calls.push(`${init?.method ?? "GET"} ${url}`);
+      if (url.endsWith("/.well-known/x402")) {
+        return new Response(
+          JSON.stringify({
+            resources: [
+              {
+                resource: "https://apix402data.com/v1/intel/demand",
+                method: "GET",
+                accepts: apixAccepts("100000"),
+                extensions: { bazaar: { info: { input: { type: "http", method: "GET" } } } },
+              },
+            ],
+          }),
+          { status: 200 },
+        );
+      }
+      return live402(url, "250000");
+    },
+  });
+  assert.equal(r.items.length, 1);
+  assert.equal(r.items[0]?.priceAmount, "250000");
+  const probes = calls.filter((c) => !c.includes("/.well-known/x402"));
+  assert.equal(probes.length, 1);
+  assert.equal(probes[0], "GET https://apix402data.com/v1/intel/demand");
+});
+
+test("402 以外の応答では新規に取り込まない", async () => {
+  const r = await fetchSellerWellKnown({
+    hosts: ["apix402data.com"],
+    fetchImpl: async (url) => {
+      if (url.endsWith("/.well-known/x402")) {
+        return new Response(
+          JSON.stringify({
+            resources: [
+              {
+                resource: "https://apix402data.com/api/census",
+                method: "GET",
+                accepts: apixAccepts("1000000"),
+              },
+            ],
+          }),
+          { status: 200 },
+        );
+      }
+      return new Response("free tier", { status: 200 });
+    },
+  });
+  assert.equal(r.items.length, 0);
+  assert.equal(r.hostComplete?.["apix402data.com"], false);
+  assert.equal(r.complete, false);
+});
+
+test("Promise.race で先に切れた fetch の遅い拒否は unhandledRejection にならない", async () => {
+  let rejections = 0;
+  const onRejection = () => {
+    rejections += 1;
+  };
+  process.on("unhandledRejection", onRejection);
+  try {
+    const r = await fetchSellerWellKnown({
+      hosts: ["agents.aigora.org"],
+      hostDeadlineMs: 25,
+      fetchImpl: async (url) => {
+        if (url.endsWith("/.well-known/x402")) {
+          await new Promise((resolve) => setTimeout(resolve, 120));
+          return new Response(JSON.stringify({ resources: [] }), { status: 200 });
+        }
+        return new Response("{}", { status: 200 });
+      },
+    });
+    assert.equal(r.hostComplete?.["agents.aigora.org"], false);
+    await new Promise((resolve) => setTimeout(resolve, 150));
+    assert.equal(rejections, 0);
+  } finally {
+    process.off("unhandledRejection", onRejection);
+  }
+});
+
+test("apix402data fixture は各行を1回ずつ未払いで叩き、402 なら9件取り込める", async () => {
+  const probes: string[] = [];
+  const r = await fetchSellerWellKnown({
+    hosts: ["apix402data.com"],
+    fetchImpl: async (url, init) => {
+      if (url.endsWith("/.well-known/x402")) return new Response(JSON.stringify(apixFx), { status: 200 });
+      probes.push(`${init?.method ?? "GET"} ${url}`);
+      const row = (apixFx.resources as { resource: string; method: string; accepts: { amount: string }[] }[]).find(
+        (x) => x.resource === url,
+      );
+      return live402(url, row?.accepts[0]?.amount ?? "1");
+    },
+  });
+  assert.equal(r.totalCount, apixFx.resources.length);
+  assert.equal(r.fetchedCount, apixFx.resources.length);
+  assert.equal(r.complete, true);
+  assert.equal(r.items.length, apixFx.resources.length);
+  assert.equal(probes.length, apixFx.resources.length);
+});
+
+test("1ホストの失敗はほかのホストの取り込みを止めない", async () => {
+  const r = await fetchSellerWellKnown({
+    hosts: ["agents.aigora.org", "apix402data.com"],
+    fetchImpl: async (url, init) => {
+      if (url === "https://agents.aigora.org/.well-known/x402") return new Response("down", { status: 500 });
+      if (url === "https://apix402data.com/.well-known/x402") return new Response(JSON.stringify(apixFx), { status: 200 });
+      if (url.startsWith("https://apix402data.com/")) {
+        const row = (apixFx.resources as { resource: string; accepts: { amount: string }[] }[]).find((x) => x.resource === url);
+        return live402(url, row?.accepts[0]?.amount ?? "1");
+      }
+      return new Response("unexpected " + String(init?.method) + " " + url, { status: 500 });
+    },
+  });
+  assert.equal(r.items.length, apixFx.resources.length);
+  assert.ok(r.items.every((i) => i.resourceUrl.startsWith("https://apix402data.com/")));
+  assert.deepEqual(r.incompleteHosts, ["agents.aigora.org"]);
+  assert.equal(r.hostComplete?.["apix402data.com"], true);
+  assert.equal(r.hostComplete?.["agents.aigora.org"], false);
+});
+
+test("1ホストの時間切れもほかのホストを止めない", async () => {
+  const r = await fetchSellerWellKnown({
+    hosts: ["agents.aigora.org", "apix402data.com"],
+    hostDeadlineMs: 20,
+    fetchImpl: async (url) => {
+      if (url === "https://agents.aigora.org/.well-known/x402") {
+        // AbortSignal を見ない。期限の Promise.race が無いと 200 が返り、この試験が落ちる。
+        await new Promise((resolve) => setTimeout(resolve, 80));
+        return new Response(JSON.stringify(fx.wellKnown), { status: 200 });
+      }
+      if (url === "https://apix402data.com/.well-known/x402") return new Response(JSON.stringify(apixFx), { status: 200 });
+      if (url.startsWith("https://agents.aigora.org/")) {
+        return new Response("{}", {
+          status: 402,
+          headers: { "payment-required": b64 },
+        });
+      }
+      const row = (apixFx.resources as { resource: string; accepts: { amount: string }[] }[]).find((x) => x.resource === url);
+      return live402(url, row?.accepts[0]?.amount ?? "1");
+    },
+  });
+  assert.equal(r.items.length, apixFx.resources.length);
+  assert.equal(r.hostComplete?.["agents.aigora.org"], false);
+  assert.equal(r.hostComplete?.["apix402data.com"], true);
+  assert.ok(r.items.every((i) => i.resourceUrl.startsWith("https://apix402data.com/")));
+});
+
+test("1ホストの要求数に上限があり、超えた分はそのホストを不完全にする", async () => {
+  const calls: string[] = [];
+  const resources = Array.from({ length: 5 }, (_, i) => ({
+    resource: `https://apix402data.com/api/r${i}`,
+    method: "GET",
+    accepts: apixAccepts("1000"),
+    extensions: { bazaar: { info: { input: { type: "http", method: "GET" } } } },
+  }));
+  const r = await fetchSellerWellKnown({
+    hosts: ["apix402data.com"],
+    maxRequestsPerHost: 3,
+    fetchImpl: async (url, init) => {
+      calls.push(`${init?.method ?? "GET"} ${url}`);
+      if (url.endsWith("/.well-known/x402")) return new Response(JSON.stringify({ resources }), { status: 200 });
+      return live402(url, "1000");
+    },
+  });
+  assert.ok(calls.length <= 3);
+  assert.ok(r.items.length < 5);
+  assert.equal(r.hostComplete?.["apix402data.com"], false);
 });
 
 test("GET が 200 の説明でも POST の 402 で取れる・1 つ読めないと complete=false", async () => {
@@ -50,6 +347,127 @@ test("well-known が読めないホストは complete=false で delist を出さ
   const r = await fetchSellerWellKnown({ fetchImpl: async () => new Response("x", { status: 404 }), hosts: ["agents.aigora.org"] });
   assert.equal(r.complete, false);
   assert.equal(r.items.length, 0);
+});
+
+test("method の宣言が無い項目は GET が 503 でも POST の 402 を取り込む", async () => {
+  const calls: string[] = [];
+  const r = await fetchSellerWellKnown({
+    hosts: ["agents.aigora.org"],
+    fetchImpl: async (url, init) => {
+      calls.push(`${init?.method ?? "GET"} ${url}`);
+      if (url.endsWith("/.well-known/x402")) {
+        return new Response(JSON.stringify({ resources: ["https://agents.aigora.org/extract"] }), { status: 200 });
+      }
+      if ((init?.method ?? "GET") === "GET") return new Response("down", { status: 503 });
+      return new Response("{}", { status: 402, headers: { "payment-required": b64 } });
+    },
+  });
+  assert.equal(r.items.length, 1);
+  assert.equal(r.items[0]?.resourceUrl, "https://agents.aigora.org/extract");
+  assert.ok(calls.includes("GET https://agents.aigora.org/extract"));
+  assert.ok(calls.includes("POST https://agents.aigora.org/extract"));
+  assert.equal(r.hostComplete?.["agents.aigora.org"], true);
+});
+
+test("method の宣言が無い項目は GET が例外なら POST を試さない", async () => {
+  const calls: string[] = [];
+  const r = await fetchSellerWellKnown({
+    hosts: ["agents.aigora.org"],
+    fetchImpl: async (url, init) => {
+      calls.push(`${init?.method ?? "GET"} ${url}`);
+      if (url.endsWith("/.well-known/x402")) {
+        return new Response(JSON.stringify({ resources: ["https://agents.aigora.org/extract"] }), { status: 200 });
+      }
+      if ((init?.method ?? "GET") === "GET") throw new Error("socket hang up");
+      return new Response("{}", { status: 402, headers: { "payment-required": b64 } });
+    },
+  });
+  assert.equal(r.items.length, 0);
+  assert.equal(calls.some((c) => c.startsWith("POST ")), false);
+  assert.equal(r.hostComplete?.["agents.aigora.org"], false);
+});
+
+test("method の宣言が無い項目は GET が時間切れなら POST を試さない", async () => {
+  const calls: string[] = [];
+  const r = await fetchSellerWellKnown({
+    hosts: ["agents.aigora.org"],
+    fetchImpl: async (url, init) => {
+      calls.push(`${init?.method ?? "GET"} ${url}`);
+      if (url.endsWith("/.well-known/x402")) {
+        return new Response(JSON.stringify({ resources: ["https://agents.aigora.org/extract"] }), { status: 200 });
+      }
+      if ((init?.method ?? "GET") === "GET") {
+        const err = new Error("The operation was aborted due to timeout");
+        err.name = "TimeoutError";
+        throw err;
+      }
+      return new Response("{}", { status: 402, headers: { "payment-required": b64 } });
+    },
+  });
+  assert.equal(calls.some((c) => c.startsWith("POST ")), false);
+  assert.equal(r.items.length, 0);
+  assert.equal(r.hostComplete?.["agents.aigora.org"], false);
+});
+
+test("DELETE 宣言の項目には未払い要求を送らず manifest の 1 回だけ", async () => {
+  const calls: string[] = [];
+  const r = await fetchSellerWellKnown({
+    hosts: ["apix402data.com"],
+    fetchImpl: async (url, init) => {
+      calls.push(`${init?.method ?? "GET"} ${url}`);
+      if (url.endsWith("/.well-known/x402")) {
+        return new Response(
+          JSON.stringify({
+            resources: [{ resource: "https://apix402data.com/api/census", method: "DELETE", accepts: apixAccepts("1000") }],
+          }),
+          { status: 200 },
+        );
+      }
+      return live402(url, "1000");
+    },
+  });
+  assert.equal(r.items.length, 0);
+  assert.equal(calls.length, 1);
+  assert.ok(calls[0]!.endsWith("/.well-known/x402"));
+  assert.ok((r.rejectedByReason?.method ?? 0) >= 1);
+  assert.equal(r.hostComplete?.["apix402data.com"], false);
+});
+
+test("hosts が空配列のとき complete は false", async () => {
+  const r = await fetchSellerWellKnown({ hosts: [] });
+  assert.equal(r.complete, false);
+  assert.equal(r.items.length, 0);
+});
+
+test("1 ホストの manifest が 50 件を超えたら complete=false", async () => {
+  const resources = Array.from({ length: 51 }, (_, i) => ({
+    resource: `https://cap.example/r${i}`,
+    method: "GET",
+  }));
+  const r = await fetchSellerWellKnown({
+    hosts: ["cap.example"],
+    fetchImpl: async (url) => {
+      if (url.endsWith("/.well-known/x402")) {
+        return new Response(JSON.stringify({ resources }), { status: 200 });
+      }
+      return new Response("{}", {
+        status: 402,
+        headers: {
+          "payment-required": Buffer.from(
+            JSON.stringify({
+              x402Version: 2,
+              resource: url,
+              accepts: apixAccepts("1000"),
+              extensions: { bazaar: { info: { input: { type: "http", method: "GET" } } } },
+            }),
+          ).toString("base64"),
+        },
+      });
+    },
+  });
+  assert.equal(r.complete, false);
+  assert.equal(r.hostComplete?.["cap.example"], false);
+  assert.ok(r.items.length <= 50);
 });
 
 test("既定の fetchImpl は safeFetch を使う", () => {

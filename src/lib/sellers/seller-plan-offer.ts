@@ -15,7 +15,7 @@ import {
   sellerPlanTierForReceipt,
   type SellerPlanTierName,
 } from "@/lib/billing/seller-plan-tiers";
-import { parseSellerHostParam, sellerHostSql } from "@/lib/sellers/host";
+import { parseSellerHostParam, sellerHostResourceKeyWhere } from "@/lib/sellers/host";
 
 type Exec = { execute(q: SQL): Promise<unknown> };
 
@@ -31,22 +31,32 @@ function rowsOf<T>(raw: unknown): T[] {
  * 正典（r2.sql の usd_ok）と同じ意味の合計。
  * chain・asset・wash_flag・30日は行の条件。confirmed かつ payee が 0x0 でない額だけを足す。
  * 窓の終わりは、その比較に使った now()。
+ *
+ * 2026-12-22 費用: 前は settlements を先に全部読んでから host で絞っていた（9.5 GB の表の全読み）。
+ * host の出品を先に索引で引き（MATERIALIZED）、出品ごとに settlements_endpoint_idx で読む（LATERAL）。答えは同じ。
  */
 export async function readHostReceipt(db: Exec, host: string): Promise<HostReceipt> {
   const rows = rowsOf<{ received_atomic: string; window_end: string }>(
     await db.execute(sql`
+      WITH host_endpoints AS MATERIALIZED (
+        SELECT e.id FROM x402_endpoints e
+        WHERE ${sellerHostResourceKeyWhere(sql`e.resource_key`, host)}
+      )
       SELECT COALESCE((
-        SELECT SUM(s.amount::numeric) FILTER (
-          WHERE s.attribution = 'confirmed'
-            AND lower(s.payee) <> ${SELLER_PLAN_ZERO_PAYEE}
-        )
-        FROM settlements s
-        JOIN x402_endpoints e ON e.id = s.endpoint_id
-        WHERE s.chain = ${SELLER_PLAN_RECEIPT_CHAIN}
-          AND s.asset = ${SELLER_PLAN_RECEIPT_ASSET}
-          AND s.wash_flag = 'none'
-          AND s.block_time >= bounds.window_end - interval '30 days'
-          AND ${sellerHostSql(sql`e.resource_key`)} = ${host}
+        SELECT SUM(paid.received)
+        FROM host_endpoints h
+        CROSS JOIN LATERAL (
+          SELECT SUM(s.amount::numeric) FILTER (
+            WHERE s.attribution = 'confirmed'
+              AND lower(s.payee) <> ${SELLER_PLAN_ZERO_PAYEE}
+          ) AS received
+          FROM settlements s
+          WHERE s.endpoint_id = h.id
+            AND s.chain = ${SELLER_PLAN_RECEIPT_CHAIN}
+            AND s.asset = ${SELLER_PLAN_RECEIPT_ASSET}
+            AND s.wash_flag = 'none'
+            AND s.block_time >= bounds.window_end - interval '30 days'
+        ) paid
       ), 0)::text AS received_atomic,
       to_char(bounds.window_end AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS window_end
       FROM (SELECT now() AS window_end) bounds

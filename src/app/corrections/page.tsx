@@ -386,7 +386,7 @@ function CorrectionTableRow({
       <td className="whitespace-nowrap">{row.created_at.slice(0, 16).replace("T", " ")}</td>
       <td className="max-w-[24rem] truncate">
         {row.subject_type === "endpoint" ? (
-          <Link href={`/observatory/e/${row.subject_id}`} className="underline" title={name}>
+          <Link prefetch={false} href={`/observatory/e/${row.subject_id}`} className="underline" title={name}>
             {name}
           </Link>
         ) : (

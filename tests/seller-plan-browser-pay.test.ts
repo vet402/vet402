@@ -1759,11 +1759,12 @@ function dbWithSellerPlanSchema(opts: { proofTokenHash: boolean; browserRefusedN
       if (text.includes("FROM seller_plan_proofs")) {
         return { rows: [{ n: 1 }] };
       }
-      if (text.includes("FROM x402_endpoints")) {
-        return { rows: [{ n: 1 }] };
-      }
+      // The host receipt read also names x402_endpoints (2026-12-22: it starts from the host's listings), so it is matched first.
       if (text.includes("received_atomic")) {
         return { rows: [{ received_atomic: "500000000", window_end: "2026-12-12T00:00:00.000Z" }] };
+      }
+      if (text.includes("FROM x402_endpoints")) {
+        return { rows: [{ n: 1 }] };
       }
       if (text.includes("FROM seller_plan_grants")) {
         return { rows: [] };
