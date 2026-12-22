@@ -14,6 +14,7 @@ import { rowsOf } from "@/lib/settlements/upsert";
 import { runAfterResponse } from "@/lib/util/after-response";
 import { logAndSwallowSafe } from "@/lib/util/log-safe";
 import { recordKeylessDecisionCaller } from "@/lib/api/weekly-pro-meter";
+import { SaltMemo } from "@/lib/api/salt-memo";
 
 const BLOOM_M = 1 << 20;
 const BLOOM_K = 4;
@@ -55,7 +56,28 @@ export function bloomBits(digest: Buffer): number[] {
   return bits;
 }
 
+/**
+ * 週の salt をプロセスの中で覚える（2026-12-22 費用の第2段 P3）。salt の行は週ごとに 1 回だけ作られ（ON CONFLICT DO NOTHING）、
+ * その週の中では変わらない（消すのは週が閉じた後の closeCompletedKeylessWeeks だけ）。覚えるのは DB から読んだ値だけ。
+ * 鍵は db ごと（試験の偽の DB を取り違えない）・週ごと。直近 3 週まで。
+ */
+const WEEK_SALT_MEMO_MAX = 3;
+let weekSaltMemo = new SaltMemo(WEEK_SALT_MEMO_MAX);
+
+/** 試験用: 表を消した後に、覚えた週の salt を捨てる。 */
+export function __clearKeylessWeekSaltMemoForTests(): void {
+  weekSaltMemo = new SaltMemo(WEEK_SALT_MEMO_MAX);
+}
+
 async function ensureWeekSalt(db: NonNullable<ReturnType<typeof getDb>>, weekStart: string): Promise<string | null> {
+  const hit = weekSaltMemo.get(db, weekStart);
+  if (hit) return hit;
+  const salt = await ensureWeekSaltFromDb(db, weekStart);
+  if (salt) weekSaltMemo.set(db, weekStart, salt);
+  return salt;
+}
+
+async function ensureWeekSaltFromDb(db: NonNullable<ReturnType<typeof getDb>>, weekStart: string): Promise<string | null> {
   const rows = rowsOf<{ salt: string }>(
     await db.execute(sql`SELECT salt FROM keyless_week_salts WHERE week_start = ${weekStart}::date`),
   );
@@ -92,13 +114,17 @@ async function insertCarryBits(
   weekStart: string,
   bits: number[],
 ): Promise<void> {
-  for (const bit of bits) {
-    await db.execute(
-      sql`INSERT INTO keyless_carry_bits (week_start, bit)
-          VALUES (${weekStart}::date, ${bit}::int)
-          ON CONFLICT DO NOTHING`,
-    );
-  }
+  // 2026-12-22 費用の第2段 P3: 1 bit 1 文だった INSERT を 1 文にまとめる（同じ行が入る・重複は ON CONFLICT DO NOTHING）。
+  const unique = [...new Set(bits)];
+  if (unique.length === 0) return;
+  await db.execute(
+    sql`INSERT INTO keyless_carry_bits (week_start, bit)
+        VALUES ${sql.join(
+          unique.map((bit) => sql`(${weekStart}::date, ${bit}::int)`),
+          sql`, `,
+        )}
+        ON CONFLICT DO NOTHING`,
+  );
 }
 
 async function upsertCallerDay(
@@ -165,7 +191,8 @@ export async function keylessDailyIpHash(ip: string, at = new Date()): Promise<s
   const db = getDb();
   if (!db) return null;
   try {
-    const salt = await ensureWeekSalt(db, utcWeekStart(at));
+    // 鍵なしの日次の回数制限（keyless-daily）の鍵。2026-12-22 P3 の salt の覚え置きは記録の側だけに使い、回数制限の読みは今どおり。
+    const salt = await ensureWeekSaltFromDb(db, utcWeekStart(at));
     if (!salt) return null;
     return callerHashHex(salt, ip, "");
   } catch {
