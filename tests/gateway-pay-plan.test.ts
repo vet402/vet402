@@ -1,0 +1,420 @@
+// ============================================================
+// Circle Gateway stage 1 (2026-12-22): gateway_pay_plan reads balances, fees and sellers.
+// The Circle here is a fake: fetch is passed in and serves copies of the real responses
+// read on 2026-12-22 (tests/fixtures/circle-gateway/). Nothing reaches the network.
+// ============================================================
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+
+delete process.env.DATABASE_URL;
+process.env.PROXY_HEADER_SOURCE = "generic";
+
+const FIX = join(process.cwd(), "tests/fixtures/circle-gateway");
+const fixture = (name: string) => JSON.parse(readFileSync(join(FIX, name), "utf8")) as Record<string, unknown>;
+const INFO = fixture("info-2026-12-22.json") as { domains: { chain: string; network: string; domain: number; walletContract: { address: string; supportedTokens: string[] }; minterContract: { address: string; supportedTokens: string[] } }[] };
+const SUPPORTED = fixture("supported-2026-12-22.json") as { kinds: { scheme: string; network: string; extra: { name: string; verifyingContract: string; assets: { symbol: string; address: string }[] } }[] };
+const ESTIMATE = fixture("estimate-2026-12-22.json") as { body: { burnIntent: { spec: { sourceDomain: number; destinationDomain: number; sourceToken: string; destinationToken: string } } }[]; fees: { forwardingFee: string; perIntent: { domain: number; baseFee: string; transferFee?: string }[] } };
+
+const USER = "0x1111111111111111111111111111111111111111";
+const PAY_TO = "0x2222222222222222222222222222222222222222";
+const BASE_USDC = "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913";
+const ARC_USDC = "0x3600000000000000000000000000000000000000";
+const WALLET = "0x77777777Dcc4d5A8B6E418Fd04D8997ef11000eE";
+
+// ------------------------------------------------------------
+// Fixed table against the real responses
+// ------------------------------------------------------------
+
+test("fixed table matches /v1/info: same EVM domains, wallet and minter, USDC supported, no Celo", async () => {
+  const { GATEWAY_CHAINS, GATEWAY_WALLET_MAINNET, GATEWAY_MINTER_MAINNET } = await import("@/lib/gateway/chains");
+  const evm = INFO.domains.filter((d) => d.walletContract.address.startsWith("0x"));
+  assert.deepEqual(
+    evm.map((d) => d.domain).sort((a, b) => a - b),
+    GATEWAY_CHAINS.map((c) => c.domain).sort((a, b) => a - b),
+  );
+  for (const d of evm) {
+    const c = GATEWAY_CHAINS.find((x) => x.domain === d.domain)!;
+    assert.equal(d.chain, c.circleName, `domain ${d.domain} name`);
+    assert.equal(d.network, "Mainnet");
+    assert.equal(d.walletContract.address.toLowerCase(), GATEWAY_WALLET_MAINNET);
+    assert.equal(d.minterContract.address.toLowerCase(), GATEWAY_MINTER_MAINNET);
+    assert.ok(d.walletContract.supportedTokens.includes("USDC"));
+    assert.ok(d.minterContract.supportedTokens.includes("USDC"));
+  }
+  assert.equal(INFO.domains.some((d) => /celo/i.test(d.chain)), false, "Celo is not in Gateway");
+  assert.equal(GATEWAY_CHAINS.some((c) => /celo/i.test(c.label) || c.caip2 === "eip155:42220"), false);
+});
+
+test("fixed table matches /v1/x402/supported: CAIP-2 and USDC address per chain, pinned GatewayWallet", async () => {
+  const { GATEWAY_CHAINS, GATEWAY_WALLET_MAINNET, GATEWAY_BATCHED_NAME } = await import("@/lib/gateway/chains");
+  assert.deepEqual(
+    SUPPORTED.kinds.map((k) => k.network).sort(),
+    GATEWAY_CHAINS.map((c) => c.caip2).sort(),
+  );
+  for (const k of SUPPORTED.kinds) {
+    const c = GATEWAY_CHAINS.find((x) => x.caip2 === k.network)!;
+    assert.equal(k.scheme, "exact");
+    assert.equal(k.extra.name, GATEWAY_BATCHED_NAME);
+    assert.equal(k.extra.verifyingContract.toLowerCase(), GATEWAY_WALLET_MAINNET);
+    assert.equal(k.extra.assets.find((a) => a.symbol === "USDC")?.address.toLowerCase(), c.usdc, k.network);
+    assert.equal(c.chainId, Number(k.network.split(":")[1]));
+  }
+});
+
+test("fixed table matches /v1/estimate: domain to USDC for Arbitrum, Arc and Base", async () => {
+  const { gatewayChainByDomain } = await import("@/lib/gateway/chains");
+  for (const b of ESTIMATE.body) {
+    const s = b.burnIntent.spec;
+    assert.equal(s.sourceToken, gatewayChainByDomain(s.sourceDomain)!.usdc);
+    assert.equal(s.destinationToken, gatewayChainByDomain(s.destinationDomain)!.usdc);
+  }
+});
+
+// ------------------------------------------------------------
+// Allow list
+// ------------------------------------------------------------
+
+test("gatewayRead refuses /v1/transfer and any path off the allow list before fetch", async () => {
+  const { gatewayRead, GatewayPathNotAllowedError } = await import("@/lib/gateway/api");
+  let calls = 0;
+  const spy = (async () => {
+    calls += 1;
+    return new Response("{}", { status: 200 });
+  }) as typeof fetch;
+  const refused: { method: "GET" | "POST"; path: string; enableForwarder?: boolean }[] = [
+    { method: "POST", path: "/v1/transfer" },
+    { method: "GET", path: "/v1/transfer/abc" },
+    { method: "GET", path: "/v1/deposits" },
+    { method: "POST", path: "/v1/x402/settle" },
+    { method: "GET", path: "/v1/balances" },
+    { method: "POST", path: "/v1/info" },
+    { method: "POST", path: "/v1/estimate?x=1" },
+    { method: "POST", path: "/v1/balances", enableForwarder: true },
+  ];
+  for (const r of refused) {
+    await assert.rejects(gatewayRead(r, { fetch: spy }), GatewayPathNotAllowedError, `${r.method} ${r.path}`);
+  }
+  assert.equal(calls, 0, "fetch was called for a refused path");
+  await gatewayRead({ method: "GET", path: "/v1/info" }, { fetch: spy });
+  assert.equal(calls, 1);
+});
+
+test("api.ts has no code path to /v1/transfer", () => {
+  const src = readFileSync(join(process.cwd(), "src/lib/gateway/api.ts"), "utf8");
+  const code = src.replace(/\/\/.*$/gm, "");
+  assert.equal(/\/v1\/transfer/.test(code), false);
+});
+
+// ------------------------------------------------------------
+// Fake Circle
+// ------------------------------------------------------------
+
+type Fake = {
+  fetch: typeof fetch;
+  calls: { method: string; url: string; body: unknown }[];
+};
+
+function fakeCircle(opts: {
+  balances: Record<number, string> | { status: number } | "timeout";
+  estimate?: "ok" | { status: number };
+}): Fake {
+  const calls: Fake["calls"] = [];
+  const f = (async (input: string | URL | Request, init?: RequestInit) => {
+    const url = String(input);
+    const body = init?.body ? JSON.parse(String(init.body)) : null;
+    calls.push({ method: init?.method ?? "GET", url, body });
+    assert.ok(url.startsWith("https://gateway-api.circle.com/v1/"), url);
+    assert.equal(init?.redirect, "error");
+    if (url.endsWith("/v1/balances")) {
+      if (opts.balances === "timeout") {
+        const e = new Error("timed out");
+        e.name = "TimeoutError";
+        throw e;
+      }
+      if ("status" in opts.balances) return new Response("{}", { status: opts.balances.status as number });
+      const map = opts.balances as Record<number, string>;
+      const req = body as { token: string; sources: { depositor: string; domain: number }[] };
+      return Response.json({
+        token: "USDC",
+        balances: req.sources.map((s) => ({ domain: s.domain, depositor: s.depositor, balance: map[s.domain] ?? "0", pendingBatch: "0" })),
+      });
+    }
+    if (url.includes("/v1/estimate")) {
+      if (opts.estimate && opts.estimate !== "ok") return new Response("{}", { status: opts.estimate.status });
+      assert.ok(url.endsWith("?enableForwarder=true"));
+      // Same fee table as the real 2026-12-22 response: Arbitrum 0.01 + 0.000001, Arc 0.0035, forwarding 0.052545.
+      const real = new Map(ESTIMATE.fees.perIntent.map((p) => [p.domain, p]));
+      const intents = body as { spec: { sourceDomain: number } }[];
+      return Response.json({
+        body: [],
+        fees: {
+          token: "USDC",
+          total: "0",
+          forwardingFee: ESTIMATE.fees.forwardingFee,
+          perIntent: intents.map((i) => {
+            const r = real.get(i.spec.sourceDomain) ?? { domain: i.spec.sourceDomain, baseFee: "0.0015", transferFee: "0.000001" };
+            return { transferSpecHash: `0x${"0".repeat(64)}`, ...r, domain: i.spec.sourceDomain };
+          }),
+        },
+      });
+    }
+    throw new Error(`fake Circle has no ${url}`);
+  }) as typeof fetch;
+  return { fetch: f, calls };
+}
+
+const baseExactSeller = {
+  observatoryId: "11111111-1111-4111-8111-111111111111",
+  url: "https://base-seller.example/api",
+  method: "GET",
+  rawAccepts: [
+    { scheme: "exact", network: "eip155:8453", amount: "10000", asset: BASE_USDC, payTo: PAY_TO, extra: { name: "USD Coin", version: "2" } },
+  ],
+  delivered30d: 5,
+  paidAttempts30d: 5,
+};
+const arcBatchedSeller = {
+  observatoryId: "22222222-2222-4222-8222-222222222222",
+  url: "https://arc-seller.example/api",
+  method: "GET",
+  rawAccepts: [
+    { scheme: "exact", network: "eip155:5042", amount: "10000", asset: ARC_USDC, payTo: PAY_TO, extra: { name: "GatewayWalletBatched", version: "1", verifyingContract: WALLET } },
+  ],
+  delivered30d: 3,
+  paidAttempts30d: 3,
+};
+
+async function plan(fake: Fake, rows: unknown[] | "db_down", address = USER) {
+  const { buildGatewayPayPlan, gatewayPayPlanOutput } = await import("@/lib/mcp/gateway-pay-plan");
+  const out = await buildGatewayPayPlan(address, {
+    fetch: fake.fetch,
+    readSellers: async () => {
+      if (rows === "db_down") throw new Error("db down");
+      return rows as never;
+    },
+    now: () => new Date("2026-12-22T12:00:00Z"),
+  });
+  gatewayPayPlanOutput.parse(out);
+  return out;
+}
+
+test("zero balance: every chain 0, no route, can_pay false, no fee estimate", async () => {
+  const fake = fakeCircle({ balances: {} });
+  const out = await plan(fake, [baseExactSeller, arcBatchedSeller]);
+  assert.equal(out.balances.status, "ok");
+  assert.equal(out.balances.total_available_usdc, "0");
+  assert.ok(out.balances.chains.every((c) => c.available_usdc === "0"));
+  assert.equal(out.sellers.items.length, 0);
+  assert.deepEqual(out.routes.map((r) => [r.route, r.status]), [["gateway_batched", "none"], ["mint_then_exact", "none"]]);
+  assert.equal(out.can_pay, false);
+  assert.equal(out.fees_status, "not_needed");
+  assert.equal(fake.calls.filter((c) => c.url.includes("/v1/estimate")).length, 0);
+  assert.equal(fake.calls.length, 1);
+});
+
+test("Arc 2 USDC, Base 0: Arc batched seller via gateway_batched at fee 0, Base exact seller via mint from Arc", async () => {
+  const fake = fakeCircle({ balances: { 26: "2" } });
+  const out = await plan(fake, [baseExactSeller, arcBatchedSeller]);
+  assert.equal(out.balances.total_available_usdc, "2");
+  assert.equal(out.balances.chains.find((c) => c.domain === 26)?.available_usdc, "2");
+  assert.equal(out.balances.chains.find((c) => c.domain === 6)?.available_usdc, "0");
+  assert.equal(out.can_pay, true);
+  assert.equal(out.fees_status, "ok");
+
+  const arc = out.sellers.items.find((s) => s.url === arcBatchedSeller.url)!;
+  assert.equal(arc.route, "gateway_batched");
+  assert.equal(arc.source_chain, "Arc");
+  assert.equal(arc.fee_usdc, "0");
+  assert.equal(arc.fee_basis, "circle_lists_no_per_payment_fee");
+  assert.equal(arc.total_usdc, "0.01");
+  assert.equal(arc.payable, "yes");
+
+  const base = out.sellers.items.find((s) => s.url === baseExactSeller.url)!;
+  assert.equal(base.route, "mint_then_exact");
+  assert.equal(base.seller_network, "eip155:8453");
+  assert.equal(base.source_chain, "Arc");
+  // 0.0035 burn on Arc + 0 transfer fee + 0.052545 forwarding to Base
+  assert.equal(base.fee_usdc, "0.056045");
+  assert.equal(base.total_usdc, "0.066045");
+  assert.equal(base.fee_exceeds_price, true);
+  assert.equal(base.fee_basis, "circle_estimate");
+  assert.match(base.record_url, /\/observatory\/e\/11111111-/);
+
+  assert.deepEqual(out.routes.map((r) => [r.route, r.status, r.sellers, r.signatures]), [
+    ["gateway_batched", "available", 1, 1],
+    ["mint_then_exact", "available", 1, 2],
+  ]);
+
+  // One estimate: Arc to Base, recipient and depositor are the user, value = the price, Circle mints.
+  const est = fake.calls.filter((c) => c.url.includes("/v1/estimate"));
+  assert.equal(est.length, 1);
+  const intents = est[0].body as { spec: Record<string, unknown> }[];
+  assert.equal(intents.length, 1);
+  const pad = `0x${"0".repeat(24)}${USER.slice(2)}`;
+  assert.equal(intents[0].spec.sourceDomain, 26);
+  assert.equal(intents[0].spec.destinationDomain, 6);
+  assert.equal(intents[0].spec.destinationRecipient, pad);
+  assert.equal(intents[0].spec.sourceDepositor, pad);
+  assert.equal(intents[0].spec.sourceSigner, pad);
+  assert.equal(intents[0].spec.value, "10000");
+  assert.equal(fake.calls.some((c) => c.url.includes("/v1/transfer")), false);
+});
+
+test("Arc balance does not pay a Base GatewayWalletBatched seller by gateway_batched (per-chain balance)", async () => {
+  const baseBatched = {
+    ...arcBatchedSeller,
+    observatoryId: "33333333-3333-4333-8333-333333333333",
+    url: "https://base-batched.example/api",
+    rawAccepts: [
+      { scheme: "exact", network: "eip155:8453", amount: "10000", asset: BASE_USDC, payTo: PAY_TO, extra: { name: "GatewayWalletBatched", version: "1", verifyingContract: WALLET } },
+    ],
+  };
+  const out = await plan(fakeCircle({ balances: { 26: "2" } }), [baseBatched]);
+  assert.equal(out.sellers.items.length, 0);
+  assert.equal(out.routes[0].status, "none");
+});
+
+test("Circle 403, 500 and timeout: balances unknown, never 0, can_pay null", async () => {
+  for (const balances of [{ status: 403 }, { status: 500 }, "timeout"] as const) {
+    const fake = fakeCircle({ balances });
+    const out = await plan(fake, [baseExactSeller, arcBatchedSeller]);
+    assert.equal(out.balances.status, "unknown", String(balances));
+    assert.equal(out.balances.total_available_usdc, null);
+    assert.ok(out.balances.chains.every((c) => c.available_usdc === null));
+    assert.equal(out.can_pay, null);
+    assert.ok(out.routes.every((r) => r.status === "unknown"));
+    assert.ok(out.sellers.items.every((s) => s.payable === "unknown" && s.fee_usdc === null));
+    assert.equal(JSON.stringify(out.balances).includes('"0"'), false, "an unread balance was reported as 0");
+    assert.equal(out.balances.unknown_reason, balances === "timeout" ? "timeout" : `http_${balances.status}`);
+  }
+});
+
+test("estimate 500: mint route fee unknown, batched route still known", async () => {
+  const out = await plan(fakeCircle({ balances: { 26: "2" }, estimate: { status: 500 } }), [baseExactSeller, arcBatchedSeller]);
+  const base = out.sellers.items.find((s) => s.url === baseExactSeller.url)!;
+  assert.equal(base.payable, "unknown");
+  assert.equal(base.fee_usdc, null);
+  assert.equal(out.fees_status, "unknown");
+  assert.equal(out.sellers.items.find((s) => s.url === arcBatchedSeller.url)?.payable, "yes");
+});
+
+test("Ethereum is not a default source: Ethereum balance alone gives no mint route", async () => {
+  const fake = fakeCircle({ balances: { 0: "10" } });
+  const out = await plan(fake, [baseExactSeller]);
+  assert.equal(out.balances.total_available_usdc, "10");
+  assert.equal(out.sellers.items.length, 0);
+  assert.equal(fake.calls.filter((c) => c.url.includes("/v1/estimate")).length, 0);
+});
+
+test("accepts outside the table are ignored: Celo, wrong asset, wrong GatewayWallet, permit2, over 5 USDC", async () => {
+  const { gatewayAcceptsOf } = await import("@/lib/gateway/plan");
+  const base = { scheme: "exact", amount: "10000", payTo: PAY_TO };
+  assert.deepEqual(gatewayAcceptsOf([{ ...base, network: "eip155:42220", asset: "0xcebA9300f2b948710d2653dD7B07f33A8B32118C" }]), []);
+  assert.deepEqual(gatewayAcceptsOf([{ ...base, network: "eip155:8453", asset: "0x0000000000000000000000000000000000000001" }]), []);
+  assert.deepEqual(
+    gatewayAcceptsOf([{ ...base, network: "eip155:5042", asset: ARC_USDC, extra: { name: "GatewayWalletBatched", version: "1", verifyingContract: PAY_TO } }]),
+    [],
+  );
+  assert.deepEqual(gatewayAcceptsOf([{ ...base, network: "eip155:8453", asset: BASE_USDC, extra: { assetTransferMethod: "permit2" } }]), []);
+  assert.deepEqual(gatewayAcceptsOf([{ ...base, network: "eip155:8453", asset: BASE_USDC, amount: "5000001" }]), []);
+  assert.deepEqual(gatewayAcceptsOf([{ ...base, scheme: "upto", network: "eip155:8453", asset: BASE_USDC }]), []);
+  assert.equal(gatewayAcceptsOf([{ ...base, network: "eip155:8453", asset: BASE_USDC }])[0]?.route, "mint_then_exact");
+});
+
+test("catalog unreadable: sellers unknown, balances still shown, can_pay null", async () => {
+  const out = await plan(fakeCircle({ balances: { 26: "2" } }), "db_down");
+  assert.equal(out.sellers.status, "unknown");
+  assert.equal(out.balances.total_available_usdc, "2");
+  assert.equal(out.can_pay, null);
+});
+
+test("output names Celo as outside Gateway and says vet402 is not a delegate", async () => {
+  const out = await plan(fakeCircle({ balances: {} }), []);
+  assert.deepEqual(out.not_gateway_chains, [{ chain: "Celo", network: "eip155:42220" }]);
+  assert.ok(out.notes.some((n) => /Celo is not a Circle Gateway chain/.test(n)));
+  assert.ok(out.notes.some((n) => /not a Gateway delegate/.test(n)));
+});
+
+// ------------------------------------------------------------
+// MCP route
+// ------------------------------------------------------------
+
+async function post(body: unknown) {
+  const { POST } = await import("@/app/api/mcp/route");
+  const { NextRequest } = await import("next/server");
+  const res = await POST(
+    new NextRequest("http://localhost:3000/api/mcp", {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        accept: "application/json, text/event-stream",
+        "x-real-ip": "192.0.2.77",
+        "mcp-protocol-version": "2025-06-18",
+      },
+      body: JSON.stringify(body),
+    }),
+  );
+  const text = await res.text();
+  const line = text.split("\n").find((l) => l.startsWith("data:"));
+  return { res, json: JSON.parse(line ? line.slice(5) : text) as { result: Record<string, unknown> } };
+}
+
+async function withFlag<T>(value: string | undefined, run: () => Promise<T>): Promise<T> {
+  const prev = process.env.GATEWAY_PAY_PLAN_ENABLED;
+  if (value === undefined) delete process.env.GATEWAY_PAY_PLAN_ENABLED;
+  else process.env.GATEWAY_PAY_PLAN_ENABLED = value;
+  try {
+    return await run();
+  } finally {
+    if (prev === undefined) delete process.env.GATEWAY_PAY_PLAN_ENABLED;
+    else process.env.GATEWAY_PAY_PLAN_ENABLED = prev;
+  }
+}
+
+type ToolDef = { name: string; title: string; description: string; annotations: Record<string, unknown>; inputSchema: { properties: Record<string, { description?: string }>; additionalProperties?: unknown }; outputSchema: { additionalProperties?: unknown } };
+
+test("flag off (default) or not exactly true: gateway_pay_plan is not in tools/list", async () => {
+  for (const v of [undefined, "1", "TRUE ", "yes"]) {
+    await withFlag(v, async () => {
+      const l = await post({ jsonrpc: "2.0", id: 2, method: "tools/list", params: {} });
+      const names = (l.json.result.tools as ToolDef[]).map((t) => t.name);
+      assert.equal(names.includes("gateway_pay_plan"), false, String(v));
+    });
+  }
+});
+
+test("flag on: listed read-only and open-world, strict output, English rules hold", async () => {
+  await withFlag("true", async () => {
+    const l = await post({ jsonrpc: "2.0", id: 2, method: "tools/list", params: {} });
+    const tools = l.json.result.tools as ToolDef[];
+    assert.equal(tools[0].name, "find_x402_sellers");
+    const t = tools.find((x) => x.name === "gateway_pay_plan");
+    assert.ok(t);
+    assert.deepEqual(t.annotations, { title: t.title, readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: true });
+    assert.equal(t.outputSchema.additionalProperties, false);
+    assert.deepEqual(Object.keys(t.inputSchema.properties), ["address"]);
+    assert.match(t.description, /^Required/);
+    assert.match(t.description, /Celo is not a Circle Gateway chain/);
+    const texts = [t.title, t.description, t.inputSchema.properties.address.description ?? ""];
+    for (const s of texts) {
+      assert.doesNotMatch(s, /\b(we|our|us)\b/i, s);
+      assert.doesNotMatch(s, /;/, s);
+      assert.doesNotMatch(s, /[\u2013\u2014]| - /, s);
+      assert.doesNotMatch(s, /,\s*not\b/i, s);
+    }
+  });
+});
+
+test("flag on: a bad address is an input error before any Circle read", async () => {
+  await withFlag("true", async () => {
+    for (const args of [{}, { address: "0x12" }, { address: "not-an-address" }]) {
+      const r = await post({ jsonrpc: "2.0", id: 9, method: "tools/call", params: { name: "gateway_pay_plan", arguments: args } });
+      assert.equal(r.res.status, 200);
+      const result = r.json.result as { isError?: boolean; content: { text: string }[] };
+      assert.equal(result.isError, true);
+      assert.equal(JSON.parse(result.content[0].text).error, "invalid_gateway_address");
+    }
+  });
+});

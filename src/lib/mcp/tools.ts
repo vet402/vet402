@@ -177,6 +177,7 @@ import { getPaymentApproval } from "@/lib/approve/get";
 import { runGetPriceReference } from "@/lib/price-reference/handle";
 import { priceReferenceEnabled } from "@/lib/price-reference/config";
 import type { CheckSellerDeps } from "./check-seller-deps";
+import { registerGatewayPayPlanTool, type GatewayPayPlanDeps } from "./gateway-pay-plan";
 
 export type { CheckSellerDeps } from "./check-seller-deps";
 
@@ -295,6 +296,8 @@ export type McpDeps = {
   protectRegisteredHosts?: () => Promise<ReadonlySet<string>>;
   /** Tests inject a throwing registry loader. Production uses loadProtectRegistryForSellers. */
   loadProtectRegistryForSellers?: typeof loadProtectRegistryForSellers;
+  /** gateway_pay_plan reads (tests pass a fake Circle and catalog rows). */
+  gatewayPayPlan?: GatewayPayPlanDeps;
 };
 
 function protectRegistryLoader(
@@ -1609,6 +1612,7 @@ export function registerVet402Tools(server: McpServer, deps: McpDeps, state: Mcp
         }),
     );
   }
+  registerGatewayPayPlanTool(server, deps.gatewayPayPlan, state);
   server.registerTool(
     TOOL_NAMES.checkSeller,
     {

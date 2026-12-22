@@ -73,6 +73,7 @@ test("#1 2025-06-18 で initialize → tools/list: ① ③ ②、各 tool に ti
   const tools = (l.json.result as { tools: ToolDef[] }).tools;
   const { FIND_TOOL_ENABLED, agentTrustProfileToolListed, priceReferenceToolListed } = await import("@/lib/mcp/tools");
   const { protectAgreedTermsEnabled } = await import("@/lib/protect/config");
+  const { gatewayPayPlanEnabled } = await import("@/lib/mcp/gateway-pay-plan");
   const expected = [
     "check_8004_agent",
     "check_concordium_agent",
@@ -88,6 +89,7 @@ test("#1 2025-06-18 で initialize → tools/list: ① ③ ②、各 tool に ti
     "request_payment_approval",
     "safe_pay_plan",
     ...(priceReferenceToolListed() ? ["get_price_reference"] : []),
+    ...(gatewayPayPlanEnabled() ? ["gateway_pay_plan"] : []),
     ...(FIND_TOOL_ENABLED ? ["find_x402_sellers"] : []),
   ];
   assert.deepEqual(tools.map((t) => t.name).sort(), expected.sort());
@@ -120,6 +122,7 @@ test("#1 2025-06-18 で initialize → tools/list: ① ③ ②、各 tool に ti
           t.name === "check_8004_agent" ||
           t.name === "check_concordium_agent" ||
           t.name === "check_nearai_attestation" ||
+          t.name === "gateway_pay_plan" ||
           t.name === "request_payment_approval",
       },
       `${t.name} annotations`,
