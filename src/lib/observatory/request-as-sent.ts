@@ -431,8 +431,15 @@ export function buildRequestAsSent(row: RequestAsSentRow, endpoint: RequestAsSen
     // 足していない。文書があれば、規則に通して同じ分類になるかを確かめる（分類はキーの順番に依らない）。
     if (doc !== undefined && doc !== null && !isMpp) {
       const again = declaredRequestUrlFromDoc({ resourceUrl: baseUrl, document: doc }).source;
-      const ok = again === recordedQuery;
-      checks.push({ field: "query", result: ok ? `nothing_added_${recordedQuery}` : `recorded_${recordedQuery}_vs_rebuilt_${again}`, ok });
+      // 2026-12-22: 依頼の欄 sendDeclaredQuery: false の行は、規則なら declared でもランナーが足さずに refused と書く
+      // （l1-runner.ts）。その組み合わせだけを一致に数える。欄の無い行の refused と declared の食い違いは今までどおり不一致。
+      const optedOut = recordedQuery === "refused" && again === "declared" && sellerRequest?.sendDeclaredQuery === false;
+      const ok = again === recordedQuery || optedOut;
+      checks.push({
+        field: "query",
+        result: optedOut ? "nothing_added_refused_seller_request_listed_url" : ok ? `nothing_added_${recordedQuery}` : `recorded_${recordedQuery}_vs_rebuilt_${again}`,
+        ok,
+      });
       if (!ok) reasons.push("query_record_mismatch");
     } else {
       checks.push({ field: "query", result: `nothing_added_${recordedQuery}`, ok: true });

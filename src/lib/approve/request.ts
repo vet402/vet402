@@ -9,6 +9,7 @@ import { APPROVAL_NETWORK, APPROVE_PAGE_BASE } from "./constants";
 import { expiresAtFrom, insertApprovalRequest, mintApprovalInsertSecrets, newApprovalId } from "./store";
 import { pickBaseAcceptFromParsed, termsFromLiveAndCheck, withinOptionalMaxUsd } from "./terms";
 import { pinnedAssetFor, usdAtomic } from "@/lib/diagnose/assets";
+import { withinUserApprovalCap, type UserApprovalCap } from "./user-cap";
 
 export const AGENT_PURPOSE_MAX_LEN = 280;
 
@@ -18,6 +19,23 @@ export type RequestPaymentApprovalInput = {
   network?: string;
   max_amount_usd?: number;
   agent_purpose?: string;
+  /** 利用者が接続の URL で決めた上限（J2 #8）。エージェントの入力からは来ない。 */
+  user_cap?: UserApprovalCap;
+};
+
+export const USER_CAP_REFUSAL = {
+  invalid: {
+    ok: false as const,
+    refused: true as const,
+    reason: "The approval_max_usd value in the connection URL is not a positive USDC amount, so no approval was opened.",
+    codes: ["invalid_user_approval_cap"],
+  },
+  above: {
+    ok: false as const,
+    refused: true as const,
+    reason: "Amount is above the approval_max_usd cap set in the connection URL.",
+    codes: ["amount_above_user_cap"],
+  },
 };
 
 export type RequestPaymentApprovalResult =
@@ -32,19 +50,19 @@ export type RequestPaymentApprovalResult =
     }
   | { ok: false; refused: true; reason: string; codes: string[] };
 
-function methodOf(method: string | undefined): "GET" | "POST" {
-  return method?.toUpperCase() === "POST" ? "POST" : "GET";
-}
+/** 試験で差し替える口（本番は既定のまま）。 */
+export type RequestApprovalIo = {
+  readLive: typeof diagnoseLive;
+  insert: typeof insertApprovalRequest;
+};
 
-export async function requestPaymentApproval(
-  db: Db,
-  deps: CheckSellerDeps,
-  input: RequestPaymentApprovalInput,
-  runCheckSeller: CheckSellerFn,
-): Promise<RequestPaymentApprovalResult> {
-  const url = input.url.trim();
-  const method = methodOf(input.method);
-  const parsedNet = parseListingNetworkQuery(input.network ?? null);
+const DEFAULT_IO: RequestApprovalIo = { readLive: diagnoseLive, insert: insertApprovalRequest };
+
+/** network の入力が Base 以外・読めないときの断り（url の道と query の道で同じ物を使う）。通すときは null。 */
+export function approvalNetworkRefusal(
+  network: string | undefined,
+): { ok: false; refused: true; reason: string; codes: string[] } | null {
+  const parsedNet = parseListingNetworkQuery(network ?? null);
   if (!parsedNet.ok) {
     return { ok: false, refused: true, reason: "Unrecognized network filter.", codes: ["invalid_network"] };
   }
@@ -57,6 +75,29 @@ export async function requestPaymentApproval(
       codes: ["unsupported_network"],
     };
   }
+  return null;
+}
+
+function methodOf(method: string | undefined): "GET" | "POST" {
+  return method?.toUpperCase() === "POST" ? "POST" : "GET";
+}
+
+export async function requestPaymentApproval(
+  db: Db,
+  deps: CheckSellerDeps,
+  input: RequestPaymentApprovalInput,
+  runCheckSeller: CheckSellerFn,
+  io: RequestApprovalIo = DEFAULT_IO,
+): Promise<RequestPaymentApprovalResult> {
+  const userCap: UserApprovalCap = input.user_cap ?? { kind: "none" };
+  if (userCap.kind === "invalid") return USER_CAP_REFUSAL.invalid;
+  const url = input.url.trim();
+  const method = methodOf(input.method);
+  const parsedNet = parseListingNetworkQuery(input.network ?? null);
+  const netRefusal = approvalNetworkRefusal(input.network);
+  if (netRefusal || !parsedNet.ok) {
+    return netRefusal ?? { ok: false, refused: true, reason: "Unrecognized network filter.", codes: ["invalid_network"] };
+  }
 
   const seller = await runCheckSeller(deps, {
     url,
@@ -64,7 +105,7 @@ export async function requestPaymentApproval(
     ...(parsedNet.pickOpts.network ? { network: parsedNet.pickOpts.network } : {}),
   });
 
-  const live = await diagnoseLive({ url, method });
+  const live = await io.readLive({ url, method });
   if (!live.ok) {
     return { ok: false, refused: true, reason: "Could not read a live 402 from this URL safely.", codes: ["unsafe_target"] };
   }
@@ -104,6 +145,7 @@ export async function requestPaymentApproval(
       codes: ["amount_above_agent_cap"],
     };
   }
+  if (!withinUserApprovalCap(ledger, userCap)) return USER_CAP_REFUSAL.above;
 
   let agentPurpose: string | null = null;
   if (input.agent_purpose !== undefined) {
@@ -124,7 +166,7 @@ export async function requestPaymentApproval(
   const id = newApprovalId();
   const secrets = mintApprovalInsertSecrets();
 
-  await insertApprovalRequest(db, {
+  await io.insert(db, {
     id,
     status: "pending",
     eip3009Nonce: secrets.eip3009Nonce,

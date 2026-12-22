@@ -6,11 +6,18 @@ import type { ChallengeAccept } from "@/lib/observatory/x402-payer";
 import { verifyEip3009Nonce, verifySecretSha256 } from "./secrets";
 import { approveWithSignature, getApprovalById } from "./store";
 import { parseApprovalSignBody, verifyApprovalSignature } from "./verify-signature";
+import { checkApprovalWallet, type WalletCodeReader } from "./wallet-code";
+
+export type ApprovalSignDeps = {
+  /** 署名した財布のコードを Base で読む（EIP-7702 の委任・コントラクトの財布を止める）。 */
+  readWalletCode: WalletCodeReader;
+};
 
 export async function handleApprovalSign(
   db: Db,
   id: string,
   body: unknown,
+  deps: ApprovalSignDeps,
 ): Promise<{ status: number; code: string }> {
   const parsed = parseApprovalSignBody(body);
   if (parsed === "invalid_body") return { status: 400, code: "invalid_body" };
@@ -36,6 +43,13 @@ export async function handleApprovalSign(
     nowSec,
   );
   if (!ok) return { status: 400, code: "signature_mismatch" };
+
+  // 画面は署名の前に同じ確認をする（wallet-check）。ここは画面を通らない POST への最後の関門。
+  // 読めないときも止める（理由は wallet-code.ts）。
+  const wallet = await checkApprovalWallet(parsed.authorization.from, deps.readWalletCode);
+  if (!wallet.ok) {
+    return { status: wallet.code === "wallet_code_unreadable" ? 503 : 422, code: wallet.code };
+  }
 
   const accepted = row.accepted as ChallengeAccept;
   const resource = row.resource as Record<string, unknown> | null | undefined;

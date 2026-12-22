@@ -1400,11 +1400,12 @@ paths:
           (the query arguments the seller's own 402 declares in
           `extensions.bazaar.info.input.queryParams`, appended to the listed
           URL as declared), `empty` (the seller declared none), `refused` (a
-          declaration was there and vet402's own rules did not use it — a
-          non-scalar value, an empty name, over the caps, declared names that
-          collide once folded, a host or path that would move, or a collision
-          with names the listed URL already carries that left nothing to
-          append). A declared name the listed URL already carries is dropped
+          declaration was there and vet402 did not use it: its rules ruled it
+          out, or the seller's retest request asked for the listed URL alone.
+          The rules rule it out for a non-scalar value, an empty name, over
+          the caps, declared names that collide once folded, a host or path
+          that would move, or a collision with names the listed URL already
+          carries that left nothing to append). A declared name the listed URL already carries is dropped
           on its own: the listing's query stands and the declaration's other
           pairs are still appended, so that row is `declared` and the hash
           below says what went out. The label has been recorded on the row
@@ -3467,6 +3468,27 @@ paths:
             with reason_code protect_ranking_blend_disabled.
             When the flag is on and this filter is sent but the tag table is unavailable, the handler
             returns 503 temporarily_unavailable with reason capability_tags_unavailable.
+        - in: query
+          name: pay_network
+          required: false
+          schema: { type: string, maxLength: 128 }
+          description: |
+            The chain of an asset the caller already holds, as a CAIP-2 id or a published slug such as
+            base or solana. Send it together with pay_asset. For each use word the handler reads up to 500
+            candidates that meet the delivered bar, then leaves out listings whose 402 does not accept that
+            asset on that chain. Each listing kept carries a pay_with object. One of the two alone, or an
+            unknown chain, is 400 invalid_pay_with with reason. When either is sent, allowed in a 400
+            invalid_query also lists pay_network and pay_asset.
+        - in: query
+          name: pay_asset
+          required: false
+          schema: { type: string, maxLength: 128 }
+          description: |
+            The asset on pay_network: an asset id (EVM addresses match without case) or one of the
+            symbols USDC, EURC and RLUSD where vet402 knows the id on that chain. Where vet402 has seen
+            the same asset under two ids on a chain (Stellar USDC as a contract id and as USDC with its
+            issuer, XRPL RLUSD as a hex currency code and as RLUSD), either id matches both. An unknown
+            symbol is 400 invalid_pay_with with reason unknown_asset_symbol.
       responses:
         "200":
           description: Ranked alternatives with rule text and license headers.
@@ -3553,6 +3575,28 @@ paths:
                           type: string
                           enum: [capability_tags_unavailable]
                           description: Present with a null capability_tags value when the tag table cannot be read.
+                        pay_with:
+                          type: object
+                          description: Present when pay_network and pay_asset are sent.
+                          required: [accept, verdict, paid_attempts_on_asset_30d, delivered_on_asset_30d, last_delivered_on_asset_at, last_delivered_on_asset_tx_url]
+                          properties:
+                            accept:
+                              type: object
+                              description: The first entry of the listing's 402 accepts on that chain with that asset, as the seller published it. amount is in the base units of the asset.
+                              required: [network, asset, amount, pay_to, scheme]
+                              properties:
+                                network: { type: string }
+                                asset: { type: string }
+                                amount: { type: string, nullable: true }
+                                pay_to: { type: string, nullable: true }
+                                scheme: { type: string, nullable: true }
+                            verdict:
+                              type: string
+                              enum: [delivered_with_this_asset, paid_with_this_asset_not_delivered, delivered_with_other_payment_only]
+                            paid_attempts_on_asset_30d: { type: integer }
+                            delivered_on_asset_30d: { type: integer }
+                            last_delivered_on_asset_at: { type: string, format: date-time, nullable: true }
+                            last_delivered_on_asset_tx_url: { type: string, format: uri, nullable: true }
                   rule: { type: string }
                   method_url: { type: string, format: uri }
                   window_days: { type: integer }
@@ -3564,8 +3608,19 @@ paths:
                     description: "Decision rules version (DECISION_RULES_VERSION) for the ranking cutoff."
                   as_of: { type: string, format: date-time }
                   license: { type: string }
+                  pay_with:
+                    type: object
+                    description: Present when pay_network and pay_asset are sent. payable counts listings that fit the job, meet the delivered bar and accept that asset. not_payable counts the ones that fit the job and meet the delivered bar but do not accept that asset on that chain.
+                    required: [network, asset, symbol, payable, not_payable, rule]
+                    properties:
+                      network: { type: string }
+                      asset: { type: string }
+                      symbol: { type: string, nullable: true }
+                      payable: { type: integer }
+                      not_payable: { type: integer }
+                      rule: { type: string }
         "400":
-          description: invalid_query or invalid_url.
+          description: invalid_query, invalid_url or invalid_pay_with.
           content:
             application/json:
               schema:
@@ -3577,6 +3632,10 @@ paths:
                         type: array
                         items: { type: string }
                       message: { type: string }
+                      reason:
+                        type: string
+                        description: Present with invalid_pay_with.
+                        enum: [missing_pay_network, missing_pay_asset, unknown_pay_network, invalid_pay_asset, unknown_asset_symbol]
                       documentation: { type: string, format: uri }
         "429": { description: Rate limited }
         "503": { description: Store unavailable }
@@ -3588,7 +3647,9 @@ paths:
       summary: Which x402 API will actually deliver for this task
       description: |
         Which x402 API will actually deliver for this task? Ask in plain words and get up to 3 APIs vet402 paid for with its own money in the last 30 days, each 80%+ delivered, ranked by delivery, with price, network and how to call it. No match, no charge. 0.002 USDC on Base. No account, no API key.
-        The same document as `GET /api/v1/find` for one `q` or one `url`.
+        The same document as `GET /api/v1/find` for one `q` or one `url`. Optional `pay_network`
+        and `pay_asset` work as on `GET /api/v1/find`, and the payment is bound to the whole query string
+        including them.
         Without a payment header the answer is 402. x402 v2. `PAYMENT-REQUIRED`
         is base64 JSON and is also the body. Scheme `exact`, network `eip155:8453`,
         asset USDC `0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913`, amount `2000`,

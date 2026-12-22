@@ -5,6 +5,13 @@ import { FIND_POOL_SIZE } from "@/lib/find/rank";
 
 /** Wider SQL pool when P1-4 blend ranking or discovery filters run after the read. */
 export const FIND_DISCOVERY_FILTER_POOL_SIZE = 100;
+/**
+ * pay_network と pay_asset を渡したときの、用途の語ごとの候補の上限（2026-12-22 点検 M1）。
+ * 100 では本番の search で払える 95 件のうち 42 件が 101 位以下で照合されなかった。
+ * 本番の実測（2026-12-22）: 足切りを越えた候補が一番多い語は search の 239 件。上限 500 の読みは 31ms、
+ * その 239 件の照合（payWithSql・主キーの索引）は 40ms。公開の文書と PAY_WITH_RULE にこの数を書く。
+ */
+export const PAY_WITH_POOL_SIZE = 500;
 import { searchLikePattern } from "@/lib/observatory/reader";
 
 export function likesOfTerms(terms: string[]): string[] {
@@ -26,8 +33,9 @@ export async function listingsForLikes(
   ctx?: FindAlternativesReadContext,
 ): Promise<{ fetchedAt: string; listings: FindListing[] }> {
   if (likes.length === 0) return { fetchedAt: new Date().toISOString(), listings: [] };
-  const poolLimit =
-    ctx?.discoveryFilterActive || ctx?.includeCapabilityTags
+  const poolLimit = ctx?.payWithActive
+    ? PAY_WITH_POOL_SIZE
+    : ctx?.discoveryFilterActive || ctx?.includeCapabilityTags
       ? FIND_DISCOVERY_FILTER_POOL_SIZE
       : FIND_POOL_SIZE;
   const found = await Promise.all(likes.map((like) => findAlternatives(like, poolLimit, ctx)));

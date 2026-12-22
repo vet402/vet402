@@ -292,3 +292,38 @@ test("requestUserAgentKind が知らない値なら、キーが無い行と同�
   assert.ok(r.refused);
   assert.equal(r.reason, "user_agent_not_recorded");
 });
+
+test("依頼の欄 sendDeclaredQuery: false の行は、作り直すと declared でも refused の記録を一致に数える（欄の無い行は今までどおり不一致）", () => {
+  const GET_URL = "https://cartcheck.example/v1/cases";
+  const GET_DOC = {
+    x402Version: 2,
+    accepts: [{ scheme: "exact", network: "eip155:8453" }],
+    resource: { url: GET_URL },
+    extensions: { bazaar: { info: { input: { type: "http", method: "GET", queryParams: { unit: 1998, tier: 3 } } } } },
+  };
+  // 前提: 規則に通すと宣言のクエリは足せる形（declared）。
+  assert.equal(declaredRequestUrlFromDoc({ resourceUrl: GET_URL, document: GET_DOC }).source, "declared");
+  const base = { requestedOn: "2026-12-14", sellerDomain: "cartcheck.example", url: GET_URL, method: "GET" as const, network: "eip155:8453", payTo: "0x5", expiresOn: "2027-01-14" };
+  const requests: SellerRetestRequest[] = [
+    { id: "cartcheck-old", ...base },
+    { id: "cartcheck-r2", ...base, sendDeclaredQuery: false },
+  ];
+  const opts: RequestAsSentOptions = { ...OPTS, sellerRequests: requests };
+  const endpoint: RequestAsSentEndpoint = { resourceUrl: GET_URL, method: "GET", source: "seller_retest_request" };
+  const refusedRow = (id: string) =>
+    row(
+      { challengeEvidence: { v: 1, protocol: "x402", document: jsonbOrder(GET_DOC) } },
+      { requestQuery: "refused", requestQuerySha256: undefined, requestBody: "none", requestBodySha256: undefined, sellerRequestId: id },
+    );
+
+  const r2 = buildRequestAsSent(refusedRow("cartcheck-r2"), endpoint, opts);
+  assert.ok(!r2.refused && r2.verified, JSON.stringify(r2));
+  assert.equal(r2.request.url, GET_URL);
+  assert.deepEqual(r2.request.query, []);
+  assert.equal(r2.checks.find((c) => c.field === "query")?.result, "nothing_added_refused_seller_request_listed_url");
+
+  const old = buildRequestAsSent(refusedRow("cartcheck-old"), endpoint, opts);
+  assert.ok(!old.refused && !old.verified, JSON.stringify(old));
+  assert.ok(old.reasons.includes("query_record_mismatch"));
+  assert.equal(old.checks.find((c) => c.field === "query")?.result, "recorded_refused_vs_rebuilt_declared");
+});
