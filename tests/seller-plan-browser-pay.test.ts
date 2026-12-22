@@ -102,7 +102,8 @@ test("mayRequestPaymentSignature: unproven host never asks for a signature", () 
 test("Base chain gate blocks signing before payment", () => {
   assert.equal(baseChainGateMessage(8453), null);
   assert.match(baseChainGateMessage(1)!, /chain id 8453/);
-  assert.match(baseChainGateMessage(1)!, /chain id 1/);
+  assert.match(baseChainGateMessage(1)!, /chain id 1\b/);
+  assert.match(baseChainGateMessage(1)!, /Approve the switch to Base/);
   assert.ok(baseChainGateMessage(null));
 });
 

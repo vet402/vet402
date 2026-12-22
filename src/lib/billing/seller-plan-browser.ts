@@ -181,7 +181,7 @@ export function mayRequestPaymentSignature(phase: SellerPlanBrowserPhase): boole
 export function baseChainGateMessage(chainId: number | null): string | null {
   if (chainId === BASE_CHAIN_ID) return null;
   if (chainId === null) return "vet402 could not read the wallet chain. Switch to Base before signing.";
-  return `This payment is on Base (chain id ${BASE_CHAIN_ID}). The wallet is on chain id ${chainId}. Switch to Base before signing.`;
+  return `This payment is on Base (chain id ${BASE_CHAIN_ID}). The wallet stayed on chain id ${chainId}. Approve the switch to Base in the wallet, then press Sign payment on Base again.`;
 }
 
 export type SellerPlan402Body = {
