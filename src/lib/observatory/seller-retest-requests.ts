@@ -1180,6 +1180,54 @@ export const SELLER_RETEST_REQUESTS: readonly SellerRetestRequest[] = [
     expiresOn: "2027-01-20",
     amountUnits: "10000",
   },
+  // Celo の3路線（2026-12-21・売り手の申し込みではないので requestedBy は "vet402"）。
+  // 402 は同日に未払いで1回ずつ読んだ。どれも network eip155:42220・scheme exact・asset は Celo の USDC
+  // 0xcebA9300f2b948710d2653dD7B07f33A8B32118C・extra.name "USDC" / version "2"・maxTimeoutSeconds 300。
+  // payTo は EIP-55 一致。agentguard は accept が Celo USDC 1つ。usebuy の YouTube 検索は Celo の USDC / USDT /
+  // USA₮ と Celo Sepolia の4つ。landingen24h は Peso（permit2）と USDC / USDT / USA₮ の4つ。払うのは Celo の USDC だけ。
+  // YouTube の必須欄は query。宣言本文は {"query":"example"} なので、依頼の本文もそれに合わせる
+  // （{"query":"celo"} は seller_request_body_mismatch で買わない）。
+  // landingen24h は 11/13 にクエリ無しの同じ path を1回買っている。完了判定は sellerRequestId なので、新しい id で買い直せる。
+  // resource_key はクエリを落とすので endpoint 行は再利用されるが、窓の重複は同じ sellerRequestId だけを数える。
+  // URL は 402 の resource.url どおり ?casa=all。宣言の queryParams.casa は blue だが、URL に既にある名前は足さない。
+  // 表の末尾に置く。Kristo と売り手の申し込みは追い越さない。期限は依頼日の1か月後。
+  {
+    id: "agentguard-2026-12-21-celo-market-brief",
+    requestedBy: "vet402",
+    requestedOn: "2026-12-21",
+    sellerDomain: "agentguard-brief.onrender.com",
+    url: "https://agentguard-brief.onrender.com/market-brief",
+    method: "GET",
+    network: CELO_CAIP2,
+    payTo: "0x00D96E0A1b77ff3f6EA5BF5Df1b5A177f75d1319",
+    expiresOn: "2027-01-21",
+    amountUnits: "1000",
+  },
+  {
+    id: "usebuy-2026-12-21-youtube-videos-search",
+    requestedBy: "vet402",
+    requestedOn: "2026-12-21",
+    sellerDomain: "gateway.usebuy.ai",
+    url: "https://gateway.usebuy.ai/v1/social/youtube/videos/search",
+    method: "POST",
+    body: '{"query":"example"}',
+    network: CELO_CAIP2,
+    payTo: "0x20faAca5F980E29639A0FCC6dcA6988E18ed333B",
+    expiresOn: "2027-01-21",
+    amountUnits: "5000",
+  },
+  {
+    id: "landingen24h-2026-12-21-celo-ar-dolar-casa-all",
+    requestedBy: "vet402",
+    requestedOn: "2026-12-21",
+    sellerDomain: "landingen24h.com",
+    url: "https://landingen24h.com/celo/ar/dolar?casa=all",
+    method: "GET",
+    network: CELO_CAIP2,
+    payTo: "0xb6d00A148AD63Fd9CCDd484B687c6012bA1561E1",
+    expiresOn: "2027-01-21",
+    amountUnits: "10000",
+  },
 ];
 
 /** テスト専用の短いリスト（本番依頼と同じ規則・模擬ホスト・9 件）。 */

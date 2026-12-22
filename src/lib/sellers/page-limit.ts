@@ -27,6 +27,7 @@ function safeRateLimitRetryPath(pathname: string | undefined): string {
   if (pathname === "/sellers" || pathname.startsWith("/sellers/")) return pathname;
   if (pathname === "/payee" || pathname.startsWith("/payee/")) return pathname;
   if (pathname === "/agent" || pathname.startsWith("/agent/")) return pathname;
+  if (pathname.startsWith("/observatory/e/")) return pathname;
   return "/sellers";
 }
 

@@ -26,6 +26,7 @@
 //     weekly-sweep cadence emerges from the daily budget, not from a queue.
 // ============================================================
 import { CATALOG_SOURCE } from "./catalog-source";
+import { SELLER_WELL_KNOWN_SOURCE } from "./listing-sources";
 import {
   L1_CELO_PAID_TIMEOUT_MS,
   L1_CRON_MAX_DURATION_MS,
@@ -2534,6 +2535,14 @@ export function l1TargetsSqlBuilders(ctx: L1TargetsSqlContext) {
       AND lower(e.resource_url) LIKE 'https://%'
       -- L0 の目録の同期で 36 時間見えていない cdp_bazaar の行は候補にしない（2026-10-30 設計 v5 の 5）。circle・mpp は今のまま。
       AND (e.source <> ${CATALOG_SOURCE} OR e.last_seen_at > now() - make_interval(hours => ${CDP_BAZAAR_L1_FRESH_HOURS}))
+      -- seller_well_known は、同じ resource_key で鮮度のある active な cdp_bazaar があるときは候補にしない（二重購入防止・2026-12-21）。
+      AND (e.source <> ${SELLER_WELL_KNOWN_SOURCE} OR NOT EXISTS (
+        SELECT 1 FROM x402_endpoints cdp_bazaar_fresh
+        WHERE cdp_bazaar_fresh.resource_key = e.resource_key
+          AND cdp_bazaar_fresh.source = ${CATALOG_SOURCE}
+          AND cdp_bazaar_fresh.status = 'active'
+          AND cdp_bazaar_fresh.last_seen_at > now() - make_interval(hours => ${CDP_BAZAAR_L1_FRESH_HOURS})
+      ))
       -- 売り手ごとの日次上限（budget.ts SELLER_DAILY_CAP_USD）に当日もう届いた受取先・ホストは候補にしない。
       -- 締めるのは reserveSpend の同じ 1 文（ここは 402 を取りに行く無駄を省くだけ・バッチ開始時点の値）。
       ${sellerCapExclusionSql(sellerCapAddUnits)}

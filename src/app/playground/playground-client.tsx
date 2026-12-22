@@ -275,7 +275,7 @@ export default function PlaygroundClient() {
         {chosen ? (
           <>
             {" "}Every receipt for this endpoint:{" "}
-            <Link href={`/observatory/e/${chosen.id}`} className="underline">
+            <Link prefetch={false} href={`/observatory/e/${chosen.id}`} className="underline">
               {chosen.resourceKey}
             </Link>
             .
