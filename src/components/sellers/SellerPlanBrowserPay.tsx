@@ -33,7 +33,8 @@ import {
   type SellerPlanBrowserPhase,
   type SellerPlanGrantStatusBody,
 } from "@/lib/billing/seller-plan-browser";
-import { browserEthProvider, ethChainId, ethRequestAccounts } from "@/lib/wallet/eip1193";
+import { BASE_CHAIN_ID } from "@/lib/chain/config";
+import { browserEthProvider, ethRequestAccounts, ethSwitchChain } from "@/lib/wallet/eip1193";
 
 const PATH = "/sellers/plan";
 
@@ -341,7 +342,9 @@ export default function SellerPlanBrowserPay({ host }: Props) {
     setBusy(true);
     setMessage(null);
     try {
-      const chainId = await ethChainId(eth);
+      // Ask the wallet to move to Base itself. The user approves the switch in the wallet. Telling the user to find the
+      // per-site network setting lost the owner on 2026-12-22.
+      const chainId = await ethSwitchChain(eth, BASE_CHAIN_ID);
       const gate = baseChainGateMessage(chainId);
       if (gate) {
         setMessage(gate);
