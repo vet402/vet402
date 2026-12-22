@@ -62,8 +62,18 @@ export function makeAlchemyPayerFetch(chainId: number): PayerTokenTransferPageFe
       budgetMs: opts.budgetMs,
       pageKey: opts.cursor?.pageKey ?? null,
     });
+    // 欠けた行を黙って捨てない。toTransfer は from の無い行を落とし、額の無い行を "0"、hash の無い行を "" にする。
+    // どれも「記録に無い送金」を隠すので、読めなかったことにして次の読み先へ回す（時刻の無い行と同じ）。
+    if (page.transfers.length !== page.rawCount) throw new AlchemyUnavailableError("alchemy_dropped_row");
     let pageOldestSec: number | null = null;
-    const rows = page.transfers.map((t) => {
+    const rows = page.transfers.map((t, i) => {
+      const contract = page.sourceRaw[i]?.rawContract;
+      if (!t.hash) throw new AlchemyUnavailableError("alchemy_missing_tx_hash");
+      if (!/^0x[0-9a-f]+$/i.test(contract?.value ?? "")) throw new AlchemyUnavailableError("alchemy_missing_transfer_amount");
+      // トークンを絞って聞いたのに別のトークンの行が来た: 索引の答えとして信用しない。
+      if (contract?.address && contract.address.toLowerCase() !== opts.contractAddress.toLowerCase()) {
+        throw new AlchemyUnavailableError("alchemy_wrong_token_row");
+      }
       const sec = Number(t.timeStamp);
       // 時刻の無い行は窓の外として捨てると、記録に無い送金を黙って見逃す。読めなかったことにして従来の読み先へ戻す。
       if (!Number.isFinite(sec) || sec <= 0) throw new AlchemyUnavailableError("alchemy_missing_block_timestamp");
@@ -92,7 +102,8 @@ export async function readPayerTokenTransfersInWindow(
   const payerLower = payer.toLowerCase();
   const payToLower = pageOpts.payTo?.toLowerCase();
   const out: PayerTokenTransferInWindow[] = [];
-  const seen = new Set<string>();
+  /** tx → out の位置。 */
+  const seen = new Map<string, number>();
   let pages = 0;
   let reachedPastWindow = false;
   let cursor: Record<string, string> | null = null;
@@ -109,29 +120,32 @@ export async function readPayerTokenTransfersInWindow(
       cursor,
     });
     pages++;
-    if (page.rawItemCount === 0) {
+    // 空のページでも、続きの鍵があれば終わりではない（Alchemy）。
+    if (page.rawItemCount === 0 && !(pageOpts.alchemyPagination === true && page.nextCursor)) {
       reachedPastWindow = true;
       break;
     }
     for (const tx of page.rows) {
       const ts = Number(tx.timeStamp);
-      if (!Number.isFinite(ts)) continue;
+      if (!Number.isFinite(ts) || ts <= 0) return { ok: false, detail: "transfer_row_without_time" };
       if (ts < fromSec || ts > toSec) continue;
       if (tx.from.toLowerCase() !== payerLower) continue;
       if (payToLower !== undefined && tx.to.toLowerCase() !== payToLower) continue;
       const hash = tx.hash;
-      if (!hash) continue;
+      if (!hash) return { ok: false, detail: "transfer_row_without_hash" };
       const key = hash.toLowerCase();
-      if (seen.has(key)) continue;
-      seen.add(key);
-      out.push({
+      const at = seen.get(key);
+      // 同じ tx は 1 行にまとめる。先に来た行が額 0 なら、額のある行で置き換える（0 の行が本物の送金を隠さない）。
+      if (at !== undefined && !(/^0*$/.test(out[at]!.value) && !/^0*$/.test(tx.value))) continue;
+      seen.set(key, at ?? out.length);
+      out[at ?? out.length] = {
         txHash: hash,
         from: tx.from,
         to: tx.to,
         value: tx.value,
         blockTime: new Date(ts * 1000).toISOString(),
         blockNumber: BigInt(tx.blockNumber),
-      });
+      };
     }
     if (page.pageOldestSec !== null && page.pageOldestSec < fromSec) {
       reachedPastWindow = true;
