@@ -5246,10 +5246,17 @@ async function purchaseOne(input: {
   // （規則は declared-input.ts）。accept の network が許可リストに無ければ（既定）null＝URL も行も従来どおり。
   // 差し替えるのは**要求の URL だけ**: 封筒の resource.url・署名する額と宛先は candidate / accept のまま。
   // Tempo（MPP）は x402 の文書を読まないので対象外。
-  const paidRequestUrl: { url: string; source: RequestQuerySource; query: string | null } | null =
+  // 2026-12-22: 売り手依頼の行が sendDeclaredQuery: false なら、宣言が足せる形でも足さない（URL は candidate のまま＝
+  // 封筒の resource.url と同じ）。行には "refused"（宣言は在ったが使わなかった）を残し、ハッシュは付けない。
+  // 宣言が無い・規則で使えない（empty / refused）ときは従来の結果のまま。欄の無い行と目録の行は従来と 1 バイトも同じ。
+  const declaredPaidRequestUrl: { url: string; source: RequestQuerySource; query: string | null } | null =
     declaredQueryEnabled(accept.network) && !isTempo
       ? declaredRequestUrl({ resourceUrl: candidate.resourceUrl, bodyText: firstBody, headers: first.headers })
       : null;
+  const paidRequestUrl: { url: string; source: RequestQuerySource; query: string | null } | null =
+    declaredPaidRequestUrl?.source === "declared" && candidate.sellerRequest?.sendDeclaredQuery === false
+      ? { url: candidate.resourceUrl, source: "refused", query: null }
+      : declaredPaidRequestUrl;
 
   // 必須の入力が送れない出品は、予約と署名の前に買わない（2026-12-16）。retest を含む全列に同じ判定。
   const challengeDoc = challengeDocumentFrom402({ bodyText: firstBody, headers: first.headers });
