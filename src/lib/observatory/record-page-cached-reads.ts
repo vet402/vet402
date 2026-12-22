@@ -8,7 +8,9 @@
 // ============================================================
 import { cache } from "react";
 import { getDb } from "@/lib/db/client";
-import { getEndpointDetail, type EndpointDetail } from "@/lib/observatory/reader";
+import { readEndpointDetailWithLookup, type EndpointDetail } from "@/lib/observatory/reader";
+import { endpointHitFromLookupRow, type EndpointRef } from "@/lib/resolve/lookup";
+import type { RecordCardPrefetch } from "@/lib/observatory/record-page-prefetch";
 import { readHostL1Window, type KysL1Window } from "@/lib/kys/reader";
 import { sellerHostOfResourceKey } from "@/lib/sellers/host";
 import { readRecordSides } from "@/lib/sellers/reader";
@@ -19,6 +21,11 @@ export type RecordPageData = {
   sides: RecordSides | null;
   host: string;
   hostL1AllTime: KysL1Window | null;
+  /**
+   * 判定カードの読み（record-page-check.ts）へ渡す、本体で読んだ値（2026-12-22 費用の第2段 P2）。
+   * endpointHit は getEndpointWithNetwork(id) と同じ答え、sides は上の sides と同じ値。頁には描かない。
+   */
+  cardPrefetch: RecordCardPrefetch & { endpointHit: { ref: EndpointRef; network: string | null } };
 };
 
 /**
@@ -36,8 +43,9 @@ async function readRecordPageSides(id: string): Promise<RecordSides | null> {
 }
 
 export async function readRecordPageData(id: string): Promise<RecordPageData | null> {
-  const detail = await getEndpointDetail(id);
-  if (!detail) return null;
+  const read = await readEndpointDetailWithLookup(id);
+  if (!read) return null;
+  const { detail, lookup } = read;
   const sides = await readRecordPageSides(id);
   const host = sellerHostOfResourceKey(detail.endpoint.resourceKey);
   let hostL1AllTime: KysL1Window | null = null;
@@ -49,7 +57,13 @@ export async function readRecordPageData(id: string): Promise<RecordPageData | n
       hostL1AllTime = null;
     }
   }
-  return { detail, sides, host, hostL1AllTime };
+  return {
+    detail,
+    sides,
+    host,
+    hostL1AllTime,
+    cardPrefetch: { endpointId: detail.endpoint.id, sides, endpointHit: endpointHitFromLookupRow(lookup) },
+  };
 }
 
 /** 同じリクエストの generateMetadata と本体で共有する（React cache はリクエストごとに空になる）。 */
