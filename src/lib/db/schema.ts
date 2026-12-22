@@ -431,6 +431,23 @@ export const ownerAgents = pgTable(
 );
 
 /**
+ * owner_agents の行数（1 行だけ・id = 1）。2026-12-22 費用の第2段 P4。
+ * /erc-8004 の scannedAgents は毎回 owner_agents（約 119 万行）を全部数えていた。行の数は owner_agents の
+ * 文ごとのトリガー（INSERT・DELETE・TRUNCATE）が足し引きするので、どの書き手（索引の cron・手作業の SQL）でも
+ * count(*) と同じ値になる。トリガーと初めの値は scripts/sql/2026-12-22-owner-agents-count.sql が入れる。
+ * 行が無い（SQL を当てる前・drizzle の push だけの DB）ときは、読み手が今どおり count(*) を数える。
+ */
+export const ownerAgentsCount = pgTable(
+  "owner_agents_count",
+  {
+    id: integer("id").primaryKey(),
+    n: bigint("n", { mode: "bigint" }).notNull(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [check("owner_agents_count_single_row", sql`${t.id} = 1`), check("owner_agents_count_nonneg", sql`${t.n} >= 0`)],
+);
+
+/**
  * ERC-8004 Identity Registry index for the chains other than Base (2026-11-10, requirement 3.10).
  * Ethereum (chain_id 1) and BNB Chain (chain_id 56). Written only by the trusted index job
  * (src/lib/indexer/erc8004-chain-indexer.ts), read by the state API's erc8004 block.

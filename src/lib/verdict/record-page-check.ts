@@ -15,6 +15,11 @@ import type { CheckSellerDeps } from "@/lib/mcp/tools";
 import { isPathTemplate } from "@/lib/observatory/path-template";
 import type { CheckJson } from "@/lib/verdict/fetch-check";
 import { logServerErrorSafe } from "@/lib/util/log-safe";
+import { withRecordCardPrefetch, type RecordCardPrefetch } from "@/lib/observatory/record-page-prefetch";
+import type { EndpointRef } from "@/lib/resolve/lookup";
+
+/** 記録頁の本体で読んだ値（record-page-cached-reads.ts の cardPrefetch）。2026-12-22 費用の第2段 P2。 */
+export type RecordPageCardPrefetch = RecordCardPrefetch & { endpointHit: { ref: EndpointRef; network: string | null } };
 
 export const RECORD_PAGE_CHECK_TIMEOUT_MS = 2_500;
 
@@ -23,13 +28,23 @@ export type RecordPageCheckReader = (url: string, method?: string) => Promise<Ch
 const defaultReader: RecordPageCheckReader = (url, method) =>
   getCheckSellerCached({ ...mcpDeps(), captureUsageNetwork: () => {} }, method ? { url, method } : { url });
 
-/** 記録ページのカードが使わない読みを外した deps。判定に使う読みは mcpDeps のまま。 */
-export function recordCardDeps(base: CheckSellerDeps = mcpDeps()): CheckSellerDeps {
+/**
+ * 記録ページのカードが使わない読みを外した deps。判定に使う読みは mcpDeps のまま。
+ * prefetch があれば、その出品の endpointById は本体で読んだ行から組んだ同じ答えを返す（2026-12-22 P2・同じ行の読みを省く）。
+ */
+export function recordCardDeps(base: CheckSellerDeps = mcpDeps(), prefetch?: RecordPageCardPrefetch): CheckSellerDeps {
+  const baseEndpointById = base.endpointById;
   return {
     ...base,
     captureUsageNetwork: () => {},
     verdictAlternativesIndex: undefined,
     sameResourceListings: async () => [],
+    ...(prefetch && baseEndpointById
+      ? {
+          endpointById: (id: string) =>
+            id === prefetch.endpointId ? Promise.resolve(prefetch.endpointHit) : baseEndpointById(id),
+        }
+      : {}),
   };
 }
 
@@ -37,20 +52,31 @@ async function readByObservatoryId(
   observatoryId: string,
   listingUrl: string,
   method?: string,
+  prefetch?: RecordPageCardPrefetch,
 ): Promise<CheckJson> {
-  return getRecordCardCheckCached(recordCardDeps(), { url: listingUrl, method, observatoryId });
+  const p = prefetch && prefetch.endpointId === observatoryId ? prefetch : undefined;
+  return withRecordCardPrefetch(p, () =>
+    getRecordCardCheckCached(recordCardDeps(mcpDeps(), p), { url: listingUrl, method, observatoryId }),
+  );
 }
 
 export async function readRecordPageCheck(
   listingUrl: string,
   // 2026-12-08 監査 r2 B: /check?url=&method= のページも同じ読みを使う（method は /api/v1/check と同じく任意）。
-  opts: { reader?: RecordPageCheckReader; timeoutMs?: number; method?: string; observatoryId?: string } = {},
+  opts: {
+    reader?: RecordPageCheckReader;
+    timeoutMs?: number;
+    method?: string;
+    observatoryId?: string;
+    /** 記録頁の本体で読んだ値（observatoryId と同じ出品のときだけ使う）。 */
+    prefetch?: RecordPageCardPrefetch;
+  } = {},
 ): Promise<CheckJson | null> {
   if (isPathTemplate(listingUrl)) return null;
   const reader =
     opts.reader ??
     (opts.observatoryId
-      ? () => readByObservatoryId(opts.observatoryId!, listingUrl, opts.method)
+      ? () => readByObservatoryId(opts.observatoryId!, listingUrl, opts.method, opts.prefetch)
       : defaultReader);
   const timeoutMs = opts.timeoutMs ?? RECORD_PAGE_CHECK_TIMEOUT_MS;
   let timer: ReturnType<typeof setTimeout> | undefined;

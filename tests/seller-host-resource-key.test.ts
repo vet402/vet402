@@ -71,3 +71,105 @@ test("sellerHostResourceKeyWhere は lower(resource_key) 前置と census 一致
   const legacy = flattenSql(sellerHostResourceKeyWhereCensusOnly(sql`e.resource_key`, "shop.example"));
   assert.doesNotMatch(legacy, /lower\(e\.resource_key\)/);
 });
+// ---- 2026-12-22 費用の第2段 P1: ホストで絞る読みは全部 pattern 索引の前置を持つ ----
+// 本物の文（pg-proxy で記録）に lower(resource_key) の前置 LIKE が入ることを、置き換えた関数ごとに確かめる。
+// 前と後で選ばれる行が同じことは tests/seller-host-index-parity.pg.test.ts が Postgres で確かめる。
+import { readFileSync } from "node:fs";
+import { recordingDb, type ProxyRunner } from "./helpers/recording-db";
+import { sellerHostEqIndexed } from "@/lib/sellers/host";
+
+const HOST = "shop.example";
+const PREFIX_RE = /lower\((?:e\.resource_key|"x402_endpoints"\."resource_key")\) LIKE \$\d+ OR lower\((?:e\.resource_key|"x402_endpoints"\."resource_key")\) LIKE \$\d+\)/;
+const BARE_HOST_EQ_RE = /lower\(regexp_replace\(split_part\([^)]*resource_key[^)]*, '\/', 1\), ':\[0-9\]\+\$', ''\)\) = \$\d+(?:::text)?/g;
+
+/** 文の中のホスト一致（census の式 = $n）が、どれも前置 LIKE の直後にあること。 */
+function hostFiltersAreIndexed(q: string): { filters: number; indexed: number } {
+  const flat = q.replace(/\s+/g, " ");
+  const filters = [...flat.matchAll(BARE_HOST_EQ_RE)];
+  let indexed = 0;
+  for (const m of filters) {
+    const before = flat.slice(Math.max(0, (m.index ?? 0) - 400), m.index ?? 0);
+    if (PREFIX_RE.test(before) && /\) AND $/.test(before)) indexed += 1;
+  }
+  return { filters: filters.length, indexed };
+}
+
+test("sellerHostEqIndexed: 右辺は呼び手の host のまま（小文字にしない）・LIKE の記号は逃がす", () => {
+  const q = dialect.sqlToQuery(sellerHostEqIndexed(sql`e.resource_key`, "a_b%.Example"));
+  assert.deepEqual(q.params, ["a_b%.Example", "a\\_b\\%.Example/%", "a\\_b\\%.Example:%", "a_b%.Example"]);
+  assert.match(q.sql.replace(/\s+/g, " "), PREFIX_RE);
+});
+
+test("P1: ホストで絞る読みの文は全部 pattern 索引の前置を持つ（置き換えた 13 か所）", async () => {
+  const reader = await import("@/lib/sellers/reader");
+  const { readHostCalledVsDelivered } = await import("@/lib/sellers/called-vs-delivered");
+  const { readHostExtras } = await import("@/lib/mcp/reads");
+  const { listObservatoryChanges } = await import("@/lib/observatory/changes-feed");
+  const { readSellerErc8004Binding } = await import("@/lib/sellers/erc8004-binding");
+  const { __setDbForTests } = await import("@/lib/db/client");
+
+  // 出品の読み（nb_last_attempt を持つ文）だけ 1 行返し、readSellerDetail を readWithdrawnRoutes まで進める。
+  const runner: ProxyRunner = async (q) =>
+    /nb_last_attempt/.test(q)
+      ? {
+          rows: [
+            {
+              endpoint_id: "00000000-0000-4000-8000-000000000001",
+              resource_key: `${HOST}/a`,
+              resource_url: `https://${HOST}/a`,
+              method: "GET",
+              price_amount: "1000",
+              resource_id: null,
+            },
+          ],
+        }
+      : { rows: [] };
+  const { db, log } = recordingDb(runner);
+  const anyDb = db as never;
+  const cases: Array<[string, () => Promise<unknown>, number]> = [
+    ["readSellerExportForHost", () => reader.readSellerExportForHost(anyDb, HOST), 2],
+    ["readSellerDetail（出品の読み＋readWithdrawnRoutes）", () => reader.readSellerDetail(anyDb, HOST), 2],
+    ["readSellerDetailListingsSlice", () => reader.readSellerDetailListingsSlice(anyDb, HOST, 0, 10, new Date().toISOString()), 1],
+    ["readSellerOtherChains", () => reader.readSellerOtherChains(anyDb, HOST), 1],
+    ["readHostBadgeStats", () => reader.readHostBadgeStats(anyDb, HOST), 1],
+    ["readHostCalledVsDelivered", () => readHostCalledVsDelivered(anyDb, HOST), 2],
+    ["readHostExtras", () => readHostExtras(anyDb, HOST), 2],
+    ["listObservatoryChanges", () => listObservatoryChanges({ host: HOST }), 1],
+    ["readSellerErc8004Binding", () => readSellerErc8004Binding(HOST), 1],
+  ];
+  __setDbForTests(db);
+  try {
+    for (const [name, run, expected] of cases) {
+      const from = log.length;
+      await run();
+      const stmts = log.slice(from).map((r) => r.sql);
+      let filters = 0;
+      let indexed = 0;
+      for (const s of stmts) {
+        const c = hostFiltersAreIndexed(s);
+        filters += c.filters;
+        indexed += c.indexed;
+      }
+      assert.equal(filters, expected, `${name}: ホスト一致の数`);
+      assert.equal(indexed, filters, `${name}: 前置 LIKE の無いホスト一致がある`);
+    }
+  } finally {
+    __setDbForTests(null);
+  }
+});
+
+test("P1: 置き換えたファイルに `ホストの式 = host` の素の絞り込みが戻っていない", () => {
+  const files = [
+    "src/lib/sellers/reader.ts",
+    "src/lib/sellers/called-vs-delivered.ts",
+    "src/lib/mcp/reads.ts",
+    "src/lib/observatory/changes-feed.ts",
+    "src/lib/sellers/erc8004-binding.ts",
+  ];
+  for (const f of files) {
+    const src = readFileSync(f, "utf8");
+    assert.doesNotMatch(src, /\$\{HOST(?:_SQL)?\} = \$\{host\}/, f);
+    assert.doesNotMatch(src, /sellerHostSql\([^)]*\)\}? = \$\{host/, f);
+    assert.doesNotMatch(src, /\{\{host_filter\}\}/, f);
+  }
+});
