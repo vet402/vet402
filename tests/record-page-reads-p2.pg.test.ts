@@ -134,6 +134,19 @@ if (!TEST_DB) {
         after: { status: "settle_claim_refuted" },
         reason: "p2 test",
       });
+      // 払っていない試行（PAID_ATTEMPT_STATUSES の外）を、払った行より新しく入れる。購入 20 件・件数のどちらにも入らないこと
+      // （2026-12-22 点検の指摘: 件数の式の status の絞り込みを確かめる）。払った試行の settle_failed も 1 件足す。
+      const nonPaid = ["no_402", "no_eligible_accept", "budget_denied", "halted", "request_error", "in_flight", "over_cap"];
+      const extra = [...nonPaid, "settle_failed"].map((status, i) => ({
+        endpointId: w7.delivered_then_paid500!,
+        status,
+        attemptedAt: new Date(now.getTime() - (0.1 + i * 0.01) * 86_400_000),
+        network: BASE,
+        payTo: "0x" + "b".repeat(40),
+        amountUnits: "10000",
+        httpStatusPaid: status === "settle_failed" ? 402 : null,
+      }));
+      await db.insert(schema.x402L1Purchases).values(extra as never);
 
       const cases: Array<{ name: string; id: string; bodySaved: number; cardSaved: number; revoked: boolean }> = [
         { name: "購入なし（W1 base）", id: w1.base!, bodySaved: 1, cardSaved: 2, revoked: false },
@@ -154,6 +167,11 @@ if (!TEST_DB) {
         assert.deepEqual(data.detail.purchases, old.purchases, `${c.name}: 購入の行`);
         assert.deepEqual(data.detail.l1, old.l1, `${c.name}: 件数`);
         assert.equal(data.detail.purchases.some((p) => p.revokedAt !== null), c.revoked, `${c.name}: 取り消しの行`);
+        if (c.revoked) {
+          // W7: 払った試行は delivered・取り消し・settle_failed の 3 件だけ（払っていない 7 件は入らない）。
+          assert.equal(data.detail.l1.attempts, 3, `${c.name}: 件数に払っていない試行が入っていない`);
+          assert.equal(data.detail.purchases.length, 3, `${c.name}: 購入の行に払っていない試行が入っていない`);
+        }
         assert.deepEqual(data.cardPrefetch.endpointHit, await getEndpointWithNetwork(c.id), `${c.name}: 出品の行`);
         assert.ok(!rec.log.some((q) => /FROM correction_log\s+WHERE subject_type/.test(q.sql)), `${c.name}: 取り消しの別の 1 本が無い`);
         // 前は 8 本（出品・probe・event・購入 20 件・取り消し・件数・分類・ホストの窓）。購入 0 件のときは取り消しの 1 本が無く 7 本。
