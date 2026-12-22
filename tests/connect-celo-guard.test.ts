@@ -33,7 +33,7 @@ const required = {
 };
 
 /** Signs one 402 through a client that carries the hook. Returns how many payloads were made and what stopped it. */
-async function sign(answer: () => Response, options: Vet402BeforePaymentHookOptions = {}) {
+async function sign(answer: () => Response, options: Vet402BeforePaymentHookOptions = {}, resourceUrl = required.resource.url) {
   const asked: string[] = [];
   const client = new x402Client().register(CELO, new ExactEvmScheme(privateKeyToAccount(generatePrivateKey())));
   const fetchImpl = (async (url: string | URL | Request) => {
@@ -42,7 +42,7 @@ async function sign(answer: () => Response, options: Vet402BeforePaymentHookOpti
   }) as typeof fetch;
   client.onBeforePaymentCreation(vet402BeforePaymentHook({ ...options, fetch: fetchImpl }) as never);
   try {
-    await client.createPaymentPayload(required as never);
+    await client.createPaymentPayload({ ...required, resource: { url: resourceUrl } } as never);
     return { signed: 1, asked, stopped: "" };
   } catch (error) {
     return { signed: 0, asked, stopped: error instanceof Error ? error.message : String(error) };
@@ -147,4 +147,19 @@ test("a WARN with no delivered terms stops on evidence_unavailable, as the page 
   assert.equal(r.signed, 0);
   assert.ok(r.stopped.includes("evidence_unavailable"), r.stopped);
   for (const code of ["evidence_unavailable", "payee_unverified_on_rail"]) assert.ok(celo.CONNECT_CELO_STOPS.includes(code), code);
+});
+
+test("payee_unverified_on_rail on the chosen option stops before signing", async () => {
+  const r = await sign(verdict("ALLOW", accept(false, ["payee_unverified_on_rail"])));
+  assert.equal(r.signed, 0);
+  assert.ok(r.stopped.includes("payee_unverified_on_rail"), r.stopped);
+});
+
+test("a resource URL the hook does not look up signs without asking vet402, even with refuse, as the page says", async () => {
+  for (const url of ["http://127.0.0.1/x", "https://vet402.com/x", "ftp://seller.example/x", "not a url"]) {
+    const r = await sign(verdict("BLOCK", accept(true)), { onUnknown: "refuse", onLookupError: "refuse" }, url);
+    assert.equal(r.signed, 1, `${url}: ${r.stopped}`);
+    assert.deepEqual(r.asked, [], url);
+  }
+  assert.match(celo.CONNECT_CELO_PASSES, /does not ask vet402 when the resource URL is not http or https, cannot be parsed, or points to a local or private host or to vet402\.com/);
 });
