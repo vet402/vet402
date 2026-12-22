@@ -276,6 +276,19 @@ if (!TEST_DB) {
       assert.equal(still?.paymentHeaderValue ?? null, null);
     });
 
+    await t.test("wallet-check refuses a row that is no longer pending", async () => {
+      await db.execute(sql`TRUNCATE payment_approval_requests`);
+      const id = "test-wallet-check-not-pending";
+      await insertPending(db, id, "np");
+      const actionToken = await issueApprovalActionToken(db, id);
+      assert.ok(actionToken);
+      const rejected = await handleApprovalReject(db, id, { action_token: actionToken });
+      assert.equal(rejected.code, "rejected");
+      const res = await handleApprovalWalletCheck(db, id, { address: PAY_ACCOUNT.address, action_token: actionToken }, EOA_CODE);
+      assert.equal(res.status, 409);
+      assert.equal(res.code, "not_pending");
+    });
+
     await t.test("reject requires action token and vet402 Origin", async () => {
       await db.execute(sql`TRUNCATE payment_approval_requests`);
       const id = "test-reject-guard";

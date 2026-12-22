@@ -24,7 +24,6 @@ const DELEGATED = `0xef0100${"ab".repeat(20)}`;
 
 test("#7 classifyWalletCode: empty is EOA, 0xef0100 + 20 bytes is EIP-7702, other code is a contract", () => {
   assert.equal(classifyWalletCode(undefined), "eoa");
-  assert.equal(classifyWalletCode(null), "eoa");
   assert.equal(classifyWalletCode("0x"), "eoa");
   assert.equal(classifyWalletCode(DELEGATED), "eip7702_delegated");
   assert.equal(classifyWalletCode(DELEGATED.toUpperCase().replace("0X", "0x")), "eip7702_delegated");
@@ -51,6 +50,9 @@ test("#7 checkApprovalWallet: unreadable code stops (fail closed)", async () => 
   assert.equal(!thrown.ok && thrown.code, "wallet_code_unreadable");
   const garbage = await checkApprovalWallet(EOA, async () => "not-hex");
   assert.equal(!garbage.ok && garbage.code, "wallet_code_unreadable");
+  // RPC の result: null は EOA ではなく読めなかった扱い（点検 低2）。
+  const nullResult = await checkApprovalWallet(EOA, async () => null);
+  assert.equal(!nullResult.ok && nullResult.code, "wallet_code_unreadable");
   const badAddr = await checkApprovalWallet("0x123", async () => undefined);
   assert.equal(!badAddr.ok && badAddr.code, "wallet_code_unreadable");
 });
@@ -93,6 +95,14 @@ test("#8 userApprovalCapFromUrl reads approval_max_usd from the connection URL",
   assert.deepEqual(userApprovalCapFromUrl("https://vet402.com/mcp"), { kind: "none" });
   assert.deepEqual(userApprovalCapFromUrl("https://vet402.com/mcp?approval_max_usd=0.5"), { kind: "cap", atomic: 500_000n });
   assert.deepEqual(userApprovalCapFromUrl("https://vet402.com/mcp?approval_max_usd=x"), { kind: "invalid" });
+  // 綴りの違う鍵は無視せず invalid（点検 低1）。
+  assert.deepEqual(userApprovalCapFromUrl("https://vet402.com/mcp?APPROVAL_MAX_USD=1"), { kind: "invalid" });
+  assert.deepEqual(userApprovalCapFromUrl("https://vet402.com/mcp?Approval_Max_Usd=1"), { kind: "invalid" });
+  assert.deepEqual(
+    userApprovalCapFromUrl("https://vet402.com/mcp?approval_max_usd=1&APPROVAL_MAX_USD=4"),
+    { kind: "invalid" },
+  );
+  assert.deepEqual(userApprovalCapFromUrl("https://vet402.com/mcp?other=1"), { kind: "none" });
   assert.equal(withinUserApprovalCap("500000", { kind: "cap", atomic: 500_000n }), true);
   assert.equal(withinUserApprovalCap("500001", { kind: "cap", atomic: 500_000n }), false);
   assert.equal(withinUserApprovalCap("1", { kind: "invalid" }), false);
@@ -290,6 +300,26 @@ test("#5 query: passes the user cap to every candidate and skips rows above it",
   assert.deepEqual(asked[0]!.user_cap, { kind: "cap", atomic: 50_000n });
 });
 
+test("#5 query: network other than Base and method other than GET refuse before find (same as url path)", async () => {
+  let found = 0;
+  const deps = {
+    find: async () => {
+      found += 1;
+      return findOut([{ url: "https://good.example/w", network: "eip155:8453", price_usd: 0.01 }]);
+    },
+    request: async (input: RequestPaymentApprovalInput) => OK_APPROVAL(input.url),
+  };
+  const sol = await requestApprovalFromQuery({ query: "weather", network: "solana" }, deps);
+  assert.deepEqual(!sol.ok && sol.codes, ["unsupported_network"]);
+  const bad = await requestApprovalFromQuery({ query: "weather", network: "not-a-chain!!" }, deps);
+  assert.deepEqual(!bad.ok && bad.codes, ["invalid_network"]);
+  const post = await requestApprovalFromQuery({ query: "weather", method: "POST" }, deps);
+  assert.deepEqual(!post.ok && post.codes, ["unsupported_method_for_query"]);
+  assert.equal(found, 0);
+  const base = await requestApprovalFromQuery({ query: "weather", network: "base", method: "get" }, deps);
+  assert.equal(base.ok, true);
+});
+
 test("#5 query: an unreadable user cap refuses before find", async () => {
   let found = 0;
   const out = await requestApprovalFromQuery(
@@ -340,4 +370,14 @@ test("#5 MCP: url and query together are refused", async () => {
   const body = await mcpCall("/api/mcp", { url: "https://seller.example/x", query: "weather" });
   assert.equal(body.result?.isError, true);
   assert.match(body.result?.content?.[0]?.text ?? "", /approval_url_or_query/);
+});
+
+test("#5 MCP: query with a non-Base network is refused like url", async () => {
+  const body = await mcpCall("/api/mcp", { query: "weather", network: "solana" });
+  assert.deepEqual(body.result?.structuredContent?.codes, ["unsupported_network"]);
+});
+
+test("#8 MCP: a differently cased approval_max_usd key refuses", async () => {
+  const body = await mcpCall("/api/mcp?APPROVAL_MAX_USD=1", { url: "https://seller.example/x" });
+  assert.deepEqual(body.result?.structuredContent?.codes, ["invalid_user_approval_cap"]);
 });

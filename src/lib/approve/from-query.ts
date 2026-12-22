@@ -11,13 +11,17 @@
 import { canonicalNetwork } from "@/lib/diagnose/assets";
 import type { FindSellersOutput } from "@/lib/mcp/schemas";
 import { APPROVAL_MAX_AMOUNT_ATOMIC, APPROVAL_NETWORK } from "./constants";
-import { USER_CAP_REFUSAL, type RequestPaymentApprovalInput, type RequestPaymentApprovalResult } from "./request";
+import { approvalNetworkRefusal, USER_CAP_REFUSAL, type RequestPaymentApprovalInput, type RequestPaymentApprovalResult } from "./request";
 import type { UserApprovalCap } from "./user-cap";
 
 export const FROM_QUERY_MAX_TRIES = 3;
 
 export type ApprovalFromQueryInput = {
   query: string;
+  /** url の道と同じく Base だけ。ほかは unsupported_network で断る。 */
+  network?: string;
+  /** find の結果は method を持たないので GET の出品だけを試す。GET 以外は断る（黙って無視しない）。 */
+  method?: string;
   max_amount_usd?: number;
   agent_purpose?: string;
   user_cap?: UserApprovalCap;
@@ -53,6 +57,16 @@ export async function requestApprovalFromQuery(
   deps: ApprovalFromQueryDeps,
 ): Promise<ApprovalFromQueryResult> {
   if (input.user_cap?.kind === "invalid") return USER_CAP_REFUSAL.invalid;
+  const netRefusal = approvalNetworkRefusal(input.network);
+  if (netRefusal) return netRefusal;
+  if (input.method !== undefined && input.method.toUpperCase() !== "GET") {
+    return {
+      ok: false,
+      refused: true,
+      reason: "With query, vet402 tries GET listings only. Pass url and method to approve a POST listing.",
+      codes: ["unsupported_method_for_query"],
+    };
+  }
   const query = input.query.trim();
   const found = await deps.find(query);
   if (typeof found === "string") {

@@ -58,6 +58,26 @@ export type RequestApprovalIo = {
 
 const DEFAULT_IO: RequestApprovalIo = { readLive: diagnoseLive, insert: insertApprovalRequest };
 
+/** network の入力が Base 以外・読めないときの断り（url の道と query の道で同じ物を使う）。通すときは null。 */
+export function approvalNetworkRefusal(
+  network: string | undefined,
+): { ok: false; refused: true; reason: string; codes: string[] } | null {
+  const parsedNet = parseListingNetworkQuery(network ?? null);
+  if (!parsedNet.ok) {
+    return { ok: false, refused: true, reason: "Unrecognized network filter.", codes: ["invalid_network"] };
+  }
+  const pickNetwork = parsedNet.pickOpts.network ?? APPROVAL_NETWORK;
+  if (pickNetwork !== APPROVAL_NETWORK) {
+    return {
+      ok: false,
+      refused: true,
+      reason: "Payment approval is supported only on Base (eip155:8453) USDC EIP-3009.",
+      codes: ["unsupported_network"],
+    };
+  }
+  return null;
+}
+
 function methodOf(method: string | undefined): "GET" | "POST" {
   return method?.toUpperCase() === "POST" ? "POST" : "GET";
 }
@@ -74,17 +94,9 @@ export async function requestPaymentApproval(
   const url = input.url.trim();
   const method = methodOf(input.method);
   const parsedNet = parseListingNetworkQuery(input.network ?? null);
-  if (!parsedNet.ok) {
-    return { ok: false, refused: true, reason: "Unrecognized network filter.", codes: ["invalid_network"] };
-  }
-  const pickNetwork = parsedNet.pickOpts.network ?? APPROVAL_NETWORK;
-  if (pickNetwork !== APPROVAL_NETWORK) {
-    return {
-      ok: false,
-      refused: true,
-      reason: "Payment approval is supported only on Base (eip155:8453) USDC EIP-3009.",
-      codes: ["unsupported_network"],
-    };
+  const netRefusal = approvalNetworkRefusal(input.network);
+  if (netRefusal || !parsedNet.ok) {
+    return netRefusal ?? { ok: false, refused: true, reason: "Unrecognized network filter.", codes: ["invalid_network"] };
   }
 
   const seller = await runCheckSeller(deps, {

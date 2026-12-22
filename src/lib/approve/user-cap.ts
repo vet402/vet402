@@ -47,6 +47,10 @@ export function userApprovalCapFromUrl(url: string): UserApprovalCap {
   } catch {
     return { kind: "none" };
   }
+  // 綴りの違う鍵（APPROVAL_MAX_USD など）は、上限を書いたつもりの人がいるので無視せず invalid にする。
+  for (const key of params.keys()) {
+    if (key !== USER_APPROVAL_CAP_PARAM && key.toLowerCase() === USER_APPROVAL_CAP_PARAM) return { kind: "invalid" };
+  }
   return parseUserApprovalCap(params.getAll(USER_APPROVAL_CAP_PARAM));
 }
 

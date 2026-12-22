@@ -38,8 +38,9 @@ export const WALLET_CHECK_REASON = {
     "vet402 could not read this wallet's code on Base, so it stops before signing. Try again in a minute.",
 } as const;
 
-export function classifyWalletCode(code: string | undefined | null): WalletCodeKind {
-  if (code === undefined || code === null) return "eoa";
+/** undefined は viem が "0x"（コード無し）を変換した値。null は RPC の result: null で、読めなかった扱い（呼び手が先に止める）。 */
+export function classifyWalletCode(code: string | undefined): WalletCodeKind {
+  if (code === undefined) return "eoa";
   const c = code.toLowerCase();
   if (c === "" || c === "0x") return "eoa";
   if (c.startsWith(EIP7702_DELEGATION_PREFIX) && c.length === EIP7702_DESIGNATOR_HEX_LEN) return "eip7702_delegated";
@@ -59,7 +60,8 @@ export async function checkApprovalWallet(address: string, readCode: WalletCodeR
   } catch {
     return { ok: false, code: "wallet_code_unreadable", reason: WALLET_CHECK_REASON.wallet_code_unreadable };
   }
-  if (code !== undefined && code !== null && !/^0x[0-9a-fA-F]*$/.test(code)) {
+  // RPC の result: null は「コードが無い」ではなく「読めなかった」。EOA と呼ばずに止める。
+  if (code === null || (code !== undefined && !/^0x[0-9a-fA-F]*$/.test(code))) {
     return { ok: false, code: "wallet_code_unreadable", reason: WALLET_CHECK_REASON.wallet_code_unreadable };
   }
   const kind = classifyWalletCode(code);

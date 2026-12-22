@@ -1994,19 +1994,24 @@ export function registerVet402Tools(server: McpServer, deps: McpDeps, state: Mcp
           const r = USER_CAP_REFUSAL.invalid;
           return ok({ refused: true, reason: r.reason, codes: r.codes });
         }
-        const db = getDb();
-        if (!db) throw new Error("approval_db_unavailable");
         if (query) {
           const out = await requestApprovalFromQuery(
             {
               query,
+              network: args.network,
+              method: args.method,
               max_amount_usd: args.max_amount_usd,
               agent_purpose: args.agent_purpose,
               user_cap: userCap,
             },
             {
               find: (q) => findSellers(deps, { query: q }),
-              request: (input) => requestPaymentApproval(db, deps, input, checkSeller),
+              // network・method の断りは find と DB より前（from-query.ts）。DB は候補を試すときに初めて要る。
+              request: (input) => {
+                const db = getDb();
+                if (!db) throw new Error("approval_db_unavailable");
+                return requestPaymentApproval(db, deps, input, checkSeller);
+              },
             },
           );
           if (!out.ok) {
@@ -2014,6 +2019,8 @@ export function registerVet402Tools(server: McpServer, deps: McpDeps, state: Mcp
           }
           return ok(out);
         }
+        const db = getDb();
+        if (!db) throw new Error("approval_db_unavailable");
         const out = await requestPaymentApproval(
           db,
           deps,
