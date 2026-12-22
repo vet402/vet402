@@ -24,4 +24,15 @@ export class SaltMemo {
     m.set(key, salt);
     while (m.size > this.max) m.delete(m.keys().next().value as string);
   }
+
+  /** minKey より前の鍵を捨てる（鍵は YYYY-MM-DD の文字列なので文字列の比較で前後が決まる）。 */
+  dropBefore(db: object, minKey: string): void {
+    const m = this.byDb.get(db);
+    if (!m) return;
+    for (const k of [...m.keys()]) if (k < minKey) m.delete(k);
+  }
+
+  keys(db: object): string[] {
+    return [...(this.byDb.get(db)?.keys() ?? [])];
+  }
 }

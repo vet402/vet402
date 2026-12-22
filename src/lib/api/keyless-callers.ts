@@ -59,14 +59,20 @@ export function bloomBits(digest: Buffer): number[] {
 /**
  * 週の salt をプロセスの中で覚える（2026-12-22 費用の第2段 P3）。salt の行は週ごとに 1 回だけ作られ（ON CONFLICT DO NOTHING）、
  * その週の中では変わらない（消すのは週が閉じた後の closeCompletedKeylessWeeks だけ）。覚えるのは DB から読んだ値だけ。
- * 鍵は db ごと（試験の偽の DB を取り違えない）・週ごと。直近 3 週まで。
+ * 鍵は db ごと（試験の偽の DB を取り違えない）・週ごと。1 回の記録に要るのは今の週と次の週だけなので、その 2 週までしか持たず、
+ * 記録のたびに今の週より前の鍵を捨てる（公開のプライバシーの説明「前の週の salt を持たない」に合わせる。2026-12-22 点検の指摘）。
  */
-const WEEK_SALT_MEMO_MAX = 3;
+const WEEK_SALT_MEMO_MAX = 2;
 let weekSaltMemo = new SaltMemo(WEEK_SALT_MEMO_MAX);
 
 /** 試験用: 表を消した後に、覚えた週の salt を捨てる。 */
 export function __clearKeylessWeekSaltMemoForTests(): void {
   weekSaltMemo = new SaltMemo(WEEK_SALT_MEMO_MAX);
+}
+
+/** 試験用: その db について、いま覚えている週の鍵。 */
+export function __keylessWeekSaltMemoKeysForTests(db: object): string[] {
+  return weekSaltMemo.keys(db);
 }
 
 async function ensureWeekSalt(db: NonNullable<ReturnType<typeof getDb>>, weekStart: string): Promise<string | null> {
@@ -167,6 +173,7 @@ export async function recordKeylessCallerVisit(
     const weekStart = utcWeekStart(now);
     const day = utcDay(now);
     const nextWeek = addUtcWeeks(weekStart, 1);
+    weekSaltMemo.dropBefore(db, weekStart);
     const saltNow = await ensureWeekSalt(db, weekStart);
     const saltNext = await ensureWeekSalt(db, nextWeek);
     if (!saltNow || !saltNext) return;
