@@ -396,21 +396,109 @@ test("same address within 30 seconds reuses the plan, then reads Circle again. U
   const deps = { fetch: fake.fetch, readSellers: async () => [], cache };
   const state = { unavailable: false };
   const balanceReads = () => fake.calls.filter((c) => c.url.endsWith("/v1/balances")).length;
-  await runGatewayPayPlanTool({ address: USER }, deps, state);
+  // Letters a to f, so a missing lowercase step changes the key.
+  const MIXED = "0xAbCdEf0123456789aBcDeF0123456789AbCdEf01";
+  await runGatewayPayPlanTool({ address: MIXED.toLowerCase() }, deps, state);
   clock = 29_999;
-  await runGatewayPayPlanTool({ address: USER.toUpperCase().replace("0X", "0x") }, deps, state);
-  assert.equal(balanceReads(), 1, "second call within 30 s read Circle");
-  await runGatewayPayPlanTool({ address: "0x3333333333333333333333333333333333333333" }, deps, state);
-  assert.equal(balanceReads(), 2, "another address shares the entry");
-  clock = 30_000;
+  await runGatewayPayPlanTool({ address: MIXED }, deps, state);
+  await runGatewayPayPlanTool({ address: `0x${MIXED.slice(2).toUpperCase()}` }, deps, state);
+  assert.equal(balanceReads(), 1, "same address in another case read Circle again");
   await runGatewayPayPlanTool({ address: USER }, deps, state);
-  assert.equal(balanceReads(), 3, "entry outlived 30 s");
+  assert.equal(balanceReads(), 2);
+  clock = 0;
+  await runGatewayPayPlanTool({ address: USER }, deps, state);
+  assert.equal(balanceReads(), 2);
+  clock = 29_999;
+  await runGatewayPayPlanTool({ address: "0x3333333333333333333333333333333333333333" }, deps, state);
+  assert.equal(balanceReads(), 3, "another address shares the entry");
+  clock = 30_000;
+  await runGatewayPayPlanTool({ address: MIXED }, deps, state);
+  assert.equal(balanceReads(), 4, "entry outlived 30 s");
 
   const down = fakeCircle({ balances: { status: 500 } });
   const downDeps = { fetch: down.fetch, readSellers: async () => [], cache: new GatewayPlanCache(() => 0) };
   await runGatewayPayPlanTool({ address: USER }, downDeps, state);
   await runGatewayPayPlanTool({ address: USER }, downDeps, state);
   assert.equal(down.calls.length, 2, "an unknown result was cached");
+});
+
+test("a plan with an unread part is not kept: fee estimate 500, catalog error, a chain missing from balances", async () => {
+  const { GatewayPlanCache, runGatewayPayPlanTool } = await import("@/lib/mcp/gateway-pay-plan");
+  const state = { unavailable: false };
+  const reads = (f: Fake) => f.calls.filter((c) => c.url.endsWith("/v1/balances")).length;
+
+  const feeDown = fakeCircle({ balances: { 26: "2" }, estimate: { status: 500 } });
+  const d1 = { fetch: feeDown.fetch, readSellers: async () => [baseExactSeller] as never, cache: new GatewayPlanCache(() => 0) };
+  const first = await runGatewayPayPlanTool({ address: USER }, d1, state);
+  assert.equal((first.structuredContent as { fees_status: string }).fees_status, "unknown");
+  await runGatewayPayPlanTool({ address: USER }, d1, state);
+  assert.equal(reads(feeDown), 2, "plan with unknown fees was kept");
+
+  const ok = fakeCircle({ balances: { 26: "2" } });
+  let sellerCalls = 0;
+  const d2 = {
+    fetch: ok.fetch,
+    readSellers: async () => {
+      sellerCalls += 1;
+      throw new Error("catalog down");
+    },
+    cache: new GatewayPlanCache(() => 0),
+  };
+  await runGatewayPayPlanTool({ address: USER }, d2, state);
+  await runGatewayPayPlanTool({ address: USER }, d2, state);
+  assert.equal(sellerCalls, 2, "plan with unknown sellers was kept");
+  assert.equal(reads(ok), 2);
+
+  const partial = fakeCircle({ balances: { 26: "2" } });
+  const drop = (async (input: string | URL | Request, init?: RequestInit) => {
+    const res = await partial.fetch(input, init);
+    if (!String(input).endsWith("/v1/balances")) return res;
+    const j = (await res.json()) as { token: string; balances: { domain: number }[] };
+    return Response.json({ ...j, balances: j.balances.filter((b) => b.domain !== 6) });
+  }) as typeof fetch;
+  const d3 = { fetch: drop, readSellers: async () => [], cache: new GatewayPlanCache(() => 0) };
+  await runGatewayPayPlanTool({ address: USER }, d3, state);
+  await runGatewayPayPlanTool({ address: USER }, d3, state);
+  assert.equal(reads(partial), 2, "plan with a missing chain was kept");
+
+  // Control: the same calls with every part read are kept.
+  const full = fakeCircle({ balances: { 26: "2" } });
+  const d4 = { fetch: full.fetch, readSellers: async () => [baseExactSeller] as never, cache: new GatewayPlanCache(() => 0) };
+  await runGatewayPayPlanTool({ address: USER }, d4, state);
+  await runGatewayPayPlanTool({ address: USER }, d4, state);
+  assert.equal(reads(full), 1);
+});
+
+test("cache holds 500 addresses and drops the oldest first", async () => {
+  const { GatewayPlanCache, GATEWAY_PLAN_CACHE_MAX } = await import("@/lib/mcp/gateway-pay-plan");
+  assert.equal(GATEWAY_PLAN_CACHE_MAX, 500);
+  const cache = new GatewayPlanCache(() => 0);
+  const addr = (i: number) => `0x${i.toString(16).padStart(40, "0")}`;
+  const value = { marker: true } as never;
+  for (let i = 0; i <= GATEWAY_PLAN_CACHE_MAX; i++) cache.set(addr(i), value);
+  assert.equal(cache.get(addr(0)), null, "501st address did not push out the oldest");
+  assert.equal(cache.get(addr(1)), value);
+  assert.equal(cache.get(addr(GATEWAY_PLAN_CACHE_MAX)), value);
+});
+
+test("a body that is still arriving when the time runs out is timeout", async () => {
+  const { gatewayRead, GatewayReadError } = await import("@/lib/gateway/api");
+  const slow = (async (_input: string | URL | Request, init?: RequestInit) => {
+    const signal = init?.signal;
+    return new Response(
+      new ReadableStream<Uint8Array>({
+        start(controller) {
+          controller.enqueue(new TextEncoder().encode('{"a":'));
+          signal?.addEventListener("abort", () => controller.error(signal.reason));
+        },
+      }),
+      { status: 200 },
+    );
+  }) as typeof fetch;
+  await assert.rejects(
+    gatewayRead({ method: "GET", path: "/v1/info" }, { fetch: slow, timeoutMs: 50 }),
+    (e: unknown) => e instanceof GatewayReadError && e.reason === "timeout",
+  );
 });
 
 // ------------------------------------------------------------
@@ -517,4 +605,30 @@ test("flag on: gateway_pay_plan has its own per-IP bucket mcp_gateway (default 1
     if (prev === undefined) delete process.env.MCP_GATEWAY_RATE_PER_MIN;
     else process.env.MCP_GATEWAY_RATE_PER_MIN = prev;
   }
+});
+
+test("the MCP route uses the process cache: a fresh entry answers without reading Circle", async () => {
+  const { gatewayPlanProductionCache } = await import("@/lib/mcp/gateway-pay-plan");
+  const ADDR = "0x4444444444444444444444444444444444444444";
+  const primed = await plan(fakeCircle({ balances: { 26: "3" } }), [arcBatchedSeller], ADDR);
+  gatewayPlanProductionCache.set(ADDR, primed);
+  const realFetch = globalThis.fetch;
+  let circleCalls = 0;
+  globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) => {
+    if (String(input).startsWith("https://gateway-api.circle.com")) {
+      circleCalls += 1;
+      return new Response("{}", { status: 500 });
+    }
+    return realFetch(input, init);
+  }) as typeof fetch;
+  try {
+    await withFlag("true", async () => {
+      const r = await post({ jsonrpc: "2.0", id: 9, method: "tools/call", params: { name: "gateway_pay_plan", arguments: { address: ADDR } } }, "192.0.2.90");
+      const result = r.json.result as { structuredContent?: { balances: { total_available_usdc: string | null } } };
+      assert.equal(result.structuredContent?.balances.total_available_usdc, "3");
+    });
+  } finally {
+    globalThis.fetch = realFetch;
+  }
+  assert.equal(circleCalls, 0, "the route read Circle instead of the process cache");
 });

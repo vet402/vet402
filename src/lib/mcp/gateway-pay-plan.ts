@@ -67,7 +67,8 @@ export class GatewayPlanCache {
   }
 }
 
-const productionCache = new GatewayPlanCache();
+/** The process cache the MCP route uses (registerGatewayPayPlanTool without deps). Exported for tests. */
+export const gatewayPlanProductionCache = new GatewayPlanCache();
 
 export type GatewayPayPlanDeps = {
   /** Reuse of same-address results. Production passes the process cache. Tests pass none or their own. */
@@ -234,6 +235,16 @@ type ToolResult = {
   isError?: boolean;
 };
 
+/** Keep a plan only when every part was read: balances (all chains), fees, and sellers. */
+export function isCacheable(out: GatewayPayPlanOut): boolean {
+  return (
+    out.balances.status === "ok" &&
+    out.balances.total_available_usdc !== null &&
+    out.fees_status !== "unknown" &&
+    out.sellers.status === "ok"
+  );
+}
+
 export async function runGatewayPayPlanTool(
   args: { address?: string },
   deps: GatewayPayPlanDeps,
@@ -247,7 +258,7 @@ export async function runGatewayPayPlanTool(
   try {
     const cached = deps.cache?.get(address) ?? null;
     const out = cached ?? (await buildGatewayPayPlan(address, deps));
-    if (!cached && deps.cache && out.balances.status === "ok") deps.cache.set(address, out);
+    if (!cached && deps.cache && isCacheable(out)) deps.cache.set(address, out);
     return { structuredContent: out, content: [{ type: "text", text: JSON.stringify(out) }] };
   } catch (error) {
     logServerErrorSafe(`mcp.${GATEWAY_PAY_PLAN_TOOL}`, error);
@@ -279,6 +290,6 @@ export function registerGatewayPayPlanTool(
         openWorldHint: true,
       },
     },
-    async (args) => runGatewayPayPlanTool(args, deps ?? { cache: productionCache }, state),
+    async (args) => runGatewayPayPlanTool(args, deps ?? { cache: gatewayPlanProductionCache }, state),
   );
 }

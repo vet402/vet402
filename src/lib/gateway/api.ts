@@ -115,7 +115,9 @@ async function readBodyCapped(res: Response, max: number): Promise<string> {
     }
   } catch (error) {
     if (error instanceof GatewayReadError) throw error;
-    throw new GatewayReadError("network");
+    // The fetch's AbortSignal.timeout also ends a body that is still arriving.
+    const name = (error as { name?: string } | null)?.name;
+    throw new GatewayReadError(name === "TimeoutError" || name === "AbortError" ? "timeout" : "network");
   }
   const all = new Uint8Array(total);
   let at = 0;
