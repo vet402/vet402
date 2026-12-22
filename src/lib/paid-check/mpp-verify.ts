@@ -171,7 +171,7 @@ async function verifyOnChain(
     const tx = await withTimeout(
       rpc.getTransaction(
         signature,
-        commitment === "finalized" ? { maxSupportedTransactionVersion: 0 } : { maxSupportedTransactionVersion: 0, commitment },
+        commitment === "finalized" ? { maxSupportedTransactionVersion: 1 } : { maxSupportedTransactionVersion: 1, commitment },
       ),
       readTimeoutMs,
     );
@@ -297,6 +297,9 @@ export async function sponsorSignMppPullTransaction(
   if (!sponsor) return { error: "sponsored_tx_rejected:sponsor_unavailable" };
 
   const msg = tx.message;
+  // A v1 message (SIMD-0385) sets its priority fee in the message header, not in Compute
+  // Budget instructions, so the fee cap below would not see it. We co-sign legacy and v0 only.
+  if (msg.version !== "legacy" && msg.version !== 0) return { error: "sponsored_tx_rejected:transaction_version" };
   const keys = msg.staticAccountKeys.map((k) => k.toBase58());
   if (keys[0] !== sponsorAddr) return { error: "sponsored_tx_rejected:fee_payer_mismatch" };
 

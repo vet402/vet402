@@ -433,7 +433,7 @@ test("MPP: a signature already used is refused before any RPC read", async () =>
   const counting = {
     ...rpc,
     getSignatureStatus: async (s: string) => (rpcReads++, rpc.getSignatureStatus(s)),
-    getTransaction: async (s: string, o: { maxSupportedTransactionVersion: 0 }) => (rpcReads++, rpc.getTransaction(s, o)),
+    getTransaction: async (s: string, o: { maxSupportedTransactionVersion: 1 }) => (rpcReads++, rpc.getTransaction(s, o)),
   } as SolanaVerifyRpc;
   const m = mppDeps(counting);
   const out = await verifyMppPushPayment(credential("sig-used-before"), { ...m.deps, isSignatureUsed: async () => true });
