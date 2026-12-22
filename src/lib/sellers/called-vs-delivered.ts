@@ -13,7 +13,7 @@ import {
 } from "@/lib/observatory/delivery";
 import { pct1 } from "@/lib/util/pct";
 import { isMissingSchemaError } from "@/lib/db/pg-errors";
-import { sellerHostSql } from "./host";
+import { sellerHostEqIndexed } from "./host";
 import { HOST_BADGE_WINDOW_DAYS } from "./reader";
 
 type Db = NonNullable<ReturnType<typeof getDb>>;
@@ -45,7 +45,8 @@ export type HostCalledVsDelivered = {
   readAt: string;
 };
 
-const HOST_SQL = sellerHostSql(sql`e.resource_key`);
+/** `sellerHostSql(e.resource_key) = host` と同じ行を pattern 索引で絞る（2026-12-22 P1）。 */
+const HOST_EQ = (host: string) => sellerHostEqIndexed(sql`e.resource_key`, host);
 
 function fmtUtc(iso: string): string {
   return iso.replace(/\.\d{3}Z$/, "Z").replace("T", " ").slice(0, 16);
@@ -159,7 +160,7 @@ export async function readHostCalledVsDelivered(db: Db, host: string): Promise<H
       min(quality_observed_at) FILTER (WHERE quality_observed_at IS NOT NULL AND quality_calls_30d IS NOT NULL) AS observed_oldest,
       max(quality_observed_at) FILTER (WHERE quality_observed_at IS NOT NULL AND quality_calls_30d IS NOT NULL) AS observed_newest
     FROM x402_endpoints e
-    WHERE ${HOST_SQL} = ${host} AND status = 'active'`);
+    WHERE ${HOST_EQ(host)} AND status = 'active'`);
   } catch (error) {
     if (isMissingSchemaError(error)) return null;
     throw error;
@@ -176,7 +177,7 @@ export async function readHostCalledVsDelivered(db: Db, host: string): Promise<H
            count(*) FILTER (WHERE ${sql.raw(settledResultUnseenPredicate("pu"))})::int AS result_unseen
     FROM x402_l1_purchases pu
     JOIN x402_endpoints e ON e.id = pu.endpoint_id
-    WHERE ${HOST_SQL} = ${host}
+    WHERE ${HOST_EQ(host)}
       AND pu.attempted_at >= now() - make_interval(days => ${HOST_BADGE_WINDOW_DAYS}::int)
       AND ${sql.raw(publicPurchaseVisible("pu"))}`);
   const vr = rowsOf(vetRaw)[0] ?? {};

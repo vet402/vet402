@@ -208,6 +208,8 @@ export default async function ObservatoryEndpointPage({ params, searchParams }: 
   const initialCheck = await readRecordPageCheck(endpoint.resourceUrl, {
     observatoryId: endpoint.id,
     method: endpoint.method ?? undefined,
+    // 2026-12-22 費用の第2段 P2: 本体で読んだ出品の行と分類をカードの読みへ渡す（同じ読みを 2 本省く・値は同じ）。
+    prefetch: data.cardPrefetch,
   });
   const breadcrumb = breadcrumbJsonLd([
     { name: "Home", path: "/" },

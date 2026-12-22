@@ -41,5 +41,11 @@ test("存在しない id は従来どおり notFound（metadata と本体の両�
   const page = read(PAGE);
   assert.equal((page.match(/if \(!data\) notFound\(\);/g) ?? []).length, 2);
   const src = read(SRC);
-  assert.match(src, /const detail = await getEndpointDetail\(id\);\s*if \(!detail\) return null;/);
+  // 2026-12-22 費用の第2段 P2: 本体は getEndpointDetail と同じ答えに出品の行を添える readEndpointDetailWithLookup で読む。
+  assert.match(src, /const read = await readEndpointDetailWithLookup\(id\);\s*if \(!read\) return null;/);
+  // getEndpointDetail は同じ関数の detail（無ければ null）なので、無い id の扱いは前と同じ。
+  assert.match(
+    read("src/lib/observatory/reader.ts"),
+    /export async function getEndpointDetail\(id: string\): Promise<EndpointDetail> \{\s*return \(await readEndpointDetailWithLookup\(id\)\)\?\.detail \?\? null;\s*\}/,
+  );
 });

@@ -6,7 +6,7 @@ import { and, eq, sql } from "drizzle-orm";
 import { getDb } from "@/lib/db/client";
 import { isMissingSchemaError } from "@/lib/db/pg-errors";
 import { x402DelistingEvents, x402Endpoints } from "@/lib/db/schema";
-import { parseSellerHostParam, sellerHostSql } from "@/lib/sellers/host";
+import { parseSellerHostParam, sellerHostEqIndexed } from "@/lib/sellers/host";
 import { publicDeliveryEventVisible } from "@/lib/observatory/delivery-feed";
 import { toPublicChange, type PublicChange } from "@/lib/observatory/public-change";
 
@@ -43,7 +43,8 @@ export async function listObservatoryChanges(params: {
                 SELECT e.created_at, e.id FROM x402_delisting_events e WHERE e.id = ${params.since}::uuid
               )`
             : sql`true`,
-          host ? sql`${sellerHostSql(sql`${x402Endpoints.resourceKey}`)} = ${host}::text` : sql`true`,
+          // pattern 索引で絞る同値の形（2026-12-22 P1・host.ts の sellerHostEqIndexed）。
+          host ? sellerHostEqIndexed(sql`${x402Endpoints.resourceKey}`, host) : sql`true`,
           sql`${x402DelistingEvents.eventType} IN ('delisted','relisted','settle_drop','verdict_changed','payto_changed','endpoint_down','endpoint_recovered','price_changed','delivery_failed','delivery_refunded')`,
           sql.raw(publicDeliveryEventVisible("x402_delisting_events")),
         ),

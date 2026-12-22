@@ -180,6 +180,13 @@
         { "kind": "index", "name": "seller_plan_authorizations_one_open_per_host", "contains": "verifying" }
       ],
       "when": "always"
+    },
+    {
+      "file": "scripts/sql/2026-12-22-owner-agents-count.sql",
+      "needs": [
+        { "kind": "table", "name": "owner_agents_count" }
+      ],
+      "when": "always"
     }
   ]
 }
