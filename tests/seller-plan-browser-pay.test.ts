@@ -2180,8 +2180,50 @@ test("pp13: definite refusal charged false stays error so a new signature is all
   ] as const) {
     const result = sellerPlanBrowserPayFromHttpPost(409, { charged: false, error }, "hdr");
     assert.equal(result.kind, "error", error);
-    if (result.kind === "error") assert.equal(result.message, error);
+    // 2026-12-22: the page shows words, not the code (特命の検収 不合格5).
+    if (result.kind === "error") {
+      assert.match(result.message, /^No payment was taken\./, error);
+      assert.doesNotMatch(result.message, new RegExp(`^${error}$`), error);
+    }
   }
+});
+
+test("buyer check 1222: a 402 insufficient_funds with charged false is a refusal that says the balance is short", async () => {
+  const { sellerPlanBrowserPayFromHttpPost, SELLER_PLAN_PAY_STATUS_UNKNOWN_MESSAGE } = await import("@/lib/billing/seller-plan-browser");
+  for (const error of ["insufficient_funds", "invalid_exact_evm_insufficient_balance"]) {
+    const result = sellerPlanBrowserPayFromHttpPost(402, { charged: false, error }, "hdr");
+    assert.equal(result.kind, "error", error);
+    if (result.kind === "error") {
+      assert.notEqual(result.message, SELLER_PLAN_PAY_STATUS_UNKNOWN_MESSAGE);
+      assert.match(result.message, /^No payment was taken\. The wallet does not hold enough USDC on Base/);
+    }
+  }
+  // Without charged false the same code still holds the signature: money may have moved.
+  const unclear = sellerPlanBrowserPayFromHttpPost(402, { error: "insufficient_funds" }, "hdr");
+  assert.equal(unclear.kind, "hold");
+});
+
+test("buyer check 1222: seller_plan_payment_open names the wait and the time to sign again", async () => {
+  const { sellerPlanBrowserPayFromHttpPost } = await import("@/lib/billing/seller-plan-browser");
+  const result = sellerPlanBrowserPayFromHttpPost(
+    409,
+    { charged: false, error: "seller_plan_payment_open", retry_at: "2026-12-22T10:05:00.000Z" },
+    "hdr",
+  );
+  assert.equal(result.kind, "error");
+  if (result.kind === "error") {
+    assert.equal(
+      result.message,
+      "No payment was taken. Another payment for this host is still being finished. If it was yours, wait for it. Otherwise sign again after 2026-12-22 10:05:00 UTC.",
+    );
+  }
+});
+
+test("buyer check 1222: quote errors are words, with the code kept in brackets when unknown", async () => {
+  const { sellerPlanQuoteErrorMessage, SELLER_PLAN_HOST_NOT_PROVEN_MESSAGE } = await import("@/lib/billing/seller-plan-browser");
+  assert.equal(sellerPlanQuoteErrorMessage("host_not_proven"), SELLER_PLAN_HOST_NOT_PROVEN_MESSAGE);
+  assert.match(sellerPlanQuoteErrorMessage("weird_code"), /\(weird_code\)/);
+  assert.match(sellerPlanQuoteErrorMessage(undefined), /\(quote_failed\)/);
 });
 
 test("pp13 property: inconclusive pay POST never allows Sign payment until hold clears", async () => {

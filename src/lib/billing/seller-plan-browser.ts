@@ -9,6 +9,7 @@ import {
   type BaseUsdcPaymentRequirements,
 } from "@/lib/x402/base-usdc";
 import { sellerPlanUsdFromAtomic } from "@/lib/billing/seller-plan-tiers";
+import { CDP_PRE_BROADCAST_REASONS } from "@/lib/payments/core/cdp-port";
 import {
   SELLER_PLAN_PATH,
   SELLER_PLAN_PROOF_CONFIRM_PATH,
@@ -442,6 +443,9 @@ export const SELLER_PLAN_DEFINITE_PAY_REFUSAL_ERRORS = new Set([
   "used_elsewhere",
   "valid_before_too_late",
   "valid_before_too_soon",
+  // verify と settle の前に落ちる語（cdp-port の CDP_PRE_BROADCAST_REASONS）。charged:false と組なら、お金は動いていない。
+  // 2026-12-22 特命の検収: 残高不足の 402・insufficient_funds・charged:false が「Payment status unknown」になっていた。
+  ...CDP_PRE_BROADCAST_REASONS,
 ]);
 
 export type SellerPlanPayPostBody = {
@@ -449,7 +453,45 @@ export type SellerPlanPayPostBody = {
   charged?: boolean | "unknown";
   ok?: boolean;
   period_end?: string;
+  retry_at?: string;
 };
+
+/** 持ち主の証明がまだ確かめられていない host。見積もり・証明・支払いのどの段でも同じ文にする。 */
+export const SELLER_PLAN_HOST_NOT_PROVEN_MESSAGE =
+  "vet402 has not confirmed that this host is yours yet. Publish the proof file and press Confirm proof first.";
+
+/** 見積もりの段の断り。符号だけを画面に出さない。 */
+export function sellerPlanQuoteErrorMessage(code: string | undefined): string {
+  if (code === "host_not_proven") return SELLER_PLAN_HOST_NOT_PROVEN_MESSAGE;
+  if (code === "host_not_listed") return "This host has no listing vet402 can sell a seller plan for.";
+  if (code === "rate_limited" || code === "temporarily_unavailable") return "vet402 is busy. Try again in a minute.";
+  return `vet402 could not give a price for this host just now (${code ?? "quote_failed"}). Refresh the page and try again.`;
+}
+
+/**
+ * 断られた支払いを人の言葉で言う。符号だけを画面に出さない（2026-12-22 特命の検収: seller_plan_payment_open が符号のまま出た）。
+ * どれも charged:false の断りなので、文は「お金は動いていない」から始める。知らない語は符号を括弧で添える。
+ */
+export function sellerPlanPayRefusalMessage(body: SellerPlanPayPostBody): string {
+  const head = "No payment was taken.";
+  const code = body.error ?? "payment_failed";
+  if (code === "insufficient_funds" || code === "invalid_exact_evm_insufficient_balance") {
+    return `${head} The wallet does not hold enough USDC on Base for this plan. Add USDC on Base and sign again.`;
+  }
+  if (code === "seller_plan_payment_open") {
+    const when = typeof body.retry_at === "string" ? ` after ${body.retry_at.replace(/(\.\d{3})?Z$/, "").replace("T", " ")} UTC` : " in a few minutes";
+    return `${head} Another payment for this host is still being finished. If it was yours, wait for it. Otherwise sign again${when}.`;
+  }
+  if (code === "signature_does_not_match_from" || code.startsWith("invalid_exact_evm_") || code === "payment_invalid") {
+    return `${head} The wallet signature could not be checked (${code}). Sign again from the same wallet.`;
+  }
+  if (code === "seller_plan_signature_refused") return `${head} The signature was refused in the wallet.`;
+  if (code === "host_not_proven") return `${head} ${SELLER_PLAN_HOST_NOT_PROVEN_MESSAGE}`;
+  if (code === "rate_limited" || code === "temporarily_unavailable" || code === "facilitator_unavailable") {
+    return `${head} The payment service is busy. Try again in a minute.`;
+  }
+  return `${head} The payment was refused (${code}).`;
+}
 
 /** charged:false and a fixed seller-plan refusal code — not an inconclusive HTTP failure. */
 export function sellerPlanPayResponseDefiniteRefusal(body: SellerPlanPayPostBody): boolean {
@@ -515,7 +557,7 @@ export function classifySellerPlanBrowserPayPost(
     return { kind: "settled", body: payBody };
   }
   if (sellerPlanPayResponseDefiniteRefusal(payBody)) {
-    return { kind: "error", message: payBody.error ?? "payment_failed" };
+    return { kind: "error", message: sellerPlanPayRefusalMessage(payBody) };
   }
   return {
     kind: "hold",
@@ -590,10 +632,10 @@ export async function runSellerPlanBrowserPay(input: {
     error?: string;
   };
   if (quoteRes.status === 403 && quoteBody.error === "host_not_proven") {
-    return { kind: "error", message: "host_not_proven" };
+    return { kind: "error", message: SELLER_PLAN_HOST_NOT_PROVEN_MESSAGE };
   }
   if (quoteRes.status !== 402) {
-    return { kind: "error", message: quoteBody.error ?? "quote_failed" };
+    return { kind: "error", message: sellerPlanQuoteErrorMessage(quoteBody.error) };
   }
   const displayAtomic = input.displayAtomic;
   if (!sellerPlanQuoteSafeToSign(displayAtomic, quoteBody)) {
