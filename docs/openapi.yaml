@@ -2593,8 +2593,9 @@ paths:
         minute per IP for `find_x402_sellers` (`MCP_FIND_RATE_PER_MIN`) and
         30 per         minute per IP for `check_my_x402_endpoint`
         (`MCP_SELLER_RATE_PER_MIN`), 20 per minute per IP for `check_payment_proof`
-        (shared with POST /api/v1/payment-proof), and 30 per minute per IP for
-        `check_8004_agent` (shared with GET /api/v1/erc8004/check), each on top of
+        (shared with POST /api/v1/payment-proof), 10 per minute per IP for
+        `request_payment_approval`, 30 per minute per IP for `get_payment_approval`,
+        and 30 per minute per IP for `check_8004_agent` (shared with GET /api/v1/erc8004/check), each on top of
         the first. The
         request body is capped at 64 KB and JSON-RPC batches are refused.
         Most tools read vet402's own database. The tools that also send outbound
@@ -2602,7 +2603,8 @@ paths:
         and the feedback's public https feedbackURI (no redirects, 256 KB cap),
         `check_payment_proof` and `check_after_payment`, which read the transaction over the
         RPC of its chain, `check_concordium_agent`, which reads vet402-concordium.fly.dev,
-        `request_payment_approval`, which requests the x402 URL to read its payment terms, and
+        `request_payment_approval`, which requests the x402 URL to read its payment terms,
+        `get_payment_approval`, which reads USDC on Base when the signed header is no longer held, and
         `gateway_pay_plan` (listed when `GATEWAY_PAY_PLAN_ENABLED` is on), which sends the
         wallet address to the Circle Gateway API at gateway-api.circle.com.
         Calls are counted per client kind and UTC day in `client_usage_daily`

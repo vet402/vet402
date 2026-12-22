@@ -14,6 +14,25 @@ MCP agents can call `request_payment_approval` so a human reviews vet402's ALLOW
 6. Agent → `get_payment_approval` with `id` and `retrieval_token` → attaches header (once) → calls seller.
 7. Agent may use `check_payment_proof` / `check_after_payment` per `after_pay` hints.
 
+## Next step in each answer
+
+Since 2026-12-23 both tools return `next_step` (text) and `next_action` (the `NextActionV1` keys plus `mcp_args_needed` and `retry_after_seconds`). `get_payment_approval` also returns `record_url`. Code: `src/lib/approve/next-action.ts`.
+
+| State | `reason_code` | Next |
+|--------|--------|--------|
+| Request opened | `open_approval_url` | person opens `approval_url`, then `get_payment_approval` |
+| pending | `approval_pending` | wait, same tool |
+| approved, token missing or wrong | `retrieval_token_required` | same tool with the token |
+| approved, header returned | `pay_seller_once` | call the seller once, then `check_after_payment` |
+| approved, header gone, nonce used | `authorization_used` | `check_after_payment`, no new payment |
+| approved, header gone, nonce unused, window passed | `authorization_unused_expired` | new approval allowed |
+| approved, header gone, nonce unused, window open | `authorization_unused_live` | wait |
+| approved, header gone, chain unreadable | `authorization_unreadable` | wait, no new payment |
+| Row lacks payer, nonce or approval time | `authorization_record_incomplete` | stop, no new payment |
+| expired or rejected, row shows no signature | `approval_expired_unsigned`, `approval_rejected_unsigned` | new approval allowed |
+
+`validBefore` is not a column. The window counts as passed when the Base block time is at least `approved_at` + 660 seconds (the latest `validBefore` the signature check accepts) + 60 seconds. The row does not record whether the header was handed out or cleared by the 10 minute limit, so both cases go through the chain read.
+
 ## Limits
 
 | Control | Value |
