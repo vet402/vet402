@@ -280,6 +280,16 @@ function randomNonce(): Hex {
   return ("0x" + [...buf].map((b) => b.toString(16).padStart(2, "0")).join("")) as Hex;
 }
 
+// eth_signTypedData_v4 hashes the domain with types.EIP712Domain. A wallet that is not told the domain fields
+// (MetaMask fills in an empty list) signs over an empty domain, and the server's check then recovers another
+// address (signature_does_not_match_from, 2026-12-22). The fields and order follow USDC's own domain.
+export const EIP712_DOMAIN_TYPES = [
+  { name: "name", type: "string" },
+  { name: "version", type: "string" },
+  { name: "chainId", type: "uint256" },
+  { name: "verifyingContract", type: "address" },
+] as const;
+
 const TRANSFER_TYPES = {
   TransferWithAuthorization: [
     { name: "from", type: "address" },
@@ -343,7 +353,7 @@ export async function signSellerPlanPayment(
     nonce,
   };
   const typedData = {
-    types: TRANSFER_TYPES,
+    types: { EIP712Domain: EIP712_DOMAIN_TYPES, ...TRANSFER_TYPES },
     domain: {
       name: accepted.extra.name,
       version: accepted.extra.version,
