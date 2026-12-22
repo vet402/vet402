@@ -1,5 +1,7 @@
 # Install log, 2026-11-30 (A-L7)
 
+> 2026-12-22: the skills CLI route in this log is no longer recommended. /docs/mcp now saves SKILL.md directly.
+
 Each channel was installed into an empty `HOME`, then the first `check_x402_seller` call was made against the server the channel connects to. Times are UTC on 2026-11-30. The plugin source was `vet402/vet402-plugin` at commit `d3f2a8a` (branch `feat/distribution-manifests`), used as a local directory because that branch is not on `main` yet. After it lands on `main`, the same commands run against `vet402/vet402-plugin` on GitHub.
 
 | Channel | Version | Command | Result | Time to installed |
