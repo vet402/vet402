@@ -30,10 +30,10 @@ ${CONNECT_CELO_HOOK_LINE}
 export const payFetch = wrapFetchWithPayment(fetch, client);`;
 
 export const CONNECT_CELO_STOPS =
-  "The payment stops before signing when the verdict is BLOCK, or when vet402 reports that the payTo, amount, or asset of the chosen option does not match its record. That includes price_unverified, when vet402 cannot compare the amount. The error names the reason code. When the 402 lists more than one option with the same payTo, the hook checks the first of them only.";
+  "The payment stops before signing when the verdict is BLOCK, or when vet402 reports that the payTo, amount, or asset of the chosen option does not match its record. That includes price_unverified, when vet402 cannot compare the amount, evidence_unavailable, when vet402 has no delivered terms to compare with, and payee_unverified_on_rail, when vet402 has not seen that payTo deliver on this network. The error names the reason code. When the 402 lists more than one option with the same payTo, the hook checks the first of them only.";
 
 export const CONNECT_CELO_PASSES =
-  "The payment goes ahead when the verdict is ALLOW or WARN and the terms match. It also goes ahead when vet402 has no record of the URL, or answers with an error. vet402 looks the seller up by the resource URL in the 402, which the seller writes. When that URL differs from the URL vet402 paid, vet402 has no record of it. Pass onUnknown: \"refuse\" or onLookupError: \"refuse\" to stop in those cases.";
+  "The payment goes ahead when the verdict is ALLOW or WARN and the terms match. It also goes ahead when vet402 has no record of the URL, or answers with an error. vet402 looks the seller up by the resource URL in the 402, which the seller writes. When that URL differs from the URL vet402 paid, vet402 may have no record of it. Pass onUnknown: \"refuse\" or onLookupError: \"refuse\" to stop in those cases.";
 
 export const CONNECT_CELO_MONTHLY = `A free key includes ${BILLING_PLANS.free.monthlyLimit.toLocaleString("en-US")} keyed calls a month.`;
 
@@ -51,4 +51,4 @@ const CELO_WARN_DOC = VERDICT_DOCS.WARN.endsWith(WARN_GUARD_SENTENCE)
   ? VERDICT_DOCS.WARN.slice(0, -WARN_GUARD_SENTENCE.length)
   : VERDICT_DOCS.WARN;
 
-export const CONNECT_CELO_VERDICTS = `recommendation is ALLOW, WARN or BLOCK. ALLOW: ${VERDICT_DOCS.ALLOW} WARN: ${CELO_WARN_DOC} The hook above lets a WARN pay. BLOCK: ${VERDICT_DOCS.BLOCK}`;
+export const CONNECT_CELO_VERDICTS = `recommendation is ALLOW, WARN or BLOCK. ALLOW: ${VERDICT_DOCS.ALLOW} WARN: ${CELO_WARN_DOC} The hook above lets a WARN pay only when vet402 has delivered terms that match the chosen option. BLOCK: ${VERDICT_DOCS.BLOCK}`;

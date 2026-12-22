@@ -104,7 +104,8 @@ test("the monthly count and the verdict words come from their sources", () => {
   assert.ok(VERDICT_DOCS.WARN.endsWith(" The SDK and the middleware refuse a WARN unless you opt out."), "WARN doc changed: recheck the Celo section");
   assert.ok(celo.CONNECT_CELO_VERDICTS.includes(VERDICT_DOCS.WARN.replace(" The SDK and the middleware refuse a WARN unless you opt out.", "")));
   assert.doesNotMatch(celo.CONNECT_CELO_VERDICTS, /refuse a WARN/);
-  assert.match(celo.CONNECT_CELO_VERDICTS, /The hook above lets a WARN pay\./);
+  assert.match(celo.CONNECT_CELO_VERDICTS, /lets a WARN pay only when vet402 has delivered terms that match the chosen option\./);
+  assert.match(celo.CONNECT_CELO_PASSES, /onUnknown: "refuse" or onLookupError: "refuse"/);
 });
 
 test("public English: no we/our/us, dash, semicolon or ', not '", () => {
@@ -139,4 +140,11 @@ test("the code names EVM_PRIVATE_KEY as a hex key and the steps say where it liv
   assert.ok(celo.CONNECT_CELO_CODE.includes("process.env.EVM_PRIVATE_KEY as `0x${string}`"));
   assert.match(celo.CONNECT_CELO_STEPS[1], /EVM_PRIVATE_KEY, a server environment variable/);
   assert.match(celo.CONNECT_CELO_PASSES, /resource URL in the 402, which the seller writes/);
+});
+
+test("a WARN with no delivered terms stops on evidence_unavailable, as the page says", async () => {
+  const r = await sign(verdict("WARN", accept(false, ["evidence_unavailable"])));
+  assert.equal(r.signed, 0);
+  assert.ok(r.stopped.includes("evidence_unavailable"), r.stopped);
+  for (const code of ["evidence_unavailable", "payee_unverified_on_rail"]) assert.ok(celo.CONNECT_CELO_STOPS.includes(code), code);
 });
