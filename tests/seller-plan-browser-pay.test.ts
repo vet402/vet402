@@ -1166,7 +1166,9 @@ test("GET seller-plan with the host proof token returns only whether payment is 
   void paidBody;
 });
 
-test("signSellerPlanPayment typed data omits EIP712Domain from types", async () => {
+// 12/20 01eebe6a dropped EIP712Domain and pinned that here. MetaMask then signed an empty domain and the server
+// refused the first real payment (signature_does_not_match_from, 12/22). The wallet must be told the domain fields.
+test("signSellerPlanPayment typed data declares EIP712Domain with the four USDC domain fields", async () => {
   const quote = {
     tier: "99" as const,
     amountAtomic: SELLER_PLAN_TIER_99.amountAtomic,
@@ -1187,7 +1189,7 @@ test("signSellerPlanPayment typed data omits EIP712Domain from types", async () 
     },
   };
   await signSellerPlanPayment(eth, payer.address, quoteBody, Math.floor(T0 / 1000));
-  assert.deepEqual(typeKeys, ["TransferWithAuthorization"]);
+  assert.deepEqual(typeKeys, ["EIP712Domain", "TransferWithAuthorization"]);
 });
 
 test("proven phase step 1 does not still ask to confirm in step 2", () => {
