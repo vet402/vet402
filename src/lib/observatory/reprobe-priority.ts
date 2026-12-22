@@ -11,6 +11,11 @@
 // (b) 7 日以内の異議のあと、まだプローブが無い出品。署名付きは disputes、
 //     フォームは record_subscriptions（kind = dispute）。メールだけでは無い。
 //     異議は (a)(a') が使わなかった枠だけを使う（異議を大量に出しても公開 fail の測り直しを押し出せない）。
+// (c) 目録から外れた（delisted）公開 fail（2026-12-21 DL1・DELISTED_FAIL_PRIORITY_CLASS）。delisted_at が
+//     DELISTED_FAIL_REPROBE_DAYS（30）日以内、直近 2 回が連続 fail、最新プローブから DELISTED_FAIL_MIN_PROBE_AGE_HOURS（24）時間以上。
+//     (a)(a')(b) が使わなかった枠だけを使う。410 で閉じた出品（bazaar-retired-410.ts の reconcile）と、
+//     最新の答えが HTTP 410 の出品は入れない（売り手が自分で引退を告げている。1 出品あたり 410 を 1 回受けたら止まるので、
+//     30 日毎日測り直すより呼び出しが少ない）。測り直しは L0 の行を書くだけで、status は delisted のまま。
 //
 // 同じ登録ドメインは同時 1 件、開始の間隔は旧規則の測り直しと同じ 1 秒
 // （l0-rule-change-reprobe.ts の REPROBE_MIN_INTERVAL_MS）。
@@ -26,6 +31,9 @@ import { notPathTemplateSql } from "./path-template";
 import { notSellerRetestRequestSourceSql } from "./seller-retest-requests";
 import { registeredDomainOf } from "./registered-domain";
 import {
+  DELISTED_FAIL_MIN_PROBE_AGE_HOURS,
+  DELISTED_FAIL_PRIORITY_CLASS,
+  DELISTED_FAIL_REPROBE_DAYS,
   DISPUTE_PRIORITY_DAYS,
   PRIORITY_CLASS,
   PRIORITY_LEASE_NAME,
@@ -40,6 +48,9 @@ import {
 } from "./reprobe-priority-const";
 
 export {
+  DELISTED_FAIL_MIN_PROBE_AGE_HOURS,
+  DELISTED_FAIL_PRIORITY_CLASS,
+  DELISTED_FAIL_REPROBE_DAYS,
   ENDPOINT_LEASE_TTL_SECONDS,
   PRIORITY_REQUEST_TOTAL_MS,
   PRIORITY_PER_DOMAIN,
@@ -79,7 +90,7 @@ export type PriorityCandidate = {
   priceAsset: string | null;
   source: string | null;
   ruleChangeReprobe: boolean;
-  /** PRIORITY_CLASS の値。 */
+  /** PRIORITY_CLASS の値か DELISTED_FAIL_PRIORITY_CLASS。 */
   priorityClass: number;
   /** 宣言が今のものでないとき（declaration-current.ts）。通常の列と同じく probe に渡す（2026-12-10）。 */
   declarationNotCurrent?: DeclarationNotCurrentMeta;
@@ -227,11 +238,34 @@ function disputeAtSql(formTable: boolean): SQL {
   return sql`(SELECT min(u.created_at) FROM (${union}) u WHERE latest.probed_at IS NULL OR u.created_at > latest.probed_at)`;
 }
 
+/** delisted で、外れてから DELISTED_FAIL_REPROBE_DAYS 日以内（出品 e の列だけ。laterals の前に絞る）。 */
+function delistedWindowSql(): SQL {
+  return sql`(e.status = 'delisted' AND e.delisted_at > now() - make_interval(days => ${DELISTED_FAIL_REPROBE_DAYS}))`;
+}
+
+/**
+ * 組 (c): delisted の公開 fail。410 で閉じた出品（最新の delisted 出来事が bazaar_retired_410）と、
+ * 最新プローブの答えが HTTP 410 の出品は外す。最新プローブが DELISTED_FAIL_MIN_PROBE_AGE_HOURS より新しいものも外す。
+ */
+function delistedFailSql(): SQL {
+  return sql`(${delistedWindowSql()}
+    AND pub.published_fail
+    AND latest.probed_at < now() - make_interval(hours => ${DELISTED_FAIL_MIN_PROBE_AGE_HOURS})
+    AND latest.http_status IS DISTINCT FROM 410
+    AND NOT coalesce((
+      SELECT de.prev_value->>'reconcile' = 'bazaar_retired_410'
+      FROM x402_delisting_events de
+      WHERE de.endpoint_id = e.id AND de.event_type = 'delisted'
+      ORDER BY de.created_at DESC NULLS LAST, de.id DESC
+      LIMIT 1
+    ), false))`;
+}
+
 /**
  * 優先候補。階層の WHERE は掛けない（c1 の 30 日窓の外が、この欠陥の本体）。
  * active かつパステンプレート以外。最新プローブが PRIORITY_MIN_PROBE_AGE_MINUTES より新しい出品は外す。
- * 並びは組（PRIORITY_CLASS）の順: 宣言ずれの公開 fail → 旧規則の公開 fail → 異議。
- * 異議は前の 2 組が使わなかった枠だけを使う。formTable が false のときは署名付き異議だけ
+ * 並びは組（PRIORITY_CLASS）の順: 宣言ずれの公開 fail → 旧規則の公開 fail → 異議 → delisted の公開 fail（組 (c)）。
+ * 異議は前の 2 組が、組 (c) は前の 3 組が使わなかった枠だけを使う。delisted の出品は組 (c) にだけ入る。formTable が false のときは署名付き異議だけ
  * （record_subscriptions がまだ無い DB）。
  */
 export function reprobePrioritySql(limit: number, formTable: boolean, offset = 0): SQL {
@@ -244,7 +278,7 @@ export function reprobePrioritySql(limit: number, formTable: boolean, offset = 0
              CASE WHEN cls.priority_class = ${PRIORITY_CLASS.dispute}::int THEN disp.dispute_at ELSE latest.probed_at END AS queue_at
       FROM x402_endpoints e
       LEFT JOIN LATERAL (
-        SELECT p.probed_at, p.method, p.raw_response_meta
+        SELECT p.probed_at, p.method, p.raw_response_meta, p.http_status
         FROM x402_l0_probes p
         WHERE p.endpoint_id = e.id
         ORDER BY p.probed_at DESC
@@ -280,6 +314,8 @@ export function reprobePrioritySql(limit: number, formTable: boolean, offset = 0
       ) disp ON true
       LEFT JOIN LATERAL (
         SELECT CASE
+          -- delisted の出品は組 (c) にだけ入る（宣言ずれ・旧規則・異議の組は active だけ）。
+          WHEN e.status <> 'active' THEN (CASE WHEN ${delistedFailSql()} THEN ${DELISTED_FAIL_PRIORITY_CLASS}::int END)
           WHEN pub.published_fail AND ${declarationDriftSql()} THEN ${PRIORITY_CLASS.declarationDrift}::int
           -- 旧規則の公開 fail のうち c1 の掲載窓の外だけ。窓の中は c1 の並び（l0OrderBy）が先頭に置く。
           WHEN rc.rule_change_reprobe
@@ -287,7 +323,7 @@ export function reprobePrioritySql(limit: number, formTable: boolean, offset = 0
           WHEN disp.dispute_at IS NOT NULL THEN ${PRIORITY_CLASS.dispute}::int
         END AS priority_class
       ) cls ON true
-      WHERE e.status = 'active'
+      WHERE (e.status = 'active' OR ${delistedWindowSql()})
         AND ${notPathTemplateSql()}
         -- 売り手依頼の行（2026-10-30）は L0 の優先の再プローブにも載せない（L0 の層と同じ共通の条件）。
         AND ${notSellerRetestRequestSourceSql()}

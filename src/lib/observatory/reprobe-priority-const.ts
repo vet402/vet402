@@ -19,6 +19,16 @@ export const PRIORITY_LEASE_TTL_SECONDS = 330;
 export const PRIORITY_CLASS = { declarationDrift: 0, ruleChange: 1, dispute: 2 } as const;
 
 /**
+ * 目録から外れた（delisted）公開 fail の組（2026-12-21 DL1）。PRIORITY_CLASS のどの組よりも後で、残った枠だけを使う。
+ * delisted は普通の列から外れるので、外れる前の 2 回の fail が BLOCK（l0_fail）のまま残り、売り手が直しても変わらなかった。
+ */
+export const DELISTED_FAIL_PRIORITY_CLASS = 3;
+/** delisted_at がこの日数以内の出品だけ測り直す。 */
+export const DELISTED_FAIL_REPROBE_DAYS = 30;
+/** delisted の公開 fail は、最新プローブからこの時間以上たったものだけ（1 出品 1 日 1 回まで）。 */
+export const DELISTED_FAIL_MIN_PROBE_AGE_HOURS = 24;
+
+/**
  * 優先は 1 登録ドメインこの件数まで（組をまたいで数える）。同じドメインは直列・1 秒間隔。
  * 優先の段の長さはランナーが L0_PROBE_PRIORITY_STAGE_MS（55 秒）で打ち切る（最後の開始はその線 − 1 件の
  * レーン保持 12 秒 = 要求の上限 10.5 秒＋行の DB 1.5 秒）。全部が上限まで掛かる日は、5 件目は次の回へ回る。
