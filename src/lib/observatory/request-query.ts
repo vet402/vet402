@@ -16,8 +16,10 @@
 //   request_query         declared / empty / refused。方法論 §2 が公開している語をそのまま使う。
 //                         declared = 宣言の対を足した URL で払った
 //                         empty    = 売り手が宣言していない（文書なし・queryParams なし・null・`{}`）
-//                         refused  = 宣言は在ったが**我々の規則で使わなかった**（スカラーでない値・空の名前・
-//                                    上限超・宣言名どうしの衝突・掲載名との衝突で足すものが残らなかった・URL を読めない）
+//                         refused  = a declaration was there and vet402 did not use it: its rules ruled it out,
+//                                    or the seller's retest request asked for the listed URL alone（公開の定義と同じ文）。
+//                                    規則で使わないのは、スカラーでない値・空の名前・
+//                                    上限超・宣言名どうしの衝突・掲載名との衝突で足すものが残らなかった・URL を読めないとき
 //   request_query_sha256  declared の行の、**足した対だけの form-urlencoded 文字列**の SHA-256（小文字 hex 64 桁）。
 //                         元の取り決め 5 条は declared-input.ts の DeclaredRequestUrl に逐語で置いてある。
 //

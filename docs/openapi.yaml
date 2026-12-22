@@ -1400,11 +1400,12 @@ paths:
           (the query arguments the seller's own 402 declares in
           `extensions.bazaar.info.input.queryParams`, appended to the listed
           URL as declared), `empty` (the seller declared none), `refused` (a
-          declaration was there and vet402's own rules did not use it — a
-          non-scalar value, an empty name, over the caps, declared names that
-          collide once folded, a host or path that would move, or a collision
-          with names the listed URL already carries that left nothing to
-          append). A declared name the listed URL already carries is dropped
+          declaration was there and vet402 did not use it: its rules ruled it
+          out, or the seller's retest request asked for the listed URL alone.
+          The rules rule it out for a non-scalar value, an empty name, over
+          the caps, declared names that collide once folded, a host or path
+          that would move, or a collision with names the listed URL already
+          carries that left nothing to append). A declared name the listed URL already carries is dropped
           on its own: the listing's query stands and the declaration's other
           pairs are still appended, so that row is `declared` and the hash
           below says what went out. The label has been recorded on the row
