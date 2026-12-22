@@ -57,6 +57,8 @@ export const MCP_USAGE_ROUTES = [
   "mcp:check_my_x402_endpoint",
   "mcp:find_x402_sellers",
   "mcp:safe_pay_plan",
+  // 2026-12-23: 旗 GATEWAY_PAY_PLAN_ENABLED が "true" の間だけ数える（mcp/route.ts・keyless-daily/limit-route.ts）
+  "mcp:gateway_pay_plan",
 ] as const;
 
 export const DISCOVERY_USAGE_ROUTES = [

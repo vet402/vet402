@@ -2602,7 +2602,8 @@ paths:
         and the feedback's public https feedbackURI (no redirects, 256 KB cap).
         Calls are counted per client kind and UTC day in `client_usage_daily`
         (routes `mcp:initialize`, `mcp:check_x402_seller`,
-        `mcp:check_my_x402_endpoint`, `mcp:find_x402_sellers`). Those counts
+        `mcp:check_my_x402_endpoint`, `mcp:find_x402_sellers`, `mcp:safe_pay_plan`,
+        and since 2026-12-23 `mcp:gateway_pay_plan`). Those counts
         hold the UTC day, the route, the client kind and the number, with no
         URL, User-Agent text or IP address. A tool call that takes a `url` and
         answers without isError also adds 1 to a count per UTC day, host name of

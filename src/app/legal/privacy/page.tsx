@@ -173,7 +173,8 @@ export default async function PrivacyPage() {
               the MCP server at https://vet402.com/mcp that are answered with HTTP 200, under the
               routes <code>mcp:initialize</code>, <code>mcp:check_x402_seller</code>,{" "}
               <code>mcp:check_my_x402_endpoint</code>, <code>mcp:find_x402_sellers</code> and{" "}
-              <code>mcp:safe_pay_plan</code>. The
+              <code>mcp:safe_pay_plan</code>. Since 2026-12-23 it also counts calls under the route{" "}
+              <code>mcp:gateway_pay_plan</code>. The
               client name is one of a short fixed list:{" "}
               <code>vet402-hermes/</code>, <code>vet402-sdk/</code> or <code>vet402-mcp/</code>{" "}
               followed by a version number for the tools vet402 publishes,{" "}

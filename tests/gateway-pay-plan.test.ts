@@ -651,3 +651,62 @@ test("flag off: 17 calls of gateway_pay_plan from one IP answer like origin/main
     else process.env.MCP_GATEWAY_RATE_PER_MIN = prev;
   }
 });
+
+// ------------------------------------------------------------
+// Counting (2026-12-23): client_usage_daily counts the tool only while the flag is on.
+// ------------------------------------------------------------
+
+/** One tools/call of `name` for USER. Returns every SQL statement written after the response. */
+async function writesAfterCall(name: string, ip: string): Promise<string[]> {
+  const { setAfterResponseSchedulerForTest } = await import("@/lib/util/after-response");
+  const { __setDbForTests } = await import("@/lib/db/client");
+  const { gatewayPlanProductionCache } = await import("@/lib/mcp/gateway-pay-plan");
+  gatewayPlanProductionCache.set(USER, await plan(fakeCircle({ balances: { 26: "3" } }), [arcBatchedSeller], USER));
+  const tasks: Array<() => Promise<void>> = [];
+  const seen: string[] = [];
+  setAfterResponseSchedulerForTest((task) => tasks.push(task));
+  try {
+    const r = await post({ jsonrpc: "2.0", id: 9, method: "tools/call", params: { name, arguments: { address: USER } } }, ip);
+    assert.equal(r.res.status, 200);
+    __setDbForTests({
+      execute: async (q: unknown) => {
+        seen.push(JSON.stringify(q));
+        return { rows: [] };
+      },
+    } as never);
+    for (const task of tasks) await task();
+  } finally {
+    setAfterResponseSchedulerForTest(null);
+    __setDbForTests(null);
+  }
+  return seen;
+}
+
+const dailyWrites = (seen: string[]) => seen.filter((s) => s.includes("INSERT INTO client_usage_daily "));
+
+test("flag on: one answered call adds 1 to client_usage_daily under mcp:gateway_pay_plan, with no wallet address in any write", async () => {
+  await withFlag("true", async () => {
+    const seen = await writesAfterCall("gateway_pay_plan", "192.0.2.101");
+    const daily = dailyWrites(seen);
+    assert.equal(daily.length, 1);
+    assert.ok(daily[0].includes('"mcp:gateway_pay_plan"'), daily[0]);
+    for (const s of seen) assert.ok(!s.toLowerCase().includes(USER.toLowerCase()), s);
+  });
+});
+
+test("flag off or not exactly true: a gateway_pay_plan call writes the same as an unknown tool (nothing)", async () => {
+  for (const [i, v] of [undefined, "1", "TRUE"].entries()) {
+    await withFlag(v, async () => {
+      assert.deepEqual(await writesAfterCall("gateway_pay_plan", `192.0.2.${110 + i}`), [], String(v));
+      assert.deepEqual(await writesAfterCall("no_such_tool", `192.0.2.${120 + i}`), [], String(v));
+    });
+  }
+});
+
+test("daily limit row: mcp:gateway_pay_plan while the flag is on, mcp:other_tool while it is off", async () => {
+  const { mcpDailyLimitUsageRoute } = await import("@/lib/keyless-daily/limit-route");
+  await withFlag("true", async () => assert.equal(mcpDailyLimitUsageRoute("gateway_pay_plan"), "mcp:gateway_pay_plan"));
+  for (const v of [undefined, "1"]) {
+    await withFlag(v, async () => assert.equal(mcpDailyLimitUsageRoute("gateway_pay_plan"), "mcp:other_tool", String(v)));
+  }
+});
