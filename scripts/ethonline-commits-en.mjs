@@ -333,7 +333,8 @@ function main() {
   // file: fresh (matches its pinned commit, nothing after it) / stale (behind, a note only) / STALE (exit 1: hand edit, or stale under --strict)
   const fileState = !check ? "" : problems.some((p) => p.includes("stale") || p.includes("regenerate")) ? "STALE" : stale ? "stale (note)" : "fresh";
   console.log(`ethonline-commits-en: ${stats.commits} commits (${stats.claimedCount} claimed, ${stats.preWindow} claimed pre-window), ${stats.translated} translated, ${stats.english} English${untranslated.length && !strict ? `, ${untranslated.length} untranslated (note)` : ""}${check ? `, file ${fileState}` : ""}, ${problems.length} problem(s)`);
-  process.exit(problems.length ? 1 : 0);
+  // exitCode, so Node drains stderr first: process.exit() dropped the last notes (the stale line) when the pipe was full.
+  process.exitCode = problems.length ? 1 : 0;
 }
 
 try {
