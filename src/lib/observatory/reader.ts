@@ -11,7 +11,7 @@
 //     The published verdict applies publishedVerdict() so a single fail
 //     renders as `unverified` (legal multiple-measurement condition).
 // ============================================================
-import { and, desc, eq, inArray, sql } from "drizzle-orm";
+import { and, desc, eq, getTableColumns, inArray, sql } from "drizzle-orm";
 import { getDb } from "@/lib/db/client";
 import { isMissingSchemaError } from "@/lib/db/pg-errors";
 import { escapeLike } from "@/lib/util/like";
@@ -81,6 +81,7 @@ import {
   emptyPurchaseLifecycle,
   getPurchaseLifecycleCounts,
   loadRevokedAtByPurchaseId,
+  purchaseRevokedAtSubquery,
   type PurchaseLifecycleCounts,
   type PurchaseStageKey,
 } from "@/lib/observatory/purchase-stage";
@@ -539,7 +540,51 @@ const EMPTY_PAID_TOTALS: PaidAttemptTotals = {
   inconclusiveByReason: { settled4xx: 0, unsettled4xx: 0, payerUnfunded: 0 },
 };
 
-async function countPaidAttempts(
+/**
+ * countPaidAttempts と同じ数を、同じ絞り込み（出品・PAID_ATTEMPT_STATUSES・公開）で 1 つの json にする式（2026-12-22 費用の第2段 P2）。
+ * 外の文の行に依らない副問い合わせなので Postgres は 1 回だけ評価する（InitPlan）。記録頁の購入 20 件の文に列として載せ、
+ * 件数の 1 本を省く。購入が 0 件なら外の文は 0 行で、そのとき数は全部 0（＝EMPTY_PAID_TOTALS）。
+ */
+function paidAttemptTotalsJsonSql(id: string) {
+  const a = "tp";
+  return sql`(SELECT json_build_object(
+      'attempts', count(*)::int,
+      'settled', count(*) filter (where ${sql.raw(a)}.status = 'settled')::int,
+      'delivered', count(*) filter (where ${sql.raw(deliveredPredicate(a))})::int,
+      'inconclusive', count(*) filter (where ${sql.raw(inconclusivePredicate(a))})::int,
+      'settled4xx', count(*) filter (where (${sql.raw(heldReasonSql(a))}) = 'settled_4xx')::int,
+      'unsettled4xx', count(*) filter (where (${sql.raw(heldReasonSql(a))}) = 'unsettled_4xx')::int,
+      'payerUnfunded', count(*) filter (where (${sql.raw(heldReasonSql(a))}) = 'payer_unfunded')::int,
+      'settledResultUnseen', count(*) filter (where ${sql.raw(settledResultUnseenPredicate(a))})::int)
+    FROM x402_l1_purchases ${sql.raw(a)}
+    WHERE ${sql.raw(a)}.endpoint_id = ${id}::uuid
+      AND ${sql.raw(a)}.status IN (${sql.join(PAID_ATTEMPT_STATUSES.map((st) => sql`${st}`), sql`, `)})
+      AND ${sql.raw(publicPurchaseVisible(a))})`;
+}
+
+/** countPaidAttempts の行（または paidAttemptTotalsJsonSql の json）から PaidAttemptTotals を組む。 */
+function paidAttemptTotalsOf(row: Record<string, unknown> | undefined): PaidAttemptTotals {
+  return {
+    attempts: Number(row?.attempts ?? 0),
+    settled: Number(row?.settled ?? 0),
+    delivered: Number(row?.delivered ?? 0),
+    inconclusive: Number(row?.inconclusive ?? 0),
+    inconclusiveSettled: Number(row?.settled4xx ?? 0),
+    settledResultUnseen: Number(row?.settledResultUnseen ?? 0),
+    inconclusiveByReason: {
+      settled4xx: Number(row?.settled4xx ?? 0),
+      unsettled4xx: Number(row?.unsettled4xx ?? 0),
+      payerUnfunded: Number(row?.payerUnfunded ?? 0),
+    },
+  };
+}
+
+function jsonObjectOf(v: unknown): Record<string, unknown> | undefined {
+  const o = typeof v === "string" ? (JSON.parse(v) as unknown) : v;
+  return o && typeof o === "object" ? (o as Record<string, unknown>) : undefined;
+}
+
+export async function countPaidAttempts(
   db: NonNullable<ReturnType<typeof getDb>>,
   id: string,
 ): Promise<PaidAttemptTotals> {
@@ -566,28 +611,48 @@ async function countPaidAttempts(
             sql`${sql.raw(publicPurchaseVisible("x402_l1_purchases"))}`,
           ),
         );
-  return {
-    attempts: Number(row?.attempts ?? 0),
-    settled: Number(row?.settled ?? 0),
-    delivered: Number(row?.delivered ?? 0),
-    inconclusive: Number(row?.inconclusive ?? 0),
-    inconclusiveSettled: Number(row?.settled4xx ?? 0),
-    settledResultUnseen: Number(row?.settledResultUnseen ?? 0),
-    inconclusiveByReason: {
-      settled4xx: Number(row?.settled4xx ?? 0),
-      unsettled4xx: Number(row?.unsettled4xx ?? 0),
-      payerUnfunded: Number(row?.payerUnfunded ?? 0),
-    },
-  };
+  return paidAttemptTotalsOf(row);
 }
 
+/**
+ * getEndpointWithNetwork（resolve/lookup.ts の ENDPOINT_SELECT）が読む列を、記録頁の本体が読んだ同じ行から写したもの。
+ * 列の式は ENDPOINT_SELECT と同じ（coalesce・timestamptz::text）。2026-12-22 費用の第2段 P2（判定カードの出品の読みを省く）。
+ */
+export type EndpointLookupRow = {
+  observatory_id: string;
+  endpoint_hash: string | null;
+  resource_id: string | null;
+  canonical_url: string;
+  method: string;
+  payee_id: string | null;
+  status: string;
+  first_seen: string | null;
+  last_seen: string | null;
+  network: string | null;
+};
+
 export async function getEndpointDetail(id: string): Promise<EndpointDetail> {
+  return (await readEndpointDetailWithLookup(id))?.detail ?? null;
+}
+
+/** getEndpointDetail と同じ答えに、判定カードが読む出品の行（EndpointLookupRow）を添える。文の数は getEndpointDetail と同じ。 */
+export async function readEndpointDetailWithLookup(
+  id: string,
+): Promise<{ detail: NonNullable<EndpointDetail>; lookup: EndpointLookupRow } | null> {
   if (!UUID_RE.test(id)) return null;
   const db = getDb();
   if (!db) return null;
 
   try {
-    const [e] = await db.select().from(x402Endpoints).where(eq(x402Endpoints.id, id)).limit(1);
+    const [e] = await db
+      .select({
+        ...getTableColumns(x402Endpoints),
+        lookupFirstSeen: sql<string | null>`${x402Endpoints.firstSeenAt}::text`,
+        lookupLastSeen: sql<string | null>`${x402Endpoints.lastSeenAt}::text`,
+      })
+      .from(x402Endpoints)
+      .where(eq(x402Endpoints.id, id))
+      .limit(1);
     if (!e) return null;
 
     const probes = await db
@@ -646,6 +711,10 @@ export async function getEndpointDetail(id: string): Promise<EndpointDetail> {
           l2Detail: sql<unknown>`CASE WHEN jsonb_typeof(${x402L1Purchases.rawResponseMeta}) = 'object' THEN ${x402L1Purchases.rawResponseMeta}->'l2' END`,
           l2BodyHead: sql<string | null>`CASE WHEN ${x402L1Purchases.l2Schema} = 'mismatch' AND jsonb_typeof(${x402L1Purchases.rawResponseMeta}) = 'object' THEN left(${x402L1Purchases.rawResponseMeta}->>'bodyHead', 500) END`,
           l2ContentType: sql<string | null>`CASE WHEN jsonb_typeof(${x402L1Purchases.rawResponseMeta}) = 'object' THEN left(${x402L1Purchases.rawResponseMeta}->>'contentType', 60) END`,
+          // 2026-12-22 費用の第2段 P2: 取り消しの時刻（loadRevokedAtByPurchaseId と同じ条件）と件数（countPaidAttempts と同じ数）を
+          // この文の列で読み、別の 2 本を省く。返す形は前と同じ。
+          revokedAtRaw: sql<string | Date | null>`${sql.raw(purchaseRevokedAtSubquery("x402_l1_purchases"))}`,
+          paidTotals: sql<unknown>`${paidAttemptTotalsJsonSql(id)}`,
         })
         .from(x402L1Purchases)
         .where(
@@ -657,13 +726,14 @@ export async function getEndpointDetail(id: string): Promise<EndpointDetail> {
         )
         .orderBy(desc(x402L1Purchases.attemptedAt))
         .limit(20);
-      const revoked = await loadRevokedAtByPurchaseId(
-        db,
-        raw.map((r) => r.id),
-      );
+      const revoked = new Map<string, string>();
+      for (const r of raw) {
+        const iso = toIsoUtc(r.revokedAtRaw);
+        if (iso) revoked.set(r.id, iso);
+      }
       purchases = attachPurchaseStageFields(
         withSettledTier(
-          raw.map(({ id: _id, payloadNonEmpty: _p, ...row }) => row),
+          raw.map(({ id: _id, payloadNonEmpty: _p, revokedAtRaw: _r, paidTotals: _t, ...row }) => row),
           e.declaredSchema,
         ).map((p, i) => ({
           ...p,
@@ -673,12 +743,25 @@ export async function getEndpointDetail(id: string): Promise<EndpointDetail> {
         })),
         revoked,
       );
-      l1Totals = await countPaidAttempts(db, id);
+      // 購入が 0 件なら件数も全部 0（同じ絞り込み）。
+      l1Totals = paidAttemptTotalsOf(raw.length > 0 ? jsonObjectOf(raw[0]!.paidTotals) : undefined);
     } catch (error) {
       if (!isMissingSchemaError(error)) throw error;
     }
 
-    return {
+    const lookup: EndpointLookupRow = {
+      observatory_id: e.id,
+      endpoint_hash: e.endpointHash,
+      resource_id: e.resourceId,
+      canonical_url: e.canonicalUrl ?? e.resourceUrl,
+      method: e.method ?? "GET",
+      payee_id: e.payeeId,
+      status: e.status,
+      first_seen: e.lookupFirstSeen,
+      last_seen: e.lookupLastSeen,
+      network: e.network,
+    };
+    const detail: NonNullable<EndpointDetail> = {
       l1: l1Totals,
       purchases,
       endpoint: {
@@ -711,6 +794,7 @@ export async function getEndpointDetail(id: string): Promise<EndpointDetail> {
       })),
       events,
     };
+    return { detail, lookup };
   } catch (error) {
     if (isMissingSchemaError(error)) return null;
     throw error;
