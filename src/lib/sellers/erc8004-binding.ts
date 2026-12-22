@@ -8,7 +8,7 @@ import { publicPurchaseVisible } from "@/lib/observatory/blind";
 import { getDb } from "@/lib/db/client";
 import { isMissingSchemaError } from "@/lib/db/pg-errors";
 import { logServerErrorSafe } from "@/lib/util/log-safe";
-import { sellerHostSql } from "@/lib/sellers/host";
+import { sellerHostEqIndexed } from "@/lib/sellers/host";
 
 export const SELLER_ERC8004_MAX_LISTED = 20;
 
@@ -105,7 +105,7 @@ WITH paid AS (
          count(*) FILTER (WHERE pu.status = 'settled')::int AS settled
   FROM x402_l1_purchases pu
   JOIN x402_endpoints e ON e.id = pu.endpoint_id
-  WHERE pu.pay_to IS NOT NULL AND {{host_filter}} = {{host}}
+  WHERE pu.pay_to IS NOT NULL AND {{host_where}}
     AND ${publicPurchaseVisible("pu")}
   GROUP BY lower(pu.pay_to)
 ),
@@ -125,14 +125,10 @@ SELECT coalesce(json_agg(t), '[]'::json) AS rows FROM (
 `;
 
 function sellerBindingQuery(host: string) {
-  const HOST_SQL = sellerHostSql(sql`e.resource_key`);
-  const parts = SELLER_ERC8004_BINDING_SQL.split(/\{\{(host_filter|host)\}\}/);
-  return sql.join(
-    parts.map((p, i) => {
-      if (i % 2 === 1) return p === "host_filter" ? HOST_SQL : sql`${host.toLowerCase()}`;
-      return sql.raw(p);
-    }),
-  );
+  // `sellerHostSql(e.resource_key) = lower(host)` と同じ行を pattern 索引で絞る（2026-12-22 P1）。
+  const HOST_WHERE = sellerHostEqIndexed(sql`e.resource_key`, host.toLowerCase());
+  const parts = SELLER_ERC8004_BINDING_SQL.split(/\{\{host_where\}\}/);
+  return sql.join(parts.flatMap((p, i) => (i === 0 ? [sql.raw(p)] : [HOST_WHERE, sql.raw(p)])));
 }
 
 function rawMatchesOf(top: unknown): SellerErc8004RawMatch[] {

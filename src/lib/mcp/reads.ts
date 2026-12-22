@@ -13,7 +13,7 @@ import { publicPurchaseVisible } from "@/lib/observatory/blind";
 import { explorerTxUrl } from "@/lib/observatory/chains";
 import { PAID_ATTEMPT_STATUSES } from "@/lib/observatory/reader";
 import { deliveredPredicate } from "@/lib/observatory/delivery";
-import { sellerHostSql } from "@/lib/sellers/host";
+import { sellerHostEqIndexed } from "@/lib/sellers/host";
 import type { L1PurchaseOut } from "./schemas";
 import {
   CapabilityTagsTableMissingError,
@@ -81,18 +81,19 @@ export type HostExtras = { fetchedAt: string; listings: HostListing[]; purchases
 /** host は parseSellerHostParam を通した値。売り手の単位は /sellers と同じ規則（sellerHostSql）。 */
 export async function readHostExtras(db: Db, host: string): Promise<HostExtras> {
   const fetchedAt = new Date().toISOString();
-  const HOST = sellerHostSql(sql`e.resource_key`);
+  // `sellerHostSql(e.resource_key) = host` と同じ行を pattern 索引で絞る（2026-12-22 P1）。
+  const HOST_EQ = sellerHostEqIndexed(sql`e.resource_key`, host);
   const listingsRaw = await db.execute(sql`
     SELECT e.id::text AS endpoint_id, e.resource_url, coalesce(e.method, 'GET') AS method, e.network, e.status, e.source,
            to_char(e.last_seen_at AT TIME ZONE 'utc', ${ISO}) AS last_seen_at
     FROM x402_endpoints e
-    WHERE ${HOST} = ${host}
+    WHERE ${HOST_EQ}
     ORDER BY e.status = 'active' DESC, e.last_seen_at DESC NULLS LAST, e.id
     LIMIT ${HOST_LISTINGS_MAX}`);
   const purchasesRaw = await db.execute(sql`
     SELECT to_char(pu.attempted_at AT TIME ZONE 'utc', ${ISO}) AS attempted_at, pu.network, pu.status, pu.tx_hash
     FROM x402_l1_purchases pu
-    WHERE pu.endpoint_id IN (SELECT e.id FROM x402_endpoints e WHERE ${HOST} = ${host})
+    WHERE pu.endpoint_id IN (SELECT e.id FROM x402_endpoints e WHERE ${HOST_EQ})
       AND ${sql.raw(publicPurchaseVisible("pu"))}
     ORDER BY pu.attempted_at DESC, pu.id DESC
     LIMIT ${L1_PURCHASES_SHOWN}`);

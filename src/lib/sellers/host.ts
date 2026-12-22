@@ -42,6 +42,18 @@ export function sellerHostResourceKeyWhere(resourceKey: SQL, host: string): SQL 
   )`;
 }
 
+/**
+ * `sellerHostSql(resourceKey) = host` と同じ行の集合を、pattern 索引（x402_endpoints_lower_resource_key_pattern_idx）で絞って返す。
+ * sellerHostResourceKeyWhere と違い host を小文字にしない（右辺は呼び手の値のまま）。前置の条件は census 一致の必要条件なので
+ * 結果の行は変わらない: sellerHostSql(rk) = host なら lower(rk) は host そのものか host/… か host:… で始まる。
+ * 2026-12-22 費用の第2段 P1（全表走査を索引の範囲読みに替える）。同値は tests/seller-host-index-parity.pg.test.ts が確かめる。
+ */
+export function sellerHostEqIndexed(resourceKey: SQL, host: string): SQL {
+  const escaped = escapeLike(host);
+  const rkLower = sql`lower(${resourceKey})`;
+  return sql`((${rkLower} = ${host} OR ${rkLower} LIKE ${`${escaped}/%`} OR ${rkLower} LIKE ${`${escaped}:%`}) AND ${sellerHostSql(resourceKey)} = ${host}::text)`;
+}
+
 /** 2026-11-29 以前の payTo 発見: census ホスト一致のみ（索引前置なし）。試験で新方式と比較する。 */
 export function sellerHostResourceKeyWhereCensusOnly(resourceKey: SQL, host: string): SQL {
   return sql`${sellerHostSql(resourceKey)} = ${host.toLowerCase()}::text`;
