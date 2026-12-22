@@ -99,7 +99,12 @@ test("the page prints every Celo string, before the chooser", () => {
 test("the monthly count and the verdict words come from their sources", () => {
   assert.ok(celo.CONNECT_CELO_MONTHLY.includes(BILLING_PLANS.free.monthlyLimit.toLocaleString("en-US")));
   assert.doesNotMatch(read("src/lib/connect/celo-guard.ts"), /\b3,?000\b/);
-  for (const word of ["ALLOW", "WARN", "BLOCK"] as const) assert.ok(celo.CONNECT_CELO_VERDICTS.includes(VERDICT_DOCS[word]));
+  for (const word of ["ALLOW", "BLOCK"] as const) assert.ok(celo.CONNECT_CELO_VERDICTS.includes(VERDICT_DOCS[word]));
+  // The hook on this page lets a WARN pay, so the page must not repeat the sentence about guards that refuse one.
+  assert.ok(VERDICT_DOCS.WARN.endsWith(" The SDK and the middleware refuse a WARN unless you opt out."), "WARN doc changed: recheck the Celo section");
+  assert.ok(celo.CONNECT_CELO_VERDICTS.includes(VERDICT_DOCS.WARN.replace(" The SDK and the middleware refuse a WARN unless you opt out.", "")));
+  assert.doesNotMatch(celo.CONNECT_CELO_VERDICTS, /refuse a WARN/);
+  assert.match(celo.CONNECT_CELO_VERDICTS, /The hook above lets a WARN pay\./);
 });
 
 test("public English: no we/our/us, dash, semicolon or ', not '", () => {
@@ -112,4 +117,26 @@ test("public English: no we/our/us, dash, semicolon or ', not '", () => {
     celo.CONNECT_CELO_KEY_NOTE,
   ];
   for (const p of prose) assert.doesNotMatch(p, /\b(we|our|us)\b|[–—;]|, not /i, p);
+});
+
+test("price_unverified on the chosen option stops before signing, as the page says", async () => {
+  const r = await sign(verdict("ALLOW", accept(false, ["price_unverified"])));
+  assert.equal(r.signed, 0);
+  assert.ok(r.stopped.includes("price_unverified"), r.stopped);
+  assert.match(celo.CONNECT_CELO_STOPS, /price_unverified/);
+});
+
+test("with two rows for the same payTo, only the first decides, as the page says", async () => {
+  const twoRows = [
+    { pay_to: PAY_TO, terms_match: true, reason_codes: [] },
+    { pay_to: PAY_TO, terms_match: false, reason_codes: ["price_above_declared"] },
+  ];
+  assert.equal((await sign(verdict("ALLOW", twoRows))).signed, 1);
+  assert.match(celo.CONNECT_CELO_STOPS, /checks the first of them only/);
+});
+
+test("the code names EVM_PRIVATE_KEY as a hex key and the steps say where it lives", () => {
+  assert.ok(celo.CONNECT_CELO_CODE.includes("process.env.EVM_PRIVATE_KEY as `0x${string}`"));
+  assert.match(celo.CONNECT_CELO_STEPS[1], /EVM_PRIVATE_KEY, a server environment variable/);
+  assert.match(celo.CONNECT_CELO_PASSES, /resource URL in the 402, which the seller writes/);
 });

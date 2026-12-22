@@ -11,7 +11,7 @@ export const CONNECT_CELO_HEADING = "Check a Celo seller before your agent pays"
 
 export const CONNECT_CELO_STEPS = [
   "Install the vet402 SDK next to the x402 client. No key is needed for this check.",
-  "Register the hook once. It runs after your client picks a payment option and before your wallet signs.",
+  "Put the key of the paying wallet in EVM_PRIVATE_KEY, a server environment variable. Register the hook once. It runs after your client picks a payment option and before your wallet signs.",
   "To read a seller's record in your own app, get a free key and call GET /api/v1/decision.",
 ] as const;
 
@@ -24,16 +24,16 @@ import { ExactEvmScheme } from "@x402/evm/exact/client";
 import { privateKeyToAccount } from "viem/accounts";
 import { vet402BeforePaymentHook } from "@vet402/sdk";
 
-const signer = privateKeyToAccount(process.env.EVM_PRIVATE_KEY);
+const signer = privateKeyToAccount(process.env.EVM_PRIVATE_KEY as \`0x\${string}\`);
 const client = new x402Client().register("eip155:42220", new ExactEvmScheme(signer));
 ${CONNECT_CELO_HOOK_LINE}
 export const payFetch = wrapFetchWithPayment(fetch, client);`;
 
 export const CONNECT_CELO_STOPS =
-  "The payment stops before signing when the verdict is BLOCK, or when vet402 reports that the payTo, amount, or asset in the 402 does not match its record. The error names the reason code.";
+  "The payment stops before signing when the verdict is BLOCK, or when vet402 reports that the payTo, amount, or asset of the chosen option does not match its record. That includes price_unverified, when vet402 cannot compare the amount. The error names the reason code. When the 402 lists more than one option with the same payTo, the hook checks the first of them only.";
 
 export const CONNECT_CELO_PASSES =
-  "The payment goes ahead when the verdict is ALLOW or WARN and the terms match. It also goes ahead when vet402 has no record of the URL, or answers with an error. Pass onUnknown: \"refuse\" or onLookupError: \"refuse\" to stop in those cases.";
+  "The payment goes ahead when the verdict is ALLOW or WARN and the terms match. It also goes ahead when vet402 has no record of the URL, or answers with an error. vet402 looks the seller up by the resource URL in the 402, which the seller writes. When that URL differs from the URL vet402 paid, vet402 has no record of it. Pass onUnknown: \"refuse\" or onLookupError: \"refuse\" to stop in those cases.";
 
 export const CONNECT_CELO_MONTHLY = `A free key includes ${BILLING_PLANS.free.monthlyLimit.toLocaleString("en-US")} keyed calls a month.`;
 
@@ -45,4 +45,10 @@ export const CONNECT_CELO_CURL = [
   `  "https://vet402.com/api/v1/decision?url=https%3A%2F%2Fgateway.usebuy.ai%2Fchainstack%2Fcelo&method=POST&network=eip155%3A42220"`,
 ].join("\n");
 
-export const CONNECT_CELO_VERDICTS = `recommendation is ALLOW, WARN or BLOCK. ALLOW: ${VERDICT_DOCS.ALLOW} WARN: ${VERDICT_DOCS.WARN} BLOCK: ${VERDICT_DOCS.BLOCK}`;
+// VERDICT_DOCS.WARN ends with a sentence about guards that refuse a WARN. The hook on this page lets a WARN pay, so that sentence is left out here.
+const WARN_GUARD_SENTENCE = " The SDK and the middleware refuse a WARN unless you opt out.";
+const CELO_WARN_DOC = VERDICT_DOCS.WARN.endsWith(WARN_GUARD_SENTENCE)
+  ? VERDICT_DOCS.WARN.slice(0, -WARN_GUARD_SENTENCE.length)
+  : VERDICT_DOCS.WARN;
+
+export const CONNECT_CELO_VERDICTS = `recommendation is ALLOW, WARN or BLOCK. ALLOW: ${VERDICT_DOCS.ALLOW} WARN: ${CELO_WARN_DOC} The hook above lets a WARN pay. BLOCK: ${VERDICT_DOCS.BLOCK}`;
