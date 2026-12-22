@@ -79,7 +79,7 @@ if (!TEST_DB) {
 
   type Seen = { url: string; paid: boolean; envelope: Record<string, unknown> | null };
   /** cartcheck と同じ: 有料の要求は、呼ばれた URL と封筒の resource.url が違えば決済せず 400。 */
-  const wall = () => {
+  const wall = (paidBody: string = JSON.stringify({ cases: [] })) => {
     const seen: Seen[] = [];
     const fetchImpl = async (url: string, init?: RequestInit) => {
       const headers = new Headers(init?.headers);
@@ -115,7 +115,7 @@ if (!TEST_DB) {
           headers: { "content-type": "application/json" },
         });
       }
-      return new Response(JSON.stringify({ cases: [] }), {
+      return new Response(paidBody, {
         status: 200,
         headers: {
           "content-type": "application/json",
@@ -275,5 +275,22 @@ if (!TEST_DB) {
     assert.equal(done2.has(old.id), true);
     assert.equal(done2.has(r2.id), true);
     assert.deepEqual(sr.pendingSellerRetestRequests([old, r2], done2, "2026-12-23"), []);
+  });
+
+  test("欄で送らなかった行は、影の仕分けで vet402_input（クエリを送らなかった落ち度）にしない", async () => {
+    const r2 = req("mock-cartcheck-r2", { sendDeclaredQuery: false });
+    const w = wall(JSON.stringify({ error: "missing unit" }));
+    await run([r2], w.fetchImpl);
+    const raw = rowsOf(
+      await db.execute(sql`
+        SELECT pu.raw_response_meta->>'answerShape' AS shape, pu.raw_response_meta->>'answerShapeSort' AS sort,
+               pu.raw_response_meta->>'requestQuery' AS request_query
+        FROM x402_l1_purchases pu WHERE pu.raw_response_meta->>'sellerRequestId' = ${r2.id} AND pu.auth_nonce IS NOT NULL`),
+    );
+    assert.equal(raw.length, 1);
+    assert.equal(raw[0]!.request_query, "refused");
+    assert.ok(raw[0]!.shape, JSON.stringify(raw[0]));
+    assert.ok(raw[0]!.sort, JSON.stringify(raw[0]));
+    assert.notEqual(raw[0]!.sort, "vet402_input", JSON.stringify(raw[0]));
   });
 }

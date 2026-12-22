@@ -5253,10 +5253,11 @@ async function purchaseOne(input: {
     declaredQueryEnabled(accept.network) && !isTempo
       ? declaredRequestUrl({ resourceUrl: candidate.resourceUrl, bodyText: firstBody, headers: first.headers })
       : null;
-  const paidRequestUrl: { url: string; source: RequestQuerySource; query: string | null } | null =
-    declaredPaidRequestUrl?.source === "declared" && candidate.sellerRequest?.sendDeclaredQuery === false
-      ? { url: candidate.resourceUrl, source: "refused", query: null }
-      : declaredPaidRequestUrl;
+  const declaredQueryOptedOut =
+    declaredPaidRequestUrl?.source === "declared" && candidate.sellerRequest?.sendDeclaredQuery === false;
+  const paidRequestUrl: { url: string; source: RequestQuerySource; query: string | null } | null = declaredQueryOptedOut
+    ? { url: candidate.resourceUrl, source: "refused", query: null }
+    : declaredPaidRequestUrl;
 
   // 必須の入力が送れない出品は、予約と署名の前に買わない（2026-12-16）。retest を含む全列に同じ判定。
   const challengeDoc = challengeDocumentFrom402({ bodyText: firstBody, headers: first.headers });
@@ -6137,7 +6138,22 @@ async function purchaseOne(input: {
     // 段S1c: 許可リスト外でも、宣言クエリの source だけを仕分けへ渡す。送る URL・支払い・行の requestQuery は変えない。
     // Tempo は x402 の文書を読まない。ここで empty と読むと「宣言にクエリが無い」と誤るので、source は付けない。
     let answerShapeSort: ReturnType<typeof sortAnswerShapeFromRun> | null = null;
-    if (answerShape) {
+    // 2026-12-22: 売り手が依頼の URL だけを頼んだ行（declaredQueryOptedOut）は、クエリを送らなかったことを vet402 の
+    // 落ち度（vet402_input）に数えない。仕分けには許可リスト外の行と同じく、クエリの記録と宣言を渡さない。
+    if (answerShape && declaredQueryOptedOut) {
+      answerShapeSort = sortAnswerShapeCaught(() =>
+        sortAnswerShapeFromRun({
+          answerShape,
+          bodyHead: paidBody.slice(0, 500),
+          requestQuery: null,
+          requestBody: requestBodyRecord(paidRequestBody).requestBody,
+          declaredSchema: candidate.declaredSchema,
+          declaredInput: null,
+          sentQuery: null,
+          sentBody: paidRequestBody?.body ?? null,
+        }),
+      );
+    } else if (answerShape) {
       try {
         const declaredQuerySource: RequestQuerySource | null = isTempo
           ? null
