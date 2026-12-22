@@ -460,6 +460,15 @@ export type SellerPlanPayPostBody = {
 export const SELLER_PLAN_HOST_NOT_PROVEN_MESSAGE =
   "vet402 has not confirmed that this host is yours yet. Publish the proof file and press Confirm proof first.";
 
+/** 証明の確認の段の断り。 */
+export function sellerPlanProofConfirmErrorMessage(code: string | undefined): string {
+  if (code === "host_not_proven") {
+    return "vet402 could not find the proof file on this host yet. Check that it is published at the address shown above, then press Confirm proof again.";
+  }
+  if (code === "rate_limited" || code === "temporarily_unavailable") return "vet402 is busy. Try again in a minute.";
+  return `vet402 could not confirm the proof just now (${code ?? "proof_failed"}).`;
+}
+
 /** 見積もりの段の断り。符号だけを画面に出さない。 */
 export function sellerPlanQuoteErrorMessage(code: string | undefined): string {
   if (code === "host_not_proven") return SELLER_PLAN_HOST_NOT_PROVEN_MESSAGE;
@@ -487,6 +496,10 @@ export function sellerPlanPayRefusalMessage(body: SellerPlanPayPostBody): string
   }
   if (code === "seller_plan_signature_refused") return `${head} The signature was refused in the wallet.`;
   if (code === "host_not_proven") return `${head} ${SELLER_PLAN_HOST_NOT_PROVEN_MESSAGE}`;
+  if (code === "payment_already_used" || code === "used_elsewhere") {
+    // この2語は、同じ署名が別の host か vet402 の外で使われたとき。そちらで引かれた可能性があるので「お金は動いていない」と言わない。
+    return `This signature was not used for this plan (${code}). Check the wallet history before you sign again.`;
+  }
   if (code === "rate_limited" || code === "temporarily_unavailable" || code === "facilitator_unavailable") {
     return `${head} The payment service is busy. Try again in a minute.`;
   }

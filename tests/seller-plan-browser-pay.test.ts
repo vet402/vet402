@@ -2354,3 +2354,12 @@ test("vt_planpay_1220: browser race after verifying-state SQL does not settle tw
 test("vt_planpay_1220: browser race before verifying-state SQL does not settle twice", async () => {
   await runVtPlanpay1220MemoryRace(false);
 });
+
+test("buyer check 1222: a signature used elsewhere does not claim that no payment was taken", async () => {
+  const { sellerPlanPayRefusalMessage } = await import("@/lib/billing/seller-plan-browser");
+  for (const error of ["payment_already_used", "used_elsewhere"]) {
+    const message = sellerPlanPayRefusalMessage({ charged: false, error });
+    assert.doesNotMatch(message, /No payment was taken/, error);
+    assert.match(message, /Check the wallet history/, error);
+  }
+});

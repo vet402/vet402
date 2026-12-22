@@ -34,6 +34,7 @@ import {
   type SellerPlanGrantStatusBody,
   SELLER_PLAN_HOST_NOT_PROVEN_MESSAGE,
   sellerPlanQuoteErrorMessage,
+  sellerPlanProofConfirmErrorMessage,
 } from "@/lib/billing/seller-plan-browser";
 import { BASE_CHAIN_ID } from "@/lib/chain/config";
 import { browserEthProvider, ethRequestAccounts, ethSwitchChain } from "@/lib/wallet/eip1193";
@@ -249,7 +250,7 @@ export default function SellerPlanBrowserPay({ host }: Props) {
       const json = (await res.json().catch(() => ({}))) as { ok?: boolean; error?: string };
       if (hostRef.current !== startedHost) return;
       if (!res.ok) {
-        setMessage(sellerPlanQuoteErrorMessage(json.error ?? "host_not_proven"));
+        setMessage(sellerPlanProofConfirmErrorMessage(json.error));
         return;
       }
       setPhase((p) => sellerPlanBrowserPhaseAfterHostAsync(startedHost, hostRef.current, p, "confirm_proof"));
