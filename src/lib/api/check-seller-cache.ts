@@ -329,7 +329,8 @@ async function deliverPrefetchOrWait(
   return takeFreshPrefetched(deps, storeK, callerUrl, timing);
 }
 
-export function makeGetCheckSellerCached(cache: CacheFn): GetCheckSellerCached {
+/** keyRoot: 本文の形が違う読み（記録ページのカード）は別の名前を渡し、API の本文と同じ鍵に載せない。 */
+export function makeGetCheckSellerCached(cache: CacheFn, keyRoot = "check-seller:v5"): GetCheckSellerCached {
   return async (deps, input, timing) => {
     const parts = checkSellerCacheKeyParts(input.url, input.method, input.network);
     // 正規化で伸びて照会の上限を超える URL は、正規化した形では引けないのでキャッシュを通さない。
@@ -341,7 +342,8 @@ export function makeGetCheckSellerCached(cache: CacheFn): GetCheckSellerCached {
     const [urlKey, methodKey, networkKey] = parts;
     // 出品の id で引く読み（記録ページのカード・?endpoint=）も同じ 60 秒の鍵に載せる。id は鍵の要素に入れ、URL だけの読みと混ぜない。
     const pinKey = pinKeyOf(input.observatoryId);
-    const storeK = storeKey(urlKey, methodKey, networkKey, pinKey);
+    const baseK = storeKey(urlKey, methodKey, networkKey, pinKey);
+    const storeK = keyRoot === "check-seller:v5" ? baseK : `${keyRoot}\0${baseK}`;
     const keyInput = keyedInput(urlKey, methodKey, networkKey, pinKey);
     const read = cache(
       async (): Promise<CheckSellerCachedPayload> => {
@@ -352,7 +354,7 @@ export function makeGetCheckSellerCached(cache: CacheFn): GetCheckSellerCached {
         return payloadFromFresh(fresh, startedAt);
       },
       // v4（2026-12-10）: 本文に same_resource_listings が入り、出品の id の要素が増えた。v3 (F19): alternatives。
-      ["check-seller:v5", urlKey, methodKey, networkKey, pinKey],
+      [keyRoot, urlKey, methodKey, networkKey, pinKey],
       { revalidate: CHECK_SELLER_CACHE_SECONDS, tags: ["check-seller"] },
     );
 
@@ -383,9 +385,14 @@ export function makeGetCheckSellerCached(cache: CacheFn): GetCheckSellerCached {
 
 let getCheckSellerCached = makeGetCheckSellerCached(unstable_cache);
 
+const CARD_KEY_ROOT = "check-seller-card:v1";
+/** 記録ページのカード用（代替の候補と他の出品を読まない本文）。60 秒・停止中は再利用しない・同時の読みは 1 本、は API と同じ。 */
+let getRecordCardCheckCached = makeGetCheckSellerCached(unstable_cache, CARD_KEY_ROOT);
+
 /** テストの差し替え口。null で本番の unstable_cache に戻す。 */
 export function __setCheckSellerCacheForTests(cache: CacheFn | null): void {
   getCheckSellerCached = makeGetCheckSellerCached(cache ?? unstable_cache);
+  getRecordCardCheckCached = makeGetCheckSellerCached(cache ?? unstable_cache, CARD_KEY_ROOT);
 }
 
-export { getCheckSellerCached };
+export { getCheckSellerCached, getRecordCardCheckCached };

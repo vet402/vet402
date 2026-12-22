@@ -375,6 +375,7 @@ export async function syncCatalog(
   }
 
   const currentKeys = new Set(result.items.map((i) => i.resourceKey));
+  for (const key of result.retainKeys ?? []) currentKeys.add(key);
 
   // ---- known state BEFORE any write (the diff needs yesterday's view) ----
   const knownRows = await db

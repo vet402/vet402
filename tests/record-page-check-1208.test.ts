@@ -3,7 +3,8 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { readRecordPageCheck } from "@/lib/verdict/record-page-check";
+import type { CheckSellerDeps } from "@/lib/mcp/tools";
+import { readRecordPageCheck, recordCardDeps } from "@/lib/verdict/record-page-check";
 import type { CheckJson } from "@/lib/verdict/fetch-check";
 
 const PAGE = readFileSync("src/app/observatory/e/[id]/page.tsx", "utf8");
@@ -57,4 +58,62 @@ test("the free probe line says it is the free probe, and keeps the canary's word
   assert.match(PAGE, /Free probe \(no payment\), published state:/);
   assert.doesNotMatch(PAGE, /<span>Endpoint record \(L0 · L1\)<\/span>/);
   assert.match("Free probe (no payment), published state: pass", /Published state:\s*([a-z]+)/i);
+});
+
+// 2026-12-21: the record page read the alternatives and the other listings of the same URL on every view, although
+// the card draws neither. Each of them runs one full decision per candidate.
+test("the record card deps drop the two reads the card does not draw and keep the verdict reads", async () => {
+  const boom = async (): Promise<never> => {
+    throw new Error("must not be read");
+  };
+  const base = {
+    decide: async () => null,
+    l1Purchases: async () => [],
+    resolve: async () => ({ query: { kind: "url", value: "" }, resource: null, disclaimer: "" }),
+    verdictAlternativesIndex: boom,
+    sameResourceListings: boom,
+  } as unknown as CheckSellerDeps;
+  const deps = recordCardDeps(base);
+  assert.equal(deps.verdictAlternativesIndex, undefined);
+  assert.deepEqual(await deps.sameResourceListings!("00", "id"), []);
+  assert.equal(deps.decide, base.decide);
+  assert.equal(deps.l1Purchases, base.l1Purchases);
+});
+
+test("the card data has no field for alternatives or same-resource listings", () => {
+  const card = readFileSync("src/lib/verdict/card-data.ts", "utf8") + readFileSync("src/components/site/verdict/VerdictCardView.tsx", "utf8");
+  assert.doesNotMatch(card, /check\.alternatives|same_resource_listings/);
+});
+
+test("no page render fetches this site's own state document", () => {
+  const settled = readFileSync("src/lib/observatory/public-settled-count.ts", "utf8");
+  assert.doesNotMatch(settled, /fetch\(/);
+  const og = readFileSync("src/app/opengraph-image.tsx", "utf8");
+  const meta = og.slice(og.indexOf("export async function generateImageMetadata"));
+  assert.ok(meta.length > 0);
+  assert.doesNotMatch(meta, /await|homeDescription/, "it runs on every page that inherits the root share image");
+});
+
+// 2026-12-22: the card's document has no alternatives, so it must never be stored under the API's key.
+test("the record card uses its own 60 second cache key, and the API keeps its own", async () => {
+  const mod = await import("@/lib/api/check-seller-cache");
+  const keys: string[][] = [];
+  const revalidate: unknown[] = [];
+  const stored = { out: { not_in_catalog: false, recommendation: null }, cacheReadAt: new Date().toISOString() };
+  mod.__setCheckSellerCacheForTests(((_fn: unknown, k: string[], o: { revalidate?: number }) => {
+    keys.push(k);
+    revalidate.push(o.revalidate);
+    return async () => stored;
+  }) as never);
+  try {
+    const input = { url: "https://api.example.com/v1/x", method: "GET", observatoryId: "00000000-0000-4000-8000-000000000001" };
+    await mod.getCheckSellerCached({} as CheckSellerDeps, input);
+    await mod.getRecordCardCheckCached({} as CheckSellerDeps, input);
+    await readRecordPageCheck(input.url, { observatoryId: input.observatoryId, method: "GET" });
+  } finally {
+    mod.__setCheckSellerCacheForTests(null);
+  }
+  assert.deepEqual(keys.map((k) => k[0]), ["check-seller:v5", "check-seller-card:v1", "check-seller-card:v1"]);
+  assert.deepEqual(keys[0].slice(1), keys[1].slice(1));
+  assert.deepEqual(revalidate, [60, 60, 60]);
 });

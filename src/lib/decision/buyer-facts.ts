@@ -190,9 +190,11 @@ export async function loadBuyerFacts(payerId: string): Promise<BuyerFacts> {
       const id = await resolveAgentIdByWallet(addr as `0x${string}`);
       if (id !== null) {
         agentId = agentId8004(8453, id);
+        // 2026-12-22 費用: 列を lower() で包むと索引が効かず、owner_agents（約 119 万行）と settlements を毎回全部読んでいた。
+        // owner は owner-index-writer が小文字で書き、settlements の EVM の tx_hash も小文字で入る。
         const owner = rowsOf<{ owner: string; n: number }>(
           await db.execute(sql`
-            SELECT o.owner, (SELECT count(*)::int FROM owner_agents p WHERE lower(p.owner) = lower(o.owner)) AS n
+            SELECT o.owner, (SELECT count(*)::int FROM owner_agents p WHERE p.owner = o.owner) AS n
             FROM owner_agents o WHERE o.agent_id = ${id.toString()}::bigint LIMIT 1
           `),
         )[0];
@@ -200,7 +202,7 @@ export async function loadBuyerFacts(payerId: string): Promise<BuyerFacts> {
         const fb = rowsOf<{ total: number; proved: number }>(
           await db.execute(sql`
             SELECT count(*)::int AS total,
-                   count(*) FILTER (WHERE EXISTS (SELECT 1 FROM settlements s WHERE lower(s.tx_hash) = lower(fe.tx_hash)))::int AS proved
+                   count(*) FILTER (WHERE EXISTS (SELECT 1 FROM settlements s WHERE s.tx_hash = lower(fe.tx_hash)))::int AS proved
             FROM feedback_events fe WHERE lower(fe.client_address) = ${addr}
           `),
         )[0];

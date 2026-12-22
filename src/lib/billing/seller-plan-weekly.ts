@@ -5,6 +5,7 @@
 import { sql, type SQL } from "drizzle-orm";
 
 import { getDb } from "@/lib/db/client";
+import { vet402OwnPayerAddressesBase } from "@/lib/kpi/own-payers";
 import { isMissingSchemaError } from "@/lib/db/pg-errors";
 import { rowsOf } from "@/lib/settlements/upsert";
 
@@ -24,6 +25,20 @@ export type SellerPlanActiveGrantClass = {
   /** seller_plan の台帳行が 1 件でも紐づく（無い試験付与などは false）。 */
   hasSellerPlanLedger: boolean;
 };
+
+/**
+ * 支払いの時に is_own_wallet を付け損ねた自社の払い手（VET402_KPI_EXTRA_OWN_PAYERS など）を、読む時にも自社に数える。
+ * 2026-12-22: オーナーの財布で払った最初の売り手枠が、外部の1件として週の表に出た（特命の検収）。
+ */
+function ownPayerSql(payerCol: SQL): SQL {
+  const own = [...vet402OwnPayerAddressesBase()];
+  if (own.length === 0) return sql`false`;
+  return sql`lower(${payerCol}) IN (${sql.join(own.map((a) => sql`${a.toLowerCase()}`), sql`, `)})`;
+}
+
+function isOwnPayer(payer: string | null): boolean {
+  return payer !== null && vet402OwnPayerAddressesBase().has(payer.toLowerCase());
+}
 
 function isTrue(v: unknown): boolean {
   return v === true || v === "t" || v === "true";
@@ -47,7 +62,7 @@ export async function loadActiveSellerPlanGrantClasses(
     const rows = rowsOf<{ host: string; own: boolean; has_seller_plan_ledger: boolean }>(
       await db.execute(sql`
         SELECT lower(g.host) AS host,
-               bool_or(COALESCE(p.is_own_wallet, false)) AS own,
+               bool_or(COALESCE(p.is_own_wallet, false) OR ${ownPayerSql(sql`g.payer`)}) AS own,
                bool_or(p.tx IS NOT NULL) AS has_seller_plan_ledger
         FROM seller_plan_grants g
         LEFT JOIN x402_overage_payments p
@@ -88,7 +103,7 @@ export async function loadSellerPlanWeek(db: AppDb, weekStart: string, weekEnd: 
     );
     const active = rowsOf<{ own: boolean }>(
       await db.execute(sql`
-        SELECT bool_or(COALESCE(p.is_own_wallet, false)) AS own
+        SELECT bool_or(COALESCE(p.is_own_wallet, false) OR ${ownPayerSql(sql`g.payer`)}) AS own
         FROM seller_plan_grants g
         LEFT JOIN x402_overage_payments p
           ON p.payer = g.payer AND p.route = ${SELLER_PLAN_ROUTE}
@@ -99,7 +114,7 @@ export async function loadSellerPlanWeek(db: AppDb, weekStart: string, weekEnd: 
     );
     return {
       payments: payments.map((row) => ({
-        isOwnWallet: isTrue(row.is_own_wallet),
+        isOwnWallet: isTrue(row.is_own_wallet) || isOwnPayer(row.payer),
         ownKey: false,
         amountAtomic: String(row.amount_atomic),
         payer: row.payer,

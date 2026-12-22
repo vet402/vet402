@@ -76,8 +76,9 @@ export const MCP_INSTALL_TABS: readonly InstallTab[] = [
     id: "skill",
     label: "Skill",
     intro:
-      "Install the skill into any agent the skills CLI supports. Without the MCP server, the skill calls GET /api/v1/check, which needs no key.",
-    code: `npx skills add ${PLUGIN_REPO}`,
+      "Save SKILL.md as check-x402-before-paying/SKILL.md inside the skills folder of your agent. Without the MCP server, the skill calls GET /api/v1/check, which needs no key.",
+    // 2026-12-22: skills.sh（npx skills）の案内は外した。上位が偽スキルで埋まった（JFrog 2026-12-21）。
+    code: `mkdir -p .claude/skills/${SKILL_NAME} && curl -sL https://vet402.com${SKILL_WELL_KNOWN_PATH} -o .claude/skills/${SKILL_NAME}/SKILL.md`,
     codeLabel: "Agent skill",
     link: { href: SKILL_WELL_KNOWN_PATH, label: "Read SKILL.md" },
   },
