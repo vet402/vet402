@@ -56,6 +56,8 @@ export type FindAlternativesReadContext = {
   includeCapabilityTags?: boolean;
   /** When true, SQL reads a larger listing pool before JS discovery filters (P1-4). */
   discoveryFilterActive?: boolean;
+  /** When true (pay_network and pay_asset sent), SQL reads PAY_WITH_POOL_SIZE rows per use word. */
+  payWithActive?: boolean;
 };
 
 export class CapabilityTagsTableMissingError extends Error {

@@ -256,7 +256,7 @@ export const INPUT_TEXT = {
   pay_network:
     "Optional. The chain of an asset you already hold, as a CAIP-2 id or a published slug such as base or solana. Pass it together with pay_asset. Sellers whose 402 does not accept that chain with that asset are left out.",
   pay_asset:
-    "Optional. The asset you hold on pay_network: its address (for example a 0x-prefixed token address) or the symbol USDC or EURC where vet402 knows the address on that chain. Pass it together with pay_network.",
+    "Optional. The asset you hold on pay_network: its address (for example a 0x-prefixed token address) or one of the symbols USDC, EURC and RLUSD where vet402 knows the id on that chain. Pass it together with pay_network.",
   payment_response:
     "Seller PAYMENT-RESPONSE header as base64 JSON whose decoded form has transaction and network strings.",
   payment_network:
@@ -320,7 +320,7 @@ export const ERROR_TEXT = {
   invalid_network: "network must be a CAIP-2 id or a published slug such as base or solana.",
   invalid_query: "query must be 1 to 80 characters with at least one non-space character, such as weather.",
   invalid_pay_with:
-    "Pass pay_network and pay_asset together. pay_network is a CAIP-2 id or a slug such as base. pay_asset is a token address on that chain, or USDC or EURC where vet402 knows the address.",
+    "Pass pay_network and pay_asset together. pay_network is a CAIP-2 id or a slug such as base. pay_asset is an asset id on that chain, or USDC, EURC or RLUSD where vet402 knows the id.",
   invalid_capability_tag:
     "Each capability_tags entry must be one of the 16 controlled tags on https://vet402.com/docs/mcp#capability-tags (at most 5 tags).",
   protect_ranking_blend_disabled:

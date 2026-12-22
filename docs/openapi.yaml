@@ -3473,17 +3473,21 @@ paths:
           schema: { type: string, maxLength: 128 }
           description: |
             The chain of an asset the caller already holds, as a CAIP-2 id or a published slug such as
-            base or solana. Send it together with pay_asset. Listings whose 402 does not accept that chain
-            with that asset are left out, and each one kept carries a pay_with object. One of the two alone, or an unknown chain,
-            is 400 invalid_pay_with with reason.
+            base or solana. Send it together with pay_asset. For each use word the handler reads up to 500
+            candidates that meet the delivered bar, then leaves out listings whose 402 does not accept that
+            asset on that chain. Each listing kept carries a pay_with object. One of the two alone, or an
+            unknown chain, is 400 invalid_pay_with with reason. When either is sent, allowed in a 400
+            invalid_query also lists pay_network and pay_asset.
         - in: query
           name: pay_asset
           required: false
           schema: { type: string, maxLength: 128 }
           description: |
-            The asset on pay_network: a token address (EVM addresses match without case) or the symbol
-            USDC or EURC where vet402 knows the address on that chain. An unknown symbol is 400
-            invalid_pay_with with reason unknown_asset_symbol.
+            The asset on pay_network: an asset id (EVM addresses match without case) or one of the
+            symbols USDC, EURC and RLUSD where vet402 knows the id on that chain. Where vet402 has seen
+            the same asset under two ids on a chain (Stellar USDC as a contract id and as USDC with its
+            issuer, XRPL RLUSD as a hex currency code and as RLUSD), either id matches both. An unknown
+            symbol is 400 invalid_pay_with with reason unknown_asset_symbol.
       responses:
         "200":
           description: Ranked alternatives with rule text and license headers.
@@ -3605,7 +3609,7 @@ paths:
                   license: { type: string }
                   pay_with:
                     type: object
-                    description: Present when pay_network and pay_asset are sent. payable counts listings that fit the job, meet the delivered bar and accept that asset. not_payable counts the ones that accept neither.
+                    description: Present when pay_network and pay_asset are sent. payable counts listings that fit the job, meet the delivered bar and accept that asset. not_payable counts the ones that fit the job and meet the delivered bar but do not accept that asset on that chain.
                     required: [network, asset, symbol, payable, not_payable, rule]
                     properties:
                       network: { type: string }
@@ -3627,6 +3631,10 @@ paths:
                         type: array
                         items: { type: string }
                       message: { type: string }
+                      reason:
+                        type: string
+                        description: Present with invalid_pay_with.
+                        enum: [missing_pay_network, missing_pay_asset, unknown_pay_network, invalid_pay_asset, unknown_asset_symbol]
                       documentation: { type: string, format: uri }
         "429": { description: Rate limited }
         "503": { description: Store unavailable }
@@ -3638,7 +3646,9 @@ paths:
       summary: Which x402 API will actually deliver for this task
       description: |
         Which x402 API will actually deliver for this task? Ask in plain words and get up to 3 APIs vet402 paid for with its own money in the last 30 days, each 80%+ delivered, ranked by delivery, with price, network and how to call it. No match, no charge. 0.002 USDC on Base. No account, no API key.
-        The same document as `GET /api/v1/find` for one `q` or one `url`.
+        The same document as `GET /api/v1/find` for one `q` or one `url`. Optional `pay_network`
+        and `pay_asset` work as on `GET /api/v1/find`, and the payment is bound to the whole query string
+        including them.
         Without a payment header the answer is 402. x402 v2. `PAYMENT-REQUIRED`
         is base64 JSON and is also the body. Scheme `exact`, network `eip155:8453`,
         asset USDC `0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913`, amount `2000`,

@@ -9,8 +9,9 @@ import { PgDialect } from "drizzle-orm/pg-core";
 import type { FindListing } from "@/lib/find/reads";
 import { handleFind, type FindDeps } from "@/lib/find/find-handler";
 import {
-  filterPayable,
   parsePayWith,
+  PAY_WITH_REASONS,
+  rankPayable,
   PAY_WITH_RULE,
   payWithPublicFields,
   payWithSql,
@@ -20,6 +21,8 @@ import {
   type PayWithRecord,
 } from "@/lib/find/pay-with";
 import { findSellers } from "@/lib/mcp/tools";
+import { FIND_POOL_SIZE } from "@/lib/find/rank";
+import { PAY_WITH_POOL_SIZE } from "@/lib/find/pool";
 import { findSellersOutput } from "@/lib/mcp/schemas";
 import { assertFindSellersOk } from "./helpers/find-origin-main-legacy";
 
@@ -123,13 +126,87 @@ test("parsePayWith: both absent is no filter, one alone or unknown values are in
   assert.equal(reason("eip155:8453", "DOGE"), "invalid_pay_asset");
 });
 
+test("parsePayWith: spellings of one asset match together (Stellar USDC, XRPL RLUSD, Algorand chain ids)", () => {
+  const SAC = "CCW67TSZV3SSS2HXMBQ5JFGCKJNXKZM7UQUWUZPUTHXSTZLEO7SJMI75";
+  const CLASSIC = "USDC:GA5ZSEJYB37JRC5AVCIA5MOP4RHTM335X2KGX3IHOJAPP5RE34K4KZVN";
+  for (const input of ["USDC", SAC, CLASSIC]) {
+    const r = parsePayWith("stellar:pubnet", input);
+    assert.ok(r.ok && r.value, input);
+    assert.deepEqual([...r.value.assets].sort(), [CLASSIC, SAC].sort(), input);
+  }
+  const RLUSD_HEX = "524C555344000000000000000000000000000000";
+  for (const input of ["RLUSD", RLUSD_HEX]) {
+    const r = parsePayWith("xrpl:0", input);
+    assert.ok(r.ok && r.value, input);
+    assert.deepEqual([...r.value.assets].sort(), ["RLUSD", RLUSD_HEX].sort(), input);
+  }
+  const SHORT = "algorand:wGHE2Pwdvd7S12BL5FaOP20EGYesN73k";
+  const FULL = "algorand:wGHE2Pwdvd7S12BL5FaOP20EGYesN73ktiC1qzkkit8=";
+  for (const net of [SHORT, FULL]) {
+    const r = parsePayWith(net, "USDC");
+    assert.ok(r.ok && r.value, net);
+    assert.equal(r.value.network, SHORT);
+    assert.deepEqual([...r.value.networkIds].sort(), [FULL, SHORT].sort());
+    assert.deepEqual(r.value.assets, ["31566704"]);
+  }
+});
+
+test("PAY_WITH_REASONS matches the reasons listed in openapi", () => {
+  const yaml = readFileSync("docs/openapi.yaml", "utf8");
+  const m = yaml.match(/enum: \[(missing_pay_network[^\]]*)\]/);
+  assert.ok(m, "openapi lists invalid_pay_with reasons");
+  assert.deepEqual(m[1]!.split(",").map((x) => x.trim()), [...PAY_WITH_REASONS]);
+});
+
 // ------------------------------------------------------------
 // SQL: accepts[] の鎖と資産の照合・購入の数え方
 // ------------------------------------------------------------
 
-function render(pw: PayWith): { sql: string; params: unknown[] } {
-  return new PgDialect().sqlToQuery(payWithSql(["b"], pw, 30));
+const UUID_B = "0b5c1c2e-1111-4222-8333-444455556666";
+
+function render(pw: PayWith, ids: string[] = [UUID_B]): { sql: string; params: unknown[] } {
+  return new PgDialect().sqlToQuery(payWithSql(ids, pw, 30));
 }
+
+/** CTE 名ごとの本文（"name AS (" から次の CTE か最後の SELECT まで）。 */
+function cteBodies(sqlText: string): Record<string, string> {
+  const out: Record<string, string> = {};
+  const names = ["acc", "paid", "last_delivered"];
+  for (let i = 0; i < names.length; i++) {
+    const start = sqlText.indexOf(`${names[i]} AS (`);
+    assert.ok(start >= 0, names[i]);
+    const next = i + 1 < names.length ? sqlText.indexOf(`${names[i + 1]} AS (`, start) : sqlText.indexOf("SELECT acc.id", start);
+    out[names[i]!] = sqlText.slice(start, next);
+  }
+  return out;
+}
+
+test("payWithSql: ids are compared as uuid[] so the primary key index is used (H1)", () => {
+  const r = parsePayWith("eip155:42220", "USDC");
+  assert.ok(r.ok && r.value);
+  const q = render(r.value);
+  const acc = cteBodies(q.sql).acc!;
+  assert.match(acc, /WHERE e\.id = ANY\(ARRAY\[\$\d+::uuid\]::uuid\[\]\)/);
+  assert.doesNotMatch(q.sql, /e\.id::text/);
+  assert.ok(q.params.includes(UUID_B));
+  // uuid の形でない id は渡さない（DB の id はすべて uuid。キャストで 503 にしない）。
+  const bad = render(r.value, ["not-a-uuid"]);
+  assert.match(cteBodies(bad.sql).acc!, /ANY\(ARRAY\[\]::uuid\[\]\)/);
+  assert.ok(!bad.params.includes("not-a-uuid"));
+});
+
+test("payWithSql: each purchase CTE filters by blind visibility, chain and asset (M3)", () => {
+  const r = parsePayWith("eip155:42220", "USDC");
+  assert.ok(r.ok && r.value);
+  const ctes = cteBodies(render(r.value).sql);
+  for (const name of ["paid", "last_delivered"]) {
+    const body = ctes[name]!;
+    assert.match(body, /pu\.blind_until IS NULL OR pu\.blind_until <= now\(\)/, name);
+    assert.match(body, /pu\.network = ANY\(/, name);
+    assert.match(body, /lower\(pu\.asset\) = ANY\(/, name);
+    assert.match(body, /pu\.status IN \(/, name);
+  }
+});
 
 test("payWithSql: EVM compares asset without case, on raw_accepts and on the purchase ledger", () => {
   const r = parsePayWith("eip155:42220", "USDC");
@@ -137,11 +214,10 @@ test("payWithSql: EVM compares asset without case, on raw_accepts and on the pur
   const q = render(r.value);
   assert.match(q.sql, /jsonb_array_elements\(/);
   assert.match(q.sql, /raw_accepts/);
-  assert.match(q.sql, /lower\(a\.value->>'asset'\) = \$\d+::text/);
-  assert.match(q.sql, /lower\(pu\.asset\) = \$\d+::text/);
+  assert.match(q.sql, /lower\(a\.value->>'asset'\) = ANY\(/);
   // 購入は 2 か所（数える所と最新の配達）とも、その鎖とその資産で絞る。
   assert.equal(q.sql.match(/pu\.network = ANY\(/g)?.length, 2);
-  assert.equal(q.sql.match(/lower\(pu\.asset\) = /g)?.length, 2);
+  assert.equal(q.sql.match(/lower\(pu\.asset\) = ANY\(/g)?.length, 2);
   assert.match(q.sql, /blind_until IS NULL OR pu\.blind_until <= now\(\)/);
   assert.ok(q.params.includes(CELO_USDC.toLowerCase()));
   // 書き込みの語が無い（読むだけ）。
@@ -152,8 +228,9 @@ test("payWithSql: Solana compares the mint exactly", () => {
   const r = parsePayWith(SOLANA, SOLANA_USDC);
   assert.ok(r.ok && r.value);
   const q = render(r.value);
-  assert.match(q.sql, /a\.value->>'asset' = \$\d+::text/);
+  assert.match(q.sql, /a\.value->>'asset' = ANY\(/);
   assert.doesNotMatch(q.sql, /lower\(a\.value->>'asset'\)/);
+  assert.doesNotMatch(q.sql, /lower\(pu\.asset\)/);
   assert.ok(q.params.includes(SOLANA_USDC));
 });
 
@@ -187,11 +264,47 @@ test("payWithPublicFields: tx link only for a well-formed tx on a chain with an 
   assert.equal(none.last_delivered_on_asset_tx_url, null);
 });
 
-test("filterPayable keeps rank order and counts the rest", () => {
+test("rankPayable keeps rank order and counts the rest", async () => {
   const recs = new Map<string, PayWithRecord>([["a", B_RECORD], ["c", B_RECORD]]);
-  const { payable, notPayable } = filterPayable(POOL, recs);
-  assert.deepEqual(payable.map((s) => s.observatoryId), ["c", "a"]);
-  assert.equal(notPayable, 2);
+  const pw = parsePayWith("celo", "USDC");
+  assert.ok(pw.ok && pw.value);
+  const out = await rankPayable(POOL, {
+    excludeUrl: null,
+    job: { actions: [], objects: ["weather"] },
+    protectRanking: null,
+    cap: 3,
+    payWith: pw.value,
+    reader: async () => recs,
+  });
+  assert.deepEqual(out.alternatives.map((s) => s.observatoryId), ["c", "a"]);
+  assert.equal(out.payable, 2);
+  assert.equal(out.notPayable, 2);
+});
+
+test("rankPayable: a duplicate resource_key keeps the row that accepts the asset (L5)", async () => {
+  // 同じ resource_key の 2 行。順位が上の x1 は accepts に Celo USDC が無く、x2 にはある。
+  const dupPool: FindListing[] = [
+    row({ observatoryId: "x1", url: "https://x.example/weather", resourceKey: "x.example/weather", delivered30d: 40, paidAttempts30d: 40 }),
+    row({ observatoryId: "x2", url: "https://x.example/weather", resourceKey: "x.example/weather", delivered30d: 9, paidAttempts30d: 10 }),
+  ];
+  const pw = parsePayWith("celo", "USDC");
+  assert.ok(pw.ok && pw.value);
+  let readIds: readonly string[] = [];
+  const out = await rankPayable(dupPool, {
+    excludeUrl: null,
+    job: { actions: [], objects: ["weather"] },
+    protectRanking: null,
+    cap: 3,
+    payWith: pw.value,
+    reader: async (ids) => {
+      readIds = ids;
+      return new Map([["x2", B_RECORD]]);
+    },
+  });
+  assert.deepEqual([...readIds].sort(), ["x1", "x2"]);
+  assert.deepEqual(out.alternatives.map((s) => s.observatoryId), ["x2"]);
+  assert.equal(out.payable, 1);
+  assert.equal(out.notPayable, 0);
 });
 
 // ------------------------------------------------------------
@@ -256,6 +369,17 @@ test("GET /api/v1/find: one of pay_network and pay_asset alone is 400 invalid_pa
   assert.equal(body.reason, "missing_pay_asset");
 });
 
+test("GET /api/v1/find: without pay params a 400 lists the same allowed as before (M2)", async () => {
+  const res = await handleFind(
+    new Request("https://vet402.com/api/v1/find?q=weather&nope=1"),
+    findDeps({ ids: [], pw: null }),
+  );
+  assert.equal(res.status, 400);
+  const body = await res.json();
+  assert.equal(body.error, "invalid_query");
+  assert.deepEqual(body.allowed, ["url", "q"]);
+});
+
 test("GET /api/v1/find: pay params pass the unknown-query guard", async () => {
   const res = await handleFind(
     new Request("https://vet402.com/api/v1/find?q=weather&pay_network=base&pay_asset=USDC&nope=1"),
@@ -265,6 +389,25 @@ test("GET /api/v1/find: pay params pass the unknown-query guard", async () => {
   const body = await res.json();
   assert.equal(body.error, "invalid_query");
   assert.ok(body.allowed.includes("pay_network") && body.allowed.includes("pay_asset"));
+});
+
+test("GET /api/v1/find: pay params read PAY_WITH_POOL_SIZE per use word, plain find stays at FIND_POOL_SIZE (M1)", async () => {
+  const limits: number[] = [];
+  const deps = (): FindDeps => ({
+    findAlternatives: async (_like, limit) => {
+      limits.push(limit);
+      return { fetchedAt: "2026-12-22T00:00:00.000Z", listings: POOL };
+    },
+    db: null,
+    payWithRecords: stubReader({ ids: [], pw: null }),
+  });
+  await handleFind(new Request("https://vet402.com/api/v1/find?q=weather&pay_network=celo&pay_asset=USDC"), deps());
+  assert.deepEqual(limits, [PAY_WITH_POOL_SIZE]);
+  limits.length = 0;
+  await handleFind(new Request("https://vet402.com/api/v1/find?q=weather"), deps());
+  assert.deepEqual(limits, [FIND_POOL_SIZE]);
+  assert.ok(PAY_WITH_POOL_SIZE >= 239, "covers the largest production pool on 2026-12-22 (search, 239)");
+  assert.match(PAY_WITH_RULE, new RegExp(`up to ${PAY_WITH_POOL_SIZE} listings`));
 });
 
 // ------------------------------------------------------------
@@ -304,6 +447,23 @@ test("find_x402_sellers with pay_network and pay_asset: payable sellers only, un
 test("find_x402_sellers: pay_asset without pay_network is invalid_pay_with", async () => {
   const out = await findSellers(MCP_DEPS as never, { query: "weather", pay_asset: "USDC" });
   assert.equal(out, "invalid_pay_with");
+});
+
+test("find_x402_sellers reads FIND_POOL_SIZE without pay args and PAY_WITH_POOL_SIZE with them (L1)", async () => {
+  const limits: number[] = [];
+  const deps = {
+    ...MCP_DEPS,
+    payWithRecords: stubReader({ ids: [], pw: null }),
+    findAlternatives: async (_like: string, limit: number) => {
+      limits.push(limit);
+      return { fetchedAt: "2026-12-22T00:00:00.000Z", listings: POOL };
+    },
+  };
+  await findSellers(deps as never, { query: "weather" });
+  assert.deepEqual(limits, [FIND_POOL_SIZE]);
+  limits.length = 0;
+  await findSellers(deps as never, { query: "weather", pay_network: "celo", pay_asset: "USDC" });
+  assert.deepEqual(limits, [PAY_WITH_POOL_SIZE]);
 });
 
 test("find_x402_sellers without pay args keeps untested and has no pay_with", async () => {

@@ -41,7 +41,7 @@ import {
 } from "@/lib/find/find-discovery-query";
 import { jobOf } from "@/lib/find/terms";
 import {
-  filterPayable,
+  rankPayable,
   parsePayWith,
   payWithPublicFields,
   payWithSummary,
@@ -1413,11 +1413,12 @@ export async function findSellers(
     ? ({
         requireCapabilityTagsTable: filterActive && tagCheck.tags.length > 0,
         includeCapabilityTags: true,
-        // 払える出品に絞るときは、絞った後に limit 件残るよう広い読みにする。
-        discoveryFilterActive: filterActive || payWith !== null,
+        discoveryFilterActive: filterActive,
+        // 払える出品に絞るときは、用途の語ごとに PAY_WITH_POOL_SIZE 件まで読む（pool.ts）。
+        ...(payWith ? { payWithActive: true } : {}),
       } as const)
     : payWith
-      ? ({ discoveryFilterActive: true } as const)
+      ? ({ payWithActive: true } as const)
       : undefined;
   const sellerRegistration = blendOn
     ? await loadSellerProtectRegistration(protectRegistryLoader(deps))
@@ -1448,8 +1449,7 @@ export async function findSellers(
     : protectMeta
       ? protectFindRankingFromMeta(protectMeta)
       : await protectFindRankingForListings(listings);
-  const rankedAll = rankFindAlternatives(listings, null, payWith ? 1000 : limit, job, protectRanking);
-  let ranked = rankedAll;
+  let ranked = payWith ? null : rankFindAlternatives(listings, null, limit, job, protectRanking);
   let payRecords: ReadonlyMap<string, PayWithRecord> | null = null;
   let payWithTop: Record<string, unknown> = {};
   if (payWith) {
@@ -1460,13 +1460,10 @@ export async function findSellers(
         if (!db) throw new Error("find_x402_sellers: DATABASE_URL is not configured");
         return readPayWithRecords(db, ids, pw, FIND_WINDOW_DAYS);
       });
-    payRecords = await reader(
-      rankedAll.alternatives.map((s) => s.observatoryId),
-      payWith,
-    );
-    const { payable, notPayable } = filterPayable(rankedAll.alternatives, payRecords);
-    ranked = { ...rankedAll, alternatives: payable.slice(0, limit) };
-    payWithTop = { pay_with: payWithSummary(payWith, payable.length, notPayable) };
+    const out = await rankPayable(listings, { excludeUrl: null, job, protectRanking, cap: limit, payWith, reader });
+    payRecords = out.records;
+    ranked = { alternatives: out.alternatives, dropped: { noPaidTest: 0, lowRate: 0, sameUrl: 0 } };
+    payWithTop = { pay_with: payWithSummary(payWith, out.payable, out.notPayable) };
   }
 
   const seenUrl = new Set<string>();
@@ -1513,7 +1510,7 @@ export async function findSellers(
     };
   };
 
-  const sellers = ranked.alternatives.map(mapSeller);
+  const sellers = ranked!.alternatives.map(mapSeller);
   return fitBudget<FindSellersOutput>(
     {
       query,

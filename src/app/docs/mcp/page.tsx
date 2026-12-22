@@ -303,8 +303,9 @@ export default async function McpDocsPage() {
             (and on <code className="text-brand-deep">GET /api/v1/find</code>) leave out sellers whose 402 does not accept
             that chain with that asset. Each seller then carries <code className="text-brand-deep">pay_with</code>: the
             matching accept, a verdict from the vet402 paid tests with that asset in the last 30 days, and a link to
-            the latest delivered payment with it. The answer also counts the matching sellers that accept neither in{" "}
-            <code className="text-brand-deep">not_payable</code>. It reads records and makes no payment.
+            the latest delivered payment with it. The answer also counts the matching sellers that do not accept that asset on that chain in{" "}
+            <code className="text-brand-deep">not_payable</code>. For each use word it reads up to 500 candidates that meet the
+            delivered bar. It reads records and makes no payment.
           </p>
         </section>
 
