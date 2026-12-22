@@ -92,7 +92,7 @@ async function main() {
 
     // 根拠を印字する——「OK」だけでは、何を読んで OK と言ったのか誰も確かめられない。
     const status = await rpc.getSignatureStatus(claim.tx_hash);
-    const tx = await rpc.getTransaction(claim.tx_hash, { maxSupportedTransactionVersion: 0 });
+    const tx = await rpc.getTransaction(claim.tx_hash, { maxSupportedTransactionVersion: 1 });
     const pre = tx?.meta?.preTokenBalances ?? [];
     const post = tx?.meta?.postTokenBalances ?? [];
     const payee = usdcOwnerDelta(pre, post, claim.pay_to, SOLANA_USDC_MINT);

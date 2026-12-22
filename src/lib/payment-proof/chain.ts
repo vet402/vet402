@@ -240,7 +240,7 @@ async function readSolana(
 
   let body: Awaited<ReturnType<SolanaVerifyRpc["getTransaction"]>>;
   try {
-    body = await rpc.getTransaction(tx, { maxSupportedTransactionVersion: 0 });
+    body = await rpc.getTransaction(tx, { maxSupportedTransactionVersion: 1 });
   } catch {
     return empty("unavailable");
   }
