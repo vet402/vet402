@@ -11,7 +11,17 @@ import { CapabilityTagsTableMissingError, type FindAlternativesReadContext, type
 import { pct1 } from "@/lib/util/pct";
 import { logServerErrorSafe } from "@/lib/util/log-safe";
 import { signedJson } from "@/lib/signing/response-signature";
-import { FIND_WINDOW_DAYS, findJudgedAttempts, rankFindAlternatives, wilsonLower } from "./rank";
+import { FIND_MAX_ALTERNATIVES, FIND_WINDOW_DAYS, findJudgedAttempts, rankFindAlternatives, wilsonLower } from "./rank";
+import {
+  filterPayable,
+  parsePayWith,
+  PAY_WITH_QUERY_KEYS,
+  payWithPublicFields,
+  payWithSummary,
+  readPayWithRecords,
+  type PayWithReader,
+  type PayWithRecord,
+} from "./pay-with";
 import { publicRulesVersion } from "@/lib/decision/rules-version-public";
 import { FIND_RATE_FORMULA } from "@/lib/delivery/delivery-rate";
 import { callWithFor } from "./call-with";
@@ -51,7 +61,12 @@ export type FindDeps = {
   db?: Db | null;
   /** Override for tests; production uses loadSellerProtectRegistration(). */
   protectRegistrationForRequest?: () => Promise<import("@/lib/protect/seller-registration").SellerProtectRegistration>;
+  /** pay_network と pay_asset の読み手。省略時は db（無ければ getDb()）で readPayWithRecords。 */
+  payWithRecords?: PayWithReader;
 };
+
+/** 手持ちの資産で払える出品に絞るときの、ランク付け後の上限（job に合う全件を数えてから 3 件に切る）。 */
+const PAY_WITH_RANK_POOL = 1000;
 
 export const FIND_RULE =
   "A pasted URL and a job in plain words use the same match. Use words come from the job, or from the path of the pasted URL. query_terms lists those words in the order they appear. A query of one word is read the same way. A job names an action, an object, or both. Actions are search, convert, translate, scrape, draw and generate. draw and generate are the same action. Objects are image, weather, and the phrase token price. article and text count only when the job also names an action. png, webp, jpg, jpeg, gif, svg and avif count as image. searching counts as search. converting and converter count as convert. translating, translator and translated count as translate. scraping and scraper count as scrape. drawing counts as draw. generating and generator count as generate. articles count as article. texts count as text. Other words are left out, so a job that names none of these matches nothing. A listing matches an action when that word is a path segment, or when the description uses it as a verb or names that action. A past participle placed before a noun, such as scraped pages, does not count. Words inside double quotes do not count. A listing matches an object when that word is a path segment, or when the description uses it as a noun. When the job names an action and an object, a listing must match both. A listing that matches only one is left out. When the job names only an action or only an object, a listing must match that one. Order is that fit, then the 95% Wilson lower bound on the delivered share, then deliveries, then the latest paid test. A path match ranks above a description-only match. Each needs at least one vet402 paid test in the last 30 days and a delivered rate of at least 80%. The delivered rate is delivered_30d over paid_attempts_30d minus result_unseen_30d (settled paid requests that answered 202 Accepted or gave no HTTP answer, so vet402 did not see the result). The pasted URL is left out. At most three are returned. rank is that order, starting at 1. next is the rank to call when the one before it does not deliver, and is null on the last. call_with names the HTTP method and URL, and an example query or body when one is recorded.";
@@ -112,7 +127,7 @@ export async function handleFind(request: Request, deps: FindDeps): Promise<Resp
   const url = new URL(request.url);
   const baseHeaders: Record<string, string> = {};
 
-  const allowedQuery = allowedFindQueryKeys(url.searchParams);
+  const allowedQuery = [...allowedFindQueryKeys(url.searchParams), ...PAY_WITH_QUERY_KEYS];
   const badQuery = rejectUnknownQuery(url.searchParams, allowedQuery, baseHeaders);
   if (badQuery) {
     const body = await badQuery.json();
@@ -157,6 +172,18 @@ export async function handleFind(request: Request, deps: FindDeps): Promise<Resp
     );
   }
   const discovery = discoveryParse;
+
+  const payParse = parsePayWith(url.searchParams.get("pay_network"), url.searchParams.get("pay_asset"));
+  if (!payParse.ok) {
+    return json(
+      request,
+      400,
+      { error: payParse.error, reason: payParse.reason, documentation: FIND_DOCS },
+      baseHeaders,
+    );
+  }
+  const payWith = payParse.value;
+  const emptyPayWith = payWith ? { pay_with: payWithSummary(payWith, 0, 0) } : {};
 
   const urlRaw = url.searchParams.get("url");
   const qRaw = url.searchParams.get("q");
@@ -222,6 +249,7 @@ export async function handleFind(request: Request, deps: FindDeps): Promise<Resp
         rules_version: publicRulesVersion(new Date(asOf)),
         as_of: asOf,
         license: FIND_LICENSE,
+        ...emptyPayWith,
       },
       { headers: withNoindex(successHeaders(asOf, baseHeaders)) },
     );
@@ -245,12 +273,13 @@ export async function handleFind(request: Request, deps: FindDeps): Promise<Resp
           rules_version: publicRulesVersion(new Date(asOf)),
           as_of: asOf,
           license: FIND_LICENSE,
+          ...emptyPayWith,
         },
         { headers: withNoindex(successHeaders(asOf, baseHeaders)) },
       );
     }
 
-    const readCtx: FindAlternativesReadContext | undefined = discovery.options.extended
+    const baseReadCtx: FindAlternativesReadContext | undefined = discovery.options.extended
       ? {
           requireCapabilityTagsTable:
             discovery.options.filterActive && discovery.options.capabilityTags.length > 0,
@@ -258,6 +287,10 @@ export async function handleFind(request: Request, deps: FindDeps): Promise<Resp
           discoveryFilterActive: discovery.options.filterActive,
         }
       : undefined;
+    // 払える出品に絞るときは、絞った後に 3 件残るよう広い読みにする（capability_tags と同じ扱い）。
+    const readCtx: FindAlternativesReadContext | undefined = payWith
+      ? { ...(baseReadCtx ?? {}), discoveryFilterActive: true }
+      : baseReadCtx;
     const found = await listingsForLikes(likes, deps.findAlternatives, readCtx);
     const asOf = found.fetchedAt;
     const db = deps.db !== undefined ? deps.db : getDb();
@@ -289,7 +322,31 @@ export async function handleFind(request: Request, deps: FindDeps): Promise<Resp
       : protectMeta
         ? protectFindRankingFromMeta(protectMeta)
         : await protectFindRankingForListings(pool);
-    const ranked = rankFindAlternatives(pool, excludeUrl, undefined, job, protectRanking);
+    const rankedAll = rankFindAlternatives(
+      pool,
+      excludeUrl,
+      payWith ? PAY_WITH_RANK_POOL : undefined,
+      job,
+      protectRanking,
+    );
+    let ranked = rankedAll;
+    let payRecords: ReadonlyMap<string, PayWithRecord> | null = null;
+    let payWithTop: Record<string, unknown> = {};
+    if (payWith) {
+      const reader: PayWithReader =
+        deps.payWithRecords ??
+        ((ids, pw) => {
+          if (!db) throw new Error("find: DATABASE_URL is not configured");
+          return readPayWithRecords(db, ids, pw, FIND_WINDOW_DAYS);
+        });
+      payRecords = await reader(
+        rankedAll.alternatives.map((s) => s.observatoryId),
+        payWith,
+      );
+      const { payable, notPayable } = filterPayable(rankedAll.alternatives, payRecords);
+      ranked = { ...rankedAll, alternatives: payable.slice(0, FIND_MAX_ALTERNATIVES) };
+      payWithTop = { pay_with: payWithSummary(payWith, payable.length, notPayable) };
+    }
 
     return signedJson(
       request,
@@ -317,9 +374,11 @@ export async function handleFind(request: Request, deps: FindDeps): Promise<Resp
             next: i + 1 < ranked.alternatives.length ? i + 2 : null,
             call_with: callWithFor(s),
           };
-          if (!discovery.options.extended) return base;
+          const payFields = payRecords ? payWithPublicFields(payRecords.get(s.observatoryId)!) : {};
+          if (!discovery.options.extended) return { ...base, ...payFields };
           return {
             ...base,
+            ...payFields,
             wilson_lower_bound: wilson,
             protect_adjusted_lower_bound: meta?.protect_adjusted_lower_bound ?? wilson,
             protect_supported: meta?.protect_supported ?? false,
@@ -333,6 +392,7 @@ export async function handleFind(request: Request, deps: FindDeps): Promise<Resp
         rules_version: publicRulesVersion(new Date(asOf)),
         as_of: asOf,
         license: FIND_LICENSE,
+        ...payWithTop,
       },
       { headers: withNoindex(successHeaders(asOf, baseHeaders)) },
     );

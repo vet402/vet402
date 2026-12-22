@@ -3467,6 +3467,23 @@ paths:
             with reason_code protect_ranking_blend_disabled.
             When the flag is on and this filter is sent but the tag table is unavailable, the handler
             returns 503 temporarily_unavailable with reason capability_tags_unavailable.
+        - in: query
+          name: pay_network
+          required: false
+          schema: { type: string, maxLength: 128 }
+          description: |
+            The chain of an asset the caller already holds, as a CAIP-2 id or a published slug such as
+            base or solana. Send it together with pay_asset. Listings whose 402 does not accept that chain
+            with that asset are left out, and each one kept carries a pay_with object. One of the two alone, or an unknown chain,
+            is 400 invalid_pay_with with reason.
+        - in: query
+          name: pay_asset
+          required: false
+          schema: { type: string, maxLength: 128 }
+          description: |
+            The asset on pay_network: a token address (EVM addresses match without case) or the symbol
+            USDC or EURC where vet402 knows the address on that chain. An unknown symbol is 400
+            invalid_pay_with with reason unknown_asset_symbol.
       responses:
         "200":
           description: Ranked alternatives with rule text and license headers.
@@ -3553,6 +3570,28 @@ paths:
                           type: string
                           enum: [capability_tags_unavailable]
                           description: Present with a null capability_tags value when the tag table cannot be read.
+                        pay_with:
+                          type: object
+                          description: Present when pay_network and pay_asset are sent.
+                          required: [accept, verdict, paid_attempts_on_asset_30d, delivered_on_asset_30d, last_delivered_on_asset_at, last_delivered_on_asset_tx_url]
+                          properties:
+                            accept:
+                              type: object
+                              description: The first entry of the listing's 402 accepts on that chain with that asset, as the seller published it. amount is in the base units of the asset.
+                              required: [network, asset, amount, pay_to, scheme]
+                              properties:
+                                network: { type: string }
+                                asset: { type: string }
+                                amount: { type: string, nullable: true }
+                                pay_to: { type: string, nullable: true }
+                                scheme: { type: string, nullable: true }
+                            verdict:
+                              type: string
+                              enum: [delivered_with_this_asset, paid_with_this_asset_not_delivered, delivered_with_other_payment_only]
+                            paid_attempts_on_asset_30d: { type: integer }
+                            delivered_on_asset_30d: { type: integer }
+                            last_delivered_on_asset_at: { type: string, format: date-time, nullable: true }
+                            last_delivered_on_asset_tx_url: { type: string, format: uri, nullable: true }
                   rule: { type: string }
                   method_url: { type: string, format: uri }
                   window_days: { type: integer }
@@ -3564,8 +3603,19 @@ paths:
                     description: "Decision rules version (DECISION_RULES_VERSION) for the ranking cutoff."
                   as_of: { type: string, format: date-time }
                   license: { type: string }
+                  pay_with:
+                    type: object
+                    description: Present when pay_network and pay_asset are sent. payable counts listings that fit the job, meet the delivered bar and accept that asset. not_payable counts the ones that accept neither.
+                    required: [network, asset, symbol, payable, not_payable, rule]
+                    properties:
+                      network: { type: string }
+                      asset: { type: string }
+                      symbol: { type: string, nullable: true }
+                      payable: { type: integer }
+                      not_payable: { type: integer }
+                      rule: { type: string }
         "400":
-          description: invalid_query or invalid_url.
+          description: invalid_query, invalid_url or invalid_pay_with.
           content:
             application/json:
               schema:
