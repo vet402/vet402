@@ -366,3 +366,67 @@ test("renderAuditTable lists skipped paths", async () => {
     assert.match(table, /link-in\.js \| symlink/);
   });
 });
+
+test("testnet_left_in_config: a setting counts, a mention does not", () => {
+  const hits = (text) => scanFileContent("a.ts", text).filter((h) => h.id === "testnet_left_in_config").map((h) => h.line);
+  const settings = [
+    'network: "eip155:84532",',
+    'const NETWORK = env.NETWORK || "base-sepolia";',
+    'const EVM_NETWORK = "eip155:84532" as const;',
+    'server.register("eip155:84532", new ExactEvmScheme())',
+    'accepts=[PaymentOption(network="eip155:84532")]',
+    '"network": "base-sepolia",',
+    "chain: baseSepolia,",
+    'const SVM_NETWORK = "solana:EtWTRABZaYq6iMfeYKouRu166VU2xqa1" as const; // Solana Devnet',
+    'const CARDANO_NETWORK = "cardano:preprod" as const;',
+  ];
+  assert.deepEqual(hits(settings.join("\n")), settings.map((_, i) => i + 1));
+  const mentions = [
+    'import { baseSepolia } from "viem/chains";',
+    "// network: base-sepolia",
+    " *  network: 'eip155:84532'",
+    "'base-sepolia': 'eip155:84532',",
+    "explorer: 'https://sepolia.basescan.org',",
+    "console.log('set network: base-sepolia');",
+    '| "base-sepolia"',
+    'network?: "base-sepolia" | "base";',
+    'if (options.network === "solana-devnet") {',
+    'const network = "eip155:8453"; // was base-sepolia',
+    "For devnet USDC:",
+  ];
+  assert.deepEqual(hits(mentions.join("\n")), []);
+});
+
+const idsOf = (file, text) => scanFileContent(file, text).map((h) => h.id);
+
+test("facilitator_verify_ignored: a result handed back or read as is_valid is no miss", () => {
+  const id = "facilitator_verify_ignored";
+  const pass = [
+    "const r = await facilitator.verify(\n  p,\n  q,\n);\nres.json(r);",
+    "response = await facilitator.verify(p, q)\nreturn response.model_dump()",
+    "return facilitator.verify(p, q)",
+    "result = await facilitator.verify(p, q)\nif not result.is_valid:\n    return deny()\nawait facilitator.settle(p, q)",
+  ];
+  for (const text of pass) assert.ok(!idsOf("a.ts", text).includes(id), text);
+  const miss = [
+    "const r = await facilitator.verify(p, q);\nawait facilitator.settle(p, q);\nreturn r;",
+    "const r = await facilitator.verify(p, q);\nreturn content;",
+    "await facilitator.verify(p, q);\nreturn next();",
+  ];
+  for (const text of miss) assert.ok(idsOf("a.ts", text).includes(id), text);
+});
+
+test("nonce_reuse_unprotected: defining settle is not calling it", () => {
+  const id = "nonce_reuse_unprotected";
+  for (const text of ["async def settle(request: SettleRequest):", "  async settle(p: P): Promise<R> {", "export async function settle(p) {", "  async settle(\n    p: P,", " * settle() takes an amount"]) {
+    assert.ok(!idsOf("a.ts", text).includes(id), text);
+  }
+  for (const text of ["await settle(req);", "async def settle(r):\n    await facilitator.settle(p, q)"]) assert.ok(idsOf("a.ts", text).includes(id), text);
+});
+
+test("eip712_extra_missing: only a written list of terms counts", () => {
+  const id = "eip712_extra_missing";
+  const tail = '\nconst n = "eip155:8453"; const o = { amount: "1", asset: "0x1" };';
+  for (const text of ["accepts: Terms[];", "const p = r.accepts[0];", "accepts: [this.requirements],"]) assert.ok(!idsOf("a.ts", text + tail).includes(id), text);
+  assert.ok(idsOf("a.ts", 'accepts: { network: "eip155:8453", amount: "1", asset: "0x1" }').includes(id));
+});

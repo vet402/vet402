@@ -1,0 +1,23 @@
+export type SdkEcosystem = "npm" | "PyPI";
+export type SdkPackage = {
+    name: string;
+    ecosystem: SdkEcosystem;
+    version: string;
+};
+/** x402 packages the lockfile names without a published release behind them (workspace, git, file or URL source). */
+export type SdkNotPublished = {
+    name: string;
+    ecosystem: SdkEcosystem;
+};
+export type LockfileRead = {
+    packages: SdkPackage[];
+    notPublished: SdkNotPublished[];
+};
+export declare class LockfileUnreadable extends Error {
+    readonly file: string;
+    constructor(file: string);
+}
+export declare function lockfileKind(baseName: string): "readable" | "unread_format" | null;
+/** x402, @x402/core, x402-next, @coinbase/x402, fastapi-x402. "vet402" and "nox402x" do not count. */
+export declare function isX402PackageName(name: string): boolean;
+export declare function parseLockfile(baseName: string, text: string): LockfileRead;

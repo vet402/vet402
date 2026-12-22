@@ -7,7 +7,7 @@ export type RawFinding = {
 };
 
 const TESTNET_MARKERS =
-  /eip155:84532|eip155:11155111|sepolia|base-sepolia|fuji|amoy|testnet|holesky|goerli|devnet/i;
+  /eip155:84532|eip155:11155111|sepolia|base-sepolia|fuji|amoy|testnet|holesky|goerli|devnet|solana:EtWTRABZaYq6iMfeYKouRu166VU2xqa1|cardano:preprod|tvm:-3\b/i;
 
 const BURN_PAYTO = /payTo\s*:\s*["'`]0x0{40}["'`]|payTo\s*=\s*["'`]0x0{40}["'`]/i;
 
@@ -42,7 +42,8 @@ function eip712ExtraMissing(relativePath: string, content: string, lines: string
   const out: RawFinding[] = [];
   if (/\.(test|spec)\.[cm]?[jt]sx?$|\.test\.py$/i.test(relativePath)) return out;
   if (!/eip155:/i.test(content) && !/network\s*:\s*["'`]eip155/i.test(content)) return out;
-  const acceptsIdx = content.indexOf("accepts");
+  // Only a written list of terms. Types, reads such as accepts[0] and lists built elsewhere say nothing about extra.
+  const acceptsIdx = content.search(/\baccepts["'`]?\s*[:=]\s*(?:\[\s*)?\{/);
   if (acceptsIdx === -1) return out;
   const window = content.slice(acceptsIdx, acceptsIdx + 2500);
   if (/accepts:\s*z\./i.test(window.slice(0, 80))) return out;
@@ -57,12 +58,15 @@ function eip712ExtraMissing(relativePath: string, content: string, lines: string
   return out;
 }
 
+const SETTLE_DEFINITION = /\b(?:def|function)\s+settle\s*\(|^\s*(?:(?:public|private|protected|static|async|abstract|override)\s+)*settle\s*\([^()]*\)\s*(?::[^;{]*)?[{;]\s*$|^\s*async\s+settle\s*\($/;
+
 function nonceReuseUnprotected(content: string, lines: string[]): RawFinding[] {
   if (!/\bsettle\s*\(/.test(content)) return [];
   const guards =
     /payment_already_used|usedNonces|nonceCache|seenNonces|used_nonces|usedAuthorization|Set\s*\(|new\s+Map\s*\(/i;
   if (guards.test(content)) return [];
-  const idx = lines.findIndex((l) => /\bsettle\s*\(/.test(l));
+  // A line that defines settle(...) or names it in a comment does not call it.
+  const idx = lines.findIndex((l) => /\bsettle\s*\(/.test(l) && !SETTLE_DEFINITION.test(l) && !/^\s*(?:\/\/|\/?\*|#)/.test(l));
   if (idx < 0) return [];
   return [{ id: "nonce_reuse_unprotected", line: idx + 1, excerpt: lineExcerpt(lines, idx + 1) }];
 }
@@ -300,12 +304,23 @@ function paytoAndPriceFromRequest(content: string, lines: string[]): RawFinding[
   return out;
 }
 
+/** A line that puts a testnet value into a network, chain or asset setting, or registers one with the x402 server. */
+const NETWORK_SETTING = /(?:\b|_)(?:networks?|chain|chain_?id|asset)\b["'`]?\s*(?::(?!:)|=(?!=))|\.register\s*\(/i;
+
+/** Imports, comments, log text, type unions, lookup tables and explorer links name testnets without offering one to a buyer. */
+function setsTestnet(line: string): boolean {
+  const code = line.trim().replace(/\s(?:\/\/|#).*$/, "");
+  if (/^(?:\/\/|\/\*|\*|#|import\b|from\b|type\b|console\.|print\s*\()/.test(code)) return false;
+  const at = code.search(NETWORK_SETTING);
+  return at !== -1 && TESTNET_MARKERS.test(code.slice(at));
+}
+
 function testnetLeftInConfig(content: string, lines: string[]): RawFinding[] {
   const out: RawFinding[] = [];
   if (!TESTNET_MARKERS.test(content)) return out;
   if (/NODE_ENV\s*===?\s*["'`]test["'`]|pytest|TESTNET_ONLY/i.test(content)) return out;
   for (let i = 0; i < lines.length; i++) {
-    if (TESTNET_MARKERS.test(lines[i])) {
+    if (setsTestnet(lines[i])) {
       push(out, "testnet_left_in_config", lines, i + 1);
     }
   }
@@ -361,6 +376,19 @@ function resourceUrlMismatch(content: string, lines: string[]): RawFinding[] {
   return out;
 }
 
+/** The result goes to the caller before anything settles: return x.verify(...), or const r = x.verify(...) then return r / res.json(r). */
+function handsResultBack(lines: string[], i: number): boolean {
+  if (/\breturn\b[^;]*\.verify\s*\(/.test(lines[i])) return true;
+  const name = /([A-Za-z_$][\w$]*)\s*(?::[^=]+)?=\s*(?:await\s+)?[\w$.]+\.verify\s*\(/.exec(lines[i])?.[1];
+  if (!name) return false;
+  for (const line of lines.slice(i + 1, i + 12)) {
+    if (/\bsettle\b/.test(line)) return false;
+    const given = /(?:\breturn\s+|\.json\s*\(\s*)([A-Za-z_$][\w$]*)/.exec(line)?.[1];
+    if (given === name) return true;
+  }
+  return false;
+}
+
 function facilitatorVerifyIgnored(content: string, lines: string[]): RawFinding[] {
   const out: RawFinding[] = [];
   for (let i = 0; i < lines.length; i++) {
@@ -369,7 +397,8 @@ function facilitatorVerifyIgnored(content: string, lines: string[]): RawFinding[
     if (/nacl|siwe|sign\.detached|detached\.verify|ownership-proof/i.test(line)) continue;
     const window = lines.slice(i, i + 12).join("\n");
     if (!/\bsettle\b|PAYMENT|x402|facilitat|paid\s*\(/i.test(window)) continue;
-    if (!/isValid|valid\s*===?\s*true|success\s*===?\s*true/.test(window)) {
+    if (handsResultBack(lines, i)) continue;
+    if (!/isValid|is_valid|valid\s*===?\s*true|success\s*===?\s*true/.test(window)) {
       push(out, "facilitator_verify_ignored", lines, i + 1);
     }
   }

@@ -79,6 +79,7 @@ test("#1 2025-06-18 で initialize → tools/list: ① ③ ②、各 tool に ti
     "check_concordium_agent",
     "check_nearai_attestation",
     "check_x402_seller",
+    "check_github_repo",
     ...(agentTrustProfileToolListed() ? ["get_agent_trust_profile"] : []),
     ...(protectAgreedTermsEnabled() ? ["verify_agreed_terms"] : []),
     "check_my_x402_endpoint",
@@ -123,6 +124,7 @@ test("#1 2025-06-18 で initialize → tools/list: ① ③ ②、各 tool に ti
           t.name === "check_concordium_agent" ||
           t.name === "check_nearai_attestation" ||
           t.name === "gateway_pay_plan" ||
+          t.name === "check_github_repo" ||
           t.name === "request_payment_approval",
       },
       `${t.name} annotations`,

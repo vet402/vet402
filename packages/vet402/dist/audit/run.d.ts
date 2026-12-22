@@ -1,15 +1,17 @@
 import type { LintResult } from "../lint.js";
-import { type AuditSeverity } from "./catalog.js";
+import { type SdkAdvisoryRead } from "./advisories.js";
 import { type CollectSkip } from "./collect.js";
-export type AuditFinding = {
-    id: string;
-    severity: AuditSeverity;
-    file: string;
-    line: number;
-    excerpt: string;
-    fix: string;
-    learnMoreUrl: string;
-    purchaseEvidence?: string;
+import { type AuditFinding } from "./findings.js";
+export type { AuditFinding };
+export declare const MAX_LOCKFILE_BYTES: number;
+export type AuditSdkReport = {
+    /** Lockfiles read, relative to the audit root. */
+    lockfiles: string[];
+    /** Lockfiles found and not read (format not supported, too large, or a shape that did not parse). */
+    lockfilesNotRead: string[];
+    packages: SdkAdvisoryRead[];
+    /** x402 packages from a workspace, git or file source. They have no published version to compare. */
+    notPublished: string[];
 };
 export type AuditResult = {
     path: string;
@@ -18,6 +20,8 @@ export type AuditResult = {
     findings: AuditFinding[];
     live: LintResult | null;
     liveUrl: string | null;
+    /** Present when advisories was asked for. */
+    sdk?: AuditSdkReport;
 };
 export type AuditOptions = {
     path: string;
@@ -25,7 +29,9 @@ export type AuditOptions = {
     lint?: (opts: {
         url: string;
     }) => Promise<LintResult>;
+    /** Read lockfiles and compare x402 package versions with published advisories. Sends package names and versions to api.osv.dev. */
+    advisories?: boolean;
 };
-export declare function auditExitCode(findings: readonly AuditFinding[]): number;
+export declare function auditExitCode(findings: readonly AuditFinding[], sdk?: AuditSdkReport): number;
 export declare function renderAuditTable(result: AuditResult): string;
 export declare function audit(opts: AuditOptions): Promise<AuditResult>;

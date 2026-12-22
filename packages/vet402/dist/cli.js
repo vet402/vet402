@@ -1,14 +1,14 @@
 #!/usr/bin/env node
 // npx vet402 check <url> [--json]   read vet402's purchase record (calls vet402.com)
 // npx vet402 lint <url> [options]   unpaid L0 probe of your own URL (no vet402 call, no ledger write)
-// npx vet402 audit <path> [--live <url>] [--json]   static scan of local seller code (no network unless --live)
+// npx vet402 audit <path> [--live <url>] [--json]   static scan of local seller code (no network unless --live or --advisories)
 //   lint exit: 0 pass, 1 fail, 2 unverified, 3 usage error
-//   audit exit: 0 no high findings, 1 high, 3 usage error
+//   audit exit: 0 no high findings, 1 high or (with --advisories) a published advisory, 3 usage error
 //   check: Exit code: 0 ALLOW, 1 BLOCK, 2 WARN or UNKNOWN, 3 usage or network error.
 import { check } from "./check.js";
 const CHECK_USAGE = "usage: npx vet402 check <url> [--json]";
 const LINT_USAGE = "usage: npx vet402 lint <url> [--method GET|POST] [--pay-to ADDR] [--network NET] [--price-amount AMT] [--price-asset ASSET] [--json]";
-const AUDIT_USAGE = "usage: npx vet402 audit <path> [--live <url>] [--json] [--sarif]";
+const AUDIT_USAGE = "usage: npx vet402 audit <path> [--live <url>] [--advisories] [--json] [--sarif]";
 export function exitCodeOf(r) {
     if (r.recommendation === "ALLOW")
         return 0;
@@ -66,12 +66,17 @@ function auditFlags(argv) {
     let path;
     let liveUrl;
     let sarif = false;
+    let advisories = false;
     for (let i = 0; i < argv.length; i++) {
         const a = argv[i];
         if (a === "--json")
             continue;
         if (a === "--sarif") {
             sarif = true;
+            continue;
+        }
+        if (a === "--advisories") {
+            advisories = true;
             continue;
         }
         if (a === "--live") {
@@ -91,7 +96,7 @@ function auditFlags(argv) {
         else
             rest.push(a);
     }
-    return { path, liveUrl, sarif, rest };
+    return { path, liveUrl, sarif, advisories, rest };
 }
 function lintFlags(argv) {
     const skip = new Set();
@@ -153,7 +158,7 @@ async function runLint(argv, out, err, json) {
     return lintExitCode(r);
 }
 async function runAudit(argv, out, err, json) {
-    const { path, liveUrl, sarif, rest } = auditFlags(argv);
+    const { path, liveUrl, sarif, advisories, rest } = auditFlags(argv);
     if (!path || rest.length > 0) {
         err.write(`${AUDIT_USAGE}\n`);
         return 3;
@@ -175,7 +180,7 @@ async function runAudit(argv, out, err, json) {
     }
     let result;
     try {
-        result = await audit({ path, liveUrl, lint: lintFn });
+        result = await audit({ path, liveUrl, lint: lintFn, advisories });
     }
     catch (e) {
         err.write(`${e instanceof Error ? e.message : String(e)}\n${AUDIT_USAGE}\n`);
@@ -191,7 +196,7 @@ async function runAudit(argv, out, err, json) {
     else {
         out.write(`${renderAuditTable(result)}\n`);
     }
-    return auditExitCode(result.findings);
+    return auditExitCode(result.findings, result.sdk);
 }
 export async function main(argv, out = process.stdout, err = process.stderr) {
     const json = argv.includes("--json");

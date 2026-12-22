@@ -1,27 +1,12 @@
-import { readFileSync } from "node:fs";
-import { relative, resolve } from "node:path";
-import { ruleMeta } from "./catalog.js";
+import { readFileSync, statSync } from "node:fs";
+import { basename, relative, resolve } from "node:path";
+import { compareWithAdvisories } from "./advisories.js";
 import { collectSourceFiles } from "./collect.js";
-import { purchaseEvidenceForRule } from "./purchase-evidence.js";
-import { scanFileContent } from "./scan-file.js";
-function toFinding(relFile, raw) {
-    const meta = ruleMeta(raw.id);
-    if (!meta)
-        return null;
-    const purchaseEvidence = purchaseEvidenceForRule(meta);
-    return {
-        id: meta.id,
-        severity: meta.severity,
-        file: relFile,
-        line: raw.line,
-        excerpt: raw.excerpt,
-        fix: meta.fix,
-        learnMoreUrl: meta.learnMoreUrl,
-        ...(purchaseEvidence ? { purchaseEvidence } : {}),
-    };
-}
-export function auditExitCode(findings) {
-    return findings.some((f) => f.severity === "high") ? 1 : 0;
+import { compareFindings, findingsForText } from "./findings.js";
+import { lockfileKind, parseLockfile } from "./lockfiles.js";
+export const MAX_LOCKFILE_BYTES = 8 * 1024 * 1024;
+export function auditExitCode(findings, sdk) {
+    return findings.some((f) => f.severity === "high") || sdk?.packages.some((p) => p.status === "advisory_found") ? 1 : 0;
 }
 export function renderAuditTable(result) {
     const lines = [];
@@ -46,6 +31,8 @@ export function renderAuditTable(result) {
             lines.push(`${f.id} | ${f.severity} | ${f.file}:${f.line} | ${tail}`);
         }
     }
+    if (result.sdk)
+        lines.push("", ...sdkLines(result.sdk));
     if (result.live && result.liveUrl) {
         lines.push("");
         lines.push(`live lint  ${result.liveUrl}`);
@@ -57,9 +44,51 @@ export function renderAuditTable(result) {
     }
     return lines.join("\n");
 }
+function sdkLines(sdk) {
+    const lines = [`x402 packages in ${sdk.lockfiles.length} lockfile(s), compared with OSV advisories`];
+    for (const p of sdk.packages) {
+        const detail = p.advisories.map((a) => `${a.id} ${a.url} ${a.fixedIn.length > 0 ? `fixed in ${a.fixedIn.join(", ")}` : "no fixed version named"}`);
+        lines.push([`${p.name}@${p.version}`, p.status, ...detail].join(" | "));
+    }
+    if (sdk.packages.length === 0)
+        lines.push("no published x402 package version found, nothing compared");
+    for (const name of sdk.notPublished)
+        lines.push(`${name} | workspace, git or file source, not compared`);
+    for (const file of sdk.lockfilesNotRead)
+        lines.push(`${file} | lockfile not read`);
+    return lines;
+}
+async function readSdk(root, lockfiles) {
+    const read = [];
+    const notRead = [];
+    const packages = new Map();
+    const notPublished = new Set();
+    for (const abs of lockfiles) {
+        const rel = relative(root, abs);
+        try {
+            if (lockfileKind(basename(abs)) !== "readable" || statSync(abs).size > MAX_LOCKFILE_BYTES)
+                throw new Error("not read");
+            const got = parseLockfile(basename(abs), readFileSync(abs, "utf8"));
+            for (const p of got.packages)
+                packages.set(`${p.ecosystem}:${p.name}@${p.version}`, p);
+            for (const p of got.notPublished)
+                notPublished.add(p.name);
+            read.push(rel);
+        }
+        catch {
+            notRead.push(rel);
+        }
+    }
+    return {
+        lockfiles: read,
+        lockfilesNotRead: notRead,
+        packages: await compareWithAdvisories([...packages.values()]),
+        notPublished: [...notPublished],
+    };
+}
 export async function audit(opts) {
     const root = resolve(opts.path);
-    const { files, skipped } = collectSourceFiles(root);
+    const { files, skipped, lockfiles } = collectSourceFiles(root);
     const findings = [];
     for (const abs of files) {
         let text;
@@ -70,13 +99,9 @@ export async function audit(opts) {
             continue;
         }
         const rel = relative(root, abs) || abs;
-        for (const raw of scanFileContent(rel, text)) {
-            const f = toFinding(rel, raw);
-            if (f)
-                findings.push(f);
-        }
+        findings.push(...findingsForText(rel, text));
     }
-    findings.sort((a, b) => a.file === b.file ? a.line - b.line || a.id.localeCompare(b.id) : a.file.localeCompare(b.file));
+    findings.sort(compareFindings);
     let live = null;
     const liveUrl = opts.liveUrl ?? null;
     if (liveUrl && opts.lint) {
@@ -89,5 +114,6 @@ export async function audit(opts) {
         findings,
         live,
         liveUrl,
+        ...(opts.advisories ? { sdk: await readSdk(root, lockfiles) } : {}),
     };
 }

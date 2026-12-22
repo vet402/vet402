@@ -17,12 +17,13 @@
 //     ③ は bucket mcp_seller（MCP_SELLER_RATE_PER_MIN・既定 30）、
 //     check_payment_proof は POST /api/v1/payment-proof と同じ bucket payment-proof（20/分/IP）、
 //     check_after_payment は POST /api/v1/after-pay と同じ bucket after-pay（20/分/IP）。
+//     check_github_repo は bucket mcp_github_repo（6/分/IP。1 回で最大 64MB を GitHub から受け取る）。
 //     超えたら HTTP 429 と JSON-RPC の -32029（message は rate_limited、data.retry_after_s）。
 //     check_x402_seller が桶 mcp で当たったときだけ、data に paid/check の次の一手を足す。文の回数は桶 mcp。他の tool には付けない。
 //   - DB を読めなかったら 503 temporarily_unavailable・Retry-After 30
 //   - 要求ごとに server と transport を作る（共有しない）。応答は全部読み切ってから返す（SSE を開けっぱなしにしない）
 // 自分の HTTP API を経由しない（ライブラリの関数を直接呼ぶ）。
-// check_payment_proof だけは、購入と同じチェーンの読み手で RPC を読む。それ以外の tool は DB だけ。
+// check_payment_proof だけは、購入と同じチェーンの読み手で RPC を読む。check_github_repo は GitHub と OSV だけを読み、DB は読まない。それ以外の tool は DB だけ。
 // ログは logServerErrorSafe だけ。入力の URL・IP・UA の生の値は出さない。
 // ============================================================
 import { NextResponse, type NextRequest } from "next/server";
@@ -39,6 +40,7 @@ import { mcpDeps } from "@/lib/mcp/deps";
 import { userApprovalCapFromUrl } from "@/lib/approve/user-cap";
 import { FIND_TOOL_ENABLED, registerVet402Tools, TOOL_NAMES, type McpRequestState } from "@/lib/mcp/tools";
 import { GATEWAY_PAY_PLAN_TOOL, gatewayPayPlanEnabled } from "@/lib/mcp/gateway-pay-plan";
+import { CHECK_GITHUB_REPO_PER_MIN } from "@/lib/mcp/check-github-repo";
 import { SERVER_INSTRUCTIONS } from "@/lib/mcp/text";
 import { MCP_SERVER_INFO } from "@/lib/mcp/server-info";
 import { keylessDailyMcpGate, requestHasValidApiKey, resolveValidApiKeyId } from "@/lib/keyless-daily/gate";
@@ -250,6 +252,8 @@ async function handlePost(request: NextRequest): Promise<Response> {
             ? { bucket: "mcp_seller", limit: perMin(process.env.MCP_SELLER_RATE_PER_MIN, DEFAULT_SELLER_RATE_PER_MIN) }
             : tool === TOOL_NAMES.requestPaymentApproval
               ? { bucket: "approve-request", limit: 10 }
+              : tool === TOOL_NAMES.checkGithubRepo
+                ? { bucket: "mcp_github_repo", limit: CHECK_GITHUB_REPO_PER_MIN }
               : gatewayPayPlanEnabled() && tool === GATEWAY_PAY_PLAN_TOOL
                 ? { bucket: "mcp_gateway", limit: perMin(process.env.MCP_GATEWAY_RATE_PER_MIN, DEFAULT_GATEWAY_RATE_PER_MIN) }
                 : null;

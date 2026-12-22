@@ -50,17 +50,19 @@ process.exit(sellerLintExitCode(result));
 
 ## Static code audit (local files)
 
-Before deploy, scan the seller integration on disk. The command reads your tree only and sends nothing to vet402.com.
+Before deploy, scan the seller integration on disk. The command reads your tree and sends nothing to vet402.com.
 
 ```bash
-npx vet402 audit <path> [--live <url>] [--json] [--sarif]
+npx vet402 audit <path> [--live <url>] [--advisories] [--json] [--sarif]
 ```
 
-Exit codes: **0** when no **high** static findings remain, **1** when at least one high finding is present, **3** usage error.
+Exit codes: **0** when no **high** static findings remain, **1** when at least one high finding is present or `--advisories` finds a published advisory, **3** usage error.
 
 `--live` adds the unpaid `lint` probe from the previous section into the same report (that part sends one request to your URL).
 
-Each finding names an id, severity, file and line, a one-line fix, and a link to the public fix-first or methodology page vet402 uses when a purchase fails that way. When vet402's public fix-first board groups a related paid failure, the report can also name that group and how many listings it had at generation time.
+`--advisories` reads the exact versions of x402 packages from your lockfiles (npm, pnpm, yarn, bun, poetry, uv, pdm and Pipenv) and compares them with the advisories published on [OSV](https://osv.dev). It sends the package names and versions to api.osv.dev. The report names the advisory id, its link and the fixed version. An old version without a published advisory is listed as `none_published`, and a version that could not be compared as `unread`. `--advisories` is in the repository and in the next npm release after 0.1.10.
+
+Each finding names an id, severity, file and line, what happens, a one-line fix, and a link to the public fix-first or methodology page vet402 uses when a purchase fails that way. When vet402's public fix-first board groups a related paid failure, the report can also name that group and how many listings it had at generation time.
 
 High-severity request-sourcing checks include `payto_from_request` (payTo taken from req body, query, params, headers or parsed JSON) and `price_from_request` (amount, maxAmountRequired, price, asset or network taken the same way). payTo and price must come from seller config or env, not from what the client sent.
 
@@ -68,7 +70,9 @@ Older SARIF uploads and docs may still name the retired rule id `pricing_from_re
 
 `--sarif` prints SARIF 2.1.0 for GitHub code scanning. Upload the file from CI with `github/codeql-action/upload-sarif` (category `vet402-audit`).
 
-The local MCP server (`@vet402/mcp-server`) exposes the same scan as tool `audit_seller_code`. The hosted MCP at vet402.com does not, so seller source never leaves your machine through MCP.
+The local MCP server (`@vet402/mcp-server`) exposes the same scan as tool `audit_seller_code`. That tool reads files on your machine and sends no source to vet402.com.
+
+The hosted MCP at vet402.com has `check_github_repo`. It takes the URL of a public GitHub repository, with an optional branch, tag or commit and folder, and runs the same rules plus the advisory comparison. It reads the files as text, runs none of the code and saves none of it in the vet402 database. The answer counts the files it read and skipped and names the limit if it stopped early. A match is a line to read, and an answer with no match says nothing about files that were skipped. Private repositories need the local command.
 
 ### GitHub Actions (static audit)
 

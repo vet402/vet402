@@ -5,6 +5,7 @@ export {
   type AuditFinding,
   type AuditOptions,
   type AuditResult,
+  type AuditSdkReport,
 } from "./audit/run.js";
 export { renderAuditSarif } from "./audit/sarif.js";
 export { purchaseEvidenceForRule } from "./audit/purchase-evidence.js";
@@ -27,3 +28,12 @@ export {
   type CollectSkipReason,
 } from "./audit/collect.js";
 export { scanFileContent } from "./audit/scan-file.js";
+export {
+  isX402PackageName,
+  lockfileKind,
+  LockfileUnreadable,
+  parseLockfile,
+  type LockfileRead,
+  type SdkPackage,
+} from "./audit/lockfiles.js";
+export { compareVersions, compareWithAdvisories, type SdkAdvisory, type SdkAdvisoryRead } from "./audit/advisories.js";

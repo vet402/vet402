@@ -1,0 +1,33 @@
+// Which files the static rules read. Shared by the local scan (collect.ts) and by vet402.com's GitHub repository check.
+export const SOURCE_EXT = new Set([".ts", ".tsx", ".js", ".jsx", ".mjs", ".cjs", ".py"]);
+export const SKIP_DIR = new Set(["node_modules", "dist", ".git", ".next", "coverage", ".turbo", "build"]);
+/** Languages x402 sellers are written in that no rule reads yet. Reported as not checked. */
+const UNREAD_LANGUAGE_EXT = new Set([
+    ".go", ".rs", ".java", ".kt", ".rb", ".php", ".cs", ".swift", ".sol", ".ex", ".exs", ".vue", ".svelte", ".mts", ".cts",
+]);
+export function extensionOf(path) {
+    const base = path.slice(path.lastIndexOf("/") + 1);
+    const dot = base.lastIndexOf(".");
+    return dot === -1 ? "" : base.slice(dot);
+}
+/** rel uses "/" separators and is relative to the scanned root. */
+export function classifySourcePath(rel) {
+    const ext = extensionOf(rel);
+    const isSource = SOURCE_EXT.has(ext);
+    if (!isSource && !UNREAD_LANGUAGE_EXT.has(ext))
+        return "other";
+    if (inSkippedDirectory(rel))
+        return "skipped_directory";
+    return isSource ? "source" : "unsupported_language";
+}
+export function inSkippedDirectory(rel) {
+    const parts = rel.split("/");
+    parts.pop();
+    return parts.some((p) => SKIP_DIR.has(p));
+}
+/** Test files describe wrong input on purpose, so a hit there says nothing about the running seller. */
+export function isTestPath(rel) {
+    return (/(?:^|\/)(?:tests?|__tests__|__mocks__|fixtures|spec|e2e)\//i.test(rel) ||
+        /\.(?:test|spec)\.[cm]?[jt]sx?$/i.test(rel) ||
+        /(?:^|\/)(?:test_[^/]+|[^/]+_test|conftest)\.py$/i.test(rel));
+}

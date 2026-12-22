@@ -136,6 +136,7 @@ const CALLS: { name: string; args: Record<string, unknown> }[] = [
   { name: "safe_pay_plan", args: { url: "https://seller.example/x" } },
   { name: "request_payment_approval", args: { url: "https://seller.example/x" } },
   { name: "get_payment_approval", args: { approval_id: INJECT } },
+  { name: "check_github_repo", args: { url: INJECT } },
   { name: "get_agent_trust_profile", args: { origin: "https://seller.example" } },
   { name: "get_price_reference", args: { use_bucket: "web-search" } },
   { name: "verify_mandate", args: { mandate: { note: INJECT } } },
