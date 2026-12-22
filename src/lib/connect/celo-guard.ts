@@ -1,0 +1,54 @@
+// /connect#celo: one screen from npm install to a Celo x402 payment that vet402 checks first.
+// The page and tests/connect-celo-guard.test.ts read these strings.
+// The code uses vet402BeforePaymentHook as published in @vet402/sdk 0.11.0 (packages/sdk/src/before-payment.ts).
+// Monthly count comes from BILLING_PLANS, the same source /signup reads.
+import { BILLING_PLANS } from "@/lib/billing/plans";
+import { VERDICT_DOCS } from "@/lib/decision/rules-text";
+
+export const CONNECT_CELO_ID = "celo";
+
+export const CONNECT_CELO_HEADING = "Check a Celo seller before your agent pays";
+
+export const CONNECT_CELO_STEPS = [
+  "Install the vet402 SDK next to the x402 client. No key is needed for this check.",
+  "Put the key of the paying wallet in EVM_PRIVATE_KEY, a server environment variable. Register the hook once. It runs after your client picks a payment option and before your wallet signs.",
+  "To read a seller's record in your own app, get a free key and call GET /api/v1/decision.",
+] as const;
+
+export const CONNECT_CELO_INSTALL = "npm install @vet402/sdk @x402/fetch @x402/evm viem";
+
+export const CONNECT_CELO_HOOK_LINE = "client.onBeforePaymentCreation(vet402BeforePaymentHook());";
+
+export const CONNECT_CELO_CODE = `import { wrapFetchWithPayment, x402Client } from "@x402/fetch";
+import { ExactEvmScheme } from "@x402/evm/exact/client";
+import { privateKeyToAccount } from "viem/accounts";
+import { vet402BeforePaymentHook } from "@vet402/sdk";
+
+const signer = privateKeyToAccount(process.env["EVM_PRIVATE_KEY"] as \`0x\${string}\`);
+const client = new x402Client().register("eip155:42220", new ExactEvmScheme(signer));
+${CONNECT_CELO_HOOK_LINE}
+export const payFetch = wrapFetchWithPayment(fetch, client);`;
+
+export const CONNECT_CELO_STOPS =
+  "The payment stops before signing when the verdict is BLOCK, or when vet402 reports that the payTo, amount, or asset of the chosen option does not match its record. That includes price_unverified, when vet402 cannot compare the amount, evidence_unavailable, when vet402 has no delivered terms to compare with, and payee_unverified_on_rail, when vet402 has not seen that payTo deliver on this network. The error names the reason code. When the 402 lists more than one option with the same payTo, the hook checks the first of them only.";
+
+export const CONNECT_CELO_PASSES =
+  "The payment goes ahead when the verdict is ALLOW or WARN and the terms match. It also goes ahead when vet402 has no record of the URL, or answers with an error. vet402 looks the seller up by the resource URL in the 402, which the seller writes. When that URL differs from the URL vet402 paid, vet402 may have no record of it. Pass onUnknown: \"refuse\" or onLookupError: \"refuse\" to stop in those cases. The hook does not ask vet402 when the resource URL is not http or https, cannot be parsed, or points to a local or private host or to vet402.com. The payment then goes ahead even with onUnknown: \"refuse\" or onLookupError: \"refuse\".";
+
+export const CONNECT_CELO_MONTHLY = `A free key includes ${BILLING_PLANS.free.monthlyLimit.toLocaleString("en-US")} keyed calls a month.`;
+
+export const CONNECT_CELO_KEY_NOTE =
+  "Keep the key in a server environment variable. Leave the key out of browser code.";
+
+export const CONNECT_CELO_CURL = [
+  `curl -s -H "Authorization: Bearer $VET402_API_KEY" \\`,
+  `  "https://vet402.com/api/v1/decision?url=https%3A%2F%2Fgateway.usebuy.ai%2Fchainstack%2Fcelo&method=POST&network=eip155%3A42220"`,
+].join("\n");
+
+// VERDICT_DOCS.WARN ends with a sentence about guards that refuse a WARN. The hook on this page lets a WARN pay, so that sentence is left out here.
+const WARN_GUARD_SENTENCE = " The SDK and the middleware refuse a WARN unless you opt out.";
+const CELO_WARN_DOC = VERDICT_DOCS.WARN.endsWith(WARN_GUARD_SENTENCE)
+  ? VERDICT_DOCS.WARN.slice(0, -WARN_GUARD_SENTENCE.length)
+  : VERDICT_DOCS.WARN;
+
+export const CONNECT_CELO_VERDICTS = `recommendation is ALLOW, WARN or BLOCK. ALLOW: ${VERDICT_DOCS.ALLOW} WARN: ${CELO_WARN_DOC} The hook above lets a WARN pay only when vet402 has delivered terms that match the chosen option. BLOCK: ${VERDICT_DOCS.BLOCK}`;
