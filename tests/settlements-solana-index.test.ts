@@ -145,16 +145,34 @@ test("新しい署名が 26 件を超えても before でページングして�
   assert.equal(store.persisted.length, total + 2);
 });
 
-test("予算切れで途中終了したときはチェックポイントを進めない", async () => {
+// 2026-12-23 置き換え: 旧判定「予算切れでは checkpoint を進めない」は、新しい署名が 1,000 件を超える
+// 受取先（本番の 12Ec2c…）を毎回同じ所で切り、その受取先も後ろの受取先も永久に追いつかせなかった。
+// 新しい性質: 処理し終えた署名までは保存し、次回はその続きから読む。二重記帳も取りこぼしも無い
+// （分けて読んでも 1 回で読んでも記帳の集合が同じ——差分試験は settlements-solana-index-partial-1223）。
+test("予算切れでも処理し終えた署名までは保存し、次回その続きから読む（二重記帳も取りこぼしも無い）", async () => {
   const list = Array.from({ length: 30 }, (_, i) => sig(30 - i));
-  const { rpc } = fakeRpc({ P: list });
+  const { rpc, calls } = fakeRpc({ P: list });
   const store = fakeStore(["P"]);
   let t = 0;
   // 各 now() 呼び出しで 10ms 進む → 予算 45ms は署名処理の途中で切れる
   const s = await runSolanaIndex(store.deps(rpc), { budgetMs: 45, now: () => (t += 10) });
-  assert.ok(store.persisted.length > 0 && store.persisted.length < 30, `途中で止まる (${store.persisted.length})`);
-  assert.equal(store.checkpoints.has(`${SOLANA_CHECKPOINT_SCOPE_PREFIX}P`), false, "チェックポイントは書かれない");
+  const firstCount = store.persisted.length;
+  assert.ok(firstCount > 0 && firstCount < 30, `途中で止まる (${firstCount})`);
   assert.equal(s.budgetExhausted, true);
+  assert.equal(s.partialPayees, 1);
+  const cp = store.checkpoints.get(`${SOLANA_CHECKPOINT_SCOPE_PREFIX}P`);
+  assert.ok(cp, "処理済みの分は保存される");
+  const lastDone = store.persisted[firstCount - 1].signature;
+
+  const s2 = await runSolanaIndex(store.deps(rpc));
+  assert.equal(s2.budgetExhausted, false);
+  assert.equal(calls[1].before, lastDone, "次回は処理し終えた署名の続き（before）から読む");
+  const seen = store.persisted.map((p) => p.signature);
+  assert.equal(new Set(seen).size, seen.length, "同じ署名を二度記帳しない");
+  assert.deepEqual(new Set(seen), new Set(list.map((x) => x.signature)), "処理していない署名を飛ばさない");
+  const done = store.checkpoints.get(`${SOLANA_CHECKPOINT_SCOPE_PREFIX}P`)!;
+  assert.equal(done.lastSignature, list[0].signature, "窓が閉じたら最新の署名が床になる");
+  assert.equal(done.lastSlot, BigInt(list[0].slot));
 });
 
 test("署名が無い受取先もチェックポイントに触れて順番を後ろへ回す（飢餓防止）", async () => {
@@ -174,10 +192,11 @@ test("旧形式（slot だけ）のチェックポイントでも動く: slot �
   const s = await runSolanaIndex(store.deps(rpc));
   assert.equal(calls[0].until, undefined);
   assert.equal(s.signatures, 2);
+  // 2026-12-23: 窓は新しい側から下へ伸ばすので処理は新しい順（記帳は upsert で順序に依らない）。見るのは集合。
   assert.deepEqual(
-    store.persisted.map((p) => p.signature),
-    [sig(4).signature, sig(5).signature],
-    "古い順に処理する",
+    new Set(store.persisted.map((p) => p.signature)),
+    new Set([sig(4).signature, sig(5).signature]),
+    "slot 以下は捨て、より新しい 2 件だけを記帳する",
   );
   assert.equal(store.checkpoints.get(`${SOLANA_CHECKPOINT_SCOPE_PREFIX}P`)!.lastSignature, sig(5).signature);
 });

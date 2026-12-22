@@ -12,7 +12,7 @@
 //   - 署名は保存済みの最新署名を `until` に、`before` でページングして取り切る。
 //     チェックポイントは slot + 最新署名（indexer_checkpoints.last_cursor）。
 //     旧行（slot だけ）は until 無しで読み、slot 以下を捨てる——後方互換。
-//   - 予算切れで途中終了した受取先はチェックポイントを進めない（次回、先頭で再開）。
+//   - （2026-12-23 で置き換え: 下の「途中まで進める」）
 //   - SOLANA_RPC_URL 未設定は公開 RPC へ黙って倒れず skipped を返す（fail-loud）。
 //   - RPC/DB の失敗は数えるだけでなく理由をログに出す。
 //
@@ -20,6 +20,14 @@
 //   決済（TransferChecked）が口座一覧に載せるのは ATA だけで、本体は載らない（公開 RPC で実測:
 //   本体の署名一覧に取引 0/3・ATA には 3/3、palmyr.ai の受取人1件の直近30日は本体 3 件／ATA 155 件）。
 //   ATA の履歴は旧 scope（本体のカーソル）を引き継がず、新しい scope で最初から読む。
+//
+// 2026-12-23 途中まで進める: 旧版は予算切れの受取先のチェックポイントを一切進めず、走査も打ち切った。
+//   新しい署名が 1,000 件を超える受取先（本番の 12Ec2c…）は毎回同じ所で切れて updated_at も進まず、
+//   未索引の先頭に居座り、後ろの受取先も永久に回らなかった（本番の Solana 索引は 0 件）。
+//   ページ上限に当たった受取先は 1,000 件より古い履歴を捨てて前進していた（取りこぼし）。
+//   いまは「床（この署名以下は処理済み）＋窓（床より上で処理済みの連続区間 [resume..top]）」を
+//   last_cursor に持ち、処理し終えた署名まで保存して、次回は窓の下端（before=resume, until=床）から続ける。
+//   窓が床に届いたら top が新しい床になる。分けて読んでも 1 回で読んでも記帳の集合は同じ。
 // ============================================================
 import { sql } from "drizzle-orm";
 import { PublicKey, type Connection } from "@solana/web3.js";
@@ -43,13 +51,15 @@ export type SolanaIndexSummary = {
   inserted: number;
   updated: number;
   errors: number;
-  /** 締切で途中終了した（少なくとも 1 受取先のチェックポイントを進めていない）。 */
+  /** 締切で走査を打ち切った（処理済みの署名までは保存済み・続きは次回）。 */
   budgetExhausted: boolean;
+  /** 締切かページ上限で、追いつき切らずに窓を残した受取先の数（次回その続きから読む）。 */
+  partialPayees: number;
 };
 
 export const SOLANA_MAX_PAYEES_PER_RUN = 40;
 export const SOLANA_MAX_SIGNATURES_PER_PAYEE = 25; // 1 ページの署名数
-/** 1 受取先・1 走査で読むページ数の上限（25 × 40 = 1,000 署名）。超えた分は古い履歴として捨て、ログに出す。 */
+/** 1 受取先・1 走査で読むページ数の上限（25 × 40 = 1,000 署名）。超えた分は窓に残して次回その続きから読む。 */
 export const SOLANA_MAX_PAGES_PER_PAYEE = 40;
 
 type TokenBalance = { accountIndex: number; mint: string; owner?: string; uiTokenAmount: { amount: string } };
@@ -68,7 +78,33 @@ export type SolanaRpc = {
   } | null>;
 };
 
+/**
+ * lastSlot = 床の slot（旧形式の行は slot だけが床）。lastSignature = last_cursor の中身で、
+ * 床の署名そのもの（従来どおり）か、窓を持つ `v2|床|resume|top|topSlot`（parseSolanaCursor）。
+ */
 export type SolanaCheckpoint = { lastSlot: bigint; lastSignature: string | null };
+
+/** 床より上で処理済みの連続区間。resume = 処理した最も古い署名（次の before）。null は未処理（保存しない）。 */
+export type SolanaWindow = { top: string; topSlot: bigint; resume: string | null };
+
+const CURSOR_V2 = "v2";
+
+/** last_cursor → 床と窓。旧形式（署名 1 つ・null）はそのまま床。base58 は `|` を含まない。純関数。 */
+export function parseSolanaCursor(raw: string | null): { floor: string | null; window: SolanaWindow | null } {
+  if (!raw) return { floor: null, window: null };
+  const parts = raw.split("|");
+  if (parts[0] !== CURSOR_V2) return { floor: raw, window: null };
+  if (parts.length !== 5 || !parts[2] || !parts[3] || !/^\d+$/.test(parts[4])) {
+    throw new Error(`solana cursor: malformed ${JSON.stringify(raw)}`);
+  }
+  return { floor: parts[1] || null, window: { resume: parts[2], top: parts[3], topSlot: BigInt(parts[4]) } };
+}
+
+/** 床と窓 → last_cursor。窓が無い（か未処理の）ときは従来どおり床の署名だけ。純関数。 */
+export function formatSolanaCursor(floor: string | null, win: SolanaWindow | null): string | null {
+  if (!win || !win.resume) return floor;
+  return [CURSOR_V2, floor ?? "", win.resume, win.top, win.topSlot.toString()].join("|");
+}
 
 export type SolanaPayeeRow = { payTo: string; checkpointUpdatedAt: Date | null };
 
@@ -152,10 +188,25 @@ export async function runSolanaIndex(
     updated: 0,
     errors: 0,
     budgetExhausted: false,
+    partialPayees: 0,
   };
   const { budgetMs = 90_000, now = Date.now } = options;
   const startedAt = now();
   const overBudget = () => now() - startedAt > budgetMs;
+
+  const processSignature = async (payee: string, s: SolanaSignatureInfo) => {
+    if (s.err) return;
+    summary.signatures++;
+    const tx = await deps.rpc.getParsedTransaction(s.signature);
+    if (!tx?.meta) return;
+    const moved = extractUsdcTransfer(tx.meta.preTokenBalances ?? [], tx.meta.postTokenBalances ?? [], payee, SOLANA_USDC_MINT);
+    if (!moved) return;
+    // 配線が number に揃えるが、bigint が来ても落ちないよう本体でも Number に通す。
+    const blockTime = tx.blockTime != null && Number(tx.blockTime) > 0 ? new Date(Number(tx.blockTime) * 1000) : null;
+    const outcome = await deps.persist({ signature: s.signature, slot: s.slot, payee, amount: moved.amount, payer: moved.payer, blockTime });
+    if (outcome === "inserted") summary.inserted++;
+    else summary.updated++;
+  };
 
   const payees = selectPayeesForRun(await deps.listPayees());
   summary.payees = payees.length;
@@ -177,80 +228,94 @@ export async function runSolanaIndex(
         continue;
       }
       const cp = (await deps.getCheckpoint(scope)) ?? { lastSlot: 0n, lastSignature: null };
+      const parsed = parseSolanaCursor(cp.lastSignature);
 
-      // 1) 署名を新しい順に集める。until = 保存済み署名（無ければ slot で止める）。
-      const collected: SolanaSignatureInfo[] = [];
-      let before: string | undefined;
+      // 状態: 床（floor）以下は処理済み。窓（win）があれば [win.resume .. win.top] も処理済みで、
+      // 未処理は床と win.resume の間（両端を含まない）だけ。署名一覧は新しい順なので、
+      // 窓は上（新しい側）から下へ 1 件ずつ伸ばし、処理した署名を resume に置く。
+      let floor = parsed.floor;
+      let floorSlot = cp.lastSlot;
+      let win: SolanaWindow | null = parsed.window;
+      // 前回の窓を閉じたら、その間に積まれた新しい署名をもう 1 窓だけ読む（定常時は 1 ページで済む）。
+      let readFreshAfterClose = win !== null;
+      let dirty = false;
       let pages = 0;
-      let complete = false;
       let cut = false;
-      while (pages < SOLANA_MAX_PAGES_PER_PAYEE) {
-        if (overBudget()) {
-          cut = true;
-          break;
-        }
-        const page = await deps.rpc.getSignaturesForAddress(address, {
-          limit: SOLANA_MAX_SIGNATURES_PER_PAYEE,
-          before,
-          until: cp.lastSignature ?? undefined,
-        });
-        pages++;
-        let reachedOld = false;
-        for (const s of page) {
-          if (BigInt(s.slot) <= cp.lastSlot) {
-            reachedOld = true;
+      let pageCapped = false;
+      const save = async () => {
+        await deps.setCheckpoint(scope, { lastSlot: floorSlot, lastSignature: formatSolanaCursor(floor, win) });
+        dirty = false;
+      };
+
+      try {
+        scan: while (true) {
+          if (pages >= SOLANA_MAX_PAGES_PER_PAYEE) {
+            pageCapped = true;
             break;
           }
-          collected.push(s);
+          if (overBudget()) {
+            cut = true;
+            break;
+          }
+          const page = await deps.rpc.getSignaturesForAddress(address, {
+            limit: SOLANA_MAX_SIGNATURES_PER_PAYEE,
+            before: win?.resume ?? undefined,
+            until: floor ?? undefined,
+          });
+          pages++;
+          let reachedFloor = false;
+          for (const s of page) {
+            // 旧形式（slot だけ・署名なし）の床は until が使えないので slot で止める。
+            if (floor === null && BigInt(s.slot) <= floorSlot) {
+              reachedFloor = true;
+              break;
+            }
+            if (overBudget()) {
+              cut = true;
+              break scan;
+            }
+            if (!win) win = { top: s.signature, topSlot: BigInt(s.slot), resume: null };
+            await processSignature(payee, s);
+            win.resume = s.signature;
+            dirty = true;
+          }
+          if (reachedFloor || page.length < SOLANA_MAX_SIGNATURES_PER_PAYEE) {
+            // 窓が床まで届いた: 窓の先頭が新しい床。署名 0 件でも触れて updated_at を進める（飢餓防止）。
+            if (win) {
+              floor = win.top;
+              if (win.topSlot > floorSlot) floorSlot = win.topSlot;
+              win = null;
+            }
+            dirty = true;
+            if (!readFreshAfterClose) break;
+            readFreshAfterClose = false;
+            continue;
+          }
+          // ページの区切りごとに保存する（関数ごと落ちても、処理済みの分は次回読み直さない）。
+          if (dirty) await save();
         }
-        if (reachedOld || page.length < SOLANA_MAX_SIGNATURES_PER_PAYEE) {
-          complete = true;
-          break;
+      } finally {
+        // 予算切れ・ページ上限・RPC の失敗のどれでも、処理し終えた署名までは進める。
+        if (dirty) {
+          try {
+            await save();
+          } catch (error) {
+            summary.errors++;
+            logServerErrorSafe(`settlements.index-solana.checkpoint payee=${payee}`, error);
+          }
         }
-        before = page[page.length - 1].signature;
       }
+      if (cut || pageCapped) summary.partialPayees++;
       if (cut) {
         summary.budgetExhausted = true;
         break;
       }
-      if (!complete) {
+      if (pageCapped) {
         logServerErrorSafe(
           "settlements.index-solana.page_cap",
-          new Error(`payee ${payee}: more than ${SOLANA_MAX_PAGES_PER_PAYEE * SOLANA_MAX_SIGNATURES_PER_PAYEE} new signatures; older history skipped`),
+          new Error(`payee ${payee}: more than ${SOLANA_MAX_PAGES_PER_PAYEE * SOLANA_MAX_SIGNATURES_PER_PAYEE} signatures this run; resuming from the saved window next run`),
         );
       }
-
-      // 2) 古い順に処理する。途中で締切なら何も進めない（upsert は冪等なので再実行で揃う）。
-      let maxSlot = cp.lastSlot;
-      for (let i = collected.length - 1; i >= 0; i--) {
-        if (overBudget()) {
-          cut = true;
-          break;
-        }
-        const s = collected[i];
-        if (BigInt(s.slot) > maxSlot) maxSlot = BigInt(s.slot);
-        if (s.err) continue;
-        summary.signatures++;
-        const tx = await deps.rpc.getParsedTransaction(s.signature);
-        if (!tx?.meta) continue;
-        const moved = extractUsdcTransfer(tx.meta.preTokenBalances ?? [], tx.meta.postTokenBalances ?? [], payee, SOLANA_USDC_MINT);
-        if (!moved) continue;
-        // 配線が number に揃えるが、bigint が来ても落ちないよう本体でも Number に通す。
-        const blockTime = tx.blockTime != null && Number(tx.blockTime) > 0 ? new Date(Number(tx.blockTime) * 1000) : null;
-        const outcome = await deps.persist({ signature: s.signature, slot: s.slot, payee, amount: moved.amount, payer: moved.payer, blockTime });
-        if (outcome === "inserted") summary.inserted++;
-        else summary.updated++;
-      }
-      if (cut) {
-        summary.budgetExhausted = true;
-        break;
-      }
-
-      // 3) 完走した受取先だけ前進。署名 0 件でも触れて updated_at を進める（飢餓防止）。
-      await deps.setCheckpoint(scope, {
-        lastSlot: maxSlot,
-        lastSignature: collected[0]?.signature ?? cp.lastSignature,
-      });
     } catch (error) {
       summary.errors++;
       logServerErrorSafe(`settlements.index-solana payee=${payee}`, error);
@@ -346,6 +411,7 @@ export async function indexSolana(
     updated: 0,
     errors: 0,
     budgetExhausted: false,
+    partialPayees: 0,
   };
   if (process.env.OBSERVATORY_SOLANA_INDEX_ENABLED === "false") return { ...base, skipped: "disabled" };
   const rpcUrl = process.env.SOLANA_RPC_URL;
