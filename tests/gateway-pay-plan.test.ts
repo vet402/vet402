@@ -632,3 +632,22 @@ test("the MCP route uses the process cache: a fresh entry answers without readin
   }
   assert.equal(circleCalls, 0, "the route read Circle instead of the process cache");
 });
+
+test("flag off: 17 calls of gateway_pay_plan from one IP answer like origin/main (200, tool not found), no mcp_gateway 429", async () => {
+  const prev = process.env.MCP_GATEWAY_RATE_PER_MIN;
+  delete process.env.MCP_GATEWAY_RATE_PER_MIN;
+  try {
+    await withFlag(undefined, async () => {
+      for (let i = 1; i <= 17; i++) {
+        const r = await post({ jsonrpc: "2.0", id: i, method: "tools/call", params: { name: "gateway_pay_plan", arguments: { address: USER } } }, "192.0.2.91");
+        assert.equal(r.res.status, 200, `call ${i}`);
+        const body = r.json as { result?: { isError?: boolean; content?: { text: string }[] }; error?: { message?: string } };
+        const text = body.result?.content?.[0]?.text ?? body.error?.message ?? "";
+        assert.match(text, /not found/i, `call ${i}: ${text}`);
+      }
+    });
+  } finally {
+    if (prev === undefined) delete process.env.MCP_GATEWAY_RATE_PER_MIN;
+    else process.env.MCP_GATEWAY_RATE_PER_MIN = prev;
+  }
+});

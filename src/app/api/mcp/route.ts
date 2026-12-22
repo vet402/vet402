@@ -37,7 +37,7 @@ import { scheduleKeylessCallerRecord } from "@/lib/api/keyless-callers";
 import { logServerErrorSafe } from "@/lib/util/log-safe";
 import { mcpDeps } from "@/lib/mcp/deps";
 import { FIND_TOOL_ENABLED, registerVet402Tools, TOOL_NAMES, type McpRequestState } from "@/lib/mcp/tools";
-import { GATEWAY_PAY_PLAN_TOOL } from "@/lib/mcp/gateway-pay-plan";
+import { GATEWAY_PAY_PLAN_TOOL, gatewayPayPlanEnabled } from "@/lib/mcp/gateway-pay-plan";
 import { SERVER_INSTRUCTIONS } from "@/lib/mcp/text";
 import { MCP_SERVER_INFO } from "@/lib/mcp/server-info";
 import { keylessDailyMcpGate, requestHasValidApiKey, resolveValidApiKeyId } from "@/lib/keyless-daily/gate";
@@ -246,7 +246,7 @@ async function handlePost(request: NextRequest): Promise<Response> {
             ? { bucket: "mcp_seller", limit: perMin(process.env.MCP_SELLER_RATE_PER_MIN, DEFAULT_SELLER_RATE_PER_MIN) }
             : tool === TOOL_NAMES.requestPaymentApproval
               ? { bucket: "approve-request", limit: 10 }
-              : tool === GATEWAY_PAY_PLAN_TOOL
+              : gatewayPayPlanEnabled() && tool === GATEWAY_PAY_PLAN_TOOL
                 ? { bucket: "mcp_gateway", limit: perMin(process.env.MCP_GATEWAY_RATE_PER_MIN, DEFAULT_GATEWAY_RATE_PER_MIN) }
                 : null;
   if (extra) {
