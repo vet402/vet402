@@ -59,11 +59,15 @@ export async function getApprovalById(db: Db, id: string): Promise<ApprovalRow |
   if (!row) return null;
   const now = new Date();
   if (row.status === "pending" && row.expiresAt <= now) {
-    await db
+    const closed = await db
       .update(paymentApprovalRequests)
       .set({ status: "expired" })
-      .where(and(eq(paymentApprovalRequests.id, id), eq(paymentApprovalRequests.status, "pending")));
-    return { ...row, status: "expired" };
+      .where(and(eq(paymentApprovalRequests.id, id), eq(paymentApprovalRequests.status, "pending")))
+      .returning({ id: paymentApprovalRequests.id });
+    if (closed.length > 0) return { ...row, status: "expired" };
+    // 読んだ後に、署名か却下が先に入った。古い行で「署名なしの期限切れ」と言うと二重払いの案内になるので、読み直す。
+    const latest = await db.select().from(paymentApprovalRequests).where(eq(paymentApprovalRequests.id, id)).limit(1);
+    return latest[0] ?? null;
   }
   if (row.status === "approved" && row.headerClearAt && row.headerClearAt <= now && row.paymentHeaderValue) {
     await db

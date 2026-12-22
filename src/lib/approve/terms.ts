@@ -8,6 +8,7 @@ import {
   type TermsAccept,
 } from "../../../packages/sdk/src/terms-match";
 import { APPROVAL_MAX_AMOUNT_ATOMIC, APPROVAL_NETWORK } from "./constants";
+import { usdNumberToAtomicFloor } from "./user-cap";
 
 export type ApprovalTermsOk = {
   accept: TermsAccept;
@@ -90,6 +91,6 @@ export function termsFromLiveAndCheck(
 export function withinOptionalMaxUsd(amountLedger: string, maxUsd: number | undefined): boolean {
   if (maxUsd === undefined) return true;
   if (!Number.isFinite(maxUsd) || maxUsd <= 0) return false;
-  const cap = BigInt(Math.min(maxUsd, 5) * 1_000_000);
+  const cap = usdNumberToAtomicFloor(Math.min(maxUsd, 5));
   return BigInt(amountLedger) <= cap;
 }

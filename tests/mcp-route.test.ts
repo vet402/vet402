@@ -125,6 +125,7 @@ test("#1 2025-06-18 で initialize → tools/list: ① ③ ②、各 tool に ti
           t.name === "check_nearai_attestation" ||
           t.name === "gateway_pay_plan" ||
           t.name === "check_github_repo" ||
+          t.name === "get_payment_approval" ||
           t.name === "request_payment_approval",
       },
       `${t.name} annotations`,
@@ -533,6 +534,15 @@ test("429 の価格は route に直書きせず、コメントは MCP を REST �
     assert.match(src, /mcpCheckRateLimitedNextStep/);
     assert.match(src, /\.message/);
   }
+});
+
+test("get_payment_approval は 1 分 30 回の別枠を持ち、超えても他の tool を止めない", async () => {
+  const ip = "203.0.113.83";
+  const poll = () => post(call("get_payment_approval", {}), { ...V2025, "x-real-ip": ip });
+  for (let i = 0; i < 30; i++) assert.equal((await poll()).res.status, 200, `call ${i + 1}`);
+  assert.equal((await poll()).res.status, 429);
+  const other = await post(call("check_x402_seller", { url: "http://x.example/a" }), { ...V2025, "x-real-ip": ip });
+  assert.equal(other.res.status, 200);
 });
 
 test("③ check_my_x402_endpoint は別の低い枠（bucket mcp_seller・MCP_SELLER_RATE_PER_MIN）を持ち、他の tool を止めない", async () => {

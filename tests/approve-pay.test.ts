@@ -212,6 +212,13 @@ test("termsFromLiveAndCheck refuses amount above per-request cap", () => {
 test("withinOptionalMaxUsd enforces agent max_amount_usd cap", () => {
   assert.equal(withinOptionalMaxUsd("20000", 0.01), false);
   assert.equal(withinOptionalMaxUsd("10000", 0.02), true);
+  // 2.01 * 1e6 は浮動小数で 2009999.99… になる。どの 0.01 刻みでも例外にせず、ちょうどの額は通し、1 単位でも超えたら断る。
+  for (let cents = 1; cents <= 500; cents++) {
+    const units = cents * 10_000;
+    assert.equal(withinOptionalMaxUsd(String(units), cents / 100), true, `${cents} cents`);
+    assert.equal(withinOptionalMaxUsd(String(units + 1), cents / 100), false, `${cents} cents + 1 unit`);
+  }
+  assert.equal(withinOptionalMaxUsd("5000001", 100), false);
 });
 
 test("reject route returns 503 unavailable when handleApprovalReject throws", async () => {

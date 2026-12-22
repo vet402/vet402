@@ -6,6 +6,7 @@ import { NextRequest } from "next/server";
 import { classifyWalletCode, checkApprovalWallet } from "@/lib/approve/wallet-code";
 import { parseUserApprovalCap, userApprovalCapFromUrl, usdTextToAtomic, withinUserApprovalCap } from "@/lib/approve/user-cap";
 import { requestPaymentApproval, type RequestApprovalIo, type RequestPaymentApprovalInput, type RequestPaymentApprovalResult } from "@/lib/approve/request";
+import { nextAfterApprovalRequest } from "@/lib/approve/next-action";
 import { requestApprovalFromQuery, FROM_QUERY_MAX_TRIES } from "@/lib/approve/from-query";
 import type { CheckSellerOutput, FindSellersOutput } from "@/lib/mcp/schemas";
 import type { CheckSellerDeps } from "@/lib/mcp/check-seller-deps";
@@ -226,6 +227,7 @@ const OK_APPROVAL = (url: string): RequestPaymentApprovalResult => ({
   poll: { tool: "get_payment_approval", id: "x" },
   retrieval_token: "t",
   status: "pending",
+  ...nextAfterApprovalRequest({ id: "x", retrievalToken: "t" }),
 });
 
 test("#5 query: skips non-Base and over-cap rows, returns the first approval with the chosen url", async () => {

@@ -6,6 +6,7 @@ import { diagnoseLive } from "@/lib/diagnose/diagnose";
 import type { CheckSellerDeps, CheckSellerFn } from "@/lib/mcp/check-seller-deps";
 import { parseListingNetworkQuery } from "@/lib/answer/network-query";
 import { APPROVAL_NETWORK, APPROVE_PAGE_BASE } from "./constants";
+import { nextAfterApprovalRequest, type ApprovalNextFields } from "./next-action";
 import { expiresAtFrom, insertApprovalRequest, mintApprovalInsertSecrets, newApprovalId } from "./store";
 import { pickBaseAcceptFromParsed, termsFromLiveAndCheck, withinOptionalMaxUsd } from "./terms";
 import { pinnedAssetFor, usdAtomic } from "@/lib/diagnose/assets";
@@ -39,7 +40,7 @@ export const USER_CAP_REFUSAL = {
 };
 
 export type RequestPaymentApprovalResult =
-  | {
+  | ({
       ok: true;
       approval_id: string;
       approval_url: string;
@@ -47,7 +48,7 @@ export type RequestPaymentApprovalResult =
       poll: { tool: "get_payment_approval"; id: string };
       retrieval_token: string;
       status: "pending";
-    }
+    } & ApprovalNextFields)
   | { ok: false; refused: true; reason: string; codes: string[] };
 
 /** 試験で差し替える口（本番は既定のまま）。 */
@@ -194,5 +195,6 @@ export async function requestPaymentApproval(
     poll: { tool: "get_payment_approval", id },
     retrieval_token: secrets.retrievalToken,
     status: "pending",
+    ...nextAfterApprovalRequest({ id, retrievalToken: secrets.retrievalToken }),
   };
 }

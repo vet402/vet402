@@ -2593,9 +2593,10 @@ paths:
         minute per IP for `find_x402_sellers` (`MCP_FIND_RATE_PER_MIN`) and
         30 per         minute per IP for `check_my_x402_endpoint`
         (`MCP_SELLER_RATE_PER_MIN`), 20 per minute per IP for `check_payment_proof`
-        (shared with POST /api/v1/payment-proof), and 30 per minute per IP for
-        `check_8004_agent` (shared with GET /api/v1/erc8004/check), and 6 per minute
-        per IP for `check_github_repo`, each on top of the first. The
+        (shared with POST /api/v1/payment-proof), 10 per minute per IP for
+        `request_payment_approval`, 30 per minute per IP for `get_payment_approval`,
+        30 per minute per IP for `check_8004_agent` (shared with GET /api/v1/erc8004/check),
+        and 6 per minute per IP for `check_github_repo`, each on top of the first. The
         request body is capped at 64 KB and JSON-RPC batches are refused.
         Most tools read vet402's own database. The tools that also send outbound
         requests include `check_8004_agent`, which reads the public ERC-8004 registry over RPC
@@ -2603,6 +2604,7 @@ paths:
         `check_payment_proof` and `check_after_payment`, which read the transaction over the
         RPC of its chain, `check_concordium_agent`, which reads vet402-concordium.fly.dev,
         `request_payment_approval`, which requests the x402 URL to read its payment terms,
+        `get_payment_approval`, which reads USDC on Base when the signed header is no longer held,
         `check_github_repo`, which downloads one public repository from github.com and
         codeload.github.com and sends the x402 package names and versions to api.osv.dev, and
         `gateway_pay_plan` (listed when `GATEWAY_PAY_PLAN_ENABLED` is on), which sends the

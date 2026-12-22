@@ -79,8 +79,8 @@ export const TOOL_TEXT = {
     title: "Read a payment approval request",
     description:
       "Required: id and retrieval_token from request_payment_approval. Returns status pending, approved, expired, or rejected. " +
-      "When approved, returns payment_header (X-PAYMENT or PAYMENT-SIGNATURE) once if retrieval_token matches. A second poll returns approved with payment_header null. " +
-      "After paying, use check_payment_proof and check_after_payment as described in after_pay. vet402 does not relay payment to the seller.",
+      "When approved, returns payment_header (X-PAYMENT or PAYMENT-SIGNATURE) once if retrieval_token matches. A second poll returns approved with payment_header null, and vet402 reads USDC on Base to tell whether the earlier signature was used. " +
+      "Follow next_action in each answer. After paying, use check_payment_proof and check_after_payment as described in after_pay. vet402 does not relay payment to the seller.",
   },
   get_price_reference: {
     title: "Delivery-adjusted price reference by use",
@@ -348,6 +348,36 @@ export const OUTPUT_TEXT = {
 
 const USE_BUCKET_DOC = "See https://vet402.com/docs/api#capability-tags.";
 
+/** 承認払いの next_step。鍵は next_action.reason_code と同じ（src/lib/approve/next-action.ts）。 */
+export const APPROVAL_NEXT_TEXT = {
+  open_approval_url:
+    "Ask the person to open approval_url and approve or reject there. Then call get_payment_approval with next_action.mcp_args.",
+  approval_pending:
+    "The person has not decided yet. Wait retry_after_seconds, then call get_payment_approval again with the same id and retrieval_token.",
+  retrieval_token_required:
+    "Call get_payment_approval with the retrieval_token that request_payment_approval returned for this id. Do not request another approval for this purchase while this one is unresolved.",
+  pay_seller_once:
+    "Call listing_url once with method, the payment_header, and the body this seller needs. Keep the HTTP status and the PAYMENT-RESPONSE header. " +
+    "A 2xx response with the content is your own HTTP observation of delivery. check_after_payment reads the chain and vet402 records and does not see that response. " +
+    "Call check_after_payment with next_action.mcp_args and payment_response, then give the person the transaction and record_url, the vet402 record page of this seller. " +
+    "If no PAYMENT-RESPONSE came back, do not pay again. Call get_payment_approval again and follow its next_action.",
+  approval_expired_unsigned:
+    "The approval expired without a signature, so no payment was authorized. You can request a new approval. Pass the same max_amount_usd if you set one.",
+  approval_rejected_unsigned:
+    "The person rejected this approval, so no payment was authorized. Request a new approval if the person asks for it. Pass the same max_amount_usd if you set one.",
+  authorization_used:
+    "USDC on Base shows this authorization as used or canceled. Do not pay again. Call check_after_payment with the PAYMENT-RESPONSE you kept. " +
+    "If you have none, pass network and transaction from the person's wallet history in place of payment_response. record_url is the vet402 record page of this seller.",
+  authorization_unused_expired:
+    "The payment_header was returned earlier or cleared. USDC on Base shows the authorization unused and its time window has passed, so it can no longer pay. You can request a new approval. Pass the same max_amount_usd if you set one.",
+  authorization_unused_live:
+    "The payment_header was returned earlier or cleared. USDC on Base shows the authorization unused, and it can still pay. Do not request a new approval yet. Wait retry_after_seconds, then call get_payment_approval again.",
+  authorization_unreadable:
+    "The payment_header was returned earlier or cleared, and vet402 could not read on Base whether the authorization was used. Do not pay again. Wait retry_after_seconds, then call get_payment_approval again.",
+  authorization_record_incomplete:
+    "The stored record of this approval lacks the values needed to tell whether an earlier signature can still pay. Do not pay again. Ask the person to look at the wallet history for this purchase.",
+} as const;
+
 /** エラーの語（isError の本文）。 */
 export const ERROR_TEXT = {
   invalid_repo_url:
@@ -432,6 +462,6 @@ export const ERROR_TEXT = {
 export function allFixedText(): string[] {
   const out: string[] = [SERVER_INSTRUCTIONS];
   for (const t of Object.values(TOOL_TEXT)) out.push(t.title, t.description);
-  out.push(...Object.values(INPUT_TEXT), ...Object.values(OUTPUT_TEXT), ...Object.values(ERROR_TEXT), ...Object.values(TOOL_EMPTY_HINT));
+  out.push(...Object.values(INPUT_TEXT), ...Object.values(OUTPUT_TEXT), ...Object.values(ERROR_TEXT), ...Object.values(TOOL_EMPTY_HINT), ...Object.values(APPROVAL_NEXT_TEXT));
   return out;
 }

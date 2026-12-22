@@ -17,13 +17,14 @@
 //     ③ は bucket mcp_seller（MCP_SELLER_RATE_PER_MIN・既定 30）、
 //     check_payment_proof は POST /api/v1/payment-proof と同じ bucket payment-proof（20/分/IP）、
 //     check_after_payment は POST /api/v1/after-pay と同じ bucket after-pay（20/分/IP）。
+//     request_payment_approval は bucket approve-request（10/分/IP）、get_payment_approval は bucket approve-get（30/分/IP）。
 //     check_github_repo は bucket mcp_github_repo（6/分/IP。1 回で最大 64MB を GitHub から受け取る）。
 //     超えたら HTTP 429 と JSON-RPC の -32029（message は rate_limited、data.retry_after_s）。
 //     check_x402_seller が桶 mcp で当たったときだけ、data に paid/check の次の一手を足す。文の回数は桶 mcp。他の tool には付けない。
 //   - DB を読めなかったら 503 temporarily_unavailable・Retry-After 30
 //   - 要求ごとに server と transport を作る（共有しない）。応答は全部読み切ってから返す（SSE を開けっぱなしにしない）
 // 自分の HTTP API を経由しない（ライブラリの関数を直接呼ぶ）。
-// check_payment_proof だけは、購入と同じチェーンの読み手で RPC を読む。check_github_repo は GitHub と OSV だけを読み、DB は読まない。それ以外の tool は DB だけ。
+// 多くの tool は DB だけを読む。外も読む tool（チェーンの RPC・売り手の 402・Circle など）の一覧は docs/openapi.yaml の /mcp にある。
 // ログは logServerErrorSafe だけ。入力の URL・IP・UA の生の値は出さない。
 // ============================================================
 import { NextResponse, type NextRequest } from "next/server";
@@ -77,6 +78,8 @@ const ERC8004_CHECK_RL_LIMIT = 30;
 /** check_concordium_agent は外の vet402-concordium を読むので、1 分 30 回の別枠を持つ。 */
 const CONCORDIUM_CHECK_RL_LIMIT = 30;
 const NEARAI_CHECK_RL_LIMIT = 30;
+/** get_payment_approval はヘッダを渡した後の呼び出しで Base を 1 回につき 3 回読む。 */
+const APPROVAL_GET_RL_LIMIT = 30;
 
 function mcpEnabled(): boolean {
   const v = (process.env.MCP_ENABLED ?? "").trim().toLowerCase();
@@ -254,6 +257,8 @@ async function handlePost(request: NextRequest): Promise<Response> {
               ? { bucket: "approve-request", limit: 10 }
               : tool === TOOL_NAMES.checkGithubRepo
                 ? { bucket: "mcp_github_repo", limit: CHECK_GITHUB_REPO_PER_MIN }
+              : tool === TOOL_NAMES.getPaymentApproval
+              ? { bucket: "approve-get", limit: APPROVAL_GET_RL_LIMIT }
               : gatewayPayPlanEnabled() && tool === GATEWAY_PAY_PLAN_TOOL
                 ? { bucket: "mcp_gateway", limit: perMin(process.env.MCP_GATEWAY_RATE_PER_MIN, DEFAULT_GATEWAY_RATE_PER_MIN) }
                 : null;

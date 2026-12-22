@@ -318,6 +318,8 @@ export type McpDeps = {
   checkGithubRepo?: CheckGithubRepoDeps;
   /** 利用者が MCP の接続の URL（approval_max_usd）で下げた承認の上限（J2 #8）。route が要求の URL から入れる。 */
   approvalUserCap?: UserApprovalCap;
+  /** request_payment_approval の本体（試験で差し替える。省略時は本番の requestPaymentApproval）。 */
+  requestApproval?: typeof requestPaymentApproval;
 };
 
 function protectRegistryLoader(
@@ -1611,6 +1613,13 @@ function ok(out: Record<string, unknown>): ToolResult {
   return { structuredContent: out, content: [{ type: "text", text: JSON.stringify(out) }] };
 }
 
+/** 内部の印 ok は outputSchema（strict）に無い。載せたまま返すと、MCP のサーバーが成功の答えを丸ごとエラーに変える。 */
+function approvalRequestAnswer<T extends { ok: true }>(out: T): Omit<T, "ok"> {
+  const { ok: _ok, ...answer } = out;
+  void _ok;
+  return answer;
+}
+
 function fail(code: keyof typeof ERROR_TEXT): ToolResult {
   return { isError: true, content: [{ type: "text", text: JSON.stringify({ error: code, message: ERROR_TEXT[code] }) }] };
 }
@@ -2068,18 +2077,18 @@ export function registerVet402Tools(server: McpServer, deps: McpDeps, state: Mcp
               request: (input) => {
                 const db = getDb();
                 if (!db) throw new Error("approval_db_unavailable");
-                return requestPaymentApproval(db, deps, input, checkSeller);
+                return (deps.requestApproval ?? requestPaymentApproval)(db, deps, input, checkSeller);
               },
             },
           );
           if (!out.ok) {
             return ok({ refused: true, reason: out.reason, codes: out.codes, ...(out.tried ? { tried: out.tried } : {}) });
           }
-          return ok(out);
+          return ok(approvalRequestAnswer(out));
         }
         const db = getDb();
         if (!db) throw new Error("approval_db_unavailable");
-        const out = await requestPaymentApproval(
+        const out = await (deps.requestApproval ?? requestPaymentApproval)(
           db,
           deps,
           {
@@ -2093,7 +2102,7 @@ export function registerVet402Tools(server: McpServer, deps: McpDeps, state: Mcp
           checkSeller,
         );
         if (!out.ok) return ok({ refused: true, reason: out.reason, codes: out.codes });
-        return ok(out);
+        return ok(approvalRequestAnswer(out));
       }),
   );
   if (priceReferenceEnabled()) {
@@ -2136,7 +2145,8 @@ export function registerVet402Tools(server: McpServer, deps: McpDeps, state: Mcp
         readOnlyHint: false,
         destructiveHint: true,
         idempotentHint: false,
-        openWorldHint: false,
+        // When the header is gone, reads USDC on Base (like the other chain-reading tools).
+        openWorldHint: true,
       },
     },
     async (args) =>

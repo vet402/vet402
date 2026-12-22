@@ -31,6 +31,11 @@ export function usdTextToAtomic(raw: string): bigint | null {
   return whole * 1_000_000n + frac;
 }
 
+/** 数の USD を 6 桁の USDC 単位へ（端数は切り捨て）。2.01 * 1e6 = 2009999.9999999998 のような浮動小数の誤差だけを吸う。 */
+export function usdNumberToAtomicFloor(usd: number): bigint {
+  return BigInt(Math.floor(usd * 1_000_000 + 1e-6));
+}
+
 export function parseUserApprovalCap(values: readonly string[]): UserApprovalCap {
   if (values.length === 0) return { kind: "none" };
   if (values.length > 1) return { kind: "invalid" };
