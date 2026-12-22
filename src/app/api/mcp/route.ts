@@ -65,6 +65,9 @@ const COUNTED_TOOLS: Record<string, Exclude<McpUsageRoute, "mcp:initialize">> = 
   [TOOL_NAMES.checkEndpoint]: "mcp:check_my_x402_endpoint",
   [TOOL_NAMES.findSellers]: "mcp:find_x402_sellers",
   [TOOL_NAMES.safePayPlan]: "mcp:safe_pay_plan",
+  // 2026-12-23 オーナー承認。旗（GATEWAY_PAY_PLAN_ENABLED）が無い間は道具が登録されず、
+  // 応答が JSON-RPC の error になるので、知らない道具と同じく数えない（hasRpcResult。tests/gateway-pay-plan.test.ts）。
+  [GATEWAY_PAY_PLAN_TOOL]: "mcp:gateway_pay_plan",
   // check_8004_agent は数えない（数えるならプライバシーポリシーの列挙に足す。法務の文なのでオーナー承認の後・2026-11-18）。
 };
 

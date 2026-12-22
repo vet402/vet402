@@ -1,6 +1,7 @@
 // 日の上限の口ごとの名前（2026-12-14）。台帳の route（x402_overage_payments.route）、呼ばれた口（client_usage_daily の
 // route）、get_key_url の ?ref= の記号を 1 か所で対応させる。gate.ts と overage-payment.ts の両方が読む（循環を避けて別の file）。
 import { MCP_OTHER_TOOL_LIMIT_ROUTE, MCP_USAGE_ROUTES, type ClientUsageRoute } from "@/lib/api/client-usage";
+import { GATEWAY_PAY_PLAN_TOOL, gatewayPayPlanEnabled } from "@/lib/mcp/gateway-pay-plan";
 import type { LimitRefSource } from "./limit-ref";
 
 export type KeylessDailyLedgerRoute =
@@ -35,8 +36,12 @@ export function dailyLimitUsageRoute(ledgerRoute: string): ClientUsageRoute {
   return LEDGER_ROUTE_SURFACE[ledgerRoute as KeylessDailyLedgerRoute]?.usage ?? "rest:decision";
 }
 
-/** MCP の道具が日の上限に当たった行の route。数える道具は mcp:<道具>、ほかは mcp:other_tool（道具の名前は呼び手が選べる）。 */
+/**
+ * MCP の道具が日の上限に当たった行の route。数える道具は mcp:<道具>、ほかは mcp:other_tool（道具の名前は呼び手が選べる）。
+ * gateway_pay_plan は旗が無ければ mcp:other_tool（2026-12-23）。
+ */
 export function mcpDailyLimitUsageRoute(toolName: string): ClientUsageRoute {
+  if (toolName === GATEWAY_PAY_PLAN_TOOL && !gatewayPayPlanEnabled()) return MCP_OTHER_TOOL_LIMIT_ROUTE;
   const route = `mcp:${toolName}`;
   return (MCP_USAGE_ROUTES as readonly string[]).includes(route) && route !== "mcp:initialize"
     ? (route as ClientUsageRoute)

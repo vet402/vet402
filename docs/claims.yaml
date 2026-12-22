@@ -1552,6 +1552,13 @@ claims:
     check: null
     why_unverifiable: "委託先の開示であって、公開 GET が数値で返す種類の主張ではない。根拠は src/lib/chain/client.ts の getIndexerPublicClient（getLogs だけを予備へ回す）と、filter を組む src/lib/chain/erc8004.ts の scanFeedbackLogs（args.agentId）・src/lib/settlements/index-evm.ts（args.to に受取先）"
     verified_at: 2026-10-13
+  - id: privacy_circle_gateway_is_a_third_party
+    surface: src/app/legal/privacy/page.tsx
+    quote: "vet402 does not write the wallet address to its database. The server keeps the result in memory and reuses it for up to 30 seconds for the same address."
+    means: "MCP の gateway_pay_plan は渡された財布の住所を Circle の Gateway API に送る（残高と手数料の見積もり）。呼び手の IP と User-Agent は送らない。住所は DB に書かず、結果をサーバーのメモリに置いて同じ住所に 30 秒まで使い回す。控えは置き換わるかプロセスが終わるまで残ることがある"
+    check: null
+    why_unverifiable: "送り先と保存の開示であって、公開 GET が数値で返す種類の主張ではない。根拠は src/lib/gateway/api.ts と src/lib/mcp/gateway-pay-plan.ts（GATEWAY_PLAN_CACHE_TTL_MS）。tests/gateway-pay-plan.test.ts が文・送る中身とヘッダー・DB へ書かないこと・30 秒を固定する"
+    verified_at: 2026-12-23
   - id: audit_e_deletion_has_a_named_route
     surface: src/app/legal/privacy/page.tsx
     quote: "of the three expires automatically: no scheduler deletes them, so the route is a"

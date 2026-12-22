@@ -2597,12 +2597,18 @@ paths:
         `check_8004_agent` (shared with GET /api/v1/erc8004/check), each on top of
         the first. The
         request body is capped at 64 KB and JSON-RPC batches are refused.
-        The server reads only its own database and makes no outbound request,
-        except `check_8004_agent`, which reads the public ERC-8004 registry over RPC
-        and the feedback's public https feedbackURI (no redirects, 256 KB cap).
+        Most tools read vet402's own database. The tools that also send outbound
+        requests include `check_8004_agent`, which reads the public ERC-8004 registry over RPC
+        and the feedback's public https feedbackURI (no redirects, 256 KB cap),
+        `check_payment_proof` and `check_after_payment`, which read the transaction over the
+        RPC of its chain, `check_concordium_agent`, which reads vet402-concordium.fly.dev,
+        `request_payment_approval`, which requests the x402 URL to read its payment terms, and
+        `gateway_pay_plan` (listed when `GATEWAY_PAY_PLAN_ENABLED` is on), which sends the
+        wallet address to the Circle Gateway API at gateway-api.circle.com.
         Calls are counted per client kind and UTC day in `client_usage_daily`
         (routes `mcp:initialize`, `mcp:check_x402_seller`,
-        `mcp:check_my_x402_endpoint`, `mcp:find_x402_sellers`). Those counts
+        `mcp:check_my_x402_endpoint`, `mcp:find_x402_sellers`, `mcp:safe_pay_plan`,
+        and since 2026-12-23 `mcp:gateway_pay_plan`). Those counts
         hold the UTC day, the route, the client kind and the number, with no
         URL, User-Agent text or IP address. A tool call that takes a `url` and
         answers without isError also adds 1 to a count per UTC day, host name of
