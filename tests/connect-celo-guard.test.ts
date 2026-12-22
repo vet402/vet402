@@ -137,7 +137,7 @@ test("with two rows for the same payTo, only the first decides, as the page says
 });
 
 test("the code names EVM_PRIVATE_KEY as a hex key and the steps say where it lives", () => {
-  assert.ok(celo.CONNECT_CELO_CODE.includes("process.env.EVM_PRIVATE_KEY as `0x${string}`"));
+  assert.ok(celo.CONNECT_CELO_CODE.includes('process.env["EVM_PRIVATE_KEY"] as `0x${string}`'));
   assert.match(celo.CONNECT_CELO_STEPS[1], /EVM_PRIVATE_KEY, a server environment variable/);
   assert.match(celo.CONNECT_CELO_PASSES, /resource URL in the 402, which the seller writes/);
 });

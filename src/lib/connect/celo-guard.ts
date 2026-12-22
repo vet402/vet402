@@ -24,7 +24,7 @@ import { ExactEvmScheme } from "@x402/evm/exact/client";
 import { privateKeyToAccount } from "viem/accounts";
 import { vet402BeforePaymentHook } from "@vet402/sdk";
 
-const signer = privateKeyToAccount(process.env.EVM_PRIVATE_KEY as \`0x\${string}\`);
+const signer = privateKeyToAccount(process.env["EVM_PRIVATE_KEY"] as \`0x\${string}\`);
 const client = new x402Client().register("eip155:42220", new ExactEvmScheme(signer));
 ${CONNECT_CELO_HOOK_LINE}
 export const payFetch = wrapFetchWithPayment(fetch, client);`;
