@@ -36,7 +36,9 @@ import { mcpClientUsageLabel, mcpInitializeUsageLabel, isKeylessRequest, isOwnPa
 import { scheduleKeylessCallerRecord } from "@/lib/api/keyless-callers";
 import { logServerErrorSafe } from "@/lib/util/log-safe";
 import { mcpDeps } from "@/lib/mcp/deps";
+import { userApprovalCapFromUrl } from "@/lib/approve/user-cap";
 import { FIND_TOOL_ENABLED, registerVet402Tools, TOOL_NAMES, type McpRequestState } from "@/lib/mcp/tools";
+import { GATEWAY_PAY_PLAN_TOOL, gatewayPayPlanEnabled } from "@/lib/mcp/gateway-pay-plan";
 import { SERVER_INSTRUCTIONS } from "@/lib/mcp/text";
 import { MCP_SERVER_INFO } from "@/lib/mcp/server-info";
 import { keylessDailyMcpGate, requestHasValidApiKey, resolveValidApiKeyId } from "@/lib/keyless-daily/gate";
@@ -53,6 +55,8 @@ export const MCP_MAX_BODY_BYTES = 64 * 1024;
 export const MCP_RATE_LIMIT_CODE = -32029;
 const DEFAULT_FIND_RATE_PER_MIN = 30;
 const DEFAULT_SELLER_RATE_PER_MIN = 30;
+/** gateway_pay_plan reads Circle up to 4 times per call (balances + up to 3 estimates), so it has its own lower bucket. */
+export const DEFAULT_GATEWAY_RATE_PER_MIN = 15;
 const UNAVAILABLE_RETRY_AFTER_S = 30;
 const NO_STORE = { "Cache-Control": "no-store" };
 
@@ -243,7 +247,9 @@ async function handlePost(request: NextRequest): Promise<Response> {
             ? { bucket: "mcp_seller", limit: perMin(process.env.MCP_SELLER_RATE_PER_MIN, DEFAULT_SELLER_RATE_PER_MIN) }
             : tool === TOOL_NAMES.requestPaymentApproval
               ? { bucket: "approve-request", limit: 10 }
-              : null;
+              : gatewayPayPlanEnabled() && tool === GATEWAY_PAY_PLAN_TOOL
+                ? { bucket: "mcp_gateway", limit: perMin(process.env.MCP_GATEWAY_RATE_PER_MIN, DEFAULT_GATEWAY_RATE_PER_MIN) }
+                : null;
   if (extra) {
     const more = await publicRateLimit(request, extra.bucket, extra.limit, 60_000);
     if (!more.ok) return rateLimitedOrUnavailable(more.response, id, tool, extra.bucket);
@@ -264,6 +270,8 @@ async function handlePost(request: NextRequest): Promise<Response> {
   const state: McpRequestState = { unavailable: false };
   const deps = {
     ...mcpDeps(),
+    // 利用者が接続の URL で下げた承認の上限（J2 #8）。下げるだけで、5 USDC より上には上がらない。
+    approvalUserCap: userApprovalCapFromUrl(request.url),
     captureUsageNetwork: (network: string) => {
       state.usageNetwork = network;
     },

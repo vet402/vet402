@@ -698,7 +698,8 @@ export default async function ObservatoryMethodologyPage() {
         <p className="doc-p">
           The row records <code>requestQuery</code>: <code>declared</code> when the pairs went out,{" "}
           <code>empty</code> when the seller declared none, and <code>refused</code> when a
-          declaration was there and these rules did not use it. The ledger export carries that record
+          declaration was there and vet402 did not use it: its rules ruled it out, or the seller&apos;s
+          retest request asked for the listed URL alone. The ledger export carries that record
           as the column <code>request_query</code>, from 2026-09-21. A blank cell means the row holds
           no record, a row on a network the allow-list does not name, a Tempo (MPP) row, a row that
           ended before a paid request went out, and rows before 2026-09-20, and the column alone

@@ -1,0 +1,77 @@
+{
+  "token": "USDC",
+  "balances": [
+    {
+      "domain": 0,
+      "depositor": "0x1111111111111111111111111111111111111111",
+      "balance": "0",
+      "pendingBatch": "0"
+    },
+    {
+      "domain": 6,
+      "depositor": "0x1111111111111111111111111111111111111111",
+      "balance": "0",
+      "pendingBatch": "0"
+    },
+    {
+      "domain": 1,
+      "depositor": "0x1111111111111111111111111111111111111111",
+      "balance": "0",
+      "pendingBatch": "0"
+    },
+    {
+      "domain": 3,
+      "depositor": "0x1111111111111111111111111111111111111111",
+      "balance": "0",
+      "pendingBatch": "0"
+    },
+    {
+      "domain": 2,
+      "depositor": "0x1111111111111111111111111111111111111111",
+      "balance": "0",
+      "pendingBatch": "0"
+    },
+    {
+      "domain": 7,
+      "depositor": "0x1111111111111111111111111111111111111111",
+      "balance": "0",
+      "pendingBatch": "0"
+    },
+    {
+      "domain": 10,
+      "depositor": "0x1111111111111111111111111111111111111111",
+      "balance": "0",
+      "pendingBatch": "0"
+    },
+    {
+      "domain": 13,
+      "depositor": "0x1111111111111111111111111111111111111111",
+      "balance": "0",
+      "pendingBatch": "0"
+    },
+    {
+      "domain": 14,
+      "depositor": "0x1111111111111111111111111111111111111111",
+      "balance": "0",
+      "pendingBatch": "0"
+    },
+    {
+      "domain": 16,
+      "depositor": "0x1111111111111111111111111111111111111111",
+      "balance": "0",
+      "pendingBatch": "0"
+    },
+    {
+      "domain": 19,
+      "depositor": "0x1111111111111111111111111111111111111111",
+      "balance": "0",
+      "pendingBatch": "0"
+    },
+    {
+      "domain": 26,
+      "depositor": "0x1111111111111111111111111111111111111111",
+      "balance": "0",
+      "pendingBatch": "0"
+    }
+  ]
+}

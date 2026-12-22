@@ -88,6 +88,14 @@ export type SellerRetestRequest = {
    * 省略は売り手の申し込み。売り手頁の「測り直しの申し込み」には売り手の申し込みだけを出す（seller-retest-public.ts）。
    */
   requestedBy?: "seller" | "vet402";
+  /**
+   * 2026-12-22: false のとき、この依頼の有料の要求には売り手が 402 で宣言した例のクエリ（input.queryParams）を足さない。
+   * 許可リスト OBSERVATORY_L1_DECLARED_QUERY_NETWORKS に依頼の network があっても、呼ぶ URL は依頼の URL のまま
+   * （支払いの封筒の resource.url と同じ URL）。行の requestQuery は、宣言が足せる形だったときは "refused"。
+   * 省略は従来どおり（許可リストに従う）。true は書かない（省略と同じ意味を 2 通りにしない）。
+   * 直したもの: cartcheck-2026-12-14-cases（12/22）は /v1/cases?unit=… を呼びながら封筒に /v1/cases と書き、400 で落ちた。
+   */
+  sendDeclaredQuery?: false;
 };
 
 const GOLDSKY_PAY_TO = "0x87aB362fEF2106d24762289410a18e7c42304C68";
@@ -1199,6 +1207,23 @@ export const SELLER_RETEST_REQUESTS: readonly SellerRetestRequest[] = [
     payTo: "0xdA89C4b801F86d21522225DFA7988a7E7Ac1d403",
     expiresOn: "2027-01-14",
     amountUnits: "80000",
+  },
+  // cartcheck の測り直しのやり直し（2026-12-22）。上の行は 12/22 12:01Z に settle_failed（支払いの要求が 400
+  // "Payment must match this URL and quote."・お金は動いていない）。本番の許可リストで Base の有料の要求に宣言の例のクエリ
+  // （unit=1998&tier=3&…）が付き、封筒の resource.url（クエリ無し）と食い違った。上の行は完了扱いのまま残し、
+  // 同じ条件・同じ額で新しい id を足す。売り手が頼んだのは「パラメータ無しの GET」なので sendDeclaredQuery: false。
+  // 期限は元の依頼と同じ。
+  {
+    id: "cartcheck-2026-12-22-cases-r2",
+    requestedOn: "2026-12-14",
+    sellerDomain: "cartcheck-cases.worker.beacon.host",
+    url: "https://cartcheck-cases.worker.beacon.host/v1/cases",
+    method: "GET",
+    network: BASE_CAIP2,
+    payTo: "0xdA89C4b801F86d21522225DFA7988a7E7Ac1d403",
+    expiresOn: "2027-01-14",
+    amountUnits: "80000",
+    sendDeclaredQuery: false,
   },
   // Celo の3路線（2026-12-21・売り手の申し込みではないので requestedBy は "vet402"）。
   // 402 は同日に未払いで1回ずつ読んだ。どれも network eip155:42220・scheme exact・asset は Celo の USDC

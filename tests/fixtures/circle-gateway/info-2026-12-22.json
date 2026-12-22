@@ -1,0 +1,268 @@
+{
+  "version": 1,
+  "domains": [
+    {
+      "chain": "Ethereum",
+      "network": "Mainnet",
+      "domain": 0,
+      "walletContract": {
+        "address": "0x77777777Dcc4d5A8B6E418Fd04D8997ef11000eE",
+        "supportedTokens": [
+          "USDC",
+          "cirBTC",
+          "EURC"
+        ]
+      },
+      "minterContract": {
+        "address": "0x2222222d7164433c4C09B0b0D809a9b52C04C205",
+        "supportedTokens": [
+          "USDC",
+          "cirBTC",
+          "EURC"
+        ]
+      },
+      "processedHeight": "26685831",
+      "burnIntentExpirationHeight": "26736321"
+    },
+    {
+      "chain": "Base",
+      "network": "Mainnet",
+      "domain": 6,
+      "walletContract": {
+        "address": "0x77777777Dcc4d5A8B6E418Fd04D8997ef11000eE",
+        "supportedTokens": [
+          "USDC",
+          "EURC"
+        ]
+      },
+      "minterContract": {
+        "address": "0x2222222d7164433c4C09B0b0D809a9b52C04C205",
+        "supportedTokens": [
+          "USDC",
+          "EURC"
+        ]
+      },
+      "processedHeight": "73754052",
+      "burnIntentExpirationHeight": "76783634"
+    },
+    {
+      "chain": "Avalanche",
+      "network": "Mainnet",
+      "domain": 1,
+      "walletContract": {
+        "address": "0x77777777Dcc4d5A8B6E418Fd04D8997ef11000eE",
+        "supportedTokens": [
+          "USDC",
+          "EURC"
+        ]
+      },
+      "minterContract": {
+        "address": "0x2222222d7164433c4C09B0b0D809a9b52C04C205",
+        "supportedTokens": [
+          "USDC",
+          "EURC"
+        ]
+      },
+      "processedHeight": "103796585",
+      "burnIntentExpirationHeight": "104341592"
+    },
+    {
+      "chain": "Arbitrum",
+      "network": "Mainnet",
+      "domain": 3,
+      "walletContract": {
+        "address": "0x77777777Dcc4d5A8B6E418Fd04D8997ef11000eE",
+        "supportedTokens": [
+          "USDC"
+        ]
+      },
+      "minterContract": {
+        "address": "0x2222222d7164433c4C09B0b0D809a9b52C04C205",
+        "supportedTokens": [
+          "USDC"
+        ]
+      },
+      "processedHeight": "535660606",
+      "burnIntentExpirationHeight": "26736321"
+    },
+    {
+      "chain": "Optimism",
+      "network": "Mainnet",
+      "domain": 2,
+      "walletContract": {
+        "address": "0x77777777Dcc4d5A8B6E418Fd04D8997ef11000eE",
+        "supportedTokens": [
+          "USDC"
+        ]
+      },
+      "minterContract": {
+        "address": "0x2222222d7164433c4C09B0b0D809a9b52C04C205",
+        "supportedTokens": [
+          "USDC"
+        ]
+      },
+      "processedHeight": "161171141",
+      "burnIntentExpirationHeight": "161474162"
+    },
+    {
+      "chain": "Polygon",
+      "network": "Mainnet",
+      "domain": 7,
+      "walletContract": {
+        "address": "0x77777777Dcc4d5A8B6E418Fd04D8997ef11000eE",
+        "supportedTokens": [
+          "USDC"
+        ]
+      },
+      "minterContract": {
+        "address": "0x2222222d7164433c4C09B0b0D809a9b52C04C205",
+        "supportedTokens": [
+          "USDC"
+        ]
+      },
+      "processedHeight": "99491182",
+      "burnIntentExpirationHeight": "99894385"
+    },
+    {
+      "chain": "Unichain",
+      "network": "Mainnet",
+      "domain": 10,
+      "walletContract": {
+        "address": "0x77777777Dcc4d5A8B6E418Fd04D8997ef11000eE",
+        "supportedTokens": [
+          "USDC"
+        ]
+      },
+      "minterContract": {
+        "address": "0x2222222d7164433c4C09B0b0D809a9b52C04C205",
+        "supportedTokens": [
+          "USDC"
+        ]
+      },
+      "processedHeight": "67192712",
+      "burnIntentExpirationHeight": "67798743"
+    },
+    {
+      "chain": "Sonic",
+      "network": "Mainnet",
+      "domain": 13,
+      "walletContract": {
+        "address": "0x77777777Dcc4d5A8B6E418Fd04D8997ef11000eE",
+        "supportedTokens": [
+          "USDC"
+        ]
+      },
+      "minterContract": {
+        "address": "0x2222222d7164433c4C09B0b0D809a9b52C04C205",
+        "supportedTokens": [
+          "USDC"
+        ]
+      },
+      "processedHeight": "84457770",
+      "burnIntentExpirationHeight": "84860970"
+    },
+    {
+      "chain": "Worldchain",
+      "network": "Mainnet",
+      "domain": 14,
+      "walletContract": {
+        "address": "0x77777777Dcc4d5A8B6E418Fd04D8997ef11000eE",
+        "supportedTokens": [
+          "USDC",
+          "EURC"
+        ]
+      },
+      "minterContract": {
+        "address": "0x2222222d7164433c4C09B0b0D809a9b52C04C205",
+        "supportedTokens": [
+          "USDC",
+          "EURC"
+        ]
+      },
+      "processedHeight": "39302745",
+      "burnIntentExpirationHeight": "39605731"
+    },
+    {
+      "chain": "Sei",
+      "network": "Mainnet",
+      "domain": 16,
+      "walletContract": {
+        "address": "0x77777777Dcc4d5A8B6E418Fd04D8997ef11000eE",
+        "supportedTokens": [
+          "USDC"
+        ]
+      },
+      "minterContract": {
+        "address": "0x2222222d7164433c4C09B0b0D809a9b52C04C205",
+        "supportedTokens": [
+          "USDC"
+        ]
+      },
+      "processedHeight": "250208898",
+      "burnIntentExpirationHeight": "251568900"
+    },
+    {
+      "chain": "HyperEVM",
+      "network": "Mainnet",
+      "domain": 19,
+      "walletContract": {
+        "address": "0x77777777Dcc4d5A8B6E418Fd04D8997ef11000eE",
+        "supportedTokens": [
+          "USDC"
+        ]
+      },
+      "minterContract": {
+        "address": "0x2222222d7164433c4C09B0b0D809a9b52C04C205",
+        "supportedTokens": [
+          "USDC"
+        ]
+      },
+      "processedHeight": "54579823",
+      "burnIntentExpirationHeight": "55184624"
+    },
+    {
+      "chain": "Solana",
+      "network": "Mainnet",
+      "domain": 5,
+      "walletContract": {
+        "address": "GATEwy4YxeiEbRJLwB6dXgg7q61e6zBPrMzYj5h1pRXQ",
+        "supportedTokens": [
+          "USDC",
+          "EURC"
+        ]
+      },
+      "minterContract": {
+        "address": "GATEm5SoBJiSw1v2Pz1iPBgUYkXzCUJ27XSXhDfSyzVZ",
+        "supportedTokens": [
+          "USDC",
+          "EURC"
+        ]
+      },
+      "processedHeight": "484599024",
+      "burnIntentExpirationHeight": "487623029"
+    },
+    {
+      "chain": "Arc",
+      "network": "Mainnet",
+      "domain": 26,
+      "walletContract": {
+        "address": "0x77777777Dcc4d5A8B6E418Fd04D8997ef11000eE",
+        "supportedTokens": [
+          "USDC",
+          "cirBTC",
+          "EURC"
+        ]
+      },
+      "minterContract": {
+        "address": "0x2222222d7164433c4C09B0b0D809a9b52C04C205",
+        "supportedTokens": [
+          "USDC",
+          "cirBTC",
+          "EURC"
+        ]
+      },
+      "processedHeight": "37698293",
+      "burnIntentExpirationHeight": "38907895"
+    }
+  ]
+}

@@ -1,0 +1,328 @@
+{
+  "kinds": [
+    {
+      "x402Version": 2,
+      "scheme": "exact",
+      "network": "eip155:1",
+      "extra": {
+        "name": "GatewayWalletBatched",
+        "version": "1",
+        "verifyingContract": "0x77777777dcc4d5a8b6e418fd04d8997ef11000ee",
+        "minValiditySeconds": 604800,
+        "assets": [
+          {
+            "symbol": "USDC",
+            "address": "0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48",
+            "decimals": 6,
+            "authorizationVersions": [
+              "1",
+              "2"
+            ]
+          },
+          {
+            "symbol": "cirBTC",
+            "address": "0x72dfb2e44f59c5ad2bafe84314e5b99a7cd5075e",
+            "decimals": 8,
+            "authorizationVersions": [
+              "2"
+            ]
+          },
+          {
+            "symbol": "EURC",
+            "address": "0x1abaea1f7c830bd89acc67ec4af516284b1bc33c",
+            "decimals": 6,
+            "authorizationVersions": [
+              "2"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "x402Version": 2,
+      "scheme": "exact",
+      "network": "eip155:8453",
+      "extra": {
+        "name": "GatewayWalletBatched",
+        "version": "1",
+        "verifyingContract": "0x77777777dcc4d5a8b6e418fd04d8997ef11000ee",
+        "minValiditySeconds": 604800,
+        "assets": [
+          {
+            "symbol": "USDC",
+            "address": "0x833589fcd6edb6e08f4c7c32d4f71b54bda02913",
+            "decimals": 6,
+            "authorizationVersions": [
+              "1",
+              "2"
+            ]
+          },
+          {
+            "symbol": "EURC",
+            "address": "0x60a3e35cc302bfa44cb288bc5a4f316fdb1adb42",
+            "decimals": 6,
+            "authorizationVersions": [
+              "2"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "x402Version": 2,
+      "scheme": "exact",
+      "network": "eip155:43114",
+      "extra": {
+        "name": "GatewayWalletBatched",
+        "version": "1",
+        "verifyingContract": "0x77777777dcc4d5a8b6e418fd04d8997ef11000ee",
+        "minValiditySeconds": 604800,
+        "assets": [
+          {
+            "symbol": "USDC",
+            "address": "0xb97ef9ef8734c71904d8002f8b6bc66dd9c48a6e",
+            "decimals": 6,
+            "authorizationVersions": [
+              "1",
+              "2"
+            ]
+          },
+          {
+            "symbol": "EURC",
+            "address": "0xc891eb4cbdeff6e073e859e987815ed1505c2acd",
+            "decimals": 6,
+            "authorizationVersions": [
+              "2"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "x402Version": 2,
+      "scheme": "exact",
+      "network": "eip155:42161",
+      "extra": {
+        "name": "GatewayWalletBatched",
+        "version": "1",
+        "verifyingContract": "0x77777777dcc4d5a8b6e418fd04d8997ef11000ee",
+        "minValiditySeconds": 604800,
+        "assets": [
+          {
+            "symbol": "USDC",
+            "address": "0xaf88d065e77c8cc2239327c5edb3a432268e5831",
+            "decimals": 6,
+            "authorizationVersions": [
+              "1",
+              "2"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "x402Version": 2,
+      "scheme": "exact",
+      "network": "eip155:10",
+      "extra": {
+        "name": "GatewayWalletBatched",
+        "version": "1",
+        "verifyingContract": "0x77777777dcc4d5a8b6e418fd04d8997ef11000ee",
+        "minValiditySeconds": 604800,
+        "assets": [
+          {
+            "symbol": "USDC",
+            "address": "0x0b2c639c533813f4aa9d7837caf62653d097ff85",
+            "decimals": 6,
+            "authorizationVersions": [
+              "1",
+              "2"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "x402Version": 2,
+      "scheme": "exact",
+      "network": "eip155:137",
+      "extra": {
+        "name": "GatewayWalletBatched",
+        "version": "1",
+        "verifyingContract": "0x77777777dcc4d5a8b6e418fd04d8997ef11000ee",
+        "minValiditySeconds": 604800,
+        "assets": [
+          {
+            "symbol": "USDC",
+            "address": "0x3c499c542cef5e3811e1192ce70d8cc03d5c3359",
+            "decimals": 6,
+            "authorizationVersions": [
+              "1",
+              "2"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "x402Version": 2,
+      "scheme": "exact",
+      "network": "eip155:130",
+      "extra": {
+        "name": "GatewayWalletBatched",
+        "version": "1",
+        "verifyingContract": "0x77777777dcc4d5a8b6e418fd04d8997ef11000ee",
+        "minValiditySeconds": 604800,
+        "assets": [
+          {
+            "symbol": "USDC",
+            "address": "0x078d782b760474a361dda0af3839290b0ef57ad6",
+            "decimals": 6,
+            "authorizationVersions": [
+              "1",
+              "2"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "x402Version": 2,
+      "scheme": "exact",
+      "network": "eip155:146",
+      "extra": {
+        "name": "GatewayWalletBatched",
+        "version": "1",
+        "verifyingContract": "0x77777777dcc4d5a8b6e418fd04d8997ef11000ee",
+        "minValiditySeconds": 604800,
+        "assets": [
+          {
+            "symbol": "USDC",
+            "address": "0x29219dd400f2bf60e5a23d13be72b486d4038894",
+            "decimals": 6,
+            "authorizationVersions": [
+              "1",
+              "2"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "x402Version": 2,
+      "scheme": "exact",
+      "network": "eip155:480",
+      "extra": {
+        "name": "GatewayWalletBatched",
+        "version": "1",
+        "verifyingContract": "0x77777777dcc4d5a8b6e418fd04d8997ef11000ee",
+        "minValiditySeconds": 604800,
+        "assets": [
+          {
+            "symbol": "USDC",
+            "address": "0x79a02482a880bce3f13e09da970dc34db4cd24d1",
+            "decimals": 6,
+            "authorizationVersions": [
+              "1",
+              "2"
+            ]
+          },
+          {
+            "symbol": "EURC",
+            "address": "0x1c60ba0a0ed1019e8eb035e6daf4155a5ce2380b",
+            "decimals": 6,
+            "authorizationVersions": [
+              "2"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "x402Version": 2,
+      "scheme": "exact",
+      "network": "eip155:1329",
+      "extra": {
+        "name": "GatewayWalletBatched",
+        "version": "1",
+        "verifyingContract": "0x77777777dcc4d5a8b6e418fd04d8997ef11000ee",
+        "minValiditySeconds": 604800,
+        "assets": [
+          {
+            "symbol": "USDC",
+            "address": "0xe15fc38f6d8c56af07bbcbe3baf5708a2bf42392",
+            "decimals": 6,
+            "authorizationVersions": [
+              "1",
+              "2"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "x402Version": 2,
+      "scheme": "exact",
+      "network": "eip155:999",
+      "extra": {
+        "name": "GatewayWalletBatched",
+        "version": "1",
+        "verifyingContract": "0x77777777dcc4d5a8b6e418fd04d8997ef11000ee",
+        "minValiditySeconds": 604800,
+        "assets": [
+          {
+            "symbol": "USDC",
+            "address": "0xb88339cb7199b77e23db6e890353e22632ba630f",
+            "decimals": 6,
+            "authorizationVersions": [
+              "1",
+              "2"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "x402Version": 2,
+      "scheme": "exact",
+      "network": "eip155:5042",
+      "extra": {
+        "name": "GatewayWalletBatched",
+        "version": "1",
+        "verifyingContract": "0x77777777dcc4d5a8b6e418fd04d8997ef11000ee",
+        "minValiditySeconds": 604800,
+        "assets": [
+          {
+            "symbol": "USDC",
+            "address": "0x3600000000000000000000000000000000000000",
+            "decimals": 6,
+            "authorizationVersions": [
+              "1",
+              "2"
+            ]
+          },
+          {
+            "symbol": "cirBTC",
+            "address": "0x171a4217b86a807a64eb94757db6849fb4bdbaa0",
+            "decimals": 8,
+            "authorizationVersions": [
+              "2"
+            ]
+          },
+          {
+            "symbol": "EURC",
+            "address": "0xbef5f6d51cb62b58e6a8f77868681825c6fe21c1",
+            "decimals": 6,
+            "authorizationVersions": [
+              "2"
+            ]
+          }
+        ]
+      }
+    }
+  ],
+  "extensions": [],
+  "signers": {
+    "eip155:*": []
+  }
+}

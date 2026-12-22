@@ -292,6 +292,23 @@ export default async function McpDocsPage() {
           </details>
         </section>
 
+        <section id="pay-with" className="scroll-mt-32 space-y-3">
+          <h2 className="sec-head">
+            <span className="sec-no">§</span>
+            <span>Pay with an asset you hold</span>
+          </h2>
+          <p className="m-0 text-[0.8125rem] text-brand">
+            Optional <code className="text-brand-deep">pay_network</code> and{" "}
+            <code className="text-brand-deep">pay_asset</code> on <code className="text-brand-deep">find_x402_sellers</code>{" "}
+            (and on <code className="text-brand-deep">GET /api/v1/find</code>) leave out sellers whose 402 does not accept
+            that chain with that asset. Each seller then carries <code className="text-brand-deep">pay_with</code>: the
+            matching accept, a verdict from the vet402 paid tests with that asset in the last 30 days, and a link to
+            the latest delivered payment with it. The answer also counts the matching sellers that do not accept that asset on that chain in{" "}
+            <code className="text-brand-deep">not_payable</code>. For each use word it reads up to 500 candidates that meet the
+            delivered bar. It reads records and makes no payment.
+          </p>
+        </section>
+
         <section id="capability-tags" className="scroll-mt-32 space-y-3">
           <h2 className="sec-head">
             <span className="sec-no">§</span>

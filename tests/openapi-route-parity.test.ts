@@ -64,6 +64,7 @@ const ALLOWLIST = new Set([
   "/api/v1/reports/csv/{month}", // internal handler; public URL is /api/v1/reports/{month}.csv via next.config rewrite
   "/api/approve/{id}/reject", // human approval page only, browser POST from /approve/[id]
   "/api/approve/{id}/sign", // human approval page only, browser POST from /approve/[id]
+  "/api/approve/{id}/wallet-check", // human approval page only, browser POST from /approve/[id] before signing (J2 #7)
 ]);
 
 test("every public API route is documented in openapi.yaml", () => {

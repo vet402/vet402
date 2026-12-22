@@ -34,6 +34,8 @@ export type SellerRequestGate = {
   maxAmountUnits: bigint;
   /** 2026-12-09: 売り手の申し込みか（省略は売り手）。送った要求の記録（seller-request-as-sent.ts）だけが読む。 */
   requestedBy?: "seller" | "vet402";
+  /** 2026-12-22: false のとき有料の要求に宣言の例のクエリを足さない（seller-retest-requests.ts）。省略は従来どおり。 */
+  sendDeclaredQuery?: false;
 };
 
 export type SellerRequestUnpaid = {
@@ -210,6 +212,8 @@ export function sellerRequestGateOf(req: SellerRetestRequest): SellerRequestGate
     network: req.network,
     maxAmountUnits,
     requestedBy: req.requestedBy ?? "seller",
+    // 欄の無い依頼の gate は 1 バイトも変えない（キーごと置かない）。
+    ...(req.sendDeclaredQuery === false ? { sendDeclaredQuery: false as const } : {}),
   };
 }
 
