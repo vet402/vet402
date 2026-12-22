@@ -12,6 +12,7 @@ import { getDb } from "@/lib/db/client";
 import { isMissingSchemaError } from "@/lib/db/pg-errors";
 import { rowsOf } from "@/lib/settlements/upsert";
 import { logAndSwallowSafe } from "@/lib/util/log-safe";
+import { SaltMemo } from "@/lib/api/salt-memo";
 
 export const CALLER_DAILY_FULL_WEEK_DAYS = 7;
 export const CALLER_DAILY_TABLES = ["keyless_decision_caller_days", "keyless_decision_day_salts"] as const;
@@ -668,7 +669,27 @@ export async function loadKeylessCallerDaily(
   };
 }
 
+/**
+ * 日の salt をプロセスの中で覚える（2026-12-22 費用の第2段 P3）。その日の salt は 1 回だけ作られ、日の中では変わらない
+ * （前日より古い行を消すのは下の DELETE と purge-logs）。覚えるのはその日の 1 つだけ（日が替われば前日の値は捨てる）。
+ * 古い salt の DELETE は、プロセスでその日の salt を初めて読むときだけ流す。
+ */
+let daySaltMemo = new SaltMemo(1);
+
+/** 試験用: 表を消した後に、覚えた日の salt を捨てる。 */
+export function __clearKeylessDaySaltMemoForTests(): void {
+  daySaltMemo = new SaltMemo(1);
+}
+
 async function ensureDaySalt(db: AppDb, day: string): Promise<string | null> {
+  const hit = daySaltMemo.get(db, day);
+  if (hit) return hit;
+  const salt = await ensureDaySaltFromDb(db, day);
+  if (salt) daySaltMemo.set(db, day, salt);
+  return salt;
+}
+
+async function ensureDaySaltFromDb(db: AppDb, day: string): Promise<string | null> {
   await db.execute(sql`DELETE FROM keyless_decision_day_salts WHERE day < ${day}::date`);
   const rows = rowsOf<{ salt: string }>(
     await db.execute(sql`SELECT salt FROM keyless_decision_day_salts WHERE day = ${day}::date`),

@@ -29,6 +29,7 @@ import {
 } from "@/lib/db/erc8004-chain-index";
 import { PUBLIC_READ_REVALIDATE } from "./public-read-revalidate";
 import { logServerErrorSafe } from "@/lib/util/log-safe";
+import { isMissingSchemaError } from "@/lib/db/pg-errors";
 
 export const ERC8004_INDEXED_CHAIN = "eip155:8453" as const;
 export { ERC8004_EXTRA_CHAINS, type Erc8004ExtraChain };
@@ -285,7 +286,13 @@ function compareIds(a: string, b: string): number {
  * 一覧は上位 200 行だけを top（JSON）で運ぶ。購入は paid の側で payTo ごとに 1 回だけ足す。
  * 2026-11-08 本番の EXPLAIN ANALYZE: owner_agents の件数 73ms（並列の全件走査）、照合 53ms（索引のみ）。
  * scannedAgents は公開する数なので推定（reltuples）にしない。窓は 300 秒。
+ * 2026-12-22 費用の第2段 P4: scannedAgents は owner_agents_count（トリガーが足し引きする行数・count(*) と同じ値）を読む。
+ * 行が無いときだけ今どおり count(*) を数える（coalesce の 2 つ目の副問い合わせは要るときだけ走る）。
  */
+const OWNER_AGENTS_COUNT_SQL = `coalesce((SELECT n FROM owner_agents_count WHERE id = 1), (SELECT count(*) FROM owner_agents))`;
+/** owner_agents_count が無い DB（SQL を当てる前）で使う、前の数え方。 */
+const OWNER_AGENTS_COUNT_SQL_LEGACY = `(SELECT count(*) FROM owner_agents)`;
+
 export const ERC8004_MATCH_SQL = `
 WITH paid AS (
   SELECT lower(pay_to) AS pay_to,
@@ -306,7 +313,7 @@ m AS (
   JOIN agents a ON a.wallet = paid.pay_to AND a.chain_id = 8453
 )
 SELECT
-  (SELECT count(*) FROM owner_agents)::bigint::text AS scanned_agents,
+  ${OWNER_AGENTS_COUNT_SQL}::bigint::text AS scanned_agents,
   (SELECT count(*) FROM agents WHERE wallet IS NOT NULL AND chain_id = 8453)::int AS wallet_rows,
   (SELECT count(DISTINCT agent_id) FROM m)::int AS matched_agents,
   (SELECT count(DISTINCT pay_to) FROM m)::int AS matched_pay_to,
@@ -325,6 +332,9 @@ SELECT
    ) o) AS matched_pay_to_owner_only,
   (SELECT count(DISTINCT pay_to)::int FROM m WHERE match_kind = 'agent_wallet') AS matched_pay_to_wallet_confirmed
 `;
+
+/** owner_agents_count が無い DB 用（scannedAgents だけ前の数え方）。 */
+export const ERC8004_MATCH_SQL_LEGACY_COUNT = ERC8004_MATCH_SQL.replace(OWNER_AGENTS_COUNT_SQL, OWNER_AGENTS_COUNT_SQL_LEGACY);
 
 /**
  * Ethereum・BNB Chain の照合（2026-11-10・要件 3.10）。Base の ERC8004_MATCH_SQL と同じ完全一致・
@@ -462,7 +472,15 @@ export async function readErc8004Match(): Promise<Erc8004MatchSummary> {
     const indexBlock = await getIndexerCheckpoint(OWNER_INDEX_CHECKPOINT);
     if (indexBlock === null) return summarizeErc8004Match({ checkedAt, error: "owner_index_checkpoint_unreadable" });
 
-    const row = rowsOf(await db.execute(sql.raw(ERC8004_MATCH_SQL)))[0];
+    let raw: unknown;
+    try {
+      raw = await db.execute(sql.raw(ERC8004_MATCH_SQL));
+    } catch (error) {
+      // owner_agents_count の表が無い DB（2026-12-22-owner-agents-count.sql を当てる前）は前の数え方で読み直す。
+      if (!isMissingSchemaError(error)) throw error;
+      raw = await db.execute(sql.raw(ERC8004_MATCH_SQL_LEGACY_COUNT));
+    }
+    const row = rowsOf(raw)[0];
     if (!row) return summarizeErc8004Match({ checkedAt, error: "agent_counts_unreadable" });
 
     const entries = await Promise.all(

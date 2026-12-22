@@ -43,7 +43,7 @@ import { PATH_TEMPLATE_PG_REGEX } from "@/lib/observatory/path-template";
 import { dynamicPriorityIdsSql } from "@/lib/observatory/l1-priority";
 import { COOLDOWN_STATUSES, NON_SETTLING_COOLDOWN_STREAK, type NextBuyFacts } from "./next-buy";
 import { buildSellerExportRows, type SellerExportRow, type SellerListingRef } from "./export";
-import { BASE_NETWORKS, sellerHostResourceKeyWhere, sellerHostSql } from "./host";
+import { BASE_NETWORKS, sellerHostEqIndexed, sellerHostResourceKeyWhere, sellerHostSql } from "./host";
 import { networkFilterIds } from "@/lib/observatory/chains";
 import {
   answeredHttpPredicate,
@@ -68,6 +68,8 @@ function rowsOf(raw: unknown): Record<string, unknown>[] {
 }
 
 const HOST_SQL = sellerHostSql(sql`e.resource_key`);
+/** `HOST_SQL = host` と同じ行を pattern 索引で絞る（2026-12-22 P1・host.ts の sellerHostEqIndexed）。 */
+const HOST_EQ = (host: string) => sellerHostEqIndexed(sql`e.resource_key`, host);
 const [BASE_A, BASE_B] = BASE_NETWORKS;
 
 /**
@@ -385,12 +387,12 @@ export async function readSellerExportForHost(db: Db, host: string): Promise<Sel
   const listingsRaw = await db.execute(sql`
     SELECT e.id::text AS endpoint_id, e.resource_key, ${HOST_SQL} AS host
     FROM x402_endpoints e
-    WHERE ${BASE_LISTING} AND ${HOST_SQL} = ${host}::text`);
+    WHERE ${BASE_LISTING} AND ${HOST_EQ(host)}`);
   const latestRaw = await db.execute(
     withExampleInput(sql`
     SELECT DISTINCT ON (pu.endpoint_id) ${HOST_SQL} AS host, ${ROW_COLUMNS_BASE}, pu.id::text AS row_id
     FROM x402_l1_purchases pu JOIN x402_endpoints e ON e.id = pu.endpoint_id
-    WHERE ${BASE_LISTING} AND ${BASE_ROW} AND ${HOST_SQL} = ${host}::text
+    WHERE ${BASE_LISTING} AND ${BASE_ROW} AND ${HOST_EQ(host)}
       AND ${sql.raw(publicPurchaseVisible("pu"))}
     ORDER BY pu.endpoint_id, pu.attempted_at DESC, pu.id DESC`),
   );
@@ -459,7 +461,7 @@ export async function readSellerDetail(db: Db, host: string): Promise<SellerDeta
            CASE WHEN e.resource_id ~ '^[0-9a-f]{64}$' THEN e.resource_id END AS resource_id,
            ${NEXT_BUY_COLUMNS}
     FROM x402_endpoints e
-    WHERE ${BASE_LISTING} AND ${HOST_SQL} = ${host}`);
+    WHERE ${BASE_LISTING} AND ${HOST_EQ(host)}`);
   const endpoints: SellerEndpointFacts[] = rowsOf(epRaw).map((r) => ({
     endpointId: String(r.endpoint_id),
     resourceKey: String(r.resource_key),
@@ -546,7 +548,7 @@ export async function readSellerDetailListingsSlice(
   const keysRaw = await db.execute(sql`
     WITH eps AS (
       SELECT e.id, e.resource_key FROM x402_endpoints e
-      WHERE ${BASE_LISTING} AND ${HOST_SQL} = ${host}
+      WHERE ${BASE_LISTING} AND ${HOST_EQ(host)}
     ),
     b AS (
       SELECT pu.endpoint_id, max(pu.attempted_at) AS m
@@ -829,7 +831,7 @@ export async function readSellerDetailsBatch(
 
 /** Delisted routes of this host whose public L0 word is withdrawn, or that have a non-settled paid attempt. */
 async function readWithdrawnRoutes(db: Db, host: string): Promise<NonNullable<SellerDetail["withdrawnRoutes"]>> {
-  const raw = await db.execute(sql`${WITHDRAWN_ROUTES_SELECT} AND ${HOST_SQL} = ${host}`);
+  const raw = await db.execute(sql`${WITHDRAWN_ROUTES_SELECT} AND ${HOST_EQ(host)}`);
   return withdrawnRoutesOf(rowsOf(raw));
 }
 
@@ -968,7 +970,7 @@ export async function readSellerOtherChains(db: Db, host: string): Promise<Selle
     withExampleInput(sql`
     SELECT DISTINCT ON (pu.endpoint_id) ${ROW_COLUMNS_BASE}, e.resource_key, e.network AS catalog_network, e.status AS catalog_status
     FROM x402_l1_purchases pu JOIN x402_endpoints e ON e.id = pu.endpoint_id
-    WHERE ${HOST_SQL} = ${host}
+    WHERE ${HOST_EQ(host)}
       AND ${sql.raw(publicPurchaseVisible("pu"))}
     ORDER BY pu.endpoint_id, pu.attempted_at DESC, pu.id DESC`),
   );
@@ -992,7 +994,7 @@ export async function readHostBadgeStats(db: Db, host: string): Promise<HostBadg
            count(*) FILTER (WHERE ${sql.raw(answeredHttpPredicate("pu"))})::int AS answered
     FROM x402_l1_purchases pu
     JOIN x402_endpoints e ON e.id = pu.endpoint_id
-    WHERE ${HOST_SQL} = ${host}
+    WHERE ${HOST_EQ(host)}
       AND pu.attempted_at >= now() - make_interval(days => ${HOST_BADGE_WINDOW_DAYS}::int)
       AND ${sql.raw(publicPurchaseVisible("pu"))}`);
   const row = rowsOf(raw)[0];
