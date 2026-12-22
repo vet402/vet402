@@ -329,6 +329,7 @@ function makeAlchemyFirstEvmPayerOutgoingReader(cfg: EvmOutgoingConfig): PayerOu
     if (query.network !== cfg.network) return payerOutgoingFail("wrong_network");
     throwIfAborted(query.signal);
     const deadline = typeof query.timeoutMs === "number" ? Date.now() + query.timeoutMs : Infinity;
+    let alchemyDetail: string | undefined;
     if (isAlchemyEnabled(cfg.chainId)) {
       try {
         const viaAlchemy = await readPayerOutgoingViaTransferPages(
@@ -341,17 +342,29 @@ function makeAlchemyFirstEvmPayerOutgoingReader(cfg: EvmOutgoingConfig): PayerOu
           { contractAddress: cfg.token, chainId: cfg.chainId },
           { alchemyPagination: true },
         );
-        if (viaAlchemy.ok) return viaAlchemy;
+        if (viaAlchemy.ok) {
+          return payerOutgoingOk(
+            viaAlchemy.transfers.flatMap((t) => {
+              const value = outgoingValue(cfg, BigInt(t.value));
+              return value === null ? [] : [{ ...t, value }];
+            }),
+          );
+        }
+        alchemyDetail = viaAlchemy.detail;
       } catch (e) {
         // 読めなかった（AlchemyUnavailableError ほか）: Base と同じく止めずに従来の RPC へ。中断だけは投げる。
         if (!(e instanceof AlchemyUnavailableError)) throwIfAborted(query.signal);
+        alchemyDetail = formatPayerOutgoingFailure(e);
       }
     }
     // RPC へ戻るときは残り時間だけを渡す（Alchemy で使った時間を足し直して照合の締切を越えない）。
     if (deadline === Infinity) return rpcReader(query);
     const remainingMs = deadline - Date.now();
     if (remainingMs <= 0) return payerOutgoingFail("Error: transfer read ran past its time limit");
-    return rpcReader({ ...query, timeoutMs: remainingMs });
+    const viaRpc = await rpcReader({ ...query, timeoutMs: remainingMs });
+    // 両方だめだった時は、先に試した Alchemy の理由も残す（RPC の理由だけだと、索引側の故障に気づけない）。
+    if (viaRpc.ok || !alchemyDetail) return viaRpc;
+    return payerOutgoingFail(`${viaRpc.detail} [alchemy: ${alchemyDetail}]`);
   };
 }
 
@@ -511,6 +524,15 @@ type EvmOutgoingConfig = {
   binarySearchOnLocateFailure?: boolean;
 };
 
+/**
+ * 台帳の桁に直した額。直せない額（BNB の USD1 で 10^12 で割り切れない額）でも、送金は送金なので生の額で残す
+ * （捨てると、記録に無い送金を「無かった」ことにする）。0 以下だけ null（送金ではない）。
+ */
+function outgoingValue(cfg: EvmOutgoingConfig, raw: bigint): string | null {
+  if (!cfg.formatAmount) return raw.toString();
+  return cfg.formatAmount(raw) ?? (raw > 0n ? raw.toString() : null);
+}
+
 async function locateBlockForPayerReconcile(
   c: EvmLogClient,
   head: { number: bigint; timestamp: bigint },
@@ -580,7 +602,7 @@ async function readEvmPayerOutgoing(
       const args = l.args;
       const raw = cfg.tempoMemo ? args.amount : args.value;
       if (typeof raw !== "bigint") return;
-      const value = cfg.formatAmount ? cfg.formatAmount(raw) : raw.toString();
+      const value = outgoingValue(cfg, raw);
       if (value === null) return;
       expired();
       out.push({
@@ -848,12 +870,17 @@ export function makeSolanaPayerOutgoingReader(): PayerOutgoingReader {
       }
       let reached = false;
       for (const s of page) {
-        if (s.err || typeof s.blockTime !== "number") continue;
-        if (s.blockTime < fromSeconds) {
+        // web3.js v3 は blockTime を bigint で返す。number だけを通す判定は全部の署名を読み飛ばし、履歴の長い財布は
+        // scan_incomplete、短い財布は「ok・0 件」になっていた（2026-12-19〜12-22）。先に number に揃える。
+        const blockTime = s.blockTime == null ? NaN : Number(s.blockTime);
+        if (Number.isFinite(blockTime) && blockTime < fromSeconds) {
           reached = true;
           break;
         }
-        if (s.blockTime <= toSeconds) sigs.push({ signature: s.signature, blockTime: s.blockTime });
+        if (s.err) continue; // 失敗した取引は送金していない
+        // 時刻が無ければ窓の内か外か言えない。読み飛ばすと、記録に無い送金を黙って見逃す。
+        if (!Number.isFinite(blockTime)) return payerOutgoingFail("solana_signature_without_block_time");
+        if (blockTime <= toSeconds) sigs.push({ signature: s.signature, blockTime });
       }
       if (reached || page.length < 100) {
         sigScanComplete = true;
@@ -867,12 +894,15 @@ export function makeSolanaPayerOutgoingReader(): PayerOutgoingReader {
     for (const { signature, blockTime } of sigs) {
       throwIfAborted(signal);
       if (Date.now() > deadline) return payerOutgoingFail("Error: transfer read ran past its time limit");
-      const tx = await conn.getParsedTransaction(signature, { maxSupportedTransactionVersion: 0, commitment: "confirmed" });
-      if (!tx?.meta || tx.meta.err) continue;
+      const tx = await conn.getParsedTransaction(signature, { maxSupportedTransactionVersion: 1, commitment: "confirmed" });
+      // 署名の一覧にあるのに中身が返らない取引は「送金なし」ではなく「読めなかった」。
+      if (!tx?.meta) return payerOutgoingFail("solana_transaction_unread");
+      if (tx.meta.err) continue;
       const pre = tx.meta.preTokenBalances ?? [];
       const post = tx.meta.postTokenBalances ?? [];
       const source = usdcOwnerDelta(pre as readonly SolanaTokenBalance[], post as readonly SolanaTokenBalance[], payer, SOLANA_USDC_MINT);
-      if (!source.attributable || source.sent <= 0n) continue;
+      if (!source.attributable) return payerOutgoingFail("solana_token_owner_missing");
+      if (source.sent <= 0n) continue;
       if (seen.has(signature)) continue;
       seen.add(signature);
       let dest = payer;
@@ -1022,7 +1052,9 @@ const EVM_READERS: Record<string, PayerOutgoingReader> = {
     chainName: "Celo",
     client: () => rpcClient(celo, process.env.CELO_RPC_URL?.trim(), 20_000),
   }),
-  [BNB_CAIP2]: makeEvmPayerOutgoingReader({
+  // 照合の窓は 24 時間より前。BNB_RPC_URL（PublicNode）は直近 1〜2 時間のログしか答えず、12/14 から毎回断った。
+  // 過去の送金は Alchemy の索引（鍵は Base・Arbitrum・Avalanche と同じ）で読み、読めなければ従来の RPC へ戻る。
+  [BNB_CAIP2]: makeAlchemyFirstEvmPayerOutgoingReader({
     network: BNB_CAIP2,
     chainId: BNB_CHAIN_ID,
     token: BNB_USD1_ADDRESS as Address,

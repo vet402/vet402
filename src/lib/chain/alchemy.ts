@@ -73,6 +73,8 @@ const ALCHEMY_NETWORKS: Record<number, string> = {
   1: "eth-mainnet",
   42161: "arb-mainnet",
   43114: "avax-mainnet",
+  // 2026-12-23: 払い手照合（payer-reconcile）が BNB の過去の送金を読むため。getAssetTransfers は BNB Smart Chain Mainnet に対応。
+  56: "bnb-mainnet",
 };
 
 const MAX_ATTEMPTS = 3;

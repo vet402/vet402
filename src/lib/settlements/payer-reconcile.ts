@@ -52,6 +52,47 @@ export const PAYER_RECONCILE_INCREMENTAL_NETWORKS = new Set<string>([
   AVALANCHE_CAIP2,
 ]);
 
+/**
+ * 前回読めた終わりを印に持ちつつ、毎回 48 時間の窓も読み直すチェーン（2026-12-23・Solana）。
+ * 印が窓の始端より遅れていれば印から読む。印が無いと、読めない日が続いた間（12/17〜12/20）は窓が先へ進み、
+ * 二度と照合されない。重なりを残すので、従来の「同じ送金を 2 回見る」は変わらない。
+ */
+export const PAYER_RECONCILE_OVERLAP_NETWORKS = new Set<string>([SOLANA_MAINNET_CAIP2]);
+
+/**
+ * 印がまだ無い Solana の払い手の読み始め。run 32（12/18）の窓の終わり＝最後に本当に読めた所。
+ * run 33〜36 は 9VaA… が読めず、34CM… は「ok・0 件」だったが全部の署名を読み飛ばした偽の 0 件。
+ * 1 回読めれば印ができ、この表は使われない。
+ */
+const SOLANA_LAST_REAL_READ_END = "2026-12-17T14:30:51.279Z";
+const PAYER_RECONCILE_FIRST_READ_FROM: Readonly<Record<string, string>> = {
+  [`${SOLANA_MAINNET_CAIP2}:9VaAPD1CPE4i8pquaRwE7LvZXMmvGdgffD4Q8xJgaQRu`]: SOLANA_LAST_REAL_READ_END,
+  [`${SOLANA_MAINNET_CAIP2}:34CMQ3HB3aDWPxwAbLSbQPrBtrFhi354zAsfbb3z5v2z`]: SOLANA_LAST_REAL_READ_END,
+};
+
+function hasReadBookmark(network: string): boolean {
+  return PAYER_RECONCILE_INCREMENTAL_NETWORKS.has(network) || PAYER_RECONCILE_OVERLAP_NETWORKS.has(network);
+}
+
+/** 読み始めの時刻。bookmark は前回読めた終わり（無ければ null）。 */
+export function payerReconcileReadFrom(
+  network: string,
+  payer: string,
+  bookmark: Date | null,
+  defaultFrom: Date,
+): Date {
+  if (PAYER_RECONCILE_INCREMENTAL_NETWORKS.has(network)) return bookmark ?? defaultFrom;
+  if (!PAYER_RECONCILE_OVERLAP_NETWORKS.has(network)) return defaultFrom;
+  const seed = PAYER_RECONCILE_FIRST_READ_FROM[`${network}:${normalizePayerForKey(network, payer)}`];
+  const from = bookmark ?? (seed ? new Date(seed) : null);
+  return from && from < defaultFrom ? from : defaultFrom;
+}
+
+/** 印は前にしか動かさない（重なりの途中で止まった回が、前の回の印を戻さない）。 */
+export function bookmarkAdvances(current: Date | null, end: Date): boolean {
+  return current === null || end.getTime() > current.getTime();
+}
+
 export type PayerReconcileChainOk = {
   status: "ok";
   network: string;
@@ -312,18 +353,21 @@ function capIncrementalReadEnd(from: Date, windowTo: Date): Date {
   return maxEnd < windowTo ? maxEnd : windowTo;
 }
 
-async function loadIncrementalWindowFrom(network: string, payer: string, defaultFrom: Date): Promise<Date> {
-  if (!PAYER_RECONCILE_INCREMENTAL_NETWORKS.has(network)) return defaultFrom;
-  if (!getDb()) return defaultFrom;
+async function loadReadBookmark(network: string, payer: string): Promise<Date | null> {
   const cp = await getIndexerCheckpointWithCursor(payerReconcileWindowScope(network, payer));
-  if (!cp?.lastCursor) return defaultFrom;
+  if (!cp?.lastCursor) return null;
   const parsed = Date.parse(cp.lastCursor);
-  return Number.isFinite(parsed) ? new Date(parsed) : defaultFrom;
+  return Number.isFinite(parsed) ? new Date(parsed) : null;
+}
+
+async function loadIncrementalWindowFrom(network: string, payer: string, defaultFrom: Date): Promise<Date> {
+  if (!hasReadBookmark(network) || !getDb()) return defaultFrom;
+  return payerReconcileReadFrom(network, payer, await loadReadBookmark(network, payer), defaultFrom);
 }
 
 async function saveIncrementalWindowEnd(network: string, payer: string, windowEnd: Date): Promise<void> {
-  if (!PAYER_RECONCILE_INCREMENTAL_NETWORKS.has(network)) return;
-  if (!getDb()) return;
+  if (!hasReadBookmark(network) || !getDb()) return;
+  if (!bookmarkAdvances(await loadReadBookmark(network, payer), windowEnd)) return;
   await setIndexerCheckpoint(payerReconcileWindowScope(network, payer), 0n, undefined, windowEnd.toISOString());
 }
 
@@ -415,16 +459,21 @@ async function reconcileOneNetworkPayer(
 
   const windowTo = defaultWindow.to;
   const defaultFrom = defaultWindow.from;
-  const incremental = PAYER_RECONCILE_INCREMENTAL_NETWORKS.has(network);
+  const incremental = hasReadBookmark(network);
   let cursorFrom = await ctx.loadWindowFrom(network, payer, defaultFrom);
   const windowFromStr = cursorFrom.toISOString();
   const transfers: ChainTransfer[] = [];
   let bookmarkEnd = cursorFrom;
   let nodeBehindDetail: string | undefined;
+  // 区切りの途中で止まった理由。読めた区切りは照合して印を進め、チェーン全体は読めなかったと返す。
+  let stopped: { reason: string; detail?: string } | undefined;
 
   if (incremental) {
     while (cursorFrom.getTime() < windowTo.getTime()) {
-      if (Date.now() >= deadlineAt) break;
+      if (Date.now() >= deadlineAt) {
+        stopped = { reason: "budget" };
+        break;
+      }
       const readTo = capIncrementalReadEnd(cursorFrom, windowTo);
       const { transfers: chunk, budget, detail, readThroughMs } = await readOutgoingWithBudget(
         readOutgoing,
@@ -432,13 +481,11 @@ async function reconcileOneNetworkPayer(
         deadlineAt,
       );
       if (chunk === null) {
-        return {
-          status: "unavailable",
-          network,
-          payer,
+        stopped = {
           reason: unavailableReason(network, budget, !budget, detail),
           ...(detail ? { detail: redactOutgoingDetail(detail) } : {}),
         };
+        break;
       }
       transfers.push(...chunk);
       const throughMs = readThroughMs ?? readTo.getTime();
@@ -471,6 +518,10 @@ async function reconcileOneNetworkPayer(
     if (throughMs < windowTo.getTime()) {
       nodeBehindDetail = nodeBehindWindowDetail(bookmarkEnd, windowTo);
     }
+  }
+
+  if (stopped && bookmarkEnd.getTime() <= new Date(windowFromStr).getTime()) {
+    return { status: "unavailable", network, payer, ...stopped };
   }
 
   let hashes = ctx.txCache.get(network);
@@ -516,12 +567,14 @@ async function reconcileOneNetworkPayer(
   }
 
   if (nodeBehindDetail) {
+    stopped = { reason: "node_behind_window", detail: redactOutgoingDetail(nodeBehindDetail) };
+  }
+  if (stopped) {
     return {
       status: "unavailable",
       network,
       payer,
-      reason: "node_behind_window",
-      detail: redactOutgoingDetail(nodeBehindDetail),
+      ...stopped,
       windowFrom: windowFromStr,
       windowTo: bookmarkEnd.toISOString(),
       ...(bookmarkLagMs !== undefined ? { bookmarkLagMs } : {}),

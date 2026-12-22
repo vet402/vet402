@@ -540,10 +540,10 @@ test("bookmark lag over 36h makes ok false", async () => {
   );
 
   const chain = result.chains[0];
-  assert.equal(chain?.status, "ok");
-  assert.ok(
-    chain?.status === "ok" && typeof chain.bookmarkLagMs === "number" && chain.bookmarkLagMs > PAYER_RECONCILE_MAX_BOOKMARK_LAG_MS,
-  );
+  // 2026-12-23: 締切で 1 本も読めていない窓は「ok・遅れあり」ではなく「読めなかった」にした（より厳しい側）。
+  assert.ok(chain?.status === "unavailable");
+  assert.equal(chain.reason, "budget");
+  assert.equal(chain.read, undefined);
   assert.equal(result.ok, false);
 });
 
