@@ -1,0 +1,192 @@
+{
+  "since": "2026-12-12",
+  "entries": [
+    {
+      "file": "scripts/sql/2026-12-12-keyless-caller-daily.sql",
+      "needs": [
+        { "kind": "table", "name": "keyless_decision_day_salts" },
+        { "kind": "table", "name": "keyless_decision_caller_days" },
+        { "kind": "primary_key", "table": "keyless_decision_day_salts", "columns": ["day"] },
+        { "kind": "primary_key", "table": "keyless_decision_caller_days", "columns": ["day", "caller_hash"] }
+      ],
+      "when": "always"
+    },
+    {
+      "file": "scripts/sql/2026-12-12-paid-find-product.sql",
+      "needs": [
+        { "kind": "check", "name": "payment_authorizations_product_check", "contains": "paid_find" }
+      ],
+      "when": "always"
+    },
+    {
+      "file": "scripts/sql/2026-12-12-payment-core-released-resend.sql",
+      "needs": [
+        { "kind": "function", "name": "payment_authorizations_guard", "contains": "OLD.product = 'pro_usdc'" }
+      ],
+      "reason": "関数 payment_authorizations_guard の置き換えだけ。contains は 2026-12-11-payment-core.sql の版に無く、この SQL だけが足した語（released → settling を pro_usdc に限る条件）。",
+      "when": "always"
+    },
+    {
+      "file": "scripts/sql/2026-12-12-pro-keyless.sql",
+      "needs": [
+        { "kind": "table", "name": "pro_keyless_wallets" },
+        { "kind": "table", "name": "pro_keyless_recovery_uses" },
+        { "kind": "index", "name": "pro_keyless_wallets_account_id_unique" },
+        { "kind": "primary_key", "table": "pro_keyless_wallets", "columns": ["payer"] },
+        { "kind": "check", "name": "pro_keyless_wallets_payer_check", "contains": "payer" }
+      ],
+      "when": "always"
+    },
+    {
+      "file": "scripts/sql/2026-12-12-seller-page-views-daily.sql",
+      "needs": [
+        { "kind": "table", "name": "seller_page_views_daily" },
+        { "kind": "primary_key", "table": "seller_page_views_daily", "columns": ["day", "host"] },
+        { "kind": "index", "name": "seller_page_views_daily_day_idx" }
+      ],
+      "when": "always"
+    },
+    {
+      "file": "scripts/sql/2026-12-12-seller-plan.sql",
+      "needs": [
+        { "kind": "table", "name": "seller_plan_challenges" },
+        { "kind": "table", "name": "seller_plan_proofs" },
+        { "kind": "table", "name": "seller_plan_grants" },
+        { "kind": "table", "name": "seller_plan_authorizations" },
+        { "kind": "column", "table": "seller_plan_authorizations", "column": "tier" },
+        { "kind": "column", "table": "seller_plan_grants", "column": "amount_atomic" },
+        { "kind": "primary_key", "table": "seller_plan_challenges", "columns": ["host", "token_hash"] },
+        { "kind": "index", "name": "seller_plan_authorizations_one_open_per_host" },
+        { "kind": "check", "name": "seller_plan_authorizations_state_check", "contains": "received" }
+      ],
+      "when": "always"
+    },
+    {
+      "file": "scripts/sql/2026-12-12-solana-late-settle-3a985482.sql",
+      "needs": [],
+      "reason": "データだけの SQL。購入 1 行の status と tx を直す。表・列・索引・主キー・CHECK は作らない。",
+      "when": "always"
+    },
+    {
+      "file": "scripts/sql/2026-12-14-host-lookup-daily.sql",
+      "needs": [
+        { "kind": "table", "name": "host_lookup_daily" },
+        { "kind": "primary_key", "table": "host_lookup_daily", "columns": ["day", "host", "caller_kind"] },
+        { "kind": "index", "name": "host_lookup_daily_host_day_idx" }
+      ],
+      "when": "always"
+    },
+    {
+      "file": "scripts/sql/2026-12-14-mpp-unused-prepaid.sql",
+      "needs": [
+        { "kind": "table", "name": "mpp_unused_prepaid" },
+        { "kind": "primary_key", "table": "mpp_unused_prepaid", "columns": ["signature"] },
+        { "kind": "index", "name": "mpp_unused_prepaid_open_idx" }
+      ],
+      "when": "always"
+    },
+    {
+      "file": "scripts/sql/2026-12-16-quota-notices.sql",
+      "needs": [
+        { "kind": "table", "name": "quota_notices" },
+        { "kind": "primary_key", "table": "quota_notices", "columns": ["account_id", "period", "level"] },
+        { "kind": "index", "name": "quota_notices_notified_idx" },
+        { "kind": "check", "name": "quota_notices_level_check", "contains": "quota80" }
+      ],
+      "when": "always"
+    },
+    {
+      "file": "scripts/sql/2026-12-18-endpoint-on-temporary-host.sql",
+      "needs": [
+        { "kind": "column", "table": "x402_endpoints", "column": "on_temporary_host" },
+        { "kind": "index", "name": "x402_endpoints_on_temporary_host_idx" }
+      ],
+      "when": "always"
+    },
+    {
+      "file": "scripts/sql/2026-12-18-payment-approval.sql",
+      "needs": [
+        { "kind": "table", "name": "payment_approval_requests" },
+        { "kind": "column", "table": "payment_approval_requests", "column": "action_token_sha256" },
+        { "kind": "index", "name": "payment_approval_requests_expires_idx" },
+        { "kind": "check", "name": "payment_approval_requests_status_check", "contains": "pending" }
+      ],
+      "when": "always"
+    },
+    {
+      "file": "scripts/sql/2026-12-18-protect-outcomes.sql",
+      "needs": [
+        { "kind": "table", "name": "protect_outcomes" },
+        { "kind": "table", "name": "protect_outcome_payers_internal" },
+        { "kind": "table", "name": "funnel_events" },
+        { "kind": "index", "name": "protect_outcomes_origin_decided_idx" },
+        { "kind": "check", "name": "protect_outcomes_verdict_check", "contains": "pass" }
+      ],
+      "when": "always"
+    },
+    {
+      "file": "scripts/sql/2026-12-19-endpoints-402index-active-idx.sql",
+      "needs": [
+        { "kind": "index", "name": "x402_endpoints_402index_active_idx" }
+      ],
+      "when": "always"
+    },
+    {
+      "file": "scripts/sql/2026-12-19-price-reference-capability-tags.sql",
+      "needs": [
+        { "kind": "table", "name": "x402_endpoint_capability_tags" },
+        { "kind": "index", "name": "x402_endpoint_capability_tags_bucket_idx" }
+      ],
+      "reason": "旗 off なら見ない。表を読むもう1つの経路 find（src/lib/find/reads.ts readFindAlternatives・src/lib/mcp/reads.ts readFindUntested の includeCapabilityTags）は PRICE_REFERENCE_ENABLED でなく PROTECT_RANKING_BLEND_ENABLED で開く。表が無い 42P01 は isMissingCapabilityTagsTable で拾い、タグ抜きの SQL で読み直して続く。例外は capability_tags で絞る要求（requireCapabilityTagsTable）で、REST は 503 capability_tags_unavailable、MCP は temporarily_unavailable を返す（落ちない）。",
+      "when": { "env": "PRICE_REFERENCE_ENABLED", "value": "true" }
+    },
+    {
+      "file": "scripts/sql/2026-12-19-protect-declarations.sql",
+      "needs": [
+        { "kind": "table", "name": "protect_declaration_registrations" },
+        { "kind": "index", "name": "protect_declaration_registrations_origin_hash_idx" },
+        { "kind": "check", "name": "protect_declaration_registrations_type_check", "contains": "protect_declaration_registration.v1" }
+      ],
+      "when": { "env": "PROTECT_DECLARATION_V2_ENABLED", "value": "true" }
+    },
+    {
+      "file": "scripts/sql/2026-12-20-mandate-used-nonces.sql",
+      "needs": [
+        { "kind": "table", "name": "mandate_used_nonces" },
+        { "kind": "primary_key", "table": "mandate_used_nonces", "columns": ["chain_id", "nonce"] }
+      ],
+      "when": { "env": "MANDATE_VERIFY_ENABLED", "value": "true" }
+    },
+    {
+      "file": "scripts/sql/2026-12-20-seller-plan-proof-token-hash.sql",
+      "needs": [
+        { "kind": "column", "table": "seller_plan_proofs", "column": "token_hash" }
+      ],
+      "when": "always"
+    },
+    {
+      "file": "scripts/sql/2026-12-20-seller-plan-refused-nonces.sql",
+      "needs": [
+        { "kind": "table", "name": "seller_plan_browser_refused_nonces" },
+        { "kind": "primary_key", "table": "seller_plan_browser_refused_nonces", "columns": ["network", "payer", "nonce"] },
+        { "kind": "check", "name": "seller_plan_browser_refused_nonces_nonce_check", "contains": "nonce" }
+      ],
+      "when": "always"
+    },
+    {
+      "file": "scripts/sql/2026-12-20-seller-plan-verifying-state.sql",
+      "needs": [
+        { "kind": "check", "name": "seller_plan_authorizations_state_check", "contains": "verifying" },
+        { "kind": "index", "name": "seller_plan_authorizations_one_open_per_host", "contains": "verifying" }
+      ],
+      "when": "always"
+    },
+    {
+      "file": "scripts/sql/2026-12-22-owner-agents-count.sql",
+      "needs": [
+        { "kind": "table", "name": "owner_agents_count" }
+      ],
+      "when": "always"
+    }
+  ]
+}

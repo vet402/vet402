@@ -266,6 +266,14 @@ function rowToResourceHit(row: EndpointRow): { ref: EndpointRef; network: string
   return { ref: toRef(row), network: row.network };
 }
 
+/**
+ * getEndpointWithNetwork と同じ答えを、ENDPOINT_SELECT と同じ式で読んだ行から組む（2026-12-22 費用の第2段 P2）。
+ * 記録頁は本体で同じ出品の行を読んでいるので、判定カードの endpointById はこれを使い、同じ行の読みを 1 本省く。
+ */
+export function endpointHitFromLookupRow(row: EndpointRow): { ref: EndpointRef; network: string | null } {
+  return rowToResourceHit(row);
+}
+
 // 同じ resource_id の出品の決め手は pick-order.ts（find も同じものを読む）。
 export { ENDPOINT_PICK_ORDER, compareEndpointRowsForResourcePick, type EndpointPickKey } from "@/lib/answer/pick";
 

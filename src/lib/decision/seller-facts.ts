@@ -35,6 +35,7 @@ import { publicPurchaseVisible } from "@/lib/observatory/blind";
 import { ACCEPTED_NOT_DONE_HTTP, deliveredPredicate, isDelivered, isDeliveryHttp, isInconclusive, isUnwatchedPaidAnswer } from "@/lib/observatory/delivery";
 import { classifySellerRow, ONCE_SUFFIX, type SellerRowFacts } from "@/lib/sellers/fix-modes";
 import { readRecordSidesForEndpoints } from "@/lib/sellers/reader";
+import { prefetchedRecordSides } from "@/lib/observatory/record-page-prefetch";
 import { MIN_CONSECUTIVE_FAILS_TO_PUBLISH, publishedVerdict } from "@/lib/observatory/l0-probe";
 import { catalogDeclaresOutput, legacyL2SchemaOf, l2RequiredKeysOf } from "@/lib/observatory/l2-check";
 import { purchaseId as toPurchaseId } from "@/lib/ids/canonical";
@@ -1089,10 +1090,14 @@ export async function loadSellerFacts(endpointUuid: string, opts: LoadSellerFact
     siblingsIncludeFailuresIds: exampleQuerySiblingIds,
     exampleQueryListingPayTo: exampleQuerySiblingIds.length > 0 ? ep.pay_to : null,
   });
-  const sidesP = readRecordSidesForEndpoints(db, purchaseEndpointIds).catch((error) => {
-    logServerErrorSafe("decision.seller_view", error);
-    return null;
-  });
+  // 2026-12-22 費用の第2段 P2: 記録頁の判定カードでは、本体が同じ文で読んだ分類（この出品 1 つだけのとき）を使う。
+  const prefetchedSides = prefetchedRecordSides(purchaseEndpointIds);
+  const sidesP = prefetchedSides
+    ? Promise.resolve(prefetchedSides)
+    : readRecordSidesForEndpoints(db, purchaseEndpointIds).catch((error) => {
+        logServerErrorSafe("decision.seller_view", error);
+        return null;
+      });
   // 最新の試行（1 行）と signed / delivered の最終時刻を 1 往復で読む（2026-11-28 依頼 W）。
   // 最新の試行は LATERAL の 1 行から attempted_at と status を一緒に取る（同時刻の行が並んでも別々の行から取らない）。
   // 集約は行が無くても 1 行を返すので、試行が無い売り手でも結果は 1 行で、各列が null になる（旧 2 本と同じ値）。
