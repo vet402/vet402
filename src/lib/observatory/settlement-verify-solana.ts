@@ -89,9 +89,14 @@ export type SolanaVerifyRpc = {
     contextSlot: number;
     value: SolanaSignatureStatusValue | null;
   }>;
+  /**
+   * 1 まで受け取る（SIMD-0385 の v1 取引。0 で問うと RPC が -32015 で断る・2026-12-23）。v1 はアドレス表を持たず、
+   * 口座は全部 accountKeys にあるので、残高行の accountIndex も命令の宛先も v0 と同じ位置で読める。
+   * 2 以上は RPC が断り、呼び手は「読めない」に倒す。
+   */
   getTransaction(
     signature: string,
-    opts: { maxSupportedTransactionVersion: 0; commitment?: "confirmed" | "finalized" },
+    opts: { maxSupportedTransactionVersion: 1; commitment?: "confirmed" | "finalized" },
   ): Promise<SolanaVerifyTransaction | null>;
   /**
    * Broadcast a transaction the payer already signed (MPP pull mode, 2026-11-30).
@@ -300,6 +305,10 @@ const unavailable = (detail: string): SettlementVerifyResult => ({
   detail: redactUrls(detail).slice(0, 200),
 });
 
+/** web3.js v3 は err の中の番号（Custom など）も bigint で返す。そのまま JSON にすると例外になり、tx_reverted を返せない。 */
+const errDetail = (err: unknown): string =>
+  JSON.stringify(err, (_key, v: unknown) => (typeof v === "bigint" ? Number(v) : v)).slice(0, 200);
+
 /**
  * 1 件の Solana 決済主張をチェーンで確かめる。
  *
@@ -374,7 +383,7 @@ export async function verifySolanaSettlement(
     return { ok: false, reason: "tx_not_found" };
   }
   if (status.value.err !== null && status.value.err !== undefined) {
-    return { ok: false, reason: "tx_reverted", detail: JSON.stringify(status.value.err).slice(0, 200) };
+    return { ok: false, reason: "tx_reverted", detail: errDetail(status.value.err) };
   }
   if (status.value.confirmationStatus !== "finalized") {
     return {
@@ -387,7 +396,7 @@ export async function verifySolanaSettlement(
   // 5. トランザクション本体。
   let tx: SolanaVerifyTransaction | null;
   try {
-    tx = await rpc.getTransaction(signature, { maxSupportedTransactionVersion: 0 });
+    tx = await rpc.getTransaction(signature, { maxSupportedTransactionVersion: 1 });
   } catch (error) {
     return unavailable(String(error));
   }
@@ -398,7 +407,7 @@ export async function verifySolanaSettlement(
     return unavailable("transaction returned without meta; balances not readable");
   }
   if (tx.meta.err !== null && tx.meta.err !== undefined) {
-    return { ok: false, reason: "tx_reverted", detail: JSON.stringify(tx.meta.err).slice(0, 200) };
+    return { ok: false, reason: "tx_reverted", detail: errDetail(tx.meta.err) };
   }
 
   // 6. 宛先・金額・支払元を残高差分で読む。

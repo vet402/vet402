@@ -848,12 +848,14 @@ export function makeSolanaPayerOutgoingReader(): PayerOutgoingReader {
       }
       let reached = false;
       for (const s of page) {
-        if (s.err || typeof s.blockTime !== "number") continue;
-        if (s.blockTime < fromSeconds) {
+        // web3.js v3 は blockTime を bigint で返す。number だけを通すと全件を飛ばし、「送金なし」と答えてしまう。
+        const blockTime = s.blockTime != null ? Number(s.blockTime) : null;
+        if (s.err || blockTime === null) continue;
+        if (blockTime < fromSeconds) {
           reached = true;
           break;
         }
-        if (s.blockTime <= toSeconds) sigs.push({ signature: s.signature, blockTime: s.blockTime });
+        if (blockTime <= toSeconds) sigs.push({ signature: s.signature, blockTime });
       }
       if (reached || page.length < 100) {
         sigScanComplete = true;
@@ -867,7 +869,7 @@ export function makeSolanaPayerOutgoingReader(): PayerOutgoingReader {
     for (const { signature, blockTime } of sigs) {
       throwIfAborted(signal);
       if (Date.now() > deadline) return payerOutgoingFail("Error: transfer read ran past its time limit");
-      const tx = await conn.getParsedTransaction(signature, { maxSupportedTransactionVersion: 0, commitment: "confirmed" });
+      const tx = await conn.getParsedTransaction(signature, { maxSupportedTransactionVersion: 1, commitment: "confirmed" });
       if (!tx?.meta || tx.meta.err) continue;
       const pre = tx.meta.preTokenBalances ?? [];
       const post = tx.meta.postTokenBalances ?? [];

@@ -2788,7 +2788,8 @@ async function createSolanaLateReadRpc(): Promise<SolanaLateReadRpc | null> {
     getHeadTime: async () => {
       const slot = await conn.getSlot("confirmed");
       const t = await conn.getBlockTime(slot);
-      return typeof t === "number" ? t : null;
+      // web3.js v3 は bigint で返す。number だけを見ると先端の時刻がいつも null になり、この読み手が何も読まない。
+      return t != null ? Number(t) : null;
     },
     getSignaturesForAddress: async (address, opts) => {
       const list = await conn.getSignaturesForAddress(new PublicKey(address), opts, "confirmed");
@@ -2799,7 +2800,7 @@ async function createSolanaLateReadRpc(): Promise<SolanaLateReadRpc | null> {
       }));
     },
     getParsedTransaction: async (signature) => {
-      const tx = await conn.getParsedTransaction(signature, { maxSupportedTransactionVersion: 0, commitment: "confirmed" });
+      const tx = await conn.getParsedTransaction(signature, { maxSupportedTransactionVersion: 1, commitment: "confirmed" });
       if (!tx) return null;
       const memos: string[] = [];
       const walk = (instructions: readonly unknown[]) => {
