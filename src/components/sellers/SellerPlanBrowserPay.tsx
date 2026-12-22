@@ -32,6 +32,9 @@ import {
   type SellerPlan402Body,
   type SellerPlanBrowserPhase,
   type SellerPlanGrantStatusBody,
+  SELLER_PLAN_HOST_NOT_PROVEN_MESSAGE,
+  sellerPlanQuoteErrorMessage,
+  sellerPlanProofConfirmErrorMessage,
 } from "@/lib/billing/seller-plan-browser";
 import { BASE_CHAIN_ID } from "@/lib/chain/config";
 import { browserEthProvider, ethRequestAccounts, ethSwitchChain } from "@/lib/wallet/eip1193";
@@ -217,16 +220,16 @@ export default function SellerPlanBrowserPay({ host }: Props) {
     const body = (await res.json().catch(() => ({}))) as SellerPlan402Body & { x402Version?: number; resource?: unknown; error?: string };
     if (hostRef.current !== startedHost) return null;
     if (res.status === 403 && body.error === "host_not_proven") {
-      setMessage("host_not_proven");
+      setMessage(SELLER_PLAN_HOST_NOT_PROVEN_MESSAGE);
       return null;
     }
     if (res.status !== 402) {
-      setMessage(body.error ?? "quote_failed");
+      setMessage(sellerPlanQuoteErrorMessage(body.error));
       return null;
     }
     const atomic = amountAtomicFromSellerPlan402(body);
     if (!atomic) {
-      setMessage("quote_failed");
+      setMessage(sellerPlanQuoteErrorMessage(undefined));
       return null;
     }
     setQuotedAtomic(atomic);
@@ -247,7 +250,7 @@ export default function SellerPlanBrowserPay({ host }: Props) {
       const json = (await res.json().catch(() => ({}))) as { ok?: boolean; error?: string };
       if (hostRef.current !== startedHost) return;
       if (!res.ok) {
-        setMessage(json.error ?? "host_not_proven");
+        setMessage(sellerPlanProofConfirmErrorMessage(json.error));
         return;
       }
       setPhase((p) => sellerPlanBrowserPhaseAfterHostAsync(startedHost, hostRef.current, p, "confirm_proof"));

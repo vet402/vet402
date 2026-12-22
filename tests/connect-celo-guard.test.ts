@@ -1,0 +1,165 @@
+// /connect#celo shows the vet402BeforePaymentHook line for an @x402 client on Celo.
+// The hook is run here through the @x402/core client that @x402/fetch wraps, with fake answers and no network.
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import { generatePrivateKey, privateKeyToAccount } from "viem/accounts";
+import { x402Client } from "@x402/core/client";
+import { ExactEvmScheme } from "@x402/evm/exact/client";
+import { BILLING_PLANS } from "@/lib/billing/plans";
+import { VERDICT_DOCS } from "@/lib/decision/rules-text";
+import * as celo from "@/lib/connect/celo-guard";
+import { vet402BeforePaymentHook, type Vet402BeforePaymentHookOptions } from "../packages/sdk/src/before-payment";
+
+const read = (rel: string) => readFileSync(join(process.cwd(), rel), "utf8");
+const PAY_TO = "0x000000000000000000000000000000000000dEaD";
+const CELO = "eip155:42220";
+
+const required = {
+  x402Version: 2,
+  resource: { url: "https://seller.example/x" },
+  accepts: [
+    {
+      scheme: "exact",
+      network: CELO,
+      amount: "1000",
+      asset: "0xcebA9300f2b948710d2653dD7B07f33A8B32118C",
+      payTo: PAY_TO,
+      maxTimeoutSeconds: 60,
+      extra: { name: "USDC", version: "2" },
+    },
+  ],
+};
+
+/** Signs one 402 through a client that carries the hook. Returns how many payloads were made and what stopped it. */
+async function sign(answer: () => Response, options: Vet402BeforePaymentHookOptions = {}, resourceUrl = required.resource.url) {
+  const asked: string[] = [];
+  const client = new x402Client().register(CELO, new ExactEvmScheme(privateKeyToAccount(generatePrivateKey())));
+  const fetchImpl = (async (url: string | URL | Request) => {
+    asked.push(String(url));
+    return answer();
+  }) as typeof fetch;
+  client.onBeforePaymentCreation(vet402BeforePaymentHook({ ...options, fetch: fetchImpl }) as never);
+  try {
+    await client.createPaymentPayload({ ...required, resource: { url: resourceUrl } } as never);
+    return { signed: 1, asked, stopped: "" };
+  } catch (error) {
+    return { signed: 0, asked, stopped: error instanceof Error ? error.message : String(error) };
+  }
+}
+
+const accept = (terms_match: boolean | null, reason_codes: string[] = []) => [{ pay_to: PAY_TO, terms_match, reason_codes }];
+const verdict = (recommendation: string | null, accepts: unknown, over: object = {}) => () =>
+  Response.json({ recommendation, reason_codes: [], accepts, ...over });
+
+test("ALLOW and WARN with matching terms sign, after one presign read", async () => {
+  for (const word of ["ALLOW", "WARN"]) {
+    const r = await sign(verdict(word, accept(true)));
+    assert.equal(r.signed, 1, `${word}: ${r.stopped}`);
+    assert.deepEqual(r.asked, ["https://vet402.com/api/v1/check/presign"]);
+  }
+});
+
+test("BLOCK stops before signing and names the reason code", async () => {
+  const r = await sign(verdict("BLOCK", accept(true), { reason_codes: ["l0_fail"] }));
+  assert.equal(r.signed, 0);
+  assert.match(r.stopped, /BLOCK.*l0_fail/);
+});
+
+test("a payTo, amount or asset mismatch stops before signing and names the reason code", async () => {
+  for (const code of ["payee_mismatch", "price_above_declared", "chain_or_asset_mismatch"]) {
+    const r = await sign(verdict("ALLOW", accept(false, [code])));
+    assert.equal(r.signed, 0, code);
+    assert.ok(r.stopped.includes(code), r.stopped);
+  }
+});
+
+test("no record and an error answer sign by default, and refuse stops them", async () => {
+  const unlisted = verdict(null, accept(null), { not_in_catalog: true });
+  const broken = () => new Response("x", { status: 500 });
+  assert.equal((await sign(unlisted)).signed, 1);
+  assert.equal((await sign(broken)).signed, 1);
+  assert.equal((await sign(unlisted, { onUnknown: "refuse" })).signed, 0);
+  assert.equal((await sign(broken, { onLookupError: "refuse" })).signed, 0);
+});
+
+test("the page prints every Celo string, before the chooser", () => {
+  const page = read("src/app/connect/page.tsx");
+  const section = page.slice(page.indexOf("id={CONNECT_CELO_ID}"), page.indexOf("<ConnectChooser"));
+  assert.equal(celo.CONNECT_CELO_ID, "celo");
+  for (const name of Object.keys(celo)) {
+    if (name === "CONNECT_CELO_HOOK_LINE") continue;
+    assert.ok(section.includes(`{${name}`), name);
+  }
+  assert.ok(celo.CONNECT_CELO_CODE.includes(celo.CONNECT_CELO_HOOK_LINE));
+  assert.match(celo.CONNECT_CELO_CODE, /register\("eip155:42220"/);
+});
+
+test("the monthly count and the verdict words come from their sources", () => {
+  assert.ok(celo.CONNECT_CELO_MONTHLY.includes(BILLING_PLANS.free.monthlyLimit.toLocaleString("en-US")));
+  assert.doesNotMatch(read("src/lib/connect/celo-guard.ts"), /\b3,?000\b/);
+  for (const word of ["ALLOW", "BLOCK"] as const) assert.ok(celo.CONNECT_CELO_VERDICTS.includes(VERDICT_DOCS[word]));
+  // The hook on this page lets a WARN pay, so the page must not repeat the sentence about guards that refuse one.
+  assert.ok(VERDICT_DOCS.WARN.endsWith(" The SDK and the middleware refuse a WARN unless you opt out."), "WARN doc changed: recheck the Celo section");
+  assert.ok(celo.CONNECT_CELO_VERDICTS.includes(VERDICT_DOCS.WARN.replace(" The SDK and the middleware refuse a WARN unless you opt out.", "")));
+  assert.doesNotMatch(celo.CONNECT_CELO_VERDICTS, /refuse a WARN/);
+  assert.match(celo.CONNECT_CELO_VERDICTS, /lets a WARN pay only when vet402 has delivered terms that match the chosen option\./);
+  assert.match(celo.CONNECT_CELO_PASSES, /onUnknown: "refuse" or onLookupError: "refuse"/);
+});
+
+test("public English: no we/our/us, dash, semicolon or ', not '", () => {
+  const prose = [
+    celo.CONNECT_CELO_HEADING,
+    ...celo.CONNECT_CELO_STEPS,
+    celo.CONNECT_CELO_STOPS,
+    celo.CONNECT_CELO_PASSES,
+    celo.CONNECT_CELO_MONTHLY,
+    celo.CONNECT_CELO_KEY_NOTE,
+  ];
+  for (const p of prose) assert.doesNotMatch(p, /\b(we|our|us)\b|[–—;]|, not /i, p);
+});
+
+test("price_unverified on the chosen option stops before signing, as the page says", async () => {
+  const r = await sign(verdict("ALLOW", accept(false, ["price_unverified"])));
+  assert.equal(r.signed, 0);
+  assert.ok(r.stopped.includes("price_unverified"), r.stopped);
+  assert.match(celo.CONNECT_CELO_STOPS, /price_unverified/);
+});
+
+test("with two rows for the same payTo, only the first decides, as the page says", async () => {
+  const twoRows = [
+    { pay_to: PAY_TO, terms_match: true, reason_codes: [] },
+    { pay_to: PAY_TO, terms_match: false, reason_codes: ["price_above_declared"] },
+  ];
+  assert.equal((await sign(verdict("ALLOW", twoRows))).signed, 1);
+  assert.match(celo.CONNECT_CELO_STOPS, /checks the first of them only/);
+});
+
+test("the code names EVM_PRIVATE_KEY as a hex key and the steps say where it lives", () => {
+  assert.ok(celo.CONNECT_CELO_CODE.includes('process.env["EVM_PRIVATE_KEY"] as `0x${string}`'));
+  assert.match(celo.CONNECT_CELO_STEPS[1], /EVM_PRIVATE_KEY, a server environment variable/);
+  assert.match(celo.CONNECT_CELO_PASSES, /resource URL in the 402, which the seller writes/);
+});
+
+test("a WARN with no delivered terms stops on evidence_unavailable, as the page says", async () => {
+  const r = await sign(verdict("WARN", accept(false, ["evidence_unavailable"])));
+  assert.equal(r.signed, 0);
+  assert.ok(r.stopped.includes("evidence_unavailable"), r.stopped);
+  for (const code of ["evidence_unavailable", "payee_unverified_on_rail"]) assert.ok(celo.CONNECT_CELO_STOPS.includes(code), code);
+});
+
+test("payee_unverified_on_rail on the chosen option stops before signing", async () => {
+  const r = await sign(verdict("ALLOW", accept(false, ["payee_unverified_on_rail"])));
+  assert.equal(r.signed, 0);
+  assert.ok(r.stopped.includes("payee_unverified_on_rail"), r.stopped);
+});
+
+test("a resource URL the hook does not look up signs without asking vet402, even with refuse, as the page says", async () => {
+  for (const url of ["http://127.0.0.1/x", "https://vet402.com/x", "ftp://seller.example/x", "not a url"]) {
+    const r = await sign(verdict("BLOCK", accept(true)), { onUnknown: "refuse", onLookupError: "refuse" }, url);
+    assert.equal(r.signed, 1, `${url}: ${r.stopped}`);
+    assert.deepEqual(r.asked, [], url);
+  }
+  assert.match(celo.CONNECT_CELO_PASSES, /does not ask vet402 when the resource URL is not http or https, cannot be parsed, or points to a local or private host or to vet402\.com/);
+});
