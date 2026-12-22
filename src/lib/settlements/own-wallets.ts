@@ -63,6 +63,12 @@ export async function loadOwnWalletContext(): Promise<OwnWalletContext> {
     if (parsed) add(parsed.chain, parsed.address);
   }
 
+  // KPI から外す自社の払い手（own-payers.ts と同じ env）。支払いの時の is_own_wallet にも入れる（2026-12-22）。
+  for (const raw of (process.env.VET402_KPI_EXTRA_OWN_PAYERS ?? "").split(",")) {
+    const v = raw.trim();
+    if (v.startsWith("0x") && v.length === 42) add("eip155:8453", v);
+  }
+
   const frozen = new Map<string, ReadonlySet<string>>();
   for (const [k, v] of byNetwork) frozen.set(k, v);
 
