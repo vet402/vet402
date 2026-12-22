@@ -16,6 +16,14 @@ const SELLER_PLAN_FOLLOWUPS = [
   "scripts/sql/2026-12-20-seller-plan-refused-nonces.sql",
   "scripts/sql/2026-12-20-seller-plan-verifying-state.sql",
 ] as const;
+const PAYMENT_CORE = "scripts/sql/2026-12-11-payment-core.sql";
+const RELEASED_RESEND = "scripts/sql/2026-12-12-payment-core-released-resend.sql";
+const SOLANA_DATA_FIX = "scripts/sql/2026-12-12-solana-late-settle-3a985482.sql";
+
+function psqlCommand(command: string) {
+  const r = spawnSync("psql", [TEST_DB!, "-v", "ON_ERROR_STOP=1", "-c", command], { encoding: "utf8" });
+  assert.equal(r.status, 0, `${command}\n${r.stderr}\n${r.stdout}`);
+}
 
 function applySql(file: string) {
   const r = spawnSync("psql", [TEST_DB!, "-v", "ON_ERROR_STOP=1", "-f", join(process.cwd(), file)], {
@@ -69,6 +77,8 @@ if (!TEST_DB) {
     );
     // drizzle schema に無い索引・CHECK・seller_plan 表は、日付つき SQL で本番と同じ名前にする。
     for (const file of [
+      // 前の版の payment_authorizations_guard（released → settling の pro_usdc の条件が無い）。
+      PAYMENT_CORE,
       "scripts/sql/2026-12-12-keyless-caller-daily.sql",
       "scripts/sql/2026-12-12-paid-find-product.sql",
       "scripts/sql/2026-12-12-pro-keyless.sql",
@@ -95,6 +105,38 @@ if (!TEST_DB) {
     for (const file of SELLER_PLAN_FOLLOWUPS) {
       assert.equal(text.includes(file), true, `${file} が出力に無い\n${text}`);
     }
+  });
+
+  test("前の版の関数だけなら released-resend が足りないと出る・データ修正は確かめていないと出る", () => {
+    const r = runGate(["--enforce"]);
+    const text = `${r.stdout}${r.stderr}`;
+    assert.equal(r.status, 1, text);
+    assert.equal(text.includes(`apply ${RELEASED_RESEND}`), true, text);
+    assert.match(text, /function payment_authorizations_guard contains OLD\.product = 'pro_usdc'/);
+    assert.equal(text.includes(`確かめていない SQL 1 本: ${SOLANA_DATA_FIX}`), true, text);
+  });
+
+  test("別の schema に新しい版があっても public の前の版なら足りない", () => {
+    psqlCommand("CREATE SCHEMA IF NOT EXISTS db_required_other");
+    try {
+      psqlCommand(
+        "CREATE OR REPLACE FUNCTION db_required_other.payment_authorizations_guard() RETURNS integer AS $$ " +
+          "BEGIN IF 'x' = 'x' THEN RETURN 1; END IF; -- OLD.product = 'pro_usdc'\n RETURN 0; END; $$ LANGUAGE plpgsql",
+      );
+      const r = runGate(["--enforce"]);
+      const text = `${r.stdout}${r.stderr}`;
+      assert.equal(r.status, 1, text);
+      assert.equal(text.includes(`apply ${RELEASED_RESEND}`), true, text);
+    } finally {
+      psqlCommand("DROP SCHEMA IF EXISTS db_required_other CASCADE");
+    }
+  });
+
+  test("released-resend を当てると、その行は消える", () => {
+    applySql(RELEASED_RESEND);
+    const r = runGate(["--enforce"]);
+    const text = `${r.stdout}${r.stderr}`;
+    assert.equal(text.includes(RELEASED_RESEND), false, text);
   });
 
   test("12-20 の3本を当てると --enforce は 0", () => {

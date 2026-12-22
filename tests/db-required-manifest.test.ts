@@ -11,7 +11,7 @@ const SINCE = "2026-12-12";
 const DATED = /^(\d{4}-\d{2}-\d{2})-.+\.sql$/;
 
 type Need = {
-  kind: "table" | "column" | "index" | "primary_key" | "check";
+  kind: "table" | "column" | "index" | "primary_key" | "check" | "function";
   name?: string;
   table?: string;
   column?: string;
@@ -87,4 +87,25 @@ test("when は always か旗の環境変数名と有効な値", () => {
     assert.equal(typeof entry.when.value, "string", entry.file);
     assert.ok(entry.when.value.length > 0, entry.file);
   }
+});
+
+test("function の contains は、その SQL より前に同じ関数を作った SQL に無い（前の版では足りないと出る）", () => {
+  const manifest = JSON.parse(readFileSync(MANIFEST, "utf8")) as { entries: Entry[] };
+  const all = readdirSync(SQL_DIR).filter((n) => DATED.test(n)).sort();
+  let seen = 0;
+  for (const entry of manifest.entries) {
+    for (const need of entry.needs) {
+      if (need.kind !== "function") continue;
+      seen += 1;
+      assert.ok(need.name && need.contains, `${entry.file} の function に name と contains が要る`);
+      const self = entry.file.replace("scripts/sql/", "");
+      const createRe = new RegExp(`CREATE\\s+(?:OR\\s+REPLACE\\s+)?FUNCTION\\s+(?:public\\.)?${need.name}\\s*\\(`, "i");
+      const earlier = all.filter((n) => n < self).filter((n) => createRe.test(readFileSync(join(SQL_DIR, n), "utf8")));
+      assert.ok(earlier.length > 0, `${entry.file}: 前の版の ${need.name} が見つからない`);
+      for (const n of earlier) {
+        assert.equal(readFileSync(join(SQL_DIR, n), "utf8").includes(need.contains!), false, `${n} にも ${need.contains} がある`);
+      }
+    }
+  }
+  assert.ok(seen > 0, "function の need が1つも無い");
 });

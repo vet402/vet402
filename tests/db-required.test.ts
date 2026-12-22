@@ -3,7 +3,8 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { readFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 const TSX = join(process.cwd(), "node_modules/.bin/tsx");
@@ -68,4 +69,153 @@ test("DB_REQUIRED_GATE=enforce のときだけ --enforce", async () => {
 
 test("build 入口のファイルがある", () => {
   readFileSync(BUILD, "utf8");
+});
+
+// ---- SG1b（2026-12-22）----
+function tempScript(body: string): { path: string; cleanup: () => void } {
+  const dir = mkdtempSync(join(tmpdir(), "db-required-gate-"));
+  const path = join(dir, "gate.mjs");
+  writeFileSync(path, body);
+  return { path, cleanup: () => rmSync(dir, { recursive: true, force: true }) };
+}
+
+test("関門の子プロセスの上限は全体で 60 秒", async () => {
+  const { GATE_TIMEOUT_MS } = await import("../scripts/db-required-build.mjs");
+  assert.equal(GATE_TIMEOUT_MS, 60_000);
+});
+
+test("observe: 関門を起動できなくても1行出して next build に進む・enforce は 2 で止める", async () => {
+  const { runDbRequiredGate } = await import("../scripts/db-required-build.mjs");
+  const tsx = join(tmpdir(), "db-required-no-such-tsx-binary");
+  const observe = runDbRequiredGate({ env: { PATH: process.env.PATH }, tsx });
+  assert.equal(observe.proceed, true);
+  assert.match(observe.line ?? "", /could not start .*observe/);
+  const enforce = runDbRequiredGate({ env: { PATH: process.env.PATH, DB_REQUIRED_GATE: "enforce" }, tsx });
+  assert.equal(enforce.proceed, false);
+  assert.equal(enforce.exitCode, 2);
+  assert.match(enforce.line ?? "", /could not start .*enforce/);
+});
+
+test("observe: 関門が時間切れでも進む・enforce は 2 で止める", async () => {
+  const { runDbRequiredGate } = await import("../scripts/db-required-build.mjs");
+  const s = tempScript("setTimeout(() => process.exit(0), 20000);\n");
+  try {
+    const t0 = Date.now();
+    const observe = runDbRequiredGate({ env: { PATH: process.env.PATH }, tsx: process.execPath, script: s.path, timeoutMs: 300 });
+    assert.ok(Date.now() - t0 < 10_000, "時間切れで打ち切っていない");
+    assert.equal(observe.proceed, true);
+    assert.match(observe.line ?? "", /timed out after 300ms .*observe/);
+    const enforce = runDbRequiredGate({
+      env: { PATH: process.env.PATH, DB_REQUIRED_GATE: "enforce" },
+      tsx: process.execPath,
+      script: s.path,
+      timeoutMs: 300,
+    });
+    assert.equal(enforce.proceed, false);
+    assert.equal(enforce.exitCode, 2);
+  } finally {
+    s.cleanup();
+  }
+});
+
+test("関門が 1 で終わると enforce は 1 で止め、observe は進む", async () => {
+  const { runDbRequiredGate } = await import("../scripts/db-required-build.mjs");
+  const s = tempScript("process.exit(1);\n");
+  try {
+    const observe = runDbRequiredGate({ env: { PATH: process.env.PATH }, tsx: process.execPath, script: s.path });
+    assert.deepEqual(observe, { proceed: true, exitCode: 0, line: null });
+    const enforce = runDbRequiredGate({
+      env: { PATH: process.env.PATH, DB_REQUIRED_GATE: "enforce" },
+      tsx: process.execPath,
+      script: s.path,
+    });
+    assert.deepEqual(enforce, { proceed: false, exitCode: 1, line: null });
+  } finally {
+    s.cleanup();
+  }
+});
+
+test("復号したパスワード・ユーザー名だけがエラー文にあっても消す", async () => {
+  const { redactSecrets } = await import("../scripts/db-required");
+  const url = "postgres://app%40x:s3cret%2Ftoken@127.0.0.1:1/db";
+  const out = redactSecrets('password authentication failed for user "app@x" with s3cret/token', url);
+  assert.equal(out.includes("s3cret/token"), false, out);
+  assert.equal(out.includes("app@x"), false, out);
+  const encoded = redactSecrets("raw s3cret%2Ftoken", url);
+  assert.equal(encoded.includes("s3cret%2Ftoken"), false, encoded);
+});
+
+test("旗はアプリの読み手そのものを使い、読み方が一致する", async () => {
+  const { FLAG_READERS, whenApplies, loadManifest } = await import("../scripts/db-required");
+  const { priceReferenceEnabled } = await import("../src/lib/price-reference/config");
+  const { mandateVerifyEnabled } = await import("../src/lib/mandate/config");
+  const { protectDeclarationV2Enabled } = await import("../src/lib/protect/config");
+  assert.equal(FLAG_READERS.PRICE_REFERENCE_ENABLED, priceReferenceEnabled);
+  assert.equal(FLAG_READERS.MANDATE_VERIFY_ENABLED, mandateVerifyEnabled);
+  assert.equal(FLAG_READERS.PROTECT_DECLARATION_V2_ENABLED, protectDeclarationV2Enabled);
+
+  for (const entry of loadManifest().entries) {
+    if (entry.when === "always") continue;
+    assert.ok(FLAG_READERS[entry.when.env], `${entry.file}: ${entry.when.env} を読む関数が無い`);
+    assert.equal(entry.when.value, "true", entry.file);
+  }
+
+  const values = [undefined, "", "true", " TRUE ", "1", "on", "yes", "false", "0", "off", "garbage"];
+  for (const [name, reader] of Object.entries(FLAG_READERS)) {
+    const prev = process.env[name];
+    try {
+      for (const v of values) {
+        if (v === undefined) delete process.env[name];
+        else process.env[name] = v;
+        const expected = reader();
+        // 関門は別の env を渡しても、アプリの読み手と同じ答えを出し、process.env を元に戻す。
+        delete process.env[name];
+        const got = whenApplies({ env: name, value: "true" }, { [name]: v });
+        assert.equal(got, expected, `${name}=${JSON.stringify(v)}`);
+        assert.equal(process.env[name], undefined, `${name} が戻っていない`);
+      }
+    } finally {
+      if (prev === undefined) delete process.env[name];
+      else process.env[name] = prev;
+    }
+  }
+  // 読み手が違うことの確認（同じ "1" で PRICE_REFERENCE だけ off）
+  assert.equal(whenApplies({ env: "PRICE_REFERENCE_ENABLED", value: "true" }, { PRICE_REFERENCE_ENABLED: "1" }), false);
+  assert.equal(whenApplies({ env: "MANDATE_VERIFY_ENABLED", value: "true" }, { MANDATE_VERIFY_ENABLED: "1" }), true);
+});
+
+test("needs が空の SQL は「確かめていない」に出る", async () => {
+  const { unverifiedFiles, loadManifest } = await import("../scripts/db-required");
+  assert.deepEqual(unverifiedFiles(loadManifest(), {}), ["scripts/sql/2026-12-12-solana-late-settle-3a985482.sql"]);
+});
+
+test("PRICE_REFERENCE_ENABLED off・capability tags の表が無くても find はタグ抜きで続く", async () => {
+  const { readFindAlternatives } = await import("../src/lib/find/reads");
+  const prev = { price: process.env.PRICE_REFERENCE_ENABLED, blend: process.env.PROTECT_RANKING_BLEND_ENABLED };
+  delete process.env.PRICE_REFERENCE_ENABLED;
+  delete process.env.PROTECT_RANKING_BLEND_ENABLED;
+  const err = Object.assign(new Error('relation "x402_endpoint_capability_tags" does not exist'), { code: "42P01" });
+  let calls = 0;
+  const db = {
+    execute: async () => {
+      calls += 1;
+      if (calls === 1) throw err;
+      return { rows: [] };
+    },
+  };
+  try {
+    const out = await readFindAlternatives(db as never, "%search%", {
+      limit: 5,
+      minDeliveredPct: 80,
+      windowDays: 30,
+      includeCapabilityTags: true,
+    });
+    assert.deepEqual(out.listings, []);
+    assert.equal(calls, 2);
+  } finally {
+    if (prev.price === undefined) delete process.env.PRICE_REFERENCE_ENABLED;
+    else process.env.PRICE_REFERENCE_ENABLED = prev.price;
+    if (prev.blend === undefined) delete process.env.PROTECT_RANKING_BLEND_ENABLED;
+    else process.env.PROTECT_RANKING_BLEND_ENABLED = prev.blend;
+  }
 });

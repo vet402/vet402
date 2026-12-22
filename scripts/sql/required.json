@@ -20,8 +20,10 @@
     },
     {
       "file": "scripts/sql/2026-12-12-payment-core-released-resend.sql",
-      "needs": [],
-      "reason": "関数 payment_authorizations_guard の置き換えだけ。表・列・索引・主キー・CHECK は作らない。",
+      "needs": [
+        { "kind": "function", "name": "payment_authorizations_guard", "contains": "OLD.product = 'pro_usdc'" }
+      ],
+      "reason": "関数 payment_authorizations_guard の置き換えだけ。contains は 2026-12-11-payment-core.sql の版に無く、この SQL だけが足した語（released → settling を pro_usdc に限る条件）。",
       "when": "always"
     },
     {
@@ -135,6 +137,7 @@
         { "kind": "table", "name": "x402_endpoint_capability_tags" },
         { "kind": "index", "name": "x402_endpoint_capability_tags_bucket_idx" }
       ],
+      "reason": "旗 off なら見ない。表を読むもう1つの経路 find（src/lib/find/reads.ts readFindAlternatives・src/lib/mcp/reads.ts readFindUntested の includeCapabilityTags）は PRICE_REFERENCE_ENABLED でなく PROTECT_RANKING_BLEND_ENABLED で開く。表が無い 42P01 は isMissingCapabilityTagsTable で拾い、タグ抜きの SQL で読み直して続く。例外は capability_tags で絞る要求（requireCapabilityTagsTable）で、REST は 503 capability_tags_unavailable、MCP は temporarily_unavailable を返す（落ちない）。",
       "when": { "env": "PRICE_REFERENCE_ENABLED", "value": "true" }
     },
     {

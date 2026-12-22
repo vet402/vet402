@@ -8,13 +8,20 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import postgres from "postgres";
+import { mandateVerifyEnabled } from "../src/lib/mandate/config";
+import { priceReferenceEnabled } from "../src/lib/price-reference/config";
+import { protectDeclarationV2Enabled } from "../src/lib/protect/config";
 
 export type Need =
   | { kind: "table"; name: string }
   | { kind: "column"; table: string; column: string }
   | { kind: "index"; name: string; contains?: string }
   | { kind: "primary_key"; table: string; columns: string[] }
-  | { kind: "check"; name: string; contains: string };
+  | { kind: "check"; name: string; contains: string }
+  /** public schema の関数。pg_get_functiondef の本文に contains があるか。 */
+  | { kind: "function"; name: string; contains: string };
+
+export type Env = Readonly<Record<string, string | undefined>>;
 
 export type When = "always" | { env: string; value: string };
 
@@ -41,22 +48,47 @@ export function loadManifest(path = MANIFEST_PATH): RequiredManifest {
   return JSON.parse(readFileSync(path, "utf8")) as RequiredManifest;
 }
 
-function envBoolOn(raw: string | undefined): boolean {
-  const v = (raw ?? "").trim().toLowerCase();
-  return v === "true" || v === "1" || v === "on" || v === "yes";
+/**
+ * 旗の当たり方は、アプリがその旗を読む関数をそのまま使う（読み方を二重に書かない）。
+ * 3つとも server-only などを import しないので、写しは要らない。
+ */
+export const FLAG_READERS: Readonly<Record<string, () => boolean>> = {
+  PRICE_REFERENCE_ENABLED: priceReferenceEnabled,
+  MANDATE_VERIFY_ENABLED: mandateVerifyEnabled,
+  PROTECT_DECLARATION_V2_ENABLED: protectDeclarationV2Enabled,
+};
+
+/** アプリの読み手は process.env を読むので、その旗だけを env の値に一時的に差し替えて呼ぶ。 */
+export function flagOn(name: string, env: Env = process.env): boolean {
+  const reader = FLAG_READERS[name];
+  if (!reader) throw new Error(`db-required: no app reader for flag ${name}`);
+  if (env === process.env) return reader();
+  const had = Object.prototype.hasOwnProperty.call(process.env, name);
+  const prev = process.env[name];
+  try {
+    if (env[name] === undefined) delete process.env[name];
+    else process.env[name] = env[name];
+    return reader();
+  } finally {
+    if (had) process.env[name] = prev;
+    else delete process.env[name];
+  }
 }
 
-/** 旗の当たり方は、その旗を読むコードと同じにする。 */
-export function whenApplies(when: When, env: NodeJS.ProcessEnv = process.env): boolean {
+export function whenApplies(when: When, env: Env = process.env): boolean {
   if (when === "always") return true;
-  const raw = env[when.env];
-  if (when.env === "PRICE_REFERENCE_ENABLED") {
-    return (raw ?? "").trim().toLowerCase() === "true";
+  if (when.value !== "true") {
+    throw new Error(`db-required: when.value must be "true" (${when.env})`);
   }
-  if (when.value.trim().toLowerCase() === "true") {
-    return envBoolOn(raw);
+  return flagOn(when.env, env);
+}
+
+function safeDecode(part: string): string | null {
+  try {
+    return decodeURIComponent(part);
+  } catch {
+    return null;
   }
-  return (raw ?? "").trim() === when.value;
 }
 
 export function redactSecrets(text: string, url: string | undefined): string {
@@ -65,8 +97,16 @@ export function redactSecrets(text: string, url: string | undefined): string {
     out = out.split(url).join("[redacted]");
     try {
       const parsed = new URL(url);
-      if (parsed.password) out = out.split(parsed.password).join("[redacted]");
-      if (parsed.username) out = out.split(decodeURIComponent(parsed.username)).join("[redacted]");
+      if (parsed.password) {
+        out = out.split(parsed.password).join("[redacted]");
+        const decoded = safeDecode(parsed.password);
+        if (decoded) out = out.split(decoded).join("[redacted]");
+      }
+      if (parsed.username) {
+        out = out.split(parsed.username).join("[redacted]");
+        const decoded = safeDecode(parsed.username);
+        if (decoded) out = out.split(decoded).join("[redacted]");
+      }
     } catch {
       /* URL でなければそのまま */
     }
@@ -86,6 +126,8 @@ function needLabel(need: Need): string {
       return `primary_key ${need.table}(${need.columns.join(",")})`;
     case "check":
       return `check ${need.name} contains ${need.contains}`;
+    case "function":
+      return `function ${need.name} contains ${need.contains}`;
   }
 }
 
@@ -130,6 +172,16 @@ async function needPresent(sql: postgres.TransactionSql, need: Need): Promise<bo
     const got = rows.map((r) => r.column);
     return got.length === need.columns.length && got.every((c, i) => c === need.columns[i]);
   }
+  if (need.kind === "function") {
+    // 同じ名前が別の schema にあっても public だけを見る。public に複数（多重定義）あれば、どれか1つが持てばよい。
+    const rows = await sql<{ def: string | null }[]>`
+      SELECT pg_get_functiondef(p.oid) AS def
+      FROM pg_proc p
+      JOIN pg_namespace n ON n.oid = p.pronamespace
+      WHERE n.nspname = 'public' AND p.proname = ${need.name} AND p.prokind = 'f'
+    `;
+    return rows.some((r) => Boolean(r.def && r.def.includes(need.contains)));
+  }
   const [row] = await sql<{ def: string | null }[]>`
     SELECT pg_get_constraintdef(con.oid) AS def
     FROM pg_constraint con
@@ -142,7 +194,7 @@ async function needPresent(sql: postgres.TransactionSql, need: Need): Promise<bo
 export async function findMissing(
   sql: postgres.Sql,
   manifest: RequiredManifest,
-  env: NodeJS.ProcessEnv = process.env,
+  env: Env = process.env,
 ): Promise<Missing[]> {
   const missing: Missing[] = [];
   await sql.begin("read only", async (tx) => {
@@ -155,6 +207,18 @@ export async function findMissing(
     }
   });
   return missing;
+}
+
+/** needs が空で、旗で外れていない SQL。関門は当たったかを確かめていない。 */
+export function unverifiedFiles(manifest: RequiredManifest, env: Env = process.env): string[] {
+  return manifest.entries
+    .filter((entry) => entry.needs.length === 0 && whenApplies(entry.when, env))
+    .map((entry) => entry.file);
+}
+
+function printUnverified(files: string[]): void {
+  if (files.length === 0) return;
+  console.log(`db-required: 確かめていない SQL ${files.length} 本: ${files.join(", ")}`);
 }
 
 function printMissing(missing: Missing[]): void {
@@ -183,6 +247,7 @@ async function main(): Promise<number> {
   const sql = postgres(url, { max: 1, connect_timeout: 5 });
   try {
     const missing = await findMissing(sql, manifest, process.env);
+    printUnverified(unverifiedFiles(manifest, process.env));
     if (missing.length === 0) {
       console.log("db-required: ok");
       return 0;
