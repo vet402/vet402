@@ -434,6 +434,8 @@ test("プライバシーポリシーがこの表と保存しない値を書い�
   for (const route of MCP_USAGE_ROUTES) assert.ok(page.includes(`<code>${route}</code>`), route);
   for (const name of MCP_CLIENTS) assert.ok(page.includes(`<code>${name}</code>`), name);
   assert.match(page, /the client name an MCP client sends when it connects/);
+  // 2026-12-23: 後から足した route は、数え始めた日と一緒に書く
+  assert.match(page, /Since 2026-12-23 it also counts calls under the route\{" "\} <code>mcp:gateway_pay_plan<\/code>\./);
 });
 
 // ------------------------------------------------------------
@@ -472,6 +474,7 @@ test("MCP の client: self-monitor → MCP の表（grok-bot・cursor・claude�
     "mcp:check_my_x402_endpoint",
     "mcp:find_x402_sellers",
     "mcp:safe_pay_plan",
+    "mcp:gateway_pay_plan",
   ]);
 });
 

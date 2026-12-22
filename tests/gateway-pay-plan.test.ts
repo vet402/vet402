@@ -651,3 +651,144 @@ test("flag off: 17 calls of gateway_pay_plan from one IP answer like origin/main
     else process.env.MCP_GATEWAY_RATE_PER_MIN = prev;
   }
 });
+
+// ------------------------------------------------------------
+// Counting (2026-12-23): client_usage_daily counts the tool only while the flag is on.
+// ------------------------------------------------------------
+
+/** One tools/call of `name` for USER. Returns every SQL statement written after the response. */
+async function writesAfterCall(name: string, ip: string): Promise<string[]> {
+  const { setAfterResponseSchedulerForTest } = await import("@/lib/util/after-response");
+  const { __setDbForTests } = await import("@/lib/db/client");
+  const { gatewayPlanProductionCache } = await import("@/lib/mcp/gateway-pay-plan");
+  gatewayPlanProductionCache.set(USER, await plan(fakeCircle({ balances: { 26: "3" } }), [arcBatchedSeller], USER));
+  const tasks: Array<() => Promise<void>> = [];
+  const seen: string[] = [];
+  setAfterResponseSchedulerForTest((task) => tasks.push(task));
+  try {
+    const r = await post({ jsonrpc: "2.0", id: 9, method: "tools/call", params: { name, arguments: { address: USER } } }, ip);
+    assert.equal(r.res.status, 200);
+    __setDbForTests({
+      execute: async (q: unknown) => {
+        seen.push(JSON.stringify(q));
+        return { rows: [] };
+      },
+    } as never);
+    for (const task of tasks) await task();
+  } finally {
+    setAfterResponseSchedulerForTest(null);
+    __setDbForTests(null);
+  }
+  return seen;
+}
+
+const dailyWrites = (seen: string[]) => seen.filter((s) => s.includes("INSERT INTO client_usage_daily "));
+
+test("flag on: one answered call adds 1 to client_usage_daily under mcp:gateway_pay_plan, with no wallet address in any write", async () => {
+  await withFlag("true", async () => {
+    const seen = await writesAfterCall("gateway_pay_plan", "192.0.2.101");
+    const daily = dailyWrites(seen);
+    assert.equal(daily.length, 1);
+    assert.ok(daily[0].includes('"mcp:gateway_pay_plan"'), daily[0]);
+    for (const s of seen) assert.ok(!s.toLowerCase().includes(USER.toLowerCase()), s);
+  });
+});
+
+test("flag off or not exactly true: a gateway_pay_plan call writes the same as an unknown tool (nothing)", async () => {
+  for (const [i, v] of [undefined, "1", "TRUE"].entries()) {
+    await withFlag(v, async () => {
+      assert.deepEqual(await writesAfterCall("gateway_pay_plan", `192.0.2.${110 + i}`), [], String(v));
+      assert.deepEqual(await writesAfterCall("no_such_tool", `192.0.2.${120 + i}`), [], String(v));
+    });
+  }
+});
+
+test("daily limit row: mcp:gateway_pay_plan while the flag is on, mcp:other_tool while it is off", async () => {
+  const { mcpDailyLimitUsageRoute } = await import("@/lib/keyless-daily/limit-route");
+  await withFlag("true", async () => assert.equal(mcpDailyLimitUsageRoute("gateway_pay_plan"), "mcp:gateway_pay_plan"));
+  for (const v of [undefined, "1"]) {
+    await withFlag(v, async () => assert.equal(mcpDailyLimitUsageRoute("gateway_pay_plan"), "mcp:other_tool", String(v)));
+  }
+});
+
+// ------------------------------------------------------------
+// Privacy policy (2026-12-23): the Circle entry, word for word, and what the code sends.
+// ------------------------------------------------------------
+
+test("privacy policy: the Circle entry is the approved text", () => {
+  const page = readFileSync("src/app/legal/privacy/page.tsx", "utf8");
+  const at = page.indexOf("<strong>Circle</strong>");
+  assert.ok(at > page.indexOf("Subprocessors and third parties</h2>"));
+  const text = page
+    .slice(at, page.indexOf("</li>", at))
+    .replace(/\{" "\}/g, " ")
+    .replace(/<[^>]+>/g, "")
+    .replace(/&apos;/g, "'")
+    .replace(/\s+/g, " ")
+    .trim();
+  assert.equal(
+    text,
+    "Circle Gateway API (gateway-api.circle.com). Since 2026-12-23, when the gateway_pay_plan MCP tool is called, vet402's servers send Circle the wallet address given in that call, to read its Gateway USDC balance and to get fee estimates. A fee request also carries the chains and an amount taken from seller prices. The IP address and User-Agent of the person asking are not sent. vet402 does not write the wallet address to its database. The server keeps the result in memory and reuses it for up to 30 seconds for the same address. The entry can stay in memory until it is replaced or the server process ends.",
+  );
+});
+
+test("the entry matches the code: Circle gets the address and no caller data, the result is reused for 30 seconds and the entry stays", async () => {
+  const { GatewayPlanCache, GATEWAY_PLAN_CACHE_TTL_MS, runGatewayPayPlanTool } = await import("@/lib/mcp/gateway-pay-plan");
+  const { NextRequest } = await import("next/server");
+  const { POST } = await import("@/app/api/mcp/route");
+  assert.equal(GATEWAY_PLAN_CACHE_TTL_MS, 30_000);
+  const ADDR = "0x5555555555555555555555555555555555555555";
+  const circle = fakeCircle({ balances: { 26: "2" } });
+  const sent: { url: string; init?: RequestInit }[] = [];
+  const spy = (async (input: string | URL | Request, init?: RequestInit) => {
+    sent.push({ url: String(input), init });
+    return circle.fetch(input, init);
+  }) as typeof fetch;
+
+  // Through the route, with caller data on the request.
+  const realFetch = globalThis.fetch;
+  globalThis.fetch = spy;
+  try {
+    await withFlag("true", () =>
+      POST(
+        new NextRequest("http://localhost:3000/api/mcp", {
+          method: "POST",
+          headers: {
+            "content-type": "application/json",
+            accept: "application/json, text/event-stream",
+            "x-real-ip": "203.0.113.77",
+            "user-agent": "CallerAgent/9",
+            "mcp-protocol-version": "2025-06-18",
+          },
+          body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "gateway_pay_plan", arguments: { address: ADDR } } }),
+        }),
+      ).then((r) => r.text()),
+    );
+  } finally {
+    globalThis.fetch = realFetch;
+  }
+  // With a seller that needs a fee estimate, and a clock.
+  let now = 0;
+  const cache = new GatewayPlanCache(() => now);
+  const run = () => runGatewayPayPlanTool({ address: ADDR }, { fetch: spy, readSellers: async () => [baseExactSeller] as never, cache }, { unavailable: false });
+  await run();
+
+  assert.ok(sent.some((s) => s.url.endsWith("/v1/balances")));
+  assert.ok(sent.some((s) => s.url.includes("/v1/estimate")));
+  for (const s of sent) {
+    assert.ok(s.url.startsWith("https://gateway-api.circle.com/v1/"), s.url);
+    assert.deepEqual([...new Headers(s.init?.headers).keys()].sort(), ["accept", "content-type"]);
+    const body = String(s.init?.body);
+    assert.ok(body.includes(ADDR.slice(2)), "the address is sent");
+    assert.doesNotMatch(body, /203\.0\.113\.77|CallerAgent/);
+  }
+
+  const before = sent.length;
+  now = 29_999;
+  await run();
+  assert.equal(sent.length, before, "reused under 30 seconds");
+  now = 30_000;
+  assert.equal((cache as unknown as { entries: Map<string, unknown> }).entries.size, 1, "the entry stays past 30 seconds");
+  await run();
+  assert.ok(sent.length > before, "read again at 30 seconds");
+});
