@@ -114,6 +114,16 @@ export const TOOL_TEXT = {
       "Returns a signed JSON profile with identities, per-listing ALLOW/WARN/BLOCK, Protect-adjusted ranking bounds, and an Ed25519 signature envelope (RFC 8785 JCS). " +
       "Listed only when AGENT_TRUST_PROFILE_ENABLED is on. Read-only. No API key. The matching keyless HTTP route is on /docs/api.",
   },
+  gateway_pay_plan: {
+    title: "Circle Gateway balance and sellers it can pay",
+    description:
+      "Required: address (a 0x EVM wallet address). " +
+      "Reads the Circle Gateway USDC balance of that address on each Gateway chain from Circle's key-less API, then lists vet402 catalog sellers whose 402 terms, as copied in the vet402 catalog, this balance could pay, with the route and the fee Circle estimates. check_x402_seller reads the latest record for one URL. " +
+      "Route gateway_batched: the seller accepts Circle Gateway batched payments (GatewayWalletBatched) on a chain where the address holds enough Gateway balance. Circle lists no per-payment fee for it. " +
+      "Route mint_then_exact: Circle mints USDC from the Gateway balance to the same address on the seller's chain, then that address signs the usual exact payment. " +
+      "Celo is not a Circle Gateway chain. When Circle cannot be read, balances are unknown and are not reported as 0. " +
+      "vet402 does not sign, deposit, move, or hold funds here and is not a Gateway delegate. Listed when GATEWAY_PAY_PLAN_ENABLED is on.",
+  },
   safe_pay_plan: {
     title: "Plan a safe x402 payment without handing over a key",
     /** Origin/main tools/list description when SAFE_PAY_PLAN_PROTECT_ENABLED is off. */
@@ -288,10 +298,19 @@ export const INPUT_TEXT = {
     "Use category (spec capability tag), for example web-search, weather, or llm-inference. Must be one of the 16 allowed tags.",
   price_reference_network:
     "Optional CAIP-2 network filter, for example eip155:8453. When omitted, purchases across networks in the bucket are included.",
+  gateway_address:
+    "Required. The EVM wallet address whose Circle Gateway USDC balance to read, for example 0x1111111111111111111111111111111111111111.",
 } as const;
 
 /** 出力に載る固定文。 */
 export const OUTPUT_TEXT = {
+  gateway_plan_note:
+    "Balances come from Circle's key-less Gateway API and count confirmed deposits. Seller terms are the catalog copy of each 402. check_x402_seller reads the latest record for one URL. vet402 does not sign, deposit, move, or hold funds for this plan and is not a Gateway delegate.",
+  gateway_batched_note:
+    "gateway_batched spends the balance on the seller's chain. Balances on other chains do not add up for this route.",
+  gateway_mint_note:
+    "mint_then_exact takes two signatures: a burn intent that mints USDC to the same address on the seller's chain, then the usual exact payment. fee_usdc is Circle's estimate with Circle submitting the mint. Ethereum is left out as a source because its burn fee is about 1 USDC.",
+  gateway_celo_note: "Celo is not a Circle Gateway chain, so a Celo USDC balance does not show here.",
   concordium_note:
     "These results come from Concordium testnet. badge_status is the CIS-8004 badge read from the agent registry. verdict is what vet402 recorded for payments to this agent: go when what vet402 paid for arrived, no when payments did not arrive, unproven when vet402 has no counted payment.",
   notInCatalog:
@@ -353,6 +372,7 @@ export const ERROR_TEXT = {
   invalid_body:
     "Pass payment_response (base64 JSON), or pass network and transaction together (for example network eip155:8453 and a transaction hash).",
   invalid_payer: "payer must be the wallet address that paid, for example a 0x-prefixed EVM address.",
+  invalid_gateway_address: "address must be a 0x-prefixed EVM address with 40 hex characters, for example 0x1111111111111111111111111111111111111111.",
   invalid_chain: "chain must be eip155:8453 when set.",
   invalid_agent_id:
     "Pass agentId: the ERC-8004 token id. Add client and feedbackIndex when the person names them. agentId must be a decimal token id.",

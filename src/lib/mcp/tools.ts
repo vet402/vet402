@@ -188,6 +188,7 @@ import { getPaymentApproval } from "@/lib/approve/get";
 import { runGetPriceReference } from "@/lib/price-reference/handle";
 import { priceReferenceEnabled } from "@/lib/price-reference/config";
 import type { CheckSellerDeps } from "./check-seller-deps";
+import { registerGatewayPayPlanTool, type GatewayPayPlanDeps } from "./gateway-pay-plan";
 
 export type { CheckSellerDeps } from "./check-seller-deps";
 
@@ -308,6 +309,8 @@ export type McpDeps = {
   protectRegisteredHosts?: () => Promise<ReadonlySet<string>>;
   /** Tests inject a throwing registry loader. Production uses loadProtectRegistryForSellers. */
   loadProtectRegistryForSellers?: typeof loadProtectRegistryForSellers;
+  /** gateway_pay_plan reads (tests pass a fake Circle and catalog rows). */
+  gatewayPayPlan?: GatewayPayPlanDeps;
   /** 利用者が MCP の接続の URL（approval_max_usd）で下げた承認の上限（J2 #8）。route が要求の URL から入れる。 */
   approvalUserCap?: UserApprovalCap;
 };
@@ -1657,6 +1660,7 @@ export function registerVet402Tools(server: McpServer, deps: McpDeps, state: Mcp
         }),
     );
   }
+  registerGatewayPayPlanTool(server, deps.gatewayPayPlan, state);
   server.registerTool(
     TOOL_NAMES.checkSeller,
     {
