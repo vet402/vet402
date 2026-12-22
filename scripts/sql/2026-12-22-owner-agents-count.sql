@@ -6,8 +6,12 @@
 -- 読み手は行が無ければ今どおり count(*) を数える（この SQL を当てる前に新しいコードが出ても答えは変わらない）。
 --
 -- 当てる順: どちらが先でもよい。表だけなら drizzle の schema（ownerAgentsCount）にもある。トリガーと初めの値はここだけ。
--- 何度流しても同じ（CREATE … IF NOT EXISTS・CREATE OR REPLACE・DROP TRIGGER IF EXISTS・初めの値は数え直し）。
--- 初めの値を数える間は owner_agents への書き込みを止める（SHARE ROW EXCLUSIVE。読みは止めない・約 1 秒）。
+-- 何度流しても同じ（CREATE TABLE IF NOT EXISTS・CREATE OR REPLACE FUNCTION・CREATE OR REPLACE TRIGGER（PG 14 以上。本番は 17.12）・
+-- 初めの値は数え直し）。
+-- ロック: owner_agents に取るのは SHARE ROW EXCLUSIVE だけ（LOCK TABLE と CREATE OR REPLACE TRIGGER の両方）。書き込みは
+-- COMMIT まで待たせるが、読みは止めない（初めの値の count(*) の間・約 1 秒）。DROP TRIGGER（ACCESS EXCLUSIVE＝読みも止める）は
+-- 使わない。lock_timeout 3 秒: 長い書き込みが握っていてロックが取れなければ、後ろに並んだ読みを待たせ続けずにこの SQL が失敗して
+-- 全部戻る（何も変わらない）。その時は時間を置いて流し直す。
 --
 -- 戻し方（トリガーを外し、表を消す。読み手は行が無いので count(*) に戻る）:
 --   psql "$DATABASE_URL" <<'SQL'
@@ -24,6 +28,8 @@
 -- 適用: psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f scripts/sql/2026-12-22-owner-agents-count.sql
 
 BEGIN;
+
+SET LOCAL lock_timeout = '3s';
 
 CREATE TABLE IF NOT EXISTS owner_agents_count (
   id integer PRIMARY KEY,
@@ -56,18 +62,14 @@ $$;
 
 LOCK TABLE owner_agents IN SHARE ROW EXCLUSIVE MODE;
 
-DROP TRIGGER IF EXISTS owner_agents_count_ins ON owner_agents;
-DROP TRIGGER IF EXISTS owner_agents_count_del ON owner_agents;
-DROP TRIGGER IF EXISTS owner_agents_count_trunc ON owner_agents;
-
 -- INSERT … ON CONFLICT DO UPDATE で既にあった行は、INSERT の遷移表に入らない（行数は変わらない）。
-CREATE TRIGGER owner_agents_count_ins AFTER INSERT ON owner_agents
+CREATE OR REPLACE TRIGGER owner_agents_count_ins AFTER INSERT ON owner_agents
   REFERENCING NEW TABLE AS owner_agents_new_rows
   FOR EACH STATEMENT EXECUTE FUNCTION owner_agents_count_ins();
-CREATE TRIGGER owner_agents_count_del AFTER DELETE ON owner_agents
+CREATE OR REPLACE TRIGGER owner_agents_count_del AFTER DELETE ON owner_agents
   REFERENCING OLD TABLE AS owner_agents_old_rows
   FOR EACH STATEMENT EXECUTE FUNCTION owner_agents_count_del();
-CREATE TRIGGER owner_agents_count_trunc AFTER TRUNCATE ON owner_agents
+CREATE OR REPLACE TRIGGER owner_agents_count_trunc AFTER TRUNCATE ON owner_agents
   FOR EACH STATEMENT EXECUTE FUNCTION owner_agents_count_trunc();
 
 INSERT INTO owner_agents_count (id, n, updated_at)

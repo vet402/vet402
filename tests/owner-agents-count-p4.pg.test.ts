@@ -57,6 +57,52 @@ if (!TEST_DB) {
       await client.unsafe(readFileSync(MIGRATION, "utf8"));
       assert.equal(await same("2 回当てても"), 2);
 
+      // 1b. 流し直しは読みを止めない（DROP TRIGGER の ACCESS EXCLUSIVE を取らない）。別の口で owner_agents を読む
+      //     トランザクションを開いたまま流し直しても、lock_timeout（3 秒）に当たらず通る。
+      //     書き込みのトランザクションが開いている間は、3 秒で lock_not_available（55P03）で失敗し、何も変わらない。
+      const sqlText = readFileSync(MIGRATION, "utf8");
+      const body = sqlText.split("\n").filter((l) => !l.trimStart().startsWith("--")).join("\n");
+      assert.match(body, /BEGIN;\s*SET LOCAL lock_timeout = '3s';/);
+      assert.doesNotMatch(body, /DROP\s+TRIGGER/i);
+      const other = postgres(TEST_DB, { max: 1, onnotice: () => {} });
+      try {
+        const holdWhile = async (stmt: string, run: () => Promise<void>) => {
+          let release!: () => void;
+          const gate = new Promise<void>((r) => (release = r));
+          let opened!: () => void;
+          const isOpen = new Promise<void>((r) => (opened = r));
+          const tx = other.begin(async (t) => {
+            await t.unsafe(stmt);
+            opened();
+            await gate;
+            throw new Error("rollback");
+          }).catch(() => {});
+          await isOpen;
+          try {
+            await run();
+          } finally {
+            release();
+            await tx;
+          }
+        };
+        await holdWhile(`SELECT count(*) FROM owner_agents`, async () => {
+          const t0 = Date.now();
+          await client.unsafe(sqlText);
+          assert.ok(Date.now() - t0 < 2500, `読みの最中の流し直しが ${Date.now() - t0}ms 待った`);
+        });
+        assert.equal(await same("読みの最中に流し直しても"), 2);
+        await holdWhile(`INSERT INTO owner_agents (owner, agent_id) VALUES ('${a(950)}', 950)`, async () => {
+          const t0 = Date.now();
+          await assert.rejects(client.unsafe(sqlText), (e: { code?: string }) => e.code === "55P03");
+          const ms = Date.now() - t0;
+          assert.ok(ms >= 2500 && ms < 6000, `lock_timeout が効いていない: ${ms}ms`);
+          await client.unsafe(`ROLLBACK`).catch(() => {});
+        });
+        assert.equal(await same("書き込みの最中で失敗した後"), 2);
+      } finally {
+        await other.end();
+      }
+
       // 1. 書き込みの経路ごと。
       await writer.upsertOwnerAgent(a(1), 1n);
       await writer.upsertOwnerAgent(a(1), 1n); // 既にある組（ON CONFLICT DO UPDATE）
