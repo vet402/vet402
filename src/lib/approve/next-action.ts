@@ -13,7 +13,8 @@ import { assertReasonCode, type NextActionV1 } from "@/lib/discovery/next-action
 import { APPROVAL_NEXT_TEXT } from "@/lib/mcp/text";
 import type { ApprovalAuthorizationUse } from "./authorization-use";
 
-export const APPROVAL_POLL_SECONDS = 15;
+/** 承認の期限 15 分を待ち続けても 30 回で済み、鍵なしの 1 日の枠（100 回）を使い切らない間隔。 */
+export const APPROVAL_POLL_SECONDS = 30;
 const UNREADABLE_RETRY_SECONDS = 60;
 
 export type ApprovalMcpTool = "get_payment_approval" | "request_payment_approval" | "check_after_payment";

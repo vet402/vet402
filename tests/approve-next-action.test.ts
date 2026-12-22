@@ -5,7 +5,8 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { privateKeyToAccount } from "viem/accounts";
 import { getPaymentApproval, type GetApprovalIo } from "@/lib/approve/get";
-import { nextAfterApprovalRequest } from "@/lib/approve/next-action";
+import { APPROVAL_POLL_SECONDS, nextAfterApprovalRequest } from "@/lib/approve/next-action";
+import { APPROVAL_TTL_MS } from "@/lib/approve/constants";
 import {
   APPROVAL_EXPIRY_MARGIN_SEC,
   APPROVAL_LATEST_VALID_BEFORE_SEC,
@@ -15,7 +16,7 @@ import {
 } from "@/lib/approve/authorization-use";
 import { newRetrievalToken } from "@/lib/approve/secrets";
 import { requestPaymentApproval, type RequestApprovalIo } from "@/lib/approve/request";
-import type { ApprovalRow } from "@/lib/approve/store";
+import { getApprovalById, type ApprovalRow } from "@/lib/approve/store";
 import { verifyApprovalSignature } from "@/lib/approve/verify-signature";
 import {
   checkAfterPaymentInput,
@@ -138,34 +139,78 @@ function openApproval(url: string) {
   return requestPaymentApproval({} as never, {} as never, { url }, (async () => seller) as never, requestIo);
 }
 
-test("MCP entry: a successful request passes the server's own outputSchema check and carries next_action", async () => {
-  // 本番の route と同じ MCP のサーバー。route の前段（回数の枠）は DB を使うので通さない。
-  const { createMcpHandler } = await import("mcp-handler");
-  const { registerVet402Tools } = await import("@/lib/mcp/tools");
-  const { productionMcpDeps } = await import("@/lib/mcp/deps");
-  const { __setDbForTests } = await import("@/lib/db/client");
-  const deps = { ...productionMcpDeps(), requestApproval: (async (_db, _deps, input) => openApproval(input.url)) as typeof requestPaymentApproval };
-  const handler = createMcpHandler((server) => registerVet402Tools(server, deps, { unavailable: false }), {
-    serverInfo: { name: "t", version: "1.0.0" },
+for (const args of [{ url: "https://api.example.org/x" }, { query: "weather" }]) {
+  test(`MCP entry (${Object.keys(args)[0]}): a successful request passes the server's own outputSchema check and carries next_action`, async () => {
+    // 本番の route と同じ MCP のサーバー。route の前段（回数の枠）は DB を使うので通さない。
+    const { createMcpHandler } = await import("mcp-handler");
+    const { registerVet402Tools } = await import("@/lib/mcp/tools");
+    const { productionMcpDeps } = await import("@/lib/mcp/deps");
+    const { __setDbForTests } = await import("@/lib/db/client");
+    const listing = {
+      observatoryId: "00000000-0000-4000-8000-0000000000a1",
+      resourceKey: "https://weather.example/v1",
+      url: "https://weather.example/v1",
+      description: "Hourly weather JSON. Price is per request.",
+      priceAmount: "10000",
+      network: "eip155:8453",
+      delivered30d: 10,
+      paidAttempts30d: 10,
+      resultUnseen30d: 0,
+      lastAttemptAt: "2026-12-01T00:00:00.000Z",
+    };
+    const deps = {
+      ...productionMcpDeps(),
+      findAlternatives: (async () => ({ fetchedAt: "2026-12-01T00:00:00.000Z", listings: [listing] })) as never,
+      findUntested: (async () => []) as never,
+      requestApproval: (async (_db, _deps, input) => openApproval(input.url)) as typeof requestPaymentApproval,
+    };
+    const handler = createMcpHandler((server) => registerVet402Tools(server, deps, { unavailable: false }), {
+      serverInfo: { name: "t", version: "1.0.0" },
+    });
+    __setDbForTests({});
+    try {
+      const res = await handler(
+        new Request("http://localhost:3000/api/mcp", {
+          method: "POST",
+          headers: { "content-type": "application/json", accept: "application/json, text/event-stream", "mcp-protocol-version": "2025-06-18" },
+          body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "request_payment_approval", arguments: args } }),
+        }),
+      );
+      const text = await res.text();
+      const line = text.split("\n").find((l) => l.startsWith("data:"));
+      const result = JSON.parse(line ? line.slice(5) : text).result as { isError?: boolean; content: { text: string }[]; structuredContent?: Record<string, unknown> };
+      assert.notEqual(result.isError, true, result.content[0]?.text);
+      assert.equal(result.structuredContent?.status, "pending", result.content[0]?.text);
+      assert.match(String(result.structuredContent?.approval_url), /^https:\/\/vet402\.com\/approve\//);
+      assert.ok(result.structuredContent?.next_action);
+    } finally {
+      __setDbForTests(null);
+    }
   });
-  __setDbForTests({});
-  try {
-    const res = await handler(
-      new Request("http://localhost:3000/api/mcp", {
-        method: "POST",
-        headers: { "content-type": "application/json", accept: "application/json, text/event-stream", "mcp-protocol-version": "2025-06-18" },
-        body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "request_payment_approval", arguments: { url: "https://api.example.org/x" } } }),
-      }),
-    );
-    const text = await res.text();
-    const line = text.split("\n").find((l) => l.startsWith("data:"));
-    const result = JSON.parse(line ? line.slice(5) : text).result as { isError?: boolean; content: { text: string }[]; structuredContent?: Record<string, unknown> };
-    assert.notEqual(result.isError, true, result.content[0]?.text);
-    assert.equal(result.structuredContent?.status, "pending");
-    assert.ok(result.structuredContent?.next_action);
-  } finally {
-    __setDbForTests(null);
-  }
+}
+
+test("a signature that lands while the row is being expired wins: never reported as expired and unsigned", async () => {
+  const stale = row({ ...UNSIGNED, status: "pending", expiresAt: new Date(Date.now() - 1_000) });
+  const signed = row({ ...HELD, headerClearAt: new Date(Date.now() + 60_000) });
+  const dbWith = (closedRows: { id: string }[]) => {
+    const reads = [[stale], [signed]];
+    return {
+      select: () => ({ from: () => ({ where: () => ({ limit: async () => reads.shift() ?? [] }) }) }),
+      update: () => ({ set: () => ({ where: () => ({ returning: async () => closedRows }) }) }),
+    } as never;
+  };
+  assert.equal((await getApprovalById(dbWith([]), "approval-1"))?.status, "approved");
+  assert.equal((await getApprovalById(dbWith([{ id: "approval-1" }]), "approval-1"))?.status, "expired");
+});
+
+test("the wait after the latest possible validBefore is 60 seconds (written as numbers, so a changed constant fails)", () => {
+  const at = (blockTimestamp: number) => classifyApprovalAuthorization(row(), { used: false, blockTimestamp }).kind;
+  assert.equal(at(APPROVED_SEC + 660 + 59), "unused_live");
+  assert.equal(at(APPROVED_SEC + 660 + 60 + 1), "unused_expired");
+});
+
+test("waiting out the whole approval window stays far below the free daily cap of 100 calls", () => {
+  assert.ok(APPROVAL_TTL_MS / 1000 / APPROVAL_POLL_SECONDS <= 30);
 });
 
 test("request success: show approval_url, then get_payment_approval with id and retrieval_token", async () => {

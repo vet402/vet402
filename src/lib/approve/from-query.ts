@@ -12,7 +12,7 @@ import { canonicalNetwork } from "@/lib/diagnose/assets";
 import type { FindSellersOutput } from "@/lib/mcp/schemas";
 import { APPROVAL_MAX_AMOUNT_ATOMIC, APPROVAL_NETWORK } from "./constants";
 import { approvalNetworkRefusal, USER_CAP_REFUSAL, type RequestPaymentApprovalInput, type RequestPaymentApprovalResult } from "./request";
-import type { UserApprovalCap } from "./user-cap";
+import { usdNumberToAtomicFloor, type UserApprovalCap } from "./user-cap";
 
 export const FROM_QUERY_MAX_TRIES = 3;
 
@@ -45,7 +45,7 @@ function prefilterCapAtomic(input: ApprovalFromQueryInput): bigint {
   let cap = BigInt(APPROVAL_MAX_AMOUNT_ATOMIC);
   const agent = input.max_amount_usd;
   if (agent !== undefined && Number.isFinite(agent) && agent > 0) {
-    const a = BigInt(Math.floor(agent * 1_000_000));
+    const a = usdNumberToAtomicFloor(Math.min(agent, 5));
     if (a < cap) cap = a;
   }
   if (input.user_cap?.kind === "cap" && input.user_cap.atomic < cap) cap = input.user_cap.atomic;
