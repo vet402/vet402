@@ -1180,6 +1180,26 @@ export const SELLER_RETEST_REQUESTS: readonly SellerRetestRequest[] = [
     expiresOn: "2027-01-20",
     amountUnits: "10000",
   },
+  // 無料の測り直し（seller_retest・2026-12-14 03:30Z host=cartcheck-cases.worker.beacon.host・CartCheck Cases）。
+  // 申し込み: GET https://cartcheck-cases.worker.beacon.host/v1/cases を入力なしで1回（本人の申告で Base 0.08 USDC・目録の外）。
+  // 目録に無い（掲載 0 件）。12/14 から 12/22 まで表に無く、一度も買っていなかった（本番台帳 2026-12-22 に SELECT で確認）。
+  // 402 は 2026-12-22 に入力なしの GET で未払いで読んだ。v2 の PAYMENT-REQUIRED。accept は Base USDC の exact 1 つ
+  // （eip155:8453・asset 0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913・extra.name "USD Coin" / version "2"）・amount 80000・
+  // payTo 0xdA89C4b801F86d21522225DFA7988a7E7Ac1d403（EIP-55 一致）・maxTimeoutSeconds 120。
+  // extensions.bazaar.info.input は GET・queryParams に例（unit 1998 など）があるが、売り手は「パラメータ無しの GET」を頼んだので URL に足さない。
+  // 額 0.08 USDC は 1 件の線（0.25 USDC）と実績のない売り手の 1 件 $0.10（budget.ts UNPROVEN_PURCHASE_CAP_USD_DEFAULT）の内側。
+  // 期限は依頼日の1か月後。売り手の申し込みなので、vet402 の Celo の3行より前（scriptmasterlabs の直後）に置く。
+  {
+    id: "cartcheck-2026-12-14-cases",
+    requestedOn: "2026-12-14",
+    sellerDomain: "cartcheck-cases.worker.beacon.host",
+    url: "https://cartcheck-cases.worker.beacon.host/v1/cases",
+    method: "GET",
+    network: BASE_CAIP2,
+    payTo: "0xdA89C4b801F86d21522225DFA7988a7E7Ac1d403",
+    expiresOn: "2027-01-14",
+    amountUnits: "80000",
+  },
   // Celo の3路線（2026-12-21・売り手の申し込みではないので requestedBy は "vet402"）。
   // 402 は同日に未払いで1回ずつ読んだ。どれも network eip155:42220・scheme exact・asset は Celo の USDC
   // 0xcebA9300f2b948710d2653dD7B07f33A8B32118C・extra.name "USDC" / version "2"・maxTimeoutSeconds 300。
