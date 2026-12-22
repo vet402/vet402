@@ -112,7 +112,47 @@ export const findSellersInput = z.object({
     .max(CAPABILITY_TAGS_MAX)
     .optional()
     .describe(`Up to ${CAPABILITY_TAGS_MAX} controlled capability tags. Unknown tags are rejected.`),
+  pay_network: z.string().max(128).optional().describe(INPUT_TEXT.pay_network),
+  pay_asset: z.string().max(128).optional().describe(INPUT_TEXT.pay_asset),
 });
+
+const payWithAcceptOut = z
+  .object({
+    network: z.string(),
+    asset: z.string(),
+    amount: z.string().nullable(),
+    pay_to: z.string().nullable(),
+    scheme: z.string().nullable(),
+  })
+  .strict();
+
+/** 1 行の pay_with（pay_network と pay_asset を渡したときだけ）。 */
+export const payWithRowOut = z
+  .object({
+    accept: payWithAcceptOut,
+    verdict: z.enum([
+      "delivered_with_this_asset",
+      "paid_with_this_asset_not_delivered",
+      "delivered_with_other_payment_only",
+    ]),
+    paid_attempts_on_asset_30d: z.number().int(),
+    delivered_on_asset_30d: z.number().int(),
+    last_delivered_on_asset_at: z.string().nullable(),
+    last_delivered_on_asset_tx_url: z.string().nullable(),
+  })
+  .strict();
+
+/** 応答の上の pay_with（pay_network と pay_asset を渡したときだけ）。 */
+export const payWithSummaryOut = z
+  .object({
+    network: z.string(),
+    asset: z.string(),
+    symbol: z.string().nullable(),
+    payable: z.number().int(),
+    not_payable: z.number().int(),
+    rule: z.string(),
+  })
+  .strict();
 
 export const check8004AgentInput = z.object({
   chain: z.string().max(64).optional().describe(INPUT_TEXT.erc8004_chain),
@@ -1121,6 +1161,7 @@ export const findSellersOutput = z
           capability_tags_reason: z.literal("capability_tags_unavailable").optional(),
           last_attempt_at: z.string().nullable(),
           record_url: z.string(),
+          pay_with: payWithRowOut.optional(),
         })
         .strict(),
     ),
@@ -1140,6 +1181,7 @@ export const findSellersOutput = z
     rules_version: z.string(),
     as_of: iso,
     truncated: z.boolean(),
+    pay_with: payWithSummaryOut.optional(),
     next_action: nextActionV1Schema.optional(),
   })
   .strict();

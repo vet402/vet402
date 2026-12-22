@@ -41,6 +41,15 @@ import {
 } from "@/lib/find/find-discovery-query";
 import { jobOf } from "@/lib/find/terms";
 import {
+  rankPayable,
+  parsePayWith,
+  payWithPublicFields,
+  payWithSummary,
+  readPayWithRecords,
+  type PayWithReader,
+  type PayWithRecord,
+} from "@/lib/find/pay-with";
+import {
   FIND_WINDOW_DAYS,
   FIND_MIN_DELIVERED_RATE,
   findJudgedAttempts,
@@ -273,6 +282,8 @@ export type McpDeps = {
     like: string,
     ctx?: import("@/lib/find/reads").FindAlternativesReadContext,
   ) => Promise<FoundListing[]>;
+  /** find_x402_sellers の pay_network・pay_asset の読み手。省略時は getDb() で readPayWithRecords。 */
+  payWithRecords?: PayWithReader;
   /** Cached ALLOW pool for verdict alternatives (F19). Omit in tests that do not need it. */
   verdictAlternativesIndex?: () => Promise<VerdictAlternativesIndex | null>;
   /** Shows a row only after the full decision confirmed ALLOW for it (F19). Omit in tests to skip the gate. */
@@ -1335,10 +1346,19 @@ export async function findSellers(
     include_seller_text?: boolean;
     protect_supported?: boolean;
     capability_tags?: string[];
+    pay_network?: string;
+    pay_asset?: string;
   },
 ): Promise<
-  FindSellersOutput | "invalid_query" | "invalid_capability_tag" | typeof FIND_DISCOVERY_FILTER_REASON_CODE
+  | FindSellersOutput
+  | "invalid_query"
+  | "invalid_capability_tag"
+  | "invalid_pay_with"
+  | typeof FIND_DISCOVERY_FILTER_REASON_CODE
 > {
+  const payParse = parsePayWith(input.pay_network, input.pay_asset);
+  if (!payParse.ok) return "invalid_pay_with";
+  const payWith = payParse.value;
   const discoveryOn = p14FindDiscoveryFiltersEnabled();
   if (!discoveryOn) {
     if (input.protect_supported === true) return FIND_DISCOVERY_FILTER_REASON_CODE;
@@ -1365,6 +1385,7 @@ export async function findSellers(
     rules_version: publicRulesVersion(new Date(asOf)),
     as_of: asOf,
     truncated: false,
+    ...(payWith ? { pay_with: payWithSummary(payWith, 0, 0) } : {}),
     ...(trustLayerStructuredNextActionEnabled()
       ? { next_action: nextAfterFind({ hasSellers: false, query: q }) }
       : {}),
@@ -1393,8 +1414,12 @@ export async function findSellers(
         requireCapabilityTagsTable: filterActive && tagCheck.tags.length > 0,
         includeCapabilityTags: true,
         discoveryFilterActive: filterActive,
+        // 払える出品に絞るときは、用途の語ごとに PAY_WITH_POOL_SIZE 件まで読む（pool.ts）。
+        ...(payWith ? { payWithActive: true } : {}),
       } as const)
-    : undefined;
+    : payWith
+      ? ({ payWithActive: true } as const)
+      : undefined;
   const sellerRegistration = blendOn
     ? await loadSellerProtectRegistration(protectRegistryLoader(deps))
     : null;
@@ -1424,7 +1449,22 @@ export async function findSellers(
     : protectMeta
       ? protectFindRankingFromMeta(protectMeta)
       : await protectFindRankingForListings(listings);
-  const ranked = rankFindAlternatives(listings, null, limit, job, protectRanking);
+  let ranked = payWith ? null : rankFindAlternatives(listings, null, limit, job, protectRanking);
+  let payRecords: ReadonlyMap<string, PayWithRecord> | null = null;
+  let payWithTop: Record<string, unknown> = {};
+  if (payWith) {
+    const reader: PayWithReader =
+      deps.payWithRecords ??
+      ((ids, pw) => {
+        const db = getDb();
+        if (!db) throw new Error("find_x402_sellers: DATABASE_URL is not configured");
+        return readPayWithRecords(db, ids, pw, FIND_WINDOW_DAYS);
+      });
+    const out = await rankPayable(listings, { excludeUrl: null, job, protectRanking, cap: limit, payWith, reader });
+    payRecords = out.records;
+    ranked = { alternatives: out.alternatives, dropped: { noPaidTest: 0, lowRate: 0, sameUrl: 0 } };
+    payWithTop = { pay_with: payWithSummary(payWith, out.payable, out.notPayable) };
+  }
 
   const seenUrl = new Set<string>();
   let untestedPool = untestedLists.flat().filter((row) => {
@@ -1440,7 +1480,8 @@ export async function findSellers(
       (s) => protectSupportedFromListingRegistration(resolveFindListingRegistration(registry, s)) === true,
     );
   }
-  const untested = untestedPool;
+  // 払える案内は配達の実績がある出品だけを返す（未購入の出品は accepts を照合しても実績が無い）。
+  const untested = payWith ? [] : untestedPool;
 
   const mapSeller = (s: FindListing) => {
     const wilson = wilsonLower(s.delivered30d, findJudgedAttempts(s));
@@ -1457,6 +1498,7 @@ export async function findSellers(
       wilson_lower_bound: wilson,
       last_attempt_at: s.lastAttemptAt,
       record_url: recordUrlOf(s.observatoryId),
+      ...(payRecords ? payWithPublicFields(payRecords.get(s.observatoryId)!) : {}),
     };
     if (!blendOn) return base;
     const meta = protectMeta!.get(s.resourceKey.toLowerCase());
@@ -1468,7 +1510,7 @@ export async function findSellers(
     };
   };
 
-  const sellers = ranked.alternatives.map(mapSeller);
+  const sellers = ranked!.alternatives.map(mapSeller);
   return fitBudget<FindSellersOutput>(
     {
       query,
@@ -1486,6 +1528,7 @@ export async function findSellers(
       rules_version: publicRulesVersion(new Date(pool.fetchedAt)),
       as_of: pool.fetchedAt,
       truncated: false,
+      ...payWithTop,
       ...(trustLayerStructuredNextActionEnabled()
         ? {
             next_action: nextAfterFind({
@@ -1605,6 +1648,7 @@ export function registerVet402Tools(server: McpServer, deps: McpDeps, state: Mcp
           if (out === "invalid_capability_tag") return fail("invalid_capability_tag");
           if (out === FIND_DISCOVERY_FILTER_REASON_CODE) return fail(FIND_DISCOVERY_FILTER_REASON_CODE);
           if (out === "invalid_query") return fail("invalid_query");
+          if (out === "invalid_pay_with") return fail("invalid_pay_with");
           return ok(out);
         }),
     );
