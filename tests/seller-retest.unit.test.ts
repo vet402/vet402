@@ -734,6 +734,7 @@ test("Lone Star Oracle re-measure (2026-12-20): 8 one-time Base rebuys with the 
       r.id.startsWith("lotcost-") ||
       r.id.startsWith("relayrace-") ||
       r.id.startsWith("scriptmasterlabs-") ||
+      r.id.startsWith("cartcheck-") ||
       r.id === "agentguard-2026-12-21-celo-market-brief" ||
       r.id === "usebuy-2026-12-21-youtube-videos-search" ||
       r.id === "landingen24h-2026-12-21-celo-ar-dolar-casa-all",
@@ -920,6 +921,37 @@ test("LotCost re-measure (2026-12-20): 1 one-time Base POST rebuy with the bazaa
   assert.equal(validateSellerRequest402({ x402Version: 2, accepts: [accept] }, gate).ok, true);
 });
 
+test("CartCheck re-measure (2026-12-14 application): 1 one-time Base GET with no query, 0.08 USDC under the unproven cap", async () => {
+  const { SELLER_RETEST_REQUESTS } = await import("@/lib/observatory/seller-retest-requests");
+  const { sellerRequestGateOf, sellerRequestUnpaidOf, validateSellerRequest402 } = await import("@/lib/observatory/seller-retest");
+  const { BASE_CAIP2, BASE_USDC } = await import("@/lib/observatory/x402-payer");
+  const { UNPROVEN_PURCHASE_CAP_USD_DEFAULT } = await import("@/lib/observatory/budget");
+  const { isAddress } = await import("viem");
+  const rows = SELLER_RETEST_REQUESTS.filter((r) => r.id.startsWith("cartcheck-"));
+  assert.deepEqual(rows.map((r) => r.id), ["cartcheck-2026-12-14-cases"]);
+  const req = rows[0]!;
+  assert.equal(req.requestedBy, undefined);
+  assert.equal(req.requestedOn, "2026-12-14");
+  assert.equal(req.expiresOn, "2027-01-14");
+  assert.equal(req.sellerDomain, "cartcheck-cases.worker.beacon.host");
+  assert.equal(new URL(req.url).host, req.sellerDomain);
+  assert.equal(new URL(req.url).search, "");
+  assert.equal(req.method, "GET");
+  assert.equal(req.body, undefined);
+  assert.equal(req.network, BASE_CAIP2);
+  assert.equal(req.amountUnits, "80000");
+  assert.ok(BigInt(req.amountUnits!) <= BigInt(Math.round(UNPROVEN_PURCHASE_CAP_USD_DEFAULT * 1e6)));
+  assert.equal(req.payTo, "0xdA89C4b801F86d21522225DFA7988a7E7Ac1d403");
+  assert.equal(isAddress(req.payTo, { strict: true }), true);
+  assert.equal(sellerRequestUnpaidOf(req, "0x0000000000000000000000000000000000000001").url, req.url);
+  const gate = sellerRequestGateOf(req);
+  const accept = { scheme: "exact", network: BASE_CAIP2, amount: "80000", asset: BASE_USDC, payTo: req.payTo, maxTimeoutSeconds: 120 };
+  assert.equal(validateSellerRequest402({ x402Version: 2, accepts: [accept] }, gate).ok, true);
+  // 額が上がったら買わない（依頼の額が上限）。
+  const pricier = { ...accept, amount: "80001" };
+  assert.equal(validateSellerRequest402({ x402Version: 2, accepts: [pricier] }, gate).ok, false);
+});
+
 test("RelayRace re-measure (2026-12-20): 4 one-time Base POST rebuys with manifest examples, cheapest four SKUs", async () => {
   const { SELLER_RETEST_REQUESTS } = await import("@/lib/observatory/seller-retest-requests");
   const { sellerRequestAccepts, sellerRequestGateOf, validateSellerRequest402 } = await import(
@@ -967,8 +999,9 @@ test("RelayRace re-measure (2026-12-20): 4 one-time Base POST rebuys with manife
   const rrFirst = SELLER_RETEST_REQUESTS.findIndex((r) => r.id === "relayrace-2026-12-20-crypto-price");
   assert.deepEqual(SELLER_RETEST_REQUESTS.slice(rrFirst, rrFirst + 4).map((r) => r.id), rows.map((r) => r.id));
   assert.equal(SELLER_RETEST_REQUESTS[rrFirst + 4]?.id, "scriptmasterlabs-2026-12-21-delivery-check-kit");
-  assert.equal(SELLER_RETEST_REQUESTS[rrFirst + 5]?.id, "agentguard-2026-12-21-celo-market-brief");
-  assert.equal(rrFirst + 7, SELLER_RETEST_REQUESTS.length - 1);
+  assert.equal(SELLER_RETEST_REQUESTS[rrFirst + 5]?.id, "cartcheck-2026-12-14-cases");
+  assert.equal(SELLER_RETEST_REQUESTS[rrFirst + 6]?.id, "agentguard-2026-12-21-celo-market-brief");
+  assert.equal(rrFirst + 8, SELLER_RETEST_REQUESTS.length - 1);
 });
 
 const CELO_RETEST_1221 = [
@@ -1006,8 +1039,10 @@ test("Celo retest 2026-12-21: three vet402 rows sit after seller applications an
   assert.equal(SELLER_RETEST_REQUESTS[0]?.id, "kristo-2026-12-06-signal");
   const scriptIdx = SELLER_RETEST_REQUESTS.findIndex((r) => r.id === "scriptmasterlabs-2026-12-21-delivery-check-kit");
   assert.ok(scriptIdx >= 0);
+  // 売り手の申し込みの最後は CartCheck（2026-12-14 申し込み・2026-12-22 に表へ）。vet402 の Celo の3行はその後。
+  assert.equal(SELLER_RETEST_REQUESTS[scriptIdx + 1]?.id, "cartcheck-2026-12-14-cases");
   assert.deepEqual(
-    SELLER_RETEST_REQUESTS.slice(scriptIdx + 1).map((r) => r.id),
+    SELLER_RETEST_REQUESTS.slice(scriptIdx + 2).map((r) => r.id),
     CELO_RETEST_1221.map((c) => c.id),
   );
   for (const c of CELO_RETEST_1221) {
