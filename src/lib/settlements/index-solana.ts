@@ -22,7 +22,7 @@
 //   ATA の履歴は旧 scope（本体のカーソル）を引き継がず、新しい scope で最初から読む。
 // ============================================================
 import { sql } from "drizzle-orm";
-import { PublicKey } from "@solana/web3.js";
+import { PublicKey, type Connection } from "@solana/web3.js";
 import { getAssociatedTokenAddressSync } from "@/lib/observatory/spl-token-lite";
 import { getDb } from "@/lib/db/client";
 import { getIndexerCheckpointWithCursor, setIndexerCheckpoint } from "@/lib/db/owner-index";
@@ -235,7 +235,8 @@ export async function runSolanaIndex(
         if (!tx?.meta) continue;
         const moved = extractUsdcTransfer(tx.meta.preTokenBalances ?? [], tx.meta.postTokenBalances ?? [], payee, SOLANA_USDC_MINT);
         if (!moved) continue;
-        const blockTime = tx.blockTime ? new Date(tx.blockTime * 1000) : null;
+        // 配線が number に揃えるが、bigint が来ても落ちないよう本体でも Number に通す。
+        const blockTime = tx.blockTime != null && Number(tx.blockTime) > 0 ? new Date(Number(tx.blockTime) * 1000) : null;
         const outcome = await deps.persist({ signature: s.signature, slot: s.slot, payee, amount: moved.amount, payer: moved.payer, blockTime });
         if (outcome === "inserted") summary.inserted++;
         else summary.updated++;
@@ -310,6 +311,29 @@ export async function listSolanaPayees(db: NonNullable<ReturnType<typeof getDb>>
   }
 }
 
+/** 本番の Connection を索引が使う 2 メソッドに包む。 */
+export function solanaIndexRpcFrom(conn: Connection): SolanaRpc {
+  return {
+    getSignaturesForAddress: async (address, opts) => {
+      const list = await conn.getSignaturesForAddress(new PublicKey(address), opts, "confirmed");
+      return list.map((s) => ({ signature: s.signature, slot: Number(s.slot), err: s.err }));
+    },
+    // web3.js v3 は blockTime を bigint で返す（2026-12-22: 12/19 の v3 化から `blockTime * 1000` が
+    // Cannot mix BigInt で全受取先が落ちていた）。索引へ渡す前に number に揃える。
+    // v1 取引（SIMD-0385）は maxSupportedTransactionVersion: 0 だと RPC が拒む。索引は meta の残高しか読まないので 1 まで受け取る。
+    getParsedTransaction: async (signature) => {
+      const tx = await conn.getParsedTransaction(signature, { maxSupportedTransactionVersion: 1, commitment: "confirmed" });
+      if (!tx) return null;
+      return {
+        blockTime: tx.blockTime != null ? Number(tx.blockTime) : null,
+        meta: tx.meta
+          ? { preTokenBalances: tx.meta.preTokenBalances ?? null, postTokenBalances: tx.meta.postTokenBalances ?? null }
+          : null,
+      };
+    },
+  };
+}
+
 /** 本番配線: DB と @solana/web3.js を runSolanaIndex へ差し込む。 */
 export async function indexSolana(
   options: { budgetMs?: number; classifier?: WashClassifier; now?: () => number } = {},
@@ -329,22 +353,13 @@ export async function indexSolana(
   const db = getDb();
   if (!db) throw new Error("indexSolana: DATABASE_URL is not configured");
 
-  const { Connection, PublicKey } = await import("@solana/web3.js");
+  const { Connection } = await import("@solana/web3.js");
   const conn = new Connection(rpcUrl, "confirmed");
   const classifier = options.classifier ?? (await loadWashClassifier());
 
   const deps: SolanaIndexDeps = {
     signatureAddressFor: solanaUsdcTokenAccount,
-    rpc: {
-      getSignaturesForAddress: async (address, opts) => {
-        const list = await conn.getSignaturesForAddress(new PublicKey(address), opts, "confirmed");
-        return list.map((s) => ({ signature: s.signature, slot: Number(s.slot), err: s.err }));
-      },
-      getParsedTransaction: (signature) =>
-        conn.getParsedTransaction(signature, { maxSupportedTransactionVersion: 0, commitment: "confirmed" }) as ReturnType<
-          SolanaRpc["getParsedTransaction"]
-        >,
-    },
+    rpc: solanaIndexRpcFrom(conn),
     async listPayees() {
       return listSolanaPayees(db);
     },
