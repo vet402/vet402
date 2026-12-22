@@ -97,6 +97,8 @@ test("導入タブは Claude Code・Claude・Cursor・Gemini CLI・Skill の 5 �
     assert.doesNotMatch(text, /\b(we|our|us)\b/i, `${t.id}: we/our/us`);
     assert.ok(t.code.length > 0);
   }
+  // skills.sh（npx skills）は勧めない（2026-12-22・上位が偽スキルで埋まった）。
+  for (const t of MCP_INSTALL_TABS) assert.doesNotMatch(`${t.intro} ${t.code}`, /npx skills|skills CLI|skills\.sh/, `${t.id}: skills.sh`);
   const src = readFileSync(join(ROOT, "src/app/docs/mcp/page.tsx"), "utf8");
   assert.match(src, /<InstallTabs tabs=\{MCP_INSTALL_TABS\} \/>/);
 });
