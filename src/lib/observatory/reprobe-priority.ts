@@ -13,6 +13,8 @@
 //     異議は (a)(a') が使わなかった枠だけを使う（異議を大量に出しても公開 fail の測り直しを押し出せない）。
 // (c) 目録から外れた（delisted）公開 fail（2026-12-21 DL1・DELISTED_FAIL_PRIORITY_CLASS）。delisted_at が
 //     DELISTED_FAIL_REPROBE_DAYS（30）日以内、直近 2 回が連続 fail、最新プローブから DELISTED_FAIL_MIN_PROBE_AGE_HOURS（24）時間以上。
+//     最新プローブが delisted_at より後の出品も入れる（普通の列は外れた後に測らないので、組 (c) で測り直した出品だけ）。
+//     組 (c) で pass に戻した出品を 30 日まで毎日見張り、また 2 回 fail なら BLOCK に戻すため。外れた時に pass だった出品は入らない。
 //     (a)(a')(b) が使わなかった枠だけを使う。410 で閉じた出品（bazaar-retired-410.ts の reconcile）と、
 //     最新の答えが HTTP 410 の出品は入れない（売り手が自分で引退を告げている。1 出品あたり 410 を 1 回受けたら止まるので、
 //     30 日毎日測り直すより呼び出しが少ない）。測り直しは L0 の行を書くだけで、status は delisted のまま。
@@ -244,12 +246,12 @@ function delistedWindowSql(): SQL {
 }
 
 /**
- * 組 (c): delisted の公開 fail。410 で閉じた出品（最新の delisted 出来事が bazaar_retired_410）と、
+ * 組 (c): delisted の公開 fail か、外れた後に組 (c) で測った出品。410 で閉じた出品（最新の delisted 出来事が bazaar_retired_410）と、
  * 最新プローブの答えが HTTP 410 の出品は外す。最新プローブが DELISTED_FAIL_MIN_PROBE_AGE_HOURS より新しいものも外す。
  */
 function delistedFailSql(): SQL {
   return sql`(${delistedWindowSql()}
-    AND pub.published_fail
+    AND (pub.published_fail OR latest.probed_at > e.delisted_at)
     AND latest.probed_at < now() - make_interval(hours => ${DELISTED_FAIL_MIN_PROBE_AGE_HOURS})
     AND latest.http_status IS DISTINCT FROM 410
     AND NOT coalesce((

@@ -35,6 +35,11 @@ if (!TEST_DB) {
       status?: "active" | "delisted";
       delistedDaysAgo?: number;
       seenDaysAgo?: number;
+      payTo?: string | null;
+      network?: string;
+      priceAmount?: string;
+      priceAsset?: string;
+      source?: string;
     }) =>
       rows<{ id: string }>(
         await db.execute(sql`
@@ -42,7 +47,9 @@ if (!TEST_DB) {
             resource_key, resource_url, method, network, pay_to, price_amount, price_asset, source, status,
             last_seen_at, first_seen_at, delisted_at
           ) VALUES (
-            ${input.key}, ${input.url}, ${input.method ?? "POST"}, 'eip155:8453', '0xpay', '10000', '0xusdc', 'cdp_bazaar',
+            ${input.key}, ${input.url}, ${input.method ?? "POST"}, ${input.network ?? "eip155:8453"},
+            ${input.payTo === undefined ? "0xpay" : input.payTo}, ${input.priceAmount ?? "10000"}, ${input.priceAsset ?? "0xusdc"},
+            ${input.source ?? "cdp_bazaar"},
             ${input.status ?? "delisted"},
             now() - make_interval(days => ${input.seenDaysAgo ?? 3}),
             now() - make_interval(days => 60),
@@ -79,7 +86,7 @@ if (!TEST_DB) {
         }),
         { status: 402, headers: { "content-type": "application/json" } },
       );
-    const run = async (limit = 50) => {
+    const run = async (limit = 50, respond: (url: string) => Response = () => wall()) => {
       const seen: string[] = [];
       await runL0ProbeBatch({
         tier: "c1",
@@ -87,18 +94,23 @@ if (!TEST_DB) {
         concurrency: 1,
         fetchImpl: async (url) => {
           seen.push(String(url));
-          return wall();
+          return respond(String(url));
         },
       });
       return seen;
     };
+    /** 出品の最新プローブを hours 時間前へずらす（24 時間の線を越えさせる）。 */
+    const ageLatest = async (id: string, hours: number) =>
+      db.execute(sql`
+        UPDATE x402_l0_probes SET probed_at = probed_at - make_interval(secs => ${Math.round(hours * 3600)})
+        WHERE id = (SELECT id FROM x402_l0_probes WHERE endpoint_id = ${id}::uuid ORDER BY probed_at DESC LIMIT 1)`);
     const decision = async (id: string) => {
       invalidateDecisionCache(id);
       const d = await decide({ role: "payer", observatoryId: id, operatorBlacklist: false, skipScore: true });
       assert.ok(d, "decide が null");
       return d;
     };
-    return { db, sql, rows, endpoint, probe, exampleShape, run, decision };
+    return { db, sql, rows, endpoint, probe, exampleShape, run, decision, ageLatest };
   }
 
   const EXAMPLE_URL = "https://gateway.usebuy.example/v1/social/x/posts/search";
@@ -128,7 +140,7 @@ if (!TEST_DB) {
     assert.notEqual(after.recommendation, "BLOCK");
     assert.notEqual(after.recommendation, "ALLOW", "1 回の pass（L1 の配達なし）では ALLOW にしない");
 
-    // 同じ実行の 24 時間以内にもう一度回しても、測り直さない（pass になったので組から外れる）。
+    // 24 時間以内にもう一度回しても、測り直さない。
     assert.deepEqual(await run(), []);
   });
 
@@ -205,5 +217,87 @@ if (!TEST_DB) {
 
     assert.deepEqual(await h.run(1), ["https://drift.example/why"], "枠 1 は組 0 が使う");
     assert.deepEqual(await h.run(2), [EXAMPLE_URL], "空いた回は組 (c) が使う");
+  });
+
+  // 低1（独立点検 2026-12-22）: 組 (c) で pass に戻した出品を、30 日まで毎日見張る。
+  test("組 (c) で pass に戻した出品は 24 時間後にまた組に入り、また 2 回 fail なら BLOCK に戻る", async () => {
+    const { endpoint, probe, run, decision, ageLatest } = await setup();
+    const id = await endpoint({ key: "watch", url: EXAMPLE_URL, delistedDaysAgo: 3 });
+    await probe(id, 24 * 9, "pass", 402);
+    await probe(id, 24 * 5, "fail", 404);
+    await probe(id, 24 * 4, "fail", 404);
+
+    assert.deepEqual(await run(), [EXAMPLE_URL], "公開 fail として入る");
+    assert.notEqual((await decision(id)).recommendation, "BLOCK");
+    assert.deepEqual(await run(), [], "24 時間以内は入らない");
+
+    const notFound = () => new Response("not found", { status: 404 });
+    await ageLatest(id, 25);
+    assert.deepEqual(await run(50, notFound), [EXAMPLE_URL], "外れた後に測った pass は 24 時間後にまた入る");
+    await ageLatest(id, 25);
+    assert.deepEqual(await run(50, notFound), [EXAMPLE_URL], "1 回の fail でも外れた後に測ったので入る");
+    const back = await decision(id);
+    assert.equal(back.recommendation, "BLOCK");
+    assert.ok(back.reason_codes.includes("l0_fail"), back.reason_codes.join(","));
+  });
+
+  // 低2: delisted の出品は宣言のずれ・異議があっても組 0・2 に入らず、24 時間と 410 の除外を受ける。
+  test("delisted の出品は宣言のずれや異議があっても組 0・2 に入らず、24 時間と 410 の除外を受ける", async () => {
+    const h = await setup();
+    const { db, sql, endpoint, probe, exampleShape, run } = h;
+    await exampleShape("control", "https://control.example/ok");
+    const declared = { declared: { amount: "5000", asset: "0xusdc", payTo: "0xpay", network: "eip155:8453" } };
+    // 宣言ずれの公開 fail（組 0 の形）で、最新プローブが 12 時間前。
+    const driftRecent = await endpoint({ key: "drift-recent", url: "https://drift-recent.example/why", method: "GET", seenDaysAgo: 40 });
+    await h.probe(driftRecent, 24 * 3, "fail", 402, { method: "GET", failReason: "price_mismatch", meta: declared });
+    await h.probe(driftRecent, 12, "fail", 402, { method: "GET", failReason: "price_mismatch", meta: declared });
+    // 宣言ずれの公開 fail で、最新の答えが 410。
+    const drift410 = await endpoint({ key: "drift-410", url: "https://drift-410.example/why", method: "GET", seenDaysAgo: 40 });
+    await h.probe(drift410, 24 * 5, "fail", 402, { method: "GET", failReason: "price_mismatch", meta: declared });
+    await h.probe(drift410, 24 * 3, "fail", 410, { method: "GET", failReason: "price_mismatch", meta: declared });
+    // 7 日以内の異議（組 2 の形）。最新プローブより後で、外れる前の pass。
+    const disputed = await endpoint({ key: "disputed", url: "https://disputed.example/why" });
+    await probe(disputed, 24 * 5, "pass", 402);
+    await db.execute(sql`
+      INSERT INTO disputes (endpoint_id, subject, reason, signer, message, signature, created_at)
+      VALUES (${disputed}::uuid, 'l0', 'signed', '0xpay', 'msg', 'sig', now() - interval '2 hours')`);
+
+    assert.deepEqual(await run(), ["https://control.example/ok"]);
+  });
+
+  // 低3: 組 (c) の測り直しでは、pay_to が空の行へ受取先を学ばない。普通の列（active）は今どおり学ぶ。
+  test("組 (c) の測り直しでは pay_to の学習をしない。active の普通の列は学ぶ", async () => {
+    const { db, sql, rows, endpoint, probe, run } = await setup();
+    const USDC_E = "0x20c000000000000000000000b9537d11c60e8b50";
+    const RECIPIENT = "0xca4e835F803cB0b7C428222B3A3B98518d4779Fe";
+    const b64url = (o: unknown) => Buffer.from(JSON.stringify(o)).toString("base64url");
+    const challenge =
+      `Payment id="p-1", realm="mpp.example", method="tempo", intent="charge", request="${b64url({
+        amount: "25000",
+        currency: USDC_E,
+        methodDetails: { chainId: 4217, feePayer: true },
+        recipient: RECIPIENT,
+      })}", description="model", expires="2099-01-01T00:00:00.000Z"`;
+    const mpp = { payTo: null, network: "eip155:4217", priceAmount: "25000", priceAsset: USDC_E, source: "mpp_directory" };
+    const delisted = await endpoint({ key: "mpp-delisted", url: "https://mpp-delisted.example/run", ...mpp });
+    await probe(delisted, 24 * 5, "fail", 404);
+    await probe(delisted, 24 * 2, "fail", 404);
+    const active = await endpoint({ key: "mpp-active", url: "https://mpp-active.example/run", status: "active", seenDaysAgo: 1, ...mpp });
+
+    const seen = await run(50, () =>
+      new Response(JSON.stringify({ error: "payment required" }), {
+        status: 402,
+        headers: { "content-type": "application/json", "www-authenticate": challenge },
+      }),
+    );
+    assert.deepEqual([...seen].sort(), ["https://mpp-active.example/run", "https://mpp-delisted.example/run"]);
+    const state = async (id: string) =>
+      rows<{ pay_to: string | null; verdict: string }>(
+        await db.execute(sql`
+          SELECT e.pay_to, (SELECT verdict FROM x402_l0_probes WHERE endpoint_id = e.id ORDER BY probed_at DESC LIMIT 1) AS verdict
+          FROM x402_endpoints e WHERE e.id = ${id}::uuid`),
+      )[0];
+    assert.deepEqual({ ...(await state(delisted)) }, { pay_to: null, verdict: "pass" }, "delisted の測り直しは L0 の行だけ");
+    assert.deepEqual({ ...(await state(active)) }, { pay_to: RECIPIENT.toLowerCase(), verdict: "pass" }, "active は今どおり学ぶ");
   });
 }

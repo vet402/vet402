@@ -60,6 +60,7 @@ import {
   withTotalLimit,
   runWithDomainInterval,
   selectReprobePriority,
+  DELISTED_FAIL_PRIORITY_CLASS,
 } from "./reprobe-priority";
 
 type ObservatoryDb = NonNullable<ReturnType<typeof getDb>>;
@@ -113,6 +114,8 @@ type Candidate = {
   declarationNotCurrent?: import("./declaration-current").DeclarationNotCurrentMeta;
   /** 見出しの fail が旧規則のプローブ行に乗っている（l0-rule-change.ts）。測り直しで公開判定が変われば訂正ログへ。 */
   ruleChangeReprobe: boolean;
+  /** 優先の段の組（reprobe-priority.ts）。普通の列の候補には無い。 */
+  priorityClass?: number;
 };
 
 export async function runL0ProbeBatch(
@@ -492,7 +495,14 @@ export async function runL0ProbeBatch(
       // まだ受取先を知らない行にだけ書く（既にある値は動かさない——「変わった提案」に
       // 見せないため。offer_stability は probe 行の metadata_consistent だけを見るので、
       // ここで endpoint の pay_to を埋めても drifting にはならない）。
-      if (result.verdict === "pass" && result.learnedPayTo && c.payTo === null && c.network) {
+      // delisted の測り直し（組 3・DL1）では学ばない。目録の行を書き換えるのは目録の同期の仕事で、測り直しは L0 の行だけ。
+      if (
+        result.verdict === "pass" &&
+        result.learnedPayTo &&
+        c.payTo === null &&
+        c.network &&
+        c.priorityClass !== DELISTED_FAIL_PRIORITY_CLASS
+      ) {
         try {
           await db!.execute(sql`
             UPDATE x402_endpoints
