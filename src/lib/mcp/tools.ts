@@ -172,7 +172,9 @@ import {
   type PublishedPurchaseReceipt,
 } from "@/lib/receipts/purchase-receipt-store";
 import { PURCHASE_RECEIPT_DOCS, PURCHASE_RECEIPT_JWKS_URL } from "@/lib/receipts/purchase-receipt-public";
-import { requestPaymentApproval } from "@/lib/approve/request";
+import { requestPaymentApproval, USER_CAP_REFUSAL } from "@/lib/approve/request";
+import { requestApprovalFromQuery } from "@/lib/approve/from-query";
+import type { UserApprovalCap } from "@/lib/approve/user-cap";
 import { getPaymentApproval } from "@/lib/approve/get";
 import { runGetPriceReference } from "@/lib/price-reference/handle";
 import { priceReferenceEnabled } from "@/lib/price-reference/config";
@@ -295,6 +297,8 @@ export type McpDeps = {
   protectRegisteredHosts?: () => Promise<ReadonlySet<string>>;
   /** Tests inject a throwing registry loader. Production uses loadProtectRegistryForSellers. */
   loadProtectRegistryForSellers?: typeof loadProtectRegistryForSellers;
+  /** 利用者が MCP の接続の URL（approval_max_usd）で下げた承認の上限（J2 #8）。route が要求の URL から入れる。 */
+  approvalUserCap?: UserApprovalCap;
 };
 
 function protectRegistryLoader(
@@ -1978,19 +1982,48 @@ export function registerVet402Tools(server: McpServer, deps: McpDeps, state: Mcp
     },
     async (args) =>
       guarded(state, TOOL_NAMES.requestPaymentApproval, async () => {
-        if (!args.url?.trim()) return fail("missing_x402_url");
-        if (!isHttpsAbsoluteUrl(args.url)) return fail("invalid_url");
+        const url = args.url?.trim() ?? "";
+        const query = args.query?.trim() ?? "";
+        if (url && query) return fail("approval_url_or_query");
+        if (!url && args.query !== undefined && !query) return fail("invalid_query");
+        if (!url && !query) return fail("missing_x402_url");
+        if (url && !isHttpsAbsoluteUrl(url)) return fail("invalid_url");
+        const userCap: UserApprovalCap = deps.approvalUserCap ?? { kind: "none" };
+        // 利用者の上限が読めないときは、DB も生の 402 も読まずに断る（止める側）。
+        if (userCap.kind === "invalid") {
+          const r = USER_CAP_REFUSAL.invalid;
+          return ok({ refused: true, reason: r.reason, codes: r.codes });
+        }
         const db = getDb();
         if (!db) throw new Error("approval_db_unavailable");
+        if (query) {
+          const out = await requestApprovalFromQuery(
+            {
+              query,
+              max_amount_usd: args.max_amount_usd,
+              agent_purpose: args.agent_purpose,
+              user_cap: userCap,
+            },
+            {
+              find: (q) => findSellers(deps, { query: q }),
+              request: (input) => requestPaymentApproval(db, deps, input, checkSeller),
+            },
+          );
+          if (!out.ok) {
+            return ok({ refused: true, reason: out.reason, codes: out.codes, ...(out.tried ? { tried: out.tried } : {}) });
+          }
+          return ok(out);
+        }
         const out = await requestPaymentApproval(
           db,
           deps,
           {
-            url: args.url,
+            url,
             method: args.method,
             network: args.network,
             max_amount_usd: args.max_amount_usd,
             agent_purpose: args.agent_purpose,
+            user_cap: userCap,
           },
           checkSeller,
         );

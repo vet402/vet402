@@ -1,0 +1,41 @@
+import type { NodePgDatabase } from "drizzle-orm/node-postgres";
+import type * as schema from "@/lib/db/schema";
+import { verifySecretSha256 } from "./secrets";
+import { getApprovalById } from "./store";
+import { parseApprovalActionBody } from "./verify-signature";
+import { checkApprovalWallet, type WalletCodeReader } from "./wallet-code";
+
+type Db = NodePgDatabase<typeof schema>;
+
+const ADDR = /^0x[0-9a-fA-F]{40}$/;
+
+export type ApprovalWalletCheckResult = { status: number; code: string; reason?: string };
+
+/**
+ * 承認ページが署名を求める前に呼ぶ（J2 #7）。財布のコードを Base で読み、EOA のときだけ ok を返す。
+ * 承認の行が pending で、行の action_token を持つ画面からだけ受ける（どのアドレスでも読める RPC の窓にしない）。
+ */
+export async function handleApprovalWalletCheck(
+  db: Db,
+  id: string,
+  body: unknown,
+  deps: { readWalletCode: WalletCodeReader },
+): Promise<ApprovalWalletCheckResult> {
+  const action = parseApprovalActionBody(body);
+  if (action === "invalid_body") return { status: 400, code: "invalid_body" };
+  const address = (body as Record<string, unknown>).address;
+  if (typeof address !== "string" || !ADDR.test(address)) return { status: 400, code: "invalid_body" };
+
+  const row = await getApprovalById(db, id);
+  if (!row) return { status: 404, code: "not_found" };
+  if (!verifySecretSha256(action.action_token, row.actionTokenSha256)) return { status: 403, code: "forbidden" };
+  if (row.status !== "pending") return { status: 409, code: "not_pending" };
+
+  const wallet = await checkApprovalWallet(address, deps.readWalletCode);
+  if (wallet.ok) return { status: 200, code: "eoa" };
+  return {
+    status: wallet.code === "wallet_code_unreadable" ? 503 : 422,
+    code: wallet.code,
+    reason: wallet.reason,
+  };
+}

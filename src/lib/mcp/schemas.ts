@@ -531,6 +531,7 @@ export type GetPriceReferenceOutput = PriceReferenceV1;
 
 export const requestPaymentApprovalInput = z.object({
   url: z.string().optional().describe(INPUT_TEXT.url),
+  query: z.string().max(MAX_QUERY_CHARS, "invalid_query").optional().describe(INPUT_TEXT.approval_query),
   method: z
     .string()
     .regex(/^[A-Za-z]{1,10}$/, "invalid_method")
@@ -552,6 +553,16 @@ export const requestPaymentApprovalOutput = z
     status: z.enum(["pending"]).optional(),
     poll: z.object({ tool: z.literal("get_payment_approval"), id: z.string() }).strict().optional(),
     retrieval_token: z.string().max(128).optional(),
+    found: z
+      .object({
+        query: z.string(),
+        url: z.string(),
+        rank: z.number().int(),
+        tried: z.array(z.object({ url: z.string(), codes: z.array(z.string()) }).strict()),
+      })
+      .strict()
+      .optional(),
+    tried: z.array(z.object({ url: z.string(), codes: z.array(z.string()) }).strict()).optional(),
   })
   .strict();
 

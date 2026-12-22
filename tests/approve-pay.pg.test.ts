@@ -15,6 +15,7 @@ import {
   issueApprovalActionToken,
 } from "@/lib/approve/store";
 import { handleApprovalSign } from "@/lib/approve/handle-sign";
+import { handleApprovalWalletCheck } from "@/lib/approve/handle-wallet-check";
 import { handleApprovalReject } from "@/lib/approve/handle-reject";
 import { getPaymentApproval } from "@/lib/approve/get";
 import { newRetrievalToken } from "@/lib/approve/secrets";
@@ -23,6 +24,10 @@ import { TERMS_BASE_NETWORK } from "../packages/sdk/src/terms-match";
 import { assertTestDatabaseIsNotProduction } from "./helpers/pg-test-guard";
 
 const TEST_DB = process.env.TEST_DATABASE_URL;
+
+// 試験の財布は EOA として読む（本物の Base を読まない）。Hardhat の鍵 #0 は本物の Base で委任されていることがある。
+const EOA_CODE = { readWalletCode: async () => undefined };
+const DELEGATED_CODE = { readWalletCode: async () => `0xef0100${"22".repeat(20)}` };
 
 const PAY_ACCOUNT = privateKeyToAccount("0xac0974bec39a17e36ba4a6b4d238ff944bacb478cbed5efcae784d7bf4f2ff80");
 const DEFAULT_PAY_TO = "0x1111111111111111111111111111111111111111";
@@ -110,7 +115,7 @@ async function signPendingRow(db: TestDb, id: string) {
   assert.ok(actionToken);
   const nowSec = Math.floor(Date.now() / 1000);
   const { signature, authorization } = await signEip3009(PAY_ACCOUNT, row.payTo, row.amount, row.eip3009Nonce, nowSec);
-  return handleApprovalSign(db, id, { signature, authorization, action_token: actionToken });
+  return handleApprovalSign(db, id, { signature, authorization, action_token: actionToken }, EOA_CODE);
 }
 
 if (!TEST_DB) {
@@ -150,7 +155,7 @@ if (!TEST_DB) {
         signature,
         authorization,
         action_token: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
-      });
+      }, EOA_CODE);
       assert.equal(second.code, "already_approved");
 
       const expiredId = "test-approve-expired";
@@ -223,14 +228,52 @@ if (!TEST_DB) {
       const signed = await signEip3009(PAY_ACCOUNT, row1!.payTo, row1!.amount, row1!.eip3009Nonce!, nowSec);
 
       assert.equal(
-        (await handleApprovalSign(db, id1, { ...signed, action_token: action1 })).code,
+        (await handleApprovalSign(db, id1, { ...signed, action_token: action1 }, EOA_CODE)).code,
         "approved",
       );
 
       const action2 = await issueApprovalActionToken(db, id2);
       assert.ok(action2);
-      const replay = await handleApprovalSign(db, id2, { ...signed, action_token: action2 });
+      const replay = await handleApprovalSign(db, id2, { ...signed, action_token: action2 }, EOA_CODE);
       assert.equal(replay.code, "nonce_mismatch");
+    });
+
+    await t.test("EIP-7702 delegated wallet: wallet-check and sign both stop, row stays pending", async () => {
+      await db.execute(sql`TRUNCATE payment_approval_requests`);
+      const id = "test-approve-7702";
+      await insertPending(db, id, "d7702");
+      const row = await getApprovalById(db, id);
+      assert.ok(row?.eip3009Nonce);
+      const actionToken = await issueApprovalActionToken(db, id);
+      assert.ok(actionToken);
+
+      const pre = await handleApprovalWalletCheck(db, id, { address: PAY_ACCOUNT.address, action_token: actionToken }, DELEGATED_CODE);
+      assert.equal(pre.status, 422);
+      assert.equal(pre.code, "eip7702_delegated_wallet");
+      const preEoa = await handleApprovalWalletCheck(db, id, { address: PAY_ACCOUNT.address, action_token: actionToken }, EOA_CODE);
+      assert.equal(preEoa.code, "eoa");
+      const preBadToken = await handleApprovalWalletCheck(
+        db,
+        id,
+        { address: PAY_ACCOUNT.address, action_token: "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb" },
+        EOA_CODE,
+      );
+      assert.equal(preBadToken.status, 403);
+
+      const nowSec = Math.floor(Date.now() / 1000);
+      const signed = await signEip3009(PAY_ACCOUNT, row!.payTo, row!.amount, row!.eip3009Nonce!, nowSec);
+      const stopped = await handleApprovalSign(db, id, { ...signed, action_token: actionToken }, DELEGATED_CODE);
+      assert.equal(stopped.code, "eip7702_delegated_wallet");
+      const unreadable = await handleApprovalSign(db, id, { ...signed, action_token: actionToken }, {
+        readWalletCode: async () => {
+          throw new Error("rpc down");
+        },
+      });
+      assert.equal(unreadable.status, 503);
+      assert.equal(unreadable.code, "wallet_code_unreadable");
+      const still = await getApprovalById(db, id);
+      assert.equal(still?.status, "pending");
+      assert.equal(still?.paymentHeaderValue ?? null, null);
     });
 
     await t.test("reject requires action token and vet402 Origin", async () => {

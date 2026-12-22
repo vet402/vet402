@@ -55,7 +55,9 @@ export const TOOL_TEXT = {
   request_payment_approval: {
     title: "Ask a human to approve one x402 payment",
     description:
-      "Required: url (absolute https x402 URL). Optional: network (eip155:8453 or base slug on Base), max_amount_usd (at most 5). " +
+      "Required: url (absolute https x402 URL) or query (the same words as find_x402_sellers, such as weather). Optional: network (eip155:8453 or base slug on Base), max_amount_usd (at most 5). " +
+      "With query, vet402 tries up to 3 Base sellers in find_x402_sellers order and returns the first approval it can open, with the chosen url in found. " +
+      "A person can lower the approval cap with approval_max_usd in the MCP connection URL, for example https://vet402.com/mcp?approval_max_usd=1. A value above 5 stays at 5. " +
       "vet402 runs check_x402_seller, reads the live 402, and opens a payment approval only when recommendation is ALLOW and the live Base USDC terms match verified_terms. " +
       "vet402 does not sign and does not pay. It returns an approval_url for a human to open in a browser wallet. " +
       "Poll get_payment_approval with the id and retrieval_token until status is approved, then attach the payment header and call the seller yourself. " +
@@ -272,6 +274,8 @@ export const INPUT_TEXT = {
     "Optional short note from the agent about why it wants to pay (at most 280 characters). Shown on the approval page as escaped text without hyperlinks.",
   approval_max_usd:
     "Optional ceiling in USDC for this request, at most 5. vet402 ignores any payTo or amount the agent sends. Terms come from the live 402 and verified_terms.",
+  approval_query:
+    "Use instead of url. Words for the data to buy, as in find_x402_sellers, such as weather. vet402 picks the first seller that passes the same approval checks as url.",
   approval_id: "The id returned by request_payment_approval.",
   approval_retrieval_token:
     "The retrieval_token returned once by request_payment_approval. Required to read payment_header. Do not put it in the approval_url.",
@@ -307,6 +311,8 @@ export const ERROR_TEXT = {
     "url must start with https:// (up to 2048 characters). Example: https://api.exa.ai/search. Bare paths such as api.exa.ai/search are rejected.",
   missing_x402_url:
     "Pass url: the absolute https x402 URL your agent is about to pay, such as https://api.exa.ai/search.",
+  approval_url_or_query:
+    "Pass exactly one of url (absolute https x402 URL) and query (words such as weather), so the approval is for one clear target.",
   invalid_amount_usd:
     "amount_usd must be a number greater than 0 and at most 1000000000. Omit it when suggested_max_usd from vet402 is enough.",
   missing_endpoint_url:

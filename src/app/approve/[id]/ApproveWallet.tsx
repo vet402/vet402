@@ -89,6 +89,17 @@ export default function ApproveWallet({ id, payTo, amount, status, eip3009Nonce,
     setBusy(true);
     setMessage(null);
     try {
+      // Before asking for a signature: stop EIP-7702 delegated and contract wallets (and stop when the code is unreadable).
+      const check = await fetch(`/api/approve/${encodeURIComponent(id)}/wallet-check`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ address: account, action_token: actionToken }),
+      });
+      const checked = (await check.json().catch(() => ({}))) as { ok?: boolean; code?: string; reason?: string };
+      if (!check.ok || checked.ok !== true) {
+        setMessage(checked.reason ?? checked.code ?? "wallet_check_failed");
+        return;
+      }
       const typedData = buildTypedData(Math.floor(Date.now() / 1000));
       const msg = { ...typedData.message, from: account };
       const signature = await eth.request({
