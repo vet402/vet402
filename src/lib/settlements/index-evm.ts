@@ -757,12 +757,51 @@ function errorCauseSuffix(error: unknown, scrubbedMessage: string): string {
   return suffix;
 }
 
-export async function indexEvm(options: { budgetMs?: number; classifier?: WashClassifier } = {}): Promise<EvmIndexSummary[]> {
+/**
+ * この回に索引するチェーン（2026-12-22）。exclude の CAIP-2 を表から外す。並びは表のまま。
+ * 外したチェーンには予算を配らない（perChainBudgetMs に渡すのはこの戻り値）。
+ */
+export function evmChainsForRun(
+  exclude: readonly string[] = [],
+  chains: readonly EvmIndexChain[] = EVM_INDEX_CHAINS,
+): EvmIndexChain[] {
+  return chains.filter((chain) => !exclude.includes(chain.caip2));
+}
+
+/** 外したチェーンの要約の `skipped`。`error:` で始めない（失敗に数えない）。 */
+export const EVM_INDEX_EXCLUDED_SKIP = "excluded_from_this_run";
+
+/**
+ * 要約のうち失敗に数えるもの（`skipped` が `error:` で始まる）を `<caip2>: <skipped>` で返す（2026-12-22）。
+ * `${rpcEnv}_unset`・`no_known_payees`・`caught_up`・外したチェーンは正常なので数えない。
+ * scripts/index-settlements.ts と /api/cron/index-settlements が同じ規則で ok:false にする。
+ */
+export function evmIndexFailures(summaries: readonly EvmIndexSummary[]): string[] {
+  return summaries
+    .filter((c) => typeof c.skipped === "string" && c.skipped.startsWith("error:"))
+    .map((c) => `${c.chain}: ${c.skipped}`);
+}
+
+/**
+ * excludeChains（2026-12-22）: Vercel の cron（/api/cron/index-settlements）は BNB（eip155:56）を外す。
+ * BNB の Vercel の RPC は古いログを `Archive requests require a personal token` で断り、checkpoint が進まない。
+ * BNB は管理リポの launchd（scripts/index-evm-chains.ts・indexEvmChain を直接呼ぶ）が 2 時間ごとに進める。
+ * 外したチェーンは `skipped: excluded_from_this_run` で要約に残す（読み手が「回っていない」と分かるように）。
+ */
+export async function indexEvm(
+  options: { budgetMs?: number; classifier?: WashClassifier; excludeChains?: readonly string[] } = {},
+): Promise<EvmIndexSummary[]> {
   const out: EvmIndexSummary[] = [];
-  const perChain = perChainBudgetMs(options.budgetMs ?? 120_000);
+  const { excludeChains = [], ...chainOptions } = options;
+  const chains = evmChainsForRun(excludeChains);
+  const perChain = perChainBudgetMs(options.budgetMs ?? 120_000, chains);
   for (const chain of EVM_INDEX_CHAINS) {
+    if (!chains.includes(chain)) {
+      out.push({ chain: chain.caip2, skipped: EVM_INDEX_EXCLUDED_SKIP, payees: 0, logs: 0, inserted: 0, updated: 0 });
+      continue;
+    }
     try {
-      out.push(await indexEvmChain(chain, { ...options, budgetMs: perChain }));
+      out.push(await indexEvmChain(chain, { ...chainOptions, budgetMs: perChain }));
     } catch (error) {
       // 2026-09-04: 原因文字列を切らない（120 字で切って原因が読めなかった）。呼び手は
       // `skipped` が error: で始まる chain を「失敗」と数えて ok:false にする。

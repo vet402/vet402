@@ -5,7 +5,8 @@ import { acquireLeaseFailClosed } from "@/lib/cron/lease-fail-closed";
 import { loadWashClassifier } from "@/lib/settlements/context";
 import { ingestL1 } from "@/lib/settlements/ingest-l1";
 import { ingestPayments } from "@/lib/settlements/ingest-payments";
-import { indexEvm } from "@/lib/settlements/index-evm";
+import { evmIndexFailures, indexEvm } from "@/lib/settlements/index-evm";
+import { BNB_CAIP2 } from "@/lib/chain/bnb";
 import { indexSolana } from "@/lib/settlements/index-solana";
 import { indexXrpl } from "@/lib/settlements/index-xrpl";
 import { makeChainTransferReader, recoverLateSettlements } from "@/lib/settlements/recover-late";
@@ -16,6 +17,12 @@ import { exportDisallowedMethodHandlers, headFromGet } from "@/lib/api/method-no
 // §7.2 決済索引（日次）。3 経路を順に流す。各段は締切と件数上限を持ち、
 // 未読は次回に持ち越す。lease で二重起動を防ぐ（l1-purchase と同じ設計）。
 export const maxDuration = 300;
+
+// 2026-12-22: この cron の EVM 索引から外すチェーン。BNB（eip155:56）は 12/22 13:00 UTC の回で、最初の区切りから
+// RPC に `-32602 Archive requests require a personal token.` で断られ、checkpoint が進まなかった。
+// BNB は管理リポの launchd（2 時間ごと・別の RPC・scripts/index-evm-chains.ts）が進める。
+// 外すのはこの道だけ。recover-late の BNB の直読み（lanes の "bnb"）と launchd の呼び出しは変えない。
+const CRON_EXCLUDED_EVM_CHAINS = [BNB_CAIP2];
 
 export async function GET(request: NextRequest) {
   if (!authorizeCron(request)) {
@@ -34,7 +41,7 @@ export async function GET(request: NextRequest) {
     const classifier = await loadWashClassifier();
     const l1 = await ingestL1();
     const payments = await ingestPayments({ classifier });
-    const evm = await indexEvm({ budgetMs: 120_000, classifier });
+    const evm = await indexEvm({ budgetMs: 120_000, classifier, excludeChains: CRON_EXCLUDED_EVM_CHAINS });
     const solana = await indexSolana({ budgetMs: 60_000, classifier });
     // XRPL（2026-09-17）: XRPL_RPC_URL が無ければ no-op（skipped）。受取先は 7 つなので短い予算で足りる。
     const xrpl = await indexXrpl({ budgetMs: 20_000, classifier });
@@ -61,7 +68,13 @@ export async function GET(request: NextRequest) {
       deadlineAt,
       lanes: ["base", "celo", "bnb", "arbitrum"],
     });
-    return NextResponse.json({ ok: true, testWallets: classifier.testWallets.size, l1, payments, evm, solana, xrpl, lateSettlements });
+    // 2026-12-22: チェーンの失敗（skipped が error: で始まる）を ok:true / 200 で返していた（BNB が断られても鳴らなかった）。
+    // index-evm.ts の注記どおり失敗と数え、ok:false / 500 にする（benchmark-scan と同じ形）。後ろの段は走らせ終えてから返す。
+    const failed = evmIndexFailures(evm);
+    return NextResponse.json(
+      { ok: failed.length === 0, failed, testWallets: classifier.testWallets.size, l1, payments, evm, solana, xrpl, lateSettlements },
+      { status: failed.length === 0 ? 200 : 500 },
+    );
   } catch (error) {
     logServerErrorSafe("cron.index-settlements", error);
     return NextResponse.json({ ok: false, error: "index_failed" }, { status: 500 });
