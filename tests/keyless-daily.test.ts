@@ -236,6 +236,7 @@ test("overage MPP: one signature in two requests is one ledger row, and both get
   assert.equal(unmatchedBody.charged, false);
   assert.equal(unmatchedBody.network_unmatched, true);
   assert.equal(used.size, 0, "a named network with no listing is not charged");
+  assert.equal(ledger.size, 0, "an answer that takes no payment writes no ledger row");
 
   const [a, b] = await Promise.all([
     handleKeylessDailyOveragePayment(req(), {}, "overage:decision", verdict, deps),
