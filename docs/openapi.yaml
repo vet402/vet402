@@ -9797,7 +9797,10 @@ paths:
         time settle at most one; the other is 409 `seller_plan_payment_open`.
         The 409 body has `retry_after_sec` and `retry_at` (also the
         `Retry-After` header): when an earlier payment that is not yours is
-        expected to close, so a new signature can be sent.
+        expected to close, so a new signature can be sent. When the earlier
+        payment is still being checked, the body also has `earlier_payment`
+        `checking` and `retry_at` is one minute away. vet402 reads that payment
+        again on the next request, and it may still be open then.
         When vet402 reads the earlier payment on chain as
         paid, the plan is applied from it and the new signature is not used.
         A cron reads unfinished payments on chain and applies the plan without

@@ -387,6 +387,8 @@ test("新3: the 409 says when to sign again, and an unread pending row is closed
   const body = await held.json();
   assert.equal(held.status, 409);
   assert.equal(body.retry_after_sec, validBefore + 60 - T0 / 1000);
+  assert.equal(body.earlier_payment, undefined);
+  assert.match(body.detail, /closed by then/);
   assert.equal(held.headers.get("Retry-After"), String(validBefore + 60 - T0 / 1000));
   assert.equal(body.retry_at, new Date((validBefore + 60) * 1000).toISOString());
   w.clock.ms = (validBefore + 61) * 1000;
@@ -406,6 +408,55 @@ test("新3: the 409 says when to sign again, and an unread pending row is closed
   const ok = await handleSellerPlan(payReq(HOST, { "PAYMENT-SIGNATURE": await sig(N2, SELLER_PLAN_TIER_29.amountAtomic, late) }), w.deps);
   assert.equal(ok.status, 200, JSON.stringify(await ok.clone().json()));
   assert.equal(w.store.ledger.length, 1);
+});
+
+// 2026-12-23: 確認中（settle をまだ送っていない）の行は、断られるとすぐ閉じる。約 16 分後ではなく 1 分後にもう一度見るよう言う。
+test("a payment still being checked asks for another look in a minute, and never says it is closed by then", async () => {
+  const w = world(["settled"], { resolver: true });
+  await prove(w.deps);
+  const signed = await sig(N1, SELLER_PLAN_TIER_29.amountAtomic);
+  const other = await sig(N2, SELLER_PLAN_TIER_29.amountAtomic);
+  const third = await sig(N3, SELLER_PLAN_TIER_29.amountAtomic);
+  let release!: (v: { isValid: false; invalidReason: string }) => void;
+  let entered!: () => void;
+  const inVerify = new Promise<void>((r) => (entered = r));
+  const checking: SellerPlanDeps = {
+    ...w.deps,
+    verifyPayment: (async () => {
+      entered();
+      return new Promise((r) => (release = r));
+    }) as unknown as SellerPlanDeps["verifyPayment"],
+  };
+  const first = handleSellerPlan(payReq(HOST, { "PAYMENT-SIGNATURE": signed }), checking);
+  await inVerify;
+  const key = { network: "eip155:8453", payer: payer.address.toLowerCase(), nonce: N1 };
+  assert.equal((await w.store.get(key))?.state, "verifying");
+  const look = async (header: string) => {
+    const res = await handleSellerPlan(payReq(HOST, { "PAYMENT-SIGNATURE": header }), w.deps);
+    return { status: res.status, retryAfter: res.headers.get("Retry-After"), body: (await res.json()) as Record<string, unknown> };
+  };
+  const held = await look(other);
+  assert.equal(held.status, 409);
+  assert.equal(held.body.error, "seller_plan_payment_open");
+  assert.equal(held.body.charged, false);
+  assert.equal(held.body.earlier_payment, "checking");
+  assert.equal(held.body.retry_after_sec, 60);
+  assert.equal(held.retryAfter, "60");
+  assert.equal(held.body.retry_at, new Date(T0 + 60_000).toISOString());
+  assert.match(String(held.body.detail), /may still be open at retry_at/);
+  assert.doesNotMatch(String(held.body.detail), /closed by then|sign again after/);
+  // 1 分後でもまだ確認中なら、また止める。支払いは送られない。
+  w.clock.ms = T0 + 61_000;
+  const again = await look(third);
+  assert.deepEqual([again.status, again.body.earlier_payment, again.body.retry_after_sec], [409, "checking", 60]);
+  assert.equal(w.settles.length, 0);
+  // 確認で断られると行は閉じ、次の署名が通る。引かれるのは 1 回。
+  release({ isValid: false, invalidReason: "insufficient_funds" });
+  assert.equal((await first).status, 402);
+  assert.equal((await w.store.get(key))?.state, "failed");
+  const paid = await look(other);
+  assert.equal(paid.status, 200, JSON.stringify(paid.body));
+  assert.equal(w.settles.length, 1);
 });
 
 test("新4: a released row still inside valid_before blocks new signatures, even two at the same time", async () => {
