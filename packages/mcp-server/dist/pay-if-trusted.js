@@ -88,7 +88,7 @@ import { answerKind, MAX_CONTENT_BYTES, moneySummary, READ_LIMIT_MS, readPaidCon
 import { applyEarlierPayment } from "./earlier-payment.js";
 import { JOURNAL_UNWRITABLE, paymentJournalNote } from "./payment-journal.js";
 import { watchSignatures } from "./signature-watch.js";
-import { SOLANA_LIVE_AUTH_SECONDS, clearLiveAuthorization, clearPendingAuthorization, hasLiveAuthorization, liveAuthorization, livePaymentForUrl, markPendingAuthorization, rememberLiveAuthorization, } from "./pending-payment.js";
+import { SOLANA_LIVE_AUTH_SECONDS, clearLiveAuthorization, clearPendingAuthorization, hasLiveAuthorization, liveAuthorization, markPendingAuthorization, rememberLiveAuthorization, } from "./pending-payment.js";
 import { createMcpBoundedFetch } from "./mcp-bounded-fetch.js";
 /** Solana の base58 アドレス。SDK の `payOrRefuse` がレールを決めるのと同じ形（0x でなければこれ）。 */
 export const SOLANA_PAYEE_RE = /^[1-9A-HJ-NP-Za-km-z]{32,44}$/;
@@ -121,15 +121,6 @@ function serverReasonCodes(words) {
     return words;
 }
 const RESOURCE_ID_RE = /^[0-9a-f]{64}$/;
-/** 同じ URL の、まだ決まっていない・答えの来ていない前の支払い。このプロセスが覚えている物だけ。 */
-export function priorPayment(resource) {
-    const url = normalizeResourceUrlForAuth(resource);
-    const prior = livePaymentForUrl((other) => normalizeResourceUrlForAuth(other) === url);
-    if (prior === null)
-        return null;
-    const state = prior.settled ? "paid" : "may_have_paid";
-    return { state, summary: `This call paid nothing. ${moneySummary({ state, answer: "none", url: resource, earlier: true, status: "refused" })}` };
-}
 /** 判定を引き、全部の関門を通ったときにだけ signer へ到達する。 */
 function earlierLookup(input) {
     if (typeof input.resource !== "string")

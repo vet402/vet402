@@ -33,7 +33,7 @@ async function requestKey(resource) {
   return paymentRequestKey({ network: "eip155:8453", payer: PAYER, resource, request: { method: "GET", headers: {}, body: null } });
 }
 
-test("alt seller: SIGKILL after alias journal A put leaves no B key and signs 0 in the child", async () => {
+test("alt seller: SIGKILL after alias journal A put leaves no B key, and a new process signs 0 for A", async () => {
   const journalDir = dir();
   const r = spawnSync(process.execPath, [CHILD], {
     env: {

@@ -6,7 +6,7 @@ import { z } from "zod";
 import { explainTrustScore } from "./explain.js";
 import { sanitizeToolError } from "./tool-errors.js";
 import { earlierPaymentState, paymentStateWhenNoEarlierLookup } from "./earlier-payment.js";
-import { assertMcpPayPolicy, payIfTrusted, priorPayment } from "./pay-if-trusted.js";
+import { assertMcpPayPolicy, payIfTrusted } from "./pay-if-trusted.js";
 import { payerConfiguredFor, resolveSvmPayer, SOLANA_INSTALL_HINT, UNCONFIGURED_SVM_SIGNER, VIEM_INSTALL_HINT } from "./payer.js";
 import { MAX_CONTENT_CHARS, PAID_CONTENT_DIR_ENV } from "./paid-content.js";
 import { paymentJournalFromEnv, PAYMENT_JOURNAL_ENV } from "./payment-journal.js";
@@ -515,20 +515,18 @@ async function main() {
             const reserved = typeof amountUsd !== "number" || tryReserveSessionSpend(amountUsd, cap);
             if (!reserved) {
                 const journal = paymentJournalFromEnv(process.env);
-                const live = typeof resource === "string" ? priorPayment(resource) : null;
-                const earlier = live !== null
-                    ? { payment_state: live.state, summary: live.summary }
-                    : typeof resource === "string"
-                        ? await earlierPaymentState({
-                            url: resource,
-                            method,
-                            body: body ?? null,
-                            payer: solanaPayee ? null : signer?.address ?? null,
-                            paymentJournal: journal,
-                            ...(process.env[PAYMENT_RPC_URL_ENV] ? { rpcUrl: process.env[PAYMENT_RPC_URL_ENV] } : {}),
-                            fetch,
-                        })
-                        : { payment_state: paymentStateWhenNoEarlierLookup(), summary: "" };
+                // Looked up by method, URL and body, so a payment for another body is not reported as this one.
+                const earlier = typeof resource === "string"
+                    ? await earlierPaymentState({
+                        url: resource,
+                        method,
+                        body: body ?? null,
+                        payer: solanaPayee ? null : signer?.address ?? null,
+                        paymentJournal: journal,
+                        ...(process.env[PAYMENT_RPC_URL_ENV] ? { rpcUrl: process.env[PAYMENT_RPC_URL_ENV] } : {}),
+                        fetch,
+                    })
+                    : { payment_state: paymentStateWhenNoEarlierLookup(), summary: "" };
                 return {
                     content: [
                         {

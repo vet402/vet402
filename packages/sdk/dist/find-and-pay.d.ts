@@ -48,7 +48,7 @@ export type FindAndPayOptions = {
 };
 /**
  * Why a remembered signature must not be signed again.
- * `paid` is the only outcome that lets a later call try a different row.
+ * `paid` is not kept in the store: the answer arrived in full, so the same job later is a new purchase.
  * `declined` is no longer written. An older record with that outcome holds the call, same as `unknown`.
  */
 export type FindAndPaySignatureOutcome = "declined" | "unknown" | "unexpected" | "paid";

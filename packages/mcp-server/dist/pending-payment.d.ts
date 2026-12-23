@@ -7,11 +7,6 @@ export declare function liveAuthorization(resource: string): {
     body: string;
     settled: boolean;
 } | null;
-/** An unresolved or unanswered payment for this URL, by the URL alone. For a call that is refused before the listing is known. */
-export declare function livePaymentForUrl(same: (url: string) => boolean): {
-    settled: boolean;
-    nonce: string;
-} | null;
 export declare function markPendingAuthorization(resource: string): void;
 export declare function clearPendingAuthorization(resource: string): void;
 export declare function rememberLiveAuthorization(resource: string, validBefore: number, nonce: string, url?: string, settled?: boolean, body?: string): void;

@@ -244,11 +244,6 @@ export type PayIfTrustedResult = {
     /** EIP-3009 validBefore (unix seconds) when FAILED with a live authorization. */
     validBefore?: string | null;
 };
-/** 同じ URL の、まだ決まっていない・答えの来ていない前の支払い。このプロセスが覚えている物だけ。 */
-export declare function priorPayment(resource: string): {
-    state: ToolPaymentState;
-    summary: string;
-} | null;
 export declare function payIfTrusted(input: PayIfTrustedInput): Promise<PayIfTrustedResult>;
 /**
  * 呼び出し側の誤りを、通信の前に落とす。**正典は SDK の `assertEvidencePolicy` /

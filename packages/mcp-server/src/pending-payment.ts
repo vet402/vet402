@@ -25,13 +25,6 @@ export function liveAuthorization(resource: string): { resource: string; body: s
   return pending.has(resource) ? null : live.get(resource) ?? null;
 }
 
-/** An unresolved or unanswered payment for this URL, by the URL alone. For a call that is refused before the listing is known. */
-export function livePaymentForUrl(same: (url: string) => boolean): { settled: boolean; nonce: string } | null {
-  const now = Math.floor(Date.now() / 1000);
-  for (const row of live.values()) if (row.resource !== "" && row.validBefore > now && same(row.resource)) return row;
-  return null;
-}
-
 export function markPendingAuthorization(resource: string): void {
   pending.add(resource);
 }

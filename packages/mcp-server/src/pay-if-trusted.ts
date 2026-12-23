@@ -94,7 +94,6 @@ import {
   clearPendingAuthorization,
   hasLiveAuthorization,
   liveAuthorization,
-  livePaymentForUrl,
   markPendingAuthorization,
   rememberLiveAuthorization,
 } from "./pending-payment.js";
@@ -300,15 +299,6 @@ export type PayIfTrustedResult = {
 };
 
 const RESOURCE_ID_RE = /^[0-9a-f]{64}$/;
-
-/** 同じ URL の、まだ決まっていない・答えの来ていない前の支払い。このプロセスが覚えている物だけ。 */
-export function priorPayment(resource: string): { state: ToolPaymentState; summary: string } | null {
-  const url = normalizeResourceUrlForAuth(resource);
-  const prior = livePaymentForUrl((other) => normalizeResourceUrlForAuth(other) === url);
-  if (prior === null) return null;
-  const state = prior.settled ? "paid" : "may_have_paid";
-  return { state, summary: `This call paid nothing. ${moneySummary({ state, answer: "none", url: resource, earlier: true, status: "refused" })}` };
-}
 
 /** 判定を引き、全部の関門を通ったときにだけ signer へ到達する。 */
 function earlierLookup(input: PayIfTrustedInput): Parameters<typeof applyEarlierPayment>[1] {
