@@ -1273,6 +1273,56 @@ export const SELLER_RETEST_REQUESTS: readonly SellerRetestRequest[] = [
     expiresOn: "2027-01-21",
     amountUnits: "10000",
   },
+  // 無料の測り直し（2026-12-24 売り手のメール・zaptoll.com）。財布ごとに3回の無料枠が残り1回。
+  // 1件目（crypto-quote-a）は無料枠、2件目（stock-quote）と3件目（crypto-quote-b・aと同じ URL）は決済される見込み。
+  // 402 は Base USDC exact 3000・payTo 0xC37944C2…・maxTimeoutSeconds 60。ZapToll の3件は最大 0.009 USDC（無料枠が効けば 0.006）、下の A-Identity 0.005 と合わせて4件で最大 0.014 USDC。
+  {
+    id: "zaptoll-2026-12-24-crypto-quote-a",
+    requestedOn: "2026-12-24",
+    sellerDomain: "zaptoll.com",
+    url: "https://zaptoll.com/x402/crypto-quote?symbols=BTC%2CETH%2CSOL",
+    method: "GET",
+    network: BASE_CAIP2,
+    payTo: "0xC37944C2d2328e7F3409b5feB9B21A2c762dC2dD",
+    expiresOn: "2027-01-24",
+    amountUnits: "3000",
+  },
+  {
+    id: "zaptoll-2026-12-24-stock-quote",
+    requestedOn: "2026-12-24",
+    sellerDomain: "zaptoll.com",
+    url: "https://zaptoll.com/x402/stock-quote?tickers=NVDA%2CAAPL",
+    method: "GET",
+    network: BASE_CAIP2,
+    payTo: "0xC37944C2d2328e7F3409b5feB9B21A2c762dC2dD",
+    expiresOn: "2027-01-24",
+    amountUnits: "3000",
+  },
+  {
+    id: "zaptoll-2026-12-24-crypto-quote-b",
+    requestedOn: "2026-12-24",
+    sellerDomain: "zaptoll.com",
+    url: "https://zaptoll.com/x402/crypto-quote?symbols=BTC%2CETH%2CSOL",
+    method: "GET",
+    network: BASE_CAIP2,
+    payTo: "0xC37944C2d2328e7F3409b5feB9B21A2c762dC2dD",
+    expiresOn: "2027-01-24",
+    amountUnits: "3000",
+  },
+  // vet402 が足した 1 回（2026-12-24）。A-Identity の POST risk_check だけが払える口（GET は 402 を返すが払った GET は受け付けない）。
+  {
+    id: "aidentity-2026-12-24-celo-risk-check",
+    requestedBy: "vet402",
+    requestedOn: "2026-12-24",
+    sellerDomain: "a-identity.xyz",
+    url: "https://a-identity.xyz/api/celo/tools/risk_check",
+    method: "POST",
+    body: '{"agentId":"#1"}',
+    network: CELO_CAIP2,
+    payTo: "0xCB8824ffAF30687E36374C08eC52298b62871bdf",
+    expiresOn: "2027-01-24",
+    amountUnits: "5000",
+  },
 ];
 
 /** テスト専用の短いリスト（本番依頼と同じ規則・模擬ホスト・9 件）。 */
