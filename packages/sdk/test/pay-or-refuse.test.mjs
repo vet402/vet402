@@ -18,6 +18,7 @@
 //   判定源は `/decision?role=payer`。旧 `/payees/{addr}/score` の signals は読まない。
 //   ALLOW は本番で実際に出る（既定 policy を通る endpoint は 373 件）。
 // ============================================================
+import "./_fresh-guard.mjs";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { mkdtempSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";

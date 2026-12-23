@@ -21,6 +21,7 @@
  */
 import type { ChainProfile } from "./chain-profile.js";
 import { type AuthCapturePaymentInfo, type AuthCaptureReceipt, type AuthCaptureStateReader } from "./auth-capture.js";
+import { type SellerRequestBody } from "./seller-request.js";
 import { type PayerAccount, type X402Accept, type X402Settlement } from "./x402-pay.js";
 export type AuthCaptureAuthorization = {
     from: string;
@@ -39,6 +40,8 @@ export type AuthCapturePayResult = {
     authorization: AuthCaptureAuthorization;
     settlement: X402Settlement | null;
     responseStatus: number | null;
+    /** 売り手の答え（読み終えた本文の写し）。答えが無い・時間切れなら null（0.13.0）。 */
+    response: Response | null;
     receipt: AuthCaptureReceipt;
 };
 /** `AuthCaptureEscrow.getHash` と同じ計算。`payer` を 0 にすると、署名の nonce（payer に依らない hash）になる。 */
@@ -53,7 +56,11 @@ export declare function executeAuthCapturePayment(args: {
     resource: string;
     method: string;
     profile: ChainProfile;
+    headers?: HeadersInit;
+    body?: SellerRequestBody | null;
+    rawAccept?: Record<string, unknown> | null;
     fetch: typeof fetch;
+    onSigning?: (authorization: AuthCaptureAuthorization) => Promise<void>;
     deliveryTimeoutMs?: number;
     stateReader?: AuthCaptureStateReader;
     onSigned?: (info: {

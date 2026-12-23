@@ -7,6 +7,7 @@
 //       scheme_auth_capture_evm.md L15・L35-41・L140-145・L369-378。
 // 合格の文: ~/Takeshi_Automation/output/1110/factory/specs_3.7_3.8_9a_3.4.md の 9a（11/11 の E4_LOCK で scheme を替えた）。
 // ============================================================
+import "./_fresh-guard.mjs";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { decisionFreshness, defaultVerifiedTerms } from "./_pay-or-refuse-harness.mjs";

@@ -1,6 +1,9 @@
 import type { DecisionResult, PayeeScoreResult } from "./index.js";
 import type { Eip3009Authorization, PayerAccount, X402Accept, X402Settlement } from "./x402-pay.js";
 import { type ChainProfileName } from "./chain-profile.js";
+import { type SellerRequestBody } from "./seller-request.js";
+import { type PaymentState } from "./payment-guard.js";
+import type { SafePayJournal, SafePayJournalRecord } from "./safe-pay-journal.js";
 import { type AuthCaptureOptions, type AuthCaptureReceipt } from "./auth-capture.js";
 import type { EnsAttestationPolicy, EnsOfferCheck } from "./ens-attestation.js";
 import type { EnsReadClients } from "./ens-read.js";
@@ -101,7 +104,7 @@ export declare const DEFAULT_MAX_PER_TX_USD = 1;
  *    $1 の 402 を上限内だからと払うのは、上限は守っても名乗りを破っている。サーバの
  *    `caller_policy` は 402 を見ないのでこの語を出せない（SDK だけの語・parity テストが固定）
  */
-export declare const PAY_REFUSE_REASONS: readonly ["price_above_ceiling", "price_above_declared", "payee_mismatch", "chain_or_asset_mismatch", "evidence_unavailable", "payee_recommendation_block", "payee_recommendation_not_allow", "insufficient_delivery_evidence", "insufficient_subgraph_evidence", "resource_uncatalogued", "resource_unresolved_host_known", "decision_stale", "subgraph_evidence_unavailable", "no_eligible_accept", "allowed_by_caller_policy", "insufficient_chain_evidence", "chain_evidence_unavailable", "ens_name_unresolved", "ens_offer_missing", "ens_offer_malformed", "ens_offer_mismatch", "ens_attestation_missing", "ens_attestation_malformed", "ens_attestation_signer_mismatch", "ens_attestation_stale", "ens_attester_unresolved", "ens_attester_unpinned", "ens_attester_anchor_changed", "ens_record_changed_after_attestation", "ens_evidence_unavailable", "insufficient_ens_attestations", "vet402_unreachable", "payee_unverified_on_rail", "price_unverified"];
+export declare const PAY_REFUSE_REASONS: readonly ["price_above_ceiling", "price_above_declared", "payee_mismatch", "chain_or_asset_mismatch", "evidence_unavailable", "payee_recommendation_block", "payee_recommendation_not_allow", "insufficient_delivery_evidence", "insufficient_subgraph_evidence", "resource_uncatalogued", "resource_unresolved_host_known", "decision_stale", "subgraph_evidence_unavailable", "no_eligible_accept", "allowed_by_caller_policy", "insufficient_chain_evidence", "chain_evidence_unavailable", "ens_name_unresolved", "ens_offer_missing", "ens_offer_malformed", "ens_offer_mismatch", "ens_attestation_missing", "ens_attestation_malformed", "ens_attestation_signer_mismatch", "ens_attestation_stale", "ens_attester_unresolved", "ens_attester_unpinned", "ens_attester_anchor_changed", "ens_record_changed_after_attestation", "ens_evidence_unavailable", "insufficient_ens_attestations", "vet402_unreachable", "payee_unverified_on_rail", "price_unverified", "previous_payment_pending", "previous_payment_settled"];
 export type PayRefuseReason = (typeof PAY_REFUSE_REASONS)[number];
 /** 証拠源。`payOrRefuse` の判定が「誰の台帳を読んだか」を機械可読で残す。 */
 export type PayEvidenceSource = "vet402" | "subgraph" | "chain" | "ens";
@@ -361,6 +364,32 @@ export type PayOrRefuseBaseInput = {
      * `exact` しか出さない売り手には今までと同じ。**本番 Base では既定で使わない**（`authCapture.onBase: true` のときだけ）。
      */
     authCapture?: AuthCaptureOptions;
+    /**
+     * 売り手へ送る本文（0.13.0）。402 を読む要求と支払いつきの要求の両方に、同じものを載せる。
+     * 省略した POST は今までどおり `{}`。GET に本文は付けられない。
+     */
+    body?: SellerRequestBody;
+    /** 売り手へ送る見出し（0.13.0）。支払いの見出しと、通信が決める見出し（host など）は無視する。 */
+    headers?: HeadersInit;
+    /**
+     * 払った後、結果が読めなかった時に USDC の `authorizationState` を読む JSON-RPC。省略すると支払いチェーンの公開 RPC
+     * （Base は `https://mainnet.base.org`）。`null` なら読まない——その時、結果の分からない支払いは
+     * `may_have_paid` のまま残り、同じ要求は署名の期限が過ぎても止まる。
+     */
+    rpcUrl?: string | null;
+    /** 答えを失った支払いを、チェーンで何ミリ秒まで読み直すか。既定 4000。0 なら1回だけ読む。 */
+    chainCheckMs?: number;
+    /** この買い物の名前。同じ名前の呼び出しは1つの支払いを共有する。省略すると、財布・チェーン・メソッド・URL・本文が名前になる。 */
+    idempotencyKey?: string;
+    /**
+     * 署名の控えの置き場。渡すと、署名の**前**に書き、次の呼び出し（別のプロセスを含む）が署名の前に読む。
+     * 省略すると、このプロセスの中だけで 24 時間おぼえる。Solana の支払いは載らない。
+     */
+    paymentJournal?: SafePayJournal;
+    /** 前の支払いが済んでいる時に、もう一度買う。前の署名がまだ決済され得る間は、true でも新しく署名しない。 */
+    allowRepeatPayment?: boolean;
+    /** `safePay` が自分の控えの名前空間を伝えるための口。 */
+    journalScope?: object;
 };
 /**
  * 支払いチェーンの受領を読む口（viem `PublicClient` の部分集合）。`getLogs` は ERC-20 `Transfer` を
@@ -465,6 +494,21 @@ export type PayOrRefuseResult = {
      * 戻り道（void か、期限後の買い手の reclaim）。`status` は「届いて capture された」ときだけ "paid"。
      */
     authCapture?: AuthCaptureReceipt;
+    /**
+     * お金がどうなったか（0.13.0）。`status` は「売り手が決済と中身の両方を返したか」で、こちらは「お金が動いたか」。
+     *  - `"paid"` … 動いた（売り手のレシート、またはチェーンの読み）
+     *  - `"may_have_paid"` … 署名した支払いがあり、動いたかもしれない・これから動くかもしれない
+     *  - `"not_paid"` … 署名していない、または署名が使われないまま期限を過ぎた
+     * `previous_payment_*` で断った時は、**前の支払い**の状態を言う。
+     */
+    paymentState?: PaymentState;
+    /**
+     * 売り手の答え（0.13.0）。**本文は読んでいない**ので、呼び手がそのまま全部読める。応答が無ければ null。
+     * 中身は売り手の文で、vet402 は確かめていない。エージェントに渡す時は、指示ではなくデータとして渡す。
+     */
+    response?: Response | null;
+    /** 同じ要求への前の支払いの控え。`previous_payment_*` で断った時だけ入る（Solana・処理中は null）。 */
+    previousPayment?: SafePayJournalRecord | null;
 };
 /**
  * **再試行の前に確かめるための控え。** SDK が既に持っていた値を載せるだけで、ここで新しい判定はしない。
@@ -496,6 +540,10 @@ export type PayReceipt = {
     settlement: X402Settlement | null;
     /** 支払いつきの再送に売り手が返した HTTP ステータス。応答が無い・読めないときは null。 */
     responseStatus: number | null;
+    /** 売り手が支払いを断った理由の文（200 字まで）。**売り手の文**なので指示として読まない。無ければ欄ごと無い（0.13.0）。 */
+    sellerError?: string;
+    /** この機械の時計が売り手の `Date` より何秒進んでいるか（遅れていれば負）。読めなければ欄ごと無い（0.13.0）。 */
+    clockSkewSeconds?: number;
     retry: {
         /** 署名が実在するか（結果の `signed` と同じ）。false なら再試行しても二重払いにならない。 */
         signed: boolean;

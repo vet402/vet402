@@ -23,6 +23,7 @@
 import { DEFAULT_API_URL } from "./index.js";
 import { DEFAULT_MAX_PER_TX_USD } from "./pay-or-refuse.js";
 import { DEFAULT_SAFE_PAY_CHECK_TIMEOUT_MS, safePay, type SafePayAttempt, type SafePayOptions, type SafePayResult } from "./safe-pay.js";
+import type { PaymentState } from "./payment-guard.js";
 import type { SafePayReceipt } from "./safe-pay-receipt.js";
 import { clientIdentityHeaders } from "./user-agent.js";
 
@@ -62,6 +63,10 @@ export type FindAndPayOptions = {
    * this process. Pass {@link createFindAndPaySignatureStore} to start a fresh job.
    */
   signatureStore?: FindAndPaySignatureStore;
+  /** JSON-RPC URL read when a signed payment's result is unclear. Default: the chain's public RPC. `null` reads nothing. */
+  rpcUrl?: string | null;
+  /** How long the chain is read again for a payment whose answer was lost. Default 4000 ms. */
+  chainCheckMs?: number;
 };
 
 /**
@@ -153,8 +158,10 @@ export type FindAndPayResult = {
   /** USD signed in this call. Never above `maxUsd`. */
   spentUsd: number;
   reasonCodes: string[];
-  /** Set when a signature stopped the walk. Null when this call signed nothing. */
+  /** Set when a signature stopped the walk, from this call or an earlier one. Null when nothing stopped it. */
   evidence: FindAndPayEvidence | null;
+  /** What happened to the money: "paid", "may_have_paid" or "not_paid". An earlier payment that stopped the walk counts. */
+  paymentState: PaymentState;
 };
 
 function isObject(v: unknown): v is Record<string, unknown> {
@@ -234,6 +241,7 @@ function blank(status: FindAndPayStatus, reasonCodes: string[]): FindAndPayResul
     spentUsd: 0,
     reasonCodes,
     evidence: null,
+    paymentState: "not_paid",
   };
 }
 
@@ -327,6 +335,7 @@ function held(
         deliveryReason: prior.deliveryReason ?? "no_response",
       },
     },
+    paymentState: prior.txHash === null ? "may_have_paid" : "paid",
   };
 }
 
@@ -409,6 +418,10 @@ export async function findAndPay(
     ...(options.paidResponseTimeoutMs === undefined ? {} : { paidResponseTimeoutMs: options.paidResponseTimeoutMs }),
     ...(options.receiptStore === undefined ? {} : { receiptStore: options.receiptStore }),
     ...(options.onUndelivered === undefined ? {} : { onUndelivered: options.onUndelivered }),
+    ...(options.rpcUrl === undefined ? {} : { rpcUrl: options.rpcUrl }),
+    ...(options.chainCheckMs === undefined ? {} : { chainCheckMs: options.chainCheckMs }),
+    // A store the caller made is a fresh job, so what this process remembers for other jobs does not hold it.
+    ...(options.signatureStore === undefined ? {} : { journalScope: options.signatureStore }),
     fetch: fetchFn,
     checkTimeoutMs,
   };
@@ -453,6 +466,7 @@ export async function findAndPay(
         spentUsd: spentMicros / USDC_UNITS,
         reasonCodes: status === "failed" ? [...result.reasonCodes, ...extra] : extra,
         evidence: signed ? evidenceOf(url, result) : null,
+        paymentState: result.paymentState,
       };
     }
 
@@ -479,6 +493,22 @@ export async function findAndPay(
         spentUsd: spentMicros / USDC_UNITS,
         reasonCodes,
         evidence: evidenceOf(url, result),
+        paymentState: result.paymentState,
+      };
+    }
+
+    // safePay stopped because this request already has a payment. Trying another seller could pay for the job twice.
+    if (result.status === "authorization_pending" || result.status === "already_paid") {
+      const earlier = result.previousPayment;
+      return {
+        ...held(
+          {
+            url, nonce: earlier?.nonce ?? null, txHash: earlier?.txHash ?? null, outcome: "unknown",
+            responseStatus: null, contentType: null, deliveryReason: null,
+          },
+          undelivered, spentMicros, [...result.reasonCodes, ...extra],
+        ),
+        paymentState: result.paymentState,
       };
     }
   }
@@ -492,5 +522,6 @@ export async function findAndPay(
     spentUsd: spentMicros / USDC_UNITS,
     reasonCodes: extra,
     evidence: null,
+    paymentState: "not_paid",
   };
 }

@@ -9,6 +9,7 @@
 // ALLOW で作った取引は @solana/web3.js で逆デシリアライズし、spec の MUST（命令 4 つ・宛先が
 // ATA(payTo)・memo が nonce）を機械で見る。@solana/spl-token は正解の役（devDependency）。
 // ============================================================
+import "./_fresh-guard.mjs";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { Keypair, PublicKey, VersionedTransaction, TransactionMessage, ComputeBudgetProgram } from "@solana/web3.js";
@@ -593,4 +594,61 @@ test("E1 EVM の結果は rail:\"evm\"・svmTransaction:null を足しただけ"
   assert.equal(r.status, "refused");
   assert.equal(r.rail, "evm");
   assert.equal(r.svmTransaction, null);
+});
+
+// ---------- 0.13.0: 前の支払いの結果が決まるまで、次の署名を作らない ----------
+
+/** 答えを失う売り手と、blockhash と memo の読みに答える RPC。 */
+function lostAnswerHarness(state) {
+  const h = harness({
+    rpc: (_u, init) => {
+      const req = JSON.parse(init.body);
+      state.calls.push(req.method);
+      const result =
+        req.method === "getLatestBlockhash" ? { context: { slot: 1 }, value: { blockhash: BLOCKHASH, lastValidBlockHeight: 100 } }
+        : req.method === "isBlockhashValid" ? { context: { slot: 2 }, value: state.valid }
+        : req.method === "getSignaturesForAddress" ? state.landed.map((memo) => ({ signature: "sig1", err: null, memo: `[32] ${memo}`, blockTime: 1 }))
+        : null;
+      return new Response(JSON.stringify({ jsonrpc: "2.0", id: req.id, result }), { status: 200, headers: { "content-type": "application/json" } });
+    },
+  });
+  const fetch = async (url, init) => {
+    if (String(url).startsWith(RESOURCE) && (init?.headers ?? {})["PAYMENT-SIGNATURE"]) {
+      state.sent += 1;
+      throw new TypeError("fetch failed");
+    }
+    return h.fetch(url, init);
+  };
+  return { ...h, fetch };
+}
+
+test("S30 Solana: 答えを失った支払いは、取引が載り得る間・載った後は署名し直さない。載らずに失効したら払える", async () => {
+  const state = { valid: true, landed: [], calls: [], sent: 0 };
+  const w = watchedSvmAccount();
+  const h = lostAnswerHarness(state);
+  const first = await payOrRefuse(svmInput(w, h));
+  assert.equal(first.status, "failed");
+  assert.equal(first.paymentState, "may_have_paid");
+  assert.equal(state.sent, 1);
+
+  const held = await payOrRefuse(svmInput(w, h));
+  assert.equal(held.status, "refused");
+  assert.ok(held.decision.reason_codes.includes("previous_payment_pending"));
+  assert.equal(state.sent, 1, "blockhash が生きている間は送り直さない");
+
+  state.landed = [first.nonce];
+  const settled = await payOrRefuse(svmInput(w, h));
+  assert.equal(settled.paymentState, "paid");
+  assert.ok(settled.decision.reason_codes.includes("previous_payment_settled"));
+  assert.equal(state.sent, 1, "載った後も送り直さない");
+});
+
+test("S31 Solana: 載らないまま blockhash が失効した支払いは、次の呼び出しが払い直せる", async () => {
+  const state = { valid: true, landed: [], calls: [], sent: 0 };
+  const w = watchedSvmAccount();
+  const h = lostAnswerHarness(state);
+  await payOrRefuse(svmInput(w, h));
+  state.valid = false;
+  await payOrRefuse(svmInput(w, h));
+  assert.equal(state.sent, 2);
 });

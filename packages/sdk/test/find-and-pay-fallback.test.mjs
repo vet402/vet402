@@ -1,5 +1,6 @@
 // Audit scenarios for findAndPay. No network, no chain, no real payment.
 // Once a candidate is signed, this call does not sign the next one.
+import "./_fresh-guard.mjs";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";

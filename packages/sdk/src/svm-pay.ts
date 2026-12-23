@@ -42,7 +42,9 @@ import type * as Web3 from "@solana/web3.js";
 import type { PayRefuseReason, SvmPayerAccount, SvmTransactionLike } from "./pay-or-refuse.js";
 import { createSplTokenLite, type SolanaWeb3 } from "./spl-token-lite.js";
 import { asRecentBlockhash } from "./solana-pda.js";
+import { readSellerError, sellerRequestInit, type SellerRequestBody } from "./seller-request.js";
 import {
+  acceptedEcho,
   assertHttpsSellerResource,
   parseSettlementResponse,
   settlementConfirmed,
@@ -62,13 +64,13 @@ const BASE58_RE = /^[1-9A-HJ-NP-Za-km-z]{32,44}$/;
 /** Solana recent blockhash validity (ms) — paid seller retry must not hang past this. */
 export const SVM_BLOCKHASH_LIFETIME_MS = 90_000;
 
-function signalUntilDeadline(caller: AbortSignal | undefined, waitMs: number): AbortSignal {
+/** 応答の**見出し**を待つ期限。見出しが来たら `headersArrived()` で時計を止める——払った後の本文を途中で切らない（0.13.0）。 */
+function headerDeadline(waitMs: number): { signal: AbortSignal; headersArrived: () => void } {
   // setTimeout（AbortSignal.timeout ではなく）にして、試験で時計を進められるようにする。
   const ctrl = new AbortController();
   const timer = setTimeout(() => ctrl.abort(new DOMException("seller wait deadline", "TimeoutError")), waitMs);
   (timer as { unref?: () => void }).unref?.();
-  if (caller === undefined) return ctrl.signal;
-  return (AbortSignal as { any: (signals: AbortSignal[]) => AbortSignal }).any([caller, ctrl.signal]);
+  return { signal: ctrl.signal, headersArrived: () => clearTimeout(timer) };
 }
 
 /**
@@ -186,20 +188,13 @@ export function encodeSvmPaymentHeader(input: {
   accept: X402Accept;
   transactionB64: string;
   resourceUrl: string;
+  rawAccept?: Record<string, unknown> | null;
 }): { headerName: string; headerValue: string } {
   const { accept, transactionB64, resourceUrl } = input;
   const body = {
     x402Version: 2,
     resource: { url: resourceUrl },
-    accepted: {
-      scheme: accept.scheme,
-      network: accept.network,
-      amount: accept.amount,
-      asset: accept.asset,
-      payTo: accept.payTo,
-      ...(accept.maxTimeoutSeconds !== undefined ? { maxTimeoutSeconds: accept.maxTimeoutSeconds } : {}),
-      ...(accept.extra !== undefined ? { extra: accept.extra } : {}),
-    },
+    accepted: acceptedEcho(accept, input.rawAccept),
     payload: { transaction: transactionB64 },
   };
   return { headerName: "PAYMENT-SIGNATURE", headerValue: toBase64(new TextEncoder().encode(JSON.stringify(body))) };
@@ -237,6 +232,9 @@ export type SvmPayResult =
       transactionB64: string | null;
       settlement: X402Settlement | null;
       responseStatus: number | null;
+      /** 売り手の答え（本文は読んでいない）。無ければ null（0.13.0）。 */
+      response: Response | null;
+      sellerError: string | null;
     };
 
 /**
@@ -274,6 +272,9 @@ export async function executeSvmPayment(args: {
   accept: X402Accept;
   resource: string;
   method: string;
+  headers?: HeadersInit;
+  body?: SellerRequestBody | null;
+  rawAccept?: Record<string, unknown> | null;
   fetch: typeof fetch;
   onSigned?: (info: { memo: string; recentBlockhash: string; payer: string }) => void;
   onSending?: (info: { transactionB64: string }) => void;
@@ -303,6 +304,8 @@ export async function executeSvmPayment(args: {
     transactionB64: null,
     settlement: null,
     responseStatus: null,
+    response: null,
+    sellerError: null,
   };
 
   // 送るのは `returned.serialize()` のバイト列。**そのバイト列を読み直して** message を比べる——
@@ -317,36 +320,35 @@ export async function executeSvmPayment(args: {
   }
 
   const transactionB64 = toBase64(wire);
-  const header = encodeSvmPaymentHeader({ accept, transactionB64, resourceUrl: args.resource });
+  const header = encodeSvmPaymentHeader({ accept, transactionB64, resourceUrl: args.resource, rawAccept: args.rawAccept ?? null });
   // ここから先は取引が売り手の手に渡る。送る取引を先に外へ出す。
   args.onSending?.({ transactionB64 });
   let response: Awaited<ReturnType<typeof fetch>>;
+  const deadline = headerDeadline(SVM_BLOCKHASH_LIFETIME_MS);
   try {
-    const sellerSignal = signalUntilDeadline(undefined, SVM_BLOCKHASH_LIFETIME_MS);
     response = await raceAbort(args.fetch(args.resource, {
-      method: args.method,
+      ...(sellerRequestInit({ method: args.method, headers: args.headers, body: args.body }, header) as RequestInit),
       redirect: "error",
-      signal: sellerSignal,
-      headers: {
-        accept: "application/json",
-        [header.headerName]: header.headerValue,
-        ...(args.method === "POST" ? { "content-type": "application/json" } : {}),
-      },
-      ...(args.method === "POST" ? { body: "{}" } : {}),
-    }), sellerSignal);
+      signal: deadline.signal,
+    }), deadline.signal);
   } catch {
     return { ...notSent, sent: true, transactionB64 };
+  } finally {
+    deadline.headersArrived();
   }
   const settlement = parseSettlementResponse(response.headers);
+  const settled = settlementConfirmed(settlement, typeof response.status === "number" ? response.status : null);
   return {
     refused: null,
     signed: true,
     sent: true,
-    settled: settlementConfirmed(settlement, typeof response.status === "number" ? response.status : null),
+    settled,
     txHash: settlement?.transaction ?? null,
     memo,
     transactionB64,
     settlement,
     responseStatus: typeof response.status === "number" ? response.status : null,
+    response,
+    sellerError: settled ? null : await readSellerError(response, settlement?.errorReason ?? null),
   };
 }

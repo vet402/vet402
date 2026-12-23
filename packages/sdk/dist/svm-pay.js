@@ -1,6 +1,7 @@
 import { createSplTokenLite } from "./spl-token-lite.js";
 import { asRecentBlockhash } from "./solana-pda.js";
-import { assertHttpsSellerResource, parseSettlementResponse, settlementConfirmed, } from "./x402-pay.js";
+import { readSellerError, sellerRequestInit } from "./seller-request.js";
+import { acceptedEcho, assertHttpsSellerResource, parseSettlementResponse, settlementConfirmed, } from "./x402-pay.js";
 /** USDC on Solana has 6 decimals — the same base units as Base USDC. */
 const USDC_DECIMALS = 6;
 export const MEMO_PROGRAM_ADDRESS = "MemoSq4gqABAXKb96qnH8TysNcWxMyWCqXgDLGmfcHr";
@@ -10,14 +11,13 @@ export const SVM_COMPUTE_UNIT_PRICE_MICROLAMPORTS = 1;
 const BASE58_RE = /^[1-9A-HJ-NP-Za-km-z]{32,44}$/;
 /** Solana recent blockhash validity (ms) — paid seller retry must not hang past this. */
 export const SVM_BLOCKHASH_LIFETIME_MS = 90_000;
-function signalUntilDeadline(caller, waitMs) {
+/** 応答の**見出し**を待つ期限。見出しが来たら `headersArrived()` で時計を止める——払った後の本文を途中で切らない（0.13.0）。 */
+function headerDeadline(waitMs) {
     // setTimeout（AbortSignal.timeout ではなく）にして、試験で時計を進められるようにする。
     const ctrl = new AbortController();
     const timer = setTimeout(() => ctrl.abort(new DOMException("seller wait deadline", "TimeoutError")), waitMs);
     timer.unref?.();
-    if (caller === undefined)
-        return ctrl.signal;
-    return AbortSignal.any([caller, ctrl.signal]);
+    return { signal: ctrl.signal, headersArrived: () => clearTimeout(timer) };
 }
 /**
  * web3.js を読む。**変数指定子**にしてあるのは、tsc / バンドラが静的依存として辿らないため
@@ -126,15 +126,7 @@ export function encodeSvmPaymentHeader(input) {
     const body = {
         x402Version: 2,
         resource: { url: resourceUrl },
-        accepted: {
-            scheme: accept.scheme,
-            network: accept.network,
-            amount: accept.amount,
-            asset: accept.asset,
-            payTo: accept.payTo,
-            ...(accept.maxTimeoutSeconds !== undefined ? { maxTimeoutSeconds: accept.maxTimeoutSeconds } : {}),
-            ...(accept.extra !== undefined ? { extra: accept.extra } : {}),
-        },
+        accepted: acceptedEcho(accept, input.rawAccept),
         payload: { transaction: transactionB64 },
     };
     return { headerName: "PAYMENT-SIGNATURE", headerValue: toBase64(new TextEncoder().encode(JSON.stringify(body))) };
@@ -204,6 +196,8 @@ export async function executeSvmPayment(args) {
         transactionB64: null,
         settlement: null,
         responseStatus: null,
+        response: null,
+        sellerError: null,
     };
     // 送るのは `returned.serialize()` のバイト列。**そのバイト列を読み直して** message を比べる——
     // `returned.message` だけを見ると、message は元のまま serialize だけ別物を返す値を通してしまう。
@@ -218,37 +212,37 @@ export async function executeSvmPayment(args) {
         return notSent;
     }
     const transactionB64 = toBase64(wire);
-    const header = encodeSvmPaymentHeader({ accept, transactionB64, resourceUrl: args.resource });
+    const header = encodeSvmPaymentHeader({ accept, transactionB64, resourceUrl: args.resource, rawAccept: args.rawAccept ?? null });
     // ここから先は取引が売り手の手に渡る。送る取引を先に外へ出す。
     args.onSending?.({ transactionB64 });
     let response;
+    const deadline = headerDeadline(SVM_BLOCKHASH_LIFETIME_MS);
     try {
-        const sellerSignal = signalUntilDeadline(undefined, SVM_BLOCKHASH_LIFETIME_MS);
         response = await raceAbort(args.fetch(args.resource, {
-            method: args.method,
+            ...sellerRequestInit({ method: args.method, headers: args.headers, body: args.body }, header),
             redirect: "error",
-            signal: sellerSignal,
-            headers: {
-                accept: "application/json",
-                [header.headerName]: header.headerValue,
-                ...(args.method === "POST" ? { "content-type": "application/json" } : {}),
-            },
-            ...(args.method === "POST" ? { body: "{}" } : {}),
-        }), sellerSignal);
+            signal: deadline.signal,
+        }), deadline.signal);
     }
     catch {
         return { ...notSent, sent: true, transactionB64 };
     }
+    finally {
+        deadline.headersArrived();
+    }
     const settlement = parseSettlementResponse(response.headers);
+    const settled = settlementConfirmed(settlement, typeof response.status === "number" ? response.status : null);
     return {
         refused: null,
         signed: true,
         sent: true,
-        settled: settlementConfirmed(settlement, typeof response.status === "number" ? response.status : null),
+        settled,
         txHash: settlement?.transaction ?? null,
         memo,
         transactionB64,
         settlement,
         responseStatus: typeof response.status === "number" ? response.status : null,
+        response,
+        sellerError: settled ? null : await readSellerError(response, settlement?.errorReason ?? null),
     };
 }

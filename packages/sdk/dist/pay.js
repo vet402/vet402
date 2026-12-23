@@ -17,6 +17,7 @@
 import { CHAIN_PROFILES } from "./chain-profile.js";
 import { DEFAULT_API_URL, DEFAULT_REQUEST_TIMEOUT_MS } from "./index.js";
 import { DEFAULT_MAX_PER_TX_USD, payOrRefuse, } from "./pay-or-refuse.js";
+import { assertSellerRequest, readChallengeHeader } from "./seller-request.js";
 const USDC_UNITS = 1_000_000;
 const WALLET_RE = /^0x[a-fA-F0-9]{40}$/;
 const AMOUNT_RE = /^[1-9][0-9]*$/;
@@ -57,7 +58,7 @@ function raceAbort(promise, signal) {
     });
 }
 function refused(reason, recommendation = null) {
-    return { status: "refused", response: null, recommendation, reasonCodes: [reason], signed: false, txHash: null, receipt: null };
+    return { status: "refused", response: null, recommendation, reasonCodes: [reason], signed: false, txHash: null, receipt: null, paymentState: "not_paid", previousPayment: null };
 }
 function assertReplayableBody(body) {
     const ok = body === undefined ||
@@ -70,8 +71,7 @@ function assertReplayableBody(body) {
         throw new Error("invalid_body: pass a string, URLSearchParams or bytes, because the request is sent more than once");
 }
 /** The first payable USDC offer on this chain, in the seller's order. Null when none can be read. */
-function readOffer(response, network) {
-    const raw = response.headers.get("payment-required");
+function readOffer(raw, network) {
     if (!raw)
         return null;
     const profile = CHAIN_PROFILES[network];
@@ -124,9 +124,9 @@ export async function pay(url, init, options) {
         throw new Error("invalid_network");
     assertReplayableBody(init?.body);
     const method = (init?.method ?? "GET").toUpperCase();
+    assertSellerRequest({ method, headers: init?.headers, body: init?.body });
     const baseFetch = options.fetch ?? globalThis.fetch;
     const apiBase = (options.apiUrl ?? DEFAULT_API_URL).replace(/\/$/, "");
-    let sellerAnswer = null;
     // Every request to the seller carries the caller's method, headers and body. A URL with no record
     // can only pass through the payee score, so that read is closed unless the caller allowed it.
     const timeoutSignal = (ms = requestTimeoutMs) => {
@@ -278,7 +278,6 @@ export async function pay(url, init, options) {
             try {
                 const answer = await raceAbort(paidFlight, paidWaitSignal);
                 paidWaitSignal?.removeEventListener("abort", cutPaidRequest);
-                sellerAnswer = answer.clone();
                 return answer;
             }
             catch (err) {
@@ -303,10 +302,14 @@ export async function pay(url, init, options) {
             const answer = await raceAbort(baseFetch(resource, unpaidFetchInit), gate.waitSignal);
             gate.onHeaders();
             if (answer.status === 402) {
-                // Only the payment-required header of a 402 is read. Drop its body so a seller that never ends it
-                // cannot hold the connection open.
+                // x402 v2 puts the terms in a header. v1 puts them in the body, which is read with a size and time limit.
+                // Either way the body is dropped here, so a seller that never ends it cannot hold the connection open.
+                const terms = await readChallengeHeader(answer, requestTimeoutMs);
                 await answer.body?.cancel().catch(() => undefined);
-                return new Response(null, { status: 402, statusText: answer.statusText, headers: answer.headers });
+                const termHeaders = new Headers(answer.headers);
+                if (terms !== null)
+                    termHeaders.set("payment-required", terms);
+                return new Response(null, { status: 402, statusText: answer.statusText, headers: termHeaders });
             }
             return answer;
         }
@@ -324,11 +327,11 @@ export async function pay(url, init, options) {
     }
     if (first.status !== 402) {
         if (first.ok) {
-            return { status: "no_payment_required", response: first, recommendation: null, reasonCodes: [], signed: false, txHash: null, receipt: null };
+            return { status: "no_payment_required", response: first, recommendation: null, reasonCodes: [], signed: false, txHash: null, receipt: null, paymentState: "not_paid", previousPayment: null };
         }
         return refused("no_payment_request");
     }
-    const offer = readOffer(first, network);
+    const offer = readOffer(first.headers.get("payment-required"), network);
     if (offer === null)
         return refused("no_eligible_accept");
     if (offer.amountUsd > maxUsd)
@@ -346,17 +349,27 @@ export async function pay(url, init, options) {
         account: options.account,
         policy,
         source: "sdk-pay",
+        ...(init?.headers == null ? {} : { headers: init.headers }),
+        ...(init?.body == null ? {} : { body: init.body }),
+        ...(options.rpcUrl === undefined ? {} : { rpcUrl: options.rpcUrl }),
+        ...(options.chainCheckMs === undefined ? {} : { chainCheckMs: options.chainCheckMs }),
+        ...(options.idempotencyKey === undefined ? {} : { idempotencyKey: options.idempotencyKey }),
+        ...(options.paymentJournal === undefined ? {} : { paymentJournal: options.paymentJournal }),
+        ...(options.allowRepeatPayment === undefined ? {} : { allowRepeatPayment: options.allowRepeatPayment }),
+        ...(options.journalScope === undefined ? {} : { journalScope: options.journalScope }),
         ...(options.apiKey === undefined ? {} : { apiKey: options.apiKey }),
         ...(options.apiUrl === undefined ? {} : { apiUrl: options.apiUrl }),
         ...(options.decisionStore === undefined ? {} : { decisionStore: options.decisionStore }),
     });
     return {
         status: result.status,
-        response: result.status === "refused" ? null : sellerAnswer,
+        response: result.response ?? null,
         recommendation: typeof result.decision.decision?.recommendation === "string" ? result.decision.decision.recommendation : null,
         reasonCodes: result.decision.reason_codes,
         signed: result.signed,
         txHash: result.txHash,
         receipt: result.receipt ?? null,
+        paymentState: result.paymentState ?? "not_paid",
+        previousPayment: result.previousPayment ?? null,
     };
 }

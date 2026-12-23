@@ -3,6 +3,8 @@
 //
 // Property (seeded PRNG, SAFE_PAY_JOURNAL_RUNS, default 300): for any sequence of calls with one key, seller
 // answers, chain time steps and late settlements, at most one authorization is ever used on chain.
+import "./_fresh-guard.mjs";
+import { resetPaymentGuardForTests } from "../dist/payment-guard.js";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
@@ -186,7 +188,7 @@ test("J5 unused and past validBefore: the retry may pay again, once", async () =
 test("J6 a record without rpcUrl, or with an unreadable RPC, pays nothing", async () => {
   const w = chainWorld({ [A]: allow(0, { paid: "fail500" }) });
   await safePay(A, undefined, opts(w));
-  const noRpc = await safePay(A, undefined, opts(w, { rpcUrl: undefined }));
+  const noRpc = await safePay(A, undefined, opts(w, { rpcUrl: null }));
   assert.equal(noRpc.status, "authorization_pending");
   assert.deepEqual(noRpc.reasonCodes, ["journal_no_rpc"]);
   w.chain.broken = true;
@@ -232,13 +234,24 @@ test("J9 a different idempotencyKey is a different job", async () => {
 
 test("J10 option checks", async () => {
   const w = chainWorld({ [A]: allow(0) });
-  await assert.rejects(safePay(A, undefined, { account: w.signer, fetch: w.fetchImpl, paymentJournal: w.journal }), /invalid_idempotency_key/);
   await assert.rejects(safePay(A, undefined, { account: w.signer, fetch: w.fetchImpl, confirmations: 1 }), /needs rpcUrl/);
   await assert.rejects(safePay(A, undefined, opts(w, { confirmations: 1.5 })), /invalid_confirmations/);
   await assert.rejects(safePay(A, undefined, opts(w, { rpcUrl: "ftp://x" })), /invalid_rpc_url/);
   await assert.rejects(safePay(A, undefined, opts(w, { idempotencyKey: "" })), /invalid_idempotency_key/);
   await assert.rejects(safePay(A, undefined, opts(w, { paymentJournal: { get() {} } })), /invalid_payment_journal/);
   assert.equal(w.seen.eip3009.length, 0);
+});
+
+test("J11 a journal without idempotencyKey keeps the record under the request itself (0.13.0)", async () => {
+  const w = chainWorld({ [A]: allow(0, { paid: "fail500" }) });
+  const call = { account: w.signer, fetch: w.fetchImpl, paymentJournal: w.journal, rpcUrl: RPC, chainCheckMs: 0 };
+  assert.equal((await safePay(A, undefined, call)).paymentState, "may_have_paid");
+  assert.match(w.puts[0].idempotencyKey, /^vet402:request:[0-9a-f]{64}$/);
+  assert.equal(w.puts[0].signaturesBefore, 0, "record must exist before the EIP-3009 signature");
+  resetPaymentGuardForTests(); // another process: only the journal is left
+  const again = await safePay(A, undefined, call);
+  assert.equal(again.status, "authorization_pending");
+  assert.equal(w.seen.eip3009.length, 1);
 });
 
 test("C0 confirmations 0 (default) reads nothing from the chain even with rpcUrl", async () => {
@@ -332,7 +345,7 @@ test(`P-J at most one authorization is used on chain across retries with one key
             return w.journal.put(k, r);
           },
         };
-        await safePay(A, undefined, { account: wi.signer, fetch: fetchImpl, paymentJournal: journalSpy, idempotencyKey: "job", ...(withRpc ? { rpcUrl: RPC } : {}) });
+        await safePay(A, undefined, { account: wi.signer, fetch: fetchImpl, paymentJournal: journalSpy, idempotencyKey: "job", chainCheckMs: 0, ...(withRpc ? { rpcUrl: RPC } : {}) });
       } else if (action < 0.8) {
         w.chain.time += Math.floor(rnd() * 200);
       } else {

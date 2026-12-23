@@ -1,5 +1,20 @@
 # @vet402/sdk
 
+## 0.13.0
+
+- `payOrRefuse` returns the seller's answer in `response`, unread. It takes `method`, `headers` and `body`, and sends the same request for the 402 and for the payment. Before, the answer was dropped and a POST always carried `{}`. `payChecked` gains the same fields.
+- Every paying function returns `paymentState`: `"paid"`, `"may_have_paid"` or `"not_paid"`. When the seller's receipt is missing, the SDK reads USDC `authorizationState` before it answers. New options `rpcUrl` (default: the chain's public RPC, `null` reads nothing) and `chainCheckMs` (default 4000).
+- The same request is not signed again until the earlier payment is resolved. New reasons `previous_payment_pending` and `previous_payment_settled`, new field `previousPayment`, new options `idempotencyKey`, `paymentJournal` and `allowRepeatPayment` on `pay` and `payOrRefuse`. This holds inside one process. `paymentJournal` carries it to other processes, and `createFilePaymentJournal(dir)` is one that keeps files. `safePay` does the same with no `idempotencyKey`, and returns `authorization_pending` or `already_paid`.
+- `safePay`: `rpcUrl` now defaults to the chain's public RPC. Pass `null` for the old behaviour, where an earlier record is never cleared.
+- A payment that settled and was answered with a 2xx but no receipt is now `status: "paid"` with the reason `settlement_confirmed_on_chain`. A payment that settled and was not answered has the reason `paid_without_answer`.
+- The payment stays valid for the seller's `maxTimeoutSeconds`, from 60 to 600 seconds. It was cut to 120, so sellers that need 300 refused it.
+- `validAfter` is `0` for x402 v2 and ten minutes back for v1, the values the official clients use. A buyer clock more than a minute ahead no longer makes the payment too early. `receipt.clockSkewSeconds` and the reason `buyer_clock_skew` name a clock that is off.
+- An x402 v1 seller that puts its terms in the 402 body can be paid.
+- `accepted` in the payment carries every field the seller sent. Before, extra fields were dropped and a strict seller found no match.
+- `receipt.sellerError` holds the seller's reason for refusing a payment. The reasons `payer_insufficient_balance`, `authorization_not_valid_yet`, `authorization_expired` and `authorization_window_rejected` name the common ones.
+- `findAndPay` stops when a row already has an unresolved payment, instead of moving to the next seller.
+- `Vet402RefusedError`, `Vet402PayFailedError` and `SafePayError` say in the message what happened to the money.
+
 ## 0.12.0
 
 - **Breaking (Solana):** `peerDependencies["@solana/web3.js"]` is now `^3.2.1`. Pin web3.js v1 callers must stay on `@vet402/sdk@0.11.0` or upgrade web3.js and make `Keypair.fromSecretKey` / `VersionedTransaction.sign` async at call sites.

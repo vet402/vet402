@@ -41,6 +41,7 @@
 import type * as Web3 from "@solana/web3.js";
 import type { PayRefuseReason, SvmPayerAccount } from "./pay-or-refuse.js";
 import { type SolanaWeb3 } from "./spl-token-lite.js";
+import { type SellerRequestBody } from "./seller-request.js";
 import { type X402Accept, type X402Settlement } from "./x402-pay.js";
 export declare const MEMO_PROGRAM_ADDRESS = "MemoSq4gqABAXKb96qnH8TysNcWxMyWCqXgDLGmfcHr";
 /** Production values (`sol402-payer.ts`): 60k CU, and 1 microlamport/CU — inside the spec's ≤ 5. */
@@ -81,6 +82,7 @@ export declare function encodeSvmPaymentHeader(input: {
     accept: X402Accept;
     transactionB64: string;
     resourceUrl: string;
+    rawAccept?: Record<string, unknown> | null;
 }): {
     headerName: string;
     headerValue: string;
@@ -105,6 +107,9 @@ export type SvmPayResult = {
     transactionB64: string | null;
     settlement: X402Settlement | null;
     responseStatus: number | null;
+    /** 売り手の答え（本文は読んでいない）。無ければ null（0.13.0）。 */
+    response: Response | null;
+    sellerError: string | null;
 };
 export declare function executeSvmPayment(args: {
     account: SvmPayerAccount;
@@ -112,6 +117,9 @@ export declare function executeSvmPayment(args: {
     accept: X402Accept;
     resource: string;
     method: string;
+    headers?: HeadersInit;
+    body?: SellerRequestBody | null;
+    rawAccept?: Record<string, unknown> | null;
     fetch: typeof fetch;
     onSigned?: (info: {
         memo: string;

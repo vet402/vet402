@@ -16,6 +16,8 @@
  */
 import { type ChainProfileName } from "./chain-profile.js";
 import { type PayReceipt, type PayerAccount } from "./pay-or-refuse.js";
+import type { PaymentState } from "./payment-guard.js";
+import type { SafePayJournal, SafePayJournalRecord } from "./safe-pay-journal.js";
 /** Default wall-clock limit for paid seller response headers after a payment is sent. */
 export declare const DEFAULT_PAID_RESPONSE_TIMEOUT_MS = 120000;
 export type PayOptions = {
@@ -42,6 +44,25 @@ export type PayOptions = {
      * Default {@link DEFAULT_PAID_RESPONSE_TIMEOUT_MS}. Does not cut off the request once headers arrive.
      */
     paidResponseTimeoutMs?: number;
+    /**
+     * JSON-RPC URL read after a signed payment whose result is unclear, and before the same request is signed again.
+     * Default: the chain's public RPC (`https://mainnet.base.org` on Base). `null` reads nothing, and then an unclear
+     * payment stays `may_have_paid`.
+     */
+    rpcUrl?: string | null;
+    /** How long the chain is read again for a payment whose answer was lost. Default 4000 ms. 0 reads once. */
+    chainCheckMs?: number;
+    /** Your name for this purchase. Calls with the same key share one payment. Default: wallet, chain, method, URL and body. */
+    idempotencyKey?: string;
+    /**
+     * Where the record of a signed payment is kept. It is written before the wallet signs and read before the next
+     * signature, so a retry from another process does not pay again. Default: memory of this process, for 24 hours.
+     */
+    paymentJournal?: SafePayJournal;
+    /** Buy again although an earlier payment for the same request went through without an answer. Default false. */
+    allowRepeatPayment?: boolean;
+    /** Used by safePay to name the journal it writes itself. */
+    journalScope?: object;
 };
 export type PayStatus = "paid" | "refused" | "failed" | "no_payment_required";
 export type PayResult = {
@@ -61,5 +82,13 @@ export type PayResult = {
     signed: boolean;
     txHash: string | null;
     receipt: PayReceipt | null;
+    /**
+     * What happened to the money. "paid": it moved. "may_have_paid": a signed payment exists and may have settled or
+     * may still settle. "not_paid": nothing was signed, or it expired unused. When the call stopped because of an
+     * earlier payment for the same request, this describes that earlier payment.
+     */
+    paymentState: PaymentState;
+    /** The earlier payment that stopped this call. Null otherwise. */
+    previousPayment: SafePayJournalRecord | null;
 };
 export declare function pay(url: string | URL, init: RequestInit | undefined, options: PayOptions): Promise<PayResult>;

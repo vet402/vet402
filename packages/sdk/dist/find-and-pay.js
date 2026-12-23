@@ -123,6 +123,7 @@ function blank(status, reasonCodes) {
         spentUsd: 0,
         reasonCodes,
         evidence: null,
+        paymentState: "not_paid",
     };
 }
 function bytesKey(bytes) {
@@ -206,6 +207,7 @@ function held(prior, undelivered, spentMicros, extra) {
                 deliveryReason: prior.deliveryReason ?? "no_response",
             },
         },
+        paymentState: prior.txHash === null ? "may_have_paid" : "paid",
     };
 }
 function signedMicrosOf(result) {
@@ -288,6 +290,10 @@ export async function findAndPay(source, init, options) {
         ...(options.paidResponseTimeoutMs === undefined ? {} : { paidResponseTimeoutMs: options.paidResponseTimeoutMs }),
         ...(options.receiptStore === undefined ? {} : { receiptStore: options.receiptStore }),
         ...(options.onUndelivered === undefined ? {} : { onUndelivered: options.onUndelivered }),
+        ...(options.rpcUrl === undefined ? {} : { rpcUrl: options.rpcUrl }),
+        ...(options.chainCheckMs === undefined ? {} : { chainCheckMs: options.chainCheckMs }),
+        // A store the caller made is a fresh job, so what this process remembers for other jobs does not hold it.
+        ...(options.signatureStore === undefined ? {} : { journalScope: options.signatureStore }),
         fetch: fetchFn,
         checkTimeoutMs,
     };
@@ -333,6 +339,7 @@ export async function findAndPay(source, init, options) {
                 spentUsd: spentMicros / USDC_UNITS,
                 reasonCodes: status === "failed" ? [...result.reasonCodes, ...extra] : extra,
                 evidence: signed ? evidenceOf(url, result) : null,
+                paymentState: result.paymentState,
             };
         }
         if (signed) {
@@ -359,6 +366,18 @@ export async function findAndPay(source, init, options) {
                 spentUsd: spentMicros / USDC_UNITS,
                 reasonCodes,
                 evidence: evidenceOf(url, result),
+                paymentState: result.paymentState,
+            };
+        }
+        // safePay stopped because this request already has a payment. Trying another seller could pay for the job twice.
+        if (result.status === "authorization_pending" || result.status === "already_paid") {
+            const earlier = result.previousPayment;
+            return {
+                ...held({
+                    url, nonce: earlier?.nonce ?? null, txHash: earlier?.txHash ?? null, outcome: "unknown",
+                    responseStatus: null, contentType: null, deliveryReason: null,
+                }, undelivered, spentMicros, [...result.reasonCodes, ...extra]),
+                paymentState: result.paymentState,
             };
         }
     }
@@ -371,5 +390,6 @@ export async function findAndPay(source, init, options) {
         spentUsd: spentMicros / USDC_UNITS,
         reasonCodes: extra,
         evidence: null,
+        paymentState: "not_paid",
     };
 }

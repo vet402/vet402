@@ -1,4 +1,5 @@
 // pay(): every case runs against a fake seller and a fake vet402. No network, no money.
+import "./_fresh-guard.mjs";
 import http from "node:http";
 import test from "node:test";
 import assert from "node:assert/strict";

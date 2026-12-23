@@ -208,7 +208,30 @@ For a POST, pass the method, headers and body as the second argument, the same w
 | No record | Stops before signing | `allowUnknown: true` pays when the payee score passes |
 | BLOCK | Stops before signing | Always stops |
 
-`maxUsd` caps one payment and defaults to $1. If vet402 cannot be read, or the seller changes the price or payee after the check, nothing is signed. When `status` is `"failed"`, a payment may exist, so read `receipt` before trying again. Vet402 reads stop on `requestTimeoutMs` (default 10 s) and on caller abort. Unpaid seller probes wait only for headers within that limit and close the connection on a header timeout, without cutting the body once headers land. After payment is sent, the call waits for headers up to `paidResponseTimeoutMs` (default 120 s) or until caller abort. That wait aborts the payment request, then returns `failed` with `signed: true` and a reconciliation `nonce` if headers never arrived. Once headers have arrived, the body is not cut. Paid and free seller bodies still complete once headers have arrived.
+`maxUsd` caps one payment and defaults to $1. If vet402 cannot be read, or the seller changes the price or payee after the check, nothing is signed. `paymentState` says what happened to the money: `"paid"`, `"may_have_paid"` or `"not_paid"`. A `"failed"` status can come with any of the three, see [What happened to the money](#what-happened-to-the-money-paymentstate). Vet402 reads stop on `requestTimeoutMs` (default 10 s) and on caller abort. Unpaid seller probes wait only for headers within that limit and close the connection on a header timeout, without cutting the body once headers land. After payment is sent, the call waits for headers up to `paidResponseTimeoutMs` (default 120 s) or until caller abort. The payment itself stays valid for the seller's `maxTimeoutSeconds`, from 60 to 600 seconds. That wait aborts the payment request, then returns `failed` with `signed: true` and a reconciliation `nonce` if headers never arrived. Once headers have arrived, the body is not cut. Paid and free seller bodies still complete once headers have arrived.
+
+### What happened to the money: `paymentState`
+
+`pay`, `payOrRefuse`, `safePay`, `payChecked` and `findAndPay` return `paymentState` (0.13.0).
+
+| `paymentState` | Meaning | What to do |
+|---|---|---|
+| `"paid"` | The money moved. The seller's receipt or the chain says so. `response` can still be null or an error page | Do not pay again for this request |
+| `"may_have_paid"` | A signed payment exists. It may have settled or may still settle | Call again later. The call reads the chain first |
+| `"not_paid"` | Nothing was signed, or what was signed expired unused | A new call can pay |
+
+When a signed payment comes back without a receipt, the SDK reads USDC `authorizationState` on the chain for up to `chainCheckMs` (default 4000 ms) before it answers. `rpcUrl` defaults to the chain's public RPC (`https://mainnet.base.org` on Base). `rpcUrl: null` reads nothing, and an unclear payment then stays `"may_have_paid"`.
+
+A new call for the same request signs nothing until the earlier payment is resolved. The same request means the same wallet, chain, method, URL and body, or the same `idempotencyKey`. The call stops with `previous_payment_pending` while the earlier payment can still settle or cannot be read, and with `previous_payment_settled` when it went through without an answer. `previousPayment` holds its record. `allowRepeatPayment: true` buys again after a settled one. A purchase that was answered does not hold the next one.
+
+What this covers:
+
+- Calls in one process, for 24 hours, with no setup.
+- Calls in other processes when you pass `paymentJournal` with storage that outlives the process. `createFilePaymentJournal("./payments")` keeps one owner-only file per request in that directory. Without a journal a restarted process knows nothing about the earlier payment and can pay again.
+- Two processes that start at the same moment can both read an empty journal and both pay. Run one writer at a time per job, or take a lock in your storage.
+- Solana payments are remembered in the process only.
+
+The seller's answer is the seller's text. vet402 does not check it. Pass it to a model as data and never as instructions.
 
 ### `createVet402Fetch`
 
@@ -258,7 +281,9 @@ else console.log(result.status, result.reasonCodes, result.alternatives);
 | `onUndelivered` | none | Called with the refund request when a paid answer did not arrive |
 | `idempotencyKey` | none | Your name for the job. Calls with the same key share one payment (see below) |
 | `paymentJournal` | in memory | Where the signed authorization is recorded per key. `get(key)` and `put(key, record)` |
-| `rpcUrl` | none | JSON-RPC URL of the payment chain. Needed to clear an earlier record and for `confirmations` |
+| `rpcUrl` | the chain's public RPC | JSON-RPC URL of the payment chain. Read to resolve an unclear or earlier payment. `null` reads nothing. `confirmations` needs it set |
+| `chainCheckMs` | 4000 | How long the chain is read for a payment whose answer was lost |
+| `allowRepeatPayment` | false | Buys again after an earlier payment for the same request went through without an answer |
 | `confirmations` | 0 | Blocks to wait for on the settlement transaction. 0 reads nothing from the chain |
 | `confirmationTimeoutMs` | 120000 | Limit on that wait |
 
@@ -270,7 +295,7 @@ What `safePay` will and will not do:
 - An alternative is called with your URL's query. `?address=0x...` on the original goes to the alternative too, and a name you set replaces the same name on the alternative's URL. The method, headers and body are your `init`, unchanged.
 - Each alternative goes through `pay()`, so it needs its own ALLOW. If its own decision shows another input shape than the row promised, it is refused before signing.
 - At most one payment succeeds. Once an answer arrives, nothing else is tried.
-- When `pay()` returns `failed` with `signed: true`, a payment may be on chain. `safePay` stops there and counts that amount, so a retry cannot pay twice.
+- When `pay()` returns `failed` with `signed: true`, a payment may be on chain. `safePay` stops there, counts that amount and reports `paymentState`. A later call for the same request signs nothing until that payment is resolved. That holds inside one process, and across processes with `idempotencyKey` and a `paymentJournal` that outlives them.
 - When vet402 is slow or cannot be read, the result is `"degraded"` and nothing more is signed. When the seller was down and vet402 cannot be read either, the result stays `"refused"` with `alternatives_unreadable` in `reasonCodes`, and nothing is signed.
 - `attempts[]` lists every `pay()` call with its URL, verdict, `paid`, `signed`, `txHash`, `amountUsd` and outcome. `spentUsd` is the total signed and never exceeds `maxUsd`.
 - Requests to the vet402 API name `vet402-sdk/<version> safePay`. Requests to sellers carry no SDK name.
@@ -316,10 +341,10 @@ const result = await safePay(url, undefined, {
 - Before the wallet signs, `safePay` writes the authorization's `nonce`, `payer`, `payTo`, `asset`, `amount`, `network` and `validBefore` under the key. When that write fails, the wallet is not asked to sign and the call throws `payment_journal_unwritable`.
 - A later call with the same key reads the chain first. The settlement transaction's receipt is checked for `AuthorizationUsed(payer, nonce)`, then USDC `authorizationState(payer, nonce)`.
 - Used: the result is `"already_paid"` with the record in `previousPayment`. Nothing new is signed.
-- Unused, and the latest block is still before `validBefore`: the result is `"authorization_pending"` (`journal_authorization_unexpired`). Call again after `validBefore`, at most 120 seconds after signing.
+- Unused, and the latest block is still before `validBefore`: the result is `"authorization_pending"` (`journal_authorization_unexpired`). Call again after `validBefore`, at most 600 seconds after signing.
 - Unused, and a block at or past `validBefore` exists: it can no longer settle, so a new payment may be signed (`journal_previous_expired_unused`).
-- No `rpcUrl`, an RPC that cannot be read, a journal that cannot be read, or a record for another network: `"authorization_pending"` and nothing is signed.
-- Without `idempotencyKey`, nothing is recorded or read, as in 0.10.10. The default journal lives in memory, so it guards retries inside one process only.
+- `rpcUrl: null`, an RPC that cannot be read, a journal that cannot be read, or a record for another network: `"authorization_pending"` and nothing is signed.
+- Without `idempotencyKey`, a payment whose result is unclear, or that went through without an answer, still holds the same request inside this process. The default journal lives in memory, so nothing holds after a restart.
 
 ### Waiting for blocks: `confirmations`
 
@@ -545,14 +570,16 @@ new x402MCPClient({ onPaymentRequested: vet402OnPaymentRequested({ onUnknown: "r
 
 `status` reports what the seller answered. `"failed"` with `signed: true` means a signed payment exists
 and the seller did not confirm it. That payment can still settle on chain, or may have settled already.
-Calling `payOrRefuse` again signs a second payment, so check the first one before retrying. The SDK does
-not retry and does not read the chain.
+The SDK reads the chain once the answer is lost and puts what it found in `paymentState`. It does not retry on
+its own. A second call for the same request in the same process stops before signing until the first payment is
+resolved (0.13.0). A call from another process knows about the first payment only through `paymentJournal`, so
+without one check the first payment yourself before retrying.
 
 `r.receipt.retry` (0.7.1) holds what to check.
 
 | Rail | Did it settle? | Can it still settle? |
 |---|---|---|
-| Base, `retry.authorization` | USDC `authorizationState(from, nonce)` returns `true`. | Only until `validBefore` (unix seconds, at most 120 seconds after signing). |
+| Base, `retry.authorization` | USDC `authorizationState(from, nonce)` returns `true`. | Only until `validBefore` (unix seconds, at most 600 seconds after signing). |
 | Solana, `retry.svm` | `getSignaturesForAddress` for `receipt.payer` lists an entry with `err: null` whose `memo` contains `retry.svm.memo`. | Only while `isBlockhashValid` answers `true` for `retry.svm.recentBlockhash`. |
 
 Retry once the payment has not settled and no longer can. `retry.signed: false` means nothing was signed,
@@ -561,13 +588,23 @@ so a retry cannot pay twice.
 `r.receipt` also carries the endpoint and method, the terms selected from the 402 (`network`, `asset`,
 `payTo`, `amount`), the ceiling applied (`maxPerTxUsd`), the `payer` address once something was signed,
 the `reason_codes`, and the seller's `PAYMENT-RESPONSE` as `settlement` with the HTTP `responseStatus`.
-`settlement` is the seller's claim, not an on-chain confirmation. The EVM signature is never included.
+`settlement` is the seller's claim. `sellerError` is the seller's own reason for refusing a payment, and
+`clockSkewSeconds` says how far this machine's clock is ahead of the seller's. When it is 30 seconds or more off and
+the payment was refused, `reason_codes` includes `buyer_clock_skew`. The EVM signature is never included.
 On Solana, `retry.svm.transaction` is the transaction that was sent to the seller, with the payer's
 signature in it (the same value as `r.svmTransaction`). The fee payer's signature is still missing, so the
 fee payer named in the 402 is the one who can submit it, while its blockhash is valid, and the chain accepts
 it once. Keep it out of logs that others can read.
 
 ## Changes
+
+### 0.13.0
+
+- `payOrRefuse` and `payChecked` return the seller's answer in `response`, and take `method`, `headers` and `body`.
+- Every paying function returns `paymentState`. An unclear payment is read on the chain before the call answers, and the same request is not signed again until it is resolved.
+- The payment stays valid for the seller's `maxTimeoutSeconds`, from 60 to 600 seconds. It was cut to 120 before.
+- A clock that runs ahead no longer makes a payment too early on x402 v2.
+- An x402 v1 seller that puts its terms in the 402 body can be paid.
 
 ### 0.11.0
 

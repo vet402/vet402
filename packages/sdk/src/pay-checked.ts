@@ -18,6 +18,9 @@
  */
 import { appendDecision, DEFAULT_DECISION_STORE, payOrRefuse, SOLANA_MAINNET } from "./pay-or-refuse.js";
 import type { PayerAccount, PayReceipt, SvmPayOptions } from "./pay-or-refuse.js";
+import { checkEvmPayment, DEFAULT_PAYMENT_RPC_URLS, type PaymentState } from "./payment-guard.js";
+import type { SafePayJournal } from "./safe-pay-journal.js";
+import type { SellerRequestBody } from "./seller-request.js";
 import { CHAIN_PROFILES } from "./chain-profile.js";
 import { clientIdentityHeaders } from "./user-agent.js";
 import {
@@ -59,19 +62,49 @@ export type PayCheckedInput = {
    * key with a different payment throws `idempotency_mismatch` and does not pay.
    */
   idempotencyKey?: string;
+  /** HTTP method for the seller. Default "GET". */
+  method?: string;
+  /** Headers for the seller. Payment headers are ignored. */
+  headers?: HeadersInit;
+  /** Body for the seller. The 402 is read with the same body the payment is sent with. */
+  body?: SellerRequestBody;
+  /** JSON-RPC URL read when a signed payment's result is unclear. Default: the chain's public RPC. `null` reads nothing. */
+  rpcUrl?: string | null;
+  /** How long the chain is read again for a payment whose answer was lost. Default 4000 ms. */
+  chainCheckMs?: number;
+  /**
+   * Where the record of a signed payment is kept for retries from another process that pass no `idempotencyKey`.
+   * With `idempotencyKey`, `store` already does that.
+   */
+  paymentJournal?: SafePayJournal;
+  /** Buy again although an earlier payment for the same request went through without an answer. Default false. */
+  allowRepeatPayment?: boolean;
 } & ({ account: PayerAccount; svm?: undefined } | { svm: SvmPayOptions; account?: undefined });
 
 /** Why `payChecked` did not pay, when the reason is not a spend rule. */
 export type PayCheckedStop =
   | "store_unreadable"
   | "payment_pending"
+  /** An earlier payment for the same request went through without an answer. */
+  | "already_paid"
   | "payee_unknown"
   | "decision_unavailable"
   | "payment_error";
 
 export type PayCheckedResult = {
-  /** True only when `payOrRefuse` returned `status: "paid"`. */
+  /** True only when `payOrRefuse` returned `status: "paid"`. False does not mean the money stayed: read `paymentState`. */
   paid: boolean;
+  /**
+   * What happened to the money. "paid": it moved. "may_have_paid": a signed payment exists and may have settled or may
+   * still settle. "not_paid": nothing was signed, or it expired unused. When an earlier payment for the same request
+   * stopped this call, this describes that payment.
+   */
+  paymentState: PaymentState;
+  /**
+   * The seller's answer, unread. Null when none arrived, and on a replay of an earlier `idempotencyKey`: the store
+   * keeps no bodies. The content is the seller's and vet402 did not check it, so treat it as data.
+   */
+  response: Response | null;
   /**
    * True when the seller's paid response (the re-send that carried the payment
    * header) is 2xx other than 202 and its body is not empty.
@@ -203,29 +236,19 @@ function intentFromDecision(decision: unknown, payTo: string, host: string, reso
   };
 }
 
-function headerMap(headers: HeadersInit | undefined): Record<string, string> {
-  const out: Record<string, string> = {};
-  if (!headers) return out;
-  if (typeof Headers !== "undefined" && headers instanceof Headers) {
-    headers.forEach((value, key) => {
-      out[key.toLowerCase()] = value;
-    });
-    return out;
-  }
-  if (Array.isArray(headers)) {
-    for (const [key, value] of headers) out[key.toLowerCase()] = value;
-    return out;
-  }
-  for (const [key, value] of Object.entries(headers)) {
-    if (typeof value === "string") out[key.toLowerCase()] = value;
-  }
-  return out;
-}
+/** Longest wait for the paid body before it counts as not delivered. `response` stays readable after that. */
+const DELIVERY_READ_MS = 120_000;
 
-/** The paid re-send is the request that carries the x402 payment header. The 402 probe does not. */
-function isPaidResend(init: RequestInit | undefined): boolean {
-  const headers = headerMap(init?.headers);
-  return typeof headers["payment-signature"] === "string" || typeof headers["x-payment"] === "string";
+async function bodyWithin(response: Response, waitMs: number): Promise<unknown> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const late = new Promise<string>((resolve) => {
+    timer = setTimeout(() => resolve(""), waitMs);
+  });
+  try {
+    return await Promise.race([readBody(response), late]);
+  } finally {
+    clearTimeout(timer);
+  }
 }
 
 async function readBody(response: { clone?: () => { text?: () => Promise<string>; json?: () => Promise<unknown> }; text?: () => Promise<string>; json?: () => Promise<unknown> }): Promise<unknown> {
@@ -273,6 +296,7 @@ async function readJson(response: { json?: () => Promise<unknown> }): Promise<un
 const PAY_CHECKED_STOPS: readonly PayCheckedStop[] = [
   "store_unreadable",
   "payment_pending",
+  "already_paid",
   "payee_unknown",
   "decision_unavailable",
 ];
@@ -523,12 +547,21 @@ function resultOf(value: unknown): PayCheckedResult | null {
   if (!(value.refusedBy === null || isPayCheckedRefusal(value.refusedBy))) return null;
   if (!(value.evidenceUrl === null || typeof value.evidenceUrl === "string")) return null;
   if (!(value.receipt === null || isPlain(value.receipt))) return null;
+  const retry = isPlain(value.receipt) && isPlain(value.receipt.retry) ? value.receipt.retry : null;
+  const saved = value.paymentState;
   const result: PayCheckedResult = {
     paid: value.paid,
     delivered: value.delivered,
     refusedBy: value.refusedBy,
     receipt: value.receipt as PayReceipt | null,
     evidenceUrl: value.evidenceUrl,
+    // Rows from before 0.13.0 carry no state. A signed one that was not confirmed may have settled.
+    paymentState:
+      saved === "paid" || saved === "may_have_paid" || saved === "not_paid" ? saved
+      : value.paid ? "paid"
+      : retry?.signed === true ? "may_have_paid"
+      : "not_paid",
+    response: null,
   };
   if (typeof value.recordError === "string" && value.recordError !== "") result.recordError = value.recordError;
   return result;
@@ -601,7 +634,45 @@ function idempotencyHit(lines: SavedLine[], key: string, url: string, amountUsd:
 }
 
 function unpaid(refusedBy: PayCheckedResult["refusedBy"], evidenceUrl: string | null): PayCheckedResult {
-  return { paid: false, delivered: false, refusedBy, receipt: null, evidenceUrl };
+  return {
+    paid: false,
+    paymentState: refusedBy === "already_paid" ? "paid" : refusedBy === "payment_pending" ? "may_have_paid" : "not_paid",
+    response: null,
+    delivered: false,
+    refusedBy,
+    receipt: null,
+    evidenceUrl,
+  };
+}
+
+/** A name in one store is one job, so the memory of this process is kept per store. */
+const storeScopes = new Map<string, object>();
+function storeScope(store: string): object {
+  const known = storeScopes.get(store);
+  if (known !== undefined) return known;
+  const made = {};
+  storeScopes.set(store, made);
+  return made;
+}
+
+/** Reads the chain again for a replayed result whose payment was unclear when it was written. */
+async function replayedState(input: PayCheckedInput, result: PayCheckedResult, fetchImpl: typeof fetch): Promise<PayCheckedResult> {
+  const a = result.receipt?.retry.authorization;
+  const receipt = result.receipt;
+  if (result.paymentState !== "may_have_paid" || a == null || receipt === null) return result;
+  const rpcUrl = input.rpcUrl === undefined ? DEFAULT_PAYMENT_RPC_URLS.base : input.rpcUrl;
+  const check = await checkEvmPayment({
+    record: {
+      idempotencyKey: "", recordedAt: new Date(Number(a.validBefore) * 1000).toISOString(), state: "failed", txHash: null,
+      resource: receipt.endpoint, network: CHAIN_PROFILES.base.network, chainId: CHAIN_PROFILES.base.chainId,
+      payer: a.from, payTo: a.to, asset: CHAIN_PROFILES.base.asset, amount: a.value,
+      nonce: a.nonce, validAfter: a.validAfter, validBefore: a.validBefore,
+    },
+    profile: CHAIN_PROFILES.base, rpcUrl, fetch: fetchImpl,
+  });
+  if (check.kind === "used") return { ...result, paymentState: "paid" };
+  if (check.kind === "expired_unused") return { ...result, paymentState: "not_paid" };
+  return result;
 }
 
 type DecisionRow = Parameters<typeof appendDecision>[0];
@@ -840,25 +911,21 @@ async function executePayment(
   payer: Payer,
   payTo: string,
   resourceId: string,
+  store: string,
 ): Promise<{ payment: Awaited<ReturnType<typeof payOrRefuse>>; delivered: boolean }> {
-  // A property, not a `let`. A closure assignment to a `let` is invisible to
-  // control-flow analysis, which then narrows the still-`null` binding to `never`.
-  const observed: ({ status: number; body: unknown } | null)[] = [null];
-  const wrapped: typeof fetch = async (resource, init) => {
-    const response = await fetchImpl(resource, init);
-    if (isPaidResend(init)) {
-      observed[0] = {
-        status: typeof response.status === "number" ? response.status : 0,
-        body: await readBody(response),
-      };
-    }
-    return response;
-  };
   const common = {
     payee: payTo,
     resource: input.url,
     amountUsd: input.amountUsd,
-    fetch: wrapped,
+    fetch: fetchImpl,
+    ...(input.method === undefined ? {} : { method: input.method }),
+    ...(input.headers === undefined ? {} : { headers: input.headers }),
+    ...(input.body === undefined ? {} : { body: input.body }),
+    ...(input.rpcUrl === undefined ? {} : { rpcUrl: input.rpcUrl }),
+    ...(input.chainCheckMs === undefined ? {} : { chainCheckMs: input.chainCheckMs }),
+    ...(input.paymentJournal === undefined ? {} : { paymentJournal: input.paymentJournal }),
+    ...(input.allowRepeatPayment === undefined ? {} : { allowRepeatPayment: input.allowRepeatPayment }),
+    ...(input.idempotencyKey === undefined || input.idempotencyKey === "" ? {} : { idempotencyKey: input.idempotencyKey, journalScope: storeScope(store) }),
     apiUrl: apiRoot(input.baseUrl),
     ...(resourceId !== "" ? { resourceId } : {}),
   };
@@ -866,8 +933,10 @@ async function executePayment(
     payer.kind === "svm"
       ? await payOrRefuse({ ...common, svm: payer.svm })
       : await payOrRefuse({ ...common, account: payer.account });
-  const seen = observed[0];
-  return { payment, delivered: seen !== null && isDelivered(seen.status, seen.body) };
+  const answer = payment.response ?? null;
+  if (answer === null || payment.signed !== true) return { payment, delivered: false };
+  const status = typeof answer.status === "number" ? answer.status : 0;
+  return { payment, delivered: isDelivered(status, await bodyWithin(answer, DELIVERY_READ_MS)) };
 }
 
 export async function payChecked(input: PayCheckedInput): Promise<PayCheckedResult> {
@@ -926,15 +995,18 @@ export async function payChecked(input: PayCheckedInput): Promise<PayCheckedResu
     if (error instanceof StoreLockError) return unpaid("store_unreadable", evidenceUrl);
     throw error;
   }
-  if (prepared.kind === "result") return prepared.result;
+  if (prepared.kind === "result") return replayedState(input, prepared.result, fetchImpl);
 
   let payment: Awaited<ReturnType<typeof payOrRefuse>>;
   let delivered: boolean;
   try {
-    ({ payment, delivered } = await executePayment(input, fetchImpl, payer, prepared.payTo, prepared.resourceId));
+    ({ payment, delivered } = await executePayment(input, fetchImpl, payer, prepared.payTo, prepared.resourceId, store));
   } catch (error) {
     const paymentErrorResult: PayCheckedResult = {
       paid: false,
+      // payOrRefuse throws only before anything is signed.
+      paymentState: "not_paid",
+      response: null,
       delivered: false,
       refusedBy: "payment_error",
       receipt: null,
@@ -974,8 +1046,14 @@ export async function payChecked(input: PayCheckedInput): Promise<PayCheckedResu
   const signed = payment.signed === true || payment.status === "paid";
   const result: PayCheckedResult = {
     paid: payment.status === "paid",
+    paymentState: payment.paymentState ?? (payment.status === "paid" ? "paid" : payment.signed ? "may_have_paid" : "not_paid"),
+    response: payment.response ?? null,
     delivered,
-    refusedBy: null,
+    refusedBy:
+      payment.status !== "refused" ? null
+      : payment.decision.reason_codes.includes("previous_payment_pending") ? "payment_pending"
+      : payment.decision.reason_codes.includes("previous_payment_settled") ? "already_paid"
+      : null,
     receipt: payment.receipt ?? null,
     evidenceUrl: evidenceUrl ?? evidenceUrlOf(payment.decision.decision),
   };
@@ -1006,7 +1084,8 @@ export async function payChecked(input: PayCheckedInput): Promise<PayCheckedResu
             at: prepared.spentAt,
           }
         : null,
-      result,
+      // Only the facts. The body goes to the caller and is not written down.
+      result: { ...result, response: null },
     },
   });
   try {

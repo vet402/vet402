@@ -22,7 +22,8 @@
 import { AuthCaptureEvmScheme } from "@x402/evm/auth-capture/client";
 import { encodeAbiParameters, keccak256, zeroAddress } from "viem";
 import { AUTH_CAPTURE_EIP3009_COLLECTOR_V1_1, AUTH_CAPTURE_ESCROW_V1_1, DEFAULT_DELIVERY_TIMEOUT_MS, classifyDelivery, isAuthCaptureEligible, outcomeFromState, readAuthCaptureState, recoveryFor, } from "./auth-capture.js";
-import { assertHttpsSellerResource, MAX_AUTHORIZATION_WINDOW_SECONDS, parseSettlementResponse, } from "./x402-pay.js";
+import { sellerRequestInit } from "./seller-request.js";
+import { acceptedEcho, assertHttpsSellerResource, authorizationWindowSeconds, MAX_AUTHORIZATION_WINDOW_SECONDS, parseSettlementResponse, } from "./x402-pay.js";
 const PAYMENT_INFO_TYPEHASH = keccak256(new TextEncoder().encode("PaymentInfo(address operator,address payer,address receiver,address token,uint120 maxAmount,uint48 preApprovalExpiry,uint48 authorizationExpiry,uint48 refundExpiry,uint16 minFeeBps,uint16 maxFeeBps,address feeReceiver,uint256 salt)"));
 /** `AuthCaptureEscrow.getHash` と同じ計算。`payer` を 0 にすると、署名の nonce（payer に依らない hash）になる。 */
 export function hashPaymentInfo(chainId, info, payer, escrow) {
@@ -58,7 +59,7 @@ function sameAddr(a, b) {
  * ReceiveWithAuthorization・トークンのドメイン（売り手の名乗りではなく profile の値）・宛先は v1.1 の collector・
  * 額は 402 の額（上限の関門を通った額）・有効期限は短い。2 回目の署名は拒む。どれかが外れたら署名せずに throw。
  */
-function guardedSigner(account, accept, profile, nowSec) {
+function guardedSigner(account, accept, profile, nowSec, onSigning) {
     let count = 0;
     const address = account.address;
     return {
@@ -81,6 +82,14 @@ function guardedSigner(account, accept, profile, nowSec) {
                 BigInt(m.validBefore) <= BigInt(nowSec + MAX_AUTHORIZATION_WINDOW_SECONDS + 5);
             if (!ok)
                 throw new Error("auth_capture_typed_data_refused");
+            await onSigning?.({
+                from: String(m.from),
+                to: String(m.to),
+                value: String(m.value),
+                validAfter: String(m.validAfter),
+                validBefore: String(m.validBefore),
+                nonce: String(m.nonce),
+            });
             const signature = await account.signTypedData({
                 domain: td.domain,
                 types: td.types,
@@ -109,8 +118,8 @@ export async function executeAuthCapturePayment(args) {
     }
     const extra = accept.extra;
     // 公式 client へ渡す要件。ドメインは profile の値（売り手からは取らない）。有効窓は exact と同じ上限で縮める。
-    const requested = Number.isInteger(accept.maxTimeoutSeconds) ? accept.maxTimeoutSeconds : MAX_AUTHORIZATION_WINDOW_SECONDS;
-    const window = Math.min(Math.max(requested, 60), MAX_AUTHORIZATION_WINDOW_SECONDS);
+    // エスクローは preApprovalExpiry（＝ validBefore）が captureDeadline より後だと受け取らない。窓をその手前で止める。
+    const window = Math.min(authorizationWindowSeconds(accept.maxTimeoutSeconds), extra.captureDeadline - nowSec);
     const requirements = {
         scheme: accept.scheme,
         network: accept.network,
@@ -120,7 +129,7 @@ export async function executeAuthCapturePayment(args) {
         maxTimeoutSeconds: window,
         extra: { ...extra, name: profile.usdcEip712.name, version: profile.usdcEip712.version },
     };
-    const client = new AuthCaptureEvmScheme(guardedSigner(args.account, accept, profile, nowSec));
+    const client = new AuthCaptureEvmScheme(guardedSigner(args.account, accept, profile, nowSec, args.onSigning));
     const created = await client.createPaymentPayload(2, requirements);
     const payload = created.payload;
     const authorization = { ...payload.authorization };
@@ -149,15 +158,7 @@ export async function executeAuthCapturePayment(args) {
     const header = toBase64(JSON.stringify({
         x402Version: 2,
         resource: { url: args.resource },
-        accepted: {
-            scheme: accept.scheme,
-            network: accept.network,
-            amount: accept.amount,
-            asset: accept.asset,
-            payTo: accept.payTo,
-            ...(accept.maxTimeoutSeconds !== undefined ? { maxTimeoutSeconds: accept.maxTimeoutSeconds } : {}),
-            extra: accept.extra,
-        },
+        accepted: acceptedEcho(accept, args.rawAccept),
         payload,
     }));
     const timeoutMs = args.deliveryTimeoutMs ?? DEFAULT_DELIVERY_TIMEOUT_MS;
@@ -170,18 +171,15 @@ export async function executeAuthCapturePayment(args) {
     let status = null;
     let body = null;
     let settlement = null;
+    let answer = null;
     try {
         const response = await args.fetch(args.resource, {
-            method: args.method,
+            ...sellerRequestInit({ method: args.method, headers: args.headers, body: args.body }, { headerName: "PAYMENT-SIGNATURE", headerValue: header }),
             redirect: "error",
-            headers: {
-                accept: "application/json",
-                "PAYMENT-SIGNATURE": header,
-                ...(args.method === "POST" ? { "content-type": "application/json" } : {}),
-            },
-            ...(args.method === "POST" ? { body: "{}" } : {}),
             signal: controller.signal,
         });
+        // 下で本文を読んで届いたかを決めるので、呼び手へ渡す写しを先に取る。
+        answer = typeof response?.clone === "function" ? response.clone() : null;
         status = typeof response?.status === "number" ? response.status : null;
         settlement = parseSettlementResponse(response?.headers);
         const reading = response ? bodyReader(response) : null;
@@ -256,6 +254,7 @@ export async function executeAuthCapturePayment(args) {
         authorization,
         settlement,
         responseStatus: timedOut ? null : status,
+        response: timedOut ? null : answer,
         receipt,
     };
 }

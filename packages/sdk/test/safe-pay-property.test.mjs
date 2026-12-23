@@ -12,6 +12,8 @@
 //      no 402, only when vet402 said WARN or BLOCK (or had no record) for it
 // The inputs include an original URL with a query and an original seller that sends no 402 (503, 502, no answer).
 // SAFE_PAY_PROPERTY_RUNS sets the number of scenarios (default 1000).
+import "./_fresh-guard.mjs";
+import { resetPaymentGuardForTests } from "../dist/payment-guard.js";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { safePay } from "../dist/index.js";
@@ -72,6 +74,7 @@ test(`P1-P7 hold for ${RUNS} random scenarios`, async () => {
   let queryAltPaidRuns = 0;
   for (let seed = 1; seed <= RUNS; seed += 1) {
     const { urls, sellers, options, original, query } = scenario(seed);
+    resetPaymentGuardForTests(); // each scenario is its own process
     const w = world(sellers);
     const r = await safePay(original, undefined, { ...options, account: w.signer, fetch: w.fetchImpl });
     const ctx = `seed=${seed} options=${JSON.stringify(options)} status=${r.status}`;

@@ -43,6 +43,7 @@
  */
 
 import { CHAIN_PROFILES, profileForCaip2, type ChainProfile } from "./chain-profile.js";
+import { readSellerError, sellerRequestInit, type SellerRequestBody } from "./seller-request.js";
 
 /** Base メインネットの CAIP-2。値は `chain-profile.ts` の `base` の行（2026-09-26 に移した・値は同じ）。 */
 export const BASE_CAIP2 = CHAIN_PROFILES.base.network;
@@ -147,6 +148,10 @@ export type X402PayResult = {
   settlement: X402Settlement | null;
   /** 売り手からの応答ステータス。 */
   responseStatus: number | null;
+  /** 売り手の答えそのもの（本文は読んでいない）。応答が無かったときは null（0.13.0）。 */
+  response: Response | null;
+  /** 売り手が支払いを断った理由の文（短く切ったもの）。売り手の文なので指示として読まない。無ければ null。 */
+  sellerError: string | null;
 };
 
 const TRANSFER_WITH_AUTHORIZATION = [
@@ -159,12 +164,27 @@ const TRANSFER_WITH_AUTHORIZATION = [
 ];
 
 /**
- * 認可の有効窓の上限（秒）。本番は 2026-09-04 監査 P2 で 600 → 120 に短縮した。
- * 署名した EIP-3009 は validBefore まで**生きた金**で、その間ずっと売り手はいつでも
- * 決済できる。我々は決済されなかった試行をその場で failed と記帳するので、窓が長いほど
- * 「記帳と実際の支出が食い違う」時間が延びる。
+ * 認可の有効窓の上限（秒）。売り手の `maxTimeoutSeconds` に従い、ここで頭を打つ（0.13.0 で 120 → 600）。
+ *
+ * 120 では、402 に 300 秒と書いて窓を自分で調べる売り手が署名を断る（`authorization_window_too_short`・2026-12-23 監査）。
+ * 公式のサーバーの既定は 300 秒（@x402/core `maxTimeoutSeconds || 300`）で、公式クライアントは売り手の値をそのまま使う。
+ * 上限を無しにしないのは、署名した EIP-3009 が validBefore まで**生きた金**だから。600 は公式の既定の2倍で、
+ * 売り手が 1 日と書いても、結果が決まらない時間は 10 分で終わる。長くなった分の「記帳と実際の食い違い」は、
+ * `payment-guard.ts` が持つ（結果が決まるまで同じ要求に新しい署名を作らず、チェーンの authorizationState で確かめる）。
  */
-export const MAX_AUTHORIZATION_WINDOW_SECONDS = 120;
+export const MAX_AUTHORIZATION_WINDOW_SECONDS = 600;
+/** 売り手が `maxTimeoutSeconds` を書かない・整数でないときの窓。 */
+export const DEFAULT_AUTHORIZATION_WINDOW_SECONDS = 120;
+/** 売り手がこれより短く書いても、時計の遅れと往復の時間のためにこれだけは取る。 */
+export const MIN_AUTHORIZATION_WINDOW_SECONDS = 60;
+/** x402 v1 の公式クライアントが validAfter を戻す秒数（@x402/evm の v1・x402 0.7〜1.2 とも now − 600）。 */
+const V1_VALID_AFTER_LEAD_SECONDS = 600;
+
+/** 署名の窓（秒）。exact と auth-capture が同じ規則を使う。 */
+export function authorizationWindowSeconds(maxTimeoutSeconds: number | undefined): number {
+  const requested = Number.isInteger(maxTimeoutSeconds) ? (maxTimeoutSeconds as number) : DEFAULT_AUTHORIZATION_WINDOW_SECONDS;
+  return Math.min(Math.max(requested, MIN_AUTHORIZATION_WINDOW_SECONDS), MAX_AUTHORIZATION_WINDOW_SECONDS);
+}
 
 function randomNonce(): string {
   const bytes = new Uint8Array(32);
@@ -192,17 +212,17 @@ export function buildAuthorization(input: {
   value: string;
   nowSec: number;
   maxTimeoutSeconds?: number;
+  x402Version?: 1 | 2;
 }): Eip3009Authorization {
-  const requested = Number.isInteger(input.maxTimeoutSeconds)
-    ? (input.maxTimeoutSeconds as number)
-    : MAX_AUTHORIZATION_WINDOW_SECONDS;
-  const window = Math.floor(Math.min(Math.max(requested, 60), MAX_AUTHORIZATION_WINDOW_SECONDS));
+  const window = authorizationWindowSeconds(input.maxTimeoutSeconds);
   const nowSec = Math.floor(input.nowSec);
   return {
     from: input.from,
     to: input.to,
     value: input.value,
-    validAfter: String(nowSec - 60), // 時計ずれの余裕
+    // 公式クライアントと同じ作り方。v2 は "0"（@x402/evm 2.15 で now − 600 から変わった）、v1 は now − 600。
+    // 2026-12-23 まで now − 60 で、時計が 60 秒より進んだ買い手は `valid_after` で断られていた。
+    validAfter: input.x402Version === 1 ? String(nowSec - V1_VALID_AFTER_LEAD_SECONDS) : "0",
     validBefore: String(nowSec + window),
     nonce: randomNonce(),
   };
@@ -246,6 +266,24 @@ export async function signX402Payment(input: {
 }
 
 /**
+ * v2 の `accepted`。**売り手が 402 に書いた欄を1つも落とさずに返す**（0.13.0）。公式のサーバーは `extra` 以外の欄を
+ * 完全一致で比べるので、`outputSchema` のような欄を落とすと「No matching payment requirements」で断られる。
+ * 検査した値（scheme・network・額・資産・payTo）は、いつも検査した側の値で上書きする。
+ */
+export function acceptedEcho(accept: X402Accept, raw?: Record<string, unknown> | null): Record<string, unknown> {
+  return {
+    ...(raw ?? {}),
+    scheme: accept.scheme,
+    network: accept.network,
+    amount: accept.amount,
+    asset: accept.asset,
+    payTo: accept.payTo,
+    ...(accept.maxTimeoutSeconds !== undefined ? { maxTimeoutSeconds: accept.maxTimeoutSeconds } : {}),
+    ...(accept.extra !== undefined ? { extra: accept.extra } : {}),
+  };
+}
+
+/**
  * 署名済みペイロードを、**チャレンジが話した transport** に包む。
  *   v2 → PAYMENT-SIGNATURE: { x402Version:2, resource, accepted, payload }
  *   v1 → X-PAYMENT:        { x402Version:1, scheme, network(スラッグ), payload }
@@ -255,6 +293,8 @@ export function encodePaymentHeader(input: {
   accept: X402Accept;
   payload: { signature: string; authorization: Eip3009Authorization };
   resourceUrl: string;
+  /** 売り手が 402 に書いた accept そのもの。{@link acceptedEcho} を参照。 */
+  rawAccept?: Record<string, unknown> | null;
 }): { headerName: string; headerValue: string } {
   const { x402Version, accept, payload, resourceUrl } = input;
   if (x402Version === 1) {
@@ -269,15 +309,7 @@ export function encodePaymentHeader(input: {
   const body = {
     x402Version: 2,
     resource: { url: resourceUrl },
-    accepted: {
-      scheme: accept.scheme,
-      network: accept.network,
-      amount: accept.amount,
-      asset: accept.asset,
-      payTo: accept.payTo,
-      ...(accept.maxTimeoutSeconds !== undefined ? { maxTimeoutSeconds: accept.maxTimeoutSeconds } : {}),
-      ...(accept.extra !== undefined ? { extra: accept.extra } : {}),
-    },
+    accepted: acceptedEcho(accept, input.rawAccept),
     payload,
   };
   return { headerName: "PAYMENT-SIGNATURE", headerValue: toBase64(JSON.stringify(body)) };
@@ -291,13 +323,13 @@ function sellerRetryWaitMs(validBefore: string, nowSec: number): number {
   return Math.min(remainingMs, MAX_AUTHORIZATION_WINDOW_SECONDS * 1000);
 }
 
-function signalUntilDeadline(caller: AbortSignal | undefined, waitMs: number): AbortSignal {
+/** 応答の**見出し**を待つ期限。見出しが来たら `headersArrived()` で時計を止める——払った後の本文を途中で切らない（0.13.0）。 */
+function headerDeadline(waitMs: number): { signal: AbortSignal; headersArrived: () => void } {
   // setTimeout（AbortSignal.timeout ではなく）にして、試験で時計を進められるようにする。
   const ctrl = new AbortController();
   const timer = setTimeout(() => ctrl.abort(new DOMException("seller wait deadline", "TimeoutError")), waitMs);
   (timer as { unref?: () => void }).unref?.();
-  if (caller === undefined) return ctrl.signal;
-  return (AbortSignal as { any: (signals: AbortSignal[]) => AbortSignal }).any([caller, ctrl.signal]);
+  return { signal: ctrl.signal, headersArrived: () => clearTimeout(timer) };
 }
 
 /**
@@ -402,6 +434,12 @@ export async function executeX402Payment(args: {
   /** 署名のドメインを引く profile。省略は `base`（今までの挙動）。`payOrRefuse` は必ず渡す。 */
   profile?: ChainProfile;
   x402Version: 1 | 2;
+  /** 呼び手が売り手へ送る見出しと本文。402 を読んだ時と同じものを渡す。 */
+  headers?: HeadersInit;
+  body?: SellerRequestBody | null;
+  rawAccept?: Record<string, unknown> | null;
+  /** 署名の**直前**に待つ。throw すれば署名しない（控えを先に書くための口）。 */
+  onSigning?: (authorization: Eip3009Authorization) => Promise<void>;
   fetch: typeof fetch;
   /** When true, the supplied `fetch` already caps the paid seller wait (e.g. `pay()` with `source: "sdk-pay"`). */
   sellerWaitOwnedByFetch?: boolean;
@@ -415,7 +453,9 @@ export async function executeX402Payment(args: {
     value: accept.amount,
     nowSec: Math.floor(Date.now() / 1000),
     maxTimeoutSeconds: accept.maxTimeoutSeconds,
+    x402Version: args.x402Version,
   });
+  await args.onSigning?.(authorization);
   const { signature } = await signX402Payment({
     account: args.account,
     accept,
@@ -431,6 +471,7 @@ export async function executeX402Payment(args: {
     accept,
     payload: { signature, authorization },
     resourceUrl: args.resource,
+    rawAccept: args.rawAccept ?? null,
   });
 
   const failed: X402PayResult = {
@@ -441,36 +482,38 @@ export async function executeX402Payment(args: {
     authorization,
     settlement: null,
     responseStatus: null,
+    response: null,
+    sellerError: null,
   };
 
   const waitMs = sellerRetryWaitMs(authorization.validBefore, Math.floor(Date.now() / 1000));
-  const sellerSignal = args.sellerWaitOwnedByFetch === true ? undefined : signalUntilDeadline(undefined, waitMs);
+  const deadline = args.sellerWaitOwnedByFetch === true ? null : headerDeadline(waitMs);
+  const sellerSignal = deadline?.signal;
   let response: Awaited<ReturnType<typeof fetch>>;
   try {
     response = await raceAbort(args.fetch(args.resource, {
-      method: args.method,
+      ...(sellerRequestInit({ method: args.method, headers: args.headers, body: args.body }, header) as RequestInit),
       redirect: "error",
       ...(sellerSignal === undefined ? {} : { signal: sellerSignal }),
-      headers: {
-        accept: "application/json",
-        [header.headerName]: header.headerValue,
-        ...(args.method === "POST" ? { "content-type": "application/json" } : {}),
-      },
-      ...(args.method === "POST" ? { body: "{}" } : {}),
     }), sellerSignal);
   } catch {
     return failed;
+  } finally {
+    deadline?.headersArrived();
   }
 
   const settlement = parseSettlementResponse(response.headers);
   const responseStatus = typeof response.status === "number" ? response.status : null;
+  const settled = settlementConfirmed(settlement, responseStatus);
   return {
     signed: true,
-    settled: settlementConfirmed(settlement, responseStatus),
+    settled,
     txHash: settlement?.transaction ?? null,
     nonce: authorization.nonce,
     authorization,
     settlement,
     responseStatus,
+    response,
+    sellerError: settled ? null : await readSellerError(response, settlement?.errorReason ?? null),
   };
 }

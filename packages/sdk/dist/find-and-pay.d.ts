@@ -1,4 +1,5 @@
 import { type SafePayOptions } from "./safe-pay.js";
+import type { PaymentState } from "./payment-guard.js";
 import type { SafePayReceipt } from "./safe-pay-receipt.js";
 /** How many find rows one call may try. The server returns at most three. Two leaves one retry. */
 export declare const DEFAULT_FIND_AND_PAY_MAX_CANDIDATES = 2;
@@ -37,6 +38,10 @@ export type FindAndPayOptions = {
      * this process. Pass {@link createFindAndPaySignatureStore} to start a fresh job.
      */
     signatureStore?: FindAndPaySignatureStore;
+    /** JSON-RPC URL read when a signed payment's result is unclear. Default: the chain's public RPC. `null` reads nothing. */
+    rpcUrl?: string | null;
+    /** How long the chain is read again for a payment whose answer was lost. Default 4000 ms. */
+    chainCheckMs?: number;
 };
 /**
  * Why a remembered signature must not be signed again.
@@ -104,7 +109,9 @@ export type FindAndPayResult = {
     /** USD signed in this call. Never above `maxUsd`. */
     spentUsd: number;
     reasonCodes: string[];
-    /** Set when a signature stopped the walk. Null when this call signed nothing. */
+    /** Set when a signature stopped the walk, from this call or an earlier one. Null when nothing stopped it. */
     evidence: FindAndPayEvidence | null;
+    /** What happened to the money: "paid", "may_have_paid" or "not_paid". An earlier payment that stopped the walk counts. */
+    paymentState: PaymentState;
 };
 export declare function findAndPay(source: FindAndPaySource, init: RequestInit | undefined, options: FindAndPayOptions): Promise<FindAndPayResult>;

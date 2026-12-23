@@ -39,6 +39,8 @@ export type SafePayJournalRecord = {
   state: "signing" | "paid" | "failed";
   /** The seller's settlement transaction, when it named one. */
   txHash: string | null;
+  /** True once the seller's answer came back for this payment. Absent on records written before 0.13.0. */
+  delivered?: boolean;
 };
 
 /**

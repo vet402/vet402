@@ -24,6 +24,9 @@ import {
   type PayReceipt,
   type PayerAccount,
 } from "./pay-or-refuse.js";
+import type { PaymentState } from "./payment-guard.js";
+import type { SafePayJournal, SafePayJournalRecord } from "./safe-pay-journal.js";
+import { assertSellerRequest, readChallengeHeader, type SellerRequestBody } from "./seller-request.js";
 
 const USDC_UNITS = 1_000_000;
 const WALLET_RE = /^0x[a-fA-F0-9]{40}$/;
@@ -68,6 +71,25 @@ export type PayOptions = {
    * Default {@link DEFAULT_PAID_RESPONSE_TIMEOUT_MS}. Does not cut off the request once headers arrive.
    */
   paidResponseTimeoutMs?: number;
+  /**
+   * JSON-RPC URL read after a signed payment whose result is unclear, and before the same request is signed again.
+   * Default: the chain's public RPC (`https://mainnet.base.org` on Base). `null` reads nothing, and then an unclear
+   * payment stays `may_have_paid`.
+   */
+  rpcUrl?: string | null;
+  /** How long the chain is read again for a payment whose answer was lost. Default 4000 ms. 0 reads once. */
+  chainCheckMs?: number;
+  /** Your name for this purchase. Calls with the same key share one payment. Default: wallet, chain, method, URL and body. */
+  idempotencyKey?: string;
+  /**
+   * Where the record of a signed payment is kept. It is written before the wallet signs and read before the next
+   * signature, so a retry from another process does not pay again. Default: memory of this process, for 24 hours.
+   */
+  paymentJournal?: SafePayJournal;
+  /** Buy again although an earlier payment for the same request went through without an answer. Default false. */
+  allowRepeatPayment?: boolean;
+  /** Used by safePay to name the journal it writes itself. */
+  journalScope?: object;
 };
 
 export type PayStatus = "paid" | "refused" | "failed" | "no_payment_required";
@@ -89,6 +111,14 @@ export type PayResult = {
   signed: boolean;
   txHash: string | null;
   receipt: PayReceipt | null;
+  /**
+   * What happened to the money. "paid": it moved. "may_have_paid": a signed payment exists and may have settled or
+   * may still settle. "not_paid": nothing was signed, or it expired unused. When the call stopped because of an
+   * earlier payment for the same request, this describes that earlier payment.
+   */
+  paymentState: PaymentState;
+  /** The earlier payment that stopped this call. Null otherwise. */
+  previousPayment: SafePayJournalRecord | null;
 };
 
 type Offer = { payTo: string; amountUsd: number };
@@ -121,7 +151,7 @@ function raceAbort<T>(promise: Promise<T>, signal: AbortSignal | null | undefine
 }
 
 function refused(reason: string, recommendation: string | null = null): PayResult {
-  return { status: "refused", response: null, recommendation, reasonCodes: [reason], signed: false, txHash: null, receipt: null };
+  return { status: "refused", response: null, recommendation, reasonCodes: [reason], signed: false, txHash: null, receipt: null, paymentState: "not_paid", previousPayment: null };
 }
 
 function assertReplayableBody(body: unknown): void {
@@ -136,8 +166,7 @@ function assertReplayableBody(body: unknown): void {
 }
 
 /** The first payable USDC offer on this chain, in the seller's order. Null when none can be read. */
-function readOffer(response: Response, network: ChainProfileName): Offer | null {
-  const raw = response.headers.get("payment-required");
+function readOffer(raw: string | null, network: ChainProfileName): Offer | null {
   if (!raw) return null;
   const profile = CHAIN_PROFILES[network];
   try {
@@ -184,9 +213,9 @@ export async function pay(url: string | URL, init: RequestInit | undefined, opti
   assertReplayableBody(init?.body);
 
   const method = (init?.method ?? "GET").toUpperCase();
+  assertSellerRequest({ method, headers: init?.headers, body: init?.body });
   const baseFetch = options.fetch ?? globalThis.fetch;
   const apiBase = (options.apiUrl ?? DEFAULT_API_URL).replace(/\/$/, "");
-  let sellerAnswer: Response | null = null;
 
   // Every request to the seller carries the caller's method, headers and body. A URL with no record
   // can only pass through the payee score, so that read is closed unless the caller allowed it.
@@ -325,7 +354,6 @@ export async function pay(url: string | URL, init: RequestInit | undefined, opti
       try {
         const answer = await raceAbort(paidFlight, paidWaitSignal);
         paidWaitSignal?.removeEventListener("abort", cutPaidRequest);
-        sellerAnswer = answer.clone();
         return answer;
       } catch (err) {
         cutPaidRequest();
@@ -348,10 +376,13 @@ export async function pay(url: string | URL, init: RequestInit | undefined, opti
       const answer = await raceAbort(baseFetch(resource, unpaidFetchInit), gate.waitSignal);
       gate.onHeaders();
       if (answer.status === 402) {
-        // Only the payment-required header of a 402 is read. Drop its body so a seller that never ends it
-        // cannot hold the connection open.
+        // x402 v2 puts the terms in a header. v1 puts them in the body, which is read with a size and time limit.
+        // Either way the body is dropped here, so a seller that never ends it cannot hold the connection open.
+        const terms = await readChallengeHeader(answer, requestTimeoutMs);
         await answer.body?.cancel().catch(() => undefined);
-        return new Response(null, { status: 402, statusText: answer.statusText, headers: answer.headers });
+        const termHeaders = new Headers(answer.headers);
+        if (terms !== null) termHeaders.set("payment-required", terms);
+        return new Response(null, { status: 402, statusText: answer.statusText, headers: termHeaders });
       }
       return answer;
     } catch (err) {
@@ -368,11 +399,11 @@ export async function pay(url: string | URL, init: RequestInit | undefined, opti
   }
   if (first.status !== 402) {
     if (first.ok) {
-      return { status: "no_payment_required", response: first, recommendation: null, reasonCodes: [], signed: false, txHash: null, receipt: null };
+      return { status: "no_payment_required", response: first, recommendation: null, reasonCodes: [], signed: false, txHash: null, receipt: null, paymentState: "not_paid", previousPayment: null };
     }
     return refused("no_payment_request");
   }
-  const offer = readOffer(first, network);
+  const offer = readOffer(first.headers.get("payment-required"), network);
   if (offer === null) return refused("no_eligible_accept");
   if (offer.amountUsd > maxUsd) return refused("price_above_ceiling");
 
@@ -390,6 +421,14 @@ export async function pay(url: string | URL, init: RequestInit | undefined, opti
     account: options.account,
     policy,
     source: "sdk-pay",
+    ...(init?.headers == null ? {} : { headers: init.headers }),
+    ...(init?.body == null ? {} : { body: init.body as SellerRequestBody }),
+    ...(options.rpcUrl === undefined ? {} : { rpcUrl: options.rpcUrl }),
+    ...(options.chainCheckMs === undefined ? {} : { chainCheckMs: options.chainCheckMs }),
+    ...(options.idempotencyKey === undefined ? {} : { idempotencyKey: options.idempotencyKey }),
+    ...(options.paymentJournal === undefined ? {} : { paymentJournal: options.paymentJournal }),
+    ...(options.allowRepeatPayment === undefined ? {} : { allowRepeatPayment: options.allowRepeatPayment }),
+    ...(options.journalScope === undefined ? {} : { journalScope: options.journalScope }),
     ...(options.apiKey === undefined ? {} : { apiKey: options.apiKey }),
     ...(options.apiUrl === undefined ? {} : { apiUrl: options.apiUrl }),
     ...(options.decisionStore === undefined ? {} : { decisionStore: options.decisionStore }),
@@ -397,11 +436,13 @@ export async function pay(url: string | URL, init: RequestInit | undefined, opti
 
   return {
     status: result.status,
-    response: result.status === "refused" ? null : sellerAnswer,
+    response: result.response ?? null,
     recommendation: typeof result.decision.decision?.recommendation === "string" ? result.decision.decision.recommendation : null,
     reasonCodes: result.decision.reason_codes,
     signed: result.signed,
     txHash: result.txHash,
     receipt: result.receipt ?? null,
+    paymentState: result.paymentState ?? "not_paid",
+    previousPayment: result.previousPayment ?? null,
   };
 }
