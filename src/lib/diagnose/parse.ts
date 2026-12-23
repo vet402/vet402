@@ -10,6 +10,10 @@ export type ParsedAccept = {
   resource: string | null;
   extra: Record<string, unknown> | null;
   index: number;
+  /** 402 に数で書いてあった時だけ。標準の v2 の売り手は、払う側が送り返す accepted がこの欄まで同じでないと断る。 */
+  maxTimeoutSeconds?: number;
+  /** この accept が載っていた 402 の版（支払い側の parseChallenge と同じ規則: 1 と書いてあれば 1、ほかは 2）。 */
+  x402Version?: 1 | 2;
 };
 
 export type ParsedChallenge = {
@@ -47,7 +51,7 @@ function versionOk(value: unknown): boolean {
   return n === 1 || n === 2;
 }
 
-function readAccept(raw: unknown, index: number): ParsedAccept | null {
+function readAccept(raw: unknown, index: number, x402Version: 1 | 2): ParsedAccept | null {
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null;
   const row = raw as Record<string, unknown>;
   const amount = typeof row.amount === "string" ? row.amount : typeof row.maxAmountRequired === "string" ? row.maxAmountRequired : "";
@@ -61,6 +65,8 @@ function readAccept(raw: unknown, index: number): ParsedAccept | null {
     resource: readResource(row.resource),
     extra,
     index,
+    ...(typeof row.maxTimeoutSeconds === "number" ? { maxTimeoutSeconds: row.maxTimeoutSeconds } : {}),
+    x402Version,
   };
 }
 
@@ -79,7 +85,7 @@ export function parseChallengeText(text: string): ParsedChallenge | null {
   }
   const accepts: ParsedAccept[] = [];
   for (let i = 0; i < acceptsRaw.length; i += 1) {
-    const row = readAccept(acceptsRaw[i], i);
+    const row = readAccept(acceptsRaw[i], i, root.x402Version === 1 ? 1 : 2);
     if (!row) return { versionOk: false, accepts: [], topResource: readResource(root.resource) };
     accepts.push(row);
   }

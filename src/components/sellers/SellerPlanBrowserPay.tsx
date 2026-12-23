@@ -35,9 +35,13 @@ import {
   SELLER_PLAN_HOST_NOT_PROVEN_MESSAGE,
   sellerPlanQuoteErrorMessage,
   sellerPlanProofConfirmErrorMessage,
+  sellerPlanConnectErrorMessage,
+  sellerPlanWalletErrorMessage,
+  sellerPlanCodeIsContractWallet,
+  SELLER_PLAN_CONTRACT_WALLET_MESSAGE,
 } from "@/lib/billing/seller-plan-browser";
 import { BASE_CHAIN_ID } from "@/lib/chain/config";
-import { browserEthProvider, ethRequestAccounts, ethSwitchChain } from "@/lib/wallet/eip1193";
+import { browserEthProvider, ethPickOtherAccount, ethRequestAccounts, ethSwitchChain, ethWatch } from "@/lib/wallet/eip1193";
 
 const PATH = "/sellers/plan";
 
@@ -161,6 +165,32 @@ export default function SellerPlanBrowserPay({ host }: Props) {
     };
   }, [host]);
 
+  // Follow an account change made in the wallet, so the page never asks an account the person has left.
+  const connected = account !== null;
+  useEffect(() => {
+    const eth = browserEthProvider();
+    if (!eth || !connected) return;
+    return ethWatch(eth, { onAccount: setAccount });
+  }, [connected]);
+
+  const pickAnother = useCallback(async () => {
+    const eth = browserEthProvider();
+    if (!eth) return;
+    setBusy(true);
+    try {
+      const picked = await ethPickOtherAccount(eth);
+      if (picked.kind === "picked") {
+        setAccount(picked.account);
+        // A held signature keeps its own message. It belongs to a payment that may already have gone through.
+        if (!signatureHeld && !statusUnknown && !proofReissueRequired && phase !== "paid") setMessage(null);
+      } else if (picked.kind === "unsupported") {
+        setMessage("This wallet has no account picker for sites. Change the account in the wallet and this page follows.");
+      }
+    } finally {
+      setBusy(false);
+    }
+  }, [phase, proofReissueRequired, signatureHeld, statusUnknown]);
+
   const connect = useCallback(async () => {
     const eth = browserEthProvider();
     if (!eth) {
@@ -171,8 +201,8 @@ export default function SellerPlanBrowserPay({ host }: Props) {
     try {
       setAccount(await ethRequestAccounts(eth));
       setMessage(null);
-    } catch {
-      setMessage("Wallet connection was rejected.");
+    } catch (error) {
+      setMessage(sellerPlanConnectErrorMessage(error));
     } finally {
       setBusy(false);
     }
@@ -353,6 +383,12 @@ export default function SellerPlanBrowserPay({ host }: Props) {
         setMessage(gate);
         return;
       }
+      // A wallet that cannot read code here is not stopped. The server still checks the signature before it charges.
+      const code = await eth.request({ method: "eth_getCode", params: [account, "latest"] }).catch(() => null);
+      if (sellerPlanCodeIsContractWallet(code)) {
+        setMessage(SELLER_PLAN_CONTRACT_WALLET_MESSAGE);
+        return;
+      }
       const result = await runSellerPlanBrowserPay({
         host: startedHost,
         account,
@@ -381,8 +417,8 @@ export default function SellerPlanBrowserPay({ host }: Props) {
       funnelEvent("paid", startedHost);
       setPhase((p) => sellerPlanBrowserPhaseAfterHostAsync(startedHost, hostRef.current, p, "pay_settled"));
       setMessage(sellerPlanBrowserPayResultMessage(result.body));
-    } catch {
-      if (hostRef.current === startedHost) setMessage("Signing or payment failed.");
+    } catch (error) {
+      if (hostRef.current === startedHost) setMessage(sellerPlanWalletErrorMessage(error));
     } finally {
       payInFlight.current = false;
       setBusy(false);
@@ -447,7 +483,12 @@ export default function SellerPlanBrowserPay({ host }: Props) {
           Connect wallet
         </button>
       ) : (
-        <p className="text-sm">Connected: {account}</p>
+        <div className="space-y-2">
+          <p className="break-all text-sm">Connected: {account}</p>
+          <button type="button" className={buttonClass({ variant: "secondary", size: "sm" })} disabled={busy} onClick={() => void pickAnother()}>
+            Use another account
+          </button>
+        </div>
       )}
       <ol className="list-decimal space-y-3 pl-5">
         <li>

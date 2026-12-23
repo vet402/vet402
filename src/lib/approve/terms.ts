@@ -1,5 +1,6 @@
 import { canonicalNetwork, pinnedAssetFor, usdAtomic } from "@/lib/diagnose/assets";
 import type { ParsedAccept } from "@/lib/diagnose/parse";
+import { declaredPayTosFor, evmChainFor } from "@/lib/observatory/x402-payer";
 import type { CheckSellerOutput } from "@/lib/mcp/schemas";
 import {
   matchDeclaredPayTerms,
@@ -32,7 +33,18 @@ function ledgerAmountForAccept(accept: TermsAccept): string | null {
   return usd;
 }
 
+/**
+ * 承認ページが署名できる Base USDC の accept を1つ選ぶ。
+ * - maxTimeoutSeconds と extra はそのまま持つ。標準の v2 の売り手（@x402/core）は、ヘッダの accepted を自分の 402 と
+ *   欄ごとに比べ、1つでも欠けると "No matching payment requirements" で断る（2026-12-23 まで欠けていた）。
+ * - Permit2 の accept や、名前・版が USDC と違う accept は、承認ページの署名（EIP-3009）では払えないので選ばない。
+ *   判定は vet402 自身の支払いと同じ述語。
+ */
 export function pickBaseAcceptFromParsed(accepts: ParsedAccept[]): TermsAccept | null {
+  return pickBasePayable(accepts)?.accept ?? null;
+}
+
+export function pickBasePayable(accepts: ParsedAccept[]): { accept: TermsAccept; x402Version: 1 | 2 } | null {
   for (const row of accepts) {
     if (canonicalNetwork(row.network) !== APPROVAL_NETWORK) continue;
     const normalized = normalizeAccept({
@@ -41,9 +53,13 @@ export function pickBaseAcceptFromParsed(accepts: ParsedAccept[]): TermsAccept |
       amount: row.amount,
       asset: row.asset,
       payTo: row.payTo,
+      maxTimeoutSeconds: row.maxTimeoutSeconds,
       extra: row.extra ?? undefined,
     });
-    if (normalized && normalized.network === TERMS_BASE_NETWORK) return normalized;
+    if (!normalized || normalized.network !== TERMS_BASE_NETWORK) continue;
+    const chain = evmChainFor(APPROVAL_NETWORK);
+    if (!chain || declaredPayTosFor(chain, [normalized]).length === 0) continue;
+    return { accept: normalized, x402Version: row.x402Version ?? 2 };
   }
   return null;
 }

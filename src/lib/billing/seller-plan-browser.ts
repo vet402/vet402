@@ -19,7 +19,7 @@ import {
   sellerPlanWellKnownUrl,
 } from "@/lib/billing/seller-plan-terms";
 import type { EthProvider } from "@/lib/wallet/eip1193";
-import { ethSignTypedDataV4 } from "@/lib/wallet/eip1193";
+import { ethSignTypedDataV4, walletErrorKind, walletErrorText } from "@/lib/wallet/eip1193";
 
 export const SELLER_PLAN_FUNNEL_EVENTS = {
   proofIssued: "seller_plan_proof_issued",
@@ -181,8 +181,50 @@ export function mayRequestPaymentSignature(phase: SellerPlanBrowserPhase): boole
 
 export function baseChainGateMessage(chainId: number | null): string | null {
   if (chainId === BASE_CHAIN_ID) return null;
-  if (chainId === null) return "vet402 could not read the wallet chain. Switch to Base before signing.";
+  if (chainId === null) return "vet402 could not read the wallet's network, so nothing was signed. Press Sign payment on Base to ask the wallet again.";
   return `This payment is on Base (chain id ${BASE_CHAIN_ID}). The wallet stayed on chain id ${chainId}. Approve the switch to Base in the wallet, then press Sign payment on Base again.`;
+}
+
+/** 署名の前か署名の窓で止まった時の文。支払いの POST はまだ送っていないので、お金は動いていない（POST の後の失敗は hold になり、ここへ来ない）。 */
+export function sellerPlanWalletErrorMessage(error: unknown): string {
+  const head = "No payment was taken.";
+  switch (walletErrorKind(error)) {
+    case "refused":
+      return `${head} The signature was declined in the wallet. Press Sign payment on Base to open it again.`;
+    case "pending":
+      return `${head} The wallet already has a request open. Open the wallet and finish it, then press Sign payment on Base again.`;
+    case "unauthorized":
+      return `${head} The wallet no longer shares this account with this page. Press Use another account and pick it again.`;
+    case "wrong_chain":
+      return `${head} The wallet was still changing networks. Press Sign payment on Base again.`;
+    default: {
+      const raw = walletErrorText(error);
+      return `${head} The signing step did not finish. Press Sign payment on Base again or use another account.${raw ? ` The error said: ${raw}` : ""}`;
+    }
+  }
+}
+
+/** 接続の失敗。利用者が断った時だけ「断った」と言う。 */
+export function sellerPlanConnectErrorMessage(error: unknown): string {
+  const kind = walletErrorKind(error);
+  if (kind === "refused") return "The connection was declined in the wallet. Press Connect wallet to try again.";
+  if (kind === "pending") return "The wallet already has a request open. Open the wallet and finish it, then press Connect wallet again.";
+  const raw = walletErrorText(error);
+  return `The wallet did not connect. Unlock the wallet and press Connect wallet again.${raw ? ` The wallet said: ${raw}` : ""}`;
+}
+
+/** Safe などのコントラクトの財布。この支払いは EOA の署名だけなので、署名の前に止める。EIP-7702 の委任（0xef0100…）は EOA の署名が通るので止めない。 */
+export const SELLER_PLAN_CONTRACT_WALLET_MESSAGE =
+  "No payment was taken. This account is a smart contract wallet, and this payment needs a plain account signature. Press Use another account.";
+
+export function sellerPlanCodeIsContractWallet(code: unknown): boolean {
+  return typeof code === "string" && /^0x[0-9a-fA-F]+$/.test(code) && !/^0xef0100[0-9a-fA-F]{40}$/i.test(code);
+}
+
+/** 答えの Date ヘッダ（サーバーの時刻・秒）。無ければ null。端末の時計がずれていると validBefore が短すぎ・長すぎで断られる。 */
+export function serverDateSec(res: Response): number | null {
+  const ms = Date.parse(res.headers.get("date") ?? "");
+  return Number.isFinite(ms) ? Math.floor(ms / 1000) : null;
 }
 
 export type SellerPlan402Body = {
@@ -494,6 +536,9 @@ export function sellerPlanPayRefusalMessage(body: SellerPlanPayPostBody): string
   if (code === "signature_does_not_match_from" || code.startsWith("invalid_exact_evm_") || code === "payment_invalid") {
     return `${head} The wallet signature could not be checked (${code}). Sign again from the same wallet.`;
   }
+  if (code === "valid_before_too_soon" || code === "expired_unused") {
+    return `${head} The wallet window stayed open too long and that signature ran out. Sign again.`;
+  }
   if (code === "seller_plan_signature_refused") return `${head} The signature was refused in the wallet.`;
   if (code === "host_not_proven") return `${head} ${SELLER_PLAN_HOST_NOT_PROVEN_MESSAGE}`;
   if (code === "payment_already_used" || code === "used_elsewhere") {
@@ -656,7 +701,7 @@ export async function runSellerPlanBrowserPay(input: {
   }
   if (!input.eth) return { kind: "error", message: "No browser wallet found (EIP-1193)." };
   const signPayment = input.signPayment ?? signSellerPlanPayment;
-  const { header } = await signPayment(input.eth, input.account, quoteBody, input.nowSec);
+  const { header } = await signPayment(input.eth, input.account, quoteBody, input.nowSec ?? serverDateSec(quoteRes) ?? undefined);
   let payRes: Response;
   try {
     payRes = await fetchImpl(sellerPlanPayPostUrl(input.host), {

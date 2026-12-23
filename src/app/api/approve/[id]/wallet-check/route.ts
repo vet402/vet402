@@ -6,6 +6,7 @@ import { handleApprovalWalletCheck } from "@/lib/approve/handle-wallet-check";
 import { validateApprovePostOrigin } from "@/lib/approve/origin";
 import { APPROVE_SIGN_PER_MIN, approveSignRateLimitKey } from "@/lib/approve/rate-limit";
 import { readBaseWalletCode } from "@/lib/approve/wallet-code";
+import { defaultPayerUsdcBalance } from "@/lib/observatory/payer-funds";
 import { exportDisallowedMethodHandlers } from "@/lib/api/method-not-allowed";
 import { logServerErrorSafe } from "@/lib/util/log-safe";
 
@@ -38,9 +39,17 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
     return NextResponse.json({ error: "invalid_body" }, { status: 400, headers: NO_STORE });
   }
   try {
-    const result = await handleApprovalWalletCheck(db, id, body, { readWalletCode: readBaseWalletCode });
+    const result = await handleApprovalWalletCheck(db, id, body, {
+      readWalletCode: readBaseWalletCode,
+      readUsdcBalance: (owner) => defaultPayerUsdcBalance({ chain: "base", owner }),
+    });
     return NextResponse.json(
-      { ok: result.code === "eoa", code: result.code, ...(result.reason ? { reason: result.reason } : {}) },
+      {
+        ok: result.code === "eoa",
+        code: result.code,
+        ...(result.reason ? { reason: result.reason } : {}),
+        ...(result.code === "eoa" ? { server_time: result.server_time, funded: result.funded ?? null } : {}),
+      },
       { status: result.status, headers: NO_STORE },
     );
   } catch (error) {

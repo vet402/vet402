@@ -8,7 +8,7 @@ import { parseListingNetworkQuery } from "@/lib/answer/network-query";
 import { APPROVAL_NETWORK, APPROVE_PAGE_BASE } from "./constants";
 import { nextAfterApprovalRequest, type ApprovalNextFields } from "./next-action";
 import { expiresAtFrom, insertApprovalRequest, mintApprovalInsertSecrets, newApprovalId } from "./store";
-import { pickBaseAcceptFromParsed, termsFromLiveAndCheck, withinOptionalMaxUsd } from "./terms";
+import { pickBasePayable, termsFromLiveAndCheck, withinOptionalMaxUsd } from "./terms";
 import { pinnedAssetFor, usdAtomic } from "@/lib/diagnose/assets";
 import { withinUserApprovalCap, type UserApprovalCap } from "./user-cap";
 
@@ -119,7 +119,7 @@ export async function requestPaymentApproval(
     };
   }
 
-  const baseTerms = pickBaseAcceptFromParsed(live.payableAccepts);
+  const baseTerms = pickBasePayable(live.payableAccepts);
   if (!baseTerms) {
     return {
       ok: false,
@@ -129,9 +129,9 @@ export async function requestPaymentApproval(
     };
   }
 
-  const accept = baseTerms;
+  const { accept, x402Version } = baseTerms;
 
-  const terms = termsFromLiveAndCheck(seller, accept, 2, null);
+  const terms = termsFromLiveAndCheck(seller, accept, x402Version, null);
   if ("reason" in terms) {
     return { ok: false, refused: true, reason: terms.reason, codes: terms.codes };
   }

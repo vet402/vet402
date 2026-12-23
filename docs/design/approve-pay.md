@@ -10,9 +10,24 @@ MCP agents can call `request_payment_approval` so a human reviews vet402's ALLOW
 2. Server → `check_x402_seller`, then `diagnoseLive` (unpaid 402 read).
 3. Server creates `payment_approval_requests` row only if recommendation is ALLOW and live Base USDC terms match `verified_terms` via `matchDeclaredPayTerms`.
 4. Human opens `https://vet402.com/approve/<id>` (no retrieval token in the URL). Server issues a per-page-load action token (stored as sha256). Human connects EIP-1193 wallet and signs `TransferWithAuthorization` using the server-chosen EIP-3009 nonce for that row.
-5. Server verifies signature (amount, payTo, asset, validBefore window), stores encoded payment header once.
+5. Server verifies signature (amount, payTo, asset, time window), writes it in the form USDC accepts (`v` 27/28, low `s`, checksummed addresses), stores encoded payment header once.
 6. Agent → `get_payment_approval` with `id` and `retrieval_token` → attaches header (once) → calls seller.
 7. Agent may use `check_payment_proof` / `check_after_payment` per `after_pay` hints.
+
+## The approve page and a real wallet
+
+Since 2026-12-23 (`src/app/approve/[id]/ApproveWallet.tsx`, sentences in `src/lib/approve/page-text.ts`):
+
+1. Connect, or no step at all when the wallet already shares an account with vet402.com. The page asks `/api/approve/<id>/wallet-check` at once. A wallet with an EIP-7702 delegation, a contract wallet, an unreadable account or an account short of USDC keeps Approve disabled, with the reason and the next step next to it.
+2. One press of **Approve payment** moves the wallet to Base (`ethEnsureChain`), runs `wallet-check` again, reads the chain again, then asks for the signature. MetaMask keeps one network per site. It switches with no window when the site already has permission for Base, and with one window when it does not. A declined switch asks for no signature and changes the button to "Switch to Base and approve".
+3. `accountsChanged` and `chainChanged` update the page and run the check again. "Use another account" opens the wallet's picker (`wallet_requestPermissions`).
+4. The remaining time counts down from the server's clock. At zero the buttons go away.
+
+Time in the signature comes from `server_time` in the `wallet-check` answer, never from the device: `validAfter` = server time - 600 seconds (the same value as the x402 v1 client in `@x402/evm`), `validBefore` = server time + 600 seconds. The server accepts `validAfter` up to 1,200 seconds old, so the wallet window may stay open for 9.5 minutes. After that the answer is `authorization_expired` and the person can press Approve again (same nonce, so at most one signature can ever settle).
+
+The stored `accepted` keeps `maxTimeoutSeconds` and `extra` from the live 402. A standard v2 seller (`@x402/core`) compares `accepted` with its own terms field by field and answers "No matching payment requirements" when one is missing. A 402 that says `x402Version: 1` gets an `X-PAYMENT` header.
+
+Checks: `tests/approve-wallet-page.test.ts` and `tests/approve-real-wallet.pg.test.ts` press the real page with a wallet that follows MetaMask's rules (`tests/helpers/metamask-wallet.ts`). `npx tsx scripts/check-approval-on-base.ts` simulates the signature on the real Base USDC contract with `eth_call` and sends nothing. `tests/wallet-pages-guard.test.ts` fails when a new page asks for a signature without the chain switch or `EIP712Domain`.
 
 ## Next step in each answer
 
@@ -55,7 +70,7 @@ Since 2026-12-23 both tools return `next_step` (text) and `next_action` (the `Ne
 | Signature replay on another request id | Each row stores one EIP-3009 nonce; sign rejects nonce mismatch |
 | vet402 hot wallet | No server-side signing; browser wallet only |
 | Log leakage | Routes use `logServerErrorSafe`; signatures not logged |
-| Oversized authorization window | `validBefore` bounded above and below server time |
+| Oversized authorization window | `validBefore` bounded above and below server time. `validAfter` at most 1,200 seconds old |
 | WARN/BLOCK seller | Request refused; no row |
 | DB unavailable | MCP 503; page 404 |
 

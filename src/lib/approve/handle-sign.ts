@@ -5,7 +5,8 @@ type Db = NodePgDatabase<typeof schema>;
 import type { ChallengeAccept } from "@/lib/observatory/x402-payer";
 import { verifyEip3009Nonce, verifySecretSha256 } from "./secrets";
 import { approveWithSignature, getApprovalById } from "./store";
-import { parseApprovalSignBody, verifyApprovalSignature } from "./verify-signature";
+import { getAddress } from "viem";
+import { approvalAuthorizationRanOut, canonicalUsdcSignature, parseApprovalSignBody, verifyApprovalSignature } from "./verify-signature";
 import { checkApprovalWallet, type WalletCodeReader } from "./wallet-code";
 
 export type ApprovalSignDeps = {
@@ -37,12 +38,14 @@ export async function handleApprovalSign(
   }
 
   const nowSec = Math.floor(Date.now() / 1000);
+  if (approvalAuthorizationRanOut(parsed.authorization, nowSec)) return { status: 400, code: "authorization_expired" };
   const ok = await verifyApprovalSignature(
     { network: row.network, asset: row.asset, amount: row.amount, payTo: row.payTo },
     parsed,
     nowSec,
   );
-  if (!ok) return { status: 400, code: "signature_mismatch" };
+  const signature = canonicalUsdcSignature(parsed.signature);
+  if (!ok || !signature) return { status: 400, code: "signature_mismatch" };
 
   // 画面は署名の前に同じ確認をする（wallet-check）。ここは画面を通らない POST への最後の関門。
   // 読めないときも止める（理由は wallet-code.ts）。
@@ -56,7 +59,15 @@ export async function handleApprovalSign(
   const result = await approveWithSignature(
     db,
     id,
-    parsed,
+    // 標準のクライアントと同じ書き方で渡す（アドレスは EIP-55、署名は USDC が受ける形）。署名の対象の値は変わらない。
+    {
+      signature,
+      authorization: {
+        ...parsed.authorization,
+        from: getAddress(parsed.authorization.from),
+        to: getAddress(parsed.authorization.to),
+      },
+    },
     row.listingUrl,
     accepted,
     row.x402Version as 1 | 2,
