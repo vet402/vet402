@@ -21,10 +21,16 @@ function capNumber(value) {
         return null;
     return value;
 }
-function parseCapsMap(raw, caseInsensitiveKeys) {
+function parseCapsMap(raw, rejectCaseOnlyDuplicates) {
     if (!isPlainObject(raw))
         return null;
     const out = {};
+    const keys = Object.keys(raw);
+    if (rejectCaseOnlyDuplicates) {
+        const lowered = keys.map((k) => k.toLowerCase());
+        if (new Set(lowered).size !== lowered.length)
+            return null;
+    }
     for (const [key, row] of Object.entries(raw)) {
         if (typeof key !== "string" || !isPlainObject(row))
             return null;
@@ -38,13 +44,12 @@ function parseCapsMap(raw, caseInsensitiveKeys) {
             return null;
         if (row.maxCountPerHour !== undefined && hour === null)
             return null;
-        const mapKey = caseInsensitiveKeys ? key.toLowerCase() : key;
         const caps = {};
         if (day !== undefined && day !== null)
             caps.maxPerDayUsd = day;
         if (hour !== undefined && hour !== null)
             caps.maxCountPerHour = hour;
-        out[mapKey] = caps;
+        out[key] = caps;
     }
     return out;
 }
@@ -133,22 +138,40 @@ export function parseSpendRulesFileJson(parsed) {
 export function spendRulesFilePermissionsOk(stat, processUid) {
     if (!stat.isFile)
         return false;
-    if ((stat.mode & 0o077) !== 0)
+    if ((stat.mode & 0o022) !== 0)
         return false;
     return stat.uid === processUid || stat.uid === 0;
 }
+function parentDirPermissionsOk(mode) {
+    if ((mode & 0o022) !== 0)
+        return false;
+    if ((mode & 0o1000) !== 0)
+        return false;
+    return true;
+}
 export async function loadSpendRulesFile(path) {
     const fs = await import("node:fs/promises");
-    const { realpath } = await import("node:fs/promises");
+    const { realpath, open } = await import("node:fs/promises");
+    const { dirname } = await import("node:path");
     let text;
-    let stat;
     try {
         const target = await realpath(path);
-        stat = await fs.stat(target);
-        if (!spendRulesFilePermissionsOk({ mode: stat.mode, uid: stat.uid, isFile: stat.isFile() }, process.getuid?.() ?? stat.uid)) {
+        const parentPath = await realpath(dirname(target));
+        const parentStat = await fs.stat(parentPath);
+        if (!parentDirPermissionsOk(parentStat.mode)) {
             return { ok: false, code: "spend_rules_invalid" };
         }
-        text = await fs.readFile(target, "utf8");
+        const handle = await open(target, "r");
+        try {
+            const stat = await handle.stat();
+            if (!spendRulesFilePermissionsOk({ mode: stat.mode, uid: stat.uid, isFile: stat.isFile() }, process.getuid?.() ?? stat.uid)) {
+                return { ok: false, code: "spend_rules_invalid" };
+            }
+            text = await handle.readFile("utf8");
+        }
+        finally {
+            await handle.close();
+        }
     }
     catch (error) {
         if (error?.code === "ENOENT")

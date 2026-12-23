@@ -15,8 +15,13 @@ import {
 
 export const LEDGER_VERSION = 1 as const;
 export const DAY_MS = 24 * 60 * 60 * 1000;
+export const HOUR_MS = 60 * 60 * 1000;
 export const PRUNE_AFTER_MS = 7 * DAY_MS;
 const MICROS_PER_USD = 1_000_000n;
+const MAX_EXACT_MICROS = BigInt(Number.MAX_SAFE_INTEGER);
+const SHA256_HEX = /^[0-9a-f]{64}$/i;
+const EVM_FACT_KEYS = new Set(["nonce", "validAfter", "validBefore"]);
+const SVM_FACT_KEYS = new Set(["memo", "messageB64", "lastValidBlockHeight", "signedSlot"]);
 
 export const SPEND_LEDGER_FAILURES = [
   "spend_ledger_unreadable",
@@ -149,9 +154,28 @@ function parseMicrosString(raw: unknown): bigint | null {
   }
 }
 
+function isLedgerHost(host: string): boolean {
+  if (host.length === 0 || host.length > 253) return false;
+  if (host.includes("://") || host.includes("/") || host.includes("?") || host.includes("#")) return false;
+  return true;
+}
+
+function isLedgerApprovalUrl(url: string): boolean {
+  if (url.includes("?") || url.includes("#")) return false;
+  if (url.toLowerCase().includes("retrieval_token")) return false;
+  return true;
+}
+
+function isSha256Hex(value: string): boolean {
+  return SHA256_HEX.test(value);
+}
+
 function parseEvm(raw: unknown): SpendLedgerEvmFacts | null {
   if (raw === null) return null;
   if (!isPlainObject(raw)) return null;
+  for (const key of Object.keys(raw)) {
+    if (!EVM_FACT_KEYS.has(key)) return null;
+  }
   if (typeof raw.nonce !== "string" || typeof raw.validAfter !== "string" || typeof raw.validBefore !== "string") return null;
   return { nonce: raw.nonce, validAfter: raw.validAfter, validBefore: raw.validBefore };
 }
@@ -159,6 +183,9 @@ function parseEvm(raw: unknown): SpendLedgerEvmFacts | null {
 function parseSvm(raw: unknown): SpendLedgerSvmFacts | null {
   if (raw === null) return null;
   if (!isPlainObject(raw)) return null;
+  for (const key of Object.keys(raw)) {
+    if (!SVM_FACT_KEYS.has(key)) return null;
+  }
   if (typeof raw.memo !== "string" || typeof raw.messageB64 !== "string") return null;
   const lvb = raw.lastValidBlockHeight;
   const slot = raw.signedSlot;
@@ -212,6 +239,11 @@ export function validateSpendLedgerRow(raw: unknown): SpendLedgerRow | null {
   const resourceId = raw.resourceId as string;
   const requestKey = raw.requestKey as string;
 
+  if (!isLedgerHost(host)) return null;
+  if (!isSha256Hex(requestKey)) return null;
+  if (raw.jobKeys.some((k) => typeof k !== "string" || !isSha256Hex(k))) return null;
+  if (raw.approvalUrl !== undefined && !isLedgerApprovalUrl(raw.approvalUrl)) return null;
+
   return {
     id: raw.id as string,
     state,
@@ -258,9 +290,8 @@ export function emptySpendLedgerFile(): SpendLedgerFile {
 }
 
 function countsTowardMainnetTotals(row: SpendLedgerRow): boolean {
-  if (row.testnet) return false;
   const profile = profileForCaip2(row.network);
-  if (profile !== null) return profile.name !== "base-sepolia";
+  if (profile !== null) return profile.attest;
   return true;
 }
 
@@ -273,9 +304,11 @@ function inRollingDay(at: number, nowMs: number): boolean {
   return typeof at === "number" && Number.isFinite(at) && at >= nowMs - DAY_MS;
 }
 
-/** Micro-dollars to USD number for {@link evaluateSpendRules} (finite non-negative only). */
+/** Micro-dollars to USD for {@link evaluateSpendRules}; never rounds below the true micro amount. */
 export function microsToUsd(micros: bigint): number {
-  return Number(micros) / Number(MICROS_PER_USD);
+  const microsNum = Number(micros);
+  if (!Number.isFinite(microsNum) || microsNum < 0) return Number.NaN;
+  return Math.ceil(microsNum - 1e-9) / 1_000_000;
 }
 
 /** Rows that should feed spend-rule windows. Future-dated rows still count when the clock moves back. */
@@ -307,6 +340,7 @@ export function pruneSpendLedgerRows(rows: SpendLedgerRow[], nowMs: number): Spe
 }
 
 export function isSpendRowPending(row: SpendLedgerRow, nowMs: number): boolean {
+  if (row.state === "unknown" && row.sent === false) return false;
   if (row.state === "reserved" || row.state === "unknown") return true;
   if (row.state === "settled" && row.delivered === false) {
     return inRollingDay(row.at, nowMs) || inRollingDay(row.updatedAt, nowMs);
@@ -335,6 +369,9 @@ export function findPendingCollision(
   return null;
 }
 
+/** Caller context for spend rules. Amount for caps is always taken from {@link ReservePaymentInput.amountMicros}. */
+export type ReservePaymentRuleContext = Omit<SpendIntent, "amountUsd">;
+
 export type ReservePaymentInput = {
   nowMs: number;
   amountMicros: string;
@@ -351,7 +388,7 @@ export type ReservePaymentInput = {
   evm: SpendLedgerEvmFacts | null;
   svm: SpendLedgerSvmFacts | null;
   tool: string | null;
-  intent: SpendIntent;
+  intent: ReservePaymentRuleContext;
   rules: SpendRules | null;
   rulesEnforced: boolean;
 };
@@ -360,11 +397,162 @@ export type ReservePaymentResult =
   | { ok: true; row: SpendLedgerRow; ledger: SpendLedgerFile }
   | { ok: false; refusal: SpendLedgerRefusal };
 
+function usdCapToMicros(capUsd: number): bigint {
+  return BigInt(Math.ceil(capUsd * 1_000_000 - 1e-12));
+}
+
+function ledgerHostKey(host: string): string {
+  const trimmed = host.trim();
+  if (trimmed === "") return "";
+  const lower = trimmed.toLowerCase();
+  const colon = lower.lastIndexOf(":");
+  if (colon > 0 && /^\d+$/.test(lower.slice(colon + 1))) return lower.slice(0, colon);
+  return lower;
+}
+
+function ledgerSamePayee(a: string, b: string): boolean {
+  return a.toLowerCase() === b.toLowerCase();
+}
+
+function ledgerRowInWindow(row: SpendLedgerRow, nowMs: number, windowMs: number): boolean {
+  return rowInWindow(row.at, nowMs, windowMs);
+}
+
+function rowInWindow(at: number, nowMs: number, windowMs: number): boolean {
+  return typeof at === "number" && Number.isFinite(at) && at >= nowMs - windowMs;
+}
+
+function countLedgerRows(
+  rows: SpendLedgerRow[],
+  nowMs: number,
+  windowMs: number,
+  match?: { payTo?: string; host?: string; resourceId?: string },
+): number {
+  let count = 0;
+  for (const row of rows) {
+    if (row.state === "released") continue;
+    if (!ledgerRowInWindow(row, nowMs, windowMs)) continue;
+    if (!countsTowardMainnetTotals(row)) continue;
+    if (match?.payTo !== undefined) {
+      if (!ledgerSamePayee(row.payTo, match.payTo)) continue;
+    } else if (match?.host !== undefined) {
+      if (ledgerHostKey(row.host) !== ledgerHostKey(match.host)) continue;
+    } else if (match?.resourceId !== undefined) {
+      if (row.resourceId !== match.resourceId) continue;
+    }
+    count += 1;
+  }
+  return count;
+}
+
+function sumLedgerMicrosFiltered(
+  rows: SpendLedgerRow[],
+  nowMs: number,
+  windowMs: number,
+  match?: { payTo?: string; host?: string; resourceId?: string },
+): bigint | null {
+  let total = 0n;
+  for (const row of rows) {
+    if (row.state === "released") continue;
+    if (!ledgerRowInWindow(row, nowMs, windowMs)) continue;
+    if (!countsTowardMainnetTotals(row)) continue;
+    if (match?.payTo !== undefined) {
+      if (!ledgerSamePayee(row.payTo, match.payTo)) continue;
+    } else if (match?.host !== undefined) {
+      if (ledgerHostKey(row.host) !== ledgerHostKey(match.host)) continue;
+    } else if (match?.resourceId !== undefined) {
+      if (row.resourceId !== match.resourceId) continue;
+    }
+    const micros = parseMicrosString(row.amountMicros);
+    if (micros === null) return null;
+    total += micros;
+  }
+  return total;
+}
+
+function capsForRulesKey(
+  map: SpendRules["perPayee"] | SpendRules["perHost"] | SpendRules["perResourceId"] | undefined,
+  key: string,
+  caseInsensitive: boolean,
+): { maxPerDayUsd?: number; maxCountPerHour?: number } | undefined {
+  if (map === undefined) return undefined;
+  const needle = caseInsensitive ? key.toLowerCase() : key;
+  for (const [entry, caps] of Object.entries(map)) {
+    const hay = caseInsensitive ? entry.toLowerCase() : entry;
+    if (hay === needle) return caps;
+  }
+  return undefined;
+}
+
+function bigintSpendRulesRefusal(
+  rules: SpendRules,
+  rows: SpendLedgerRow[],
+  amountMicros: bigint,
+  intent: ReservePaymentRuleContext,
+  nowMs: number,
+): SpendRuleRefusal | null {
+  if (amountMicros > MAX_EXACT_MICROS) return "max_per_tx";
+  if (rules.maxPerTxUsd !== undefined && amountMicros > usdCapToMicros(rules.maxPerTxUsd)) {
+    return "max_per_tx";
+  }
+  const payTo = intent.payTo;
+  const payeeCap = payTo !== "" ? capsForRulesKey(rules.perPayee, payTo, true) : undefined;
+  if (payeeCap?.maxPerDayUsd !== undefined) {
+    const sum = sumLedgerMicrosFiltered(rows, nowMs, DAY_MS, { payTo });
+    if (sum === null) return "invalid_rules";
+    if (sum + amountMicros > usdCapToMicros(payeeCap.maxPerDayUsd)) return "payee_max_per_day";
+  }
+  if (payeeCap?.maxCountPerHour !== undefined) {
+    if (countLedgerRows(rows, nowMs, HOUR_MS, { payTo }) + 1 > payeeCap.maxCountPerHour) {
+      return "payee_max_count_per_hour";
+    }
+  }
+  const host = intent.host;
+  const hostCap = host !== "" ? capsForRulesKey(rules.perHost, host, true) : undefined;
+  if (hostCap?.maxPerDayUsd !== undefined) {
+    const sum = sumLedgerMicrosFiltered(rows, nowMs, DAY_MS, { host });
+    if (sum === null) return "invalid_rules";
+    if (sum + amountMicros > usdCapToMicros(hostCap.maxPerDayUsd)) return "host_max_per_day";
+  }
+  if (hostCap?.maxCountPerHour !== undefined) {
+    if (countLedgerRows(rows, nowMs, HOUR_MS, { host }) + 1 > hostCap.maxCountPerHour) return "host_max_count_per_hour";
+  }
+  const resourceId = intent.resourceId;
+  const resourceCap = resourceId !== "" ? capsForRulesKey(rules.perResourceId, resourceId, false) : undefined;
+  if (resourceCap?.maxPerDayUsd !== undefined) {
+    const sum = sumLedgerMicrosFiltered(rows, nowMs, DAY_MS, { resourceId });
+    if (sum === null) return "invalid_rules";
+    if (sum + amountMicros > usdCapToMicros(resourceCap.maxPerDayUsd)) return "resource_max_per_day";
+  }
+  if (resourceCap?.maxCountPerHour !== undefined) {
+    if (countLedgerRows(rows, nowMs, HOUR_MS, { resourceId }) + 1 > resourceCap.maxCountPerHour) {
+      return "resource_max_count_per_hour";
+    }
+  }
+  if (rules.maxPerDayUsd !== undefined) {
+    const sum = sumLedgerMicrosFiltered(rows, nowMs, DAY_MS);
+    if (sum === null) return "invalid_rules";
+    if (sum + amountMicros > usdCapToMicros(rules.maxPerDayUsd)) return "max_per_day";
+  }
+  if (rules.maxCountPerHour !== undefined) {
+    if (countLedgerRows(rows, nowMs, HOUR_MS) + 1 > rules.maxCountPerHour) return "max_count_per_hour";
+  }
+  return null;
+}
+
+function reserveFieldsValid(input: ReservePaymentInput): boolean {
+  if (!isLedgerHost(input.host)) return false;
+  if (!isSha256Hex(input.requestKey)) return false;
+  if (input.jobKeys.some((k) => !isSha256Hex(k))) return false;
+  return true;
+}
+
 export function reservePaymentOnLedger(
   ledger: SpendLedgerFile,
   input: ReservePaymentInput,
 ): ReservePaymentResult {
-  if (parseMicrosString(input.amountMicros) === null) {
+  const amountMicros = parseMicrosString(input.amountMicros);
+  if (amountMicros === null || !reserveFieldsValid(input)) {
     return { ok: false, refusal: new SpendLedgerRefusal("spend_ledger_unreadable") };
   }
   const pruned = pruneSpendLedgerRows(ledger.rows, input.nowMs);
@@ -375,13 +563,15 @@ export function reservePaymentOnLedger(
   }
   if (input.rules !== null) {
     const history = ledgerRowsToSpendRecords(base.rows, input.nowMs);
-    const decision = evaluateSpendRules(input.rules, input.intent, history, input.nowMs);
-    if (!decision.allow) {
+    const intent: SpendIntent = { ...input.intent, amountUsd: microsToUsd(amountMicros) };
+    const bigintRefusal = bigintSpendRulesRefusal(input.rules, base.rows, amountMicros, input.intent, input.nowMs);
+    const decision = evaluateSpendRules(input.rules, intent, history, input.nowMs);
+    if (bigintRefusal !== null || !decision.allow) {
+      const spendRule: SpendRuleRefusal =
+        bigintRefusal ?? (decision.refusedBy === null ? "invalid_rules" : decision.refusedBy);
       return {
         ok: false,
-        refusal: new SpendLedgerRefusal("spend_rule_refused", {
-          spendRule: decision.refusedBy === null ? "invalid_rules" : decision.refusedBy,
-        }),
+        refusal: new SpendLedgerRefusal("spend_rule_refused", { spendRule }),
       };
     }
   } else if (input.rulesEnforced) {

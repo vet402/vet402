@@ -36,9 +36,17 @@ function capNumber(value: unknown): number | null {
   return value;
 }
 
-function parseCapsMap(raw: unknown, caseInsensitiveKeys: boolean): Record<string, { maxPerDayUsd?: number; maxCountPerHour?: number }> | null {
+function parseCapsMap(
+  raw: unknown,
+  rejectCaseOnlyDuplicates: boolean,
+): Record<string, { maxPerDayUsd?: number; maxCountPerHour?: number }> | null {
   if (!isPlainObject(raw)) return null;
   const out: Record<string, { maxPerDayUsd?: number; maxCountPerHour?: number }> = {};
+  const keys = Object.keys(raw);
+  if (rejectCaseOnlyDuplicates) {
+    const lowered = keys.map((k) => k.toLowerCase());
+    if (new Set(lowered).size !== lowered.length) return null;
+  }
   for (const [key, row] of Object.entries(raw)) {
     if (typeof key !== "string" || !isPlainObject(row)) return null;
     for (const inner of Object.keys(row)) {
@@ -48,11 +56,10 @@ function parseCapsMap(raw: unknown, caseInsensitiveKeys: boolean): Record<string
     const hour = row.maxCountPerHour === undefined ? undefined : capNumber(row.maxCountPerHour);
     if (row.maxPerDayUsd !== undefined && day === null) return null;
     if (row.maxCountPerHour !== undefined && hour === null) return null;
-    const mapKey = caseInsensitiveKeys ? key.toLowerCase() : key;
     const caps: { maxPerDayUsd?: number; maxCountPerHour?: number } = {};
     if (day !== undefined && day !== null) caps.maxPerDayUsd = day;
     if (hour !== undefined && hour !== null) caps.maxCountPerHour = hour;
-    out[mapKey] = caps;
+    out[key] = caps;
   }
   return out;
 }
@@ -130,22 +137,38 @@ export type SpendRulesFileStat = {
 /** Returns false when group or others may write, or the owner is neither the process user nor root. */
 export function spendRulesFilePermissionsOk(stat: SpendRulesFileStat, processUid: number): boolean {
   if (!stat.isFile) return false;
-  if ((stat.mode & 0o077) !== 0) return false;
+  if ((stat.mode & 0o022) !== 0) return false;
   return stat.uid === processUid || stat.uid === 0;
+}
+
+function parentDirPermissionsOk(mode: number): boolean {
+  if ((mode & 0o022) !== 0) return false;
+  if ((mode & 0o1000) !== 0) return false;
+  return true;
 }
 
 export async function loadSpendRulesFile(path: string): Promise<SpendRulesFileLoadResult> {
   const fs = await import("node:fs/promises");
-  const { realpath } = await import("node:fs/promises");
+  const { realpath, open } = await import("node:fs/promises");
+  const { dirname } = await import("node:path");
   let text: string;
-  let stat;
   try {
     const target = await realpath(path);
-    stat = await fs.stat(target);
-    if (!spendRulesFilePermissionsOk({ mode: stat.mode, uid: stat.uid, isFile: stat.isFile() }, process.getuid?.() ?? stat.uid)) {
+    const parentPath = await realpath(dirname(target));
+    const parentStat = await fs.stat(parentPath);
+    if (!parentDirPermissionsOk(parentStat.mode)) {
       return { ok: false, code: "spend_rules_invalid" };
     }
-    text = await fs.readFile(target, "utf8");
+    const handle = await open(target, "r");
+    try {
+      const stat = await handle.stat();
+      if (!spendRulesFilePermissionsOk({ mode: stat.mode, uid: stat.uid, isFile: stat.isFile() }, process.getuid?.() ?? stat.uid)) {
+        return { ok: false, code: "spend_rules_invalid" };
+      }
+      text = await handle.readFile("utf8");
+    } finally {
+      await handle.close();
+    }
   } catch (error) {
     if ((error as { code?: string })?.code === "ENOENT") return { ok: false, code: "spend_rules_missing" };
     return { ok: false, code: "spend_rules_unreadable" };

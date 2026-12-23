@@ -1,12 +1,13 @@
 import "./_fresh-guard.mjs";
 import test from "node:test";
 import assert from "node:assert/strict";
-import { chmodSync, mkdtempSync, readFileSync, writeFileSync, rmSync } from "node:fs";
+import { chmodSync, mkdtempSync, readFileSync, writeFileSync, rmSync, symlinkSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { spawn, spawnSync } from "node:child_process";
+import { createHash } from "node:crypto";
+import { spawn } from "node:child_process";
 import { fileURLToPath } from "node:url";
-import { createFileSpendLedger, LOCK_BASENAME, LOCK_RECLAIM_BASENAME, LEDGER_BASENAME } from "../dist/file-spend-ledger.js";
+import { createFileSpendLedger, LOCK_BASENAME, LOCK_RECLAIM_BASENAME, LEDGER_BASENAME, INITIALIZED_MARKER } from "../dist/file-spend-ledger.js";
 
 const worker = fileURLToPath(new URL("./spend-ledger-multiprocess-worker.mjs", import.meta.url));
 const tmpDirs = [];
@@ -20,6 +21,10 @@ function tempDir() {
   return d;
 }
 
+function rk(label) {
+  return createHash("sha256").update(String(label)).digest("hex");
+}
+
 function rulesFile(dir, rules) {
   const p = join(dir, "spend-rules.json");
   writeFileSync(p, JSON.stringify({ version: 1, rules }), { mode: 0o600 });
@@ -28,6 +33,7 @@ function rulesFile(dir, rules) {
 
 const PAY_TO = `0x${"bb".repeat(20)}`;
 const PAYER = `0x${"aa".repeat(20)}`;
+const SHARED_REQUEST_KEY = rk("shared-reclaim");
 
 function reserve(over = {}) {
   return {
@@ -40,7 +46,7 @@ function reserve(over = {}) {
     asset: "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
     host: "api.example.com",
     resourceId: "r1",
-    requestKey: `req-${Math.random().toString(16).slice(2)}`,
+    requestKey: rk(`req-${Math.random()}`),
     named: false,
     jobKeys: [],
     evm: null,
@@ -50,7 +56,6 @@ function reserve(over = {}) {
       payTo: PAY_TO,
       host: "api.example.com",
       resourceId: "r1",
-      amountUsd: 0.06,
       recommendation: "ALLOW",
       deliveryRate: 0.99,
     },
@@ -95,38 +100,67 @@ test("version 2 ledger is unreadable and file is untouched", async () => {
   assert.equal(readFileSync(ledgerPath, "utf8"), body);
 });
 
-test("live lock holder causes spend_ledger_busy with short wait", async () => {
+test("child holds lock live: busy and lock token unchanged (not stolen on timeout)", async () => {
   const dir = tempDir();
   const rulesPath = rulesFile(dir, { maxPerDayUsd: 10 });
-  const ledgerPath = join(dir, LEDGER_BASENAME);
-  writeFileSync(ledgerPath, JSON.stringify({ version: 1, rulesSeen: true, rows: [] }), { mode: 0o600 });
+  const env = {
+    ...process.env,
+    VET402_SPEND_DIR: dir,
+    VET402_SPEND_RULES_PATH: rulesPath,
+    VET402_SPEND_RULES_ENFORCED: "1",
+    VET402_SPEND_WORKER_MODE: "hold_lock",
+    VET402_SPEND_HOLD_LOCK_MS: "2000",
+    VET402_SPEND_REQUEST_KEY: SHARED_REQUEST_KEY,
+  };
+  const holder = spawn(process.execPath, [worker], { env, stdio: "ignore" });
+  await new Promise((r) => setTimeout(r, 400));
   const lockPath = join(dir, LOCK_BASENAME);
-  writeFileSync(lockPath, JSON.stringify({ pid: process.pid, hostname: "vet402-test-host", token: "t" }), { mode: 0o600 });
+  const before = readFileSync(lockPath, "utf8");
   const ledger = createFileSpendLedger({
     dir,
     rulesPath,
     rulesEnforced: true,
-    hostname: "vet402-test-host",
-    testing: { lockWaitMs: 80, holdLockMs: 200 },
+    testing: { lockWaitMs: 120 },
   });
+  const r = await ledger.reservePayment(reserve({ requestKey: rk("other") }));
+  assert.equal(r.ok, false);
+  assert.equal(r.refusal.code, "spend_ledger_busy");
+  assert.ok(r.refusal.busyFiles?.includes(lockPath));
+  assert.equal(readFileSync(lockPath, "utf8"), before);
+  holder.kill("SIGKILL");
+  await new Promise((resolve) => holder.on("exit", resolve));
+});
+
+test("unparseable lock returns spend_ledger_busy with ledger.lock path", async () => {
+  const dir = tempDir();
+  const rulesPath = rulesFile(dir, { maxPerDayUsd: 10 });
+  writeFileSync(join(dir, LEDGER_BASENAME), JSON.stringify({ version: 1, rulesSeen: true, rows: [] }), { mode: 0o600 });
+  const lockPath = join(dir, LOCK_BASENAME);
+  writeFileSync(lockPath, "{ ", { mode: 0o600 });
+  const ledger = createFileSpendLedger({ dir, rulesPath, rulesEnforced: true, testing: { lockWaitMs: 50 } });
   const r = await ledger.reservePayment(reserve());
   assert.equal(r.ok, false);
   assert.equal(r.refusal.code, "spend_ledger_busy");
+  assert.ok(r.refusal.busyFiles?.includes(lockPath));
+  assert.equal(readFileSync(lockPath, "utf8"), "{ ");
 });
 
 test("reclaim marker or wrong hostname returns busy with file hints", async () => {
   const dir = tempDir();
   const rulesPath = rulesFile(dir, { maxPerDayUsd: 10 });
-  writeFileSync(join(dir, LOCK_RECLAIM_BASENAME), "{}", { mode: 0o600 });
+  const reclaimPath = join(dir, LOCK_RECLAIM_BASENAME);
+  writeFileSync(reclaimPath, "{}", { mode: 0o600 });
   const ledger = createFileSpendLedger({ dir, rulesPath, rulesEnforced: true, testing: { lockWaitMs: 50 } });
   const r = await ledger.reservePayment(reserve());
   assert.equal(r.ok, false);
   assert.equal(r.refusal.code, "spend_ledger_busy");
+  assert.ok(r.refusal.busyFiles?.includes(reclaimPath));
 
   const dir2 = tempDir();
   const rules2 = rulesFile(dir2, { maxPerDayUsd: 10 });
+  const lockPath = join(dir2, LOCK_BASENAME);
   writeFileSync(
-    join(dir2, LOCK_BASENAME),
+    lockPath,
     JSON.stringify({ pid: 999_999, hostname: "other-host", token: "x" }),
     { mode: 0o600 },
   );
@@ -134,13 +168,26 @@ test("reclaim marker or wrong hostname returns busy with file hints", async () =
   const r2 = await ledger2.reservePayment(reserve());
   assert.equal(r2.ok, false);
   assert.equal(r2.refusal.code, "spend_ledger_busy");
+  assert.deepEqual(r2.refusal.busyFiles, [lockPath]);
+});
+
+test("initialized marker access failure does not create empty ledger", async () => {
+  const dir = tempDir();
+  const rulesPath = rulesFile(dir, { maxPerDayUsd: 10 });
+  const marker = join(dir, INITIALIZED_MARKER);
+  symlinkSync(marker, marker);
+  const ledger = createFileSpendLedger({ dir, rulesPath, rulesEnforced: true });
+  const r = await ledger.reservePayment(reserve());
+  assert.equal(r.ok, false);
+  assert.equal(r.refusal.code, "spend_ledger_unreadable");
+  assert.throws(() => readFileSync(join(dir, LEDGER_BASENAME)), { code: "ENOENT" });
 });
 
 test("rules re-read picks up a lowered maxPerDayUsd", async () => {
   const dir = tempDir();
   const rulesPath = rulesFile(dir, { maxPerDayUsd: 1 });
   const ledger = createFileSpendLedger({ dir, rulesPath, rulesEnforced: true });
-  const first = await ledger.reservePayment(reserve({ amountMicros: "500000", intent: { payTo: PAY_TO, host: "api.example.com", resourceId: "r1", amountUsd: 0.5, recommendation: "ALLOW", deliveryRate: 1 } }));
+  const first = await ledger.reservePayment(reserve({ amountMicros: "500000" }));
   assert.equal(first.ok, true);
   writeFileSync(rulesPath, JSON.stringify({ version: 1, rules: { maxPerDayUsd: 0.1 } }), { mode: 0o600 });
   const second = await ledger.reservePayment(reserve());
@@ -226,7 +273,7 @@ test("two-process race: $0.10 daily cap and $0.06 each leaves one winner per rou
   assert.equal(wins, 50);
 });
 
-test("SIGKILL with lock: two reclaimers serialize via reclaim gate", async () => {
+test("SIGKILL with lock: two reclaimers serialize; only one reserve with shared requestKey", async () => {
   const dir = tempDir();
   const rulesPath = rulesFile(dir, { maxPerDayUsd: 10 });
   const gate = join(dir, "reclaim-continue");
@@ -239,6 +286,7 @@ test("SIGKILL with lock: two reclaimers serialize via reclaim gate", async () =>
     VET402_SPEND_HOLD_LOCK_MS: "5000",
     VET402_SPEND_LOCK_WAIT_MS: "8000",
     VET402_SPEND_RECLAIM_CONTINUE: gate,
+    VET402_SPEND_REQUEST_KEY: SHARED_REQUEST_KEY,
   };
   const holder = spawn(process.execPath, [worker], { env, stdio: "ignore" });
   await new Promise((r) => setTimeout(r, 600));
@@ -265,6 +313,5 @@ test("SIGKILL with lock: two reclaimers serialize via reclaim gate", async () =>
   const [w1, w2] = await Promise.all([w1p, w2p]);
   assert.equal(w1.code, 0);
   assert.equal(w2.code, 0);
-  assert.equal(w1.out.trim(), "1");
-  assert.equal(w2.out.trim(), "1");
+  assert.equal(Number(w1.out) + Number(w2.out), 1);
 });

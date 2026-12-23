@@ -1,6 +1,7 @@
 import { type SpendIntent, type SpendRecord, type SpendRuleRefusal, type SpendRules } from "./spend-rules.js";
 export declare const LEDGER_VERSION: 1;
 export declare const DAY_MS: number;
+export declare const HOUR_MS: number;
 export declare const PRUNE_AFTER_MS: number;
 export declare const SPEND_LEDGER_FAILURES: readonly ["spend_ledger_unreadable", "spend_ledger_unwritable", "spend_ledger_busy", "spend_rules_unreadable", "spend_rules_invalid", "spend_rules_missing", "spend_rule_refused", "previous_payment_pending"];
 export type SpendLedgerFailureCode = (typeof SPEND_LEDGER_FAILURES)[number];
@@ -60,13 +61,15 @@ export declare class SpendLedgerRefusal extends Error {
 export declare function validateSpendLedgerRow(raw: unknown): SpendLedgerRow | null;
 export declare function parseSpendLedgerFile(parsed: unknown): SpendLedgerFile | null;
 export declare function emptySpendLedgerFile(): SpendLedgerFile;
-/** Micro-dollars to USD number for {@link evaluateSpendRules} (finite non-negative only). */
+/** Micro-dollars to USD for {@link evaluateSpendRules}; never rounds below the true micro amount. */
 export declare function microsToUsd(micros: bigint): number;
 /** Rows that should feed spend-rule windows. Future-dated rows still count when the clock moves back. */
 export declare function ledgerRowsToSpendRecords(rows: SpendLedgerRow[], nowMs: number): SpendRecord[];
 export declare function pruneSpendLedgerRows(rows: SpendLedgerRow[], nowMs: number): SpendLedgerRow[];
 export declare function isSpendRowPending(row: SpendLedgerRow, nowMs: number): boolean;
 export declare function findPendingCollision(rows: SpendLedgerRow[], requestKey: string, jobKeys: string[], nowMs: number): SpendLedgerRow | null;
+/** Caller context for spend rules. Amount for caps is always taken from {@link ReservePaymentInput.amountMicros}. */
+export type ReservePaymentRuleContext = Omit<SpendIntent, "amountUsd">;
 export type ReservePaymentInput = {
     nowMs: number;
     amountMicros: string;
@@ -83,7 +86,7 @@ export type ReservePaymentInput = {
     evm: SpendLedgerEvmFacts | null;
     svm: SpendLedgerSvmFacts | null;
     tool: string | null;
-    intent: SpendIntent;
+    intent: ReservePaymentRuleContext;
     rules: SpendRules | null;
     rulesEnforced: boolean;
 };

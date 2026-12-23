@@ -41,6 +41,27 @@ test("loadSpendRulesFile rejects group-writable files", async () => {
   assert.equal(r.code, "spend_rules_invalid");
 });
 
+test("group-readable owner-only file may load (write bit on group rejected only)", async () => {
+  const path = tempRules(VALID);
+  chmodSync(path, 0o644);
+  const r = await loadSpendRulesFile(path);
+  assert.equal(r.ok, true);
+});
+
+test("parseSpendRulesFileJson rejects perPayee keys that differ only by case", () => {
+  const body = {
+    version: 1,
+    rules: {
+      maxPerDayUsd: 100,
+      perPayee: {
+        "0xAbC": { maxPerDayUsd: 1 },
+        "0xabc": { maxPerDayUsd: 50 },
+      },
+    },
+  };
+  assert.equal(parseSpendRulesFileJson(body), null);
+});
+
 test("loadSpendRulesFile returns missing when file absent", async () => {
   const r = await loadSpendRulesFile(join(tmpdir(), `vet402-missing-${Date.now()}.json`));
   assert.equal(r.ok, false);

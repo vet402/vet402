@@ -1,4 +1,5 @@
 /** Child-process helper for spend-ledger multiprocess tests. */
+import { createHash } from "node:crypto";
 import { createFileSpendLedger } from "../dist/file-spend-ledger.js";
 
 const mode = process.env.VET402_SPEND_WORKER_MODE;
@@ -30,12 +31,15 @@ const ledger = createFileSpendLedger({
 const PAY_TO = `0x${"bb".repeat(20)}`;
 const PAYER = `0x${"aa".repeat(20)}`;
 
-function intent(amountUsd) {
+function rk(label) {
+  return createHash("sha256").update(String(label)).digest("hex");
+}
+
+function intent() {
   return {
     payTo: PAY_TO,
     host: "api.example.com",
     resourceId: "r1",
-    amountUsd,
     recommendation: "ALLOW",
     deliveryRate: 0.99,
   };
@@ -43,6 +47,9 @@ function intent(amountUsd) {
 
 function reserveInput(i, amountUsd = 0.06) {
   const micros = String(Math.round(amountUsd * 1_000_000));
+  const requestKey =
+    process.env.VET402_SPEND_REQUEST_KEY ||
+    rk(`req-${process.pid}-${i}`);
   return {
     nowMs: nowMs(),
     amountMicros: micros,
@@ -53,13 +60,13 @@ function reserveInput(i, amountUsd = 0.06) {
     asset: "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
     host: "api.example.com",
     resourceId: "r1",
-    requestKey: `req-${process.pid}-${i}`,
+    requestKey,
     named: false,
     jobKeys: [],
     evm: null,
     svm: null,
     tool: "test",
-    intent: intent(amountUsd),
+    intent: intent(),
   };
 }
 
@@ -79,7 +86,7 @@ async function run() {
     const slot = process.env.VET402_SPEND_SLOT;
     const r = await ledger.reservePayment({
       ...reserveInput(round),
-      requestKey: `race-${round}-${slot}`,
+      requestKey: rk(`race-${round}-${slot}`),
     });
     process.stdout.write(r.ok ? "1" : "0");
     return;

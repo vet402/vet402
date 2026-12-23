@@ -1,6 +1,7 @@
 import "./_fresh-guard.mjs";
 import test from "node:test";
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
 import {
   DAY_MS,
   ledgerRowsToSpendRecords,
@@ -11,11 +12,17 @@ import {
   sumLedgerMicrosInDay,
   validateSpendLedgerRow,
   emptySpendLedgerFile,
+  findPendingCollision,
+  isSpendRowPending,
 } from "../dist/spend-ledger.js";
 import { evaluateSpendRules } from "../dist/spend-rules.js";
 
 const NOW = Date.parse("2026-12-23T12:00:00.000Z");
 const PAY_TO = `0x${"11".repeat(20)}`;
+
+function rk(label) {
+  return createHash("sha256").update(String(label)).digest("hex");
+}
 
 function row(over = {}) {
   return {
@@ -32,7 +39,7 @@ function row(over = {}) {
     asset: "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
     host: "api.example.com",
     resourceId: "r1",
-    requestKey: "req-1",
+    requestKey: rk("req-1"),
     named: false,
     jobKeys: [],
     evm: null,
@@ -40,6 +47,41 @@ function row(over = {}) {
     txHash: null,
     delivered: null,
     tool: "test",
+    ...over,
+  };
+}
+
+function ruleCtx(over = {}) {
+  return {
+    payTo: PAY_TO,
+    host: "api.example.com",
+    resourceId: "r1",
+    recommendation: "ALLOW",
+    deliveryRate: 1,
+    ...over,
+  };
+}
+
+function reserveInput(over = {}) {
+  return {
+    nowMs: NOW,
+    amountMicros: "10000",
+    network: "eip155:8453",
+    testnet: false,
+    payer: `0x${"aa".repeat(20)}`,
+    payTo: PAY_TO,
+    asset: "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+    host: "api.example.com",
+    resourceId: "r1",
+    requestKey: rk("reserve-default"),
+    named: false,
+    jobKeys: [],
+    evm: null,
+    svm: null,
+    tool: null,
+    intent: ruleCtx(),
+    rules: null,
+    rulesEnforced: false,
     ...over,
   };
 }
@@ -53,6 +95,13 @@ test("ledger row validation rejects secrets and non-numeric amountMicros", () =>
   assert.equal(validateSpendLedgerRow(row({ extra: true })), null);
 });
 
+test("ledger row validation rejects URL hosts, short request keys, and query approval URLs", () => {
+  assert.equal(validateSpendLedgerRow(row({ host: "https://api.example/?token=x" })), null);
+  assert.equal(validateSpendLedgerRow(row({ requestKey: "not-64-hex" })), null);
+  assert.equal(validateSpendLedgerRow(row({ approvalUrl: "https://x.example/p?q=1" })), null);
+  assert.equal(validateSpendLedgerRow(row({ evm: { nonce: "0x1", validAfter: "0", validBefore: "0", signature: "0xdead" } })), null);
+});
+
 test("parseSpendLedgerFile rejects version 2 and broken rows", () => {
   assert.equal(parseSpendLedgerFile({ version: 2, rulesSeen: false, rows: [] }), null);
   assert.equal(parseSpendLedgerFile({ version: 1, rulesSeen: false, rows: [row({ amountMicros: "x" })] }), null);
@@ -64,7 +113,7 @@ test("24h window: exactly 24h ago counts, 1ms before does not (spend-rules parit
     rulesSeen: false,
     rows: [
       row({ at: NOW - DAY_MS, amountMicros: "600000" }),
-      row({ id: "id-2", at: NOW - DAY_MS - 1, amountMicros: "600000", requestKey: "req-2" }),
+      row({ id: "id-2", at: NOW - DAY_MS - 1, amountMicros: "600000", requestKey: rk("req-2") }),
     ],
   };
   const history = ledgerRowsToSpendRecords(ledger.rows, NOW);
@@ -73,7 +122,7 @@ test("24h window: exactly 24h ago counts, 1ms before does not (spend-rules parit
   const rules = { maxPerDayUsd: 1 };
   const decision = evaluateSpendRules(
     rules,
-    { payTo: PAY_TO, host: "api.example.com", resourceId: "r1", amountUsd: 0.5, recommendation: "ALLOW", deliveryRate: 1 },
+    { ...ruleCtx(), amountUsd: 0.5 },
     history,
     NOW,
   );
@@ -81,35 +130,60 @@ test("24h window: exactly 24h ago counts, 1ms before does not (spend-rules parit
   assert.equal(decision.refusedBy, "max_per_day");
 });
 
-test("clock moved back: future-dated rows still count toward totals", () => {
+test("clock moved back: future-dated rows still count toward totals and enforced reserve", () => {
   const future = NOW + 2 * DAY_MS;
   const ledger = emptySpendLedgerFile();
   ledger.rows = [row({ at: future, amountMicros: "100000" })];
   assert.equal(sumLedgerMicrosInDay(ledger.rows, NOW), 100000n);
+  const rules = { maxPerDayUsd: 0.05 };
+  const denied = reservePaymentOnLedger(ledger, {
+    ...reserveInput({ amountMicros: "10000", requestKey: rk("future-next") }),
+    rules,
+    rulesEnforced: true,
+  });
+  assert.equal(denied.ok, false);
+  assert.equal(denied.refusal.code, "spend_rule_refused");
+  assert.equal(denied.refusal.spendRule, "max_per_day");
+});
+
+test("rules use amountMicros only (declared amountUsd in caller cannot bypass caps)", () => {
+  const ledger = emptySpendLedgerFile();
+  const rules = { maxPerDayUsd: 0.1 };
+  const r = reservePaymentOnLedger(ledger, {
+    ...reserveInput({ amountMicros: "1000000", requestKey: rk("high1") }),
+    rules,
+    rulesEnforced: true,
+  });
+  assert.equal(r.ok, false);
+  assert.equal(r.refusal.code, "spend_rule_refused");
+});
+
+test("testnet row flag does not drop mainnet-profile spend from totals", () => {
+  const ledger = emptySpendLedgerFile();
+  ledger.rows = [row({ network: "eip155:8453", testnet: true, amountMicros: "1000000", state: "reserved" })];
+  assert.equal(sumLedgerMicrosInDay(ledger.rows, NOW), 1000000n);
+  const rules = { maxPerDayUsd: 0.1 };
+  const r = reservePaymentOnLedger(ledger, {
+    ...reserveInput({ amountMicros: "60000", requestKey: rk("after-testnet-flag") }),
+    rules,
+    rulesEnforced: true,
+  });
+  assert.equal(r.ok, false);
+});
+
+test("unknown sent false counts in totals but does not block the same requestKey", () => {
+  const ledger = emptySpendLedgerFile();
+  ledger.rows = [
+    row({ state: "unknown", sent: false, requestKey: rk("same"), amountMicros: "500000", at: NOW - 1000 }),
+  ];
+  assert.equal(sumLedgerMicrosInDay(ledger.rows, NOW), 500000n);
+  assert.equal(isSpendRowPending(ledger.rows[0], NOW), false);
+  assert.equal(findPendingCollision(ledger.rows, rk("same"), [], NOW), null);
 });
 
 test("finish keeps unknown and reserved rows through prune", () => {
   let ledger = emptySpendLedgerFile();
-  const base = reservePaymentOnLedger(ledger, {
-    nowMs: NOW,
-    amountMicros: "10000",
-    network: "eip155:8453",
-    testnet: false,
-    payer: `0x${"aa".repeat(20)}`,
-    payTo: PAY_TO,
-    asset: "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
-    host: "api.example.com",
-    resourceId: "r1",
-    requestKey: "req-x",
-    named: false,
-    jobKeys: [],
-    evm: null,
-    svm: null,
-    tool: null,
-    intent: { payTo: PAY_TO, host: "api.example.com", resourceId: "r1", amountUsd: 0.01, recommendation: "ALLOW", deliveryRate: 1 },
-    rules: null,
-    rulesEnforced: false,
-  });
+  const base = reservePaymentOnLedger(ledger, reserveInput({ requestKey: rk("req-x") }));
   assert.equal(base.ok, true);
   ledger = base.ledger;
   const finished = finishPaymentOnLedger(ledger, { nowMs: NOW, rowId: base.row.id, outcome: "unknown" });
@@ -122,7 +196,7 @@ test("finish keeps unknown and reserved rows through prune", () => {
 test("bigint sum does not use float for micro-dollars", () => {
   const rows = [
     row({ amountMicros: "9007199254740992" }),
-    row({ id: "id-2", requestKey: "r2", amountMicros: "1" }),
+    row({ id: "id-2", requestKey: rk("r2"), amountMicros: "1" }),
   ];
   assert.equal(sumLedgerMicrosInDay(rows, NOW), 9007199254740993n);
 });
