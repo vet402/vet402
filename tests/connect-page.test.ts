@@ -131,7 +131,8 @@ test("every vet402.com URL in a snippet is a route or page in this repo", () => 
 // and is published from this commit. 0.1.2 went to npm on 2026-11-20 06:29 JST (shasum
 // 71edddbe7ea50e78d101177a437e45b80ee06293) so installs accept @vet402/sdk 0.10.0. Bump this constant with the next publish.
 // 0.1.11 adds static audit rules payto_from_request and price_from_request.
-const VET402_ON_NPM = "0.1.11";
+// 0.1.12 takes @vet402/sdk 0.13.0. On 2026-12-23 npm still answered 0.1.10.
+const VET402_ON_NPM = "0.1.12";
 
 test("the vet402 package in the repo is the version on npm", () => {
   assert.equal(JSON.parse(read("packages/vet402/package.json")).version, VET402_ON_NPM);
@@ -298,6 +299,12 @@ test("every TypeScript import in a /connect snippet names an export of a publish
   for (const s of allSnippets) {
     for (const m of s.code.matchAll(/import \{([^}]+)\} from "([^"]+)";/g)) {
       const names = m[1].split(",").map((n) => n.trim().replace(/^type\s+/, "")).filter(Boolean);
+      if (m[2] === "viem/accounts") {
+        assert.match(s.intro, /npm install [^.]*\bviem\b/, `${s.stack}: viem is imported and not installed`);
+        const viem = (await import("viem/accounts")) as Record<string, unknown>;
+        for (const n of names) assert.ok(n in viem, `${s.stack}: viem/accounts has no export ${n}`);
+        continue;
+      }
       assert.ok(/^(vet402(\/(buyer|seller))?|@vet402\/sdk|@vet402\/middleware(\/[a-z]+)?)$/.test(m[2]), `${s.stack}: ${m[2]} is not a published package`);
       const mod = (await import(distFileFor(m[2]))) as Record<string, unknown>;
       for (const n of names) assert.ok(n in mod, `${s.stack}: ${m[2]} has no export ${n}`);
@@ -325,7 +332,10 @@ test("no snippet promises a coming package, and MCP needs no key to paste", () =
 
 test("values a reader must fill are named in the snippet, not left undefined", () => {
   const ts = CONNECT_CHOICES.find((c) => c.id === "buy")!.stacks.find((s) => s.stack === "TypeScript")!;
-  assert.match(ts.code, /const payee = "/);
+  // 2026-12-23: a placeholder "0x..." never pays. The payee now comes from the record check() returns.
+  // tests/connect-snippet-runs-1223.test.ts runs the snippet and counts the money that moved.
+  assert.match(ts.code, /const payee = r\.verifiedTerms\.pay_to;/);
+  assert.match(ts.intro, /BUYER_PRIVATE_KEY/);
   assert.match(ts.code, /const account = /);
 });
 

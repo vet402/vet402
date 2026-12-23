@@ -3,14 +3,15 @@
 // name and each vet402.com path against this repo). A stack with no real call
 // today is left out, not invented.
 //   curl / No-code: src/app/api/v1/resolve/route.ts, src/app/api/v1/resources/[resourceId]/decision/route.ts
-//   TypeScript: packages/vet402/README.md (check, vet402/buyer payOrRefuse), vet402 0.1.0 on npm
+//   TypeScript: packages/vet402/README.md (check, vet402/buyer payOrRefuse). tests/connect-snippet-runs-1223.test.ts
+//     runs this snippet as it is written against an official x402 seller and fails when it no longer pays.
 //   Python: plain HTTP (httpx) on the two routes. vet402-sdk is not on PyPI.
 //   MCP: src/lib/docs/mcp-page-text.ts (Cursor), src/app/docs/mcp/page.tsx (Claude Code, Claude Desktop, Claude.ai)
 //   Express / Next.js / Hono: packages/middleware/README.md
 // Public English: no we / our / us, no semicolons, no dashes.
 import { beforePaySnippets } from "@/lib/find/snippets";
 import { MCP_DOCS_CONNECT_CURSOR } from "@/lib/docs/mcp-page-text";
-import { HOME_PASTE_EXAMPLE_URL } from "@/lib/site/paste-example-url";
+import { HOME_PASTE_EXAMPLE_URL, HOME_PASTE_PLACEHOLDER } from "@/lib/site/paste-example-url";
 
 export const CONNECT_LEAD = "Put vet402 between AI agents. Both sides read the same purchase records.";
 
@@ -79,16 +80,27 @@ const BUY: ConnectStack[] = [
   },
   {
     stack: "TypeScript",
-    intro: "npm install vet402 (and viem for an EVM signer). check reads what vet402 saw when it paid the URL. payOrRefuse pays after the checks pass.",
+    intro:
+      "npm install vet402 viem. Put the private key of a wallet with a little USDC on Base in BUYER_PRIVATE_KEY. This pays real USDC, at most 0.05. check reads what vet402 saw when it paid the URL. payOrRefuse pays after the checks pass and returns the answer.",
     code: [
       `import { check } from "vet402";`,
       `import { payOrRefuse } from "vet402/buyer";`,
+      `import { privateKeyToAccount } from "viem/accounts";`,
       ``,
-      `const payee = "0x..."; // the payTo in the seller's 402`,
-      `const account = yourSigner; // a signer, see the payOrRefuse section of the @vet402/sdk README`,
-      `const r = await check("${SAMPLE_URL}");`,
-      `if (r.recommendation === "ALLOW") {`,
-      `  const paid = await payOrRefuse({ payee, resource: "${SAMPLE_URL}", amountUsd: 0.01, fetch, account, network: "base-sepolia" });`,
+      `const resource = "${HOME_PASTE_PLACEHOLDER}"; // the x402 URL to pay`,
+      `const account = privateKeyToAccount(process.env["BUYER_PRIVATE_KEY"] as \`0x\${string}\`);`,
+      ``,
+      `const r = await check(resource);`,
+      `if (r.recommendation !== "ALLOW" || !r.verifiedTerms) throw new Error("vet402 does not say ALLOW");`,
+      `const payee = r.verifiedTerms.pay_to; // the wallet vet402 paid and got content from`,
+      ``,
+      `// The most this may cost is amountUsd. For a POST seller add method: "POST", headers and body.`,
+      `const paid = await payOrRefuse({ payee, resource, amountUsd: 0.05, fetch, account });`,
+      `if (paid.status === "paid") {`,
+      `  console.log(await paid.response?.text()); // what you bought: the seller's text`,
+      `} else {`,
+      `  // paymentState is "paid", "may_have_paid" or "not_paid". Pay again only on "not_paid".`,
+      `  console.log(paid.status, paid.paymentState, paid.decision.reason_codes);`,
       `}`,
     ].join("\n"),
     packages: ["vet402"],

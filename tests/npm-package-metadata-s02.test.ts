@@ -45,7 +45,7 @@ const PACKAGES: PkgSpec[] = [
   },
   {
     dir: "packages/vet402",
-    version: "0.1.11",
+    version: "0.1.12",
     description:
       "Check x402 sellers and gate payments from one npm package: buyer checks, payOrRefuse, and seller middleware and lint.",
     homepage: "https://vet402.com/connect",
@@ -69,21 +69,21 @@ const PACKAGES: PkgSpec[] = [
   },
   {
     dir: "packages/ai-sdk",
-    version: "0.1.1",
+    version: "0.1.2",
     description:
       "Vercel AI SDK tool that checks an x402 seller with vet402, then pays through payOrRefuse only after checks pass.",
     homepage: "https://vet402.com/x402/agent-payment-safety",
   },
   {
     dir: "packages/langchain",
-    version: "0.1.1",
+    version: "0.1.2",
     description:
       "LangChain tool that checks an x402 seller with vet402, then pays through payOrRefuse only after checks pass.",
     homepage: "https://vet402.com/x402/agent-payment-safety",
   },
   {
     dir: "packages/agentkit",
-    version: "0.1.1",
+    version: "0.1.2",
     description:
       "Coinbase AgentKit action provider that checks an x402 seller with vet402, then pays through payOrRefuse only after checks pass.",
     homepage: "https://vet402.com/x402/agent-payment-safety",

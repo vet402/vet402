@@ -7,6 +7,9 @@ import { buildMonth } from "@/lib/build-month";
 import {
   DOCS_SAFE_PAY_DESCRIPTION,
   DOCS_SAFE_PAY_TITLE,
+  FETCH_WRAPPER,
+  PAY_FUNCTION,
+  SAFE_PAY_ACROSS_PROCESSES,
   SAFE_PAY_KEEPS,
   SAFE_PAY_PROTECT_REASON_CODES_DOC,
   SAFE_PAY_RULES,
@@ -25,41 +28,11 @@ const TOC: TocItem[] = [
   { href: "#function", label: "In your pay function" },
   { href: "#fetch", label: "As a fetch wrapper" },
   { href: "#rules", label: "What it does" },
+  { href: "#repeat", label: "Across restarts" },
   { href: "#result", label: "Read the result" },
   { href: "#plan", label: "Plan without the SDK" },
   { href: "#report", label: "Report a result" },
 ];
-
-const PAY_FUNCTION = `import { safePay } from "@vet402/sdk";
-
-// The one place your runtime pays an x402 URL for a user or an agent.
-// account is the payer's own signer (any object with address and signTypedData).
-export async function payX402(job: { url: string; init?: RequestInit; maxUsd: number }, account) {
-  const result = await safePay(job.url, job.init, { account, maxUsd: job.maxUsd });
-
-  if (result.status === "paid" || result.status === "no_payment_required") {
-    // finalUrl may be another seller with the same input shape.
-    return { ok: true, url: result.finalUrl, response: result.response, receipt: result.receipt };
-  }
-  // Nothing more was paid. Hand the choice back to the user or agent.
-  return { ok: false, status: result.status, reasons: result.reasonCodes, alternatives: result.alternatives };
-}`;
-
-const FETCH_WRAPPER = `import { wrapFetchWithSafePay, SafePayError } from "@vet402/sdk";
-
-// Same call shape as fetch. Swap it in where the runtime already calls a paying fetch.
-const payingFetch = wrapFetchWithSafePay(fetch, account, {
-  maxUsd: 0.05,
-  onResult: (r) => log({ url: r.finalUrl, attempts: r.attempts, spentUsd: r.spentUsd }),
-});
-
-try {
-  const res = await payingFetch("https://api.example.com/v1/quote", { method: "POST", body });
-  return await res.json();
-} catch (e) {
-  if (e instanceof SafePayError) return { stopped: e.result.status, alternatives: e.result.alternatives };
-  throw e;
-}`;
 
 const PLAN_CALL = `# Hosted MCP, no key: the plan safePay would follow, for your own signer
 curl -s https://vet402.com/mcp -H 'content-type: application/json' \\
@@ -107,7 +80,7 @@ export default function SafePayDocsPage() {
             <a href="https://www.npmjs.com/package/@vet402/sdk" className="underline">
               @vet402/sdk
             </a>{" "}
-            from 0.10.9. The query and no-402 fallbacks are in 0.10.10 (npm install @vet402/sdk). The full option list is in the SDK README under Pay safely. For a payer that already calls a beforePay hook before it signs, 0.10.11 adds vet402BeforePay: it throws when vet402&apos;s answer for the URL is BLOCK, and signing and paying stay with your payer.
+            from 0.10.9. paymentState and the repeat protection described here are in 0.13.0. The query and no-402 fallbacks are in 0.10.10 (npm install @vet402/sdk). The full option list is in the SDK README under Pay safely. For a payer that already calls a beforePay hook before it signs, 0.10.11 adds vet402BeforePay: it throws when vet402&apos;s answer for the URL is BLOCK, and signing and paying stay with your payer.
           </p>
           <ul className="list-disc space-y-1 pl-5 text-[0.8125rem] text-brand">
             {SAFE_PAY_KEEPS.map((t) => (
@@ -142,11 +115,27 @@ export default function SafePayDocsPage() {
           </ul>
         </section>
 
+        <section id="repeat" className="scroll-mt-32 space-y-3">
+          <h2 className="sec-head">Across restarts and servers</h2>
+          <p className="text-[0.8125rem] text-brand">
+            Without a journal, a restarted process does not know about a payment whose answer was lost. createFilePaymentJournal
+            keeps that record on disk, with no key and no signature in it. Servers on different machines need storage they
+            share: any object with get(key) and put(key, record) works.
+          </p>
+          <CodeBlock label="paymentJournal" code={SAFE_PAY_ACROSS_PROCESSES} />
+        </section>
+
         <section id="result" className="scroll-mt-32 space-y-3">
           <h2 className="sec-head">Read the result</h2>
           <ul className="list-disc space-y-1 pl-5 text-[0.8125rem] text-brand">
             <li>
-              <code className="text-brand-deep">status</code>: paid, no_payment_required, refused, failed or degraded.
+              <code className="text-brand-deep">status</code>: paid, no_payment_required, refused, failed, degraded,
+              authorization_pending or already_paid. The last two mean that an earlier call for the same request signed a
+              payment, and this call signed nothing.
+            </li>
+            <li>
+              <code className="text-brand-deep">paymentState</code>: what happened to the money. paid means it moved,
+              may_have_paid means it moved or can still move, and not_paid means it did not move.
             </li>
             <li>
               <code className="text-brand-deep">attempts</code>: each URL tried, vet402&apos;s verdict, whether it was

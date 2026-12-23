@@ -13,7 +13,10 @@ export const SAFE_PAY_RULES: readonly string[] = [
   "When the seller answers with no payment request at all (a 502 or 503, or no answer), safePay asks vet402 about the URL and tries the same alternatives. Nothing is signed for the seller that did not answer.",
   "Any other alternative comes back in alternatives with the reason (input_shape_unknown, input_shape_differs, network_differs, not_tried) for the runtime or its user to decide.",
   "At most one payment succeeds in a call. Once an answer arrives, nothing else is tried.",
-  "When a payment was signed and the seller did not settle, safePay stops and counts that amount, so a retry cannot pay twice.",
+  "After a payment is signed, no other seller is tried in that call, and the amount counts toward maxUsd. When the seller sends no usable receipt, safePay reads USDC on the payment chain and answers in paymentState: paid, may_have_paid or not_paid.",
+  "A second call with the same wallet, chain, method, URL and body signs nothing while the earlier payment can still settle (authorization_pending), and nothing after it settled without an answer (already_paid). It signs again when the chain shows that the earlier payment expired unused.",
+  "That memory is in the process, for 24 hours. It does not reach a restarted process or another server. Pass paymentJournal with storage they share and it does. Two processes that start the same request at the same moment can still both sign, so give each job one worker at a time.",
+  "A payment that was answered is finished. The same call after it is a new purchase, unless both calls carry the same idempotencyKey.",
   "maxUsd caps the total signed across the attempts in one call. spentUsd reports it.",
   "When vet402 cannot be read in time, the result is degraded and nothing more is signed.",
 ];
@@ -26,3 +29,51 @@ export const SAFE_PAY_KEEPS: readonly string[] = [
   "vet402 holds no funds. Money moves from the payer's wallet to the seller.",
   "vet402 stores no receipt and sends nothing to the seller. The runtime decides where receipts and refund requests go.",
 ];
+
+/** Run as written by tests/connect-snippet-runs-1223.test.ts against an official x402 seller. */
+export const PAY_FUNCTION = `import { safePay } from "@vet402/sdk";
+
+// The one place your runtime pays an x402 URL for a user or an agent.
+// account is the payer's own signer (any object with address and signTypedData).
+export async function payX402(job: { url: string; init?: RequestInit; maxUsd: number }, account) {
+  const result = await safePay(job.url, job.init, { account, maxUsd: job.maxUsd });
+
+  if (result.status === "paid" || result.status === "no_payment_required") {
+    // finalUrl may be another seller with the same input shape.
+    return { ok: true, url: result.finalUrl, response: result.response, receipt: result.receipt };
+  }
+  // "paid": the money moved and no usable answer came. "may_have_paid": not known yet. "not_paid": nothing moved.
+  // Choose another seller only on "not_paid". result.refundRequest has a ready text for the seller.
+  return {
+    ok: false,
+    status: result.status,
+    paymentState: result.paymentState,
+    reasons: result.reasonCodes,
+    alternatives: result.paymentState === "not_paid" ? result.alternatives : [],
+    refundRequest: result.refundRequest,
+  };
+}`;
+
+/** Run as written by the same test. */
+export const FETCH_WRAPPER = `import { wrapFetchWithSafePay, SafePayError } from "@vet402/sdk";
+
+// Same call shape as fetch. Swap it in where the runtime already calls a paying fetch.
+const payingFetch = wrapFetchWithSafePay(fetch, account, {
+  maxUsd: 0.05,
+  onResult: (r) => log({ url: r.finalUrl, attempts: r.attempts, spentUsd: r.spentUsd }),
+});
+
+try {
+  const res = await payingFetch("https://api.example.com/v1/quote", { method: "POST", body });
+  return await res.json();
+} catch (e) {
+  if (e instanceof SafePayError) return { stopped: e.result.status, paymentState: e.result.paymentState };
+  throw e;
+}`;
+
+/** Repeat protection across processes. Run as written by the same test. */
+export const SAFE_PAY_ACROSS_PROCESSES = `import { createFilePaymentJournal, safePay } from "@vet402/sdk";
+
+// One file per request in ./payments. A worker that restarts reads it before it signs.
+const paymentJournal = createFilePaymentJournal("./payments");
+const result = await safePay(url, init, { account, maxUsd: 0.05, paymentJournal });`;

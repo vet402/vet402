@@ -55,14 +55,31 @@ message starts with `vet402: could not reach`.
 ## Buyer: pay when the rule passes
 
 ```typescript
+import { check } from "vet402";
 import { payOrRefuse } from "vet402/buyer";
+import { privateKeyToAccount } from "viem/accounts";
 
-const payee = "0x..."; // the payTo in the seller's 402
-const account = yourSigner; // a signer, see the payOrRefuse section of the @vet402/sdk README
-const resource = "https://api.example.com/v1/quote"; // the URL you pay for
-const r = await payOrRefuse({ payee, resource, amountUsd: 0.01, fetch, account, network: "base-sepolia" });
-// r.status is "paid" after the checks pass. "refused" stops before a signature, with r.decision.reason_codes.
+const resource = "https://api.example.com/v1/quote"; // the x402 URL to pay
+const account = privateKeyToAccount(process.env.BUYER_PRIVATE_KEY as `0x${string}`);
+
+const record = await check(resource);
+if (record.recommendation !== "ALLOW" || !record.verifiedTerms) throw new Error("vet402 does not say ALLOW");
+
+const r = await payOrRefuse({
+  payee: record.verifiedTerms.pay_to, // the wallet vet402 paid and got content from
+  resource,
+  amountUsd: 0.05, // the most this may cost, in real USDC on Base
+  fetch,
+  account,
+});
+if (r.status === "paid") console.log(await r.response?.text());
+else console.log(r.status, r.paymentState, r.decision.reason_codes);
 ```
+
+This pays real USDC on Base from the wallet in `BUYER_PRIVATE_KEY`, and needs `npm install viem`. For a POST seller, add
+`method: "POST"`, `headers` and `body`. `"refused"` stops before a signature. `"failed"` means a payment was signed and no
+confirmed answer came back. `r.paymentState` then says whether the money moved: `"paid"`, `"may_have_paid"` or `"not_paid"`.
+The same request is not signed again until that is known.
 
 `vet402/buyer` re-exports everything public from `@vet402/sdk` (`payOrRefuse`, `SpendGuard`,
 `createVouchClient`, ...) plus `check`. The full `payOrRefuse` contract is in the
