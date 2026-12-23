@@ -13,6 +13,8 @@ import { paymentRequired } from "@/lib/x402/base-usdc";
 import { paidCheckDiscovery } from "@/lib/paid-check/bazaar";
 import { paidFindDiscovery } from "@/lib/paid-find/bazaar";
 import { priorityRetestX402Body } from "@/lib/observatory/priority-retest-intake";
+import { overageResource } from "@/lib/keyless-daily/x402-response";
+import { sellerPlanResourceUrl } from "@/lib/billing/seller-plan-terms";
 import { freshAccount } from "./helpers/receive-payment-signers";
 import { keylessWorld, proWorld, read, sellerPlanWorld, type ReceiveWorld } from "./helpers/receive-worlds";
 import { standardPaymentSignature } from "./helpers/x402-standard-client";
@@ -162,6 +164,11 @@ test("privacy policy: what CDP and Dexter receive matches what the code sends", 
   assert.doesNotMatch(text, /passed as the paying client sent it/);
   assert.match(text, /vet402 writes that URL itself and does not pass on the URL or the description the client sent\./);
   assert.match(text, /a fixed vet402 URL in place of the one the client sent/);
+  assert.match(text, /There are three cases where the URL says more\. .* wallet address you looked up\. .* names the seller host\. .* path holds that id, which identifies the listing being checked\./);
+  assert.match(text, /Coinbase Developer Platform\W.{0,400}payment nonce, the time limits, the amount/);
+  const decision = `https://vet402.com/api/v1/resources/${"ab".repeat(32)}/decision`;
+  assert.equal(overageResource(`${decision}?url=secret`).url, decision, "the id stays in the path, the query is dropped");
+  assert.match(sellerPlanResourceUrl("shop.example"), /shop\.example/);
   // 文の根拠: 既定の経路（RWA の Base）も、買い手の resource でなく呼び手が渡す vet402 の URL を送る。
   const mine = "https://vet402.com/api/v1/rwa/paid/base/facts/0xE9B08727131E34010b34006c660D4c1B436EC25f";
   const payer = { x402Version: 2, accepted: {}, payload: {}, resource: { url: "https://elsewhere.example/?q=1", description: "mine" } } as never;

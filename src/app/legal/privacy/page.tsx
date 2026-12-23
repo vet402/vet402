@@ -795,17 +795,19 @@ export default async function PrivacyPage() {
             </li>
             {/* 2026-12-08 privacy D7・2026-12-23 #579: src/lib/x402/cdp-facilitator.ts の mergePayload（verify / settle）。
                 買い手の resource はどの口でも渡さず、vet402 が作った物に替える。有料チェック・有料 find・超過分・Pro・測り直しは
-                route だけ、売り手枠は ?host=、RWA の Base は path に調べた財布のアドレスが入る。
+                route だけ、売り手枠は ?host=、RWA の Base は path に調べた財布のアドレス、
+                鍵なしの超過分の /resources/{id}/decision は path に掲載の id が入る。
                 tests/facilitator-resource-1223.test.ts が文と送る中身を固定する。 */}
             <li>
               <strong>Coinbase Developer Platform</strong>. The x402 payment service (facilitator)
               that checks and settles USDC payments on Base for vet402&apos;s paid API calls. For each paid call it
-              receives the payment payload the paying client sent: the paying wallet address, the signature, the amount
-              and vet402&apos;s payout address. It also receives the URL of the paid resource. vet402 writes that URL
+              receives the payment payload the paying client sent: the paying wallet address, the signature, the
+              payment nonce, the time limits, the amount and vet402&apos;s payout address. It also receives the URL of the paid resource. vet402 writes that URL
               itself and does not pass on the URL or the description the client sent. The URL is the route alone
               (scheme, host and path), so the query of the request, such as the URL being checked, is not sent. There
-              are two cases where the URL says more. For the paid RWA facts route on Base the path holds the wallet
-              address you looked up. For the seller plan the URL names the seller host.
+              are three cases where the URL says more. For the paid RWA facts route on Base the path holds the wallet
+              address you looked up. For the seller plan the URL names the seller host. For a keyless
+              decision requested by resource id the path holds that id, which identifies the listing being checked.
             </li>
             {/* 2026-12-23 オーナー承認（13:41）・#579 の後の直し。packages/rwa/x402.ts の /verify と /settle に送る中身のとおり。 */}
             <li>
