@@ -41,9 +41,10 @@ export async function openApprovePage(props: ApprovePageProps, eth: EthProvider 
   const text = () => host.textContent ?? "";
   const alertText = () => host.querySelector('[role="alert"]')?.textContent ?? null;
   const until = async (pred: () => boolean, label: string, ms = 8_000) => {
-    const end = Date.now() + ms;
+    // 試験は Date.now を進めることがある（署名の窓を開いたままにする場面）。待つ上限は進まない時計で測る。
+    const end = performance.now() + ms;
     while (!pred()) {
-      if (Date.now() > end) throw new Error(`timed out waiting for ${label}. The page says: ${text()}`);
+      if (performance.now() > end) throw new Error(`timed out waiting for ${label}. The page says: ${text()}`);
       await React.act(async () => void (await new Promise((r) => setTimeout(r, 10))));
     }
   };
