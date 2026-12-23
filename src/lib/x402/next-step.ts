@@ -45,6 +45,39 @@ const STEPS: Record<string, string> = {
     "Nothing was charged. The paying wallet has not approved the Permit2 contract for this token. Send one approve transaction to the token contract with spender 0x000000000022D473030F116dDEE9F6B43aC78BA3, then sign again.",
 };
 
+/**
+ * vet402 の記録より先にチェーンで使われていた署名。calldata は公開なので、送ってきた人が払った本人だとは言えない。
+ * 誰の口座・host にも付けず、払い直しも促さず、窓口へ（2026-12-23 独立点検 低4）。
+ */
+export const USED_BEFORE_RECORDED_DETAIL =
+  "This signature was already used on chain before vet402 recorded it, so vet402 cannot tell who sent that payment. Nothing was granted and this request took no payment. If it was your payment, do not pay again. Send the transaction hash to support@vet402.com.";
+
+/** settle が残高不足で断られた後の語か。 */
+function fundsWereShort(reason: string): boolean {
+  return /insufficient_(funds|balance)/i.test(reason);
+}
+
+/**
+ * Pro・鍵なし Pro・売り手枠で、settle の段で断られた時の次の手。断った署名は期限まで生きていて、その間は別の署名を受けない。
+ * 残高不足なら、Pro と鍵なし Pro（sameSignaturePays）は入金の後に同じ署名で払える。売り手枠は断った署名を二度と送らない（低1）。
+ */
+export function nextStepAfterSettleRefusal(
+  reason: string,
+  validBefore: number,
+  nowSec: number,
+  sameSignaturePays: boolean,
+): string | null {
+  if (nowSec >= validBefore) return nextStepFor(reason);
+  const until = new Date(validBefore * 1000).toISOString();
+  if (!fundsWereShort(reason)) {
+    return `${nextStepFor(reason) ?? "Nothing was charged. The payment service refused this signature."} A new signature is accepted after ${until}.`;
+  }
+  const short = "Nothing was charged. The paying wallet does not hold enough of the payment token.";
+  return sameSignaturePays
+    ? `${short} Add funds, then send this same PAYMENT-SIGNATURE again before ${until}. Until then a new signature is not accepted. After that time, sign again.`
+    : `${short} Add funds, then sign again after ${until}. Until then a new signature is not accepted, and this signature is not used again.`;
+}
+
 /** 理由の語に、次の手の文があれば返す。知らない語には付けない（憶測の案内を出さない）。 */
 export function nextStepFor(reason: string | null | undefined): string | null {
   return reason && Object.hasOwn(STEPS, reason) ? STEPS[reason]! : null;

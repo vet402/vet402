@@ -11,7 +11,7 @@ import { rowsOf } from "@/lib/settlements/upsert";
 /**
  * 払った財布と、その口座の鍵。
  * 鍵の平文はここに置かない。api_keys.key_hash だけを書く。
- * 平文は issueFirstKey / rotateActiveKey の戻り値のその 1 回だけ。
+ * 平文は issueFirstKey / replaceKey の戻り値のその 1 回だけ。
  */
 export type KeylessDirectory = {
   /** 財布に口座が無ければ作る。鍵は作らない。 */
@@ -21,9 +21,11 @@ export type KeylessDirectory = {
   hasPaid(accountId: string): Promise<boolean>;
   /** 口座に鍵の行が 1 つも無いときだけ作る。既にあれば null（平文は捨てる）。 */
   issueFirstKey(accountId: string): Promise<{ id: string; key: string } | null>;
-  activeKeyId(accountId: string): Promise<string | null>;
-  /** 生きている鍵の hash を入れ替え、それ以外の生きている鍵は失効させる。 */
-  rotateActiveKey(accountId: string): Promise<{ id: string; key: string } | null>;
+  /**
+   * 取り戻し用。生きている鍵の hash を入れ替え、それ以外の生きている鍵は失効させる。
+   * 生きている鍵が無ければ（まだ 1 本も出していない・全部失効した）新しく作る。払った人が鍵を持てないまま終わらない。
+   */
+  replaceKey(accountId: string): Promise<{ id: string; key: string } | null>;
   /** 同じ本文の署名は 1 回だけ。入れられたら true。 */
   claimRecovery(input: { messageHash: string; payer: string; purpose: string; issuedAt: string }): Promise<boolean>;
 };
@@ -113,19 +115,7 @@ export function createPgKeylessDirectory(db: Exec): KeylessDirectory {
       return { id: row.new_id, key };
     },
 
-    async activeKeyId(accountId) {
-      const row = rowsOf<{ id: string }>(
-        await db.execute(sql`
-          SELECT id::text AS id FROM api_keys
-          WHERE user_id = ${accountId}::uuid AND revoked_at IS NULL
-          ORDER BY created_at ASC
-          LIMIT 1
-        `),
-      )[0];
-      return row?.id ?? null;
-    },
-
-    async rotateActiveKey(accountId) {
+    async replaceKey(accountId) {
       requirePepper();
       const key = generateApiKey();
       const keyHash = hashApiKey(key);
@@ -151,8 +141,14 @@ export function createPgKeylessDirectory(db: Exec): KeylessDirectory {
               AND revoked_at IS NULL
               AND id IS DISTINCT FROM (SELECT id FROM target)
             RETURNING id
+          ),
+          ins AS (
+            INSERT INTO api_keys (user_id, name, key_hash, plan)
+            SELECT id, 'pro-keyless', ${keyHash}, 'pro' FROM lock
+            WHERE NOT EXISTS (SELECT 1 FROM target)
+            RETURNING id
           )
-          SELECT (SELECT id::text FROM rot) AS id
+          SELECT COALESCE((SELECT id::text FROM rot), (SELECT id::text FROM ins)) AS id
         `),
       )[0];
       if (!row?.id) return null;

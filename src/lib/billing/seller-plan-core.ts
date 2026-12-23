@@ -8,7 +8,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { getAddress } from "viem";
 
 import { BadPayment, b64json, checkSignature, parsePaymentHeader, readableAddress, type BasePaymentPayload } from "@/lib/x402/base-usdc";
-import { EOA_ONLY_NOTE, nextStepFor, nonceWasUsed, signatureRefusal } from "@/lib/x402/next-step";
+import { EOA_ONLY_NOTE, USED_BEFORE_RECORDED_DETAIL, nextStepAfterSettleRefusal, nextStepFor, nonceWasUsed, signatureRefusal } from "@/lib/x402/next-step";
 import { cdpConfigured, settlePayment, verifyPayment, type SettleOutcome, type VerifyResult } from "@/lib/x402/cdp-facilitator";
 import { authHash, authorizationKey, type AuthorizationKey, type Eip3009Authorization } from "@/lib/payments/core/identity";
 import { classifyCdpSettle } from "@/lib/payments/core/cdp-port";
@@ -342,13 +342,17 @@ export function sellerPlanPaymentRequired(host: string | null, error?: string, q
   return json(body, 402, { "Access-Control-Expose-Headers": EXPOSE, "PAYMENT-REQUIRED": b64json(body) });
 }
 
-async function refuse402(host: string, reason: string, quote: SellerPlanQuote): Promise<NextResponse> {
+async function refuse402(
+  host: string,
+  reason: string,
+  quote: SellerPlanQuote,
+  detail: string | null = nextStepFor(reason),
+): Promise<NextResponse> {
   const res = sellerPlanPaymentRequired(host, reason, quote);
   const body = await res.clone().json();
   const headers = new Headers(res.headers);
   headers.set("Cache-Control", "no-store");
   headers.delete("content-length");
-  const detail = nextStepFor(reason);
   return NextResponse.json({ ...body, charged: false, ...(detail ? { detail } : {}) }, { status: 402, headers });
 }
 
@@ -526,10 +530,10 @@ function waitUnknown(): NextResponse {
   );
 }
 
-async function refuseWithQuote(store: SellerPlanStore, host: string, reason: string): Promise<NextResponse> {
+async function refuseWithQuote(store: SellerPlanStore, host: string, reason: string, detail?: string | null): Promise<NextResponse> {
   const loaded = await loadQuote(store, host);
   if (!loaded.ok) return loaded.response;
-  return refuse402(host, reason, loaded.quote);
+  return refuse402(host, reason, loaded.quote, detail);
 }
 
 async function chainDecision(c: Ctx, row: SellerAuthRow): Promise<NextResponse | null> {
@@ -564,7 +568,12 @@ async function claimAndSettle(c: Ctx, intake: Intake): Promise<NextResponse> {
   const signal = classifyCdpSettle(outcome);
   if (signal.kind === "rejected_pre_record") {
     await c.deps.store.finishReleased(intake.key, signal.reason);
-    return refuseWithQuote(c.deps.store, c.host, signal.reason);
+    return refuseWithQuote(
+      c.deps.store,
+      c.host,
+      signal.reason,
+      nextStepAfterSettleRefusal(signal.reason, Number(intake.auth.validBefore), Math.floor(c.now() / 1000), false),
+    );
   }
   if (signal.kind === "unknown") {
     await c.deps.store.finishPending(intake.key, signal.reason ?? signal.detail);
@@ -591,12 +600,17 @@ async function continueRow(c: Ctx, intake: Intake, row: SellerAuthRow): Promise<
   if (row.authHash !== intake.hash) return json({ error: "authorization_conflict", charged: false }, 409);
   if (row.state === "settled" && row.tx) return grantResponse(c, intake.key, row.tx, row.paymentResponse, false);
   const unlisted = c.listed === false;
+  if (row.state === "failed" && row.failureReason === USED_BEFORE_RECORDED) return usedBeforeRecorded();
   if (row.state === "failed") return unlisted ? hostNotListed() : refuseWithQuote(c.deps.store, c.host, row.failureReason ?? "payment_failed");
   if (row.state === "verifying") return waitUnknown();
   // released でもチェーンを先に読む。第三者がその認可をチェーンに出していれば、払われている（2026-12-14 監査 高2）。
   const decided = await chainDecision(c, row);
   if (decided) return decided;
-  if (row.state === "released") return unlisted ? hostNotListed() : refuseWithQuote(c.deps.store, c.host, row.failureReason ?? "payment_released");
+  if (row.state === "released") {
+    if (unlisted) return hostNotListed();
+    const reason = row.failureReason ?? "payment_released";
+    return refuseWithQuote(c.deps.store, c.host, reason, nextStepAfterSettleRefusal(reason, row.validBefore, Math.floor(c.now() / 1000), false));
+  }
   if (row.settleCalls > 0 || row.state === "pending" || row.state === "settling") return waitUnknown();
   // まだ settle を呼んでいない行（settle 前に落ちた等）。目録に無い host では新しく settle しない（何も引かれていない）。
   if (unlisted) return hostNotListed();
@@ -799,14 +813,15 @@ async function afterOpenInsert(c: Ctx, intake: Intake, outcome: OpenInsertOutcom
   return continueRow(c, intake, row);
 }
 
+/** vet402 の記録より先に使われていた認可の行に残す理由。host には付けない。 */
+const USED_BEFORE_RECORDED = "authorization_used_before_recorded";
+
 /**
  * facilitator が「その nonce はもう使われた」と言った。vet402 の記録に無い認可を、誰かがチェーンに出している。
- * お金は動いたかもしれないので「課金していない」と言わない。チェーンで決まれば枠を付けるか断り、決まらなければ行を残して読み続ける。
+ * 払った人が誰かは公開の情報から決められないので、この host には枠を付けない。お金は動いたかもしれないので、新しい支払い条件も出さない。
  */
-async function answerUsedNonce(c: Ctx, intake: Intake): Promise<NextResponse> {
-  const row = await c.deps.store.get(intake.key);
-  if (row && row.host !== c.host) return json({ error: "payment_already_used", charged: false }, 409);
-  return (row && (await chainDecision(c, row))) || waitUnknown();
+function usedBeforeRecorded(): NextResponse {
+  return json({ error: "payment_already_used", charged: "unknown", detail: USED_BEFORE_RECORDED_DETAIL }, 409);
 }
 
 /** SQL 前: verify が通ってから received を入れる。検証前の行は作らない。 */
@@ -826,8 +841,8 @@ async function openAndSettleAfterVerify(
     );
     if (!verified.isValid) {
       if (nonceWasUsed(verified.invalidReason)) {
-        await insertOpenRow(c, intake, quote, paid);
-        return answerUsedNonce(c, intake);
+        const row = await c.deps.store.get(intake.key);
+        return row ? continueRow(c, intake, row) : usedBeforeRecorded();
       }
       return refuse402(c.host, verified.invalidReason ?? "payment_invalid", quote);
     }
@@ -871,8 +886,8 @@ async function openAndSettle(c: Ctx, intake: Intake, quote: SellerPlanQuote): Pr
     );
     if (!verified.isValid) {
       if (nonceWasUsed(verified.invalidReason)) {
-        await c.deps.store.markVerified(intake.key);
-        return answerUsedNonce(c, intake);
+        await c.deps.store.markFailed(intake.key, USED_BEFORE_RECORDED);
+        return usedBeforeRecorded();
       }
       await c.deps.store.markFailed(intake.key, verified.invalidReason ?? "payment_invalid");
       return refuse402(c.host, verified.invalidReason ?? "payment_invalid", quote);

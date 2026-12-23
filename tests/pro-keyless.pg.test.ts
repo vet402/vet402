@@ -129,9 +129,8 @@ if (!TEST_DB) {
     assert.equal(replay.status, 200, JSON.stringify(replayed));
     assert.equal(replay.headers.get("X-Payment-Status"), "already_settled");
     assert.equal(replayed.api_key, null);
-    assert.equal(replayed.account_id, bought.account_id);
+    assert.equal("key_id" in replayed || "account_id" in replayed, false);
     assert.equal(replayed.period_end, bought.period_end);
-    assert.equal(replayed.key_id, bought.key_id);
     const ledgerAfter = rowsOf<{ n: number }>(
       await db.execute(sql`SELECT count(*)::int AS n FROM x402_overage_payments WHERE payment_key = ${paymentKey}`),
     )[0];
@@ -144,8 +143,7 @@ if (!TEST_DB) {
     assert.equal(second.res.status, 200, JSON.stringify(extended));
     assert.equal(second.settled, 1);
     assert.equal(extended.api_key, null);
-    assert.equal(extended.key_id, bought.key_id);
-    assert.equal(extended.account_id, bought.account_id);
+    assert.equal("key_id" in extended || "account_id" in extended, false);
     const grew = Date.parse(extended.period_end) - Date.parse(bought.period_end);
     assert.ok(Math.abs(grew - 30 * DAY) < 2000, `grew ${grew}`);
     const keyCount = rowsOf<{ n: number }>(
@@ -215,6 +213,25 @@ if (!TEST_DB) {
     const reused = await recover();
     assert.equal(reused.status, 409);
     assert.equal(settles.length, 2);
+
+    // 鍵が全部失効していても、払った財布は新しい鍵を持てる（直す前は 503 のまま進まなかった）。
+    await db.execute(sql`UPDATE api_keys SET revoked_at = now() WHERE user_id = ${bought.account_id}::uuid`);
+    const lostAt = new Date().toISOString();
+    const lostNonce = `0x${randomBytes(32).toString("hex")}`;
+    const lostSig = await payer.signMessage({ message: proKeylessRecoveryMessage({ payer: payerAddress, issuedAt: lostAt, nonce: lostNonce }) });
+    const reissued = await handleProKeylessRecoveryHttp(
+      new NextRequest(`https://vet402.com${PRO_KEYLESS_RECOVER_PATH}`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ payer: payerAddress, issued_at: lostAt, nonce: lostNonce, signature: lostSig }),
+      }),
+      deps,
+    );
+    const fresh = await reissued.json();
+    assert.equal(reissued.status, 200, JSON.stringify(fresh));
+    assert.notEqual(fresh.key_id, bought.key_id);
+    assert.equal((await verifyApiKey(fresh.api_key))?.plan, "pro");
+    assert.equal(await verifyApiKey(recovered.api_key), null);
 
     const { privateKeyToAccount } = await import("viem/accounts");
     const stranger = privateKeyToAccount("0x5de4111afa1a4b94908f83103eb1f1706367c2e68ca870fc3fb9a804cdab365a");

@@ -44,6 +44,17 @@ export function proKeylessRecoveryMessage(input: { payer: string; issuedAt: stri
   ].join("\n");
 }
 
+/** 答えに載せる本文のひな形。<> の所だけを埋めて署名する。 */
+export function proKeylessRecoveryTemplate(): string {
+  return [
+    "vet402.com pro keyless key recovery",
+    `purpose: ${PRO_KEYLESS_RECOVERY_PURPOSE}`,
+    "payer: <paying wallet address, lower case>",
+    "issued_at: <current time, for example 2026-01-31T09:00:00.000Z>",
+    "nonce: <0x and 64 lower case hex digits, new for each message>",
+  ].join("\n");
+}
+
 export const PRO_KEYLESS_TERMS = {
   network: PRO_USDC_NETWORK,
   payTo: PRO_USDC_PAY_TO,

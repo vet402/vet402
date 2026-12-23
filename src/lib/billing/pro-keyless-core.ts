@@ -13,7 +13,7 @@ import {
   paymentClockRefusal,
   type BasePaymentPayload,
 } from "@/lib/x402/base-usdc";
-import { EOA_ONLY_NOTE, nextStepFor, nonceWasUsed, signatureRefusal } from "@/lib/x402/next-step";
+import { EOA_ONLY_NOTE, nextStepAfterSettleRefusal, nextStepFor, nonceWasUsed, signatureRefusal } from "@/lib/x402/next-step";
 import { cdpConfigured, payerOf, settlePayment, verifyPayment } from "@/lib/x402/cdp-facilitator";
 import { authHash, authorizationKey, type AuthorizationKey, type Eip3009Authorization } from "@/lib/payments/core/identity";
 import { applyResolution, type ChainResolver } from "@/lib/payments/core/resolve";
@@ -46,6 +46,7 @@ import {
   PRO_KEYLESS_ROUTE,
   PRO_KEYLESS_TERMS,
   proKeylessRecoveryMessage,
+  proKeylessRecoveryTemplate,
   proKeylessRequirements,
 } from "./pro-keyless-plan";
 import {
@@ -87,15 +88,29 @@ type Ctx = {
 const MIN_RESOLVE_MS = 3_000;
 const ROW_BUDGET_MS = 15_000;
 
-/** 鍵の取り戻し方。払った後の答えには必ず付ける。 */
+/** 鍵の取り戻し方。払った後の答えには必ず付ける。この欄だけを読んで署名まで作れる形にする。 */
 const KEY_RECOVERY = {
   url: PRO_KEYLESS_RECOVER_PATH,
   purpose: PRO_KEYLESS_RECOVERY_PURPOSE,
+  method: "POST",
+  sign: "personal_sign (EIP-191) with the wallet that paid",
+  message: proKeylessRecoveryTemplate(),
+  body: ["payer", "issued_at", "nonce", "signature"],
 } as const;
+
+/** 鍵を出さない理由と、次の手。 */
+const KEY_NOT_PRINTED_DETAIL =
+  "This payment is recorded. No API key is printed here, because a payment signature can be read on chain by anyone once it settles. If you do not have the key, sign the key_recovery message with the paying wallet and POST it to key_recovery.url. That returns a new key and stops the earlier one.";
 
 /** 払ったかもしれない人に言う次の手。新しい支払い条件は一緒に出さない。 */
 const SAME_SIGNATURE_DETAIL =
-  "Do not pay again. Send the same PAYMENT-SIGNATURE to read the result, also after it expires. A new signature is a second payment. If the payment settled and you did not get the API key, POST a wallet signature to key_recovery.url.";
+  "Do not pay again. Send the same PAYMENT-SIGNATURE to read the result, also after it expires. A new signature is a second payment. If the payment settled and you did not get the API key, sign the key_recovery message with the paying wallet and POST it to key_recovery.url.";
+
+/** 別の支払いの結果を返した時。鍵の取り戻し方も続けて言う。 */
+const SIGNATURE_NOT_USED = {
+  ...NEW_SIGNATURE_NOT_USED,
+  detail: `${NEW_SIGNATURE_NOT_USED.detail} ${KEY_NOT_PRINTED_DETAIL}`,
+};
 
 type Intake = {
   payment: BasePaymentPayload;
@@ -129,13 +144,12 @@ function payment402(error?: string): NextResponse {
   return json(body, 402, { "Access-Control-Expose-Headers": EXPOSE, "PAYMENT-REQUIRED": b64json(body) });
 }
 
-async function refuse402(request: NextRequest, reason: string): Promise<NextResponse> {
+async function refuse402(request: NextRequest, reason: string, detail: string | null = nextStepFor(reason)): Promise<NextResponse> {
   const res = payment402(reason);
   const body = await res.clone().json();
   const headers = new Headers(res.headers);
   headers.set("Cache-Control", "no-store");
   headers.delete("content-length");
-  const detail = nextStepFor(reason);
   return NextResponse.json({ ...body, charged: false, ...(detail ? { detail } : {}) }, { status: 402, headers });
 }
 
@@ -168,9 +182,17 @@ function grantPending(tx: string): NextResponse {
 }
 
 /**
- * keyAllowed: この答えで最初の鍵を出してよいか。
- * settle が終わった認可の署名は、チェーンの calldata で誰でも読める。期限後の再送に鍵を出すと、取引を見ただけの人が
- * 鍵を取れる。期限後は鍵を出さず、財布の新しい署名が要る recover を案内する（期限内の再送は 2026-12-13 からの動きのまま）。
+ * 鍵の平文を出すのは、自分で settle を送ったその要求の答えだけ（ownSettle）。
+ *
+ * 送金が済んだ認可は、from・value・期限・nonce・署名が全部チェーンの calldata に載る。同じ PAYMENT-SIGNATURE は誰でも
+ * 組み直せるので、再送・回復・別の署名の答えでは、期限の前でも、送り主が払った本人だとは言えない（2026-12-23 独立点検 高1）。
+ * 本人には recover で渡す。recover の署名は時刻と nonce を入れた別の本文で、チェーンには載らない。
+ *
+ * settle を送る権利を他人が先に取ることは無い。署名が公開されるのは、この口が settle を送った後だけだから:
+ *  - 送った後の行は settling（リースつき）・pending・settled で、再送が settle を送り直すことは無い。
+ *  - released に戻るのは、facilitator が放送の前に断った時だけ（classifyCdpSettle）。その署名は公開されていない。
+ *  - 放送されて失敗した取引（nonce は未使用のまま公開される）は pending になり、再送はチェーンを読むだけ。
+ *  - 記録の無い使用済みの署名は answerUsedNonce に行き、settle を送らない。
  */
 async function respondGranted(
   c: Ctx,
@@ -178,12 +200,9 @@ async function respondGranted(
   granted: Granted,
   tx: string,
   paymentResponse: string | null,
-  opts: { keyAllowed: boolean; extra?: Record<string, unknown> },
+  opts: { ownSettle?: boolean; extra?: Record<string, unknown> } = {},
 ): Promise<NextResponse> {
-  const issued = opts.keyAllowed ? await c.deps.directory.issueFirstKey(accountId) : null;
-  const keyId = issued?.id ?? (await c.deps.directory.activeKeyId(accountId));
-  if (!keyId && opts.keyAllowed) return grantPending(tx);
-  const firstDelivery = issued !== null;
+  const issued = opts.ownSettle ? await c.deps.directory.issueFirstKey(accountId) : null;
   const body: Record<string, unknown> = {
     ok: true,
     plan: granted.plan === "scale" ? "scale" : "pro",
@@ -192,15 +211,15 @@ async function respondGranted(
     tx,
     days: PRO_USDC_PERIOD_DAYS,
     renews: false,
-    account_id: accountId,
-    key_id: keyId,
+    // 内部の id は、鍵を渡す答えにだけ付ける。それ以外の答えは、公開の取引から誰でも取れる。
+    ...(issued ? { account_id: accountId, key_id: issued.id } : {}),
     api_key: issued?.key ?? null,
-    ...(firstDelivery ? {} : { key_recovery: KEY_RECOVERY }),
+    ...(issued ? {} : { detail: KEY_NOT_PRINTED_DETAIL, key_recovery: KEY_RECOVERY }),
     ...opts.extra,
   };
   const headers: Record<string, string> = {
     "Access-Control-Expose-Headers": EXPOSE,
-    "X-Payment-Status": firstDelivery || granted.extended ? "settled" : "already_settled",
+    "X-Payment-Status": issued || granted.extended ? "settled" : "already_settled",
   };
   if (paymentResponse) headers["PAYMENT-RESPONSE"] = paymentResponse;
   return json(body, 200, headers);
@@ -209,13 +228,14 @@ async function respondGranted(
 async function grantSettled(
   c: Ctx,
   accountId: string,
-  row: AuthorizationKey & { validBefore: number },
+  key: AuthorizationKey,
   tx: string,
   paymentResponse: string | null,
+  ownSettle = false,
 ): Promise<NextResponse> {
-  const granted = await c.deps.store.fulfillProGrant(row, new Date(c.now()).toISOString(), PRO_USDC_PERIOD_DAYS);
+  const granted = await c.deps.store.fulfillProGrant(key, new Date(c.now()).toISOString(), PRO_USDC_PERIOD_DAYS);
   if (!granted) return grantPending(tx);
-  return respondGranted(c, accountId, granted, tx, paymentResponse, { keyAllowed: c.now() < row.validBefore * 1000 });
+  return respondGranted(c, accountId, granted, tx, paymentResponse, { ownSettle });
 }
 
 async function chainDecision(c: Ctx, row: PaymentRow): Promise<NextResponse | null> {
@@ -265,7 +285,7 @@ async function openRowsDecision(c: Ctx, accountId: string): Promise<AccountOpenD
 
 /**
  * clear なら null。前の支払いの結果か待ちを返し、今の署名は settle しない。
- * newSignature: 期限の内で、まだ受けていない署名。使わなかった印を残す。鍵を出すのもこの時だけ（respondGranted の注）。
+ * newSignature: 期限の内で、まだ受けていない署名。使わなかった印を残す。
  */
 async function answerOpenRows(c: Ctx, accountId: string, newSignature: Intake | null): Promise<NextResponse | null> {
   const decision = await openRowsDecision(c, accountId);
@@ -284,10 +304,7 @@ async function answerOpenRows(c: Ctx, accountId: string, newSignature: Intake | 
   }
   const granted: Granted =
     decision.kind === "granted" ? decision : { periodEnd: null, extended: false, plan: "pro" };
-  return respondGranted(c, accountId, granted, decision.tx, null, {
-    keyAllowed: newSignature !== null,
-    ...(newSignature ? { extra: NEW_SIGNATURE_NOT_USED } : {}),
-  });
+  return respondGranted(c, accountId, granted, decision.tx, null, newSignature ? { extra: SIGNATURE_NOT_USED } : {});
 }
 
 async function continueRow(c: Ctx, intake: Intake, row: PaymentRow): Promise<NextResponse> {
@@ -297,6 +314,17 @@ async function continueRow(c: Ctx, intake: Intake, row: PaymentRow): Promise<Nex
   if (row.authHash !== intake.hash) {
     return json({ error: "authorization_conflict", charged: false }, 409);
   }
+  // 鍵つきの口で受けた支払い。口座は財布でなく鍵の持ち主なので、公開の取引から組み直した署名には何も答えない。
+  if (row.apiKeyId !== null || row.bindingValue !== (await c.deps.directory.accountIdForPayer(row.payer))) {
+    return json(
+      {
+        error: "payment_already_used",
+        charged: false,
+        detail: "This signature was first sent with an API key. This request took no payment. Read the result at POST /api/v1/billing/pro/usdc with that key. Do not pay again.",
+      },
+      409,
+    );
+  }
   if (row.state === "settled" && row.tx) {
     return grantSettled(c, row.bindingValue, row, row.tx, row.paymentResponse);
   }
@@ -305,7 +333,7 @@ async function continueRow(c: Ctx, intake: Intake, row: PaymentRow): Promise<Nex
   if (row.state === "released") {
     // この署名を断ってから、同じ財布の別の署名が払われていれば、その結果を返す。この署名では引かない。
     const paid = await proSiblingGrant(c.deps.store, intake.key, row.bindingValue, c.now());
-    if (paid) return respondGranted(c, row.bindingValue, paid, paid.tx, null, { keyAllowed: live, extra: NEW_SIGNATURE_NOT_USED });
+    if (paid) return respondGranted(c, row.bindingValue, paid, paid.tx, null, { extra: SIGNATURE_NOT_USED });
     if (row.releaseReason === "held_for_other_payment") {
       const other = await answerOpenRows(c, row.bindingValue, null);
       if (other) return other;
@@ -360,7 +388,7 @@ async function claimAndSettle(c: Ctx, intake: Intake, accountId: string): Promis
   const signal = classifyCdpSettle(outcome);
   if (signal.kind === "rejected_pre_record") {
     await c.deps.store.finishReleased(intake.key, token, signal.reason).catch((error) => logServerErrorSafe("keyless_finish", error));
-    return refuse402(c.request, signal.reason);
+    return refuse402(c.request, signal.reason, nextStepAfterSettleRefusal(signal.reason, validBefore, Math.floor(c.now() / 1000), true));
   }
   if (signal.kind === "unknown") {
     await c.deps.store.finishPending(intake.key, token, signal.reason ?? "settle_unknown").catch((error) => logServerErrorSafe("keyless_finish", error));
@@ -379,7 +407,7 @@ async function claimAndSettle(c: Ctx, intake: Intake, accountId: string): Promis
     logServerErrorSafe("keyless_record_failed", error);
     return grantPending(tx);
   }
-  return grantSettled(c, accountId, { ...intake.key, validBefore }, tx, paymentResponse);
+  return grantSettled(c, accountId, intake.key, tx, paymentResponse, true);
 }
 
 function freshRow(intake: Intake, accountId: string): NewAuthorization {
@@ -561,7 +589,7 @@ export async function handleProKeylessRecovery(request: NextRequest, deps: ProKe
     issuedAt,
   });
   if (!claimed) return json({ error: "recovery_signature_reused" }, 409);
-  const minted = (await deps.directory.issueFirstKey(accountId)) ?? (await deps.directory.rotateActiveKey(accountId));
+  const minted = await deps.directory.replaceKey(accountId);
   if (!minted) return json({ error: "temporarily_unavailable" }, 503, { "Retry-After": "2" });
   return json(
     {

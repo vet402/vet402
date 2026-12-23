@@ -162,10 +162,7 @@ class MemDir implements KeylessDirectory {
     this.keys.set(accountId, [row]);
     return { id: row.id, key };
   }
-  async activeKeyId(accountId: string) {
-    return this.keys.get(accountId)?.find((k) => !k.revoked)?.id ?? null;
-  }
-  async rotateActiveKey() {
+  async replaceKey() {
     return null;
   }
   async claimRecovery() {

@@ -29,7 +29,7 @@ const KEY_ID = "bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb";
 
 export class MemDirectory implements KeylessDirectory {
   readonly wallets = new Map<string, string>();
-  readonly keys = new Map<string, { id: string; hash: string }[]>();
+  readonly keys = new Map<string, { id: string; hash: string; revoked?: boolean }[]>();
   readonly used = new Set<string>();
   constructor(private readonly payments: MemoryPaymentStore) {}
   async ensure(payer: string) {
@@ -50,14 +50,15 @@ export class MemDirectory implements KeylessDirectory {
     this.keys.set(accountId, [{ id, hash: hashApiKey(key) }]);
     return { id, key };
   }
-  async activeKeyId(accountId: string) {
-    return this.keys.get(accountId)?.[0]?.id ?? null;
-  }
-  async rotateActiveKey(accountId: string) {
-    const row = this.keys.get(accountId)?.[0];
-    if (!row) return null;
+  async replaceKey(accountId: string) {
+    const list = this.keys.get(accountId) ?? [];
     const key = `vouch_live_${randomUUID().replaceAll("-", "")}`;
-    row.hash = hashApiKey(key);
+    let row = list.find((k) => !k.revoked);
+    if (row) row.hash = hashApiKey(key);
+    else {
+      row = { id: randomUUID(), hash: hashApiKey(key) };
+      this.keys.set(accountId, [...list, row]);
+    }
     return { id: row.id, key };
   }
   async claimRecovery(input: { messageHash: string }) {

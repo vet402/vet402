@@ -14,7 +14,7 @@ import {
   paymentRequirements,
   type BasePaymentPayload,
 } from "@/lib/x402/base-usdc";
-import { EOA_ONLY_NOTE, nextStepFor, nonceWasUsed, signatureRefusal } from "@/lib/x402/next-step";
+import { EOA_ONLY_NOTE, USED_BEFORE_RECORDED_DETAIL, nextStepAfterSettleRefusal, nextStepFor, nonceWasUsed, signatureRefusal } from "@/lib/x402/next-step";
 import { cdpConfigured, payerOf, settlePayment, verifyPayment, type MergeOptions } from "@/lib/x402/cdp-facilitator";
 import { signedJson } from "@/lib/signing/response-signature";
 import { authHash, authorizationKey, type AuthorizationKey, type Eip3009Authorization } from "@/lib/payments/core/identity";
@@ -287,9 +287,9 @@ function payment402(c: Ctx, error?: string): NextResponse {
   return json(body, 402, { "Access-Control-Expose-Headers": EXPOSE, "PAYMENT-REQUIRED": b64json(body) });
 }
 
-async function refuse402(c: Ctx, reason: string): Promise<NextResponse> {
+async function refuse402(c: Ctx, reason: string, detail: string | null = nextStepFor(reason)): Promise<NextResponse> {
   const res = payment402(c, reason);
-  return attachChargedFalse(res, c.request, nextStepFor(reason));
+  return attachChargedFalse(res, c.request, detail);
 }
 
 async function attachChargedFalse(res: Response, request: Request, detail: string | null = null): Promise<NextResponse> {
@@ -550,7 +550,11 @@ async function claimAndSettle(c: Ctx, intake: ReturnType<typeof intakeOf>): Prom
   const signal = classifyCdpSettle(outcome);
   if (signal.kind === "rejected_pre_record") {
     await store.finishReleased(intake.key, token, signal.reason).catch((e) => logServerErrorSafe("pro_finish", e));
-    return refuse402(c, signal.reason);
+    return refuse402(
+      c,
+      signal.reason,
+      nextStepAfterSettleRefusal(signal.reason, Number(intake.auth.validBefore), Math.floor(c.now() / 1000), true),
+    );
   }
   if (signal.kind === "unknown") {
     await store.finishPending(intake.key, token, signal.reason ?? "settle_unknown").catch((e) => logServerErrorSafe("pro_finish", e));
@@ -575,19 +579,11 @@ async function claimAndSettle(c: Ctx, intake: ReturnType<typeof intakeOf>): Prom
 }
 
 /**
- * この口に記録の無い認可を、facilitator が「使用済み」と言った。誰かがチェーンに出したので、お金は動いたかもしれない。
- * 行を残してチェーンに聞く。着金していれば付与し、決まらなければ cron が読み続ける。新しい支払い条件は出さない。
+ * この口に記録の無い認可を、facilitator が「使用済み」と言った。払った人が誰かは公開の情報から決められないので、
+ * この口座には付けない。自分で settle を送る支払いは、送る前に必ず行がある。
  */
-async function answerUsedNonce(c: Ctx, intake: ReturnType<typeof intakeOf>): Promise<NextResponse> {
-  await c.deps.store.insertReceived(intake.fresh).catch(() => false);
-  const row = await c.deps.store.get(intake.key);
-  if (row && row.bindingValue !== c.deps.account.id) {
-    return attachChargedFalse(json({ error: "payment_already_used" }, 409), c.request);
-  }
-  const latest = row ? ((await resolveRow(c, row).catch(() => null)) ?? row) : null;
-  if (latest?.state === "settled" && latest.tx) return tryGrant(c, intake.key, latest.tx);
-  if (latest?.state === "failed") return refuse402(c, latest.failureReason ?? "payment_failed");
-  return json({ error: "pro_grant_pending", charged: "unknown", detail: SAME_PRO_SIGNATURE_DETAIL }, 202);
+function usedBeforeRecorded(): NextResponse {
+  return json({ error: "payment_already_used", charged: "unknown", detail: USED_BEFORE_RECORDED_DETAIL }, 409);
 }
 
 /** 新しい署名の前に、口座の終わっていない支払いを終わらせる。この署名を使わない時は、使わなかった印を残す。 */
@@ -644,7 +640,7 @@ export async function handleProUsdcSigned(c: Ctx, header: string): Promise<NextR
     if (!verified.isValid) {
       const row = await c.deps.store.get(intake.key);
       if (row) return continueRow(c, intake, row);
-      if (nonceWasUsed(verified.invalidReason)) return answerUsedNonce(c, intake);
+      if (nonceWasUsed(verified.invalidReason)) return usedBeforeRecorded();
       return refuse402(c, verified.invalidReason ?? "payment_invalid");
     }
   } catch {
