@@ -202,10 +202,14 @@ test("本番の詰まりの再現: 予算で毎回切れる重い受取先がい
   const others = Array.from({ length: 6 }, (_, i) => `P${i}`);
   for (const p of others) for (let i = 0; i < 3; i++) chain.push(p);
   const store = memoryStore(["12Ec2c", ...others]);
+  let prevHeavy = 0;
   for (let run = 0; run < 4; run++) {
     let t = 0;
     // 1 回の予算で 1 受取先あたり数百件しか処理できない
     await runSolanaIndex(store.deps(chain.rpc()), { budgetMs: 400, now: () => (t += 1) });
+    const heavyNow = store.persisted.filter((s) => s.startsWith("12Ec2c-")).length;
+    assert.ok(heavyNow > prevHeavy, `run ${run + 1}: 重い受取先もその回だけ前へ (${prevHeavy} → ${heavyNow})`);
+    prevHeavy = heavyNow;
   }
   for (const p of others) {
     assert.deepEqual(
@@ -217,6 +221,42 @@ test("本番の詰まりの再現: 予算で毎回切れる重い受取先がい
   assertNoDuplicates(store.persisted);
   const heavy = store.persisted.filter((s) => s.startsWith("12Ec2c-")).length;
   assert.ok(heavy > 400, `重い受取先も回ごとに前へ進む (${heavy})`);
+});
+
+test("未知の before で空ページになると窓が閉じて床が top になる（Known limit）", async () => {
+  const chain = new FakeChain();
+  const t1 = chain.push("P");
+  const t2 = chain.push("P");
+  const t3 = chain.push("P");
+  const store = memoryStore(["P"]);
+  const bogus = { top: t3.signature, topSlot: BigInt(t3.slot), resume: "unknown-before-not-in-chain" };
+  await store.deps(chain.rpc()).setCheckpoint(`${SOLANA_CHECKPOINT_SCOPE_PREFIX}P`, {
+    lastSlot: BigInt(t1.slot),
+    lastSignature: formatSolanaCursor(t1.signature, bogus),
+  });
+  await runSolanaIndex(store.deps(chain.rpc()));
+  const cp = parseSolanaCursor(store.checkpoints.get(`${SOLANA_CHECKPOINT_SCOPE_PREFIX}P`)!.lastSignature);
+  assert.equal(cp.window, null);
+  assert.equal(cp.floor, t3.signature, "空ページ 1 回で resume 手前が床の上として扱われる");
+});
+
+test("3 受取先で null と throw が混在しても、詰まった受取先以外は同じ回で記帳が進む", async () => {
+  const chain = new FakeChain();
+  const stuck = chain.push("Q0");
+  chain.nullParsed.add(stuck.signature);
+  for (let i = 0; i < 4; i++) chain.push("Q1");
+  const throwSig = chain.push("Q2");
+  chain.failParsed.add(throwSig.signature);
+  chain.push("Q2");
+  const store = memoryStore(["Q0", "Q1", "Q2"]);
+  store.checkpoints.set(`${SOLANA_CHECKPOINT_SCOPE_PREFIX}Q1`, { lastSlot: 0n, lastSignature: null, updatedAt: 1 });
+  store.checkpoints.set(`${SOLANA_CHECKPOINT_SCOPE_PREFIX}Q2`, { lastSlot: 0n, lastSignature: null, updatedAt: 2 });
+  store.checkpoints.set(`${SOLANA_CHECKPOINT_SCOPE_PREFIX}Q0`, { lastSlot: 0n, lastSignature: null, updatedAt: 99 });
+  const beforeQ1 = 0;
+  await runSolanaIndex(store.deps(chain.rpc()), { budgetMs: 50_000 });
+  const q1Count = store.persisted.filter((s) => s.startsWith("Q1-")).length;
+  assert.ok(q1Count > beforeQ1, "Q0 が null でも Q1 は進む");
+  assert.ok(store.persisted.some((s) => s.startsWith("Q2-") && s !== throwSig.signature), "Q2 の throw より新しい分は進む");
 });
 
 test("取引の読み取りが途中で落ちても、落ちる前に処理した署名までは保存し、落ちた署名は次回読む", async () => {
@@ -253,7 +293,7 @@ test("窓を閉じる間に積まれた新しい署名も、同じ回か次の�
 test("差分試験 (c): 乱数の履歴・新着・予算・RPC の失敗で分けて読んでも、1 回で全部読んだ集合と同じ（200 通り）", async () => {
   for (let seed = 1; seed <= 200; seed++) {
     const r = rng(seed);
-    const payees = Array.from({ length: 1 + Math.floor(r() * 4) }, (_, i) => `Q${i}`);
+    const payees = Array.from({ length: 3 + Math.floor(r() * 3) }, (_, i) => `Q${i}`);
     const chain = new FakeChain();
     const grow = (n: number) => {
       for (let i = 0; i < n; i++) {

@@ -51,9 +51,9 @@ export type SolanaIndexSummary = {
   inserted: number;
   updated: number;
   errors: number;
-  /** 締切で走査を打ち切った（処理済みの署名までは保存済み・続きは次回）。 */
+  /** 時計の締切で走査を打ち切った（処理済みの署名までは保存済み・続きは次回）。 */
   budgetExhausted: boolean;
-  /** 締切かページ上限で、追いつき切らずに窓を残した受取先の数（次回その続きから読む）。 */
+  /** 締切・ページ上限・未読の停止で、追いつき切らずに窓を残した受取先の数（次回その続きから読む）。 */
   partialPayees: number;
 };
 
@@ -231,6 +231,7 @@ export async function runSolanaIndex(
     } catch (error) {
       summary.errors++;
       logServerErrorSafe(`settlements.index-solana.get_parsed payee=${payee} sig=${s.signature}`, error);
+      // RPC 例外は古さに関係なく越えない（落ちている間の入金を捨てない）。他受取先はループを続ける。
       return "unreadable";
     }
     if (!tx?.meta) {
@@ -257,6 +258,9 @@ export async function runSolanaIndex(
   const payees = selectPayeesForRun(await deps.listPayees());
   summary.payees = payees.length;
   if (payees.length === 0) return { ...summary, skipped: "no_known_payees" };
+
+  /** この回に見た全署名の最大 slot（未読の slot 古さ判定に使う。受取先をまたぐ）。 */
+  let runHeadSlot: bigint | null = null;
 
   for (const payee of payees) {
     if (overBudget()) {
@@ -288,7 +292,7 @@ export async function runSolanaIndex(
       let pages = 0;
       let cut = false;
       let pageCapped = false;
-      let payeeHeadSlot: bigint | null = null;
+      let unreadableStopped = false;
       const save = async () => {
         await deps.setCheckpoint(scope, { lastSlot: floorSlot, lastSignature: formatSolanaCursor(floor, win) });
         dirty = false;
@@ -322,11 +326,18 @@ export async function runSolanaIndex(
               break scan;
             }
             const slotBn = BigInt(s.slot);
-            if (payeeHeadSlot === null || slotBn > payeeHeadSlot) payeeHeadSlot = slotBn;
+            if (runHeadSlot === null || slotBn > runHeadSlot) runHeadSlot = slotBn;
             if (!win) win = { top: s.signature, topSlot: slotBn, resume: null };
-            const sigOutcome = await processSignature(payee, s, { nowMs: now(), headSlot: payeeHeadSlot });
+            const sigOutcome = await processSignature(payee, s, { nowMs: now(), headSlot: runHeadSlot });
             if (sigOutcome === "unreadable") {
-              cut = true;
+              unreadableStopped = true;
+              dirty = true;
+              try {
+                await save();
+              } catch (error) {
+                summary.errors++;
+                logServerErrorSafe(`settlements.index-solana.checkpoint payee=${payee}`, error);
+              }
               break scan;
             }
             win.resume = s.signature;
@@ -358,7 +369,7 @@ export async function runSolanaIndex(
           }
         }
       }
-      if (cut || pageCapped) summary.partialPayees++;
+      if (cut || pageCapped || unreadableStopped) summary.partialPayees++;
       if (cut) {
         summary.budgetExhausted = true;
         break;

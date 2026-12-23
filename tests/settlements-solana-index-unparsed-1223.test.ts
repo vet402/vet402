@@ -26,19 +26,29 @@ function sig(n: number, slot = 5000 + n): SolanaSignatureInfo {
 }
 
 function memoryStore(payees: string[]) {
-  const checkpoints = new Map<string, SolanaCheckpoint>();
+  const checkpoints = new Map<string, SolanaCheckpoint & { updatedAt: number }>();
   const persisted: string[] = [];
+  let clock = 0;
   const deps = (rpc: SolanaRpc): SolanaIndexDeps => ({
     rpc,
     signatureAddressFor: (p) => p,
     async listPayees() {
-      return payees.map((payTo) => ({ payTo, checkpointUpdatedAt: null }));
+      return payees.map((payTo) => {
+        const c = checkpoints.get(`${SOLANA_CHECKPOINT_SCOPE_PREFIX}${payTo}`);
+        return { payTo, checkpointUpdatedAt: c ? new Date(c.updatedAt) : null };
+      });
     },
     async getCheckpoint(scope) {
-      return checkpoints.get(scope) ?? null;
+      const c = checkpoints.get(scope);
+      return c ? { lastSlot: c.lastSlot, lastSignature: c.lastSignature } : null;
     },
     async setCheckpoint(scope, cp) {
-      checkpoints.set(scope, cp);
+      const prev = checkpoints.get(scope);
+      checkpoints.set(scope, {
+        lastSlot: prev && prev.lastSlot > cp.lastSlot ? prev.lastSlot : cp.lastSlot,
+        lastSignature: cp.lastSignature ?? prev?.lastSignature ?? null,
+        updatedAt: ++clock,
+      });
     },
     async persist(input) {
       persisted.push(input.signature);
@@ -113,6 +123,7 @@ test("null を 1 件挟む: カーソルは越えず、次の回で記帳され�
   const r1 = await runSolanaIndex(store.deps(rpcWithUnreadable(list, unreadable)), { now: nowMs });
   assert.equal(r1.errors, 1);
   assert.equal(r1.partialPayees, 1);
+  assert.equal(r1.budgetExhausted, false, "未読は時計切れではない");
   assert.equal(store.persisted.length, 3, "unreadable より新しい 3 件だけ");
   assert.equal(store.persisted.includes(stuck), false);
   const cp1 = parseSolanaCursor(store.checkpoints.get(`${SOLANA_CHECKPOINT_SCOPE_PREFIX}P`)!.lastSignature);
@@ -126,16 +137,25 @@ test("null を 1 件挟む: カーソルは越えず、次の回で記帳され�
 
 test("meta 無しも unreadable として同じく止める", async () => {
   const list = [sig(2), sig(1)];
-  const unreadable = new Set([list[1].signature]);
+  const stuck = list[1].signature;
+  const unreadable = new Set([stuck]);
   const store = memoryStore(["P"]);
-  await runSolanaIndex(store.deps(rpcWithUnreadable(list, unreadable, "no_meta")));
+  const nowMs = () => FRESH_BLOCK * 1000 + 500;
+  await runSolanaIndex(store.deps(rpcWithUnreadable(list, unreadable, "no_meta")), { now: nowMs });
   assert.deepEqual(store.persisted, [list[0].signature]);
+  const cp = parseSolanaCursor(store.checkpoints.get(`${SOLANA_CHECKPOINT_SCOPE_PREFIX}P`)!.lastSignature);
+  assert.equal(cp.window?.resume, list[0].signature, "resume は meta 無しの手前");
+
+  unreadable.clear();
+  await runSolanaIndex(store.deps(rpcWithUnreadable(list, unreadable, "no_meta")), { now: nowMs });
+  assert.deepEqual(new Set(store.persisted), new Set(list.map((s) => s.signature)));
 });
 
 test("十分古い unreadable は 1 件だけ進み log に残る", async () => {
-  const list = [sig(2, 9000), sig(1, 8000)];
-  list[1] = { ...list[1], blockTime: STALE_BLOCK };
-  const unreadable = new Set([list[1].signature]);
+  const older = sig(3, 7000);
+  const stuck = { ...sig(1, 8000), blockTime: STALE_BLOCK };
+  const list = [sig(2, 9000), stuck, older];
+  const unreadable = new Set([stuck.signature]);
   const store = memoryStore(["P"]);
   const logs: string[] = [];
   const orig = console.error;
@@ -145,12 +165,157 @@ test("十分古い unreadable は 1 件だけ進み log に残る", async () => 
       now: () => FRESH_BLOCK * 1000 + 500,
     });
     assert.equal(s.errors, 1);
-    assert.equal(store.persisted.length, 1, "読めなかった古い取引は記帳しない");
-    assert.equal(store.persisted[0], list[0].signature);
+    assert.equal(store.persisted.length, 2, "stale の前後の読める入金は記帳");
+    assert.deepEqual(new Set(store.persisted), new Set([list[0].signature, older.signature]));
     const done = parseSolanaCursor(store.checkpoints.get(`${SOLANA_CHECKPOINT_SCOPE_PREFIX}P`)!.lastSignature);
-    assert.equal(done.floor, list[0].signature, "stale unreadable の手前まで進んで窓が閉じる");
+    assert.equal(done.floor, list[0].signature, "窓が閉じて床は最新の記帳済み");
     assert.ok(logs.some((l) => l.includes("unparsed_stale")), logs.join(" | "));
   } finally {
     console.error = orig;
   }
+});
+
+test("先頭1件が未読で resume が無いとき、床だけ保存して署名を越えない", async () => {
+  const only = [sig(1)];
+  const unreadable = new Set([only[0].signature]);
+  const store = memoryStore(["P"]);
+  await runSolanaIndex(store.deps(rpcWithUnreadable(only, unreadable)), { now: () => FRESH_BLOCK * 1000 + 500 });
+  assert.equal(store.persisted.length, 0);
+  const raw = store.checkpoints.get(`${SOLANA_CHECKPOINT_SCOPE_PREFIX}P`)!.lastSignature;
+  assert.equal(raw, null, "床も resume も無いときは null のまま触る（updated_at だけ進む）");
+  assert.ok(store.checkpoints.get(`${SOLANA_CHECKPOINT_SCOPE_PREFIX}P`)!.updatedAt > 0);
+});
+
+function rpcTwoPayees(
+  payeeA: string,
+  payeeB: string,
+  listA: SolanaSignatureInfo[],
+  listB: SolanaSignatureInfo[],
+  opts: { unreadableA?: Set<string>; throwA?: Set<string> },
+): SolanaRpc {
+  const lists = new Map([
+    [payeeA, listA],
+    [payeeB, listB],
+  ]);
+  return {
+    async getSignaturesForAddress(address, optsSig) {
+      let rows = [...(lists.get(address) ?? [])];
+      if (optsSig.before) {
+        const i = rows.findIndex((s) => s.signature === optsSig.before);
+        rows = i >= 0 ? rows.slice(i + 1) : [];
+      }
+      if (optsSig.until) {
+        const i = rows.findIndex((s) => s.signature === optsSig.until);
+        if (i >= 0) rows = rows.slice(0, i);
+      }
+      return rows.slice(0, optsSig.limit);
+    },
+    async getParsedTransaction(signature) {
+      const payee = [...lists.entries()].find(([, l]) => l.some((s) => s.signature === signature))?.[0] ?? payeeB;
+      if (opts.throwA?.has(signature)) throw new Error(`rpc down ${signature}`);
+      if (opts.unreadableA?.has(signature)) return null;
+      return {
+        blockTime: FRESH_BLOCK,
+        meta: {
+          preTokenBalances: [{ accountIndex: 1, mint: MINT, owner: payee, uiTokenAmount: { amount: "0" } }],
+          postTokenBalances: [{ accountIndex: 1, mint: MINT, owner: payee, uiTokenAmount: { amount: "5" } }],
+        },
+      };
+    },
+  };
+}
+
+test("未読の受取先 A があっても B は同じ回で記帳される（null）", async () => {
+  const payeeA = "A";
+  const payeeB = "B";
+  const listA = [sig(1, 100)];
+  const listB = [sig(1, 200)];
+  listA[0] = { ...listA[0], signature: "A-stuck" };
+  listB[0] = { ...listB[0], signature: "B-ok" };
+  const store = memoryStore([payeeA, payeeB]);
+  const r = await runSolanaIndex(
+    store.deps(rpcTwoPayees(payeeA, payeeB, listA, listB, { unreadableA: new Set(["A-stuck"]) })),
+    { now: () => FRESH_BLOCK * 1000 + 500 },
+  );
+  assert.equal(r.budgetExhausted, false);
+  assert.deepEqual(store.persisted, ["B-ok"]);
+});
+
+test("未読の受取先 A が毎回例外でも B は 10 回連続で新着を記帳する", async () => {
+  const payeeA = "A";
+  const payeeB = "B";
+  const store = memoryStore([payeeA, payeeB]);
+  const bSigs: string[] = [];
+  for (let run = 0; run < 10; run++) {
+    const listA = [{ signature: "A-stuck", slot: 50, err: null, blockTime: FRESH_BLOCK }];
+    bSigs.push(`B-${run}`);
+    const listB = [{ signature: bSigs[run], slot: 100 + run, err: null, blockTime: FRESH_BLOCK }];
+    await runSolanaIndex(
+      store.deps(rpcTwoPayees(payeeA, payeeB, listA, listB, { throwA: new Set(["A-stuck"]) })),
+      { now: () => FRESH_BLOCK * 1000 + 500 + run },
+    );
+  }
+  assert.deepEqual(store.persisted, bSigs);
+});
+
+test("この回の全受取先の最大 slot で blockTime 無し null が古ければ stale になる", async () => {
+  const payeeA = "A";
+  const payeeB = "B";
+  const highSlot = 900_000;
+  const lowSlot = Number(900_000n - SOLANA_UNPARSED_TX_MAX_SLOT_LAG - 5n);
+  const listB = [{ signature: "B-high", slot: highSlot, err: null, blockTime: FRESH_BLOCK }];
+  const listA = [{ signature: "A-null", slot: lowSlot, err: null, blockTime: null }];
+  const store = memoryStore([payeeA, payeeB]);
+  store.checkpoints.set(`${SOLANA_CHECKPOINT_SCOPE_PREFIX}${payeeB}`, {
+    lastSlot: 0n,
+    lastSignature: null,
+    updatedAt: 1,
+  });
+  store.checkpoints.set(`${SOLANA_CHECKPOINT_SCOPE_PREFIX}${payeeA}`, {
+    lastSlot: 0n,
+    lastSignature: null,
+    updatedAt: 100,
+  });
+  const rpc = rpcTwoPayees(payeeA, payeeB, listA, listB, { unreadableA: new Set(["A-null"]) });
+  const logs: string[] = [];
+  const orig = console.error;
+  console.error = (...args: unknown[]) => logs.push(args.map(String).join(" "));
+  try {
+    await runSolanaIndex(store.deps(rpc), { now: () => FRESH_BLOCK * 1000 + 500 });
+    assert.deepEqual(store.persisted, ["B-high"]);
+    assert.ok(logs.some((l) => l.includes("unparsed_stale")), logs.join(" | "));
+  } finally {
+    console.error = orig;
+  }
+});
+
+test("RPC 例外は古い署名でも越えず stale にならない", async () => {
+  const oldSig = { signature: "old-throw", slot: 1, err: null, blockTime: STALE_BLOCK };
+  const fresh = sig(2, 9000);
+  const store = memoryStore(["P"]);
+  const rpc: SolanaRpc = {
+    async getSignaturesForAddress(_a, opts) {
+      const list = [fresh, oldSig];
+      let rows = [...list];
+      if (opts.before) {
+        const i = rows.findIndex((s) => s.signature === opts.before);
+        rows = i >= 0 ? rows.slice(i + 1) : [];
+      }
+      return rows.slice(0, opts.limit);
+    },
+    async getParsedTransaction(signature) {
+      if (signature === oldSig.signature) throw new Error("503");
+      return {
+        blockTime: FRESH_BLOCK,
+        meta: {
+          preTokenBalances: [{ accountIndex: 1, mint: MINT, owner: "P", uiTokenAmount: { amount: "0" } }],
+          postTokenBalances: [{ accountIndex: 1, mint: MINT, owner: "P", uiTokenAmount: { amount: "1" } }],
+        },
+      };
+    },
+  };
+  await runSolanaIndex(store.deps(rpc), { now: () => FRESH_BLOCK * 1000 + 500 });
+  assert.deepEqual(store.persisted, [fresh.signature]);
+  const cp = parseSolanaCursor(store.checkpoints.get(`${SOLANA_CHECKPOINT_SCOPE_PREFIX}P`)!.lastSignature);
+  assert.equal(cp.window?.resume, fresh.signature);
 });
