@@ -14,4 +14,8 @@ export const Vet402PayInputSchema = z.object({
     .record(z.string(), z.string())
     .optional()
     .describe("Extra request headers. Authorization and payment headers are rejected."),
+  continueFrom: z
+    .string()
+    .optional()
+    .describe("Only to read the next part of a long answer: the continueFrom value of the last result, with the same url. Pays nothing."),
 });
