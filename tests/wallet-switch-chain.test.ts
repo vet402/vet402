@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 
-import { BASE_ADD_CHAIN_PARAMS, ethSwitchChain, type EthProvider } from "../src/lib/wallet/eip1193";
+import { BASE_ADD_CHAIN_PARAMS, ethEnsureChain, ethSwitchChain, type EthProvider } from "../src/lib/wallet/eip1193";
 
 /** A fake EIP-1193 wallet. `known` lists chain ids it can switch to. `refuse` makes it reject the switch like a user would. */
 function wallet(start: number, known: number[], opts: { refuse?: boolean; refuseAdd?: boolean } = {}) {
@@ -68,4 +68,31 @@ test("the seller plan pay button asks for the switch before the Base check", () 
   const sw = src.indexOf("await ethSwitchChain(eth, BASE_CHAIN_ID)");
   const gate = src.indexOf("baseChainGateMessage(chainId)");
   assert.ok(sw > 0 && gate > sw, "switch must come before the gate");
+});
+
+test("ethEnsureChain says why the wallet did not move, and never reports ok while the wallet is elsewhere", async () => {
+  assert.deepEqual(await ethEnsureChain(wallet(1, [1, 8453]).eth, 8453), { ok: true, chainId: 8453 });
+  assert.deepEqual(await ethEnsureChain(wallet(1, [1, 8453], { refuse: true }).eth, 8453), { ok: false, reason: "refused", chainId: 1 });
+  assert.deepEqual(await ethEnsureChain(wallet(1, [1], { refuseAdd: true }).eth, 8453), { ok: false, reason: "refused", chainId: 1 });
+  // Answers the switch with success and stays put.
+  const liar: EthProvider = { request: async ({ method }) => (method === "eth_chainId" ? "0x1" : null) };
+  assert.deepEqual(await ethEnsureChain(liar, 8453), { ok: false, reason: "failed", chainId: 1 });
+});
+
+test("a wallet that adds Base without moving to it (EIP-3085 allows this) is then switched", async () => {
+  let chain = 1;
+  let added = false;
+  const eth: EthProvider = {
+    async request({ method }) {
+      if (method === "eth_chainId") return `0x${chain.toString(16)}`;
+      if (method === "wallet_addEthereumChain") {
+        added = true;
+        return null;
+      }
+      if (!added) throw Object.assign(new Error("Unrecognized chain"), { code: 4902 });
+      chain = 8453;
+      return null;
+    },
+  };
+  assert.deepEqual(await ethEnsureChain(eth, 8453), { ok: true, chainId: 8453 });
 });

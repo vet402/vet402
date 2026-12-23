@@ -5,12 +5,25 @@ type Db = NodePgDatabase<typeof schema>;
 import type { ChallengeAccept } from "@/lib/observatory/x402-payer";
 import { verifyEip3009Nonce, verifySecretSha256 } from "./secrets";
 import { approveWithSignature, getApprovalById } from "./store";
-import { parseApprovalSignBody, verifyApprovalSignature } from "./verify-signature";
+import { getAddress } from "viem";
+import { approvalAuthorizationRanOut, canonicalUsdcSignature, parseApprovalSignBody, verifyApprovalSignature } from "./verify-signature";
+import type { UsdcAnswer, UsdcAnswerReader } from "./usdc-accepts";
+import { withDeadline } from "@/lib/util/deadline";
 import { checkApprovalWallet, type WalletCodeReader } from "./wallet-code";
 
 export type ApprovalSignDeps = {
-  /** 署名した財布のコードを Base で読む（EIP-7702 の委任・コントラクトの財布を止める）。 */
+  /** 署名した財布のコードを Base で読む（表に無い委任先とコントラクトの財布を止める）。 */
   readWalletCode: WalletCodeReader;
+  /** 委任のある財布の署名を、Base の USDC が受けるかを聞く。渡し忘れたら「聞けなかった」と同じに扱う（通さない）。 */
+  readUsdcAnswer?: UsdcAnswerReader;
+};
+
+const USDC_ANSWER_BUDGET_MS = 6_000;
+
+const USDC_STOP: Record<Exclude<UsdcAnswer, "accepted">, { status: number; code: string }> = {
+  short: { status: 422, code: "insufficient_usdc" },
+  refused: { status: 422, code: "signature_refused_by_usdc" },
+  unreadable: { status: 503, code: "signature_check_unavailable" },
 };
 
 export async function handleApprovalSign(
@@ -37,12 +50,14 @@ export async function handleApprovalSign(
   }
 
   const nowSec = Math.floor(Date.now() / 1000);
+  if (approvalAuthorizationRanOut(parsed.authorization, nowSec)) return { status: 400, code: "authorization_expired" };
   const ok = await verifyApprovalSignature(
     { network: row.network, asset: row.asset, amount: row.amount, payTo: row.payTo },
     parsed,
     nowSec,
   );
-  if (!ok) return { status: 400, code: "signature_mismatch" };
+  const signature = canonicalUsdcSignature(parsed.signature);
+  if (!ok || !signature) return { status: 400, code: "signature_mismatch" };
 
   // 画面は署名の前に同じ確認をする（wallet-check）。ここは画面を通らない POST への最後の関門。
   // 読めないときも止める（理由は wallet-code.ts）。
@@ -51,12 +66,25 @@ export async function handleApprovalSign(
     return { status: wallet.code === "wallet_code_unreadable" ? 503 : 422, code: wallet.code };
   }
 
+  // 標準のクライアントと同じ書き方で渡す（アドレスは EIP-55、署名は USDC が受ける形）。署名の対象の値は変わらない。
+  const authorization = { ...parsed.authorization, from: getAddress(parsed.authorization.from), to: getAddress(parsed.authorization.to) };
+
+  if (wallet.delegated) {
+    const answer = deps.readUsdcAnswer
+      ? await withDeadline(deps.readUsdcAnswer(authorization, signature), USDC_ANSWER_BUDGET_MS, "approval_usdc_answer").catch(() => "unreadable" as const)
+      : "unreadable";
+    if (answer !== "accepted") return USDC_STOP[answer];
+    // 聞いている間に委任が替わっていたら、その答えは今の財布の物ではない。もう一度コードを読む。
+    const still = await checkApprovalWallet(authorization.from, deps.readWalletCode);
+    if (!still.ok) return { status: still.code === "wallet_code_unreadable" ? 503 : 422, code: still.code };
+  }
+
   const accepted = row.accepted as ChallengeAccept;
   const resource = row.resource as Record<string, unknown> | null | undefined;
   const result = await approveWithSignature(
     db,
     id,
-    parsed,
+    { signature, authorization },
     row.listingUrl,
     accepted,
     row.x402Version as 1 | 2,

@@ -7,7 +7,8 @@
 // 文（next_step）は src/lib/mcp/text.ts の APPROVAL_NEXT_TEXT にある。
 //
 // 決まり: mcp_tool が request_payment_approval になるのは、署名が無いと行で分かる時か、
-//         前の署名が未使用のまま使えなくなったとチェーンで読めた時だけ（tests/approve-next-action.test.ts が全部の組を見る）。
+//         前の署名が未使用のまま使えなくなったとチェーンで読めた時か、
+//         前の署名を一度も外へ渡しておらず、この先も渡さない時だけ（tests/approve-next-action.test.ts が全部の組を見る）。
 // ============================================================
 import { assertReasonCode, type NextActionV1 } from "@/lib/discovery/next-action";
 import { APPROVAL_NEXT_TEXT } from "@/lib/mcp/text";
@@ -66,6 +67,8 @@ export type ApprovalSituation =
   | { kind: "header_returned" }
   | { kind: "token_required" }
   | { kind: "closed_unsigned"; status: "expired" | "rejected" }
+  /** 署名はあるが残りが短く、ヘッダを一度も渡していないし、もう渡さない。 */
+  | { kind: "header_withheld" }
   | ApprovalAuthorizationUse;
 
 export function nextAfterGetApproval(
@@ -89,6 +92,8 @@ export function nextAfterGetApproval(
         "request_payment_approval",
         again,
       );
+    case "header_withheld":
+      return next("authorization_ran_out_unreturned", "request_payment_approval", again);
     case "used":
       return next("authorization_used", "check_after_payment", afterPay, { needed: ["payment_response"] });
     case "unused_expired":

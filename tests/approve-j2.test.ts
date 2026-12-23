@@ -34,8 +34,8 @@ test("#7 classifyWalletCode: empty is EOA, 0xef0100 + 20 bytes is EIP-7702, othe
 });
 
 test("#7 checkApprovalWallet: delegated and contract wallets stop with a reason, EOA passes", async () => {
-  assert.deepEqual(await checkApprovalWallet(EOA, async () => undefined), { ok: true });
-  assert.deepEqual(await checkApprovalWallet(EOA, async () => "0x"), { ok: true });
+  assert.deepEqual(await checkApprovalWallet(EOA, async () => undefined), { ok: true, delegated: false });
+  assert.deepEqual(await checkApprovalWallet(EOA, async () => "0x"), { ok: true, delegated: false });
   const d = await checkApprovalWallet(EOA, async () => DELEGATED);
   assert.equal(d.ok, false);
   assert.equal(!d.ok && d.code, "eip7702_delegated_wallet");
