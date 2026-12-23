@@ -45,6 +45,15 @@ const authTypes = {
   ],
 };
 
+/**
+ * Where a body without an end stops by itself: a little over the largest limit a package has (100 MiB), and after a few
+ * seconds. A package whose own limit is broken would otherwise fill the machine's memory, and a read loop that never
+ * waits also keeps every timer from firing. Passing either limit is a failure: the world says so on the next
+ * `moved()`, and the process ends with an error even when nothing asks.
+ */
+export const BODY_LIMIT_BYTES = 160 * 1024 * 1024;
+export const BODY_LIMIT_MS = 8_000;
+
 /** Date.now() the seller side sees. The buyer's clock can be shifted without shifting the seller's. */
 const realNow = Date.now.bind(Date);
 const sellerSide = new AsyncLocalStorage();
@@ -116,7 +125,7 @@ export function createOfficialWorld({ payTo = privateKeyToAccount(generatePrivat
     waitForTransactionReceipt: async ({ hash }) => ({ status: "success", logs: receipts.get(hash).logs }),
   };
   const facilitator = new x402Facilitator().register(NETWORK, new FacilitatorScheme(signer)).registerV1("base", new FacilitatorSchemeV1(signer));
-  const seen = { seller: [], api: [], egress: [], authorizations: [], sentBytes: 0 };
+  const seen = { seller: [], api: [], egress: [], authorizations: [], sentBytes: 0, overrun: null };
 
   const resources = new x402ResourceServer({
     verify: (p, r) => facilitator.verify(p, r),
@@ -156,14 +165,43 @@ export function createOfficialWorld({ payTo = privateKeyToAccount(generatePrivat
     /** Sends `first`, then does what `then` says on each further read. */
     const stream = (first, then) => {
       let n = 0;
-      return new ReadableStream({ pull: (c) => (n++ === 0 ? c.enqueue(first) : then(c)) });
+      let bytes = 0;
+      let timer;
+      const stopAt = realNow() + BODY_LIMIT_MS;
+      const over = (c, why) => {
+        clearTimeout(timer);
+        if (seen.overrun !== null) return;
+        seen.overrun = `the reader of /${fault} went on past the test seller's own limit of ${why}`;
+        process.exitCode = 1;
+        console.error(`TEST SELLER LIMIT: ${seen.overrun}`);
+        c.close();
+      };
+      return new ReadableStream({
+        start(c) {
+          timer = setTimeout(() => over(c, `${BODY_LIMIT_MS} ms`), BODY_LIMIT_MS);
+          timer.unref();
+        },
+        async pull(c) {
+          if (n++ === 0) return c.enqueue(first);
+          // Checked here too: a loop that never waits for a timer keeps the one above from firing.
+          if (bytes >= BODY_LIMIT_BYTES) return over(c, `${BODY_LIMIT_BYTES} bytes`);
+          if (realNow() >= stopAt) return over(c, `${BODY_LIMIT_MS} ms`);
+          const chunk = await then(c);
+          if (chunk === undefined) return clearTimeout(timer);
+          if (seen.overrun !== null) return undefined;
+          bytes += chunk.byteLength;
+          seen.sentBytes += chunk.byteLength;
+          return c.enqueue(chunk);
+        },
+        cancel: () => clearTimeout(timer),
+      });
     };
     const odd = (status, body, statusText = "") => {
       const res = new Response(body, { headers: h });
       Object.defineProperties(res, { status: { value: status }, ok: { value: status >= 200 && status < 300 }, statusText: { value: statusText } });
       return res;
     };
-    const reset = (c) => c.error(new TypeError("terminated"));
+    const reset = (c) => void c.error(new TypeError("terminated"));
     switch (fault) {
       case "cut": return new Response(stream(text, reset), { headers: h });
       case "cutfirst": return new Response(new ReadableStream({ pull: reset }), { headers: h });
@@ -171,9 +209,9 @@ export function createOfficialWorld({ payTo = privateKeyToAccount(generatePrivat
         const packed = gzipSync("x".repeat(200_000)).subarray(0, 120);
         return new Response(new Blob([packed]).stream().pipeThrough(new DecompressionStream("gzip")), { headers: h });
       }
-      case "stall": return new Response(stream(text, () => new Promise(() => {})), { headers: h });
-      case "drip": return new Response(stream(text, async (c) => { await new Promise((r) => setTimeout(r, 20)); c.enqueue(new Uint8Array([32])); }), { headers: h });
-      case "endless": return new Response(stream(text, (c) => { seen.sentBytes += 65_536; c.enqueue(new Uint8Array(65_536).fill(120)); }), { headers: h });
+      case "stall": return new Response(stream(text, () => new Promise((r) => setTimeout(r, BODY_LIMIT_MS + 1_000).unref())), { headers: h });
+      case "drip": return new Response(stream(text, async () => { await new Promise((r) => setTimeout(r, 20)); return new Uint8Array([32]); }), { headers: h });
+      case "endless": return new Response(stream(text, () => new Uint8Array(65_536).fill(120)), { headers: h });
       case "bomb": {
         const packed = gzipSync(new Uint8Array(64 * 1024 * 1024));
         return new Response(new Blob([packed]).stream().pipeThrough(new DecompressionStream("gzip")), { headers: h });
@@ -352,7 +390,10 @@ export function createOfficialWorld({ payTo = privateKeyToAccount(generatePrivat
   return {
     buyer, buyerKey, payTo, fetch: fetchImpl, chain, seen, used,
     /** Micro-USDC that left the buyer's wallet. */
-    moved: () => buyerBalance - balanceOf(buyer.address),
+    moved: () => {
+      if (seen.overrun !== null) throw new Error(`TEST SELLER LIMIT: ${seen.overrun}`);
+      return buyerBalance - balanceOf(buyer.address);
+    },
   };
 }
 
