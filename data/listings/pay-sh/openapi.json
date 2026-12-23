@@ -67,7 +67,7 @@
             "description": "rate_limited, or resend_limit_reached (the payment is made, and this caller has received the record 10 times)"
           },
           "502": {
-            "description": "facilitator_unavailable at verify (not charged)"
+            "description": "facilitator_unavailable at verify (not charged). `detail` says when the same signature can be sent again and when to sign again."
           },
           "503": {
             "description": "facilitator_unconfigured, too_busy, feed_unavailable or too_slow_retry (not charged). temporarily_unavailable has charged unknown when the payment records could not be read."

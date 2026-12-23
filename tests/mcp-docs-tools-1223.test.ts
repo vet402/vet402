@@ -58,6 +58,15 @@ test("mcpToolList is what tools/list returns, also when a flag is off", async ()
   }
 });
 
+test("public/llms.txt lists the same MCP tool count, names and order as production tools/list", () => {
+  const names = live.map((t) => t.name);
+  const line = read("public/llms.txt").split("\n").find((l) => l.includes("Tools (")) ?? "";
+  const m = /Tools \((\d+)\), in `tools\/list` order: ([a-z0-9_, ]+)\./.exec(line);
+  assert.ok(m, "llms.txt MCP line");
+  assert.equal(Number(m[1]), names.length);
+  assert.deepEqual(m[2]!.split(", "), names);
+});
+
 test("quickstart, /ja, llms-install and README list the same tools in the same order", () => {
   const names = live.map((t) => t.name);
   const quickstart = [...read("docs/quickstart.md").matchAll(/^\d+\. `([a-z0-9_]+)`/gm)].map((m) => m[1]);

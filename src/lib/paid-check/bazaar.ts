@@ -40,9 +40,10 @@ export const PAID_CHECK_OUTPUT_EXAMPLE = {
   recommendation: "ALLOW",
   reason_codes: ["l0_pass", "l1_delivered", "l2_conform", "l2_conform_no_required_keys"],
   evidence_age: {
-    last_delivered_at: "2026-11-28T18:01:54.553Z",
+    last_delivered_at: "2026-12-14T00:00:00.000Z",
+    days_since_last_delivery: 9.6,
     tier: "aging",
-    text: "Content last came back on a paid test on 2026-11-28, 9.6 days before this answer.",
+    text: "Content last came back on a paid test on 2026-12-14, 9.6 days before this answer.",
   },
 };
 
