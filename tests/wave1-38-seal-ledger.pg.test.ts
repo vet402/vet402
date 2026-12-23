@@ -321,7 +321,7 @@ if (!TEST_DB) {
     const anchorsGet = async () => {
       const { GET } = await entry<{ GET: Get }>("@/app/api/v1/observatory/anchors/route");
       await resetLimits();
-      const res = await GET(new NextRequest("http://localhost/api/v1/observatory/anchors?days=60"));
+      const res = await GET(new NextRequest("http://localhost/api/v1/observatory/anchors?from=2026-10-20"));
       return { status: res.status, body: await res.json() };
     };
     const sealDays = async (days: string[]) => {
