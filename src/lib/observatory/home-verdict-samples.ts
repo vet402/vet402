@@ -12,7 +12,8 @@ import {
   type PurchaseInput,
 } from "@/lib/decision/seller-facts";
 import { daysSinceIso, newestIso } from "@/lib/verdict/purchase-evidence";
-import { decidePayer, L1_WINDOW_DAYS, type Recommendation } from "@/lib/decision/rules";
+import { homeVerdictTopReason } from "@/lib/decision/home-verdict-top-reason";
+import { decidePayer, l1BasisOf, L1_WINDOW_DAYS, type PayerOptions, type Recommendation } from "@/lib/decision/rules";
 import { purchaseInputFromL1WindowRow } from "@/lib/decision/l1-window-purchases";
 import { groupFeedWindowRows, loadFeedWindowRows } from "@/lib/delivery/sellers-feed";
 import { canonicalUrl, resourceId as toResourceId } from "@/lib/ids/canonical";
@@ -127,13 +128,14 @@ function decideForListing(
   const l1Timeline = l1TimelineOf(factsInput);
   const l1NotCounted = l1NotCountedOf(factsInput);
   const facts = assembleSellerFacts(factsInput, { l1Timeline });
-  return decidePayer(facts, {
+  const options: PayerOptions = {
     allowWithoutL1: false,
     operatorBlacklist: false,
     dataDepth: "moderate",
     l1Timeline,
     l1NotCounted,
-  });
+  };
+  return { ...decidePayer(facts, options), l1_basis: l1BasisOf(facts, options) };
 }
 
 export function sampleRow(
@@ -212,7 +214,7 @@ export async function readHomeVerdictSamples(): Promise<HomeVerdictSamples | nul
     const counts = l1CountsOf(purchases, endpoint);
     const notCounted = l1NotCountedOf({ purchases, ...endpoint }).total;
     const counted = Math.max(0, counts.paid_attempts - notCounted);
-    const topReason = decision.reason_codes[0] ?? null;
+    const topReason = homeVerdictTopReason(decision.recommendation, decision.reason_codes, decision.l1_basis);
     const lastPurchaseAt = newestIso(
       purchases.filter((p) => SIGNED_STATUSES.has(p.status)).map((p) => p.attemptedAt),
     );

@@ -17,6 +17,7 @@ import {
   CONNECT_PASTE_HREF,
   CONNECT_SIGNUP_HREF,
 } from "@/lib/connect/snippets";
+import { keylessUtcDayCapConnectSentence } from "@/lib/api/keyless-limits";
 import {
   CONNECT_CELO_CODE,
   CONNECT_CELO_CURL,
@@ -45,6 +46,7 @@ export const metadata: Metadata = pageMetadata({
 });
 
 export default async function ConnectPage() {
+  const keylessUtcCap = keylessUtcDayCapConnectSentence();
   const nonce = (await headers()).get("x-nonce") ?? undefined;
   const breadcrumb = breadcrumbJsonLd([
     { name: "Home", path: "/" },
@@ -104,6 +106,7 @@ export default async function ConnectPage() {
               <MonoCode code={CONNECT_KEYLESS_SDK} label="TypeScript check without a key" />
             </li>
           </ol>
+          {keylessUtcCap ? <p className={styles.intro}>{keylessUtcCap}</p> : null}
           <p className={styles.intro}>{CONNECT_CHECK_SHAPE_NOTE}</p>
           <h3 id="connect-fields" className={styles.sectionHeading}>
             Fields each entry returns

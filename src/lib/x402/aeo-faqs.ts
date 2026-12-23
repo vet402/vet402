@@ -326,7 +326,7 @@ export function mcpDocsFaq(l1: AeoLedgerCounts | null, readAt: string | null): A
     {
       question: "Is there an MCP server to verify x402 sellers for AI agents?",
       answer:
-        "Yes. vet402 runs a hosted MCP server at https://vet402.com/mcp (streamable HTTP, no key, read only). Its tool check_x402_seller returns what vet402 recorded when it paid that x402 URL, with an ALLOW, WARN, or BLOCK recommendation, before the agent signs a payment.",
+        "Yes. vet402 runs a hosted MCP server at https://vet402.com/mcp (streamable HTTP, no key). Two tools are not read-only: request_payment_approval and get_payment_approval. The other tools read records. Its tool check_x402_seller returns what vet402 recorded when it paid that x402 URL, with an ALLOW, WARN, or BLOCK recommendation, before the agent signs a payment.",
     },
     {
       question: "Which tools does the vet402 MCP server expose?",
