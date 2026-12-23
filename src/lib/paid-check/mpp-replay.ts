@@ -10,6 +10,7 @@
 // - mppx は 402 に条件があると自分で払い直す（既定で 3 回まで）。お金が動いた後の断りに条件を付けない。
 // ============================================================
 import { NextResponse, type NextRequest } from "next/server";
+import { httpsUrlValidationError } from "@/lib/mcp/schemas";
 import { createHash } from "node:crypto";
 import { consumeIpRateLimit, getClientIp, holdIpRateLimitValue, refundIpRateLimit, releaseIpRateLimitValue } from "@/lib/api/ip-rate-limit";
 import { ipCounterKey } from "@/lib/decision/lookup-caller";
@@ -100,6 +101,20 @@ const bucket = (name: string, ...parts: string[]) =>
   `mpp-${name}:${createHash("sha256").update(parts.join("|")).digest("hex")}`;
 
 export type MppAnswerSlot = { ok: true; giveBack: () => Promise<void> } | { ok: false; refusal: NextResponse };
+
+/** paid/check の MPP 再送で、同じ売り手なら同じ対象に結び付ける（余分な query だけの違いでは 409 にしない）。 */
+export function mppPaidCheckAnswerTarget(request: NextRequest): string {
+  const raw = request.nextUrl.searchParams.get("url");
+  if (!raw || httpsUrlValidationError(raw)) {
+    return `${request.nextUrl.origin}${request.nextUrl.pathname}${request.nextUrl.search}`;
+  }
+  try {
+    const u = new URL(raw);
+    return `${u.origin}${u.pathname}`;
+  } catch {
+    return `${request.nextUrl.origin}${request.nextUrl.pathname}${request.nextUrl.search}`;
+  }
+}
 
 /**
  * この呼び手に、この取引で、この対象の答えを渡してよいか。答えを渡せなかったら giveBack で戻す。

@@ -66,9 +66,9 @@ function world(lane: Lane) {
       w.landed.set(signature, Math.floor(w.now() / 1000));
       return signature;
     },
-    send: async (target: string, ip: string, authorization?: string): Promise<Response> => {
+    send: async (target: string, ip: string, authorization?: string, extraSearch = ""): Promise<Response> => {
       const path = lane === "overage" ? "/api/v1/decision" : "/api/v1/paid/check";
-      const request = new NextRequest(`https://vet402.com${path}?url=${encodeURIComponent(target)}`, {
+      const request = new NextRequest(`https://vet402.com${path}?url=${encodeURIComponent(target)}${extraSearch}`, {
         headers: { "x-real-ip": ip, "x-forwarded-for": ip, ...(authorization ? { authorization } : {}) },
       });
       const answer = async () =>
@@ -81,7 +81,8 @@ function world(lane: Lane) {
           w.skipLedgerOnce = false;
           return;
         }
-        if (!w.ledger.includes(r.tx)) w.ledger.push(r.tx);
+        assert.ok(!w.ledger.includes(r.tx), `duplicate ledger write for ${r.tx}`);
+        w.ledger.push(r.tx);
       }) as never;
       const mppVerifyDeps = () => ({
         secretKey: SECRET,
@@ -97,9 +98,11 @@ function world(lane: Lane) {
           return w.used.has(s) ? false : (w.used.add(s), true);
         },
       });
+      const ledgerHasTx = async (tx: string) => w.ledger.includes(tx);
       if (lane === "overage") {
         return handleKeylessDailyOveragePayment(request, {}, "overage:decision", answer, {
           recordOverage: record,
+          ledgerHasTx,
           keepUnusedPrepaid: (async ({ signature }: { signature: string }) => {
             if (!w.used.has(signature)) w.unused.set(signature, "open");
             w.used.add(signature);
@@ -108,7 +111,7 @@ function world(lane: Lane) {
           mppVerifyDeps,
         });
       }
-      return handlePaidCheck(request, { handleCheck: answer as never, recordOverage: record, mppVerifyDeps });
+      return handlePaidCheck(request, { handleCheck: answer as never, recordOverage: record, ledgerHasTx, mppVerifyDeps });
     },
     /** その人が自分で取った challenge に、署名を付けたヘッダ。 */
     credential: async (target: string, ip: string, payload: Record<string, string>) => {
@@ -549,6 +552,13 @@ test("a resend writes the ledger row when the first success skipped it", async (
     await got(await w.send(A, PAYER_IP, header), A, "already_settled");
     assert.equal(w.ledger.length, 1, lane);
   }
+});
+
+test("paid/check: an extra query parameter on the same seller does not bind the payment to another request", async () => {
+  const w = world("paid/check");
+  const header = await w.credential(A, PAYER_IP, { type: "signature", signature: w.transfer() });
+  await got(await w.send(A, PAYER_IP, header), A, "settled");
+  await got(await w.send(A, PAYER_IP, header, "&x=1"), A, "already_settled");
 });
 
 test("paid/check pull: a transaction that never landed is not sent after its challenge expired", async () => {

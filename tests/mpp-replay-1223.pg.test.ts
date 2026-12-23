@@ -165,6 +165,17 @@ if (!TEST_DB) {
     }
   });
 
+  test("two successful answers for the same transaction leave one ledger row", async () => {
+    const w = await world();
+    assert.equal((await w.send("paid", A, "203.0.113.10")).payment, "settled");
+    assert.equal((await w.send("paid", A, "203.0.113.10")).payment, "already_settled");
+    assert.equal(await w.ledger(), 1);
+    const w2 = await world();
+    assert.equal((await w2.send("overage", A, "203.0.113.10")).payment, "settled");
+    assert.equal((await w2.send("overage", A, "203.0.113.10")).payment, "already_settled");
+    assert.equal(await w2.ledger(), 1);
+  });
+
   test("a payment whose refund has started gives no answer on either route", async () => {
     const w = await world();
     assert.equal((await w.send("overage", NONE, "203.0.113.10")).payment, "unused_prepaid");

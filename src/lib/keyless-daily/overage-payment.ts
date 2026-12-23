@@ -23,7 +23,7 @@ import { buildMppSolanaChallenge } from "@/lib/paid-check/mpp-challenge";
 import { paidCheckRails } from "@/lib/paid-check/config";
 import { verifyMppPushPayment, type MppVerifyDeps } from "@/lib/paid-check/mpp-verify";
 import { claimOrResend, mppCheckRefusal, mppRefusal, takeMppAnswerSlot } from "@/lib/paid-check/mpp-replay";
-import { isMppSignatureUsed, keepMppUnusedPrepaid, recordOveragePayment } from "@/lib/paid-check/ledger";
+import { isMppSignatureUsed, keepMppUnusedPrepaid, overageLedgerHasTx, recordOveragePayment } from "@/lib/paid-check/ledger";
 import type { MppVerifyOk } from "@/lib/paid-check/mpp-verify";
 import { logServerErrorSafe } from "@/lib/util/log-safe";
 import { isNoVerdictAnswer } from "@/lib/api/no-verdict-answer";
@@ -137,6 +137,7 @@ export type OveragePaymentDeps = {
   recordOverage?: typeof recordOveragePayment;
   mppVerifyDeps?: (rails: ReturnType<typeof paidCheckRails>) => MppVerifyDeps;
   keepUnusedPrepaid?: typeof keepMppUnusedPrepaid;
+  ledgerHasTx?: (tx: string) => Promise<boolean>;
 };
 
 /** 特商法の連絡先（未使用の先払いの返金の申し出先）。 */
@@ -346,7 +347,8 @@ export async function handleKeylessDailyOveragePayment(
         amount: verified.amount,
         recipient: verified.recipient,
       };
-      if (claim === "settled" || claim === "resent") {
+      const hasTx = deps.ledgerHasTx ?? overageLedgerHasTx;
+      if (claim === "settled" || (claim === "resent" && !(await hasTx(verified.signature)))) {
         await (deps.recordOverage ?? recordOveragePayment)(
           {
             network: verified.network,
