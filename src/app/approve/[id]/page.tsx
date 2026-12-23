@@ -100,10 +100,6 @@ export default async function ApprovePage({ params }: { params: Promise<{ id: st
             </dd>
           </div>
           <div>
-            <dt className="font-medium">Status</dt>
-            <dd>{row.status}</dd>
-          </div>
-          <div>
             <dt className="font-medium">Expires</dt>
             <dd>{row.expiresAt.toISOString()}</dd>
           </div>

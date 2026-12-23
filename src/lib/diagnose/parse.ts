@@ -14,6 +14,8 @@ export type ParsedAccept = {
   maxTimeoutSeconds?: number;
   /** この accept が載っていた 402 の版（支払い側の parseChallenge と同じ規則: 1 と書いてあれば 1、ほかは 2）。 */
   x402Version?: 1 | 2;
+  /** 402 に書かれたままの accept。払う判断には使わない（承認払いが売り手へ送り返す写し）。 */
+  asWritten?: Record<string, unknown>;
 };
 
 export type ParsedChallenge = {
@@ -67,6 +69,7 @@ function readAccept(raw: unknown, index: number, x402Version: 1 | 2): ParsedAcce
     index,
     ...(typeof row.maxTimeoutSeconds === "number" ? { maxTimeoutSeconds: row.maxTimeoutSeconds } : {}),
     x402Version,
+    asWritten: row,
   };
 }
 

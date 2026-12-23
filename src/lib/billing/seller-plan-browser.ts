@@ -38,6 +38,9 @@ export const SELLER_PLAN_PROOF_HEADER = "x-vet402-seller-plan-proof";
 /** Short default when the 402 omits maxTimeoutSeconds. */
 export const SELLER_PLAN_SIGN_TIMEOUT_DEFAULT_SEC = 300;
 
+/** Longest window this page signs. The 402 names a window of at most this long, and a shorter one there wins. */
+export const SELLER_PLAN_SIGN_TIMEOUT_MAX_SEC = 900;
+
 export type SellerPlanBrowserPhaseAction = "issue_proof" | "confirm_proof" | "pay_settled";
 
 /** Rebuild phase from this host, a stored proof, and the grant GET. A different host starts over. */
@@ -204,16 +207,22 @@ export function sellerPlanWalletErrorMessage(error: unknown): string {
   }
 }
 
+/** The account changed in the wallet while the payment was being prepared, so the page and the wallet window would name different accounts. */
+export const SELLER_PLAN_ACCOUNT_CHANGED_MESSAGE =
+  "No payment was taken. The account changed in the wallet before the signature. Check the connected account on this page, then press Sign payment on Base again.";
+
 /** 接続の失敗。利用者が断った時だけ「断った」と言う。 */
 export function sellerPlanConnectErrorMessage(error: unknown): string {
   const kind = walletErrorKind(error);
-  if (kind === "refused") return "The connection was declined in the wallet. Press Connect wallet to try again.";
-  if (kind === "pending") return "The wallet already has a request open. Open the wallet and finish it, then press Connect wallet again.";
+  if (kind === "refused") return "The connection was declined in the wallet. Press Connect again to retry.";
+  if (kind === "pending") return "The wallet already has a request open. Open the wallet and finish it, then press Connect again.";
   const raw = walletErrorText(error);
-  return `The wallet did not connect. Unlock the wallet and press Connect wallet again.${raw ? ` The wallet said: ${raw}` : ""}`;
+  return `The wallet did not connect. Unlock the wallet and press Connect again.${raw ? ` The wallet said: ${raw}` : ""}`;
 }
 
-/** Safe などのコントラクトの財布。この支払いは EOA の署名だけなので、署名の前に止める。EIP-7702 の委任（0xef0100…）は EOA の署名が通るので止めない。 */
+/** Safe などのコントラクトの財布。この支払いは EOA の署名だけなので、署名の前に止める。
+ * EIP-7702 の委任（0xef0100…）はここでは止めない。その署名は USDC が委任先の ERC-1271（isValidSignature）に聞いて決める:
+ * MetaMask の標準の委任先は通り、ERC-1271 の無い委任先は決済の前に断られる（お金は動かない）。実測 2026-12-23。 */
 export const SELLER_PLAN_CONTRACT_WALLET_MESSAGE =
   "No payment was taken. This account is a smart contract wallet, and this payment needs a plain account signature. Press Use another account.";
 
@@ -374,7 +383,7 @@ export async function signSellerPlanPayment(
     accepted.maxTimeoutSeconds > 0
       ? accepted.maxTimeoutSeconds
       : SELLER_PLAN_SIGN_TIMEOUT_DEFAULT_SEC;
-  const timeoutSec = Math.min(requestedTimeoutSec, SELLER_PLAN_SIGN_TIMEOUT_DEFAULT_SEC);
+  const timeoutSec = Math.min(requestedTimeoutSec, SELLER_PLAN_SIGN_TIMEOUT_MAX_SEC);
   const validBefore = nowSec + timeoutSec;
   const nonce = randomNonce();
   const from = getAddress(account);
@@ -465,6 +474,7 @@ export const SELLER_PLAN_DEFINITE_PAY_REFUSAL_ERRORS = new Set([
   "amount_below_tier",
   "amount_is_not_the_quote",
   "canceled",
+  "contract_wallet_not_supported",
   "expired_unused",
   "facilitator_unavailable",
   "facilitator_unconfigured",
@@ -533,11 +543,12 @@ export function sellerPlanPayRefusalMessage(body: SellerPlanPayPostBody): string
     const when = typeof body.retry_at === "string" ? ` after ${body.retry_at.replace(/(\.\d{3})?Z$/, "").replace("T", " ")} UTC` : " in a few minutes";
     return `${head} Another payment for this host is still being finished. If it was yours, wait for it. Otherwise sign again${when}.`;
   }
+  if (code === "contract_wallet_not_supported") return SELLER_PLAN_CONTRACT_WALLET_MESSAGE;
+  if (code === "valid_before_too_soon" || code === "expired_unused" || code === "invalid_exact_evm_payload_authorization_valid_before") {
+    return `${head} The wallet window stayed open too long and that signature ran out. Sign again.`;
+  }
   if (code === "signature_does_not_match_from" || code.startsWith("invalid_exact_evm_") || code === "payment_invalid") {
     return `${head} The wallet signature could not be checked (${code}). Sign again from the same wallet.`;
-  }
-  if (code === "valid_before_too_soon" || code === "expired_unused") {
-    return `${head} The wallet window stayed open too long and that signature ran out. Sign again.`;
   }
   if (code === "seller_plan_signature_refused") return `${head} The signature was refused in the wallet.`;
   if (code === "host_not_proven") return `${head} ${SELLER_PLAN_HOST_NOT_PROVEN_MESSAGE}`;
@@ -656,6 +667,8 @@ export async function runSellerPlanBrowserPay(input: {
   eth?: EthProvider;
   signPayment?: SignPayment;
   nowSec?: number;
+  /** Asked right before the wallet window opens. A sentence stops the payment, null lets it go on. */
+  stopBeforeSigning?: () => string | null;
 }): Promise<SellerPlanBrowserPayResult> {
   if (!mayRequestPaymentSignature(input.phase)) {
     return { kind: "error", message: "Confirm the proof before vet402 asks for a payment signature." };
@@ -700,6 +713,8 @@ export async function runSellerPlanBrowserPay(input: {
     return { kind: "error", message: "The quoted price changed or is out of range. Refresh the page and try again." };
   }
   if (!input.eth) return { kind: "error", message: "No browser wallet found (EIP-1193)." };
+  const stop = input.stopBeforeSigning?.() ?? null;
+  if (stop !== null) return { kind: "error", message: stop };
   const signPayment = input.signPayment ?? signSellerPlanPayment;
   const { header } = await signPayment(input.eth, input.account, quoteBody, input.nowSec ?? serverDateSec(quoteRes) ?? undefined);
   let payRes: Response;

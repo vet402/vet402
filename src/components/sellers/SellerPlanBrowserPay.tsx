@@ -38,10 +38,12 @@ import {
   sellerPlanConnectErrorMessage,
   sellerPlanWalletErrorMessage,
   sellerPlanCodeIsContractWallet,
+  SELLER_PLAN_ACCOUNT_CHANGED_MESSAGE,
   SELLER_PLAN_CONTRACT_WALLET_MESSAGE,
 } from "@/lib/billing/seller-plan-browser";
 import { BASE_CHAIN_ID } from "@/lib/chain/config";
-import { browserEthProvider, ethPickOtherAccount, ethRequestAccounts, ethSwitchChain, ethWatch } from "@/lib/wallet/eip1193";
+import { ethPickOtherAccount, ethRequestAccounts, ethSwitchChain, ethWatch, type BrowserWallet } from "@/lib/wallet/eip1193";
+import { useBrowserWallets } from "@/lib/wallet/use-browser-wallets";
 
 const PATH = "/sellers/plan";
 
@@ -52,12 +54,21 @@ function funnelEvent(step: keyof typeof SELLER_PLAN_FUNNEL_EVENTS, host: string)
 }
 
 export default function SellerPlanBrowserPay({ host }: Props) {
-  const [account, setAccount] = useState<string | null>(null);
+  const [account, setAccountState] = useState<string | null>(null);
+  const accountRef = useRef<string | null>(null);
+  const setAccount = useCallback((next: string | null) => {
+    accountRef.current = next;
+    setAccountState(next);
+  }, []);
+  const { wallets, wallet, pick, find } = useBrowserWallets();
+  const provider = wallet?.provider ?? null;
   const [phase, setPhase] = useState<SellerPlanBrowserPhase>("idle");
   const [token, setToken] = useState<string | null>(null);
   const [quotedAtomic, setQuotedAtomic] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
+  /** Why the wallet did not connect or change. Kept apart, so it never replaces the message of a payment. */
+  const [walletNote, setWalletNote] = useState<string | null>(null);
   const [statusUnknown, setStatusUnknown] = useState(false);
   const [proofReissueRequired, setProofReissueRequired] = useState(false);
   const [signatureHeld, setSignatureHeld] = useState(false);
@@ -168,45 +179,64 @@ export default function SellerPlanBrowserPay({ host }: Props) {
   // Follow an account change made in the wallet, so the page never asks an account the person has left.
   const connected = account !== null;
   useEffect(() => {
-    const eth = browserEthProvider();
-    if (!eth || !connected) return;
-    return ethWatch(eth, { onAccount: setAccount });
-  }, [connected]);
+    if (!provider || !connected) return;
+    return ethWatch(provider, { onAccount: setAccount });
+  }, [connected, provider, setAccount]);
+
+  // A held signature keeps its own message. It belongs to a payment that may already have gone through.
+  const clearWalletMessage = useCallback(() => {
+    if (!signatureHeld && !statusUnknown && !proofReissueRequired && phase !== "paid") setMessage(null);
+  }, [phase, proofReissueRequired, signatureHeld, statusUnknown]);
 
   const pickAnother = useCallback(async () => {
-    const eth = browserEthProvider();
-    if (!eth) return;
+    if (!provider) return;
     setBusy(true);
     try {
-      const picked = await ethPickOtherAccount(eth);
-      if (picked.kind === "picked") {
-        setAccount(picked.account);
-        // A held signature keeps its own message. It belongs to a payment that may already have gone through.
-        if (!signatureHeld && !statusUnknown && !proofReissueRequired && phase !== "paid") setMessage(null);
-      } else if (picked.kind === "unsupported") {
-        setMessage("This wallet has no account picker for sites. Change the account in the wallet and this page follows.");
+      const other = await ethPickOtherAccount(provider);
+      if (other.kind === "picked") {
+        setAccount(other.account);
+        setWalletNote(null);
+        clearWalletMessage();
+      } else if (other.kind === "pending") {
+        setWalletNote("The wallet already has a request open. Open the wallet and finish it.");
+      } else if (other.kind === "unsupported") {
+        setWalletNote("This wallet has no account picker for sites. Change the account in the wallet and this page follows.");
       }
     } finally {
       setBusy(false);
     }
-  }, [phase, proofReissueRequired, signatureHeld, statusUnknown]);
+  }, [clearWalletMessage, provider, setAccount]);
 
-  const connect = useCallback(async () => {
-    const eth = browserEthProvider();
-    if (!eth) {
-      setMessage("No browser wallet found (EIP-1193).");
-      return;
-    }
-    setBusy(true);
-    try {
-      setAccount(await ethRequestAccounts(eth));
-      setMessage(null);
-    } catch (error) {
-      setMessage(sellerPlanConnectErrorMessage(error));
-    } finally {
-      setBusy(false);
-    }
-  }, []);
+  const connect = useCallback(
+    async (chosen?: BrowserWallet) => {
+      const found = find();
+      const target = chosen ?? wallet ?? (found.length === 1 ? found[0]! : null);
+      if (!target) {
+        if (found.length === 0) setWalletNote("No browser wallet was found on this page. Open this page in a browser that has a wallet such as MetaMask.");
+        return;
+      }
+      pick(target);
+      setBusy(true);
+      try {
+        setAccount(await ethRequestAccounts(target.provider));
+        setWalletNote(null);
+        clearWalletMessage();
+      } catch (error) {
+        setWalletNote(sellerPlanConnectErrorMessage(error));
+      } finally {
+        setBusy(false);
+      }
+    },
+    [clearWalletMessage, find, pick, setAccount, wallet],
+  );
+
+  /** Back to the list of wallets. */
+  const pickAnotherWallet = useCallback(() => {
+    pick(null);
+    setAccount(null);
+    setWalletNote(null);
+    clearWalletMessage();
+  }, [clearWalletMessage, pick, setAccount]);
 
   const issueProof = useCallback(async () => {
     if (!sellerPlanBrowserMayIssueProof(phase)) return;
@@ -366,11 +396,8 @@ export default function SellerPlanBrowserPay({ host }: Props) {
   const pay = useCallback(async () => {
     if (!mayRequestPaymentSignature(phase) || !account || !quotedAtomic || busy || payInFlight.current || statusUnknown || signatureHeld || proofReissueRequired) return;
     const startedHost = host;
-    const eth = browserEthProvider();
-    if (!eth) {
-      setMessage("No browser wallet found (EIP-1193).");
-      return;
-    }
+    const eth = provider;
+    if (!eth) return;
     payInFlight.current = true;
     setBusy(true);
     setMessage(null);
@@ -396,6 +423,8 @@ export default function SellerPlanBrowserPay({ host }: Props) {
         displayAtomic: quotedAtomic,
         proofToken: token,
         eth,
+        // The switch window and the server reads take time. The person may have changed the account meanwhile.
+        stopBeforeSigning: () => (accountRef.current === account ? null : SELLER_PLAN_ACCOUNT_CHANGED_MESSAGE),
       });
       if (hostRef.current !== startedHost) return;
       if (result.kind === "active") {
@@ -423,7 +452,7 @@ export default function SellerPlanBrowserPay({ host }: Props) {
       payInFlight.current = false;
       setBusy(false);
     }
-  }, [account, busy, host, phase, proofReissueRequired, quotedAtomic, signatureHeld, statusUnknown, token]);
+  }, [account, busy, host, phase, proofReissueRequired, provider, quotedAtomic, signatureHeld, statusUnknown, token]);
 
   const resendPayment = useCallback(async () => {
     if (!heldPaymentHeader || busy || payInFlight.current) return;
@@ -478,7 +507,16 @@ export default function SellerPlanBrowserPay({ host }: Props) {
       <p className="doc-p">
         On this page vet402 walks through proof and payment for {host}. vet402 never sees the wallet private key.
       </p>
-      {!account ? (
+      {!account && wallets.length > 1 ? (
+        <div className="flex flex-col items-start gap-2">
+          <p className="doc-p">This browser has more than one wallet. Pick the one to pay with.</p>
+          {wallets.map((w) => (
+            <button key={w.id} type="button" className={buttonClass()} disabled={busy} onClick={() => void connect(w)}>
+              Connect {w.name}
+            </button>
+          ))}
+        </div>
+      ) : !account ? (
         <button type="button" className={buttonClass()} disabled={busy} onClick={() => void connect()}>
           Connect wallet
         </button>
@@ -488,8 +526,21 @@ export default function SellerPlanBrowserPay({ host }: Props) {
           <button type="button" className={buttonClass({ variant: "secondary", size: "sm" })} disabled={busy} onClick={() => void pickAnother()}>
             Use another account
           </button>
+          {wallets.length > 1 ? (
+            <>
+              <button type="button" className={`${buttonClass({ variant: "secondary", size: "sm" })} ml-2`} disabled={busy} onClick={pickAnotherWallet}>
+                Use another wallet
+              </button>
+              {wallet ? <p className="break-all text-sm">Wallet: {wallet.name}</p> : null}
+            </>
+          ) : null}
         </div>
       )}
+      {walletNote ? (
+        <p className="doc-note" role="alert">
+          {walletNote}
+        </p>
+      ) : null}
       <ol className="list-decimal space-y-3 pl-5">
         <li>
           {mayIssue ? (

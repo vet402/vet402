@@ -1,6 +1,7 @@
 // 承認ページの部品（ApproveWallet）を本物のまま jsdom に描き、ボタンを押すための道具。
 import { JSDOM } from "jsdom";
 import type { EthProvider } from "../../src/lib/wallet/eip1193";
+import { announceWallets, type AnnouncedWallet } from "./metamask-wallet";
 
 const dom = new JSDOM("<!doctype html><html><body></body></html>", { url: "https://vet402.com/approve/test", pretendToBeVisual: true });
 const g = globalThis as unknown as Record<string, unknown>;
@@ -19,19 +20,21 @@ export type ApprovePageProps = {
   actionToken: string;
   expiresAtMs: number;
   serverNowMs: number;
+  status?: string;
 };
 
-export async function openApprovePage(props: ApprovePageProps, eth: EthProvider | null) {
+export async function openApprovePage(props: ApprovePageProps, eth: EthProvider | null, announced: AnnouncedWallet[] = []) {
   const React = await import("react");
   const { createRoot } = await import("react-dom/client");
   const { default: ApproveWallet } = await import("../../src/app/approve/[id]/ApproveWallet");
   const win = dom.window as unknown as { ethereum?: EthProvider };
   if (eth) win.ethereum = eth;
   else delete win.ethereum;
+  const stopAnnouncing = announceWallets(dom.window as unknown as typeof globalThis, announced);
   const host = dom.window.document.createElement("div");
   dom.window.document.body.appendChild(host);
   const root = createRoot(host);
-  await React.act(async () => root.render(React.createElement(ApproveWallet, { ...props, status: "pending" })));
+  await React.act(async () => root.render(React.createElement(ApproveWallet, { status: "pending", ...props })));
 
   const button = (label: string) =>
     ([...host.querySelectorAll("button")] as HTMLButtonElement[]).find((b) => b.textContent?.trim() === label) ?? null;
@@ -54,6 +57,7 @@ export async function openApprovePage(props: ApprovePageProps, eth: EthProvider 
   const close = async () => {
     await React.act(async () => root.unmount());
     host.remove();
+    stopAnnouncing();
   };
-  return { button, text, alertText, until, press, act, close };
+  return { host, button, text, alertText, until, press, act, close };
 }

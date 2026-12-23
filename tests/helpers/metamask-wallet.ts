@@ -34,6 +34,14 @@ export type MetaMaskLikeOptions = {
   picker?: boolean;
   /** 最初からこのサイトに口座を見せている。 */
   connected?: boolean;
+  /** 要求が財布に届いた時に、答える前に起きること。 */
+  onRequest?: (method: string) => void | Promise<void>;
+  /** eth_getCode の答え（既定は、この財布が読ませない）。 */
+  code?: string;
+  /** 切り替えに答えた後、この回数だけ eth_chainId が前のチェーンを答える。 */
+  chainLag?: number;
+  /** 署名の v を 27/28 でなく 0/1 で返す（一部のハードウェアの財布）。 */
+  zeroV?: boolean;
 };
 
 const fail = (code: number, message: string) => Object.assign(new Error(message), { code });
@@ -48,6 +56,8 @@ export function metamaskLikeWallet(options: MetaMaskLikeOptions) {
   let chain = options.chain ?? 1;
   let selected = 0;
   let connected = options.connected ?? false;
+  let lag = 0;
+  let oldChain = chain;
 
   const emit = (event: string, payload: unknown) => [...(listeners.get(event) ?? [])].forEach((l) => l(payload));
   const shared = () => (connected ? [accounts[selected]!.address] : []);
@@ -57,12 +67,15 @@ export function metamaskLikeWallet(options: MetaMaskLikeOptions) {
   };
   const moveTo = (next: number) => {
     if (next === chain) return;
+    oldChain = chain;
+    lag = options.chainLag ?? 0;
     chain = next;
     emit("chainChanged", `0x${next.toString(16)}`);
   };
 
   async function request({ method, params }: { method: string; params?: unknown[] }): Promise<unknown> {
     calls.push(method);
+    await options.onRequest?.(method);
     await Promise.resolve();
     switch (method) {
       case "eth_accounts":
@@ -82,7 +95,10 @@ export function metamaskLikeWallet(options: MetaMaskLikeOptions) {
         emit("accountsChanged", shared());
         return [{ parentCapability: "eth_accounts" }];
       case "eth_chainId":
-        return `0x${chain.toString(16)}`;
+        return `0x${(lag-- > 0 ? oldChain : chain).toString(16)}`;
+      case "eth_getCode":
+        if (options.code === undefined) throw fail(-32601, "The method does not exist / is not available.");
+        return options.code;
       case "wallet_switchEthereumChain": {
         const want = parseInt((params?.[0] as { chainId: string }).chainId, 16);
         if (want === chain) return null;
@@ -115,7 +131,8 @@ export function metamaskLikeWallet(options: MetaMaskLikeOptions) {
         windows.push("signature");
         await options.whileSigning?.();
         if (options.decline?.("signature")) throw fail(4001, "MetaMask Message Signature: User denied message signature.");
-        return signTypedData({ privateKey: Buffer.from(signer.key.slice(2), "hex"), data: data as never, version: SignTypedDataVersion.V4 });
+        const signature = signTypedData({ privateKey: Buffer.from(signer.key.slice(2), "hex"), data: data as never, version: SignTypedDataVersion.V4 });
+        return options.zeroV ? `${signature.slice(0, -2)}0${parseInt(signature.slice(-2), 16) - 27}` : signature;
       }
       default:
         throw fail(-32601, `The method "${method}" does not exist / is not available.`);
@@ -154,4 +171,20 @@ export function metamaskLikeWallet(options: MetaMaskLikeOptions) {
       emit("accountsChanged", []);
     },
   };
+}
+
+
+export type AnnouncedWallet = { name: unknown; eth: EthProvider; uuid?: string; icon?: string };
+
+/** 財布の拡張が EIP-6963 で名乗る形。今すぐ1回と、ページが聞くたびに名乗る。戻り値で止める。 */
+export function announceWallets(win: typeof globalThis, wallets: AnnouncedWallet[]): () => void {
+  const announce = () => {
+    wallets.forEach((w, i) => {
+      const detail = Object.freeze({ info: { uuid: w.uuid ?? `uuid-${i}`, name: w.name, icon: w.icon ?? "data:,", rdns: `test.wallet${i}` }, provider: w.eth });
+      win.dispatchEvent(new win.CustomEvent("eip6963:announceProvider", { detail }));
+    });
+  };
+  win.addEventListener("eip6963:requestProvider", announce);
+  announce();
+  return () => win.removeEventListener("eip6963:requestProvider", announce);
 }

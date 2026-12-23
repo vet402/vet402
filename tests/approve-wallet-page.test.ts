@@ -4,8 +4,9 @@
 import { afterEach, test } from "node:test";
 import assert from "node:assert/strict";
 import { generatePrivateKey } from "viem/accounts";
-import { metamaskLikeWallet, type MetaMaskLikeOptions } from "./helpers/metamask-wallet";
+import { metamaskLikeWallet, type AnnouncedWallet, type MetaMaskLikeOptions } from "./helpers/metamask-wallet";
 import { openApprovePage } from "./helpers/approve-page";
+import { walletDisplayName, type EthProvider } from "../src/lib/wallet/eip1193";
 import { verifyApprovalSignature, type ApprovalSignPayload } from "../src/lib/approve/verify-signature";
 import { BASE_USDC } from "../src/lib/observatory/x402-payer";
 import { newActionToken, newEip3009Nonce } from "../src/lib/approve/secrets";
@@ -30,7 +31,8 @@ type Check = Record<string, unknown> & { status?: number };
 
 async function open(
   wallet: Partial<MetaMaskLikeOptions> | null,
-  server: { check?: (address: string) => Check; sign?: { status: number; body: unknown }; ttlMs?: number; onSignPost?: () => void } = {},
+  server: { status?: string; check?: (address: string) => Check | Promise<Check>; sign?: { status: number; body: unknown }; ttlMs?: number; onSignPost?: () => void } = {},
+  announced: (own: EthProvider | null) => AnnouncedWallet[] = () => [],
 ) {
   const w = wallet ? metamaskLikeWallet({ keys: [generatePrivateKey(), generatePrivateKey()], ...wallet }) : null;
   const seen = { checks: [] as string[], signs: [] as (ApprovalSignPayload & { action_token: string })[], verified: [] as boolean[] };
@@ -39,7 +41,7 @@ async function open(
     const body = JSON.parse(String(init?.body ?? "{}"));
     if (url.endsWith("/wallet-check")) {
       seen.checks.push(body.address);
-      const { status = 200, ...answer } = server.check?.(body.address) ?? { ok: true, code: "eoa", funded: true };
+      const { status = 200, ...answer } = (await server.check?.(body.address)) ?? { ok: true, code: "eoa", funded: true };
       return Response.json({ server_time: Math.floor(realNow() / 1000), ...answer }, { status });
     }
     if (url.endsWith("/sign")) {
@@ -54,8 +56,9 @@ async function open(
   }) as typeof fetch;
   const now = realNow();
   page = await openApprovePage(
-    { id: "a1", payTo: PAY_TO, amount: AMOUNT, eip3009Nonce: newEip3009Nonce(), actionToken: newActionToken().token, expiresAtMs: now + (server.ttlMs ?? 900_000), serverNowMs: now },
+    { id: "a1", payTo: PAY_TO, amount: AMOUNT, eip3009Nonce: newEip3009Nonce(), actionToken: newActionToken().token, expiresAtMs: now + (server.ttlMs ?? 900_000), serverNowMs: now, status: server.status ?? "pending" },
     w?.eth ?? null,
+    announced(w?.eth ?? null),
   );
   return { w: w!, seen, page };
 }
@@ -71,6 +74,8 @@ test("a wallet on Ethereum: one press of Approve moves it to Base and signs, and
   assert.deepEqual(w.windows, ["connect", "network", "signature"]);
   assert.deepEqual(seen.verified, [true]);
   assert.equal(w.chain(), 8453);
+  assert.match(p.text(), /^Status: approved/, "the status changes with the answer");
+  assert.doesNotMatch(p.text(), /pending/);
 });
 
 test("Base already permitted for this site: no network window, only the signature", async () => {
@@ -219,6 +224,7 @@ test("every sentence of the page follows the public English rules", async () => 
   assert.doesNotMatch(t.approveConnectErrorText(new Error("Failed to fetch")), /declined/);
   const all = [
     ...Object.values(t.APPROVE_TEXT),
+    t.approveClosedText("not found"),
     ...codes.map((c) => t.approveServerText(c)),
     ...errors.map((e) => t.approveSignErrorText(e)),
     ...errors.map((e) => t.approveConnectErrorText(e)),
@@ -229,4 +235,209 @@ test("every sentence of the page follows the public English rules", async () => 
     assert.ok(s.length < 330, s);
   }
   assert.equal(new Set(codes.map((c) => t.approveServerText(c))).size, codes.length);
+});
+
+// ------------------------------------------------------------
+// 財布の拡張が2つ以上ある人（EIP-6963）
+// ------------------------------------------------------------
+
+test("two wallets: the person picks one by name, and every request and event goes to that one", async () => {
+  // window.ethereum は、USDC の無いほうの財布が取っている。
+  const metamask = metamaskLikeWallet({ keys: [generatePrivateKey(), generatePrivateKey()] });
+  const { w: other, seen, page: p } = await open({}, {}, (own) => [{ name: "Other Wallet", eth: own! }, { name: "MetaMask", eth: metamask.eth }]);
+  assert.match(p.text(), /more than one wallet/);
+  assert.equal(p.button("Connect wallet"), null);
+  assert.deepEqual([other.calls, metamask.calls], [[], []], "nothing is asked before the person picks");
+  await p.press("Connect MetaMask");
+  await p.until(ready(p), "Approve enabled");
+  assert.match(p.text(), /Wallet: MetaMask/);
+  // 口座選び・口座の変更・チェーンの変更・もう一度の確認も、選んだ財布だけを見る。
+  await p.press("Use another account");
+  await p.until(() => p.text().includes(metamask.addresses[1]!) && ready(p)(), "second account");
+  assert.equal(other.listenerCount(), 0);
+  const before = seen.checks.length;
+  await p.act(() => metamask.selectChain(10));
+  await p.until(() => seen.checks.length === before + 1 && ready(p)(), "check after a chain change in the picked wallet");
+  await p.press("Approve payment");
+  await p.until(() => p.text().includes("Approved."), "approved");
+  assert.deepEqual(metamask.windows, ["connect", "accounts", "network", "signature"]);
+  assert.deepEqual(other.calls, [], "the other wallet gets no request at all");
+  assert.equal(seen.signs[0]!.authorization.from, metamask.addresses[1]);
+  assert.deepEqual(seen.verified, [true]);
+});
+
+test("two wallets: a wallet that cannot pay is left for the other one on the same page", async () => {
+  const metamask = metamaskLikeWallet({ keys: [generatePrivateKey()] });
+  const { w: empty, seen, page: p } = await open(
+    {},
+    { check: (a) => ({ ok: true, code: "eoa", funded: a === metamask.addresses[0] }) },
+    (own) => [{ name: "Empty", eth: own! }, { name: "MetaMask", eth: metamask.eth }],
+  );
+  await p.press("Connect Empty");
+  await p.until(() => /enough USDC/.test(p.alertText() ?? ""), "not funded");
+  await p.press("Use another wallet");
+  assert.equal(p.alertText(), null);
+  assert.equal(empty.listenerCount(), 0);
+  // 離れた財布の中で口座を替えても、画面は動かない。
+  await p.act(() => empty.selectAccount(1));
+  assert.ok(p.button("Connect MetaMask"));
+  await p.press("Connect MetaMask");
+  await p.until(ready(p), "Approve enabled");
+  await p.press("Approve payment");
+  await p.until(() => p.text().includes("Approved."), "approved");
+  assert.deepEqual(seen.verified, [true]);
+  assert.deepEqual(empty.windows, ["connect"]);
+});
+
+test("one wallet that announces itself, twice, is one wallet: no list, one Connect button", async () => {
+  const { w, page: p } = await open({}, {}, (own) => [{ name: "MetaMask", eth: own! }, { name: "MetaMask", eth: own!, uuid: "again" }]);
+  assert.ok(p.button("Connect wallet"));
+  assert.doesNotMatch(p.text(), /more than one wallet/);
+  await p.press("Connect wallet");
+  await p.until(ready(p), "Approve enabled");
+  assert.deepEqual(w.windows, ["connect"]);
+  assert.equal(p.button("Use another wallet"), null);
+});
+
+test("an old wallet that never announces itself stays in the list, and a wallet that loads later joins it", async () => {
+  const late = metamaskLikeWallet({ keys: [generatePrivateKey()] });
+  const wallets: AnnouncedWallet[] = [];
+  const { w: old, seen, page: p } = await open({}, {}, () => wallets);
+  assert.ok(p.button("Connect wallet"));
+  wallets.push({ name: "Late", eth: late.eth });
+  await p.act(() => void window.dispatchEvent(new window.Event("eip6963:requestProvider")));
+  assert.ok(p.button("Connect Late"));
+  await p.press("Connect Another browser wallet");
+  await p.until(ready(p), "Approve enabled");
+  await p.press("Approve payment");
+  await p.until(() => p.text().includes("Approved."), "approved");
+  assert.equal(seen.signs[0]!.authorization.from, old.addresses[0]);
+  assert.deepEqual(late.calls, []);
+});
+
+test("a wallet name is plain text: cut short, one line, no markup, no picture, and a double name is numbered", async () => {
+  assert.equal(walletDisplayName("  Meta\u202eMask\n\u200b x "), "Meta Mask x");
+  assert.equal(walletDisplayName(undefined), "Unnamed wallet");
+  assert.equal(walletDisplayName("\u0000\u200b"), "Unnamed wallet");
+  assert.equal(walletDisplayName("🦊".repeat(500)), `${"🦊".repeat(32)}...`);
+  const make = () => metamaskLikeWallet({ keys: [generatePrivateKey()] }).eth;
+  const markup = "<img src=x onerror=1>";
+  const { page: p } = await open(null, {}, () => [
+    { name: markup, eth: make(), icon: "https://evil.example/i.png" },
+    { name: "Same", eth: make() },
+    { name: "Same", eth: make() },
+    { name: "No provider", eth: {} as never },
+    { name: "Takes a listed place", eth: make(), uuid: "uuid-1" },
+  ]);
+  const labels = [...p.host.querySelectorAll("button")].map((b) => b.textContent);
+  assert.deepEqual(labels, [`Connect ${markup}`, "Connect Same", "Connect Same (2)", "Reject"]);
+  assert.equal(p.host.querySelector("img"), null);
+  assert.doesNotMatch(p.host.innerHTML, /evil\.example/);
+});
+
+// ------------------------------------------------------------
+// 署名の直前の守り（2026-12-23 の独立点検: 外しても落ちる試験が無かった）
+// ------------------------------------------------------------
+
+/** 2 回目の wallet-check（署名の直前の確認）の間に、何かを起こす。 */
+async function duringLastCheck(act: (w: ReturnType<typeof metamaskLikeWallet>) => void, answer: Check = { ok: true, code: "eoa", funded: true }, wallet: Partial<MetaMaskLikeOptions> = {}) {
+  let n = 0;
+  const ref: { w?: ReturnType<typeof metamaskLikeWallet> } = {};
+  const opened = await open({ connected: true, chain: 8453, permitted: [1, 8453], ...wallet }, {
+    check: () => {
+      n += 1;
+      if (n !== 2) return { ok: true, code: "eoa", funded: true };
+      act(ref.w!);
+      return answer;
+    },
+  });
+  ref.w = opened.w;
+  await opened.page.until(ready(opened.page), "Approve enabled");
+  await opened.page.press("Approve payment");
+  await opened.page.until(() => n >= 2 && opened.page.button("Use another account")?.disabled === false, "the attempt ended");
+  return opened;
+}
+
+test("the account changes during the last check: no signature window opens for the account the person left", async () => {
+  // 両方の口座をこのサイトに許可している財布では、前の口座への署名の依頼も通ってしまう。だから画面が止める。
+  const asked: string[] = [];
+  const { w, seen, page: p } = await duringLastCheck((x) => x.selectAccount(1), undefined, { onRequest: (m) => void asked.push(m) });
+  assert.ok(!asked.includes("eth_signTypedData_v4"), asked.join(" "));
+  assert.equal(seen.signs.length, 0);
+  assert.ok(p.text().includes(w.addresses[1]!));
+});
+
+test("the network changes during the last check: no signature request, and the button offers the switch again", async () => {
+  const { w, page: p } = await duringLastCheck((x) => x.selectChain(1));
+  assert.ok(!w.calls.includes("eth_signTypedData_v4"), w.calls.join(" "));
+  assert.match(p.alertText()!, /did not move to Base/);
+  assert.ok(p.button("Switch to Base and approve"));
+});
+
+test("the last check says no: no signature request, and the reason is shown", async () => {
+  const { w, page: p } = await duringLastCheck(() => undefined, { status: 422, ok: false, code: "eip7702_delegated_wallet" });
+  assert.ok(!w.calls.includes("eth_signTypedData_v4"), w.calls.join(" "));
+  assert.match(p.alertText()!, /EIP-7702/);
+  assert.equal(p.button("Approve payment")!.disabled, true);
+});
+
+test("a slow answer about the account the person left does not replace the answer about the new one", async () => {
+  let release = () => {};
+  const slow = new Promise<void>((r) => (release = r));
+  let first = "";
+  const { w, page: p } = await open({ connected: true }, {
+    check: async (a) => {
+      first ||= a;
+      if (a !== first) return { ok: true, code: "eoa", funded: true };
+      await slow;
+      return { status: 422, ok: false, code: "eip7702_delegated_wallet" };
+    },
+  });
+  await p.act(() => w.selectAccount(1));
+  await p.until(ready(p), "the new account is ready");
+  release();
+  await p.until(() => true, "one turn");
+  await new Promise((r) => setTimeout(r, 30));
+  await p.act(() => undefined);
+  assert.equal(p.alertText(), null);
+  assert.equal(p.button("Approve payment")!.disabled, false);
+});
+
+test("a wallet that reports the new chain a moment late still approves with one press", async () => {
+  const { w, seen, page: p } = await open({ connected: true, chainLag: 3 });
+  await p.until(ready(p), "Approve enabled");
+  await p.press("Approve payment");
+  await p.until(() => p.text().includes("Approved.") || p.alertText() !== null, "an answer");
+  assert.equal(p.alertText(), null);
+  assert.deepEqual(w.windows, ["network", "signature"]);
+  assert.deepEqual(seen.verified, [true]);
+});
+
+// ------------------------------------------------------------
+// Status と、閉じたページ
+// ------------------------------------------------------------
+
+test("a page opened after the decision says its status and what to do next, and asks the wallet nothing", async () => {
+  for (const [status, next] of [["approved", /Go back to the agent/], ["rejected", /ask the agent for a new approval/], ["expired", /Ask the agent for a new approval/]] as const) {
+    const { w, page: p } = await open({ connected: true }, { status });
+    assert.match(p.text(), new RegExp(`^Status: ${status}`));
+    assert.match(p.text(), next);
+    assert.deepEqual(w.calls, []);
+    assert.equal(p.host.querySelector("button"), null);
+    await p.close();
+  }
+});
+
+test("Reject changes the status at once, and an answer that never came is not shown as pending", async () => {
+  const r = await open({ connected: true });
+  await r.page.until(ready(r.page), "Approve enabled");
+  const answers = [() => Promise.reject(new Error("offline")), async () => Response.json({ ok: true })];
+  const inner = globalThis.fetch;
+  globalThis.fetch = ((input: RequestInfo | URL, init?: RequestInit) => (String(input).endsWith("/reject") ? answers.shift()!() : inner(input, init))) as typeof fetch;
+  await r.page.press("Reject");
+  await r.page.until(() => r.page.alertText() !== null, "alert");
+  assert.match(r.page.text(), /^Status: unknown, reload this page/);
+  await r.page.press("Reject");
+  await r.page.until(() => /^Status: rejected/.test(r.page.text()), "rejected");
+  assert.match(r.page.text(), /Nothing was signed/);
 });

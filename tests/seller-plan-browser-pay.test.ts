@@ -86,7 +86,7 @@ test("mayRequestPaymentSignature: unproven host never asks for a signature", () 
   assert.match(src, /mayRequestPaymentSignature\(phase\)/);
   assert.match(src, /Confirm the proof before/);
   const payStart = src.indexOf("const pay = useCallback");
-  const payEnd = src.indexOf("}, [account, busy, host, phase, proofReissueRequired, quotedAtomic, signatureHeld, statusUnknown, token]);");
+  const payEnd = src.indexOf("}, [account, busy, host, phase, proofReissueRequired, provider, quotedAtomic, signatureHeld, statusUnknown, token]);");
   assert.match(src, /heldPaymentHeader/);
   assert.ok(payStart > 0 && payEnd > payStart);
   const payBody = src.slice(payStart, payEnd);
@@ -992,7 +992,7 @@ test("missing display amount does not treat the 402 amount as a match and does n
   assert.equal(result.kind, "error");
 });
 
-test("maxTimeoutSeconds 86400 caps validBefore at 300 seconds from now", async () => {
+test("maxTimeoutSeconds 86400 caps validBefore at 900 seconds from now", async () => {
   const quoteBody = {
     x402Version: 2 as const,
     accepts: [
@@ -1020,7 +1020,7 @@ test("maxTimeoutSeconds 86400 caps validBefore at 300 seconds from now", async (
     },
   };
   await signSellerPlanPayment(eth, payer.address, quoteBody, nowSec);
-  assert.ok(validBefore - nowSec <= 300);
+  assert.equal(validBefore - nowSec, 900);
   assert.ok(validBefore > nowSec);
 });
 

@@ -3,9 +3,10 @@ import { walletErrorKind, walletErrorText, type ChainSwitchResult } from "@/lib/
 
 export const APPROVE_TEXT = {
   noWallet: "No browser wallet was found on this page. Open this page in a browser that has a wallet such as MetaMask, or inside the wallet app's own browser.",
-  noAccount: "The wallet did not share an account. Press Connect wallet and pick one.",
-  connectRefused: "The connection was declined in the wallet. Press Connect wallet to try again.",
+  noAccount: "The wallet did not share an account. Press Connect again and pick one.",
+  connectRefused: "The connection was declined in the wallet. Press Connect again to retry.",
   pending: "The wallet already has a request open. Open the wallet and finish it, then press the button again.",
+  pickWallet: "This browser has more than one wallet. Pick the one to pay with.",
   checking: "Checking this account on Base.",
   inWallet: "Confirm in the wallet. If no window opened, click the wallet icon in the browser.",
   sending: "Sending the signature to vet402.",
@@ -16,6 +17,10 @@ export const APPROVE_TEXT = {
   approved: "Approved. The agent can now pick up the payment header and pay the seller once.",
   rejected: "Rejected. Nothing was signed.",
   rejectFailed: "The rejection did not go through. Reload this page to see the current status.",
+  alreadyApproved: "This approval already has a signature, so nothing more is needed here. Go back to the agent. If it asks for a new approval, open the new link it gives you.",
+  alreadyRejected: "This approval was rejected and nothing was paid. If you still want to pay, ask the agent for a new approval.",
+  notOpen: "This approval is no longer open. Go back to the agent and ask for a new approval if you still want to pay.",
+  statusUnclear: "unknown, reload this page",
   sendUnknown: "vet402 did not answer, so it is unclear whether the signature arrived. Reload this page to see the current status.",
 } as const;
 
@@ -25,7 +30,7 @@ export function approveConnectErrorText(error: unknown): string {
   if (kind === "refused") return APPROVE_TEXT.connectRefused;
   if (kind === "pending") return APPROVE_TEXT.pending;
   const raw = walletErrorText(error);
-  return `The wallet did not connect. Unlock the wallet and press Connect wallet again.${raw ? ` The wallet said: ${raw}` : ""}`;
+  return `The wallet did not connect. Unlock the wallet and press Connect again.${raw ? ` The wallet said: ${raw}` : ""}`;
 }
 
 /** 切り替えが済まなかった時の1文。人に財布の設定を探させない。押すのはこのページのボタンだけ。 */
@@ -68,9 +73,9 @@ export function approveServerText(code: string | undefined): string {
     case "expired":
       return APPROVE_TEXT.expired;
     case "rejected":
-      return "This approval was already rejected. Ask the agent for a new approval.";
+      return APPROVE_TEXT.alreadyRejected;
     case "already_approved":
-      return "This approval already has a signature, so nothing more is needed here. The agent can pick up the payment header.";
+      return APPROVE_TEXT.alreadyApproved;
     case "not_pending":
       return "This approval is no longer open. Reload this page to see its status.";
     case "not_found":
@@ -90,8 +95,21 @@ export function approveServerText(code: string | undefined): string {
   }
 }
 
-/** もう押しても通らない符号。 */
-export const APPROVE_CLOSED_CODES: ReadonlySet<string> = new Set(["expired", "rejected", "already_approved", "not_found"]);
+/** もう押しても通らない符号と、その時に Status に出す語。 */
+export const APPROVE_CLOSED_STATUS: Readonly<Record<string, string | undefined>> = {
+  expired: "expired",
+  rejected: "rejected",
+  already_approved: "approved",
+  not_found: "not found",
+};
+
+/** 閉じたページを開き直した人への文。Status の語だけで終わらせず、次に何をするかを言う。 */
+export function approveClosedText(status: string): string {
+  if (status === "approved") return APPROVE_TEXT.alreadyApproved;
+  if (status === "rejected") return APPROVE_TEXT.alreadyRejected;
+  if (status === "expired") return APPROVE_TEXT.expired;
+  return APPROVE_TEXT.notOpen;
+}
 
 export function approveTimeLeft(remainingMs: number): string {
   const total = Math.max(0, Math.floor(remainingMs / 1000));

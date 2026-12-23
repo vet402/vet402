@@ -7,10 +7,76 @@ export type EthProvider = {
   removeListener?(event: string, listener: (payload: unknown) => void): unknown;
 };
 
+function isProvider(value: unknown): value is EthProvider {
+  return value !== null && (typeof value === "object" || typeof value === "function") && typeof (value as EthProvider).request === "function";
+}
+
+/** The one wallet that window.ethereum names. With several extensions this is whichever took the name, so pages use watchBrowserWallets. */
 export function browserEthProvider(): EthProvider | null {
   if (typeof window === "undefined") return null;
-  const eth = (window as Window & { ethereum?: EthProvider }).ethereum;
-  return eth ?? null;
+  const eth = (window as Window & { ethereum?: unknown }).ethereum;
+  return isProvider(eth) ? eth : null;
+}
+
+export type BrowserWallet = { id: string; name: string; provider: EthProvider };
+
+export const WALLET_NAME_MAX = 32;
+const WALLETS_MAX = 12;
+
+/** The name comes from the extension itself, so it is one short line of text. Control and direction characters are removed. */
+export function walletDisplayName(raw: unknown): string {
+  const line = typeof raw === "string" ? raw.slice(0, 1_000).replace(/[\p{Cc}\p{Cf}\p{Co}\p{Cn}\p{Cs}\s]+/gu, " ").trim() : "";
+  const chars = Array.from(line);
+  if (chars.length === 0) return "Unnamed wallet";
+  return chars.length > WALLET_NAME_MAX ? `${chars.slice(0, WALLET_NAME_MAX).join("").trimEnd()}...` : line;
+}
+
+/**
+ * Finds every wallet in this browser (EIP-6963) and keeps listening, because an extension may load after the page.
+ * window.ethereum is added when no announced wallet is the same object, so a wallet that does not know EIP-6963 stays usable.
+ * A wallet that is already listed keeps its provider and name: a later announcement cannot take its place.
+ * The icon an extension offers is never read. Opens no wallet window.
+ */
+export function watchBrowserWallets(onChange: (wallets: BrowserWallet[]) => void): { refresh(): BrowserWallet[]; stop(): void } {
+  const announced: (BrowserWallet & { uuid: string })[] = [];
+  const list = (): BrowserWallet[] => {
+    const all: BrowserWallet[] = announced.map(({ id, name, provider }) => ({ id, name, provider }));
+    const plain = browserEthProvider();
+    if (plain && !all.some((w) => w.provider === plain)) {
+      all.push({ id: "window.ethereum", name: all.length > 0 ? "Another browser wallet" : "Browser wallet", provider: plain });
+    }
+    const used = new Map<string, number>();
+    return all.map((w) => {
+      const n = (used.get(w.name) ?? 0) + 1;
+      used.set(w.name, n);
+      return n === 1 ? w : { ...w, name: `${w.name} (${n})` };
+    });
+  };
+  const onAnnounce = (event: Event) => {
+    const detail = (event as CustomEvent<{ info?: { uuid?: unknown; name?: unknown }; provider?: unknown } | null>).detail;
+    const provider = detail?.provider;
+    const uuid = detail?.info?.uuid;
+    if (!isProvider(provider) || typeof uuid !== "string" || uuid === "") return;
+    if (announced.length >= WALLETS_MAX || announced.some((w) => w.uuid === uuid || w.provider === provider)) return;
+    announced.push({ id: `eip6963-${announced.length}`, uuid, name: walletDisplayName(detail?.info?.name), provider });
+    onChange(list());
+  };
+  const onInitialized = () => onChange(list());
+  const refresh = () => {
+    window.dispatchEvent(new window.Event("eip6963:requestProvider"));
+    return list();
+  };
+  window.addEventListener("eip6963:announceProvider", onAnnounce);
+  // MetaMask fires this when window.ethereum arrives after the page.
+  window.addEventListener("ethereum#initialized", onInitialized);
+  onChange(refresh());
+  return {
+    refresh,
+    stop() {
+      window.removeEventListener("eip6963:announceProvider", onAnnounce);
+      window.removeEventListener("ethereum#initialized", onInitialized);
+    },
+  };
 }
 
 export async function ethRequestAccounts(eth: EthProvider): Promise<string | null> {

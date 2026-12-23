@@ -2,17 +2,18 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { buttonClass } from "@/components/ui/Button";
-import { APPROVE_CLOSED_CODES, APPROVE_TEXT, approveConnectErrorText, approveServerText, approveSignErrorText, approveSwitchText, approveTimeLeft } from "@/lib/approve/page-text";
+import { APPROVE_CLOSED_STATUS, APPROVE_TEXT, approveClosedText, approveConnectErrorText, approveServerText, approveSignErrorText, approveSwitchText, approveTimeLeft } from "@/lib/approve/page-text";
 import { buildApprovalTypedData } from "@/lib/approve/typed-data";
 import {
-  browserEthProvider,
   ethAccounts,
   ethChainId,
   ethEnsureChain,
   ethPickOtherAccount,
   ethRequestAccounts,
   ethWatch,
+  type BrowserWallet,
 } from "@/lib/wallet/eip1193";
+import { useBrowserWallets } from "@/lib/wallet/use-browser-wallets";
 import { BASE_CHAIN_ID } from "@/lib/x402/base-usdc";
 
 type Props = {
@@ -31,20 +32,24 @@ type WalletCheck = { ok: true; serverTimeSec: number } | { ok: false; text: stri
 type WalletState = "checking" | "ready" | "stopped";
 type Notice = { text: string; error: boolean };
 
-export default function ApproveWallet({ id, payTo, amount, status, eip3009Nonce, actionToken, expiresAtMs, serverNowMs }: Props) {
+export default function ApproveWallet({ id, payTo, amount, status: statusAtLoad, eip3009Nonce, actionToken, expiresAtMs, serverNowMs }: Props) {
   const [account, setAccount] = useState<string | null>(null);
   const [walletState, setWalletState] = useState<WalletState>("checking");
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState<Notice | null>(null);
   const [switchDeclined, setSwitchDeclined] = useState(false);
-  const [closed, setClosed] = useState(false);
+  /** The status of the request. The page shows it from here, so it changes as soon as the answer does. */
+  const [status, setStatus] = useState(statusAtLoad);
+  /** The server did not answer an approval or a rejection, so the status this page has may be old. */
+  const [statusUnclear, setStatusUnclear] = useState(false);
   const [remainingMs, setRemainingMs] = useState(expiresAtMs - serverNowMs);
   const inFlight = useRef(false);
   const checkSeq = useRef(0);
   const accountRef = useRef<string | null>(null);
-  const unwatch = useRef<(() => void) | null>(null);
+  const { wallets, wallet, picked, pick, find } = useBrowserWallets();
+  const provider = wallet?.provider ?? null;
 
-  const open = status === "pending" && !closed;
+  const open = status === "pending";
   const expired = remainingMs <= 0;
 
   useEffect(() => {
@@ -86,7 +91,8 @@ export default function ApproveWallet({ id, payTo, amount, status, eip3009Nonce,
   const showCheck = useCallback((checked: WalletCheck) => {
     setWalletState(checked.ok ? "ready" : "stopped");
     setNotice(checked.ok ? null : { text: checked.text, error: true });
-    if (!checked.ok && checked.code && APPROVE_CLOSED_CODES.has(checked.code)) setClosed(true);
+    const closed = checked.ok ? undefined : APPROVE_CLOSED_STATUS[checked.code ?? ""];
+    if (closed) setStatus(closed);
   }, []);
 
   /** Takes an account from the wallet (first connect, a change in the wallet, the picker) and checks it at once. */
@@ -105,10 +111,10 @@ export default function ApproveWallet({ id, payTo, amount, status, eip3009Nonce,
     [askWalletCheck, showCheck],
   );
 
-  const watch = useCallback(() => {
-    const eth = browserEthProvider();
-    if (!eth || unwatch.current) return;
-    unwatch.current = ethWatch(eth, {
+  // Follow the wallet this page works with, and no other one.
+  useEffect(() => {
+    if (!open || !provider) return;
+    return ethWatch(provider, {
       onAccount: (next) => {
         if (next !== accountRef.current) void takeAccount(next);
       },
@@ -117,27 +123,23 @@ export default function ApproveWallet({ id, payTo, amount, status, eip3009Nonce,
         if (!inFlight.current && accountRef.current) void takeAccount(accountRef.current);
       },
     });
-  }, [takeAccount]);
+  }, [open, provider, takeAccount]);
 
+  // A wallet that already shares an account with this site needs no Connect step. With several wallets the person picks first.
   useEffect(() => {
-    if (!open) return;
-    watch();
+    if (!open || picked || !wallet) return;
     let cancelled = false;
-    const eth = browserEthProvider();
-    // A wallet that already shares an account with this site needs no Connect step.
-    if (eth) {
-      void ethAccounts(eth)
-        .then((known) => {
-          if (!cancelled && known && !accountRef.current) void takeAccount(known);
-        })
-        .catch(() => undefined);
-    }
+    void ethAccounts(wallet.provider)
+      .then((known) => {
+        if (cancelled || !known || accountRef.current) return;
+        pick(wallet);
+        void takeAccount(known);
+      })
+      .catch(() => undefined);
     return () => {
       cancelled = true;
-      unwatch.current?.();
-      unwatch.current = null;
     };
-  }, [open, takeAccount, watch]);
+  }, [open, pick, picked, takeAccount, wallet]);
 
   /** One wallet or server action at a time. */
   const run = useCallback(async (action: () => Promise<void>) => {
@@ -152,13 +154,15 @@ export default function ApproveWallet({ id, payTo, amount, status, eip3009Nonce,
     }
   }, []);
 
-  const connect = () =>
+  const connect = (chosen?: BrowserWallet) =>
     run(async () => {
-      const eth = browserEthProvider();
-      if (!eth) return setNotice({ text: APPROVE_TEXT.noWallet, error: true });
-      watch();
+      const found = find();
+      const target = chosen ?? wallet ?? (found.length === 1 ? found[0]! : null);
+      if (!target) return setNotice(found.length === 0 ? { text: APPROVE_TEXT.noWallet, error: true } : null);
+      pick(target);
+      setNotice({ text: APPROVE_TEXT.inWallet, error: false });
       try {
-        const next = await ethRequestAccounts(eth);
+        const next = await ethRequestAccounts(target.provider);
         if (!next) return setNotice({ text: APPROVE_TEXT.noAccount, error: true });
         await takeAccount(next);
       } catch (error) {
@@ -166,28 +170,33 @@ export default function ApproveWallet({ id, payTo, amount, status, eip3009Nonce,
       }
     });
 
+  /** Back to the list of wallets. Nothing is asked of the wallet that was in use. */
+  const pickAnotherWallet = () => {
+    if (inFlight.current) return;
+    pick(null);
+    void takeAccount(null);
+  };
+
   const pickAnother = () =>
     run(async () => {
-      const eth = browserEthProvider();
-      if (!eth) return setNotice({ text: APPROVE_TEXT.noWallet, error: true });
-      const picked = await ethPickOtherAccount(eth);
-      if (picked.kind === "picked") return takeAccount(picked.account);
+      if (!provider) return;
+      const other = await ethPickOtherAccount(provider);
+      if (other.kind === "picked") return takeAccount(other.account);
       // The reason this account was stopped stays on the page. Only a usable account gets the short note.
-      if (picked.kind === "refused" && walletState === "stopped") return;
-      const text = { refused: APPROVE_TEXT.pickerRefused, pending: APPROVE_TEXT.pending, unsupported: APPROVE_TEXT.noPicker }[picked.kind];
-      setNotice({ text, error: picked.kind !== "refused" });
+      if (other.kind === "refused" && walletState === "stopped") return;
+      const text = { refused: APPROVE_TEXT.pickerRefused, pending: APPROVE_TEXT.pending, unsupported: APPROVE_TEXT.noPicker }[other.kind];
+      setNotice({ text, error: other.kind !== "refused" });
     });
 
   const checkAgain = () =>
     run(async () => {
-      const eth = browserEthProvider();
-      const now = eth ? await ethAccounts(eth).catch(() => null) : null;
+      const now = provider ? await ethAccounts(provider).catch(() => null) : null;
       await takeAccount(now ?? accountRef.current);
     });
 
   const approve = () =>
     run(async () => {
-      const eth = browserEthProvider();
+      const eth = provider;
       const from = account;
       if (!eth || !from || !actionToken || !eip3009Nonce) return;
       setSwitchDeclined(false);
@@ -226,13 +235,17 @@ export default function ApproveWallet({ id, payTo, amount, status, eip3009Nonce,
         });
         const body = (await res.json().catch(() => ({}))) as { code?: string; error?: string };
         if (res.ok) {
-          setClosed(true);
+          setStatusUnclear(false);
+          setStatus("approved");
           return setNotice({ text: APPROVE_TEXT.approved, error: false });
         }
         const code = body.code ?? body.error;
-        if (code && APPROVE_CLOSED_CODES.has(code)) setClosed(true);
+        setStatusUnclear(false);
+        const closed = APPROVE_CLOSED_STATUS[code ?? ""];
+        if (closed) setStatus(closed);
         setNotice({ text: approveServerText(code), error: true });
       } catch {
+        setStatusUnclear(true);
         setNotice({ text: APPROVE_TEXT.sendUnknown, error: true });
       }
     });
@@ -245,10 +258,15 @@ export default function ApproveWallet({ id, payTo, amount, status, eip3009Nonce,
           headers: { "content-type": "application/json" },
           body: JSON.stringify({ action_token: actionToken }),
         });
-        if (!res.ok) return setNotice({ text: APPROVE_TEXT.rejectFailed, error: true });
-        setClosed(true);
+        if (!res.ok) {
+          setStatusUnclear(true);
+          return setNotice({ text: APPROVE_TEXT.rejectFailed, error: true });
+        }
+        setStatusUnclear(false);
+        setStatus("rejected");
         setNotice({ text: APPROVE_TEXT.rejected, error: false });
       } catch {
+        setStatusUnclear(true);
         setNotice({ text: APPROVE_TEXT.rejectFailed, error: true });
       }
     });
@@ -259,17 +277,31 @@ export default function ApproveWallet({ id, payTo, amount, status, eip3009Nonce,
     </p>
   ) : null;
 
-  if (!open) return noticeBox;
-  if (expired && !busy) {
+  const shownStatus = open && expired && !busy ? "expired" : statusUnclear ? APPROVE_TEXT.statusUnclear : status;
+  const statusLine = (
+    <p className="doc-p text-sm">
+      <span className="font-medium">Status:</span> {shownStatus}
+    </p>
+  );
+
+  if (!open || (expired && !busy)) {
     return (
-      <p className="doc-p font-semibold" role="alert">
-        {APPROVE_TEXT.expired}
-      </p>
+      <div className="mt-6 flex flex-col gap-3">
+        {statusLine}
+        {!open && noticeBox ? (
+          noticeBox
+        ) : (
+          <p className="doc-p font-semibold" role={open ? "alert" : undefined}>
+            {approveClosedText(shownStatus)}
+          </p>
+        )}
+      </div>
     );
   }
 
   return (
     <div className="mt-6 flex flex-col gap-3">
+      {statusLine}
       <p className="doc-p">
         This page moves the wallet to Base for you. The wallet shows the payment before you sign. vet402 never sees your private key.
       </p>
@@ -277,6 +309,8 @@ export default function ApproveWallet({ id, payTo, amount, status, eip3009Nonce,
         Time left to approve: <span role="timer">{approveTimeLeft(remainingMs)}</span>
       </p>
       {account ? <p className="doc-p break-all text-sm">Connected: {account}</p> : null}
+      {account && wallets.length > 1 && wallet ? <p className="doc-p break-all text-sm">Wallet: {wallet.name}</p> : null}
+      {!account && wallets.length > 1 ? <p className="doc-p">{APPROVE_TEXT.pickWallet}</p> : null}
       {account && walletState === "checking" ? (
         <p className="doc-note" role="status">
           {APPROVE_TEXT.checking}
@@ -284,9 +318,17 @@ export default function ApproveWallet({ id, payTo, amount, status, eip3009Nonce,
       ) : null}
       {noticeBox}
       {!account ? (
-        <button type="button" className={buttonClass()} disabled={busy} onClick={() => void connect()}>
-          Connect wallet
-        </button>
+        wallets.length > 1 ? (
+          wallets.map((w) => (
+            <button key={w.id} type="button" className={buttonClass()} disabled={busy} onClick={() => void connect(w)}>
+              Connect {w.name}
+            </button>
+          ))
+        ) : (
+          <button type="button" className={buttonClass()} disabled={busy} onClick={() => void connect()}>
+            Connect wallet
+          </button>
+        )
       ) : (
         <>
           <button
@@ -300,6 +342,11 @@ export default function ApproveWallet({ id, payTo, amount, status, eip3009Nonce,
           <button type="button" className={buttonClass({ variant: "secondary" })} disabled={busy} onClick={() => void pickAnother()}>
             Use another account
           </button>
+          {wallets.length > 1 ? (
+            <button type="button" className={buttonClass({ variant: "secondary" })} disabled={busy} onClick={pickAnotherWallet}>
+              Use another wallet
+            </button>
+          ) : null}
           {walletState === "stopped" ? (
             <button type="button" className={buttonClass({ variant: "secondary" })} disabled={busy} onClick={() => void checkAgain()}>
               Check again

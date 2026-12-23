@@ -7,7 +7,7 @@ import {
 } from "@/lib/observatory/x402-payer";
 import { BASE_CHAIN_ID } from "@/lib/x402/base-usdc";
 import type { Eip3009Authorization } from "@/lib/payments/core/identity";
-import { APPROVAL_AUTH_VALID_AFTER_LEAD_SEC, APPROVAL_AUTH_VALID_BEFORE_SEC } from "./constants";
+import { APPROVAL_AUTH_VALID_AFTER_LEAD_SEC, APPROVAL_AUTH_VALID_BEFORE_SEC, APPROVAL_SIGN_MIN_REMAINING_SEC } from "./constants";
 
 const TRANSFER_TYPES = {
   TransferWithAuthorization: [
@@ -75,12 +75,9 @@ export type ApprovalTerms = {
  * 過去の validAfter は、いつまで払えるか（validBefore）も、いくら・誰に・何回（nonce）も広げない。
  */
 export const APPROVAL_VALID_AFTER_MAX_AGE_SEC = APPROVAL_AUTH_VALID_AFTER_LEAD_SEC + APPROVAL_AUTH_VALID_BEFORE_SEC;
-/** 残りがこれより短い署名は、売り手に届く前に切れるので受けない。 */
-const MIN_REMAINING_SEC = 30;
-
-/** 署名の期限が切れている（財布の窓を長く開いていた）。押し直せば済むので、署名の不一致と分けて返す。 */
+/** 署名の残りが足りない（財布の窓を長く開いていた）。押し直せば済むので、署名の不一致と分けて返す。 */
 export function approvalAuthorizationRanOut(auth: Pick<Eip3009Authorization, "validBefore">, nowSec: number): boolean {
-  return BigInt(auth.validBefore) < BigInt(nowSec + MIN_REMAINING_SEC);
+  return BigInt(auth.validBefore) < BigInt(nowSec + APPROVAL_SIGN_MIN_REMAINING_SEC);
 }
 
 const SECP256K1_N = 0xfffffffffffffffffffffffffffffffebaaedce6af48a03bbfd25e8cd0364141n;

@@ -13,7 +13,7 @@ import { NextRequest } from "next/server";
 import { x402ResourceServer } from "@x402/core/server";
 import { ExactEvmScheme } from "@x402/evm/exact/facilitator";
 import { ExactEvmSchemeV1 } from "@x402/evm/exact/v1/facilitator";
-import { verifyTypedData } from "viem";
+import { getAddress, verifyTypedData } from "viem";
 import { generatePrivateKey } from "viem/accounts";
 import * as schema from "../src/lib/db/schema";
 import { __setDbForTests } from "../src/lib/db/client";
@@ -49,16 +49,17 @@ if (!TEST_DB) {
   const realFetch = globalThis.fetch;
 
   // Base の RPC の代役。code と balance は試験ごとに替える。
-  const chain = { code: "0x", balance: 1_000_000n };
+  const chain: { code: string; balance: bigint | null } = { code: "0x", balance: 1_000_000n };
   const rpc = createServer((req, res) => {
     let raw = "";
     req.on("data", (c) => (raw += c));
     req.on("end", () => {
-      const answer = (m: { id: number; method: string }) => ({
-        jsonrpc: "2.0",
-        id: m.id,
-        result: m.method === "eth_getCode" ? chain.code : m.method === "eth_chainId" ? "0x2105" : `0x${chain.balance.toString(16).padStart(64, "0")}`,
-      });
+      const answer = (m: { id: number; method: string }) => {
+        if (m.method === "eth_getCode") return { jsonrpc: "2.0", id: m.id, result: chain.code };
+        if (m.method === "eth_chainId") return { jsonrpc: "2.0", id: m.id, result: "0x2105" };
+        if (chain.balance === null) return { jsonrpc: "2.0", id: m.id, error: { code: 3, message: "balance unreadable" } };
+        return { jsonrpc: "2.0", id: m.id, result: `0x${chain.balance.toString(16).padStart(64, "0")}` };
+      };
       const body = JSON.parse(raw);
       res.setHeader("content-type", "application/json");
       res.end(JSON.stringify(Array.isArray(body) ? body.map(answer) : answer(body)));
@@ -103,6 +104,21 @@ if (!TEST_DB) {
     return out;
   }
 
+  const v2Answer = (accept: Record<string, unknown>) => () =>
+    new Response("{}", {
+      status: 402,
+      headers: { "payment-required": Buffer.from(JSON.stringify({ x402Version: 2, resource: { url: URL_ }, accepts: [accept] })).toString("base64") },
+    });
+
+  /** 接続済みの財布で、開いて承認するまで。 */
+  async function approveWith(id: string, wallet: Partial<MetaMaskLikeOptions> = {}) {
+    const opened = await openFor(id, { connected: true, ...wallet });
+    await opened.page.until(() => opened.page.button("Approve payment")?.disabled === false, "Approve enabled");
+    await opened.page.press("Approve payment");
+    await opened.page.until(() => opened.page.text().includes("Approved.") || opened.page.alertText() !== null, "an answer");
+    return opened;
+  }
+
   async function openFor(id: string, wallet: Partial<MetaMaskLikeOptions> = {}) {
     const w = metamaskLikeWallet({ keys: [generatePrivateKey()], ...wallet });
     const actionToken = (await issueApprovalActionToken(db as never, id))!;
@@ -126,7 +142,8 @@ if (!TEST_DB) {
     await new Promise<void>((r) => rpc.listen(0, "127.0.0.1", r));
     process.env.BASE_RPC_URL = `http://127.0.0.1:${(rpc.address() as AddressInfo).port}`;
     __setDbForTests(db);
-    await db.execute(sql`TRUNCATE payment_approval_requests`);
+    // 回数の枠も消す。残すと、1 分に何度も流した時に "Too many tries" で落ちる。
+    await db.execute(sql`TRUNCATE payment_approval_requests, ip_rate_limits`);
     await routeFetches();
 
     await t.test("x402 v2 seller: the header matches the seller's own requirements field by field and verifies", async () => {
@@ -193,6 +210,107 @@ if (!TEST_DB) {
       await page.press("Check again");
       await page.until(() => page.button("Approve payment")?.disabled === false, "Approve enabled at the exact amount");
       await page.close();
+    });
+
+    await t.test("v2 seller that writes more fields in its accept: all of them go back, and the standard seller matches", async () => {
+      // 2026-12-23 に本番で1件（relayrace.info）見つけた形。
+      const wide = { ...V2_ACCEPT, resource: URL_, description: "天気", mimeType: "application/json", maxAmountRequired: AMOUNT, outputSchema: { input: { type: "http", method: "GET" }, output: null } };
+      const created = await create(v2Answer(wide));
+      const { page } = await approveWith(created.approval_id);
+      assert.equal(page.alertText(), null);
+      await page.close();
+      const got = await getPaymentApproval(db as never, created.approval_id, created.retrieval_token);
+      assert.ok(got !== "missing" && got.payment_header);
+      const payload = JSON.parse(Buffer.from(got.payment_header.value, "base64").toString("utf8"));
+      assert.deepEqual(payload.accepted, wide);
+      const matched = new x402ResourceServer().findMatchingRequirements([wide] as never, payload);
+      assert.ok(matched, "the standard seller finds no matching payment requirements");
+      assert.equal((await new ExactEvmScheme(facilitatorSigner).verify(payload, matched, undefined, { simulate: false } as never)).isValid, true);
+    });
+
+    await t.test("a wallet that signs with v 0/1: the header carries the form USDC accepts and checksummed addresses", async () => {
+      const created = await create(v2Answer(V2_ACCEPT));
+      const { w, page } = await approveWith(created.approval_id, { zeroV: true });
+      assert.equal(page.alertText(), null);
+      await page.close();
+      const got = await getPaymentApproval(db as never, created.approval_id, created.retrieval_token);
+      assert.ok(got !== "missing" && got.payment_header);
+      const { signature, authorization } = JSON.parse(Buffer.from(got.payment_header.value, "base64").toString("utf8")).payload;
+      assert.match(signature, /(1b|1c)$/);
+      assert.equal(authorization.from, getAddress(w.addresses[0]!));
+      assert.equal(authorization.to, getAddress(PAY_TO));
+      assert.notEqual(authorization.from, w.addresses[0]);
+    });
+
+    await t.test("an unreadable balance does not stop the person", async () => {
+      chain.balance = null;
+      const created = await create(v2Answer(V2_ACCEPT));
+      const { page } = await approveWith(created.approval_id);
+      assert.match(page.text(), /Approved\./);
+      await page.close();
+      chain.balance = 1_000_000n;
+    });
+
+    await t.test("a wallet window left open too long: its own sentence, the request stays open, and a second press approves", async () => {
+      const created = await create(v2Answer(V2_ACCEPT));
+      let late = true;
+      const realNow = Date.now;
+      const { page } = await approveWith(created.approval_id, {
+        whileSigning: () => {
+          if (late) Date.now = () => realNow() + 500_000;
+          late = false;
+        },
+      });
+      Date.now = realNow;
+      assert.match(page.alertText()!, /stayed open too long/);
+      assert.equal((await getApprovalById(db as never, created.approval_id))?.status, "pending");
+      await page.press("Approve payment");
+      await page.until(() => page.text().includes("Approved."), "approved");
+      await page.close();
+    });
+
+    await t.test("a header with too little time left is never handed out, to one caller or to two at once", async () => {
+      const created = await create(v2Answer(V2_ACCEPT));
+      await (await approveWith(created.approval_id)).page.close();
+      const at = (sec: number) => ({ nowSec: () => Math.floor(Date.now() / 1000) + sec, readAuthorization: async () => ({ used: false, blockTimestamp: Math.floor(Date.now() / 1000) }) });
+      const ask = (sec: number) => getPaymentApproval(db as never, created.approval_id, created.retrieval_token, at(sec));
+      const short = await ask(560);
+      assert.ok(short !== "missing" && short.payment_header === null);
+      assert.equal(short.next_action.reason_code, "authorization_ran_out_unreturned");
+      // 1 回断ったら、時計がどう読めても二度と渡さない。答えも変わらない。
+      const back = await ask(0);
+      assert.equal(back !== "missing" && back.payment_header, null);
+      const again = await ask(560);
+      assert.equal(again !== "missing" && again.next_action.reason_code, "authorization_ran_out_unreturned");
+
+      // 同時に来た時: ヘッダが出たなら、もう一方は「作り直してよい」と言わない。
+      for (let i = 0; i < 12; i++) {
+        const c = await create(v2Answer(V2_ACCEPT));
+        await db.execute(sql`UPDATE payment_approval_requests SET status = 'approved', approved_at = now(), payer_address = ${PAY_TO.toLowerCase()}, header_clear_at = now() + interval '10 minutes',
+          payment_header_name = 'PAYMENT-SIGNATURE', payment_header_value = ${Buffer.from(JSON.stringify({ payload: { authorization: { validBefore: String(Math.floor(Date.now() / 1000) + 600) } } })).toString("base64")} WHERE id = ${c.approval_id}`);
+        const both = await Promise.all([560, 0].map((sec) => getPaymentApproval(db as never, c.approval_id, c.retrieval_token, at(sec))));
+        const handed = both.some((b) => b !== "missing" && b.payment_header !== null);
+        const offered = both.some((b) => b !== "missing" && b.next_action.mcp_tool === "request_payment_approval");
+        assert.ok(handed !== offered, JSON.stringify(both.map((b) => b !== "missing" && b.next_action.reason_code)));
+      }
+    });
+
+    await t.test("sign and wallet-check refuse another site's page and a page token that is not the newest", async () => {
+      const created = await create(v2Answer(V2_ACCEPT));
+      const token = (await issueApprovalActionToken(db as never, created.approval_id))!;
+      const authorization = { from: PAY_TO, to: PAY_TO, value: AMOUNT, validAfter: "1", validBefore: "2", nonce: `0x${"ab".repeat(32)}` };
+      for (const name of ["sign", "wallet-check"] as const) {
+        const route = name === "sign" ? await import("../src/app/api/approve/[id]/sign/route") : await import("../src/app/api/approve/[id]/wallet-check/route");
+        const post = async (origin: string, action_token: string) => {
+          const body = JSON.stringify({ signature: `0x${"11".repeat(65)}`, authorization, address: PAY_TO, action_token });
+          const request = new NextRequest(`https://vet402.com/api/approve/${created.approval_id}/${name}`, { method: "POST", headers: { origin, "content-type": "application/json" }, body });
+          return (await route.POST(request, { params: Promise.resolve({ id: created.approval_id }) })).status;
+        };
+        assert.equal(await post("https://evil.example", token), 403, `${name} origin`);
+        assert.equal(await post("https://vet402.com", "b".repeat(32)), 403, `${name} token`);
+        assert.notEqual(await post("https://vet402.com", token), 403, `${name} control`);
+      }
+      assert.equal((await getApprovalById(db as never, created.approval_id))?.status, "pending");
     });
   });
 
