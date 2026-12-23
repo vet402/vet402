@@ -12,7 +12,11 @@ import { settlePayment as dexterSettle, verifyPayment as dexterVerify, type Paym
 import { paymentRequired } from "@/lib/x402/base-usdc";
 import { paidCheckDiscovery } from "@/lib/paid-check/bazaar";
 import { paidFindDiscovery } from "@/lib/paid-find/bazaar";
+import { handlePaidFind } from "@/lib/paid-find/handler";
 import { priorityRetestX402Body } from "@/lib/observatory/priority-retest-intake";
+import { FACILITATOR_UNAVAILABLE_SIGN_AGAIN_DETAIL } from "@/lib/x402/next-step";
+import { NextRequest } from "next/server";
+import { createMemoryPaymentStore } from "@/lib/payments/core/store-memory";
 import { overageResource } from "@/lib/keyless-daily/x402-response";
 import { sellerPlanResourceUrl } from "@/lib/billing/seller-plan-terms";
 import { freshAccount } from "./helpers/receive-payment-signers";
@@ -20,6 +24,7 @@ import { keylessWorld, proWorld, read, sellerPlanWorld, type ReceiveWorld } from
 import { standardPaymentSignature } from "./helpers/x402-standard-client";
 
 const DESCRIPTION_MAX = 500;
+const PAY_ADDR = "0x6777E11fB0A7917b8110B7dab9188AA3F6D23986";
 const { privateKey } = generateKeyPairSync("ec", { namedCurve: "P-256" });
 const saved = { id: process.env.CDP_API_KEY_ID, secret: process.env.CDP_API_KEY_SECRET };
 process.env.CDP_API_KEY_ID = "test";
@@ -173,6 +178,52 @@ test("privacy policy: what CDP and Dexter receive matches what the code sends", 
   const mine = "https://vet402.com/api/v1/rwa/paid/base/facts/0xE9B08727131E34010b34006c660D4c1B436EC25f";
   const payer = { x402Version: 2, accepted: {}, payload: {}, resource: { url: "https://elsewhere.example/?q=1", description: "mine" } } as never;
   for (const merge of [{}, { bazaar: false }, { discovery: paidCheckDiscovery(`${mine}?url=secret`) }]) {
-    assert.equal((mergePayload(payer, mine, merge).resource as { url: string }).url, mine);
+    const merged = mergePayload(payer, mine, merge).resource as { url: string; description?: string };
+    assert.equal(merged.url, mine);
+    assert.notEqual(merged.description, "mine");
   }
+});
+
+test("paid find forwards vet402 discovery URL to the facilitator, not the payer echo", async () => {
+  const savedPay = process.env.PAID_CHECK_BASE_PAYTO;
+  process.env.PAID_CHECK_BASE_PAYTO = PAY_ADDR;
+  const sent: Sent[] = [];
+  const cdp = through(sent);
+  const url = "https://vet402.com/api/v1/paid/find?q=weather";
+  const terms = await handlePaidFind(new NextRequest(url), {
+    paymentStore: createMemoryPaymentStore(),
+    handleFind: async () => Response.json({ hits: [] }),
+  });
+  assert.equal(terms.status, 402);
+  const header = await standardPaymentSignature(terms.headers.get("PAYMENT-REQUIRED")!, freshAccount());
+  await handlePaidFind(new NextRequest(url, { headers: { "PAYMENT-SIGNATURE": header } }), {
+    paymentStore: createMemoryPaymentStore(),
+    handleFind: async () => Response.json({ hits: [] }),
+    ...cdp,
+    settlePayment: async () => ({ kind: "failed", result: { success: false, errorReason: "insufficient_funds", transaction: "" } }) as never,
+  });
+  const expected = (paidFindDiscovery(url).resource as { url: string }).url;
+  for (const s of sent) assert.equal(s.url, expected, JSON.stringify(sent));
+  if (savedPay === undefined) delete process.env.PAID_CHECK_BASE_PAYTO;
+  else process.env.PAID_CHECK_BASE_PAYTO = savedPay;
+});
+
+test("priority retest 402 uses a vet402 URL that fits the facilitator limit", () => {
+  const body = priorityRetestX402Body("https://vet402.com/api/v1/paid/check?url=https%3A%2F%2Fshop.example", PAY_ADDR);
+  assert.ok(body.resource.description.length <= DESCRIPTION_MAX);
+  assert.match(body.resource.url, /^https:\/\/vet402\.com\//);
+});
+
+test("seller plan: facilitator outage 402 detail matches the sign-again copy", async () => {
+  const w = await sellerPlanWorld();
+  const terms = (await w.unsigned()).headers.get("PAYMENT-REQUIRED")!;
+  w.deps.verifyPayment = async () => {
+    throw new Error("facilitator down");
+  };
+  const sig = await standardPaymentSignature(terms, freshAccount());
+  await w.pay(sig);
+  const again = await w.pay(sig);
+  assert.equal(again.status, 402);
+  const body = (await read(again)) as { detail?: string };
+  assert.equal(body.detail, FACILITATOR_UNAVAILABLE_SIGN_AGAIN_DETAIL);
 });
