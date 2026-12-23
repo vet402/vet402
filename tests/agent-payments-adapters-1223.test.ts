@@ -283,8 +283,23 @@ for (const [name, make] of Object.entries(adapters)) {
     const r = await call({ url: `${SELLER}/v2/quote` });
     assert.equal(r.paymentState, "paid");
     assert.equal(r.responseStatus, 200);
-    assert.ok(r.responseBody.length > 0);
     assert.equal((await call({ url: `${SELLER}/v2/quote` })).paymentState, "paid");
+    assert.equal(w.moved(), PRICE);
+  });
+
+  test(`${name}: a seller answer without headers.get still returns what was bought`, options, async () => {
+    const w: Any = createOfficialWorld();
+    const real = w.fetch;
+    w.fetch = async (input: Any, init: Any) => {
+      const paying = new Headers(init?.headers).has("payment-signature");
+      const res = await real(input, init);
+      return paying && String(input).startsWith(SELLER) ? { status: 200, headers: {}, text: async () => "what was bought" } : res;
+    };
+    const call = await fresh(w);
+    const r = await call({ url: `${SELLER}/v2/quote` });
+    assert.equal(r.paymentState, "paid");
+    assert.equal(r.responseStatus, 200);
+    assert.equal(r.responseBody, "what was bought");
     assert.equal(w.moved(), PRICE);
   });
 
