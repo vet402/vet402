@@ -258,7 +258,10 @@ test("未読の受取先 A が毎回例外でも B は 10 回連続で新着を�
   assert.deepEqual(store.persisted, bSigs);
 });
 
-test("この回の全受取先の最大 slot で blockTime 無し null が古ければ stale になる", async () => {
+for (const [name, nullPayeeFirst] of [
+  ["先に走った受取先の slot が閾値より新しければ、後の受取先の blockTime 無し null は stale になる", false],
+  ["blockTime 無し null の受取先が先に走る時は、後の受取先の slot を使わず待つ", true],
+] as const) test(name, async () => {
   const payeeA = "A";
   const payeeB = "B";
   const highSlot = 900_000;
@@ -274,7 +277,7 @@ test("この回の全受取先の最大 slot で blockTime 無し null が古け
   store.checkpoints.set(`${SOLANA_CHECKPOINT_SCOPE_PREFIX}${payeeA}`, {
     lastSlot: 0n,
     lastSignature: null,
-    updatedAt: 100,
+    updatedAt: nullPayeeFirst ? 0 : 100,
   });
   const rpc = rpcTwoPayees(payeeA, payeeB, listA, listB, { unreadableA: new Set(["A-null"]) });
   const logs: string[] = [];
@@ -283,7 +286,9 @@ test("この回の全受取先の最大 slot で blockTime 無し null が古け
   try {
     await runSolanaIndex(store.deps(rpc), { now: () => FRESH_BLOCK * 1000 + 500 });
     assert.deepEqual(store.persisted, ["B-high"]);
-    assert.ok(logs.some((l) => l.includes("unparsed_stale")), logs.join(" | "));
+    assert.equal(logs.some((l) => l.includes("unparsed_stale")), !nullPayeeFirst, logs.join(" | "));
+    const cursorA = store.checkpoints.get(`${SOLANA_CHECKPOINT_SCOPE_PREFIX}${payeeA}`)?.lastSignature ?? null;
+    assert.equal(cursorA, nullPayeeFirst ? null : "A-null");
   } finally {
     console.error = orig;
   }

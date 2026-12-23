@@ -53,7 +53,7 @@ export type SolanaIndexSummary = {
   errors: number;
   /** 時計の締切で走査を打ち切った（処理済みの署名までは保存済み・続きは次回）。 */
   budgetExhausted: boolean;
-  /** 締切・ページ上限・未読の停止で、追いつき切らずに窓を残した受取先の数（次回その続きから読む）。 */
+  /** 締切・ページ上限・読めない署名の手前で、追いつき切らずに終えた受取先の数（次回その続きから読む）。 */
   partialPayees: number;
 };
 
@@ -72,7 +72,7 @@ export type SolanaSignatureInfo = { signature: string; slot: number; err: unknow
 
 /**
  * null／meta 無しを永久に止めないための古さ判定。tx の blockTime → 署名一覧の blockTime → headSlot との slot 差の順。純関数。
- * headSlot はこの回の走査で、いまの署名を見る直前までに見た slot の最大（受取先の走査順で累積）。まだ回っていない受取先は含まない。
+ * headSlot はこの判定までに見た署名の最大 slot（いまの署名を含み、受取先の走査順で累積）。まだ回っていない受取先は含まない。
  * blockTime も headSlot でも決められないときは false（カーソルを越えず待つ）。
  */
 export function isSolanaUnparsedTxStale(
@@ -263,7 +263,7 @@ export async function runSolanaIndex(
   summary.payees = payees.length;
   if (payees.length === 0) return { ...summary, skipped: "no_known_payees" };
 
-  /** この回の走査でこれまでに見た署名の最大 slot（受取先ループの順で累積。まだ処理していない受取先の slot は入らない）。 */
+  /** この判定までに見た署名の最大 slot（いまの署名を含み、受取先の走査順で累積）。まだ回っていない受取先は含まない。 */
   let runHeadSlot: bigint | null = null;
 
   for (const payee of payees) {
