@@ -142,7 +142,7 @@ tags:
   - name: Usage
     description: Decision call counts for one chain and one UTC month
   - name: MCP
-    description: The hosted MCP entry at https://vet402.com/mcp (read only, no key. Key-less tool calls other than check_x402_seller count toward the free daily limit)
+    description: The hosted MCP entry at https://vet402.com/mcp (no key. Two approval tools are not read-only. Key-less tool calls other than check_x402_seller count toward the free daily limit)
   - name: RWA
     description: vet402 /rwa — a wallet's Stock Token track record on Robinhood Chain (4663), reconstructed from public chain data. Measurement only; no opinion field.
 
@@ -2570,32 +2570,45 @@ paths:
       summary: Hosted MCP server (Streamable HTTP, stateless). Public URL https://vet402.com/mcp
       description: |
         Since 2026-10-28. A Model Context Protocol server over Streamable HTTP.
-        `https://vet402.com/mcp` is rewritten to this path. Read only and
-        key-less. Without an API key, every tool except check_x402_seller counts toward the free calls of the IP for the UTC day (100, shared with `GET /api/v1/check`, `GET /api/v1/decision` and `GET /api/v1/resources/{resourceId}/decision`). Past that a counted tool answers isError with `keyless_daily_limit` and `get_key_url`. A call with a valid API key is not counted. It serves protocol revision `2025-06-18` (with `initialize`)
+        `https://vet402.com/mcp` is rewritten to this path. Key-less. Without an API key, every tool except check_x402_seller counts toward the free calls of the IP for the UTC day (100, shared with `GET /api/v1/check`, `GET /api/v1/decision` and `GET /api/v1/resources/{resourceId}/decision`). Past that a counted tool answers isError with `keyless_daily_limit` and `get_key_url`. A call with a valid API key is not counted. It serves protocol revision `2025-06-18` (with `initialize`)
         and `2026-07-28` (stateless, `server/discover`) from the same URL and
         keeps no session. The body is a single JSON-RPC 2.0 message.
 
-        Tools (all with `readOnlyHint: true`, `destructiveHint: false`,
-        `idempotentHint: true`, `openWorldHint: false` and an `outputSchema`):
+        Tools (each with an `outputSchema`. `readOnlyHint` is true except on
+        `request_payment_approval` and `get_payment_approval`, and
+        `destructiveHint` is false except on `get_payment_approval`, which
+        clears the signed header once it has returned it):
         `check_x402_seller` (what happened when vet402 paid an x402 URL, with
         the transaction of each attempt), `check_my_x402_endpoint` (the public
         seller page of a host, the catalogs it is listed in and when vet402 can
         buy again), `find_x402_sellers` (listings matching a query with the same
         Wilson ranking as GET /api/v1/find), `check_payment_proof` (chain read
-        of a payment), and `check_8004_agent` (ERC-8004 feedback proof
-        re-read, same JSON as GET /api/v1/erc8004/check). Each tool
-        result carries `as_of` and `method_url`. `check_x402_seller` and
+        of a payment), `check_8004_agent` (ERC-8004 feedback proof
+        re-read, same JSON as GET /api/v1/erc8004/check),
+        `check_after_payment` (chain read of a payment your wallet sent, same
+        read as POST /api/v1/after-pay), `check_nearai_attestation` (the latest
+        NEAR AI attestation snapshot vet402 verified), `check_concordium_agent`
+        (CIS-8004 badge and vet402 verdict of a Concordium testnet agent),
+        `get_purchase_receipts` (signed receipts of purchases vet402 made),
+        `safe_pay_plan` (a plan the caller's own wallet can sign),
+        `gateway_pay_plan` (Circle Gateway balance of an address and the
+        sellers it could pay), `request_payment_approval` (opens a payment
+        request of up to 5 USDC for a human to sign), `get_payment_approval`
+        (its status and, once, the signed header), and `check_github_repo`
+        (x402 findings for one public GitHub repository). `as_of` and
+        `method_url` are in a result when that tool's `outputSchema` lists them. `check_x402_seller` and
         `check_my_x402_endpoint` also carry `record_url` at the top level, and
         `find_x402_sellers` carries it per row. Each result is
         returned as `structuredContent` and as the same JSON in a text block.
 
         Limits: 120 requests per minute per IP (`MCP_RATE_PER_MIN`), 30 per
         minute per IP for `find_x402_sellers` (`MCP_FIND_RATE_PER_MIN`) and
-        30 per         minute per IP for `check_my_x402_endpoint`
+        30 per minute per IP for `check_my_x402_endpoint`
         (`MCP_SELLER_RATE_PER_MIN`), 20 per minute per IP for `check_payment_proof`
         (shared with POST /api/v1/payment-proof), 10 per minute per IP for
         `request_payment_approval`, 30 per minute per IP for `get_payment_approval`,
         30 per minute per IP for `check_8004_agent` (shared with GET /api/v1/erc8004/check),
+        15 per minute per IP for `gateway_pay_plan` (`MCP_GATEWAY_RATE_PER_MIN`),
         and 6 per minute per IP for `check_github_repo`, each on top of the first. The
         request body is capped at 64 KB and JSON-RPC batches are refused.
         Most tools read vet402's own database. The tools that also send outbound
@@ -4277,7 +4290,7 @@ paths:
                   free_request: { type: string }
         "429": { description: Rate limited }
         "500": { description: "record_failed: vet402 could not store the request. charged is true with the transaction when the payment settled, or unknown when vet402 could not tell. The answer carries the id. The request closes as refused within about an hour (read it with GET ?id=), and the operator returns the same amount of USDC to the paying wallet within 7 days of the paid request." }
-        "502": { description: "facilitator_unavailable (no charge; `detail` says when the same signature can be sent again and when to sign again), or payment_unconfirmed: the facilitator did not say whether the payment settled (charged unknown, X-Payment-Status unknown). vet402 does not measure for a payment_unconfirmed request. The answer carries the id to read it with GET ?id=. If that payment moved on chain, the operator returns the same amount of USDC to the paying wallet within 7 days of the paid request." }
+        "502": { description: "facilitator_unavailable (no charge. `detail` says when the same signature can be sent again and when to sign again), or payment_unconfirmed: the facilitator did not say whether the payment settled (charged unknown, X-Payment-Status unknown). vet402 does not measure for a payment_unconfirmed request. The answer carries the id to read it with GET ?id=. If that payment moved on chain, the operator returns the same amount of USDC to the paying wallet within 7 days of the paid request." }
         "503":
           description: |
             spending_halted (vet402 has stopped its own purchases),

@@ -197,7 +197,7 @@ npm i @vet402/mcp-server   # MCP tools for Cursor / Claude Desktop
 
 > **Use the scoped names exactly as written above.** The unscoped npm package `vouch-sdk` is an unrelated project published by a different vendor and has nothing to do with vet402. Only `@vet402/*` packages are vet402's.
 
-> The stdio server `@vet402/mcp-server` exposes 9 tools. The hosted MCP server exposes 10 tools (`TOOL_NAMES` in `src/lib/mcp/tools.ts`). The 2026-09 submission counts are in [`docs/history/2026-09-submission.md`](./docs/history/2026-09-submission.md).
+> The stdio server `@vet402/mcp-server` exposes 9 tools. The hosted MCP server exposes 14 tools (`tools/list` at `https://vet402.com/mcp`, read on 2026-12-23). The 2026-09 submission counts are in [`docs/history/2026-09-submission.md`](./docs/history/2026-09-submission.md).
 
 - [@vet402/sdk](https://www.npmjs.com/package/@vet402/sdk)
 - [@vet402/middleware](https://www.npmjs.com/package/@vet402/middleware)

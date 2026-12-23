@@ -1,15 +1,15 @@
 // ADVICE §5.2: same five prompts on /docs/mcp, /connect, and the home paste MCP tab.
 
 export const MCP_READ_ONLY_LINE =
-  "These tools only read public records. They do not pay, sign, or move funds. If your client asks you to approve a tool, approve it as a read." as const;
+  "Two tools are not read-only: request_payment_approval opens a payment request for a human, and get_payment_approval hands your agent the payment header that human signed. The other tools read records. vet402 does not pay, sign, or move funds here." as const;
 
 export const MCP_REFUSED_SECTION =
-  "If Cursor asks you to approve a vet402 tool and you declined, the check did not run. The server does not pay either way. Re-run the prompt and approve the read, or call GET /api/v1/check without MCP." as const;
+  "If Cursor asks you to approve a vet402 tool and you declined, the check did not run. The server does not pay either way. Re-run the prompt and approve the tool, or call GET /api/v1/check without MCP." as const;
 
 export const MCP_CONNECT_STEPS = [
   "Add the config (JSON, claude mcp add, or Claude.ai connector).",
   "Restart or reload the client so vet402 appears in the tool list.",
-  "Paste one of the prompts below. When asked to approve, the tool is a read.",
+  "Paste one of the prompts below. When your client asks for approval, look at the tool name first.",
 ] as const;
 
 const PROMPT_EXA =

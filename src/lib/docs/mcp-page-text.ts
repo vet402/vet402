@@ -6,7 +6,7 @@ import { MCP_DOCS_TOOL_APPROVAL, MCP_DOCS_TRY_IN_CHAT_INTRO, MCP_TRY_IN_CHAT } f
 
 export const MCP_DOCS_INTRO =
   "The hosted MCP server at https://vet402.com/mcp returns what vet402 recorded when it paid x402 listings: when each attempt happened, which chain it used, whether content came back, and the transaction hash where vet402 recorded one. " +
-  "The endpoint is read only, needs no key, and costs nothing to call.";
+  "The endpoint needs no key and costs nothing to call.";
 
 export { MCP_DOCS_CONNECT_CURSOR } from "@/lib/docs/mcp-connect-cursor-json";
 

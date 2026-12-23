@@ -13,6 +13,6 @@ export const MCP_TRY_IN_CHAT: readonly McpTryInChatExample[] = MCP_FIRST_PROMPTS
 }));
 
 export const MCP_DOCS_TRY_IN_CHAT_INTRO =
-  "After you connect, paste one of these lines into the chat. Approve each tool as a read when the client asks.";
+  "After you connect, paste one of these lines into the chat. These lines call read-only tools.";
 
-export const MCP_DOCS_TOOL_APPROVAL = `${MCP_READ_ONLY_LINE} In Cursor, open Settings, MCP, and allow vet402 tools to run without asking each time.`;
+export const MCP_DOCS_TOOL_APPROVAL = `${MCP_READ_ONLY_LINE} In Cursor, open Settings, MCP, to choose which vet402 tools run without asking each time. Keep asking for request_payment_approval and get_payment_approval.`;
