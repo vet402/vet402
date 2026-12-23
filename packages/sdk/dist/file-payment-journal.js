@@ -53,7 +53,19 @@ export function createFilePaymentJournal(dir) {
             return record;
         },
         put: async (key, record) => {
-            const { chmod, mkdir, open, rename, rm } = await import("node:fs/promises");
+            const { chmod, mkdir, open, rename, rm, stat } = await import("node:fs/promises");
+            try {
+                const st = await stat(dir);
+                if (!st.isDirectory()) {
+                    const err = Object.assign(new Error(`ENOTDIR: not a directory, open '${dir}'`), { code: "ENOTDIR" });
+                    throw err;
+                }
+            }
+            catch (error) {
+                const code = error?.code;
+                if (code !== "ENOENT")
+                    throw error;
+            }
             const path = await fileOf(dir, key);
             const answered = record.state === "paid" && record.delivered === true && key.startsWith(REQUEST_KEY_PREFIX);
             if (answered || record.state === "unsigned") {

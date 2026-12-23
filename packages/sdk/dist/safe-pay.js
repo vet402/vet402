@@ -341,8 +341,7 @@ function journalAliasPut(base, alias) {
                 await base.put(key, record);
                 return;
             }
-            await base.put(keyA, record);
-            await base.put(keyB, record);
+            await Promise.all([base.put(keyA, record), base.put(keyB, record)]);
         },
         ...(typeof base.list === "function" ? { list: async () => base.list() } : {}),
     };
@@ -517,16 +516,35 @@ export async function safePay(url, init, options) {
             : role === "alternative" && fromGuard.key !== toGuard.key
                 ? journalAliasPut(requestJournalRaw, [fromGuard.key, toGuard.key])
                 : requestJournalRaw;
-        const result = await pay(target, init, {
-            ...payExtras,
-            account: payAccount,
-            maxUsd: remaining / USDC_UNITS,
-            rpcUrl,
-            ...(idempotencyKey === undefined || journal === null ? {} : { idempotencyKey }),
-            ...(memoryScope === null ? {} : { journalScope: memoryScope }),
-            ...(payJournal === null ? {} : { paymentJournal: payJournal }),
-            fetch: capturingFetch(baseFetch, apiBase, target, checkTimeoutMs, expect, cap),
-        });
+        let result;
+        try {
+            result = await pay(target, init, {
+                ...payExtras,
+                account: payAccount,
+                maxUsd: remaining / USDC_UNITS,
+                rpcUrl,
+                ...(idempotencyKey === undefined || journal === null ? {} : { idempotencyKey }),
+                ...(memoryScope === null ? {} : { journalScope: memoryScope }),
+                ...(payJournal === null ? {} : { paymentJournal: payJournal }),
+                fetch: capturingFetch(baseFetch, apiBase, target, checkTimeoutMs, expect, cap),
+            });
+        }
+        catch (error) {
+            const message = error instanceof Error ? error.message : String(error);
+            if (message.includes("payment_journal_unwritable") || message.startsWith("invalid_"))
+                throw error;
+            result = {
+                status: "failed",
+                signed: false,
+                paymentState: "not_paid",
+                recommendation: null,
+                reasonCodes: [],
+                txHash: null,
+                receipt: null,
+                response: null,
+                previousPayment: null,
+            };
+        }
         let signedMicros = 0;
         if (result.signed) {
             if (role === "alternative" && result.status !== "paid") {

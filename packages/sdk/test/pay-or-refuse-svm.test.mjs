@@ -805,6 +805,17 @@ test("S38e Solana: 署名しなかった財布は、次の呼び出しを止め�
   assert.equal(state.sentTxs.length, 1);
 });
 
+test("S40 two concurrent payOrRefuse calls with the same paymentJournal sign at most once (safePay scope)", async () => {
+  const { createMemoryPaymentJournal } = sdk;
+  resetPaymentGuardForTests();
+  const journal = createMemoryPaymentJournal();
+  const w = watchedSvmAccount();
+  const h = harness({ settlement: { success: false, network: SOLANA_MAINNET } });
+  const input = { ...svmInput(w, h), paymentJournal: journal, idempotencyKey: "sol-concurrent" };
+  await Promise.all([payOrRefuse(input), payOrRefuse(input)]);
+  assert.equal(w.signAccesses().length, 1);
+});
+
 const paidHeaders = { "PAYMENT-RESPONSE": b64({ success: true, transaction: "5VERv8NMvzbJMEkV8xnrLkEaWRtSz9CosKDYjCJjBRnbJLgp8uirBgmQpjKhoR4tjF3ZpRzrFmBV6UjKdiSZkQUW", network: SOLANA_MAINNET }) };
 test("S39 Solana: 本文が切れた・空の答えは払った事を言い、同じ要求を止める", async () => {
   const cut = () => {
