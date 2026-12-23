@@ -11,6 +11,9 @@
 - A paid answer is read to its end before the call returns, up to `maxResponseBytes` (default 100 MiB) and `responseBodyTimeoutMs` (default 120 seconds). A broken answer is `failed` with `answer_incomplete` and `answer_cut`, `answer_too_large` or `answer_late`, and `response` holds the part that came. An empty answer is `paid` with `answer_empty`. The same request is then not paid again without `allowRepeatPayment: true` or another `idempotencyKey`. Before, a cut, endless or oversized body was handed over as a finished purchase.
 - Nothing is thrown after the wallet signed. A status outside 200 to 599, a body that cannot be decoded and any other error come back as a result with `paymentState`, and the amount counts.
 - Two calls for the same request at the same moment no longer both pay. The second stops with `previous_payment_pending`. Give each purchase its own `idempotencyKey` to buy the same thing several times at once.
+- Two processes that start the same unnamed request at the same moment can still both sign. Use one worker per job or a named `idempotencyKey` when that matters.
+- An unnamed request without a delivered answer is held for up to 24 hours, then the journal row may drop and a later call may sign again if the chain shows the earlier authorization expired unused.
+- Solana payments are not written to `paymentJournal` today. After a restart, only EVM rows in the journal can stop another signature for the same URL.
 - A wallet that declines to sign leaves the request free. A journal that cannot be read stops with the new reason `journal_unreadable`.
 - Solana: an earlier payment counts as not paid only when the chain has passed the transaction's last valid block and holds no successful transaction with the same message.
 - `safePay`: `rpcUrl` now defaults to the chain's public RPC. Pass `null` for the old behaviour, where an earlier record is never cleared.
