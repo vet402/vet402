@@ -36,7 +36,7 @@ async function report(lookup: EarlierPaymentLookup): Promise<EarlierPaymentRepor
   } catch (error) {
     const msg = error instanceof Error ? error.message : String(error);
     if (msg.includes("findEarlierPayment") || msg.includes("does not provide an export")) {
-      return { paymentState: paymentStateWhenNoEarlierLookup(), previousPayment: null, unreadable: false };
+      return { paymentState: "may_have_paid", previousPayment: null, unreadable: true };
     }
     return { paymentState: "may_have_paid", previousPayment: null, unreadable: true };
   }
@@ -67,8 +67,25 @@ export async function applyEarlierPayment<T extends RefusalWithState>(
   lookup: EarlierPaymentLookup | null,
 ): Promise<T> {
   if (result.signed || result.payment_state !== "not_paid" || lookup === null) return result;
+  const reasons = [...(result.refuse_reasons ?? []), ...(result.reason_codes ?? [])];
+  if (reasons.some((r) => r === "wallet_did_not_sign" || r === "payment_journal_unwritable")) return result;
   const earlier = await report(lookup);
-  if (earlier.paymentState === "not_paid") return result;
+  if (earlier.paymentState === "not_paid" && !earlier.unreadable) return result;
+  if (earlier.paymentState === "not_paid" && earlier.unreadable) {
+    const line = earlierLine("may_have_paid", lookup.url, true);
+    const withReason = { ...result };
+    if (Array.isArray(withReason.reason_codes) && !withReason.reason_codes.includes("journal_unreadable")) {
+      withReason.reason_codes = [...withReason.reason_codes, "journal_unreadable"];
+    }
+    if (Array.isArray(withReason.refuse_reasons) && !withReason.refuse_reasons.includes("journal_unreadable")) {
+      withReason.refuse_reasons = [...withReason.refuse_reasons, "journal_unreadable"];
+    }
+    return {
+      ...withReason,
+      payment_state: "may_have_paid",
+      summary: [withReason.summary, line].filter(Boolean).join(" "),
+    };
+  }
   const line = earlierLine(earlier.paymentState, lookup.url, earlier.unreadable);
   const withReason = { ...result };
   if (earlier.unreadable) {

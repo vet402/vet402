@@ -129,7 +129,7 @@ export function createMcpBoundedFetch(apiRoot, vet402TimeoutMs, baseFetch = fetc
                 const timed = timeoutSignal(vet402TimeoutMs);
                 const caller = init?.signal ?? undefined;
                 const signal = caller === undefined ? timed.signal : combineAbortSignals([caller, timed.signal]);
-                return baseFetch(url, { ...(init ?? {}), ...(signal === undefined ? {} : { signal }) });
+                return baseFetch(url, { ...(init ?? {}), ...(signal === undefined ? {} : { signal }) }).finally(timed.stop);
             }
             return vet402Fetch(url, init);
         }

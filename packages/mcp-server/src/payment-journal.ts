@@ -78,7 +78,8 @@ export function paymentJournalFromEnv(env: Record<string, string | undefined>): 
     list: async () => {
       if (named !== "" && (await readShape(dir)) === "absent") return [];
       const onDisk = await files();
-      if (onDisk === null || typeof onDisk.list !== "function") return [];
+      if (onDisk === null) return [];
+      if (typeof onDisk.list !== "function") throw new Error("journal_cannot_list");
       return onDisk.list();
     },
     put: async (key, record) => {
