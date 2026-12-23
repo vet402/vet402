@@ -30,13 +30,13 @@ after(() => {
   }
 });
 
-type Sent = { path: string; description: string };
+type Sent = { path: string; description: string; url?: string };
 function fakeCdp(sent: Sent[]): typeof fetch {
   return (async (url: string, init: RequestInit) => {
     const { paymentPayload } = JSON.parse(String(init.body));
     const description = String(paymentPayload.resource?.description ?? "");
     const path = String(url).split("/").pop()!;
-    sent.push({ path, description });
+    sent.push({ path, description, url: paymentPayload.resource?.url });
     if (description.length > DESCRIPTION_MAX) return Response.json({ errorType: "invalid_request" }, { status: 400 });
     return path === "verify"
       ? Response.json({ isValid: true })
@@ -124,10 +124,28 @@ test("every other paid route's own 402 description fits too", () => {
   for (const d of all) assert.ok(d.length <= DESCRIPTION_MAX, `${d.length}: ${d.slice(0, 60)}`);
 });
 
-test("Dexter (USDG): the payer's long description is not forwarded", async () => {
-  const sent: Sent[] = [];
-  const payment = { x402Version: 2, payload: {}, resource: { url: "https://vet402.com/x", description: "x".repeat(5000) } } as unknown as PaymentPayload;
-  await dexterVerify(payment, fakeCdp(sent));
-  await dexterSettle(payment, fakeCdp(sent));
-  assert.deepEqual(sent.map((s) => s.description), ["vet402 RWA facts", "vet402 RWA facts"]);
+// 買い手の書いた resource は URL も説明も渡さない（2026-12-23）。URL には調べた財布のアドレスが入る。
+test("Dexter (USDG): neither the payer's URL nor the payer's description is forwarded", async () => {
+  for (const url of ["https://vet402.com/api/v1/rwa/paid/facts/0xE9B08727131E34010b34006c660D4c1B436EC25f", "https://elsewhere.example/x?q=1", "", undefined]) {
+    const sent: Sent[] = [];
+    const payment = { x402Version: 2, payload: {}, resource: { url, description: "x".repeat(5000) } } as unknown as PaymentPayload;
+    await dexterVerify(payment, fakeCdp(sent));
+    await dexterSettle(payment, fakeCdp(sent));
+    assert.deepEqual(sent, ["verify", "settle"].map((path) => ({ path, description: "vet402 RWA facts", url: "https://vet402.com/api/v1/rwa/paid/facts" })));
+  }
+});
+
+test("Dexter (USDG): only resource changes, and a payload without one is sent as it came", async () => {
+  const bodies: Record<string, unknown>[] = [];
+  const capture = (async (_url: string, init: RequestInit) => {
+    bodies.push(JSON.parse(String(init.body)).paymentPayload);
+    return Response.json({ isValid: true });
+  }) as unknown as typeof fetch;
+  const plain = { x402Version: 2, accepted: { amount: "10000" }, payload: { signature: "0x12", permit2Authorization: { nonce: "7" } } };
+  await dexterVerify(plain as unknown as PaymentPayload, capture);
+  await dexterVerify({ ...plain, resource: { url: "https://elsewhere.example/" } } as unknown as PaymentPayload, capture);
+  assert.deepEqual(bodies[0], plain);
+  const { resource: _ours, ...rest } = bodies[1]!;
+  void _ours;
+  assert.deepEqual(rest, plain);
 });
