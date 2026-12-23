@@ -17,14 +17,20 @@ const server = resolve(process.env.MCP_DIST ?? "packages/mcp-server/dist", "inde
 /** What the server wrote to its error output since the last session began. */
 const said = { stderr: "" };
 
-async function session(w: Any, body: (call: (name: string, args: object) => Promise<Any>, restart: () => Promise<void>) => Promise<void>, over = {}) {
+async function session(
+  w: Any,
+  body: (call: (name: string, args: object) => Promise<Any>, restart: () => Promise<void>) => Promise<void>,
+  over = {},
+  restartOver: Record<string, string> = {},
+) {
   said.stderr = "";
   const relay = await relayWorld(w);
   const home = mkdtempSync(join(tmpdir(), "vet402-mcp-"));
-  const env = {
+  let envPatch = { ...over };
+  const env = () => ({
     PATH: process.env.PATH, HOME: home, WORLD_RELAY: relay.url, VOUCH_PAYER_PRIVATE_KEY: w.buyerKey,
-    VET402_PAID_CONTENT_DIR: join(home, "paid"), NODE_OPTIONS: `--import ${resolve("tests/_relay-fetch.mjs")}`, ...over,
-  };
+    VET402_PAID_CONTENT_DIR: join(home, "paid"), NODE_OPTIONS: `--import ${resolve("tests/_relay-fetch.mjs")}`, ...envPatch,
+  });
   let child: Any;
   let id = 1;
   const waiting = new Map<number, (v: Any) => void>();
@@ -35,7 +41,7 @@ async function session(w: Any, body: (call: (name: string, args: object) => Prom
       child.stdin.write(`${JSON.stringify({ jsonrpc: "2.0", id, method, params })}\n`);
     });
   const start = async () => {
-    child = spawn(process.execPath, [server], { env: env as Any, stdio: ["pipe", "pipe", "pipe"] });
+    child = spawn(process.execPath, [server], { env: env() as Any, stdio: ["pipe", "pipe", "pipe"] });
     child.stderr.on("data", (d: Buffer) => { said.stderr += d; });
     let buffer = "";
     child.stdout.on("data", (d: Buffer) => {
@@ -61,7 +67,7 @@ async function session(w: Any, body: (call: (name: string, args: object) => Prom
           return { text: r.content[0].text };
         }
       },
-      async () => { await stop(); await start(); },
+      async () => { await stop(); envPatch = { ...over, ...restartOver }; await start(); },
     );
   } finally {
     await stop();
@@ -179,7 +185,7 @@ test("pay_if_trusted: with vet402 down, a second call still says that the first 
     const again = await call("pay_if_trusted", trusted(w, "/v2/drop"));
     assert.equal(again.decision, "REFUSE");
     assert.equal(again.payment_state, "paid");
-    assert.match(again.summary, /This call paid nothing\. An earlier call already paid/);
+    assert.match(again.summary, /earlier call already paid/i);
   });
   assert.equal(w.moved(), PRICE);
 });
@@ -302,8 +308,10 @@ for (const [tool, args] of [
     writeFileSync(blocked, "");
     await session(w, async (call) => {
       const r = await call(tool, args(w, "/v2/quote"));
-      assert.match(r.summary, /signed nothing.*VET402_PAYMENT_JOURNAL/);
+      assert.match(r.summary, /VET402_PAYMENT_JOURNAL/);
+      assert.match(r.summary, /signed nothing|could not be written/);
       assert.doesNotMatch(r.summary, /earlier call (already )?(signed|paid)/i);
+      assert.equal(r.payment_state, "not_paid");
       assert.notEqual(r.payment_state, "paid");
     }, { VET402_PAYMENT_JOURNAL: blocked });
     assert.equal(w.seen.authorizations.length, 0);
@@ -344,6 +352,165 @@ test("pay_if_trusted: an empty answer also holds another spelling of the URL", a
     assert.equal(again.payment_state, "paid", again.summary);
     assert.match(again.summary, /An earlier call already paid/);
   });
+  assert.equal(w.moved(), PRICE);
+});
+
+const MCP_STOPS: Record<string, (url: URL, real: () => Promise<Response>) => Promise<Response>> = {
+  "vet402 cannot be reached": async (url, real) => {
+    if (url.hostname === "vet402.com") throw new TypeError("fetch failed");
+    return real();
+  },
+  "vet402 answers 503": async (url, real) => (url.hostname === "vet402.com" ? new Response("no", { status: 503 }) : real()),
+  BLOCK: async (url, real) => {
+    const res = await real();
+    if (!url.pathname.endsWith("/decision") && !url.pathname.includes("/payees/")) return res;
+    return Response.json({ ...((await res.json()) as object), recommendation: "BLOCK" });
+  },
+  "no record": async (url, real) =>
+    url.pathname.endsWith("/decision") || url.pathname.includes("/payees/")
+      ? Response.json({ error: "not_found", host_known: true }, { status: 404 })
+      : real(),
+  "session cap": async (_url, real) => real(),
+  "payer not configured": async (_url, real) => real(),
+};
+
+function mcpNet(w: Any) {
+  const real = w.fetch;
+  let stop: string | null = null;
+  const wrapped = (input: Any, init: Any) => {
+    const url = new URL(String(input?.url ?? input));
+    if (stop === "payer not configured" || stop === "session cap") return real(input, init);
+    return stop === null ? real(input, init) : MCP_STOPS[stop]!(url, () => real(input, init));
+  };
+  return {
+    get fetch() {
+      return wrapped;
+    },
+    set stopName(name: string | null) {
+      stop = name;
+    },
+  };
+}
+
+const EARLY_STOPS = ["vet402 cannot be reached", "vet402 answers 503", "BLOCK", "no record"] as const;
+
+for (const [tool, args] of [
+  ["safe_pay", (_w: Any, path: string) => ({ url: SELLER + path })],
+  ["pay_if_trusted", (w: Any, path: string) => trusted(w, path)],
+] as const) {
+  for (const [path, state] of [["/v2/drop", "paid"], ["/v2/never", "may_have_paid"]] as const) {
+    for (const after of ["in the same process", "after a restart"] as const) {
+      test(`${tool}: an earlier payment is ${state}, and an early stop says so ${after}`, async () => {
+        const w: Any = createOfficialWorld();
+        const net = mcpNet(w);
+        w.fetch = net.fetch;
+        const journalDir = mkdtempSync(join(tmpdir(), "vet402-mcp-j-"));
+        await session(
+          w,
+          async (call, restart) => {
+            const priced = { ...args(w, path), ...(tool === "safe_pay" ? { maxUsd: 0.05 } : {}) };
+            assert.equal((await call(tool, priced)).payment_state, state);
+            const signatures = w.seen.authorizations.length;
+            if (after === "after a restart") await restart();
+            for (const stop of EARLY_STOPS) {
+              net.stopName = stop;
+              assert.equal((await call(tool, priced)).payment_state, state, stop);
+            }
+            net.stopName = "session cap";
+            const capped = await call(tool, priced);
+            assert.equal(capped.payment_state, state, "session cap");
+            assert.equal(w.seen.authorizations.length, signatures);
+          },
+          after === "after a restart" ? { VET402_PAYMENT_JOURNAL: journalDir, VOUCH_SESSION_MAX_USD: "0.05" } : { VET402_PAYMENT_JOURNAL: "off", VOUCH_SESSION_MAX_USD: "0.05" },
+        );
+      });
+    }
+  }
+
+  test(`${tool}: with nothing bought before, every early stop says not_paid`, async () => {
+    const w: Any = createOfficialWorld();
+    const net = mcpNet(w);
+    w.fetch = net.fetch;
+    const journalDir = mkdtempSync(join(tmpdir(), "vet402-mcp-j-"));
+    await session(w, async (call) => {
+      for (const stop of EARLY_STOPS) {
+        net.stopName = stop;
+        const r = await call(tool, args(w, "/v2/quote"));
+        assert.equal(r.payment_state, "not_paid", stop);
+      }
+      net.stopName = "session cap";
+      const capped = await call(tool, {
+        ...args(w, "/v2/quote"),
+        ...(tool === "safe_pay" ? { maxUsd: 0.05 } : { amountUsd: 0.05 }),
+      });
+      assert.equal(capped.payment_state, "not_paid", "session cap");
+    }, { VET402_PAYMENT_JOURNAL: journalDir, VOUCH_SESSION_MAX_USD: "0.01" });
+    assert.equal(w.moved(), 0n);
+  });
+
+  test(`${tool}: a journal that cannot be read never gives not_paid on an early stop`, async () => {
+    if (process.getuid?.() === undefined) return;
+    const w: Any = createOfficialWorld();
+    const net = mcpNet(w);
+    w.fetch = net.fetch;
+    const journalDir = mkdtempSync(join(tmpdir(), "vet402-mcp-j-"));
+    mkdirSync(journalDir, { recursive: true });
+    chmodSync(journalDir, 0o000);
+    try {
+      await session(
+        w,
+        async (call) => {
+          for (const stop of [null, ...EARLY_STOPS]) {
+            net.stopName = stop;
+            const r = await call(tool, args(w, "/v2/quote"));
+            assert.equal(r.payment_state, "may_have_paid", String(stop));
+            assert.match(JSON.stringify(r), /journal_unreadable|could not be read/, String(stop));
+          }
+          assert.equal(w.seen.authorizations.length, 0);
+        },
+        { VET402_PAYMENT_JOURNAL: journalDir },
+      );
+    } finally {
+      chmodSync(journalDir, 0o700);
+    }
+  });
+}
+
+test("safe_pay: payer not configured still reports an earlier payment after a restart", async () => {
+  const w: Any = createOfficialWorld();
+  const journalDir = mkdtempSync(join(tmpdir(), "vet402-mcp-j-"));
+  await session(
+    w,
+    async (call, restart) => {
+      await call("safe_pay", { url: `${SELLER}/v2/drop` });
+      await restart();
+      const r = await call("safe_pay", { url: `${SELLER}/v2/drop` });
+      assert.equal(r.payment_state, "paid");
+      assert.match(r.summary, /no payer|payer_not_configured/i);
+      assert.match(r.summary, /earlier call already paid/i);
+    },
+    {},
+    { VOUCH_PAYER_PRIVATE_KEY: "" },
+  );
+  assert.equal(w.moved(), PRICE);
+});
+
+test("pay_if_trusted: payer not configured still reports an earlier payment after a restart", async () => {
+  const w: Any = createOfficialWorld();
+  const journalDir = mkdtempSync(join(tmpdir(), "vet402-mcp-j-"));
+  await session(
+    w,
+    async (call, restart) => {
+      await call("pay_if_trusted", trusted(w, "/v2/drop"));
+      await restart();
+      const r = await call("pay_if_trusted", trusted(w, "/v2/drop"));
+      assert.equal(r.payment_state, "paid");
+      assert.match(r.summary, /no payer|payer_not_configured/i);
+      assert.match(r.summary, /earlier call already paid/i);
+    },
+    { VET402_PAYMENT_JOURNAL: journalDir },
+    { VOUCH_PAYER_PRIVATE_KEY: "" },
+  );
   assert.equal(w.moved(), PRICE);
 });
 

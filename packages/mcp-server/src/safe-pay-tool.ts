@@ -29,8 +29,10 @@ import {
   type PaidContent,
   type ToolPaymentState,
 } from "./paid-content.js";
+import { applyEarlierPayment } from "./earlier-payment.js";
 import { JOURNAL_UNWRITABLE, paymentJournalNote } from "./payment-journal.js";
 import { watchSignatures } from "./signature-watch.js";
+import type { SafePayJournal } from "@vet402/sdk";
 import { VIEM_INSTALL_HINT } from "./payer.js";
 import { resolveMaxPerTxUsd, ceilingNotes, MAX_PER_TX_USD_ENV } from "./ceiling.js";
 
@@ -136,7 +138,30 @@ function refused(code: string, maxUsd: number, summary: string): SafePayToolOutp
   };
 }
 
+function earlierLookup(input: SafePayToolInput, deps: SafePayToolDeps): Parameters<typeof applyEarlierPayment>[1] {
+  return {
+    url: input.url,
+    method: input.method,
+    body: input.body ?? null,
+    payer: deps.signer?.address ?? null,
+    paymentJournal: deps.paymentJournal as SafePayJournal | undefined,
+    ...(deps.env[PAYMENT_RPC_URL_ENV] ? { rpcUrl: deps.env[PAYMENT_RPC_URL_ENV] } : {}),
+    ...(deps.fetch ? { fetch: deps.fetch } : {}),
+  };
+}
+
+async function finishSafePayRefusal(output: SafePayToolOutput, lookup: ReturnType<typeof earlierLookup>): Promise<SafePayToolOutput> {
+  if (output.paid || output.payment_state !== "not_paid") return output;
+  return applyEarlierPayment({ ...output, signed: false }, lookup);
+}
+
 export async function runSafePayTool(input: SafePayToolInput, deps: SafePayToolDeps): Promise<SafePayToolOutput> {
+  const lookup = earlierLookup(input, deps);
+  const out = await runSafePayToolCore(input, deps);
+  return finishSafePayRefusal(out, lookup);
+}
+
+async function runSafePayToolCore(input: SafePayToolInput, deps: SafePayToolDeps): Promise<SafePayToolOutput> {
   const ceiling = resolveMaxPerTxUsd(input.maxUsd, deps.env[MAX_PER_TX_USD_ENV]);
   const maxUsd = ceiling.effective;
   const notes = ceilingNotes(ceiling);

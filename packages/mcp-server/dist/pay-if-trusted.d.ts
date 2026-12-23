@@ -179,6 +179,8 @@ export type PayIfTrustedInput = {
     paymentRpcUrl?: string;
     /** 再起動をまたいで支払いをおぼえる控え。省略はこのプロセスの中だけ。 */
     paymentJournal?: PayOrRefuseJournal;
+    /** EVM の財布アドレス。署名者を読まず、拒否の前の支払い照会だけに使う。 */
+    payerAddress?: string | null;
     /** 前の支払いが中身なしで済んでいる時に、もう一度買う。 */
     allowRepeatPayment?: boolean;
 };
@@ -247,7 +249,6 @@ export declare function priorPayment(resource: string): {
     state: ToolPaymentState;
     summary: string;
 } | null;
-/** 判定を引き、全部の関門を通ったときにだけ signer へ到達する。 */
 export declare function payIfTrusted(input: PayIfTrustedInput): Promise<PayIfTrustedResult>;
 /**
  * 呼び出し側の誤りを、通信の前に落とす。**正典は SDK の `assertEvidencePolicy` /
