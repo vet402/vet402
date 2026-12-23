@@ -314,6 +314,19 @@ test("paid URLs can be purchased again on the same instance", async () => {
   assert.equal(h.seen.signatures, 2);
 });
 
+test("host_not_allowed on another POST body does not treat an earlier payment as paid", async () => {
+  const h = harness();
+  const paid = { url: URL_A, method: "POST", body: "one" };
+  assert.equal((await executeVet402Pay(paid, toolOpts(h))).paymentState, "paid");
+  const r = await executeVet402Pay(
+    { url: URL_A, method: "POST", body: "two" },
+    toolOpts(h, { allowedHosts: ["blocked.example"] }),
+  );
+  assert.equal(r.reasonCodes[0], "host_not_allowed");
+  assert.equal(r.paymentState, "not_paid");
+  assert.equal(h.seen.signatures, 1);
+});
+
 test("different POST bodies on the same URL both pay", async () => {
   const h = harness();
   const opts = toolOpts(h);

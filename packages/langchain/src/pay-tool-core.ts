@@ -230,19 +230,17 @@ async function applyEarlierPayment(
     ...(options.rpcUrl === undefined ? {} : { rpcUrl: options.rpcUrl }),
     fetch: options.fetch,
   };
-  const exact = ctx.urlOnly
-    ? { url: ctx.sellerUrl, payer: null, ...base }
-    : {
-        url: ctx.sellerUrl,
-        method: ctx.method ?? "GET",
-        body: ctx.bodyString ?? null,
-        payer: options.account?.address ?? null,
-        ...base,
-      };
-  let report = await findEarlierPayment(exact);
-  if (report.paymentState === "not_paid" && !ctx.urlOnly && ctx.sellerUrl !== undefined) {
-    report = await findEarlierPayment({ url: ctx.sellerUrl, payer: null, ...base });
-  }
+  const report = await findEarlierPayment(
+    ctx.urlOnly
+      ? { url: ctx.sellerUrl, payer: null, ...base }
+      : {
+          url: ctx.sellerUrl,
+          method: ctx.method ?? "GET",
+          body: ctx.bodyString ?? null,
+          payer: options.account?.address ?? null,
+          ...base,
+        },
+  );
 
   if (report.paymentState === "not_paid") return result;
 
@@ -284,20 +282,11 @@ function lookupFromRawInput(
     else if (typeof rawInput.body === "string") bodyString = rawInput.body;
     else urlOnly = true;
   }
-  let failedPathKey = extra.failedPathKey;
-  if (failedPathKey === undefined && sellerUrl !== undefined) {
-    try {
-      failedPathKey = failedPaymentPathKey(new URL(sellerUrl));
-    } catch {
-      /* not a URL */
-    }
-  }
   return {
     state,
     sellerUrl,
     ...(urlOnly ? { urlOnly: true as const } : { method, bodyString }),
     ...extra,
-    ...(failedPathKey === undefined ? {} : { failedPathKey }),
   };
 }
 
@@ -769,10 +758,6 @@ export async function executeVet402Pay(
 
   const sellerUrl = normalizedPaymentUrl(parsed);
 
-  if (options.allowedHosts.length === 0 || !hostIsAllowed(parsed, options.allowedHosts)) {
-    return report(refuse("host_not_allowed"), lookupFromRawInput(state, rawInput));
-  }
-
   const method =
     rawInput.method === undefined
       ? "GET"
@@ -801,6 +786,10 @@ export async function executeVet402Pay(
   const bodyString = rawInput.body !== undefined ? (typeof rawInput.body === "string" ? rawInput.body : null) : undefined;
   if (bodyString === null) {
     return report(refuse("tool_input_invalid_body"), lookupFromRawInput(state, rawInput));
+  }
+
+  if (options.allowedHosts.length === 0 || !hostIsAllowed(parsed, options.allowedHosts)) {
+    return report(refuse("host_not_allowed"), lookupFromRawInput(state, rawInput));
   }
 
   const lookupRequest = (failedPathKey?: string) =>

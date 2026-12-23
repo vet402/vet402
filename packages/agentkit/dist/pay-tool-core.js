@@ -102,7 +102,7 @@ async function applyEarlierPayment(result, options, ctx) {
         ...(options.rpcUrl === undefined ? {} : { rpcUrl: options.rpcUrl }),
         fetch: options.fetch,
     };
-    const exact = ctx.urlOnly
+    const report = await findEarlierPayment(ctx.urlOnly
         ? { url: ctx.sellerUrl, payer: null, ...base }
         : {
             url: ctx.sellerUrl,
@@ -110,11 +110,7 @@ async function applyEarlierPayment(result, options, ctx) {
             body: ctx.bodyString ?? null,
             payer: options.account?.address ?? null,
             ...base,
-        };
-    let report = await findEarlierPayment(exact);
-    if (report.paymentState === "not_paid" && !ctx.urlOnly && ctx.sellerUrl !== undefined) {
-        report = await findEarlierPayment({ url: ctx.sellerUrl, payer: null, ...base });
-    }
+        });
     if (report.paymentState === "not_paid")
         return result;
     const reasonCodes = report.unreadable ? [...result.reasonCodes, "journal_unreadable"] : result.reasonCodes;
@@ -158,21 +154,11 @@ function lookupFromRawInput(state, rawInput, extra = {}) {
         else
             urlOnly = true;
     }
-    let failedPathKey = extra.failedPathKey;
-    if (failedPathKey === undefined && sellerUrl !== undefined) {
-        try {
-            failedPathKey = failedPaymentPathKey(new URL(sellerUrl));
-        }
-        catch {
-            /* not a URL */
-        }
-    }
     return {
         state,
         sellerUrl,
         ...(urlOnly ? { urlOnly: true } : { method, bodyString }),
         ...extra,
-        ...(failedPathKey === undefined ? {} : { failedPathKey }),
     };
 }
 function decodeBody(bytes, contentType, complete) {
@@ -611,9 +597,6 @@ export async function executeVet402Pay(rawInput, options) {
         return report(refuse("tool_input_invalid_url"), lookupFromRawInput(state, rawInput));
     }
     const sellerUrl = normalizedPaymentUrl(parsed);
-    if (options.allowedHosts.length === 0 || !hostIsAllowed(parsed, options.allowedHosts)) {
-        return report(refuse("host_not_allowed"), lookupFromRawInput(state, rawInput));
-    }
     const method = rawInput.method === undefined
         ? "GET"
         : typeof rawInput.method === "string"
@@ -639,6 +622,9 @@ export async function executeVet402Pay(rawInput, options) {
     const bodyString = rawInput.body !== undefined ? (typeof rawInput.body === "string" ? rawInput.body : null) : undefined;
     if (bodyString === null) {
         return report(refuse("tool_input_invalid_body"), lookupFromRawInput(state, rawInput));
+    }
+    if (options.allowedHosts.length === 0 || !hostIsAllowed(parsed, options.allowedHosts)) {
+        return report(refuse("host_not_allowed"), lookupFromRawInput(state, rawInput));
     }
     const lookupRequest = (failedPathKey) => lookupFromRawInput(state, rawInput, { ...(failedPathKey === undefined ? {} : { failedPathKey }) });
     const init = { method };
