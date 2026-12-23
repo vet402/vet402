@@ -1,6 +1,6 @@
 // ============================================================
 // MPP（Solana）の払い終えた取引で、払った人が必ず答えを受け取れるようにする（2026-12-23）。
-// 入口: takeMppAnswerSlot（回数と対象）・slot.takeUrl（URL の種類）・claimOrResend（初回か再送か）・mppRefusal・mppCheckRefusal（支払い条件を付けない断り）。
+// 入口: takeMppAnswerSlot（回数と対象）・claimOrResend（初回か再送か）・mppRefusal・mppCheckRefusal（支払い条件を付けない断り）。
 // 呼び手: paid-check/handler.ts（push・pull）と keyless-daily/overage-payment.ts（push）。
 //
 // 取引の署名は公開で、第三者も自分の challenge に付けて送れる。払った人がどちらかは分からないので、先に来た人だけに
@@ -24,8 +24,6 @@ import { MPP_BLOCK_TIME_SLACK_MS, MPP_RESEND_WINDOW_MS } from "./mpp-window";
 export const MPP_ANSWERS_PER_CALLER = 10;
 /** 1 つの取引で渡す答えの総数。使い切るには 20 人分の呼び手（IP）が要る。 */
 export const MPP_ANSWERS_PER_TX = 200;
-/** 1 つの取引で答える URL の種類（呼び手を合わせて）。同じ URL の再送は増やさない。 */
-export const MPP_URLS_PER_TX = 20;
 /** 取引が使える間じゅう数える。challenge は着地の時刻 + 誤差より後には発行できない。 */
 const COUNT_WINDOW_MS = MPP_RESEND_WINDOW_MS + PAID_CHECK_CHALLENGE_TTL_MS + 3 * MPP_BLOCK_TIME_SLACK_MS;
 
@@ -101,10 +99,7 @@ export function mppCheckRefusal(error: string, headers: Record<string, string>, 
 const bucket = (name: string, ...parts: string[]) =>
   `mpp-${name}:${createHash("sha256").update(parts.join("|")).digest("hex")}`;
 
-/** takeUrl は、答えができた後・お金を動かす前に呼ぶ。null なら答えてよい。 */
-export type MppAnswerSlot =
-  | { ok: true; giveBack: () => Promise<void>; takeUrl: () => Promise<NextResponse | null> }
-  | { ok: false; refusal: NextResponse };
+export type MppAnswerSlot = { ok: true; giveBack: () => Promise<void> } | { ok: false; refusal: NextResponse };
 
 /**
  * この呼び手に、この取引で、この対象の答えを渡してよいか。答えを渡せなかったら giveBack で戻す。
@@ -141,16 +136,7 @@ export async function takeMppAnswerSlot(
     if (!used.allowed) return refuse("resend_limit_reached", used.retryAfter);
     taken.push(key);
   }
-  // 答えの出た URL だけを、20 個の置き場に先着で結ぶ。答えの出ない問いで置き場を使い切らせない。
-  const takeUrl = async () => {
-    for (let i = 0; i < MPP_URLS_PER_TX; i++) {
-      const at = await holdIpRateLimitValue(bucket("url", signature, String(i)), mine, COUNT_WINDOW_MS);
-      if (at === null) return mppRefusal("temporarily_unavailable", headers);
-      if (at === mine) return null;
-    }
-    return mppRefusal("resend_limit_reached", headers);
-  };
-  return { ok: true, giveBack, takeUrl };
+  return { ok: true, giveBack };
 }
 
 /**

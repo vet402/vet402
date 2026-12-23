@@ -2761,8 +2761,7 @@ paths:
         MPP: a Solana transaction is public, so vet402 cannot tell who paid from its
         signature. The same transaction returns the check again for the same URL, up to
         10 times for each caller IP and 200 times in all, with `X-Payment-Status:
-        already_settled`. One transaction answers at most 20 different URLs, one for each
-        caller IP. The Authorization header works until 24 hours after its challenge
+        already_settled`. Each caller IP gets one URL per transaction. The Authorization header works until 24 hours after its challenge
         expires, for a transaction that landed no later than 60 seconds after the
         challenge expired. After that the answers are the same 410, 429 and 409, with no
         new payment terms. A correct payment that landed later is 409 `payment_landed_late`:
@@ -2799,7 +2798,7 @@ paths:
         "410":
           description: "resend_window_over. The payment is made, and more than 24 hours have passed since the x402 signature or the MPP challenge expired. No new payment terms."
         "429":
-          description: rate_limited (only before a payment is offered), or resend_limit_reached (the payment is made, and this caller has received the check 10 times, or the MPP transaction has reached 200 answers or 20 URLs)
+          description: rate_limited (only before a payment is offered), or resend_limit_reached (the payment is made, and this caller has received the check 10 times, or the MPP transaction has reached 200 answers)
         "502":
           description: facilitator_unavailable at verify (not charged)
         "503":

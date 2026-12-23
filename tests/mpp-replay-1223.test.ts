@@ -9,7 +9,7 @@ import { Challenge, Credential, Method, z } from "mppx";
 import { Mppx } from "mppx/client";
 import { handlePaidCheck } from "@/lib/paid-check/handler";
 import { handleKeylessDailyOveragePayment } from "@/lib/keyless-daily/overage-payment";
-import { MPP_ANSWERS_PER_CALLER, MPP_ANSWERS_PER_TX, MPP_URLS_PER_TX } from "@/lib/paid-check/mpp-replay";
+import { MPP_ANSWERS_PER_CALLER, MPP_ANSWERS_PER_TX } from "@/lib/paid-check/mpp-replay";
 import { Keypair, PublicKey, TransactionInstruction, TransactionMessage, VersionedTransaction } from "@solana/web3.js";
 import { TOKEN_PROGRAM_ID, getAssociatedTokenAddressSync } from "@/lib/observatory/spl-token-lite";
 import { base58Encode } from "@/lib/paid-check/mpp-verify";
@@ -309,21 +309,6 @@ for (const lane of ["paid/check", "overage"] as const) {
     assert.equal(w.ledger.length, 0);
     const res = await w.send(A, PAYER_IP, unpaid);
     assert.deepEqual([res.status, ((await res.json()) as { error: string }).error], [402, "challenge_expired"]);
-  });
-
-  test(`${lane}: one transaction answers ${MPP_URLS_PER_TX} different questions at most, and those questions still get their answer again`, async () => {
-    const w = world(lane);
-    const header = await w.credential(A, PAYER_IP, { type: "signature", signature: w.transfer() });
-    // 答えの出ない問いは数えない。
-    w.status = 503;
-    if (lane === "paid/check") for (let i = 0; i < 25; i++) assert.equal((await w.send(`${B}/${i}`, THIEF_IP, header)).status, 503);
-    w.status = 200;
-    const all = await Promise.all(Array.from({ length: MPP_URLS_PER_TX + 5 }, (_, i) => w.send(`${A}/${i}`, `192.0.2.${i}`, header)));
-    assert.equal(all.filter((r) => r.status === 200).length, MPP_URLS_PER_TX);
-    for (const r of all.filter((x) => x.status !== 200)) await refusedWithoutTerms(r, 429, "resend_limit_reached");
-    const answered = all.findIndex((r) => r.status === 200);
-    await got(await w.send(`${A}/${answered}`, "192.0.2.99", header), `${A}/${answered}`, "already_settled");
-    assert.equal(w.ledger.length, 1);
   });
 
   test(`${lane}: when a payment record cannot be read, no answer is given`, async () => {

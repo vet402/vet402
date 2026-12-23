@@ -310,11 +310,6 @@ export async function handleKeylessDailyOveragePayment(
       const kept = await keepUnusedPrepaid(verified, ledgerRoute, "too_slow", mppDeps, deps);
       return unusedPrepaidAnswer(tooSlow(), verified, kept);
     }
-    const tooManyUrls = await slot.takeUrl();
-    if (tooManyUrls) {
-      await slot.giveBack();
-      return tooManyUrls;
-    }
     const claim = await claimOrResend(verified.signature, mppDeps);
     if (claim === "unused_prepaid" || claim === "unreadable") {
       await slot.giveBack();

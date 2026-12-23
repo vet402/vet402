@@ -424,5 +424,7 @@ npx neonctl branches restore main "^self@2026-09-28T09:00:00Z" \
    ```
 
 2. 0 行だった時は、`x402_overage_payments` の `tx` に同じ署名があるかを見る。あれば判定を返した支払いなので、返金の対象ではない。
-3. `payer` へ `amount_atomic` を送る（送金はオーナーだけが行う）。
-4. 送った取引を `refund_tx` に書く。送金をやめた時は、`refund_tx` が空なのを確かめて `refunded_at` を NULL に戻す。
+3. `payer` へ `amount_atomic` を送る（送金はオーナーだけが行う）。`payer` が `unknown` か空の行は、コードが送り主を読めなかった支払い。
+   本人からの連絡と、`signature` の取引をチェーンで開いて読んだ USDC の送り主が合うのを確かめてから扱う。合わなければ送らない。
+4. 送った取引を `refund_tx` に書く。`refunded_at` を NULL に戻してよいのは、`refund_tx` が空で、返金の送金が無いことを
+   チェーン（送る側の財布の履歴）で確かめた時だけ。分からなければ戻さない（戻すと、返金した支払いで判定も出る）。

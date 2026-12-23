@@ -165,15 +165,6 @@ if (!TEST_DB) {
     }
   });
 
-  for (const route of ["paid", "overage"] as const) {
-    test(`${route}: 30 callers asking 30 questions at once get 20 of them answered`, async () => {
-      const w = await world();
-      const all = await Promise.all(Array.from({ length: 30 }, (_, i) => w.send(route, `${A}/${i}`, `192.0.2.${i}`)));
-      assert.equal(all.filter((r) => r.status === 200).length, 20);
-      assert.equal(await w.ledger(), 1);
-    });
-  }
-
   test("a payment whose refund has started gives no answer on either route", async () => {
     const w = await world();
     assert.equal((await w.send("overage", NONE, "203.0.113.10")).payment, "unused_prepaid");
