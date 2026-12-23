@@ -169,7 +169,7 @@ afterEach(() => {
 });
 
 /** A signed EIP-3009 payment. Overrides change what the payer signed (amount, receiver) or the network it names. */
-async function signedPayment(o: { amount?: string; to?: string; network?: string; nonce?: string } = {}): Promise<string> {
+async function signedPayment(o: { amount?: string; to?: string; network?: string; nonce?: string; secondsLeft?: number } = {}): Promise<string> {
   const amount = o.amount ?? "5000000";
   const to = o.to ?? RECEIVER;
   const now = BigInt(Math.floor(Date.now() / 1000));
@@ -179,7 +179,7 @@ async function signedPayment(o: { amount?: string; to?: string; network?: string
     to: to as `0x${string}`,
     value: amount,
     validAfter: (now - 60n).toString(),
-    validBefore: (now + 120n).toString(),
+    validBefore: (now + BigInt(o.secondsLeft ?? 120)).toString(),
     nonce: o.nonce ?? `0x${"22".repeat(32)}`,
   };
   const signature = await payer.signTypedData({
@@ -832,4 +832,41 @@ test("A13 one payment signature (same from and nonce, any hex case) for two list
     assert.equal(settles, 1);
     assert.equal(requests.length, 1);
   }
+});
+
+// 2026-12-23: 標準のクライアントの署名は 120 秒。この口は残り 60 秒を切った署名を断るので、「1 分後に同じ署名を」は通らない。
+test("A14 no verdict from the facilitator: 502 names the seconds a signature needs, and both ways it offers are true", async () => {
+  const { db, requests } = fakeDb();
+  let down = true;
+  const { deps, calls } = intakeDeps(db, {
+    verifyPayment: async () => {
+      calls.verify++;
+      if (down) throw new Error("facilitator down");
+      return { isValid: true };
+    },
+  });
+  const header = await signedPayment();
+  const res = await handlePriorityRetest(post({ url: LISTING }, header), deps);
+  const body = (await res.json()) as { error: string; charged: unknown; detail?: string };
+  assert.equal(res.status, 502);
+  assert.equal(body.error, "facilitator_unavailable");
+  assert.equal(body.charged, false);
+  assert.match(body.detail ?? "", /^Nothing was charged\./);
+  assert.doesNotMatch(body.detail ?? "", /in a minute/);
+  assert.match(body.detail ?? "", /same signature/);
+  assert.match(body.detail ?? "", /sign again/);
+  assert.equal(calls.settle, 0);
+  assert.equal(requests.length, 0);
+  const need = Number(/at least (\d+) seconds/.exec(body.detail ?? "")?.[1]);
+  assert.ok(need > 0, body.detail);
+  // 足りない署名は確認役まで届かない。
+  const verified = calls.verify;
+  const short = await handlePriorityRetest(post({ url: LISTING }, await signedPayment({ secondsLeft: need - 1 })), deps);
+  assert.equal(short.status, 402);
+  assert.equal(((await short.json()) as { error: string }).error, "valid_before_too_soon");
+  assert.equal(calls.verify, verified);
+  // 時間の残る同じ署名は、もう一度送れば通る。
+  down = false;
+  assert.equal((await handlePriorityRetest(post({ url: LISTING }, header), deps)).status, 200);
+  assert.equal(calls.settle, 1);
 });

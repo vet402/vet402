@@ -59,6 +59,16 @@ export const USED_BEFORE_RECORDED_DETAIL =
 /** 確認役から答えが無かった時（502）。何も引いていない。記録も残していないので、同じ署名をもう一度送れる。 */
 export const FACILITATOR_UNAVAILABLE_DETAIL =
   "Nothing was charged. The payment service did not give an answer. Send the same signature again in a minute, before it expires.";
+/**
+ * 同じ 502 で、署名の残り時間の下限が長い口（標準のクライアントの署名は 120 秒なので、1 分待つと断られる）。
+ * minValiditySec はその口が parsePaymentHeader に渡す下限と同じ値にする。
+ */
+export function facilitatorUnavailableDetail(minValiditySec: number): string {
+  return (
+    "Nothing was charged. The payment service did not give an answer. " +
+    `Send the same signature again while at least ${minValiditySec} seconds are left before its validBefore. With less time left, sign again and send the new signature at once.`
+  );
+}
 /** 同じ 502 で、その署名の行を閉じた時（売り手枠）。署名し直しが要る。 */
 export const FACILITATOR_UNAVAILABLE_SIGN_AGAIN_DETAIL =
   "Nothing was charged. The payment service did not give an answer. This signature is closed. Sign again in a minute.";
