@@ -601,7 +601,11 @@ async function continueRow(c: Ctx, intake: Intake, row: SellerAuthRow): Promise<
   if (row.state === "settled" && row.tx) return grantResponse(c, intake.key, row.tx, row.paymentResponse, false);
   const unlisted = c.listed === false;
   if (row.state === "failed" && row.failureReason === USED_BEFORE_RECORDED) return usedBeforeRecorded();
-  if (row.state === "failed") return unlisted ? hostNotListed() : refuseWithQuote(c.deps.store, c.host, row.failureReason ?? "payment_failed");
+  if (row.state === "failed") {
+    const reason = row.failureReason ?? "payment_failed";
+    const detail = reason === "facilitator_unavailable" ? FACILITATOR_UNAVAILABLE_SIGN_AGAIN_DETAIL : nextStepFor(reason);
+    return unlisted ? hostNotListed() : refuseWithQuote(c.deps.store, c.host, reason, detail);
+  }
   if (row.state === "verifying") return waitUnknown();
   // released でもチェーンを先に読む。第三者がその認可をチェーンに出していれば、払われている（2026-12-14 監査 高2）。
   const decided = await chainDecision(c, row);
@@ -757,7 +761,7 @@ function checkingPaymentRefusal(nowSec: number): NextResponse {
   return openPaymentRefusal(nowSec + CHECKING_LOOK_AGAIN_SEC, nowSec, {
     earlier_payment: "checking",
     detail:
-      "An earlier payment for this host is being checked now. If it is yours, send that same PAYMENT-SIGNATURE again to read its result. Otherwise send this request again at retry_at. vet402 reads the earlier payment again first, and it may still be open at retry_at. This new signature was not charged. If the earlier payment settles, sending this new signature again buys 30 more days.",
+      "An earlier payment for this host is being checked now. If it is yours, send that same PAYMENT-SIGNATURE again to read its result. Otherwise send this request again at retry_at. vet402 reads the earlier payment again first, and it may still be open at retry_at. This new signature was not charged. On the next request, if vet402 reads the earlier payment on chain as paid, the plan is applied from it and this new signature is not used. If you send this new signature again after that, it buys 30 more days.",
   });
 }
 
@@ -770,7 +774,7 @@ function openPaymentRefusal(holdUntil: number, nowSec: number, checking?: { earl
       retry_after_sec: retryAfter,
       retry_at: new Date((nowSec + retryAfter) * 1000).toISOString(),
       detail:
-        "An earlier payment for this host is not finished. If it is yours, send that same PAYMENT-SIGNATURE again to read its result. Otherwise sign again after retry_at; an unused earlier payment is closed by then. This new signature was not charged. If the earlier payment settles, sending this new signature again buys 30 more days.",
+        "An earlier payment for this host is not finished. If it is yours, send that same PAYMENT-SIGNATURE again to read its result. Otherwise sign again after retry_at; an unused earlier payment is closed by then. This new signature was not charged. On the next request, if vet402 reads the earlier payment on chain as paid, the plan is applied from it and this new signature is not used. If you send this new signature again after that, it buys 30 more days.",
       ...checking,
     },
     409,
