@@ -43,6 +43,10 @@ if (!TEST_DB) {
   const BLOCKSCOUT_1112 = "blockscout-2026-11-12-celo-addresses";
   const BLOCKSCOUT_1113 = "blockscout-2026-11-13-celo-addresses-noquery";
   const PAYTO_CELO = "0x242ba6d68ffeb4a098b591b32d370f973ff882b7";
+  const ZAPTOLL_CRYPTO_A = "zaptoll-2026-12-24-crypto-quote-a";
+  const ZAPTOLL_STOCK = "zaptoll-2026-12-24-stock-quote";
+  const ZAPTOLL_CRYPTO_B = "zaptoll-2026-12-24-crypto-quote-b";
+  const ZAPTOLL_PAYTO = "0xC37944C2d2328e7F3409b5feB9B21A2c762dC2dD";
 
   const state = new Map<string, { paid: boolean; no402?: boolean }>();
   let BASE_USDC = "";
@@ -93,6 +97,38 @@ if (!TEST_DB) {
   };
 
   const txForUrl = (url: string) => `0xabc${createHash("sha256").update(url).digest("hex").slice(0, 58)}`;
+
+  const zaptollChallenge = (amount = "3000") =>
+    JSON.stringify({
+      x402Version: 2,
+      accepts: [
+        {
+          scheme: "exact",
+          network: "eip155:8453",
+          amount,
+          asset: BASE_USDC,
+          payTo: ZAPTOLL_PAYTO,
+          maxTimeoutSeconds: 60,
+          extra: { name: "USD Coin", version: "2" },
+        },
+      ],
+    });
+
+  const paidReceipt200 = (url: string) =>
+    new Response(JSON.stringify({ ok: true }), {
+      status: 200,
+      headers: {
+        "content-type": "application/json",
+        "PAYMENT-RESPONSE": Buffer.from(
+          JSON.stringify({
+            success: true,
+            transaction: txForUrl(url),
+            network: "eip155:8453",
+            payer: PAYER,
+          }),
+        ).toString("base64"),
+      },
+    });
 
   const celoChallenge = (payTo: string, amount = "2000") =>
     JSON.stringify({
@@ -266,6 +302,99 @@ if (!TEST_DB) {
       .where(sql`raw_response_meta->>'sellerRequestId' = ${BLOCKSCOUT_1113}`);
     assert.equal(rows[0]!.network, CELO_CAIP2);
     assert.deepEqual(s.sellerRequestSkips, []);
+  });
+
+  test("zaptoll 2026-12-24: same crypto URL twice in one L1 batch (a then stock then b)", async () => {
+    const reqA = srq.SELLER_RETEST_REQUESTS.find((r) => r.id === ZAPTOLL_CRYPTO_A)!;
+    const reqStock = srq.SELLER_RETEST_REQUESTS.find((r) => r.id === ZAPTOLL_STOCK)!;
+    const reqB = srq.SELLER_RETEST_REQUESTS.find((r) => r.id === ZAPTOLL_CRYPTO_B)!;
+    const zaptollCatalog = [reqA, reqStock, reqB].map((r) => ({ ...r, expiresOn: "2099-12-31" }));
+
+    const cryptoUrl = srq.resolveSellerRetestUrl(reqA.url, PAYER);
+    const stockUrl = srq.resolveSellerRetestUrl(reqStock.url, PAYER);
+    assert.equal(srq.resolveSellerRetestUrl(reqB.url, PAYER), cryptoUrl);
+
+    let cryptoPaidCalls = 0;
+    let stockPaidCalls = 0;
+
+    const fetchImplZaptoll = async (url: string, init?: RequestInit) => {
+      const headers = new Headers(init?.headers);
+      const paid = headers.has("PAYMENT-SIGNATURE") || headers.has("X-PAYMENT");
+      if (!paid) {
+        return new Response(zaptollChallenge(), { status: 402, headers: { "content-type": "application/json" } });
+      }
+      if (url === cryptoUrl) {
+        cryptoPaidCalls++;
+        if (cryptoPaidCalls === 1) {
+          return new Response(JSON.stringify({ ok: true }), {
+            status: 200,
+            headers: { "content-type": "application/json" },
+          });
+        }
+        return paidReceipt200(url);
+      }
+      if (url === stockUrl) {
+        stockPaidCalls++;
+        return paidReceipt200(url);
+      }
+      throw new Error(`unexpected fetch url: ${url}`);
+    };
+
+    await markCompletedExcept([ZAPTOLL_CRYPTO_A, ZAPTOLL_STOCK, ZAPTOLL_CRYPTO_B]);
+    for (const req of zaptollCatalog) await seedL0For(req);
+
+    const firstSummary = await runSeller({ sellerRetestCatalog: zaptollCatalog, fetchImpl: fetchImplZaptoll });
+    assert.deepEqual(firstSummary.sellerRequestSkips, [], JSON.stringify(firstSummary));
+
+    assert.equal(cryptoPaidCalls, 2, "paid crypto-quote requests in first run");
+    assert.equal(stockPaidCalls, 1, "paid stock-quote requests in first run");
+
+    const rows = await db
+      .select()
+      .from(schema.x402L1Purchases)
+      .where(
+        sql`raw_response_meta->>'sellerRequestId' IN (${ZAPTOLL_CRYPTO_A}, ${ZAPTOLL_STOCK}, ${ZAPTOLL_CRYPTO_B})
+          AND auth_nonce IS NOT NULL AND auth_nonce NOT LIKE 'presign:%'`,
+      )
+      .orderBy(schema.x402L1Purchases.attemptedAt, schema.x402L1Purchases.id);
+
+    if (rows.length !== 3) {
+      assert.fail(
+        `expected 3 credential rows for a/stock/b, got ${rows.length}: ${JSON.stringify(rows.map((r) => r.rawResponseMeta))}`,
+      );
+    }
+    if (rows.every((r) => (r.rawResponseMeta as { sellerRequestId?: string })?.sellerRequestId !== ZAPTOLL_CRYPTO_B)) {
+      assert.fail(
+        `crypto-quote-b was not bought in the first run (only ${rows.length} rows). sellerRequestSkips: ${JSON.stringify(firstSummary.sellerRequestSkips)}`,
+      );
+    }
+
+    const order = rows.map((r) => (r.rawResponseMeta as { sellerRequestId?: string }).sellerRequestId);
+    assert.deepEqual(order, [ZAPTOLL_CRYPTO_A, ZAPTOLL_STOCK, ZAPTOLL_CRYPTO_B]);
+
+    const nonces = rows.map((r) => r.authNonce);
+    assert.equal(new Set(nonces).size, 3, `auth_nonce must differ: ${JSON.stringify(nonces)}`);
+
+    const rowA = rows.find((r) => (r.rawResponseMeta as { sellerRequestId?: string }).sellerRequestId === ZAPTOLL_CRYPTO_A)!;
+    assert.equal(rowA.status, "delivered_no_receipt");
+
+    const paidAfterFirst = { crypto: cryptoPaidCalls, stock: stockPaidCalls };
+    const purchaseRowsAfterFirst = rows.length;
+
+    const secondSummary = await runSeller({ sellerRetestCatalog: zaptollCatalog, fetchImpl: fetchImplZaptoll });
+    assert.deepEqual(secondSummary.sellerRequestSkips, [], JSON.stringify(secondSummary));
+
+    assert.equal(cryptoPaidCalls, paidAfterFirst.crypto, "second run must not send more paid crypto-quote requests");
+    assert.equal(stockPaidCalls, paidAfterFirst.stock, "second run must not send more paid stock-quote requests");
+
+    const rowsAfterSecond = await db
+      .select()
+      .from(schema.x402L1Purchases)
+      .where(
+        sql`raw_response_meta->>'sellerRequestId' IN (${ZAPTOLL_CRYPTO_A}, ${ZAPTOLL_STOCK}, ${ZAPTOLL_CRYPTO_B})
+          AND auth_nonce IS NOT NULL AND auth_nonce NOT LIKE 'presign:%'`,
+      );
+    assert.equal(rowsAfterSecond.length, purchaseRowsAfterFirst, "second run must not add credential purchase rows");
   });
 
   test("every skip in the request lane leaves one reason", async () => {

@@ -134,6 +134,7 @@ test("blockscout celo request is on the seller retest list and Base requests sta
     "aigora-2026-12-12-x-user-posts",
     ...SELLER_RETEST_REQUESTS.filter((r) => r.id.startsWith("celofeed-")).map((r) => r.id),
     "agentguard-2026-12-21-celo-market-brief",
+    "aidentity-2026-12-24-celo-risk-check",
     "usebuy-2026-12-21-youtube-videos-search",
     "landingen24h-2026-12-21-celo-ar-dolar-casa-all",
   ].sort());
@@ -737,7 +738,9 @@ test("Lone Star Oracle re-measure (2026-12-20): 8 one-time Base rebuys with the 
       r.id.startsWith("cartcheck-") ||
       r.id === "agentguard-2026-12-21-celo-market-brief" ||
       r.id === "usebuy-2026-12-21-youtube-videos-search" ||
-      r.id === "landingen24h-2026-12-21-celo-ar-dolar-casa-all",
+      r.id === "landingen24h-2026-12-21-celo-ar-dolar-casa-all" ||
+      r.id.startsWith("zaptoll-2026-12-24-") ||
+      r.id.startsWith("aidentity-"),
   ).length;
   assert.equal(lsoLast, SELLER_RETEST_REQUESTS.length - 1 - tailDec20SellerBlocks);
   assert.equal(SELLER_RETEST_REQUESTS[lsoLast + 1]?.id, "zaptoll-2026-12-20-token-verdict");
@@ -789,7 +792,7 @@ test("ZapToll re-measure (2026-12-20): 4 one-time Base GET rebuys with the selle
   );
   const { BASE_CAIP2, BASE_USDC } = await import("@/lib/observatory/x402-payer");
   const { isAddress } = await import("viem");
-  const rows = SELLER_RETEST_REQUESTS.filter((r) => r.id.startsWith("zaptoll-"));
+  const rows = SELLER_RETEST_REQUESTS.filter((r) => r.id.startsWith("zaptoll-2026-12-20-"));
   assert.deepEqual(
     rows.map((r) => [r.id.replace("zaptoll-2026-12-20-", ""), r.amountUnits]),
     [
@@ -1011,7 +1014,8 @@ test("RelayRace re-measure (2026-12-20): 4 one-time Base POST rebuys with manife
   assert.equal(SELLER_RETEST_REQUESTS[rrFirst + 5]?.id, "cartcheck-2026-12-14-cases");
   assert.equal(SELLER_RETEST_REQUESTS[rrFirst + 6]?.id, "cartcheck-2026-12-22-cases-r2");
   assert.equal(SELLER_RETEST_REQUESTS[rrFirst + 7]?.id, "agentguard-2026-12-21-celo-market-brief");
-  assert.equal(rrFirst + 9, SELLER_RETEST_REQUESTS.length - 1);
+  assert.equal(SELLER_RETEST_REQUESTS[rrFirst + 10]?.id, "zaptoll-2026-12-24-crypto-quote-a");
+  assert.equal(rrFirst + 13, SELLER_RETEST_REQUESTS.length - 1);
 });
 
 const CELO_RETEST_1221 = [
@@ -1053,8 +1057,17 @@ test("Celo retest 2026-12-21: three vet402 rows sit after seller applications an
   assert.equal(SELLER_RETEST_REQUESTS[scriptIdx + 1]?.id, "cartcheck-2026-12-14-cases");
   assert.equal(SELLER_RETEST_REQUESTS[scriptIdx + 2]?.id, "cartcheck-2026-12-22-cases-r2");
   assert.deepEqual(
-    SELLER_RETEST_REQUESTS.slice(scriptIdx + 3).map((r) => r.id),
+    SELLER_RETEST_REQUESTS.slice(scriptIdx + 3, scriptIdx + 6).map((r) => r.id),
     CELO_RETEST_1221.map((c) => c.id),
+  );
+  assert.deepEqual(
+    SELLER_RETEST_REQUESTS.slice(scriptIdx + 6).map((r) => r.id),
+    [
+      "zaptoll-2026-12-24-crypto-quote-a",
+      "zaptoll-2026-12-24-stock-quote",
+      "zaptoll-2026-12-24-crypto-quote-b",
+      "aidentity-2026-12-24-celo-risk-check",
+    ],
   );
   for (const c of CELO_RETEST_1221) {
     const req = SELLER_RETEST_REQUESTS.find((r) => r.id === c.id);
@@ -1223,4 +1236,105 @@ test("Celo retest 2026-12-21 picks only the Celo USDC accept when the 402 lists 
     assert.equal(landVerdict.asset?.toLowerCase(), CELO_USDC.toLowerCase());
     assert.equal(landVerdict.amountUnits, 10000n);
   }
+});
+
+test("approved re-measure 2026-12-24: ZapToll triple plus A-Identity Celo POST at list tail", async () => {
+  const { SELLER_RETEST_REQUESTS } = await import("@/lib/observatory/seller-retest-requests");
+  const {
+    pendingSellerRetestRequests,
+    sellerRequestAccepts,
+    sellerRequestBodiesEqual,
+    sellerRequestGateOf,
+    sellerRequestUnpaidOf,
+    validateSellerRequest402,
+  } = await import("@/lib/observatory/seller-retest");
+  const { BASE_CAIP2, BASE_USDC, CELO_CAIP2, CELO_USDC } = await import("@/lib/observatory/x402-payer");
+  const { getAddress, isAddress } = await import("viem");
+
+  const ids = [
+    "zaptoll-2026-12-24-crypto-quote-a",
+    "zaptoll-2026-12-24-stock-quote",
+    "zaptoll-2026-12-24-crypto-quote-b",
+    "aidentity-2026-12-24-celo-risk-check",
+  ] as const;
+  const rows = ids.map((id) => {
+    const row = SELLER_RETEST_REQUESTS.find((r) => r.id === id);
+    assert.ok(row, id);
+    return row!;
+  });
+  assert.deepEqual(
+    SELLER_RETEST_REQUESTS.slice(-4).map((r) => r.id),
+    [...ids],
+  );
+  const cryptoUrl = "https://zaptoll.com/x402/crypto-quote?symbols=BTC%2CETH%2CSOL";
+  assert.equal(rows[0]!.url, cryptoUrl);
+  assert.equal(rows[2]!.url, cryptoUrl);
+  assert.notEqual(rows[0]!.id, rows[2]!.id);
+
+  const pending = pendingSellerRetestRequests(rows, new Set(), "2026-12-24", new Set(), 10);
+  assert.deepEqual(
+    pending.map((r) => r.id),
+    [...ids],
+  );
+
+  let total = 0n;
+  for (const req of rows.slice(0, 3)) {
+    assert.equal(req.requestedBy, undefined, req.id);
+    assert.equal(req.requestedOn, "2026-12-24", req.id);
+    assert.equal(req.sellerDomain, "zaptoll.com", req.id);
+    assert.equal(req.expiresOn, "2027-01-24", req.id);
+    assert.equal(req.method, "GET", req.id);
+    assert.equal(req.body, undefined, req.id);
+    assert.equal(req.network, BASE_CAIP2, req.id);
+    assert.equal(req.payTo, "0xC37944C2d2328e7F3409b5feB9B21A2c762dC2dD", req.id);
+    assert.equal(isAddress(req.payTo, { strict: true }), true, req.id);
+    assert.equal(req.amountUnits, "3000", req.id);
+    total += 3000n;
+    const gate = sellerRequestGateOf(req);
+    const accept = {
+      scheme: "exact",
+      network: BASE_CAIP2,
+      amount: "3000",
+      asset: BASE_USDC,
+      payTo: req.payTo,
+      maxTimeoutSeconds: 60,
+      extra: { name: "USD Coin", version: "2" },
+    };
+    assert.equal(validateSellerRequest402({ x402Version: 2, accepts: [accept] }, gate).ok, true, req.id);
+    assert.deepEqual(sellerRequestAccepts([accept], gate), [accept], req.id);
+    assert.equal(sellerRequestUnpaidOf(req, "0x1").url, req.url, req.id);
+  }
+  assert.equal(rows[1]!.url, "https://zaptoll.com/x402/stock-quote?tickers=NVDA%2CAAPL");
+
+  const celo = rows[3]!;
+  assert.equal(celo.requestedBy, "vet402");
+  assert.equal(celo.requestedOn, "2026-12-24");
+  assert.equal(celo.url, "https://a-identity.xyz/api/celo/tools/risk_check");
+  assert.equal(celo.sellerDomain, "a-identity.xyz");
+  assert.equal(celo.method, "POST");
+  assert.equal(celo.body, '{"agentId":"#1"}');
+  assert.equal(celo.network, CELO_CAIP2);
+  assert.equal(celo.expiresOn, "2027-01-24");
+  assert.equal(celo.amountUnits, "5000");
+  total += 5000n;
+  assert.equal(celo.payTo, getAddress("0xcb8824ffaf30687e36374c08ec52298b62871bdf"));
+  assert.equal(isAddress(celo.payTo, { strict: true }), true);
+
+  const declaredBody = '{"agentId":"#1"}';
+  assert.equal(sellerRequestBodiesEqual(celo.body!, declaredBody), true);
+  const celoGate = sellerRequestGateOf(celo);
+  const celoAccept = {
+    scheme: "exact",
+    network: CELO_CAIP2,
+    amount: "5000",
+    asset: CELO_USDC,
+    payTo: celo.payTo,
+    maxTimeoutSeconds: 600,
+    extra: { name: "USDC", version: "2" },
+  };
+  assert.equal(validateSellerRequest402({ x402Version: 2, accepts: [celoAccept] }, celoGate).ok, true);
+  assert.deepEqual(sellerRequestAccepts([celoAccept], celoGate), [celoAccept]);
+  assert.equal(sellerRequestUnpaidOf(celo, "0x1").body, celo.body);
+
+  assert.equal(total, 14_000n);
 });

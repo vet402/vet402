@@ -59,7 +59,16 @@ test("a host with seller requests gets them, newest first", () => {
 });
 
 test("one-off purchases vet402 chose itself are not shown as seller requests", () => {
-  for (const host of ["search.agent.s.brave.app", "api.blockscout.com", "x402atlas.xyz", "agent-embassy-celo.fly.dev", "agentguard-brief.onrender.com", "gateway.usebuy.ai", "landingen24h.com"]) {
+  for (const host of [
+    "search.agent.s.brave.app",
+    "api.blockscout.com",
+    "x402atlas.xyz",
+    "agent-embassy-celo.fly.dev",
+    "agentguard-brief.onrender.com",
+    "gateway.usebuy.ai",
+    "landingen24h.com",
+    "a-identity.xyz",
+  ]) {
     assert.deepEqual(publicRetestRequestsForHost(host), [], host);
   }
   assert.deepEqual(publicRetestRequestsForHost("no-requests.example"), []);
