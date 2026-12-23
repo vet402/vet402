@@ -60,6 +60,7 @@ test("README examples import from vet402 and its subpaths, and their names exist
   }
   assert.doesNotMatch(readme, /not yet on npm/i);
   assert.match(readme, /npm install vet402/);
-  assert.match(readme, /const payee = "/);
+  // The payee is the wallet in the record check() returned (0.1.12). tests/connect-snippet-runs-1223.test.ts runs the sample.
+  assert.match(readme, /payee: record\.verifiedTerms\.pay_to,/);
   assert.match(readme, /const payerAddress = "/);
 });
