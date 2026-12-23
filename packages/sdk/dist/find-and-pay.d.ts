@@ -61,6 +61,7 @@ export type FindAndPaySignedRecord = {
     responseStatus: number | null;
     contentType: string | null;
     deliveryReason: string | null;
+    paymentState?: PaymentState;
 };
 /**
  * A record the caller can keep. `get` returns undefined when this URL and request have not been signed. A payment that

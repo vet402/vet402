@@ -363,3 +363,33 @@ test("the same URL with a different request body may be signed, and the same bod
   assert.notEqual(third.evidence.nonce, first.evidence.nonce);
   assert.equal(w.seen.eip3009.length, 2);
 });
+
+test("a cut answer before settlement: the second findAndPay signs nothing and keeps may_have_paid", async () => {
+  const { w, fetchImpl } = withFind({ [A]: allow(0, { paid: "fail500" }), [B]: allow(1) }, [A, B]);
+  const store = memoryStore();
+  const opts = payOpts(w, fetchImpl, { signatureStore: store, maxCandidates: 1 });
+  const first = await findAndPay({ q: "weather" }, undefined, opts);
+  assert.equal(first.paymentState, "may_have_paid");
+  const second = await findAndPay({ q: "weather" }, undefined, opts);
+  assert.equal(second.paymentState, "may_have_paid");
+  assert.equal(w.seen.eip3009.length, 1);
+});
+
+test("a receipt hash alone without proof: held payment is may_have_paid, not paid", async () => {
+  const { w, fetchImpl } = withFind({ [A]: allow(0, { paid: "fail500" }) }, [A]);
+  const store = memoryStore();
+  const first = await findAndPay({ q: "weather" }, undefined, payOpts(w, fetchImpl, { signatureStore: store, maxCandidates: 1 }));
+  assert.equal(first.paymentState, "may_have_paid");
+  const second = await findAndPay({ q: "weather" }, undefined, payOpts(w, fetchImpl, { signatureStore: store, maxCandidates: 1 }));
+  assert.equal(second.paymentState, "may_have_paid");
+  assert.equal(w.seen.eip3009.length, 1);
+});
+
+test("after a full delivery the same job may be purchased again", async () => {
+  const { w, fetchImpl } = withFind({ [A]: allow(0) }, [A]);
+  const store = memoryStore();
+  const opts = payOpts(w, fetchImpl, { signatureStore: store, maxCandidates: 1 });
+  assert.equal((await findAndPay({ q: "weather" }, undefined, opts)).paymentState, "paid");
+  assert.equal((await findAndPay({ q: "weather" }, undefined, opts)).paymentState, "paid");
+  assert.equal(w.seen.eip3009.length, 2);
+});
