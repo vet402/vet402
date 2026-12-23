@@ -882,6 +882,17 @@ test("safe_pay: POST with no body sends {}", async () => {
   });
 });
 
+test("paymentStateFromEarlierReport maps unreadable not_paid to may_have_paid", async () => {
+  const { paymentStateFromEarlierReport } = await import("../packages/mcp-server/dist/earlier-payment.js");
+  const url = `${SELLER}/v2/cut`;
+  const mapped = paymentStateFromEarlierReport(
+    { paymentState: "not_paid", previousPayment: null, unreadable: true },
+    url,
+  );
+  assert.equal(mapped.payment_state, "may_have_paid");
+  assert.match(mapped.summary, /journal_unreadable|could not be read/i);
+});
+
 test("payer-less earlier payment lookup with get/put-only journal is may_have_paid and journal_unreadable", async () => {
   const { applyEarlierPayment } = await import("../packages/mcp-server/dist/earlier-payment.js");
   const journal = {
@@ -936,6 +947,104 @@ test("safe_pay: session cap after fallback cut reports B payment in a new proces
     assert.notEqual(capped.payment_state, "not_paid");
     assert.match(capped.summary, /earlier|money moved|v2\/cut|paid this URL/i);
   }, env);
+});
+
+const postJsonTrusted = (w: Any, body: string) =>
+  trusted(w, "/v2/cut", { method: "POST", body, headers: { "content-type": "application/json" } });
+
+test("pay_if_trusted: session cap after an earlier payment in another process with unreadable journal answers may_have_paid", async () => {
+  if (process.getuid?.() === undefined) return;
+  const w: Any = createOfficialWorld();
+  const journalDir = vet402TmpDir("mcp-cap-reread");
+  await session(
+    w,
+    async (call) => {
+      assert.equal((await call("pay_if_trusted", { ...postJsonTrusted(w, '{"q":"one"}'), amountUsd: 0.01 })).payment_state, "paid");
+    },
+    { VET402_PAYMENT_JOURNAL: journalDir, VOUCH_SESSION_MAX_USD: "0.05" },
+  );
+  chmodSync(journalDir, 0o000);
+  try {
+    await session(
+      w,
+      async (call) => {
+        const r = await call("pay_if_trusted", { ...postJsonTrusted(w, '{"q":"one"}'), amountUsd: 0.01 });
+        assert.equal(r.payment_state, "may_have_paid");
+        assert.match(r.summary, /could not be read|journal_unreadable/i);
+        assert.doesNotMatch(r.summary, /\bnot paid\b/i);
+      },
+      { VET402_PAYMENT_JOURNAL: journalDir, VOUCH_SESSION_MAX_USD: "0.005" },
+    );
+  } finally {
+    chmodSync(journalDir, 0o700);
+  }
+});
+
+test("pay_if_trusted: session cap with a corrupt journal file answers may_have_paid for an EVM payer", async () => {
+  const w: Any = createOfficialWorld();
+  const journalDir = vet402TmpDir("mcp-corrupt-j");
+  await session(
+    w,
+    async (call) => {
+      await call("pay_if_trusted", { ...trusted(w, "/v2/drop"), amountUsd: 0.01 });
+    },
+    { VET402_PAYMENT_JOURNAL: journalDir, VOUCH_SESSION_MAX_USD: "0.05" },
+  );
+  const files = readdirSync(journalDir).filter((name) => name.endsWith(".json"));
+  assert.ok(files.length >= 1);
+  writeFileSync(join(journalDir, files[0]!), "{not json");
+  await session(
+    w,
+    async (call) => {
+      const r = await call("pay_if_trusted", { ...trusted(w, "/v2/drop"), amountUsd: 0.01 });
+      assert.equal(r.payment_state, "may_have_paid");
+      assert.ok(r.reason_codes?.includes("journal_unreadable") || /journal_unreadable|could not be read/i.test(r.summary));
+      assert.doesNotMatch(r.summary, /\bnot paid\b/i);
+    },
+    { VET402_PAYMENT_JOURNAL: journalDir, VOUCH_SESSION_MAX_USD: "0.005" },
+  );
+});
+
+test("pay_if_trusted: session cap on body two after body one cut answers not_paid without naming body one", async () => {
+  const w: Any = createOfficialWorld();
+  const journalDir = vet402TmpDir("mcp-body-cap");
+  const cap = { VET402_PAYMENT_JOURNAL: journalDir, VOUCH_SESSION_MAX_USD: "0.01" };
+  await session(w, async (call) => {
+    const first = await call("pay_if_trusted", { ...postJsonTrusted(w, '{"q":"one"}'), amountUsd: 0.01 });
+    assert.equal(first.payment_state, "paid");
+    assert.match(first.summary, /broke off|money moved/i);
+    const other = await call("pay_if_trusted", { ...postJsonTrusted(w, '{"q":"two"}'), amountUsd: 0.01 });
+    assert.equal(other.payment_state, "not_paid");
+    assert.match(other.summary, /Session cumulative cap exceeded/);
+    assert.doesNotMatch(other.summary, /earlier call already paid|An earlier call already paid/i);
+  }, cap);
+  assert.equal(w.moved(), PRICE);
+});
+
+test("pay_if_trusted: session cap on body one retry after cut still reports the first payment in the same process", async () => {
+  const w: Any = createOfficialWorld();
+  await session(w, async (call) => {
+    const body = postJsonTrusted(w, '{"q":"one"}');
+    assert.equal((await call("pay_if_trusted", { ...body, amountUsd: 0.01 })).payment_state, "paid");
+    const again = await call("pay_if_trusted", { ...body, amountUsd: 0.01 });
+    assert.notEqual(again.payment_state, "not_paid");
+    assert.match(again.summary, /Session cumulative cap exceeded|earlier call already paid|An earlier call already paid/i);
+  }, { VOUCH_SESSION_MAX_USD: "0.01" });
+});
+
+test("pay_if_trusted: session cap on body two after body one cut answers not_paid in a new process with the journal", async () => {
+  const w: Any = createOfficialWorld();
+  const journalDir = vet402TmpDir("mcp-body-cap-r");
+  const seedEnv = { VET402_PAYMENT_JOURNAL: journalDir, VOUCH_SESSION_MAX_USD: "0.05" };
+  await session(w, async (call) => {
+    assert.equal((await call("pay_if_trusted", { ...postJsonTrusted(w, '{"q":"one"}'), amountUsd: 0.01 })).payment_state, "paid");
+  }, seedEnv);
+  await session(w, async (call) => {
+    const r = await call("pay_if_trusted", { ...postJsonTrusted(w, '{"q":"two"}'), amountUsd: 0.01 });
+    assert.equal(r.payment_state, "not_paid");
+    assert.match(r.summary, /Session cumulative cap exceeded/);
+    assert.doesNotMatch(r.summary, /earlier call already paid|An earlier call already paid/i);
+  }, { VET402_PAYMENT_JOURNAL: journalDir, VOUCH_SESSION_MAX_USD: "0.005" });
 });
 
 test("createMcpBoundedFetch: a finished non-vet402 fetch does not keep the process alive", async () => {

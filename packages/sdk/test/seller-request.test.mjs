@@ -29,6 +29,46 @@ test("readBoundedText: text() larger than maxBytes returns null", async () => {
   assert.equal(out, null);
 });
 
+test("readBoundedText: a stream that errors after the read times out does not leave unhandledRejection in a child", () => {
+  const script = `
+    import { readBoundedText } from ${JSON.stringify(resolve(here, "../dist/seller-request.js"))};
+    const response = {
+      body: new ReadableStream({
+        start(c) {
+          setTimeout(() => { try { c.error(new TypeError("terminated")); } catch {} }, 60);
+        },
+      }),
+    };
+    process.on("unhandledRejection", () => process.exit(2));
+    await readBoundedText(response, 4096, 50);
+    await new Promise((r) => setTimeout(r, 80));
+    process.exit(0);
+  `;
+  const r = spawnSync(process.execPath, ["--input-type=module", "-e", script], {
+    encoding: "utf8",
+    timeout: 10_000,
+    env: { ...process.env, NODE_OPTIONS: "--unhandled-rejections=strict" },
+  });
+  assert.equal(r.status, 0, r.stderr || r.stdout);
+});
+
+test("readBoundedText: text() that rejects after the read times out does not leave unhandledRejection in a child", () => {
+  const script = `
+    import { readBoundedText } from ${JSON.stringify(resolve(here, "../dist/seller-request.js"))};
+  const response = { text: () => new Promise((_, reject) => setTimeout(() => reject(new TypeError("terminated")), 60)) };
+    process.on("unhandledRejection", () => process.exit(2));
+    await readBoundedText(response, 4096, 50);
+    await new Promise((r) => setTimeout(r, 80));
+    process.exit(0);
+  `;
+  const r = spawnSync(process.execPath, ["--input-type=module", "-e", script], {
+    encoding: "utf8",
+    timeout: 10_000,
+    env: { ...process.env, NODE_OPTIONS: "--unhandled-rejections=strict" },
+  });
+  assert.equal(r.status, 0, r.stderr || r.stdout);
+});
+
 test("readBoundedText: a hung stream does not leave unhandledRejection in a child", () => {
   const script = `
     import { readBoundedText } from ${JSON.stringify(resolve(here, "../dist/seller-request.js"))};

@@ -18,6 +18,7 @@ import { createSplTokenLite, TOKEN_PROGRAM_ADDRESS } from "../dist/spl-token-lit
 import * as sdk from "../dist/index.js";
 import { decisionFreshness, resolveStub, resolveUnlistedStub, withAutoResolve } from "./_pay-or-refuse-harness.mjs";
 import { keypairFromSeedFill } from "./_solana-keypair.mjs";
+import { gateJournalGets } from "./_gated-journal.mjs";
 
 const { payOrRefuse, svmAccountFromKeypair } = sdk;
 const spl = createSplTokenLite({ Keypair, PublicKey, VersionedTransaction, TransactionMessage, ComputeBudgetProgram });
@@ -809,6 +810,17 @@ test("S40 two concurrent payOrRefuse calls with the same paymentJournal sign at 
   const { createMemoryPaymentJournal } = sdk;
   resetPaymentGuardForTests();
   const journal = createMemoryPaymentJournal();
+  const w = watchedSvmAccount();
+  const h = harness({ settlement: { success: false, network: SOLANA_MAINNET } });
+  const input = { ...svmInput(w, h), paymentJournal: journal };
+  await Promise.all([payOrRefuse(input), payOrRefuse(input)]);
+  assert.equal(w.signAccesses().length, 1);
+});
+
+test("S40b two concurrent payOrRefuse calls finish journal get together and sign at most once", async () => {
+  const { createMemoryPaymentJournal } = sdk;
+  resetPaymentGuardForTests();
+  const journal = gateJournalGets(createMemoryPaymentJournal());
   const w = watchedSvmAccount();
   const h = harness({ settlement: { success: false, network: SOLANA_MAINNET } });
   const input = { ...svmInput(w, h), paymentJournal: journal };

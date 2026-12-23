@@ -237,14 +237,22 @@ for (const [name, make] of Object.entries(adapters)) {
     assert.equal(w.moved(), PRICE);
   });
 
-  test(`${name}: a numeric method and object body still see an earlier payment on the same URL`, options, async () => {
+  test(`${name}: a numeric method still sees an earlier payment on the same URL and body`, options, async () => {
     const w: Any = createOfficialWorld();
     const call = await fresh(w);
     const paid = postJson(`${SELLER}/v2/cut`, '{"q":"one"}');
     assert.equal((await call(paid)).paymentState, "paid");
-    const odd = await call({ url: `${SELLER}/v2/cut`, method: 42 as Any, body: { q: "one" } });
+    const odd = await call({ url: `${SELLER}/v2/cut`, method: 42 as Any, body: '{"q":"one"}' });
     assert.equal(odd.reasonCodes[0], "tool_input_invalid_method");
     assert.equal(odd.paymentState, "paid");
+    assert.equal(w.moved(), PRICE);
+  });
+
+  test(`${name}: an object body still sees an earlier payment on the same URL`, options, async () => {
+    const w: Any = createOfficialWorld();
+    const call = await fresh(w);
+    const paid = postJson(`${SELLER}/v2/cut`, '{"q":"one"}');
+    assert.equal((await call(paid)).paymentState, "paid");
     const blob = await call({ url: `${SELLER}/v2/cut`, method: "POST", body: { q: "one" } });
     assert.equal(blob.reasonCodes[0], "tool_input_invalid_body");
     assert.equal(blob.paymentState, "paid");
@@ -274,6 +282,8 @@ for (const [name, make] of Object.entries(adapters)) {
     const call = await fresh(w);
     const r = await call({ url: `${SELLER}/v2/quote` });
     assert.equal(r.paymentState, "paid");
+    assert.equal(r.responseStatus, 200);
+    assert.ok(r.responseBody.length > 0);
     assert.equal((await call({ url: `${SELLER}/v2/quote` })).paymentState, "paid");
     assert.equal(w.moved(), PRICE);
   });

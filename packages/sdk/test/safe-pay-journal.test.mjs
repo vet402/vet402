@@ -16,6 +16,7 @@ import {
 } from "../dist/index.js";
 import { keccak256Bytes } from "../dist/keccak256.js";
 import { world, payToOf, prng, USDC } from "./_safe-pay-harness.mjs";
+import { gateJournalGets } from "./_gated-journal.mjs";
 
 const A = "https://a.example/v1/q";
 const B = "https://b.example/v1/q";
@@ -248,6 +249,23 @@ test("J12 two concurrent safePay calls with the same journal sign at most once",
   const w = chainWorld({ [A]: allow(0, { paid: "fail500" }) });
   const call = () =>
     safePay(A, undefined, { account: w.signer, fetch: w.fetchImpl, paymentJournal: w.journal, rpcUrl: RPC, chainCheckMs: 0 });
+  await Promise.all([call(), call()]);
+  assert.equal(w.seen.eip3009.length, 1);
+});
+
+test("J12b two concurrent safePay calls release journal get together and sign at most once", async () => {
+  resetPaymentGuardForTests();
+  const w = chainWorld({ [A]: allow(0, { paid: "fail500" }) });
+  const journal = gateJournalGets(w.journal);
+  const call = () =>
+    safePay(A, undefined, {
+      account: w.signer,
+      fetch: w.fetchImpl,
+      paymentJournal: journal,
+      idempotencyKey: "job-barrier",
+      rpcUrl: RPC,
+      chainCheckMs: 0,
+    });
   await Promise.all([call(), call()]);
   assert.equal(w.seen.eip3009.length, 1);
 });
