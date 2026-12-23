@@ -40,8 +40,9 @@ import { getDb } from "@/lib/db/client";
 import type { OwnWalletContext } from "@/lib/settlements/own-wallets";
 import type { PaymentStore } from "@/lib/payments/core/store";
 import type { ChainResolver } from "@/lib/payments/core/resolve";
-import { createPgPaymentStore, paymentCoreSchemaReady } from "@/lib/payments/core/store-pg";
+import { createPgPaymentStore } from "@/lib/payments/core/store-pg";
 import { handleBasePaidCore, type BaseCoreResponders } from "./base-core";
+import { paymentCoreStoreMode, storeUnavailableResponse } from "./route-store";
 
 /**
  * Same rule as the RWA paid route: past this point a settle (up to 15 s at the
@@ -152,9 +153,8 @@ export type PaidCheckHandlerDeps = {
 };
 
 async function defaultPaymentStore(nowMs: number): Promise<PaymentStore | null> {
-  const db = getDb();
-  if (!db) return null;
-  return (await paymentCoreSchemaReady(db, nowMs)) ? createPgPaymentStore(db) : null;
+  if ((await paymentCoreStoreMode(nowMs)) !== "postgres") return null;
+  return createPgPaymentStore(getDb()!);
 }
 
 async function gated402(request: NextRequest, error?: string): Promise<NextResponse> {
@@ -204,6 +204,9 @@ export async function handlePaidCheck(
   const amount = paidCheckPriceAtomic();
 
   if (hasX402 && rails.base) {
+    if (deps.paymentStore === undefined && (await paymentCoreStoreMode(Date.now())) === "unavailable") {
+      return storeUnavailableResponse(exposeHeaders({}));
+    }
     const req = paymentRequirements({ amount, payTo: rails.base.payTo });
     // 2026-12-08: send this route's own discovery doc so the CDP facilitator lists it in Bazaar.
     const merge = { discovery: paidCheckDiscovery(resourceUrl) };
@@ -402,7 +405,7 @@ async function answerPaidMpp(
       amount: paid.amount,
       recipient: paid.recipient,
     };
-    if (claim === "settled") {
+    if (claim === "settled" || claim === "resent") {
       await p.record({ network: paid.network, rail: "mpp", payer: paid.payer, amountAtomic: paid.amount, tx: paid.signature });
     }
     const res = new NextResponse(await answer.text(), {
@@ -486,6 +489,8 @@ async function handleMppPull(
       return mppRefusal("payment_pending", exposeHeaders({}), { reason: settled.error, signature: prepared.signature });
     }
     logServerErrorSafe("paid_check_mpp_rejected", new Error(`pull_settle:${settled.error}`));
+    const refused = mppCheckRefusal(settled.error, exposeHeaders({}), prepared.signature);
+    if (refused) return refused;
     const gate = await publicRateLimit(request, "paid-check-402", 60, 60_000);
     return await payment402(request, gate.ok ? gate.headers : {}, settled.error);
   }, PAID_CHECK_PULL_BROADCAST_BY_MS);

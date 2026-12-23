@@ -2,6 +2,7 @@
 // それでも払った本人が答えを受け取れ、払い直させられず、1 つの取引が何回でも使える物にもならないことを確かめる。
 // 払う側は本物の mppx のクライアント。mppx は 402 に条件があると自分で払い直す（既定で 3 回まで）。チェーンは偽物。
 import { __setDbForTests } from "@/lib/db/client";
+import { setPaymentCoreStoreModeForTest } from "@/lib/paid-check/route-store";
 import { beforeEach, test } from "node:test";
 import assert from "node:assert/strict";
 import { NextRequest } from "next/server";
@@ -9,7 +10,7 @@ import { Challenge, Credential, Method, z } from "mppx";
 import { Mppx } from "mppx/client";
 import { handlePaidCheck } from "@/lib/paid-check/handler";
 import { handleKeylessDailyOveragePayment } from "@/lib/keyless-daily/overage-payment";
-import { MPP_ANSWERS_PER_CALLER, MPP_ANSWERS_PER_TX } from "@/lib/paid-check/mpp-replay";
+import { MPP_ANSWERS_PER_CALLER, MPP_ANSWERS_PER_TX, mppCheckRefusal } from "@/lib/paid-check/mpp-replay";
 import { Keypair, PublicKey, TransactionInstruction, TransactionMessage, VersionedTransaction } from "@solana/web3.js";
 import { TOKEN_PROGRAM_ID, getAssociatedTokenAddressSync } from "@/lib/observatory/spl-token-lite";
 import { base58Encode } from "@/lib/paid-check/mpp-verify";
@@ -54,6 +55,8 @@ function world(lane: Lane) {
     usedUnreadable: false,
     amount: "2000",
     ledger: [] as string[],
+    skipLedgerOnce: false,
+    lateOnSend: 0,
     sent: 0,
     payments: 0,
     now: () => Date.now() + w.ahead,
@@ -73,7 +76,13 @@ function world(lane: Lane) {
           JSON.stringify(w.status !== 200 ? { error: "temporarily_unavailable" } : w.noVerdict ? { not_in_catalog: true, recommendation: null } : { recommendation: "ALLOW", asked: target }),
           { status: w.status, headers: { "content-type": "application/json" } },
         );
-      const record = (async (r: { tx: string }) => void w.ledger.push(r.tx)) as never;
+      const record = (async (r: { tx: string }) => {
+        if (w.skipLedgerOnce) {
+          w.skipLedgerOnce = false;
+          return;
+        }
+        if (!w.ledger.includes(r.tx)) w.ledger.push(r.tx);
+      }) as never;
       const mppVerifyDeps = () => ({
         secretKey: SECRET,
         expectedAmount: "2000",
@@ -115,7 +124,7 @@ function world(lane: Lane) {
       w.sent++;
       const signature = base58Encode(VersionedTransaction.deserialize(raw).signatures[0]!);
       if (w.landed.has(signature)) throw new Error("already processed");
-      w.landed.set(signature, Math.floor(w.now() / 1000));
+      w.landed.set(signature, Math.floor(w.now() / 1000) + w.lateOnSend);
       return signature;
     },
     getSignatureStatus: async (s: string) => {
@@ -323,10 +332,12 @@ for (const lane of ["paid/check", "overage"] as const) {
       throw new Error("db down");
     };
     __setDbForTests({ insert: down, execute: down, select: down });
+    setPaymentCoreStoreModeForTest("postgres");
     try {
       await refusedWithoutTerms(await w.send(A, PAYER_IP, header), 503, "temporarily_unavailable");
     } finally {
       __setDbForTests(null);
+      setPaymentCoreStoreModeForTest(null);
     }
   });
 
@@ -479,6 +490,63 @@ test("paid/check pull: a landed payment first shown after 24 hours, or landed la
     w.ahead = ahead;
     await refusedWithoutTerms(await w.send(A, PAYER_IP, header), status, error);
     assert.equal(w.sent, 0);
+  }
+});
+
+test("paid/check pull: a broadcast that lands late returns 409 without payment terms", async () => {
+  const w = world("paid/check");
+  const { transaction } = await signedTransfer();
+  const header = await w.credential(A, PAYER_IP, { type: "transaction", transaction });
+  w.lateOnSend = 370;
+  await refusedWithoutTerms(await w.send(A, PAYER_IP, header), 409, "payment_landed_late");
+  assert.equal(w.sent, 1);
+  assert.equal(w.ledger.length, 0);
+});
+
+test("MPP money-moved errors never offer payment terms (tx_failed still does)", () => {
+  const h = {};
+  const noTerms = [
+    "resend_window_over",
+    "payment_landed_late",
+    "tx_not_confirmed",
+    "tx_not_found",
+    "solana_verify_failed",
+    "solana_rpc_unconfigured",
+  ] as const;
+  for (const error of noTerms) assert.ok(mppCheckRefusal(error, h), error);
+  const still402 = ["tx_failed", "amount_mismatch_on_chain", "challenge_expired", "broadcast_failed"] as const;
+  for (const error of still402) assert.equal(mppCheckRefusal(error, h), null, error);
+});
+
+test("overage: the answer slot is released when the response body cannot be read", async () => {
+  const w = world("overage");
+  const header = await w.credential(A, PAYER_IP, { type: "signature", signature: w.transfer() });
+  let failText = true;
+  const origText = Response.prototype.text;
+  Response.prototype.text = async function (this: Response) {
+    if (failText && this.status === 200) {
+      failText = false;
+      throw new Error("body read failed");
+    }
+    return origText.call(this);
+  };
+  try {
+    assert.notEqual((await w.send(A, PAYER_IP, header)).status, 200);
+    await got(await w.send(B, PAYER_IP, header), B, "already_settled");
+  } finally {
+    Response.prototype.text = origText;
+  }
+});
+
+test("a resend writes the ledger row when the first success skipped it", async () => {
+  for (const lane of ["paid/check", "overage"] as const) {
+    const w = world(lane);
+    const header = await w.credential(A, PAYER_IP, { type: "signature", signature: w.transfer() });
+    w.skipLedgerOnce = true;
+    await got(await w.send(A, PAYER_IP, header), A, "settled");
+    assert.equal(w.ledger.length, 0, lane);
+    await got(await w.send(A, PAYER_IP, header), A, "already_settled");
+    assert.equal(w.ledger.length, 1, lane);
   }
 });
 
