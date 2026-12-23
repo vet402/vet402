@@ -51,9 +51,9 @@ export type SolanaIndexSummary = {
   inserted: number;
   updated: number;
   errors: number;
-  /** 締切で走査を打ち切った（処理済みの署名までは保存済み・続きは次回）。 */
+  /** 時計の締切で走査を打ち切った（処理済みの署名までは保存済み・続きは次回）。 */
   budgetExhausted: boolean;
-  /** 締切かページ上限で、追いつき切らずに窓を残した受取先の数（次回その続きから読む）。 */
+  /** 締切・ページ上限・読めない署名の手前で、追いつき切らずに終えた受取先の数（次回その続きから読む）。 */
   partialPayees: number;
 };
 
@@ -61,10 +61,38 @@ export const SOLANA_MAX_PAYEES_PER_RUN = 40;
 export const SOLANA_MAX_SIGNATURES_PER_PAYEE = 25; // 1 ページの署名数
 /** 1 受取先・1 走査で読むページ数の上限（25 × 40 = 1,000 署名）。超えた分は窓に残して次回その続きから読む。 */
 export const SOLANA_MAX_PAGES_PER_PAYEE = 40;
+/** getParsedTransaction が null／meta 無しのまま残った取引を進める閾値（RPC の索引遅れは数分、永久停止は避ける）。 */
+export const SOLANA_UNPARSED_TX_MAX_AGE_MS = 24 * 60 * 60 * 1000;
+/** blockTime が無いときの代替: 走査中に見た最新 slot からの遅れ（おおよそ 24 時間分）。 */
+export const SOLANA_UNPARSED_TX_MAX_SLOT_LAG = 216_000n;
 
 type TokenBalance = { accountIndex: number; mint: string; owner?: string; uiTokenAmount: { amount: string } };
 
-export type SolanaSignatureInfo = { signature: string; slot: number; err: unknown | null };
+export type SolanaSignatureInfo = { signature: string; slot: number; err: unknown | null; blockTime?: number | null };
+
+/**
+ * null／meta 無しを永久に止めないための古さ判定。tx の blockTime → 署名一覧の blockTime → headSlot との slot 差の順。純関数。
+ * headSlot はこの判定までに見た署名の最大 slot（いまの署名を含み、受取先の走査順で累積）。まだ回っていない受取先は含まない。
+ * blockTime も headSlot でも決められないときは false（カーソルを越えず待つ）。
+ */
+export function isSolanaUnparsedTxStale(
+  sig: SolanaSignatureInfo,
+  tx: { blockTime?: number | null } | null,
+  nowMs: number,
+  headSlot: bigint | null,
+): boolean {
+  const blockTimeSec =
+    tx?.blockTime != null && Number(tx.blockTime) > 0
+      ? Number(tx.blockTime)
+      : sig.blockTime != null && Number(sig.blockTime) > 0
+        ? Number(sig.blockTime)
+        : null;
+  if (blockTimeSec !== null) return nowMs - blockTimeSec * 1000 > SOLANA_UNPARSED_TX_MAX_AGE_MS;
+  if (headSlot !== null) return headSlot - BigInt(sig.slot) > SOLANA_UNPARSED_TX_MAX_SLOT_LAG;
+  return false;
+}
+
+export type SolanaProcessSignatureOutcome = "skipped_failed" | "no_transfer" | "persisted" | "unreadable" | "unreadable_stale";
 
 /** @solana/web3.js Connection のうち索引が使う 2 メソッド。テストでは偽物を注入する。 */
 export type SolanaRpc = {
@@ -194,23 +222,49 @@ export async function runSolanaIndex(
   const startedAt = now();
   const overBudget = () => now() - startedAt > budgetMs;
 
-  const processSignature = async (payee: string, s: SolanaSignatureInfo) => {
-    if (s.err) return;
+  const processSignature = async (
+    payee: string,
+    s: SolanaSignatureInfo,
+    ctx: { nowMs: number; headSlot: bigint | null },
+  ): Promise<SolanaProcessSignatureOutcome> => {
+    if (s.err) return "skipped_failed";
     summary.signatures++;
-    const tx = await deps.rpc.getParsedTransaction(s.signature);
-    if (!tx?.meta) return;
+    let tx: Awaited<ReturnType<SolanaRpc["getParsedTransaction"]>>;
+    try {
+      tx = await deps.rpc.getParsedTransaction(s.signature);
+    } catch (error) {
+      summary.errors++;
+      logServerErrorSafe(`settlements.index-solana.get_parsed payee=${payee} sig=${s.signature}`, error);
+      // RPC 例外は古さに関係なく越えない（落ちている間の入金を捨てない）。他受取先はループを続ける。
+      return "unreadable";
+    }
+    if (!tx?.meta) {
+      summary.errors++;
+      if (isSolanaUnparsedTxStale(s, tx, ctx.nowMs, ctx.headSlot)) {
+        logServerErrorSafe(
+          "settlements.index-solana.unparsed_stale",
+          new Error(`payee ${payee}: skipping unreadable signature ${s.signature} (slot ${s.slot}) after ${SOLANA_UNPARSED_TX_MAX_AGE_MS}ms / slot lag`),
+        );
+        return "unreadable_stale";
+      }
+      return "unreadable";
+    }
     const moved = extractUsdcTransfer(tx.meta.preTokenBalances ?? [], tx.meta.postTokenBalances ?? [], payee, SOLANA_USDC_MINT);
-    if (!moved) return;
+    if (!moved) return "no_transfer";
     // 配線が number に揃えるが、bigint が来ても落ちないよう本体でも Number に通す。
     const blockTime = tx.blockTime != null && Number(tx.blockTime) > 0 ? new Date(Number(tx.blockTime) * 1000) : null;
     const outcome = await deps.persist({ signature: s.signature, slot: s.slot, payee, amount: moved.amount, payer: moved.payer, blockTime });
     if (outcome === "inserted") summary.inserted++;
     else summary.updated++;
+    return "persisted";
   };
 
   const payees = selectPayeesForRun(await deps.listPayees());
   summary.payees = payees.length;
   if (payees.length === 0) return { ...summary, skipped: "no_known_payees" };
+
+  /** この判定までに見た署名の最大 slot（いまの署名を含み、受取先の走査順で累積）。まだ回っていない受取先は含まない。 */
+  let runHeadSlot: bigint | null = null;
 
   for (const payee of payees) {
     if (overBudget()) {
@@ -242,6 +296,7 @@ export async function runSolanaIndex(
       let pages = 0;
       let cut = false;
       let pageCapped = false;
+      let unreadableStopped = false;
       const save = async () => {
         await deps.setCheckpoint(scope, { lastSlot: floorSlot, lastSignature: formatSolanaCursor(floor, win) });
         dirty = false;
@@ -274,8 +329,21 @@ export async function runSolanaIndex(
               cut = true;
               break scan;
             }
-            if (!win) win = { top: s.signature, topSlot: BigInt(s.slot), resume: null };
-            await processSignature(payee, s);
+            const slotBn = BigInt(s.slot);
+            if (runHeadSlot === null || slotBn > runHeadSlot) runHeadSlot = slotBn;
+            if (!win) win = { top: s.signature, topSlot: slotBn, resume: null };
+            const sigOutcome = await processSignature(payee, s, { nowMs: now(), headSlot: runHeadSlot });
+            if (sigOutcome === "unreadable") {
+              unreadableStopped = true;
+              dirty = true;
+              try {
+                await save();
+              } catch (error) {
+                summary.errors++;
+                logServerErrorSafe(`settlements.index-solana.checkpoint payee=${payee}`, error);
+              }
+              break scan;
+            }
             win.resume = s.signature;
             dirty = true;
           }
@@ -305,7 +373,7 @@ export async function runSolanaIndex(
           }
         }
       }
-      if (cut || pageCapped) summary.partialPayees++;
+      if (cut || pageCapped || unreadableStopped) summary.partialPayees++;
       if (cut) {
         summary.budgetExhausted = true;
         break;
@@ -381,7 +449,12 @@ export function solanaIndexRpcFrom(conn: Connection): SolanaRpc {
   return {
     getSignaturesForAddress: async (address, opts) => {
       const list = await conn.getSignaturesForAddress(new PublicKey(address), opts, "confirmed");
-      return list.map((s) => ({ signature: s.signature, slot: Number(s.slot), err: s.err }));
+      return list.map((s) => ({
+        signature: s.signature,
+        slot: Number(s.slot),
+        err: s.err,
+        blockTime: s.blockTime != null ? Number(s.blockTime) : null,
+      }));
     },
     // web3.js v3 は blockTime を bigint で返す（2026-12-22: 12/19 の v3 化から `blockTime * 1000` が
     // Cannot mix BigInt で全受取先が落ちていた）。索引へ渡す前に number に揃える。

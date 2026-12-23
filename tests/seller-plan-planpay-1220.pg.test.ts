@@ -158,7 +158,7 @@ if (!TEST_DB) {
       }
       assert.equal(settles.length, 1);
       const keyB = authorizationKey(SELLER_PLAN_NETWORK, { from: payer.address, nonce: `0x${"f2".repeat(32)}` as Hex });
-      assert.equal(await store.isBrowserRefusedAuthorization(keyB), true);
+      assert.ok(await store.isBrowserRefusedAuthorization(keyB));
     } finally {
       if (!opts.verifyingSql) await restoreVerifyingStateSql();
     }

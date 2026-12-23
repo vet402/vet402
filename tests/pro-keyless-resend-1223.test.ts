@@ -325,8 +325,18 @@ for (const [name, make] of [["key-less Pro", keylessWorld], ["Pro", proWorld], [
       assert.ok(live.detail?.includes(`with a new signature after ${new Date(until).toISOString()}.`), live.detail);
     }
     v.clock.aheadMs = until + 1_000 - Date.now();
-    const after = await read(await v.pay(next));
-    assert.equal(after.ok, true, JSON.stringify(after));
+    if (samePays) {
+      const after = await read(await v.pay(next));
+      assert.equal(after.ok, true, JSON.stringify(after));
+    } else {
+      const refusedAgain = await read(await v.pay(next));
+      assert.equal(refusedAgain.error, "seller_plan_signature_refused", JSON.stringify(refusedAgain));
+      assert.equal(refusedAgain.charged, false);
+      assert.equal(v.settles.length, 1);
+      const paidLater = await read(await v.pay(await signFor(1800)));
+      assert.equal(paidLater.ok, true, JSON.stringify(paidLater));
+      assert.equal(v.settles.length, 2);
+    }
   });
 }
 

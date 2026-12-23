@@ -9,7 +9,14 @@ import type { settlePayment, verifyPayment } from "@/lib/x402/cdp-facilitator";
 import { nextStepFor, signatureRefusal } from "@/lib/x402/next-step";
 import { handleBasePaidCore, type BaseCoreResponders } from "@/lib/paid-check/base-core";
 import { createPaidCheckChainResolver } from "@/lib/paid-check/chain-resolver";
-import { routeChainResolver, routePaymentStore } from "@/lib/paid-check/route-store";
+import {
+  paymentCoreBlocked,
+  paymentCoreBlockedError,
+  paymentCoreNotReadyResponse,
+  paymentCoreStoreMode,
+  routeChainResolver,
+  routePaymentStore,
+} from "@/lib/paid-check/route-store";
 import type { ChainResolver } from "@/lib/payments/core/resolve";
 import type { PaymentStore } from "@/lib/payments/core/store";
 import { buildMppSolanaChallenge } from "@/lib/paid-check/mpp-challenge";
@@ -217,6 +224,11 @@ export async function handleKeylessDailyOveragePayment(
   const resourceUrl = `${request.nextUrl.origin}${request.nextUrl.pathname}`;
   const amount = overagePriceAtomic();
 
+  const coreMode = deps.paymentStore === undefined ? await paymentCoreStoreMode(now()) : "postgres";
+  if (hasX402 && paymentCoreBlocked(coreMode)) {
+    return paymentCoreNotReadyResponse(overageExposeHeaders(), true, paymentCoreBlockedError(coreMode));
+  }
+
   if (hasX402 && rails.base) {
     const responders: BaseCoreResponders = {
       payment402: (req, error) => payment402(req, rateHeaders, error, ledgerRoute),
@@ -284,68 +296,84 @@ export async function handleKeylessDailyOveragePayment(
     const slot = await takeMppAnswerSlot(request, verified.signature, bindingUrlOf(request, resourceUrl), overageExposeHeaders());
     if (!slot.ok) return slot.refusal;
 
-    let res: Response;
+    let answered = false;
     try {
-      res = await answer();
-    } catch (err) {
-      // 監査5 L2: 行を残し、呼び手には tx と返金の案内を含む 5xx の JSON を返す（例外をそのまま route へ投げない）。
-      logServerErrorSafe("keyless_daily_mpp_answer", err);
-      await slot.giveBack();
-      const kept = await keepUnusedPrepaid(verified, ledgerRoute, "error", mppDeps, deps);
-      return unusedPrepaidAnswer(
-        NextResponse.json({ error: "temporarily_unavailable" }, { status: 503, headers: { ...overageExposeHeaders(), "Retry-After": "1" } }),
-        verified,
-        kept,
-      );
-    }
-    const noVerdict = res.status === 200 && (await isNoRecordAnswer(res));
-    if (res.status !== 200 || noVerdict) {
-      await slot.giveBack();
-      const kept = await keepUnusedPrepaid(verified, ledgerRoute, noVerdict ? "no_verdict" : `http_${res.status}`, mppDeps, deps);
-      return unusedPrepaidAnswer(res, verified, kept);
-    }
-    // The signature is used up only now, with the answer ready (same as the paid check).
-    if (now() - started > OVERAGE_SETTLE_START_BY_MS) {
-      await slot.giveBack();
-      const kept = await keepUnusedPrepaid(verified, ledgerRoute, "too_slow", mppDeps, deps);
-      return unusedPrepaidAnswer(tooSlow(), verified, kept);
-    }
-    const claim = await claimOrResend(verified.signature, mppDeps);
-    if (claim === "unused_prepaid" || claim === "unreadable") {
-      await slot.giveBack();
-      return mppRefusal(claim === "unreadable" ? "temporarily_unavailable" : "signature_reused", overageExposeHeaders());
-    }
+      let res: Response;
+      try {
+        res = await answer();
+      } catch (err) {
+        // 監査5 L2: 行を残し、呼び手には tx と返金の案内を含む 5xx の JSON を返す（例外をそのまま route へ投げない）。
+        logServerErrorSafe("keyless_daily_mpp_answer", err);
+        const kept = await keepUnusedPrepaid(verified, ledgerRoute, "error", mppDeps, deps);
+        return unusedPrepaidAnswer(
+          NextResponse.json({ error: "temporarily_unavailable" }, { status: 503, headers: { ...overageExposeHeaders(), "Retry-After": "1" } }),
+          verified,
+          kept,
+        );
+      }
+      const noVerdict = res.status === 200 && (await isNoRecordAnswer(res));
+      if (res.status !== 200 || noVerdict) {
+        const kept = await keepUnusedPrepaid(verified, ledgerRoute, noVerdict ? "no_verdict" : `http_${res.status}`, mppDeps, deps);
+        return unusedPrepaidAnswer(res, verified, kept);
+      }
+      // The signature is used up only now, with the answer ready (same as the paid check).
+      if (now() - started > OVERAGE_SETTLE_START_BY_MS) {
+        const kept = await keepUnusedPrepaid(verified, ledgerRoute, "too_slow", mppDeps, deps);
+        return unusedPrepaidAnswer(tooSlow(), verified, kept);
+      }
+      let body: string;
+      try {
+        body = await res.text();
+      } catch (err) {
+        logServerErrorSafe("keyless_daily_mpp_answer_body", err);
+        const kept = await keepUnusedPrepaid(verified, ledgerRoute, "error", mppDeps, deps);
+        return unusedPrepaidAnswer(
+          NextResponse.json({ error: "temporarily_unavailable" }, { status: 503, headers: { ...overageExposeHeaders(), "Retry-After": "1" } }),
+          verified,
+          kept,
+        );
+      }
+      const claim = await claimOrResend(verified.signature, mppDeps);
+      if (claim === "unused_prepaid" || claim === "unreadable") {
+        return mppRefusal(claim === "unreadable" ? "temporarily_unavailable" : "signature_reused", overageExposeHeaders());
+      }
 
-    const receipt = {
-      method: "solana",
-      intent: "charge",
-      transaction: verified.signature,
-      payer: verified.payer,
-      amount: verified.amount,
-      recipient: verified.recipient,
-    };
-    if (claim === "settled") {
-      await (deps.recordOverage ?? recordOveragePayment)(
-        {
-          network: verified.network,
-          rail: "mpp",
-          payer: verified.payer,
-          amountAtomic: verified.amount,
-          tx: verified.signature,
-        },
-        undefined,
-        ledgerRoute,
-      );
-      // 2026-12-13: 署名を使い切った（settle と同じ）後に数える。応答の後に走り、応答は変えない。
-      recordPaidSameDayIfLimited(request, paidSameDayRoute(ledgerRoute));
+      const receipt = {
+        method: "solana",
+        intent: "charge",
+        transaction: verified.signature,
+        payer: verified.payer,
+        amount: verified.amount,
+        recipient: verified.recipient,
+      };
+      if (claim === "settled" || claim === "resent") {
+        await (deps.recordOverage ?? recordOveragePayment)(
+          {
+            network: verified.network,
+            rail: "mpp",
+            payer: verified.payer,
+            amountAtomic: verified.amount,
+            tx: verified.signature,
+          },
+          undefined,
+          ledgerRoute,
+        );
+        if (claim === "settled") {
+          // 2026-12-13: 署名を使い切った（settle と同じ）後に数える。応答の後に走り、応答は変えない。
+          recordPaidSameDayIfLimited(request, paidSameDayRoute(ledgerRoute));
+        }
+      }
+      answered = true;
+      return new NextResponse(body, {
+        status: 200,
+        headers: answerHeaders(res, {
+          "X-Payment-Status": claim === "settled" ? "settled" : "already_settled",
+          "Payment-Receipt": Buffer.from(JSON.stringify(receipt)).toString("base64url"),
+        }),
+      });
+    } finally {
+      if (!answered) await slot.giveBack();
     }
-    return new NextResponse(await res.text(), {
-      status: 200,
-      headers: answerHeaders(res, {
-        "X-Payment-Status": claim === "settled" ? "settled" : "already_settled",
-        "Payment-Receipt": Buffer.from(JSON.stringify(receipt)).toString("base64url"),
-      }),
-    });
   }
 
   return await payment402(request, rateHeaders, "payment_rail_mismatch", ledgerRoute);

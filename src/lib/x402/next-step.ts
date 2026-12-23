@@ -55,6 +55,8 @@ const STEPS: Record<string, string> = {
  * vet402 の記録より先にチェーンで使われていた署名。calldata は公開なので、送ってきた人が払った本人だとは言えない。
  * 誰の口座・host にも付けず、払い直しも促さず、窓口へ（2026-12-23 独立点検 低4）。
  */
+export const AUTHORIZATION_USED_BEFORE_RECORDED = "authorization_used_before_recorded";
+
 export const USED_BEFORE_RECORDED_DETAIL =
   "This signature was already used on chain before vet402 recorded it, so vet402 cannot tell who sent that payment. Nothing was granted and this request took no payment. If it was your payment, do not pay again. Send the transaction hash to support@vet402.com.";
 
