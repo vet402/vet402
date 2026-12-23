@@ -107,6 +107,17 @@ test("基準値: 壊す前の 402 は橋が $0 で払う（ネガティブコン
   assertBridgeContract(r, "baseline");
 });
 
+test("120 秒より長い署名を求める売り手には、署名の前に断る。120 秒までは求めた長さで署名する", async () => {
+  const ask = (seconds) => callWith(paymentRequired(b64({ ...okChallenge(), accepts: [{ ...okAccept(), maxTimeoutSeconds: seconds }] })));
+  const long = await ask(121);
+  assert.equal(long.payer.signed.length, 0);
+  assert.equal(long.rest.length, 0);
+  assert.match(String(long.error?.message), /refusing to pay — maxTimeoutSeconds=121/);
+  const edge = await ask(120);
+  assert.equal(edge.payer.signed.length, 1);
+  assertBridgeContract(edge, "120");
+});
+
 const FIELDS = [
   "resource", "resource.url", "accepts", "accepts.0",
   "accepts.0.amount", "accepts.0.payTo", "accepts.0.asset", "accepts.0.network", "accepts.0.scheme",

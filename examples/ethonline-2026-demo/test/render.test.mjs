@@ -154,7 +154,7 @@ test("空撃ちは「何に署名するはずだったか」を出すが、署�
   assert.match(text, /0x79DC34E41B2b591078d3dE222C43EcaaBD52FcCB/, "payTo が出ていない");
   assert.match(text, /0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913/, "asset が出ていない");
   assert.match(text, /eip155:8453/);
-  assert.match(text, /at most 600s \(SDK cap\)/, "認可の窓が出ていない");
+  assert.match(text, /kept within 60 to 600s \(120s when not given\)/, "認可の窓が出ていない");
 });
 
 test("空撃ちの画も幅で崩れず、1画面に収まる", () => {

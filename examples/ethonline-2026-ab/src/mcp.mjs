@@ -42,10 +42,9 @@ export const BRIDGE_CHAIN_ID = 8453;
 export const BRIDGE_ONLY_AMOUNT = "0";
 /**
  * 橋の署名が生きている長さの上限（秒）。SDK 0.13.0 は売り手の値を 600 秒まで通すが、橋は $0 の呼び出しだけなので
- * これまでと同じ 120 秒で止める。
+ * これまでと同じ 120 秒まで。それより長い時間を求める売り手には、短くして送らず、署名の前に断る。
  */
 const BRIDGE_MAX_WINDOW_SECONDS = 120;
-const bridgeWindowSeconds = (asked) => (Number.isInteger(asked) ? Math.min(asked, BRIDGE_MAX_WINDOW_SECONDS) : BRIDGE_MAX_WINDOW_SECONDS);
 /** 橋が署名してよい唯一のトークン（Base 正規 USDC）。宛先は 0x の 40 hex に限る。 */
 export const BRIDGE_ASSET = "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913";
 
@@ -136,6 +135,9 @@ export function createMcpToolProvider({ url, fetchImpl = fetch, headers = {}, cl
     if (!/^0x[0-9a-fA-F]{40}$/.test(String(accept.payTo)) || String(accept.asset).toLowerCase() !== BRIDGE_ASSET.toLowerCase()) {
       throw new Error(`mcp x402 bridge: refusing to pay — payTo=${accept.payTo} asset=${accept.asset} is not a 0x address on Base USDC ${BRIDGE_ASSET}`);
     }
+    if (Number.isInteger(accept.maxTimeoutSeconds) && accept.maxTimeoutSeconds > BRIDGE_MAX_WINDOW_SECONDS) {
+      throw new Error(`mcp x402 bridge: refusing to pay — maxTimeoutSeconds=${accept.maxTimeoutSeconds} is longer than ${BRIDGE_MAX_WINDOW_SECONDS} seconds`);
+    }
     const resource = parsed.challenge.resource.url;
     // 再送先は **Gateway と同じ origin** に限る（2026-09-07 監査 A5）。文字列連結
     // `gatewayOrigin + resource` だと `resource.url: "@evil.com/x"` で `https://<gw>@evil.com/x`
@@ -154,7 +156,7 @@ export function createMcpToolProvider({ url, fetchImpl = fetch, headers = {}, cl
       to: accept.payTo,
       value: accept.amount,
       nowSec: Math.floor(Date.now() / 1000),
-      maxTimeoutSeconds: bridgeWindowSeconds(accept.maxTimeoutSeconds),
+      maxTimeoutSeconds: accept.maxTimeoutSeconds,
     });
     const { signature } = await x402.signX402Payment({ account: payer, accept, authorization, chainId: BRIDGE_CHAIN_ID });
     bridgeLog.push({ nonce: authorization.nonce, to: authorization.to, value: authorization.value, resource, signedAt: new Date().toISOString() });
