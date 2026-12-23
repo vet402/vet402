@@ -18,6 +18,7 @@ import { CHAIN_PROFILES } from "./chain-profile.js";
 import { DEFAULT_API_URL, DEFAULT_REQUEST_TIMEOUT_MS } from "./index.js";
 import { DEFAULT_MAX_PER_TX_USD, payOrRefuse, } from "./pay-or-refuse.js";
 import { DEFAULT_PAYMENT_RPC_URLS, paymentRequestKey, reportEarlierPayment } from "./payment-guard.js";
+import { assertAnswerLimits } from "./paid-answer.js";
 import { assertSellerRequest, readChallengeHeader } from "./seller-request.js";
 const USDC_UNITS = 1_000_000;
 const WALLET_RE = /^0x[a-fA-F0-9]{40}$/;
@@ -124,6 +125,7 @@ export async function pay(url, init, options) {
     if (!Object.hasOwn(CHAIN_PROFILES, network))
         throw new Error("invalid_network");
     assertReplayableBody(init?.body);
+    assertAnswerLimits(options);
     const method = (init?.method ?? "GET").toUpperCase();
     assertSellerRequest({ method, headers: init?.headers, body: init?.body });
     const baseFetch = options.fetch ?? globalThis.fetch;
@@ -371,6 +373,8 @@ export async function pay(url, init, options) {
         ...(init?.body == null ? {} : { body: init.body }),
         ...(options.rpcUrl === undefined ? {} : { rpcUrl: options.rpcUrl }),
         ...(options.chainCheckMs === undefined ? {} : { chainCheckMs: options.chainCheckMs }),
+        ...(options.maxResponseBytes === undefined ? {} : { maxResponseBytes: options.maxResponseBytes }),
+        ...(options.responseBodyTimeoutMs === undefined ? {} : { responseBodyTimeoutMs: options.responseBodyTimeoutMs }),
         ...(options.idempotencyKey === undefined ? {} : { idempotencyKey: options.idempotencyKey }),
         ...(options.paymentJournal === undefined ? {} : { paymentJournal: options.paymentJournal }),
         ...(options.allowRepeatPayment === undefined ? {} : { allowRepeatPayment: options.allowRepeatPayment }),

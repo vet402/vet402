@@ -145,7 +145,7 @@ test("4 a settlement transaction with a body that fails to read does not sign th
   assert.equal(r.evidence.txHash, txOf(A));
   assert.match(r.evidence.nonce, /^0x[0-9a-fA-F]{64}$/);
   assert.equal(r.evidence.response.status, 200);
-  assert.equal(r.evidence.response.deliveryReason, "empty_body");
+  assert.equal(r.evidence.response.deliveryReason, "incomplete_body");
   assert.equal(w.seen.eip3009.length, 1);
   assert.equal(w.seen.paidRequests.includes(B), false);
   assert.equal(r.spentUsd, 0.01);

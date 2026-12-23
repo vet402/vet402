@@ -62,6 +62,7 @@ export declare function executeAuthCapturePayment(args: {
     fetch: typeof fetch;
     onSigning?: (authorization: AuthCaptureAuthorization) => Promise<void>;
     deliveryTimeoutMs?: number;
+    maxResponseBytes?: number;
     stateReader?: AuthCaptureStateReader;
     onSigned?: (info: {
         nonce: string;

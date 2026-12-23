@@ -13,6 +13,9 @@
  *   at a time per job.
  * - Solana payments are remembered in memory only.
  *
+ * A payment counts as answered only when the whole body arrived (`paid-answer.ts`). After an answer that was cut,
+ * late, too large or empty the request stays held, and `allowRepeatPayment` is the way to buy it again.
+ *
  * "The same request" is the wallet, chain, method, URL and body, or `idempotencyKey` when the caller gives one.
  * No signing happens here.
  */
@@ -20,7 +23,9 @@ import { CHAIN_PROFILES, type ChainProfile } from "./chain-profile.js";
 import {
   AUTHORIZATION_USED_TOPIC,
   checkJournalRecord,
+  HOLD_UNNAMED_MS,
   recordIsWellFormed,
+  REQUEST_KEY_PREFIX,
   rpcCaller,
   type SafePayJournal,
   type SafePayJournalRecord,
@@ -40,12 +45,22 @@ export const DEFAULT_PAYMENT_RPC_URLS: Record<keyof typeof CHAIN_PROFILES, strin
 };
 
 const RPC_TIMEOUT_MS = 5_000;
-const KEEP_MS = 24 * 60 * 60 * 1000;
+const KEEP_MS = HOLD_UNNAMED_MS;
 /** How long the chain is read after a lost answer. A settlement made while the answer was in flight shows up within a few blocks. */
 export const DEFAULT_CHAIN_CHECK_MS = 4_000;
 const CHAIN_CHECK_STEP_MS = 1_500;
 
-type SvmLive = { memo: string; recentBlockhash: string; payer: string; rpcUrl: string; signedAtMs: number };
+type SvmLive = {
+  memo: string;
+  /** The exact message that was signed, base64. A transaction on chain is this payment only when its message is the same bytes. */
+  messageB64: string;
+  /** The last block height the blockhash is good for, and the slot it was read at. Null when the RPC left them out. */
+  lastValidBlockHeight: number | null;
+  signedSlot: number | null;
+  payer: string;
+  rpcUrl: string;
+  signedAtMs: number;
+};
 
 type LiveRow = {
   inFlight: boolean;
@@ -95,7 +110,7 @@ export async function paymentRequestKey(input: {
   url.hash = "";
   const head = [input.network, input.payer.startsWith("0x") ? input.payer.toLowerCase() : input.payer, input.request.method, url.href].join("\n");
   const body = await sha256Hex(sellerBodyBytes(input.request));
-  return `vet402:request:${await sha256Hex(new TextEncoder().encode(`${head}\n${body}`))}`;
+  return `${REQUEST_KEY_PREFIX}${await sha256Hex(new TextEncoder().encode(`${head}\n${body}`))}`;
 }
 
 /** Best effort: the transaction that used this authorization. Null when the RPC does not serve the logs. */
@@ -141,28 +156,80 @@ export async function checkEvmPayment(args: {
   return check;
 }
 
+const SVM_HISTORY_LIMIT = 1_000;
+/** Transactions opened to compare their bytes. More look-alikes than this leaves the answer open. */
+const SVM_MAX_OPENED = 20;
+
+/** The message bytes of a serialized Solana transaction: what is left after the signature count and the signatures. */
+function svmMessageB64(transactionB64: string): string | null {
+  const bytes = Uint8Array.from(atob(transactionB64), (c) => c.charCodeAt(0));
+  let count = 0;
+  let at = 0;
+  for (let shift = 0; shift <= 14; shift += 7) {
+    const b = bytes[at];
+    if (b === undefined) return null;
+    at += 1;
+    count |= (b & 0x7f) << shift;
+    if ((b & 0x80) === 0) break;
+  }
+  const from = at + count * 64;
+  if (count === 0 || from >= bytes.length) return null;
+  let binary = "";
+  for (const b of bytes.subarray(from)) binary += String.fromCharCode(b);
+  return btoa(binary);
+}
+
 /**
- * Reads whether a signed Solana transaction landed. The memo is a value only this SDK made. The blockhash is read
- * first: once it is too old, a transaction that has not landed can never land.
+ * Reads whether a signed Solana transaction landed.
+ *
+ * Anyone can put a transaction that names the payer and copies the memo on chain, because the seller has seen the
+ * memo. So two things decide, and neither can be made by someone else:
+ * - Paid: a successful transaction whose message is byte for byte the one that was signed.
+ * - Not paid: the finalized chain is past the last block the blockhash was good for, and the payer's history, read
+ *   from a node at least that far along and reaching back past the signature, holds no such transaction.
+ * A failed transaction says nothing. Anything unreadable is unverified, which holds the next payment.
  */
 async function checkSvmPayment(row: SvmLive, fetchFn: typeof fetch): Promise<PaymentCheck> {
+  const unread = { kind: "unverified", reason: "journal_rpc_unreadable" } as const;
   try {
     const rpc = rpcCaller(fetchFn, row.rpcUrl, RPC_TIMEOUT_MS);
-    const valid = (await rpc("isBlockhashValid", [row.recentBlockhash, { commitment: "confirmed" }])) as { value?: unknown } | null;
-    if (typeof valid?.value !== "boolean") return { kind: "unverified", reason: "journal_rpc_unreadable" };
-    const rows = (await rpc("getSignaturesForAddress", [row.payer, { limit: 1000, commitment: "confirmed" }])) as unknown;
-    if (!Array.isArray(rows)) return { kind: "unverified", reason: "journal_rpc_unreadable" };
-    const hit = (rows as { memo?: unknown; err?: unknown; signature?: unknown }[]).find(
-      (r) => typeof r?.memo === "string" && r.memo.includes(row.memo),
-    );
-    if (hit) return hit.err == null ? { kind: "used", txHash: typeof hit.signature === "string" ? hit.signature : null } : { kind: "expired_unused" };
-    if (valid.value) return { kind: "unexpired_unused" };
-    // The list must reach back past the signature before "not there" means anything.
-    const oldest = (rows as { blockTime?: unknown }[]).at(-1)?.blockTime;
-    const reachesBack = rows.length < 1000 || (typeof oldest === "number" && oldest * 1000 < row.signedAtMs - 60_000);
-    return reachesBack ? { kind: "expired_unused" } : { kind: "unverified", reason: "journal_rpc_unreadable" };
+    // The height comes first, so a transaction that landed before it is in the history read after it.
+    const epoch = (await rpc("getEpochInfo", [{ commitment: "finalized" }])) as { absoluteSlot?: unknown; blockHeight?: unknown } | null;
+    const height = epoch?.blockHeight;
+    const slot = epoch?.absoluteSlot;
+    if (!Number.isSafeInteger(height) || !Number.isSafeInteger(slot)) return unread;
+    const rows = (await rpc("getSignaturesForAddress", [
+      row.payer, { limit: SVM_HISTORY_LIMIT, commitment: "confirmed", minContextSlot: slot },
+    ])) as { memo?: unknown; err?: unknown; signature?: unknown; slot?: unknown; blockTime?: unknown }[] | null;
+    if (!Array.isArray(rows)) return unread;
+    const mine = (r: { memo?: unknown }): boolean => typeof r.memo === "string" && r.memo.includes(row.memo);
+    const beforeSigning = (r: { slot?: unknown }): boolean =>
+      typeof r.slot === "number" && row.signedSlot !== null && r.slot < row.signedSlot;
+    // A row with no memo field can still be this payment, because some nodes leave memos out.
+    const candidates = rows
+      .filter((r) => r?.err == null && !beforeSigning(r) && (mine(r) || typeof r.memo !== "string"))
+      .sort((a, b) => Number(mine(b)) - Number(mine(a)));
+    let open = candidates.length > SVM_MAX_OPENED;
+    for (const r of candidates.slice(0, SVM_MAX_OPENED)) {
+      const signature = typeof r.signature === "string" ? r.signature : null;
+      const tx = signature === null ? null : ((await rpc("getTransaction", [
+        signature, { encoding: "base64", commitment: "confirmed", maxSupportedTransactionVersion: 0 },
+      ])) as { transaction?: unknown } | null);
+      const raw = Array.isArray(tx?.transaction) ? (tx.transaction as unknown[])[0] : null;
+      const message = typeof raw === "string" ? svmMessageB64(raw) : null;
+      if (message === null) open = true;
+      else if (message === row.messageB64) return { kind: "used", txHash: signature };
+    }
+    if (open || row.lastValidBlockHeight === null) return unread;
+    if ((height as number) <= row.lastValidBlockHeight) return { kind: "unexpired_unused" };
+    const oldest = rows.at(-1);
+    const reachesBack =
+      rows.length < SVM_HISTORY_LIMIT ||
+      (oldest !== undefined && beforeSigning(oldest)) ||
+      (typeof oldest?.blockTime === "number" && oldest.blockTime * 1000 < row.signedAtMs - 60_000);
+    return reachesBack ? { kind: "expired_unused" } : unread;
   } catch {
-    return { kind: "unverified", reason: "journal_rpc_unreadable" };
+    return unread;
   }
 }
 
@@ -191,6 +258,11 @@ export type GuardContext = {
 
 function isJournalRecord(v: unknown): v is SafePayJournalRecord {
   return recordIsWellFormed(v);
+}
+
+/** The wallet was asked and did not sign, so no payment exists behind this record. */
+export function isUnsigned(stored: unknown): boolean {
+  return isJournalRecord(stored) && stored.state === "unsigned";
 }
 
 /** A job that ended up paying another URL (safePay's alternative) is still the same job. */
@@ -251,7 +323,7 @@ async function readRow(ctx: GuardContext, memory: string): Promise<EarlierPaymen
     // A journal that cannot be read may hold a live payment.
     return { ok: false, reason: "previous_payment_pending", detail: "journal_unreadable", record: null };
   }
-  if (stored === null || stored === undefined) return { ok: true, clearedExpired: false };
+  if (stored === null || stored === undefined || isUnsigned(stored)) return { ok: true, clearedExpired: false };
   const record = isJournalRecord(stored) ? stored : null;
   // A request the caller did not name is held as long as this process would hold it.
   if (record !== null && !ctx.named && Date.now() - Date.parse(record.recordedAt) > KEEP_MS && Number(record.validBefore) * 1000 < Date.now()) {
@@ -283,8 +355,8 @@ export type PaymentClaim = {
   /** Writes the record. Called before the wallet signs. Throws when the journal cannot be written. */
   signingEvm(record: Omit<SafePayJournalRecord, "idempotencyKey" | "recordedAt" | "state" | "txHash" | "delivered">): Promise<void>;
   signedSvm(info: Omit<SvmLive, "signedAtMs">): void;
-  /** Nothing was signed: forget the claim. */
-  release(): void;
+  /** Nothing was signed: take back the claim and the record, and leave what was known before this call. */
+  release(): Promise<void>;
   /** The seller answered and the money moved, so a later call is a new purchase. */
   complete(txHash: string | null): Promise<void>;
   /** The payment may still settle, or settled without an answer. Later calls for this request are held. */
@@ -296,6 +368,7 @@ export type PaymentClaim = {
 
 /** Checks the earlier payment and takes the request in one step, so two calls cannot both sign. */
 export async function claimPayment(ctx: GuardContext): Promise<{ earlier: EarlierPayment; claim: PaymentClaim | null }> {
+  const before = live.get(memoryKey(ctx));
   const earlier = await readEarlierPayment(ctx);
   if (!earlier.ok) return { earlier, claim: null };
   // No await between this check and the set below.
@@ -308,8 +381,14 @@ export async function claimPayment(ctx: GuardContext): Promise<{ earlier: Earlie
     if (row.record === null) return;
     row.record = { ...row.record, ...patch };
     // After the signature the record in memory still guards this process, so a failed update does not hide the result.
-    if (ctx.journal !== null) await Promise.resolve(ctx.journal.put(ctx.key, row.record)).catch(() => undefined);
+    try {
+      await ctx.journal?.put(ctx.key, row.record);
+    } catch {
+      // Memory holds it.
+    }
   };
+  /** The record this claim replaced: an earlier purchase the caller chose to repeat, or one that expired unused. */
+  let replaced: SafePayJournalRecord | null = null;
   const claim: PaymentClaim = {
     signingEvm: async (input) => {
       const record: SafePayJournalRecord = {
@@ -317,6 +396,8 @@ export async function claimPayment(ctx: GuardContext): Promise<{ earlier: Earlie
       };
       if (ctx.journal !== null) {
         try {
+          const stored: unknown = await ctx.journal.get(ctx.key);
+          replaced = isJournalRecord(stored) ? stored : null;
           await ctx.journal.put(ctx.key, record);
         } catch (err) {
           throw new Error(`payment_journal_unwritable: ${err instanceof Error ? err.message : String(err)}`);
@@ -327,8 +408,17 @@ export async function claimPayment(ctx: GuardContext): Promise<{ earlier: Earlie
     signedSvm: (info) => {
       row.svm = { ...info, signedAtMs: Date.now() };
     },
-    release: () => {
+    release: async () => {
       if (live.get(memoryKey(ctx)) === row) live.delete(memoryKey(ctx));
+      if (before !== undefined && before.settled && !live.has(memoryKey(ctx))) live.set(memoryKey(ctx), before);
+      // A failed write leaves the "signing" record, which holds the next call until it expires. That errs on the safe side.
+      if (row.record !== null && ctx.journal !== null) {
+        try {
+          await ctx.journal.put(ctx.key, replaced ?? { ...row.record, state: "unsigned" });
+        } catch {
+          // See above.
+        }
+      }
     },
     complete: async (txHash) => {
       await save({ state: "paid", delivered: true, ...(txHash === null ? {} : { txHash }) });

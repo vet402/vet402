@@ -10,6 +10,7 @@
 // ATA(payTo)・memo が nonce）を機械で見る。@solana/spl-token は正解の役（devDependency）。
 // ============================================================
 import "./_fresh-guard.mjs";
+import { resetPaymentGuardForTests } from "../dist/payment-guard.js";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { Keypair, PublicKey, VersionedTransaction, TransactionMessage, ComputeBudgetProgram } from "@solana/web3.js";
@@ -598,23 +599,34 @@ test("E1 EVM の結果は rail:\"evm\"・svmTransaction:null を足しただけ"
 
 // ---------- 0.13.0: 前の支払いの結果が決まるまで、次の署名を作らない ----------
 
-/** 答えを失う売り手と、blockhash と memo の読みに答える RPC。 */
+const LAST_VALID = 100;
+
+/**
+ * 答えを失う売り手と、Solana の RPC の模擬。`state.height` は確定した高さ、`state.history` は払い手の履歴（新しい順）、
+ * `state.txs` は署名から取引（base64）を引く表。`answer(name)` で1つの読みだけ壊せる。
+ */
 function lostAnswerHarness(state) {
+  Object.assign(state, { height: 50, history: [], txs: new Map(), calls: [], sentTxs: [], answer: {}, ...state });
   const h = harness({
     rpc: (_u, init) => {
       const req = JSON.parse(init.body);
-      state.calls.push(req.method);
+      state.calls.push(req);
+      const own = state.answer[req.method];
       const result =
-        req.method === "getLatestBlockhash" ? { context: { slot: 1 }, value: { blockhash: BLOCKHASH, lastValidBlockHeight: 100 } }
-        : req.method === "isBlockhashValid" ? { context: { slot: 2 }, value: state.valid }
-        : req.method === "getSignaturesForAddress" ? state.landed.map((memo) => ({ signature: "sig1", err: null, memo: `[32] ${memo}`, blockTime: 1 }))
+        own !== undefined ? own(req)
+        : req.method === "getLatestBlockhash" ? { context: { slot: 40 }, value: { blockhash: BLOCKHASH, lastValidBlockHeight: LAST_VALID } }
+        : req.method === "getEpochInfo" ? { absoluteSlot: state.height + 10, blockHeight: state.height }
+        : req.method === "getSignaturesForAddress" ? state.history
+        : req.method === "getTransaction" ? (state.txs.has(req.params[0]) ? { slot: 41, transaction: [state.txs.get(req.params[0]), "base64"] } : null)
         : null;
       return new Response(JSON.stringify({ jsonrpc: "2.0", id: req.id, result }), { status: 200, headers: { "content-type": "application/json" } });
     },
   });
   const fetch = async (url, init) => {
-    if (String(url).startsWith(RESOURCE) && (init?.headers ?? {})["PAYMENT-SIGNATURE"]) {
-      state.sent += 1;
+    const header = (init?.headers ?? {})["PAYMENT-SIGNATURE"];
+    if (String(url).startsWith(RESOURCE) && header) {
+      state.sentTxs.push(JSON.parse(atob(header)).payload.transaction);
+      if (state.sellerAnswer) return state.sellerAnswer();
       throw new TypeError("fetch failed");
     }
     return h.fetch(url, init);
@@ -622,33 +634,194 @@ function lostAnswerHarness(state) {
   return { ...h, fetch };
 }
 
-test("S30 Solana: 答えを失った支払いは、取引が載り得る間・載った後は署名し直さない。載らずに失効したら払える", async () => {
-  const state = { valid: true, landed: [], calls: [], sent: 0 };
+/** 売り手が出せる物: 送った取引を写し、宛先や額の代わりに中身を1バイト変えたもの。 */
+const lookalike = (b64) => {
+  const bytes = Buffer.from(b64, "base64");
+  bytes[bytes.length - 40] ^= 1;
+  return bytes.toString("base64");
+};
+/** 手数料の払い手が署名し直した形。署名の欄だけが違い、message は同じ。 */
+const resigned = (b64) => {
+  const bytes = Buffer.from(b64, "base64");
+  bytes.fill(7, 1, 65);
+  return bytes.toString("base64");
+};
+const rowOf = (signature, memo, over = {}) => ({ signature, slot: 41, err: null, memo: memo === null ? null : `[32] ${memo}`, blockTime: Math.floor(Date.now() / 1000), ...over });
+
+async function lostSvmPayment(over = {}) {
+  const state = { ...over };
   const w = watchedSvmAccount();
   const h = lostAnswerHarness(state);
-  const first = await payOrRefuse(svmInput(w, h));
+  const call = (o = {}) => payOrRefuse(svmInput(w, h, o));
+  const first = await call();
   assert.equal(first.status, "failed");
   assert.equal(first.paymentState, "may_have_paid");
-  assert.equal(state.sent, 1);
+  assert.equal(state.sentTxs.length, 1);
+  return { state, call, first, sent: () => state.sentTxs.length };
+}
 
-  const held = await payOrRefuse(svmInput(w, h));
+test("S30 Solana: 答えを失った支払いは、載り得る間・載った後は署名し直さない", async () => {
+  const { state, call, first, sent } = await lostSvmPayment();
+  const held = await call();
   assert.equal(held.status, "refused");
   assert.ok(held.decision.reason_codes.includes("previous_payment_pending"));
-  assert.equal(state.sent, 1, "blockhash が生きている間は送り直さない");
+  assert.equal(sent(), 1, "載り得る間は送り直さない");
 
-  state.landed = [first.nonce];
-  const settled = await payOrRefuse(svmInput(w, h));
+  state.history = [rowOf("sig1", first.nonce)];
+  state.txs.set("sig1", resigned(state.sentTxs[0]));
+  state.height = LAST_VALID + 1;
+  const settled = await call();
   assert.equal(settled.paymentState, "paid");
   assert.ok(settled.decision.reason_codes.includes("previous_payment_settled"));
-  assert.equal(state.sent, 1, "載った後も送り直さない");
+  assert.equal(sent(), 1, "載った後も送り直さない");
 });
 
-test("S31 Solana: 載らないまま blockhash が失効した支払いは、次の呼び出しが払い直せる", async () => {
-  const state = { valid: true, landed: [], calls: [], sent: 0 };
-  const w = watchedSvmAccount();
+test("S31 Solana: 載らないまま期限の高さを過ぎた支払いは、次の呼び出しが払い直せる。ちょうどの高さではまだ払わない", async () => {
+  const { state, call, sent } = await lostSvmPayment({ height: 50 });
+  state.height = LAST_VALID;
+  assert.equal((await call()).status, "refused");
+  assert.equal(sent(), 1);
+  state.height = LAST_VALID + 1;
+  await call();
+  assert.equal(sent(), 2);
+  const read = state.calls.findLast((c) => c.method === "getSignaturesForAddress");
+  assert.equal(read.params[1].minContextSlot, LAST_VALID + 11, "履歴は、高さを読んだ所より遅れた節から読まない");
+  assert.equal(state.calls.find((c) => c.method === "getEpochInfo").params[0].commitment, "finalized");
+});
+
+test("S32 Solana: 他人が置いた失敗の取引（同じ memo）では、前の支払いを「無かった事」にしない", async () => {
+  const { state, call, first, sent } = await lostSvmPayment();
+  state.history = [rowOf("bad", first.nonce, { err: { InstructionError: [2, "Custom"] } })];
+  for (let i = 0; i < 2; i += 1) assert.equal((await call()).paymentState, "may_have_paid");
+  assert.equal(sent(), 1, "生きている間に払い直した");
+  // 失敗の取引の後に、本物が載っている。
+  state.history = [rowOf("bad", first.nonce, { err: {} }), rowOf("good", first.nonce)];
+  state.txs.set("good", state.sentTxs[0]);
+  state.height = LAST_VALID + 1;
+  const r = await call();
+  assert.equal(r.paymentState, "paid");
+  assert.equal(sent(), 1);
+});
+
+test("S33 Solana: memo だけ同じ成功の取引は、前の支払いと数えない。本物が並んでいれば本物を見つける", async () => {
+  const { state, call, first, sent } = await lostSvmPayment();
+  state.history = [rowOf("fake", first.nonce)];
+  state.txs.set("fake", lookalike(state.sentTxs[0]));
+  assert.equal((await call()).paymentState, "may_have_paid", "偽の取引で「払った」と言わない");
+  state.history = [rowOf("fake", first.nonce), rowOf("real", first.nonce)];
+  state.txs.set("real", state.sentTxs[0]);
+  state.height = LAST_VALID + 1;
+  assert.equal((await call()).paymentState, "paid");
+  assert.equal(sent(), 1);
+});
+
+test("S34 Solana: memo を返さない RPC でも、載った支払いを見落とさない", async () => {
+  const { state, call, sent } = await lostSvmPayment();
+  state.history = [rowOf("other", "somebody else"), rowOf("sig1", null)];
+  state.txs.set("sig1", state.sentTxs[0]);
+  state.height = LAST_VALID + 1;
+  assert.equal((await call()).paymentState, "paid");
+  assert.equal(sent(), 1);
+});
+
+const unreadable = { getEpochInfo: () => null, getSignaturesForAddress: () => null, getTransaction: () => null };
+for (const [method, answer] of Object.entries(unreadable)) {
+  test(`S35 Solana: ${method} が読めない時は「払ったかもしれない」のまま払わない`, async () => {
+    const { state, call, first, sent } = await lostSvmPayment();
+    state.height = LAST_VALID + 1;
+    state.history = [rowOf("sig1", first.nonce)];
+    state.txs.set("sig1", lookalike(state.sentTxs[0]));
+    state.answer[method] = answer;
+    const r = await call();
+    assert.equal(r.status, "refused");
+    assert.equal(r.paymentState, "may_have_paid");
+    assert.equal(sent(), 1);
+  });
+}
+
+test("S36 Solana: 履歴が署名の時まで遡れない時（1000 件で埋められた）は、払わない。遡れていれば払える", async () => {
+  const { state, call, sent } = await lostSvmPayment();
+  state.height = LAST_VALID + 1;
+  state.history = Array.from({ length: 1000 }, (_, i) => rowOf(`spam${i}`, "x", { slot: 60 }));
+  assert.equal((await call()).paymentState, "may_have_paid");
+  assert.equal(sent(), 1);
+  state.history[999] = rowOf("old", "x", { slot: 39 });
+  await call();
+  assert.equal(sent(), 2);
+});
+
+test("S37 Solana: 期限の高さを返さない RPC では、未払いと言い切らない", async () => {
+  const { state, call, sent } = await lostSvmPayment({ answer: { getLatestBlockhash: () => ({ value: { blockhash: BLOCKHASH } }) } });
+  state.height = 10_000;
+  assert.equal((await call()).paymentState, "may_have_paid");
+  assert.equal(sent(), 1);
+});
+
+test("S38 Solana: 似た取引が多すぎて全部は開けない時は、払わない", async () => {
+  const { state, call, first, sent } = await lostSvmPayment();
+  state.height = LAST_VALID + 1;
+  state.history = Array.from({ length: 21 }, (_, i) => rowOf(`f${i}`, first.nonce));
+  for (let i = 0; i < 20; i += 1) state.txs.set(`f${i}`, lookalike(state.sentTxs[0]));
+  assert.equal((await call()).paymentState, "may_have_paid");
+  assert.equal(sent(), 1);
+});
+
+test("S38b Solana: memo の無い行が並んでいても、memo の合う本物を先に開く", async () => {
+  const { state, call, first, sent } = await lostSvmPayment();
+  state.height = LAST_VALID + 1;
+  state.history = [...Array.from({ length: 25 }, (_, i) => rowOf(`n${i}`, null)), rowOf("real", first.nonce)];
+  state.txs.set("real", state.sentTxs[0]);
+  assert.equal((await call()).paymentState, "paid");
+  assert.equal(sent(), 1);
+});
+
+test("S38c Solana: 同じ取引が失敗として載った時は、払ったと言わない。期限の高さを過ぎれば払い直せる", async () => {
+  const { state, call, first, sent } = await lostSvmPayment();
+  state.history = [rowOf("failed", first.nonce, { err: { InstructionError: [2, "Custom"] } })];
+  state.txs.set("failed", state.sentTxs[0]);
+  assert.equal((await call()).paymentState, "may_have_paid");
+  state.height = LAST_VALID + 1;
+  await call();
+  assert.equal(sent(), 2);
+});
+
+test("S38d Solana: RPC が例外を投げる時も、払わない", async () => {
+  const { state, call, sent } = await lostSvmPayment();
+  state.height = LAST_VALID + 1;
+  state.answer.getEpochInfo = () => { throw new Error("ECONNRESET"); };
+  assert.equal((await call()).paymentState, "may_have_paid");
+  assert.equal(sent(), 1);
+});
+
+test("S38e Solana: 署名しなかった財布は、次の呼び出しを止めない", async () => {
+  const state = {};
   const h = lostAnswerHarness(state);
+  const w = watchedSvmAccount();
+  const refusing = { ...svmInput(w, h) };
+  refusing.svm = { ...refusing.svm, account: { address: w.account.address, signTransaction: async () => { throw new Error("rejected"); } } };
+  await assert.rejects(payOrRefuse(refusing));
+  assert.equal(state.sentTxs.length, 0);
   await payOrRefuse(svmInput(w, h));
-  state.valid = false;
-  await payOrRefuse(svmInput(w, h));
-  assert.equal(state.sent, 2);
+  assert.equal(state.sentTxs.length, 1);
+});
+
+const paidHeaders = { "PAYMENT-RESPONSE": b64({ success: true, transaction: "5VERv8NMvzbJMEkV8xnrLkEaWRtSz9CosKDYjCJjBRnbJLgp8uirBgmQpjKhoR4tjF3ZpRzrFmBV6UjKdiSZkQUW", network: SOLANA_MAINNET }) };
+test("S39 Solana: 本文が切れた・空の答えは払った事を言い、同じ要求を止める", async () => {
+  const cut = () => {
+    let n = 0;
+    return new Response(new ReadableStream({ pull(c) { if (n++ === 0) c.enqueue(new TextEncoder().encode('{"a":')); else c.error(new TypeError("terminated")); } }), { status: 200, headers: paidHeaders });
+  };
+  for (const [answer, status, code, text] of [[cut, "failed", "answer_incomplete", '{"a":'], [() => new Response(null, { status: 204, headers: paidHeaders }), "paid", "answer_empty", ""]]) {
+    resetPaymentGuardForTests();
+    const state = { sellerAnswer: answer };
+    const w = watchedSvmAccount();
+    const h = lostAnswerHarness(state);
+    const first = await payOrRefuse(svmInput(w, h));
+    assert.equal(first.status, status);
+    assert.equal(first.paymentState, "paid");
+    assert.ok(first.decision.reason_codes.includes(code));
+    assert.equal(await first.response.text(), text);
+    assert.equal((await payOrRefuse(svmInput(w, h))).status, "refused");
+    assert.equal(state.sentTxs.length, 1);
+  }
 });

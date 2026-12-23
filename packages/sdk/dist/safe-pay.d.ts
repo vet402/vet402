@@ -108,7 +108,7 @@ export type SafePayResult = {
     status: SafePayStatus;
     /** The URL whose answer is in `response`. Null when no answer arrived. */
     finalUrl: string | null;
-    /** The answer, body intact. Null when none. */
+    /** The answer. When it broke off, the part that arrived, and `delivery.reason` is "incomplete_body". Null when none. */
     response: Response | null;
     attempts: SafePayAttempt[];
     /** Alternatives vet402 named that safePay did not pay. */

@@ -143,7 +143,8 @@ export async function fetchLatestBlockhash(fetchFn, rpcUrl) {
     if (!response.ok || typeof blockhash !== "string" || !BASE58_RE.test(blockhash)) {
         throw new Error(`svm_rpc_unavailable: getLatestBlockhash did not return a blockhash (HTTP ${response.status})`);
     }
-    return blockhash;
+    const whole = (v) => (Number.isSafeInteger(v) ? v : null);
+    return { blockhash, lastValidBlockHeight: whole(body?.result?.value?.lastValidBlockHeight), slot: whole(body?.result?.context?.slot) };
 }
 /**
  * 組んで、署名させて、売り手へ再送する。判定はしない——ここへ来た時点で通っている、が
@@ -180,12 +181,16 @@ export async function executeSvmPayment(args) {
     const refusal = preflightSvmAccept(web3, accept, payerAddress);
     if (refusal)
         return refusal;
-    const recentBlockhash = await fetchLatestBlockhash(args.fetch, args.rpcUrl);
+    const latest = await fetchLatestBlockhash(args.fetch, args.rpcUrl);
+    const recentBlockhash = latest.blockhash;
     const memo = randomMemo();
     const { transaction, messageBytes } = buildSvmPaymentTransaction(web3, { accept, payerAddress, recentBlockhash, memo });
     // ここが「署名が存在する」唯一の行。プロパティ参照は 1 回だけに保つ（テストの Proxy は参照を数える）。
     const returned = await account.signTransaction(transaction);
-    args.onSigned?.({ memo, recentBlockhash, payer: payerAddress });
+    args.onSigned?.({
+        memo, recentBlockhash, payer: payerAddress,
+        messageB64: toBase64(messageBytes), lastValidBlockHeight: latest.lastValidBlockHeight, signedSlot: latest.slot,
+    });
     const notSent = {
         refused: null,
         signed: true,

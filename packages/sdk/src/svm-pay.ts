@@ -200,19 +200,29 @@ export function encodeSvmPaymentHeader(input: {
   return { headerName: "PAYMENT-SIGNATURE", headerValue: toBase64(new TextEncoder().encode(JSON.stringify(body))) };
 }
 
+export type LatestBlockhash = {
+  blockhash: string;
+  /** この高さを過ぎると、この blockhash の取引はもう載らない。返さない RPC では null（後で未払いと言い切らない）。 */
+  lastValidBlockHeight: number | null;
+  slot: number | null;
+};
+
 /** `getLatestBlockhash` を 1 回だけ JSON-RPC で引く。**注入された fetch で**（呼び手が通信を数えられるように）。 */
-export async function fetchLatestBlockhash(fetchFn: typeof fetch, rpcUrl: string): Promise<string> {
+export async function fetchLatestBlockhash(fetchFn: typeof fetch, rpcUrl: string): Promise<LatestBlockhash> {
   const response = await fetchFn(rpcUrl, {
     method: "POST",
     headers: { "content-type": "application/json" },
     body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "getLatestBlockhash", params: [{ commitment: "confirmed" }] }),
   });
-  const body = (await response.json()) as { result?: { value?: { blockhash?: unknown } } } | null;
+  const body = (await response.json()) as {
+    result?: { context?: { slot?: unknown }; value?: { blockhash?: unknown; lastValidBlockHeight?: unknown } };
+  } | null;
   const blockhash = body?.result?.value?.blockhash;
   if (!response.ok || typeof blockhash !== "string" || !BASE58_RE.test(blockhash)) {
     throw new Error(`svm_rpc_unavailable: getLatestBlockhash did not return a blockhash (HTTP ${response.status})`);
   }
-  return blockhash;
+  const whole = (v: unknown): number | null => (Number.isSafeInteger(v) ? (v as number) : null);
+  return { blockhash, lastValidBlockHeight: whole(body?.result?.value?.lastValidBlockHeight), slot: whole(body?.result?.context?.slot) };
 }
 
 export type SvmPayResult =
@@ -266,6 +276,16 @@ function raceAbort<T>(work: Promise<T>, signal: AbortSignal | undefined): Promis
   });
 }
 
+export type SvmSignedInfo = {
+  memo: string;
+  recentBlockhash: string;
+  payer: string;
+  /** 署名した message そのもの（base64）。後でチェーンの取引と1バイトずつ比べる。 */
+  messageB64: string;
+  lastValidBlockHeight: number | null;
+  signedSlot: number | null;
+};
+
 export async function executeSvmPayment(args: {
   account: SvmPayerAccount;
   rpcUrl: string;
@@ -276,7 +296,7 @@ export async function executeSvmPayment(args: {
   body?: SellerRequestBody | null;
   rawAccept?: Record<string, unknown> | null;
   fetch: typeof fetch;
-  onSigned?: (info: { memo: string; recentBlockhash: string; payer: string }) => void;
+  onSigned?: (info: SvmSignedInfo) => void;
   onSending?: (info: { transactionB64: string }) => void;
 }): Promise<SvmPayResult> {
   assertHttpsSellerResource(args.resource);
@@ -286,13 +306,17 @@ export async function executeSvmPayment(args: {
   const refusal = preflightSvmAccept(web3, accept, payerAddress);
   if (refusal) return refusal;
 
-  const recentBlockhash = await fetchLatestBlockhash(args.fetch, args.rpcUrl);
+  const latest = await fetchLatestBlockhash(args.fetch, args.rpcUrl);
+  const recentBlockhash = latest.blockhash;
   const memo = randomMemo();
   const { transaction, messageBytes } = buildSvmPaymentTransaction(web3, { accept, payerAddress, recentBlockhash, memo });
 
   // ここが「署名が存在する」唯一の行。プロパティ参照は 1 回だけに保つ（テストの Proxy は参照を数える）。
   const returned: SvmTransactionLike = await account.signTransaction(transaction);
-  args.onSigned?.({ memo, recentBlockhash, payer: payerAddress });
+  args.onSigned?.({
+    memo, recentBlockhash, payer: payerAddress,
+    messageB64: toBase64(messageBytes), lastValidBlockHeight: latest.lastValidBlockHeight, signedSlot: latest.slot,
+  });
 
   const notSent = {
     refused: null,

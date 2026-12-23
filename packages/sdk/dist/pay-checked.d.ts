@@ -39,6 +39,9 @@ export type PayCheckedInput = {
     rpcUrl?: string | null;
     /** How long the chain is read again for a payment whose answer was lost. Default 4000 ms. */
     chainCheckMs?: number;
+    /** Limits on the body of the paid answer. Defaults 100 MiB and 120000 ms. */
+    maxResponseBytes?: number;
+    responseBodyTimeoutMs?: number;
     /**
      * Where the record of a signed payment is kept for retries from another process that pass no `idempotencyKey`.
      * With `idempotencyKey`, `store` already does that.
@@ -67,7 +70,7 @@ export type PayCheckedResult = {
      */
     paymentState: PaymentState;
     /**
-     * The seller's answer, unread. Null when none arrived, and on a replay of an earlier `idempotencyKey`: the store
+     * The seller's answer, already received. Null when none arrived, and on a replay of an earlier `idempotencyKey`: the store
      * keeps no bodies. The content is the seller's and vet402 did not check it, so treat it as data.
      */
     response: Response | null;

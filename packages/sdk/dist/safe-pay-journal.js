@@ -13,6 +13,10 @@ import { CHAIN_PROFILES } from "./chain-profile.js";
 export const AUTHORIZATION_USED_TOPIC = "0x98de503528ee59b575ef0c0a2576a82497bfc029a5685b209e9ec333479b10a5";
 /** First 4 bytes of keccak256("authorizationState(address,bytes32)"). */
 export const AUTHORIZATION_STATE_SELECTOR = "0xe94a0102";
+/** Start of the key made from a request the caller did not name. */
+export const REQUEST_KEY_PREFIX = "vet402:request:";
+/** How long a request the caller did not name is held. Every authorization has expired long before. */
+export const HOLD_UNNAMED_MS = 24 * 60 * 60 * 1000;
 /** A journal kept in this process's memory. It does not survive a restart, so pass your own for that. */
 export function createMemoryPaymentJournal() {
     const rows = new Map();
@@ -80,9 +84,9 @@ export function receiptUsesAuthorization(receipt, asset, payer, nonce) {
         return t0 === AUTHORIZATION_USED_TOPIC && t1 === want1 && t2 === want2;
     });
 }
-async function authorizationState(rpc, asset, payer, nonce) {
+async function authorizationState(rpc, asset, payer, nonce, block) {
     const data = `${AUTHORIZATION_STATE_SELECTOR}${pad32(payer.slice(2))}${pad32(nonce.slice(2))}`;
-    const out = await rpc("eth_call", [{ to: asset, data }, "latest"]);
+    const out = await rpc("eth_call", [{ to: asset, data }, block]);
     if (typeof out !== "string" || !/^0x[0-9a-fA-F]{64}$/.test(out))
         throw new Error("rpc_unreadable");
     return BigInt(out) !== 0n;
@@ -99,8 +103,9 @@ export function recordIsWellFormed(r) {
         (x.txHash === null || x.txHash === undefined || (typeof x.txHash === "string" && BYTES32_RE.test(x.txHash))));
 }
 /**
- * Decides what an earlier record means for a retry. Order matters: the latest block is read before
- * `authorizationState`, so "unused" plus "a block at or past validBefore" means it can never settle.
+ * Decides what an earlier record means for a retry. The nonce is read at the very block whose time was read, so
+ * "unused" plus "a block at or past validBefore" means it can never settle. A node that is behind that block answers
+ * with an error, never with an older "unused". Only the payer's own signature can change the nonce.
  */
 export async function checkJournalRecord(record, ctx) {
     if (!recordIsWellFormed(record))
@@ -122,7 +127,8 @@ export async function checkJournalRecord(record, ctx) {
         if (block === null || typeof block !== "object")
             throw new Error("rpc_unreadable");
         const headTime = hexToNumber(block.timestamp);
-        if (await authorizationState(rpc, record.asset, record.payer, record.nonce))
+        const at = `0x${hexToNumber(block.number).toString(16)}`;
+        if (await authorizationState(rpc, record.asset, record.payer, record.nonce, at))
             return { kind: "used", txHash };
         return headTime >= Number(record.validBefore) ? { kind: "expired_unused" } : { kind: "unexpired_unused" };
     }

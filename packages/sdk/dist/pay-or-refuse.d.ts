@@ -104,7 +104,7 @@ export declare const DEFAULT_MAX_PER_TX_USD = 1;
  *    $1 の 402 を上限内だからと払うのは、上限は守っても名乗りを破っている。サーバの
  *    `caller_policy` は 402 を見ないのでこの語を出せない（SDK だけの語・parity テストが固定）
  */
-export declare const PAY_REFUSE_REASONS: readonly ["price_above_ceiling", "price_above_declared", "payee_mismatch", "chain_or_asset_mismatch", "evidence_unavailable", "payee_recommendation_block", "payee_recommendation_not_allow", "insufficient_delivery_evidence", "insufficient_subgraph_evidence", "resource_uncatalogued", "resource_unresolved_host_known", "decision_stale", "subgraph_evidence_unavailable", "no_eligible_accept", "allowed_by_caller_policy", "insufficient_chain_evidence", "chain_evidence_unavailable", "ens_name_unresolved", "ens_offer_missing", "ens_offer_malformed", "ens_offer_mismatch", "ens_attestation_missing", "ens_attestation_malformed", "ens_attestation_signer_mismatch", "ens_attestation_stale", "ens_attester_unresolved", "ens_attester_unpinned", "ens_attester_anchor_changed", "ens_record_changed_after_attestation", "ens_evidence_unavailable", "insufficient_ens_attestations", "vet402_unreachable", "payee_unverified_on_rail", "price_unverified", "previous_payment_pending", "previous_payment_settled"];
+export declare const PAY_REFUSE_REASONS: readonly ["price_above_ceiling", "price_above_declared", "payee_mismatch", "chain_or_asset_mismatch", "evidence_unavailable", "payee_recommendation_block", "payee_recommendation_not_allow", "insufficient_delivery_evidence", "insufficient_subgraph_evidence", "resource_uncatalogued", "resource_unresolved_host_known", "decision_stale", "subgraph_evidence_unavailable", "no_eligible_accept", "allowed_by_caller_policy", "insufficient_chain_evidence", "chain_evidence_unavailable", "ens_name_unresolved", "ens_offer_missing", "ens_offer_malformed", "ens_offer_mismatch", "ens_attestation_missing", "ens_attestation_malformed", "ens_attestation_signer_mismatch", "ens_attestation_stale", "ens_attester_unresolved", "ens_attester_unpinned", "ens_attester_anchor_changed", "ens_record_changed_after_attestation", "ens_evidence_unavailable", "insufficient_ens_attestations", "vet402_unreachable", "payee_unverified_on_rail", "price_unverified", "previous_payment_pending", "previous_payment_settled", "journal_unreadable"];
 export type PayRefuseReason = (typeof PAY_REFUSE_REASONS)[number];
 /** 証拠源。`payOrRefuse` の判定が「誰の台帳を読んだか」を機械可読で残す。 */
 export type PayEvidenceSource = "vet402" | "subgraph" | "chain" | "ens";
@@ -388,6 +388,12 @@ export type PayOrRefuseBaseInput = {
     paymentJournal?: SafePayJournal;
     /** 前の支払いが済んでいる時に、もう一度買う。前の署名がまだ決済され得る間は、true でも新しく署名しない。 */
     allowRepeatPayment?: boolean;
+    /**
+     * 払った後の本文を持つ上限（0.13.0・既定 100 MiB）と、本文を待つ上限（既定 120000 ms）。支払いは、本文が最後まで
+     * 届いてから「答えが来た」と数える。超えた時は届いた分を返し、`answer_incomplete` を付け、同じ要求を止めたままにする。
+     */
+    maxResponseBytes?: number;
+    responseBodyTimeoutMs?: number;
     /** `safePay` が自分の控えの名前空間を伝えるための口。 */
     journalScope?: object;
 };
@@ -503,7 +509,8 @@ export type PayOrRefuseResult = {
      */
     paymentState?: PaymentState;
     /**
-     * 売り手の答え（0.13.0）。**本文は読んでいない**ので、呼び手がそのまま全部読める。応答が無ければ null。
+     * 売り手の答え（0.13.0）。本文は最後まで受け取ってから返すので、呼び手はそのまま全部読める。途中で切れた時は届いた分が
+     * 入り、`decision.reason_codes` に `answer_incomplete` が付く。応答が無ければ null。
      * 中身は売り手の文で、vet402 は確かめていない。エージェントに渡す時は、指示ではなくデータとして渡す。
      */
     response?: Response | null;

@@ -193,7 +193,10 @@ function randomNonce(): string {
 }
 
 function toBase64(text: string): string {
-  return btoa(String.fromCharCode(...new TextEncoder().encode(text)));
+  // 1文字ずつ組む。展開（...）は、売り手が大きな accept を返した時に、署名の後で例外になる。
+  let binary = "";
+  for (const b of new TextEncoder().encode(text)) binary += String.fromCharCode(b);
+  return btoa(binary);
 }
 
 function fromBase64(raw: string): string {

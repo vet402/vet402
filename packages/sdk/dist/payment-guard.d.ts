@@ -13,6 +13,9 @@
  *   at a time per job.
  * - Solana payments are remembered in memory only.
  *
+ * A payment counts as answered only when the whole body arrived (`paid-answer.ts`). After an answer that was cut,
+ * late, too large or empty the request stays held, and `allowRepeatPayment` is the way to buy it again.
+ *
  * "The same request" is the wallet, chain, method, URL and body, or `idempotencyKey` when the caller gives one.
  * No signing happens here.
  */
@@ -30,7 +33,11 @@ export declare const DEFAULT_PAYMENT_RPC_URLS: Record<keyof typeof CHAIN_PROFILE
 export declare const DEFAULT_CHAIN_CHECK_MS = 4000;
 type SvmLive = {
     memo: string;
-    recentBlockhash: string;
+    /** The exact message that was signed, base64. A transaction on chain is this payment only when its message is the same bytes. */
+    messageB64: string;
+    /** The last block height the blockhash is good for, and the slot it was read at. Null when the RPC left them out. */
+    lastValidBlockHeight: number | null;
+    signedSlot: number | null;
     payer: string;
     rpcUrl: string;
     signedAtMs: number;
@@ -84,6 +91,8 @@ export type GuardContext = {
     named: boolean;
     allowRepeatPayment: boolean;
 };
+/** The wallet was asked and did not sign, so no payment exists behind this record. */
+export declare function isUnsigned(stored: unknown): boolean;
 export declare function linkRequest(ctx: Pick<GuardContext, "key" | "journal" | "scope">, paidKey: string): void;
 /** Drops what this process remembers, once the caller's own journal has settled the question. An in-flight payment stays. */
 export declare function forgetPayment(ctx: Pick<GuardContext, "key" | "journal" | "scope">): void;
@@ -93,8 +102,8 @@ export type PaymentClaim = {
     /** Writes the record. Called before the wallet signs. Throws when the journal cannot be written. */
     signingEvm(record: Omit<SafePayJournalRecord, "idempotencyKey" | "recordedAt" | "state" | "txHash" | "delivered">): Promise<void>;
     signedSvm(info: Omit<SvmLive, "signedAtMs">): void;
-    /** Nothing was signed: forget the claim. */
-    release(): void;
+    /** Nothing was signed: take back the claim and the record, and leave what was known before this call. */
+    release(): Promise<void>;
     /** The seller answered and the money moved, so a later call is a new purchase. */
     complete(txHash: string | null): Promise<void>;
     /** The payment may still settle, or settled without an answer. Later calls for this request are held. */

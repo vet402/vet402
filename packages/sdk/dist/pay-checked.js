@@ -748,6 +748,8 @@ async function executePayment(input, fetchImpl, payer, payTo, resourceId, store)
         ...(input.body === undefined ? {} : { body: input.body }),
         ...(input.rpcUrl === undefined ? {} : { rpcUrl: input.rpcUrl }),
         ...(input.chainCheckMs === undefined ? {} : { chainCheckMs: input.chainCheckMs }),
+        ...(input.maxResponseBytes === undefined ? {} : { maxResponseBytes: input.maxResponseBytes }),
+        ...(input.responseBodyTimeoutMs === undefined ? {} : { responseBodyTimeoutMs: input.responseBodyTimeoutMs }),
         ...(input.paymentJournal === undefined ? {} : { paymentJournal: input.paymentJournal }),
         ...(input.allowRepeatPayment === undefined ? {} : { allowRepeatPayment: input.allowRepeatPayment }),
         ...(input.idempotencyKey === undefined || input.idempotencyKey === "" ? {} : { idempotencyKey: input.idempotencyKey, journalScope: storeScope(store) }),
@@ -758,7 +760,7 @@ async function executePayment(input, fetchImpl, payer, payTo, resourceId, store)
         ? await payOrRefuse({ ...common, svm: payer.svm })
         : await payOrRefuse({ ...common, account: payer.account });
     const answer = payment.response ?? null;
-    if (answer === null || payment.signed !== true)
+    if (answer === null || payment.signed !== true || payment.decision.reason_codes.includes("answer_incomplete"))
         return { payment, delivered: false };
     const status = typeof answer.status === "number" ? answer.status : 0;
     return { payment, delivered: isDelivered(status, await bodyWithin(answer, DELIVERY_READ_MS)) };

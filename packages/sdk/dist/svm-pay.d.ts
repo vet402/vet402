@@ -87,8 +87,14 @@ export declare function encodeSvmPaymentHeader(input: {
     headerName: string;
     headerValue: string;
 };
+export type LatestBlockhash = {
+    blockhash: string;
+    /** この高さを過ぎると、この blockhash の取引はもう載らない。返さない RPC では null（後で未払いと言い切らない）。 */
+    lastValidBlockHeight: number | null;
+    slot: number | null;
+};
 /** `getLatestBlockhash` を 1 回だけ JSON-RPC で引く。**注入された fetch で**（呼び手が通信を数えられるように）。 */
-export declare function fetchLatestBlockhash(fetchFn: typeof fetch, rpcUrl: string): Promise<string>;
+export declare function fetchLatestBlockhash(fetchFn: typeof fetch, rpcUrl: string): Promise<LatestBlockhash>;
 export type SvmPayResult = {
     refused: PayRefuseReason;
     detail: string;
@@ -111,6 +117,15 @@ export type SvmPayResult = {
     response: Response | null;
     sellerError: string | null;
 };
+export type SvmSignedInfo = {
+    memo: string;
+    recentBlockhash: string;
+    payer: string;
+    /** 署名した message そのもの（base64）。後でチェーンの取引と1バイトずつ比べる。 */
+    messageB64: string;
+    lastValidBlockHeight: number | null;
+    signedSlot: number | null;
+};
 export declare function executeSvmPayment(args: {
     account: SvmPayerAccount;
     rpcUrl: string;
@@ -121,11 +136,7 @@ export declare function executeSvmPayment(args: {
     body?: SellerRequestBody | null;
     rawAccept?: Record<string, unknown> | null;
     fetch: typeof fetch;
-    onSigned?: (info: {
-        memo: string;
-        recentBlockhash: string;
-        payer: string;
-    }) => void;
+    onSigned?: (info: SvmSignedInfo) => void;
     onSending?: (info: {
         transactionB64: string;
     }) => void;

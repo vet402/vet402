@@ -66,6 +66,7 @@ import { CHAIN_PROFILES, profileFor } from "./chain-profile.js";
 import { clientIdentityHeaders } from "./user-agent.js";
 import { assertSellerRequest, CLOCK_SKEW_NOTICE_SECONDS, clockSkewSeconds, readChallengeHeader, sellerErrorReason, sellerRequestInit, } from "./seller-request.js";
 import { checkEvmPayment, DEFAULT_CHAIN_CHECK_MS, claimPayment, DEFAULT_PAYMENT_RPC_URLS, paymentRequestKey, reportEarlierPayment, } from "./payment-guard.js";
+import { answerReasons, assertAnswerLimits, readPaidAnswer } from "./paid-answer.js";
 // ENSIP-29 の拒否語（Tokyo B6）。`ens-reasons.ts` は何も import しない語彙だけのモジュールなので静的 import でよい。
 // **段 2.5 の本体（`ens-attestation.js`・`ens-read.js`・viem）は `payeeName` を渡した呼び手のときだけ動的 import する**
 // ——名前を使わない呼び手の静的グラフに viem を入れない（`test/tokyo/regression.test.mjs` の T30・T30b）。
@@ -188,6 +189,8 @@ export const PAY_REFUSE_REASONS = [
     //  - `previous_payment_settled` … 前の署名で払い終えている（`allowRepeatPayment: true` でもう一度買う）
     "previous_payment_pending",
     "previous_payment_settled",
+    /** 控え（paymentJournal）を読めない。前の支払いがあるかどうか分からないので署名しない。`previous_payment_pending` に添える。 */
+    "journal_unreadable",
 ];
 /** サーバの語に「透過してよい」印を付ける唯一の場所。語は 1 つも変えない・落とさない。 */
 function serverReasonCodes(words) {
@@ -438,10 +441,17 @@ export async function payOrRefuse(input) {
     // 0x の経路の署名者欄は、内部では常に値を持つ（Solana の呼び手には触れたら throw する番兵を置く）。
     // 判定の中で `account` を「無いかもしれない値」として扱わないため——型の上でも EVM の経路は 1 行も変えない。
     const facts = {
-        method: "GET", maxPerTxUsd: DEFAULT_MAX_PER_TX_USD, payer: null, authorization: null, svmBlockhash: null, settlement: null, responseStatus: null,
-        sellerError: null, clockSkewSeconds: null,
+        method: "GET", maxPerTxUsd: DEFAULT_MAX_PER_TX_USD, payer: null, authorization: null, svmBlockhash: null, svmMemo: null, settlement: null, responseStatus: null,
+        sellerError: null, clockSkewSeconds: null, afterClaim: null,
     };
-    const first = await decideAndPay({ ...input, account: input.account ?? NO_EVM_ACCOUNT }, facts);
+    const first = await decideAndPay({ ...input, account: input.account ?? NO_EVM_ACCOUNT }, facts).catch(async (error) => {
+        // 署名の後に投げてはいけない。投げると、払ったかもしれない事が呼び手に伝わらず、上限にも数えられない。
+        const signed = facts.authorization !== null || facts.svmBlockhash !== null;
+        if (facts.afterClaim === null || !signed)
+            throw error;
+        await facts.afterClaim.claim.hold({ settled: false, txHash: null });
+        return facts.afterClaim.failed();
+    });
     // 番人（段 4.9）より前で断った時も、同じ要求の前の支払いを隠さない。
     const decided = await reportEarlierPayment(first, first.rail === "evm" ? input.paymentJournal ?? null : null, async () => {
         const profile = CHAIN_PROFILES[input.network ?? "base"];
@@ -1169,22 +1179,49 @@ async function decideAndPay(input, facts) {
     if (!earlier.ok || claim === null) {
         const stop = earlier.ok ? "previous_payment_pending" : earlier.reason;
         return {
-            ...refuse([...pathReasons, stop], "local_policy", decision, payeeScore, accept),
+            // 控えを読めない時は、前の支払いがあるとは言えない。その語も添える。
+            ...refuse([...pathReasons, stop, ...(!earlier.ok && earlier.detail === "journal_unreadable" ? ["journal_unreadable"] : [])], "local_policy", decision, payeeScore, accept),
             paymentState: stop === "previous_payment_settled" ? "paid" : "may_have_paid",
             previousPayment: earlier.ok ? null : earlier.record,
         };
     }
-    /** 署名した後の結果を1か所で決める。レシートが無い・読めない時は、チェーンを読んでから答える。 */
+    facts.afterClaim = {
+        claim,
+        failed: () => ({
+            ...refuse([], verdictSource, decision, payeeScore, accept),
+            status: "failed",
+            paymentState: "may_have_paid",
+            decision: record("ALLOW", [...allowReasons, "settle_failed", "after_payment_error"], verdictSource, decision, payeeScore, policyOverride),
+            signed: true,
+            nonce: facts.authorization?.nonce ?? facts.svmMemo,
+        }),
+    };
+    /** 本文を最後まで読む（時間と大きさの上限つき）。届いた分は必ず返す。HEAD の答えに本文は無い。 */
+    const readAnswer = async (response) => {
+        if (response === null)
+            return null;
+        const got = await readPaidAnswer(response, { maxBytes: input.maxResponseBytes, timeoutMs: input.responseBodyTimeoutMs });
+        return got.reading === "empty" && method === "HEAD" ? { ...got, reading: "complete" } : got;
+    };
+    /**
+     * 署名した後の結果を1か所で決める。レシートが無い・読めない時は、チェーンを読んでから答える。
+     * **答えが最後まで届いた時だけ完了にする。** 切れた・空の時は、同じ要求を止めたままにする。
+     */
     const settleState = async (outcome) => {
-        if (outcome.paid) {
+        const whole = outcome.reading === "complete";
+        if (outcome.paid && whole) {
             await claim.complete(outcome.txHash);
             return { paid: true, state: "paid", txHash: outcome.txHash, reasons: [] };
         }
-        const reasons = failureNotes(facts);
+        const answered = outcome.status !== null && outcome.status >= 200 && outcome.status < 300 && outcome.status !== 202;
+        // 空の本文が正しい答えの売り手もある（204 など）。払った事は確かなので "paid" のまま、空だと言う。
+        const usable = answered && (whole || outcome.reading === "empty");
+        const reasons = [...(answered && outcome.reading !== null ? answerReasons(outcome.reading) : []), ...failureNotes(facts)];
         const held = claim.record();
         if (held === null) {
+            // Solana。載ったかは次の呼び出しが取引の中身で確かめる。
             await claim.hold({ settled: false, txHash: outcome.txHash });
-            return { paid: false, state: "may_have_paid", txHash: outcome.txHash, reasons };
+            return { paid: outcome.paid && usable, state: outcome.paid ? "paid" : "may_have_paid", txHash: outcome.txHash, reasons };
         }
         const check = await checkEvmPayment({
             record: { ...held, txHash: null }, profile, rpcUrl, fetch: fetchFn,
@@ -1192,20 +1229,25 @@ async function decideAndPay(input, facts) {
             waitMs: outcome.status === 402 ? 0 : input.chainCheckMs ?? DEFAULT_CHAIN_CHECK_MS,
         });
         if (check.kind === "used") {
-            const answered = outcome.status !== null && outcome.status >= 200 && outcome.status < 300 && outcome.status !== 202;
             const txHash = check.txHash ?? outcome.txHash;
-            if (answered) {
+            const confirmed = ["settlement_confirmed_on_chain"];
+            if (answered && whole) {
                 await claim.complete(txHash);
-                return { paid: true, state: "paid", txHash, reasons: ["settlement_confirmed_on_chain"] };
+                return { paid: true, state: "paid", txHash, reasons: confirmed };
             }
             await claim.hold({ settled: true, txHash });
-            return { paid: false, state: "paid", txHash, reasons: [...reasons, "paid_without_answer"] };
+            if (usable)
+                return { paid: true, state: "paid", txHash, reasons: [...confirmed, ...reasons] };
+            return { paid: false, state: "paid", txHash, reasons: answered ? [...confirmed, ...reasons] : [...reasons, "paid_without_answer"] };
         }
         if (check.kind === "expired_unused") {
             await claim.dead();
             return { paid: false, state: "not_paid", txHash: null, reasons: [...reasons, "authorization_expired_unused"] };
         }
         await claim.hold({ settled: false, txHash: outcome.txHash });
+        // チェーンが読めない時は、売り手のレシートの言う事をそのまま使う。チェーンが「まだ使われていない」と言うなら、そちらを取る。
+        if (outcome.paid && check.kind === "unverified")
+            return { paid: usable, state: "paid", txHash: outcome.txHash, reasons };
         return { paid: false, state: "may_have_paid", txHash: outcome.txHash, reasons };
     };
     if (svm !== null) {
@@ -1226,45 +1268,51 @@ async function decideAndPay(input, facts) {
             body: input.body ?? null,
             rawAccept,
             fetch: fetchFn,
-            onSigned: ({ memo, recentBlockhash, payer }) => {
-                svmMemo = memo;
-                claim.signedSvm({ memo, recentBlockhash, payer, rpcUrl: svm.rpcUrl });
-                facts.svmBlockhash = recentBlockhash;
-                facts.payer = payer;
+            onSigned: (info) => {
+                svmMemo = info.memo;
+                facts.svmMemo = info.memo;
+                facts.svmBlockhash = info.recentBlockhash;
+                facts.payer = info.payer;
+                claim.signedSvm({
+                    memo: info.memo, messageB64: info.messageB64, lastValidBlockHeight: info.lastValidBlockHeight,
+                    signedSlot: info.signedSlot, payer: info.payer, rpcUrl: svm.rpcUrl,
+                });
             },
             onSending: ({ transactionB64 }) => {
                 svmSentTransaction = transactionB64;
             },
-        }).catch((error) => {
+        }).catch(async (error) => {
             // 署名の**前**に落ちた（web3.js が無い・RPC が blockhash を返さない等）なら金は動いていない。そのまま投げる。
             if (svmMemo === null) {
-                claim.release();
+                await claim.release();
                 throw error;
             }
             return null;
         });
         if (svmPaid !== null && svmPaid.refused !== null) {
-            claim.release();
+            await claim.release();
             // ALLOW ブランチ内の、署名者に触る前の拒否（payTo が曲線外・feePayer が署名者自身）。
             return refuse([svmPaid.refused], verdictSource, decision, payeeScore, accept);
         }
-        const svmSettled = svmPaid !== null && svmPaid.settled;
         facts.settlement = svmPaid?.settlement ?? null;
         facts.responseStatus = svmPaid?.responseStatus ?? null;
         facts.sellerError = svmPaid?.sellerError ?? null;
-        // Solana の確かめ直しは次の呼び出しでする（取引が載ったかは、払い手の取引の memo で分かる）。
-        if (svmSettled)
-            await claim.complete(svmPaid?.txHash ?? null);
-        else if (svmPaid !== null && !svmPaid.sent)
-            claim.release();
-        else
-            await claim.hold({ settled: false, txHash: null });
+        // Solana の確かめ直しは次の呼び出しでする（取引が載ったかは、払い手の取引の中身で分かる）。
+        const svmAnswer = await readAnswer(svmPaid?.response ?? null);
+        const svmUnsent = svmPaid !== null && !svmPaid.sent;
+        if (svmUnsent)
+            await claim.release();
+        const svmSeen = svmUnsent
+            ? { paid: false, state: "not_paid", reasons: failureNotes(facts) }
+            : await settleState({
+                paid: svmPaid?.settled === true, txHash: svmPaid?.txHash ?? null, status: svmPaid?.responseStatus ?? null, reading: svmAnswer?.reading ?? null,
+            });
         return {
-            status: svmSettled ? "paid" : "failed",
-            paymentState: svmSettled ? "paid" : svmPaid !== null && !svmPaid.sent ? "not_paid" : "may_have_paid",
-            response: svmPaid?.response ?? null,
+            status: svmSeen.paid ? "paid" : "failed",
+            paymentState: svmSeen.state,
+            response: svmAnswer?.response ?? null,
             previousPayment: null,
-            decision: record("ALLOW", svmSettled ? allowReasons : [...allowReasons, ...unsettledReasons(svmPaid?.settlement ?? null), ...failureNotes(facts)], verdictSource, decision, payeeScore, policyOverride),
+            decision: record("ALLOW", [...allowReasons, ...(svmPaid?.settled === true ? [] : unsettledReasons(svmPaid?.settlement ?? null)), ...svmSeen.reasons], verdictSource, decision, payeeScore, policyOverride),
             // 署名者が値を返した以上 true。送らなかった（message 不一致）ときも隠さない（E18）。
             signed: true,
             attested: false,
@@ -1294,6 +1342,7 @@ async function decideAndPay(input, facts) {
             rawAccept,
             fetch: fetchFn,
             onSigning: (authorization) => claim.signingEvm(journalRecordOf(authorization, accept, profile, input.resource)),
+            ...(input.maxResponseBytes !== undefined ? { maxResponseBytes: input.maxResponseBytes } : {}),
             ...(input.authCapture?.deliveryTimeoutMs !== undefined ? { deliveryTimeoutMs: input.authCapture.deliveryTimeoutMs } : {}),
             ...(input.authCapture?.stateReader !== undefined ? { stateReader: input.authCapture.stateReader } : {}),
             onSigned: ({ nonce, authorization, payer }) => {
@@ -1301,10 +1350,10 @@ async function decideAndPay(input, facts) {
                 facts.authorization = { ...authorization };
                 facts.payer = payer;
             },
-        }).catch((error) => {
+        }).catch(async (error) => {
             // 署名の**前**に落ちたなら金は動いていない（上限・宛先・ドメインの食い違いで署名を拒んだときも含む）。
             if (acNonce === null) {
-                claim.release();
+                await claim.release();
                 throw error;
             }
             return null;
@@ -1386,10 +1435,10 @@ async function decideAndPay(input, facts) {
             facts.authorization = { ...authorization };
             facts.payer = authorization.from;
         },
-    }).catch((error) => {
+    }).catch(async (error) => {
         // 署名の**前**に落ちたなら金は動いていない。呼び出し側の誤りとしてそのまま投げる。
         if (signedNonce === null) {
-            claim.release();
+            await claim.release();
             throw error;
         }
         // 署名の**後**で落ちた（再送の応答を読めなかった等）。null にして下で failed に畳む。
@@ -1398,10 +1447,12 @@ async function decideAndPay(input, facts) {
     facts.settlement = paid?.settlement ?? null;
     facts.responseStatus = paid?.responseStatus ?? null;
     facts.sellerError = paid?.sellerError ?? null;
+    const answer = await readAnswer(paid?.response ?? null);
     const seen = await settleState({
         paid: paid?.settled === true,
         txHash: paid?.txHash ?? null,
         status: paid?.responseStatus ?? null,
+        reading: answer?.reading ?? null,
     });
     if (paid === null) {
         // 2026-09-06 まで、ここは `decideAndPay` ごと throw して signedNonce を呼び手に返さなかった
@@ -1430,9 +1481,9 @@ async function decideAndPay(input, facts) {
         return {
             status: "failed",
             paymentState: seen.state,
-            response: paid.response,
+            response: answer?.response ?? null,
             previousPayment: null,
-            decision: record("ALLOW", [...allowReasons, ...unsettledReasons(paid.settlement), ...seen.reasons], verdictSource, decision, payeeScore, policyOverride),
+            decision: record("ALLOW", [...allowReasons, ...(paid.settled ? [] : unsettledReasons(paid.settlement)), ...seen.reasons], verdictSource, decision, payeeScore, policyOverride),
             signed: paid.signed,
             attested: false,
             txHash: seen.txHash,
@@ -1472,7 +1523,7 @@ async function decideAndPay(input, facts) {
     return {
         status: "paid",
         paymentState: "paid",
-        response: paid.response,
+        response: answer?.response ?? null,
         previousPayment: null,
         decision: record("ALLOW", [...allowReasons, ...seen.reasons], verdictSource, decision, payeeScore, policyOverride),
         signed: paid.signed,
@@ -1526,6 +1577,7 @@ function assertPaymentGuardOptions(input) {
     if (input.allowRepeatPayment !== undefined && typeof input.allowRepeatPayment !== "boolean") {
         throw new Error("invalid_allow_repeat_payment: pass true or false");
     }
+    assertAnswerLimits(input);
     const wait = input.chainCheckMs;
     if (wait !== undefined && (typeof wait !== "number" || !Number.isInteger(wait) || wait < 0 || wait > 120_000)) {
         throw new Error("invalid_chain_check_ms: pass an integer from 0 through 120000");

@@ -349,6 +349,15 @@ test("9a-2 時間切れ（ヘッダだけ返して本文を流さない）→ �
   assert.equal(r.authCapture.recovery.state, "unknown", "売り手が capture したかもしれないので判定しない");
 });
 
+test("9a-2 時間切れ（signal を見ない fetch が返らない）→ 期限で返る", async () => {
+  const b = buyer();
+  const w = world([acAccept()], () => new Promise(() => {}));
+  const r = await payOrRefuse({ ...base, account: b.account, fetch: w.fetch, authCapture: { deliveryTimeoutMs: 50 } });
+  assert.equal(r.status, "failed");
+  assert.equal(r.signed, true);
+  assert.equal(r.authCapture.deliveryFailure, "timeout");
+});
+
 // chain を読まないとき: 届かなかった支払いは「不明」。reclaim を勧めない（capture 済みなら reclaim では戻らない）。
 const UNKNOWN_CASES = [
   ["HTTP 500", () => respond(500, { body: "x", headers: receiptHeader(VOID_TX) }), "http_status", VOID_TX],

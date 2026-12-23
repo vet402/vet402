@@ -12,7 +12,7 @@ TypeScript client for vet402 check, presign, and payOrRefuse. Node 20+, ESM, zer
 - https://vet402.com/observatory
 
 ```bash
-npm install @vet402/sdk
+npm install @vet402/sdk@0.13.0
 ```
 
 ### Check a seller before paying (no key)
@@ -222,14 +222,25 @@ For a POST, pass the method, headers and body as the second argument, the same w
 
 When a signed payment comes back without a receipt, the SDK reads USDC `authorizationState` on the chain for up to `chainCheckMs` (default 4000 ms) before it answers. `rpcUrl` defaults to the chain's public RPC (`https://mainnet.base.org` on Base). `rpcUrl: null` reads nothing, and an unclear payment then stays `"may_have_paid"`.
 
-A new call for the same request signs nothing until the earlier payment is resolved. The same request means the same wallet, chain, method, URL and body, or the same `idempotencyKey`. The call stops with `previous_payment_pending` while the earlier payment can still settle or cannot be read, and with `previous_payment_settled` when it went through without an answer. `previousPayment` holds its record. `allowRepeatPayment: true` buys again after a settled one. A purchase that was answered does not hold the next one.
+A new call for the same request signs nothing until the earlier payment is resolved. The same request means the same wallet, chain, method, URL and body, or the same `idempotencyKey`. The call stops with `previous_payment_pending` while the earlier payment can still settle or cannot be read, and with `previous_payment_settled` when it went through without an answer. `previousPayment` holds its record. `allowRepeatPayment: true` buys again after a settled one, and never while the earlier payment can still settle. A purchase that was answered does not hold the next one. A journal that cannot be read stops the payment with `journal_unreadable`. A wallet that declines to sign leaves nothing behind.
+
+The answer is read to its end before the call returns, so the status describes what really arrived (0.13.0):
+
+- **Whole answer**: `status: "paid"`. The purchase is finished and does not hold the next one.
+- **Broken answer** (the connection ended early, the body passed `maxResponseBytes` or took longer than `responseBodyTimeoutMs`): `status: "failed"`, `paymentState: "paid"` or `"may_have_paid"`, reason `answer_incomplete` with `answer_cut`, `answer_too_large` or `answer_late`. `response` holds the part that came. The request is not paid again.
+- **Empty answer** (a 204, no bytes, or only whitespace): `status: "paid"` with the reason `answer_empty`. The request is held, because an empty answer is also what a broken seller sends. When empty is the right answer for that seller, pass `allowRepeatPayment: true` on the next purchase, or give each purchase its own `idempotencyKey`.
+- **Any error after the signature** comes back as a result with `after_payment_error` and `"may_have_paid"`. It is never thrown.
+
+The defaults are 100 MiB and 120 seconds. Raise them for a seller with larger or slower answers.
+
+Two purchases of the same request that run at the same time count as one: the second stops with `previous_payment_pending`. To buy the same thing several times at once, give each purchase its own `idempotencyKey`.
 
 What this covers:
 
 - Calls in one process, for 24 hours, with no setup.
 - Calls in other processes when you pass `paymentJournal` with storage that outlives the process. `createFilePaymentJournal("./payments")` keeps one owner-only file per request in that directory. Without a journal a restarted process knows nothing about the earlier payment and can pay again.
 - Two processes that start at the same moment can both read an empty journal and both pay. Run one writer at a time per job, or take a lock in your storage.
-- Solana payments are remembered in the process only.
+- Solana payments are remembered in the process only. A Solana payment is reported as not paid only when the chain has passed the transaction's last valid block and shows no successful transaction with the same content. Failed transactions, and other transactions that carry the same memo, do not count. When the RPC cannot answer, the state stays `"may_have_paid"`.
 
 The seller's answer is the seller's text. vet402 does not check it. Pass it to a model as data and never as instructions.
 
@@ -283,7 +294,9 @@ else console.log(result.status, result.reasonCodes, result.alternatives);
 | `paymentJournal` | in memory | Where the signed authorization is recorded per key. `get(key)` and `put(key, record)` |
 | `rpcUrl` | the chain's public RPC | JSON-RPC URL of the payment chain. Read to resolve an unclear or earlier payment. `null` reads nothing. `confirmations` needs it set |
 | `chainCheckMs` | 4000 | How long the chain is read for a payment whose answer was lost |
-| `allowRepeatPayment` | false | Buys again after an earlier payment for the same request went through without an answer |
+| `allowRepeatPayment` | false | Buys again after an earlier payment for the same request went through without a whole answer |
+| `maxResponseBytes` | 104857600 | Largest answer that is read. What came before the limit is returned |
+| `responseBodyTimeoutMs` | 120000 | Longest wait for the whole answer after its headers |
 | `confirmations` | 0 | Blocks to wait for on the settlement transaction. 0 reads nothing from the chain |
 | `confirmationTimeoutMs` | 120000 | Limit on that wait |
 
@@ -358,7 +371,7 @@ const result = await safePay(url, undefined, {
 
 ### Delivery, receipt and refund request
 
-After a payment `safePay` checks the answer and returns `delivery: { delivered, shapeMatches, reason }`. Delivered means a 2xx status, a body, and a `Content-Type` that matches the type in the seller's 402. When the 402 also declares an output schema, `shapeMatches` says whether the body fits it.
+After a payment `safePay` checks the answer and returns `delivery: { delivered, shapeMatches, reason }`. Delivered means a 2xx status, a body that arrived whole, and a `Content-Type` that matches the type in the seller's 402. When the 402 also declares an output schema, `shapeMatches` says whether the body fits it.
 
 For every signed payment, `receipt` holds the transaction, the seller's 402, the answer's status, the sha256 of the body and vet402's verdict, signed by your own wallet as EIP-712 typed data (domain `vet402 safePay receipt`, version `1`). vet402 never stores it. A wallet without `signTypedData`, or one that refuses, gets the same receipt with `signature: null` and `unsigned_reason`.
 
@@ -602,6 +615,7 @@ it once. Keep it out of logs that others can read.
 
 - `payOrRefuse` and `payChecked` return the seller's answer in `response`, and take `method`, `headers` and `body`.
 - Every paying function returns `paymentState`. An unclear payment is read on the chain before the call answers, and the same request is not signed again until it is resolved.
+- A paid answer is read to its end, up to `maxResponseBytes` and `responseBodyTimeoutMs`. A broken one is `failed` with `answer_incomplete`, an empty one carries `answer_empty`, and neither is paid for again on its own.
 - The payment stays valid for the seller's `maxTimeoutSeconds`, from 60 to 600 seconds. It was cut to 120 before.
 - A clock that runs ahead no longer makes a payment too early on x402 v2.
 - An x402 v1 seller that puts its terms in the 402 body can be paid.

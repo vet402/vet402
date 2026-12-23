@@ -292,6 +292,8 @@ export async function findAndPay(source, init, options) {
         ...(options.onUndelivered === undefined ? {} : { onUndelivered: options.onUndelivered }),
         ...(options.rpcUrl === undefined ? {} : { rpcUrl: options.rpcUrl }),
         ...(options.chainCheckMs === undefined ? {} : { chainCheckMs: options.chainCheckMs }),
+        ...(options.maxResponseBytes === undefined ? {} : { maxResponseBytes: options.maxResponseBytes }),
+        ...(options.responseBodyTimeoutMs === undefined ? {} : { responseBodyTimeoutMs: options.responseBodyTimeoutMs }),
         // A store the caller made is a fresh job, so what this process remembers for other jobs does not hold it.
         ...(options.signatureStore === undefined ? {} : { journalScope: options.signatureStore }),
         fetch: fetchFn,

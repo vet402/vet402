@@ -7,6 +7,7 @@ import { createServer } from "node:http";
 import { AsyncLocalStorage } from "node:async_hooks";
 import { createHash } from "node:crypto";
 import { createRequire } from "node:module";
+import { gzipSync } from "node:zlib";
 import { decodeFunctionData, encodeAbiParameters, encodeEventTopics, encodeFunctionResult, getAddress, parseAbi, recoverTypedDataAddress, serializeSignature } from "viem";
 import { generatePrivateKey, privateKeyToAccount } from "viem/accounts";
 
@@ -54,7 +55,7 @@ export function createOfficialWorld({ payTo = privateKeyToAccount(generatePrivat
   const balances = new Map([[buyer.address, buyerBalance]]);
   const used = new Map(); // nonce -> tx
   const receipts = new Map();
-  const chain = { down: false, timeShift: 0, head: 1000, calls: [] };
+  const chain = { down: false, timeShift: 0, apiShift: 0, head: 1000, calls: [] };
   const balanceOf = (a) => balances.get(getAddress(a)) ?? 0n;
   const now = () => Math.floor(realNow() / 1000) + chain.timeShift;
 
@@ -115,7 +116,7 @@ export function createOfficialWorld({ payTo = privateKeyToAccount(generatePrivat
     waitForTransactionReceipt: async ({ hash }) => ({ status: "success", logs: receipts.get(hash).logs }),
   };
   const facilitator = new x402Facilitator().register(NETWORK, new FacilitatorScheme(signer)).registerV1("base", new FacilitatorSchemeV1(signer));
-  const seen = { seller: [], api: [], egress: [], authorizations: [] };
+  const seen = { seller: [], api: [], egress: [], authorizations: [], sentBytes: 0 };
 
   const resources = new x402ResourceServer({
     verify: (p, r) => facilitator.verify(p, r),
@@ -146,11 +147,71 @@ export function createOfficialWorld({ payTo = privateKeyToAccount(generatePrivat
     return json(200, { ok: true, path: url.pathname, query: url.search, method: req.method, got: body, contentType: req.headers.get("content-type"), custom: req.headers.get("x-custom") });
   };
 
+  /** Answers a seller can give after the money moved, by path. Null when the path is not one of them. */
+  const afterSettle = (fault, headers) => {
+    const h = new Headers(headers);
+    h.set("date", new Date(realNow()).toUTCString());
+    if (!h.has("content-type")) h.set("content-type", "application/json");
+    const text = new TextEncoder().encode('{"ok":true,"rows":[1,2');
+    /** Sends `first`, then does what `then` says on each further read. */
+    const stream = (first, then) => {
+      let n = 0;
+      return new ReadableStream({ pull: (c) => (n++ === 0 ? c.enqueue(first) : then(c)) });
+    };
+    const odd = (status, body, statusText = "") => {
+      const res = new Response(body, { headers: h });
+      Object.defineProperties(res, { status: { value: status }, ok: { value: status >= 200 && status < 300 }, statusText: { value: statusText } });
+      return res;
+    };
+    const reset = (c) => c.error(new TypeError("terminated"));
+    switch (fault) {
+      case "cut": return new Response(stream(text, reset), { headers: h });
+      case "cutfirst": return new Response(new ReadableStream({ pull: reset }), { headers: h });
+      case "badgzip": {
+        const packed = gzipSync("x".repeat(200_000)).subarray(0, 120);
+        return new Response(new Blob([packed]).stream().pipeThrough(new DecompressionStream("gzip")), { headers: h });
+      }
+      case "stall": return new Response(stream(text, () => new Promise(() => {})), { headers: h });
+      case "drip": return new Response(stream(text, async (c) => { await new Promise((r) => setTimeout(r, 20)); c.enqueue(new Uint8Array([32])); }), { headers: h });
+      case "endless": return new Response(stream(text, (c) => { seen.sentBytes += 65_536; c.enqueue(new Uint8Array(65_536).fill(120)); }), { headers: h });
+      case "bomb": {
+        const packed = gzipSync(new Uint8Array(64 * 1024 * 1024));
+        return new Response(new Blob([packed]).stream().pipeThrough(new DecompressionStream("gzip")), { headers: h });
+      }
+      case "empty": return new Response("", { headers: h });
+      case "blank": return new Response(" \r\n", { headers: h });
+      case "s204": return new Response(null, { status: 204, headers: h });
+      case "s205": return odd(205, null);
+      case "s205body": return odd(205, text);
+      case "s999": return odd(999, text, "Request denied");
+      case "s600": return odd(600, "no");
+      case "status-words": return odd(200, '{"ok":true}', "\u3042\n");
+      case "charset": {
+        h.set("content-type", "text/plain; charset=no-such-charset");
+        return new Response(new Uint8Array([0xff, 0xfe, 0x00, 0xd8, 0x41]), { headers: h });
+      }
+      case "othertype": {
+        h.set("content-type", "text/html");
+        return new Response("<p>bought</p>", { headers: h });
+      }
+      default: return null;
+    }
+  };
+
   async function v1Seller(url, req, body) {
     const requirements = {
       scheme: "exact", network: "base", maxAmountRequired: "10000", resource: url.href, description: "t", mimeType: "application/json",
       payTo, maxTimeoutSeconds: 300, asset: USDC, extra: { name: "USD Coin", version: "2" },
     };
+    if (url.pathname === "/v1/deep") {
+      // An output shape nested far past the call stack, and an answer nested just as far.
+      const n = 20_000;
+      const terms = JSON.stringify({ x402Version: 1, accepts: [{ ...requirements, outputSchema: { output: "HERE" } }] });
+      if (req.headers.get("x-payment") === null) {
+        return new Response(terms.replace('"HERE"', `${'{"items":'.repeat(n)}{"type":"string"}${"}".repeat(n)}`), { status: 402, headers: { "content-type": "application/json" } });
+      }
+    }
+    if (url.pathname === "/v1/claims2") return json(402, { x402Version: 2, accepts: [requirements] });
     const sent = req.headers.get("x-payment");
     const unpaid = (error) => json(402, { x402Version: 1, error, accepts: [requirements] });
     if (sent === null) return unpaid("X-PAYMENT header is required");
@@ -159,7 +220,9 @@ export function createOfficialWorld({ payTo = privateKeyToAccount(generatePrivat
     if (!v.isValid) return unpaid(v.invalidReason);
     const s = await facilitator.settle(payload, requirements);
     if (!s.success) return unpaid(s.errorReason);
-    const res = answer(url, req, body);
+    const res = url.pathname === "/v1/deep"
+      ? new Response("[".repeat(20_000) + "]".repeat(20_000), { headers: { "content-type": "application/json" } })
+      : answer(url, req, body);
     res.headers.set("x-payment-response", b64(s));
     return res;
   }
@@ -198,6 +261,9 @@ export function createOfficialWorld({ payTo = privateKeyToAccount(generatePrivat
     const settled = await settle();
     if (!settled.success) return new Response("{}", { status: settled.response.status, headers: settled.response.headers });
     if (fault === "drop") throw new TypeError("fetch failed");
+    const [kind, how] = fault.split(".");
+    const given = afterSettle(kind, how === "norsp" ? {} : settled.headers);
+    if (given !== null) return given;
     if (fault === "boom") return new Response("boom", { status: 500 });
     const res = answer(url, req, body);
     if (fault !== "norsp") for (const [k, v] of Object.entries(settled.headers)) res.headers.set(k, v);
@@ -205,7 +271,7 @@ export function createOfficialWorld({ payTo = privateKeyToAccount(generatePrivat
   }
 
   function api(url) {
-    const at = new Date(realNow()).toISOString();
+    const at = new Date(realNow() + chain.apiShift * 1000).toISOString();
     const path = url.pathname.replace(/^\/api\/v1/, "");
     if (path === "/resolve") {
       const target = url.searchParams.get("q");
@@ -217,7 +283,7 @@ export function createOfficialWorld({ payTo = privateKeyToAccount(generatePrivat
         subject: { type: "resource", id: path.split("/")[2] ?? "" }, role: "payer", recommendation: verdict, reason_codes: ["l0_pass"],
         facts: { l0: { status: "pass" }, l1: { n_delivered: 3, n_attempts: 3 }, l2: { status: "undeclared" }, payees: [`${NETWORK}:${payTo}`] },
         evidence: [], degraded: false, policy: "allow_only", rules_version: "test", scoredAt: at,
-        cacheExpiresAt: new Date(realNow() + 300_000).toISOString(), alternatives: [],
+        cacheExpiresAt: new Date(realNow() + chain.apiShift * 1000 + 300_000).toISOString(), alternatives: [],
         verified_terms: { pay_to: payTo, asset: USDC, amount: verifiedAmount, network: NETWORK, scheme: "exact", decimals: 6, protocol: "x402", purchase_id: null, verified_at: at },
         verified_pay_to_by_network: [{ network: NETWORK, pay_to: payTo }],
       });
@@ -302,7 +368,8 @@ export async function withBuyerClock(seconds, task) {
 
 /**
  * Serves a world to other processes. A child started with `--import tests/_relay-fetch.mjs` and WORLD_RELAY set sends
- * every fetch here, with the address it meant to reach. A connection the world cuts is cut for the child too.
+ * every fetch here, with the address it meant to reach. Bodies are streamed, and a connection the world cuts is cut for
+ * the child too.
  */
 export async function relayWorld(world) {
   const server = createServer(async (req, res) => {
@@ -313,8 +380,18 @@ export async function relayWorld(world) {
       const body = Buffer.concat(chunks);
       const answer = await world.fetch(req.headers["x-relay-url"], { method: req.method, headers, ...(body.length > 0 ? { body } : {}) });
       res.writeHead(answer.status, Object.fromEntries(answer.headers));
-      res.end(Buffer.from(await answer.arrayBuffer()));
+      const reader = answer.body?.getReader();
+      req.socket.on("close", () => reader?.cancel().catch(() => undefined));
+      for (;;) {
+        const step = await (reader?.read() ?? { done: true });
+        if (step.done) break;
+        if (!res.write(step.value)) await Promise.race([new Promise((r) => res.once("drain", r)), new Promise((r) => res.once("close", r))]);
+        if (res.destroyed) return;
+      }
+      res.end();
     } catch {
+      // What was written before the cut still has to leave.
+      if (res.headersSent) await new Promise((r) => setTimeout(r, 30));
       req.socket.destroy();
     }
   });

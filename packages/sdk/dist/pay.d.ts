@@ -45,6 +45,13 @@ export type PayOptions = {
      */
     paidResponseTimeoutMs?: number;
     /**
+     * Limits on the body of the paid answer: its size (default 100 MiB) and the time from the headers to its end
+     * (default 120000 ms). Past either one the part that arrived is returned with `answer_incomplete`, and the same
+     * request is not paid again. Raise them for large files and long streams.
+     */
+    maxResponseBytes?: number;
+    responseBodyTimeoutMs?: number;
+    /**
      * JSON-RPC URL read after a signed payment whose result is unclear, and before the same request is signed again.
      * Default: the chain's public RPC (`https://mainnet.base.org` on Base). `null` reads nothing, and then an unclear
      * payment stays `may_have_paid`.
@@ -59,7 +66,11 @@ export type PayOptions = {
      * signature, so a retry from another process does not pay again. Default: memory of this process, for 24 hours.
      */
     paymentJournal?: SafePayJournal;
-    /** Buy again although an earlier payment for the same request went through without an answer. Default false. */
+    /**
+     * Buy again although an earlier payment for the same request went through without a complete answer. Default false.
+     * It never signs while the earlier payment can still settle. A seller whose right answer is an empty body needs it
+     * for every purchase after the first.
+     */
     allowRepeatPayment?: boolean;
     /** Used by safePay to name the journal it writes itself. */
     journalScope?: object;
@@ -68,12 +79,13 @@ export type PayStatus = "paid" | "refused" | "failed" | "no_payment_required";
 export type PayResult = {
     /**
      * "paid": the seller confirmed settlement with a transaction id and a 2xx answer other than 202. "refused": nothing was signed.
-     * "failed": a payment may exist, so read `receipt` before trying again. This includes a seller that said
+     * "failed": a payment may exist, so read `paymentState` before trying again. This includes an answer that broke off
+     * (`answer_incomplete`, with the part that arrived in `response`), and a seller that said
      * success but named no transaction, or answered 202 or a non-2xx status (reason code `settle_unconfirmed`).
      * "no_payment_required": the seller answered without asking for payment.
      */
     status: PayStatus;
-    /** The seller's answer. Null when no answer is available. */
+    /** The seller's answer, already received, so reading it cannot fail. Null when no answer is available. */
     response: Response | null;
     /** vet402's verdict for this URL. Null when vet402 returned none. */
     recommendation: string | null;

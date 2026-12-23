@@ -42,6 +42,9 @@ export type FindAndPayOptions = {
     rpcUrl?: string | null;
     /** How long the chain is read again for a payment whose answer was lost. Default 4000 ms. */
     chainCheckMs?: number;
+    /** Limits on the body of the paid answer. Defaults 100 MiB and 120000 ms. */
+    maxResponseBytes?: number;
+    responseBodyTimeoutMs?: number;
 };
 /**
  * Why a remembered signature must not be signed again.

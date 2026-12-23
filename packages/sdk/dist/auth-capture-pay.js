@@ -22,6 +22,7 @@
 import { AuthCaptureEvmScheme } from "@x402/evm/auth-capture/client";
 import { encodeAbiParameters, keccak256, zeroAddress } from "viem";
 import { AUTH_CAPTURE_EIP3009_COLLECTOR_V1_1, AUTH_CAPTURE_ESCROW_V1_1, DEFAULT_DELIVERY_TIMEOUT_MS, classifyDelivery, isAuthCaptureEligible, outcomeFromState, readAuthCaptureState, recoveryFor, } from "./auth-capture.js";
+import { readPaidAnswer } from "./paid-answer.js";
 import { sellerRequestInit } from "./seller-request.js";
 import { acceptedEcho, assertHttpsSellerResource, authorizationWindowSeconds, MAX_AUTHORIZATION_WINDOW_SECONDS, parseSettlementResponse, } from "./x402-pay.js";
 const PAYMENT_INFO_TYPEHASH = keccak256(new TextEncoder().encode("PaymentInfo(address operator,address payer,address receiver,address token,uint120 maxAmount,uint48 preApprovalExpiry,uint48 authorizationExpiry,uint48 refundExpiry,uint16 minFeeBps,uint16 maxFeeBps,address feeReceiver,uint256 salt)"));
@@ -49,7 +50,10 @@ export function hashPaymentInfo(chainId, info, payer, escrow) {
     return keccak256(encodeAbiParameters([{ type: "uint256" }, { type: "address" }, { type: "bytes32" }], [BigInt(chainId), escrow, inner]));
 }
 function toBase64(text) {
-    return btoa(String.fromCharCode(...new TextEncoder().encode(text)));
+    let binary = "";
+    for (const b of new TextEncoder().encode(text))
+        binary += String.fromCharCode(b);
+    return btoa(binary);
 }
 function sameAddr(a, b) {
     return typeof a === "string" && a.toLowerCase() === b.toLowerCase();
@@ -99,10 +103,6 @@ function guardedSigner(account, accept, profile, nowSec, onSigning) {
             return signature;
         },
     };
-}
-/** 本文を文字列で読む口（無ければ null）。 */
-function bodyReader(response) {
-    return typeof response.text === "function" ? response.text() : null;
 }
 /**
  * 署名して、元のリクエストを PAYMENT-SIGNATURE 付きで**1回だけ**売り手へ再送し、答えを待つ。判定はしない
@@ -162,7 +162,12 @@ export async function executeAuthCapturePayment(args) {
         payload,
     }));
     const timeoutMs = args.deliveryTimeoutMs ?? DEFAULT_DELIVERY_TIMEOUT_MS;
+    const endsAt = Date.now() + timeoutMs;
     const controller = new AbortController();
+    const aborted = new Promise((_, reject) => {
+        controller.signal.addEventListener("abort", () => reject(new Error("timeout")), { once: true });
+    });
+    aborted.catch(() => undefined);
     let timedOut = false;
     const timer = setTimeout(() => {
         timedOut = true;
@@ -173,25 +178,28 @@ export async function executeAuthCapturePayment(args) {
     let settlement = null;
     let answer = null;
     try {
-        const response = await args.fetch(args.resource, {
+        // signal を見ない fetch でも、期限で必ず返る。
+        const flight = args.fetch(args.resource, {
             ...sellerRequestInit({ method: args.method, headers: args.headers, body: args.body }, { headerName: "PAYMENT-SIGNATURE", headerValue: header }),
             redirect: "error",
             signal: controller.signal,
         });
-        // 下で本文を読んで届いたかを決めるので、呼び手へ渡す写しを先に取る。
-        answer = typeof response?.clone === "function" ? response.clone() : null;
+        flight.catch(() => undefined);
+        const response = await Promise.race([flight, aborted]);
         status = typeof response?.status === "number" ? response.status : null;
         settlement = parseSettlementResponse(response?.headers);
-        const reading = response ? bodyReader(response) : null;
-        if (reading !== null) {
-            // 本文の読みも同じ時間に入れる（ヘッダだけ返して本文を流さない売り手を、届いたと数えない）。
-            const aborted = new Promise((_, reject) => {
-                controller.signal.addEventListener("abort", () => reject(new Error("timeout")), { once: true });
-                if (controller.signal.aborted)
-                    reject(new Error("timeout"));
-            });
-            body = await Promise.race([reading, aborted]).catch(() => null);
-        }
+        // 本文の読みも同じ時間に入れる（ヘッダだけ返して本文を流さない売り手を、届いたと数えない）。届いた分は返す。
+        // 読み終えるまでの時計は readPaidAnswer が持つ。
+        clearTimeout(timer);
+        const got = await readPaidAnswer(response, {
+            timeoutMs: Math.max(1, endsAt - Date.now()),
+            ...(args.maxResponseBytes === undefined ? {} : { maxBytes: args.maxResponseBytes }),
+        });
+        answer = got.response;
+        timedOut = got.reading === "late";
+        if (timedOut)
+            controller.abort();
+        body = got.reading === "complete" && typeof answer.clone === "function" ? await answer.clone().text() : got.reading === "empty" ? "" : null;
     }
     catch {
         // 接続できない・時間切れ。届かなかった。
@@ -254,7 +262,7 @@ export async function executeAuthCapturePayment(args) {
         authorization,
         settlement,
         responseStatus: timedOut ? null : status,
-        response: timedOut ? null : answer,
+        response: answer,
         receipt,
     };
 }

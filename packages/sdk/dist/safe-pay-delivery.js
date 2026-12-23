@@ -143,6 +143,9 @@ export function judgeDelivery(answer, declared) {
         return { delivered: false, shapeMatches: null, reason: "no_response" };
     if (answer.status < 200 || answer.status > 299)
         return { delivered: false, shapeMatches: null, reason: "status_not_2xx" };
+    // The body broke off, never ended, or went past the size limit.
+    if (answer.broken === true)
+        return { delivered: false, shapeMatches: null, reason: "incomplete_body" };
     if (answer.body.byteLength === 0)
         return { delivered: false, shapeMatches: null, reason: "empty_body" };
     if (!contentTypeMatches(declared.mimeType, answer.contentType)) {

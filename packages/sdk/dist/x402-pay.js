@@ -102,7 +102,11 @@ function randomNonce() {
     return `0x${Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("")}`;
 }
 function toBase64(text) {
-    return btoa(String.fromCharCode(...new TextEncoder().encode(text)));
+    // 1文字ずつ組む。展開（...）は、売り手が大きな accept を返した時に、署名の後で例外になる。
+    let binary = "";
+    for (const b of new TextEncoder().encode(text))
+        binary += String.fromCharCode(b);
+    return btoa(binary);
 }
 function fromBase64(raw) {
     return new TextDecoder().decode(Uint8Array.from(atob(raw), (c) => c.charCodeAt(0)));

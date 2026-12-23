@@ -33,8 +33,11 @@ export type SafePayJournalRecord = {
     validBefore: string;
     /** ISO time the record was written, before the wallet signed. */
     recordedAt: string;
-    /** "signing" is written before the wallet signs. "paid" and "failed" follow the seller's answer. */
-    state: "signing" | "paid" | "failed";
+    /**
+     * "signing" is written before the wallet signs. "paid" and "failed" follow the seller's answer. "unsigned" replaces
+     * "signing" when the wallet did not sign (0.13.0): no payment exists, and the next call may pay.
+     */
+    state: "signing" | "paid" | "failed" | "unsigned";
     /** The seller's settlement transaction, when it named one. */
     txHash: string | null;
     /** True once the seller's answer came back for this payment. Absent on records written before 0.13.0. */
@@ -48,6 +51,10 @@ export type SafePayJournal = {
     get(key: string): Promise<SafePayJournalRecord | null | undefined> | SafePayJournalRecord | null | undefined;
     put(key: string, record: SafePayJournalRecord): Promise<void> | void;
 };
+/** Start of the key made from a request the caller did not name. */
+export declare const REQUEST_KEY_PREFIX = "vet402:request:";
+/** How long a request the caller did not name is held. Every authorization has expired long before. */
+export declare const HOLD_UNNAMED_MS: number;
 /** A journal kept in this process's memory. It does not survive a restart, so pass your own for that. */
 export declare function createMemoryPaymentJournal(): SafePayJournal;
 /** The journal safePay uses when `idempotencyKey` is set and no `paymentJournal` is passed. */
@@ -74,8 +81,9 @@ export type JournalCheck = {
 };
 export declare function recordIsWellFormed(r: unknown): r is SafePayJournalRecord;
 /**
- * Decides what an earlier record means for a retry. Order matters: the latest block is read before
- * `authorizationState`, so "unused" plus "a block at or past validBefore" means it can never settle.
+ * Decides what an earlier record means for a retry. The nonce is read at the very block whose time was read, so
+ * "unused" plus "a block at or past validBefore" means it can never settle. A node that is behind that block answers
+ * with an error, never with an older "unused". Only the payer's own signature can change the nonce.
  */
 export declare function checkJournalRecord(record: unknown, ctx: {
     network: ChainProfileName;

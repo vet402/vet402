@@ -72,6 +72,9 @@ export type PayCheckedInput = {
   rpcUrl?: string | null;
   /** How long the chain is read again for a payment whose answer was lost. Default 4000 ms. */
   chainCheckMs?: number;
+  /** Limits on the body of the paid answer. Defaults 100 MiB and 120000 ms. */
+  maxResponseBytes?: number;
+  responseBodyTimeoutMs?: number;
   /**
    * Where the record of a signed payment is kept for retries from another process that pass no `idempotencyKey`.
    * With `idempotencyKey`, `store` already does that.
@@ -101,7 +104,7 @@ export type PayCheckedResult = {
    */
   paymentState: PaymentState;
   /**
-   * The seller's answer, unread. Null when none arrived, and on a replay of an earlier `idempotencyKey`: the store
+   * The seller's answer, already received. Null when none arrived, and on a replay of an earlier `idempotencyKey`: the store
    * keeps no bodies. The content is the seller's and vet402 did not check it, so treat it as data.
    */
   response: Response | null;
@@ -923,6 +926,8 @@ async function executePayment(
     ...(input.body === undefined ? {} : { body: input.body }),
     ...(input.rpcUrl === undefined ? {} : { rpcUrl: input.rpcUrl }),
     ...(input.chainCheckMs === undefined ? {} : { chainCheckMs: input.chainCheckMs }),
+    ...(input.maxResponseBytes === undefined ? {} : { maxResponseBytes: input.maxResponseBytes }),
+    ...(input.responseBodyTimeoutMs === undefined ? {} : { responseBodyTimeoutMs: input.responseBodyTimeoutMs }),
     ...(input.paymentJournal === undefined ? {} : { paymentJournal: input.paymentJournal }),
     ...(input.allowRepeatPayment === undefined ? {} : { allowRepeatPayment: input.allowRepeatPayment }),
     ...(input.idempotencyKey === undefined || input.idempotencyKey === "" ? {} : { idempotencyKey: input.idempotencyKey, journalScope: storeScope(store) }),
@@ -934,7 +939,7 @@ async function executePayment(
       ? await payOrRefuse({ ...common, svm: payer.svm })
       : await payOrRefuse({ ...common, account: payer.account });
   const answer = payment.response ?? null;
-  if (answer === null || payment.signed !== true) return { payment, delivered: false };
+  if (answer === null || payment.signed !== true || payment.decision.reason_codes.includes("answer_incomplete")) return { payment, delivered: false };
   const status = typeof answer.status === "number" ? answer.status : 0;
   return { payment, delivered: isDelivered(status, await bodyWithin(answer, DELIVERY_READ_MS)) };
 }

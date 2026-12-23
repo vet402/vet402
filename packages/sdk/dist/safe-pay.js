@@ -39,7 +39,8 @@ import { CHAIN_PROFILES } from "./chain-profile.js";
 import { DEFAULT_API_URL } from "./index.js";
 import { pay } from "./pay.js";
 import { DEFAULT_MAX_PER_TX_USD } from "./pay-or-refuse.js";
-import { DEFAULT_PAYMENT_RPC_URLS, forgetPayment, linkRequest, paymentRequestKey, readEarlierPayment, } from "./payment-guard.js";
+import { DEFAULT_PAYMENT_RPC_URLS, forgetPayment, isUnsigned, linkRequest, paymentRequestKey, readEarlierPayment, } from "./payment-guard.js";
+import { answerFromBytes, answerReasons, readPaidAnswer } from "./paid-answer.js";
 import { readChallengeHeader } from "./seller-request.js";
 import { decodePaymentRequired, judgeDelivery, readDeclaredOutput } from "./safe-pay-delivery.js";
 import { checkJournalRecord, defaultPaymentJournal, rpcCaller, waitForConfirmations, } from "./safe-pay-journal.js";
@@ -159,6 +160,8 @@ function capturingFetch(base, apiBase, resource, checkTimeoutMs, expectInputShap
         return new Response(text, { status: res.status, statusText: res.statusText, headers: res.headers });
     };
 }
+/** Longest wait for the wallet to sign the receipt. The payment is made by then, so the answer does not wait for it longer. */
+const RECEIPT_SIGN_TIMEOUT_MS = 60_000;
 /** Reason codes pay() returns when the seller sent no 402 and pay() did not reach vet402. */
 const NO_402_REASONS = new Set(["no_payment_request", "seller_unreachable"]);
 /**
@@ -247,7 +250,11 @@ function refundText(r) {
             ? `I paid ${price} for ${r.resource}${r.network ? ` on ${r.network}` : ""}.`
             : `I signed a payment of ${price} for ${r.resource}${r.network ? ` on ${r.network}` : ""}. It may have settled.`,
         r.txHash ? `The payment transaction is ${r.txHash}.` : "The seller did not name a transaction for the payment.",
-        `The paid answer did not arrive (${r.reason}).`,
+        r.reason === "content_type_mismatch"
+            ? "The paid answer is not of the type the 402 declared."
+            : r.reason === "incomplete_body"
+                ? "The paid answer broke off before its end."
+                : `The paid answer did not arrive (${r.reason}).`,
         "Please send the answer or refund the payment to the paying address.",
         "The signed receipt and the 402 that asked for the payment are attached.",
     ];
@@ -390,7 +397,8 @@ export async function safePay(url, init, options) {
         }
         if (prev !== null && prev !== undefined) {
             previousPayment = prev;
-            const check = await checkJournalRecord(prev, { network, rpc });
+            // The wallet did not sign for this record, so there is no payment to look for.
+            const check = isUnsigned(prev) ? { kind: "unsigned" } : await checkJournalRecord(prev, { network, rpc });
             if (check.kind === "used") {
                 if (check.txHash !== null && previousPayment.txHash !== check.txHash)
                     previousPayment = { ...previousPayment, txHash: check.txHash };
@@ -452,7 +460,21 @@ export async function safePay(url, init, options) {
                         // Not written means a retry could not find it, so the wallet is not asked to sign.
                         throw new Error(`payment_journal_unwritable: ${err instanceof Error ? err.message : String(err)}`);
                     }
-                    signingRecord = record;
+                    try {
+                        const signature = await options.account.signTypedData(typed);
+                        signingRecord = record;
+                        return signature;
+                    }
+                    catch (err) {
+                        // No signature, no payment. An earlier purchase the caller chose to repeat keeps its record.
+                        try {
+                            await journal.put(idempotencyKey, previousPayment ?? { ...record, state: "unsigned" });
+                        }
+                        catch {
+                            // The "signing" record stays and holds the job until it expires.
+                        }
+                        throw err;
+                    }
                 }
                 return options.account.signTypedData(typed);
             },
@@ -619,24 +641,29 @@ export async function safePay(url, init, options) {
     let receiptStoreError = null;
     if (done !== null && (done.result.status !== "refused" || done.result.signed)) {
         const pr = done.result;
+        // Nothing below may throw: the money can be gone by now, and an exception would hide that.
         let bodyBytes = null;
+        // A paid answer was read to its end, or to where it broke off, inside pay(). A free one is read here.
+        let broken = pr.reasonCodes.includes("answer_incomplete");
         if (pr.response !== null) {
-            try {
-                bodyBytes = new Uint8Array(await pr.response.arrayBuffer());
+            const got = await readPaidAnswer(pr.response, { maxBytes: options.maxResponseBytes, timeoutMs: options.responseBodyTimeoutMs });
+            if (got.reading !== "complete" && got.reading !== "empty") {
+                broken = true;
+                extra.push(...answerReasons(got.reading).filter((c) => !pr.reasonCodes.includes(c)));
             }
-            catch {
-                bodyBytes = new Uint8Array(0);
-            }
-            response = new Response(bodyBytes.byteLength === 0 && (pr.response.status === 204 || pr.response.status === 304) ? null : bodyBytes, {
-                status: pr.response.status,
-                statusText: pr.response.statusText,
-                headers: pr.response.headers,
-            });
+            bodyBytes = await got.response.arrayBuffer().then((b) => new Uint8Array(b), () => new Uint8Array(0));
+            response = answerFromBytes(pr.response, [bodyBytes]);
             finalUrl = done.url;
         }
-        const challenge = decodePaymentRequired(done.cap.paymentRequired);
-        const declared = readDeclaredOutput(challenge, pr.receipt?.payTo ?? null);
-        delivery = judgeDelivery(pr.response === null ? null : { status: pr.response.status, contentType: pr.response.headers.get("content-type"), body: bodyBytes ?? new Uint8Array(0) }, declared);
+        const contentType = response?.headers.get("content-type") ?? null;
+        try {
+            delivery = judgeDelivery(response === null ? null : { status: response.status, contentType, body: bodyBytes ?? new Uint8Array(0), broken }, readDeclaredOutput(decodePaymentRequired(done.cap.paymentRequired), pr.receipt?.payTo ?? null));
+        }
+        catch {
+            // The seller's own 402 or answer is too deep or too odd to compare. What arrived is judged without the declaration.
+            extra.push("declared_output_unreadable");
+            delivery = judgeDelivery(response === null ? null : { status: response.status, contentType, body: bodyBytes ?? new Uint8Array(0), broken }, { mimeType: null, outputSchema: null });
+        }
         const bodySha256 = bodyBytes !== null && bodyBytes.byteLength > 0 ? await sha256Hex(bodyBytes) : null;
         if (pr.signed) {
             const challengeSha256 = done.cap.paymentRequired === null ? ZERO_BYTES32 : await sha256Hex(done.cap.paymentRequired);
@@ -658,7 +685,11 @@ export async function safePay(url, init, options) {
                 issuedAt: Math.floor(Date.now() / 1000),
             };
             // A payer that is not an EVM address cannot sign this typed data, so it gets the unsigned copy.
-            receipt = await signSafePayReceipt(/^0x[0-9a-fA-F]{40}$/.test(payer) ? options.account : {}, message, done.cap.paymentRequired);
+            const unsignedReceipt = await signSafePayReceipt({}, message, done.cap.paymentRequired);
+            receipt = !/^0x[0-9a-fA-F]{40}$/.test(payer)
+                ? unsignedReceipt
+                : await withDeadline(signSafePayReceipt(options.account, message, done.cap.paymentRequired), RECEIPT_SIGN_TIMEOUT_MS)
+                    .catch(() => ({ ...unsignedReceipt, unsigned_reason: "sign_failed" }));
             if (options.receiptStore !== undefined) {
                 try {
                     await appendJsonl(options.receiptStore, receipt);

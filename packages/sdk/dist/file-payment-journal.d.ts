@@ -5,7 +5,7 @@
  * A record of a purchase that was answered is removed, unless the caller named the job, because only unresolved
  * payments have to hold the next call.
  */
-import type { SafePayJournal } from "./safe-pay-journal.js";
+import { type SafePayJournal } from "./safe-pay-journal.js";
 /**
  * Keeps payment records in `dir`, which is created when missing. Processes that share the directory see each other's
  * payments. Two that start the same request at the same moment can still both sign.

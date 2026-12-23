@@ -1,3 +1,11 @@
+/**
+ * A payment journal on disk: one JSON file per request, readable by the owner only.
+ *
+ * It holds the authorization's public facts (nonce, payer, payee, amount, validity) and never a signature or a key.
+ * A record of a purchase that was answered is removed, unless the caller named the job, because only unresolved
+ * payments have to hold the next call.
+ */
+import { HOLD_UNNAMED_MS, recordIsWellFormed, REQUEST_KEY_PREFIX } from "./safe-pay-journal.js";
 async function fileOf(dir, key) {
     const { join } = await import("node:path");
     const { createHash } = await import("node:crypto");
@@ -12,20 +20,42 @@ export function createFilePaymentJournal(dir) {
         throw new Error("invalid_payment_journal: pass a directory path");
     return {
         get: async (key) => {
-            const { readFile } = await import("node:fs/promises");
+            const { readFile, rm, stat } = await import("node:fs/promises");
+            const path = await fileOf(dir, key);
+            let text;
             try {
-                return JSON.parse(await readFile(await fileOf(dir, key), "utf8"));
+                text = await readFile(path, "utf8");
             }
             catch (error) {
                 if (error?.code === "ENOENT")
                     return null;
                 throw error;
             }
+            let record = null;
+            let broken = null;
+            try {
+                record = JSON.parse(text);
+            }
+            catch (error) {
+                broken = error;
+            }
+            if (broken === null && recordIsWellFormed(record))
+                return record;
+            // A damaged file may stand for a live payment, so it stops the call. After the time a request is held for, it
+            // cannot, and the file goes. A job the caller named stays stopped until the caller looks.
+            if (key.startsWith(REQUEST_KEY_PREFIX) && Date.now() - (await stat(path)).mtimeMs > HOLD_UNNAMED_MS) {
+                await rm(path, { force: true });
+                return null;
+            }
+            if (broken !== null)
+                throw broken;
+            return record;
         },
         put: async (key, record) => {
             const { chmod, mkdir, open, rename, rm } = await import("node:fs/promises");
             const path = await fileOf(dir, key);
-            if (record.state === "paid" && record.delivered === true && key.startsWith("vet402:request:")) {
+            const answered = record.state === "paid" && record.delivered === true && key.startsWith(REQUEST_KEY_PREFIX);
+            if (answered || record.state === "unsigned") {
                 await rm(path, { force: true });
                 return;
             }

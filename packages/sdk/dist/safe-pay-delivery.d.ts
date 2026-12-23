@@ -14,7 +14,7 @@ export type SafePayDelivery = {
     /** True or false when the 402 declared an output shape. Null when it declared none. */
     shapeMatches: boolean | null;
     /**
-     * "ok", or the first reason it fails: "no_response", "status_not_2xx", "empty_body",
+     * "ok", or the first reason it fails: "no_response", "status_not_2xx", "empty_body", "incomplete_body",
      * "content_type_mismatch", "body_not_json", "shape_mismatch:<path>".
      */
     reason: string;
@@ -49,4 +49,5 @@ export declare function judgeDelivery(answer: {
     status: number;
     contentType: string | null;
     body: Uint8Array;
+    broken?: boolean;
 } | null, declared: DeclaredOutput): SafePayDelivery;

@@ -67,6 +67,9 @@ export type FindAndPayOptions = {
   rpcUrl?: string | null;
   /** How long the chain is read again for a payment whose answer was lost. Default 4000 ms. */
   chainCheckMs?: number;
+  /** Limits on the body of the paid answer. Defaults 100 MiB and 120000 ms. */
+  maxResponseBytes?: number;
+  responseBodyTimeoutMs?: number;
 };
 
 /**
@@ -420,6 +423,8 @@ export async function findAndPay(
     ...(options.onUndelivered === undefined ? {} : { onUndelivered: options.onUndelivered }),
     ...(options.rpcUrl === undefined ? {} : { rpcUrl: options.rpcUrl }),
     ...(options.chainCheckMs === undefined ? {} : { chainCheckMs: options.chainCheckMs }),
+    ...(options.maxResponseBytes === undefined ? {} : { maxResponseBytes: options.maxResponseBytes }),
+    ...(options.responseBodyTimeoutMs === undefined ? {} : { responseBodyTimeoutMs: options.responseBodyTimeoutMs }),
     // A store the caller made is a fresh job, so what this process remembers for other jobs does not hold it.
     ...(options.signatureStore === undefined ? {} : { journalScope: options.signatureStore }),
     fetch: fetchFn,
