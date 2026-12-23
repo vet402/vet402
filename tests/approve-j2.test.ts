@@ -383,3 +383,47 @@ test("#8 MCP: a differently cased approval_max_usd key refuses", async () => {
   const body = await mcpCall("/api/mcp?APPROVAL_MAX_USD=1", { url: "https://seller.example/x" });
   assert.deepEqual(body.result?.structuredContent?.codes, ["invalid_user_approval_cap"]);
 });
+
+// 上限 2 USDC に 2.01 USDC の売り手。絞り込みで落とし、値段の書かれていない候補は生の 402 の額で断る（2026-12-23・S1 の残り）。
+test("#5 query: a 2.01 USDC seller is refused under a 2 USDC cap, from the agent or from the user, and allowed at 2.01", async () => {
+  const seller = { url: "https://two.example/w", network: "eip155:8453", price_usd: 2.01 };
+  const run = async (cap: { max_amount_usd?: number; user_cap?: { kind: "cap"; atomic: bigint } }) => {
+    const asked: string[] = [];
+    const out = await requestApprovalFromQuery(
+      { query: "weather", ...cap },
+      { find: async () => findOut([seller]), request: async (input) => (asked.push(input.url), OK_APPROVAL(input.url)) },
+    );
+    return { asked: asked.length, codes: out.ok ? "ok" : out.codes[0] };
+  };
+  const refused = { asked: 0, codes: "no_approvable_seller" };
+  assert.deepEqual(await run({ max_amount_usd: 2 }), refused);
+  assert.deepEqual(await run({ user_cap: { kind: "cap", atomic: 2_000_000n } }), refused);
+  assert.deepEqual(await run({ max_amount_usd: 5, user_cap: { kind: "cap", atomic: 2_000_000n } }), refused);
+  assert.deepEqual(await run({ max_amount_usd: 2, user_cap: { kind: "cap", atomic: 5_000_000n } }), refused);
+  assert.deepEqual(await run({ max_amount_usd: 2.01 }), { asked: 1, codes: "ok" });
+});
+
+test("#5 query: a seller whose live 402 asks 2.01 USDC opens no approval under a 2 USDC cap, whatever the listing says", async () => {
+  const sellerAt = (amount: string) => ({ ...SELLER_ALLOW, verified_terms: { ...(SELLER_ALLOW as { verified_terms: object }).verified_terms, amount } });
+  const run = async (cap: { max_amount_usd?: number; user_cap?: { kind: "cap"; atomic: bigint } }, price_usd: number | null) => {
+    const { io, calls } = fakeIo();
+    io.readLive = (async () => ({
+      ok: true,
+      body: { http_status: 402 },
+      payableAccepts: [{ scheme: "exact", network: TERMS_BASE_NETWORK, amount: "2010000", asset: BASE_USDC, payTo: EOA }],
+    })) as unknown as RequestApprovalIo["readLive"];
+    const out = await requestApprovalFromQuery(
+      { query: "weather", ...cap },
+      {
+        find: async () => findOut([{ url: "https://api.example.org/x", network: "eip155:8453", price_usd }]),
+        request: (input) => requestPaymentApproval(FAKE_DB, NO_DEPS, input, (async () => sellerAt("2010000")) as never, io),
+      },
+    );
+    return { inserted: calls.insert, ok: out.ok, tried: out.ok ? [] : (out.tried ?? []).flatMap((t) => t.codes) };
+  };
+  for (const price of [null, 0.01]) {
+    assert.deepEqual(await run({ max_amount_usd: 2 }, price), { inserted: 0, ok: false, tried: ["amount_above_agent_cap"] });
+    assert.deepEqual(await run({ user_cap: { kind: "cap", atomic: 2_000_000n } }, price), { inserted: 0, ok: false, tried: ["amount_above_user_cap"] });
+    assert.equal((await run({ max_amount_usd: 2.01 }, price)).inserted, 1);
+  }
+});

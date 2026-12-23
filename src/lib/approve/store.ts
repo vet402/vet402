@@ -55,9 +55,9 @@ export async function issueApprovalActionToken(db: Db, id: string): Promise<stri
 
 export async function getApprovalById(db: Db, id: string): Promise<ApprovalRow | null> {
   const rows = await db.select().from(paymentApprovalRequests).where(eq(paymentApprovalRequests.id, id)).limit(1);
-  const row = rows[0];
+  let row = rows[0];
   if (!row) return null;
-  const now = new Date();
+  let now = new Date();
   if (row.status === "pending" && row.expiresAt <= now) {
     const closed = await db
       .update(paymentApprovalRequests)
@@ -67,8 +67,11 @@ export async function getApprovalById(db: Db, id: string): Promise<ApprovalRow |
     if (closed.length > 0) return { ...row, status: "expired" };
     // 読んだ後に、署名か却下が先に入った。古い行で「署名なしの期限切れ」と言うと二重払いの案内になるので、読み直す。
     const latest = await db.select().from(paymentApprovalRequests).where(eq(paymentApprovalRequests.id, id)).limit(1);
-    return latest[0] ?? null;
+    row = latest[0];
+    if (!row) return null;
+    now = new Date();
   }
+  // 読み直した行にも、ヘッダを消す時刻の決まりを同じように当てる。
   if (row.status === "approved" && row.headerClearAt && row.headerClearAt <= now && row.paymentHeaderValue) {
     await db
       .update(paymentApprovalRequests)
