@@ -37,6 +37,6 @@ export function homeVerdictTopReason(
     return reason_codes[0] ?? null;
   }
   const decisive = decisiveNegatives(recommendation, reason_codes, basis);
-  // A code the table does not know is shown over a neutral one. A neutral code never stands as the reason for WARN or BLOCK.
-  return decisive[0] ?? reason_codes.find((c) => reasonCodeDocOf(c) === null && !isL0Cause(c)) ?? null;
+  // A neutral or unknown code never stands as the reason for WARN or BLOCK.
+  return decisive[0] ?? null;
 }

@@ -71,7 +71,7 @@ export function keylessUtcDayCapConnectSentence(): string | null {
   return (
     "Without a key, the first " +
     KEYLESS_DAILY_FREE_LIMIT +
-    " calls per IP each UTC day are free on GET /api/v1/check, the /check page, /api/v1/decision, /api/v1/resources/{resourceId}/decision and MCP tools except check_x402_seller."
+    " calls per IP each UTC day are free on GET /api/v1/check, the /check page, /api/v1/decision, /api/v1/resources/{id}/decision and MCP tools except check_x402_seller."
   );
 }
 

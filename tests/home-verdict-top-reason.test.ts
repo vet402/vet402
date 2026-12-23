@@ -12,9 +12,9 @@ test("ALLOW picks delivery before l0_pass", () => {
   assert.equal(homeVerdictTopReason("ALLOW", ["l0_pass", "l1_delivered", "l2_conform"]), "l1_delivered");
 });
 
-test("an unknown code is shown over a neutral one", () => {
-  assert.equal(homeVerdictTopReason("WARN", ["custom_reason_xyz", "l0_pass"]), "custom_reason_xyz");
-  assert.equal(homeVerdictTopReason("WARN", ["l0_pass", "custom_reason_xyz"]), "custom_reason_xyz");
+test("an unknown code is not shown as the reason", () => {
+  assert.equal(homeVerdictTopReason("WARN", ["l0_pass", "custom_reason_xyz"]), null);
+  assert.equal(homeVerdictTopReason("BLOCK", ["custom_reason_xyz"], { n_paid_undelivered_seller_side_since_last_delivery: 0 }), null);
 });
 
 test("no reason is shown when no code explains the recommendation", () => {
