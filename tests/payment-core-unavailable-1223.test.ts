@@ -85,10 +85,12 @@ test("keyless overage x402 returns 503 before verify when core tables are missin
 });
 
 test("keyless overage MPP still verifies and records when core tables are missing", async () => {
+  const { SOLANA_USDC_MINT } = await import("@/lib/observatory/sol402-payer");
   process.env.PAID_CHECK_SOLANA_RECIPIENT = "EwWqGE4ZFKLofuestmU4LDdK7XM1N4ALgdZccwYugwGd";
   process.env.MPP_SECRET_KEY = "test-mpp-secret-key-32bytes!!!!!";
   process.env.SOLANA_RPC_URL = "http://127.0.0.1:1/rpc-not-called";
   let chainReads = 0;
+  let overageRecords = 0;
   const signature = "sig-mpp-core-unavail-test";
   const requestB64 = Buffer.from(
     JSON.stringify({
@@ -121,13 +123,29 @@ test("keyless overage MPP still verifies and records when core tables are missin
         expectedAmount: "2000",
         expectedRecipient: process.env.PAID_CHECK_SOLANA_RECIPIENT!,
         rpc: {
-          getSignatureStatus: async () => ({ value: { confirmationStatus: "finalized" } }),
+          getGenesisHash: async () => "x",
+          getSignatureStatus: async () => ({
+            contextSlot: 1,
+            value: { err: null, confirmationStatus: "finalized", slot: 1 },
+          }),
           getTransaction: async () => {
             chainReads++;
             return {
               slot: 1,
               blockTime: Math.floor(Date.now() / 1000),
-              meta: { err: null, preTokenBalances: [], postTokenBalances: [] },
+              meta: {
+                err: null,
+                preTokenBalances: [],
+                postTokenBalances: [
+                  {
+                    accountIndex: 1,
+                    mint: SOLANA_USDC_MINT,
+                    owner: process.env.PAID_CHECK_SOLANA_RECIPIENT,
+                    uiTokenAmount: { amount: "2000" },
+                  },
+                ],
+              },
+              tokenTransfers: [{ destinationIndex: 1, mint: SOLANA_USDC_MINT, amount: "2000" }],
               transaction: { message: {} },
             };
           },
@@ -135,12 +153,17 @@ test("keyless overage MPP still verifies and records when core tables are missin
         isSignatureUsed: async () => false,
         claimSignature: async () => true,
       }),
+      recordOverage: async () => {
+        overageRecords++;
+      },
     },
   );
-  assert.notEqual(res.status, 503);
+  assert.equal(res.status, 200);
+  assert.equal(res.headers.get("X-Payment-Status"), "settled");
   const b = await body(res);
   assert.notEqual(b.error, "payment_core_not_ready");
   assert.ok(chainReads > 0, "MPP on-chain verification must run");
+  assert.equal(overageRecords, 1, "recordOveragePayment must run for a settled MPP overage");
 });
 
 test("Pro with a signature returns 503 pro_usdc_not_ready when schema is missing", async () => {

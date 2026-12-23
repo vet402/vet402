@@ -806,17 +806,15 @@ function openPaymentRefusal(holdUntil: number, nowSec: number, checking?: { earl
   );
 }
 
-const REFUSE_REMEMBER_FAILED_DETAIL =
-  "This signature is not used. Do not send it again. Send the PAYMENT-SIGNATURE of your earlier payment to read its result. To pay, sign a new authorization.";
-
-const REFUSE_REMEMBER_AFTER_GRANT_NOTE =
-  "This signature is not used. Do not send it again. Send the PAYMENT-SIGNATURE of your earlier payment to read its result. To pay, sign a new authorization.";
-
 function refuseRememberFailed(): NextResponse {
+  logServerErrorSafe("seller_plan_refuse_remember_failed", new Error("remember refused authorization"));
   return json(
-    { error: "temporarily_unavailable", charged: false, detail: REFUSE_REMEMBER_FAILED_DETAIL },
-    503,
-    { "Retry-After": "2" },
+    {
+      error: "seller_plan_signature_refused",
+      charged: false,
+      detail: SELLER_PLAN_SIGNATURE_REFUSED_DETAIL,
+    },
+    409,
   );
 }
 
@@ -843,7 +841,7 @@ async function rememberBrowserRefusedPaymentOpen(
   return refuseRememberFailed();
 }
 
-/** 409 seller_plan_payment_open を返す前に、API も含め拒否の表へ書く。書けなければ 503。 */
+/** 409 seller_plan_payment_open を返す前に、API も含め拒否の表へ書く。書けなければ 409 seller_plan_signature_refused。 */
 async function refuseSellerPlanPaymentOpen(c: Ctx, key: AuthorizationKey, refusal: NextResponse): Promise<NextResponse> {
   const notReady = await rememberBrowserRefusedPaymentOpen(c, key, false, true);
   if (notReady) return notReady;
@@ -1080,7 +1078,7 @@ export async function handleSellerPlan(request: NextRequest, deps: SellerPlanDep
     if (notReady) {
       if (blocked.status === 200) {
         const body = (await blocked.clone().json()) as Record<string, unknown>;
-        const detail = [body.detail, REFUSE_REMEMBER_AFTER_GRANT_NOTE].filter(Boolean).join(" ");
+        const detail = [body.detail, SELLER_PLAN_SIGNATURE_REFUSED_DETAIL].filter(Boolean).join(" ");
         logServerErrorSafe("seller_plan_refuse_remember_failed", new Error("after earlier payment grant"));
         const headers = new Headers(blocked.headers);
         headers.delete("content-length");

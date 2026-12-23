@@ -103,6 +103,42 @@ test("API refused at payment_open is remembered and does not settle after earlie
   assert.equal(settles.length, 0);
 });
 
+test("API payment_open with refuse remember write failure returns 409 without Retry-After", async () => {
+  const store = createMemorySellerPlanStore({ now: () => T0, listedHosts: [HOST] });
+  store.proveWithoutTokenHash(HOST);
+  store.setReceipt("500000000", "2026-12-20T00:00:00.000Z");
+  const fails = { n: 0 };
+  const original = store.rememberBrowserRefusedAuthorization.bind(store);
+  store.rememberBrowserRefusedAuthorization = async (k) => {
+    fails.n++;
+    if (fails.n >= 1) throw new Error("disk full");
+    return original(k);
+  };
+  const chain = new FakeBaseChain(() => Math.floor(T0 / 1000));
+  const settles: { key: string; request: number }[] = [];
+  const base = facilitatorFor(chain, { mode: "settled", calls: settles, request: 0 });
+  const p = await signedHeader("f5");
+  await insertPendingP(store, "f5", p.payer);
+  const q = await signedHeader("f6", p.payer);
+  const refused = await handleSellerPlan(
+    new NextRequest(`https://vet402.com${SELLER_PLAN_PATH}?host=${encodeURIComponent(HOST)}`, {
+      method: "POST",
+      headers: { "PAYMENT-SIGNATURE": q.header },
+    }),
+    deps(store, T0, base),
+  );
+  const refusedBody = await refused.json();
+  assert.equal(refused.status, 409, JSON.stringify(refusedBody));
+  assert.equal(refusedBody.error, "seller_plan_signature_refused");
+  assert.equal(refusedBody.charged, false);
+  assert.match(String(refusedBody.detail ?? ""), /not used/i);
+  assert.equal(refused.headers.get("Retry-After"), null);
+  assert.equal(settles.length, 0);
+  assert.equal(fails.n, 2);
+  const { sellerPlanPayRefusalMessage } = await import("@/lib/billing/seller-plan-browser");
+  assert.match(sellerPlanPayRefusalMessage(refusedBody), /not used/i);
+});
+
 test("API refused at payment_open is remembered and does not settle after earlier payment failed", async () => {
   const store = createMemorySellerPlanStore({ now: () => T0, listedHosts: [HOST] });
   store.proveWithoutTokenHash(HOST);
