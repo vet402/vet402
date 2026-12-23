@@ -655,6 +655,10 @@ test("E18b 署名の後で再送の応答を読めず例外になっても throw
   assert.equal(r.txHash, null);
   assert.equal(r.nonce, signed[0], "返る nonce は署名器が実際に署名した nonce と一致する");
   assert.equal(r.decision.reason_codes.includes("settle_failed"), true);
+  // 0.13.0: 番人も外れない（nonce を控え損ねると「署名の前に落ちた」と読み、次の呼び出しが署名する）。
+  const again = await payOrRefuse({ ...base, account, fetch: fetchFn, policy: paidPolicy });
+  assert.equal(again.paymentState, "may_have_paid");
+  assert.equal(signed.length, 1, "同じ要求に2回目の署名をしない");
 });
 
 // ---------- G. 支払いの経路そのもの（2026-09-05 の是正） ----------
