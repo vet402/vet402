@@ -14,7 +14,7 @@ type Any = any;
 const PRICE = 10_000n;
 const server = resolve(process.env.MCP_DIST ?? "packages/mcp-server/dist", "index.js");
 
-async function session(w: Any, use: (call: (name: string, args: object) => Promise<Any>, restart: () => Promise<void>) => Promise<void>, over = {}) {
+async function session(w: Any, body: (call: (name: string, args: object) => Promise<Any>, restart: () => Promise<void>) => Promise<void>, over = {}) {
   const relay = await relayWorld(w);
   const home = mkdtempSync(join(tmpdir(), "vet402-mcp-"));
   const env = {
@@ -47,7 +47,7 @@ async function session(w: Any, use: (call: (name: string, args: object) => Promi
   const stop = () => new Promise((done) => { child.once("exit", done); child.kill(); });
   await start();
   try {
-    await use(
+    await body(
       async (name, args) => {
         const r = await send("tools/call", { name, arguments: args });
         return JSON.parse(r.content[0].text);

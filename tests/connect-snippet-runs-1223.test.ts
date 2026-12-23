@@ -34,7 +34,7 @@ function readmeBlock(file: string, after: string): string {
 }
 
 /** Runs one sample. `given` are the values the text around the sample says the reader already has. */
-async function run(code: string, opts: { path?: string; payTo?: string; given?: Record<string, Any>; after?: string } = {}) {
+async function run(code: string, opts: { path?: string; payTo?: `0x${string}`; given?: Record<string, Any>; after?: string } = {}) {
   const w: Any = createOfficialWorld(opts.payTo ? { payTo: opts.payTo } : {});
   const imports: string[] = [];
   const body = code.replace(/^import .*;$/gm, (line) => {
@@ -101,7 +101,7 @@ for (const [where, code] of complete) {
   });
 }
 
-const parts: [string, string, { path?: string; payTo?: string; given?: Record<string, Any>; after?: string }][] = [
+const parts: [string, string, { path?: string; payTo?: `0x${string}`; given?: Record<string, Any>; after?: string }][] = [
   ["packages/sdk/README.md, Check, then pay", readmeBlock("packages/sdk/README.md", "## Check, then pay"), { after: "return result.paymentState;" }],
   ["packages/sdk/README.md, safePay", readmeBlock("packages/sdk/README.md", "`safePay` finishes the job"), { after: "return result.paymentState;" }],
   ["skills/pay-or-refuse/SKILL.md, Path B", readmeBlock("skills/pay-or-refuse/SKILL.md", "## Path B"), { payTo: "0x36038e1d712c5e39f35952164ec58ec2b96caee7", after: "return result.paymentState;" }],
