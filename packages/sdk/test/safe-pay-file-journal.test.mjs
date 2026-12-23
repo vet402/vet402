@@ -4,7 +4,7 @@ import { resetPaymentGuardForTests, paymentRequestKey } from "../dist/payment-gu
 import test from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, rmSync, existsSync } from "node:fs";
+import { mkdtempSync, rmSync, existsSync, readdirSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -32,6 +32,56 @@ test.after(() => { for (const d of dirs) rmSync(d, { recursive: true, force: tru
 async function requestKey(resource) {
   return paymentRequestKey({ network: "eip155:8453", payer: PAYER, resource, request: { method: "GET", headers: {}, body: null } });
 }
+
+test("alt seller: SIGKILL after alias journal A put leaves no B key and signs 0 in the child", async () => {
+  const journalDir = dir();
+  const r = spawnSync(process.execPath, [CHILD], {
+    env: {
+      ...process.env,
+      JOURNAL_DIR: journalDir,
+      URL_A: A,
+      URL_B: B,
+      HASH: H,
+      RPC_URL: RPC,
+      KILL_AFTER_FIRST_PUT: "1",
+    },
+    encoding: "utf8",
+  });
+  assert.notEqual(r.status, 0);
+  const journal = createFilePaymentJournal(journalDir);
+  const keyB = await requestKey(B);
+  assert.equal(await journal.get(keyB), null);
+  resetPaymentGuardForTests();
+  const w = world({ [A]: allow(0) });
+  const again = await safePay(A, undefined, { account: w.signer, fetch: w.fetchImpl, paymentJournal: journal, rpcUrl: RPC, chainCheckMs: 0 });
+  assert.equal(again.status, "authorization_pending");
+  assert.equal(w.seen.eip3009.length, 0);
+});
+
+test("alt seller: alias journal A put throws so B is not written and nothing is signed", async () => {
+  const journalDir = dir();
+  const r = spawnSync(process.execPath, [CHILD], {
+    env: {
+      ...process.env,
+      JOURNAL_DIR: journalDir,
+      URL_A: A,
+      URL_B: B,
+      HASH: H,
+      RPC_URL: RPC,
+      FAIL_FIRST_PUT: "1",
+    },
+    encoding: "utf8",
+  });
+  assert.notEqual(r.status, 0);
+  const journal = createFilePaymentJournal(journalDir);
+  assert.equal(await journal.get(await requestKey(B)), null);
+  assert.deepEqual(await journal.list(), []);
+  resetPaymentGuardForTests();
+  const w = world({ [A]: allow(0) });
+  const paid = await safePay(A, undefined, { account: w.signer, fetch: w.fetchImpl, paymentJournal: journal, rpcUrl: RPC, chainCheckMs: 0 });
+  assert.equal(paid.status, "paid");
+  assert.equal(w.seen.eip3009.length, 1);
+});
 
 test("alt seller: SIGKILL after B signs leaves the same nonce on A and B journal keys; restart signs 0", async () => {
   const journalDir = dir();
@@ -69,6 +119,20 @@ test("alt seller: full delivery removes both alias files; the next visit is a ne
   assert.equal(w2.seen.eip3009.length, 1);
 });
 
+test("alt seller: paying B leaves two journal files so A can be looked up after restart", async () => {
+  const journalDir = dir();
+  const journal = createFilePaymentJournal(journalDir);
+  const w = world({ [A]: blockWith([{ url: B, hash: H }]), [B]: allow(1, { paid: "fail500" }) });
+  await safePay(A, undefined, { account: w.signer, fetch: w.fetchImpl, paymentJournal: journal, rpcUrl: RPC, chainCheckMs: 0 });
+  assert.equal(readdirSync(journalDir).filter((n) => n.endsWith(".json")).length, 2);
+  assert.notEqual(await journal.get(await requestKey(A)), null);
+  resetPaymentGuardForTests();
+  const w2 = world({ [A]: allow(0) });
+  const again = await safePay(A, undefined, { account: w2.signer, fetch: w2.fetchImpl, paymentJournal: journal, rpcUrl: RPC, chainCheckMs: 0 });
+  assert.equal(again.status, "authorization_pending");
+  assert.equal(w2.seen.eip3009.length, 0);
+});
+
 test("alt seller: B wallet refuses to sign; next A pays and neither key keeps a record", async () => {
   const journalDir = dir();
   const journal = createFilePaymentJournal(journalDir);
@@ -81,8 +145,11 @@ test("alt seller: B wallet refuses to sign; next A pays and neither key keeps a 
       return base.signer.signTypedData(t);
     },
   };
-  const fail = await safePay(A, undefined, { account: signer, fetch: base.fetchImpl, paymentJournal: journal, rpcUrl: RPC, chainCheckMs: 0 });
-  assert.equal(fail.attempts.some((a) => a.url === B && a.outcome === "failed"), true);
+  // The wallet's own error reaches the caller. safePay does not turn a thrown error into "not_paid".
+  await assert.rejects(
+    safePay(A, undefined, { account: signer, fetch: base.fetchImpl, paymentJournal: journal, rpcUrl: RPC, chainCheckMs: 0 }),
+    /user rejected/,
+  );
   assert.deepEqual(await journal.list(), []);
   resetPaymentGuardForTests();
   const w = world({ [A]: allow(0) });

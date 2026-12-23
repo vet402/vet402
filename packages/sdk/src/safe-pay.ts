@@ -526,7 +526,8 @@ function journalAliasPut(base: SafePayJournal, alias: [string, string]): SafePay
         await base.put(key, record);
         return;
       }
-      await Promise.all([base.put(keyA, record), base.put(keyB, record)]);
+      await base.put(keyA, record);
+      await base.put(keyB, record);
     },
     ...(typeof base.list === "function" ? { list: async () => base.list!() } : {}),
   };
@@ -699,33 +700,16 @@ export async function safePay(url: string | URL, init: RequestInit | undefined, 
         : role === "alternative" && fromGuard.key !== toGuard.key
           ? journalAliasPut(requestJournalRaw, [fromGuard.key, toGuard.key])
           : requestJournalRaw;
-    let result: Awaited<ReturnType<typeof pay>>;
-    try {
-      result = await pay(target, init, {
-        ...payExtras,
-        account: payAccount,
-        maxUsd: remaining / USDC_UNITS,
-        rpcUrl,
-        ...(idempotencyKey === undefined || journal === null ? {} : { idempotencyKey }),
-        ...(memoryScope === null ? {} : { journalScope: memoryScope }),
-        ...(payJournal === null ? {} : { paymentJournal: payJournal }),
-        fetch: capturingFetch(baseFetch, apiBase, target, checkTimeoutMs, expect, cap),
-      });
-    } catch (error) {
-      const message = error instanceof Error ? error.message : String(error);
-      if (message.includes("payment_journal_unwritable") || message.startsWith("invalid_")) throw error;
-      result = {
-        status: "failed",
-        signed: false,
-        paymentState: "not_paid",
-        recommendation: null,
-        reasonCodes: [],
-        txHash: null,
-        receipt: null,
-        response: null,
-        previousPayment: null,
-      };
-    }
+    const result = await pay(target, init, {
+      ...payExtras,
+      account: payAccount,
+      maxUsd: remaining / USDC_UNITS,
+      rpcUrl,
+      ...(idempotencyKey === undefined || journal === null ? {} : { idempotencyKey }),
+      ...(memoryScope === null ? {} : { journalScope: memoryScope }),
+      ...(payJournal === null ? {} : { paymentJournal: payJournal }),
+      fetch: capturingFetch(baseFetch, apiBase, target, checkTimeoutMs, expect, cap),
+    });
     let signedMicros = 0;
     if (result.signed) {
       if (role === "alternative" && result.status !== "paid") {
@@ -986,6 +970,20 @@ export async function safePay(url: string | URL, init: RequestInit | undefined, 
           : { asset: done.result.receipt?.asset ?? CHAIN_PROFILES[network].asset, payer: auth.from, nonce: auth.nonce },
     });
     if (!confirmation.confirmed) extra.push(`confirmation_${confirmation.reason}`);
+  }
+
+  if (requestJournalRaw !== null) {
+    const payer = String(options.account.address);
+    const net = CHAIN_PROFILES[network].network;
+    const req = { method, body: (init?.body ?? null) as SellerRequestBody | null };
+    const fromKey = await paymentRequestKey({ network: net, payer, resource: original, request: req });
+    for (const a of attempts) {
+      if (a.role !== "alternative" || !a.signed) continue;
+      const toKey = await paymentRequestKey({ network: net, payer, resource: a.url, request: req });
+      if (fromKey === toKey) continue;
+      const paidRecord = await requestJournalRaw.get(toKey);
+      if (paidRecord !== null && paidRecord !== undefined) await requestJournalRaw.put(fromKey, paidRecord);
+    }
   }
 
   return {

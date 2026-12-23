@@ -8,7 +8,20 @@ const H = process.env.HASH ?? "f".repeat(64);
 const allow = (i, over = {}) => ({ verdict: "ALLOW", amount: "10000", payTo: payToOf(i), hash: H, ...over });
 const blockWith = (alts) => ({ verdict: "BLOCK", amount: "10000", payTo: payToOf(0), hash: H, alternatives: alts });
 const signal = process.env.SIGNAL_FILE;
-const journal = createFilePaymentJournal(process.env.JOURNAL_DIR);
+const baseJournal = createFilePaymentJournal(process.env.JOURNAL_DIR);
+let puts = 0;
+const journal =
+  process.env.KILL_AFTER_FIRST_PUT === "1" || process.env.FAIL_FIRST_PUT === "1"
+    ? {
+        ...baseJournal,
+        put: async (key, record) => {
+          puts += 1;
+          if (process.env.FAIL_FIRST_PUT === "1" && puts === 1) throw new Error("disk full");
+          await baseJournal.put(key, record);
+          if (process.env.KILL_AFTER_FIRST_PUT === "1" && puts === 1) process.kill(process.pid, "SIGKILL");
+        },
+      }
+    : baseJournal;
 let signed = 0;
 const base = world({
   [A]: blockWith([{ url: B, hash: H }]),

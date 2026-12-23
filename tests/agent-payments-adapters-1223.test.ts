@@ -191,7 +191,7 @@ for (const [name, make] of Object.entries(adapters)) {
     const first = postJson(`${SELLER}/v2/cut`, '{"q":"one"}');
     assert.equal((await call(first)).paymentState, "paid");
     const blocked = await make({ account: w.buyer, fetch: w.fetch, allowedHosts: ["other.example"], maxUsd: 0.05 });
-    const denied = await blocked(postJson(`${SELLER}/v2/echo`, '{"q":"two"}'));
+    const denied = await blocked(postJson(`${SELLER}/v2/cut`, '{"q":"two"}'));
     assert.deepEqual([denied.reasonCodes[0], denied.paymentState], ["host_not_allowed", "not_paid"]);
     assert.equal(w.moved(), PRICE);
   });
@@ -231,7 +231,7 @@ for (const [name, make] of Object.entries(adapters)) {
       maxUsd: 0.05,
       paymentJournal: journal,
     });
-    const r = await retry(postJson(`${SELLER}/v2/echo`, '{"q":"two"}'));
+    const r = await retry(postJson(`${SELLER}/v2/cut`, '{"q":"two"}'));
     assert.deepEqual([r.reasonCodes[0], r.paymentState], ["host_not_allowed", "not_paid"]);
     assert.equal(w.seen.authorizations.length, signatures);
     assert.equal(w.moved(), PRICE);

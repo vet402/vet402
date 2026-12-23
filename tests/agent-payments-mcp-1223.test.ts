@@ -882,32 +882,67 @@ test("safe_pay: POST with no body sends {}", async () => {
   });
 });
 
-test("pay_if_trusted: payer-less lookup without journal list is may_have_paid not an empty listing", async () => {
-  const w: Any = createOfficialWorld();
-  const journalDir = vet402TmpDir("mcp-nolist");
+test("payer-less earlier payment lookup with get/put-only journal is may_have_paid and journal_unreadable", async () => {
+  const { applyEarlierPayment } = await import("../packages/mcp-server/dist/earlier-payment.js");
+  const journal = {
+    get: async () => null,
+    put: async () => undefined,
+  };
+  const url = `${SELLER}/v2/cut`;
+  const out = await applyEarlierPayment(
+    {
+      status: "refused",
+      payment_state: "not_paid",
+      signed: false,
+      summary: "Session cumulative cap exceeded (env 0.01 USD). This call signed nothing.",
+      reason_codes: ["price_above_ceiling"],
+    },
+    { url, payer: null, paymentJournal: journal },
+  );
+  assert.equal(out.payment_state, "may_have_paid");
+  assert.ok(out.reason_codes?.includes("journal_unreadable"));
+  assert.match(out.summary, /could not be read|journal_unreadable/i);
+});
+
+test("safe_pay: session cap after fallback cut reports B payment in summary in the same process", async () => {
+  const w = await fallbackWorld();
+  const journalDir = vet402TmpDir("mcp-cap-sp");
+  const pay = { url: urlA, maxUsd: 0.01 };
   await session(
     w,
     async (call) => {
-      await call("pay_if_trusted", { ...trusted(w, "/v2/drop"), amountUsd: 0.01 });
-      const capped = await call("pay_if_trusted", {
-        resourceId: idOf("GET", `${SOL_SELLER}/v2/cut`),
-        resource: `${SOL_SELLER}/v2/cut`,
-        payee: SOL_PAYEE,
-        amountUsd: 0.01,
-      });
+      const first = await call("safe_pay", pay);
+      assert.equal(first.payment_state, "paid");
+      assert.match(first.summary, /broke off|money moved/i);
+      const capped = await call("safe_pay", pay);
       assert.match(capped.summary, /Session cumulative cap exceeded/);
-      assert.equal(capped.payment_state, "may_have_paid");
-      assert.match(capped.summary, /record of earlier payments could not be read|could not be read/);
+      assert.notEqual(capped.payment_state, "not_paid");
+      assert.match(capped.summary, /earlier|money moved|v2\/cut|paid this URL/i);
     },
-    { VET402_PAYMENT_JOURNAL: journalDir, VET402_PAYMENT_JOURNAL_STRIP_LIST: "1", VOUCH_SESSION_MAX_USD: "0.01", ...solEnv() },
+    { VET402_PAYMENT_JOURNAL: journalDir, VOUCH_SESSION_MAX_USD: "0.01" },
   );
+});
+
+test("safe_pay: session cap after fallback cut reports B payment in a new process when maxUsd exceeds cap", async () => {
+  const w = await fallbackWorld();
+  const journalDir = vet402TmpDir("mcp-cap-sp-r");
+  const env = { VET402_PAYMENT_JOURNAL: journalDir, VOUCH_SESSION_MAX_USD: "0.01" };
+  await session(w, async (call) => {
+    assert.equal((await call("safe_pay", { url: urlA, maxUsd: 0.01 })).payment_state, "paid");
+  }, env);
+  await session(w, async (call) => {
+    const capped = await call("safe_pay", { url: urlA, maxUsd: 0.05 });
+    assert.match(capped.summary, /Session cumulative cap exceeded/);
+    assert.notEqual(capped.payment_state, "not_paid");
+    assert.match(capped.summary, /earlier|money moved|v2\/cut|paid this URL/i);
+  }, env);
 });
 
 test("createMcpBoundedFetch: a finished non-vet402 fetch does not keep the process alive", async () => {
   const boundedPath = resolve("packages/mcp-server/dist/mcp-bounded-fetch.js");
   const script = `
     import { createMcpBoundedFetch } from ${JSON.stringify(boundedPath)};
-    const f = createMcpBoundedFetch("https://vet402.com/api/v1", 50, async () => new Response("ok"));
+    const f = createMcpBoundedFetch("https://vet402.com/api/v1", 20000, async () => new Response("ok"));
     await f("https://seller.example/ping", { method: "GET" });
   `;
   await new Promise<void>((done, fail) => {

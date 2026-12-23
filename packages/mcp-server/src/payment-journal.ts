@@ -94,11 +94,6 @@ export function paymentJournalFromEnv(env: Record<string, string | undefined>): 
       await onDisk.put(key, record);
     },
   };
-  // Tests only: payer-less earlier-payment lookup needs journal.list(); omit it to exercise journal_cannot_list.
-  const built =
-    env.VET402_PAYMENT_JOURNAL_STRIP_LIST === "1"
-      ? { get: journal.get, put: journal.put }
-      : journal;
-  journals.set(dir, built);
-  return built;
+  journals.set(dir, journal);
+  return journal;
 }
