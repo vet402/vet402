@@ -114,7 +114,7 @@ export async function takeMppAnswerSlot(
   const caller = ipCounterKey(getClientIp(request) ?? "unknown");
   const targetKey = bucket("target", signature, caller);
   const callerKey = bucket("caller", signature, caller);
-  const mine = createHash("sha256").update(target).digest().readUInt32BE(0) & 0x7fffffff;
+  const mine = Math.max(1, createHash("sha256").update(target).digest().readUInt32BE(0) & 0x7fffffff);
   const taken: string[] = [];
   const giveBack = async () => {
     for (const key of taken.splice(0)) await refundIpRateLimit(key).catch((err) => logServerErrorSafe("mpp_slot_refund", err));
