@@ -1,0 +1,109 @@
+// ============================================================
+// 支払いを断る時に「次に何をすればよいか」を1文で言う（2026-12-23・高4・中1・低4）。
+// 入口: nextStepFor（理由の語 → 文）・nonceWasUsed・payerIsContractWallet・EOA_ONLY_NOTE。
+// 呼び手: 売り手枠・Pro・鍵なし Pro・鍵なしの超過分・有料の RWA の 402。
+// 注意: ここの文は本文の detail だけに使う。PAYMENT-REQUIRED の中身と理由の語は変えない。
+// ============================================================
+import { getAddress, type Address, type Hex } from "viem";
+import { classifyWalletCode, readBaseWalletCode, type WalletCodeReader } from "@/lib/approve/wallet-code";
+
+/** 402 の説明と断りの両方で言う、払える財布の種類。 */
+export const EOA_ONLY_NOTE =
+  "Pay from an externally owned account (EOA). Contract wallets such as Safe are not accepted. An EOA with an EIP-7702 delegation can pay when its own key signs and the delegate contract accepts that signature.";
+
+export const SIGN_AGAIN_DETAIL =
+  "Nothing was charged. The time left on this signature is too short. Sign again and send it at once. If a new signature gets the same answer, set the clock of the signing device to the current time.";
+const CLOCK_AHEAD_DETAIL =
+  "Nothing was charged. The start or end time on this signature does not match the server clock. Set the clock of the signing device to the current time and sign again.";
+const MISMATCH_DETAIL =
+  "Nothing was charged. The signature was not made by the key of the from address over these payment terms. Sign the terms in this response with the wallet named in from.";
+
+export const CONTRACT_WALLET_REASON = "contract_wallet_not_supported";
+
+const STEPS: Record<string, string> = {
+  valid_before_too_soon: SIGN_AGAIN_DETAIL,
+  deadline_too_soon: SIGN_AGAIN_DETAIL,
+  invalid_exact_evm_payload_authorization_valid_before: SIGN_AGAIN_DETAIL,
+  permit2_deadline_expired: SIGN_AGAIN_DETAIL,
+  expired_unused: "Nothing was charged. This signature expired before it was used. Sign again to pay.",
+  not_valid_yet: CLOCK_AHEAD_DETAIL,
+  valid_before_too_late: CLOCK_AHEAD_DETAIL,
+  authorization_window_too_long: CLOCK_AHEAD_DETAIL,
+  invalid_exact_evm_payload_authorization_valid_after: CLOCK_AHEAD_DETAIL,
+  signature_does_not_match_from: MISMATCH_DETAIL,
+  invalid_exact_evm_payload_signature: MISMATCH_DETAIL,
+  [CONTRACT_WALLET_REASON]: `Nothing was charged. The from address is a contract wallet. ${EOA_ONLY_NOTE}`,
+  insufficient_funds: "Nothing was charged. The paying wallet does not hold enough of the payment token. Add funds, then sign again.",
+  invalid_exact_evm_insufficient_balance:
+    "Nothing was charged. The paying wallet does not hold enough of the payment token. Add funds, then sign again.",
+  permit2_insufficient_balance:
+    "Nothing was charged. The paying wallet does not hold enough of the payment token. Add funds, then sign again.",
+  permit2_allowance_required:
+    "Nothing was charged. The paying wallet has not approved the Permit2 contract for this token. Send one approve transaction to the token contract with spender 0x000000000022D473030F116dDEE9F6B43aC78BA3, then sign again.",
+};
+
+/** 理由の語に、次の手の文があれば返す。知らない語には付けない（憶測の案内を出さない）。 */
+export function nextStepFor(reason: string | null | undefined): string | null {
+  return reason && Object.hasOwn(STEPS, reason) ? STEPS[reason]! : null;
+}
+
+/** facilitator が「その nonce はもう使われた」と言った時の語。誰かがチェーンに出したので、「課金していない」とは言えない。 */
+export function nonceWasUsed(reason: string | null | undefined): boolean {
+  return /nonce/i.test(reason ?? "") && !/invalid_nonce_format/i.test(reason ?? "");
+}
+
+const CODE_TIMEOUT_MS = 2_000;
+/** 署名の合わないヘッダは誰でも送れるので、チェーンの読みは 1 分にこの回数まで（インスタンスごと）。 */
+const CODE_READS_PER_MINUTE = 30;
+let windowStart = 0;
+let reads = 0;
+let readerForTest: WalletCodeReader | null = null;
+
+export function setPayerCodeReaderForTest(reader: WalletCodeReader | null): void {
+  readerForTest = reader;
+  windowStart = 0;
+  reads = 0;
+}
+
+/**
+ * 署名が from と合わなかった後にだけ呼ぶ。契約の財布だと分かる時だけ true。読めない時は false（今までの答え）。
+ * 65 バイトより長い署名は EOA の鍵では作れない。65 バイトでも契約の財布（所有者 1 人の Safe など）はありうるので、コードを読む。
+ */
+export async function payerIsContractWallet(
+  from: string,
+  signature: string,
+  readCode: WalletCodeReader = readBaseWalletCode,
+): Promise<boolean> {
+  if ((signature.length - 2) / 2 > 65) return true;
+  const now = Date.now();
+  if (now - windowStart >= 60_000) {
+    windowStart = now;
+    reads = 0;
+  }
+  if (reads >= CODE_READS_PER_MINUTE) return false;
+  reads++;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    const code = await Promise.race([
+      (readerForTest ?? readCode)(getAddress(from) as Address),
+      new Promise<null>((resolve) => {
+        timer = setTimeout(() => resolve(null), CODE_TIMEOUT_MS);
+      }),
+    ]);
+    return typeof code === "string" && classifyWalletCode(code as Hex) === "contract";
+  } catch {
+    return false;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+/** 署名が合わない時の理由の語。契約の財布なら、署名の誤りとは言わない。 */
+export async function signatureRefusal(
+  auth: { from: string },
+  signature: unknown,
+  readCode?: WalletCodeReader,
+): Promise<string> {
+  const contract = await payerIsContractWallet(auth.from, typeof signature === "string" ? signature : "0x", readCode);
+  return contract ? CONTRACT_WALLET_REASON : "signature_does_not_match_from";
+}

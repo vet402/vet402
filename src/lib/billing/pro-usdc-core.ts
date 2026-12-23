@@ -9,10 +9,12 @@ import {
   BadPayment,
   b64json,
   checkSignature,
-  parsePaymentHeader,
+  parsePaymentShape,
+  paymentClockRefusal,
   paymentRequirements,
   type BasePaymentPayload,
 } from "@/lib/x402/base-usdc";
+import { EOA_ONLY_NOTE, nextStepFor, nonceWasUsed, signatureRefusal } from "@/lib/x402/next-step";
 import { cdpConfigured, payerOf, settlePayment, verifyPayment, type MergeOptions } from "@/lib/x402/cdp-facilitator";
 import { signedJson } from "@/lib/signing/response-signature";
 import { authHash, authorizationKey, type AuthorizationKey, type Eip3009Authorization } from "@/lib/payments/core/identity";
@@ -25,6 +27,8 @@ import { logServerErrorSafe } from "@/lib/util/log-safe";
 import { proUsdcClientCapNote } from "./pro-usdc-copy";
 import { confirmAccountOpenRows, type AccountOpenDecision, type ProOpenHold } from "./pro-open-confirm";
 import {
+  PLAN_MAX_TIMEOUT_SEC,
+  PLAN_MIN_VALIDITY_SEC,
   PRO_USDC_AFTER_SETTLE_MS,
   PRO_USDC_DEADLINE_MS,
   PRO_USDC_MAX_SWEEP_ROWS,
@@ -62,6 +66,9 @@ export type ProCoreDeps = {
   clockMs?: () => number;
 };
 
+/** 時計だけを持つ形。鍵なし Pro も同じ答えを使う。 */
+type Clock = { now: () => number };
+
 type Ctx = {
   request: NextRequest;
   deps: ProCoreDeps;
@@ -86,7 +93,7 @@ function validUntilIso(validBeforeSec: number): string {
   return new Date(validBeforeSec * 1000).toISOString();
 }
 
-function previousAuthorizationLive(c: Ctx, validBeforeSec: number): NextResponse {
+function previousAuthorizationLive(c: Clock, validBeforeSec: number): NextResponse {
   const nowSec = Math.floor(c.now() / 1000);
   const until = validUntilIso(validBeforeSec);
   const retryAfter = Math.max(1, validBeforeSec - nowSec);
@@ -116,11 +123,11 @@ function errorText(err: unknown): string {
   return parts.join(" ");
 }
 
-function isReleasedToSettlingRefused(err: unknown): boolean {
+export function isReleasedToSettlingRefused(err: unknown): boolean {
   return /released -> settling refused \(rule 4\)/.test(errorText(err));
 }
 
-function releasedResendDeferred(c: Ctx, validBeforeSec: number): NextResponse {
+export function releasedResendDeferred(c: Clock, validBeforeSec: number): NextResponse {
   const until = validUntilIso(validBeforeSec);
   const retryAfter = Math.max(1, validBeforeSec - Math.floor(c.now() / 1000));
   return json(
@@ -136,7 +143,7 @@ function releasedResendDeferred(c: Ctx, validBeforeSec: number): NextResponse {
   );
 }
 
-function settlingWait(c: Ctx, validBeforeSec: number): NextResponse {
+function settlingWait(c: Clock, validBeforeSec: number): NextResponse {
   const until = validUntilIso(validBeforeSec);
   return json(
     {
@@ -151,7 +158,7 @@ function settlingWait(c: Ctx, validBeforeSec: number): NextResponse {
   );
 }
 
-function answerHold(c: Ctx, hold: ProOpenHold): NextResponse {
+export function answerHold(c: Clock, hold: ProOpenHold): NextResponse {
   if (hold.shape === "previous_authorization_live") return previousAuthorizationLive(c, hold.untilSec);
   if (hold.shape === "settling") return settlingWait(c, hold.untilSec);
   const until = validUntilIso(hold.untilSec);
@@ -172,12 +179,26 @@ function answerHold(c: Ctx, hold: ProOpenHold): NextResponse {
   );
 }
 
-async function answerGrant(c: Ctx, body: { periodEnd: string | null; extended: boolean; plan: string; tx: string }): Promise<NextResponse> {
-  return (await signedJson(c.request, grantedBody(body), {
+async function answerGrant(
+  c: Ctx,
+  body: { periodEnd: string | null; extended: boolean; plan: string; tx: string },
+  newSignature = false,
+): Promise<NextResponse> {
+  return (await signedJson(c.request, newSignature ? { ...grantedBody(body), ...NEW_SIGNATURE_NOT_USED } : grantedBody(body), {
     status: 200,
     headers: { ...noStore, "X-Payment-Status": "already_recorded" },
   })) as NextResponse;
 }
+
+/** 前の支払いがチェーンで見つかり、今送られた新しい署名は使わなかったとき。 */
+export const NEW_SIGNATURE_NOT_USED = {
+  new_signature_charged: false,
+  detail: "An earlier payment for this account settled on chain. The new signature was not used.",
+} as const;
+
+/** settle の返事が分からない・記録が途中のとき。払い直すと 2 回目の支払いになる。 */
+export const SAME_PRO_SIGNATURE_DETAIL =
+  "Do not pay again. Send the same PAYMENT-SIGNATURE to read the result, also after it expires. A new signature is a second payment.";
 
 /** 署名なしも署名付きも、新しい nonce の前に同じ確認を通す。clear のときだけ新しい支払いへ進む。 */
 async function gateNewProNonce(c: Ctx): Promise<AccountOpenDecision> {
@@ -193,22 +214,26 @@ async function gateNewProNonce(c: Ctx): Promise<AccountOpenDecision> {
   });
 }
 
-async function answerGate(c: Ctx, decision: AccountOpenDecision): Promise<NextResponse | null> {
-  if (decision.kind === "granted") return answerGrant(c, decision);
+async function answerGate(c: Ctx, decision: AccountOpenDecision, newSignature = false): Promise<NextResponse | null> {
+  if (decision.kind === "granted") return answerGrant(c, decision, newSignature);
   if (decision.kind === "already") {
     return answerGrant(c, {
       periodEnd: c.deps.account.proUntil?.toISOString() ?? null,
       extended: false,
       tx: decision.tx,
       plan: c.deps.account.plan,
-    });
+    }, newSignature);
   }
   if (decision.kind === "hold") return answerHold(c, decision.hold);
   return null;
 }
 
+function proUsdcRequirements() {
+  return paymentRequirements({ amount: PRO_USDC_PRICE_ATOMIC, payTo: PRO_USDC_PAY_TO, maxTimeoutSeconds: PLAN_MAX_TIMEOUT_SEC });
+}
+
 function challenge(error?: string) {
-  const accepts = [paymentRequirements({ amount: PRO_USDC_PRICE_ATOMIC, payTo: PRO_USDC_PAY_TO })];
+  const accepts = [proUsdcRequirements()];
   return {
     x402Version: 2 as const,
     ...(error ? { error } : {}),
@@ -216,7 +241,7 @@ function challenge(error?: string) {
       url: `https://vet402.com${PRO_USDC_PATH}`,
       description:
         "30 days of vet402 Pro for the account that owns this API key. 49 USDC on Base (eip155:8453), scheme exact, no automatic renewal." +
-        ` ${proUsdcClientCapNote()}`,
+        ` ${EOA_ONLY_NOTE} ${proUsdcClientCapNote()}`,
       mimeType: "application/json",
       serviceName: "vet402 Pro",
     },
@@ -231,12 +256,12 @@ function payment402(c: Ctx, error?: string): NextResponse {
 
 async function refuse402(c: Ctx, reason: string): Promise<NextResponse> {
   const res = payment402(c, reason);
-  return attachChargedFalse(res, c.request);
+  return attachChargedFalse(res, c.request, nextStepFor(reason));
 }
 
-async function attachChargedFalse(res: Response, request: Request): Promise<NextResponse> {
+async function attachChargedFalse(res: Response, request: Request, detail: string | null = null): Promise<NextResponse> {
   const body = await res.clone().json().catch(() => ({}));
-  const merged = { ...(typeof body === "object" && body !== null ? body : {}), charged: false };
+  const merged = { ...(typeof body === "object" && body !== null ? body : {}), charged: false, ...(detail ? { detail } : {}) };
   const headers = new Headers(res.headers);
   headers.set("Cache-Control", "no-store");
   headers.delete("content-length");
@@ -300,7 +325,7 @@ async function ledgerFor(c: Ctx, payer: string | null): Promise<LedgerEntry> {
 async function tryGrant(c: Ctx, key: AuthorizationKey, tx: string): Promise<NextResponse> {
   const granted = await c.deps.store.fulfillProGrant(key, new Date(c.now()).toISOString(), PRO_USDC_PERIOD_DAYS);
   if (!granted) {
-    return json({ error: "pro_grant_pending", charged: true, tx }, 503, { "Retry-After": "2" });
+    return json({ error: "pro_grant_pending", charged: true, tx, detail: SAME_PRO_SIGNATURE_DETAIL }, 503, { "Retry-After": "2" });
   }
   return (await signedJson(c.request, grantedBody({ ...granted, tx }), {
     status: 200,
@@ -466,7 +491,7 @@ async function claimAndSettle(c: Ctx, intake: ReturnType<typeof intakeOf>): Prom
   }
   if (signal.kind === "unknown") {
     await store.finishPending(intake.key, token, signal.reason ?? "settle_unknown").catch((e) => logServerErrorSafe("pro_finish", e));
-    return json({ error: "settlement_unknown", charged: "unknown" }, 503, { "Retry-After": "2" });
+    return json({ error: "settlement_unknown", charged: "unknown", detail: SAME_PRO_SIGNATURE_DETAIL }, 503, { "Retry-After": "2" });
   }
   const tx = signal.result.transaction.toLowerCase();
   const paymentResponse = b64json(signal.result);
@@ -475,7 +500,7 @@ async function claimAndSettle(c: Ctx, intake: ReturnType<typeof intakeOf>): Prom
     await store.finishSettled(intake.key, token, { tx, paymentResponse, ledger });
   } catch (err) {
     logServerErrorSafe("pro_record_failed", err);
-    return json({ error: "pro_grant_pending", charged: true, tx }, 503, { "Retry-After": "2" });
+    return json({ error: "pro_grant_pending", charged: true, tx, detail: SAME_PRO_SIGNATURE_DETAIL }, 503, { "Retry-After": "2" });
   }
   const res = await tryGrant(c, intake.key, tx);
   if (res.status === 200) {
@@ -484,6 +509,22 @@ async function claimAndSettle(c: Ctx, intake: ReturnType<typeof intakeOf>): Prom
     res.headers.set("X-Payment-Status", "settled");
   }
   return res;
+}
+
+/**
+ * この口に記録の無い認可を、facilitator が「使用済み」と言った。誰かがチェーンに出したので、お金は動いたかもしれない。
+ * 行を残してチェーンに聞く。着金していれば付与し、決まらなければ cron が読み続ける。新しい支払い条件は出さない。
+ */
+async function answerUsedNonce(c: Ctx, intake: ReturnType<typeof intakeOf>): Promise<NextResponse> {
+  await c.deps.store.insertReceived(intake.fresh).catch(() => false);
+  const row = await c.deps.store.get(intake.key);
+  if (row && row.bindingValue !== c.deps.account.id) {
+    return attachChargedFalse(json({ error: "payment_already_used" }, 409), c.request);
+  }
+  const latest = row ? ((await resolveRow(c, row).catch(() => null)) ?? row) : null;
+  if (latest?.state === "settled" && latest.tx) return tryGrant(c, intake.key, latest.tx);
+  if (latest?.state === "failed") return refuse402(c, latest.failureReason ?? "payment_failed");
+  return json({ error: "pro_grant_pending", charged: "unknown", detail: SAME_PRO_SIGNATURE_DETAIL }, 202);
 }
 
 export async function handleProUsdcSigned(c: Ctx, header: string): Promise<NextResponse> {
@@ -495,24 +536,23 @@ export async function handleProUsdcSigned(c: Ctx, header: string): Promise<NextR
   const { account } = c.deps;
   const nowSec = Math.floor(c.now() / 1000);
   let payment: BasePaymentPayload;
-  let pastValidity = false;
   try {
-    payment = parsePaymentHeader(header, nowSec, c.req);
+    payment = parsePaymentShape(header, c.req);
   } catch (error) {
     if (!(error instanceof BadPayment)) throw error;
-    if (error.reason !== "valid_before_too_soon") return refuse402(c, error.reason);
-    payment = JSON.parse(Buffer.from(header, "base64").toString("utf8")) as BasePaymentPayload;
-    pastValidity = true;
+    return refuse402(c, error.reason);
   }
-  const authz = (payment.payload as { authorization?: Record<string, unknown> }).authorization ?? {};
-  if (authz.value !== PRO_USDC_PRICE_ATOMIC) return refuse402(c, "authorization_value_is_not_the_price");
-  if (!(await checkSignature(payment))) return refuse402(c, "signature_does_not_match_from");
+  if (!(await checkSignature(payment))) {
+    const signedBy = payment.payload as { signature?: unknown; authorization: { from: string } };
+    return refuse402(c, await signatureRefusal(signedBy.authorization, signedBy.signature));
+  }
   const intake = intakeOf(c, payment, account.id);
   const existing = await c.deps.store.get(intake.key);
   if (existing) return continueRow(c, intake, existing);
-  const blocked = await answerGate(c, await gateNewProNonce(c));
+  const blocked = await answerGate(c, await gateNewProNonce(c), true);
   if (blocked) return blocked;
-  if (pastValidity) return refuse402(c, "valid_before_too_soon");
+  const clock = paymentClockRefusal(payment, nowSec, PLAN_MIN_VALIDITY_SEC);
+  if (clock) return refuse402(c, clock);
   if (intake.auth.validBefore && Number(intake.auth.validBefore) > nowSec + PRO_USDC_MAX_VALID_BEFORE_AHEAD_SEC)
     return refuse402(c, "valid_before_too_late");
   if (Number(intake.auth.validBefore) - Math.max(Number(intake.auth.validAfter), nowSec) > PRO_USDC_MAX_WINDOW_SEC)
@@ -527,6 +567,7 @@ export async function handleProUsdcSigned(c: Ctx, header: string): Promise<NextR
     if (!verified.isValid) {
       const row = await c.deps.store.get(intake.key);
       if (row) return continueRow(c, intake, row);
+      if (nonceWasUsed(verified.invalidReason)) return answerUsedNonce(c, intake);
       return refuse402(c, verified.invalidReason ?? "payment_invalid");
     }
   } catch {
@@ -551,7 +592,7 @@ export function buildProCtx(request: NextRequest, deps: ProCoreDeps): Ctx {
     deps,
     started,
     now,
-    req: paymentRequirements({ amount: PRO_USDC_PRICE_ATOMIC, payTo: PRO_USDC_PAY_TO }),
+    req: proUsdcRequirements(),
     merge: { bazaar: false },
   };
 }
