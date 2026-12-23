@@ -9914,10 +9914,12 @@ paths:
             and do not expect this new signature to settle — resending it
             returns seller_plan_signature_refused), or
             seller_plan_signature_refused (this signature was refused at
-            seller_plan_payment_open, vet402 could not record the refusal but
-            still will not settle this signature, or an earlier payment applied
-            the plan so this signature is not used). charged false. Not settled.
-            No Retry-After header on seller_plan_signature_refused.
+            seller_plan_payment_open, or an earlier payment applied the plan so
+            this signature is not used). charged false. Not settled. No
+            Retry-After header on seller_plan_signature_refused. Do not send a
+            refused signature again. When vet402 could not save the refusal,
+            the answer is the same, and a resend after the earlier payment has
+            closed can be settled.
             payment_already_used has charged `unknown` when the signature was
             used on chain before vet402 had a record of it. The plan is not
             applied then, and `detail` says to write to support@vet402.com with

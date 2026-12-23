@@ -1,10 +1,11 @@
 // P が付与済みのあと Q の再送は Postgres でも settle しない（Pro と鍵なし Pro）。
-import { test } from "node:test";
+import { after, before, test } from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { join } from "node:path";
 import { randomUUID } from "node:crypto";
 import { NextRequest } from "next/server";
+import { SELLER_PLAN_PG_LOCK, holdPgFileLock } from "./helpers/pg-file-lock";
 import { assertTestDatabaseIsNotProduction } from "./helpers/pg-test-guard";
 import { b64json, type BasePaymentPayload } from "@/lib/x402/base-usdc";
 import { authorizationOfPayment } from "./helpers/pro-usdc-fakes";
@@ -30,6 +31,15 @@ if (!TEST_DB) {
       execFileSync("psql", [TEST_DB, "-q", "-v", "ON_ERROR_STOP=1", "-f", join(process.cwd(), "scripts/sql", file)], { stdio: "pipe" });
     }
   };
+
+  let releaseLock: Awaited<ReturnType<typeof holdPgFileLock>> | undefined;
+  before(async () => {
+    releaseLock = await holdPgFileLock(TEST_DB, SELLER_PLAN_PG_LOCK);
+    applySql();
+  });
+  after(async () => {
+    await releaseLock?.();
+  });
 
   function nonceOf(header: string): string {
     const payment = JSON.parse(Buffer.from(header, "base64").toString("utf8")) as BasePaymentPayload;
@@ -67,7 +77,6 @@ if (!TEST_DB) {
   }
 
   test("postgres: Pro unused signature after grant does not settle on resend", async () => {
-    applySql();
     const { getDb } = await import("@/lib/db/client");
     const { sql } = await import("drizzle-orm");
     const { createPgPaymentStore } = await import("@/lib/payments/core/store-pg");
@@ -122,7 +131,6 @@ if (!TEST_DB) {
   });
 
   test("postgres: key-less Pro unused signature after grant does not settle on resend", async () => {
-    applySql();
     const { getDb } = await import("@/lib/db/client");
     const { createPgPaymentStore } = await import("@/lib/payments/core/store-pg");
     const { createPgKeylessDirectory } = await import("@/lib/billing/pro-keyless-directory");

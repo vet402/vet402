@@ -136,7 +136,10 @@ test("API payment_open with refuse remember write failure returns 409 without Re
   assert.equal(settles.length, 0);
   assert.equal(fails.n, 2);
   const { sellerPlanPayRefusalMessage } = await import("@/lib/billing/seller-plan-browser");
-  assert.match(sellerPlanPayRefusalMessage(refusedBody), /not used/i);
+  const page = sellerPlanPayRefusalMessage(refusedBody);
+  assert.match(page, /This signature is not used\./);
+  assert.match(page, /To pay, sign a new authorization\./);
+  assert.doesNotMatch(page, /try again|temporar|same PAYMENT-SIGNATURE/i);
 });
 
 test("API refused at payment_open is remembered and does not settle after earlier payment failed", async () => {

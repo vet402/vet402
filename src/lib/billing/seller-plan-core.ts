@@ -819,7 +819,8 @@ function refuseRememberFailed(): NextResponse {
 }
 
 /**
- * ページ/API とも、開いている支払いで断った（または前の支払いの結果だけ返した）署名は二度と settle しない。
+ * ページ/API とも、開いている支払いで断った（または前の支払いの結果だけ返した）署名を覚え、二度と settle しない。
+ * 2回とも覚えられなかった時は 409 で「使わない」と答えるだけで、前の支払いが閉じた後の再送は止められない。
  */
 async function rememberBrowserRefusedPaymentOpen(
   c: Ctx,
