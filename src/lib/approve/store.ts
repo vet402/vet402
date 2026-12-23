@@ -104,6 +104,8 @@ export async function approveWithSignature(
   const encoded = encodePaymentHeader({
     x402Version,
     accept: accepted,
+    // 行の accepted は、売り手の 402 に書かれたままの accept（v2）。標準の売り手は自分の 402 と欄ごとに比べる。
+    acceptedAsWritten: accepted,
     payload: { signature: payload.signature, authorization: payload.authorization },
     resourceUrl: listingUrl,
     ...(resource ? { resource } : {}),
@@ -149,11 +151,30 @@ export async function takePaymentHeader(db: Db, id: string): Promise<{ name: str
     .update(paymentApprovalRequests)
     .set({ paymentHeaderName: null, paymentHeaderValue: null })
     .where(
-      and(eq(paymentApprovalRequests.id, id), eq(paymentApprovalRequests.paymentHeaderValue, pick.value)),
+      and(
+        eq(paymentApprovalRequests.id, id),
+        eq(paymentApprovalRequests.paymentHeaderValue, pick.value),
+        isNotNull(paymentApprovalRequests.paymentHeaderName),
+      ),
     )
     .returning({ id: paymentApprovalRequests.id });
   if (cleared.length === 0) return null;
   return { name: pick.name, value: pick.value };
+}
+
+/**
+ * 残りの短いヘッダを、二度と渡せない形にする。名前だけを消し、値は掃除（10 分）まで残す。
+ * 「値があって名前が無い」行は「一度も渡していない」の印になる（渡した行は両方とも消える）。
+ * 渡す側（takePaymentHeader）も名前がある行だけを更新するので、同時に来ても、通るのはどちらか一方だけ。
+ * true は、この署名が vet402 の外に出ていないこと。
+ */
+export async function withholdPaymentHeader(db: Db, id: string): Promise<boolean> {
+  const held = await db
+    .update(paymentApprovalRequests)
+    .set({ paymentHeaderName: null })
+    .where(and(eq(paymentApprovalRequests.id, id), isNotNull(paymentApprovalRequests.paymentHeaderValue)))
+    .returning({ id: paymentApprovalRequests.id });
+  return held.length > 0;
 }
 
 export async function clearExpiredApprovalHeaders(db: Db): Promise<void> {

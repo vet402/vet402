@@ -7,7 +7,8 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getAddress } from "viem";
 
-import { BadPayment, b64json, checkSignature, parsePaymentHeader, type BasePaymentPayload } from "@/lib/x402/base-usdc";
+import { BadPayment, b64json, checkSignature, parsePaymentHeader, readableAddress, type BasePaymentPayload } from "@/lib/x402/base-usdc";
+import { EOA_ONLY_SHORT, FACILITATOR_UNAVAILABLE_DETAIL, FACILITATOR_UNAVAILABLE_SIGN_AGAIN_DETAIL, USED_BEFORE_RECORDED_DETAIL, nextStepAfterSettleRefusal, nextStepFor, nonceWasUsed, signatureRefusal } from "@/lib/x402/next-step";
 import { cdpConfigured, settlePayment, verifyPayment, type SettleOutcome, type VerifyResult } from "@/lib/x402/cdp-facilitator";
 import { authHash, authorizationKey, type AuthorizationKey, type Eip3009Authorization } from "@/lib/payments/core/identity";
 import { classifyCdpSettle } from "@/lib/payments/core/cdp-port";
@@ -21,15 +22,20 @@ import { consumeIpRateLimit, type IpRateLimitResult } from "@/lib/api/ip-rate-li
 import { MAX_PER_PURCHASE_UNITS } from "@/lib/observatory/x402-payer";
 import { recordSellerPlanFunnelStep } from "@/lib/site-events";
 
-import { PRO_USDC_CONFIRM_SEC, PRO_USDC_MAX_VALID_BEFORE_AHEAD_SEC, PRO_USDC_MAX_WINDOW_SEC } from "./pro-usdc-plan";
+import { PLAN_MIN_VALIDITY_SEC, PRO_USDC_CONFIRM_SEC, PRO_USDC_MAX_VALID_BEFORE_AHEAD_SEC, PRO_USDC_MAX_WINDOW_SEC } from "./pro-usdc-plan";
 import { confirmSellerPlanChallenge, issueSellerPlanChallenge, sellerPlanSafeFetch, sellerPlanTokenHash } from "./seller-plan-proof";
+import { sellerPlanClientCapNote } from "./seller-plan-copy";
 import type { SellerAuthRow, SellerPlanStore } from "./seller-plan-store";
 import { sellerPlanBracketLabel } from "@/lib/sellers/seller-plan-labels";
 import { isSellerPlanPrice, normalizeReceiptAtomic, sellerPlanTierForReceipt, sellerPlanUsdFromAtomic, type SellerPlanTierName } from "./seller-plan-tiers";
 import {
   SELLER_PLAN_NETWORK,
+  SELLER_PLAN_PATH,
   SELLER_PLAN_PERIOD_DAYS,
+  SELLER_PLAN_PROOF_CONFIRM_PATH,
+  SELLER_PLAN_PROOF_PATH,
   SELLER_PLAN_TIERS,
+  SELLER_PLAN_WELL_KNOWN_PATH,
   sellerPlanRequirements,
   sellerPlanResourceUrl,
 } from "./seller-plan-terms";
@@ -165,7 +171,7 @@ async function matchRow(store: SellerPlanStore, header: string): Promise<RowMatc
   if (!row) return { kind: "none" };
   const value = decimalValueOf(a.value);
   if (value === null || typeof pl?.signature !== "string") return { kind: "unverified", row };
-  const auth = { ...a, value } as Eip3009Authorization;
+  const auth = { ...a, value, from: readableAddress(a.from), to: typeof a.to === "string" ? readableAddress(a.to) : a.to } as Eip3009Authorization;
   let hash: string;
   try {
     hash = authHash(auth);
@@ -291,9 +297,9 @@ export type SellerPlanQuote = {
 };
 
 const CATALOG_DESCRIPTION =
-  "30 days of the vet402 seller plan for one host. vet402 sets the price from Base USDC paid to that host in the last 30 days. No automatic renewal.";
+  `30 days of the vet402 seller plan for one host. vet402 sets the price from Base USDC paid to that host in the last 30 days. No automatic renewal. ${EOA_ONLY_SHORT} ${sellerPlanClientCapNote()}`;
 const HOST_DESCRIPTION =
-  "30 days of the vet402 seller plan for the host in this URL. vet402 sets the price from Base USDC paid to that host in the last 30 days. No automatic renewal.";
+  `30 days of the vet402 seller plan for the host in this URL. vet402 sets the price from Base USDC paid to that host in the last 30 days. No automatic renewal. ${EOA_ONLY_SHORT} ${sellerPlanClientCapNote()}`;
 
 function challengeBody(host: string | null, quote: SellerPlanQuote | null, error?: string) {
   if (host && !quote) throw new Error("seller_plan_quote_missing");
@@ -336,14 +342,24 @@ export function sellerPlanPaymentRequired(host: string | null, error?: string, q
   return json(body, 402, { "Access-Control-Expose-Headers": EXPOSE, "PAYMENT-REQUIRED": b64json(body) });
 }
 
-async function refuse402(host: string, reason: string, quote: SellerPlanQuote): Promise<NextResponse> {
+async function refuse402(
+  host: string,
+  reason: string,
+  quote: SellerPlanQuote,
+  detail: string | null = nextStepFor(reason),
+): Promise<NextResponse> {
   const res = sellerPlanPaymentRequired(host, reason, quote);
   const body = await res.clone().json();
   const headers = new Headers(res.headers);
   headers.set("Cache-Control", "no-store");
   headers.delete("content-length");
-  return NextResponse.json({ ...body, charged: false }, { status: 402, headers });
+  return NextResponse.json({ ...body, charged: false, ...(detail ? { detail } : {}) }, { status: 402, headers });
 }
+
+const HOST_NOT_PROVEN_DETAIL =
+  `Nothing was charged. Prove control of the host first. POST {"host":"<host>"} to ${SELLER_PLAN_PROOF_PATH}, put the token at https://<host>${SELLER_PLAN_WELL_KNOWN_PATH}, then POST the same body to ${SELLER_PLAN_PROOF_CONFIRM_PATH} within 30 minutes.`;
+const HOST_REQUIRED_DETAIL =
+  `Nothing was charged. Name the seller host in the URL, for example POST ${SELLER_PLAN_PATH}?host=api.example.com, then sign the terms of that 402.`;
 
 function usdOfUnits(units: bigint): string {
   const cents = units / 10_000n;
@@ -484,6 +500,8 @@ async function grantResponse(c: Ctx, key: AuthorizationKey, tx: string, paymentR
     {
       ok: true,
       charged: first || granted.extended,
+      // charged は「この呼び出しで取ったか」。応答を失った人の再送には、もう払えていると言う（低5）。
+      already_paid: !(first || granted.extended),
       plan: "seller",
       host: c.host,
       period_end: granted.periodEnd,
@@ -512,10 +530,10 @@ function waitUnknown(): NextResponse {
   );
 }
 
-async function refuseWithQuote(store: SellerPlanStore, host: string, reason: string): Promise<NextResponse> {
+async function refuseWithQuote(store: SellerPlanStore, host: string, reason: string, detail?: string | null): Promise<NextResponse> {
   const loaded = await loadQuote(store, host);
   if (!loaded.ok) return loaded.response;
-  return refuse402(host, reason, loaded.quote);
+  return refuse402(host, reason, loaded.quote, detail);
 }
 
 async function chainDecision(c: Ctx, row: SellerAuthRow): Promise<NextResponse | null> {
@@ -550,7 +568,12 @@ async function claimAndSettle(c: Ctx, intake: Intake): Promise<NextResponse> {
   const signal = classifyCdpSettle(outcome);
   if (signal.kind === "rejected_pre_record") {
     await c.deps.store.finishReleased(intake.key, signal.reason);
-    return refuseWithQuote(c.deps.store, c.host, signal.reason);
+    return refuseWithQuote(
+      c.deps.store,
+      c.host,
+      signal.reason,
+      nextStepAfterSettleRefusal(signal.reason, Number(intake.auth.validBefore), Math.floor(c.now() / 1000), false),
+    );
   }
   if (signal.kind === "unknown") {
     await c.deps.store.finishPending(intake.key, signal.reason ?? signal.detail);
@@ -577,12 +600,17 @@ async function continueRow(c: Ctx, intake: Intake, row: SellerAuthRow): Promise<
   if (row.authHash !== intake.hash) return json({ error: "authorization_conflict", charged: false }, 409);
   if (row.state === "settled" && row.tx) return grantResponse(c, intake.key, row.tx, row.paymentResponse, false);
   const unlisted = c.listed === false;
+  if (row.state === "failed" && row.failureReason === USED_BEFORE_RECORDED) return usedBeforeRecorded();
   if (row.state === "failed") return unlisted ? hostNotListed() : refuseWithQuote(c.deps.store, c.host, row.failureReason ?? "payment_failed");
   if (row.state === "verifying") return waitUnknown();
   // released でもチェーンを先に読む。第三者がその認可をチェーンに出していれば、払われている（2026-12-14 監査 高2）。
   const decided = await chainDecision(c, row);
   if (decided) return decided;
-  if (row.state === "released") return unlisted ? hostNotListed() : refuseWithQuote(c.deps.store, c.host, row.failureReason ?? "payment_released");
+  if (row.state === "released") {
+    if (unlisted) return hostNotListed();
+    const reason = row.failureReason ?? "payment_released";
+    return refuseWithQuote(c.deps.store, c.host, reason, nextStepAfterSettleRefusal(reason, row.validBefore, Math.floor(c.now() / 1000), false));
+  }
   if (row.settleCalls > 0 || row.state === "pending" || row.state === "settling") return waitUnknown();
   // まだ settle を呼んでいない行（settle 前に落ちた等）。目録に無い host では新しく settle しない（何も引かれていない）。
   if (unlisted) return hostNotListed();
@@ -722,15 +750,19 @@ function openPaymentRefusal(holdUntil: number, nowSec: number): NextResponse {
       retry_after_sec: retryAfter,
       retry_at: new Date((nowSec + retryAfter) * 1000).toISOString(),
       detail:
-        "An earlier payment for this host is not finished. If it is yours, send that same PAYMENT-SIGNATURE again to read its result. Otherwise sign again after retry_at; an unused earlier payment is closed by then. This new signature was not charged.",
+        "An earlier payment for this host is not finished. If it is yours, send that same PAYMENT-SIGNATURE again to read its result. Otherwise sign again after retry_at; an unused earlier payment is closed by then. This new signature was not charged. If the earlier payment settles, sending this new signature again buys 30 more days.",
     },
     409,
     { "Retry-After": String(retryAfter) },
   );
 }
 
-async function rememberBrowserRefusedPaymentOpen(c: Ctx, key: AuthorizationKey): Promise<NextResponse | null> {
-  if (!c.browserPay) return null;
+/**
+ * ページからの署名は、断ったら二度と使わない。API からの署名は、前の支払いの結果を返して「使わなかった」と言った時
+ * （answered）だけ残す。残さないと、同じ署名の自動の再送が 2 回目の支払いになる（2026-12-23）。
+ */
+async function rememberBrowserRefusedPaymentOpen(c: Ctx, key: AuthorizationKey, answered = false): Promise<NextResponse | null> {
+  if (!c.browserPay && !answered) return null;
   try {
     await c.deps.store.rememberBrowserRefusedAuthorization(key);
   } catch (error) {
@@ -781,6 +813,17 @@ async function afterOpenInsert(c: Ctx, intake: Intake, outcome: OpenInsertOutcom
   return continueRow(c, intake, row);
 }
 
+/** vet402 の記録より先に使われていた認可の行に残す理由。host には付けない。 */
+const USED_BEFORE_RECORDED = "authorization_used_before_recorded";
+
+/**
+ * facilitator が「その nonce はもう使われた」と言った。vet402 の記録に無い認可を、誰かがチェーンに出している。
+ * 払った人が誰かは公開の情報から決められないので、この host には枠を付けない。お金は動いたかもしれないので、新しい支払い条件も出さない。
+ */
+function usedBeforeRecorded(): NextResponse {
+  return json({ error: "payment_already_used", charged: "unknown", detail: USED_BEFORE_RECORDED_DETAIL }, 409);
+}
+
 /** SQL 前: verify が通ってから received を入れる。検証前の行は作らない。 */
 async function openAndSettleAfterVerify(
   c: Ctx,
@@ -796,9 +839,15 @@ async function openAndSettleAfterVerify(
       paid,
       { bazaar: false },
     );
-    if (!verified.isValid) return refuse402(c.host, verified.invalidReason ?? "payment_invalid", quote);
+    if (!verified.isValid) {
+      if (nonceWasUsed(verified.invalidReason)) {
+        const row = await c.deps.store.get(intake.key);
+        return row ? continueRow(c, intake, row) : usedBeforeRecorded();
+      }
+      return refuse402(c.host, verified.invalidReason ?? "payment_invalid", quote);
+    }
   } catch {
-    return json({ error: "facilitator_unavailable", charged: false }, 502);
+    return json({ error: "facilitator_unavailable", charged: false, detail: FACILITATOR_UNAVAILABLE_DETAIL }, 502);
   }
   const insertOutcome = await insertOpenRow(c, intake, quote, paid);
   const blocked = await afterOpenInsert(c, intake, insertOutcome);
@@ -836,12 +885,16 @@ async function openAndSettle(c: Ctx, intake: Intake, quote: SellerPlanQuote): Pr
       { bazaar: false },
     );
     if (!verified.isValid) {
+      if (nonceWasUsed(verified.invalidReason)) {
+        await c.deps.store.markFailed(intake.key, USED_BEFORE_RECORDED);
+        return usedBeforeRecorded();
+      }
       await c.deps.store.markFailed(intake.key, verified.invalidReason ?? "payment_invalid");
       return refuse402(c.host, verified.invalidReason ?? "payment_invalid", quote);
     }
   } catch {
     await c.deps.store.markFailed(intake.key, "facilitator_unavailable");
-    return json({ error: "facilitator_unavailable", charged: false }, 502);
+    return json({ error: "facilitator_unavailable", charged: false, detail: FACILITATOR_UNAVAILABLE_SIGN_AGAIN_DETAIL }, 502);
   }
   if (!(await c.deps.store.markVerified(intake.key))) {
     const row = await c.deps.store.get(intake.key);
@@ -869,7 +922,7 @@ export async function handleSellerPlan(request: NextRequest, deps: SellerPlanDep
   let hostListed = true;
   if (read.host) {
     try {
-      if (!(await deps.store.proven(read.host))) return json({ error: "host_not_proven", charged: false }, 403);
+      if (!(await deps.store.proven(read.host))) return json({ error: "host_not_proven", charged: false, detail: HOST_NOT_PROVEN_DETAIL }, 403);
       hostListed = await deps.store.listed(read.host);
     } catch (error) {
       if (isMissingSchemaError(error)) return notReady();
@@ -883,7 +936,7 @@ export async function handleSellerPlan(request: NextRequest, deps: SellerPlanDep
     if (!loaded.ok) return loaded.response;
     return sellerPlanPaymentRequired(read.host, undefined, loaded.quote);
   }
-  if (!read.host) return json({ error: "host_required", charged: false }, 400);
+  if (!read.host) return json({ error: "host_required", charged: false, detail: HOST_REQUIRED_DETAIL }, 400);
 
   const nowSec = Math.floor(now() / 1000);
   // 400 でも settle はしない。charged は、同じ from・nonce の既存の行の実際の値（2026-12-16 再監査 ④）。
@@ -899,7 +952,7 @@ export async function handleSellerPlan(request: NextRequest, deps: SellerPlanDep
     // 既存の行の結果を返す。今のヘッダが新しい settle に足りないとき（期限切れ間近など）は、その理由を持たせて settle だけ止める。
     let settleRefusal: string | undefined;
     try {
-      parsePaymentHeader(header, nowSec, sellerPlanRequirements(resent.intake.auth.value));
+      parsePaymentHeader(header, nowSec, sellerPlanRequirements(resent.intake.auth.value), PLAN_MIN_VALIDITY_SEC);
     } catch (error) {
       settleRefusal = reasonOf(error);
     }
@@ -909,7 +962,7 @@ export async function handleSellerPlan(request: NextRequest, deps: SellerPlanDep
   let payment: BasePaymentPayload;
   try {
     if (!peeked) throw new BadPayment("payment_header_shape");
-    payment = parsePaymentHeader(header, nowSec, sellerPlanRequirements(peeked));
+    payment = parsePaymentHeader(header, nowSec, sellerPlanRequirements(peeked), PLAN_MIN_VALIDITY_SEC);
   } catch (error) {
     return refuse(read.host, reasonOf(error));
   }
@@ -921,9 +974,13 @@ export async function handleSellerPlan(request: NextRequest, deps: SellerPlanDep
   if (Number(auth.validBefore) - Math.max(Number(auth.validAfter), nowSec) > PRO_USDC_MAX_WINDOW_SEC) {
     return refuse(read.host, "authorization_window_too_long");
   }
-  if (!(await checkSignature(payment))) return refuse(read.host, "signature_does_not_match_from");
-
   const browserPay = browserPayRequest(request);
+  if (!(await checkSignature(payment))) {
+    const reason = await signatureRefusal(auth, (payment.payload as { signature?: unknown }).signature);
+    // /sellers/plan のページは知っている語だけを「課金していない」と読む。知らせる語を増やすまで、ページには今までの語を返す。
+    return refuse(read.host, browserPay ? "signature_does_not_match_from" : reason);
+  }
+
   const c: Ctx = { deps, now, host: read.host, listed: hostListed, browserPay };
   let existing: SellerAuthRow | null;
   try {
@@ -943,13 +1000,21 @@ export async function handleSellerPlan(request: NextRequest, deps: SellerPlanDep
   }
   const blocked = await settleOpenRowsFirst(c, intake.key.payer, nowSec);
   if (blocked) {
-    const notReady = await rememberBrowserRefusedPaymentOpen(c, intake.key);
+    const notReady = await rememberBrowserRefusedPaymentOpen(c, intake.key, blocked.status === 200);
     if (notReady) return notReady;
     return blocked;
   }
   try {
     if (await deps.store.isBrowserRefusedAuthorization(intake.key)) {
-      return json({ error: "seller_plan_signature_refused", charged: false }, 409);
+      return json(
+        {
+          error: "seller_plan_signature_refused",
+          charged: false,
+          detail:
+            "This signature was not used, because another payment for this host answered it. It is never charged. Send the PAYMENT-SIGNATURE of the other payment to read its result, or sign again to add 30 more days.",
+        },
+        409,
+      );
     }
   } catch (error) {
     if (isMissingSchemaError(error)) return notReady();
@@ -1036,6 +1101,6 @@ export async function handleSellerPlanProofConfirm(
   const host = parseSellerHostParam(input.host);
   if (!host) return json({ error: "host_invalid", charged: false }, 400);
   const ok = await confirmSellerPlanChallenge(deps.store, host, nowOf(deps), deps.fetchImpl ?? sellerPlanSafeFetch);
-  if (!ok) return json({ error: "host_not_proven", charged: false }, 403);
+  if (!ok) return json({ error: "host_not_proven", charged: false, detail: HOST_NOT_PROVEN_DETAIL }, 403);
   return json({ ok: true, host }, 200);
 }

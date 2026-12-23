@@ -3,6 +3,7 @@ import { consumeIpRateLimit } from "@/lib/api/ip-rate-limit";
 import { getClientIp } from "@/lib/api/client-ip";
 import { getDb } from "@/lib/db/client";
 import { handleApprovalSign } from "@/lib/approve/handle-sign";
+import { readUsdcAnswer } from "@/lib/approve/usdc-accepts";
 import { readBaseWalletCode } from "@/lib/approve/wallet-code";
 import { validateApprovePostOrigin } from "@/lib/approve/origin";
 import { APPROVE_SIGN_PER_MIN, approveSignRateLimitKey } from "@/lib/approve/rate-limit";
@@ -36,7 +37,7 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
     return NextResponse.json({ error: "invalid_body" }, { status: 400, headers: NO_STORE });
   }
   try {
-    const result = await handleApprovalSign(db, id, body, { readWalletCode: readBaseWalletCode });
+    const result = await handleApprovalSign(db, id, body, { readWalletCode: readBaseWalletCode, readUsdcAnswer: (auth, signature) => readUsdcAnswer(auth, signature) });
     return NextResponse.json({ ok: result.code === "approved", code: result.code }, { status: result.status, headers: NO_STORE });
   } catch (error) {
     logServerErrorSafe("approve.sign", error);

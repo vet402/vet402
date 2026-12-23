@@ -1,5 +1,6 @@
 import { canonicalNetwork, pinnedAssetFor, usdAtomic } from "@/lib/diagnose/assets";
 import type { ParsedAccept } from "@/lib/diagnose/parse";
+import { declaredPayTosFor, evmChainFor } from "@/lib/observatory/x402-payer";
 import type { CheckSellerOutput } from "@/lib/mcp/schemas";
 import {
   matchDeclaredPayTerms,
@@ -7,7 +8,7 @@ import {
   TERMS_BASE_NETWORK,
   type TermsAccept,
 } from "../../../packages/sdk/src/terms-match";
-import { APPROVAL_MAX_AMOUNT_ATOMIC, APPROVAL_NETWORK } from "./constants";
+import { APPROVAL_ACCEPT_MAX_BYTES, APPROVAL_MAX_AMOUNT_ATOMIC, APPROVAL_NETWORK } from "./constants";
 import { usdNumberToAtomicFloor } from "./user-cap";
 
 export type ApprovalTermsOk = {
@@ -32,7 +33,37 @@ function ledgerAmountForAccept(accept: TermsAccept): string | null {
   return usd;
 }
 
+/**
+ * 承認ページが署名できる Base USDC の accept を1つ選ぶ。
+ * - 標準の v2 の売り手（@x402/core）は、ヘッダの accepted を自分の 402 と欄ごとに比べ、1つでも欠けると
+ *   "No matching payment requirements" で断る。だから検査に使う値とは別に、書かれたままの写し（asWritten）も持つ。
+ * - Permit2 の accept や、名前・版が USDC と違う accept は、承認ページの署名（EIP-3009）では払えないので選ばない。
+ *   判定は vet402 自身の支払いと同じ述語。
+ */
 export function pickBaseAcceptFromParsed(accepts: ParsedAccept[]): TermsAccept | null {
+  return pickBasePayable(accepts)?.accept ?? null;
+}
+
+/** accept は検査に使う値（署名の中身はここからだけ取る）。asWritten は売り手へ送り返す写し。 */
+export type BasePayable = { accept: TermsAccept; x402Version: 1 | 2; asWritten: Record<string, unknown> | null };
+
+/**
+ * 行に入れる accepted。v2 は 402 に書かれたまま、v1 のヘッダには accept が載らないので検査済みの欄だけ。
+ * 大きすぎる物と、Postgres の jsonb が持てない文字（NUL と対の無いサロゲート）のある物は null（承認を作る前に断る）。
+ */
+export function acceptedForHeader(payable: BasePayable): Record<string, unknown> | null {
+  if (payable.x402Version === 1 || !payable.asWritten) return payable.accept;
+  try {
+    const text = JSON.stringify(payable.asWritten);
+    if (Buffer.byteLength(text, "utf8") > APPROVAL_ACCEPT_MAX_BYTES) return null;
+    if (/\\u(?:0000|d[89a-f][0-9a-f]{2})/i.test(text)) return null;
+    return payable.asWritten;
+  } catch {
+    return null;
+  }
+}
+
+export function pickBasePayable(accepts: ParsedAccept[]): BasePayable | null {
   for (const row of accepts) {
     if (canonicalNetwork(row.network) !== APPROVAL_NETWORK) continue;
     const normalized = normalizeAccept({
@@ -41,9 +72,13 @@ export function pickBaseAcceptFromParsed(accepts: ParsedAccept[]): TermsAccept |
       amount: row.amount,
       asset: row.asset,
       payTo: row.payTo,
+      maxTimeoutSeconds: row.maxTimeoutSeconds,
       extra: row.extra ?? undefined,
     });
-    if (normalized && normalized.network === TERMS_BASE_NETWORK) return normalized;
+    if (!normalized || normalized.network !== TERMS_BASE_NETWORK) continue;
+    const chain = evmChainFor(APPROVAL_NETWORK);
+    if (!chain || declaredPayTosFor(chain, [normalized]).length === 0) continue;
+    return { accept: normalized, x402Version: row.x402Version ?? 2, asWritten: row.asWritten ?? null };
   }
   return null;
 }

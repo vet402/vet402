@@ -9,7 +9,7 @@ import { getAccountById } from "@/lib/db/accounts";
 import { isMissingSchemaError } from "@/lib/db/pg-errors";
 import { createPgPaymentStore, proUsdcSchemaReady } from "@/lib/payments/core/store-pg";
 import { createProUsdcChainResolver } from "./pro-usdc-chain-resolver";
-import { buildProCtx, handleProUsdcSigned, handleProUsdcUnsigned, type ProCoreDeps } from "./pro-usdc-core";
+import { SAME_PRO_SIGNATURE_DETAIL, buildProCtx, handleProUsdcSigned, handleProUsdcUnsigned, type ProCoreDeps } from "./pro-usdc-core";
 import type { PaymentStore } from "@/lib/payments/core/store";
 import type { ChainResolver } from "@/lib/payments/core/resolve";
 
@@ -36,11 +36,15 @@ async function defaultStore(nowMs: number): Promise<PaymentStore | null> {
   return createPgPaymentStore(db);
 }
 
-function unavailable(error: unknown): NextResponse {
+function unavailable(error: unknown, signed: boolean): NextResponse {
   if (isMissingSchemaError(error)) {
     return NextResponse.json({ error: "pro_usdc_not_ready" }, { status: 503, headers: noStore });
   }
-  return NextResponse.json({ error: "temporarily_unavailable" }, { status: 503, headers: { ...noStore, "Retry-After": "2" } });
+  // 署名つきの要求では、settle の後に DB が落ちたのかもしれない。払っていないとは言わない。
+  return NextResponse.json(
+    { error: "temporarily_unavailable", ...(signed ? { charged: "unknown", detail: SAME_PRO_SIGNATURE_DETAIL } : {}) },
+    { status: 503, headers: { ...noStore, "Retry-After": "2" } },
+  );
 }
 
 export async function handleProUsdc(request: NextRequest, deps: ProUsdcDeps = {}): Promise<NextResponse> {
@@ -85,6 +89,6 @@ export async function handleProUsdc(request: NextRequest, deps: ProUsdcDeps = {}
     if (!header) return handleProUsdcUnsigned(ctx);
     return handleProUsdcSigned(ctx, header);
   } catch (error) {
-    return unavailable(error);
+    return unavailable(error, request.headers.has("PAYMENT-SIGNATURE"));
   }
 }

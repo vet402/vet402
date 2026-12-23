@@ -17,6 +17,8 @@
 //
 // 状態を読む口（GET ?id=<申し込みの id>・2026-12-09 監査）: handlePriorityRetestStatus。止めている間も動く。
 // ============================================================
+import { FACILITATOR_UNAVAILABLE_DETAIL } from "@/lib/x402/next-step";
+import { classifyCdpSettle } from "@/lib/payments/core/cdp-port";
 import { randomUUID } from "node:crypto";
 import { NextRequest, NextResponse } from "next/server";
 import { publicRateLimit } from "@/lib/api/public-route";
@@ -136,7 +138,7 @@ function json(body: unknown, status: number, rate: Record<string, string>, extra
 
 /**
  * 402 の本文。accepts は paid/check と同じ paymentRequirements（額だけこの口の値段）。
- * resource.description は 3 文まで（2026-12-09 監査）。L0・L1 を初めて読む開発者向けに言い換える。返金・判定・状態の読み方・無料の口は
+ * resource.description は 3 文・500 字まで（2026-12-09 監査・字数は 2026-12-23。CDP は 501 字から判定を返さない）。L0・L1 を初めて読む開発者向けに言い換える。返金・判定・状態の読み方・無料の口は
  * terms に分けて置く（x402 の決まった欄ではないので、知らない払い手は読み飛ばす）。
  */
 export const PRIORITY_RETEST_VERDICT_LINE = "Paying does not buy a better verdict. The new purchase can move it either way.";
@@ -146,7 +148,7 @@ export function priorityRetestX402Body(resourceUrl: string, payTo: string, error
     ...(error ? { error } : {}),
     resource: {
       url: resourceUrl,
-      description: `Paid priority re-measure of one catalogued listing, ${priorityRetestPriceLabel()} on Base (eip155:8453) via the CDP x402 facilitator. vet402 runs L0, a free check of the listing's 402 answer, on the first hourly run after payment (that L0 only decides whether to buy and is not recorded), then tries L1, a real paid purchase, on the hourly runs after L0, for up to 24 hours. If no paid L1 attempt is made for this request in that time, the listing leaves the catalog, or vet402 could not record or confirm the payment, the operator returns the same amount of USDC by hand to the wallet that paid, within 7 days of the paid request.`,
+      description: `Paid priority re-measure of one catalogued listing, ${priorityRetestPriceLabel()} on Base (eip155:8453) via the CDP x402 facilitator. vet402 runs L0, a free check of the listing's 402 answer, on the first hourly run after payment, then tries L1, a real paid purchase, on the hourly runs after L0, for up to 24 hours. If no paid L1 attempt is made in that time, or vet402 could not record or confirm the payment, the operator returns the same USDC amount by hand to the wallet that paid, within 7 days of the paid request.`,
       mimeType: "application/json",
     },
     accepts: [paymentRequirements({ amount: priorityRetestPriceAtomic(), payTo })],
@@ -268,7 +270,7 @@ export async function handlePriorityRetest(request: NextRequest, deps: PriorityR
     if (!verified.isValid) return payment402(resourceUrl, base.payTo, rate, verified.invalidReason ?? "payment_invalid");
   } catch (err) {
     logServerErrorSafe("priority_retest_verify", err);
-    return json({ error: "facilitator_unavailable", charged: false }, 502, rate);
+    return json({ error: "facilitator_unavailable", charged: false, detail: FACILITATOR_UNAVAILABLE_DETAIL }, 502, rate);
   }
 
   // 署名つきの POST だけ、払わせる前に毎時の回が今この掲載を買えるかを確かめる（重い候補 SQL）。判定は l1-runner の部品そのもの。
@@ -340,6 +342,10 @@ export async function handlePriorityRetest(request: NextRequest, deps: PriorityR
   } catch (err) {
     // 投げた settle は済んだかもしれない。分からないものとして予約を残す（下の unknown と同じ）。
     outcome = { kind: "unknown", detail: err instanceof Error ? err.message : "settle_threw" } as Awaited<ReturnType<typeof settlePayment>>;
+  }
+  // 放送の前に断られたと言い切れる語だけを「課金していない」とする。ほかの失敗は、動いたかもしれないものとして残す。
+  if (outcome.kind === "failed" && classifyCdpSettle(outcome).kind !== "rejected_pre_record") {
+    outcome = { kind: "unknown", detail: "success_false_reason_not_pre_broadcast" };
   }
   if (outcome.kind === "failed") {
     await release();

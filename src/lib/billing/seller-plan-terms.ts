@@ -5,7 +5,7 @@
 // ============================================================
 import { paymentRequirements, USDC, type BaseUsdcPaymentRequirements } from "@/lib/x402/base-usdc";
 
-import { PRO_USDC_NETWORK, PRO_USDC_PAY_TO } from "./pro-usdc-plan";
+import { PLAN_MAX_TIMEOUT_SEC, PRO_USDC_NETWORK, PRO_USDC_PAY_TO } from "./pro-usdc-plan";
 
 export {
   SELLER_PLAN_TIERS,
@@ -31,7 +31,7 @@ export const SELLER_PLAN_NETWORK = PRO_USDC_NETWORK;
 export const SELLER_PLAN_PAY_TO = PRO_USDC_PAY_TO;
 
 export function sellerPlanRequirements(amountAtomic: string): BaseUsdcPaymentRequirements {
-  return paymentRequirements({ amount: amountAtomic, payTo: SELLER_PLAN_PAY_TO });
+  return paymentRequirements({ amount: amountAtomic, payTo: SELLER_PLAN_PAY_TO, maxTimeoutSeconds: PLAN_MAX_TIMEOUT_SEC });
 }
 
 export function sellerPlanAsset(): string {

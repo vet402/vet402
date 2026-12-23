@@ -103,6 +103,7 @@
     "zod": "^4.6.6"
   },
   "devDependencies": {
+    "@metamask/eth-sig-util": "^11.0.0",
     "@tailwindcss/postcss": "^4",
     "@types/jsdom": "^30.0.0",
     "@types/node": "^24.13.3",

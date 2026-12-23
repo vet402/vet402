@@ -29,6 +29,8 @@ import { parseMppCredentialHeader } from "./mpp-verify";
 import { claimMppSignature } from "./ledger";
 import { recordOveragePayment } from "./ledger";
 import { paidCheckConfigured, paidCheckMppPullEnabled, paidCheckPriceAtomic, paidCheckRails } from "./config";
+import { classifyCdpSettle } from "@/lib/payments/core/cdp-port";
+import { nextStepFor } from "@/lib/x402/next-step";
 import { logServerErrorSafe } from "@/lib/util/log-safe";
 import { signedJson } from "@/lib/signing/response-signature";
 import { getDb } from "@/lib/db/client";
@@ -84,6 +86,9 @@ async function payment402(
   const amount = paidCheckPriceAtomic();
   const headers: Record<string, string> = { ...rateHeaders, ...exposeHeaders({}) };
 
+  // 使用済みの取引には、払い直さずに済む道を本文で言う。ほかの断りの形は変えない（有料チェックの答えは固定の約束）。
+  const reused = error === "signature_reused" ? { detail: nextStepFor(error) } : {};
+
   if (rails.solana) {
     const modes: ("push" | "pull")[] = paidCheckMppPullEnabled() ? ["push", "pull"] : ["push"];
     headers["WWW-Authenticate"] = (await buildMppSolanaChallenge(rails.solana, amount, Date.now(), modes)).wwwAuthenticate;
@@ -92,11 +97,11 @@ async function payment402(
   if (rails.base) {
     const body = paidCheckX402Body(resourceUrl, rails.base.payTo, error);
     Object.assign(headers, paidCheckX402Headers(body));
-    const jsonBody = error ? { ...body, charged: false } : body;
+    const jsonBody = error ? { ...body, charged: false, ...reused } : body;
     return NextResponse.json(jsonBody, { status: 402, headers });
   }
 
-  return NextResponse.json(error ? { error, charged: false } : { error: "payment_required" }, { status: 402, headers });
+  return NextResponse.json(error ? { error, charged: false, ...reused } : { error: "payment_required" }, { status: 402, headers });
 }
 
 async function attachChargedFalse(res: Response, request: Request): Promise<Response> {
@@ -274,6 +279,18 @@ export async function handlePaidCheck(
 
     if (now() - started > PAID_CHECK_SETTLE_START_BY_MS) return tooSlow();
     const outcome = await (deps.settlePayment ?? settlePayment)(payment, resourceUrl, fetch, req, merge);
+    if (outcome.kind === "failed" && classifyCdpSettle(outcome).kind !== "rejected_pre_record") {
+      // 放送の後の失敗かもしれない。「課金していない」と言わず、新しい支払い条件も出さない。
+      logServerErrorSafe("paid_check_settle_unknown", new Error("success_false_reason_not_pre_broadcast"));
+      return NextResponse.json(
+        {
+          error: "payment_unconfirmed",
+          charged: "unknown",
+          detail: "This payment may have moved money. Do not pay again. Check your wallet, and if the money left it, send the transaction to support@vet402.com.",
+        },
+        { status: 202, headers: exposeHeaders({}) },
+      );
+    }
     if (outcome.kind === "failed") {
       const gate = await publicRateLimit(request, "paid-check-402", 60, 60_000);
       const rh = gate.ok ? gate.headers : {};

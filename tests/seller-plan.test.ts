@@ -458,6 +458,9 @@ test("pp10 medium: charged is true on first settle and extend, and false when th
   assert.equal(replay.status, 200, JSON.stringify(replayBody));
   assert.equal(replayBody.extended, false);
   assert.equal(replayBody.charged, false);
+  // 2026-12-23 監査 低5: charged:false だけでは「払えていない」と読めるので、払い済みだと言う。
+  assert.equal(replayBody.already_paid, true);
+  assert.equal(firstBody.already_paid, false);
   assert.equal(replay.headers.get("X-Payment-Status"), "already_settled");
   assert.equal(settles.length, 1);
   assert.equal(store.ledger.length, 1);

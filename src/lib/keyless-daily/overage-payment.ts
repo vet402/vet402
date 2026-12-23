@@ -3,15 +3,15 @@
 // 入口: OVERAGE_SETTLE_START_BY_MS、OveragePaymentDeps、handleKeylessDailyOveragePayment。
 // ============================================================
 import { NextRequest, NextResponse } from "next/server";
-import {
-  BadPayment,
-  b64json,
-  checkSignature,
-  parsePaymentHeader,
-  paymentRequirements,
-  type BasePaymentPayload,
-} from "@/lib/x402/base-usdc";
-import { cdpConfigured, payerOf, settlePayment, verifyPayment } from "@/lib/x402/cdp-facilitator";
+import { createHash } from "node:crypto";
+import { paymentRequirements } from "@/lib/x402/base-usdc";
+import type { settlePayment, verifyPayment } from "@/lib/x402/cdp-facilitator";
+import { nextStepFor, signatureRefusal } from "@/lib/x402/next-step";
+import { handleBasePaidCore, type BaseCoreResponders } from "@/lib/paid-check/base-core";
+import { createPaidCheckChainResolver } from "@/lib/paid-check/chain-resolver";
+import { routeChainResolver, routePaymentStore } from "@/lib/paid-check/route-store";
+import type { ChainResolver } from "@/lib/payments/core/resolve";
+import type { PaymentStore } from "@/lib/payments/core/store";
 import { buildMppSolanaChallenge } from "@/lib/paid-check/mpp-challenge";
 import { paidCheckRails } from "@/lib/paid-check/config";
 import { verifyMppPushPayment, type MppVerifyDeps } from "@/lib/paid-check/mpp-verify";
@@ -39,6 +39,9 @@ async function payment402(
   const payable = rails.base !== null || (overageAcceptsMpp(ledgerRoute) && rails.solana !== null);
   const limitFields = keylessDailyLimitFields(payable, undefined, overageLimitSurface(ledgerRoute));
   const headers: Record<string, string> = { ...rateHeaders, ...overageExposeHeaders() };
+  // 次の手は本文だけに書く。PAYMENT-REQUIRED の中身（払い方の約束）は変えない。
+  const step = nextStepFor(error);
+  const detail = step ? { detail: step } : {};
 
   if (overageAcceptsMpp(ledgerRoute) && rails.solana) {
     headers["WWW-Authenticate"] = (await buildMppSolanaChallenge(rails.solana, amount)).wwwAuthenticate;
@@ -47,13 +50,22 @@ async function payment402(
   if (rails.base) {
     const body = { ...overageX402Body(resourceUrl, rails.base.payTo), ...limitFields, ...(error ? { error } : {}) };
     Object.assign(headers, overageX402Headers(body));
-    return NextResponse.json({ ...body, charged: false }, { status: 402, headers });
+    return NextResponse.json({ ...body, charged: false, ...detail }, { status: 402, headers });
   }
 
   return NextResponse.json({ ...limitFields, ...(error ? { error, charged: false } : { charged: false }) }, {
     status: 402,
     headers,
   });
+}
+
+/**
+ * 行に結び付ける URL。問いの中身（調べる URL など）は行に残さず、hash だけにする。
+ * 同じ署名を別の問いに送ると 409 で、中身は出ない。
+ */
+function bindingUrlOf(request: NextRequest, resourceUrl: string): string {
+  const query = createHash("sha256").update(request.nextUrl.search).digest("hex");
+  return `${resourceUrl}?q=sha256:${query}`;
 }
 
 async function attachChargedFalse(res: Response): Promise<Response> {
@@ -77,6 +89,13 @@ function answerHeaders(answer: Response, extra: Record<string, string>): Headers
  * 12 s after the route started (the clock starts at the route, not here).
  */
 export const OVERAGE_SETTLE_START_BY_MS = 12_000;
+
+/** 受ける署名の残り時間の下限: verify 15 秒 + settle 15 秒 + facilitator が要る 6 秒（Pro と同じ値）。 */
+export const OVERAGE_MIN_VALIDITY_SEC = 36;
+/** 同じ署名の別の要求を待つ上限と、チェーンを読む上限。どちらも maxDuration 30 秒の内に答えるための値。 */
+const OVERAGE_WAIT_FOR_HOLDER_MS = 10_000;
+const OVERAGE_CHAIN_BUDGET_MS = 8_000;
+const OVERAGE_CHAIN_READ_START_BY_MS = 20_000;
 
 /** 判定が無い 200 は無料のまま返す（not_in_catalog と network_unmatched。有料 check と同じ述語）。 */
 async function isNoRecordAnswer(res: Response): Promise<boolean> {
@@ -102,6 +121,11 @@ export type OveragePaymentDeps = {
   startedAtMs?: number;
   verifyPayment?: typeof verifyPayment;
   settlePayment?: typeof settlePayment;
+  /** 支払いの行の置き場。無いときは DB の芯の表（route-store.ts）。 */
+  paymentStore?: PaymentStore;
+  paymentResolver?: ChainResolver | null;
+  sleep?: (ms: number) => Promise<void>;
+  /** x402 の支払いは芯が台帳に書く。ここは MPP の記帳だけ。 */
   recordOverage?: typeof recordOveragePayment;
   mppVerifyDeps?: (rails: ReturnType<typeof paidCheckRails>) => MppVerifyDeps;
   recordUnusedPrepaid?: typeof recordMppUnusedPrepaid;
@@ -203,79 +227,53 @@ export async function handleKeylessDailyOveragePayment(
   const amount = overagePriceAtomic();
 
   if (hasX402 && rails.base) {
-    const req = paymentRequirements({ amount, payTo: rails.base.payTo });
-    let payment: BasePaymentPayload;
-    try {
-      payment = parsePaymentHeader(paymentSig!, undefined, req);
-    } catch (err) {
-      if (err instanceof BadPayment) return await payment402(request, rateHeaders, err.reason, ledgerRoute);
-      throw err;
-    }
-
-    if (!(await checkSignature(payment))) {
-      return await payment402(request, rateHeaders, "signature_does_not_match_from", ledgerRoute);
-    }
-
-    if (!cdpConfigured()) {
-      return NextResponse.json({ error: "facilitator_unconfigured", charged: false }, {
-        status: 503,
-        headers: overageExposeHeaders(),
-      });
-    }
-
-    // CDP receives the route alone, not the resource the payer echoed (it may carry the caller's
-    // query from an older 402). The resource is not part of the EIP-3009 signature; accepted and
-    // payload stay as sent. verify and settle get the same object.
-    const toFacilitator: BasePaymentPayload = { ...payment, resource: overageResource(resourceUrl) };
-
-    try {
-      const verified = await (deps.verifyPayment ?? verifyPayment)(toFacilitator, resourceUrl, fetch, req, { bazaar: false });
-      if (!verified.isValid) {
-        return await payment402(request, rateHeaders, verified.invalidReason ?? "payment_invalid", ledgerRoute);
-      }
-    } catch (err) {
-      logServerErrorSafe("keyless_daily_verify", err);
-      return NextResponse.json({ error: "facilitator_unavailable", charged: false }, {
-        status: 502,
-        headers: overageExposeHeaders(),
-      });
-    }
-
-    const res = await answer();
-    if (res.status !== 200 || (await isNoRecordAnswer(res))) {
-      return (await attachChargedFalse(res)) as NextResponse;
-    }
-
-    // No settle that the 30 s route limit could cut off (OVERAGE_SETTLE_START_BY_MS).
-    if (now() - started > OVERAGE_SETTLE_START_BY_MS) return tooSlow();
-    const outcome = await (deps.settlePayment ?? settlePayment)(toFacilitator, resourceUrl, fetch, req, { bazaar: false });
-    if (outcome.kind === "failed") {
-      return await payment402(request, rateHeaders, outcome.result.errorReason ?? "settlement_failed", ledgerRoute);
-    }
-
-    if (outcome.kind === "unknown") {
-      logServerErrorSafe("keyless_daily_settle_unknown", new Error(outcome.detail));
-    }
-    const extra: Record<string, string> = { "X-Payment-Status": outcome.kind === "settled" ? "settled" : "unknown" };
-    if (outcome.kind === "settled") {
-      extra["PAYMENT-RESPONSE"] = b64json(outcome.result);
-      const tx = outcome.result.transaction;
-      const payer = payerOf(outcome.result);
-      await (deps.recordOverage ?? recordOveragePayment)(
-        {
-          network: outcome.result.network ?? "eip155:8453",
-          rail: "x402",
-          payer,
-          amountAtomic: amount,
-          tx,
-        },
-        undefined,
-        ledgerRoute,
-      );
+    const responders: BaseCoreResponders = {
+      payment402: (req, error) => payment402(req, rateHeaders, error, ledgerRoute),
+      tooSlow,
+      attachChargedFalse,
+      answerHeaders,
+      exposeHeaders: overageExposeHeaders,
+      isNoRecordAnswer: isNoVerdictAnswer,
+    };
+    // 2026-12-23（監査 高2）: 有料チェックと同じ支払いの芯に載せる。払った後の同じ署名は、期限の後でも同じ問いの答えを返す。
+    return handleBasePaidCore({
+      request,
+      paymentSig: paymentSig!,
+      amount,
+      resourceUrl,
+      bindingUrl: bindingUrlOf(request, resourceUrl),
+      req: paymentRequirements({ amount, payTo: rails.base.payTo }),
+      merge: { bazaar: false },
+      // CDP receives the route alone, not the resource the payer echoed (it may carry the caller's
+      // query from an older 402). The resource is not part of the EIP-3009 signature; accepted and
+      // payload stay as sent. verify and settle get the same object.
+      facilitatorPayment: (payment) => ({ ...payment, resource: overageResource(resourceUrl) }),
+      started,
+      now,
+      settleStartBy: OVERAGE_SETTLE_START_BY_MS,
+      minValiditySec: OVERAGE_MIN_VALIDITY_SEC,
+      waitForHolderMs: OVERAGE_WAIT_FOR_HOLDER_MS,
+      withholdOnFailedSettle: true,
+      chainReadStartBy: OVERAGE_CHAIN_READ_START_BY_MS,
+      mismatchReason: (payment) => {
+        const pl = payment.payload as { signature?: unknown; authorization: { from: string } };
+        return signatureRefusal(pl.authorization, pl.signature);
+      },
+      ledgerRoute,
       // 2026-12-13: settle の後に、同じ日に上限に当たっていた呼び手なら数える。応答の後に走り、応答・額・ヘッダは変えない。
-      recordPaidSameDayIfLimited(request, paidSameDayRoute(ledgerRoute));
-    }
-    return new NextResponse(await res.text(), { status: 200, headers: answerHeaders(res, extra) });
+      onSettled: () => recordPaidSameDayIfLimited(request, paidSameDayRoute(ledgerRoute)),
+      r: responders,
+      deps: {
+        store: deps.paymentStore ?? (await routePaymentStore()),
+        buildAnswer: async () => answer(),
+        verifyPayment: deps.verifyPayment,
+        settlePayment: deps.settlePayment,
+        resolver: deps.paymentResolver !== undefined
+          ? deps.paymentResolver
+          : routeChainResolver(() => createPaidCheckChainResolver(undefined, OVERAGE_CHAIN_BUDGET_MS)),
+        sleep: deps.sleep,
+      },
+    });
   }
 
   // 2026-12-14: /check の 402 は MPP を出さないので、MPP の支払いも受けない（payment_rail_mismatch の 402）。

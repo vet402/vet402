@@ -50,6 +50,7 @@ function fakeDb() {
   return {
     execute: async (q: { queryChunks?: unknown[] }) => {
       const text = JSON.stringify(q.queryChunks ?? q);
+      if (text.includes("to_regclass('public.payment_authorizations')")) return { rows: [{ ready: true }] };
       if (text.includes("ip_rate_limits") && text.includes("GREATEST")) {
         const key = /"(decision:[^"]+|resolve:[^"]+)"/.exec(text)?.[1];
         const cur = key ? buckets.get(key) : undefined;

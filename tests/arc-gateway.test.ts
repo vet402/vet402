@@ -536,7 +536,7 @@ test("関門の文は 1 箇所だけ（変異が文字列を消したら落ち�
   once("src/lib/observatory/arc-gateway.ts", 'if (paid.status === 402 || paid.status >= 500) return "settle_failed"; // gateway_seller_refused');
   once("src/lib/observatory/arc-gateway-words.ts", 'export const GATEWAY_NOT_CHARGED_EXPIRED = "gateway_not_charged_expired";');
   once("src/lib/observatory/arc-gateway-verify.ts", "if (input.otherBuyerMovement) return { kind: \"defer\" };");
-  once("src/lib/observatory/arc-gateway-verify.ts", "const signal = AbortSignal.timeout(budget);");
+  once("src/lib/observatory/arc-gateway-verify.ts", "const signal = timeoutSignal(budget);");
   once("src/lib/observatory/arc-gateway-verify.ts", 'if (decoded.kind === "amount") return decoded;');
   once("src/lib/observatory/arc-gateway-verify.ts", "if (read.kind === \"use_balance\" && balanceDelta !== null && balanceDelta >= 0n) return balanceDelta;");
   once("src/lib/observatory/arc-gateway-verify.ts", "const unresolved = loaded.unresolved > 0 || buyersBlocked.has(buyer);");

@@ -51,6 +51,22 @@ export function isMissingSchemaError(error: unknown): boolean {
   return false;
 }
 
+/** その一意の索引にぶつかった（23505）。索引の名前まで見る。 */
+export function isUniqueViolationOf(error: unknown, constraint: string): boolean {
+  let current: unknown = error;
+  for (let depth = 0; depth < MAX_CAUSE_DEPTH && current; depth++) {
+    if (readCode(current) === UNIQUE_VIOLATION) {
+      const e = current as { message?: unknown; constraint_name?: unknown; constraint?: unknown };
+      return [e.message, e.constraint_name, e.constraint].some((x) => typeof x === "string" && x.includes(constraint));
+    }
+    current =
+      typeof current === "object" && current !== null && "cause" in current
+        ? (current as { cause?: unknown }).cause
+        : undefined;
+  }
+  return false;
+}
+
 /** Postgres canceled the statement (statement_timeout, cancel request, etc.). */
 export function isQueryCanceledError(error: unknown): boolean {
   let current: unknown = error;

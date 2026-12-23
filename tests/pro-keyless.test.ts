@@ -65,14 +65,15 @@ class MemDir implements KeylessDirectory {
     this.keys.set(accountId, [row]);
     return { id: row.id, key };
   }
-  async activeKeyId(accountId: string) {
-    return this.keys.get(accountId)?.find((k) => !k.revoked)?.id ?? null;
-  }
-  async rotateActiveKey(accountId: string) {
+  async replaceKey(accountId: string) {
     const list = this.keys.get(accountId) ?? [];
-    const active = list.find((k) => !k.revoked);
-    if (!active) return null;
     const key = `vouch_live_${"cd".repeat(24)}`;
+    let active = list.find((k) => !k.revoked);
+    if (!active) {
+      active = { id: randomUUID(), hash: "", revoked: false };
+      list.push(active);
+      this.keys.set(accountId, list);
+    }
     active.hash = hashApiKey(key);
     for (const row of list) if (row !== active) row.revoked = true;
     return { id: active.id, key };
@@ -188,8 +189,8 @@ test("the same wallet paying again extends 30 days and does not add a key", asyn
   assert.equal(second.status, 200, JSON.stringify(b));
   assert.equal(b.api_key, null);
   assert.equal(b.extended, true);
-  assert.equal(b.key_id, a.key_id);
-  assert.equal(b.account_id, a.account_id);
+  assert.equal(b.key_recovery.url, PRO_KEYLESS_RECOVER_PATH);
+  assert.equal("key_id" in b || "account_id" in b, false);
   assert.equal(Date.parse(b.period_end) - Date.parse(a.period_end), 30 * DAY);
   assert.equal(directory.keys.get(a.account_id)!.length, 1);
 });
@@ -205,15 +206,14 @@ test("resending a settled signature does not settle again and does not print the
   assert.equal(again.status, 200, JSON.stringify(body));
   assert.equal(again.headers.get("X-Payment-Status"), "already_settled");
   assert.equal(body.api_key, null);
-  assert.equal(body.account_id, saved.account_id);
   assert.equal(body.period_end, saved.period_end);
-  assert.equal(body.key_id, saved.key_id);
+  assert.equal("key_id" in body || "account_id" in body, false);
   assert.equal(body.key_recovery.url, PRO_KEYLESS_RECOVER_PATH);
   assert.equal(settles.length, 1);
   assert.equal(directory.keys.get(saved.account_id)!.length, 1);
 });
 
-test("a settle that did not record success is not settled again, and the chain result issues the key once", async () => {
+test("a settle that did not record success is not settled again, and the chain result does not print a key", async () => {
   const { deps, settles, directory } = world("unknown_lost");
   const resolver: ChainResolver = {
     async resolve() {
@@ -229,9 +229,10 @@ test("a settle that did not record success is not settled again, and the chain r
   const second = await handleProKeyless(req({ "PAYMENT-SIGNATURE": header }), d);
   const body = await second.json();
   assert.equal(second.status, 200, JSON.stringify(body));
-  assert.match(body.api_key, /^vouch_live_/);
+  assert.equal(body.api_key, null);
+  assert.equal(body.key_recovery.url, PRO_KEYLESS_RECOVER_PATH);
   assert.equal(settles.length, 1);
-  assert.equal(directory.keys.size, 1);
+  assert.equal(directory.keys.size, 0);
 });
 
 test("a failed settle, a short amount, another network, and another payTo issue no key", async () => {

@@ -179,3 +179,33 @@ test("paid_check cron resolves paid_check rows and leaves Pro rows alone", async
   assert.doesNotMatch(src, /fulfillProGrant/);
   assert.doesNotMatch(src, /listProRowsToResolve/);
 });
+
+test("the cron stops starting rows when its time is short, and the next run reads the rest", async () => {
+  // 1 行 15 秒 × 8 行は maxDuration 60 秒を超える。途中で切られると、読んだ結果も cron の答えも残らない。
+  const { sweepPaidCheckOpenRows } = await import("@/lib/paid-check/open-sweep");
+  let clock = Date.now();
+  const store = createMemoryPaymentStore({ now: () => clock });
+  for (let i = 0; i < 8; i++) {
+    await store.insertReceived({
+      network: "eip155:8453", payer: payer.address.toLowerCase(), nonce: `0x${(i + 1).toString(16).padStart(64, "0")}`, authHash: `0x${"22".repeat(32)}`,
+      payTo: BASE_PAYTO, asset: USDC, valueAtomic: "2000", validAfter: 1, validBefore: 2, product: "paid_check", bindingKind: "target",
+      bindingValue: "GET https://vet402.com/api/v1/paid/check?url=x",
+    });
+  }
+  const run = () => {
+    const from = clock;
+    return sweepPaidCheckOpenRows({
+      store,
+      nowMs: () => clock,
+      resolver: { resolve: async (a) => { clock += 15_000; return { kind: "settled", tx: `0x${a.nonce.slice(2)}` }; } },
+      ledgerFor: async () => ({ rail: "x402", payer: payer.address, route: "paid:check", isOwnWallet: false }),
+    }).then((r) => ({ ...r, took: clock - from }));
+  };
+  const first = await run();
+  assert.ok(first.took < 57_000, `${first.took} ms`);
+  assert.equal(first.examined + first.left, 8);
+  assert.equal(first.settled, first.examined);
+  let total = first.settled;
+  for (let i = 0; i < 5 && total < 8; i++) total += (await run()).settled;
+  assert.equal(total, 8);
+});

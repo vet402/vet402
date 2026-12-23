@@ -1,30 +1,19 @@
 import { NextRequest, NextResponse } from "next/server";
-import { getAddress } from "viem";
 import { publicRateLimit } from "@/lib/api/public-route";
 import { isValidAddress } from "@/lib/chain/client";
-import { logServerErrorSafe } from "@/lib/util/log-safe";
-import { RWA_CHAIN_ID } from "../../../../../../../../../packages/rwa/config";
-import { ReconstructionTimeout, TooBusy, cachedFacts } from "../../../../../../../../../packages/rwa/cache";
-import { tooLargeAnswer } from "../../../../../../../../../packages/rwa/answers";
-import { NoStockTokenActivity, WalletTooLarge, type RwaFacts } from "../../../../../../../../../packages/rwa/facts";
-import { factsHashHeader } from "../../../../../../../../../packages/rwa/anchor";
 import { exportDisallowedMethodHandlers, headFromGet } from "@/lib/api/method-not-allowed";
-import {
-  BadPayment,
-  b64json,
-  checkSignature,
-  parsePaymentHeader,
-  paymentRequired,
-  paymentRequirements,
-  type BasePaymentPayload,
-} from "@/lib/x402/base-usdc";
-import { cdpConfigured, payerOf, settlePayment, verifyPayment } from "@/lib/x402/cdp-facilitator";
-import { recordOveragePayment } from "@/lib/paid-check/ledger";
-import { LOOKALIKE_END_BY_MS } from "../../../facts/[address]/route";
+import { handleBasePaidCore } from "@/lib/paid-check/base-core";
+import { RWA_PAID_BASE_ROUTE, routeChainResolver, routePaymentStore } from "@/lib/paid-check/route-store";
+import { createPaidCheckChainResolver } from "@/lib/paid-check/chain-resolver";
+import { RWA_CHAIN_READ_START_BY_MS, RWA_SETTLE_START_BY_MS, rwaFactsAnswer, rwaResponders } from "@/lib/rwa-paid";
+import { paymentRequired, paymentRequirements } from "@/lib/x402/base-usdc";
+import { signatureRefusal } from "@/lib/x402/next-step";
+import { RWA_CHAIN_ID } from "../../../../../../../../../packages/rwa/config";
 
 /**
  * GET /api/v1/rwa/paid/base/facts/:address?chain=4663 — same facts JSON as the free
  * route, paid per call over x402 v2 in USDC on Base (eip155:8453) via the CDP facilitator.
+ * The payment runs through src/lib/paid-check/base-core.ts (2026-12-23), like the USDG lane.
  */
 
 type RouteContext = { params: Promise<{ address: string }> };
@@ -32,17 +21,7 @@ type RouteContext = { params: Promise<{ address: string }> };
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;
 
-const EXPOSE = {
-  "Access-Control-Expose-Headers": "PAYMENT-REQUIRED, PAYMENT-RESPONSE, X-Payment-Status, X-Facts-Hash, X-Bazaar-Status",
-};
-const SETTLE_START_BY_MS = 38_000;
-/** route column of x402_overage_payments for this lane. */
-const RWA_PAID_BASE_ROUTE = "rwa:paid:base";
-
-function required(url: string, headers: Record<string, string>, error?: string, extra?: Record<string, string>) {
-  const body = paymentRequired(url, error);
-  return NextResponse.json(body, { status: 402, headers: { ...headers, ...EXPOSE, "PAYMENT-REQUIRED": b64json(body), ...extra } });
-}
+const EXPOSED = "PAYMENT-REQUIRED, PAYMENT-RESPONSE, X-Payment-Status, X-Facts-Hash, X-Bazaar-Status";
 
 export async function GET(request: NextRequest, context: RouteContext) {
   const started = Date.now();
@@ -58,104 +37,35 @@ export async function GET(request: NextRequest, context: RouteContext) {
     return NextResponse.json({ error: "invalid_address", detail: `chain must be ${RWA_CHAIN_ID}` }, { status: 400, headers: gate.headers });
   }
   const resourceUrl = `${request.nextUrl.origin}${request.nextUrl.pathname}`;
+  const r = rwaResponders((error) => paymentRequired(resourceUrl, error), gate.headers, EXPOSED);
 
   const header = request.headers.get("PAYMENT-SIGNATURE");
-  if (!header) return required(resourceUrl, gate.headers, "PAYMENT-SIGNATURE header is required");
+  if (!header) return r.payment402(request, "PAYMENT-SIGNATURE header is required");
 
-  let payment: BasePaymentPayload;
-  try {
-    payment = parsePaymentHeader(header);
-  } catch (err) {
-    if (err instanceof BadPayment) return required(resourceUrl, gate.headers, err.reason);
-    throw err;
-  }
-
-  if (!(await checkSignature(payment))) return required(resourceUrl, gate.headers, "signature_does_not_match_from");
-
-  if (!cdpConfigured()) {
-    return NextResponse.json({ error: "facilitator_unconfigured", charged: false }, { status: 503, headers: gate.headers });
-  }
-
-  try {
-    const verified = await verifyPayment(payment, resourceUrl);
-    if (!verified.isValid) return required(resourceUrl, gate.headers, verified.invalidReason ?? "payment_invalid");
-  } catch (err) {
-    logServerErrorSafe("rwa_paid_base_verify", err);
-    return NextResponse.json({ error: "facilitator_unavailable", charged: false }, { status: 502, headers: gate.headers });
-  }
-
-  let facts: RwaFacts;
-  try {
-    facts = await cachedFacts(address, { lookalikeEndBy: started + LOOKALIKE_END_BY_MS });
-  } catch (err) {
-    if (err instanceof TooBusy || err instanceof ReconstructionTimeout) {
-      return NextResponse.json(
-        { error: err instanceof TooBusy ? "too_busy" : "feed_unavailable", charged: false },
-        { status: 503, headers: { ...gate.headers, "Retry-After": String(err.retryAfterSec) } },
-      );
-    }
-    if (err instanceof NoStockTokenActivity) {
-      return NextResponse.json({ error: "no_stock_token_activity", charged: false }, { status: 404, headers: gate.headers });
-    }
-    if (err instanceof WalletTooLarge) {
-      return NextResponse.json({ ...tooLargeAnswer(err), charged: false }, { status: 422, headers: gate.headers });
-    }
-    logServerErrorSafe("rwa_paid_base_facts", err);
-    return NextResponse.json({ error: "feed_unavailable", charged: false }, { status: 503, headers: gate.headers });
-  }
-
-  const hashHeader = factsHashHeader(facts);
-
-  if (Date.now() - started > SETTLE_START_BY_MS) {
-    return NextResponse.json(
-      { error: "too_slow_retry", charged: false },
-      { status: 503, headers: { ...gate.headers, "Retry-After": "5" } },
-    );
-  }
-
-  const outcome = await settlePayment(payment, resourceUrl);
-  const bazaarHdr: Record<string, string> =
-    outcome.kind === "settled" && outcome.bazaarStatus ? { "X-Bazaar-Status": outcome.bazaarStatus } : {};
-  if (outcome.kind === "failed") {
-    const failExtra: Record<string, string> = { "PAYMENT-RESPONSE": b64json(outcome.result) };
-    if (bazaarHdr["X-Bazaar-Status"]) failExtra["X-Bazaar-Status"] = bazaarHdr["X-Bazaar-Status"];
-    return required(resourceUrl, gate.headers, outcome.result.errorReason ?? "settlement_failed", failExtra);
-  }
-  if (outcome.kind === "unknown") {
-    logServerErrorSafe("rwa_paid_base_settle_unknown", new Error(outcome.detail));
-    return NextResponse.json(render(facts), {
-      headers: { ...gate.headers, ...EXPOSE, ...hashHeader, "Cache-Control": "no-store", "X-Payment-Status": "unknown" },
-    });
-  }
-  // 2026-12-08: the payTo is the owner wallet now, so the revenue meter counts only
-  // inbound transfers that match a settlement row. Write that row (same table and
-  // columns as paid/check). recordOveragePayment never throws.
-  await recordOveragePayment(
-    {
-      network: outcome.result.network ?? "eip155:8453",
-      rail: "x402",
-      payer: payerOf(outcome.result),
-      amountAtomic: paymentRequirements().amount,
-      tx: outcome.result.transaction,
+  const req = paymentRequirements();
+  return handleBasePaidCore({
+    request,
+    paymentSig: header,
+    amount: req.amount,
+    resourceUrl,
+    bindingUrl: `${request.nextUrl.origin}/api/v1/rwa/paid/base/facts/${address.toLowerCase()}`,
+    req,
+    merge: {},
+    started,
+    now: Date.now,
+    settleStartBy: RWA_SETTLE_START_BY_MS,
+    chainReadStartBy: RWA_CHAIN_READ_START_BY_MS,
+    withholdOnFailedSettle: true,
+    mismatchReason: (payment) => {
+      const pl = payment.payload as { signature?: unknown; authorization: { from: string } };
+      return signatureRefusal(pl.authorization, pl.signature);
     },
-    undefined,
-    RWA_PAID_BASE_ROUTE,
-  );
-  const okHeaders: Record<string, string> = {
-    ...gate.headers,
-    ...EXPOSE,
-    ...hashHeader,
-    "Cache-Control": "no-store",
-    "X-Payment-Status": "settled",
-    "PAYMENT-RESPONSE": b64json(outcome.result),
-  };
-  if (bazaarHdr["X-Bazaar-Status"]) okHeaders["X-Bazaar-Status"] = bazaarHdr["X-Bazaar-Status"];
-  return NextResponse.json(render(facts), { headers: okHeaders });
+    ledgerRoute: RWA_PAID_BASE_ROUTE,
+    r,
+    deps: { store: await routePaymentStore(), resolver: routeChainResolver(createPaidCheckChainResolver), buildAnswer: () => rwaFactsAnswer(address, started, gate.headers) },
+  });
 }
 
-function render(facts: RwaFacts): RwaFacts {
-  return { ...facts, address: getAddress(facts.address) };
-}
 const __disallowed = exportDisallowedMethodHandlers(["GET"]);
 export const { POST, PUT, PATCH, DELETE, OPTIONS } = __disallowed;
 export const HEAD = headFromGet(GET);

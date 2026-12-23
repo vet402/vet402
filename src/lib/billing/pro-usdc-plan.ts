@@ -15,13 +15,27 @@ export const PRO_USDC_PAY_TO = RWA_PAY_TO;
 /** Network of every Pro USDC authorization (part of its identity). */
 export const PRO_USDC_NETWORK = "eip155:8453";
 
+/**
+ * maxTimeoutSeconds of the plan 402s (seller plan, Pro, key-less Pro). A person signs these, and the standard client
+ * sets validBefore = now + maxTimeoutSeconds before the wallet shows its screen, so this is the time to read that
+ * screen. 15 minutes. It stays inside PRO_USDC_MAX_VALID_BEFORE_AHEAD_SEC. The CDP facilitator's public discovery
+ * list carries Base "exact" listings at 900, 3600 and longer that are paid daily (read 2026-12-23), and
+ * @x402/evm's facilitator checks only a lower bound (validBefore >= now + 6).
+ */
+export const PLAN_MAX_TIMEOUT_SEC = 900;
+/**
+ * Seconds a plan signature must still have when it arrives: verify (at most 15 s), settle (at most 15 s) and the
+ * 6 s the facilitator itself keeps before validBefore. Below this the settle could be sent too late.
+ */
+export const PLAN_MIN_VALIDITY_SEC = 36;
+
 /** validBefore may be at most this far after "now" when the payment is accepted (seconds). */
 export const PRO_USDC_MAX_VALID_BEFORE_AHEAD_SEC = 3600;
 /**
  * validBefore − max(validAfter, now) may be at most this long (seconds), and the recovery scan
  * starts no earlier than validBefore − this. USDC refuses to run the authorization outside
  * (validAfter, validBefore). The standard x402 client (@x402/evm 2.27–2.30) signs validAfter "0"
- * and validBefore now+maxTimeoutSeconds (120), so the window is measured from now, not from 0.
+ * and validBefore now+maxTimeoutSeconds (PLAN_MAX_TIMEOUT_SEC), so the window is measured from now, not from 0.
  * Base makes a block every 0.2 s since 2026-11-05 18:00 UTC (block 53,556,128), so the
  * longest scan is about 18,000 blocks.
  */

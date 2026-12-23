@@ -72,6 +72,7 @@ export const TOOL_TEXT = {
       "A person can lower the approval cap with approval_max_usd in the MCP connection URL, for example https://vet402.com/mcp?approval_max_usd=1. A value above 5 stays at 5. " +
       "vet402 runs check_x402_seller, reads the live 402, and opens a payment approval only when recommendation is ALLOW and the live Base USDC terms match verified_terms. " +
       "vet402 does not sign and does not pay. It returns an approval_url for a human to open in a browser wallet. " +
+      "The page takes plain accounts and MetaMask smart accounts (EIP-7702). It stops contract wallets and other EIP-7702 delegations before signing. " +
       "Poll get_payment_approval with the id and retrieval_token until status is approved, then attach the payment header and call the seller yourself. " +
       "When vet402 does not recommend payment, the tool returns refused with a reason and creates no request.",
   },
@@ -365,6 +366,7 @@ export const APPROVAL_NEXT_TEXT = {
     "Call listing_url once with method, the payment_header, and the body this seller needs. Keep the HTTP status and the PAYMENT-RESPONSE header. " +
     "A 2xx response with the content is your own HTTP observation of delivery. check_after_payment reads the chain and vet402 records and does not see that response. " +
     "Call check_after_payment with next_action.mcp_args and payment_response, then give the person the transaction and record_url, the vet402 record page of this seller. " +
+    "A seller can have its own rule against a payer account with code, such as a MetaMask smart account, and refuse the header. " +
     "If no PAYMENT-RESPONSE came back, do not pay again. Call get_payment_approval again and follow its next_action.",
   approval_expired_unsigned:
     "The approval expired without a signature, so no payment was authorized. You can request a new approval. Pass the same max_amount_usd if you set one.",
@@ -375,6 +377,8 @@ export const APPROVAL_NEXT_TEXT = {
     "If you have none, pass network and transaction from the person's wallet history in place of payment_response. record_url is the vet402 record page of this seller.",
   authorization_unused_expired:
     "The payment_header was returned earlier or cleared. USDC on Base shows the authorization unused and its time window has passed, so it can no longer pay. You can request a new approval. Pass the same max_amount_usd if you set one.",
+  authorization_ran_out_unreturned:
+    "The person approved, but too little time is left on that signature to pay the seller. vet402 did not return the payment_header and never will, so nobody can use it to pay. You can request a new approval. Pass the same max_amount_usd if you set one.",
   authorization_unused_live:
     "The payment_header was returned earlier or cleared. USDC on Base shows the authorization unused, and it can still pay. Do not request a new approval yet. Wait retry_after_seconds, then call get_payment_approval again.",
   authorization_unreadable:

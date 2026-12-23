@@ -292,7 +292,7 @@ test("MPP: a tx with no block time is refused", async () => {
   assert.deepEqual(out, { error: "tx_before_challenge" });
 });
 
-test("x402: the same payment sent twice is settled once; the replay gets 402 and no answer", async () => {
+test("x402: the same payment sent twice is settled once; the replay gets no answer and no new terms", async () => {
   // The facilitator refuses a used EIP-3009 nonce on the second settle.
   let settles = 0;
   const fx = facilitator(() => {
@@ -308,8 +308,12 @@ test("x402: the same payment sent twice is settled once; the replay gets 402 and
     const first = await handlePaidCheck(await paidRequest(payment), deps);
     const second = await handlePaidCheck(await paidRequest(payment), deps);
     assert.equal(first.status, 200);
-    assert.equal(second.status, 402);
-    assert.equal((await second.json()).recommendation, undefined);
+    // 2026-12-23: 支払いの芯の表が無い時だけ通る道。使用済みの nonce を「課金していない」と言わず、払い直しの条件も出さない。
+    assert.equal(second.status, 202);
+    const body = await second.json();
+    assert.equal(body.recommendation, undefined);
+    assert.equal(body.charged, "unknown");
+    assert.equal(body.accepts, undefined);
     assert.equal(rows.length, 1, "one ledger row for one settled payment");
   } finally {
     fx.restore();

@@ -1,4 +1,4 @@
-import { getAddress, verifyTypedData, type Hex } from "viem";
+import { getAddress, parseSignature, serializeSignature, verifyTypedData, type Hex } from "viem";
 import {
   BASE_USDC,
   BASE_USDC_EIP712_NAME,
@@ -7,7 +7,7 @@ import {
 } from "@/lib/observatory/x402-payer";
 import { BASE_CHAIN_ID } from "@/lib/x402/base-usdc";
 import type { Eip3009Authorization } from "@/lib/payments/core/identity";
-import { APPROVAL_AUTH_VALID_BEFORE_SEC } from "./constants";
+import { APPROVAL_AUTH_VALID_AFTER_LEAD_SEC, APPROVAL_AUTH_VALID_BEFORE_SEC, APPROVAL_SIGN_MIN_REMAINING_SEC } from "./constants";
 
 const TRANSFER_TYPES = {
   TransferWithAuthorization: [
@@ -69,6 +69,35 @@ export type ApprovalTerms = {
   payTo: string;
 };
 
+/**
+ * validAfter の下限（検証した時刻からの秒）。画面が付ける過去へのずらし + 財布の窓を開いていられる最大（validBefore と同じ長さ）。
+ * 2026-12-23 まで 120 秒で、財布の確認に2分かけた人の正しい署名を断っていた。
+ * 過去の validAfter は、いつまで払えるか（validBefore）も、いくら・誰に・何回（nonce）も広げない。
+ */
+export const APPROVAL_VALID_AFTER_MAX_AGE_SEC = APPROVAL_AUTH_VALID_AFTER_LEAD_SEC + APPROVAL_AUTH_VALID_BEFORE_SEC;
+/** 署名の残りが足りない（財布の窓を長く開いていた）。押し直せば済むので、署名の不一致と分けて返す。 */
+export function approvalAuthorizationRanOut(auth: Pick<Eip3009Authorization, "validBefore">, nowSec: number): boolean {
+  return BigInt(auth.validBefore) < BigInt(nowSec + APPROVAL_SIGN_MIN_REMAINING_SEC);
+}
+
+const SECP256K1_N = 0xfffffffffffffffffffffffffffffffebaaedce6af48a03bbfd25e8cd0364141n;
+
+/**
+ * USDC の契約が受ける形に揃える: v は 27/28、s は小さい側。署名した人も中身も変わらない（同じ署名の別の書き方）。
+ * viem の検証は v = 0/1 と大きい s も通すが、USDC の ECRecover は断る。揃えないと「承認できたのに払えない」になる。
+ */
+export function canonicalUsdcSignature(signature: string): Hex | null {
+  if (!/^0x[0-9a-fA-F]{130}$/.test(signature)) return null;
+  try {
+    const { r, s, yParity } = parseSignature(signature as Hex);
+    const high = BigInt(s) > SECP256K1_N / 2n;
+    const low = high ? SECP256K1_N - BigInt(s) : BigInt(s);
+    return serializeSignature({ r, s: `0x${low.toString(16).padStart(64, "0")}`, yParity: high ? 1 - yParity : yParity });
+  } catch {
+    return null;
+  }
+}
+
 export async function verifyApprovalSignature(
   terms: ApprovalTerms,
   payload: ApprovalSignPayload,
@@ -80,8 +109,8 @@ export async function verifyApprovalSignature(
   if (auth.value !== terms.amount) return false;
   if (auth.to.toLowerCase() !== terms.payTo.toLowerCase()) return false;
   if (BigInt(auth.validAfter) > BigInt(nowSec + 30)) return false;
-  if (BigInt(auth.validAfter) < BigInt(nowSec - 120)) return false;
-  if (BigInt(auth.validBefore) < BigInt(nowSec + 30)) return false;
+  if (BigInt(auth.validAfter) < BigInt(nowSec - APPROVAL_VALID_AFTER_MAX_AGE_SEC)) return false;
+  if (approvalAuthorizationRanOut(auth, nowSec)) return false;
   if (BigInt(auth.validBefore) > BigInt(nowSec + APPROVAL_AUTH_VALID_BEFORE_SEC + 60)) return false;
   try {
     return await verifyTypedData({

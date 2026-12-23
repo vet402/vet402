@@ -158,7 +158,18 @@ export async function GET(request: NextRequest): Promise<Response> {
   }
 
   const settled = await callFacilitator("settle", read.payload, SETTLE_TIMEOUT_MS);
-  if (!settled) return respond502("facilitator_unavailable");
+  if (!settled) {
+    // settle を送った後の時間切れ・5xx。送金は済んだかもしれないので、払っていないとは言わない。
+    return NextResponse.json(
+      {
+        error: "facilitator_unavailable",
+        charged: "unknown",
+        detail:
+          "The payment was sent to the facilitator, and its answer did not come back. The test USDC may have moved. Check the paying wallet on Base Sepolia before you sign a new payment.",
+      },
+      { status: 502, headers: NO_STORE },
+    );
+  }
   if (settled.success !== true) {
     const reason = typeof settled.errorReason === "string" ? settled.errorReason : "settlement_failed";
     return respond402(reason);

@@ -1901,6 +1901,10 @@ export const paymentAuthorizations = pgTable(
   (t) => [
     primaryKey({ name: "payment_authorizations_pkey", columns: [t.network, t.payer, t.nonce] }),
     index("payment_authorizations_open_idx").on(t.updatedAt).where(sql`${t.state} IN ('received', 'settling', 'pending', 'released')`),
+    // Pro の開いた支払いは口座ごとに 1 つ。SQL: scripts/sql/2026-12-23-pro-one-open-per-account.sql
+    uniqueIndex("payment_authorizations_one_open_pro_per_account")
+      .on(t.bindingValue)
+      .where(sql`${t.product} = 'pro_usdc' AND ${t.bindingKind} = 'account' AND ${t.state} IN ('received', 'settling', 'pending')`),
     check("payment_authorizations_rail_check", sql`${t.rail} IN ('x402_exact', 'mpp_push', 'mpp_pull')`),
     check("payment_authorizations_product_check", sql`${t.product} IN ('paid_check', 'pro_usdc', 'paid_find')`),
     check("payment_authorizations_facilitator_check", sql`${t.facilitator} IN ('cdp', 'circle', 'none')`),

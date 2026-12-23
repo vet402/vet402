@@ -15,6 +15,7 @@ export const USDC = "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913";
 export const PRICE_ATOMIC = "10000";
 export { PAY_TO };
 export const MAX_TIMEOUT_SECONDS = 120;
+/** 答えを作る時間が要る入口（有料チェック・RWA）の、残り時間の下限。 */
 const MIN_VALIDITY_SECONDS = 60;
 
 export type BaseUsdcPaymentRequirements = {
@@ -27,7 +28,7 @@ export type BaseUsdcPaymentRequirements = {
   extra: { name: string; version: string };
 };
 
-export type PaymentRequirementsOverrides = { amount?: string; payTo?: string };
+export type PaymentRequirementsOverrides = { amount?: string; payTo?: string; maxTimeoutSeconds?: number };
 
 export function paymentRequirements(overrides?: PaymentRequirementsOverrides): BaseUsdcPaymentRequirements {
   let amount = PRICE_ATOMIC;
@@ -48,7 +49,7 @@ export function paymentRequirements(overrides?: PaymentRequirementsOverrides): B
     amount,
     asset: USDC,
     payTo,
-    maxTimeoutSeconds: MAX_TIMEOUT_SECONDS,
+    maxTimeoutSeconds: overrides?.maxTimeoutSeconds ?? MAX_TIMEOUT_SECONDS,
     extra: { name: "USD Coin", version: "2" },
   };
 }
@@ -126,7 +127,7 @@ export function paymentRequired(resourceUrl: string, error?: string) {
     resource: {
       url: resourceUrl,
       description:
-        "Stock Token track record of one wallet on Robinhood Chain (eip155:4663), rebuilt from public chain data. Same JSON as the free route GET /api/v1/rwa/facts/:address. Settles 0.01 USDC on Base (eip155:8453) via the CDP facilitator.",
+        "Stock Token track record of one wallet on Robinhood Chain (eip155:4663), rebuilt from public chain data. Same JSON as the free route GET /api/v1/rwa/facts/:address. Settles 0.01 USDC on Base (eip155:8453) via the CDP facilitator. Pay from an externally owned account (EOA). Contract wallets are not accepted.",
       mimeType: "application/json",
       serviceName: "vet402 RWA facts",
       // Bazaar keeps at most 5 tags of 32 ASCII chars. Tags name the content, not the payment rail.
@@ -176,11 +177,13 @@ const same = (x: unknown, y: string) => typeof x === "string" && x.toLowerCase()
 const isUint = (x: unknown): x is string => typeof x === "string" && /^\d+$/.test(x);
 const isNonce32 = (x: unknown) => typeof x === "string" && /^0x[0-9a-fA-F]{64}$/.test(x);
 
-export function parsePaymentHeader(
-  header: string,
-  nowSec: number = Math.floor(Date.now() / 1000),
-  want: BaseUsdcPaymentRequirements = paymentRequirements(),
-): BasePaymentPayload {
+/** 0xABC…（16 進が全部大文字）は checksum を名乗っていない。小文字と同じ住所として読む。大小混在は checksum を確かめる。 */
+export function readableAddress(x: string): string {
+  return /^0x[0-9A-F]{40}$/.test(x) ? x.toLowerCase() : x;
+}
+
+/** 形・額・宛先・network・asset の検査。時計は見ない（払い終えた署名の再送は、期限の後でも行を読むため）。 */
+export function parsePaymentShape(header: string, want: BaseUsdcPaymentRequirements): BasePaymentPayload {
   let p: BasePaymentPayload;
   try {
     p = JSON.parse(Buffer.from(header, "base64").toString("utf8"));
@@ -202,10 +205,36 @@ export function parsePaymentHeader(
   }
   if (!same(auth.to, want.payTo)) throw new BadPayment("authorization_to_is_not_pay_to");
   if (auth.value !== want.amount) throw new BadPayment("authorization_value_is_not_the_price");
-  if (typeof auth.from !== "string" || !isAddress(auth.from)) throw new BadPayment("from_is_not_an_address");
+  if (typeof auth.from !== "string" || !isAddress(readableAddress(auth.from))) throw new BadPayment("from_is_not_an_address");
   if (!isUint(auth.validAfter) || !isUint(auth.validBefore) || !isNonce32(auth.nonce)) throw new BadPayment("authorization_fields_invalid");
-  if (BigInt(auth.validBefore) < BigInt(nowSec + MIN_VALIDITY_SECONDS)) throw new BadPayment("valid_before_too_soon");
-  if (BigInt(auth.validAfter) > BigInt(nowSec)) throw new BadPayment("not_valid_yet");
+  // 値は同じ住所のまま、書き方だけそろえる（署名は住所の 20 バイトに付く）。
+  const from = readableAddress(auth.from);
+  const to = readableAddress(auth.to);
+  if (from === auth.from && to === auth.to) return p;
+  return { ...p, payload: { ...p.payload, authorization: { ...auth, from, to } } };
+}
+
+/** 署名の期限の検査。使えるなら null。下限は入口ごとに、決済を終えるまでに要る秒数。 */
+export function paymentClockRefusal(
+  p: BasePaymentPayload,
+  nowSec: number,
+  minValiditySec: number = MIN_VALIDITY_SECONDS,
+): "valid_before_too_soon" | "not_valid_yet" | null {
+  const auth = (p.payload as { authorization: Eip3009Authorization }).authorization;
+  if (BigInt(auth.validBefore) < BigInt(nowSec + minValiditySec)) return "valid_before_too_soon";
+  if (BigInt(auth.validAfter) > BigInt(nowSec)) return "not_valid_yet";
+  return null;
+}
+
+export function parsePaymentHeader(
+  header: string,
+  nowSec: number = Math.floor(Date.now() / 1000),
+  want: BaseUsdcPaymentRequirements = paymentRequirements(),
+  minValiditySec: number = MIN_VALIDITY_SECONDS,
+): BasePaymentPayload {
+  const p = parsePaymentShape(header, want);
+  const refusal = paymentClockRefusal(p, nowSec, minValiditySec);
+  if (refusal) throw new BadPayment(refusal);
   return p;
 }
 
@@ -214,13 +243,13 @@ export async function checkSignature(p: BasePaymentPayload): Promise<boolean> {
   const auth = pl.authorization;
   try {
     return await verifyTypedData({
-      address: getAddress(auth.from),
+      address: getAddress(readableAddress(auth.from)),
       domain: { name: "USD Coin", version: "2", chainId: BASE_CHAIN_ID, verifyingContract: USDC },
       types: TRANSFER_TYPES,
       primaryType: "TransferWithAuthorization",
       message: {
-        from: getAddress(auth.from),
-        to: getAddress(auth.to),
+        from: getAddress(readableAddress(auth.from)),
+        to: getAddress(readableAddress(auth.to)),
         value: BigInt(auth.value),
         validAfter: BigInt(auth.validAfter),
         validBefore: BigInt(auth.validBefore),

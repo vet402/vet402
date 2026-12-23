@@ -108,6 +108,8 @@ function facilitator(verify: () => Response, settle: () => Response | Promise<Re
     const u = new URL(typeof url === "string" ? url : url instanceof Request ? url.url : url.toString());
     const auth = (init?.headers as Record<string, string> | undefined)?.Authorization;
     const body = typeof init?.body === "string" ? init.body : undefined;
+    // 2026-12-23: 財布のコードや nonce をチェーンで読むことがある。facilitator の呼び出しではない。
+    if (!u.hostname.endsWith("cdp.coinbase.com")) return json({ jsonrpc: "2.0", id: 0, error: { code: -32000, message: "no chain in this test" } });
     calls.push({ path: u.pathname, auth, body });
     return u.pathname.endsWith("/verify") ? verify() : settle();
   });

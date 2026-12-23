@@ -4,6 +4,7 @@
 // ============================================================
 import { paymentRequirements, USDC, type BaseUsdcPaymentRequirements } from "@/lib/x402/base-usdc";
 import {
+  PLAN_MAX_TIMEOUT_SEC,
   PRO_USDC_NETWORK,
   PRO_USDC_PAY_TO,
   PRO_USDC_PERIOD_DAYS,
@@ -18,11 +19,11 @@ export const PRO_KEYLESS_ROUTE = "pro:keyless-30d";
 export const PRO_KEYLESS_RECOVERY_PURPOSE = "pro_keyless_key_recovery";
 /** 取り戻しの署名に書く時刻は、サーバ時刻からこの範囲だけ過去にずれてよい。 */
 export const PRO_KEYLESS_RECOVERY_MAX_AGE_MS = 10 * 60 * 1000;
-/** 時計の進みすぎ。これより未来の issued_at は受け取らない。 */
-export const PRO_KEYLESS_RECOVERY_FUTURE_MS = 60 * 1000;
+/** 時計の進みすぎ。過去と同じ幅にする（端末の時計が 2 分進んでいるだけの人を断っていた・2026-12-23 低3）。署名は 1 回しか使えない。 */
+export const PRO_KEYLESS_RECOVERY_FUTURE_MS = 10 * 60 * 1000;
 
 export function proKeylessRequirements(): BaseUsdcPaymentRequirements {
-  return paymentRequirements({ amount: PRO_USDC_PRICE_ATOMIC, payTo: PRO_USDC_PAY_TO });
+  return paymentRequirements({ amount: PRO_USDC_PRICE_ATOMIC, payTo: PRO_USDC_PAY_TO, maxTimeoutSeconds: PLAN_MAX_TIMEOUT_SEC });
 }
 
 export function proKeylessAsset(): string {
@@ -40,6 +41,17 @@ export function proKeylessRecoveryMessage(input: { payer: string; issuedAt: stri
     `payer: ${input.payer.toLowerCase()}`,
     `issued_at: ${input.issuedAt}`,
     `nonce: ${input.nonce.toLowerCase()}`,
+  ].join("\n");
+}
+
+/** 答えに載せる本文のひな形。<> の所だけを埋めて署名する。 */
+export function proKeylessRecoveryTemplate(): string {
+  return [
+    "vet402.com pro keyless key recovery",
+    `purpose: ${PRO_KEYLESS_RECOVERY_PURPOSE}`,
+    "payer: <paying wallet address, lower case>",
+    "issued_at: <current time, for example 2026-01-31T09:00:00.000Z>",
+    "nonce: <0x and 64 lower case hex digits, new for each message>",
   ].join("\n");
 }
 

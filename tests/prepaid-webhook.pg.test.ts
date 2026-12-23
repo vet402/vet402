@@ -110,16 +110,23 @@ if (!TEST_DB) {
     const { db, sql, userId } = await seedSubscribedAccount();
     const { __setPrepaidLineItemPriceForTests } = await import("@/lib/billing/prepaid-webhook");
     __setPrepaidLineItemPriceForTests(async () => "price_someone_else");
-    assert.equal((await post(session(userId))).status, 200);
+    // 2026-12-23 監査 低8: 払われたのに price が設定と合わない時、200 では Stripe が送り直さず、回数が消えていた。
+    const paid = session(userId);
+    assert.equal((await post(paid)).status, 500);
     assert.equal(await creditsOf(db, sql, userId), 0);
+    // 設定を直した後の送り直しで付く。もう一度届いても二重に付かない。
+    __setPrepaidLineItemPriceForTests(async () => "price_pack5_test");
+    assert.equal((await post(paid)).status, 200);
+    assert.equal((await post(paid)).status, 200);
+    assert.equal(await creditsOf(db, sql, userId), 2_500);
 
     __setPrepaidLineItemPriceForTests(async () => "price_pack5_test");
     assert.equal((await post(session(userId, { payment_status: "unpaid" }))).status, 200);
-    assert.equal(await creditsOf(db, sql, userId), 0);
+    assert.equal(await creditsOf(db, sql, userId), 2_500);
 
     // Delayed payment methods settle later through async_payment_succeeded.
     assert.equal((await post(session(userId), "checkout.session.async_payment_succeeded")).status, 200);
-    assert.equal(await creditsOf(db, sql, userId), 2_500);
+    assert.equal(await creditsOf(db, sql, userId), 5_000);
     __setPrepaidLineItemPriceForTests(null);
   });
 }

@@ -9,6 +9,7 @@
 // When Circle cannot be read (HTTP error, timeout, bad JSON) the caller gets a
 // GatewayReadError and reports the value as unknown, never as 0.
 // ============================================================
+import { timeoutSignal } from "@/lib/util/timeout-signal";
 import { parseGatewayUsdc } from "@/lib/observatory/arc-gateway";
 import {
   bytes32Address,
@@ -81,7 +82,7 @@ export async function gatewayRead(
       headers: input.method === "POST" ? { "content-type": "application/json", accept: "application/json" } : { accept: "application/json" },
       ...(input.method === "POST" ? { body: JSON.stringify(input.body ?? null) } : {}),
       redirect: "error",
-      signal: AbortSignal.timeout(opts.timeoutMs ?? GATEWAY_READ_TIMEOUT_MS),
+      signal: timeoutSignal(opts.timeoutMs ?? GATEWAY_READ_TIMEOUT_MS),
     });
   } catch (error) {
     const name = (error as { name?: string } | null)?.name;

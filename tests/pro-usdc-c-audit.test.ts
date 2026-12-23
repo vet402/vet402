@@ -468,7 +468,9 @@ test("released then a new payment before validBefore does not become 98 USDC; th
   const blockedBody = await blocked.json();
   assert.equal(blockedBody.error, "previous_authorization_live");
   assert.equal(h.chain.consumed(payer.address, nonce2), false);
-  assert.equal(h.mem.payment.rows.size, 1);
+  // 2026-12-23: 使わなかった署名も、断った印（released・settle 0 回）で残る。
+  assert.equal(h.mem.payment.rows.size, 2);
+  assert.equal([...h.mem.payment.rows.values()].find((r) => r.nonce === nonce2)?.settleCalls, 0);
   assert.equal(h.mem.payment.accounts.get(ACCOUNT)?.plan, "free");
 
   const paid = await h.post(h.deps("settled"), sig);
@@ -478,7 +480,7 @@ test("released then a new payment before validBefore does not become 98 USDC; th
   assert.equal(h.chain.consumed(payer.address, nonce1), true);
   assert.equal(h.chain.execution(payer.address, nonce1)?.value, PRO_USDC_PRICE_ATOMIC);
   assert.equal(h.chain.consumed(payer.address, nonce2), false);
-  assert.equal(h.mem.payment.rows.size, 1);
+  assert.equal(h.mem.payment.rows.size, 2);
   assert.equal([...h.mem.payment.rows.values()][0]?.state, "settled");
   assert.equal(h.mem.payment.accounts.get(ACCOUNT)?.plan, "pro");
   assert.equal(h.mem.payment.accounts.get(ACCOUNT)?.proUntil, T0 + 30 * 24 * 60 * 60 * 1000);
@@ -558,10 +560,13 @@ test("a live settling lease blocks another nonce and an unsigned request", async
   const unsigned = await h.post(d);
   assert.equal(unsigned.status, 202);
   assert.equal((await unsigned.json()).retry_after, 30);
-  assert.equal(h.mem.payment.rows.size, 1);
+  assert.equal(h.mem.payment.rows.size, 2);
   releaseGate();
   const done = await first;
   assert.equal(done.status, 200);
+  // 待たせた署名の自動の再送は、済んだ支払いの結果を返す。2 回目は引かない（2026-12-23）。
+  const resent = await h.post(d, await h.sign("f4"));
+  assert.equal((await resent.json()).new_signature_charged, false);
   assert.equal(h.chain.consumed(payer.address, `0x${"f4".repeat(32)}`), false);
   assert.equal(h.mem.payment.accounts.get(ACCOUNT)?.proUntil, T0 + 30 * 24 * 60 * 60 * 1000);
 });

@@ -32,6 +32,7 @@ export default async function ApprovePage({ params }: { params: Promise<{ id: st
   const actionToken = row.status === "pending" ? await issueApprovalActionToken(db, id) : null;
   const eip3009Nonce = row.eip3009Nonce ?? null;
 
+  const serverNowMs = new Date().getTime();
   const amountUsd = (Number(BigInt(row.amount)) / 1_000_000).toFixed(6).replace(/\.?0+$/, "");
 
   return (
@@ -99,10 +100,6 @@ export default async function ApprovePage({ params }: { params: Promise<{ id: st
             </dd>
           </div>
           <div>
-            <dt className="font-medium">Status</dt>
-            <dd>{row.status}</dd>
-          </div>
-          <div>
             <dt className="font-medium">Expires</dt>
             <dd>{row.expiresAt.toISOString()}</dd>
           </div>
@@ -120,6 +117,8 @@ export default async function ApprovePage({ params }: { params: Promise<{ id: st
           status={row.status}
           eip3009Nonce={eip3009Nonce}
           actionToken={actionToken}
+          expiresAtMs={row.expiresAt.getTime()}
+          serverNowMs={serverNowMs}
         />
       </article>
     </main>
