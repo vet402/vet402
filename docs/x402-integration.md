@@ -2,9 +2,7 @@
 
 How x402 API providers use Vouch to verify agents **before** accepting payment.
 
-> Examples below use the current production URL `https://vet402.com/api/v1`.
-> A custom domain (e.g. `api.vouch.dev`) is not yet registered — once it is, replace this base
-> URL throughout this file (and set `VOUCH_API_URL` accordingly).
+> Examples below use the production URL `https://vet402.com/api/v1`.
 
 ## Problem
 
