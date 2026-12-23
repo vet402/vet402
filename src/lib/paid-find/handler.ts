@@ -9,7 +9,7 @@ import { handleBasePaidCore, type BaseCoreResponders } from "@/lib/paid-check/ba
 import { checkSignature, paymentRequirements } from "@/lib/x402/base-usdc";
 import type { PaymentStore } from "@/lib/payments/core/store";
 import { createPgPaymentStore } from "@/lib/payments/core/store-pg";
-import { paymentCoreStoreMode, storeUnavailableResponse } from "@/lib/paid-check/route-store";
+import { paymentCoreBlocked, paymentCoreBlockedError, paymentCoreNotReadyResponse, paymentCoreStoreMode } from "@/lib/paid-check/route-store";
 import type { ChainResolver } from "@/lib/payments/core/resolve";
 import { createProUsdcChainResolver } from "@/lib/billing/pro-usdc-chain-resolver";
 import { getDb } from "@/lib/db/client";
@@ -129,8 +129,9 @@ export async function handlePaidFind(
     return payment402(request, gate.headers);
   }
 
-  if (deps.paymentStore === undefined && (await paymentCoreStoreMode(Date.now())) === "unavailable") {
-    return storeUnavailableResponse(exposeHeaders({}));
+  const coreMode = deps.paymentStore === undefined ? await paymentCoreStoreMode(Date.now()) : "postgres";
+  if (paymentCoreBlocked(coreMode)) {
+    return paymentCoreNotReadyResponse(exposeHeaders({}), true, paymentCoreBlockedError(coreMode));
   }
   const store = deps.paymentStore !== undefined ? deps.paymentStore : await defaultPaymentStore(Date.now());
   if (!store) {

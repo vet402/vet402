@@ -9,7 +9,14 @@ import type { settlePayment, verifyPayment } from "@/lib/x402/cdp-facilitator";
 import { nextStepFor, signatureRefusal } from "@/lib/x402/next-step";
 import { handleBasePaidCore, type BaseCoreResponders } from "@/lib/paid-check/base-core";
 import { createPaidCheckChainResolver } from "@/lib/paid-check/chain-resolver";
-import { paymentCoreStoreMode, routeChainResolver, routePaymentStore, storeUnavailableResponse } from "@/lib/paid-check/route-store";
+import {
+  paymentCoreBlocked,
+  paymentCoreBlockedError,
+  paymentCoreNotReadyResponse,
+  paymentCoreStoreMode,
+  routeChainResolver,
+  routePaymentStore,
+} from "@/lib/paid-check/route-store";
 import type { ChainResolver } from "@/lib/payments/core/resolve";
 import type { PaymentStore } from "@/lib/payments/core/store";
 import { buildMppSolanaChallenge } from "@/lib/paid-check/mpp-challenge";
@@ -217,8 +224,9 @@ export async function handleKeylessDailyOveragePayment(
   const resourceUrl = `${request.nextUrl.origin}${request.nextUrl.pathname}`;
   const amount = overagePriceAtomic();
 
-  if ((hasX402 || hasMpp) && deps.paymentStore === undefined && (await paymentCoreStoreMode(now())) === "unavailable") {
-    return storeUnavailableResponse(overageExposeHeaders());
+  const coreMode = deps.paymentStore === undefined ? await paymentCoreStoreMode(now()) : "postgres";
+  if (hasX402 && paymentCoreBlocked(coreMode)) {
+    return paymentCoreNotReadyResponse(overageExposeHeaders(), true, paymentCoreBlockedError(coreMode));
   }
 
   if (hasX402 && rails.base) {

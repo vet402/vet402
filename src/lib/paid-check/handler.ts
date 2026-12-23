@@ -42,7 +42,7 @@ import type { PaymentStore } from "@/lib/payments/core/store";
 import type { ChainResolver } from "@/lib/payments/core/resolve";
 import { createPgPaymentStore } from "@/lib/payments/core/store-pg";
 import { handleBasePaidCore, type BaseCoreResponders } from "./base-core";
-import { paymentCoreStoreMode, storeUnavailableResponse } from "./route-store";
+import { paymentCoreBlocked, paymentCoreBlockedError, paymentCoreNotReadyResponse, paymentCoreStoreMode } from "./route-store";
 
 /**
  * Same rule as the RWA paid route: past this point a settle (up to 15 s at the
@@ -204,8 +204,9 @@ export async function handlePaidCheck(
   const amount = paidCheckPriceAtomic();
 
   if (hasX402 && rails.base) {
-    if (deps.paymentStore === undefined && (await paymentCoreStoreMode(Date.now())) === "unavailable") {
-      return storeUnavailableResponse(exposeHeaders({}));
+    const coreMode = deps.paymentStore === undefined ? await paymentCoreStoreMode(Date.now()) : "postgres";
+    if (paymentCoreBlocked(coreMode)) {
+      return paymentCoreNotReadyResponse(exposeHeaders({}), true, paymentCoreBlockedError(coreMode));
     }
     const req = paymentRequirements({ amount, payTo: rails.base.payTo });
     // 2026-12-08: send this route's own discovery doc so the CDP facilitator lists it in Bazaar.

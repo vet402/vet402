@@ -63,7 +63,7 @@ export async function handleProUsdc(request: NextRequest, deps: ProUsdcDeps = {}
     if (!(await ready(nowMs))) {
       if (db && request.headers.has("PAYMENT-SIGNATURE")) {
         return NextResponse.json(
-          { error: "temporarily_unavailable", charged: false },
+          { error: "pro_usdc_not_ready", charged: "unknown", detail: SAME_PRO_SIGNATURE_DETAIL },
           { status: 503, headers: { ...noStore, "Retry-After": "5" } },
         );
       }

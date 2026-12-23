@@ -375,9 +375,11 @@ export function createPgPaymentStore(db: Exec): PaymentStore {
 let readyAt: number | null = null;
 let notReadyUntil = 0;
 
-export async function paymentCoreSchemaReady(db: Exec, nowMs: number = Date.now()): Promise<boolean> {
-  if (readyAt !== null) return true;
-  if (nowMs < notReadyUntil) return false;
+export type PaymentCoreSchemaProbe = "ready" | "missing" | "failed";
+
+export async function probePaymentCoreSchema(db: Exec, nowMs: number = Date.now()): Promise<PaymentCoreSchemaProbe> {
+  if (readyAt !== null) return "ready";
+  if (nowMs < notReadyUntil) return "missing";
   try {
     const r = rowsOf<Raw>(
       await db.execute(sql`
@@ -387,13 +389,18 @@ export async function paymentCoreSchemaReady(db: Exec, nowMs: number = Date.now(
     )[0];
     if (r?.ready === true) {
       readyAt = nowMs;
-      return true;
+      return "ready";
     }
   } catch {
-    /* 旧経路 */
+    notReadyUntil = nowMs + 60_000;
+    return "failed";
   }
   notReadyUntil = nowMs + 60_000;
-  return false;
+  return "missing";
+}
+
+export async function paymentCoreSchemaReady(db: Exec, nowMs: number = Date.now()): Promise<boolean> {
+  return (await probePaymentCoreSchema(db, nowMs)) === "ready";
 }
 
 let proReadyAt: number | null = null;

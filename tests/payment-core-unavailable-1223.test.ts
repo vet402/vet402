@@ -43,15 +43,16 @@ test("paid check and find return 503 temporarily_unavailable without payment ter
   for (const res of [check, find]) {
     const b = await body(res);
     assert.equal(res.status, 503, JSON.stringify(b));
-    assert.equal(b.error, "temporarily_unavailable");
-    assert.equal(b.charged, false);
+    assert.equal(b.error, "payment_core_not_ready");
+    assert.equal(b.charged, "unknown");
+    assert.match(String(b.detail ?? ""), /Do not pay again/);
     assert.equal(b.accepts, undefined);
     assert.equal(res.headers.get("PAYMENT-REQUIRED"), null);
   }
   assert.equal(verifyCalled, 0);
 });
 
-test("keyless overage returns 503 before MPP or Base", async () => {
+test("keyless overage x402 returns 503 before verify when core tables are missing", async () => {
   let verifyCalled = 0;
   const res = await handleKeylessDailyOveragePayment(
     new NextRequest("https://vet402.com/api/v1/decision?url=https%3A%2F%2Fshop.example", {
@@ -64,9 +65,45 @@ test("keyless overage returns 503 before MPP or Base", async () => {
   );
   const b = await body(res);
   assert.equal(res.status, 503);
-  assert.equal(b.error, "temporarily_unavailable");
-  assert.equal(b.charged, false);
+  assert.equal(b.error, "payment_core_not_ready");
+  assert.equal(b.charged, "unknown");
   assert.equal(verifyCalled, 0);
+});
+
+test("keyless overage MPP still verifies when core tables are missing", async () => {
+  process.env.PAID_CHECK_SOLANA_RECIPIENT = "EwWqGE4ZFKLofuestmU4LDdK7XM1N4ALgdZccwYugwGd";
+  process.env.MPP_SECRET_KEY = "test-mpp-secret-key-32bytes!!!!!";
+  process.env.SOLANA_RPC_URL = "http://127.0.0.1:1/rpc-not-called";
+  let verifyCalls = 0;
+  const signature = "sig-mpp-core-unavail-test";
+  const res = await handleKeylessDailyOveragePayment(
+    new NextRequest("https://vet402.com/api/v1/decision?url=https%3A%2F%2Fshop.example", {
+      headers: { authorization: `Payment mpp-solana transaction=${signature}` },
+    }),
+    {},
+    "overage:decision",
+    async () => Response.json({ recommendation: "ALLOW" }),
+    {
+      mppVerifyDeps: () => ({
+        secretKey: process.env.MPP_SECRET_KEY!,
+        expectedAmount: "2000",
+        expectedRecipient: process.env.PAID_CHECK_SOLANA_RECIPIENT!,
+        rpc: {
+          getSignatureStatus: async () => ({ value: { confirmationStatus: "finalized" } }),
+          getTransaction: async () => ({
+            meta: { err: null },
+            transaction: { message: {} },
+          }),
+        } as never,
+        isSignatureUsed: async () => false,
+        claimSignature: async () => true,
+      }),
+      recordOverage: async () => {
+        verifyCalls++;
+      },
+    },
+  );
+  assert.notEqual(res.status, 503);
 });
 
 test("Pro with a signature returns 503 temporarily_unavailable when schema is missing", async () => {
@@ -85,8 +122,9 @@ test("Pro with a signature returns 503 temporarily_unavailable when schema is mi
     );
     const b = await body(res);
     assert.equal(res.status, 503);
-    assert.equal(b.error, "temporarily_unavailable");
-    assert.equal(b.charged, false);
+    assert.equal(b.error, "pro_usdc_not_ready");
+    assert.equal(b.charged, "unknown");
+    assert.match(String(b.detail ?? ""), /Do not pay again/);
   } finally {
     __setDbForTests(null);
   }
