@@ -13,7 +13,7 @@
 - Two calls for the same request at the same moment no longer both pay. The second stops with `previous_payment_pending`. Give each purchase its own `idempotencyKey` to buy the same thing several times at once.
 - Two processes that start the same unnamed request at the same moment can still both sign. Use one worker per job or a named `idempotencyKey` when that matters.
 - An unnamed request without a delivered answer is held for 24 hours and until its authorization expires. After both, the same call is a new purchase and the chain is not read.
-- Solana payments are not written to `paymentJournal` today. After a restart, only EVM rows in the journal can stop another signature for the same URL.
+- Solana payments are not written to `paymentJournal` today. After a restart the journal can stop another signature only for an EVM payment with the same wallet, chain, method, URL and body.
 - A wallet that declines to sign leaves the request free. A journal that cannot be read stops with the new reason `journal_unreadable`.
 - Solana: an earlier payment counts as not paid only when the chain has passed the transaction's last valid block and holds no successful transaction with the same message.
 - `safePay`: `rpcUrl` now defaults to the chain's public RPC. Pass `null` for the old behaviour, where an earlier record is never cleared.

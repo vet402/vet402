@@ -130,7 +130,7 @@ function earlierLookup(input) {
         url: input.resource,
         method: input.method,
         body: input.body ?? null,
-        payer: solanaPayee ? null : (input.payerAddress ?? null),
+        payer: (solanaPayee ? input.svmPayerAddress : input.payerAddress) ?? null,
         paymentJournal: input.paymentJournal,
         ...(input.paymentRpcUrl ? { rpcUrl: input.paymentRpcUrl } : {}),
         fetch: input.fetch,

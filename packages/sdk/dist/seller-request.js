@@ -91,8 +91,10 @@ export async function readBoundedText(response, maxBytes, timeoutMs) {
     const reader = response.body?.getReader?.();
     if (!reader) {
         const own = response;
-        if (typeof own.text !== "function")
+        if (typeof own.text !== "function") {
+            clearTimeout(timer);
             return null;
+        }
         const reading = own.text().then((t) => new TextEncoder().encode(t));
         reading.catch(() => undefined);
         try {

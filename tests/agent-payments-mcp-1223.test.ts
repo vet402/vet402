@@ -734,6 +734,46 @@ test("pay_if_trusted: Solana cut payment then session cap in the same process do
   );
 });
 
+test("pay_if_trusted: Solana session cap on body two after body one was cut answers not_paid, and body one does not", async () => {
+  const w: Any = createOfficialWorld();
+  withSolanaSeller(w);
+  patchVet402Decisions(w, {
+    [`${SOL_SELLER}/v2/cut`]: (body) => ({
+      ...body,
+      recommendation: "ALLOW",
+      verified_terms: {
+        pay_to: SOL_PAYEE,
+        asset: SOL_USDC,
+        amount: "10000",
+        network: SOL_NET,
+        scheme: "exact",
+        decimals: 6,
+        protocol: "x402",
+        purchase_id: null,
+        verified_at: new Date().toISOString(),
+      },
+      verified_pay_to_by_network: [{ network: SOL_NET, pay_to: SOL_PAYEE }],
+    }),
+  });
+  const journalDir = vet402TmpDir("mcp-sol-j");
+  const resource = `${SOL_SELLER}/v2/cut`;
+  const pit = (q: string) => ({ resourceId: idOf("POST", resource), resource, method: "POST", body: JSON.stringify({ q }), payee: SOL_PAYEE, amountUsd: 0.01 });
+  await session(
+    w,
+    async (call) => {
+      const first = await call("pay_if_trusted", pit("one"));
+      assert.ok(first.payment_state === "paid" || first.payment_state === "may_have_paid", JSON.stringify(first));
+      const other = await call("pay_if_trusted", pit("two"));
+      assert.match(other.summary, /Session cumulative cap exceeded/);
+      assert.equal(other.payment_state, "not_paid");
+      const same = await call("pay_if_trusted", pit("one"));
+      assert.match(same.summary, /Session cumulative cap exceeded/);
+      assert.notEqual(same.payment_state, "not_paid");
+    },
+    { VET402_PAYMENT_JOURNAL: journalDir, VOUCH_SESSION_MAX_USD: "0.01", ...solEnv() },
+  );
+});
+
 test("pay_if_trusted: Solana session cap in a new process without journal answers not_paid", async () => {
   const w: Any = createOfficialWorld();
   withSolanaSeller(w);

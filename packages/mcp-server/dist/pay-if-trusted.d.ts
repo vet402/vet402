@@ -181,6 +181,8 @@ export type PayIfTrustedInput = {
     paymentJournal?: PayOrRefuseJournal;
     /** EVM の財布アドレス。署名者を読まず、拒否の前の支払い照会だけに使う。 */
     payerAddress?: string | null;
+    /** Same, for a base58 payee. The address of the Solana wallet. */
+    svmPayerAddress?: string | null;
     /** 前の支払いが中身なしで済んでいる時に、もう一度買う。 */
     allowRepeatPayment?: boolean;
 };

@@ -32,10 +32,11 @@ const base = world({
 const signer = {
   address: base.signer.address,
   signTypedData: async (t) => {
+    const signature = await base.signer.signTypedData(t);
     signed += 1;
     if (signal) writeFileSync(signal, String(signed));
     if (signed === 1 && args.KILL_AFTER_SIGN === "1") process.kill(process.pid, "SIGKILL");
-    return base.signer.signTypedData(t);
+    return signature;
   },
 };
 await safePay(A, undefined, {

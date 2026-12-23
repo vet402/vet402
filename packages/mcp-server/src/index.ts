@@ -588,7 +588,7 @@ server.tool(
                 url: resource,
                 method,
                 body: body ?? null,
-                payer: solanaPayee ? null : signer?.address ?? null,
+                payer: (solanaPayee ? svmPayer?.signer.address : signer?.address) ?? null,
                 paymentJournal: journal,
                 ...(process.env[PAYMENT_RPC_URL_ENV] ? { rpcUrl: process.env[PAYMENT_RPC_URL_ENV] } : {}),
                 fetch,
@@ -638,6 +638,7 @@ server.tool(
         paymentRpcUrl: process.env[PAYMENT_RPC_URL_ENV],
         paymentJournal,
         payerAddress: signer?.address ?? null,
+        svmPayerAddress: svmPayer?.signer.address ?? null,
         allowRepeatPayment: allow_repeat_payment,
         // payer が無いなら payee と amount を渡さないが、resource は前の支払いの照会に使う。
         ...(typeof resource === "string" ? { resource, method } : {}),
