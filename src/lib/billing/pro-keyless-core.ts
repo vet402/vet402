@@ -348,7 +348,7 @@ async function continueRow(c: Ctx, intake: Intake, row: PaymentRow): Promise<Nex
       if (other) return other;
     }
     // 残高不足などで settle の前に断られた署名。入金してから同じ署名を送れば、期限の前なら払える（低2）。
-    if (live) return claimAndSettle(c, intake, row.bindingValue);
+    if (row.releaseReason !== "answered_by_other_payment" && live) return claimAndSettle(c, intake, row.bindingValue);
     // 期限の後は settle しない。ほかの誰かがチェーンに出していれば払われているので、先に読む。
     return (await answerOpenRows(c, row.bindingValue, null)) ?? refuse402(c.request, await failureOf(c, intake.key));
   }

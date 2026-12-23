@@ -9795,10 +9795,10 @@ paths:
         The 409 body has `retry_after_sec` and `retry_at` (also the
         `Retry-After` header). When the earlier payment is still being checked,
         the body also has `earlier_payment` `checking` and `retry_at` is one
-        minute away. `detail` has three sentences: an earlier payment for this
-        host is still being checked or not finished yet, if it is yours send
-        that same PAYMENT-SIGNATURE again to read its result, otherwise sign a
-        new authorization after `retry_at` and this signature will not be charged.
+        minute away.         `detail` has four sentences: an earlier payment for this host is still
+        being checked or not finished yet, if it is yours send that same
+        PAYMENT-SIGNATURE again to read its result, otherwise sign a new
+        authorization after `retry_at`, and this signature will not be charged.
         When vet402 reads the earlier payment on chain as paid, the plan is
         applied from it and the new signature is not used. Sending a signature
         that was refused with 409 `seller_plan_payment_open` again later returns
@@ -9910,7 +9910,9 @@ paths:
           description: >
             payment_already_used, authorization_conflict, or
             seller_plan_payment_open (an earlier payment for the host is not
-            finished; resend that signature), or
+            finished; send that payment's PAYMENT-SIGNATURE to read its result,
+            and do not expect this new signature to settle — resending it
+            returns seller_plan_signature_refused), or
             seller_plan_signature_refused (this signature was refused at
             seller_plan_payment_open, or an earlier payment applied the plan so
             this signature is not used). charged false. Not settled.

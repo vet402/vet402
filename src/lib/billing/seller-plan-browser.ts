@@ -555,7 +555,9 @@ export function sellerPlanPayRefusalMessage(body: SellerPlanPayPostBody): string
   if (code === "signature_does_not_match_from" || code.startsWith("invalid_exact_evm_") || code === "payment_invalid") {
     return `${head} The wallet signature could not be checked (${code}). Sign again from the same wallet.`;
   }
-  if (code === "seller_plan_signature_refused") return `${head} The signature was refused in the wallet.`;
+  if (code === "seller_plan_signature_refused") {
+    return `${head} This signature is not used. Send the PAYMENT-SIGNATURE of the earlier payment to read its result. To pay, sign a new authorization.`;
+  }
   if (code === "host_not_proven") return `${head} ${SELLER_PLAN_HOST_NOT_PROVEN_MESSAGE}`;
   if (code === "payment_already_used" || code === "used_elsewhere") {
     // この2語は、同じ署名が別の host か vet402 の外で使われたとき。そちらで引かれた可能性があるので「お金は動いていない」と言わない。

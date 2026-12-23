@@ -539,7 +539,7 @@ test("overage: the answer slot is released when the response body cannot be read
   }
 });
 
-test("a resend writes the ledger row when the first success skipped it", async () => {
+test("a resend calls record again when the first success skipped ledger write", async () => {
   for (const lane of ["paid/check", "overage"] as const) {
     const w = world(lane);
     const header = await w.credential(A, PAYER_IP, { type: "signature", signature: w.transfer() });

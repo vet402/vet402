@@ -806,9 +806,15 @@ function openPaymentRefusal(holdUntil: number, nowSec: number, checking?: { earl
   );
 }
 
+const REFUSE_REMEMBER_FAILED_DETAIL =
+  "This signature is not used. Do not send it again. Send the PAYMENT-SIGNATURE of your earlier payment to read its result. To pay, sign a new authorization.";
+
+const REFUSE_REMEMBER_AFTER_GRANT_NOTE =
+  "This signature is not used. Do not send it again. Send the PAYMENT-SIGNATURE of your earlier payment to read its result. To pay, sign a new authorization.";
+
 function refuseRememberFailed(): NextResponse {
   return json(
-    { error: "temporarily_unavailable", charged: false, detail: "Send this same PAYMENT-SIGNATURE again." },
+    { error: "temporarily_unavailable", charged: false, detail: REFUSE_REMEMBER_FAILED_DETAIL },
     503,
     { "Retry-After": "2" },
   );
@@ -824,13 +830,24 @@ async function rememberBrowserRefusedPaymentOpen(
   refusedOpen = false,
 ): Promise<NextResponse | null> {
   if (!c.browserPay && !answered && !refusedOpen) return null;
-  try {
-    await c.deps.store.rememberBrowserRefusedAuthorization(key);
-  } catch (error) {
-    if (isMissingSchemaError(error)) return notReady();
-    return refuseRememberFailed();
+  for (let attempt = 0; attempt < 2; attempt++) {
+    try {
+      await c.deps.store.rememberBrowserRefusedAuthorization(key);
+      return null;
+    } catch (error) {
+      if (isMissingSchemaError(error)) return notReady();
+      if (attempt === 0) continue;
+      return refuseRememberFailed();
+    }
   }
-  return null;
+  return refuseRememberFailed();
+}
+
+/** 409 seller_plan_payment_open を返す前に、API も含め拒否の表へ書く。書けなければ 503。 */
+async function refuseSellerPlanPaymentOpen(c: Ctx, key: AuthorizationKey, refusal: NextResponse): Promise<NextResponse> {
+  const notReady = await rememberBrowserRefusedPaymentOpen(c, key, false, true);
+  if (notReady) return notReady;
+  return refusal;
 }
 
 type OpenInsertOutcome = { inserted: boolean; activeGrantPeriodEnd?: string };
@@ -867,9 +884,7 @@ async function afterOpenInsert(c: Ctx, intake: Intake, outcome: OpenInsertOutcom
   // 同じ鍵の行が無いのに入らなかった = 同じ host の別の署名が先に開いた行を取った（同時の 2 本目）。facilitator に送らない。
   if (!row) {
     const nowSec = Math.floor(c.now() / 1000);
-    const notReady = await rememberBrowserRefusedPaymentOpen(c, intake.key);
-    if (notReady) return notReady;
-    return checkingPaymentRefusal(nowSec);
+    return refuseSellerPlanPaymentOpen(c, intake.key, checkingPaymentRefusal(nowSec));
   }
   return continueRow(c, intake, row);
 }
@@ -1058,10 +1073,21 @@ export async function handleSellerPlan(request: NextRequest, deps: SellerPlanDep
   }
   const blocked = await settleOpenRowsFirst(c, intake.key.payer, nowSec);
   if (blocked) {
-    const refusedOpen =
-      blocked.status === 409 && (await blocked.clone().json().catch(() => ({})) as { error?: string }).error === "seller_plan_payment_open";
-    const notReady = await rememberBrowserRefusedPaymentOpen(c, intake.key, blocked.status === 200, refusedOpen);
-    if (notReady) return notReady;
+    const blockedBody = (await blocked.clone().json().catch(() => ({}))) as { error?: string };
+    const paymentOpen409 = blocked.status === 409 && blockedBody.error === "seller_plan_payment_open";
+    if (paymentOpen409) return refuseSellerPlanPaymentOpen(c, intake.key, blocked);
+    const notReady = await rememberBrowserRefusedPaymentOpen(c, intake.key, blocked.status === 200, false);
+    if (notReady) {
+      if (blocked.status === 200) {
+        const body = (await blocked.clone().json()) as Record<string, unknown>;
+        const detail = [body.detail, REFUSE_REMEMBER_AFTER_GRANT_NOTE].filter(Boolean).join(" ");
+        logServerErrorSafe("seller_plan_refuse_remember_failed", new Error("after earlier payment grant"));
+        const headers = new Headers(blocked.headers);
+        headers.delete("content-length");
+        return NextResponse.json({ ...body, detail }, { status: 200, headers });
+      }
+      return notReady;
+    }
     return blocked;
   }
   try {
