@@ -2631,8 +2631,8 @@ export async function locateEvmBlock(
  */
 export type SolanaLateReadRpc = {
   getGenesisHash(): Promise<string>;
-  /** 先端のスロットとその時刻（秒）。先端が窓の終わりに届いていなければ読まない。 */
-  getHeadTime(): Promise<number | null>;
+  /** 先端のスロットとその時刻（秒）。先端が窓の終わりに届いていなければ読まない。期限切れなら例外（任意の expired）。 */
+  getHeadTime(expired?: () => void): Promise<number | null>;
   getSignaturesForAddress(address: string, opts: { limit: number; before?: string }): Promise<{ signature: string; blockTime?: number | null; err: unknown | null }[]>;
   getParsedTransaction(signature: string): Promise<{
     blockTime?: number | null;
@@ -2671,8 +2671,6 @@ const CAIP2_SOLANA_REFERENCE_LENGTH = 32;
  */
 export type SolanaLateReadCache = {
   rpc?: SolanaLateReadRpc | null;
-  /** 成功した genesis hash だけを 1 回の実行の中で使い回す。 */
-  genesis?: string;
   /** 先端の時刻（秒）。窓の終わり以上のときだけ置き、足りなければ読み直す。 */
   headSeconds?: number;
   signatures: Map<string, { list: { signature: string; blockTime: number; err: unknown | null }[]; before?: string; exhausted: boolean }>;
@@ -2688,9 +2686,10 @@ async function solanaRpcOf(rpc: SolanaLateReadRpc | null | undefined, cache: Sol
   return cache.rpc;
 }
 
-async function solanaTransactionOf(c: SolanaLateReadRpc, cache: SolanaLateReadCache, signature: string) {
+async function solanaTransactionOf(c: SolanaLateReadRpc, cache: SolanaLateReadCache, signature: string, expired?: () => void) {
   if (cache.transactions.has(signature)) return cache.transactions.get(signature)!;
   const tx = await c.getParsedTransaction(signature);
+  expired?.();
   cache.transactions.set(signature, tx);
   return tx;
 }
@@ -2715,13 +2714,19 @@ function isSolanaLateHeadBlockTimeMissing(error: unknown): boolean {
 export async function solanaLateReadHeadTimeSeconds(
   getFinalizedSlot: () => Promise<number | bigint>,
   getBlockTime: (slot: number) => Promise<number | bigint | null>,
+  expired?: () => void,
 ): Promise<number | null> {
+  expired?.();
   let slot = Number(await getFinalizedSlot());
+  expired?.();
   for (let step = 0; step <= SOLANA_LATE_HEAD_TIME_MAX_SLOT_STEPS; step++) {
+    expired?.();
     try {
       const t = await getBlockTime(slot);
+      expired?.();
       if (t != null && Number.isFinite(Number(t))) return Number(t);
     } catch (e) {
+      expired?.();
       if (!isSolanaLateHeadBlockTimeMissing(e)) throw e;
     }
     if (slot <= 0) break;
@@ -2730,17 +2735,17 @@ export async function solanaLateReadHeadTimeSeconds(
   return null;
 }
 
-async function solanaGenesisHashOf(c: SolanaLateReadRpc, cache: SolanaLateReadCache): Promise<string> {
-  if (cache.genesis !== undefined) return cache.genesis;
-  const genesis = await c.getGenesisHash();
-  if (typeof genesis === "string") cache.genesis = genesis;
-  return genesis;
-}
-
-async function solanaHeadSecondsForWindow(c: SolanaLateReadRpc, cache: SolanaLateReadCache, to: Date): Promise<number | null> {
+async function solanaHeadSecondsForWindow(
+  c: SolanaLateReadRpc,
+  cache: SolanaLateReadCache,
+  to: Date,
+  expired?: () => void,
+): Promise<number | null> {
   const toSeconds = Math.ceil(to.getTime() / 1000);
   if (cache.headSeconds !== undefined && cache.headSeconds >= toSeconds) return cache.headSeconds;
-  const headSeconds = await c.getHeadTime();
+  expired?.();
+  const headSeconds = await c.getHeadTime(expired);
+  expired?.();
   if (headSeconds !== null && Number.isFinite(headSeconds) && headSeconds >= toSeconds) cache.headSeconds = headSeconds;
   return headSeconds;
 }
@@ -2765,9 +2770,11 @@ export function makeSolanaTransferReader(rpc?: SolanaLateReadRpc | null, cache: 
       if (Date.now() > deadline) throw new Error("transfer read ran past its time limit");
     };
     const reference = network.slice("solana:".length);
-    const genesis = await solanaGenesisHashOf(c, cache);
+    expired();
+    const genesis = await c.getGenesisHash();
+    expired();
     if (typeof genesis !== "string" || genesis.slice(0, CAIP2_SOLANA_REFERENCE_LENGTH) !== reference) return null;
-    const headSeconds = await solanaHeadSecondsForWindow(c, cache, to);
+    const headSeconds = await solanaHeadSecondsForWindow(c, cache, to, expired);
     if (headSeconds === null || !Number.isFinite(headSeconds) || headSeconds * 1000 < to.getTime()) return null;
     const account = solanaUsdcTokenAccount(payer);
     if (!account) return null;
@@ -2783,6 +2790,7 @@ export function makeSolanaTransferReader(rpc?: SolanaLateReadRpc | null, cache: 
       expired();
       pages++;
       const sigs = await c.getSignaturesForAddress(account, { limit: SOLANA_LATE_READ_SIGNATURES_PER_PAGE, ...(entry.before ? { before: entry.before } : {}) });
+      expired();
       const page = sigs.map((s) => {
         if (typeof s.blockTime !== "number") throw new Error("a Solana signature came back without a block time");
         return { signature: s.signature, blockTime: s.blockTime, err: s.err ?? null };
@@ -2795,7 +2803,7 @@ export function makeSolanaTransferReader(rpc?: SolanaLateReadRpc | null, cache: 
     const out: ChainTransfer[] = [];
     for (const signature of inWindow) {
       expired();
-      const tx = await solanaTransactionOf(c, cache, signature);
+      const tx = await solanaTransactionOf(c, cache, signature, expired);
       if (!tx || !tx.meta) throw new Error(`the Solana transaction ${signature.slice(0, 16)}… could not be read`);
       if (tx.meta.err !== null && tx.meta.err !== undefined) continue;
       const pre = tx.meta.preTokenBalances ?? [];
@@ -2823,7 +2831,7 @@ export function makeSolanaMemoReader(rpc?: SolanaLateReadRpc | null, cache: Sola
     const c = await solanaRpcOf(rpc, cache);
     if (!c) return null;
     try {
-      const genesis = await solanaGenesisHashOf(c, cache);
+      const genesis = await c.getGenesisHash();
       if (typeof genesis !== "string" || genesis.slice(0, CAIP2_SOLANA_REFERENCE_LENGTH) !== network.slice("solana:".length)) return null;
       const tx = await solanaTransactionOf(c, cache, txHash.trim());
       if (!tx || !tx.meta || (tx.meta.err !== null && tx.meta.err !== undefined)) return null;
@@ -2864,10 +2872,11 @@ export function createSolanaLateReadRpcFromConnection(conn: SolanaLateReadConnec
   const MEMO_PROGRAM_ID = "MemoSq4gqABAXKb96qnH8TysNcWxMyWCqXgDLGmfcHr";
   return {
     getGenesisHash: () => conn.getGenesisHash(),
-    getHeadTime: () =>
+    getHeadTime: (expired) =>
       solanaLateReadHeadTimeSeconds(
         () => conn.getSlot("finalized"),
         async (slot) => conn.getBlockTime(slot),
+        expired,
       ),
     getSignaturesForAddress: async (address, opts) => {
       const { PublicKey } = await import("@solana/web3.js");

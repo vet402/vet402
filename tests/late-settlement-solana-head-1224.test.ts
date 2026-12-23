@@ -1,5 +1,5 @@
 // 2026-12-24: Solana の遅延回収 — 先端 slot の getBlockTime が -32004 でも古い slot で窓判定できること、
-// 1 回の実行で genesis と先端時刻を使い回すこと、429 は「着金なし」にしないこと。
+// 1 回の実行で先端時刻だけ使い回すこと（genesis は呼び出しごと）、429 は「着金なし」にしないこと。
 // web3.js v3 の SolanaError は context.__code に JSON-RPC の番号が入り、本番 NODE_ENV では message が縮む。
 import { test } from "node:test";
 import assert from "node:assert/strict";
@@ -325,7 +325,7 @@ test("createSolanaLateReadRpcFromConnection: 429 on getBlockTime rejects the tra
   });
 });
 
-test("Solana reader cache: genesis and head time are fetched once per run for two groups", async () => {
+test("Solana reader cache: head time is fetched once per run for two groups; genesis on every call", async () => {
   let genesisCalls = 0;
   let headCalls = 0;
   const secs = Math.floor(AT / 1000);
@@ -349,9 +349,74 @@ test("Solana reader cache: genesis and head time are fetched once per run for tw
   // 同じ窓の 2 組（cron が 1 cache で回す形）
   assert.equal((await read(query))?.length, 1);
   assert.equal((await read(query))?.length, 1);
-  assert.equal(genesisCalls, 1);
+  assert.equal(genesisCalls, 2);
   assert.equal(headCalls, 1);
 });
+
+test("Solana reader: a second call on another cluster skips signatures after null", async () => {
+  let genesisCalls = 0;
+  let sigCalls = 0;
+  const WRONG_GENESIS = "EtWTRABZaYq6iMfeYKouRu166VU2xqa1Yc1Bf5T4DLo6iF5VfLB8Zj";
+  const secs = Math.floor(AT / 1000);
+  const rpc: SolanaLateReadRpc = {
+    getGenesisHash: async () => {
+      genesisCalls++;
+      return genesisCalls === 1 ? GENESIS : WRONG_GENESIS;
+    },
+    getHeadTime: async () => secs + 10_000,
+    getSignaturesForAddress: async () => {
+      sigCalls++;
+      return [{ signature: SIG_IN, blockTime: secs + 2, err: null }];
+    },
+    getParsedTransaction: async () => paidTx(),
+  };
+  const cache = createSolanaLateReadCache();
+  const read = makeSolanaTransferReader(rpc, cache);
+  assert.equal((await read(query))?.length, 1);
+  assert.equal(await read(query), null);
+  assert.equal(genesisCalls, 2);
+  assert.equal(sigCalls, 1);
+});
+
+test("Solana reader: a slow head slot read past the deadline throws and does not cache head or signatures", async () => {
+  const tip = 200;
+  const delayMs = 200;
+  const { conn, blockTimeSlots } = connWithBlockTime({ [tip]: "32004", [tip - 1]: HEAD_OK }, tip);
+  const baseGetBlockTime = conn.getBlockTime.bind(conn);
+  conn.getBlockTime = async (slot: number | bigint) => {
+    const s = Number(slot);
+    if (s === tip - 1) {
+      await new Promise((r) => setTimeout(r, delayMs));
+    }
+    return baseGetBlockTime(slot);
+  };
+  const rpc = createSolanaLateReadRpcFromConnection(conn);
+  const cache = createSolanaLateReadCache();
+  const read = makeSolanaTransferReader(rpc, cache);
+  await assert.rejects(read({ ...query, timeoutMs: 50 }), /ran past its time limit/);
+  assert.equal(cache.headSeconds, undefined);
+  assert.equal(cache.signatures.size, 0);
+  assert.deepEqual(blockTimeSlots, [tip, tip - 1], "does not walk further slots after the deadline");
+});
+
+test("Solana reader: head one second before the window end, or within the last millisecond, is null", async () => {
+  const toSecs = Math.ceil(TO.getTime() / 1000);
+  assert.equal(await makeSolanaTransferReader(fakeRpcHead(toSecs - 1))(query), null);
+  const toWithMs = new Date(TO.getTime() + 500);
+  const headAtWholeSecond = Math.floor(TO.getTime() / 1000);
+  assert.equal(await makeSolanaTransferReader(fakeRpcHead(headAtWholeSecond))({ ...query, to: toWithMs }), null);
+});
+
+function fakeRpcHead(headSeconds: number): SolanaLateReadRpc {
+  return {
+    getGenesisHash: async () => GENESIS,
+    getHeadTime: async () => headSeconds,
+    getSignaturesForAddress: async () => {
+      throw new Error("signatures must not be read when head lags the window");
+    },
+    getParsedTransaction: async () => null,
+  };
+}
 
 test("Solana reader cache: a wider window than the cached head re-fetches head time", async () => {
   let headCalls = 0;
