@@ -4,6 +4,7 @@
 //   ① check_x402_seller        払う側。resolve → decide（skipScore・callerMaterial なし）→ 最新 5 件の購入
 //   ③ check_my_x402_endpoint   売り手。/sellers/[host] と同じ resolveSellerPage と、ホストの出品・購入
 //   ② find_x402_sellers        払う側。GET /api/v1/find と同じ Wilson 順位（p95 1.5 秒を満たしたときだけ載せる）
+//   check_github_repo          売り手。公開 GitHub リポの静的な点検と SDK の版の照合（check-github-repo.ts。DB を読まない）
 //   check_8004_agent           ERC-8004 の feedback 1 件を再読（GET /api/v1/erc8004/check と同じ JSON）
 //
 // 出力は schemas.ts の欄だけを、ライブラリの戻り値から 1 つずつ写して作る（広げて返さない）。
@@ -189,6 +190,7 @@ import { runGetPriceReference } from "@/lib/price-reference/handle";
 import { priceReferenceEnabled } from "@/lib/price-reference/config";
 import type { CheckSellerDeps } from "./check-seller-deps";
 import { registerGatewayPayPlanTool, type GatewayPayPlanDeps } from "./gateway-pay-plan";
+import { CHECK_GITHUB_REPO_TOOL, registerCheckGithubRepoTool, type CheckGithubRepoDeps } from "./check-github-repo";
 
 export type { CheckSellerDeps } from "./check-seller-deps";
 
@@ -220,6 +222,7 @@ export const TOOL_NAMES = {
   verifyMandate: "verify_mandate",
   verifyAgreedTerms: "verify_agreed_terms",
   verifyParentOrderRef: "verify_parent_order_ref",
+  checkGithubRepo: CHECK_GITHUB_REPO_TOOL,
 } as const;
 
 const FIND_MIN_DELIVERED_PCT = Math.round(FIND_MIN_DELIVERED_RATE * 100);
@@ -311,6 +314,8 @@ export type McpDeps = {
   loadProtectRegistryForSellers?: typeof loadProtectRegistryForSellers;
   /** gateway_pay_plan reads (tests pass a fake Circle and catalog rows). */
   gatewayPayPlan?: GatewayPayPlanDeps;
+  /** check_github_repo の読み手（試験で GitHub と OSV を差し替える）。 */
+  checkGithubRepo?: CheckGithubRepoDeps;
   /** 利用者が MCP の接続の URL（approval_max_usd）で下げた承認の上限（J2 #8）。route が要求の URL から入れる。 */
   approvalUserCap?: UserApprovalCap;
   /** request_payment_approval の本体（試験で差し替える。省略時は本番の requestPaymentApproval）。 */
@@ -445,6 +450,11 @@ export function redactSellerInstructions(sanitized: string | null): string | nul
     .replace(/\s+/g, " ")
     .trim();
   return clipSellerText(joined);
+}
+
+/** 指示めいた文に当たるか（リポのコードの抜き出しなど、文に区切れない文字列に使う）。 */
+export function hasInstructionText(text: string): boolean {
+  return SELLER_INSTRUCTION_PATTERNS.some((re) => re.test(text));
 }
 
 type SellerTextOnRow = {
@@ -2151,4 +2161,5 @@ export function registerVet402Tools(server: McpServer, deps: McpDeps, state: Mcp
         return ok(row);
       }),
   );
+  registerCheckGithubRepoTool(server, deps.checkGithubRepo, hasInstructionText);
 }

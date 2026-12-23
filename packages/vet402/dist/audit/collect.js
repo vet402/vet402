@@ -1,7 +1,7 @@
 import { lstatSync, realpathSync, readdirSync } from "node:fs";
 import { basename, join, relative, resolve, sep } from "node:path";
-const SOURCE_EXT = new Set([".ts", ".tsx", ".js", ".jsx", ".mjs", ".cjs", ".py"]);
-const SKIP_DIR = new Set(["node_modules", "dist", ".git", ".next", "coverage", ".turbo", "build"]);
+import { lockfileKind } from "./lockfiles.js";
+import { SKIP_DIR, SOURCE_EXT } from "./paths.js";
 /** Default cap per source file (bytes). */
 export const DEFAULT_MAX_FILE_BYTES = 1024 * 1024;
 /** Default cap on how many source files are scanned per audit run. */
@@ -22,12 +22,13 @@ export function collectSourceFiles(root, opts = {}) {
         rootReal = realpathSync(rootAbs);
     }
     catch {
-        return { files: [], skipped: [] };
+        return { files: [], skipped: [], lockfiles: [] };
     }
     const maxFileBytes = opts.maxFileBytes ?? DEFAULT_MAX_FILE_BYTES;
     const maxFiles = opts.maxFiles ?? DEFAULT_MAX_FILES;
     const files = [];
     const skipped = [];
+    const lockfiles = [];
     const stack = [rootAbs];
     while (stack.length > 0) {
         const dir = stack.pop();
@@ -70,6 +71,8 @@ export function collectSourceFiles(root, opts = {}) {
             }
             if (!lst.isFile())
                 continue;
+            if (lockfileKind(name) !== null)
+                lockfiles.push(full);
             const dot = name.lastIndexOf(".");
             if (dot === -1)
                 continue;
@@ -88,5 +91,6 @@ export function collectSourceFiles(root, opts = {}) {
         }
     }
     files.sort();
-    return { files, skipped };
+    lockfiles.sort();
+    return { files, skipped, lockfiles };
 }

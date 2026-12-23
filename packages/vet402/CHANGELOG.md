@@ -2,6 +2,12 @@
 
 ## 0.1.11
 
+- `audit --advisories` compares the x402 package versions in your lockfiles with the advisories published on OSV. Without the flag the command makes no such request.
+- Each audit finding carries `whatHappens`, one sentence on the effect of the matched line. It is a new field in `audit --json`.
+- The fix texts of `validate_before_402`, `payto_from_request`, `price_from_request`, `pricing_from_request`, `payto_burn_or_zero` and `amount_not_integer_string` are reworded. The advice and the exit codes are the same.
+- `.mts` and `.cts` files are read.
+- The rules read the first 2,000 characters of a line. `filesWithLongLines` in `audit --json` and a line in the table name the files with longer ones. A destructuring of more than 2,000 characters is left alone.
+- Fewer false matches. `testnet_left_in_config` counts settings, defaults, testnet RPC addresses, server registration, payout addresses keyed by a testnet and the signer of a server that settles, also when they span several lines, and leaves out imports, comment lines, log text, types and lines keyed by a network name. Lists of networks and docstrings can still match. `facilitator_verify_ignored` reads `is_valid` and leaves out a result handed back to the caller as it is. `nonce_reuse_unprotected` leaves out the definition of `settle`. `eip712_extra_missing` reads written terms, also behind `.map(`, `.push(` or a name in the same file, and leaves out types and code that reads the terms of somebody else.
 - Split request-sourced payment config into static audit rules `payto_from_request` and `price_from_request`, with catalog alias `pricing_from_request` for older SARIF rule ids.
 - Improve request taint tracking (typed destructuring, object spread into accepts) and avoid flagging catalog table lookups keyed by request fields.
 - Map retired SARIF rule id `pricing_from_request` via successor rule `deprecatedIds` and exported filter helpers (`expandAuditRuleFilter`, `auditFindingMatchesRule`). Fix rename destructuring, multiline destructuring, and spread detection limited to accepts.

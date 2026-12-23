@@ -2,6 +2,8 @@ export type AuditSeverity = "high" | "medium" | "low";
 export type AuditRuleMeta = {
     id: string;
     severity: AuditSeverity;
+    /** One line: what goes wrong for the buyer or the seller when the rule is right. */
+    whatHappens: string;
     /** One line: what to change. */
     fix: string;
     learnMoreUrl: string;

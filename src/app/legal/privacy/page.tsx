@@ -224,7 +224,7 @@ export default async function PrivacyPage() {
             <li>
               <strong>Checked host counts</strong> (<code>host_lookup_daily</code>, since 2026-12-18): when a
               seller check (<code>/api/v1/check</code>, the <code>/check</code> page, <code>/api/v1/decision</code>,{" "}
-              <code>/api/v1/resources/{"{id}"}/decision</code> or an MCP tool that takes a URL) returns an answer,
+              <code>/api/v1/resources/{"{id}"}/decision</code> or an MCP tool that takes a seller URL) returns an answer,
               vet402 adds one to a count per UTC day, host name of the checked URL and caller kind (
               <code>self-monitor</code>, <code>keyed</code>, <code>mcp</code>, <code>crawler</code>,{" "}
               <code>site</code>, <code>browser</code> or <code>other</code>) so that it can tell a seller how
@@ -748,6 +748,18 @@ export default async function PrivacyPage() {
               not sent. vet402 does not write the wallet address to its database. The server keeps the result in memory
               and reuses it for up to 30 seconds for the same address. The entry can stay in memory until it is replaced
               or the server process ends.
+            </li>
+            {/* 2026-12-23 オーナー承認（08:35）。MCP の check_github_repo（src/lib/mcp/check-github-repo.ts・src/lib/seller-repo・
+                packages/vet402/src/audit/advisories.ts）。tests/check-github-repo.test.ts が文と、送る中身・ヘッダー・覚える時間を固定する。 */}
+            <li>
+              <strong>GitHub</strong> (<code>github.com</code>, <code>codeload.github.com</code>) and{" "}
+              <strong>OSV</strong> (<code>api.osv.dev</code>). When the <code>check_github_repo</code> MCP tool is
+              called, vet402&apos;s servers send GitHub the repository name and the branch, tag, commit or{" "}
+              <code>/tree/</code> link path given in that call, and send OSV the names and versions of the x402
+              packages found in the lockfiles of that repository. The IP address and User-Agent of the person asking
+              are not sent. vet402 does not write the code or the result to its database. The server keeps the result
+              in memory and reuses it for up to 10 minutes. The entry can stay in memory until it is replaced or the
+              server process ends.
             </li>
             {/* 2026-12-08 privacy D7: src/lib/x402/cdp-facilitator.ts（verify / settle）。paid/check は
                 paidCheckDiscovery で resource.url を route だけに替える（441a3ac8）。鍵なしの超過分（keyless-daily/overage-payment.ts）

@@ -203,6 +203,7 @@ export default async function McpDocsPage() {
               ["safe_pay_plan", TOOL_TEXT.safe_pay_plan],
               ["request_payment_approval", TOOL_TEXT.request_payment_approval],
               ["get_payment_approval", TOOL_TEXT.get_payment_approval],
+              ["check_github_repo", TOOL_TEXT.check_github_repo],
             ] as const
           ).map(([name, meta]) => (
             <details key={name} className="border border-hair bg-paper">

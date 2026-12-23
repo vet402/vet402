@@ -15,5 +15,7 @@ export type CollectOptions = {
 export type CollectResult = {
     files: string[];
     skipped: CollectSkip[];
+    /** Lockfiles found on the way, readable or in a format this package does not read. */
+    lockfiles: string[];
 };
 export declare function collectSourceFiles(root: string, opts?: CollectOptions): CollectResult;

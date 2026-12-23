@@ -2,6 +2,7 @@
 // host の切り出し・呼び手の種類・数える MCP の道具の名前・記録が例外を外へ出さないこと。
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import {
   HOST_LOOKUP_CALLER_KINDS,
   HOST_LOOKUP_MCP_TOOLS,
@@ -96,4 +97,10 @@ test("記録は 200 の check・decision と、isError でない MCP の result 
   } finally {
     setAfterResponseSchedulerForTest(null);
   }
+});
+
+test("売り手の URL を取る 4 つの道具だけを数える。check_github_repo は GitHub の URL を取るので数えない（プライバシーポリシーの文と同じ）", () => {
+  assert.deepEqual([...HOST_LOOKUP_MCP_TOOLS].sort(), ["check_my_x402_endpoint", "check_x402_seller", "get_purchase_receipts", "safe_pay_plan"]);
+  const policy = readFileSync("src/app/legal/privacy/page.tsx", "utf8").replace(/\s+/g, " ");
+  assert.ok(policy.includes("or an MCP tool that takes a seller URL) returns an answer"));
 });

@@ -1,5 +1,6 @@
 // npx vet402 audit: static rules, fixtures, no network on audit-only runs.
 import { test } from "node:test";
+import { scanFile } from "../dist/audit/scan-file.js";
 import assert from "node:assert/strict";
 import {
   readFileSync,
@@ -365,4 +366,156 @@ test("renderAuditTable lists skipped paths", async () => {
     const table = renderAuditTable(await audit({ path: base }));
     assert.match(table, /link-in\.js \| symlink/);
   });
+});
+
+test("testnet_left_in_config: a setting counts, a mention does not", () => {
+  const hits = (text) => scanFileContent("a.ts", text).filter((h) => h.id === "testnet_left_in_config").map((h) => h.line);
+  const settings = [
+    'network: "eip155:84532",',
+    'const NETWORK = env.NETWORK || "base-sepolia";',
+    'const EVM_NETWORK = "eip155:84532" as const;',
+    'server.register("eip155:84532", new ExactEvmScheme())',
+    'accepts=[PaymentOption(network="eip155:84532")]',
+    '"network": "base-sepolia",',
+    "chain: baseSepolia,",
+    'const SVM_NETWORK = "solana:EtWTRABZaYq6iMfeYKouRu166VU2xqa1" as const; // Solana Devnet',
+    'const CARDANO_NETWORK = "cardano:preprod" as const;',
+  ];
+  assert.deepEqual(hits(settings.join("\n")), settings.map((_, i) => i + 1));
+  const mentions = [
+    'import { baseSepolia } from "viem/chains";',
+    "// network: base-sepolia",
+    " *  network: 'eip155:84532'",
+    "'base-sepolia': 'eip155:84532',",
+    "explorer: 'https://sepolia.basescan.org',",
+    "console.log('set network: base-sepolia');",
+    '| "base-sepolia"',
+    'network?: "base-sepolia" | "base";',
+    'if (options.network === "solana-devnet") {',
+    'const network = "eip155:8453"; // was base-sepolia',
+    "For devnet USDC:",
+  ];
+  assert.deepEqual(hits(mentions.join("\n")), []);
+});
+
+const idsOf = (file, text) => scanFileContent(file, text).map((h) => h.id);
+
+test("facilitator_verify_ignored: a result handed back or read as is_valid is no miss", () => {
+  const id = "facilitator_verify_ignored";
+  const pass = [
+    "const r = await facilitator.verify(\n  p,\n  q,\n);\nres.json(r);",
+    "response = await facilitator.verify(p, q)\nreturn response.model_dump()",
+    "return facilitator.verify(p, q)",
+    "result = await facilitator.verify(p, q)\nif not result.is_valid:\n    return deny()\nawait facilitator.settle(p, q)",
+  ];
+  for (const text of pass) assert.ok(!idsOf("a.ts", text).includes(id), text);
+  const miss = [
+    "const r = await facilitator.verify(p, q);\nawait facilitator.settle(p, q);\nreturn r;",
+    "const r = await facilitator.verify(p, q);\nreturn content;",
+    "await facilitator.verify(p, q);\nreturn next();",
+  ];
+  for (const text of miss) assert.ok(idsOf("a.ts", text).includes(id), text);
+});
+
+test("nonce_reuse_unprotected: defining settle is not calling it", () => {
+  const id = "nonce_reuse_unprotected";
+  for (const text of ["async def settle(request: SettleRequest):", "  async settle(p: P): Promise<R> {", "export async function settle(p) {", "  async settle(\n    p: P,", "  settle(\n    p: P,\n  ): Promise<R>;", " * settle() takes an amount"]) {
+    assert.ok(!idsOf("a.ts", text).includes(id), text);
+  }
+  for (const text of ["await settle(req);", "async def settle(r):\n    await facilitator.settle(p, q)"]) assert.ok(idsOf("a.ts", text).includes(id), text);
+});
+
+test("eip712_extra_missing: only a written list of terms counts", () => {
+  const id = "eip712_extra_missing";
+  const tail = '\nconst n = "eip155:8453"; const o = { amount: "1", asset: "0x1" };';
+  for (const text of ["accepts: Terms[];", "const p = r.accepts[0];", "accepts: [this.requirements],"]) assert.ok(!idsOf("a.ts", text + tail).includes(id), text);
+  assert.ok(idsOf("a.ts", 'accepts: { network: "eip155:8453", amount: "1", asset: "0x1" }').includes(id));
+});
+
+const CHAIN = '\nconst n = "eip155:8453";';
+/** Lines read by hand in public x402 repositories, shortened to the part a rule reads. Each one is a real case of its rule. */
+const REAL_CASES = [
+  ["eip712_extra_missing", "accepts: networks.map(net => ({\n  scheme: 'exact',\n  network: net.network,\n  maxAmountRequired: price,\n  asset: net.usdc,\n  extra: {\n    networkName: net.name,\n    gasCost: net.gasCost,\n  }\n}))," + CHAIN],
+  ["eip712_extra_missing", "accepts: networks.map((network) => ({\n  scheme: 'exact' as const,\n  network: network.id,\n  asset: USDC[network.id],\n  maxAmountRequired: priceUsdc,\n  extra: {\n    networkName: network.name,\n    recommended: network.recommended,\n  },\n}))," + CHAIN],
+  ["testnet_left_in_config", "export const defaultNetwork = (env.X402_NETWORK || 'eip155:84532') as\n  | 'eip155:84532'\n  | 'eip155:8453';"],
+  ["testnet_left_in_config", "  defaultNetwork: 'base-sepolia',"],
+  ["testnet_left_in_config", "const evmNetwork = (options.evmNetwork || env.EVM_NETWORK || 'base-sepolia') as typeof Networks[number];"],
+  ["testnet_left_in_config", "const svmNetwork = (options.svmNetwork || env.SVM_NETWORK || 'solana-devnet') as typeof Networks[number];"],
+  ["testnet_left_in_config", "const nearNetwork = env.NEAR_NETWORK || NEAR_TESTNET_CAIP2;"],
+  ["testnet_left_in_config", "const xrplNetwork = env.XRPL_NETWORK || XRPL_TESTNET;"],
+];
+const SMALL_CASES = [
+  ["testnet_left_in_config", "recipient['solana-devnet' as Network] = server.recipient.svm.address;"],
+  ["testnet_left_in_config", 'payTo["base-sepolia"] = address;'],
+  ["testnet_left_in_config", "const wallet = evm.wallet.createSignerSepolia(env.PRIVATE_KEY as Hex);\nawait settle(wallet, p, r);"],
+  ["testnet_left_in_config", "const client = createClientSepolia();\nawait verify(client, p, r);"],
+  ["testnet_left_in_config", 'const signer = await createSigner("solana-devnet", KEY);\nawait settle(signer, p, r);'],
+  ["testnet_left_in_config", 'const x402Network = "base-sepolia";'],
+  ["testnet_left_in_config", '  networkId: "eip155:84532",'],
+  ["testnet_left_in_config", 'networks: [\n  "base-sepolia",\n]'],
+  ["testnet_left_in_config", 'const network =\n  env.NETWORK ?? "base-sepolia";'],
+  ["testnet_left_in_config", 'app.use(paymentMiddleware(payTo, routes("$0.01", "base-sepolia")));'],
+  ["testnet_left_in_config", 'createExactPaymentRequirements(\n  "$0.001",\n  // network: "base"\n  "base-sepolia",\n  resource,'],
+  ["testnet_left_in_config", 'facilitatorUrl: "https://x402-testnet.example/facilitator",'],
+  ["testnet_left_in_config", "testnet: true,"],
+  ["testnet_left_in_config", 'NETWORK = os.getenv("X402_NETWORK", X402_TESTNET)'],
+  ["testnet_left_in_config", "  agent_chain_id: int = 84532"],
+  ["testnet_left_in_config", "const NETWORK: Id =\n  (env.X402_NETWORK as Id) ||\n  (isProduction ? NETWORKS.BASE_MAINNET : NETWORKS.BASE_SEPOLIA);"],
+  ["nonce_reuse_unprotected", "const v = 1;\nsettle(payment);\nres.json(x);"],
+  ["nonce_reuse_unprotected", "  settle(payment, requirements);"],
+  ["nonce_reuse_unprotected", "  settle(\n    payment,\n  );"],
+  ["eip712_extra_missing", 'accepts: [\n // base\n { network: "eip155:8453", amount: "1", asset: "0x1" }]'],
+  ["eip712_extra_missing", 'const req = { network: "eip155:8453", amount: "1", asset: "0x1" };\nres.status(402).json({ accepts: [req] })'],
+  ["eip712_extra_missing", 'const accepts: Terms[] = [{ network: "eip155:8453", amount: "1", asset: "0x1" }];'],
+  ["eip712_extra_missing", 'accepts.push({ network: "eip155:8453", amount: "1", asset: "0x1" })'],
+  ["facilitator_verify_ignored", "return facilitator.verify(p, q).then(() => res.json(paid));"],
+  ["facilitator_verify_ignored", "const r = await facilitator.verify(p, q);\nres.json(r);\nserveContent();"],
+  ["facilitator_verify_ignored", "result = await facilitator.verify(p)\nlog(result.is_valid)\nfacilitator.settle(p)"],
+  ["facilitator_verify_ignored", "const paid = await facilitator.verify(p, q);\nif (paid) return paid.content;"],
+];
+
+test("rules keep every real case read by hand in public sellers", () => {
+  for (const [id, text] of [...REAL_CASES, ...SMALL_CASES]) assert.ok(idsOf("a.ts", text).includes(id), `${id}\n${text}`);
+});
+
+test("testnet_left_in_config: a table, a flag and a choice between networks are no setting", () => {
+  const lines = [
+    "const targetChainId = testnet ? BASE_SEPOLIA_ID : BASE_MAINNET_ID;",
+    "const networks = getAcceptedNetworks(includeTestnet);",
+    'network: "base-sepolia" | "base";',
+    'DEVNET_RPC_URL = "https://api.devnet.solana.com"',
+    '"eip155:84532": "Base Sepolia",',
+    'if (names["base-sepolia"] === name) return;',
+    // A buyer signs on the network the seller asks for.
+    'const signer = await createSigner("base-sepolia", privateKey);\nwrapFetch(fetch, signer);',
+  ];
+  for (const text of lines) assert.ok(!idsOf("a.ts", text).includes("testnet_left_in_config"), text);
+});
+
+test("a rule stops at its limit inside the file and says so", () => {
+  const text = "  testnet: true,\n".repeat(5_000);
+  const got = scanFile("a.ts", text, 200);
+  assert.equal(got.findings.length, 200);
+  assert.equal(got.cut, true);
+  assert.equal(scanFile("a.ts", "  testnet: true,\n".repeat(200), 200).cut, false);
+  assert.equal(scanFileContent("a.ts", text).length, 5_000);
+});
+
+test("scan time grows with the size of the file, not with its square", () => {
+  const shapes = {
+    openDestructuring: "const { a = req.body.b,\n",
+    resources: 'resource: "/x/y/z",\n"/r": {\n',
+    accepts: 'accepts: [req],\n"eip155:8453"\n',
+    shorthand: "  payTo,\n  amount,\n",
+    stacked: '"base-sepolia",\n',
+    verify: "x = facilitator.verify(\n",
+    settle: "settle(\n",
+  };
+  for (const [name, unit] of Object.entries(shapes)) {
+    const text = unit.repeat(Math.floor(524_288 / unit.length));
+    const from = process.hrtime.bigint();
+    scanFile("a.ts", text, 200);
+    const ms = Number(process.hrtime.bigint() - from) / 1e6;
+    assert.ok(ms < 1_500, `${name} took ${Math.round(ms)}ms`);
+  }
 });

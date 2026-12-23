@@ -27,3 +27,18 @@ test("mcp-server registers audit_seller_code and not on hosted site mcp", () => 
   const hosted = readFileSync("src/lib/mcp/tools.ts", "utf8");
   assert.doesNotMatch(hosted, /audit_seller_code/);
 });
+
+test("the committed packages/vet402/dist/audit matches its src (the hosted repository check runs dist)", async () => {
+  const { transpileModule, ModuleKind, ScriptTarget } = await import("typescript");
+  const src = "packages/vet402/src/audit";
+  // Layout and comments differ between compilers, so compare the code with both removed.
+  const code = (text: string) =>
+    transpileModule(text, { compilerOptions: { target: ScriptTarget.ES2022, module: ModuleKind.ESNext, removeComments: true } }).outputText.replace(/\s+/g, "");
+  for (const name of ["catalog", "findings", "paths", "lockfiles", "advisories", "scan-file", "purchase-evidence", "purchase-counts.generated"]) {
+    assert.equal(
+      code(readFileSync(`packages/vet402/dist/audit/${name}.js`, "utf8")),
+      code(readFileSync(`${src}/${name}.ts`, "utf8")),
+      `dist/audit/${name}.js is older than src. Run npm run vet402:build and commit dist.`,
+    );
+  }
+});

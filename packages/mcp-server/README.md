@@ -45,12 +45,13 @@ The hosted endpoint has its own read-only tools. `check_x402_seller` and
 | `check_nearai_attestation` | Latest NEAR AI Cloud TEE snapshot after vet402 re-runs NEAR AI Inference SDK verification (pin 085a304): Gateway keyless ECDSA, Intel PCS TDX, NRAS JWKS for attested vllm models; or `no_run_yet` before the first daily 09:00 UTC run. Read-only, no API key |
 | `get_purchase_receipts` | Ed25519 signed purchase_receipt.v1 receipts of vet402's own paid purchases, by x402 URL or purchase_id, with the daily ledger root line of each receipt. Read-only, no API key |
 
+| `check_github_repo` | For sellers: the seller code rules run over one public GitHub repository (file, line, what happens, fix), the x402 package versions in its lockfiles compared with the advisories published on OSV, and how many files were read and skipped. The code is read as text and is not run |
 | `safe_pay_plan` | The plan `safe_pay` would follow for one x402 URL, without a key: vet402's verdict, the payee and price vet402 last saw delivered, the alternatives with whether their input shape equals this listing's, and the USD cap. Your own wallet signs. Read-only, no API key |
 
 The hosted endpoint does not pay and holds no signer. `pay_if_trusted` and `safe_pay` stay
 in this stdio package only. Limits: 120 requests per minute per IP, plus 30 per
 minute for `find_x402_sellers` and 30 per minute for `check_my_x402_endpoint`.
-`check_payment_proof` shares 20 requests a minute per IP with `POST /api/v1/payment-proof`. `check_8004_agent` shares 30 requests a minute per IP with `GET /api/v1/erc8004/check`. The OpenAPI spec documents the hosted server as `/api/mcp`.
+`check_payment_proof` shares 20 requests a minute per IP with `POST /api/v1/payment-proof`. `check_8004_agent` shares 30 requests a minute per IP with `GET /api/v1/erc8004/check`. `check_github_repo` takes 6 requests a minute per IP. The OpenAPI spec documents the hosted server as `/api/mcp`.
 
 ## Tools
 
