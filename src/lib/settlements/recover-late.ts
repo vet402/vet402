@@ -2631,8 +2631,8 @@ export async function locateEvmBlock(
  */
 export type SolanaLateReadRpc = {
   getGenesisHash(): Promise<string>;
-  /** 先端のスロットとその時刻（秒）。先端が窓の終わりに届いていなければ読まない。 */
-  getHeadTime(): Promise<number | null>;
+  /** 先端のスロットとその時刻（秒）。先端が窓の終わりに届いていなければ読まない。期限切れなら例外（任意の expired）。 */
+  getHeadTime(expired?: () => void): Promise<number | null>;
   getSignaturesForAddress(address: string, opts: { limit: number; before?: string }): Promise<{ signature: string; blockTime?: number | null; err: unknown | null }[]>;
   getParsedTransaction(signature: string): Promise<{
     blockTime?: number | null;
@@ -2646,6 +2646,11 @@ export type SolanaLateReadRpc = {
 export const SOLANA_LATE_READ_SIGNATURES_PER_PAGE = 1_000;
 /** 1 つの組で遡る頁の上限。購入元の ATA の履歴は我々の Solana の購入だけなので、30 日ぶんでも数頁。 */
 export const SOLANA_LATE_READ_MAX_PAGES = 10;
+/**
+ * 先端の slot で getBlockTime が返せないとき、古い slot へ下がって読み直す回数の上限（2026-12-23 本番: 先端だけ -32004）。
+ * 読めた時刻は実先端より古いだけなので、窓の終わりに届いているかの判定は安全側になる。
+ */
+export const SOLANA_LATE_HEAD_TIME_MAX_SLOT_STEPS = 8;
 /** CAIP-2 の solana 名前空間は genesis hash の先頭 32 文字を参照に使う（settlement-verify-solana.ts と同じ）。 */
 const CAIP2_SOLANA_REFERENCE_LENGTH = 32;
 
@@ -2666,6 +2671,8 @@ const CAIP2_SOLANA_REFERENCE_LENGTH = 32;
  */
 export type SolanaLateReadCache = {
   rpc?: SolanaLateReadRpc | null;
+  /** 先端の時刻（秒）。窓の終わり以上のときだけ置き、足りなければ読み直す。 */
+  headSeconds?: number;
   signatures: Map<string, { list: { signature: string; blockTime: number; err: unknown | null }[]; before?: string; exhausted: boolean }>;
   transactions: Map<string, Awaited<ReturnType<SolanaLateReadRpc["getParsedTransaction"]>>>;
 };
@@ -2679,11 +2686,68 @@ async function solanaRpcOf(rpc: SolanaLateReadRpc | null | undefined, cache: Sol
   return cache.rpc;
 }
 
-async function solanaTransactionOf(c: SolanaLateReadRpc, cache: SolanaLateReadCache, signature: string) {
+async function solanaTransactionOf(c: SolanaLateReadRpc, cache: SolanaLateReadCache, signature: string, expired?: () => void) {
   if (cache.transactions.has(signature)) return cache.transactions.get(signature)!;
   const tx = await c.getParsedTransaction(signature);
+  expired?.();
   cache.transactions.set(signature, tx);
   return tx;
+}
+
+function isSolanaLateHeadBlockTimeMissing(error: unknown): boolean {
+  let code: number | undefined;
+  if (error && typeof error === "object") {
+    const ctx = (error as { context?: { __code?: unknown } }).context;
+    if (ctx && typeof ctx === "object" && "__code" in ctx) {
+      const fromCtx = Number(ctx.__code);
+      if (Number.isFinite(fromCtx)) code = fromCtx;
+    }
+    if (code === undefined && "code" in error) {
+      const fromLegacy = Number((error as { code: unknown }).code);
+      if (Number.isFinite(fromLegacy)) code = fromLegacy;
+    }
+  }
+  return code === -32004 || code === -32007 || code === -32009 || code === -32014;
+}
+
+/** finalized の先端 slot から、読める block time（秒）を返す。どの slot も読めなければ null。429 などはそのまま投げる。 */
+export async function solanaLateReadHeadTimeSeconds(
+  getFinalizedSlot: () => Promise<number | bigint>,
+  getBlockTime: (slot: number) => Promise<number | bigint | null>,
+  expired?: () => void,
+): Promise<number | null> {
+  expired?.();
+  let slot = Number(await getFinalizedSlot());
+  expired?.();
+  for (let step = 0; step <= SOLANA_LATE_HEAD_TIME_MAX_SLOT_STEPS; step++) {
+    expired?.();
+    try {
+      const t = await getBlockTime(slot);
+      expired?.();
+      if (t != null && Number.isFinite(Number(t))) return Number(t);
+    } catch (e) {
+      expired?.();
+      if (!isSolanaLateHeadBlockTimeMissing(e)) throw e;
+    }
+    if (slot <= 0) break;
+    slot -= 1;
+  }
+  return null;
+}
+
+async function solanaHeadSecondsForWindow(
+  c: SolanaLateReadRpc,
+  cache: SolanaLateReadCache,
+  to: Date,
+  expired?: () => void,
+): Promise<number | null> {
+  const toSeconds = Math.ceil(to.getTime() / 1000);
+  if (cache.headSeconds !== undefined && cache.headSeconds >= toSeconds) return cache.headSeconds;
+  expired?.();
+  const headSeconds = await c.getHeadTime(expired);
+  expired?.();
+  if (headSeconds !== null && Number.isFinite(headSeconds) && headSeconds >= toSeconds) cache.headSeconds = headSeconds;
+  return headSeconds;
 }
 
 /**
@@ -2706,9 +2770,11 @@ export function makeSolanaTransferReader(rpc?: SolanaLateReadRpc | null, cache: 
       if (Date.now() > deadline) throw new Error("transfer read ran past its time limit");
     };
     const reference = network.slice("solana:".length);
+    expired();
     const genesis = await c.getGenesisHash();
+    expired();
     if (typeof genesis !== "string" || genesis.slice(0, CAIP2_SOLANA_REFERENCE_LENGTH) !== reference) return null;
-    const headSeconds = await c.getHeadTime();
+    const headSeconds = await solanaHeadSecondsForWindow(c, cache, to, expired);
     if (headSeconds === null || !Number.isFinite(headSeconds) || headSeconds * 1000 < to.getTime()) return null;
     const account = solanaUsdcTokenAccount(payer);
     if (!account) return null;
@@ -2724,6 +2790,7 @@ export function makeSolanaTransferReader(rpc?: SolanaLateReadRpc | null, cache: 
       expired();
       pages++;
       const sigs = await c.getSignaturesForAddress(account, { limit: SOLANA_LATE_READ_SIGNATURES_PER_PAGE, ...(entry.before ? { before: entry.before } : {}) });
+      expired();
       const page = sigs.map((s) => {
         if (typeof s.blockTime !== "number") throw new Error("a Solana signature came back without a block time");
         return { signature: s.signature, blockTime: s.blockTime, err: s.err ?? null };
@@ -2736,7 +2803,7 @@ export function makeSolanaTransferReader(rpc?: SolanaLateReadRpc | null, cache: 
     const out: ChainTransfer[] = [];
     for (const signature of inWindow) {
       expired();
-      const tx = await solanaTransactionOf(c, cache, signature);
+      const tx = await solanaTransactionOf(c, cache, signature, expired);
       if (!tx || !tx.meta) throw new Error(`the Solana transaction ${signature.slice(0, 16)}… could not be read`);
       if (tx.meta.err !== null && tx.meta.err !== undefined) continue;
       const pre = tx.meta.preTokenBalances ?? [];
@@ -2776,22 +2843,43 @@ export function makeSolanaMemoReader(rpc?: SolanaLateReadRpc | null, cache: Sola
   };
 }
 
-/** 本番の RPC の面（@solana/web3.js）。SOLANA_RPC_URL 未設定なら null。 */
-async function createSolanaLateReadRpc(): Promise<SolanaLateReadRpc | null> {
-  const url = process.env.SOLANA_RPC_URL?.trim();
-  if (!url) return null;
-  const { Connection, PublicKey } = await import("@solana/web3.js");
-  const conn = new Connection(url, "confirmed");
+type SolanaLateReadConnection = {
+  getGenesisHash(): Promise<string>;
+  getSlot(commitment?: import("@solana/web3.js").Commitment): Promise<number | bigint>;
+  getBlockTime(slot: number | bigint): Promise<number | bigint | null>;
+  getSignaturesForAddress(
+    address: import("@solana/web3.js").PublicKey,
+    opts: { limit: number; before?: string },
+    commitment?: import("@solana/web3.js").Commitment,
+  ): Promise<readonly { signature: string; blockTime?: number | null; err: unknown | null }[]>;
+  getParsedTransaction(
+    signature: string,
+    opts: { maxSupportedTransactionVersion: number; commitment?: import("@solana/web3.js").Commitment },
+  ): Promise<{
+    blockTime?: number | null;
+    transaction: { message: { instructions: readonly unknown[] } };
+    meta?: {
+      err: unknown | null;
+      innerInstructions?: readonly { instructions: readonly unknown[] }[] | null;
+      preTokenBalances?: readonly SolanaTokenBalance[] | null;
+      postTokenBalances?: readonly SolanaTokenBalance[] | null;
+    } | null;
+  } | null>;
+};
+
+/** 本番の Connection（または試験の偽物）から SolanaLateReadRpc を組み立てる。 */
+export function createSolanaLateReadRpcFromConnection(conn: SolanaLateReadConnection): SolanaLateReadRpc {
   const MEMO_PROGRAM_ID = "MemoSq4gqABAXKb96qnH8TysNcWxMyWCqXgDLGmfcHr";
   return {
     getGenesisHash: () => conn.getGenesisHash(),
-    getHeadTime: async () => {
-      const slot = await conn.getSlot("confirmed");
-      const t = await conn.getBlockTime(slot);
-      // web3.js v3 は bigint で返す。number だけを見ると先端の時刻がいつも null になり、この読み手が何も読まない。
-      return t != null ? Number(t) : null;
-    },
+    getHeadTime: (expired) =>
+      solanaLateReadHeadTimeSeconds(
+        () => conn.getSlot("finalized"),
+        async (slot) => conn.getBlockTime(slot),
+        expired,
+      ),
     getSignaturesForAddress: async (address, opts) => {
+      const { PublicKey } = await import("@solana/web3.js");
       const list = await conn.getSignaturesForAddress(new PublicKey(address), opts, "confirmed");
       return list.map((s) => ({
         signature: s.signature,
@@ -2825,6 +2913,15 @@ async function createSolanaLateReadRpc(): Promise<SolanaLateReadRpc | null> {
       };
     },
   };
+}
+
+/** 本番の RPC の面（@solana/web3.js）。SOLANA_RPC_URL 未設定なら null。 */
+async function createSolanaLateReadRpc(): Promise<SolanaLateReadRpc | null> {
+  const url = process.env.SOLANA_RPC_URL?.trim();
+  if (!url) return null;
+  const { Connection } = await import("@solana/web3.js");
+  const conn = new Connection(url, "confirmed");
+  return createSolanaLateReadRpcFromConnection(conn as unknown as SolanaLateReadConnection);
 }
 
 // ------------------------------------------------------------

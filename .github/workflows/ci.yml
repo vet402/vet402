@@ -318,7 +318,7 @@ jobs:
   # 10 分以内に人へ届くようにする（uptime.yml と同じ手: issue は無料でメールが飛ぶ）。
   notify-red-main:
     name: red main -> issue
-    if: failure() && github.ref == 'refs/heads/main' && github.event_name == 'push'
+    if: always() && github.ref == 'refs/heads/main' && github.event_name == 'push' && (contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled'))
     needs: [test, build, python-sdk, db-tests, examples, sdk-mutations, judge-check, contracts]
     runs-on: ubuntu-latest
     permissions:
