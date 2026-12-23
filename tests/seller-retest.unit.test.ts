@@ -1309,6 +1309,7 @@ test("approved re-measure 2026-12-24: ZapToll triple plus A-Identity Celo POST a
   const celo = rows[3]!;
   assert.equal(celo.requestedBy, "vet402");
   assert.equal(celo.requestedOn, "2026-12-24");
+  assert.equal(celo.url, "https://a-identity.xyz/api/celo/tools/risk_check");
   assert.equal(celo.sellerDomain, "a-identity.xyz");
   assert.equal(celo.method, "POST");
   assert.equal(celo.body, '{"agentId":"#1"}');

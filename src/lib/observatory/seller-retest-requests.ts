@@ -1275,7 +1275,7 @@ export const SELLER_RETEST_REQUESTS: readonly SellerRetestRequest[] = [
   },
   // 無料の測り直し（2026-12-24 売り手のメール・zaptoll.com）。財布ごとに3回の無料枠が残り1回。
   // 1件目（crypto-quote-a）は無料枠、2件目（stock-quote）と3件目（crypto-quote-b・aと同じ URL）は決済される見込み。
-  // 402 は Base USDC exact 3000・payTo 0xC37944C2…・maxTimeoutSeconds 60。合計最大 0.009 USDC（無料枠を除く）。
+  // 402 は Base USDC exact 3000・payTo 0xC37944C2…・maxTimeoutSeconds 60。ZapToll の3件は最大 0.009 USDC（無料枠が効けば 0.006）、下の A-Identity 0.005 と合わせて4件で最大 0.014 USDC。
   {
     id: "zaptoll-2026-12-24-crypto-quote-a",
     requestedOn: "2026-12-24",
