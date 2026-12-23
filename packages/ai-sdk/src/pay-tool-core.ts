@@ -42,7 +42,7 @@ type PaymentAttemptLedger = {
 
 type BlockedPayment = { summary: Vet402PayReceiptSummary; attemptKey: string; paymentState: PaymentState };
 
-type KeptAnswer = { url: string; text: string; status: number; contentType: string | null; base64: boolean };
+type KeptAnswer = { url: string; text: string; status: number; contentType: string | null; base64: boolean; complete: boolean };
 
 type InstanceState = {
   paymentAttempts: PaymentAttemptLedger;
@@ -75,6 +75,11 @@ export type Vet402PayToolOptions = {
   rpcUrl?: PayOptions["rpcUrl"];
   /** Remembers signed payments across processes. Without it, this process remembers them. See the @vet402/sdk README. */
   paymentJournal?: PayOptions["paymentJournal"];
+  /**
+   * Buy the same request again after a payment that went through with an empty or broken answer. Default false. For
+   * sellers whose right answer is empty. The agent cannot set it, and it never signs while the earlier payment can settle.
+   */
+  allowRepeatPayment?: boolean;
   apiKey?: string;
   apiUrl?: string;
   fetch?: typeof fetch;
@@ -179,11 +184,11 @@ function decodeBody(bytes: Uint8Array, contentType: string | null, complete: boo
 }
 
 /** Reads the whole answer. What arrived before a cut connection is kept, because it was paid for. */
-async function readResponseBody(response: Response | null): Promise<ReadBody | null> {
+async function readResponseBody(response: Response | null, whole: boolean): Promise<ReadBody | null> {
   if (!response) return null;
   const chunks: Uint8Array[] = [];
   let size = 0;
-  let complete = true;
+  let complete = whole;
   const reader = response.body?.getReader();
   if (reader) {
     let timer: ReturnType<typeof setTimeout> | undefined;
@@ -249,7 +254,8 @@ type AnswerFields = Pick<
   "responseBody" | "responseBodyTruncated" | "responseStatus" | "responseContentType" | "responseBodyEncoding" | "responseNote" | "continueFrom"
 >;
 
-function answerFields(answer: KeptAnswer, start: number, id: () => string, complete = true): AnswerFields {
+function answerFields(answer: KeptAnswer, start: number, id: () => string): AnswerFields {
+  const { complete } = answer;
   const part = partOf(answer.text, start);
   return {
     responseBody: part.more ? `${part.shown}${TRUNC_SUFFIX}` : part.shown,
@@ -262,7 +268,7 @@ function answerFields(answer: KeptAnswer, start: number, id: () => string, compl
       (part.more
         ? ` These are characters ${start} to ${part.end} of ${answer.text.length}. Call this tool with the same url and continueFrom to read the next part. That does not pay again.`
         : "") +
-      (complete ? "" : " The seller's answer ended early or was longer than 32 MB, so part of it is missing."),
+      (complete ? "" : " The seller's answer ended early or was longer than 32 MB, so part of it is missing. What arrived was paid for."),
     ...(part.more ? { continueFrom: `${id()}:${part.end}` } : {}),
   };
 }
@@ -291,7 +297,16 @@ function continueAnswer(state: InstanceState, token: unknown, url: unknown): Vet
 }
 
 /** What the agent should do now. It never says "not made" when money moved or can still move. */
-function guidanceFor(status: PayStatus, state: PaymentState, answered: boolean): string {
+function guidanceFor(status: PayStatus, state: PaymentState, answered: boolean, codes: readonly string[] = []): string {
+  if (codes.includes("answer_incomplete")) {
+    return `${state === "paid" ? "The money moved" : "The money may have moved"}, and the answer broke off before its end. responseBody holds what arrived. Ask the seller for the rest or a refund with the nonce. Do not retry this payment.`;
+  }
+  if (codes.includes("answer_empty")) {
+    return "The money moved and the answer is empty. Do not retry this payment. The same request is not paid again unless this tool was set up with allowRepeatPayment.";
+  }
+  if (codes.includes("journal_unreadable")) {
+    return "This call signed nothing. The record of earlier payments could not be read, so it is not known whether one was made. Do not retry this payment until the person running this agent has checked it.";
+  }
   if (status === "paid") return "Payment completed.";
   if (status === "no_payment_required") return "The seller answered without requiring payment.";
   if (state === "paid") {
@@ -472,11 +487,13 @@ function beginPaymentAttempt(
   state: InstanceState,
   attemptKey: string,
   failedPathKey: string,
+  allowRepeat: boolean,
 ): BlockedPayment | "in_progress" | null {
   const ledger = state.paymentAttempts;
   const priorFailed = ledger.blocked.get(failedPathKey);
   // The exact same request goes on to pay(), which reads the chain and signs only when the earlier payment is void.
-  if (priorFailed && priorFailed.attemptKey !== attemptKey) return priorFailed;
+  const repeatable = allowRepeat && priorFailed?.paymentState === "paid";
+  if (priorFailed && priorFailed.attemptKey !== attemptKey && !repeatable) return priorFailed;
   if (ledger.inProgress.has(attemptKey)) return "in_progress";
   ledger.inProgress.add(attemptKey);
   return null;
@@ -638,7 +655,7 @@ export async function executeVet402Pay(
   const sellerUrl = normalizedPaymentUrl(parsed);
   const attemptKey = paymentAttemptKey(parsed, method, bodyString);
   const failedPathKey = failedPaymentPathKey(parsed);
-  const attemptGate = beginPaymentAttempt(state, attemptKey, failedPathKey);
+  const attemptGate = beginPaymentAttempt(state, attemptKey, failedPathKey, options.allowRepeatPayment === true);
   if (attemptGate !== null) {
     if (attemptGate === "in_progress") return duplicateInProgress();
     return duplicateBlocked(attemptGate);
@@ -668,6 +685,8 @@ export async function executeVet402Pay(
   );
   const paymentHeaderSecrets: string[] = [];
   let sellerTimedOut = false;
+  /** The reservation was turned into what was really signed. */
+  let counted = false;
   const timedFetch: typeof fetch = async (input, init) => {
     const hdrs = new Headers(init?.headers);
     let carriesPayment = false;
@@ -699,6 +718,9 @@ export async function executeVet402Pay(
       decisionStore: options.decisionStore,
       ...(options.rpcUrl === undefined ? {} : { rpcUrl: options.rpcUrl }),
       ...(options.paymentJournal === undefined ? {} : { paymentJournal: options.paymentJournal }),
+      ...(options.allowRepeatPayment === undefined ? {} : { allowRepeatPayment: options.allowRepeatPayment }),
+      maxResponseBytes: RESPONSE_READ_BYTE_LIMIT,
+      responseBodyTimeoutMs: RESPONSE_READ_TIME_MS,
     });
 
     if (
@@ -721,15 +743,18 @@ export async function executeVet402Pay(
     await withInstanceLock(state, async () => {
       state.reservedUsd -= perTxUsd;
       if (signedSpend) state.committedUsd += spentUsd;
+      counted = true;
     });
 
     const answered = result.status === "paid" || result.status === "no_payment_required";
     // pay() refused because of an earlier payment for this same request.
     const earlier = result.status === "refused" && result.paymentState !== "not_paid" ? result.previousPayment : null;
     const known = earlier ? { nonce: earlier.nonce, payTo: earlier.payTo, amount: earlier.amount, network: earlier.network } : summary;
-    finalizePaymentAttempt(state, attemptKey, failedPathKey, result.paymentState, answered, known);
+    // An earlier purchase of this very request that is settled holds this request alone. The SDK already does that.
+    if (earlier && result.paymentState === "paid" && !state.paymentAttempts.blocked.has(failedPathKey)) clearInProgressAttempt(state, attemptKey);
+    else finalizePaymentAttempt(state, attemptKey, failedPathKey, result.paymentState, answered, known);
 
-    const body = await readResponseBody(result.response);
+    const body = await readResponseBody(result.response, !result.reasonCodes.includes("answer_incomplete"));
     let answer: AnswerFields = { responseBody: null, responseBodyTruncated: false };
     if (body !== null && result.response !== null) {
       const kept: KeptAnswer = {
@@ -738,8 +763,9 @@ export async function executeVet402Pay(
         status: result.response.status,
         contentType: result.response.headers.get("content-type"),
         base64: body.base64,
+        complete: body.complete,
       };
-      answer = answerFields(kept, 0, () => keepAnswer(state, kept), body.complete);
+      answer = answerFields(kept, 0, () => keepAnswer(state, kept));
     }
     const raw: Vet402PayToolResult = {
       status: result.status,
@@ -748,13 +774,14 @@ export async function executeVet402Pay(
       txHash: result.txHash,
       paymentState: result.paymentState,
       ...answer,
-      guidance: earlier ? "Do not retry this payment." : guidanceFor(result.status, result.paymentState, answered),
+      guidance: earlier ? "Do not retry this payment." : guidanceFor(result.status, result.paymentState, answered, result.reasonCodes),
       receipt: known,
     };
     return scrubToolResult(raw, paymentHeaderSecrets);
   } catch (err) {
     const sent = paymentHeaderSecrets.length > 0;
     await withInstanceLock(state, async () => {
+      if (counted) return;
       state.reservedUsd -= perTxUsd;
       if (sent) state.committedUsd += perTxUsd;
     });

@@ -28,6 +28,11 @@ export type Vet402PayToolOptions = {
     rpcUrl?: PayOptions["rpcUrl"];
     /** Remembers signed payments across processes. Without it, this process remembers them. See the @vet402/sdk README. */
     paymentJournal?: PayOptions["paymentJournal"];
+    /**
+     * Buy the same request again after a payment that went through with an empty or broken answer. Default false. For
+     * sellers whose right answer is empty. The agent cannot set it, and it never signs while the earlier payment can settle.
+     */
+    allowRepeatPayment?: boolean;
     apiKey?: string;
     apiUrl?: string;
     fetch?: typeof fetch;

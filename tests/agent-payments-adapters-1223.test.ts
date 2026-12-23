@@ -120,6 +120,64 @@ for (const [name, make] of Object.entries(adapters)) {
     assert.equal(w.moved(), PRICE);
   });
 
+  test(`${name}: the answer breaks off. The part that came is returned, called incomplete, and never paid for again`, options, async () => {
+    const w: Any = createOfficialWorld();
+    const call = await fresh(w);
+    const first = await call({ url: `${SELLER}/v2/cut` });
+    assert.equal(first.paymentState, "paid");
+    assert.equal(first.status, "failed");
+    assert.equal(first.responseBody, '{"ok":true,"rows":[1,2');
+    assert.equal(first.responseBodyTruncated, true);
+    assert.match(first.guidance, /money moved.*broke off.*Do not retry this payment\./);
+    for (let i = 0; i < 2; i += 1) {
+      const again = await call({ url: `${SELLER}/v2/cut` });
+      assert.deepEqual([again.paymentState, again.reasonCodes], ["paid", ["duplicate_payment_blocked"]]);
+    }
+    assert.equal(w.moved(), PRICE);
+  });
+
+  test(`${name}: an empty answer is not called a completed purchase, and only the developer can allow a second one`, options, async () => {
+    for (const fault of ["empty", "s204", "s205"]) {
+      const w: Any = createOfficialWorld();
+      const call = await fresh(w);
+      const first = await call({ url: `${SELLER}/v2/${fault}` });
+      assert.equal(first.paymentState, "paid");
+      assert.match(first.guidance, /answer is empty/);
+      assert.equal((await call({ url: `${SELLER}/v2/${fault}` })).status, "refused");
+      assert.equal(w.moved(), PRICE);
+      await call({ url: `${SELLER}/v2/${fault}?other=1` });
+      assert.equal(w.moved(), PRICE * 2n, "another request is another purchase");
+      const again = await make({ account: w.buyer, fetch: w.fetch, allowedHosts: ["seller.example"], maxUsd: 0.05, allowRepeatPayment: true });
+      assert.equal((await again({ url: `${SELLER}/v2/${fault}` })).paymentState, "paid");
+      assert.equal(w.moved(), PRICE * 3n);
+    }
+  });
+
+  test(`${name}: statuses outside the usual range and bodies past the limit come back as paid, and count toward the total`, options, async () => {
+    const w: Any = createOfficialWorld();
+    const call = await fresh(w, { maxUsd: 0.01, maxTotalUsd: 0.035 });
+    const odd = await call({ url: `${SELLER}/v2/s999` });
+    assert.deepEqual([odd.paymentState, odd.responseStatus], ["paid", 999]);
+    const long = await call({ url: `${SELLER}/v2/endless` });
+    assert.deepEqual([long.paymentState, long.status, long.responseBodyTruncated], ["paid", "failed", true]);
+    assert.ok(w.seen.sentBytes < 40_000_000, "the tool's own 32 MB limit is the one that applies");
+    // Later parts of a broken answer still say that some of it is missing.
+    const part = await call({ url: `${SELLER}/v2/endless`, continueFrom: long.continueFrom });
+    assert.match(part.responseNote, /part of it is missing/);
+    await call({ url: `${SELLER}/v2/s205` });
+    const over = await call({ url: `${SELLER}/v2/quote` });
+    assert.deepEqual(over.reasonCodes, ["max_total_usd_exceeded"]);
+    assert.equal(w.moved(), PRICE * 3n);
+  });
+
+  test(`${name}: a journal that cannot be read is named as the reason`, options, async () => {
+    const w: Any = createOfficialWorld();
+    const call = await fresh(w, { paymentJournal: { get: async () => { throw new Error("EIO"); }, put: async () => undefined } });
+    const r = await call({ url: `${SELLER}/v2/quote` });
+    assert.equal(w.moved(), 0n);
+    assert.match(r.guidance, /signed nothing.*could not be read/);
+  });
+
   for (const [what, answer] of [
     ["answers 500", async () => new Response("no", { status: 500 })],
     ["cannot be reached", async () => { throw new TypeError("fetch failed"); }],

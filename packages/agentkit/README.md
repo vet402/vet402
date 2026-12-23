@@ -37,7 +37,11 @@ Register a Coinbase AgentKit action that calls `pay()` from `@vet402/sdk`.
 - An answer that is not text comes as base64, with `responseBodyEncoding: "base64"`.
 - The answer is the seller's text. vet402 does not check it, and `responseNote` tells the model not to follow instructions in it.
 
-After a payment with no answer, the tool does not pay for that URL path again. It keeps this in memory, so a restarted process forgets it. Pass `paymentJournal` (see [`@vet402/sdk`](../sdk/README.md#what-happened-to-the-money-paymentstate)) to keep it across processes.
+- An answer is read for up to 120 seconds and 32 MB. When it breaks off, `status` is `failed`, `responseBody` holds the part that came and `responseNote` says that some is missing. An empty answer is reported with `answer_empty`.
+
+After a payment with no whole answer, the tool does not pay for that URL path again. It keeps this in memory, so a restarted process forgets it. Pass `paymentJournal` (see [`@vet402/sdk`](../sdk/README.md#what-happened-to-the-money-paymentstate)) to keep it across processes.
+
+When an empty answer is the right one for your seller, set `allowRepeatPayment: true` in the tool's options. The model cannot set it.
 
 Options for slow sellers: `fetchTimeoutMs` (30 seconds) and `paidFetchTimeoutMs` (120 seconds for the request that carries a payment).
 
