@@ -16,6 +16,7 @@ export const MCP_DOCS_PRIVACY =
 export const MCP_DOCS_PAYMENT_APPROVAL =
   "Since 2026-12-18, request_payment_approval and get_payment_approval let an agent request human approval: vet402 runs check_x402_seller and reads the live 402, then returns an approval_url when recommendation is ALLOW and Base USDC terms match verified_terms. " +
   "A human signs EIP-3009 in a browser wallet at /approve/<id>. vet402 stores the payment header briefly for the agent to pick up. vet402 does not sign, pay, or call the seller. " +
+  "The page takes plain accounts and MetaMask smart accounts (EIP-7702). For a smart account, vet402 asks USDC on Base whether it accepts the signature before the agent gets the header. A seller can still refuse such an account by its own rule. " +
   "Each request is capped at 5 USDC. See docs/design/approve-pay.md for limits and threats.";
 
 export const MCP_DOCS_DELIVERED_ONE_LINER =

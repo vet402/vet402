@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { buttonClass } from "@/components/ui/Button";
-import { APPROVE_CLOSED_STATUS, APPROVE_TEXT, approveClosedText, approveConnectErrorText, approveServerText, approveSignErrorText, approveSwitchText, approveTimeLeft } from "@/lib/approve/page-text";
+import { APPROVE_ACCOUNT_STOP_CODES, APPROVE_CLOSED_STATUS, APPROVE_TEXT, approveClosedText, approveConnectErrorText, approveServerText, approveSignErrorText, approveSwitchText, approveTimeLeft } from "@/lib/approve/page-text";
 import { buildApprovalTypedData } from "@/lib/approve/typed-data";
 import {
   ethAccounts,
@@ -28,7 +28,7 @@ type Props = {
   serverNowMs: number;
 };
 
-type WalletCheck = { ok: true; serverTimeSec: number } | { ok: false; text: string; code?: string };
+type WalletCheck = { ok: true; serverTimeSec: number; smartAccount: boolean } | { ok: false; text: string; code?: string };
 type WalletState = "checking" | "ready" | "stopped";
 type Notice = { text: string; error: boolean };
 
@@ -59,7 +59,7 @@ export default function ApproveWallet({ id, payTo, amount, status: statusAtLoad,
     return () => clearInterval(timer);
   }, [open, expiresAtMs, serverNowMs]);
 
-  /** Asks vet402 whether this account can pay: no delegation, no contract, enough USDC. Also returns the server's time. */
+  /** Asks vet402 whether this account can pay: no contract, no delegation outside vet402's list, enough USDC. Also returns the server's time. */
   const askWalletCheck = useCallback(
     async (address: string): Promise<WalletCheck> => {
       try {
@@ -80,7 +80,7 @@ export default function ApproveWallet({ id, payTo, amount, status: statusAtLoad,
           return { ok: false, text: approveServerText(code), code };
         }
         if (body.funded === false) return { ok: false, text: APPROVE_TEXT.notFunded };
-        return { ok: true, serverTimeSec: body.server_time };
+        return { ok: true, serverTimeSec: body.server_time, smartAccount: body.code === "eip7702_known_delegate" };
       } catch {
         return { ok: false, text: approveServerText("unavailable") };
       }
@@ -209,7 +209,7 @@ export default function ApproveWallet({ id, payTo, amount, status: statusAtLoad,
         return setNotice({ text: approveSwitchText(moved), error: true });
       }
 
-      // Before asking for a signature: stop EIP-7702 delegated and contract wallets (and stop when the code is unreadable).
+      // Before asking for a signature: stop contract wallets and delegations outside the list (and stop when the code is unreadable).
       const checked = await askWalletCheck(from);
       if (accountRef.current !== from) return; // changed in the wallet meanwhile: the new account is being checked
       if (!checked.ok) return showCheck(checked);
@@ -237,12 +237,13 @@ export default function ApproveWallet({ id, payTo, amount, status: statusAtLoad,
         if (res.ok) {
           setStatusUnclear(false);
           setStatus("approved");
-          return setNotice({ text: APPROVE_TEXT.approved, error: false });
+          return setNotice({ text: checked.smartAccount ? `${APPROVE_TEXT.approved} ${APPROVE_TEXT.approvedSmartAccount}` : APPROVE_TEXT.approved, error: false });
         }
         const code = body.code ?? body.error;
         setStatusUnclear(false);
         const closed = APPROVE_CLOSED_STATUS[code ?? ""];
         if (closed) setStatus(closed);
+        if (APPROVE_ACCOUNT_STOP_CODES.has(code ?? "")) setWalletState("stopped");
         setNotice({ text: approveServerText(code), error: true });
       } catch {
         setStatusUnclear(true);

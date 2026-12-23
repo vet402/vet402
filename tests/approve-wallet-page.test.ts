@@ -218,7 +218,7 @@ test("no wallet, and an expired approval", async () => {
 
 test("every sentence of the page follows the public English rules", async () => {
   const t = await import("../src/lib/approve/page-text");
-  const codes = ["eip7702_delegated_wallet", "contract_wallet", "wallet_code_unreadable", "expired", "rejected", "already_approved", "not_pending", "not_found", "forbidden", "authorization_expired", "signature_mismatch", "rate_limited", "unavailable", undefined];
+  const codes = ["insufficient_usdc", "signature_refused_by_usdc", "signature_check_unavailable", "eip7702_delegated_wallet", "contract_wallet", "wallet_code_unreadable", "expired", "rejected", "already_approved", "not_pending", "not_found", "forbidden", "authorization_expired", "signature_mismatch", "rate_limited", "unavailable", undefined];
   const errors = [{ code: 4001 }, { code: -32002 }, { code: 4100 }, { message: 'Provided chainId "8453" must match the active chainId "1"' }, { message: "x".repeat(400) }];
   assert.match(t.approveConnectErrorText({ code: 4001 }), /declined/);
   assert.doesNotMatch(t.approveConnectErrorText(new Error("Failed to fetch")), /declined/);
