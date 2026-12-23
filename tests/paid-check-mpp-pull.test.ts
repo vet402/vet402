@@ -113,14 +113,17 @@ function fakeRpc(log: RpcLog, opts: RpcOpts = {}): SolanaVerifyRpc {
 function deps(log: RpcLog, check: () => Promise<Response>, rpcOpts: RpcOpts = {}) {
   const rpc = fakeRpc(log, rpcOpts);
   const claimed = new Set<string>();
-  const recorded: unknown[] = [];
+  // x402_overage_payments is unique on tx (ON CONFLICT DO NOTHING), and a resend writes the same row again.
+  const recorded: { tx: string }[] = [];
   return {
     claimed,
     recorded,
     handlerDeps: {
       handleCheck: check,
-      recordOverage: (async (r: unknown) => {
-        recorded.push(r);
+      recordOverage: (async (r: { tx: string }) => {
+        const same = recorded.find((x) => x.tx === r.tx);
+        if (same) assert.deepEqual(r, same, "a resend writes the same row");
+        else recorded.push(r);
       }) as never,
       mppVerifyDeps: () => ({
         secretKey: MPP_SECRET,

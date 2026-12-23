@@ -389,19 +389,20 @@ test("MPP: the same signature in two requests at once is one ledger row, and bot
     isSignatureUsed: async (s: string) => used.has(s),
     claimSignature: async (s: string) => (used.has(s) ? false : (used.add(s), true)),
   };
-  let ledgerRows = 0;
+  // x402_overage_payments is unique on tx (ON CONFLICT DO NOTHING), and a resend writes the same row again.
+  const ledger = new Set<string>();
   const cred = credential("sig-race-1234");
   const call = () =>
     handlePaidCheck(new NextRequest(`https://vet402.com/api/v1/paid/check?url=${encodeURIComponent(SELLER)}`, { headers: { Authorization: cred } }), {
       handleCheck: answer(VERDICT),
       mppVerifyDeps: () => deps,
-      recordOverage: async () => {
-        ledgerRows++;
+      recordOverage: async (r: { tx: string }) => {
+        ledger.add(r.tx);
       },
     });
   const [a, b] = await Promise.all([call(), call()]);
   assert.deepEqual([a, b].map((r) => `${r.status} ${r.headers.get("X-Payment-Status")}`).sort(), ["200 already_settled", "200 settled"]);
-  assert.equal(ledgerRows, 1);
+  assert.equal(ledger.size, 1);
 });
 
 test("too slow: past the settle deadline nothing is settled or claimed", async () => {

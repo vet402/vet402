@@ -9914,7 +9914,7 @@ paths:
             payment_already_used, authorization_conflict, or
             seller_plan_payment_open (an earlier payment for the host is not
             finished; send that payment's PAYMENT-SIGNATURE to read its result,
-            and do not expect this new signature to settle — resending it
+            and do not expect this new signature to settle. Resending it
             returns seller_plan_signature_refused), or
             seller_plan_signature_refused (this signature was refused at
             seller_plan_payment_open, or an earlier payment applied the plan so

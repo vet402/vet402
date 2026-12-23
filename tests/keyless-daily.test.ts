@@ -188,10 +188,11 @@ test("overage MPP: one signature in two requests is one ledger row, and both get
       tokenTransfers: [{ destinationIndex: 1, mint: SOLANA_USDC_MINT, amount: "2000" }],
     }),
   };
-  let ledgerRows = 0;
+  // x402_overage_payments is unique on tx (ON CONFLICT DO NOTHING), and a resend writes the same row again.
+  const ledger = new Set<string>();
   const deps = {
-    recordOverage: async () => {
-      ledgerRows++;
+    recordOverage: async (r: { tx: string }) => {
+      ledger.add(r.tx);
     },
     mppVerifyDeps: () => ({
       secretKey: SECRET,
@@ -242,7 +243,7 @@ test("overage MPP: one signature in two requests is one ledger row, and both get
   ]);
   // 2026-12-23: どちらが払った人か分からないので、両方に同じ答えを返す。売上は 1 行。
   assert.deepEqual([a, b].map((r) => `${r.status} ${r.headers.get("X-Payment-Status")}`).sort(), ["200 already_settled", "200 settled"]);
-  assert.equal(ledgerRows, 1);
+  assert.equal(ledger.size, 1);
 });
 
 test("overage: past 12 s from the route start (30 s routes) nothing is used up", async () => {
