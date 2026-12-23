@@ -23,7 +23,7 @@ function decisiveNegatives(
 
 const ALLOW_HEADLINE_ORDER = ["l1_delivered", "l2_conform", "l2_conform_no_required_keys", "l0_pass"] as const;
 
-/** Top reason for the home samples table. Unknown codes fall back to reason_codes[0]. */
+/** Top reason for the home samples table. Null when no code explains the recommendation. */
 export function homeVerdictTopReason(
   recommendation: Recommendation,
   reason_codes: readonly string[],
@@ -37,5 +37,6 @@ export function homeVerdictTopReason(
     return reason_codes[0] ?? null;
   }
   const decisive = decisiveNegatives(recommendation, reason_codes, basis);
-  return decisive[0] ?? reason_codes[0] ?? null;
+  // A code the table does not know is shown over a neutral one. A neutral code never stands as the reason for WARN or BLOCK.
+  return decisive[0] ?? reason_codes.find((c) => reasonCodeDocOf(c) === null && !isL0Cause(c)) ?? null;
 }

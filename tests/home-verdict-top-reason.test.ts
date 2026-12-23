@@ -12,8 +12,14 @@ test("ALLOW picks delivery before l0_pass", () => {
   assert.equal(homeVerdictTopReason("ALLOW", ["l0_pass", "l1_delivered", "l2_conform"]), "l1_delivered");
 });
 
-test("unknown code falls back to the first entry", () => {
+test("an unknown code is shown over a neutral one", () => {
   assert.equal(homeVerdictTopReason("WARN", ["custom_reason_xyz", "l0_pass"]), "custom_reason_xyz");
+  assert.equal(homeVerdictTopReason("WARN", ["l0_pass", "custom_reason_xyz"]), "custom_reason_xyz");
+});
+
+test("no reason is shown when no code explains the recommendation", () => {
+  assert.equal(homeVerdictTopReason("WARN", ["l0_pass", "l1_delivered"]), null);
+  for (const rec of ["ALLOW", "WARN", "BLOCK"] as const) assert.equal(homeVerdictTopReason(rec, []), null);
 });
 
 test("BLOCK skips an undelivered payment that is too few to decide on its own", () => {

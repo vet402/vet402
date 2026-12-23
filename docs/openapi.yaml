@@ -5,7 +5,8 @@ info:
   description: |
     Independent verification for the x402 agent-payment economy. vet402 pays x402
     endpoints with its own funds, re-reads each payment on-chain, records what came
-    back, and publishes ALLOW, WARN, or BLOCK recommendations from those purchases.
+    back, and publishes an ALLOW, WARN, or BLOCK recommendation. Those purchases, free
+    probes of the endpoint, and the seller's own declaration feed the recommendation.
     The legacy 0-100 payee wallet score is deprecated since 2026-09-02 and kept
     only for callers still migrating. Use GET /api/v1/check or the decision routes
     for seller checks before payment.
