@@ -292,7 +292,7 @@ for (const [name, make] of [["key-less Pro", keylessWorld], ["Pro", proWorld], [
     assert.equal(refused.status, 402);
     assert.equal(body.charged, false);
     const samePays = name !== "seller plan";
-    assert.match(body.detail ?? "", samePays ? /send this same PAYMENT-SIGNATURE again before \d{4}-/ : /sign again after \d{4}-/);
+    assert.match(body.detail ?? "", samePays ? /send this same PAYMENT-SIGNATURE again before \d{4}-\S+, or sign again after \d{4}-/ : /sign again after \d{4}-/);
     assert.match(body.detail ?? "", /Until then a new signature is not accepted/);
     // 案内のとおり: 期限の前の新しい署名は受けない。同じ署名は、Pro と鍵なし Pro では払え、売り手枠では使わない。
     w.mode.now = "settled";
@@ -306,11 +306,26 @@ for (const [name, make] of [["key-less Pro", keylessWorld], ["Pro", proWorld], [
     const v = await make("failed");
     const again = freshAccount();
     const first = b64json(await signBasePayment({ amount: price, account: again, validBefore: nowSec() + 600 }));
-    const until = Date.parse(/(?:before|after) (\S+Z)\./.exec((await read(await v.pay(first))).detail ?? "")![1]!);
-    v.clock.aheadMs = until - Date.now() + 120_000;
+    const until = Date.parse(/sign again after (\S+Z)\./.exec((await read(await v.pay(first))).detail ?? "")![1]!);
     v.mode.now = "settled";
-    const next = await signBasePayment({ amount: price, account: again, validBefore: nowSec() + 1500 });
-    const after = await read(await v.pay(b64json(next)));
+    const next = b64json(await signBasePayment({ amount: price, account: again, validBefore: nowSec() + 1500 }));
+    // 案内の時刻の 5 秒前はまだ受けず、1 秒後は受ける。Pro の 2 つでは、期限の 55 秒後と 61 秒後（独立点検 2 回目 低2）。
+    const validBefore = (JSON.parse(Buffer.from(first, "base64").toString("utf8")) as { payload: { authorization: { validBefore: string } } }).payload.authorization.validBefore;
+    assert.equal(until / 1000 - Number(validBefore), samePays ? 60 : 0);
+    v.clock.aheadMs = until - 5_000 - Date.now();
+    const early = await v.pay(next);
+    assert.equal(early.status, samePays ? 202 : 409, JSON.stringify(await read(early)));
+    if (samePays) {
+      // 期限の前の 202 も、同じ時刻を言う。
+      const u = await make("failed");
+      const held = await u.pay(first);
+      assert.equal(held.status, 402);
+      const live = await read(await u.pay(next));
+      assert.equal(live.error, "previous_authorization_live");
+      assert.ok(live.detail?.includes(`with a new signature after ${new Date(until).toISOString()}.`), live.detail);
+    }
+    v.clock.aheadMs = until + 1_000 - Date.now();
+    const after = await read(await v.pay(next));
     assert.equal(after.ok, true, JSON.stringify(after));
   });
 }

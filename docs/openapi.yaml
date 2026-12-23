@@ -2751,13 +2751,14 @@ paths:
         `Payment-Receipt` (MPP); `X-Bazaar-Status` reflects CDP Bazaar indexing
         when the facilitator reports it. `unknown` means the facilitator gave no
         clear answer and the payment may or may not have moved.
-        Send the same signature to the same URL again if the answer did not
-        arrive. It is settled at most once, and the resend returns the check with
+        x402 only: send the same signature to the same URL again if the answer did
+        not arrive. It is settled at most once, and the resend returns the check with
         `X-Payment-Status: already_settled` until 24 hours after the signature
         expires, up to 10 times for each caller IP. After that the answer is 410
         `resend_window_over` or 429 `resend_limit_reached`, with no new payment
         terms. The same signature on another URL is 409
-        `payment_bound_to_another_request`.
+        `payment_bound_to_another_request`. MPP has no resend: one transaction
+        returns one answer, and the same transaction again is 402 `signature_reused`.
       security: []
       x-payment-info:
         price: { mode: fixed, currency: USD, amount: "0.002" }
@@ -9429,7 +9430,8 @@ paths:
         ISO-8601 of `valid_before`) and `retry_after` (seconds until then; the
         same number is the `Retry-After` header). The detail says the previous
         signature is valid until that time, that adding USDC and sending the
-        same signature pays, and that a new signature works after that time.
+        same signature pays, and that a new signature works 60 seconds after
+        that time.
         Sending that same signature before `valid_before` settles again and
         grants the 30 days once, after
         `scripts/sql/2026-12-12-payment-core-released-resend.sql` is applied.
@@ -9437,8 +9439,8 @@ paths:
         `released` → `settling`. That resend is HTTP 202
         `previous_authorization_live`, `charged: false`, with the same
         `previous_authorization_valid_until` and `retry_after`. Settle is not
-        called. The detail says a new payment cannot start until that time,
-        and to pay again after it. At and after `valid_before`, a new nonce is
+        called. The detail says a new payment can start 60 seconds after that
+        time, and to pay again then. At and after `valid_before`, a new nonce is
         still not settled until the chain is 60 seconds past `valid_before`.
         During that wait the response is HTTP 202 `pro_grant_pending`,
         `charged: "unknown"`, with `previous_authorization_valid_until` set to
@@ -9537,9 +9539,9 @@ paths:
             `previous_authorization_live` with `charged: false` while a
             `released` row is still before `valid_before`:
             `previous_authorization_valid_until` (UTC ISO-8601) and
-            `retry_after` (seconds until a new signature is accepted; also
-            `Retry-After`). Resend the same signature to pay; after that time
-            a new signature works. A live `settling` lease uses the same
+            `retry_after` (seconds until that time; also `Retry-After`). Resend
+            the same signature to pay. A new signature works 60 seconds after
+            that time. A live `settling` lease uses the same
             fields, `retry_after` 30, and says to check the result in a few
             tens of seconds. For 60 seconds after `valid_before`, `pro_grant_pending`
             still blocks a new nonce: `previous_authorization_valid_until` is

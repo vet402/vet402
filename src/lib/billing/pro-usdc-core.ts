@@ -45,6 +45,7 @@ import {
   STRIPE_PRO_ACTIVE_DETAIL,
   effectivePlanForKey,
   usdcBlockedByStripePro,
+  PRO_USDC_CONFIRM_SEC,
 } from "./pro-usdc-plan";
 
 export type ProAccount = { id: string; plan: string; stripeSubscriptionId: string | null; proUntil: Date | null };
@@ -104,7 +105,7 @@ function previousAuthorizationLive(c: Clock, validBeforeSec: number): NextRespon
       charged: false,
       previous_authorization_valid_until: until,
       retry_after: retryAfter,
-      detail: `The previous signature is valid until ${until}. Add USDC and send that same signature again to pay. After that time you can pay with a new signature.`,
+      detail: `The previous signature is valid until ${until}. Add USDC and send that same signature again to pay. You can pay with a new signature after ${validUntilIso(validBeforeSec + PRO_USDC_CONFIRM_SEC)}.`,
     },
     202,
     { "Retry-After": String(retryAfter) },
@@ -137,7 +138,7 @@ export function releasedResendDeferred(c: Clock, validBeforeSec: number): NextRe
       charged: false,
       previous_authorization_valid_until: until,
       retry_after: retryAfter,
-      detail: `The previous signature is valid until ${until}. You cannot start a new payment until then. After that time, pay again.`,
+      detail: `The previous signature is valid until ${until}. You can start a new payment after ${validUntilIso(validBeforeSec + PRO_USDC_CONFIRM_SEC)}. Pay again then.`,
     },
     202,
     { "Retry-After": String(retryAfter) },

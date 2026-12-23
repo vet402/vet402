@@ -4,6 +4,7 @@
 // 呼び手: 売り手枠・Pro・鍵なし Pro・鍵なしの超過分・有料の RWA の 402。
 // 注意: ここの文は本文の detail だけに使う。PAYMENT-REQUIRED の中身と理由の語は変えない。
 // ============================================================
+import { PRO_USDC_CONFIRM_SEC } from "@/lib/billing/pro-usdc-plan";
 import { getAddress, type Address, type Hex } from "viem";
 import { classifyWalletCode, readBaseWalletCode, type WalletCodeReader } from "@/lib/approve/wallet-code";
 
@@ -60,6 +61,7 @@ function fundsWereShort(reason: string): boolean {
 /**
  * Pro・鍵なし Pro・売り手枠で、settle の段で断られた時の次の手。断った署名は期限まで生きていて、その間は別の署名を受けない。
  * 残高不足なら、Pro と鍵なし Pro（sameSignaturePays）は入金の後に同じ署名で払える。売り手枠は断った署名を二度と送らない（低1）。
+ * Pro の 2 つは、期限の後も PRO_USDC_CONFIRM_SEC はチェーンの確認を待ち、新しい署名を受けない。案内の時刻にそれを足す。
  */
 export function nextStepAfterSettleRefusal(
   reason: string,
@@ -67,14 +69,15 @@ export function nextStepAfterSettleRefusal(
   nowSec: number,
   sameSignaturePays: boolean,
 ): string | null {
-  if (nowSec >= validBefore) return nextStepFor(reason);
-  const until = new Date(validBefore * 1000).toISOString();
+  const newSignatureAt = validBefore + (sameSignaturePays ? PRO_USDC_CONFIRM_SEC : 0);
+  if (nowSec >= newSignatureAt) return nextStepFor(reason);
+  const until = new Date(newSignatureAt * 1000).toISOString();
   if (!fundsWereShort(reason)) {
     return `${nextStepFor(reason) ?? "Nothing was charged. The payment service refused this signature."} A new signature is accepted after ${until}.`;
   }
   const short = "Nothing was charged. The paying wallet does not hold enough of the payment token.";
-  return sameSignaturePays
-    ? `${short} Add funds, then send this same PAYMENT-SIGNATURE again before ${until}. Until then a new signature is not accepted. After that time, sign again.`
+  return sameSignaturePays && nowSec < validBefore
+    ? `${short} Add funds, then send this same PAYMENT-SIGNATURE again before ${new Date(validBefore * 1000).toISOString()}, or sign again after ${until}. Until then a new signature is not accepted.`
     : `${short} Add funds, then sign again after ${until}. Until then a new signature is not accepted, and this signature is not used again.`;
 }
 

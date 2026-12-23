@@ -379,6 +379,8 @@ for (const lane of LANES) {
       const stopped = await read(lane, await lane.pay(header));
       assert.equal(stopped.status, 429, stopped.at);
       assert.equal(stopped.body.error, "resend_limit_reached");
+      // 同じ IP の他人が使い切った時にも、払って受け取れていない人の行き先を言う（独立点検 2 回目 低4）。
+      assert.match(String(stopped.body.message), /no answer reached you, send the transaction hash to support@vet402\.com/);
       assert.equal(stopped.body.accepts, undefined);
       assert.equal(stopped.content, false);
     }

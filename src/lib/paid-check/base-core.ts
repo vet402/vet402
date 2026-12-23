@@ -332,7 +332,7 @@ async function withinResendLimit(c: Ctx, row: PaymentRow, give: () => Promise<Ne
         ...paid,
         message:
           `This payment header already returned its answer ${RESEND_LIMIT} times to this caller. This request took no payment. ` +
-          "Use the answer you have. Sign a new payment only to buy a new answer.",
+          "Use the answer you have. If you paid and no answer reached you, send the transaction hash to support@vet402.com. Sign a new payment only to buy a new answer.",
       },
       429,
       c.r.exposeHeaders({ "Retry-After": String(used.retryAfter ?? RESEND_WINDOW_SEC) }),

@@ -112,7 +112,7 @@ export default async function PrivacyPage() {
               the payment service&apos;s response (which can repeat the paying wallet address, the amount and the
               transaction reference), the transaction reference, and when each step happened. Payments that failed, were
               refused or were not used can also have a row. For a paid seller check, a paid search or a paid data page,
-              what the payment was for is the full request URL, so the row holds the URL, the search words or the contract
+              what the payment was for is the full request URL, so the row holds the URL, the search words or the wallet
               address you looked up, and anything else you put in that URL, next to the paying wallet address. For keyless
               calls paid past the free daily limit, it is the route address, which can include the id of the record you
               asked for, and a one-way hash of the query. For vet402 Pro, it is the internal account id, with the internal
