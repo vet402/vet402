@@ -17,6 +17,7 @@
 // 別レーンの台帳にする。evm-lane-ingest が一部を x402_l1_purchases へ写すので照合の対象に入る。
 // roots に無い送金だけを未記録にする。ファイルが読めなければ unavailable（空として未記録にしない）。
 // ============================================================
+import { timeoutSignal } from "@/lib/util/timeout-signal";
 import { SOLANA_MAINNET_CAIP2 } from "@/lib/observatory/sol402-payer";
 import { EVM_LANE_ROOTS_KIND, ROBINHOOD_CAIP2 } from "@/lib/observatory/evm-lane-ingest";
 import { VET402_ROBINHOOD_L1_PAYER } from "@/lib/kpi/own-payers";
@@ -162,7 +163,7 @@ async function loadRobinhoodRootsTxHashes(
   if (remaining <= 0) return { ok: false, ledger: ledger.ledger, detail: "budget before robinhood roots" };
   try {
     const res = await doFetch(ledger.baseUrl, {
-      signal: AbortSignal.timeout(Math.max(1, Math.min(remaining, EXTERNAL_LEDGER_FETCH_TIMEOUT_MS))),
+      signal: timeoutSignal(Math.min(remaining, EXTERNAL_LEDGER_FETCH_TIMEOUT_MS)),
     });
     if (res.status !== 200) return { ok: false, ledger: ledger.ledger, detail: `HTTP ${res.status}` };
     const parsed = robinhoodRootsTxs(await res.json(), ledger.payer);
@@ -193,7 +194,7 @@ export async function loadExternalLedgerTxHashes(
     let body: unknown;
     try {
       const res = await doFetch(url, {
-        signal: AbortSignal.timeout(Math.max(1, Math.min(remaining, EXTERNAL_LEDGER_FETCH_TIMEOUT_MS))),
+        signal: timeoutSignal(Math.min(remaining, EXTERNAL_LEDGER_FETCH_TIMEOUT_MS)),
       });
       status = res.status;
       if (status === 404) {

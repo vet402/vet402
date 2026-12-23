@@ -4,6 +4,7 @@
 // The batch tx is stored on raw_response_meta.circleGateway.batchTx, not tx_hash.
 // This module never deposits, withdraws, or broadcasts.
 
+import { timeoutSignal } from "@/lib/util/timeout-signal";
 import {
   decodeAbiParameters,
   decodeFunctionData,
@@ -532,7 +533,7 @@ async function gatewayFetch(url: string, fetchImpl: typeof fetch, fetchTimeoutMs
   if (deadline?.expired()) return { ok: false, reason: "budget" };
   const budget = deadline ? deadline.budgetFor(fetchTimeoutMs) : fetchTimeoutMs;
   if (budget <= 0) return { ok: false, reason: "budget" };
-  const signal = AbortSignal.timeout(budget);
+  const signal = timeoutSignal(budget);
   try {
     const res = await fetchImpl(url, { signal });
     if (!res.ok) return { ok: false, reason: "error" };

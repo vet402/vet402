@@ -2,6 +2,7 @@
 // ChainTransfer、AlchemyUnavailableError、AssetCategory、alchemyUrl、isAlchemyEnabled、alchemyBudgetMs、TransferQuery、CategorizedTransfer、ほか 5 個 を export する。
 // 入口: ChainTransfer、AlchemyUnavailableError、AssetCategory、alchemyUrl、isAlchemyEnabled、alchemyBudgetMs、TransferQuery、CategorizedTransfer、fetchAssetTransfers、fetchAssetTransfersPage、fetchAlchemyTransferWindow、AlchemyHistoryHead、ほか 1 個。
 // ============================================================
+import { timeoutSignal } from "@/lib/util/timeout-signal";
 import { DEFAULT_CHAIN_ID } from "./chains";
 import { createDeadline } from "@/lib/util/deadline";
 import type { Address } from "viem";
@@ -134,7 +135,7 @@ function isAbortError(error: unknown): boolean {
 
 function budgetSignal(budgetMs?: number): AbortSignal | undefined {
   if (budgetMs === undefined || !Number.isFinite(budgetMs)) return undefined;
-  return AbortSignal.timeout(Math.max(1, budgetMs));
+  return timeoutSignal(budgetMs);
 }
 
 type RawTransfer = {

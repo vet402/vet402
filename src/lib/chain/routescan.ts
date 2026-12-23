@@ -2,6 +2,7 @@
 // Routescan の Etherscan 互換 API（鍵なし）— Avalanche 払い手照合用。
 // Measured 2026-11-27: tokentx は status "1" で hash・timeStamp・from・to・value を返す。
 // ============================================================
+import { timeoutSignal } from "@/lib/util/timeout-signal";
 import type { Address } from "viem";
 import type { PayerTokenTransfersV2Page } from "@/lib/chain/blockscout";
 import { AVALANCHE_CHAIN_ID, AVALANCHE_USDC_ADDRESS } from "@/lib/chain/avalanche";
@@ -44,7 +45,7 @@ export class RoutescanUnavailableError extends Error {
 
 function budgetSignal(budgetMs?: number): AbortSignal | undefined {
   if (budgetMs === undefined || !Number.isFinite(budgetMs)) return undefined;
-  return AbortSignal.timeout(Math.max(1, budgetMs));
+  return timeoutSignal(budgetMs);
 }
 
 /** Etherscan 互換の空応答だけを空として扱う。ほかの status "0"（窓が大きすぎる・レート制限など）は読めなかった。 */

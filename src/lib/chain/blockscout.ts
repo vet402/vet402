@@ -2,6 +2,7 @@
 // Blockscout 読み取りクライアント（取引・トークン移転・残高）。
 // レート制限時のクールダウンと BlockscoutUnavailableError で fail-closed にする。
 // ============================================================
+import { timeoutSignal } from "@/lib/util/timeout-signal";
 import { DEFAULT_CHAIN_ID, chainById } from "./chains";
 import { createDeadline } from "@/lib/util/deadline";
 import type { Address } from "viem";
@@ -116,7 +117,7 @@ const REQUEST_HEADERS: Record<string, string> = {
  */
 function budgetSignal(budgetMs?: number): AbortSignal | undefined {
   if (budgetMs === undefined || !Number.isFinite(budgetMs)) return undefined;
-  return AbortSignal.timeout(Math.max(1, budgetMs));
+  return timeoutSignal(budgetMs);
 }
 
 /** Minimum spacing between v1 request STARTS. 3 rapid requests trip the
