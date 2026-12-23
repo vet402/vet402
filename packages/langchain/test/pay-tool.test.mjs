@@ -314,16 +314,45 @@ test("paid URLs can be purchased again on the same instance", async () => {
   assert.equal(h.seen.signatures, 2);
 });
 
-test("host_not_allowed on another POST body does not treat an earlier payment as paid", async () => {
+test("host_not_allowed on another POST body does not treat an unsettled earlier payment as paid", async () => {
   const h = harness();
   const paid = { url: URL_A, method: "POST", body: "one" };
-  assert.equal((await executeVet402Pay(paid, toolOpts(h))).paymentState, "paid");
+  const opts = bindVet402PayTool({ account: h.account, fetch: missingReceiptFetch(h), allowedHosts: HOSTS });
+  assert.equal((await executeVet402Pay(paid, opts)).paymentState, "may_have_paid");
   const r = await executeVet402Pay(
     { url: URL_A, method: "POST", body: "two" },
-    toolOpts(h, { allowedHosts: ["blocked.example"] }),
+    bindVet402PayTool({ account: h.account, fetch: missingReceiptFetch(h), allowedHosts: ["blocked.example"] }),
   );
   assert.equal(r.reasonCodes[0], "host_not_allowed");
   assert.equal(r.paymentState, "not_paid");
+  assert.equal(h.seen.signatures, 1);
+});
+
+test("host_not_allowed on the same POST body still reports an unsettled earlier payment", async () => {
+  const h = harness();
+  const paid = { url: URL_A, method: "POST", body: "one" };
+  const opts = bindVet402PayTool({ account: h.account, fetch: missingReceiptFetch(h), allowedHosts: HOSTS });
+  assert.equal((await executeVet402Pay(paid, opts)).status, "failed");
+  const r = await executeVet402Pay(
+    paid,
+    bindVet402PayTool({ account: h.account, fetch: missingReceiptFetch(h), allowedHosts: ["blocked.example"] }),
+  );
+  assert.equal(r.reasonCodes[0], "host_not_allowed");
+  assert.equal(r.paymentState, "may_have_paid");
+  assert.equal(h.seen.signatures, 1);
+});
+
+test("url-only earlier lookup sees a payment when method and body are not strings", async () => {
+  const h = harness();
+  const opts = bindVet402PayTool({ account: h.account, fetch: missingReceiptFetch(h), allowedHosts: HOSTS });
+  const paid = { url: URL_A, method: "POST", body: "one" };
+  assert.equal((await executeVet402Pay(paid, opts)).paymentState, "may_have_paid");
+  const method = await executeVet402Pay({ url: URL_A, method: 42, body: { q: 1 } }, opts);
+  assert.equal(method.reasonCodes[0], "tool_input_invalid_method");
+  assert.equal(method.paymentState, "may_have_paid");
+  const body = await executeVet402Pay({ url: URL_A, method: "POST", body: { q: 1 } }, opts);
+  assert.equal(body.reasonCodes[0], "tool_input_invalid_body");
+  assert.equal(body.paymentState, "may_have_paid");
   assert.equal(h.seen.signatures, 1);
 });
 

@@ -2,7 +2,7 @@
 // official seller of tests/_official-x402-seller.mjs. Money is counted by the buyer's balance.
 import test from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync, readdirSync, utimesSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, readdirSync, utimesSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { createOfficialWorld, withBuyerClock, SELLER } from "./_official-x402-seller.mjs";
@@ -448,6 +448,31 @@ test("a damaged journal file stops a call for a day, then goes. A named job stay
   utimesSync(file, 1, 1);
   await assert.rejects(async () => journal.get("job"));
 });
+
+for (const name of ["langchain", "ai-sdk", "agentkit"] as const) {
+  const skip =
+    !existsSync(resolve("packages", name, "node_modules/@vet402/sdk")) ? `packages/${name} is not installed` : false;
+  test(`${name}: may_have_paid with answer_empty never says the money moved in guidance`, { skip }, async () => {
+    const w = world();
+    w.chain.down = true;
+  const opts = { account: w.buyer, fetch: w.fetch, allowedHosts: ["seller.example"], maxUsd: 0.05, ...limits };
+    const mod = await import(resolve("packages", name, "dist/index.js"));
+    const run =
+      name === "agentkit"
+        ? async (args: Any) => {
+            const action = mod.vet402ActionProvider(opts).getActions({}).find((a: Any) => a.name === "Vet402ActionProvider_vet402_pay");
+            return JSON.parse(await action.invoke(args));
+          }
+        : name === "ai-sdk"
+          ? async (args: Any) => mod.vet402PayTool(opts).execute(args, {})
+          : async (args: Any) => JSON.parse(await mod.vet402PayTool(opts).invoke(args));
+    const r = await run({ url: `${SELLER}/v2/s204.norsp` });
+    assert.equal(r.paymentState, "may_have_paid");
+    assert.ok(r.reasonCodes.includes("answer_empty"));
+    assert.doesNotMatch(r.guidance, /The money moved/);
+    assert.equal(w.moved(), PRICE);
+  });
+}
 
 test("limits that are not whole positive numbers are refused before anything is sent", async () => {
   const w = world();

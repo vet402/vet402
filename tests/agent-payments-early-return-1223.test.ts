@@ -212,6 +212,101 @@ for (const name of ["langchain", "ai-sdk", "agentkit"]) {
     }
   });
 
+  test(`${name}: host_not_allowed after an unsettled POST on another body answers not_paid`, { skip: skipOf(name) }, async () => {
+    const { createFilePaymentJournal } = await load("sdk/dist/index.js");
+    const { bindVet402PayTool, executeVet402Pay } = await load(`${name}/dist/pay-tool-core.js`);
+    await restart();
+    const net = setup();
+    const base = bindVet402PayTool({
+      allowedHosts: ["seller.example"],
+      maxUsd: 0.05,
+      paymentJournal: createFilePaymentJournal(tmp(`j-unsettled-${name}`)),
+      ...common(net, {}),
+    });
+    const first = {
+      url: `${SELLER}/v2/cut`,
+      method: "POST",
+      body: '{"q":"one"}',
+      headers: { "content-type": "application/json" },
+    };
+    assert.equal((await executeVet402Pay(first, base)).paymentState, "paid");
+    const signatures = net.w.seen.authorizations.length;
+    const r = await executeVet402Pay(
+      { url: `${SELLER}/v2/echo`, method: "POST", body: '{"q":"two"}', headers: { "content-type": "application/json" } },
+      bindVet402PayTool({ ...base, allowedHosts: ["other.example"] }),
+    );
+    assert.deepEqual([r.reasonCodes[0], r.paymentState], ["host_not_allowed", "not_paid"]);
+    assert.equal(net.w.seen.authorizations.length, signatures);
+  });
+
+  test(`${name}: host_not_allowed after an unsettled POST on the same body still reports it`, { skip: skipOf(name) }, async () => {
+    const { createFilePaymentJournal } = await load("sdk/dist/index.js");
+    const { bindVet402PayTool, executeVet402Pay } = await load(`${name}/dist/pay-tool-core.js`);
+    await restart();
+    const net = setup();
+    const seed = {
+      url: `${SELLER}/v2/cut`,
+      method: "POST",
+      body: '{"q":"one"}',
+      headers: { "content-type": "application/json" },
+    };
+    const base = bindVet402PayTool({
+      allowedHosts: ["seller.example"],
+      maxUsd: 0.05,
+      paymentJournal: createFilePaymentJournal(tmp(`j-same-${name}`)),
+      ...common(net, {}),
+    });
+    assert.equal((await executeVet402Pay(seed, base)).status, "failed");
+    const r = await executeVet402Pay(seed, bindVet402PayTool({ ...base, allowedHosts: ["other.example"] }));
+    assert.equal(r.reasonCodes[0], "host_not_allowed");
+    assert.equal(r.paymentState, "paid");
+    assert.ok(r.receipt?.nonce);
+  });
+
+  test(`${name}: host_not_allowed after restart with another body answers not_paid while the journal still holds one signature`, { skip: skipOf(name) }, async () => {
+    const { createFilePaymentJournal } = await load("sdk/dist/index.js");
+    const { bindVet402PayTool, executeVet402Pay } = await load(`${name}/dist/pay-tool-core.js`);
+    await restart();
+    const net = setup();
+    const journal = createFilePaymentJournal(tmp(`j-hna-${name}`));
+    const paid = {
+      url: `${SELLER}/v2/cut`,
+      method: "POST",
+      body: '{"q":"one"}',
+      headers: { "content-type": "application/json" },
+    };
+    const seedOpts = { allowedHosts: ["seller.example"], maxUsd: 0.05, paymentJournal: journal, ...common(net, {}) };
+    assert.equal((await executeVet402Pay(paid, bindVet402PayTool(seedOpts))).paymentState, "paid");
+    const signatures = net.w.seen.authorizations.length;
+    await restart();
+    const r = await executeVet402Pay(
+      { url: `${SELLER}/v2/echo`, method: "POST", body: '{"q":"two"}', headers: { "content-type": "application/json" } },
+      bindVet402PayTool({ ...seedOpts, allowedHosts: ["other.example"] }),
+    );
+    assert.deepEqual([r.reasonCodes[0], r.paymentState], ["host_not_allowed", "not_paid"]);
+    assert.equal(net.w.seen.authorizations.length, signatures);
+  });
+
+  test(`${name}: a numeric method and object body still see an earlier unsettled payment`, { skip: skipOf(name) }, async () => {
+    const { bindVet402PayTool, executeVet402Pay } = await load(`${name}/dist/pay-tool-core.js`);
+    await restart();
+    const net = setup();
+    const base = bindVet402PayTool({ allowedHosts: ["seller.example"], maxUsd: 0.05, ...common(net, {}) });
+    const paid = {
+      url: `${SELLER}/v2/cut`,
+      method: "POST",
+      body: '{"q":"one"}',
+      headers: { "content-type": "application/json" },
+    };
+    assert.equal((await executeVet402Pay(paid, base)).paymentState, "paid");
+    const method = await executeVet402Pay({ url: `${SELLER}/v2/cut`, method: 42, body: { q: "one" } }, base);
+    assert.equal(method.reasonCodes[0], "tool_input_invalid_method");
+    assert.equal(method.paymentState, "paid");
+    const body = await executeVet402Pay({ url: `${SELLER}/v2/cut`, method: "POST", body: { q: "one" } }, base);
+    assert.equal(body.reasonCodes[0], "tool_input_invalid_body");
+    assert.equal(body.paymentState, "paid");
+  });
+
   test(`${name}: POST with body on early refusals still reports the earlier payment in the same process`, { skip: skipOf(name) }, async () => {
     const { createFilePaymentJournal } = await load("sdk/dist/index.js");
     const { bindVet402PayTool, executeVet402Pay } = await load(`${name}/dist/pay-tool-core.js`);
@@ -349,7 +444,7 @@ test("every not_paid in the source is written where the earlier payment is looke
   const count = (file: string, what: RegExp) => [...readFileSync(resolve("packages", file), "utf8").matchAll(what)].length;
   const state = /paymentState: "not_paid"|payment_state: "not_paid"/g;
   const allowed: Record<string, number> = {
-    "sdk/src/pay.ts": 1, "sdk/src/pay-or-refuse.ts": 1, "sdk/src/pay-checked.ts": 1, "sdk/src/find-and-pay.ts": 1, "sdk/src/payment-guard.ts": 1,
+    "sdk/src/pay.ts": 1, "sdk/src/pay-or-refuse.ts": 1, "sdk/src/pay-checked.ts": 1, "sdk/src/find-and-pay.ts": 1, "sdk/src/payment-guard.ts": 1, "sdk/src/safe-pay.ts": 1,
     "langchain/src/pay-tool-core.ts": 1, "ai-sdk/src/pay-tool-core.ts": 1, "agentkit/src/pay-tool-core.ts": 1,
     "mcp-server/src/safe-pay-tool.ts": 1, "mcp-server/src/pay-if-trusted.ts": 1,
   };
