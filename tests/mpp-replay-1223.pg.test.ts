@@ -139,11 +139,15 @@ if (!TEST_DB) {
 
   test("a refund and an answer at the same moment: exactly one of them happens", async () => {
     const seen = { refund: 0, answer: 0 };
+    // How long the refund waits before it starts. A fixed spread missed one order on a slow runner, so the wait
+    // follows the result: longer after a refund won, shorter after an answer won. It settles around the moment
+    // where the two meet.
+    let wait = 0;
     for (let i = 0; i < 40; i++) {
       const w = await world();
       await w.send("overage", NONE, "198.51.100.66");
       const startRefund = async () => {
-        await new Promise((r) => setTimeout(r, i % 8));
+        await new Promise((r) => setTimeout(r, wait));
         return w.startRefund();
       };
       const [refunds, ...answers] = await Promise.all([startRefund(), w.send("overage", A, "203.0.113.10"), w.send("paid", A, "203.0.113.11")]);
@@ -152,6 +156,7 @@ if (!TEST_DB) {
       assert.equal(await w.ledger(), refunds === 1 ? 0 : 1);
       if (refunds === 1) assert.ok(answers.every((r) => r.status === 409 && r.body.error === "signature_reused"));
       seen[refunds === 1 ? "refund" : "answer"]++;
+      wait = refunds === 1 ? Math.min(1_000, wait * 2 + 1) : Math.floor(wait / 2);
     }
     assert.ok(seen.refund > 0 && seen.answer > 0, `both orders were tried: ${JSON.stringify(seen)}`);
   });
