@@ -531,8 +531,9 @@ test("overage: the answer slot is released when the response body cannot be read
     return origText.call(this);
   };
   try {
-    assert.notEqual((await w.send(A, PAYER_IP, header)).status, 200);
-    await got(await w.send(B, PAYER_IP, header), B, "already_settled");
+    const first = await w.send(A, PAYER_IP, header);
+    assert.notEqual(first.status, 200);
+    await got(await w.send(A, PAYER_IP, header), A, "settled");
   } finally {
     Response.prototype.text = origText;
   }

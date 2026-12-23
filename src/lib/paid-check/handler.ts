@@ -393,6 +393,13 @@ async function answerPaidMpp(
     if (p.tooLate()) return tooSlow();
     const paid = await p.pay();
     if (paid instanceof NextResponse) return paid;
+    let answerBody: string;
+    try {
+      answerBody = await answer.text();
+    } catch (err) {
+      logServerErrorSafe("paid_check_mpp_answer_body", err);
+      return mppRefusal("temporarily_unavailable", exposeHeaders({}), { signature: paid.signature });
+    }
     const claim = await claimOrResend(p.signature, p.mppDeps);
     if (claim === "unused_prepaid") return mppRefusal("signature_reused", exposeHeaders({}));
     if (claim === "unreadable") return mppRefusal("temporarily_unavailable", exposeHeaders({}));
@@ -408,7 +415,7 @@ async function answerPaidMpp(
     if (claim === "settled" || claim === "resent") {
       await p.record({ network: paid.network, rail: "mpp", payer: paid.payer, amountAtomic: paid.amount, tx: paid.signature });
     }
-    const res = new NextResponse(await answer.text(), {
+    const res = new NextResponse(answerBody, {
       status: 200,
       headers: answerHeaders(answer, {
         "X-Payment-Status": claim === "settled" ? "settled" : "already_settled",

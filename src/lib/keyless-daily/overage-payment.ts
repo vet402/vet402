@@ -313,6 +313,18 @@ export async function handleKeylessDailyOveragePayment(
         const kept = await keepUnusedPrepaid(verified, ledgerRoute, "too_slow", mppDeps, deps);
         return unusedPrepaidAnswer(tooSlow(), verified, kept);
       }
+      let body: string;
+      try {
+        body = await res.text();
+      } catch (err) {
+        logServerErrorSafe("keyless_daily_mpp_answer_body", err);
+        const kept = await keepUnusedPrepaid(verified, ledgerRoute, "error", mppDeps, deps);
+        return unusedPrepaidAnswer(
+          NextResponse.json({ error: "temporarily_unavailable" }, { status: 503, headers: { ...overageExposeHeaders(), "Retry-After": "1" } }),
+          verified,
+          kept,
+        );
+      }
       const claim = await claimOrResend(verified.signature, mppDeps);
       if (claim === "unused_prepaid" || claim === "unreadable") {
         return mppRefusal(claim === "unreadable" ? "temporarily_unavailable" : "signature_reused", overageExposeHeaders());
@@ -342,16 +354,6 @@ export async function handleKeylessDailyOveragePayment(
           // 2026-12-13: 署名を使い切った（settle と同じ）後に数える。応答の後に走り、応答は変えない。
           recordPaidSameDayIfLimited(request, paidSameDayRoute(ledgerRoute));
         }
-      }
-      let body: string;
-      try {
-        body = await res.text();
-      } catch (err) {
-        logServerErrorSafe("keyless_daily_mpp_answer_body", err);
-        return NextResponse.json(
-          { error: "temporarily_unavailable", charged: false },
-          { status: 503, headers: { ...overageExposeHeaders(), "Retry-After": "1" } },
-        );
       }
       answered = true;
       return new NextResponse(body, {
