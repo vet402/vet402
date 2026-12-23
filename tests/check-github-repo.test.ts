@@ -694,11 +694,17 @@ test("規則の 1 段はどの入力でも短い。lockfile は JSON を読む�
   // The best of three, so that a pause of the test machine does not count.
   const best = (make: () => Generator<void, unknown, void>) => Math.min(...[1, 2, 3].map(() => longestStep(make())));
   const slow: string[] = [];
-  const add = (name: string, ms: number) => void (ms > 60 && slow.push(`${name}: ${Math.round(ms)}ms`));
+  const add = (name: string, ms: number, json = 0) => void (ms > 60 + json && slow.push(`${name}: ${Math.round(ms)}ms, JSON.parse ${Math.round(json)}ms`));
+  // One step reads the whole JSON text and cannot be split. Its cost depends on the machine, so it is measured here and allowed on top.
+  const jsonParse = (text: string) => Math.min(...[1, 2, 3].map(() => {
+    const from = performance.now();
+    try { JSON.parse(text); } catch { return 0; }
+    return performance.now() - from;
+  }));
   for (const [name, text] of Object.entries(SLOW_SOURCES)) add(name, best(() => findingsSteps("a.ts", text(300_000), 200)));
   for (const [name, lockfile] of Object.entries(SLOW_LOCKFILES)) {
     const { name: file, text } = lockfile(REPO_CHECK_LIMITS.maxLockfileBytes);
-    add(name, best(() => parseLockfileSteps(file, text)));
+    add(name, best(() => parseLockfileSteps(file, text)), jsonParse(text));
   }
   assert.deepEqual(slow, []);
 });
