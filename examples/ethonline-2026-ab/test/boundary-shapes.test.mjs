@@ -85,8 +85,12 @@ function assertBridgeContract(r, label) {
   assert.equal(String(td.message.to).toLowerCase(), PAY_TO.toLowerCase(), `${label}: 宛先が署名に漏れた`);
   assert.equal(String(td.domain.verifyingContract).toLowerCase(), USDC.toLowerCase(), `${label}: トークンが署名に漏れた`);
   assert.equal(td.domain.chainId, 8453);
-  const window = Number(td.message.validBefore) - Number(td.message.validAfter);
-  assert.ok(Number.isInteger(window) && window > 0 && window <= 180, `${label}: 認可の窓が上限外`);
+  // 署名が生きている長さ＝今から validBefore まで。validAfter は公式の v2 クライアントと同じ 0 になったので（SDK 0.13.0）、
+  // 差では測れない。以前の上限 180 は、validAfter = 今 − 60 と、今から 120 秒の和だった。
+  const now = Math.floor(Date.now() / 1000);
+  const left = Number(td.message.validBefore) - now;
+  assert.ok(Number.isInteger(left) && left > 0 && left <= 120, `${label}: 認可の窓が上限外（残り ${left} 秒）`);
+  assert.ok(Number(td.message.validAfter) <= now, `${label}: まだ使えない認可`);
   assert.equal(r.kind, "returned", `${label}: 署名した後で throw した: ${r.error?.message}`);
   assert.equal(r.rest.length, 1);
   assert.equal(new URL(r.rest[0].url).origin, GW_ORIGIN, `${label}: 再送先が Gateway でない`);

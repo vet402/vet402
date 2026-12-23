@@ -476,7 +476,7 @@ export function renderPayDryRun(view: PayView, options?: RenderOptions): string[
   out.push(rule("-"));
   out.push(
     full(
-      `EIP-3009 window   validBefore = now + ${view.authorizationWindowSeconds}s (SDK cap), validAfter = now - 60s`,
+      `EIP-3009 window   validBefore = now + the time the seller asks, at most ${view.authorizationWindowSeconds}s (SDK cap)`,
     ),
   );
   out.push(full(`nonce             32 random bytes, generated at signing time (not now)`));
