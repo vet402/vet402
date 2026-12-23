@@ -2,4 +2,4 @@
 
 ## 0.1.2
 
-- Early refusals and `continueFrom` report `paymentState` from an earlier payment for the same wallet, method, URL and body when money moved or may still move, instead of `not_paid`. With `network` set, only payments on that chain are looked up. When the method or the body cannot be read, the lookup is by URL.
+- Early refusals and `continueFrom` no longer answer `not_paid` while an earlier payment for the same request went through without an answer, or may still go through. `paymentState` reports that earlier payment. When the request cannot be matched in full, for example without a wallet address, an earlier payment to the same URL counts.
