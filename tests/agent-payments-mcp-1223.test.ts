@@ -4,9 +4,9 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { createHash } from "node:crypto";
-import { mkdtempSync, readFileSync, statSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, statSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join, resolve } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import { createOfficialWorld, relayWorld, SELLER } from "./_official-x402-seller.mjs";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -14,7 +14,11 @@ type Any = any;
 const PRICE = 10_000n;
 const server = resolve(process.env.MCP_DIST ?? "packages/mcp-server/dist", "index.js");
 
+/** What the server wrote to its error output since the last session began. */
+const said = { stderr: "" };
+
 async function session(w: Any, body: (call: (name: string, args: object) => Promise<Any>, restart: () => Promise<void>) => Promise<void>, over = {}) {
+  said.stderr = "";
   const relay = await relayWorld(w);
   const home = mkdtempSync(join(tmpdir(), "vet402-mcp-"));
   const env = {
@@ -31,7 +35,8 @@ async function session(w: Any, body: (call: (name: string, args: object) => Prom
       child.stdin.write(`${JSON.stringify({ jsonrpc: "2.0", id, method, params })}\n`);
     });
   const start = async () => {
-    child = spawn(process.execPath, [server], { env: env as Any, stdio: ["pipe", "pipe", "ignore"] });
+    child = spawn(process.execPath, [server], { env: env as Any, stdio: ["pipe", "pipe", "pipe"] });
+    child.stderr.on("data", (d: Buffer) => { said.stderr += d; });
     let buffer = "";
     child.stdout.on("data", (d: Buffer) => {
       buffer += d;
@@ -50,7 +55,11 @@ async function session(w: Any, body: (call: (name: string, args: object) => Prom
     await body(
       async (name, args) => {
         const r = await send("tools/call", { name, arguments: args });
-        return JSON.parse(r.content[0].text);
+        try {
+          return JSON.parse(r.content[0].text);
+        } catch {
+          return { text: r.content[0].text };
+        }
       },
       async () => { await stop(); await start(); },
     );
@@ -183,4 +192,193 @@ test("VET402_PAYMENT_JOURNAL=off keeps nothing on disk", async () => {
     await call("safe_pay", { url: `${SELLER}/v2/drop` });
   }, { VET402_PAYMENT_JOURNAL: "off" });
   assert.equal(w.moved(), PRICE * 2n, "documented: without the journal a restart forgets");
+});
+
+for (const [tool, args] of [
+  ["safe_pay", (_w: Any, path: string) => ({ url: SELLER + path })],
+  ["pay_if_trusted", (w: Any, path: string) => trusted(w, path)],
+] as const) {
+  test(`${tool}: the answer breaks off. It gives the part that came, says the money moved, and never pays again, also after a restart`, async () => {
+    const w: Any = createOfficialWorld();
+    await session(w, async (call, restart) => {
+      const first = await call(tool, args(w, "/v2/cut"));
+      assert.equal(first.payment_state, "paid");
+      assert.equal(first.response.body_preview, '{"ok":true,"rows":[1,2');
+      assert.equal(first.response.complete, false);
+      assert.match(first.summary, /broke off before its end.*The money moved.*Do not pay for this request again/);
+      assert.equal((await call(tool, args(w, "/v2/cut"))).payment_state, "paid");
+      await restart();
+      assert.equal((await call(tool, args(w, "/v2/cut"))).payment_state, "paid");
+    });
+    assert.equal(w.moved(), PRICE);
+  });
+
+  test(`${tool}: an empty answer is reported as empty, held after a restart, and bought again only when asked`, async () => {
+    const w: Any = createOfficialWorld();
+    await session(w, async (call, restart) => {
+      const first = await call(tool, args(w, "/v2/s204"));
+      assert.equal(first.payment_state, "paid");
+      assert.match(first.summary, /answer is empty/);
+      assert.match(first.summary, /allow_repeat_payment: true/);
+      await call(tool, args(w, "/v2/s204"));
+      await restart();
+      await call(tool, args(w, "/v2/s204"));
+      assert.equal(w.moved(), PRICE);
+      const more = await call(tool, { ...args(w, "/v2/s204"), allow_repeat_payment: true });
+      assert.equal(more.payment_state, "paid");
+      assert.equal(w.moved(), PRICE * 2n);
+    });
+  });
+
+  test(`${tool}: statuses outside the usual range say that the money moved, and count toward the session cap`, async () => {
+    for (const path of ["/v2/s205", "/v2/s999"]) {
+      const w: Any = createOfficialWorld();
+      await session(w, async (call) => {
+        const seen = [];
+        for (let i = 0; i < 4; i += 1) {
+          const r = await call(tool, { ...args(w, `${path}?i=${i}`), ...(tool === "safe_pay" ? { maxUsd: 0.01 } : { amountUsd: 0.01 }) });
+          seen.push(r);
+        }
+        assert.equal(seen[0].payment_state, "paid", JSON.stringify(seen[0]));
+        assert.equal(seen[0].response.status, path === "/v2/s205" ? 205 : 999);
+        assert.match(seen[3].summary, /Session cumulative cap exceeded/);
+        assert.equal(seen[3].payment_state, "not_paid");
+      }, { VOUCH_SESSION_MAX_USD: "0.02" });
+      assert.equal(w.moved(), PRICE * 2n, path);
+    }
+  });
+
+  test(`${tool}: an answer that never ends is cut at the size limit and saved`, async () => {
+    const w: Any = createOfficialWorld();
+    await session(w, async (call) => {
+      const r = await call(tool, args(w, "/v2/endless"));
+      assert.equal(r.payment_state, "paid");
+      assert.equal(r.response.complete, false);
+      assert.equal(r.response.total_bytes, 100 * 1024 * 1024);
+      assert.equal(statSync(r.response.saved_to).size, 100 * 1024 * 1024);
+      assert.match(r.response.note, /passed 100 MB/);
+      assert.match(r.response.note, /Everything that arrived is in saved_to/);
+      await call(tool, args(w, "/v2/endless"));
+    });
+    assert.equal(w.moved(), PRICE);
+  });
+
+  test(`${tool}: an answer of another type than declared is an answer, and does not hold the next purchase`, async () => {
+    const w: Any = createOfficialWorld();
+    await session(w, async (call) => {
+      const r = await call(tool, args(w, "/v2/othertype"));
+      assert.equal(r.payment_state, "paid");
+      assert.equal(r.response.body_preview, "<p>bought</p>");
+      assert.doesNotMatch(r.summary, /Do not pay|no complete answer/);
+      if (tool === "safe_pay") assert.match(r.summary, /type is not the one the seller declared/);
+      await call(tool, args(w, "/v2/othertype"));
+    });
+    assert.equal(w.moved(), PRICE * 2n);
+  });
+
+  test(`${tool}: allow_repeat_payment does not pay while the earlier payment can still settle`, async () => {
+    const w: Any = createOfficialWorld();
+    await session(w, async (call) => {
+      assert.equal((await call(tool, args(w, "/v2/never"))).payment_state, "may_have_paid");
+      const r = await call(tool, { ...args(w, "/v2/never"), allow_repeat_payment: true });
+      assert.equal(r.payment_state, "may_have_paid");
+    });
+    assert.equal(w.seen.authorizations.length, 1);
+  });
+
+  test(`${tool}: what was not checked on the chain is called the seller's word`, async () => {
+    const w: Any = createOfficialWorld();
+    await session(w, async (call) => {
+      assert.match((await call(tool, args(w, "/v2/quote"))).summary, /seller's word|not yet an on-chain confirmation/);
+      const seen = (await call(tool, args(w, "/v2/norsp"))).summary;
+      assert.match(seen, /The chain shows the payment/);
+      assert.doesNotMatch(seen, /seller's word/);
+    });
+  });
+
+  test(`${tool}: a journal directory that cannot be used stops the payment and says why, without claiming an earlier one`, async () => {
+    const w: Any = createOfficialWorld();
+    const blocked = join(mkdtempSync(join(tmpdir(), "vet402-jd-")), "file");
+    writeFileSync(blocked, "");
+    await session(w, async (call) => {
+      const r = await call(tool, args(w, "/v2/quote"));
+      assert.match(r.summary, /signed nothing.*VET402_PAYMENT_JOURNAL/);
+      assert.doesNotMatch(r.summary, /earlier call (already )?(signed|paid)/i);
+      assert.notEqual(r.payment_state, "paid");
+    }, { VET402_PAYMENT_JOURNAL: blocked });
+    assert.equal(w.seen.authorizations.length, 0);
+  });
+
+  test(`${tool}: when the default journal cannot be kept, the result and the server log say that a restart forgets`, async () => {
+    const w: Any = createOfficialWorld();
+    const file = join(mkdtempSync(join(tmpdir(), "vet402-nohome-")), "home");
+    writeFileSync(file, "");
+    await session(w, async (call) => {
+      const r = await call(tool, args(w, "/v2/quote"));
+      assert.equal(r.payment_state, "paid");
+      assert.match(r.summary, /remembered in memory only.*After a restart.*VET402_PAYMENT_JOURNAL/);
+    }, { HOME: file, VET402_PAID_CONTENT_DIR: "" });
+    assert.match(said.stderr, /remembered in memory only/);
+  });
+}
+
+test("pay_if_trusted: a cap refusal still says what happened to the payment before it", async () => {
+  const w: Any = createOfficialWorld();
+  await session(w, async (call) => {
+    await call("pay_if_trusted", { ...trusted(w, "/v2/drop"), amountUsd: 0.01 });
+    const r = await call("pay_if_trusted", { ...trusted(w, "/v2/drop"), amountUsd: 0.01 });
+    assert.match(r.summary, /Session cumulative cap exceeded.*An earlier call already paid/);
+    assert.equal(r.payment_state, "paid");
+    assert.equal(r.signed, false);
+  }, { VOUCH_SESSION_MAX_USD: "0.01" });
+});
+
+test("pay_if_trusted: an empty answer also holds another spelling of the URL", async () => {
+  const w: Any = createOfficialWorld();
+  const real = w.fetch;
+  // vet402 names the same listing for both spellings.
+  w.fetch = (url: Any, init: Any) => real(String(url).includes("/resolve?") ? String(url).replace("empty%3F", "empty") : url, init);
+  await session(w, async (call) => {
+    await call("pay_if_trusted", trusted(w, "/v2/empty"));
+    const again = await call("pay_if_trusted", { ...trusted(w, "/v2/empty"), resource: `${SELLER}/v2/empty?` });
+    assert.equal(again.payment_state, "paid", again.summary);
+    assert.match(again.summary, /An earlier call already paid/);
+  });
+  assert.equal(w.moved(), PRICE);
+});
+
+test("the default directory for paid content is private to the user, and a planted one is not used", async () => {
+  const uid = process.getuid?.();
+  if (uid === undefined) return;
+  const buy = async (tmp: string): Promise<string> => {
+    let path = "";
+    const w: Any = createOfficialWorld();
+    await session(w, async (call) => { path = (await call("safe_pay", { url: `${SELLER}/v2/bytes` })).response.saved_to; }, { TMPDIR: tmp, VET402_PAID_CONTENT_DIR: "" });
+    return path;
+  };
+  const clean = mkdtempSync(join(tmpdir(), "vet402-tmp-"));
+  const usual = join(clean, `vet402-paid-${uid}`);
+  mkdirSync(usual, { mode: 0o700 });
+  const [old, recent, other] = ["old.bin", "recent.bin", "notes.txt"].map((n) => join(usual, n));
+  for (const f of [old, recent, other]) writeFileSync(f!, "x");
+  const eightDays = Date.now() / 1000 - 8 * 86_400;
+  utimesSync(old!, eightDays, eightDays);
+  utimesSync(other!, eightDays, eightDays);
+  assert.equal(dirname(await buy(clean)), usual);
+  assert.deepEqual([old, recent, other].map((f) => existsSync(f!)), [false, true, true]);
+
+  const planted: Record<string, (dir: string, elsewhere: string) => void> = {
+    "a link": (dir, elsewhere) => symlinkSync(elsewhere, dir),
+    "an open directory": (dir) => { mkdirSync(dir); chmodSync(dir, 0o777); },
+    "a file": (dir) => writeFileSync(dir, ""),
+  };
+  for (const [what, plant] of Object.entries(planted)) {
+    const tmp = mkdtempSync(join(tmpdir(), "vet402-tmp-"));
+    const elsewhere = mkdtempSync(join(tmpdir(), "vet402-else-"));
+    plant(join(tmp, `vet402-paid-${uid}`), elsewhere);
+    const saved = await buy(tmp);
+    assert.notEqual(dirname(saved), join(tmp, `vet402-paid-${uid}`), what);
+    assert.equal(statSync(dirname(saved)).mode & 0o777, 0o700, what);
+    assert.deepEqual(readdirSync(elsewhere), [], what);
+  }
 });
