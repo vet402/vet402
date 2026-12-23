@@ -1,0 +1,134 @@
+import { type SpendIntent, type SpendRecord, type SpendRuleRefusal, type SpendRules } from "./spend-rules.js";
+export declare const LEDGER_VERSION: 1;
+export declare const DAY_MS: number;
+export declare const PRUNE_AFTER_MS: number;
+export declare const SPEND_LEDGER_FAILURES: readonly ["spend_ledger_unreadable", "spend_ledger_unwritable", "spend_ledger_busy", "spend_rules_unreadable", "spend_rules_invalid", "spend_rules_missing", "spend_rule_refused", "previous_payment_pending"];
+export type SpendLedgerFailureCode = (typeof SPEND_LEDGER_FAILURES)[number];
+export type SpendLedgerRowState = "reserved" | "settled" | "unknown" | "released";
+export type SpendLedgerEvmFacts = {
+    nonce: string;
+    validAfter: string;
+    validBefore: string;
+};
+export type SpendLedgerSvmFacts = {
+    memo: string;
+    messageB64: string;
+    lastValidBlockHeight: number | null;
+    signedSlot: number | null;
+};
+export type SpendLedgerRow = {
+    id: string;
+    state: SpendLedgerRowState;
+    kind: "payment" | "approval_hold";
+    at: number;
+    updatedAt: number;
+    amountMicros: string;
+    network: string;
+    testnet: boolean;
+    payer: string;
+    payTo: string;
+    asset: string;
+    host: string;
+    resourceId: string;
+    requestKey: string;
+    named: boolean;
+    jobKeys: string[];
+    evm: SpendLedgerEvmFacts | null;
+    svm: SpendLedgerSvmFacts | null;
+    txHash: string | null;
+    delivered: boolean | null;
+    tool: string | null;
+    sent?: boolean;
+    approvalUrl?: string;
+};
+export type SpendLedgerFile = {
+    version: typeof LEDGER_VERSION;
+    rulesSeen: boolean;
+    rows: SpendLedgerRow[];
+};
+export declare class SpendLedgerRefusal extends Error {
+    readonly code: SpendLedgerFailureCode;
+    readonly spendRule?: SpendRuleRefusal;
+    /** When {@link SpendLedgerRefusal.code} is spend_ledger_busy, paths the operator may remove after stopping MCP. */
+    readonly busyFiles?: string[];
+    constructor(code: SpendLedgerFailureCode, opts?: {
+        spendRule?: SpendRuleRefusal;
+        busyFiles?: string[];
+    });
+}
+/** Reject extra or secret-shaped fields on one ledger row. */
+export declare function validateSpendLedgerRow(raw: unknown): SpendLedgerRow | null;
+export declare function parseSpendLedgerFile(parsed: unknown): SpendLedgerFile | null;
+export declare function emptySpendLedgerFile(): SpendLedgerFile;
+/** Micro-dollars to USD number for {@link evaluateSpendRules} (finite non-negative only). */
+export declare function microsToUsd(micros: bigint): number;
+/** Rows that should feed spend-rule windows. Future-dated rows still count when the clock moves back. */
+export declare function ledgerRowsToSpendRecords(rows: SpendLedgerRow[], nowMs: number): SpendRecord[];
+export declare function pruneSpendLedgerRows(rows: SpendLedgerRow[], nowMs: number): SpendLedgerRow[];
+export declare function isSpendRowPending(row: SpendLedgerRow, nowMs: number): boolean;
+export declare function findPendingCollision(rows: SpendLedgerRow[], requestKey: string, jobKeys: string[], nowMs: number): SpendLedgerRow | null;
+export type ReservePaymentInput = {
+    nowMs: number;
+    amountMicros: string;
+    network: string;
+    testnet: boolean;
+    payer: string;
+    payTo: string;
+    asset: string;
+    host: string;
+    resourceId: string;
+    requestKey: string;
+    named: boolean;
+    jobKeys: string[];
+    evm: SpendLedgerEvmFacts | null;
+    svm: SpendLedgerSvmFacts | null;
+    tool: string | null;
+    intent: SpendIntent;
+    rules: SpendRules | null;
+    rulesEnforced: boolean;
+};
+export type ReservePaymentResult = {
+    ok: true;
+    row: SpendLedgerRow;
+    ledger: SpendLedgerFile;
+} | {
+    ok: false;
+    refusal: SpendLedgerRefusal;
+};
+export declare function reservePaymentOnLedger(ledger: SpendLedgerFile, input: ReservePaymentInput): ReservePaymentResult;
+export type FinishPaymentInput = {
+    nowMs: number;
+    rowId: string;
+    outcome: "released" | "unknown" | {
+        kind: "settled";
+        delivered: boolean;
+    } | {
+        kind: "hold_unknown";
+        sent?: boolean;
+    };
+};
+export type FinishPaymentResult = {
+    ok: true;
+    ledger: SpendLedgerFile;
+} | {
+    ok: false;
+    refusal: SpendLedgerRefusal;
+};
+export declare function finishPaymentOnLedger(ledger: SpendLedgerFile, input: FinishPaymentInput): FinishPaymentResult;
+/** Sum micro-dollars for rows in the rolling day that count toward production totals. */
+export declare function sumLedgerMicrosInDay(rows: SpendLedgerRow[], nowMs: number): bigint;
+export type SpendLedger = {
+    reservePayment(input: Omit<ReservePaymentInput, "rules" | "rulesEnforced">): Promise<{
+        ok: true;
+        rowId: string;
+    } | {
+        ok: false;
+        refusal: SpendLedgerRefusal;
+    }>;
+    finishPayment(input: FinishPaymentInput): Promise<{
+        ok: true;
+    } | {
+        ok: false;
+        refusal: SpendLedgerRefusal;
+    }>;
+};

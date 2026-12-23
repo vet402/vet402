@@ -1,0 +1,24 @@
+import { type SpendLedger } from "./spend-ledger.js";
+export declare const LEDGER_BASENAME = "ledger-v1.json";
+export declare const LOCK_BASENAME = "ledger.lock";
+export declare const LOCK_RECLAIM_BASENAME = "ledger.lock.reclaim";
+export declare const INITIALIZED_MARKER = "initialized";
+export type FileSpendLedgerTesting = {
+    lockWaitMs?: number;
+    lockPollMs?: number;
+    /** After reclaim confirms a dead pid, wait this long before deleting the lock (acceptance test 8). */
+    pauseAfterReclaimConfirmMs?: number;
+    /** Keeps the lock held inside one critical section (acceptance test 9). */
+    holdLockMs?: number;
+    /** When set, reclaim waits until this path exists before removing `ledger.lock` (acceptance test 8). */
+    reclaimContinueFile?: string;
+};
+export type CreateFileSpendLedgerOptions = {
+    dir: string;
+    rulesPath?: string | null;
+    rulesEnforced?: boolean;
+    nowMs?: () => number;
+    hostname?: string;
+    testing?: FileSpendLedgerTesting;
+};
+export declare function createFileSpendLedger(options: CreateFileSpendLedgerOptions): SpendLedger;
