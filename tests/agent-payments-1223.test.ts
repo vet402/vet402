@@ -216,6 +216,35 @@ test("the file journal keeps an unresolved payment on disk, owner-only, and drop
   assert.equal(w.moved(), PRICE * 2n);
 });
 
+for (const name of ["pay", "payOrRefuse"] as const) {
+  test(`${name}: a second call that is refused early still says what happened to the first payment`, async () => {
+    const mod = await load("index.js");
+    const w = world();
+    let sellerDown = false;
+    let apiDown = false;
+    const fetchFn = async (input: Any, init: Any) => {
+      const url = String(input);
+      if (sellerDown && url.startsWith(SELLER)) throw new TypeError("fetch failed");
+      if (apiDown && url.startsWith("https://vet402.com/")) throw new TypeError("fetch failed");
+      return w.fetch(input, init);
+    };
+    const call = () =>
+      name === "pay"
+        ? mod.pay(`${SELLER}/v2/drop`, undefined, { account: w.buyer, fetch: fetchFn, maxUsd: 0.05 })
+        : mod.payOrRefuse({ payee: w.payTo, resource: `${SELLER}/v2/drop`, amountUsd: 0.05, account: w.buyer, fetch: fetchFn });
+    assert.equal((await call()).paymentState, "paid");
+    sellerDown = true;
+    const second = await call();
+    assert.equal(second.status, "refused");
+    assert.equal(second.paymentState, "paid");
+    assert.ok(second.previousPayment?.nonce);
+    sellerDown = false;
+    apiDown = true;
+    assert.equal((await call()).paymentState, "paid");
+    assert.equal(w.moved(), PRICE);
+  });
+}
+
 test("findAndPay does not move to another seller while an earlier payment is unclear", async () => {
   const { findAndPay, safePay } = await load("index.js");
   const w = world();

@@ -81,6 +81,7 @@ import {
   claimPayment,
   DEFAULT_PAYMENT_RPC_URLS,
   paymentRequestKey,
+  reportEarlierPayment,
   type GuardContext,
   type PaymentClaim,
   type PaymentState,
@@ -975,7 +976,28 @@ export async function payOrRefuse(input: PayOrRefuseInput): Promise<PayOrRefuseR
     method: "GET", maxPerTxUsd: DEFAULT_MAX_PER_TX_USD, payer: null, authorization: null, svmBlockhash: null, settlement: null, responseStatus: null,
     sellerError: null, clockSkewSeconds: null,
   };
-  const decided = await decideAndPay({ ...input, account: input.account ?? NO_EVM_ACCOUNT }, facts);
+  const first = await decideAndPay({ ...input, account: input.account ?? NO_EVM_ACCOUNT }, facts);
+  // 番人（段 4.9）より前で断った時も、同じ要求の前の支払いを隠さない。
+  const decided = await reportEarlierPayment(first, first.rail === "evm" ? input.paymentJournal ?? null : null, async () => {
+    const profile = CHAIN_PROFILES[input.network ?? "base"];
+    const svm = first.rail === "evm" ? null : input.svm;
+    return {
+      key: await paymentRequestKey({
+        ...(input.idempotencyKey === undefined ? {} : { idempotencyKey: input.idempotencyKey }),
+        network: svm ? SOLANA_MAINNET : profile.network,
+        payer: String(svm ? svm.account.address : input.account?.address),
+        resource: input.resource,
+        request: { method: (input.method ?? "GET").toUpperCase(), headers: input.headers, body: input.body ?? null },
+      }),
+      profile,
+      rpcUrl: input.rpcUrl === undefined ? DEFAULT_PAYMENT_RPC_URLS[profile.name] : input.rpcUrl,
+      fetch: input.fetch,
+      journal: first.rail === "evm" ? input.paymentJournal ?? null : null,
+      scope: input.journalScope ?? null,
+      named: input.idempotencyKey !== undefined,
+      allowRepeatPayment: false,
+    };
+  });
   // 控えは結果そのものから組む（理由・402 の値・nonce・送った取引を写し間違えない）。決定行の JSONL には足さない。
   const result: PayOrRefuseResult = { ...decided, receipt: receiptOf(input.resource, decided, facts) };
   if (input.decisionStore === undefined) return result;

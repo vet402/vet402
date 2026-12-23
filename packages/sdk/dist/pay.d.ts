@@ -16,7 +16,7 @@
  */
 import { type ChainProfileName } from "./chain-profile.js";
 import { type PayReceipt, type PayerAccount } from "./pay-or-refuse.js";
-import type { PaymentState } from "./payment-guard.js";
+import { type PaymentState } from "./payment-guard.js";
 import type { SafePayJournal, SafePayJournalRecord } from "./safe-pay-journal.js";
 /** Default wall-clock limit for paid seller response headers after a payment is sent. */
 export declare const DEFAULT_PAID_RESPONSE_TIMEOUT_MS = 120000;

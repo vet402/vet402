@@ -24,7 +24,7 @@ import {
   type PayReceipt,
   type PayerAccount,
 } from "./pay-or-refuse.js";
-import type { PaymentState } from "./payment-guard.js";
+import { DEFAULT_PAYMENT_RPC_URLS, paymentRequestKey, reportEarlierPayment, type PaymentState } from "./payment-guard.js";
 import type { SafePayJournal, SafePayJournalRecord } from "./safe-pay-journal.js";
 import { assertSellerRequest, readChallengeHeader, type SellerRequestBody } from "./seller-request.js";
 
@@ -391,21 +391,40 @@ export async function pay(url: string | URL, init: RequestInit | undefined, opti
     }
   };
 
+  /** A refusal made here, before payOrRefuse and its guard. An earlier payment for the same request is still reported. */
+  const refusedEarly = (reason: string): Promise<PayResult> =>
+    reportEarlierPayment(refused(reason), options.paymentJournal ?? null, async () => ({
+      key: await paymentRequestKey({
+        ...(options.idempotencyKey === undefined ? {} : { idempotencyKey: options.idempotencyKey }),
+        network: CHAIN_PROFILES[network].network,
+        payer: String(options.account.address),
+        resource,
+        request: { method, body: (init?.body ?? null) as SellerRequestBody | null },
+      }),
+      profile: CHAIN_PROFILES[network],
+      rpcUrl: options.rpcUrl === undefined ? DEFAULT_PAYMENT_RPC_URLS[network] : options.rpcUrl,
+      fetch: baseFetch,
+      journal: options.paymentJournal ?? null,
+      scope: options.journalScope ?? null,
+      named: options.idempotencyKey !== undefined,
+      allowRepeatPayment: false,
+    }));
+
   let first: Response;
   try {
     first = await guardedFetch(resource);
   } catch {
-    return refused("seller_unreachable");
+    return await refusedEarly("seller_unreachable");
   }
   if (first.status !== 402) {
     if (first.ok) {
       return { status: "no_payment_required", response: first, recommendation: null, reasonCodes: [], signed: false, txHash: null, receipt: null, paymentState: "not_paid", previousPayment: null };
     }
-    return refused("no_payment_request");
+    return await refusedEarly("no_payment_request");
   }
   const offer = readOffer(first.headers.get("payment-required"), network);
-  if (offer === null) return refused("no_eligible_accept");
-  if (offer.amountUsd > maxUsd) return refused("price_above_ceiling");
+  if (offer === null) return await refusedEarly("no_eligible_accept");
+  if (offer.amountUsd > maxUsd) return await refusedEarly("price_above_ceiling");
 
   const policy: PayPolicy = options.allowWarn === true
     ? { maxPerTxUsd: maxUsd, requireVet402Allow: false, evidence: { minL1Deliveries: 1 } }

@@ -351,6 +351,29 @@ export async function claimPayment(ctx: GuardContext): Promise<{ earlier: Earlie
   return { earlier, claim };
 }
 
+/**
+ * A call can be refused before it reaches the guard: the seller is down, or the verdict changed. "Not paid" would
+ * then hide an earlier payment for the same request, so the earlier one is looked up and reported. The reasons
+ * stay as they are. The wallet's address is read only when there is something to look up.
+ */
+export async function reportEarlierPayment<
+  T extends { status: string; paymentState?: PaymentState; previousPayment?: SafePayJournalRecord | null },
+>(result: T, journal: SafePayJournal | null, context: () => Promise<GuardContext>): Promise<T> {
+  if (result.status !== "refused" || result.paymentState !== "not_paid" || (live.size === 0 && journal === null)) return result;
+  let earlier: EarlierPayment;
+  try {
+    earlier = await readEarlierPayment({ ...(await context()), allowRepeatPayment: false });
+  } catch {
+    return result;
+  }
+  if (earlier.ok) return result;
+  return {
+    ...result,
+    paymentState: earlier.reason === "previous_payment_settled" ? "paid" : "may_have_paid",
+    previousPayment: earlier.record,
+  };
+}
+
 /** For tests: forget every payment this process remembers. */
 export function resetPaymentGuardForTests(): void {
   live.clear();
