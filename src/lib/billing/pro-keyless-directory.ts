@@ -59,10 +59,11 @@ export function createPgKeylessDirectory(db: Exec): KeylessDirectory {
         await db.execute(sql`SELECT id::text AS id FROM accounts WHERE email = ${email} LIMIT 1`),
       )[0];
       if (!acc?.id) throw new Error("keyless_account_missing");
+      // 初回の同時 2 本は、payer より先に account_id の一意（pro_keyless_wallets_account_id_unique）でぶつかることがある。
       await db.execute(sql`
         INSERT INTO pro_keyless_wallets (payer, account_id)
         VALUES (${payer}, ${acc.id}::uuid)
-        ON CONFLICT (payer) DO NOTHING
+        ON CONFLICT DO NOTHING
       `);
       const bound = await this.accountIdForPayer(payer);
       if (!bound) throw new Error("keyless_wallet_missing");

@@ -5,18 +5,28 @@
 import { randomUUID } from "node:crypto";
 import { NextRequest, NextResponse } from "next/server";
 import { getAddress, isAddress, verifyMessage, type Hex } from "viem";
-import { b64json, checkSignature, parsePaymentHeader, type BasePaymentPayload } from "@/lib/x402/base-usdc";
+import {
+  BadPayment,
+  b64json,
+  checkSignature,
+  parsePaymentShape,
+  paymentClockRefusal,
+  type BasePaymentPayload,
+} from "@/lib/x402/base-usdc";
+import { EOA_ONLY_NOTE, nextStepFor, nonceWasUsed, signatureRefusal } from "@/lib/x402/next-step";
 import { cdpConfigured, payerOf, settlePayment, verifyPayment } from "@/lib/x402/cdp-facilitator";
 import { authHash, authorizationKey, type AuthorizationKey, type Eip3009Authorization } from "@/lib/payments/core/identity";
 import { applyResolution, type ChainResolver } from "@/lib/payments/core/resolve";
-import type { LedgerEntry, PaymentRow, PaymentStore } from "@/lib/payments/core/store";
+import type { LedgerEntry, NewAuthorization, PaymentRow, PaymentStore } from "@/lib/payments/core/store";
 import { classifyCdpSettle } from "@/lib/payments/core/cdp-port";
 import { isOwnOveragePayer } from "@/lib/paid-check/ledger";
 import type { OwnWalletContext } from "@/lib/settlements/own-wallets";
 import { logServerErrorSafe } from "@/lib/util/log-safe";
 import type { KeylessDirectory } from "./pro-keyless-directory";
 import { recoveryMessageHash } from "./pro-keyless-directory";
+import { confirmAccountOpenRows, type AccountOpenDecision } from "./pro-open-confirm";
 import { proUsdcClientCapNote } from "./pro-usdc-copy";
+import { NEW_SIGNATURE_NOT_USED, answerHold, isReleasedToSettlingRefused, releasedResendDeferred } from "./pro-usdc-core";
 import {
   PRO_KEYLESS_PATH,
   PRO_KEYLESS_RECOVER_PATH,
@@ -29,9 +39,14 @@ import {
   proKeylessRequirements,
 } from "./pro-keyless-plan";
 import {
+  PLAN_MIN_VALIDITY_SEC,
+  PRO_USDC_AFTER_SETTLE_MS,
+  PRO_USDC_DEADLINE_MS,
+  PRO_USDC_MAX_SWEEP_ROWS,
   PRO_USDC_MAX_VALID_BEFORE_AHEAD_SEC,
   PRO_USDC_MAX_WINDOW_SEC,
   PRO_USDC_PERIOD_DAYS,
+  PRO_USDC_SETTLE_START_BY_MS,
 } from "./pro-usdc-plan";
 
 const noStore = { "Cache-Control": "no-store" } as const;
@@ -55,7 +70,22 @@ type Ctx = {
   request: NextRequest;
   deps: ProKeylessDeps;
   now: () => number;
+  started: number;
 };
+
+/** チェーンを 1 行読むのに残しておく時間と、1 行に使ってよい時間（鍵つき Pro と同じ）。 */
+const MIN_RESOLVE_MS = 3_000;
+const ROW_BUDGET_MS = 15_000;
+
+/** 鍵の取り戻し方。払った後の答えには必ず付ける。 */
+const KEY_RECOVERY = {
+  url: PRO_KEYLESS_RECOVER_PATH,
+  purpose: PRO_KEYLESS_RECOVERY_PURPOSE,
+} as const;
+
+/** 払ったかもしれない人に言う次の手。新しい支払い条件は一緒に出さない。 */
+const SAME_SIGNATURE_DETAIL =
+  "Do not pay again. Send the same PAYMENT-SIGNATURE to read the result, also after it expires. A new signature is a second payment. If the payment settled and you did not get the API key, POST a wallet signature to key_recovery.url.";
 
 type Intake = {
   payment: BasePaymentPayload;
@@ -76,7 +106,7 @@ function challenge(error?: string) {
       url: `https://vet402.com${PRO_KEYLESS_PATH}`,
       description:
         "30 days of vet402 Pro for the wallet that pays. No API key. 49 USDC on Base (eip155:8453), scheme exact, no automatic renewal." +
-        ` ${proUsdcClientCapNote()}`,
+        ` ${EOA_ONLY_NOTE} ${proUsdcClientCapNote()}`,
       mimeType: "application/json",
       serviceName: "vet402 Pro",
     },
@@ -95,7 +125,8 @@ async function refuse402(request: NextRequest, reason: string): Promise<NextResp
   const headers = new Headers(res.headers);
   headers.set("Cache-Control", "no-store");
   headers.delete("content-length");
-  return NextResponse.json({ ...body, charged: false }, { status: 402, headers });
+  const detail = nextStepFor(reason);
+  return NextResponse.json({ ...body, charged: false, ...(detail ? { detail } : {}) }, { status: 402, headers });
 }
 
 function resourceUrl(request: NextRequest): string {
@@ -117,18 +148,31 @@ function intakeOf(payment: BasePaymentPayload): Intake {
 
 type Granted = { periodEnd: string | null; extended: boolean; plan: string };
 
+/** 払いは記録したが、30 日の付与がまだ書けていない。 */
+function grantPending(tx: string): NextResponse {
+  return json(
+    { error: "pro_grant_pending", charged: true, tx, detail: SAME_SIGNATURE_DETAIL, key_recovery: KEY_RECOVERY },
+    503,
+    { "Retry-After": "2" },
+  );
+}
+
+/**
+ * keyAllowed: この答えで最初の鍵を出してよいか。
+ * settle が終わった認可の署名は、チェーンの calldata で誰でも読める。期限後の再送に鍵を出すと、取引を見ただけの人が
+ * 鍵を取れる。期限後は鍵を出さず、財布の新しい署名が要る recover を案内する（期限内の再送は 2026-12-13 からの動きのまま）。
+ */
 async function respondGranted(
   c: Ctx,
   accountId: string,
   granted: Granted,
   tx: string,
   paymentResponse: string | null,
+  opts: { keyAllowed: boolean; extra?: Record<string, unknown> },
 ): Promise<NextResponse> {
-  const issued = await c.deps.directory.issueFirstKey(accountId);
+  const issued = opts.keyAllowed ? await c.deps.directory.issueFirstKey(accountId) : null;
   const keyId = issued?.id ?? (await c.deps.directory.activeKeyId(accountId));
-  if (!keyId) {
-    return json({ error: "pro_grant_pending", charged: true, tx }, 503, { "Retry-After": "2" });
-  }
+  if (!keyId && opts.keyAllowed) return grantPending(tx);
   const firstDelivery = issued !== null;
   const body: Record<string, unknown> = {
     ok: true,
@@ -141,10 +185,9 @@ async function respondGranted(
     account_id: accountId,
     key_id: keyId,
     api_key: issued?.key ?? null,
+    ...(firstDelivery ? {} : { key_recovery: KEY_RECOVERY }),
+    ...opts.extra,
   };
-  if (!firstDelivery) {
-    body.key_recovery = { url: PRO_KEYLESS_RECOVER_PATH, purpose: PRO_KEYLESS_RECOVERY_PURPOSE };
-  }
   const headers: Record<string, string> = {
     "Access-Control-Expose-Headers": EXPOSE,
     "X-Payment-Status": firstDelivery || granted.extended ? "settled" : "already_settled",
@@ -156,13 +199,13 @@ async function respondGranted(
 async function grantSettled(
   c: Ctx,
   accountId: string,
-  key: AuthorizationKey,
+  row: AuthorizationKey & { validBefore: number },
   tx: string,
   paymentResponse: string | null,
 ): Promise<NextResponse> {
-  const granted = await c.deps.store.fulfillProGrant(key, new Date(c.now()).toISOString(), PRO_USDC_PERIOD_DAYS);
-  if (!granted) return json({ error: "pro_grant_pending", charged: true, tx }, 503, { "Retry-After": "2" });
-  return respondGranted(c, accountId, granted, tx, paymentResponse);
+  const granted = await c.deps.store.fulfillProGrant(row, new Date(c.now()).toISOString(), PRO_USDC_PERIOD_DAYS);
+  if (!granted) return grantPending(tx);
+  return respondGranted(c, accountId, granted, tx, paymentResponse, { keyAllowed: c.now() < row.validBefore * 1000 });
 }
 
 async function chainDecision(c: Ctx, row: PaymentRow): Promise<NextResponse | null> {
@@ -173,52 +216,112 @@ async function chainDecision(c: Ctx, row: PaymentRow): Promise<NextResponse | nu
   const payer = getAddress(row.payer);
   await applyResolution(c.deps.store, row, resolved, await ledgerFor(c, payer));
   const latest = await c.deps.store.get(row);
-  if (resolved.kind === "failed") return refuse402(c.request, latest?.failureReason ?? resolved.reason);
   if (latest?.state === "settled" && latest.tx) {
-    return grantSettled(c, latest.bindingValue, row, latest.tx, latest.paymentResponse);
+    return grantSettled(c, latest.bindingValue, latest, latest.tx, latest.paymentResponse);
   }
+  if (latest?.state === "failed") return refuse402(c.request, latest.failureReason ?? "payment_failed");
   return null;
 }
 
 function waitUnknown(): NextResponse {
   return json(
-    {
-      error: "pro_grant_pending",
-      charged: "unknown",
-      detail: "Do not pay again. Send the same signature to read the result. A new signature is a second payment.",
-    },
+    { error: "pro_grant_pending", charged: "unknown", detail: SAME_SIGNATURE_DETAIL, key_recovery: KEY_RECOVERY },
     202,
+    { "Retry-After": "2" },
   );
 }
 
+function tryAgain(): NextResponse {
+  return json(
+    { error: "temporarily_unavailable", charged: false, detail: "Nothing was charged by this call. Send the same PAYMENT-SIGNATURE again." },
+    503,
+    { "Retry-After": "2" },
+  );
+}
+
+/** 新しい署名を settle する前に、その口座の終わっていない支払いをチェーンで終わらせる（鍵つき Pro と同じ関所）。 */
+async function openRowsDecision(c: Ctx, accountId: string): Promise<AccountOpenDecision> {
+  return confirmAccountOpenRows({
+    store: c.deps.store,
+    resolver: c.deps.resolver ?? null,
+    accountId,
+    ledgerFor: (row) => ledgerFor(c, getAddress(row.payer)),
+    nowMs: c.now(),
+    rowBudgetMs: () => Math.min(PRO_USDC_DEADLINE_MS - (c.now() - c.started) - PRO_USDC_AFTER_SETTLE_MS, ROW_BUDGET_MS),
+    minResolveMs: MIN_RESOLVE_MS,
+    maxRows: PRO_USDC_MAX_SWEEP_ROWS,
+  });
+}
+
+/**
+ * clear なら null。前の支払いの結果か待ちを返し、今の署名は settle しない。
+ * newSignature: 今の署名が、期限の内でまだ受けていない署名か。鍵を出すのはこの時だけ（respondGranted の注）。
+ */
+async function answerOpenRows(c: Ctx, accountId: string, newSignature: boolean): Promise<NextResponse | null> {
+  const decision = await openRowsDecision(c, accountId);
+  if (decision.kind === "clear") return null;
+  if (decision.kind === "hold") {
+    const held = answerHold(c, decision.hold);
+    const body = (await held.json()) as Record<string, unknown>;
+    return json({ ...body, key_recovery: KEY_RECOVERY }, held.status, { "Retry-After": held.headers.get("Retry-After") ?? "2" });
+  }
+  const granted: Granted =
+    decision.kind === "granted" ? decision : { periodEnd: null, extended: false, plan: "pro" };
+  return respondGranted(c, accountId, granted, decision.tx, null, {
+    keyAllowed: newSignature,
+    ...(newSignature ? { extra: NEW_SIGNATURE_NOT_USED } : {}),
+  });
+}
+
 async function continueRow(c: Ctx, intake: Intake, row: PaymentRow): Promise<NextResponse> {
+  if (row.product !== "pro_usdc" || row.bindingKind !== "account") {
+    return json({ error: "payment_already_used", charged: false }, 409);
+  }
   if (row.authHash !== intake.hash) {
     return json({ error: "authorization_conflict", charged: false }, 409);
   }
   if (row.state === "settled" && row.tx) {
-    return grantSettled(c, row.bindingValue, intake.key, row.tx, row.paymentResponse);
+    return grantSettled(c, row.bindingValue, row, row.tx, row.paymentResponse);
   }
   if (row.state === "failed") return refuse402(c.request, row.failureReason ?? "payment_failed");
-  if (row.state === "released") return refuse402(c.request, row.releaseReason ?? "payment_released");
+  const live = Math.floor(c.now() / 1000) < row.validBefore;
+  if (row.state === "released") {
+    // 残高不足などで settle の前に断られた署名。入金してから同じ署名を送れば、期限の前なら払える（低2）。
+    if (live) return claimAndSettle(c, intake, row.bindingValue);
+    // 期限の後は settle しない。ほかの誰かがチェーンに出していれば払われているので、先に読む。
+    return (await answerOpenRows(c, row.bindingValue, false)) ?? refuse402(c.request, await failureOf(c, intake.key));
+  }
   if (row.state === "settling" && row.leaseActive) return waitUnknown();
   const decided = await chainDecision(c, row);
   if (decided) return decided;
-  if (row.settleCalls > 0 || row.state === "pending") return waitUnknown();
+  if (row.settleCalls > 0 || row.state === "pending" || !live) return waitUnknown();
   return claimAndSettle(c, intake, row.bindingValue);
+}
+
+async function failureOf(c: Ctx, key: AuthorizationKey): Promise<string> {
+  const row = await c.deps.store.get(key);
+  return row?.failureReason ?? row?.releaseReason ?? "payment_released";
 }
 
 async function claimAndSettle(c: Ctx, intake: Intake, accountId: string): Promise<NextResponse> {
   const token = randomUUID();
-  const claimed = await c.deps.store.claim(intake.key, intake.hash, token);
+  const validBefore = Number(intake.auth.validBefore);
+  let claimed: PaymentRow | null;
+  try {
+    claimed = await c.deps.store.claim(intake.key, intake.hash, token);
+  } catch (error) {
+    if (isReleasedToSettlingRefused(error)) return releasedResendDeferred(c, validBefore);
+    throw error;
+  }
   if (!claimed) {
     const row = await c.deps.store.get(intake.key);
-    if (row) return continueRow(c, intake, row);
-    return json({ error: "temporarily_unavailable", charged: false }, 503, { "Retry-After": "2" });
+    if (row && row.state !== "released") return continueRow(c, intake, row);
+    return tryAgain();
   }
   if (!(await c.deps.store.markSending(intake.key, token))) {
     const row = await c.deps.store.get(intake.key);
-    if (row) return continueRow(c, intake, row);
-    return json({ error: "temporarily_unavailable", charged: false }, 503, { "Retry-After": "2" });
+    if (row && row.state !== "released") return continueRow(c, intake, row);
+    return tryAgain();
   }
   const outcome = await (c.deps.settlePayment ?? settlePayment)(
     intake.payment,
@@ -234,7 +337,11 @@ async function claimAndSettle(c: Ctx, intake: Intake, accountId: string): Promis
   }
   if (signal.kind === "unknown") {
     await c.deps.store.finishPending(intake.key, token, signal.reason ?? "settle_unknown").catch((error) => logServerErrorSafe("keyless_finish", error));
-    return json({ error: "settlement_unknown", charged: "unknown" }, 503, { "Retry-After": "2" });
+    return json(
+      { error: "settlement_unknown", charged: "unknown", detail: SAME_SIGNATURE_DETAIL, key_recovery: KEY_RECOVERY },
+      503,
+      { "Retry-After": "2" },
+    );
   }
   const tx = signal.result.transaction.toLowerCase();
   const paymentResponse = b64json(signal.result);
@@ -243,46 +350,82 @@ async function claimAndSettle(c: Ctx, intake: Intake, accountId: string): Promis
     await c.deps.store.finishSettled(intake.key, token, { tx, paymentResponse, ledger: await ledgerFor(c, payer) });
   } catch (error) {
     logServerErrorSafe("keyless_record_failed", error);
-    return json({ error: "pro_grant_pending", charged: true, tx }, 503, { "Retry-After": "2" });
+    return grantPending(tx);
   }
-  return grantSettled(c, accountId, intake.key, tx, paymentResponse);
+  return grantSettled(c, accountId, { ...intake.key, validBefore }, tx, paymentResponse);
+}
+
+function freshRow(intake: Intake, accountId: string): NewAuthorization {
+  const terms = proKeylessRequirements();
+  return {
+    ...intake.key,
+    authHash: intake.hash,
+    payTo: terms.payTo.toLowerCase(),
+    asset: terms.asset.toLowerCase(),
+    valueAtomic: PRO_KEYLESS_TERMS.priceAtomic,
+    validAfter: Number(intake.auth.validAfter),
+    validBefore: Number(intake.auth.validBefore),
+    product: "pro_usdc",
+    bindingKind: "account",
+    bindingValue: accountId,
+    apiKeyId: null,
+  };
+}
+
+/**
+ * 記録に無い認可を、facilitator が「使用済み」と言った。誰かがチェーンに出したので、49 USDC は動いたかもしれない。
+ * 行を残してチェーンに聞く。着金していれば付与し、決まらなければ cron が読み続ける。新しい支払い条件は出さない。
+ */
+async function answerUsedNonce(c: Ctx, intake: Intake, accountId: string): Promise<NextResponse> {
+  await c.deps.store.insertReceived(freshRow(intake, accountId));
+  const row = await c.deps.store.get(intake.key);
+  return (row && (await chainDecision(c, row))) || waitUnknown();
 }
 
 export async function handleProKeyless(request: NextRequest, deps: ProKeylessDeps): Promise<NextResponse> {
   const now = deps.nowMs ?? Date.now;
-  const c: Ctx = { request, deps, now };
+  const c: Ctx = { request, deps, now, started: now() };
   const header = request.headers.get("PAYMENT-SIGNATURE");
   if (!header) return payment402();
 
-  const nowSec = Math.floor(now() / 1000);
   let payment: BasePaymentPayload;
   try {
-    payment = parsePaymentHeader(header, nowSec, proKeylessRequirements());
+    payment = parsePaymentShape(header, proKeylessRequirements());
   } catch (error) {
-    const reason = error instanceof Error ? error.message : "payment_invalid";
-    return refuse402(request, reason);
+    return refuse402(request, error instanceof BadPayment ? error.reason : "payment_invalid");
   }
+  if (!(await checkSignature(payment))) {
+    const signedBy = payment.payload as { signature?: unknown; authorization: { from: string } };
+    return refuse402(request, await signatureRefusal(signedBy.authorization, signedBy.signature));
+  }
+
+  // 期限の検査より先に、もう受けた署名かを読む。払い終えた人に新しい支払い条件だけを返すと、二重に払わせる（2026-12-23 高1）。
   const intake = intakeOf(payment);
   const auth = intake.auth;
+  const existing = await deps.store.get(intake.key);
+  if (existing) return continueRow(c, intake, existing);
+
+  const nowSec = Math.floor(now() / 1000);
+  const clock = paymentClockRefusal(payment, nowSec, PLAN_MIN_VALIDITY_SEC);
+  // 同じ財布の終わっていない支払いを先に終わらせる。期限切れの署名でも、前の支払いの結果は返す。
+  const known = await deps.directory.accountIdForPayer(intake.key.payer);
+  if (known) {
+    const earlier = await answerOpenRows(c, known, clock === null);
+    if (earlier) return earlier;
+  }
+
+  if (clock) return refuse402(request, clock);
   if (Number(auth.validBefore) > nowSec + PRO_USDC_MAX_VALID_BEFORE_AHEAD_SEC) {
     return refuse402(request, "valid_before_too_late");
   }
   if (Number(auth.validBefore) - Math.max(Number(auth.validAfter), nowSec) > PRO_USDC_MAX_WINDOW_SEC) {
     return refuse402(request, "authorization_window_too_long");
   }
-  if (!(await checkSignature(payment))) return refuse402(request, "signature_does_not_match_from");
-
-  const existing = await deps.store.get(intake.key);
-  if (existing) {
-    if (existing.product !== "pro_usdc" || existing.bindingKind !== "account") {
-      return json({ error: "payment_already_used", charged: false }, 409);
-    }
-    return continueRow(c, intake, existing);
-  }
 
   if (!(deps.cdpConfigured ?? cdpConfigured)()) {
     return json({ error: "facilitator_unconfigured", charged: false }, 503);
   }
+  let usedNonce = false;
   try {
     const verified = await (deps.verifyPayment ?? verifyPayment)(
       payment,
@@ -294,41 +437,22 @@ export async function handleProKeyless(request: NextRequest, deps: ProKeylessDep
     if (!verified.isValid) {
       const raced = await deps.store.get(intake.key);
       if (raced) return continueRow(c, intake, raced);
-      return refuse402(request, verified.invalidReason ?? "payment_invalid");
+      if (!nonceWasUsed(verified.invalidReason)) return refuse402(request, verified.invalidReason ?? "payment_invalid");
+      usedNonce = true;
     }
   } catch {
     return json({ error: "facilitator_unavailable", charged: false }, 502);
   }
+  if (!usedNonce && now() - c.started > PRO_USDC_SETTLE_START_BY_MS) {
+    return json({ error: "too_slow_retry", charged: false }, 503, { "Retry-After": "1" });
+  }
 
   const { accountId } = await deps.directory.ensure(intake.key.payer);
-  const open = await deps.store.listOpenProRows(accountId, 1);
-  if (open.length > 0) {
-    return json(
-      {
-        error: "previous_authorization_live",
-        charged: false,
-        detail: "A previous signature for this wallet is still open. Send that signature again, or wait until it expires.",
-      },
-      202,
-    );
-  }
-  const inserted = await deps.store.insertReceived({
-    ...intake.key,
-    authHash: intake.hash,
-    payTo: proKeylessRequirements().payTo.toLowerCase(),
-    asset: proKeylessRequirements().asset.toLowerCase(),
-    valueAtomic: PRO_KEYLESS_TERMS.priceAtomic,
-    validAfter: Number(auth.validAfter),
-    validBefore: Number(auth.validBefore),
-    product: "pro_usdc",
-    bindingKind: "account",
-    bindingValue: accountId,
-    apiKeyId: null,
-  });
-  if (!inserted) {
+  if (usedNonce) return answerUsedNonce(c, intake, accountId);
+  if (!(await deps.store.insertReceived(freshRow(intake, accountId)))) {
     const row = await deps.store.get(intake.key);
-    if (!row) return json({ error: "temporarily_unavailable", charged: false }, 503, { "Retry-After": "1" });
-    return continueRow(c, intake, row);
+    if (row) return continueRow(c, intake, row);
+    return (await answerOpenRows(c, accountId, true)) ?? tryAgain();
   }
   return claimAndSettle(c, intake, accountId);
 }
@@ -345,8 +469,8 @@ function readRecovery(body: unknown, nowMs: number): { ok: true; value: Recovery
   if (!isAddress(payer) || !/^0x[0-9a-f]{64}$/.test(nonce) || !/^0x[0-9a-fA-F]+$/.test(signature)) {
     return { ok: false, status: 400, error: "invalid_request" };
   }
-  if (issuedAt !== new Date(issuedAt).toISOString()) return { ok: false, status: 400, error: "invalid_request" };
   const at = Date.parse(issuedAt);
+  if (!Number.isFinite(at) || issuedAt !== new Date(at).toISOString()) return { ok: false, status: 400, error: "invalid_request" };
   if (at - nowMs > PRO_KEYLESS_RECOVERY_FUTURE_MS) return { ok: false, status: 401, error: "recovery_signature_expired" };
   if (nowMs - at > PRO_KEYLESS_RECOVERY_MAX_AGE_MS) return { ok: false, status: 401, error: "recovery_signature_expired" };
   return { ok: true, value: { payer, issuedAt, nonce, signature: signature as Hex } };
@@ -361,7 +485,13 @@ export async function handleProKeylessRecovery(request: NextRequest, deps: ProKe
     return json({ error: "invalid_request" }, 400);
   }
   const read = readRecovery(parsed, nowMs);
-  if (!read.ok) return json({ error: read.error }, read.status);
+  if (!read.ok) {
+    const detail =
+      read.error === "recovery_signature_expired"
+        ? "issued_at must be within 10 minutes of the server time. Set the clock of the signing device to the current time and sign a new message."
+        : undefined;
+    return json({ error: read.error, ...(detail ? { detail, server_time: new Date(nowMs).toISOString() } : {}) }, read.status);
+  }
   const { payer, issuedAt, nonce, signature } = read.value;
   const message = proKeylessRecoveryMessage({ payer, issuedAt, nonce });
   let signed = false;
@@ -373,7 +503,26 @@ export async function handleProKeylessRecovery(request: NextRequest, deps: ProKe
   if (!signed) return json({ error: "recovery_signature_invalid" }, 401);
   const accountId = await deps.directory.accountIdForPayer(payer);
   if (!accountId) return json({ error: "keyless_account_not_found" }, 404);
-  if (!(await deps.directory.hasPaid(accountId))) return json({ error: "pro_not_paid" }, 403);
+  // 払ったのに記帳がまだの人（応答を失った・facilitator が時間切れ）は、cron を待たずにここでチェーンを読んで付与する。
+  // 取り戻しの署名はまだ使わない。決まらない時に、同じ署名でもう一度聞けるようにする。
+  const c: Ctx = { request, deps, now: deps.nowMs ?? Date.now, started: nowMs };
+  await deps.store.fulfillOutstandingProGrants(accountId, new Date(nowMs).toISOString(), PRO_USDC_PERIOD_DAYS);
+  if (!(await deps.directory.hasPaid(accountId))) {
+    const decision = await openRowsDecision(c, accountId);
+    // previous_authorization_live は settle の前に断った署名（残高不足など）。まだ払われていない。
+    if (decision.kind === "hold" && decision.hold.shape !== "previous_authorization_live") {
+      return json(
+        {
+          error: "pro_grant_pending",
+          charged: "unknown",
+          detail: "A payment from this wallet is not confirmed on chain yet. Do not pay again. Send this same recovery message again after Retry-After, or a new one after 10 minutes.",
+        },
+        202,
+        { "Retry-After": "30" },
+      );
+    }
+    if (!(await deps.directory.hasPaid(accountId))) return json({ error: "pro_not_paid" }, 403);
+  }
   const claimed = await deps.directory.claimRecovery({
     messageHash: recoveryMessageHash(message),
     payer,
