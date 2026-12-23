@@ -248,7 +248,14 @@ test("key-less Pro: a payment someone else already sent to the chain goes to the
   assert.equal(w.settles.length, 0);
 });
 
-for (const [name, make] of [["Pro", proWorld], ["seller plan", sellerPlanWorld]] as const) {
+/** verifying の状態がまだ無い DB（移行の前）。verify が通ってから行を入れる道。 */
+async function sellerPlanWorldBeforeVerifying() {
+  const w = await sellerPlanWorld();
+  w.deps.store.canWriteVerifying = async () => false;
+  return w;
+}
+
+for (const [name, make] of [["Pro", proWorld], ["seller plan", sellerPlanWorld], ["seller plan without the verifying state", sellerPlanWorldBeforeVerifying]] as const) {
   test(`${name}: a payment vet402 has no record of is not given to whoever shows it, and is never called "not charged"`, async () => {
     // 公開の取引から誰でもヘッダを組み直せる。口座や host の持ち主と、払った人が同じだとは言えない（独立点検 低4）。
     const w = await make();
@@ -258,7 +265,7 @@ for (const [name, make] of [["Pro", proWorld], ["seller plan", sellerPlanWorld]]
       w.clock.aheadMs = later * 1000;
       const res = await w.pay(header);
       const body = await read(res);
-      if (later > 540 && name === "Pro") {
+      if (later > 540 && name !== "seller plan") {
         // 期限の後は、この口に記録が無く、期限切れの署名として断る。
         assert.equal(res.status, 402);
         continue;
