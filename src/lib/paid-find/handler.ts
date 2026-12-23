@@ -157,11 +157,9 @@ export async function handlePaidFind(
     settleStartBy: SETTLE_START_BY_MS,
     product: "paid_find",
     ledgerRoute: "paid:find",
-    // 同じ認可の再送は 402 payment_already_used にしない。
-    // q/url が違っても新しい settle はしない。支払いが settled（チェーンがそう言うときを含む）なら、
-    // 行の binding に残る元の URL で find をやり直す。409 にすると「この URL には新しい署名を」と読め、
-    // 応答を落としたクライアントがもう一度払う。まだ settle していない別 URL は 409 のまま（答えをただでは出さない）。
-    answerBoundTarget: true,
+    // 同じ認可を同じ URL に再送すれば、同じ問いの答えを返す。別の q/url は 409 payment_bound_to_another_request で、
+    // 「最初の URL に送れば答えが出る」と言い、元の問いは返さない。払い終えた署名はチェーンから誰でも組み直せるので、
+    // 元の答えを返すと、財布のアドレスを見た人に、その人が何を探したかが分かる（2026-12-23）。
     // settle 前で止まった行と pending は、Pro と同じく先にチェーンを読んで決める。
     // settled なら facilitator を呼ばない。failed ならその理由の 402（payment_already_used ではない）。
     // まだ使われていなければ、find には sweep が無いのでここで 1 回 settle する。

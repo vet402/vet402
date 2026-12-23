@@ -2,11 +2,13 @@
 // PAID_CHECK_HARD_END_MS、BaseCoreResponders、BaseCoreDeps、handleBasePaidCore を export する。
 // 入口: PAID_CHECK_HARD_END_MS、BaseCoreResponders、BaseCoreDeps、handleBasePaidCore。
 // ============================================================
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { NextRequest, NextResponse } from "next/server";
 import { getAddress } from "viem";
 import { handleCheck } from "@/lib/api/check-handler";
+import { consumeIpRateLimit, getClientIp, refundIpRateLimit } from "@/lib/api/ip-rate-limit";
 import { publicRateLimit } from "@/lib/api/public-route";
+import { ipCounterKey } from "@/lib/decision/lookup-caller";
 import { mcpDeps } from "@/lib/mcp/deps";
 import {
   BadPayment,
@@ -55,8 +57,12 @@ import { PAID_CHECK_ROUTE } from "./config";
  *   - 別の URL に同じヘッダ・同じ nonce の別の認可 → 409。行に触れない（A7・A10）
  * 2026-12-23（監査 高2）: 鍵なしの超過分と有料の RWA の 2 本もここを通る。違いは Ctx の任意の欄だけで渡す
  * （bindingUrl・minValiditySec・waitForHolderMs・withholdOnFailedSettle・scheme）。欄を渡さない有料チェックの答えは変わらない。
- * paid_find は answerBoundTarget と resolveBeforeResettle を立てる。settled 済みの別 q/url は
- * 元の URL の答えを返し、payment_already_used の 402 は返さない。
+ * paid_find は resolveBeforeResettle を立てる。別の q/url に送られた署名は、ほかの入口と同じ 409（元の問いは言わない）。
+ *
+ * 再送で答えを渡す範囲（2026-12-23 独立点検 中2・全部の入口で同じ）: 払い終えた署名はチェーンの calldata で誰でも組み直せるので、
+ * 答えは「払われた 1 回分」を取り損ねた人のための物に限る。期限（validBefore）から RESEND_WINDOW_SEC まで、呼び手ごとに
+ * RESEND_LIMIT 回。答えを保存しないのは、調べた URL の判定を財布のアドレスと並べて残す物を増やさないため。
+ * 回数を支払いごとでなく呼び手ごとに数えるのは、他人が使い切って払った人を締め出せないようにするため。
  */
 
 /** 設計書 §2.6: 開始から 57 s で全部を終える（route の maxDuration 60 s）。待つのは min(25 s, HARD_END − 5 s) まで。 */
@@ -148,11 +154,6 @@ type Ctx = {
   product?: PaymentProduct;
   /** 台帳の route。既定は paid:check。 */
   ledgerRoute?: string;
-  /**
-   * paid_find。結び付いた URL と違う再送でも 409 にせず、行に残る元の URL の答えを返す。
-   * 新しい settle はしない。まだ settle していない別 URL は 409 のまま。
-   */
-  answerBoundTarget?: boolean;
   /**
    * paid_find。received と、settle を送る前に止まった settling は、先にチェーンを読む。
    * pending はどちらの経路でも読む（resolver が null なら読まない）。
@@ -281,18 +282,10 @@ function isChargeable(c: Ctx, answer: Response, body: unknown): boolean {
 
 const targetOf = (c: Ctx) => `${c.request.method} ${c.bindingUrl ?? c.resourceUrl}`;
 
-function answerRequest(c: Ctx, row: PaymentRow): NextRequest {
-  const bound = targetOf(c);
-  if (row.bindingValue === bound) return c.request;
-  const prefix = `${c.request.method} `;
-  if (!row.bindingValue.startsWith(prefix)) return c.request;
-  return new NextRequest(row.bindingValue.slice(prefix.length), { headers: c.request.headers });
-}
-
-async function buildAnswer(c: Ctx, request: NextRequest = c.request): Promise<{ answer: Response; chargeable: boolean }> {
+async function buildAnswer(c: Ctx): Promise<{ answer: Response; chargeable: boolean }> {
   const answer = c.deps.buildAnswer
-    ? await c.deps.buildAnswer(request)
-    : await (c.deps.handleCheck ?? handleCheck)(request, mcpDeps());
+    ? await c.deps.buildAnswer(c.request)
+    : await (c.deps.handleCheck ?? handleCheck)(c.request, mcpDeps());
   if (answer.status !== 200) return { answer, chargeable: false };
   const body = await answer.clone().json().catch(() => null);
   return { answer, chargeable: isChargeable(c, answer, body) };
@@ -303,23 +296,67 @@ async function ledgerFor<P>(c: CoreCtx<P>, payer: string | null): Promise<Ledger
   return { rail: "x402", payer, route: c.ledgerRoute ?? PAID_CHECK_ROUTE, isOwnWallet: isOwn };
 }
 
+/** 再送に答えを渡す時間（期限 validBefore から）と、呼び手（IP）ごとの回数。 */
+export const RESEND_WINDOW_SEC = 86_400;
+export const RESEND_LIMIT = 10;
+
+/**
+ * 払った後の再送に、答えを渡してよいか。渡すなら give を呼ぶ。答えを作れなかった回は数えない。
+ * 断る答えに新しい支払い条件は付けない。
+ */
+async function withinResendLimit(c: Ctx, row: PaymentRow, give: () => Promise<NextResponse>): Promise<NextResponse> {
+  const nowSec = c.deps.clockSec?.() ?? Date.now() / 1000;
+  const paid = { charged: row.state === "settled" ? false : "unknown", already_paid: row.state === "settled" ? true : "unknown" };
+  if (nowSec > row.validBefore + RESEND_WINDOW_SEC) {
+    return json(
+      {
+        error: "resend_window_over",
+        ...paid,
+        message:
+          "This payment header was used earlier. The same header returns its answer for 24 hours after validBefore, and that time is over. " +
+          "This request took no payment. If the answer never reached you, send the transaction hash to support@vet402.com. Sign a new payment only to buy a new answer.",
+      },
+      410,
+      c.r.exposeHeaders({}),
+    );
+  }
+  // 鍵は支払いと IP の hash。支払いの横に生の IP を残さない。
+  const caller = ipCounterKey(getClientIp(c.request) ?? "unknown");
+  const bucket = `paid-resend:${createHash("sha256").update([row.network, row.payer, row.nonce, caller].join("|")).digest("hex")}`;
+  const used = await consumeIpRateLimit(bucket, RESEND_LIMIT, RESEND_WINDOW_SEC * 1000);
+  if (used.unavailable) return recordUnreadable(c);
+  if (!used.allowed) {
+    return json(
+      {
+        error: "resend_limit_reached",
+        ...paid,
+        message:
+          `This payment header already returned its answer ${RESEND_LIMIT} times to this caller. This request took no payment. ` +
+          "Use the answer you have. Sign a new payment only to buy a new answer.",
+      },
+      429,
+      c.r.exposeHeaders({ "Retry-After": String(used.retryAfter ?? RESEND_WINDOW_SEC) }),
+    );
+  }
+  const res = await give();
+  if (res.status !== 200) await refundIpRateLimit(bucket).catch((err) => logServerErrorSafe("paid_resend_refund", err));
+  return res;
+}
+
 /** 決着済みの行に答えを返す（X-Payment-Status: already_settled。client_usage は数えない）。 */
-async function answerAlreadySettled(
-  c: Ctx,
-  row: PaymentRow,
-  built?: { answer: Response },
-  request?: NextRequest,
-): Promise<NextResponse> {
-  const { answer } = built ?? (await buildAnswer(c, request ?? c.request));
-  const extra: Record<string, string> = { "X-Payment-Status": "already_settled" };
-  if (row.paymentResponse) extra["PAYMENT-RESPONSE"] = row.paymentResponse;
-  if (answer.status !== 200) return paidButNoAnswer(c, answer, extra, true);
-  return new NextResponse(await answer.text(), { status: answer.status, headers: c.r.answerHeaders(answer, extra) });
+async function answerAlreadySettled(c: Ctx, row: PaymentRow, built?: { answer: Response }): Promise<NextResponse> {
+  return withinResendLimit(c, row, async () => {
+    const { answer } = built ?? (await buildAnswer(c));
+    const extra: Record<string, string> = { "X-Payment-Status": "already_settled" };
+    if (row.paymentResponse) extra["PAYMENT-RESPONSE"] = row.paymentResponse;
+    if (answer.status !== 200) return paidButNoAnswer(c, answer, extra, true);
+    return new NextResponse(await answer.text(), { status: answer.status, headers: c.r.answerHeaders(answer, extra) });
+  });
 }
 
 /** 結果が分からない行に、初回と同じ答えを返す（答えは渡す。X-Payment-Status: unknown）。 */
-async function answerUnknown(c: Ctx, built?: { answer: Response }, request?: NextRequest): Promise<NextResponse> {
-  const { answer } = built ?? (await buildAnswer(c, request ?? c.request));
+async function answerUnknown(c: Ctx, built?: { answer: Response }): Promise<NextResponse> {
+  const { answer } = built ?? (await buildAnswer(c));
   if (answer.status !== 200) return paidButNoAnswer(c, answer, { "X-Payment-Status": "unknown" }, "unknown");
   return new NextResponse(await answer.text(), { status: answer.status, headers: c.r.answerHeaders(answer, { "X-Payment-Status": "unknown" }) });
 }
@@ -505,9 +542,9 @@ async function firstSight<P>(c: CoreCtx<P>, intake: Intake<P>): Promise<FirstSig
 }
 
 /** チェーンが settled / failed なら、その答え。決められなければ null（facilitator は呼ばない）。 */
-async function chainDecision<P>(c: CoreCtx<P>, row: PaymentRow, request: NextRequest, built?: { answer: Response }): Promise<NextResponse | null> {
+async function chainDecision<P>(c: CoreCtx<P>, row: PaymentRow, built?: { answer: Response }): Promise<NextResponse | null> {
   const resolved = await tryResolve(c, row);
-  if (resolved?.state === "settled") return answerAlreadySettled(c, resolved, built, request);
+  if (resolved?.state === "settled") return answerAlreadySettled(c, resolved, built);
   if (resolved?.state === "failed") return c.r.payment402(c.request, resolved.failureReason ?? "payment_failed") as Promise<NextResponse>;
   return null;
 }
@@ -517,14 +554,11 @@ async function continueRow<P>(c: CoreCtx<P>, intake: Intake<P>, first: PaymentRo
   let row = first;
   for (let step = 0; step < 4; step++) {
     if (row.authHash !== intake.hash) return conflict(c, "auth_hash");
-    const sameBinding = row.bindingValue === intake.target;
-    if (!sameBinding && !c.answerBoundTarget) return conflict(c, "binding");
-    const request = answerRequest(c, row);
-    const replayBuilt = sameBinding ? built : undefined;
+    if (row.bindingValue !== intake.target) return conflict(c, "binding");
 
     switch (row.state) {
       case "settled":
-        return answerAlreadySettled(c, row, replayBuilt, request);
+        return answerAlreadySettled(c, row, built);
       case "failed":
         return c.r.payment402(c.request, row.failureReason ?? "payment_failed") as Promise<NextResponse>;
       case "released": {
@@ -534,17 +568,16 @@ async function continueRow<P>(c: CoreCtx<P>, intake: Intake<P>, first: PaymentRo
         return c.r.payment402(c.request, row.releaseReason ?? "payment_released") as Promise<NextResponse>;
       }
       case "pending": {
-        const decided = await chainDecision(c, row, request, replayBuilt);
+        const decided = await chainDecision(c, row, built);
         if (decided) return decided;
         if (c.withholdOnFailedSettle && row.lastError?.startsWith(SETTLE_FAILED)) return unconfirmed(c);
-        return answerUnknown(c, replayBuilt, request);
+        return withinResendLimit(c, row, () => answerUnknown(c, built));
       }
       case "received": {
         if (c.resolveBeforeResettle) {
-          const decided = await chainDecision(c, row, request, replayBuilt);
+          const decided = await chainDecision(c, row, built);
           if (decided) return decided;
         }
-        if (!sameBinding) return conflict(c, "binding");
         const b = built ?? (await buildAnswer(c));
         if (!b.chargeable) {
           await c.deps.store.releaseReceived(intake.key, intake.hash, "answer_not_chargeable").catch((err) => logServerErrorSafe("payment_core_release", err));
@@ -557,10 +590,9 @@ async function continueRow<P>(c: CoreCtx<P>, intake: Intake<P>, first: PaymentRo
         if (!row.leaseActive) {
           if (row.settleCalls === 0) {
             if (c.resolveBeforeResettle) {
-              const decided = await chainDecision(c, row, request, replayBuilt);
+              const decided = await chainDecision(c, row, built);
               if (decided) return decided;
             }
-            if (!sameBinding) return conflict(c, "binding");
             const b = built ?? (await buildAnswer(c));
             if (!b.chargeable) return c.r.attachChargedFalse(b.answer, c.request) as Promise<NextResponse>;
             if (c.now() - c.started > c.settleStartBy) return c.r.tooSlow();
@@ -662,7 +694,7 @@ async function claimAndSettle<P>(c: CoreCtx<P>, intake: Intake<P>, built: { answ
     if (c.withholdOnFailedSettle && signal.reason) {
       const row = await store.get(intake.key).catch(() => null);
       const readable = c.now() - c.started <= (c.chainReadStartBy ?? 0);
-      return (row && readable ? await chainDecision(c, row, c.request, built) : null) ?? unconfirmed(c);
+      return (row && readable ? await chainDecision(c, row, built) : null) ?? unconfirmed(c);
     }
     return answerUnknown(c, built);
   }

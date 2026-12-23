@@ -141,6 +141,8 @@ type Lane = {
   sign(input?: SignInput): Promise<string>;
   /** other: 別の問い（別の URL・別の財布）。 */
   pay(header: string, other?: boolean): Promise<Response>;
+  /** 答えを作れない状態にする。数え方は 3 つの口で同じ芯なので、偽物で作れる口だけに持たせる。 */
+  breakAnswer?(on: boolean): void;
   /** 答えの中身が入っているか。 */
   hasContent(body: Record<string, unknown>): boolean;
 };
@@ -154,6 +156,8 @@ const rwa = (get: typeof RWA_BASE_GET, path: string) => (header: string, other?:
 const signBase = (amount: string) => async (i: SignInput = {}) =>
   b64json(await signBasePayment({ amount, payTo: PAY_TO, account: i.account, nonce: i.nonce, validBefore: i.until }));
 
+let overageDown = false;
+
 const LANES: Lane[] = [
   {
     name: "keyless overage",
@@ -166,10 +170,11 @@ const LANES: Lane[] = [
         new NextRequest(`https://vet402.com/api/v1/decision?url=${target}`, { headers: { "PAYMENT-SIGNATURE": header, "x-real-ip": ip } }),
         {},
         "overage:decision",
-        async () => reply({ recommendation: "ALLOW", canonical_url: target }),
+        async () => (overageDown ? reply({ error: "temporarily_unavailable" }, 503) : reply({ recommendation: "ALLOW", canonical_url: target })),
         { paymentStore: w.store, paymentResolver: w.resolver, sleep: (ms) => new Promise((r) => setTimeout(r, ms / 50)) },
       );
     },
+    breakAnswer: (on) => void (overageDown = on),
     hasContent: (b) => b.recommendation !== undefined,
   },
   {
@@ -345,6 +350,53 @@ for (const lane of LANES) {
     assert.equal(w.settles, 1);
   });
 
+  test(`${lane.name}: a resend gives the answer for 24 hours after validBefore, then no answer and no new terms`, async () => {
+    const until = nowSec() + 120;
+    const header = await lane.sign({ until });
+    assert.equal((await lane.pay(header)).status, 200);
+    await later(120 + 86_400 - 60);
+    const last = await read(lane, await lane.pay(header));
+    assert.equal(last.status, 200, last.at);
+    assert.equal(last.content, true);
+    await later(120);
+    const over = await read(lane, await lane.pay(header));
+    assert.equal(over.status, 410, over.at);
+    assert.equal(over.body.error, "resend_window_over");
+    assert.equal(over.body.already_paid, true);
+    assert.equal(over.body.accepts, undefined);
+    assert.equal(over.content, false);
+    assert.match(String(over.body.message), /support@vet402\.com/);
+    assert.equal(w.settles, 1);
+  });
+
+  test(`${lane.name}: one caller gets 10 resends; a stranger using up theirs does not use up the payer's; a failed answer is not counted`, async () => {
+    const header = await lane.sign();
+    const payer = ip;
+    assert.equal((await lane.pay(header)).status, 200);
+    ip = `203.0.113.${++caller}`; // 公開の取引からヘッダを組み直した他人
+    for (let i = 0; i < 10; i++) assert.equal((await lane.pay(header)).status, 200);
+    for (let i = 0; i < 3; i++) {
+      const stopped = await read(lane, await lane.pay(header));
+      assert.equal(stopped.status, 429, stopped.at);
+      assert.equal(stopped.body.error, "resend_limit_reached");
+      assert.equal(stopped.body.accepts, undefined);
+      assert.equal(stopped.content, false);
+    }
+    ip = payer;
+    if (lane.breakAnswer) {
+      lane.breakAnswer(true);
+      for (let i = 0; i < 12; i++) {
+        const failed = await read(lane, await lane.pay(header));
+        assert.equal(failed.status, 503, failed.at);
+        notAskedToPayAgain(failed);
+      }
+      lane.breakAnswer(false);
+    }
+    for (let i = 0; i < 10; i++) assert.equal((await read(lane, await lane.pay(header))).content, true);
+    assert.equal((await lane.pay(header)).status, 429);
+    assert.equal(w.settles, 1);
+  });
+
   test(`${lane.name}: only the paid question, and only the holder of the signature, get the answer`, async () => {
     const account = freshAccount();
     const nonce = newNonce();
@@ -451,16 +503,19 @@ test("USDG on chain: settled, unused, canceled, late logs and an unreadable node
   const use = (nonce: bigint, over: Partial<{ to: string; value: bigint; tx: string | null }> = {}) =>
     w.usdg.use({ payer: account.address, nonce, to: usdgTerms().payTo, value: 10_000n, tx: `0x${randomBytes(32).toString("hex")}`, ...over });
   const resolve = (a: ReturnType<typeof row>) => createUsdgChainResolver(w.usdg.rpc).resolve(a);
-  const [paid, canceled, elsewhere, unused] = [newNonce(), newNonce(), newNonce(), newNonce()].map(BigInt) as [bigint, bigint, bigint, bigint];
+  const [paid, canceled, elsewhere, unused, short] = [newNonce(), newNonce(), newNonce(), newNonce(), newNonce()].map(BigInt) as [bigint, bigint, bigint, bigint, bigint];
   await later(5);
   use(paid);
   use(canceled, { tx: null });
   use(elsewhere, { to: OTHER_WALLET });
+  use(short, { value: 9_999n });
   await later(5);
   assert.equal((await resolve(row(paid))).kind, "settled");
   assert.equal((await resolve(row(unused))).kind, "open");
   // 別の nonce の送金を、この nonce の支払いと取り違えない。期限の前は「まだ分からない」。
   assert.equal((await resolve(row(canceled))).kind, "pending");
+  // 宛先も nonce も合っていて、額だけ足りない送金は、支払いと数えない。
+  assert.equal((await resolve(row(short))).kind, "pending");
   w.usdg.logsMissing = true;
   assert.equal((await resolve(row(paid))).kind, "pending");
   w.usdg.logsMissing = false;
@@ -468,6 +523,7 @@ test("USDG on chain: settled, unused, canceled, late logs and an unreadable node
   assert.equal((await resolve(row(paid))).kind, "settled");
   assert.deepEqual(await resolve(row(canceled)), { kind: "failed", reason: "used_elsewhere" });
   assert.deepEqual(await resolve(row(elsewhere)), { kind: "failed", reason: "used_elsewhere" });
+  assert.deepEqual(await resolve(row(short)), { kind: "failed", reason: "used_elsewhere" });
   assert.deepEqual(await resolve(row(unused)), { kind: "failed", reason: "expired_unused" });
   w.usdg.down = true;
   assert.equal((await resolve(row(paid))).kind, "pending");

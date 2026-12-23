@@ -217,31 +217,28 @@ test("a settled signature sent again returns that find and the original payment 
   }
 });
 
-test("a settled signature sent with a different q returns the original find and does not settle or ask for payment", async () => {
+test("a settled signature sent with a different q is 409, says where the answer is, and does not reveal what was asked", async () => {
+  // 払い終えた署名はチェーンから誰でも組み直せる。元の問いを返すと、その財布の人が何を探したかが他人に分かる。
   const fx = facilitator(settled);
   const store = createMemoryPaymentStore();
   const payment = await signedPayment({ nonce: "0x" + "32".repeat(32) });
-  const seen: string[] = [];
-  const handleFind = async (request: NextRequest) => {
-    const q = new URL(request.url).searchParams.get("q") ?? "";
-    seen.push(q);
-    const body = q === "weather" ? HIT : { ...HIT, input: q, alternatives: [{ url: "https://wrong.example/other" }] };
-    return new Response(JSON.stringify(body), { status: 200, headers: { "content-type": "application/json" } });
-  };
-  const deps = { handleFind, paymentStore: store, paymentResolver: null };
+  const deps = { handleFind: findOf(HIT), paymentStore: store, paymentResolver: null };
   try {
-    const first = await handlePaidFind(paidRequest(payment, "weather"), deps);
-    assert.equal(first.status, 200);
-    const saved = first.headers.get("PAYMENT-RESPONSE");
+    assert.equal((await handlePaidFind(paidRequest(payment, "weather"), deps)).status, 200);
     const second = await handlePaidFind(paidRequest(payment, "other"), deps);
-    assert.equal(second.status, 200);
-    assert.equal(second.headers.get("X-Payment-Status"), "already_settled");
-    assert.equal(second.headers.get("PAYMENT-RESPONSE"), saved);
+    assert.equal(second.status, 409);
     assert.equal(second.headers.get("PAYMENT-REQUIRED"), null);
-    assert.deepEqual(await second.json(), HIT);
+    const text = await second.text();
+    const body = JSON.parse(text);
+    assert.equal(body.error, "payment_bound_to_another_request");
+    assert.match(body.message, /same URL you first used/);
+    assert.equal(body.accepts, undefined);
+    assert.equal(text.includes("weather"), false);
     assert.equal(fx.settles().length, 1);
-    assert.ok(seen.includes("weather"));
-    assert.equal(seen.includes("other"), false);
+    // 払った人は、最初の URL に送れば答えを受け取れる。
+    const own = await handlePaidFind(paidRequest(payment, "weather"), deps);
+    assert.equal(own.headers.get("X-Payment-Status"), "already_settled");
+    assert.deepEqual(await own.json(), HIT);
   } finally {
     fx.restore();
   }
@@ -386,7 +383,7 @@ async function seedReceived(store: ReturnType<typeof createMemoryPaymentStore>, 
   });
 }
 
-test("a row that stopped before settle is settled from the chain and a different q still returns the original find", async () => {
+test("a row that stopped before settle is settled from the chain, and the original q gets the find", async () => {
   const calls: string[] = [];
   const pay = injected(async () => ({ kind: "settled" as const, result: { success: true, transaction: TX, network: "eip155:8453", payer: payer.address } }));
   const store = createMemoryPaymentStore();
@@ -397,7 +394,7 @@ test("a row that stopped before settle is settled from the chain and a different
     seen.push(new URL(request.url).searchParams.get("q") ?? "");
     return new Response(JSON.stringify(HIT), { status: 200, headers: { "content-type": "application/json" } });
   };
-  const res = await handlePaidFind(paidRequest(payment, "other"), {
+  const res = await handlePaidFind(paidRequest(payment), {
     handleFind,
     paymentStore: store,
     paymentResolver: chainResolver("settled", calls),
