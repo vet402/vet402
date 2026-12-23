@@ -192,8 +192,7 @@ function remember(store, key, job, url, result, outcome) {
         deliveryReason: result.delivery?.reason ?? null,
     };
     store.put(key, record);
-    if (outcome !== "paid")
-        store.put(job, record);
+    store.put(job, record);
 }
 function held(prior, undelivered, spentMicros, extra) {
     return {
@@ -214,7 +213,7 @@ function held(prior, undelivered, spentMicros, extra) {
                 deliveryReason: prior.deliveryReason ?? "no_response",
             },
         },
-        paymentState: prior.txHash === null ? "may_have_paid" : "paid",
+        paymentState: prior.outcome === "paid" ? "paid" : "may_have_paid",
     };
 }
 function signedMicrosOf(result) {
@@ -267,24 +266,46 @@ export async function findAndPay(source, init, options) {
         });
     }
     catch {
+        const stop = store.get(job);
+        if (stop)
+            return held(stop, [], 0, []);
         return blank("refused", ["find_unavailable"]);
     }
-    if (!found.ok)
+    if (!found.ok) {
+        const stop = store.get(job);
+        if (stop)
+            return held(stop, [], 0, []);
         return blank("refused", ["find_unavailable"]);
+    }
     let parsed;
     try {
         parsed = await found.json();
     }
     catch {
+        const stop = store.get(job);
+        if (stop)
+            return held(stop, [], 0, []);
         return blank("refused", ["find_unavailable"]);
     }
-    if (!isObject(parsed))
+    if (!isObject(parsed)) {
+        const stop = store.get(job);
+        if (stop)
+            return held(stop, [], 0, []);
         return blank("refused", ["find_unavailable"]);
+    }
     const rows = rowsOf(parsed);
-    if (rows === null)
+    if (rows === null) {
+        const stop = store.get(job);
+        if (stop)
+            return held(stop, [], 0, []);
         return blank("refused", ["find_unavailable"]);
-    if (rows.length === 0)
+    }
+    if (rows.length === 0) {
+        const stop = store.get(job);
+        if (stop)
+            return held(stop, [], 0, []);
         return blank("refused", ["find_empty"]);
+    }
     const extra = [];
     if (rows.length > maxCandidates)
         extra.push("max_candidates");
@@ -341,8 +362,9 @@ export async function findAndPay(source, init, options) {
         if (signed && spentMicros >= maxMicros)
             extra.push("budget_exhausted");
         if (bodyArrived && (result.status === "no_payment_required" || result.status === "paid" || signed)) {
-            if (signed)
-                remember(store, key, job, url, result, result.status === "paid" ? "paid" : "unknown");
+            if (signed) {
+                remember(store, key, job, url, result, result.paymentState === "paid" ? "paid" : result.status === "paid" ? "paid" : "unknown");
+            }
             const status = result.status === "no_payment_required" ? "no_payment_required"
                 : result.status === "paid" ? "paid"
                     : "failed";
@@ -360,7 +382,10 @@ export async function findAndPay(source, init, options) {
         }
         if (signed) {
             const kind = stopKind(result);
-            remember(store, key, job, url, result, kind === "paid_delivered_unexpected" ? "unexpected" : "unknown");
+            const outcome = result.paymentState === "paid" ? "paid"
+                : kind === "paid_delivered_unexpected" ? "unexpected"
+                    : "unknown";
+            remember(store, key, job, url, result, outcome);
             undelivered.push({
                 url,
                 txHash: signed.txHash ?? result.refundRequest?.txHash ?? null,

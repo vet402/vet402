@@ -95,28 +95,47 @@ export async function readBoundedText(
   maxBytes: number,
   timeoutMs: number,
 ): Promise<string | null> {
-  const reader = response.body?.getReader?.();
-  if (!reader) return null;
   let timer: ReturnType<typeof setTimeout> | undefined;
   const late = new Promise<"late">((resolve) => {
     timer = setTimeout(() => resolve("late"), timeoutMs);
   });
   const chunks: Uint8Array[] = [];
   let total = 0;
-  try {
-    for (;;) {
-      const step = await Promise.race([reader.read(), late]);
-      if (step === "late") return null;
-      if (step.done) break;
-      total += step.value.byteLength;
-      if (total > maxBytes) return null;
-      chunks.push(step.value);
+  const reader = response.body?.getReader?.();
+  if (!reader) {
+    const own = response as { text?: () => Promise<string> };
+    if (typeof own.text !== "function") return null;
+    const reading = own.text().then((t) => new TextEncoder().encode(t));
+    reading.catch(() => undefined);
+    try {
+      const got = await Promise.race([reading, late]);
+      if (got === "late") return null;
+      if (got.byteLength > maxBytes) return null;
+      chunks.push(got);
+      total = got.byteLength;
+    } catch {
+      return null;
+    } finally {
+      clearTimeout(timer);
     }
-  } catch {
-    return null;
-  } finally {
-    clearTimeout(timer);
-    reader.cancel().catch(() => undefined);
+  } else {
+    try {
+      for (;;) {
+        const reading = reader.read();
+        reading.catch(() => undefined);
+        const step = await Promise.race([reading, late]);
+        if (step === "late") return null;
+        if (step.done) break;
+        total += step.value.byteLength;
+        if (total > maxBytes) return null;
+        chunks.push(step.value);
+      }
+    } catch {
+      return null;
+    } finally {
+      clearTimeout(timer);
+      reader.cancel().catch(() => undefined);
+    }
   }
   const all = new Uint8Array(total);
   let at = 0;

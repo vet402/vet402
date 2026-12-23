@@ -207,9 +207,17 @@ export async function executeAuthCapturePayment(args: {
     throw new Error("auth_capture_accept_not_eligible");
   }
   const extra = accept.extra as Record<string, unknown>;
+  const captureDeadline = extra.captureDeadline;
+  if (typeof captureDeadline !== "number" || !Number.isFinite(captureDeadline)) {
+    throw new Error("auth_capture_capture_deadline_invalid");
+  }
+  const captureRemaining = captureDeadline - nowSec;
+  if (captureRemaining < 60) {
+    throw new Error("auth_capture_capture_window_too_short");
+  }
   // 公式 client へ渡す要件。ドメインは profile の値（売り手からは取らない）。有効窓は exact と同じ上限で縮める。
   // エスクローは preApprovalExpiry（＝ validBefore）が captureDeadline より後だと受け取らない。窓をその手前で止める。
-  const window = Math.min(authorizationWindowSeconds(accept.maxTimeoutSeconds), (extra.captureDeadline as number) - nowSec);
+  const window = Math.min(authorizationWindowSeconds(accept.maxTimeoutSeconds), captureRemaining);
   const requirements = {
     scheme: accept.scheme,
     network: accept.network as `${string}:${string}`,

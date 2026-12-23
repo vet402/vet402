@@ -27,7 +27,8 @@ export function createFilePaymentJournal(dir: string): SafePayJournal {
       try {
         text = await readFile(path, "utf8");
       } catch (error) {
-        if ((error as { code?: string } | null)?.code === "ENOENT") return null;
+        const code = (error as { code?: string } | null)?.code;
+        if (code === "ENOENT" || code === "ENOTDIR") return null;
         throw error;
       }
       let record: unknown = null;
@@ -74,7 +75,8 @@ export function createFilePaymentJournal(dir: string): SafePayJournal {
       try {
         names = await readdir(dir);
       } catch (error) {
-        if ((error as { code?: string } | null)?.code === "ENOENT") return [];
+        const code = (error as { code?: string } | null)?.code;
+        if (code === "ENOENT" || code === "ENOTDIR") return [];
         throw error;
       }
       const records: SafePayJournalRecord[] = [];

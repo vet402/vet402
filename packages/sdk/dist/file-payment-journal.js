@@ -27,7 +27,8 @@ export function createFilePaymentJournal(dir) {
                 text = await readFile(path, "utf8");
             }
             catch (error) {
-                if (error?.code === "ENOENT")
+                const code = error?.code;
+                if (code === "ENOENT" || code === "ENOTDIR")
                     return null;
                 throw error;
             }
@@ -80,7 +81,8 @@ export function createFilePaymentJournal(dir) {
                 names = await readdir(dir);
             }
             catch (error) {
-                if (error?.code === "ENOENT")
+                const code = error?.code;
+                if (code === "ENOENT" || code === "ENOTDIR")
                     return [];
                 throw error;
             }
