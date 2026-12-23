@@ -2751,6 +2751,13 @@ paths:
         `Payment-Receipt` (MPP); `X-Bazaar-Status` reflects CDP Bazaar indexing
         when the facilitator reports it. `unknown` means the facilitator gave no
         clear answer and the payment may or may not have moved.
+        Send the same signature to the same URL again if the answer did not
+        arrive. It is settled at most once, and the resend returns the check with
+        `X-Payment-Status: already_settled` until 24 hours after the signature
+        expires, up to 10 times for each caller IP. After that the answer is 410
+        `resend_window_over` or 429 `resend_limit_reached`, with no new payment
+        terms. The same signature on another URL is 409
+        `payment_bound_to_another_request`.
       security: []
       x-payment-info:
         price: { mode: fixed, currency: USD, amount: "0.002" }
@@ -2771,13 +2778,17 @@ paths:
           schema: { type: string, description: "base64 JSON PaymentPayload (x402 v2, EIP-3009)" }
       responses:
         "200":
-          description: "The check document plus `history` (absent on a no-record answer, and when the history cannot be read within 1.5 seconds). X-Payment-Status is `settled` or `unknown`; a no-record answer carries `charged: false`."
+          description: "The check document plus `history` (absent on a no-record answer, and when the history cannot be read within 1.5 seconds). X-Payment-Status is `settled`, `already_settled` on a resend, or `unknown`; a no-record answer carries `charged: false`."
         "400":
           description: invalid_query, invalid_url or invalid_method (charged false)
         "402":
           description: Payment required, refused (the reason is in `error`), or settle answered success:false. Nothing was settled.
+        "409":
+          description: payment_bound_to_another_request, or authorization_conflict (another signature with the same wallet and nonce). No check.
+        "410":
+          description: resend_window_over. The payment is made, and more than 24 hours have passed since the signature expired. No new payment terms.
         "429":
-          description: rate_limited (only before a payment is offered)
+          description: rate_limited (only before a payment is offered), or resend_limit_reached (the payment is made, and this caller has received the check 10 times)
         "502":
           description: facilitator_unavailable at verify (not charged)
         "503":
@@ -3668,13 +3679,14 @@ paths:
         A call with no matching seller is returned with `charged: false` and
         nothing is settled. A settled call returns the find document with
         `X-Payment-Status: settled` and `PAYMENT-RESPONSE`.
-        The same signed authorization sent again, after that payment settled,
-        returns the find for the original `q` or `url` with
-        `X-Payment-Status: already_settled` and the original `PAYMENT-RESPONSE`.
-        It does not settle again and it is not a 402. A different `q` or `url`
-        on a settled authorization returns that original find, not a new charge.
-        A different `q` or `url` before the payment has settled is 409
-        `payment_bound_to_another_request`: nothing is settled and the find is not returned.
+        The same signed authorization sent again to the same URL, after that payment
+        settled, returns the find with `X-Payment-Status: already_settled` and the
+        original `PAYMENT-RESPONSE`. It does not settle again and it is not a 402.
+        That works until 24 hours after `validBefore`, up to 10 times for each caller
+        IP. After that the answer is 410 `resend_window_over` or 429
+        `resend_limit_reached`, with no new payment terms.
+        A different `q` or `url` with the same authorization is 409
+        `payment_bound_to_another_request`: nothing is settled and no find is returned.
         The first settled 200 is counted in `client_usage_daily` as `paid:find`.
         A resend marked `already_settled` is not counted again.
       security: []
@@ -3704,6 +3716,12 @@ paths:
           description: invalid_query or invalid_url. Nothing was settled.
         "402":
           description: Payment required or refused. Nothing was settled for this call.
+        "409":
+          description: payment_bound_to_another_request (the authorization was sent before with another q or url). Nothing was settled for this call.
+        "410":
+          description: resend_window_over. The payment is made, and more than 24 hours have passed since the signature expired. No new payment terms.
+        "429":
+          description: resend_limit_reached. The payment is made, and this caller has received the find 10 times. Retry-After says when it opens again. No new payment terms.
         "503":
           description: paid_find_not_configured, payment_core_not_ready, facilitator_unconfigured, temporarily_unavailable, or answer_unavailable after a payment already settled.
 
@@ -5983,8 +6001,10 @@ paths:
         built, and only then settled. 404, 422 and 503 carry `charged: false`.
         Send the same signature to the same URL again if the answer did not arrive.
         It is settled at most once, and the resend returns the record with
-        `X-Payment-Status: already_settled`, also after the signature expired. When
-        settle has no clear result, the server reads the chain. If the payment is
+        `X-Payment-Status: already_settled` until 24 hours after the signature
+        expires, up to 10 times for each caller IP. After that the answer is 410
+        `resend_window_over` or 429 `resend_limit_reached`, with no new payment
+        terms. When settle has no clear result, the server reads the chain. If the payment is
         there, the record is returned. If the chain cannot tell yet, the answer is
         202 `payment_unconfirmed` with `charged: "unknown"` and `retry_after`,
         without new payment terms. Do not sign a new payment then. The same
@@ -6053,13 +6073,15 @@ paths:
           description: no_stock_token_activity (not charged)
         "409":
           description: payment_bound_to_another_request, or authorization_conflict (another signature with the same wallet and nonce). No record.
+        "410":
+          description: resend_window_over. The payment is made, and more than 24 hours have passed since the signature expired. No new payment terms.
         "422":
           description: |
             `wallet_too_large` (not charged, never settled): the same body as
             getRwaFacts's 422 (`held`, `held_tokens`, `limit`, `detail`) plus
             `charged: false`. Not rebuilt.
         "429":
-          description: rate_limited
+          description: rate_limited, or resend_limit_reached (the payment is made, and this caller has received the record 10 times)
         "502":
           description: facilitator_unavailable at verify (not charged)
         "503":
@@ -6082,8 +6104,10 @@ paths:
 
         Send the same signature to the same URL again if the answer did not arrive.
         It is settled at most once, and the resend returns the record with
-        `X-Payment-Status: already_settled`, also after the signature expired. When
-        settle has no clear result, the server reads the chain. If the payment is
+        `X-Payment-Status: already_settled` until 24 hours after the signature
+        expires, up to 10 times for each caller IP. After that the answer is 410
+        `resend_window_over` or 429 `resend_limit_reached`, with no new payment
+        terms. When settle has no clear result, the server reads the chain. If the payment is
         there, the record is returned. If the chain cannot tell yet, the answer is
         202 `payment_unconfirmed` with `charged: "unknown"` and `retry_after`,
         without new payment terms. Do not sign a new payment then. The same
@@ -6119,10 +6143,12 @@ paths:
           description: no_stock_token_activity (not charged)
         "409":
           description: payment_bound_to_another_request, or authorization_conflict (another signature with the same wallet and nonce). No record.
+        "410":
+          description: resend_window_over. The payment is made, and more than 24 hours have passed since the signature expired. No new payment terms.
         "422":
           description: wallet_too_large (not charged)
         "429":
-          description: rate_limited
+          description: rate_limited, or resend_limit_reached (the payment is made, and this caller has received the record 10 times)
         "502":
           description: facilitator_unavailable at verify (not charged)
         "503":
@@ -9379,8 +9405,10 @@ paths:
         `payment_already_used` and settle is not called (case a: the first
         reservation wins). Anyone holding a signed authorization can submit it;
         TLS hides the header from third parties unless the payer shared it.
-        On chain, an authorization already paid to payTo before any request
-        here reserved it is not granted to any account.
+        An authorization already used on chain before any request here reserved
+        it is not granted to any account. The answer is 409
+        `payment_already_used` with `charged: "unknown"`, and `detail` says to
+        write to support@vet402.com with the transaction.
 
         After settle the row becomes `settled` with its transaction and Pro is
         applied. If that write fails, the next request finishes the grant
@@ -9527,7 +9555,7 @@ paths:
             `charged: false`. That row does not become `settled` later. A new
             payment is allowed after that.
         "409":
-          description: already_on_plan (Scale, or comped Pro), stripe_subscription_active (a new USDC payment while Stripe Pro is still active; verify and settle are not called; null and empty stripe_subscription_id are not this; an authorization that already has a row is granted or confirmed instead, pro_until is extended, the grant is recorded, and the Stripe id stays), or payment_already_used (the authorization is bound to another account, or conflicts with another stored authorization; nothing settled for this account)
+          description: already_on_plan (Scale, or comped Pro), stripe_subscription_active (a new USDC payment while Stripe Pro is still active; verify and settle are not called; null and empty stripe_subscription_id are not this; an authorization that already has a row is granted or confirmed instead, pro_until is extended, the grant is recorded, and the Stripe id stays), or payment_already_used (the authorization is bound to another account, or conflicts with another stored authorization; nothing settled for this account). It also covers an authorization that was already used on chain before vet402 had a record of it. Then charged is unknown, no term is granted, and `detail` says to write to support@vet402.com with the transaction
         "502":
           description: facilitator_unavailable (not charged)
         "503":
@@ -9556,8 +9584,8 @@ paths:
         (49 USDC), and payTo `0x6777E11fB0A7917b8110B7dab9188AA3F6D23986`.
         The wallet that pays is the account. The first settled payment
         returns one API key in `api_key`. The database stores only the hash.
-        The same signature sent again does not settle again. It returns
-        `api_key` null once the key was delivered. Paying again from the same wallet with a new
+        The same signature sent again does not settle again. It returns the
+        paid term with `api_key` null. Paying again from the same wallet with a new
         signature adds 30 days and does not add a key. There is no automatic
         renewal. A failed payment, a different amount, a different network,
         or a different payTo returns 402 and no key. Purchases are counted on
@@ -9575,11 +9603,13 @@ paths:
 
         Send the same signature again if the answer did not arrive. It is never
         settled twice, and it returns the result also after the signature expired.
-        When the key was never delivered, the same signature returns it until
-        `validBefore`. After that `api_key` and `key_id` can be null and
-        `key_recovery` names POST /api/v1/billing/pro/keyless/recover, which gives
-        the paying wallet a key. The 202, 503 and refusal bodies say whether to send
-        the same signature again.
+        The key is only in the response of the request that settled the payment.
+        After a payment settles, its signature can be rebuilt from the public
+        transaction, so a resend never carries a key. It has `api_key` null, no
+        `account_id` and no `key_id`, and `key_recovery` names
+        POST /api/v1/billing/pro/keyless/recover with the message to sign. The paying
+        wallet signs that message and receives a key. The 202, 503 and refusal
+        bodies say whether to send the same signature again.
 
         One wallet has one unfinished payment at a time. While one is open, a second
         signature is 202 `another_payment_in_progress` and is not settled. When the
@@ -9617,17 +9647,16 @@ paths:
       responses:
         "200":
           description: >
-            Pro applied. `api_key` is present only on the first delivery of a
-            new key. A replay of a settled signature has
-            `X-Payment-Status` `already_settled`, and `api_key` null with
-            `key_recovery` when the key was delivered before or the signature
-            expired.
+            Pro applied. `api_key`, `account_id` and `key_id` are present only in
+            the response of the request that settled the first payment. A resend
+            of a settled signature has `X-Payment-Status` `already_settled`, and
+            `api_key` null with `key_recovery`.
         "202":
           description: A previous authorization for this wallet is still open, or the grant is not decided yet, or `another_payment_in_progress`. Do not pay again. Send the same signature again after `Retry-After`.
         "402":
           description: Payment required, or the signature was refused. No key is issued. A refused signature has charged false.
         "409":
-          description: payment_already_used when the authorization is not bound to a Pro account.
+          description: payment_already_used when the authorization was sent with an API key or is bound to another account. Nothing is settled by this call.
         "502":
           description: facilitator_unavailable (not charged).
         "503":
@@ -9660,8 +9689,8 @@ paths:
         and no key is issued. When a payment from the wallet is not recorded yet,
         this call reads the chain first, and the answer is 202 `pro_grant_pending`
         if the chain cannot tell yet. A paid wallet receives a new `api_key` once.
-        The previous hash no longer authenticates. This call does not settle
-        a payment.
+        An active key it replaces stops working. When the account has no active
+        key, a new one is created. This call does not settle a payment.
       requestBody:
         required: true
         content:
@@ -9738,7 +9767,9 @@ paths:
         again. While an earlier payment for the host is not finished, a new
         signature returns 409 `seller_plan_payment_open` with `charged` false
         and is not settled. An earlier signature the facilitator refused
-        before settle holds back only new signatures from the same wallet. Two new signatures for the same host at the same
+        before settle holds back only new signatures from the same wallet, until
+        the time in `detail`. That earlier signature is not used again: sign a new
+        one after that time. Two new signatures for the same host at the same
         time settle at most one; the other is 409 `seller_plan_payment_open`.
         The 409 body has `retry_after_sec` and `retry_at` (also the
         `Retry-After` header): when an earlier payment that is not yours is
@@ -9852,6 +9883,10 @@ paths:
             finished; resend that signature), or
             seller_plan_signature_refused (an earlier payment applied the plan,
             so this signature is not used). charged false. Not settled.
+            payment_already_used has charged `unknown` when the signature was
+            used on chain before vet402 had a record of it. The plan is not
+            applied then, and `detail` says to write to support@vet402.com with
+            the transaction.
         "429":
           description: >
             rate_limited. Retry-After header. Not settled by this call.
