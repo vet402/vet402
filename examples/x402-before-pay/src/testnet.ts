@@ -16,3 +16,4 @@ const signer = privateKeyToAccount(key as `0x${string}`);
 const client = withCounterpartyCheck(new x402Client().register("eip155:84532", new ExactEvmScheme(signer)), vet402Check);
 const res = await wrapFetchWithPayment(fetch, client)(url);
 console.log(`HTTP ${res.status}`);
+console.log(await res.text());
