@@ -12,6 +12,8 @@ export type FileSpendLedgerTesting = {
     holdLockMs?: number;
     /** When set, reclaim waits until this path exists before removing `ledger.lock` (acceptance test 8). */
     reclaimContinueFile?: string;
+    /** When set, directory fsync after ledger rename throws this errno (tests only). */
+    failDirFsyncWithCode?: string;
 };
 export type CreateFileSpendLedgerOptions = {
     dir: string;

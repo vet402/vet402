@@ -142,9 +142,7 @@ export function spendRulesFilePermissionsOk(stat: SpendRulesFileStat, processUid
 }
 
 function parentDirPermissionsOk(mode: number): boolean {
-  if ((mode & 0o022) !== 0) return false;
-  if ((mode & 0o1000) !== 0) return false;
-  return true;
+  return (mode & 0o022) === 0;
 }
 
 export async function loadSpendRulesFile(path: string): Promise<SpendRulesFileLoadResult> {

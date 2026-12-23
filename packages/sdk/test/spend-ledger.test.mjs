@@ -200,3 +200,20 @@ test("bigint sum does not use float for micro-dollars", () => {
   ];
   assert.equal(sumLedgerMicrosInDay(rows, NOW), 9007199254740993n);
 });
+
+test("bigint ledger totals block reservePaymentOnLedger enforced caps", () => {
+  const ledger = emptySpendLedgerFile();
+  ledger.rows = [
+    row({ amountMicros: "9007199254740992" }),
+    row({ id: "id-2", requestKey: rk("r2"), amountMicros: "1" }),
+  ];
+  const rules = { maxPerDayUsd: 0.05 };
+  const denied = reservePaymentOnLedger(ledger, {
+    ...reserveInput({ amountMicros: "10000", requestKey: rk("bigint-cap") }),
+    rules,
+    rulesEnforced: true,
+  });
+  assert.equal(denied.ok, false);
+  assert.equal(denied.refusal.code, "spend_rule_refused");
+  assert.equal(denied.refusal.spendRule, "max_per_day");
+});

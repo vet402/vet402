@@ -67,3 +67,13 @@ test("loadSpendRulesFile returns missing when file absent", async () => {
   assert.equal(r.ok, false);
   assert.equal(r.code, "spend_rules_missing");
 });
+
+test("sticky parent directory still allows owner-only spend rules", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "vet402-spend-rules-sticky-"));
+  tmpDirs.push(dir);
+  chmodSync(dir, 0o1755);
+  const path = join(dir, "spend-rules.json");
+  writeFileSync(path, JSON.stringify(VALID), { mode: 0o600 });
+  const r = await loadSpendRulesFile(path);
+  assert.equal(r.ok, true);
+});

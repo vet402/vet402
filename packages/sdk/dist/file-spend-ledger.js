@@ -160,6 +160,9 @@ export function createFileSpendLedger(options) {
             throw error;
         }
         try {
+            if (testing.failDirFsyncWithCode !== undefined) {
+                throw Object.assign(new Error("simulated_dir_fsync"), { code: testing.failDirFsyncWithCode });
+            }
             const dfd = fsSync.openSync(dir, "r");
             try {
                 fsSync.fsyncSync(dfd);
@@ -170,8 +173,8 @@ export function createFileSpendLedger(options) {
         }
         catch (error) {
             const code = errnoCode(error);
-            if (code !== "EINVAL" && code !== "ENOTSUP" && code !== "EPERM") {
-                throw new SpendLedgerRefusal("spend_ledger_unwritable");
+            if (code !== "EINVAL" && code !== "ENOTSUP") {
+                // Ledger rename succeeded; reserve still returns rowId so finishPayment can close the row.
             }
         }
         try {

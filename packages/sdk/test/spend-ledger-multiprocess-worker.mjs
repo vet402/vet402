@@ -18,6 +18,9 @@ const testing = {};
 if (process.env.VET402_SPEND_HOLD_LOCK_MS) testing.holdLockMs = Number(process.env.VET402_SPEND_HOLD_LOCK_MS);
 if (process.env.VET402_SPEND_RECLAIM_CONTINUE) testing.reclaimContinueFile = process.env.VET402_SPEND_RECLAIM_CONTINUE;
 if (process.env.VET402_SPEND_LOCK_WAIT_MS) testing.lockWaitMs = Number(process.env.VET402_SPEND_LOCK_WAIT_MS);
+if (process.env.VET402_SPEND_PAUSE_AFTER_RECLAIM_MS) {
+  testing.pauseAfterReclaimConfirmMs = Number(process.env.VET402_SPEND_PAUSE_AFTER_RECLAIM_MS);
+}
 
 const ledger = createFileSpendLedger({
   dir,

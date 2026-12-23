@@ -1,8 +1,18 @@
 import "./_fresh-guard.mjs";
 import test from "node:test";
 import assert from "node:assert/strict";
-import { chmodSync, mkdtempSync, readFileSync, writeFileSync, rmSync, symlinkSync } from "node:fs";
-import { tmpdir } from "node:os";
+import {
+  chmodSync,
+  mkdtempSync,
+  readFileSync,
+  writeFileSync,
+  rmSync,
+  symlinkSync,
+  linkSync,
+  unlinkSync,
+  existsSync,
+} from "node:fs";
+import { tmpdir, hostname } from "node:os";
 import { join } from "node:path";
 import { createHash } from "node:crypto";
 import { spawn } from "node:child_process";
@@ -195,6 +205,31 @@ test("rules re-read picks up a lowered maxPerDayUsd", async () => {
   assert.equal(second.refusal.code, "spend_rule_refused");
 });
 
+test("dir fsync failure after rename still returns rowId; finishPayment releases cap", async () => {
+  const dir = tempDir();
+  const rulesPath = rulesFile(dir, { maxPerDayUsd: 0.1 });
+  const requestKey = SHARED_REQUEST_KEY;
+  const ledger = createFileSpendLedger({
+    dir,
+    rulesPath,
+    rulesEnforced: true,
+    testing: { failDirFsyncWithCode: "EIO" },
+  });
+  const first = await ledger.reservePayment(reserve({ requestKey, amountMicros: "60000" }));
+  assert.equal(first.ok, true);
+  assert.ok(typeof first.rowId === "string");
+  const onDisk = JSON.parse(readFileSync(join(dir, LEDGER_BASENAME), "utf8"));
+  assert.equal(onDisk.rows.length, 1);
+  assert.equal(onDisk.rows[0].state, "reserved");
+  const blocked = await ledger.reservePayment(reserve({ requestKey: rk("other-key"), amountMicros: "60000" }));
+  assert.equal(blocked.ok, false);
+  assert.equal(blocked.refusal.code, "spend_rule_refused");
+  const released = await ledger.finishPayment({ nowMs: Date.now(), rowId: first.rowId, outcome: "released" });
+  assert.equal(released.ok, true);
+  const retry = await ledger.reservePayment(reserve({ requestKey, amountMicros: "60000" }));
+  assert.equal(retry.ok, true);
+});
+
 test("unwritable spend directory returns spend_ledger_unwritable without truncating ledger", async () => {
   const dir = tempDir();
   const rulesPath = rulesFile(dir, { maxPerDayUsd: 10 });
@@ -277,6 +312,8 @@ test("SIGKILL with lock: two reclaimers serialize; only one reserve with shared 
   const dir = tempDir();
   const rulesPath = rulesFile(dir, { maxPerDayUsd: 10 });
   const gate = join(dir, "reclaim-continue");
+  const lockPath = join(dir, LOCK_BASENAME);
+  const reclaimPath = join(dir, LOCK_RECLAIM_BASENAME);
   const env = {
     ...process.env,
     VET402_SPEND_DIR: dir,
@@ -286,6 +323,7 @@ test("SIGKILL with lock: two reclaimers serialize; only one reserve with shared 
     VET402_SPEND_HOLD_LOCK_MS: "5000",
     VET402_SPEND_LOCK_WAIT_MS: "8000",
     VET402_SPEND_RECLAIM_CONTINUE: gate,
+    VET402_SPEND_PAUSE_AFTER_RECLAIM_MS: "4000",
     VET402_SPEND_REQUEST_KEY: SHARED_REQUEST_KEY,
   };
   const holder = spawn(process.execPath, [worker], { env, stdio: "ignore" });
@@ -294,6 +332,7 @@ test("SIGKILL with lock: two reclaimers serialize; only one reserve with shared 
   await new Promise((r) => {
     holder.on("exit", r);
   });
+  const deadLock = JSON.parse(readFileSync(lockPath, "utf8"));
   const waitReclaim = () =>
     new Promise((resolve) => {
       const c = spawn(process.execPath, [worker], {
@@ -308,10 +347,26 @@ test("SIGKILL with lock: two reclaimers serialize; only one reserve with shared 
     });
   const w1p = waitReclaim();
   const w2p = waitReclaim();
-  await new Promise((r) => setTimeout(r, 300));
+  await new Promise((r) => setTimeout(r, 900));
+  assert.ok(existsSync(reclaimPath));
+  const pausedLock = JSON.parse(readFileSync(lockPath, "utf8"));
+  assert.equal(pausedLock.token, deadLock.token);
+  const oppTmp = join(dir, ".opp-lock-part");
+  const oppTok = "opponent-token-not-deleted";
+  writeFileSync(
+    oppTmp,
+    JSON.stringify({ pid: process.pid, hostname: hostname(), token: oppTok }),
+    { mode: 0o600 },
+  );
+  assert.throws(() => linkSync(oppTmp, lockPath), { code: "EEXIST" });
+  unlinkSync(oppTmp);
   writeFileSync(gate, "go");
   const [w1, w2] = await Promise.all([w1p, w2p]);
   assert.equal(w1.code, 0);
   assert.equal(w2.code, 0);
   assert.equal(Number(w1.out) + Number(w2.out), 1);
+  if (existsSync(lockPath)) {
+    const after = JSON.parse(readFileSync(lockPath, "utf8"));
+    assert.notEqual(after.token, oppTok);
+  }
 });

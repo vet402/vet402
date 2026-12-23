@@ -32,6 +32,8 @@ export type FileSpendLedgerTesting = {
   holdLockMs?: number;
   /** When set, reclaim waits until this path exists before removing `ledger.lock` (acceptance test 8). */
   reclaimContinueFile?: string;
+  /** When set, directory fsync after ledger rename throws this errno (tests only). */
+  failDirFsyncWithCode?: string;
 };
 
 export type CreateFileSpendLedgerOptions = {
@@ -188,6 +190,9 @@ export function createFileSpendLedger(options: CreateFileSpendLedgerOptions): Sp
       throw error;
     }
     try {
+      if (testing.failDirFsyncWithCode !== undefined) {
+        throw Object.assign(new Error("simulated_dir_fsync"), { code: testing.failDirFsyncWithCode });
+      }
       const dfd = fsSync.openSync(dir, "r");
       try {
         fsSync.fsyncSync(dfd);
@@ -196,8 +201,8 @@ export function createFileSpendLedger(options: CreateFileSpendLedgerOptions): Sp
       }
     } catch (error) {
       const code = errnoCode(error);
-      if (code !== "EINVAL" && code !== "ENOTSUP" && code !== "EPERM") {
-        throw new SpendLedgerRefusal("spend_ledger_unwritable");
+      if (code !== "EINVAL" && code !== "ENOTSUP") {
+        // Ledger rename succeeded; reserve still returns rowId so finishPayment can close the row.
       }
     }
     try {

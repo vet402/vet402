@@ -143,11 +143,7 @@ export function spendRulesFilePermissionsOk(stat, processUid) {
     return stat.uid === processUid || stat.uid === 0;
 }
 function parentDirPermissionsOk(mode) {
-    if ((mode & 0o022) !== 0)
-        return false;
-    if ((mode & 0o1000) !== 0)
-        return false;
-    return true;
+    return (mode & 0o022) === 0;
 }
 export async function loadSpendRulesFile(path) {
     const fs = await import("node:fs/promises");
