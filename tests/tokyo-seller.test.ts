@@ -222,6 +222,10 @@ test("facilitator に届かない・5xx → 502（払ったことにしない）
   fakeFacilitator({ verify: { isValid: true }, throwOn: "settle" });
   const res = await GET(new NextRequest(URL_, { headers: { "PAYMENT-SIGNATURE": paymentHeader() } }));
   assert.equal(res.status, 502);
+  // 2026-12-23 監査 低9: settle を送った後は、動いたかもしれないと言う。
+  const body = (await res.json()) as Record<string, unknown>;
+  assert.equal(body.charged, "unknown");
+  assert.match(String(body.detail), /may have moved/);
 });
 
 test("W01: route は既存 lib を許可の3本以外 import しない・env を読まない・秘密鍵と署名器を持たない", () => {

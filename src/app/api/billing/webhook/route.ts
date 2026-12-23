@@ -1,10 +1,11 @@
 import { NextRequest, NextResponse } from "next/server";
 import Stripe from "stripe";
-import { applyPrepaidCheckoutSession } from "@/lib/billing/prepaid-webhook";
+import { applyPrepaidCheckoutSession, PrepaidGrantError } from "@/lib/billing/prepaid-webhook";
 import { planFromStripePriceId } from "@/lib/billing/plans";
 import { resolveAccountPlanFromStripe } from "@/lib/billing/subscription-status";
 import { getStripe } from "@/lib/billing/stripe";
 import { exportDisallowedMethodHandlers } from "@/lib/api/method-not-allowed";
+import { logServerErrorSafe } from "@/lib/util/log-safe";
 import {
   getAccountByStripeCustomerId,
   setAccountStripeIds,
@@ -12,6 +13,18 @@ import {
 } from "@/lib/db/accounts";
 
 export const runtime = "nodejs";
+
+/** 払われたのに付けられない時は、記録して 500 を返す。Stripe は数日のあいだ送り直すので、設定を直せば付く。 */
+async function grantPrepaid(session: Stripe.Checkout.Session): Promise<NextResponse | null> {
+  try {
+    await applyPrepaidCheckoutSession(session);
+    return null;
+  } catch (error) {
+    if (!(error instanceof PrepaidGrantError)) throw error;
+    logServerErrorSafe("prepaid_webhook_not_granted", error);
+    return NextResponse.json({ error: "prepaid_not_granted" }, { status: 500 });
+  }
+}
 
 async function applyPlanFromSubscription(subscription: Stripe.Subscription): Promise<void> {
   const customerId =
@@ -60,7 +73,8 @@ export async function POST(request: NextRequest) {
       const session = event.data.object as Stripe.Checkout.Session;
       if (session.mode === "payment") {
         if (session.payment_status === "paid") {
-          await applyPrepaidCheckoutSession(session);
+          const retry = await grantPrepaid(session);
+          if (retry) return retry;
         }
         break;
       }
@@ -88,7 +102,8 @@ export async function POST(request: NextRequest) {
     case "checkout.session.async_payment_succeeded": {
       const session = event.data.object as Stripe.Checkout.Session;
       if (session.mode === "payment") {
-        await applyPrepaidCheckoutSession(session);
+        const retry = await grantPrepaid(session);
+        if (retry) return retry;
       }
       break;
     }

@@ -496,6 +496,8 @@ async function grantResponse(c: Ctx, key: AuthorizationKey, tx: string, paymentR
     {
       ok: true,
       charged: first || granted.extended,
+      // charged は「この呼び出しで取ったか」。応答を失った人の再送には、もう払えていると言う（低5）。
+      already_paid: !(first || granted.extended),
       plan: "seller",
       host: c.host,
       period_end: granted.periodEnd,
