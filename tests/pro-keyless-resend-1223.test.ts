@@ -82,6 +82,40 @@ test("a new signature after a lost answer returns the earlier payment and is not
   assert.equal(w.settles.length, 1);
 });
 
+for (const [name, make] of [["key-less Pro", keylessWorld], ["Pro", proWorld]] as const) {
+  test(`${name}: a signature that was not used is not charged when a client sends it again on its own`, async () => {
+    // 前の支払いの結果を返した署名は、確認待ち（validBefore + 60 秒）の後でも二度と引かない。
+    const w = await make("unknown_executed");
+    const account = freshAccount();
+    await w.pay(await sign(account));
+    w.mode.now = "settled";
+    const unused = await sign(account, 900);
+    for (const later of [5, 130, 400]) {
+      w.clock.aheadMs = later * 1000;
+      const body = await read(await w.pay(unused));
+      assert.equal(body.new_signature_charged, false, `${later} s: ${JSON.stringify(body)}`);
+    }
+    assert.equal(w.settles.length, 1);
+    // 新しく署名すれば、30 日足せる。
+    const extended = await read(await w.pay(await sign(account, 1200)));
+    assert.equal(extended.extended, true, JSON.stringify(extended));
+    assert.equal(w.settles.length, 2);
+  });
+
+  test(`${name}: a signature held behind an unfinished payment pays once that payment can no longer move`, async () => {
+    const w = await make("unknown_lost");
+    const account = freshAccount();
+    await w.pay(await sign(account));
+    const held = await sign(account, 900);
+    assert.equal((await w.pay(held)).status, 202);
+    w.clock.aheadMs = 400_000;
+    w.mode.now = "settled";
+    const paid = await read(await w.pay(held));
+    assert.equal(paid.extended, true, JSON.stringify(paid));
+    assert.equal(w.settles.length, 2);
+  });
+}
+
 test("while the chain has not decided, both the same and a new signature wait without new terms", async () => {
   const w = await keylessWorld("unknown_lost");
   const account = freshAccount();

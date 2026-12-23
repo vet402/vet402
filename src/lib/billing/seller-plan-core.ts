@@ -734,15 +734,19 @@ function openPaymentRefusal(holdUntil: number, nowSec: number): NextResponse {
       retry_after_sec: retryAfter,
       retry_at: new Date((nowSec + retryAfter) * 1000).toISOString(),
       detail:
-        "An earlier payment for this host is not finished. If it is yours, send that same PAYMENT-SIGNATURE again to read its result. Otherwise sign again after retry_at; an unused earlier payment is closed by then. This new signature was not charged.",
+        "An earlier payment for this host is not finished. If it is yours, send that same PAYMENT-SIGNATURE again to read its result. Otherwise sign again after retry_at; an unused earlier payment is closed by then. This new signature was not charged. If the earlier payment settles, sending this new signature again buys 30 more days.",
     },
     409,
     { "Retry-After": String(retryAfter) },
   );
 }
 
-async function rememberBrowserRefusedPaymentOpen(c: Ctx, key: AuthorizationKey): Promise<NextResponse | null> {
-  if (!c.browserPay) return null;
+/**
+ * ページからの署名は、断ったら二度と使わない。API からの署名は、前の支払いの結果を返して「使わなかった」と言った時
+ * （answered）だけ残す。残さないと、同じ署名の自動の再送が 2 回目の支払いになる（2026-12-23）。
+ */
+async function rememberBrowserRefusedPaymentOpen(c: Ctx, key: AuthorizationKey, answered = false): Promise<NextResponse | null> {
+  if (!c.browserPay && !answered) return null;
   try {
     await c.deps.store.rememberBrowserRefusedAuthorization(key);
   } catch (error) {
@@ -979,13 +983,21 @@ export async function handleSellerPlan(request: NextRequest, deps: SellerPlanDep
   }
   const blocked = await settleOpenRowsFirst(c, intake.key.payer, nowSec);
   if (blocked) {
-    const notReady = await rememberBrowserRefusedPaymentOpen(c, intake.key);
+    const notReady = await rememberBrowserRefusedPaymentOpen(c, intake.key, blocked.status === 200);
     if (notReady) return notReady;
     return blocked;
   }
   try {
     if (await deps.store.isBrowserRefusedAuthorization(intake.key)) {
-      return json({ error: "seller_plan_signature_refused", charged: false }, 409);
+      return json(
+        {
+          error: "seller_plan_signature_refused",
+          charged: false,
+          detail:
+            "This signature was not used, because another payment for this host answered it. It is never charged. Send the PAYMENT-SIGNATURE of the other payment to read its result, or sign again to add 30 more days.",
+        },
+        409,
+      );
     }
   } catch (error) {
     if (isMissingSchemaError(error)) return notReady();

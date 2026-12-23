@@ -5,7 +5,7 @@
 import { paymentKey, type AuthorizationKey } from "./identity";
 import { canTransition, LEASE_MS, MAX_SETTLE_CALLS, type FailureReason } from "./machine";
 import { proRowBlocksNewPayment, proRowNeedsChainRead } from "./open-pro";
-import type { LedgerEntry, NewAuthorization, PaymentRow, PaymentStore, ProGrantResult } from "./store";
+import { PRO_UNUSED_REASONS, type LedgerEntry, type NewAuthorization, type PaymentRow, type PaymentStore, type ProGrantResult } from "./store";
 
 type Stored = Omit<PaymentRow, "leaseActive"> & { leaseToken: string | null; leaseUntil: number | null };
 
@@ -29,6 +29,8 @@ export function createMemoryPaymentStore(opts: { now?: () => number } = {}): Mem
   const violations: string[] = [];
   const grants = new Map<string, { accountId: string; periodEnd: number }>();
   const accounts = new Map<string, MemoryAccountPro>();
+  const settledAt = new Map<string, number>();
+  const createdAt = new Map<string, number>();
 
   const view = (r: Stored): PaymentRow => {
     const { leaseToken: _t, leaseUntil, ...rest } = r;
@@ -93,6 +95,7 @@ export function createMemoryPaymentStore(opts: { now?: () => number } = {}): Mem
     if (next.state === "released" && next.unresolvedCalls !== 0) fail("released with unresolved calls (rule 8)");
     if ((next.state === "settled") !== (next.tx !== null)) fail("settled iff tx (check)");
     if ((next.state === "settling") !== (next.leaseToken !== null && next.leaseUntil !== null)) fail("lease iff settling (check)");
+    if (next.state === "settled" && old.state !== "settled") settledAt.set(paymentKey(next), now());
     rows.set(paymentKey(next), next);
   }
 
@@ -146,6 +149,7 @@ export function createMemoryPaymentStore(opts: { now?: () => number } = {}): Mem
     async insertReceived(a) {
       if (rows.has(paymentKey(a))) return false;
       rows.set(paymentKey(a), fresh(a, "request"));
+      createdAt.set(paymentKey(a), now());
       return true;
     },
     async claim(k, authHash, token) {
@@ -236,6 +240,34 @@ export function createMemoryPaymentStore(opts: { now?: () => number } = {}): Mem
       rows.set(paymentKey(a), { ...r, state: "settled", tx: s.tx, evidence: "chain_pair" });
       return true;
     },
+    async countProRivals(k, accountId, withinMs) {
+      return [...rows.values()].filter(
+        (r) =>
+          r.product === "pro_usdc" &&
+          r.bindingKind === "account" &&
+          r.bindingValue === accountId &&
+          paymentKey(r) !== paymentKey(k) &&
+          (r.state === "received" ||
+            r.state === "settling" ||
+            r.state === "pending" ||
+            (r.state === "settled" && (settledAt.get(paymentKey(r)) ?? 0) > now() - withinMs)),
+      ).length;
+    },
+    async recordUnusedPro(a, reason, elapsedMs) {
+      if (rows.has(paymentKey(a))) return false;
+      rows.set(paymentKey(a), { ...fresh(a, "request"), state: "released", releaseReason: reason });
+      createdAt.set(paymentKey(a), now() - elapsedMs);
+      return true;
+    },
+    async proSettledSibling(k, accountId, sinceOwnRow) {
+      const since = sinceOwnRow ? (createdAt.get(paymentKey(k)) ?? Infinity) : -Infinity;
+      const at = (r: Stored) => settledAt.get(paymentKey(r)) ?? 0;
+      const found = [...rows.values()]
+        .filter((r) => r.product === "pro_usdc" && r.bindingValue === accountId && r.state === "settled")
+        .filter((r) => paymentKey(r) !== paymentKey(k) && at(r) >= since)
+        .sort((x, y) => at(y) - at(x))[0];
+      return found ? view(found) : null;
+    },
     async listOpenProRows(accountId, limit) {
       const out: PaymentRow[] = [];
       for (const r of rows.values()) {
@@ -252,6 +284,7 @@ export function createMemoryPaymentStore(opts: { now?: () => number } = {}): Mem
       for (const r of rows.values()) {
         if (r.product !== "pro_usdc" || r.bindingKind !== "account" || r.bindingValue !== accountId) continue;
         if (r.state !== "received" && r.state !== "settling" && r.state !== "pending" && r.state !== "released") continue;
+        if (r.state === "released" && (PRO_UNUSED_REASONS as readonly string[]).includes(r.releaseReason ?? "")) continue;
         out.push(view(r));
       }
       out.sort((a, b) => a.nonce.localeCompare(b.nonce));

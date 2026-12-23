@@ -20,13 +20,23 @@ import { applyResolution, type ChainResolver } from "@/lib/payments/core/resolve
 import type { LedgerEntry, NewAuthorization, PaymentRow, PaymentStore } from "@/lib/payments/core/store";
 import { classifyCdpSettle } from "@/lib/payments/core/cdp-port";
 import { isOwnOveragePayer } from "@/lib/paid-check/ledger";
+import { isUniqueViolationOf } from "@/lib/db/pg-errors";
 import type { OwnWalletContext } from "@/lib/settlements/own-wallets";
 import { logServerErrorSafe } from "@/lib/util/log-safe";
 import type { KeylessDirectory } from "./pro-keyless-directory";
 import { recoveryMessageHash } from "./pro-keyless-directory";
 import { confirmAccountOpenRows, type AccountOpenDecision } from "./pro-open-confirm";
 import { proUsdcClientCapNote } from "./pro-usdc-copy";
-import { NEW_SIGNATURE_NOT_USED, answerHold, isReleasedToSettlingRefused, releasedResendDeferred } from "./pro-usdc-core";
+import {
+  NEW_SIGNATURE_NOT_USED,
+  ONE_OPEN_PRO_INDEX,
+  anotherPaymentInProgress,
+  answerHold,
+  isReleasedToSettlingRefused,
+  proSiblingGrant,
+  releasedResendDeferred,
+  yieldToRivalPayment,
+} from "./pro-usdc-core";
 import {
   PRO_KEYLESS_PATH,
   PRO_KEYLESS_RECOVER_PATH,
@@ -255,11 +265,18 @@ async function openRowsDecision(c: Ctx, accountId: string): Promise<AccountOpenD
 
 /**
  * clear なら null。前の支払いの結果か待ちを返し、今の署名は settle しない。
- * newSignature: 今の署名が、期限の内でまだ受けていない署名か。鍵を出すのはこの時だけ（respondGranted の注）。
+ * newSignature: 期限の内で、まだ受けていない署名。使わなかった印を残す。鍵を出すのもこの時だけ（respondGranted の注）。
  */
-async function answerOpenRows(c: Ctx, accountId: string, newSignature: boolean): Promise<NextResponse | null> {
+async function answerOpenRows(c: Ctx, accountId: string, newSignature: Intake | null): Promise<NextResponse | null> {
   const decision = await openRowsDecision(c, accountId);
   if (decision.kind === "clear") return null;
+  if (newSignature) {
+    await c.deps.store.recordUnusedPro(
+      freshRow(newSignature, accountId),
+      decision.kind === "hold" ? "held_for_other_payment" : "answered_by_other_payment",
+      c.now() - c.started,
+    );
+  }
   if (decision.kind === "hold") {
     const held = answerHold(c, decision.hold);
     const body = (await held.json()) as Record<string, unknown>;
@@ -268,7 +285,7 @@ async function answerOpenRows(c: Ctx, accountId: string, newSignature: boolean):
   const granted: Granted =
     decision.kind === "granted" ? decision : { periodEnd: null, extended: false, plan: "pro" };
   return respondGranted(c, accountId, granted, decision.tx, null, {
-    keyAllowed: newSignature,
+    keyAllowed: newSignature !== null,
     ...(newSignature ? { extra: NEW_SIGNATURE_NOT_USED } : {}),
   });
 }
@@ -286,10 +303,17 @@ async function continueRow(c: Ctx, intake: Intake, row: PaymentRow): Promise<Nex
   if (row.state === "failed") return refuse402(c.request, row.failureReason ?? "payment_failed");
   const live = Math.floor(c.now() / 1000) < row.validBefore;
   if (row.state === "released") {
+    // この署名を断ってから、同じ財布の別の署名が払われていれば、その結果を返す。この署名では引かない。
+    const paid = await proSiblingGrant(c.deps.store, intake.key, row.bindingValue, c.now());
+    if (paid) return respondGranted(c, row.bindingValue, paid, paid.tx, null, { keyAllowed: live, extra: NEW_SIGNATURE_NOT_USED });
+    if (row.releaseReason === "held_for_other_payment") {
+      const other = await answerOpenRows(c, row.bindingValue, null);
+      if (other) return other;
+    }
     // 残高不足などで settle の前に断られた署名。入金してから同じ署名を送れば、期限の前なら払える（低2）。
     if (live) return claimAndSettle(c, intake, row.bindingValue);
     // 期限の後は settle しない。ほかの誰かがチェーンに出していれば払われているので、先に読む。
-    return (await answerOpenRows(c, row.bindingValue, false)) ?? refuse402(c.request, await failureOf(c, intake.key));
+    return (await answerOpenRows(c, row.bindingValue, null)) ?? refuse402(c.request, await failureOf(c, intake.key));
   }
   if (row.state === "settling" && row.leaseActive) return waitUnknown();
   const decided = await chainDecision(c, row);
@@ -311,6 +335,7 @@ async function claimAndSettle(c: Ctx, intake: Intake, accountId: string): Promis
     claimed = await c.deps.store.claim(intake.key, intake.hash, token);
   } catch (error) {
     if (isReleasedToSettlingRefused(error)) return releasedResendDeferred(c, validBefore);
+    if (isUniqueViolationOf(error, ONE_OPEN_PRO_INDEX)) return anotherPaymentInProgress();
     throw error;
   }
   if (!claimed) {
@@ -318,6 +343,8 @@ async function claimAndSettle(c: Ctx, intake: Intake, accountId: string): Promis
     if (row && row.state !== "released") return continueRow(c, intake, row);
     return tryAgain();
   }
+  const yielded = await yieldToRivalPayment(c.deps.store, intake.key, accountId, token, c.now() - c.started);
+  if (yielded) return yielded;
   if (!(await c.deps.store.markSending(intake.key, token))) {
     const row = await c.deps.store.get(intake.key);
     if (row && row.state !== "released") return continueRow(c, intake, row);
@@ -410,7 +437,7 @@ export async function handleProKeyless(request: NextRequest, deps: ProKeylessDep
   // 同じ財布の終わっていない支払いを先に終わらせる。期限切れの署名でも、前の支払いの結果は返す。
   const known = await deps.directory.accountIdForPayer(intake.key.payer);
   if (known) {
-    const earlier = await answerOpenRows(c, known, clock === null);
+    const earlier = await answerOpenRows(c, known, clock === null ? intake : null);
     if (earlier) return earlier;
   }
 
@@ -452,7 +479,11 @@ export async function handleProKeyless(request: NextRequest, deps: ProKeylessDep
   if (!(await deps.store.insertReceived(freshRow(intake, accountId)))) {
     const row = await deps.store.get(intake.key);
     if (row) return continueRow(c, intake, row);
-    return (await answerOpenRows(c, accountId, true)) ?? tryAgain();
+    const answered = await answerOpenRows(c, accountId, intake);
+    if (answered) return answered;
+    // 相手の支払いが、入れられなかった直後に済んだ。印だけ残し、再送でその結果を返す。
+    await deps.store.recordUnusedPro(freshRow(intake, accountId), "held_for_other_payment", c.now() - c.started);
+    return anotherPaymentInProgress();
   }
   return claimAndSettle(c, intake, accountId);
 }

@@ -22,6 +22,7 @@ import { applyResolution, type ChainResolver } from "@/lib/payments/core/resolve
 import type { LedgerEntry, NewAuthorization, PaymentRow, PaymentStore } from "@/lib/payments/core/store";
 import { classifyCdpSettle } from "@/lib/payments/core/cdp-port";
 import { isOwnOveragePayer } from "@/lib/paid-check/ledger";
+import { isUniqueViolationOf } from "@/lib/db/pg-errors";
 import type { OwnWalletContext } from "@/lib/settlements/own-wallets";
 import { logServerErrorSafe } from "@/lib/util/log-safe";
 import { proUsdcClientCapNote } from "./pro-usdc-copy";
@@ -190,10 +191,42 @@ async function answerGrant(
   })) as NextResponse;
 }
 
+/** 同じ口座のほかの支払いが動いている間は、この署名を settle しない（2026-12-23 監査 中4）。 */
+export const ONE_OPEN_PRO_INDEX = "payment_authorizations_one_open_pro_per_account";
+
+export function anotherPaymentInProgress(): NextResponse {
+  return json(
+    {
+      error: "another_payment_in_progress",
+      charged: false,
+      detail:
+        "Another payment for this account was being settled at the same time. This signature was not charged. Send this same signature again to read the result: if the other payment settled, this one is not used.",
+    },
+    202,
+    { "Retry-After": "5" },
+  );
+}
+
+/**
+ * 自分の行を取った後、facilitator に送る前に呼ぶ。同時の 2 本はどちらも先に自分の行を取るので、少なくとも後から
+ * 読む方が相手を見る。両方が止まることはあっても、両方が送ることはない。DB の一意の索引（ONE_OPEN_PRO_INDEX）が無い間もこれで止まる。
+ */
+export async function yieldToRivalPayment(
+  store: PaymentStore,
+  key: AuthorizationKey,
+  accountId: string,
+  token: string,
+  elapsedMs: number,
+): Promise<NextResponse | null> {
+  if ((await store.countProRivals(key, accountId, elapsedMs)) === 0) return null;
+  await store.finishReleased(key, token, "held_for_other_payment");
+  return anotherPaymentInProgress();
+}
+
 /** 前の支払いがチェーンで見つかり、今送られた新しい署名は使わなかったとき。 */
 export const NEW_SIGNATURE_NOT_USED = {
   new_signature_charged: false,
-  detail: "An earlier payment for this account settled on chain. The new signature was not used.",
+  detail: "Another payment for this account settled on chain. This signature was not used.",
 } as const;
 
 /** settle の返事が分からない・記録が途中のとき。払い直すと 2 回目の支払いになる。 */
@@ -398,6 +431,29 @@ async function answerReleasedPastValidity(c: Ctx, key: AuthorizationKey): Promis
   return refuse402(c, latest?.failureReason ?? latest?.releaseReason ?? "payment_released");
 }
 
+/** 断った署名の代わりに払われた支払いの結果。無ければ null（この署名でまだ払える）。 */
+export async function proSiblingGrant(
+  store: PaymentStore,
+  key: AuthorizationKey,
+  accountId: string,
+  nowMs: number,
+): Promise<{ periodEnd: string | null; extended: boolean; plan: string; tx: string } | null> {
+  const own = await store.get(key);
+  const sibling = await store.proSettledSibling(key, accountId, own?.releaseReason !== "answered_by_other_payment");
+  if (!sibling?.tx) return null;
+  const granted = await store.fulfillProGrant(sibling, new Date(nowMs).toISOString(), PRO_USDC_PERIOD_DAYS);
+  return granted ? { ...granted, tx: sibling.tx } : null;
+}
+
+/** この署名を断ってから、同じ口座の別の署名が払われていれば、その結果を返す。この署名では引かない。 */
+async function paidBySibling(c: Ctx, key: AuthorizationKey): Promise<NextResponse | null> {
+  const paid = await proSiblingGrant(c.deps.store, key, c.deps.account.id, c.now());
+  if (paid) return answerGrant(c, paid, true);
+  const row = await c.deps.store.get(key);
+  // 待たせた相手がまだ動いていれば、先にチェーンで終わらせる。
+  return row?.releaseReason === "held_for_other_payment" ? answerGate(c, await gateNewProNonce(c), true) : null;
+}
+
 async function continueRow(c: Ctx, intake: ReturnType<typeof intakeOf>, row: PaymentRow): Promise<NextResponse> {
   if (row.authHash !== intake.hash) {
     return attachChargedFalse(
@@ -417,6 +473,8 @@ async function continueRow(c: Ctx, intake: ReturnType<typeof intakeOf>, row: Pay
   if (row.state === "settled" && row.tx) return tryGrant(c, intake.key, row.tx);
   if (row.state === "failed") return refuse402(c, row.failureReason ?? "payment_failed");
   if (row.state === "released") {
+    const paid = await paidBySibling(c, intake.key);
+    if (paid) return paid;
     if (Math.floor(c.now() / 1000) < row.validBefore) return claimAndSettle(c, intake);
     return answerReleasedPastValidity(c, intake.key);
   }
@@ -428,6 +486,8 @@ async function continueRow(c: Ctx, intake: ReturnType<typeof intakeOf>, row: Pay
     if (latest?.state === "failed") return refuse402(c, latest.failureReason ?? "payment_failed");
     if (latest?.state === "settling" && latest.leaseActive) return settlingWait(c, latest.validBefore);
     if (latest?.state === "released") {
+      const paid = await paidBySibling(c, intake.key);
+      if (paid) return paid;
       if (Math.floor(c.now() / 1000) < latest.validBefore) return claimAndSettle(c, intake);
       return answerReleasedPastValidity(c, intake.key);
     }
@@ -466,6 +526,7 @@ async function claimAndSettle(c: Ctx, intake: ReturnType<typeof intakeOf>): Prom
     claimed = await store.claim(intake.key, intake.hash, token);
   } catch (err) {
     if (isReleasedToSettlingRefused(err)) return releasedResendDeferred(c, Number(intake.auth.validBefore));
+    if (isUniqueViolationOf(err, ONE_OPEN_PRO_INDEX)) return anotherPaymentInProgress();
     claimed = null;
   }
   if (!claimed) {
@@ -477,6 +538,8 @@ async function claimAndSettle(c: Ctx, intake: ReturnType<typeof intakeOf>): Prom
     if (row) return continueRow(c, intake, row);
     return json({ error: "temporarily_unavailable", charged: false }, 503, { "Retry-After": "2" });
   }
+  const yielded = await yieldToRivalPayment(store, intake.key, c.deps.account.id, token, c.now() - c.started);
+  if (yielded) return yielded;
   if (!(await store.markSending(intake.key, token))) {
     const row = await store.get(intake.key);
     if (row) return continueRow(c, intake, row);
@@ -527,6 +590,20 @@ async function answerUsedNonce(c: Ctx, intake: ReturnType<typeof intakeOf>): Pro
   return json({ error: "pro_grant_pending", charged: "unknown", detail: SAME_PRO_SIGNATURE_DETAIL }, 202);
 }
 
+/** 新しい署名の前に、口座の終わっていない支払いを終わらせる。この署名を使わない時は、使わなかった印を残す。 */
+async function answerNewSignature(c: Ctx, intake: ReturnType<typeof intakeOf>, usable: boolean): Promise<NextResponse | null> {
+  const decision = await gateNewProNonce(c);
+  if (decision.kind === "clear") return null;
+  if (usable) {
+    await c.deps.store.recordUnusedPro(
+      intake.fresh,
+      decision.kind === "hold" ? "held_for_other_payment" : "answered_by_other_payment",
+      c.now() - c.started,
+    );
+  }
+  return answerGate(c, decision, true);
+}
+
 export async function handleProUsdcSigned(c: Ctx, header: string): Promise<NextResponse> {
   // 409 refuses a new payment only. A row for this authorization is granted or confirmed, including after a Stripe id appears.
   if (usdcBlockedByStripePro(c.deps.account)) {
@@ -549,9 +626,9 @@ export async function handleProUsdcSigned(c: Ctx, header: string): Promise<NextR
   const intake = intakeOf(c, payment, account.id);
   const existing = await c.deps.store.get(intake.key);
   if (existing) return continueRow(c, intake, existing);
-  const blocked = await answerGate(c, await gateNewProNonce(c), true);
-  if (blocked) return blocked;
   const clock = paymentClockRefusal(payment, nowSec, PLAN_MIN_VALIDITY_SEC);
+  const blocked = await answerNewSignature(c, intake, clock === null);
+  if (blocked) return blocked;
   if (clock) return refuse402(c, clock);
   if (intake.auth.validBefore && Number(intake.auth.validBefore) > nowSec + PRO_USDC_MAX_VALID_BEFORE_AHEAD_SEC)
     return refuse402(c, "valid_before_too_late");
@@ -577,7 +654,13 @@ export async function handleProUsdcSigned(c: Ctx, header: string): Promise<NextR
   const inserted = await c.deps.store.insertReceived(intake.fresh).catch(() => false);
   if (!inserted) {
     const row = await c.deps.store.get(intake.key);
-    if (!row) return json({ error: "temporarily_unavailable", charged: false }, 503, { "Retry-After": "1" });
+    // 自分の行が無いのに入らなかった = 同じ口座の別の署名が、先に開いた行を取った。
+    if (!row) {
+      const answered = await answerNewSignature(c, intake, true);
+      if (answered) return answered;
+      await c.deps.store.recordUnusedPro(intake.fresh, "held_for_other_payment", c.now() - c.started);
+      return anotherPaymentInProgress();
+    }
     if (row.bindingValue !== account.id) return attachChargedFalse(json({ error: "payment_already_used" }, 409), c.request);
     return continueRow(c, intake, row);
   }

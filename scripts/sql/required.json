@@ -187,6 +187,13 @@
         { "kind": "table", "name": "owner_agents_count" }
       ],
       "when": "always"
+    },
+    {
+      "file": "scripts/sql/2026-12-23-pro-one-open-per-account.sql",
+      "needs": [
+        { "kind": "index", "name": "payment_authorizations_one_open_pro_per_account", "contains": "pro_usdc" }
+      ],
+      "when": "always"
     }
   ]
 }

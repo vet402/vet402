@@ -63,6 +63,15 @@ export type LedgerEntry = {
   isOwnWallet: boolean;
 };
 
+/**
+ * 使わなかった署名の印。
+ *   held_for_other_payment    ほかの支払いが動いていたので待たせた。それが済めばその結果を返し、だめならこの署名で払える
+ *   answered_by_other_payment ほかの支払いの結果を返した。この署名では二度と引かない
+ * どちらも新しい支払いを止めない（listUnconfirmedProRows に入れない）。第三者がチェーンに出した時のため、cron は読む。
+ */
+export const PRO_UNUSED_REASONS = ["held_for_other_payment", "answered_by_other_payment"] as const;
+export type ProUnusedReason = (typeof PRO_UNUSED_REASONS)[number];
+
 export type ProGrantResult = { periodEnd: string | null; extended: boolean; plan: string };
 
 export interface PaymentStore {
@@ -92,6 +101,19 @@ export interface PaymentStore {
    * 確認待ちのあいだは、付与済みでも新しい nonce を settle しない。
    */
   listSettledProInConfirmWindow(accountId: string, nowSec: number, confirmSec: number, limit: number): Promise<PaymentRow[]>;
+  /**
+   * Pro: k のほかに、同じ口座で今動いている支払いの数。settle の直前（自分の行を取った後）に読む。
+   * 開いている行（received・settling・pending）と、この要求が始まってから settled になった行（withinMs の内）。
+   */
+  countProRivals(k: AuthorizationKey, accountId: string, withinMs: number): Promise<number>;
+  /**
+   * Pro: 使わなかった署名を、断った印（released・ProUnusedReason）で残す。前の支払いの結果や待ちを返した時に呼ぶ。
+   * elapsedMs はこの要求が始まってからの時間。行の時刻を要求の始まりに置き、その間に済んだ支払いも相手として読む。
+   * 残さないと、同じ署名の自動の再送が、前の支払いが済んだ後に 2 回目の支払いになる。
+   */
+  recordUnusedPro(a: NewAuthorization, reason: ProUnusedReason, elapsedMs: number): Promise<boolean>;
+  /** Pro: 同じ口座の別の署名で settled になった、いちばん新しい行。sinceOwnRow は k の行ができた後の物だけ。 */
+  proSettledSibling(k: AuthorizationKey, accountId: string, sinceOwnRow: boolean): Promise<PaymentRow | null>;
   /** Pro: チェーンを読み直す行（口座を問わない）。released を含み、生きているリースは含まない。 */
   listProRowsToResolve(limit: number): Promise<PaymentRow[]>;
   /** paid_check: 同じ状態の行。Pro の一覧には混ぜない。 */
