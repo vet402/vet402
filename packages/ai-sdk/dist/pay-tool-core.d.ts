@@ -61,4 +61,6 @@ export type Vet402PayToolResult = {
 };
 /** Attach per-instance counters and duplicate guards. Factories call this once per tool. */
 export declare function bindVet402PayTool(options: Vet402PayToolOptions): Vet402PayToolOptions;
+/** Early refusal shape for framework wrappers that validate input before {@link executeVet402Pay}. */
+export declare function vet402PayRefusal(reason: string, recommendation?: string | null, extra?: Partial<Vet402PayToolResult>): Vet402PayToolResult;
 export declare function executeVet402Pay(rawInput: Record<string, unknown>, options: Vet402PayToolOptions): Promise<Vet402PayToolResult>;

@@ -2,11 +2,11 @@
 // official seller of tests/_official-x402-seller.mjs. Money is counted by the buyer's balance.
 import test from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync, readFileSync, readdirSync, utimesSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { readFileSync, readdirSync, utimesSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { createOfficialWorld, withBuyerClock, SELLER } from "./_official-x402-seller.mjs";
+import { vet402TmpDir, vet402TmpPath } from "./_vet402-tmp.js";
 
 const dist = resolve(process.env.SDK_DIST ?? "packages/sdk/dist");
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -29,7 +29,7 @@ const buyers: Record<string, (w: Any, path: string, over?: Any) => Promise<Any>>
   payChecked: async (w, path, over = {}) => {
     const r = await (await load("pay-checked.js")).payChecked({
       url: SELLER + path, amountUsd: 0.05, rules: { maxPerTxUsd: 1 }, account: w.buyer, fetch: w.fetch,
-      store: join(mkdtempSync(join(tmpdir(), "vet402-pc-")), "d.jsonl"), ...limits, ...over,
+      store: vet402TmpPath("pc", "d.jsonl"), ...limits, ...over,
     });
     if (r.paid === false && r.response !== null) assert.equal(r.delivered, false, "a broken answer is not delivered");
     return { ...r, status: r.paid ? "paid" : r.refusedBy ? "refused" : "failed", reasonCodes: r.receipt?.reason_codes ?? [] };
@@ -173,7 +173,7 @@ for (const [name, buy] of Object.entries(buyers)) {
     if (named && name === "payChecked") continue; // its store already keeps named jobs
     test(`${name}: a wallet that does not sign leaves nothing behind (${named ? "named job" : "plain request"})`, async () => {
       const { createFilePaymentJournal } = await load("index.js");
-      const dir = join(mkdtempSync(join(tmpdir(), "vet402-un-")), "j");
+      const dir = vet402TmpPath("un", "j");
       const w = world();
       const over = { paymentJournal: createFilePaymentJournal(dir), ...(named ? { idempotencyKey: "job-1" } : {}) };
       const refusing = { address: w.buyer.address, signTypedData: async () => { throw new Error("user rejected"); } };
@@ -195,7 +195,7 @@ test("a repeat the wallet declines does not forget the purchase it was going to 
     for (const name of ["safePay", "pay"]) {
       const buy = buyers[name]!;
       const w = world();
-      const dir = mkdtempSync(join(tmpdir(), "vet402-rp-"));
+      const dir = vet402TmpDir("rp");
       const o = { ...over, paymentJournal: createFilePaymentJournal(dir) };
       await buy(w, "/v2/cut", o);
       const refusing = { address: w.buyer.address, signTypedData: async () => { throw new Error("user rejected"); } };
@@ -426,7 +426,7 @@ test("a damaged journal file stops a call for a day, then goes. A named job stay
   const { resetPaymentGuardForTests } = await load("payment-guard.js");
   for (const damage of ["{", '{"payer":1}']) {
     const w = world();
-    const dir = mkdtempSync(join(tmpdir(), "vet402-bad-"));
+    const dir = vet402TmpDir("bad");
     const o = { account: w.buyer, fetch: w.fetch, maxUsd: 0.05, paymentJournal: createFilePaymentJournal(dir), ...limits };
     await safePay(`${SELLER}/v2/drop`, undefined, o);
     const file = join(dir, readdirSync(dir)[0]!);
@@ -439,7 +439,7 @@ test("a damaged journal file stops a call for a day, then goes. A named job stay
     await safePay(`${SELLER}/v2/drop`, undefined, o);
     assert.equal(w.moved(), PRICE * 2n);
   }
-  const dir = mkdtempSync(join(tmpdir(), "vet402-bad-"));
+  const dir = vet402TmpDir("bad");
   const journal = createFilePaymentJournal(dir);
   const w = world();
   await safePay(`${SELLER}/v2/drop`, undefined, { account: w.buyer, fetch: w.fetch, maxUsd: 0.05, paymentJournal: journal, idempotencyKey: "job", ...limits });

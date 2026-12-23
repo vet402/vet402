@@ -3,16 +3,16 @@
 // what is known about the earlier payment. The MCP tools have the same table in agent-payments-mcp-1223.test.ts.
 import test from "node:test";
 import assert from "node:assert/strict";
-import { existsSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { createOfficialWorld, SELLER } from "./_official-x402-seller.mjs";
+import { vet402TmpDir } from "./_vet402-tmp.js";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type Any = any;
 const PRICE = 10_000n;
 const load = (path: string): Promise<Any> => import(resolve("packages", path));
-const tmp = (name: string) => mkdtempSync(join(tmpdir(), `vet402-${name}-`));
+const tmp = (name: string) => vet402TmpDir(name);
 
 /** Ways to be stopped before the wallet is asked. Each one is a change to what the network answers. */
 const STOPS: Record<string, (url: URL, real: () => Promise<Response>) => Promise<Response>> = {

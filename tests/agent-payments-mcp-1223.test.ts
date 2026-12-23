@@ -4,10 +4,10 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { createHash } from "node:crypto";
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, statSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, statSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { createOfficialWorld, relayWorld, SELLER } from "./_official-x402-seller.mjs";
+import { vet402TmpDir, vet402TmpPath } from "./_vet402-tmp.js";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type Any = any;
@@ -25,7 +25,7 @@ async function session(
 ) {
   said.stderr = "";
   const relay = await relayWorld(w);
-  const home = mkdtempSync(join(tmpdir(), "vet402-mcp-"));
+  const home = vet402TmpDir("mcp");
   let envPatch = { ...over };
   const env = () => ({
     PATH: process.env.PATH, HOME: home, WORLD_RELAY: relay.url, VOUCH_PAYER_PRIVATE_KEY: w.buyerKey,
@@ -41,7 +41,11 @@ async function session(
       child.stdin.write(`${JSON.stringify({ jsonrpc: "2.0", id, method, params })}\n`);
     });
   const start = async () => {
-    child = spawn(process.execPath, [server], { env: env() as Any, stdio: ["pipe", "pipe", "pipe"] });
+    child = spawn(process.execPath, [server], {
+      env: env() as Any,
+      stdio: ["pipe", "pipe", "pipe"],
+      detached: process.platform !== "win32",
+    });
     child.stderr.on("data", (d: Buffer) => { said.stderr += d; });
     let buffer = "";
     child.stdout.on("data", (d: Buffer) => {
@@ -55,7 +59,17 @@ async function session(
     await send("initialize", { protocolVersion: "2024-11-05", capabilities: {}, clientInfo: { name: "t", version: "0" } });
     child.stdin.write(`${JSON.stringify({ jsonrpc: "2.0", method: "notifications/initialized" })}\n`);
   };
-  const stop = () => new Promise((done) => { child.once("exit", done); child.kill(); });
+  const stop = () =>
+    new Promise((done) => {
+      child.once("exit", done);
+      const pid = child.pid;
+      try {
+        if (pid !== undefined && process.platform !== "win32") process.kill(-pid, "SIGKILL");
+        else child.kill("SIGKILL");
+      } catch {
+        child.kill("SIGKILL");
+      }
+    });
   await start();
   try {
     await body(
@@ -304,7 +318,7 @@ for (const [tool, args] of [
 
   test(`${tool}: a journal directory that cannot be used stops the payment and says why, without claiming an earlier one`, async () => {
     const w: Any = createOfficialWorld();
-    const blocked = join(mkdtempSync(join(tmpdir(), "vet402-jd-")), "file");
+    const blocked = vet402TmpPath("jd", "file");
     writeFileSync(blocked, "");
     await session(w, async (call) => {
       const r = await call(tool, args(w, "/v2/quote"));
@@ -319,7 +333,7 @@ for (const [tool, args] of [
 
   test(`${tool}: when the default journal cannot be kept, the result and the server log say that a restart forgets`, async () => {
     const w: Any = createOfficialWorld();
-    const file = join(mkdtempSync(join(tmpdir(), "vet402-nohome-")), "home");
+    const file = vet402TmpPath("nohome", "home");
     writeFileSync(file, "");
     await session(w, async (call) => {
       const r = await call(tool, args(w, "/v2/quote"));
@@ -404,7 +418,7 @@ for (const [tool, args] of [
         const w: Any = createOfficialWorld();
         const net = mcpNet(w);
         w.fetch = net.fetch;
-        const journalDir = mkdtempSync(join(tmpdir(), "vet402-mcp-j-"));
+        const journalDir = vet402TmpDir("mcp-j");
         await session(
           w,
           async (call, restart) => {
@@ -431,7 +445,7 @@ for (const [tool, args] of [
     const w: Any = createOfficialWorld();
     const net = mcpNet(w);
     w.fetch = net.fetch;
-    const journalDir = mkdtempSync(join(tmpdir(), "vet402-mcp-j-"));
+    const journalDir = vet402TmpDir("mcp-j");
     await session(w, async (call) => {
       for (const stop of EARLY_STOPS) {
         net.stopName = stop;
@@ -453,7 +467,7 @@ for (const [tool, args] of [
     const w: Any = createOfficialWorld();
     const net = mcpNet(w);
     w.fetch = net.fetch;
-    const journalDir = mkdtempSync(join(tmpdir(), "vet402-mcp-j-"));
+    const journalDir = vet402TmpDir("mcp-j");
     mkdirSync(journalDir, { recursive: true });
     chmodSync(journalDir, 0o000);
     try {
@@ -478,7 +492,6 @@ for (const [tool, args] of [
 
 test("safe_pay: payer not configured still reports an earlier payment after a restart", async () => {
   const w: Any = createOfficialWorld();
-  const journalDir = mkdtempSync(join(tmpdir(), "vet402-mcp-j-"));
   await session(
     w,
     async (call, restart) => {
@@ -497,7 +510,7 @@ test("safe_pay: payer not configured still reports an earlier payment after a re
 
 test("pay_if_trusted: payer not configured still reports an earlier payment after a restart", async () => {
   const w: Any = createOfficialWorld();
-  const journalDir = mkdtempSync(join(tmpdir(), "vet402-mcp-j-"));
+  const journalDir = vet402TmpDir("mcp-j");
   await session(
     w,
     async (call, restart) => {
@@ -523,7 +536,7 @@ test("the default directory for paid content is private to the user, and a plant
     await session(w, async (call) => { path = (await call("safe_pay", { url: `${SELLER}/v2/bytes` })).response.saved_to; }, { TMPDIR: tmp, VET402_PAID_CONTENT_DIR: "" });
     return path;
   };
-  const clean = mkdtempSync(join(tmpdir(), "vet402-tmp-"));
+  const clean = vet402TmpDir("tmp");
   const usual = join(clean, `vet402-paid-${uid}`);
   mkdirSync(usual, { mode: 0o700 });
   const [old, recent, other] = ["old.bin", "recent.bin", "notes.txt"].map((n) => join(usual, n));
@@ -540,8 +553,8 @@ test("the default directory for paid content is private to the user, and a plant
     "a file": (dir) => writeFileSync(dir, ""),
   };
   for (const [what, plant] of Object.entries(planted)) {
-    const tmp = mkdtempSync(join(tmpdir(), "vet402-tmp-"));
-    const elsewhere = mkdtempSync(join(tmpdir(), "vet402-else-"));
+    const tmp = vet402TmpDir("tmp");
+    const elsewhere = vet402TmpDir("else");
     plant(join(tmp, `vet402-paid-${uid}`), elsewhere);
     const saved = await buy(tmp);
     assert.notEqual(dirname(saved), join(tmp, `vet402-paid-${uid}`), what);

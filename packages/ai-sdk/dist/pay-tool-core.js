@@ -1,4 +1,4 @@
-import { pay, DEFAULT_MAX_PER_TX_USD, } from "@vet402/sdk";
+import { pay, findEarlierPayment, DEFAULT_MAX_PER_TX_USD, } from "@vet402/sdk";
 /** Characters of the seller's answer in one tool result. The rest is read with `continueFrom`, without paying. */
 export const RESPONSE_BODY_CAP = 20_000;
 export const DEFAULT_FETCH_TIMEOUT_MS = 30_000;
@@ -55,6 +55,10 @@ function instanceState(options) {
     const withState = options;
     return withState[STATE] ?? null;
 }
+/** Early refusal shape for framework wrappers that validate input before {@link executeVet402Pay}. */
+export function vet402PayRefusal(reason, recommendation = null, extra = {}) {
+    return refuse(reason, recommendation, extra);
+}
 function refuse(reason, recommendation = null, extra = {}) {
     return {
         status: "refused",
@@ -68,6 +72,64 @@ function refuse(reason, recommendation = null, extra = {}) {
         receipt: null,
         ...extra,
     };
+}
+function receiptFromJournal(record) {
+    if (record === null)
+        return null;
+    return { nonce: record.nonce, payTo: record.payTo, amount: record.amount, network: record.network };
+}
+async function applyEarlierPayment(result, options, ctx) {
+    if (result.paymentState !== "not_paid" || result.status === "failed")
+        return result;
+    if (ctx.failedPathKey !== undefined && ctx.state !== null) {
+        const prior = ctx.state.paymentAttempts.blocked.get(ctx.failedPathKey);
+        if (prior !== undefined) {
+            return {
+                ...result,
+                paymentState: prior.paymentState,
+                receipt: prior.summary,
+                guidance: prior.paymentState === "paid"
+                    ? "The money moved. Do not retry this payment."
+                    : guidanceFor("refused", prior.paymentState, false),
+            };
+        }
+    }
+    if (ctx.sellerUrl === undefined)
+        return result;
+    const report = await findEarlierPayment({
+        url: ctx.sellerUrl,
+        method: ctx.method ?? "GET",
+        body: ctx.bodyString ?? null,
+        payer: options.account?.address ?? null,
+        ...(options.network === undefined ? {} : { network: options.network }),
+        ...(options.paymentJournal === undefined ? {} : { paymentJournal: options.paymentJournal }),
+        ...(options.rpcUrl === undefined ? {} : { rpcUrl: options.rpcUrl }),
+        fetch: options.fetch,
+    });
+    if (report.paymentState === "not_paid")
+        return result;
+    const reasonCodes = report.unreadable ? [...result.reasonCodes, "journal_unreadable"] : result.reasonCodes;
+    return {
+        ...result,
+        paymentState: report.paymentState,
+        reasonCodes,
+        receipt: receiptFromJournal(report.previousPayment),
+        guidance: guidanceFor(result.status, report.paymentState, false, report.unreadable ? ["journal_unreadable"] : []),
+    };
+}
+function lookupContextFromUrl(state, url, extra = {}) {
+    let sellerUrl;
+    if (typeof url === "string" && url.length > 0) {
+        try {
+            const parsed = new URL(url);
+            if (parsed.protocol === "https:")
+                sellerUrl = normalizedPaymentUrl(parsed);
+        }
+        catch {
+            /* not a URL */
+        }
+    }
+    return { state, sellerUrl, ...extra };
 }
 function decodeBody(bytes, contentType, complete) {
     const named = contentType !== null && /^(image|audio|video|font)\/(?!svg)|octet-stream|\/(pdf|zip|gzip|wasm)\b/i.test(contentType);
@@ -191,7 +253,7 @@ function continueAnswer(state, token, url) {
         recommendation: null,
         reasonCodes: ["continued_answer"],
         txHash: null,
-        paymentState: "not_paid",
+        paymentState: answer.paymentState,
         guidance: "This is the next part of an answer that was already paid for. This call paid nothing.",
         receipt: null,
         ...answerFields(answer, start, () => id),
@@ -466,66 +528,81 @@ function scrubToolResult(result, secrets) {
 }
 export async function executeVet402Pay(rawInput, options) {
     const state = instanceState(options);
-    if (!state)
-        return refuse("tool_not_bound");
+    const report = (result, ctx) => applyEarlierPayment(result, options, ctx);
+    if (!state) {
+        return report(refuse("tool_not_bound"), lookupContextFromUrl(null, rawInput.url));
+    }
     if (options.allowedHosts === undefined) {
-        return refuse("allowed_hosts_required");
+        return report(refuse("allowed_hosts_required"), lookupContextFromUrl(state, rawInput.url));
     }
     for (const key of POLICY_INPUT_KEYS) {
         if (Object.prototype.hasOwnProperty.call(rawInput, key) && rawInput[key] !== undefined) {
-            return refuse("tool_input_policy_field");
+            return report(refuse("tool_input_policy_field"), lookupContextFromUrl(state, rawInput.url));
         }
     }
-    if (rawInput.continueFrom !== undefined)
-        return continueAnswer(state, rawInput.continueFrom, rawInput.url);
+    if (rawInput.continueFrom !== undefined) {
+        const continued = continueAnswer(state, rawInput.continueFrom, rawInput.url);
+        if (continued.paymentState === "not_paid") {
+            return report(continued, lookupContextFromUrl(state, rawInput.url));
+        }
+        return continued;
+    }
     const url = rawInput.url;
     if (typeof url !== "string" || url.length === 0) {
-        return refuse("tool_input_invalid_url");
+        return report(refuse("tool_input_invalid_url"), lookupContextFromUrl(state, rawInput.url));
     }
     let parsed;
     try {
         parsed = new URL(url);
     }
     catch {
-        return refuse("tool_input_invalid_url");
+        return report(refuse("tool_input_invalid_url"), lookupContextFromUrl(state, rawInput.url));
     }
     if (parsed.protocol !== "https:") {
-        return refuse("tool_input_invalid_url");
+        return report(refuse("tool_input_invalid_url"), lookupContextFromUrl(state, url));
     }
+    const sellerUrl = normalizedPaymentUrl(parsed);
+    const lookupAfterUrl = (extra = {}) => ({
+        state,
+        sellerUrl,
+        ...extra,
+    });
     if (options.allowedHosts.length === 0 || !hostIsAllowed(parsed, options.allowedHosts)) {
-        return refuse("host_not_allowed");
+        return report(refuse("host_not_allowed"), lookupAfterUrl());
     }
     const method = rawInput.method === undefined
         ? "GET"
         : typeof rawInput.method === "string"
             ? rawInput.method.toUpperCase()
             : null;
-    if (method === null)
-        return refuse("tool_input_invalid_method");
+    if (method === null) {
+        return report(refuse("tool_input_invalid_method"), lookupAfterUrl());
+    }
     const headers = rawInput.headers;
     if (headers !== undefined) {
         if (!isPlainHeaderRecord(headers)) {
-            return refuse("tool_input_invalid_headers");
+            return report(refuse("tool_input_invalid_headers"), lookupAfterUrl({ method }));
         }
         for (const name of Object.keys(headers)) {
             if (FORBIDDEN_HEADERS.has(name.toLowerCase())) {
-                return refuse("forbidden_header");
+                return report(refuse("forbidden_header"), lookupAfterUrl({ method }));
             }
             if (typeof headers[name] !== "string") {
-                return refuse("tool_input_invalid_headers");
+                return report(refuse("tool_input_invalid_headers"), lookupAfterUrl({ method }));
             }
         }
     }
     const bodyString = rawInput.body !== undefined ? (typeof rawInput.body === "string" ? rawInput.body : null) : undefined;
-    if (bodyString === null)
-        return refuse("tool_input_invalid_body");
+    if (bodyString === null) {
+        return report(refuse("tool_input_invalid_body"), lookupAfterUrl({ method }));
+    }
+    const lookupRequest = (failedPathKey) => lookupAfterUrl({ method, bodyString, ...(failedPathKey === undefined ? {} : { failedPathKey }) });
     const init = { method };
     if (bodyString !== undefined)
         init.body = bodyString;
     if (headers) {
         init.headers = headers;
     }
-    const sellerUrl = normalizedPaymentUrl(parsed);
     const attemptKey = paymentAttemptKey(parsed, method, bodyString);
     const failedPathKey = failedPaymentPathKey(parsed);
     const attemptGate = beginPaymentAttempt(state, attemptKey, failedPathKey, options.allowRepeatPayment === true);
@@ -548,7 +625,7 @@ export async function executeVet402Pay(rawInput, options) {
         const prior = state.paymentAttempts.blocked.get(failedPathKey);
         if (prior)
             return duplicateBlocked(prior);
-        return refuse("max_total_usd_exceeded");
+        return report(refuse("max_total_usd_exceeded"), lookupRequest(failedPathKey));
     }
     const timeoutMs = options.fetchTimeoutMs ?? DEFAULT_FETCH_TIMEOUT_MS;
     const baseFetch = options.fetch ?? globalThis.fetch;
@@ -602,7 +679,7 @@ export async function executeVet402Pay(rawInput, options) {
                 state.reservedUsd -= perTxUsd;
             });
             clearInProgressAttempt(state, attemptKey);
-            return refuse("fetch_timeout");
+            return report(refuse("fetch_timeout"), lookupRequest(failedPathKey));
         }
         const summary = receiptSummary(result.receipt);
         const signedSpend = result.signed && (result.status === "paid" || result.status === "failed");
@@ -632,6 +709,7 @@ export async function executeVet402Pay(rawInput, options) {
                 contentType: result.response.headers.get("content-type"),
                 base64: body.base64,
                 complete: body.complete,
+                paymentState: result.paymentState,
             };
             answer = answerFields(kept, 0, () => keepAnswer(state, kept));
         }
@@ -645,7 +723,11 @@ export async function executeVet402Pay(rawInput, options) {
             guidance: earlier ? "Do not retry this payment." : guidanceFor(result.status, result.paymentState, answered, result.reasonCodes),
             receipt: known,
         };
-        return scrubToolResult(raw, paymentHeaderSecrets);
+        const out = scrubToolResult(raw, paymentHeaderSecrets);
+        if (out.paymentState === "not_paid" && out.status !== "failed") {
+            return report(out, lookupRequest(failedPathKey));
+        }
+        return out;
     }
     catch (err) {
         const sent = paymentHeaderSecrets.length > 0;
@@ -666,10 +748,12 @@ export async function executeVet402Pay(rawInput, options) {
         }
         clearInProgressAttempt(state, attemptKey);
         const message = err instanceof Error ? err.message : "tool_execution_error";
-        if (message === "fetch_timeout")
-            return refuse("fetch_timeout");
-        if (message.startsWith("invalid_"))
-            return refuse("tool_execution_error");
-        return refuse("tool_execution_error");
+        if (message === "fetch_timeout") {
+            return report(refuse("fetch_timeout"), lookupRequest(failedPathKey));
+        }
+        if (message.startsWith("invalid_")) {
+            return report(refuse("tool_execution_error"), lookupRequest(failedPathKey));
+        }
+        return report(refuse("tool_execution_error"), lookupRequest(failedPathKey));
     }
 }

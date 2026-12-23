@@ -23,9 +23,9 @@
  * 1 変異 ≈ tsc 0.7s + node --test 0.3s。
  */
 import { readFile, writeFile, readdir } from "node:fs/promises";
-import { spawn } from "node:child_process";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { run, RUN_TIMEOUT_MS } from "./test-mutations-runner.mjs";
 
 const ROOT = dirname(fileURLToPath(import.meta.url));
 const PAY = "src/pay-or-refuse.ts";
@@ -568,32 +568,11 @@ const TEST_FILES = (await readdir(join(ROOT, "test")))
   .map((f) => `test/${f}`);
 const TSC = join(ROOT, "node_modules", ".bin", "tsc");
 
-/** 1 回の実行の上限。変異で試験が待ち続けても、実行器ごと止まらない（11/22 に M55 で 3 時間止まった）。 */
-const RUN_TIMEOUT_MS = 300_000;
-
-function run(cmd, args) {
-  return new Promise((resolve) => {
-    const child = spawn(cmd, args, { cwd: ROOT, stdio: ["ignore", "pipe", "pipe"] });
-    let out = "";
-    let timedOut = false;
-    const timer = setTimeout(() => {
-      timedOut = true;
-      child.kill("SIGKILL");
-    }, RUN_TIMEOUT_MS);
-    child.stdout.on("data", (d) => (out += d));
-    child.stderr.on("data", (d) => (out += d));
-    child.on("close", (code) => {
-      clearTimeout(timer);
-      resolve({ code: timedOut ? 124 : code, out: timedOut ? `${out}\n# fail timeout\n` : out, timedOut });
-    });
-  });
-}
-
 /** tsc → node --test。tsc が赤なら「build」で止まったことを区別して返す。 */
 async function buildAndTest() {
-  const build = await run(TSC, []);
+  const build = await run(TSC, [], { cwd: ROOT });
   if (build.code !== 0) return { code: build.code, fail: "build", failed: [], stage: "build" };
-  const t = await run("node", ["--test", ...TEST_FILES]);
+  const t = await run("node", ["--test", ...TEST_FILES], { cwd: ROOT });
   const fail = /^# fail (\d+)$/m.exec(t.out)?.[1] ?? /ℹ fail (\d+)/.exec(t.out)?.[1] ?? "?";
   const failed = [...t.out.matchAll(/^ {0,4}✖ (.+?) \(/gm)].map((m) => m[1]);
   return { code: t.code, fail, failed: [...new Set(failed)], stage: "test" };
