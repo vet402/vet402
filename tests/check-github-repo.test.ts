@@ -19,6 +19,11 @@ import { lsRefsBody, parseLsRefs } from "@/lib/seller-repo/github";
 import { readTarGz, safePath } from "@/lib/seller-repo/archive";
 import { runWithTimeLimit, TimeLimitReached } from "@/lib/seller-repo/time-limit";
 import { safeExcerpt, safeVersion } from "@/lib/seller-repo/excerpt";
+import { SLOW_LOCKFILES, SLOW_SOURCES } from "./helpers/slow-repo-inputs";
+import { REPO_CHECK_LIMITS } from "@/lib/seller-repo/check";
+import { SLICE_MS, WorkClock } from "@/lib/seller-repo/turns";
+import { findingsSteps } from "../packages/vet402/dist/audit/findings.js";
+import { parseLockfileSteps } from "../packages/vet402/dist/audit/lockfiles.js";
 import { fakeGithub, SHA, tar, tgz, type FakeGithub, type TarEntry } from "./helpers/fake-github";
 
 delete process.env.DATABASE_URL;
@@ -391,7 +396,7 @@ test("tar は細切れで届いても同じに読む。壊れた検査和は断�
     async function* body() {
       for (let i = 0; i < whole.length; i += size) yield whole.subarray(i, i + size);
     }
-    const info = await readTarGz(body(), { maxDownloadBytes: 1e6, maxUnpackedBytes: 1e6, maxEntries: 100 }, { want: () => true, file: (p, b) => void seen.push(`${p}:${b.length}`), ignored: () => undefined }, () => false);
+    const info = await readTarGz(body(), { maxDownloadBytes: 1e6, maxUnpackedBytes: 1e6, maxEntries: 100 }, { want: () => true, file: async (p, b) => void seen.push(`${p}:${b.length}`), ignored: () => undefined }, () => false);
     return { seen, info };
   };
   const expected = { seen: [`a.ts:${SELLER.length}`, "b/c.ts:1500"], info: { commit: SHA } };
@@ -656,16 +661,108 @@ test("計算の時間の合計の上限: 残りのソースを見なかったと
   assert.equal(none.sdk.status, "lockfile_not_read");
 });
 
-test("重いリポを同時に 3 件点検しても、ほかの要求を 1 秒止めない", async () => {
-  const heavy = `// x402\n${"a\n".repeat(200_000)}${"  testnet: true,\n".repeat(190)}`;
-  const archive = tgz(Array.from({ length: 40 }, (_, i) => ({ path: `f${i}.ts`, text: heavy })));
-  const hold = await longestHold(() => Promise.all([1, 2, 3].map(() => call(fakeGithub({ archive })))));
-  assert.ok(hold < 1_000, `held ${Math.round(hold)}ms`);
+test("遅くするために書かれたリポ: 1 件でも同時 6 件でも、ほかの要求を 200ms より長く止めない", async () => {
+  const held: string[] = [];
+  const measure = async (name: string, entries: TarEntry[]) => {
+    const archive = tgz(entries);
+    for (const n of [1, 6]) {
+      const hold = await longestHold(() => Promise.all(Array.from({ length: n }, () => call(fakeGithub({ archive })))));
+      if (hold > 200) held.push(`${name} x${n}: ${Math.round(hold)}ms`);
+    }
+  };
+  for (const [name, text] of Object.entries(SLOW_SOURCES)) {
+    await measure(`${name} small`, Array.from({ length: 40 }, (_, i) => ({ path: `f${i}.ts`, text: text(8_000) })));
+    await measure(`${name} large`, [1, 2].map((i) => ({ path: `f${i}.ts`, text: text(500_000) })));
+  }
+  for (const [name, lockfile] of Object.entries(SLOW_LOCKFILES)) {
+    const { name: file, text } = lockfile(REPO_CHECK_LIMITS.maxLockfileBytes);
+    await measure(name, [1, 2].map((i) => ({ path: `l${i}/${file}`, text })));
+  }
+  assert.deepEqual(held, []);
+});
+
+test("規則の 1 段はどの入力でも短い。lockfile は JSON を読む段だけがファイルの大きさに比例する", () => {
+  const longestStep = (steps: Generator<void, unknown, void>) => {
+    let longest = 0;
+    for (let done = false; !done; ) {
+      const from = performance.now();
+      done = steps.next().done === true;
+      longest = Math.max(longest, performance.now() - from);
+    }
+    return longest;
+  };
+  // The best of three, so that a pause of the test machine does not count.
+  const best = (make: () => Generator<void, unknown, void>) => Math.min(...[1, 2, 3].map(() => longestStep(make())));
+  const slow: string[] = [];
+  const add = (name: string, ms: number) => void (ms > 60 && slow.push(`${name}: ${Math.round(ms)}ms`));
+  for (const [name, text] of Object.entries(SLOW_SOURCES)) add(name, best(() => findingsSteps("a.ts", text(300_000), 200)));
+  for (const [name, lockfile] of Object.entries(SLOW_LOCKFILES)) {
+    const { name: file, text } = lockfile(REPO_CHECK_LIMITS.maxLockfileBytes);
+    add(name, best(() => parseLockfileSteps(file, text)));
+  }
+  assert.deepEqual(slow, []);
+});
+
+test("1 段が終わらない時は、残り時間があっても外から止める", async () => {
+  function* stuck(): Generator<void, void, void> {
+    const until = performance.now() + 1_500;
+    while (performance.now() < until);
+    yield;
+  }
+  const hold = await longestHold(() => assert.rejects(new WorkClock(5_000).run(stuck(), 5_000), TimeLimitReached));
+  assert.ok(hold < 500, `held ${Math.round(hold)}ms`);
+});
+
+test("番はサーバー全体で 1 つの列。2 つの計算が同時に走っても、1 回の番に進むのは片方だけ", async () => {
+  const order: string[] = [];
+  function* work(name: string): Generator<void, void, void> {
+    for (let i = 0; i < 4; i++) {
+      const until = performance.now() + SLICE_MS + 1;
+      while (performance.now() < until);
+      order.push(name);
+      yield;
+    }
+  }
+  let passes = 0;
+  let going = true;
+  const count = () => void (going && (passes++, setImmediate(count)));
+  setImmediate(count);
+  await Promise.all([new WorkClock(5_000).run(work("a"), 5_000), new WorkClock(5_000).run(work("b"), 5_000)]);
+  going = false;
+  assert.equal(order.length, 8);
+  assert.ok(passes >= 8, `${passes} passes of the event loop for 8 slices`);
+});
+
+test("同時に走る点検は 1 つのサーバーで 2 件まで。3 件目は待たせず、何も分かっていないと答える", async () => {
+  let open = () => {};
+  const gate = new Promise<void>((done) => (open = done));
+  const archive = async () => (await gate, new Response(new Uint8Array(tgz([{ path: "a.ts", text: SELLER }]))));
+  const first = [1, 2].map(() => call(fakeGithub({ archive })));
+  await new Promise((done) => setTimeout(done, 50));
+  const third = await call(fakeGithub({ archive: tgz([{ path: "a.ts", text: SELLER }]) }));
+  assert.equal(third.isError, true);
+  const body = JSON.parse(third.content[0].text);
+  assert.deepEqual([body.error, body.retry_after_seconds], ["repo_check_busy", 20]);
+  assert.match(body.message, /was not read and nothing is known about it/);
+  open();
+  for (const r of await Promise.all(first)) assert.equal(r.structuredContent!.status, "read");
+  // The places are free again, also after a check that failed.
+  for (let i = 0; i < 3; i++) await errorOf(fakeGithub({ archive: () => new Response("", { status: 500 }) }));
+  assert.equal((await good([{ path: "a.ts", text: SELLER }])).out.status, "read");
+});
+
+test("2,000 字を超える行は頭だけを読み、そう知らせる", async () => {
+  const line = (pad: number) => `const x402 = "${"a".repeat(pad)}"; const o = { testnet: true };`;
+  const cutLine = (await good([{ path: "a.ts", text: line(3_000) }])).out;
+  assert.deepEqual([cutLine.status, cutLine.files.with_long_lines, cutLine.findings_total], ["partly_read", 1, 0]);
+  assert.match(cutLine.summary, /1 file with x402 code has lines over 2,000 characters, and the rest of those lines was not read/);
+  const whole = (await good([{ path: "a.ts", text: line(1_000) }])).out;
+  assert.deepEqual([whole.status, whole.files.with_long_lines, whole.findings_total], ["read", 0, 1]);
 });
 
 // ---------- commit の出どころ ----------
 
-test("commit を渡された時: 枝かタグに入っていると確かめ、だめなら fork の物かもしれないと知らせる", async () => {
+test("commit を渡された時: 枝かタグの先頭と一致した時だけ確かめたと言い、ほかは fork の物かもしれないと必ず知らせる", async () => {
   const entries = [{ path: "a.ts", text: SELLER }];
   const given = "d".repeat(40);
   const archive = tgz(entries, { commit: given });
@@ -675,20 +772,23 @@ test("commit を渡された時: 枝かタグに入っていると確かめ、�
     const gh = fakeGithub({ archive, refs, ...extra });
     const r = await call(gh, { url: `${URL_OK}/commit/${given}` });
     assert.notEqual(r.isError, true, r.content[0].text);
-    for (const c of gh.calls) assert.ok(["github.com", "codeload.github.com", "api.osv.dev"].includes(new URL(c.url).hostname));
+    // The list of branches and tags is all that is asked, in two requests at most.
+    const git = gh.calls.filter((c) => c.url.includes("git-upload-pack"));
+    assert.ok(git.length <= 2 && git.every((c) => String(c.init.body).includes("command=ls-refs\n")));
     return r.structuredContent!;
   };
-  const unsure = /could not be found on a branch or tag of this repository, so it may belong to a fork/;
-  const contained = await ask({ contained: [given] });
-  assert.equal(contained.commit_origin, "branch_or_tag");
-  assert.doesNotMatch(contained.summary, /fork/);
-  for (const at of [`${given} refs/heads/other`, `${head} refs/tags/v1 peeled:${given}`]) assert.equal((await ask({ refs: [...refs, at] })).commit_origin, "branch_or_tag", at);
+  const unsure = /did not check whether one of them contains it\. It may belong to a fork, and somebody else may have written it\./;
+  for (const at of [`${given} refs/heads/other`, `${head} refs/tags/v1 peeled:${given}`]) {
+    const tip = await ask({ refs: [...refs, at] });
+    assert.equal(tip.commit_origin, "branch_or_tag", at);
+    assert.doesNotMatch(tip.summary, /fork/);
+  }
   assert.equal((await ask({ refs: [`${given} HEAD symref-target:refs/heads/main`] })).commit_origin, "branch_or_tag");
-  const fork = await ask({});
-  assert.equal(fork.commit_origin, "not_confirmed");
-  assert.deepEqual([fork.ref, fork.commit], [given, given]);
-  assert.match(fork.summary, unsure);
-  // Not being able to ask is no confirmation either.
+  // An older commit of main and a fork's commit on top of main look the same from here.
+  const other = await ask({});
+  assert.equal(other.commit_origin, "not_confirmed");
+  assert.deepEqual([other.ref, other.commit], [given, given]);
+  assert.match(other.summary, unsure);
   for (const git of [() => new Response("", { status: 500 }), () => new Response("", { status: 429 }), () => new Response("0008NAK\n0000")]) {
     const down = await ask({ git });
     assert.equal(down.commit_origin, "not_confirmed");
@@ -777,7 +877,7 @@ test("privacy policy: the GitHub and OSV entry, word for word", () => {
 test("the entry matches the code: what is sent carries nothing about the caller, and the folder argument stays here", async () => {
   const given = "d".repeat(40);
   const entries = [{ path: "apps/a.ts", text: SELLER }, { path: "package-lock.json", text: lock("0.5.1") }];
-  const gh = fakeGithub({ archive: tgz(entries, { commit: given }), contained: [given] });
+  const gh = fakeGithub({ archive: tgz(entries, { commit: given }) });
   const ip = "203.0.113.201";
   await call(gh, { url: URL_OK, ref: given, path: "apps" }, {}, ip);
   assert.ok(gh.calls.length >= 4);

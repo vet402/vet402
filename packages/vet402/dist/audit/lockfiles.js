@@ -1,5 +1,6 @@
 // Reads the x402 packages and their exact versions out of a lockfile. Text in, data out: nothing is installed or run.
 // A lockfile is written by someone else, so a shape this file does not know is an error and never an empty answer.
+import { runSteps } from "./scan-file.js";
 /** Distinct x402 package versions kept from one lockfile. Real projects have fewer than 20. */
 export const MAX_SDK_VERSIONS = 200;
 export class LockfileUnreadable extends Error {
@@ -8,6 +9,31 @@ export class LockfileUnreadable extends Error {
         super(`lockfile_unreadable: ${file}`);
         this.file = file;
         this.name = "LockfileUnreadable";
+    }
+}
+/** A line of a real lockfile is far shorter. A longer one makes the file a shape this reader does not know. */
+const MAX_LOCKFILE_LINE_CHARS = 20_000;
+/** One line at a time, with a pause every 100 lines, so a large file is never held twice or read in one go. */
+function* eachLine(text, read) {
+    for (let at = 0, n = 1; at <= text.length; n++) {
+        const next = text.indexOf("\n", at);
+        const end = next === -1 ? text.length : next;
+        if (end - at > MAX_LOCKFILE_LINE_CHARS)
+            return false;
+        read(text.slice(at, end > at && text[end - 1] === "\r" ? end - 1 : end));
+        if (n % 100 === 0)
+            yield;
+        at = end + 1;
+    }
+    return true;
+}
+/** Entries of an object read from JSON, with a pause every 200. */
+function* eachEntry(record, read) {
+    let n = 0;
+    for (const key of Object.keys(record)) {
+        if (++n % 200 === 0)
+            yield;
+        read(key, record[key]);
     }
 }
 const PARSERS = {
@@ -71,13 +97,17 @@ class Collector {
     }
 }
 export function parseLockfile(baseName, text) {
+    return runSteps(parseLockfileSteps(baseName, text));
+}
+/** The same work in small steps. JSON.parse is the one long step, and its length follows the size of the file. */
+export function* parseLockfileSteps(baseName, text) {
     const spec = Object.hasOwn(PARSERS, baseName) ? PARSERS[baseName] : undefined;
     if (!spec)
         throw new LockfileUnreadable(baseName);
     const out = new Collector(spec.ecosystem);
     let known = false;
     try {
-        known = spec.parse(text, out);
+        known = yield* spec.parse(text, out);
     }
     catch (error) {
         if (error instanceof SyntaxError)
@@ -103,26 +133,26 @@ function npmPublished(entry) {
         return null;
     return str(entry.version);
 }
-function parseNpm(text, out) {
+function* parseNpm(text, out) {
     const doc = JSON.parse(text);
+    yield;
     if (!isRecord(doc))
         return false;
     if ("packages" in doc) {
         if (!isRecord(doc.packages))
             return false;
         let read = 0;
-        for (const [key, entry] of Object.entries(doc.packages)) {
+        yield* eachEntry(doc.packages, (key, entry) => {
             if (!isRecord(entry))
-                continue;
+                return;
             read++;
             if (key === "")
-                continue;
+                return;
             const at = key.lastIndexOf("node_modules/");
             const name = str(entry.name) ?? (at === -1 ? null : key.slice(at + "node_modules/".length));
-            if (name === null)
-                continue;
-            out.add(name, at === -1 ? null : npmPublished(entry));
-        }
+            if (name !== null)
+                out.add(name, at === -1 ? null : npmPublished(entry));
+        });
         return read > 0;
     }
     if (!isRecord(doc.dependencies))
@@ -130,9 +160,11 @@ function parseNpm(text, out) {
     let read = 0;
     const stack = [doc.dependencies];
     while (stack.length > 0) {
-        for (const [name, entry] of Object.entries(stack.pop())) {
+        if (stack.length % 100 === 0)
+            yield;
+        yield* eachEntry(stack.pop(), (name, entry) => {
             if (!isRecord(entry))
-                continue;
+                return;
             read++;
             const version = str(entry.version);
             const alias = version?.match(/^npm:(.+)@([^@]+)$/);
@@ -142,12 +174,12 @@ function parseNpm(text, out) {
                 out.add(name, npmPublished(entry));
             if (isRecord(entry.dependencies))
                 stack.push(entry.dependencies);
-        }
+        });
     }
     return read > 0;
 }
 // ---- pnpm ----
-function parsePnpm(text, out) {
+function* parsePnpm(text, out) {
     if (!/^lockfileVersion:/m.test(text))
         return false;
     let section = "";
@@ -155,32 +187,32 @@ function parsePnpm(text, out) {
     let read = 0;
     let hasPackages = false;
     let hasImporters = false;
-    for (const line of text.split(/\r?\n/)) {
+    const known = yield* eachLine(text, (line) => {
         const top = line.match(/^([A-Za-z]+):/);
         if (top) {
             section = top[1];
             hasPackages ||= section === "packages" && !/^packages:\s*\{\s*\}/.test(line);
             hasImporters ||= section === "importers";
-            continue;
+            return;
         }
         if (section === "packages" || section === "snapshots") {
             const key = line.match(/^ {2}(?:'([^']+)'|"([^"]+)"|([^\s'"][^\s]*)):(?:\s|$)/);
             if (!key)
-                continue;
+                return;
             const id = (key[1] ?? key[2] ?? key[3]).replace(/^\//, "").replace(/\(.*$/, "");
             const v6 = id.match(/^((?:@[^/@]+\/)?[^/@]+)@(.+)$/);
             const v5 = v6 ? null : id.match(/^((?:@[^/]+\/)?[^/]+)\/(\d[^_/]*)/);
             const hit = v6 ?? v5;
             if (!hit)
-                continue;
+                return;
             read++;
             out.add(hit[1], hit[2]);
-            continue;
+            return;
         }
         // importers: a workspace, git or file source shows as a version that is a link and has no packages entry.
         const name = line.match(/^\s+(?:'([^']+)'|"([^"]+)"|([^\s'":]+)):\s*(\S.*)?$/);
         if (!name)
-            continue;
+            return;
         const key = name[1] ?? name[2] ?? name[3];
         const value = name[4] ?? "";
         if (key === "version" && dependency !== "" && /^['"]?(?:link|file):/.test(value))
@@ -189,11 +221,11 @@ function parsePnpm(text, out) {
             dependency = key;
         else if (/^['"]?(?:link|file):/.test(value))
             out.add(key, null);
-    }
-    return read > 0 || (hasImporters && !hasPackages);
+    });
+    return known && (read > 0 || (hasImporters && !hasPackages));
 }
 // ---- yarn (v1 and berry) ----
-function parseYarn(text, out) {
+function* parseYarn(text, out) {
     if (!/^# yarn lockfile v1/m.test(text) && !/^__metadata:/m.test(text))
         return false;
     let name = null;
@@ -214,48 +246,52 @@ function parseYarn(text, out) {
         }
         out.add(name, version === null || resolved === null ? version : npmPublished({ version, resolved }));
     };
-    for (const line of text.split(/\r?\n/)) {
+    const known = yield* eachLine(text, (line) => {
         if (/^\S/.test(line) && line.endsWith(":") && !line.startsWith("#")) {
             flush();
             version = resolution = resolved = null;
             const spec = line.slice(0, -1).split(",")[0].trim().replace(/^"|"$/g, "");
             const m = spec.match(/^((?:@[^/@]+\/)?[^/@]+)@(?:npm:((?:@[^/@]+\/)?[^/@\d^~*<>=][^/@]*)@)?/);
             name = m ? (m[2] ?? m[1]) : null;
-            continue;
+            return;
         }
         const field = line.match(/^ {2}(version|resolution|resolved):? "?([^"\s]+)"?/);
         if (!field)
-            continue;
+            return;
         if (field[1] === "version")
             version = field[2];
         else if (field[1] === "resolution")
             resolution = field[2];
         else
             resolved = field[2];
-    }
+    });
     flush();
-    return read > 0;
+    return known && read > 0;
 }
 // ---- bun (text lockfile) ----
-function parseBun(text, out) {
+function* parseBun(text, out) {
     if (!/"lockfileVersion"\s*:/.test(text))
         return false;
     let read = 0;
-    for (const line of text.split(/\r?\n/)) {
+    const known = yield* eachLine(text, (line) => {
         const m = line.match(/^\s*"[^"]{1,300}":\s*\["((?:@[^/@"]+\/)?[^/@"]+)@([^"]+)"/);
         if (!m)
-            continue;
+            return;
         read++;
         out.add(m[1], m[2]);
-    }
-    return read > 0 || /"packages"\s*:\s*\{\s*\}/.test(text);
+    });
+    return known && (read > 0 || /"packages"\s*:\s*\{\s*\}/.test(text));
 }
 // ---- Python ----
-function parsePythonToml(text, out) {
-    const blocks = text.split(/^\[\[package\]\][ \t]*$/m);
-    if (blocks.length === 1)
+function* parsePythonToml(text, out) {
+    const heading = /^\[\[package\]\][ \t]*$/gm;
+    let at = heading.exec(text);
+    if (at === null)
         return /^package = \[\]/m.test(text);
-    for (const block of blocks.slice(1)) {
+    for (let next; at !== null; at = next) {
+        yield;
+        next = heading.exec(text);
+        const block = text.slice(at.index + at[0].length, next?.index);
         const head = block.split(/^\[/m)[0];
         const name = head.match(/^name = "([^"]+)"/m)?.[1];
         if (!name)
@@ -271,18 +307,19 @@ function parsePythonToml(text, out) {
     }
     return true;
 }
-function parsePipfile(text, out) {
+function* parsePipfile(text, out) {
     const doc = JSON.parse(text);
     if (!isRecord(doc) || !isRecord(doc._meta) || !(isRecord(doc.default) || isRecord(doc.develop)))
         return false;
+    yield;
     for (const group of ["default", "develop"]) {
         const entries = doc[group];
         if (!isRecord(entries))
             continue;
-        for (const [name, entry] of Object.entries(entries)) {
+        yield* eachEntry(entries, (name, entry) => {
             const version = isRecord(entry) ? str(entry.version) : null;
             out.add(name, version?.startsWith("==") ? version.slice(2) : null);
-        }
+        });
     }
     return true;
 }

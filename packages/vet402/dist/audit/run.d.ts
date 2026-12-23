@@ -20,6 +20,8 @@ export type AuditResult = {
     filesScanned: number;
     skipped: CollectSkip[];
     findings: AuditFinding[];
+    /** Files with a line over 2,000 characters. The rules read the start of such a line. */
+    filesWithLongLines: string[];
     live: LintResult | null;
     liveUrl: string | null;
     /** Present when advisories was asked for. */

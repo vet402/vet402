@@ -10,16 +10,19 @@
 // 量の関門（リポを書いた人が量を決められるので、覚える物は全部に上限がある）:
 //   当たり … 1 ファイル・1 規則ごとに規則の側で止める。全体の上限の後はソースを見ない。場所は規則ごとに数件だけ持つ
 //   版 … lockfile ごとに読み取りの側で止め、全体でも止める
-//   計算 … 1 ファイルの上限と合計の上限。Node は 1 本の流れなので、短い間隔で他の要求に番を譲る
+//   計算 … 1 ファイルの上限と合計の上限。小さな段で進み、1 ファイルごと・20ms ごとにほかの要求へ番を渡す（turns.ts）
+//   同時 … 1 つのサーバーで 2 件まで（src/lib/mcp/check-github-repo.ts）
 // ============================================================
-import { findingsInFile, mentionsX402, type AuditFinding } from "../../../packages/vet402/dist/audit/findings.js";
+import { findingsSteps, mentionsX402, type AuditFinding } from "../../../packages/vet402/dist/audit/findings.js";
 import { classifySourcePath, inSkippedDirectory, isTestPath } from "../../../packages/vet402/dist/audit/paths.js";
-import { lockfileKind, parseLockfile, type SdkPackage } from "../../../packages/vet402/dist/audit/lockfiles.js";
+import { MAX_LINE_CHARS } from "../../../packages/vet402/dist/audit/scan-file.js";
+import { lockfileKind, parseLockfileSteps, type SdkPackage } from "../../../packages/vet402/dist/audit/lockfiles.js";
 import { compareWithAdvisories, type SdkAdvisoryRead } from "../../../packages/vet402/dist/audit/advisories.js";
 import { ArchiveStop, ArchiveUnreadable, readTarGz, type ArchiveLimits, type ArchiveStopReason } from "./archive";
 import { openArchive, resolveCommit, RepoReadError, type ResolvedRepo } from "./github";
 import type { RepoTarget } from "./target";
-import { runWithTimeLimit, TimeLimitReached } from "./time-limit";
+import { TimeLimitReached } from "./time-limit";
+import { WorkClock } from "./turns";
 
 export type RepoCheckLimits = ArchiveLimits & {
   maxFiles: number;
@@ -54,7 +57,8 @@ export const REPO_CHECK_LIMITS: RepoCheckLimits = {
   maxFiles: 3_000,
   maxFileBytes: 512 * 1024,
   maxLockfiles: 40,
-  maxLockfileBytes: 8 * 1024 * 1024,
+  // JSON.parse cannot be cut into steps, so this size bounds how long it holds the server. The largest of 20 real repositories had 2 MB.
+  maxLockfileBytes: 4 * 1024 * 1024,
   maxPerRuleInFile: 200,
   maxFindings: 5_000,
   maxVersions: 200,
@@ -102,6 +106,8 @@ export type RepoCheck = {
   ignoreComments: number;
   /** Files with more matches of one rule than are counted. The totals are then lower bounds. */
   filesCutAtMatchLimit: number;
+  /** Files with x402 code and a line too long to be read to its end. */
+  filesWithLongLines: number;
   /** Findings in files that use x402 words, by rule. */
   rules: RepoRuleHits[];
   findingsTotal: number;
@@ -136,18 +142,26 @@ function addName(list: NameList, name: string): void {
   if (list.first.length < NAMES_KEPT) list.first.push(name);
 }
 
-/** Time spent in synchronous work, with a limit for each piece and one for all of them. */
-class WorkClock {
-  constructor(public left: number) {}
-  run<T>(fn: () => T, limitMs: number): T {
-    if (this.left <= 0) throw new TimeLimitReached();
-    const from = performance.now();
-    try {
-      return runWithTimeLimit(fn, Math.min(limitMs, this.left));
-    } finally {
-      this.left -= performance.now() - from;
-    }
+type SourceRead = { hits: (RepoPlace & { rule: AuditFinding })[]; count: Map<string, number>; cut: boolean; longLines: boolean; x402: boolean; ignores: number };
+
+/** One source file: all rules, then the few lines to show for each. */
+function* sourceSteps(path: string, bytes: Buffer, maxPerRule: number): Generator<void, SourceRead, void> {
+  const text = bytes.toString("utf8");
+  const { findings, cut, longLines } = yield* findingsSteps(path, text, maxPerRule);
+  yield;
+  const count = new Map<string, number>();
+  const hits: SourceRead["hits"] = [];
+  const lines = findings.length > 0 ? text.split(/\r?\n/) : [];
+  for (const f of findings) {
+    const n = (count.get(f.id) ?? 0) + 1;
+    count.set(f.id, n);
+    if (n > PLACES_KEPT) continue;
+    // Copied: a slice would keep the whole file in memory for as long as the line is kept.
+    const rawLine = Buffer.from((lines[f.line - 1] ?? "").slice(0, MAX_LINE_CHARS).trimStart().slice(0, RAW_LINE_CHARS)).toString();
+    hits.push({ file: path, line: f.line, rawLine, rule: f });
   }
+  yield;
+  return { hits, count, cut, longLines, x402: mentionsX402(text), ignores: text.split("vet402-audit-ignore").length - 1 };
 }
 
 export async function resolveRepo(target: RepoTarget, deps: RepoCheckDeps = {}): Promise<ResolvedRepo> {
@@ -171,6 +185,7 @@ export async function checkRepo(repo: ResolvedRepo, deps: RepoCheckDeps = {}): P
     skipped: {},
     ignoreComments: 0,
     filesCutAtMatchLimit: 0,
+    filesWithLongLines: 0,
     rules: [],
     findingsTotal: 0,
     findingsElsewhere: 0,
@@ -209,9 +224,9 @@ export async function checkRepo(repo: ResolvedRepo, deps: RepoCheckDeps = {}): P
   const rulesClock = new WorkClock(limits.rulesTimeoutMs);
   const lockfilesClock = new WorkClock(limits.lockfilesTimeoutMs);
 
-  const readLockfile = (path: string, bytes: Buffer) => {
+  const readLockfile = async (path: string, bytes: Buffer) => {
     try {
-      const read = lockfilesClock.run(() => parseLockfile(path.slice(path.lastIndexOf("/") + 1), bytes.toString("utf8")), limits.lockfileTimeoutMs);
+      const read = await lockfilesClock.run(parseLockfileSteps(path.slice(path.lastIndexOf("/") + 1), bytes.toString("utf8")), limits.lockfileTimeoutMs);
       out.versionsLeftOut += read.leftOut;
       for (const pkg of read.packages) {
         const key = `${pkg.ecosystem}:${pkg.name}@${pkg.version}`;
@@ -226,29 +241,13 @@ export async function checkRepo(repo: ResolvedRepo, deps: RepoCheckDeps = {}): P
     }
   };
 
-  const readSource = (path: string, bytes: Buffer) => {
+  const readSource = async (path: string, bytes: Buffer) => {
     if (out.findingsTotal >= limits.maxFindings) return skip("match_count_limit");
     if (rulesClock.left <= 0) return skip("total_time_limit");
     if (bytes.includes(0)) return skip("not_text");
-    type Read = { hits: (RepoPlace & { rule: AuditFinding })[]; count: Map<string, number>; cut: boolean; x402: boolean; ignores: number };
-    let read: Read;
+    let read: SourceRead;
     try {
-      read = rulesClock.run(() => {
-        const text = bytes.toString("utf8");
-        const { findings, cut } = findingsInFile(path, text, limits.maxPerRuleInFile);
-        const count = new Map<string, number>();
-        const hits: Read["hits"] = [];
-        const lines = findings.length > 0 ? text.split(/\r?\n/) : [];
-        for (const f of findings) {
-          const n = (count.get(f.id) ?? 0) + 1;
-          count.set(f.id, n);
-          if (n > PLACES_KEPT) continue;
-          // Copied: a slice would keep the whole file in memory for as long as the line is kept.
-          const rawLine = Buffer.from((lines[f.line - 1] ?? "").trimStart().slice(0, RAW_LINE_CHARS)).toString();
-          hits.push({ file: path, line: f.line, rawLine, rule: f });
-        }
-        return { hits, count, cut, x402: mentionsX402(text), ignores: text.split("vet402-audit-ignore").length - 1 };
-      }, limits.fileTimeoutMs);
+      read = await rulesClock.run(sourceSteps(path, bytes, limits.maxPerRuleInFile), limits.fileTimeoutMs);
     } catch (error) {
       if (!(error instanceof TimeLimitReached)) throw error;
       return skip("rule_time_limit");
@@ -257,6 +256,7 @@ export async function checkRepo(repo: ResolvedRepo, deps: RepoCheckDeps = {}): P
     out.ignoreComments += read.ignores;
     if (read.cut) out.filesCutAtMatchLimit++;
     if (read.x402) out.x402Files++;
+    if (read.x402 && read.longLines) out.filesWithLongLines++;
     for (const [id, n] of read.count) {
       if (!read.x402) {
         out.findingsElsewhere += n;
@@ -293,10 +293,10 @@ export async function checkRepo(repo: ResolvedRepo, deps: RepoCheckDeps = {}): P
           accepted++;
           return true;
         },
-        file(path, bytes) {
+        async file(path, bytes) {
           if (expired()) throw new ArchiveStop("time_limit");
-          if (lockfileKind(path.slice(path.lastIndexOf("/") + 1)) !== null) readLockfile(path, bytes);
-          else readSource(path, bytes);
+          if (lockfileKind(path.slice(path.lastIndexOf("/") + 1)) !== null) await readLockfile(path, bytes);
+          else await readSource(path, bytes);
         },
         ignored(reason, path) {
           // A linked lockfile is a lockfile that was not read, and the repository does not count as one without it.

@@ -1,6 +1,6 @@
 // ============================================================
 // 公開 GitHub リポを鍵なしで読む（GitHub の API は使わない。1 時間 60 回の制限に当たらない道）。
-// 入口: resolveCommit（git protocol v2 の ls-refs。commit を渡された時は fetch の 1 往復で枝に入っているかも見る）、openArchive（codeload の tar.gz）。
+// 入口: resolveCommit（git protocol v2 の ls-refs。commit を渡された時は、枝・タグの先頭と一致するかだけを見る）、openArchive（codeload の tar.gz）。
 //
 // 関門: 行き先は GITHUB_HOSTS の 2 つだけ。転送は自分で辿り、1 回ごとに同じ検査を通す（redirect: "manual"）。
 // 資格情報は送らない。だから非公開のリポは読めず、「見つからない」と同じ答えになる。
@@ -10,8 +10,6 @@ import { FULL_SHA, isRepoName, refCandidates, type RepoTarget } from "./target";
 export const GITHUB_HOSTS: ReadonlySet<string> = new Set(["github.com", "codeload.github.com"]);
 const MAX_REDIRECTS = 3;
 const MAX_REFS_BYTES = 1024 * 1024;
-/** The answer to one negotiation round is below 100 bytes. A pack may follow it. */
-const NEGOTIATION_BYTES = 256;
 const USER_AGENT = "vet402.com-repo-check";
 
 export type RepoReadCode = "repo_not_public" | "repo_ref_not_found" | "repo_path_not_found" | "repo_empty" | "github_unreadable" | "github_rate_limited";
@@ -116,8 +114,9 @@ async function readAll(res: Response, max: number): Promise<Buffer> {
 }
 
 /**
- * branch_or_tag: the commit is what a branch or tag points at, or the default branch contains it.
- * not_confirmed: a commit id was given and neither was seen. GitHub serves the commits of a fork under the name of the original too.
+ * branch_or_tag: the commit is what the default branch, another branch or a tag points at right now.
+ * not_confirmed: a commit id was given and none of them points at it. It can be an older commit of this repository, or a commit
+ * of a fork, which GitHub serves under the name of the original too. Nothing here tells the two apart.
  */
 export type CommitOrigin = "branch_or_tag" | "not_confirmed";
 export type ResolvedRepo = { owner: string; repo: string; commit: string; origin: CommitOrigin; ref: string | null; path: string | null };
@@ -125,39 +124,17 @@ export type ResolvedRepo = { owner: string; repo: string; commit: string; origin
 type Refs = { refs: Map<string, string>; owner: string; repo: string };
 
 async function lsRefs(t: { owner: string; repo: string }, prefixes: readonly string[], doFetch: typeof fetch, signal: AbortSignal): Promise<Refs> {
-  const { res, url } = await uploadPack(t, lsRefsBody(prefixes), doFetch, signal);
+  const { res, url } = await githubFetch(
+    `https://github.com/${t.owner}/${t.repo}/git-upload-pack`,
+    { method: "POST", headers: { "content-type": "application/x-git-upload-pack-request", "git-protocol": "version=2" }, body: lsRefsBody(prefixes) },
+    doFetch,
+    signal,
+  );
   const refs = parseLsRefs(await readAll(res, MAX_REFS_BYTES));
   // A renamed repository redirects. Report and download the name GitHub sent the request to.
   const named = url.pathname.match(/^\/([^/]+)\/([^/]+?)(?:\.git)?\/git-upload-pack$/);
   if (!named || !isRepoName(named[1], named[2])) throw new RepoReadError("github_unreadable");
   return { refs, owner: named[1], repo: named[2] };
-}
-
-function uploadPack(t: { owner: string; repo: string }, body: string, doFetch: typeof fetch, signal: AbortSignal) {
-  return githubFetch(
-    `https://github.com/${t.owner}/${t.repo}/git-upload-pack`,
-    { method: "POST", headers: { "content-type": "application/x-git-upload-pack-request", "git-protocol": "version=2" }, body },
-    doFetch,
-    signal,
-  );
-}
-
-/**
- * One round of git's fetch negotiation: want the head, have the commit. Git answers "ready" when the head contains the commit,
- * and ACK alone when the commit is stored for another reason, such as a fork. The pack that follows is not read.
- */
-export function containsBody(head: string, commit: string): string {
-  return pkt("command=fetch\n") + "0001" + pkt("no-progress\n") + pkt("filter tree:0\n") + pkt(`want ${head}\n`) + pkt(`have ${commit}\n`) + "0000";
-}
-
-async function headContains(t: { owner: string; repo: string }, head: string, commit: string, doFetch: typeof fetch, signal: AbortSignal): Promise<boolean> {
-  const { res } = await uploadPack(t, containsBody(head, commit), doFetch, signal);
-  let text = "";
-  for await (const chunk of res.body as unknown as AsyncIterable<Uint8Array>) {
-    text += Buffer.from(chunk).toString("latin1");
-    if (text.length >= NEGOTIATION_BYTES) break;
-  }
-  return text.startsWith(pkt("acknowledgments\n") + pkt(`ACK ${commit}\n`) + pkt("ready\n"));
 }
 
 /** Any failure here means not confirmed. Only a repository that cannot be read at all ends the check. */
@@ -166,8 +143,7 @@ async function resolveGivenCommit(t: RepoTarget, commit: string, doFetch: typeof
   try {
     const { refs, owner, repo } = await lsRefs(t, ["HEAD"], doFetch, signal);
     Object.assign(found, { owner, repo });
-    const head = refs.get("HEAD");
-    if (head === commit || (head !== undefined && (await headContains(found, head, commit, doFetch, signal).catch(() => false)))) found.origin = "branch_or_tag";
+    if (refs.get("HEAD") === commit) found.origin = "branch_or_tag";
     else if ([...(await lsRefs(found, ["refs/heads/", "refs/tags/"], doFetch, signal)).refs.values()].includes(commit)) found.origin = "branch_or_tag";
   } catch (error) {
     if (error instanceof RepoReadError && error.code === "repo_not_public") throw error;

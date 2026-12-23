@@ -5,6 +5,7 @@
 // 関門: 受け取る大きさ・展開後の大きさ・項目の数・時刻の上限（ArchiveStop）、道の飛び出し（.. と絶対の道）、
 // シンボリックリンクとハードリンクの無視。1 ファイルの大きさは want が size を見て決める。
 // ============================================================
+import { takeTurn } from "./turns";
 import { Readable, pipeline } from "node:stream";
 import { createGunzip } from "node:zlib";
 
@@ -28,7 +29,8 @@ export class ArchiveUnreadable extends Error {
 export type ArchiveVisitor = {
   /** One regular file. Return true to receive its bytes. path is relative to the repository root. */
   want(path: string, size: number): boolean;
-  file(path: string, bytes: Buffer): void;
+  /** Files come one at a time. The next one waits until this one is done. */
+  file(path: string, bytes: Buffer): Promise<void>;
   /** A link or an entry whose path leaves the repository. Its content is not read. path is null when it is unsafe. */
   ignored(reason: "symlink" | "unsafe_path", path: string | null): void;
 };
@@ -53,14 +55,24 @@ export async function readTarGz(
       yield chunk;
     }
   }
-  const tar = new TarReader(limits, visitor);
+  const ready: ReadyFile[] = [];
+  const tar = new TarReader(limits, visitor, ready);
+  const handOver = async () => {
+    for (const f of ready.splice(0)) await visitor.file(f.path, f.bytes);
+  };
   const gunzip = createGunzip({ chunkSize: 256 * 1024 });
   const source = Readable.from(counted());
   pipeline(source, gunzip, () => undefined);
   try {
     for await (const chunk of gunzip) {
       if (expired()) throw new ArchiveStop("time_limit");
-      tar.push(chunk as Buffer);
+      await takeTurn();
+      try {
+        tar.push(chunk as Buffer);
+      } finally {
+        // Files that were complete before a limit was reached still count.
+        await handOver();
+      }
     }
   } catch (error) {
     if (error instanceof ArchiveStop || error instanceof ArchiveUnreadable) throw error;
@@ -74,6 +86,7 @@ export async function readTarGz(
   return { commit: tar.commit };
 }
 
+type ReadyFile = { path: string; bytes: Buffer };
 type Current = { kind: "file" | "meta" | "skip"; type: string; path: string; left: number; padding: number; chunks: Buffer[] | null };
 
 class TarReader {
@@ -88,6 +101,7 @@ class TarReader {
   constructor(
     private readonly limits: ArchiveLimits,
     private readonly visitor: ArchiveVisitor,
+    private readonly ready: ReadyFile[],
   ) {}
 
   push(chunk: Buffer): void {
@@ -167,7 +181,7 @@ class TarReader {
     this.current = null;
     if (!cur.chunks) return;
     const bytes = Buffer.concat(cur.chunks);
-    if (cur.kind === "file") return this.visitor.file(cur.path, bytes);
+    if (cur.kind === "file") return void this.ready.push({ path: cur.path, bytes });
     if (cur.type === "L") {
       this.nextPath = bytes.toString("utf8").replace(/\0.*$/s, "");
       return;

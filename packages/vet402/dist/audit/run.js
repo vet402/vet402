@@ -2,8 +2,9 @@ import { readFileSync, statSync } from "node:fs";
 import { basename, relative, resolve } from "node:path";
 import { compareWithAdvisories } from "./advisories.js";
 import { collectSourceFiles } from "./collect.js";
-import { compareFindings, findingsForText } from "./findings.js";
+import { compareFindings, findingsInFile } from "./findings.js";
 import { lockfileKind, parseLockfile } from "./lockfiles.js";
+import { MAX_LINE_CHARS } from "./scan-file.js";
 export const MAX_LOCKFILE_BYTES = 8 * 1024 * 1024;
 export function auditExitCode(findings, sdk) {
     return findings.some((f) => f.severity === "high") || sdk?.packages.some((p) => p.status === "advisory_found") ? 1 : 0;
@@ -19,6 +20,9 @@ export function renderAuditTable(result) {
         for (const s of result.skipped) {
             lines.push(`${s.rel} | ${s.reason}`);
         }
+    }
+    if (result.filesWithLongLines.length > 0) {
+        lines.push(`files with lines over ${MAX_LINE_CHARS} characters, read up to there: ${result.filesWithLongLines.length}`);
     }
     if (result.findings.length === 0) {
         lines.push("no static findings");
@@ -96,6 +100,7 @@ export async function audit(opts) {
     const root = resolve(opts.path);
     const { files, skipped, lockfiles } = collectSourceFiles(root);
     const findings = [];
+    const filesWithLongLines = [];
     for (const abs of files) {
         let text;
         try {
@@ -105,7 +110,11 @@ export async function audit(opts) {
             continue;
         }
         const rel = relative(root, abs) || abs;
-        findings.push(...findingsForText(rel, text));
+        const read = findingsInFile(rel, text);
+        for (const f of read.findings)
+            findings.push(f);
+        if (read.longLines)
+            filesWithLongLines.push(rel);
     }
     findings.sort(compareFindings);
     let live = null;
@@ -118,6 +127,7 @@ export async function audit(opts) {
         filesScanned: files.length,
         skipped,
         findings,
+        filesWithLongLines,
         live,
         liveUrl,
         ...(opts.advisories ? { sdk: await readSdk(root, lockfiles) } : {}),

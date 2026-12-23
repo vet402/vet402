@@ -224,7 +224,7 @@ export default async function PrivacyPage() {
             <li>
               <strong>Checked host counts</strong> (<code>host_lookup_daily</code>, since 2026-12-18): when a
               seller check (<code>/api/v1/check</code>, the <code>/check</code> page, <code>/api/v1/decision</code>,{" "}
-              <code>/api/v1/resources/{"{id}"}/decision</code> or an MCP tool that takes a URL) returns an answer,
+              <code>/api/v1/resources/{"{id}"}/decision</code> or an MCP tool that takes a seller URL) returns an answer,
               vet402 adds one to a count per UTC day, host name of the checked URL and caller kind (
               <code>self-monitor</code>, <code>keyed</code>, <code>mcp</code>, <code>crawler</code>,{" "}
               <code>site</code>, <code>browser</code> or <code>other</code>) so that it can tell a seller how

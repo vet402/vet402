@@ -25,3 +25,5 @@ export declare function lockfileKind(baseName: string): "readable" | "unread_for
 /** x402, @x402/core, x402-next, @coinbase/x402, fastapi-x402. "vet402" and "nox402x" do not count. */
 export declare function isX402PackageName(name: string): boolean;
 export declare function parseLockfile(baseName: string, text: string): LockfileRead;
+/** The same work in small steps. JSON.parse is the one long step, and its length follows the size of the file. */
+export declare function parseLockfileSteps(baseName: string, text: string): Generator<void, LockfileRead, void>;

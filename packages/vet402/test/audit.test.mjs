@@ -445,6 +445,11 @@ const REAL_CASES = [
   ["testnet_left_in_config", "const xrplNetwork = env.XRPL_NETWORK || XRPL_TESTNET;"],
 ];
 const SMALL_CASES = [
+  ["testnet_left_in_config", "recipient['solana-devnet' as Network] = server.recipient.svm.address;"],
+  ["testnet_left_in_config", 'payTo["base-sepolia"] = address;'],
+  ["testnet_left_in_config", "const wallet = evm.wallet.createSignerSepolia(env.PRIVATE_KEY as Hex);\nawait settle(wallet, p, r);"],
+  ["testnet_left_in_config", "const client = createClientSepolia();\nawait verify(client, p, r);"],
+  ["testnet_left_in_config", 'const signer = await createSigner("solana-devnet", KEY);\nawait settle(signer, p, r);'],
   ["testnet_left_in_config", 'const x402Network = "base-sepolia";'],
   ["testnet_left_in_config", '  networkId: "eip155:84532",'],
   ["testnet_left_in_config", 'networks: [\n  "base-sepolia",\n]'],
@@ -480,6 +485,9 @@ test("testnet_left_in_config: a table, a flag and a choice between networks are 
     'network: "base-sepolia" | "base";',
     'DEVNET_RPC_URL = "https://api.devnet.solana.com"',
     '"eip155:84532": "Base Sepolia",',
+    'if (names["base-sepolia"] === name) return;',
+    // A buyer signs on the network the seller asks for.
+    'const signer = await createSigner("base-sepolia", privateKey);\nwrapFetch(fetch, signer);',
   ];
   for (const text of lines) assert.ok(!idsOf("a.ts", text).includes("testnet_left_in_config"), text);
 });

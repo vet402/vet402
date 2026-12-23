@@ -61,6 +61,7 @@ export const checkGithubRepoOutput = z
         ),
         stopped_by: z.enum(["download_size_limit", "unpacked_size_limit", "entry_count_limit", "time_limit"]).nullable(),
         cut_at_match_limit: count,
+        with_long_lines: count,
         ignore_comments: count,
       })
       .strict(),
@@ -188,6 +189,7 @@ function summaryOf(out: CheckGithubRepoOutput, r: RepoCheck): string {
   }
   if (atLeast) s.push("A limit on the number of matches was reached, so the counts are too low and some files may be unread.");
   if (out.files.stopped_by !== null) s.push("Reading stopped at a limit, so part of the repository was not seen.");
+  if (r.filesWithLongLines > 0) s.push(`${plural(r.filesWithLongLines, "file")} with x402 code ${r.filesWithLongLines === 1 ? "has" : "have"} lines over 2,000 characters, and the rest of those lines was not read.`);
   if (r.skipped.rule_time_limit || r.skipped.total_time_limit) s.push("Some files were left out because reading them took too long.");
   const unseen = out.files.skipped_by_reason.reduce((n, x) => n + (LEFT_UNSEEN.has(x.reason) ? x.count : 0), 0);
   if (unseen > 0) s.push(`${plural(unseen, "file")} that may hold seller code ${unseen === 1 ? "was" : "were"} not read. files.skipped_by_reason says why.`);
@@ -198,7 +200,7 @@ function summaryOf(out: CheckGithubRepoOutput, r: RepoCheck): string {
     if (out.sdk.status === "partly_compared") s.push("Other versions could not be compared.");
   }
   if (out.commit_origin === "not_confirmed") {
-    s.push("This commit could not be found on a branch or tag of this repository, so it may belong to a fork and somebody else may have written it.");
+    s.push("vet402 saw no branch or tag of this repository that points at this commit, and did not check whether one of them contains it. It may belong to a fork, and somebody else may have written it.");
   }
   return s.join(" ");
 }
@@ -247,7 +249,7 @@ function fit(full: CheckGithubRepoOutput): CheckGithubRepoOutput {
 export function repoCheckOutput(r: RepoCheck, hasText: HasInstructions): CheckGithubRepoOutput {
   const has = withToolNames(hasText);
   const skipped = (Object.entries(r.skipped) as [RepoSkipReason, number][]).map(([reason, n]) => ({ reason, count: n })).sort((a, b) => b.count - a.count);
-  const partly = r.stoppedBy !== null || r.filesCutAtMatchLimit > 0 || r.versionsLeftOut > 0 || skipped.some((s) => LEFT_UNSEEN.has(s.reason));
+  const partly = r.stoppedBy !== null || r.filesCutAtMatchLimit > 0 || r.filesWithLongLines > 0 || r.versionsLeftOut > 0 || skipped.some((s) => LEFT_UNSEEN.has(s.reason));
   const name = `${r.repo.owner}/${r.repo.repo}`;
   const out: CheckGithubRepoOutput = {
     repository: name,
@@ -265,6 +267,7 @@ export function repoCheckOutput(r: RepoCheck, hasText: HasInstructions): CheckGi
       skipped_by_reason: skipped,
       stopped_by: r.stoppedBy,
       cut_at_match_limit: r.filesCutAtMatchLimit,
+      with_long_lines: r.filesWithLongLines,
       ignore_comments: r.ignoreComments,
     },
     findings_total: r.findingsTotal,
@@ -319,6 +322,23 @@ export function repoCheckOutput(r: RepoCheck, hasText: HasInstructions): CheckGi
   return fit(out);
 }
 
+/** One check can unpack 300 MB and compute for seconds, so one server runs two at a time. Others are told to come back. */
+const MAX_RUNNING = 2;
+export const BUSY_RETRY_AFTER_SECONDS = 20;
+let runningChecks = 0;
+
+class RepoCheckBusy extends Error {}
+
+async function withSlot<T>(run: () => Promise<T>): Promise<T> {
+  if (runningChecks >= MAX_RUNNING) throw new RepoCheckBusy("repo_check_busy");
+  runningChecks++;
+  try {
+    return await run();
+  } finally {
+    runningChecks--;
+  }
+}
+
 type Checked = { value: CheckGithubRepoOutput; keep: boolean };
 
 /** Finished answers by commit and folder. An answer that a second read could complete is not kept. */
@@ -357,8 +377,8 @@ export type CheckGithubRepoDeps = RepoCheckDeps & { cache?: RepoCheckCache | nul
 
 type ToolResult = { content: { type: "text"; text: string }[]; structuredContent?: Record<string, unknown>; isError?: boolean };
 
-function fail(code: keyof typeof ERROR_TEXT): ToolResult {
-  return { isError: true, content: [{ type: "text", text: JSON.stringify({ error: code, message: ERROR_TEXT[code] }) }] };
+function fail(code: keyof typeof ERROR_TEXT, extra: Record<string, number> = {}): ToolResult {
+  return { isError: true, content: [{ type: "text", text: JSON.stringify({ error: code, message: ERROR_TEXT[code], ...extra }) }] };
 }
 
 export async function runCheckGithubRepo(
@@ -371,14 +391,16 @@ export async function runCheckGithubRepo(
   if ("error" in target) return fail(target.error);
   try {
     const repo = await resolveRepo(target, deps);
-    const run = async (): Promise<Checked> => {
-      const r = await checkRepo(repo, deps);
-      return { value: repoCheckOutput(r, has), keep: !worthARetry(r) };
-    };
+    const run = () =>
+      withSlot<Checked>(async () => {
+        const r = await checkRepo(repo, deps);
+        return { value: repoCheckOutput(r, has), keep: !worthARetry(r) };
+      });
     const out = await (deps.cache ? deps.cache.read(repo, (ref) => shownRef(ref, has), run) : run().then((c) => c.value));
     return { structuredContent: out, content: [{ type: "text", text: JSON.stringify(out) }] };
   } catch (error) {
     if (error instanceof RepoReadError) return fail(error.code);
+    if (error instanceof RepoCheckBusy) return fail("repo_check_busy", { retry_after_seconds: BUSY_RETRY_AFTER_SECONDS });
     logServerErrorSafe(`mcp.${CHECK_GITHUB_REPO_TOOL}`, error);
     return fail("repo_check_failed");
   }

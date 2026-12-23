@@ -2,14 +2,17 @@
 // GitHub repository check run the same rules through the same function.
 import { ruleMeta } from "./catalog.js";
 import { purchaseEvidenceForRule } from "./purchase-evidence.js";
-import { scanFile } from "./scan-file.js";
+import { runSteps, scanFileSteps } from "./scan-file.js";
 export function findingsForText(relFile, text) {
     return findingsInFile(relFile, text).findings;
 }
-/** maxPerRule ends a rule's work in this file at that many matches, and cut says it happened. */
 export function findingsInFile(relFile, text, maxPerRule = Infinity) {
+    return runSteps(findingsSteps(relFile, text, maxPerRule));
+}
+/** The same work in small steps, for a server that has others to serve. */
+export function* findingsSteps(relFile, text, maxPerRule = Infinity) {
     const out = [];
-    const scan = scanFile(relFile, text, maxPerRule);
+    const scan = yield* scanFileSteps(relFile, text, maxPerRule);
     for (const raw of scan.findings) {
         const meta = ruleMeta(raw.id);
         if (!meta)
@@ -27,7 +30,7 @@ export function findingsInFile(relFile, text, maxPerRule = Infinity) {
             ...(purchaseEvidence ? { purchaseEvidence } : {}),
         });
     }
-    return { findings: out, cut: scan.cut };
+    return { findings: out, cut: scan.cut, longLines: scan.longLines };
 }
 export function compareFindings(a, b) {
     return a.file === b.file ? a.line - b.line || a.id.localeCompare(b.id) : a.file.localeCompare(b.file);

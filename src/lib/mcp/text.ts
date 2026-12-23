@@ -321,7 +321,7 @@ export const INPUT_TEXT = {
 /** 出力に載る固定文。 */
 export const OUTPUT_TEXT = {
   repo_rules_note:
-    "The rules match text patterns and do not run the code. A match can be wrong, and no match does not show that the code is correct.",
+    "The rules match text patterns and do not run the code. A match can be wrong, and no match does not show that the code is correct. testnet_left_in_config also matches lists of networks, buyer code and examples, so open the line before you act on it.",
   repo_unseen_note:
     "vet402 reads the archive GitHub makes of this commit. Submodules, Git LFS content and files marked export-ignore are absent from it.",
   repo_text_note:
@@ -390,6 +390,7 @@ export const ERROR_TEXT = {
   repo_empty: "The repository has no commit yet.",
   github_unreadable: "The repository could not be read from GitHub, so nothing was checked. Retry in 30 seconds.",
   github_rate_limited: "GitHub limits how often vet402 can read right now, so nothing was checked. Retry in a few minutes.",
+  repo_check_busy: "vet402 is checking other repositories right now, so this one was not read and nothing is known about it. Retry in 20 seconds.",
   repo_check_failed: "The check did not finish, so nothing is known about this repository. Retry in 30 seconds.",
   missing_receipt_target:
     "Pass exactly one of url (absolute https x402 URL, for example https://api.exa.ai/search) and purchase_id (uuid from export.csv).",

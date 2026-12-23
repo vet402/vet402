@@ -3,8 +3,9 @@ import { basename, relative, resolve } from "node:path";
 import type { LintResult } from "../lint.js";
 import { compareWithAdvisories, type SdkAdvisoryRead } from "./advisories.js";
 import { collectSourceFiles, type CollectSkip } from "./collect.js";
-import { compareFindings, findingsForText, type AuditFinding } from "./findings.js";
+import { compareFindings, findingsInFile, type AuditFinding } from "./findings.js";
 import { lockfileKind, parseLockfile, type SdkPackage } from "./lockfiles.js";
+import { MAX_LINE_CHARS } from "./scan-file.js";
 
 export type { AuditFinding };
 
@@ -27,6 +28,8 @@ export type AuditResult = {
   filesScanned: number;
   skipped: CollectSkip[];
   findings: AuditFinding[];
+  /** Files with a line over 2,000 characters. The rules read the start of such a line. */
+  filesWithLongLines: string[];
   live: LintResult | null;
   liveUrl: string | null;
   /** Present when advisories was asked for. */
@@ -56,6 +59,9 @@ export function renderAuditTable(result: AuditResult): string {
     for (const s of result.skipped) {
       lines.push(`${s.rel} | ${s.reason}`);
     }
+  }
+  if (result.filesWithLongLines.length > 0) {
+    lines.push(`files with lines over ${MAX_LINE_CHARS} characters, read up to there: ${result.filesWithLongLines.length}`);
   }
   if (result.findings.length === 0) {
     lines.push("no static findings");
@@ -123,6 +129,7 @@ export async function audit(opts: AuditOptions): Promise<AuditResult> {
   const root = resolve(opts.path);
   const { files, skipped, lockfiles } = collectSourceFiles(root);
   const findings: AuditFinding[] = [];
+  const filesWithLongLines: string[] = [];
 
   for (const abs of files) {
     let text: string;
@@ -132,7 +139,9 @@ export async function audit(opts: AuditOptions): Promise<AuditResult> {
       continue;
     }
     const rel = relative(root, abs) || abs;
-    findings.push(...findingsForText(rel, text));
+    const read = findingsInFile(rel, text);
+    for (const f of read.findings) findings.push(f);
+    if (read.longLines) filesWithLongLines.push(rel);
   }
 
   findings.sort(compareFindings);
@@ -148,6 +157,7 @@ export async function audit(opts: AuditOptions): Promise<AuditResult> {
     filesScanned: files.length,
     skipped,
     findings,
+    filesWithLongLines,
     live,
     liveUrl,
     ...(opts.advisories ? { sdk: await readSdk(root, lockfiles) } : {}),
