@@ -52,6 +52,8 @@ class FakeChain {
   private slot = 1000;
   private n = 0;
   failParsed = new Set<string>();
+  /** この署名だけ getParsedTransaction が null を返す（索引遅れの再現）。 */
+  nullParsed = new Set<string>();
   readonly sigCalls: Array<{ address: string; before?: string; until?: string }> = [];
 
   push(payee: string, opts: { err?: boolean; kind?: "usdc" | "other"; sameSlot?: boolean } = {}) {
@@ -95,7 +97,11 @@ class FakeChain {
         return list.slice(0, opts.limit).map(({ signature, slot, err }) => ({ signature, slot, err }));
       },
       getParsedTransaction: async (signature) => {
-        if (this.failParsed.delete(signature)) throw new Error(`429 on ${signature}`);
+        if (this.failParsed.has(signature)) {
+          this.failParsed.delete(signature);
+          throw new Error(`429 on ${signature}`);
+        }
+        if (this.nullParsed.has(signature)) return null;
         for (const [payee, list] of this.txs) {
           const t = list.find((x) => x.signature === signature);
           if (!t) continue;
@@ -264,19 +270,33 @@ test("差分試験 (c): 乱数の履歴・新着・予算・RPC の失敗で分�
     while (runs < 400) {
       runs++;
       if (r() < 0.3) grow(Math.floor(r() * 30));
-      if (r() < 0.2) {
+      if (r() < 0.15) {
         const all = [...chain.txs.values()].flat();
         if (all.length) chain.failParsed.add(all[Math.floor(r() * all.length)].signature);
+      }
+      if (r() < 0.15) {
+        const all = [...chain.txs.values()].flat();
+        if (all.length) chain.nullParsed.add(all[Math.floor(r() * all.length)].signature);
       }
       let t = 0;
       const budget = 5 + Math.floor(r() * 150);
       const s = await runSolanaIndex(split.deps(chain.rpc()), { budgetMs: budget, now: () => (t += 1) });
       // 新着を止めたあと、予算切れも失敗も無い回が 1 回あれば追いついた
-      if (runs > 20 && s.errors === 0 && !s.budgetExhausted && s.partialPayees === 0 && chain.failParsed.size === 0) {
+      if (
+        runs > 20 &&
+        s.errors === 0 &&
+        !s.budgetExhausted &&
+        s.partialPayees === 0 &&
+        chain.failParsed.size === 0 &&
+        chain.nullParsed.size === 0
+      ) {
         caughtUp = true;
         break;
       }
-      if (runs >= 20) chain.failParsed.clear();
+      if (runs >= 20) {
+        chain.failParsed.clear();
+        chain.nullParsed.clear();
+      }
     }
     assert.ok(caughtUp, `seed=${seed}: 追いつく`);
 
