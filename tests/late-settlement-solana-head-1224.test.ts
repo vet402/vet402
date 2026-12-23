@@ -1,7 +1,13 @@
 // 2026-12-24: Solana の遅延回収 — 先端 slot の getBlockTime が -32004 でも古い slot で窓判定できること、
 // 1 回の実行で genesis と先端時刻を使い回すこと、429 は「着金なし」にしないこと。
+// web3.js v3 の SolanaError は context.__code に JSON-RPC の番号が入り、本番 NODE_ENV では message が縮む。
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { createServer, type Server } from "node:http";
+import type { AddressInfo } from "node:net";
+import { spawn } from "node:child_process";
+import { join } from "node:path";
+import { Connection } from "@solana/web3.js";
 import {
   SOLANA_LATE_HEAD_TIME_MAX_SLOT_STEPS,
   createSolanaLateReadCache,
@@ -22,8 +28,19 @@ const FROM = new Date(AT - 2 * 60_000);
 const TO = new Date(AT + 30 * 60_000);
 const SIG_IN = "5KtPn1LGuxhFqnXG3cJaqbSMVsHzNjqBW7wZ2x8kE3u9eQ1x4vYdL7mRcT2sA6bH9pF3gJ5kN8qW1rV4tY7uZ3mD";
 const HEAD_OK = Math.floor(TO.getTime() / 1000) + 600;
+const TSX = join(process.cwd(), "node_modules/.bin/tsx");
 
-const err32004 = () => Object.assign(new Error("Block not available for slot"), { code: -32004 });
+/** web3.js v3 の SolanaError に近い形（試験用の直接呼び出し）。 */
+function errSolanaRpc(code: number, serverMessage: string): Error {
+  const e = new Error(serverMessage) as Error & {
+    context: { __code: number; __serverMessage: string };
+  };
+  e.name = "SolanaError";
+  e.context = { __code: code, __serverMessage: serverMessage };
+  return e;
+}
+
+const err32004 = () => errSolanaRpc(-32004, "Block not available for slot");
 
 function paidTx() {
   return {
@@ -31,6 +48,11 @@ function paidTx() {
     transaction: { message: { instructions: [] as readonly unknown[] } },
     meta: {
       err: null,
+      fee: 5000,
+      innerInstructions: [],
+      logMessages: [],
+      preBalances: [],
+      postBalances: [],
       preTokenBalances: [
         { accountIndex: 1, mint: SOLANA_USDC_MINT, owner: PAYER, uiTokenAmount: { amount: "500000" } },
         { accountIndex: 2, mint: SOLANA_USDC_MINT, owner: PAY_TO, uiTokenAmount: { amount: "0" } },
@@ -42,6 +64,74 @@ function paidTx() {
     },
     memos: ["memo"],
   };
+}
+
+type BlockPlan = Record<number, number | "rpc32004">;
+
+function jsonRpcReply(req: { id: unknown; method: string; params?: unknown[] }, plan: BlockPlan, tipSlot: number) {
+  if (req.method === "getGenesisHash") return { result: GENESIS };
+  if (req.method === "getSlot") return { result: tipSlot };
+  if (req.method === "getBlockTime") {
+    const slot = Number(req.params?.[0]);
+    const p = plan[slot];
+    if (p === "rpc32004") {
+      return { error: { code: -32004, message: "Block not available for slot" } };
+    }
+    if (typeof p === "number") return { result: p };
+    return { result: null };
+  }
+  if (req.method === "getSignaturesForAddress") {
+    return {
+      result: [{ signature: SIG_IN, slot: tipSlot - 1, err: null, memo: null, blockTime: Math.floor(AT / 1000) + 2, confirmationStatus: "finalized" }],
+    };
+  }
+  if (req.method === "getTransaction") {
+    const sig = String(req.params?.[0] ?? "");
+    if (sig !== SIG_IN) return { result: null };
+    const tx = paidTx();
+    return {
+      result: {
+        slot: tipSlot - 1,
+        blockTime: tx.blockTime,
+        version: 0,
+        meta: tx.meta,
+        transaction: {
+          signatures: [SIG_IN],
+          message: { accountKeys: [], instructions: [], recentBlockhash: PAY_TO },
+        },
+      },
+    };
+  }
+  return { error: { code: -32601, message: `unexpected ${req.method}` } };
+}
+
+/** 127.0.0.1 の偽 JSON-RPC。Connection は本物。 */
+async function withSolanaFakeRpc<T>(
+  plan: BlockPlan,
+  tipSlot: number,
+  fn: (rpcUrl: string) => Promise<T>,
+  onRequest?: (method: string, params: unknown[]) => void,
+): Promise<T> {
+  const server: Server = createServer((req, res) => {
+    let body = "";
+    req.on("data", (c) => (body += c));
+    req.on("end", () => {
+      const parsed = JSON.parse(body) as { id: unknown; method: string; params?: unknown[] };
+      onRequest?.(parsed.method, parsed.params ?? []);
+      const part = jsonRpcReply(parsed, plan, tipSlot);
+      res.setHeader("content-type", "application/json");
+      res.end(JSON.stringify({ jsonrpc: "2.0", id: parsed.id, ...part }));
+    });
+  });
+  await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
+  const port = (server.address() as AddressInfo).port;
+  const rpcUrl = `http://127.0.0.1:${port}`;
+  try {
+    return await fn(rpcUrl);
+  } finally {
+    server.closeAllConnections();
+    await new Promise<void>((r) => server.close(() => r()));
+  }
 }
 
 function connWithBlockTime(plan: Record<number, number | "missing" | "32004">, tipSlot = 485_016_243) {
@@ -97,7 +187,7 @@ test("solanaLateReadHeadTimeSeconds: every step missing up to the cap → null",
 });
 
 test("solanaLateReadHeadTimeSeconds: 429 is not turned into null", async () => {
-  const rate = Object.assign(new Error("Too Many Requests"), { code: 429, status: 429 });
+  const rate = errSolanaRpc(8100002, "HTTP error (429): Too Many Requests");
   await assert.rejects(
     () =>
       solanaLateReadHeadTimeSeconds(
@@ -106,8 +196,88 @@ test("solanaLateReadHeadTimeSeconds: 429 is not turned into null", async () => {
           throw rate;
         },
       ),
-    (e: unknown) => (e as Error).message.includes("Too Many Requests"),
+    (e: unknown) => (e as Error).message.includes("429"),
   );
+});
+
+test("solanaLateReadHeadTimeSeconds: real Connection tip -32004 → older slot time", async () => {
+  const tip = 485_016_243;
+  await withSolanaFakeRpc({ [tip]: "rpc32004", [tip - 1]: HEAD_OK }, tip, async (rpcUrl) => {
+    const conn = new Connection(rpcUrl, { disableRetryOnRateLimit: true });
+    const t = await solanaLateReadHeadTimeSeconds(
+      () => conn.getSlot("finalized"),
+      (slot) => conn.getBlockTime(slot),
+    );
+    assert.equal(t, HEAD_OK);
+  });
+});
+
+test("solanaLateReadHeadTimeSeconds: real Connection 429 is not turned into null", async () => {
+  const server = createServer((req, res) => {
+    let body = "";
+    req.on("data", (c) => (body += c));
+    req.on("end", () => {
+      const parsed = JSON.parse(body) as { id: unknown };
+      res.writeHead(429, { "content-type": "application/json" });
+      res.end(JSON.stringify({ jsonrpc: "2.0", id: parsed.id, error: { code: 429, message: "Too Many Requests" } }));
+    });
+  });
+  await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
+  const port = (server.address() as AddressInfo).port;
+  try {
+    const conn = new Connection(`http://127.0.0.1:${port}`, { disableRetryOnRateLimit: true });
+    await assert.rejects(
+      () =>
+        solanaLateReadHeadTimeSeconds(
+          () => conn.getSlot("finalized"),
+          (slot) => conn.getBlockTime(slot),
+        ),
+      (e: unknown) => {
+        const ctx = (e as { context?: { __code?: number } }).context;
+        return ctx?.__code === 8100002 || (e as Error).message.includes("429");
+      },
+    );
+  } finally {
+    server.closeAllConnections();
+    await new Promise<void>((r) => server.close(() => r()));
+  }
+});
+
+function envWithoutDatabase(): NodeJS.ProcessEnv {
+  const { DATABASE_URL: _omit, ...rest } = process.env;
+  return { ...rest, NODE_ENV: "production" };
+}
+
+function runProductionHeadChild(port: string): Promise<number | null> {
+  const childScript = join(process.cwd(), "tests/helpers/solana-late-head-production-child.mts");
+  return new Promise((resolve, reject) => {
+    const p = spawn(TSX, [childScript], {
+      env: {
+        ...envWithoutDatabase(),
+        SOLANA_LATE_HEAD_TEST_PORT: port,
+        SOLANA_LATE_HEAD_TEST_OK: String(HEAD_OK),
+      },
+      stdio: "ignore",
+    });
+    const killTimer = setTimeout(() => p.kill("SIGTERM"), 60_000);
+    p.on("error", (e) => {
+      clearTimeout(killTimer);
+      reject(e);
+    });
+    p.on("exit", (status) => {
+      clearTimeout(killTimer);
+      resolve(status);
+    });
+  });
+}
+
+test("solanaLateReadHeadTimeSeconds: NODE_ENV=production + real Connection walks past -32004", async () => {
+  const tip = 300_001;
+  await withSolanaFakeRpc({ [tip]: "rpc32004", [tip - 1]: HEAD_OK }, tip, async (rpcUrl) => {
+    const port = rpcUrl.split(":").pop()!;
+    const status = await runProductionHeadChild(port);
+    assert.equal(status, 0, `child exit ${status}`);
+  });
 });
 
 test("createSolanaLateReadRpcFromConnection: tip -32004 still reads transfers via an older head time", async () => {
@@ -130,18 +300,29 @@ test("createSolanaLateReadRpcFromConnection: all block times missing → null re
 });
 
 test("createSolanaLateReadRpcFromConnection: 429 on getBlockTime rejects the transfer read", async () => {
-  const rate = Object.assign(new Error("HTTP 429"), { status: 429 });
-  const conn = {
-    getGenesisHash: async () => GENESIS,
-    getSlot: async () => 1,
-    getBlockTime: async () => {
-      throw rate;
-    },
-    getSignaturesForAddress: async () => [],
-    getParsedTransaction: async () => null,
-  } as Parameters<typeof createSolanaLateReadRpcFromConnection>[0];
-  const rpc = createSolanaLateReadRpcFromConnection(conn);
-  await assert.rejects(makeSolanaTransferReader(rpc)(query), /429/);
+  await withSolanaFakeRpc({ 1: HEAD_OK }, 1, async (rpcUrl) => {
+    const realFetch = globalThis.fetch;
+    globalThis.fetch = (async (url: unknown, init?: RequestInit) => {
+      const req = JSON.parse(String(init?.body)) as { method: string; id: unknown };
+      if (req.method === "getBlockTime") {
+        return new Response(JSON.stringify({ jsonrpc: "2.0", id: req.id, error: { code: 429, message: "Too Many Requests" } }), {
+          status: 429,
+          headers: { "content-type": "application/json" },
+        });
+      }
+      return realFetch(url as string, init);
+    }) as typeof fetch;
+    try {
+      const conn = new Connection(rpcUrl, { disableRetryOnRateLimit: true });
+      const rpc = createSolanaLateReadRpcFromConnection(conn as Parameters<typeof createSolanaLateReadRpcFromConnection>[0]);
+      await assert.rejects(makeSolanaTransferReader(rpc)(query), (e: unknown) => {
+        const ctx = (e as { context?: { __code?: number } }).context;
+        return ctx?.__code === 8100002 || /429/.test((e as Error).message);
+      });
+    } finally {
+      globalThis.fetch = realFetch;
+    }
+  });
 });
 
 test("Solana reader cache: genesis and head time are fetched once per run for two groups", async () => {

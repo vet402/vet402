@@ -2650,7 +2650,7 @@ export const SOLANA_LATE_READ_MAX_PAGES = 10;
  * 先端の slot で getBlockTime が返せないとき、古い slot へ下がって読み直す回数の上限（2026-12-23 本番: 先端だけ -32004）。
  * 読めた時刻は実先端より古いだけなので、窓の終わりに届いているかの判定は安全側になる。
  */
-export const SOLANA_LATE_HEAD_TIME_MAX_SLOT_STEPS = 32;
+export const SOLANA_LATE_HEAD_TIME_MAX_SLOT_STEPS = 8;
 /** CAIP-2 の solana 名前空間は genesis hash の先頭 32 文字を参照に使う（settlement-verify-solana.ts と同じ）。 */
 const CAIP2_SOLANA_REFERENCE_LENGTH = 32;
 
@@ -2696,12 +2696,19 @@ async function solanaTransactionOf(c: SolanaLateReadRpc, cache: SolanaLateReadCa
 }
 
 function isSolanaLateHeadBlockTimeMissing(error: unknown): boolean {
-  if (error && typeof error === "object" && "code" in error) {
-    const code = Number((error as { code: unknown }).code);
-    if (code === -32004 || code === -32007 || code === -32009) return true;
+  let code: number | undefined;
+  if (error && typeof error === "object") {
+    const ctx = (error as { context?: { __code?: unknown } }).context;
+    if (ctx && typeof ctx === "object" && "__code" in ctx) {
+      const fromCtx = Number(ctx.__code);
+      if (Number.isFinite(fromCtx)) code = fromCtx;
+    }
+    if (code === undefined && "code" in error) {
+      const fromLegacy = Number((error as { code: unknown }).code);
+      if (Number.isFinite(fromLegacy)) code = fromLegacy;
+    }
   }
-  const msg = error instanceof Error ? error.message : typeof error === "string" ? error : "";
-  return /block not available|block status not available|slot was skipped/i.test(msg);
+  return code === -32004 || code === -32007 || code === -32009 || code === -32014;
 }
 
 /** finalized の先端 slot から、読める block time（秒）を返す。どの slot も読めなければ null。429 などはそのまま投げる。 */
