@@ -14,7 +14,7 @@ export const dynamic = "force-dynamic";
 const NO_STORE = { "Cache-Control": "no-store" };
 
 // 承認ページが署名を求める前に、つないだ財布のコードを Base で読む（J2 #7）。
-// EIP-7702 で委任された財布とコントラクトの財布は、理由を付けて 422 で止める。読めなければ 503 で止める。
+// 表に無い委任先に EIP-7702 で委任した財布とコントラクトの財布は、理由を付けて 422 で止める。読めなければ 503 で止める。
 export async function POST(request: NextRequest, { params }: { params: Promise<{ id: string }> }): Promise<Response> {
   const { id } = await params;
   if (!validateApprovePostOrigin(request)) {
@@ -45,10 +45,10 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
     });
     return NextResponse.json(
       {
-        ok: result.code === "eoa",
+        ok: result.status === 200,
         code: result.code,
         ...(result.reason ? { reason: result.reason } : {}),
-        ...(result.code === "eoa" ? { server_time: result.server_time, funded: result.funded ?? null } : {}),
+        ...(result.status === 200 ? { server_time: result.server_time, funded: result.funded ?? null } : {}),
       },
       { status: result.status, headers: NO_STORE },
     );

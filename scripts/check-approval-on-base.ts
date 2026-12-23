@@ -9,6 +9,8 @@ import { newEip3009Nonce } from "../src/lib/approve/secrets";
 import { buildApprovalTypedData } from "../src/lib/approve/typed-data";
 import { canonicalUsdcSignature } from "../src/lib/approve/verify-signature";
 import { BASE_USDC } from "../src/lib/observatory/x402-payer";
+import { KNOWN_DELEGATES } from "../src/lib/approve/known-delegates";
+import { readUsdcAnswer } from "../src/lib/approve/usdc-accepts";
 import { metamaskLikeWallet } from "../tests/helpers/metamask-wallet";
 
 const ABI = parseAbi([
@@ -62,12 +64,51 @@ async function main() {
     ["control: validAfter in the future", { funded: true, shiftSec: LEAD + 300 }, /not yet valid/],
     ["control: validBefore in the past", { funded: true, shiftSec: -LEAD - 300 }, /expired/],
   ];
+  // EIP-7702 の委任がある財布。模擬の中だけで、使い捨ての口座に委任のコードと残高を置き、製品と同じ関数で本物の USDC に聞く。
+  const askDelegated = async (delegate: string, opts: { funded?: boolean; otherKey?: boolean } = {}) => {
+    const wallet = metamaskLikeWallet({ keys: [generatePrivateKey()], chain: 8453, connected: true });
+    const other = metamaskLikeWallet({ keys: [generatePrivateKey()], chain: 8453, connected: true });
+    const from = wallet.addresses[0] as Address;
+    const typed = buildApprovalTypedData({ from, payTo: PAY_TO, amount: "10000", nonce: newEip3009Nonce(), serverTimeSec: Math.floor(Date.now() / 1000) });
+    const signer = opts.otherKey ? other : wallet;
+    const signature = canonicalUsdcSignature((await signer.eth.request({ method: "eth_signTypedData_v4", params: [signer.addresses[0], JSON.stringify(typed)] })) as string)!;
+    const slot = keccak256(encodeAbiParameters([{ type: "address" }, { type: "uint256" }], [from, BALANCE_SLOT]));
+    return readUsdcAnswer(typed.message as never, signature, {
+      request: client.request as never,
+      override: {
+        [from]: { code: `0xef0100${delegate.slice(2)}` },
+        ...(opts.funded === false ? {} : { [BASE_USDC]: { stateDiff: { [slot]: pad(toHex(1_000_000n), { size: 32 }) } } }),
+      },
+    });
+  };
+
   let failed = 0;
+  const report = (name: string, got: string, pass: boolean) => {
+    if (!pass) failed += 1;
+    console.log(`${pass ? "PASS" : "FAIL"}  ${name}: ${got}`);
+  };
+  for (const d of KNOWN_DELEGATES) {
+    const code = await client.getCode({ address: d.address });
+    const hash = code ? keccak256(code) : "no code";
+    report(`${d.name} ${d.version}: the code on Base is the one that was read on ${d.readOn}`, hash, hash === d.baseCodeKeccak256);
+    for (const [name, opts, want] of [
+      ["its owner's signature", {}, "accepted"],
+      ["its owner's signature, balance 0", { funded: false }, "short"],
+      ["control: another key's signature", { otherKey: true }, "refused"],
+    ] as const) {
+      const got = await askDelegated(d.address, opts);
+      report(`account delegated to ${d.address}, ${name}`, got, got === want);
+    }
+  }
+  // 対照: ERC-1271 の無い契約（WETH）と、コードの無いアドレスへの委任。
+  for (const delegate of ["0x4200000000000000000000000000000000000006", "0x00000000000000000000000000000000000dEaD1"]) {
+    const got = await askDelegated(delegate);
+    report(`control: account delegated to ${delegate}`, got, got === "refused");
+  }
   for (const [name, opts, want] of rows) {
     const got = await simulate(opts);
     const pass = want.test(got);
-    if (!pass) failed += 1;
-    console.log(`${pass ? "PASS" : "FAIL"}  ${name}: ${got}`);
+    report(name, got, pass);
   }
   process.exitCode = failed ? 1 : 0;
 }

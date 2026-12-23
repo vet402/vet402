@@ -13,7 +13,8 @@ import { NextRequest } from "next/server";
 import { x402ResourceServer } from "@x402/core/server";
 import { ExactEvmScheme } from "@x402/evm/exact/facilitator";
 import { ExactEvmSchemeV1 } from "@x402/evm/exact/v1/facilitator";
-import { getAddress, verifyTypedData } from "viem";
+import { encodeErrorResult, getAddress, hashTypedData, parseAbi, recoverAddress, verifyTypedData } from "viem";
+import { KNOWN_DELEGATES } from "../src/lib/approve/known-delegates";
 import { generatePrivateKey } from "viem/accounts";
 import * as schema from "../src/lib/db/schema";
 import { __setDbForTests } from "../src/lib/db/client";
@@ -49,13 +50,26 @@ if (!TEST_DB) {
   const realFetch = globalThis.fetch;
 
   // Base の RPC の代役。code と balance は試験ごとに替える。
-  const chain: { code: string; balance: bigint | null } = { code: "0x", balance: 1_000_000n };
+  const chain: { code: string; balance: bigint | null; usdc: "ok" | "invalid" | "short" | "down" | "null"; onUsdc: () => void } = { code: "0x", balance: 1_000_000n, usdc: "ok", onUsdc: () => {} };
+  /** transferWithAuthorization（v, r, s）の selector。署名の後に vet402 が本物の USDC へ聞く呼び出し。 */
+  const TRANSFER = "0xe3ee160e";
+  const usdcAsked: string[] = [];
+  const revert = (reason: string) => ({ code: 3, message: `execution reverted: ${reason}`, data: encodeErrorResult({ abi: parseAbi(["error Error(string)"]), args: [reason] }) });
   const rpc = createServer((req, res) => {
     let raw = "";
     req.on("data", (c) => (raw += c));
     req.on("end", () => {
-      const answer = (m: { id: number; method: string }) => {
+      const answer = (m: { id: number; method: string; params?: unknown[] }) => {
         if (m.method === "eth_getCode") return { jsonrpc: "2.0", id: m.id, result: chain.code };
+        const data = String((m.params?.[0] as { data?: string } | undefined)?.data ?? "");
+        if (m.method === "eth_call" && data.startsWith(TRANSFER)) {
+          usdcAsked.push(data);
+          chain.onUsdc();
+          if (chain.usdc === "down") return { jsonrpc: "2.0", id: m.id, error: { code: -32603, message: "upstream timed out" } };
+          if (chain.usdc === "null") return { jsonrpc: "2.0", id: m.id, result: null };
+          if (chain.usdc === "ok") return { jsonrpc: "2.0", id: m.id, result: "0x" };
+          return { jsonrpc: "2.0", id: m.id, error: revert(chain.usdc === "invalid" ? "FiatTokenV2: invalid signature" : "ERC20: transfer amount exceeds balance") };
+        }
         if (m.method === "eth_chainId") return { jsonrpc: "2.0", id: m.id, result: "0x2105" };
         if (chain.balance === null) return { jsonrpc: "2.0", id: m.id, error: { code: 3, message: "balance unreadable" } };
         return { jsonrpc: "2.0", id: m.id, result: `0x${chain.balance.toString(16).padStart(64, "0")}` };
@@ -315,6 +329,134 @@ if (!TEST_DB) {
         assert.notEqual(await post("https://vet402.com", token), 403, `${name} control`);
       }
       assert.equal((await getApprovalById(db as never, created.approval_id))?.status, "pending");
+    });
+
+    const KNOWN = `0xef0100${KNOWN_DELEGATES[0]!.address.slice(2).toLowerCase()}`;
+    const UNKNOWN = `0xef0100${"22".repeat(20)}`;
+    // 回数の枠も試験ごとに消す（同じ試験の IP から1分に何度も押すため）。
+    const reset = async () => {
+      Object.assign(chain, { code: "0x", usdc: "ok", onUsdc: () => {} });
+      await db.execute(sql`TRUNCATE ip_rate_limits`);
+    };
+    await reset();
+    const stored = async (id: string) => (await getApprovalById(db as never, id))!;
+
+    await t.test("MetaMask smart account: it approves, USDC is asked once, and the standard seller accepts the header", async () => {
+      chain.code = KNOWN;
+      usdcAsked.length = 0;
+      const created = await create(v2Answer(V2_ACCEPT));
+      const { w, page } = await approveWith(created.approval_id);
+      assert.equal(page.alertText(), null);
+      assert.match(page.text(), /Approved\..*MetaMask smart account.*a seller can have its own rule/);
+      await page.close();
+      assert.equal(usdcAsked.length, 1);
+      const got = await getPaymentApproval(db as never, created.approval_id, created.retrieval_token);
+      assert.ok(got !== "missing" && got.payment_header);
+      const payload = JSON.parse(Buffer.from(got.payment_header.value, "base64").toString("utf8"));
+      // USDC に聞いた署名と、渡した署名が同じ物。
+      assert.ok(usdcAsked[0]!.includes(payload.payload.signature.slice(2, 130)));
+      // 標準の facilitator は、コードのある財布を isValidSignature に聞く。委任先と同じ規則（持ち主の鍵だけ）で答える代役。
+      const asked: string[] = [];
+      const signer = {
+        ...(facilitatorSigner as object),
+        getCode: async () => KNOWN,
+        readContract: async (c: { address: string; functionName: string; args: [`0x${string}`, `0x${string}`] }) => {
+          asked.push(c.functionName);
+          if (c.functionName !== "isValidSignature") return 0n; // 送金の模擬。本物の USDC では scripts/check-approval-on-base.ts が見る。
+          const by = await recoverAddress({ hash: c.args[0], signature: c.args[1] });
+          return by === getAddress(c.address) ? "0x1626ba7e" : "0xffffffff";
+        },
+      } as never;
+      const verified = await new ExactEvmScheme(signer).verify(payload, V2_ACCEPT as never);
+      assert.equal(verified.isValid, true, JSON.stringify(verified));
+      assert.deepEqual(asked, ["isValidSignature", "transferWithAuthorization"]);
+      assert.equal(verified.payer?.toLowerCase(), w.addresses[0]);
+      await reset();
+    });
+
+    await t.test("a delegation outside the list is stopped before the signature window", async () => {
+      chain.code = UNKNOWN;
+      const created = await create(v2Answer(V2_ACCEPT));
+      const { w, page } = await openFor(created.approval_id, { connected: true });
+      await page.until(() => page.alertText() !== null, "alert");
+      assert.match(page.alertText()!, /not on vet402's list/);
+      assert.equal(page.button("Approve payment")!.disabled, true);
+      assert.deepEqual(w.windows, []);
+      await page.close();
+      await reset();
+    });
+
+    for (const [name, during, code, say] of [
+      ["to one outside the list while the wallet window is open", "window", UNKNOWN, /not on vet402's list/],
+      ["to one outside the list while USDC is asked", "usdc", UNKNOWN, /not on vet402's list/],
+      ["into something unreadable while USDC is asked", "usdc", "nope", /could not read this account/],
+    ] as const) {
+      await t.test(`the delegation changes ${name}: no header, and the request stays open`, async () => {
+        chain.code = KNOWN;
+        const change = () => void (chain.code = code);
+        if (during === "usdc") chain.onUsdc = change;
+        const created = await create(v2Answer(V2_ACCEPT));
+        const { page } = await approveWith(created.approval_id, during === "window" ? { whileSigning: change } : {});
+        assert.match(page.alertText()!, say);
+        assert.ok(page.button("Check again"));
+        assert.equal(page.button("Approve payment")!.disabled, true);
+        await page.close();
+        const row = await stored(created.approval_id);
+        assert.deepEqual([row.status, row.paymentHeaderValue], ["pending", null]);
+        await reset();
+      });
+    }
+
+    for (const [usdc, say, retry] of [
+      ["invalid", /USDC would refuse it.*Use another account/, "Check again"],
+      ["short", /enough USDC on Base/, "Check again"],
+      ["down", /could not ask USDC.*Press Approve payment again/, "Approve payment"],
+      ["null", /could not ask USDC.*Press Approve payment again/, "Approve payment"],
+    ] as const) {
+      await t.test(`MetaMask smart account, USDC answers "${usdc}": no header, a next step, and the same request can still be approved`, async () => {
+        chain.code = KNOWN;
+        chain.usdc = usdc;
+        const created = await create(v2Answer(V2_ACCEPT));
+        const { page } = await approveWith(created.approval_id);
+        assert.match(page.alertText()!, say);
+        assert.match(page.text(), /^Status: pending/);
+        const row = await stored(created.approval_id);
+        assert.deepEqual([row.status, row.paymentHeaderValue], ["pending", null]);
+        chain.usdc = "ok";
+        assert.equal(page.button(retry)!.disabled, false);
+        if (retry === "Check again") await page.press(retry);
+        await page.until(() => page.button("Approve payment")?.disabled === false, "Approve enabled");
+        await page.press("Approve payment");
+        await page.until(() => page.text().includes("Approved."), "approved");
+        await page.close();
+        await reset();
+      });
+    }
+
+    await t.test("a MetaMask smart account still needs the signature of its own key, and a plain account is not asked about", async () => {
+      chain.code = KNOWN;
+      usdcAsked.length = 0;
+      const { handleApprovalSign } = await import("../src/lib/approve/handle-sign");
+      const { buildApprovalTypedData } = await import("../src/lib/approve/typed-data");
+      const { privateKeyToAccount } = await import("viem/accounts");
+      const created = await create(v2Answer(V2_ACCEPT));
+      const action_token = (await issueApprovalActionToken(db as never, created.approval_id))!;
+      const row = await stored(created.approval_id);
+      const owner = privateKeyToAccount(generatePrivateKey());
+      const data = buildApprovalTypedData({ from: owner.address, payTo: row.payTo, amount: row.amount, nonce: row.eip3009Nonce!, serverTimeSec: Math.floor(Date.now() / 1000) });
+      const signature = await privateKeyToAccount(generatePrivateKey()).sign({ hash: hashTypedData(data as never) });
+      // 委任先が何でも認めると答えても、持ち主の鍵の署名でなければ受けない。USDC に聞くところまで行かない。
+      const deps = { readWalletCode: async () => KNOWN, readUsdcAnswer: async () => "accepted" as const };
+      assert.equal((await handleApprovalSign(db as never, created.approval_id, { signature, authorization: data.message, action_token }, deps)).code, "signature_mismatch");
+      // 聞く口を渡し忘れたら通さない。
+      const good = await owner.sign({ hash: hashTypedData(data as never) });
+      const missing = await handleApprovalSign(db as never, created.approval_id, { signature: good, authorization: data.message, action_token }, { readWalletCode: deps.readWalletCode });
+      assert.deepEqual(missing, { status: 503, code: "signature_check_unavailable" });
+      await reset();
+      const plain = await create(v2Answer(V2_ACCEPT));
+      await (await approveWith(plain.approval_id)).page.close();
+      assert.equal((await stored(plain.approval_id)).status, "approved");
+      assert.deepEqual(usdcAsked, []);
     });
   });
 

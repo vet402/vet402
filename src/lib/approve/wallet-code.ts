@@ -8,7 +8,9 @@
 // 実測 2026-12-23（独立点検・Base USDC への eth_call）: コードのあるアドレスの署名は、USDC が ERC-1271 で委任先の
 // isValidSignature に聞いて決める。MetaMask の標準の委任先 0x63c0…E32B は持ち主の鍵の署名を認めて通り、
 // ERC-1271 の無い委任先と、コードの無い委任先は "invalid signature" で落ちる。
-// だから委任のある財布では、持ち主の署名が正しくても払えるかは委任先しだい。今はここで全部止める。
+// だから委任のある財布では、持ち主の署名が正しくても払えるかは委任先しだい。
+// 通すのは known-delegates.ts の表にある委任先だけ（オーナー承認 2026-12-23 13:28）。表に無い委任先は今までどおり止める。
+// 表の委任先でも、署名の後に本物の USDC へ聞き、通らなければヘッダを作らない（usdc-accepts.ts）。
 //
 // 読めないとき（RPC の失敗・時間切れ）は止める側に倒す。
 // 理由: 止めても人はもう一度押せば済むが、通すと委任の付いた財布の署名を渡すことになり、渡した署名は取り消せない。
@@ -18,22 +20,29 @@
 import { getAddress, type Address } from "viem";
 import { getPublicClient } from "@/lib/chain/client";
 import { BASE_CHAIN_ID } from "@/lib/chain/config";
+import { isKnownDelegate } from "./known-delegates";
 
 /** EIP-7702 の委任の印（0xef0100 の後に委任先の 20 バイト）。 */
 export const EIP7702_DELEGATION_PREFIX = "0xef0100";
 const EIP7702_DESIGNATOR_HEX_LEN = 2 + (3 + 20) * 2;
+
+/** 委任先のアドレス。委任でなければ null。 */
+export function delegateOf(code: string): Address | null {
+  return classifyWalletCode(code) === "eip7702_delegated" ? getAddress(`0x${code.slice(EIP7702_DELEGATION_PREFIX.length)}`) : null;
+}
 
 export type WalletCodeKind = "eoa" | "eip7702_delegated" | "contract";
 
 export type WalletCodeReader = (address: Address) => Promise<string | undefined | null>;
 
 export type ApprovalWalletCheck =
-  | { ok: true }
+  /** delegated は、表にある委任先に委任している財布。署名の後に USDC へ聞く（handle-sign.ts）。 */
+  | { ok: true; delegated: boolean }
   | { ok: false; code: "eip7702_delegated_wallet" | "contract_wallet" | "wallet_code_unreadable"; reason: string };
 
 export const WALLET_CHECK_REASON = {
   eip7702_delegated_wallet:
-    "This wallet has an EIP-7702 delegation, so code at another address can also act for it. vet402 stops before signing. Use a wallet without a delegation.",
+    "This wallet has an EIP-7702 delegation to a contract that is not on vet402's list, so vet402 stops before signing. MetaMask's own smart account contract is on the list. Use a wallet with that one or without a delegation.",
   contract_wallet:
     "This address is a smart contract wallet. Payment approval takes a plain EOA signature only, so vet402 stops before signing.",
   wallet_code_unreadable:
@@ -67,7 +76,9 @@ export async function checkApprovalWallet(address: string, readCode: WalletCodeR
     return { ok: false, code: "wallet_code_unreadable", reason: WALLET_CHECK_REASON.wallet_code_unreadable };
   }
   const kind = classifyWalletCode(code);
-  if (kind === "eoa") return { ok: true };
+  if (kind === "eoa") return { ok: true, delegated: false };
+  const delegate = delegateOf(code ?? "");
+  if (delegate && isKnownDelegate(delegate)) return { ok: true, delegated: true };
   if (kind === "eip7702_delegated") {
     return { ok: false, code: "eip7702_delegated_wallet", reason: WALLET_CHECK_REASON.eip7702_delegated_wallet };
   }

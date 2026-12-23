@@ -17,6 +17,7 @@ export const APPROVE_TEXT = {
   approved: "Approved. The agent can now pick up the payment header and pay the seller once.",
   rejected: "Rejected. Nothing was signed.",
   rejectFailed: "The rejection did not go through. Reload this page to see the current status.",
+  approvedSmartAccount: "This account is a MetaMask smart account. USDC on Base accepts its signature, but a seller can have its own rule against accounts with code. If the seller refuses it, go back to the agent. It checks whether the payment was used before it asks you again.",
   alreadyApproved: "This approval already has a signature, so nothing more is needed here. Go back to the agent. If it asks for a new approval, open the new link it gives you.",
   alreadyRejected: "This approval was rejected and nothing was paid. If you still want to pay, ask the agent for a new approval.",
   notOpen: "This approval is no longer open. Go back to the agent and ask for a new approval if you still want to pay.",
@@ -65,9 +66,15 @@ export function approveSignErrorText(error: unknown): string {
 export function approveServerText(code: string | undefined): string {
   switch (code) {
     case "eip7702_delegated_wallet":
-      return "This account cannot approve payments here. It has an EIP-7702 delegation, so code at another address can also move its funds. Press Use another account and pick one without a delegation.";
+      return "This account cannot approve payments here. It has an EIP-7702 delegation to a contract that is not on vet402's list, so vet402 cannot tell whether the payment would go through. Press Use another account.";
     case "contract_wallet":
       return "This account cannot approve payments here. It is a smart contract wallet, and this payment needs a plain account signature. Press Use another account.";
+    case "insufficient_usdc":
+      return APPROVE_TEXT.notFunded;
+    case "signature_refused_by_usdc":
+      return "vet402 asked USDC on Base about this signature and USDC would refuse it, so vet402 did not pass it to the agent. Nothing was paid. Press Use another account.";
+    case "signature_check_unavailable":
+      return "vet402 could not ask USDC on Base about this signature just now, so it did not pass it to the agent. Nothing was paid. Press Approve payment again in a minute.";
     case "wallet_code_unreadable":
       return "vet402 could not read this account on Base just now, so it stops before signing. Press Check again in a minute.";
     case "expired":
@@ -110,6 +117,15 @@ export function approveClosedText(status: string): string {
   if (status === "expired") return APPROVE_TEXT.expired;
   return APPROVE_TEXT.notOpen;
 }
+
+/** /sign が返した時、この口座のままでは進めない符号。画面は口座を止め、Check again を出す。 */
+export const APPROVE_ACCOUNT_STOP_CODES: ReadonlySet<string> = new Set([
+  "eip7702_delegated_wallet",
+  "contract_wallet",
+  "wallet_code_unreadable",
+  "insufficient_usdc",
+  "signature_refused_by_usdc",
+]);
 
 export function approveTimeLeft(remainingMs: number): string {
   const total = Math.max(0, Math.floor(remainingMs / 1000));

@@ -24,7 +24,8 @@ export type ApprovalWalletCheckResult = {
 const BALANCE_BUDGET_MS = 3_000;
 
 /**
- * 承認ページが署名を求める前に呼ぶ（J2 #7）。財布のコードを Base で読み、EOA のときだけ ok を返す。
+ * 承認ページが署名を求める前に呼ぶ（J2 #7）。財布のコードを Base で読み、EOA か、
+ * 表にある委任先（known-delegates.ts）に委任した財布のときだけ 200 を返す。
  * 承認の行が pending で、行の action_token を持つ画面からだけ受ける（どのアドレスでも読める RPC の窓にしない）。
  */
 export async function handleApprovalWalletCheck(
@@ -50,7 +51,7 @@ export async function handleApprovalWalletCheck(
     : Promise.resolve(null);
   const wallet = await checkApprovalWallet(address, deps.readWalletCode);
   if (wallet.ok) {
-    return { status: 200, code: "eoa", funded: await funded, server_time: Math.floor(Date.now() / 1000) };
+    return { status: 200, code: wallet.delegated ? "eip7702_known_delegate" : "eoa", funded: await funded, server_time: Math.floor(Date.now() / 1000) };
   }
   return {
     status: wallet.code === "wallet_code_unreadable" ? 503 : 422,
