@@ -42,9 +42,9 @@ const STEPS: Record<string, string> = {
     "Nothing was charged. The paying wallet does not hold enough of the payment token. Add funds, then sign again.",
   permit2_insufficient_balance:
     "Nothing was charged. The paying wallet does not hold enough of the payment token. Add funds, then sign again.",
-  // MPP（Solana）の取引は公開で、払った人を特定できない。取引だけを見せた人に答えは渡せないので、払い直させずに窓口へ。
+  // MPP（Solana）の先払いで、返金した、または返金の手続きに入った取引。答えと返金の両方は渡さない。
   signature_reused:
-    "This transaction already paid for one answer, and this request took no payment. If that answer did not reach you, do not pay again. Send the transaction signature to support@vet402.com.",
+    "vet402 took this transaction earlier, could not return an answer for it, and its refund was made or has started. It returns no answer now, and this request took no payment. Do not pay again. If the refund did not reach you, send the transaction signature to support@vet402.com.",
   permit2_allowance_required:
     "Nothing was charged. The paying wallet has not approved the Permit2 contract for this token. Send one approve transaction to the token contract with spender 0x000000000022D473030F116dDEE9F6B43aC78BA3, then sign again.",
 };

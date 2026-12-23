@@ -410,3 +410,21 @@ npx neonctl branches restore main "^self@2026-09-28T09:00:00Z" \
   ただし Vercel のログは保持が短いので、degraded/error を見たら**その日のうちに**上の 2 つを読む。
   `health_snapshots` は DB に残るので、ログが消えた後も「どの読みが死んだか」までは辿れる。
 
+## 12. MPP の先払いを返金するとき（2026-12-23）
+
+`mpp_unused_prepaid` の行は、判定を返せなかった先払い。返金前なら、払った人は同じ支払いで判定も受け取れる（その時に行は消える）。
+返金と判定の両方を渡さないために、**送金の前に**行を押さえる。順番を変えない。
+
+1. 押さえる。**1 行返った時だけ**先へ進む。0 行なら送金しない（判定に使われて行が消えたか、もう返金の手続きに入っている）。
+
+   ```sql
+   UPDATE mpp_unused_prepaid SET refunded_at = now()
+   WHERE signature = '<取引の署名>' AND refunded_at IS NULL
+   RETURNING signature, payer, amount_atomic, reason;
+   ```
+
+2. 0 行だった時は、`x402_overage_payments` の `tx` に同じ署名があるかを見る。あれば判定を返した支払いなので、返金の対象ではない。
+3. `payer` へ `amount_atomic` を送る（送金はオーナーだけが行う）。`payer` が `unknown` か空の行は、コードが送り主を読めなかった支払い。
+   本人からの連絡と、`signature` の取引をチェーンで開いて読んだ USDC の送り主が合うのを確かめてから扱う。合わなければ送らない。
+4. 送った取引を `refund_tx` に書く。`refunded_at` を NULL に戻してよいのは、`refund_tx` が空で、返金の送金が無いことを
+   チェーン（送る側の財布の履歴）で確かめた時だけ。分からなければ戻さない（戻すと、返金した支払いで判定も出る）。

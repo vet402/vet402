@@ -55,7 +55,7 @@ The paper: one payment header replayed many times can unlock many grants when th
 
 What the vet402 ledger shows: nothing directly. vet402 sends each payment once and does not replay. This attack is measured from the seller side.
 
-Where vet402 applies the paper's mitigation itself: vet402's own paid answers (`GET /api/v1/paid/check`, and pay-per-call above the keyless daily limit) claim each MPP signature once, after the answer is ready and before it is returned. A test sends one signature in two requests at once and checks that only one answer is paid for. These paid routes are off until configured.
+Where vet402 applies the paper's mitigation itself: vet402's own paid answers (`GET /api/v1/paid/check`, and pay-per-call above the keyless daily limit) count each MPP transaction as one sale, claimed after the answer is ready and before it is returned. The signature of a landed transaction is public, so vet402 cannot tell from it who paid. The same transaction therefore returns its answer again, within limits: one question and 10 answers for each caller IP, 200 answers in all, until 24 hours after the challenge expires. A test sends one signature in several requests at once and checks that the ledger has one row. These paid routes are off until configured.
 
 ### III Header and proxy confusion (seller and buyer lose)
 

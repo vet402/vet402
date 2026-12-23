@@ -1,6 +1,6 @@
 // ============================================================
-// claimMppSignature、isMppSignatureUsed、releaseMppSignature、OverageRecord、isOwnOveragePayer、recordOveragePayment を export する。
-// 入口: claimMppSignature、isMppSignatureUsed、releaseMppSignature、OverageRecord、isOwnOveragePayer、recordOveragePayment。
+// claimMppSignature、isMppSignatureUsed、isMppUnusedPrepaid、takeMppUnusedPrepaid、keepMppUnusedPrepaid、OverageRecord、isOwnOveragePayer、recordOveragePayment を export する。
+// 入口: claimMppSignature、isMppSignatureUsed、isMppUnusedPrepaid、takeMppUnusedPrepaid、keepMppUnusedPrepaid、OverageRecord、isOwnOveragePayer、recordOveragePayment。
 // ============================================================
 import { sql } from "drizzle-orm";
 import { getDb } from "@/lib/db/client";
@@ -33,10 +33,14 @@ export async function isMppSignatureUsed(signature: string): Promise<boolean> {
   return rows.length === 1;
 }
 
-export async function releaseMppSignature(signature: string): Promise<void> {
+/** 答えを返せず、返金の対象として残した取引か（mpp_unused_prepaid）。 */
+export async function isMppUnusedPrepaid(signature: string): Promise<boolean> {
   const db = getDb();
-  if (!db) return;
-  await db.execute(sql`DELETE FROM mpp_used_signatures WHERE signature = ${signature}`);
+  if (!db) return false;
+  const rows = rowsOf<{ signature: string }>(
+    await db.execute(sql`SELECT signature FROM mpp_unused_prepaid WHERE signature = ${signature} LIMIT 1`),
+  );
+  return rows.length === 1;
 }
 
 export type MppUnusedPrepaid = {
@@ -51,23 +55,47 @@ export type MppUnusedPrepaid = {
 };
 
 /**
- * 2026-12-14（特命A 案1）: 判定を返せなかった MPP の先払いを 1 行残す。書けたら true。
- * 表が無い・DB が無い・書けないときは false（呼ぶ側は署名を使い済みにせず元に戻す）。売上の台帳（x402_overage_payments）には書かない。
+ * 判定を返せなかった MPP の先払いを、返金の対象として 1 行残す（2026-12-14 特命A 案1）。売上の台帳には書かない。
+ * 署名の使い済みと行を 1 文で書く。2 文に分けると、その間に来た別の要求が答えを受け取り、答えと返金の両方が出る。
+ * 返すのは、この取引に返金前の行があるか（false = もう答えに使われたか、返金した）。書けなければ投げ、何も残さない。
  */
-export async function recordMppUnusedPrepaid(row: MppUnusedPrepaid): Promise<boolean> {
+export async function keepMppUnusedPrepaid(row: MppUnusedPrepaid): Promise<boolean> {
+  const db = getDb();
+  if (!db) throw new Error("mpp_unused_prepaid_no_db");
+  const rows = rowsOf<{ refundable: boolean }>(
+    await db.execute(sql`
+      WITH claimed AS (
+        INSERT INTO mpp_used_signatures (signature) VALUES (${row.signature})
+        ON CONFLICT DO NOTHING RETURNING signature
+      ), kept AS (
+        INSERT INTO mpp_unused_prepaid (signature, network, payer, recipient, amount_atomic, route, reason)
+        SELECT signature, ${row.network}::text, ${row.payer}::text, ${row.recipient}::text, ${row.amountAtomic}::text, ${row.route}::text, ${row.reason}::text
+        FROM claimed
+        ON CONFLICT (signature) DO NOTHING RETURNING signature
+      )
+      SELECT EXISTS (SELECT 1 FROM kept)
+        OR EXISTS (SELECT 1 FROM mpp_unused_prepaid WHERE signature = ${row.signature} AND refunded_at IS NULL) AS refundable
+    `),
+  );
+  return rows[0]?.refundable === true;
+}
+
+/**
+ * 返金前の行を消して、その支払いを答えに使う。true は消せた 1 つの要求だけ。
+ * 返金する人は、送金の前に refunded_at を埋める（docs/INCIDENT_RUNBOOK.md §12）。同じ行を取り合うので、
+ * 埋まった後はここで消せず、消えた後は埋める行が無い。答えと返金の両方は出ない。
+ */
+export async function takeMppUnusedPrepaid(signature: string): Promise<boolean> {
   const db = getDb();
   if (!db) return false;
-  try {
+  const rows = rowsOf<{ signature: string }>(
     await db.execute(sql`
-      INSERT INTO mpp_unused_prepaid (signature, network, payer, recipient, amount_atomic, route, reason)
-      VALUES (${row.signature}, ${row.network}, ${row.payer}, ${row.recipient}, ${row.amountAtomic}, ${row.route}, ${row.reason})
-      ON CONFLICT (signature) DO NOTHING
-    `);
-    return true;
-  } catch (err) {
-    logServerErrorSafe("mpp_unused_prepaid_insert", err);
-    return false;
-  }
+      DELETE FROM mpp_unused_prepaid
+      WHERE signature = ${signature} AND refunded_at IS NULL AND refund_tx IS NULL
+      RETURNING signature
+    `),
+  );
+  return rows.length === 1;
 }
 
 export type OverageRecord = {

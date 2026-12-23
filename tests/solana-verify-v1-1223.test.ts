@@ -249,7 +249,6 @@ const mppDeps = (used = new Set<string>()) => ({
   expectedRecipient: PAYEE,
   isSignatureUsed: async (s: string) => used.has(s),
   claimSignature: async (s: string) => (used.has(s) ? false : (used.add(s), true)),
-  releaseSignature: async (s: string) => void used.delete(s),
 });
 const push = async () => verifyMppPushPayment(await credential({ type: "signature", signature: currentSig }), mppDeps());
 
@@ -317,28 +316,31 @@ for (const version of ["legacy", 0, 1] as const) {
     assert.equal(await error({ amount: "2001" }), "transfer_checked_mismatch");
     assert.equal(await error({ to: OTHER }), "amount_mismatch_on_chain");
     assert.equal(await error({ mint: OTHER_MINT }), "amount_mismatch_on_chain");
-    assert.equal(await error({ err: { InstructionError: [0, { Custom: 1 }] } }), "tx_not_confirmed");
-    assert.equal(await error({ metaErrOnly: { InstructionError: [0, { Custom: 1 }] } }), "tx_not_found");
+    assert.equal(await error({ err: { InstructionError: [0, { Custom: 1 }] } }), "tx_failed");
+    assert.equal(await error({ metaErrOnly: { InstructionError: [0, { Custom: 1 }] } }), "tx_failed");
     assert.equal(await error({ blockTime: Math.floor((now - PAID_CHECK_CHALLENGE_TTL_MS) / 1000) }), "tx_before_challenge");
     assert.equal(await error({ blockTime: null }), "tx_before_challenge");
   });
 
-  test(`${name}: 1 つの取引で買える答えは 1 つ（同じ取引の 2 回目は断る）`, async () => {
+  test(`${name}: 1 つの取引の売上は 1 行（同じ取引の 2 回目も、同じ問いの答えを返す）`, async () => {
     current = { version };
+    process.env.PROXY_HEADER_SOURCE = "generic";
     const used = new Set<string>();
+    let ledgerRows = 0;
     const handlerDeps = {
       handleCheck: async () =>
         new Response(JSON.stringify({ canonical_url: SELLER, not_in_catalog: false, recommendation: "ALLOW", reason_codes: ["l1_delivered"] }), {
           status: 200,
           headers: { "content-type": "application/json" },
         }),
-      recordOverage: (async () => {}) as never,
+      recordOverage: (async () => void ledgerRows++) as never,
       mppVerifyDeps: () => mppDeps(used),
     };
     const ask = async () =>
       handlePaidCheck(
         new NextRequest(`https://vet402.com/api/v1/paid/check?url=${encodeURIComponent(SELLER)}`, {
-          headers: { Authorization: await credential({ type: "signature", signature: currentSig }) },
+          // 版ごとに別の呼び手にする（1 人が 1 取引で受け取れる回数には上限がある）。
+          headers: { Authorization: await credential({ type: "signature", signature: currentSig }), "x-real-ip": `caller-${version}` },
         }),
         handlerDeps as never,
       );
@@ -346,15 +348,18 @@ for (const version of ["legacy", 0, 1] as const) {
     assert.deepEqual([...used], [SIG]);
     const reads = askedVersions.length;
     const second = await ask();
-    assert.equal(second.status, 402);
-    assert.match(await second.text(), /signature_reused/);
-    assert.equal(askedVersions.length, reads, "使い終わった署名は、鎖を読む前に断る");
+    assert.equal(second.status, 200);
+    assert.equal(second.headers.get("X-Payment-Status"), "already_settled");
+    assert.equal(askedVersions.length, reads + 1, "使い終わった署名も、鎖で確かめ直す");
+    assert.equal(ledgerRows, 1);
 
-    // 同時に 2 件来ると、どちらも事前の検査は通る。答えの直前の確保（claim）で 1 件だけにする。
+    // 同時に 2 件来ても、答えの直前の確保（claim）で売上は 1 行だけにする。
     used.clear();
+    ledgerRows = 0;
     const both = await Promise.all([ask(), ask()]);
-    assert.equal(askedVersions.length, reads + 2, "2 件とも鎖まで読んだ（事前の検査で止まっていない）");
-    assert.deepEqual(both.map((r) => r.status).sort(), [200, 402]);
+    assert.equal(askedVersions.length, reads + 3, "2 件とも鎖まで読んだ");
+    assert.deepEqual(both.map((r) => r.headers.get("X-Payment-Status")).sort(), ["already_settled", "settled"]);
+    assert.equal(ledgerRows, 1);
   });
 
   test(`${name}: payment-proof は動いた額・宛先を返し、失敗と別の資産を確認済みの支払いにしない`, async () => {

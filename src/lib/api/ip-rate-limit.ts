@@ -212,6 +212,60 @@ export async function refundIpRateLimit(rawKey: string): Promise<void> {
   if (bucket && bucket.resetAt > Date.now() && bucket.count > 0) bucket.count -= 1;
 }
 
+/**
+ * 鍵に最初の 1 つの値だけを結ぶ（2026-12-23・MPP の「1 取引・1 呼び手・1 対象」）。返すのは結ばれている値（先に
+ * 結ばれていればその値）、読めなければ null。1 文で決めるので、同時に来ても値は 1 つ。値は count 列に置く
+ * （正の 31 bit の整数。数ではないので、同じ鍵を consume / refund に渡さない）。
+ */
+export async function holdIpRateLimitValue(key: string, value: number, windowMs: number): Promise<number | null> {
+  const now = new Date();
+  const resetAt = new Date(now.getTime() + windowMs);
+  const db = getDb();
+  if (db) {
+    try {
+      const expired = sql`${ipRateLimits.resetAt} <= ${now.toISOString()}`;
+      const rows = await db
+        .insert(ipRateLimits)
+        .values({ bucketKey: key, count: value, resetAt })
+        .onConflictDoUpdate({
+          target: ipRateLimits.bucketKey,
+          set: {
+            count: sql`CASE WHEN ${expired} THEN ${value}::int ELSE ${ipRateLimits.count} END`,
+            resetAt: sql`CASE WHEN ${expired} THEN ${resetAt.toISOString()} ELSE ${ipRateLimits.resetAt} END`,
+          },
+        })
+        .returning();
+      return rows[0]?.count ?? null;
+    } catch (error) {
+      logServerErrorSafe("ip_rate_limit.hold_unavailable", error);
+      return null;
+    }
+  }
+  if (isProduction()) return null;
+  const held = memoryBuckets.get(key);
+  if (held && held.resetAt > now.getTime()) return held.count;
+  memoryBuckets.set(key, { count: value, resetAt: resetAt.getTime() });
+  return value;
+}
+
+/** holdIpRateLimitValue の値を外す。countKey の枠が 1 回でも使われていれば外さない。失敗しても投げない。 */
+export async function releaseIpRateLimitValue(key: string, value: number, countKey: string): Promise<void> {
+  const db = getDb();
+  if (db) {
+    try {
+      await db.execute(sql`
+        DELETE FROM ip_rate_limits h
+        WHERE h.bucket_key = ${key} AND h.count = ${value}
+          AND NOT EXISTS (SELECT 1 FROM ip_rate_limits c WHERE c.bucket_key = ${countKey} AND c.count > 0)
+      `);
+    } catch (error) {
+      logServerErrorSafe("ip_rate_limit.release", error);
+    }
+    return;
+  }
+  if (memoryBuckets.get(key)?.count === value && !memoryBuckets.get(countKey)?.count) memoryBuckets.delete(key);
+}
+
 // Standard, client-visible rate-limit headers for the key-less paths. Uses the
 // IETF draft `RateLimit-*` names (distinct from the authenticated path's
 // `X-RateLimit-*` in rate-limit.ts, which reports monthly plan usage rather

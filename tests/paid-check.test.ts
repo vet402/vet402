@@ -185,13 +185,11 @@ test("MPP: tampered id, expiry, amount, recipient, mint, double spend → 402", 
       expectedRecipient: SOL_RECIPIENT,
       rpc: fakeRpc,
       nowMs: () => NOW.getTime(),
+      isSignatureUsed: async (sig: string) => claimed.has(sig),
       claimSignature: async (sig: string) => {
         if (claimed.has(sig)) return false;
         claimed.add(sig);
         return true;
-      },
-      releaseSignature: async (sig: string) => {
-        claimed.delete(sig);
       },
     }),
   };
@@ -202,7 +200,7 @@ test("MPP: tampered id, expiry, amount, recipient, mint, double spend → 402", 
   let res = await handlePaidCheck(req, handlerDeps);
   assert.equal(res.status, 402);
 
-  const expired = await buildMppSolanaChallenge({ recipient: SOL_RECIPIENT, secretKey: MPP_SECRET }, amount, NOW.getTime() - 6 * 60_000);
+  const expired = await buildMppSolanaChallenge({ recipient: SOL_RECIPIENT, secretKey: MPP_SECRET }, amount, NOW.getTime() - 8 * 60_000);
   const expCred = `Payment ${Buffer.from(
     JSON.stringify({
       challenge: {
@@ -222,7 +220,10 @@ test("MPP: tampered id, expiry, amount, recipient, mint, double spend → 402", 
     }),
     { ...handlerDeps, mppVerifyDeps: () => ({ ...handlerDeps.mppVerifyDeps(), nowMs: () => NOW.getTime() }) },
   );
-  assert.equal(res.status, 402);
+  // 2026-12-23: 額も宛先も合い、着地だけが期限より後。お金は届いているので、402 と支払い条件では断らない。
+  assert.equal(res.status, 409);
+  assert.equal((await res.json()).error, "payment_landed_late");
+  assert.equal(res.headers.get("WWW-Authenticate"), null);
 
   const goodCred = (signature: string, requestOverride?: object) => {
     const reqObj = requestOverride ?? {
@@ -275,8 +276,9 @@ test("MPP: tampered id, expiry, amount, recipient, mint, double spend → 402", 
     }),
     { ...handlerDeps, handleCheck: verdictCheck },
   );
-  assert.equal(res.status, 402, "the same signature buys one answer only");
-  assert.equal((await res.json()).recommendation, undefined);
+  // 2026-12-23: 払った本人が答えを取り損ねないように、同じ問いの答えをもう一度返す（tests/mpp-replay-1223.test.ts）。
+  assert.equal(res.status, 200, "the same signature returns the same question's answer");
+  assert.equal(res.headers.get("X-Payment-Status"), "already_settled");
 });
 
 test("paid body deepEqual to /api/v1/check with same deps", async () => {
@@ -341,7 +343,6 @@ test("paid body deepEqual to /api/v1/check with same deps", async () => {
         rpc: fakeRpc,
         nowMs: () => NOW.getTime(),
         claimSignature: async () => true,
-        releaseSignature: async () => {},
       }),
     },
   );

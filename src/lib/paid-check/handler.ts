@@ -22,15 +22,16 @@ import { paidCheckDiscovery } from "./bazaar";
 import {
   prepareMppPullPayment,
   settleMppPullPayment,
+  verifyLandedMppPull,
   verifyMppPushPayment,
   type MppVerifyDeps,
+  type MppVerifyOk,
 } from "./mpp-verify";
 import { parseMppCredentialHeader } from "./mpp-verify";
-import { claimMppSignature } from "./ledger";
+import { claimOrResend, mppCheckRefusal, mppRefusal, takeMppAnswerSlot } from "./mpp-replay";
 import { recordOveragePayment } from "./ledger";
 import { paidCheckConfigured, paidCheckMppPullEnabled, paidCheckPriceAtomic, paidCheckRails } from "./config";
 import { classifyCdpSettle } from "@/lib/payments/core/cdp-port";
-import { nextStepFor } from "@/lib/x402/next-step";
 import { logServerErrorSafe } from "@/lib/util/log-safe";
 import { signedJson } from "@/lib/signing/response-signature";
 import { getDb } from "@/lib/db/client";
@@ -86,9 +87,6 @@ async function payment402(
   const amount = paidCheckPriceAtomic();
   const headers: Record<string, string> = { ...rateHeaders, ...exposeHeaders({}) };
 
-  // 使用済みの取引には、払い直さずに済む道を本文で言う。ほかの断りの形は変えない（有料チェックの答えは固定の約束）。
-  const reused = error === "signature_reused" ? { detail: nextStepFor(error) } : {};
-
   if (rails.solana) {
     const modes: ("push" | "pull")[] = paidCheckMppPullEnabled() ? ["push", "pull"] : ["push"];
     headers["WWW-Authenticate"] = (await buildMppSolanaChallenge(rails.solana, amount, Date.now(), modes)).wwwAuthenticate;
@@ -97,11 +95,11 @@ async function payment402(
   if (rails.base) {
     const body = paidCheckX402Body(resourceUrl, rails.base.payTo, error);
     Object.assign(headers, paidCheckX402Headers(body));
-    const jsonBody = error ? { ...body, charged: false, ...reused } : body;
+    const jsonBody = error ? { ...body, charged: false } : body;
     return NextResponse.json(jsonBody, { status: 402, headers });
   }
 
-  return NextResponse.json(error ? { error, charged: false, ...reused } : { error: "payment_required" }, { status: 402, headers });
+  return NextResponse.json(error ? { error, charged: false } : { error: "payment_required" }, { status: 402, headers });
 }
 
 async function attachChargedFalse(res: Response, request: Request): Promise<Response> {
@@ -335,47 +333,21 @@ export async function handlePaidCheck(
     const verified = await verifyMppPushPayment(authPayment!, mppDeps);
     if ("error" in verified) {
       logServerErrorSafe("paid_check_mpp_rejected", new Error(`push_verify:${verified.error}`));
+      const refused = mppCheckRefusal(verified.error, exposeHeaders({}));
+      if (refused) return refused;
       const gate = await publicRateLimit(request, "paid-check-402", 60, 60_000);
       const rh = gate.ok ? gate.headers : {};
       return await payment402(request, rh, verified.error);
     }
 
-    // The signature is claimed only after the answer is ready, as the last step
-    // before replying. A request cut off earlier leaves the payment unused, so the
-    // same credential can still buy the answer before the challenge expires.
-    const answer = await check(request, checkDeps);
-    if (answer.status !== 200 || isNoRecordAnswer(await answer.clone().json().catch(() => null))) {
-      return attachChargedFalse(answer, request) as Promise<NextResponse>;
-    }
-    if (now() - started > PAID_CHECK_SETTLE_START_BY_MS) return tooSlow();
-    const claimed = await (mppDeps.claimSignature ?? claimMppSignature)(verified.signature);
-    if (!claimed) {
-      const gate = await publicRateLimit(request, "paid-check-402", 60, 60_000);
-      const rh = gate.ok ? gate.headers : {};
-      return await payment402(request, rh, "signature_reused");
-    }
-
-    const receipt = {
-      method: "solana",
-      intent: "charge",
-      transaction: verified.signature,
-      payer: verified.payer,
-      amount: verified.amount,
-      recipient: verified.recipient,
-    };
-    await (deps.recordOverage ?? recordOveragePayment)({
-      network: verified.network,
-      rail: "mpp",
-      payer: verified.payer,
-      amountAtomic: verified.amount,
-      tx: verified.signature,
-    });
-    return new NextResponse(await answer.text(), {
-      status: 200,
-      headers: answerHeaders(answer, {
-        "X-Payment-Status": "settled",
-        "Payment-Receipt": Buffer.from(JSON.stringify(receipt)).toString("base64url"),
-      }),
+    return answerPaidMpp(request, {
+      signature: verified.signature,
+      resourceUrl,
+      mppDeps,
+      check: () => check(request, checkDeps),
+      tooLate: () => now() - started > PAID_CHECK_SETTLE_START_BY_MS,
+      pay: async () => verified,
+      record: deps.recordOverage ?? recordOveragePayment,
     });
   }
 
@@ -383,6 +355,65 @@ export async function handlePaidCheck(
   const rh = gate.ok ? gate.headers : {};
   return await payment402(request, rh, "payment_rail_mismatch");
 }
+/**
+ * Build the answer, take the payment, claim the signature, answer. The claim is the last
+ * step before replying, so a request cut off earlier leaves the payment unused and the same
+ * credential still buys the answer. A tx that was used before returns the answer again
+ * within the limits of mpp-replay.ts, and the ledger keeps one row.
+ */
+async function answerPaidMpp(
+  request: NextRequest,
+  p: {
+    signature: string;
+    resourceUrl: string;
+    mppDeps: MppVerifyDeps;
+    check: () => Promise<Response>;
+    tooLate: () => boolean;
+    /** push: the checked tx. pull: broadcast it now, or answer why it is not paid. */
+    pay: () => Promise<MppVerifyOk | NextResponse>;
+    record: typeof recordOveragePayment;
+  },
+): Promise<NextResponse> {
+  const slot = await takeMppAnswerSlot(request, p.signature, p.resourceUrl, exposeHeaders({}));
+  if (!slot.ok) return slot.refusal;
+  let answered = false;
+  try {
+    const answer = await p.check();
+    if (answer.status !== 200 || isNoRecordAnswer(await answer.clone().json().catch(() => null))) {
+      return (await attachChargedFalse(answer, request)) as NextResponse;
+    }
+    if (p.tooLate()) return tooSlow();
+    const paid = await p.pay();
+    if (paid instanceof NextResponse) return paid;
+    const claim = await claimOrResend(p.signature, p.mppDeps);
+    if (claim === "unused_prepaid") return mppRefusal("signature_reused", exposeHeaders({}));
+    if (claim === "unreadable") return mppRefusal("temporarily_unavailable", exposeHeaders({}));
+
+    const receipt = {
+      method: "solana",
+      intent: "charge",
+      transaction: paid.signature,
+      payer: paid.payer,
+      amount: paid.amount,
+      recipient: paid.recipient,
+    };
+    if (claim === "settled") {
+      await p.record({ network: paid.network, rail: "mpp", payer: paid.payer, amountAtomic: paid.amount, tx: paid.signature });
+    }
+    const res = new NextResponse(await answer.text(), {
+      status: 200,
+      headers: answerHeaders(answer, {
+        "X-Payment-Status": claim === "settled" ? "settled" : "already_settled",
+        "Payment-Receipt": Buffer.from(JSON.stringify(receipt)).toString("base64url"),
+      }),
+    });
+    answered = true;
+    return res;
+  } finally {
+    if (!answered) await slot.giveBack();
+  }
+}
+
 /**
  * MPP pull mode (2026-11-30). The order keeps the payer's money still until the
  * answer is ready: check the credential, build the answer, broadcast, check the
@@ -402,8 +433,34 @@ async function handleMppPull(
   const prepared = await prepareMppPullPayment(authPayment, mppDeps);
   if ("error" in prepared) {
     logServerErrorSafe("paid_check_mpp_rejected", new Error(`pull_prepare:${prepared.error}`));
+    const refused = mppCheckRefusal(prepared.error, exposeHeaders({}));
+    if (refused) return refused;
     const gate = await publicRateLimit(request, "paid-check-402", 60, 60_000);
     return await payment402(request, gate.ok ? gate.headers : {}, prepared.error);
+  }
+
+  const answerWith = (pay: () => Promise<MppVerifyOk | NextResponse>, tooLateMs: number) =>
+    answerPaidMpp(request, {
+      signature: prepared.signature,
+      resourceUrl: `${request.nextUrl.origin}${request.nextUrl.pathname}${request.nextUrl.search}`,
+      mppDeps,
+      check: () => check(request, checkDeps),
+      tooLate: () => now() - started > tooLateMs,
+      pay,
+      record,
+    });
+
+  if (prepared.landedOnly) {
+    // Used before, or sent after the challenge expired: read the landed tx, never broadcast.
+    const verified = await verifyLandedMppPull(prepared, { ...mppDeps, nowMs: mppDeps.nowMs ?? now });
+    if ("error" in verified) {
+      logServerErrorSafe("paid_check_mpp_rejected", new Error(`pull_landed:${verified.error}`));
+      const refused = mppCheckRefusal(verified.error, exposeHeaders({}), prepared.signature);
+      if (refused) return refused;
+      const gate = await publicRateLimit(request, "paid-check-402", 60, 60_000);
+      return await payment402(request, gate.ok ? gate.headers : {}, verified.error);
+    }
+    return answerWith(async () => verified, PAID_CHECK_SETTLE_START_BY_MS);
   }
 
   if (prepared.sponsored) {
@@ -414,56 +471,17 @@ async function handleMppPull(
     }
   }
 
-  const answer = await check(request, checkDeps);
-  if (answer.status !== 200 || isNoRecordAnswer(await answer.clone().json().catch(() => null))) {
-    return attachChargedFalse(answer, request) as Promise<NextResponse>;
-  }
-  if (now() - started > PAID_CHECK_PULL_BROADCAST_BY_MS) return tooSlow();
-
-  const settled = await settleMppPullPayment(prepared, { ...mppDeps, nowMs: now }, started + PAID_CHECK_PULL_SETTLE_BY_MS);
-  if ("error" in settled) {
+  return answerWith(async () => {
+    const settled = await settleMppPullPayment(prepared, { ...mppDeps, nowMs: now }, started + PAID_CHECK_PULL_SETTLE_BY_MS);
+    if (!("error" in settled)) return settled;
     if (settled.retryable) {
-      // Nothing was claimed. Sending the same credential again, before the challenge
-      // expires, finishes the payment once the tx shows up on chain.
+      // Nothing was claimed. Sending the same credential again finishes the payment
+      // once the tx shows up on chain.
       logServerErrorSafe("paid_check_pull_pending", new Error(settled.error));
-      return NextResponse.json(
-        { error: "payment_pending", reason: settled.error, signature: prepared.signature, charged: "unknown" },
-        { status: 503, headers: exposeHeaders({ "Retry-After": "5" }) },
-      );
+      return mppRefusal("payment_pending", exposeHeaders({}), { reason: settled.error, signature: prepared.signature });
     }
     logServerErrorSafe("paid_check_mpp_rejected", new Error(`pull_settle:${settled.error}`));
     const gate = await publicRateLimit(request, "paid-check-402", 60, 60_000);
     return await payment402(request, gate.ok ? gate.headers : {}, settled.error);
-  }
-
-  // One checked tx buys one answer: the claim is unique per signature, so of two
-  // requests carrying the same tx only the first to get here answers.
-  const claimed = await (mppDeps.claimSignature ?? claimMppSignature)(settled.signature);
-  if (!claimed) {
-    const gate = await publicRateLimit(request, "paid-check-402", 60, 60_000);
-    return await payment402(request, gate.ok ? gate.headers : {}, "signature_reused");
-  }
-
-  const receipt = {
-    method: "solana",
-    intent: "charge",
-    transaction: settled.signature,
-    payer: settled.payer,
-    amount: settled.amount,
-    recipient: settled.recipient,
-  };
-  await record({
-    network: settled.network,
-    rail: "mpp",
-    payer: settled.payer,
-    amountAtomic: settled.amount,
-    tx: settled.signature,
-  });
-  return new NextResponse(await answer.text(), {
-    status: 200,
-    headers: answerHeaders(answer, {
-      "X-Payment-Status": "settled",
-      "Payment-Receipt": Buffer.from(JSON.stringify(receipt)).toString("base64url"),
-    }),
-  });
+  }, PAID_CHECK_PULL_BROADCAST_BY_MS);
 }
