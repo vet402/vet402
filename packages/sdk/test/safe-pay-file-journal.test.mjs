@@ -35,16 +35,14 @@ async function requestKey(resource) {
 
 test("alt seller: SIGKILL after alias journal A put leaves no B key, and a new process signs 0 for A", async () => {
   const journalDir = dir();
-  const r = spawnSync(process.execPath, [CHILD], {
-    env: {
-      ...process.env,
+  const r = spawnSync(process.execPath, [CHILD, JSON.stringify({
       JOURNAL_DIR: journalDir,
       URL_A: A,
       URL_B: B,
       HASH: H,
       RPC_URL: RPC,
       KILL_AFTER_FIRST_PUT: "1",
-    },
+    })], {
     encoding: "utf8",
   });
   assert.notEqual(r.status, 0);
@@ -60,16 +58,14 @@ test("alt seller: SIGKILL after alias journal A put leaves no B key, and a new p
 
 test("alt seller: alias journal A put throws so B is not written and nothing is signed", async () => {
   const journalDir = dir();
-  const r = spawnSync(process.execPath, [CHILD], {
-    env: {
-      ...process.env,
+  const r = spawnSync(process.execPath, [CHILD, JSON.stringify({
       JOURNAL_DIR: journalDir,
       URL_A: A,
       URL_B: B,
       HASH: H,
       RPC_URL: RPC,
       FAIL_FIRST_PUT: "1",
-    },
+    })], {
     encoding: "utf8",
   });
   assert.notEqual(r.status, 0);
@@ -86,8 +82,7 @@ test("alt seller: alias journal A put throws so B is not written and nothing is 
 test("alt seller: SIGKILL after B signs leaves the same nonce on A and B journal keys; restart signs 0", async () => {
   const journalDir = dir();
   const signal = join(journalDir, "signed.signal");
-  const r = spawnSync(process.execPath, [CHILD], {
-    env: { ...process.env, JOURNAL_DIR: journalDir, SIGNAL_FILE: signal, KILL_AFTER_SIGN: "1", URL_A: A, URL_B: B, HASH: H, RPC_URL: RPC },
+  const r = spawnSync(process.execPath, [CHILD, JSON.stringify({ JOURNAL_DIR: journalDir, SIGNAL_FILE: signal, KILL_AFTER_SIGN: "1", URL_A: A, URL_B: B, HASH: H, RPC_URL: RPC })], {
     encoding: "utf8",
   });
   assert.notEqual(r.status, 0);

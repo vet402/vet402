@@ -2,23 +2,25 @@ import { writeFileSync } from "node:fs";
 import { safePay, createFilePaymentJournal } from "../dist/index.js";
 import { world, payToOf } from "./_safe-pay-harness.mjs";
 
-const A = process.env.URL_A;
-const B = process.env.URL_B;
-const H = process.env.HASH ?? "f".repeat(64);
+const args = JSON.parse(process.argv[2]);
+
+const A = args.URL_A;
+const B = args.URL_B;
+const H = args.HASH ?? "f".repeat(64);
 const allow = (i, over = {}) => ({ verdict: "ALLOW", amount: "10000", payTo: payToOf(i), hash: H, ...over });
 const blockWith = (alts) => ({ verdict: "BLOCK", amount: "10000", payTo: payToOf(0), hash: H, alternatives: alts });
-const signal = process.env.SIGNAL_FILE;
-const baseJournal = createFilePaymentJournal(process.env.JOURNAL_DIR);
+const signal = args.SIGNAL_FILE;
+const baseJournal = createFilePaymentJournal(args.JOURNAL_DIR);
 let puts = 0;
 const journal =
-  process.env.KILL_AFTER_FIRST_PUT === "1" || process.env.FAIL_FIRST_PUT === "1"
+  args.KILL_AFTER_FIRST_PUT === "1" || args.FAIL_FIRST_PUT === "1"
     ? {
         ...baseJournal,
         put: async (key, record) => {
           puts += 1;
-          if (process.env.FAIL_FIRST_PUT === "1" && puts === 1) throw new Error("disk full");
+          if (args.FAIL_FIRST_PUT === "1" && puts === 1) throw new Error("disk full");
           await baseJournal.put(key, record);
-          if (process.env.KILL_AFTER_FIRST_PUT === "1" && puts === 1) process.kill(process.pid, "SIGKILL");
+          if (args.KILL_AFTER_FIRST_PUT === "1" && puts === 1) process.kill(process.pid, "SIGKILL");
         },
       }
     : baseJournal;
@@ -32,7 +34,7 @@ const signer = {
   signTypedData: async (t) => {
     signed += 1;
     if (signal) writeFileSync(signal, String(signed));
-    if (signed === 1 && process.env.KILL_AFTER_SIGN === "1") process.kill(process.pid, "SIGKILL");
+    if (signed === 1 && args.KILL_AFTER_SIGN === "1") process.kill(process.pid, "SIGKILL");
     return base.signer.signTypedData(t);
   },
 };
@@ -40,6 +42,6 @@ await safePay(A, undefined, {
   account: signer,
   fetch: base.fetchImpl,
   paymentJournal: journal,
-  rpcUrl: process.env.RPC_URL ?? "https://rpc.example/base",
+  rpcUrl: args.RPC_URL ?? "https://rpc.example/base",
   chainCheckMs: 0,
 });

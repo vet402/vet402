@@ -1,6 +1,8 @@
 import { payOrRefuse, createFilePaymentJournal } from "../dist/index.js";
 import { decisionFreshness, defaultVerifiedTerms, withAutoResolve } from "./_pay-or-refuse-harness.mjs";
 
+const args = JSON.parse(process.argv[2]);
+
 const RESOURCE = "https://kronossignals.com/api/v1/price/btc";
 const PAYEE = "0x36038e1d712c5e39f35952164ec58ec2b96caee7";
 const USDC = "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913";
@@ -47,7 +49,7 @@ const fetchFn = withAutoResolve(async (url, init = {}) => {
   return { ok: true, status: 200, json: async () => ({}), get headers() { throw new Error("unreadable"); } };
 });
 
-const journal = createFilePaymentJournal(process.env.JOURNAL_DIR);
+const journal = createFilePaymentJournal(args.JOURNAL_DIR);
 const r = await payOrRefuse({
   payee: PAYEE,
   resource: RESOURCE,

@@ -95,8 +95,7 @@ test("payOrRefuse with journal: fetch after sign does not sign again in-process 
 
   resetPaymentGuardForTests();
   const child = join(here, "_pay-journal-fetch-child.mjs");
-  const r = spawnSync(process.execPath, [child], {
-    env: { ...process.env, JOURNAL_DIR: journalDir },
+  const r = spawnSync(process.execPath, [child, JSON.stringify({ JOURNAL_DIR: journalDir })], {
     encoding: "utf8",
   });
   assert.equal(r.status, 0, r.stderr || r.stdout);
