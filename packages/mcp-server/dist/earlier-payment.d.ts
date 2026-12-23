@@ -2,7 +2,7 @@
  * Before a tool answer says "not_paid", read what is known about an earlier payment for the same request.
  * Never signs and never throws to callers.
  */
-import type { SafePayJournal } from "@vet402/sdk";
+import type { EarlierPaymentReport, SafePayJournal } from "@vet402/sdk";
 import { type ToolPaymentState } from "./paid-content.js";
 export type EarlierPaymentLookup = {
     url: string;
@@ -13,6 +13,11 @@ export type EarlierPaymentLookup = {
     paymentJournal?: SafePayJournal;
     rpcUrl?: string;
     fetch?: typeof fetch;
+};
+/** Maps {@link EarlierPaymentReport} to tool fields. Shared by cap exits and refusal upgrades. */
+export declare function paymentStateFromEarlierReport(earlier: EarlierPaymentReport, url: string): {
+    payment_state: ToolPaymentState;
+    summary: string;
 };
 /** Use when no earlier-payment lookup ran (for example session cap with no resource URL). */
 export declare function paymentStateWhenNoEarlierLookup(): ToolPaymentState;

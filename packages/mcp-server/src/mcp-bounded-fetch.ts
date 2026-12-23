@@ -84,6 +84,7 @@ function timeoutSignal(ms: number): { signal: AbortSignal; stop: () => void } {
   const timer = setTimeout(() => {
     if (!controller.signal.aborted) controller.abort(operationTimedOut());
   }, ms);
+  timer.unref?.();
   controller.signal.addEventListener(
     "abort",
     () => {

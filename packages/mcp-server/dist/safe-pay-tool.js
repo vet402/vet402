@@ -89,11 +89,16 @@ async function runSafePayToolCore(input, deps) {
     try {
         const method = input.method ?? "GET";
         const sendsBody = input.body !== undefined && method !== "GET";
+        const defaultPostBody = method === "POST" && input.body === undefined;
         const headers = new Headers(input.headers);
-        if (sendsBody && (input.contentType !== undefined || !headers.has("content-type"))) {
+        if ((sendsBody || defaultPostBody) && (input.contentType !== undefined || !headers.has("content-type"))) {
             headers.set("content-type", input.contentType ?? "application/json");
         }
-        const init = { method, headers, ...(sendsBody ? { body: input.body } : {}) };
+        const init = {
+            method,
+            headers,
+            ...(sendsBody ? { body: input.body } : defaultPostBody ? { body: "{}" } : {}),
+        };
         // D-2: VET402_API_KEY wins. VOUCH_API_KEY stays as the fallback.
         const apiKey = resolveMcpBearerApiKey(deps.env);
         const result = await safePay(input.url, init, {

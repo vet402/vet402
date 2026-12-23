@@ -6,8 +6,12 @@ import { spawn } from "node:child_process";
 import { createHash } from "node:crypto";
 import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, statSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
+import { createRequire } from "node:module";
+import { fileURLToPath } from "node:url";
 import { createOfficialWorld, relayWorld, SELLER } from "./_official-x402-seller.mjs";
 import { vet402TmpDir, vet402TmpPath } from "./_vet402-tmp.js";
+
+const require = createRequire(fileURLToPath(import.meta.url));
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type Any = any;
@@ -93,6 +97,100 @@ const idOf = (method: string, url: string) => createHash("sha256").update(`${met
 const trusted = (w: Any, path: string, over: Any = {}) => ({
   resourceId: idOf(over.method ?? "GET", SELLER + path), resource: SELLER + path, payee: w.payTo, amountUsd: 0.05, ...over,
 });
+
+const b64 = (v: unknown) => Buffer.from(JSON.stringify(v)).toString("base64");
+const SOL_PAYER_SECRET = JSON.stringify([
+  1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 138, 136,
+  227, 221, 116, 9, 241, 149, 253, 82, 219, 45, 60, 186, 93, 114, 202, 103, 9, 191, 29, 148, 18, 27, 243, 116,
+  136, 1, 180, 15, 111, 92,
+]);
+const SOL_PAYEE = "GmaDrppBC7P5ARKV8g3djiwP89vz1jLK23V2GBjuAEGB";
+const SOL_FEE = "J2xccRtuG43drESLYznHhLhQkLTdfepcKYbiQ9BsJVaf";
+const SOL_BLOCKHASH = "GyGKxMyg1p9SsHfm15MkNUu1u9TN2JtTspcdmrtGUdse";
+const SOL_RPC = "https://rpc.solana.example/";
+const SOL_SELLER = "https://sol-seller.example";
+const SOL_NET = "solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp";
+const SOL_USDC = "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v";
+const SOL_ACCEPT = {
+  scheme: "exact",
+  network: SOL_NET,
+  amount: "10000",
+  asset: SOL_USDC,
+  payTo: SOL_PAYEE,
+  extra: { feePayer: SOL_FEE },
+};
+const solEnv = () => ({
+  VOUCH_SOLANA_PAYER_SECRET_KEY: SOL_PAYER_SECRET,
+  SOLANA_RPC_URL: SOL_RPC,
+});
+
+/** Wrap vet402 /decision for specific resource URLs (canonical url query param). */
+function patchVet402Decisions(w: Any, patch: Record<string, (body: Any) => Any>) {
+  const real = w.fetch;
+  w.fetch = async (input: Any, init: Any) => {
+    const url = new URL(String(input?.url ?? input));
+    if (["vet402.com", "www.vet402.com"].includes(url.hostname) && url.pathname.includes("/decision")) {
+      const target = url.searchParams.get("url");
+      if (target !== null && patch[target] !== undefined) {
+        const base = await real(input, init);
+        const body = await base.clone().json();
+        return new Response(JSON.stringify({ ...body, ...patch[target](body) }), {
+          status: base.status,
+          headers: { "content-type": "application/json" },
+        });
+      }
+    }
+    return real(input, init);
+  };
+}
+
+function withSolanaSeller(w: Any) {
+  const real = w.fetch;
+  const blockhash = SOL_BLOCKHASH;
+  w.fetch = async (input: Any, init: Any) => {
+    const url = new URL(String(input?.url ?? input));
+    if (url.hostname === "rpc.solana.example") {
+      return new Response(JSON.stringify({ jsonrpc: "2.0", id: 1, result: { value: { blockhash } } }), {
+        headers: { "content-type": "application/json" },
+      });
+    }
+    if (url.origin !== SOL_SELLER) return real(input, init);
+    const headers = new Headers(init?.headers);
+    const paid = headers.has("payment-signature") || headers.has("x-payment");
+  const fault = url.pathname.split("/").at(-1);
+    if (!paid) {
+      return new Response("{}", {
+        status: 402,
+        headers: { "payment-required": b64({ x402Version: 2, accepts: [SOL_ACCEPT] }) },
+      });
+    }
+    if (fault === "cut") {
+      const body = '{"ok":true,"rows":[1,2';
+      return new Response(body, { status: 200, headers: { "content-type": "application/json" } });
+    }
+    return new Response('{"ok":true}', { status: 200, headers: { "content-type": "application/json" } });
+  };
+}
+
+function trackSellerFetches(w: Any) {
+  const trips: { url: string; paid: boolean; headers: Record<string, string> }[] = [];
+  const real = w.fetch;
+  w.fetch = async (input: Any, init: Any) => {
+    const url = new URL(String(input?.url ?? input));
+    if (url.origin === SELLER || url.origin === SOL_SELLER) {
+      const headers = new Headers(init?.headers);
+      trips.push({
+        url: url.href,
+        paid: headers.has("payment-signature") || headers.has("x-payment") || headers.has("PAYMENT-SIGNATURE") || headers.has("X-PAYMENT"),
+        headers: Object.fromEntries(headers.entries()),
+      });
+    }
+    return real(input, init);
+  };
+  return trips;
+}
+
+const SHAPE_HASH = "same-input-shape-for-fallback";
 
 test("pay_if_trusted returns what was bought, and sends body and headers", async () => {
   const w: Any = createOfficialWorld();
@@ -561,4 +659,272 @@ test("the default directory for paid content is private to the user, and a plant
     assert.equal(statSync(dirname(saved)).mode & 0o777, 0o700, what);
     assert.deepEqual(readdirSync(elsewhere), [], what);
   }
+});
+
+test("pay_if_trusted: session cap after an unreadable journal still does not answer not_paid", async () => {
+  if (process.getuid?.() === undefined) return;
+  const w: Any = createOfficialWorld();
+  const net = mcpNet(w);
+  w.fetch = net.fetch;
+  const journalDir = vet402TmpDir("mcp-cap-j");
+  mkdirSync(journalDir, { recursive: true });
+  chmodSync(journalDir, 0o000);
+  try {
+    await session(
+      w,
+      async (call) => {
+        net.stopName = "session cap";
+        const r = await call("pay_if_trusted", { ...trusted(w, "/v2/quote"), amountUsd: 0.01 });
+        assert.equal(r.payment_state, "may_have_paid");
+        assert.match(r.summary, /record of earlier payments could not be read/);
+        assert.doesNotMatch(r.summary, /\bnot paid\b/i);
+      },
+      { VET402_PAYMENT_JOURNAL: journalDir, VOUCH_SESSION_MAX_USD: "0.005" },
+    );
+  } finally {
+    chmodSync(journalDir, 0o700);
+  }
+});
+
+test("pay_if_trusted: Solana cut payment then session cap in the same process does not answer not_paid", async () => {
+  const w: Any = createOfficialWorld();
+  withSolanaSeller(w);
+  patchVet402Decisions(w, {
+    [`${SOL_SELLER}/v2/cut`]: (body) => ({
+      ...body,
+      recommendation: "ALLOW",
+      verified_terms: {
+        pay_to: SOL_PAYEE,
+        asset: SOL_USDC,
+        amount: "10000",
+        network: SOL_NET,
+        scheme: "exact",
+        decimals: 6,
+        protocol: "x402",
+        purchase_id: null,
+        verified_at: new Date().toISOString(),
+      },
+      verified_pay_to_by_network: [{ network: SOL_NET, pay_to: SOL_PAYEE }],
+    }),
+  });
+  const journalDir = vet402TmpDir("mcp-sol-j");
+  const resource = `${SOL_SELLER}/v2/cut`;
+  const rid = idOf("GET", resource);
+  await session(
+    w,
+    async (call) => {
+      const first = await call("pay_if_trusted", {
+        resourceId: rid,
+        resource,
+        payee: SOL_PAYEE,
+        amountUsd: 0.01,
+      });
+      assert.ok(first.payment_state === "paid" || first.payment_state === "may_have_paid", first.payment_state);
+      const capped = await call("pay_if_trusted", {
+        resourceId: rid,
+        resource,
+        payee: SOL_PAYEE,
+        amountUsd: 0.01,
+      });
+      assert.match(capped.summary, /Session cumulative cap exceeded/);
+      assert.notEqual(capped.payment_state, "not_paid");
+      assert.doesNotMatch(capped.summary, /\bnot paid\b/i);
+    },
+    { VET402_PAYMENT_JOURNAL: journalDir, VOUCH_SESSION_MAX_USD: "0.01", ...solEnv() },
+  );
+});
+
+test("pay_if_trusted: Solana session cap in a new process without journal answers not_paid", async () => {
+  const w: Any = createOfficialWorld();
+  withSolanaSeller(w);
+  patchVet402Decisions(w, {
+    [`${SOL_SELLER}/v2/cut`]: (body) => ({
+      ...body,
+      recommendation: "ALLOW",
+      verified_terms: {
+        pay_to: SOL_PAYEE,
+        asset: SOL_USDC,
+        amount: "10000",
+        network: SOL_NET,
+        scheme: "exact",
+        decimals: 6,
+        protocol: "x402",
+        purchase_id: null,
+        verified_at: new Date().toISOString(),
+      },
+      verified_pay_to_by_network: [{ network: SOL_NET, pay_to: SOL_PAYEE }],
+    }),
+  });
+  const resource = `${SOL_SELLER}/v2/cut`;
+  const rid = idOf("GET", resource);
+  const pit = { resourceId: rid, resource, payee: SOL_PAYEE, amountUsd: 0.01 };
+  const env = { VET402_PAYMENT_JOURNAL: "off", VOUCH_SESSION_MAX_USD: "0.01", ...solEnv() };
+  await session(w, async (call) => {
+    assert.ok(["paid", "may_have_paid"].includes((await call("pay_if_trusted", pit)).payment_state));
+  }, env);
+  await session(
+    w,
+    async (call) => {
+      const capped = await call("pay_if_trusted", pit);
+      assert.match(capped.summary, /Session cumulative cap exceeded/);
+      assert.equal(capped.payment_state, "not_paid");
+    },
+    { ...env, VOUCH_SESSION_MAX_USD: "0.005" },
+  );
+});
+
+const urlA = `${SELLER}/v2/fallback-a`;
+const urlB = `${SELLER}/v2/cut`;
+
+async function fallbackWorld() {
+  const w: Any = createOfficialWorld();
+  patchVet402Decisions(w, {
+    [urlA]: (body) => ({
+      ...body,
+      recommendation: "BLOCK",
+      reason_codes: ["l1_never_delivered"],
+      inputShapeHash: SHAPE_HASH,
+      alternatives: [
+        {
+          host: "seller.example",
+          resourceUrl: urlB,
+          network: "eip155:8453",
+          inputShapeHash: SHAPE_HASH,
+          deliveredCount: 3,
+          lastDeliveredAt: new Date().toISOString(),
+        },
+      ],
+    }),
+    [urlB]: (body) => ({ ...body, recommendation: "ALLOW", inputShapeHash: SHAPE_HASH }),
+  });
+  return w;
+}
+
+test("safe_pay: blocked primary then fallback cut, retry primary sees fallback payment in the same process", async () => {
+  const w = await fallbackWorld();
+  const journalDir = vet402TmpDir("mcp-fb");
+  await session(
+    w,
+    async (call) => {
+      const first = await call("safe_pay", { url: urlA });
+      assert.equal(first.payment_state, "paid");
+      assert.match(first.summary, /broke off|money moved/i);
+      const again = await call("safe_pay", { url: urlA });
+      assert.equal(again.payment_state, "paid");
+      assert.match(again.summary, /earlier call already paid|Do not pay for this request again/i);
+    },
+    { VET402_PAYMENT_JOURNAL: journalDir, VOUCH_SESSION_MAX_USD: "1" },
+  );
+  assert.equal(w.moved(), PRICE);
+});
+
+test("safe_pay: blocked primary then fallback cut, retry primary after restart still sees fallback payment", async () => {
+  const w = await fallbackWorld();
+  const journalDir = vet402TmpDir("mcp-fb-r");
+  await session(
+    w,
+    async (call, restart) => {
+      assert.equal((await call("safe_pay", { url: urlA })).payment_state, "paid");
+      await restart();
+      const again = await call("safe_pay", { url: urlA });
+      assert.equal(again.payment_state, "paid");
+      assert.match(again.summary, /earlier call already paid|Do not pay for this request again/i);
+    },
+    { VET402_PAYMENT_JOURNAL: journalDir, VOUCH_SESSION_MAX_USD: "1" },
+  );
+});
+
+for (const [tool, args] of [
+  ["safe_pay", () => ({ url: `${SELLER}/v2/quote`, headers: { "payment-signature": "fake", "x-payment": "fake2", "X-Foo": "bar" } })],
+  ["pay_if_trusted", (w: Any) => ({ ...trusted(w, "/v2/quote"), headers: { "Payment-Signature": "fake", "X-PAYMENT": "fake2", "x-custom": "z" } })],
+] as const) {
+  test(`${tool}: caller payment headers are stripped until the SDK signs`, async () => {
+    const w: Any = createOfficialWorld();
+    const trips = trackSellerFetches(w);
+    await session(w, async (call) => {
+      const r = await call(tool, tool === "safe_pay" ? args() : args(w));
+      assert.equal(r.payment_state, "paid");
+    });
+    const unpaid = trips.filter((t) => !t.paid);
+    const paid = trips.filter((t) => t.paid);
+    assert.ok(unpaid.length >= 1);
+    assert.ok(paid.length >= 1);
+    for (const t of unpaid) {
+      assert.equal(t.headers["payment-signature"], undefined);
+      assert.equal(t.headers["x-payment"], undefined);
+      assert.equal(t.headers["PAYMENT-SIGNATURE"], undefined);
+      assert.equal(t.headers["X-PAYMENT"], undefined);
+    }
+    for (const t of paid) {
+      assert.equal(t.headers["payment-signature"] === undefined && t.headers["PAYMENT-SIGNATURE"] === undefined, false);
+      assert.equal(t.headers["x-payment"], undefined);
+      assert.equal(t.headers["X-PAYMENT"], undefined);
+      assert.notEqual(t.headers["payment-signature"] ?? t.headers["PAYMENT-SIGNATURE"], "fake");
+    }
+  });
+}
+
+test("pay_if_trusted: POST with no body sends {}", async () => {
+  const w: Any = createOfficialWorld();
+  await session(w, async (call) => {
+    const r = await call("pay_if_trusted", { ...trusted(w, "/v2/echo", { method: "POST" }), amountUsd: 0.05 });
+    assert.equal(r.payment_state, "paid");
+    assert.deepEqual(JSON.parse(JSON.parse(r.response.body_preview).got), {});
+  });
+});
+
+test("safe_pay: POST with no body sends {}", async () => {
+  const w: Any = createOfficialWorld();
+  await session(w, async (call) => {
+    const r = await call("safe_pay", { url: `${SELLER}/v2/echo`, method: "POST" });
+    assert.equal(r.payment_state, "paid");
+    assert.deepEqual(JSON.parse(JSON.parse(r.response.body_preview).got), {});
+  });
+});
+
+test("pay_if_trusted: payer-less lookup without journal list is may_have_paid not an empty listing", async () => {
+  const w: Any = createOfficialWorld();
+  const journalDir = vet402TmpDir("mcp-nolist");
+  await session(
+    w,
+    async (call) => {
+      await call("pay_if_trusted", { ...trusted(w, "/v2/drop"), amountUsd: 0.01 });
+      const capped = await call("pay_if_trusted", {
+        resourceId: idOf("GET", `${SOL_SELLER}/v2/cut`),
+        resource: `${SOL_SELLER}/v2/cut`,
+        payee: SOL_PAYEE,
+        amountUsd: 0.01,
+      });
+      assert.match(capped.summary, /Session cumulative cap exceeded/);
+      assert.equal(capped.payment_state, "may_have_paid");
+      assert.match(capped.summary, /record of earlier payments could not be read|could not be read/);
+    },
+    { VET402_PAYMENT_JOURNAL: journalDir, VET402_PAYMENT_JOURNAL_STRIP_LIST: "1", VOUCH_SESSION_MAX_USD: "0.01", ...solEnv() },
+  );
+});
+
+test("createMcpBoundedFetch: a finished non-vet402 fetch does not keep the process alive", async () => {
+  const boundedPath = resolve("packages/mcp-server/dist/mcp-bounded-fetch.js");
+  const script = `
+    import { createMcpBoundedFetch } from ${JSON.stringify(boundedPath)};
+    const f = createMcpBoundedFetch("https://vet402.com/api/v1", 50, async () => new Response("ok"));
+    await f("https://seller.example/ping", { method: "GET" });
+  `;
+  await new Promise<void>((done, fail) => {
+    const child = spawn(process.execPath, ["--input-type=module", "-e", script], { stdio: "ignore" });
+    const killer = setTimeout(() => {
+      try {
+        child.kill("SIGKILL");
+      } catch {
+        // already ended
+      }
+      fail(new Error("child still running after 3000ms"));
+    }, 3000);
+    killer.unref?.();
+    child.once("exit", (code) => {
+      clearTimeout(killer);
+      if (code === 0) done();
+      else fail(new Error(`exit ${code}`));
+    });
+  });
 });

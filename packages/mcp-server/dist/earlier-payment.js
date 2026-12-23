@@ -28,6 +28,19 @@ function earlierLine(state, url, unreadable) {
     const reasonCodes = unreadable ? ["journal_unreadable"] : [];
     return moneySummary({ state, answer: "none", url, earlier: true, status: "refused", reasonCodes });
 }
+/** Maps {@link EarlierPaymentReport} to tool fields. Shared by cap exits and refusal upgrades. */
+export function paymentStateFromEarlierReport(earlier, url) {
+    if (earlier.paymentState === "not_paid" && earlier.unreadable) {
+        return { payment_state: "may_have_paid", summary: earlierLine("may_have_paid", url, true) };
+    }
+    if (earlier.paymentState === "not_paid") {
+        return { payment_state: paymentStateWhenNoEarlierLookup(), summary: "" };
+    }
+    return {
+        payment_state: earlier.paymentState,
+        summary: earlierLine(earlier.paymentState, url, earlier.unreadable),
+    };
+}
 /** Use when no earlier-payment lookup ran (for example session cap with no resource URL). */
 export function paymentStateWhenNoEarlierLookup() {
     return "not_paid";
@@ -42,8 +55,8 @@ export async function applyEarlierPayment(result, lookup) {
     const earlier = await report(lookup);
     if (earlier.paymentState === "not_paid" && !earlier.unreadable)
         return result;
+    const mapped = paymentStateFromEarlierReport(earlier, lookup.url);
     if (earlier.paymentState === "not_paid" && earlier.unreadable) {
-        const line = earlierLine("may_have_paid", lookup.url, true);
         const withReason = { ...result };
         if (Array.isArray(withReason.reason_codes) && !withReason.reason_codes.includes("journal_unreadable")) {
             withReason.reason_codes = [...withReason.reason_codes, "journal_unreadable"];
@@ -53,11 +66,11 @@ export async function applyEarlierPayment(result, lookup) {
         }
         return {
             ...withReason,
-            payment_state: "may_have_paid",
-            summary: [withReason.summary, line].filter(Boolean).join(" "),
+            payment_state: mapped.payment_state,
+            summary: [withReason.summary, mapped.summary].filter(Boolean).join(" "),
         };
     }
-    const line = earlierLine(earlier.paymentState, lookup.url, earlier.unreadable);
+    const line = mapped.summary;
     const withReason = { ...result };
     if (earlier.unreadable) {
         if (Array.isArray(withReason.reason_codes) && !withReason.reason_codes.includes("journal_unreadable")) {
@@ -69,18 +82,11 @@ export async function applyEarlierPayment(result, lookup) {
     }
     return {
         ...withReason,
-        payment_state: earlier.paymentState,
+        payment_state: mapped.payment_state,
         previous_payment: earlier.previousPayment ?? withReason.previous_payment ?? null,
         summary: [withReason.summary, line].filter(Boolean).join(" "),
     };
 }
 export async function earlierPaymentState(lookup) {
-    const earlier = await report(lookup);
-    if (earlier.paymentState === "not_paid") {
-        return { payment_state: paymentStateWhenNoEarlierLookup(), summary: "" };
-    }
-    return {
-        payment_state: earlier.paymentState,
-        summary: earlierLine(earlier.paymentState, lookup.url, earlier.unreadable),
-    };
+    return paymentStateFromEarlierReport(await report(lookup), lookup.url);
 }

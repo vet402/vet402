@@ -83,6 +83,7 @@ function timeoutSignal(ms) {
         if (!controller.signal.aborted)
             controller.abort(operationTimedOut());
     }, ms);
+    timer.unref?.();
     controller.signal.addEventListener("abort", () => {
         clearTimeout(timer);
     }, { once: true });
