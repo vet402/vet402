@@ -107,10 +107,16 @@ for (const [name, make] of DOORS) {
     assert.equal(body.charged, false);
     assert.match(body.detail ?? "", /^Nothing was charged\./);
     assert.match(body.detail ?? "", /in a minute/);
-    // 案内どおりにすると本当に通るか: 「同じ署名を送って」と言う口は、同じ署名をもう一度確かめに行く。
-    const again = await read(await w.pay(header));
-    if (/same signature/.test(body.detail ?? "")) assert.equal(again.error, "facilitator_unavailable");
-    else assert.match(body.detail ?? "", /Sign again/);
+    // 案内どおりにすると本当に通るか。同じ署名をもう一度送ると、確かめに行く口は 502、行を閉じた口（売り手枠）は 402。
+    const closes = name === "seller plan";
+    assert.match(body.detail ?? "", closes ? /This signature is closed\. Sign again/ : /Send the same signature again/);
+    if (closes) assert.doesNotMatch(body.detail ?? "", /same signature/i);
+    const resent = await w.pay(header);
+    assert.equal(resent.status, closes ? 402 : 502);
+    if (closes) {
+      const fresh = await standardPaymentSignature((await w.unsigned()).headers.get("PAYMENT-REQUIRED")!, freshAccount());
+      assert.equal((await w.pay(fresh)).status, 502, "a new signature reaches the payment service again");
+    }
   });
 }
 
