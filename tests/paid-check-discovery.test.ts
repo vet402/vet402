@@ -200,12 +200,16 @@ test("mergePayload with the route's discovery replaces the payer's resource and 
   assert.deepEqual(out.payload, payment.payload, "the signature is not touched");
 });
 
-test("mergePayload default (RWA) and bazaar:false keep their old behaviour", () => {
+test("mergePayload default (RWA) and bazaar:false never forward the payer's resource or bazaar", () => {
   const payment = { x402Version: 2, accepted: {}, payload: {}, resource: { url: "x" }, extensions: { bazaar: { info: "p" } } } as unknown as BasePaymentPayload;
   const off = mergePayload(payment, "https://vet402.com/r", { bazaar: false });
   assert.equal((off.extensions as Record<string, unknown>).bazaar, undefined);
   const rwa = mergePayload({ ...payment, resource: undefined, extensions: undefined }, "https://vet402.com/r");
   assert.ok((rwa.resource as { serviceName?: string }).serviceName === "vet402 RWA facts");
+  assert.deepEqual(off.resource, { url: "https://vet402.com/r", description: "vet402 purchase", mimeType: "application/json" });
+  const echoed = mergePayload(payment, "https://vet402.com/r");
+  assert.deepEqual(echoed.resource, rwa.resource);
+  assert.deepEqual((echoed.extensions as Record<string, unknown>).bazaar, (rwa.extensions as Record<string, unknown>).bazaar);
 });
 
 // ---- 4: /.well-known/x402 ----

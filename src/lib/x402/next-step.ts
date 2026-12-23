@@ -12,6 +12,9 @@ import { classifyWalletCode, readBaseWalletCode, type WalletCodeReader } from "@
 export const EOA_ONLY_NOTE =
   "Pay from an externally owned account (EOA). Contract wallets such as Safe are not accepted. An EOA with an EIP-7702 delegation can pay when its own key signs and the delegate contract accepts that signature.";
 
+/** 402 の resource.description に入れる短い版。CDP は 500 字を超える説明に判定を返さない（tests/facilitator-resource-1223）。 */
+export const EOA_ONLY_SHORT = "Pay from an externally owned account (EOA).";
+
 export const SIGN_AGAIN_DETAIL =
   "Nothing was charged. The time left on this signature is too short. Sign again and send it at once. If a new signature gets the same answer, set the clock of the signing device to the current time.";
 const CLOCK_AHEAD_DETAIL =
@@ -52,6 +55,13 @@ const STEPS: Record<string, string> = {
  */
 export const USED_BEFORE_RECORDED_DETAIL =
   "This signature was already used on chain before vet402 recorded it, so vet402 cannot tell who sent that payment. Nothing was granted and this request took no payment. If it was your payment, do not pay again. Send the transaction hash to support@vet402.com.";
+
+/** 確認役から答えが無かった時（502）。何も引いていない。記録も残していないので、同じ署名をもう一度送れる。 */
+export const FACILITATOR_UNAVAILABLE_DETAIL =
+  "Nothing was charged. The payment service did not give an answer. Send the same signature again in a minute, before it expires.";
+/** 同じ 502 で、その署名の行を閉じた時（売り手枠）。署名し直しが要る。 */
+export const FACILITATOR_UNAVAILABLE_SIGN_AGAIN_DETAIL =
+  "Nothing was charged. The payment service did not give an answer. This signature is closed. Sign again in a minute.";
 
 /** settle が残高不足で断られた後の語か。 */
 function fundsWereShort(reason: string): boolean {
