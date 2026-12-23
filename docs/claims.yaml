@@ -3157,3 +3157,10 @@ claims:
     check: null
     why_unverifiable: "tests/protect-bridge-outcomes-http.test.ts と tests/protect-bridge.pg.test.ts が認証と本文契約を固定する"
     verified_at: 2026-12-19
+  - id: mcp_approval_header_withheld_for_good
+    surface: src/lib/mcp/text.ts
+    quote: "vet402 did not return the payment_header and never will"
+    means: "残り時間が足りない承認のヘッダは、渡す前に渡せない印を付けて断り、その後どの時刻に呼んでも返さない"
+    check: null
+    why_unverifiable: "tests/approve-real-wallet.pg.test.ts の「a header with too little time left is never handed out」が、断った後の呼び直しと同時の2つの呼び出しで固定する"
+    verified_at: 2026-12-23

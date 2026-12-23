@@ -1092,6 +1092,11 @@ export function encodePaymentHeader(input: {
   resource?: Record<string, unknown>;
   /** v2 only. Copied onto the PAYMENT-SIGNATURE root (for example payment-identifier). */
   extensions?: Record<string, unknown>;
+  /**
+   * v2 only. The accept exactly as the seller wrote it, sent back as `accepted` in place of the seven known fields.
+   * The approval page uses it. vet402's own purchases leave it out, so their header does not change.
+   */
+  acceptedAsWritten?: Record<string, unknown>;
 }): { headerName: string; headerValue: string } {
   const { x402Version, accept, payload, resourceUrl } = input;
   if (x402Version === 1) {
@@ -1110,7 +1115,7 @@ export function encodePaymentHeader(input: {
   const body = {
     x402Version: 2,
     resource: input.resource ?? { url: resourceUrl },
-    accepted: {
+    accepted: input.acceptedAsWritten ?? {
       scheme: accept.scheme,
       network: accept.network,
       amount: accept.amount,

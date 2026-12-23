@@ -370,6 +370,8 @@ export const APPROVAL_NEXT_TEXT = {
     "If you have none, pass network and transaction from the person's wallet history in place of payment_response. record_url is the vet402 record page of this seller.",
   authorization_unused_expired:
     "The payment_header was returned earlier or cleared. USDC on Base shows the authorization unused and its time window has passed, so it can no longer pay. You can request a new approval. Pass the same max_amount_usd if you set one.",
+  authorization_ran_out_unreturned:
+    "The person approved, but too little time is left on that signature to pay the seller. vet402 did not return the payment_header and never will, so nobody can use it to pay. You can request a new approval. Pass the same max_amount_usd if you set one.",
   authorization_unused_live:
     "The payment_header was returned earlier or cleared. USDC on Base shows the authorization unused, and it can still pay. Do not request a new approval yet. Wait retry_after_seconds, then call get_payment_approval again.",
   authorization_unreadable:

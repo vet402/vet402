@@ -5,10 +5,10 @@ type Db = NodePgDatabase<typeof schema>;
 import { diagnoseLive } from "@/lib/diagnose/diagnose";
 import type { CheckSellerDeps, CheckSellerFn } from "@/lib/mcp/check-seller-deps";
 import { parseListingNetworkQuery } from "@/lib/answer/network-query";
-import { APPROVAL_NETWORK, APPROVE_PAGE_BASE } from "./constants";
+import { APPROVAL_ACCEPT_MAX_BYTES, APPROVAL_NETWORK, APPROVE_PAGE_BASE } from "./constants";
 import { nextAfterApprovalRequest, type ApprovalNextFields } from "./next-action";
 import { expiresAtFrom, insertApprovalRequest, mintApprovalInsertSecrets, newApprovalId } from "./store";
-import { pickBaseAcceptFromParsed, termsFromLiveAndCheck, withinOptionalMaxUsd } from "./terms";
+import { acceptedForHeader, pickBasePayable, termsFromLiveAndCheck, withinOptionalMaxUsd } from "./terms";
 import { pinnedAssetFor, usdAtomic } from "@/lib/diagnose/assets";
 import { withinUserApprovalCap, type UserApprovalCap } from "./user-cap";
 
@@ -119,7 +119,7 @@ export async function requestPaymentApproval(
     };
   }
 
-  const baseTerms = pickBaseAcceptFromParsed(live.payableAccepts);
+  const baseTerms = pickBasePayable(live.payableAccepts);
   if (!baseTerms) {
     return {
       ok: false,
@@ -129,11 +129,21 @@ export async function requestPaymentApproval(
     };
   }
 
-  const accept = baseTerms;
+  const { accept, x402Version } = baseTerms;
 
-  const terms = termsFromLiveAndCheck(seller, accept, 2, null);
+  const terms = termsFromLiveAndCheck(seller, accept, x402Version, null);
   if ("reason" in terms) {
     return { ok: false, refused: true, reason: terms.reason, codes: terms.codes };
+  }
+
+  const accepted = acceptedForHeader(baseTerms);
+  if (!accepted) {
+    return {
+      ok: false,
+      refused: true,
+      reason: `The Base USDC accept in the live 402 cannot be sent back to this seller in a payment header. It is larger than ${APPROVAL_ACCEPT_MAX_BYTES} bytes or has characters vet402 cannot store.`,
+      codes: ["accept_not_returnable"],
+    };
   }
 
   const pin = pinnedAssetFor(accept.network, accept.asset);
@@ -179,7 +189,7 @@ export async function requestPaymentApproval(
     amount: terms.amount,
     payTo: terms.payTo.toLowerCase(),
     resource: { url },
-    accepted: terms.accept,
+    accepted,
     x402Version: terms.x402Version,
     recommendation: seller.recommendation,
     checkAsOf: seller.as_of ? new Date(seller.as_of) : null,

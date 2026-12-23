@@ -84,6 +84,11 @@ function io(r: ApprovalRow | null, read: () => Promise<AuthorizationRead>, over:
       calls.order.push("take");
       return HEADER;
     },
+    withholdHeader: async () => {
+      calls.order.push("withhold");
+      return true;
+    },
+    nowSec: () => APPROVED_SEC + 5,
     recordUrl: async () => {
       calls.order.push("record");
       return RECORD;
@@ -497,4 +502,59 @@ test("the Base reader pins the state to the block whose time it returns, and ref
 test("nextAfterApprovalRequest is a plain function of id and token", () => {
   const { next_action } = nextAfterApprovalRequest({ id: "a", retrievalToken: "t" });
   assert.deepEqual(next_action.mcp_args, { id: "a", retrieval_token: "t" });
+});
+
+// ------------------------------------------------------------
+// 残りの短いヘッダは渡さない（2026-12-23 の独立点検 低1: 残り -1 秒のヘッダが pay_seller_once で出た）
+// ------------------------------------------------------------
+
+const heldUntil = (validBefore: unknown) => ({
+  paymentHeaderName: HEADER.name,
+  paymentHeaderValue: Buffer.from(JSON.stringify({ x402Version: 2, payload: { signature: "0x", authorization: { validBefore } } })).toString("base64"),
+});
+
+test("a header with under 60 seconds left is not handed out, and a new approval is offered", async () => {
+  for (const left of [59, 0, -1, -600]) {
+    const { out, calls } = await get(row(heldUntil(String(APPROVED_SEC + 5 + left))));
+    assert.equal(out.payment_header, null, `${left}`);
+    assert.equal(out.next_action.reason_code, "authorization_ran_out_unreturned");
+    assert.equal(out.next_action.mcp_tool, NEW_APPROVAL);
+    assert.deepEqual(out.next_action.mcp_args, { url: "https://api.example.org/x", method: "POST" });
+    requestPaymentApprovalInput.strict().parse(out.next_action.mcp_args);
+    assert.deepEqual(calls.order, ["record", "withhold"], "the header is made unreachable and is never taken");
+    assert.equal(calls.chain, 0);
+  }
+  const { out, calls } = await get(row(heldUntil(String(APPROVED_SEC + 5 + 60))));
+  assert.ok(out.payment_header);
+  assert.equal(out.next_action.reason_code, "pay_seller_once");
+  assert.deepEqual(calls.order, ["record", "take"]);
+});
+
+test("a short header that another call already took: no new approval, the chain decides", async () => {
+  const { out } = await get(row(heldUntil(String(APPROVED_SEC + 10))), async () => ({ used: false, blockTimestamp: APPROVED_SEC + 6 }), TOKEN.token, { withholdHeader: async () => false });
+  assert.equal(out.payment_header, null);
+  assert.equal(out.next_action.reason_code, "authorization_unused_live");
+});
+
+test("a short header and a missing token: the header is left alone", async () => {
+  const { out, calls } = await get(row(heldUntil(String(APPROVED_SEC + 10))), noChain, "");
+  assert.equal(out.next_action.reason_code, "retrieval_token_required");
+  assert.deepEqual(calls.order, []);
+});
+
+test("the live 402 accept that cannot go back in a header is refused before an approval is opened", async () => {
+  const accept = { scheme: "exact", network: TERMS_BASE_NETWORK, amount: "10000", asset: BASE_USDC, payTo: PAY_TO, extra: { name: "USD Coin", version: "2" } };
+  const inserted: Record<string, unknown>[] = [];
+  const open = (description: string) => {
+    const seller = { not_in_catalog: false, recommendation: "ALLOW", verified_terms: { pay_to: PAY_TO, asset: BASE_USDC, amount: "10000", decimals: 6, network: TERMS_BASE_NETWORK, scheme: "exact" }, as_of: null };
+    return requestPaymentApproval({} as never, {} as never, { url: "https://api.example.org/x" }, (async () => seller) as never, {
+      readLive: async () => ({ ok: true, body: { http_status: 402 }, payableAccepts: [{ ...accept, x402Version: 2, asWritten: { ...accept, description } }] }),
+      insert: async (_db: unknown, r: Record<string, unknown>) => void inserted.push(r),
+    } as unknown as RequestApprovalIo);
+  };
+  const refused = await open("x".repeat(5_000));
+  assert.ok(!refused.ok && refused.codes[0] === "accept_not_returnable", JSON.stringify(refused));
+  assert.equal(inserted.length, 0);
+  assert.ok((await open("weather")).ok);
+  assert.deepEqual(inserted[0]!.accepted, { ...accept, description: "weather" });
 });

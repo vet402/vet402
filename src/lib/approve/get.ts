@@ -12,8 +12,9 @@ import {
   type AuthorizationReader,
 } from "./authorization-use";
 import { nextAfterGetApproval, type ApprovalNextFields, type ApprovalSituation } from "./next-action";
+import { APPROVAL_HANDOUT_MIN_REMAINING_SEC } from "./constants";
 import { verifySecretSha256 } from "./secrets";
-import { clearExpiredApprovalHeaders, getApprovalById, takePaymentHeader, type ApprovalRow } from "./store";
+import { clearExpiredApprovalHeaders, getApprovalById, takePaymentHeader, withholdPaymentHeader, type ApprovalRow } from "./store";
 
 export type PaymentApprovalPublic = {
   id: string;
@@ -48,6 +49,9 @@ export type GetApprovalIo = {
   clearExpired: (db: Db) => Promise<void>;
   getRow: (db: Db, id: string) => Promise<ApprovalRow | null>;
   takeHeader: (db: Db, id: string) => Promise<{ name: string; value: string } | null>;
+  /** 残りの短いヘッダを渡せなくする。true は、まだ誰にも渡していなかったこと。 */
+  withholdHeader: (db: Db, id: string) => Promise<boolean>;
+  nowSec: () => number;
   recordUrl: (row: ApprovalRow) => Promise<string | null>;
   readAuthorization: AuthorizationReader;
 };
@@ -56,6 +60,8 @@ const DEFAULT_IO: GetApprovalIo = {
   clearExpired: clearExpiredApprovalHeaders,
   getRow: getApprovalById,
   takeHeader: takePaymentHeader,
+  withholdHeader: withholdPaymentHeader,
+  nowSec: () => Math.floor(Date.now() / 1000),
   recordUrl: async (row) => {
     const method = row.method === "POST" ? "POST" : "GET";
     const found = await resolve(row.listingUrl, { method, network: row.network, skipDomainEndpointsOnResourceHit: true });
@@ -64,10 +70,21 @@ const DEFAULT_IO: GetApprovalIo = {
   readAuthorization: (input) => readBaseAuthorization(input),
 };
 
+/** ヘッダの中の validBefore（v1 と v2 で同じ場所）。読めなければ null。 */
+function headerValidBefore(value: string): number | null {
+  try {
+    const parsed = JSON.parse(Buffer.from(value, "base64").toString("utf8")) as { payload?: { authorization?: { validBefore?: unknown } } };
+    const end = Number(parsed.payload?.authorization?.validBefore);
+    return Number.isSafeInteger(end) && end > 0 ? end : null;
+  } catch {
+    return null;
+  }
+}
+
 async function situationOf(
   row: ApprovalRow,
   tokenOk: boolean,
-  headerReturned: boolean,
+  header: "returned" | "withheld" | "gone",
   io: GetApprovalIo,
 ): Promise<ApprovalSituation> {
   if (row.status === "pending") return { kind: "pending" };
@@ -77,7 +94,8 @@ async function situationOf(
     return signed ? { kind: "record_incomplete" } : { kind: "closed_unsigned", status: row.status };
   }
   if (!tokenOk) return { kind: "token_required" };
-  if (headerReturned) return { kind: "header_returned" };
+  if (header === "returned") return { kind: "header_returned" };
+  if (header === "withheld") return { kind: "header_withheld" };
   const key = approvalAuthorizationKey(row);
   if (!key) return { kind: "record_incomplete" };
   const read = await withDeadline(
@@ -107,10 +125,15 @@ export async function getPaymentApproval(
       : null;
 
   let header: { name: string; value: string } | null = null;
+  let withheld = false;
   if (row.status === "approved" && row.paymentHeaderValue && tokenOk) {
-    header = await io.takeHeader(db, id);
+    // 残りの短いヘッダは、払いに行っても売り手の決済の前に切れる。渡さず、渡せない形にしてから、作り直しを案内する。
+    // withholdHeader が false なら、同時に来た別の呼び出しが先に渡している。その時は下でチェーンを読む（作り直しを勧めない）。
+    const end = headerValidBefore(row.paymentHeaderValue);
+    if (end !== null && end - io.nowSec() < APPROVAL_HANDOUT_MIN_REMAINING_SEC) withheld = await io.withholdHeader(db, id);
+    else header = await io.takeHeader(db, id);
   }
-  const situation = await situationOf(row, tokenOk, header !== null, io);
+  const situation = await situationOf(row, tokenOk, header ? "returned" : withheld ? "withheld" : "gone", io);
 
   return {
     id: row.id,

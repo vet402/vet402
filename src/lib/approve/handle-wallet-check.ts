@@ -1,6 +1,7 @@
 import type { NodePgDatabase } from "drizzle-orm/node-postgres";
 import type * as schema from "@/lib/db/schema";
 import { verifySecretSha256 } from "./secrets";
+import { withDeadline } from "@/lib/util/deadline";
 import { getApprovalById } from "./store";
 import { parseApprovalActionBody } from "./verify-signature";
 import { checkApprovalWallet, type WalletCodeReader } from "./wallet-code";
@@ -9,7 +10,18 @@ type Db = NodePgDatabase<typeof schema>;
 
 const ADDR = /^0x[0-9a-fA-F]{40}$/;
 
-export type ApprovalWalletCheckResult = { status: number; code: string; reason?: string };
+export type ApprovalWalletCheckResult = {
+  status: number;
+  code: string;
+  reason?: string;
+  /** サーバーの時刻（秒）。画面は端末の時計ではなくこれで validAfter と validBefore を作る。 */
+  server_time?: number;
+  /** この依頼の額に USDC の残高が足りるか。読めなければ null（止めない）。 */
+  funded?: boolean | null;
+};
+
+/** 残高の読みに使ってよい時間。読めなくても署名は止めない。 */
+const BALANCE_BUDGET_MS = 3_000;
 
 /**
  * 承認ページが署名を求める前に呼ぶ（J2 #7）。財布のコードを Base で読み、EOA のときだけ ok を返す。
@@ -19,7 +31,7 @@ export async function handleApprovalWalletCheck(
   db: Db,
   id: string,
   body: unknown,
-  deps: { readWalletCode: WalletCodeReader },
+  deps: { readWalletCode: WalletCodeReader; readUsdcBalance?: (address: string) => Promise<bigint> },
 ): Promise<ApprovalWalletCheckResult> {
   const action = parseApprovalActionBody(body);
   if (action === "invalid_body") return { status: 400, code: "invalid_body" };
@@ -31,8 +43,15 @@ export async function handleApprovalWalletCheck(
   if (!verifySecretSha256(action.action_token, row.actionTokenSha256)) return { status: 403, code: "forbidden" };
   if (row.status !== "pending") return { status: 409, code: "not_pending" };
 
+  const funded = deps.readUsdcBalance
+    ? withDeadline(deps.readUsdcBalance(address), BALANCE_BUDGET_MS, "approval_balance")
+        .then((units) => units >= BigInt(row.amount))
+        .catch(() => null)
+    : Promise.resolve(null);
   const wallet = await checkApprovalWallet(address, deps.readWalletCode);
-  if (wallet.ok) return { status: 200, code: "eoa" };
+  if (wallet.ok) {
+    return { status: 200, code: "eoa", funded: await funded, server_time: Math.floor(Date.now() / 1000) };
+  }
   return {
     status: wallet.code === "wallet_code_unreadable" ? 503 : 422,
     code: wallet.code,
