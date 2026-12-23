@@ -159,7 +159,7 @@ test("MCP 101st countable tool: HTTP 200, isError, limit fields", async () => {
   assert.ok(payload.get_key_url);
   __setDbForTests(null);
 });
-test("overage MPP: one signature in two requests buys one answer; a failed answer leaves it unused", async () => {
+test("overage MPP: one signature in two requests is one ledger row, and both get the answer; a failed answer leaves it unused", async () => {
   const { createHmac } = await import("node:crypto");
   const { handleKeylessDailyOveragePayment } = await import("@/lib/keyless-daily/overage-payment");
   const { SOLANA_USDC_MINT } = await import("@/lib/observatory/sol402-payer");
@@ -188,13 +188,17 @@ test("overage MPP: one signature in two requests buys one answer; a failed answe
       tokenTransfers: [{ destinationIndex: 1, mint: SOLANA_USDC_MINT, amount: "2000" }],
     }),
   };
+  let ledgerRows = 0;
   const deps = {
-    recordOverage: async () => {},
+    recordOverage: async () => {
+      ledgerRows++;
+    },
     mppVerifyDeps: () => ({
       secretKey: SECRET,
       expectedAmount: "2000",
       expectedRecipient: SOL_RECIPIENT,
       rpc: rpc as never,
+      isSignatureUsed: async (s: string) => used.has(s),
       claimSignature: async (s: string) => (used.has(s) ? false : (used.add(s), true)),
       // 2026-12-14（特命A 案1）: 判定を返せなかった先払いは未使用の行に残す。この試験は DB が無く行を書けないので、
       // 署名は元に戻る（main と同じく使い済みにならない）。戻す先をこの集合にする。
@@ -241,7 +245,9 @@ test("overage MPP: one signature in two requests buys one answer; a failed answe
     handleKeylessDailyOveragePayment(req(), {}, "overage:decision", verdict, deps),
     handleKeylessDailyOveragePayment(req(), {}, "overage:decision", verdict, deps),
   ]);
-  assert.deepEqual([a.status, b.status].sort(), [200, 402]);
+  // 2026-12-23: どちらが払った人か分からないので、両方に同じ答えを返す。売上は 1 行。
+  assert.deepEqual([a, b].map((r) => `${r.status} ${r.headers.get("X-Payment-Status")}`).sort(), ["200 already_settled", "200 settled"]);
+  assert.equal(ledgerRows, 1);
 });
 
 test("overage: past 12 s from the route start (30 s routes) nothing is used up", async () => {

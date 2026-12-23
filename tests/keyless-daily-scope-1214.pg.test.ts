@@ -479,7 +479,9 @@ if (!TEST_DB) {
       assert.equal(ledger, 0, "not written to the sales ledger");
       // 同じ署名でもう一度: 使い済み（行の返金と答えの二重取りは無い）。
       const again = await handleKeylessDailyOveragePayment(req("sig-unused-1214-a"), {}, "overage:decision", async () => new Response(JSON.stringify({ recommendation: "ALLOW" }), { status: 200, headers: { "content-type": "application/json" } }), { mppVerifyDeps });
-      assert.equal(again.status, 402);
+      // 2026-12-23: お金は動いた後なので、402 と支払い条件ではなく 409 で断る。
+      assert.equal(again.status, 409);
+      assert.equal(again.headers.get("WWW-Authenticate"), null);
       assert.equal((await again.json()).error, "signature_reused");
       // 表に書けないとき: 署名を戻し、同じ署名で送り直せる（main と同じ）。
       const notRecorded = await handleKeylessDailyOveragePayment(req("sig-unused-1214-b"), {}, "overage:decision", fail5xx, {

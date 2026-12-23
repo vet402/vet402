@@ -199,7 +199,7 @@ test("flag off: challenge says push only and a pull credential is refused withou
   assert.equal(log.sent.length, 0);
 });
 
-test("flag on: pull pays once, broadcasts once, and the same tx cannot buy a second answer", async () => {
+test("flag on: pull pays once, broadcasts once, and the same tx sent again returns the answer without a second payment", async () => {
   process.env.PAID_CHECK_MPP_PULL = "1";
   const log: RpcLog = { sent: [] };
   const d = deps(log, verdictCheck);
@@ -218,9 +218,11 @@ test("flag on: pull pays once, broadcasts once, and the same tx cannot buy a sec
   assert.equal(d.recorded.length, 1);
 
   const again = await handlePaidCheck(req(credential({ type: "transaction", transaction: b64 })), d.handlerDeps);
-  assert.equal(again.status, 402);
-  assert.equal((await again.json()).recommendation, undefined);
+  assert.equal(again.status, 200);
+  assert.equal(again.headers.get("X-Payment-Status"), "already_settled");
+  assert.deepEqual(await again.json(), VERDICT_BODY);
   assert.equal(log.sent.length, 1, "a reused tx is not broadcast again");
+  assert.equal(d.recorded.length, 1, "one ledger row");
 });
 
 test("flag on: a URL with no record sends nothing and says charged false", async () => {

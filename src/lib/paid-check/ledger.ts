@@ -39,6 +39,16 @@ export async function releaseMppSignature(signature: string): Promise<void> {
   await db.execute(sql`DELETE FROM mpp_used_signatures WHERE signature = ${signature}`);
 }
 
+/** 答えを返せず、返金の対象として残した取引か（mpp_unused_prepaid）。 */
+export async function isMppUnusedPrepaid(signature: string): Promise<boolean> {
+  const db = getDb();
+  if (!db) return false;
+  const rows = rowsOf<{ signature: string }>(
+    await db.execute(sql`SELECT signature FROM mpp_unused_prepaid WHERE signature = ${signature} LIMIT 1`),
+  );
+  return rows.length === 1;
+}
+
 export type MppUnusedPrepaid = {
   signature: string;
   network: string;

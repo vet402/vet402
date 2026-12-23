@@ -2,7 +2,8 @@
 // SOLANA_RPC_TIMEOUT_MS、MppCredential、parseMppCredentialHeader、MppVerifyOk、MppVerifyDeps、verifyMppPushPayment、base58Encode、MppPullPrepared、ほか 5 個 を export する。
 // 入口: SOLANA_RPC_TIMEOUT_MS、MppCredential、parseMppCredentialHeader、MppVerifyOk、MppVerifyDeps、verifyMppPushPayment、base58Encode、MppPullPrepared、sponsorSignMppPullTransaction、prepareMppPullPayment、MppPullFailure、settleMppPullPayment、ほか 1 個。
 // ============================================================
-import { claimMppSignature, isMppSignatureUsed, releaseMppSignature } from "./ledger";
+import { claimMppSignature, isMppSignatureUsed, isMppUnusedPrepaid, releaseMppSignature } from "./ledger";
+import { MPP_BLOCK_TIME_SLACK_MS, MPP_LANDING_GRACE_MS, MPP_RESEND_WINDOW_MS } from "./mpp-window";
 import { ComputeBudgetProgram, PublicKey, VersionedTransaction } from "@solana/web3.js";
 import {
   ASSOCIATED_TOKEN_PROGRAM_ID,
@@ -25,8 +26,6 @@ import {
   paidCheckSolanaFeePayerPublicKey,
 } from "./config";
 
-/** Clock slack between our server and the Solana block time. */
-const BLOCK_TIME_SLACK_MS = 60_000;
 /** Each Solana RPC read gives up after this, so the request stays inside its time limit. */
 export const SOLANA_RPC_TIMEOUT_MS = 8_000;
 
@@ -101,21 +100,33 @@ export type MppVerifyDeps = {
   rpc?: SolanaVerifyRpc | null;
   nowMs?: () => number;
   claimSignature?: typeof claimMppSignature;
-  /** Read-only check before any RPC read. The claim after the answer still decides. */
   isSignatureUsed?: typeof isMppSignatureUsed;
+  isUnusedPrepaid?: typeof isMppUnusedPrepaid;
   releaseSignature?: typeof releaseMppSignature;
 };
 
-type CheckedCredential = { cred: MppCredential; expiresMs: number };
+/** `expired`: past the challenge expiry, inside the 24 hours in which a landed payment still returns its answer. */
+type CheckedCredential = { cred: MppCredential; expiresMs: number; expired: boolean };
 
 /** Challenge id, expiry and terms. Shared by push and pull. */
-function checkCredential(header: string, deps: MppVerifyDeps): CheckedCredential | { error: string } {
+async function checkCredential(
+  header: string,
+  deps: MppVerifyDeps,
+  signatureOf: (payload: MppCredential["payload"]) => string | null,
+): Promise<CheckedCredential | { error: string }> {
   const cred = parseMppCredentialHeader(header);
   if ("error" in cred) return cred;
 
   const now = deps.nowMs?.() ?? Date.now();
   const expiresMs = Date.parse(cred.challenge.expires);
-  if (!Number.isFinite(expiresMs) || expiresMs <= now) return { error: "challenge_expired" };
+  if (!Number.isFinite(expiresMs)) return { error: "challenge_expired" };
+  const expired = expiresMs <= now;
+  if (expiresMs + MPP_RESEND_WINDOW_MS <= now) {
+    // Too late for an answer. A payment that was used is not asked to pay again.
+    const signature = signatureOf(cred.payload);
+    const used = signature !== null && (await (deps.isSignatureUsed ?? isMppSignatureUsed)(signature).catch(() => false));
+    return { error: used ? "resend_window_over" : "challenge_expired" };
+  }
 
   if (
     !verifyMppChallengeId(
@@ -128,7 +139,7 @@ function checkCredential(header: string, deps: MppVerifyDeps): CheckedCredential
       cred.challenge.expires,
     )
   ) {
-    return { error: "challenge_id_invalid" };
+    return { error: expired ? "challenge_expired" : "challenge_id_invalid" };
   }
 
   if (cred.challenge.method !== "solana" || cred.challenge.intent !== "charge") {
@@ -146,7 +157,13 @@ function checkCredential(header: string, deps: MppVerifyDeps): CheckedCredential
   } catch {
     return { error: "recipient_ata_invalid" };
   }
-  return { cred, expiresMs };
+  return { cred, expiresMs, expired };
+}
+
+/** A credential sent after its challenge expired, for a tx the chain has never seen: nothing was paid with it. */
+function unseen(error: string, expiresMs: number, deps: MppVerifyDeps): string {
+  const now = deps.nowMs?.() ?? Date.now();
+  return error === "tx_not_seen" ? (now > expiresMs + MPP_LANDING_GRACE_MS ? "challenge_expired" : "tx_not_confirmed") : error;
 }
 
 /** Read the landed tx and check amount, recipient and time. Shared by push and pull. */
@@ -160,9 +177,8 @@ async function verifyOnChain(
 ): Promise<MppVerifyOk | { error: string }> {
   try {
     const status = await withTimeout(rpc.getSignatureStatus(signature), readTimeoutMs);
-    if (!status.value || status.value.err) {
-        return { error: "tx_not_confirmed" };
-    }
+    if (!status.value) return { error: "tx_not_seen" };
+    if (status.value.err) return { error: "tx_failed" };
     const conf = status.value.confirmationStatus ?? "";
     if (conf !== "confirmed" && conf !== "finalized") {
         return { error: "tx_not_confirmed" };
@@ -175,15 +191,19 @@ async function verifyOnChain(
       ),
       readTimeoutMs,
     );
-    if (!tx?.meta || tx.meta.err) {
-        return { error: "tx_not_found" };
-    }
+    if (!tx?.meta) return { error: "tx_not_found" };
+    if (tx.meta.err) return { error: "tx_failed" };
 
     // The tx must land after this challenge was issued, so an old transfer to the
     // recipient (made for another reason or another challenge) cannot buy an answer.
     const issuedMs = expiresMs - PAID_CHECK_CHALLENGE_TTL_MS;
-    if (typeof tx.blockTime !== "number" || tx.blockTime * 1000 < issuedMs - BLOCK_TIME_SLACK_MS) {
+    if (typeof tx.blockTime !== "number" || tx.blockTime * 1000 < issuedMs - MPP_BLOCK_TIME_SLACK_MS) {
         return { error: "tx_before_challenge" };
+    }
+    // A credential works for 24 hours after it expires, but only for a tx that landed while
+    // its challenge was open. Otherwise one kept challenge would fit every later payment.
+    if (tx.blockTime * 1000 > expiresMs + MPP_BLOCK_TIME_SLACK_MS) {
+      return { error: "challenge_expired" };
     }
 
     const pre = tx.meta.preTokenBalances ?? [];
@@ -227,7 +247,7 @@ async function verifyOnChain(
 }
 
 export async function verifyMppPushPayment(header: string, deps: MppVerifyDeps): Promise<MppVerifyOk | { error: string }> {
-  const checked = checkCredential(header, deps);
+  const checked = await checkCredential(header, deps, (payload) => payload.signature ?? null);
   if ("error" in checked) return checked;
   const { cred, expiresMs } = checked;
 
@@ -239,18 +259,12 @@ export async function verifyMppPushPayment(header: string, deps: MppVerifyDeps):
   }
 
   const signature = cred.payload.signature;
-  // A replayed signature is refused before two RPC reads and an answer are spent on it.
-  try {
-    if (await (deps.isSignatureUsed ?? isMppSignatureUsed)(signature)) return { error: "signature_reused" };
-  } catch {
-    /* unreadable: fall through, the claim after the answer still refuses a reuse */
-  }
-
   const rpc = deps.rpc !== undefined ? deps.rpc : await createSolanaVerifyRpc();
   if (!rpc) {
     return { error: "solana_rpc_unconfigured" };
   }
-  return verifyOnChain(signature, expiresMs, deps, rpc, "finalized");
+  const verified = await verifyOnChain(signature, expiresMs, deps, rpc, "finalized");
+  return "error" in verified ? { error: unseen(verified.error, expiresMs, deps) } : verified;
 }
 
 /** A signed Solana tx is at most 1232 bytes, about 1644 base64 characters. */
@@ -270,7 +284,8 @@ export function base58Encode(bytes: Uint8Array): string {
   return "1".repeat(zeros) + out;
 }
 
-export type MppPullPrepared = { signature: string; raw: Uint8Array; expiresMs: number; sponsored?: boolean };
+/** `landedOnly`: the tx was used before, or the challenge expired. It is read on chain and never sent. */
+export type MppPullPrepared = { signature: string; raw: Uint8Array; expiresMs: number; sponsored?: boolean; landedOnly?: boolean };
 
 const COMPUTE_BUDGET_PROGRAM = ComputeBudgetProgram.programId.toBase58();
 const ASSOCIATED_TOKEN_PROGRAM = ASSOCIATED_TOKEN_PROGRAM_ID.toBase58();
@@ -397,9 +412,12 @@ export async function sponsorSignMppPullTransaction(
 const MAX_COMPUTE_UNITS_PER_TX = 1_400_000n;
 
 export async function prepareMppPullPayment(header: string, deps: MppVerifyDeps): Promise<MppPullPrepared | { error: string }> {
-  const checked = checkCredential(header, deps);
+  const checked = await checkCredential(header, deps, (payload) => landedSignatureOf(payload.transaction));
   if ("error" in checked) return checked;
-  const { cred, expiresMs } = checked;
+  const { cred, expiresMs, expired } = checked;
+  // Unreadable counts as not used: sending a landed tx again moves nothing, and the claim still decides.
+  const landedOnly = async (signature: string) =>
+    expired || (await (deps.isSignatureUsed ?? isMppSignatureUsed)(signature).catch(() => false));
   if (cred.payload.type !== "transaction" || typeof cred.payload.transaction !== "string") {
     return { error: "transaction_required" };
   }
@@ -426,12 +444,7 @@ export async function prepareMppPullPayment(header: string, deps: MppVerifyDeps)
     raw = signed.raw;
     tx = VersionedTransaction.deserialize(raw);
     const signature = base58Encode(tx.signatures[0]!);
-    try {
-      if (await (deps.isSignatureUsed ?? isMppSignatureUsed)(signature)) return { error: "signature_reused" };
-    } catch {
-      /* unreadable: the claim before the broadcast still refuses a reuse */
-    }
-    return { signature, raw, expiresMs, sponsored: true };
+    return { signature, raw, expiresMs, sponsored: true, landedOnly: await landedOnly(signature) };
   }
 
   // vet402 does not pay fees or co-sign, so every required signature must be there.
@@ -450,12 +463,28 @@ export async function prepareMppPullPayment(header: string, deps: MppVerifyDeps)
     return { error: "transaction_not_a_usdc_transfer" };
   }
   const signature = base58Encode(tx.signatures[0]!);
+  return { signature, raw, expiresMs, sponsored: false, landedOnly: await landedOnly(signature) };
+}
+
+/** The signature of a fully signed pull tx, or null. A sponsored one has no signature of its own yet. */
+function landedSignatureOf(transaction: string | undefined): string | null {
   try {
-    if (await (deps.isSignatureUsed ?? isMppSignatureUsed)(signature)) return { error: "signature_reused" };
+    const tx = VersionedTransaction.deserialize(
+      new Uint8Array(Buffer.from((transaction ?? "").replace(/-/g, "+").replace(/_/g, "/"), "base64")),
+    );
+    const first = tx.signatures[0];
+    return first && first.some((b) => b !== 0) ? base58Encode(first) : null;
   } catch {
-    /* unreadable: the claim before the broadcast still refuses a reuse */
+    return null;
   }
-  return { signature, raw, expiresMs, sponsored: false };
+}
+
+/** Pull, `landedOnly`: check the landed tx without sending it. */
+export async function verifyLandedMppPull(prepared: MppPullPrepared, deps: MppVerifyDeps): Promise<MppVerifyOk | { error: string }> {
+  const rpc = deps.rpc !== undefined ? deps.rpc : await createSolanaVerifyRpc();
+  if (!rpc) return { error: "solana_rpc_unconfigured" };
+  const verified = await verifyOnChain(prepared.signature, prepared.expiresMs, deps, rpc, "confirmed");
+  return "error" in verified ? { error: unseen(verified.error, prepared.expiresMs, deps) } : verified;
 }
 
 /**
@@ -465,7 +494,13 @@ export async function prepareMppPullPayment(header: string, deps: MppVerifyDeps)
 export type MppPullFailure = { error: string; retryable: boolean };
 
 /** On-chain results that will not change on a retry. */
-const FINAL_VERIFY_ERRORS = new Set(["amount_mismatch_on_chain", "transfer_checked_mismatch", "tx_before_challenge"]);
+const FINAL_VERIFY_ERRORS = new Set([
+  "amount_mismatch_on_chain",
+  "transfer_checked_mismatch",
+  "tx_before_challenge",
+  "challenge_expired",
+  "tx_failed",
+]);
 
 /**
  * Broadcast the prepared tx, wait for "confirmed", then run the same on-chain

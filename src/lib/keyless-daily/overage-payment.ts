@@ -15,6 +15,7 @@ import type { PaymentStore } from "@/lib/payments/core/store";
 import { buildMppSolanaChallenge } from "@/lib/paid-check/mpp-challenge";
 import { paidCheckRails } from "@/lib/paid-check/config";
 import { verifyMppPushPayment, type MppVerifyDeps } from "@/lib/paid-check/mpp-verify";
+import { claimOrResend, mppCheckRefusal, mppRefusal, takeMppAnswerSlot } from "@/lib/paid-check/mpp-replay";
 import { claimMppSignature, recordMppUnusedPrepaid, recordOveragePayment, releaseMppSignature } from "@/lib/paid-check/ledger";
 import type { MppVerifyOk } from "@/lib/paid-check/mpp-verify";
 import { logServerErrorSafe } from "@/lib/util/log-safe";
@@ -288,8 +289,10 @@ export async function handleKeylessDailyOveragePayment(
 
     const verified = await verifyMppPushPayment(authPayment!, mppDeps);
     if ("error" in verified) {
-      return await payment402(request, rateHeaders, verified.error, ledgerRoute);
+      return mppCheckRefusal(verified.error, overageExposeHeaders()) ?? (await payment402(request, rateHeaders, verified.error, ledgerRoute));
     }
+    const slot = await takeMppAnswerSlot(request, verified.signature, bindingUrlOf(request, resourceUrl), overageExposeHeaders());
+    if (!slot.ok) return slot.refusal;
 
     let res: Response;
     try {
@@ -297,6 +300,7 @@ export async function handleKeylessDailyOveragePayment(
     } catch (err) {
       // 監査5 L2: 行を残し、呼び手には tx と返金の案内を含む 5xx の JSON を返す（例外をそのまま route へ投げない）。
       logServerErrorSafe("keyless_daily_mpp_answer", err);
+      await slot.giveBack();
       const kept = await keepUnusedPrepaid(verified, ledgerRoute, "error", mppDeps, deps);
       return unusedPrepaidAnswer(
         NextResponse.json({ error: "temporarily_unavailable" }, { status: 503, headers: { ...overageExposeHeaders(), "Retry-After": "1" } }),
@@ -306,16 +310,20 @@ export async function handleKeylessDailyOveragePayment(
     }
     const noVerdict = res.status === 200 && (await isNoRecordAnswer(res));
     if (res.status !== 200 || noVerdict) {
+      await slot.giveBack();
       const kept = await keepUnusedPrepaid(verified, ledgerRoute, noVerdict ? "no_verdict" : `http_${res.status}`, mppDeps, deps);
       return unusedPrepaidAnswer(res, verified, kept);
     }
     // The signature is used up only now, with the answer ready (same as the paid check).
     if (now() - started > OVERAGE_SETTLE_START_BY_MS) {
+      await slot.giveBack();
       const kept = await keepUnusedPrepaid(verified, ledgerRoute, "too_slow", mppDeps, deps);
       return unusedPrepaidAnswer(tooSlow(), verified, kept);
     }
-    if (!(await (mppDeps.claimSignature ?? claimMppSignature)(verified.signature))) {
-      return await payment402(request, rateHeaders, "signature_reused", ledgerRoute);
+    const claim = await claimOrResend(verified.signature, mppDeps);
+    if (claim === "unused_prepaid" || claim === "unreadable") {
+      await slot.giveBack();
+      return mppRefusal(claim === "unreadable" ? "temporarily_unavailable" : "signature_reused", overageExposeHeaders());
     }
 
     const receipt = {
@@ -326,23 +334,25 @@ export async function handleKeylessDailyOveragePayment(
       amount: verified.amount,
       recipient: verified.recipient,
     };
-    await (deps.recordOverage ?? recordOveragePayment)(
-      {
-        network: verified.network,
-        rail: "mpp",
-        payer: verified.payer,
-        amountAtomic: verified.amount,
-        tx: verified.signature,
-      },
-      undefined,
-      ledgerRoute,
-    );
-    // 2026-12-13: 署名を使い切った（settle と同じ）後に数える。応答の後に走り、応答は変えない。
-    recordPaidSameDayIfLimited(request, paidSameDayRoute(ledgerRoute));
+    if (claim === "settled") {
+      await (deps.recordOverage ?? recordOveragePayment)(
+        {
+          network: verified.network,
+          rail: "mpp",
+          payer: verified.payer,
+          amountAtomic: verified.amount,
+          tx: verified.signature,
+        },
+        undefined,
+        ledgerRoute,
+      );
+      // 2026-12-13: 署名を使い切った（settle と同じ）後に数える。応答の後に走り、応答は変えない。
+      recordPaidSameDayIfLimited(request, paidSameDayRoute(ledgerRoute));
+    }
     return new NextResponse(await res.text(), {
       status: 200,
       headers: answerHeaders(res, {
-        "X-Payment-Status": "settled",
+        "X-Payment-Status": claim === "settled" ? "settled" : "already_settled",
         "Payment-Receipt": Buffer.from(JSON.stringify(receipt)).toString("base64url"),
       }),
     });

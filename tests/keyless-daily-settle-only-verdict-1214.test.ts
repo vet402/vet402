@@ -224,6 +224,7 @@ test("decision の MPP: 判定を返せなかった先払いは未使用の行�
           }),
         } as never,
         isSignatureUsed: async (s: string) => used.has(s),
+        isUnusedPrepaid: async (s: string) => unused.some((row) => row.signature === s),
         claimSignature: async (s: string) => {
           if (claimThrows) throw new Error("db down");
           return used.has(s) ? false : (used.add(s), true);
@@ -297,8 +298,10 @@ test("decision の MPP: 判定を返せなかった先払いは未使用の行�
     clock = t0 + 1_000;
     // 同じ署名でもう一度: 使い済み（返金の行と答えの二重取りは無い）。
     const again = await call("sig-unused-5xx", async () => json({ recommendation: "ALLOW" }));
-    assert.equal(again.status, 402);
+    // 2026-12-23: お金は動いた後なので、402 と支払い条件ではなく 409 で断る。
+    assert.equal(again.status, 409);
     assert.equal(again.body.error, "signature_reused");
+    assert.equal("accepts" in again.body, false);
     steps.push(`same_sig_again=${again.status}/${again.body.error}`);
     assert.equal(ledgerRows, 0, "no sales ledger row for an unused prepaid payment");
     // 行を書けないとき: 署名を戻し、同じ署名で判定の 200 を受けられる（売上 1 行）。

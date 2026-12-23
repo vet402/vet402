@@ -2757,8 +2757,15 @@ paths:
         expires, up to 10 times for each caller IP. After that the answer is 410
         `resend_window_over` or 429 `resend_limit_reached`, with no new payment
         terms. The same signature on another URL is 409
-        `payment_bound_to_another_request`. MPP has no resend: one transaction
-        returns one answer, and the same transaction again is 402 `signature_reused`.
+        `payment_bound_to_another_request`.
+        MPP: a Solana transaction is public, so vet402 cannot tell who paid from its
+        signature. The same transaction returns the check again for the same URL, up to
+        10 times for each caller IP and 200 times in all, with `X-Payment-Status:
+        already_settled`. The Authorization header works until 24 hours after its
+        challenge expires, for a transaction that landed before the challenge expired.
+        After that the answers are the same 410, 429 and 409, with no new payment terms.
+        `payment_pending` means vet402 cannot see the transaction as final yet: send the
+        same Authorization header again and do not pay again.
       security: []
       x-payment-info:
         price: { mode: fixed, currency: USD, amount: "0.002" }
@@ -2793,7 +2800,7 @@ paths:
         "502":
           description: facilitator_unavailable at verify (not charged)
         "503":
-          description: paid_check_not_configured, facilitator_unconfigured, too_slow_retry or payment_pending (MPP pull)
+          description: "paid_check_not_configured, facilitator_unconfigured, too_slow_retry, payment_pending (MPP: the transaction is not final yet) or temporarily_unavailable (the payment records cannot be read). For the last two, send the same header again and do not pay again."
 
   /api/v1/check:
     get:
