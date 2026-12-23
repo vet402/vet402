@@ -27,7 +27,8 @@ import { MAX_TOKENS_ALCHEMY, MAX_TOKENS_PUBLIC, MAX_TXS_ALCHEMY, MAX_TXS_PUBLIC,
 import { CANONICAL_TOKENS, tokenByAddress } from "../registry";
 import { __resetRefusedUrlsForTest, noteRefused, rpcCall } from "../rpc";
 import { GET, RWA_ANSWER_CACHE_CONTROL, RWA_FACTS_CACHE_CONTROL } from "../../../src/app/api/v1/rwa/facts/[address]/route";
-import { GET as PAID_GET, LOOKALIKE_END_BY_MS } from "../../../src/app/api/v1/rwa/paid/facts/[address]/route";
+import { GET as PAID_GET } from "../../../src/app/api/v1/rwa/paid/facts/[address]/route";
+import { LOOKALIKE_END_BY_MS } from "../../../src/lib/rwa-paid";
 import { FACILITATOR_URL, PAY_TO, PERMIT2, PRICE_ATOMIC, USDG, X402_PERMIT2_PROXY, b64json, paymentRequirements } from "../x402";
 
 const ME = "0x1111111111111111111111111111111111111111";

@@ -5,6 +5,7 @@
 // TEST_DATABASE_URL=postgres://postgres@127.0.0.1:55432/vt_wo2
 import { test, mock } from "node:test";
 import assert from "node:assert/strict";
+import { randomBytes } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { NextRequest } from "next/server";
@@ -136,7 +137,7 @@ if (!TEST_DB) {
     assert.equal(res.status, 200);
   });
 
-  test("x402: a paid call gets the same body as a free one, settles once, one ledger row; the replay gets 402", async () => {
+  test("x402: a paid call gets the same body as a free one, settles once, one ledger row; the replay gets the answer it paid for", async () => {
     const { db, sql } = await setup();
     const { handleKeylessCheckRoute } = await import("@/lib/api/keyless-check-route");
     const { b64json, paymentRequirements, USDC } = await import("@/lib/x402/base-usdc");
@@ -150,7 +151,7 @@ if (!TEST_DB) {
       value: "2000",
       validAfter: (now - 60n).toString(),
       validBefore: (now + 120n).toString(),
-      nonce: `0x${"33".repeat(32)}` as `0x${string}`,
+      nonce: `0x${randomBytes(32).toString("hex")}` as `0x${string}`, // 支払いの行は消せないので、毎回新しい nonce
     };
     const signature = await payer.signTypedData({
       domain: { name: "USD Coin", version: "2", chainId: 8453, verifyingContract: USDC as `0x${string}` },
@@ -169,7 +170,7 @@ if (!TEST_DB) {
     });
     const header = b64json({ x402Version: 2, accepted: req, payload: { signature, authorization: authz } });
     let settles = 0;
-    const tx = "0x" + "cd".repeat(32);
+    const tx = `0x${randomBytes(32).toString("hex")}`;
     const f = mock.method(globalThis, "fetch", async (url: string | URL | Request) => {
       const u = new URL(typeof url === "string" ? url : url instanceof Request ? url.url : url.toString());
       if (u.pathname.endsWith("/verify")) return new Response(JSON.stringify({ isValid: true, payer: payer.address }), { status: 200 });
@@ -186,8 +187,11 @@ if (!TEST_DB) {
       assert.equal(paid.status, 200);
       assert.deepEqual(await paid.json(), await free.json(), "paying buys the call, not a different answer");
       const replay = await handleKeylessCheckRoute(decisionReq(ip, { "PAYMENT-SIGNATURE": header }), "rest:decision", verdict);
-      assert.equal(replay.status, 402);
-      assert.equal((await replay.json()).recommendation, undefined);
+      // 2026-12-23 監査 高2: 払った後の同じ署名は、402 ではなく払った答えを返す。settle は 1 回のまま。
+      assert.equal(replay.status, 200);
+      assert.equal(replay.headers.get("X-Payment-Status"), "already_settled");
+      assert.ok((await replay.json()).recommendation);
+      assert.equal(settles, 1);
       const rows = (await db.execute(sql`SELECT route, tx FROM x402_overage_payments`)) as unknown as { rows?: unknown[] } | unknown[];
       const list = Array.isArray(rows) ? rows : (rows.rows ?? []);
       assert.equal(list.length, 1);
@@ -197,10 +201,13 @@ if (!TEST_DB) {
       // route started means no settle (30 s route, 12 s deadline).
       const slowIp = "198.51.100.52";
       await burnFree(slowIp);
+      // 払い終えた署名は時計に関わらず答えを返すので、まだ払っていない署名で確かめる。
+      const { signBasePayment } = await import("./helpers/receive-payment-signers");
+      const unpaid = b64json(await signBasePayment({ amount: "2000", payTo: BASE_PAYTO }));
       const realNow = Date.now;
       const settlesBefore = settles;
       const slow = await handleKeylessCheckRoute(
-        decisionReq(slowIp, { "PAYMENT-SIGNATURE": header }),
+        decisionReq(slowIp, { "PAYMENT-SIGNATURE": unpaid }),
         "rest:decision",
         async () => {
           const t = realNow();

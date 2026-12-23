@@ -127,7 +127,7 @@ export function paymentRequired(resourceUrl: string, error?: string) {
     resource: {
       url: resourceUrl,
       description:
-        "Stock Token track record of one wallet on Robinhood Chain (eip155:4663), rebuilt from public chain data. Same JSON as the free route GET /api/v1/rwa/facts/:address. Settles 0.01 USDC on Base (eip155:8453) via the CDP facilitator.",
+        "Stock Token track record of one wallet on Robinhood Chain (eip155:4663), rebuilt from public chain data. Same JSON as the free route GET /api/v1/rwa/facts/:address. Settles 0.01 USDC on Base (eip155:8453) via the CDP facilitator. Pay from an externally owned account (EOA). Contract wallets are not accepted.",
       mimeType: "application/json",
       serviceName: "vet402 RWA facts",
       // Bazaar keeps at most 5 tags of 32 ASCII chars. Tags name the content, not the payment rail.

@@ -13,16 +13,27 @@ import {
   b64json,
   checkSignature as realCheckSignature,
   parsePaymentHeader,
+  parsePaymentShape,
   X402_NETWORK,
   type BasePaymentPayload,
   type BaseUsdcPaymentRequirements,
 } from "@/lib/x402/base-usdc";
-import { cdpConfigured, payerOf, settlePayment, verifyPayment, type MergeOptions } from "@/lib/x402/cdp-facilitator";
+import {
+  cdpConfigured,
+  payerOf,
+  settlePayment,
+  verifyPayment,
+  type MergeOptions,
+  type SettleOutcome,
+  type SettleResult,
+  type VerifyResult,
+} from "@/lib/x402/cdp-facilitator";
+import { mayHideUsedNonce, nonceWasUsed } from "@/lib/x402/next-step";
 import { logServerErrorSafe } from "@/lib/util/log-safe";
 import type { OwnWalletContext } from "@/lib/settlements/own-wallets";
 import { authHash, authorizationKey, type AuthorizationKey, type Eip3009Authorization } from "@/lib/payments/core/identity";
 import type { LedgerEntry, NewAuthorization, PaymentProduct, PaymentRow, PaymentStore } from "@/lib/payments/core/store";
-import { classifyCdpSettle, logSafeReason } from "@/lib/payments/core/cdp-port";
+import { classifyCdpSettle, logSafeReason, type CdpSettleSignal } from "@/lib/payments/core/cdp-port";
 import { applyResolution, type ChainResolver } from "@/lib/payments/core/resolve";
 import { PRO_USDC_MAX_VALID_BEFORE_AHEAD_SEC } from "@/lib/billing/pro-usdc-plan";
 import { isOwnOveragePayer } from "./ledger";
@@ -42,6 +53,8 @@ import { PAID_CHECK_ROUTE } from "./config";
  *   - 同じヘッダの同時 2 本 → 2 本目はリースを待ち、1 本目の結果で答える。settle は 1 回（D6）
  *   - settle の success:false で、理由が放送前の語（cdp-port.ts の許可リスト）でない → 402 ではなく 200 の答え＋unknown（D5）
  *   - 別の URL に同じヘッダ・同じ nonce の別の認可 → 409。行に触れない（A7・A10）
+ * 2026-12-23（監査 高2）: 鍵なしの超過分と有料の RWA の 2 本もここを通る。違いは Ctx の任意の欄だけで渡す
+ * （bindingUrl・minValiditySec・waitForHolderMs・withholdOnFailedSettle・scheme）。欄を渡さない有料チェックの答えは変わらない。
  * paid_find は answerBoundTarget と resolveBeforeResettle を立てる。settled 済みの別 q/url は
  * 元の URL の答えを返し、payment_already_used の 402 は返さない。
  */
@@ -52,7 +65,8 @@ const WAIT_FOR_HOLDER_MS = 25_000;
 const POLL_MS = 500;
 
 export type BaseCoreResponders = {
-  payment402(request: NextRequest, error?: string): Promise<NextResponse>;
+  /** failed: 放送の前に断られた settle の返事。PAYMENT-RESPONSE に載せる入口だけが使う。 */
+  payment402(request: NextRequest, error?: string, failed?: SettleResult): Promise<NextResponse>;
   tooSlow(): NextResponse;
   attachChargedFalse(res: Response, request: Request): Promise<Response>;
   answerHeaders(answer: Response, extra: Record<string, string>): Headers;
@@ -75,6 +89,48 @@ export type BaseCoreDeps = {
   /** 解読の時計（秒）。既定は Date.now。 */
   clockSec?: () => number;
 };
+
+/**
+ * 署名の方式と facilitator の差し替え（2026-12-23）。無いときは Base の USDC（EIP-3009・CDP）。
+ * parse と parseShape は BadPayment（@/lib/x402/base-usdc）を投げる。parseShape は時計を見ない。
+ */
+export type PaymentScheme<P> = {
+  network: string;
+  facilitator: PaymentRow["facilitator"];
+  parse(header: string, nowSec: number | undefined): P;
+  parseShape(header: string): P;
+  /** 行の鍵になる値と、署名された値すべての hash。 */
+  signed(payment: P): { auth: Eip3009Authorization; hash: string };
+  check(payment: P): Promise<boolean>;
+  /** 署名が合わない時の理由の語。 */
+  mismatchReason(payment: P): Promise<string>;
+  configured(): boolean;
+  verify(payment: P): Promise<VerifyResult>;
+  settle(payment: P): Promise<SettleOutcome>;
+  classify(outcome: SettleOutcome): CdpSettleSignal;
+};
+
+/** Base の USDC。deps の差し替え（試験）と c.req・c.merge はここで閉じ込める。 */
+function baseScheme(c: Ctx): PaymentScheme<BasePaymentPayload> {
+  const { deps } = c;
+  const send = c.facilitatorPayment ?? ((p: BasePaymentPayload) => p);
+  return {
+    network: X402_NETWORK,
+    facilitator: "cdp",
+    parse: (header, nowSec) => parsePaymentHeader(header, nowSec, c.req, c.minValiditySec),
+    parseShape: (header) => parsePaymentShape(header, c.req),
+    signed(p) {
+      const auth = (p.payload as { authorization: Eip3009Authorization }).authorization;
+      return { auth, hash: authHash(auth) };
+    },
+    check: (p) => (deps.checkSignature ?? realCheckSignature)(p),
+    mismatchReason: c.mismatchReason ?? (async () => "signature_does_not_match_from"),
+    configured: cdpConfigured,
+    verify: (p) => (deps.verifyPayment ?? verifyPayment)(send(p), c.resourceUrl, fetch, c.req, c.merge),
+    settle: (p) => (deps.settlePayment ?? settlePayment)(send(p), c.resourceUrl, fetch, c.req, c.merge),
+    classify: classifyCdpSettle,
+  };
+}
 
 type Ctx = {
   request: NextRequest;
@@ -102,9 +158,31 @@ type Ctx = {
    * pending はどちらの経路でも読む（resolver が null なら読まない）。
    */
   resolveBeforeResettle?: boolean;
+  /** 行に結び付ける URL。facilitator に送る resourceUrl と違う時だけ渡す（問いの中身を facilitator に送らない入口）。 */
+  bindingUrl?: string;
+  /** 受ける署名の残り時間の下限（秒）。既定は 60。 */
+  minValiditySec?: number;
+  /** 同じ署名の別の要求を待つ上限。既定は 25 秒。maxDuration の短い route は短くする。 */
+  waitForHolderMs?: number;
+  /**
+   * settle が「失敗」と答え、放送の前とは言い切れない時に、中身を渡さずチェーンを読む。
+   * 着金していれば渡し、まだ決まらなければ 202 で同じ署名の再送を頼む。無いときは答えを渡して unknown と言う（有料チェック）。
+   */
+  withholdOnFailedSettle?: boolean;
+  /** settle の後にチェーンを読み始めてよい、開始からの時間。過ぎていれば読まずに 202。 */
+  chainReadStartBy?: number;
+  /** facilitator に送る直前に、署名の外の欄（resource）を差し替える。 */
+  facilitatorPayment?: (payment: BasePaymentPayload) => BasePaymentPayload;
+  mismatchReason?: (payment: BasePaymentPayload) => Promise<string>;
+  /** この要求の settle が済んだ時に 1 回だけ呼ぶ。 */
+  onSettled?: () => void;
 };
 
-type Intake = { payment: BasePaymentPayload; auth: Eip3009Authorization; key: AuthorizationKey; hash: string; target: string };
+type CoreCtx<P> = Ctx & { scheme: PaymentScheme<P> };
+type Intake<P> = { payment: P; auth: Eip3009Authorization; key: AuthorizationKey; hash: string; target: string };
+
+/** settle_failed: で始まる last_error は「facilitator が失敗と答えたが、放送の前とは言い切れない」行。 */
+const SETTLE_FAILED = "settle_failed:";
 
 const realSleep = (ms: number) => new Promise<void>((res) => setTimeout(res, ms));
 
@@ -166,12 +244,45 @@ function recordUnavailable(c: Ctx): NextResponse {
   );
 }
 
+/** 503: 行を読めないので、この署名が前に払われたかを言えない。この要求では settle を送っていない。 */
+function recordUnreadable(c: Ctx): NextResponse {
+  return json(
+    {
+      error: "temporarily_unavailable",
+      charged: "unknown",
+      message:
+        "The payment record could not be read, so vet402 cannot say whether this payment was used before. This request did not submit it. " +
+        "Send the same header again in a few seconds. Do not sign a new payment.",
+    },
+    503,
+    c.r.exposeHeaders({ "Retry-After": "2" }),
+  );
+}
+
+/** 202: この署名は使われたか、送った結果がまだ分からない。新しい支払い条件は出さない。 */
+function unconfirmed(c: Ctx): NextResponse {
+  return json(
+    {
+      error: "payment_unconfirmed",
+      charged: "unknown",
+      retry_after: 10,
+      message:
+        "This payment may have moved money, and the chain does not show the result yet. Send the same header to the same URL again in 10 seconds. " +
+        "You get the answer once the payment is found, and you are not charged twice. Do not sign a new payment until then.",
+    },
+    202,
+    c.r.exposeHeaders({ "Retry-After": "10" }),
+  );
+}
+
 function isChargeable(c: Ctx, answer: Response, body: unknown): boolean {
   return answer.status === 200 && !c.r.isNoRecordAnswer(body);
 }
 
+const targetOf = (c: Ctx) => `${c.request.method} ${c.bindingUrl ?? c.resourceUrl}`;
+
 function answerRequest(c: Ctx, row: PaymentRow): NextRequest {
-  const bound = `${c.request.method} ${c.resourceUrl}`;
+  const bound = targetOf(c);
   if (row.bindingValue === bound) return c.request;
   const prefix = `${c.request.method} `;
   if (!row.bindingValue.startsWith(prefix)) return c.request;
@@ -187,8 +298,8 @@ async function buildAnswer(c: Ctx, request: NextRequest = c.request): Promise<{ 
   return { answer, chargeable: isChargeable(c, answer, body) };
 }
 
-async function ledgerFor(c: Ctx, payer: string | null): Promise<LedgerEntry> {
-  const isOwn = await isOwnOveragePayer({ network: X402_NETWORK, payer }, c.deps.ownWalletContext);
+async function ledgerFor<P>(c: CoreCtx<P>, payer: string | null): Promise<LedgerEntry> {
+  const isOwn = await isOwnOveragePayer({ network: c.scheme.network, payer }, c.deps.ownWalletContext);
   return { rail: "x402", payer, route: c.ledgerRoute ?? PAID_CHECK_ROUTE, isOwnWallet: isOwn };
 }
 
@@ -202,47 +313,66 @@ async function answerAlreadySettled(
   const { answer } = built ?? (await buildAnswer(c, request ?? c.request));
   const extra: Record<string, string> = { "X-Payment-Status": "already_settled" };
   if (row.paymentResponse) extra["PAYMENT-RESPONSE"] = row.paymentResponse;
+  if (answer.status !== 200) return paidButNoAnswer(c, answer, extra, true);
   return new NextResponse(await answer.text(), { status: answer.status, headers: c.r.answerHeaders(answer, extra) });
 }
 
 /** 結果が分からない行に、初回と同じ答えを返す（答えは渡す。X-Payment-Status: unknown）。 */
 async function answerUnknown(c: Ctx, built?: { answer: Response }, request?: NextRequest): Promise<NextResponse> {
   const { answer } = built ?? (await buildAnswer(c, request ?? c.request));
+  if (answer.status !== 200) return paidButNoAnswer(c, answer, { "X-Payment-Status": "unknown" }, "unknown");
   return new NextResponse(await answer.text(), { status: answer.status, headers: c.r.answerHeaders(answer, { "X-Payment-Status": "unknown" }) });
 }
 
-/** 解読。行がある再送は窓を見ない（A6・C3）: 期限の理由で落ちたら、期限を見ない時計で読み直し、行があるときだけ続ける。 */
-function parse(c: Ctx, clockSec: number | undefined): BasePaymentPayload {
-  return parsePaymentHeader(c.paymentSig, clockSec, c.req);
+/** 払った後の再送で、答えを今は作れない時。もう一度払えと読める形にしない。 */
+async function paidButNoAnswer(
+  c: Ctx,
+  answer: Response,
+  extra: Record<string, string>,
+  charged: true | "unknown",
+): Promise<NextResponse> {
+  const body = (await answer.clone().json().catch(() => null)) as unknown;
+  const headers = c.r.answerHeaders(answer, extra);
+  headers.delete("Vet402-Signature");
+  return NextResponse.json(
+    {
+      ...(typeof body === "object" && body !== null && !Array.isArray(body) ? body : { error: "answer_unavailable" }),
+      charged,
+      message: "This payment was already sent, and the answer could not be built now. Send the same payment header again. Do not sign a new payment.",
+    },
+    { status: answer.status, headers },
+  );
 }
 
-function intakeOf(c: Ctx, payment: BasePaymentPayload): Intake {
-  const auth = (payment.payload as { authorization: Eip3009Authorization }).authorization;
-  return {
-    payment,
-    auth,
-    key: authorizationKey(X402_NETWORK, auth),
-    hash: authHash(auth),
-    target: `${c.request.method} ${c.resourceUrl}`,
-  };
+function intakeOf<P>(c: CoreCtx<P>, payment: P): Intake<P> {
+  const { auth, hash } = c.scheme.signed(payment);
+  return { payment, auth, key: authorizationKey(c.scheme.network, auth), hash, target: targetOf(c) };
 }
 
 export async function handleBasePaidCore(c: Ctx): Promise<NextResponse> {
-  const { request, r, deps } = c;
-  const check = deps.checkSignature ?? realCheckSignature;
-  let payment: BasePaymentPayload;
-  let expiredRetry = false;
+  return runPaidCore({ ...c, scheme: baseScheme(c) });
+}
+
+/** Base の USDC でない支払い（USDG）を同じ流れで受ける。 */
+export async function handleSchemePaidCore<P>(c: Ctx, scheme: PaymentScheme<P>): Promise<NextResponse> {
+  return runPaidCore({ ...c, scheme });
+}
+
+async function runPaidCore<P>(c: CoreCtx<P>): Promise<NextResponse> {
+  const { request, r, deps, scheme } = c;
+  let payment: P;
+  /** 期限の残りが足りない理由の語。行がある再送は期限を見ない（A6・C3）ので、形だけ読み直して続ける。 */
+  let tooLate: string | null = null;
   try {
-    payment = parse(c, deps.clockSec?.());
+    payment = scheme.parse(c.paymentSig, deps.clockSec?.());
   } catch (err) {
     if (!(err instanceof BadPayment)) throw err;
-    const relaxed = err.reason === "valid_before_too_soon" ? relaxedParse(c) : null;
-    if (!relaxed) return r.payment402(request, err.reason) as Promise<NextResponse>;
-    payment = relaxed;
-    expiredRetry = true;
+    if (err.reason !== "valid_before_too_soon" && err.reason !== "deadline_too_soon") return r.payment402(request, err.reason);
+    payment = scheme.parseShape(c.paymentSig);
+    tooLate = err.reason;
   }
 
-  if (!(await check(payment))) return r.payment402(request, "signature_does_not_match_from") as Promise<NextResponse>;
+  if (!(await scheme.check(payment))) return r.payment402(request, await scheme.mismatchReason(payment));
 
   const intake = intakeOf(c, payment);
   let row: PaymentRow | null;
@@ -250,14 +380,14 @@ export async function handleBasePaidCore(c: Ctx): Promise<NextResponse> {
     row = await deps.store.get(intake.key);
   } catch (err) {
     logServerErrorSafe("payment_core_read", err);
-    return recordUnavailable(c);
+    return recordUnreadable(c);
   }
   if (row) return continueRow(c, intake, row);
-  if (expiredRetry) {
+  if (tooLate) {
     // 行が無い期限切れのヘッダ: 第三者がすでに提出して payTo へ払われていれば答えを渡す（初見）。それ以外は main と同じ 402。
-    const first = await firstSight(c, intake);
-    if (first) return first;
-    return r.payment402(request, "valid_before_too_soon") as Promise<NextResponse>;
+    const seen = await firstSight(c, intake);
+    if (seen.kind === "answer") return seen.response;
+    return r.payment402(request, tooLate);
   }
   // 新しい nonce だけ（行がある再送は窓を見ない）。窓は今から測る: validBefore を今（サーバの時計）から
   // PRO_USDC_MAX_VALID_BEFORE_AHEAD_SEC より先にした署名は受けない。チェーン照合の範囲は validBefore − PRO_USDC_MAX_WINDOW_SEC
@@ -268,19 +398,23 @@ export async function handleBasePaidCore(c: Ctx): Promise<NextResponse> {
     return r.payment402(request, "valid_before_too_late") as Promise<NextResponse>;
   }
 
-  if (!cdpConfigured()) {
+  if (!scheme.configured()) {
     return json({ error: "facilitator_unconfigured", charged: false }, 503, r.exposeHeaders({}));
   }
 
   try {
-    const verified = await (deps.verifyPayment ?? verifyPayment)(payment, c.resourceUrl, fetch, c.req, c.merge);
+    const verified = await scheme.verify(payment);
     if (!verified.isValid) {
       // 読んだ後に同じ認可の行ができていた（同時の別の要求が settle した）: 402 charged:false ではなく、行の答えを返す。
       const now = await deps.store.get(intake.key).catch(() => null);
       if (now) return continueRow(c, intake, now);
-      const first = await firstSight(c, intake);
-      if (first) return first;
-      return r.payment402(request, verified.invalidReason ?? "payment_invalid") as Promise<NextResponse>;
+      const reason = verified.invalidReason ?? "payment_invalid";
+      const seen = await firstSight(c, intake);
+      if (seen.kind === "answer") return seen.response;
+      // 「使用済み」と言われた署名を、使われていないと言えるのは、チェーンがそう言った時だけ。
+      if (nonceWasUsed(reason) && seen.kind !== "failed") return unconfirmed(c);
+      if (mayHideUsedNonce(reason) && seen.kind === "undecided") return unconfirmed(c);
+      return r.payment402(request, reason);
     }
   } catch (err) {
     logServerErrorSafe("paid_check_verify", err);
@@ -302,6 +436,7 @@ export async function handleBasePaidCore(c: Ctx): Promise<NextResponse> {
     product: c.product ?? "paid_check",
     bindingKind: "target",
     bindingValue: intake.target,
+    facilitator: scheme.facilitator,
   };
   try {
     const inserted = await deps.store.insertReceived(fresh);
@@ -317,25 +452,21 @@ export async function handleBasePaidCore(c: Ctx): Promise<NextResponse> {
   return claimAndSettle(c, intake, built);
 }
 
-function relaxedParse(c: Ctx): BasePaymentPayload | null {
-  try {
-    const raw = JSON.parse(Buffer.from(c.paymentSig, "base64").toString("utf8")) as {
-      payload?: { authorization?: { validAfter?: unknown } };
-    };
-    const va = raw?.payload?.authorization?.validAfter;
-    if (typeof va !== "string" || !/^\d+$/.test(va)) return null;
-    return parse(c, Number(va));
-  } catch {
-    return null;
-  }
-}
-
 /** verify が無効と言った認可: チェーンの読み手があるときだけ、すでに payTo へ払われていないかを見る（初見）。 */
-async function firstSight(c: Ctx, intake: Intake): Promise<NextResponse | null> {
+type FirstSight =
+  | { kind: "answer"; response: NextResponse }
+  /** チェーンが「この署名では払われず、もう動かない」と言った。 */
+  | { kind: "failed" }
+  /** まだ使われていない。 */
+  | { kind: "open" }
+  /** 読まなかった・読めなかった・決められない。 */
+  | { kind: "undecided" };
+
+async function firstSight<P>(c: CoreCtx<P>, intake: Intake<P>): Promise<FirstSight> {
   const resolver = c.deps.resolver;
-  if (!resolver) return null;
+  if (!resolver) return { kind: "undecided" };
   const gate = await publicRateLimit(c.request, "payment-chain-read", 10, 60_000);
-  if (!gate.ok) return null;
+  if (!gate.ok) return { kind: "undecided" };
   const a = {
     ...intake.key,
     payTo: c.req.payTo.toLowerCase(),
@@ -348,9 +479,9 @@ async function firstSight(c: Ctx, intake: Intake): Promise<NextResponse | null> 
     res = await resolver.resolve(a);
   } catch (err) {
     logServerErrorSafe("payment_core_first_sight", err);
-    return null;
+    return { kind: "undecided" };
   }
-  if (res.kind !== "settled") return null;
+  if (res.kind !== "settled") return { kind: res.kind === "pending" ? "undecided" : res.kind };
   const ledger = await ledgerFor(c, getAddress(intake.auth.from));
   try {
     await c.deps.store.insertFirstSightSettled(
@@ -361,6 +492,7 @@ async function firstSight(c: Ctx, intake: Intake): Promise<NextResponse | null> 
         product: c.product ?? "paid_check",
         bindingKind: "target",
         bindingValue: intake.target,
+        facilitator: c.scheme.facilitator,
       },
       { tx: res.tx, ledger },
     );
@@ -368,12 +500,12 @@ async function firstSight(c: Ctx, intake: Intake): Promise<NextResponse | null> 
     logServerErrorSafe("payment_record_failed", err);
   }
   const row = await c.deps.store.get(intake.key);
-  if (!row) return null;
-  return continueRow(c, intake, row);
+  if (!row) return { kind: "undecided" };
+  return { kind: "answer", response: await continueRow(c, intake, row) };
 }
 
 /** チェーンが settled / failed なら、その答え。決められなければ null（facilitator は呼ばない）。 */
-async function chainDecision(c: Ctx, row: PaymentRow, request: NextRequest, built?: { answer: Response }): Promise<NextResponse | null> {
+async function chainDecision<P>(c: CoreCtx<P>, row: PaymentRow, request: NextRequest, built?: { answer: Response }): Promise<NextResponse | null> {
   const resolved = await tryResolve(c, row);
   if (resolved?.state === "settled") return answerAlreadySettled(c, resolved, built, request);
   if (resolved?.state === "failed") return c.r.payment402(c.request, resolved.failureReason ?? "payment_failed") as Promise<NextResponse>;
@@ -381,7 +513,7 @@ async function chainDecision(c: Ctx, row: PaymentRow, request: NextRequest, buil
 }
 
 /** 行がある要求（再送・同時の 2 本目・挿入に負けた要求）。 */
-async function continueRow(c: Ctx, intake: Intake, first: PaymentRow, built?: { answer: Response; chargeable: boolean }): Promise<NextResponse> {
+async function continueRow<P>(c: CoreCtx<P>, intake: Intake<P>, first: PaymentRow, built?: { answer: Response; chargeable: boolean }): Promise<NextResponse> {
   let row = first;
   for (let step = 0; step < 4; step++) {
     if (row.authHash !== intake.hash) return conflict(c, "auth_hash");
@@ -404,6 +536,7 @@ async function continueRow(c: Ctx, intake: Intake, first: PaymentRow, built?: { 
       case "pending": {
         const decided = await chainDecision(c, row, request, replayBuilt);
         if (decided) return decided;
+        if (c.withholdOnFailedSettle && row.lastError?.startsWith(SETTLE_FAILED)) return unconfirmed(c);
         return answerUnknown(c, replayBuilt, request);
       }
       case "received": {
@@ -451,7 +584,7 @@ async function continueRow(c: Ctx, intake: Intake, first: PaymentRow, built?: { 
 
 async function waitForHolder(c: Ctx, key: AuthorizationKey): Promise<"done" | "timeout"> {
   const sleep = c.deps.sleep ?? realSleep;
-  const limit = Math.min(c.started + WAIT_FOR_HOLDER_MS, c.started + PAID_CHECK_HARD_END_MS - 5_000);
+  const limit = Math.min(c.started + (c.waitForHolderMs ?? WAIT_FOR_HOLDER_MS), c.started + PAID_CHECK_HARD_END_MS - 5_000);
   while (c.now() + POLL_MS <= limit) {
     await sleep(POLL_MS);
     const row = await c.deps.store.get(key);
@@ -460,7 +593,7 @@ async function waitForHolder(c: Ctx, key: AuthorizationKey): Promise<"done" | "t
   return "timeout";
 }
 
-async function tryResolve(c: Ctx, row: PaymentRow): Promise<PaymentRow | null> {
+async function tryResolve<P>(c: CoreCtx<P>, row: PaymentRow): Promise<PaymentRow | null> {
   const resolver = c.deps.resolver;
   if (!resolver) return null;
   try {
@@ -475,7 +608,7 @@ async function tryResolve(c: Ctx, row: PaymentRow): Promise<PaymentRow | null> {
 }
 
 /** リースを取り、取れた者だけが settle を 1 回送る。負けた者は行の結果で答える。 */
-async function claimAndSettle(c: Ctx, intake: Intake, built: { answer: Response; chargeable: boolean }): Promise<NextResponse> {
+async function claimAndSettle<P>(c: CoreCtx<P>, intake: Intake<P>, built: { answer: Response; chargeable: boolean }): Promise<NextResponse> {
   const { store } = c.deps;
   const token = randomUUID();
   let claimed: PaymentRow | null;
@@ -504,8 +637,8 @@ async function claimAndSettle(c: Ctx, intake: Intake, built: { answer: Response;
     return continueRow(c, intake, row, built);
   }
 
-  const outcome = await (c.deps.settlePayment ?? settlePayment)(intake.payment, c.resourceUrl, fetch, c.req, c.merge);
-  const signal = classifyCdpSettle(outcome);
+  const outcome = await c.scheme.settle(intake.payment);
+  const signal = c.scheme.classify(outcome);
 
   if (signal.kind === "rejected_pre_record") {
     logServerErrorSafe("paid_check_settle_failed_reason", new Error(logSafeReason(signal.reason)));
@@ -514,17 +647,22 @@ async function claimAndSettle(c: Ctx, intake: Intake, built: { answer: Response;
     } catch (err) {
       logServerErrorSafe("payment_core_finish", err);
     }
-    return c.r.payment402(c.request, signal.reason) as Promise<NextResponse>;
+    return c.r.payment402(c.request, signal.reason, outcome.kind === "failed" ? outcome.result : undefined);
   }
 
   if (signal.kind === "unknown") {
     if (signal.reason) logServerErrorSafe("paid_check_settle_failed_reason", new Error(signal.reason));
     logServerErrorSafe("paid_check_settle_unknown", new Error(signal.detail));
     try {
-      await store.finishPending(intake.key, token, signal.reason ? `settle_failed:${signal.reason}` : `settle_unknown:${signal.detail}`);
+      await store.finishPending(intake.key, token, signal.reason ? `${SETTLE_FAILED}${signal.reason}` : `settle_unknown:${signal.detail}`);
     } catch (err) {
       // 行は settling のまま。リースが切れた後の再送か sweep が pending にする（二度目は送らない）。
       logServerErrorSafe("payment_core_finish", err);
+    }
+    if (c.withholdOnFailedSettle && signal.reason) {
+      const row = await store.get(intake.key).catch(() => null);
+      const readable = c.now() - c.started <= (c.chainReadStartBy ?? 0);
+      return (row && readable ? await chainDecision(c, row, c.request, built) : null) ?? unconfirmed(c);
     }
     return answerUnknown(c, built);
   }
@@ -539,6 +677,7 @@ async function claimAndSettle(c: Ctx, intake: Intake, built: { answer: Response;
   } catch (err) {
     logServerErrorSafe("payment_record_failed", err);
   }
+  c.onSettled?.();
   let bodyText: string;
   try {
     bodyText = await built.answer.text();

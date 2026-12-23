@@ -280,10 +280,9 @@ test("KPI: with no ledger rows, nothing sent to the owner wallet counts", () => 
 
 test("RWA Base settle writes the settlement row the meter matches", () => {
   const src = readFileSync("src/app/api/v1/rwa/paid/base/facts/[address]/route.ts", "utf8");
-  const settledAt = src.indexOf('"X-Payment-Status": "settled"');
-  const recordAt = src.indexOf("await recordOveragePayment(");
-  assert.ok(recordAt > 0 && recordAt < settledAt, "recorded on the settled branch, before the 200");
-  assert.ok(src.includes('rail: "x402"'));
+  // 2026-12-23: 台帳の行は支払いの芯が settled と同じ 1 文で書く。中身は tests/paid-resend-1223.test.ts が動かして確かめる。
+  assert.ok(src.includes("return handleBasePaidCore({"));
+  assert.ok(src.includes("ledgerRoute: RWA_PAID_BASE_ROUTE"));
 });
 
 test("discovery resource.url drops the payer's query and fragment", () => {

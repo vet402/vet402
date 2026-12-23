@@ -52,6 +52,11 @@ export function nonceWasUsed(reason: string | null | undefined): boolean {
   return /nonce/i.test(reason ?? "") && !/invalid_nonce_format/i.test(reason ?? "");
 }
 
+/** 検査が通らない理由が「もう使われた」だけでは決まらない語。使用済みの nonce でも、模擬実行の失敗として返ることがある。 */
+export function mayHideUsedNonce(reason: string | null | undefined): boolean {
+  return /simulation|transaction_failed|unexpected/i.test(reason ?? "");
+}
+
 const CODE_TIMEOUT_MS = 2_000;
 /** 署名の合わないヘッダは誰でも送れるので、チェーンの読みは 1 分にこの回数まで（インスタンスごと）。 */
 const CODE_READS_PER_MINUTE = 30;

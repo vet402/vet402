@@ -12,7 +12,7 @@ function mapFailed(reason: ProFailReason): FailureReason {
 }
 
 /** Pro のチェーン照合（署名窓・reserved_block なし）を芯の ChainResolver に載せる。 */
-export function createProUsdcChainResolver(chain?: ProChainReader): ChainResolver {
+export function createProUsdcChainResolver(chain?: ProChainReader, budgetMs = 15_000): ChainResolver {
   return {
     async resolve(a: ChainAuthorization): Promise<ChainResolution> {
       const decided = await resolveProUsdcAuthorization(
@@ -24,7 +24,7 @@ export function createProUsdcChainResolver(chain?: ProChainReader): ChainResolve
           validAfterSec: a.validAfter,
           validBeforeSec: a.validBefore,
         },
-        { chain, budgetMs: 15_000 },
+        { chain, budgetMs },
       );
       if (decided.kind === "settled") return { kind: "settled", tx: decided.tx };
       if (decided.kind === "failed") return { kind: "failed", reason: mapFailed(decided.reason) };

@@ -68,7 +68,7 @@ export function paymentRequired(resourceUrl: string, error?: string) {
     ...(error ? { error } : {}),
     resource: {
       url: resourceUrl,
-      description: "vet402 /rwa facts JSON for one wallet on Robinhood Chain (same JSON as the free route; 60 requests/min/IP instead of 10; reconstructions are not prioritised)",
+      description: "vet402 /rwa facts JSON for one wallet on Robinhood Chain (same JSON as the free route; 60 requests/min/IP instead of 10; reconstructions are not prioritised). Pay from an externally owned account (EOA) that has approved Permit2 for USDG. Contract wallets are not accepted.",
       mimeType: "application/json",
     },
     accepts: [paymentRequirements()],
@@ -90,7 +90,7 @@ export class BadPayment extends Error {
   }
 }
 
-type Permit2Authorization = {
+export type Permit2Authorization = {
   permitted: { token: string; amount: string };
   from: string;
   spender: string;
@@ -128,6 +128,19 @@ const isUint = (x: unknown): x is string => typeof x === "string" && /^\d+$/.tes
  * checked in checkSignature() before the facilitator is ever called.
  */
 export function parsePaymentHeader(header: string, nowSec: number = Math.floor(Date.now() / 1000)): PaymentPayload {
+  const p = parsePaymentShape(header);
+  const auth = (p.payload as { permit2Authorization: Permit2Authorization }).permit2Authorization;
+  if (BigInt(auth.deadline) < BigInt(nowSec + MIN_VALIDITY_SECONDS)) throw new BadPayment("deadline_too_soon");
+  if (BigInt(auth.witness.validAfter) > BigInt(nowSec)) throw new BadPayment("not_valid_yet");
+  return p;
+}
+
+/** An address written in capital hex (0xABC…) claims no checksum, so it reads as the lower-case one. */
+const readable = (x: string) => (/^0x[0-9A-F]{40}$/.test(x) ? x.toLowerCase() : x);
+const UINT256_END = 1n << 256n;
+
+/** Every check of parsePaymentHeader except the clock: a payment already made is looked up after its deadline too. */
+export function parsePaymentShape(header: string): PaymentPayload {
   let p: PaymentPayload;
   try {
     p = JSON.parse(Buffer.from(header, "base64").toString("utf8"));
@@ -150,11 +163,22 @@ export function parsePaymentHeader(header: string, nowSec: number = Math.floor(D
   if (!same(auth.permitted?.token, want.asset)) throw new BadPayment("permitted_token_is_not_usdg");
   if (auth.permitted?.amount !== want.amount) throw new BadPayment("permitted_amount_is_not_the_price");
   if (!same(auth.spender, X402_PERMIT2_PROXY)) throw new BadPayment("spender_is_not_the_x402_proxy");
-  if (typeof auth.from !== "string" || !isAddress(auth.from)) throw new BadPayment("from_is_not_an_address");
+  if (typeof auth.from !== "string" || !isAddress(readable(auth.from))) throw new BadPayment("from_is_not_an_address");
   if (!isUint(auth.nonce) || !isUint(auth.deadline) || !isUint(auth.witness?.validAfter)) throw new BadPayment("permit2_fields_not_uint");
-  if (BigInt(auth.deadline) < BigInt(nowSec + MIN_VALIDITY_SECONDS)) throw new BadPayment("deadline_too_soon");
-  if (BigInt(auth.witness.validAfter) > BigInt(nowSec)) throw new BadPayment("not_valid_yet");
-  return p;
+  if (BigInt(auth.nonce) >= UINT256_END) throw new BadPayment("permit2_fields_not_uint");
+  return {
+    ...p,
+    payload: {
+      ...p.payload,
+      permit2Authorization: {
+        ...auth,
+        from: readable(auth.from),
+        spender: readable(auth.spender),
+        permitted: { ...auth.permitted, token: readable(auth.permitted.token) },
+        witness: { ...auth.witness, to: readable(auth.witness.to) },
+      },
+    },
+  };
 }
 
 /**

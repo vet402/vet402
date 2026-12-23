@@ -112,7 +112,7 @@ export function createMemoryPaymentStore(opts: { now?: () => number } = {}): Mem
   const fresh = (a: NewAuthorization, origin: Stored["origin"]): Stored => ({
     ...a,
     rail: "x402_exact",
-    facilitator: "cdp",
+    facilitator: a.facilitator ?? "cdp",
     apiKeyId: a.apiKeyId ?? null,
     origin,
     state: "received",

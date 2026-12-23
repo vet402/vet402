@@ -21,7 +21,8 @@ export type PaymentRow = AuthorizationKey & {
   validBefore: number;
   rail: "x402_exact";
   product: PaymentProduct;
-  facilitator: "cdp";
+  /** none は CDP でない facilitator（USDG の Dexter）。表の CHECK が許す語の中から選ぶ。 */
+  facilitator: "cdp" | "none";
   bindingKind: BindingKind;
   bindingValue: string;
   apiKeyId: string | null;
@@ -54,7 +55,7 @@ export type NewAuthorization = Pick<
   | "product"
   | "bindingKind"
   | "bindingValue"
-> & { apiKeyId?: string | null };
+> & { apiKeyId?: string | null; facilitator?: PaymentRow["facilitator"] };
 
 export type LedgerEntry = {
   rail: "x402";

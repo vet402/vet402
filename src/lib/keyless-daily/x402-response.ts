@@ -18,7 +18,7 @@ export function overageResource(resourceUrl: string) {
   return {
     url,
     description:
-      `${what} after the free daily limit. Payment in USDC on Base (eip155:8453) via the CDP x402 facilitator.`,
+      `${what} after the free daily limit. Payment in USDC on Base (eip155:8453) via the CDP x402 facilitator. Pay from an externally owned account (EOA). Contract wallets are not accepted.`,
     mimeType: "application/json",
   };
 }

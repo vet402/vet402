@@ -92,7 +92,7 @@ export function createPgPaymentStore(db: Exec): PaymentStore {
       return updated(sql`
         INSERT INTO payment_authorizations (network, payer, nonce, rail, product, facilitator, auth_hash, pay_to, asset, value_atomic,
           valid_after, valid_before, binding_kind, binding_value, api_key_id, origin, state)
-        VALUES (${a.network}, ${a.payer}, ${a.nonce}, 'x402_exact', ${a.product}, 'cdp', ${a.authHash}, ${a.payTo}, ${a.asset},
+        VALUES (${a.network}, ${a.payer}, ${a.nonce}, 'x402_exact', ${a.product}, ${a.facilitator ?? "cdp"}, ${a.authHash}, ${a.payTo}, ${a.asset},
           ${a.valueAtomic}::numeric, ${a.validAfter}, ${a.validBefore}, ${a.bindingKind}, ${a.bindingValue},
           ${a.apiKeyId ?? null}::uuid, 'request', 'received')
         ON CONFLICT DO NOTHING
@@ -187,7 +187,7 @@ export function createPgPaymentStore(db: Exec): PaymentStore {
         WITH ins AS (
           INSERT INTO payment_authorizations (network, payer, nonce, rail, product, facilitator, auth_hash, pay_to, asset, value_atomic,
             valid_after, valid_before, binding_kind, binding_value, origin, state, tx, evidence, settled_at, chain_confirmed_at, last_chain_check_at)
-          VALUES (${a.network}, ${a.payer}, ${a.nonce}, 'x402_exact', ${a.product}, 'cdp', ${a.authHash}, ${a.payTo}, ${a.asset},
+          VALUES (${a.network}, ${a.payer}, ${a.nonce}, 'x402_exact', ${a.product}, ${a.facilitator ?? "cdp"}, ${a.authHash}, ${a.payTo}, ${a.asset},
             ${a.valueAtomic}::numeric, ${a.validAfter}, ${a.validBefore}, ${a.bindingKind}, ${a.bindingValue}, 'first_sight', 'settled',
             ${s.tx}, 'chain_pair', now(), now(), now())
           ON CONFLICT DO NOTHING
