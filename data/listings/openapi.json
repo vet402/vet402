@@ -480,6 +480,418 @@
         ],
         "type": "object"
       },
+      "AgentTrustAggregateV1": {
+        "additionalProperties": false,
+        "properties": {
+          "delivered_rate_30d": {
+            "maximum": 1,
+            "minimum": 0,
+            "nullable": true,
+            "type": "number"
+          },
+          "overall_verdict": {
+            "enum": [
+              "ALLOW",
+              "WARN",
+              "BLOCK",
+              "UNKNOWN"
+            ],
+            "type": "string"
+          },
+          "protect_qualified_listings": {
+            "minimum": 0,
+            "type": "integer"
+          },
+          "wilson_lower_bound": {
+            "maximum": 1,
+            "minimum": 0,
+            "type": "number"
+          }
+        },
+        "required": [
+          "overall_verdict",
+          "delivered_rate_30d",
+          "wilson_lower_bound",
+          "protect_qualified_listings"
+        ],
+        "type": "object"
+      },
+      "AgentTrustErc8004FeedbackSummaryV1": {
+        "additionalProperties": false,
+        "properties": {
+          "mismatch": {
+            "minimum": 0,
+            "type": "integer"
+          },
+          "no_proof": {
+            "minimum": 0,
+            "type": "integer"
+          },
+          "unfetchable": {
+            "minimum": 0,
+            "type": "integer"
+          },
+          "verified_paid": {
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "verified_paid",
+          "mismatch",
+          "no_proof",
+          "unfetchable"
+        ],
+        "type": "object"
+      },
+      "AgentTrustNextActionV1": {
+        "additionalProperties": false,
+        "properties": {
+          "action_kind": {
+            "enum": [
+              "call_mcp_tool",
+              "call_sdk_protect_pay",
+              "call_standard_x402",
+              "select_alternative",
+              "abort"
+            ],
+            "type": "string"
+          },
+          "mcp_args": {
+            "nullable": true,
+            "type": "object"
+          },
+          "mcp_tool": {
+            "nullable": true,
+            "type": "string"
+          },
+          "protect_recommended": {
+            "type": "boolean"
+          },
+          "reason_code": {
+            "type": "string"
+          },
+          "sdk_call": {
+            "nullable": true,
+            "type": "object"
+          }
+        },
+        "required": [
+          "action_kind",
+          "protect_recommended",
+          "reason_code"
+        ],
+        "type": "object"
+      },
+      "AgentTrustProfileIdentityV1": {
+        "additionalProperties": false,
+        "properties": {
+          "kind": {
+            "enum": [
+              "erc8004_agent_id",
+              "origin",
+              "pay_to",
+              "concordium_cis8004"
+            ],
+            "type": "string"
+          },
+          "protect_seller_binding": {
+            "type": "boolean"
+          },
+          "value": {
+            "maxLength": 253,
+            "type": "string"
+          },
+          "verification_basis": {
+            "enum": [
+              "registry_agent_wallet_match",
+              "well_known_seller_binding",
+              "payment_proof_tx_match",
+              "concordium_registry"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "value",
+          "verification_basis",
+          "protect_seller_binding"
+        ],
+        "type": "object"
+      },
+      "AgentTrustProfileListingV1": {
+        "additionalProperties": false,
+        "properties": {
+          "protect_adjusted_lower_bound": {
+            "maximum": 1,
+            "minimum": 0,
+            "type": "number"
+          },
+          "protect_supported": {
+            "type": "boolean"
+          },
+          "reason_codes": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "url": {
+            "maxLength": 512,
+            "type": "string"
+          },
+          "verdict": {
+            "enum": [
+              "ALLOW",
+              "WARN",
+              "BLOCK",
+              "UNKNOWN"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "url",
+          "verdict",
+          "reason_codes",
+          "protect_supported",
+          "protect_adjusted_lower_bound"
+        ],
+        "type": "object"
+      },
+      "AgentTrustProfileV1": {
+        "additionalProperties": false,
+        "properties": {
+          "aggregate": {
+            "$ref": "#/components/schemas/AgentTrustAggregateV1"
+          },
+          "erc8004_feedback_summary": {
+            "$ref": "#/components/schemas/AgentTrustErc8004FeedbackSummaryV1"
+          },
+          "identities": {
+            "items": {
+              "$ref": "#/components/schemas/AgentTrustProfileIdentityV1"
+            },
+            "maxItems": 32,
+            "type": "array"
+          },
+          "listings": {
+            "items": {
+              "$ref": "#/components/schemas/AgentTrustProfileListingV1"
+            },
+            "maxItems": 100,
+            "type": "array"
+          },
+          "next_action": {
+            "$ref": "#/components/schemas/AgentTrustNextActionV1"
+          },
+          "query": {
+            "additionalProperties": false,
+            "properties": {
+              "agentId": {
+                "nullable": true,
+                "type": "string"
+              },
+              "chain": {
+                "type": "string"
+              },
+              "origin": {
+                "nullable": true,
+                "type": "string"
+              },
+              "payTo": {
+                "nullable": true,
+                "type": "string"
+              }
+            },
+            "type": "object"
+          },
+          "signature_envelope": {
+            "additionalProperties": false,
+            "properties": {
+              "algorithm": {
+                "const": "Ed25519"
+              },
+              "canonicalization": {
+                "const": "RFC8785-JCS"
+              },
+              "expires_at": {
+                "format": "date-time",
+                "type": "string"
+              },
+              "issued_at": {
+                "format": "date-time",
+                "type": "string"
+              },
+              "key_id": {
+                "type": "string"
+              },
+              "signature": {
+                "pattern": "^0x[0-9a-fA-F]{128}$",
+                "type": "string"
+              }
+            },
+            "required": [
+              "algorithm",
+              "canonicalization",
+              "key_id",
+              "issued_at",
+              "expires_at",
+              "signature"
+            ],
+            "type": "object"
+          },
+          "type": {
+            "const": "agent_trust_profile.v1"
+          }
+        },
+        "required": [
+          "type",
+          "query",
+          "identities",
+          "listings",
+          "erc8004_feedback_summary",
+          "aggregate",
+          "next_action",
+          "signature_envelope"
+        ],
+        "type": "object"
+      },
+      "AgreedTermsV1": {
+        "additionalProperties": false,
+        "properties": {
+          "buyer_signature": {
+            "pattern": "^0x[0-9a-fA-F]+$",
+            "type": "string"
+          },
+          "message": {
+            "additionalProperties": false,
+            "properties": {
+              "buyerAgent": {
+                "pattern": "^0x[0-9a-fA-F]{40}$",
+                "type": "string"
+              },
+              "chainId": {
+                "pattern": "^[0-9]+$",
+                "type": "string"
+              },
+              "deadline": {
+                "pattern": "^[0-9]+$",
+                "type": "string"
+              },
+              "declarationHash": {
+                "pattern": "^0x[0-9a-fA-F]{64}$",
+                "type": "string"
+              },
+              "paymentInfoHash": {
+                "pattern": "^0x[0-9a-fA-F]{64}$",
+                "type": "string"
+              },
+              "price": {
+                "pattern": "^[0-9]+$",
+                "type": "string"
+              },
+              "quoteRef": {
+                "pattern": "^0x[0-9a-fA-F]{64}$",
+                "type": "string"
+              },
+              "sellerAgreementKey": {
+                "pattern": "^0x[0-9a-fA-F]{40}$",
+                "type": "string"
+              }
+            },
+            "required": [
+              "paymentInfoHash",
+              "price",
+              "declarationHash",
+              "deadline",
+              "buyerAgent",
+              "sellerAgreementKey",
+              "quoteRef",
+              "chainId"
+            ],
+            "type": "object"
+          },
+          "seller_signature": {
+            "pattern": "^0x[0-9a-fA-F]+$",
+            "type": "string"
+          },
+          "type": {
+            "const": "agreed_terms.v1"
+          }
+        },
+        "required": [
+          "type",
+          "message",
+          "buyer_signature",
+          "seller_signature"
+        ],
+        "type": "object"
+      },
+      "AgreedTermsVerifyResponse": {
+        "additionalProperties": false,
+        "properties": {
+          "buyer_signature_ok": {
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "checked_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "protect_error_code": {
+            "enum": [
+              null,
+              "E_QUOTE_EXPIRED",
+              "E_SIGNATURE",
+              "E_CAPTURE_BOUNDS"
+            ]
+          },
+          "reason_code": {
+            "enum": [
+              "agreed_terms_valid",
+              "agreed_terms_expired",
+              "agreed_terms_buyer_signature_invalid",
+              "agreed_terms_seller_signature_invalid",
+              "agreed_terms_capture_exceeds_price",
+              "agreed_terms_price_exceeds_max",
+              "agreed_terms_payment_info_mismatch",
+              "agreed_terms_chain_mismatch",
+              "agreed_terms_disabled",
+              "agreed_terms_malformed"
+            ],
+            "type": "string"
+          },
+          "seller_signature_ok": {
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "valid": {
+            "type": "boolean"
+          },
+          "within_price_bounds": {
+            "type": [
+              "boolean",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "valid",
+          "reason_code",
+          "protect_error_code",
+          "within_price_bounds",
+          "buyer_signature_ok",
+          "seller_signature_ok",
+          "checked_at"
+        ],
+        "type": "object"
+      },
       "BatchScoreRequest": {
         "properties": {
           "agents": {
@@ -1074,7 +1486,7 @@
             "type": "array"
           },
           "protect_registration": {
-            "description": "Protect registry verdict for this listing host and pay_to. Present when trust-layer structured next_action is enabled.",
+            "description": "Protect registry verdict for this listing host and pay_to. Present when trust-layer structured next_action is enabled. Distinct from boolean protect_supported on find listings.",
             "enum": [
               "registered",
               "not_registered",
@@ -1853,6 +2265,63 @@
         ],
         "type": "object"
       },
+      "DeclarationAcceptanceV2": {
+        "additionalProperties": false,
+        "properties": {
+          "freshnessField": {
+            "pattern": "^[a-zA-Z0-9_.-]{1,64}$",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "jsonSchemaSha256": {
+            "pattern": "^0x[0-9a-fA-F]{64}$",
+            "type": "string"
+          },
+          "maxAgeSeconds": {
+            "maximum": 86400,
+            "minimum": 1,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "maxBytes": {
+            "maximum": 1048576,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "maxLatencyMs": {
+            "maximum": 60000,
+            "minimum": 100,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "minBytes": {
+            "maximum": 1048576,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "requiredKeys": {
+            "items": {
+              "pattern": "^[a-zA-Z0-9_.-]{1,64}$",
+              "type": "string"
+            },
+            "maxItems": 32,
+            "type": "array"
+          }
+        },
+        "required": [
+          "jsonSchemaSha256",
+          "minBytes",
+          "maxBytes",
+          "requiredKeys"
+        ],
+        "type": "object"
+      },
       "DeliveryByProtocolBucket": {
         "properties": {
           "delivered": {
@@ -2310,6 +2779,7 @@
               "method_not_allowed",
               "moved",
               "invalid_query",
+              "missing_query",
               "invalid_url",
               "invalid_method",
               "invalid_network",
@@ -2347,6 +2817,12 @@
               "endpoint_id_required",
               "invalid_level",
               "demo_l1_disabled",
+              "agent_trust_profile_disabled",
+              "protect_ranking_blend_disabled",
+              "agreed_terms_disabled",
+              "parent_order_ref_disabled",
+              "mandate_verify_disabled",
+              "invalid_mandate_input",
               "demo_budget_exhausted",
               "l1_busy",
               "spending_halted",
@@ -2407,7 +2883,12 @@
               "month_not_published_yet",
               "week_invalid",
               "week_not_started",
-              "not_applied"
+              "not_applied",
+              "missing_use_bucket",
+              "invalid_use_bucket",
+              "signature_unavailable",
+              "not_available",
+              "not_implemented"
             ],
             "type": "string"
           },
@@ -2719,6 +3200,131 @@
           "not_checked"
         ],
         "type": "string"
+      },
+      "MandateV1": {
+        "additionalProperties": false,
+        "description": "Enterprise delegation mandate (P3-1). JSON Schema canonical copy at /schemas/mandate.v1.json.",
+        "properties": {
+          "adapter_kind": {
+            "enum": [
+              "erc7710",
+              "erc7715",
+              "ap2_intent_v0"
+            ],
+            "type": "string"
+          },
+          "allowed_origins_hash": {
+            "pattern": "^0x[0-9a-fA-F]{64}$",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "budget_commitment": {
+            "pattern": "^0x[0-9a-fA-F]{64}$",
+            "type": "string"
+          },
+          "chain_id": {
+            "pattern": "^[a-z0-9-]+:[a-zA-Z0-9-]+$",
+            "type": "string"
+          },
+          "delegate_agent": {
+            "pattern": "^0x[0-9a-fA-F]{40}$",
+            "type": "string"
+          },
+          "disclosure_mode": {
+            "enum": [
+              "minimal",
+              "zk_range_proof"
+            ],
+            "type": "string"
+          },
+          "expires_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "issued_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "nonce": {
+            "pattern": "^0x[0-9a-fA-F]{64}$",
+            "type": "string"
+          },
+          "principal_commitment": {
+            "pattern": "^0x[0-9a-fA-F]{64}$",
+            "type": "string"
+          },
+          "proof_system": {
+            "enum": [
+              "none",
+              "groth16_bn254",
+              "bulletproofs_ristretto255",
+              "plonk_bn254"
+            ],
+            "type": "string"
+          },
+          "requires_refundability": {
+            "type": "boolean"
+          },
+          "revocation_source": {
+            "additionalProperties": false,
+            "properties": {
+              "kind": {
+                "enum": [
+                  "onchain_erc7710",
+                  "https_signed_list"
+                ],
+                "type": "string"
+              },
+              "locator": {
+                "maxLength": 256,
+                "type": "string"
+              }
+            },
+            "required": [
+              "kind",
+              "locator"
+            ],
+            "type": "object"
+          },
+          "signature": {
+            "maxLength": 16386,
+            "minLength": 132,
+            "pattern": "^0x(?:[0-9a-fA-F]{2})+$",
+            "type": "string"
+          },
+          "type": {
+            "const": "mandate.v1"
+          },
+          "zk_proof_hex": {
+            "maxLength": 8194,
+            "pattern": "^0x(?:[0-9a-fA-F]{2})+$",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "type",
+          "adapter_kind",
+          "chain_id",
+          "nonce",
+          "principal_commitment",
+          "delegate_agent",
+          "disclosure_mode",
+          "proof_system",
+          "budget_commitment",
+          "zk_proof_hex",
+          "allowed_origins_hash",
+          "requires_refundability",
+          "revocation_source",
+          "issued_at",
+          "expires_at",
+          "signature"
+        ],
+        "type": "object"
       },
       "OfferStability": {
         "enum": [
@@ -3093,6 +3699,802 @@
           "score",
           "cacheExpiresAt",
           "handlerMicros"
+        ],
+        "type": "object"
+      },
+      "PriceReferenceV1": {
+        "properties": {
+          "delivered_per_dollar": {
+            "oneOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "delivered_rate_30d": {
+            "oneOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "distinct_settled_30d": {
+            "minimum": 0,
+            "type": "integer"
+          },
+          "effective_price_median_usd": {
+            "oneOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "input": {
+            "properties": {
+              "network": {
+                "oneOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "use_bucket": {
+                "enum": [
+                  "web-search",
+                  "market-data",
+                  "crypto-price",
+                  "news-feed",
+                  "weather",
+                  "llm-inference",
+                  "embedding",
+                  "image-gen",
+                  "audio-tts",
+                  "code-exec",
+                  "doc-parse",
+                  "translation",
+                  "kyc-verify",
+                  "onchain-analytics",
+                  "social-data",
+                  "storage"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "use_bucket",
+              "network"
+            ],
+            "type": "object"
+          },
+          "listings_n": {
+            "minimum": 0,
+            "type": "integer"
+          },
+          "price_usd": {
+            "oneOf": [
+              {
+                "properties": {
+                  "median": {
+                    "type": "string"
+                  },
+                  "p25": {
+                    "type": "string"
+                  },
+                  "p75": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "p25",
+                  "median",
+                  "p75"
+                ],
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "protect_pass_rate_30d": {
+            "oneOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "signature_envelope": {
+            "$ref": "#/components/schemas/Vet402TrustSignatureEnvelope"
+          },
+          "status": {
+            "enum": [
+              "ok",
+              "insufficient_sample"
+            ],
+            "type": "string"
+          },
+          "type": {
+            "enum": [
+              "price_reference.v1"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "type",
+          "input",
+          "status",
+          "listings_n",
+          "distinct_settled_30d",
+          "price_usd",
+          "delivered_rate_30d",
+          "effective_price_median_usd",
+          "delivered_per_dollar",
+          "protect_pass_rate_30d",
+          "signature_envelope"
+        ],
+        "type": "object"
+      },
+      "ProtectAgreedTermsEvaluateRequest": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/VerifyAgreedTermsRequest"
+          }
+        ]
+      },
+      "ProtectAgreedTermsEvaluateResponse": {
+        "additionalProperties": false,
+        "properties": {
+          "buyer_signature_ok": {
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "checked_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "protect_error_code": {
+            "enum": [
+              null,
+              "E_QUOTE_EXPIRED",
+              "E_SIGNATURE",
+              "E_CAPTURE_BOUNDS"
+            ]
+          },
+          "reason_code": {
+            "enum": [
+              "agreed_terms_valid",
+              "agreed_terms_expired",
+              "agreed_terms_buyer_signature_invalid",
+              "agreed_terms_seller_signature_invalid",
+              "agreed_terms_capture_exceeds_price",
+              "agreed_terms_price_exceeds_max",
+              "agreed_terms_payment_info_mismatch",
+              "agreed_terms_chain_mismatch",
+              "agreed_terms_disabled",
+              "agreed_terms_malformed"
+            ],
+            "type": "string"
+          },
+          "seller_signature_ok": {
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "type": {
+            "const": "agreed_terms_evaluate.v1"
+          },
+          "valid": {
+            "type": "boolean"
+          },
+          "within_price_bounds": {
+            "type": [
+              "boolean",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "type",
+          "valid",
+          "reason_code",
+          "protect_error_code",
+          "within_price_bounds",
+          "buyer_signature_ok",
+          "seller_signature_ok",
+          "checked_at"
+        ],
+        "type": "object"
+      },
+      "ProtectBridgeError": {
+        "properties": {
+          "code": {
+            "enum": [
+              "E_BAD_REQUEST",
+              "E_UNAUTHORIZED",
+              "E_SIGNATURE",
+              "E_IDEMPOTENCY_CONFLICT",
+              "E_RATE_LIMITED",
+              "E_PAYLOAD_TOO_LARGE",
+              "E_BRIDGE_UNAVAILABLE",
+              "E_INVALID_DECLARATION"
+            ],
+            "type": "string"
+          },
+          "message": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "code",
+          "message"
+        ],
+        "type": "object"
+      },
+      "ProtectDeclarationEvaluateRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "bodyJson": {
+            "nullable": true
+          },
+          "declarationHash": {
+            "pattern": "^0x[0-9a-fA-F]{64}$",
+            "type": "string"
+          },
+          "hasBodyRevealProof": {
+            "type": "boolean"
+          },
+          "observedAt": {
+            "minimum": 0,
+            "type": "integer"
+          },
+          "origin": {
+            "type": "string"
+          },
+          "responseBytes": {
+            "minimum": 0,
+            "type": "integer"
+          },
+          "zktls": {
+            "oneOf": [
+              {
+                "additionalProperties": false,
+                "properties": {
+                  "latencyMs": {
+                    "minimum": 0,
+                    "type": "integer"
+                  }
+                },
+                "required": [
+                  "latencyMs"
+                ],
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "origin",
+          "declarationHash",
+          "observedAt",
+          "responseBytes",
+          "bodyJson",
+          "hasBodyRevealProof",
+          "zktls"
+        ],
+        "type": "object"
+      },
+      "ProtectDeclarationEvaluateResponse": {
+        "additionalProperties": false,
+        "properties": {
+          "pass": {
+            "type": "boolean"
+          },
+          "type": {
+            "enum": [
+              "declaration_evaluate.v1"
+            ],
+            "type": "string"
+          },
+          "violations": {
+            "items": {
+              "pattern": "^rule_violation:(schema|size|freshness|latency)$",
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "type",
+          "violations",
+          "pass"
+        ],
+        "type": "object"
+      },
+      "ProtectDeclarationRegistration": {
+        "additionalProperties": false,
+        "properties": {
+          "acceptance": {
+            "$ref": "#/components/schemas/DeclarationAcceptanceV2"
+          },
+          "declarationHash": {
+            "pattern": "^0x[0-9a-fA-F]{64}$",
+            "type": "string"
+          },
+          "idempotencyKey": {
+            "pattern": "^0x[0-9a-fA-F]{64}$",
+            "type": "string"
+          },
+          "jsonSchema": {
+            "additionalProperties": true,
+            "type": "object"
+          },
+          "keyId": {
+            "type": "string"
+          },
+          "origin": {
+            "type": "string"
+          },
+          "signature": {
+            "pattern": "^0x[0-9a-fA-F]+$",
+            "type": "string"
+          },
+          "type": {
+            "enum": [
+              "protect_declaration_registration.v1"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "type",
+          "idempotencyKey",
+          "origin",
+          "declarationHash",
+          "acceptance",
+          "jsonSchema",
+          "keyId",
+          "signature"
+        ],
+        "type": "object"
+      },
+      "ProtectEvidencePublicV1": {
+        "properties": {
+          "blend_applied": {
+            "type": "boolean"
+          },
+          "blend_weight": {
+            "maximum": 0.5,
+            "minimum": 0,
+            "type": "number"
+          },
+          "count_bucket": {
+            "enum": [
+              "0",
+              "1-2",
+              "3-9",
+              "10+"
+            ],
+            "type": "string"
+          },
+          "distinct_payers_30d": {
+            "oneOf": [
+              {
+                "minimum": 0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "fail_30d": {
+            "oneOf": [
+              {
+                "minimum": 0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "fail_breakdown": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "properties": {
+                  "body_reveal": {
+                    "type": "integer"
+                  },
+                  "declaration_mismatch": {
+                    "type": "integer"
+                  },
+                  "equivocation": {
+                    "type": "integer"
+                  },
+                  "other": {
+                    "type": "integer"
+                  },
+                  "undecryptable": {
+                    "type": "integer"
+                  },
+                  "zktls_mismatch": {
+                    "type": "integer"
+                  }
+                },
+                "required": [
+                  "equivocation",
+                  "body_reveal",
+                  "zktls_mismatch",
+                  "undecryptable",
+                  "declaration_mismatch",
+                  "other"
+                ],
+                "type": "object"
+              }
+            ]
+          },
+          "last_decided_at": {
+            "description": "Latest eligible protect_outcomes decidedAt when status is qualified; null when counts are masked (insufficient_independence or no_data) so a timestamp cannot hint at a single purchase.",
+            "oneOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "pass_30d": {
+            "oneOf": [
+              {
+                "minimum": 0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "pass_rate_30d": {
+            "oneOf": [
+              {
+                "maximum": 1,
+                "minimum": 0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "resolved_30d": {
+            "oneOf": [
+              {
+                "minimum": 0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "status": {
+            "enum": [
+              "qualified",
+              "insufficient_independence",
+              "no_data"
+            ],
+            "type": "string"
+          },
+          "wilson_lower_bound": {
+            "oneOf": [
+              {
+                "maximum": 1,
+                "minimum": 0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "status",
+          "count_bucket",
+          "resolved_30d",
+          "distinct_payers_30d",
+          "pass_30d",
+          "fail_30d",
+          "pass_rate_30d",
+          "wilson_lower_bound",
+          "fail_breakdown",
+          "blend_weight",
+          "blend_applied",
+          "last_decided_at"
+        ],
+        "type": "object"
+      },
+      "ProtectOrderOutcomeReport": {
+        "properties": {
+          "affiliated": {
+            "type": "boolean"
+          },
+          "amount": {
+            "pattern": "^[0-9]+$",
+            "type": "string"
+          },
+          "batchId": {
+            "oneOf": [
+              {
+                "minimum": 0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "captureTxHash": {
+            "oneOf": [
+              {
+                "pattern": "^0x[0-9a-fA-F]{64}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "chain": {
+            "type": "string"
+          },
+          "decidedAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "idempotencyKey": {
+            "pattern": "^0x[0-9a-fA-F]{64}$",
+            "type": "string"
+          },
+          "itemIndex": {
+            "oneOf": [
+              {
+                "minimum": 0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "keyId": {
+            "type": "string"
+          },
+          "lane": {
+            "enum": [
+              "anvil",
+              "lite",
+              "full"
+            ],
+            "type": "string"
+          },
+          "origin": {
+            "type": "string"
+          },
+          "paymentInfoHash": {
+            "pattern": "^0x[0-9a-fA-F]{64}$",
+            "type": "string"
+          },
+          "reasonCodes": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "receiver": {
+            "pattern": "^0x[a-fA-F]{40}$",
+            "type": "string"
+          },
+          "signature": {
+            "pattern": "^0x[0-9a-fA-F]*$",
+            "type": "string"
+          },
+          "token": {
+            "pattern": "^0x[a-fA-F]{40}$",
+            "type": "string"
+          },
+          "type": {
+            "enum": [
+              "protect_outcome.v1"
+            ],
+            "type": "string"
+          },
+          "verdict": {
+            "enum": [
+              "pass",
+              "fail"
+            ],
+            "type": "string"
+          },
+          "voidTxHash": {
+            "oneOf": [
+              {
+                "pattern": "^0x[0-9a-fA-F]{64}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "type",
+          "idempotencyKey",
+          "paymentInfoHash",
+          "itemIndex",
+          "batchId",
+          "lane",
+          "chain",
+          "token",
+          "receiver",
+          "origin",
+          "amount",
+          "verdict",
+          "reasonCodes",
+          "captureTxHash",
+          "voidTxHash",
+          "decidedAt",
+          "affiliated",
+          "keyId",
+          "signature"
+        ],
+        "type": "object"
+      },
+      "ProtectOutcomeAck": {
+        "properties": {
+          "accepted": {
+            "type": "boolean"
+          },
+          "replay": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "accepted",
+          "replay"
+        ],
+        "type": "object"
+      },
+      "ProtectTrustScoreView": {
+        "properties": {
+          "asOf": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "chain": {
+            "type": "string"
+          },
+          "evidence": {
+            "properties": {
+              "delivered": {
+                "type": "integer"
+              },
+              "inconclusive4xx": {
+                "type": "integer"
+              },
+              "notDelivered": {
+                "type": "integer"
+              },
+              "resultUnseen": {
+                "type": "integer"
+              },
+              "settled": {
+                "type": "integer"
+              }
+            },
+            "required": [
+              "settled",
+              "delivered",
+              "notDelivered",
+              "resultUnseen",
+              "inconclusive4xx"
+            ],
+            "type": "object"
+          },
+          "keyId": {
+            "type": "string"
+          },
+          "origin": {
+            "type": "string"
+          },
+          "payTo": {
+            "oneOf": [
+              {
+                "pattern": "^0x[a-fA-F]{40}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "score": {
+            "oneOf": [
+              {
+                "maximum": 100,
+                "minimum": 0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "signature": {
+            "pattern": "^0x[0-9a-fA-F]*$",
+            "type": "string"
+          },
+          "ttlSeconds": {
+            "maximum": 3600,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "type": {
+            "enum": [
+              "vet402_trust.v1"
+            ],
+            "type": "string"
+          },
+          "verdict": {
+            "enum": [
+              "ALLOW",
+              "WARN",
+              "BLOCK",
+              "UNKNOWN"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "type",
+          "origin",
+          "payTo",
+          "chain",
+          "verdict",
+          "score",
+          "evidence",
+          "asOf",
+          "ttlSeconds",
+          "keyId",
+          "signature"
         ],
         "type": "object"
       },
@@ -3633,6 +5035,173 @@
         ],
         "type": "object"
       },
+      "SafePayPlanNextActionV1": {
+        "additionalProperties": false,
+        "properties": {
+          "action_kind": {
+            "enum": [
+              "call_mcp_tool",
+              "call_sdk_protect_pay",
+              "call_standard_x402",
+              "select_alternative",
+              "abort"
+            ],
+            "type": "string"
+          },
+          "mcp_args": {
+            "nullable": true,
+            "type": "object"
+          },
+          "mcp_tool": {
+            "enum": [
+              "find_x402_sellers",
+              "check_x402_seller",
+              "get_agent_trust_profile",
+              "safe_pay_plan",
+              "check_after_payment",
+              null
+            ],
+            "nullable": true,
+            "type": "string"
+          },
+          "protect_recommended": {
+            "type": "boolean"
+          },
+          "reason_code": {
+            "type": "string"
+          },
+          "sdk_call": {
+            "additionalProperties": false,
+            "nullable": true,
+            "properties": {
+              "method": {
+                "const": "protect_pay"
+              },
+              "mode": {
+                "enum": [
+                  "session-batch",
+                  "single-order"
+                ],
+                "type": "string"
+              },
+              "package": {
+                "const": "@vet402/sdk"
+              }
+            },
+            "required": [
+              "package",
+              "method",
+              "mode"
+            ],
+            "type": "object"
+          }
+        },
+        "required": [
+          "action_kind",
+          "protect_recommended",
+          "reason_code"
+        ],
+        "type": "object"
+      },
+      "SafePayProtectBlockV1": {
+        "additionalProperties": false,
+        "properties": {
+          "available": {
+            "type": "boolean"
+          },
+          "fee_base_units": {
+            "nullable": true,
+            "pattern": "^[0-9]+$",
+            "type": "string"
+          },
+          "fee_estimate_basis": {
+            "enum": [
+              "single_order_exact",
+              "session_batch_1usd_target",
+              "unknown_price"
+            ],
+            "type": "string"
+          },
+          "fee_estimate_usd": {
+            "nullable": true,
+            "pattern": "^[0-9]+\\.[0-9]{6}$",
+            "type": "string"
+          },
+          "fee_payer": {
+            "const": "seller_deducted"
+          },
+          "mode": {
+            "enum": [
+              "session-batch",
+              "single-order",
+              null
+            ],
+            "nullable": true,
+            "type": "string"
+          },
+          "protect_error_code": {
+            "enum": [
+              "E_SCORE_BLOCK",
+              "E_SESSION_UNECONOMIC",
+              "E_BELOW_SINGLE_MIN",
+              null
+            ],
+            "nullable": true,
+            "type": "string"
+          },
+          "reason_code": {
+            "enum": [
+              "eligible",
+              "seller_not_registered",
+              "warn_use_escrow",
+              "warn_unprotected",
+              "score_blocked",
+              "session_uneconomic",
+              "below_single_min",
+              "above_lite_max",
+              "bridge_unavailable",
+              "amount_unknown",
+              "amount_unverified",
+              "not_in_catalog",
+              "recommendation_unavailable",
+              "invalid_amount_usd",
+              "live_quote_unavailable"
+            ],
+            "type": "string"
+          },
+          "sdk_method": {
+            "const": "protect_pay"
+          },
+          "sdk_package": {
+            "const": "@vet402/sdk"
+          },
+          "session_batch_1usd_fee_usd": {
+            "const": "0.010000"
+          },
+          "session_budget_max_usd": {
+            "const": "5.000000"
+          },
+          "session_budget_min_usd": {
+            "const": "0.500000"
+          }
+        },
+        "required": [
+          "available",
+          "mode",
+          "reason_code",
+          "protect_error_code",
+          "fee_payer",
+          "fee_estimate_basis",
+          "fee_base_units",
+          "fee_estimate_usd",
+          "session_batch_1usd_fee_usd",
+          "session_budget_min_usd",
+          "session_budget_max_usd",
+          "sdk_package",
+          "sdk_method"
+        ],
+        "type": "object"
+      },
       "ScoreBreakdown": {
         "description": "N-21 explainability. Decomposition of the chain score into its four weighted components plus the sybil adjustment — the exact arithmetic of the weighting, so it cannot disagree with trustScore. Omitted on hard-blocked verdicts where no weighting ran. The manual whitelist/ blacklist layer is intentionally excluded (see manualOverride).",
         "properties": {
@@ -3747,6 +5316,100 @@
           "deprecated",
           "deprecation",
           "rules_version"
+        ],
+        "type": "object"
+      },
+      "SellerAttestationV1": {
+        "properties": {
+          "attestation_id": {
+            "pattern": "^att_[a-zA-Z0-9]{16,48}$",
+            "type": "string"
+          },
+          "erc8004_agent_id": {
+            "oneOf": [
+              {
+                "pattern": "^[0-9]{1,78}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "neutrality_policy_version": {
+            "enum": [
+              "v1-frequency-only"
+            ],
+            "type": "string"
+          },
+          "origin": {
+            "maxLength": 253,
+            "type": "string"
+          },
+          "period_end": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "period_start": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "protect_evidence": {
+            "$ref": "#/components/schemas/ProtectEvidencePublicV1"
+          },
+          "signature_envelope": {
+            "$ref": "#/components/schemas/Vet402TrustSignatureEnvelope"
+          },
+          "type": {
+            "enum": [
+              "seller_attestation.v1"
+            ],
+            "type": "string"
+          },
+          "vet402_evidence": {
+            "properties": {
+              "delivered": {
+                "minimum": 0,
+                "type": "integer"
+              },
+              "inconclusive4xx": {
+                "minimum": 0,
+                "type": "integer"
+              },
+              "notDelivered": {
+                "minimum": 0,
+                "type": "integer"
+              },
+              "resultUnseen": {
+                "minimum": 0,
+                "type": "integer"
+              },
+              "settled": {
+                "minimum": 0,
+                "type": "integer"
+              }
+            },
+            "required": [
+              "settled",
+              "delivered",
+              "notDelivered",
+              "resultUnseen",
+              "inconclusive4xx"
+            ],
+            "type": "object"
+          }
+        },
+        "required": [
+          "type",
+          "attestation_id",
+          "origin",
+          "period_start",
+          "period_end",
+          "vet402_evidence",
+          "protect_evidence",
+          "erc8004_agent_id",
+          "neutrality_policy_version",
+          "signature_envelope"
         ],
         "type": "object"
       },
@@ -4535,6 +6198,137 @@
         ],
         "type": "object"
       },
+      "VerifyAgreedTermsRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "agreed_terms": {
+            "$ref": "#/components/schemas/AgreedTermsV1"
+          },
+          "capture_amount_base": {
+            "pattern": "^[0-9]+$",
+            "type": "string"
+          },
+          "chain_id": {
+            "pattern": "^[0-9]+$",
+            "type": "string"
+          },
+          "payment_info_hash": {
+            "pattern": "^0x[0-9a-fA-F]{64}$",
+            "type": "string"
+          },
+          "payment_info_max_amount_base": {
+            "pattern": "^[0-9]+$",
+            "type": "string"
+          }
+        },
+        "required": [
+          "agreed_terms",
+          "capture_amount_base",
+          "payment_info_max_amount_base"
+        ],
+        "type": "object"
+      },
+      "VerifyMandateResponseV1": {
+        "additionalProperties": false,
+        "description": "MCP verify_mandate output (P3-1). Listed when MANDATE_VERIFY_ENABLED is true.",
+        "properties": {
+          "checked_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "origin_allowed": {
+            "nullable": true,
+            "type": "boolean"
+          },
+          "reason_code": {
+            "enum": [
+              "mandate_valid",
+              "mandate_expired",
+              "mandate_revoked",
+              "mandate_signature_invalid",
+              "mandate_budget_exceeded",
+              "mandate_origin_disallowed",
+              "mandate_zk_proof_invalid",
+              "revocation_check_unavailable",
+              "mandate_budget_unverified",
+              "mandate_nonce_reused",
+              "mandate_nonce_check_unavailable",
+              "mandate_not_yet_valid",
+              "mandate_datetime_invalid"
+            ],
+            "type": "string"
+          },
+          "requires_refundability": {
+            "nullable": true,
+            "type": "boolean"
+          },
+          "retryable": {
+            "type": "boolean"
+          },
+          "revoked": {
+            "nullable": true,
+            "type": "boolean"
+          },
+          "valid": {
+            "type": "boolean"
+          },
+          "within_budget": {
+            "nullable": true,
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "valid",
+          "revoked",
+          "within_budget",
+          "origin_allowed",
+          "requires_refundability",
+          "reason_code",
+          "retryable",
+          "checked_at"
+        ],
+        "type": "object"
+      },
+      "Vet402TrustSignatureEnvelope": {
+        "properties": {
+          "algorithm": {
+            "enum": [
+              "Ed25519"
+            ],
+            "type": "string"
+          },
+          "canonicalization": {
+            "enum": [
+              "RFC8785-JCS"
+            ],
+            "type": "string"
+          },
+          "expires_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "issued_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "key_id": {
+            "type": "string"
+          },
+          "signature": {
+            "pattern": "^0x[0-9a-fA-F]{128}$",
+            "type": "string"
+          }
+        },
+        "required": [
+          "algorithm",
+          "canonicalization",
+          "key_id",
+          "issued_at",
+          "expires_at",
+          "signature"
+        ],
+        "type": "object"
+      },
       "WatchlistEntry": {
         "properties": {
           "active": {
@@ -4714,7 +6508,7 @@
       "name": "vet402 API Support",
       "url": "https://vet402.com/docs/api"
     },
-    "description": "Independent verification for the x402 agent-payment economy. Scores payee\nwallets and ERC-8004 agents on Base, returns a 0-100 score with an\nALLOW/WARN/BLOCK recommendation, and publishes what happened after those\nverdicts.\n\n**Disclaimer:** Scores are informational only and do not constitute a guarantee,\ncredit assessment, or investment advice. Every response that carries a score or\na published rate carries its own `disclaimer` string in the payload, so the\ncaveat travels with the number.\n\n**Rate limits.** Authenticated calls: a per-account monthly quota (Free 3,000\n/ Pro 50,000 / Scale 500,000), shared across keys, reset at the UTC month\nboundary. Per-key webhook endpoints: Free 1 / Pro 5 / Scale 25. Per-key\nwatchlist targets: Free 10 / Pro 50 / Scale 500 (enforced on create only). Each `/score` is 1 unit; a `/scores/batch` of N agents is N units.\nScored responses carry `X-RateLimit-Limit`, `X-RateLimit-Used`, and\n`X-RateLimit-Remaining`. There is no per-second burst throttle on\nauthenticated calls — you may spend the quota as fast as you like; a `429`\nwith `Retry-After` means the monthly quota is exhausted. Separate IP-based\nabuse throttles (e.g. 60 auth-failures/min/IP) exist only to blunt\nkey-guessing and scraping and are not hit by valid authenticated traffic.\n\nKey-less calls are throttled per IP instead. Every response on those paths\ncarries `RateLimit-Limit` — the ceiling for that path, true for every caller.\n`RateLimit-Remaining` and `RateLimit-Reset` (IETF draft names, distinct from\nthe `X-RateLimit-*` monthly quota above) are per-caller counters and are sent\nonly on responses a shared cache does not replay to a different caller —\nchiefly the `429`, which also carries `Retry-After`. A CDN-cached `200`\ndeliberately omits them: a counter belonging to whoever populated the cache\nwould be a number that means something other than what it appears to mean.\n\n**Unknown paths.** Any request under `/api/` that matches no route answers\n`404` with a JSON body (`{\"error\":\"not_found\",\"path\":…}`), never an HTML\npage — a mistyped path is safe to feed to the same parser as every other\nresponse.\n",
+    "description": "Independent verification for the x402 agent-payment economy. vet402 pays x402\nendpoints with its own funds, re-reads each payment on-chain, records what came\nback, and publishes ALLOW, WARN, or BLOCK recommendations from those purchases.\nThe legacy 0-100 payee wallet score is deprecated since 2026-09-02 and kept\nonly for callers still migrating. Use GET /api/v1/check or the decision routes\nfor seller checks before payment.\n\n**Disclaimer:** Scores are informational only and do not constitute a guarantee,\ncredit assessment, or investment advice. Every response that carries a score or\na published rate carries its own `disclaimer` string in the payload, so the\ncaveat travels with the number.\n\n**Rate limits.** Authenticated calls: a per-account monthly quota (Free 3,000\n/ Pro 50,000 / Scale 500,000), shared across keys, reset at the UTC month\nboundary. Per-key webhook endpoints: Free 1 / Pro 5 / Scale 25. Per-key\nwatchlist targets: Free 10 / Pro 50 / Scale 500 (enforced on create only). Each `/score` is 1 unit; a `/scores/batch` of N agents is N units.\nScored responses carry `X-RateLimit-Limit`, `X-RateLimit-Used`, and\n`X-RateLimit-Remaining`. There is no per-second burst throttle on\nauthenticated calls — you may spend the quota as fast as you like; a `429`\nwith `Retry-After` means the monthly quota is exhausted. Separate IP-based\nabuse throttles (e.g. 60 auth-failures/min/IP) exist only to blunt\nkey-guessing and scraping and are not hit by valid authenticated traffic.\n\nKey-less calls are throttled per IP instead. Every response on those paths\ncarries `RateLimit-Limit` — the ceiling for that path, true for every caller.\n`RateLimit-Remaining` and `RateLimit-Reset` (IETF draft names, distinct from\nthe `X-RateLimit-*` monthly quota above) are per-caller counters and are sent\nonly on responses a shared cache does not replay to a different caller —\nchiefly the `429`, which also carries `Retry-After`. A CDN-cached `200`\ndeliberately omits them: a counter belonging to whoever populated the cache\nwould be a number that means something other than what it appears to mean.\n\n**Unknown paths.** Any request under `/api/` that matches no route answers\n`404` with a JSON body (`{\"error\":\"not_found\",\"path\":…}`), never an HTML\npage — a mistyped path is safe to feed to the same parser as every other\nresponse.\n",
     "license": {
       "name": "Proprietary"
     },
@@ -5232,7 +7026,7 @@
         ]
       },
       "post": {
-        "description": "Since 2026-10-28. A Model Context Protocol server over Streamable HTTP.\n`https://vet402.com/mcp` is rewritten to this path. Read only and\nkey-less. Without an API key, every tool except check_x402_seller counts toward the free calls of the IP for the UTC day (100, shared with `GET /api/v1/check`, `GET /api/v1/decision` and `GET /api/v1/resources/{resourceId}/decision`). Past that a counted tool answers isError with `keyless_daily_limit` and `get_key_url`. A call with a valid API key is not counted. It serves protocol revision `2025-06-18` (with `initialize`)\nand `2026-07-28` (stateless, `server/discover`) from the same URL and\nkeeps no session. The body is a single JSON-RPC 2.0 message.\n\nTools (all with `readOnlyHint: true`, `destructiveHint: false`,\n`idempotentHint: true`, `openWorldHint: false` and an `outputSchema`):\n`check_x402_seller` (what happened when vet402 paid an x402 URL, with\nthe transaction of each attempt), `check_my_x402_endpoint` (the public\nseller page of a host, the catalogs it is listed in and when vet402 can\nbuy again), `find_x402_sellers` (listings matching a query with the same\nWilson ranking as GET /api/v1/find), `check_payment_proof` (chain read\nof a payment), and `check_8004_agent` (ERC-8004 feedback proof\nre-read, same JSON as GET /api/v1/erc8004/check). Each tool\nresult carries `as_of` and `method_url`. `check_x402_seller` and\n`check_my_x402_endpoint` also carry `record_url` at the top level, and\n`find_x402_sellers` carries it per row. Each result is\nreturned as `structuredContent` and as the same JSON in a text block.\n\nLimits: 120 requests per minute per IP (`MCP_RATE_PER_MIN`), 30 per\nminute per IP for `find_x402_sellers` (`MCP_FIND_RATE_PER_MIN`) and\n30 per         minute per IP for `check_my_x402_endpoint`\n(`MCP_SELLER_RATE_PER_MIN`), 20 per minute per IP for `check_payment_proof`\n(shared with POST /api/v1/payment-proof), and 30 per minute per IP for\n`check_8004_agent` (shared with GET /api/v1/erc8004/check), each on top of\nthe first. The\nrequest body is capped at 64 KB and JSON-RPC batches are refused.\nThe server reads only its own database and makes no outbound request,\nexcept `check_8004_agent`, which reads the public ERC-8004 registry over RPC\nand the feedback's public https feedbackURI (no redirects, 256 KB cap).\nCalls are counted per client kind and UTC day in `client_usage_daily`\n(routes `mcp:initialize`, `mcp:check_x402_seller`,\n`mcp:check_my_x402_endpoint`, `mcp:find_x402_sellers`). Those counts\nhold the UTC day, the route, the client kind and the number, with no\nURL, User-Agent text or IP address. The IP address (an IPv6 address\ncut to its /64) is held in the rate-limit store for the one-minute\nwindow, and the daily log purge deletes the expired rows.\n",
+        "description": "Since 2026-10-28. A Model Context Protocol server over Streamable HTTP.\n`https://vet402.com/mcp` is rewritten to this path. Key-less. Without an API key, every tool except check_x402_seller counts toward the free calls of the IP for the UTC day (100, shared with `GET /api/v1/check`, `GET /api/v1/decision` and `GET /api/v1/resources/{resourceId}/decision`). Past that a counted tool answers isError with `keyless_daily_limit` and `get_key_url`. A call with a valid API key is not counted. It serves protocol revision `2025-06-18` (with `initialize`)\nand `2026-07-28` (stateless, `server/discover`) from the same URL and\nkeeps no session. The body is a single JSON-RPC 2.0 message.\n\nTools (each with an `outputSchema`. `readOnlyHint` is true except on\n`request_payment_approval` and `get_payment_approval`, and\n`destructiveHint` is false except on `get_payment_approval`, which\nclears the signed header once it has returned it):\n`check_x402_seller` (what happened when vet402 paid an x402 URL, with\nthe transaction of each attempt), `check_my_x402_endpoint` (the public\nseller page of a host, the catalogs it is listed in and when vet402 can\nbuy again), `find_x402_sellers` (listings matching a query with the same\nWilson ranking as GET /api/v1/find), `check_payment_proof` (chain read\nof a payment), `check_8004_agent` (ERC-8004 feedback proof\nre-read, same JSON as GET /api/v1/erc8004/check),\n`check_after_payment` (chain read of a payment your wallet sent, same\nread as POST /api/v1/after-pay), `check_nearai_attestation` (the latest\nNEAR AI attestation snapshot vet402 verified), `check_concordium_agent`\n(CIS-8004 badge and vet402 verdict of a Concordium testnet agent),\n`get_purchase_receipts` (signed receipts of purchases vet402 made),\n`safe_pay_plan` (a plan the caller's own wallet can sign),\n`gateway_pay_plan` (Circle Gateway balance of an address and the\nsellers it could pay), `request_payment_approval` (opens a payment\nrequest of up to 5 USDC for a human to sign), `get_payment_approval`\n(its status and, once, the signed header), and `check_github_repo`\n(x402 findings for one public GitHub repository). `as_of` and\n`method_url` are in a result when that tool's `outputSchema` lists them. `check_x402_seller` and\n`check_my_x402_endpoint` also carry `record_url` at the top level, and\n`find_x402_sellers` carries it per row. Each result is\nreturned as `structuredContent` and as the same JSON in a text block.\n\nLimits: 120 requests per minute per IP (`MCP_RATE_PER_MIN`), 30 per\nminute per IP for `find_x402_sellers` (`MCP_FIND_RATE_PER_MIN`) and\n30 per minute per IP for `check_my_x402_endpoint`\n(`MCP_SELLER_RATE_PER_MIN`), 20 per minute per IP for `check_payment_proof`\n(shared with POST /api/v1/payment-proof), 10 per minute per IP for\n`request_payment_approval`, 30 per minute per IP for `get_payment_approval`,\n30 per minute per IP for `check_8004_agent` (shared with GET /api/v1/erc8004/check),\n15 per minute per IP for `gateway_pay_plan` (`MCP_GATEWAY_RATE_PER_MIN`),\nand 6 per minute per IP for `check_github_repo`, each on top of the first. The\nrequest body is capped at 64 KB and JSON-RPC batches are refused.\nMost tools read vet402's own database. The tools that also send outbound\nrequests include `check_8004_agent`, which reads the public ERC-8004 registry over RPC\nand the feedback's public https feedbackURI (no redirects, 256 KB cap),\n`check_payment_proof` and `check_after_payment`, which read the transaction over the\nRPC of its chain, `check_concordium_agent`, which reads vet402-concordium.fly.dev,\n`request_payment_approval`, which requests the x402 URL to read its payment terms,\n`get_payment_approval`, which reads USDC on Base when the signed header is no longer held,\n`check_github_repo`, which downloads one public repository from github.com and\ncodeload.github.com and sends the x402 package names and versions to api.osv.dev, and\n`gateway_pay_plan` (listed when `GATEWAY_PAY_PLAN_ENABLED` is on), which sends the\nwallet address to the Circle Gateway API at gateway-api.circle.com.\nCalls are counted per client kind and UTC day in `client_usage_daily`\n(routes `mcp:initialize`, `mcp:check_x402_seller`,\n`mcp:check_my_x402_endpoint`, `mcp:find_x402_sellers`, `mcp:safe_pay_plan`,\nand since 2026-12-23 `mcp:gateway_pay_plan`). Those counts\nhold the UTC day, the route, the client kind and the number, with no\nURL, User-Agent text or IP address. A tool call that takes a `url` and\nanswers without isError also adds 1 to a count per UTC day, host name of\nthat URL and caller kind (`mcp`, or `self-monitor` for vet402's own monitors)\nin `host_lookup_daily`, with no URL path, query or IP address. The IP address (an IPv6 address\ncut to its /64) is held in the rate-limit store for the one-minute\nwindow, and the daily log purge deletes the expired rows.\n",
         "operationId": "mcpEntry",
         "requestBody": {
           "content": {
@@ -6208,6 +8002,78 @@
         ]
       }
     },
+    "/api/v1/agent-trust": {
+      "get": {
+        "description": "Keyless. Off by default until `AGENT_TRUST_PROFILE_ENABLED` is true (same\nswitch as MCP `get_agent_trust_profile`). Pass at least one of agentId\n(ERC-8004 decimal token id), origin (https seller URL or hostname), or payTo\n(0x address). chain defaults to eip155:8453. Returns agent_trust_profile.v1\nwith identities, catalog listings, aggregate verdict, and an Ed25519\nsignature envelope (RFC 8785 JCS; verify with /.well-known/vet402-keys.json).\n30 requests per minute per IP.\n",
+        "operationId": "getAgentTrustProfile",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "agentId",
+            "required": false,
+            "schema": {
+              "pattern": "^[0-9]{1,78}$",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "origin",
+            "required": false,
+            "schema": {
+              "maxLength": 253,
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "payTo",
+            "required": false,
+            "schema": {
+              "maxLength": 128,
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "chain",
+            "required": false,
+            "schema": {
+              "default": "eip155:8453",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AgentTrustProfileV1"
+                }
+              }
+            },
+            "description": "Signed agent trust profile."
+          },
+          "400": {
+            "description": "missing_query or invalid_agent_id."
+          },
+          "403": {
+            "description": "agent_trust_profile_disabled when AGENT_TRUST_PROFILE_ENABLED is off."
+          },
+          "429": {
+            "description": "Rate limited (30 requests per minute per IP)."
+          },
+          "503": {
+            "description": "temporarily_unavailable or signing_unavailable."
+          }
+        },
+        "summary": "Signed agent-level trust profile (public read)",
+        "tags": [
+          "Trust"
+        ]
+      }
+    },
     "/api/v1/agents/verify": {
       "get": {
         "description": "Returns the exact message the agent's on-chain wallet must sign to\nregister a passport, with that wallet resolved from the ERC-8004\nregistry, plus the `issued` timestamp embedded in it (echo it back in\nthe POST). The message binds agentId + wallet + name, optionally a\n`url` line, and an `issued` line (replay guard). `issued` must be\nwithin 10 minutes of the server clock at POST time. Key-less; 30\nrequests per minute per IP.\n\n**Message form changed 2026-09-05 (S-6).** Every signed message now\nopens with `vet402.com — <purpose>` and carries a `domain: vet402.com`\nline, so the wallet's signing view shows which site is asking; the\n`issued` line states its own `(valid 10 minutes)`; and the last line\nsays what the signature does and that it moves no funds. Signatures\nover the pre-2026-09-05 form are still accepted until\n**2026-09-21T00:00:00Z** (the response carries `legacy_message: true`);\nafter that they are refused with `signature_message_legacy_expired`\nrather than a bare `signature_mismatch`. Always fetch the current\nmessage from the GET preview instead of building it locally.\n",
@@ -6740,7 +8606,7 @@
     },
     "/api/v1/billing/seller-plan": {
       "post": {
-        "description": "No API key. vet402 sets the price for 30 days from Base USDC paid to\nthe host in the last 30 days. Under 500 USD the amount is `29000000`.\nFrom 500 USD and under 5000 USD the amount is `99000000`. At 5000 USD\nor more the amount is `299000000`. There is no automatic renewal and\nno API key in the response. Terms are x402 v2, scheme `exact`, network\n`eip155:8453`, asset USDC\n`0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913`, and payTo\n`0x6777E11fB0A7917b8110B7dab9188AA3F6D23986`.\nA request with no `host` and no `PAYMENT-SIGNATURE` returns 402 listing\nthose three amounts, even when the seller-plan tables are absent.\nA proven host with no signature returns 402 whose accepts amount is\nthat host's tier. The body names the tier, the bracket of what the host\nwas paid in the last 30 days (`receivedBracket`, for example\n\"$500 and under $5,000\"), and the window end. It does not give the\nexact amount. When the receipt cannot be counted,\nthat request is 503 `seller_plan_not_ready` and does not name the\nlowest price. A host that is not proven returns 403 `host_not_proven`\nwith `charged` false and no `PAYMENT-REQUIRED` header, before settle.\nProve the host with `POST /api/v1/billing/seller-plan/proof` and\n`POST /api/v1/billing/seller-plan/proof/confirm` first.\nGrant status GET with `x-vet402-seller-plan-proof` may answer 503 with reason `seller_plan_proof_token_hash_not_ready` when the proof hash column is missing, or 200 with `seller_plan_proof_reissue_required` when the host was proven before that column existed.\nA proven host with no listing the plan's re-measure can buy returns\n404 `host_not_listed` with `charged` false and a `detail`, before the\n402 and before settle. A listing counts when it is active in the\nvet402 catalog, paid in USDC on Base, called with GET or POST over https, and\npriced at or under the per-purchase ceiling.\nA signature with no host returns 400 `host_required` before settle.\nThe signed amount must equal the amount in the current 402 for that\nhost. Any other amount (lower or higher), another network, or another\npayTo returns 402 with `charged` false and the current amount, before\nsettle. The same signature sent again does not\nsettle again and does not extend the period. A new signature extends\nthe period by 30 days from the later of the current end and the\ncurrent time. A settle whose result was lost returns 503\n`settlement_unknown` with `charged` `unknown`; send that same\nsignature again to read the result. Sending it again does not settle\nagain. While an earlier payment for the host is not finished, a new\nsignature returns 409 `seller_plan_payment_open` with `charged` false\nand is not settled. An earlier signature the facilitator refused\nbefore settle holds back only new signatures from the same wallet, until\nthe time in `detail`. That earlier signature is not used again: sign a new\none after that time. Two new signatures for the same host at the same\ntime settle at most one; the other is 409 `seller_plan_payment_open`.\nThe 409 body has `retry_after_sec` and `retry_at` (also the\n`Retry-After` header): when an earlier payment that is not yours is\nexpected to close, so a new signature can be sent.\nWhen vet402 reads the earlier payment on chain as\npaid, the plan is applied from it and the new signature is not used.\nA cron reads unfinished payments on chain and applies the plan without\na resend. On HTTP 200, `charged` says whether this call took a payment.\nThe first settle and a later extend set `charged` true. The same\nsignature sent again returns `already_settled` with `charged` false.\nThe same signature sent again while that payment is `verifying`,\n`settling`, or `pending` returns 202 `seller_plan_pending` with\n`charged` `unknown`. A `received` row that has not called settle\ncan still settle on that resend.\nPurchases are counted on\n`GET /api/v1/usage/weekly` as `pro.seller_plan` (ledger route\n`seller:plan-30d`). They are not in `paid_ledger` and not in\n`revenue_4w_atomic`. Every call to this route (the catalog, a host's\nprice, and a signature) is limited to 30 a minute per caller; past that\nthe call is 429 `rate_limited` with a `Retry-After` header, before\nsettle. On that 429, `charged` is false, except when the call\nresends a signature vet402 already received for that host: then\n`charged` is true if it settled, or `unknown` if it is not\nfinished. Send that same signature again after `Retry-After` to\nread the result. When vet402 cannot read\nits records for a signed call, `charged` is `unknown`. A host that is not in\nthe catalog is 404 `host_not_listed` for a new signature; a signature\nalready received for it still returns its result.\n\nThe 402 asks for a signature that lasts 900 seconds (`maxTimeoutSeconds`). A\nnew signature needs at least 36 seconds left when it arrives. With less, the\nanswer is 402 `valid_before_too_soon` and `detail` says to sign again and to\ncheck the clock of the signing device. A refusal the payer can act on\ncarries `detail` with the next step.\n\nPay from an externally owned account (EOA). Contract wallets such as Safe\nare not accepted. An EOA with an EIP-7702 delegation can pay when its own\nkey signs and the delegate contract accepts that signature. A contract\nwallet gets 402 `contract_wallet_not_supported`.\n\nA 200 for a signature that paid before this call has `charged` false and\n`already_paid` true: the plan is paid, and nothing more is owed.\n\nWhen an earlier payment for the host turns out to be paid, a new signature\nis not used, and sending that new signature again is 409\n`seller_plan_signature_refused`.\n\nThe x402Client in @x402/core (used by @x402/fetch) refuses to sign a payment\nabove $1 by default. Set the cap in the client config to the price in the\n402, which is $29, $99 or $299. For the $29 tier: spendControls: {\nmaxAmountPerPayment: \"$29\" }.\n\n```ts\nimport { wrapFetchWithPaymentFromConfig } from \"@x402/fetch\";\nimport { ExactEvmScheme } from \"@x402/evm/exact/client\";\n\n// $29, $99, $299: use the price in the 402 of your host.\nconst fetchWithPayment = wrapFetchWithPaymentFromConfig(fetch, {\n  schemes: [{ network: \"eip155:8453\", client: new ExactEvmScheme(account) }],\n  spendControls: { maxAmountPerPayment: \"$29\" },\n});\n\nconst res = await fetchWithPayment(\"https://vet402.com/api/v1/billing/seller-plan?host=api.example.com\", { method: \"POST\" });\n```\n",
+        "description": "No API key. vet402 sets the price for 30 days from Base USDC paid to\nthe host in the last 30 days. Under 500 USD the amount is `29000000`.\nFrom 500 USD and under 5000 USD the amount is `99000000`. At 5000 USD\nor more the amount is `299000000`. There is no automatic renewal and\nno API key in the response. Terms are x402 v2, scheme `exact`, network\n`eip155:8453`, asset USDC\n`0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913`, and payTo\n`0x6777E11fB0A7917b8110B7dab9188AA3F6D23986`.\nA request with no `host` and no `PAYMENT-SIGNATURE` returns 402 listing\nthose three amounts, even when the seller-plan tables are absent.\nA proven host with no signature returns 402 whose accepts amount is\nthat host's tier. The body names the tier, the bracket of what the host\nwas paid in the last 30 days (`receivedBracket`, for example\n\"$500 and under $5,000\"), and the window end. It does not give the\nexact amount. When the receipt cannot be counted,\nthat request is 503 `seller_plan_not_ready` and does not name the\nlowest price. A host that is not proven returns 403 `host_not_proven`\nwith `charged` false and no `PAYMENT-REQUIRED` header, before settle.\nProve the host with `POST /api/v1/billing/seller-plan/proof` and\n`POST /api/v1/billing/seller-plan/proof/confirm` first.\nGrant status GET with `x-vet402-seller-plan-proof` may answer 503 with reason `seller_plan_proof_token_hash_not_ready` when the proof hash column is missing, or 200 with `seller_plan_proof_reissue_required` when the host was proven before that column existed.\nA proven host with no listing the plan's re-measure can buy returns\n404 `host_not_listed` with `charged` false and a `detail`, before the\n402 and before settle. A listing counts when it is active in the\nvet402 catalog, paid in USDC on Base, called with GET or POST over https, and\npriced at or under the per-purchase ceiling.\nA signature with no host returns 400 `host_required` before settle.\nThe signed amount must equal the amount in the current 402 for that\nhost. Any other amount (lower or higher), another network, or another\npayTo returns 402 with `charged` false and the current amount, before\nsettle. The same signature sent again does not\nsettle again and does not extend the period. A new signature extends\nthe period by 30 days from the later of the current end and the\ncurrent time. A settle whose result was lost returns 503\n`settlement_unknown` with `charged` `unknown`; send that same\nsignature again to read the result. Sending it again does not settle\nagain. While an earlier payment for the host is not finished, a new\nsignature returns 409 `seller_plan_payment_open` with `charged` false\nand is not settled. An earlier signature the facilitator refused\nbefore settle holds back only new signatures from the same wallet, until\n`retry_at`. vet402 never settles that earlier signature. Two new\nsignatures for the same host at the same\ntime settle at most one; the other is 409 `seller_plan_payment_open`.\nThe 409 body has `retry_after_sec` and `retry_at` (also the\n`Retry-After` header). When the earlier payment is still being checked,\nthe body also has `earlier_payment` `checking` and `retry_at` is one\nminute away. `detail` has four sentences: an earlier payment for this host is still\nbeing checked or not finished yet, if it is yours send that same\nPAYMENT-SIGNATURE again to read its result, otherwise sign a new\nauthorization after `retry_at`, and this signature will not be charged.\nWhen vet402 reads the earlier payment on chain as paid, the plan is\napplied from it and the new signature is not used. Sending a signature\nthat was refused with 409 `seller_plan_payment_open` again later returns\n409 `seller_plan_signature_refused` with `charged` false and does not\nsettle.\nA cron reads unfinished payments on chain and applies the plan without\na resend. On HTTP 200, `charged` says whether this call took a payment.\nThe first settle and a later extend set `charged` true. The same\nsignature sent again returns `already_settled` with `charged` false.\nThe same signature sent again while that payment is `verifying`,\n`settling`, or `pending` returns 202 `seller_plan_pending` with\n`charged` `unknown`. A `received` row that has not called settle\ncan still settle on that resend.\nPurchases are counted on\n`GET /api/v1/usage/weekly` as `pro.seller_plan` (ledger route\n`seller:plan-30d`). They are not in `paid_ledger` and not in\n`revenue_4w_atomic`. Every call to this route (the catalog, a host's\nprice, and a signature) is limited to 30 a minute per caller; past that\nthe call is 429 `rate_limited` with a `Retry-After` header, before\nsettle. On that 429, `charged` is false, except when the call\nresends a signature vet402 already received for that host: then\n`charged` is true if it settled, or `unknown` if it is not\nfinished. Send that same signature again after `Retry-After` to\nread the result. When vet402 cannot read\nits records for a signed call, `charged` is `unknown`. A host that is not in\nthe catalog is 404 `host_not_listed` for a new signature; a signature\nalready received for it still returns its result.\n\nThe 402 asks for a signature that lasts 900 seconds (`maxTimeoutSeconds`). A\nnew signature needs at least 36 seconds left when it arrives. With less, the\nanswer is 402 `valid_before_too_soon` and `detail` says to sign again and to\ncheck the clock of the signing device. A refusal the payer can act on\ncarries `detail` with the next step.\n\nPay from an externally owned account (EOA). Contract wallets such as Safe\nare not accepted. An EOA with an EIP-7702 delegation can pay when its own\nkey signs and the delegate contract accepts that signature. A contract\nwallet gets 402 `contract_wallet_not_supported`.\n\nA 200 for a signature that paid before this call has `charged` false and\n`already_paid` true: the plan is paid, and nothing more is owed.\n\nWhen an earlier payment for the host turns out to be paid, a new signature\nis not used. Sending that new signature again is 409\n`seller_plan_signature_refused` with `charged` false, from the browser pay\nflow and from the API. Send the PAYMENT-SIGNATURE of the earlier payment to\nread its result. To pay, sign a new authorization.\n\nThe x402Client in @x402/core (used by @x402/fetch) refuses to sign a payment\nabove $1 by default. Set the cap in the client config to the price in the\n402, which is $29, $99 or $299. For the $29 tier: spendControls: {\nmaxAmountPerPayment: \"$29\" }.\n\n```ts\nimport { wrapFetchWithPaymentFromConfig } from \"@x402/fetch\";\nimport { ExactEvmScheme } from \"@x402/evm/exact/client\";\n\n// $29, $99, $299: use the price in the 402 of your host.\nconst fetchWithPayment = wrapFetchWithPaymentFromConfig(fetch, {\n  schemes: [{ network: \"eip155:8453\", client: new ExactEvmScheme(account) }],\n  spendControls: { maxAmountPerPayment: \"$29\" },\n});\n\nconst res = await fetchWithPayment(\"https://vet402.com/api/v1/billing/seller-plan?host=api.example.com\", { method: \"POST\" });\n```\n",
         "operationId": "buySellerPlan",
         "parameters": [
           {
@@ -6782,7 +8648,7 @@
             "description": "host_not_listed (no listing the plan's re-measure can buy). charged false. No PAYMENT-REQUIRED header. Not settled."
           },
           "409": {
-            "description": "payment_already_used, authorization_conflict, or seller_plan_payment_open (an earlier payment for the host is not finished; resend that signature), or seller_plan_signature_refused (an earlier payment applied the plan, so this signature is not used). charged false. Not settled. payment_already_used has charged `unknown` when the signature was used on chain before vet402 had a record of it. The plan is not applied then, and `detail` says to write to support@vet402.com with the transaction.\n"
+            "description": "payment_already_used, authorization_conflict, or seller_plan_payment_open (an earlier payment for the host is not finished; send that payment's PAYMENT-SIGNATURE to read its result, and do not expect this new signature to settle. Resending it returns seller_plan_signature_refused), or seller_plan_signature_refused (this signature was refused at seller_plan_payment_open, or an earlier payment applied the plan so this signature is not used). charged false. Not settled. No Retry-After header on seller_plan_signature_refused. Do not send a refused signature again. When vet402 could not save the refusal, the answer is the same, and a resend after the earlier payment has closed can be settled. payment_already_used has charged `unknown` when the signature was used on chain before vet402 had a record of it. The plan is not applied then, and `detail` says to write to support@vet402.com with the transaction.\n"
           },
           "429": {
             "description": "rate_limited. Retry-After header. Not settled by this call. charged false, or true / unknown when the call resends a signature already received for the host.\n"
@@ -6945,7 +8811,7 @@
     },
     "/api/v1/check": {
       "get": {
-        "description": "Key-less REST twin of the hosted MCP tool `check_x402_seller`. Returns the\nsame JSON document the tool returns (`recommendation`, `delivery`, the five\nlatest purchases with explorer links, `verified_terms`,\n`verified_pay_to_by_network`, `listing_sources`).\nUses the same cached readers as `POST /mcp` tools/call. Counts against the\nsame per-IP rate limit as `GET /api/v1/resolve`.\nWithout an API key, the first 100 calls per IP each UTC day are free, counted together across `GET /api/v1/check` (and the /check page), `GET /api/v1/decision`, `GET /api/v1/resources/{resourceId}/decision` and the MCP tools except check_x402_seller. `POST /api/v1/check/presign` and `GET /api/v1/resolve` are not counted.\nAfter that the call answers 402 `keyless_daily_limit` with x402 payment terms ($0.002 in USDC on Base, no MPP on this route), or 429 `keyless_daily_limit` when no Base payment rail is configured, for a URL vet402 has a verdict for. The 402 carries no part of the verdict. A URL vet402 has no verdict for (not in the catalog, or no listing on the named network) still gets the free answer with `get_key_url`, and no payment is asked. `get_key_url` carries a `ref`. A call with a valid API key is not counted. A paid call is settled only when it answers 200 with a verdict.\nResponses are not shared\nacross callers (`Cache-Control: private, no-store`) because\n`RateLimit-Remaining` is per IP.\n`url` must be an absolute https URL (up to 2048 characters), like MCP\n`check_x402_seller`.\nOptional `method` is an HTTP method name (1–10 letters), like `/resolve`.\nOptional `network` is a CAIP-2 id or a published slug (`base`, `solana`).\nWhen several catalog listings share the same URL and method (siblings), vet402\npicks one primary listing: if `network` is set, the primary is the first-listed\n**active** row on that chain (`status = 'active'`, then oldest `first_seen_at`,\nthen `id`). If that chain has no active listing, `recommendation` is null,\n`network_unmatched` is true, and the other listings are in `same_resource_listings`.\nWhen `network` is omitted, the primary prefers an **active** listing on the SDK\ndefault chain (Base, `eip155:8453`) before the same pick order across all siblings.\nA pinned `endpoint` id (keyless `GET /api/v1/check` only) always answers that listing,\nregardless of `network`.\nNo query parameters other than `url`, `method`, `network`, and (keyless check\nonly) `endpoint`; duplicates or unknown names are 400 `invalid_query` with\n`allowed`. Bad `url` is 400 `invalid_url`; bad `method` is 400\n`invalid_method`; bad `network` is 400 `invalid_network`. Store read errors\nare 503 `temporarily_unavailable` (`Cache-Control: no-store`).\nWhen VET402_RECEIPT_SIGNER_KEY is set, the body also carries receipt\n(input_sha256, verdict, as_of, signer, signature). POST\n/api/v1/receipts/verify checks that signature with no API key. When\nthe variable is unset, receipt is omitted and the rest of the body\nstays as it is.\nNo API key is needed and a key does not change the answer. A request that\nsends an Authorization header gets `x-vet402-key` back: `valid`,\n`invalid` (a Bearer key vet402 checked and refused), `ignored` (not a\nBearer key) or `unchecked` (the key store could not be read). An invalid\nkey is not a 401 here: the answer is still returned, and the 200 body\ncarries `api_key` with `status: \"invalid\"`, `used: false`, a `message`\nand links to manage or get a key. Keyed routes such as\n`GET /api/v1/decision` answer 401 `invalid_api_key` for the same key.\nA request with no Authorization header gets no `x-vet402-key`, and its\n200 body carries `api_key` with `get` and `adds` (where a free key helps).\n",
+        "description": "Key-less REST twin of the hosted MCP tool `check_x402_seller`. Returns the\nsame JSON document the tool returns (`recommendation`, `delivery`, the five\nlatest purchases with explorer links, `verified_terms`,\n`verified_pay_to_by_network`, `listing_sources`).\nUses the same cached readers as `POST /mcp` tools/call. Counts against the\nsame per-IP rate limit as `GET /api/v1/resolve`.\nWithout an API key, the first 100 calls per IP each UTC day are free, counted together across `GET /api/v1/check` (and the /check page), `GET /api/v1/decision`, `GET /api/v1/resources/{resourceId}/decision` and the MCP tools except check_x402_seller. `POST /api/v1/check/presign` and `GET /api/v1/resolve` are not counted.\nAfter that the call answers 402 `keyless_daily_limit` with x402 payment terms ($0.002 in USDC on Base, no MPP on this route), or 429 `keyless_daily_limit` when no Base payment rail is configured, for a URL vet402 has a verdict for. The 402 carries no part of the verdict. A URL vet402 has no verdict for (not in the catalog, or no listing on the named network) still gets the free answer with `get_key_url`, and no payment is asked. `get_key_url` carries a `ref`. A call with a valid API key is not counted. A paid call is settled only when it answers 200 with a verdict.\nResponses are not shared\nacross callers (`Cache-Control: private, no-store`) because\n`RateLimit-Remaining` is per IP.\nEach 200 answer adds 1 to a count per UTC day, host name of `url` and caller kind in\n`host_lookup_daily`, with no IP address, URL path, query or API key.\n`url` must be an absolute https URL (up to 2048 characters), like MCP\n`check_x402_seller`.\nOptional `method` is an HTTP method name (1–10 letters), like `/resolve`.\nOptional `network` is a CAIP-2 id or a published slug (`base`, `solana`).\nWhen several catalog listings share the same URL and method (siblings), vet402\npicks one primary listing: if `network` is set, the primary is the first-listed\n**active** row on that chain (`status = 'active'`, then oldest `first_seen_at`,\nthen `id`). If that chain has no active listing, `recommendation` is null,\n`network_unmatched` is true, and the other listings are in `same_resource_listings`.\nWhen `network` is omitted, the primary prefers an **active** listing on the SDK\ndefault chain (Base, `eip155:8453`) before the same pick order across all siblings.\nA pinned `endpoint` id (keyless `GET /api/v1/check` only) always answers that listing,\nregardless of `network`.\nNo query parameters other than `url`, `method`, `network`, and (keyless check\nonly) `endpoint`; duplicates or unknown names are 400 `invalid_query` with\n`allowed`. Bad `url` is 400 `invalid_url`; bad `method` is 400\n`invalid_method`; bad `network` is 400 `invalid_network`. Store read errors\nare 503 `temporarily_unavailable` (`Cache-Control: no-store`).\nWhen VET402_RECEIPT_SIGNER_KEY is set, the body also carries receipt\n(input_sha256, verdict, as_of, signer, signature). POST\n/api/v1/receipts/verify checks that signature with no API key. When\nthe variable is unset, receipt is omitted and the rest of the body\nstays as it is.\nNo API key is needed and a key does not change the answer. A request that\nsends an Authorization header gets `x-vet402-key` back: `valid`,\n`invalid` (a Bearer key vet402 checked and refused), `ignored` (not a\nBearer key) or `unchecked` (the key store could not be read). An invalid\nkey is not a 401 here: the answer is still returned, and the 200 body\ncarries `api_key` with `status: \"invalid\"`, `used: false`, a `message`\nand links to manage or get a key. Keyed routes such as\n`GET /api/v1/decision` answer 401 `invalid_api_key` for the same key.\nA request with no Authorization header gets no `x-vet402-key`, and its\n200 body carries `api_key` with `get` and `adds` (where a free key helps).\n",
         "operationId": "checkX402Seller",
         "parameters": [
           {
@@ -8858,6 +10724,44 @@
               "minLength": 3,
               "type": "string"
             }
+          },
+          {
+            "description": "When PROTECT_RANKING_BLEND_ENABLED is true (default off), true keeps only sellers whose\nlisting host and pay_to both match the signed Protect registry. When the flag is off,\ntrue is 400 invalid_query with reason_code protect_ranking_blend_disabled.\n",
+            "in": "query",
+            "name": "protect_supported",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "When PROTECT_RANKING_BLEND_ENABLED is true (default off), a comma-separated list of up to\nfive controlled capability tags (same vocabulary as MCP find_x402_sellers). Unknown tags\nare 400 invalid_capability_tag. When the flag is off, a non-empty list is 400 invalid_query\nwith reason_code protect_ranking_blend_disabled.\nWhen the flag is on and this filter is sent but the tag table is unavailable, the handler\nreturns 503 temporarily_unavailable with reason capability_tags_unavailable.\n",
+            "in": "query",
+            "name": "capability_tags",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "The chain of an asset the caller already holds, as a CAIP-2 id or a published slug such as\nbase or solana. Send it together with pay_asset. For each use word the handler reads up to 500\ncandidates that meet the delivered bar, then leaves out listings whose 402 does not accept that\nasset on that chain. Each listing kept carries a pay_with object. One of the two alone, or an\nunknown chain, is 400 invalid_pay_with with reason. When either is sent, allowed in a 400\ninvalid_query also lists pay_network and pay_asset.\n",
+            "in": "query",
+            "name": "pay_network",
+            "required": false,
+            "schema": {
+              "maxLength": 128,
+              "type": "string"
+            }
+          },
+          {
+            "description": "The asset on pay_network: an asset id (EVM addresses match without case) or one of the\nsymbols USDC, EURC and RLUSD where vet402 knows the id on that chain. Where vet402 has seen\nthe same asset under two ids on a chain (Stellar USDC as a contract id and as USDC with its\nissuer, XRPL RLUSD as a hex currency code and as RLUSD), either id matches both. An unknown\nsymbol is 400 invalid_pay_with with reason unknown_asset_symbol.\n",
+            "in": "query",
+            "name": "pay_asset",
+            "required": false,
+            "schema": {
+              "maxLength": 128,
+              "type": "string"
+            }
           }
         ],
         "responses": {
@@ -8912,6 +10816,21 @@
                             ],
                             "type": "object"
                           },
+                          "capability_tags": {
+                            "description": "Operator-assigned capability tags for the listing. Null when PROTECT_RANKING_BLEND_ENABLED is true and the tag table cannot be read. An empty array means the listing has no registered tags.",
+                            "items": {
+                              "type": "string"
+                            },
+                            "nullable": true,
+                            "type": "array"
+                          },
+                          "capability_tags_reason": {
+                            "description": "Present with a null capability_tags value when the tag table cannot be read.",
+                            "enum": [
+                              "capability_tags_unavailable"
+                            ],
+                            "type": "string"
+                          },
                           "delivered_30d": {
                             "type": "integer"
                           },
@@ -8937,9 +10856,86 @@
                           "paid_attempts_30d": {
                             "type": "integer"
                           },
+                          "pay_with": {
+                            "description": "Present when pay_network and pay_asset are sent.",
+                            "properties": {
+                              "accept": {
+                                "description": "The first entry of the listing's 402 accepts on that chain with that asset, as the seller published it. amount is in the base units of the asset.",
+                                "properties": {
+                                  "amount": {
+                                    "nullable": true,
+                                    "type": "string"
+                                  },
+                                  "asset": {
+                                    "type": "string"
+                                  },
+                                  "network": {
+                                    "type": "string"
+                                  },
+                                  "pay_to": {
+                                    "nullable": true,
+                                    "type": "string"
+                                  },
+                                  "scheme": {
+                                    "nullable": true,
+                                    "type": "string"
+                                  }
+                                },
+                                "required": [
+                                  "network",
+                                  "asset",
+                                  "amount",
+                                  "pay_to",
+                                  "scheme"
+                                ],
+                                "type": "object"
+                              },
+                              "delivered_on_asset_30d": {
+                                "type": "integer"
+                              },
+                              "last_delivered_on_asset_at": {
+                                "format": "date-time",
+                                "nullable": true,
+                                "type": "string"
+                              },
+                              "last_delivered_on_asset_tx_url": {
+                                "format": "uri",
+                                "nullable": true,
+                                "type": "string"
+                              },
+                              "paid_attempts_on_asset_30d": {
+                                "type": "integer"
+                              },
+                              "verdict": {
+                                "enum": [
+                                  "delivered_with_this_asset",
+                                  "paid_with_this_asset_not_delivered",
+                                  "delivered_with_other_payment_only"
+                                ],
+                                "type": "string"
+                              }
+                            },
+                            "required": [
+                              "accept",
+                              "verdict",
+                              "paid_attempts_on_asset_30d",
+                              "delivered_on_asset_30d",
+                              "last_delivered_on_asset_at",
+                              "last_delivered_on_asset_tx_url"
+                            ],
+                            "type": "object"
+                          },
                           "price_usd": {
                             "nullable": true,
                             "type": "number"
+                          },
+                          "protect_adjusted_lower_bound": {
+                            "description": "Present with wilson_lower_bound when PROTECT_RANKING_BLEND_ENABLED is true, including plain find with no discovery filter.",
+                            "type": "number"
+                          },
+                          "protect_supported": {
+                            "description": "Whether the listing host and pay_to match the signed Protect registry.",
+                            "type": "boolean"
                           },
                           "rank": {
                             "description": "Call order, starting at 1.",
@@ -8966,6 +10962,10 @@
                           "url": {
                             "format": "uri",
                             "type": "string"
+                          },
+                          "wilson_lower_bound": {
+                            "description": "Present on each alternative when PROTECT_RANKING_BLEND_ENABLED is true, including plain find with no discovery filter.",
+                            "type": "number"
                           }
                         },
                         "required": [
@@ -9002,6 +11002,39 @@
                     "method_url": {
                       "format": "uri",
                       "type": "string"
+                    },
+                    "pay_with": {
+                      "description": "Present when pay_network and pay_asset are sent. payable counts listings that fit the job, meet the delivered bar and accept that asset. not_payable counts the ones that fit the job and meet the delivered bar but do not accept that asset on that chain.",
+                      "properties": {
+                        "asset": {
+                          "type": "string"
+                        },
+                        "network": {
+                          "type": "string"
+                        },
+                        "not_payable": {
+                          "type": "integer"
+                        },
+                        "payable": {
+                          "type": "integer"
+                        },
+                        "rule": {
+                          "type": "string"
+                        },
+                        "symbol": {
+                          "nullable": true,
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "network",
+                        "asset",
+                        "symbol",
+                        "payable",
+                        "not_payable",
+                        "rule"
+                      ],
+                      "type": "object"
                     },
                     "query_terms": {
                       "items": {
@@ -9070,6 +11103,17 @@
                         },
                         "message": {
                           "type": "string"
+                        },
+                        "reason": {
+                          "description": "Present with invalid_pay_with.",
+                          "enum": [
+                            "missing_pay_network",
+                            "missing_pay_asset",
+                            "unknown_pay_network",
+                            "invalid_pay_asset",
+                            "unknown_asset_symbol"
+                          ],
+                          "type": "string"
                         }
                       },
                       "type": "object"
@@ -9078,7 +11122,7 @@
                 }
               }
             },
-            "description": "invalid_query or invalid_url."
+            "description": "invalid_query, invalid_url or invalid_pay_with."
           },
           "429": {
             "description": "Rate limited"
@@ -9545,6 +11589,108 @@
         "summary": "Earlier listings that may resemble one catalog URL",
         "tags": [
           "Observatory"
+        ]
+      }
+    },
+    "/api/v1/mandate/verify": {
+      "post": {
+        "description": "Keyless. Off by default until `MANDATE_VERIFY_ENABLED` is true (same\nswitch as MCP `verify_mandate`). Bodies over 64 KiB return 413.\n60 requests per minute per IP.\n",
+        "operationId": "verifyMandate",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "example": {
+                "mandate": {
+                  "adapter_kind": "ap2_intent_v0",
+                  "allowed_origins_hash": "0x9437f43cf55c13ced64192f7072897dffd9ab55679097ec0af97d4d6d3bc33bd",
+                  "budget_commitment": "0x57377abe2e22493537cc0402a3bf708749862e142ebbca1a17398988d10b6d03",
+                  "chain_id": "eip155:8453",
+                  "delegate_agent": "0x70997970c51812dc3a010c7d01b50e0d17dc79c8",
+                  "disclosure_mode": "minimal",
+                  "expires_at": "2027-01-01T00:00:00.000Z",
+                  "issued_at": "2026-01-01T00:00:00.000Z",
+                  "nonce": "0x1111111111111111111111111111111111111111111111111111111111111111",
+                  "principal_commitment": "0x2222222222222222222222222222222222222222222222222222222222222222",
+                  "proof_system": "none",
+                  "requires_refundability": true,
+                  "revocation_source": {
+                    "kind": "https_signed_list",
+                    "locator": "https://issuer.example/mandate-revocations.json"
+                  },
+                  "signature": "0x9e40185fb18d2543559871533dee4d6dea6a4b0a7c162b2da46c649c5fda5d1d05a252a1b004075a1b1a442c292975683cfc6f63c3c96b23cfccdaf2cae3b4231b",
+                  "type": "mandate.v1",
+                  "zk_proof_hex": null
+                },
+                "requested_amount_base": "500000",
+                "target_origin": "https://seller.example"
+              },
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "mandate": {
+                    "$ref": "#/components/schemas/MandateV1"
+                  },
+                  "requested_amount_base": {
+                    "pattern": "^[0-9]+$",
+                    "type": "string"
+                  },
+                  "target_origin": {
+                    "format": "uri",
+                    "maxLength": 253,
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "mandate",
+                  "requested_amount_base",
+                  "target_origin"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "example": {
+                  "checked_at": "…",
+                  "origin_allowed": null,
+                  "reason_code": "mandate_signature_invalid",
+                  "requires_refundability": null,
+                  "retryable": false,
+                  "revoked": null,
+                  "valid": false,
+                  "within_budget": null
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/VerifyMandateResponseV1"
+                }
+              }
+            },
+            "description": "Verification result."
+          },
+          "400": {
+            "description": "invalid_mandate_input."
+          },
+          "403": {
+            "description": "mandate_verify_disabled when MANDATE_VERIFY_ENABLED is off."
+          },
+          "413": {
+            "description": "body_too_large when the body is over 64 KiB."
+          },
+          "429": {
+            "description": "Rate limited (60 requests per minute per IP)."
+          },
+          "503": {
+            "description": "temporarily_unavailable."
+          }
+        },
+        "summary": "Verify enterprise payment mandate (P3-1)",
+        "tags": [
+          "Trust"
         ]
       }
     },
@@ -11255,7 +13401,7 @@
     },
     "/api/v1/observatory/export.csv": {
       "get": {
-        "description": "One row per attempt that reached a decision, as CSV — a portable audit\ntrail (Phase 4.2 v0). Paid attempts are the rows with status settled,\nsettle_failed, delivered_no_receipt, settle_claimed,\nsettle_claimed_unverifiable or settle_claim_refuted (their count is\n`l1.attempts`); the other rows stopped before signing, with\n`spent_units` 0 and a blank `network`. No new claims are minted here:\nrows are the ledger facts (attempted_at, resource_key, network,\nstatus, amounts, tx_hash, delivery figures). Excludes vet402-side\nnon-events (budget_denied / halted / request_error / in_flight). `days`\nis a decimal integer; a value outside 1..366 or with leading zeros is\nanswered with a 308 to the canonical `?days=` (since 2026-09-29;\n`90.5` or `1e2` are 400 `invalid_days`). Any other query parameter,\nor `days` given twice, is 400 `invalid_query` (since 2026-09-29).\nOptional `include=erc8004_agent` (since 2026-11-17) appends one column at\nthe end, and `include=async_result` (since 2026-12-08) appends two; one\n`include` value per request, any other value is 400 `invalid_include`. Output\ntruncates at 50,000 rows and says so in\nthe `x-vet402-truncated` header. IP-throttled to 6/min. The three CSV\nexports read the store one at a time across all callers; a request\nthat finds another export running gets 503 `export_busy` with\n`Retry-After` (since 2026-09-29). A cell whose text starts with `=`,\n`+`, `-`, `@`, a tab or a carriage return is written with a leading\n`'` so a spreadsheet reads it as text (numbers are left as they are;\nsince 2026-09-29; the same holds for the other two exports).\n\nColumns, in order (columns are only ever appended; existing names,\norder and meaning do not change): `attempted_at`, `resource_key`,\n`network`, `status`, `amount_units`, `spent_units`, `tx_hash`,\n`http_status_paid`, `latency_ms`, `l2_schema`, `held_reason`\n(since 2026-09-17), `request_body`, `request_body_sha256`,\n`settlement_source` (since 2026-09-20), `request_query`,\n`request_query_sha256` (since 2026-09-21), `confirmed_units`\n(since 2026-09-29), `purchase_id` (since 2026-09-29), `l2_reading`\n(since 2026-09-29), `response_sha256`, `response_bytes` (since 2026-11-24).\nWith `?include=erc8004_agent`, one more column is appended:\n`erc8004_agent` (since 2026-11-17). With `?include=async_result`, two\ncolumns are appended: `result_unseen`, `async_result` (since 2026-12-08).\n\nvet402 keeps `auth_nonce` on purchase rows for purchases it signs\nitself (EIP-3009 / memo binding). That value is internal to the\nledger and is not a column in this export. `@vet402/sdk` carries an\nauthorization nonce in the payment it signs; the observatory does not\ningest that field from clients—it is not stored or replayed.\n\n- `amount_units` — the price the seller's 402 asked for, in vet402's\n  6-decimal ledger units (the asset's base units on most chains; USD1\n  on BNB Chain has 18 decimals and USDC on Stellar 7).\n- `spent_units` — the amount vet402 signed for on this attempt: what\n  it put at stake, not an amount shown to have moved. A\n  `settle_failed` row with no `tx_hash` still carries the price here.\n  Read `confirmed_units` for money that moved. The meaning of this\n  column has not changed; the note is new.\n- `confirmed_units` — the amount vet402 re-read on-chain as\n  transferred: equal to `spent_units` on `settled` rows and `0` on\n  every other row, including `settle_claimed` rows that are still\n  awaiting the re-read (they take the amount once they turn\n  `settled`). `0` means no transfer vet402 has confirmed, not a\n  transfer shown not to have happened. The response also carries\n  both definitions in the `x-vet402-column-notes` header, because a\n  CSV has nowhere to put a comment.\n\n- `held_reason` — why the row is held rather than counted against the\n  seller: `settled_4xx`, `unsettled_4xx`, `payer_unfunded`; blank when\n  the row is counted.\n- `request_body` — what the paid request carried: `declared` (the body\n  the seller's own 402 declares in `extensions.bazaar.info.input.body`,\n  sent unedited; since 2026-09-17), `empty` (`{}`), `operator_example`\n  (since 2026-11-22: a seller vet402 added itself, source `operator`, whose\n  402 declares no body; vet402 sent the example body written in\n  src/lib/observatory/operator-listings.ts), `pay_skills_example`\n  (since 2026-11-24: pay.sh delivery targets, source `pay_skills`,\n  src/lib/observatory/pay-skills-listings-data.ts), `none` (a request\n  formed with no body, whether or not it reached the seller; recorded\n  since 2026-09-20 12:07 UTC). Blank means the row\n  holds no record: rows before 2026-09-17, bodiless requests before\n  2026-09-20 12:07 UTC, and rows that ended before a paid request went out.\n  Blank is not `empty`. The row does not record the HTTP method, so\n  older rows are not back-filled.\n- `request_body_sha256` — on `declared` rows since 2026-09-20 12:07 UTC (earlier `declared` rows have none) and on every `operator_example` and `pay_skills_example` row, the\n  lowercase hex SHA-256 of the exact bytes sent (the declared body\n  passed through `JSON.stringify`). The body itself is not\n  republished; it is the seller's text and the seller's 402 serves it\n  to anyone. Blank otherwise.\n- `settlement_source` — who named `tx_hash`: `seller_claim` (the paid\n  response carried a settlement receipt naming it), `vet402_index`\n  (no receipt came back; vet402's own settlements index found the\n  transfer by payer, payee, exact amount and time window, and the row\n  then went through the same on-chain re-read), `vet402_lane_record`\n  (vet402 copied the row from its Keeta lane test-purchase record;\n  repeat remeasurement, not organic demand), or `circle_gateway`\n  (a Circle Gateway batch transaction stored beside the row). This value is absent while the Arc Gateway lane flag is off. That\n  value can be set when `tx_hash` is empty, because the batch\n  transaction is not the row's own `tx_hash`. Blank when the row has\n  no `tx_hash` and no Circle Gateway batch transaction. The settled\n  count of `vet402_index` rows is `l1.settledLateLinked` on\n  `/api/v1/observatory/state` (Keeta lane copies use\n  `vet402_lane_record` and are not in that count).\n- `request_query` — which URL the paid request went to: `declared`\n  (the query arguments the seller's own 402 declares in\n  `extensions.bazaar.info.input.queryParams`, appended to the listed\n  URL as declared), `empty` (the seller declared none), `refused` (a\n  declaration was there and vet402's own rules did not use it — a\n  non-scalar value, an empty name, over the caps, declared names that\n  collide once folded, a host or path that would move, or a collision\n  with names the listed URL already carries that left nothing to\n  append). A declared name the listed URL already carries is dropped\n  on its own: the listing's query stands and the declaration's other\n  pairs are still appended, so that row is `declared` and the hash\n  below says what went out. The label has been recorded on the row\n  since 2026-09-20 and published as this column since 2026-09-21, on\n  the networks named in vet402's per-network allow-list; the paid\n  request's URL and the row are unchanged on every other network.\n  Blank means the row holds no record: a row on a network the\n  allow-list does not name, a Tempo (MPP) row, a row that ended before\n  a paid request went out, and rows before 2026-09-20. The column\n  alone does not separate those four from one another, and blank is\n  not `empty`. Older rows are not back-filled. Within the window the\n  response covers, the rows whose `request_query` is not blank are the\n  networks this has been in effect on, and the `declared` ones are\n  where pairs were actually appended; a network can be on the\n  allow-list and carry nothing but `empty` and `refused`.\n- `request_query_sha256` — on `declared` rows, the lowercase hex\n  SHA-256 of the appended pairs written as one form-urlencoded string:\n  the appended pairs alone (neither the query the listed URL already\n  carried nor a declared name dropped for colliding with one), in the\n  declaration's own key order (integer-like names first, ascending, by\n  the JavaScript rule), `application/x-www-form-urlencoded` so a space\n  is `+`, `&` between pairs and `=` between name and value, and no\n  leading `?` or `&`. The query string itself is not republished: the\n  names and values are the seller's own, and the 402 that answered\n  vet402's unpaid request is where they were read from. The hash covers the appended pairs alone, not the listed URL or\n  which endpoint was bought, so it matches two rows on the same\n  endpoint, or a row against a fresh 402; it is not a way of hiding a\n  short declared query. Blank otherwise.\n- `confirmed_units` — see above: `spent_units` on `settled` rows,\n  `0` otherwise.\n- `purchase_id` — the purchase's id (a UUID the database assigns to\n  each attempt; it carries no payer, payee or amount). It is the\n  `subject_id` of that purchase's rows in\n  `/api/v1/observatory/corrections` (`subject_type` `purchase`), so a\n  ledger status change can be joined to its export row. The rows\n  within one `attempted_at` second are ordered by it.\n- `l2_reading` — `l2_schema` read again with today's rules: the value\n  the record page and the decision's `facts.l2` use. An older row\n  whose body was cut at 16,000 bytes reads `not_checked`; a complete\n  body that is not valid JSON stays `mismatch`. An older row with no\n  recorded reason reads `no_declaration` when the listing declares no\n  output now, and `not_checked` when no missing key was recorded and its\n  JSON body ran past the stored start. `l2_schema` keeps the value\n  recorded at the time.\n- `response_sha256` — since 2026-11-24, on rows where vet402 read a\n  paid response body, the lowercase hex SHA-256 of the exact byte\n  sequence read (UTF-8 bytes as received, before any decode for L2).\n  The body itself is not republished. Blank when the row holds no\n  record: rows before 2026-11-24 and rows where no paid response body\n  was read. Filled only when vet402 read the paid response body\n  through to the end (not when the read hit the cap or stopped\n  partway).\n- `response_bytes` — on rows with `response_sha256`, the length in\n  bytes of that same sequence. `0` means an empty body was read\n  completely. Blank when the row holds no record. Blank is not `0`.\n  Filled only when vet402 read the paid response body through to the\n  end (not when the read hit the cap or stopped partway).\n- `erc8004_agent` — only when `?include=erc8004_agent` is set: when the\n  row's `pay_to` exactly matches the owner or `agentWallet` of an agent\n  in vet402's Base ERC-8004 Identity Registry index, the CAIP id\n  `eip155:8453:{agentId}`; blank when there is no such match.\n- `result_unseen`: only when `?include=async_result` is set: on settled\n  rows, `true` when vet402 did not see the result (a `202` not yet\n  fetched and found complete, or no HTTP answer), else `false`; blank on\n  rows that are not settled. The state endpoint has no window and the\n  export defaults to 90 days, so the sum equals\n  `l1.settledResultUnseen` on `/api/v1/observatory/state` only when the\n  export window covers every row (for example `?days=366`).\n- `async_result`: only when `?include=async_result` is set: on settled\n  `202` rows, what vet402 found when it fetched the result URL later\n  (`delivered`, `pending`, `unknown`, `failed`, `gone`, `error`,\n  `refused`, `unreachable`, `not_followed`), the same buckets as\n  `l1.asyncResultFollow`; blank on every other row.\n\n`scripts/declared-body-before-after.mjs` recomputes, from this CSV\nalone, the paid 2xx rate of the same endpoints before and after the\ndeclared body.\n",
+        "description": "One row per attempt that reached a decision, as CSV — a portable audit\ntrail (Phase 4.2 v0). Paid attempts are the rows with status settled,\nsettle_failed, delivered_no_receipt, settle_claimed,\nsettle_claimed_unverifiable or settle_claim_refuted (their count is\n`l1.attempts`); the other rows stopped before signing, with\n`spent_units` 0 and a blank `network`. No new claims are minted here:\nrows are the ledger facts (attempted_at, resource_key, network,\nstatus, amounts, tx_hash, delivery figures). Excludes vet402-side\nnon-events (budget_denied / halted / request_error / in_flight). `days`\nis a decimal integer; a value outside 1..366 or with leading zeros is\nanswered with a 308 to the canonical `?days=` (since 2026-09-29;\n`90.5` or `1e2` are 400 `invalid_days`). Any other query parameter,\nor `days` given twice, is 400 `invalid_query` (since 2026-09-29).\nOptional `include=erc8004_agent` (since 2026-11-17) appends one column at\nthe end, and `include=async_result` (since 2026-12-08) appends two; one\n`include` value per request, any other value is 400 `invalid_include`. Output\ntruncates at 50,000 rows and says so in\nthe `x-vet402-truncated` header. IP-throttled to 6/min. The three CSV\nexports read the store one at a time across all callers; a request\nthat finds another export running gets 503 `export_busy` with\n`Retry-After` (since 2026-09-29). A cell whose text starts with `=`,\n`+`, `-`, `@`, a tab or a carriage return is written with a leading\n`'` so a spreadsheet reads it as text (numbers are left as they are;\nsince 2026-09-29; the same holds for the other two exports).\n\nColumns, in order (columns are only ever appended; existing names,\norder and meaning do not change): `attempted_at`, `resource_key`,\n`network`, `status`, `amount_units`, `spent_units`, `tx_hash`,\n`http_status_paid`, `latency_ms`, `l2_schema`, `held_reason`\n(since 2026-09-17), `request_body`, `request_body_sha256`,\n`settlement_source` (since 2026-09-20), `request_query`,\n`request_query_sha256` (since 2026-09-21), `confirmed_units`\n(since 2026-09-29), `purchase_id` (since 2026-09-29), `l2_reading`\n(since 2026-09-29), `response_sha256`, `response_bytes` (since 2026-11-24).\nWith `?include=erc8004_agent`, one more column is appended:\n`erc8004_agent` (since 2026-11-17). With `?include=async_result`, two\ncolumns are appended: `result_unseen`, `async_result` (since 2026-12-08).\n\nvet402 keeps `auth_nonce` on purchase rows for purchases it signs\nitself (EIP-3009 / memo binding). That value is internal to the\nledger and is not a column in this export. `@vet402/sdk` carries an\nauthorization nonce in the payment it signs; the observatory does not\ningest that field from clients—it is not stored or replayed.\n\n- `amount_units` — the price the seller's 402 asked for, in vet402's\n  6-decimal ledger units (the asset's base units on most chains; USD1\n  on BNB Chain has 18 decimals and USDC on Stellar 7).\n- `spent_units` — the amount vet402 signed for on this attempt: what\n  it put at stake, not an amount shown to have moved. A\n  `settle_failed` row with no `tx_hash` still carries the price here.\n  Read `confirmed_units` for money that moved. The meaning of this\n  column has not changed; the note is new.\n- `confirmed_units` — the amount vet402 re-read on-chain as\n  transferred: equal to `spent_units` on `settled` rows and `0` on\n  every other row, including `settle_claimed` rows that are still\n  awaiting the re-read (they take the amount once they turn\n  `settled`). `0` means no transfer vet402 has confirmed, not a\n  transfer shown not to have happened. The response also carries\n  both definitions in the `x-vet402-column-notes` header, because a\n  CSV has nowhere to put a comment.\n\n- `held_reason` — why the row is held rather than counted against the\n  seller: `settled_4xx`, `unsettled_4xx`, `payer_unfunded`; blank when\n  the row is counted.\n- `request_body` — what the paid request carried: `declared` (the body\n  the seller's own 402 declares in `extensions.bazaar.info.input.body`,\n  sent unedited; since 2026-09-17), `empty` (`{}`), `operator_example`\n  (since 2026-11-22: a seller vet402 added itself, source `operator`, whose\n  402 declares no body; vet402 sent the example body written in\n  src/lib/observatory/operator-listings.ts), `pay_skills_example`\n  (since 2026-11-24: pay.sh delivery targets, source `pay_skills`,\n  src/lib/observatory/pay-skills-listings-data.ts), `none` (a request\n  formed with no body, whether or not it reached the seller; recorded\n  since 2026-09-20 12:07 UTC). Blank means the row\n  holds no record: rows before 2026-09-17, bodiless requests before\n  2026-09-20 12:07 UTC, and rows that ended before a paid request went out.\n  Blank is not `empty`. The row does not record the HTTP method, so\n  older rows are not back-filled.\n- `request_body_sha256` — on `declared` rows since 2026-09-20 12:07 UTC (earlier `declared` rows have none) and on every `operator_example` and `pay_skills_example` row, the\n  lowercase hex SHA-256 of the exact bytes sent (the declared body\n  passed through `JSON.stringify`). The body itself is not\n  republished; it is the seller's text and the seller's 402 serves it\n  to anyone. Blank otherwise.\n- `settlement_source` — who named `tx_hash`: `seller_claim` (the paid\n  response carried a settlement receipt naming it), `vet402_index`\n  (no receipt came back; vet402's own settlements index found the\n  transfer by payer, payee, exact amount and time window, and the row\n  then went through the same on-chain re-read), `vet402_lane_record`\n  (vet402 copied the row from its Keeta lane test-purchase record;\n  repeat remeasurement, not organic demand), or `circle_gateway`\n  (a Circle Gateway batch transaction stored beside the row). This value is absent while the Arc Gateway lane flag is off. That\n  value can be set when `tx_hash` is empty, because the batch\n  transaction is not the row's own `tx_hash`. Blank when the row has\n  no `tx_hash` and no Circle Gateway batch transaction. The settled\n  count of `vet402_index` rows is `l1.settledLateLinked` on\n  `/api/v1/observatory/state` (Keeta lane copies use\n  `vet402_lane_record` and are not in that count).\n- `request_query` — which URL the paid request went to: `declared`\n  (the query arguments the seller's own 402 declares in\n  `extensions.bazaar.info.input.queryParams`, appended to the listed\n  URL as declared), `empty` (the seller declared none), `refused` (a\n  declaration was there and vet402 did not use it: its rules ruled it\n  out, or the seller's retest request asked for the listed URL alone.\n  The rules rule it out for a non-scalar value, an empty name, over\n  the caps, declared names that collide once folded, a host or path\n  that would move, or a collision with names the listed URL already\n  carries that left nothing to append). A declared name the listed URL already carries is dropped\n  on its own: the listing's query stands and the declaration's other\n  pairs are still appended, so that row is `declared` and the hash\n  below says what went out. The label has been recorded on the row\n  since 2026-09-20 and published as this column since 2026-09-21, on\n  the networks named in vet402's per-network allow-list; the paid\n  request's URL and the row are unchanged on every other network.\n  Blank means the row holds no record: a row on a network the\n  allow-list does not name, a Tempo (MPP) row, a row that ended before\n  a paid request went out, and rows before 2026-09-20. The column\n  alone does not separate those four from one another, and blank is\n  not `empty`. Older rows are not back-filled. Within the window the\n  response covers, the rows whose `request_query` is not blank are the\n  networks this has been in effect on, and the `declared` ones are\n  where pairs were actually appended; a network can be on the\n  allow-list and carry nothing but `empty` and `refused`.\n- `request_query_sha256` — on `declared` rows, the lowercase hex\n  SHA-256 of the appended pairs written as one form-urlencoded string:\n  the appended pairs alone (neither the query the listed URL already\n  carried nor a declared name dropped for colliding with one), in the\n  declaration's own key order (integer-like names first, ascending, by\n  the JavaScript rule), `application/x-www-form-urlencoded` so a space\n  is `+`, `&` between pairs and `=` between name and value, and no\n  leading `?` or `&`. The query string itself is not republished: the\n  names and values are the seller's own, and the 402 that answered\n  vet402's unpaid request is where they were read from. The hash covers the appended pairs alone, not the listed URL or\n  which endpoint was bought, so it matches two rows on the same\n  endpoint, or a row against a fresh 402; it is not a way of hiding a\n  short declared query. Blank otherwise.\n- `confirmed_units` — see above: `spent_units` on `settled` rows,\n  `0` otherwise.\n- `purchase_id` — the purchase's id (a UUID the database assigns to\n  each attempt; it carries no payer, payee or amount). It is the\n  `subject_id` of that purchase's rows in\n  `/api/v1/observatory/corrections` (`subject_type` `purchase`), so a\n  ledger status change can be joined to its export row. The rows\n  within one `attempted_at` second are ordered by it.\n- `l2_reading` — `l2_schema` read again with today's rules: the value\n  the record page and the decision's `facts.l2` use. An older row\n  whose body was cut at 16,000 bytes reads `not_checked`; a complete\n  body that is not valid JSON stays `mismatch`. An older row with no\n  recorded reason reads `no_declaration` when the listing declares no\n  output now, and `not_checked` when no missing key was recorded and its\n  JSON body ran past the stored start. `l2_schema` keeps the value\n  recorded at the time.\n- `response_sha256` — since 2026-11-24, on rows where vet402 read a\n  paid response body, the lowercase hex SHA-256 of the exact byte\n  sequence read (UTF-8 bytes as received, before any decode for L2).\n  The body itself is not republished. Blank when the row holds no\n  record: rows before 2026-11-24 and rows where no paid response body\n  was read. Filled only when vet402 read the paid response body\n  through to the end (not when the read hit the cap or stopped\n  partway).\n- `response_bytes` — on rows with `response_sha256`, the length in\n  bytes of that same sequence. `0` means an empty body was read\n  completely. Blank when the row holds no record. Blank is not `0`.\n  Filled only when vet402 read the paid response body through to the\n  end (not when the read hit the cap or stopped partway).\n- `erc8004_agent` — only when `?include=erc8004_agent` is set: when the\n  row's `pay_to` exactly matches the owner or `agentWallet` of an agent\n  in vet402's Base ERC-8004 Identity Registry index, the CAIP id\n  `eip155:8453:{agentId}`; blank when there is no such match.\n- `result_unseen`: only when `?include=async_result` is set: on settled\n  rows, `true` when vet402 did not see the result (a `202` not yet\n  fetched and found complete, or no HTTP answer), else `false`; blank on\n  rows that are not settled. The state endpoint has no window and the\n  export defaults to 90 days, so the sum equals\n  `l1.settledResultUnseen` on `/api/v1/observatory/state` only when the\n  export window covers every row (for example `?days=366`).\n- `async_result`: only when `?include=async_result` is set: on settled\n  `202` rows, what vet402 found when it fetched the result URL later\n  (`delivered`, `pending`, `unknown`, `failed`, `gone`, `error`,\n  `refused`, `unreachable`, `not_followed`), the same buckets as\n  `l1.asyncResultFollow`; blank on every other row.\n\n`scripts/declared-body-before-after.mjs` recomputes, from this CSV\nalone, the paid 2xx rate of the same endpoints before and after the\ndeclared body.\n",
         "operationId": "exportObservatoryLedgerCsv",
         "parameters": [
           {
@@ -13206,7 +15352,7 @@
             "description": "rate_limited (only before a payment is offered), or resend_limit_reached (the payment is made, and this caller has received the check 10 times, or the MPP transaction has reached 200 answers)"
           },
           "502": {
-            "description": "facilitator_unavailable at verify (not charged)"
+            "description": "facilitator_unavailable at verify (not charged). `detail` says when the same signature can be sent again and when to sign again."
           },
           "503": {
             "description": "paid_check_not_configured, facilitator_unconfigured, too_slow_retry, payment_pending (MPP: the transaction is not final yet) or temporarily_unavailable (the payment records cannot be read). For the last two, send the same header again and do not pay again."
@@ -13304,6 +15450,147 @@
             "x402"
           ]
         }
+      }
+    },
+    "/api/v1/parent-order-ref/verify": {
+      "post": {
+        "description": "Keyless. Off by default until `PARENT_ORDER_REF_ENABLED` is true (same\nswitch as MCP `verify_parent_order_ref`). Validates intermediary B EIP-712\nSubcontractBind and optional salted parent_reveal. Responses include\n`parent_commitment` only, never raw parent paymentInfoHash. 60 requests\nper minute per IP.\n",
+        "operationId": "verifyParentOrderRef",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "chain_id": {
+                    "exclusiveMinimum": 0,
+                    "maximum": 9007199254740991,
+                    "type": "integer"
+                  },
+                  "child_payment_info_hash": {
+                    "pattern": "^0x[0-9a-fA-F]{64}$",
+                    "type": "string"
+                  },
+                  "max_bind_age_seconds": {
+                    "exclusiveMinimum": 0,
+                    "maximum": 604800,
+                    "type": "integer"
+                  },
+                  "parent_order_ref": {
+                    "additionalProperties": false,
+                    "properties": {
+                      "parent_commitment": {
+                        "pattern": "^0x[0-9a-fA-F]{64}$",
+                        "type": "string"
+                      },
+                      "subcontract_bind": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "child_payment_info_hash": {
+                            "pattern": "^0x[0-9a-fA-F]{64}$",
+                            "type": "string"
+                          },
+                          "issued_at": {
+                            "maximum": 9007199254740991,
+                            "minimum": 0,
+                            "type": "integer"
+                          },
+                          "parent_commitment": {
+                            "pattern": "^0x[0-9a-fA-F]{64}$",
+                            "type": "string"
+                          },
+                          "role": {
+                            "const": "subcontract",
+                            "type": "string"
+                          },
+                          "signature": {
+                            "pattern": "^0x[0-9a-fA-F]+$",
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "child_payment_info_hash",
+                          "parent_commitment",
+                          "role",
+                          "issued_at",
+                          "signature"
+                        ],
+                        "type": "object"
+                      },
+                      "subcontractor_agent": {
+                        "pattern": "^0x[0-9a-fA-F]{40}$",
+                        "type": "string"
+                      },
+                      "type": {
+                        "const": "parent_order_ref.v1",
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "type",
+                      "parent_commitment",
+                      "subcontract_bind",
+                      "subcontractor_agent"
+                    ],
+                    "type": "object"
+                  },
+                  "parent_reveal": {
+                    "additionalProperties": false,
+                    "properties": {
+                      "parent_chain_hash": {
+                        "pattern": "^0x[0-9a-fA-F]{64}$",
+                        "type": "string"
+                      },
+                      "parent_payment_info_hash": {
+                        "pattern": "^0x[0-9a-fA-F]{64}$",
+                        "type": "string"
+                      },
+                      "salt": {
+                        "pattern": "^0x[0-9a-fA-F]{64}$",
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "parent_payment_info_hash",
+                      "parent_chain_hash",
+                      "salt"
+                    ],
+                    "type": "object"
+                  }
+                },
+                "required": [
+                  "child_payment_info_hash",
+                  "parent_order_ref",
+                  "chain_id"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Verification result."
+          },
+          "400": {
+            "description": "invalid_parent_order_ref_request."
+          },
+          "403": {
+            "description": "parent_order_ref_disabled when PARENT_ORDER_REF_ENABLED is off."
+          },
+          "429": {
+            "description": "Rate limited (60 requests per minute per IP)."
+          },
+          "503": {
+            "description": "temporarily_unavailable."
+          }
+        },
+        "summary": "Verify subcontract parentOrderRef (P3-3)",
+        "tags": [
+          "Trust",
+          "Protect"
+        ]
       }
     },
     "/api/v1/payees/verify": {
@@ -14054,6 +16341,607 @@
         "summary": "Delivery-derived pay-permissions YAML for agents (draft)",
         "tags": [
           "Observatory"
+        ]
+      }
+    },
+    "/api/v1/price-reference": {
+      "get": {
+        "description": "Behind PRICE_REFERENCE_ENABLED. Default off. While the flag is off the path answers 404 like an unknown API route.\nKey-less read of price_reference.v1 for one of the 16 capability use_bucket values.\nAggregates active listings and vet402 L1 settled purchases in the last 30 days.\nWhen listings_n is below 3 or distinct_settled_30d is below 10, status is insufficient_sample\nand price_usd, effective_price_median_usd, and delivered_per_dollar are null.\nWhen settled purchases exist, status stays insufficient_sample unless at least 1 listing has a USD-readable price and USD-settled endpoints are at least 10.\ndelivered_rate_30d, effective_price_median_usd, and delivered_per_dollar stay null unless at least 10 settled USD purchases in the bucket have payload_non_empty recorded (unknown payload rows are excluded from the rate).\nMCP get_price_reference is listed only when PRICE_REFERENCE_ENABLED is on and returns the same JSON shape.\n",
+        "operationId": "getPriceReference",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "use_bucket",
+            "required": true,
+            "schema": {
+              "enum": [
+                "web-search",
+                "market-data",
+                "crypto-price",
+                "news-feed",
+                "weather",
+                "llm-inference",
+                "embedding",
+                "image-gen",
+                "audio-tts",
+                "code-exec",
+                "doc-parse",
+                "translation",
+                "kyc-verify",
+                "onchain-analytics",
+                "social-data",
+                "storage"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "description": "Optional CAIP-2 filter such as eip155:8453.",
+            "in": "query",
+            "name": "network",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PriceReferenceV1"
+                }
+              }
+            },
+            "description": "Signed price reference"
+          },
+          "400": {
+            "description": "missing_use_bucket, invalid_use_bucket, or invalid_network"
+          },
+          "404": {
+            "description": "PRICE_REFERENCE_ENABLED is off. Default off. Same JSON 404 as an unknown API path."
+          },
+          "503": {
+            "description": "temporarily_unavailable or signature_unavailable"
+          }
+        },
+        "security": [],
+        "summary": "Signed delivery-adjusted price reference for a use bucket",
+        "tags": [
+          "Observatory"
+        ]
+      }
+    },
+    "/api/v1/price-reference/bulk": {
+      "get": {
+        "description": "Behind PRICE_REFERENCE_ENABLED and PRICE_REFERENCE_BULK_ENABLED. Default off.\nReturns 404 unless both flags are true. No payment is taken in the current release.\n",
+        "operationId": "getPriceReferenceBulk",
+        "responses": {
+          "404": {
+            "description": "Bulk export is not enabled"
+          },
+          "501": {
+            "description": "Enabled but not implemented yet"
+          }
+        },
+        "security": [],
+        "summary": "Reserved bulk time series (disabled by default)",
+        "tags": [
+          "Observatory"
+        ]
+      }
+    },
+    "/api/v1/protect-bridge/agreed-terms-evaluate": {
+      "post": {
+        "description": "Bearer PROTECT_VET402_API_KEY only. Requires PROTECT_AGREED_TERMS_ENABLED=true.\nVerifies dual EIP-712 signatures, quote deadline, and capture bounds for M30.\nExpired quotes return reason_code agreed_terms_expired with protect_error_code\nE_QUOTE_EXPIRED. Capture bound violations return protect_error_code E_CAPTURE_BOUNDS.\nOmitting payment_info_hash or chain_id returns HTTP 200 with valid false\nand reason_code agreed_terms_malformed.\n600 reads per minute per caller IP.\n",
+        "operationId": "postProtectBridgeAgreedTermsEvaluate",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ProtectAgreedTermsEvaluateRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProtectAgreedTermsEvaluateResponse"
+                }
+              }
+            },
+            "description": "Evaluation result."
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProtectBridgeError"
+                }
+              }
+            },
+            "description": "E_BAD_REQUEST."
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProtectBridgeError"
+                }
+              }
+            },
+            "description": "E_UNAUTHORIZED."
+          },
+          "404": {
+            "description": "Empty 404 when PROTECT_AGREED_TERMS_ENABLED is off, matching an unknown path."
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProtectBridgeError"
+                }
+              }
+            },
+            "description": "E_PAYLOAD_TOO_LARGE."
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProtectBridgeError"
+                }
+              }
+            },
+            "description": "E_RATE_LIMITED."
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProtectBridgeError"
+                }
+              }
+            },
+            "description": "E_BRIDGE_UNAVAILABLE."
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "summary": "Evaluate AgreedTerms for one capture (Protect bridge, P3-2)",
+        "tags": [
+          "Protect"
+        ]
+      }
+    },
+    "/api/v1/protect-bridge/declaration-evaluate": {
+      "post": {
+        "description": "Bearer PROTECT_VET402_API_KEY only. Requires PROTECT_DECLARATION_V2_ENABLED=true.\nLoads the latest registration for origin and declarationHash, applies deterministic\nrule_violation rules (schema, size, freshness, latency for zkTLS only), and enforces\nM92 NoAcceptanceFailWithoutProof before returning violations. 600 reads per minute per\ncaller IP.\n",
+        "operationId": "postProtectBridgeDeclarationEvaluate",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ProtectDeclarationEvaluateRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProtectDeclarationEvaluateResponse"
+                }
+              }
+            },
+            "description": "Evaluation result."
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProtectBridgeError"
+                }
+              }
+            },
+            "description": "E_BAD_REQUEST (schema validation or M92 NoAcceptanceFailWithoutProof violation)."
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProtectBridgeError"
+                }
+              }
+            },
+            "description": "E_UNAUTHORIZED."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProtectBridgeError"
+                }
+              }
+            },
+            "description": "E_BAD_REQUEST when no declaration registration exists for origin and declarationHash."
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProtectBridgeError"
+                }
+              }
+            },
+            "description": "E_PAYLOAD_TOO_LARGE."
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProtectBridgeError"
+                }
+              }
+            },
+            "description": "E_RATE_LIMITED."
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProtectBridgeError"
+                }
+              }
+            },
+            "description": "E_BRIDGE_UNAVAILABLE."
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "summary": "Evaluate declaration.v2 acceptance rules for one delivery (P2-1)",
+        "tags": [
+          "Protect"
+        ]
+      }
+    },
+    "/api/v1/protect-bridge/declarations": {
+      "post": {
+        "description": "Bearer PROTECT_VET402_API_KEY only. Requires PROTECT_DECLARATION_V2_ENABLED=true.\nRegisters protect_declaration_registration.v1 with declaration_acceptance.v2 bounds.\nInvalid acceptance (for example minBytes > maxBytes, out-of-range bounds, unsupported\nJSON Schema keywords, or jsonSchemaSha256 mismatch) returns 400 E_INVALID_DECLARATION.\nIdempotency-Key header must equal body.idempotencyKey. 120 writes per minute per caller IP.\n",
+        "operationId": "postProtectBridgeDeclaration",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "pattern": "^0x[0-9a-fA-F]{64}$",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ProtectDeclarationRegistration"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProtectOutcomeAck"
+                }
+              }
+            },
+            "description": "Accepted, or replay of an identical registration."
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProtectBridgeError"
+                }
+              }
+            },
+            "description": "E_BAD_REQUEST or E_INVALID_DECLARATION."
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProtectBridgeError"
+                }
+              }
+            },
+            "description": "E_UNAUTHORIZED or E_SIGNATURE."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProtectBridgeError"
+                }
+              }
+            },
+            "description": "E_IDEMPOTENCY_CONFLICT."
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProtectBridgeError"
+                }
+              }
+            },
+            "description": "E_PAYLOAD_TOO_LARGE."
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProtectBridgeError"
+                }
+              }
+            },
+            "description": "E_RATE_LIMITED."
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProtectBridgeError"
+                }
+              }
+            },
+            "description": "E_BRIDGE_UNAVAILABLE (feature disabled or database unavailable)."
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "summary": "Register seller declaration.v2 acceptance criteria (Protect bridge, P2-1)",
+        "tags": [
+          "Protect"
+        ]
+      }
+    },
+    "/api/v1/protect-bridge/outcomes": {
+      "post": {
+        "description": "Bearer PROTECT_VET402_API_KEY only. The body is protect_outcome.v1\n(OrderOutcomeReport) with an Ed25519 signature from PROTECT_BRIDGE_SIGNING_KEY\n(public keys at the Protect host /.well-known/vet402-protect-keys.json).\nIdempotency-Key header must equal body.idempotencyKey. Same key and identical\nbody returns 200 with replay true. Same key and a different body returns 409\nE_IDEMPOTENCY_CONFLICT. Bodies larger than 64 KiB return 413 E_PAYLOAD_TOO_LARGE\nwithout reading the database. 120 writes per minute per caller IP. Over the limit\nreturns 429 E_RATE_LIMITED with Retry-After (seconds), or 503 when the rate\nlimit store is unavailable.\n",
+        "operationId": "postProtectBridgeOutcome",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "pattern": "^0x[0-9a-fA-F]{64}$",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ProtectOrderOutcomeReport"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProtectOutcomeAck"
+                }
+              }
+            },
+            "description": "Accepted, or replay of an identical report."
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProtectBridgeError"
+                }
+              }
+            },
+            "description": "E_BAD_REQUEST (malformed JSON, schema, decidedAt, or idempotency header mismatch)."
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProtectBridgeError"
+                }
+              }
+            },
+            "description": "E_UNAUTHORIZED (bad API key) or E_SIGNATURE (bad body signature or unknown keyId)."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProtectBridgeError"
+                }
+              }
+            },
+            "description": "E_IDEMPOTENCY_CONFLICT."
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProtectBridgeError"
+                }
+              }
+            },
+            "description": "E_PAYLOAD_TOO_LARGE (body over 64 KiB)."
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProtectBridgeError"
+                }
+              }
+            },
+            "description": "E_RATE_LIMITED.",
+            "headers": {
+              "Retry-After": {
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProtectBridgeError"
+                }
+              }
+            },
+            "description": "E_BRIDGE_UNAVAILABLE (ingest not configured, database unavailable, or ingest failed)."
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "summary": "Ingest one signed Protect order outcome (vet402 Protect bridge)",
+        "tags": [
+          "Protect"
+        ]
+      }
+    },
+    "/api/v1/protect-bridge/trust": {
+      "get": {
+        "description": "Bearer PROTECT_VET402_API_KEY only. The key is issued to the Protect service,\nscope protect-bridge, and draws no paid credits. vet402 builds a TrustScoreView\nfrom existing measurements and signs it with Ed25519 (keys at\n/.well-known/vet402-trust-keys.json). UNKNOWN means vet402 has no record for\nthe seller, not a bridge failure. 600 reads per minute per caller IP. Over the\nlimit returns 429 E_RATE_LIMITED with Retry-After (seconds).\n",
+        "operationId": "getProtectBridgeTrust",
+        "parameters": [
+          {
+            "description": "Seller origin hostname or https URL.",
+            "in": "query",
+            "name": "origin",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "payTo",
+            "required": false,
+            "schema": {
+              "pattern": "^0x[a-fA-F]{40}$",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "chain",
+            "required": false,
+            "schema": {
+              "default": "eip155:8453",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProtectTrustScoreView"
+                }
+              }
+            },
+            "description": "Signed trust view (verdict UNKNOWN when vet402 has no catalog record)."
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProtectBridgeError"
+                }
+              }
+            },
+            "description": "E_BAD_REQUEST (missing or empty origin)."
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProtectBridgeError"
+                }
+              }
+            },
+            "description": "E_UNAUTHORIZED (missing or invalid API key)."
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProtectBridgeError"
+                }
+              }
+            },
+            "description": "E_RATE_LIMITED.",
+            "headers": {
+              "Retry-After": {
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProtectBridgeError"
+                }
+              }
+            },
+            "description": "E_BRIDGE_UNAVAILABLE (trust view could not be built or read failed)."
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "summary": "Signed trust view for one seller origin (vet402 Protect bridge)",
+        "tags": [
+          "Protect"
         ]
       }
     },
@@ -15876,7 +18764,7 @@
             "description": "rate_limited, or resend_limit_reached (the payment is made, and this caller has received the record 10 times)"
           },
           "502": {
-            "description": "facilitator_unavailable at verify (not charged)"
+            "description": "facilitator_unavailable at verify (not charged). `detail` says when the same signature can be sent again and when to sign again."
           },
           "503": {
             "description": "facilitator_unconfigured, too_busy, feed_unavailable or too_slow_retry (not charged). temporarily_unavailable has charged unknown when the payment records could not be read."
@@ -15952,6 +18840,169 @@
         "summary": "The same facts JSON, paid per call over x402 v2 in USDG on Robinhood Chain",
         "tags": [
           "RWA"
+        ]
+      }
+    },
+    "/api/v1/safe-pay/protect-eligibility": {
+      "post": {
+        "description": "Key-less. Returns the protect block and next_action that safe_pay_plan would add when\nSAFE_PAY_PLAN_PROTECT_ENABLED is true on this deployment. With protect_mode require,\nreturns 503 E_PROTECT_UNAVAILABLE when @vet402/sdk protect_pay cannot proceed\n(retryable for session_uneconomic and bridge_unavailable). When the feature flag is off,\nreturns 404 E_NOT_ENABLED. Does not move funds.\n",
+        "operationId": "postSafePayProtectEligibility",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "properties": {
+                  "amount_usd": {
+                    "description": "Planned order amount when suggested_max_usd is absent.",
+                    "type": "number"
+                  },
+                  "force_single_order": {
+                    "description": "When true, amounts below $0.50 return below_single_min.",
+                    "type": "boolean"
+                  },
+                  "method": {
+                    "description": "Optional HTTP method pin.",
+                    "type": "string"
+                  },
+                  "protect_mode": {
+                    "default": "optional",
+                    "enum": [
+                      "require",
+                      "optional"
+                    ],
+                    "type": "string"
+                  },
+                  "url": {
+                    "description": "Absolute https x402 URL (same as safe_pay_plan).",
+                    "format": "uri",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "url"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "next_action": {
+                      "$ref": "#/components/schemas/SafePayPlanNextActionV1"
+                    },
+                    "protect": {
+                      "$ref": "#/components/schemas/SafePayProtectBlockV1"
+                    },
+                    "url": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "url",
+                    "protect",
+                    "next_action"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Eligibility evaluated. protect.available true means protect_pay is appropriate."
+          },
+          "400": {
+            "description": "Invalid JSON or input."
+          },
+          "404": {
+            "description": "SAFE_PAY_PLAN_PROTECT_ENABLED is false on this deployment."
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "code": {
+                      "enum": [
+                        "E_INTERNAL"
+                      ],
+                      "type": "string"
+                    },
+                    "message": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "code",
+                    "message"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Unexpected failure during eligibility evaluation (not a Protect routing reason)."
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "code": {
+                      "enum": [
+                        "E_PROTECT_UNAVAILABLE"
+                      ],
+                      "type": "string"
+                    },
+                    "message": {
+                      "type": "string"
+                    },
+                    "reason_code": {
+                      "enum": [
+                        "seller_not_registered",
+                        "warn_unprotected",
+                        "score_blocked",
+                        "session_uneconomic",
+                        "below_single_min",
+                        "above_lite_max",
+                        "bridge_unavailable",
+                        "amount_unknown",
+                        "amount_unverified",
+                        "not_in_catalog",
+                        "recommendation_unavailable",
+                        "invalid_amount_usd",
+                        "live_quote_unavailable"
+                      ],
+                      "type": "string"
+                    },
+                    "retry_after_seconds": {
+                      "nullable": true,
+                      "type": "integer"
+                    },
+                    "retryable": {
+                      "type": "boolean"
+                    }
+                  },
+                  "required": [
+                    "code",
+                    "message",
+                    "reason_code",
+                    "retryable",
+                    "retry_after_seconds"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "E_PROTECT_UNAVAILABLE when protect_mode is require and Protect cannot proceed."
+          }
+        },
+        "security": [],
+        "summary": "Check vet402 Protect routing for one x402 URL (P1-3)",
+        "tags": [
+          "Protect"
         ]
       }
     },
@@ -16081,6 +19132,49 @@
         "summary": "Batch trust score lookup",
         "tags": [
           "Scores"
+        ]
+      }
+    },
+    "/api/v1/seller-attestation": {
+      "get": {
+        "description": "Key-less read. Returns a signed seller_attestation.v1 JSON document for one seller\norigin (hostname or https URL). vet402 evidence is from existing vet402 purchase\nrecords; protect_evidence is aggregated from protect_outcomes with k-anonymity\nmasking. Neutrality policy v1-frequency-only means paid seller plans affect only\nre-test cadence, never these judgment fields (see neutrality_policy_version). TTL\nis at most 7 days in signature_envelope.expires_at. Revoked attestations are listed\nat /.well-known/vet402-revoked-attestations.json (Cache-Control max-age=300).\n30 requests per minute per IP. When signing keys are unset, returns 503 unavailable.\n",
+        "operationId": "getSellerAttestation",
+        "parameters": [
+          {
+            "description": "Seller origin hostname or https URL.",
+            "in": "query",
+            "name": "origin",
+            "required": true,
+            "schema": {
+              "maxLength": 253,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SellerAttestationV1"
+                }
+              }
+            },
+            "description": "Signed seller_attestation.v1."
+          },
+          "400": {
+            "description": "Missing or invalid origin."
+          },
+          "429": {
+            "description": "Rate limited."
+          },
+          "503": {
+            "description": "Feature disabled or signing unavailable."
+          }
+        },
+        "summary": "Signed seller performance attestation (seller_attestation.v1, P2-3)",
+        "tags": [
+          "Protect"
         ]
       }
     },
@@ -16542,7 +19636,7 @@
             "description": "record_failed: vet402 could not store the request. charged is true with the transaction when the payment settled, or unknown when vet402 could not tell. The answer carries the id. The request closes as refused within about an hour (read it with GET ?id=), and the operator returns the same amount of USDC to the paying wallet within 7 days of the paid request."
           },
           "502": {
-            "description": "facilitator_unavailable (no charge), or payment_unconfirmed: the facilitator did not say whether the payment settled (charged unknown, X-Payment-Status unknown). vet402 does not measure for a payment_unconfirmed request. The answer carries the id to read it with GET ?id=. If that payment moved on chain, the operator returns the same amount of USDC to the paying wallet within 7 days of the paid request."
+            "description": "facilitator_unavailable (no charge. `detail` says when the same signature can be sent again and when to sign again), or payment_unconfirmed: the facilitator did not say whether the payment settled (charged unknown, X-Payment-Status unknown). vet402 does not measure for a payment_unconfirmed request. The answer carries the id to read it with GET ?id=. If that payment moved on chain, the operator returns the same amount of USDC to the paying wallet within 7 days of the paid request."
           },
           "503": {
             "description": "spending_halted (vet402 has stopped its own purchases),\npurchase_budget_exhausted (the daily L1 budget is spent) or\nseller_daily_cap_reached (the per-seller daily cap is reached),\neach with Retry-After at the next UTC midnight where it applies.\nAlso not_accepting_yet, payment_not_configured,\nfacilitator_unconfigured, too_slow_retry, temporarily_unavailable\n(also when a part of the purchase check cannot be read, with\nreason gate_unreadable) or priority_retest_paused. No charge.\n"
@@ -17909,6 +21003,53 @@
         ]
       }
     },
+    "/api/v1/verify-agreed-terms": {
+      "post": {
+        "description": "Keyless. Off by default until `PROTECT_AGREED_TERMS_ENABLED` is true (same\nswitch as MCP `verify_agreed_terms`). Verifies EIP-712 Vet402AgreedTerms\nbuyer and seller signatures, quote deadline (`E_QUOTE_EXPIRED` when expired),\n`payment_info_hash` matching the signed payment, and\n`capture_amount_base <= price <= payment_info_max_amount_base` for M30.\nOmitting `payment_info_hash` or `chain_id` returns HTTP 200 with\nvalid false and reason_code agreed_terms_malformed.\n120 requests per minute per IP.\n",
+        "operationId": "postVerifyAgreedTerms",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/VerifyAgreedTermsRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AgreedTermsVerifyResponse"
+                }
+              }
+            },
+            "description": "Verification result (valid may be false)."
+          },
+          "400": {
+            "description": "invalid_request or invalid_json."
+          },
+          "403": {
+            "description": "agreed_terms_disabled when PROTECT_AGREED_TERMS_ENABLED is off."
+          },
+          "413": {
+            "description": "payload_too_large when the body exceeds 64 KiB."
+          },
+          "429": {
+            "description": "Rate limited (120 requests per minute per IP)."
+          },
+          "503": {
+            "description": "temporarily_unavailable."
+          }
+        },
+        "summary": "Verify AgreedTerms dual signatures and capture bounds (P3-2)",
+        "tags": [
+          "Trust"
+        ]
+      }
+    },
     "/api/v1/waitlist": {
       "post": {
         "description": "Stores an email + interest. Sends nothing — no automated emails; a\nhuman reads the list. Paid surfaces stay off until the economic-\ncapture gates (docs/economic-capture-design.md §5) are passed. 5/min.\n",
@@ -18760,6 +21901,10 @@
       "name": "Observatory"
     },
     {
+      "description": "vet402 Protect bridge (Bearer key for the Protect service only, no paid credits)",
+      "name": "Protect"
+    },
+    {
       "description": "Reverse lookups over the canonical object ids (product spec §5 / §7.3)",
       "name": "Resolve"
     },
@@ -18788,7 +21933,7 @@
       "name": "Usage"
     },
     {
-      "description": "The hosted MCP entry at https://vet402.com/mcp (read only, no key. Key-less tool calls other than check_x402_seller count toward the free daily limit)",
+      "description": "The hosted MCP entry at https://vet402.com/mcp (no key. Two approval tools are not read-only. Key-less tool calls other than check_x402_seller count toward the free daily limit)",
       "name": "MCP"
     },
     {

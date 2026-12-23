@@ -3,10 +3,12 @@ info:
   title: vet402 API
   version: 1.0.0
   description: |
-    Independent verification for the x402 agent-payment economy. Scores payee
-    wallets and ERC-8004 agents on Base, returns a 0-100 score with an
-    ALLOW/WARN/BLOCK recommendation, and publishes what happened after those
-    verdicts.
+    Independent verification for the x402 agent-payment economy. vet402 pays x402
+    endpoints with its own funds, re-reads each payment on-chain, records what came
+    back, and publishes ALLOW, WARN, or BLOCK recommendations from those purchases.
+    The legacy 0-100 payee wallet score is deprecated since 2026-09-02 and kept
+    only for callers still migrating. Use GET /api/v1/check or the decision routes
+    for seller checks before payment.
 
     **Disclaimer:** Scores are informational only and do not constitute a guarantee,
     credit assessment, or investment advice. Every response that carries a score or

@@ -12,6 +12,7 @@ import {
   type PurchaseInput,
 } from "@/lib/decision/seller-facts";
 import { daysSinceIso, newestIso } from "@/lib/verdict/purchase-evidence";
+import { homeVerdictTopReason } from "@/lib/decision/home-verdict-top-reason";
 import { decidePayer, L1_WINDOW_DAYS, type Recommendation } from "@/lib/decision/rules";
 import { purchaseInputFromL1WindowRow } from "@/lib/decision/l1-window-purchases";
 import { groupFeedWindowRows, loadFeedWindowRows } from "@/lib/delivery/sellers-feed";
@@ -212,7 +213,7 @@ export async function readHomeVerdictSamples(): Promise<HomeVerdictSamples | nul
     const counts = l1CountsOf(purchases, endpoint);
     const notCounted = l1NotCountedOf({ purchases, ...endpoint }).total;
     const counted = Math.max(0, counts.paid_attempts - notCounted);
-    const topReason = decision.reason_codes[0] ?? null;
+    const topReason = homeVerdictTopReason(decision.recommendation, decision.reason_codes, null);
     const lastPurchaseAt = newestIso(
       purchases.filter((p) => SIGNED_STATUSES.has(p.status)).map((p) => p.attemptedAt),
     );

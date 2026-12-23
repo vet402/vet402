@@ -65,6 +65,16 @@ export function keylessRatesSentence(): string {
   return `While keyless reads are on, /decision answers at ${keylessDecisionPerMinute()} requests a minute per IP and /resolve at ${keylessResolvePerMinute()}.`;
 }
 
+/** One line for /connect under the per-minute keyless note. Matches /pricing when KEYLESS_DAILY_X402 is on. */
+export function keylessUtcDayCapConnectSentence(): string | null {
+  if (!keylessDailyEnabled()) return null;
+  return (
+    "Without a key, the first " +
+    KEYLESS_DAILY_FREE_LIMIT +
+    " calls per IP each UTC day are free on GET /api/v1/check, the /check page, /api/v1/decision, /api/v1/resources/{resourceId}/decision and MCP tools except check_x402_seller."
+  );
+}
+
 /**
  * WO-2 (2026-11-30): the daily free tier for keyless /decision. Returns null while
  * KEYLESS_DAILY_X402 is off, so pages never state a limit that is not enforced.
