@@ -207,7 +207,8 @@ test("bigint ledger totals block reservePaymentOnLedger enforced caps", () => {
     row({ amountMicros: "9007199254740992" }),
     row({ id: "id-2", requestKey: rk("r2"), amountMicros: "1" }),
   ];
-  const rules = { maxPerDayUsd: 0.05 };
+  assert.equal(sumLedgerMicrosInDay(ledger.rows, NOW), 9007199254740993n);
+  const rules = { maxPerDayUsd: 9007199254741002 / 1_000_000 };
   const denied = reservePaymentOnLedger(ledger, {
     ...reserveInput({ amountMicros: "10000", requestKey: rk("bigint-cap") }),
     rules,

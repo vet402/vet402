@@ -172,18 +172,19 @@ export function createFileSpendLedger(options) {
                 fsSync.closeSync(dfd);
             }
         }
-        catch (error) {
-            const code = errnoCode(error);
-            if (code !== "EINVAL" && code !== "ENOTSUP") {
-                // Ledger rename succeeded; reserve still returns rowId so finishPayment can close the row.
-            }
+        catch {
+            // Ledger rename succeeded; ignore directory fsync errors so reserve can still return rowId.
         }
         try {
+            if (testing.failInitMarkerWithCode !== undefined) {
+                throw Object.assign(new Error("simulated_init_marker"), { code: testing.failInitMarkerWithCode });
+            }
             await writeFile(initializedPath, `${clock()}\n`, { encoding: "utf8", mode: 0o600, flag: "wx" });
         }
         catch (error) {
-            if (errnoCode(error) !== "EEXIST")
-                throw error;
+            if (errnoCode(error) === "EEXIST")
+                return;
+            // Ledger rename succeeded; ignore marker write errors so reserve can still return rowId.
         }
     }
     async function loadRulesInsideLock(ledger) {

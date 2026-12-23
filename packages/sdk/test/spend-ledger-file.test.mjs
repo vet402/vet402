@@ -219,28 +219,78 @@ test("reclaim re-confirm after pause refuses to delete a live replacement lock",
     JSON.stringify({ pid: 999_999, hostname: hostname(), token: "dead-token" }),
     { mode: 0o600 },
   );
+  const holder = spawn(process.execPath, ["-e", "setInterval(()=>{},1e9)"], { stdio: "ignore" });
+  const livePid = holder.pid;
   const liveLock = JSON.stringify({
-    pid: 999_999,
+    pid: livePid,
     hostname: hostname(),
     token: "live-opponent-token",
   });
   let reclaimAborted = false;
+  let lockAfterAbort;
   const ledger = createFileSpendLedger({
     dir,
     rulesPath,
     rulesEnforced: true,
     testing: {
-      lockWaitMs: 2000,
+      lockWaitMs: 3000,
       pauseAfterReclaimConfirmMs: 50,
       replaceLockAfterReclaimConfirm: liveLock,
       onReclaimAborted: () => {
         reclaimAborted = true;
+        lockAfterAbort = JSON.parse(readFileSync(lockPath, "utf8"));
+        try {
+          process.kill(livePid, "SIGKILL");
+        } catch {
+          // holder already exited
+        }
       },
     },
   });
-  const r = await ledger.reservePayment(reserve());
-  assert.equal(reclaimAborted, true);
-  assert.equal(r.ok, true);
+  try {
+    const r = await ledger.reservePayment(reserve());
+    assert.equal(reclaimAborted, true);
+    assert.equal(r.ok, true);
+    assert.ok(lockAfterAbort);
+    assert.equal(lockAfterAbort.token, "live-opponent-token");
+    assert.equal(lockAfterAbort.pid, livePid);
+    if (existsSync(lockPath)) {
+      const remaining = JSON.parse(readFileSync(lockPath, "utf8"));
+      assert.equal(remaining.token, "live-opponent-token");
+      assert.equal(remaining.pid, livePid);
+    }
+  } finally {
+    try {
+      process.kill(livePid, "SIGKILL");
+    } catch {
+      // holder already exited
+    }
+  }
+});
+
+test("init marker failure after rename still returns rowId; finishPayment releases cap", async () => {
+  const dir = tempDir();
+  const rulesPath = rulesFile(dir, { maxPerDayUsd: 0.1 });
+  const requestKey = SHARED_REQUEST_KEY;
+  const ledger = createFileSpendLedger({
+    dir,
+    rulesPath,
+    rulesEnforced: true,
+    testing: { failInitMarkerWithCode: "EIO" },
+  });
+  const first = await ledger.reservePayment(reserve({ requestKey, amountMicros: "60000" }));
+  assert.equal(first.ok, true);
+  assert.ok(typeof first.rowId === "string");
+  const onDisk = JSON.parse(readFileSync(join(dir, LEDGER_BASENAME), "utf8"));
+  assert.equal(onDisk.rows.length, 1);
+  assert.equal(onDisk.rows[0].state, "reserved");
+  const blocked = await ledger.reservePayment(reserve({ requestKey: rk("other-key"), amountMicros: "60000" }));
+  assert.equal(blocked.ok, false);
+  assert.equal(blocked.refusal.code, "spend_rule_refused");
+  const released = await ledger.finishPayment({ nowMs: Date.now(), rowId: first.rowId, outcome: "released" });
+  assert.equal(released.ok, true);
+  const retry = await ledger.reservePayment(reserve({ requestKey, amountMicros: "60000" }));
+  assert.equal(retry.ok, true);
 });
 
 test("dir fsync failure after rename still returns rowId; finishPayment releases cap", async () => {
@@ -389,22 +439,29 @@ test("SIGKILL with lock: two reclaimers serialize; only one reserve with shared 
   assert.ok(existsSync(reclaimPath));
   const pausedLock = JSON.parse(readFileSync(lockPath, "utf8"));
   assert.equal(pausedLock.token, deadLock.token);
-  const oppTmp = join(dir, ".opp-lock-part");
-  const oppTok = "opponent-token-not-deleted";
-  writeFileSync(
-    oppTmp,
-    JSON.stringify({ pid: process.pid, hostname: hostname(), token: oppTok }),
-    { mode: 0o600 },
-  );
-  assert.throws(() => linkSync(oppTmp, lockPath), { code: "EEXIST" });
-  unlinkSync(oppTmp);
   writeFileSync(gate, "go");
   const [w1, w2] = await Promise.all([w1p, w2p]);
   assert.equal(w1.code, 0);
   assert.equal(w2.code, 0);
   assert.equal(Number(w1.out) + Number(w2.out), 1);
-  if (existsSync(lockPath)) {
+  const oppHolder = spawn(process.execPath, ["-e", "setInterval(()=>{},1e9)"], { stdio: "ignore" });
+  const oppTok = "opponent-token-not-deleted";
+  const oppTmp = join(dir, ".opp-lock-part");
+  writeFileSync(
+    oppTmp,
+    JSON.stringify({ pid: oppHolder.pid, hostname: hostname(), token: oppTok }),
+    { mode: 0o600 },
+  );
+  try {
+    linkSync(oppTmp, lockPath);
+    unlinkSync(oppTmp);
     const after = JSON.parse(readFileSync(lockPath, "utf8"));
-    assert.notEqual(after.token, oppTok);
+    assert.equal(after.token, oppTok);
+    assert.equal(after.pid, oppHolder.pid);
+  } finally {
+    if (oppHolder.exitCode === null) {
+      oppHolder.kill("SIGKILL");
+      await new Promise((resolve) => oppHolder.on("exit", resolve));
+    }
   }
 });

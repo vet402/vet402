@@ -14,6 +14,8 @@ export type FileSpendLedgerTesting = {
     reclaimContinueFile?: string;
     /** When set, directory fsync after ledger rename throws this errno (tests only). */
     failDirFsyncWithCode?: string;
+    /** When set, initialized-marker write after ledger rename throws this errno (tests only). */
+    failInitMarkerWithCode?: string;
     /** Overwrites `ledger.lock` once when a dead-pid reclaim pauses (tests only). */
     replaceLockAfterReclaimConfirm?: string;
     /** Called when reclaim deletes are aborted because the lock changed (tests only). */

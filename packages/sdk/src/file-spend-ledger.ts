@@ -34,6 +34,8 @@ export type FileSpendLedgerTesting = {
   reclaimContinueFile?: string;
   /** When set, directory fsync after ledger rename throws this errno (tests only). */
   failDirFsyncWithCode?: string;
+  /** When set, initialized-marker write after ledger rename throws this errno (tests only). */
+  failInitMarkerWithCode?: string;
   /** Overwrites `ledger.lock` once when a dead-pid reclaim pauses (tests only). */
   replaceLockAfterReclaimConfirm?: string;
   /** Called when reclaim deletes are aborted because the lock changed (tests only). */
@@ -204,16 +206,17 @@ export function createFileSpendLedger(options: CreateFileSpendLedgerOptions): Sp
       } finally {
         fsSync.closeSync(dfd);
       }
-    } catch (error) {
-      const code = errnoCode(error);
-      if (code !== "EINVAL" && code !== "ENOTSUP") {
-        // Ledger rename succeeded; reserve still returns rowId so finishPayment can close the row.
-      }
+    } catch {
+      // Ledger rename succeeded; ignore directory fsync errors so reserve can still return rowId.
     }
     try {
+      if (testing.failInitMarkerWithCode !== undefined) {
+        throw Object.assign(new Error("simulated_init_marker"), { code: testing.failInitMarkerWithCode });
+      }
       await writeFile(initializedPath, `${clock()}\n`, { encoding: "utf8", mode: 0o600, flag: "wx" });
     } catch (error) {
-      if (errnoCode(error) !== "EEXIST") throw error;
+      if (errnoCode(error) === "EEXIST") return;
+      // Ledger rename succeeded; ignore marker write errors so reserve can still return rowId.
     }
   }
 
