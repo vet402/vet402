@@ -9,6 +9,7 @@ import { createPgPaymentStore, proUsdcSchemaReady } from "@/lib/payments/core/st
 import { rowsOf } from "@/lib/settlements/upsert";
 import { sql } from "drizzle-orm";
 import { createProUsdcChainResolver } from "./pro-usdc-chain-resolver";
+import { SAME_PRO_SIGNATURE_DETAIL } from "./pro-usdc-core";
 import { createPgKeylessDirectory } from "./pro-keyless-directory";
 import { handleProKeyless, handleProKeylessRecovery, type ProKeylessDeps } from "./pro-keyless-core";
 
@@ -53,15 +54,18 @@ async function defaultDeps(nowMs: number): Promise<ProKeylessDeps | null> {
     store: createPgPaymentStore(db),
     directory: createPgKeylessDirectory(db),
     resolver: createProUsdcChainResolver(),
-    nowMs: () => nowMs,
   };
 }
 
-function unavailable(error: unknown): NextResponse {
+function unavailable(error: unknown, signed: boolean): NextResponse {
   if (isMissingSchemaError(error)) {
     return NextResponse.json({ error: "pro_keyless_not_ready" }, { status: 503, headers: noStore });
   }
-  return NextResponse.json({ error: "temporarily_unavailable" }, { status: 503, headers: { ...noStore, "Retry-After": "2" } });
+  // 署名つきの要求では、settle の後に DB が落ちたのかもしれない。払っていないとは言わない。
+  return NextResponse.json(
+    { error: "temporarily_unavailable", ...(signed ? { charged: "unknown", detail: SAME_PRO_SIGNATURE_DETAIL } : {}) },
+    { status: 503, headers: { ...noStore, "Retry-After": "2" } },
+  );
 }
 
 export async function handleProKeylessHttp(request: NextRequest, override?: ProKeylessDeps): Promise<NextResponse> {
@@ -70,7 +74,7 @@ export async function handleProKeylessHttp(request: NextRequest, override?: ProK
     if (!deps) return NextResponse.json({ error: "pro_keyless_not_ready" }, { status: 503, headers: noStore });
     return await handleProKeyless(request, deps);
   } catch (error) {
-    return unavailable(error);
+    return unavailable(error, request.headers.has("PAYMENT-SIGNATURE"));
   }
 }
 
@@ -80,6 +84,6 @@ export async function handleProKeylessRecoveryHttp(request: NextRequest, overrid
     if (!deps) return NextResponse.json({ error: "pro_keyless_not_ready" }, { status: 503, headers: noStore });
     return await handleProKeylessRecovery(request, deps);
   } catch (error) {
-    return unavailable(error);
+    return unavailable(error, request.headers.has("PAYMENT-SIGNATURE"));
   }
 }

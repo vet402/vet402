@@ -92,7 +92,7 @@ export function createPgPaymentStore(db: Exec): PaymentStore {
       return updated(sql`
         INSERT INTO payment_authorizations (network, payer, nonce, rail, product, facilitator, auth_hash, pay_to, asset, value_atomic,
           valid_after, valid_before, binding_kind, binding_value, api_key_id, origin, state)
-        VALUES (${a.network}, ${a.payer}, ${a.nonce}, 'x402_exact', ${a.product}, 'cdp', ${a.authHash}, ${a.payTo}, ${a.asset},
+        VALUES (${a.network}, ${a.payer}, ${a.nonce}, 'x402_exact', ${a.product}, ${a.facilitator ?? "cdp"}, ${a.authHash}, ${a.payTo}, ${a.asset},
           ${a.valueAtomic}::numeric, ${a.validAfter}, ${a.validBefore}, ${a.bindingKind}, ${a.bindingValue},
           ${a.apiKeyId ?? null}::uuid, 'request', 'received')
         ON CONFLICT DO NOTHING
@@ -187,7 +187,7 @@ export function createPgPaymentStore(db: Exec): PaymentStore {
         WITH ins AS (
           INSERT INTO payment_authorizations (network, payer, nonce, rail, product, facilitator, auth_hash, pay_to, asset, value_atomic,
             valid_after, valid_before, binding_kind, binding_value, origin, state, tx, evidence, settled_at, chain_confirmed_at, last_chain_check_at)
-          VALUES (${a.network}, ${a.payer}, ${a.nonce}, 'x402_exact', ${a.product}, 'cdp', ${a.authHash}, ${a.payTo}, ${a.asset},
+          VALUES (${a.network}, ${a.payer}, ${a.nonce}, 'x402_exact', ${a.product}, ${a.facilitator ?? "cdp"}, ${a.authHash}, ${a.payTo}, ${a.asset},
             ${a.valueAtomic}::numeric, ${a.validAfter}, ${a.validBefore}, ${a.bindingKind}, ${a.bindingValue}, 'first_sight', 'settled',
             ${s.tx}, 'chain_pair', now(), now(), now())
           ON CONFLICT DO NOTHING
@@ -196,6 +196,39 @@ export function createPgPaymentStore(db: Exec): PaymentStore {
         SELECT (SELECT count(*) FROM ins) AS n`);
       return count(raw) === 1;
     },
+
+    async countProRivals(k, accountId, withinMs) {
+      return count(
+        await db.execute(sql`
+          SELECT count(*) AS n FROM payment_authorizations
+          WHERE product = 'pro_usdc' AND binding_kind = 'account' AND binding_value = ${accountId}
+            AND NOT (${keyWhere(k)})
+            AND (
+              state IN ('received', 'settling', 'pending')
+              OR (state = 'settled' AND settled_at > now() - make_interval(secs => ${Math.max(0, withinMs) / 1000}::float8))
+            )`),
+      );
+    },
+
+    recordUnusedPro: (a, reason, elapsedMs) =>
+      updated(sql`
+        INSERT INTO payment_authorizations (network, payer, nonce, rail, product, facilitator, auth_hash, pay_to, asset, value_atomic,
+          valid_after, valid_before, binding_kind, binding_value, api_key_id, origin, state, release_reason, released_at, created_at)
+        VALUES (${a.network}, ${a.payer}, ${a.nonce}, 'x402_exact', 'pro_usdc', 'cdp', ${a.authHash}, ${a.payTo}, ${a.asset},
+          ${a.valueAtomic}::numeric, ${a.validAfter}, ${a.validBefore}, 'account', ${a.bindingValue},
+          ${a.apiKeyId ?? null}::uuid, 'request', 'released', ${reason}, now(),
+          now() - make_interval(secs => ${Math.max(0, elapsedMs) / 1000}::float8))
+        ON CONFLICT DO NOTHING
+        RETURNING 1`),
+
+    proSettledSibling: (k, accountId, sinceOwnRow) =>
+      one(sql`
+        SELECT ${COLS} FROM payment_authorizations
+        WHERE product = 'pro_usdc' AND binding_kind = 'account' AND binding_value = ${accountId}
+          AND state = 'settled' AND tx IS NOT NULL AND NOT (${keyWhere(k)})
+          AND (NOT ${sinceOwnRow}::boolean OR settled_at >= (SELECT created_at FROM payment_authorizations WHERE ${keyWhere(k)}))
+        ORDER BY settled_at DESC
+        LIMIT 1`),
 
     // proRowBlocksNewPayment と同じ。released は valid_before より前だけ。生きているリースの settling も含む。
     listOpenProRows: (accountId, limit) =>
@@ -323,6 +356,7 @@ export function createPgPaymentStore(db: Exec): PaymentStore {
         SELECT ${COLS} FROM payment_authorizations
         WHERE product = 'pro_usdc' AND binding_kind = 'account' AND binding_value = ${accountId}
           AND state IN ('received', 'settling', 'pending', 'released')
+          AND NOT (state = 'released' AND release_reason IN ('held_for_other_payment', 'answered_by_other_payment'))
         ORDER BY created_at ASC
         LIMIT ${limit}`),
 

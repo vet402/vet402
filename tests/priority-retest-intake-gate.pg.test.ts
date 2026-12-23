@@ -111,7 +111,7 @@ if (!TEST_DB) {
   }
 
   /** verify と settle だけ偽物。settle の回数を数える。findListing・関所・DB は本物（既定のまま）。 */
-  function facilitator(tx: string, opts: { verifyGate?: () => Promise<void>; settleFails?: boolean } = {}) {
+  function facilitator(tx: string, opts: { verifyGate?: () => Promise<void>; settleFails?: boolean | string } = {}) {
     const calls = { verify: 0, settle: 0 };
     return {
       calls,
@@ -123,7 +123,7 @@ if (!TEST_DB) {
         },
         settlePayment: async () => {
           calls.settle++;
-          if (opts.settleFails) return { kind: "failed" as const, result: { success: false, errorReason: "insufficient_funds", transaction: "" } };
+          if (opts.settleFails) return { kind: "failed" as const, result: { success: false, errorReason: opts.settleFails === true ? "insufficient_funds" : opts.settleFails, transaction: "" } };
           return { kind: "settled" as const, result: { success: true, transaction: tx, network: BASE, payer: payer.address } };
         },
         isOwnPayer: async () => false,
@@ -353,6 +353,15 @@ if (!TEST_DB) {
     assert.equal(((await res.json()) as { charged: unknown }).charged, false);
     assert.equal(failed.calls.settle, 1);
     assert.equal(await countRequests(), 0, "reservation released");
+    // 2026-12-23 監査 高2 の横展開: 放送の後かもしれない失敗は「課金していない」と言わず、予約を残す。
+    const lost = facilitator(`0x${"c4".repeat(32)}`, { settleFails: "invalid_exact_evm_transaction_failed" });
+    const unsure = await handlePriorityRetest(post(await signedPayment("84")), lost.deps);
+    const unsureBody = (await unsure.json()) as { charged: unknown; error: unknown };
+    assert.notEqual(unsure.status, 402);
+    assert.equal(unsureBody.charged, "unknown");
+    assert.equal(unsureBody.error, "payment_unconfirmed");
+    assert.equal(await countRequests(), 1);
+    await db.execute(sql`UPDATE priority_retest_requests SET status = 'done'`);
     const ok = facilitator(`0x${"c2".repeat(32)}`);
     assert.equal((await handlePriorityRetest(post(await signedPayment("82")), ok.deps)).status, 200);
     await db.execute(sql`UPDATE priority_retest_requests SET status = 'done'`);

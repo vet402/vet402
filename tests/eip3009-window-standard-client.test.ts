@@ -162,10 +162,7 @@ class MemDir implements KeylessDirectory {
     this.keys.set(accountId, [row]);
     return { id: row.id, key };
   }
-  async activeKeyId(accountId: string) {
-    return this.keys.get(accountId)?.find((k) => !k.revoked)?.id ?? null;
-  }
-  async rotateActiveKey() {
+  async replaceKey() {
     return null;
   }
   async claimRecovery() {
@@ -551,7 +548,8 @@ for (const door of DOORS.slice(0, 2)) {
     const header = JSON.parse(Buffer.from(res.headers.get("PAYMENT-REQUIRED")!, "base64").toString("utf8")) as typeof body;
     assert.ok(body.resource.description.endsWith(` ${CAP_NOTE_FIXED}`), body.resource.description);
     assert.equal(header.resource.description, body.resource.description);
-    assert.deepEqual(body.accepts, [paymentRequirements({ amount: PRO_USDC_PRICE_ATOMIC, payTo: PRO_USDC_PAY_TO })]);
+    // 2026-12-23 高4: 人が署名する口の期限は 900 秒（以前は 120 秒）。
+    assert.deepEqual(body.accepts, [paymentRequirements({ amount: PRO_USDC_PRICE_ATOMIC, payTo: PRO_USDC_PAY_TO, maxTimeoutSeconds: 900 })]);
   });
 }
 

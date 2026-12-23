@@ -88,6 +88,8 @@ function facilitator(verify: () => Response, settle: () => Response | Promise<Re
   const calls: string[] = [];
   const f = mock.method(globalThis, "fetch", async (url: string) => {
     const path = new URL(String(url)).pathname;
+    // 2026-12-23: the route may also read the chain (is the payer a contract, was the nonce used). Not a facilitator call.
+    if (path === "/") return json({ jsonrpc: "2.0", id: 0, error: { code: -32000, message: "no chain in this test" } });
     calls.push(path);
     return path === "/verify" ? verify() : settle();
   });
@@ -215,13 +217,30 @@ test("settled → 200 with the record and PAYMENT-RESPONSE", async () => {
   }
 });
 
-test("settle says success:false → 402 (no money moved), with the facilitator's answer", async () => {
+// 2026-12-23: only a reason that is checked before the broadcast is "no money moved". A used nonce is not one of them.
+test("settle says success:false for a used nonce → 202 unconfirmed: no new terms, no record", async () => {
   await prefill();
   const fx = facilitator(() => json({ isValid: true }), () => json({ success: false, errorReason: "nonce_used", transaction: "" }));
   try {
     const res = await call({ "PAYMENT-SIGNATURE": b64json(await signed()) });
+    assert.equal(res.status, 202);
+    const body = await res.json();
+    assert.equal(body.error, "payment_unconfirmed");
+    assert.equal(body.charged, "unknown");
+    assert.equal(body.accepts, undefined);
+    assert.equal(body.r1_status, undefined);
+  } finally {
+    fx.restore();
+  }
+});
+
+test("settle says success:false before the broadcast → 402 (no money moved), with the facilitator's answer", async () => {
+  await prefill();
+  const fx = facilitator(() => json({ isValid: true }), () => json({ success: false, errorReason: "permit2_insufficient_balance", transaction: "" }));
+  try {
+    const res = await call({ "PAYMENT-SIGNATURE": b64json(await signed()) });
     assert.equal(res.status, 402);
-    assert.equal((await res.json()).error, "nonce_used");
+    assert.equal((await res.json()).error, "permit2_insufficient_balance");
     assert.equal(decode(res.headers.get("PAYMENT-RESPONSE")).success, false);
   } finally {
     fx.restore();

@@ -1,24 +1,14 @@
 import { NextRequest, NextResponse } from "next/server";
-import { getAddress } from "viem";
 import { publicRateLimit } from "@/lib/api/public-route";
 import { isValidAddress } from "@/lib/chain/client";
-import { logServerErrorSafe } from "@/lib/util/log-safe";
-import { RWA_CHAIN_ID } from "../../../../../../../../packages/rwa/config";
-import { ReconstructionTimeout, TooBusy, cachedFacts } from "../../../../../../../../packages/rwa/cache";
-import { tooLargeAnswer } from "../../../../../../../../packages/rwa/answers";
-import { NoStockTokenActivity, WalletTooLarge, type RwaFacts } from "../../../../../../../../packages/rwa/facts";
-import { factsHashHeader } from "../../../../../../../../packages/rwa/anchor";
 import { exportDisallowedMethodHandlers, headFromGet } from "@/lib/api/method-not-allowed";
-import {
-  BadPayment,
-  b64json,
-  checkSignature,
-  parsePaymentHeader,
-  paymentRequired,
-  settlePayment,
-  verifyPayment,
-  type PaymentPayload,
-} from "../../../../../../../../packages/rwa/x402";
+import { handleSchemePaidCore } from "@/lib/paid-check/base-core";
+import { RWA_PAID_USDG_ROUTE, routeChainResolver, routePaymentStore } from "@/lib/paid-check/route-store";
+import { createUsdgChainResolver } from "@/lib/paid-check/usdg-chain-resolver";
+import { USDG_SCHEME } from "@/lib/paid-check/usdg-scheme";
+import { RWA_CHAIN_READ_START_BY_MS, RWA_SETTLE_START_BY_MS, rwaFactsAnswer, rwaResponders } from "@/lib/rwa-paid";
+import { RWA_CHAIN_ID } from "../../../../../../../../packages/rwa/config";
+import { paymentRequired, paymentRequirements } from "../../../../../../../../packages/rwa/x402";
 
 /**
  * GET /api/v1/rwa/paid/facts/:address?chain=4663 — the same facts JSON as
@@ -29,10 +19,13 @@ import {
  * same object as the body. With it: check the terms and the signature here,
  * verify at the facilitator, build the record, settle, answer 200 with
  * PAYMENT-RESPONSE. The record is built before the money moves, so a request
- * that ends in 404/503 is not charged; and once settle has been sent, the
- * record is returned whatever settle answered, unless the facilitator said
- * plainly that no money moved (402). An unknown settlement answers 200 with
- * the record and `X-Payment-Status: unknown` instead of a receipt.
+ * that ends in 404/503 is not charged. The payment is a row in
+ * payment_authorizations (src/lib/paid-check/base-core.ts, 2026-12-23): the same
+ * signature sent again gets the record, also after its deadline, and is settled
+ * once. A settle that answers "failed" for a reason that can come after the
+ * broadcast is checked on chain; until the chain decides, the answer is 202
+ * payment_unconfirmed. A settle that times out answers 200 with the record and
+ * `X-Payment-Status: unknown` instead of a receipt.
  *
  * A wallet too large to rebuild in one request is an answer, not a failure: 422
  * wallet_too_large with the same body as the free route plus charged:false,
@@ -44,28 +37,7 @@ type RouteContext = { params: Promise<{ address: string }> };
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;
 
-const EXPOSE = { "Access-Control-Expose-Headers": "PAYMENT-REQUIRED, PAYMENT-RESPONSE, X-Payment-Status, X-Facts-Hash" };
-/**
- * Latest moment (from the start of the request) at which settle may begin.
- * Settle is given 15 s, so this keeps the whole call inside maxDuration 60
- * with room for a cold start: a function cut off mid-settle could charge the
- * payer and return nothing. Past it, answer 503 uncharged; the record is
- * cached for 5 minutes, so the retry is fast.
- */
-const SETTLE_START_BY_MS = 38_000;
-/**
- * Latest moment (from the start of the request) at which the look-alike search
- * may still run. It is the last step of a fresh record, and its own limit is
- * counted from when the record started, later than this request. Ending it here
- * leaves 8 s before SETTLE_START_BY_MS, so a slow search does not turn a paid
- * first call into too_slow_retry. A search cut short says so in lookalikes_scope.
- */
-export const LOOKALIKE_END_BY_MS = 30_000;
-
-function required(url: string, headers: Record<string, string>, error?: string, extra?: Record<string, string>) {
-  const body = paymentRequired(url, error);
-  return NextResponse.json(body, { status: 402, headers: { ...headers, ...EXPOSE, "PAYMENT-REQUIRED": b64json(body), ...extra } });
-}
+const EXPOSED = "PAYMENT-REQUIRED, PAYMENT-RESPONSE, X-Payment-Status, X-Facts-Hash";
 
 export async function GET(request: NextRequest, context: RouteContext) {
   const started = Date.now();
@@ -81,79 +53,34 @@ export async function GET(request: NextRequest, context: RouteContext) {
     return NextResponse.json({ error: "invalid_address", detail: `chain must be ${RWA_CHAIN_ID}` }, { status: 400, headers: gate.headers });
   }
   const resourceUrl = `${request.nextUrl.origin}${request.nextUrl.pathname}`;
+  const r = rwaResponders((error) => paymentRequired(resourceUrl, error), gate.headers, EXPOSED);
 
   const header = request.headers.get("PAYMENT-SIGNATURE");
-  if (!header) return required(resourceUrl, gate.headers, "PAYMENT-SIGNATURE header is required");
+  if (!header) return r.payment402(request, "PAYMENT-SIGNATURE header is required");
 
-  let payment: PaymentPayload;
-  try {
-    payment = parsePaymentHeader(header);
-  } catch (err) {
-    if (err instanceof BadPayment) return required(resourceUrl, gate.headers, err.reason);
-    throw err;
-  }
-
-  if (!(await checkSignature(payment))) return required(resourceUrl, gate.headers, "signature_does_not_match_from");
-
-  try {
-    const verified = await verifyPayment(payment);
-    if (!verified.isValid) return required(resourceUrl, gate.headers, verified.invalidReason ?? "payment_invalid");
-  } catch (err) {
-    logServerErrorSafe("rwa_paid_verify", err);
-    return NextResponse.json({ error: "facilitator_unavailable", charged: false }, { status: 502, headers: gate.headers });
-  }
-
-  let facts: RwaFacts;
-  try {
-    facts = await cachedFacts(address, { lookalikeEndBy: started + LOOKALIKE_END_BY_MS });
-  } catch (err) {
-    if (err instanceof TooBusy || err instanceof ReconstructionTimeout) {
-      return NextResponse.json(
-        { error: err instanceof TooBusy ? "too_busy" : "feed_unavailable", charged: false },
-        { status: 503, headers: { ...gate.headers, "Retry-After": String(err.retryAfterSec) } },
-      );
-    }
-    if (err instanceof NoStockTokenActivity) {
-      return NextResponse.json({ error: "no_stock_token_activity", charged: false }, { status: 404, headers: gate.headers });
-    }
-    if (err instanceof WalletTooLarge) {
-      return NextResponse.json({ ...tooLargeAnswer(err), charged: false }, { status: 422, headers: gate.headers });
-    }
-    logServerErrorSafe("rwa_paid_facts", err);
-    return NextResponse.json({ error: "feed_unavailable", charged: false }, { status: 503, headers: gate.headers });
-  }
-
-  // The v2 anchor hash of the body (SPEC patch 023), computed before any money
-  // moves. factsHashHeader never throws; the body is unchanged.
-  const hashHeader = factsHashHeader(facts);
-
-  if (Date.now() - started > SETTLE_START_BY_MS) {
-    return NextResponse.json(
-      { error: "too_slow_retry", charged: false },
-      { status: 503, headers: { ...gate.headers, "Retry-After": "5" } },
-    );
-  }
-
-  const outcome = await settlePayment(payment);
-  if (outcome.kind === "failed") {
-    return required(resourceUrl, gate.headers, outcome.result.errorReason ?? "settlement_failed", { "PAYMENT-RESPONSE": b64json(outcome.result) });
-  }
-  if (outcome.kind === "unknown") {
-    // The money may have moved and the nonce may be spent: give the record, say we do not know.
-    logServerErrorSafe("rwa_paid_settle_unknown", new Error(outcome.detail));
-    return NextResponse.json(render(facts), {
-      headers: { ...gate.headers, ...EXPOSE, ...hashHeader, "Cache-Control": "no-store", "X-Payment-Status": "unknown" },
-    });
-  }
-  return NextResponse.json(render(facts), {
-    headers: { ...gate.headers, ...EXPOSE, ...hashHeader, "Cache-Control": "no-store", "X-Payment-Status": "settled", "PAYMENT-RESPONSE": b64json(outcome.result) },
-  });
+  const req = paymentRequirements();
+  return handleSchemePaidCore(
+    {
+      request,
+      paymentSig: header,
+      amount: req.amount,
+      resourceUrl,
+      bindingUrl: `${request.nextUrl.origin}/api/v1/rwa/paid/facts/${address.toLowerCase()}`,
+      req,
+      merge: {},
+      started,
+      now: Date.now,
+      settleStartBy: RWA_SETTLE_START_BY_MS,
+      chainReadStartBy: RWA_CHAIN_READ_START_BY_MS,
+      withholdOnFailedSettle: true,
+      ledgerRoute: RWA_PAID_USDG_ROUTE,
+      r,
+      deps: { store: await routePaymentStore(), resolver: routeChainResolver(createUsdgChainResolver), buildAnswer: () => rwaFactsAnswer(address, started, gate.headers) },
+    },
+    USDG_SCHEME,
+  );
 }
 
-/** Addresses are stored lower-cased and shown EIP-55 (SPEC §7). */
-function render(facts: RwaFacts): RwaFacts {
-  return { ...facts, address: getAddress(facts.address) };
-}
 const __disallowed = exportDisallowedMethodHandlers(["GET"]);
 export const { POST, PUT, PATCH, DELETE, OPTIONS } = __disallowed;
 export const HEAD = headFromGet(GET);

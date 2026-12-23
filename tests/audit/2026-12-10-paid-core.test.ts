@@ -142,13 +142,18 @@ test("audit D4: two authorizations settled in one tx give two ledger rows (keyed
 });
 
 // audit: D5 — success:false・tx なしを、理由を問わず 402 charged:false にする（放送後の例外でも）
-test("audit D5: a success:false whose reason is not a pre-broadcast word is 402 charged:false on the old path; the core answers 200 unknown", async () => {
+test("audit D5: a success:false whose reason is not a pre-broadcast word is never called unpaid: the old path answers 202 unknown without new terms; the core answers 200 unknown", async () => {
   const hdr = await header("d6");
   const reason = "Error: transaction receipt wait timed out after broadcast";
   const fail = async (): Promise<SettleOutcome> => ({ kind: "failed", result: { success: false, errorReason: reason, transaction: "" } });
   const old = await handlePaidCheck(req(hdr), { ...cdp(fail).deps, paymentStore: null, recordOverage: async () => {} });
-  assert.equal(old.status, 402);
-  assert.equal((await old.json()).charged, false, "old path: charged:false though the money may have moved");
+  // 2026-12-23: 旧経路もここを 402 charged:false と言っていた（この監査が見つけた誤り）。今は不明と言い、払い直しの条件を出さない。
+  const said = await old.json();
+  assert.equal(old.status, 202, JSON.stringify(said));
+  assert.equal(said.charged, "unknown");
+  assert.equal("accepts" in said, false);
+  assert.equal(old.headers.get("PAYMENT-REQUIRED"), null);
+  assert.equal("recommendation" in said, false, "the answer is not handed over for a payment that may have failed");
 
   const store = createMemoryPaymentStore();
   const res = await handlePaidCheck(req(hdr), { ...cdp(fail).deps, paymentStore: store });

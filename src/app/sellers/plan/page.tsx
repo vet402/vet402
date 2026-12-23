@@ -3,6 +3,7 @@ import Link from "next/link";
 import { headers } from "next/headers";
 import ReservationForm from "@/components/site/ReservationForm";
 import SellerPlanBrowserPay from "@/components/sellers/SellerPlanBrowserPay";
+import { apiEndpointId } from "@/lib/docs/api-endpoints-toc";
 import { breadcrumbJsonLd, pageMetadata, webPageJsonLd } from "@/lib/seo";
 import { reservationHostFromQuery } from "@/lib/waitlist/input";
 import { safeJsonLd } from "@/lib/util/json-ld";
@@ -183,6 +184,14 @@ export function SellerPlanArticle({
                 : "/api/v1/billing/seller-plan?host=<host>"}
             </code>
             . A request with no payment signature returns the price. A host that is not proven is refused before any charge.
+          </p>
+          <p className="doc-p">
+            Paying from your own code: the price is above the default limit of the common payment client, so set that limit
+            first. The setting and a code sample are in the{" "}
+            <a href={`/docs/api#${apiEndpointId("POST", "/api/v1/billing/seller-plan")}`} className="doc-link">
+              API docs
+            </a>
+            . Pay from an ordinary wallet that signs with its own key. Contract wallets such as Safe are not accepted.
           </p>
           <ol className="mt-4 list-decimal space-y-2 pl-5 text-[0.9375rem] text-brand">
             <li>

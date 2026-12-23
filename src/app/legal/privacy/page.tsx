@@ -103,6 +103,33 @@ export default async function PrivacyPage() {
               vet402&apos;s own wallets. vet402 keeps these as the record of what was paid. The row holds no IP
               address, no User-Agent and no query of the request
             </li>
+            {/* 2026-12-23 オーナー承認（13:41）。payment_authorizations（src/lib/db/schema.ts・src/lib/payments/core）。 */}
+            <li>
+              <strong>Payment authorization records</strong> (<code>payment_authorizations</code>): for signed x402
+              payments sent to vet402 for a paid API call, a paid data page or vet402 Pro, the network, the paying wallet
+              address, the payment nonce, a one-way hash of the signed payment, the receiving address, the token, the
+              amount, the time limits of the signature, what the payment was for, its state, any error or refusal reason,
+              the payment service&apos;s response (which can repeat the paying wallet address, the amount and the
+              transaction reference), the transaction reference, and when each step happened. Payments that failed, were
+              refused or were not used can also have a row. For a paid seller check, a paid search or a paid data page,
+              what the payment was for is the full request URL, so the row holds the URL, the search words or the wallet
+              address you looked up, and anything else you put in that URL, next to the paying wallet address. For keyless
+              calls paid past the free daily limit, it is the route address, which can include the id of the record you
+              asked for, and a one-way hash of the query. For vet402 Pro, it is the internal account id, with the internal
+              id of the API key when the payment was made with a key. vet402 uses this record to return the result when
+              the same payment is sent again, and to avoid charging it twice. The row holds no signature, no IP address
+              and no User-Agent
+            </li>
+            {/* 2026-12-23 オーナー承認（13:41）。src/lib/billing の seller-plan・pro-usdc・pro-keyless の表。 */}
+            <li>
+              <strong>Seller plan and Pro payment records</strong> (<code>seller_plan_authorizations</code>,{" "}
+              <code>seller_plan_grants</code>, <code>pro_usdc_grants</code>, <code>pro_keyless_wallets</code>): for a
+              seller plan payment, the host name the plan is for, the plan tier, the paying wallet address and the same
+              kinds of payment details as above, and when the paid period ends. For vet402 Pro paid in USDC, the internal
+              account id, a reference to the payment and when the paid period ends. When Pro is bought without an API key,
+              vet402 also keeps which account belongs to the paying wallet address. The rows hold no signature, no IP
+              address and no User-Agent
+            </li>
             <li>
               Request metadata for security and rate-limiting — including the IP address a request
               is made from — kept only as long as needed to run those controls. The raw IP address
@@ -576,9 +603,14 @@ export default async function PrivacyPage() {
             row of each key it removes.
           </p>
           <p>
-            Payment records for paid API calls, purchase receipts and priority re-measure requests have no scheduled
-            deletion and are kept without an expiry date. Key-less daily free limit rows are deleted once they are
-            older than the previous UTC day.
+            Payment records for paid API calls, payment authorization records, seller plan and Pro payment records,
+            purchase receipts and priority re-measure requests have no scheduled deletion and are kept without an expiry
+            date. Key-less daily free limit rows are deleted once they are older than the previous UTC day.
+          </p>
+          <p>
+            Deleting your account does not delete payment authorization records or Pro payment records. They keep the
+            internal account id and, when a key was used, the internal key id, after the account and its keys are gone.
+            To ask about removal, use the email address above.
           </p>
           <p>
             MCP tool funnel event rows in <code>funnel_events</code> are deleted once they are older than{" "}
@@ -774,6 +806,26 @@ export default async function PrivacyPage() {
               replaces that URL with the route alone (scheme, host and path), so the query of the request, such as the
               URL being checked, is not sent. For the paid RWA facts routes and paid priority re-measure requests the URL
               is passed as the paying client sent it.
+            </li>
+            {/* 2026-12-23 オーナー承認（13:41）。packages/rwa/x402.ts の /verify と /settle に送る中身のとおり。 */}
+            <li>
+              <strong>Dexter</strong> (<code>x402.dexter.cash</code>). The x402 payment service (facilitator) that checks
+              and submits USDG payments on Robinhood Chain for vet402&apos;s paid RWA facts route. For each paid call it
+              receives the payment payload the paying client sent: the paying wallet address, the signature, the payment
+              nonce, the time limits, the amount, the token, vet402&apos;s payout address and, when the client includes
+              it, the URL of the paid page, which holds the wallet address you looked up. Its answer carries the
+              transaction reference. vet402&apos;s servers do not send it your IP address or User-Agent.
+            </li>
+            {/* 2026-12-23 オーナー承認（13:41）。packages/rwa/config.ts の rwaRpcUrl・RWA_RPC_FALLBACK_URL と
+                src/lib/paid-check/usdg-chain-resolver.ts・packages/rwa/alchemy.ts が送る中身のとおり。 */}
+            <li>
+              <strong>Robinhood Chain RPC services.</strong> vet402&apos;s servers read Robinhood Chain through its public
+              RPC (<code>rpc.mainnet.chain.robinhood.com</code>) or, when set in vet402&apos;s configuration, Alchemy or
+              another RPC. Allnodes PublicNode (<code>robinhood-rpc.publicnode.com</code>) is a fallback for the latest
+              block number and the chain id. To confirm a USDG payment, vet402 sends the RPC the paying wallet address,
+              the group of 256 nonces the payment nonce is in, vet402&apos;s payout address and the transaction hash. To
+              build an RWA facts record, it sends the wallet address you looked up. vet402&apos;s servers do not send
+              these services your IP address or User-Agent.
             </li>
             <li>
               <strong>Resend</strong> (United States) — email delivery for the record-change

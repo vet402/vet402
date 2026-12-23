@@ -15,6 +15,7 @@ import { setAfterResponseSchedulerForTest } from "@/lib/util/after-response";
 import { handleKeylessCheckRoute } from "@/lib/api/keyless-check-route";
 import { keylessDailyMcpLimitResult } from "@/lib/keyless-daily/gate";
 import { buildKeylessDailyLimitResponse } from "@/lib/keyless-daily/limit-response";
+import { createMemoryPaymentStore } from "@/lib/payments/core/store-memory";
 import { handleKeylessDailyOveragePayment } from "@/lib/keyless-daily/overage-payment";
 import { issueLimitRef, verifyLimitRef, signupLimitRefParam, LIMIT_REF_MAX_AGE_SEC, USED_WINDOW_MS } from "@/lib/keyless-daily/limit-ref";
 import { SIGNUP_URL } from "@/lib/api/next-step";
@@ -381,6 +382,8 @@ async function payOnce(ledgerRoute = "overage:decision") {
       verifyPayment: async () => ({ isValid: true }),
       settlePayment: async () => ({ kind: "settled", result: settled }) as never,
       recordOverage: async () => {},
+      paymentStore: createMemoryPaymentStore(),
+      paymentResolver: null,
     },
   );
 }
@@ -485,6 +488,8 @@ test("5: settle が失敗・unknown のときは数えない", async () => {
         verifyPayment: async () => ({ isValid: true }),
         settlePayment: async () => outcome as never,
         recordOverage: async () => {},
+        paymentStore: createMemoryPaymentStore(),
+        paymentResolver: null,
       },
     );
   }

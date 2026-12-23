@@ -7,7 +7,7 @@
   "paths": {
     "/api/v1/rwa/paid/base/facts/{address}": {
       "get": {
-        "description": "Same body as getRwaFacts. Robinhood Chain facts (`chain=4663` query) settle in\nUSDC on Base (`eip155:8453`, asset `0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913`,\namount `10000`, EIP-3009 `TransferWithAuthorization`). Facilitator is the\nCoinbase CDP x402 API. The 402 carries `extensions.bazaar` for discovery.\nWithout a `PAYMENT-SIGNATURE` header the answer is 402 with\n`PAYMENT-REQUIRED` (base64 JSON, also the body). 404, 422 and 503 carry\n`charged: false`. `X-Payment-Status: settled` comes with `PAYMENT-RESPONSE`.\n`X-Bazaar-Status` reflects CDP Bazaar indexing when present.\n",
+        "description": "Same body as getRwaFacts. Robinhood Chain facts (`chain=4663` query) settle in\nUSDC on Base (`eip155:8453`, asset `0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913`,\namount `10000`, EIP-3009 `TransferWithAuthorization`). Facilitator is the\nCoinbase CDP x402 API. The 402 carries `extensions.bazaar` for discovery.\nWithout a `PAYMENT-SIGNATURE` header the answer is 402 with\n`PAYMENT-REQUIRED` (base64 JSON, also the body). 404, 422 and 503 carry\n`charged: false`. `X-Payment-Status: settled` comes with `PAYMENT-RESPONSE`.\n`X-Bazaar-Status` reflects CDP Bazaar indexing when present.\n\nSend the same signature to the same URL again if the answer did not arrive.\nIt is settled at most once, and the resend returns the record with\n`X-Payment-Status: already_settled` until 24 hours after the signature\nexpires, up to 10 times for each caller IP. After that the answer is 410\n`resend_window_over` or 429 `resend_limit_reached`, with no new payment\nterms. When settle has no clear result, the server reads the chain. If the payment is\nthere, the record is returned. If the chain cannot tell yet, the answer is\n202 `payment_unconfirmed` with `charged: \"unknown\"` and `retry_after`,\nwithout new payment terms. Do not sign a new payment then. The same\nsignature on another address is 409 `payment_bound_to_another_request`.\n\nPay from an externally owned account (EOA). Contract wallets such as Safe\nare not accepted. An EOA with an EIP-7702 delegation can pay when its own\nkey signs and the delegate contract accepts that signature.\n",
         "operationId": "getRwaFactsPaidBase",
         "parameters": [
           {
@@ -40,28 +40,37 @@
         ],
         "responses": {
           "200": {
-            "description": "The reconstruction (same body as getRwaFacts). X-Payment-Status is `settled` (with PAYMENT-RESPONSE and optional X-Bazaar-Status) or `unknown`."
+            "description": "The reconstruction (same body as getRwaFacts). X-Payment-Status is `settled` (with PAYMENT-RESPONSE and optional X-Bazaar-Status), `already_settled` on a resend, or `unknown`."
+          },
+          "202": {
+            "description": "payment_unconfirmed. The payment may have moved and the chain cannot tell yet. Send the same signature again after `Retry-After`. Do not pay again."
           },
           "400": {
             "description": "invalid_address"
           },
           "402": {
-            "description": "Payment required, refused, or settle answered success:false (PAYMENT-RESPONSE attached)."
+            "description": "Payment required, or refused by the facilitator before the payment was sent to the chain (charged false, with `detail` when there is a next step)."
           },
           "404": {
             "description": "no_stock_token_activity (not charged)"
+          },
+          "409": {
+            "description": "payment_bound_to_another_request, or authorization_conflict (another signature with the same wallet and nonce). No record."
+          },
+          "410": {
+            "description": "resend_window_over. The payment is made, and more than 24 hours have passed since the signature expired. No new payment terms."
           },
           "422": {
             "description": "wallet_too_large (not charged)"
           },
           "429": {
-            "description": "rate_limited"
+            "description": "rate_limited, or resend_limit_reached (the payment is made, and this caller has received the record 10 times)"
           },
           "502": {
             "description": "facilitator_unavailable at verify (not charged)"
           },
           "503": {
-            "description": "facilitator_unconfigured, too_busy, feed_unavailable or too_slow_retry (not charged)"
+            "description": "facilitator_unconfigured, too_busy, feed_unavailable or too_slow_retry (not charged). temporarily_unavailable has charged unknown when the payment records could not be read."
           }
         },
         "security": [],

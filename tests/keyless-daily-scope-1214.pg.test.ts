@@ -5,6 +5,7 @@
 // Run: TEST_DATABASE_URL=postgresql://localhost/<使い捨て> npx tsx --test --test-force-exit --test-concurrency=1 tests/keyless-daily-scope-1214.pg.test.ts
 import { test, mock } from "node:test";
 import assert from "node:assert/strict";
+import { randomBytes } from "node:crypto";
 import { NextRequest } from "next/server";
 import { assertTestDatabaseIsNotProduction } from "./helpers/pg-test-guard";
 import { keylessVerdictDeps, VERDICT_WORDS, WITH_VERDICT_URL } from "./helpers/keyless-verdict-deps";
@@ -306,7 +307,7 @@ if (!TEST_DB) {
       value: "2000",
       validAfter: (now - 60n).toString(),
       validBefore: (now + 120n).toString(),
-      nonce: `0x${"5a".repeat(32)}` as `0x${string}`,
+      nonce: `0x${randomBytes(32).toString("hex")}` as `0x${string}`, // 支払いの行は消せないので、毎回新しい nonce
     };
     const signature = await payer.signTypedData({
       domain: { name: "USD Coin", version: "2", chainId: 8453, verifyingContract: USDC as `0x${string}` },
@@ -332,7 +333,7 @@ if (!TEST_DB) {
       if (sent.paymentRequirements) seen.push(sent.paymentRequirements);
       if (u.pathname.endsWith("/verify")) return new Response(JSON.stringify({ isValid: true, payer: payer.address }), { status: 200 });
       settles++;
-      return new Response(JSON.stringify({ success: true, transaction: "0x" + "ef".repeat(32), network: "eip155:8453", payer: payer.address }), { status: 200 });
+      return new Response(JSON.stringify({ success: true, transaction: `0x${randomBytes(32).toString("hex")}`, network: "eip155:8453", payer: payer.address }), { status: 200 });
     });
     try {
       const paid = await handleKeylessCheckRoute(checkReq(ipC, { "PAYMENT-SIGNATURE": header }), "rest:check", verdict);

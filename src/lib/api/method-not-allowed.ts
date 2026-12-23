@@ -6,13 +6,27 @@ import { NextRequest, NextResponse } from "next/server";
 
 export const API_DOCS_URL = "https://vet402.com/docs/api" as const;
 
-/** GET だけを持つルートの HEAD: 本文なしで GET と同じステータスとヘッダーを返す。 */
+/**
+ * HEAD は本文を返せない。支払いのヘッダが付いていても GET に渡さず、課金させない（2026-12-23 高3）。
+ * 落とすのは x402（PAYMENT-SIGNATURE・X-PAYMENT）と MPP（Authorization: Payment …）だけ。鍵（Bearer）は残す。
+ */
+function withoutPayment(request: NextRequest): NextRequest {
+  const mpp = (request.headers.get("authorization") ?? "").startsWith("Payment ");
+  if (!mpp && !request.headers.has("payment-signature") && !request.headers.has("x-payment")) return request;
+  const headers = new Headers(request.headers);
+  headers.delete("payment-signature");
+  headers.delete("x-payment");
+  if (mpp) headers.delete("authorization");
+  return new NextRequest(request.url, { method: request.method, headers });
+}
+
+/** GET だけを持つルートの HEAD: 本文なしで、支払いの無い GET と同じステータスとヘッダーを返す。 */
 /** GET の第2引数（route context）までそのまま渡す。 */
 export function headFromGet<A extends unknown[]>(
   get: (request: NextRequest, ...args: A) => Promise<Response | NextResponse> | Response | NextResponse,
 ): (request: NextRequest, ...args: A) => Promise<NextResponse> {
   return async (request: NextRequest, ...args: A) => {
-    const res = await get(request, ...args);
+    const res = await get(withoutPayment(request), ...args);
     return new NextResponse(null, { status: res.status, headers: res.headers });
   };
 }

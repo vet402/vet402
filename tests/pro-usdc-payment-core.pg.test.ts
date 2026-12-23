@@ -454,8 +454,9 @@ if (!TEST_DB) {
     assert.equal(body.charged, false);
     assert.equal(body.previous_authorization_valid_until, until);
     assert.match(String(body.detail), new RegExp(`valid until ${until.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}`));
-    assert.match(String(body.detail), /cannot start a new payment/);
-    assert.match(String(body.detail), /pay again/);
+    // 新しい署名を受けるのは、期限に確認の 60 秒を足した後。案内の時刻はそれと同じ。
+    const newPaymentFrom = new Date((validBefore + 60) * 1000).toISOString();
+    assert.ok(String(body.detail).includes(`You can start a new payment after ${newPaymentFrom}. Pay again then.`), String(body.detail));
     assert.equal(calls.length, settlesBefore);
     const held = await store.get(key);
     assert.equal(held?.state, "released");

@@ -12,6 +12,7 @@ import type { ProChainReader } from "@/lib/billing/pro-usdc-confirm";
  * 標準の x402 クライアントは validAfter "0" で署名するので、始まりは validBefore 側から決まる。
  * 付与はしない。答えを返すだけ。
  */
-export function createPaidCheckChainResolver(chain?: ProChainReader): ChainResolver {
-  return createProUsdcChainResolver(chain);
+/** budgetMs: 1 回の読みの上限。maxDuration 30 秒の route（鍵なしの超過分）は短くする。 */
+export function createPaidCheckChainResolver(chain?: ProChainReader, budgetMs?: number): ChainResolver {
+  return createProUsdcChainResolver(chain, budgetMs);
 }

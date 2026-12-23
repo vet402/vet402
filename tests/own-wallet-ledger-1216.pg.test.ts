@@ -123,7 +123,7 @@ if (!TEST_DB) {
         SELECT network, payer, ${nonce}, auth_hash, pay_to, asset, value_atomic, valid_after, valid_before,
                rail, product, facilitator, binding_kind, binding_value, NULL, origin, 'pending', 1,
                1, now(), settle_body, 'settle_unknown'
-        FROM payment_authorizations WHERE payer = ${payerAddress} AND state = 'settled' LIMIT 1
+        FROM payment_authorizations WHERE payer = ${payerAddress} AND state = 'settled' AND product = 'pro_usdc' AND binding_value = ${accountId} LIMIT 1
       `);
       const res = await handleProOpenCron(
         new NextRequest("https://vet402.com/api/cron/pro-open-rows", { headers: { authorization: "Bearer own-wallet-pg-secret" } }),

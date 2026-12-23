@@ -17,6 +17,7 @@
 //
 // 状態を読む口（GET ?id=<申し込みの id>・2026-12-09 監査）: handlePriorityRetestStatus。止めている間も動く。
 // ============================================================
+import { classifyCdpSettle } from "@/lib/payments/core/cdp-port";
 import { randomUUID } from "node:crypto";
 import { NextRequest, NextResponse } from "next/server";
 import { publicRateLimit } from "@/lib/api/public-route";
@@ -340,6 +341,10 @@ export async function handlePriorityRetest(request: NextRequest, deps: PriorityR
   } catch (err) {
     // 投げた settle は済んだかもしれない。分からないものとして予約を残す（下の unknown と同じ）。
     outcome = { kind: "unknown", detail: err instanceof Error ? err.message : "settle_threw" } as Awaited<ReturnType<typeof settlePayment>>;
+  }
+  // 放送の前に断られたと言い切れる語だけを「課金していない」とする。ほかの失敗は、動いたかもしれないものとして残す。
+  if (outcome.kind === "failed" && classifyCdpSettle(outcome).kind !== "rejected_pre_record") {
+    outcome = { kind: "unknown", detail: "success_false_reason_not_pre_broadcast" };
   }
   if (outcome.kind === "failed") {
     await release();
