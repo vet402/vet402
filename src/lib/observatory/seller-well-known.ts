@@ -16,6 +16,7 @@
 // method の宣言が無い項目は、GET が 402 でなければ（500 台でも）空の JSON の POST を試す。GET が例外や時間切れのときは POST を試さない。
 // 40時間前の cdp_bazaar が残るキーは行が2本になる。これは仕様で、L1 は 36時間見えていない cdp_bazaar を買わないので買いは1回。
 // ============================================================
+import { timeoutSignal } from "@/lib/util/timeout-signal";
 import {
   parseCatalogItem,
   CATALOG_SOURCE,
@@ -213,7 +214,7 @@ async function timed(fetchImpl: FetchImpl, url: string, budget: HostBudget, init
   if (remain <= 0) throw new Error("host_deadline");
   budget.requests += 1;
   const ms = Math.min(TIMEOUT_MS, remain);
-  const pending = fetchImpl(url, { ...init, signal: AbortSignal.timeout(ms) });
+  const pending = fetchImpl(url, { ...init, signal: timeoutSignal(ms) });
   let timer: ReturnType<typeof setTimeout> | undefined;
   try {
     return await Promise.race([

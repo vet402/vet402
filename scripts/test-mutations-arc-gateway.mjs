@@ -364,7 +364,7 @@ const MUTATIONS = [
     rule: "応答しない API でもネイティブの照合へ進む",
     file: VERIFY,
     needsDb: true,
-    find: "const signal = AbortSignal.timeout(budget);",
+    find: "const signal = timeoutSignal(budget);",
     replace: "const signal = /* MUTANT */ undefined;",
   },
   {
