@@ -96,16 +96,25 @@ async function applyEarlierPayment(result, options, ctx) {
     }
     if (ctx.sellerUrl === undefined)
         return result;
-    const report = await findEarlierPayment({
-        url: ctx.sellerUrl,
-        method: ctx.method ?? "GET",
-        body: ctx.bodyString ?? null,
-        payer: options.account?.address ?? null,
+    const base = {
         ...(options.network === undefined ? {} : { network: options.network }),
         ...(options.paymentJournal === undefined ? {} : { paymentJournal: options.paymentJournal }),
         ...(options.rpcUrl === undefined ? {} : { rpcUrl: options.rpcUrl }),
         fetch: options.fetch,
-    });
+    };
+    const exact = ctx.urlOnly
+        ? { url: ctx.sellerUrl, payer: null, ...base }
+        : {
+            url: ctx.sellerUrl,
+            method: ctx.method ?? "GET",
+            body: ctx.bodyString ?? null,
+            payer: options.account?.address ?? null,
+            ...base,
+        };
+    let report = await findEarlierPayment(exact);
+    if (report.paymentState === "not_paid" && !ctx.urlOnly && ctx.sellerUrl !== undefined) {
+        report = await findEarlierPayment({ url: ctx.sellerUrl, payer: null, ...base });
+    }
     if (report.paymentState === "not_paid")
         return result;
     const reasonCodes = report.unreadable ? [...result.reasonCodes, "journal_unreadable"] : result.reasonCodes;
@@ -117,19 +126,54 @@ async function applyEarlierPayment(result, options, ctx) {
         guidance: guidanceFor(result.status, report.paymentState, false, report.unreadable ? ["journal_unreadable"] : []),
     };
 }
-function lookupContextFromUrl(state, url, extra = {}) {
-    let sellerUrl;
-    if (typeof url === "string" && url.length > 0) {
+function sellerUrlFromInput(url) {
+    if (typeof url !== "string" || url.length === 0)
+        return undefined;
+    try {
+        const parsed = new URL(url);
+        if (parsed.protocol === "https:")
+            return normalizedPaymentUrl(parsed);
+    }
+    catch {
+        /* not a URL */
+    }
+    return undefined;
+}
+function lookupFromRawInput(state, rawInput, extra = {}) {
+    const sellerUrl = sellerUrlFromInput(rawInput.url);
+    let urlOnly = false;
+    let method;
+    let bodyString;
+    if (rawInput.method === undefined)
+        method = "GET";
+    else if (typeof rawInput.method === "string")
+        method = rawInput.method.toUpperCase();
+    else
+        urlOnly = true;
+    if (!urlOnly) {
+        if (rawInput.body === undefined)
+            bodyString = null;
+        else if (typeof rawInput.body === "string")
+            bodyString = rawInput.body;
+        else
+            urlOnly = true;
+    }
+    let failedPathKey = extra.failedPathKey;
+    if (failedPathKey === undefined && sellerUrl !== undefined) {
         try {
-            const parsed = new URL(url);
-            if (parsed.protocol === "https:")
-                sellerUrl = normalizedPaymentUrl(parsed);
+            failedPathKey = failedPaymentPathKey(new URL(sellerUrl));
         }
         catch {
             /* not a URL */
         }
     }
-    return { state, sellerUrl, ...extra };
+    return {
+        state,
+        sellerUrl,
+        ...(urlOnly ? { urlOnly: true } : { method, bodyString }),
+        ...extra,
+        ...(failedPathKey === undefined ? {} : { failedPathKey }),
+    };
 }
 function decodeBody(bytes, contentType, complete) {
     const named = contentType !== null && /^(image|audio|video|font)\/(?!svg)|octet-stream|\/(pdf|zip|gzip|wasm)\b/i.test(contentType);
@@ -193,7 +237,9 @@ async function readResponseBody(response, whole) {
         bytes.set(c, at);
         at += c.byteLength;
     }
-    return { ...decodeBody(bytes, response.headers.get("content-type"), complete), complete };
+    const hdrs = response.headers;
+    const contentType = typeof hdrs.get === "function" ? hdrs.get("content-type") : null;
+    return { ...decodeBody(bytes, contentType, complete), complete };
 }
 /** One part of an answer, from `start`, never ending inside a character. `end` is where the next part starts. */
 function partOf(text, start) {
@@ -265,6 +311,9 @@ function guidanceFor(status, state, answered, codes = []) {
         return `${state === "paid" ? "The money moved" : "The money may have moved"}, and the answer broke off before its end. responseBody holds what arrived. Ask the seller for the rest or a refund with the nonce. Do not retry this payment.`;
     }
     if (codes.includes("answer_empty")) {
+        if (state === "may_have_paid") {
+            return "A payment was signed and may have gone through. The answer is empty. Do not retry this payment.";
+        }
         return "The money moved and the answer is empty. Do not retry this payment. The same request is not paid again unless this tool was set up with allowRepeatPayment.";
     }
     if (codes.includes("journal_unreadable")) {
@@ -530,45 +579,40 @@ export async function executeVet402Pay(rawInput, options) {
     const state = instanceState(options);
     const report = (result, ctx) => applyEarlierPayment(result, options, ctx);
     if (!state) {
-        return report(refuse("tool_not_bound"), lookupContextFromUrl(null, rawInput.url));
+        return report(refuse("tool_not_bound"), lookupFromRawInput(null, rawInput));
     }
     if (options.allowedHosts === undefined) {
-        return report(refuse("allowed_hosts_required"), lookupContextFromUrl(state, rawInput.url));
+        return report(refuse("allowed_hosts_required"), lookupFromRawInput(state, rawInput));
     }
     for (const key of POLICY_INPUT_KEYS) {
         if (Object.prototype.hasOwnProperty.call(rawInput, key) && rawInput[key] !== undefined) {
-            return report(refuse("tool_input_policy_field"), lookupContextFromUrl(state, rawInput.url));
+            return report(refuse("tool_input_policy_field"), lookupFromRawInput(state, rawInput));
         }
     }
     if (rawInput.continueFrom !== undefined) {
         const continued = continueAnswer(state, rawInput.continueFrom, rawInput.url);
         if (continued.paymentState === "not_paid") {
-            return report(continued, lookupContextFromUrl(state, rawInput.url));
+            return report(continued, lookupFromRawInput(state, rawInput));
         }
         return continued;
     }
     const url = rawInput.url;
     if (typeof url !== "string" || url.length === 0) {
-        return report(refuse("tool_input_invalid_url"), lookupContextFromUrl(state, rawInput.url));
+        return report(refuse("tool_input_invalid_url"), lookupFromRawInput(state, rawInput));
     }
     let parsed;
     try {
         parsed = new URL(url);
     }
     catch {
-        return report(refuse("tool_input_invalid_url"), lookupContextFromUrl(state, rawInput.url));
+        return report(refuse("tool_input_invalid_url"), lookupFromRawInput(state, rawInput));
     }
     if (parsed.protocol !== "https:") {
-        return report(refuse("tool_input_invalid_url"), lookupContextFromUrl(state, url));
+        return report(refuse("tool_input_invalid_url"), lookupFromRawInput(state, rawInput));
     }
     const sellerUrl = normalizedPaymentUrl(parsed);
-    const lookupAfterUrl = (extra = {}) => ({
-        state,
-        sellerUrl,
-        ...extra,
-    });
     if (options.allowedHosts.length === 0 || !hostIsAllowed(parsed, options.allowedHosts)) {
-        return report(refuse("host_not_allowed"), lookupAfterUrl());
+        return report(refuse("host_not_allowed"), lookupFromRawInput(state, rawInput));
     }
     const method = rawInput.method === undefined
         ? "GET"
@@ -576,27 +620,27 @@ export async function executeVet402Pay(rawInput, options) {
             ? rawInput.method.toUpperCase()
             : null;
     if (method === null) {
-        return report(refuse("tool_input_invalid_method"), lookupAfterUrl());
+        return report(refuse("tool_input_invalid_method"), lookupFromRawInput(state, rawInput));
     }
     const headers = rawInput.headers;
     if (headers !== undefined) {
         if (!isPlainHeaderRecord(headers)) {
-            return report(refuse("tool_input_invalid_headers"), lookupAfterUrl({ method }));
+            return report(refuse("tool_input_invalid_headers"), lookupFromRawInput(state, rawInput));
         }
         for (const name of Object.keys(headers)) {
             if (FORBIDDEN_HEADERS.has(name.toLowerCase())) {
-                return report(refuse("forbidden_header"), lookupAfterUrl({ method }));
+                return report(refuse("forbidden_header"), lookupFromRawInput(state, rawInput));
             }
             if (typeof headers[name] !== "string") {
-                return report(refuse("tool_input_invalid_headers"), lookupAfterUrl({ method }));
+                return report(refuse("tool_input_invalid_headers"), lookupFromRawInput(state, rawInput));
             }
         }
     }
     const bodyString = rawInput.body !== undefined ? (typeof rawInput.body === "string" ? rawInput.body : null) : undefined;
     if (bodyString === null) {
-        return report(refuse("tool_input_invalid_body"), lookupAfterUrl({ method }));
+        return report(refuse("tool_input_invalid_body"), lookupFromRawInput(state, rawInput));
     }
-    const lookupRequest = (failedPathKey) => lookupAfterUrl({ method, bodyString, ...(failedPathKey === undefined ? {} : { failedPathKey }) });
+    const lookupRequest = (failedPathKey) => lookupFromRawInput(state, rawInput, { ...(failedPathKey === undefined ? {} : { failedPathKey }) });
     const init = { method };
     if (bodyString !== undefined)
         init.body = bodyString;
@@ -706,7 +750,7 @@ export async function executeVet402Pay(rawInput, options) {
                 url,
                 text: scrubValue(body.text, paymentHeaderSecrets) ?? "",
                 status: result.response.status,
-                contentType: result.response.headers.get("content-type"),
+                contentType: typeof result.response.headers.get === "function" ? result.response.headers.get("content-type") : null,
                 base64: body.base64,
                 complete: body.complete,
                 paymentState: result.paymentState,

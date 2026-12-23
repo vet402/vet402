@@ -199,6 +199,7 @@ for (const name of ["langchain", "ai-sdk", "agentkit"]) {
       ];
       for (const [reason, input, over] of cases) {
         await restart();
+        assert.equal((await executeVet402Pay({ url }, bindVet402PayTool(base))).paymentState, state, `seed ${reason}`);
         const r = await executeVet402Pay(input, bindVet402PayTool({ ...base, ...over }));
         assert.ok(r.reasonCodes.includes(reason), `${reason}: ${r.reasonCodes}`);
         assert.equal(r.paymentState, state, reason);
@@ -209,6 +210,57 @@ for (const name of ["langchain", "ai-sdk", "agentkit"]) {
       const unbound = await executeVet402Pay({ url }, base);
       assert.deepEqual([unbound.reasonCodes, unbound.paymentState], [["tool_not_bound"], state]);
     }
+  });
+
+  test(`${name}: POST with body on early refusals still reports the earlier payment in the same process`, { skip: skipOf(name) }, async () => {
+    const { createFilePaymentJournal } = await load("sdk/dist/index.js");
+    const { bindVet402PayTool, executeVet402Pay } = await load(`${name}/dist/pay-tool-core.js`);
+    await restart();
+    const net = setup();
+    const base = bindVet402PayTool({
+      allowedHosts: ["seller.example"],
+      maxUsd: 0.05,
+      paymentJournal: createFilePaymentJournal(tmp("j-post-same")),
+      ...common(net, {}),
+    });
+    const paid = {
+      url: `${SELLER}/v2/drop`,
+      method: "POST",
+      body: "{}",
+      headers: { "content-type": "application/json" },
+    };
+    assert.equal((await executeVet402Pay(paid, base)).paymentState, "paid");
+    for (const [reason, input, over] of [
+      ["forbidden_header", { ...paid, headers: { ...paid.headers, cookie: "a" } }, {}],
+      ["host_not_allowed", paid, { allowedHosts: ["other.example"] }],
+      ["tool_input_invalid_body", { ...paid, body: 1 }, {}],
+      ["continue_from_unknown", { ...paid, continueFrom: "nope:0" }, {}],
+    ] as const) {
+      const r = await executeVet402Pay(input, bindVet402PayTool({ ...base, ...over }));
+      assert.ok(r.reasonCodes.includes(reason), reason);
+      assert.equal(r.paymentState, "paid", reason);
+      assert.ok(r.receipt?.nonce, reason);
+    }
+  });
+
+  test(`${name}: POST with body on early refusals still reports the earlier payment after a restart`, { skip: skipOf(name) }, async () => {
+    const { createFilePaymentJournal } = await load("sdk/dist/index.js");
+    const { bindVet402PayTool, executeVet402Pay } = await load(`${name}/dist/pay-tool-core.js`);
+    await restart();
+    const net = setup();
+    const base = { allowedHosts: ["seller.example"], maxUsd: 0.05, paymentJournal: createFilePaymentJournal(tmp("j-post")), ...common(net, {}) };
+    const paid = {
+      url: `${SELLER}/v2/never`,
+      method: "POST",
+      body: '{"q":1}',
+      headers: { "content-type": "application/json" },
+    };
+    assert.equal((await executeVet402Pay(paid, bindVet402PayTool(base))).paymentState, "may_have_paid");
+    await restart();
+    const r = await executeVet402Pay({ ...paid, headers: { ...paid.headers, cookie: "a" } }, bindVet402PayTool(base));
+    assert.ok(r.reasonCodes.includes("forbidden_header"));
+    assert.equal(r.paymentState, "may_have_paid");
+    assert.ok(r.receipt?.nonce);
   });
 
   test(`${name}: reading on in an answer that was bought does not say not_paid`, { skip: skipOf(name) }, async () => {
