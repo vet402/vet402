@@ -1016,7 +1016,7 @@ export async function payOrRefuse(input: PayOrRefuseInput): Promise<PayOrRefuseR
       named: input.idempotencyKey !== undefined,
       allowRepeatPayment: false,
     };
-  });
+  }, (r) => ({ ...r, decision: { ...r.decision, reason_codes: [...r.decision.reason_codes, "journal_unreadable"] } }));
   // 控えは結果そのものから組む（理由・402 の値・nonce・送った取引を写し間違えない）。決定行の JSONL には足さない。
   const result: PayOrRefuseResult = { ...decided, receipt: receiptOf(input.resource, decided, facts) };
   if (input.decisionStore === undefined) return result;
@@ -1904,7 +1904,7 @@ async function decideAndPay(input: DecideInput, facts: ReceiptFacts): Promise<Pa
         facts.svmBlockhash = info.recentBlockhash;
         facts.payer = info.payer;
         claim.signedSvm({
-          memo: info.memo, messageB64: info.messageB64, lastValidBlockHeight: info.lastValidBlockHeight,
+          resource: input.resource, memo: info.memo, messageB64: info.messageB64, lastValidBlockHeight: info.lastValidBlockHeight,
           signedSlot: info.signedSlot, payer: info.payer, rpcUrl: svm.rpcUrl,
         });
       },

@@ -100,13 +100,14 @@ export async function readPaidAnswer(
     if (body === null) return end("empty");
     if (typeof body?.getReader !== "function") {
       // A fetch of the caller's own that returns no stream.
-      const own = response as { arrayBuffer?: () => Promise<ArrayBuffer>; text?: () => Promise<string> };
+      const own = response as { arrayBuffer?: () => Promise<ArrayBuffer>; text?: () => Promise<string>; json?: () => Promise<unknown> };
       const whole =
         typeof own.arrayBuffer === "function" ? own.arrayBuffer().then((b) => new Uint8Array(b))
         : typeof own.text === "function" ? own.text().then((t) => new TextEncoder().encode(t))
+        : typeof own.json === "function" ? own.json().then((v) => new TextEncoder().encode(v === undefined ? "" : JSON.stringify(v)))
         : null;
-      // Nothing to read with: the caller's object goes back as it came.
-      if (whole === null) return { response, reading: "complete" };
+      // Nothing to read with, so nothing arrived that anyone can use.
+      if (whole === null) return end("empty");
       whole.catch(() => undefined);
       const got = await Promise.race([whole, late]);
       if (got === "late") return end("late");

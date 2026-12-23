@@ -30,7 +30,8 @@ import {
   type SafePayJournal,
   type SafePayJournalRecord,
 } from "./safe-pay-journal.js";
-import { sellerBodyBytes, type SellerRequest } from "./seller-request.js";
+import { sellerBodyBytes, type SellerRequest, type SellerRequestBody } from "./seller-request.js";
+import { SOLANA_MAINNET_NETWORK } from "./terms-match.js";
 
 /**
  * "paid": the money moved. "may_have_paid": a signed payment exists and may have settled or may still settle.
@@ -51,6 +52,7 @@ export const DEFAULT_CHAIN_CHECK_MS = 4_000;
 const CHAIN_CHECK_STEP_MS = 1_500;
 
 type SvmLive = {
+  resource: string;
   memo: string;
   /** The exact message that was signed, base64. A transaction on chain is this payment only when its message is the same bytes. */
   messageB64: string;
@@ -441,27 +443,134 @@ export async function claimPayment(ctx: GuardContext): Promise<{ earlier: Earlie
   return { earlier, claim };
 }
 
+/** What is known about earlier payments, for a call that signed nothing. */
+export type EarlierPaymentReport = {
+  paymentState: PaymentState;
+  /** The record of the earlier payment. Null when there is none, and for a Solana payment. */
+  previousPayment: SafePayJournalRecord | null;
+  /** True when the record of earlier payments could not be read, so it is not known whether there is one. */
+  unreadable: boolean;
+};
+
+const NO_EARLIER: EarlierPaymentReport = { paymentState: "not_paid", previousPayment: null, unreadable: false };
+const UNREAD_EARLIER: EarlierPaymentReport = { paymentState: "may_have_paid", previousPayment: null, unreadable: true };
+
 /**
- * A call can be refused before it reaches the guard: the seller is down, or the verdict changed. "Not paid" would
- * then hide an earlier payment for the same request, so the earlier one is looked up and reported. The reasons
- * stay as they are. The wallet's address is read only when there is something to look up.
+ * The state of the money for a call that stopped before it signed. Every such call ends here, because the reason for
+ * the stop (the seller is down, the verdict changed, a limit is used up) says nothing about an earlier payment for the
+ * same request. "not_paid" comes back only when the records were read and hold none. Never throws, never signs.
+ */
+async function reportOf(reads: () => Promise<(() => Promise<EarlierPayment>)[]>): Promise<EarlierPaymentReport> {
+  let found = NO_EARLIER;
+  try {
+    for (const read of await reads()) {
+      const earlier = await read();
+      if (earlier.ok) continue;
+      if (earlier.reason === "previous_payment_settled") return { paymentState: "paid", previousPayment: earlier.record, unreadable: false };
+      if (found === NO_EARLIER) {
+        found = { paymentState: "may_have_paid", previousPayment: earlier.record, unreadable: earlier.detail === "journal_unreadable" };
+      }
+    }
+    return found;
+  } catch {
+    return UNREAD_EARLIER;
+  }
+}
+
+/**
+ * {@link reportOf} for the functions of this package. A result that carries a signature of this call is left alone.
+ * The wallet's address is read only when there is something to look up. `unreadable` adds the reason to the result.
  */
 export async function reportEarlierPayment<
-  T extends { status: string; paymentState?: PaymentState; previousPayment?: SafePayJournalRecord | null },
->(result: T, journal: SafePayJournal | null, context: () => Promise<GuardContext>): Promise<T> {
-  if (result.status !== "refused" || result.paymentState !== "not_paid" || (live.size === 0 && journal === null)) return result;
-  let earlier: EarlierPayment;
-  try {
-    earlier = await readEarlierPayment({ ...(await context()), allowRepeatPayment: false });
-  } catch {
-    return result;
-  }
-  if (earlier.ok) return result;
-  return {
-    ...result,
-    paymentState: earlier.reason === "previous_payment_settled" ? "paid" : "may_have_paid",
-    previousPayment: earlier.record,
+  T extends { signed: boolean; paymentState?: PaymentState; previousPayment?: SafePayJournalRecord | null },
+>(result: T, journal: SafePayJournal | null, context: () => Promise<GuardContext>, unreadable: (result: T) => T): Promise<T> {
+  if (result.signed || result.paymentState !== "not_paid" || (live.size === 0 && journal === null)) return result;
+  const report = await reportOf(async () => {
+    const ctx = { ...(await context()), allowRepeatPayment: false };
+    return [() => readEarlierPayment(ctx)];
+  });
+  if (report.paymentState === "not_paid") return result;
+  const told = { ...result, paymentState: report.paymentState, previousPayment: report.previousPayment };
+  return report.unreadable ? unreadable(told) : told;
+}
+
+export type EarlierPaymentQuery = {
+  /** The request, as it was or would be given to the paying function. A function matches URLs instead, whatever the method, body and wallet. */
+  url: string | ((url: string) => boolean);
+  method?: string;
+  body?: SellerRequestBody | null;
+  /** The paying wallet's address. Null when it is not known: every payment for `url` is then looked at. */
+  payer: string | null;
+  /** Default: every chain this package pays on. */
+  network?: ChainProfile["name"];
+  idempotencyKey?: string;
+  paymentJournal?: SafePayJournal;
+  /** Where the caller keeps its own record for the same key, when it is not `paymentJournal`. */
+  journalScope?: object;
+  rpcUrl?: string | null;
+  fetch?: typeof fetch;
+};
+
+/**
+ * For a tool that stops a request before it calls a paying function: what happened to earlier payments for it.
+ * Say what this returns instead of "not paid". Never throws, never signs.
+ */
+export function findEarlierPayment(query: EarlierPaymentQuery): Promise<EarlierPaymentReport> {
+  const journal = query.paymentJournal ?? null;
+  const base = (profile: ChainProfile) => ({
+    profile,
+    rpcUrl: query.rpcUrl === undefined ? DEFAULT_PAYMENT_RPC_URLS[profile.name] : query.rpcUrl,
+    fetch: query.fetch ?? globalThis.fetch,
+    scope: query.journalScope ?? null,
+    named: query.idempotencyKey !== undefined,
+    allowRepeatPayment: false,
+  });
+  return reportOf(async () => {
+    const { url, payer } = query;
+    if (typeof url === "string" && payer !== null) {
+      const of = async (network: string, profile: ChainProfile, kept: SafePayJournal | null): Promise<GuardContext> => ({
+        ...base(profile),
+        journal: kept,
+        key: await paymentRequestKey({
+          ...(query.idempotencyKey === undefined ? {} : { idempotencyKey: query.idempotencyKey }),
+          network, payer, resource: url,
+          request: { method: (query.method ?? "GET").toUpperCase(), body: query.body ?? null },
+        }),
+      });
+      const profiles = query.network === undefined ? Object.values(CHAIN_PROFILES) : [CHAIN_PROFILES[query.network]];
+      const contexts = payer.startsWith("0x")
+        ? await Promise.all(profiles.map((p) => of(p.network, p, journal)))
+        : [await of(SOLANA_MAINNET_NETWORK, CHAIN_PROFILES.base, null)];
+      return contexts.map((ctx) => () => readEarlierPayment(ctx));
+    }
+    const same = typeof url === "function" ? url : sameUrl(url);
+    // A journal that cannot list its records cannot answer this question.
+    if (journal !== null && typeof journal.list !== "function") throw new Error("journal_cannot_list");
+    const stored = journal === null ? [] : await journal.list!();
+    const profileOf = (network: string) => Object.values(CHAIN_PROFILES).find((p) => p.network === network) ?? CHAIN_PROFILES.base;
+    const inMemory = [...live].filter(([, r]) => {
+      const resource = r.record?.resource ?? r.svm?.resource;
+      return resource !== undefined && same(resource);
+    });
+    return [
+      ...inMemory.map(([key, r]) => () => readRow({ ...base(profileOf(r.record?.network ?? "")), journal: null, key }, key)),
+      ...stored.filter((r) => same(r.resource)).map((r) => () =>
+        readRow({ ...base(profileOf(r.network)), journal, key: r.idempotencyKey, named: false }, NO_MEMORY)),
+    ];
+  });
+}
+
+/** Not the key of any row in memory, so only the journal is read. */
+const NO_MEMORY = "";
+
+function sameUrl(wanted: string): (url: string) => boolean {
+  const plain = (raw: string): string => {
+    const u = new URL(raw);
+    u.hash = "";
+    return u.href;
   };
+  const want = plain(wanted);
+  return (url) => plain(url) === want;
 }
 
 /** For tests: forget every payment this process remembers. */

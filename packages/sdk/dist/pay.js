@@ -321,8 +321,8 @@ export async function pay(url, init, options) {
             throw err;
         }
     };
-    /** A refusal made here, before payOrRefuse and its guard. An earlier payment for the same request is still reported. */
-    const refusedEarly = (reason) => reportEarlierPayment(refused(reason), options.paymentJournal ?? null, async () => ({
+    /** A result of this call without a signature. An earlier payment for the same request is still reported. */
+    const unsigned = (result) => reportEarlierPayment(result, options.paymentJournal ?? null, async () => ({
         key: await paymentRequestKey({
             ...(options.idempotencyKey === undefined ? {} : { idempotencyKey: options.idempotencyKey }),
             network: CHAIN_PROFILES[network].network,
@@ -337,7 +337,8 @@ export async function pay(url, init, options) {
         scope: options.journalScope ?? null,
         named: options.idempotencyKey !== undefined,
         allowRepeatPayment: false,
-    }));
+    }), (r) => ({ ...r, reasonCodes: [...r.reasonCodes, "journal_unreadable"] }));
+    const refusedEarly = (reason) => unsigned(refused(reason));
     let first;
     try {
         first = await guardedFetch(resource);
@@ -347,7 +348,7 @@ export async function pay(url, init, options) {
     }
     if (first.status !== 402) {
         if (first.ok) {
-            return { status: "no_payment_required", response: first, recommendation: null, reasonCodes: [], signed: false, txHash: null, receipt: null, paymentState: "not_paid", previousPayment: null };
+            return await unsigned({ ...refused(""), status: "no_payment_required", response: first, reasonCodes: [] });
         }
         return await refusedEarly("no_payment_request");
     }
@@ -391,7 +392,7 @@ export async function pay(url, init, options) {
         signed: result.signed,
         txHash: result.txHash,
         receipt: result.receipt ?? null,
-        paymentState: result.paymentState ?? "not_paid",
+        paymentState: result.paymentState ?? (result.signed ? "may_have_paid" : "not_paid"),
         previousPayment: result.previousPayment ?? null,
     };
 }

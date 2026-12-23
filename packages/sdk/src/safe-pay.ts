@@ -706,9 +706,9 @@ export async function safePay(url: string | URL, init: RequestInit | undefined, 
 
   /** pay() stopped because this request already has a payment. Nothing else is tried for the job. */
   const stoppedByEarlier = (r: PayResult): SafePayStatus | null => {
-    if (r.reasonCodes.includes("previous_payment_settled")) return "already_paid";
-    if (r.reasonCodes.includes("previous_payment_pending")) return "authorization_pending";
-    return null;
+    // Also when the seller was down or the verdict changed before pay() came to its own check.
+    if (r.status !== "refused" || r.signed || r.paymentState === "not_paid") return null;
+    return r.paymentState === "paid" ? "already_paid" : "authorization_pending";
   };
 
   // --- 1. The caller's URL ---
@@ -950,7 +950,8 @@ export async function safePay(url: string | URL, init: RequestInit | undefined, 
     receiptStoreError,
     previousPayment,
     confirmation,
-    paymentState: done?.result.paymentState ?? "not_paid",
+    // The URL of the caller is always tried, so there is a last attempt.
+    paymentState: done?.result.paymentState ?? "may_have_paid",
   };
 }
 

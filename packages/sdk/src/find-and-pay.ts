@@ -90,7 +90,11 @@ export type FindAndPaySignedRecord = {
   deliveryReason: string | null;
 };
 
-/** A record the caller can keep. `get` returns undefined when this URL and request have not been signed. */
+/**
+ * A record the caller can keep. `get` returns undefined when this URL and request have not been signed. A payment that
+ * stopped the walk is kept under a second key, made from the source and the request. The next call with the same source
+ * then stops there, also when vet402's list cannot be read or has changed.
+ */
 export type FindAndPaySignatureStore = {
   get(key: string): FindAndPaySignedRecord | undefined;
   put(key: string, record: FindAndPaySignedRecord): void;
@@ -268,6 +272,11 @@ function signatureKey(url: string, init: RequestInit | undefined): string {
   return `${method}\n${url}\n${requestBodyKey(init?.body)}`;
 }
 
+/** The job: the wallet and what was asked for, whatever sellers vet402 lists for it. */
+function jobKey(query: { kind: string; value: string }, init: RequestInit | undefined, payer: string): string {
+  return `job ${query.kind} ${payer.toLowerCase()}\n${signatureKey(query.value, init)}`;
+}
+
 function signedAttempt(result: SafePayResult): SafePayAttempt | undefined {
   return [...result.attempts].reverse().find((attempt) => attempt.signed);
 }
@@ -297,13 +306,14 @@ function evidenceOf(url: string, result: SafePayResult): FindAndPayEvidence {
 function remember(
   store: FindAndPaySignatureStore,
   key: string,
+  job: string,
   url: string,
   result: SafePayResult,
   outcome: FindAndPaySignatureOutcome,
 ): void {
   const signed = signedAttempt(result);
   if (!signed) return;
-  store.put(key, {
+  const record: FindAndPaySignedRecord = {
     url,
     nonce: signed.nonce,
     txHash: signed.txHash,
@@ -311,7 +321,9 @@ function remember(
     responseStatus: result.response?.status ?? null,
     contentType: result.response?.headers.get("content-type") ?? null,
     deliveryReason: result.delivery?.reason ?? null,
-  });
+  };
+  store.put(key, record);
+  if (outcome !== "paid") store.put(job, record);
 }
 
 function held(
@@ -378,6 +390,11 @@ export async function findAndPay(
   const apiBase = (options.apiUrl ?? DEFAULT_API_URL).replace(/\/$/, "");
   const params = new URLSearchParams();
   params.set(query.kind, query.value);
+  const store = options.signatureStore ?? defaultSignatureStore;
+  const job = jobKey(query, init, String(options.account.address));
+  // Before the list is read, so every return below is for a job without an open payment.
+  const open = store.get(job);
+  if (open) return held(open, [], 0, []);
 
   let found: Response;
   try {
@@ -408,7 +425,6 @@ export async function findAndPay(
 
   const undelivered: FindAndPayUndelivered[] = [];
   let spentMicros = 0;
-  const store = options.signatureStore ?? defaultSignatureStore;
 
   const payThrough: Omit<SafePayOptions, "account" | "maxUsd" | "fallback" | "maxAttempts"> = {
     ...(options.network === undefined ? {} : { network: options.network }),
@@ -439,7 +455,10 @@ export async function findAndPay(
     const key = signatureKey(url, init);
     const prior = store.get(key);
     if (prior) {
-      if (prior.outcome !== "paid") return held(prior, undelivered, spentMicros, extra);
+      if (prior.outcome !== "paid") {
+        store.put(job, prior);
+        return held(prior, undelivered, spentMicros, extra);
+      }
       continue;
     }
     const remaining = maxMicros - spentMicros;
@@ -457,7 +476,7 @@ export async function findAndPay(
     if (signed && spentMicros >= maxMicros) extra.push("budget_exhausted");
 
     if (bodyArrived && (result.status === "no_payment_required" || result.status === "paid" || signed)) {
-      if (signed) remember(store, key, url, result, result.status === "paid" ? "paid" : "unknown");
+      if (signed) remember(store, key, job, url, result, result.status === "paid" ? "paid" : "unknown");
       const status: FindAndPayStatus =
         result.status === "no_payment_required" ? "no_payment_required"
         : result.status === "paid" ? "paid"
@@ -477,7 +496,7 @@ export async function findAndPay(
 
     if (signed) {
       const kind = stopKind(result);
-      remember(store, key, url, result, kind === "paid_delivered_unexpected" ? "unexpected" : "unknown");
+      remember(store, key, job, url, result, kind === "paid_delivered_unexpected" ? "unexpected" : "unknown");
       undelivered.push({
         url,
         txHash: signed.txHash ?? result.refundRequest?.txHash ?? null,
@@ -505,28 +524,18 @@ export async function findAndPay(
     // safePay stopped because this request already has a payment. Trying another seller could pay for the job twice.
     if (result.status === "authorization_pending" || result.status === "already_paid") {
       const earlier = result.previousPayment;
+      const record: FindAndPaySignedRecord = {
+        url, nonce: earlier?.nonce ?? null, txHash: earlier?.txHash ?? null, outcome: "unknown",
+        responseStatus: null, contentType: null, deliveryReason: null,
+      };
+      store.put(job, record);
       return {
-        ...held(
-          {
-            url, nonce: earlier?.nonce ?? null, txHash: earlier?.txHash ?? null, outcome: "unknown",
-            responseStatus: null, contentType: null, deliveryReason: null,
-          },
-          undelivered, spentMicros, [...result.reasonCodes, ...extra],
-        ),
+        ...held(record, undelivered, spentMicros, [...result.reasonCodes, ...extra]),
         paymentState: result.paymentState,
       };
     }
   }
 
-  return {
-    status: undelivered.length > 0 ? "failed" : "refused",
-    finalUrl: null,
-    response: null,
-    receipt: null,
-    undelivered,
-    spentUsd: spentMicros / USDC_UNITS,
-    reasonCodes: extra,
-    evidence: null,
-    paymentState: "not_paid",
-  };
+  // A signature or an earlier payment returns inside the loop, so nothing was signed here.
+  return { ...blank("refused", extra), spentUsd: spentMicros / USDC_UNITS };
 }

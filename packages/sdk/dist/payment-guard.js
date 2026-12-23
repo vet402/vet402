@@ -1,5 +1,28 @@
+/**
+ * One request, one live payment (0.13.0).
+ *
+ * A signed payment can settle after the call that signed it has given up: the connection was cut, the seller
+ * answered 500 after settling, or the answer carried no receipt. Signing again for the same request would pay
+ * twice. So every signature is remembered against its request, and the next call for that request signs only
+ * when the earlier payment is known to be unable to settle.
+ *
+ * What it covers:
+ * - Always: calls in this process, for 24 hours, through a record in memory.
+ * - With `paymentJournal` (for example {@link createFilePaymentJournal}): calls in other processes too, because the record is written before the wallet signs.
+ *   Two processes that start at the same moment can both read an empty journal, so the journal needs one writer
+ *   at a time per job.
+ * - Solana payments are remembered in memory only.
+ *
+ * A payment counts as answered only when the whole body arrived (`paid-answer.ts`). After an answer that was cut,
+ * late, too large or empty the request stays held, and `allowRepeatPayment` is the way to buy it again.
+ *
+ * "The same request" is the wallet, chain, method, URL and body, or `idempotencyKey` when the caller gives one.
+ * No signing happens here.
+ */
+import { CHAIN_PROFILES } from "./chain-profile.js";
 import { AUTHORIZATION_USED_TOPIC, checkJournalRecord, HOLD_UNNAMED_MS, recordIsWellFormed, REQUEST_KEY_PREFIX, rpcCaller, } from "./safe-pay-journal.js";
 import { sellerBodyBytes } from "./seller-request.js";
+import { SOLANA_MAINNET_NETWORK } from "./terms-match.js";
 /** Public JSON-RPC endpoints of the chain operator, read only after a payment whose result is unclear. */
 export const DEFAULT_PAYMENT_RPC_URLS = {
     base: "https://mainnet.base.org",
@@ -345,28 +368,106 @@ export async function claimPayment(ctx) {
     };
     return { earlier, claim };
 }
+const NO_EARLIER = { paymentState: "not_paid", previousPayment: null, unreadable: false };
+const UNREAD_EARLIER = { paymentState: "may_have_paid", previousPayment: null, unreadable: true };
 /**
- * A call can be refused before it reaches the guard: the seller is down, or the verdict changed. "Not paid" would
- * then hide an earlier payment for the same request, so the earlier one is looked up and reported. The reasons
- * stay as they are. The wallet's address is read only when there is something to look up.
+ * The state of the money for a call that stopped before it signed. Every such call ends here, because the reason for
+ * the stop (the seller is down, the verdict changed, a limit is used up) says nothing about an earlier payment for the
+ * same request. "not_paid" comes back only when the records were read and hold none. Never throws, never signs.
  */
-export async function reportEarlierPayment(result, journal, context) {
-    if (result.status !== "refused" || result.paymentState !== "not_paid" || (live.size === 0 && journal === null))
-        return result;
-    let earlier;
+async function reportOf(reads) {
+    let found = NO_EARLIER;
     try {
-        earlier = await readEarlierPayment({ ...(await context()), allowRepeatPayment: false });
+        for (const read of await reads()) {
+            const earlier = await read();
+            if (earlier.ok)
+                continue;
+            if (earlier.reason === "previous_payment_settled")
+                return { paymentState: "paid", previousPayment: earlier.record, unreadable: false };
+            if (found === NO_EARLIER) {
+                found = { paymentState: "may_have_paid", previousPayment: earlier.record, unreadable: earlier.detail === "journal_unreadable" };
+            }
+        }
+        return found;
     }
     catch {
-        return result;
+        return UNREAD_EARLIER;
     }
-    if (earlier.ok)
+}
+/**
+ * {@link reportOf} for the functions of this package. A result that carries a signature of this call is left alone.
+ * The wallet's address is read only when there is something to look up. `unreadable` adds the reason to the result.
+ */
+export async function reportEarlierPayment(result, journal, context, unreadable) {
+    if (result.signed || result.paymentState !== "not_paid" || (live.size === 0 && journal === null))
         return result;
-    return {
-        ...result,
-        paymentState: earlier.reason === "previous_payment_settled" ? "paid" : "may_have_paid",
-        previousPayment: earlier.record,
+    const report = await reportOf(async () => {
+        const ctx = { ...(await context()), allowRepeatPayment: false };
+        return [() => readEarlierPayment(ctx)];
+    });
+    if (report.paymentState === "not_paid")
+        return result;
+    const told = { ...result, paymentState: report.paymentState, previousPayment: report.previousPayment };
+    return report.unreadable ? unreadable(told) : told;
+}
+/**
+ * For a tool that stops a request before it calls a paying function: what happened to earlier payments for it.
+ * Say what this returns instead of "not paid". Never throws, never signs.
+ */
+export function findEarlierPayment(query) {
+    const journal = query.paymentJournal ?? null;
+    const base = (profile) => ({
+        profile,
+        rpcUrl: query.rpcUrl === undefined ? DEFAULT_PAYMENT_RPC_URLS[profile.name] : query.rpcUrl,
+        fetch: query.fetch ?? globalThis.fetch,
+        scope: query.journalScope ?? null,
+        named: query.idempotencyKey !== undefined,
+        allowRepeatPayment: false,
+    });
+    return reportOf(async () => {
+        const { url, payer } = query;
+        if (typeof url === "string" && payer !== null) {
+            const of = async (network, profile, kept) => ({
+                ...base(profile),
+                journal: kept,
+                key: await paymentRequestKey({
+                    ...(query.idempotencyKey === undefined ? {} : { idempotencyKey: query.idempotencyKey }),
+                    network, payer, resource: url,
+                    request: { method: (query.method ?? "GET").toUpperCase(), body: query.body ?? null },
+                }),
+            });
+            const profiles = query.network === undefined ? Object.values(CHAIN_PROFILES) : [CHAIN_PROFILES[query.network]];
+            const contexts = payer.startsWith("0x")
+                ? await Promise.all(profiles.map((p) => of(p.network, p, journal)))
+                : [await of(SOLANA_MAINNET_NETWORK, CHAIN_PROFILES.base, null)];
+            return contexts.map((ctx) => () => readEarlierPayment(ctx));
+        }
+        const same = typeof url === "function" ? url : sameUrl(url);
+        // A journal that cannot list its records cannot answer this question.
+        if (journal !== null && typeof journal.list !== "function")
+            throw new Error("journal_cannot_list");
+        const stored = journal === null ? [] : await journal.list();
+        const profileOf = (network) => Object.values(CHAIN_PROFILES).find((p) => p.network === network) ?? CHAIN_PROFILES.base;
+        const inMemory = [...live].filter(([, r]) => {
+            const resource = r.record?.resource ?? r.svm?.resource;
+            return resource !== undefined && same(resource);
+        });
+        return [
+            ...inMemory.map(([key, r]) => () => readRow({ ...base(profileOf(r.record?.network ?? "")), journal: null, key }, key)),
+            ...stored.filter((r) => same(r.resource)).map((r) => () => readRow({ ...base(profileOf(r.network)), journal, key: r.idempotencyKey, named: false }, NO_MEMORY)),
+        ];
+    });
+}
+/** Not the key of any row in memory, so only the journal is read. */
+const NO_MEMORY = "";
+function sameUrl(wanted) {
+    const plain = (raw) => {
+        const u = new URL(raw);
+        u.hash = "";
+        return u.href;
     };
+    const want = plain(wanted);
+    return (url) => plain(url) === want;
 }
 /** For tests: forget every payment this process remembers. */
 export function resetPaymentGuardForTests() {

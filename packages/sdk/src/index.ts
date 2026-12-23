@@ -104,7 +104,13 @@ export {
   type FindAndPaySignatureOutcome,
 } from "./find-and-pay.js";
 export { createFilePaymentJournal } from "./file-payment-journal.js";
-export { DEFAULT_PAYMENT_RPC_URLS, type PaymentState } from "./payment-guard.js";
+export {
+  DEFAULT_PAYMENT_RPC_URLS,
+  findEarlierPayment,
+  type EarlierPaymentQuery,
+  type EarlierPaymentReport,
+  type PaymentState,
+} from "./payment-guard.js";
 export { type SellerRequestBody } from "./seller-request.js";
 export {
   createMemoryPaymentJournal,

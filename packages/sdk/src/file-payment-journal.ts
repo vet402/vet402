@@ -67,5 +67,31 @@ export function createFilePaymentJournal(dir: string): SafePayJournal {
       await chmod(part, 0o600);
       await rename(part, path);
     },
+    list: async () => {
+      const { readdir, readFile, stat } = await import("node:fs/promises");
+      const { join } = await import("node:path");
+      let names: string[];
+      try {
+        names = await readdir(dir);
+      } catch (error) {
+        if ((error as { code?: string } | null)?.code === "ENOENT") return [];
+        throw error;
+      }
+      const records: SafePayJournalRecord[] = [];
+      for (const name of names) {
+        if (!/^[0-9a-f]{64}\.json$/.test(name)) continue;
+        const path = join(dir, name);
+        try {
+          const record: unknown = JSON.parse(await readFile(path, "utf8"));
+          if (!recordIsWellFormed(record)) throw new Error("payment_journal_damaged");
+          records.push(record);
+        } catch (error) {
+          if ((error as { code?: string } | null)?.code === "ENOENT") continue;
+          // Which request a damaged file stands for is not known. After a day it can hold no live payment.
+          if (Date.now() - (await stat(path)).mtimeMs <= HOLD_UNNAMED_MS) throw error;
+        }
+      }
+      return records;
+    },
   };
 }

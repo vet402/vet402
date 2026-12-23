@@ -62,7 +62,11 @@ export type FindAndPaySignedRecord = {
     contentType: string | null;
     deliveryReason: string | null;
 };
-/** A record the caller can keep. `get` returns undefined when this URL and request have not been signed. */
+/**
+ * A record the caller can keep. `get` returns undefined when this URL and request have not been signed. A payment that
+ * stopped the walk is kept under a second key, made from the source and the request. The next call with the same source
+ * then stops there, also when vet402's list cannot be read or has changed.
+ */
 export type FindAndPaySignatureStore = {
     get(key: string): FindAndPaySignedRecord | undefined;
     put(key: string, record: FindAndPaySignedRecord): void;
