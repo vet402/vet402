@@ -426,7 +426,7 @@ async function answerPaidMpp(
       amount: paid.amount,
       recipient: paid.recipient,
     };
-    if (claim === "settled" || claim === "resent") {
+    if (claim === "settled" || (claim === "resent" && !(await p.ledgerHasTx(paid.signature)))) {
       await p.record({ network: paid.network, rail: "mpp", payer: paid.payer, amountAtomic: paid.amount, tx: paid.signature });
     }
     const res = new NextResponse(answerBody, {

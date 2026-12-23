@@ -49,7 +49,7 @@ export function paymentCoreNotReadyResponse(
   return NextResponse.json(
     {
       error,
-      ...(signed ? { charged: false as const, detail: SIGNED_CORE_BLOCKED_DETAIL } : { charged: false as const }),
+      ...(signed ? { charged: "unknown" as const, detail: SIGNED_CORE_BLOCKED_DETAIL } : { charged: false as const }),
     },
     { status: 503, headers: { ...headers, "Cache-Control": "no-store", "Retry-After": "5" } },
   );
