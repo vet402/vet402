@@ -20,7 +20,7 @@ import { __setDbForTests } from "../src/lib/db/client";
 import { BASE_USDC } from "../src/lib/observatory/x402-payer";
 import { diagnoseLive } from "../src/lib/diagnose/diagnose";
 import { requestPaymentApproval } from "../src/lib/approve/request";
-import { getApprovalById, insertApprovalRequest, issueApprovalActionToken } from "../src/lib/approve/store";
+import { getApprovalById, insertApprovalRequest, issueApprovalActionToken, withholdPaymentHeader } from "../src/lib/approve/store";
 import { getPaymentApproval } from "../src/lib/approve/get";
 import { assertTestDatabaseIsNotProduction } from "./helpers/pg-test-guard";
 import { metamaskLikeWallet, type MetaMaskLikeOptions } from "./helpers/metamask-wallet";
@@ -293,6 +293,10 @@ if (!TEST_DB) {
         const offered = both.some((b) => b !== "missing" && b.next_action.mcp_tool === "request_payment_approval");
         assert.ok(handed !== offered, JSON.stringify(both.map((b) => b !== "missing" && b.next_action.reason_code)));
       }
+      // 渡した後の行（ヘッダは空）でも、効かなかったと答える。
+      const c = await create(v2Answer(V2_ACCEPT));
+      await db.execute(sql`UPDATE payment_approval_requests SET status = 'approved', payment_header_name = NULL, payment_header_value = NULL WHERE id = ${c.approval_id}`);
+      assert.equal(await withholdPaymentHeader(db as never, c.approval_id), false);
     });
 
     await t.test("sign and wallet-check refuse another site's page and a page token that is not the newest", async () => {

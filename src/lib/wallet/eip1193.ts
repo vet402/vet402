@@ -45,11 +45,13 @@ export function watchBrowserWallets(onChange: (wallets: BrowserWallet[]) => void
     if (plain && !all.some((w) => w.provider === plain)) {
       all.push({ id: "window.ethereum", name: all.length > 0 ? "Another browser wallet" : "Browser wallet", provider: plain });
     }
-    const used = new Map<string, number>();
+    // A wallet may itself be named "MetaMask (2)", so a numbered name counts as taken too.
+    const used = new Set<string>();
     return all.map((w) => {
-      const n = (used.get(w.name) ?? 0) + 1;
-      used.set(w.name, n);
-      return n === 1 ? w : { ...w, name: `${w.name} (${n})` };
+      let name = w.name;
+      for (let n = 2; used.has(name); n++) name = `${w.name} (${n})`;
+      used.add(name);
+      return name === w.name ? w : { ...w, name };
     });
   };
   const onAnnounce = (event: Event) => {

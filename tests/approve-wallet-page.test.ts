@@ -331,8 +331,20 @@ test("a wallet name is plain text: cut short, one line, no markup, no picture, a
   ]);
   const labels = [...p.host.querySelectorAll("button")].map((b) => b.textContent);
   assert.deepEqual(labels, [`Connect ${markup}`, "Connect Same", "Connect Same (2)", "Reject"]);
+  for (const b of p.host.querySelectorAll("button")) if (b.textContent?.startsWith("Connect ")) assert.match(b.className, /\bbreak-all\b/);
   assert.equal(p.host.querySelector("img"), null);
   assert.doesNotMatch(p.host.innerHTML, /evil\.example/);
+});
+
+test("a wallet that names itself with a number does not end up with the same label as another", async () => {
+  const make = () => metamaskLikeWallet({ keys: [generatePrivateKey()] }).eth;
+  const { page: p } = await open(null, {}, () => [
+    { name: "MetaMask (2)", eth: make() },
+    { name: "MetaMask", eth: make() },
+    { name: "MetaMask", eth: make() },
+  ]);
+  const labels = [...p.host.querySelectorAll("button")].map((b) => b.textContent).filter((t) => t?.startsWith("Connect "));
+  assert.deepEqual(labels, ["Connect MetaMask (2)", "Connect MetaMask", "Connect MetaMask (3)"]);
 });
 
 // ------------------------------------------------------------

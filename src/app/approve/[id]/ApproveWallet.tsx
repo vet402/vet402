@@ -320,7 +320,7 @@ export default function ApproveWallet({ id, payTo, amount, status: statusAtLoad,
       {!account ? (
         wallets.length > 1 ? (
           wallets.map((w) => (
-            <button key={w.id} type="button" className={buttonClass()} disabled={busy} onClick={() => void connect(w)}>
+            <button key={w.id} type="button" className={buttonClass({ className: "max-w-full break-all" })} disabled={busy} onClick={() => void connect(w)}>
               Connect {w.name}
             </button>
           ))

@@ -511,7 +511,7 @@ export default function SellerPlanBrowserPay({ host }: Props) {
         <div className="flex flex-col items-start gap-2">
           <p className="doc-p">This browser has more than one wallet. Pick the one to pay with.</p>
           {wallets.map((w) => (
-            <button key={w.id} type="button" className={buttonClass()} disabled={busy} onClick={() => void connect(w)}>
+            <button key={w.id} type="button" className={buttonClass({ className: "max-w-full break-all" })} disabled={busy} onClick={() => void connect(w)}>
               Connect {w.name}
             </button>
           ))}
