@@ -1,3 +1,5 @@
+import { sellerPlanClientCapNote } from "@/lib/billing/seller-plan-copy";
+import { EOA_ONLY_NOTE } from "@/lib/x402/next-step";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import type { NextRequest } from "next/server";
@@ -100,6 +102,8 @@ ${blog}
 - ${proKeylessOfferSentence()} ${PRO_KEYLESS_PUBLIC_URL}
 - ${proUsdcOfferSentence()} ${SITE_URL}${PRO_USDC_DOCS_HREF}
 - ${proUsdcClientCapNote()}
+- Seller plan (POST ${SITE_URL}/api/v1/billing/seller-plan): ${sellerPlanClientCapNote()}
+- ${EOA_ONLY_NOTE}
 
 ## Machine endpoints
 

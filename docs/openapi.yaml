@@ -5981,11 +5981,55 @@ paths:
         With the header: the terms and the Permit2 signature are checked
         locally, the payment is verified at the facilitator, the record is
         built, and only then settled. 404, 422 and 503 carry `charged: false`.
-        Once settle has been sent the record is returned, unless the
-        facilitator answered `success: false` (402, no money moved).
+        Send the same signature to the same URL again if the answer did not arrive.
+        It is settled at most once, and the resend returns the record with
+        `X-Payment-Status: already_settled`, also after the signature expired. When
+        settle has no clear result, the server reads the chain. If the payment is
+        there, the record is returned. If the chain cannot tell yet, the answer is
+        202 `payment_unconfirmed` with `charged: "unknown"` and `retry_after`,
+        without new payment terms. Do not sign a new payment then. The same
+        signature on another address is 409 `payment_bound_to_another_request`.
         `X-Payment-Status: settled` comes with `PAYMENT-RESPONSE` (base64 JSON
         with the tx hash); `X-Payment-Status: unknown` means the facilitator
         did not give a clear answer and the payment may or may not have moved.
+
+        Two steps before the first payment in USDG. First, send one approve
+        transaction to the USDG contract with spender
+        0x000000000022D473030F116dDEE9F6B43aC78BA3 (Permit2). It needs a little ETH
+        on Robinhood Chain for gas. An allowance of 1 USDG covers 100 calls. Second,
+        add USDG to spendControls.allowedAssets, because the x402Client in
+        @x402/core (used by @x402/fetch) signs only for the assets in its own
+        default list until another asset is added. Pay from an externally owned
+        account (EOA). Contract wallets such as Safe are not accepted. An EOA with
+        an EIP-7702 delegation can pay when its own key signs and the delegate
+        contract accepts that signature.
+
+        ```ts
+        import { createWalletClient, erc20Abi, http } from "viem";
+
+        const wallet = createWalletClient({ account, transport: http("https://rpc.mainnet.chain.robinhood.com") });
+        const hash = await wallet.writeContract({
+          chain: null,
+          address: "0x5fc5360D0400a0Fd4f2af552ADD042D716F1d168", // USDG
+          abi: erc20Abi,
+          functionName: "approve",
+          args: ["0x000000000022D473030F116dDEE9F6B43aC78BA3", 1_000_000n], // Permit2, 1 USDG
+        });
+        ```
+
+        ```ts
+        import { wrapFetchWithPaymentFromConfig } from "@x402/fetch";
+        import { ExactEvmScheme } from "@x402/evm/exact/client";
+
+        const fetchWithPayment = wrapFetchWithPaymentFromConfig(fetch, {
+          schemes: [{ network: "eip155:4663", client: new ExactEvmScheme(account) }],
+          spendControls: {
+            allowedAssets: [{ network: "eip155:4663", asset: "0x5fc5360D0400a0Fd4f2af552ADD042D716F1d168", maxAmountPerPayment: "10000" }],
+          },
+        });
+
+        const res = await fetchWithPayment("https://vet402.com/api/v1/rwa/paid/facts/0xE9B08727131E34010b34006c660D4c1B436EC25f");
+        ```
       security: []
       parameters:
         - in: path
@@ -5998,13 +6042,17 @@ paths:
           schema: { type: string, description: base64 JSON PaymentPayload (x402 v2) }
       responses:
         "200":
-          description: The reconstruction (same body as getRwaFacts). X-Payment-Status is `settled` (with PAYMENT-RESPONSE) or `unknown`.
+          description: The reconstruction (same body as getRwaFacts). X-Payment-Status is `settled` (with PAYMENT-RESPONSE), `already_settled` on a resend, or `unknown`.
+        "202":
+          description: payment_unconfirmed. The payment may have moved and the chain cannot tell yet. Send the same signature again after `Retry-After`. Do not pay again.
         "400":
           description: invalid_address
         "402":
-          description: Payment required, or refused (the reason is in `error`), or settle answered success:false (no money moved; PAYMENT-RESPONSE attached).
+          description: Payment required, or refused (the reason is in `error`), or refused by the facilitator before the payment was sent to the chain (charged false, with `detail` when there is a next step).
         "404":
           description: no_stock_token_activity (not charged)
+        "409":
+          description: payment_bound_to_another_request, or authorization_conflict (another signature with the same wallet and nonce). No record.
         "422":
           description: |
             `wallet_too_large` (not charged, never settled): the same body as
@@ -6015,7 +6063,7 @@ paths:
         "502":
           description: facilitator_unavailable at verify (not charged)
         "503":
-          description: too_busy, feed_unavailable or too_slow_retry, with Retry-After (not charged)
+          description: too_busy, feed_unavailable or too_slow_retry, with Retry-After (not charged). temporarily_unavailable has charged unknown when the payment records could not be read.
 
   /api/v1/rwa/paid/base/facts/{address}:
     get:
@@ -6031,6 +6079,19 @@ paths:
         `PAYMENT-REQUIRED` (base64 JSON, also the body). 404, 422 and 503 carry
         `charged: false`. `X-Payment-Status: settled` comes with `PAYMENT-RESPONSE`.
         `X-Bazaar-Status` reflects CDP Bazaar indexing when present.
+
+        Send the same signature to the same URL again if the answer did not arrive.
+        It is settled at most once, and the resend returns the record with
+        `X-Payment-Status: already_settled`, also after the signature expired. When
+        settle has no clear result, the server reads the chain. If the payment is
+        there, the record is returned. If the chain cannot tell yet, the answer is
+        202 `payment_unconfirmed` with `charged: "unknown"` and `retry_after`,
+        without new payment terms. Do not sign a new payment then. The same
+        signature on another address is 409 `payment_bound_to_another_request`.
+
+        Pay from an externally owned account (EOA). Contract wallets such as Safe
+        are not accepted. An EOA with an EIP-7702 delegation can pay when its own
+        key signs and the delegate contract accepts that signature.
       security: []
       parameters:
         - in: path
@@ -6047,13 +6108,17 @@ paths:
           schema: { type: string, description: "base64 JSON PaymentPayload (x402 v2, EIP-3009)" }
       responses:
         "200":
-          description: The reconstruction (same body as getRwaFacts). X-Payment-Status is `settled` (with PAYMENT-RESPONSE and optional X-Bazaar-Status) or `unknown`.
+          description: The reconstruction (same body as getRwaFacts). X-Payment-Status is `settled` (with PAYMENT-RESPONSE and optional X-Bazaar-Status), `already_settled` on a resend, or `unknown`.
+        "202":
+          description: payment_unconfirmed. The payment may have moved and the chain cannot tell yet. Send the same signature again after `Retry-After`. Do not pay again.
         "400":
           description: invalid_address
         "402":
-          description: Payment required, refused, or settle answered success:false (PAYMENT-RESPONSE attached).
+          description: Payment required, or refused by the facilitator before the payment was sent to the chain (charged false, with `detail` when there is a next step).
         "404":
           description: no_stock_token_activity (not charged)
+        "409":
+          description: payment_bound_to_another_request, or authorization_conflict (another signature with the same wallet and nonce). No record.
         "422":
           description: wallet_too_large (not charged)
         "429":
@@ -6061,7 +6126,7 @@ paths:
         "502":
           description: facilitator_unavailable at verify (not charged)
         "503":
-          description: facilitator_unconfigured, too_busy, feed_unavailable or too_slow_retry (not charged)
+          description: facilitator_unconfigured, too_busy, feed_unavailable or too_slow_retry (not charged). temporarily_unavailable has charged unknown when the payment records could not be read.
 
   /api/v1/observatory/endpoints/{id}/facts:
     get:
@@ -9408,6 +9473,21 @@ paths:
         is 503 `too_slow_retry` (`charged: false`): send the same authorization
         again.
 
+        One account has one unfinished payment at a time. While one is being
+        settled, a second signature is 202 `another_payment_in_progress` and is not
+        settled.
+
+        The 402 asks for a signature that lasts 900 seconds (`maxTimeoutSeconds`). A
+        new signature needs at least 36 seconds left when it arrives. With less, the
+        answer is 402 `valid_before_too_soon` and `detail` says to sign again and to
+        check the clock of the signing device. A refusal the payer can act on
+        carries `detail` with the next step.
+
+        Pay from an externally owned account (EOA). Contract wallets such as Safe
+        are not accepted. An EOA with an EIP-7702 delegation can pay when its own
+        key signs and the delegate contract accepts that signature. A contract
+        wallet gets 402 `contract_wallet_not_supported`.
+
         Purchases are counted on `GET /api/v1/usage/weekly` as `pro_usdc_30d`,
         without vet402's own wallets (`is_own_wallet`) and without keys labeled
         self, and not in `paid_ledger`.
@@ -9476,8 +9556,8 @@ paths:
         (49 USDC), and payTo `0x6777E11fB0A7917b8110B7dab9188AA3F6D23986`.
         The wallet that pays is the account. The first settled payment
         returns one API key in `api_key`. The database stores only the hash.
-        The same signature sent again does not settle again and returns
-        `api_key` null. Paying again from the same wallet with a new
+        The same signature sent again does not settle again. It returns
+        `api_key` null once the key was delivered. Paying again from the same wallet with a new
         signature adds 30 days and does not add a key. There is no automatic
         renewal. A failed payment, a different amount, a different network,
         or a different payTo returns 402 and no key. Purchases are counted on
@@ -9492,6 +9572,29 @@ paths:
         pro.external_active.usdc and pro.revenue_atomic.usdc_external are
         suppressed_lt3. `revenue_4w_atomic` leaves
         both routes out.
+
+        Send the same signature again if the answer did not arrive. It is never
+        settled twice, and it returns the result also after the signature expired.
+        When the key was never delivered, the same signature returns it until
+        `validBefore`. After that `api_key` and `key_id` can be null and
+        `key_recovery` names POST /api/v1/billing/pro/keyless/recover, which gives
+        the paying wallet a key. The 202, 503 and refusal bodies say whether to send
+        the same signature again.
+
+        One wallet has one unfinished payment at a time. While one is open, a second
+        signature is 202 `another_payment_in_progress` and is not settled. When the
+        first payment turns out to be paid, the second signature is not used.
+
+        The 402 asks for a signature that lasts 900 seconds (`maxTimeoutSeconds`). A
+        new signature needs at least 36 seconds left when it arrives. With less, the
+        answer is 402 `valid_before_too_soon` and `detail` says to sign again and to
+        check the clock of the signing device. A refusal the payer can act on
+        carries `detail` with the next step.
+
+        Pay from an externally owned account (EOA). Contract wallets such as Safe
+        are not accepted. An EOA with an EIP-7702 delegation can pay when its own
+        key signs and the delegate contract accepts that signature. A contract
+        wallet gets 402 `contract_wallet_not_supported`.
 
         The x402Client in @x402/core (used by @x402/fetch) refuses to sign a
         payment above $1 by default, so a buyer paying 49 USDC for Pro raises
@@ -9515,10 +9618,12 @@ paths:
         "200":
           description: >
             Pro applied. `api_key` is present only on the first delivery of a
-            new key. A replay of a settled signature has `api_key` null and
-            `X-Payment-Status` `already_settled`.
+            new key. A replay of a settled signature has
+            `X-Payment-Status` `already_settled`, and `api_key` null with
+            `key_recovery` when the key was delivered before or the signature
+            expired.
         "202":
-          description: A previous authorization for this wallet is still open, or the grant is not decided yet. Do not pay again.
+          description: A previous authorization for this wallet is still open, or the grant is not decided yet, or `another_payment_in_progress`. Do not pay again. Send the same signature again after `Retry-After`.
         "402":
           description: Payment required, or the signature was refused. No key is issued. A refused signature has charged false.
         "409":
@@ -9537,11 +9642,24 @@ paths:
       description: |
         JSON body with `payer`, `issued_at`, `nonce`, and `signature`. The
         signer must be `payer`. The signed text names the purpose
-        `pro_keyless_key_recovery`, the payer, `issued_at`, and the nonce.
-        `issued_at` must equal its UTC ISO-8601 form, at most 10 minutes old,
-        and at most 60 seconds ahead. The same text cannot be used twice
+        `pro_keyless_key_recovery`, the payer, `issued_at`, and the nonce, as
+        these five lines joined with a newline (`personal_sign`):
+
+        ```
+        vet402.com pro keyless key recovery
+        purpose: pro_keyless_key_recovery
+        payer: <payer, lowercase>
+        issued_at: <issued_at>
+        nonce: <nonce, lowercase>
+        ```
+
+        `nonce` is `0x` and 64 hex characters of the caller's choice.
+        `issued_at` must equal its UTC ISO-8601 form, within 10 minutes of
+        the server time, before or after. The same text cannot be used twice
         (409). Another wallet is 401. An unpaid wallet is 403 `pro_not_paid`
-        and no key is issued. A paid wallet receives a new `api_key` once.
+        and no key is issued. When a payment from the wallet is not recorded yet,
+        this call reads the chain first, and the answer is 202 `pro_grant_pending`
+        if the chain cannot tell yet. A paid wallet receives a new `api_key` once.
         The previous hash no longer authenticates. This call does not settle
         a payment.
       requestBody:
@@ -9559,10 +9677,12 @@ paths:
       responses:
         "200":
           description: ok, account_id, key_id, api_key, and purpose. The plaintext key is in this response only.
+        "202":
+          description: pro_grant_pending. A payment from this wallet is not confirmed yet. Do not pay again. Send the same message again after `Retry-After`.
         "400":
           description: invalid_request.
         "401":
-          description: recovery_signature_invalid or recovery_signature_expired.
+          description: recovery_signature_invalid or recovery_signature_expired. The expired answer carries `detail` and `server_time`.
         "403":
           description: pro_not_paid. No key is issued.
         "404":
@@ -9603,7 +9723,7 @@ paths:
         A proven host with no listing the plan's re-measure can buy returns
         404 `host_not_listed` with `charged` false and a `detail`, before the
         402 and before settle. A listing counts when it is active in the
-        vet402 catalog, paid in USDC on Base, called with GET over https, and
+        vet402 catalog, paid in USDC on Base, called with GET or POST over https, and
         priced at or under the per-purchase ceiling.
         A signature with no host returns 400 `host_required` before settle.
         The signed amount must equal the amount in the current 402 for that
@@ -9647,6 +9767,42 @@ paths:
         its records for a signed call, `charged` is `unknown`. A host that is not in
         the catalog is 404 `host_not_listed` for a new signature; a signature
         already received for it still returns its result.
+
+        The 402 asks for a signature that lasts 900 seconds (`maxTimeoutSeconds`). A
+        new signature needs at least 36 seconds left when it arrives. With less, the
+        answer is 402 `valid_before_too_soon` and `detail` says to sign again and to
+        check the clock of the signing device. A refusal the payer can act on
+        carries `detail` with the next step.
+
+        Pay from an externally owned account (EOA). Contract wallets such as Safe
+        are not accepted. An EOA with an EIP-7702 delegation can pay when its own
+        key signs and the delegate contract accepts that signature. A contract
+        wallet gets 402 `contract_wallet_not_supported`.
+
+        A 200 for a signature that paid before this call has `charged` false and
+        `already_paid` true: the plan is paid, and nothing more is owed.
+
+        When an earlier payment for the host turns out to be paid, a new signature
+        is not used, and sending that new signature again is 409
+        `seller_plan_signature_refused`.
+
+        The x402Client in @x402/core (used by @x402/fetch) refuses to sign a payment
+        above $1 by default. Set the cap in the client config to the price in the
+        402, which is $29, $99 or $299. For the $29 tier: spendControls: {
+        maxAmountPerPayment: "$29" }.
+
+        ```ts
+        import { wrapFetchWithPaymentFromConfig } from "@x402/fetch";
+        import { ExactEvmScheme } from "@x402/evm/exact/client";
+
+        // $29, $99, $299: use the price in the 402 of your host.
+        const fetchWithPayment = wrapFetchWithPaymentFromConfig(fetch, {
+          schemes: [{ network: "eip155:8453", client: new ExactEvmScheme(account) }],
+          spendControls: { maxAmountPerPayment: "$29" },
+        });
+
+        const res = await fetchWithPayment("https://vet402.com/api/v1/billing/seller-plan?host=api.example.com", { method: "POST" });
+        ```
       parameters:
         - in: query
           name: host
@@ -9664,7 +9820,8 @@ paths:
             this call took a payment. The first settle and a later extend set
             `charged` true. The same signature sent again returns
             `X-Payment-Status` `already_settled`, `extended` false, and
-            `charged` false.
+            `charged` false. `already_paid` is true then, and false when this
+            call took the payment.
         "202":
           description: >
             The same signature is still unresolved. Do not pay again. Send the
@@ -9692,7 +9849,9 @@ paths:
           description: >
             payment_already_used, authorization_conflict, or
             seller_plan_payment_open (an earlier payment for the host is not
-            finished; resend that signature). charged false. Not settled.
+            finished; resend that signature), or
+            seller_plan_signature_refused (an earlier payment applied the plan,
+            so this signature is not used). charged false. Not settled.
         "429":
           description: >
             rate_limited. Retry-After header. Not settled by this call.
