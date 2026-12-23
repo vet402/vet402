@@ -85,6 +85,28 @@ if (!TEST_DB) {
     return { settles, sign, pay, arm, freshAccount };
   }
 
+  test("the migration makes a gate the database enforces: a second open Pro row of one account is refused, a closed one is not", () => {
+    psql("-c", `DROP INDEX IF EXISTS ${INDEX}`);
+    apply(INDEX_SQL);
+    const account = randomUUID();
+    const insert = () =>
+      psql(
+        "-v",
+        "VERBOSITY=verbose",
+        "-c",
+        `INSERT INTO payment_authorizations (network, payer, nonce, auth_hash, pay_to, asset, value_atomic, valid_after, valid_before,
+           rail, product, facilitator, binding_kind, binding_value, origin, state)
+         VALUES ('eip155:8453', '0x${"ab".repeat(20)}', '0x${randomBytes(32).toString("hex")}', '0x${"11".repeat(32)}', '0x6777e11fb0a7917b8110b7dab9188aa3f6d23986',
+           '0x833589fcd6edb6e08f4c7c32d4f71b54bda02913', 49000000, 1, 2, 'x402_exact', 'pro_usdc', 'cdp', 'account', '${account}', 'request', 'received')`,
+      );
+    const close = () => psql("-c", `UPDATE payment_authorizations SET state='failed', failure_reason='expired_unused', failed_at=now() WHERE binding_value='${account}' AND state='received'`);
+    insert();
+    assert.throws(() => insert(), (e: { stderr?: string }) => /23505/.test(e.stderr ?? "") && (e.stderr ?? "").includes(INDEX));
+    close();
+    insert();
+    close();
+  });
+
   for (const indexed of [false, true]) {
     for (const n of [2, 6]) {
       test(`${n} new signatures of one new wallet at once, unique index ${indexed ? "on" : "off"}: at most one is charged, none fails`, async () => {

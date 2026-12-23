@@ -22,6 +22,12 @@ import { VET402_ANCHOR_OPERATOR_WALLET, vet402OwnPayerAddressesBase } from "@/li
 import { vet402BaseUsdcPayToAddresses, vet402LedgerMatchedPayToAddresses } from "@/lib/kpi/payto";
 import { buildX402RevenueFromRaw, keepLedgerMatchedTransfers } from "@/lib/kpi/x402-revenue";
 
+import { __resetFactsCacheForTest, cachedFactsWith } from "../packages/rwa/cache";
+import { setRoutePaymentForTest } from "@/lib/paid-check/route-store";
+import { createMemoryPaymentStore } from "@/lib/payments/core/store-memory";
+import { b64json } from "@/lib/x402/base-usdc";
+import { CDP_TEST_SECRET, freshAccount, signBasePayment } from "./helpers/receive-payment-signers";
+
 const OWNER = "0x6777E11fB0A7917b8110B7dab9188AA3F6D23986";
 const ANCHOR = "0x973cD8a91A771C2C04C6036888F8175D6b4F6227";
 const RWA_DEMO = "0xE9B08727131E34010b34006c660D4c1B436EC25f";
@@ -278,11 +284,54 @@ test("KPI: with no ledger rows, nothing sent to the owner wallet counts", () => 
   assert.equal(agg.totals.includedAmountUnits, "0");
 });
 
-test("RWA Base settle writes the settlement row the meter matches", () => {
-  const src = readFileSync("src/app/api/v1/rwa/paid/base/facts/[address]/route.ts", "utf8");
-  // 2026-12-23: 台帳の行は支払いの芯が settled と同じ 1 文で書く。中身は tests/paid-resend-1223.test.ts が動かして確かめる。
-  assert.ok(src.includes("return handleBasePaidCore({"));
-  assert.ok(src.includes("ledgerRoute: RWA_PAID_BASE_ROUTE"));
+test("RWA Base settle writes the settlement row the meter matches", async () => {
+  // route を動かし、200 を返した時に台帳の行があり、その行で売上の計器が同じ送金を数えることを見る（2026-12-23）。
+  const store = createMemoryPaymentStore();
+  const tx = `0x${"d1".repeat(32)}`;
+  const account = freshAccount();
+  const order: string[] = [];
+  const finishSettled = store.finishSettled.bind(store);
+  store.finishSettled = async (...args) => {
+    order.push("recorded");
+    return finishSettled(...args);
+  };
+  process.env.CDP_API_KEY_ID = "test-key-id";
+  process.env.CDP_API_KEY_SECRET = CDP_TEST_SECRET;
+  __resetFactsCacheForTest();
+  await cachedFactsWith(RWA_DEMO, async () => ({ address: RWA_DEMO.toLowerCase(), chain_id: 4663, r1_status: "partial" }) as never);
+  setRoutePaymentForTest({ store, resolver: null });
+  const realFetch = globalThis.fetch;
+  globalThis.fetch = (async (url: string | URL | Request) => {
+    const path = new URL(String(url instanceof Request ? url.url : url)).pathname;
+    if (path.endsWith("/verify")) return new Response(JSON.stringify({ isValid: true }));
+    assert.ok(path.endsWith("/settle"), path);
+    order.push("settled");
+    return new Response(JSON.stringify({ success: true, transaction: tx, payer: account.address }));
+  }) as typeof fetch;
+  try {
+    const header = b64json(await signBasePayment({ amount: "10000", payTo: OWNER, account }));
+    const res = await RWA_BASE_GET(
+      new NextRequest(`https://vet402.com/api/v1/rwa/paid/base/facts/${RWA_DEMO}`, { headers: { "PAYMENT-SIGNATURE": header } }),
+      { params: Promise.resolve({ address: RWA_DEMO }) },
+    );
+    order.push("answered");
+    assert.equal(res.status, 200, await res.clone().text());
+    assert.equal(res.headers.get("X-Payment-Status"), "settled");
+  } finally {
+    globalThis.fetch = realFetch;
+    setRoutePaymentForTest(null);
+  }
+  assert.deepEqual(order, ["settled", "recorded", "answered"]);
+  const rows = [...store.ledger.values()];
+  assert.equal(rows.length, 1);
+  const row = rows[0]!;
+  assert.deepEqual(
+    [row.rail, row.route, row.payer?.toLowerCase(), row.tx, row.amountAtomic, row.network, row.isOwnWallet],
+    ["x402", "rwa:paid:base", account.address.toLowerCase(), tx, "10000", "eip155:8453", false],
+  );
+  const onChain = { txHash: tx, blockNumber: "1", timeStamp: "1765180800", from: account.address, to: OWNER, value: "10000" };
+  const agg = buildX402RevenueFromRaw("2025-12-08", "2025-12-09", [onChain], new Set(), "alchemy", null, rows, EMPTY_ENV);
+  assert.equal(agg.totals.includedAmountUnits, "10000");
 });
 
 test("discovery resource.url drops the payer's query and fragment", () => {
