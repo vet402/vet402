@@ -14,6 +14,7 @@ import {
   emptySpendLedgerFile,
   findPendingCollision,
   isSpendRowPending,
+  usdCapToMicros,
 } from "../dist/spend-ledger.js";
 import { evaluateSpendRules } from "../dist/spend-rules.js";
 
@@ -144,6 +145,24 @@ test("clock moved back: future-dated rows still count toward totals and enforced
   assert.equal(denied.ok, false);
   assert.equal(denied.refusal.code, "spend_rule_refused");
   assert.equal(denied.refusal.spendRule, "max_per_day");
+});
+
+test("usdCapToMicros matches decimal micro-dollars and never rounds caps upward", () => {
+  for (let micros = 1; micros <= 1_000_000; micros += micros < 10_000 ? 1 : micros < 100_000 ? 137 : 11_017) {
+    const usd = micros / 1_000_000;
+    assert.equal(usdCapToMicros(usd), BigInt(micros), `usd=${usd}`);
+  }
+  assert.equal(usdCapToMicros(0.07), 70000n);
+  assert.equal(usdCapToMicros(0.1 + 0.2), 300000n);
+  const ledger = emptySpendLedgerFile();
+  const rules = { maxPerDayUsd: 0.07 };
+  const slip = reservePaymentOnLedger(ledger, {
+    ...reserveInput({ amountMicros: "70001", requestKey: rk("slip") }),
+    rules,
+    rulesEnforced: true,
+  });
+  assert.equal(slip.ok, false);
+  assert.equal(slip.refusal.spendRule, "max_per_day");
 });
 
 test("rules use amountMicros only (declared amountUsd in caller cannot bypass caps)", () => {

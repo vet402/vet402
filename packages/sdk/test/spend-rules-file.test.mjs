@@ -2,6 +2,7 @@ import "./_fresh-guard.mjs";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { chmodSync, mkdtempSync, writeFileSync, rmSync } from "node:fs";
+import { execFileSync } from "node:child_process";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { parseSpendRulesFileJson, loadSpendRulesFile } from "../dist/spend-rules-file.js";
@@ -10,6 +11,10 @@ const tmpDirs = [];
 test.after(() => {
   for (const d of tmpDirs) rmSync(d, { recursive: true, force: true });
 });
+
+function mkfifo(path, mode = 0o600) {
+  execFileSync("mkfifo", ["-m", mode.toString(8), path]);
+}
 
 function tempRules(body) {
   const dir = mkdtempSync(join(tmpdir(), "vet402-spend-rules-"));
@@ -66,6 +71,27 @@ test("loadSpendRulesFile returns missing when file absent", async () => {
   const r = await loadSpendRulesFile(join(tmpdir(), `vet402-missing-${Date.now()}.json`));
   assert.equal(r.ok, false);
   assert.equal(r.code, "spend_rules_missing");
+});
+
+test("world-writable parent directory rejects spend rules", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "vet402-spend-rules-777-"));
+  tmpDirs.push(dir);
+  chmodSync(dir, 0o777);
+  const path = join(dir, "spend-rules.json");
+  writeFileSync(path, JSON.stringify(VALID), { mode: 0o600 });
+  const r = await loadSpendRulesFile(path);
+  assert.equal(r.ok, false);
+  assert.equal(r.code, "spend_rules_invalid");
+});
+
+test("FIFO spend rules path is invalid without hanging", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "vet402-spend-rules-fifo-"));
+  tmpDirs.push(dir);
+  const path = join(dir, "spend-rules.json");
+  mkfifo(path);
+  const r = await loadSpendRulesFile(path);
+  assert.equal(r.ok, false);
+  assert.equal(r.code, "spend_rules_invalid");
 });
 
 test("sticky parent directory still allows owner-only spend rules", async () => {

@@ -31,10 +31,52 @@ function pidAlive(pid) {
         return errnoCode(error) === "EPERM";
     }
 }
+function ledgerProcessUid(fallbackUid) {
+    return process.getuid?.() ?? fallbackUid;
+}
+function ledgerOwnerOk(fileUid, processUid) {
+    return fileUid === processUid || fileUid === 0;
+}
+function ledgerFilePermissionsOk(mode, uid, processUid) {
+    if ((mode & 0o022) !== 0)
+        return false;
+    return ledgerOwnerOk(uid, processUid);
+}
+function ensureSpendDirectory(fs, dir) {
+    try {
+        const st = fs.lstatSync(dir);
+        if (st.isSymbolicLink() || !st.isDirectory()) {
+            return new SpendLedgerRefusal("spend_ledger_unwritable");
+        }
+        const uid = ledgerProcessUid(st.uid);
+        if (!ledgerOwnerOk(st.uid, uid)) {
+            return new SpendLedgerRefusal("spend_ledger_unwritable");
+        }
+        if ((st.mode & 0o022) !== 0) {
+            fs.chmodSync(dir, 0o700);
+        }
+        return null;
+    }
+    catch {
+        return new SpendLedgerRefusal("spend_ledger_unwritable");
+    }
+}
+function lockPathNotRegularFile(fs, path) {
+    try {
+        if (!fs.existsSync(path))
+            return false;
+        return !fs.lstatSync(path).isFile();
+    }
+    catch {
+        return true;
+    }
+}
 function readLockPayload(fs, path) {
     try {
         if (!fs.existsSync(path))
             return "absent";
+        if (lockPathNotRegularFile(fs, path))
+            return null;
         const row = JSON.parse(fs.readFileSync(path, "utf8"));
         if (typeof row.pid !== "number" || typeof row.hostname !== "string" || typeof row.token !== "string")
             return null;
@@ -71,6 +113,9 @@ export function createFileSpendLedger(options) {
             const fs = await import("node:fs");
             const { mkdir } = await import("node:fs/promises");
             await mkdir(dir, { recursive: true, mode: 0o700 });
+            const dirRefusal = ensureSpendDirectory(fs, dir);
+            if (dirRefusal !== null)
+                throw dirRefusal;
             const started = clock();
             const token = `${process.pid}-${started}-${Math.random().toString(16).slice(2)}`;
             let acquired = false;
@@ -112,12 +157,37 @@ export function createFileSpendLedger(options) {
     }
     async function readLedgerOrThrow() {
         const fs = await import("node:fs/promises");
+        const { constants } = await import("node:fs");
         try {
-            const text = await fs.readFile(ledgerPath, "utf8");
-            const parsed = parseSpendLedgerFile(JSON.parse(text));
-            if (parsed === null)
+            let preStat;
+            try {
+                preStat = await fs.lstat(ledgerPath);
+            }
+            catch (lerr) {
+                if (lerr?.code === "ENOENT")
+                    throw lerr;
                 throw new SpendLedgerRefusal("spend_ledger_unreadable");
-            return parsed;
+            }
+            if (!preStat.isFile())
+                throw new SpendLedgerRefusal("spend_ledger_unreadable");
+            const handle = await fs.open(ledgerPath, constants.O_RDONLY | constants.O_NONBLOCK);
+            try {
+                const stat = await handle.stat();
+                if (!stat.isFile())
+                    throw new SpendLedgerRefusal("spend_ledger_unreadable");
+                const processUid = ledgerProcessUid(stat.uid);
+                if (!ledgerFilePermissionsOk(stat.mode, stat.uid, processUid)) {
+                    throw new SpendLedgerRefusal("spend_ledger_unreadable");
+                }
+                const text = await handle.readFile("utf8");
+                const parsed = parseSpendLedgerFile(JSON.parse(text));
+                if (parsed === null)
+                    throw new SpendLedgerRefusal("spend_ledger_unreadable");
+                return parsed;
+            }
+            finally {
+                await handle.close();
+            }
         }
         catch (error) {
             if (error instanceof SpendLedgerRefusal)
@@ -173,7 +243,7 @@ export function createFileSpendLedger(options) {
             }
         }
         catch {
-            // Ledger rename succeeded; ignore directory fsync errors so reserve can still return rowId.
+            // Rename succeeded; returning unwritable would strand a reserved row and block later pays.
         }
         try {
             if (testing.failInitMarkerWithCode !== undefined) {
@@ -184,7 +254,7 @@ export function createFileSpendLedger(options) {
         catch (error) {
             if (errnoCode(error) === "EEXIST")
                 return;
-            // Ledger rename succeeded; ignore marker write errors so reserve can still return rowId.
+            // Rename succeeded; returning unwritable would strand a reserved row and block later pays.
         }
     }
     async function loadRulesInsideLock(ledger) {
@@ -258,12 +328,26 @@ function attemptAcquire(fs, lockPath, reclaimPath, dir, hostname, token, testing
     if (fs.existsSync(reclaimPath)) {
         return "retry";
     }
+    if (fs.existsSync(lockPath) && lockPathNotRegularFile(fs, lockPath)) {
+        return new SpendLedgerRefusal("spend_ledger_busy", { busyFiles: [lockPath] });
+    }
     const tmp = `${dir}/.lock-part-${process.pid}-${Math.random().toString(16).slice(2)}`;
     const payload = { pid: process.pid, hostname, token };
     try {
+        if (testing.failLockTmpWriteWithCode !== undefined) {
+            throw Object.assign(new Error("simulated_lock_tmp_write"), { code: testing.failLockTmpWriteWithCode });
+        }
         fs.writeFileSync(tmp, JSON.stringify(payload), { mode: 0o600 });
         fs.linkSync(tmp, lockPath);
-        fs.unlinkSync(tmp);
+        try {
+            if (testing.failLockTmpUnlink === true) {
+                throw Object.assign(new Error("simulated_lock_tmp_unlink"), { code: "EIO" });
+            }
+            fs.unlinkSync(tmp);
+        }
+        catch {
+            // Lock is at lockPath even when the temp name cannot be unlinked.
+        }
         return "acquired";
     }
     catch (error) {
@@ -273,8 +357,13 @@ function attemptAcquire(fs, lockPath, reclaimPath, dir, hostname, token, testing
         catch {
             // temp absent
         }
-        if (errnoCode(error) !== "EEXIST")
-            return new SpendLedgerRefusal("spend_ledger_busy");
+        const code = errnoCode(error);
+        if (code === "ENOSPC" || code === "EACCES") {
+            return new SpendLedgerRefusal("spend_ledger_unwritable");
+        }
+        if (code !== "EEXIST") {
+            return new SpendLedgerRefusal("spend_ledger_busy", { busyFiles: [lockPath] });
+        }
     }
     const existing = readLockPayload(fs, lockPath);
     if (existing === "absent")
@@ -302,7 +391,11 @@ function attemptAcquire(fs, lockPath, reclaimPath, dir, hostname, token, testing
         }
         if (errnoCode(error) === "EEXIST")
             return "retry";
-        return new SpendLedgerRefusal("spend_ledger_busy");
+        const reclaimCode = errnoCode(error);
+        if (reclaimCode === "ENOSPC" || reclaimCode === "EACCES") {
+            return new SpendLedgerRefusal("spend_ledger_unwritable");
+        }
+        return new SpendLedgerRefusal("spend_ledger_busy", { busyFiles: [lockPath, reclaimPath] });
     }
     const again = readLockPayload(fs, lockPath);
     if (again === "absent" || again === null || again.token !== existing.token || pidAlive(again.pid)) {

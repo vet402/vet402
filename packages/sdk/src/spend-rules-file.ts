@@ -148,6 +148,7 @@ function parentDirPermissionsOk(mode: number): boolean {
 export async function loadSpendRulesFile(path: string): Promise<SpendRulesFileLoadResult> {
   const fs = await import("node:fs/promises");
   const { realpath, open } = await import("node:fs/promises");
+  const { constants } = await import("node:fs");
   const { dirname } = await import("node:path");
   let text: string;
   try {
@@ -157,9 +158,16 @@ export async function loadSpendRulesFile(path: string): Promise<SpendRulesFileLo
     if (!parentDirPermissionsOk(parentStat.mode)) {
       return { ok: false, code: "spend_rules_invalid" };
     }
-    const handle = await open(target, "r");
+    const preStat = await fs.lstat(target);
+    if (!preStat.isFile()) {
+      return { ok: false, code: "spend_rules_invalid" };
+    }
+    const handle = await open(target, constants.O_RDONLY | constants.O_NONBLOCK);
     try {
       const stat = await handle.stat();
+      if (!stat.isFile()) {
+        return { ok: false, code: "spend_rules_invalid" };
+      }
       if (!spendRulesFilePermissionsOk({ mode: stat.mode, uid: stat.uid, isFile: stat.isFile() }, process.getuid?.() ?? stat.uid)) {
         return { ok: false, code: "spend_rules_invalid" };
       }

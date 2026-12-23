@@ -12,6 +12,7 @@ import {
   unlinkSync,
   existsSync,
 } from "node:fs";
+import { execFileSync } from "node:child_process";
 import { tmpdir, hostname } from "node:os";
 import { join } from "node:path";
 import { createHash } from "node:crypto";
@@ -33,6 +34,10 @@ function tempDir() {
 
 function rk(label) {
   return createHash("sha256").update(String(label)).digest("hex");
+}
+
+function mkfifo(path, mode = 0o600) {
+  execFileSync("mkfifo", ["-m", mode.toString(8), path]);
 }
 
 function rulesFile(dir, rules) {
@@ -107,6 +112,7 @@ test("version 2 ledger is unreadable and file is untouched", async () => {
   const ledger = createFileSpendLedger({ dir, rulesPath, rulesEnforced: true });
   const r = await ledger.reservePayment(reserve());
   assert.equal(r.ok, false);
+  assert.equal(r.refusal.code, "spend_ledger_unreadable");
   assert.equal(readFileSync(ledgerPath, "utf8"), body);
 });
 
@@ -439,29 +445,95 @@ test("SIGKILL with lock: two reclaimers serialize; only one reserve with shared 
   assert.ok(existsSync(reclaimPath));
   const pausedLock = JSON.parse(readFileSync(lockPath, "utf8"));
   assert.equal(pausedLock.token, deadLock.token);
+  const oppHolder = spawn(process.execPath, ["-e", "setInterval(()=>{},1e9)"], { stdio: "ignore" });
+  const liveLock = JSON.stringify({
+    pid: oppHolder.pid,
+    hostname: hostname(),
+    token: "live-during-pause",
+  });
+  writeFileSync(lockPath, liveLock, { mode: 0o600 });
+  assert.equal(JSON.parse(readFileSync(lockPath, "utf8")).token, "live-during-pause");
+  writeFileSync(lockPath, JSON.stringify(pausedLock), { mode: 0o600 });
+  oppHolder.kill("SIGKILL");
+  await new Promise((resolve) => {
+    oppHolder.on("exit", resolve);
+  });
   writeFileSync(gate, "go");
   const [w1, w2] = await Promise.all([w1p, w2p]);
   assert.equal(w1.code, 0);
   assert.equal(w2.code, 0);
   assert.equal(Number(w1.out) + Number(w2.out), 1);
-  const oppHolder = spawn(process.execPath, ["-e", "setInterval(()=>{},1e9)"], { stdio: "ignore" });
-  const oppTok = "opponent-token-not-deleted";
-  const oppTmp = join(dir, ".opp-lock-part");
-  writeFileSync(
-    oppTmp,
-    JSON.stringify({ pid: oppHolder.pid, hostname: hostname(), token: oppTok }),
-    { mode: 0o600 },
-  );
-  try {
-    linkSync(oppTmp, lockPath);
-    unlinkSync(oppTmp);
-    const after = JSON.parse(readFileSync(lockPath, "utf8"));
-    assert.equal(after.token, oppTok);
-    assert.equal(after.pid, oppHolder.pid);
-  } finally {
-    if (oppHolder.exitCode === null) {
-      oppHolder.kill("SIGKILL");
-      await new Promise((resolve) => oppHolder.on("exit", resolve));
-    }
-  }
+});
+
+test("FIFO lock path returns spend_ledger_busy without hanging", async () => {
+  const dir = tempDir();
+  const rulesPath = rulesFile(dir, { maxPerDayUsd: 10 });
+  const lockPath = join(dir, LOCK_BASENAME);
+  mkfifo(lockPath);
+  const ledger = createFileSpendLedger({ dir, rulesPath, rulesEnforced: true, testing: { lockWaitMs: 300 } });
+  const r = await ledger.reservePayment(reserve());
+  assert.equal(r.ok, false);
+  assert.equal(r.refusal.code, "spend_ledger_busy");
+  assert.ok(r.refusal.busyFiles?.includes(lockPath));
+});
+
+test("FIFO ledger file is unreadable without hanging", async () => {
+  const dir = tempDir();
+  const rulesPath = rulesFile(dir, { maxPerDayUsd: 10 });
+  const ledgerPath = join(dir, LEDGER_BASENAME);
+  mkfifo(ledgerPath);
+  writeFileSync(join(dir, INITIALIZED_MARKER), `${Date.now()}\n`, { mode: 0o600 });
+  const ledger = createFileSpendLedger({ dir, rulesPath, rulesEnforced: true });
+  const r = await ledger.reservePayment(reserve());
+  assert.equal(r.ok, false);
+  assert.equal(r.refusal.code, "spend_ledger_unreadable");
+});
+
+test("lock tmp ENOSPC returns spend_ledger_unwritable", async () => {
+  const dir = tempDir();
+  const rulesPath = rulesFile(dir, { maxPerDayUsd: 10 });
+  const ledger = createFileSpendLedger({
+    dir,
+    rulesPath,
+    rulesEnforced: true,
+    testing: { failLockTmpWriteWithCode: "ENOSPC" },
+  });
+  const r = await ledger.reservePayment(reserve());
+  assert.equal(r.ok, false);
+  assert.equal(r.refusal.code, "spend_ledger_unwritable");
+});
+
+test("lock tmp unlink failure after link still acquires lock", async () => {
+  const dir = tempDir();
+  const rulesPath = rulesFile(dir, { maxPerDayUsd: 10 });
+  const ledger = createFileSpendLedger({
+    dir,
+    rulesPath,
+    rulesEnforced: true,
+    testing: { failLockTmpUnlink: true },
+  });
+  const r = await ledger.reservePayment(reserve());
+  assert.equal(r.ok, true);
+});
+
+test("rulesSeen with deleted rules file returns spend_rules_missing", async () => {
+  const dir = tempDir();
+  const rulesPath = rulesFile(dir, { maxPerDayUsd: 10 });
+  writeFileSync(join(dir, LEDGER_BASENAME), JSON.stringify({ version: 1, rulesSeen: true, rows: [] }), { mode: 0o600 });
+  const ledger = createFileSpendLedger({ dir, rulesPath, rulesEnforced: true });
+  rmSync(rulesPath);
+  const r = await ledger.reservePayment(reserve());
+  assert.equal(r.ok, false);
+  assert.equal(r.refusal.code, "spend_rules_missing");
+});
+
+test("world-writable spend directory is chmod 0700 before use", async () => {
+  const dir = tempDir();
+  chmodSync(dir, 0o777);
+  const rulesPath = rulesFile(dir, { maxPerDayUsd: 10 });
+  const ledger = createFileSpendLedger({ dir, rulesPath, rulesEnforced: true });
+  const r = await ledger.reservePayment(reserve());
+  assert.equal(r.ok, true);
+  const { statSync } = await import("node:fs");
+  assert.equal(statSync(dir).mode & 0o022, 0);
 });

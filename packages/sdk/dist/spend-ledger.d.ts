@@ -98,6 +98,8 @@ export type ReservePaymentResult = {
     ok: false;
     refusal: SpendLedgerRefusal;
 };
+/** Rules-file USD caps, rounded down to whole micro-dollars (same tolerance as spend-guard limitMicros). */
+export declare function usdCapToMicros(capUsd: number): bigint;
 export declare function reservePaymentOnLedger(ledger: SpendLedgerFile, input: ReservePaymentInput): ReservePaymentResult;
 export type FinishPaymentInput = {
     nowMs: number;

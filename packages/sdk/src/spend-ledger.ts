@@ -397,8 +397,14 @@ export type ReservePaymentResult =
   | { ok: true; row: SpendLedgerRow; ledger: SpendLedgerFile }
   | { ok: false; refusal: SpendLedgerRefusal };
 
-function usdCapToMicros(capUsd: number): bigint {
-  return BigInt(Math.ceil(capUsd * 1_000_000 - 1e-12));
+const MICROS_PER_USD_F = 1_000_000;
+
+/** Rules-file USD caps, rounded down to whole micro-dollars (same tolerance as spend-guard limitMicros). */
+export function usdCapToMicros(capUsd: number): bigint {
+  const x = capUsd * MICROS_PER_USD_F;
+  const r = Math.round(x);
+  if (Math.abs(x - r) <= Math.abs(x) * 4 * Number.EPSILON) return BigInt(r);
+  return BigInt(Math.floor(x));
 }
 
 function ledgerHostKey(host: string): string {

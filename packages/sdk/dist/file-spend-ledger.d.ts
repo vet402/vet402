@@ -20,6 +20,10 @@ export type FileSpendLedgerTesting = {
     replaceLockAfterReclaimConfirm?: string;
     /** Called when reclaim deletes are aborted because the lock changed (tests only). */
     onReclaimAborted?: () => void;
+    /** When set, lock temp `writeFileSync` throws this errno (tests only). */
+    failLockTmpWriteWithCode?: string;
+    /** When true, lock temp `unlinkSync` after successful `link` throws EIO (tests only). */
+    failLockTmpUnlink?: boolean;
 };
 export type CreateFileSpendLedgerOptions = {
     dir: string;
