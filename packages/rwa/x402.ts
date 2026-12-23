@@ -211,13 +211,21 @@ export async function checkSignature(p: PaymentPayload): Promise<boolean> {
 export type VerifyResult = { isValid: boolean; invalidReason?: string; payer?: string };
 export type SettleResult = { success: boolean; errorReason?: string; transaction: string; network?: string; payer?: string; amount?: string };
 
+function withOwnResource(payment: PaymentPayload): PaymentPayload {
+  const sent = (payment as { resource?: { url?: unknown } }).resource;
+  if (sent === undefined) return payment;
+  const url = typeof sent?.url === "string" && sent.url.length <= 300 ? sent.url : "https://vet402.com/api/v1/rwa/paid/facts";
+  return { ...payment, resource: { url, description: "vet402 RWA facts", mimeType: "application/json" } } as PaymentPayload;
+}
+
 type FacilitatorReply<T> = { ok: boolean; status: number; body: T | null };
 
 async function facilitator<T>(path: "/verify" | "/settle", payment: PaymentPayload, fetchImpl: typeof fetch): Promise<FacilitatorReply<T>> {
   const res = await fetchImpl(`${FACILITATOR_URL}${path}`, {
     method: "POST",
     headers: { "content-type": "application/json" },
-    body: JSON.stringify({ x402Version: 2, paymentPayload: payment, paymentRequirements: paymentRequirements() }),
+    // The payer's own `resource` text is not forwarded: a facilitator may refuse a long description without a verdict (CDP does, over 500 characters).
+    body: JSON.stringify({ x402Version: 2, paymentPayload: withOwnResource(payment), paymentRequirements: paymentRequirements() }),
     signal: AbortSignal.timeout(FACILITATOR_TIMEOUT_MS),
   });
   const text = await res.text();

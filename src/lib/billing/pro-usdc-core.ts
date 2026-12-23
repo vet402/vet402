@@ -14,7 +14,7 @@ import {
   paymentRequirements,
   type BasePaymentPayload,
 } from "@/lib/x402/base-usdc";
-import { EOA_ONLY_NOTE, USED_BEFORE_RECORDED_DETAIL, nextStepAfterSettleRefusal, nextStepFor, nonceWasUsed, signatureRefusal } from "@/lib/x402/next-step";
+import { EOA_ONLY_SHORT, FACILITATOR_UNAVAILABLE_DETAIL, USED_BEFORE_RECORDED_DETAIL, nextStepAfterSettleRefusal, nextStepFor, nonceWasUsed, signatureRefusal } from "@/lib/x402/next-step";
 import { cdpConfigured, payerOf, settlePayment, verifyPayment, type MergeOptions } from "@/lib/x402/cdp-facilitator";
 import { signedJson } from "@/lib/signing/response-signature";
 import { authHash, authorizationKey, type AuthorizationKey, type Eip3009Authorization } from "@/lib/payments/core/identity";
@@ -275,7 +275,7 @@ function challenge(error?: string) {
       url: `https://vet402.com${PRO_USDC_PATH}`,
       description:
         "30 days of vet402 Pro for the account that owns this API key. 49 USDC on Base (eip155:8453), scheme exact, no automatic renewal." +
-        ` ${EOA_ONLY_NOTE} ${proUsdcClientCapNote()}`,
+        ` ${EOA_ONLY_SHORT} ${proUsdcClientCapNote()}`,
       mimeType: "application/json",
       serviceName: "vet402 Pro",
     },
@@ -645,7 +645,7 @@ export async function handleProUsdcSigned(c: Ctx, header: string): Promise<NextR
       return refuse402(c, verified.invalidReason ?? "payment_invalid");
     }
   } catch {
-    return attachChargedFalse(json({ error: "facilitator_unavailable" }, 502), c.request);
+    return attachChargedFalse(json({ error: "facilitator_unavailable" }, 502), c.request, FACILITATOR_UNAVAILABLE_DETAIL);
   }
   if (c.now() - c.started > PRO_USDC_SETTLE_START_BY_MS) return json({ error: "too_slow_retry", charged: false }, 503, { "Retry-After": "1" });
   const inserted = await c.deps.store.insertReceived(intake.fresh).catch(() => false);

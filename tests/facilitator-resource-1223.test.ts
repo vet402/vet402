@@ -1,0 +1,133 @@
+// 2026-12-23 本番の障害: 402 の説明が 500 字を超え、公式クライアントがそのまま返した resource を CDP に渡したため、
+// 売り手枠と Pro が全部 502 になった。ここでは CDP の振る舞い（本番の実測: 500 字まで判定・501 字から判定なし）を偽の fetch で再現し、
+// 本物の verifyPayment / settlePayment を通す。
+// Run: env -u DATABASE_URL npx tsx --test tests/facilitator-resource-1223.test.ts
+import { test, after } from "node:test";
+import assert from "node:assert/strict";
+import { generateKeyPairSync } from "node:crypto";
+import { settlePayment, verifyPayment } from "@/lib/x402/cdp-facilitator";
+import { setPayerCodeReaderForTest } from "@/lib/x402/next-step";
+import { settlePayment as dexterSettle, verifyPayment as dexterVerify, type PaymentPayload } from "../packages/rwa/x402";
+import { paymentRequired } from "@/lib/x402/base-usdc";
+import { paidCheckDiscovery } from "@/lib/paid-check/bazaar";
+import { paidFindDiscovery } from "@/lib/paid-find/bazaar";
+import { priorityRetestX402Body } from "@/lib/observatory/priority-retest-intake";
+import { freshAccount } from "./helpers/receive-payment-signers";
+import { keylessWorld, proWorld, read, sellerPlanWorld, type ReceiveWorld } from "./helpers/receive-worlds";
+import { standardPaymentSignature } from "./helpers/x402-standard-client";
+
+const DESCRIPTION_MAX = 500;
+const { privateKey } = generateKeyPairSync("ec", { namedCurve: "P-256" });
+const saved = { id: process.env.CDP_API_KEY_ID, secret: process.env.CDP_API_KEY_SECRET };
+process.env.CDP_API_KEY_ID = "test";
+process.env.CDP_API_KEY_SECRET = privateKey.export({ type: "sec1", format: "pem" }).toString();
+setPayerCodeReaderForTest(async () => undefined);
+after(() => {
+  setPayerCodeReaderForTest(null);
+  for (const [k, v] of [["CDP_API_KEY_ID", saved.id], ["CDP_API_KEY_SECRET", saved.secret]] as const) {
+    if (v === undefined) delete process.env[k];
+    else process.env[k] = v;
+  }
+});
+
+type Sent = { path: string; description: string };
+function fakeCdp(sent: Sent[]): typeof fetch {
+  return (async (url: string, init: RequestInit) => {
+    const { paymentPayload } = JSON.parse(String(init.body));
+    const description = String(paymentPayload.resource?.description ?? "");
+    const path = String(url).split("/").pop()!;
+    sent.push({ path, description });
+    if (description.length > DESCRIPTION_MAX) return Response.json({ errorType: "invalid_request" }, { status: 400 });
+    return path === "verify"
+      ? Response.json({ isValid: true })
+      : Response.json({ success: false, errorReason: "insufficient_funds", transaction: "" });
+  }) as unknown as typeof fetch;
+}
+
+/** 本物の verify / settle。通信だけを偽の CDP に替える。 */
+function through(sent: Sent[]) {
+  const cdp = fakeCdp(sent);
+  return {
+    verifyPayment: ((p, u, _f, r, m) => verifyPayment(p, u, cdp, r, m)) as typeof verifyPayment,
+    settlePayment: ((p, u, _f, r, m) => settlePayment(p, u, cdp, r, m)) as typeof settlePayment,
+  };
+}
+
+const DOORS: [string, (sent: Sent[]) => Promise<ReceiveWorld>][] = [
+  ["seller plan", async (sent) => {
+    const w = await sellerPlanWorld();
+    Object.assign(w.deps, through(sent));
+    return w;
+  }],
+  ["Pro", (sent) => proWorld("settled", through(sent))],
+  ["key-less Pro", (sent) => keylessWorld("settled", through(sent))],
+];
+
+const withDescription = (header: string, n: number) => {
+  const p = JSON.parse(Buffer.from(header, "base64").toString("utf8"));
+  p.resource = { ...p.resource, description: "x".repeat(n) };
+  return Buffer.from(JSON.stringify(p)).toString("base64");
+};
+
+for (const [name, make] of DOORS) {
+  test(`${name}: the 402 description fits the facilitator's limit`, async () => {
+    const w = await make([]);
+    const terms = JSON.parse(Buffer.from((await w.unsigned()).headers.get("PAYMENT-REQUIRED")!, "base64").toString("utf8"));
+    assert.ok(terms.resource.description.length <= DESCRIPTION_MAX, `${terms.resource.description.length}`);
+  });
+
+  for (const n of [null, 501, 5000]) {
+    test(`${name}: a buyer that echoes ${n === null ? "the 402's own resource" : `a ${n}-character description`} gets the facilitator's answer, not 502`, async () => {
+      const sent: Sent[] = [];
+      const w = await make(sent);
+      const header = await standardPaymentSignature((await w.unsigned()).headers.get("PAYMENT-REQUIRED")!, freshAccount());
+      const res = await w.pay(n === null ? header : withDescription(header, n));
+      const body = await read(res);
+      assert.equal(res.status, 402, JSON.stringify(body));
+      assert.equal(body.error, "insufficient_funds");
+      assert.equal(body.charged, false);
+      assert.deepEqual(sent.map((s) => s.path), ["verify", "settle"]);
+      for (const s of sent) assert.ok(s.description.length <= DESCRIPTION_MAX && !s.description.startsWith("xxx"));
+    });
+  }
+
+  test(`${name}: when the facilitator gives no verdict, the 502 says nothing was charged and what to do next`, async () => {
+    const down = (async () => new Response("bad gateway", { status: 502 })) as unknown as typeof fetch;
+    const w = name === "Pro"
+      ? await proWorld("settled", { verifyPayment: ((p, u, _f, r, m) => verifyPayment(p, u, down, r, m)) as typeof verifyPayment })
+      : name === "seller plan" ? await sellerPlanWorld() : await keylessWorld("settled", { verifyPayment: ((p, u, _f, r, m) => verifyPayment(p, u, down, r, m)) as typeof verifyPayment });
+    if ("deps" in w && name === "seller plan") {
+      Object.assign(w.deps as object, { verifyPayment: ((p, u, _f, r, m) => verifyPayment(p, u, down, r, m)) as typeof verifyPayment });
+    }
+    const header = await standardPaymentSignature((await w.unsigned()).headers.get("PAYMENT-REQUIRED")!, freshAccount());
+    const res = await w.pay(header);
+    const body = await read(res);
+    assert.equal(res.status, 502);
+    assert.equal(body.charged, false);
+    assert.match(body.detail ?? "", /^Nothing was charged\./);
+    assert.match(body.detail ?? "", /in a minute/);
+    // 案内どおりにすると本当に通るか: 「同じ署名を送って」と言う口は、同じ署名をもう一度確かめに行く。
+    const again = await read(await w.pay(header));
+    if (/same signature/.test(body.detail ?? "")) assert.equal(again.error, "facilitator_unavailable");
+    else assert.match(body.detail ?? "", /Sign again/);
+  });
+}
+
+test("every other paid route's own 402 description fits too", () => {
+  const url = "https://vet402.com/api/v1/paid/check?url=https%3A%2F%2Fshop.example%2F";
+  const all = [
+    paymentRequired(url).resource.description,
+    (paidCheckDiscovery(url).resource as { description: string }).description,
+    (paidFindDiscovery(url).resource as { description: string }).description,
+    priorityRetestX402Body(url, "0x6777E11fB0A7917b8110B7dab9188AA3F6D23986").resource.description,
+  ];
+  for (const d of all) assert.ok(d.length <= DESCRIPTION_MAX, `${d.length}: ${d.slice(0, 60)}`);
+});
+
+test("Dexter (USDG): the payer's long description is not forwarded", async () => {
+  const sent: Sent[] = [];
+  const payment = { x402Version: 2, payload: {}, resource: { url: "https://vet402.com/x", description: "x".repeat(5000) } } as unknown as PaymentPayload;
+  await dexterVerify(payment, fakeCdp(sent));
+  await dexterSettle(payment, fakeCdp(sent));
+  assert.deepEqual(sent.map((s) => s.description), ["vet402 RWA facts", "vet402 RWA facts"]);
+});
