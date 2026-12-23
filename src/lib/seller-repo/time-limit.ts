@@ -8,6 +8,8 @@
 import vm from "node:vm";
 
 const CALL = new vm.Script("call()");
+let current: () => void = () => undefined;
+const CONTEXT = vm.createContext({ call: () => current() });
 
 export class TimeLimitReached extends Error {
   constructor() {
@@ -16,18 +18,19 @@ export class TimeLimitReached extends Error {
   }
 }
 
+/** fn is synchronous, so one shared context is enough: no second call can start before the first ends. */
 export function runWithTimeLimit<T>(fn: () => T, timeoutMs: number): T {
   let result: { value: T } | undefined;
-  const context = vm.createContext({
-    call: () => {
-      result = { value: fn() };
-    },
-  });
+  current = () => {
+    result = { value: fn() };
+  };
   try {
-    CALL.runInContext(context, { timeout: Math.max(1, Math.floor(timeoutMs)) });
+    CALL.runInContext(CONTEXT, { timeout: Math.max(1, Math.floor(timeoutMs)) });
   } catch (error) {
     if ((error as { code?: unknown } | null)?.code === "ERR_SCRIPT_EXECUTION_TIMEOUT") throw new TimeLimitReached();
     throw error;
+  } finally {
+    current = () => undefined;
   }
   return result!.value;
 }

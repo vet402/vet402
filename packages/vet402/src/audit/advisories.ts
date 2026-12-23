@@ -68,7 +68,9 @@ async function readAdvisories(pkg: SdkPackage, doFetch: typeof fetch, signal: Ab
     });
     if (res.status !== 200) throw new Error(`osv_http_${res.status}`);
     const body: unknown = JSON.parse(await readCapped(res));
+    // {} is how OSV says it has nothing. Any other field without vulns, such as an error object, is no answer.
     if (!isRecord(body) || (body.vulns !== undefined && !Array.isArray(body.vulns))) throw new Error("osv_shape");
+    if (body.vulns === undefined && Object.keys(body).some((k) => k !== "next_page_token")) throw new Error("osv_shape");
     for (const v of (body.vulns as unknown[] | undefined) ?? []) {
       if (!isRecord(v) || typeof v.id !== "string" || !/^[A-Za-z0-9._:-]{3,80}$/.test(v.id)) throw new Error("osv_shape");
       if (typeof v.withdrawn === "string") continue;

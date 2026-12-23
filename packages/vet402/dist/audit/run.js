@@ -53,7 +53,9 @@ function sdkLines(sdk) {
     if (sdk.packages.length === 0)
         lines.push("no published x402 package version found, nothing compared");
     for (const name of sdk.notPublished)
-        lines.push(`${name} | workspace, git or file source, not compared`);
+        lines.push(`${name} | no release number to compare (workspace, git or file source)`);
+    for (const file of sdk.lockfilesCut)
+        lines.push(`${file} | too many x402 versions, some not compared`);
     for (const file of sdk.lockfilesNotRead)
         lines.push(`${file} | lockfile not read`);
     return lines;
@@ -61,6 +63,7 @@ function sdkLines(sdk) {
 async function readSdk(root, lockfiles) {
     const read = [];
     const notRead = [];
+    const cut = [];
     const packages = new Map();
     const notPublished = new Set();
     for (const abs of lockfiles) {
@@ -74,6 +77,8 @@ async function readSdk(root, lockfiles) {
             for (const p of got.notPublished)
                 notPublished.add(p.name);
             read.push(rel);
+            if (got.leftOut > 0)
+                cut.push(rel);
         }
         catch {
             notRead.push(rel);
@@ -84,6 +89,7 @@ async function readSdk(root, lockfiles) {
         lockfilesNotRead: notRead,
         packages: await compareWithAdvisories([...packages.values()]),
         notPublished: [...notPublished],
+        lockfilesCut: cut,
     };
 }
 export async function audit(opts) {

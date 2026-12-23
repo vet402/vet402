@@ -18,6 +18,8 @@ export type AuditSdkReport = {
   packages: SdkAdvisoryRead[];
   /** x402 packages from a workspace, git or file source. They have no published version to compare. */
   notPublished: string[];
+  /** Lockfiles with more x402 versions than are kept from one file. Their other versions were not compared. */
+  lockfilesCut: string[];
 };
 
 export type AuditResult = {
@@ -83,7 +85,8 @@ function sdkLines(sdk: AuditSdkReport): string[] {
     lines.push([`${p.name}@${p.version}`, p.status, ...detail].join(" | "));
   }
   if (sdk.packages.length === 0) lines.push("no published x402 package version found, nothing compared");
-  for (const name of sdk.notPublished) lines.push(`${name} | workspace, git or file source, not compared`);
+  for (const name of sdk.notPublished) lines.push(`${name} | no release number to compare (workspace, git or file source)`);
+  for (const file of sdk.lockfilesCut) lines.push(`${file} | too many x402 versions, some not compared`);
   for (const file of sdk.lockfilesNotRead) lines.push(`${file} | lockfile not read`);
   return lines;
 }
@@ -91,6 +94,7 @@ function sdkLines(sdk: AuditSdkReport): string[] {
 async function readSdk(root: string, lockfiles: readonly string[]): Promise<AuditSdkReport> {
   const read: string[] = [];
   const notRead: string[] = [];
+  const cut: string[] = [];
   const packages = new Map<string, SdkPackage>();
   const notPublished = new Set<string>();
   for (const abs of lockfiles) {
@@ -101,6 +105,7 @@ async function readSdk(root: string, lockfiles: readonly string[]): Promise<Audi
       for (const p of got.packages) packages.set(`${p.ecosystem}:${p.name}@${p.version}`, p);
       for (const p of got.notPublished) notPublished.add(p.name);
       read.push(rel);
+      if (got.leftOut > 0) cut.push(rel);
     } catch {
       notRead.push(rel);
     }
@@ -110,6 +115,7 @@ async function readSdk(root: string, lockfiles: readonly string[]): Promise<Audi
     lockfilesNotRead: notRead,
     packages: await compareWithAdvisories([...packages.values()]),
     notPublished: [...notPublished],
+    lockfilesCut: cut,
   };
 }
 

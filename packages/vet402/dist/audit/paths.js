@@ -1,9 +1,9 @@
 // Which files the static rules read. Shared by the local scan (collect.ts) and by vet402.com's GitHub repository check.
-export const SOURCE_EXT = new Set([".ts", ".tsx", ".js", ".jsx", ".mjs", ".cjs", ".py"]);
+export const SOURCE_EXT = new Set([".ts", ".tsx", ".js", ".jsx", ".mjs", ".cjs", ".mts", ".cts", ".py"]);
 export const SKIP_DIR = new Set(["node_modules", "dist", ".git", ".next", "coverage", ".turbo", "build"]);
 /** Languages x402 sellers are written in that no rule reads yet. Reported as not checked. */
 const UNREAD_LANGUAGE_EXT = new Set([
-    ".go", ".rs", ".java", ".kt", ".rb", ".php", ".cs", ".swift", ".sol", ".ex", ".exs", ".vue", ".svelte", ".mts", ".cts",
+    ".go", ".rs", ".java", ".kt", ".rb", ".php", ".cs", ".swift", ".sol", ".ex", ".exs", ".vue", ".svelte",
 ]);
 export function extensionOf(path) {
     const base = path.slice(path.lastIndexOf("/") + 1);

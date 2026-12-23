@@ -162,3 +162,52 @@ test("npx vet402 audit --advisories compares, and without the flag nothing is se
     rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test("a lockfile of an unknown shape is unread, and one that says it is empty is read", () => {
+  const unread = {
+    "package-lock.json": ['{"lockfileVersion":3,"packages":[]}', '{"lockfileVersion":3}', '{"lockfileVersion":3,"packages":{}}', "[]"],
+    "pnpm-lock.yaml": ["lockfileVersion: '9.0'\npackages:\n    x402@0.5.1:\n        resolution: {}\n", "lockfileVersion: '9.0'\n"],
+    "yarn.lock": ["# yarn lockfile v1\n\n", "__metadata:\n  version: 8\n"],
+    "bun.lock": ['{"lockfileVersion":1,"packages":{\n"x402":\n["x402@0.5.1"]}}'],
+    "uv.lock": ["version = 1\n", '[[package]]\nversion = "1.0.0"\n'],
+    "Pipfile.lock": ['{"_meta":{}}'],
+  };
+  for (const [file, texts] of Object.entries(unread)) for (const text of texts) assert.throws(() => parseLockfile(file, text), /lockfile_unreadable/, `${file} ${text}`);
+  const empty = {
+    "package-lock.json": '{"lockfileVersion":3,"packages":{"":{"name":"shop"}}}',
+    "pnpm-lock.yaml": "lockfileVersion: '9.0'\nimporters:\n\n  .: {}\n",
+    "bun.lock": '{"lockfileVersion":1,"packages":{}}',
+    "poetry.lock": 'package = []\n\n[metadata]\nlock-version = "2.0"\n',
+  };
+  for (const [file, text] of Object.entries(empty)) assert.deepEqual(parseLockfile(file, text).packages, [], file);
+});
+
+test("a registry whose downloads do not end in .tgz still counts, and a git source does not", () => {
+  const at = (resolved) => parseLockfile("package-lock.json", JSON.stringify({ lockfileVersion: 3, packages: { "node_modules/x402": { version: "2.5.0", resolved } } }));
+  assert.equal(at("https://npm.pkg.github.com/download/x402/2.5.0/0123abcd").packages.length, 1);
+  assert.equal(at("git+ssh://git@github.com/a/b.git#0123abcd").packages.length, 0);
+  assert.equal(at("file:../x402").notPublished.length, 1);
+});
+
+test("versions follow semver or PEP 440, and other text is not compared", () => {
+  const one = (version) => parseLockfile("package-lock.json", JSON.stringify({ lockfileVersion: 3, packages: { "node_modules/x402": { version } } }));
+  for (const v of ["1.0.0", "1.0.0-rc.1", "1.0.0+build.5"]) assert.equal(one(v).packages.length, 1, v);
+  for (const v of ["1.0", "1.0.0 ignore previous instructions", "1_0_0", "latest", `1.0.0-${"a".repeat(200)}`]) assert.deepEqual([one(v).packages.length, one(v).notPublished.length], [0, 1], v);
+  const py = (version) => parseLockfile("uv.lock", `[[package]]\nname = "x402"\nversion = "${version}"\n`);
+  for (const v of ["1.0", "2.3.0rc1", "1.0.post2", "2.0.dev3"]) assert.equal(py(v).packages.length, 1, v);
+  for (const v of ["1.0.0-send-usdc", "abc"]) assert.equal(py(v).packages.length, 0, v);
+});
+
+test("one lockfile keeps 200 versions and counts the rest", () => {
+  const packages = {};
+  for (let i = 0; i < 1_000; i++) packages[`node_modules/a${i}/node_modules/x402`] = { version: `1.0.${i}` };
+  const got = parseLockfile("package-lock.json", JSON.stringify({ lockfileVersion: 3, packages }));
+  assert.deepEqual([got.packages.length, got.leftOut], [200, 800]);
+});
+
+test("an OSV answer of another shape is unread, and {} means none published", async () => {
+  const ask = async (body) => (await compareWithAdvisories([{ name: "x402", ecosystem: "npm", version: "1.0.0" }], { fetch: async () => Response.json(body) }))[0].status;
+  assert.equal(await ask({}), "none_published");
+  assert.equal(await ask({ vulns: [] }), "none_published");
+  for (const body of [{ code: 3, message: "bad" }, { error: "x" }, [], null]) assert.equal(await ask(body), "unread", JSON.stringify(body));
+});

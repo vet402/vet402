@@ -4,7 +4,7 @@ export type SdkPackage = {
     ecosystem: SdkEcosystem;
     version: string;
 };
-/** x402 packages the lockfile names without a published release behind them (workspace, git, file or URL source). */
+/** x402 packages the lockfile names without a release number that can be compared (workspace, git or file source, or a version of another form). */
 export type SdkNotPublished = {
     name: string;
     ecosystem: SdkEcosystem;
@@ -12,7 +12,11 @@ export type SdkNotPublished = {
 export type LockfileRead = {
     packages: SdkPackage[];
     notPublished: SdkNotPublished[];
+    /** x402 entries past MAX_SDK_VERSIONS. They are counted and left out. */
+    leftOut: number;
 };
+/** Distinct x402 package versions kept from one lockfile. Real projects have fewer than 20. */
+export declare const MAX_SDK_VERSIONS = 200;
 export declare class LockfileUnreadable extends Error {
     readonly file: string;
     constructor(file: string);

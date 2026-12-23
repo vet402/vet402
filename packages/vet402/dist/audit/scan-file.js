@@ -1,77 +1,130 @@
 import { ruleMeta } from "./catalog.js";
-const TESTNET_MARKERS = /eip155:84532|eip155:11155111|sepolia|base-sepolia|fuji|amoy|testnet|holesky|goerli|devnet|solana:EtWTRABZaYq6iMfeYKouRu166VU2xqa1|cardano:preprod|tvm:-3\b/i;
+const TESTNET_MARKERS = /eip155:84532|eip155:11155111|sepolia|base-sepolia|fuji|amoy|testnet|holesky|goerli|devnet|solana:EtWTRABZaYq6iMfeYKouRu166VU2xqa1|solana:4uhcVJyU9pJkvQyS88uRDiswHXSCkY3z|cardano:preprod|tvm:-3\b|algorand:SGO1GKSzyE7IEPItTxCByw9x8FmnrCDe|aptos:2\b|casper:casper-test|ccd:4221332d34e1694168c2a0c0b3fd0f27|0x036CbD53842c5426634e7929541eC2318f3dCF7e/i;
+/** Testnet chain ids written as a number. They count behind a chain or network setting. */
+const TESTNET_CHAIN_NUMBER = /\b(?:84532|11155111|421614|11155420|80002|43113)\b/;
 const BURN_PAYTO = /payTo\s*:\s*["'`]0x0{40}["'`]|payTo\s*=\s*["'`]0x0{40}["'`]/i;
 function lineExcerpt(lines, line) {
     const raw = lines[line - 1] ?? "";
     const t = raw.trim();
     return t.length > 120 ? `${t.slice(0, 117)}...` : t;
 }
-function push(out, id, lines, line) {
-    out.push({ id, line, excerpt: lineExcerpt(lines, line) });
+/** Findings of one file, each rule and line once. A rule with more than maxPerRule stops. */
+class Hits {
+    maxPerRule;
+    list = [];
+    cutRules = new Set();
+    seen = new Set();
+    perRule = new Map();
+    constructor(maxPerRule) {
+        this.maxPerRule = maxPerRule;
+    }
+    /** True once a match beyond maxPerRule was seen. The rule's loop ends there. */
+    stopped(id) {
+        return this.cutRules.has(id);
+    }
+    get cut() {
+        return this.cutRules.size > 0;
+    }
+    add(id, lines, line) {
+        const key = `${id}:${line}`;
+        if (this.seen.has(key))
+            return;
+        const n = this.perRule.get(id) ?? 0;
+        if (n >= this.maxPerRule) {
+            this.cutRules.add(id);
+            return;
+        }
+        this.seen.add(key);
+        this.perRule.set(id, n + 1);
+        this.list.push({ id, line, excerpt: lineExcerpt(lines, line) });
+    }
 }
-function settleBeforeValidation(lines) {
-    const out = [];
+function settleBeforeValidation(out, lines) {
     const settleRe = /\b(settle|settlePayment)\s*\(/;
     const badStatusRe = /\b(status|sendStatus)\s*\(\s*(400|405|422)\b/;
-    for (let i = 0; i < lines.length; i++) {
+    for (let i = 0; i < lines.length && !out.stopped("settle_before_validation"); i++) {
         if (!settleRe.test(lines[i]))
             continue;
         const settleLine = i + 1;
         for (let j = i + 1; j < Math.min(lines.length, i + 40); j++) {
             if (badStatusRe.test(lines[j])) {
-                push(out, "settle_before_validation", lines, settleLine);
+                out.add("settle_before_validation", lines, settleLine);
                 break;
             }
         }
     }
-    return out;
 }
-function eip712ExtraMissing(relativePath, content, lines) {
-    const out = [];
-    if (/\.(test|spec)\.[cm]?[jt]sx?$|\.test\.py$/i.test(relativePath))
-        return out;
-    if (!/eip155:/i.test(content) && !/network\s*:\s*["'`]eip155/i.test(content))
-        return out;
-    // Only a written list of terms. Types, reads such as accepts[0] and lists built elsewhere say nothing about extra.
-    const acceptsIdx = content.search(/\baccepts["'`]?\s*[:=]\s*(?:\[\s*)?\{/);
-    if (acceptsIdx === -1)
-        return out;
-    const window = content.slice(acceptsIdx, acceptsIdx + 2500);
-    if (/accepts:\s*z\./i.test(window.slice(0, 80)))
-        return out;
-    if (/build_payment_requirements/.test(content))
-        return out;
+const ACCEPTS_VALUE = /\baccepts(?:["'`]?\s*(?::\s*[A-Za-z_$][\w$.<>[\]| ]{0,80}=(?!=|>)|:|=(?!=|>))|\.push\s*\()\s*/g;
+const GAP = "(?:\\s|//[^\\n]*\\n|/\\*[^*]{0,300}\\*/)*";
+/** The value starts with an object: { , [{ , [ then a comment then { , or list.map(x => ({ . */
+const WRITTEN_TERMS = new RegExp(`^(?:\\[${GAP}(?:\\.\\.\\.)?)?(?:\\{|dict\\(|[\\w$.]{1,80}(?:\\([^()]{0,80}\\))?\\s*\\.map\\(\\s*(?:async\\s*)?\\(?[\\w$\\s,:{}]{0,80}\\)?\\s*=>\\s*\\(?\\s*\\{)`);
+const TERMS_BY_NAME = /^\[?\s*(?:this\.)?([A-Za-z_$][\w$]{0,60})\s*[\],;})]/;
+const MAX_ACCEPTS = 40;
+/** True for payment terms with an amount or asset and no extra.name and extra.version. A type such as amount: string has no terms. */
+function termsLackExtra(window) {
+    if (/\b(?:amount|maxAmountRequired|asset)\s*\??\s*:\s*(?:string|number|bigint|Address|z\.)/.test(window))
+        return false;
     if (/extra\s*:\s*\{[^}]*\bname\b[^}]*\bversion\b/is.test(window))
-        return out;
+        return false;
     if (/extra\s*:\s*\{[^}]*\bversion\b[^}]*\bname\b/is.test(window))
-        return out;
-    const hasExplicitAmount = /\b(amount|maxAmountRequired|asset)\s*:/i.test(window) && !/\bprice\s*:/i.test(window);
-    if (!hasExplicitAmount)
-        return out;
-    const line = content.slice(0, acceptsIdx).split("\n").length;
-    push(out, "eip712_extra_missing", lines, line);
-    return out;
+        return false;
+    return /\b(amount|maxAmountRequired|asset)\s*:/i.test(window) && !/\bprice\s*:/i.test(window);
 }
-const SETTLE_DEFINITION = /\b(?:def|function)\s+settle\s*\(|^\s*(?:(?:public|private|protected|static|async|abstract|override)\s+)*settle\s*\([^()]*\)\s*(?::[^;{]*)?[{;]\s*$|^\s*async\s+settle\s*\($/;
-function nonceReuseUnprotected(content, lines) {
+function eip712ExtraMissing(out, relativePath, content, lines) {
+    if (/\.(test|spec)\.[cm]?[jt]sx?$|\.test\.py$/i.test(relativePath))
+        return;
+    if (!/eip155:/i.test(content))
+        return;
+    if (/build_payment_requirements/.test(content))
+        return;
+    let tried = 0;
+    for (const m of content.matchAll(ACCEPTS_VALUE)) {
+        if (++tried > MAX_ACCEPTS)
+            return;
+        const window = content.slice(m.index, m.index + 2500);
+        const value = window.slice(m[0].length);
+        let lacks = false;
+        if (WRITTEN_TERMS.test(value))
+            lacks = termsLackExtra(window);
+        else {
+            // accepts: [terms] with terms = { ... } in the same file.
+            const name = TERMS_BY_NAME.exec(value)?.[1].replace(/\$/g, "\\$&");
+            const at = name ? content.search(new RegExp(`(?:^|[^\\w$])${name}\\s*(?::[^=\\n]{1,80})?=\\s*(?:\\[\\s*)?\\{`)) : -1;
+            lacks = at !== -1 && termsLackExtra(content.slice(at, at + 2500));
+        }
+        if (!lacks)
+            continue;
+        out.add("eip712_extra_missing", lines, content.slice(0, m.index).split("\n").length);
+        return;
+    }
+}
+/** def settle(, function settle(, a method that opens its body on this line, or a typed signature. settle(payment); is a call. */
+const SETTLE_DEFINITION = /\b(?:def|function)\s+settle\s*\(|^\s*(?:(?:public|private|protected|static|async|abstract|override)\s+)*settle\s*\([^()]*\)\s*(?::[^;{]*)?\{\s*$|^\s*(?:(?:public|private|protected|static|async|abstract|override)\s+)*settle\s*\([^()]*\)\s*:\s*\w[^;{]*;?\s*$|^\s*async\s+settle\s*\($/;
+/** settle( with its parameters on the next lines and ): Result or ) { at the end is a signature. */
+function signatureOverLines(lines, index) {
+    if (!/^\s*settle\s*\($/.test(lines[index].trimEnd()))
+        return false;
+    const end = lines.slice(index + 1, index + 12).find((l) => /^\s*\)/.test(l));
+    return end !== undefined && /^\s*\)\s*(?::|\{)/.test(end);
+}
+function nonceReuseUnprotected(out, content, lines) {
     if (!/\bsettle\s*\(/.test(content))
-        return [];
+        return;
     const guards = /payment_already_used|usedNonces|nonceCache|seenNonces|used_nonces|usedAuthorization|Set\s*\(|new\s+Map\s*\(/i;
     if (guards.test(content))
-        return [];
+        return;
     // A line that defines settle(...) or names it in a comment does not call it.
-    const idx = lines.findIndex((l) => /\bsettle\s*\(/.test(l) && !SETTLE_DEFINITION.test(l) && !/^\s*(?:\/\/|\/?\*|#)/.test(l));
+    const idx = lines.findIndex((l, i) => /\bsettle\s*\(/.test(l) && !SETTLE_DEFINITION.test(l) && !/^\s*(?:\/\/|\/?\*|#)/.test(l) && !signatureOverLines(lines, i));
     if (idx < 0)
-        return [];
-    return [{ id: "nonce_reuse_unprotected", line: idx + 1, excerpt: lineExcerpt(lines, idx + 1) }];
+        return;
+    out.add("nonce_reuse_unprotected", lines, idx + 1);
 }
 function isMiddlewareUseLine(line) {
     if (/^\s*import\b/.test(line))
         return false;
     return /paymentMiddleware|withX402|payment_middleware|x402ResourceServer/.test(line);
 }
-function resourceNotBound(content, lines) {
-    const out = [];
+function resourceNotBound(out, content, lines) {
     const manual402 = /\bstatus\s*\(\s*402/.test(content) || /\bres\.status\s*\(\s*402/.test(content);
     if (manual402 &&
         !/resource\s*[:=]/i.test(content) &&
@@ -79,25 +132,23 @@ function resourceNotBound(content, lines) {
         if (!/req\.(originalUrl|url|path)|request\.url|request\.nextUrl/.test(content)) {
             const line = lines.findIndex((l) => /status\s*\(\s*402|PaymentRequired/.test(l)) + 1;
             if (line > 0)
-                push(out, "resource_not_bound", lines, line);
+                out.add("resource_not_bound", lines, line);
         }
     }
-    return out;
 }
-function bodyBeforePaymentGate(content, lines) {
-    const out = [];
+function bodyBeforePaymentGate(out, content, lines) {
     const payGate = lines.findIndex((l) => isMiddlewareUseLine(l));
     if (payGate >= 0) {
         const bodyReturn = lines.findIndex((l, i) => i < payGate && /\bres\.(json|send)\s*\(/.test(l) && !/\/\/.*vet402-audit-ignore/.test(l));
         if (bodyReturn >= 0 && bodyReturn < payGate) {
-            push(out, "body_before_payment_gate", lines, bodyReturn + 1);
+            out.add("body_before_payment_gate", lines, bodyReturn + 1);
         }
     }
-    out.push(...resourceNotBound(content, lines));
-    return out;
+    resourceNotBound(out, content, lines);
 }
 const PAYMENT_INTEGRATION_MARKERS = /accepts|paymentMiddleware|withX402|x402ResourceServer|RouteConfig|PaymentOption|maxAmountRequired|PaymentRequired/i;
 const PRICE_FIELD_NAMES = ["maxAmountRequired", "amount", "price", "asset", "network"];
+const FIELD_VALUE = Object.fromEntries(PRICE_FIELD_NAMES.map((f) => [f, new RegExp(`\\b${f}\\s*:\\s*([^,}\\n]+)`)]));
 /** True when the expression reads seller-facing input (Express, Next, Hono, URL APIs). */
 function expressionReadsRequest(expr) {
     const e = expr.trim();
@@ -188,6 +239,9 @@ function bindNamesFromDestructuring(inner) {
     return names;
 }
 function absorbRequestTaint(text, tainted) {
+    // Longer than any written statement: minified code, where the patterns below would take seconds.
+    if (text.length > 20_000)
+        return;
     const destructure = text.match(/\b(?:const|let|var)\s*\{([\s\S]*?)\}\s*(?::[^=]+)?\s*=\s*([\s\S]+?)(?:;)?\s*$/);
     if (destructure && expressionReadsRequest(destructure[2].replace(/[;]+$/, "").trim())) {
         for (const name of bindNamesFromDestructuring(destructure[1]))
@@ -202,36 +256,38 @@ function absorbRequestTaint(text, tainted) {
         tainted.add(reassign[1]);
     }
 }
+/** A destructuring written over more lines than this is left alone, so an unclosed brace does not pull in the whole file. */
+const MAX_DESTRUCTURING_LINES = 60;
 function multilineDestructuringStatements(lines) {
     const out = [];
-    let acc = "";
+    let acc = [];
     let startLine = 1;
+    let depth = 0;
     for (let i = 0; i < lines.length; i++) {
         const line = lines[i];
-        if (!acc) {
+        if (acc.length === 0) {
             if (!/\b(?:const|let|var)\s*\{/.test(line))
                 continue;
             startLine = i + 1;
-            acc = line;
+            depth = 0;
         }
-        else {
-            acc += `\n${line}`;
-        }
-        let depth = 0;
-        let sawBrace = false;
-        for (const ch of acc) {
-            if (ch === "{") {
+        acc.push(line);
+        for (const ch of line) {
+            if (ch === "{")
                 depth++;
-                sawBrace = true;
-            }
             else if (ch === "}")
                 depth--;
         }
-        if (sawBrace && depth === 0 && /\}\s*(?::[^=]+)?\s*=\s*\S/.test(acc)) {
-            if (acc.includes("\n"))
-                out.push({ text: acc, startLine });
-            acc = "";
+        if (depth === 0) {
+            const text = acc.join("\n");
+            if (/\}\s*(?::[^=]+)?\s*=\s*\S/.test(text)) {
+                if (acc.length > 1)
+                    out.push({ text, startLine });
+                acc = [];
+            }
         }
+        if (acc.length >= MAX_DESTRUCTURING_LINES)
+            acc = [];
     }
     return out;
 }
@@ -262,82 +318,142 @@ function objectShorthandField(line, lines, index, field) {
         return false;
     return new RegExp(`\\b${field}\\s*(?:,|\\})`).test(line);
 }
-function paytoAndPriceFromRequest(content, lines) {
+function paytoAndPriceFromRequest(out, content, lines) {
     if (!PAYMENT_INTEGRATION_MARKERS.test(content))
-        return [];
-    const out = [];
+        return;
     const tainted = new Set();
     for (const stmt of multilineDestructuringStatements(lines)) {
         if (/\/\/.*vet402-audit-ignore/.test(stmt.text))
             continue;
         absorbRequestTaint(stmt.text, tainted);
     }
-    for (let i = 0; i < lines.length; i++) {
+    for (let i = 0; i < lines.length && !(out.stopped("payto_from_request") && out.stopped("price_from_request")); i++) {
         const line = lines[i];
         if (/\/\/.*vet402-audit-ignore/.test(line))
             continue;
         absorbRequestTaint(line, tainted);
         const payToVal = line.match(/\bpayTo\s*:\s*([^,}\n]+)/);
         if (payToVal && exprUsesTainted(payToVal[1], tainted)) {
-            push(out, "payto_from_request", lines, i + 1);
+            out.add("payto_from_request", lines, i + 1);
         }
-        if (objectShorthandField(line, lines, i, "payTo") && tainted.has("payTo")) {
-            push(out, "payto_from_request", lines, i + 1);
+        if (tainted.has("payTo") && objectShorthandField(line, lines, i, "payTo")) {
+            out.add("payto_from_request", lines, i + 1);
         }
         for (const field of PRICE_FIELD_NAMES) {
-            const m = line.match(new RegExp(`\\b${field}\\s*:\\s*([^,}\\n]+)`));
+            const m = line.match(FIELD_VALUE[field]);
             if (m && exprUsesTainted(m[1], tainted)) {
-                push(out, "price_from_request", lines, i + 1);
+                out.add("price_from_request", lines, i + 1);
             }
-            if (objectShorthandField(line, lines, i, field) && tainted.has(field)) {
-                push(out, "price_from_request", lines, i + 1);
+            if (tainted.has(field) && objectShorthandField(line, lines, i, field)) {
+                out.add("price_from_request", lines, i + 1);
             }
         }
         const spread = line.match(/\.\.\.\s*([^,}\n]+)/);
         if (spread &&
             lineInAcceptsContext(lines, i) &&
             (expressionReadsRequest(spread[1]) || exprUsesTainted(spread[1], tainted))) {
-            push(out, "payto_from_request", lines, i + 1);
-            push(out, "price_from_request", lines, i + 1);
+            out.add("payto_from_request", lines, i + 1);
+            out.add("price_from_request", lines, i + 1);
         }
     }
-    return out;
 }
-/** A line that puts a testnet value into a network, chain or asset setting, or registers one with the x402 server. */
-const NETWORK_SETTING = /(?:\b|_)(?:networks?|chain|chain_?id|asset)\b["'`]?\s*(?::(?!:)|=(?!=))|\.register\s*\(/i;
-/** Imports, comments, log text, type unions, lookup tables and explorer links name testnets without offering one to a buyer. */
-function setsTestnet(line) {
-    const code = line.trim().replace(/\s(?:\/\/|#).*$/, "");
-    if (/^(?:\/\/|\/\*|\*|#|import\b|from\b|type\b|console\.|print\s*\()/.test(code))
+/** The left side of a setting: network, defaultNetwork, X402_NETWORK, networkId, evmNetwork, chain, asset, facilitatorUrl. */
+const SETTING_NAME = /(?:networks?(?:_?(?:ids?|name|env))?|chains?(?:_?ids?)?|assets?|(?:usdc|token|usdc_?contract)_?address|facilitator(?:_?url)?|\bdefault)["'`]?\]?\s*(?::(?!:)|=(?![=>])|\?\?=|\|\|=)/i;
+/** network || "base-sepolia": the testnet is what a caller gets when nothing is set. */
+const FALLBACK = /(?:\|\||\?\?)\s*(?!process\.|\w*(?:RPC|URL)|[\w.]+\.testnet\b)(["'`]?[A-Za-z_$][\w:.$/-]*(?:\[["'`][\w:-]+["'`]\])?)/g;
+/** rpcUrl: "https://sepolia.base.org". A constant named after the testnet is a table entry and does not count. */
+const RPC_ADDRESS = /(?<!devnet_?|testnet_?|sepolia_?|fuji_?|amoy_?)rpc(?:_?url)?["'`]?\s*(?::|=(?!=)).*(["'`]https?:\/\/[^"'`]+)/i;
+/** os.getenv("X402_NETWORK", TESTNET): the second argument is what a caller gets when nothing is set. */
+const ENV_DEFAULT = /(?:getenv|environ\.get)\(\s*["']\w*(?:NETWORK|CHAIN|RPC)\w*["']\s*,\s*([^)]+)/i;
+/** routes("$0.01", "base-sepolia"): a price and a testnet in one call. */
+const PRICED_CALL = /["'`]\$\d[\d.]*["'`]\s*,\s*["'`]([\w:-]+)["'`]/;
+const REGISTERS = /\.register(?:V1)?\s*\(|\bnetworks?\w*\.(?:push|add)\s*\(|\b(?:paymentMiddleware|withX402|routes?|PaymentOption)\s*\(/;
+/** facilitator.register( with its first argument on the next line. */
+const CALL_LEFT_OPEN = /(?:\.register(?:V1)?|requirements|paymentMiddleware|withX402|PaymentOption)\s*\($/i;
+const TESTNET_SWITCHED_ON = /\btestnet["'`]?\s*(?:[:=]\s*|=[^=;]*(?:\?\?|\|\||\belse)\s*)true\b/i;
+const NO_SETTING = /^(?:\/\/|\/\*|\*|#|import\b|from\b|(?:export\s+)?(?:declare\s+)?type\b|(?:console|logger|log)\.|print\s*\()/;
+const TYPE_UNION = /[:=]\s*["'][\w:-]+["']\s*\|\s*["']/;
+const LIST_ITEM = /^["'`]?[\w$.:-]+["'`]?\s*,?$/;
+/** Lines looked back over from a value that stands alone on its line. */
+const MAX_LOOK_BACK = 20;
+/** isTestnet, includeTestnets, IS_TESTNET: a yes or no the program works out, with no network in it. */
+const TESTNET_FLAG = /\b(?:is|include|use|prefer)_?testnets?\b(?:\([^()]*\))?/gi;
+/** testnet ? baseSepolia : base follows the network somebody else chose. */
+const PICKS_BY_NETWORK = /^\s*[({]?(?:testnet|is_?mainnet|[\w.]*network\s*===?\s*["'][\w:-]+["'])?\s*\?(?![?.])/i;
+const CAST_TO_UNION = /\bas\s+["'][\w:-]+["'](?:\s*\|\s*["'][\w:-]+["'])+/g;
+function codeOf(line) {
+    return line.length > 4_000 ? line.slice(0, 4_000).trim() : line.trim().replace(/\s(?:\/\/|#).*$/, "").replace(CAST_TO_UNION, "").trim();
+}
+/** A value alone on its line belongs to the setting that a line above leaves open: network =, networks: [, or a line that ends in ??. */
+function continuesSetting(lines, index, code) {
+    if (!/^(?:["'`[(]|process\.env|os\.|\?\??|\|\||:|[A-Z][A-Z0-9_]+\b)/.test(code) || /^[["'`][^"'`]*["'`]\]?\s*:/.test(code))
         return false;
-    const at = code.search(NETWORK_SETTING);
-    return at !== -1 && TESTNET_MARKERS.test(code.slice(at));
+    // A testnet given as the argument right before the resource: requirements(price, "base-sepolia", resource).
+    if (/^["'`][\w:-]+["'`],$/.test(code) && /^resource\b/.test(lines[index + 1]?.trim() ?? ""))
+        return true;
+    for (let i = index - 1; i >= Math.max(0, index - MAX_LOOK_BACK); i--) {
+        const above = codeOf(lines[i]);
+        if (above === "" || NO_SETTING.test(above))
+            continue;
+        if (CALL_LEFT_OPEN.test(above))
+            return true;
+        if (SETTING_NAME.test(above))
+            return !/[{;]$/.test(above);
+        const open = LIST_ITEM.test(above) || /^(?:\?|:|\|\||\()/.test(above) || /(?:\?\?|\|\||[?:=([])$/.test(above) || /^process\.env/.test(above);
+        if (!open)
+            return false;
+    }
+    return false;
 }
-function testnetLeftInConfig(content, lines) {
-    const out = [];
-    if (!TESTNET_MARKERS.test(content))
-        return out;
+/** Imports, comments, log text, type unions, lookup tables and explorer links name testnets without offering one to a buyer. */
+function setsTestnet(lines, index) {
+    const code = codeOf(lines[index]);
+    if (NO_SETTING.test(code))
+        return false;
+    if (TESTNET_SWITCHED_ON.test(code))
+        return true;
+    if (TYPE_UNION.test(code))
+        return false;
+    const name = SETTING_NAME.exec(code);
+    const value = name ? code.slice(name.index + name[0].length).replace(TESTNET_FLAG, "") : "";
+    if (PICKS_BY_NETWORK.test(value))
+        return false;
+    if (TESTNET_MARKERS.test(value) || (/chain|network/i.test(name?.[0] ?? "") && TESTNET_CHAIN_NUMBER.test(value)))
+        return true;
+    if (!TESTNET_MARKERS.test(code))
+        return false;
+    if ([...code.matchAll(FALLBACK)].some((m) => TESTNET_MARKERS.test(m[1])))
+        return true;
+    if ([RPC_ADDRESS, ENV_DEFAULT, PRICED_CALL].some((re) => TESTNET_MARKERS.test(re.exec(code)?.[1] ?? "")))
+        return true;
+    const call = REGISTERS.exec(code);
+    if (call && TESTNET_MARKERS.test(code.slice(call.index + call[0].length)))
+        return true;
+    return continuesSetting(lines, index, code);
+}
+function testnetLeftInConfig(out, content, lines) {
+    if (!TESTNET_MARKERS.test(content) && !TESTNET_CHAIN_NUMBER.test(content))
+        return;
     if (/NODE_ENV\s*===?\s*["'`]test["'`]|pytest|TESTNET_ONLY/i.test(content))
-        return out;
-    for (let i = 0; i < lines.length; i++) {
-        if (setsTestnet(lines[i])) {
-            push(out, "testnet_left_in_config", lines, i + 1);
+        return;
+    for (let i = 0; i < lines.length && !out.stopped("testnet_left_in_config"); i++) {
+        if (setsTestnet(lines, i)) {
+            out.add("testnet_left_in_config", lines, i + 1);
         }
     }
-    return out;
 }
 const TRANSPORT_POST = /\/(messages|sse|health|webhook|webhooks|callback|admin)\b|handlePostMessage|transport\.handle/i;
-function postInputUndeclared(content, lines) {
+function postInputUndeclared(out, content, lines) {
     const hasPost = /\b(app|router)\.(post|all)\s*\(/i.test(content) ||
         /@app\.post\b/i.test(content) ||
         /methods\s*:\s*\[\s*["'`]POST["'`]/i.test(content) ||
         /export\s+(async\s+)?function\s+POST\b/.test(content);
     if (!hasPost)
-        return [];
+        return;
     if (!/paymentMiddleware|withX402|payment_middleware|x402ResourceServer/.test(content))
-        return [];
+        return;
     if (/inputSchema|outputSchema|bazaar\.info\.input|"input"\s*:|'input'\s*:|input\s*:/.test(content))
-        return [];
+        return;
     const idx = lines.findIndex((l) => {
         if (!/^\s*import\b/.test(l) && (/\bpost\s*\(/i.test(l) || /@app\.post/i.test(l) || /function\s+POST/.test(l))) {
             return !TRANSPORT_POST.test(l);
@@ -345,145 +461,153 @@ function postInputUndeclared(content, lines) {
         return false;
     });
     if (idx < 0)
-        return [];
+        return;
     const routeKey = lines[idx].match(/["'`](POST\s+[^"'`]+|\/[^"'`]+)["'`]/i)?.[1];
     if (routeKey && /paymentMiddleware|withX402/.test(content)) {
         const escaped = routeKey.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
         if (new RegExp(escaped).test(content) && /input|body|schema/i.test(content))
-            return [];
+            return;
     }
-    return [{ id: "post_input_undeclared", line: idx + 1, excerpt: lineExcerpt(lines, idx + 1) }];
+    out.add("post_input_undeclared", lines, idx + 1);
 }
-function resourceUrlMismatch(content, lines) {
-    const out = [];
+const MAX_RESOURCE_CHARS = 2_048;
+function endsWithRoute(resource, routes) {
+    for (let at = resource.indexOf("/"); at !== -1; at = resource.indexOf("/", at + 1))
+        if (routes.has(resource.slice(at)))
+            return true;
+    return false;
+}
+function resourceUrlMismatch(out, content, lines) {
     const resourceRe = /resource\s*:\s*["'`]([^"'`]+)["'`]/g;
     const routeRe = /["'`](\/[^"'`?]+)["'`]\s*:\s*\{/g;
-    const routes = [];
-    let m;
-    while ((m = routeRe.exec(content)) !== null)
-        routes.push(m[1]);
-    while ((m = resourceRe.exec(content)) !== null) {
+    const routes = new Set();
+    for (const m of content.matchAll(routeRe))
+        routes.add(m[1]);
+    if (routes.size === 0)
+        return;
+    let line = 1;
+    let counted = 0;
+    for (const m of content.matchAll(resourceRe)) {
+        if (out.stopped("resource_url_mismatch"))
+            return;
         const resource = m[1];
+        if (resource.length > MAX_RESOURCE_CHARS)
+            continue;
         try {
-            const path = new URL(resource, "https://example.com").pathname;
-            if (routes.length > 0 && !routes.some((r) => r === path || resource.endsWith(r))) {
-                const line = content.slice(0, m.index).split("\n").length;
-                push(out, "resource_url_mismatch", lines, line);
-            }
+            if (routes.has(new URL(resource, "https://example.com").pathname) || endsWithRoute(resource, routes))
+                continue;
         }
         catch {
-            /* ignore malformed resource */
+            continue; // malformed resource
         }
+        for (; counted < m.index; counted++)
+            if (content.charCodeAt(counted) === 10)
+                line++;
+        out.add("resource_url_mismatch", lines, line);
     }
-    return out;
 }
-/** The result goes to the caller before anything settles: return x.verify(...), or const r = x.verify(...) then return r / res.json(r). */
+/**
+ * The result itself goes to the caller before anything settles: return x.verify(...), or const r = x.verify(...) then return r
+ * or res.json(r). With .then(...), a ternary or && behind it, something else is decided from the result, so it does not count.
+ */
 function handsResultBack(lines, i) {
-    if (/\breturn\b[^;]*\.verify\s*\(/.test(lines[i]))
-        return true;
+    if (/^\s*return\s+(?:await\s+)?\(?\s*(?:await\s+)?[\w$.]+\.verify\s*\(/.test(lines[i])) {
+        const statement = lines.slice(i, i + 8).join("\n").split(/;|\n\s*\}/)[0];
+        return !/\.then\s*\(|&&|\?(?!\.)/.test(statement);
+    }
     const name = /([A-Za-z_$][\w$]*)\s*(?::[^=]+)?=\s*(?:await\s+)?[\w$.]+\.verify\s*\(/.exec(lines[i])?.[1];
     if (!name)
         return false;
-    for (const line of lines.slice(i + 1, i + 12)) {
+    for (let j = i + 1; j < Math.min(lines.length, i + 12); j++) {
+        const line = lines[j];
         if (/\bsettle\b/.test(line))
             return false;
-        const given = /(?:\breturn\s+|\.json\s*\(\s*)([A-Za-z_$][\w$]*)/.exec(line)?.[1];
-        if (given === name)
-            return true;
+        const given = /(?:^\s*return\s+|\.json\s*\(\s*)([A-Za-z_$][\w$]*)(?:\.(?:model_dump|model_dump_json|dict|json|to_dict|toJSON)\(.*)?\s*[;,)]*\s*$/.exec(line)?.[1];
+        if (given !== name)
+            continue;
+        // Nothing may run after res.json(r), or the caller gets more than the result.
+        const next = lines.slice(j + 1).find((l) => l.trim() !== "")?.trim() ?? "";
+        return /^\s*return\b/.test(line) || next === "" || /^(?:\}|except\b|return;?$|\/\/)/.test(next);
     }
     return false;
 }
-function facilitatorVerifyIgnored(content, lines) {
-    const out = [];
-    for (let i = 0; i < lines.length; i++) {
+const LOG_LINE = /^\s*(?:console\.\w+|logger\.\w+|log(?:\.\w+)?|print)\s*\(/;
+function facilitatorVerifyIgnored(out, content, lines) {
+    for (let i = 0; i < lines.length && !out.stopped("facilitator_verify_ignored"); i++) {
         const line = lines[i];
         if (!/\.verify\s*\(/.test(line))
             continue;
         if (/nacl|siwe|sign\.detached|detached\.verify|ownership-proof/i.test(line))
             continue;
-        const window = lines.slice(i, i + 12).join("\n");
+        const next = lines.slice(i, i + 12);
+        const window = next.join("\n");
         if (!/\bsettle\b|PAYMENT|x402|facilitat|paid\s*\(/i.test(window))
             continue;
         if (handsResultBack(lines, i))
             continue;
-        if (!/isValid|is_valid|valid\s*===?\s*true|success\s*===?\s*true/.test(window)) {
-            push(out, "facilitator_verify_ignored", lines, i + 1);
+        // Writing is_valid to a log decides nothing.
+        if (!next.some((l) => /isValid|is_valid|valid\s*===?\s*true|success\s*===?\s*true/.test(l) && !LOG_LINE.test(l))) {
+            out.add("facilitator_verify_ignored", lines, i + 1);
         }
     }
-    return out;
 }
-function settleFailureStillServes(lines) {
-    const out = [];
-    for (let i = 0; i < lines.length; i++) {
+function settleFailureStillServes(out, lines) {
+    for (let i = 0; i < lines.length && !out.stopped("settle_failure_still_serves"); i++) {
         if (!/catch\s*\(/.test(lines[i]))
             continue;
         const window = lines.slice(i, Math.min(lines.length, i + 15)).join("\n");
         if (/settle/i.test(window) &&
             /\bres\.(json|send)\s*\(/.test(window) &&
             !/\bres\.status\s*\(\s*5/.test(window)) {
-            push(out, "settle_failure_still_serves", lines, i + 1);
+            out.add("settle_failure_still_serves", lines, i + 1);
         }
     }
-    return out;
 }
-function validateBefore402(content, lines) {
+function validateBefore402(out, content, lines) {
     const payIdx = lines.findIndex((l) => isMiddlewareUseLine(l) || (!/^\s*import\b/.test(l) && /\bapp\.use\s*\(\s*paymentMiddleware/.test(l)));
     const validateIdx = lines.findIndex((l) => !/^\s*import\b/.test(l) &&
         (/\bfunction\s+validate/i.test(l) ||
             /\b(validateBody|assertBody|checkBody|parseBody)\b/i.test(l) ||
             /\.(parse|safeParse)\s*\(/.test(l)));
     if (payIdx < 0 || validateIdx < 0)
-        return [];
+        return;
     if (validateIdx < payIdx) {
-        return [{ id: "validate_before_402", line: validateIdx + 1, excerpt: lineExcerpt(lines, validateIdx + 1) }];
+        out.add("validate_before_402", lines, validateIdx + 1);
     }
-    return [];
 }
-function paytoBurn(lines) {
-    const out = [];
-    for (let i = 0; i < lines.length; i++) {
+function paytoBurn(out, lines) {
+    for (let i = 0; i < lines.length && !out.stopped("payto_burn_or_zero"); i++) {
         if (BURN_PAYTO.test(lines[i]))
-            push(out, "payto_burn_or_zero", lines, i + 1);
+            out.add("payto_burn_or_zero", lines, i + 1);
     }
-    return out;
 }
-function amountNotIntegerString(lines) {
-    const out = [];
+function amountNotIntegerString(out, lines) {
     const re = /amount\s*:\s*["'`][0-9]*\.[0-9]+["'`]/;
-    for (let i = 0; i < lines.length; i++) {
+    for (let i = 0; i < lines.length && !out.stopped("amount_not_integer_string"); i++) {
         if (re.test(lines[i]))
-            push(out, "amount_not_integer_string", lines, i + 1);
+            out.add("amount_not_integer_string", lines, i + 1);
     }
-    return out;
+}
+export function scanFile(relativePath, content, maxPerRule = Infinity) {
+    const lines = content.split(/\r?\n/);
+    const out = new Hits(maxPerRule);
+    settleBeforeValidation(out, lines);
+    eip712ExtraMissing(out, relativePath, content, lines);
+    nonceReuseUnprotected(out, content, lines);
+    bodyBeforePaymentGate(out, content, lines);
+    paytoAndPriceFromRequest(out, content, lines);
+    testnetLeftInConfig(out, content, lines);
+    postInputUndeclared(out, content, lines);
+    resourceUrlMismatch(out, content, lines);
+    facilitatorVerifyIgnored(out, content, lines);
+    settleFailureStillServes(out, lines);
+    validateBefore402(out, content, lines);
+    paytoBurn(out, lines);
+    amountNotIntegerString(out, lines);
+    return { findings: out.list, cut: out.cut };
 }
 export function scanFileContent(relativePath, content) {
-    const lines = content.split(/\r?\n/);
-    const merged = [
-        ...settleBeforeValidation(lines),
-        ...eip712ExtraMissing(relativePath, content, lines),
-        ...nonceReuseUnprotected(content, lines),
-        ...bodyBeforePaymentGate(content, lines),
-        ...paytoAndPriceFromRequest(content, lines),
-        ...testnetLeftInConfig(content, lines),
-        ...postInputUndeclared(content, lines),
-        ...resourceUrlMismatch(content, lines),
-        ...facilitatorVerifyIgnored(content, lines),
-        ...settleFailureStillServes(lines),
-        ...validateBefore402(content, lines),
-        ...paytoBurn(lines),
-        ...amountNotIntegerString(lines),
-    ];
-    const seen = new Set();
-    return merged.filter((f) => {
-        const key = `${f.id}:${f.line}`;
-        if (seen.has(key))
-            return false;
-        seen.add(key);
-        if (!ruleMeta(f.id))
-            return false;
-        void relativePath;
-        return true;
-    });
+    return scanFile(relativePath, content).findings;
 }
 export function worstSeverity(ids) {
     const order = ["high", "medium", "low"];

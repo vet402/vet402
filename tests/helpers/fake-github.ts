@@ -58,8 +58,10 @@ export type FakeGithub = {
 
 export function fakeGithub(input: {
   refs?: string[];
+  /** Commits the default branch contains, for the one negotiation round of git fetch. */
+  contained?: string[];
   archive?: Buffer | (() => Response | Promise<Response>);
-  git?: () => Response;
+  git?: (body: string) => Response;
   osv?: (body: { package: { name: string }; version: string }) => Response | Promise<Response>;
 }): FakeGithub {
   const calls: FakeGithub["calls"] = [];
@@ -69,7 +71,13 @@ export function fakeGithub(input: {
     calls.push({ url: href, init });
     const { host } = new URL(href);
     if (host === "github.com") {
-      if (input.git) return input.git();
+      if (input.git) return input.git(String(init.body));
+      const have = String(init.body).match(/command=fetch\n[\s\S]*have ([0-9a-f]{40})\n0000$/)?.[1];
+      if (have) {
+        // GitHub sends ACK alone for a commit it stores for a fork, and ACK with ready when the wanted head contains it.
+        const ready = input.contained?.includes(have) ? `${pkt("ready\n")}0001${pkt("packfile\n")}${"x".repeat(5000)}` : "0000";
+        return new Response(pkt("acknowledgments\n") + pkt(`ACK ${have}\n`) + ready, { status: 200 });
+      }
       const asked = [...String(init.body).matchAll(/ref-prefix (\S+)/g)].map((m) => m[1]);
       const lines = refs.filter((r) => asked.some((p) => r.split(" ")[1].startsWith(p)));
       return new Response(lines.map((l) => pkt(`${l}\n`)).join("") + "0000", { status: 200 });

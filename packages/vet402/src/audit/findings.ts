@@ -2,7 +2,7 @@
 // GitHub repository check run the same rules through the same function.
 import { ruleMeta, type AuditSeverity } from "./catalog.js";
 import { purchaseEvidenceForRule } from "./purchase-evidence.js";
-import { scanFileContent } from "./scan-file.js";
+import { scanFile } from "./scan-file.js";
 
 export type AuditFinding = {
   id: string;
@@ -18,8 +18,14 @@ export type AuditFinding = {
 };
 
 export function findingsForText(relFile: string, text: string): AuditFinding[] {
+  return findingsInFile(relFile, text).findings;
+}
+
+/** maxPerRule ends a rule's work in this file at that many matches, and cut says it happened. */
+export function findingsInFile(relFile: string, text: string, maxPerRule = Infinity): { findings: AuditFinding[]; cut: boolean } {
   const out: AuditFinding[] = [];
-  for (const raw of scanFileContent(relFile, text)) {
+  const scan = scanFile(relFile, text, maxPerRule);
+  for (const raw of scan.findings) {
     const meta = ruleMeta(raw.id);
     if (!meta) continue;
     const purchaseEvidence = purchaseEvidenceForRule(meta);
@@ -35,7 +41,7 @@ export function findingsForText(relFile: string, text: string): AuditFinding[] {
       ...(purchaseEvidence ? { purchaseEvidence } : {}),
     });
   }
-  return out;
+  return { findings: out, cut: scan.cut };
 }
 
 export function compareFindings(a: AuditFinding, b: AuditFinding): number {

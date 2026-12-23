@@ -29,8 +29,8 @@ export type ArchiveVisitor = {
   /** One regular file. Return true to receive its bytes. path is relative to the repository root. */
   want(path: string, size: number): boolean;
   file(path: string, bytes: Buffer): void;
-  /** A link or an entry whose path leaves the repository. Its content is not read. */
-  ignored(reason: "symlink" | "unsafe_path"): void;
+  /** A link or an entry whose path leaves the repository. Its content is not read. path is null when it is unsafe. */
+  ignored(reason: "symlink" | "unsafe_path", path: string | null): void;
 };
 
 const BLOCK = 512;
@@ -151,13 +151,13 @@ class TarReader {
       cur = { kind: "skip", type, path: "", left: size, padding, chunks: null };
       if (type === "0" || type === "7") {
         const path = safePath(full);
-        if (path === null) this.visitor.ignored("unsafe_path");
+        if (path === null) this.visitor.ignored("unsafe_path", null);
         else {
           cur.kind = "file";
           cur.path = path;
           if (this.visitor.want(path, size)) cur.chunks = [];
         }
-      } else if (type === "1" || type === "2") this.visitor.ignored("symlink");
+      } else if (type === "1" || type === "2") this.visitor.ignored("symlink", safePath(full));
     }
     if (cur.left === 0 && cur.padding === 0) this.finish(cur);
     else this.current = cur;

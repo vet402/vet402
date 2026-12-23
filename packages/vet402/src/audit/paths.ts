@@ -1,10 +1,10 @@
 // Which files the static rules read. Shared by the local scan (collect.ts) and by vet402.com's GitHub repository check.
-export const SOURCE_EXT: ReadonlySet<string> = new Set([".ts", ".tsx", ".js", ".jsx", ".mjs", ".cjs", ".py"]);
+export const SOURCE_EXT: ReadonlySet<string> = new Set([".ts", ".tsx", ".js", ".jsx", ".mjs", ".cjs", ".mts", ".cts", ".py"]);
 export const SKIP_DIR: ReadonlySet<string> = new Set(["node_modules", "dist", ".git", ".next", "coverage", ".turbo", "build"]);
 
 /** Languages x402 sellers are written in that no rule reads yet. Reported as not checked. */
 const UNREAD_LANGUAGE_EXT: ReadonlySet<string> = new Set([
-  ".go", ".rs", ".java", ".kt", ".rb", ".php", ".cs", ".swift", ".sol", ".ex", ".exs", ".vue", ".svelte", ".mts", ".cts",
+  ".go", ".rs", ".java", ".kt", ".rb", ".php", ".cs", ".swift", ".sol", ".ex", ".exs", ".vue", ".svelte",
 ]);
 
 export type SourcePathKind = "source" | "skipped_directory" | "unsupported_language" | "other";

@@ -12,6 +12,8 @@ export type AuditSdkReport = {
     packages: SdkAdvisoryRead[];
     /** x402 packages from a workspace, git or file source. They have no published version to compare. */
     notPublished: string[];
+    /** Lockfiles with more x402 versions than are kept from one file. Their other versions were not compared. */
+    lockfilesCut: string[];
 };
 export type AuditResult = {
     path: string;
