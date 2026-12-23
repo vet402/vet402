@@ -154,6 +154,23 @@ function memoryStore(payees: string[]) {
   return { deps, checkpoints, persisted };
 }
 
+function persistCountByPayee(persisted: string[], payees: string[]): Map<string, number> {
+  const counts = new Map(payees.map((p) => [p, 0]));
+  for (const sig of persisted) {
+    for (const p of payees) {
+      if (sig.startsWith(`${p}-`)) counts.set(p, (counts.get(p) ?? 0) + 1);
+    }
+  }
+  return counts;
+}
+
+function payeeForSignature(chain: FakeChain, signature: string): string | undefined {
+  for (const [payee, list] of chain.txs) {
+    if (list.some((t) => t.signature === signature)) return payee;
+  }
+  return undefined;
+}
+
 function assertNoDuplicates(persisted: string[]) {
   const counts = new Map<string, number>();
   for (const s of persisted) counts.set(s, (counts.get(s) ?? 0) + 1);
@@ -249,14 +266,14 @@ test("3 受取先で null と throw が混在しても、詰まった受取先�
   chain.failParsed.add(throwSig.signature);
   chain.push("Q2");
   const store = memoryStore(["Q0", "Q1", "Q2"]);
-  store.checkpoints.set(`${SOLANA_CHECKPOINT_SCOPE_PREFIX}Q1`, { lastSlot: 0n, lastSignature: null, updatedAt: 1 });
-  store.checkpoints.set(`${SOLANA_CHECKPOINT_SCOPE_PREFIX}Q2`, { lastSlot: 0n, lastSignature: null, updatedAt: 2 });
-  store.checkpoints.set(`${SOLANA_CHECKPOINT_SCOPE_PREFIX}Q0`, { lastSlot: 0n, lastSignature: null, updatedAt: 99 });
-  const beforeQ1 = 0;
+  store.checkpoints.set(`${SOLANA_CHECKPOINT_SCOPE_PREFIX}Q0`, { lastSlot: 0n, lastSignature: null, updatedAt: 1 });
+  store.checkpoints.set(`${SOLANA_CHECKPOINT_SCOPE_PREFIX}Q1`, { lastSlot: 0n, lastSignature: null, updatedAt: 2 });
+  store.checkpoints.set(`${SOLANA_CHECKPOINT_SCOPE_PREFIX}Q2`, { lastSlot: 0n, lastSignature: null, updatedAt: 3 });
   await runSolanaIndex(store.deps(chain.rpc()), { budgetMs: 50_000 });
-  const q1Count = store.persisted.filter((s) => s.startsWith("Q1-")).length;
-  assert.ok(q1Count > beforeQ1, "Q0 が null でも Q1 は進む");
-  assert.ok(store.persisted.some((s) => s.startsWith("Q2-") && s !== throwSig.signature), "Q2 の throw より新しい分は進む");
+  assert.equal(store.persisted.filter((s) => s.startsWith("Q1-")).length, 4, "Q0 が先頭で null でも同じ回で Q1 は全部記帳");
+  const q2Readable = store.persisted.filter((s) => s.startsWith("Q2-") && s !== throwSig.signature);
+  assert.equal(q2Readable.length, 1, "Q0 が先頭で詰まっても同じ回で Q2 の読める署名は記帳");
+  assert.equal(store.persisted.filter((s) => s.startsWith("Q0-")).length, 0, "null の Q0 は記帳しない");
 });
 
 test("取引の読み取りが途中で落ちても、落ちる前に処理した署名までは保存し、落ちた署名は次回読む", async () => {
@@ -318,9 +335,27 @@ test("差分試験 (c): 乱数の履歴・新着・予算・RPC の失敗で分�
         const all = [...chain.txs.values()].flat();
         if (all.length) chain.nullParsed.add(all[Math.floor(r() * all.length)].signature);
       }
+      const hadRpcIssues = chain.failParsed.size > 0 || chain.nullParsed.size > 0;
+      const stuckPayees = new Set<string>();
+      for (const sig of [...chain.failParsed, ...chain.nullParsed]) {
+        const p = payeeForSignature(chain, sig);
+        if (p) stuckPayees.add(p);
+      }
+      const beforeCounts = persistCountByPayee(split.persisted, payees);
       let t = 0;
       const budget = 5 + Math.floor(r() * 150);
       const s = await runSolanaIndex(split.deps(chain.rpc()), { budgetMs: budget, now: () => (t += 1) });
+      if (hadRpcIssues && !s.budgetExhausted) {
+        const afterCounts = persistCountByPayee(split.persisted, payees);
+        for (const p of payees) {
+          if (stuckPayees.has(p)) continue;
+          if ((beforeCounts.get(p) ?? 0) >= chain.expected(p).size) continue;
+          assert.ok(
+            (afterCounts.get(p) ?? 0) > (beforeCounts.get(p) ?? 0),
+            `seed=${seed} run=${runs}: RPC 不調があっても ${p} は記帳が進む`,
+          );
+        }
+      }
       // 新着を止めたあと、予算切れも失敗も無い回が 1 回あれば追いついた
       if (
         runs > 20 &&

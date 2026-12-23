@@ -70,7 +70,11 @@ type TokenBalance = { accountIndex: number; mint: string; owner?: string; uiToke
 
 export type SolanaSignatureInfo = { signature: string; slot: number; err: unknown | null; blockTime?: number | null };
 
-/** null／meta 無しを永久に止めないための古さ判定。tx の blockTime → 署名一覧の blockTime → 最新 slot との差の順。純関数。 */
+/**
+ * null／meta 無しを永久に止めないための古さ判定。tx の blockTime → 署名一覧の blockTime → headSlot との slot 差の順。純関数。
+ * headSlot はこの回の走査で、いまの署名を見る直前までに見た slot の最大（受取先の走査順で累積）。まだ回っていない受取先は含まない。
+ * blockTime も headSlot でも決められないときは false（カーソルを越えず待つ）。
+ */
 export function isSolanaUnparsedTxStale(
   sig: SolanaSignatureInfo,
   tx: { blockTime?: number | null } | null,
@@ -259,7 +263,7 @@ export async function runSolanaIndex(
   summary.payees = payees.length;
   if (payees.length === 0) return { ...summary, skipped: "no_known_payees" };
 
-  /** この回に見た全署名の最大 slot（未読の slot 古さ判定に使う。受取先をまたぐ）。 */
+  /** この回の走査でこれまでに見た署名の最大 slot（受取先ループの順で累積。まだ処理していない受取先の slot は入らない）。 */
   let runHeadSlot: bigint | null = null;
 
   for (const payee of payees) {
