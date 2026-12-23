@@ -22,14 +22,12 @@ if (!TEST_DB) {
     return { db, sql };
   }
 
-  test("a signature is accepted once, and again only after it is released", async () => {
+  test("a signature is accepted once", async () => {
     await setup();
-    const { claimMppSignature, releaseMppSignature } = await import("@/lib/paid-check/ledger");
+    const { claimMppSignature } = await import("@/lib/paid-check/ledger");
     const sig = `test-sig-${Date.now()}-a`;
     assert.equal(await claimMppSignature(sig), true);
     assert.equal(await claimMppSignature(sig), false);
-    await releaseMppSignature(sig);
-    assert.equal(await claimMppSignature(sig), true);
   });
 
   test("20 concurrent claims of one signature: exactly one wins", async () => {

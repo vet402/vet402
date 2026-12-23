@@ -134,9 +134,6 @@ function deps(log: RpcLog, check: () => Promise<Response>, rpcOpts: RpcOpts = {}
           claimed.add(sig);
           return true;
         },
-        releaseSignature: async (sig: string) => {
-          claimed.delete(sig);
-        },
       }),
     },
   };

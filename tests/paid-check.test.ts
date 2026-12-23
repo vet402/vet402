@@ -191,9 +191,6 @@ test("MPP: tampered id, expiry, amount, recipient, mint, double spend → 402", 
         claimed.add(sig);
         return true;
       },
-      releaseSignature: async (sig: string) => {
-        claimed.delete(sig);
-      },
     }),
   };
 
@@ -223,7 +220,10 @@ test("MPP: tampered id, expiry, amount, recipient, mint, double spend → 402", 
     }),
     { ...handlerDeps, mppVerifyDeps: () => ({ ...handlerDeps.mppVerifyDeps(), nowMs: () => NOW.getTime() }) },
   );
-  assert.equal(res.status, 402);
+  // 2026-12-23: 額も宛先も合い、着地だけが期限より後。お金は届いているので、402 と支払い条件では断らない。
+  assert.equal(res.status, 409);
+  assert.equal((await res.json()).error, "payment_landed_late");
+  assert.equal(res.headers.get("WWW-Authenticate"), null);
 
   const goodCred = (signature: string, requestOverride?: object) => {
     const reqObj = requestOverride ?? {
@@ -343,7 +343,6 @@ test("paid body deepEqual to /api/v1/check with same deps", async () => {
         rpc: fakeRpc,
         nowMs: () => NOW.getTime(),
         claimSignature: async () => true,
-        releaseSignature: async () => {},
       }),
     },
   );

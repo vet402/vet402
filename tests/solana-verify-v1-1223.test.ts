@@ -249,7 +249,6 @@ const mppDeps = (used = new Set<string>()) => ({
   expectedRecipient: PAYEE,
   isSignatureUsed: async (s: string) => used.has(s),
   claimSignature: async (s: string) => (used.has(s) ? false : (used.add(s), true)),
-  releaseSignature: async (s: string) => void used.delete(s),
 });
 const push = async () => verifyMppPushPayment(await credential({ type: "signature", signature: currentSig }), mppDeps());
 

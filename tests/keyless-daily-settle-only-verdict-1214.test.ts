@@ -193,8 +193,7 @@ test("decision の MPP: 判定を返せなかった先払いは未使用の行�
     const used = new Set<string>();
     const unused: { signature: string; reason: string; amountAtomic: string; recipient: string }[] = [];
     let recordOk = true;
-    let releaseFails = false;
-    let claimThrows = false;
+    let readFails = false;
     let clock = t0 + 1_000;
     let ledgerRows = 0;
     const deps = () => ({
@@ -203,8 +202,11 @@ test("decision の MPP: 判定を返せなかった先払いは未使用の行�
       recordOverage: (async () => {
         ledgerRows++;
       }) as never,
-      recordUnusedPrepaid: (async (row: { signature: string; reason: string; amountAtomic: string; recipient: string }) => {
-        if (!recordOk) return false;
+      // 2026-12-23: 署名の使い済みと行は 1 文で書く。書けなければ、どちらも残らない。
+      keepUnusedPrepaid: (async (row: { signature: string; reason: string; amountAtomic: string; recipient: string }) => {
+        if (!recordOk) throw new Error("db down");
+        if (used.has(row.signature)) return unused.some((u) => u.signature === row.signature);
+        used.add(row.signature);
         unused.push(row);
         return true;
       }) as never,
@@ -223,16 +225,14 @@ test("decision の MPP: 判定を返せなかった先払いは未使用の行�
             tokenTransfers: [{ destinationIndex: 1, mint: SOLANA_USDC_MINT, amount: "2000" }],
           }),
         } as never,
-        isSignatureUsed: async (s: string) => used.has(s),
+        isSignatureUsed: async (s: string) => {
+          if (readFails) throw new Error("db down");
+          return used.has(s);
+        },
+        // 返金の手続きに入った行（答えには使えない）。返金前の行は tests/mpp-replay-1223 の 2 本が見る。
+        takeUnusedPrepaid: async () => false,
         isUnusedPrepaid: async (s: string) => unused.some((row) => row.signature === s),
-        claimSignature: async (s: string) => {
-          if (claimThrows) throw new Error("db down");
-          return used.has(s) ? false : (used.add(s), true);
-        },
-        releaseSignature: async (s: string) => {
-          if (releaseFails) throw new Error("db down");
-          used.delete(s);
-        },
+        claimSignature: async (s: string) => (used.has(s) ? false : (used.add(s), true)),
       }),
     });
     const call = async (sig: string, answer: () => Promise<Response>) => {
@@ -304,27 +304,27 @@ test("decision の MPP: 判定を返せなかった先払いは未使用の行�
     assert.equal("accepts" in again.body, false);
     steps.push(`same_sig_again=${again.status}/${again.body.error}`);
     assert.equal(ledgerRows, 0, "no sales ledger row for an unused prepaid payment");
-    // 行を書けないとき: 署名を戻し、同じ署名で判定の 200 を受けられる（売上 1 行）。
+    // 行を書けないとき: 署名も使い済みにならず、同じ署名で判定の 200 を受けられる（売上 1 行）。
     recordOk = false;
     const nr = await call("sig-norecord", async () => json({ error: "temporarily_unavailable" }, 503));
     assert.equal(nr.body.prepaid?.status, "not_used_retry_same_payment");
-    assert.equal(used.has("sig-norecord"), false, "released");
+    assert.equal(used.has("sig-norecord"), false, "not used up");
     const retry = await call("sig-norecord", async () => json({ recommendation: "ALLOW" }));
     assert.equal(retry.status, 200);
     assert.equal(ledgerRows, 1);
-    steps.push(`table_down=released retry=${retry.status} ledger=${ledgerRows}`);
-    // 行も書けず署名も戻せない（監査5 M2）: 送り直しは通らないので「送り直せ」と言わず、tx と返金の連絡先を返す。
-    releaseFails = true;
+    steps.push(`table_down=not_used retry=${retry.status} ledger=${ledgerRows}`);
+    // 行を書けたかどうかも読めない（監査5 M2・差分監査 N3）: 「送り直せ」と言わず、tx と返金の連絡先を返す。
+    readFails = true;
     const stuck = await call("sig-stuck", async () => json({ error: "temporarily_unavailable" }, 503));
     const stuckText = JSON.stringify(stuck.body);
-    assert.equal(used.has("sig-stuck"), true, "release failed: signature stays used");
+    assert.equal(used.has("sig-stuck"), false, "signature is not used up");
     assert.doesNotMatch(stuckText, /retry/i, "no retry wording");
     assert.equal(stuck.body.prepaid?.status, "unused");
     assert.equal(stuck.body.prepaid?.transaction, "sig-stuck");
     assert.equal(stuck.body.prepaid?.refund, "on_request");
     assert.match(String(stuck.body.prepaid?.contact_url), /\/legal\/notice#contact$/);
     assert.equal(stuck.retryAfter, null);
-    // 時間切れ＋行も署名の戻しも失敗（差分監査 N1）。
+    // 時間切れ＋行を書けず読めない（差分監査 N1）。
     const stuckSlow = await handleKeylessDailyOveragePayment(
       new NextRequest("https://vet402.com/api/v1/decision?url=https://example.com/x", { headers: { authorization: cred("sig-stuck-slow") } }),
       {},
@@ -342,21 +342,19 @@ test("decision の MPP: 判定を返せなかった先払いは未使用の行�
     assert.doesNotMatch(stuckSlowText, /retry/i);
     assert.match(stuckSlowText, /"transaction":"sig-stuck-slow"/);
     assert.match(stuckSlowText, /legal\/notice#contact/);
-    releaseFails = false;
-    steps.push(`table_down+release_failed=${stuck.body.prepaid?.status}/refund_on_request too_slow+release_failed=${stuckSlow.status}/no_retry`);
-    // 答えが例外＋claim も例外（差分監査 N3）: route へ抜けず、tx と返金の案内つきの 5xx。署名は使い済みにしない。
+    steps.push(`table_down+read_failed=${stuck.body.prepaid?.status}/refund_on_request too_slow+read_failed=${stuckSlow.status}/no_retry`);
+    // 答えが例外＋記録も例外（差分監査 N3）: route へ抜けず、tx と返金の案内つきの 5xx。署名は使い済みにしない。
+    const both = await call("sig-keep-throws", async () => { throw new Error("boom"); });
+    readFails = false;
     recordOk = true;
-    claimThrows = true;
-    const both = await call("sig-claim-throws", async () => { throw new Error("boom"); });
-    claimThrows = false;
-    assert.ok(both.status >= 500 && both.status < 600, `claim throws: ${both.status}`);
+    assert.ok(both.status >= 500 && both.status < 600, `record throws: ${both.status}`);
     assert.equal(both.retryAfter, null);
     assert.doesNotMatch(JSON.stringify(both.body), /retry/i);
-    assert.equal(both.body.prepaid?.transaction, "sig-claim-throws");
+    assert.equal(both.body.prepaid?.transaction, "sig-keep-throws");
     assert.equal(both.body.prepaid?.refund, "on_request");
     assert.match(String(both.body.prepaid?.contact_url), /\/legal\/notice#contact$/);
-    assert.equal(used.has("sig-claim-throws"), false, "signature is not used up");
-    steps.push(`throw+claim_throws=${both.status}/refund_on_request sig_used=false`);
+    assert.equal(used.has("sig-keep-throws"), false, "signature is not used up");
+    steps.push(`throw+record_throws=${both.status}/refund_on_request sig_used=false`);
     console.log(`#17 decision MPP prepaid without a verdict: ${steps.join(" ")} unused_rows=${unused.length}`);
   } finally {
     if (saved.r === undefined) delete process.env.PAID_CHECK_SOLANA_RECIPIENT;

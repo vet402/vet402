@@ -200,11 +200,6 @@ test("overage MPP: one signature in two requests is one ledger row, and both get
       rpc: rpc as never,
       isSignatureUsed: async (s: string) => used.has(s),
       claimSignature: async (s: string) => (used.has(s) ? false : (used.add(s), true)),
-      // 2026-12-14（特命A 案1）: 判定を返せなかった先払いは未使用の行に残す。この試験は DB が無く行を書けないので、
-      // 署名は元に戻る（main と同じく使い済みにならない）。戻す先をこの集合にする。
-      releaseSignature: async (s: string) => {
-        used.delete(s);
-      },
     }),
   };
   const req = () => new NextRequest("https://vet402.com/api/v1/decision?url=https://example.com/x", { headers: { authorization: cred } });
@@ -292,10 +287,6 @@ test("overage: past 12 s from the route start (30 s routes) nothing is used up",
           }),
         } as never,
         claimSignature: async () => ((claimed = true), true),
-        // 2026-12-14（特命A 案1）: 時間切れの先払いは未使用の行に残す。DB が無く書けないので署名を戻す（結果は使い済みでない）。
-        releaseSignature: async () => {
-          claimed = false;
-        },
       }),
     },
   );

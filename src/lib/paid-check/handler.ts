@@ -383,6 +383,8 @@ async function answerPaidMpp(
       return (await attachChargedFalse(answer, request)) as NextResponse;
     }
     if (p.tooLate()) return tooSlow();
+    const tooManyUrls = await slot.takeUrl();
+    if (tooManyUrls) return tooManyUrls;
     const paid = await p.pay();
     if (paid instanceof NextResponse) return paid;
     const claim = await claimOrResend(p.signature, p.mppDeps);

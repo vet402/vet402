@@ -1,6 +1,6 @@
 // ============================================================
 // MPP（Solana）の払い終えた取引で、払った人が必ず答えを受け取れるようにする（2026-12-23）。
-// 入口: takeMppAnswerSlot（回数と対象）・claimOrResend（初回か再送か）・mppRefusal・mppCheckRefusal（支払い条件を付けない断り）。
+// 入口: takeMppAnswerSlot（回数と対象）・slot.takeUrl（URL の種類）・claimOrResend（初回か再送か）・mppRefusal・mppCheckRefusal（支払い条件を付けない断り）。
 // 呼び手: paid-check/handler.ts（push・pull）と keyless-daily/overage-payment.ts（push）。
 //
 // 取引の署名は公開で、第三者も自分の challenge に付けて送れる。払った人がどちらかは分からないので、先に来た人だけに
@@ -16,7 +16,7 @@ import { ipCounterKey } from "@/lib/decision/lookup-caller";
 import { nextStepFor } from "@/lib/x402/next-step";
 import { logServerErrorSafe } from "@/lib/util/log-safe";
 import { PAID_CHECK_CHALLENGE_TTL_MS } from "./config";
-import { claimMppSignature, isMppSignatureUsed, isMppUnusedPrepaid } from "./ledger";
+import { claimMppSignature, isMppSignatureUsed, isMppUnusedPrepaid, takeMppUnusedPrepaid } from "./ledger";
 import type { MppVerifyDeps } from "./mpp-verify";
 import { MPP_BLOCK_TIME_SLACK_MS, MPP_RESEND_WINDOW_MS } from "./mpp-window";
 
@@ -24,6 +24,8 @@ import { MPP_BLOCK_TIME_SLACK_MS, MPP_RESEND_WINDOW_MS } from "./mpp-window";
 export const MPP_ANSWERS_PER_CALLER = 10;
 /** 1 つの取引で渡す答えの総数。使い切るには 20 人分の呼び手（IP）が要る。 */
 export const MPP_ANSWERS_PER_TX = 200;
+/** 1 つの取引で答える URL の種類（呼び手を合わせて）。同じ URL の再送は増やさない。 */
+export const MPP_URLS_PER_TX = 20;
 /** 取引が使える間じゅう数える。challenge は着地の時刻 + 誤差より後には発行できない。 */
 const COUNT_WINDOW_MS = MPP_RESEND_WINDOW_MS + PAID_CHECK_CHALLENGE_TTL_MS + 3 * MPP_BLOCK_TIME_SLACK_MS;
 
@@ -32,6 +34,7 @@ type RefusalCode =
   | "payment_bound_to_another_request"
   | "resend_limit_reached"
   | "resend_window_over"
+  | "payment_landed_late"
   | "payment_pending"
   | "temporarily_unavailable";
 
@@ -51,7 +54,12 @@ const REFUSALS: Record<RefusalCode, { status: number; charged: false | "unknown"
   resend_window_over: {
     status: 410,
     charged: false,
-    detail: `This transaction was used earlier, and it returns its answer until 24 hours after the challenge expires. This request took no payment. If no answer reached you, do not pay again and ${SUPPORT}.`,
+    detail: `A transaction returns its answer until 24 hours after its challenge expires, and that time is over. This request took no payment. If no answer reached you, do not pay again and ${SUPPORT}.`,
+  },
+  payment_landed_late: {
+    status: 409,
+    charged: false,
+    detail: `This transaction landed after its challenge expired, so it returns no answer. This request took no payment. Do not pay again and ${SUPPORT}.`,
   },
   payment_pending: {
     status: 503,
@@ -86,14 +94,17 @@ const MAY_HAVE_PAID = new Set(["tx_not_confirmed", "tx_not_found", "solana_verif
 
 /** 検査が通らなかった理由のうち、支払い条件を付けてはいけない物の答え。ほかは null（今までの 402）。 */
 export function mppCheckRefusal(error: string, headers: Record<string, string>, signature?: string): NextResponse | null {
-  if (error === "resend_window_over") return mppRefusal(error, headers);
+  if (error === "resend_window_over" || error === "payment_landed_late") return mppRefusal(error, headers);
   return MAY_HAVE_PAID.has(error) ? mppRefusal("payment_pending", headers, { reason: error, signature }) : null;
 }
 
 const bucket = (name: string, ...parts: string[]) =>
   `mpp-${name}:${createHash("sha256").update(parts.join("|")).digest("hex")}`;
 
-export type MppAnswerSlot = { ok: true; giveBack: () => Promise<void> } | { ok: false; refusal: NextResponse };
+/** takeUrl は、答えができた後・お金を動かす前に呼ぶ。null なら答えてよい。 */
+export type MppAnswerSlot =
+  | { ok: true; giveBack: () => Promise<void>; takeUrl: () => Promise<NextResponse | null> }
+  | { ok: false; refusal: NextResponse };
 
 /**
  * この呼び手に、この取引で、この対象の答えを渡してよいか。答えを渡せなかったら giveBack で戻す。
@@ -130,19 +141,30 @@ export async function takeMppAnswerSlot(
     if (!used.allowed) return refuse("resend_limit_reached", used.retryAfter);
     taken.push(key);
   }
-  return { ok: true, giveBack };
+  // 答えの出た URL だけを、20 個の置き場に先着で結ぶ。答えの出ない問いで置き場を使い切らせない。
+  const takeUrl = async () => {
+    for (let i = 0; i < MPP_URLS_PER_TX; i++) {
+      const at = await holdIpRateLimitValue(bucket("url", signature, String(i)), mine, COUNT_WINDOW_MS);
+      if (at === null) return mppRefusal("temporarily_unavailable", headers);
+      if (at === mine) return null;
+    }
+    return mppRefusal("resend_limit_reached", headers);
+  };
+  return { ok: true, giveBack, takeUrl };
 }
 
 /**
- * 答えができた後に呼ぶ。settled = この要求が初めて使った（台帳に 1 行）、resent = もう使われている（台帳に足さない）、
- * unused_prepaid = 答えを返せず返金の対象として残した取引（答えと返金の両方は渡さない）、unreadable = 記録を読めない。
+ * 答えができた後に呼ぶ。settled = この要求が使った（台帳に 1 行。返金前の行を消して使った時も）、resent = もう使われている（台帳に足さない）、
+ * unused_prepaid = 返金した・返金の手続きに入った取引（答えと返金の両方は渡さない）、unreadable = 記録を読めない。
  */
 export async function claimOrResend(
   signature: string,
-  deps: Pick<MppVerifyDeps, "claimSignature" | "isSignatureUsed" | "isUnusedPrepaid">,
+  deps: Pick<MppVerifyDeps, "claimSignature" | "isSignatureUsed" | "isUnusedPrepaid" | "takeUnusedPrepaid">,
 ): Promise<"settled" | "resent" | "unused_prepaid" | "unreadable"> {
   try {
     if (await (deps.claimSignature ?? claimMppSignature)(signature)) return "settled";
+    // 答えを返せず返金を待つ行。第三者が答えの出ない問いに先に使っても、払った人は答えを受け取れる。
+    if (await (deps.takeUnusedPrepaid ?? takeMppUnusedPrepaid)(signature)) return "settled";
     if (await (deps.isUnusedPrepaid ?? isMppUnusedPrepaid)(signature)) return "unused_prepaid";
     return (await (deps.isSignatureUsed ?? isMppSignatureUsed)(signature)) ? "resent" : "unreadable";
   } catch (err) {

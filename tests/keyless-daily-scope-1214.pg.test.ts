@@ -477,21 +477,22 @@ if (!TEST_DB) {
       assert.ok(list[0].created_at);
       assert.equal(list[0].refunded_at, null);
       assert.equal(ledger, 0, "not written to the sales ledger");
-      // 同じ署名でもう一度: 使い済み（行の返金と答えの二重取りは無い）。
+      // 返金の手続きに入った後（送金の前に refunded_at を埋める）は、同じ署名で答えは出ない（返金と答えの二重取りは無い）。
+      await d.execute(sql`UPDATE mpp_unused_prepaid SET refunded_at = now() WHERE signature = 'sig-unused-1214-a' AND refunded_at IS NULL`);
       const again = await handleKeylessDailyOveragePayment(req("sig-unused-1214-a"), {}, "overage:decision", async () => new Response(JSON.stringify({ recommendation: "ALLOW" }), { status: 200, headers: { "content-type": "application/json" } }), { mppVerifyDeps });
       // 2026-12-23: お金は動いた後なので、402 と支払い条件ではなく 409 で断る。
       assert.equal(again.status, 409);
       assert.equal(again.headers.get("WWW-Authenticate"), null);
       assert.equal((await again.json()).error, "signature_reused");
-      // 表に書けないとき: 署名を戻し、同じ署名で送り直せる（main と同じ）。
+      // 表に書けないとき: 署名も使い済みにならず、同じ署名で送り直せる。
+      await d.execute(sql`ALTER TABLE mpp_unused_prepaid RENAME TO mpp_unused_prepaid_gone`);
       const notRecorded = await handleKeylessDailyOveragePayment(req("sig-unused-1214-b"), {}, "overage:decision", fail5xx, {
         mppVerifyDeps,
-        recordUnusedPrepaid: async () => false,
-      });
+      }).finally(() => d.execute(sql`ALTER TABLE mpp_unused_prepaid_gone RENAME TO mpp_unused_prepaid`));
       assert.equal((await notRecorded.json()).prepaid.status, "not_used_retry_same_payment");
       const used = (await d.execute(sql`SELECT count(*)::int AS n FROM mpp_used_signatures WHERE signature = 'sig-unused-1214-b'`)) as unknown as { rows?: { n: number }[] } & { n: number }[];
-      assert.equal(((used.rows ?? used) as { n: number }[])[0].n, 0, "released");
-      console.log(`#11 mpp 5xx: status=${res.status} prepaid=${body.prepaid.status} rows=${list.length} reason=${list[0].reason} amount=${list[0].amount_atomic} sales_ledger=${ledger} same_sig_again=${again.status} signature_reused; table write fails -> released, retry same payment`);
+      assert.equal(((used.rows ?? used) as { n: number }[])[0].n, 0, "not used up");
+      console.log(`#11 mpp 5xx: status=${res.status} prepaid=${body.prepaid.status} rows=${list.length} reason=${list[0].reason} amount=${list[0].amount_atomic} sales_ledger=${ledger} same_sig_again=${again.status} signature_reused; table write fails -> not used up, retry same payment`);
     } finally {
       delete process.env.PAID_CHECK_SOLANA_RECIPIENT;
       delete process.env.MPP_SECRET_KEY;
