@@ -81,8 +81,7 @@ function world(lane: Lane) {
           w.skipLedgerOnce = false;
           return;
         }
-        assert.ok(!w.ledger.includes(r.tx), `duplicate ledger write for ${r.tx}`);
-        w.ledger.push(r.tx);
+        if (!w.ledger.includes(r.tx)) w.ledger.push(r.tx);
       }) as never;
       const mppVerifyDeps = () => ({
         secretKey: SECRET,
@@ -98,11 +97,9 @@ function world(lane: Lane) {
           return w.used.has(s) ? false : (w.used.add(s), true);
         },
       });
-      const ledgerHasTx = async (tx: string) => w.ledger.includes(tx);
       if (lane === "overage") {
         return handleKeylessDailyOveragePayment(request, {}, "overage:decision", answer, {
           recordOverage: record,
-          ledgerHasTx,
           keepUnusedPrepaid: (async ({ signature }: { signature: string }) => {
             if (!w.used.has(signature)) w.unused.set(signature, "open");
             w.used.add(signature);
@@ -111,7 +108,7 @@ function world(lane: Lane) {
           mppVerifyDeps,
         });
       }
-      return handlePaidCheck(request, { handleCheck: answer as never, recordOverage: record, ledgerHasTx, mppVerifyDeps });
+      return handlePaidCheck(request, { handleCheck: answer as never, recordOverage: record, mppVerifyDeps });
     },
     /** その人が自分で取った challenge に、署名を付けたヘッダ。 */
     credential: async (target: string, ip: string, payload: Record<string, string>) => {
@@ -559,6 +556,38 @@ test("paid/check: an extra query parameter on the same seller does not bind the 
   const header = await w.credential(A, PAYER_IP, { type: "signature", signature: w.transfer() });
   await got(await w.send(A, PAYER_IP, header), A, "settled");
   await got(await w.send(A, PAYER_IP, header, "&x=1"), A, "already_settled");
+});
+
+test("paid/check: different seller query parameters bind to different answer targets", async () => {
+  const w = world("paid/check");
+  const sellerA = "https://api.example.com/item?id=1";
+  const sellerB = "https://api.example.com/item?id=2";
+  const header = await w.credential(sellerA, PAYER_IP, { type: "signature", signature: w.transfer() });
+  await got(await w.send(sellerA, PAYER_IP, header), sellerA, "settled");
+  await refusedWithoutTerms(await w.send(sellerB, PAYER_IP, header), 409, "payment_bound_to_another_request");
+});
+
+test("paid/check pull: body read failure does not broadcast the transaction", async () => {
+  const w = world("paid/check");
+  const { transaction } = await signedTransfer();
+  const header = await w.credential(A, PAYER_IP, { type: "transaction", transaction });
+  let failText = true;
+  const origText = Response.prototype.text;
+  Response.prototype.text = async function (this: Response) {
+    if (failText && this.status === 200) {
+      failText = false;
+      throw new Error("body read failed");
+    }
+    return origText.call(this);
+  };
+  try {
+    const before = w.sent;
+    assert.notEqual((await w.send(A, PAYER_IP, header)).status, 200);
+    assert.equal(w.sent, before, "pull must not broadcast when the answer body cannot be read");
+    await got(await w.send(A, PAYER_IP, header), A, "settled");
+  } finally {
+    Response.prototype.text = origText;
+  }
 });
 
 test("paid/check pull: a transaction that never landed is not sent after its challenge expired", async () => {

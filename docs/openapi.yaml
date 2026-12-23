@@ -9841,8 +9841,11 @@ paths:
         `already_paid` true: the plan is paid, and nothing more is owed.
 
         When an earlier payment for the host turns out to be paid, a new signature
-        is not used, and sending that new signature again is 409
-        `seller_plan_signature_refused`.
+        is not used. Sending that new signature again from the browser pay flow is 409
+        `seller_plan_signature_refused`. From the API, the same signature returns 200
+        with `charged` false and `extended` false only after another payment extended
+        the host grant; until then the API may settle that signature if no open payment
+        blocks it.
 
         The x402Client in @x402/core (used by @x402/fetch) refuses to sign a payment
         above $1 by default. Set the cap in the client config to the price in the
@@ -9908,8 +9911,11 @@ paths:
             payment_already_used, authorization_conflict, or
             seller_plan_payment_open (an earlier payment for the host is not
             finished; resend that signature), or
-            seller_plan_signature_refused (an earlier payment applied the plan,
-            so this signature is not used). charged false. Not settled.
+            seller_plan_signature_refused (browser pay refused this signature before
+            settle, or an earlier payment applied the plan so this signature is not
+            used). charged false. Not settled. API clients may get 200 with charged
+            false instead when another payment extended the grant after this signature
+            was refused for an open payment.
             payment_already_used has charged `unknown` when the signature was
             used on chain before vet402 had a record of it. The plan is not
             applied then, and `detail` says to write to support@vet402.com with

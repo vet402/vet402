@@ -91,7 +91,7 @@ export interface SellerPlanStore {
   /** Host grant row, including an expired period_end. Null when the host has never been granted. */
   grantForHost(
     host: string,
-  ): Promise<{ periodEnd: string; tier: SellerPlanTierName; amountAtomic: string } | null>;
+  ): Promise<{ periodEnd: string; tier: SellerPlanTierName; amountAtomic: string; grantUpdatedAt: string } | null>;
   /** Settled, fulfilled payment for this host and payer. Expired period_end is not returned. */
   latestFulfilledGrant(
     host: string,
@@ -101,8 +101,11 @@ export interface SellerPlanStore {
   /** Proven host row exists but proofs.token_hash is unset (pre-migration confirm). */
   proofBindingMissing(host: string): Promise<boolean>;
   /** Browser pay refused this authorization before settle; do not clear it on any entry. */
-  rememberBrowserRefusedAuthorization(k: SellerAuthKey): Promise<void>;
-  isBrowserRefusedAuthorization(k: SellerAuthKey): Promise<boolean>;
+  rememberBrowserRefusedAuthorization(k: SellerAuthKey, opts?: { apiMaySettleLater?: boolean }): Promise<void>;
+  /** Null when this authorization was not refused. */
+  browserRefusedAuthorization(
+    k: SellerAuthKey,
+  ): Promise<{ refusedAt: string; apiMaySettleLater: boolean } | null>;
   /**
    * 新しい署名を settle する前に読む、その host の終わっていない行。
    * verifying・received・settling・pending は払い手を問わず全部（host ごとに 1 つ。開いた行の一意は崩さない）。

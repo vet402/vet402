@@ -374,11 +374,14 @@ export function createPgPaymentStore(db: Exec): PaymentStore {
 
 let readyAt: number | null = null;
 let notReadyUntil = 0;
+let failedUntil = 0;
+const PAYMENT_CORE_FAILED_CACHE_MS = 5_000;
 
 export type PaymentCoreSchemaProbe = "ready" | "missing" | "failed";
 
 export async function probePaymentCoreSchema(db: Exec, nowMs: number = Date.now()): Promise<PaymentCoreSchemaProbe> {
   if (readyAt !== null) return "ready";
+  if (nowMs < failedUntil) return "failed";
   if (nowMs < notReadyUntil) return "missing";
   try {
     const r = rowsOf<Raw>(
@@ -392,7 +395,7 @@ export async function probePaymentCoreSchema(db: Exec, nowMs: number = Date.now(
       return "ready";
     }
   } catch {
-    notReadyUntil = nowMs + 60_000;
+    failedUntil = nowMs + PAYMENT_CORE_FAILED_CACHE_MS;
     return "failed";
   }
   notReadyUntil = nowMs + 60_000;
@@ -432,6 +435,7 @@ export async function proUsdcSchemaReady(db: Exec, nowMs: number = Date.now()): 
 export function resetPaymentCoreSchemaReadyForTest(): void {
   readyAt = null;
   notReadyUntil = 0;
+  failedUntil = 0;
   proReadyAt = null;
   proNotReadyUntil = 0;
 }

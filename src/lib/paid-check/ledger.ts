@@ -131,17 +131,6 @@ export async function isOwnOveragePayer(
  * 2026-12-11 D1 B1: 対象なしの ON CONFLICT DO NOTHING。scripts/sql/2026-12-11-ledger-payment-key.sql の前（tx の一意）でも
  * 後（payment_key が NULL の行どうしの tx の部分一意）でも同じに効く。`ON CONFLICT (tx)` は SQL の後に 42P10 で落ちる。
  */
-export async function overageLedgerHasTx(tx: string): Promise<boolean> {
-  const db = getDb();
-  if (!db) return false;
-  try {
-    return rowsOf(await db.execute(sql`SELECT 1 FROM x402_overage_payments WHERE tx = ${tx} LIMIT 1`)).length > 0;
-  } catch (err) {
-    logServerErrorSafe("paid_check_overage_has_tx", err);
-    return false;
-  }
-}
-
 export async function recordOveragePayment(
   record: OverageRecord,
   ownCtx?: OwnWalletContext | null,

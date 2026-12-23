@@ -17,7 +17,8 @@ import type {
 
 type Challenge = { tokenHash: string; expiresAtMs: number };
 type MemRow = SellerAuthRow & { createdAtMs: number };
-type GrantRow = { periodEnd: number; payer: string; tier: string; amountAtomic: string };
+type GrantRow = { periodEnd: number; payer: string; tier: string; amountAtomic: string; updatedAtMs: number };
+type RefusedRow = { refusedAtMs: number; apiMaySettleLater: boolean };
 
 function schemaMissing(): Error {
   const error = new Error('relation "settlements" does not exist') as Error & { code: string };
@@ -54,7 +55,7 @@ export function createMemorySellerPlanStore(options: MemorySellerPlanOptions = {
   const challenges = new Map<string, Challenge[]>();
   const proofs = new Set<string>();
   const proofHashes = new Map<string, string | null>();
-  const refusedBrowser = new Set<string>();
+  const refusedBrowser = new Map<string, RefusedRow>();
   const rows = new Map<string, MemRow>();
   const grants = new Map<string, GrantRow>();
   const ledger: SellerLedgerRow[] = [];
@@ -123,11 +124,18 @@ export function createMemorySellerPlanStore(options: MemorySellerPlanOptions = {
       proofs.add(host);
       proofHashes.set(host, null);
     },
-    async rememberBrowserRefusedAuthorization(k) {
-      refusedBrowser.add(idOf(k));
+    async rememberBrowserRefusedAuthorization(k, opts = {}) {
+      const id = idOf(k);
+      if (refusedBrowser.has(id)) return;
+      refusedBrowser.set(id, { refusedAtMs: clock(), apiMaySettleLater: opts.apiMaySettleLater === true });
     },
-    async isBrowserRefusedAuthorization(k) {
-      return refusedBrowser.has(idOf(k));
+    async browserRefusedAuthorization(k) {
+      const row = refusedBrowser.get(idOf(k));
+      if (!row) return null;
+      return {
+        refusedAt: new Date(row.refusedAtMs).toISOString(),
+        apiMaySettleLater: row.apiMaySettleLater,
+      };
     },
     async issueChallenge(host, tokenHash, expiresAtIso, nowIso) {
       const nowMs = Date.parse(nowIso);
@@ -285,7 +293,13 @@ export function createMemorySellerPlanStore(options: MemorySellerPlanOptions = {
       }
       const base = Math.max(existing?.periodEnd ?? nowMs, nowMs);
       const end = base + days * 24 * 60 * 60 * 1000;
-      grants.set(row.host, { periodEnd: end, payer: row.payer, tier: row.tier, amountAtomic: row.valueAtomic });
+      grants.set(row.host, {
+        periodEnd: end,
+        payer: row.payer,
+        tier: row.tier,
+        amountAtomic: row.valueAtomic,
+        updatedAtMs: clock(),
+      });
       row.fulfilled = true;
       return { periodEnd: new Date(end).toISOString(), extended: true };
     },
@@ -300,6 +314,7 @@ export function createMemorySellerPlanStore(options: MemorySellerPlanOptions = {
         periodEnd: new Date(grant.periodEnd).toISOString(),
         tier: grant.tier as SellerPlanTierName,
         amountAtomic: grant.amountAtomic,
+        grantUpdatedAt: new Date(grant.updatedAtMs).toISOString(),
       };
     },
     async latestFulfilledGrant(host, payer, nowIso) {

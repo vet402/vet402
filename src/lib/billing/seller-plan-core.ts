@@ -653,6 +653,14 @@ function grantIsActive(periodEnd: string, nowMs: number): boolean {
   return Date.parse(periodEnd) > nowMs;
 }
 
+function grantExtendedAfterRefusal(
+  grant: { periodEnd: string; grantUpdatedAt: string },
+  refusedAt: string,
+  nowMs: number,
+): boolean {
+  return grantIsActive(grant.periodEnd, nowMs) && Date.parse(grant.grantUpdatedAt) > Date.parse(refusedAt);
+}
+
 /** API: 409 で断った署名の再送で、別の支払いが枠を付けたあと（新しい署名は settle しない）。 */
 function refusedSignatureActiveGrant(host: string, periodEnd: string): NextResponse {
   return json(
@@ -811,7 +819,7 @@ async function rememberBrowserRefusedPaymentOpen(
 ): Promise<NextResponse | null> {
   if (!c.browserPay && !answered && !refusedOpen) return null;
   try {
-    await c.deps.store.rememberBrowserRefusedAuthorization(key);
+    await c.deps.store.rememberBrowserRefusedAuthorization(key, { apiMaySettleLater: answered || refusedOpen });
   } catch (error) {
     if (isMissingSchemaError(error)) return notReady();
     throw error;
@@ -1054,12 +1062,13 @@ export async function handleSellerPlan(request: NextRequest, deps: SellerPlanDep
     return blocked;
   }
   try {
-    if (await deps.store.isBrowserRefusedAuthorization(intake.key)) {
+    const refused = await deps.store.browserRefusedAuthorization(intake.key);
+    if (refused) {
       const grant = await deps.store.grantForHost(read.host);
-      if (grant && grantIsActive(grant.periodEnd, c.now())) {
+      if (grant && grantExtendedAfterRefusal(grant, refused.refusedAt, c.now())) {
         return refusedSignatureActiveGrant(read.host, grant.periodEnd);
       }
-      if (c.browserPay) {
+      if (c.browserPay || !refused.apiMaySettleLater) {
         return json(
           {
             error: "seller_plan_signature_refused",

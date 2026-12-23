@@ -11,16 +11,16 @@ import type { ChainResolver } from "@/lib/payments/core/resolve";
 import type { PaymentStore } from "@/lib/payments/core/store";
 import { PAID_CHECK_ROUTE } from "./config";
 
-/** 芯の表: 無い DB / 使える / 本番 DB だが表が無い / 読めない。`unavailable` は試験用（schema_missing と同じ）。 */
-export type PaymentCoreStoreMode = "memory" | "postgres" | "schema_missing" | "read_failed" | "unavailable";
+/** 芯の表: 無い DB / 使える / 本番 DB だが表が無い / 読めない。 */
+export type PaymentCoreStoreMode = "memory" | "postgres" | "schema_missing" | "read_failed";
 
 let modeForTest: PaymentCoreStoreMode | null = null;
 export function setPaymentCoreStoreModeForTest(mode: PaymentCoreStoreMode | null): void {
   modeForTest = mode;
 }
 
-export function paymentCoreBlocked(mode: PaymentCoreStoreMode): mode is "schema_missing" | "read_failed" | "unavailable" {
-  return mode === "schema_missing" || mode === "read_failed" || mode === "unavailable";
+export function paymentCoreBlocked(mode: PaymentCoreStoreMode): mode is "schema_missing" | "read_failed" {
+  return mode === "schema_missing" || mode === "read_failed";
 }
 
 export function paymentCoreBlockedError(mode: PaymentCoreStoreMode): "payment_core_not_ready" | "temporarily_unavailable" {
@@ -53,11 +53,6 @@ export function paymentCoreNotReadyResponse(
     },
     { status: 503, headers: { ...headers, "Cache-Control": "no-store", "Retry-After": "5" } },
   );
-}
-
-/** @deprecated use paymentCoreNotReadyResponse */
-export function storeUnavailableResponse(headers: Record<string, string>): NextResponse {
-  return paymentCoreNotReadyResponse(headers, true);
 }
 
 let forTest: { store: PaymentStore; resolver: ChainResolver | null } | null = null;

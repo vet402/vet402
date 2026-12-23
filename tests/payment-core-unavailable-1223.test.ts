@@ -19,7 +19,7 @@ beforeEach(() => {
   process.env.CDP_API_KEY_ID = "test-key-id";
   process.env.CDP_API_KEY_SECRET = CDP_TEST_SECRET;
   process.env.KEYLESS_DAILY_X402 = "1";
-  setPaymentCoreStoreModeForTest("unavailable");
+  setPaymentCoreStoreModeForTest("schema_missing");
 });
 
 afterEach(() => setPaymentCoreStoreModeForTest(null));
@@ -28,7 +28,20 @@ async function body(res: Response) {
   return (await res.json()) as Record<string, unknown>;
 }
 
-test("paid check and find return 503 temporarily_unavailable without payment terms", async () => {
+test("paid check with a signature returns read_failed as temporarily_unavailable", async () => {
+  setPaymentCoreStoreModeForTest("read_failed");
+  const sig = b64json(await signBasePayment({ amount: "2000", payTo: PAY_TO }));
+  const check = await handlePaidCheck(
+    new NextRequest("https://vet402.com/api/v1/paid/check?url=https%3A%2F%2Fshop.example", { headers: { "PAYMENT-SIGNATURE": sig } }),
+    { handleCheck: async () => Response.json({ recommendation: "ALLOW" }) as never },
+  );
+  const b = await body(check);
+  assert.equal(check.status, 503);
+  assert.equal(b.error, "temporarily_unavailable");
+  assert.equal(b.charged, "unknown");
+});
+
+test("paid check and find return 503 payment_core_not_ready without payment terms", async () => {
   let verifyCalled = 0;
   const verify = async () => (verifyCalled++, { isValid: true }) as never;
   const sig = b64json(await signBasePayment({ amount: "2000", payTo: PAY_TO }));

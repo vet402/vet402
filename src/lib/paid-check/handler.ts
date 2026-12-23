@@ -31,7 +31,7 @@ import {
 } from "./mpp-verify";
 import { parseMppCredentialHeader } from "./mpp-verify";
 import { claimOrResend, mppCheckRefusal, mppPaidCheckAnswerTarget, mppRefusal, takeMppAnswerSlot } from "./mpp-replay";
-import { overageLedgerHasTx, recordOveragePayment } from "./ledger";
+import { recordOveragePayment } from "./ledger";
 import { paidCheckConfigured, paidCheckMppPullEnabled, paidCheckPriceAtomic, paidCheckRails } from "./config";
 import { classifyCdpSettle } from "@/lib/payments/core/cdp-port";
 import { logServerErrorSafe } from "@/lib/util/log-safe";
@@ -139,7 +139,6 @@ export type PaidCheckHandlerDeps = {
   verifyPayment?: typeof verifyPayment;
   settlePayment?: typeof settlePayment;
   recordOverage?: typeof recordOveragePayment;
-  ledgerHasTx?: (tx: string) => Promise<boolean>;
   /**
    * D1 B2（2026-12-10）: Base の支払いの芯の表。undefined なら DB に表と payment_key 列があるときだけ Postgres を使う
    * （無ければ main と同じ旧経路）。null なら必ず旧経路。試験はメモリの store を渡す。
@@ -346,7 +345,6 @@ export async function handlePaidCheck(
         started,
         now,
         deps.recordOverage ?? recordOveragePayment,
-        deps.ledgerHasTx ?? overageLedgerHasTx,
       );
     }
 
@@ -368,7 +366,6 @@ export async function handlePaidCheck(
       tooLate: () => now() - started > PAID_CHECK_SETTLE_START_BY_MS,
       pay: async () => verified,
       record: deps.recordOverage ?? recordOveragePayment,
-      ledgerHasTx: deps.ledgerHasTx ?? overageLedgerHasTx,
     });
   }
 
@@ -393,7 +390,6 @@ async function answerPaidMpp(
     /** push: the checked tx. pull: broadcast it now, or answer why it is not paid. */
     pay: () => Promise<MppVerifyOk | NextResponse>;
     record: typeof recordOveragePayment;
-    ledgerHasTx: (tx: string) => Promise<boolean>;
   },
 ): Promise<NextResponse> {
   const slot = await takeMppAnswerSlot(request, p.signature, p.resourceUrl, exposeHeaders({}));
@@ -405,15 +401,15 @@ async function answerPaidMpp(
       return (await attachChargedFalse(answer, request)) as NextResponse;
     }
     if (p.tooLate()) return tooSlow();
-    const paid = await p.pay();
-    if (paid instanceof NextResponse) return paid;
     let answerBody: string;
     try {
       answerBody = await answer.text();
     } catch (err) {
       logServerErrorSafe("paid_check_mpp_answer_body", err);
-      return mppRefusal("temporarily_unavailable", exposeHeaders({}), { signature: paid.signature });
+      return mppRefusal("temporarily_unavailable", exposeHeaders({}));
     }
+    const paid = await p.pay();
+    if (paid instanceof NextResponse) return paid;
     const claim = await claimOrResend(p.signature, p.mppDeps);
     if (claim === "unused_prepaid") return mppRefusal("signature_reused", exposeHeaders({}));
     if (claim === "unreadable") return mppRefusal("temporarily_unavailable", exposeHeaders({}));
@@ -426,7 +422,7 @@ async function answerPaidMpp(
       amount: paid.amount,
       recipient: paid.recipient,
     };
-    if (claim === "settled" || (claim === "resent" && !(await p.ledgerHasTx(paid.signature)))) {
+    if (claim === "settled" || claim === "resent") {
       await p.record({ network: paid.network, rail: "mpp", payer: paid.payer, amountAtomic: paid.amount, tx: paid.signature });
     }
     const res = new NextResponse(answerBody, {
@@ -458,7 +454,6 @@ async function handleMppPull(
   started: number,
   now: () => number,
   record: typeof recordOveragePayment,
-  ledgerHasTx: (tx: string) => Promise<boolean>,
 ): Promise<NextResponse> {
   const prepared = await prepareMppPullPayment(authPayment, mppDeps);
   if ("error" in prepared) {
@@ -478,7 +473,6 @@ async function handleMppPull(
       tooLate: () => now() - started > tooLateMs,
       pay,
       record,
-      ledgerHasTx,
     });
 
   if (prepared.landedOnly) {
