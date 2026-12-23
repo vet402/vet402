@@ -143,7 +143,7 @@ test("TypeScript buy snippet checks with vet402, then pays with payOrRefuse from
   assert.match(ts.code, /import \{ check \} from "vet402";/);
   assert.match(ts.code, /import \{ payOrRefuse \} from "vet402\/buyer";/);
   assert.match(ts.code, /await check\(/);
-  assert.match(ts.intro, /npm install vet402/);
+  assert.ok(ts.intro.includes(`npm install vet402@${VET402_ON_NPM} viem`), ts.intro);
   assert.deepEqual(ts.packages, ["vet402"]);
 });
 
@@ -300,7 +300,7 @@ test("every TypeScript import in a /connect snippet names an export of a publish
     for (const m of s.code.matchAll(/import \{([^}]+)\} from "([^"]+)";/g)) {
       const names = m[1].split(",").map((n) => n.trim().replace(/^type\s+/, "")).filter(Boolean);
       if (m[2] === "viem/accounts") {
-        assert.match(s.intro, /npm install [^.]*\bviem\b/, `${s.stack}: viem is imported and not installed`);
+        assert.match(s.intro, /npm install (?:[^.]|\.\d)*\bviem\b/, `${s.stack}: viem is imported and not installed`);
         const viem = (await import("viem/accounts")) as Record<string, unknown>;
         for (const n of names) assert.ok(n in viem, `${s.stack}: viem/accounts has no export ${n}`);
         continue;

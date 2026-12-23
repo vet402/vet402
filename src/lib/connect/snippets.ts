@@ -59,6 +59,9 @@ export const CONNECT_KEYLESS_SDK =
 
 export const CONNECT_PASTE_HREF = "https://vet402.com/#lp-paste-url";
 
+/** The first `vet402` whose payOrRefuse returns the answer and paymentState. An older one would pay and lose the answer, so the install names it. */
+export const VET402_PAY_VERSION = "0.1.12";
+
 export const CONNECT_MCP: ConnectStack = {
   stack: "MCP",
   intro:
@@ -81,7 +84,7 @@ const BUY: ConnectStack[] = [
   {
     stack: "TypeScript",
     intro:
-      "npm install vet402 viem. Put the private key of a wallet with a little USDC on Base in BUYER_PRIVATE_KEY. This pays real USDC, at most 0.05. check reads what vet402 saw when it paid the URL. payOrRefuse pays after the checks pass and returns the answer.",
+      `npm install vet402@${VET402_PAY_VERSION} viem. Put the private key of a wallet with a little USDC on Base in BUYER_PRIVATE_KEY. This pays real USDC, at most 0.05. check reads what vet402 saw when it paid the URL. payOrRefuse pays after the checks pass and returns the answer.`,
     code: [
       `import { check } from "vet402";`,
       `import { payOrRefuse } from "vet402/buyer";`,
@@ -96,12 +99,12 @@ const BUY: ConnectStack[] = [
       ``,
       `// The most this may cost is amountUsd. For a POST seller add method: "POST", headers and body.`,
       `const paid = await payOrRefuse({ payee, resource, amountUsd: 0.05, fetch, account });`,
-      `if (paid.status === "paid") {`,
-      `  console.log(await paid.response?.text()); // what you bought: the seller's text`,
-      `} else {`,
+      `if (paid.status !== "paid") {`,
       `  // paymentState is "paid", "may_have_paid" or "not_paid". Pay again only on "not_paid".`,
-      `  console.log(paid.status, paid.paymentState, paid.decision.reason_codes);`,
+      `  throw new Error([paid.status, paid.paymentState, ...paid.decision.reason_codes].join(" "));`,
       `}`,
+      `const bought = await paid.response?.text(); // the seller's text`,
+      `process.stdout.write(bought || "The money moved and the answer is empty.\\n");`,
     ].join("\n"),
     packages: ["vet402"],
   },

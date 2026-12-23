@@ -2,7 +2,7 @@
 
 ## 0.1.12
 
-- `vet402/buyer` uses `@vet402/sdk` 0.13.0. `payOrRefuse` returns `paymentState`, takes `method`, `headers` and `body`, and does not sign the same request again while an earlier payment is unresolved.
+- `vet402/buyer` uses `@vet402/sdk` 0.13.0. `payOrRefuse` returns `paymentState`, takes `method`, `headers` and `body`, and does not sign the same request again while an earlier payment is unresolved. It reads the answer to its end and says when the answer is broken or empty.
 - The buyer sample in the README runs as written on Base.
 
 ## 0.1.11

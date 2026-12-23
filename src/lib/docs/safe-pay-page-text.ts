@@ -14,9 +14,11 @@ export const SAFE_PAY_RULES: readonly string[] = [
   "Any other alternative comes back in alternatives with the reason (input_shape_unknown, input_shape_differs, network_differs, not_tried) for the runtime or its user to decide.",
   "At most one payment succeeds in a call. Once an answer arrives, nothing else is tried.",
   "After a payment is signed, no other seller is tried in that call, and the amount counts toward maxUsd. When the seller sends no usable receipt, safePay reads USDC on the payment chain and answers in paymentState: paid, may_have_paid or not_paid.",
-  "A second call with the same wallet, chain, method, URL and body signs nothing while the earlier payment can still settle (authorization_pending), and nothing after it settled without an answer (already_paid). It signs again when the chain shows that the earlier payment expired unused.",
+  "A second call with the same wallet, chain, method, URL and body signs nothing while the earlier payment can still settle (authorization_pending), and nothing after it settled without a whole answer (already_paid). It signs again when the chain shows that the earlier payment expired unused.",
   "That memory is in the process, for 24 hours. It does not reach a restarted process or another server. Pass paymentJournal with storage they share and it does. Two processes that start the same request at the same moment can still both sign, so give each job one worker at a time.",
-  "A payment that was answered is finished. The same call after it is a new purchase, unless both calls carry the same idempotencyKey.",
+  "A payment that was answered in full is finished. The same call after it is a new purchase, unless both calls carry the same idempotencyKey.",
+  "The answer is read to its end, up to 100 MiB and 120 seconds (maxResponseBytes, responseBodyTimeoutMs). When it breaks off, status is failed, response holds the part that came, and the same call pays nothing.",
+  "An empty answer has the reason answer_empty, and the same call pays nothing. When empty is right for that seller, pass allowRepeatPayment: true.",
   "maxUsd caps the total signed across the attempts in one call. spentUsd reports it.",
   "When vet402 cannot be read in time, the result is degraded and nothing more is signed.",
 ];
@@ -40,7 +42,8 @@ export async function payX402(job: { url: string; init?: RequestInit; maxUsd: nu
 
   if (result.status === "paid" || result.status === "no_payment_required") {
     // finalUrl may be another seller with the same input shape.
-    return { ok: true, url: result.finalUrl, response: result.response, receipt: result.receipt };
+    // reasons has "answer_empty" when the seller was paid and sent nothing.
+    return { ok: true, url: result.finalUrl, response: result.response, receipt: result.receipt, reasons: result.reasonCodes };
   }
   // "paid": the money moved and no usable answer came. "may_have_paid": not known yet. "not_paid": nothing moved.
   // Choose another seller only on "not_paid". result.refundRequest has a ready text for the seller.

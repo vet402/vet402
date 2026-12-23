@@ -34,7 +34,7 @@ function readmeBlock(file: string, after: string): string {
 }
 
 /** Runs one sample. `given` are the values the text around the sample says the reader already has. */
-async function run(code: string, opts: { path?: string; payTo?: `0x${string}`; given?: Record<string, Any>; after?: string } = {}) {
+async function run(code: string, opts: { path?: string; payTo?: `0x${string}`; given?: Record<string, Any>; after?: string; mayThrow?: boolean } = {}) {
   const w: Any = createOfficialWorld(opts.payTo ? { payTo: opts.payTo } : {});
   const imports: string[] = [];
   const body = code.replace(/^import .*;$/gm, (line) => {
@@ -47,7 +47,7 @@ async function run(code: string, opts: { path?: string; payTo?: `0x${string}`; g
   const names = Object.keys(given).filter((n) => !new RegExp(`(const|let) ${n}\\b`).test(body));
   const source = [
     ...imports,
-    `export default async ({ ${names.join(", ")} }: any, console: any) => {`,
+    `export default async ({ ${names.join(", ")} }: any, console: any, process: any) => {`,
     body.replace(/^export /gm, ""),
     opts.after ?? "",
     `};`,
@@ -58,6 +58,7 @@ async function run(code: string, opts: { path?: string; payTo?: `0x${string}`; g
   writeFileSync(file, js.outputText);
 
   const lines: string[] = [];
+  let thrown: string | null = null;
   const realFetch = globalThis.fetch;
   const realKey = process.env.BUYER_PRIVATE_KEY;
   process.env.BUYER_PRIVATE_KEY = w.buyerKey;
@@ -67,9 +68,17 @@ async function run(code: string, opts: { path?: string; payTo?: `0x${string}`; g
     return w.fetch(ours ? url.href : `${SELLER}${opts.path ?? "/v2/quote"}${url.search}`, init);
   }) as Any;
   try {
-    const sample = (await import(pathToFileURL(file).href)) as { default: (g: Any, c: Any) => Promise<Any> };
-    const value = await sample.default(given, { log: (...a: unknown[]) => lines.push(a.map((v) => (typeof v === "string" ? v : JSON.stringify(v))).join(" ")) });
-    return { w, lines, value };
+    const sample = (await import(pathToFileURL(file).href)) as { default: (g: Any, c: Any, p: Any) => Promise<Any> };
+    const log = (...a: unknown[]) => lines.push(a.map((v) => (typeof v === "string" ? v : JSON.stringify(v))).join(" "));
+    let value: Any;
+    try {
+      value = await sample.default(given, { log }, { env: process.env, stdout: { write: log } });
+    } catch (e) {
+      // A sample may stop with an error. Its text is what the reader sees.
+      if (!opts.mayThrow) throw e;
+      thrown = (e as Error).message;
+    }
+    return { w, lines, value, thrown };
   } finally {
     globalThis.fetch = realFetch;
     if (realKey === undefined) delete process.env.BUYER_PRIVATE_KEY;
@@ -90,10 +99,12 @@ for (const [where, code] of complete) {
     assert.match(lines.join("\n"), /"ok":true/);
   });
 
-  test(`${where}: when the answer is lost after the payment, it prints that the money moved`, async () => {
-    const { w, lines } = await run(code, { path: "/v2/drop" });
-    assert.equal(w.moved(), PRICE);
-    assert.match(lines.join("\n"), /failed paid /);
+  test(`${where}: when the answer is lost, broken or empty after the payment, it says that the money moved`, async () => {
+    for (const fault of ["drop", "cut", "s204"]) {
+      const { w, lines, thrown } = await run(code, { path: `/v2/${fault}`, mayThrow: true });
+      assert.equal(w.moved(), PRICE);
+      assert.match([...lines, thrown].join("\n"), fault === "s204" ? /The money moved and the answer is empty/ : /failed paid /, fault);
+    }
   });
 
   test(`${where}: names no test network, no empty value and no signer the reader has to invent`, () => {
@@ -130,4 +141,26 @@ test("/docs/safe-pay, pay function: after a lost answer it does not offer other 
     after: 'return payX402({ url: "https://api.example.com/v1/quote", maxUsd: 0.05 }, account);',
   });
   assert.deepEqual([value.ok, value.paymentState, value.alternatives], [false, "paid", []]);
+});
+
+// An older release would run some of these samples up to the payment and lose the answer. So each page that pays names the
+// version it needs, and stays in step with the package. With that version not yet on npm, the install stops the reader first.
+test("every page with paying code names the package version it was tested with", () => {
+  const version = (dir: string) => JSON.parse(readFileSync(resolve("packages", dir, "package.json"), "utf8")).version as string;
+  const buy = CONNECT_CHOICES.find((c) => c.id === "buy")!.stacks.find((s) => s.stack === "TypeScript")!;
+  const pins: [string, string, string, string][] = [
+    ["/connect", buy.intro, "vet402", version("vet402")],
+    ["packages/vet402/README.md", readFileSync(resolve("packages/vet402/README.md"), "utf8"), "vet402", version("vet402")],
+    ["packages/sdk/README.md", readFileSync(resolve("packages/sdk/README.md"), "utf8"), "@vet402/sdk", version("sdk")],
+    ["/docs/safe-pay", readFileSync(resolve("src/app/docs/safe-pay/page.tsx"), "utf8"), "@vet402/sdk", version("sdk")],
+    ["packages/mcp-server/README.md", readFileSync(resolve("packages/mcp-server/README.md"), "utf8"), "@vet402/mcp-server", version("mcp-server")],
+  ];
+  for (const [where, text, name, want] of pins) {
+    const found = [...text.matchAll(new RegExp(`(?<![\\w/@])${name}@(\\d+\\.\\d+\\.\\d+)`, "g"))].map((m) => m[1]);
+    assert.ok(found.length > 0, `${where} does not name a version of ${name}`);
+    assert.deepEqual([...new Set(found)], [want], where);
+    if (where !== "packages/mcp-server/README.md") {
+      assert.doesNotMatch(text, new RegExp(`npm (install|i) ${name}(?![\\w@/])`), `${where} has an install line without a version`);
+    }
+  }
 });
