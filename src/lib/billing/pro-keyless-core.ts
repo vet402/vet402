@@ -14,7 +14,9 @@ import {
   type BasePaymentPayload,
 } from "@/lib/x402/base-usdc";
 import {
+  AUTHORIZATION_USED_BEFORE_RECORDED,
   EOA_ONLY_SHORT,
+  USED_BEFORE_RECORDED_DETAIL,
   facilitatorUnavailableDetail,
   nextStepAfterSettleRefusal,
   nextStepFor,
@@ -353,6 +355,13 @@ async function continueRow(c: Ctx, intake: Intake, row: PaymentRow): Promise<Nex
   if (row.state === "settling" && row.leaseActive) return waitUnknown();
   const decided = await chainDecision(c, row);
   if (decided) return decided;
+  if (
+    row.state === "received" &&
+    row.settleCalls === 0 &&
+    row.releaseReason === AUTHORIZATION_USED_BEFORE_RECORDED
+  ) {
+    return json({ error: "payment_already_used", charged: "unknown", detail: USED_BEFORE_RECORDED_DETAIL }, 409);
+  }
   if (row.settleCalls > 0 || row.state === "pending" || !live) return waitUnknown();
   return claimAndSettle(c, intake, row.bindingValue);
 }
@@ -439,7 +448,10 @@ function freshRow(intake: Intake, accountId: string): NewAuthorization {
  * 行を残してチェーンに聞く。着金していれば付与し、決まらなければ cron が読み続ける。新しい支払い条件は出さない。
  */
 async function answerUsedNonce(c: Ctx, intake: Intake, accountId: string): Promise<NextResponse> {
-  await c.deps.store.insertReceived(freshRow(intake, accountId));
+  await c.deps.store.insertReceived({
+    ...freshRow(intake, accountId),
+    releaseReason: AUTHORIZATION_USED_BEFORE_RECORDED,
+  });
   const row = await c.deps.store.get(intake.key);
   return (row && (await chainDecision(c, row))) || waitUnknown();
 }

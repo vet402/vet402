@@ -16,6 +16,7 @@ import {
 } from "@/lib/x402/base-usdc";
 import {
   EOA_ONLY_SHORT,
+  AUTHORIZATION_USED_BEFORE_RECORDED,
   USED_BEFORE_RECORDED_DETAIL,
   facilitatorUnavailableDetail,
   nextStepAfterSettleRefusal,
@@ -507,7 +508,17 @@ async function continueRow(c: Ctx, intake: ReturnType<typeof intakeOf>, row: Pay
       return answerReleasedPastValidity(c, intake.key);
     }
     if (latest?.state === "pending" || latest?.state === "received") {
-      if (latest.settleCalls === 0 && Math.floor(c.now() / 1000) < latest.validBefore) {
+      if (
+        latest.state === "received" &&
+        latest.releaseReason === AUTHORIZATION_USED_BEFORE_RECORDED
+      ) {
+        return json({ error: "payment_already_used", charged: "unknown", detail: USED_BEFORE_RECORDED_DETAIL }, 409);
+      }
+      if (
+        latest.state === "received" &&
+        latest.settleCalls === 0 &&
+        Math.floor(c.now() / 1000) < latest.validBefore
+      ) {
         return claimAndSettle(c, intake);
       }
       return json(

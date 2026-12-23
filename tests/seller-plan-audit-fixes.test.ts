@@ -39,6 +39,7 @@ const HOST = "shop.example";
 const N1 = `0x${"11".repeat(32)}`;
 const N2 = `0x${"22".repeat(32)}`;
 const N3 = `0x${"33".repeat(32)}`;
+const N4 = `0x${"44".repeat(32)}`;
 
 const allowAll = async (_key: string, limit: number) => ({ allowed: true, limit, remaining: limit, resetAt: 0 });
 
@@ -175,7 +176,10 @@ test("高1: a lost settle that never ran stops blocking once the chain says it c
   assert.equal(held.status, 409);
   w.clock.ms = T0 + 15 * 60 * 1000;
   const after = await handleSellerPlan(payReq(HOST, { "PAYMENT-SIGNATURE": await sig(N2, SELLER_PLAN_TIER_29.amountAtomic, T0 / 1000 + 3000) }), w.deps);
-  assert.equal(after.status, 200, JSON.stringify(await after.clone().json()));
+  assert.equal(after.status, 409);
+  assert.equal((await after.json()).error, "seller_plan_signature_refused");
+  const paid = await handleSellerPlan(payReq(HOST, { "PAYMENT-SIGNATURE": await sig(N3, SELLER_PLAN_TIER_29.amountAtomic, T0 / 1000 + 3000) }), w.deps);
+  assert.equal(paid.status, 200, JSON.stringify(await paid.clone().json()));
   assert.equal(w.chain.consumed(payer.address, N1), false);
   assert.equal(w.store.ledger.length, 1);
 });
@@ -388,7 +392,7 @@ test("新3: the 409 says when to sign again, and an unread pending row is closed
   assert.equal(held.status, 409);
   assert.equal(body.retry_after_sec, validBefore + 60 - T0 / 1000);
   assert.equal(body.earlier_payment, undefined);
-  assert.match(body.detail, /closed by then/);
+  assert.match(body.detail, /not finished yet/);
   assert.equal(held.headers.get("Retry-After"), String(validBefore + 60 - T0 / 1000));
   assert.equal(body.retry_at, new Date((validBefore + 60) * 1000).toISOString());
   w.clock.ms = (validBefore + 61) * 1000;
@@ -405,7 +409,7 @@ test("新3: the 409 says when to sign again, and an unread pending row is closed
   const closed = await runCron(w);
   assert.equal(closed.body.failed, 1, JSON.stringify(closed.body));
   assert.equal((await row())?.state, "failed");
-  const ok = await handleSellerPlan(payReq(HOST, { "PAYMENT-SIGNATURE": await sig(N2, SELLER_PLAN_TIER_29.amountAtomic, late) }), w.deps);
+  const ok = await handleSellerPlan(payReq(HOST, { "PAYMENT-SIGNATURE": await sig(N3, SELLER_PLAN_TIER_29.amountAtomic, late) }), w.deps);
   assert.equal(ok.status, 200, JSON.stringify(await ok.clone().json()));
   assert.equal(w.store.ledger.length, 1);
 });
@@ -417,6 +421,7 @@ test("a payment still being checked asks for another look in a minute, and never
   const signed = await sig(N1, SELLER_PLAN_TIER_29.amountAtomic);
   const other = await sig(N2, SELLER_PLAN_TIER_29.amountAtomic);
   const third = await sig(N3, SELLER_PLAN_TIER_29.amountAtomic);
+  const fourth = await sig(N4, SELLER_PLAN_TIER_29.amountAtomic);
   let release!: (v: { isValid: false; invalidReason: string }) => void;
   let entered!: () => void;
   const inVerify = new Promise<void>((r) => (entered = r));
@@ -443,8 +448,10 @@ test("a payment still being checked asks for another look in a minute, and never
   assert.equal(held.body.retry_after_sec, 60);
   assert.equal(held.retryAfter, "60");
   assert.equal(held.body.retry_at, new Date(T0 + 60_000).toISOString());
-  assert.match(String(held.body.detail), /may still be open at retry_at/);
-  assert.doesNotMatch(String(held.body.detail), /closed by then|sign again after/);
+  assert.match(String(held.body.detail), /still being checked/);
+  assert.match(String(held.body.detail), /send that same PAYMENT-SIGNATURE again to read its result/);
+  assert.match(String(held.body.detail), /This signature will not be charged/);
+  assert.doesNotMatch(String(held.body.detail), /not finished yet/);
   // 1 分後でもまだ確認中なら、また止める。支払いは送られない。
   w.clock.ms = T0 + 61_000;
   const again = await look(third);
@@ -454,7 +461,7 @@ test("a payment still being checked asks for another look in a minute, and never
   release({ isValid: false, invalidReason: "insufficient_funds" });
   assert.equal((await first).status, 402);
   assert.equal((await w.store.get(key))?.state, "failed");
-  const paid = await look(other);
+  const paid = await look(fourth);
   assert.equal(paid.status, 200, JSON.stringify(paid.body));
   assert.equal(w.settles.length, 1);
 });

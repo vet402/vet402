@@ -8,7 +8,17 @@ import { NextRequest, NextResponse } from "next/server";
 import { getAddress } from "viem";
 
 import { BadPayment, b64json, checkSignature, parsePaymentHeader, readableAddress, type BasePaymentPayload } from "@/lib/x402/base-usdc";
-import { EOA_ONLY_SHORT, FACILITATOR_UNAVAILABLE_DETAIL, FACILITATOR_UNAVAILABLE_SIGN_AGAIN_DETAIL, USED_BEFORE_RECORDED_DETAIL, nextStepAfterSettleRefusal, nextStepFor, nonceWasUsed, signatureRefusal } from "@/lib/x402/next-step";
+import {
+  AUTHORIZATION_USED_BEFORE_RECORDED as USED_BEFORE_RECORDED,
+  EOA_ONLY_SHORT,
+  FACILITATOR_UNAVAILABLE_DETAIL,
+  FACILITATOR_UNAVAILABLE_SIGN_AGAIN_DETAIL,
+  USED_BEFORE_RECORDED_DETAIL,
+  nextStepAfterSettleRefusal,
+  nextStepFor,
+  nonceWasUsed,
+  signatureRefusal,
+} from "@/lib/x402/next-step";
 import { cdpConfigured, settlePayment, verifyPayment, type SettleOutcome, type VerifyResult } from "@/lib/x402/cdp-facilitator";
 import { authHash, authorizationKey, type AuthorizationKey, type Eip3009Authorization } from "@/lib/payments/core/identity";
 import { classifyCdpSettle } from "@/lib/payments/core/cdp-port";
@@ -758,18 +768,25 @@ async function settleOpenRowsFirst(c: Ctx, payer: string, nowSec: number): Promi
   return onlyChecking ? checkingPaymentRefusal(nowSec) : openPaymentRefusal(holdUntil, nowSec);
 }
 
-const SELLER_PLAN_PAYMENT_OPEN_DETAIL =
-  "This new signature will not be charged. After retry_at, if the earlier payment is yours, send that same PAYMENT-SIGNATURE to read its result. Otherwise sign a new authorization.";
+const SELLER_PLAN_PAYMENT_OPEN_READ_RESULT =
+  "If it is yours, send that same PAYMENT-SIGNATURE again to read its result.";
+const SELLER_PLAN_PAYMENT_OPEN_RETRY =
+  "Otherwise sign a new authorization after retry_at. This signature will not be charged.";
 
 const SELLER_PLAN_SIGNATURE_REFUSED_DETAIL =
   "This signature is not used. Send the PAYMENT-SIGNATURE of the earlier payment to read its result. To pay, sign a new authorization.";
 
+function sellerPlanPaymentOpenDetail(checking: boolean): string {
+  const lead = checking
+    ? "An earlier payment for this host is still being checked."
+    : "An earlier payment for this host is not finished yet.";
+  return `${lead} ${SELLER_PLAN_PAYMENT_OPEN_READ_RESULT} ${SELLER_PLAN_PAYMENT_OPEN_RETRY}`;
+}
+
 function checkingPaymentRefusal(nowSec: number): NextResponse {
   return openPaymentRefusal(nowSec + CHECKING_LOOK_AGAIN_SEC, nowSec, {
     earlier_payment: "checking",
-    detail:
-      "An earlier payment for this host is being checked now. If it is yours, send that same PAYMENT-SIGNATURE again to read its result. Otherwise send this request again at retry_at. vet402 reads the earlier payment again first, and it may still be open at retry_at. " +
-      SELLER_PLAN_PAYMENT_OPEN_DETAIL,
+    detail: sellerPlanPaymentOpenDetail(true),
   });
 }
 
@@ -781,9 +798,7 @@ function openPaymentRefusal(holdUntil: number, nowSec: number, checking?: { earl
       charged: false,
       retry_after_sec: retryAfter,
       retry_at: new Date((nowSec + retryAfter) * 1000).toISOString(),
-      detail:
-        "An earlier payment for this host is not finished. If it is yours, send that same PAYMENT-SIGNATURE again to read its result. Otherwise sign again after retry_at. An unused earlier payment is closed by then. " +
-        SELLER_PLAN_PAYMENT_OPEN_DETAIL,
+      detail: checking?.detail ?? sellerPlanPaymentOpenDetail(false),
       ...checking,
     },
     409,
@@ -858,9 +873,6 @@ async function afterOpenInsert(c: Ctx, intake: Intake, outcome: OpenInsertOutcom
   }
   return continueRow(c, intake, row);
 }
-
-/** vet402 の記録より先に使われていた認可の行に残す理由。host には付けない。 */
-const USED_BEFORE_RECORDED = "authorization_used_before_recorded";
 
 /**
  * facilitator が「その nonce はもう使われた」と言った。vet402 の記録に無い認可を、誰かがチェーンに出している。

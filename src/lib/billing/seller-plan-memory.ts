@@ -17,7 +17,7 @@ import type {
 
 type Challenge = { tokenHash: string; expiresAtMs: number };
 type MemRow = SellerAuthRow & { createdAtMs: number };
-type GrantRow = { periodEnd: number; payer: string; tier: string; amountAtomic: string; updatedAtMs: number };
+type GrantRow = { periodEnd: number; payer: string; tier: string; amountAtomic: string };
 
 function schemaMissing(): Error {
   const error = new Error('relation "settlements" does not exist') as Error & { code: string };
@@ -290,7 +290,6 @@ export function createMemorySellerPlanStore(options: MemorySellerPlanOptions = {
         payer: row.payer,
         tier: row.tier,
         amountAtomic: row.valueAtomic,
-        updatedAtMs: clock(),
       });
       row.fulfilled = true;
       return { periodEnd: new Date(end).toISOString(), extended: true };

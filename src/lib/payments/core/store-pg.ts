@@ -91,10 +91,10 @@ export function createPgPaymentStore(db: Exec): PaymentStore {
     async insertReceived(a) {
       return updated(sql`
         INSERT INTO payment_authorizations (network, payer, nonce, rail, product, facilitator, auth_hash, pay_to, asset, value_atomic,
-          valid_after, valid_before, binding_kind, binding_value, api_key_id, origin, state)
+          valid_after, valid_before, binding_kind, binding_value, api_key_id, origin, state, release_reason)
         VALUES (${a.network}, ${a.payer}, ${a.nonce}, 'x402_exact', ${a.product}, ${a.facilitator ?? "cdp"}, ${a.authHash}, ${a.payTo}, ${a.asset},
           ${a.valueAtomic}::numeric, ${a.validAfter}, ${a.validBefore}, ${a.bindingKind}, ${a.bindingValue},
-          ${a.apiKeyId ?? null}::uuid, 'request', 'received')
+          ${a.apiKeyId ?? null}::uuid, 'request', 'received', ${a.releaseReason ?? null})
         ON CONFLICT DO NOTHING
         RETURNING 1`);
     },

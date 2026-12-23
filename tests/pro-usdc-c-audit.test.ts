@@ -571,6 +571,30 @@ test("a live settling lease blocks another nonce and an unsigned request", async
   assert.equal(h.mem.payment.accounts.get(ACCOUNT)?.proUntil, T0 + 30 * 24 * 60 * 60 * 1000);
 });
 
+test("pending with settle_calls 0 returns 202 without claimAndSettle recursion", async () => {
+  const h = harness();
+  const sig = await h.sign("c2");
+  const lost = await h.post(h.deps("unknown_executed"), sig);
+  assert.equal(lost.status, 503);
+  const key = { network: "eip155:8453" as const, payer: payer.address.toLowerCase(), nonce: `0x${"c2".repeat(32)}` };
+  const id = `${key.network}:${key.payer}:${key.nonce}`;
+  const row = h.mem.payment.rows.get(id);
+  assert.ok(row);
+  h.mem.payment.rows.set(id, { ...row, state: "pending", settleCalls: 0 });
+  let claims = 0;
+  const store = h.mem.payment;
+  const origClaim = store.claim.bind(store);
+  store.claim = (async (...args: Parameters<typeof origClaim>) => {
+    claims += 1;
+    if (claims > 25) throw new Error("claimAndSettle loop");
+    return origClaim(...args);
+  }) as typeof store.claim;
+  const res = await h.post({ ...h.deps(), resolver: null }, sig);
+  assert.equal(res.status, 202, JSON.stringify(await res.clone().json()));
+  assert.equal((await res.json()).error, "pro_grant_pending");
+  assert.equal(claims, 0, "pending must not call claimAndSettle");
+});
+
 test("expired settling lease with settle_calls > 0 does not call continueRow forever", async () => {
   const h = harness();
   const sig = await h.sign("e7");
