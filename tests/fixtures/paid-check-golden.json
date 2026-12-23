@@ -678,7 +678,8 @@
     "status": 502,
     "body": {
       "error": "facilitator_unavailable",
-      "charged": false
+      "charged": false,
+      "detail": "Nothing was charged. The payment service did not give an answer. Send the same signature again while at least 60 seconds are left before its validBefore. With less time left, sign again and send the new signature at once."
     },
     "headers": {
       "access-control-expose-headers": "WWW-Authenticate, PAYMENT-REQUIRED, PAYMENT-RESPONSE, Payment-Receipt, X-Payment-Status, X-Bazaar-Status",

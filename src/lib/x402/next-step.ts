@@ -30,6 +30,8 @@ const STEPS: Record<string, string> = {
   invalid_exact_evm_payload_authorization_valid_before: SIGN_AGAIN_DETAIL,
   permit2_deadline_expired: SIGN_AGAIN_DETAIL,
   expired_unused: "Nothing was charged. This signature expired before it was used. Sign again to pay.",
+  // 売り手枠が 502 の時に閉じた署名を、もう一度送ってきた時（行の理由の語）。
+  facilitator_unavailable: "Nothing was charged. This signature is closed. Sign again to pay.",
   not_valid_yet: CLOCK_AHEAD_DETAIL,
   valid_before_too_late: CLOCK_AHEAD_DETAIL,
   authorization_window_too_long: CLOCK_AHEAD_DETAIL,

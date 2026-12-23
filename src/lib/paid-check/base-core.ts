@@ -12,6 +12,7 @@ import { ipCounterKey } from "@/lib/decision/lookup-caller";
 import { mcpDeps } from "@/lib/mcp/deps";
 import {
   BadPayment,
+  MIN_VALIDITY_SECONDS,
   b64json,
   checkSignature as realCheckSignature,
   parsePaymentHeader,
@@ -30,7 +31,7 @@ import {
   type SettleResult,
   type VerifyResult,
 } from "@/lib/x402/cdp-facilitator";
-import { mayHideUsedNonce, nonceWasUsed } from "@/lib/x402/next-step";
+import { facilitatorUnavailableDetail, mayHideUsedNonce, nonceWasUsed } from "@/lib/x402/next-step";
 import { logServerErrorSafe } from "@/lib/util/log-safe";
 import type { OwnWalletContext } from "@/lib/settlements/own-wallets";
 import { authHash, authorizationKey, type AuthorizationKey, type Eip3009Authorization } from "@/lib/payments/core/identity";
@@ -455,7 +456,18 @@ async function runPaidCore<P>(c: CoreCtx<P>): Promise<NextResponse> {
     }
   } catch (err) {
     logServerErrorSafe("paid_check_verify", err);
-    return json({ error: "facilitator_unavailable", charged: false }, 502, r.exposeHeaders({}));
+    // 「課金していない。署名し直して」と言う前に、同じ署名の別の要求が先に進んでいないかを見る。
+    let now: PaymentRow | null;
+    try {
+      now = await deps.store.get(intake.key);
+    } catch (readErr) {
+      logServerErrorSafe("payment_core_read", readErr);
+      return recordUnreadable(c);
+    }
+    if (now) return continueRow(c, intake, now);
+    // USDG（Dexter）の 502 は今の形のまま: packages/rwa/test/x402.test.ts が本文を固定している。
+    const detail = scheme.facilitator === "cdp" ? { detail: facilitatorUnavailableDetail(c.minValiditySec ?? MIN_VALIDITY_SECONDS) } : {};
+    return json({ error: "facilitator_unavailable", charged: false, ...detail }, 502, r.exposeHeaders({}));
   }
 
   const built = await buildAnswer(c);

@@ -2800,7 +2800,7 @@ paths:
         "429":
           description: rate_limited (only before a payment is offered), or resend_limit_reached (the payment is made, and this caller has received the check 10 times, or the MPP transaction has reached 200 answers)
         "502":
-          description: facilitator_unavailable at verify (not charged)
+          description: "facilitator_unavailable at verify (not charged). `detail` says when the same signature can be sent again and when to sign again."
         "503":
           description: "paid_check_not_configured, facilitator_unconfigured, too_slow_retry, payment_pending (MPP: the transaction is not final yet) or temporarily_unavailable (the payment records cannot be read). For the last two, send the same header again and do not pay again."
 
@@ -4277,7 +4277,7 @@ paths:
                   free_request: { type: string }
         "429": { description: Rate limited }
         "500": { description: "record_failed: vet402 could not store the request. charged is true with the transaction when the payment settled, or unknown when vet402 could not tell. The answer carries the id. The request closes as refused within about an hour (read it with GET ?id=), and the operator returns the same amount of USDC to the paying wallet within 7 days of the paid request." }
-        "502": { description: "facilitator_unavailable (no charge), or payment_unconfirmed: the facilitator did not say whether the payment settled (charged unknown, X-Payment-Status unknown). vet402 does not measure for a payment_unconfirmed request. The answer carries the id to read it with GET ?id=. If that payment moved on chain, the operator returns the same amount of USDC to the paying wallet within 7 days of the paid request." }
+        "502": { description: "facilitator_unavailable (no charge; `detail` says when the same signature can be sent again and when to sign again), or payment_unconfirmed: the facilitator did not say whether the payment settled (charged unknown, X-Payment-Status unknown). vet402 does not measure for a payment_unconfirmed request. The answer carries the id to read it with GET ?id=. If that payment moved on chain, the operator returns the same amount of USDC to the paying wallet within 7 days of the paid request." }
         "503":
           description: |
             spending_halted (vet402 has stopped its own purchases),
@@ -6160,7 +6160,7 @@ paths:
         "429":
           description: rate_limited, or resend_limit_reached (the payment is made, and this caller has received the record 10 times)
         "502":
-          description: facilitator_unavailable at verify (not charged)
+          description: "facilitator_unavailable at verify (not charged). `detail` says when the same signature can be sent again and when to sign again."
         "503":
           description: facilitator_unconfigured, too_busy, feed_unavailable or too_slow_retry (not charged). temporarily_unavailable has charged unknown when the payment records could not be read.
 
