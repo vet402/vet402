@@ -9790,12 +9790,15 @@ paths:
         signature again to read the result. Sending it again does not settle
         again. While an earlier payment for the host is not finished, a new
         signature returns 409 `seller_plan_payment_open` with `charged` false
-        and is not settled. Two new signatures for the same host at the same
+        and is not settled. An earlier signature the facilitator refused
+        before settle holds back only new signatures from the same wallet, until
+        `retry_at`. vet402 never settles that earlier signature. Two new
+        signatures for the same host at the same
         time settle at most one; the other is 409 `seller_plan_payment_open`.
         The 409 body has `retry_after_sec` and `retry_at` (also the
         `Retry-After` header). When the earlier payment is still being checked,
         the body also has `earlier_payment` `checking` and `retry_at` is one
-        minute away.         `detail` has four sentences: an earlier payment for this host is still
+        minute away. `detail` has four sentences: an earlier payment for this host is still
         being checked or not finished yet, if it is yours send that same
         PAYMENT-SIGNATURE again to read its result, otherwise sign a new
         authorization after `retry_at`, and this signature will not be charged.
