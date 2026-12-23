@@ -3,6 +3,7 @@
 // 入口: AGENT_PAYMENT_SAFETY_PUBLISHED、AGENT_PAYMENT_SAFETY_PAGE、AGENT_PAYMENT_SAFETY_CLI、AGENT_PAYMENT_SAFETY_PAY_OR_REFUSE。
 // ============================================================
 import { KEYLESS_READ_STOP, keylessResolvePerMinute } from "@/lib/api/keyless-limits";
+import { VET402_PAY_VERSION } from "@/lib/connect/snippets";
 
 /** First published 2026-11-29 (AI citation check: the one question with no answer page). */
 export const AGENT_PAYMENT_SAFETY_PUBLISHED = "2026-11-29";
@@ -41,7 +42,7 @@ export const AGENT_PAYMENT_SAFETY_PAGE = {
     refuse: {
       title: "Refuse in code before the signer is reached",
       body:
-        "payOrRefuse in the vet402 package reads the decision first. On BLOCK, and on WARN by default, it refuses before the 402 is fetched, and the signer is not called. When vet402 has no record of the URL, it refuses on Solana before the 402 is fetched. On Base it fetches the 402 and judges its payTo by the payee score instead. Before it signs, it compares the 402 with the verified pay_to and amount. A 0x payee pays on Base and a base58 payee pays on Solana.",
+        `npm install vet402@${VET402_PAY_VERSION} viem. Put the private key of a wallet with a little USDC on Base in BUYER_PRIVATE_KEY. This pays real USDC, at most 0.05. payOrRefuse in the vet402 package reads the decision first. On BLOCK, and on WARN by default, it refuses before the 402 is fetched, and the signer is not called. When vet402 has no record of the URL, it refuses on Solana before the 402 is fetched. On Base it fetches the 402 and judges its payTo by the payee score instead. Before it signs, it compares the 402 with the verified pay_to and amount. A 0x payee pays on Base and a base58 payee pays on Solana.`,
     },
     after: {
       title: "After the payment",
@@ -54,15 +55,18 @@ export const AGENT_PAYMENT_SAFETY_PAGE = {
 export const AGENT_PAYMENT_SAFETY_CLI = `npx vet402 check https://api.example.com/v1/quote
 echo $?   # 0 ALLOW, 1 BLOCK, 2 WARN or UNKNOWN, 3 usage or network error`;
 
-export const AGENT_PAYMENT_SAFETY_PAY_OR_REFUSE = `import { payOrRefuse } from "vet402/buyer";
+export const AGENT_PAYMENT_SAFETY_PAY_OR_REFUSE = `import { check } from "vet402";
+import { payOrRefuse } from "vet402/buyer";
+import { privateKeyToAccount } from "viem/accounts";
 
-const r = await payOrRefuse({
-  payee: "0x...", // the payTo in the seller's 402
-  resource: "https://api.example.com/v1/quote",
-  amountUsd: 0.01,
-  fetch,
-  account: yourSigner,
-  network: "base-sepolia",
-});
-// r.status is "paid" after the checks pass.
-// "refused" stops before a signature, with r.decision.reason_codes.`;
+const resource = "https://api.example.com/v1/quote"; // the x402 URL to pay
+const record = await check(resource);
+if (record.recommendation !== "ALLOW" || !record.verifiedTerms) throw new Error("vet402 does not say ALLOW");
+const payee = record.verifiedTerms.pay_to; // the wallet vet402 paid and got content from
+
+const paid = await payOrRefuse({ payee, resource, amountUsd: 0.05, fetch, account: privateKeyToAccount(process.env["BUYER_PRIVATE_KEY"] as \`0x\${string}\`) });
+if (paid.status !== "paid") {
+  throw new Error([paid.status, paid.paymentState, ...paid.decision.reason_codes].join(" "));
+}
+const bought = await paid.response?.text();
+process.stdout.write(bought || "The money moved and the answer is empty.\\n");`;

@@ -151,6 +151,8 @@ export function isAuthCaptureEligible(accept, profile, x402Version, nowSec = Mat
         return false;
     if (capture <= nowSec)
         return false;
+    if (capture - nowSec < 60)
+        return false;
     if (capture - nowSec > MAX_CAPTURE_WINDOW_SECONDS)
         return false;
     return true;

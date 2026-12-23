@@ -11,7 +11,7 @@
 // or import { gateSettlement } from this file inside your facilitator.
 // ============================================================
 
-const VOUCH_URL = process.env.VOUCH_URL ?? "https://agent-trust-tawny.vercel.app";
+const VOUCH_URL = process.env.VOUCH_URL ?? "https://vet402.com";
 const FAIL_OPEN = process.env.FAIL_OPEN === "1";
 
 /**

@@ -6,11 +6,18 @@ import { pay, type PayOptions, type PayResult } from "./pay.js";
 
 export const MAX_REQUEST_BODY_BYTES = 10 * 1024 * 1024;
 
+/** Says what is known about the money, so an error is never read as "nothing was paid". */
+function moneyNote(result: PayResult): string {
+  if (result.paymentState === "paid") return ". The payment went through. Do not pay again for this request.";
+  if (result.paymentState === "may_have_paid") return ". The payment may have gone through. A retry signs nothing until that is known.";
+  return ". Nothing was paid.";
+}
+
 export class Vet402RefusedError extends Error {
   readonly result: PayResult;
 
   constructor(result: PayResult) {
-    super(`vet402 refused: ${result.reasonCodes.join(", ") || result.status}`);
+    super(`vet402 refused: ${result.reasonCodes.join(", ") || result.status}${moneyNote(result)}`);
     this.name = "Vet402RefusedError";
     this.result = result;
   }
@@ -20,7 +27,7 @@ export class Vet402PayFailedError extends Error {
   readonly result: PayResult;
 
   constructor(result: PayResult) {
-    super(`vet402 pay failed: ${result.reasonCodes.join(", ") || result.status}`);
+    super(`vet402 pay failed: ${result.reasonCodes.join(", ") || result.status}${moneyNote(result)}`);
     this.name = "Vet402PayFailedError";
     this.result = result;
   }

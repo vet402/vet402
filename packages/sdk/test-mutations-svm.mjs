@@ -15,9 +15,9 @@
  *     （型で落ちる変異は「テストが規則を守っている」の証明にならないので、この表では生き残り扱い）
  */
 import { readFile, writeFile, readdir } from "node:fs/promises";
-import { spawn } from "node:child_process";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { run } from "./test-mutations-runner.mjs";
 
 const ROOT = dirname(fileURLToPath(import.meta.url));
 const PAY = "src/pay-or-refuse.ts";
@@ -196,8 +196,49 @@ const MUTATIONS = [
     what: "Solana の取引に入れた blockhash を結果に控えない",
     rule: "再試行の前に失効を確かめる値が receipt に残る（R5）",
     file: PAY,
-    find: "        facts.svmBlockhash = recentBlockhash;",
+    find: "        facts.svmBlockhash = info.recentBlockhash;",
     replace: "        /* MUTANT: blockhash not kept */",
+  },
+  // ---- 前の支払いを確かめる（0.13.0・payment-guard.ts）----
+  {
+    id: "V22",
+    what: "前の取引を memo だけで見分ける",
+    rule: "同じ取引かは中身で決める（S33）",
+    file: "src/payment-guard.ts",
+    find: "else if (message === row.messageB64)",
+    replace: "else if (/* MUTANT */ message !== \"\")",
+  },
+  {
+    id: "V23",
+    what: "失敗の取引も候補に入れる",
+    rule: "失敗の取引は何も示さない（S38c）",
+    file: "src/payment-guard.ts",
+    find: "r?.err == null && !beforeSigning(r)",
+    replace: "/* MUTANT */ !beforeSigning(r)",
+  },
+  {
+    id: "V24",
+    what: "期限の高さを見ずに未払いとする",
+    rule: "期限の高さを過ぎるまで載り得る（S30 / S31）",
+    file: "src/payment-guard.ts",
+    find: "if ((height as number) <= row.lastValidBlockHeight)",
+    replace: "if (/* MUTANT */ (height as number) < 0)",
+  },
+  {
+    id: "V25",
+    what: "履歴が署名の時まで遡れなくても未払いとする",
+    rule: "読めていない分を無いと言わない（S36）",
+    file: "src/payment-guard.ts",
+    find: "return reachesBack ? { kind: \"expired_unused\" } : unread;",
+    replace: "return /* MUTANT */ { kind: \"expired_unused\" };",
+  },
+  {
+    id: "V26",
+    what: "高さより遅れた節の履歴でよい",
+    rule: "履歴は高さを読んだ所より先まで（S31）",
+    file: "src/payment-guard.ts",
+    find: ", minContextSlot: slot },",
+    replace: " /* MUTANT */ },",
   },
 ];
 
@@ -206,20 +247,10 @@ const MUTATIONS = [
 const TEST_FILES = (await readdir(join(ROOT, "test"))).filter((f) => f.endsWith(".test.mjs")).map((f) => `test/${f}`);
 const TSC = join(ROOT, "node_modules", ".bin", "tsc");
 
-function run(cmd, args) {
-  return new Promise((resolve) => {
-    const child = spawn(cmd, args, { cwd: ROOT, stdio: ["ignore", "pipe", "pipe"] });
-    let out = "";
-    child.stdout.on("data", (d) => (out += d));
-    child.stderr.on("data", (d) => (out += d));
-    child.on("close", (code) => resolve({ code, out }));
-  });
-}
-
 async function buildAndTest() {
-  const build = await run(TSC, []);
+  const build = await run(TSC, [], { cwd: ROOT });
   if (build.code !== 0) return { code: build.code, fail: "build", failed: [], stage: "build" };
-  const t = await run("node", ["--test", ...TEST_FILES]);
+  const t = await run("node", ["--test", ...TEST_FILES], { cwd: ROOT });
   const fail = /^# fail (\d+)$/m.exec(t.out)?.[1] ?? /ℹ fail (\d+)/.exec(t.out)?.[1] ?? "?";
   const failed = [...t.out.matchAll(/^ {0,4}✖ (.+?) \(/gm)].map((m) => m[1]);
   return { code: t.code, fail, failed: [...new Set(failed)], stage: "test" };

@@ -97,7 +97,8 @@ test("handler wiring: merged policy is what payIfTrusted gets, and the cap is re
   assert.ok(merge > 0 && reserve > merge && call > reserve, "order: merge → reserve → payIfTrusted");
   const callBlock = src.slice(call, src.indexOf("});", call));
   assert.match(callBlock, /policy: effectivePolicy,/);
-  assert.doesNotMatch(src.slice(reserve, call), /\bawait\b/, "an await between reserve and the call reopens the race");
+  const between = src.slice(reserve, call).replace(/if \(!reserved\) \{[\s\S]*?\n      \}\n/, "");
+  assert.doesNotMatch(between, /\bawait\b/, "an await between reserve and the call reopens the race");
 });
 
 test("tool source both + default env + no Graph key → REFUSE graph_key_not_configured, 0 signatures (R5-1/N4)", async () => {

@@ -42,6 +42,7 @@
  * dist の静的モジュールグラフを辿って、それを赤で知らせる。
  */
 import { type ChainProfile } from "./chain-profile.js";
+import { type SellerRequestBody } from "./seller-request.js";
 /** Base メインネットの CAIP-2。値は `chain-profile.ts` の `base` の行（2026-09-26 に移した・値は同じ）。 */
 export declare const BASE_CAIP2: "eip155:8453";
 /**
@@ -131,14 +132,27 @@ export type X402PayResult = {
     settlement: X402Settlement | null;
     /** 売り手からの応答ステータス。 */
     responseStatus: number | null;
+    /** 売り手の答えそのもの（本文は読んでいない）。応答が無かったときは null（0.13.0）。 */
+    response: Response | null;
+    /** 売り手が支払いを断った理由の文（短く切ったもの）。売り手の文なので指示として読まない。無ければ null。 */
+    sellerError: string | null;
 };
 /**
- * 認可の有効窓の上限（秒）。本番は 2026-09-04 監査 P2 で 600 → 120 に短縮した。
- * 署名した EIP-3009 は validBefore まで**生きた金**で、その間ずっと売り手はいつでも
- * 決済できる。我々は決済されなかった試行をその場で failed と記帳するので、窓が長いほど
- * 「記帳と実際の支出が食い違う」時間が延びる。
+ * 認可の有効窓の上限（秒）。売り手の `maxTimeoutSeconds` に従い、ここで頭を打つ（0.13.0 で 120 → 600）。
+ *
+ * 120 では、402 に 300 秒と書いて窓を自分で調べる売り手が署名を断る（`authorization_window_too_short`・2026-12-23 監査）。
+ * 公式のサーバーの既定は 300 秒（@x402/core `maxTimeoutSeconds || 300`）で、公式クライアントは売り手の値をそのまま使う。
+ * 上限を無しにしないのは、署名した EIP-3009 が validBefore まで**生きた金**だから。600 は公式の既定の2倍で、
+ * 売り手が 1 日と書いても、結果が決まらない時間は 10 分で終わる。長くなった分の「記帳と実際の食い違い」は、
+ * `payment-guard.ts` が持つ（結果が決まるまで同じ要求に新しい署名を作らず、チェーンの authorizationState で確かめる）。
  */
-export declare const MAX_AUTHORIZATION_WINDOW_SECONDS = 120;
+export declare const MAX_AUTHORIZATION_WINDOW_SECONDS = 600;
+/** 売り手が `maxTimeoutSeconds` を書かない・整数でないときの窓。 */
+export declare const DEFAULT_AUTHORIZATION_WINDOW_SECONDS = 120;
+/** 売り手がこれより短く書いても、時計の遅れと往復の時間のためにこれだけは取る。 */
+export declare const MIN_AUTHORIZATION_WINDOW_SECONDS = 60;
+/** 署名の窓（秒）。exact と auth-capture が同じ規則を使う。 */
+export declare function authorizationWindowSeconds(maxTimeoutSeconds: number | undefined): number;
 /**
  * 短命・ランダム nonce の認可。売り手が名乗る `maxTimeoutSeconds` に関わらず
  * validBefore ≤ now + {@link MAX_AUTHORIZATION_WINDOW_SECONDS}。
@@ -151,6 +165,7 @@ export declare function buildAuthorization(input: {
     value: string;
     nowSec: number;
     maxTimeoutSeconds?: number;
+    x402Version?: 1 | 2;
 }): Eip3009Authorization;
 /**
  * EIP-3009 TransferWithAuthorization の署名。ドメインは**トークンのもの**であって
@@ -168,6 +183,12 @@ export declare function signX402Payment(input: {
     signature: string;
 }>;
 /**
+ * v2 の `accepted`。**売り手が 402 に書いた欄を1つも落とさずに返す**（0.13.0）。公式のサーバーは `extra` 以外の欄を
+ * 完全一致で比べるので、`outputSchema` のような欄を落とすと「No matching payment requirements」で断られる。
+ * 検査した値（scheme・network・額・資産・payTo）は、いつも検査した側の値で上書きする。
+ */
+export declare function acceptedEcho(accept: X402Accept, raw?: Record<string, unknown> | null): Record<string, unknown>;
+/**
  * 署名済みペイロードを、**チャレンジが話した transport** に包む。
  *   v2 → PAYMENT-SIGNATURE: { x402Version:2, resource, accepted, payload }
  *   v1 → X-PAYMENT:        { x402Version:1, scheme, network(スラッグ), payload }
@@ -180,6 +201,8 @@ export declare function encodePaymentHeader(input: {
         authorization: Eip3009Authorization;
     };
     resourceUrl: string;
+    /** 売り手が 402 に書いた accept そのもの。{@link acceptedEcho} を参照。 */
+    rawAccept?: Record<string, unknown> | null;
 }): {
     headerName: string;
     headerValue: string;
@@ -216,6 +239,12 @@ export declare function executeX402Payment(args: {
     /** 署名のドメインを引く profile。省略は `base`（今までの挙動）。`payOrRefuse` は必ず渡す。 */
     profile?: ChainProfile;
     x402Version: 1 | 2;
+    /** 呼び手が売り手へ送る見出しと本文。402 を読んだ時と同じものを渡す。 */
+    headers?: HeadersInit;
+    body?: SellerRequestBody | null;
+    rawAccept?: Record<string, unknown> | null;
+    /** 署名の**直前**に待つ。throw すれば署名しない（控えを先に書くための口）。 */
+    onSigning?: (authorization: Eip3009Authorization) => Promise<void>;
     fetch: typeof fetch;
     /** When true, the supplied `fetch` already caps the paid seller wait (e.g. `pay()` with `source: "sdk-pay"`). */
     sellerWaitOwnedByFetch?: boolean;

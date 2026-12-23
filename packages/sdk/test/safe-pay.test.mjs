@@ -1,4 +1,5 @@
 // safePay(): unit tests against fake sellers and a fake vet402. No network, no money.
+import "./_fresh-guard.mjs";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
@@ -116,7 +117,7 @@ test("S6 failed with signed=true stops, counts the amount and returns a refund r
   assert.ok(r.refundRequest);
   assert.equal(r.refundRequest.payTo, payToOf(1));
   assert.equal(r.refundRequest.evidence.receipt, r.receipt);
-  assert.match(r.refundRequest.text, /^I paid 0\.030000 USDC for https:\/\/b\.example\/v1\/q/);
+  assert.match(r.refundRequest.text, /^I signed a payment of 0\.030000 USDC for https:\/\/b\.example\/v1\/q on eip155:8453\. It may have settled\./);
   assert.doesNotMatch(r.refundRequest.text, /\bwe\b|—|;/i);
   assert.equal(seenRefunds.length, 1);
   assert.deepEqual(r.alternatives.map((c) => [c.resourceUrl, c.notPaidBecause]), [[C, "not_tried"]]);

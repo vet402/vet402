@@ -1,4 +1,5 @@
 import { type SafePayOptions } from "./safe-pay.js";
+import type { PaymentState } from "./payment-guard.js";
 import type { SafePayReceipt } from "./safe-pay-receipt.js";
 /** How many find rows one call may try. The server returns at most three. Two leaves one retry. */
 export declare const DEFAULT_FIND_AND_PAY_MAX_CANDIDATES = 2;
@@ -37,10 +38,17 @@ export type FindAndPayOptions = {
      * this process. Pass {@link createFindAndPaySignatureStore} to start a fresh job.
      */
     signatureStore?: FindAndPaySignatureStore;
+    /** JSON-RPC URL read when a signed payment's result is unclear. Default: the chain's public RPC. `null` reads nothing. */
+    rpcUrl?: string | null;
+    /** How long the chain is read again for a payment whose answer was lost. Default 4000 ms. */
+    chainCheckMs?: number;
+    /** Limits on the body of the paid answer. Defaults 100 MiB and 120000 ms. */
+    maxResponseBytes?: number;
+    responseBodyTimeoutMs?: number;
 };
 /**
  * Why a remembered signature must not be signed again.
- * `paid` is the only outcome that lets a later call try a different row.
+ * `paid` is not kept in the store: the answer arrived in full, so the same job later is a new purchase.
  * `declined` is no longer written. An older record with that outcome holds the call, same as `unknown`.
  */
 export type FindAndPaySignatureOutcome = "declined" | "unknown" | "unexpected" | "paid";
@@ -53,8 +61,13 @@ export type FindAndPaySignedRecord = {
     responseStatus: number | null;
     contentType: string | null;
     deliveryReason: string | null;
+    paymentState?: PaymentState;
 };
-/** A record the caller can keep. `get` returns undefined when this URL and request have not been signed. */
+/**
+ * A record the caller can keep. `get` returns undefined when this URL and request have not been signed. A payment that
+ * stopped the walk is kept under a second key, made from the source and the request. The next call with the same source
+ * then stops there, also when vet402's list cannot be read or has changed.
+ */
 export type FindAndPaySignatureStore = {
     get(key: string): FindAndPaySignedRecord | undefined;
     put(key: string, record: FindAndPaySignedRecord): void;
@@ -104,7 +117,9 @@ export type FindAndPayResult = {
     /** USD signed in this call. Never above `maxUsd`. */
     spentUsd: number;
     reasonCodes: string[];
-    /** Set when a signature stopped the walk. Null when this call signed nothing. */
+    /** Set when a signature stopped the walk, from this call or an earlier one. Null when nothing stopped it. */
     evidence: FindAndPayEvidence | null;
+    /** What happened to the money: "paid", "may_have_paid" or "not_paid". An earlier payment that stopped the walk counts. */
+    paymentState: PaymentState;
 };
 export declare function findAndPay(source: FindAndPaySource, init: RequestInit | undefined, options: FindAndPayOptions): Promise<FindAndPayResult>;

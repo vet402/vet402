@@ -7,6 +7,8 @@
 // 決まりで止めたときは sign* が 0。通ったときは signTypedData がちょうど 1 回。
 // 同じ呼び出しを冪等の鍵つきで 2 回しても、払うのは 1 回。
 // ============================================================
+import "./_fresh-guard.mjs";
+import { resetPaymentGuardForTests } from "../dist/payment-guard.js";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { mkdtempSync, readFileSync, appendFileSync } from "node:fs";
@@ -212,12 +214,14 @@ test("202 と空の本文は、払えても delivered ではない", async () =>
   assert.equal(acceptedResult.delivered, false);
   assert.deepEqual(accepted.w.signAccesses(), ["signTypedData"]);
 
+  resetPaymentGuardForTests(); // a separate purchase, in its own process
   const empty = harness({ paidBody: "" });
   const emptyResult = await call(empty);
   assert.equal(emptyResult.paid, true);
   assert.equal(emptyResult.delivered, false);
   assert.deepEqual(empty.w.signAccesses(), ["signTypedData"]);
 
+  resetPaymentGuardForTests();
   const created = harness({ paidStatus: 201 });
   const createdResult = await call(created);
   assert.equal(createdResult.paid, true);

@@ -7,6 +7,7 @@
 //       scheme_auth_capture_evm.md L15・L35-41・L140-145・L369-378。
 // 合格の文: ~/Takeshi_Automation/output/1110/factory/specs_3.7_3.8_9a_3.4.md の 9a（11/11 の E4_LOCK で scheme を替えた）。
 // ============================================================
+import "./_fresh-guard.mjs";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { decisionFreshness, defaultVerifiedTerms } from "./_pay-or-refuse-harness.mjs";
@@ -348,6 +349,15 @@ test("9a-2 時間切れ（ヘッダだけ返して本文を流さない）→ �
   assert.equal(r.authCapture.recovery.state, "unknown", "売り手が capture したかもしれないので判定しない");
 });
 
+test("9a-2 時間切れ（signal を見ない fetch が返らない）→ 期限で返る", async () => {
+  const b = buyer();
+  const w = world([acAccept()], () => new Promise(() => {}));
+  const r = await payOrRefuse({ ...base, account: b.account, fetch: w.fetch, authCapture: { deliveryTimeoutMs: 50 } });
+  assert.equal(r.status, "failed");
+  assert.equal(r.signed, true);
+  assert.equal(r.authCapture.deliveryFailure, "timeout");
+});
+
 // chain を読まないとき: 届かなかった支払いは「不明」。reclaim を勧めない（capture 済みなら reclaim では戻らない）。
 const UNKNOWN_CASES = [
   ["HTTP 500", () => respond(500, { body: "x", headers: receiptHeader(VOID_TX) }), "http_status", VOID_TX],
@@ -558,6 +568,67 @@ test("reclaim: 買い手の財布から escrow.reclaim(paymentInfo) を送る・
   assert.equal(writes[0].args[0].payer, pi.payer);
   assert.equal(writes[0].args[0].maxAmount, 10000n);
   assert.equal(writes[0].args[0].salt, BigInt(pi.salt));
+});
+
+const fixedNow = () => 1_700_000_000;
+
+test("captureDeadline as string: refused, not paid, no signature, no throw", async () => {
+  const b = buyer();
+  const w = world([acAccept({}, { captureDeadline: "not-a-number", refundDeadline: fixedNow() + 2400 })], () => { throw new Error("must not resend"); });
+  const r = await payOrRefuse({ ...base, account: b.account, fetch: w.fetch });
+  assert.equal(r.status, "refused");
+  assert.equal(r.signed, false);
+  assert.equal(r.paymentState, "not_paid");
+  assert.ok(r.decision.reason_codes.length > 0);
+  assert.deepEqual(b.signAccesses(), []);
+});
+
+test("captureDeadline NaN: refused without throw", async () => {
+  const b = buyer();
+  const w = world([acAccept({}, { captureDeadline: Number.NaN, refundDeadline: fixedNow() + 2400 })], () => { throw new Error("must not resend"); });
+  const r = await payOrRefuse({ ...base, account: b.account, fetch: w.fetch });
+  assert.equal(r.status, "refused");
+  assert.equal(r.signed, false);
+  assert.equal(r.paymentState, "not_paid");
+  assert.ok(r.decision.reason_codes.length > 0);
+});
+
+test("capture remaining 59 seconds: refused with reason, not paid, no signature", async () => {
+  const b = buyer();
+  const wallMs = 1_700_000_000_000;
+  const realNow = Date.now;
+  Date.now = () => wallMs;
+  try {
+    const t = Math.floor(wallMs / 1000);
+    const w = world([acAccept({}, { captureDeadline: t + 59, refundDeadline: t + 120 })], () => { throw new Error("must not resend"); });
+    const r = await payOrRefuse({ ...base, account: b.account, fetch: w.fetch });
+    assert.equal(r.status, "refused");
+    assert.equal(r.signed, false);
+    assert.equal(r.paymentState, "not_paid");
+    assert.ok(r.decision.reason_codes.length > 0);
+  } finally {
+    Date.now = realNow;
+  }
+});
+
+test("capture remaining 60 seconds: pays", async () => {
+  const b = buyer();
+  const wallMs = 1_700_000_000_000;
+  const realNow = Date.now;
+  Date.now = () => wallMs;
+  try {
+    const t = Math.floor(wallMs / 1000);
+    const { isAuthCaptureEligible } = await import("../dist/auth-capture.js");
+    const profile = { network: "eip155:84532", chainId: 84532, usdcEip712: { name: "USDC", version: "2" }, asset: "0x036CbD53842c5426634e7929541eC2318f3dCF7e" };
+    assert.equal(isAuthCaptureEligible(acAccept({}, { captureDeadline: t + 60, refundDeadline: t + 200 }), profile, 2, t), true);
+    const w = world([acAccept({}, { captureDeadline: t + 60, refundDeadline: t + 200 })], () => respond(200, { body: "ok", headers: receiptHeader(CAPTURE_TX) }));
+    const r = await payOrRefuse({ ...base, account: b.account, fetch: w.fetch });
+    assert.equal(r.status, "paid");
+    assert.equal(r.signed, true);
+    assert.deepEqual(b.signAccesses(), ["signTypedData"]);
+  } finally {
+    Date.now = realNow;
+  }
 });
 
 test("設定の誤りは通信の前に throw（authCapture.onBase が真偽値でない等）", async () => {

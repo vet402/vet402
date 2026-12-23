@@ -1,4 +1,7 @@
-export declare const SAFE_PAY_BODY_PREVIEW_CHARS = 4000;
+import { type PaidContent, type ToolPaymentState } from "./paid-content.js";
+export declare const SAFE_PAY_BODY_PREVIEW_CHARS = 20000;
+/** JSON-RPC of the payment chain, read when it is unclear whether a payment went through. */
+export declare const PAYMENT_RPC_URL_ENV = "VET402_PAYMENT_RPC_URL";
 export type SafePaySigner = {
     address: string;
     signTypedData: (typedData: {
@@ -19,6 +22,12 @@ export type SafePayToolInput = {
     maxUsd?: number;
     fallback?: "same-use" | "off";
     maxAttempts?: number;
+    /** Extra headers for the seller. */
+    headers?: Record<string, string>;
+    /** Characters of the answer put into the result. Longer answers are saved to a file. */
+    maxContentChars?: number;
+    /** Buy again although an earlier payment for the same request went through without an answer. */
+    allowRepeatPayment?: boolean;
 };
 export type SafePayToolDeps = {
     env: Record<string, string | undefined>;
@@ -27,9 +36,14 @@ export type SafePayToolDeps = {
     /** Loads `@vet402/sdk`. Tests pass a fake. */
     loadSdk?: () => Promise<Record<string, unknown>>;
     fetch?: typeof fetch;
+    /** Where signed payments are remembered across restarts. Undefined keeps them in memory. */
+    paymentJournal?: unknown;
 };
 export type SafePayToolOutput = {
     status: string;
+    /** What happened to the money: paid, may_have_paid or not_paid. */
+    payment_state: ToolPaymentState;
+    /** True when the money moved and the answer arrived. */
     paid: boolean;
     final_url: string | null;
     spent_usd: number;
@@ -40,12 +54,9 @@ export type SafePayToolOutput = {
     receipt: unknown;
     refund_request: unknown;
     reason_codes: string[];
-    response: {
-        status: number;
-        content_type: string | null;
-        body_preview: string;
-        truncated: boolean;
-    } | null;
+    /** The earlier payment that stopped this call, when one did. */
+    previous_payment: unknown;
+    response: PaidContent | null;
     summary: string;
 };
 export declare function runSafePayTool(input: SafePayToolInput, deps: SafePayToolDeps): Promise<SafePayToolOutput>;

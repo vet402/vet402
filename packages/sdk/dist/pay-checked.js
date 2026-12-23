@@ -17,6 +17,7 @@
  * and does not touch `account` / `svm` until that call.
  */
 import { appendDecision, DEFAULT_DECISION_STORE, payOrRefuse, SOLANA_MAINNET } from "./pay-or-refuse.js";
+import { checkEvmPayment, DEFAULT_PAYMENT_RPC_URLS, findEarlierPayment } from "./payment-guard.js";
 import { CHAIN_PROFILES } from "./chain-profile.js";
 import { clientIdentityHeaders } from "./user-agent.js";
 import { evaluateSpendRules, SPEND_RULE_REFUSALS, } from "./spend-rules.js";
@@ -102,31 +103,19 @@ function intentFromDecision(decision, payTo, host, resourceId, amountUsd) {
         deliveryRate: degraded ? null : deliveryRateOf(decision),
     };
 }
-function headerMap(headers) {
-    const out = {};
-    if (!headers)
-        return out;
-    if (typeof Headers !== "undefined" && headers instanceof Headers) {
-        headers.forEach((value, key) => {
-            out[key.toLowerCase()] = value;
-        });
-        return out;
+/** Longest wait for the paid body before it counts as not delivered. `response` stays readable after that. */
+const DELIVERY_READ_MS = 120_000;
+async function bodyWithin(response, waitMs) {
+    let timer;
+    const late = new Promise((resolve) => {
+        timer = setTimeout(() => resolve(""), waitMs);
+    });
+    try {
+        return await Promise.race([readBody(response), late]);
     }
-    if (Array.isArray(headers)) {
-        for (const [key, value] of headers)
-            out[key.toLowerCase()] = value;
-        return out;
+    finally {
+        clearTimeout(timer);
     }
-    for (const [key, value] of Object.entries(headers)) {
-        if (typeof value === "string")
-            out[key.toLowerCase()] = value;
-    }
-    return out;
-}
-/** The paid re-send is the request that carries the x402 payment header. The 402 probe does not. */
-function isPaidResend(init) {
-    const headers = headerMap(init?.headers);
-    return typeof headers["payment-signature"] === "string" || typeof headers["x-payment"] === "string";
 }
 async function readBody(response) {
     const source = typeof response.clone === "function" ? response.clone() : response;
@@ -179,6 +168,7 @@ async function readJson(response) {
 const PAY_CHECKED_STOPS = [
     "store_unreadable",
     "payment_pending",
+    "already_paid",
     "payee_unknown",
     "decision_unavailable",
 ];
@@ -386,7 +376,7 @@ async function readStore(store) {
             return { ok: false };
     }
     catch (error) {
-        if (errnoCode(error) === "ENOENT")
+        if (errnoCode(error) === "ENOENT" || errnoCode(error) === "ENOTDIR")
             return { ok: true, lines: [] };
         return { ok: false };
     }
@@ -441,12 +431,20 @@ function resultOf(value) {
         return null;
     if (!(value.receipt === null || isPlain(value.receipt)))
         return null;
+    const retry = isPlain(value.receipt) && isPlain(value.receipt.retry) ? value.receipt.retry : null;
+    const saved = value.paymentState;
     const result = {
         paid: value.paid,
         delivered: value.delivered,
         refusedBy: value.refusedBy,
         receipt: value.receipt,
         evidenceUrl: value.evidenceUrl,
+        // Rows from before 0.13.0 carry no state. A signed one that was not confirmed may have settled.
+        paymentState: saved === "paid" || saved === "may_have_paid" || saved === "not_paid" ? saved
+            : value.paid ? "paid"
+                : retry?.signed === true ? "may_have_paid"
+                    : "not_paid",
+        response: null,
     };
     if (typeof value.recordError === "string" && value.recordError !== "")
         result.recordError = value.recordError;
@@ -521,8 +519,49 @@ function idempotencyHit(lines, key, url, amountUsd, rulesJson) {
         return { kind: "pending" };
     return { kind: "none" };
 }
+/** Every result of a call that signed nothing. {@link payChecked} looks up the earlier payment before it returns a "not_paid" made here. */
 function unpaid(refusedBy, evidenceUrl) {
-    return { paid: false, delivered: false, refusedBy, receipt: null, evidenceUrl };
+    return {
+        paid: false,
+        paymentState: refusedBy === "already_paid" ? "paid" : refusedBy === "payment_pending" ? "may_have_paid" : "not_paid",
+        response: null,
+        delivered: false,
+        refusedBy,
+        receipt: null,
+        evidenceUrl,
+    };
+}
+/** A name in one store is one job, so the memory of this process is kept per store. */
+const storeScopes = new Map();
+function storeScope(store) {
+    const known = storeScopes.get(store);
+    if (known !== undefined)
+        return known;
+    const made = {};
+    storeScopes.set(store, made);
+    return made;
+}
+/** Reads the chain again for a replayed result whose payment was unclear when it was written. */
+async function replayedState(input, result, fetchImpl) {
+    const a = result.receipt?.retry.authorization;
+    const receipt = result.receipt;
+    if (result.paymentState !== "may_have_paid" || a == null || receipt === null)
+        return result;
+    const rpcUrl = input.rpcUrl === undefined ? DEFAULT_PAYMENT_RPC_URLS.base : input.rpcUrl;
+    const check = await checkEvmPayment({
+        record: {
+            idempotencyKey: "", recordedAt: new Date(Number(a.validBefore) * 1000).toISOString(), state: "failed", txHash: null,
+            resource: receipt.endpoint, network: CHAIN_PROFILES.base.network, chainId: CHAIN_PROFILES.base.chainId,
+            payer: a.from, payTo: a.to, asset: CHAIN_PROFILES.base.asset, amount: a.value,
+            nonce: a.nonce, validAfter: a.validAfter, validBefore: a.validBefore,
+        },
+        profile: CHAIN_PROFILES.base, rpcUrl, fetch: fetchImpl,
+    });
+    if (check.kind === "used")
+        return { ...result, paymentState: "paid" };
+    if (check.kind === "expired_unused")
+        return { ...result, paymentState: "not_paid" };
+    return result;
 }
 function decisionRow(input) {
     return {
@@ -586,7 +625,7 @@ async function loadRemote(input, fetchImpl, key, payingNetwork) {
 async function prepare(input) {
     const read = await readStore(input.store);
     if (!read.ok)
-        return { kind: "result", result: unpaid("store_unreadable", input.evidenceUrl) };
+        return { kind: "result", result: await storeStopped(input.store, input.evidenceUrl) };
     if (input.key) {
         const hit = idempotencyHit(read.lines, input.key, input.url, input.amountUsd, input.rulesJson);
         if (hit.kind === "replay")
@@ -699,35 +738,71 @@ async function prepare(input) {
     }
     return { kind: "pay", pendingId, spentAt, payTo: input.payTo, resourceId };
 }
-async function executePayment(input, fetchImpl, payer, payTo, resourceId) {
-    // A property, not a `let`. A closure assignment to a `let` is invisible to
-    // control-flow analysis, which then narrows the still-`null` binding to `never`.
-    const observed = [null];
-    const wrapped = async (resource, init) => {
-        const response = await fetchImpl(resource, init);
-        if (isPaidResend(init)) {
-            observed[0] = {
-                status: typeof response.status === "number" ? response.status : 0,
-                body: await readBody(response),
-            };
-        }
-        return response;
-    };
+async function executePayment(input, fetchImpl, payer, payTo, resourceId, store) {
     const common = {
         payee: payTo,
         resource: input.url,
         amountUsd: input.amountUsd,
-        fetch: wrapped,
+        fetch: fetchImpl,
+        ...(input.method === undefined ? {} : { method: input.method }),
+        ...(input.headers === undefined ? {} : { headers: input.headers }),
+        ...(input.body === undefined ? {} : { body: input.body }),
+        ...(input.rpcUrl === undefined ? {} : { rpcUrl: input.rpcUrl }),
+        ...(input.chainCheckMs === undefined ? {} : { chainCheckMs: input.chainCheckMs }),
+        ...(input.maxResponseBytes === undefined ? {} : { maxResponseBytes: input.maxResponseBytes }),
+        ...(input.responseBodyTimeoutMs === undefined ? {} : { responseBodyTimeoutMs: input.responseBodyTimeoutMs }),
+        ...(input.paymentJournal === undefined ? {} : { paymentJournal: input.paymentJournal }),
+        ...(input.allowRepeatPayment === undefined ? {} : { allowRepeatPayment: input.allowRepeatPayment }),
+        ...(input.idempotencyKey === undefined || input.idempotencyKey === "" ? {} : { idempotencyKey: input.idempotencyKey, journalScope: storeScope(store) }),
         apiUrl: apiRoot(input.baseUrl),
         ...(resourceId !== "" ? { resourceId } : {}),
     };
     const payment = payer.kind === "svm"
         ? await payOrRefuse({ ...common, svm: payer.svm })
         : await payOrRefuse({ ...common, account: payer.account });
-    const seen = observed[0];
-    return { payment, delivered: seen !== null && isDelivered(seen.status, seen.body) };
+    const answer = payment.response ?? null;
+    if (answer === null || payment.signed !== true || payment.decision.reason_codes.includes("answer_incomplete"))
+        return { payment, delivered: false };
+    const status = typeof answer.status === "number" ? answer.status : 0;
+    return { payment, delivered: isDelivered(status, await bodyWithin(answer, DELIVERY_READ_MS)) };
 }
 export async function payChecked(input) {
+    const { result, signed } = await checkAndPay(input);
+    if (signed || result.paymentState !== "not_paid")
+        return result;
+    const payer = input.svm === undefined ? input.account : input.svm.account;
+    let address = null;
+    try {
+        address = String(payer?.address);
+    }
+    catch {
+        // Looked up by URL then.
+    }
+    const { paymentState } = await findEarlierPayment({
+        url: input.url, payer: address, network: "base",
+        fetch: input.fetch ?? fetch,
+        ...(input.method === undefined ? {} : { method: input.method }),
+        ...(input.body === undefined ? {} : { body: input.body }),
+        ...(input.paymentJournal === undefined ? {} : { paymentJournal: input.paymentJournal }),
+        ...(input.rpcUrl === undefined ? {} : { rpcUrl: input.rpcUrl }),
+        ...(input.idempotencyKey === undefined || input.idempotencyKey === ""
+            ? {}
+            : { idempotencyKey: input.idempotencyKey, journalScope: storeScope(input.store ?? DEFAULT_DECISION_STORE) }),
+    });
+    return paymentState === "not_paid" ? result : { ...result, paymentState };
+}
+/**
+ * The store could not be locked or read, so what it holds about this job is not known. A store that is not there, in a
+ * place where none can be made, holds nothing.
+ */
+async function storeStopped(store, evidenceUrl) {
+    const read = await readStore(store);
+    const empty = read.ok && read.lines.length === 0;
+    return { ...unpaid("store_unreadable", evidenceUrl), ...(empty ? {} : { paymentState: "may_have_paid" }) };
+}
+/** `signed` is about this call. A replayed result of an earlier call that signed counts too: its state was read from the chain. */
+async function checkAndPay(input) {
+    const stopped = (result) => ({ result, signed: false });
     if (typeof input.url !== "string" || input.url.trim() === "") {
         throw new Error("invalid_url: pass the http(s) URL of the resource to pay");
     }
@@ -782,24 +857,21 @@ export async function payChecked(input) {
     }
     catch (error) {
         if (error instanceof StoreLockError)
-            return unpaid("store_unreadable", evidenceUrl);
+            return stopped(await storeStopped(store, evidenceUrl));
         throw error;
     }
-    if (prepared.kind === "result")
-        return prepared.result;
+    if (prepared.kind === "result") {
+        const result = await replayedState(input, prepared.result, fetchImpl);
+        return { result, signed: result.receipt?.retry.authorization != null || result.receipt?.retry.svm != null };
+    }
     let payment;
     let delivered;
     try {
-        ({ payment, delivered } = await executePayment(input, fetchImpl, payer, prepared.payTo, prepared.resourceId));
+        ({ payment, delivered } = await executePayment(input, fetchImpl, payer, prepared.payTo, prepared.resourceId, store));
     }
     catch (error) {
-        const paymentErrorResult = {
-            paid: false,
-            delivered: false,
-            refusedBy: "payment_error",
-            receipt: null,
-            evidenceUrl,
-        };
+        // payOrRefuse throws only before anything is signed.
+        const paymentErrorResult = unpaid("payment_error", evidenceUrl);
         try {
             await withStoreLock(store, () => appendRow(store, decisionRow({
                 recommendation: "REFUSE",
@@ -822,16 +894,21 @@ export async function payChecked(input) {
             })));
         }
         catch {
-            return { ...paymentErrorResult, error: errorText(error), recordError: errorText(error) };
+            return stopped({ ...paymentErrorResult, error: errorText(error), recordError: errorText(error) });
         }
         // 理由の文を呼び手へ返す（11/22 証明の監査 proof-payaudit-6）。台帳の行には書かない。
-        return { ...paymentErrorResult, error: errorText(error) };
+        return stopped({ ...paymentErrorResult, error: errorText(error) });
     }
     const signed = payment.signed === true || payment.status === "paid";
     const result = {
         paid: payment.status === "paid",
+        paymentState: payment.paymentState ?? (payment.status === "paid" ? "paid" : payment.signed ? "may_have_paid" : unpaid(null, null).paymentState),
+        response: payment.response ?? null,
         delivered,
-        refusedBy: null,
+        refusedBy: payment.status !== "refused" ? null
+            : payment.decision.reason_codes.includes("previous_payment_pending") ? "payment_pending"
+                : payment.decision.reason_codes.includes("previous_payment_settled") ? "already_paid"
+                    : null,
         receipt: payment.receipt ?? null,
         evidenceUrl: evidenceUrl ?? evidenceUrlOf(payment.decision.decision),
     };
@@ -862,7 +939,8 @@ export async function payChecked(input) {
                     at: prepared.spentAt,
                 }
                 : null,
-            result,
+            // Only the facts. The body goes to the caller and is not written down.
+            result: { ...result, response: null },
         },
     });
     try {
@@ -870,7 +948,7 @@ export async function payChecked(input) {
     }
     catch (error) {
         // The signature already exists. Return it with the write error attached.
-        return { ...result, recordError: errorText(error) };
+        return { result: { ...result, recordError: errorText(error) }, signed };
     }
-    return result;
+    return { result, signed };
 }

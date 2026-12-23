@@ -1,4 +1,4 @@
-/** Paid seller wait is capped at the EIP-3009 authorization window (same as @vet402/sdk). */
+/** Longest wait for the headers of a paid answer. The payment can stay valid longer than this. */
 export declare const MAX_PAID_SELLER_WAIT_MS = 120000;
 /** vet402 API ルートの origin（boundedFetch の照合に使う）。 */
 export declare function originOfVet402ApiRoot(apiRoot: string): string;
@@ -10,6 +10,7 @@ export declare function validBeforeSecFromPaymentHeaders(headers: Headers): numb
 export declare function paidSellerWaitMs(validBeforeSec: number | null, nowMs: number): number;
 /**
  * vet402 API reads use `vet402TimeoutMs`. Paid seller retries wait until the signed
- * authorization's validBefore (capped at 120 s) so a silent seller cannot hang the tool call.
+ * authorization's validBefore (capped at 120 s) so a silent seller cannot hang the tool call. That wait is for the
+ * headers. The body is read by the caller, with its own limit.
  */
 export declare function createMcpBoundedFetch(apiRoot: string, vet402TimeoutMs: number, baseFetch?: typeof fetch, nowMs?: () => number): typeof fetch;

@@ -1,4 +1,6 @@
 // createVet402Fetch: fake seller and fake vet402 only. No network, no money.
+import "./_fresh-guard.mjs";
+import { resetPaymentGuardForTests } from "../dist/payment-guard.js";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
@@ -723,6 +725,7 @@ test("abort during signTypedData rejects with failed signed vet402PayResult and 
     ["request", (vf, signal) => vf(new Request(URL_A, { signal }))],
   ];
   for (const [label, run] of entries) {
+    resetPaymentGuardForTests(); // each entry is its own process
     const h = harness();
     const controller = new AbortController();
     const innerSign = h.account.signTypedData.bind(h.account);
@@ -766,6 +769,7 @@ test("abort after paid headers reach the seller attests once with paid vet402Pay
     ["respecting signal", true],
     ["ignoring signal on paid fetch", false],
   ]) {
+    resetPaymentGuardForTests(); // each entry is its own process
     let attests = 0;
     const h = harness();
     const controller = new AbortController();

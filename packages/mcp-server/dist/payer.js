@@ -18,6 +18,14 @@
  * 無ければ `index.ts` が支払い先を渡さず、ツールは `payer_not_configured` で拒否する。
  */
 import { SOLANA_PAYEE_RE } from "./pay-if-trusted.js";
+/**
+ * How to add the one optional library a payer needs, for each way this server is started. An `npx` user has no
+ * packages/mcp-server directory to run npm in.
+ */
+export const VIEM_INSTALL_HINT = "The viem library must be installed next to this server. With npx, start it as `npx -y -p viem -p @vet402/mcp-server vet402-mcp`. " +
+    "With a global install, run `npm install -g viem`. From a clone, run `npm install viem` in packages/mcp-server.";
+export const SOLANA_INSTALL_HINT = "The @solana/web3.js library must be installed next to this server. With npx, start it as `npx -y -p @solana/web3.js -p @vet402/mcp-server vet402-mcp`. " +
+    "With a global install, run `npm install -g @solana/web3.js`. From a clone, run `npm install @solana/web3.js` in packages/mcp-server.";
 /** 触れられたら throw する Solana の署名者。未設定のとき payIfTrusted へ渡す値で、到達しない（EVM の UNCONFIGURED_SIGNER と同じ役）。 */
 export const UNCONFIGURED_SVM_SIGNER = {
     address: "11111111111111111111111111111111",

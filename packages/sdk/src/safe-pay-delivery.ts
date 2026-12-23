@@ -15,7 +15,7 @@ export type SafePayDelivery = {
   /** True or false when the 402 declared an output shape. Null when it declared none. */
   shapeMatches: boolean | null;
   /**
-   * "ok", or the first reason it fails: "no_response", "status_not_2xx", "empty_body",
+   * "ok", or the first reason it fails: "no_response", "status_not_2xx", "empty_body", "incomplete_body",
    * "content_type_mismatch", "body_not_json", "shape_mismatch:<path>".
    */
   reason: string;
@@ -150,11 +150,13 @@ export function shapeMismatch(schema: Record<string, unknown>, value: unknown, p
 
 /** The B1 verdict for one answer. `body` is the full body as bytes. */
 export function judgeDelivery(
-  answer: { status: number; contentType: string | null; body: Uint8Array } | null,
+  answer: { status: number; contentType: string | null; body: Uint8Array; broken?: boolean } | null,
   declared: DeclaredOutput,
 ): SafePayDelivery {
   if (answer === null) return { delivered: false, shapeMatches: null, reason: "no_response" };
   if (answer.status < 200 || answer.status > 299) return { delivered: false, shapeMatches: null, reason: "status_not_2xx" };
+  // The body broke off, never ended, or went past the size limit.
+  if (answer.broken === true) return { delivered: false, shapeMatches: null, reason: "incomplete_body" };
   if (answer.body.byteLength === 0) return { delivered: false, shapeMatches: null, reason: "empty_body" };
   if (!contentTypeMatches(declared.mimeType, answer.contentType)) {
     return { delivered: false, shapeMatches: null, reason: "content_type_mismatch" };

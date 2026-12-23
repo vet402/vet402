@@ -35,10 +35,15 @@ export type SafePayJournalRecord = {
   validBefore: string;
   /** ISO time the record was written, before the wallet signed. */
   recordedAt: string;
-  /** "signing" is written before the wallet signs. "paid" and "failed" follow the seller's answer. */
-  state: "signing" | "paid" | "failed";
+  /**
+   * "signing" is written before the wallet signs. "paid" and "failed" follow the seller's answer. "unsigned" replaces
+   * "signing" when the wallet did not sign (0.13.0): no payment exists, and the next call may pay.
+   */
+  state: "signing" | "paid" | "failed" | "unsigned";
   /** The seller's settlement transaction, when it named one. */
   txHash: string | null;
+  /** True once the seller's answer came back for this payment. Absent on records written before 0.13.0. */
+  delivered?: boolean;
 };
 
 /**
@@ -48,7 +53,14 @@ export type SafePayJournalRecord = {
 export type SafePayJournal = {
   get(key: string): Promise<SafePayJournalRecord | null | undefined> | SafePayJournalRecord | null | undefined;
   put(key: string, record: SafePayJournalRecord): Promise<void> | void;
+  /** Every record it holds (0.13.0, optional). Used to answer for a URL when the paying wallet is not known. */
+  list?(): Promise<SafePayJournalRecord[]> | SafePayJournalRecord[];
 };
+
+/** Start of the key made from a request the caller did not name. */
+export const REQUEST_KEY_PREFIX = "vet402:request:";
+/** How long a request the caller did not name is held. Every authorization has expired long before. */
+export const HOLD_UNNAMED_MS = 24 * 60 * 60 * 1000;
 
 /** A journal kept in this process's memory. It does not survive a restart, so pass your own for that. */
 export function createMemoryPaymentJournal(): SafePayJournal {
@@ -61,6 +73,7 @@ export function createMemoryPaymentJournal(): SafePayJournal {
     put: (key, record) => {
       rows.set(key, { ...record });
     },
+    list: () => [...rows.values()].map((r) => ({ ...r })),
   };
 }
 
@@ -120,9 +133,9 @@ export function receiptUsesAuthorization(receipt: TxReceipt, asset: string, paye
   });
 }
 
-async function authorizationState(rpc: RpcCaller, asset: string, payer: string, nonce: string): Promise<boolean> {
+async function authorizationState(rpc: RpcCaller, asset: string, payer: string, nonce: string, block: string): Promise<boolean> {
   const data = `${AUTHORIZATION_STATE_SELECTOR}${pad32(payer.slice(2))}${pad32(nonce.slice(2))}`;
-  const out = await rpc("eth_call", [{ to: asset, data }, "latest"]);
+  const out = await rpc("eth_call", [{ to: asset, data }, block]);
   if (typeof out !== "string" || !/^0x[0-9a-fA-F]{64}$/.test(out)) throw new Error("rpc_unreadable");
   return BigInt(out) !== 0n;
 }
@@ -147,8 +160,9 @@ export function recordIsWellFormed(r: unknown): r is SafePayJournalRecord {
 }
 
 /**
- * Decides what an earlier record means for a retry. Order matters: the latest block is read before
- * `authorizationState`, so "unused" plus "a block at or past validBefore" means it can never settle.
+ * Decides what an earlier record means for a retry. The nonce is read at the very block whose time was read, so
+ * "unused" plus "a block at or past validBefore" means it can never settle. A node that is behind that block answers
+ * with an error, never with an older "unused". Only the payer's own signature can change the nonce.
  */
 export async function checkJournalRecord(
   record: unknown,
@@ -166,10 +180,11 @@ export async function checkJournalRecord(
         return { kind: "used", txHash };
       }
     }
-    const block = (await rpc("eth_getBlockByNumber", ["latest", false])) as { timestamp?: unknown } | null;
+    const block = (await rpc("eth_getBlockByNumber", ["latest", false])) as { timestamp?: unknown; number?: unknown } | null;
     if (block === null || typeof block !== "object") throw new Error("rpc_unreadable");
     const headTime = hexToNumber(block.timestamp);
-    if (await authorizationState(rpc, record.asset, record.payer, record.nonce)) return { kind: "used", txHash };
+    const at = `0x${hexToNumber(block.number).toString(16)}`;
+    if (await authorizationState(rpc, record.asset, record.payer, record.nonce, at)) return { kind: "used", txHash };
     return headTime >= Number(record.validBefore) ? { kind: "expired_unused" } : { kind: "unexpired_unused" };
   } catch {
     return { kind: "unverified", reason: "journal_rpc_unreadable" };

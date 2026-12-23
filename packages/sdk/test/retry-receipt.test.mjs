@@ -10,6 +10,7 @@
 //
 // R6・R7 は項目 3: 送った後で応答が壊れていても、送った取引は結果から消えない。
 // ============================================================
+import "./_fresh-guard.mjs";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { Keypair, VersionedTransaction } from "@solana/web3.js";

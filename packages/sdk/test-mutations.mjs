@@ -23,9 +23,9 @@
  * 1 変異 ≈ tsc 0.7s + node --test 0.3s。
  */
 import { readFile, writeFile, readdir } from "node:fs/promises";
-import { spawn } from "node:child_process";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { run, RUN_TIMEOUT_MS } from "./test-mutations-runner.mjs";
 
 const ROOT = dirname(fileURLToPath(import.meta.url));
 const PAY = "src/pay-or-refuse.ts";
@@ -196,11 +196,11 @@ const MUTATIONS = [
   },
   {
     id: "M39",
-    what: "売り手が名乗る maxTimeoutSeconds の上限（120 秒）を外す（20000 秒の認可に署名する）",
-    rule: "境界表 認可の窓は 60〜120 秒（inert 欄でも署名に漏れない）",
+    what: "売り手が名乗る maxTimeoutSeconds の上限（600 秒）を外す（20000 秒の認可に署名する）",
+    rule: "境界表 認可の窓は 60〜600 秒（inert 欄でも署名に漏れない）",
     file: X402,
-    find: "  const window = Math.floor(Math.min(Math.max(requested, 60), MAX_AUTHORIZATION_WINDOW_SECONDS));",
-    replace: "  const window = Math.floor(Math.max(requested, 60)); /* MUTANT */",
+    find: "  return Math.min(Math.max(requested, MIN_AUTHORIZATION_WINDOW_SECONDS), MAX_AUTHORIZATION_WINDOW_SECONDS);",
+    replace: "  return Math.max(requested, MIN_AUTHORIZATION_WINDOW_SECONDS); /* MUTANT */",
   },
   {
     id: "M40",
@@ -301,12 +301,12 @@ const MUTATIONS = [
     file: PAY,
     edits: [
       {
-        find: '  const { executeX402Payment, MAX_AUTHORIZATION_WINDOW_SECONDS } = await import("./x402-pay.js");',
+        find: '  const { executeX402Payment } = await import("./x402-pay.js");',
         replace: "  /* MUTANT: import hoisted */",
       },
       {
         find: "  const fetchFn = input.fetch;",
-        replace: '  const fetchFn = input.fetch;\n  const { executeX402Payment, MAX_AUTHORIZATION_WINDOW_SECONDS } = await import("./x402-pay.js"); /* MUTANT */',
+        replace: '  const fetchFn = input.fetch;\n  const { executeX402Payment } = await import("./x402-pay.js"); /* MUTANT */',
       },
     ],
   },
@@ -474,9 +474,9 @@ const MUTATIONS = [
     what: "vet402 の API 用のヘッダ（User-Agent・Authorization）を売り手への 402 の取得にも付ける",
     rule: "U5 売り手への要求は 0.7.0 の形のまま（名乗らない・鍵を渡さない）",
     file: PAY,
-    find: "    const response = await fetchFn(input.resource, {\n      method,\n      redirect: \"error\",\n      signal: AbortSignal.timeout(SELLER_READ_TIMEOUT_MS),\n    });",
+    find: "      ...(sellerRequestInit(sellerRequest) as RequestInit),\n      redirect: \"error\",\n      signal: AbortSignal.timeout(SELLER_READ_TIMEOUT_MS),\n    });",
     replace:
-      "    const response = await fetchFn(input.resource, {\n      method,\n      redirect: \"error\",\n      signal: AbortSignal.timeout(SELLER_READ_TIMEOUT_MS),\n      headers,\n    }); /* MUTANT */",
+      "      ...(sellerRequestInit(sellerRequest) as RequestInit),\n      redirect: \"error\",\n      signal: AbortSignal.timeout(SELLER_READ_TIMEOUT_MS),\n      headers,\n    }); /* MUTANT */",
   },
   {
     id: "M51",
@@ -516,8 +516,8 @@ const MUTATIONS = [
     what: "支払いつき再送に期限 signal を付けない",
     rule: "payaudit-3 validBefore 期限",
     file: X402,
-    find: "  const sellerSignal = args.sellerWaitOwnedByFetch === true ? undefined : signalUntilDeadline(undefined, waitMs);",
-    replace: "  const sellerSignal = /* MUTANT */ undefined;",
+    find: "  const deadline = args.sellerWaitOwnedByFetch === true ? null : headerDeadline(waitMs);",
+    replace: "  const deadline = null as ReturnType<typeof headerDeadline> | null; /* MUTANT */",
   },
   {
     id: "M56",
@@ -556,10 +556,25 @@ const MUTATIONS = [
     what: "Solana の支払いつき再送に期限 signal を付けない",
     rule: "payaudit-3 blockhash の寿命",
     file: SVM,
-    find: "    const sellerSignal = signalUntilDeadline(undefined, SVM_BLOCKHASH_LIFETIME_MS);\n",
-    replace: "    const sellerSignal = undefined; /* MUTANT: no deadline */\n",
+    find: "  const deadline = headerDeadline(SVM_BLOCKHASH_LIFETIME_MS);\n",
+    replace: "  const deadline = headerDeadline(2 ** 31 - 1); /* MUTANT: no deadline */\n",
   },
 ];
+
+// ---------- 分けて回す（CI 用） ----------
+// `--shard 1/3` は MUTATIONS を順に 1/3 ずつ配る。全部の shard を合わせると全件になる。指定が無ければ全件。
+// 形の違う指定は、1 件も回さずに緑にしないため exit 2。
+const shardArg = process.argv.slice(2);
+let shard = { index: 1, count: 1 };
+if (shardArg.length > 0) {
+  const m = shardArg.length === 2 && shardArg[0] === "--shard" ? /^([1-9]\d?)\/([1-9]\d?)$/.exec(shardArg[1]) : null;
+  shard = { index: Number(m?.[1]), count: Number(m?.[2]) };
+  if (!m || shard.index > shard.count || shard.count > MUTATIONS.length) {
+    console.error(`usage: node test-mutations.mjs [--shard <i>/<n>]  (got: ${shardArg.join(" ")})`);
+    process.exit(2);
+  }
+}
+const SELECTED = MUTATIONS.filter((_, i) => i % shard.count === shard.index - 1);
 
 // ---------- 実行器 ----------
 
@@ -568,32 +583,11 @@ const TEST_FILES = (await readdir(join(ROOT, "test")))
   .map((f) => `test/${f}`);
 const TSC = join(ROOT, "node_modules", ".bin", "tsc");
 
-/** 1 回の実行の上限。変異で試験が待ち続けても、実行器ごと止まらない（11/22 に M55 で 3 時間止まった）。 */
-const RUN_TIMEOUT_MS = 300_000;
-
-function run(cmd, args) {
-  return new Promise((resolve) => {
-    const child = spawn(cmd, args, { cwd: ROOT, stdio: ["ignore", "pipe", "pipe"] });
-    let out = "";
-    let timedOut = false;
-    const timer = setTimeout(() => {
-      timedOut = true;
-      child.kill("SIGKILL");
-    }, RUN_TIMEOUT_MS);
-    child.stdout.on("data", (d) => (out += d));
-    child.stderr.on("data", (d) => (out += d));
-    child.on("close", (code) => {
-      clearTimeout(timer);
-      resolve({ code: timedOut ? 124 : code, out: timedOut ? `${out}\n# fail timeout\n` : out, timedOut });
-    });
-  });
-}
-
 /** tsc → node --test。tsc が赤なら「build」で止まったことを区別して返す。 */
 async function buildAndTest() {
-  const build = await run(TSC, []);
+  const build = await run(TSC, [], { cwd: ROOT });
   if (build.code !== 0) return { code: build.code, fail: "build", failed: [], stage: "build" };
-  const t = await run("node", ["--test", ...TEST_FILES]);
+  const t = await run("node", ["--test", ...TEST_FILES], { cwd: ROOT });
   const fail = /^# fail (\d+)$/m.exec(t.out)?.[1] ?? /ℹ fail (\d+)/.exec(t.out)?.[1] ?? "?";
   const failed = [...t.out.matchAll(/^ {0,4}✖ (.+?) \(/gm)].map((m) => m[1]);
   return { code: t.code, fail, failed: [...new Set(failed)], stage: "test" };
@@ -627,7 +621,7 @@ console.log(`baseline: green (fail ${baseline.fail})\n`);
 
 const rows = [];
 let survived = 0;
-for (const m of MUTATIONS) {
+for (const m of SELECTED) {
   const path = join(ROOT, m.file);
   const original = await readFile(path, "utf8");
   const edits = m.edits ?? [{ find: m.find, replace: m.replace }];
@@ -705,6 +699,11 @@ if (after.code !== 0) {
 }
 const secs = ((Date.now() - t0) / 1000).toFixed(1);
 console.log(`restored: green (fail ${after.fail}) — MUTANT markers in src: 0`);
+if (rows.length !== SELECTED.length) {
+  console.error(`only ${rows.length} of ${SELECTED.length} selected mutations were run`);
+  process.exit(3);
+}
+if (shard.count > 1) console.log(`shard ${shard.index}/${shard.count}: ${SELECTED.length} of ${MUTATIONS.length} mutations`);
 console.log(
   survived === 0
     ? `all ${rows.length} mutations killed in ${secs}s`

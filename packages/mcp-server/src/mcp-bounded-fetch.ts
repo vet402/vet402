@@ -1,4 +1,4 @@
-/** Paid seller wait is capped at the EIP-3009 authorization window (same as @vet402/sdk). */
+/** Longest wait for the headers of a paid answer. The payment can stay valid longer than this. */
 export const MAX_PAID_SELLER_WAIT_MS = 120_000;
 
 const PAYMENT_HEADER_NAMES = ["payment-signature", "x-payment"] as const;
@@ -75,8 +75,11 @@ function operationTimedOut(): DOMException {
   return new DOMException("The operation timed out", "TimeoutError");
 }
 
-/** Schedules abort so a hung seller fetch cannot leave the MCP tool call open (Node keeps the loop alive). */
-function timeoutSignal(ms: number): AbortSignal {
+/**
+ * Schedules abort so a hung seller fetch cannot leave the MCP tool call open (Node keeps the loop alive).
+ * `stop` ends the clock once the headers are here, so a body that was paid for is not cut.
+ */
+function timeoutSignal(ms: number): { signal: AbortSignal; stop: () => void } {
   const controller = new AbortController();
   const timer = setTimeout(() => {
     if (!controller.signal.aborted) controller.abort(operationTimedOut());
@@ -88,7 +91,7 @@ function timeoutSignal(ms: number): AbortSignal {
     },
     { once: true },
   );
-  return controller.signal;
+  return { signal: controller.signal, stop: () => clearTimeout(timer) };
 }
 
 function combineAbortSignals(signals: AbortSignal[]): AbortSignal | undefined {
@@ -115,7 +118,8 @@ function combineAbortSignals(signals: AbortSignal[]): AbortSignal | undefined {
 
 /**
  * vet402 API reads use `vet402TimeoutMs`. Paid seller retries wait until the signed
- * authorization's validBefore (capped at 120 s) so a silent seller cannot hang the tool call.
+ * authorization's validBefore (capped at 120 s) so a silent seller cannot hang the tool call. That wait is for the
+ * headers. The body is read by the caller, with its own limit.
  */
 export function createMcpBoundedFetch(
   apiRoot: string,
@@ -132,15 +136,15 @@ export function createMcpBoundedFetch(
       if (!isVet402Url(apiRoot, apiOrigin, target)) {
         const timed = timeoutSignal(vet402TimeoutMs);
         const caller = init?.signal ?? undefined;
-        const signal = caller === undefined ? timed : combineAbortSignals([caller, timed]);
-        return baseFetch(url, { ...(init ?? {}), ...(signal === undefined ? {} : { signal }) });
+        const signal = caller === undefined ? timed.signal : combineAbortSignals([caller, timed.signal]);
+        return baseFetch(url, { ...(init ?? {}), ...(signal === undefined ? {} : { signal }) }).finally(timed.stop);
       }
       return vet402Fetch(url, init);
     }
     const waitMs = paidSellerWaitMs(validBeforeSecFromPaymentHeaders(headers), nowMs());
     const timed = timeoutSignal(waitMs);
     const caller = init?.signal ?? undefined;
-    const signal = caller === undefined ? timed : combineAbortSignals([caller, timed]);
-    return vet402Fetch(url, { ...init, ...(signal === undefined ? {} : { signal }) });
+    const signal = caller === undefined ? timed.signal : combineAbortSignals([caller, timed.signal]);
+    return vet402Fetch(url, { ...init, ...(signal === undefined ? {} : { signal }) }).finally(timed.stop);
   };
 }

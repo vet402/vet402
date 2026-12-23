@@ -24,6 +24,10 @@ import {
   type PayReceipt,
   type PayerAccount,
 } from "./pay-or-refuse.js";
+import { DEFAULT_PAYMENT_RPC_URLS, paymentRequestKey, reportEarlierPayment, type PaymentState } from "./payment-guard.js";
+import type { SafePayJournal, SafePayJournalRecord } from "./safe-pay-journal.js";
+import { assertAnswerLimits } from "./paid-answer.js";
+import { assertSellerRequest, readChallengeHeader, type SellerRequestBody } from "./seller-request.js";
 
 const USDC_UNITS = 1_000_000;
 const WALLET_RE = /^0x[a-fA-F0-9]{40}$/;
@@ -68,6 +72,36 @@ export type PayOptions = {
    * Default {@link DEFAULT_PAID_RESPONSE_TIMEOUT_MS}. Does not cut off the request once headers arrive.
    */
   paidResponseTimeoutMs?: number;
+  /**
+   * Limits on the body of the paid answer: its size (default 100 MiB) and the time from the headers to its end
+   * (default 120000 ms). Past either one the part that arrived is returned with `answer_incomplete`, and the same
+   * request is not paid again. Raise them for large files and long streams.
+   */
+  maxResponseBytes?: number;
+  responseBodyTimeoutMs?: number;
+  /**
+   * JSON-RPC URL read after a signed payment whose result is unclear, and before the same request is signed again.
+   * Default: the chain's public RPC (`https://mainnet.base.org` on Base). `null` reads nothing, and then an unclear
+   * payment stays `may_have_paid`.
+   */
+  rpcUrl?: string | null;
+  /** How long the chain is read again for a payment whose answer was lost. Default 4000 ms. 0 reads once. */
+  chainCheckMs?: number;
+  /** Your name for this purchase. Calls with the same key share one payment. Default: wallet, chain, method, URL and body. */
+  idempotencyKey?: string;
+  /**
+   * Where the record of a signed payment is kept. It is written before the wallet signs and read before the next
+   * signature, so a retry from another process does not pay again. Default: memory of this process, for 24 hours.
+   */
+  paymentJournal?: SafePayJournal;
+  /**
+   * Buy again although an earlier payment for the same request went through without a complete answer. Default false.
+   * It never signs while the earlier payment can still settle. A seller whose right answer is an empty body needs it
+   * for every purchase after the first.
+   */
+  allowRepeatPayment?: boolean;
+  /** Used by safePay to name the journal it writes itself. */
+  journalScope?: object;
 };
 
 export type PayStatus = "paid" | "refused" | "failed" | "no_payment_required";
@@ -75,12 +109,13 @@ export type PayStatus = "paid" | "refused" | "failed" | "no_payment_required";
 export type PayResult = {
   /**
    * "paid": the seller confirmed settlement with a transaction id and a 2xx answer other than 202. "refused": nothing was signed.
-   * "failed": a payment may exist, so read `receipt` before trying again. This includes a seller that said
+   * "failed": a payment may exist, so read `paymentState` before trying again. This includes an answer that broke off
+   * (`answer_incomplete`, with the part that arrived in `response`), and a seller that said
    * success but named no transaction, or answered 202 or a non-2xx status (reason code `settle_unconfirmed`).
    * "no_payment_required": the seller answered without asking for payment.
    */
   status: PayStatus;
-  /** The seller's answer. Null when no answer is available. */
+  /** The seller's answer, already received, so reading it cannot fail. Null when no answer is available. */
   response: Response | null;
   /** vet402's verdict for this URL. Null when vet402 returned none. */
   recommendation: string | null;
@@ -89,6 +124,14 @@ export type PayResult = {
   signed: boolean;
   txHash: string | null;
   receipt: PayReceipt | null;
+  /**
+   * What happened to the money. "paid": it moved. "may_have_paid": a signed payment exists and may have settled or
+   * may still settle. "not_paid": nothing was signed, or it expired unused. When the call stopped because of an
+   * earlier payment for the same request, this describes that earlier payment.
+   */
+  paymentState: PaymentState;
+  /** The earlier payment that stopped this call. Null otherwise. */
+  previousPayment: SafePayJournalRecord | null;
 };
 
 type Offer = { payTo: string; amountUsd: number };
@@ -121,7 +164,7 @@ function raceAbort<T>(promise: Promise<T>, signal: AbortSignal | null | undefine
 }
 
 function refused(reason: string, recommendation: string | null = null): PayResult {
-  return { status: "refused", response: null, recommendation, reasonCodes: [reason], signed: false, txHash: null, receipt: null };
+  return { status: "refused", response: null, recommendation, reasonCodes: [reason], signed: false, txHash: null, receipt: null, paymentState: "not_paid", previousPayment: null };
 }
 
 function assertReplayableBody(body: unknown): void {
@@ -136,8 +179,7 @@ function assertReplayableBody(body: unknown): void {
 }
 
 /** The first payable USDC offer on this chain, in the seller's order. Null when none can be read. */
-function readOffer(response: Response, network: ChainProfileName): Offer | null {
-  const raw = response.headers.get("payment-required");
+function readOffer(raw: string | null, network: ChainProfileName): Offer | null {
   if (!raw) return null;
   const profile = CHAIN_PROFILES[network];
   try {
@@ -182,11 +224,12 @@ export async function pay(url: string | URL, init: RequestInit | undefined, opti
   const network = options.network ?? "base";
   if (!Object.hasOwn(CHAIN_PROFILES, network)) throw new Error("invalid_network");
   assertReplayableBody(init?.body);
+  assertAnswerLimits(options);
 
   const method = (init?.method ?? "GET").toUpperCase();
+  assertSellerRequest({ method, headers: init?.headers, body: init?.body });
   const baseFetch = options.fetch ?? globalThis.fetch;
   const apiBase = (options.apiUrl ?? DEFAULT_API_URL).replace(/\/$/, "");
-  let sellerAnswer: Response | null = null;
 
   // Every request to the seller carries the caller's method, headers and body. A URL with no record
   // can only pass through the payee score, so that read is closed unless the caller allowed it.
@@ -325,7 +368,6 @@ export async function pay(url: string | URL, init: RequestInit | undefined, opti
       try {
         const answer = await raceAbort(paidFlight, paidWaitSignal);
         paidWaitSignal?.removeEventListener("abort", cutPaidRequest);
-        sellerAnswer = answer.clone();
         return answer;
       } catch (err) {
         cutPaidRequest();
@@ -348,10 +390,13 @@ export async function pay(url: string | URL, init: RequestInit | undefined, opti
       const answer = await raceAbort(baseFetch(resource, unpaidFetchInit), gate.waitSignal);
       gate.onHeaders();
       if (answer.status === 402) {
-        // Only the payment-required header of a 402 is read. Drop its body so a seller that never ends it
-        // cannot hold the connection open.
+        // x402 v2 puts the terms in a header. v1 puts them in the body, which is read with a size and time limit.
+        // Either way the body is dropped here, so a seller that never ends it cannot hold the connection open.
+        const terms = await readChallengeHeader(answer, requestTimeoutMs);
         await answer.body?.cancel().catch(() => undefined);
-        return new Response(null, { status: 402, statusText: answer.statusText, headers: answer.headers });
+        const termHeaders = new Headers(answer.headers);
+        if (terms !== null) termHeaders.set("payment-required", terms);
+        return new Response(null, { status: 402, statusText: answer.statusText, headers: termHeaders });
       }
       return answer;
     } catch (err) {
@@ -360,21 +405,41 @@ export async function pay(url: string | URL, init: RequestInit | undefined, opti
     }
   };
 
+  /** A result of this call without a signature. An earlier payment for the same request is still reported. */
+  const unsigned = (result: PayResult): Promise<PayResult> =>
+    reportEarlierPayment(result, options.paymentJournal ?? null, async () => ({
+      key: await paymentRequestKey({
+        ...(options.idempotencyKey === undefined ? {} : { idempotencyKey: options.idempotencyKey }),
+        network: CHAIN_PROFILES[network].network,
+        payer: String(options.account.address),
+        resource,
+        request: { method, body: (init?.body ?? null) as SellerRequestBody | null },
+      }),
+      profile: CHAIN_PROFILES[network],
+      rpcUrl: options.rpcUrl === undefined ? DEFAULT_PAYMENT_RPC_URLS[network] : options.rpcUrl,
+      fetch: baseFetch,
+      journal: options.paymentJournal ?? null,
+      scope: options.journalScope ?? null,
+      named: options.idempotencyKey !== undefined,
+      allowRepeatPayment: false,
+    }), (r) => ({ ...r, reasonCodes: [...r.reasonCodes, "journal_unreadable"] }));
+  const refusedEarly = (reason: string): Promise<PayResult> => unsigned(refused(reason));
+
   let first: Response;
   try {
     first = await guardedFetch(resource);
   } catch {
-    return refused("seller_unreachable");
+    return await refusedEarly("seller_unreachable");
   }
   if (first.status !== 402) {
     if (first.ok) {
-      return { status: "no_payment_required", response: first, recommendation: null, reasonCodes: [], signed: false, txHash: null, receipt: null };
+      return await unsigned({ ...refused(""), status: "no_payment_required", response: first, reasonCodes: [] });
     }
-    return refused("no_payment_request");
+    return await refusedEarly("no_payment_request");
   }
-  const offer = readOffer(first, network);
-  if (offer === null) return refused("no_eligible_accept");
-  if (offer.amountUsd > maxUsd) return refused("price_above_ceiling");
+  const offer = readOffer(first.headers.get("payment-required"), network);
+  if (offer === null) return await refusedEarly("no_eligible_accept");
+  if (offer.amountUsd > maxUsd) return await refusedEarly("price_above_ceiling");
 
   const policy: PayPolicy = options.allowWarn === true
     ? { maxPerTxUsd: maxUsd, requireVet402Allow: false, evidence: { minL1Deliveries: 1 } }
@@ -390,6 +455,16 @@ export async function pay(url: string | URL, init: RequestInit | undefined, opti
     account: options.account,
     policy,
     source: "sdk-pay",
+    ...(init?.headers == null ? {} : { headers: init.headers }),
+    ...(init?.body == null ? {} : { body: init.body as SellerRequestBody }),
+    ...(options.rpcUrl === undefined ? {} : { rpcUrl: options.rpcUrl }),
+    ...(options.chainCheckMs === undefined ? {} : { chainCheckMs: options.chainCheckMs }),
+    ...(options.maxResponseBytes === undefined ? {} : { maxResponseBytes: options.maxResponseBytes }),
+    ...(options.responseBodyTimeoutMs === undefined ? {} : { responseBodyTimeoutMs: options.responseBodyTimeoutMs }),
+    ...(options.idempotencyKey === undefined ? {} : { idempotencyKey: options.idempotencyKey }),
+    ...(options.paymentJournal === undefined ? {} : { paymentJournal: options.paymentJournal }),
+    ...(options.allowRepeatPayment === undefined ? {} : { allowRepeatPayment: options.allowRepeatPayment }),
+    ...(options.journalScope === undefined ? {} : { journalScope: options.journalScope }),
     ...(options.apiKey === undefined ? {} : { apiKey: options.apiKey }),
     ...(options.apiUrl === undefined ? {} : { apiUrl: options.apiUrl }),
     ...(options.decisionStore === undefined ? {} : { decisionStore: options.decisionStore }),
@@ -397,11 +472,13 @@ export async function pay(url: string | URL, init: RequestInit | undefined, opti
 
   return {
     status: result.status,
-    response: result.status === "refused" ? null : sellerAnswer,
+    response: result.response ?? null,
     recommendation: typeof result.decision.decision?.recommendation === "string" ? result.decision.decision.recommendation : null,
     reasonCodes: result.decision.reason_codes,
     signed: result.signed,
     txHash: result.txHash,
     receipt: result.receipt ?? null,
+    paymentState: result.paymentState ?? (result.signed ? "may_have_paid" : "not_paid"),
+    previousPayment: result.previousPayment ?? null,
   };
 }

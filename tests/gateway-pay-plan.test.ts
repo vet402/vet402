@@ -549,6 +549,15 @@ test("flag off (default) or not exactly true: gateway_pay_plan is not in tools/l
   }
 });
 
+test("the plan names the next tool: safe_pay_plan for an exact seller, the record for a batched one, null for none", async () => {
+  const { nextAfterGatewayPlan } = await import("@/lib/mcp/gateway-pay-plan");
+  const a = { url: "https://a.example/x", route: "gateway_batched" as const };
+  const b = { url: "https://b.example/x", route: "mint_then_exact" as const };
+  assert.deepEqual([nextAfterGatewayPlan([a, b])?.tool, nextAfterGatewayPlan([a, b])?.arguments], ["safe_pay_plan", { url: b.url }]);
+  assert.deepEqual([nextAfterGatewayPlan([a])?.tool, nextAfterGatewayPlan([a])?.arguments], ["check_x402_seller", { url: a.url }]);
+  assert.equal(nextAfterGatewayPlan([]), null);
+});
+
 test("flag on: listed read-only and open-world, strict output, English rules hold", async () => {
   await withFlag("true", async () => {
     const l = await post({ jsonrpc: "2.0", id: 2, method: "tools/list", params: {} });
