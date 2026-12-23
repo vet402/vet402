@@ -196,11 +196,11 @@ const MUTATIONS = [
   },
   {
     id: "M39",
-    what: "売り手が名乗る maxTimeoutSeconds の上限（120 秒）を外す（20000 秒の認可に署名する）",
-    rule: "境界表 認可の窓は 60〜120 秒（inert 欄でも署名に漏れない）",
+    what: "売り手が名乗る maxTimeoutSeconds の上限（600 秒）を外す（20000 秒の認可に署名する）",
+    rule: "境界表 認可の窓は 60〜600 秒（inert 欄でも署名に漏れない）",
     file: X402,
-    find: "  const window = Math.floor(Math.min(Math.max(requested, 60), MAX_AUTHORIZATION_WINDOW_SECONDS));",
-    replace: "  const window = Math.floor(Math.max(requested, 60)); /* MUTANT */",
+    find: "  return Math.min(Math.max(requested, MIN_AUTHORIZATION_WINDOW_SECONDS), MAX_AUTHORIZATION_WINDOW_SECONDS);",
+    replace: "  return Math.max(requested, MIN_AUTHORIZATION_WINDOW_SECONDS); /* MUTANT */",
   },
   {
     id: "M40",
@@ -301,12 +301,12 @@ const MUTATIONS = [
     file: PAY,
     edits: [
       {
-        find: '  const { executeX402Payment, MAX_AUTHORIZATION_WINDOW_SECONDS } = await import("./x402-pay.js");',
+        find: '  const { executeX402Payment } = await import("./x402-pay.js");',
         replace: "  /* MUTANT: import hoisted */",
       },
       {
         find: "  const fetchFn = input.fetch;",
-        replace: '  const fetchFn = input.fetch;\n  const { executeX402Payment, MAX_AUTHORIZATION_WINDOW_SECONDS } = await import("./x402-pay.js"); /* MUTANT */',
+        replace: '  const fetchFn = input.fetch;\n  const { executeX402Payment } = await import("./x402-pay.js"); /* MUTANT */',
       },
     ],
   },
@@ -474,9 +474,9 @@ const MUTATIONS = [
     what: "vet402 の API 用のヘッダ（User-Agent・Authorization）を売り手への 402 の取得にも付ける",
     rule: "U5 売り手への要求は 0.7.0 の形のまま（名乗らない・鍵を渡さない）",
     file: PAY,
-    find: "    const response = await fetchFn(input.resource, {\n      method,\n      redirect: \"error\",\n      signal: AbortSignal.timeout(SELLER_READ_TIMEOUT_MS),\n    });",
+    find: "      ...(sellerRequestInit(sellerRequest) as RequestInit),\n      redirect: \"error\",\n      signal: AbortSignal.timeout(SELLER_READ_TIMEOUT_MS),\n    });",
     replace:
-      "    const response = await fetchFn(input.resource, {\n      method,\n      redirect: \"error\",\n      signal: AbortSignal.timeout(SELLER_READ_TIMEOUT_MS),\n      headers,\n    }); /* MUTANT */",
+      "      ...(sellerRequestInit(sellerRequest) as RequestInit),\n      redirect: \"error\",\n      signal: AbortSignal.timeout(SELLER_READ_TIMEOUT_MS),\n      headers,\n    }); /* MUTANT */",
   },
   {
     id: "M51",
@@ -516,8 +516,8 @@ const MUTATIONS = [
     what: "支払いつき再送に期限 signal を付けない",
     rule: "payaudit-3 validBefore 期限",
     file: X402,
-    find: "  const sellerSignal = args.sellerWaitOwnedByFetch === true ? undefined : signalUntilDeadline(undefined, waitMs);",
-    replace: "  const sellerSignal = /* MUTANT */ undefined;",
+    find: "  const deadline = args.sellerWaitOwnedByFetch === true ? null : headerDeadline(waitMs);",
+    replace: "  const deadline = null as ReturnType<typeof headerDeadline> | null; /* MUTANT */",
   },
   {
     id: "M56",
@@ -556,8 +556,8 @@ const MUTATIONS = [
     what: "Solana の支払いつき再送に期限 signal を付けない",
     rule: "payaudit-3 blockhash の寿命",
     file: SVM,
-    find: "    const sellerSignal = signalUntilDeadline(undefined, SVM_BLOCKHASH_LIFETIME_MS);\n",
-    replace: "    const sellerSignal = undefined; /* MUTANT: no deadline */\n",
+    find: "  const deadline = headerDeadline(SVM_BLOCKHASH_LIFETIME_MS);\n",
+    replace: "  const deadline = headerDeadline(2 ** 31 - 1); /* MUTANT: no deadline */\n",
   },
 ];
 
