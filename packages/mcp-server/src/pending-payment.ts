@@ -1,8 +1,11 @@
 /** Solana recent blockhash validity (seconds) used when FAILED leaves a live authorization. */
 export const SOLANA_LIVE_AUTH_SECONDS = 90;
 
-/** In-process guard: one live authorization per resource URL until validBefore. */
-const live = new Map<string, { validBefore: number; nonce: string }>();
+/**
+ * In-process guard: one live authorization per listing until validBefore. The SDK holds the exact same request
+ * (URL and body) and reads the chain. This one also covers another spelling of the URL.
+ */
+const live = new Map<string, { validBefore: number; nonce: string; resource: string; settled: boolean }>();
 const pending = new Set<string>();
 
 export function hasLiveAuthorization(resource: string): boolean {
@@ -17,6 +20,11 @@ export function hasLiveAuthorization(resource: string): boolean {
   return true;
 }
 
+/** The live payment: the URL it was signed for, and whether the chain already showed it as paid. Null when none, or in progress. */
+export function liveAuthorization(resource: string): { resource: string; settled: boolean } | null {
+  return pending.has(resource) ? null : live.get(resource) ?? null;
+}
+
 export function markPendingAuthorization(resource: string): void {
   pending.add(resource);
 }
@@ -25,9 +33,9 @@ export function clearPendingAuthorization(resource: string): void {
   pending.delete(resource);
 }
 
-export function rememberLiveAuthorization(resource: string, validBefore: number, nonce: string): void {
+export function rememberLiveAuthorization(resource: string, validBefore: number, nonce: string, url = "", settled = false): void {
   pending.delete(resource);
-  live.set(resource, { validBefore, nonce });
+  live.set(resource, { validBefore, nonce, resource: url, settled });
 }
 
 export function clearLiveAuthorization(resource: string): void {

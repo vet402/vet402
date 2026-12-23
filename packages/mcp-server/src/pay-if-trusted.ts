@@ -83,12 +83,14 @@ import { DEFAULT_API_URL, decisionQueryString, type CallerPolicy } from "./api-c
 import { refusalReasonCodes } from "./decision.js";
 import { PRO_KEYLESS_LIMIT_HINT } from "./pro-keyless-hint.js";
 import { MCP_USER_AGENT } from "./version.js";
-import { authorizationResourceKey } from "./authorization-resource-key.js";
+import { authorizationResourceKey, normalizeResourceUrlForAuth } from "./authorization-resource-key.js";
+import { moneySummary, readPaidContent, type PaidContent, type ToolPaymentState } from "./paid-content.js";
 import {
   SOLANA_LIVE_AUTH_SECONDS,
   clearLiveAuthorization,
   clearPendingAuthorization,
   hasLiveAuthorization,
+  liveAuthorization,
   markPendingAuthorization,
   rememberLiveAuthorization,
 } from "./pending-payment.js";
@@ -212,7 +214,22 @@ export type PayIfTrustedInput = {
    * 既定 "uncatalogued" = カタログ外と同じ（SDK が 402 の payTo と受取人スコアで判定）。"refuse" で払わない。
    */
   onUnresolved?: "uncatalogued" | "refuse";
+  /** 売り手へ送る本文と見出し（0.3.7）。402 を読む要求と支払いつきの要求の両方に同じものを載せる。 */
+  body?: string;
+  headers?: Record<string, string>;
+  /** 結果に載せる中身の文字数。長い中身と文字でない中身はファイルに全部書き、その場所を返す。 */
+  maxContentChars?: number;
+  /** 中身を書くディレクトリ（`VET402_PAID_CONTENT_DIR`）。 */
+  contentDir?: string;
+  /** 結果の分からない支払いを確かめる JSON-RPC（`VET402_PAYMENT_RPC_URL`）。省略は SDK の既定。 */
+  paymentRpcUrl?: string;
+  /** 再起動をまたいで支払いをおぼえる控え。省略はこのプロセスの中だけ。 */
+  paymentJournal?: PayOrRefuseJournal;
+  /** 前の支払いが中身なしで済んでいる時に、もう一度買う。 */
+  allowRepeatPayment?: boolean;
 };
+
+type PayOrRefuseJournal = import("@vet402/sdk").SafePayJournal;
 
 /** ツール入力に載せる policy。SDK の `PayPolicy` から **鍵だけを除いた**形。 */
 export type PayIfTrustedPolicy = Omit<PayPolicy, "evidence"> & {
@@ -247,6 +264,13 @@ export type PayIfTrustedResult = {
   summary: string;
   /** 署名が実在するか。FAILED でも true——隠さない（§4 E18）。 */
   signed: boolean;
+  /**
+   * お金がどうなったか（0.3.7）。`paid` = 動いた / `may_have_paid` = 動いたかもしれない・これから動くかもしれない /
+   * `not_paid` = 動いていない。前の支払いのために断った時は、前の支払いの状態を言う。
+   */
+  payment_state: ToolPaymentState;
+  /** 買った中身。応答が無ければ null（0.3.7）。 */
+  response: PaidContent | null;
   attested: boolean;
   txHash: string | null;
   /** 署名した EIP-3009 認可の nonce。拒否経路では null＝「署名が存在しない」の機械可読な印。 */
@@ -524,13 +548,25 @@ async function payIfTrustedCore(input: PayIfTrustedInput, notes: string[]): Prom
     resourceId,
     payTo: input.payee,
   });
+  // 同じ URL（表記違いを含む）の前の支払いは、最初に署名した URL で SDK に渡し、チェーンを読んで決めさせる。
+  // 同じ掲載でもクエリの違う URL は別の要求なので、前の署名が生きている間は止める（今までどおり）。
+  let resource = input.resource;
   if (authKey !== null && hasLiveAuthorization(authKey)) {
-    return refuse(
-      m,
-      [...serverWords, "evidence_unavailable"],
-      "Do not pay again yet: a prior authorization for this resource is still live until validBefore. " +
-        "Reconcile the nonce with the chain or wait for validBefore before signing again.",
-    );
+    const prior = liveAuthorization(authKey);
+    const sameUrl = prior !== null && normalizeResourceUrlForAuth(prior.resource) === normalizeResourceUrlForAuth(input.resource);
+    if (sameUrl) {
+      resource = prior.resource;
+    } else if (prior === null || !prior.settled) {
+      return {
+        ...refuse(
+          m,
+          [...serverWords, "evidence_unavailable"],
+          "Do not pay again yet: a prior authorization for this resource is still live until validBefore. " +
+            "Reconcile the nonce with the chain or wait for validBefore before signing again.",
+        ),
+        payment_state: "may_have_paid",
+      };
+    }
   }
 
   // --- 5. ここから先だけが支払い。実装は ALLOW ブランチ内の動的 import（第3層）---
@@ -550,11 +586,16 @@ async function payIfTrustedCore(input: PayIfTrustedInput, notes: string[]): Prom
   const { payOrRefuse } = await import("@vet402/sdk");
   paid = await payOrRefuse({
     payee: input.payee,
-    resource: input.resource,
+    resource,
     amountUsd: input.amountUsd,
     ...payer,
     fetch: fetchFn,
     method: input.method,
+    ...(input.body === undefined ? {} : { body: input.body }),
+    ...(input.headers === undefined ? {} : { headers: input.headers }),
+    ...(input.paymentRpcUrl ? { rpcUrl: input.paymentRpcUrl } : {}),
+    ...(input.paymentJournal === undefined ? {} : { paymentJournal: input.paymentJournal }),
+    ...(input.allowRepeatPayment === true ? { allowRepeatPayment: true } : {}),
     // 1.8 で正規化した id（凍結中の SDK が生の URL から作る id を使わせない）。
     resourceId,
     apiUrl,
@@ -579,11 +620,22 @@ async function payIfTrustedCore(input: PayIfTrustedInput, notes: string[]): Prom
   // 順序を保ったまま重複だけ落とす（語を消したり並べ替えたりはしない）。
   const reasons = Array.isArray(paid.decision?.reason_codes) ? paid.decision.reason_codes : [];
   const merged = serverReasonCodes(refusalReasonCodes([...m.reason_codes, ...reasons]));
+  const state: ToolPaymentState = paid.paymentState ?? (paid.status === "paid" ? "paid" : paid.signed ? "may_have_paid" : "not_paid");
+  const response = await readPaidContent(paid.response, {
+    ...(input.maxContentChars === undefined ? {} : { maxChars: input.maxContentChars }),
+    ...(input.contentDir === undefined ? {} : { dir: input.contentDir }),
+  });
   if (paid.status === "refused") {
     if (authKey !== null) clearPendingAuthorization(authKey);
-    if (authKey !== null && paid.signed !== true) clearLiveAuthorization(authKey);
+    // 前の支払いのために断った時は、その支払いの印を残す。
+    if (authKey !== null && state === "not_paid") clearLiveAuthorization(authKey);
+    const summary =
+      state === "not_paid"
+        ? `Do not pay: ${reasons.join(", ") || "the payment gate refused"}.`
+        : moneySummary({ state, delivered: false, url: resource, earlier: true, status: "refused" });
     return {
-      ...refuse(m, merged, `Do not pay: ${reasons.join(", ") || "the payment gate refused"}.`),
+      ...refuse(m, merged, summary),
+      payment_state: state,
       signed: paid.signed,
       nonce: paid.nonce,
       decision_record: paid.decision,
@@ -597,8 +649,11 @@ async function payIfTrustedCore(input: PayIfTrustedInput, notes: string[]): Prom
         : evmBefore !== null
           ? Number(evmBefore)
           : null;
-    if (authKey !== null && validBeforeSec !== null && Number.isFinite(validBeforeSec)) {
-      rememberLiveAuthorization(authKey, validBeforeSec, paid.nonce ?? "");
+    if (authKey !== null && state === "may_have_paid" && validBeforeSec !== null && Number.isFinite(validBeforeSec)) {
+      rememberLiveAuthorization(authKey, validBeforeSec, paid.nonce ?? "", resource);
+    } else if (authKey !== null && state === "paid") {
+      // 払い終えて中身が無い。URL の書き方を変えた呼び直しも、同じ支払いとして 24 時間止める。
+      rememberLiveAuthorization(authKey, Math.floor(Date.now() / 1000) + 86_400, paid.nonce ?? "", resource, true);
     } else if (authKey !== null) {
       clearPendingAuthorization(authKey);
     }
@@ -609,9 +664,13 @@ async function payIfTrustedCore(input: PayIfTrustedInput, notes: string[]): Prom
       safe_to_pay: false,
       refuse_reasons: merged,
       summary:
-        "Settlement is unknown. The authorization stays live until validBefore — do not call pay_if_trusted again " +
-        `for this resource until then (validBefore=${validBeforeSec ?? "unknown"}). Reconcile with the nonce below.`,
+        state === "may_have_paid"
+          ? `${moneySummary({ state, delivered: false, url: resource, earlier: false, status: "failed" })} ` +
+            `It can settle until validBefore=${validBeforeSec ?? "unknown"}. The nonce is below.`
+          : moneySummary({ state, delivered: false, url: resource, earlier: false, status: "failed" }),
       signed: paid.signed,
+      payment_state: state,
+      response,
       attested: false,
       txHash: paid.txHash,
       nonce: paid.nonce,
@@ -626,8 +685,15 @@ async function payIfTrustedCore(input: PayIfTrustedInput, notes: string[]): Prom
     decision: "PAID",
     safe_to_pay: true,
     refuse_reasons: [],
-    summary: `Paid. The seller claims settlement${paid.txHash ? ` in ${paid.txHash}` : ""}; that claim is not yet an on-chain confirmation.`,
+    summary:
+      `Paid. ${
+        reasons.includes("settlement_confirmed_on_chain")
+          ? `The chain shows the payment${paid.txHash ? ` in ${paid.txHash}` : ""}.`
+          : `The seller claims settlement${paid.txHash ? ` in ${paid.txHash}` : ""}. That claim is not yet an on-chain confirmation.`
+      } ${response === null || response.total_bytes === 0 ? "The answer was empty." : "The answer is in response."}`,
     signed: paid.signed,
+    payment_state: state,
+    response,
     attested: paid.attested,
     txHash: paid.txHash,
     nonce: paid.nonce,
@@ -670,6 +736,8 @@ function refuse(
     refuse_reasons,
     summary,
     signed: false,
+    payment_state: "not_paid",
+    response: null,
     attested: false,
     txHash: null,
     nonce: null,

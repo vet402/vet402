@@ -210,7 +210,7 @@ no signature exists.
 ### 3. The MCP server over stdio, listing the tool
 
 ```bash
-# live: expect .[0].result.tools | map(.name) == ["check_agent_trust","check_wallet_trust","check_payee_trust","explain_trust_score","attest_x402_payment","check_resource_decision","diagnose_x402_url","pay_if_trusted","safe_pay"]
+# live: expect .[0].result.tools | map(.name) == ["check_agent_trust","check_wallet_trust","check_payee_trust","explain_trust_score","audit_seller_code","attest_x402_payment","check_resource_decision","diagnose_x402_url","pay_if_trusted","safe_pay"]
 cd packages/mcp-server && printf '%s\n%s\n%s\n' \
  '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2024-11-05","capabilities":{},"clientInfo":{"name":"judge","version":"0"}}}' \
  '{"jsonrpc":"2.0","method":"notifications/initialized"}' \
@@ -218,15 +218,15 @@ cd packages/mcp-server && printf '%s\n%s\n%s\n' \
  | VOUCH_API_KEY=dummy node dist/index.js | tail -1
 ```
 
-Returns nine tools; `safe_pay` is last:
+Returns ten tools:
 
 ```
 check_agent_trust, check_wallet_trust, check_payee_trust, explain_trust_score,
-attest_x402_payment, check_resource_decision, diagnose_x402_url, pay_if_trusted,
-safe_pay
+audit_seller_code, attest_x402_payment, check_resource_decision, diagnose_x402_url,
+pay_if_trusted, safe_pay
 ```
 
-`pay_if_trusted` input schema: `resourceId, resource, payee, amountUsd, method, maxPerTxUsd, policy`
+`pay_if_trusted` input schema: `resourceId, resource, payee, amountUsd, method, body, headers, max_content_chars, allow_repeat_payment, maxPerTxUsd, policy, onUnresolved`
 (`policy.requireVet402Allow`, `policy.evidence.{source, minL1Deliveries, minSubgraphReceipts}` — the Graph
 key is **not** an input, it comes from `GRAPH_API_KEY`).
 
@@ -651,7 +651,7 @@ reproduced 2026-09-10 on a fresh clone — `REFUSE`, no `insufficient_subgraph_e
   "decision": "REFUSE",
   "safe_to_pay": false,
   "refuse_reasons": ["l0_pass", "l1_delivered", "l2_undeclared", "payer_not_configured"],
-  "summary": "This server has no payer: run `npm install viem` in packages/mcp-server, and set VOUCH_PAYER_PRIVATE_KEY in its env block, to enable payment. This code cannot tell which of the two is missing. The decision above was still measured.",
+  "summary": "This server has no payer. Set VOUCH_PAYER_PRIVATE_KEY in its env block to enable payment. The viem library must be installed next to this server. … This code cannot tell which of the two is missing. The decision above was still measured.",
   "signed": false, "attested": false, "txHash": null, "nonce": null, "settlement": null,
   "measurement": { "recommendation": "ALLOW", "reason_codes": ["l0_pass","l1_delivered","l2_undeclared"],
                    "facts": { "…": "verbatim /decision facts" }, "rules_version": "2026-09-08.1", "degraded": false },

@@ -12,16 +12,22 @@
  *   `maxUsd`. Tool input can lower the limit, never raise it.
  * - The SDK is imported only when a signer exists, and a SDK without `safePay` (before 0.10.8) refuses
  *   with `sdk_too_old` instead of paying through another path.
- * - The answer body comes back as text cut to {@link SAFE_PAY_BODY_PREVIEW_CHARS} characters, with the
- *   sha256 of the full body in the receipt, so a model reads what it paid for and nothing unbounded.
+ * - The answer comes back whole when it is text of up to {@link SAFE_PAY_BODY_PREVIEW_CHARS} characters. A longer or
+ *   binary one is saved in full to a local file that the result names (`paid-content.ts`).
+ * - The summary never says "not paid" when money moved or may have moved. It is built from the SDK's `paymentState`.
  */
 import { resolveMcpBearerApiKey } from "./api-client.js";
 import { releaseSessionSpend, sessionCapUsd, tryReserveSessionSpend } from "./policy-env.js";
+import { DEFAULT_CONTENT_CHARS, moneySummary, PAID_CONTENT_DIR_ENV, readPaidContent, } from "./paid-content.js";
+import { VIEM_INSTALL_HINT } from "./payer.js";
 import { resolveMaxPerTxUsd, ceilingNotes, MAX_PER_TX_USD_ENV } from "./ceiling.js";
-export const SAFE_PAY_BODY_PREVIEW_CHARS = 4000;
+export const SAFE_PAY_BODY_PREVIEW_CHARS = DEFAULT_CONTENT_CHARS;
+/** JSON-RPC of the payment chain, read when it is unclear whether a payment went through. */
+export const PAYMENT_RPC_URL_ENV = "VET402_PAYMENT_RPC_URL";
 function refused(code, maxUsd, summary) {
     return {
         status: "refused",
+        payment_state: "not_paid",
         paid: false,
         final_url: null,
         spent_usd: 0,
@@ -32,26 +38,9 @@ function refused(code, maxUsd, summary) {
         receipt: null,
         refund_request: null,
         reason_codes: [code],
+        previous_payment: null,
         response: null,
         summary,
-    };
-}
-async function previewOf(res) {
-    if (res === null)
-        return null;
-    let text = "";
-    try {
-        text = await res.text();
-    }
-    catch {
-        text = "";
-    }
-    const truncated = text.length > SAFE_PAY_BODY_PREVIEW_CHARS;
-    return {
-        status: res.status,
-        content_type: res.headers.get("content-type"),
-        body_preview: truncated ? text.slice(0, SAFE_PAY_BODY_PREVIEW_CHARS) : text,
-        truncated,
     };
 }
 export async function runSafePayTool(input, deps) {
@@ -59,7 +48,7 @@ export async function runSafePayTool(input, deps) {
     const maxUsd = ceiling.effective;
     const notes = ceilingNotes(ceiling);
     if (deps.signer === null) {
-        return refused("payer_not_configured", maxUsd, "This server has no payer. Run `npm install viem` in packages/mcp-server and set VOUCH_PAYER_PRIVATE_KEY in its env block to enable safe_pay. The key stays on this machine.");
+        return refused("payer_not_configured", maxUsd, `This server has no payer. Set VOUCH_PAYER_PRIVATE_KEY in its env block to enable safe_pay. ${VIEM_INSTALL_HINT} The key stays on this machine.`);
     }
     const load = deps.loadSdk ?? (async () => (await import("@vet402/sdk")));
     const sdk = await load();
@@ -74,10 +63,12 @@ export async function runSafePayTool(input, deps) {
     let spent = 0;
     try {
         const method = input.method ?? "GET";
-        const headers = {};
-        if (input.body !== undefined)
-            headers["content-type"] = input.contentType ?? "application/json";
-        const init = { method, ...(input.body !== undefined && method !== "GET" ? { body: input.body, headers } : {}) };
+        const sendsBody = input.body !== undefined && method !== "GET";
+        const headers = new Headers(input.headers);
+        if (sendsBody && (input.contentType !== undefined || !headers.has("content-type"))) {
+            headers.set("content-type", input.contentType ?? "application/json");
+        }
+        const init = { method, headers, ...(sendsBody ? { body: input.body } : {}) };
         // D-2: VET402_API_KEY wins. VOUCH_API_KEY stays as the fallback.
         const apiKey = resolveMcpBearerApiKey(deps.env);
         const result = await safePay(input.url, init, {
@@ -88,20 +79,30 @@ export async function runSafePayTool(input, deps) {
             ...(deps.env.VOUCH_API_URL ? { apiUrl: deps.env.VOUCH_API_URL } : {}),
             ...(apiKey ? { apiKey } : {}),
             ...(deps.fetch ? { fetch: deps.fetch } : {}),
+            ...(deps.env[PAYMENT_RPC_URL_ENV] ? { rpcUrl: deps.env[PAYMENT_RPC_URL_ENV] } : {}),
+            ...(deps.paymentJournal ? { paymentJournal: deps.paymentJournal } : {}),
+            ...(input.allowRepeatPayment === true ? { allowRepeatPayment: true } : {}),
         });
         spent = Number.isFinite(result.spentUsd) ? result.spentUsd : maxUsd;
-        const paid = result.status === "paid";
+        const signed = result.attempts.some((a) => a?.signed === true);
+        // An SDK from before 0.13.0 has no paymentState. A signature without a confirmed answer may have moved money.
+        const state = result.paymentState ?? (result.status === "paid" ? "paid" : signed ? "may_have_paid" : "not_paid");
+        const delivered = result.delivery?.delivered === true;
+        const paid = state === "paid" && delivered;
+        const content = await readPaidContent(result.response, {
+            ...(input.maxContentChars === undefined ? {} : { maxChars: input.maxContentChars }),
+            ...(deps.env[PAID_CONTENT_DIR_ENV] ? { dir: deps.env[PAID_CONTENT_DIR_ENV] } : {}),
+        });
         const lines = [
-            paid
-                ? `Paid ${result.finalUrl ?? input.url} and the answer arrived.`
-                : result.status === "no_payment_required"
-                    ? "The seller answered without asking for a payment."
-                    : `Not paid (${result.status}).`,
+            result.status === "no_payment_required"
+                ? "The seller answered without asking for a payment."
+                : moneySummary({ state, delivered, url: result.finalUrl ?? input.url, earlier: !signed, status: result.status }),
             `Signed ${spent} USD of ${maxUsd} USD in ${result.attempts.length} attempt(s).`,
             ...notes,
         ];
         return {
             status: result.status,
+            payment_state: state,
             paid,
             final_url: result.finalUrl,
             spent_usd: spent,
@@ -112,7 +113,8 @@ export async function runSafePayTool(input, deps) {
             receipt: result.receipt,
             refund_request: result.refundRequest,
             reason_codes: result.reasonCodes,
-            response: await previewOf(result.response),
+            previous_payment: result.previousPayment ?? null,
+            response: content,
             summary: lines.join(" "),
         };
     }

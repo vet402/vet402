@@ -3,6 +3,7 @@
 // The seller is x402HTTPResourceServer and the facilitator is ExactEvmScheme, both from the official x402 packages.
 // Only the chain is simulated: it checks the EIP-712 signature and moves balances the way USDC does. A payment is
 // counted by how far a balance moved. Every request to a host that is not listed here throws, so nothing leaves.
+import { createServer } from "node:http";
 import { AsyncLocalStorage } from "node:async_hooks";
 import { createHash } from "node:crypto";
 import { createRequire } from "node:module";
@@ -47,8 +48,8 @@ const authTypes = {
 const realNow = Date.now.bind(Date);
 const sellerSide = new AsyncLocalStorage();
 
-export function createOfficialWorld({ payTo = privateKeyToAccount(generatePrivateKey()).address, buyerBalance = 10_000_000n, verdict = "ALLOW", verifiedAmount = "10000" } = {}) {
-  const buyer = privateKeyToAccount(generatePrivateKey());
+export function createOfficialWorld({ payTo = privateKeyToAccount(generatePrivateKey()).address, buyerKey = generatePrivateKey(), buyerBalance = 10_000_000n, verdict = "ALLOW", verifiedAmount = "10000" } = {}) {
+  const buyer = privateKeyToAccount(buyerKey);
   const relayer = privateKeyToAccount(generatePrivateKey());
   const balances = new Map([[buyer.address, buyerBalance]]);
   const used = new Map(); // nonce -> tx
@@ -283,7 +284,7 @@ export function createOfficialWorld({ payTo = privateKeyToAccount(generatePrivat
   };
 
   return {
-    buyer, payTo, fetch: fetchImpl, chain, seen, used,
+    buyer, buyerKey, payTo, fetch: fetchImpl, chain, seen, used,
     /** Micro-USDC that left the buyer's wallet. */
     moved: () => buyerBalance - balanceOf(buyer.address),
   };
@@ -297,4 +298,26 @@ export async function withBuyerClock(seconds, task) {
   } finally {
     Date.now = realNow;
   }
+}
+
+/**
+ * Serves a world to other processes. A child started with `--import tests/_relay-fetch.mjs` and WORLD_RELAY set sends
+ * every fetch here, with the address it meant to reach. A connection the world cuts is cut for the child too.
+ */
+export async function relayWorld(world) {
+  const server = createServer(async (req, res) => {
+    const chunks = [];
+    for await (const c of req) chunks.push(c);
+    const headers = Object.fromEntries(Object.entries(req.headers).filter(([k]) => !["host", "connection", "content-length", "transfer-encoding", "x-relay-url"].includes(k)));
+    try {
+      const body = Buffer.concat(chunks);
+      const answer = await world.fetch(req.headers["x-relay-url"], { method: req.method, headers, ...(body.length > 0 ? { body } : {}) });
+      res.writeHead(answer.status, Object.fromEntries(answer.headers));
+      res.end(Buffer.from(await answer.arrayBuffer()));
+    } catch {
+      req.socket.destroy();
+    }
+  });
+  await new Promise((r) => server.listen(0, "127.0.0.1", r));
+  return { url: `http://127.0.0.1:${server.address().port}`, close: () => new Promise((r) => { server.closeAllConnections(); server.close(r); }) };
 }

@@ -80,6 +80,7 @@
  * 2回引く。GET は副作用を持たない。
  */
 import { type CallerPolicy } from "./api-client.js";
+import { type PaidContent, type ToolPaymentState } from "./paid-content.js";
 import type { PayDecisionRecord, PayEvidencePolicy, PayPolicy, SvmPayerAccount } from "@vet402/sdk";
 /** Solana の base58 アドレス。SDK の `payOrRefuse` がレールを決めるのと同じ形（0x でなければこれ）。 */
 export declare const SOLANA_PAYEE_RE: RegExp;
@@ -167,7 +168,21 @@ export type PayIfTrustedInput = {
      * 既定 "uncatalogued" = カタログ外と同じ（SDK が 402 の payTo と受取人スコアで判定）。"refuse" で払わない。
      */
     onUnresolved?: "uncatalogued" | "refuse";
+    /** 売り手へ送る本文と見出し（0.3.7）。402 を読む要求と支払いつきの要求の両方に同じものを載せる。 */
+    body?: string;
+    headers?: Record<string, string>;
+    /** 結果に載せる中身の文字数。長い中身と文字でない中身はファイルに全部書き、その場所を返す。 */
+    maxContentChars?: number;
+    /** 中身を書くディレクトリ（`VET402_PAID_CONTENT_DIR`）。 */
+    contentDir?: string;
+    /** 結果の分からない支払いを確かめる JSON-RPC（`VET402_PAYMENT_RPC_URL`）。省略は SDK の既定。 */
+    paymentRpcUrl?: string;
+    /** 再起動をまたいで支払いをおぼえる控え。省略はこのプロセスの中だけ。 */
+    paymentJournal?: PayOrRefuseJournal;
+    /** 前の支払いが中身なしで済んでいる時に、もう一度買う。 */
+    allowRepeatPayment?: boolean;
 };
+type PayOrRefuseJournal = import("@vet402/sdk").SafePayJournal;
 /** ツール入力に載せる policy。SDK の `PayPolicy` から **鍵だけを除いた**形。 */
 export type PayIfTrustedPolicy = Omit<PayPolicy, "evidence"> & {
     evidence?: Omit<PayEvidencePolicy, "graphApiKey">;
@@ -199,6 +214,13 @@ export type PayIfTrustedResult = {
     summary: string;
     /** 署名が実在するか。FAILED でも true——隠さない（§4 E18）。 */
     signed: boolean;
+    /**
+     * お金がどうなったか（0.3.7）。`paid` = 動いた / `may_have_paid` = 動いたかもしれない・これから動くかもしれない /
+     * `not_paid` = 動いていない。前の支払いのために断った時は、前の支払いの状態を言う。
+     */
+    payment_state: ToolPaymentState;
+    /** 買った中身。応答が無ければ null（0.3.7）。 */
+    response: PaidContent | null;
     attested: boolean;
     txHash: string | null;
     /** 署名した EIP-3009 認可の nonce。拒否経路では null＝「署名が存在しない」の機械可読な印。 */
@@ -231,3 +253,4 @@ export declare function payIfTrusted(input: PayIfTrustedInput): Promise<PayIfTru
  * 判定が緩くなることはない（`payOrRefuse` が同じ誤りを再び throw する）。
  */
 export declare function assertMcpPayPolicy(policy: PayIfTrustedPolicy | undefined): void;
+export {};
