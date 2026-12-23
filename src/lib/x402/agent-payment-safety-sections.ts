@@ -54,15 +54,22 @@ export const AGENT_PAYMENT_SAFETY_PAGE = {
 export const AGENT_PAYMENT_SAFETY_CLI = `npx vet402 check https://api.example.com/v1/quote
 echo $?   # 0 ALLOW, 1 BLOCK, 2 WARN or UNKNOWN, 3 usage or network error`;
 
-export const AGENT_PAYMENT_SAFETY_PAY_OR_REFUSE = `import { payOrRefuse } from "vet402/buyer";
+export const AGENT_PAYMENT_SAFETY_PAY_OR_REFUSE = `import { check } from "vet402";
+import { payOrRefuse } from "vet402/buyer";
+import { privateKeyToAccount } from "viem/accounts";
+
+const resource = "https://api.example.com/v1/quote"; // the x402 URL to pay
+const record = await check(resource);
+if (record.recommendation !== "ALLOW" || !record.verifiedTerms) throw new Error("vet402 does not say ALLOW");
 
 const r = await payOrRefuse({
-  payee: "0x...", // the payTo in the seller's 402
-  resource: "https://api.example.com/v1/quote",
-  amountUsd: 0.01,
+  payee: record.verifiedTerms.pay_to, // the wallet vet402 paid and got content from
+  resource,
+  amountUsd: 0.05, // the most this may cost, in real USDC on Base
   fetch,
-  account: yourSigner,
-  network: "base-sepolia",
+  account: privateKeyToAccount(process.env["BUYER_PRIVATE_KEY"] as \`0x\${string}\`),
 });
-// r.status is "paid" after the checks pass.
-// "refused" stops before a signature, with r.decision.reason_codes.`;
+if (r.status === "paid") console.log(await r.response?.text());
+else console.log(r.status, r.paymentState, r.decision.reason_codes);
+// "refused" stops before a signature. "failed" means a payment was signed, and r.paymentState
+// says whether the money moved: "paid", "may_have_paid" or "not_paid".`;
