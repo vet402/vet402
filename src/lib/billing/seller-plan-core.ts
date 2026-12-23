@@ -629,6 +629,12 @@ function retryAtFor(row: SellerAuthRow, nowSec: number): number {
   return at > nowSec ? at : nowSec + 60;
 }
 
+/**
+ * 確認中（verifying）の行をもう一度見に来るまでの秒数。settle はまだ送っていないので、確認で断られるとすぐ閉じ、通れば決済に進む。
+ * 期限までの約 16 分を待たせない。1 分後に終わっているとは限らないので、「閉じた」とも「払ってよい」とも言わない。
+ */
+const CHECKING_LOOK_AGAIN_SEC = 60;
+
 /** 1 回の要求で読む、終わっていない行の上限。超えたら新しい署名は止める。 */
 const OPEN_ROWS_PER_REQUEST = 4;
 
@@ -704,17 +710,23 @@ async function settleOpenRowsFirst(c: Ctx, payer: string, nowSec: number): Promi
   const rows = await c.deps.store.openRowsForHost(c.host, payer, nowSec, OPEN_ROWS_PER_REQUEST + 1);
   if (rows.length === 0) return null;
   let holdUntil = 0;
+  // 止めた行が全部、確認中か。1 つでも別の状態があれば、長い方の時刻を言う。
+  let onlyChecking = rows.length <= OPEN_ROWS_PER_REQUEST;
+  const hold = (row: SellerAuthRow) => {
+    if (row.state !== "verifying") onlyChecking = false;
+    holdUntil = Math.max(holdUntil, retryAtFor(row, nowSec));
+  };
   for (const row of rows.slice(0, OPEN_ROWS_PER_REQUEST)) {
     const resolver = c.deps.resolver;
     if (!resolver) {
-      holdUntil = Math.max(holdUntil, retryAtFor(row, nowSec));
+      hold(row);
       continue;
     }
     let resolved: Awaited<ReturnType<ChainResolver["resolve"]>>;
     try {
       resolved = await resolver.resolve(chainAuth(row));
     } catch {
-      holdUntil = Math.max(holdUntil, retryAtFor(row, nowSec));
+      hold(row);
       continue;
     }
     if (resolved.kind === "settled") {
@@ -734,14 +746,22 @@ async function settleOpenRowsFirst(c: Ctx, payer: string, nowSec: number): Promi
       await c.deps.store.markFailed(row, resolved.reason);
       continue;
     }
-    holdUntil = Math.max(holdUntil, retryAtFor(row, nowSec));
+    hold(row);
   }
   if (rows.length > OPEN_ROWS_PER_REQUEST) holdUntil = Math.max(holdUntil, nowSec + 60);
   if (holdUntil === 0) return null;
-  return openPaymentRefusal(holdUntil, nowSec);
+  return onlyChecking ? checkingPaymentRefusal(nowSec) : openPaymentRefusal(holdUntil, nowSec);
 }
 
-function openPaymentRefusal(holdUntil: number, nowSec: number): NextResponse {
+function checkingPaymentRefusal(nowSec: number): NextResponse {
+  return openPaymentRefusal(nowSec + CHECKING_LOOK_AGAIN_SEC, nowSec, {
+    earlier_payment: "checking",
+    detail:
+      "An earlier payment for this host is being checked now. If it is yours, send that same PAYMENT-SIGNATURE again to read its result. Otherwise send this request again at retry_at. vet402 reads the earlier payment again first, and it may still be open at retry_at. This new signature was not charged. If the earlier payment settles, sending this new signature again buys 30 more days.",
+  });
+}
+
+function openPaymentRefusal(holdUntil: number, nowSec: number, checking?: { earlier_payment: "checking"; detail: string }): NextResponse {
   const retryAfter = Math.max(2, Math.min(3700, holdUntil - nowSec));
   return json(
     {
@@ -751,6 +771,7 @@ function openPaymentRefusal(holdUntil: number, nowSec: number): NextResponse {
       retry_at: new Date((nowSec + retryAfter) * 1000).toISOString(),
       detail:
         "An earlier payment for this host is not finished. If it is yours, send that same PAYMENT-SIGNATURE again to read its result. Otherwise sign again after retry_at; an unused earlier payment is closed by then. This new signature was not charged. If the earlier payment settles, sending this new signature again buys 30 more days.",
+      ...checking,
     },
     409,
     { "Retry-After": String(retryAfter) },
@@ -808,7 +829,7 @@ async function afterOpenInsert(c: Ctx, intake: Intake, outcome: OpenInsertOutcom
     const nowSec = Math.floor(c.now() / 1000);
     const notReady = await rememberBrowserRefusedPaymentOpen(c, intake.key);
     if (notReady) return notReady;
-    return openPaymentRefusal(nowSec + 60, nowSec);
+    return checkingPaymentRefusal(nowSec);
   }
   return continueRow(c, intake, row);
 }

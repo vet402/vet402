@@ -116,7 +116,7 @@ export function FixFirstPreview({ board }: { board: SellerBoard }) {
         seller source. vet402 reads those files locally and points each finding at the same failure modes this page
         groups from real purchases. Add <code className="text-brand">--live https://your-staging-url</code> to fold in
         the unpaid lint probe from{" "}
-        <a href="/docs/seller-ci" className="underline">
+        <a href="https://github.com/vet402/vet402/blob/main/docs/seller-ci.md" className="underline">
           seller CI
         </a>
         .

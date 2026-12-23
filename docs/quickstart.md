@@ -34,16 +34,22 @@ if (r.recommendation === "BLOCK") throw new Error("vet402: seller did not delive
 
 No API key. `tools/list` returns these tools, in this order:
 
-1. `check_x402_seller`
-2. `check_my_x402_endpoint`
-3. `check_payment_proof`
-4. `check_after_payment`
-5. `check_8004_agent`
-6. `check_nearai_attestation`
-7. `check_concordium_agent`
-8. `get_purchase_receipts`
-9. `safe_pay_plan`
-10. `find_x402_sellers`
+1. `find_x402_sellers`
+2. `gateway_pay_plan`
+3. `check_x402_seller`
+4. `check_my_x402_endpoint`
+5. `check_payment_proof`
+6. `check_after_payment`
+7. `check_8004_agent`
+8. `check_nearai_attestation`
+9. `check_concordium_agent`
+10. `get_purchase_receipts`
+11. `safe_pay_plan`
+12. `request_payment_approval`
+13. `get_payment_approval`
+14. `check_github_repo`
+
+`request_payment_approval` and `get_payment_approval` are not read-only: they open a payment request for a human and return the header that human signed. The other tools read records.
 
 Install notes: [llms-install.md](../llms-install.md). Field reference: [https://vet402.com/docs/mcp](https://vet402.com/docs/mcp).
 

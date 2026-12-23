@@ -2203,6 +2203,22 @@ test("buyer check 1222: a 402 insufficient_funds with charged false is a refusal
   assert.equal(unclear.kind, "hold");
 });
 
+test("a payment still being checked is not called finished on the page", async () => {
+  const { sellerPlanBrowserPayFromHttpPost } = await import("@/lib/billing/seller-plan-browser");
+  const result = sellerPlanBrowserPayFromHttpPost(
+    409,
+    { charged: false, error: "seller_plan_payment_open", earlier_payment: "checking", retry_at: "2026-12-22T10:05:00.000Z" },
+    "hdr",
+  );
+  assert.equal(result.kind, "error");
+  if (result.kind === "error") {
+    assert.equal(
+      result.message,
+      "No payment was taken. Another payment for this host is being checked now. If it was yours, wait for it. Otherwise try again after 2026-12-22 10:05:00 UTC. vet402 looks at that payment again first, and it may still be open then.",
+    );
+  }
+});
+
 test("buyer check 1222: seller_plan_payment_open names the wait and the time to sign again", async () => {
   const { sellerPlanBrowserPayFromHttpPost } = await import("@/lib/billing/seller-plan-browser");
   const result = sellerPlanBrowserPayFromHttpPost(

@@ -506,6 +506,8 @@ export type SellerPlanPayPostBody = {
   ok?: boolean;
   period_end?: string;
   retry_at?: string;
+  /** seller_plan_payment_open の時、前の支払いがまだ確認中なら "checking"。 */
+  earlier_payment?: string;
 };
 
 /** 持ち主の証明がまだ確かめられていない host。見積もり・証明・支払いのどの段でも同じ文にする。 */
@@ -541,6 +543,9 @@ export function sellerPlanPayRefusalMessage(body: SellerPlanPayPostBody): string
   }
   if (code === "seller_plan_payment_open") {
     const when = typeof body.retry_at === "string" ? ` after ${body.retry_at.replace(/(\.\d{3})?Z$/, "").replace("T", " ")} UTC` : " in a few minutes";
+    if (body.earlier_payment === "checking") {
+      return `${head} Another payment for this host is being checked now. If it was yours, wait for it. Otherwise try again${when}. vet402 looks at that payment again first, and it may still be open then.`;
+    }
     return `${head} Another payment for this host is still being finished. If it was yours, wait for it. Otherwise sign again${when}.`;
   }
   if (code === "contract_wallet_not_supported") return SELLER_PLAN_CONTRACT_WALLET_MESSAGE;

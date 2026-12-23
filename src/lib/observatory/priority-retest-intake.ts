@@ -17,7 +17,7 @@
 //
 // 状態を読む口（GET ?id=<申し込みの id>・2026-12-09 監査）: handlePriorityRetestStatus。止めている間も動く。
 // ============================================================
-import { FACILITATOR_UNAVAILABLE_DETAIL } from "@/lib/x402/next-step";
+import { facilitatorUnavailableDetail } from "@/lib/x402/next-step";
 import { classifyCdpSettle } from "@/lib/payments/core/cdp-port";
 import { randomUUID } from "node:crypto";
 import { NextRequest, NextResponse } from "next/server";
@@ -25,6 +25,7 @@ import { publicRateLimit } from "@/lib/api/public-route";
 import { getDb } from "@/lib/db/client";
 import {
   BadPayment,
+  MIN_VALIDITY_SECONDS,
   b64json,
   checkSignature,
   parsePaymentHeader,
@@ -270,7 +271,7 @@ export async function handlePriorityRetest(request: NextRequest, deps: PriorityR
     if (!verified.isValid) return payment402(resourceUrl, base.payTo, rate, verified.invalidReason ?? "payment_invalid");
   } catch (err) {
     logServerErrorSafe("priority_retest_verify", err);
-    return json({ error: "facilitator_unavailable", charged: false, detail: FACILITATOR_UNAVAILABLE_DETAIL }, 502, rate);
+    return json({ error: "facilitator_unavailable", charged: false, detail: facilitatorUnavailableDetail(MIN_VALIDITY_SECONDS) }, 502, rate);
   }
 
   // 署名つきの POST だけ、払わせる前に毎時の回が今この掲載を買えるかを確かめる（重い候補 SQL）。判定は l1-runner の部品そのもの。
