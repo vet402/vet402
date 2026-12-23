@@ -15,3 +15,9 @@ test("ALLOW picks delivery before l0_pass", () => {
 test("unknown code falls back to the first entry", () => {
   assert.equal(homeVerdictTopReason("WARN", ["custom_reason_xyz", "l0_pass"]), "custom_reason_xyz");
 });
+
+test("BLOCK skips an undelivered payment that is too few to decide on its own", () => {
+  const codes = ["l1_paid_not_delivered", "l2_mismatch"];
+  assert.equal(homeVerdictTopReason("BLOCK", codes, { n_paid_undelivered_seller_side_since_last_delivery: 1 }), "l2_mismatch");
+  assert.equal(homeVerdictTopReason("BLOCK", codes, { n_paid_undelivered_seller_side_since_last_delivery: 2 }), "l1_paid_not_delivered");
+});

@@ -58,20 +58,13 @@ test("mcpToolList is what tools/list returns, also when a flag is off", async ()
   }
 });
 
-test("public/llms.txt lists the same MCP tool count, names and order as mcpToolList", () => {
-  const savedGateway = process.env.GATEWAY_PAY_PLAN_ENABLED;
-  delete process.env.GATEWAY_PAY_PLAN_ENABLED;
-  try {
-    const names = mcpToolList().map((t) => t.name);
-    const line = read("public/llms.txt").split("\n").find((l) => l.includes("Tools (")) ?? "";
-    const m = /Tools \((\d+)\), in `tools\/list` order: ([a-z0-9_, ]+)\./.exec(line);
-    assert.ok(m, "llms.txt MCP line");
-    assert.equal(Number(m[1]), names.length);
-    assert.deepEqual(m[2]!.split(", "), names);
-  } finally {
-    if (savedGateway === undefined) delete process.env.GATEWAY_PAY_PLAN_ENABLED;
-    else process.env.GATEWAY_PAY_PLAN_ENABLED = savedGateway;
-  }
+test("public/llms.txt lists the same MCP tool count, names and order as production tools/list", () => {
+  const names = live.map((t) => t.name);
+  const line = read("public/llms.txt").split("\n").find((l) => l.includes("Tools (")) ?? "";
+  const m = /Tools \((\d+)\), in `tools\/list` order: ([a-z0-9_, ]+)\./.exec(line);
+  assert.ok(m, "llms.txt MCP line");
+  assert.equal(Number(m[1]), names.length);
+  assert.deepEqual(m[2]!.split(", "), names);
 });
 
 test("quickstart, /ja, llms-install and README list the same tools in the same order", () => {
