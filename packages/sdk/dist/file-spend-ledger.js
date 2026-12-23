@@ -62,6 +62,7 @@ export function createFileSpendLedger(options) {
     const initializedPath = `${dir}/${INITIALIZED_MARKER}`;
     const reclaimPath = `${dir}/${LOCK_RECLAIM_BASENAME}`;
     let tail = Promise.resolve();
+    const reclaimSwap = { used: false };
     function withLedgerLock(task) {
         const run = tail.then(() => runWithLock(), () => runWithLock());
         tail = run.then(() => undefined, () => undefined);
@@ -82,7 +83,7 @@ export function createFileSpendLedger(options) {
                     catch {
                         throw new SpendLedgerRefusal("spend_ledger_unwritable");
                     }
-                    const step = attemptAcquire(fs, lockPath, reclaimPath, dir, resolvedHost, token, testing);
+                    const step = attemptAcquire(fs, lockPath, reclaimPath, dir, resolvedHost, token, testing, reclaimSwap);
                     if (step === "acquired") {
                         acquired = true;
                         break;
@@ -252,7 +253,7 @@ export function createFileSpendLedger(options) {
         },
     };
 }
-function attemptAcquire(fs, lockPath, reclaimPath, dir, hostname, token, testing) {
+function attemptAcquire(fs, lockPath, reclaimPath, dir, hostname, token, testing, reclaimSwap) {
     if (fs.existsSync(reclaimPath)) {
         return "retry";
     }
@@ -313,12 +314,31 @@ function attemptAcquire(fs, lockPath, reclaimPath, dir, hostname, token, testing
         return "retry";
     }
     const pause = testing.pauseAfterReclaimConfirmMs ?? 0;
-    if (pause > 0)
+    if (pause > 0) {
+        if (testing.replaceLockAfterReclaimConfirm !== undefined && !reclaimSwap.used) {
+            reclaimSwap.used = true;
+            fs.writeFileSync(lockPath, testing.replaceLockAfterReclaimConfirm, { mode: 0o600 });
+        }
         sleepSync(pause);
+    }
     const gate = testing.reclaimContinueFile;
     if (gate !== undefined) {
         while (!fs.existsSync(gate))
             sleepSync(10);
+    }
+    const beforeDelete = readLockPayload(fs, lockPath);
+    if (beforeDelete === "absent" ||
+        beforeDelete === null ||
+        beforeDelete.token !== existing.token ||
+        pidAlive(beforeDelete.pid)) {
+        try {
+            fs.unlinkSync(reclaimPath);
+        }
+        catch {
+            // operator cleans up
+        }
+        testing.onReclaimAborted?.();
+        return "retry";
     }
     try {
         fs.unlinkSync(lockPath);

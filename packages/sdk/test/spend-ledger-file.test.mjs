@@ -205,6 +205,44 @@ test("rules re-read picks up a lowered maxPerDayUsd", async () => {
   assert.equal(second.refusal.code, "spend_rule_refused");
 });
 
+test("reclaim re-confirm after pause refuses to delete a live replacement lock", async () => {
+  const dir = tempDir();
+  const rulesPath = rulesFile(dir, { maxPerDayUsd: 10 });
+  writeFileSync(
+    join(dir, LEDGER_BASENAME),
+    JSON.stringify({ version: 1, rulesSeen: true, rows: [] }),
+    { mode: 0o600 },
+  );
+  const lockPath = join(dir, LOCK_BASENAME);
+  writeFileSync(
+    lockPath,
+    JSON.stringify({ pid: 999_999, hostname: hostname(), token: "dead-token" }),
+    { mode: 0o600 },
+  );
+  const liveLock = JSON.stringify({
+    pid: 999_999,
+    hostname: hostname(),
+    token: "live-opponent-token",
+  });
+  let reclaimAborted = false;
+  const ledger = createFileSpendLedger({
+    dir,
+    rulesPath,
+    rulesEnforced: true,
+    testing: {
+      lockWaitMs: 2000,
+      pauseAfterReclaimConfirmMs: 50,
+      replaceLockAfterReclaimConfirm: liveLock,
+      onReclaimAborted: () => {
+        reclaimAborted = true;
+      },
+    },
+  });
+  const r = await ledger.reservePayment(reserve());
+  assert.equal(reclaimAborted, true);
+  assert.equal(r.ok, true);
+});
+
 test("dir fsync failure after rename still returns rowId; finishPayment releases cap", async () => {
   const dir = tempDir();
   const rulesPath = rulesFile(dir, { maxPerDayUsd: 0.1 });

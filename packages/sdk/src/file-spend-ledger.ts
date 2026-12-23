@@ -34,6 +34,10 @@ export type FileSpendLedgerTesting = {
   reclaimContinueFile?: string;
   /** When set, directory fsync after ledger rename throws this errno (tests only). */
   failDirFsyncWithCode?: string;
+  /** Overwrites `ledger.lock` once when a dead-pid reclaim pauses (tests only). */
+  replaceLockAfterReclaimConfirm?: string;
+  /** Called when reclaim deletes are aborted because the lock changed (tests only). */
+  onReclaimAborted?: () => void;
 };
 
 export type CreateFileSpendLedgerOptions = {
@@ -100,6 +104,7 @@ export function createFileSpendLedger(options: CreateFileSpendLedgerOptions): Sp
   const initializedPath = `${dir}/${INITIALIZED_MARKER}`;
   const reclaimPath = `${dir}/${LOCK_RECLAIM_BASENAME}`;
   let tail: Promise<unknown> = Promise.resolve();
+  const reclaimSwap = { used: false };
 
   function withLedgerLock<T>(task: () => Promise<T>): Promise<T> {
     const run = tail.then(() => runWithLock(), () => runWithLock());
@@ -124,7 +129,7 @@ export function createFileSpendLedger(options: CreateFileSpendLedgerOptions): Sp
           } catch {
             throw new SpendLedgerRefusal("spend_ledger_unwritable");
           }
-          const step = attemptAcquire(fs, lockPath, reclaimPath, dir, resolvedHost, token, testing);
+          const step = attemptAcquire(fs, lockPath, reclaimPath, dir, resolvedHost, token, testing, reclaimSwap);
           if (step === "acquired") {
             acquired = true;
             break;
@@ -279,6 +284,7 @@ function attemptAcquire(
   hostname: string,
   token: string,
   testing: FileSpendLedgerTesting,
+  reclaimSwap: { used: boolean },
 ): AcquireStep {
   if (fs.existsSync(reclaimPath)) {
     return "retry";
@@ -336,10 +342,32 @@ function attemptAcquire(
   }
 
   const pause = testing.pauseAfterReclaimConfirmMs ?? 0;
-  if (pause > 0) sleepSync(pause);
+  if (pause > 0) {
+    if (testing.replaceLockAfterReclaimConfirm !== undefined && !reclaimSwap.used) {
+      reclaimSwap.used = true;
+      fs.writeFileSync(lockPath, testing.replaceLockAfterReclaimConfirm, { mode: 0o600 });
+    }
+    sleepSync(pause);
+  }
   const gate = testing.reclaimContinueFile;
   if (gate !== undefined) {
     while (!fs.existsSync(gate)) sleepSync(10);
+  }
+
+  const beforeDelete = readLockPayload(fs, lockPath);
+  if (
+    beforeDelete === "absent" ||
+    beforeDelete === null ||
+    beforeDelete.token !== existing.token ||
+    pidAlive(beforeDelete.pid)
+  ) {
+    try {
+      fs.unlinkSync(reclaimPath);
+    } catch {
+      // operator cleans up
+    }
+    testing.onReclaimAborted?.();
+    return "retry";
   }
 
   try {
