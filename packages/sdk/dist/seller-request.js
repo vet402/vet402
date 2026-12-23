@@ -82,34 +82,60 @@ export function sellerBodyBytes(req) {
 export const MAX_CHALLENGE_BODY_BYTES = 262_144;
 /** Reads at most `maxBytes` of a body. Null when it is larger, does not end in `timeoutMs`, or cannot be read. */
 export async function readBoundedText(response, maxBytes, timeoutMs) {
-    const reader = response.body?.getReader?.();
-    if (!reader)
-        return null;
     let timer;
     const late = new Promise((resolve) => {
         timer = setTimeout(() => resolve("late"), timeoutMs);
     });
     const chunks = [];
     let total = 0;
-    try {
-        for (;;) {
-            const step = await Promise.race([reader.read(), late]);
-            if (step === "late")
+    const reader = response.body?.getReader?.();
+    if (!reader) {
+        const own = response;
+        if (typeof own.text !== "function") {
+            clearTimeout(timer);
+            return null;
+        }
+        const reading = own.text().then((t) => new TextEncoder().encode(t));
+        reading.catch(() => undefined);
+        try {
+            const got = await Promise.race([reading, late]);
+            if (got === "late")
                 return null;
-            if (step.done)
-                break;
-            total += step.value.byteLength;
-            if (total > maxBytes)
+            if (got.byteLength > maxBytes)
                 return null;
-            chunks.push(step.value);
+            chunks.push(got);
+            total = got.byteLength;
+        }
+        catch {
+            return null;
+        }
+        finally {
+            clearTimeout(timer);
         }
     }
-    catch {
-        return null;
-    }
-    finally {
-        clearTimeout(timer);
-        reader.cancel().catch(() => undefined);
+    else {
+        try {
+            for (;;) {
+                const reading = reader.read();
+                reading.catch(() => undefined);
+                const step = await Promise.race([reading, late]);
+                if (step === "late")
+                    return null;
+                if (step.done)
+                    break;
+                total += step.value.byteLength;
+                if (total > maxBytes)
+                    return null;
+                chunks.push(step.value);
+            }
+        }
+        catch {
+            return null;
+        }
+        finally {
+            clearTimeout(timer);
+            reader.cancel().catch(() => undefined);
+        }
     }
     const all = new Uint8Array(total);
     let at = 0;

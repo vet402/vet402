@@ -570,6 +570,67 @@ test("reclaim: 買い手の財布から escrow.reclaim(paymentInfo) を送る・
   assert.equal(writes[0].args[0].salt, BigInt(pi.salt));
 });
 
+const fixedNow = () => 1_700_000_000;
+
+test("captureDeadline as string: refused, not paid, no signature, no throw", async () => {
+  const b = buyer();
+  const w = world([acAccept({}, { captureDeadline: "not-a-number", refundDeadline: fixedNow() + 2400 })], () => { throw new Error("must not resend"); });
+  const r = await payOrRefuse({ ...base, account: b.account, fetch: w.fetch });
+  assert.equal(r.status, "refused");
+  assert.equal(r.signed, false);
+  assert.equal(r.paymentState, "not_paid");
+  assert.ok(r.decision.reason_codes.length > 0);
+  assert.deepEqual(b.signAccesses(), []);
+});
+
+test("captureDeadline NaN: refused without throw", async () => {
+  const b = buyer();
+  const w = world([acAccept({}, { captureDeadline: Number.NaN, refundDeadline: fixedNow() + 2400 })], () => { throw new Error("must not resend"); });
+  const r = await payOrRefuse({ ...base, account: b.account, fetch: w.fetch });
+  assert.equal(r.status, "refused");
+  assert.equal(r.signed, false);
+  assert.equal(r.paymentState, "not_paid");
+  assert.ok(r.decision.reason_codes.length > 0);
+});
+
+test("capture remaining 59 seconds: refused with reason, not paid, no signature", async () => {
+  const b = buyer();
+  const wallMs = 1_700_000_000_000;
+  const realNow = Date.now;
+  Date.now = () => wallMs;
+  try {
+    const t = Math.floor(wallMs / 1000);
+    const w = world([acAccept({}, { captureDeadline: t + 59, refundDeadline: t + 120 })], () => { throw new Error("must not resend"); });
+    const r = await payOrRefuse({ ...base, account: b.account, fetch: w.fetch });
+    assert.equal(r.status, "refused");
+    assert.equal(r.signed, false);
+    assert.equal(r.paymentState, "not_paid");
+    assert.ok(r.decision.reason_codes.length > 0);
+  } finally {
+    Date.now = realNow;
+  }
+});
+
+test("capture remaining 60 seconds: pays", async () => {
+  const b = buyer();
+  const wallMs = 1_700_000_000_000;
+  const realNow = Date.now;
+  Date.now = () => wallMs;
+  try {
+    const t = Math.floor(wallMs / 1000);
+    const { isAuthCaptureEligible } = await import("../dist/auth-capture.js");
+    const profile = { network: "eip155:84532", chainId: 84532, usdcEip712: { name: "USDC", version: "2" }, asset: "0x036CbD53842c5426634e7929541eC2318f3dCF7e" };
+    assert.equal(isAuthCaptureEligible(acAccept({}, { captureDeadline: t + 60, refundDeadline: t + 200 }), profile, 2, t), true);
+    const w = world([acAccept({}, { captureDeadline: t + 60, refundDeadline: t + 200 })], () => respond(200, { body: "ok", headers: receiptHeader(CAPTURE_TX) }));
+    const r = await payOrRefuse({ ...base, account: b.account, fetch: w.fetch });
+    assert.equal(r.status, "paid");
+    assert.equal(r.signed, true);
+    assert.deepEqual(b.signAccesses(), ["signTypedData"]);
+  } finally {
+    Date.now = realNow;
+  }
+});
+
 test("設定の誤りは通信の前に throw（authCapture.onBase が真偽値でない等）", async () => {
   const b = buyer();
   const w = world([acAccept()], () => respond(200, { body: "ok" }));

@@ -15,9 +15,9 @@
  *     （型で落ちる変異は「テストが規則を守っている」の証明にならないので、この表では生き残り扱い）
  */
 import { readFile, writeFile, readdir } from "node:fs/promises";
-import { spawn } from "node:child_process";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { run } from "./test-mutations-runner.mjs";
 
 const ROOT = dirname(fileURLToPath(import.meta.url));
 const PAY = "src/pay-or-refuse.ts";
@@ -247,20 +247,10 @@ const MUTATIONS = [
 const TEST_FILES = (await readdir(join(ROOT, "test"))).filter((f) => f.endsWith(".test.mjs")).map((f) => `test/${f}`);
 const TSC = join(ROOT, "node_modules", ".bin", "tsc");
 
-function run(cmd, args) {
-  return new Promise((resolve) => {
-    const child = spawn(cmd, args, { cwd: ROOT, stdio: ["ignore", "pipe", "pipe"] });
-    let out = "";
-    child.stdout.on("data", (d) => (out += d));
-    child.stderr.on("data", (d) => (out += d));
-    child.on("close", (code) => resolve({ code, out }));
-  });
-}
-
 async function buildAndTest() {
-  const build = await run(TSC, []);
+  const build = await run(TSC, [], { cwd: ROOT });
   if (build.code !== 0) return { code: build.code, fail: "build", failed: [], stage: "build" };
-  const t = await run("node", ["--test", ...TEST_FILES]);
+  const t = await run("node", ["--test", ...TEST_FILES], { cwd: ROOT });
   const fail = /^# fail (\d+)$/m.exec(t.out)?.[1] ?? /ℹ fail (\d+)/.exec(t.out)?.[1] ?? "?";
   const failed = [...t.out.matchAll(/^ {0,4}✖ (.+?) \(/gm)].map((m) => m[1]);
   return { code: t.code, fail, failed: [...new Set(failed)], stage: "test" };

@@ -91,10 +91,10 @@ export function createPgPaymentStore(db: Exec): PaymentStore {
     async insertReceived(a) {
       return updated(sql`
         INSERT INTO payment_authorizations (network, payer, nonce, rail, product, facilitator, auth_hash, pay_to, asset, value_atomic,
-          valid_after, valid_before, binding_kind, binding_value, api_key_id, origin, state)
+          valid_after, valid_before, binding_kind, binding_value, api_key_id, origin, state, release_reason)
         VALUES (${a.network}, ${a.payer}, ${a.nonce}, 'x402_exact', ${a.product}, ${a.facilitator ?? "cdp"}, ${a.authHash}, ${a.payTo}, ${a.asset},
           ${a.valueAtomic}::numeric, ${a.validAfter}, ${a.validBefore}, ${a.bindingKind}, ${a.bindingValue},
-          ${a.apiKeyId ?? null}::uuid, 'request', 'received')
+          ${a.apiKeyId ?? null}::uuid, 'request', 'received', ${a.releaseReason ?? null})
         ON CONFLICT DO NOTHING
         RETURNING 1`);
     },
@@ -374,10 +374,15 @@ export function createPgPaymentStore(db: Exec): PaymentStore {
 
 let readyAt: number | null = null;
 let notReadyUntil = 0;
+let failedUntil = 0;
+const PAYMENT_CORE_FAILED_CACHE_MS = 5_000;
 
-export async function paymentCoreSchemaReady(db: Exec, nowMs: number = Date.now()): Promise<boolean> {
-  if (readyAt !== null) return true;
-  if (nowMs < notReadyUntil) return false;
+export type PaymentCoreSchemaProbe = "ready" | "missing" | "failed";
+
+export async function probePaymentCoreSchema(db: Exec, nowMs: number = Date.now()): Promise<PaymentCoreSchemaProbe> {
+  if (readyAt !== null) return "ready";
+  if (nowMs < failedUntil) return "failed";
+  if (nowMs < notReadyUntil) return "missing";
   try {
     const r = rowsOf<Raw>(
       await db.execute(sql`
@@ -387,13 +392,18 @@ export async function paymentCoreSchemaReady(db: Exec, nowMs: number = Date.now(
     )[0];
     if (r?.ready === true) {
       readyAt = nowMs;
-      return true;
+      return "ready";
     }
   } catch {
-    /* 旧経路 */
+    failedUntil = nowMs + PAYMENT_CORE_FAILED_CACHE_MS;
+    return "failed";
   }
   notReadyUntil = nowMs + 60_000;
-  return false;
+  return "missing";
+}
+
+export async function paymentCoreSchemaReady(db: Exec, nowMs: number = Date.now()): Promise<boolean> {
+  return (await probePaymentCoreSchema(db, nowMs)) === "ready";
 }
 
 let proReadyAt: number | null = null;
@@ -425,6 +435,7 @@ export async function proUsdcSchemaReady(db: Exec, nowMs: number = Date.now()): 
 export function resetPaymentCoreSchemaReadyForTest(): void {
   readyAt = null;
   notReadyUntil = 0;
+  failedUntil = 0;
   proReadyAt = null;
   proNotReadyUntil = 0;
 }

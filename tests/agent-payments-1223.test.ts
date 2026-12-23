@@ -2,11 +2,11 @@
 // Every case counts money by the buyer's balance. SDK_DIST points at another build to compare two versions.
 import test from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { createOfficialWorld, withBuyerClock, SELLER } from "./_official-x402-seller.mjs";
+import { vet402TmpPath } from "./_vet402-tmp.js";
 
 const dist = resolve(process.env.SDK_DIST ?? "packages/sdk/dist");
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -26,7 +26,7 @@ const plain = async (w: Any, path: string, init?: RequestInit, over = {}) =>
 const checked = async (w: Any, path: string, over = {}) =>
   (await load("pay-checked.js")).payChecked({
     url: SELLER + path, amountUsd: 0.05, rules: { maxPerTxUsd: 1 }, account: w.buyer, fetch: w.fetch,
-    store: join(mkdtempSync(join(tmpdir(), "vet402-pc-")), "d.jsonl"), ...over,
+    store: vet402TmpPath("pc", "d.jsonl"), ...over,
   });
 
 test("payOrRefuse returns what was bought: status, type and body", async () => {
@@ -181,7 +181,7 @@ test("the seller's reason is reported: an empty wallet says so", async () => {
 
 test("a journal carries the guard to another process", async () => {
   const w = world();
-  const file = join(mkdtempSync(join(tmpdir(), "vet402-j-")), "journal.json");
+  const file = vet402TmpPath("j", "journal.json");
   const journal = {
     get: async (k: string) => { try { return JSON.parse(readFileSync(file, "utf8"))[k] ?? null; } catch { return null; } },
     put: async (k: string, v: unknown) => writeFileSync(file, JSON.stringify({ [k]: v })),
@@ -202,7 +202,7 @@ test("the file journal keeps an unresolved payment on disk, owner-only, and drop
   const { createFilePaymentJournal, safePay } = await load("index.js");
   const { resetPaymentGuardForTests } = await load("payment-guard.js");
   const w = world();
-  const dir = join(mkdtempSync(join(tmpdir(), "vet402-fj-")), "payments");
+  const dir = vet402TmpPath("fj", "payments");
   const o = { account: w.buyer, fetch: w.fetch, maxUsd: 0.05, paymentJournal: createFilePaymentJournal(dir) };
   await safePay(`${SELLER}/v2/quote`, undefined, o);
   assert.deepEqual(readdirSync(dir), []);

@@ -5,7 +5,8 @@ import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js"
 import { z } from "zod";
 import { explainTrustScore } from "./explain.js";
 import { sanitizeToolError } from "./tool-errors.js";
-import { assertMcpPayPolicy, payIfTrusted, priorPayment } from "./pay-if-trusted.js";
+import { earlierPaymentState, paymentStateWhenNoEarlierLookup } from "./earlier-payment.js";
+import { assertMcpPayPolicy, payIfTrusted } from "./pay-if-trusted.js";
 import { payerConfiguredFor, resolveSvmPayer, SOLANA_INSTALL_HINT, UNCONFIGURED_SVM_SIGNER, VIEM_INSTALL_HINT } from "./payer.js";
 import { MAX_CONTENT_CHARS, PAID_CONTENT_DIR_ENV } from "./paid-content.js";
 import { paymentJournalFromEnv, PAYMENT_JOURNAL_ENV } from "./payment-journal.js";
@@ -513,7 +514,19 @@ async function main() {
             const cap = sessionCapUsd(process.env.VOUCH_SESSION_MAX_USD);
             const reserved = typeof amountUsd !== "number" || tryReserveSessionSpend(amountUsd, cap);
             if (!reserved) {
-                const prior = resource === undefined ? null : priorPayment(resource);
+                const journal = paymentJournalFromEnv(process.env);
+                // Looked up by method, URL and body, so a payment for another body is not reported as this one.
+                const earlier = typeof resource === "string"
+                    ? await earlierPaymentState({
+                        url: resource,
+                        method,
+                        body: body ?? null,
+                        payer: (solanaPayee ? svmPayer?.signer.address : signer?.address) ?? null,
+                        paymentJournal: journal,
+                        ...(process.env[PAYMENT_RPC_URL_ENV] ? { rpcUrl: process.env[PAYMENT_RPC_URL_ENV] } : {}),
+                        fetch,
+                    })
+                    : { payment_state: paymentStateWhenNoEarlierLookup(), summary: "" };
                 return {
                     content: [
                         {
@@ -523,11 +536,11 @@ async function main() {
                                 safe_to_pay: false,
                                 refuse_reasons: ["price_above_ceiling"],
                                 signed: false,
-                                payment_state: prior?.state ?? "not_paid",
+                                payment_state: earlier.payment_state,
                                 summary: [
                                     `Session cumulative cap exceeded (env ${cap} USD).`,
                                     "Waiver and floors are controlled by the server env, not tool input.",
-                                    prior?.summary ?? "This call signed nothing.",
+                                    earlier.summary || "This call signed nothing.",
                                 ].join(" "),
                             }, null, 2),
                         },
@@ -537,6 +550,7 @@ async function main() {
             // payIfTrusted が throw した時は署名していない（契約）。外側の catch で予約を戻す（11/22 証明の監査 adversary-N1）。
             if (typeof amountUsd === "number")
                 reservedUsd = amountUsd;
+            const paymentJournal = paymentJournalFromEnv(process.env);
             const result = await payIfTrusted({
                 resourceId,
                 signer: signer ?? UNCONFIGURED_SIGNER,
@@ -552,13 +566,13 @@ async function main() {
                 maxContentChars: max_content_chars,
                 contentDir: process.env[PAID_CONTENT_DIR_ENV],
                 paymentRpcUrl: process.env[PAYMENT_RPC_URL_ENV],
-                paymentJournal: paymentJournalFromEnv(process.env),
+                paymentJournal,
+                payerAddress: signer?.address ?? null,
+                svmPayerAddress: svmPayer?.signer.address ?? null,
                 allowRepeatPayment: allow_repeat_payment,
-                // payer が無いなら支払い先を**渡さない**。渡さなければ ALLOW でも第5段へ進めない。
-                // `ceiling.effective` は常に数（省略しない）。省略すると SDK 側が
-                // `policy.maxPerTxUsd` を見に行き、そこはツール入力から埋まり得る経路が残る。
-                // 常に上書きすることで、天井の入口を env の1本だけにする。
-                ...(payerReady ? { resource, payee, amountUsd, method, maxPerTxUsd: ceiling.effective, solanaRpcUrl: svmPayer?.rpcUrl } : {}),
+                // payer が無いなら payee と amount を渡さないが、resource は前の支払いの照会に使う。
+                ...(typeof resource === "string" ? { resource, method } : {}),
+                ...(payerReady ? { payee, amountUsd, maxPerTxUsd: ceiling.effective, solanaRpcUrl: svmPayer?.rpcUrl } : {}),
             });
             reservedUsd = null;
             if (typeof amountUsd === "number") {
@@ -576,14 +590,12 @@ async function main() {
                     ...result.refuse_reasons.filter((r) => r !== "payment_target_unknown"),
                     "payer_not_configured",
                 ];
-                // viem を先に言う。既定のインストールに viem は入らないので、鍵だけ設定した利用者が
-                // ここに来るのが最も多い経路。**この分岐は鍵の不在と viem の不在を区別できない**
-                // （理由コードを分けるのは会期後・WINDOW_PLAN 会期後 TODO #10）ので、両方を並べる。
-                result.summary = solanaPayee
+                const noPayer = solanaPayee
                     ? "This server has no Solana payer for this base58 payee. Set VOUCH_SOLANA_PAYER_SECRET_KEY and SOLANA_RPC_URL " +
                         `in its env block to enable payment. ${SOLANA_INSTALL_HINT} The Base payer is never used for a Solana payee. The decision above was still measured.`
                     : `This server has no payer. Set VOUCH_PAYER_PRIVATE_KEY in its env block to enable payment. ${VIEM_INSTALL_HINT} ` +
                         "This code cannot tell which of the two is missing. The decision above was still measured.";
+                result.summary = [noPayer, result.summary].filter(Boolean).join(" ");
             }
             // 切り下げたこと（と、読めない env を既定へ落としたこと）は応答から読めるようにする。
             // 新しい理由コードは作らない——天井を超えた 402 は既存の `price_above_ceiling` で拒否される。
@@ -641,7 +653,7 @@ async function main() {
     }, async ({ url, method, body, contentType, headers, max_content_chars, allow_repeat_payment, maxUsd, fallback, maxAttempts }) => {
         try {
             const signer = await resolvePayer();
-            const out = await runSafePayTool({ url, method, body, contentType, headers, maxContentChars: max_content_chars, allowRepeatPayment: allow_repeat_payment, maxUsd, fallback, maxAttempts }, { env: process.env, signer, fetch, paymentJournal: signer === null ? undefined : paymentJournalFromEnv(process.env) });
+            const out = await runSafePayTool({ url, method, body, contentType, headers, maxContentChars: max_content_chars, allowRepeatPayment: allow_repeat_payment, maxUsd, fallback, maxAttempts }, { env: process.env, signer, fetch, paymentJournal: paymentJournalFromEnv(process.env) });
             return { content: [{ type: "text", text: JSON.stringify(out, null, 2) }] };
         }
         catch (error) {

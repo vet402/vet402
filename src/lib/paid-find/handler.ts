@@ -8,7 +8,8 @@ import { paidCheckRails } from "@/lib/paid-check/config";
 import { handleBasePaidCore, type BaseCoreResponders } from "@/lib/paid-check/base-core";
 import { checkSignature, paymentRequirements } from "@/lib/x402/base-usdc";
 import type { PaymentStore } from "@/lib/payments/core/store";
-import { createPgPaymentStore, paymentCoreSchemaReady } from "@/lib/payments/core/store-pg";
+import { createPgPaymentStore } from "@/lib/payments/core/store-pg";
+import { paymentCoreBlocked, paymentCoreBlockedError, paymentCoreNotReadyResponse, paymentCoreStoreMode } from "@/lib/paid-check/route-store";
 import type { ChainResolver } from "@/lib/payments/core/resolve";
 import { createProUsdcChainResolver } from "@/lib/billing/pro-usdc-chain-resolver";
 import { getDb } from "@/lib/db/client";
@@ -48,9 +49,8 @@ export type PaidFindHandlerDeps = {
 };
 
 async function defaultPaymentStore(nowMs: number): Promise<PaymentStore | null> {
-  const db = getDb();
-  if (!db) return null;
-  return (await paymentCoreSchemaReady(db, nowMs)) ? createPgPaymentStore(db) : null;
+  if ((await paymentCoreStoreMode(nowMs)) !== "postgres") return null;
+  return createPgPaymentStore(getDb()!);
 }
 
 function payment402(request: NextRequest, rateHeaders: Record<string, string>, error?: string): NextResponse {
@@ -129,6 +129,10 @@ export async function handlePaidFind(
     return payment402(request, gate.headers);
   }
 
+  const coreMode = deps.paymentStore === undefined ? await paymentCoreStoreMode(Date.now()) : "postgres";
+  if (paymentCoreBlocked(coreMode)) {
+    return paymentCoreNotReadyResponse(exposeHeaders({}), true, paymentCoreBlockedError(coreMode));
+  }
   const store = deps.paymentStore !== undefined ? deps.paymentStore : await defaultPaymentStore(Date.now());
   if (!store) {
     return NextResponse.json(

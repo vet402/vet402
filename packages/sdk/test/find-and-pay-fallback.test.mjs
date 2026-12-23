@@ -4,13 +4,16 @@ import "./_fresh-guard.mjs";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
-import { findAndPay } from "../dist/index.js";
-import { world, payToOf } from "./_safe-pay-harness.mjs";
+import { findAndPay, AUTHORIZATION_USED_TOPIC } from "../dist/index.js";
+import { world, payToOf, USDC } from "./_safe-pay-harness.mjs";
 
 const A = "https://a.example/v1/q";
 const B = "https://b.example/v1/q";
 const C = "https://c.example/v1/q";
+const RPC = "https://rpc.example/base";
+const PAYER = "0xDB62BD202914609830fA656F87996b91be3Aa673";
 const H = "f".repeat(64);
+const pad = (h) => h.toLowerCase().replace(/^0x/, "").padStart(64, "0");
 const allow = (i, over = {}) => ({ verdict: "ALLOW", amount: "10000", payTo: payToOf(i), hash: H, ...over });
 const txOf = (url) => `0x${createHash("sha256").update(url).digest("hex")}`;
 
@@ -49,6 +52,59 @@ function withFind(sellers, alternatives, alter) {
 
 function payOpts(w, fetchImpl, over = {}) {
   return { account: w.signer, fetch: fetchImpl, signatureStore: memoryStore(), ...over };
+}
+
+/** Fake Base RPC: `authorizationState` and optional receipts for settlement txs. */
+function chainRpcFetch(inner, chain) {
+  const pad = (h) => h.toLowerCase().replace(/^0x/, "").padStart(64, "0");
+  return async (input, init) => {
+    const url = String(input instanceof Request ? input.url : input);
+    if (url === RPC) {
+      const { method, params, id } = JSON.parse(init.body);
+      if (chain.broken) return new Response("bad gateway", { status: 502 });
+      let result;
+      if (method === "eth_getTransactionReceipt") {
+        result = chain.receipts[params[0]] ?? null;
+      } else if (method === "eth_getBlockByNumber") {
+        result = { number: `0x${chain.head.toString(16)}`, timestamp: `0x${chain.time.toString(16)}` };
+      } else if (method === "eth_call") {
+        const nonce = `0x${params[0].data.slice(-64)}`;
+        result = `0x${pad(chain.used.has(nonce.toLowerCase()) ? "0x1" : "0x0")}`;
+      } else {
+        throw new Error(`unexpected rpc ${method}`);
+      }
+      return new Response(JSON.stringify({ jsonrpc: "2.0", id, result }), { status: 200, headers: { "content-type": "application/json" } });
+    }
+    const res = await inner(input, init);
+    const paid = new Headers(init?.headers).has("payment-signature");
+    if (paid && res.headers.get("payment-response")) {
+      const pr = JSON.parse(Buffer.from(res.headers.get("payment-response"), "base64").toString());
+      const nonce = chain.lastNonce ?? lastNonceFromSigner();
+      if (pr.transaction && nonce) {
+        const lower = nonce.toLowerCase();
+        chain.used.add(lower);
+        chain.receipts[pr.transaction] = {
+          status: "0x1",
+          logs: [{ address: USDC, topics: [AUTHORIZATION_USED_TOPIC, `0x${pad(PAYER)}`, lower] }],
+        };
+      }
+    }
+    return res;
+  };
+}
+
+let lastNonceFromSigner = () => null;
+function signerWithNonce(base) {
+  let lastNonce = null;
+  lastNonceFromSigner = () => lastNonce;
+  const signer = {
+    address: base.address,
+    signTypedData: async (t) => {
+      if (t.primaryType === "TransferWithAuthorization") lastNonce = t.message.nonce;
+      return base.signTypedData(t);
+    },
+  };
+  return { signer, lastNonce: () => lastNonce };
 }
 
 function rejectPayment(status, settlement) {
@@ -361,5 +417,75 @@ test("the same URL with a different request body may be signed, and the same bod
   });
   assert.equal(third.status, "paid_outcome_unknown");
   assert.notEqual(third.evidence.nonce, first.evidence.nonce);
+  assert.equal(w.seen.eip3009.length, 2);
+});
+
+test("chain used but the answer body was cut: second findAndPay signs nothing and paymentState is paid", async () => {
+  const chain = { time: Math.floor(Date.now() / 1000), head: 100, used: new Set(), receipts: {}, broken: false, lastNonce: null };
+  let lastNonce = () => null;
+  const { w, fetchImpl: inner } = withFind({ [A]: allow(0), [B]: allow(1) }, [A, B], async (url, init, next) => {
+    const headers = new Headers(init?.headers);
+    if (url === A && headers.has("payment-signature")) {
+      const ok = await next();
+      chain.lastNonce = lastNonce();
+      if (chain.lastNonce) chain.used.add(chain.lastNonce.toLowerCase());
+      return new Response(new ReadableStream({
+        pull(c) { c.error(new TypeError("connection reset during body")); },
+      }), { status: ok.status, headers: ok.headers });
+    }
+    return undefined;
+  });
+  const wrapped = signerWithNonce(w.signer);
+  lastNonce = wrapped.lastNonce;
+  w.signer = wrapped.signer;
+  const fetchImpl = chainRpcFetch(inner, chain);
+  const store = memoryStore();
+  const opts = payOpts(w, fetchImpl, { signatureStore: store, maxCandidates: 1, rpcUrl: RPC, chainCheckMs: 0 });
+  const first = await findAndPay({ q: "weather" }, undefined, opts);
+  assert.equal(first.status, "paid_outcome_unknown");
+  assert.equal(first.paymentState, "paid");
+  assert.equal(first.evidence.txHash, txOf(A));
+  assert.equal(w.seen.eip3009.length, 1);
+  const second = await findAndPay({ q: "weather" }, undefined, opts);
+  assert.equal(second.paymentState, "paid");
+  assert.equal(w.seen.eip3009.length, 1);
+});
+
+test("a receipt hash with an unreadable chain: may_have_paid, separate from a bare 500", async () => {
+  const chain = { time: Math.floor(Date.now() / 1000), head: 100, used: new Set(), receipts: {}, broken: true, lastNonce: null };
+  let lastNonce = () => null;
+  const { w, fetchImpl: inner } = withFind({ [A]: allow(0) }, [A], async (url, init, next) => {
+    const headers = new Headers(init?.headers);
+    if (url === A && headers.has("payment-signature")) {
+      const ok = await next();
+      chain.lastNonce = lastNonce();
+      return new Response("boom", { status: 500, headers: ok.headers });
+    }
+    return undefined;
+  });
+  const wrapped = signerWithNonce(w.signer);
+  lastNonce = wrapped.lastNonce;
+  w.signer = wrapped.signer;
+  const fetchImpl = chainRpcFetch(inner, chain);
+  const store = memoryStore();
+  const opts = payOpts(w, fetchImpl, { signatureStore: store, maxCandidates: 1, rpcUrl: RPC, chainCheckMs: 0 });
+  const first = await findAndPay({ q: "weather" }, undefined, opts);
+  assert.equal(first.paymentState, "may_have_paid");
+  assert.equal(first.evidence.txHash, txOf(A));
+  const failOnly = withFind({ [A]: allow(0, { paid: "fail500" }) }, [A]);
+  const failFirst = await findAndPay({ q: "other" }, undefined, payOpts(failOnly.w, failOnly.fetchImpl, { signatureStore: memoryStore(), maxCandidates: 1 }));
+  assert.equal(failFirst.paymentState, "may_have_paid");
+  assert.equal(failFirst.evidence.txHash, null);
+  const second = await findAndPay({ q: "weather" }, undefined, opts);
+  assert.equal(second.paymentState, "may_have_paid");
+  assert.equal(w.seen.eip3009.length, 1);
+});
+
+test("after a full delivery the same job may be purchased again", async () => {
+  const { w, fetchImpl } = withFind({ [A]: allow(0) }, [A]);
+  const store = memoryStore();
+  const opts = payOpts(w, fetchImpl, { signatureStore: store, maxCandidates: 1 });
+  assert.equal((await findAndPay({ q: "weather" }, undefined, opts)).paymentState, "paid");
+  assert.equal((await findAndPay({ q: "weather" }, undefined, opts)).paymentState, "paid");
   assert.equal(w.seen.eip3009.length, 2);
 });

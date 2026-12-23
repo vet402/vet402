@@ -211,11 +211,21 @@ export async function checkSignature(p: PaymentPayload): Promise<boolean> {
 export type VerifyResult = { isValid: boolean; invalidReason?: string; payer?: string };
 export type SettleResult = { success: boolean; errorReason?: string; transaction: string; network?: string; payer?: string; amount?: string };
 
+const OWN_RESOURCE = {
+  url: "https://vet402.com/api/v1/rwa/paid/facts",
+  description: "vet402 RWA facts",
+  mimeType: "application/json",
+} as const;
+
+/**
+ * The payer's own `resource` is not forwarded. Its URL holds the wallet address that was looked up. The signature
+ * does not cover it, and x402 v2 makes it optional, so a payload without one stays as it came.
+ */
 function withOwnResource(payment: PaymentPayload): PaymentPayload {
-  const sent = (payment as { resource?: { url?: unknown } }).resource;
-  if (sent === undefined) return payment;
-  const url = typeof sent?.url === "string" && sent.url.length <= 300 ? sent.url : "https://vet402.com/api/v1/rwa/paid/facts";
-  return { ...payment, resource: { url, description: "vet402 RWA facts", mimeType: "application/json" } } as PaymentPayload;
+  const { extensions: _drop, ...rest } = payment as PaymentPayload & { extensions?: unknown };
+  void _drop;
+  if ((payment as { resource?: unknown }).resource === undefined) return rest as PaymentPayload;
+  return { ...rest, resource: { ...OWN_RESOURCE } } as PaymentPayload;
 }
 
 type FacilitatorReply<T> = { ok: boolean; status: number; body: T | null };

@@ -3,10 +3,13 @@ info:
   title: vet402 API
   version: 1.0.0
   description: |
-    Independent verification for the x402 agent-payment economy. Scores payee
-    wallets and ERC-8004 agents on Base, returns a 0-100 score with an
-    ALLOW/WARN/BLOCK recommendation, and publishes what happened after those
-    verdicts.
+    Independent verification for the x402 agent-payment economy. vet402 pays x402
+    endpoints with its own funds, re-reads each payment on-chain, records what came
+    back, and publishes an ALLOW, WARN, or BLOCK recommendation. Those purchases, free
+    probes of the endpoint, and the seller's own declaration feed the recommendation.
+    The legacy 0-100 payee wallet score is deprecated since 2026-09-02 and kept
+    only for callers still migrating. Use GET /api/v1/check or the decision routes
+    for seller checks before payment.
 
     **Disclaimer:** Scores are informational only and do not constitute a guarantee,
     credit assessment, or investment advice. Every response that carries a score or
@@ -142,7 +145,7 @@ tags:
   - name: Usage
     description: Decision call counts for one chain and one UTC month
   - name: MCP
-    description: The hosted MCP entry at https://vet402.com/mcp (read only, no key. Key-less tool calls other than check_x402_seller count toward the free daily limit)
+    description: The hosted MCP entry at https://vet402.com/mcp (no key. Two approval tools are not read-only. Key-less tool calls other than check_x402_seller count toward the free daily limit)
   - name: RWA
     description: vet402 /rwa — a wallet's Stock Token track record on Robinhood Chain (4663), reconstructed from public chain data. Measurement only; no opinion field.
 
@@ -2570,32 +2573,45 @@ paths:
       summary: Hosted MCP server (Streamable HTTP, stateless). Public URL https://vet402.com/mcp
       description: |
         Since 2026-10-28. A Model Context Protocol server over Streamable HTTP.
-        `https://vet402.com/mcp` is rewritten to this path. Read only and
-        key-less. Without an API key, every tool except check_x402_seller counts toward the free calls of the IP for the UTC day (100, shared with `GET /api/v1/check`, `GET /api/v1/decision` and `GET /api/v1/resources/{resourceId}/decision`). Past that a counted tool answers isError with `keyless_daily_limit` and `get_key_url`. A call with a valid API key is not counted. It serves protocol revision `2025-06-18` (with `initialize`)
+        `https://vet402.com/mcp` is rewritten to this path. Key-less. Without an API key, every tool except check_x402_seller counts toward the free calls of the IP for the UTC day (100, shared with `GET /api/v1/check`, `GET /api/v1/decision` and `GET /api/v1/resources/{resourceId}/decision`). Past that a counted tool answers isError with `keyless_daily_limit` and `get_key_url`. A call with a valid API key is not counted. It serves protocol revision `2025-06-18` (with `initialize`)
         and `2026-07-28` (stateless, `server/discover`) from the same URL and
         keeps no session. The body is a single JSON-RPC 2.0 message.
 
-        Tools (all with `readOnlyHint: true`, `destructiveHint: false`,
-        `idempotentHint: true`, `openWorldHint: false` and an `outputSchema`):
+        Tools (each with an `outputSchema`. `readOnlyHint` is true except on
+        `request_payment_approval` and `get_payment_approval`, and
+        `destructiveHint` is false except on `get_payment_approval`, which
+        clears the signed header once it has returned it):
         `check_x402_seller` (what happened when vet402 paid an x402 URL, with
         the transaction of each attempt), `check_my_x402_endpoint` (the public
         seller page of a host, the catalogs it is listed in and when vet402 can
         buy again), `find_x402_sellers` (listings matching a query with the same
         Wilson ranking as GET /api/v1/find), `check_payment_proof` (chain read
-        of a payment), and `check_8004_agent` (ERC-8004 feedback proof
-        re-read, same JSON as GET /api/v1/erc8004/check). Each tool
-        result carries `as_of` and `method_url`. `check_x402_seller` and
+        of a payment), `check_8004_agent` (ERC-8004 feedback proof
+        re-read, same JSON as GET /api/v1/erc8004/check),
+        `check_after_payment` (chain read of a payment your wallet sent, same
+        read as POST /api/v1/after-pay), `check_nearai_attestation` (the latest
+        NEAR AI attestation snapshot vet402 verified), `check_concordium_agent`
+        (CIS-8004 badge and vet402 verdict of a Concordium testnet agent),
+        `get_purchase_receipts` (signed receipts of purchases vet402 made),
+        `safe_pay_plan` (a plan the caller's own wallet can sign),
+        `gateway_pay_plan` (Circle Gateway balance of an address and the
+        sellers it could pay), `request_payment_approval` (opens a payment
+        request of up to 5 USDC for a human to sign), `get_payment_approval`
+        (its status and, once, the signed header), and `check_github_repo`
+        (x402 findings for one public GitHub repository). `as_of` and
+        `method_url` are in a result when that tool's `outputSchema` lists them. `check_x402_seller` and
         `check_my_x402_endpoint` also carry `record_url` at the top level, and
         `find_x402_sellers` carries it per row. Each result is
         returned as `structuredContent` and as the same JSON in a text block.
 
         Limits: 120 requests per minute per IP (`MCP_RATE_PER_MIN`), 30 per
         minute per IP for `find_x402_sellers` (`MCP_FIND_RATE_PER_MIN`) and
-        30 per         minute per IP for `check_my_x402_endpoint`
+        30 per minute per IP for `check_my_x402_endpoint`
         (`MCP_SELLER_RATE_PER_MIN`), 20 per minute per IP for `check_payment_proof`
         (shared with POST /api/v1/payment-proof), 10 per minute per IP for
         `request_payment_approval`, 30 per minute per IP for `get_payment_approval`,
         30 per minute per IP for `check_8004_agent` (shared with GET /api/v1/erc8004/check),
+        15 per minute per IP for `gateway_pay_plan` (`MCP_GATEWAY_RATE_PER_MIN`),
         and 6 per minute per IP for `check_github_repo`, each on top of the first. The
         request body is capped at 64 KB and JSON-RPC batches are refused.
         Most tools read vet402's own database. The tools that also send outbound
@@ -2800,7 +2816,7 @@ paths:
         "429":
           description: rate_limited (only before a payment is offered), or resend_limit_reached (the payment is made, and this caller has received the check 10 times, or the MPP transaction has reached 200 answers)
         "502":
-          description: facilitator_unavailable at verify (not charged)
+          description: "facilitator_unavailable at verify (not charged). `detail` says when the same signature can be sent again and when to sign again."
         "503":
           description: "paid_check_not_configured, facilitator_unconfigured, too_slow_retry, payment_pending (MPP: the transaction is not final yet) or temporarily_unavailable (the payment records cannot be read). For the last two, send the same header again and do not pay again."
 
@@ -4277,7 +4293,7 @@ paths:
                   free_request: { type: string }
         "429": { description: Rate limited }
         "500": { description: "record_failed: vet402 could not store the request. charged is true with the transaction when the payment settled, or unknown when vet402 could not tell. The answer carries the id. The request closes as refused within about an hour (read it with GET ?id=), and the operator returns the same amount of USDC to the paying wallet within 7 days of the paid request." }
-        "502": { description: "facilitator_unavailable (no charge), or payment_unconfirmed: the facilitator did not say whether the payment settled (charged unknown, X-Payment-Status unknown). vet402 does not measure for a payment_unconfirmed request. The answer carries the id to read it with GET ?id=. If that payment moved on chain, the operator returns the same amount of USDC to the paying wallet within 7 days of the paid request." }
+        "502": { description: "facilitator_unavailable (no charge. `detail` says when the same signature can be sent again and when to sign again), or payment_unconfirmed: the facilitator did not say whether the payment settled (charged unknown, X-Payment-Status unknown). vet402 does not measure for a payment_unconfirmed request. The answer carries the id to read it with GET ?id=. If that payment moved on chain, the operator returns the same amount of USDC to the paying wallet within 7 days of the paid request." }
         "503":
           description: |
             spending_halted (vet402 has stopped its own purchases),
@@ -6160,7 +6176,7 @@ paths:
         "429":
           description: rate_limited, or resend_limit_reached (the payment is made, and this caller has received the record 10 times)
         "502":
-          description: facilitator_unavailable at verify (not charged)
+          description: "facilitator_unavailable at verify (not charged). `detail` says when the same signature can be sent again and when to sign again."
         "503":
           description: facilitator_unconfigured, too_busy, feed_unavailable or too_slow_retry (not charged). temporarily_unavailable has charged unknown when the payment records could not be read.
 
@@ -9779,14 +9795,21 @@ paths:
         signature returns 409 `seller_plan_payment_open` with `charged` false
         and is not settled. An earlier signature the facilitator refused
         before settle holds back only new signatures from the same wallet, until
-        the time in `detail`. That earlier signature is not used again: sign a new
-        one after that time. Two new signatures for the same host at the same
+        `retry_at`. vet402 never settles that earlier signature. Two new
+        signatures for the same host at the same
         time settle at most one; the other is 409 `seller_plan_payment_open`.
         The 409 body has `retry_after_sec` and `retry_at` (also the
-        `Retry-After` header): when an earlier payment that is not yours is
-        expected to close, so a new signature can be sent.
-        When vet402 reads the earlier payment on chain as
-        paid, the plan is applied from it and the new signature is not used.
+        `Retry-After` header). When the earlier payment is still being checked,
+        the body also has `earlier_payment` `checking` and `retry_at` is one
+        minute away. `detail` has four sentences: an earlier payment for this host is still
+        being checked or not finished yet, if it is yours send that same
+        PAYMENT-SIGNATURE again to read its result, otherwise sign a new
+        authorization after `retry_at`, and this signature will not be charged.
+        When vet402 reads the earlier payment on chain as paid, the plan is
+        applied from it and the new signature is not used. Sending a signature
+        that was refused with 409 `seller_plan_payment_open` again later returns
+        409 `seller_plan_signature_refused` with `charged` false and does not
+        settle.
         A cron reads unfinished payments on chain and applies the plan without
         a resend. On HTTP 200, `charged` says whether this call took a payment.
         The first settle and a later extend set `charged` true. The same
@@ -9825,8 +9848,10 @@ paths:
         `already_paid` true: the plan is paid, and nothing more is owed.
 
         When an earlier payment for the host turns out to be paid, a new signature
-        is not used, and sending that new signature again is 409
-        `seller_plan_signature_refused`.
+        is not used. Sending that new signature again is 409
+        `seller_plan_signature_refused` with `charged` false, from the browser pay
+        flow and from the API. Send the PAYMENT-SIGNATURE of the earlier payment to
+        read its result. To pay, sign a new authorization.
 
         The x402Client in @x402/core (used by @x402/fetch) refuses to sign a payment
         above $1 by default. Set the cap in the client config to the price in the
@@ -9891,9 +9916,16 @@ paths:
           description: >
             payment_already_used, authorization_conflict, or
             seller_plan_payment_open (an earlier payment for the host is not
-            finished; resend that signature), or
-            seller_plan_signature_refused (an earlier payment applied the plan,
-            so this signature is not used). charged false. Not settled.
+            finished; send that payment's PAYMENT-SIGNATURE to read its result,
+            and do not expect this new signature to settle. Resending it
+            returns seller_plan_signature_refused), or
+            seller_plan_signature_refused (this signature was refused at
+            seller_plan_payment_open, or an earlier payment applied the plan so
+            this signature is not used). charged false. Not settled. No
+            Retry-After header on seller_plan_signature_refused. Do not send a
+            refused signature again. When vet402 could not save the refusal,
+            the answer is the same, and a resend after the earlier payment has
+            closed can be settled.
             payment_already_used has charged `unknown` when the signature was
             used on chain before vet402 had a record of it. The plan is not
             applied then, and `detail` says to write to support@vet402.com with

@@ -5,6 +5,7 @@ import assert from "node:assert/strict";
 import { existsSync } from "node:fs";
 import { resolve } from "node:path";
 import { createOfficialWorld, SELLER } from "./_official-x402-seller.mjs";
+import { vet402TmpDir } from "./_vet402-tmp.js";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type Any = any;
@@ -12,6 +13,12 @@ const PRICE = 10_000n;
 const DIST = process.env.ADAPTER_DIST ?? "dist";
 const load = (path: string): Promise<Any> => import(resolve("packages", path));
 const missing = ["langchain", "ai-sdk", "agentkit"].filter((p) => !existsSync(resolve("packages", p, "node_modules/@vet402/sdk")));
+const postJson = (url: string, body: string) => ({
+  url,
+  method: "POST",
+  body,
+  headers: { "content-type": "application/json" },
+});
 
 const adapters: Record<string, (options: Any) => Promise<(args: Any) => Promise<Any>>> = {
   langchain: async (options) => {
@@ -176,6 +183,124 @@ for (const [name, make] of Object.entries(adapters)) {
     const r = await call({ url: `${SELLER}/v2/quote` });
     assert.equal(w.moved(), 0n);
     assert.match(r.guidance, /signed nothing.*could not be read/);
+  });
+
+  test(`${name}: an unsettled payment, then host_not_allowed on another body, stays not_paid with one signature`, options, async () => {
+    const w: Any = createOfficialWorld();
+    const call = await fresh(w);
+    const first = postJson(`${SELLER}/v2/cut`, '{"q":"one"}');
+    assert.equal((await call(first)).paymentState, "paid");
+    const blocked = await make({ account: w.buyer, fetch: w.fetch, allowedHosts: ["other.example"], maxUsd: 0.05 });
+    const denied = await blocked(postJson(`${SELLER}/v2/cut`, '{"q":"two"}'));
+    assert.deepEqual([denied.reasonCodes[0], denied.paymentState], ["host_not_allowed", "not_paid"]);
+    assert.equal(w.moved(), PRICE);
+  });
+
+  test(`${name}: an unsettled payment, then host_not_allowed on the same body, still reports it in the same process`, options, async () => {
+    const w: Any = createOfficialWorld();
+    const call = await fresh(w);
+    const req = postJson(`${SELLER}/v2/cut`, '{"q":"one"}');
+    assert.equal((await call(req)).status, "failed");
+    const blocked = await make({
+      account: w.buyer,
+      fetch: w.fetch,
+      allowedHosts: ["other.example"],
+      maxUsd: 0.05,
+    });
+    const r = await blocked(req);
+    assert.equal(r.reasonCodes[0], "host_not_allowed");
+    assert.equal(r.paymentState, "paid");
+    assert.ok(r.receipt?.nonce);
+    assert.equal(w.moved(), PRICE);
+  });
+
+  test(`${name}: after a restart, unsettled then host_not_allowed on another body stays not_paid`, options, async () => {
+    const { createFilePaymentJournal } = await load("sdk/dist/index.js");
+    const w: Any = createOfficialWorld();
+    const journal = createFilePaymentJournal(vet402TmpDir(`ap-${name}`));
+    const pay = await make({ account: w.buyer, fetch: w.fetch, allowedHosts: ["seller.example"], maxUsd: 0.05, paymentJournal: journal });
+    const req = postJson(`${SELLER}/v2/cut`, '{"q":"one"}');
+    assert.equal((await pay(req)).paymentState, "paid");
+    const signatures = w.seen.authorizations.length;
+    const { resetPaymentGuardForTests } = await load("sdk/dist/payment-guard.js");
+    resetPaymentGuardForTests();
+    const retry = await make({
+      account: w.buyer,
+      fetch: w.fetch,
+      allowedHosts: ["other.example"],
+      maxUsd: 0.05,
+      paymentJournal: journal,
+    });
+    const r = await retry(postJson(`${SELLER}/v2/cut`, '{"q":"two"}'));
+    assert.deepEqual([r.reasonCodes[0], r.paymentState], ["host_not_allowed", "not_paid"]);
+    assert.equal(w.seen.authorizations.length, signatures);
+    assert.equal(w.moved(), PRICE);
+  });
+
+  test(`${name}: a numeric method still sees an earlier payment on the same URL and body`, options, async () => {
+    const w: Any = createOfficialWorld();
+    const call = await fresh(w);
+    const paid = postJson(`${SELLER}/v2/cut`, '{"q":"one"}');
+    assert.equal((await call(paid)).paymentState, "paid");
+    const odd = await call({ url: `${SELLER}/v2/cut`, method: 42 as Any, body: '{"q":"one"}' });
+    assert.equal(odd.reasonCodes[0], "tool_input_invalid_method");
+    assert.equal(odd.paymentState, "paid");
+    assert.equal(w.moved(), PRICE);
+  });
+
+  test(`${name}: an object body still sees an earlier payment on the same URL`, options, async () => {
+    const w: Any = createOfficialWorld();
+    const call = await fresh(w);
+    const paid = postJson(`${SELLER}/v2/cut`, '{"q":"one"}');
+    assert.equal((await call(paid)).paymentState, "paid");
+    const blob = await call({ url: `${SELLER}/v2/cut`, method: "POST", body: { q: "one" } });
+    assert.equal(blob.reasonCodes[0], "tool_input_invalid_body");
+    assert.equal(blob.paymentState, "paid");
+    assert.equal(w.moved(), PRICE);
+  });
+
+  test(`${name}: may_have_paid with answer_empty never says the money moved in guidance`, options, async () => {
+    const w: Any = createOfficialWorld();
+    w.chain.down = true;
+    const call = await fresh(w, { chainCheckMs: 0 });
+    const r = await call({ url: `${SELLER}/v2/s204.norsp` });
+    assert.equal(r.paymentState, "may_have_paid");
+    assert.ok(r.reasonCodes.includes("answer_empty"));
+    assert.doesNotMatch(r.guidance, /The money moved/);
+    assert.match(r.guidance, /may have gone through/);
+    assert.equal(w.moved(), PRICE);
+  });
+
+  test(`${name}: a seller answer without headers.get does not throw`, options, async () => {
+    const w: Any = createOfficialWorld();
+    const real = w.fetch;
+    w.fetch = async (input: Any, init: Any) => {
+      const paying = new Headers(init?.headers).has("payment-signature");
+      const res = await real(input, init);
+      return paying && String(input).startsWith(SELLER) ? { status: 200 } : res;
+    };
+    const call = await fresh(w);
+    const r = await call({ url: `${SELLER}/v2/quote` });
+    assert.equal(r.paymentState, "paid");
+    assert.equal(r.responseStatus, 200);
+    assert.equal((await call({ url: `${SELLER}/v2/quote` })).paymentState, "paid");
+    assert.equal(w.moved(), PRICE);
+  });
+
+  test(`${name}: a seller answer without headers.get still returns what was bought`, options, async () => {
+    const w: Any = createOfficialWorld();
+    const real = w.fetch;
+    w.fetch = async (input: Any, init: Any) => {
+      const paying = new Headers(init?.headers).has("payment-signature");
+      const res = await real(input, init);
+      return paying && String(input).startsWith(SELLER) ? { status: 200, headers: {}, text: async () => "what was bought" } : res;
+    };
+    const call = await fresh(w);
+    const r = await call({ url: `${SELLER}/v2/quote` });
+    assert.equal(r.paymentState, "paid");
+    assert.equal(r.responseStatus, 200);
+    assert.equal(r.responseBody, "what was bought");
+    assert.equal(w.moved(), PRICE);
   });
 
   for (const [what, answer] of [

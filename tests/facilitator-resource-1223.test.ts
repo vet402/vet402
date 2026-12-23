@@ -5,18 +5,26 @@
 import { test, after } from "node:test";
 import assert from "node:assert/strict";
 import { generateKeyPairSync } from "node:crypto";
-import { settlePayment, verifyPayment } from "@/lib/x402/cdp-facilitator";
+import { readFileSync } from "node:fs";
+import { mergePayload, settlePayment, verifyPayment } from "@/lib/x402/cdp-facilitator";
 import { setPayerCodeReaderForTest } from "@/lib/x402/next-step";
 import { settlePayment as dexterSettle, verifyPayment as dexterVerify, type PaymentPayload } from "../packages/rwa/x402";
 import { paymentRequired } from "@/lib/x402/base-usdc";
 import { paidCheckDiscovery } from "@/lib/paid-check/bazaar";
 import { paidFindDiscovery } from "@/lib/paid-find/bazaar";
+import { handlePaidFind } from "@/lib/paid-find/handler";
 import { priorityRetestX402Body } from "@/lib/observatory/priority-retest-intake";
+import { FACILITATOR_UNAVAILABLE_SIGN_AGAIN_DETAIL } from "@/lib/x402/next-step";
+import { NextRequest } from "next/server";
+import { createMemoryPaymentStore } from "@/lib/payments/core/store-memory";
+import { overageResource } from "@/lib/keyless-daily/x402-response";
+import { sellerPlanResourceUrl } from "@/lib/billing/seller-plan-terms";
 import { freshAccount } from "./helpers/receive-payment-signers";
 import { keylessWorld, proWorld, read, sellerPlanWorld, type ReceiveWorld } from "./helpers/receive-worlds";
 import { standardPaymentSignature } from "./helpers/x402-standard-client";
 
 const DESCRIPTION_MAX = 500;
+const PAY_ADDR = "0x6777E11fB0A7917b8110B7dab9188AA3F6D23986";
 const { privateKey } = generateKeyPairSync("ec", { namedCurve: "P-256" });
 const saved = { id: process.env.CDP_API_KEY_ID, secret: process.env.CDP_API_KEY_SECRET };
 process.env.CDP_API_KEY_ID = "test";
@@ -30,13 +38,13 @@ after(() => {
   }
 });
 
-type Sent = { path: string; description: string };
+type Sent = { path: string; description: string; url?: string };
 function fakeCdp(sent: Sent[]): typeof fetch {
   return (async (url: string, init: RequestInit) => {
     const { paymentPayload } = JSON.parse(String(init.body));
     const description = String(paymentPayload.resource?.description ?? "");
     const path = String(url).split("/").pop()!;
-    sent.push({ path, description });
+    sent.push({ path, description, url: paymentPayload.resource?.url });
     if (description.length > DESCRIPTION_MAX) return Response.json({ errorType: "invalid_request" }, { status: 400 });
     return path === "verify"
       ? Response.json({ isValid: true })
@@ -105,11 +113,19 @@ for (const [name, make] of DOORS) {
     assert.equal(res.status, 502);
     assert.equal(body.charged, false);
     assert.match(body.detail ?? "", /^Nothing was charged\./);
-    assert.match(body.detail ?? "", /in a minute/);
-    // 案内どおりにすると本当に通るか: 「同じ署名を送って」と言う口は、同じ署名をもう一度確かめに行く。
-    const again = await read(await w.pay(header));
-    if (/same signature/.test(body.detail ?? "")) assert.equal(again.error, "facilitator_unavailable");
-    else assert.match(body.detail ?? "", /Sign again/);
+  // 案内どおりにすると本当に通るか。同じ署名をもう一度送ると、確かめに行く口は 502、行を閉じた口（売り手枠）は 402。
+    const closes = name === "seller plan";
+    assert.match(
+      body.detail ?? "",
+      closes ? /This signature is closed\. Sign again/ : /Send the same signature again while at least 36 seconds/,
+    );
+    if (closes) assert.doesNotMatch(body.detail ?? "", /same signature/i);
+    const resent = await w.pay(header);
+    assert.equal(resent.status, closes ? 402 : 502);
+    if (closes) {
+      const fresh = await standardPaymentSignature((await w.unsigned()).headers.get("PAYMENT-REQUIRED")!, freshAccount());
+      assert.equal((await w.pay(fresh)).status, 502, "a new signature reaches the payment service again");
+    }
   });
 }
 
@@ -124,10 +140,107 @@ test("every other paid route's own 402 description fits too", () => {
   for (const d of all) assert.ok(d.length <= DESCRIPTION_MAX, `${d.length}: ${d.slice(0, 60)}`);
 });
 
-test("Dexter (USDG): the payer's long description is not forwarded", async () => {
+// 買い手の書いた resource は URL も説明も渡さない（2026-12-23）。URL には調べた財布のアドレスが入る。
+test("mergePayload drops payer extensions and keeps only vet402 bazaar", () => {
+  const payer = {
+    x402Version: 2,
+    accepted: {},
+    payload: {},
+    extensions: { bazaar: { evil: true }, note: "x".repeat(100) },
+  } as never;
+  const url = "https://vet402.com/api/v1/paid/check?url=https%3A%2F%2Fshop.example";
+  const discovery = paidCheckDiscovery(url);
+  const discovered = mergePayload(payer, url, { discovery });
+  assert.deepEqual(Object.keys((discovered.extensions ?? {}) as object), ["bazaar"]);
+  const off = mergePayload(payer, url, { bazaar: false });
+  assert.equal(off.extensions, undefined);
+});
+
+test("Dexter (USDG): neither the payer's URL nor the payer's description is forwarded", async () => {
+  for (const url of ["https://vet402.com/api/v1/rwa/paid/facts/0xE9B08727131E34010b34006c660D4c1B436EC25f", "https://elsewhere.example/x?q=1", "", undefined]) {
+    const sent: Sent[] = [];
+    const payment = { x402Version: 2, payload: {}, resource: { url, description: "x".repeat(5000) } } as unknown as PaymentPayload;
+    await dexterVerify(payment, fakeCdp(sent));
+    await dexterSettle(payment, fakeCdp(sent));
+    assert.deepEqual(sent, ["verify", "settle"].map((path) => ({ path, description: "vet402 RWA facts", url: "https://vet402.com/api/v1/rwa/paid/facts" })));
+  }
+});
+
+test("Dexter (USDG): only resource changes, and a payload without one is sent as it came", async () => {
+  const bodies: Record<string, unknown>[] = [];
+  const capture = (async (_url: string, init: RequestInit) => {
+    bodies.push(JSON.parse(String(init.body)).paymentPayload);
+    return Response.json({ isValid: true });
+  }) as unknown as typeof fetch;
+  const plain = { x402Version: 2, accepted: { amount: "10000" }, payload: { signature: "0x12", permit2Authorization: { nonce: "7" } } };
+  await dexterVerify(plain as unknown as PaymentPayload, capture);
+  await dexterVerify({ ...plain, resource: { url: "https://elsewhere.example/" } } as unknown as PaymentPayload, capture);
+  assert.deepEqual(bodies[0], plain);
+  const { resource: _ours, ...rest } = bodies[1]!;
+  void _ours;
+  assert.deepEqual(rest, plain);
+});
+
+test("privacy policy: what CDP and Dexter receive matches what the code sends", () => {
+  const text = readFileSync("src/app/legal/privacy/page.tsx", "utf8").replace(/\{\/\*[\s\S]*?\*\/\}/g, " ").replace(/<\/?code>/g, "").replace(/\{" "\}/g, " ").replace(/\s+/g, " ");
+  assert.doesNotMatch(text, /passed as the paying client sent it/);
+  assert.match(text, /vet402 writes that URL itself and does not pass on the URL or the description the client sent\./);
+  assert.match(text, /a fixed vet402 URL in place of the one the client sent/);
+  assert.match(text, /There are three cases where the URL says more\. .* wallet address you looked up\. .* names the seller host\. .* path holds that id, which identifies the listing being checked\./);
+  assert.match(text, /Coinbase Developer Platform\W.{0,400}payment nonce, the time limits, the amount/);
+  const decision = `https://vet402.com/api/v1/resources/${"ab".repeat(32)}/decision`;
+  assert.equal(overageResource(`${decision}?url=secret`).url, decision, "the id stays in the path, the query is dropped");
+  assert.match(sellerPlanResourceUrl("shop.example"), /shop\.example/);
+  // 文の根拠: 既定の経路（RWA の Base）も、買い手の resource でなく呼び手が渡す vet402 の URL を送る。
+  const mine = "https://vet402.com/api/v1/rwa/paid/base/facts/0xE9B08727131E34010b34006c660D4c1B436EC25f";
+  const payer = { x402Version: 2, accepted: {}, payload: {}, resource: { url: "https://elsewhere.example/?q=1", description: "mine" } } as never;
+  for (const merge of [{}, { bazaar: false }, { discovery: paidCheckDiscovery(`${mine}?url=secret`) }]) {
+    const merged = mergePayload(payer, mine, merge).resource as { url: string; description?: string };
+    assert.equal(merged.url, mine);
+    assert.notEqual(merged.description, "mine");
+  }
+});
+
+test("paid find forwards vet402 discovery URL to the facilitator, not the payer echo", async () => {
+  const savedPay = process.env.PAID_CHECK_BASE_PAYTO;
+  process.env.PAID_CHECK_BASE_PAYTO = PAY_ADDR;
   const sent: Sent[] = [];
-  const payment = { x402Version: 2, payload: {}, resource: { url: "https://vet402.com/x", description: "x".repeat(5000) } } as unknown as PaymentPayload;
-  await dexterVerify(payment, fakeCdp(sent));
-  await dexterSettle(payment, fakeCdp(sent));
-  assert.deepEqual(sent.map((s) => s.description), ["vet402 RWA facts", "vet402 RWA facts"]);
+  const cdp = through(sent);
+  const url = "https://vet402.com/api/v1/paid/find?q=weather";
+  const terms = await handlePaidFind(new NextRequest(url), {
+    paymentStore: createMemoryPaymentStore(),
+    handleFind: async () => Response.json({ hits: [] }),
+  });
+  assert.equal(terms.status, 402);
+  const header = await standardPaymentSignature(terms.headers.get("PAYMENT-REQUIRED")!, freshAccount());
+  await handlePaidFind(new NextRequest(url, { headers: { "PAYMENT-SIGNATURE": header } }), {
+    paymentStore: createMemoryPaymentStore(),
+    handleFind: async () => Response.json({ hits: [] }),
+    ...cdp,
+    settlePayment: async () => ({ kind: "failed", result: { success: false, errorReason: "insufficient_funds", transaction: "" } }) as never,
+  });
+  const expected = (paidFindDiscovery(url).resource as { url: string }).url;
+  for (const s of sent) assert.equal(s.url, expected, JSON.stringify(sent));
+  if (savedPay === undefined) delete process.env.PAID_CHECK_BASE_PAYTO;
+  else process.env.PAID_CHECK_BASE_PAYTO = savedPay;
+});
+
+test("priority retest 402 uses a vet402 URL that fits the facilitator limit", () => {
+  const body = priorityRetestX402Body("https://vet402.com/api/v1/paid/check?url=https%3A%2F%2Fshop.example", PAY_ADDR);
+  assert.ok(body.resource.description.length <= DESCRIPTION_MAX);
+  assert.match(body.resource.url, /^https:\/\/vet402\.com\//);
+});
+
+test("seller plan: facilitator outage 402 detail matches the sign-again copy", async () => {
+  const w = await sellerPlanWorld();
+  const terms = (await w.unsigned()).headers.get("PAYMENT-REQUIRED")!;
+  w.deps.verifyPayment = async () => {
+    throw new Error("facilitator down");
+  };
+  const sig = await standardPaymentSignature(terms, freshAccount());
+  await w.pay(sig);
+  const again = await w.pay(sig);
+  assert.equal(again.status, 402);
+  const body = (await read(again)) as { detail?: string };
+  assert.equal(body.detail, FACILITATOR_UNAVAILABLE_SIGN_AGAIN_DETAIL);
 });

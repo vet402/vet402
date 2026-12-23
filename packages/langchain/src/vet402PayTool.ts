@@ -1,7 +1,7 @@
 import { ToolMessage } from "@langchain/core/messages";
 import { tool, type ToolRunnableConfig } from "@langchain/core/tools";
 import { z } from "zod";
-import { bindVet402PayTool, executeVet402Pay, type Vet402PayToolOptions } from "./pay-tool-core.js";
+import { bindVet402PayTool, executeVet402Pay, vet402PayRefusal, type Vet402PayToolOptions } from "./pay-tool-core.js";
 
 const payParametersSchema = z.object({
   url: z.string().describe("HTTPS URL of the x402 seller to call"),
@@ -42,20 +42,6 @@ function inputProblem(args: unknown): string | null {
   return null;
 }
 
-function refusalJson(reasonCodes: string[]): string {
-  return JSON.stringify({
-    status: "refused",
-    recommendation: null,
-    reasonCodes,
-    txHash: null,
-    responseBody: null,
-    responseBodyTruncated: false,
-    paymentState: "not_paid",
-    guidance: "Payment was not made.",
-    receipt: null,
-  });
-}
-
 export function vet402PayTool(options: Vet402PayToolOptions) {
   const bound = bindVet402PayTool(options);
   const structured = tool(
@@ -79,7 +65,12 @@ export function vet402PayTool(options: Vet402PayToolOptions) {
       const call = toolCallOf(input);
       const problem = inputProblem(call ? call.args : input);
       if (problem === null) return baseInvoke(input, config);
-      const content = refusalJson([problem]);
+      const raw = call ? call.args : input;
+      const result =
+        isRecord(raw) && typeof raw.url === "string"
+          ? await executeVet402Pay(raw, bound)
+          : vet402PayRefusal(problem);
+      const content = JSON.stringify(result);
       return call ? new ToolMessage({ content, tool_call_id: call.id, name: TOOL_NAME }) : content;
     },
   });

@@ -2153,7 +2153,7 @@ test("pp15: parallel browser nonces: second is payment_open, facilitator verify 
   assert.equal(refusedBody.charged, false);
   assert.equal(verifies, 1);
   assert.equal(settles.length, 1);
-  assert.equal(await store.isBrowserRefusedAuthorization(keyB), true);
+  assert.ok(await store.isBrowserRefusedAuthorization(keyB));
 });
 
 test("pp13: charged false with unknown error on 502 holds the signature", async () => {
@@ -2203,6 +2203,22 @@ test("buyer check 1222: a 402 insufficient_funds with charged false is a refusal
   assert.equal(unclear.kind, "hold");
 });
 
+test("a payment still being checked is not called finished on the page", async () => {
+  const { sellerPlanBrowserPayFromHttpPost } = await import("@/lib/billing/seller-plan-browser");
+  const result = sellerPlanBrowserPayFromHttpPost(
+    409,
+    { charged: false, error: "seller_plan_payment_open", earlier_payment: "checking", retry_at: "2026-12-22T10:05:00.000Z" },
+    "hdr",
+  );
+  assert.equal(result.kind, "error");
+  if (result.kind === "error") {
+    assert.equal(
+      result.message,
+      "No payment was taken. An earlier payment for this host is still being checked. If it is yours, send that same PAYMENT-SIGNATURE again to read its result. Otherwise sign a new authorization after 2026-12-22 10:05:00 UTC. This signature will not be charged.",
+    );
+  }
+});
+
 test("buyer check 1222: seller_plan_payment_open names the wait and the time to sign again", async () => {
   const { sellerPlanBrowserPayFromHttpPost } = await import("@/lib/billing/seller-plan-browser");
   const result = sellerPlanBrowserPayFromHttpPost(
@@ -2214,7 +2230,7 @@ test("buyer check 1222: seller_plan_payment_open names the wait and the time to 
   if (result.kind === "error") {
     assert.equal(
       result.message,
-      "No payment was taken. Another payment for this host is still being finished. If it was yours, wait for it. Otherwise sign again after 2026-12-22 10:05:00 UTC.",
+      "No payment was taken. An earlier payment for this host is not finished yet. If it is yours, send that same PAYMENT-SIGNATURE again to read its result. Otherwise sign a new authorization after 2026-12-22 10:05:00 UTC. This signature will not be charged.",
     );
   }
 });
@@ -2344,7 +2360,7 @@ async function runVtPlanpay1220MemoryRace(verifyingWritable: boolean) {
     assert.equal(rbBody.error, "seller_plan_already_paid", JSON.stringify(rbBody));
   }
   assert.equal(settles.length, 1);
-  assert.equal(await store.isBrowserRefusedAuthorization(keyB), true);
+  assert.ok(await store.isBrowserRefusedAuthorization(keyB));
 }
 
 test("vt_planpay_1220: browser race after verifying-state SQL does not settle twice", async () => {

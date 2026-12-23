@@ -27,7 +27,8 @@ export function createFilePaymentJournal(dir) {
                 text = await readFile(path, "utf8");
             }
             catch (error) {
-                if (error?.code === "ENOENT")
+                const code = error?.code;
+                if (code === "ENOENT" || code === "ENOTDIR")
                     return null;
                 throw error;
             }
@@ -52,7 +53,19 @@ export function createFilePaymentJournal(dir) {
             return record;
         },
         put: async (key, record) => {
-            const { chmod, mkdir, open, rename, rm } = await import("node:fs/promises");
+            const { chmod, mkdir, open, rename, rm, stat } = await import("node:fs/promises");
+            try {
+                const st = await stat(dir);
+                if (!st.isDirectory()) {
+                    const err = Object.assign(new Error(`ENOTDIR: not a directory, open '${dir}'`), { code: "ENOTDIR" });
+                    throw err;
+                }
+            }
+            catch (error) {
+                const code = error?.code;
+                if (code !== "ENOENT")
+                    throw error;
+            }
             const path = await fileOf(dir, key);
             const answered = record.state === "paid" && record.delivered === true && key.startsWith(REQUEST_KEY_PREFIX);
             if (answered || record.state === "unsigned") {
@@ -71,6 +84,40 @@ export function createFilePaymentJournal(dir) {
             }
             await chmod(part, 0o600);
             await rename(part, path);
+        },
+        list: async () => {
+            const { readdir, readFile, stat } = await import("node:fs/promises");
+            const { join } = await import("node:path");
+            let names;
+            try {
+                names = await readdir(dir);
+            }
+            catch (error) {
+                const code = error?.code;
+                if (code === "ENOENT" || code === "ENOTDIR")
+                    return [];
+                throw error;
+            }
+            const records = [];
+            for (const name of names) {
+                if (!/^[0-9a-f]{64}\.json$/.test(name))
+                    continue;
+                const path = join(dir, name);
+                try {
+                    const record = JSON.parse(await readFile(path, "utf8"));
+                    if (!recordIsWellFormed(record))
+                        throw new Error("payment_journal_damaged");
+                    records.push(record);
+                }
+                catch (error) {
+                    if (error?.code === "ENOENT")
+                        continue;
+                    // Which request a damaged file stands for is not known. After a day it can hold no live payment.
+                    if (Date.now() - (await stat(path)).mtimeMs <= HOLD_UNNAMED_MS)
+                        throw error;
+                }
+            }
+            return records;
         },
     };
 }

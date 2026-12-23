@@ -8,7 +8,17 @@ import { NextRequest, NextResponse } from "next/server";
 import { getAddress } from "viem";
 
 import { BadPayment, b64json, checkSignature, parsePaymentHeader, readableAddress, type BasePaymentPayload } from "@/lib/x402/base-usdc";
-import { EOA_ONLY_SHORT, FACILITATOR_UNAVAILABLE_DETAIL, FACILITATOR_UNAVAILABLE_SIGN_AGAIN_DETAIL, USED_BEFORE_RECORDED_DETAIL, nextStepAfterSettleRefusal, nextStepFor, nonceWasUsed, signatureRefusal } from "@/lib/x402/next-step";
+import {
+  AUTHORIZATION_USED_BEFORE_RECORDED as USED_BEFORE_RECORDED,
+  EOA_ONLY_SHORT,
+  FACILITATOR_UNAVAILABLE_DETAIL,
+  FACILITATOR_UNAVAILABLE_SIGN_AGAIN_DETAIL,
+  USED_BEFORE_RECORDED_DETAIL,
+  nextStepAfterSettleRefusal,
+  nextStepFor,
+  nonceWasUsed,
+  signatureRefusal,
+} from "@/lib/x402/next-step";
 import { cdpConfigured, settlePayment, verifyPayment, type SettleOutcome, type VerifyResult } from "@/lib/x402/cdp-facilitator";
 import { authHash, authorizationKey, type AuthorizationKey, type Eip3009Authorization } from "@/lib/payments/core/identity";
 import { classifyCdpSettle } from "@/lib/payments/core/cdp-port";
@@ -482,7 +492,8 @@ function chainAuth(row: SellerAuthRow): ChainAuthorization {
 
 async function grantResponse(c: Ctx, key: AuthorizationKey, tx: string, paymentResponse: string | null, first: boolean): Promise<NextResponse> {
   const granted = await c.deps.store.grantIfNeeded(key, new Date(c.now()).toISOString(), SELLER_PLAN_PERIOD_DAYS);
-  if (!granted) return json({ error: "seller_plan_pending", charged: true, tx }, 503, { "Retry-After": "2" });
+  if (!granted)
+    return json({ error: "seller_plan_pending", charged: true, tx, detail: SAME_SIGNATURE_DETAIL }, 503, { "Retry-After": "2" });
   const headers: Record<string, string> = {
     "Access-Control-Expose-Headers": EXPOSE,
     "X-Payment-Status": first || granted.extended ? "settled" : "already_settled",
@@ -590,7 +601,7 @@ async function claimAndSettle(c: Ctx, intake: Intake): Promise<NextResponse> {
     await c.deps.store.finishSettled(intake.key, tx, paymentResponse, await ownWallet(c.deps, payer));
   } catch (error) {
     logServerErrorSafe("seller_plan_record_failed", error);
-    return json({ error: "seller_plan_pending", charged: true, tx }, 503, { "Retry-After": "2" });
+    return json({ error: "seller_plan_pending", charged: true, tx, detail: SAME_SIGNATURE_DETAIL }, 503, { "Retry-After": "2" });
   }
   return grantResponse(c, intake.key, tx, paymentResponse, true);
 }
@@ -601,7 +612,11 @@ async function continueRow(c: Ctx, intake: Intake, row: SellerAuthRow): Promise<
   if (row.state === "settled" && row.tx) return grantResponse(c, intake.key, row.tx, row.paymentResponse, false);
   const unlisted = c.listed === false;
   if (row.state === "failed" && row.failureReason === USED_BEFORE_RECORDED) return usedBeforeRecorded();
-  if (row.state === "failed") return unlisted ? hostNotListed() : refuseWithQuote(c.deps.store, c.host, row.failureReason ?? "payment_failed");
+  if (row.state === "failed") {
+    const reason = row.failureReason ?? "payment_failed";
+    const detail = reason === "facilitator_unavailable" ? FACILITATOR_UNAVAILABLE_SIGN_AGAIN_DETAIL : nextStepFor(reason);
+    return unlisted ? hostNotListed() : refuseWithQuote(c.deps.store, c.host, reason, detail);
+  }
   if (row.state === "verifying") return waitUnknown();
   // released でもチェーンを先に読む。第三者がその認可をチェーンに出していれば、払われている（2026-12-14 監査 高2）。
   const decided = await chainDecision(c, row);
@@ -628,6 +643,12 @@ function retryAtFor(row: SellerAuthRow, nowSec: number): number {
   const at = row.state === "released" ? row.validBefore : row.validBefore + PRO_USDC_CONFIRM_SEC;
   return at > nowSec ? at : nowSec + 60;
 }
+
+/**
+ * 確認中（verifying）の行をもう一度見に来るまでの秒数。settle はまだ送っていないので、確認で断られるとすぐ閉じ、通れば決済に進む。
+ * 期限までの約 16 分を待たせない。1 分後に終わっているとは限らないので、「閉じた」とも「払ってよい」とも言わない。
+ */
+const CHECKING_LOOK_AGAIN_SEC = 60;
 
 /** 1 回の要求で読む、終わっていない行の上限。超えたら新しい署名は止める。 */
 const OPEN_ROWS_PER_REQUEST = 4;
@@ -704,17 +725,23 @@ async function settleOpenRowsFirst(c: Ctx, payer: string, nowSec: number): Promi
   const rows = await c.deps.store.openRowsForHost(c.host, payer, nowSec, OPEN_ROWS_PER_REQUEST + 1);
   if (rows.length === 0) return null;
   let holdUntil = 0;
+  // 止めた行が全部、確認中か。1 つでも別の状態があれば、長い方の時刻を言う。
+  let onlyChecking = rows.length <= OPEN_ROWS_PER_REQUEST;
+  const hold = (row: SellerAuthRow) => {
+    if (row.state !== "verifying") onlyChecking = false;
+    holdUntil = Math.max(holdUntil, retryAtFor(row, nowSec));
+  };
   for (const row of rows.slice(0, OPEN_ROWS_PER_REQUEST)) {
     const resolver = c.deps.resolver;
     if (!resolver) {
-      holdUntil = Math.max(holdUntil, retryAtFor(row, nowSec));
+      hold(row);
       continue;
     }
     let resolved: Awaited<ReturnType<ChainResolver["resolve"]>>;
     try {
       resolved = await resolver.resolve(chainAuth(row));
     } catch {
-      holdUntil = Math.max(holdUntil, retryAtFor(row, nowSec));
+      hold(row);
       continue;
     }
     if (resolved.kind === "settled") {
@@ -734,14 +761,36 @@ async function settleOpenRowsFirst(c: Ctx, payer: string, nowSec: number): Promi
       await c.deps.store.markFailed(row, resolved.reason);
       continue;
     }
-    holdUntil = Math.max(holdUntil, retryAtFor(row, nowSec));
+    hold(row);
   }
   if (rows.length > OPEN_ROWS_PER_REQUEST) holdUntil = Math.max(holdUntil, nowSec + 60);
   if (holdUntil === 0) return null;
-  return openPaymentRefusal(holdUntil, nowSec);
+  return onlyChecking ? checkingPaymentRefusal(nowSec) : openPaymentRefusal(holdUntil, nowSec);
 }
 
-function openPaymentRefusal(holdUntil: number, nowSec: number): NextResponse {
+const SELLER_PLAN_PAYMENT_OPEN_READ_RESULT =
+  "If it is yours, send that same PAYMENT-SIGNATURE again to read its result.";
+const SELLER_PLAN_PAYMENT_OPEN_RETRY =
+  "Otherwise sign a new authorization after retry_at. This signature will not be charged.";
+
+const SELLER_PLAN_SIGNATURE_REFUSED_DETAIL =
+  "This signature is not used. Send the PAYMENT-SIGNATURE of the earlier payment to read its result. To pay, sign a new authorization.";
+
+function sellerPlanPaymentOpenDetail(checking: boolean): string {
+  const lead = checking
+    ? "An earlier payment for this host is still being checked."
+    : "An earlier payment for this host is not finished yet.";
+  return `${lead} ${SELLER_PLAN_PAYMENT_OPEN_READ_RESULT} ${SELLER_PLAN_PAYMENT_OPEN_RETRY}`;
+}
+
+function checkingPaymentRefusal(nowSec: number): NextResponse {
+  return openPaymentRefusal(nowSec + CHECKING_LOOK_AGAIN_SEC, nowSec, {
+    earlier_payment: "checking",
+    detail: sellerPlanPaymentOpenDetail(true),
+  });
+}
+
+function openPaymentRefusal(holdUntil: number, nowSec: number, checking?: { earlier_payment: "checking"; detail: string }): NextResponse {
   const retryAfter = Math.max(2, Math.min(3700, holdUntil - nowSec));
   return json(
     {
@@ -749,27 +798,55 @@ function openPaymentRefusal(holdUntil: number, nowSec: number): NextResponse {
       charged: false,
       retry_after_sec: retryAfter,
       retry_at: new Date((nowSec + retryAfter) * 1000).toISOString(),
-      detail:
-        "An earlier payment for this host is not finished. If it is yours, send that same PAYMENT-SIGNATURE again to read its result. Otherwise sign again after retry_at; an unused earlier payment is closed by then. This new signature was not charged. If the earlier payment settles, sending this new signature again buys 30 more days.",
+      detail: checking?.detail ?? sellerPlanPaymentOpenDetail(false),
+      ...checking,
     },
     409,
     { "Retry-After": String(retryAfter) },
   );
 }
 
+function refuseRememberFailed(): NextResponse {
+  logServerErrorSafe("seller_plan_refuse_remember_failed", new Error("remember refused authorization"));
+  return json(
+    {
+      error: "seller_plan_signature_refused",
+      charged: false,
+      detail: SELLER_PLAN_SIGNATURE_REFUSED_DETAIL,
+    },
+    409,
+  );
+}
+
 /**
- * ページからの署名は、断ったら二度と使わない。API からの署名は、前の支払いの結果を返して「使わなかった」と言った時
- * （answered）だけ残す。残さないと、同じ署名の自動の再送が 2 回目の支払いになる（2026-12-23）。
+ * ページ/API とも、開いている支払いで断った（または前の支払いの結果だけ返した）署名を覚え、二度と settle しない。
+ * 2回とも覚えられなかった時は 409 で「使わない」と答えるだけで、前の支払いが閉じた後の再送は止められない。
  */
-async function rememberBrowserRefusedPaymentOpen(c: Ctx, key: AuthorizationKey, answered = false): Promise<NextResponse | null> {
-  if (!c.browserPay && !answered) return null;
-  try {
-    await c.deps.store.rememberBrowserRefusedAuthorization(key);
-  } catch (error) {
-    if (isMissingSchemaError(error)) return notReady();
-    throw error;
+async function rememberBrowserRefusedPaymentOpen(
+  c: Ctx,
+  key: AuthorizationKey,
+  answered = false,
+  refusedOpen = false,
+): Promise<NextResponse | null> {
+  if (!c.browserPay && !answered && !refusedOpen) return null;
+  for (let attempt = 0; attempt < 2; attempt++) {
+    try {
+      await c.deps.store.rememberBrowserRefusedAuthorization(key);
+      return null;
+    } catch (error) {
+      if (isMissingSchemaError(error)) return notReady();
+      if (attempt === 0) continue;
+      return refuseRememberFailed();
+    }
   }
-  return null;
+  return refuseRememberFailed();
+}
+
+/** 409 seller_plan_payment_open を返す前に、API も含め拒否の表へ書く。書けなければ 409 seller_plan_signature_refused。 */
+async function refuseSellerPlanPaymentOpen(c: Ctx, key: AuthorizationKey, refusal: NextResponse): Promise<NextResponse> {
+  const notReady = await rememberBrowserRefusedPaymentOpen(c, key, false, true);
+  if (notReady) return notReady;
+  return refusal;
 }
 
 type OpenInsertOutcome = { inserted: boolean; activeGrantPeriodEnd?: string };
@@ -806,15 +883,10 @@ async function afterOpenInsert(c: Ctx, intake: Intake, outcome: OpenInsertOutcom
   // 同じ鍵の行が無いのに入らなかった = 同じ host の別の署名が先に開いた行を取った（同時の 2 本目）。facilitator に送らない。
   if (!row) {
     const nowSec = Math.floor(c.now() / 1000);
-    const notReady = await rememberBrowserRefusedPaymentOpen(c, intake.key);
-    if (notReady) return notReady;
-    return openPaymentRefusal(nowSec + 60, nowSec);
+    return refuseSellerPlanPaymentOpen(c, intake.key, checkingPaymentRefusal(nowSec));
   }
   return continueRow(c, intake, row);
 }
-
-/** vet402 の記録より先に使われていた認可の行に残す理由。host には付けない。 */
-const USED_BEFORE_RECORDED = "authorization_used_before_recorded";
 
 /**
  * facilitator が「その nonce はもう使われた」と言った。vet402 の記録に無い認可を、誰かがチェーンに出している。
@@ -1000,8 +1072,21 @@ export async function handleSellerPlan(request: NextRequest, deps: SellerPlanDep
   }
   const blocked = await settleOpenRowsFirst(c, intake.key.payer, nowSec);
   if (blocked) {
-    const notReady = await rememberBrowserRefusedPaymentOpen(c, intake.key, blocked.status === 200);
-    if (notReady) return notReady;
+    const blockedBody = (await blocked.clone().json().catch(() => ({}))) as { error?: string };
+    const paymentOpen409 = blocked.status === 409 && blockedBody.error === "seller_plan_payment_open";
+    if (paymentOpen409) return refuseSellerPlanPaymentOpen(c, intake.key, blocked);
+    const notReady = await rememberBrowserRefusedPaymentOpen(c, intake.key, blocked.status === 200, false);
+    if (notReady) {
+      if (blocked.status === 200) {
+        const body = (await blocked.clone().json()) as Record<string, unknown>;
+        const detail = [body.detail, SELLER_PLAN_SIGNATURE_REFUSED_DETAIL].filter(Boolean).join(" ");
+        logServerErrorSafe("seller_plan_refuse_remember_failed", new Error("after earlier payment grant"));
+        const headers = new Headers(blocked.headers);
+        headers.delete("content-length");
+        return NextResponse.json({ ...body, detail }, { status: 200, headers });
+      }
+      return notReady;
+    }
     return blocked;
   }
   try {
@@ -1010,8 +1095,7 @@ export async function handleSellerPlan(request: NextRequest, deps: SellerPlanDep
         {
           error: "seller_plan_signature_refused",
           charged: false,
-          detail:
-            "This signature was not used, because another payment for this host answered it. It is never charged. Send the PAYMENT-SIGNATURE of the other payment to read its result, or sign again to add 30 more days.",
+          detail: SELLER_PLAN_SIGNATURE_REFUSED_DETAIL,
         },
         409,
       );

@@ -419,7 +419,7 @@ npx neonctl branches restore main "^self@2026-09-28T09:00:00Z" \
 
    ```sql
    UPDATE mpp_unused_prepaid SET refunded_at = now()
-   WHERE signature = '<取引の署名>' AND refunded_at IS NULL
+   WHERE signature = '<取引の署名>' AND refunded_at IS NULL AND refund_tx IS NULL
    RETURNING signature, payer, amount_atomic, reason;
    ```
 

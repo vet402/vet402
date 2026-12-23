@@ -10,6 +10,7 @@ import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import ts from "typescript";
 import { CONNECT_CHOICES } from "@/lib/connect/snippets";
+import { AGENT_PAYMENT_SAFETY_PAY_OR_REFUSE, AGENT_PAYMENT_SAFETY_PAGE } from "@/lib/x402/agent-payment-safety-sections";
 import { FETCH_WRAPPER, PAY_FUNCTION, SAFE_PAY_ACROSS_PROCESSES } from "@/lib/docs/safe-pay-page-text";
 import { createOfficialWorld, SELLER } from "./_official-x402-seller.mjs";
 
@@ -90,6 +91,7 @@ const connect = CONNECT_CHOICES.find((c) => c.id === "buy")!.stacks.find((s) => 
 const complete: [string, string][] = [
   ["/connect, TypeScript", connect],
   ["packages/vet402/README.md", readmeBlock("packages/vet402/README.md", "## Buyer: pay when the rule passes")],
+  ["/x402/agent-payment-safety, payOrRefuse", AGENT_PAYMENT_SAFETY_PAY_OR_REFUSE],
 ];
 
 for (const [where, code] of complete) {
@@ -148,8 +150,10 @@ test("/docs/safe-pay, pay function: after a lost answer it does not offer other 
 test("every page with paying code names the package version it was tested with", () => {
   const version = (dir: string) => JSON.parse(readFileSync(resolve("packages", dir, "package.json"), "utf8")).version as string;
   const buy = CONNECT_CHOICES.find((c) => c.id === "buy")!.stacks.find((s) => s.stack === "TypeScript")!;
+  const safetyText = `${AGENT_PAYMENT_SAFETY_PAGE.sections.refuse.body}\n${AGENT_PAYMENT_SAFETY_PAY_OR_REFUSE}`;
   const pins: [string, string, string, string][] = [
     ["/connect", buy.intro, "vet402", version("vet402")],
+    ["/x402/agent-payment-safety", safetyText, "vet402", version("vet402")],
     ["packages/vet402/README.md", readFileSync(resolve("packages/vet402/README.md"), "utf8"), "vet402", version("vet402")],
     ["packages/sdk/README.md", readFileSync(resolve("packages/sdk/README.md"), "utf8"), "@vet402/sdk", version("sdk")],
     ["/docs/safe-pay", readFileSync(resolve("src/app/docs/safe-pay/page.tsx"), "utf8"), "@vet402/sdk", version("sdk")],

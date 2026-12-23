@@ -7,7 +7,7 @@
  */
 import { homedir } from "node:os";
 import { join } from "node:path";
-import { access, constants, mkdir } from "node:fs/promises";
+import { access, constants, mkdir, stat } from "node:fs/promises";
 import type { SafePayJournal } from "@vet402/sdk";
 
 /** A directory, or `off` to remember payments in memory only. */
@@ -25,6 +25,19 @@ export function paymentJournalNote(): string | null {
     ? "Payments are remembered in memory only, because ~/.vet402/payments cannot be written. After a restart this server could pay for the same request again. " +
         `Set ${PAYMENT_JOURNAL_ENV} to a directory it can write to.`
     : null;
+}
+
+type DirRead = "ok" | "absent";
+
+async function readShape(dir: string): Promise<DirRead> {
+  try {
+    const s = await stat(dir);
+    return s.isDirectory() ? "ok" : "absent";
+  } catch (error) {
+    const code = (error as { code?: string } | null)?.code;
+    if (code === "ENOENT" || code === "ENOTDIR") return "absent";
+    throw error;
+  }
 }
 
 /**
@@ -56,9 +69,29 @@ export function paymentJournalFromEnv(env: Record<string, string | undefined>): 
   };
   const files = (): Promise<SafePayJournal | null> => (opened ??= open());
   const journal: SafePayJournal = {
-    get: async (key) => (await files())?.get(key) ?? null,
+    get: async (key) => {
+      if (named !== "" && (await readShape(dir)) === "absent") return null;
+      const onDisk = await files();
+      if (onDisk === null) return null;
+      return onDisk.get(key);
+    },
+    list: async () => {
+      if (named !== "" && (await readShape(dir)) === "absent") return [];
+      const onDisk = await files();
+      if (onDisk === null) return [];
+      if (typeof onDisk.list !== "function") throw new Error("journal_cannot_list");
+      return onDisk.list();
+    },
     put: async (key, record) => {
-      await (await files())?.put(key, record);
+      if (named !== "" && (await readShape(dir)) === "absent") {
+        throw new Error(`payment_journal_unwritable: ${PAYMENT_JOURNAL_ENV} names a directory this server cannot write to. Nothing was signed.`);
+      }
+      const onDisk = await files();
+      if (onDisk === null) {
+        if (named === "") return;
+        throw new Error(`payment_journal_unwritable: ${PAYMENT_JOURNAL_ENV} names a directory this server cannot write to. Nothing was signed.`);
+      }
+      await onDisk.put(key, record);
     },
   };
   journals.set(dir, journal);

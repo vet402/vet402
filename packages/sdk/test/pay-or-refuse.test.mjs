@@ -540,6 +540,47 @@ test("D16b 床は源ごとに当てる——合算した1つの数で当てる�
 
 const paidPolicy = { evidence: { minL1Deliveries: 3, source: "vet402" } };
 
+test("caller payment-signature and x-payment are stripped until the wallet signs", async () => {
+  const trips = [];
+  const w = watchedAccount();
+  const s = seller(okAccept);
+  const f = allowlistFetch([DECISION, "kronossignals", "payments/x402"], {
+    [DECISION]: decision(),
+    kronossignals: s.stub,
+    "payments/x402": { status: 200, body: { ok: true } },
+  });
+  const orig = f.fetch;
+  f.fetch = async (url, init) => {
+    const u = String(url);
+    if (u.includes("kronossignals")) {
+      const h = init?.headers ?? {};
+      trips.push({
+        paid: Boolean(h["PAYMENT-SIGNATURE"] ?? h["payment-signature"]),
+        paymentSig: h["payment-signature"] ?? h["PAYMENT-SIGNATURE"],
+        xpay: h["x-payment"] ?? h["X-PAYMENT"],
+      });
+    }
+    return orig(url, init);
+  };
+  await payOrRefuse({
+    ...base,
+    account: w.account,
+    fetch: f.fetch,
+    policy: paidPolicy,
+    headers: { "payment-signature": "fake", "x-payment": "fake2", "x-custom": "z" },
+  });
+  const unpaid = trips.filter((t) => !t.paid);
+  const paid = trips.filter((t) => t.paid);
+  assert.ok(unpaid.length >= 1);
+  for (const t of unpaid) {
+    assert.equal(t.paymentSig, undefined);
+    assert.equal(t.xpay, undefined);
+  }
+  assert.ok(paid.length >= 1);
+  assert.notEqual(paid[0].paymentSig, "fake");
+  assert.equal(paid[0].xpay, undefined);
+});
+
 test("E17 全条件通過時のみ signer を1回呼び、返った txHash で attest する", async () => {
   const w = watchedAccount();
   const s = seller(okAccept);

@@ -612,7 +612,10 @@ test("llms-full-prose・/docs/api・openapi・/docs/mcp に after-pay の節が�
   assert.ok(line.includes(`${AFTER_PAY_KEYLESS_LIMIT} requests a minute per IP`));
   assert.ok(apiDocsPageText().includes('path: "/api/v1/after-pay"'));
   assert.ok(readFileSync("docs/openapi.yaml", "utf8").includes("/api/v1/after-pay:"));
-  assert.ok(readFileSync("src/app/docs/mcp/page.tsx", "utf8").includes('["check_after_payment", TOOL_TEXT.check_after_payment]'));
+  // 2026-12-23: /docs/mcp は手書きの一覧をやめ、登録そのもの（mcpToolList）を並べる。
+  const { mcpToolList } = await import("@/lib/mcp/tool-list");
+  assert.ok(mcpToolList().some((t) => t.name === "check_after_payment"));
+  assert.match(readFileSync("src/app/docs/mcp/page.tsx", "utf8"), /const tools = mcpToolList\(\);[\s\S]*\{tools\.map\(\(tool\) => \(/);
   const after = readFileSync("src/app/docs/after-payment/page.tsx", "utf8");
   assert.match(after, /HTTP uses <code>paymentResponse<\/code> and MCP uses <code>payment_response<\/code>/);
   assert.match(readFileSync("src/app/sitemap.ts", "utf8"), /\/docs\/after-payment/);

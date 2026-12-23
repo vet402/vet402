@@ -56,22 +56,19 @@ export function mergePayload(payment: BasePaymentPayload, resourceUrl: string, o
   const out: BasePaymentPayload = { ...payment };
   if (options.discovery) {
     out.resource = options.discovery.resource;
-    out.extensions = { ...((out.extensions ?? {}) as Record<string, unknown>), bazaar: options.discovery.bazaar };
+    out.extensions = { bazaar: options.discovery.bazaar };
     return out;
   }
   // Default (RWA Base route): the RWA resource and Bazaar metadata of this server.
   // Routes with no listing pass bazaar: false.
   if (!attachBazaar) {
-    // Drop any Bazaar extension a payer adds, so a payment cannot list this route.
-    const { bazaar: _dropped, ...rest } = (out.extensions ?? {}) as Record<string, unknown>;
-    void _dropped;
-    out.extensions = rest as BasePaymentPayload["extensions"];
+    delete out.extensions;
     out.resource = { url: resourceUrl, description: "vet402 purchase", mimeType: "application/json" };
     return out;
   }
   const doc = paymentRequired(resourceUrl);
   out.resource = doc.resource;
-  out.extensions = { ...((out.extensions ?? {}) as Record<string, unknown>), bazaar: doc.extensions.bazaar };
+  out.extensions = { bazaar: doc.extensions.bazaar };
   return out;
 }
 

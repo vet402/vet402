@@ -74,9 +74,10 @@ Since 2026-12-23 both tools return `next_step` (text) and `next_action` (the `Ne
 | Request TTL | 15 minutes |
 | Per-request amount cap | 5 USDC (6-decimal atomic), not raised by env |
 | Agent `max_amount_usd` | Optional lower cap only |
+| User `approval_max_usd` | Optional lower cap in the MCP server URL (`https://vet402.com/mcp?approval_max_usd=1`). A value that cannot be read refuses the request |
 | Signed header retention | Returned once on `get_payment_approval`, then cleared. Not returned with under 60 seconds left; unclaimed headers expire after 10 minutes |
 | Chain | Base mainnet USDC EIP-3009 only |
-| Rate limits | MCP `approve-request` 10/min/IP; sign/reject 30/min/IP |
+| Rate limits | MCP `approve-request` 10/min/IP; MCP `approve-get` 30/min/IP; sign, reject and wallet-check share 30/min/IP |
 
 ## Threats and mitigations
 

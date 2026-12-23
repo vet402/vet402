@@ -84,6 +84,34 @@ function harness({
   return { seen, account, fetchImpl };
 }
 
+test("caller payment-signature and x-payment are stripped until the wallet signs", async () => {
+  const h = harness();
+  const trips = [];
+  const fetchImpl = async (input, init = {}) => {
+    const url = String(input);
+    if (url === URL_A) {
+      const headers = new Headers(init.headers);
+      trips.push({
+        paid: headers.has("payment-signature") || headers.has("x-payment"),
+        paymentSig: headers.get("payment-signature"),
+        xpay: headers.get("x-payment"),
+      });
+    }
+    return h.fetchImpl(input, init);
+  };
+  await pay(URL_A, { headers: { "payment-signature": "fake", "x-payment": "fake2" } }, { account: h.account, fetch: fetchImpl });
+  const unpaid = trips.filter((t) => !t.paid);
+  const paid = trips.filter((t) => t.paid);
+  assert.ok(unpaid.length >= 1);
+  for (const t of unpaid) {
+    assert.equal(t.paymentSig, null);
+    assert.equal(t.xpay, null);
+  }
+  assert.ok(paid.length >= 1);
+  assert.notEqual(paid[0].paymentSig, "fake");
+  assert.equal(paid[0].xpay, null);
+});
+
 test("ALLOW pays once and returns the seller's answer", async () => {
   const h = harness();
   const r = await pay(URL_A, undefined, { account: h.account, fetch: h.fetchImpl });

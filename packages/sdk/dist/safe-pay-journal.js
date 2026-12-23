@@ -28,6 +28,7 @@ export function createMemoryPaymentJournal() {
         put: (key, record) => {
             rows.set(key, { ...record });
         },
+        list: () => [...rows.values()].map((r) => ({ ...r })),
     };
 }
 /** The journal safePay uses when `idempotencyKey` is set and no `paymentJournal` is passed. */

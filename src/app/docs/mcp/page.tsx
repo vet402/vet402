@@ -34,8 +34,12 @@ import {
   MCP_SELLER_PER_MIN,
   mcpBucketCapPhrase,
 } from "@/lib/mcp/public-limits";
-import { TOOL_TEXT } from "@/lib/mcp/text";
-import { TOOL_NAMES } from "@/lib/mcp/tools";
+import { mcpToolList } from "@/lib/mcp/tool-list";
+import { DEFAULT_GATEWAY_RATE_PER_MIN } from "@/app/api/mcp/route";
+import { CHECK_GITHUB_REPO_PER_MIN } from "@/lib/mcp/check-github-repo";
+import { APPROVE_GET_PER_MIN, APPROVE_REQUEST_PER_MIN } from "@/lib/approve/rate-limit";
+import { USER_APPROVAL_CAP_PARAM } from "@/lib/approve/user-cap";
+import { KEYLESS_DAILY_FREE_LIMIT } from "@/lib/keyless-daily/config";
 import { CAPABILITY_TAGS_V1 } from "@/lib/discovery/capability-tags";
 import { MCP_DOCS_TOOL_APPROVAL } from "@/lib/docs/mcp-try-in-chat";
 import { MCP_CONNECT_STEPS, MCP_READ_ONLY_LINE, MCP_REFUSED_SECTION } from "@/lib/docs/mcp-first-prompts";
@@ -71,6 +75,8 @@ const TOC: TocItem[] = [
 const FEED_FIELDS = MCP_DOCS_FEED_FIELDS;
 
 export default async function McpDocsPage() {
+  const tools = mcpToolList();
+  const hasGateway = tools.some((t) => t.name === "gateway_pay_plan");
   const nonce = (await headers()).get("x-nonce") ?? undefined;
   // 2026-11-30 AI citation (Q5): the answer sentence under the title, FAQPage, and the ledger counts with their read time.
   const stats = await getObservatoryStatsCached().catch(() => null);
@@ -165,8 +171,8 @@ export default async function McpDocsPage() {
             </summary>
             <div className="space-y-3 border-t border-hair px-3 py-3">
           <p className="m-0 text-[0.8125rem] text-brand">
-            Hosted MCP exposes read-only checks: seller delivery history before you pay, optional seller search,
-            payment-proof and agent attestation reads, and a self-check for your own listing. Configure the endpoint in{" "}
+            Hosted MCP reads seller delivery history before you pay, searches sellers, reads payment proofs and agent
+            attestations, and checks your own listing. Two tools ask a human to approve a payment. Configure the endpoint in{" "}
             <a href="#connect" className="doc-link">
               Connect
             </a>{" "}
@@ -174,7 +180,8 @@ export default async function McpDocsPage() {
           </p>
           <p className="m-0 text-[0.8125rem] text-brand">
             Production <code className="text-brand-deep">tools/list</code> returns{" "}
-            {Object.keys(TOOL_NAMES).length.toString()} read-only tools, in the order registered on the server. After
+            {tools.length.toString()} tools, in the order below. {tools.filter((t) => t.readOnly).length.toString()} of them are
+            read-only. After
             your own wallet has paid, the steps for <code className="text-brand-deep">check_after_payment</code> are on{" "}
             <a href="/docs/after-payment" className="doc-link">
               /docs/after-payment
@@ -189,31 +196,15 @@ export default async function McpDocsPage() {
             response.
           </p>
           <p className="m-0 text-[0.8125rem] text-brand">{MCP_DOCS_PAYMENT_APPROVAL}</p>
-          {(
-            [
-              ["find_x402_sellers", TOOL_TEXT.find_x402_sellers],
-              ["check_x402_seller", TOOL_TEXT.check_x402_seller],
-              ["check_my_x402_endpoint", TOOL_TEXT.check_my_x402_endpoint],
-              ["check_payment_proof", TOOL_TEXT.check_payment_proof],
-              ["check_after_payment", TOOL_TEXT.check_after_payment],
-              ["check_8004_agent", TOOL_TEXT.check_8004_agent],
-              ["check_nearai_attestation", TOOL_TEXT.check_nearai_attestation],
-              ["check_concordium_agent", TOOL_TEXT.check_concordium_agent],
-              ["get_purchase_receipts", TOOL_TEXT.get_purchase_receipts],
-              ["safe_pay_plan", TOOL_TEXT.safe_pay_plan],
-              ["request_payment_approval", TOOL_TEXT.request_payment_approval],
-              ["get_payment_approval", TOOL_TEXT.get_payment_approval],
-              ["check_github_repo", TOOL_TEXT.check_github_repo],
-            ] as const
-          ).map(([name, meta]) => (
-            <details key={name} className="border border-hair bg-paper">
+          {tools.map((tool) => (
+            <details key={tool.name} className="border border-hair bg-paper">
               <summary className="cursor-pointer list-none px-3 py-2 [&::-webkit-details-marker]:hidden">
                 <span className="sub-head">
-                  <code className="text-brand-deep">{name}</code>
-                  <span className="ml-2 text-[0.8125rem] font-normal text-brand-lift">: {meta.title}</span>
+                  <code className="text-brand-deep">{tool.name}</code>
+                  <span className="ml-2 text-[0.8125rem] font-normal text-brand-lift">: {tool.title}{tool.readOnly ? "" : " (not read-only)"}</span>
                 </span>
               </summary>
-              <p className="border-t border-hair px-3 py-2 text-[0.8125rem] text-brand">{meta.description}</p>
+              <p className="border-t border-hair px-3 py-2 text-[0.8125rem] text-brand">{tool.description}</p>
             </details>
           ))}
           <details className="border border-hair bg-paper">
@@ -349,6 +340,23 @@ export default async function McpDocsPage() {
             <code className="text-brand-deep">check_payment_proof</code> shares {keylessPaymentProofPerMinute()} requests a minute per IP with POST /api/v1/payment-proof.{" "}
             <code className="text-brand-deep">check_8004_agent</code> shares 30 requests a minute per IP with GET /api/v1/erc8004/check. The delivery feed allows{" "}
             {DELIVERY_FEED_RATE_PER_MIN} requests per minute per IP.
+          </p>
+          <p className="text-[0.8125rem] text-brand">
+            Per IP and minute, <code className="text-brand-deep">request_payment_approval</code> allows{" "}
+            {APPROVE_REQUEST_PER_MIN} calls, <code className="text-brand-deep">get_payment_approval</code>{" "}
+            {APPROVE_GET_PER_MIN}, <code className="text-brand-deep">check_github_repo</code> {CHECK_GITHUB_REPO_PER_MIN}
+            {hasGateway ? (
+              <>
+                , and <code className="text-brand-deep">gateway_pay_plan</code> {DEFAULT_GATEWAY_RATE_PER_MIN}
+              </>
+            ) : null}
+            . An approval request is capped at 5 USDC and stays open for 15 minutes. You can lower that cap for your own
+            connection with <code className="text-brand-deep">{USER_APPROVAL_CAP_PARAM}</code> in the server URL, for
+            example <code className="text-brand-deep">https://vet402.com/mcp?{USER_APPROVAL_CAP_PARAM}=1</code>.
+          </p>
+          <p className="text-[0.8125rem] text-brand">
+            Without an API key, calls to tools other than <code className="text-brand-deep">check_x402_seller</code> count
+            toward {KEYLESS_DAILY_FREE_LIMIT} free calls per IP and UTC day.
           </p>
           <p className="text-[0.8125rem] text-brand">
             When MCP returns HTTP 429, the JSON-RPC error code is {MCP_RATE_LIMIT_CODE} with message{" "}

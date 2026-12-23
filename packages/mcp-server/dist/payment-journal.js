@@ -7,7 +7,7 @@
  */
 import { homedir } from "node:os";
 import { join } from "node:path";
-import { access, constants, mkdir } from "node:fs/promises";
+import { access, constants, mkdir, stat } from "node:fs/promises";
 /** A directory, or `off` to remember payments in memory only. */
 export const PAYMENT_JOURNAL_ENV = "VET402_PAYMENT_JOURNAL";
 const journals = new Map();
@@ -19,6 +19,18 @@ export function paymentJournalNote() {
         ? "Payments are remembered in memory only, because ~/.vet402/payments cannot be written. After a restart this server could pay for the same request again. " +
             `Set ${PAYMENT_JOURNAL_ENV} to a directory it can write to.`
         : null;
+}
+async function readShape(dir) {
+    try {
+        const s = await stat(dir);
+        return s.isDirectory() ? "ok" : "absent";
+    }
+    catch (error) {
+        const code = error?.code;
+        if (code === "ENOENT" || code === "ENOTDIR")
+            return "absent";
+        throw error;
+    }
 }
 /**
  * Undefined when switched off. Nothing is loaded or created until a payment reads it, so a refused call does not load
@@ -52,9 +64,35 @@ export function paymentJournalFromEnv(env) {
     };
     const files = () => (opened ??= open());
     const journal = {
-        get: async (key) => (await files())?.get(key) ?? null,
+        get: async (key) => {
+            if (named !== "" && (await readShape(dir)) === "absent")
+                return null;
+            const onDisk = await files();
+            if (onDisk === null)
+                return null;
+            return onDisk.get(key);
+        },
+        list: async () => {
+            if (named !== "" && (await readShape(dir)) === "absent")
+                return [];
+            const onDisk = await files();
+            if (onDisk === null)
+                return [];
+            if (typeof onDisk.list !== "function")
+                throw new Error("journal_cannot_list");
+            return onDisk.list();
+        },
         put: async (key, record) => {
-            await (await files())?.put(key, record);
+            if (named !== "" && (await readShape(dir)) === "absent") {
+                throw new Error(`payment_journal_unwritable: ${PAYMENT_JOURNAL_ENV} names a directory this server cannot write to. Nothing was signed.`);
+            }
+            const onDisk = await files();
+            if (onDisk === null) {
+                if (named === "")
+                    return;
+                throw new Error(`payment_journal_unwritable: ${PAYMENT_JOURNAL_ENV} names a directory this server cannot write to. Nothing was signed.`);
+            }
+            await onDisk.put(key, record);
         },
     };
     journals.set(dir, journal);

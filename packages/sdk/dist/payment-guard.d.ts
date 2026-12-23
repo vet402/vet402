@@ -21,7 +21,7 @@
  */
 import { CHAIN_PROFILES, type ChainProfile } from "./chain-profile.js";
 import { type SafePayJournal, type SafePayJournalRecord } from "./safe-pay-journal.js";
-import { type SellerRequest } from "./seller-request.js";
+import { type SellerRequest, type SellerRequestBody } from "./seller-request.js";
 /**
  * "paid": the money moved. "may_have_paid": a signed payment exists and may have settled or may still settle.
  * "not_paid": nothing was signed, or what was signed can no longer settle and did not.
@@ -32,6 +32,7 @@ export declare const DEFAULT_PAYMENT_RPC_URLS: Record<keyof typeof CHAIN_PROFILE
 /** How long the chain is read after a lost answer. A settlement made while the answer was in flight shows up within a few blocks. */
 export declare const DEFAULT_CHAIN_CHECK_MS = 4000;
 type SvmLive = {
+    resource: string;
     memo: string;
     /** The exact message that was signed, base64. A transaction on chain is this payment only when its message is the same bytes. */
     messageB64: string;
@@ -120,16 +121,44 @@ export declare function claimPayment(ctx: GuardContext): Promise<{
     earlier: EarlierPayment;
     claim: PaymentClaim | null;
 }>;
+/** What is known about earlier payments, for a call that signed nothing. */
+export type EarlierPaymentReport = {
+    paymentState: PaymentState;
+    /** The record of the earlier payment. Null when there is none, and for a Solana payment. */
+    previousPayment: SafePayJournalRecord | null;
+    /** True when the record of earlier payments could not be read, so it is not known whether there is one. */
+    unreadable: boolean;
+};
 /**
- * A call can be refused before it reaches the guard: the seller is down, or the verdict changed. "Not paid" would
- * then hide an earlier payment for the same request, so the earlier one is looked up and reported. The reasons
- * stay as they are. The wallet's address is read only when there is something to look up.
+ * {@link reportOf} for the functions of this package. A result that carries a signature of this call is left alone.
+ * The wallet's address is read only when there is something to look up. `unreadable` adds the reason to the result.
  */
 export declare function reportEarlierPayment<T extends {
-    status: string;
+    signed: boolean;
     paymentState?: PaymentState;
     previousPayment?: SafePayJournalRecord | null;
-}>(result: T, journal: SafePayJournal | null, context: () => Promise<GuardContext>): Promise<T>;
+}>(result: T, journal: SafePayJournal | null, context: () => Promise<GuardContext>, unreadable: (result: T) => T): Promise<T>;
+export type EarlierPaymentQuery = {
+    /** The request, as it was or would be given to the paying function. A function matches URLs instead, whatever the method, body and wallet. */
+    url: string | ((url: string) => boolean);
+    method?: string;
+    body?: SellerRequestBody | null;
+    /** The paying wallet's address. Null when it is not known: every payment for `url` is then looked at. */
+    payer: string | null;
+    /** Default: every chain this package pays on. */
+    network?: ChainProfile["name"];
+    idempotencyKey?: string;
+    paymentJournal?: SafePayJournal;
+    /** Where the caller keeps its own record for the same key, when it is not `paymentJournal`. */
+    journalScope?: object;
+    rpcUrl?: string | null;
+    fetch?: typeof fetch;
+};
+/**
+ * For a tool that stops a request before it calls a paying function: what happened to earlier payments for it.
+ * Say what this returns instead of "not paid". Never throws, never signs.
+ */
+export declare function findEarlierPayment(query: EarlierPaymentQuery): Promise<EarlierPaymentReport>;
 /** For tests: forget every payment this process remembers. */
 export declare function resetPaymentGuardForTests(): void;
 export {};

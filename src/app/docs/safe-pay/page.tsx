@@ -121,7 +121,8 @@ export default function SafePayDocsPage() {
           <p className="text-[0.8125rem] text-brand">
             Without a journal, a restarted process does not know about a payment whose answer was lost. createFilePaymentJournal
             keeps that record on disk, with no key and no signature in it. Servers on different machines need storage they
-            share: any object with get(key) and put(key, record) works.
+            share: any object with get and put works for paying. Tools that look up an earlier payment by its
+            URL, without the method and body, also need list.
           </p>
           <CodeBlock label="paymentJournal" code={SAFE_PAY_ACROSS_PROCESSES} />
         </section>

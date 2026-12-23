@@ -247,9 +247,14 @@ jobs:
   # sdk-mutations: 各変異ごとに tsc + node --test（手元 ≈ 1 変異 1 s。本数は test-mutations.mjs の MUTATIONS が正、印は n:sdk_mutations）。
   # SURVIVED（テストに守られていない規則）が 1 つでもあれば exit 1。
   sdk-mutations:
-    name: sdk mutations (all must be killed)
+    # 2026-12-23: SDK の試験が長くなり、60 変異を 1 本で回すと 15 分を超えて途中で切られた。3 本に分けて全件を回す。
+    name: sdk mutations (all must be killed) ${{ matrix.shard }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: ["1/3", "2/3", "3/3"]
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
@@ -263,7 +268,7 @@ jobs:
         run: npm run build --prefix packages/sdk
       - name: SDK mutation check (exit 1 on any SURVIVED)
         working-directory: packages/sdk
-        run: node test-mutations.mjs
+        run: node test-mutations.mjs --shard "${{ matrix.shard }}"
 
   # judge-check: scripts/judge-check.sh を **checkout 直後の状態**で走らせる。審査員が clean clone で
   # 打つのと同じ手順（sdk→mcp-server→demo→root→ab、各段 npm ci から）。ここでは意図的に何も
@@ -313,7 +318,7 @@ jobs:
   # 10 分以内に人へ届くようにする（uptime.yml と同じ手: issue は無料でメールが飛ぶ）。
   notify-red-main:
     name: red main -> issue
-    if: failure() && github.ref == 'refs/heads/main' && github.event_name == 'push'
+    if: always() && github.ref == 'refs/heads/main' && github.event_name == 'push' && (contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled'))
     needs: [test, build, python-sdk, db-tests, examples, sdk-mutations, judge-check, contracts]
     runs-on: ubuntu-latest
     permissions:

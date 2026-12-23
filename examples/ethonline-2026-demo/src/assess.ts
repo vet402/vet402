@@ -421,4 +421,4 @@ export async function assess(options: AssessOptions): Promise<{ view: PayView; r
  * SDK が認可に切る窓（秒）。**手で書いた数字は必ず古くなる**ので、
  * `test/pay.test.mjs` が SDK の署名モジュール（dist）の実装値 `MAX_AUTHORIZATION_WINDOW_SECONDS` と突き合わせる。
  */
-export const SDK_AUTHORIZATION_WINDOW_SECONDS = 120;
+export const SDK_AUTHORIZATION_WINDOW_SECONDS = 600;

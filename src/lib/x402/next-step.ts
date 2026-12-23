@@ -30,6 +30,8 @@ const STEPS: Record<string, string> = {
   invalid_exact_evm_payload_authorization_valid_before: SIGN_AGAIN_DETAIL,
   permit2_deadline_expired: SIGN_AGAIN_DETAIL,
   expired_unused: "Nothing was charged. This signature expired before it was used. Sign again to pay.",
+  // 売り手枠が 502 の時に閉じた署名を、もう一度送ってきた時（行の理由の語）。
+  facilitator_unavailable: "Nothing was charged. This signature is closed. Sign again to pay.",
   not_valid_yet: CLOCK_AHEAD_DETAIL,
   valid_before_too_late: CLOCK_AHEAD_DETAIL,
   authorization_window_too_long: CLOCK_AHEAD_DETAIL,
@@ -53,12 +55,24 @@ const STEPS: Record<string, string> = {
  * vet402 の記録より先にチェーンで使われていた署名。calldata は公開なので、送ってきた人が払った本人だとは言えない。
  * 誰の口座・host にも付けず、払い直しも促さず、窓口へ（2026-12-23 独立点検 低4）。
  */
+export const AUTHORIZATION_USED_BEFORE_RECORDED = "authorization_used_before_recorded";
+
 export const USED_BEFORE_RECORDED_DETAIL =
   "This signature was already used on chain before vet402 recorded it, so vet402 cannot tell who sent that payment. Nothing was granted and this request took no payment. If it was your payment, do not pay again. Send the transaction hash to support@vet402.com.";
 
 /** 確認役から答えが無かった時（502）。何も引いていない。記録も残していないので、同じ署名をもう一度送れる。 */
 export const FACILITATOR_UNAVAILABLE_DETAIL =
   "Nothing was charged. The payment service did not give an answer. Send the same signature again in a minute, before it expires.";
+/**
+ * 同じ 502 で、署名の残り時間の下限が長い口（標準のクライアントの署名は 120 秒なので、1 分待つと断られる）。
+ * minValiditySec はその口が parsePaymentHeader に渡す下限と同じ値にする。
+ */
+export function facilitatorUnavailableDetail(minValiditySec: number): string {
+  return (
+    "Nothing was charged. The payment service did not give an answer. " +
+    `Send the same signature again while at least ${minValiditySec} seconds are left before its validBefore. With less time left, sign again and send the new signature at once.`
+  );
+}
 /** 同じ 502 で、その署名の行を閉じた時（売り手枠）。署名し直しが要る。 */
 export const FACILITATOR_UNAVAILABLE_SIGN_AGAIN_DETAIL =
   "Nothing was charged. The payment service did not give an answer. This signature is closed. Sign again in a minute.";

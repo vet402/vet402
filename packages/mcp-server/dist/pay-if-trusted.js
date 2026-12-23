@@ -85,9 +85,10 @@ import { PRO_KEYLESS_LIMIT_HINT } from "./pro-keyless-hint.js";
 import { MCP_USER_AGENT } from "./version.js";
 import { authorizationResourceKey, normalizeResourceUrlForAuth } from "./authorization-resource-key.js";
 import { answerKind, MAX_CONTENT_BYTES, moneySummary, READ_LIMIT_MS, readPaidContent } from "./paid-content.js";
+import { applyEarlierPayment } from "./earlier-payment.js";
 import { JOURNAL_UNWRITABLE, paymentJournalNote } from "./payment-journal.js";
 import { watchSignatures } from "./signature-watch.js";
-import { SOLANA_LIVE_AUTH_SECONDS, clearLiveAuthorization, clearPendingAuthorization, hasLiveAuthorization, liveAuthorization, livePaymentForUrl, markPendingAuthorization, rememberLiveAuthorization, } from "./pending-payment.js";
+import { SOLANA_LIVE_AUTH_SECONDS, clearLiveAuthorization, clearPendingAuthorization, hasLiveAuthorization, liveAuthorization, markPendingAuthorization, rememberLiveAuthorization, } from "./pending-payment.js";
 import { createMcpBoundedFetch } from "./mcp-bounded-fetch.js";
 /** Solana の base58 アドレス。SDK の `payOrRefuse` がレールを決めるのと同じ形（0x でなければこれ）。 */
 export const SOLANA_PAYEE_RE = /^[1-9A-HJ-NP-Za-km-z]{32,44}$/;
@@ -120,26 +121,26 @@ function serverReasonCodes(words) {
     return words;
 }
 const RESOURCE_ID_RE = /^[0-9a-f]{64}$/;
-/** 同じ URL の、まだ決まっていない・答えの来ていない前の支払い。このプロセスが覚えている物だけ。 */
-export function priorPayment(resource) {
-    const url = normalizeResourceUrlForAuth(resource);
-    const prior = livePaymentForUrl((other) => normalizeResourceUrlForAuth(other) === url);
-    if (prior === null)
-        return null;
-    const state = prior.settled ? "paid" : "may_have_paid";
-    return { state, summary: `This call paid nothing. ${moneySummary({ state, answer: "none", url: resource, earlier: true, status: "refused" })}` };
-}
 /** 判定を引き、全部の関門を通ったときにだけ signer へ到達する。 */
+function earlierLookup(input) {
+    if (typeof input.resource !== "string")
+        return null;
+    const solanaPayee = typeof input.payee === "string" && SOLANA_PAYEE_RE.test(input.payee);
+    return {
+        url: input.resource,
+        method: input.method,
+        body: input.body ?? null,
+        payer: (solanaPayee ? input.svmPayerAddress : input.payerAddress) ?? null,
+        paymentJournal: input.paymentJournal,
+        ...(input.paymentRpcUrl ? { rpcUrl: input.paymentRpcUrl } : {}),
+        fetch: input.fetch,
+    };
+}
 export async function payIfTrusted(input) {
     const notes = [];
-    const result = await payIfTrustedCore(input, notes);
-    // 掲載や判定を読む段で断った時も、同じ URL の前の支払いを「払っていない」と言わない。
-    if (result.decision === "REFUSE" && result.payment_state === "not_paid" && typeof input.resource === "string") {
-        const prior = priorPayment(input.resource);
-        if (prior !== null) {
-            result.payment_state = prior.state;
-            notes.push(prior.summary);
-        }
+    let result = await payIfTrustedCore(input, notes);
+    if (result.decision === "REFUSE") {
+        result = await applyEarlierPayment(result, earlierLookup(input));
     }
     const journalNote = result.signed ? paymentJournalNote() : null;
     if (journalNote !== null)

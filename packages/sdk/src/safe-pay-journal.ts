@@ -53,6 +53,8 @@ export type SafePayJournalRecord = {
 export type SafePayJournal = {
   get(key: string): Promise<SafePayJournalRecord | null | undefined> | SafePayJournalRecord | null | undefined;
   put(key: string, record: SafePayJournalRecord): Promise<void> | void;
+  /** Every record it holds (0.13.0, optional). Used to answer for a URL when the paying wallet is not known. */
+  list?(): Promise<SafePayJournalRecord[]> | SafePayJournalRecord[];
 };
 
 /** Start of the key made from a request the caller did not name. */
@@ -71,6 +73,7 @@ export function createMemoryPaymentJournal(): SafePayJournal {
     put: (key, record) => {
       rows.set(key, { ...record });
     },
+    list: () => [...rows.values()].map((r) => ({ ...r })),
   };
 }
 

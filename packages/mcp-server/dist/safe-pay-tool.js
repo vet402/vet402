@@ -19,6 +19,7 @@
 import { resolveMcpBearerApiKey } from "./api-client.js";
 import { releaseSessionSpend, sessionCapUsd, tryReserveSessionSpend } from "./policy-env.js";
 import { answerKind, DEFAULT_CONTENT_CHARS, MAX_CONTENT_BYTES, moneySummary, PAID_CONTENT_DIR_ENV, readPaidContent, READ_LIMIT_MS, } from "./paid-content.js";
+import { applyEarlierPayment } from "./earlier-payment.js";
 import { JOURNAL_UNWRITABLE, paymentJournalNote } from "./payment-journal.js";
 import { watchSignatures } from "./signature-watch.js";
 import { VIEM_INSTALL_HINT } from "./payer.js";
@@ -45,7 +46,28 @@ function refused(code, maxUsd, summary) {
         summary,
     };
 }
+function earlierLookup(input, deps) {
+    return {
+        url: input.url,
+        method: input.method,
+        body: input.body ?? null,
+        payer: deps.signer?.address ?? null,
+        paymentJournal: deps.paymentJournal,
+        ...(deps.env[PAYMENT_RPC_URL_ENV] ? { rpcUrl: deps.env[PAYMENT_RPC_URL_ENV] } : {}),
+        ...(deps.fetch ? { fetch: deps.fetch } : {}),
+    };
+}
+async function finishSafePayRefusal(output, lookup) {
+    if (output.paid || output.payment_state !== "not_paid")
+        return output;
+    return applyEarlierPayment({ ...output, signed: false }, lookup);
+}
 export async function runSafePayTool(input, deps) {
+    const lookup = earlierLookup(input, deps);
+    const out = await runSafePayToolCore(input, deps);
+    return finishSafePayRefusal(out, lookup);
+}
+async function runSafePayToolCore(input, deps) {
     const ceiling = resolveMaxPerTxUsd(input.maxUsd, deps.env[MAX_PER_TX_USD_ENV]);
     const maxUsd = ceiling.effective;
     const notes = ceilingNotes(ceiling);
@@ -67,11 +89,16 @@ export async function runSafePayTool(input, deps) {
     try {
         const method = input.method ?? "GET";
         const sendsBody = input.body !== undefined && method !== "GET";
+        const defaultPostBody = method === "POST" && input.body === undefined;
         const headers = new Headers(input.headers);
-        if (sendsBody && (input.contentType !== undefined || !headers.has("content-type"))) {
+        if ((sendsBody || defaultPostBody) && (input.contentType !== undefined || !headers.has("content-type"))) {
             headers.set("content-type", input.contentType ?? "application/json");
         }
-        const init = { method, headers, ...(sendsBody ? { body: input.body } : {}) };
+        const init = {
+            method,
+            headers,
+            ...(sendsBody ? { body: input.body } : defaultPostBody ? { body: "{}" } : {}),
+        };
         // D-2: VET402_API_KEY wins. VOUCH_API_KEY stays as the fallback.
         const apiKey = resolveMcpBearerApiKey(deps.env);
         const result = await safePay(input.url, init, {

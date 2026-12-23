@@ -48,7 +48,7 @@ export type FindAndPayOptions = {
 };
 /**
  * Why a remembered signature must not be signed again.
- * `paid` is the only outcome that lets a later call try a different row.
+ * `paid` is not kept in the store: the answer arrived in full, so the same job later is a new purchase.
  * `declined` is no longer written. An older record with that outcome holds the call, same as `unknown`.
  */
 export type FindAndPaySignatureOutcome = "declined" | "unknown" | "unexpected" | "paid";
@@ -61,8 +61,13 @@ export type FindAndPaySignedRecord = {
     responseStatus: number | null;
     contentType: string | null;
     deliveryReason: string | null;
+    paymentState?: PaymentState;
 };
-/** A record the caller can keep. `get` returns undefined when this URL and request have not been signed. */
+/**
+ * A record the caller can keep. `get` returns undefined when this URL and request have not been signed. A payment that
+ * stopped the walk is kept under a second key, made from the source and the request. The next call with the same source
+ * then stops there, also when vet402's list cannot be read or has changed.
+ */
 export type FindAndPaySignatureStore = {
     get(key: string): FindAndPaySignedRecord | undefined;
     put(key: string, record: FindAndPaySignedRecord): void;

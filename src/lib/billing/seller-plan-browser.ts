@@ -506,6 +506,8 @@ export type SellerPlanPayPostBody = {
   ok?: boolean;
   period_end?: string;
   retry_at?: string;
+  /** seller_plan_payment_open の時、前の支払いがまだ確認中なら "checking"。 */
+  earlier_payment?: string;
 };
 
 /** 持ち主の証明がまだ確かめられていない host。見積もり・証明・支払いのどの段でも同じ文にする。 */
@@ -541,7 +543,10 @@ export function sellerPlanPayRefusalMessage(body: SellerPlanPayPostBody): string
   }
   if (code === "seller_plan_payment_open") {
     const when = typeof body.retry_at === "string" ? ` after ${body.retry_at.replace(/(\.\d{3})?Z$/, "").replace("T", " ")} UTC` : " in a few minutes";
-    return `${head} Another payment for this host is still being finished. If it was yours, wait for it. Otherwise sign again${when}.`;
+    if (body.earlier_payment === "checking") {
+      return `${head} An earlier payment for this host is still being checked. If it is yours, send that same PAYMENT-SIGNATURE again to read its result. Otherwise sign a new authorization${when}. This signature will not be charged.`;
+    }
+    return `${head} An earlier payment for this host is not finished yet. If it is yours, send that same PAYMENT-SIGNATURE again to read its result. Otherwise sign a new authorization${when}. This signature will not be charged.`;
   }
   if (code === "contract_wallet_not_supported") return SELLER_PLAN_CONTRACT_WALLET_MESSAGE;
   if (code === "valid_before_too_soon" || code === "expired_unused" || code === "invalid_exact_evm_payload_authorization_valid_before") {
@@ -550,7 +555,9 @@ export function sellerPlanPayRefusalMessage(body: SellerPlanPayPostBody): string
   if (code === "signature_does_not_match_from" || code.startsWith("invalid_exact_evm_") || code === "payment_invalid") {
     return `${head} The wallet signature could not be checked (${code}). Sign again from the same wallet.`;
   }
-  if (code === "seller_plan_signature_refused") return `${head} The signature was refused in the wallet.`;
+  if (code === "seller_plan_signature_refused") {
+    return `${head} This signature is not used. Send the PAYMENT-SIGNATURE of the earlier payment to read its result. To pay, sign a new authorization.`;
+  }
   if (code === "host_not_proven") return `${head} ${SELLER_PLAN_HOST_NOT_PROVEN_MESSAGE}`;
   if (code === "payment_already_used" || code === "used_elsewhere") {
     // この2語は、同じ署名が別の host か vet402 の外で使われたとき。そちらで引かれた可能性があるので「お金は動いていない」と言わない。

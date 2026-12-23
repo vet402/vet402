@@ -100,10 +100,11 @@ export async function readPaidAnswer(response, limits = {}) {
             const own = response;
             const whole = typeof own.arrayBuffer === "function" ? own.arrayBuffer().then((b) => new Uint8Array(b))
                 : typeof own.text === "function" ? own.text().then((t) => new TextEncoder().encode(t))
-                    : null;
-            // Nothing to read with: the caller's object goes back as it came.
+                    : typeof own.json === "function" ? own.json().then((v) => new TextEncoder().encode(v === undefined ? "" : JSON.stringify(v)))
+                        : null;
+            // Nothing to read with, so nothing arrived that anyone can use.
             if (whole === null)
-                return { response, reading: "complete" };
+                return end("empty");
             whole.catch(() => undefined);
             const got = await Promise.race([whole, late]);
             if (got === "late")

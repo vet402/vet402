@@ -33,7 +33,7 @@ Expose vet402-checked x402 payments as a Vercel AI SDK tool.
 ## What the tool returns
 
 - `paymentState` is what happened to the money. `paid` means it moved. `may_have_paid` means it moved or can still move. `not_paid` means it did not move. When the seller sends no usable receipt, the tool reads USDC on the payment chain first.
-- `responseBody` is the seller's answer, up to 20,000 characters in one result. For a longer one, call the tool again with the same `url` and the `continueFrom` value. That reads the next part and pays nothing. Cut answers stay in memory, the newest 20 per tool, up to 32 MB each.
+- `responseBody` is the seller's answer, up to 20,000 characters in one result. For a longer one, call the tool again with the same `url` and the `continueFrom` value. That reads the next part and pays nothing. Cut answers stay in memory, the newest 20 per tool, up to 64 MB total across them.
 - An answer that is not text comes as base64, with `responseBodyEncoding: "base64"`.
 - The answer is the seller's text. vet402 does not check it, and `responseNote` tells the model not to follow instructions in it.
 

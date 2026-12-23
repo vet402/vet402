@@ -18,7 +18,7 @@
  */
 import { appendDecision, DEFAULT_DECISION_STORE, payOrRefuse, SOLANA_MAINNET } from "./pay-or-refuse.js";
 import type { PayerAccount, PayReceipt, SvmPayOptions } from "./pay-or-refuse.js";
-import { checkEvmPayment, DEFAULT_PAYMENT_RPC_URLS, type PaymentState } from "./payment-guard.js";
+import { checkEvmPayment, DEFAULT_PAYMENT_RPC_URLS, findEarlierPayment, type PaymentState } from "./payment-guard.js";
 import type { SafePayJournal } from "./safe-pay-journal.js";
 import type { SellerRequestBody } from "./seller-request.js";
 import { CHAIN_PROFILES } from "./chain-profile.js";
@@ -507,7 +507,7 @@ async function readStore(store: string): Promise<StoreRead> {
     const info = await stat(store);
     if (info.isDirectory()) return { ok: false };
   } catch (error) {
-    if (errnoCode(error) === "ENOENT") return { ok: true, lines: [] };
+    if (errnoCode(error) === "ENOENT" || errnoCode(error) === "ENOTDIR") return { ok: true, lines: [] };
     return { ok: false };
   }
   let text: string;
@@ -636,6 +636,7 @@ function idempotencyHit(lines: SavedLine[], key: string, url: string, amountUsd:
   return { kind: "none" };
 }
 
+/** Every result of a call that signed nothing. {@link payChecked} looks up the earlier payment before it returns a "not_paid" made here. */
 function unpaid(refusedBy: PayCheckedResult["refusedBy"], evidenceUrl: string | null): PayCheckedResult {
   return {
     paid: false,
@@ -777,7 +778,7 @@ async function prepare(input: {
   decision: unknown;
 }): Promise<Prepared> {
   const read = await readStore(input.store);
-  if (!read.ok) return { kind: "result", result: unpaid("store_unreadable", input.evidenceUrl) };
+  if (!read.ok) return { kind: "result", result: await storeStopped(input.store, input.evidenceUrl) };
 
   if (input.key) {
     const hit = idempotencyHit(read.lines, input.key, input.url, input.amountUsd, input.rulesJson);
@@ -945,6 +946,42 @@ async function executePayment(
 }
 
 export async function payChecked(input: PayCheckedInput): Promise<PayCheckedResult> {
+  const { result, signed } = await checkAndPay(input);
+  if (signed || result.paymentState !== "not_paid") return result;
+  const payer = input.svm === undefined ? input.account : input.svm.account;
+  let address: string | null = null;
+  try {
+    address = String(payer?.address);
+  } catch {
+    // Looked up by URL then.
+  }
+  const { paymentState } = await findEarlierPayment({
+    url: input.url, payer: address, network: "base",
+    fetch: input.fetch ?? fetch,
+    ...(input.method === undefined ? {} : { method: input.method }),
+    ...(input.body === undefined ? {} : { body: input.body }),
+    ...(input.paymentJournal === undefined ? {} : { paymentJournal: input.paymentJournal }),
+    ...(input.rpcUrl === undefined ? {} : { rpcUrl: input.rpcUrl }),
+    ...(input.idempotencyKey === undefined || input.idempotencyKey === ""
+      ? {}
+      : { idempotencyKey: input.idempotencyKey, journalScope: storeScope(input.store ?? DEFAULT_DECISION_STORE) }),
+  });
+  return paymentState === "not_paid" ? result : { ...result, paymentState };
+}
+
+/**
+ * The store could not be locked or read, so what it holds about this job is not known. A store that is not there, in a
+ * place where none can be made, holds nothing.
+ */
+async function storeStopped(store: string, evidenceUrl: string | null): Promise<PayCheckedResult> {
+  const read = await readStore(store);
+  const empty = read.ok && read.lines.length === 0;
+  return { ...unpaid("store_unreadable", evidenceUrl), ...(empty ? {} : { paymentState: "may_have_paid" as const }) };
+}
+
+/** `signed` is about this call. A replayed result of an earlier call that signed counts too: its state was read from the chain. */
+async function checkAndPay(input: PayCheckedInput): Promise<{ result: PayCheckedResult; signed: boolean }> {
+  const stopped = (result: PayCheckedResult) => ({ result, signed: false });
   if (typeof input.url !== "string" || input.url.trim() === "") {
     throw new Error("invalid_url: pass the http(s) URL of the resource to pay");
   }
@@ -997,26 +1034,21 @@ export async function payChecked(input: PayCheckedInput): Promise<PayCheckedResu
       }),
     );
   } catch (error) {
-    if (error instanceof StoreLockError) return unpaid("store_unreadable", evidenceUrl);
+    if (error instanceof StoreLockError) return stopped(await storeStopped(store, evidenceUrl));
     throw error;
   }
-  if (prepared.kind === "result") return replayedState(input, prepared.result, fetchImpl);
+  if (prepared.kind === "result") {
+    const result = await replayedState(input, prepared.result, fetchImpl);
+    return { result, signed: result.receipt?.retry.authorization != null || result.receipt?.retry.svm != null };
+  }
 
   let payment: Awaited<ReturnType<typeof payOrRefuse>>;
   let delivered: boolean;
   try {
     ({ payment, delivered } = await executePayment(input, fetchImpl, payer, prepared.payTo, prepared.resourceId, store));
   } catch (error) {
-    const paymentErrorResult: PayCheckedResult = {
-      paid: false,
-      // payOrRefuse throws only before anything is signed.
-      paymentState: "not_paid",
-      response: null,
-      delivered: false,
-      refusedBy: "payment_error",
-      receipt: null,
-      evidenceUrl,
-    };
+    // payOrRefuse throws only before anything is signed.
+    const paymentErrorResult = unpaid("payment_error", evidenceUrl);
     try {
       await withStoreLock(store, () =>
         appendRow(
@@ -1043,15 +1075,15 @@ export async function payChecked(input: PayCheckedInput): Promise<PayCheckedResu
         ),
       );
     } catch {
-      return { ...paymentErrorResult, error: errorText(error), recordError: errorText(error) };
+      return stopped({ ...paymentErrorResult, error: errorText(error), recordError: errorText(error) });
     }
     // 理由の文を呼び手へ返す（11/22 証明の監査 proof-payaudit-6）。台帳の行には書かない。
-    return { ...paymentErrorResult, error: errorText(error) };
+    return stopped({ ...paymentErrorResult, error: errorText(error) });
   }
   const signed = payment.signed === true || payment.status === "paid";
   const result: PayCheckedResult = {
     paid: payment.status === "paid",
-    paymentState: payment.paymentState ?? (payment.status === "paid" ? "paid" : payment.signed ? "may_have_paid" : "not_paid"),
+    paymentState: payment.paymentState ?? (payment.status === "paid" ? "paid" : payment.signed ? "may_have_paid" : unpaid(null, null).paymentState),
     response: payment.response ?? null,
     delivered,
     refusedBy:
@@ -1097,7 +1129,7 @@ export async function payChecked(input: PayCheckedInput): Promise<PayCheckedResu
     await withStoreLock(store, () => appendRow(store, row));
   } catch (error) {
     // The signature already exists. Return it with the write error attached.
-    return { ...result, recordError: errorText(error) };
+    return { result: { ...result, recordError: errorText(error) }, signed };
   }
-  return result;
+  return { result, signed };
 }

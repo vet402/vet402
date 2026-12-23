@@ -208,6 +208,27 @@ test("a signature that lands while the row is being expired wins: never reported
   assert.equal((await getApprovalById(dbWith([{ id: "approval-1" }]), "approval-1"))?.status, "expired");
 });
 
+test("a row read again after losing the race follows the same 10 minute rule for its header", async () => {
+  const stale = row({ ...UNSIGNED, status: "pending", expiresAt: new Date(Date.now() - 1_000) });
+  const read = async (clearsInMs: number) => {
+    const reads = [[stale], [row({ ...HELD, headerClearAt: new Date(Date.now() + clearsInMs) })]];
+    const sets: Record<string, unknown>[] = [];
+    const db = {
+      select: () => ({ from: () => ({ where: () => ({ limit: async () => reads.shift() ?? [] }) }) }),
+      update: () => ({ set: (v: Record<string, unknown>) => (sets.push(v), { where: () => Object.assign(Promise.resolve(), { returning: async () => [] }) }) }),
+    } as never;
+    return { got: await getApprovalById(db, "approval-1"), sets };
+  };
+  const cleared = { paymentHeaderName: null, paymentHeaderValue: null };
+  const late = await read(-1);
+  assert.equal(late.got?.status, "approved");
+  assert.equal(late.got?.paymentHeaderValue, null);
+  assert.deepEqual(late.sets, [{ status: "expired" }, cleared]);
+  const fresh = await read(60_000);
+  assert.equal(fresh.got?.paymentHeaderValue, HEADER.value);
+  assert.deepEqual(fresh.sets, [{ status: "expired" }]);
+});
+
 test("the wait after the latest possible validBefore is 60 seconds (written as numbers, so a changed constant fails)", () => {
   const at = (blockTimestamp: number) => classifyApprovalAuthorization(row(), { used: false, blockTimestamp }).kind;
   assert.equal(at(APPROVED_SEC + 660 + 59), "unused_live");

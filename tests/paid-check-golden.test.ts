@@ -7,6 +7,12 @@
 // 2026-12-12: resource.description is the paid/check sentence. The fixture was re-recorded for that sentence
 // and the PAYMENT-REQUIRED header that carries it. Status, accepts, and the rest of each body stay as recorded.
 //
+// 2026-12-23: the 502 facilitator_unavailable body gained `detail` (the next step). Only that one key was added to the
+// fixture, by hand. error, charged, status and headers stay as recorded, and a client that reads those keys sees no change.
+//
+// 2026-12-23: the Bazaar output example inside the 402 got a date that agrees with its own age text, and
+// days_since_last_delivery, a key live answers carry. The fixture was re-recorded, and only output.example.evidence_age changed.
+//
 // Run: env -u DATABASE_URL npx tsx --test tests/paid-check-golden.test.ts
 import { test, beforeEach, afterEach } from "node:test";
 import assert from "node:assert/strict";
