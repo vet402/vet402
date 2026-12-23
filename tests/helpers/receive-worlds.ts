@@ -126,7 +126,7 @@ export async function sellerPlanWorld(mode: SettleMode = "settled"): Promise<Rec
   };
 }
 
-export async function proWorld(mode: SettleMode = "settled"): Promise<ReceiveWorld & { store: MemoryProStore }> {
+export async function proWorld(mode: SettleMode = "settled", over: Partial<ProUsdcDeps> = {}): Promise<ReceiveWorld & { store: MemoryProStore }> {
   const b = base("Pro", mode);
   const store = new MemoryProStore(async () => {}, b.now);
   store.addAccount(ACCOUNT);
@@ -136,6 +136,7 @@ export async function proWorld(mode: SettleMode = "settled"): Promise<ReceiveWor
     ...store.deps(b.chain),
     ...b.f,
     cdpConfigured: () => true,
+    ...over,
   };
   return {
     ...b,

@@ -8,7 +8,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { getAddress } from "viem";
 
 import { BadPayment, b64json, checkSignature, parsePaymentHeader, readableAddress, type BasePaymentPayload } from "@/lib/x402/base-usdc";
-import { EOA_ONLY_NOTE, USED_BEFORE_RECORDED_DETAIL, nextStepAfterSettleRefusal, nextStepFor, nonceWasUsed, signatureRefusal } from "@/lib/x402/next-step";
+import { EOA_ONLY_SHORT, FACILITATOR_UNAVAILABLE_DETAIL, FACILITATOR_UNAVAILABLE_SIGN_AGAIN_DETAIL, USED_BEFORE_RECORDED_DETAIL, nextStepAfterSettleRefusal, nextStepFor, nonceWasUsed, signatureRefusal } from "@/lib/x402/next-step";
 import { cdpConfigured, settlePayment, verifyPayment, type SettleOutcome, type VerifyResult } from "@/lib/x402/cdp-facilitator";
 import { authHash, authorizationKey, type AuthorizationKey, type Eip3009Authorization } from "@/lib/payments/core/identity";
 import { classifyCdpSettle } from "@/lib/payments/core/cdp-port";
@@ -297,9 +297,9 @@ export type SellerPlanQuote = {
 };
 
 const CATALOG_DESCRIPTION =
-  `30 days of the vet402 seller plan for one host. vet402 sets the price from Base USDC paid to that host in the last 30 days. No automatic renewal. ${sellerPlanClientCapNote()} ${EOA_ONLY_NOTE}`;
+  `30 days of the vet402 seller plan for one host. vet402 sets the price from Base USDC paid to that host in the last 30 days. No automatic renewal. ${EOA_ONLY_SHORT} ${sellerPlanClientCapNote()}`;
 const HOST_DESCRIPTION =
-  `30 days of the vet402 seller plan for the host in this URL. vet402 sets the price from Base USDC paid to that host in the last 30 days. No automatic renewal. ${sellerPlanClientCapNote()} ${EOA_ONLY_NOTE}`;
+  `30 days of the vet402 seller plan for the host in this URL. vet402 sets the price from Base USDC paid to that host in the last 30 days. No automatic renewal. ${EOA_ONLY_SHORT} ${sellerPlanClientCapNote()}`;
 
 function challengeBody(host: string | null, quote: SellerPlanQuote | null, error?: string) {
   if (host && !quote) throw new Error("seller_plan_quote_missing");
@@ -847,7 +847,7 @@ async function openAndSettleAfterVerify(
       return refuse402(c.host, verified.invalidReason ?? "payment_invalid", quote);
     }
   } catch {
-    return json({ error: "facilitator_unavailable", charged: false }, 502);
+    return json({ error: "facilitator_unavailable", charged: false, detail: FACILITATOR_UNAVAILABLE_DETAIL }, 502);
   }
   const insertOutcome = await insertOpenRow(c, intake, quote, paid);
   const blocked = await afterOpenInsert(c, intake, insertOutcome);
@@ -894,7 +894,7 @@ async function openAndSettle(c: Ctx, intake: Intake, quote: SellerPlanQuote): Pr
     }
   } catch {
     await c.deps.store.markFailed(intake.key, "facilitator_unavailable");
-    return json({ error: "facilitator_unavailable", charged: false }, 502);
+    return json({ error: "facilitator_unavailable", charged: false, detail: FACILITATOR_UNAVAILABLE_SIGN_AGAIN_DETAIL }, 502);
   }
   if (!(await c.deps.store.markVerified(intake.key))) {
     const row = await c.deps.store.get(intake.key);

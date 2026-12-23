@@ -41,9 +41,13 @@ function bearer(path: "/platform/v2/x402/verify" | "/platform/v2/x402/settle"): 
 
 /**
  * bazaar: false drops any Bazaar extension. discovery: the route's own resource and
- * Bazaar doc, which replace whatever the payer sent (the payer echoes them, and a
- * payer could otherwise list this route with its own text). Neither touches the
- * payment requirements (payTo, amount, network), which are sent separately.
+ * Bazaar doc. Neither touches the payment requirements (payTo, amount, network),
+ * which are sent separately.
+ *
+ * The payer's own `resource` is never forwarded. The standard client echoes the
+ * resource of the 402, and CDP /verify answers without a verdict when its
+ * description is longer than 500 characters. 2026-12-23: a longer 402 text made
+ * every purchase of the seller plan and Pro fail with 502 for that reason.
  */
 export type MergeOptions = { bazaar?: boolean; discovery?: { resource: unknown; bazaar: unknown } };
 
@@ -55,21 +59,19 @@ export function mergePayload(payment: BasePaymentPayload, resourceUrl: string, o
     out.extensions = { ...((out.extensions ?? {}) as Record<string, unknown>), bazaar: options.discovery.bazaar };
     return out;
   }
-  // Default (RWA Base route): fill in the RWA resource and Bazaar metadata when the
-  // payer left them out. Routes with no listing pass bazaar: false.
+  // Default (RWA Base route): the RWA resource and Bazaar metadata of this server.
+  // Routes with no listing pass bazaar: false.
   if (!attachBazaar) {
     // Drop any Bazaar extension a payer adds, so a payment cannot list this route.
     const { bazaar: _dropped, ...rest } = (out.extensions ?? {}) as Record<string, unknown>;
     void _dropped;
     out.extensions = rest as BasePaymentPayload["extensions"];
+    out.resource = { url: resourceUrl, description: "vet402 purchase", mimeType: "application/json" };
     return out;
   }
   const doc = paymentRequired(resourceUrl);
-  if (!out.resource) out.resource = doc.resource;
-  const ext = (out.extensions ?? {}) as Record<string, unknown>;
-  if (!ext.bazaar) {
-    out.extensions = { ...ext, bazaar: doc.extensions.bazaar };
-  }
+  out.resource = doc.resource;
+  out.extensions = { ...((out.extensions ?? {}) as Record<string, unknown>), bazaar: doc.extensions.bazaar };
   return out;
 }
 

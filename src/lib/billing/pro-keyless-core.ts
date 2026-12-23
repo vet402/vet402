@@ -13,7 +13,7 @@ import {
   paymentClockRefusal,
   type BasePaymentPayload,
 } from "@/lib/x402/base-usdc";
-import { EOA_ONLY_NOTE, nextStepAfterSettleRefusal, nextStepFor, nonceWasUsed, signatureRefusal } from "@/lib/x402/next-step";
+import { EOA_ONLY_SHORT, FACILITATOR_UNAVAILABLE_DETAIL, nextStepAfterSettleRefusal, nextStepFor, nonceWasUsed, signatureRefusal } from "@/lib/x402/next-step";
 import { cdpConfigured, payerOf, settlePayment, verifyPayment } from "@/lib/x402/cdp-facilitator";
 import { authHash, authorizationKey, type AuthorizationKey, type Eip3009Authorization } from "@/lib/payments/core/identity";
 import { applyResolution, type ChainResolver } from "@/lib/payments/core/resolve";
@@ -131,7 +131,7 @@ function challenge(error?: string) {
       url: `https://vet402.com${PRO_KEYLESS_PATH}`,
       description:
         "30 days of vet402 Pro for the wallet that pays. No API key. 49 USDC on Base (eip155:8453), scheme exact, no automatic renewal." +
-        ` ${EOA_ONLY_NOTE} ${proUsdcClientCapNote()}`,
+        ` ${EOA_ONLY_SHORT} ${proUsdcClientCapNote()}`,
       mimeType: "application/json",
       serviceName: "vet402 Pro",
     },
@@ -496,7 +496,7 @@ export async function handleProKeyless(request: NextRequest, deps: ProKeylessDep
       usedNonce = true;
     }
   } catch {
-    return json({ error: "facilitator_unavailable", charged: false }, 502);
+    return json({ error: "facilitator_unavailable", charged: false, detail: FACILITATOR_UNAVAILABLE_DETAIL }, 502);
   }
   if (!usedNonce && now() - c.started > PRO_USDC_SETTLE_START_BY_MS) {
     return json({ error: "too_slow_retry", charged: false }, 503, { "Retry-After": "1" });
