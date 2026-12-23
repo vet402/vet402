@@ -1904,11 +1904,11 @@ test("pp12 high: without refused-nonce table headerless POST can still settle a 
   const deps = payDeps();
   const store = deps.store as ReturnType<typeof createMemorySellerPlanStore>;
   const originalRemember = store.rememberBrowserRefusedAuthorization.bind(store);
-  const originalRefused = store.browserRefusedAuthorization.bind(store);
+  const originalRefused = store.isBrowserRefusedAuthorization.bind(store);
   store.rememberBrowserRefusedAuthorization = async () => {
     throw Object.assign(new Error('relation "seller_plan_browser_refused_nonces" does not exist'), { code: "42P01" });
   };
-  store.browserRefusedAuthorization = async () => null;
+  store.isBrowserRefusedAuthorization = async () => false;
   await proveHost(deps);
   const quoteBody = await quoteHost(deps);
   await handleSellerPlan(
@@ -1942,7 +1942,7 @@ test("pp12 high: without refused-nonce table headerless POST can still settle a 
   assert.equal(headerless.status, 200, JSON.stringify(await headerless.clone().json()));
   assert.equal(store.ledger.length, 2);
   store.rememberBrowserRefusedAuthorization = originalRemember;
-  store.browserRefusedAuthorization = originalRefused;
+  store.isBrowserRefusedAuthorization = originalRefused;
 });
 
 test("pp12 low1: failed refused-nonce remember returns 503 without already_paid and leaves the nonce unsettled", async () => {
@@ -2153,7 +2153,7 @@ test("pp15: parallel browser nonces: second is payment_open, facilitator verify 
   assert.equal(refusedBody.charged, false);
   assert.equal(verifies, 1);
   assert.equal(settles.length, 1);
-  assert.ok(await store.browserRefusedAuthorization(keyB));
+  assert.ok(await store.isBrowserRefusedAuthorization(keyB));
 });
 
 test("pp13: charged false with unknown error on 502 holds the signature", async () => {
@@ -2360,7 +2360,7 @@ async function runVtPlanpay1220MemoryRace(verifyingWritable: boolean) {
     assert.equal(rbBody.error, "seller_plan_already_paid", JSON.stringify(rbBody));
   }
   assert.equal(settles.length, 1);
-  assert.ok(await store.browserRefusedAuthorization(keyB));
+  assert.ok(await store.isBrowserRefusedAuthorization(keyB));
 }
 
 test("vt_planpay_1220: browser race after verifying-state SQL does not settle twice", async () => {

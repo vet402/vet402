@@ -79,7 +79,7 @@ test("after refused ledger ready, missing SELECT is 503 and does not settle, wit
   };
   await proveHost(deps);
   markSellerPlanBrowserRefusedReadyForTest();
-  store.browserRefusedAuthorization = async () => {
+  store.isBrowserRefusedAuthorization = async () => {
     throw missingRefusedTable();
   };
   const header = await signedHeader("d1");
@@ -110,7 +110,7 @@ test("before refused ledger is ready, missing SELECT still lets a headerless POS
   const chain = new FakeBaseChain(() => Math.floor(T0 / 1000));
   const settles: { key: string; request: number }[] = [];
   const base = facilitatorFor(chain, { mode: "settled", calls: settles, request: 0 });
-  store.browserRefusedAuthorization = async () => null;
+  store.isBrowserRefusedAuthorization = async () => false;
   const deps: SellerPlanDeps = {
     store,
     nowMs: () => T0,

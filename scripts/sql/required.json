@@ -174,13 +174,6 @@
       "when": "always"
     },
     {
-      "file": "scripts/sql/2026-12-23-seller-plan-refused-api-follow-up.sql",
-      "needs": [
-        { "kind": "column", "table": "seller_plan_browser_refused_nonces", "column": "api_may_settle_later" }
-      ],
-      "when": "always"
-    },
-    {
       "file": "scripts/sql/2026-12-20-seller-plan-verifying-state.sql",
       "needs": [
         { "kind": "check", "name": "seller_plan_authorizations_state_check", "contains": "verifying" },

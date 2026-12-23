@@ -346,8 +346,7 @@ export function createPgSellerPlanStore(db: Exec): SellerPlanStore {
           SELECT
             to_char(g.period_end AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS period_end,
             g.tier,
-            g.amount_atomic::text AS amount_atomic,
-            to_char(g.updated_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS grant_updated_at
+            g.amount_atomic::text AS amount_atomic
           FROM seller_plan_grants g
           WHERE g.host = ${host}
         `),
@@ -355,13 +354,10 @@ export function createPgSellerPlanStore(db: Exec): SellerPlanStore {
       if (!row?.period_end) return null;
       const periodEnd = asIso(row.period_end);
       if (!periodEnd) return null;
-      const grantUpdatedAt = asIso(row.grant_updated_at);
-      if (!grantUpdatedAt) return null;
       return {
         periodEnd,
         tier: String(row.tier) as SellerPlanTierName,
         amountAtomic: String(row.amount_atomic),
-        grantUpdatedAt,
       };
     },
     async latestFulfilledGrant(host, payer, nowIso) {
@@ -436,32 +432,27 @@ export function createPgSellerPlanStore(db: Exec): SellerPlanStore {
       const hash = row.token_hash;
       return hash === null || hash === undefined;
     },
-    async rememberBrowserRefusedAuthorization(k, opts = {}) {
+    async rememberBrowserRefusedAuthorization(k) {
       await db.execute(sql`
-        INSERT INTO seller_plan_browser_refused_nonces (network, payer, nonce, api_may_settle_later)
-        VALUES (${k.network}, ${k.payer.toLowerCase()}, ${k.nonce}, ${opts.apiMaySettleLater === true})
+        INSERT INTO seller_plan_browser_refused_nonces (network, payer, nonce)
+        VALUES (${k.network}, ${k.payer.toLowerCase()}, ${k.nonce})
         ON CONFLICT DO NOTHING
       `);
     },
-    async browserRefusedAuthorization(k) {
+    async isBrowserRefusedAuthorization(k) {
       try {
         const row = rowsOf<Raw>(
           await db.execute(sql`
-            SELECT
-              to_char(refused_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS refused_at,
-              api_may_settle_later
-            FROM seller_plan_browser_refused_nonces
+            SELECT 1 AS n FROM seller_plan_browser_refused_nonces
             WHERE network = ${k.network} AND payer = ${k.payer.toLowerCase()} AND nonce = ${k.nonce}
             LIMIT 1
           `),
         )[0];
-        const refusedAt = asIso(row?.refused_at);
-        if (!refusedAt) return null;
-        return { refusedAt, apiMaySettleLater: row?.api_may_settle_later === true };
+        return Boolean(row);
       } catch (error) {
         if (isMissingSchemaError(error)) {
           if (sellerPlanBrowserRefusedLedgerHasBeenReady()) throw error;
-          return null;
+          return false;
         }
         throw error;
       }

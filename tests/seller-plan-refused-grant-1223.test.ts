@@ -1,4 +1,4 @@
-// 断った API 署名は、別支払いが枠を延ばしたあとだけ 200。前からある枠だけでは 200 にしない。
+// API は 409 seller_plan_payment_open で断った署名を覚え、前の支払いの後も再送で settle しない。
 // Run: env -u DATABASE_URL npx tsx --test --test-concurrency=2 tests/seller-plan-refused-grant-1223.test.ts
 import { test } from "node:test";
 import assert from "node:assert/strict";
@@ -16,7 +16,7 @@ const T0 = Date.parse("2026-12-20T00:00:00.000Z");
 const NETWORK = "eip155:8453";
 const allowAll = async (_key: string, limit: number) => ({ allowed: true, limit, remaining: limit, resetAt: 0 });
 
-async function signedHeader(byte: string) {
+async function signedHeader(byte: string, payer?: string) {
   const nonce = `0x${byte.repeat(32)}` as Hex;
   const signed = await signAuthorization({
     nonce,
@@ -26,26 +26,36 @@ async function signedHeader(byte: string) {
     to: PRO_USDC_PAY_TO,
   });
   signed.payload.accepted = paymentRequirements({ amount: SELLER_PLAN_TIER_99.amountAtomic, payTo: PRO_USDC_PAY_TO });
-  const payer = (signed.payload.payload as { authorization: { from: string } }).authorization.from.toLowerCase();
-  return { header: headerFor(signed), nonce, payer };
+  const from = (signed.payload.payload as { authorization: { from: string } }).authorization.from.toLowerCase();
+  return { header: headerFor(signed), nonce, payer: payer ?? from };
 }
 
-async function grantHostFromSettledPayment(store: ReturnType<typeof createMemorySellerPlanStore>, nonceByte: string, grantAtIso: string) {
+function deps(
+  store: ReturnType<typeof createMemorySellerPlanStore>,
+  nowMs: number,
+  base: ReturnType<typeof facilitatorFor>,
+): SellerPlanDeps {
+  return {
+    store,
+    nowMs: () => nowMs,
+    cdpConfigured: () => true,
+    isOwnWallet: async () => false,
+    resolver: null,
+    fetchImpl: async () => new Response("ok"),
+    rateLimit: allowAll,
+    verifyPayment: base.verifyPayment,
+    settlePayment: base.settlePayment,
+  };
+}
+
+async function insertPendingP(store: ReturnType<typeof createMemorySellerPlanStore>, nonceByte: string, payer: string) {
   const nonce = `0x${nonceByte.repeat(32)}` as Hex;
-  const signed = await signAuthorization({
-    nonce,
-    value: SELLER_PLAN_TIER_99.amountAtomic,
-    validAfter: 0,
-    validBefore: Math.floor(T0 / 1000) + 600,
-    to: PRO_USDC_PAY_TO,
-  });
-  const payer = (signed.payload.payload as { authorization: { from: string } }).authorization.from.toLowerCase();
-  const key = { network: NETWORK, payer, nonce };
+  const key = { network: NETWORK, payer: payer.toLowerCase(), nonce };
   await store.insertReceived({
     network: NETWORK,
-    payer,
+    payer: payer.toLowerCase(),
     nonce,
-    authHash: "grant-hash",
+    authHash: `hash-${nonceByte}`,
     host: HOST,
     payTo: PRO_USDC_PAY_TO.toLowerCase(),
     valueAtomic: SELLER_PLAN_TIER_99.amountAtomic,
@@ -55,64 +65,68 @@ async function grantHostFromSettledPayment(store: ReturnType<typeof createMemory
   });
   await store.markVerified(key);
   await store.markSettling(key);
-  await store.finishSettled(key, "0xgrant", null, false);
-  await store.grantIfNeeded(key, grantAtIso, 30);
+  return key;
 }
 
-function deps(store: ReturnType<typeof createMemorySellerPlanStore>, nowMs: number): SellerPlanDeps {
-  return {
-    store,
-    nowMs: () => nowMs,
-    cdpConfigured: () => true,
-    isOwnWallet: async () => false,
-    resolver: null,
-    fetchImpl: async () => new Response("ok"),
-    rateLimit: allowAll,
-  };
-}
-
-test("API refused signature can settle when the host grant was not extended after the refusal", async () => {
+test("API refused at payment_open is remembered and does not settle after earlier payment settles", async () => {
   const store = createMemorySellerPlanStore({ now: () => T0, listedHosts: [HOST] });
   store.proveWithoutTokenHash(HOST);
   store.setReceipt("500000000", "2026-12-20T00:00:00.000Z");
-  await grantHostFromSettledPayment(store, "a1", new Date(T0 - 86_400_000).toISOString());
   const chain = new FakeBaseChain(() => Math.floor(T0 / 1000));
   const settles: { key: string; request: number }[] = [];
   const base = facilitatorFor(chain, { mode: "settled", calls: settles, request: 0 });
-  const { header, nonce, payer } = await signedHeader("b2");
-  await store.rememberBrowserRefusedAuthorization({ network: NETWORK, payer, nonce }, { apiMaySettleLater: true });
-  const res = await handleSellerPlan(
-    new NextRequest(`https://vet402.com${SELLER_PLAN_PATH}?host=${encodeURIComponent(HOST)}`, {
-      method: "POST",
-      headers: { "PAYMENT-SIGNATURE": header },
-    }),
-    { ...deps(store, T0), verifyPayment: base.verifyPayment, settlePayment: base.settlePayment },
-  );
-  const body = await res.json();
-  assert.equal(res.status, 200, JSON.stringify(body));
-  assert.equal(body.charged, true);
-  assert.equal(settles.length, 1);
+  const p = await signedHeader("a1");
+  await insertPendingP(store, "a1", p.payer);
+  const q = await signedHeader("b2", p.payer);
+  const post = (header: string) =>
+    handleSellerPlan(
+      new NextRequest(`https://vet402.com${SELLER_PLAN_PATH}?host=${encodeURIComponent(HOST)}`, {
+        method: "POST",
+        headers: { "PAYMENT-SIGNATURE": header },
+      }),
+      deps(store, T0, base),
+    );
+  const refused = await post(q.header);
+  const refusedBody = await refused.json();
+  assert.equal(refused.status, 409, JSON.stringify(refusedBody));
+  assert.equal(refusedBody.error, "seller_plan_payment_open");
+  assert.equal(refusedBody.charged, false);
+  assert.ok(await store.isBrowserRefusedAuthorization({ network: NETWORK, payer: q.payer, nonce: q.nonce }));
+  assert.equal(settles.length, 0);
+  await store.finishSettled({ network: NETWORK, payer: p.payer, nonce: p.nonce }, "0xpend", null, false);
+  await store.grantIfNeeded({ network: NETWORK, payer: p.payer, nonce: p.nonce }, new Date(T0).toISOString(), 30);
+  const resend = await post(q.header);
+  const body = await resend.json();
+  assert.equal(resend.status, 409, JSON.stringify(body));
+  assert.equal(body.error, "seller_plan_signature_refused");
+  assert.equal(body.charged, false);
+  assert.equal(settles.length, 0);
 });
 
-test("API refused signature returns 200 without settling after another payment extended the grant", async () => {
-  let nowMs = T0;
-  const store = createMemorySellerPlanStore({ now: () => nowMs, listedHosts: [HOST] });
+test("API refused at payment_open is remembered and does not settle after earlier payment failed", async () => {
+  const store = createMemorySellerPlanStore({ now: () => T0, listedHosts: [HOST] });
   store.proveWithoutTokenHash(HOST);
   store.setReceipt("500000000", "2026-12-20T00:00:00.000Z");
-  const { header, nonce, payer } = await signedHeader("c3");
-  await store.rememberBrowserRefusedAuthorization({ network: NETWORK, payer, nonce }, { apiMaySettleLater: true });
-  nowMs = T0 + 60_000;
-  await grantHostFromSettledPayment(store, "d4", new Date(nowMs).toISOString());
-  nowMs = T0 + 120_000;
-  const res = await handleSellerPlan(
-    new NextRequest(`https://vet402.com${SELLER_PLAN_PATH}?host=${encodeURIComponent(HOST)}`, {
-      method: "POST",
-      headers: { "PAYMENT-SIGNATURE": header },
-    }),
-    deps(store, nowMs),
-  );
-  const body = await res.json();
-  assert.equal(res.status, 200, JSON.stringify(body));
-  assert.equal(body.charged, false);
-  assert.equal(body.extended, false);
+  const chain = new FakeBaseChain(() => Math.floor(T0 / 1000));
+  const settles: { key: string; request: number }[] = [];
+  const base = facilitatorFor(chain, { mode: "settled", calls: settles, request: 0 });
+  const p = await signedHeader("c3");
+  await insertPendingP(store, "c3", p.payer);
+  const q = await signedHeader("d4", p.payer);
+  const post = (header: string) =>
+    handleSellerPlan(
+      new NextRequest(`https://vet402.com${SELLER_PLAN_PATH}?host=${encodeURIComponent(HOST)}`, {
+        method: "POST",
+        headers: { "PAYMENT-SIGNATURE": header },
+      }),
+      deps(store, T0, base),
+    );
+  const refused = await post(q.header);
+  assert.equal((await refused.json()).error, "seller_plan_payment_open");
+  await store.markFailed({ network: NETWORK, payer: p.payer, nonce: p.nonce }, "expired_unused");
+  const resend = await post(q.header);
+  const body = await resend.json();
+  assert.equal(resend.status, 409, JSON.stringify(body));
+  assert.equal(body.error, "seller_plan_signature_refused");
+  assert.equal(settles.length, 0);
 });

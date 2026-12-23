@@ -482,7 +482,8 @@ function chainAuth(row: SellerAuthRow): ChainAuthorization {
 
 async function grantResponse(c: Ctx, key: AuthorizationKey, tx: string, paymentResponse: string | null, first: boolean): Promise<NextResponse> {
   const granted = await c.deps.store.grantIfNeeded(key, new Date(c.now()).toISOString(), SELLER_PLAN_PERIOD_DAYS);
-  if (!granted) return json({ error: "seller_plan_pending", charged: true, tx }, 503, { "Retry-After": "2" });
+  if (!granted)
+    return json({ error: "seller_plan_pending", charged: true, tx, detail: SAME_SIGNATURE_DETAIL }, 503, { "Retry-After": "2" });
   const headers: Record<string, string> = {
     "Access-Control-Expose-Headers": EXPOSE,
     "X-Payment-Status": first || granted.extended ? "settled" : "already_settled",
@@ -590,7 +591,7 @@ async function claimAndSettle(c: Ctx, intake: Intake): Promise<NextResponse> {
     await c.deps.store.finishSettled(intake.key, tx, paymentResponse, await ownWallet(c.deps, payer));
   } catch (error) {
     logServerErrorSafe("seller_plan_record_failed", error);
-    return json({ error: "seller_plan_pending", charged: true, tx }, 503, { "Retry-After": "2" });
+    return json({ error: "seller_plan_pending", charged: true, tx, detail: SAME_SIGNATURE_DETAIL }, 503, { "Retry-After": "2" });
   }
   return grantResponse(c, intake.key, tx, paymentResponse, true);
 }
@@ -651,31 +652,6 @@ function browserPayRequest(request: NextRequest): boolean {
 
 function grantIsActive(periodEnd: string, nowMs: number): boolean {
   return Date.parse(periodEnd) > nowMs;
-}
-
-function grantExtendedAfterRefusal(
-  grant: { periodEnd: string; grantUpdatedAt: string },
-  refusedAt: string,
-  nowMs: number,
-): boolean {
-  return grantIsActive(grant.periodEnd, nowMs) && Date.parse(grant.grantUpdatedAt) > Date.parse(refusedAt);
-}
-
-/** API: 409 で断った署名の再送で、別の支払いが枠を付けたあと（新しい署名は settle しない）。 */
-function refusedSignatureActiveGrant(host: string, periodEnd: string): NextResponse {
-  return json(
-    {
-      ok: true,
-      charged: false,
-      host,
-      period_end: periodEnd,
-      extended: false,
-      days: SELLER_PLAN_PERIOD_DAYS,
-      renews: false,
-      detail: "This signature was not used. Sign again to add 30 more days.",
-    },
-    200,
-  );
 }
 
 function browserAlreadyPaidResponse(host: string, periodEnd: string): NextResponse {
@@ -782,11 +758,18 @@ async function settleOpenRowsFirst(c: Ctx, payer: string, nowSec: number): Promi
   return onlyChecking ? checkingPaymentRefusal(nowSec) : openPaymentRefusal(holdUntil, nowSec);
 }
 
+const SELLER_PLAN_PAYMENT_OPEN_DETAIL =
+  "This new signature will not be charged. After retry_at, if the earlier payment is yours, send that same PAYMENT-SIGNATURE to read its result. Otherwise sign a new authorization.";
+
+const SELLER_PLAN_SIGNATURE_REFUSED_DETAIL =
+  "This signature is not used. Send the PAYMENT-SIGNATURE of the earlier payment to read its result. To pay, sign a new authorization.";
+
 function checkingPaymentRefusal(nowSec: number): NextResponse {
   return openPaymentRefusal(nowSec + CHECKING_LOOK_AGAIN_SEC, nowSec, {
     earlier_payment: "checking",
     detail:
-      "An earlier payment for this host is being checked now. If it is yours, send that same PAYMENT-SIGNATURE again to read its result. Otherwise send this request again at retry_at. vet402 reads the earlier payment again first, and it may still be open at retry_at. This new signature was not charged. On the next request, if vet402 reads the earlier payment on chain as paid, the plan is applied from it and this new signature is not used. If you send this new signature again after that, it buys 30 more days.",
+      "An earlier payment for this host is being checked now. If it is yours, send that same PAYMENT-SIGNATURE again to read its result. Otherwise send this request again at retry_at. vet402 reads the earlier payment again first, and it may still be open at retry_at. " +
+      SELLER_PLAN_PAYMENT_OPEN_DETAIL,
   });
 }
 
@@ -799,7 +782,8 @@ function openPaymentRefusal(holdUntil: number, nowSec: number, checking?: { earl
       retry_after_sec: retryAfter,
       retry_at: new Date((nowSec + retryAfter) * 1000).toISOString(),
       detail:
-        "An earlier payment for this host is not finished. If it is yours, send that same PAYMENT-SIGNATURE again to read its result. Otherwise sign again after retry_at; an unused earlier payment is closed by then. This new signature was not charged. On the next request, if vet402 reads the earlier payment on chain as paid, the plan is applied from it and this new signature is not used. If you send this new signature again after that, it buys 30 more days.",
+        "An earlier payment for this host is not finished. If it is yours, send that same PAYMENT-SIGNATURE again to read its result. Otherwise sign again after retry_at. An unused earlier payment is closed by then. " +
+        SELLER_PLAN_PAYMENT_OPEN_DETAIL,
       ...checking,
     },
     409,
@@ -807,9 +791,16 @@ function openPaymentRefusal(holdUntil: number, nowSec: number, checking?: { earl
   );
 }
 
+function refuseRememberFailed(): NextResponse {
+  return json(
+    { error: "temporarily_unavailable", charged: false, detail: "Send this same PAYMENT-SIGNATURE again." },
+    503,
+    { "Retry-After": "2" },
+  );
+}
+
 /**
- * ページからの署名は、断ったら二度と使わない。API からの署名は、前の支払いの結果を返して「使わなかった」と言った時
- * （answered）だけ残す。残さないと、同じ署名の自動の再送が 2 回目の支払いになる（2026-12-23）。
+ * ページ/API とも、開いている支払いで断った（または前の支払いの結果だけ返した）署名は二度と settle しない。
  */
 async function rememberBrowserRefusedPaymentOpen(
   c: Ctx,
@@ -819,10 +810,10 @@ async function rememberBrowserRefusedPaymentOpen(
 ): Promise<NextResponse | null> {
   if (!c.browserPay && !answered && !refusedOpen) return null;
   try {
-    await c.deps.store.rememberBrowserRefusedAuthorization(key, { apiMaySettleLater: answered || refusedOpen });
+    await c.deps.store.rememberBrowserRefusedAuthorization(key);
   } catch (error) {
     if (isMissingSchemaError(error)) return notReady();
-    throw error;
+    return refuseRememberFailed();
   }
   return null;
 }
@@ -1062,23 +1053,15 @@ export async function handleSellerPlan(request: NextRequest, deps: SellerPlanDep
     return blocked;
   }
   try {
-    const refused = await deps.store.browserRefusedAuthorization(intake.key);
-    if (refused) {
-      const grant = await deps.store.grantForHost(read.host);
-      if (grant && grantExtendedAfterRefusal(grant, refused.refusedAt, c.now())) {
-        return refusedSignatureActiveGrant(read.host, grant.periodEnd);
-      }
-      if (c.browserPay || !refused.apiMaySettleLater) {
-        return json(
-          {
-            error: "seller_plan_signature_refused",
-            charged: false,
-            detail:
-              "This signature was not used, because another payment for this host answered it. It is never charged. Send the PAYMENT-SIGNATURE of the other payment to read its result, or sign again to add 30 more days.",
-          },
-          409,
-        );
-      }
+    if (await deps.store.isBrowserRefusedAuthorization(intake.key)) {
+      return json(
+        {
+          error: "seller_plan_signature_refused",
+          charged: false,
+          detail: SELLER_PLAN_SIGNATURE_REFUSED_DETAIL,
+        },
+        409,
+      );
     }
   } catch (error) {
     if (isMissingSchemaError(error)) return notReady();

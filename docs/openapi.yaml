@@ -9803,6 +9803,10 @@ paths:
         again on the next request, and it may still be open then.
         When vet402 reads the earlier payment on chain as
         paid, the plan is applied from it and the new signature is not used.
+        This new signature will not be charged. After `retry_at`, if the earlier
+        payment is yours, send that same PAYMENT-SIGNATURE to read its result.
+        Otherwise sign a new authorization. Sending this new signature again at
+        `retry_at` does not charge it.
         A cron reads unfinished payments on chain and applies the plan without
         a resend. On HTTP 200, `charged` says whether this call took a payment.
         The first settle and a later extend set `charged` true. The same
@@ -9841,11 +9845,10 @@ paths:
         `already_paid` true: the plan is paid, and nothing more is owed.
 
         When an earlier payment for the host turns out to be paid, a new signature
-        is not used. Sending that new signature again from the browser pay flow is 409
-        `seller_plan_signature_refused`. From the API, the same signature returns 200
-        with `charged` false and `extended` false only after another payment extended
-        the host grant; until then the API may settle that signature if no open payment
-        blocks it.
+        is not used. Sending that new signature again is 409
+        `seller_plan_signature_refused` with `charged` false, from the browser pay
+        flow and from the API. Send the PAYMENT-SIGNATURE of the earlier payment to
+        read its result. To pay, sign a new authorization.
 
         The x402Client in @x402/core (used by @x402/fetch) refuses to sign a payment
         above $1 by default. Set the cap in the client config to the price in the
