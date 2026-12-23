@@ -1,0 +1,5 @@
+## 2026-12-23 AI が払う部品を、払えば中身が返り、同じ要求に二度署名せず、お金の結果を正直に言う形にする
+
+- **何を**: `@vet402/sdk` 0.13.0、`@vet402/mcp-server` 0.3.7、`vet402` 0.1.12、langchain・ai-sdk・agentkit の部品 0.1.2。(1) `pay_if_trusted` と `safe_pay` は買った中身（状態・型・本文）を返し、長い時は全文をファイルに残して場所を言う。POST の本文と見出しを渡せる。(2) 結果に `paymentState`（`paid`・`may_have_paid`・`not_paid`）を足し、返事が無い時はチェーンを読んでから答える。(3) 同じ要求の呼び直しは、前の署名の結果が決まるまで署名しない。プロセスをまたぐ時は `paymentJournal`（`createFilePaymentJournal`）。(4) 署名の窓は売り手の `maxTimeoutSeconds` に従い、上限は 600 秒。`validAfter` は公式クライアントに合わせた。(5) 本文だけで条件を言う v1 の売り手に払える。(6) AgentKit の部品は AgentKit の解析の送信を通らない。(7) `/connect`・`/docs/safe-pay`・README・SKILL の払う見本を、書いたまま公式の売り手に払わせる試験 `tests/connect-snippet-runs-1223.test.ts` を足した。(8) `gateway_pay_plan` の答えに `next`（次に呼ぶ道具と引数）を足した。
+- **なぜ**: 2026-12-23 の独立の監査で、払ったのに中身が返らない、払ったのに「Not paid」と言う、呼び直しで二度払う、見本がそのままでは動かない、が見つかった。
+- **影響**: 欄は足しただけで、古い呼び方はそのまま動く。npm への公開は sdk → vet402 → mcp-server の順（`docs/packages-npm-publish-order.md`）。langchain・ai-sdk・agentkit は npm に無いので、README に「まだ公開していない」と書いた。vet402 自身の購入（`src/lib/observatory`）の署名の窓は 120 秒のまま。複数のプロセスが同時に同じ要求を始めた時は、両方が署名しうる。
