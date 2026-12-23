@@ -994,3 +994,20 @@ test("索引（Routescan など）の行に hash か時刻が無ければ、読�
     assert.deepEqual(await read({ ...row, timeStamp }), { ok: false, detail: "transfer_row_without_time" });
   }
 });
+
+test("Alchemy: 残り時間の半分が小数のミリ秒になっても読める", async (t) => {
+  // 時計を止めると、奇数の予算の半分は必ず小数になる（9,999.5）。本番と CI では時々そうなって、読む前に落ちていた。
+  const at = Date.now();
+  t.mock.method(Date, "now", () => at);
+  await withAlchemyPages([{ transfers: [REAL] }], async () => {
+    const r = await makeChainPayerOutgoingReader()({
+      network: BNB_CAIP2,
+      payer: BNB_PAYER,
+      from: new Date(WINDOW_TO.getTime() - 24 * HOUR),
+      to: WINDOW_TO,
+      timeoutMs: 19_999,
+    });
+    assert.ok(r.ok, r.ok ? "" : r.detail);
+    assert.deepEqual(r.transfers.map((x) => x.txHash), ["0xreal"]);
+  });
+});

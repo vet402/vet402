@@ -7,6 +7,7 @@
 // 呼び手はそれを見て「送っていない」前提で振る舞う（通知の基準判定を進めない等）。
 // 宛先アドレスはログに書かない。
 // ============================================================
+import { timeoutSignal } from "@/lib/util/timeout-signal";
 import { logServerErrorSafe } from "@/lib/util/log-safe";
 
 export type MailInput = {
@@ -39,7 +40,7 @@ export async function sendMail(input: MailInput, opts: { timeoutMs?: number } = 
   try {
     const res = await fetch(RESEND_ENDPOINT, {
       method: "POST",
-      signal: AbortSignal.timeout(opts.timeoutMs ?? MAIL_SEND_TIMEOUT_MS),
+      signal: timeoutSignal(opts.timeoutMs ?? MAIL_SEND_TIMEOUT_MS),
       headers: { Authorization: `Bearer ${key}`, "Content-Type": "application/json" },
       body: JSON.stringify({
         from,
