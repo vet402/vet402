@@ -3,12 +3,36 @@
 // 入口: routePaymentStore、routeChainResolver、ledgerRouteOf。
 // 呼び手: 鍵なしの超過分（keyless-daily/overage-payment.ts）・有料の RWA の 2 本・cron paid-check-open-rows。
 // ============================================================
+import { NextResponse } from "next/server";
 import { getDb } from "@/lib/db/client";
 import { createMemoryPaymentStore } from "@/lib/payments/core/store-memory";
 import { createPgPaymentStore, paymentCoreSchemaReady } from "@/lib/payments/core/store-pg";
 import type { ChainResolver } from "@/lib/payments/core/resolve";
 import type { PaymentStore } from "@/lib/payments/core/store";
 import { PAID_CHECK_ROUTE } from "./config";
+
+/** 芯の表: 無い DB / 使える / 本番 DB だが表が無い・未読み込み。 */
+export type PaymentCoreStoreMode = "memory" | "postgres" | "unavailable";
+
+let modeForTest: PaymentCoreStoreMode | null = null;
+export function setPaymentCoreStoreModeForTest(mode: PaymentCoreStoreMode | null): void {
+  modeForTest = mode;
+}
+
+export async function paymentCoreStoreMode(nowMs: number = Date.now()): Promise<PaymentCoreStoreMode> {
+  if (modeForTest) return modeForTest;
+  const db = getDb();
+  if (!db) return "memory";
+  return (await paymentCoreSchemaReady(db, nowMs)) ? "postgres" : "unavailable";
+}
+
+/** 本番 DB があるのに芯の表を使えない時。確認も決済もしない。 */
+export function storeUnavailableResponse(headers: Record<string, string>): NextResponse {
+  return NextResponse.json(
+    { error: "temporarily_unavailable", charged: false },
+    { status: 503, headers: { ...headers, "Cache-Control": "no-store", "Retry-After": "5" } },
+  );
+}
 
 let forTest: { store: PaymentStore; resolver: ChainResolver | null } | null = null;
 export function setRoutePaymentForTest(deps: { store: PaymentStore; resolver: ChainResolver | null } | null): void {

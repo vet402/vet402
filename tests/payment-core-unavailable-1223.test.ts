@@ -1,0 +1,93 @@
+// 2026-12-23: 本番 DB があるのに芯の表が無い時、有料チェック・find・鍵なし・Pro は 503 で止まり、確認役へ行かない。
+// Run: env -u DATABASE_URL npx tsx --test --test-concurrency=2 tests/payment-core-unavailable-1223.test.ts
+import { afterEach, beforeEach, test } from "node:test";
+import assert from "node:assert/strict";
+import { NextRequest } from "next/server";
+import { handlePaidCheck } from "@/lib/paid-check/handler";
+import { handlePaidFind } from "@/lib/paid-find/handler";
+import { handleKeylessDailyOveragePayment } from "@/lib/keyless-daily/overage-payment";
+import { handleProUsdc } from "@/lib/billing/pro-usdc-handler";
+import { __setDbForTests } from "@/lib/db/client";
+import { setPaymentCoreStoreModeForTest } from "@/lib/paid-check/route-store";
+import { b64json } from "@/lib/x402/base-usdc";
+import { CDP_TEST_SECRET, signBasePayment } from "./helpers/receive-payment-signers";
+
+const PAY_TO = "0x6777E11fB0A7917b8110B7dab9188AA3F6D23986";
+
+beforeEach(() => {
+  process.env.PAID_CHECK_BASE_PAYTO = PAY_TO;
+  process.env.CDP_API_KEY_ID = "test-key-id";
+  process.env.CDP_API_KEY_SECRET = CDP_TEST_SECRET;
+  process.env.KEYLESS_DAILY_X402 = "1";
+  setPaymentCoreStoreModeForTest("unavailable");
+});
+
+afterEach(() => setPaymentCoreStoreModeForTest(null));
+
+async function body(res: Response) {
+  return (await res.json()) as Record<string, unknown>;
+}
+
+test("paid check and find return 503 temporarily_unavailable without payment terms", async () => {
+  let verifyCalled = 0;
+  const verify = async () => (verifyCalled++, { isValid: true }) as never;
+  const sig = b64json(await signBasePayment({ amount: "2000", payTo: PAY_TO }));
+  const check = await handlePaidCheck(
+    new NextRequest("https://vet402.com/api/v1/paid/check?url=https%3A%2F%2Fshop.example", { headers: { "PAYMENT-SIGNATURE": sig } }),
+    { verifyPayment: verify, handleCheck: async () => Response.json({ recommendation: "ALLOW" }) as never },
+  );
+  const find = await handlePaidFind(
+    new NextRequest("https://vet402.com/api/v1/paid/find?q=x", { headers: { "PAYMENT-SIGNATURE": sig } }),
+    { verifyPayment: verify, handleFind: async () => Response.json({ hits: [] }) as never },
+  );
+  for (const res of [check, find]) {
+    const b = await body(res);
+    assert.equal(res.status, 503, JSON.stringify(b));
+    assert.equal(b.error, "temporarily_unavailable");
+    assert.equal(b.charged, false);
+    assert.equal(b.accepts, undefined);
+    assert.equal(res.headers.get("PAYMENT-REQUIRED"), null);
+  }
+  assert.equal(verifyCalled, 0);
+});
+
+test("keyless overage returns 503 before MPP or Base", async () => {
+  let verifyCalled = 0;
+  const res = await handleKeylessDailyOveragePayment(
+    new NextRequest("https://vet402.com/api/v1/decision?url=https%3A%2F%2Fshop.example", {
+      headers: { "PAYMENT-SIGNATURE": b64json(await signBasePayment({ amount: "2000", payTo: PAY_TO })) },
+    }),
+    {},
+    "overage:decision",
+    async () => Response.json({ recommendation: "ALLOW" }),
+    { verifyPayment: async () => (verifyCalled++, { isValid: true }) as never },
+  );
+  const b = await body(res);
+  assert.equal(res.status, 503);
+  assert.equal(b.error, "temporarily_unavailable");
+  assert.equal(b.charged, false);
+  assert.equal(verifyCalled, 0);
+});
+
+test("Pro with a signature returns 503 temporarily_unavailable when schema is missing", async () => {
+  __setDbForTests({});
+  try {
+    const res = await handleProUsdc(
+      new NextRequest("https://vet402.com/api/v1/billing/pro-usdc", {
+        headers: { "PAYMENT-SIGNATURE": "e30", authorization: "Bearer x" },
+      }),
+      {
+        authenticate: async () => ({ ok: true, ctx: { ownerId: "o1", apiKeyId: "k1" } }) as never,
+        schemaReady: async () => false,
+        paymentStore: async () => null,
+        loadAccount: async () => ({ id: "o1", plan: "free", stripeSubscriptionId: null, proUntil: null }) as never,
+      },
+    );
+    const b = await body(res);
+    assert.equal(res.status, 503);
+    assert.equal(b.error, "temporarily_unavailable");
+    assert.equal(b.charged, false);
+  } finally {
+    __setDbForTests(null);
+  }
+});

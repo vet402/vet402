@@ -58,8 +58,15 @@ export async function handleProUsdc(request: NextRequest, deps: ProUsdcDeps = {}
   }
 
   try {
+    const db = getDb();
     const ready = deps.schemaReady ?? ((t) => defaultStore(t).then((s) => s !== null));
     if (!(await ready(nowMs))) {
+      if (db && request.headers.has("PAYMENT-SIGNATURE")) {
+        return NextResponse.json(
+          { error: "temporarily_unavailable", charged: false },
+          { status: 503, headers: { ...noStore, "Retry-After": "5" } },
+        );
+      }
       return NextResponse.json({ error: "pro_usdc_not_ready" }, { status: 503, headers: noStore });
     }
     const store = deps.paymentStore ? await deps.paymentStore() : await defaultStore(nowMs);
