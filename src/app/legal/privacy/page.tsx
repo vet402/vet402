@@ -793,28 +793,29 @@ export default async function PrivacyPage() {
               in memory and reuses it for up to 10 minutes. The entry can stay in memory until it is replaced or the
               server process ends.
             </li>
-            {/* 2026-12-08 privacy D7: src/lib/x402/cdp-facilitator.ts（verify / settle）。paid/check は
-                paidCheckDiscovery で resource.url を route だけに替える（441a3ac8）。鍵なしの超過分（keyless-daily/overage-payment.ts）
-                も overageResource で route だけ（origin + path）を 402 に出し、CDP へは払い手の resource をその値に替えて渡す
-                （2026-12-08 オーナー承認「外して直す」）。RWA の facts は既定の経路で、払い手が送った resource をそのまま渡す。 */}
+            {/* 2026-12-08 privacy D7・2026-12-23 #579: src/lib/x402/cdp-facilitator.ts の mergePayload（verify / settle）。
+                買い手の resource はどの口でも渡さず、vet402 が作った物に替える。有料チェック・有料 find・超過分・Pro・測り直しは
+                route だけ、売り手枠は ?host=、RWA の Base は path に調べた財布のアドレスが入る。
+                tests/facilitator-resource-1223.test.ts が文と送る中身を固定する。 */}
             <li>
-              <strong>Coinbase Developer Platform</strong> — the x402 payment service (facilitator)
+              <strong>Coinbase Developer Platform</strong>. The x402 payment service (facilitator)
               that checks and settles USDC payments on Base for vet402&apos;s paid API calls. For each paid call it
-              receives the payment payload the paying client sent: the paying wallet address, the signature, the amount,
-              vet402&apos;s payout address and the URL of the paid resource. For the paid seller check (
-              <code>/api/v1/paid/check</code>) and for keyless decisions paid past the free daily limit, vet402
-              replaces that URL with the route alone (scheme, host and path), so the query of the request, such as the
-              URL being checked, is not sent. For the paid RWA facts routes and paid priority re-measure requests the URL
-              is passed as the paying client sent it.
+              receives the payment payload the paying client sent: the paying wallet address, the signature, the amount
+              and vet402&apos;s payout address. It also receives the URL of the paid resource. vet402 writes that URL
+              itself and does not pass on the URL or the description the client sent. The URL is the route alone
+              (scheme, host and path), so the query of the request, such as the URL being checked, is not sent. There
+              are two cases where the URL says more. For the paid RWA facts route on Base the path holds the wallet
+              address you looked up. For the seller plan the URL names the seller host.
             </li>
-            {/* 2026-12-23 オーナー承認（13:41）。packages/rwa/x402.ts の /verify と /settle に送る中身のとおり。 */}
+            {/* 2026-12-23 オーナー承認（13:41）・#579 の後の直し。packages/rwa/x402.ts の /verify と /settle に送る中身のとおり。 */}
             <li>
               <strong>Dexter</strong> (<code>x402.dexter.cash</code>). The x402 payment service (facilitator) that checks
               and submits USDG payments on Robinhood Chain for vet402&apos;s paid RWA facts route. For each paid call it
               receives the payment payload the paying client sent: the paying wallet address, the signature, the payment
-              nonce, the time limits, the amount, the token, vet402&apos;s payout address and, when the client includes
-              it, the URL of the paid page, which holds the wallet address you looked up. Its answer carries the
-              transaction reference. vet402&apos;s servers do not send it your IP address or User-Agent.
+              nonce, the time limits, the amount, the token and vet402&apos;s payout address. When the client includes the
+              URL of the paid page, which holds the wallet address you looked up, vet402 sends a fixed vet402 URL in
+              place of the one the client sent. Its answer carries the transaction reference. vet402&apos;s servers do
+              not send it your IP address or User-Agent.
             </li>
             {/* 2026-12-23 オーナー承認（13:41）。packages/rwa/config.ts の rwaRpcUrl・RWA_RPC_FALLBACK_URL と
                 src/lib/paid-check/usdg-chain-resolver.ts・packages/rwa/alchemy.ts が送る中身のとおり。 */}

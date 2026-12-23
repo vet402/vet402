@@ -5,7 +5,8 @@
 import { test, after } from "node:test";
 import assert from "node:assert/strict";
 import { generateKeyPairSync } from "node:crypto";
-import { settlePayment, verifyPayment } from "@/lib/x402/cdp-facilitator";
+import { readFileSync } from "node:fs";
+import { mergePayload, settlePayment, verifyPayment } from "@/lib/x402/cdp-facilitator";
 import { setPayerCodeReaderForTest } from "@/lib/x402/next-step";
 import { settlePayment as dexterSettle, verifyPayment as dexterVerify, type PaymentPayload } from "../packages/rwa/x402";
 import { paymentRequired } from "@/lib/x402/base-usdc";
@@ -148,4 +149,17 @@ test("Dexter (USDG): only resource changes, and a payload without one is sent as
   const { resource: _ours, ...rest } = bodies[1]!;
   void _ours;
   assert.deepEqual(rest, plain);
+});
+
+test("privacy policy: what CDP and Dexter receive matches what the code sends", () => {
+  const text = readFileSync("src/app/legal/privacy/page.tsx", "utf8").replace(/\{\/\*[\s\S]*?\*\/\}/g, " ").replace(/<\/?code>/g, "").replace(/\{" "\}/g, " ").replace(/\s+/g, " ");
+  assert.doesNotMatch(text, /passed as the paying client sent it/);
+  assert.match(text, /vet402 writes that URL itself and does not pass on the URL or the description the client sent\./);
+  assert.match(text, /a fixed vet402 URL in place of the one the client sent/);
+  // 文の根拠: 既定の経路（RWA の Base）も、買い手の resource でなく呼び手が渡す vet402 の URL を送る。
+  const mine = "https://vet402.com/api/v1/rwa/paid/base/facts/0xE9B08727131E34010b34006c660D4c1B436EC25f";
+  const payer = { x402Version: 2, accepted: {}, payload: {}, resource: { url: "https://elsewhere.example/?q=1", description: "mine" } } as never;
+  for (const merge of [{}, { bazaar: false }, { discovery: paidCheckDiscovery(`${mine}?url=secret`) }]) {
+    assert.equal((mergePayload(payer, mine, merge).resource as { url: string }).url, mine);
+  }
 });
