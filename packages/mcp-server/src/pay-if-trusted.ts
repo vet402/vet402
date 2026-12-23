@@ -91,6 +91,7 @@ import {
   clearPendingAuthorization,
   hasLiveAuthorization,
   liveAuthorization,
+  livePaymentForUrl,
   markPendingAuthorization,
   rememberLiveAuthorization,
 } from "./pending-payment.js";
@@ -299,6 +300,15 @@ const RESOURCE_ID_RE = /^[0-9a-f]{64}$/;
 export async function payIfTrusted(input: PayIfTrustedInput): Promise<PayIfTrustedResult> {
   const notes: string[] = [];
   const result = await payIfTrustedCore(input, notes);
+  // 掲載や判定を読む段で断った時も、同じ URL の前の支払いを「払っていない」と言わない。
+  if (result.decision === "REFUSE" && result.payment_state === "not_paid" && typeof input.resource === "string") {
+    const url = normalizeResourceUrlForAuth(input.resource);
+    const prior = livePaymentForUrl((other) => normalizeResourceUrlForAuth(other) === url);
+    if (prior !== null) {
+      result.payment_state = prior.settled ? "paid" : "may_have_paid";
+      notes.push(`This call paid nothing. ${moneySummary({ state: result.payment_state, delivered: false, url: input.resource, earlier: true, status: "refused" })}`);
+    }
+  }
   if (notes.length > 0) result.summary = [result.summary, ...notes].filter(Boolean).join(" ");
   return result;
 }
@@ -549,12 +559,15 @@ async function payIfTrustedCore(input: PayIfTrustedInput, notes: string[]): Prom
     payTo: input.payee,
   });
   // 同じ URL（表記違いを含む）の前の支払いは、最初に署名した URL で SDK に渡し、チェーンを読んで決めさせる。
-  // 同じ掲載でもクエリの違う URL は別の要求なので、前の署名が生きている間は止める（今までどおり）。
+  // 同じ掲載でもクエリか本文の違う要求は別の買い物だが、前の署名が生きている間は止める（今までどおり）。
   let resource = input.resource;
   if (authKey !== null && hasLiveAuthorization(authKey)) {
     const prior = liveAuthorization(authKey);
-    const sameUrl = prior !== null && normalizeResourceUrlForAuth(prior.resource) === normalizeResourceUrlForAuth(input.resource);
-    if (sameUrl) {
+    const sameRequest =
+      prior !== null &&
+      normalizeResourceUrlForAuth(prior.resource) === normalizeResourceUrlForAuth(input.resource) &&
+      prior.body === (input.body ?? "");
+    if (sameRequest) {
       resource = prior.resource;
     } else if (prior === null || !prior.settled) {
       return {
@@ -650,10 +663,10 @@ async function payIfTrustedCore(input: PayIfTrustedInput, notes: string[]): Prom
           ? Number(evmBefore)
           : null;
     if (authKey !== null && state === "may_have_paid" && validBeforeSec !== null && Number.isFinite(validBeforeSec)) {
-      rememberLiveAuthorization(authKey, validBeforeSec, paid.nonce ?? "", resource);
+      rememberLiveAuthorization(authKey, validBeforeSec, paid.nonce ?? "", resource, false, input.body ?? "");
     } else if (authKey !== null && state === "paid") {
       // 払い終えて中身が無い。URL の書き方を変えた呼び直しも、同じ支払いとして 24 時間止める。
-      rememberLiveAuthorization(authKey, Math.floor(Date.now() / 1000) + 86_400, paid.nonce ?? "", resource, true);
+      rememberLiveAuthorization(authKey, Math.floor(Date.now() / 1000) + 86_400, paid.nonce ?? "", resource, true, input.body ?? "");
     } else if (authKey !== null) {
       clearPendingAuthorization(authKey);
     }

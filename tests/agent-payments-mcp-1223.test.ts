@@ -159,6 +159,22 @@ test("pay_if_trusted: another spelling of a paid URL does not pay again", async 
   assert.equal(w.moved(), PRICE);
 });
 
+test("pay_if_trusted: with vet402 down, a second call still says that the first one paid", async () => {
+  const w: Any = createOfficialWorld();
+  const real = w.fetch;
+  let down = false;
+  w.fetch = (url: Any, init: Any) => (down && String(url).startsWith("https://vet402.com/") ? Promise.resolve(new Response("no", { status: 503 })) : real(url, init));
+  await session(w, async (call) => {
+    assert.equal((await call("pay_if_trusted", trusted(w, "/v2/drop"))).payment_state, "paid");
+    down = true;
+    const again = await call("pay_if_trusted", trusted(w, "/v2/drop"));
+    assert.equal(again.decision, "REFUSE");
+    assert.equal(again.payment_state, "paid");
+    assert.match(again.summary, /This call paid nothing\. An earlier call already paid/);
+  });
+  assert.equal(w.moved(), PRICE);
+});
+
 test("VET402_PAYMENT_JOURNAL=off keeps nothing on disk", async () => {
   const w: Any = createOfficialWorld();
   await session(w, async (call, restart) => {
