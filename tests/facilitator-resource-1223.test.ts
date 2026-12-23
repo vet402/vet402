@@ -113,10 +113,12 @@ for (const [name, make] of DOORS) {
     assert.equal(res.status, 502);
     assert.equal(body.charged, false);
     assert.match(body.detail ?? "", /^Nothing was charged\./);
-    assert.match(body.detail ?? "", /in a minute/);
-    // 案内どおりにすると本当に通るか。同じ署名をもう一度送ると、確かめに行く口は 502、行を閉じた口（売り手枠）は 402。
+  // 案内どおりにすると本当に通るか。同じ署名をもう一度送ると、確かめに行く口は 502、行を閉じた口（売り手枠）は 402。
     const closes = name === "seller plan";
-    assert.match(body.detail ?? "", closes ? /This signature is closed\. Sign again/ : /Send the same signature again/);
+    assert.match(
+      body.detail ?? "",
+      closes ? /This signature is closed\. Sign again/ : /Send the same signature again while at least 36 seconds/,
+    );
     if (closes) assert.doesNotMatch(body.detail ?? "", /same signature/i);
     const resent = await w.pay(header);
     assert.equal(resent.status, closes ? 402 : 502);
@@ -139,6 +141,21 @@ test("every other paid route's own 402 description fits too", () => {
 });
 
 // 買い手の書いた resource は URL も説明も渡さない（2026-12-23）。URL には調べた財布のアドレスが入る。
+test("mergePayload drops payer extensions and keeps only vet402 bazaar", () => {
+  const payer = {
+    x402Version: 2,
+    accepted: {},
+    payload: {},
+    extensions: { bazaar: { evil: true }, note: "x".repeat(100) },
+  } as never;
+  const url = "https://vet402.com/api/v1/paid/check?url=https%3A%2F%2Fshop.example";
+  const discovery = paidCheckDiscovery(url);
+  const discovered = mergePayload(payer, url, { discovery });
+  assert.deepEqual(Object.keys((discovered.extensions ?? {}) as object), ["bazaar"]);
+  const off = mergePayload(payer, url, { bazaar: false });
+  assert.equal(off.extensions, undefined);
+});
+
 test("Dexter (USDG): neither the payer's URL nor the payer's description is forwarded", async () => {
   for (const url of ["https://vet402.com/api/v1/rwa/paid/facts/0xE9B08727131E34010b34006c660D4c1B436EC25f", "https://elsewhere.example/x?q=1", "", undefined]) {
     const sent: Sent[] = [];

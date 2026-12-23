@@ -195,7 +195,7 @@ test("mergePayload with the route's discovery replaces the payer's resource and 
   const out = mergePayload(payment, url, { discovery });
   assert.deepEqual(out.resource, discovery.resource);
   assert.deepEqual((out.extensions as Record<string, unknown>).bazaar, discovery.bazaar);
-  assert.deepEqual((out.extensions as Record<string, unknown>).other, { kept: true }, "other extensions pass through");
+  assert.equal((out.extensions as Record<string, unknown>).other, undefined, "payer extensions outside the signature are not forwarded");
   assert.deepEqual(out.accepted, payment.accepted, "the accepted terms are not touched");
   assert.deepEqual(out.payload, payment.payload, "the signature is not touched");
 });
@@ -203,7 +203,7 @@ test("mergePayload with the route's discovery replaces the payer's resource and 
 test("mergePayload default (RWA) and bazaar:false never forward the payer's resource or bazaar", () => {
   const payment = { x402Version: 2, accepted: {}, payload: {}, resource: { url: "x" }, extensions: { bazaar: { info: "p" } } } as unknown as BasePaymentPayload;
   const off = mergePayload(payment, "https://vet402.com/r", { bazaar: false });
-  assert.equal((off.extensions as Record<string, unknown>).bazaar, undefined);
+  assert.equal(off.extensions, undefined);
   const rwa = mergePayload({ ...payment, resource: undefined, extensions: undefined }, "https://vet402.com/r");
   assert.ok((rwa.resource as { serviceName?: string }).serviceName === "vet402 RWA facts");
   assert.deepEqual(off.resource, { url: "https://vet402.com/r", description: "vet402 purchase", mimeType: "application/json" });
