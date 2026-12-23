@@ -18,10 +18,12 @@ import { keccak256Bytes } from "../dist/keccak256.js";
 import { world, payToOf, prng, USDC } from "./_safe-pay-harness.mjs";
 
 const A = "https://a.example/v1/q";
+const B = "https://b.example/v1/q";
 const RPC = "https://rpc.example/base";
 const H = "f".repeat(64);
 const PAYER = "0xDB62BD202914609830fA656F87996b91be3Aa673";
 const allow = (i, over = {}) => ({ verdict: "ALLOW", amount: "10000", payTo: payToOf(i), hash: H, ...over });
+const blockWith = (alts, over = {}) => ({ verdict: "BLOCK", amount: "10000", payTo: payToOf(0), hash: H, alternatives: alts, ...over });
 const txOf = (url) => `0x${createHash("sha256").update(url).digest("hex")}`;
 const hex = (n) => `0x${n.toString(16)}`;
 const pad = (h) => h.toLowerCase().replace(/^0x/, "").padStart(64, "0");
@@ -240,6 +242,35 @@ test("J10 option checks", async () => {
   await assert.rejects(safePay(A, undefined, opts(w, { idempotencyKey: "" })), /invalid_idempotency_key/);
   await assert.rejects(safePay(A, undefined, opts(w, { paymentJournal: { get() {} } })), /invalid_payment_journal/);
   assert.equal(w.seen.eip3009.length, 0);
+});
+
+test("J12 two concurrent safePay calls with the same journal sign at most once", async () => {
+  const w = chainWorld({ [A]: allow(0, { paid: "fail500" }) });
+  const call = () =>
+    safePay(A, undefined, { account: w.signer, fetch: w.fetchImpl, paymentJournal: w.journal, rpcUrl: RPC, chainCheckMs: 0 });
+  await Promise.all([call(), call()]);
+  assert.equal(w.seen.eip3009.length, 1);
+});
+
+test("J13 two sequential safePay calls with the same journal sign once while the first is still live", async () => {
+  const w = chainWorld({ [A]: allow(0, { paid: "fail500" }) });
+  const o = { account: w.signer, fetch: w.fetchImpl, paymentJournal: w.journal, rpcUrl: RPC, chainCheckMs: 0 };
+  await safePay(A, undefined, o);
+  await safePay(A, undefined, o);
+  assert.equal(w.seen.eip3009.length, 1);
+});
+
+test("J14 paying an alternative leaves a journal record for the original URL after a restart", async () => {
+  const w = chainWorld({ [A]: blockWith([{ url: B, hash: H }]), [B]: allow(1, { paid: "fail500" }) });
+  const o = { account: w.signer, fetch: w.fetchImpl, paymentJournal: w.journal, rpcUrl: RPC, chainCheckMs: 0 };
+  await safePay(A, undefined, o);
+  assert.equal(w.seen.eip3009.length, 1);
+  const keys = w.puts.map((p) => p.idempotencyKey);
+  assert.ok(keys.length >= 1);
+  resetPaymentGuardForTests();
+  const again = await safePay(A, undefined, o);
+  assert.equal(again.status, "authorization_pending");
+  assert.equal(w.seen.eip3009.length, 1);
 });
 
 test("J11 a journal without idempotencyKey keeps the record under the request itself (0.13.0)", async () => {

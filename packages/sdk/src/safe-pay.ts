@@ -509,30 +509,28 @@ function validateOptions(options: SafePayOptions): {
   return { maxMicros: usdToMicrosFloor(maxUsd), maxAttempts, checkTimeoutMs, confirmations, confirmationTimeoutMs };
 }
 
-/** Keeps two request keys on the same journal row (original URL vs alternative actually paid). */
-function linkedPaymentJournal(base: SafePayJournal): { journal: SafePayJournal; linkKeys: (a: string, b: string) => void } {
-  const peer = new Map<string, string>();
-  const linkKeys = (a: string, b: string): void => {
-    if (a !== b) {
-      peer.set(a, b);
-      peer.set(b, a);
-    }
-  };
-  const journal: SafePayJournal = {
+/** Writes the same record under two request keys (original URL vs alternative actually paid). A is always written first. */
+function journalAliasPut(base: SafePayJournal, alias: [string, string]): SafePayJournal {
+  const [keyA, keyB] = alias;
+  const paired = new Set([keyA, keyB]);
+  return {
     get: async (key) => {
       const direct = await base.get(key);
       if (direct !== null) return direct;
-      const other = peer.get(key);
-      return other === undefined ? null : base.get(other);
+      if (key === keyA) return base.get(keyB);
+      if (key === keyB) return base.get(keyA);
+      return null;
     },
     put: async (key, record) => {
-      await base.put(key, record);
-      const other = peer.get(key);
-      if (other !== undefined) await base.put(other, record);
+      if (!paired.has(key)) {
+        await base.put(key, record);
+        return;
+      }
+      await base.put(keyA, record);
+      await base.put(keyB, record);
     },
     ...(typeof base.list === "function" ? { list: async () => base.list!() } : {}),
   };
-  return { journal, linkKeys };
 }
 
 function authorizationNonce(result: PayResult): string | null {
@@ -579,15 +577,7 @@ export async function safePay(url: string | URL, init: RequestInit | undefined, 
   const journal = idempotencyKey === undefined ? null : options.paymentJournal ?? defaultPaymentJournal;
   // Without a name, pay() keeps the record under a key made from the request.
   const requestJournalRaw = idempotencyKey === undefined ? options.paymentJournal ?? null : null;
-  let requestJournalLink: (a: string, b: string) => void = () => {};
-  const requestJournal =
-    requestJournalRaw === null
-      ? null
-      : (() => {
-          const linked = linkedPaymentJournal(requestJournalRaw);
-          requestJournalLink = linked.linkKeys;
-          return linked.journal;
-        })();
+  const memoryScope = options.journalScope ?? options.paymentJournal ?? journal ?? null;
   const rpcUrl = options.rpcUrl === undefined ? DEFAULT_PAYMENT_RPC_URLS[network] : options.rpcUrl;
   const rpc = rpcUrl === null ? null : rpcCaller(baseFetch, rpcUrl, checkTimeoutMs);
   let previousPayment: SafePayJournalRecord | null = null;
@@ -607,8 +597,8 @@ export async function safePay(url: string | URL, init: RequestInit | undefined, 
     profile: CHAIN_PROFILES[network],
     rpcUrl,
     fetch: baseFetch,
-    journal: requestJournal,
-    scope: journal ?? options.journalScope ?? null,
+    journal: requestJournalRaw,
+    scope: memoryScope,
     named: idempotencyKey !== undefined,
     allowRepeatPayment: options.allowRepeatPayment === true,
   });
@@ -702,22 +692,28 @@ export async function safePay(url: string | URL, init: RequestInit | undefined, 
     const cap: Capture = { degraded: false, noRecord: false, shapeChanged: false, decision: null, paymentRequired: null };
     const remaining = maxMicros - spentMicros;
     currentTarget = target;
+    const fromGuard = await guardFor(original);
+    const toGuard = await guardFor(target);
+    const payJournal =
+      requestJournalRaw === null
+        ? null
+        : role === "alternative" && fromGuard.key !== toGuard.key
+          ? journalAliasPut(requestJournalRaw, [fromGuard.key, toGuard.key])
+          : requestJournalRaw;
     const result = await pay(target, init, {
       ...payExtras,
       account: payAccount,
       maxUsd: remaining / USDC_UNITS,
       rpcUrl,
-      ...(idempotencyKey === undefined || journal === null ? {} : { idempotencyKey, journalScope: journal }),
-      ...(requestJournal === null ? {} : { paymentJournal: requestJournal }),
+      ...(idempotencyKey === undefined || journal === null ? {} : { idempotencyKey }),
+      ...(memoryScope === null ? {} : { journalScope: memoryScope }),
+      ...(payJournal === null ? {} : { paymentJournal: payJournal }),
       fetch: capturingFetch(baseFetch, apiBase, target, checkTimeoutMs, expect, cap),
     });
     let signedMicros = 0;
     if (result.signed) {
       if (role === "alternative" && result.status !== "paid") {
-        const from = await guardFor(original);
-        const to = await guardFor(target);
-        linkRequest(from, to.key);
-        if (requestJournalRaw !== null) requestJournalLink(from.key, to.key);
+        linkRequest(fromGuard, toGuard.key);
       }
       // Count what was signed. When the amount cannot be read, count the whole remaining budget.
       signedMicros = Math.min(microsOfAmount(result.receipt?.amount) ?? remaining, remaining);
