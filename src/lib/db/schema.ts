@@ -1808,7 +1808,8 @@ export const mppUsedSignatures = pgTable("mpp_used_signatures", {
 
 /**
  * 2026-12-14（特命A 案1）: 鍵なしの上限を超えた decision の MPP（Solana・先払い）で、判定を返せなかった支払い。
- * 申し出により手で返金する（自動では送金しない）。返金したら refunded_at と refund_tx を埋める。
+ * 申し出により手で返金する（自動では送金しない）。送金の前に refunded_at、後に refund_tx を埋める（INCIDENT_RUNBOOK.md §12）。
+ * 返金前の行は、同じ支払いで答えを返した時に消える（ledger.ts takeMppUnusedPrepaid）。
  * SQL: scripts/sql/2026-12-14-mpp-unused-prepaid.sql
  */
 export const mppUnusedPrepaid = pgTable("mpp_unused_prepaid", {

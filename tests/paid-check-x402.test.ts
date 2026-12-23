@@ -375,7 +375,7 @@ test("MPP: the answer failing leaves the signature unused", async () => {
   assert.deepEqual(m.claims, [], "claimed only after an answer is ready");
 });
 
-test("MPP: the same signature in two requests at once buys one answer", async () => {
+test("MPP: the same signature in two requests at once is one ledger row, and both get the answer", async () => {
   delete process.env.PAID_CHECK_BASE_PAYTO;
   process.env.PAID_CHECK_SOLANA_RECIPIENT = SOL_RECIPIENT;
   process.env.MPP_SECRET_KEY = MPP_SECRET;
@@ -386,17 +386,22 @@ test("MPP: the same signature in two requests at once buys one answer", async ()
     expectedAmount: "2000",
     expectedRecipient: SOL_RECIPIENT,
     rpc: rpcWith(SOL_RECIPIENT, "2000"),
+    isSignatureUsed: async (s: string) => used.has(s),
     claimSignature: async (s: string) => (used.has(s) ? false : (used.add(s), true)),
   };
+  let ledgerRows = 0;
   const cred = credential("sig-race-1234");
   const call = () =>
     handlePaidCheck(new NextRequest(`https://vet402.com/api/v1/paid/check?url=${encodeURIComponent(SELLER)}`, { headers: { Authorization: cred } }), {
       handleCheck: answer(VERDICT),
       mppVerifyDeps: () => deps,
-      recordOverage: async () => {},
+      recordOverage: async () => {
+        ledgerRows++;
+      },
     });
   const [a, b] = await Promise.all([call(), call()]);
-  assert.deepEqual([a.status, b.status].sort(), [200, 402]);
+  assert.deepEqual([a, b].map((r) => `${r.status} ${r.headers.get("X-Payment-Status")}`).sort(), ["200 already_settled", "200 settled"]);
+  assert.equal(ledgerRows, 1);
 });
 
 test("too slow: past the settle deadline nothing is settled or claimed", async () => {
@@ -431,7 +436,7 @@ test("Solana is not offered without an RPC to check payments", async () => {
   assert.equal(res.status, 503);
 });
 
-test("MPP: a signature already used is refused before any RPC read", async () => {
+test("MPP: a signature already used is read on chain again, so only a credential that fits it gets the answer", async () => {
   let rpcReads = 0;
   const rpc = rpcWith(SOL_RECIPIENT, "2000");
   const counting = {
@@ -441,8 +446,8 @@ test("MPP: a signature already used is refused before any RPC read", async () =>
   } as SolanaVerifyRpc;
   const m = mppDeps(counting);
   const out = await verifyMppPushPayment(credential("sig-used-before"), { ...m.deps, isSignatureUsed: async () => true });
-  assert.deepEqual(out, { error: "signature_reused" });
-  assert.equal(rpcReads, 0);
+  assert.equal("error" in out ? out.error : out.signature, "sig-used-before");
+  assert.equal(rpcReads, 2);
 });
 
 test("x402: the no-record answer with charged false carries a signature that verifies on the final body", async () => {
