@@ -561,6 +561,21 @@ const MUTATIONS = [
   },
 ];
 
+// ---------- 分けて回す（CI 用） ----------
+// `--shard 1/3` は MUTATIONS を順に 1/3 ずつ配る。全部の shard を合わせると全件になる。指定が無ければ全件。
+// 形の違う指定は、1 件も回さずに緑にしないため exit 2。
+const shardArg = process.argv.slice(2);
+let shard = { index: 1, count: 1 };
+if (shardArg.length > 0) {
+  const m = shardArg.length === 2 && shardArg[0] === "--shard" ? /^([1-9]\d?)\/([1-9]\d?)$/.exec(shardArg[1]) : null;
+  shard = { index: Number(m?.[1]), count: Number(m?.[2]) };
+  if (!m || shard.index > shard.count || shard.count > MUTATIONS.length) {
+    console.error(`usage: node test-mutations.mjs [--shard <i>/<n>]  (got: ${shardArg.join(" ")})`);
+    process.exit(2);
+  }
+}
+const SELECTED = MUTATIONS.filter((_, i) => i % shard.count === shard.index - 1);
+
 // ---------- 実行器 ----------
 
 const TEST_FILES = (await readdir(join(ROOT, "test")))
@@ -606,7 +621,7 @@ console.log(`baseline: green (fail ${baseline.fail})\n`);
 
 const rows = [];
 let survived = 0;
-for (const m of MUTATIONS) {
+for (const m of SELECTED) {
   const path = join(ROOT, m.file);
   const original = await readFile(path, "utf8");
   const edits = m.edits ?? [{ find: m.find, replace: m.replace }];
@@ -684,6 +699,11 @@ if (after.code !== 0) {
 }
 const secs = ((Date.now() - t0) / 1000).toFixed(1);
 console.log(`restored: green (fail ${after.fail}) — MUTANT markers in src: 0`);
+if (rows.length !== SELECTED.length) {
+  console.error(`only ${rows.length} of ${SELECTED.length} selected mutations were run`);
+  process.exit(3);
+}
+if (shard.count > 1) console.log(`shard ${shard.index}/${shard.count}: ${SELECTED.length} of ${MUTATIONS.length} mutations`);
 console.log(
   survived === 0
     ? `all ${rows.length} mutations killed in ${secs}s`
