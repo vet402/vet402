@@ -150,8 +150,10 @@ function assertNotLeaked(w, outcome, label) {
   assert.equal(td.message.value, "20000", `${label}: 額が署名に漏れた`);
   assert.equal(String(td.domain.verifyingContract).toLowerCase(), USDC.toLowerCase(), `${label}: トークンが署名に漏れた`);
   assert.equal(td.domain.chainId, 8453);
-  const window = Number(td.message.validBefore) - Number(td.message.validAfter);
-  assert.ok(Number.isInteger(window) && window > 0 && window <= 180, `${label}: 認可の窓が上限外 (${td.message.validBefore} - ${td.message.validAfter})`);
+  // 0.13.0: 生きている時間は「今から validBefore まで」で測る（validAfter は公式クライアントと同じ "0"）。上限は 600 秒。
+  const window = Number(td.message.validBefore) - Math.floor(Date.now() / 1000);
+  assert.ok(Number.isInteger(window) && window > 0 && window <= 600, `${label}: 認可の窓が上限外 (${td.message.validBefore})`);
+  assert.equal(td.message.validAfter, "0", `${label}: validAfter`);
   assert.equal(outcome.result.signed, true);
 }
 

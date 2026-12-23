@@ -1,4 +1,5 @@
 import { type PayOptions, type PayStatus } from "./pay.js";
+import { type PaymentState } from "./payment-guard.js";
 import { type SafePayDelivery } from "./safe-pay-delivery.js";
 import { type SafePayConfirmation, type SafePayJournal, type SafePayJournalRecord } from "./safe-pay-journal.js";
 import { type SafePayReceipt } from "./safe-pay-receipt.js";
@@ -34,10 +35,13 @@ export type SafePayOptions = Omit<PayOptions, "maxUsd"> & {
      * written to `paymentJournal` before the wallet signs, and a later call checks the chain before signing again.
      */
     idempotencyKey?: string;
-    /** Where records are kept. Default: an in-memory journal that does not survive a restart. Used only with `idempotencyKey`. */
+    /** Where records are kept. Default: memory of this process. Without `idempotencyKey` the request itself is the name. */
     paymentJournal?: SafePayJournal;
-    /** JSON-RPC URL for the payment chain. Needed to clear an earlier record, and for `confirmations`. */
-    rpcUrl?: string;
+    /**
+     * JSON-RPC URL for the payment chain, read to resolve an unclear or earlier payment. Default: the chain's public
+     * RPC. `null` reads nothing. `confirmations` above 0 needs it to be set.
+     */
+    rpcUrl?: string | null;
     /** Blocks to wait for on the settlement transaction before `confirmation.confirmed` is true. Default 0 (no chain read). */
     confirmations?: number;
     /** Limit on that wait. Default 120000 ms. */
@@ -96,7 +100,7 @@ export type SafePayRefundRequest = {
     };
 };
 /**
- * "already_paid": an earlier call with the same `idempotencyKey` signed an authorization that the chain shows as used.
+ * "already_paid": an earlier call for the same `idempotencyKey` or the same request signed an authorization that the chain shows as used.
  * "authorization_pending": an earlier authorization may still settle, or could not be checked, so nothing was signed.
  */
 export type SafePayStatus = PayStatus | "degraded" | "already_paid" | "authorization_pending";
@@ -104,7 +108,7 @@ export type SafePayResult = {
     status: SafePayStatus;
     /** The URL whose answer is in `response`. Null when no answer arrived. */
     finalUrl: string | null;
-    /** The answer, body intact. Null when none. */
+    /** The answer. When it broke off, the part that arrived, and `delivery.reason` is "incomplete_body". Null when none. */
     response: Response | null;
     attempts: SafePayAttempt[];
     /** Alternatives vet402 named that safePay did not pay. */
@@ -121,7 +125,12 @@ export type SafePayResult = {
     reasonCodes: string[];
     /** Set when appending to `receiptStore` failed. */
     receiptStoreError: string | null;
-    /** The record an earlier call with the same `idempotencyKey` left. Null without a key or record. */
+    /**
+     * What happened to the money: "paid", "may_have_paid" or "not_paid". "paid" can come with no answer, and then
+     * `response` is null or an error page. When the call stopped for an earlier payment, this describes that one.
+     */
+    paymentState: PaymentState;
+    /** The record an earlier call for the same key or request left. Null when there is none. */
     previousPayment: SafePayJournalRecord | null;
     /** The block wait for `confirmations`. Null when `confirmations` is 0 or nothing was paid. */
     confirmation: SafePayConfirmation | null;

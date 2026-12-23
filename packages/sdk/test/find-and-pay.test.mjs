@@ -1,6 +1,7 @@
 // findAndPay(): unit tests against a fake find and fake sellers. No network, no money.
 // These tests fail if the walk pays a blocked seller, pays one URL twice, keeps going after the
 // budget, or pays the next row after any signature.
+import "./_fresh-guard.mjs";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";

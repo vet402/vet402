@@ -11,6 +11,7 @@
 // ブラウザ（navigator.userAgent が Mozilla/ で始まる）では付けない。ブラウザは User-Agent の上書きを
 // 無視するか、CORS の事前確認（preflight）を増やすので、付けると今まで通っていた呼び出しが落ち得る。
 // ============================================================
+import "./_fresh-guard.mjs";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";

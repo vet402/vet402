@@ -146,9 +146,23 @@ export async function buildGatewayPayPlan(address: string, deps: GatewayPayPlanD
       items: core.sellers.map((s) => ({ ...s, record_url: recordUrlOf(s.record_id) })),
     },
     can_pay: core.can_pay,
+    next: nextAfterGatewayPlan(core.sellers),
     not_gateway_chains: NOT_GATEWAY_CHAINS.map((c) => ({ chain: c.label, network: c.caip2 })),
     notes: [OUTPUT_TEXT.gateway_plan_note, OUTPUT_TEXT.gateway_batched_note, OUTPUT_TEXT.gateway_mint_note, OUTPUT_TEXT.gateway_celo_note],
   };
+}
+
+/**
+ * The tool to call after this plan. safePay signs the usual exact payment, so a mint_then_exact seller goes to
+ * safe_pay_plan. No vet402 tool signs a Gateway batched payment, so that seller goes to its record.
+ */
+export function nextAfterGatewayPlan(
+  sellers: readonly { url: string; route: "gateway_batched" | "mint_then_exact" }[],
+): { tool: "safe_pay_plan" | "check_x402_seller"; arguments: { url: string }; why: string } | null {
+  const exact = sellers.find((s) => s.route === "mint_then_exact");
+  if (exact) return { tool: "safe_pay_plan", arguments: { url: exact.url }, why: OUTPUT_TEXT.gateway_next_exact };
+  const batched = sellers[0];
+  return batched ? { tool: "check_x402_seller", arguments: { url: batched.url }, why: OUTPUT_TEXT.gateway_next_batched } : null;
 }
 
 export type GatewayPayPlanOut = Awaited<ReturnType<typeof buildGatewayPayPlan>>;
@@ -224,6 +238,14 @@ export const gatewayPayPlanOutput = z
       })
       .strict(),
     can_pay: z.boolean().nullable(),
+    next: z
+      .object({
+        tool: z.enum(["safe_pay_plan", "check_x402_seller"]),
+        arguments: z.object({ url: z.string() }).strict(),
+        why: z.string(),
+      })
+      .strict()
+      .nullable(),
     not_gateway_chains: z.array(z.object({ chain: z.string(), network: z.string() }).strict()),
     notes: z.array(z.string()),
   })

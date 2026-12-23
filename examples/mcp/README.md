@@ -2,7 +2,7 @@
 
 **What this demo will show:** Cursor or Claude calls the hosted vet402 MCP server to check an x402 URL before payment.
 
-**Status:** planned
+**Status:** planned. This folder has no code yet, so there is nothing to run here.
 
 ## Use the MCP server today
 

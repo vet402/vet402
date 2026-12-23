@@ -36,8 +36,12 @@ import {
   type AuthCaptureReceipt,
   type AuthCaptureStateReader,
 } from "./auth-capture.js";
+import { readPaidAnswer } from "./paid-answer.js";
+import { sellerRequestInit, type SellerRequestBody } from "./seller-request.js";
 import {
+  acceptedEcho,
   assertHttpsSellerResource,
+  authorizationWindowSeconds,
   MAX_AUTHORIZATION_WINDOW_SECONDS,
   parseSettlementResponse,
   type PayerAccount,
@@ -63,6 +67,8 @@ export type AuthCapturePayResult = {
   authorization: AuthCaptureAuthorization;
   settlement: X402Settlement | null;
   responseStatus: number | null;
+  /** 売り手の答え（読み終えた本文の写し）。答えが無い・時間切れなら null（0.13.0）。 */
+  response: Response | null;
   receipt: AuthCaptureReceipt;
 };
 
@@ -107,7 +113,9 @@ export function hashPaymentInfo(chainId: number, info: AuthCapturePaymentInfo, p
 }
 
 function toBase64(text: string): string {
-  return btoa(String.fromCharCode(...new TextEncoder().encode(text)));
+  let binary = "";
+  for (const b of new TextEncoder().encode(text)) binary += String.fromCharCode(b);
+  return btoa(binary);
 }
 
 function sameAddr(a: unknown, b: string): boolean {
@@ -119,7 +127,13 @@ function sameAddr(a: unknown, b: string): boolean {
  * ReceiveWithAuthorization・トークンのドメイン（売り手の名乗りではなく profile の値）・宛先は v1.1 の collector・
  * 額は 402 の額（上限の関門を通った額）・有効期限は短い。2 回目の署名は拒む。どれかが外れたら署名せずに throw。
  */
-function guardedSigner(account: PayerAccount, accept: X402Accept, profile: ChainProfile, nowSec: number) {
+function guardedSigner(
+  account: PayerAccount,
+  accept: X402Accept,
+  profile: ChainProfile,
+  nowSec: number,
+  onSigning?: (authorization: AuthCaptureAuthorization) => Promise<void>,
+) {
   let count = 0;
   const address = account.address as `0x${string}`;
   return {
@@ -146,6 +160,14 @@ function guardedSigner(account: PayerAccount, accept: X402Accept, profile: Chain
         BigInt(m.validAfter as bigint | string) === 0n &&
         BigInt(m.validBefore as bigint | string) <= BigInt(nowSec + MAX_AUTHORIZATION_WINDOW_SECONDS + 5);
       if (!ok) throw new Error("auth_capture_typed_data_refused");
+      await onSigning?.({
+        from: String(m.from),
+        to: String(m.to),
+        value: String(m.value),
+        validAfter: String(m.validAfter),
+        validBefore: String(m.validBefore),
+        nonce: String(m.nonce),
+      });
       const signature = await account.signTypedData({
         domain: td.domain,
         types: td.types as Record<string, { name: string; type: string }[]>,
@@ -155,11 +177,6 @@ function guardedSigner(account: PayerAccount, accept: X402Accept, profile: Chain
       return signature as `0x${string}`;
     },
   };
-}
-
-/** 本文を文字列で読む口（無ければ null）。 */
-function bodyReader(response: { text?: () => Promise<string> }): Promise<string> | null {
-  return typeof response.text === "function" ? response.text() : null;
 }
 
 /**
@@ -172,8 +189,13 @@ export async function executeAuthCapturePayment(args: {
   resource: string;
   method: string;
   profile: ChainProfile;
+  headers?: HeadersInit;
+  body?: SellerRequestBody | null;
+  rawAccept?: Record<string, unknown> | null;
   fetch: typeof fetch;
+  onSigning?: (authorization: AuthCaptureAuthorization) => Promise<void>;
   deliveryTimeoutMs?: number;
+  maxResponseBytes?: number;
   stateReader?: AuthCaptureStateReader;
   onSigned?: (info: { nonce: string; authorization: AuthCaptureAuthorization; payer: string }) => void;
 }): Promise<AuthCapturePayResult> {
@@ -185,9 +207,17 @@ export async function executeAuthCapturePayment(args: {
     throw new Error("auth_capture_accept_not_eligible");
   }
   const extra = accept.extra as Record<string, unknown>;
+  const captureDeadline = extra.captureDeadline;
+  if (typeof captureDeadline !== "number" || !Number.isFinite(captureDeadline)) {
+    throw new Error("auth_capture_capture_deadline_invalid");
+  }
+  const captureRemaining = captureDeadline - nowSec;
+  if (captureRemaining < 60) {
+    throw new Error("auth_capture_capture_window_too_short");
+  }
   // 公式 client へ渡す要件。ドメインは profile の値（売り手からは取らない）。有効窓は exact と同じ上限で縮める。
-  const requested = Number.isInteger(accept.maxTimeoutSeconds) ? (accept.maxTimeoutSeconds as number) : MAX_AUTHORIZATION_WINDOW_SECONDS;
-  const window = Math.min(Math.max(requested, 60), MAX_AUTHORIZATION_WINDOW_SECONDS);
+  // エスクローは preApprovalExpiry（＝ validBefore）が captureDeadline より後だと受け取らない。窓をその手前で止める。
+  const window = Math.min(authorizationWindowSeconds(accept.maxTimeoutSeconds), captureRemaining);
   const requirements = {
     scheme: accept.scheme,
     network: accept.network as `${string}:${string}`,
@@ -197,7 +227,7 @@ export async function executeAuthCapturePayment(args: {
     maxTimeoutSeconds: window,
     extra: { ...extra, name: profile.usdcEip712.name, version: profile.usdcEip712.version },
   };
-  const client = new AuthCaptureEvmScheme(guardedSigner(args.account, accept, profile, nowSec));
+  const client = new AuthCaptureEvmScheme(guardedSigner(args.account, accept, profile, nowSec, args.onSigning));
   const created = await client.createPaymentPayload(2, requirements as Parameters<AuthCaptureEvmScheme["createPaymentPayload"]>[1]);
   const payload = created.payload as {
     authorization: AuthCaptureAuthorization;
@@ -234,21 +264,18 @@ export async function executeAuthCapturePayment(args: {
     JSON.stringify({
       x402Version: 2,
       resource: { url: args.resource },
-      accepted: {
-        scheme: accept.scheme,
-        network: accept.network,
-        amount: accept.amount,
-        asset: accept.asset,
-        payTo: accept.payTo,
-        ...(accept.maxTimeoutSeconds !== undefined ? { maxTimeoutSeconds: accept.maxTimeoutSeconds } : {}),
-        extra: accept.extra,
-      },
+      accepted: acceptedEcho(accept, args.rawAccept),
       payload,
     }),
   );
 
   const timeoutMs = args.deliveryTimeoutMs ?? DEFAULT_DELIVERY_TIMEOUT_MS;
+  const endsAt = Date.now() + timeoutMs;
   const controller = new AbortController();
+  const aborted = new Promise<never>((_, reject) => {
+    controller.signal.addEventListener("abort", () => reject(new Error("timeout")), { once: true });
+  });
+  aborted.catch(() => undefined);
   let timedOut = false;
   const timer = setTimeout(() => {
     timedOut = true;
@@ -257,29 +284,32 @@ export async function executeAuthCapturePayment(args: {
   let status: number | null = null;
   let body: string | null = null;
   let settlement: X402Settlement | null = null;
+  let answer: Response | null = null;
   try {
-    const response = await args.fetch(args.resource, {
-      method: args.method,
+    // signal を見ない fetch でも、期限で必ず返る。
+    const flight = args.fetch(args.resource, {
+      ...(sellerRequestInit(
+        { method: args.method, headers: args.headers, body: args.body },
+        { headerName: "PAYMENT-SIGNATURE", headerValue: header },
+      ) as RequestInit),
       redirect: "error",
-      headers: {
-        accept: "application/json",
-        "PAYMENT-SIGNATURE": header,
-        ...(args.method === "POST" ? { "content-type": "application/json" } : {}),
-      },
-      ...(args.method === "POST" ? { body: "{}" } : {}),
       signal: controller.signal,
     });
+    flight.catch(() => undefined);
+    const response = await Promise.race([flight, aborted]);
     status = typeof response?.status === "number" ? response.status : null;
     settlement = parseSettlementResponse(response?.headers);
-    const reading = response ? bodyReader(response as { text?: () => Promise<string> }) : null;
-    if (reading !== null) {
-      // 本文の読みも同じ時間に入れる（ヘッダだけ返して本文を流さない売り手を、届いたと数えない）。
-      const aborted = new Promise<never>((_, reject) => {
-        controller.signal.addEventListener("abort", () => reject(new Error("timeout")), { once: true });
-        if (controller.signal.aborted) reject(new Error("timeout"));
-      });
-      body = await Promise.race([reading, aborted]).catch(() => null);
-    }
+    // 本文の読みも同じ時間に入れる（ヘッダだけ返して本文を流さない売り手を、届いたと数えない）。届いた分は返す。
+    // 読み終えるまでの時計は readPaidAnswer が持つ。
+    clearTimeout(timer);
+    const got = await readPaidAnswer(response, {
+      timeoutMs: Math.max(1, endsAt - Date.now()),
+      ...(args.maxResponseBytes === undefined ? {} : { maxBytes: args.maxResponseBytes }),
+    });
+    answer = got.response;
+    timedOut = got.reading === "late";
+    if (timedOut) controller.abort();
+    body = got.reading === "complete" && typeof answer.clone === "function" ? await answer.clone().text() : got.reading === "empty" ? "" : null;
   } catch {
     // 接続できない・時間切れ。届かなかった。
   } finally {
@@ -342,6 +372,7 @@ export async function executeAuthCapturePayment(args: {
     authorization,
     settlement,
     responseStatus: timedOut ? null : status,
+    response: answer,
     receipt,
   };
 }

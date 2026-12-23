@@ -1,0 +1,9 @@
+# @vet402/mcp-server
+
+## 0.3.7
+
+- `safe_pay` and `pay_if_trusted` return `payment_state` (`paid`, `may_have_paid` or `not_paid`) and `response`, the seller's whole answer. An answer that does not fit in the result, or is not text, is saved to a file only you can read.
+- Both tools take `body` and `headers` for the seller.
+- A second call for the same request signs nothing while an earlier payment for it is unresolved. `allow_repeat_payment: true` buys again on purpose once the earlier payment went through, or can no longer go through. While its authorization can still be used, the call signs nothing. This memory lasts 24 hours. Unresolved payments on an EVM chain are also kept on disk, by default in `~/.vet402/payments`, so this holds after a restart. When that directory cannot be written, the server uses memory only, and the result of a signed payment says so. Solana payments are kept in memory only.
+- A refused call without `allow_repeat_payment`, also one stopped by the session cap, no longer answers `not_paid` while an earlier payment for the same request went through without an answer, or may still go through. `payment_state` reports that earlier payment. This covers payments from the last 24 hours. When this server has no wallet for the payee, an earlier payment to the same URL counts.
+- New settings: `VET402_PAYMENT_JOURNAL`, `VET402_PAYMENT_RPC_URL` and `VET402_PAID_CONTENT_DIR`.

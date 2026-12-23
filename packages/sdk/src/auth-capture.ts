@@ -266,6 +266,7 @@ export function isAuthCaptureEligible(
   if (!isUint(capture, 2 ** 48 - 1) || !isUint(refund, 2 ** 48 - 1)) return false;
   if (refund < capture) return false;
   if (capture <= nowSec) return false;
+  if (capture - nowSec < 60) return false;
   if (capture - nowSec > MAX_CAPTURE_WINDOW_SECONDS) return false;
   return true;
 }

@@ -30,7 +30,7 @@ test("vet402/seller re-exports every value export of @vet402/middleware", () => 
 test("package.json declares the three entry points with types", () => {
   const pkg = JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8"));
   assert.equal(pkg.name, "vet402");
-  assert.equal(pkg.version, "0.1.11");
+  assert.equal(pkg.version, "0.1.12");
   assert.equal(pkg.type, "module");
   for (const k of [".", "./buyer", "./seller"]) {
     assert.ok(pkg.exports[k].types, k);
@@ -60,6 +60,7 @@ test("README examples import from vet402 and its subpaths, and their names exist
   }
   assert.doesNotMatch(readme, /not yet on npm/i);
   assert.match(readme, /npm install vet402/);
-  assert.match(readme, /const payee = "/);
+  // The payee is the wallet in the record check() returned (0.1.12). tests/connect-snippet-runs-1223.test.ts runs the sample.
+  assert.match(readme, /payee: record\.verifiedTerms\.pay_to,/);
   assert.match(readme, /const payerAddress = "/);
 });

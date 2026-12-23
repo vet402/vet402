@@ -18,6 +18,12 @@
  * 無ければ `index.ts` が支払い先を渡さず、ツールは `payer_not_configured` で拒否する。
  */
 import { type PayIfTrustedSvmSigner } from "./pay-if-trusted.js";
+/**
+ * How to add the one optional library a payer needs, for each way this server is started. An `npx` user has no
+ * packages/mcp-server directory to run npm in.
+ */
+export declare const VIEM_INSTALL_HINT: string;
+export declare const SOLANA_INSTALL_HINT: string;
 /** 触れられたら throw する Solana の署名者。未設定のとき payIfTrusted へ渡す値で、到達しない（EVM の UNCONFIGURED_SIGNER と同じ役）。 */
 export declare const UNCONFIGURED_SVM_SIGNER: PayIfTrustedSvmSigner;
 /**

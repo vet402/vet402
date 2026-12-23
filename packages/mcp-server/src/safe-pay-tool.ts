@@ -12,14 +12,34 @@
  *   `maxUsd`. Tool input can lower the limit, never raise it.
  * - The SDK is imported only when a signer exists, and a SDK without `safePay` (before 0.10.8) refuses
  *   with `sdk_too_old` instead of paying through another path.
- * - The answer body comes back as text cut to {@link SAFE_PAY_BODY_PREVIEW_CHARS} characters, with the
- *   sha256 of the full body in the receipt, so a model reads what it paid for and nothing unbounded.
+ * - The answer comes back whole when it is text of up to {@link SAFE_PAY_BODY_PREVIEW_CHARS} characters. A longer or
+ *   binary one is saved in full to a local file that the result names (`paid-content.ts`).
+ * - The summary never says "not paid" when money moved or may have moved. It is built from the SDK's `paymentState`.
  */
 import { resolveMcpBearerApiKey } from "./api-client.js";
 import { releaseSessionSpend, sessionCapUsd, tryReserveSessionSpend } from "./policy-env.js";
+import {
+  answerKind,
+  DEFAULT_CONTENT_CHARS,
+  MAX_CONTENT_BYTES,
+  moneySummary,
+  PAID_CONTENT_DIR_ENV,
+  readPaidContent,
+  READ_LIMIT_MS,
+  type PaidContent,
+  type ToolPaymentState,
+} from "./paid-content.js";
+import { applyEarlierPayment } from "./earlier-payment.js";
+import { JOURNAL_UNWRITABLE, paymentJournalNote } from "./payment-journal.js";
+import { watchSignatures } from "./signature-watch.js";
+import type { SafePayJournal } from "@vet402/sdk";
+import { VIEM_INSTALL_HINT } from "./payer.js";
 import { resolveMaxPerTxUsd, ceilingNotes, MAX_PER_TX_USD_ENV } from "./ceiling.js";
 
-export const SAFE_PAY_BODY_PREVIEW_CHARS = 4000;
+export const SAFE_PAY_BODY_PREVIEW_CHARS = DEFAULT_CONTENT_CHARS;
+
+/** JSON-RPC of the payment chain, read when it is unclear whether a payment went through. */
+export const PAYMENT_RPC_URL_ENV = "VET402_PAYMENT_RPC_URL";
 
 export type SafePaySigner = {
   address: string;
@@ -39,6 +59,12 @@ export type SafePayToolInput = {
   maxUsd?: number;
   fallback?: "same-use" | "off";
   maxAttempts?: number;
+  /** Extra headers for the seller. */
+  headers?: Record<string, string>;
+  /** Characters of the answer put into the result. Longer answers are saved to a file. */
+  maxContentChars?: number;
+  /** Buy again although an earlier payment for the same request went through without an answer. */
+  allowRepeatPayment?: boolean;
 };
 
 /** The part of the SDK result this tool reads. */
@@ -54,6 +80,8 @@ type SdkSafePayResult = {
   refundRequest: unknown;
   reasonCodes: string[];
   receiptStoreError: string | null;
+  paymentState?: ToolPaymentState;
+  previousPayment?: unknown;
 };
 
 type SdkSafePay = (url: string, init: RequestInit | undefined, options: Record<string, unknown>) => Promise<SdkSafePayResult>;
@@ -65,10 +93,15 @@ export type SafePayToolDeps = {
   /** Loads `@vet402/sdk`. Tests pass a fake. */
   loadSdk?: () => Promise<Record<string, unknown>>;
   fetch?: typeof fetch;
+  /** Where signed payments are remembered across restarts. Undefined keeps them in memory. */
+  paymentJournal?: unknown;
 };
 
 export type SafePayToolOutput = {
   status: string;
+  /** What happened to the money: paid, may_have_paid or not_paid. */
+  payment_state: ToolPaymentState;
+  /** True when the money moved and the answer arrived. */
   paid: boolean;
   final_url: string | null;
   spent_usd: number;
@@ -79,13 +112,16 @@ export type SafePayToolOutput = {
   receipt: unknown;
   refund_request: unknown;
   reason_codes: string[];
-  response: { status: number; content_type: string | null; body_preview: string; truncated: boolean } | null;
+  /** The earlier payment that stopped this call, when one did. */
+  previous_payment: unknown;
+  response: PaidContent | null;
   summary: string;
 };
 
 function refused(code: string, maxUsd: number, summary: string): SafePayToolOutput {
   return {
     status: "refused",
+    payment_state: "not_paid",
     paid: false,
     final_url: null,
     spent_usd: 0,
@@ -96,29 +132,36 @@ function refused(code: string, maxUsd: number, summary: string): SafePayToolOutp
     receipt: null,
     refund_request: null,
     reason_codes: [code],
+    previous_payment: null,
     response: null,
     summary,
   };
 }
 
-async function previewOf(res: Response | null): Promise<SafePayToolOutput["response"]> {
-  if (res === null) return null;
-  let text = "";
-  try {
-    text = await res.text();
-  } catch {
-    text = "";
-  }
-  const truncated = text.length > SAFE_PAY_BODY_PREVIEW_CHARS;
+function earlierLookup(input: SafePayToolInput, deps: SafePayToolDeps): Parameters<typeof applyEarlierPayment>[1] {
   return {
-    status: res.status,
-    content_type: res.headers.get("content-type"),
-    body_preview: truncated ? text.slice(0, SAFE_PAY_BODY_PREVIEW_CHARS) : text,
-    truncated,
+    url: input.url,
+    method: input.method,
+    body: input.body ?? null,
+    payer: deps.signer?.address ?? null,
+    paymentJournal: deps.paymentJournal as SafePayJournal | undefined,
+    ...(deps.env[PAYMENT_RPC_URL_ENV] ? { rpcUrl: deps.env[PAYMENT_RPC_URL_ENV] } : {}),
+    ...(deps.fetch ? { fetch: deps.fetch } : {}),
   };
 }
 
+async function finishSafePayRefusal(output: SafePayToolOutput, lookup: ReturnType<typeof earlierLookup>): Promise<SafePayToolOutput> {
+  if (output.paid || output.payment_state !== "not_paid") return output;
+  return applyEarlierPayment({ ...output, signed: false }, lookup);
+}
+
 export async function runSafePayTool(input: SafePayToolInput, deps: SafePayToolDeps): Promise<SafePayToolOutput> {
+  const lookup = earlierLookup(input, deps);
+  const out = await runSafePayToolCore(input, deps);
+  return finishSafePayRefusal(out, lookup);
+}
+
+async function runSafePayToolCore(input: SafePayToolInput, deps: SafePayToolDeps): Promise<SafePayToolOutput> {
   const ceiling = resolveMaxPerTxUsd(input.maxUsd, deps.env[MAX_PER_TX_USD_ENV]);
   const maxUsd = ceiling.effective;
   const notes = ceilingNotes(ceiling);
@@ -127,7 +170,7 @@ export async function runSafePayTool(input: SafePayToolInput, deps: SafePayToolD
     return refused(
       "payer_not_configured",
       maxUsd,
-      "This server has no payer. Run `npm install viem` in packages/mcp-server and set VOUCH_PAYER_PRIVATE_KEY in its env block to enable safe_pay. The key stays on this machine.",
+      `This server has no payer. Set VOUCH_PAYER_PRIVATE_KEY in its env block to enable safe_pay. ${VIEM_INSTALL_HINT} The key stays on this machine.`,
     );
   }
 
@@ -147,40 +190,68 @@ export async function runSafePayTool(input: SafePayToolInput, deps: SafePayToolD
     return refused(
       "price_above_ceiling",
       maxUsd,
-      `Session cumulative cap exceeded (env ${cap} USD). Lower maxUsd or raise VOUCH_SESSION_MAX_USD in the server env.`,
+      `Session cumulative cap exceeded (env ${cap} USD). This call signed nothing. Lower maxUsd or raise VOUCH_SESSION_MAX_USD in the server env.`,
     );
   }
 
   let spent = 0;
+  const wallet = watchSignatures();
   try {
     const method = input.method ?? "GET";
-    const headers: Record<string, string> = {};
-    if (input.body !== undefined) headers["content-type"] = input.contentType ?? "application/json";
-    const init: RequestInit = { method, ...(input.body !== undefined && method !== "GET" ? { body: input.body, headers } : {}) };
+    const sendsBody = input.body !== undefined && method !== "GET";
+    const defaultPostBody = method === "POST" && input.body === undefined;
+    const headers = new Headers(input.headers);
+    if ((sendsBody || defaultPostBody) && (input.contentType !== undefined || !headers.has("content-type"))) {
+      headers.set("content-type", input.contentType ?? "application/json");
+    }
+    const init: RequestInit = {
+      method,
+      headers,
+      ...(sendsBody ? { body: input.body } : defaultPostBody ? { body: "{}" } : {}),
+    };
     // D-2: VET402_API_KEY wins. VOUCH_API_KEY stays as the fallback.
     const apiKey = resolveMcpBearerApiKey(deps.env);
     const result = await safePay(input.url, init, {
-      account: deps.signer,
+      account: wallet.evm(deps.signer),
+      maxResponseBytes: MAX_CONTENT_BYTES,
+      responseBodyTimeoutMs: READ_LIMIT_MS,
       maxUsd,
       fallback: input.fallback ?? "same-use",
       ...(input.maxAttempts !== undefined ? { maxAttempts: input.maxAttempts } : {}),
       ...(deps.env.VOUCH_API_URL ? { apiUrl: deps.env.VOUCH_API_URL } : {}),
       ...(apiKey ? { apiKey } : {}),
       ...(deps.fetch ? { fetch: deps.fetch } : {}),
+      ...(deps.env[PAYMENT_RPC_URL_ENV] ? { rpcUrl: deps.env[PAYMENT_RPC_URL_ENV] } : {}),
+      ...(deps.paymentJournal ? { paymentJournal: deps.paymentJournal } : {}),
+      ...(input.allowRepeatPayment === true ? { allowRepeatPayment: true } : {}),
     });
-    spent = Number.isFinite(result.spentUsd) ? result.spentUsd : maxUsd;
-    const paid = result.status === "paid";
+    spent = Math.min(maxUsd, Math.max(Number.isFinite(result.spentUsd) ? result.spentUsd : maxUsd, wallet.signedUsd() ?? maxUsd));
+    const signed = result.attempts.some((a) => (a as { signed?: unknown } | null)?.signed === true);
+    // An SDK from before 0.13.0 has no paymentState. A signature without a confirmed answer may have moved money.
+    const state: ToolPaymentState = result.paymentState ?? (result.status === "paid" ? "paid" : signed ? "may_have_paid" : "not_paid");
+    const delivery = result.delivery as { delivered?: unknown; reason?: unknown } | null;
+    const content = await readPaidContent(result.response, {
+      ...(input.maxContentChars === undefined ? {} : { maxChars: input.maxContentChars }),
+      ...(deps.env[PAID_CONTENT_DIR_ENV] ? { dir: deps.env[PAID_CONTENT_DIR_ENV] } : {}),
+      reasonCodes: result.reasonCodes,
+    });
+    const answer = answerKind({
+      status: content?.status ?? null, bytes: content?.total_bytes ?? 0, reasonCodes: result.reasonCodes,
+      contentTypeMismatch: delivery?.reason === "content_type_mismatch",
+    });
+    const paid = state === "paid" && (answer === "arrived" || answer === "other_type");
+    const note = signed ? paymentJournalNote() : null;
     const lines = [
-      paid
-        ? `Paid ${result.finalUrl ?? input.url} and the answer arrived.`
-        : result.status === "no_payment_required"
-          ? "The seller answered without asking for a payment."
-          : `Not paid (${result.status}).`,
+      result.status === "no_payment_required"
+        ? "The seller answered without asking for a payment."
+        : moneySummary({ state, answer, url: result.finalUrl ?? input.url, earlier: !signed, status: result.status, reasonCodes: result.reasonCodes }),
       `Signed ${spent} USD of ${maxUsd} USD in ${result.attempts.length} attempt(s).`,
       ...notes,
+      ...(note === null ? [] : [note]),
     ];
     return {
       status: result.status,
+      payment_state: state,
       paid,
       final_url: result.finalUrl,
       spent_usd: spent,
@@ -191,12 +262,26 @@ export async function runSafePayTool(input: SafePayToolInput, deps: SafePayToolD
       receipt: result.receipt,
       refund_request: result.refundRequest,
       reason_codes: result.reasonCodes,
-      response: await previewOf(result.response),
+      previous_payment: result.previousPayment ?? null,
+      response: content,
       summary: lines.join(" "),
     };
   } catch (error) {
-    // The SDK throws only before signing (bad input). Count nothing spent.
-    spent = 0;
+    if (wallet.signed()) {
+      // The SDK returns a result once something is signed. If it ever throws instead, the money may be gone: say so and count it.
+      spent = Math.min(maxUsd, wallet.signedUsd() ?? maxUsd);
+      return {
+        ...refused("after_payment_error", maxUsd, moneySummary({ state: "may_have_paid", answer: "none", url: input.url, earlier: false, status: "failed" })),
+        status: "failed",
+        payment_state: "may_have_paid",
+        spent_usd: spent,
+      };
+    }
+    if (error instanceof Error && error.message.startsWith("payment_journal_unwritable")) {
+      return refused("payment_journal_unwritable", maxUsd, JOURNAL_UNWRITABLE);
+    }
+    if (wallet.asked()) return refused("wallet_did_not_sign", maxUsd, "Not paid. The wallet returned an error and signed nothing. Calling again is safe.");
+    // Bad input. Nothing was signed.
     throw error;
   } finally {
     // Give back the part of the reservation that was not signed.

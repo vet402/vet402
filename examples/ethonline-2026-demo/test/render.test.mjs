@@ -127,7 +127,7 @@ const payView = {
     extra: { assetTransferMethod: "eip3009", name: "USD Coin", version: "2" },
   },
   x402Version: 2,
-  authorizationWindowSeconds: 120,
+  authorizationWindowSeconds: 600,
   payeeScore: { recommendation: "WARN", score: 69, degraded: false },
   decisionStatus: 404,
   subgraph: {
@@ -154,7 +154,7 @@ test("空撃ちは「何に署名するはずだったか」を出すが、署�
   assert.match(text, /0x79DC34E41B2b591078d3dE222C43EcaaBD52FcCB/, "payTo が出ていない");
   assert.match(text, /0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913/, "asset が出ていない");
   assert.match(text, /eip155:8453/);
-  assert.match(text, /120/, "認可の窓が出ていない");
+  assert.match(text, /60 to 600s \(default 120s\)/, "認可の窓が出ていない");
 });
 
 test("空撃ちの画も幅で崩れず、1画面に収まる", () => {

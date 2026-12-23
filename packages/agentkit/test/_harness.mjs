@@ -1,4 +1,6 @@
 import assert from "node:assert/strict";
+import { resetPaymentGuardForTests } from "../../sdk/dist/payment-guard.js";
+
 
 export const USDC = "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913";
 export const PAY_TO = "0x36038e1d712c5e39f35952164ec58ec2b96caee7";
@@ -86,6 +88,8 @@ export function harness({
   offers = () => [offer()],
   paidBody = '{"answer":42}',
 } = {}) {
+  // The SDK remembers signed payments for the whole process. Each harness stands for a new process.
+  resetPaymentGuardForTests();
   const seen = { seller: 0, decisions: 0, signatures: 0, vet402: 0 };
   const account = {
     address: "0xDB62BD202914609830fA656F87996b91be3Aa673",

@@ -18,7 +18,7 @@ import { createVouchClient, type SpendDecision } from "@vet402/sdk";
 // --- 1. One guard per agent process, configured from your risk policy -----
 
 const vouch = createVouchClient({
-  apiUrl: process.env.VOUCH_API_URL ?? "https://agent-trust-tawny.vercel.app/api/v1",
+  apiUrl: process.env.VOUCH_API_URL ?? "https://vet402.com/api/v1",
   apiKey: process.env.VOUCH_API_KEY!,
 });
 

@@ -1,5 +1,31 @@
 # @vet402/sdk
 
+## 0.13.0
+
+- `payOrRefuse` returns the seller's answer in `response`. It takes `method`, `headers` and `body`, and sends the same request for the 402 and for the payment. Before, the answer was dropped and a POST always carried `{}`. `payChecked` gains the same fields.
+- Every paying function returns `paymentState`: `"paid"`, `"may_have_paid"` or `"not_paid"`. When the seller's receipt is missing, the SDK reads USDC `authorizationState` before it answers. New options `rpcUrl` (default: the chain's public RPC, `null` reads nothing) and `chainCheckMs` (default 4000).
+- `SafePayJournalRecord.state` may be `"unsigned"` when the record was written without a signed payment. A call that stops before it signs still reports any earlier payment for the same request instead of `"not_paid"` when the journal or memory holds one.
+- `SafePayJournal` may implement `list()` so tools can look up earlier payments by URL when the payer is unknown. `findEarlierPayment()` is exported for adapters that refuse before `pay()`.
+- `findAndPay` remembers signed work per job key (URL and request shape, not wallet) so a wallet change in the same process does not hide an earlier unresolved payment for that job.
+- The same request is not signed again until the earlier payment is resolved. New reasons `previous_payment_pending` and `previous_payment_settled`, new field `previousPayment`, new options `idempotencyKey`, `paymentJournal` and `allowRepeatPayment` on `pay` and `payOrRefuse`. This holds inside one process. A call that is refused for another reason still reports the earlier payment. `paymentJournal` carries it to other processes, and `createFilePaymentJournal(dir)` is one that keeps files. `safePay` does the same with no `idempotencyKey`, and returns `authorization_pending` or `already_paid`.
+- A paid answer is read to its end before the call returns, up to `maxResponseBytes` (default 100 MiB) and `responseBodyTimeoutMs` (default 120 seconds). A broken answer is `failed` with `answer_incomplete` and `answer_cut`, `answer_too_large` or `answer_late`, and `response` holds the part that came. An empty answer is `paid` with `answer_empty`. The same request is then not paid again without `allowRepeatPayment: true` or another `idempotencyKey`. Before, a cut, endless or oversized body was handed over as a finished purchase.
+- Nothing is thrown after the wallet signed. A status outside 200 to 599, a body that cannot be decoded and any other error come back as a result with `paymentState`, and the amount counts.
+- Two calls for the same request at the same moment no longer both pay. The second stops with `previous_payment_pending`. Give each purchase its own `idempotencyKey` to buy the same thing several times at once.
+- Two processes that start the same unnamed request at the same moment can still both sign. Use one worker per job or a named `idempotencyKey` when that matters.
+- An unnamed request without a delivered answer is held for 24 hours and until its authorization expires. After both, the same call is a new purchase and the chain is not read.
+- Solana payments are not written to `paymentJournal` today. After a restart the journal can stop another signature only for an EVM payment: one with the same `idempotencyKey`, or without a key, one with the same wallet, chain, method, URL and body.
+- A wallet that declines to sign leaves the request free. A journal that cannot be read stops with the new reason `journal_unreadable`.
+- Solana: an earlier payment counts as not paid only when the chain has passed the transaction's last valid block and holds no successful transaction with the same message.
+- `safePay`: `rpcUrl` now defaults to the chain's public RPC. Pass `null` for the old behaviour, where an earlier record is never cleared.
+- A payment that settled and was answered with a 2xx but no receipt is now `status: "paid"` with the reason `settlement_confirmed_on_chain`. A payment that settled and was not answered has the reason `paid_without_answer`.
+- The payment stays valid for the seller's `maxTimeoutSeconds`, from 60 to 600 seconds. It was cut to 120, so sellers that need 300 refused it.
+- `validAfter` is `0` for x402 v2 and ten minutes back for v1, the values the official clients use. A buyer clock more than a minute ahead no longer makes the payment too early. `receipt.clockSkewSeconds` and the reason `buyer_clock_skew` name a clock that is off.
+- An x402 v1 seller that puts its terms in the 402 body can be paid.
+- `accepted` in the payment carries every field the seller sent. Before, extra fields were dropped and a strict seller found no match.
+- `receipt.sellerError` holds the seller's reason for refusing a payment. The reasons `payer_insufficient_balance`, `authorization_not_valid_yet`, `authorization_expired` and `authorization_window_rejected` name the common ones.
+- `findAndPay` stops when a row already has an unresolved payment, instead of moving to the next seller.
+- `Vet402RefusedError`, `Vet402PayFailedError` and `SafePayError` say in the message what happened to the money.
+
 ## 0.12.0
 
 - **Breaking (Solana):** `peerDependencies["@solana/web3.js"]` is now `^3.2.1`. Pin web3.js v1 callers must stay on `@vet402/sdk@0.11.0` or upgrade web3.js and make `Keypair.fromSecretKey` / `VersionedTransaction.sign` async at call sites.

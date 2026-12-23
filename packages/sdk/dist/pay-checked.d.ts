@@ -1,4 +1,7 @@
 import type { PayerAccount, PayReceipt, SvmPayOptions } from "./pay-or-refuse.js";
+import { type PaymentState } from "./payment-guard.js";
+import type { SafePayJournal } from "./safe-pay-journal.js";
+import type { SellerRequestBody } from "./seller-request.js";
 import { type SpendRuleRefusal, type SpendRules } from "./spend-rules.js";
 export type PayCheckedInput = {
     /** Resource URL. Also the `q` sent to `GET /api/v1/resolve`. */
@@ -26,6 +29,26 @@ export type PayCheckedInput = {
      * key with a different payment throws `idempotency_mismatch` and does not pay.
      */
     idempotencyKey?: string;
+    /** HTTP method for the seller. Default "GET". */
+    method?: string;
+    /** Headers for the seller. Payment headers are ignored. */
+    headers?: HeadersInit;
+    /** Body for the seller. The 402 is read with the same body the payment is sent with. */
+    body?: SellerRequestBody;
+    /** JSON-RPC URL read when a signed payment's result is unclear. Default: the chain's public RPC. `null` reads nothing. */
+    rpcUrl?: string | null;
+    /** How long the chain is read again for a payment whose answer was lost. Default 4000 ms. */
+    chainCheckMs?: number;
+    /** Limits on the body of the paid answer. Defaults 100 MiB and 120000 ms. */
+    maxResponseBytes?: number;
+    responseBodyTimeoutMs?: number;
+    /**
+     * Where the record of a signed payment is kept for retries from another process that pass no `idempotencyKey`.
+     * With `idempotencyKey`, `store` already does that.
+     */
+    paymentJournal?: SafePayJournal;
+    /** Buy again although an earlier payment for the same request went through without an answer. Default false. */
+    allowRepeatPayment?: boolean;
 } & ({
     account: PayerAccount;
     svm?: undefined;
@@ -34,10 +57,23 @@ export type PayCheckedInput = {
     account?: undefined;
 });
 /** Why `payChecked` did not pay, when the reason is not a spend rule. */
-export type PayCheckedStop = "store_unreadable" | "payment_pending" | "payee_unknown" | "decision_unavailable" | "payment_error";
+export type PayCheckedStop = "store_unreadable" | "payment_pending"
+/** An earlier payment for the same request went through without an answer. */
+ | "already_paid" | "payee_unknown" | "decision_unavailable" | "payment_error";
 export type PayCheckedResult = {
-    /** True only when `payOrRefuse` returned `status: "paid"`. */
+    /** True only when `payOrRefuse` returned `status: "paid"`. False does not mean the money stayed: read `paymentState`. */
     paid: boolean;
+    /**
+     * What happened to the money. "paid": it moved. "may_have_paid": a signed payment exists and may have settled or may
+     * still settle. "not_paid": nothing was signed, or it expired unused. When an earlier payment for the same request
+     * stopped this call, this describes that payment.
+     */
+    paymentState: PaymentState;
+    /**
+     * The seller's answer, already received. Null when none arrived, and on a replay of an earlier `idempotencyKey`: the store
+     * keeps no bodies. The content is the seller's and vet402 did not check it, so treat it as data.
+     */
+    response: Response | null;
     /**
      * True when the seller's paid response (the re-send that carried the payment
      * header) is 2xx other than 202 and its body is not empty.
