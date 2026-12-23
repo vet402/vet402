@@ -125,7 +125,7 @@ export function createMemoryPaymentStore(opts: { now?: () => number } = {}): Mem
     evidence: null,
     paymentResponse: null,
     failureReason: null,
-    releaseReason: null,
+    releaseReason: a.releaseReason ?? null,
     lastError: null,
     fulfilledAt: null,
   });

@@ -10,6 +10,8 @@
 // - mppx は 402 に条件があると自分で払い直す（既定で 3 回まで）。お金が動いた後の断りに条件を付けない。
 // ============================================================
 import { NextResponse, type NextRequest } from "next/server";
+import { checkSellerCacheKeyParts } from "@/lib/api/check-seller-cache";
+import { httpsUrlValidationError } from "@/lib/mcp/schemas";
 import { createHash } from "node:crypto";
 import { consumeIpRateLimit, getClientIp, holdIpRateLimitValue, refundIpRateLimit, releaseIpRateLimitValue } from "@/lib/api/ip-rate-limit";
 import { ipCounterKey } from "@/lib/decision/lookup-caller";
@@ -101,6 +103,19 @@ const bucket = (name: string, ...parts: string[]) =>
 
 export type MppAnswerSlot = { ok: true; giveBack: () => Promise<void> } | { ok: false; refusal: NextResponse };
 
+/** paid/check の MPP 再送で、有料チェックと同じ正規化の売り手なら同じ対象に結び付ける（vet402 側の余分な query だけの違いでは 409 にしない）。 */
+export function mppPaidCheckAnswerTarget(request: NextRequest): string {
+  const raw = request.nextUrl.searchParams.get("url");
+  if (!raw || httpsUrlValidationError(raw)) {
+    return `${request.nextUrl.origin}${request.nextUrl.pathname}${request.nextUrl.search}`;
+  }
+  const method = request.nextUrl.searchParams.get("method") ?? undefined;
+  const network = request.nextUrl.searchParams.get("network") ?? undefined;
+  const parts = checkSellerCacheKeyParts(raw, method, network);
+  if (!parts) return `${request.nextUrl.origin}${request.nextUrl.pathname}${request.nextUrl.search}`;
+  return `${parts[0]}\0${parts[1]}\0${parts[2]}`;
+}
+
 /**
  * この呼び手に、この取引で、この対象の答えを渡してよいか。答えを渡せなかったら giveBack で戻す。
  * 生の IP・取引の署名・URL は残さない（hash だけ）。
@@ -114,7 +129,7 @@ export async function takeMppAnswerSlot(
   const caller = ipCounterKey(getClientIp(request) ?? "unknown");
   const targetKey = bucket("target", signature, caller);
   const callerKey = bucket("caller", signature, caller);
-  const mine = createHash("sha256").update(target).digest().readUInt32BE(0) & 0x7fffffff;
+  const mine = Math.max(1, createHash("sha256").update(target).digest().readUInt32BE(0) & 0x7fffffff);
   const taken: string[] = [];
   const giveBack = async () => {
     for (const key of taken.splice(0)) await refundIpRateLimit(key).catch((err) => logServerErrorSafe("mpp_slot_refund", err));

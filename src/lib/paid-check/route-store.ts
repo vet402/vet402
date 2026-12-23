@@ -3,12 +3,57 @@
 // 入口: routePaymentStore、routeChainResolver、ledgerRouteOf。
 // 呼び手: 鍵なしの超過分（keyless-daily/overage-payment.ts）・有料の RWA の 2 本・cron paid-check-open-rows。
 // ============================================================
+import { NextResponse } from "next/server";
 import { getDb } from "@/lib/db/client";
 import { createMemoryPaymentStore } from "@/lib/payments/core/store-memory";
-import { createPgPaymentStore, paymentCoreSchemaReady } from "@/lib/payments/core/store-pg";
+import { createPgPaymentStore, paymentCoreSchemaReady, probePaymentCoreSchema } from "@/lib/payments/core/store-pg";
 import type { ChainResolver } from "@/lib/payments/core/resolve";
 import type { PaymentStore } from "@/lib/payments/core/store";
 import { PAID_CHECK_ROUTE } from "./config";
+
+/** 芯の表: 無い DB / 使える / 本番 DB だが表が無い / 読めない。 */
+export type PaymentCoreStoreMode = "memory" | "postgres" | "schema_missing" | "read_failed";
+
+let modeForTest: PaymentCoreStoreMode | null = null;
+export function setPaymentCoreStoreModeForTest(mode: PaymentCoreStoreMode | null): void {
+  modeForTest = mode;
+}
+
+export function paymentCoreBlocked(mode: PaymentCoreStoreMode): mode is "schema_missing" | "read_failed" {
+  return mode === "schema_missing" || mode === "read_failed";
+}
+
+export function paymentCoreBlockedError(mode: PaymentCoreStoreMode): "payment_core_not_ready" | "temporarily_unavailable" {
+  return mode === "read_failed" ? "temporarily_unavailable" : "payment_core_not_ready";
+}
+
+export async function paymentCoreStoreMode(nowMs: number = Date.now()): Promise<PaymentCoreStoreMode> {
+  if (modeForTest) return modeForTest;
+  const db = getDb();
+  if (!db) return "memory";
+  const probe = await probePaymentCoreSchema(db, nowMs);
+  if (probe === "ready") return "postgres";
+  if (probe === "failed") return "read_failed";
+  return "schema_missing";
+}
+
+/** 署名つきの支払いが、芯の表を使えないため受けられない時（表が無い・未読み込み）。 */
+const SIGNED_CORE_BLOCKED_DETAIL =
+  "Do not pay again. Send the same PAYMENT-SIGNATURE to read the result, also after it expires. A new signature is a second payment.";
+
+export function paymentCoreNotReadyResponse(
+  headers: Record<string, string>,
+  signed: boolean,
+  error: "payment_core_not_ready" | "temporarily_unavailable" = "payment_core_not_ready",
+): NextResponse {
+  return NextResponse.json(
+    {
+      error,
+      ...(signed ? { charged: "unknown" as const, detail: SIGNED_CORE_BLOCKED_DETAIL } : { charged: false as const }),
+    },
+    { status: 503, headers: { ...headers, "Cache-Control": "no-store", "Retry-After": "5" } },
+  );
+}
 
 let forTest: { store: PaymentStore; resolver: ChainResolver | null } | null = null;
 export function setRoutePaymentForTest(deps: { store: PaymentStore; resolver: ChainResolver | null } | null): void {

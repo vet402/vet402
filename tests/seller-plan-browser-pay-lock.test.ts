@@ -262,7 +262,7 @@ test("pp15 medium: resend definite refusal clears hold, shows the refusal, and a
     }, "sign button after definite refusal");
     assert.equal(buttonNamed(ui.host, "Resend same payment"), undefined);
     assert.equal(buttonNamed(ui.host, "Check status"), undefined);
-    assert.equal(statusText(ui.host), "No payment was taken. The signature was refused in the wallet.");
+    assert.equal(statusText(ui.host), "No payment was taken. This signature is not used. Send the PAYMENT-SIGNATURE of the earlier payment to read its result. To pay, sign a new authorization.");
     assert.equal(ui.signCalls(), 1);
   } finally {
     await ui.done();

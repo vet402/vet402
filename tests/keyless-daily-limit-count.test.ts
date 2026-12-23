@@ -12,6 +12,7 @@ import { __setDbForTests } from "@/lib/db/client";
 import { setAfterResponseSchedulerForTest } from "@/lib/util/after-response";
 import { handleKeylessCheckRoute } from "@/lib/api/keyless-check-route";
 import { keylessDailyHttpGate } from "@/lib/keyless-daily/gate";
+import { setPaymentCoreStoreModeForTest } from "@/lib/paid-check/route-store";
 import { buildKeylessDailyLimitResponse } from "@/lib/keyless-daily/limit-response";
 import { countClientUsage } from "@/lib/stats/public-stats";
 import { addPublicClientUsageRow, emptyPublicUsageDay, isExternalUsageRow } from "@/lib/api/client-usage-public-aggregate";
@@ -74,6 +75,7 @@ beforeEach(() => {
 
 afterEach(() => {
   setAfterResponseSchedulerForTest(null);
+  setPaymentCoreStoreModeForTest(null);
   __setDbForTests(null);
   for (const k of ENV_KEYS) {
     if (envSnap[k] === undefined) delete process.env[k];
@@ -199,6 +201,8 @@ test("枠内の decision は keyless_daily_limit を数えない", async () => {
 
 test("壊れた支払いヘッダの 402 は日の枠の件数に足さない", async () => {
   __setDbForTests(exceededDb() as never);
+  // This fake database has no payment tables. Production has them, and without them the answer is 503 before the header is read.
+  setPaymentCoreStoreModeForTest("postgres");
   const req = decisionRequest({ "payment-signature": "not-a-payment" });
   const res = await keylessDailyHttpGate(req, {}, "overage:decision", async () => new Response("{}", { status: 200 }));
   assert.ok(res);

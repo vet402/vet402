@@ -14,7 +14,16 @@ import {
   paymentRequirements,
   type BasePaymentPayload,
 } from "@/lib/x402/base-usdc";
-import { EOA_ONLY_SHORT, FACILITATOR_UNAVAILABLE_DETAIL, USED_BEFORE_RECORDED_DETAIL, nextStepAfterSettleRefusal, nextStepFor, nonceWasUsed, signatureRefusal } from "@/lib/x402/next-step";
+import {
+  EOA_ONLY_SHORT,
+  AUTHORIZATION_USED_BEFORE_RECORDED,
+  USED_BEFORE_RECORDED_DETAIL,
+  facilitatorUnavailableDetail,
+  nextStepAfterSettleRefusal,
+  nextStepFor,
+  nonceWasUsed,
+  signatureRefusal,
+} from "@/lib/x402/next-step";
 import { cdpConfigured, payerOf, settlePayment, verifyPayment, type MergeOptions } from "@/lib/x402/cdp-facilitator";
 import { signedJson } from "@/lib/signing/response-signature";
 import { authHash, authorizationKey, type AuthorizationKey, type Eip3009Authorization } from "@/lib/payments/core/identity";
@@ -451,8 +460,10 @@ async function paidBySibling(c: Ctx, key: AuthorizationKey): Promise<NextRespons
   const paid = await proSiblingGrant(c.deps.store, key, c.deps.account.id, c.now());
   if (paid) return answerGrant(c, paid, true);
   const row = await c.deps.store.get(key);
-  // 待たせた相手がまだ動いていれば、先にチェーンで終わらせる。
-  return row?.releaseReason === "held_for_other_payment" ? answerGate(c, await gateNewProNonce(c), true) : null;
+  if (row?.releaseReason === "held_for_other_payment" || row?.releaseReason === "answered_by_other_payment") {
+    return answerGate(c, await gateNewProNonce(c), true);
+  }
+  return null;
 }
 
 async function continueRow(c: Ctx, intake: ReturnType<typeof intakeOf>, row: PaymentRow): Promise<NextResponse> {
@@ -476,7 +487,9 @@ async function continueRow(c: Ctx, intake: ReturnType<typeof intakeOf>, row: Pay
   if (row.state === "released") {
     const paid = await paidBySibling(c, intake.key);
     if (paid) return paid;
-    if (Math.floor(c.now() / 1000) < row.validBefore) return claimAndSettle(c, intake);
+    if (row.releaseReason !== "answered_by_other_payment" && Math.floor(c.now() / 1000) < row.validBefore) {
+      return claimAndSettle(c, intake);
+    }
     return answerReleasedPastValidity(c, intake.key);
   }
   if (row.state === "settling" && row.leaseActive) return settlingWait(c, row.validBefore);
@@ -489,10 +502,25 @@ async function continueRow(c: Ctx, intake: ReturnType<typeof intakeOf>, row: Pay
     if (latest?.state === "released") {
       const paid = await paidBySibling(c, intake.key);
       if (paid) return paid;
-      if (Math.floor(c.now() / 1000) < latest.validBefore) return claimAndSettle(c, intake);
+      if (latest.releaseReason !== "answered_by_other_payment" && Math.floor(c.now() / 1000) < latest.validBefore) {
+        return claimAndSettle(c, intake);
+      }
       return answerReleasedPastValidity(c, intake.key);
     }
     if (latest?.state === "pending" || latest?.state === "received") {
+      if (
+        latest.state === "received" &&
+        latest.releaseReason === AUTHORIZATION_USED_BEFORE_RECORDED
+      ) {
+        return json({ error: "payment_already_used", charged: "unknown", detail: USED_BEFORE_RECORDED_DETAIL }, 409);
+      }
+      if (
+        latest.state === "received" &&
+        latest.settleCalls === 0 &&
+        Math.floor(c.now() / 1000) < latest.validBefore
+      ) {
+        return claimAndSettle(c, intake);
+      }
       return json(
         { error: "pro_grant_pending", charged: "unknown", detail: "Do not pay again. This payment is still being confirmed." },
         202,
@@ -645,7 +673,11 @@ export async function handleProUsdcSigned(c: Ctx, header: string): Promise<NextR
       return refuse402(c, verified.invalidReason ?? "payment_invalid");
     }
   } catch {
-    return attachChargedFalse(json({ error: "facilitator_unavailable" }, 502), c.request, FACILITATOR_UNAVAILABLE_DETAIL);
+    return attachChargedFalse(
+      json({ error: "facilitator_unavailable" }, 502),
+      c.request,
+      facilitatorUnavailableDetail(PLAN_MIN_VALIDITY_SEC),
+    );
   }
   if (c.now() - c.started > PRO_USDC_SETTLE_START_BY_MS) return json({ error: "too_slow_retry", charged: false }, 503, { "Retry-After": "1" });
   const inserted = await c.deps.store.insertReceived(intake.fresh).catch(() => false);

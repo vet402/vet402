@@ -55,7 +55,7 @@ export type NewAuthorization = Pick<
   | "product"
   | "bindingKind"
   | "bindingValue"
-> & { apiKeyId?: string | null; facilitator?: PaymentRow["facilitator"] };
+> & { apiKeyId?: string | null; facilitator?: PaymentRow["facilitator"]; releaseReason?: string | null };
 
 export type LedgerEntry = {
   rail: "x402";

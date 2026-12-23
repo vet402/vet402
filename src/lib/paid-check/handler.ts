@@ -30,7 +30,7 @@ import {
   type MppVerifyOk,
 } from "./mpp-verify";
 import { parseMppCredentialHeader } from "./mpp-verify";
-import { claimOrResend, mppCheckRefusal, mppRefusal, takeMppAnswerSlot } from "./mpp-replay";
+import { claimOrResend, mppCheckRefusal, mppPaidCheckAnswerTarget, mppRefusal, takeMppAnswerSlot } from "./mpp-replay";
 import { recordOveragePayment } from "./ledger";
 import { paidCheckConfigured, paidCheckMppPullEnabled, paidCheckPriceAtomic, paidCheckRails } from "./config";
 import { classifyCdpSettle } from "@/lib/payments/core/cdp-port";
@@ -40,8 +40,9 @@ import { getDb } from "@/lib/db/client";
 import type { OwnWalletContext } from "@/lib/settlements/own-wallets";
 import type { PaymentStore } from "@/lib/payments/core/store";
 import type { ChainResolver } from "@/lib/payments/core/resolve";
-import { createPgPaymentStore, paymentCoreSchemaReady } from "@/lib/payments/core/store-pg";
+import { createPgPaymentStore } from "@/lib/payments/core/store-pg";
 import { handleBasePaidCore, type BaseCoreResponders } from "./base-core";
+import { paymentCoreBlocked, paymentCoreBlockedError, paymentCoreNotReadyResponse, paymentCoreStoreMode } from "./route-store";
 
 /**
  * Same rule as the RWA paid route: past this point a settle (up to 15 s at the
@@ -152,9 +153,8 @@ export type PaidCheckHandlerDeps = {
 };
 
 async function defaultPaymentStore(nowMs: number): Promise<PaymentStore | null> {
-  const db = getDb();
-  if (!db) return null;
-  return (await paymentCoreSchemaReady(db, nowMs)) ? createPgPaymentStore(db) : null;
+  if ((await paymentCoreStoreMode(nowMs)) !== "postgres") return null;
+  return createPgPaymentStore(getDb()!);
 }
 
 async function gated402(request: NextRequest, error?: string): Promise<NextResponse> {
@@ -204,6 +204,10 @@ export async function handlePaidCheck(
   const amount = paidCheckPriceAtomic();
 
   if (hasX402 && rails.base) {
+    const coreMode = deps.paymentStore === undefined ? await paymentCoreStoreMode(Date.now()) : "postgres";
+    if (paymentCoreBlocked(coreMode)) {
+      return paymentCoreNotReadyResponse(exposeHeaders({}), true, paymentCoreBlockedError(coreMode));
+    }
     const req = paymentRequirements({ amount, payTo: rails.base.payTo });
     // 2026-12-08: send this route's own discovery doc so the CDP facilitator lists it in Bazaar.
     const merge = { discovery: paidCheckDiscovery(resourceUrl) };
@@ -332,7 +336,16 @@ export async function handlePaidCheck(
 
     const parsed = parseMppCredentialHeader(authPayment!);
     if (!("error" in parsed) && parsed.payload.type === "transaction" && paidCheckMppPullEnabled()) {
-      return handleMppPull(request, authPayment!, mppDeps, check, checkDeps, started, now, deps.recordOverage ?? recordOveragePayment);
+      return handleMppPull(
+        request,
+        authPayment!,
+        mppDeps,
+        check,
+        checkDeps,
+        started,
+        now,
+        deps.recordOverage ?? recordOveragePayment,
+      );
     }
 
     const verified = await verifyMppPushPayment(authPayment!, mppDeps);
@@ -347,7 +360,7 @@ export async function handlePaidCheck(
 
     return answerPaidMpp(request, {
       signature: verified.signature,
-      resourceUrl,
+      resourceUrl: mppPaidCheckAnswerTarget(request),
       mppDeps,
       check: () => check(request, checkDeps),
       tooLate: () => now() - started > PAID_CHECK_SETTLE_START_BY_MS,
@@ -388,6 +401,13 @@ async function answerPaidMpp(
       return (await attachChargedFalse(answer, request)) as NextResponse;
     }
     if (p.tooLate()) return tooSlow();
+    let answerBody: string;
+    try {
+      answerBody = await answer.text();
+    } catch (err) {
+      logServerErrorSafe("paid_check_mpp_answer_body", err);
+      return mppRefusal("temporarily_unavailable", exposeHeaders({}));
+    }
     const paid = await p.pay();
     if (paid instanceof NextResponse) return paid;
     const claim = await claimOrResend(p.signature, p.mppDeps);
@@ -402,10 +422,10 @@ async function answerPaidMpp(
       amount: paid.amount,
       recipient: paid.recipient,
     };
-    if (claim === "settled") {
+    if (claim === "settled" || claim === "resent") {
       await p.record({ network: paid.network, rail: "mpp", payer: paid.payer, amountAtomic: paid.amount, tx: paid.signature });
     }
-    const res = new NextResponse(await answer.text(), {
+    const res = new NextResponse(answerBody, {
       status: 200,
       headers: answerHeaders(answer, {
         "X-Payment-Status": claim === "settled" ? "settled" : "already_settled",
@@ -447,7 +467,7 @@ async function handleMppPull(
   const answerWith = (pay: () => Promise<MppVerifyOk | NextResponse>, tooLateMs: number) =>
     answerPaidMpp(request, {
       signature: prepared.signature,
-      resourceUrl: `${request.nextUrl.origin}${request.nextUrl.pathname}${request.nextUrl.search}`,
+      resourceUrl: mppPaidCheckAnswerTarget(request),
       mppDeps,
       check: () => check(request, checkDeps),
       tooLate: () => now() - started > tooLateMs,
@@ -486,6 +506,8 @@ async function handleMppPull(
       return mppRefusal("payment_pending", exposeHeaders({}), { reason: settled.error, signature: prepared.signature });
     }
     logServerErrorSafe("paid_check_mpp_rejected", new Error(`pull_settle:${settled.error}`));
+    const refused = mppCheckRefusal(settled.error, exposeHeaders({}), prepared.signature);
+    if (refused) return refused;
     const gate = await publicRateLimit(request, "paid-check-402", 60, 60_000);
     return await payment402(request, gate.ok ? gate.headers : {}, settled.error);
   }, PAID_CHECK_PULL_BROADCAST_BY_MS);

@@ -222,8 +222,10 @@ const OWN_RESOURCE = {
  * does not cover it, and x402 v2 makes it optional, so a payload without one stays as it came.
  */
 function withOwnResource(payment: PaymentPayload): PaymentPayload {
-  if ((payment as { resource?: unknown }).resource === undefined) return payment;
-  return { ...payment, resource: { ...OWN_RESOURCE } } as PaymentPayload;
+  const { extensions: _drop, ...rest } = payment as PaymentPayload & { extensions?: unknown };
+  void _drop;
+  if ((payment as { resource?: unknown }).resource === undefined) return rest as PaymentPayload;
+  return { ...rest, resource: { ...OWN_RESOURCE } } as PaymentPayload;
 }
 
 type FacilitatorReply<T> = { ok: boolean; status: number; body: T | null };

@@ -285,7 +285,12 @@ export function createMemorySellerPlanStore(options: MemorySellerPlanOptions = {
       }
       const base = Math.max(existing?.periodEnd ?? nowMs, nowMs);
       const end = base + days * 24 * 60 * 60 * 1000;
-      grants.set(row.host, { periodEnd: end, payer: row.payer, tier: row.tier, amountAtomic: row.valueAtomic });
+      grants.set(row.host, {
+        periodEnd: end,
+        payer: row.payer,
+        tier: row.tier,
+        amountAtomic: row.valueAtomic,
+      });
       row.fulfilled = true;
       return { periodEnd: new Date(end).toISOString(), extended: true };
     },

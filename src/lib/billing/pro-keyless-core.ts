@@ -13,7 +13,16 @@ import {
   paymentClockRefusal,
   type BasePaymentPayload,
 } from "@/lib/x402/base-usdc";
-import { EOA_ONLY_SHORT, FACILITATOR_UNAVAILABLE_DETAIL, nextStepAfterSettleRefusal, nextStepFor, nonceWasUsed, signatureRefusal } from "@/lib/x402/next-step";
+import {
+  AUTHORIZATION_USED_BEFORE_RECORDED,
+  EOA_ONLY_SHORT,
+  USED_BEFORE_RECORDED_DETAIL,
+  facilitatorUnavailableDetail,
+  nextStepAfterSettleRefusal,
+  nextStepFor,
+  nonceWasUsed,
+  signatureRefusal,
+} from "@/lib/x402/next-step";
 import { cdpConfigured, payerOf, settlePayment, verifyPayment } from "@/lib/x402/cdp-facilitator";
 import { authHash, authorizationKey, type AuthorizationKey, type Eip3009Authorization } from "@/lib/payments/core/identity";
 import { applyResolution, type ChainResolver } from "@/lib/payments/core/resolve";
@@ -309,7 +318,7 @@ async function answerOpenRows(c: Ctx, accountId: string, newSignature: Intake | 
 
 async function continueRow(c: Ctx, intake: Intake, row: PaymentRow): Promise<NextResponse> {
   if (row.product !== "pro_usdc" || row.bindingKind !== "account") {
-    return json({ error: "payment_already_used", charged: false }, 409);
+    return json({ error: "payment_already_used", charged: "unknown" }, 409);
   }
   if (row.authHash !== intake.hash) {
     return json({ error: "authorization_conflict", charged: false }, 409);
@@ -319,7 +328,7 @@ async function continueRow(c: Ctx, intake: Intake, row: PaymentRow): Promise<Nex
     return json(
       {
         error: "payment_already_used",
-        charged: false,
+        charged: "unknown",
         detail: "This signature was first sent with an API key. This request took no payment. Read the result at POST /api/v1/billing/pro/usdc with that key. Do not pay again.",
       },
       409,
@@ -339,13 +348,20 @@ async function continueRow(c: Ctx, intake: Intake, row: PaymentRow): Promise<Nex
       if (other) return other;
     }
     // 残高不足などで settle の前に断られた署名。入金してから同じ署名を送れば、期限の前なら払える（低2）。
-    if (live) return claimAndSettle(c, intake, row.bindingValue);
+    if (row.releaseReason !== "answered_by_other_payment" && live) return claimAndSettle(c, intake, row.bindingValue);
     // 期限の後は settle しない。ほかの誰かがチェーンに出していれば払われているので、先に読む。
     return (await answerOpenRows(c, row.bindingValue, null)) ?? refuse402(c.request, await failureOf(c, intake.key));
   }
   if (row.state === "settling" && row.leaseActive) return waitUnknown();
   const decided = await chainDecision(c, row);
   if (decided) return decided;
+  if (
+    row.state === "received" &&
+    row.settleCalls === 0 &&
+    row.releaseReason === AUTHORIZATION_USED_BEFORE_RECORDED
+  ) {
+    return json({ error: "payment_already_used", charged: "unknown", detail: USED_BEFORE_RECORDED_DETAIL }, 409);
+  }
   if (row.settleCalls > 0 || row.state === "pending" || !live) return waitUnknown();
   return claimAndSettle(c, intake, row.bindingValue);
 }
@@ -432,7 +448,10 @@ function freshRow(intake: Intake, accountId: string): NewAuthorization {
  * 行を残してチェーンに聞く。着金していれば付与し、決まらなければ cron が読み続ける。新しい支払い条件は出さない。
  */
 async function answerUsedNonce(c: Ctx, intake: Intake, accountId: string): Promise<NextResponse> {
-  await c.deps.store.insertReceived(freshRow(intake, accountId));
+  await c.deps.store.insertReceived({
+    ...freshRow(intake, accountId),
+    releaseReason: AUTHORIZATION_USED_BEFORE_RECORDED,
+  });
   const row = await c.deps.store.get(intake.key);
   return (row && (await chainDecision(c, row))) || waitUnknown();
 }
@@ -496,7 +515,10 @@ export async function handleProKeyless(request: NextRequest, deps: ProKeylessDep
       usedNonce = true;
     }
   } catch {
-    return json({ error: "facilitator_unavailable", charged: false, detail: FACILITATOR_UNAVAILABLE_DETAIL }, 502);
+    return json(
+      { error: "facilitator_unavailable", charged: false, detail: facilitatorUnavailableDetail(PLAN_MIN_VALIDITY_SEC) },
+      502,
+    );
   }
   if (!usedNonce && now() - c.started > PRO_USDC_SETTLE_START_BY_MS) {
     return json({ error: "too_slow_retry", charged: false }, 503, { "Retry-After": "1" });
@@ -588,7 +610,16 @@ export async function handleProKeylessRecovery(request: NextRequest, deps: ProKe
     purpose: PRO_KEYLESS_RECOVERY_PURPOSE,
     issuedAt,
   });
-  if (!claimed) return json({ error: "recovery_signature_reused" }, 409);
+  if (!claimed) {
+    return json(
+      {
+        error: "recovery_signature_reused",
+        detail:
+          "This recovery signature was already used. Sign key_recovery.message from the wallet that paid, with a new nonce, and POST the same JSON to this URL again.",
+      },
+      409,
+    );
+  }
   const minted = await deps.directory.replaceKey(accountId);
   if (!minted) return json({ error: "temporarily_unavailable" }, 503, { "Retry-After": "2" });
   return json(

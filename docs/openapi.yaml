@@ -9792,17 +9792,21 @@ paths:
         signature returns 409 `seller_plan_payment_open` with `charged` false
         and is not settled. An earlier signature the facilitator refused
         before settle holds back only new signatures from the same wallet, until
-        the time in `detail`. That earlier signature is not used again: sign a new
-        one after that time. Two new signatures for the same host at the same
+        `retry_at`. vet402 never settles that earlier signature. Two new
+        signatures for the same host at the same
         time settle at most one; the other is 409 `seller_plan_payment_open`.
         The 409 body has `retry_after_sec` and `retry_at` (also the
-        `Retry-After` header): when an earlier payment that is not yours is
-        expected to close, so a new signature can be sent. When the earlier
-        payment is still being checked, the body also has `earlier_payment`
-        `checking` and `retry_at` is one minute away. vet402 reads that payment
-        again on the next request, and it may still be open then.
-        When vet402 reads the earlier payment on chain as
-        paid, the plan is applied from it and the new signature is not used.
+        `Retry-After` header). When the earlier payment is still being checked,
+        the body also has `earlier_payment` `checking` and `retry_at` is one
+        minute away. `detail` has four sentences: an earlier payment for this host is still
+        being checked or not finished yet, if it is yours send that same
+        PAYMENT-SIGNATURE again to read its result, otherwise sign a new
+        authorization after `retry_at`, and this signature will not be charged.
+        When vet402 reads the earlier payment on chain as paid, the plan is
+        applied from it and the new signature is not used. Sending a signature
+        that was refused with 409 `seller_plan_payment_open` again later returns
+        409 `seller_plan_signature_refused` with `charged` false and does not
+        settle.
         A cron reads unfinished payments on chain and applies the plan without
         a resend. On HTTP 200, `charged` says whether this call took a payment.
         The first settle and a later extend set `charged` true. The same
@@ -9841,8 +9845,10 @@ paths:
         `already_paid` true: the plan is paid, and nothing more is owed.
 
         When an earlier payment for the host turns out to be paid, a new signature
-        is not used, and sending that new signature again is 409
-        `seller_plan_signature_refused`.
+        is not used. Sending that new signature again is 409
+        `seller_plan_signature_refused` with `charged` false, from the browser pay
+        flow and from the API. Send the PAYMENT-SIGNATURE of the earlier payment to
+        read its result. To pay, sign a new authorization.
 
         The x402Client in @x402/core (used by @x402/fetch) refuses to sign a payment
         above $1 by default. Set the cap in the client config to the price in the
@@ -9907,9 +9913,16 @@ paths:
           description: >
             payment_already_used, authorization_conflict, or
             seller_plan_payment_open (an earlier payment for the host is not
-            finished; resend that signature), or
-            seller_plan_signature_refused (an earlier payment applied the plan,
-            so this signature is not used). charged false. Not settled.
+            finished; send that payment's PAYMENT-SIGNATURE to read its result,
+            and do not expect this new signature to settle. Resending it
+            returns seller_plan_signature_refused), or
+            seller_plan_signature_refused (this signature was refused at
+            seller_plan_payment_open, or an earlier payment applied the plan so
+            this signature is not used). charged false. Not settled. No
+            Retry-After header on seller_plan_signature_refused. Do not send a
+            refused signature again. When vet402 could not save the refusal,
+            the answer is the same, and a resend after the earlier payment has
+            closed can be settled.
             payment_already_used has charged `unknown` when the signature was
             used on chain before vet402 had a record of it. The plan is not
             applied then, and `detail` says to write to support@vet402.com with

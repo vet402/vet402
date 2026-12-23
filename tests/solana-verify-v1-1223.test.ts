@@ -326,14 +326,15 @@ for (const version of ["legacy", 0, 1] as const) {
     current = { version };
     process.env.PROXY_HEADER_SOURCE = "generic";
     const used = new Set<string>();
-    let ledgerRows = 0;
+    // x402_overage_payments is unique on tx (ON CONFLICT DO NOTHING), and a resend writes the same row again.
+    const ledger = new Set<string>();
     const handlerDeps = {
       handleCheck: async () =>
         new Response(JSON.stringify({ canonical_url: SELLER, not_in_catalog: false, recommendation: "ALLOW", reason_codes: ["l1_delivered"] }), {
           status: 200,
           headers: { "content-type": "application/json" },
         }),
-      recordOverage: (async () => void ledgerRows++) as never,
+      recordOverage: (async (r: { tx: string }) => void ledger.add(r.tx)) as never,
       mppVerifyDeps: () => mppDeps(used),
     };
     const ask = async () =>
@@ -351,15 +352,15 @@ for (const version of ["legacy", 0, 1] as const) {
     assert.equal(second.status, 200);
     assert.equal(second.headers.get("X-Payment-Status"), "already_settled");
     assert.equal(askedVersions.length, reads + 1, "使い終わった署名も、鎖で確かめ直す");
-    assert.equal(ledgerRows, 1);
+    assert.equal(ledger.size, 1);
 
     // 同時に 2 件来ても、答えの直前の確保（claim）で売上は 1 行だけにする。
     used.clear();
-    ledgerRows = 0;
+    ledger.clear();
     const both = await Promise.all([ask(), ask()]);
     assert.equal(askedVersions.length, reads + 3, "2 件とも鎖まで読んだ");
     assert.deepEqual(both.map((r) => r.headers.get("X-Payment-Status")).sort(), ["already_settled", "settled"]);
-    assert.equal(ledgerRows, 1);
+    assert.equal(ledger.size, 1);
   });
 
   test(`${name}: payment-proof は動いた額・宛先を返し、失敗と別の資産を確認済みの支払いにしない`, async () => {
