@@ -16,7 +16,7 @@ export const PRICE_ATOMIC = "10000";
 export { PAY_TO };
 export const MAX_TIMEOUT_SECONDS = 120;
 /** 答えを作る時間が要る入口（有料チェック・RWA）の、残り時間の下限。 */
-const MIN_VALIDITY_SECONDS = 60;
+export const MIN_VALIDITY_SECONDS = 60;
 
 export type BaseUsdcPaymentRequirements = {
   scheme: "exact";

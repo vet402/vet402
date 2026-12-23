@@ -37,10 +37,12 @@ Claude Code: `claude mcp add --transport http vet402 https://vet402.com/mcp`
 
 ## Check that it works
 
-After the server shows as connected, `tools/list` returns these ten read-only tools, in this order:
+After the server shows as connected, `tools/list` returns these 14 tools, in this order:
 
 | Tool | What it returns |
 |---|---|
+| `find_x402_sellers` | x402 listings matching `query`, with the same Wilson ranking as `GET /api/v1/find` |
+| `gateway_pay_plan` | The Circle Gateway USDC balance of a wallet address and the catalog sellers it could pay. It does not sign or move funds |
 | `check_x402_seller` | What happened each time vet402 paid one x402 URL: chain, whether content came back, and the transaction |
 | `check_my_x402_endpoint` | The record for the listings on one seller host |
 | `check_payment_proof` | Reads a `PAYMENT-RESPONSE` header on its chain and returns from, to, asset and amount |
@@ -50,7 +52,9 @@ After the server shows as connected, `tools/list` returns these ten read-only to
 | `check_concordium_agent` | The CIS-8004 badge and the vet402 verdict for one Concordium testnet agent |
 | `get_purchase_receipts` | Signed receipts of purchases vet402 made |
 | `safe_pay_plan` | A plan your own wallet can sign. This tool does not pay |
-| `find_x402_sellers` | x402 listings matching `query`, with the same Wilson ranking as `GET /api/v1/find` |
+| `request_payment_approval` | Not read-only. Opens a payment request, up to 5 USDC on Base, that a human signs at the returned `approval_url` |
+| `get_payment_approval` | Not read-only. Returns the status of that request, and once the payment header the human signed |
+| `check_github_repo` | x402 code findings and known advisories for one public GitHub repository |
 
 A quick test prompt: "Use find_x402_sellers with the query weather."
 

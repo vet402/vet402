@@ -9,6 +9,7 @@ import { publicRateLimit } from "@/lib/api/public-route";
 import { mcpDeps } from "@/lib/mcp/deps";
 import {
   BadPayment,
+  MIN_VALIDITY_SECONDS,
   b64json,
   checkSignature,
   parsePaymentHeader,
@@ -16,6 +17,7 @@ import {
   type BasePaymentPayload,
 } from "@/lib/x402/base-usdc";
 import { cdpConfigured, payerOf, settlePayment, verifyPayment } from "@/lib/x402/cdp-facilitator";
+import { facilitatorUnavailableDetail } from "@/lib/x402/next-step";
 import { buildMppSolanaChallenge } from "./mpp-challenge";
 import { paidCheckX402Body, paidCheckX402Headers } from "./x402-response";
 import { paidCheckDiscovery } from "./bazaar";
@@ -263,7 +265,10 @@ export async function handlePaidCheck(
       }
     } catch (err) {
       logServerErrorSafe("paid_check_verify", err);
-      return NextResponse.json({ error: "facilitator_unavailable", charged: false }, { status: 502, headers: exposeHeaders({}) });
+      return NextResponse.json(
+        { error: "facilitator_unavailable", charged: false, detail: facilitatorUnavailableDetail(MIN_VALIDITY_SECONDS) },
+        { status: 502, headers: exposeHeaders({}) },
+      );
     }
 
     const answer = await check(request, checkDeps);

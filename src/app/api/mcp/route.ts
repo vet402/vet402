@@ -41,6 +41,7 @@ import { mcpDeps } from "@/lib/mcp/deps";
 import { userApprovalCapFromUrl } from "@/lib/approve/user-cap";
 import { FIND_TOOL_ENABLED, registerVet402Tools, TOOL_NAMES, type McpRequestState } from "@/lib/mcp/tools";
 import { GATEWAY_PAY_PLAN_TOOL, gatewayPayPlanEnabled } from "@/lib/mcp/gateway-pay-plan";
+import { APPROVE_GET_PER_MIN, APPROVE_REQUEST_PER_MIN } from "@/lib/approve/rate-limit";
 import { CHECK_GITHUB_REPO_PER_MIN } from "@/lib/mcp/check-github-repo";
 import { SERVER_INSTRUCTIONS } from "@/lib/mcp/text";
 import { MCP_SERVER_INFO } from "@/lib/mcp/server-info";
@@ -78,8 +79,6 @@ const ERC8004_CHECK_RL_LIMIT = 30;
 /** check_concordium_agent は外の vet402-concordium を読むので、1 分 30 回の別枠を持つ。 */
 const CONCORDIUM_CHECK_RL_LIMIT = 30;
 const NEARAI_CHECK_RL_LIMIT = 30;
-/** get_payment_approval はヘッダを渡した後の呼び出しで Base を 1 回につき 3 回読む。 */
-const APPROVAL_GET_RL_LIMIT = 30;
 
 function mcpEnabled(): boolean {
   const v = (process.env.MCP_ENABLED ?? "").trim().toLowerCase();
@@ -254,11 +253,11 @@ async function handlePost(request: NextRequest): Promise<Response> {
           : tool === TOOL_NAMES.checkEndpoint
             ? { bucket: "mcp_seller", limit: perMin(process.env.MCP_SELLER_RATE_PER_MIN, DEFAULT_SELLER_RATE_PER_MIN) }
             : tool === TOOL_NAMES.requestPaymentApproval
-              ? { bucket: "approve-request", limit: 10 }
+              ? { bucket: "approve-request", limit: APPROVE_REQUEST_PER_MIN }
               : tool === TOOL_NAMES.checkGithubRepo
                 ? { bucket: "mcp_github_repo", limit: CHECK_GITHUB_REPO_PER_MIN }
               : tool === TOOL_NAMES.getPaymentApproval
-              ? { bucket: "approve-get", limit: APPROVAL_GET_RL_LIMIT }
+              ? { bucket: "approve-get", limit: APPROVE_GET_PER_MIN }
               : gatewayPayPlanEnabled() && tool === GATEWAY_PAY_PLAN_TOOL
                 ? { bucket: "mcp_gateway", limit: perMin(process.env.MCP_GATEWAY_RATE_PER_MIN, DEFAULT_GATEWAY_RATE_PER_MIN) }
                 : null;
