@@ -9,19 +9,23 @@
  * instructions for the model in a body.
  */
 import { createHash } from "node:crypto";
-import { mkdir, open, type FileHandle } from "node:fs/promises";
+import { PAYMENT_JOURNAL_ENV } from "./payment-journal.js";
+import { lstat, mkdir, mkdtemp, open, readdir, rm, type FileHandle } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 /** Characters of text put into the result when the caller names no limit. */
 export const DEFAULT_CONTENT_CHARS = 20_000;
 export const MAX_CONTENT_CHARS = 200_000;
-/** Directory for answers that do not fit. Default: `vet402-paid` in the system's temporary directory. */
+/** Directory for answers that do not fit. Default: `vet402-paid-<user id>` in the system's temporary directory. */
 export const PAID_CONTENT_DIR_ENV = "VET402_PAID_CONTENT_DIR";
 
-/** Reading stops here. The seller decides the length, so there has to be an end. */
-const MAX_CONTENT_BYTES = 256 * 1024 * 1024;
-const READ_LIMIT_MS = 120_000;
+/** Files in the default directory are deleted after this long. A directory the operator named is never cleaned. */
+export const KEEP_FILES_MS = 7 * 24 * 60 * 60 * 1000;
+
+/** Reading stops here. The seller decides the length, so there has to be an end. The SDK gets the same two limits. */
+export const MAX_CONTENT_BYTES = 100 * 1024 * 1024;
+export const READ_LIMIT_MS = 120_000;
 /** Up to this size the bytes are also kept in memory, so an answer survives a disk that cannot be written. */
 const KEEP_BYTES = 4 * 1024 * 1024;
 
@@ -55,21 +59,65 @@ function looksLikeText(contentType: string | null, bytes: Uint8Array): boolean {
   }
 }
 
-/** Reads the whole answer once. Never throws. */
+/**
+ * The default directory, only if it is ours. The system's temporary directory can be shared, and someone else can put a
+ * link or an open directory at a known name before this server starts. Anything but a private directory of this user is
+ * left alone and a new one with an unknown name is made.
+ */
+async function defaultDir(): Promise<string> {
+  const uid = process.getuid?.();
+  const dir = join(tmpdir(), uid === undefined ? "vet402-paid" : `vet402-paid-${uid}`);
+  try {
+    await mkdir(dir, { mode: 0o700 }).catch((error: { code?: string }) => {
+      if (error.code !== "EEXIST") throw error;
+    });
+    const s = await lstat(dir);
+    if (s.isDirectory() && (uid === undefined || (s.uid === uid && (s.mode & 0o077) === 0))) {
+      await dropOldFiles(dir);
+      return dir;
+    }
+  } catch {
+    // Fall through to a fresh one.
+  }
+  return mkdtemp(join(tmpdir(), "vet402-paid-"));
+}
+
+async function dropOldFiles(dir: string): Promise<void> {
+  try {
+    for (const name of await readdir(dir)) {
+      if (!name.endsWith(".bin")) continue;
+      const path = join(dir, name);
+      const s = await lstat(path);
+      if (s.isFile() && Date.now() - s.mtimeMs > KEEP_FILES_MS) await rm(path, { force: true });
+    }
+  } catch {
+    // Old files are only a matter of space.
+  }
+}
+
+/** Why the SDK stopped receiving the answer, from its reason codes. */
+function brokenWhy(codes: readonly string[]): string {
+  if (!codes.includes("answer_incomplete")) return "";
+  if (codes.includes("answer_late")) return `The seller did not finish sending within ${READ_LIMIT_MS / 1000} seconds.`;
+  if (codes.includes("answer_too_large")) return `The answer passed ${MAX_CONTENT_BYTES / 1024 / 1024} MB and reading stopped.`;
+  return "The connection ended before the whole answer arrived.";
+}
+
+/** Reads the whole answer once. Never throws. `reasonCodes` are the SDK's, which say when the answer broke off. */
 export async function readPaidContent(
   response: Response | null | undefined,
-  options: { maxChars?: number; dir?: string } = {},
+  options: { maxChars?: number; dir?: string; reasonCodes?: readonly string[] } = {},
 ): Promise<PaidContent | null> {
   if (response === null || response === undefined) return null;
   const maxChars = Math.min(Math.max(Math.floor(options.maxChars ?? DEFAULT_CONTENT_CHARS), 0), MAX_CONTENT_CHARS);
-  const dir = options.dir?.trim() || join(tmpdir(), "vet402-paid");
+  const named = options.dir?.trim() ?? "";
   const contentType = response.headers.get("content-type");
   const hash = createHash("sha256");
   const kept: Uint8Array[] = [];
   let keptBytes = 0;
   let total = 0;
-  let complete = true;
-  let why = "";
+  let why = brokenWhy(options.reasonCodes ?? []);
+  let complete = why === "";
   let file: FileHandle | null = null;
   let path: string | null = null;
   let diskFailed = false;
@@ -78,7 +126,8 @@ export async function readPaidContent(
     if (diskFailed) return;
     try {
       if (file === null) {
-        await mkdir(dir, { recursive: true, mode: 0o700 });
+        if (named !== "") await mkdir(named, { recursive: true, mode: 0o700 });
+        const dir = named !== "" ? named : await defaultDir();
         path = join(dir, `${new Date().toISOString().replace(/[:.]/g, "-")}-${process.pid}-${Math.random().toString(16).slice(2)}.bin`);
         file = await open(path, "wx", 0o600);
       }
@@ -100,7 +149,7 @@ export async function readPaidContent(
         const step = await Promise.race([reader.read(), late]);
         if (step === "late") {
           complete = false;
-          why = "The seller did not finish sending within 120 seconds.";
+          why = brokenWhy(["answer_incomplete", "answer_late"]);
           break;
         }
         if (step.done) break;
@@ -119,13 +168,13 @@ export async function readPaidContent(
         }
         if (total > MAX_CONTENT_BYTES) {
           complete = false;
-          why = "The answer passed 256 MB and reading stopped.";
+          why = brokenWhy(["answer_incomplete", "answer_too_large"]);
           break;
         }
       }
     } catch {
       complete = false;
-      why = "The connection ended before the whole answer arrived.";
+      why = brokenWhy(["answer_incomplete"]);
     } finally {
       clearTimeout(timer);
       reader.cancel().catch(() => undefined);
@@ -144,7 +193,7 @@ export async function readPaidContent(
   const notes = [CONTENT_NOTE];
   if (why !== "") notes.push(why);
   if (truncated && path !== null) {
-    notes.push(`${isText ? `Only the first ${shown.length} characters are here.` : "The answer is not text."} The full answer is in saved_to. Read that file. Paying again is not needed.`);
+    notes.push(`${isText ? `Only the first ${shown.length} characters are here.` : "The answer is not text."} ${complete ? "The full answer" : "Everything that arrived"} is in saved_to. Read that file. Paying again is not needed.`);
   } else if (truncated) {
     // The file could not be written, so give everything still in memory instead of losing it.
     shown = isText ? text : head.toString("base64");
@@ -169,20 +218,58 @@ export async function readPaidContent(
 
 export type ToolPaymentState = "paid" | "may_have_paid" | "not_paid";
 
+/** What came back for the money. */
+export type AnswerKind = "arrived" | "other_type" | "empty" | "incomplete" | "none";
+
+export function answerKind(input: { status: number | null; bytes: number; reasonCodes: readonly string[]; contentTypeMismatch?: boolean }): AnswerKind {
+  const { status, bytes, reasonCodes } = input;
+  if (status === null || status < 200 || status > 299 || status === 202) return "none";
+  if (reasonCodes.includes("answer_incomplete")) return "incomplete";
+  if (bytes === 0 || reasonCodes.includes("answer_empty")) return "empty";
+  return input.contentTypeMismatch === true ? "other_type" : "arrived";
+}
+
 /** One wording for what happened to the money, used by safe_pay and pay_if_trusted. */
 export function moneySummary(input: {
   state: ToolPaymentState;
-  delivered: boolean;
+  answer: AnswerKind;
   url: string;
   /** This call signed nothing because an earlier payment for the same request stopped it. */
   earlier: boolean;
   status: string;
+  reasonCodes?: readonly string[];
 }): string {
-  const { state, delivered, url, earlier, status } = input;
-  if (state === "paid" && delivered) return `Paid ${url} and the answer arrived.`;
+  const { state, answer, url, earlier, status } = input;
+  const codes = input.reasonCodes ?? [];
+  if (codes.includes("journal_unreadable")) {
+    return (
+      `This call signed nothing for ${url}. The record of earlier payments could not be read, so it is not known whether one was made. ` +
+      `Check that this server can read and write the directory in ${PAYMENT_JOURNAL_ENV} (default ~/.vet402/payments).`
+    );
+  }
+  const onChain = codes.includes("settlement_confirmed_on_chain") || codes.includes("paid_without_answer");
+  const proof = onChain
+    ? "The chain shows the payment."
+    : "The seller's receipt says the payment settled. That is the seller's word and was not checked on the chain.";
+  if (state === "paid" && !earlier && answer === "arrived") return `Paid ${url} and the answer arrived. ${proof}`;
+  if (state === "paid" && !earlier && answer === "other_type") {
+    return `Paid ${url} and an answer arrived, but its type is not the one the seller declared. Read it in response before you decide anything. ${proof}`;
+  }
+  if (state === "paid" && !earlier && answer === "empty") {
+    return (
+      `Paid ${url} and the answer is empty. The money moved. ${proof} Calling again with the same request signs nothing. ` +
+      "If an empty answer is what this seller sells and you want another one, pass allow_repeat_payment: true."
+    );
+  }
+  if (state === "paid" && !earlier && answer === "incomplete") {
+    return (
+      `Paid ${url}, but the answer broke off before its end. What arrived is in response. The money moved. ${proof} ` +
+      "Do not pay for this request again. Ask the seller for the rest or a refund, with the transaction and the nonce."
+    );
+  }
   if (state === "paid") {
     return (
-      `${earlier ? "An earlier call already paid" : "Paid"} ${url}, but no usable answer arrived. The money moved. ` +
+      `${earlier ? "An earlier call already paid" : "Paid"} ${url}, but no complete answer arrived. The money moved. ${earlier ? "This call signed nothing." : proof} ` +
       "Do not pay for this request again. Ask the seller for the answer or a refund, with the transaction and the nonce."
     );
   }

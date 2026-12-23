@@ -84,7 +84,9 @@ import { refusalReasonCodes } from "./decision.js";
 import { PRO_KEYLESS_LIMIT_HINT } from "./pro-keyless-hint.js";
 import { MCP_USER_AGENT } from "./version.js";
 import { authorizationResourceKey, normalizeResourceUrlForAuth } from "./authorization-resource-key.js";
-import { moneySummary, readPaidContent, type PaidContent, type ToolPaymentState } from "./paid-content.js";
+import { answerKind, MAX_CONTENT_BYTES, moneySummary, READ_LIMIT_MS, readPaidContent, type PaidContent, type ToolPaymentState } from "./paid-content.js";
+import { JOURNAL_UNWRITABLE, paymentJournalNote } from "./payment-journal.js";
+import { watchSignatures } from "./signature-watch.js";
 import {
   SOLANA_LIVE_AUTH_SECONDS,
   clearLiveAuthorization,
@@ -296,19 +298,29 @@ export type PayIfTrustedResult = {
 
 const RESOURCE_ID_RE = /^[0-9a-f]{64}$/;
 
+/** 同じ URL の、まだ決まっていない・答えの来ていない前の支払い。このプロセスが覚えている物だけ。 */
+export function priorPayment(resource: string): { state: ToolPaymentState; summary: string } | null {
+  const url = normalizeResourceUrlForAuth(resource);
+  const prior = livePaymentForUrl((other) => normalizeResourceUrlForAuth(other) === url);
+  if (prior === null) return null;
+  const state = prior.settled ? "paid" : "may_have_paid";
+  return { state, summary: `This call paid nothing. ${moneySummary({ state, answer: "none", url: resource, earlier: true, status: "refused" })}` };
+}
+
 /** 判定を引き、全部の関門を通ったときにだけ signer へ到達する。 */
 export async function payIfTrusted(input: PayIfTrustedInput): Promise<PayIfTrustedResult> {
   const notes: string[] = [];
   const result = await payIfTrustedCore(input, notes);
   // 掲載や判定を読む段で断った時も、同じ URL の前の支払いを「払っていない」と言わない。
   if (result.decision === "REFUSE" && result.payment_state === "not_paid" && typeof input.resource === "string") {
-    const url = normalizeResourceUrlForAuth(input.resource);
-    const prior = livePaymentForUrl((other) => normalizeResourceUrlForAuth(other) === url);
+    const prior = priorPayment(input.resource);
     if (prior !== null) {
-      result.payment_state = prior.settled ? "paid" : "may_have_paid";
-      notes.push(`This call paid nothing. ${moneySummary({ state: result.payment_state, delivered: false, url: input.resource, earlier: true, status: "refused" })}`);
+      result.payment_state = prior.state;
+      notes.push(prior.summary);
     }
   }
+  const journalNote = result.signed ? paymentJournalNote() : null;
+  if (journalNote !== null) notes.push(journalNote);
   if (notes.length > 0) result.summary = [result.summary, ...notes].filter(Boolean).join(" ");
   return result;
 }
@@ -589,9 +601,10 @@ async function payIfTrustedCore(input: PayIfTrustedInput, notes: string[]): Prom
   if (solanaPayee && (input.svmSigner === undefined || typeof input.solanaRpcUrl !== "string")) {
     throw new Error("invalid_payer: a base58 payee is paid on Solana — pass svmSigner and solanaRpcUrl (VOUCH_SOLANA_PAYER_SECRET_KEY / SOLANA_RPC_URL)");
   }
+  const wallet = watchSignatures();
   const payer = solanaPayee
-    ? { svm: { account: input.svmSigner as PayIfTrustedSvmSigner, rpcUrl: input.solanaRpcUrl as string } }
-    : { account: input.signer };
+    ? { svm: { account: wallet.svm(input.svmSigner as PayIfTrustedSvmSigner), rpcUrl: input.solanaRpcUrl as string } }
+    : { account: wallet.evm(input.signer) };
   // 確かめてから印を付けるまで await を挟まない（並行の呼び出しが同じ資源で2回署名しないため）。
   if (authKey !== null) markPendingAuthorization(authKey);
   let paid: Awaited<ReturnType<typeof import("@vet402/sdk").payOrRefuse>>;
@@ -609,6 +622,8 @@ async function payIfTrustedCore(input: PayIfTrustedInput, notes: string[]): Prom
     ...(input.paymentRpcUrl ? { rpcUrl: input.paymentRpcUrl } : {}),
     ...(input.paymentJournal === undefined ? {} : { paymentJournal: input.paymentJournal }),
     ...(input.allowRepeatPayment === true ? { allowRepeatPayment: true } : {}),
+    maxResponseBytes: MAX_CONTENT_BYTES,
+    responseBodyTimeoutMs: READ_LIMIT_MS,
     // 1.8 で正規化した id（凍結中の SDK が生の URL から作る id を使わせない）。
     resourceId,
     apiUrl,
@@ -624,8 +639,22 @@ async function payIfTrustedCore(input: PayIfTrustedInput, notes: string[]): Prom
     },
   });
   } catch (error) {
+    if (wallet.signed()) {
+      // SDK は署名の後に投げない。それでも投げた時は、お金が動いたかもしれないので、上限に数える結果として返す。
+      if (authKey !== null) rememberLiveAuthorization(authKey, Math.floor(Date.now() / 1000) + 86_400, "", resource, false, input.body ?? "");
+      return {
+        ...refuse(m, serverReasonCodes(["after_payment_error"]), moneySummary({ state: "may_have_paid", answer: "none", url: resource, earlier: false, status: "failed" })),
+        decision: "FAILED", signed: true, payment_state: "may_have_paid",
+      };
+    }
     // 署名の前の例外（RPC の一時的な失敗・URL の形・署名器の例外）。署名は無いので、印を戻す（adversary-N1）。
     if (authKey !== null) clearPendingAuthorization(authKey);
+    if (wallet.asked()) {
+      return refuse(m, serverReasonCodes(["wallet_did_not_sign"]), "Not paid. The wallet returned an error and signed nothing. Calling again is safe.");
+    }
+    if (error instanceof Error && error.message.startsWith("payment_journal_unwritable")) {
+      return refuse(m, serverReasonCodes(["payment_journal_unwritable"]), JOURNAL_UNWRITABLE);
+    }
     throw error;
   }
 
@@ -637,7 +666,9 @@ async function payIfTrustedCore(input: PayIfTrustedInput, notes: string[]): Prom
   const response = await readPaidContent(paid.response, {
     ...(input.maxContentChars === undefined ? {} : { maxChars: input.maxContentChars }),
     ...(input.contentDir === undefined ? {} : { dir: input.contentDir }),
+    reasonCodes: reasons,
   });
+  const answer = answerKind({ status: response?.status ?? null, bytes: response?.total_bytes ?? 0, reasonCodes: reasons });
   if (paid.status === "refused") {
     if (authKey !== null) clearPendingAuthorization(authKey);
     // 前の支払いのために断った時は、その支払いの印を残す。
@@ -645,7 +676,7 @@ async function payIfTrustedCore(input: PayIfTrustedInput, notes: string[]): Prom
     const summary =
       state === "not_paid"
         ? `Do not pay: ${reasons.join(", ") || "the payment gate refused"}.`
-        : moneySummary({ state, delivered: false, url: resource, earlier: true, status: "refused" });
+        : moneySummary({ state, answer: "none", url: resource, earlier: true, status: "refused", reasonCodes: reasons });
     return {
       ...refuse(m, merged, summary),
       payment_state: state,
@@ -678,9 +709,9 @@ async function payIfTrustedCore(input: PayIfTrustedInput, notes: string[]): Prom
       refuse_reasons: merged,
       summary:
         state === "may_have_paid"
-          ? `${moneySummary({ state, delivered: false, url: resource, earlier: false, status: "failed" })} ` +
+          ? `${moneySummary({ state, answer, url: resource, earlier: false, status: "failed", reasonCodes: reasons })} ` +
             `It can settle until validBefore=${validBeforeSec ?? "unknown"}. The nonce is below.`
-          : moneySummary({ state, delivered: false, url: resource, earlier: false, status: "failed" }),
+          : moneySummary({ state, answer, url: resource, earlier: false, status: "failed", reasonCodes: reasons }),
       signed: paid.signed,
       payment_state: state,
       response,
@@ -694,6 +725,10 @@ async function payIfTrustedCore(input: PayIfTrustedInput, notes: string[]): Prom
     };
   }
   if (authKey !== null) clearLiveAuthorization(authKey);
+  // 空の答え。URL の書き方を変えた呼び直しも、同じ支払いとして止める（allow_repeat_payment で買い直せる）。
+  if (authKey !== null && answer === "empty") {
+    rememberLiveAuthorization(authKey, Math.floor(Date.now() / 1000) + 86_400, paid.nonce ?? "", resource, true, input.body ?? "");
+  }
   return {
     decision: "PAID",
     safe_to_pay: true,
@@ -703,7 +738,11 @@ async function payIfTrustedCore(input: PayIfTrustedInput, notes: string[]): Prom
         reasons.includes("settlement_confirmed_on_chain")
           ? `The chain shows the payment${paid.txHash ? ` in ${paid.txHash}` : ""}.`
           : `The seller claims settlement${paid.txHash ? ` in ${paid.txHash}` : ""}. That claim is not yet an on-chain confirmation.`
-      } ${response === null || response.total_bytes === 0 ? "The answer was empty." : "The answer is in response."}`,
+      } ${
+        answer === "arrived"
+          ? "The answer is in response."
+          : "The answer is empty. Calling again with the same request signs nothing. If an empty answer is what this seller sells and you want another one, pass allow_repeat_payment: true."
+      }`,
     signed: paid.signed,
     payment_state: state,
     response,

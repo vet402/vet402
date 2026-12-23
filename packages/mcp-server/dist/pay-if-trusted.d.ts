@@ -242,6 +242,11 @@ export type PayIfTrustedResult = {
     /** EIP-3009 validBefore (unix seconds) when FAILED with a live authorization. */
     validBefore?: string | null;
 };
+/** 同じ URL の、まだ決まっていない・答えの来ていない前の支払い。このプロセスが覚えている物だけ。 */
+export declare function priorPayment(resource: string): {
+    state: ToolPaymentState;
+    summary: string;
+} | null;
 /** 判定を引き、全部の関門を通ったときにだけ signer へ到達する。 */
 export declare function payIfTrusted(input: PayIfTrustedInput): Promise<PayIfTrustedResult>;
 /**

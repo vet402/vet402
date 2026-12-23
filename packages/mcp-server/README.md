@@ -118,10 +118,12 @@ five score and attest tools answer `missing_api_key`. To use all ten, get a key 
 Paying needs one more library next to the server. With npx, use these arguments and add `VOUCH_PAYER_PRIVATE_KEY` to `env`:
 
 ```json
-"args": ["-y", "-p", "viem", "-p", "@vet402/mcp-server", "vet402-mcp"]
+"args": ["-y", "-p", "viem", "-p", "@vet402/mcp-server@0.3.7", "vet402-mcp"]
 ```
 
-For a Solana payee, add `"-p", "@solana/web3.js"` in the same way. With a global install, run `npm install -g viem`.
+The version is named because earlier ones pay without returning the whole answer.
+
+For a Solana payee, add `"-p", "@solana/web3.js"` in the same way. With a global install, run `npm install -g @vet402/mcp-server@0.3.7 viem`.
 
 ## Setup — Cursor
 
@@ -165,9 +167,9 @@ A `serverInfo` line comes back on stdout. The package also installs a
 | `VOUCH_SESSION_MAX_USD` | `10` (10× default per-tx ceiling) | Cumulative USD cap for `pay_if_trusted` in this process. Reservations are taken before signing; unsigned refusals release the reservation; successful signatures always count even when the cap is exceeded. |
 | `VOUCH_ALLOW_WAIVE_VET402` | unset | When `true`, the server may waive vet402 `WARN` only if env/tool floors are met. Tool input cannot waive on its own — it may only require stricter `requireVet402Allow: true` or raise floors. Floors use the **maximum** of env and tool values; evidence `source` takes the strictest side: the same source stays, a different one becomes `both` (read both, refuse if either cannot be read; without `GRAPH_API_KEY` that refuses with `graph_key_not_configured`). |
 | `VOUCH_MIN_L1_DELIVERIES` | — | With `VOUCH_ALLOW_WAIVE_VET402=true`, sets the operator's minimum delivered L1 purchases floor (integer ≥ 1). Merged with any higher floor from tool `policy.evidence`. |
-| `VET402_PAYMENT_JOURNAL` | `~/.vet402/payments` | Directory for unresolved payments. `off` keeps them in memory only, and a restart then forgets them. |
+| `VET402_PAYMENT_JOURNAL` | `~/.vet402/payments` | Directory for unresolved payments. `off` keeps them in memory only, and a restart then forgets them. When the default directory cannot be written, the server also uses memory only, and says so in its log and in each paid result. A directory named here that cannot be written stops the payment before the wallet signs. |
 | `VET402_PAYMENT_RPC_URL` | public RPC of the chain | JSON-RPC read when it is unclear whether a payment went through. |
-| `VET402_PAID_CONTENT_DIR` | `vet402-paid` in the system's temporary directory | Where answers that do not fit in the result are saved. The system can clear its temporary directory, so name another one for answers you want to keep. |
+| `VET402_PAID_CONTENT_DIR` | `vet402-paid-<user id>` in the system's temporary directory | Where answers that do not fit in the result are saved. The default directory is open to your user only, and the server deletes files there after 7 days. The system can clear it earlier. Name another directory for answers you want to keep. The server deletes nothing there. |
 
 ### What a paid call returns (0.3.7)
 
@@ -177,6 +179,8 @@ A `serverInfo` line comes back on stdout. The package also installs a
 - `response` is what was bought: `status`, `content_type`, `body_preview`, `total_bytes` and `sha256`. Text comes back up to `max_content_chars` (default 20,000, at most 200,000). A longer answer, and anything that is not text, is saved whole to a file only you can read, named in `saved_to`. The content is the seller's and vet402 does not check it.
 
 Both tools take `body` and `headers` for the seller.
+
+An answer is read for up to 120 seconds and 100 MB. When it breaks off or passes a limit, `response.complete` is `false`, the part that came is returned and saved, and the same request is not paid again. An empty answer is reported as empty and is not paid for again unless the call sets `allow_repeat_payment: true`. An error after the wallet signed is reported as `may_have_paid` and counts toward the session cap.
 
 A second call with the same request signs nothing while an earlier payment for it is unresolved, and nothing after a payment that went through without an answer. `allow_repeat_payment: true` buys again on purpose. This memory lasts 24 hours. Unresolved payments are also kept in `~/.vet402/payments`, one file each, so it holds after a restart. The files hold no key and no signature. Two servers that start the same request at the same moment can still both sign. So can two computers.
 

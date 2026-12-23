@@ -19,13 +19,18 @@
 import { resolveMcpBearerApiKey } from "./api-client.js";
 import { releaseSessionSpend, sessionCapUsd, tryReserveSessionSpend } from "./policy-env.js";
 import {
+  answerKind,
   DEFAULT_CONTENT_CHARS,
+  MAX_CONTENT_BYTES,
   moneySummary,
   PAID_CONTENT_DIR_ENV,
   readPaidContent,
+  READ_LIMIT_MS,
   type PaidContent,
   type ToolPaymentState,
 } from "./paid-content.js";
+import { JOURNAL_UNWRITABLE, paymentJournalNote } from "./payment-journal.js";
+import { watchSignatures } from "./signature-watch.js";
 import { VIEM_INSTALL_HINT } from "./payer.js";
 import { resolveMaxPerTxUsd, ceilingNotes, MAX_PER_TX_USD_ENV } from "./ceiling.js";
 
@@ -160,11 +165,12 @@ export async function runSafePayTool(input: SafePayToolInput, deps: SafePayToolD
     return refused(
       "price_above_ceiling",
       maxUsd,
-      `Session cumulative cap exceeded (env ${cap} USD). Lower maxUsd or raise VOUCH_SESSION_MAX_USD in the server env.`,
+      `Session cumulative cap exceeded (env ${cap} USD). This call signed nothing. Lower maxUsd or raise VOUCH_SESSION_MAX_USD in the server env.`,
     );
   }
 
   let spent = 0;
+  const wallet = watchSignatures();
   try {
     const method = input.method ?? "GET";
     const sendsBody = input.body !== undefined && method !== "GET";
@@ -176,7 +182,9 @@ export async function runSafePayTool(input: SafePayToolInput, deps: SafePayToolD
     // D-2: VET402_API_KEY wins. VOUCH_API_KEY stays as the fallback.
     const apiKey = resolveMcpBearerApiKey(deps.env);
     const result = await safePay(input.url, init, {
-      account: deps.signer,
+      account: wallet.evm(deps.signer),
+      maxResponseBytes: MAX_CONTENT_BYTES,
+      responseBodyTimeoutMs: READ_LIMIT_MS,
       maxUsd,
       fallback: input.fallback ?? "same-use",
       ...(input.maxAttempts !== undefined ? { maxAttempts: input.maxAttempts } : {}),
@@ -187,22 +195,29 @@ export async function runSafePayTool(input: SafePayToolInput, deps: SafePayToolD
       ...(deps.paymentJournal ? { paymentJournal: deps.paymentJournal } : {}),
       ...(input.allowRepeatPayment === true ? { allowRepeatPayment: true } : {}),
     });
-    spent = Number.isFinite(result.spentUsd) ? result.spentUsd : maxUsd;
+    spent = Math.min(maxUsd, Math.max(Number.isFinite(result.spentUsd) ? result.spentUsd : maxUsd, wallet.signedUsd() ?? maxUsd));
     const signed = result.attempts.some((a) => (a as { signed?: unknown } | null)?.signed === true);
     // An SDK from before 0.13.0 has no paymentState. A signature without a confirmed answer may have moved money.
     const state: ToolPaymentState = result.paymentState ?? (result.status === "paid" ? "paid" : signed ? "may_have_paid" : "not_paid");
-    const delivered = (result.delivery as { delivered?: unknown } | null)?.delivered === true;
-    const paid = state === "paid" && delivered;
+    const delivery = result.delivery as { delivered?: unknown; reason?: unknown } | null;
     const content = await readPaidContent(result.response, {
       ...(input.maxContentChars === undefined ? {} : { maxChars: input.maxContentChars }),
       ...(deps.env[PAID_CONTENT_DIR_ENV] ? { dir: deps.env[PAID_CONTENT_DIR_ENV] } : {}),
+      reasonCodes: result.reasonCodes,
     });
+    const answer = answerKind({
+      status: content?.status ?? null, bytes: content?.total_bytes ?? 0, reasonCodes: result.reasonCodes,
+      contentTypeMismatch: delivery?.reason === "content_type_mismatch",
+    });
+    const paid = state === "paid" && (answer === "arrived" || answer === "other_type");
+    const note = signed ? paymentJournalNote() : null;
     const lines = [
       result.status === "no_payment_required"
         ? "The seller answered without asking for a payment."
-        : moneySummary({ state, delivered, url: result.finalUrl ?? input.url, earlier: !signed, status: result.status }),
+        : moneySummary({ state, answer, url: result.finalUrl ?? input.url, earlier: !signed, status: result.status, reasonCodes: result.reasonCodes }),
       `Signed ${spent} USD of ${maxUsd} USD in ${result.attempts.length} attempt(s).`,
       ...notes,
+      ...(note === null ? [] : [note]),
     ];
     return {
       status: result.status,
@@ -222,8 +237,21 @@ export async function runSafePayTool(input: SafePayToolInput, deps: SafePayToolD
       summary: lines.join(" "),
     };
   } catch (error) {
-    // The SDK throws only before signing (bad input). Count nothing spent.
-    spent = 0;
+    if (wallet.signed()) {
+      // The SDK returns a result once something is signed. If it ever throws instead, the money may be gone: say so and count it.
+      spent = Math.min(maxUsd, wallet.signedUsd() ?? maxUsd);
+      return {
+        ...refused("after_payment_error", maxUsd, moneySummary({ state: "may_have_paid", answer: "none", url: input.url, earlier: false, status: "failed" })),
+        status: "failed",
+        payment_state: "may_have_paid",
+        spent_usd: spent,
+      };
+    }
+    if (error instanceof Error && error.message.startsWith("payment_journal_unwritable")) {
+      return refused("payment_journal_unwritable", maxUsd, JOURNAL_UNWRITABLE);
+    }
+    if (wallet.asked()) return refused("wallet_did_not_sign", maxUsd, "Not paid. The wallet returned an error and signed nothing. Calling again is safe.");
+    // Bad input. Nothing was signed.
     throw error;
   } finally {
     // Give back the part of the reservation that was not signed.

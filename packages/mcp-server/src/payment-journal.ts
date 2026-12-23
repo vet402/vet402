@@ -14,11 +14,23 @@ import type { SafePayJournal } from "@vet402/sdk";
 export const PAYMENT_JOURNAL_ENV = "VET402_PAYMENT_JOURNAL";
 
 const journals = new Map<string, SafePayJournal>();
+let memoryOnly = false;
+
+export const JOURNAL_UNWRITABLE =
+  `Not paid. Nothing was signed, because the record of the payment could not be written. Set ${PAYMENT_JOURNAL_ENV} to a directory this server can write to.`;
+
+/** Said with every payment while the default directory cannot be written. Null when payments are kept on disk, or switched off on purpose. */
+export function paymentJournalNote(): string | null {
+  return memoryOnly
+    ? "Payments are remembered in memory only, because ~/.vet402/payments cannot be written. After a restart this server could pay for the same request again. " +
+        `Set ${PAYMENT_JOURNAL_ENV} to a directory it can write to.`
+    : null;
+}
 
 /**
  * Undefined when switched off. Nothing is loaded or created until a payment reads it, so a refused call does not load
  * the SDK. A directory the operator named must work, or the payment stops before the wallet signs. The default one
- * falls back to memory when it cannot be written.
+ * falls back to memory when it cannot be written, and the results say so.
  */
 export function paymentJournalFromEnv(env: Record<string, string | undefined>): SafePayJournal | undefined {
   const named = env[PAYMENT_JOURNAL_ENV]?.trim() ?? "";
@@ -32,7 +44,11 @@ export function paymentJournalFromEnv(env: Record<string, string | undefined>): 
       await mkdir(dir, { recursive: true, mode: 0o700 });
       await access(dir, constants.W_OK);
     } catch {
-      if (named === "") return null;
+      if (named === "") {
+        memoryOnly = true;
+        console.error(`[vet402] ${paymentJournalNote()}`);
+        return null;
+      }
       throw new Error(`payment_journal_unwritable: ${PAYMENT_JOURNAL_ENV} names a directory this server cannot write to. Nothing was signed.`);
     }
     const { createFilePaymentJournal } = await import("@vet402/sdk");
