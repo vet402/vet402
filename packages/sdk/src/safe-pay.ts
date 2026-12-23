@@ -972,20 +972,6 @@ export async function safePay(url: string | URL, init: RequestInit | undefined, 
     if (!confirmation.confirmed) extra.push(`confirmation_${confirmation.reason}`);
   }
 
-  if (requestJournalRaw !== null) {
-    const payer = String(options.account.address);
-    const net = CHAIN_PROFILES[network].network;
-    const req = { method, body: (init?.body ?? null) as SellerRequestBody | null };
-    const fromKey = await paymentRequestKey({ network: net, payer, resource: original, request: req });
-    for (const a of attempts) {
-      if (a.role !== "alternative" || !a.signed) continue;
-      const toKey = await paymentRequestKey({ network: net, payer, resource: a.url, request: req });
-      if (fromKey === toKey) continue;
-      const paidRecord = await requestJournalRaw.get(toKey);
-      if (paidRecord !== null && paidRecord !== undefined) await requestJournalRaw.put(fromKey, paidRecord);
-    }
-  }
-
   return {
     status,
     finalUrl,
