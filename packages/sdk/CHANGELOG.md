@@ -12,7 +12,7 @@
 - Nothing is thrown after the wallet signed. A status outside 200 to 599, a body that cannot be decoded and any other error come back as a result with `paymentState`, and the amount counts.
 - Two calls for the same request at the same moment no longer both pay. The second stops with `previous_payment_pending`. Give each purchase its own `idempotencyKey` to buy the same thing several times at once.
 - Two processes that start the same unnamed request at the same moment can still both sign. Use one worker per job or a named `idempotencyKey` when that matters.
-- An unnamed request without a delivered answer is held for up to 24 hours, then the journal row may drop and a later call may sign again if the chain shows the earlier authorization expired unused.
+- An unnamed request without a delivered answer is held for up to 24 hours. After that, when the authorization has also expired, another call treats the request as a new purchase and does not read the chain unless the journal still holds an unexpired row.
 - Solana payments are not written to `paymentJournal` today. After a restart, only EVM rows in the journal can stop another signature for the same URL.
 - A wallet that declines to sign leaves the request free. A journal that cannot be read stops with the new reason `journal_unreadable`.
 - Solana: an earlier payment counts as not paid only when the chain has passed the transaction's last valid block and holds no successful transaction with the same message.
