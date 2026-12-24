@@ -16,6 +16,10 @@ import {
   isSpendRowPending,
   usdCapToMicros,
   pickExpiredPendingForReconcile,
+  ledgerRawTextImpliesRulesSeen,
+  classifyLedgerPeekWhenRulesOptional,
+  ledgerInfraShouldBlockWhenRulesOptional,
+  spendRulesAreActive,
 } from "../dist/spend-ledger.js";
 import { evaluateSpendRules } from "../dist/spend-rules.js";
 
@@ -107,6 +111,34 @@ test("ledger row validation rejects URL hosts, short request keys, and query app
 test("parseSpendLedgerFile rejects version 2 and broken rows", () => {
   assert.equal(parseSpendLedgerFile({ version: 2, rulesSeen: false, rows: [] }), null);
   assert.equal(parseSpendLedgerFile({ version: 1, rulesSeen: false, rows: [row({ amountMicros: "x" })] }), null);
+});
+
+test("ledgerRawTextImpliesRulesSeen tolerates whitespace", () => {
+  assert.equal(ledgerRawTextImpliesRulesSeen('{"rulesSeen":true}'), true);
+  assert.equal(ledgerRawTextImpliesRulesSeen('{"rulesSeen" : true, "x":1}'), true);
+  assert.equal(ledgerRawTextImpliesRulesSeen("{bad"), false);
+  assert.equal(ledgerRawTextImpliesRulesSeen('{"rulesSeen": false}'), false);
+});
+
+test("classifyLedgerPeekWhenRulesOptional matches spend-dir-off gate", () => {
+  assert.equal(
+    classifyLedgerPeekWhenRulesOptional(JSON.stringify({ version: 1, rulesSeen: true, rows: [] })),
+    "rules_missing",
+  );
+  assert.equal(classifyLedgerPeekWhenRulesOptional(JSON.stringify({ version: 2, rulesSeen: false, rows: [] })), "allow");
+  assert.equal(
+    classifyLedgerPeekWhenRulesOptional(JSON.stringify({ version: 1, rulesSeen: false, rows: {} })),
+    "allow",
+  );
+  assert.equal(classifyLedgerPeekWhenRulesOptional("{bad"), "allow");
+  assert.equal(classifyLedgerPeekWhenRulesOptional('{"rulesSeen": true, "broken"'), "unreadable_refuse");
+});
+
+test("ledgerInfraShouldBlockWhenRulesOptional honors optional rules and rulesSeen bytes", () => {
+  assert.equal(ledgerInfraShouldBlockWhenRulesOptional(false, false, undefined), false);
+  assert.equal(ledgerInfraShouldBlockWhenRulesOptional(false, false, "{bad"), false);
+  assert.equal(ledgerInfraShouldBlockWhenRulesOptional(false, false, '{"rulesSeen": true'), true);
+  assert.equal(spendRulesAreActive(false, true), true);
 });
 
 test("24h window: exactly 24h ago counts, 1ms before does not (spend-rules parity)", () => {

@@ -73,6 +73,16 @@ export declare class SpendLedgerRefusal extends Error {
 export declare function validateSpendLedgerRow(raw: unknown): SpendLedgerRow | null;
 export declare function parseSpendLedgerFile(parsed: unknown): SpendLedgerFile | null;
 export declare function emptySpendLedgerFile(): SpendLedgerFile;
+/** Broken ledger bytes: rules were applied before if this pattern appears (whitespace-tolerant). */
+export declare function ledgerRawTextImpliesRulesSeen(text: string): boolean;
+export declare function spendRulesAreActive(rulesEnforced: boolean, rulesFilePresent: boolean): boolean;
+/**
+ * When spend rules are not active, whether infra failure (e.g. unreadable ledger) must block signing.
+ */
+export declare function ledgerInfraShouldBlockWhenRulesOptional(rulesEnforced: boolean, rulesFilePresent: boolean, unreadableLedgerRawText: string | undefined): boolean;
+export type LedgerPeekWhenRulesOptional = "rules_missing" | "unreadable_refuse" | "allow";
+/** Gate for {@link VET402_SPEND_DIR}=off peek when no spend-rules file is in effect. */
+export declare function classifyLedgerPeekWhenRulesOptional(rawText: string): LedgerPeekWhenRulesOptional;
 export declare const SOLANA_DEVNET_NETWORK = "solana:EtWTRABZaYq6iMfeYKouRu166VU2xqa1";
 export declare function isMaxPerDaySpendRule(rule: SpendRuleRefusal | undefined): boolean;
 /** Up to `limit` pending rows due for §5 cap refresh (EVM `validBefore` passed, or SVM with `lastValidBlockHeight`). */

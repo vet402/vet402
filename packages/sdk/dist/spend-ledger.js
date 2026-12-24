@@ -276,6 +276,42 @@ export function parseSpendLedgerFile(parsed) {
 export function emptySpendLedgerFile() {
     return { version: LEDGER_VERSION, rulesSeen: false, rows: [] };
 }
+const LEDGER_RAW_RULES_SEEN_TRUE = /"rulesSeen"\s*:\s*true\b/;
+/** Broken ledger bytes: rules were applied before if this pattern appears (whitespace-tolerant). */
+export function ledgerRawTextImpliesRulesSeen(text) {
+    return LEDGER_RAW_RULES_SEEN_TRUE.test(text);
+}
+export function spendRulesAreActive(rulesEnforced, rulesFilePresent) {
+    return rulesEnforced || rulesFilePresent;
+}
+/**
+ * When spend rules are not active, whether infra failure (e.g. unreadable ledger) must block signing.
+ */
+export function ledgerInfraShouldBlockWhenRulesOptional(rulesEnforced, rulesFilePresent, unreadableLedgerRawText) {
+    if (spendRulesAreActive(rulesEnforced, rulesFilePresent))
+        return true;
+    if (unreadableLedgerRawText !== undefined && ledgerRawTextImpliesRulesSeen(unreadableLedgerRawText))
+        return true;
+    return false;
+}
+/** Gate for {@link VET402_SPEND_DIR}=off peek when no spend-rules file is in effect. */
+export function classifyLedgerPeekWhenRulesOptional(rawText) {
+    if (ledgerRawTextImpliesRulesSeen(rawText)) {
+        try {
+            const parsed = JSON.parse(rawText);
+            if (parsed.version === LEDGER_VERSION &&
+                parsed.rulesSeen === true &&
+                Array.isArray(parsed.rows)) {
+                return "rules_missing";
+            }
+        }
+        catch {
+            // invalid JSON with rulesSeen:true in raw → unreadable_refuse
+        }
+        return "unreadable_refuse";
+    }
+    return "allow";
+}
 export const SOLANA_DEVNET_NETWORK = "solana:EtWTRABZaYq6iMfeYKouRu166VU2xqa1";
 /** Whether a new ledger row for this CAIP-2 network should be marked testnet (§2.2). */
 const MAX_PER_DAY_SPEND_RULES = new Set([

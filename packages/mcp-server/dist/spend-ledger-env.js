@@ -7,6 +7,7 @@ import { join } from "node:path";
 import { existsSync } from "node:fs";
 export const SPEND_DIR_ENV = "VET402_SPEND_DIR";
 export const SPEND_RULES_ENV = "VET402_SPEND_RULES";
+/** Tests only: override `~/.vet402` for default spend-rules and spend-dir paths. Not documented for operators. */
 export const SPEND_TEST_HOME_ENV = "VET402_TEST_SPEND_RULES_HOME";
 export const SPEND_ENV_MISCONFIG_NOTICE = "The spend rules configuration could not be read. The owner sets spending limits. This server did not sign.";
 export const SPEND_DIR_ENV_MISCONFIG_NOTICE = "The spend ledger directory configuration could not be read. The owner sets spending limits. This server did not sign.";
@@ -78,19 +79,6 @@ export function resetSpendLedgerEnvForTests() {
     ledgerByKey.clear();
     ledgerOpenByKey.clear();
 }
-/** Same shape checks as SDK `parseSpendLedgerFile` (peek only, no per-row import). */
-function peekLedgerFileShape(parsed) {
-    if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed))
-        return null;
-    const ledger = parsed;
-    if (ledger.version !== 1)
-        return null;
-    if (typeof ledger.rulesSeen !== "boolean")
-        return null;
-    if (!Array.isArray(ledger.rows))
-        return null;
-    return { rulesSeen: ledger.rulesSeen };
-}
 function emptySetup(extra = {}) {
     return {
         ledger: undefined,
@@ -104,16 +92,14 @@ function emptySetup(extra = {}) {
         ...extra,
     };
 }
-async function peekRulesSeenInDefaultLedger(env) {
+async function peekDefaultLedgerWhenSpendDirOff(env) {
     const defaultDir = join(vet402Root(env), "spend");
     const ledgerPath = join(defaultDir, "ledger-v1.json");
     try {
         const { readFile } = await import("node:fs/promises");
+        const { classifyLedgerPeekWhenRulesOptional } = await import("@vet402/sdk");
         const raw = await readFile(ledgerPath, "utf8");
-        const parsed = peekLedgerFileShape(JSON.parse(raw));
-        if (parsed === null)
-            return "unreadable";
-        return parsed.rulesSeen === true;
+        return classifyLedgerPeekWhenRulesOptional(raw);
     }
     catch (error) {
         const code = typeof error === "object" && error !== null && "code" in error && typeof error.code === "string"
@@ -121,7 +107,7 @@ async function peekRulesSeenInDefaultLedger(env) {
             : undefined;
         if (code === "ENOENT")
             return "absent";
-        return "unreadable";
+        return "allow";
     }
 }
 async function openLedger(dir, rulesPath, rulesEnforced) {
@@ -164,14 +150,14 @@ export async function spendLedgerSetupFromEnv(env, recordOnly) {
         if (rules.rulesActive) {
             return emptySetup({ rulesActive: true, spendDirOffBlocksPay: true });
         }
-        const peek = await peekRulesSeenInDefaultLedger(env);
-        if (peek === "unreadable") {
-            return emptySetup({ spendLedgerPeekUnreadable: true });
-        }
-        if (peek === true) {
+        const peek = await peekDefaultLedgerWhenSpendDirOff(env);
+        if (peek === "rules_missing") {
             return emptySetup({ rulesSeenBlocksPay: true });
         }
-        return emptySetup({ rulesActive: rules.rulesActive });
+        if (peek === "unreadable_refuse") {
+            return emptySetup({ spendLedgerPeekUnreadable: true });
+        }
+        return emptySetup();
     }
     const sdk = (await import("@vet402/sdk"));
     if (typeof sdk.createFileSpendLedger !== "function") {

@@ -963,7 +963,7 @@ test("index: spend rules off with rulesSeen ledger and spend dir off still pays 
   assert.equal(spPaid.signCount, 1);
 });
 
-test("index: default ledger version 2 with spend dir off and rules unset refuses at tools/call", async () => {
+test("index: default ledger version 2 with spend dir off and rules unset still pays at tools/call", async () => {
   const fakeHome = mkdtempSync(join(tmpdir(), "mcp-idx-v2-"));
   const spendDir = join(fakeHome, "spend");
   mkdirSync(spendDir, { recursive: true });
@@ -981,16 +981,63 @@ test("index: default ledger version 2 with spend dir off and rules unset refuses
     unsetEnv: [SPEND_RULES_ENV],
     payFlow: true,
   });
-  assertMcpRefuse(pit.payload, "spend_ledger_unreadable");
-  assert.equal(pit.signCount, 0);
+  assert.equal(pit.payload.decision, "PAID");
+  assert.equal(pit.signCount, 1);
   const sp = await callMcpTool(
     "safe_pay",
     { url: URL_A, maxUsd: 0.06 },
     gateEnv,
     { unsetEnv: [SPEND_RULES_ENV], payFlow: true },
   );
+  assert.equal(sp.payload.paid, true);
+  assert.equal(sp.signCount, 1);
+});
+
+test("index: ledger rows that are not an array with spend dir off and rules unset still pays at tools/call", async () => {
+  const fakeHome = mkdtempSync(join(tmpdir(), "mcp-idx-rows-"));
+  const spendDir = join(fakeHome, "spend");
+  mkdirSync(spendDir, { recursive: true });
+  writeFileSync(join(spendDir, "ledger-v1.json"), JSON.stringify({ version: 1, rulesSeen: false, rows: {} }), { mode: 0o600 });
+  const env = { [SPEND_DIR_ENV]: "off", [SPEND_TEST_HOME_ENV]: fakeHome, VOUCH_PAYER_PRIVATE_KEY: ANVIL_KEY };
+  const opts = { unsetEnv: [SPEND_RULES_ENV], payFlow: true };
+  const pit = await callMcpTool("pay_if_trusted", PIT_INDEX_ARGS, env, opts);
+  assert.equal(pit.payload.decision, "PAID");
+  assert.equal(pit.signCount, 1);
+  const sp = await callMcpTool("safe_pay", { url: URL_A, maxUsd: 0.06 }, env, opts);
+  assert.equal(sp.payload.paid, true);
+  assert.equal(sp.signCount, 1);
+});
+
+test("index: broken ledger with rulesSeen trace and spend dir off refuses at tools/call", async () => {
+  const fakeHome = mkdtempSync(join(tmpdir(), "mcp-idx-seen-bad-"));
+  const spendDir = join(fakeHome, "spend");
+  mkdirSync(spendDir, { recursive: true });
+  writeFileSync(join(spendDir, "ledger-v1.json"), '{"rulesSeen": true, "broken"', { mode: 0o600 });
+  const env = { [SPEND_DIR_ENV]: "off", [SPEND_TEST_HOME_ENV]: fakeHome, VOUCH_PAYER_PRIVATE_KEY: ANVIL_KEY };
+  const opts = { unsetEnv: [SPEND_RULES_ENV], payFlow: true };
+  const pit = await callMcpTool("pay_if_trusted", PIT_INDEX_ARGS, env, opts);
+  assertMcpRefuse(pit.payload, "spend_ledger_unreadable");
+  assert.equal(pit.signCount, 0);
+  const sp = await callMcpTool("safe_pay", { url: URL_A, maxUsd: 0.06 }, env, opts);
   assertMcpSafeRefuse(sp.payload, "spend_ledger_unreadable");
   assert.equal(sp.signCount, 0);
+});
+
+test("index: rules never set and a broken ledger still pays once and says spend_ledger_unreadable", async () => {
+  const calls = [
+    ["pay_if_trusted", PIT_INDEX_ARGS],
+    ["safe_pay", { url: URL_A, maxUsd: 0.06 }],
+  ];
+  for (const [tool, args] of calls) {
+    const fakeHome = mkdtempSync(join(tmpdir(), "mcp-idx-broken-"));
+    const spendDir = join(fakeHome, "spend");
+    mkdirSync(spendDir, { recursive: true });
+    writeFileSync(join(spendDir, "ledger-v1.json"), "{bad", { mode: 0o600 });
+    const env = { [SPEND_DIR_ENV]: spendDir, [SPEND_TEST_HOME_ENV]: fakeHome, VOUCH_PAYER_PRIVATE_KEY: ANVIL_KEY };
+    const r = await callMcpTool(tool, args, env, { unsetEnv: [SPEND_RULES_ENV], payFlow: true });
+    assert.equal(r.signCount, 1, `${tool}: ${JSON.stringify(r.payload)}`);
+    assert.ok(JSON.stringify(r.payload).includes("spend_ledger_unreadable"), tool);
+  }
 });
 
 test("SL19 env default blocks tools/call when tool input tries to raise cap above env", async () => {

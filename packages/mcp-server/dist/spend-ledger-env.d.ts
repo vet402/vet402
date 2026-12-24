@@ -1,6 +1,7 @@
 import type { SpendLedger } from "@vet402/sdk";
 export declare const SPEND_DIR_ENV = "VET402_SPEND_DIR";
 export declare const SPEND_RULES_ENV = "VET402_SPEND_RULES";
+/** Tests only: override `~/.vet402` for default spend-rules and spend-dir paths. Not documented for operators. */
 export declare const SPEND_TEST_HOME_ENV = "VET402_TEST_SPEND_RULES_HOME";
 export declare const SPEND_ENV_MISCONFIG_NOTICE = "The spend rules configuration could not be read. The owner sets spending limits. This server did not sign.";
 export declare const SPEND_DIR_ENV_MISCONFIG_NOTICE = "The spend ledger directory configuration could not be read. The owner sets spending limits. This server did not sign.";

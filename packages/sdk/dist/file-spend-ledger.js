@@ -1,8 +1,9 @@
 /**
  * File-backed spend ledger with hostname-scoped lock reclaim.
  */
+import { readFileSync, statSync } from "node:fs";
 import { hostname } from "node:os";
-import { emptySpendLedgerFile, finishPaymentIfUnchangedOnLedger, finishPaymentOnLedger, isMaxPerDaySpendRule, parseSpendLedgerFile, pickExpiredPendingForReconcile, reservePaymentOnLedger, SpendLedgerRefusal, } from "./spend-ledger.js";
+import { emptySpendLedgerFile, finishPaymentIfUnchangedOnLedger, finishPaymentOnLedger, isMaxPerDaySpendRule, ledgerInfraShouldBlockWhenRulesOptional, parseSpendLedgerFile, pickExpiredPendingForReconcile, reservePaymentOnLedger, spendRulesAreActive, SpendLedgerRefusal, } from "./spend-ledger.js";
 import { loadSpendRulesFile } from "./spend-rules-file.js";
 export const LEDGER_BASENAME = "ledger-v1.json";
 export const LOCK_BASENAME = "ledger.lock";
@@ -101,6 +102,16 @@ export function createFileSpendLedger(options) {
     let tail = Promise.resolve();
     const reclaimSwap = { used: false };
     let failNextFinishWrite = false;
+    function rulesFilePresentOnDisk() {
+        if (rulesPath === null)
+            return false;
+        try {
+            return statSync(rulesPath).isFile();
+        }
+        catch {
+            return false;
+        }
+    }
     function tagInfraRefusal(refusal) {
         if (refusal.code !== "spend_ledger_unreadable" &&
             refusal.code !== "spend_ledger_unwritable" &&
@@ -109,7 +120,17 @@ export function createFileSpendLedger(options) {
         }
         if (refusal.rulesActive !== undefined)
             return refusal;
-        const rulesActive = rulesEnforced || rulesPath !== null;
+        const rulesFilePresent = rulesFilePresentOnDisk();
+        let rulesActive = spendRulesAreActive(rulesEnforced, rulesFilePresent);
+        if (refusal.code === "spend_ledger_unreadable" && !rulesActive) {
+            try {
+                const raw = readFileSync(ledgerPath, "utf8");
+                rulesActive = ledgerInfraShouldBlockWhenRulesOptional(rulesEnforced, rulesFilePresent, raw);
+            }
+            catch {
+                rulesActive = ledgerInfraShouldBlockWhenRulesOptional(rulesEnforced, rulesFilePresent, undefined);
+            }
+        }
         return new SpendLedgerRefusal(refusal.code, {
             busyFiles: refusal.busyFiles,
             rulesActive,

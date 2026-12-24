@@ -1,15 +1,18 @@
 /**
  * File-backed spend ledger with hostname-scoped lock reclaim.
  */
+import { readFileSync, statSync } from "node:fs";
 import { hostname } from "node:os";
 import {
   emptySpendLedgerFile,
   finishPaymentIfUnchangedOnLedger,
   finishPaymentOnLedger,
   isMaxPerDaySpendRule,
+  ledgerInfraShouldBlockWhenRulesOptional,
   parseSpendLedgerFile,
   pickExpiredPendingForReconcile,
   reservePaymentOnLedger,
+  spendRulesAreActive,
   type FinishPaymentIfUnchangedInput,
   type FinishPaymentInput,
   type ReservePaymentOptions,
@@ -161,6 +164,15 @@ export function createFileSpendLedger(options: CreateFileSpendLedgerOptions): Sp
   const reclaimSwap = { used: false };
   let failNextFinishWrite = false;
 
+  function rulesFilePresentOnDisk(): boolean {
+    if (rulesPath === null) return false;
+    try {
+      return statSync(rulesPath).isFile();
+    } catch {
+      return false;
+    }
+  }
+
   function tagInfraRefusal(refusal: SpendLedgerRefusal): SpendLedgerRefusal {
     if (
       refusal.code !== "spend_ledger_unreadable" &&
@@ -170,7 +182,16 @@ export function createFileSpendLedger(options: CreateFileSpendLedgerOptions): Sp
       return refusal;
     }
     if (refusal.rulesActive !== undefined) return refusal;
-    const rulesActive = rulesEnforced || rulesPath !== null;
+    const rulesFilePresent = rulesFilePresentOnDisk();
+    let rulesActive = spendRulesAreActive(rulesEnforced, rulesFilePresent);
+    if (refusal.code === "spend_ledger_unreadable" && !rulesActive) {
+      try {
+        const raw = readFileSync(ledgerPath, "utf8");
+        rulesActive = ledgerInfraShouldBlockWhenRulesOptional(rulesEnforced, rulesFilePresent, raw);
+      } catch {
+        rulesActive = ledgerInfraShouldBlockWhenRulesOptional(rulesEnforced, rulesFilePresent, undefined);
+      }
+    }
     return new SpendLedgerRefusal(refusal.code, {
       busyFiles: refusal.busyFiles,
       rulesActive,
