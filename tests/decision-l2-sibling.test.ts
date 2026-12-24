@@ -4,7 +4,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
-import { catalogDeclarationHash } from "@/lib/observatory/l2-check";
 import {
   assembleSellerFacts,
   l1NotCountedOf,
@@ -18,7 +17,7 @@ import {
 import { decidePayer } from "@/lib/decision/rules";
 import { toIsoUtc } from "@/lib/util/iso-utc";
 
-const NOW = new Date("2026-12-24T12:00:00Z");
+const NOW = new Date("2026-12-24T16:00:00Z");
 const hoursAgo = (h: number) => new Date(NOW.getTime() - h * 3_600_000).toISOString();
 const pass = (h: number): ProbeInput => ({
   probedAt: hoursAgo(h),
@@ -92,13 +91,14 @@ function decideInput(purchases: PurchaseInput[], over: Partial<SellerFactsInput>
     ...over,
   };
   const l1Timeline = l1TimelineOf(input, NOW.getTime());
-  const out: { l2SourceDelivery?: PurchaseInput | null; l2FromSibling?: boolean } = {};
+  const out: { l2SourceDelivery?: PurchaseInput | null; l2FromSibling?: boolean; l2ConformNoRequiredKeys?: boolean } = {};
   const facts = assembleSellerFacts(input, { l1Timeline, out });
   const d = decidePayer(facts, {
     l1NotCounted: l1NotCountedOf(input, NOW.getTime()),
     l0UnverifiedCause: l0UnverifiedCauseOf(input.probes),
     l1Timeline,
     now: NOW,
+    ...(out.l2ConformNoRequiredKeys ? { l2ConformNoRequiredKeys: true } : {}),
   });
   return { d, facts, out, input };
 }
@@ -151,4 +151,160 @@ test("(e) exampleQuerySibling は兄弟 L2 に使わない", () => {
     pickL2Delivery({ purchases: [sib], declaredSchema: DECL, method: "GET", declaredInput: null }),
     null,
   );
+});
+
+const AGENTDATA_CATALOG = {
+  properties: {
+    output: {
+      properties: {
+        example: {
+          type: "object",
+          properties: {
+            balances: { type: "array" },
+            chain: { type: "string" },
+          },
+        },
+      },
+    },
+  },
+};
+const MACRO_CATALOG = {
+  properties: {
+    output: {
+      properties: {
+        example: {
+          type: "object",
+          required: ["pack", "args", "steps", "summary"],
+          properties: { pack: {}, args: {}, steps: {}, summary: {} },
+        },
+      },
+    },
+  },
+};
+
+function siblingExampleMatch(h: number, example: Record<string, unknown>): PurchaseInput {
+  const exHash = sha(example);
+  return {
+    ...l2Row(h, "match", { declHash: exHash }),
+    siblingListing: true,
+    endpointId: SIB,
+    l2Detail: {
+      missing: [],
+      declarationHash: exHash,
+      responseHash: `r${seq}`,
+      reason: null,
+      liveOutputExample: { exampleHash: exHash },
+    },
+  };
+}
+
+test("(g) agentdata 型: 目録必須0・兄弟は見本 match → ALLOW・l2_conform_no_required_keys", () => {
+  const example = { balances: [{ asset: "USDC", amount: "1" }], chain: "base" };
+  const sib = siblingExampleMatch(2, example);
+  const { d, facts, out } = decideInput([sib], {
+    declaredSchema: AGENTDATA_CATALOG,
+    siblingDeclaredSchemaByEndpointId: { [SIB]: null },
+  });
+  assert.equal(facts.l2.status, "conform");
+  assert.equal(d.recommendation, "ALLOW");
+  assert.ok(d.reason_codes.includes("l2_conform"));
+  assert.ok(d.reason_codes.includes("l2_conform_no_required_keys"));
+  assert.equal(out.l2FromSibling, true);
+});
+
+test("(h) macro-snapshot 型: 目録に必須4・兄弟は outputSchema match → ALLOW・no_required_keys なし", () => {
+  const liveSchema = {
+    type: "object",
+    required: ["pack", "args", "steps", "summary"],
+    properties: { pack: {}, args: {}, steps: {}, summary: {} },
+  };
+  const schemaHash = sha(liveSchema);
+  const otherExample = { pack: "p", args: {}, steps: [], summary: "s" };
+  const otherExHash = sha(otherExample);
+  const sib: PurchaseInput = {
+    ...l2Row(2, "match", { declHash: schemaHash }),
+    siblingListing: true,
+    endpointId: SIB,
+    l2Detail: {
+      missing: [],
+      declarationHash: schemaHash,
+      responseHash: `r${seq}`,
+      reason: null,
+      liveOutputExample: { exampleHash: otherExHash },
+    },
+  };
+  const { d, facts } = decideInput([sib], {
+    declaredSchema: MACRO_CATALOG,
+    siblingDeclaredSchemaByEndpointId: { [SIB]: null },
+  });
+  assert.equal(facts.l2.status, "conform");
+  assert.equal(d.recommendation, "ALLOW");
+  assert.ok(d.reason_codes.includes("l2_conform"));
+  assert.ok(!d.reason_codes.includes("l2_conform_no_required_keys"));
+});
+
+test("(i) 見本 match・目録に必須あり → WARN", () => {
+  const example = { result: "ok" };
+  const sib = siblingExampleMatch(2, example);
+  const { d, facts } = decideInput([sib], {
+    siblingDeclaredSchemaByEndpointId: { [SIB]: null },
+  });
+  assert.equal(facts.l2.status, "not_checked");
+  assert.equal(d.recommendation, "WARN");
+  assert.ok(d.reason_codes.includes("l2_not_checked"));
+});
+
+test("(j) exampleHash null → WARN", () => {
+  const sib: PurchaseInput = {
+    ...l2Row(2, "match", { declHash: sha(DECL) }),
+    siblingListing: true,
+    endpointId: SIB,
+    l2Detail: {
+      missing: [],
+      declarationHash: sha(DECL),
+      responseHash: `r${seq}`,
+      reason: null,
+      liveOutputExample: null,
+    },
+  };
+  const { d, facts } = decideInput([sib], {
+    declaredSchema: MACRO_CATALOG,
+    siblingDeclaredSchemaByEndpointId: { [SIB]: null },
+  });
+  assert.equal(facts.l2.status, "not_checked");
+  assert.equal(d.recommendation, "WARN");
+});
+
+test("(k) 窓外の自身 mismatch のみ・兄弟 match → BLOCK", () => {
+  const sib = { ...l2Row(2, "match"), siblingListing: true, endpointId: SIB };
+  const ownOutside = l2Row(50, "mismatch");
+  const { d, facts, out } = decideInput([], {
+    lastDeliveryOutsideWindow: ownOutside,
+    siblingDeclaredSchemaByEndpointId: { [SIB]: DECL },
+    purchases: [sib],
+  });
+  assert.equal(facts.l2.status, "mismatch");
+  assert.equal(d.recommendation, "BLOCK");
+  assert.notEqual(out.l2FromSibling, true);
+});
+
+test("(l) 自身に届いた行があるが L2 非読取のとき兄弟に落とさない", () => {
+  const sib = { ...l2Row(2, "match"), siblingListing: true, endpointId: SIB };
+  const ownAsyncBadShape: PurchaseInput = {
+    ...l2Row(4, "not_checked"),
+    httpStatusPaid: 202,
+    asyncResultDelivered: true,
+    l2Detail: {
+      missing: [],
+      declarationHash: sha(DECL),
+      responseHash: `r${seq}`,
+      reason: "async_result_shape_unverified",
+      liveOutputExample: null,
+    },
+  };
+  const { facts, out } = decideInput([ownAsyncBadShape, sib], {
+    siblingDeclaredSchemaByEndpointId: { [SIB]: DECL },
+  });
+  assert.equal(facts.l2.status, "not_checked");
+  assert.notEqual(out.l2FromSibling, true);
 });

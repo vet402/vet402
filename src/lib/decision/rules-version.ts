@@ -62,7 +62,7 @@ export const FIND_JOB_GATE_RULES_ROW = { version: "2026-12-12.3", effectiveAtUtc
  *               読める配達の照合が match なら l2 = conform（目録の必須キーが兄弟の照合宣言に含まれるときだけ）。
  *               兄弟が mismatch・not_checked なら l2_not_checked のまま。自身に読める配達があれば自身だけを読む。
  */
-export const L2_SIBLING_DELIVERY_RULES_ROW = { version: "2026-12-24.1", effectiveAtUtc: "2026-12-24T10:00:00.000Z" } as const;
+export const L2_SIBLING_DELIVERY_RULES_ROW = { version: "2026-12-24.1", effectiveAtUtc: "2026-12-24T15:00:00.000Z" } as const;
 
 export const LATER_RULES_ROWS: readonly { version: string; effectiveAtUtc: string }[] = [
   { version: "2026-12-08.1", effectiveAtUtc: "2026-12-08T00:00:00.000Z" },

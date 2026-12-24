@@ -41,6 +41,7 @@ import {
   catalogDeclaresOutput,
   catalogRequiredKeysCoveredBySiblingL2,
   legacyL2SchemaOf,
+  l2ConformNoRequiredKeysFromSiblingL2,
   l2RequiredKeysOf,
 } from "@/lib/observatory/l2-check";
 import { purchaseId as toPurchaseId } from "@/lib/ids/canonical";
@@ -405,6 +406,16 @@ function ownHasAnyL2ReadableDelivery(
   return outside !== null && isOwnListingPurchase(outside) && l2ReadableSigned(outside);
 }
 
+/** 自身の届いた配達が 1 行でもあれば兄弟の L2 は読まない（L2 用に読めない行だけが在っても）。 */
+function ownHasAnyDelivered(
+  purchases: readonly PurchaseInput[],
+  lastDeliveryOutsideWindow: PurchaseInput | null | undefined,
+): boolean {
+  if (purchases.some((p) => isOwnListingPurchase(p) && isDelivered(p))) return true;
+  const outside = lastDeliveryOutsideWindow ?? null;
+  return outside !== null && isOwnListingPurchase(outside) && isDelivered(outside);
+}
+
 function latestSiblingL2Readable(
   purchases: readonly PurchaseInput[],
   lastSiblingL2DeliveryOutsideWindow: PurchaseInput | null | undefined,
@@ -429,6 +440,8 @@ export function pickL2Delivery(input: Pick<SellerFactsInput, "purchases" | "decl
       : null;
   const own = ownInWindow ?? ownOutside;
   if (own) return { delivery: own, fromSibling: false };
+
+  if (ownHasAnyDelivered(input.purchases, input.lastDeliveryOutsideWindow)) return null;
 
   const sibling = latestSiblingL2Readable(input.purchases, input.lastSiblingL2DeliveryOutsideWindow);
   if (!sibling) return null;
@@ -687,8 +700,20 @@ export function assembleSellerFacts(input: SellerFactsInput, opts?: AssembleSell
         l2ObservedAt = toIsoUtc(lastDelivered.attemptedAt);
       }
       if (l2.l2Schema === "match") {
-        l2ConformNoRequiredKeys =
-          l2RequiredKeysOf({ l2Detail: lastDelivered.l2Detail, l2Reading: "match" }, input.declaredSchema) === "none";
+        if (l2FromSibling) {
+          const sibSchema =
+            (lastDelivered.endpointId && input.siblingDeclaredSchemaByEndpointId
+              ? input.siblingDeclaredSchemaByEndpointId[lastDelivered.endpointId]
+              : null) ?? null;
+          l2ConformNoRequiredKeys = l2ConformNoRequiredKeysFromSiblingL2(
+            lastDelivered.l2Detail,
+            sibSchema,
+            input.declaredSchema,
+          );
+        } else {
+          l2ConformNoRequiredKeys =
+            l2RequiredKeysOf({ l2Detail: lastDelivered.l2Detail, l2Reading: "match" }, input.declaredSchema) === "none";
+        }
         if (!catalogNonNull && purchaseDecl) {
           l2ObservedAt = toIsoUtc(lastDelivered.attemptedAt);
         }
