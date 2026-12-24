@@ -205,6 +205,10 @@ export type SafePayResult = {
   previousPayment: SafePayJournalRecord | null;
   /** The block wait for `confirmations`. Null when `confirmations` is 0 or nothing was paid. */
   confirmation: SafePayConfirmation | null;
+  /** Set when spend-rules evaluation refused with a named rule. */
+  spend_rule?: string;
+  spend_rule_cap_usd?: number;
+  spend_ledger_busy_files?: string[];
 };
 
 type DecisionAlternativeRow = {
@@ -530,6 +534,17 @@ function journalAliasPut(base: SafePayJournal, alias: [string, string]): SafePay
       await base.put(keyB, record);
     },
     ...(typeof base.list === "function" ? { list: async () => base.list!() } : {}),
+  };
+}
+
+function spendFieldsFromPay(result: PayResult | null | undefined): Pick<SafePayResult, "spend_rule" | "spend_rule_cap_usd" | "spend_ledger_busy_files"> {
+  if (result === null || result === undefined) return {};
+  return {
+    ...(typeof result.spend_rule === "string" ? { spend_rule: result.spend_rule } : {}),
+    ...(typeof result.spend_rule_cap_usd === "number" ? { spend_rule_cap_usd: result.spend_rule_cap_usd } : {}),
+    ...(result.spend_ledger_busy_files !== undefined
+      ? { spend_ledger_busy_files: result.spend_ledger_busy_files }
+      : {}),
   };
 }
 
@@ -1007,6 +1022,7 @@ export async function safePay(url: string | URL, init: RequestInit | undefined, 
     confirmation,
     // The URL of the caller is always tried, so there is a last attempt.
     paymentState: done?.result.paymentState ?? "may_have_paid",
+    ...spendFieldsFromPay(done?.result),
   };
 }
 

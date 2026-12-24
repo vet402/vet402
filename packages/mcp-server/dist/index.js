@@ -518,7 +518,7 @@ async function main() {
             assertMcpPayPolicy(effectivePolicy);
             const cap = sessionCapUsd(process.env.VOUCH_SESSION_MAX_USD);
             const spendSetup = await getSpendLedgerSetup(process.env);
-            if (payerReady && wantsPayment) {
+            if (wantsPayment) {
                 const early = spendLedgerEarlyRefusal(spendSetup);
                 if (early !== null) {
                     return {

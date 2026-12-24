@@ -1,6 +1,6 @@
 import { DEFAULT_MAX_PER_TX_USD, MAX_PER_TX_USD_ENV, type MaxPerTxUsdResolution } from "./ceiling.js";
 import type { SpendLedgerSetup } from "./spend-ledger-env.js";
-import { SPEND_ENV_MISCONFIG_NOTICE } from "./spend-ledger-env.js";
+import { SPEND_DIR_ENV_MISCONFIG_NOTICE, SPEND_ENV_MISCONFIG_NOTICE } from "./spend-ledger-env.js";
 
 export function spendDirOffBlocksSummary(): string {
   return (
@@ -15,6 +15,10 @@ export function spendRulesSdkTooOldSummary(): string {
 
 export function spendEnvMisconfiguredSummary(): string {
   return SPEND_ENV_MISCONFIG_NOTICE;
+}
+
+export function spendDirEnvMisconfiguredSummary(): string {
+  return SPEND_DIR_ENV_MISCONFIG_NOTICE;
 }
 
 const INFRA_LINES: Record<string, string> = {
@@ -50,7 +54,7 @@ export function spendLedgerEarlyRefusal(setup: SpendLedgerSetup): SpendLedgerEar
     return { reasonCode: "spend_rules_unreadable", summary: spendEnvMisconfiguredSummary() };
   }
   if (setup.spendDirEnvInvalid) {
-    return { reasonCode: "spend_ledger_unreadable", summary: spendEnvMisconfiguredSummary() };
+    return { reasonCode: "spend_ledger_unreadable", summary: spendDirEnvMisconfiguredSummary() };
   }
   if (setup.spendLedgerPeekUnreadable) {
     const line = spendInfraNotice("spend_ledger_unreadable");
@@ -75,12 +79,16 @@ export function spendRuleStoppedNote(
   ceiling: MaxPerTxUsdResolution,
   spendRuleCapUsd: number | undefined,
   reasonCodes: string[],
+  toolCapFieldName = "maxPerTxUsd",
 ): string | undefined {
   if (reasonCodes.includes("price_above_ceiling")) {
-    const capLabel = ceiling.ceilingConfigured
-      ? `${MAX_PER_TX_USD_ENV} ($${ceiling.ceiling})`
-      : `${MAX_PER_TX_USD_ENV} unset (built-in $${DEFAULT_MAX_PER_TX_USD})`;
-    return `Stopped at $${ceiling.effective} per payment. ${capLabel}.`;
+    if (ceiling.effectiveSource === "tool_input") {
+      return `Stopped at $${ceiling.effective} per payment. ${toolCapFieldName} in this tool call.`;
+    }
+    if (ceiling.effectiveSource === "env") {
+      return `Stopped at $${ceiling.effective} per payment. ${MAX_PER_TX_USD_ENV} ($${ceiling.ceiling}).`;
+    }
+    return `Stopped at $${ceiling.effective} per payment. ${MAX_PER_TX_USD_ENV} unset (built-in $${DEFAULT_MAX_PER_TX_USD}).`;
   }
   if (spendRule === undefined) return undefined;
   if (spendRule === "max_per_tx") {
@@ -107,10 +115,12 @@ export type SpendSummaryExtrasInput = {
   ceiling: MaxPerTxUsdResolution;
   spendRuleCapUsd?: number;
   busyFiles?: string[];
+  /** Tool input field name when {@link MaxPerTxUsdResolution.effectiveSource} is `tool_input`. */
+  toolCapFieldName?: string;
 };
 
 export function spendSummaryExtras(input: SpendSummaryExtrasInput): string[] {
-  const { reasonCodes, spendRule, ceiling, spendRuleCapUsd, busyFiles } = input;
+  const { reasonCodes, spendRule, ceiling, spendRuleCapUsd, busyFiles, toolCapFieldName } = input;
   const out: string[] = [];
   const seen = new Set<string>();
   for (const code of reasonCodes) {
@@ -120,7 +130,7 @@ export function spendSummaryExtras(input: SpendSummaryExtrasInput): string[] {
       out.push(line);
     }
   }
-  const stopped = spendRuleStoppedNote(spendRule, ceiling, spendRuleCapUsd, reasonCodes);
+  const stopped = spendRuleStoppedNote(spendRule, ceiling, spendRuleCapUsd, reasonCodes, toolCapFieldName);
   if (stopped !== undefined && !seen.has(stopped)) out.push(stopped);
   return out;
 }

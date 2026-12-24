@@ -258,6 +258,7 @@ async function runSafePayToolCore(input: SafePayToolInput, deps: SafePayToolDeps
       ceiling,
       spendRuleCapUsd,
       busyFiles,
+      toolCapFieldName: "maxUsd",
     });
     const lines = [
       result.status === "no_payment_required"

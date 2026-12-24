@@ -1,5 +1,5 @@
 import { DEFAULT_MAX_PER_TX_USD, MAX_PER_TX_USD_ENV } from "./ceiling.js";
-import { SPEND_ENV_MISCONFIG_NOTICE } from "./spend-ledger-env.js";
+import { SPEND_DIR_ENV_MISCONFIG_NOTICE, SPEND_ENV_MISCONFIG_NOTICE } from "./spend-ledger-env.js";
 export function spendDirOffBlocksSummary() {
     return ("Not paid. Spend rules are in effect but the spend ledger is not recording payments on this server, so this server will not sign. " +
         "The owner sets spending limits. This server did not sign.");
@@ -9,6 +9,9 @@ export function spendRulesSdkTooOldSummary() {
 }
 export function spendEnvMisconfiguredSummary() {
     return SPEND_ENV_MISCONFIG_NOTICE;
+}
+export function spendDirEnvMisconfiguredSummary() {
+    return SPEND_DIR_ENV_MISCONFIG_NOTICE;
 }
 const INFRA_LINES = {
     spend_ledger_unreadable: "The spend ledger could not be read. The owner should rename the broken file aside and restart this MCP server. Totals restart from zero after that.",
@@ -33,7 +36,7 @@ export function spendLedgerEarlyRefusal(setup) {
         return { reasonCode: "spend_rules_unreadable", summary: spendEnvMisconfiguredSummary() };
     }
     if (setup.spendDirEnvInvalid) {
-        return { reasonCode: "spend_ledger_unreadable", summary: spendEnvMisconfiguredSummary() };
+        return { reasonCode: "spend_ledger_unreadable", summary: spendDirEnvMisconfiguredSummary() };
     }
     if (setup.spendLedgerPeekUnreadable) {
         const line = spendInfraNotice("spend_ledger_unreadable");
@@ -52,12 +55,15 @@ export function spendLedgerEarlyRefusal(setup) {
     return null;
 }
 /** Name which cap fired. Never tell the model how to edit the rules file or env. */
-export function spendRuleStoppedNote(spendRule, ceiling, spendRuleCapUsd, reasonCodes) {
+export function spendRuleStoppedNote(spendRule, ceiling, spendRuleCapUsd, reasonCodes, toolCapFieldName = "maxPerTxUsd") {
     if (reasonCodes.includes("price_above_ceiling")) {
-        const capLabel = ceiling.ceilingConfigured
-            ? `${MAX_PER_TX_USD_ENV} ($${ceiling.ceiling})`
-            : `${MAX_PER_TX_USD_ENV} unset (built-in $${DEFAULT_MAX_PER_TX_USD})`;
-        return `Stopped at $${ceiling.effective} per payment. ${capLabel}.`;
+        if (ceiling.effectiveSource === "tool_input") {
+            return `Stopped at $${ceiling.effective} per payment. ${toolCapFieldName} in this tool call.`;
+        }
+        if (ceiling.effectiveSource === "env") {
+            return `Stopped at $${ceiling.effective} per payment. ${MAX_PER_TX_USD_ENV} ($${ceiling.ceiling}).`;
+        }
+        return `Stopped at $${ceiling.effective} per payment. ${MAX_PER_TX_USD_ENV} unset (built-in $${DEFAULT_MAX_PER_TX_USD}).`;
     }
     if (spendRule === undefined)
         return undefined;
@@ -79,7 +85,7 @@ export function spendRuleStoppedNote(spendRule, ceiling, spendRuleCapUsd, reason
     return "Stopped by the owner's spend-rules file.";
 }
 export function spendSummaryExtras(input) {
-    const { reasonCodes, spendRule, ceiling, spendRuleCapUsd, busyFiles } = input;
+    const { reasonCodes, spendRule, ceiling, spendRuleCapUsd, busyFiles, toolCapFieldName } = input;
     const out = [];
     const seen = new Set();
     for (const code of reasonCodes) {
@@ -89,7 +95,7 @@ export function spendSummaryExtras(input) {
             out.push(line);
         }
     }
-    const stopped = spendRuleStoppedNote(spendRule, ceiling, spendRuleCapUsd, reasonCodes);
+    const stopped = spendRuleStoppedNote(spendRule, ceiling, spendRuleCapUsd, reasonCodes, toolCapFieldName);
     if (stopped !== undefined && !seen.has(stopped))
         out.push(stopped);
     return out;

@@ -388,15 +388,21 @@ export async function pay(url, init, options) {
         ...(options.spendLedger === undefined ? {} : { spendLedger: options.spendLedger }),
         ...(options.jobKeys === undefined ? {} : { jobKeys: options.jobKeys }),
     });
+    const decision = result.decision;
     return {
         status: result.status,
         response: result.response ?? null,
-        recommendation: typeof result.decision.decision?.recommendation === "string" ? result.decision.decision.recommendation : null,
-        reasonCodes: result.decision.reason_codes,
+        recommendation: typeof decision.decision?.recommendation === "string" ? decision.decision.recommendation : null,
+        reasonCodes: decision.reason_codes,
         signed: result.signed,
         txHash: result.txHash,
         receipt: result.receipt ?? null,
         paymentState: result.paymentState ?? (result.signed ? "may_have_paid" : "not_paid"),
         previousPayment: result.previousPayment ?? null,
+        ...(typeof decision.spend_rule === "string" ? { spend_rule: decision.spend_rule } : {}),
+        ...(typeof decision.spend_rule_cap_usd === "number" ? { spend_rule_cap_usd: decision.spend_rule_cap_usd } : {}),
+        ...(decision.spend_ledger_busy_files !== undefined
+            ? { spend_ledger_busy_files: decision.spend_ledger_busy_files }
+            : {}),
     };
 }

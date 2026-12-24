@@ -134,6 +134,10 @@ export type SafePayResult = {
     previousPayment: SafePayJournalRecord | null;
     /** The block wait for `confirmations`. Null when `confirmations` is 0 or nothing was paid. */
     confirmation: SafePayConfirmation | null;
+    /** Set when spend-rules evaluation refused with a named rule. */
+    spend_rule?: string;
+    spend_rule_cap_usd?: number;
+    spend_ledger_busy_files?: string[];
 };
 export declare function safePay(url: string | URL, init: RequestInit | undefined, options: SafePayOptions): Promise<SafePayResult>;
 export declare class SafePayError extends Error {

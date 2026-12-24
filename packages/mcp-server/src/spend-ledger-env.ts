@@ -14,6 +14,9 @@ export const SPEND_TEST_HOME_ENV = "VET402_TEST_SPEND_RULES_HOME";
 export const SPEND_ENV_MISCONFIG_NOTICE =
   "The spend rules configuration could not be read. The owner sets spending limits. This server did not sign.";
 
+export const SPEND_DIR_ENV_MISCONFIG_NOTICE =
+  "The spend ledger directory configuration could not be read. The owner sets spending limits. This server did not sign.";
+
 export type SpendRulesEnvResolution =
   | { kind: "off" }
   | { kind: "invalid" }
@@ -33,6 +36,7 @@ export type SpendLedgerSetup = {
 };
 
 const ledgerByKey = new Map<string, SpendLedger>();
+const ledgerOpenByKey = new Map<string, Promise<SpendLedger>>();
 
 function vet402Root(env: Record<string, string | undefined>): string {
   const testRoot = env[SPEND_TEST_HOME_ENV]?.trim() ?? "";
@@ -59,10 +63,10 @@ export function spendRulesEnvMisconfigured(env: Record<string, string | undefine
 }
 
 export function formatSpendEnvMisconfigNotices(env: Record<string, string | undefined>): string[] {
-  if (spendDirEnvMisconfigured(env) || spendRulesEnvMisconfigured(env)) {
-    return [SPEND_ENV_MISCONFIG_NOTICE];
-  }
-  return [];
+  const out: string[] = [];
+  if (spendDirEnvMisconfigured(env)) out.push(SPEND_DIR_ENV_MISCONFIG_NOTICE);
+  if (spendRulesEnvMisconfigured(env)) out.push(SPEND_ENV_MISCONFIG_NOTICE);
+  return out;
 }
 
 export function resolveSpendDirectory(env: Record<string, string | undefined>): string | null {
@@ -101,6 +105,7 @@ export function resolveSpendRulesConfig(
 
 export function resetSpendLedgerEnvForTests(): void {
   ledgerByKey.clear();
+  ledgerOpenByKey.clear();
 }
 
 function emptySetup(extra: Partial<SpendLedgerSetup> = {}): SpendLedgerSetup {
@@ -144,10 +149,17 @@ async function openLedger(
 ): Promise<SpendLedger> {
   const cached = ledgerByKey.get(dir);
   if (cached !== undefined) return cached;
-  const { createFileSpendLedger } = await import("@vet402/sdk");
-  const ledger = createFileSpendLedger({ dir, rulesPath: rulesPath ?? undefined, rulesEnforced });
-  ledgerByKey.set(dir, ledger);
-  return ledger;
+  const inflight = ledgerOpenByKey.get(dir);
+  if (inflight !== undefined) return inflight;
+  const opening = (async () => {
+    const { createFileSpendLedger } = await import("@vet402/sdk");
+    const ledger = createFileSpendLedger({ dir, rulesPath: rulesPath ?? undefined, rulesEnforced });
+    ledgerByKey.set(dir, ledger);
+    ledgerOpenByKey.delete(dir);
+    return ledger;
+  })();
+  ledgerOpenByKey.set(dir, opening);
+  return opening;
 }
 
 export async function spendLedgerSetupFromEnv(
@@ -168,6 +180,13 @@ export async function spendLedgerSetupFromEnv(
 
   if (dir === null) {
     if (rulesEnv.kind === "off") {
+      const peekOff = await peekRulesSeenInDefaultLedger(env);
+      if (peekOff === "unreadable") {
+        return emptySetup({ spendLedgerPeekUnreadable: true });
+      }
+      if (peekOff === true) {
+        return emptySetup({ rulesSeenBlocksPay: true });
+      }
       return emptySetup();
     }
     if (rules.rulesActive) {

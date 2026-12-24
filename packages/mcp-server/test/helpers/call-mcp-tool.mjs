@@ -21,17 +21,24 @@ export function callMcpTool(toolName, toolArgs, envExtra, { nodeArgs = [], timeo
           resource: {
             resource_id: "d".repeat(64),
             canonical_url: "https://ledger-pay.test/api/resource",
+            method: "GET",
           },
         }),
       );
       return;
     }
     seen.push(req.headers.authorization ?? null);
+    const now = Date.now();
     res.writeHead(200, { "content-type": "application/json" });
     res.end(
       JSON.stringify({
         recommendation: "ALLOW",
-        measurement: { reason_codes: ["l0_pass"], facts: {} },
+        scoredAt: new Date(now).toISOString(),
+        cacheExpiresAt: new Date(now + 300_000).toISOString(),
+        reason_codes: ["l0_pass"],
+        facts: { l1: { n_delivered: 3, n_attempts: 3 } },
+        evidence: [{ level: "L1", source: "vet402" }],
+        measurement: { reason_codes: ["l0_pass"], facts: { l1: { n_delivered: 3, n_attempts: 3 } } },
       }),
     );
   });
