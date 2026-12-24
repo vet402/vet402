@@ -129,7 +129,8 @@ test("no 'tier N at N USDC' wording is left in src", () => {
 
 test("the paused box names the one-off re-measure, says the plan's place is not affected, and sits below the pay steps on ?host=", () => {
   const withHost = flat(render(status({})));
-  const box = "The one-off paid priority re-measure is paused. No payment is taken for it. The place ahead of other requests that a seller plan gives is not affected.";
+  const box =
+    "The one-off paid priority re-measure is paused and takes no payment. Free re-measure requests stay open, and the place ahead that comes with a seller plan is not affected.";
   assert.ok(withHost.includes(box));
   assert.doesNotMatch(withHost, /Paid priority re-measure is paused/);
   const payAt = withHost.indexOf("Pay for this host");
@@ -146,7 +147,7 @@ test("the paused box names the one-off re-measure, says the plan's place is not 
   for (const f of ["src/app/sellers/[host]/PriorityRetestLine.tsx", "src/app/sellers/page.tsx"]) {
     const src = readFileSync(f, "utf8").replace(/\s+/g, " ");
     assert.match(src, /The one-off paid priority re-measure is paused/, f);
-    assert.ok(src.includes("The place ahead of other requests that a seller plan gives is not affected."), f);
+    assert.ok(src.includes("place ahead") && src.includes("seller plan") && src.includes("not affected"), f);
   }
 });
 

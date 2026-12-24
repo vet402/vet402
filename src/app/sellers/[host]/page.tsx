@@ -12,6 +12,7 @@ import {
   resolveSellerPage,
   sellerLastBoughtHeadline,
   sellerNonBaseListings,
+  type SellerDetail,
   type SellerPageData,
 } from "@/lib/sellers/board";
 import type { SellerLostSales } from "@/lib/sellers/lost-sales";
@@ -114,7 +115,7 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const extraForMeta = sellerNonBaseListings(await getSellerOtherChainsCached(host).catch(() => null));
   const boughtHeadForMeta = detailForTitle
     ? sellerLastBoughtHeadline(detailForTitle, extraForMeta)
-    : { at: null as string | null, chain: null as string | null };
+    : sellerLastBoughtHeadline({ listings: [], cacheView: { lastBoughtAt: null } } as unknown as SellerDetail, extraForMeta);
   const title = sellerHeading(host, boughtHeadForMeta.at, boughtHeadForMeta.chain);
   const description = sellerDescription(host, boughtHeadForMeta.chain);
   const signal = await loadSellerOgSignal(host);

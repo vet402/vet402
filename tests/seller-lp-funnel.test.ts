@@ -12,8 +12,8 @@ import { SellerPlanArticle } from "@/app/sellers/plan/page";
 import { SellerPlanLine } from "@/components/site/SellerPlanLine";
 import PriorityRetestLine from "@/app/sellers/[host]/PriorityRetestLine";
 import TrackedLink from "@/components/site/TrackedLink";
-import { sellerHeading, sellerPageTitle } from "@/components/site/sellers/SellersViews";
-import { sellerLastBoughtHeadline, sellerHeadline, type SellerDetail } from "@/lib/sellers/board";
+import { SellerDetailView, sellerHeading, sellerPageTitle } from "@/components/site/sellers/SellersViews";
+import { buildSellerDetail, sellerLastBoughtHeadline, sellerHeadline } from "@/lib/sellers/board";
 import { sellerPlanClickSource, SELLER_PLAN_CLICK_PLACEMENTS } from "@/lib/site/event-sources";
 import type { SellerPlanHostStatus } from "@/lib/sellers/seller-plan-status";
 
@@ -70,9 +70,9 @@ test("3 seller_plan interest form is gone from /sellers/plan source", () => {
 
 const PAUSED_FOUR = (body: string) => {
   assert.match(body, /one-off paid priority re-measure is paused/i);
-  assert.match(body, /No payment is taken/i);
-  assert.match(body, /place ahead of other requests that\s+a seller plan gives is not affected/i);
-  assert.match(body, /free re-measure.*stays open/i);
+  assert.match(body, /takes no payment/i);
+  assert.match(body, /place ahead that comes with a seller plan is not affected/i);
+  assert.match(body, /free re-measure.*stay open/i);
 };
 
 test("4 paused copy appears once per page in static markup", () => {
@@ -99,29 +99,35 @@ test("4 paused copy appears once per page in static markup", () => {
 });
 
 test("5 h1 and page title match last bought across chains when cache predates other chains", () => {
-  const detail = {
-    host: "api.exa.ai",
-    summary: { lastAttemptAt: "2026-11-28T12:00:00Z", listings: 1, notTried: 0 },
-    fetchedAt: "2026-12-24T00:00:00Z",
-    sellerView: { delivered: 1, seller: 0, none: 0 },
-    selectedBy: { census: 0, retest: 0 },
-    hasConfirmedSeller: false,
-    listings: [
+  const tx = `0x${"ab".repeat(32)}`;
+  const listing = {
+    endpointId: "e1",
+    resourceKey: "k1",
+    resourceUrl: "https://api.exa.ai/x",
+    method: "GET",
+    priceAmount: "1000",
+  };
+  const detail = buildSellerDetail(
+    "api.exa.ai",
+    [listing],
+    [
       {
-        latest: { facts: { status: "settled", attemptedAt: "2026-11-28T12:00:00Z" } },
-        earlier: [],
-        otherChain: null,
+        endpointId: "e1",
+        status: "settled",
+        httpStatusPaid: 200,
+        txHash: tx,
+        attemptedAt: "2026-11-28T12:00:00Z",
+        network: "eip155:8453",
+        method: "GET",
+        meta: null,
+        schema: null,
+        unpaidStatus: null,
+        selection: null,
+        verifyReason: null,
       },
     ],
-    cacheView: {
-      listingsTotal: 1,
-      headline: { at: "2026-11-28T12:00:00Z", chain: null },
-      otherChainSummary: null,
-      deliveryCalendar: null,
-      lastBoughtAt: "2026-11-28T12:00:00Z",
-      lastBoughtChain: undefined,
-    },
-  } as unknown as SellerDetail;
+    "2026-12-24T00:00:00Z",
+  );
   const extra = [
     {
       endpointId: "e1",
@@ -133,15 +139,24 @@ test("5 h1 and page title match last bought across chains when cache predates ot
   const bought = sellerLastBoughtHeadline(detail, extra);
   assert.equal(bought.at, "2026-12-24T00:00:00Z");
   assert.equal(bought.chain, "Arbitrum One");
-  const h1 = sellerHeading("api.exa.ai", bought.at, bought.chain);
   const title = sellerPageTitle("api.exa.ai", bought.at);
-  assert.match(h1, /last bought 2026-12-24 on Arbitrum One/);
+  const viewHtml = renderToStaticMarkup(
+    createElement(SellerDetailView, {
+      detail,
+      page: 1,
+      now: Date.parse("2026-12-24T12:00:00Z"),
+      revalidateSec: 3600,
+      lastBoughtHeadline: bought,
+    }),
+  );
+  const h1Text = flat(viewHtml.match(/<h1[^>]*>([\s\S]*?)<\/h1>/)?.[1] ?? "");
+  assert.match(h1Text, /last bought 2026-12-24 on Arbitrum One/);
   assert.match(title, /last bought 2026-12-24/);
-  assert.equal(sellerHeading("api.exa.ai", bought.at, bought.chain), h1);
-  assert.match(sellerPageTitle("api.exa.ai", bought.at), /2026-12-24/);
+  assert.match(h1Text, /2026-12-24/);
+  assert.match(title, /2026-12-24/);
   const attempt = sellerHeadline(detail);
   assert.equal(attempt.at, "2026-11-28T12:00:00Z");
-  assert.notEqual(h1, sellerHeading("api.exa.ai", attempt.at, attempt.chain));
+  assert.notEqual(h1Text, sellerHeading("api.exa.ai", attempt.at, attempt.chain));
 });
 
 test("6 TrackedLink: left and middle click count once each; right click does not", async () => {
@@ -173,6 +188,7 @@ test("6 TrackedLink: left and middle click count once each; right click does not
   const root = createRoot(rootEl);
   await act(async () => {
     root.render(
+      // eslint-disable-next-line react/no-children-prop -- createRoot render; third-arg children disagrees with TrackedLink's typed props
       createElement(TrackedLink, {
         href: "/sellers/plan",
         event: "seller_plan_click",
@@ -184,10 +200,11 @@ test("6 TrackedLink: left and middle click count once each; right click does not
   const link = rootEl.querySelector("a")!;
   link.dispatchEvent(new window.MouseEvent("click", { bubbles: true, button: 0 }));
   link.dispatchEvent(new window.MouseEvent("auxclick", { bubbles: true, button: 1 }));
+  link.dispatchEvent(new window.MouseEvent("click", { bubbles: true, button: 0, detail: 0 }));
   link.dispatchEvent(new window.MouseEvent("auxclick", { bubbles: true, button: 2 }));
   link.dispatchEvent(new window.MouseEvent("contextmenu", { bubbles: true, button: 2 }));
   await new Promise((r) => setTimeout(r, 20));
-  assert.equal(events.filter((e) => e.e === "seller_plan_click").length, 2);
+  assert.equal(events.filter((e) => e.e === "seller_plan_click").length, 3);
   assert.equal(sellerPlanClickSource("pricing"), "pricing");
   assert.ok(SELLER_PLAN_CLICK_PLACEMENTS.has("rely_facts"));
   const src = readFileSync("src/components/site/TrackedLink.tsx", "utf8");

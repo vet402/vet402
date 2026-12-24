@@ -116,8 +116,8 @@ export function SellerPlanArticle({
   // ?host= のときは、売り手枠の箱と並んで「枠も止まっている」と読まれないよう、払う口の節より下に置く。
   const pausedBox = priorityRetestPaused ? (
     <p className="doc-p mt-6 border border-brand-deep px-4 py-3 font-semibold text-brand-deep">
-      The one-off paid priority re-measure is paused. No payment is taken for it. The place ahead of other requests
-      that a seller plan gives is not affected. The free re-measure below stays open.
+      The one-off paid priority re-measure is paused and takes no payment. Free re-measure requests stay open, and the place
+      ahead that comes with a seller plan is not affected.
     </p>
   ) : null;
   const sellerPage = (

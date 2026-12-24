@@ -304,6 +304,6 @@ test("site-events route stores the waitlist source, drops a bad one, and never s
   assert.doesNotMatch(all, /not_a_placement/);
   assert.doesNotMatch(all, /someone@example\.com/);
   assert.doesNotMatch(all, /198\.51\.100\.7/);
-  assert.doesNotMatch(all, /\/sellers\/api\.example\.com/);
+  assert.doesNotMatch(all, /api\.example\.com/);
   assert.equal(writes.length, 3);
 });

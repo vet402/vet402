@@ -17,15 +17,15 @@ export default function PriorityRetestLine({ host, paused = PRIORITY_RETEST_PAUS
   const planHref = `/sellers/plan?host=${encodeURIComponent(safe)}`;
   const free = (
     <TrackedLink className="underline" href={`${planHref}#free-remeasure`} event="seller_plan_click" props={{ target: "seller_page_free_remeasure" }}>
-      The free re-measure request
+      Free re-measure requests
     </TrackedLink>
   );
   if (paused) {
     return (
       <>
         <p className="doc-p mt-4 scroll-mt-24 border border-brand-deep px-4 py-3 font-semibold text-brand-deep" id="priority-re-measure">
-          The one-off paid priority re-measure is paused. No payment is taken for it. The place ahead of other requests that
-          a seller plan gives is not affected. {free} stays open.
+          The one-off paid priority re-measure is paused and takes no payment. {free} stay open, and the place ahead that comes
+          with a seller plan is not affected.
         </p>
         <p className="doc-p">
           {VERDICT_LINE}{" "}

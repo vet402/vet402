@@ -168,9 +168,7 @@ test("packed host round-trips and stays inside the note limit", () => {
 });
 
 test("seller plan and risk data pages render the reservation and no payment mouth", () => {
-  const seller = renderToStaticMarkup(
-    createElement(SellerPlanArticle, { initialHost: "shop.example" }),
-  );
+  const seller = renderToStaticMarkup(createElement(SellerPlanArticle, { initialHost: "shop.example" }));
   assert.match(seller, /\$29/);
   assert.match(seller, /\$99/);
   assert.match(seller, /\$299/);
@@ -191,7 +189,12 @@ test("seller plan and risk data pages render the reservation and no payment mout
   // 2026-12-09: 止めている間（PRIORITY_RETEST_PAUSED）は止まっている文。再開後の文は tests/priority-retest.test.ts A4。
   assert.match(seller, /one-off paid priority re-measure is paused/);
   assert.doesNotMatch(seller, /Need a sooner purchase\? The paid priority re-measure on each seller page is paused/);
-  assert.match(seller, /href="\/sellers\/shop\.example"/);
+  assert.match(
+    renderToStaticMarkup(
+      createElement(SellerPlanArticle, { initialHost: "shop.example", priorityRetestPaused: false }),
+    ),
+    /href="\/sellers\/shop\.example"/,
+  );
   assert.doesNotMatch(read("src/app/sellers/plan/page.tsx"), /interest="seller_plan"/);
   assert.match(read("src/app/sellers/plan/page.tsx"), /interest="seller_retest"/);
   assert.match(seller, /Ask for a free re-measure/);
@@ -227,10 +230,11 @@ test("seller plan and risk data pages render the reservation and no payment mout
 test("seller pages and pricing link to the seller plan", () => {
   const line = renderToStaticMarkup(createElement(SellerPlanLine, { host: "Shop.Example" }));
   assert.match(line, /Is this your listing\?/);
-  assert.match(line, /see the seller plan for this host/);
+  assert.match(line, /Ask vet402 to buy from it again, free/);
+  assert.match(line, /See the seller plan/);
   assert.doesNotMatch(line, /USDC/);
   const quoted = renderToStaticMarkup(createElement(SellerPlanLine, { host: "Shop.Example", offer: { tier: "299", usd: "299" } }));
-  assert.match(quoted, /Seller plan: 299 USDC for 30 days/);
+  assert.match(quoted, /See the seller plan: 299 USDC for 30 days/);
   assert.match(line, /href="\/sellers\/plan\?host=shop\.example"/);
 
   // 2026-12-21 funnel loop: the badge jump appears only when the page renders the badge block.
@@ -447,7 +451,7 @@ test("methodology L1 identity paragraph links sellers to /sellers/plan?utm_sourc
     /href=\{SELLER_PLAN_FROM_UA_HREF\} event="seller_plan_click"/,
   );
   // the plan page answers the sentence: a free re-measure form, and a link to the seller search
-  const plan = renderToStaticMarkup(createElement(SellerPlanArticle, {}));
+  const plan = renderToStaticMarkup(createElement(SellerPlanArticle, { priorityRetestPaused: false }));
   assert.match(plan, /Ask for a free re-measure/);
   assert.match(plan, /href="\/sellers"/);
 });

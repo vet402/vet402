@@ -12,7 +12,7 @@ export function SellerPlanCoversList() {
         ahead and keep their usual place.
       </li>
       <li>
-        Once per plan period, a request for that host sent through the free re-measure form above, by anyone, goes
+        Once per plan period, a request for that host sent through the free re-measure form on this page, by anyone, goes
         into the re-measure queue without waiting for a person to read it, and vet402 buys from the cheapest listing on
         that host it can buy. Later form requests in the same period are read like any other free request. Paying
         again moves the end date and starts a new period.
