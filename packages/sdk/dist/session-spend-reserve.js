@@ -1,6 +1,14 @@
 import { usdToMicrosFloor } from "./find-buy-ceiling.js";
 export function createSessionSpendReserve(capUsd) {
-    const capMicros = usdToMicrosFloor(Number.isFinite(capUsd) && capUsd > 0 ? capUsd : 10) ?? 10000000n;
+    const capMicros = usdToMicrosFloor(Number.isFinite(capUsd) && capUsd > 0 ? capUsd : 10);
+    if (capMicros === null) {
+        return {
+            tryReserve() {
+                return false;
+            },
+            release() { },
+        };
+    }
     let held = 0n;
     return {
         tryReserve(amountMicros) {

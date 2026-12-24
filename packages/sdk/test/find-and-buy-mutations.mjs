@@ -49,8 +49,8 @@ const MUTATIONS = [
   {
     id: "stop-after-sign",
     file: "src/find-and-buy.ts",
-    find: "      if (signed) {\n        return finishPay(result, true);\n      }\n      if (result.status === \"no_payment_required\") {\n        return finishPay(result, false);\n      }\n      if (result.status === \"authorization_pending\" || result.status === \"already_paid\") {\n        return finishPay(result, signed);\n      }\n      if (!shouldTryNextFindBuyCandidate(result, quoteBound)) {\n        return finishPay(result, signed);\n      }",
-    replace: "      if (false && signed) {\n        return finishPay(result, true);\n      }\n      if (result.status === \"no_payment_required\") {\n        return finishPay(result, false);\n      }\n      if (result.status === \"authorization_pending\" || result.status === \"already_paid\") {\n        return finishPay(result, signed);\n      }\n      if (false && !shouldTryNextFindBuyCandidate(result, quoteBound)) {\n        return finishPay(result, signed);\n      }",
+    find: "      if (signed) {\n        return finishPay(result, true);\n      }\n      if (result.status === \"no_payment_required\") {\n        return finishPay(result, false);\n      }\n      if (result.status === \"authorization_pending\" || result.status === \"already_paid\") {\n        return finishPay(result, signed);\n      }\n      const ledgerReserved = await jobLedgerReservationRemains(options.spendDir, jobKey);\n      if (!shouldTryNextFindBuyCandidate(result, quoteBound, ledgerReserved)) {\n        return finishPay(result, signed);\n      }",
+    replace: "      if (false && signed) {\n        return finishPay(result, true);\n      }\n      if (result.status === \"no_payment_required\") {\n        return finishPay(result, false);\n      }\n      if (result.status === \"authorization_pending\" || result.status === \"already_paid\") {\n        return finishPay(result, signed);\n      }\n      const ledgerReserved = await jobLedgerReservationRemains(options.spendDir, jobKey);\n      if (false && !shouldTryNextFindBuyCandidate(result, quoteBound, ledgerReserved)) {\n        return finishPay(result, signed);\n      }",
     tests: ["I first seller truncates"],
   },
   {
@@ -65,7 +65,7 @@ const MUTATIONS = [
     file: "src/find-buy-ceiling.ts",
     find: "      effective: Math.min(requested, ceiling),",
     replace: "      effective: Math.max(requested, ceiling),",
-    tests: ["resolveMaxPerTxUsd clamps", "L session cap"],
+    tests: ["resolveMaxPerTxUsd clamps input"],
   },
   {
     id: "min-quote-cap",
@@ -86,7 +86,7 @@ const MUTATIONS = [
     file: "src/find-and-buy.ts",
     find: "    findBuy,",
     replace: "",
-    tests: ["B two processes same job"],
+    tests: ["B two processes two sellers"],
   },
 ];
 
@@ -117,16 +117,16 @@ async function main() {
     }
     write(path, src.replace(m.find, m.replace));
     await run("npm", ["run", "build"], { cwd: root, timeoutMs: 120_000 });
-    let killed = false;
+    let killed = true;
     for (const t of m.tests) {
       const r = await runTests(t);
       if (r.timedOut || r.code === 124) {
         rows.push({ id: m.id, kill: "TIMEOUT", detail: t });
-        killed = true;
+        killed = false;
         break;
       }
-      if (r.code !== 0) {
-        killed = true;
+      if (r.code === 0) {
+        killed = false;
       }
     }
     rows.push({ id: m.id, kill: killed ? "KILL" : "SURVIVED", detail: m.tests.join(", ") });

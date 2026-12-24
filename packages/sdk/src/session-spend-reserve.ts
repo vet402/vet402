@@ -7,7 +7,15 @@ export type SessionSpendReserve = {
 };
 
 export function createSessionSpendReserve(capUsd: number): SessionSpendReserve {
-  const capMicros = usdToMicrosFloor(Number.isFinite(capUsd) && capUsd > 0 ? capUsd : 10) ?? 10_000_000n;
+  const capMicros = usdToMicrosFloor(Number.isFinite(capUsd) && capUsd > 0 ? capUsd : 10);
+  if (capMicros === null) {
+    return {
+      tryReserve() {
+        return false;
+      },
+      release() {},
+    };
+  }
   let held = 0n;
   return {
     tryReserve(amountMicros: bigint) {

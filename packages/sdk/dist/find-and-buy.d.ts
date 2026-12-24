@@ -1,7 +1,7 @@
 import { type FindBuySource } from "./find-buy-job.js";
 import type { SafePayResult } from "./safe-pay.js";
 import { createFindBuyQuoteStore, type FindBuyQuoteStore } from "./file-find-buy-quote-store.js";
-import type { SpendLedger } from "./spend-ledger.js";
+import { type SpendLedger } from "./spend-ledger.js";
 import type { SessionSpendReserve } from "./session-spend-reserve.js";
 import { type SafePayOptions } from "./safe-pay.js";
 export type FindAndBuyQuoteOptions = {
@@ -60,8 +60,11 @@ export type FindAndBuyResult = {
     quoteBound: boolean;
     response: Response | null;
 };
+type FindBuyPayErrorKind = "find" | "seller" | "ledger";
+export declare function findBuyPayError(kind: FindBuyPayErrorKind, cause: unknown): Error;
 /** Next seller is tried only when nothing was signed and money is still not_paid. */
-export declare function shouldTryNextFindBuyCandidate(result: SafePayResult, quoteBound: boolean): boolean;
+export declare function shouldTryNextFindBuyCandidate(result: SafePayResult, quoteBound: boolean, ledgerReservationRemains?: boolean): boolean;
+export declare function classifyFindBuyPayException(error: unknown, signingStarted: boolean): string[];
 export declare function quoteFindAndBuy(source: FindBuySource, options: FindAndBuyQuoteOptions): Promise<FindAndBuyQuoteResult>;
 export declare function buyFindAndBuy(source: FindBuySource, options: FindAndBuyOptions): Promise<FindAndBuyResult>;
 export { createFindBuyQuoteStore, type FindBuyQuoteStore };

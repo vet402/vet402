@@ -7,6 +7,8 @@ import { findBuyJobKeySha256, jobFingerprintFromKey, normalizeFindBuySource, } f
 import { maxUsdForMicrosCap, resolveMaxPerTxUsd, usdToMicrosFloor } from "./find-buy-ceiling.js";
 import { probeSellerQuote402 } from "./find-buy-quote-probe.js";
 import { createFindBuyQuoteStore, QUOTE_TTL_MS, quoteMatchesJob, validateQuoteId, } from "./file-find-buy-quote-store.js";
+import { isSpendRowPending, parseSpendLedgerFile } from "./spend-ledger.js";
+import { LEDGER_BASENAME } from "./file-spend-ledger.js";
 import { DEFAULT_SAFE_PAY_CHECK_TIMEOUT_MS, safePay } from "./safe-pay.js";
 import { clientIdentityHeaders } from "./user-agent.js";
 import { CHAIN_PROFILES } from "./chain-profile.js";
@@ -116,9 +118,44 @@ function spentMicrosFromPay(result) {
     const floor = usdToMicrosFloor(result.spentUsd);
     return floor ?? 0n;
 }
+const FIND_BUY_PAY_ERROR = Symbol("findBuyPayError");
+export function findBuyPayError(kind, cause) {
+    const e = new Error("find_buy_pay", { cause });
+    Object.assign(e, { [FIND_BUY_PAY_ERROR]: kind });
+    return e;
+}
+function findBuyPayErrorKind(error) {
+    if (typeof error !== "object" || error === null)
+        return null;
+    const kind = error[FIND_BUY_PAY_ERROR];
+    return kind === "find" || kind === "seller" || kind === "ledger" ? kind : null;
+}
+async function jobLedgerReservationRemains(spendDir, jobKey) {
+    const fs = await import("node:fs/promises");
+    const path = await import("node:path");
+    try {
+        const text = await fs.readFile(path.join(spendDir, LEDGER_BASENAME), "utf8");
+        const file = parseSpendLedgerFile(JSON.parse(text));
+        if (file === null)
+            return false;
+        const nowMs = Date.now();
+        for (const row of file.rows) {
+            if (!row.jobKeys.includes(jobKey))
+                continue;
+            if (isSpendRowPending(row, nowMs))
+                return true;
+        }
+    }
+    catch {
+        return false;
+    }
+    return false;
+}
 /** Next seller is tried only when nothing was signed and money is still not_paid. */
-export function shouldTryNextFindBuyCandidate(result, quoteBound) {
+export function shouldTryNextFindBuyCandidate(result, quoteBound, ledgerReservationRemains = false) {
     if (quoteBound)
+        return false;
+    if (ledgerReservationRemains)
         return false;
     if (result.attempts.some((a) => a.signed))
         return false;
@@ -128,16 +165,22 @@ export function shouldTryNextFindBuyCandidate(result, quoteBound) {
         return false;
     if (result.status === "authorization_pending" || result.status === "already_paid")
         return false;
-    return true;
+    if (result.status === "refused")
+        return true;
+    if (result.status === "failed")
+        return true;
+    return false;
 }
-function payExceptionReason(error, signingStarted) {
+export function classifyFindBuyPayException(error, signingStarted) {
     if (signingStarted)
         return ["settle_failed"];
-    const msg = error instanceof Error ? error.message : String(error);
-    if (msg.includes("payment_journal") || msg.includes("spend_ledger"))
-        return ["spend_ledger_unreadable"];
-    if (msg.includes("find_") || msg.includes("seller_io"))
+    const kind = findBuyPayErrorKind(error);
+    if (kind === "find")
         return ["find_unavailable"];
+    if (kind === "seller")
+        return ["find_unavailable"];
+    if (kind === "ledger")
+        return ["spend_ledger_unreadable"];
     return ["spend_ledger_unreadable"];
 }
 export async function quoteFindAndBuy(source, options) {
@@ -387,8 +430,7 @@ export async function buyFindAndBuy(source, options) {
     const payAccount = {
         ...options.account,
         signTypedData: async (typed) => {
-            if (typed.primaryType === "TransferWithAuthorization")
-                paymentSigningStarted = true;
+            paymentSigningStarted = true;
             return options.account.signTypedData(typed);
         },
     };
@@ -570,11 +612,25 @@ export async function buyFindAndBuy(source, options) {
                 }
             }
             const acceptForPay = quotedAccept ?? baseUsdcQuotedCap(maxMicros);
-            const result = await safePay(url, undefined, {
-                ...payBase,
-                maxUsd: maxUsdForMicrosCap(maxMicros),
-                quotedAccept: acceptForPay,
-            });
+            let result;
+            try {
+                result = await safePay(url, undefined, {
+                    ...payBase,
+                    maxUsd: maxUsdForMicrosCap(maxMicros),
+                    quotedAccept: acceptForPay,
+                });
+            }
+            catch (error) {
+                if (claimedQuoteId !== undefined) {
+                    try {
+                        await store.abortClaim(claimedQuoteId);
+                    }
+                    catch (abortError) {
+                        throw findBuyPayError("ledger", abortError);
+                    }
+                }
+                throw findBuyPayError("seller", error);
+            }
             lastPayResult = result;
             const signed = result.attempts.some((a) => a.signed);
             if (signed && claimedQuoteId !== undefined) {
@@ -592,7 +648,8 @@ export async function buyFindAndBuy(source, options) {
             if (result.status === "authorization_pending" || result.status === "already_paid") {
                 return finishPay(result, signed);
             }
-            if (!shouldTryNextFindBuyCandidate(result, quoteBound)) {
+            const ledgerReserved = await jobLedgerReservationRemains(options.spendDir, jobKey);
+            if (!shouldTryNextFindBuyCandidate(result, quoteBound, ledgerReserved)) {
                 return finishPay(result, signed);
             }
             lastRefused = {
@@ -620,14 +677,14 @@ export async function buyFindAndBuy(source, options) {
                 status: "paid_outcome_unknown",
                 finalUrl: lastPayResult?.finalUrl ?? null,
                 spentUsd: lastPayResult?.spentUsd ?? 0,
-                reasonCodes: payExceptionReason(error, true),
+                reasonCodes: classifyFindBuyPayException(error, true),
                 paymentState: "may_have_paid",
                 quoteBound,
                 response: lastPayResult?.response ?? null,
             };
         }
         releaseSession(0n);
-        return refuseBuy(payExceptionReason(error, false), quoteBound);
+        return refuseBuy(classifyFindBuyPayException(error, false), quoteBound);
     }
 }
 export { createFindBuyQuoteStore };

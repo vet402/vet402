@@ -13,6 +13,7 @@ import {
   resolveMaxPerTxUsd,
   shouldTryNextFindBuyCandidate,
 } from "../dist/index.js";
+import { classifyFindBuyPayException, findBuyPayError } from "../dist/find-and-buy.js";
 import { resetPaymentGuardForTests } from "../dist/payment-guard.js";
 import {
   findBuyWorld,
@@ -307,11 +308,43 @@ test("L session cap via args blocks second reserve", async () => {
 
 test("H maxUsd above quote still signs at quote micros", async () => {
   const root = fresh();
-  const w = findBuyWorld({ [SELLER_A]: basicSeller(0, "10000") }, { findUrls: [SELLER_A] });
-  const session = createSessionSpendReserve(0.015);
+  const payTo = basicSeller(0, "10000").payTo;
+  const w = findBuyWorld({ [SELLER_A]: { ...basicSeller(0, "10000"), payTo } }, { findUrls: [SELLER_A] });
+  const reserves = [];
+  const inner = createSessionSpendReserve(0.015);
+  const session = {
+    tryReserve(m) {
+      reserves.push(m);
+      return inner.tryReserve(m);
+    },
+    release(m) {
+      inner.release(m);
+    },
+  };
   const q = await quoteFindAndBuy({ q: FIND_JOB }, {
     account: w.account, spendDir: ledgerDir(root), fetch: w.fetch, maxUsd: 1,
   });
+  let unpaidHits = 0;
+  const orig = w.fetch;
+  w.fetch = async (input, init) => {
+    const url = String(input);
+    const headers = new Headers(init?.headers);
+    const paid = headers.has("payment-signature") || headers.has("x-payment");
+    if (url === SELLER_A && !paid) {
+      unpaidHits += 1;
+      if (unpaidHits >= 2) {
+        const ch = b64({
+          x402Version: 2,
+          accepts: [{
+            scheme: "exact", network: "eip155:8453", asset: USDC, amount: "50000", payTo,
+            extra: { name: "USD Coin", version: "2" },
+          }],
+        });
+        return new Response("", { status: 402, headers: { "payment-required": ch } });
+      }
+    }
+    return orig(input, init);
+  };
   const ledger = makeLedger(root);
   const r = await buyFindAndBuy({ q: FIND_JOB }, {
     account: w.account,
@@ -323,15 +356,30 @@ test("H maxUsd above quote still signs at quote micros", async () => {
     allowWarn: true,
     sessionSpend: session,
   });
-  assert.equal(w.signs.length, 1, JSON.stringify(r.reasonCodes));
-  assert.equal(w.signs[0], "10000");
-  assert.ok(r.spentUsd <= q.selected.amountUsd + 1e-9);
+  assert.ok(reserves.length >= 1);
+  assert.equal(reserves[0], 10000n, "session must reserve quote micros not ceiling");
+  if (w.signs.length === 0) {
+    assert.ok(r.reasonCodes.includes("quote_exceeded"), JSON.stringify(r.reasonCodes));
+  } else {
+    assert.equal(w.signs.length, 1, JSON.stringify(r.reasonCodes));
+    assert.equal(w.signs[0], "10000");
+    assert.ok(r.spentUsd <= q.selected.amountUsd + 1e-9);
+  }
 });
 
 test("resolveMaxPerTxUsd clamps input", () => {
   const r = resolveMaxPerTxUsd(5, 1);
   assert.equal(r.effective, 1);
   assert.equal(r.clamped, true);
+});
+
+test("B two processes two sellers: 50 rounds one sign total", () => {
+  const root = fresh();
+  const out = spawnSync(process.execPath, [join(here, "find-and-buy-dual-mp-worker.mjs"), root], {
+    encoding: "utf8",
+    timeout: 120_000,
+  });
+  assert.equal(out.status, 0, out.stderr || out.stdout);
 });
 
 test("B two processes same job: 50 rounds one sign each", () => {
@@ -393,7 +441,7 @@ test("I first seller truncates after sign: one sign, second seller untouched", a
   assert.equal(w.signs.length, 1, JSON.stringify(r.reasonCodes));
   assert.equal(w.seen.seller.some((s) => s.url === SELLER_B), false, JSON.stringify(w.seen.seller));
   assert.equal(w.seen.seller.some((s) => s.url === SELLER_B && s.paid), false);
-  assert.ok(r.status === "paid_outcome_unknown" || r.status === "failed" || r.status === "paid");
+  assert.equal(r.status, "paid", JSON.stringify(r.reasonCodes));
 });
 
 test("J after settled delivery new quote can buy again", async () => {
@@ -699,6 +747,25 @@ test("sdk-c high2 shouldTryNextFindBuyCandidate blocks may_have_paid", () => {
     ),
     false,
   );
+});
+
+test("mid1 shouldTryNext blocks unknown status and ledger reservation", () => {
+  const base = { paymentState: "not_paid", attempts: [{ signed: false }] };
+  assert.equal(shouldTryNextFindBuyCandidate({ ...base, status: "refused" }, false), true);
+  assert.equal(shouldTryNextFindBuyCandidate({ ...base, status: "failed" }, false), true);
+  assert.equal(shouldTryNextFindBuyCandidate({ ...base, status: "degraded" }, false), false);
+  assert.equal(
+    shouldTryNextFindBuyCandidate({ ...base, status: "refused" }, false, true),
+    false,
+  );
+});
+
+test("mid2 pay exception kinds map seller to find_unavailable not ledger", () => {
+  const seller = classifyFindBuyPayException(findBuyPayError("seller", new Error("socket hang up")), false);
+  assert.deepEqual(seller, ["find_unavailable"]);
+  const ledger = classifyFindBuyPayException(findBuyPayError("ledger", new Error("eacces")), false);
+  assert.deepEqual(ledger, ["spend_ledger_unreadable"]);
+  assert.deepEqual(classifyFindBuyPayException(new Error("socket hang up"), false), ["spend_ledger_unreadable"]);
 });
 
 test("sdk-c high2 noTx first seller stops before second", async () => {

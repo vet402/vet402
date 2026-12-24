@@ -44,7 +44,10 @@ export function parseFindBuyQuoteFile(raw) {
         return null;
     if (typeof raw.jobFingerprint !== "string" || typeof raw.jobKey !== "string")
         return null;
-    if (typeof raw.payer !== "string" || typeof raw.createdAtMs !== "number" || typeof raw.expiresAtMs !== "number")
+    if (typeof raw.payer !== "string" || typeof raw.createdAtMs !== "number" || typeof raw.expiresAtMs !== "number") {
+        return null;
+    }
+    if (!Number.isFinite(raw.createdAtMs) || !Number.isFinite(raw.expiresAtMs))
         return null;
     if (typeof raw.consumed !== "boolean")
         return null;
@@ -121,7 +124,11 @@ export function createFindBuyQuoteStore(spendDir) {
             catch {
                 try {
                     const st = await fs.stat(claim);
-                    if (Date.now() - st.mtimeMs > 60_000) {
+                    const writtenMs = Number(await fs.readFile(claim, "utf8"));
+                    const now = Date.now();
+                    if (now - st.mtimeMs > 60_000
+                        && Number.isFinite(writtenMs)
+                        && now - writtenMs > 60_000) {
                         await fs.unlink(claim);
                         await claimFresh();
                     }
