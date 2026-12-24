@@ -81,7 +81,7 @@ export const L2_SIBLING_DELIVERY_RULE_TEXT =
 
 /** 2026-12-24.2 で足す 1 文。発効より前の版の文には入れない。 */
 export const L0_SIBLING_PROBE_RULE_TEXT =
-  `Since rules ${L0_SIBLING_PROBE_RULES_ROW.version}, when this listing has no L0 probe of its own, the decision reads the L0 probes on the sibling listing whose latest probe is newest among siblings with the same resource_key, pay_to, network and HTTP method (GET when the listing declares none). A listing that vet402 paid with an example query of its own is left out of this L0 reading. Any verdict on that sibling, including fail or unverified, is this listing's L0. When this listing has even one L0 probe, its own probes decide L0 as before. `;
+  `Since rules ${L0_SIBLING_PROBE_RULES_ROW.version}, when this listing has no L0 probe of its own and vet402 bought from this listing and it delivered in the last 30 days, the decision reads the L0 probes on the sibling listing whose latest probe is newest among siblings with the same resource_key, pay_to, network and HTTP method (GET when the listing declares none). A listing that vet402 paid with an example query of its own is left out of this L0 reading. Any verdict on that sibling, including fail or unverified, is this listing's L0, and a changed payTo in those probes counts for this listing too. When this listing has even one L0 probe, its own probes decide L0 as before. `;
 
 function rulesCoreText(rulesVersion: string): string {
   return (

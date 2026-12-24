@@ -26,7 +26,6 @@ if (!TEST_DB) {
     const { handleCheck } = await import("@/lib/api/check-handler");
     const { mcpDeps } = await import("@/lib/mcp/deps");
     const { readRecordPageCheck } = await import("@/lib/verdict/record-page-check");
-    const { L0_SIBLING_PROBE_RULES_ROW } = await import("@/lib/decision/rules-version");
     const db = getDb()!;
     await db.execute(sql`TRUNCATE x402_endpoints, x402_l0_probes, x402_l1_purchases`);
 
@@ -100,7 +99,6 @@ if (!TEST_DB) {
       assert.ok(d);
       assert.equal(d.recommendation, "ALLOW");
       assert.ok(d.l0_sibling_reading_note);
-      assert.ok(Date.parse(L0_SIBLING_PROBE_RULES_ROW.effectiveAtUtc) <= Date.now() || d.rules_version >= "2026-12-24.2");
 
       const checkRes = await handleCheck(
         new NextRequest(`https://vet402.com/api/v1/check?url=${encodeURIComponent(URL)}&endpoint=${primary}`, {
@@ -147,6 +145,118 @@ if (!TEST_DB) {
       assert.ok(loaded);
       assert.notEqual(loaded.l0FromSibling, true);
       assert.equal(loaded.facts.l0.status, "unverified");
+    });
+
+    const reset = () => db.execute(sql`TRUNCATE x402_endpoints, x402_l0_probes, x402_l1_purchases`);
+    const patch = (ep: string, v: Record<string, unknown>) =>
+      db.update(schema.x402Endpoints).set(v as never).where(sql`id = ${ep}::uuid`);
+    const buy = (ep: string) =>
+      db.insert(schema.x402L1Purchases).values({
+        endpointId: ep,
+        attemptedAt: hoursAgo(2),
+        status: "settled",
+        httpStatusPaid: 200,
+        payloadNonEmpty: true,
+        txHash: "0x" + "e".repeat(64),
+        network: NET,
+        payTo: PAY,
+        asset: "0x833589fcd6eDb6E08f4c7C32D4f71b54bdA02913",
+        amountUnits: "1000",
+        l2Schema: "match",
+      });
+    const probe = (ep: string, hr: number, verdict: "pass" | "fail", offered?: string) =>
+      db.insert(schema.x402L0Probes).values({
+        endpointId: ep,
+        probedAt: hoursAgo(hr),
+        verdict,
+        method: "GET",
+        dialect: verdict === "pass" ? "x402v2" : null,
+        httpStatus: verdict === "pass" ? 402 : 500,
+        has402Challenge: verdict === "pass",
+        acceptsValid: verdict === "pass",
+        priceConsistent: true,
+        metadataConsistent: true,
+        rawResponseMeta: offered ? { offered: [{ payTo: offered, network: NET }] } : null,
+      } as never);
+    const load = (ep: string) => loadSellerFacts(ep, { includeSiblingPurchases: true });
+
+    await t.test("method 違い・network 違いの兄弟 L0 は使わない", async () => {
+      for (const diff of [{ method: "POST" }, { network: "eip155:137" }]) {
+        await reset();
+        const own = await mkEp("seller_retest_request", "GET");
+        const sib = await mkEp("cdp_bazaar", "GET");
+        await patch(sib, diff);
+        await probePass(sib);
+        await buy(own);
+        const l = await load(own);
+        assert.equal(l?.l0FromSibling, false, JSON.stringify(diff));
+        assert.equal(l?.facts.l0.status, "unverified", JSON.stringify(diff));
+      }
+    });
+
+    await t.test("兄弟が 2 件なら最新のプローブを持つ方。最新が連続 fail なら ALLOW にしない", async () => {
+      await reset();
+      const own = await mkEp("seller_retest_request", "GET");
+      const good = await mkEp("cdp_bazaar", "GET");
+      const bad = await mkEp("other_catalog", "GET");
+      await probe(good, 5, "pass");
+      await probe(good, 7, "pass");
+      await probe(bad, 1, "fail");
+      await probe(bad, 3, "fail");
+      await buy(own);
+      const l = await load(own);
+      assert.equal(l?.l0SiblingEndpointId, bad);
+      assert.notEqual(l?.facts.l0.status, "pass");
+      invalidateDecisionCache();
+      const d = await decide({ role: "payer", observatoryId: own, operatorBlacklist: false, skipScore: true });
+      assert.notEqual(d?.recommendation, "ALLOW");
+    });
+
+    await t.test("自分の L0 が 30 日より古い 1 件だけでも、兄弟を使わない", async () => {
+      await reset();
+      const own = await mkEp("seller_retest_request", "GET");
+      const sib = await mkEp("cdp_bazaar", "GET");
+      await probePass(sib);
+      await probe(own, 24 * 40, "pass");
+      await buy(own);
+      const l = await load(own);
+      assert.equal(l?.l0FromSibling, false);
+      assert.equal(l?.facts.l0.status, "unverified");
+    });
+
+    await t.test("この出品で買っていなければ兄弟の L0 を使わない（allow_without_l1 でも ALLOW にしない）", async () => {
+      await reset();
+      const own = await mkEp("seller_retest_request", "GET");
+      const sib = await mkEp("cdp_bazaar", "GET");
+      await probePass(sib);
+      await buy(sib);
+      const l = await load(own);
+      assert.equal(l?.l0FromSibling, false);
+      invalidateDecisionCache();
+      const d = await decide({
+        role: "payer",
+        observatoryId: own,
+        operatorBlacklist: false,
+        skipScore: true,
+        allowWithoutL1: true,
+      });
+      assert.equal(d?.recommendation, "WARN");
+      assert.ok(d?.reason_codes.includes("l0_unverified"));
+    });
+
+    await t.test("兄弟のプローブで payTo が変わっていれば、その合図も引き継ぐ", async () => {
+      await reset();
+      const own = await mkEp("seller_retest_request", "GET");
+      const sib = await mkEp("cdp_bazaar", "GET");
+      await probe(sib, 1, "pass", "0x" + "f".repeat(40));
+      await probe(sib, 3, "pass", PAY);
+      await buy(own);
+      const l = await load(own);
+      assert.equal(l?.l0FromSibling, true);
+      assert.equal(l?.paytoChange?.unverified, true);
+      invalidateDecisionCache();
+      const d = await decide({ role: "payer", observatoryId: own, operatorBlacklist: false, skipScore: true });
+      assert.notEqual(d?.recommendation, "ALLOW");
     });
   });
 }

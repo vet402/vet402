@@ -66,7 +66,7 @@ export const L2_SIBLING_DELIVERY_RULES_ROW = { version: "2026-12-24.1", effectiv
 
 /**
  * 2026-12-24.2  この出品に L0 プローブが 1 件も無いときだけ、同じ resource_key・method・network・pay_to の
- *               兄弟の最新プローブ 1 本が指す出品の L0 をそのまま使う。自身に 1 件でもあれば今までどおり。
+ *               兄弟の最新プローブ 1 本が指す出品の L0 をそのまま使う（この出品自身に 30 日以内の届いた購入がある時だけ）。自身に 1 件でもあれば今までどおり。
  */
 export const L0_SIBLING_PROBE_RULES_ROW = { version: "2026-12-24.2", effectiveAtUtc: "2026-12-24T12:00:00.000Z" } as const;
 

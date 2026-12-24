@@ -1,7 +1,7 @@
 // ============================================================
 // L0 兄弟読み取り（2026-12-24.2）。判定（includeSiblingPurchases）だけ。
 // この出品に L0 プローブが 1 件も無いとき、同じ resource_key・method・network・pay_to の
-// 兄弟の最新プローブ 1 本が指す出品の L0 をそのまま使う。
+// 兄弟の最新プローブ 1 本が指す出品の L0 をそのまま使う。この出品自身に 30 日以内の届いた購入がある時だけ。
 // ============================================================
 import { sql } from "drizzle-orm";
 
@@ -13,6 +13,8 @@ type L0ProbeRow = {
   priceAmount: string | null;
   priceAsset: string | null;
   payTo: string | null;
+  /** 402 が示した payTo（payTo の変化の合図に使う）。 */
+  rawMeta?: unknown;
 };
 
 /** 公開面・check・decision で同じ 1 文（英語・we/our/us 無し）。 */
