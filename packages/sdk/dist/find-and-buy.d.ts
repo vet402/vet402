@@ -1,4 +1,5 @@
 import { type FindBuySource } from "./find-buy-job.js";
+import type { SafePayResult } from "./safe-pay.js";
 import { createFindBuyQuoteStore, type FindBuyQuoteStore } from "./file-find-buy-quote-store.js";
 import type { SpendLedger } from "./spend-ledger.js";
 import type { SessionSpendReserve } from "./session-spend-reserve.js";
@@ -59,9 +60,11 @@ export type FindAndBuyResult = {
     quoteBound: boolean;
     response: Response | null;
 };
+/** Next seller is tried only when nothing was signed and money is still not_paid. */
+export declare function shouldTryNextFindBuyCandidate(result: SafePayResult, quoteBound: boolean): boolean;
 export declare function quoteFindAndBuy(source: FindBuySource, options: FindAndBuyQuoteOptions): Promise<FindAndBuyQuoteResult>;
 export declare function buyFindAndBuy(source: FindBuySource, options: FindAndBuyOptions): Promise<FindAndBuyResult>;
 export { createFindBuyQuoteStore, type FindBuyQuoteStore };
 export { createSessionSpendReserve, type SessionSpendReserve } from "./session-spend-reserve.js";
-export { resolveMaxPerTxUsd } from "./find-buy-ceiling.js";
+export { maxUsdForMicrosCap, resolveMaxPerTxUsd } from "./find-buy-ceiling.js";
 export type { FindBuySource } from "./find-buy-job.js";

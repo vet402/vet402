@@ -49,8 +49,8 @@ const MUTATIONS = [
   {
     id: "stop-after-sign",
     file: "src/find-and-buy.ts",
-    find: "      if (signed) {\n        return finishPay(result, true);",
-    replace: "      if (false && signed) {\n        return finishPay(result, true);",
+    find: "      if (signed) {\n        return finishPay(result, true);\n      }\n      if (result.status === \"no_payment_required\") {\n        return finishPay(result, false);\n      }\n      if (result.status === \"authorization_pending\" || result.status === \"already_paid\") {\n        return finishPay(result, signed);\n      }\n      if (!shouldTryNextFindBuyCandidate(result, quoteBound)) {\n        return finishPay(result, signed);\n      }",
+    replace: "      if (false && signed) {\n        return finishPay(result, true);\n      }\n      if (result.status === \"no_payment_required\") {\n        return finishPay(result, false);\n      }\n      if (result.status === \"authorization_pending\" || result.status === \"already_paid\") {\n        return finishPay(result, signed);\n      }\n      if (false && !shouldTryNextFindBuyCandidate(result, quoteBound)) {\n        return finishPay(result, signed);\n      }",
     tests: ["I first seller truncates"],
   },
   {
@@ -63,8 +63,8 @@ const MUTATIONS = [
   {
     id: "min-clamp-ceiling",
     file: "src/find-buy-ceiling.ts",
-    find: "    effective: wanted === undefined ? ceiling : Math.min(wanted, ceiling),",
-    replace: "    effective: wanted === undefined ? ceiling : Math.max(wanted, ceiling),",
+    find: "      effective: Math.min(requested, ceiling),",
+    replace: "      effective: Math.max(requested, ceiling),",
     tests: ["resolveMaxPerTxUsd clamps", "L session cap"],
   },
   {
@@ -75,11 +75,18 @@ const MUTATIONS = [
     tests: ["H maxUsd above quote"],
   },
   {
+    id: "quoted-accept-omit",
+    file: "src/find-and-buy.ts",
+    find: "        quotedAccept: acceptForPay,",
+    replace: "",
+    tests: ["E quote bound", "F payTo change"],
+  },
+  {
     id: "findbuy-on-pay",
     file: "src/find-and-buy.ts",
     find: "    findBuy,",
     replace: "",
-    tests: ["E quote bound", "B two processes same job"],
+    tests: ["B two processes same job"],
   },
 ];
 

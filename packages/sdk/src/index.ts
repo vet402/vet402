@@ -109,6 +109,7 @@ export {
   createFindBuyQuoteStore,
   createSessionSpendReserve,
   resolveMaxPerTxUsd,
+  shouldTryNextFindBuyCandidate,
   type FindAndBuyOptions,
   type FindAndBuyQuoteOptions,
   type FindAndBuyQuoteResult,

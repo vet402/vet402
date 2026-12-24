@@ -4,7 +4,7 @@
  */
 import { DEFAULT_API_URL } from "./index.js";
 import { findBuyJobKeySha256, jobFingerprintFromKey, normalizeFindBuySource, } from "./find-buy-job.js";
-import { resolveMaxPerTxUsd, usdToMicrosFloor } from "./find-buy-ceiling.js";
+import { maxUsdForMicrosCap, resolveMaxPerTxUsd, usdToMicrosFloor } from "./find-buy-ceiling.js";
 import { probeSellerQuote402 } from "./find-buy-quote-probe.js";
 import { createFindBuyQuoteStore, QUOTE_TTL_MS, quoteMatchesJob, validateQuoteId, } from "./file-find-buy-quote-store.js";
 import { DEFAULT_SAFE_PAY_CHECK_TIMEOUT_MS, safePay } from "./safe-pay.js";
@@ -86,9 +86,6 @@ function quoteFailureReasons(alternatives) {
     }
     return [...codes];
 }
-function microsToUsdNumber(micros) {
-    return Number(micros) / 1_000_000;
-}
 function sourceRefusal(err) {
     const msg = err instanceof Error ? err.message : "";
     if (msg.startsWith("invalid_url"))
@@ -97,6 +94,51 @@ function sourceRefusal(err) {
 }
 function acceptIsBaseUsdc(accept) {
     return accept.network === BASE_PROFILE.network && accept.asset.toLowerCase() === BASE_PROFILE.asset.toLowerCase();
+}
+function baseUsdcQuotedCap(maxMicros) {
+    return {
+        network: BASE_PROFILE.network,
+        asset: BASE_PROFILE.asset,
+        maxAmountMicros: String(maxMicros),
+    };
+}
+function spentMicrosFromPay(result) {
+    let sum = 0n;
+    for (const a of result.attempts) {
+        if (!a.signed)
+            continue;
+        const micros = usdToMicrosFloor(a.amountUsd);
+        if (micros !== null)
+            sum += micros;
+    }
+    if (sum > 0n)
+        return sum;
+    const floor = usdToMicrosFloor(result.spentUsd);
+    return floor ?? 0n;
+}
+/** Next seller is tried only when nothing was signed and money is still not_paid. */
+export function shouldTryNextFindBuyCandidate(result, quoteBound) {
+    if (quoteBound)
+        return false;
+    if (result.attempts.some((a) => a.signed))
+        return false;
+    if (result.paymentState !== "not_paid")
+        return false;
+    if (result.status === "no_payment_required")
+        return false;
+    if (result.status === "authorization_pending" || result.status === "already_paid")
+        return false;
+    return true;
+}
+function payExceptionReason(error, signingStarted) {
+    if (signingStarted)
+        return ["settle_failed"];
+    const msg = error instanceof Error ? error.message : String(error);
+    if (msg.includes("payment_journal") || msg.includes("spend_ledger"))
+        return ["spend_ledger_unreadable"];
+    if (msg.includes("find_") || msg.includes("seller_io"))
+        return ["find_unavailable"];
+    return ["spend_ledger_unreadable"];
 }
 export async function quoteFindAndBuy(source, options) {
     let norm;
@@ -120,6 +162,17 @@ export async function quoteFindAndBuy(source, options) {
     const apiBase = (options.apiUrl ?? DEFAULT_API_URL).replace(/\/$/, "");
     const checkTimeoutMs = options.checkTimeoutMs ?? DEFAULT_SAFE_PAY_CHECK_TIMEOUT_MS;
     const cap = resolveMaxPerTxUsd(options.maxUsd, options.maxPerTxCeilingUsd);
+    if (cap.refusedInput) {
+        return {
+            quoteId: "",
+            jobFingerprint: jobFingerprintFromKey(jobKey),
+            selected: null,
+            alternatives: [],
+            expiresAt: new Date().toISOString(),
+            protectRefund: "unknown",
+            reasonCodes: ["spend_rule_refused"],
+        };
+    }
     const maxMicros = usdToMicrosFloor(cap.effective);
     if (maxMicros === null) {
         return {
@@ -133,7 +186,18 @@ export async function quoteFindAndBuy(source, options) {
         };
     }
     const wanted = options.maxCandidates ?? MAX_CANDIDATES;
-    const maxCandidates = Math.min(Math.max(wanted, 1), MAX_CANDIDATES);
+    if (!Number.isFinite(wanted) || wanted < 1 || wanted > MAX_CANDIDATES) {
+        return {
+            quoteId: "",
+            jobFingerprint: jobFingerprintFromKey(jobKey),
+            selected: null,
+            alternatives: [],
+            expiresAt: new Date().toISOString(),
+            protectRefund: "unknown",
+            reasonCodes: ["invalid_max_candidates"],
+        };
+    }
+    const maxCandidates = Math.trunc(wanted);
     const params = new URLSearchParams();
     params.set(norm.kind, norm.value);
     let found;
@@ -272,8 +336,10 @@ export async function buyFindAndBuy(source, options) {
     const apiBase = (options.apiUrl ?? DEFAULT_API_URL).replace(/\/$/, "");
     const checkTimeoutMs = options.checkTimeoutMs ?? DEFAULT_SAFE_PAY_CHECK_TIMEOUT_MS;
     const cap = resolveMaxPerTxUsd(options.maxUsd, options.maxPerTxCeilingUsd);
-    const store = createFindBuyQuoteStore(options.spendDir);
     const quoteBound = options.quoteId !== undefined;
+    if (cap.refusedInput)
+        return refuseBuy(["spend_rule_refused"], quoteBound);
+    const store = createFindBuyQuoteStore(options.spendDir);
     let payUrl = null;
     const capMicros = usdToMicrosFloor(cap.effective);
     if (capMicros === null)
@@ -317,13 +383,22 @@ export async function buyFindAndBuy(source, options) {
         };
         findBuy = { jobKey, quoteIssuedAtMs: quoteIssuedAt };
     }
+    let paymentSigningStarted = false;
+    const payAccount = {
+        ...options.account,
+        signTypedData: async (typed) => {
+            if (typed.primaryType === "TransferWithAuthorization")
+                paymentSigningStarted = true;
+            return options.account.signTypedData(typed);
+        },
+    };
     const session = options.sessionSpend;
     let sessionHeld = false;
-    const releaseSession = (spentUsd = 0) => {
+    const releaseSession = (spentMicros = 0n) => {
         if (!session || !sessionHeld)
             return;
-        const spentMicros = BigInt(Math.max(0, Math.round(spentUsd * 1_000_000)));
-        const unused = maxMicros > spentMicros ? maxMicros - spentMicros : 0n;
+        const spent = spentMicros > 0n ? spentMicros : 0n;
+        const unused = maxMicros > spent ? maxMicros - spent : 0n;
         session.release(unused);
         sessionHeld = false;
     };
@@ -333,7 +408,7 @@ export async function buyFindAndBuy(source, options) {
         sessionHeld = true;
     }
     const payBase = {
-        account: options.account,
+        account: payAccount,
         maxAttempts: 1,
         fallback: "off",
         fetch: fetchFn,
@@ -347,7 +422,13 @@ export async function buyFindAndBuy(source, options) {
         findBuy,
     };
     const finishPay = (result, signedAfterPay) => {
-        releaseSession(result.spentUsd);
+        const spentMicros = spentMicrosFromPay(result);
+        if (!signedAfterPay && !result.attempts.some((a) => a.signed) && result.paymentState === "not_paid") {
+            releaseSession(0n);
+        }
+        else {
+            releaseSession(spentMicros);
+        }
         const signed = signedAfterPay || result.attempts.some((a) => a.signed);
         if (!signed && result.status === "no_payment_required") {
             return {
@@ -361,6 +442,19 @@ export async function buyFindAndBuy(source, options) {
             };
         }
         if (!signed) {
+            if (result.paymentState !== "not_paid") {
+                const paymentState = result.paymentState;
+                const stop = result.status === "paid" ? "paid" : "paid_outcome_unknown";
+                return {
+                    status: stop,
+                    finalUrl: result.finalUrl,
+                    spentUsd: result.spentUsd,
+                    reasonCodes: result.reasonCodes,
+                    paymentState,
+                    quoteBound,
+                    response: result.response,
+                };
+            }
             return {
                 status: "refused",
                 finalUrl: null,
@@ -409,21 +503,21 @@ export async function buyFindAndBuy(source, options) {
                 });
             }
             catch {
-                releaseSession();
+                releaseSession(0n);
                 return refuseBuy(["find_unavailable"], quoteBound);
             }
             if (!found.ok) {
-                releaseSession();
+                releaseSession(0n);
                 return refuseBuy(["find_unavailable"], quoteBound);
             }
             const body = (await found.json().catch(() => null));
             if (!isObject(body)) {
-                releaseSession();
+                releaseSession(0n);
                 return refuseBuy(["find_unavailable"], quoteBound);
             }
             const urls = rowsOf(body);
             if (urls.length === 0) {
-                releaseSession();
+                releaseSession(0n);
                 return refuseBuy(["find_empty"], quoteBound);
             }
             candidateUrls = urls.slice(0, MAX_CANDIDATES);
@@ -434,12 +528,12 @@ export async function buyFindAndBuy(source, options) {
             let claimedQuoteId;
             if (quoteIdForPay !== undefined) {
                 if (Date.now() > (quoteExpiresAt ?? 0)) {
-                    releaseSession();
+                    releaseSession(0n);
                     return refuseBuy(["quote_expired"], quoteBound);
                 }
                 const claimed = await store.claimForBuy(quoteIdForPay);
                 if (claimed === null) {
-                    releaseSession();
+                    releaseSession(0n);
                     return refuseBuy(["quote_stale"], quoteBound);
                 }
                 claimedQuoteId = quoteIdForPay;
@@ -449,7 +543,7 @@ export async function buyFindAndBuy(source, options) {
                 const probe = await probeSellerQuote402(url, fetchFn, checkTimeoutMs);
                 if (probe.ok === false) {
                     if (probe.reason === "no_payment") {
-                        quotedAccept = undefined;
+                        quotedAccept = baseUsdcQuotedCap(maxMicros);
                     }
                     else {
                         const codes = probe.reason === "unsupported" ? ["safe_pay"] : [`find_probe_${probe.reason}`];
@@ -475,11 +569,11 @@ export async function buyFindAndBuy(source, options) {
                     };
                 }
             }
-            const maxUsdPay = microsToUsdNumber(maxMicros);
+            const acceptForPay = quotedAccept ?? baseUsdcQuotedCap(maxMicros);
             const result = await safePay(url, undefined, {
                 ...payBase,
-                maxUsd: maxUsdPay,
-                ...(quotedAccept === undefined ? {} : { quotedAccept }),
+                maxUsd: maxUsdForMicrosCap(maxMicros),
+                quotedAccept: acceptForPay,
             });
             lastPayResult = result;
             const signed = result.attempts.some((a) => a.signed);
@@ -498,6 +592,9 @@ export async function buyFindAndBuy(source, options) {
             if (result.status === "authorization_pending" || result.status === "already_paid") {
                 return finishPay(result, signed);
             }
+            if (!shouldTryNextFindBuyCandidate(result, quoteBound)) {
+                return finishPay(result, signed);
+            }
             lastRefused = {
                 status: "refused",
                 finalUrl: null,
@@ -507,20 +604,32 @@ export async function buyFindAndBuy(source, options) {
                 quoteBound,
                 response: null,
             };
-            if (quoteBound)
-                break;
         }
-        releaseSession();
+        releaseSession(0n);
         return lastRefused ?? refuseBuy(["find_empty"], quoteBound);
     }
-    catch {
-        if (lastPayResult?.attempts.some((a) => a.signed)) {
-            return finishPay(lastPayResult, true);
+    catch (error) {
+        if (lastPayResult !== null) {
+            const signed = lastPayResult.attempts.some((a) => a.signed);
+            if (signed || lastPayResult.paymentState !== "not_paid") {
+                return finishPay(lastPayResult, signed);
+            }
         }
-        releaseSession();
-        return refuseBuy(["spend_ledger_unreadable"], quoteBound);
+        if (paymentSigningStarted) {
+            return {
+                status: "paid_outcome_unknown",
+                finalUrl: lastPayResult?.finalUrl ?? null,
+                spentUsd: lastPayResult?.spentUsd ?? 0,
+                reasonCodes: payExceptionReason(error, true),
+                paymentState: "may_have_paid",
+                quoteBound,
+                response: lastPayResult?.response ?? null,
+            };
+        }
+        releaseSession(0n);
+        return refuseBuy(payExceptionReason(error, false), quoteBound);
     }
 }
 export { createFindBuyQuoteStore };
 export { createSessionSpendReserve } from "./session-spend-reserve.js";
-export { resolveMaxPerTxUsd } from "./find-buy-ceiling.js";
+export { maxUsdForMicrosCap, resolveMaxPerTxUsd } from "./find-buy-ceiling.js";

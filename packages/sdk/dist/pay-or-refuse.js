@@ -1065,8 +1065,8 @@ async function decideAndPay(input, facts) {
             return refuse([...pathReasons, ...selectionReasons, "quote_expired"], evidenceVerdictSource, decision, null, accept);
         }
         if (accept.network !== bound.network
-            || accept.asset !== bound.asset
-            || !sameAddress(accept.payTo, bound.payTo)) {
+            || accept.asset.toLowerCase() !== bound.asset.toLowerCase()
+            || (bound.payTo !== undefined && !sameAddress(accept.payTo, bound.payTo))) {
             return refuse([...pathReasons, ...selectionReasons, "quote_stale"], evidenceVerdictSource, decision, null, accept);
         }
         if (BigInt(accept.amount) > BigInt(bound.maxAmountMicros)) {

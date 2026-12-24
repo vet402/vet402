@@ -11,6 +11,7 @@ import {
   buyFindAndBuy,
   createSessionSpendReserve,
   resolveMaxPerTxUsd,
+  shouldTryNextFindBuyCandidate,
 } from "../dist/index.js";
 import { resetPaymentGuardForTests } from "../dist/payment-guard.js";
 import {
@@ -22,7 +23,7 @@ import {
   SELLER_B,
   basicSeller,
 } from "./_find-and-buy-harness.mjs";
-import { USDC, b64 } from "./_safe-pay-harness.mjs";
+import { USDC, b64, json } from "./_safe-pay-harness.mjs";
 
 const dirs = [];
 const here = dirname(fileURLToPath(import.meta.url));
@@ -339,9 +340,9 @@ test("B two processes same job: 50 rounds one sign each", () => {
   assert.equal(out.status, 0, out.stderr || out.stdout);
 });
 
-test("B2 two processes same quote_id: one signature", () => {
+test("B2 two processes same quote_id: 50 rounds one sign each", () => {
   const root = fresh();
-  const out = spawnSync(process.execPath, [quoteMpWorker, root], { encoding: "utf8", timeout: 60_000 });
+  const out = spawnSync(process.execPath, [quoteMpWorker, root], { encoding: "utf8", timeout: 120_000 });
   assert.equal(out.status, 0, out.stderr || out.stdout);
 });
 
@@ -390,6 +391,7 @@ test("I first seller truncates after sign: one sign, second seller untouched", a
     allowWarn: true,
   });
   assert.equal(w.signs.length, 1, JSON.stringify(r.reasonCodes));
+  assert.equal(w.seen.seller.some((s) => s.url === SELLER_B), false, JSON.stringify(w.seen.seller));
   assert.equal(w.seen.seller.some((s) => s.url === SELLER_B && s.paid), false);
   assert.ok(r.status === "paid_outcome_unknown" || r.status === "failed" || r.status === "paid");
 });
@@ -666,6 +668,216 @@ test("high4 unsafe maxUsd refuses without hanging", async () => {
   });
   assert.equal(w.signs.length, 0);
   assert.ok(r.reasonCodes.includes("spend_rule_refused") || r.reasonCodes.includes("skipped_cap"));
+});
+
+test("sdk-c high1 signing started then throw => may_have_paid not ledger unreadable", async () => {
+  const root = fresh();
+  const w = findBuyWorld({ [SELLER_A]: basicSeller(0) }, { findUrls: [SELLER_A] });
+  const ledger = makeLedger(root);
+  const inner = w.account.signTypedData.bind(w.account);
+  w.account.signTypedData = async (t) => {
+    if (t.primaryType === "TransferWithAuthorization") throw new Error("wallet_aborted");
+    return inner(t);
+  };
+  const r = await buyFindAndBuy({ q: FIND_JOB }, {
+    account: w.account,
+    spendDir: ledgerDir(root),
+    spendLedger: ledger,
+    fetch: w.fetch,
+    maxUsd: 1,
+    allowWarn: true,
+  });
+  assert.equal(r.paymentState, "may_have_paid", JSON.stringify(r.reasonCodes));
+  assert.ok(!r.reasonCodes.includes("spend_ledger_unreadable"), JSON.stringify(r.reasonCodes));
+});
+
+test("sdk-c high2 shouldTryNextFindBuyCandidate blocks may_have_paid", () => {
+  assert.equal(
+    shouldTryNextFindBuyCandidate(
+      { paymentState: "may_have_paid", attempts: [{ signed: false }], status: "failed" },
+      false,
+    ),
+    false,
+  );
+});
+
+test("sdk-c high2 noTx first seller stops before second", async () => {
+  const root = fresh();
+  const w = findBuyWorld({
+    [SELLER_A]: { ...basicSeller(0), paid: "noTx" },
+    [SELLER_B]: basicSeller(1),
+  }, { findUrls: [SELLER_A, SELLER_B] });
+  const ledger = makeLedger(root);
+  const r = await buyFindAndBuy({ q: FIND_JOB }, {
+    account: w.account,
+    spendDir: ledgerDir(root),
+    spendLedger: ledger,
+    fetch: w.fetch,
+    maxUsd: 1,
+    allowWarn: true,
+  });
+  assert.equal(w.signs.length, 1, JSON.stringify(r.reasonCodes));
+  assert.equal(w.seen.seller.some((s) => s.url === SELLER_B && s.paid), false);
+  assert.notEqual(r.paymentState, "not_paid");
+});
+
+test("sdk-c mid4 maxUsd zero refuses without signing", async () => {
+  const root = fresh();
+  const w = findBuyWorld({ [SELLER_A]: basicSeller(0) }, { findUrls: [SELLER_A] });
+  const ledger = makeLedger(root);
+  const r = await buyFindAndBuy({ q: FIND_JOB }, {
+    account: w.account,
+    spendDir: ledgerDir(root),
+    spendLedger: ledger,
+    fetch: w.fetch,
+    maxUsd: 0,
+    allowWarn: true,
+  });
+  assert.equal(w.signs.length, 0);
+  assert.ok(r.reasonCodes.includes("spend_rule_refused"));
+});
+
+test("sdk-c mid6 probe free then non-base 402 at sign => safe_pay", async () => {
+  const root = fresh();
+  const other = `0x${"cc".repeat(20)}`;
+  const w = findBuyWorld({ [SELLER_A]: basicSeller(0) }, { findUrls: [SELLER_A] });
+  const orig = w.fetch;
+  let unpaidHits = 0;
+  w.fetch = async (input, init) => {
+    const url = String(input);
+    const headers = new Headers(init?.headers);
+    const paid = headers.has("payment-signature");
+    if (url === SELLER_A && !paid) {
+      unpaidHits += 1;
+      if (unpaidHits === 1) {
+        return new Response('{"free":true}', { status: 200, headers: { "content-type": "application/json" } });
+      }
+      const ch = b64({
+        x402Version: 2,
+        accepts: [{
+          scheme: "exact", network: "eip155:8453", asset: other, amount: "10000", payTo: basicSeller(0).payTo,
+          extra: { name: "Other", version: "2" },
+        }],
+      });
+      return new Response("", { status: 402, headers: { "payment-required": ch } });
+    }
+    return orig(input, init);
+  };
+  const ledger = makeLedger(root);
+  const r = await buyFindAndBuy({ q: FIND_JOB }, {
+    account: w.account,
+    spendDir: ledgerDir(root),
+    spendLedger: ledger,
+    fetch: w.fetch,
+    maxUsd: 1,
+    allowWarn: true,
+  });
+  assert.equal(w.signs.length, 0, JSON.stringify(r.reasonCodes));
+  assert.ok(
+    r.reasonCodes.some((c) => c === "quote_stale" || c === "safe_pay" || c === "no_eligible_accept"),
+    JSON.stringify(r.reasonCodes),
+  );
+});
+
+test("mid3 all candidates probe fail returns probe reasons not find_empty", async () => {
+  const root = fresh();
+  const w = findBuyWorld({
+    [SELLER_A]: { ...basicSeller(0), down: 503 },
+    [SELLER_B]: { ...basicSeller(1), down: 503 },
+  }, { findUrls: [SELLER_A, SELLER_B] });
+  const ledger = makeLedger(root);
+  const r = await buyFindAndBuy({ q: FIND_JOB }, {
+    account: w.account,
+    spendDir: ledgerDir(root),
+    spendLedger: ledger,
+    fetch: w.fetch,
+    maxUsd: 1,
+    allowWarn: true,
+  });
+  assert.equal(w.signs.length, 0);
+  assert.ok(!r.reasonCodes.includes("find_empty"), JSON.stringify(r.reasonCodes));
+  assert.ok(r.reasonCodes.some((c) => c.startsWith("find_probe_")), JSON.stringify(r.reasonCodes));
+});
+
+test("mid3 protect_refund copied from find when present", async () => {
+  const root = fresh();
+  const w = findBuyWorld({ [SELLER_A]: basicSeller(0) }, { findUrls: [SELLER_A] });
+  const orig = w.fetch;
+  w.fetch = async (input, init) => {
+    const url = String(input);
+    if (url.includes("/find")) {
+      return json(200, {
+        alternatives: [{ url: SELLER_A, host: "seller-a.test" }],
+        protect_refund: "available",
+      });
+    }
+    return orig(input, init);
+  };
+  const q = await quoteFindAndBuy({ q: FIND_JOB }, {
+    account: w.account, spendDir: ledgerDir(root), fetch: w.fetch, maxUsd: 1,
+  });
+  assert.equal(q.protectRefund, "available");
+});
+
+test("low1 quote dir chmod 0700 when already exists", async () => {
+  const root = fresh();
+  mkdirSync(ledgerDir(root), { recursive: true });
+  const quotes = join(ledgerDir(root), "quotes");
+  mkdirSync(quotes, { mode: 0o755 });
+  const w = findBuyWorld({ [SELLER_A]: basicSeller(0) }, { findUrls: [SELLER_A] });
+  await quoteFindAndBuy({ q: FIND_JOB }, {
+    account: w.account, spendDir: ledgerDir(root), fetch: w.fetch, maxUsd: 1,
+  });
+  const { statSync } = await import("node:fs");
+  assert.equal(statSync(quotes).mode & 0o777, 0o700);
+});
+
+test("mid2 quote selected unknown field signs 0", async () => {
+  const root = fresh();
+  const w = findBuyWorld({ [SELLER_A]: basicSeller(0) });
+  const id = "44444444-4444-4444-8444-444444444444";
+  const body = JSON.stringify({
+    version: 1,
+    quoteId: id,
+    jobFingerprint: "abc",
+    jobKey: "f".repeat(64),
+    payer: String(w.account.address),
+    createdAtMs: Date.now(),
+    expiresAtMs: Date.now() + 600_000,
+    consumed: false,
+    source: { kind: "q", value: FIND_JOB },
+    selected: {
+      url: SELLER_A,
+      host: "seller-a.test",
+      amountMicros: "10000",
+      payTo: basicSeller(0).payTo,
+      network: "eip155:8453",
+      asset: USDC,
+      note: "extra",
+    },
+  });
+  await writeRawQuote(root, `${id}.json`, body);
+  const ledger = makeLedger(root);
+  const r = await buyFindAndBuy({ q: FIND_JOB }, {
+    account: w.account,
+    spendDir: ledgerDir(root),
+    spendLedger: ledger,
+    fetch: w.fetch,
+    quoteId: id,
+    allowWarn: true,
+  });
+  assert.equal(w.signs.length, 0);
+  assert.ok(r.reasonCodes.includes("quote_stale"));
+});
+
+test("low4 maxCandidates above 2 quote refuses", async () => {
+  const root = fresh();
+  const w = findBuyWorld({ [SELLER_A]: basicSeller(0) }, { findUrls: [SELLER_A] });
+  const q = await quoteFindAndBuy({ q: FIND_JOB }, {
+    account: w.account, spendDir: ledgerDir(root), fetch: w.fetch, maxUsd: 1, maxCandidates: 5,
+  });
+  assert.equal(q.quoteId, "");
+  assert.ok(q.reasonCodes.includes("invalid_max_candidates"));
 });
 
 test("K quote job mismatch signs 0", async () => {

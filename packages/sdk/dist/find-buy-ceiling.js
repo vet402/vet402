@@ -3,13 +3,35 @@ import { DEFAULT_MAX_PER_TX_USD } from "./pay-or-refuse.js";
 export function resolveMaxPerTxUsd(requested, ceilingUsd) {
     const parsed = typeof ceilingUsd === "number" && Number.isFinite(ceilingUsd) && ceilingUsd > 0 ? ceilingUsd : Number.NaN;
     const ceiling = Number.isFinite(parsed) ? parsed : DEFAULT_MAX_PER_TX_USD;
-    const wanted = typeof requested === "number" && Number.isFinite(requested) && requested > 0 ? requested : undefined;
+    if (typeof requested === "number" && Number.isFinite(requested)) {
+        if (requested <= 0) {
+            return { effective: ceiling, ceiling, requested, clamped: false, refusedInput: true };
+        }
+        return {
+            effective: Math.min(requested, ceiling),
+            ceiling,
+            requested,
+            clamped: requested > ceiling,
+        };
+    }
+    if (typeof requested === "number") {
+        return { effective: ceiling, ceiling, clamped: false, refusedInput: true };
+    }
     return {
-        effective: wanted === undefined ? ceiling : Math.min(wanted, ceiling),
+        effective: ceiling,
         ceiling,
-        ...(wanted === undefined ? {} : { requested: wanted }),
-        clamped: wanted !== undefined && wanted > ceiling,
+        clamped: false,
     };
+}
+/** USD passed to safePay so the internal micro cap never exceeds `maxMicros`. */
+export function maxUsdForMicrosCap(maxMicros) {
+    const usd = Number(maxMicros) / 1_000_000;
+    const back = usdToMicrosFloor(usd);
+    if (back === maxMicros)
+        return usd;
+    if (maxMicros <= 0n)
+        return 0;
+    return Number(maxMicros - 1n) / 1_000_000;
 }
 /** Whole micro-dollars for a finite USD amount, or null when conversion is unsafe. */
 export function usdToMicrosFloor(usd) {

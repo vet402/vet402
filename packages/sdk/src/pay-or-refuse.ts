@@ -581,7 +581,7 @@ export type PayOrRefuseBaseInput = {
    * the 402 accept is selected and before signing.
    */
   quotedAccept?: {
-    payTo: string;
+    payTo?: string;
     asset: string;
     network: string;
     maxAmountMicros: string;
@@ -1706,8 +1706,8 @@ async function decideAndPay(input: DecideInput, facts: ReceiptFacts): Promise<Pa
     }
     if (
       accept.network !== bound.network
-      || accept.asset !== bound.asset
-      || !sameAddress(accept.payTo, bound.payTo)
+      || accept.asset.toLowerCase() !== bound.asset.toLowerCase()
+      || (bound.payTo !== undefined && !sameAddress(accept.payTo, bound.payTo))
     ) {
       return refuse([...pathReasons, ...selectionReasons, "quote_stale"], evidenceVerdictSource, decision, null, accept);
     }

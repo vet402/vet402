@@ -406,7 +406,7 @@ export type PayOrRefuseBaseInput = {
      * the 402 accept is selected and before signing.
      */
     quotedAccept?: {
-        payTo: string;
+        payTo?: string;
         asset: string;
         network: string;
         maxAmountMicros: string;

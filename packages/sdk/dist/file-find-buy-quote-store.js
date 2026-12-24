@@ -4,8 +4,12 @@ const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-
 function isObject(v) {
     return typeof v === "object" && v !== null && !Array.isArray(v);
 }
+const SELECTED_KEYS = new Set(["url", "host", "amountMicros", "payTo", "network", "asset"]);
+const SOURCE_KEYS = new Set(["kind", "value"]);
 function parseSelected(raw) {
     if (!isObject(raw))
+        return null;
+    if (Object.keys(raw).some((k) => !SELECTED_KEYS.has(k)))
         return null;
     const { url, host, amountMicros, payTo, network, asset } = raw;
     if (typeof url !== "string"
@@ -46,6 +50,8 @@ export function parseFindBuyQuoteFile(raw) {
         return null;
     if (!isObject(raw.source) || (raw.source.kind !== "q" && raw.source.kind !== "url"))
         return null;
+    if (Object.keys(raw.source).some((k) => !SOURCE_KEYS.has(k)))
+        return null;
     if (typeof raw.source.value !== "string")
         return null;
     const selected = raw.selected === null ? null : parseSelected(raw.selected);
@@ -74,6 +80,7 @@ export function createFindBuyQuoteStore(spendDir) {
             const path = await import("node:path");
             const dir = path.join(spendDir, "quotes");
             await fs.mkdir(dir, { recursive: true, mode: 0o700 });
+            await fs.chmod(dir, 0o700).catch(() => { });
             const file = path.join(dir, `${quote.quoteId}.json`);
             await fs.writeFile(file, `${JSON.stringify(quote)}\n`, { mode: 0o600 });
         },
@@ -105,14 +112,28 @@ export function createFindBuyQuoteStore(spendDir) {
             const path = await import("node:path");
             const dir = path.join(spendDir, "quotes");
             const claim = path.join(dir, `${quoteId}.claim`);
-            try {
+            const claimFresh = async () => {
                 await fs.writeFile(claim, String(Date.now()), { flag: "wx", mode: 0o600 });
+            };
+            try {
+                await claimFresh();
             }
             catch {
-                return null;
+                try {
+                    const st = await fs.stat(claim);
+                    if (Date.now() - st.mtimeMs > 60_000) {
+                        await fs.unlink(claim);
+                        await claimFresh();
+                    }
+                    else
+                        return null;
+                }
+                catch {
+                    return null;
+                }
             }
             const quote = await this.read(quoteId);
-            if (quote === null || quote.consumed) {
+            if (quote === null || quote.consumed || Date.now() > quote.expiresAtMs) {
                 await fs.unlink(claim).catch(() => { });
                 return null;
             }
