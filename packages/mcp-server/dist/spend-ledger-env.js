@@ -90,8 +90,8 @@ export async function spendLedgerSetupFromEnv(env, recordOnly) {
         sdkTooOldForRules: false,
     };
 }
-let setupRecordOnly = true;
-/** PR 3: recording only. PR 4 flips this to false so rules files apply. */
+let setupRecordOnly = false;
+/** Tests call this to exercise record-only mode. Production enforces owner rules files. */
 export function setSpendRulesEnforcementForProcess(enabled) {
     setupRecordOnly = !enabled;
     resetSpendLedgerEnvForTests();

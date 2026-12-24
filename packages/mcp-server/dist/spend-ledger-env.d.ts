@@ -25,6 +25,6 @@ export declare function resetSpendLedgerEnvForTests(): void;
  * Set false in PR 4 to enforce the owner's rules file.
  */
 export declare function spendLedgerSetupFromEnv(env: Record<string, string | undefined>, recordOnly: boolean): Promise<SpendLedgerSetup>;
-/** PR 3: recording only. PR 4 flips this to false so rules files apply. */
+/** Tests call this to exercise record-only mode. Production enforces owner rules files. */
 export declare function setSpendRulesEnforcementForProcess(enabled: boolean): void;
 export declare function getSpendLedgerSetup(env: Record<string, string | undefined>): Promise<SpendLedgerSetup>;
