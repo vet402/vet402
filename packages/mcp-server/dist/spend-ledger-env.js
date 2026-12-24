@@ -125,12 +125,8 @@ async function peekDefaultLedgerWhenSpendDirOff(env) {
     }
 }
 async function openLedger(dir, rulesPath, rulesEnforced) {
-    // Rules can start to matter while the process runs, so an unenforced ledger is not reused for an enforced call.
-    // Once enforced, the ledger stays enforced until the process restarts.
-    const enforcedKey = JSON.stringify([dir, rulesPath, true]);
-    const enforcedLedger = ledgerByKey.get(enforcedKey) ?? ledgerOpenByKey.get(enforcedKey);
-    if (enforcedLedger !== undefined)
-        return enforcedLedger;
+    // Whether rules may exist can change while the process runs, so it is part of the key.
+    // Past use of rules is read from the ledger file (`rulesSeen`), not remembered here.
     const key = JSON.stringify([dir, rulesPath, rulesEnforced]);
     const cached = ledgerByKey.get(key);
     if (cached !== undefined)

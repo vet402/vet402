@@ -396,6 +396,7 @@ test("index: a default rules file under a folder that cannot be searched does no
 
 test("index: spend dir off and rules unset, a rulesSeen true ledger without read permission pays and says spend_ledger_unreadable", async () => {
   if (process.getuid?.() === 0) return;
+  if (process.getuid?.() === 0) return;
   const fakeHome = mkdtempSync(join(tmpdir(), "mcp-idx-seenperm-"));
   const ledgerPath = join(fakeHome, "spend", "ledger-v1.json");
   mkdirSync(join(fakeHome, "spend"), { recursive: true });
@@ -1064,6 +1065,7 @@ const BOTH_TOOLS_INDEX = [
 ];
 
 test("index: permission denied on default ledger with spend dir off pays once and says spend_ledger_unreadable", async () => {
+  if (process.getuid?.() === 0) return;
   const fakeHome = mkdtempSync(join(tmpdir(), "mcp-idx-eac-"));
   const spendDir = join(fakeHome, "spend");
   mkdirSync(spendDir, { recursive: true });
@@ -1189,20 +1191,25 @@ test("a settings folder that becomes unsearchable after the first payment stops 
   }
 });
 
-test("rules once enforced stay enforced in the same process when the rules file and the ledger are both removed", async () => {
-  const home = mkdtempSync(join(tmpdir(), "mcp-sticky-rules-"));
+test("a settings folder that becomes searchable again without a rules file lets the same process pay again", async () => {
+  if (process.getuid?.() === 0) return;
+  const home = mkdtempSync(join(tmpdir(), "mcp-lock-unlock-"));
+  const locked = join(home, "locked");
   const spendDir = join(home, "spend");
+  mkdirSync(locked, { recursive: true });
   mkdirSync(spendDir, { recursive: true });
-  const rulesPath = join(home, "spend-rules.json");
-  writeFileSync(rulesPath, JSON.stringify({ version: 1, rules: { maxPerDayUsd: 5, requireAllow: false } }), { mode: 0o600 });
-  const env = envBase(spendDir, { [SPEND_TEST_HOME_ENV]: home });
+  const env = envBase(spendDir, { [SPEND_TEST_HOME_ENV]: locked });
   const signs = [];
   assert.equal((await callPayIfTrusted(env, spendDir, signs)).decision, "PAID");
-  unlinkSync(rulesPath);
-  unlinkSync(join(spendDir, "ledger-v1.json"));
-  const second = await callPayIfTrusted(env, spendDir, signs);
-  assert.notEqual(second.decision, "PAID");
-  assert.equal(signs.length, 1);
+  chmodSync(locked, 0o000);
+  try {
+    assert.notEqual((await callPayIfTrusted(env, spendDir, signs)).decision, "PAID");
+    assert.equal(signs.length, 1);
+  } finally {
+    chmodSync(locked, 0o700);
+  }
+  assert.equal((await callPayIfTrusted(env, spendDir, signs)).decision, "PAID");
+  assert.equal(signs.length, 2);
 });
 
 test("index: broken default ledger with spend dir off and rules unset pays once and says spend_ledger_unreadable", async () => {
