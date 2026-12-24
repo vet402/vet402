@@ -1063,6 +1063,24 @@ test("index: spend dir off and rules unset, a bad row or a folder in place of th
   }
 });
 
+test("index: spend dir off and rules unset, a bad row under rulesSeen true does not sign and says spend_ledger_unreadable", async () => {
+  const fakeHome = mkdtempSync(join(tmpdir(), "mcp-idx-badseen-"));
+  mkdirSync(join(fakeHome, "spend"), { recursive: true });
+  writeFileSync(
+    join(fakeHome, "spend", "ledger-v1.json"),
+    JSON.stringify({ version: 1, rulesSeen: true, rows: [{ amountMicros: "x" }] }),
+    { mode: 0o600 },
+  );
+  const env = { [SPEND_DIR_ENV]: "off", [SPEND_TEST_HOME_ENV]: fakeHome, VOUCH_PAYER_PRIVATE_KEY: ANVIL_KEY };
+  for (const [tool, args] of BOTH_TOOLS_INDEX) {
+    const r = await callMcpTool(tool, args, env, { unsetEnv: [SPEND_RULES_ENV], payFlow: true });
+    assert.equal(r.signCount, 0, tool);
+    const text = JSON.stringify(r.payload);
+    assert.ok(text.includes("spend_ledger_unreadable"), tool);
+    assert.ok(!text.includes("spend_rules_missing"), tool);
+  }
+});
+
 test("index: spend dir off and rules unset, a default ledger that loops as a symlink refuses", async () => {
   const fakeHome = mkdtempSync(join(tmpdir(), "mcp-idx-loop-"));
   mkdirSync(join(fakeHome, "spend"), { recursive: true });

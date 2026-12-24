@@ -306,12 +306,8 @@ function ledgerPeekHealthyWhenRulesOptional(rawText) {
 export function classifyLedgerPeekWhenRulesOptional(rawText) {
     if (ledgerRawTextImpliesRulesSeen(rawText)) {
         try {
-            const parsed = JSON.parse(rawText);
-            if (parsed.version === LEDGER_VERSION &&
-                parsed.rulesSeen === true &&
-                Array.isArray(parsed.rows)) {
+            if (parseSpendLedgerFile(JSON.parse(rawText))?.rulesSeen === true)
                 return "rules_missing";
-            }
         }
         catch {
             // invalid JSON with rulesSeen:true in raw → unreadable_refuse
