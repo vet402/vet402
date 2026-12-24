@@ -34,6 +34,14 @@ import {
   resolveMcpBearerApiKey,
 } from "./api-client.js";
 
+async function resourceIdFromUrl(method: string, url: string): Promise<string> {
+  const digest = await globalThis.crypto.subtle.digest(
+    "SHA-256",
+    new TextEncoder().encode(`${method} ${url}`),
+  );
+  return Array.from(new Uint8Array(digest), (b) => b.toString(16).padStart(2, "0")).join("");
+}
+
 const server = new McpServer({
   name: "vouch-trust",
     version: "0.4.0",
@@ -799,12 +807,13 @@ server.tool(
           additionalSpendReasonCodes: spendLedgerPeekNoticeReasonCodes(spendSetup),
         },
       );
+      const resourceIdForHold = await resourceIdFromUrl(method ?? "GET", url);
       const enriched = await enrichToolPayloadWithApproval(out as unknown as Record<string, unknown>, {
         env: process.env,
         setup: spendSetup,
         url,
         method: method ?? "GET",
-        resourceId: "0".repeat(64),
+        resourceId: resourceIdForHold,
         payer: signer?.address ?? "",
         ...(body === undefined ? {} : { body }),
         ...(headers === undefined ? {} : { headers }),

@@ -66,6 +66,8 @@ export type PublicApprovalMcpResponse = {
 } | {
     kind: "unreachable";
 } | {
+    kind: "connect_failed";
+} | {
     kind: "timeout";
 };
 export declare function callPublicApprovalMcp(args: {
@@ -78,6 +80,7 @@ export declare function callPublicApprovalMcp(args: {
     fetch?: typeof fetch;
     nowMs: number;
     deadlineMs?: number;
+    getNowMs?: () => number;
 }): Promise<PublicApprovalMcpResponse>;
 /** Hostname for browser approval links (vet402.com in production; tests with a local MCP mock use the same host). */
 export declare function approvalSiteHostname(env: Record<string, string | undefined>): string;
@@ -100,6 +103,7 @@ export declare function enrichToolPayloadWithApproval(payload: Record<string, un
     fetch?: typeof fetch;
     callApprovalMcp?: typeof callPublicApprovalMcp;
 }): Promise<Record<string, unknown>>;
+export declare function stripInternalApprovalFields<T extends Record<string, unknown>>(payload: T): T;
 export declare function mergeApprovalIntoToolJson<T extends Record<string, unknown>>(payload: T, approval: OfferApprovalResult): T & {
     approval: ApprovalPayload | null;
     approval_error: ApprovalErrorCode | null;

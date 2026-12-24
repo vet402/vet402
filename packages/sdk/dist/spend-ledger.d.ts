@@ -43,6 +43,7 @@ export type SpendLedgerRow = {
     tool: string | null;
     sent?: boolean;
     approvalUrl?: string;
+    approvalExpiresAt?: string;
 };
 export type SpendLedgerFile = {
     version: typeof LEDGER_VERSION;
@@ -176,6 +177,7 @@ export type ApprovalHoldInput = {
     resourceId: string;
     named: boolean;
     tool: string | null;
+    allowRepeatPayment?: boolean;
 };
 export type BeginApprovalHoldResult = {
     ok: true;
@@ -191,6 +193,7 @@ export type FinalizeApprovalHoldInput = {
     nowMs: number;
     rowId: string;
     approvalUrl?: string;
+    approvalExpiresAt?: string;
     /** Remove the hold row entirely (clear refusal or abandoned attempt). */
     drop?: boolean;
 };

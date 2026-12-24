@@ -19,6 +19,10 @@ import { mergePolicyFromEnv, policyFromEnv, releaseSessionSpend, sessionCapUsd, 
 import { decideFromScore, decideFromFailure, refusalReasonCodes } from "./decision.js";
 import { resourceDecision, verifiedTermsNote } from "./resource-decision.js";
 import { attestX402Payment, fetchAgentScore, fetchDiagnose, fetchPayeeScore, fetchWalletScore, resolveMcpBearerApiKey, } from "./api-client.js";
+async function resourceIdFromUrl(method, url) {
+    const digest = await globalThis.crypto.subtle.digest("SHA-256", new TextEncoder().encode(`${method} ${url}`));
+    return Array.from(new Uint8Array(digest), (b) => b.toString(16).padStart(2, "0")).join("");
+}
 const server = new McpServer({
     name: "vouch-trust",
     version: "0.4.0",
@@ -716,12 +720,13 @@ async function main() {
                 spendLedger: spendSetup.ledger,
                 additionalSpendReasonCodes: spendLedgerPeekNoticeReasonCodes(spendSetup),
             });
+            const resourceIdForHold = await resourceIdFromUrl(method ?? "GET", url);
             const enriched = await enrichToolPayloadWithApproval(out, {
                 env: process.env,
                 setup: spendSetup,
                 url,
                 method: method ?? "GET",
-                resourceId: "0".repeat(64),
+                resourceId: resourceIdForHold,
                 payer: signer?.address ?? "",
                 ...(body === undefined ? {} : { body }),
                 ...(headers === undefined ? {} : { headers }),

@@ -123,6 +123,7 @@ export {
 export {
   DEFAULT_PAYMENT_RPC_URLS,
   findEarlierPayment,
+  paymentRequestKey,
   type EarlierPaymentQuery,
   type EarlierPaymentReport,
   type PaymentState,

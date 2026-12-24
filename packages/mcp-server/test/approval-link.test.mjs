@@ -13,6 +13,7 @@ import {
   offerApprovalOnSpendRefusal,
   approvalLinkFeatureEnabled,
   enrichToolPayloadWithApproval,
+  refusalTriggersApprovalLink,
 } from "../dist/approval-request.js";
 import { getSpendLedgerSetup, resetSpendLedgerEnvForTests, SPEND_RULES_ENV, SPEND_DIR_ENV } from "../dist/spend-ledger-env.js";
 import { resetSessionSpendForTests } from "../dist/policy-env.js";
@@ -51,12 +52,18 @@ const HOLD_FACTS = {
   tool: "mcp",
 };
 
+test("refusalTriggersApprovalLink ignores spend_rule_refused when spend_rule is missing", () => {
+  assert.equal(refusalTriggersApprovalLink(["spend_rule_refused"], undefined), false);
+  assert.equal(refusalTriggersApprovalLink(["spend_rule_refused"], "deny_pay_to"), false);
+  assert.equal(refusalTriggersApprovalLink(["spend_rule_refused"], "max_per_tx"), true);
+});
+
 test("MCP client: connection failure is unreachable; failed tool after connect is not confused with pre-connect", async () => {
   const down = await callPublicApprovalMcp(
     { url: RESOURCE, method: "GET", network: "eip155:8453", max_amount_usd: 0.06 },
     { mcpUrl: "http://127.0.0.1:1/mcp", nowMs: Date.now(), fetch: globalThis.fetch },
   );
-  assert.equal(down.kind, "unreachable");
+  assert.equal(down.kind, "connect_failed");
 
   const server = createServer((req, res) => {
     res.writeHead(404);

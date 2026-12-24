@@ -19,6 +19,12 @@ const SHARED_URL = "https://approval-tools.example/v1/item";
 const PIT_ARGS = { resourceId: RESOURCE_ID, resource: SHARED_URL, payee: PAYEE, amountUsd: 0.06 };
 const SECRET = "retrieval_secret_should_not_leak";
 const APPROVAL_ENV_KEYS = ["approval", "approval_error", "approval_note"];
+const INTERNAL_APPROVAL_KEYS = ["x402_accept", "approval_hold_facts", ...APPROVAL_ENV_KEYS];
+
+function assertLegacyToolShape(payload) {
+  for (const k of INTERNAL_APPROVAL_KEYS) assert.equal(k in payload, false, `legacy field ${k}`);
+  assert.equal(payload.signed ?? false, false);
+}
 const HOLD_HOOK = new URL("./helpers/hook-fail-approval-hold-write.mjs", import.meta.url).pathname;
 
 function startPinnedSeller() {
@@ -123,6 +129,8 @@ test("#32 premise: safe_pay then pay_if_trusted share one approval MCP call and 
     const sp = await callMcpTool("safe_pay", { url: SHARED_URL, maxUsd: 0.06 }, env, { payFlow: true });
     assert.equal(mock.state.calls, 1);
     assert.equal(sp.payload.approval?.url, mock.approveId("shared_hold"));
+    assert.equal("x402_accept" in sp.payload, false);
+    assert.equal("approval_hold_facts" in sp.payload, false);
     assert.ok(sp.payload.reason_codes.includes("spend_rule_refused"));
     const pit = await callMcpTool("pay_if_trusted", PIT_ARGS, env, { payFlow: true });
     assert.equal(mock.state.calls, 1);
@@ -135,24 +143,59 @@ test("#32 premise: safe_pay then pay_if_trusted share one approval MCP call and 
   }
 });
 
-test("#33 VET402_APPROVAL_LINK=off keeps legacy JSON without approval fields", async () => {
+test("#33 VET402_APPROVAL_LINK=off and no rules keep legacy JSON byte-stable on both tools", async () => {
   const { spendDir, rulesPath } = spendLayout();
   const mock = await startMockPublicApprovalMcp(async () => okApprovalBody(mock));
   const envOff = baseEnv(spendDir, rulesPath, mock, { VET402_APPROVAL_LINK: "off" });
   try {
-    const sp = await callMcpTool("safe_pay", { url: SHARED_URL, maxUsd: 0.06 }, envOff, { payFlow: true });
-    assertNoApprovalCommunication(mock, sp.payload);
+    const { pit, sp } = await refuseBothTools(envOff, mock);
+    assert.equal(mock.state.calls, 0);
+    assert.equal(pit.signCount, 0);
+    assert.equal(sp.signCount, 0);
+    assertLegacyToolShape(pit.payload);
+    assertLegacyToolShape(sp.payload);
+    assert.ok(pit.payload.refuse_reasons.includes("spend_rule_refused"));
     assert.ok(sp.payload.reason_codes.includes("spend_rule_refused"));
-    const missingRulesDir = mkdtempSync(join(tmpdir(), "appr-norules-"));
+
+    const noRulesDir = mkdtempSync(join(tmpdir(), "appr-norules-"));
     const noRulesEnv = {
-      [SPEND_DIR_ENV]: missingRulesDir,
+      [SPEND_DIR_ENV]: noRulesDir,
       VOUCH_PAYER_PRIVATE_KEY: ANVIL_KEY,
-      VET402_APPROVAL_MCP_URL: mock.mcpUrl,
+      VOUCH_MAX_PER_TX_USD: "0.05",
     };
-    for (const k of APPROVAL_ENV_KEYS) assert.equal(k in sp.payload, false);
+    const pitNr = await callMcpTool("pay_if_trusted", PIT_ARGS, noRulesEnv, { payFlow: true, sellerUsd: 0.06 });
+    const spNr = await callMcpTool("safe_pay", { url: SHARED_URL, maxUsd: 0.05 }, noRulesEnv, { payFlow: true, sellerUsd: 0.06 });
+    assert.equal(mock.state.calls, 0);
+    assertLegacyToolShape(pitNr.payload);
+    assertLegacyToolShape(spNr.payload);
+    assert.ok(pitNr.payload.refuse_reasons.includes("price_above_ceiling"));
+    assert.ok(spNr.payload.reason_codes.includes("price_above_ceiling"));
   } finally {
     await mock.close();
   }
+});
+
+test("pre-connect approval MCP failure drops hold row without approval_pending", async () => {
+  const { spendDir, rulesPath } = spendLayout();
+  const env = {
+    [SPEND_DIR_ENV]: spendDir,
+    [SPEND_RULES_ENV]: rulesPath,
+    VOUCH_PAYER_PRIVATE_KEY: ANVIL_KEY,
+    VOUCH_MAX_PER_TX_USD: "5",
+    VET402_APPROVAL_MCP_URL: "http://127.0.0.1:1/mcp",
+  };
+  const sp = await callMcpTool("safe_pay", { url: SHARED_URL, maxUsd: 0.06 }, env, { payFlow: true });
+  assert.equal(sp.signCount, 0);
+  assert.equal(sp.payload.approval, null);
+  assert.equal(sp.payload.approval_error, "unreachable");
+  const ledgerPath = join(spendDir, "ledger-v1.json");
+  if (existsSync(ledgerPath)) {
+    const ledger = parseSpendLedgerFile(JSON.parse(readFileSync(ledgerPath, "utf8")));
+    assert.equal(ledger.rows.some((r) => r.kind === "approval_hold"), false);
+  }
+  const again = await callMcpTool("safe_pay", { url: SHARED_URL, maxUsd: 0.06 }, env, { payFlow: true });
+  assert.equal(again.payload.approval_error, "unreachable");
+  assert.equal(again.payload.approval, null);
 });
 
 test("#34 max_amount_usd tracks micros; 5.000001 is not_eligible with zero MCP calls", async () => {
@@ -398,7 +441,7 @@ test("#41 untrusted approval_url host is treated as unreachable without returnin
     const ledger = existsSync(join(spendDir, "ledger-v1.json"))
       ? parseSpendLedgerFile(JSON.parse(readFileSync(join(spendDir, "ledger-v1.json"), "utf8")))
       : null;
-    if (ledger) assert.equal(ledger.rows.some((r) => r.kind === "approval_hold" && r.state === "reserved"), false);
+    if (ledger) assert.ok(ledger.rows.some((r) => r.kind === "approval_hold" && r.state === "reserved"));
   } finally {
     await mock.close();
   }

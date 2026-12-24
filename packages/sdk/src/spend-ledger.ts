@@ -79,6 +79,7 @@ export type SpendLedgerRow = {
   tool: string | null;
   sent?: boolean;
   approvalUrl?: string;
+  approvalExpiresAt?: string;
 };
 
 export type SpendLedgerFile = {
@@ -115,6 +116,7 @@ const ROW_ALLOWED = new Set([
   "delivered",
   "sent",
   "approvalUrl",
+  "approvalExpiresAt",
 ]);
 
 const FORBIDDEN_ROW_KEYS = new Set([
@@ -867,6 +869,7 @@ export type ApprovalHoldInput = {
   resourceId: string;
   named: boolean;
   tool: string | null;
+  allowRepeatPayment?: boolean;
 };
 
 export type BeginApprovalHoldResult =
@@ -921,9 +924,15 @@ export function beginApprovalHoldOnLedger(ledger: SpendLedgerFile, input: Approv
   }
   const pruned = pruneSpendLedgerRows(ledger.rows, input.nowMs);
   const base: SpendLedgerFile = { ...ledger, rows: pruned };
-  const paymentCollision = findPendingPaymentCollision(base.rows, input.requestKey, input.jobKeys, input.nowMs);
+  const paymentCollision = findPendingPaymentCollision(
+    base.rows,
+    input.requestKey,
+    input.jobKeys,
+    input.nowMs,
+    input.allowRepeatPayment === true,
+  );
   if (paymentCollision !== null) {
-    const code = pendingCollisionRefusalCode(paymentCollision, false);
+    const code = pendingCollisionRefusalCode(paymentCollision, input.allowRepeatPayment === true);
     return { ok: false, refusal: new SpendLedgerRefusal(code, { pendingRow: paymentCollision }) };
   }
   const existingHold = findActiveApprovalHold(base.rows, input.requestKey, input.jobKeys, input.nowMs);
@@ -961,6 +970,7 @@ export type FinalizeApprovalHoldInput = {
   nowMs: number;
   rowId: string;
   approvalUrl?: string;
+  approvalExpiresAt?: string;
   /** Remove the hold row entirely (clear refusal or abandoned attempt). */
   drop?: boolean;
 };
@@ -985,7 +995,12 @@ export function finalizeApprovalHoldOnLedger(
     if (!isLedgerApprovalUrl(input.approvalUrl)) {
       return { ok: false, refusal: new SpendLedgerRefusal("spend_ledger_unreadable") };
     }
-    const next: SpendLedgerRow = { ...row, approvalUrl: input.approvalUrl, updatedAt: input.nowMs };
+    const next: SpendLedgerRow = {
+      ...row,
+      approvalUrl: input.approvalUrl,
+      ...(input.approvalExpiresAt !== undefined ? { approvalExpiresAt: input.approvalExpiresAt } : {}),
+      updatedAt: input.nowMs,
+    };
     const rows = [...ledger.rows];
     rows[index] = next;
     return { ok: true, ledger: { ...ledger, rows } };

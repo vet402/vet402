@@ -10,7 +10,9 @@ import {
   type ApprovalHoldInput,
   type SpendLedger,
   type SpendLedgerRow,
+  hostFromUrl,
   ledgerTestnetForNetwork,
+  paymentRequestKey,
 } from "@vet402/sdk";
 import type { SpendLedgerSetup } from "./spend-ledger-env.js";
 
@@ -95,7 +97,7 @@ export function refusalTriggersApprovalLink(reasons: string[], spendRule?: strin
   if (reasons.includes("price_above_ceiling")) return true;
   if (reasons.includes("approval_pending")) return true;
   if (!reasons.includes("spend_rule_refused")) return false;
-  if (spendRule === undefined) return true;
+  if (spendRule === undefined) return false;
   if (APPROVAL_ELIGIBLE_SPEND_RULES.has(spendRule)) return true;
   if (spendRule.endsWith("_max_per_day") || spendRule.endsWith("_max_count_per_hour")) return true;
   return false;
@@ -148,7 +150,31 @@ export type PublicApprovalMcpResponse =
   | { kind: "refused"; reason: string; codes?: string[] }
   | { kind: "rate_limited" }
   | { kind: "unreachable" }
+  | { kind: "connect_failed" }
   | { kind: "timeout" };
+
+function abortAfter(ms: number): { promise: Promise<never>; cancel: () => void } {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const promise = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => reject(new Error("approval_mcp_timeout")), Math.max(0, ms));
+    timer.unref?.();
+  });
+  return {
+    promise,
+    cancel: () => {
+      if (timer !== undefined) clearTimeout(timer);
+    },
+  };
+}
+
+async function raceWithDeadline<T>(work: Promise<T>, remainingMs: number): Promise<T> {
+  const abort = abortAfter(remainingMs);
+  try {
+    return await Promise.race([work, abort.promise]);
+  } finally {
+    abort.cancel();
+  }
+}
 
 export async function callPublicApprovalMcp(
   args: { url: string; method: string; network: string; max_amount_usd: number },
@@ -157,29 +183,31 @@ export async function callPublicApprovalMcp(
     fetch?: typeof fetch;
     nowMs: number;
     deadlineMs?: number;
+    getNowMs?: () => number;
   },
 ): Promise<PublicApprovalMcpResponse> {
   const fetchFn = opts.fetch ?? fetch;
+  const getNowMs = opts.getNowMs ?? (() => Date.now());
   const deadline = opts.deadlineMs ?? opts.nowMs + APPROVAL_REQUEST_TIMEOUT_MS;
+  const remainingMs = () => Math.max(0, deadline - getNowMs());
   const transport = new StreamableHTTPClientTransport(new URL(opts.mcpUrl), { fetch: fetchFn });
   const client = new Client({ name: "vet402-mcp-local", version: "0.0.0" }, { capabilities: {} });
+  let connected = false;
   try {
-    await Promise.race([
-      client.connect(transport),
-      abortAfter(deadline - opts.nowMs, "connect"),
-    ]);
-    const result = await Promise.race([
+    await raceWithDeadline(client.connect(transport), remainingMs());
+    connected = true;
+    const result = await raceWithDeadline(
       client.request(
         { method: "tools/call", params: { name: "request_payment_approval", arguments: args } },
         CallToolResultSchema,
       ),
-      abortAfter(deadline - opts.nowMs, "call"),
-    ]);
+      remainingMs(),
+    );
     const text = result.content.find((c) => c.type === "text")?.text ?? "";
-  const structured =
-    typeof result.structuredContent === "object" && result.structuredContent !== null
-      ? result.structuredContent
-      : parseApprovalMcpText(text);
+    const structured =
+      typeof result.structuredContent === "object" && result.structuredContent !== null
+        ? result.structuredContent
+        : parseApprovalMcpText(text);
     if (structured === null) return { kind: "unreachable" };
     if (result.isError === true) {
       const codes = Array.isArray(structured.codes) ? structured.codes.filter((c): c is string => typeof c === "string") : [];
@@ -190,17 +218,11 @@ export async function callPublicApprovalMcp(
     return { kind: "ok", body: structured };
   } catch (error) {
     if (error instanceof Error && error.message === "approval_mcp_timeout") return { kind: "timeout" };
+    if (!connected) return { kind: "connect_failed" };
     return { kind: "unreachable" };
   } finally {
     await transport.close().catch(() => undefined);
   }
-}
-
-function abortAfter(ms: number, phase: string): Promise<never> {
-  return new Promise((_, reject) => {
-    const t = setTimeout(() => reject(new Error("approval_mcp_timeout")), Math.max(0, ms));
-    t.unref?.();
-  });
 }
 
 function approvalUrlFromStoredRow(row: SpendLedgerRow): ApprovalPayload | null {
@@ -210,7 +232,7 @@ function approvalUrlFromStoredRow(row: SpendLedgerRow): ApprovalPayload | null {
   return {
     url: row.approvalUrl,
     id,
-    expires_at: new Date(row.at + 25 * 60 * 1000).toISOString(),
+    expires_at: row.approvalExpiresAt ?? new Date(row.at + 25 * 60 * 1000).toISOString(),
     retrieval_token: null,
   };
 }
@@ -255,6 +277,47 @@ function approvalFromMcpBody(
 const GET_PAYMENT_APPROVAL_HINT =
   "Open the approval link in a browser, then receive the payment header with get_payment_approval on the public MCP at vet402.com/mcp.";
 
+function withApprovalHint(lines: string[], approval: ApprovalPayload | null): string[] {
+  if (approval === null) return lines;
+  return [...lines, GET_PAYMENT_APPROVAL_HINT];
+}
+
+const SELLER_REFUSED_SUMMARY = "The approval server refused this payment request.";
+
+const PREVIOUS_PAYMENT_REFUSAL = new Set(["previous_payment_pending", "previous_payment_settled"]);
+
+async function resolveApprovalHoldFacts(
+  payload: Record<string, unknown>,
+  options: { url: string; method: string; resourceId: string; payer: string; nowMs: number },
+): Promise<ApprovalHoldInput | undefined> {
+  const existing = payload.approval_hold_facts as ApprovalHoldInput | undefined;
+  if (existing !== undefined) return existing;
+  const x402Accept = payload.x402_accept as X402AcceptSummary | undefined;
+  if (x402Accept === undefined || !options.payer) return undefined;
+  const host = hostFromUrl(options.url);
+  if (!host) return undefined;
+  const requestKey = await paymentRequestKey({
+    network: x402Accept.network,
+    payer: options.payer,
+    resource: options.url,
+    request: { method: options.method, body: null },
+  });
+  return {
+    nowMs: options.nowMs,
+    requestKey,
+    jobKeys: [],
+    network: x402Accept.network,
+    testnet: ledgerTestnetForNetwork(x402Accept.network),
+    payer: options.payer,
+    payTo: x402Accept.payTo,
+    asset: x402Accept.asset,
+    host,
+    resourceId: options.resourceId,
+    named: false,
+    tool: null,
+  };
+}
+
 export async function offerApprovalOnSpendRefusal(input: OfferApprovalInput): Promise<OfferApprovalResult | null> {
   if (!approvalLinkFeatureEnabled(input.env, input.setup)) return null;
   if (!refusalTriggersApprovalLink(input.refuseReasons, input.spendRule)) return null;
@@ -264,7 +327,7 @@ export async function offerApprovalOnSpendRefusal(input: OfferApprovalInput): Pr
     return {
       approval: null,
       approval_error: "not_eligible",
-      summaryLines: [eligible.reason, GET_PAYMENT_APPROVAL_HINT],
+      summaryLines: withApprovalHint([eligible.reason], null),
       reasonCodes: input.refuseReasons,
     };
   }
@@ -275,21 +338,27 @@ export async function offerApprovalOnSpendRefusal(input: OfferApprovalInput): Pr
     ...input.approvalHoldFacts,
     nowMs: input.nowMs,
     testnet: ledgerTestnetForNetwork(input.approvalHoldFacts.network),
+    ...(input.allowRepeatPayment === true ? { allowRepeatPayment: true } : {}),
   };
 
   const held = await input.ledger.beginApprovalHold(holdInput);
   if (!held.ok) {
+    if (PREVIOUS_PAYMENT_REFUSAL.has(held.refusal.code)) {
+      return {
+        approval: null,
+        approval_error: "not_eligible",
+        summaryLines: withApprovalHint(["A previous payment for this request is still unresolved."], null),
+        reasonCodes: input.refuseReasons,
+      };
+    }
     if (held.refusal.code === "approval_pending" && held.refusal.pendingRow !== undefined) {
       const stored = approvalUrlFromStoredRow(held.refusal.pendingRow);
       if (stored !== null) {
         return {
           approval: stored,
           approval_error: null,
-          approval_pending_note: "retrieval_token omitted; same approval link as the pending hold.",
-          summaryLines: [
-            "Approval is already pending for this request.",
-            GET_PAYMENT_APPROVAL_HINT,
-          ],
+          approval_pending_note: "Retrieval token omitted because the same approval link is already pending.",
+          summaryLines: withApprovalHint(["Approval is already pending for this request."], stored),
           reasonCodes: [...input.refuseReasons, "approval_pending"],
         };
       }
@@ -298,14 +367,26 @@ export async function offerApprovalOnSpendRefusal(input: OfferApprovalInput): Pr
       return {
         approval: null,
         approval_error: "approval_pending",
-        summaryLines: ["Approval is already pending for this request.", GET_PAYMENT_APPROVAL_HINT],
+        summaryLines: withApprovalHint(["Approval is already pending for this request."], null),
         reasonCodes: [...input.refuseReasons, "approval_pending"],
+      };
+    }
+    if (
+      held.refusal.code === "spend_ledger_unreadable" ||
+      held.refusal.code === "spend_ledger_unwritable" ||
+      held.refusal.code === "spend_ledger_busy"
+    ) {
+      return {
+        approval: null,
+        approval_error: "hold_unwritable",
+        summaryLines: withApprovalHint(["The spend ledger could not record an approval hold."], null),
+        reasonCodes: input.refuseReasons,
       };
     }
     return {
       approval: null,
-      approval_error: "hold_unwritable",
-      summaryLines: ["The spend ledger could not record an approval hold.", GET_PAYMENT_APPROVAL_HINT],
+      approval_error: "not_eligible",
+      summaryLines: withApprovalHint(["This payment is not eligible for browser approval."], null),
       reasonCodes: input.refuseReasons,
     };
   }
@@ -328,26 +409,27 @@ export async function offerApprovalOnSpendRefusal(input: OfferApprovalInput): Pr
   if (response.kind === "ok") {
     const approval = approvalFromMcpBody(response.body, input.env);
     if (approval === null) {
-      await input.ledger.finalizeApprovalHold({ nowMs: input.nowMs, rowId: held.rowId, drop: true });
       return {
         approval: null,
         approval_error: "unreachable",
-        summaryLines: ["The approval server returned an unreadable answer.", GET_PAYMENT_APPROVAL_HINT],
+        approval_pending_note: "The approval server returned a link this client does not trust.",
+        summaryLines: withApprovalHint(["The approval server returned an unreadable answer."], null),
         reasonCodes: input.refuseReasons,
       };
     }
     await input.ledger.finalizeApprovalHold({
       nowMs: input.nowMs,
       rowId: held.rowId,
-      approvalUrl: approval.url.replace(/\?.*$/, "").replace(/#.*$/, ""),
+      approvalUrl: approval.url,
+      approvalExpiresAt: approval.expires_at,
     });
     return {
       approval,
       approval_error: null,
-      summaryLines: [
-        "Spending is blocked by the owner's rules. A browser approval link is available.",
-        GET_PAYMENT_APPROVAL_HINT,
-      ],
+      summaryLines: withApprovalHint(
+        ["Spending is blocked by the owner's rules. A browser approval link is available."],
+        approval,
+      ),
       reasonCodes: input.refuseReasons,
     };
   }
@@ -357,7 +439,7 @@ export async function offerApprovalOnSpendRefusal(input: OfferApprovalInput): Pr
     return {
       approval: null,
       approval_error: "seller_refused",
-      summaryLines: [response.reason, GET_PAYMENT_APPROVAL_HINT],
+      summaryLines: withApprovalHint([SELLER_REFUSED_SUMMARY], null),
       reasonCodes: input.refuseReasons,
     };
   }
@@ -367,20 +449,29 @@ export async function offerApprovalOnSpendRefusal(input: OfferApprovalInput): Pr
     return {
       approval: null,
       approval_error: "rate_limited",
-      summaryLines: ["The approval server rate-limited this request.", GET_PAYMENT_APPROVAL_HINT],
+      summaryLines: withApprovalHint(["The approval server rate-limited this request."], null),
       reasonCodes: input.refuseReasons,
     };
   }
 
-  // timeout or unreachable: keep hold row
-  const err: ApprovalErrorCode = response.kind === "timeout" ? "unreachable" : "unreachable";
+  if (response.kind === "connect_failed") {
+    await input.ledger.finalizeApprovalHold({ nowMs: input.nowMs, rowId: held.rowId, drop: true });
+    return {
+      approval: null,
+      approval_error: "unreachable",
+      summaryLines: withApprovalHint(["The approval server could not be reached."], null),
+      reasonCodes: input.refuseReasons,
+    };
+  }
+
+  const timeoutMsg =
+    response.kind === "timeout"
+      ? "The approval server did not answer in time. The hold remains in case an approval was created."
+      : "The approval server closed before a full answer arrived. The hold remains in case an approval was created.";
   return {
     approval: null,
-    approval_error: err,
-    summaryLines: [
-      "The approval server did not answer in time. The hold remains in case an approval was created.",
-      GET_PAYMENT_APPROVAL_HINT,
-    ],
+    approval_error: "unreachable",
+    summaryLines: withApprovalHint([timeoutMsg], null),
     reasonCodes: input.refuseReasons,
   };
 }
@@ -426,7 +517,7 @@ function offerApprovalWithoutMcpCall(
     return {
       approval: null,
       approval_error: "not_eligible",
-      summaryLines: ["Solana payments are not eligible for browser approval.", GET_PAYMENT_APPROVAL_HINT],
+      summaryLines: withApprovalHint(["Solana payments are not eligible for browser approval."], null),
       reasonCodes: refuseReasons,
     };
   }
@@ -434,7 +525,10 @@ function offerApprovalWithoutMcpCall(
     return {
       approval: null,
       approval_error: "not_eligible",
-      summaryLines: ["This payment is not eligible for browser approval under the active spend rules.", GET_PAYMENT_APPROVAL_HINT],
+      summaryLines: withApprovalHint(
+        ["This payment is not eligible for browser approval under the active spend rules."],
+        null,
+      ),
       reasonCodes: refuseReasons,
     };
   }
@@ -442,7 +536,7 @@ function offerApprovalWithoutMcpCall(
     return {
       approval: null,
       approval_error: "not_eligible",
-      summaryLines: ["Spending is blocked before a browser approval can be requested.", GET_PAYMENT_APPROVAL_HINT],
+      summaryLines: withApprovalHint(["Spending is blocked before a browser approval can be requested."], null),
       reasonCodes: refuseReasons,
     };
   }
@@ -456,7 +550,7 @@ export function enrichEarlyRefusalPayload(
   setup: SpendLedgerSetup,
 ): Record<string, unknown> {
   const offer = offerApprovalWithoutMcpCall(payload, { env, setup, solanaPayee: false });
-  if (offer === null) return payload;
+  if (offer === null) return stripInternalApprovalFields(payload);
   return mergeApprovalIntoToolJson(payload, offer);
 }
 
@@ -480,7 +574,12 @@ export async function enrichToolPayloadWithApproval(
 ): Promise<Record<string, unknown>> {
   const signed = payload.signed === true;
   const state = payload.payment_state;
-  if (signed || (state !== "not_paid" && state !== undefined && payload.decision !== "REFUSE")) return payload;
+  if (signed || (state !== "not_paid" && state !== undefined && payload.decision !== "REFUSE")) {
+    return stripInternalApprovalFields(payload);
+  }
+  if (!approvalLinkFeatureEnabled(options.env, options.setup)) {
+    return stripInternalApprovalFields(payload);
+  }
   const refuseReasons = Array.isArray(payload.refuse_reasons)
     ? payload.refuse_reasons.filter((c): c is string => typeof c === "string")
     : Array.isArray(payload.reason_codes)
@@ -493,13 +592,22 @@ export async function enrichToolPayloadWithApproval(
         ? (payload.decision_record as { spend_rule: string }).spend_rule
         : undefined;
   const x402Accept = payload.x402_accept as X402AcceptSummary | undefined;
-  const approvalHoldFacts = payload.approval_hold_facts as ApprovalHoldInput | undefined;
+  const nowMs = options.nowMs ?? Date.now();
+  const approvalHoldFacts =
+    (payload.approval_hold_facts as ApprovalHoldInput | undefined) ??
+    (await resolveApprovalHoldFacts(payload, {
+      url: options.url,
+      method: options.method,
+      resourceId: options.resourceId,
+      payer: options.payer,
+      nowMs,
+    }));
   const headerKeys = options.headers === undefined ? 0 : Object.keys(options.headers).length;
   const offer = await offerApprovalOnSpendRefusal({
     env: options.env,
     setup: options.setup,
     ledger: options.setup.ledger,
-    nowMs: options.nowMs ?? Date.now(),
+    nowMs,
     url: options.url,
     method: options.method,
     resourceId: options.resourceId,
@@ -517,30 +625,36 @@ export async function enrichToolPayloadWithApproval(
   });
   if (offer === null) {
     const fallback = offerApprovalWithoutMcpCall(payload, options);
-    if (fallback === null) return payload;
+    if (fallback === null) return stripInternalApprovalFields(payload);
     return mergeApprovalIntoToolJson(payload, fallback);
   }
   return mergeApprovalIntoToolJson(payload, offer);
+}
+
+export function stripInternalApprovalFields<T extends Record<string, unknown>>(payload: T): T {
+  const { x402_accept: _x402, approval_hold_facts: _facts, ...rest } = payload;
+  return rest as T;
 }
 
 export function mergeApprovalIntoToolJson<T extends Record<string, unknown>>(
   payload: T,
   approval: OfferApprovalResult,
 ): T & { approval: ApprovalPayload | null; approval_error: ApprovalErrorCode | null } {
-  const summary = [typeof payload.summary === "string" ? payload.summary : "", ...approval.summaryLines]
+  const publicPayload = stripInternalApprovalFields(payload);
+  const summary = [typeof publicPayload.summary === "string" ? publicPayload.summary : "", ...approval.summaryLines]
     .filter(Boolean)
     .join(" ");
-  const reasonField = Array.isArray(payload.refuse_reasons)
+  const reasonField = Array.isArray(publicPayload.refuse_reasons)
     ? "refuse_reasons"
-    : Array.isArray(payload.reason_codes)
+    : Array.isArray(publicPayload.reason_codes)
       ? "reason_codes"
       : null;
   const mergedReasons =
     reasonField === null
       ? approval.reasonCodes
-      : [...new Set([...(payload[reasonField] as string[]), ...approval.reasonCodes])];
+      : [...new Set([...(publicPayload[reasonField] as string[]), ...approval.reasonCodes])];
   return {
-    ...payload,
+    ...publicPayload,
     ...(reasonField === null ? {} : { [reasonField]: mergedReasons }),
     summary,
     approval: approval.approval,
@@ -548,5 +662,5 @@ export function mergeApprovalIntoToolJson<T extends Record<string, unknown>>(
     ...(approval.approval_pending_note !== undefined
       ? { approval_note: approval.approval_pending_note }
       : {}),
-  };
+  } as unknown as T & { approval: ApprovalPayload | null; approval_error: ApprovalErrorCode | null };
 }

@@ -83,6 +83,8 @@ A `serverInfo` line on stdout means the server starts and speaks MCP.
 | `GRAPH_API_KEY` | Only for `pay_if_trusted` with `policy.evidence.source` `"subgraph"` / `"both"` | — (such a call refuses with `graph_key_not_configured`; the key is never a tool input) |
 | `VET402_SPEND_DIR` | No | `~/.vet402/spend` (`off` disables the ledger; when spend rules are active, `off` also blocks signing). Values like `0`, `false`, or `none` refuse signing. With `off` here and `VET402_SPEND_RULES=off`, the server does not look at the default ledger. With `off` here, spend rules unset and no default spend-rules file, a default ledger that is corrupt, has another version or a wrong shape, or cannot be read because of file permissions or because its path is a folder does not stop the payment: each such call can sign, and its result names `spend_ledger_unreadable`, unless the bytes show `"rulesSeen": true`, which refuses signing. Any other failure to look at that file refuses signing. |
 | `VET402_SPEND_RULES` | No | `~/.vet402/spend-rules.json` when present. Only `off` disables rules (`0` / `false` / `none` refuse signing). After rules were applied once, removing the default file refuses signing until the owner sets `off`. |
+| `VET402_APPROVAL_LINK` | on when spend rules apply | When a spend rule or per-tx ceiling blocks payment, the server may call the public vet402 MCP `request_payment_approval` and return a browser link. Set to `off` to keep the old refusal only. |
+| `VET402_APPROVAL_MCP_URL` | `https://vet402.com/mcp` | Streamable HTTP endpoint for approval requests. Tests point this at a local mock. |
 
 > Version 0.1.0 defaulted `VOUCH_API_URL` to `http://localhost:3000/api/v1` — a
 > development default that shipped by accident, so an installed server pointed
