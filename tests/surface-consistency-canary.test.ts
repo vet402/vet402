@@ -813,17 +813,25 @@ test("掲載が1つで数が食い違えば赤のまま", () => {
   assert.ok(!compareListing(x, registry()).skips.some((s) => s.rule === "n_settled_vs_ledger"));
 });
 
-test("同じ resource_key で network が違う2掲載は、今までどおり数を比べる", () => {
+test("endpoint_id の列があれば id だけで付ける: network 違いの2掲載は別々の行、resource_key が違っても id が同じなら入る", () => {
   const l0 = [
-    { endpoint_id: "base", resource_key: "s.example/x", network: "eip155:8453", listed: "true", published_verdict: "pass", latest_probe_verdict: "pass", last_probed_at: "2026-09-29T04:40:00Z" },
-    { endpoint_id: "tempo", resource_key: "s.example/x", network: "eip155:4217", listed: "true", published_verdict: "pass", latest_probe_verdict: "pass", last_probed_at: "2026-09-29T04:40:00Z" },
+    { endpoint_id: "base", resource_key: "s.example/x", network: "eip155:8453" },
+    { endpoint_id: "tempo", resource_key: "s.example/x", network: "eip155:4217" },
   ];
-  const x = listing(1, "allow", ["delivered"]);
-  assert.ok(x.decision.ok === true && x.l0Row.ok === true && x.ledgerRows.ok === true);
-  x.resourceKey = "s.example/x";
-  const { checks, skips } = compareListing(x, registry());
-  assert.ok(!skips.some((s) => s.rule === "n_settled_vs_ledger"));
-  assert.ok(checks.some((c) => c.rule === "n_settled_vs_ledger" && c.ok));
+  const row = (purchase_id: string, endpoint_id: string, resource_key = "s.example/x", network = "eip155:8453") => ({
+    purchase_id, endpoint_id, resource_key, network, status: "settled", attempted_at: "2026-09-29T04:40:00Z",
+  });
+  const ledger = [row("p1", "base"), row("p2", "base", "s.example/x", "eip155:42220"), row("p3", "tempo"), row("p4", "tempo", "s.example/other")];
+  const index = buildLedgerIndex({ l0, ledger, ledgerColumnNames: Object.keys(ledger[0]!) });
+  const ids = (observatoryId: string, network: string, latest?: string) => {
+    const r = index.rowsOf({ observatoryId, resourceKey: "s.example/x", network }, latest);
+    assert.deepEqual(r.unplaced, []);
+    return r.rows.map((x) => x.purchase_id);
+  };
+  assert.deepEqual(ids("base", "eip155:8453"), ["p1", "p2"]);
+  assert.deepEqual(ids("tempo", "eip155:4217"), ["p3", "p4"]);
+  // 売り手一覧が別の掲載の購入を指しても、その行は入らない
+  assert.deepEqual(ids("base", "eip155:8453", "p3"), ["p1", "p2"]);
 });
 
 test("endpoint_id の列が無い台帳 CSV: 同じ resource_key と network の2掲載に同じ行が付く（推測のまま）", () => {

@@ -21,7 +21,6 @@
 //   - 台帳全体を endpoint_id だけで引く（resource_key・network で落とさない）。
 //   - endpoint_id が空の行は unplaced（同じ resource_key の掲載にだけ効く理由）。
 //   - 別の掲載の id が付いた行は rows にも unplaced にも入れない。
-//   - 売り手一覧の purchase_id を足す分岐は、endpoint_id が掲載と同じときだけ。
 // ============================================================
 
 export type LedgerRow = Record<string, string>;
@@ -65,9 +64,11 @@ export function buildLedgerIndex(args: {
   const endpointsByKey = new Map<string, LedgerRow[]>();
   for (const r of args.l0) (endpointsByKey.get(r.resource_key) ?? endpointsByKey.set(r.resource_key, []).get(r.resource_key)!).push(r);
   const rowsByKey = new Map<string, LedgerRow[]>();
+  const rowsByEndpoint = new Map<string, LedgerRow[]>();
   const byPurchase = new Map<string, LedgerRow>();
   for (const r of args.ledger) {
     if (r.purchase_id) byPurchase.set(r.purchase_id, r);
+    if (r.endpoint_id) (rowsByEndpoint.get(r.endpoint_id) ?? rowsByEndpoint.set(r.endpoint_id, []).get(r.endpoint_id)!).push(r);
     (rowsByKey.get(r.resource_key) ?? rowsByKey.set(r.resource_key, []).get(r.resource_key)!).push(r);
   }
   const byEndpointId = ledgerHasEndpointIdColumn(args.ledgerColumnNames, args.ledger);
@@ -78,22 +79,9 @@ export function buildLedgerIndex(args: {
       let rows: LedgerRow[];
       const unplaced: LedgerRow[] = [];
       if (byEndpointId) {
-        rows = [];
-        for (const r of all) {
-          if (r.endpoint_id === listing.observatoryId) rows.push(r);
-          else if (r.endpoint_id === "") unplaced.push(r);
-        }
-        const latest = latestPurchaseId ? byPurchase.get(latestPurchaseId) : undefined;
-        if (
-          latest &&
-          latest.resource_key === listing.resourceKey &&
-          latest.endpoint_id === listing.observatoryId &&
-          !rows.includes(latest)
-        ) {
-          rows.push(latest);
-          const i = unplaced.indexOf(latest);
-          if (i >= 0) unplaced.splice(i, 1);
-        }
+        rows = rowsByEndpoint.get(listing.observatoryId) ?? [];
+        // id の無い行は、どの掲載の物か分からない。同じ resource_key の掲載だけ、比べずに理由にする。
+        unplaced.push(...all.filter((r) => r.endpoint_id === ""));
         return { rows, unplaced };
       }
       if (endpoints.length <= 1) rows = [...all];

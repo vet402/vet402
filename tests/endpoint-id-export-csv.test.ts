@@ -13,6 +13,7 @@ import {
   EXPORT_CSV_INCLUDE_ENDPOINT_ID,
   ledgerExportCsvShape,
 } from "@/lib/observatory/export-csv-ledger-shape";
+import { parseCsv } from "@/lib/surface-canary/parse";
 import { assertTestDatabaseIsNotProduction } from "./helpers/pg-test-guard";
 
 const ROOT = join(__dirname, "..");
@@ -107,8 +108,7 @@ if (!TEST_DB) {
     const header = text.split("\n")[0]!.split(",");
     assert.equal(header.length, 22);
     assert.equal(header[21], "endpoint_id");
-    const data = text.split("\n")[1]!.split(",");
-    assert.equal(data[21], ep.id);
+    assert.equal(parseCsv(text).find((r) => r.purchase_id === pu.id)?.endpoint_id, ep.id);
 
     await db.delete(schema.x402L1Purchases).where(eq(schema.x402L1Purchases.id, pu.id));
   });

@@ -1338,7 +1338,7 @@ paths:
         (since 2026-09-29), `purchase_id` (since 2026-09-29), `l2_reading`
         (since 2026-09-29), `response_sha256`, `response_bytes` (since 2026-11-24).
         With `?include=erc8004_agent`, one more column is appended:
-        `erc8004_agent` (since 2026-11-17).         With `?include=async_result`, two
+        `erc8004_agent` (since 2026-11-17). With `?include=async_result`, two
         columns are appended: `result_unseen`, `async_result` (since 2026-12-08).
         With `?include=endpoint_id`, one column is appended: `endpoint_id`
         (since 2026-12-25): the listing id for the purchase (same as

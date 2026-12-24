@@ -97,7 +97,7 @@ export function buildPools(args: {
   const cutoff = args.now - 30 * 86_400_000;
   for (const r of args.ledger) {
     if (Date.parse(r.attempted_at) < cutoff) continue;
-    const c = byKey.get(`${r.resource_key}|${r.network}`);
+    const c = args.ledgerHasEndpointIdColumn ? byId.get(r.endpoint_id) : byKey.get(`${r.resource_key}|${r.network}`);
     if (!c) continue;
     if (r.l2_schema === "mismatch" && !c.types.includes("l2_mismatch")) c.types.push("l2_mismatch");
     if (r.l2_schema === "not_checked" && !c.types.includes("l2_not_checked")) c.types.push("l2_not_checked");
