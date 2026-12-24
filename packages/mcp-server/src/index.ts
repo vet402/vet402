@@ -10,6 +10,7 @@ import { assertMcpPayPolicy, payIfTrusted, type PayIfTrustedSigner } from "./pay
 import { payerConfiguredFor, resolveSvmPayer, SOLANA_INSTALL_HINT, UNCONFIGURED_SVM_SIGNER, VIEM_INSTALL_HINT } from "./payer.js";
 import { MAX_CONTENT_CHARS, PAID_CONTENT_DIR_ENV } from "./paid-content.js";
 import { paymentJournalFromEnv, PAYMENT_JOURNAL_ENV } from "./payment-journal.js";
+import { enrichToolPayloadWithApproval } from "./approval-request.js";
 import { formatSpendEnvMisconfigNotices, getSpendLedgerSetup } from "./spend-ledger-env.js";
 import { spendLedgerEarlyRefusal, spendLedgerPeekNoticeReasonCodes } from "./spend-ledger-notes.js";
 import { PAYMENT_RPC_URL_ENV, runSafePayTool, SAFE_PAY_BODY_PREVIEW_CHARS } from "./safe-pay-tool.js";
@@ -35,7 +36,7 @@ import {
 
 const server = new McpServer({
   name: "vouch-trust",
-    version: "0.3.7",
+    version: "0.4.0",
 });
 
 
@@ -703,7 +704,20 @@ server.tool(
       // 新しい理由コードは作らない——天井を超えた 402 は既存の `price_above_ceiling` で拒否される。
       const notes = ceilingNotes(ceiling);
       if (notes.length > 0) result.summary = [result.summary, ...notes].filter(Boolean).join(" ");
-      return { content: [{ type: "text" as const, text: JSON.stringify(result, null, 2) }] };
+      const enriched = await enrichToolPayloadWithApproval(result as unknown as Record<string, unknown>, {
+        env: process.env,
+        setup: spendSetup,
+        url: typeof resource === "string" ? resource : "",
+        method: method ?? "GET",
+        resourceId,
+        payer: (solanaPayee ? svmPayer?.signer.address : signer?.address) ?? "",
+        ...(body === undefined ? {} : { body }),
+        ...(headers === undefined ? {} : { headers }),
+        solanaPayee,
+        ...(allow_repeat_payment === true ? { allowRepeatPayment: true } : {}),
+        fetch,
+      });
+      return { content: [{ type: "text" as const, text: JSON.stringify(enriched, null, 2) }] };
     } catch (error) {
       if (reservedUsd !== null) releaseSessionSpend(reservedUsd);
       return scoreToolFailure(error);
@@ -793,7 +807,20 @@ server.tool(
           additionalSpendReasonCodes: spendLedgerPeekNoticeReasonCodes(spendSetup),
         },
       );
-      return { content: [{ type: "text" as const, text: JSON.stringify(out, null, 2) }] };
+      const enriched = await enrichToolPayloadWithApproval(out as unknown as Record<string, unknown>, {
+        env: process.env,
+        setup: spendSetup,
+        url,
+        method: method ?? "GET",
+        resourceId: "0".repeat(64),
+        payer: signer?.address ?? "",
+        ...(body === undefined ? {} : { body }),
+        ...(headers === undefined ? {} : { headers }),
+        solanaPayee: false,
+        ...(allow_repeat_payment === true ? { allowRepeatPayment: true } : {}),
+        fetch,
+      });
+      return { content: [{ type: "text" as const, text: JSON.stringify(enriched, null, 2) }] };
     } catch (error) {
       return {
         content: [{ type: "text" as const, text: sanitizeToolError(error) }],

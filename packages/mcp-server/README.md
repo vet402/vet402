@@ -118,12 +118,12 @@ five score and attest tools answer `missing_api_key`. To use all ten, get a key 
 Paying needs one more library next to the server. With npx, use these arguments and add `VOUCH_PAYER_PRIVATE_KEY` to `env`:
 
 ```json
-"args": ["-y", "-p", "viem", "-p", "@vet402/mcp-server@0.3.7", "vet402-mcp"]
+"args": ["-y", "-p", "viem", "-p", "@vet402/mcp-server@0.4.0", "vet402-mcp"]
 ```
 
 The version is named because earlier ones pay without returning the whole answer.
 
-For a Solana payee, add `"-p", "@solana/web3.js"` in the same way. With a global install, run `npm install -g @vet402/mcp-server@0.3.7 viem`.
+For a Solana payee, add `"-p", "@solana/web3.js"` in the same way. With a global install, run `npm install -g @vet402/mcp-server@0.4.0 viem`.
 
 ## Setup — Cursor
 
@@ -170,10 +170,16 @@ A `serverInfo` line comes back on stdout. The package also installs a
 | `VET402_PAYMENT_JOURNAL` | `~/.vet402/payments` | Directory for unresolved payments. `off` keeps them in memory only, and a restart then forgets them. When the default directory cannot be written, the server also uses memory only, and says so in its log and in each paid result. A directory named here that cannot be written stops the payment before the wallet signs. |
 | `VET402_SPEND_DIR` | `~/.vet402/spend` | Directory for the shared spend ledger used by `pay_if_trusted` and `safe_pay`. `off` turns recording off. When spend rules are enabled, `off` also blocks signing. Values like `0`, `false`, or `none` refuse signing. With `VET402_SPEND_RULES=off`, this server does not read the default ledger and still signs. When spend rules are unset and there is no default spend-rules file, a healthy default ledger with `"rulesSeen": false` or a missing ledger file allows payment with no extra notice. A broken default ledger still allows one payment and the result names `spend_ledger_unreadable`, unless the ledger bytes show rules were used before (`"rulesSeen": true`), in which case this server does not sign. |
 | `VET402_SPEND_RULES` | `~/.vet402/spend-rules.json` when that file exists | Owner spend-rules JSON for 24-hour totals and related caps across both payment tools. Only the word `off` disables rules. Values like `0`, `false`, or `none` refuse signing. After rules were applied once, deleting the default file refuses signing until the owner sets `off`. Tool input cannot change these limits. |
+| `VET402_APPROVAL_LINK` | on when spend rules apply | When a spend rule or per-tx ceiling blocks payment, the server may call the public vet402 MCP `request_payment_approval` and return a browser link. Set to `off` to keep the old refusal only. |
+| `VET402_APPROVAL_MCP_URL` | `https://vet402.com/mcp` | Streamable HTTP endpoint for approval requests. Tests point this at a local mock. |
 | `VET402_PAYMENT_RPC_URL` | public RPC of the chain | JSON-RPC read when it is unclear whether a payment went through. |
 | `VET402_PAID_CONTENT_DIR` | `vet402-paid-<user id>` in the system's temporary directory | Where answers that do not fit in the result are saved. The default directory is open to your user only, and the server deletes files there after 7 days. The system can clear it earlier. Name another directory for answers you want to keep. The server deletes nothing there. |
 
-### What a paid call returns (0.3.7)
+### Browser approval when spend rules block payment (0.4.0)
+
+When `VET402_SPEND_RULES` applies and a payment hits a daily total, hourly count, per-tx cap, or the server per-tx ceiling, the result may include `approval` with `url`, `id`, `expires_at`, and a one-time `retrieval_token`. The server sends only `url`, `method`, `network`, and `max_amount_usd` to vet402. The full URL, including query, is stored at vet402. `retrieval_token` is returned once and is not written to the spend ledger or logs. Open the link in a browser, then call `get_payment_approval` on the public MCP at vet402.com/mcp to receive the payment header. Set `VET402_APPROVAL_LINK=off` to disable this path. Owners place spend rules at the path named by `VET402_SPEND_RULES`.
+
+### What a paid call returns (0.4.0)
 
 `safe_pay` and `pay_if_trusted` return two fields to read first.
 
