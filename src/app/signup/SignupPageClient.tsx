@@ -241,7 +241,7 @@ export default function SignupPageClient({ keylessDailySuccessFragment, keylessD
         {/* 2026-07-27 growth施策(週次)の見出しはスコアだけを入口にしていた。
             2026-10-21 A-07: 無料鍵は受取人スコア、リソース判定は鍵なし、の2文。
             2026-12-25: 見出しと前置きは、サーバーから呼ぶ人が鍵で得る物を先に言う。鍵なしの説明はフォームの後に残す。
-            2026-12-08 UI 監査 P1-3: 360 幅で Email 欄が1画面目に入るよう、前置きは1行。
+            2026-12-08 UI 監査 P1-3: 360 幅で Email 欄が1画面目に入るよう、前置きは短く。
             鍵なしの説明・日次の上限・利用者の条件はフォームの後へ。
             ダッシュは使わない。eyebrow の "Vouch" は削除済み。 */}
         <h1 className="page-title mt-8 max-w-[42ch]">
@@ -414,10 +414,10 @@ export default function SignupPageClient({ keylessDailySuccessFragment, keylessD
       </form>
 
       <p className="mx-auto mt-6 max-w-[56ch] text-center text-brand-lift">
-        With a key, <code>POST /api/v1/check/batch</code> checks up to 100 URLs in one request, and
+        <code>POST /api/v1/check/batch</code> needs a key. It checks up to 100 URLs in one request, and
         each valid item counts as one keyed call.
         A key spends the monthly quota on keyed calls, including a decision sent with the key.
-        Seller checks need no key. The observatory, a resource decision, and payee lookup stay public without one.{" "}
+        Checking one seller at a time needs no key. The observatory, a resource decision, and payee lookup stay public without one.{" "}
         <Link href="/observatory/methodology" className="doc-link">
           How a measurement is counted
         </Link>

@@ -9,7 +9,8 @@ import { KEYLESS_DAILY_FREE_LIMIT } from "@/lib/keyless-daily/config";
 const page = readFileSync("src/app/signup/SignupPageClient.tsx", "utf8");
 
 test("the batch size on the page is the size the route accepts", () => {
-  assert.ok(page.includes(`checks up to ${CHECK_BATCH_MAX_ITEMS} URLs in one request`));
+  const at = page.indexOf(`checks up to ${CHECK_BATCH_MAX_ITEMS} URLs in one request`);
+  assert.ok(at > page.indexOf("</form>"));
 });
 
 test("the daily limit in the lead is the configured one, and is left out when the limit is off", () => {
@@ -26,6 +27,8 @@ test("the daily limit in the lead is the configured one, and is left out when th
 });
 
 test("the no-key facts stay on the page, after the form", () => {
-  assert.ok(page.indexOf("Seller checks need no key.") > page.indexOf("</form>"));
-  assert.ok(page.indexOf("keylessDailyPreface ?") < page.indexOf("<form"));
+  assert.ok(page.indexOf("Checking one seller at a time needs no key.") > page.indexOf("</form>"));
+  const lead = page.indexOf("{keylessDailyPreface ? ` ${keylessDailyPreface}` : null}");
+  assert.ok(lead > 0 && lead < page.indexOf("<form"));
+  assert.ok(readFileSync("src/app/signup/page.tsx", "utf8").includes("keylessDailyPreface={signupKeylessDailyPreface()}"));
 });
