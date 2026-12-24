@@ -15,13 +15,14 @@ import {
   enrichToolPayloadWithApproval,
   refusalTriggersApprovalLink,
   APPROVAL_BASE_USDC,
+  APPROVAL_REQUEST_TIMEOUT_MS,
 } from "../dist/approval-request.js";
 import { BASE_USDC } from "../../sdk/dist/index.js";
 import { getSpendLedgerSetup, resetSpendLedgerEnvForTests, SPEND_RULES_ENV, SPEND_DIR_ENV } from "../dist/spend-ledger-env.js";
 import { resetSessionSpendForTests } from "../dist/policy-env.js";
 import { callMcpTool } from "./helpers/call-mcp-tool.mjs";
 import { rulesFile, RESOURCE, RESOURCE_ID, PAYEE, okAccept } from "../../sdk/test/_spend-ledger-pay-harness.mjs";
-import { parseSpendLedgerFile } from "../../sdk/dist/spend-ledger.js";
+import { parseSpendLedgerFile, SpendLedgerRefusal } from "../../sdk/dist/spend-ledger.js";
 
 test.beforeEach(() => {
   resetSessionSpendForTests();
@@ -58,6 +59,49 @@ test("refusalTriggersApprovalLink ignores spend_rule_refused when spend_rule is 
   assert.equal(refusalTriggersApprovalLink(["spend_rule_refused"], undefined), false);
   assert.equal(refusalTriggersApprovalLink(["spend_rule_refused"], "deny_pay_to"), false);
   assert.equal(refusalTriggersApprovalLink(["spend_rule_refused"], "max_per_tx"), true);
+});
+
+test("MCP client: invalid approval MCP URL is connect_failed", async () => {
+  const bad = await callPublicApprovalMcp(
+    { url: RESOURCE, method: "GET", network: "eip155:8453", max_amount_usd: 0.06 },
+    { mcpUrl: "notaurl", nowMs: Date.now(), fetch: globalThis.fetch },
+  );
+  assert.equal(bad.kind, "connect_failed");
+});
+
+test("#36 timeout keeps hold and passes getNowMs into the MCP client", async () => {
+  const spendDir = mkdtempSync(join(tmpdir(), "appr-36-"));
+  const rulesPath = rulesFile(mkdtempSync(join(tmpdir(), "appr-36r-")), 0.05);
+  const env = envWithRules(spendDir, rulesPath);
+  const setup = await getSpendLedgerSetup(env);
+  let t = HOLD_FACTS.nowMs;
+  const getNowMs = () => t;
+  const out = await offerApprovalOnSpendRefusal({
+    env,
+    setup,
+    ledger: setup.ledger,
+    nowMs: t,
+    url: RESOURCE,
+    method: "GET",
+    resourceId: RESOURCE_ID,
+    payer: HOLD_FACTS.payer,
+    hasCustomHeaders: false,
+    solanaPayee: false,
+    refuseReasons: ["spend_rule_refused"],
+    spendRule: "max_per_day",
+    x402Accept: { network: "eip155:8453", amount: "60000", payTo: PAYEE, asset: okAccept.asset },
+    approvalHoldFacts: { ...HOLD_FACTS, requestKey: "f".repeat(64) },
+    getNowMs,
+    callApprovalMcp: async (_args, opts) => {
+      assert.equal(typeof opts.getNowMs, "function");
+      t += APPROVAL_REQUEST_TIMEOUT_MS + 1;
+      assert.equal(opts.getNowMs(), t);
+      return { kind: "timeout" };
+    },
+  });
+  assert.equal(out?.approval_error, "unreachable");
+  const ledger = parseSpendLedgerFile(JSON.parse(readFileSync(join(spendDir, "ledger-v1.json"), "utf8")));
+  assert.ok(ledger?.rows.some((r) => r.kind === "approval_hold" && r.state === "reserved"));
 });
 
 test("MCP client: connection failure is unreachable; failed tool after connect is not confused with pre-connect", async () => {
@@ -287,6 +331,46 @@ test("#30 ineligible cases perform zero approval MCP calls", async () => {
   });
   assert.equal(big?.approval_error, "not_eligible");
   assert.equal(calls, 0);
+});
+
+test("ledger finalize failure still returns link with ledger note", async () => {
+  const spendDir = mkdtempSync(join(tmpdir(), "appr-fin-"));
+  const rulesPath = rulesFile(mkdtempSync(join(tmpdir(), "appr-fin-r-")), 0.05);
+  const env = envWithRules(spendDir, rulesPath);
+  const setup = await getSpendLedgerSetup(env);
+  const out = await offerApprovalOnSpendRefusal({
+    env,
+    setup,
+    ledger: {
+      beginApprovalHold: async () => ({ ok: true, rowId: "row-1" }),
+      finalizeApprovalHold: async (input) =>
+        input.approvalUrl !== undefined
+          ? { ok: false, refusal: new SpendLedgerRefusal("spend_ledger_unwritable") }
+          : { ok: true },
+    },
+    nowMs: HOLD_FACTS.nowMs,
+    url: RESOURCE,
+    method: "GET",
+    resourceId: RESOURCE_ID,
+    payer: HOLD_FACTS.payer,
+    hasCustomHeaders: false,
+    solanaPayee: false,
+    refuseReasons: ["spend_rule_refused"],
+    spendRule: "max_per_day",
+    x402Accept: { network: "eip155:8453", amount: "60000", payTo: PAYEE, asset: okAccept.asset },
+    approvalHoldFacts: { ...HOLD_FACTS, requestKey: "g".repeat(64) },
+    callApprovalMcp: async () => ({
+      kind: "ok",
+      body: {
+        approval_url: "https://vet402.com/approve/ledger_note_test",
+        approval_id: "ledger_note_test",
+        expires_at: new Date(HOLD_FACTS.nowMs + 900_000).toISOString(),
+        retrieval_token: "once",
+      },
+    }),
+  });
+  assert.equal(out?.approval?.url, "https://vet402.com/approve/ledger_note_test");
+  assert.match(out?.summaryLines.join(" "), /could not be recorded in the ledger/i);
 });
 
 test("#31 ledger file never stores retrieval_token", async () => {

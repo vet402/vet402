@@ -434,6 +434,9 @@ export function ledgerRowsToSpendRecords(rows, nowMs) {
 export function pruneSpendLedgerRows(rows, nowMs) {
     const cutoff = nowMs - PRUNE_AFTER_MS;
     return rows.filter((row) => {
+        if (row.kind === "approval_hold" && row.state === "reserved" && !isApprovalHoldActive(row, nowMs)) {
+            return false;
+        }
         if (row.state === "reserved" || row.state === "unknown")
             return true;
         if (row.at >= cutoff || row.updatedAt >= cutoff)

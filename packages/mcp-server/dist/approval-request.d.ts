@@ -38,6 +38,7 @@ export type OfferApprovalInput = {
     allowRepeatPayment?: boolean;
     fetch?: typeof fetch;
     callApprovalMcp?: typeof callPublicApprovalMcp;
+    getNowMs?: () => number;
 };
 export type OfferApprovalResult = {
     approval: ApprovalPayload | null;
@@ -104,6 +105,7 @@ export declare function enrichToolPayloadWithApproval(payload: Record<string, un
     allowRepeatPayment?: boolean;
     fetch?: typeof fetch;
     callApprovalMcp?: typeof callPublicApprovalMcp;
+    getNowMs?: () => number;
 }): Promise<Record<string, unknown>>;
 export declare function stripInternalApprovalFields<T extends Record<string, unknown>>(payload: T): T;
 export declare function mergeApprovalIntoToolJson<T extends Record<string, unknown>>(payload: T, approval: OfferApprovalResult): T & {

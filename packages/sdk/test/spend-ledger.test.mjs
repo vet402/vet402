@@ -7,6 +7,8 @@ import {
   ledgerRowsToSpendRecords,
   parseSpendLedgerFile,
   pruneSpendLedgerRows,
+  APPROVAL_HOLD_TTL_MS,
+  isApprovalHoldActive,
   reservePaymentOnLedger,
   finishPaymentOnLedger,
   sumLedgerMicrosInDay,
@@ -326,4 +328,19 @@ test("bigint ledger totals block reservePaymentOnLedger enforced caps", () => {
   assert.equal(denied.ok, false);
   assert.equal(denied.refusal.code, "spend_rule_refused");
   assert.equal(denied.refusal.spendRule, "max_per_day");
+});
+
+test("pruneSpendLedgerRows drops expired approval_hold at 25m boundary", () => {
+  const hold = row({
+    kind: "approval_hold",
+    amountMicros: "0",
+    at: NOW - APPROVAL_HOLD_TTL_MS - 1,
+  });
+  const paymentReserved = row({ id: "pay-r", at: NOW - APPROVAL_HOLD_TTL_MS - 1 });
+  assert.equal(isApprovalHoldActive(hold, NOW), false);
+  assert.equal(isApprovalHoldActive(row({ ...hold, at: NOW - APPROVAL_HOLD_TTL_MS }), NOW), true);
+  assert.equal(isApprovalHoldActive(row({ ...hold, at: NOW - APPROVAL_HOLD_TTL_MS + 1000 }), NOW), true);
+  const pruned = pruneSpendLedgerRows([hold, paymentReserved], NOW);
+  assert.equal(pruned.some((r) => r.kind === "approval_hold"), false);
+  assert.equal(pruned.some((r) => r.id === "pay-r"), true);
 });

@@ -60,7 +60,11 @@ export type OfferApprovalInput = {
   allowRepeatPayment?: boolean;
   fetch?: typeof fetch;
   callApprovalMcp?: typeof callPublicApprovalMcp;
+  getNowMs?: () => number;
 };
+
+const APPROVAL_LINK_LEDGER_RECORD_FAILED =
+  "This approval link could not be recorded in the ledger. Calling again will not return the same link.";
 
 export type OfferApprovalResult = {
   approval: ApprovalPayload | null;
@@ -98,11 +102,19 @@ export function refusalTriggersApprovalLink(reasons: string[], spendRule?: strin
   return false;
 }
 
+function microsToDecimalUsdString(micros: bigint): string {
+  const whole = micros / 1_000_000n;
+  const frac = micros % 1_000_000n;
+  let fracStr = frac.toString().padStart(6, "0");
+  while (fracStr.endsWith("0") && fracStr.length > 0) fracStr = fracStr.slice(0, -1);
+  return fracStr.length === 0 ? `${whole}` : `${whole}.${fracStr}`;
+}
+
 function atomicUsdcToMaxAmountUsd(amount: string): number | null {
   if (!/^\d+$/.test(amount)) return null;
   const micros = BigInt(amount);
   if (micros > MAX_APPROVAL_MICROS) return null;
-  return Number(micros) / 1_000_000;
+  return Number(microsToDecimalUsdString(micros));
 }
 
 export function approvalEligibility(
@@ -185,10 +197,11 @@ export async function callPublicApprovalMcp(
   const getNowMs = opts.getNowMs ?? (() => Date.now());
   const deadline = opts.deadlineMs ?? opts.nowMs + APPROVAL_REQUEST_TIMEOUT_MS;
   const remainingMs = () => Math.max(0, deadline - getNowMs());
-  const transport = new StreamableHTTPClientTransport(new URL(opts.mcpUrl), { fetch: fetchFn });
+  let transport: StreamableHTTPClientTransport | undefined;
   const client = new Client({ name: "vet402-mcp-local", version: "0.0.0" }, { capabilities: {} });
   let connected = false;
   try {
+    transport = new StreamableHTTPClientTransport(new URL(opts.mcpUrl), { fetch: fetchFn });
     await raceWithDeadline(client.connect(transport), remainingMs());
     connected = true;
     const result = await raceWithDeadline(
@@ -216,7 +229,7 @@ export async function callPublicApprovalMcp(
     if (!connected) return { kind: "connect_failed" };
     return { kind: "unreachable" };
   } finally {
-    await transport.close().catch(() => undefined);
+    if (transport !== undefined) await transport.close().catch(() => undefined);
   }
 }
 
@@ -338,6 +351,7 @@ export async function offerApprovalOnSpendRefusal(input: OfferApprovalInput): Pr
     ...(input.allowRepeatPayment === true ? { allowRepeatPayment: true } : {}),
   };
 
+  const getNowMs = input.getNowMs ?? (() => Date.now());
   const held = await input.ledger.beginApprovalHold(holdInput);
   if (!held.ok) {
     if (PREVIOUS_PAYMENT_REFUSAL.has(held.refusal.code)) {
@@ -349,7 +363,18 @@ export async function offerApprovalOnSpendRefusal(input: OfferApprovalInput): Pr
       };
     }
     if (held.refusal.code === "approval_pending" && held.refusal.pendingRow !== undefined) {
-      const stored = approvalUrlFromStoredRow(held.refusal.pendingRow);
+      let pendingRow = held.refusal.pendingRow;
+      const waitUntil = input.nowMs + APPROVAL_REQUEST_TIMEOUT_MS;
+      while (approvalUrlFromStoredRow(pendingRow) === null && getNowMs() < waitUntil) {
+        await new Promise((resolve) => setTimeout(resolve, 25));
+        const retry = await input.ledger.beginApprovalHold(holdInput);
+        if (!retry.ok && retry.refusal.code === "approval_pending" && retry.refusal.pendingRow !== undefined) {
+          pendingRow = retry.refusal.pendingRow;
+        } else {
+          break;
+        }
+      }
+      const stored = approvalUrlFromStoredRow(pendingRow);
       if (stored !== null) {
         return {
           approval: stored,
@@ -401,6 +426,7 @@ export async function offerApprovalOnSpendRefusal(input: OfferApprovalInput): Pr
     fetch: input.fetch,
     nowMs: input.nowMs,
     deadlineMs: input.nowMs + APPROVAL_REQUEST_TIMEOUT_MS,
+    getNowMs,
   });
 
   if (response.kind === "ok") {
@@ -414,12 +440,26 @@ export async function offerApprovalOnSpendRefusal(input: OfferApprovalInput): Pr
         reasonCodes: input.refuseReasons,
       };
     }
-    await input.ledger.finalizeApprovalHold({
+    const finalized = await input.ledger.finalizeApprovalHold({
       nowMs: input.nowMs,
       rowId: held.rowId,
       approvalUrl: approval.url,
       approvalExpiresAt: approval.expires_at,
     });
+    if (!finalized.ok) {
+      return {
+        approval,
+        approval_error: null,
+        summaryLines: withApprovalHint(
+          [
+            "Spending is blocked by the owner's rules. A browser approval link is available.",
+            APPROVAL_LINK_LEDGER_RECORD_FAILED,
+          ],
+          approval,
+        ),
+        reasonCodes: input.refuseReasons,
+      };
+    }
     return {
       approval,
       approval_error: null,
@@ -567,6 +607,7 @@ export async function enrichToolPayloadWithApproval(
     allowRepeatPayment?: boolean;
     fetch?: typeof fetch;
     callApprovalMcp?: typeof callPublicApprovalMcp;
+    getNowMs?: () => number;
   },
 ): Promise<Record<string, unknown>> {
   const signed = payload.signed === true;
@@ -619,6 +660,7 @@ export async function enrichToolPayloadWithApproval(
     allowRepeatPayment: options.allowRepeatPayment,
     fetch: options.fetch,
     callApprovalMcp: options.callApprovalMcp,
+    getNowMs: options.getNowMs,
   });
   if (offer === null) {
     const fallback = offerApprovalWithoutMcpCall(payload, options);

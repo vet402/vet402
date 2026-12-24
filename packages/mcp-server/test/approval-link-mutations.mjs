@@ -19,37 +19,46 @@ const original = readFileSync(TARGET, "utf8");
 
 const MUTATIONS = [
   {
-    id: "M1_strip_internal_fields",
-    desc: "stop stripping x402_accept from tool JSON",
+    id: "M1_write_retrieval_token_to_ledger",
+    desc: "store retrieval_token in approvalExpiresAt on the ledger row",
     apply: (s) =>
       s.replace(
-        "  const { x402_accept: _x402, approval_hold_facts: _facts, ...rest } = payload;\n  return rest as T;",
-        "  return payload;",
+        "approvalExpiresAt: approval.expires_at,",
+        "approvalExpiresAt: approval.expires_at + (approval.retrieval_token ?? \"\"),",
       ),
   },
   {
-    id: "M2_preconnect_keep_hold",
-    desc: "keep hold row on connect_failed",
-    apply: (s) => s.replace(
-      'if (response.kind === "connect_failed") {\n    await input.ledger.finalizeApprovalHold({ nowMs: input.nowMs, rowId: held.rowId, drop: true });',
-      'if (response.kind === "connect_failed") {\n    await input.ledger.finalizeApprovalHold({ nowMs: input.nowMs, rowId: held.rowId });',
-    ),
+    id: "M2_request_before_hold",
+    desc: "call approval MCP before beginApprovalHold",
+    apply: (s) => {
+      const holdStart = "  const held = await input.ledger.beginApprovalHold(holdInput);";
+      const callStart = "  const mcpUrl = (input.env[APPROVAL_MCP_URL_ENV]";
+      const responseEnd = '  if (response.kind === "ok") {';
+      const iHold = s.indexOf(holdStart);
+      const iCall = s.indexOf(callStart);
+      const iEnd = s.indexOf(responseEnd);
+      if (iHold < 0 || iCall < 0 || iEnd < iCall) return s;
+      const holdSection = s.slice(iHold, iCall);
+      const callSection = s.slice(iCall, iEnd);
+      return s.slice(0, iHold) + callSection + holdSection + s.slice(iEnd);
+    },
   },
   {
-    id: "M3_missing_spend_rule_triggers",
-    desc: "approval without spend_rule on spend_rule_refused",
-    apply: (s) => s.replace(
-      "if (spendRule === undefined) return false;",
-      "if (spendRule === undefined) return true;",
-    ),
-  },
-  {
-    id: "M4_untrusted_url_drops_hold",
-    desc: "drop hold when approval URL is untrusted",
+    id: "M3_ignore_existing_approval_hold",
+    desc: "skip approval_pending reuse and call MCP again",
     apply: (s) =>
       s.replace(
-        "    if (approval === null) {\n      return {",
-        "    if (approval === null) {\n      await input.ledger.finalizeApprovalHold({ nowMs: input.nowMs, rowId: held.rowId, drop: true });\n      return {",
+        "      if (stored !== null) {\n        return {",
+        "      if (false && stored !== null) {\n        return {",
+      ),
+  },
+  {
+    id: "M4_drop_hold_without_answer",
+    desc: "drop hold row on timeout and unreachable after connect",
+    apply: (s) =>
+      s.replace(
+        '  const timeoutMsg =\n    response.kind === "timeout"',
+        '  await input.ledger.finalizeApprovalHold({ nowMs: input.nowMs, rowId: held.rowId, drop: true });\n  const timeoutMsg =\n    response.kind === "timeout"',
       ),
   },
 ];

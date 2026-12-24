@@ -14,6 +14,7 @@ const BASE_MAINNET = "eip155:8453";
 export const APPROVAL_BASE_USDC = "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913";
 const MAX_APPROVAL_USD = 5;
 const MAX_APPROVAL_MICROS = 5000000n;
+const APPROVAL_LINK_LEDGER_RECORD_FAILED = "This approval link could not be recorded in the ledger. Calling again will not return the same link.";
 export function approvalLinkFeatureEnabled(env, setup) {
     const raw = env[APPROVAL_LINK_ENV]?.trim() ?? "";
     if (/^off$/i.test(raw))
@@ -46,13 +47,21 @@ export function refusalTriggersApprovalLink(reasons, spendRule) {
         return true;
     return false;
 }
+function microsToDecimalUsdString(micros) {
+    const whole = micros / 1000000n;
+    const frac = micros % 1000000n;
+    let fracStr = frac.toString().padStart(6, "0");
+    while (fracStr.endsWith("0") && fracStr.length > 0)
+        fracStr = fracStr.slice(0, -1);
+    return fracStr.length === 0 ? `${whole}` : `${whole}.${fracStr}`;
+}
 function atomicUsdcToMaxAmountUsd(amount) {
     if (!/^\d+$/.test(amount))
         return null;
     const micros = BigInt(amount);
     if (micros > MAX_APPROVAL_MICROS)
         return null;
-    return Number(micros) / 1_000_000;
+    return Number(microsToDecimalUsdString(micros));
 }
 export function approvalEligibility(input) {
     if (input.solanaPayee)
@@ -116,10 +125,11 @@ export async function callPublicApprovalMcp(args, opts) {
     const getNowMs = opts.getNowMs ?? (() => Date.now());
     const deadline = opts.deadlineMs ?? opts.nowMs + APPROVAL_REQUEST_TIMEOUT_MS;
     const remainingMs = () => Math.max(0, deadline - getNowMs());
-    const transport = new StreamableHTTPClientTransport(new URL(opts.mcpUrl), { fetch: fetchFn });
+    let transport;
     const client = new Client({ name: "vet402-mcp-local", version: "0.0.0" }, { capabilities: {} });
     let connected = false;
     try {
+        transport = new StreamableHTTPClientTransport(new URL(opts.mcpUrl), { fetch: fetchFn });
         await raceWithDeadline(client.connect(transport), remainingMs());
         connected = true;
         const result = await raceWithDeadline(client.request({ method: "tools/call", params: { name: "request_payment_approval", arguments: args } }, CallToolResultSchema), remainingMs());
@@ -146,7 +156,8 @@ export async function callPublicApprovalMcp(args, opts) {
         return { kind: "unreachable" };
     }
     finally {
-        await transport.close().catch(() => undefined);
+        if (transport !== undefined)
+            await transport.close().catch(() => undefined);
     }
 }
 function approvalUrlFromStoredRow(row) {
@@ -262,6 +273,7 @@ export async function offerApprovalOnSpendRefusal(input) {
         testnet: ledgerTestnetForNetwork(input.approvalHoldFacts.network),
         ...(input.allowRepeatPayment === true ? { allowRepeatPayment: true } : {}),
     };
+    const getNowMs = input.getNowMs ?? (() => Date.now());
     const held = await input.ledger.beginApprovalHold(holdInput);
     if (!held.ok) {
         if (PREVIOUS_PAYMENT_REFUSAL.has(held.refusal.code)) {
@@ -273,7 +285,19 @@ export async function offerApprovalOnSpendRefusal(input) {
             };
         }
         if (held.refusal.code === "approval_pending" && held.refusal.pendingRow !== undefined) {
-            const stored = approvalUrlFromStoredRow(held.refusal.pendingRow);
+            let pendingRow = held.refusal.pendingRow;
+            const waitUntil = input.nowMs + APPROVAL_REQUEST_TIMEOUT_MS;
+            while (approvalUrlFromStoredRow(pendingRow) === null && getNowMs() < waitUntil) {
+                await new Promise((resolve) => setTimeout(resolve, 25));
+                const retry = await input.ledger.beginApprovalHold(holdInput);
+                if (!retry.ok && retry.refusal.code === "approval_pending" && retry.refusal.pendingRow !== undefined) {
+                    pendingRow = retry.refusal.pendingRow;
+                }
+                else {
+                    break;
+                }
+            }
+            const stored = approvalUrlFromStoredRow(pendingRow);
             if (stored !== null) {
                 return {
                     approval: stored,
@@ -322,6 +346,7 @@ export async function offerApprovalOnSpendRefusal(input) {
         fetch: input.fetch,
         nowMs: input.nowMs,
         deadlineMs: input.nowMs + APPROVAL_REQUEST_TIMEOUT_MS,
+        getNowMs,
     });
     if (response.kind === "ok") {
         const approval = approvalFromMcpBody(response.body, input.env);
@@ -334,12 +359,23 @@ export async function offerApprovalOnSpendRefusal(input) {
                 reasonCodes: input.refuseReasons,
             };
         }
-        await input.ledger.finalizeApprovalHold({
+        const finalized = await input.ledger.finalizeApprovalHold({
             nowMs: input.nowMs,
             rowId: held.rowId,
             approvalUrl: approval.url,
             approvalExpiresAt: approval.expires_at,
         });
+        if (!finalized.ok) {
+            return {
+                approval,
+                approval_error: null,
+                summaryLines: withApprovalHint([
+                    "Spending is blocked by the owner's rules. A browser approval link is available.",
+                    APPROVAL_LINK_LEDGER_RECORD_FAILED,
+                ], approval),
+                reasonCodes: input.refuseReasons,
+            };
+        }
         return {
             approval,
             approval_error: null,
@@ -495,6 +531,7 @@ export async function enrichToolPayloadWithApproval(payload, options) {
         allowRepeatPayment: options.allowRepeatPayment,
         fetch: options.fetch,
         callApprovalMcp: options.callApprovalMcp,
+        getNowMs: options.getNowMs,
     });
     if (offer === null) {
         const fallback = offerApprovalWithoutMcpCall(payload, options);
