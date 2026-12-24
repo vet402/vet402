@@ -64,6 +64,12 @@ export const FIND_JOB_GATE_RULES_ROW = { version: "2026-12-12.3", effectiveAtUtc
  */
 export const L2_SIBLING_DELIVERY_RULES_ROW = { version: "2026-12-24.1", effectiveAtUtc: "2026-12-24T10:00:00.000Z" } as const;
 
+/**
+ * 2026-12-24.2  この出品に L0 プローブが 1 件も無いときだけ、同じ resource_key・method・network・pay_to の
+ *               兄弟の最新プローブ 1 本が指す出品の L0 をそのまま使う。自身に 1 件でもあれば今までどおり。
+ */
+export const L0_SIBLING_PROBE_RULES_ROW = { version: "2026-12-24.2", effectiveAtUtc: "2026-12-24T12:00:00.000Z" } as const;
+
 export const LATER_RULES_ROWS: readonly { version: string; effectiveAtUtc: string }[] = [
   { version: "2026-12-08.1", effectiveAtUtc: "2026-12-08T00:00:00.000Z" },
   ASYNC_RESULT_RULES_ROW,
@@ -72,6 +78,7 @@ export const LATER_RULES_ROWS: readonly { version: string; effectiveAtUtc: strin
   FIND_JOB_FIT_RULES_ROW,
   FIND_JOB_GATE_RULES_ROW,
   L2_SIBLING_DELIVERY_RULES_ROW,
+  L0_SIBLING_PROBE_RULES_ROW,
 ];
 
 /** 2026-12-08.2 の発効（ミリ秒）。取りに行って届いた 202 を数え始める時刻・cron が取りに行き始める時刻。 */
