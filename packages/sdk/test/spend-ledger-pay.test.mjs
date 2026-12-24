@@ -740,7 +740,10 @@ test("§7 test 7: after kill-at-wallet, expired unused on chain → one signatur
   assert.equal(r.signed, true);
 });
 
-test("§7 test 21: safePay alt seller truncated answer → restart reversed → signs 0", async () => {
+for (const [label, paid, limits] of [
+  ["truncated answer", undefined, { maxResponseBytes: 4 }],
+  ["500 answer", "fail500", {}],
+]) test(`§7 test 21: safePay alt seller ${label} → restart reversed → signs 0`, async () => {
   const ledgerDir = freshDir("slp21-");
   const ledger = createTestSpendLedger(ledgerDir, 5);
   const w = world({
@@ -748,11 +751,12 @@ test("§7 test 21: safePay alt seller truncated answer → restart reversed → 
       { url: SAFE_B, hash: SAFE_H },
       { url: SAFE_C, hash: SAFE_H },
     ]),
-    [SAFE_B]: allowSeller(1, { paid: "fail500" }),
+    [SAFE_B]: allowSeller(1, paid === undefined ? {} : { paid }),
     [SAFE_C]: allowSeller(2),
   });
   resetPaymentGuardForTests();
-  await safePay(SAFE_A, undefined, {
+  const first = await safePay(SAFE_A, undefined, {
+    ...limits,
     account: w.signer,
     fetch: w.fetchImpl,
     spendLedger: ledger,
@@ -760,6 +764,7 @@ test("§7 test 21: safePay alt seller truncated answer → restart reversed → 
     chainCheckMs: 0,
   });
   assert.equal(w.seen.eip3009.length, 1);
+  assert.notEqual(first.status, "paid");
   const origKey = await paymentRequestKey({
     network: "eip155:8453",
     payer: String(w.signer.address),
@@ -769,6 +774,7 @@ test("§7 test 21: safePay alt seller truncated answer → restart reversed → 
   const expectedJobKey = await spendLedgerRequestKey(origKey, false, "eip155:8453", String(w.signer.address));
   const fileAfterPay = parseSpendLedgerFile(JSON.parse(readFileSync(join(ledgerDir, "ledger-v1.json"), "utf8")));
   assert.equal(fileAfterPay.rows.some((row) => row.jobKeys.includes(expectedJobKey)), true);
+  assert.equal(fileAfterPay.rows.some((row) => row.state === "released"), false);
   const retry = runWorker({ mode: "safe_pay_round2", dir: ledgerDir, rpcUrl: RPC_TEST });
   assert.equal(retry.status, 0, retry.stderr);
   const retry21 = retry.stdout.split("|");
