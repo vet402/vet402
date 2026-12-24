@@ -326,7 +326,13 @@ export default async function ConnectPage() {
             </li>
           </ol>
           <MonoCode code={CONNECT_CELO_CODE_KEYED} label="TypeScript: hook line with a server API key" />
-          <p className={styles.intro}>{CONNECT_CELO_KEYED_FACTS}</p>
+          <p className={styles.intro}>
+            {CONNECT_CELO_KEYED_FACTS}{" "}
+            <Link href="/usage/monthly" className={styles.link}>
+              See the monthly totals
+            </Link>
+            .
+          </p>
         </section>
 
         <ConnectChooser choices={CONNECT_CHOICES} signupHref={CONNECT_SIGNUP_HREF} />

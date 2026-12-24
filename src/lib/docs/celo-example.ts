@@ -62,7 +62,6 @@ async function loadCeloExampleCandidateRows(): Promise<CeloExampleRow[]> {
   if (!db) throw new CeloExampleTransientError("celo_example_db_missing");
   const dp = deliveredPredicate("pu");
   const ledgerExclude = notDeliveryLedgerPurchaseSql("pu");
-  const visible = publicPurchaseVisible("pu");
   const raw = await db.execute(sql`
     WITH celo_listings AS (
       SELECT e.id, e.resource_url, e.method, e.pay_to, e.price_amount, e.price_asset, e.network
@@ -83,7 +82,7 @@ async function loadCeloExampleCandidateRows(): Promise<CeloExampleRow[]> {
       INNER JOIN celo_listings cl ON cl.id = pu.endpoint_id
       WHERE pu.attempted_at > now() - interval '30 days'
         AND pu.network = ${CELO_EXAMPLE_NETWORK}
-        AND ${sql.raw(visible)}
+        AND ${sql.raw(publicPurchaseVisible("pu"))}
         AND ${sql.raw(ledgerExclude)}
         AND ${sql.raw(dp)}
       ORDER BY pu.endpoint_id, pu.attempted_at DESC, pu.id ASC
@@ -137,31 +136,21 @@ async function matchesPublicDecisionUrl(row: CeloExampleRow): Promise<boolean> {
   return matchedId !== null && matchedId.toLowerCase() === row.id.toLowerCase();
 }
 
+/** 期限で切る。時間切れは投げ（キャッシュさせない）、「1 件も無い」の null はそのまま返す（キャッシュしてよい）。 */
 async function raceCeloExamplePick(deadlineMs: number, work: () => Promise<CeloPublicExample | null>): Promise<CeloPublicExample | null> {
   let timer: ReturnType<typeof setTimeout> | undefined;
   const task = work();
-  task.then(
-    () => {},
-    () => {},
-  );
+  // 期限の後に失敗しても unhandled rejection にしない。
+  task.catch(() => {});
   try {
-    const timeout = new Promise<null>((resolve) => {
-      timer = setTimeout(() => resolve(null), deadlineMs);
-    });
-  const result = await Promise.race([
-      task.then((value) => {
-        if (timer) clearTimeout(timer);
-        return value;
+    return await Promise.race([
+      task,
+      new Promise<never>((_, reject) => {
+        timer = setTimeout(() => reject(new CeloExampleTransientError("celo_example_timeout")), deadlineMs);
       }),
-      timeout,
     ]);
-    if (result === null) {
-      void task.catch(() => {});
-      throw new CeloExampleTransientError("celo_example_timeout");
-    }
-    return result;
   } finally {
-    if (timer) clearTimeout(timer);
+    clearTimeout(timer);
   }
 }
 

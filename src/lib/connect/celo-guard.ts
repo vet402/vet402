@@ -50,14 +50,14 @@ export const CONNECT_CELO_KEYED_HEADING = "Use a key on the server";
 export const CONNECT_CELO_KEYED_STEPS = [
   "Get a free API key.",
   "Put the secret in a server environment variable named VET402_API_KEY.",
-  `Replace the hook line in the sample below with the @vet402/sdk ${CONNECT_CELO_SDK_KEYED_VERSION} line that passes apiKey.`,
+  `Use @vet402/sdk ${CONNECT_CELO_SDK_KEYED_VERSION} or later and replace the hook line above with this one.`,
 ] as const;
 
 /** One-line change against CONNECT_CELO_CODE above; the connect page shows this snippet beside the keyless sample. */
 export const CONNECT_CELO_CODE_KEYED = CONNECT_CELO_HOOK_LINE_KEYED;
 
 export const CONNECT_CELO_KEYED_FACTS =
-  "The payment check before signing returns the same verdict with or without a key. With a key, each Celo answer that names ALLOW, WARN, or BLOCK counts toward the published monthly totals at /usage/monthly. Those counts use a separate meter from the monthly keyed GET /api/v1/decision allowance shown on the billing page.";
+  "The payment check before signing returns the same verdict with or without a key. With a key, each Celo answer that names ALLOW, WARN, or BLOCK is counted in the public monthly totals, which show a chain once 3 owners are counted. It does not use up the monthly keyed calls of your plan.";
 
 // VERDICT_DOCS.WARN ends with a sentence about guards that refuse a WARN. The hook on this page lets a WARN pay, so that sentence is left out here.
 const WARN_GUARD_SENTENCE = " The SDK and the middleware refuse a WARN unless you opt out.";
