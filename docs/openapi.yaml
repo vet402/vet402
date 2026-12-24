@@ -3006,7 +3006,9 @@ paths:
       tags: [Observatory]
       summary: Scan a 402 challenge before you sign — same verdict as GET /api/v1/check, plus per-accept terms
       description: |
-        Send the 402 an x402 seller returned, before you sign a payment. No API key.
+        Send the 402 an x402 seller returned, before you sign a payment. An API key is optional.
+        The same verdict is returned with or without a key. A missing, invalid or revoked key does not answer 401.
+        A valid key is counted separately for usage (not in `api_usage` or the keyless daily cap).
         The body is the 402 JSON body itself (with `accepts`), or
         `{ "challenge": <402 body or the base64 PAYMENT-REQUIRED header value>, "url"?: string, "method"?: string }`.
         x402 v1 accepts (`network: "base"`, `maxAmountRequired`, `resource`) and v2 accepts are read.
@@ -3027,7 +3029,11 @@ paths:
         (rate limit and lookup included, network and platform routing not included).
         vet402 publishes the cold-start time, and the p50, p90, p95 and p99 of the remaining probe calls on one seller, measured by its own probe with the run time, at https://vet402.com/data/presign-latency.json (null before the first published run), and apart from it, in distinct_sellers, the p50, p90, p95, p99 and max of the first check of sellers that delivered, one URL each, with the decision step (Server-Timing db_decide) in decide_ms. https://vet402.com/for/wallets shows the same numbers.
         vet402 does not store the 402 body or the URL. It adds 1 to a daily count per client name (route `rest:presign`).
-      security: []
+        With a valid API key, a fresh `200` whose `recommendation` is ALLOW, WARN or BLOCK and `not_in_catalog` is not true
+        also adds 1 to hook usage for that key and chain when the chain is known from `selected_network` in the body or the `network` query.
+      security:
+        - {}
+        - ApiKeyAuth: []
       parameters:
         - in: query
           name: network
@@ -3061,6 +3067,12 @@ paths:
                         - { type: string }
                     url: { type: string, maxLength: 2048, description: The https URL you called. }
                     method: { type: string, pattern: "^[A-Za-z]{1,10}$" }
+                    selected_network:
+                      type: string
+                      maxLength: 200
+                      description: >-
+                        Optional chain for keyed usage counting only. Same parsing as the network query.
+                        Does not change the verdict.
       responses:
         "200":
           description: Verdict from GET /api/v1/check and the per-accept terms.
@@ -8865,17 +8877,17 @@ paths:
     get:
       operationId: getMonthlyDecisionUsage
       tags: [Usage]
-      summary: Decision call counts for one published chain and one closed UTC month
+      summary: Keyed decision and payment hook call counts for one published chain and one closed UTC month
       description: |
-        Counts of decision API answers made with a key, for one published chain
-        and one closed UTC month. Figures come from keyed decision rows. The first
-        read after 00:00 UTC on the 3rd day of the next month stores the figures,
-        and later reads return that stored copy. Answers are summed by relation.
-        A labeled relation shows the number of owners. Fewer than 3 owners shows
-        <3 and leaves the call count out. An unclassified relation leaves the call
-        count out. This response lists keyed decision answers. Since 2026-11-26,
-        key-less calls with a known network are counted in client_usage_daily_network by UTC day,
-        client, route and network. Those counts are not in this response.
+        Counts of keyed decision API answers and payment hook calls, for one
+        published chain and one closed UTC month. The first read after 00:00 UTC
+        on the 3rd day of the next month stores the figures, and later reads
+        return that stored copy. Answers are summed by relation. Owner counts
+        cover both kinds of keyed use. A labeled relation shows the number of
+        owners. Fewer than 3 owners shows <3 and leaves both call counts out.
+        An unclassified relation leaves both call counts out. Key-less calls
+        with a known network are counted in client_usage_daily_network by UTC
+        day, client, route and network. Those counts are not in this response.
         The response leaves out the key, the email address, and the name.
         Key-less. 60 requests per minute.
         `chain` must be a published network id. `eip155:42220` is published.
@@ -8920,8 +8932,13 @@ paths:
                         calls:
                           type: integer
                           description: >
-                            Present for self, related, external, and prezenti_grantee when owners is an integer.
-                            Absent when owners is <3. Absent for an unclassified relation.
+                            Decision API call count. Present for self, related, external, and prezenti_grantee when
+                            owners is an integer. Absent when owners is <3. Absent for an unclassified relation.
+                        hook_calls:
+                          type: integer
+                          description: >
+                            Payment hook call count. Present under the same rules as calls. Zero when the month was
+                            frozen before hook counts were stored.
         "400":
           description: |
             `chain_required` when `chain` is missing. `chain_invalid` when
