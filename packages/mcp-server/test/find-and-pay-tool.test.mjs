@@ -1,0 +1,214 @@
+// find_and_pay: MCP tool over SDK quoteFindAndBuy / buyFindAndBuy.
+import test from "node:test";
+import assert from "node:assert/strict";
+import { spawn, spawnSync } from "node:child_process";
+import { mkdirSync, mkdtempSync, writeFileSync, readFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { runFindAndPayTool } from "../dist/find-and-pay-tool.js";
+import { runSafePayTool } from "../dist/safe-pay-tool.js";
+import { mcpSessionSpendBridge } from "../dist/session-spend-bridge.js";
+import { resetSessionSpendForTests, sessionCapUsd, tryReserveSessionSpend, sessionSpentTotal } from "../dist/policy-env.js";
+import { SPEND_DIR_ENV, SPEND_TEST_HOME_ENV } from "../dist/spend-ledger-env.js";
+import {
+  findBuyWorld,
+  makeLedger,
+  ledgerDir,
+  FIND_JOB,
+  SELLER_A,
+  SELLER_B,
+  basicSeller,
+} from "../../sdk/test/_find-and-buy-harness.mjs";
+import { world, payToOf } from "../../sdk/test/_safe-pay-harness.mjs";
+import { API } from "../../sdk/test/_safe-pay-harness.mjs";
+
+const PKG = join(dirname(fileURLToPath(import.meta.url)), "..");
+const FIND_Q = "weather";
+
+function freshHome() {
+  return mkdtempSync(join(tmpdir(), "fap-home-"));
+}
+
+function setup() {
+  const home = freshHome();
+  mkdirSync(join(home, "spend"), { recursive: true });
+  const ledger = makeLedger(home);
+  const env = {
+    VOUCH_API_URL: API,
+    [SPEND_TEST_HOME_ENV]: home,
+    [SPEND_DIR_ENV]: ledgerDir(home),
+    VOUCH_SESSION_MAX_USD: "10",
+  };
+  const spendSetup = {
+    ledger,
+    rulesActive: false,
+    spendDirOffBlocksPay: false,
+    sdkTooOldForRules: false,
+    spendRulesEnvInvalid: false,
+    spendDirEnvInvalid: false,
+    rulesSeenBlocksPay: false,
+    spendLedgerPeekUnreadable: false,
+    spendLedgerPeekPayUnreadableNotice: false,
+  };
+  return { home, env, spendSetup, spendDir: ledgerDir(home) };
+}
+
+function toolDeps(w, { env, spendSetup }) {
+  return { env, signer: w.account, spendSetup, fetch: w.fetch };
+}
+
+test("premise: session bridge and safe_pay share tryReserveSessionSpend", async () => {
+  resetSessionSpendForTests();
+  const cap = sessionCapUsd("0.02");
+  const bridge = mcpSessionSpendBridge("0.02");
+  assert.equal(tryReserveSessionSpend(0.01, cap), true);
+  assert.equal(bridge.tryReserve(10000n), true);
+  assert.equal(bridge.tryReserve(10000n), false);
+  assert.ok(sessionSpentTotal() <= 0.02 + 1e-9);
+});
+
+test("#1 buy q=paid or no_payment_required signs once", async () => {
+  resetSessionSpendForTests();
+  const { env, spendSetup } = setup();
+  const w = findBuyWorld({ [SELLER_A]: basicSeller(0) });
+  const out = await runFindAndPayTool({ q: FIND_Q, mode: "buy" }, toolDeps(w, { env, spendSetup }));
+  assert.ok(out.status === "paid" || out.status === "no_payment_required", JSON.stringify(out));
+  assert.equal(w.signs.length, 1);
+  assert.equal(out.payment_state === "paid" || out.status === "no_payment_required", true);
+});
+
+test("#2 same q twice signs once total", async () => {
+  resetSessionSpendForTests();
+  const { env, spendSetup } = setup();
+  const w = findBuyWorld({ [SELLER_A]: basicSeller(0) });
+  const d = toolDeps(w, { env, spendSetup });
+  await runFindAndPayTool({ q: FIND_Q, mode: "buy" }, d);
+  await runFindAndPayTool({ q: FIND_Q, mode: "buy" }, d);
+  assert.equal(w.signs.length, 1);
+});
+
+test("#4 mode=quote signs 0 and returns selected", async () => {
+  resetSessionSpendForTests();
+  const { env, spendSetup } = setup();
+  const w = findBuyWorld({ [SELLER_A]: basicSeller(0) });
+  const out = await runFindAndPayTool({ q: FIND_Q, mode: "quote" }, toolDeps(w, { env, spendSetup }));
+  assert.equal(w.signs.length, 0);
+  assert.ok(out.selected?.amount_usd);
+  assert.equal(out.next_action, "call_find_and_pay_buy_with_quote_id");
+  assert.deepEqual(out.reason_codes, []);
+});
+
+test("#5 quote then buy with quote_id signs once", async () => {
+  resetSessionSpendForTests();
+  const { env, spendSetup } = setup();
+  const w = findBuyWorld({ [SELLER_A]: basicSeller(0) });
+  const d = toolDeps(w, { env, spendSetup });
+  const q = await runFindAndPayTool({ q: FIND_Q, mode: "quote" }, d);
+  const b = await runFindAndPayTool({ q: FIND_Q, mode: "buy", quoteId: q.quote_id }, d);
+  assert.equal(w.signs.length, 1);
+  assert.ok(b.quote_bound);
+});
+
+test("#10 max_usd above env ceiling is clamped", async () => {
+  resetSessionSpendForTests();
+  const { env, spendSetup } = setup();
+  env.VOUCH_MAX_PER_TX_USD = "0.5";
+  const seen = [];
+  const w = findBuyWorld({ [SELLER_A]: basicSeller(0) });
+  const d = {
+    ...toolDeps(w, { env, spendSetup }),
+    loadSdk: async () => {
+      const sdk = await import("@vet402/sdk");
+      const origQ = sdk.quoteFindAndBuy;
+      const origB = sdk.buyFindAndBuy;
+      return {
+        ...sdk,
+        buyFindAndBuy: async (source, opts) => {
+          seen.push(opts.maxUsd);
+          return origB(source, opts);
+        },
+        quoteFindAndBuy: origQ,
+      };
+    },
+  };
+  await runFindAndPayTool({ q: FIND_Q, mode: "buy", maxUsd: 99 }, d);
+  assert.deepEqual(seen, [0.5]);
+});
+
+test("#12 find empty => find_empty", async () => {
+  resetSessionSpendForTests();
+  const { env, spendSetup } = setup();
+  const w = findBuyWorld({}, { findUrls: [] });
+  const out = await runFindAndPayTool({ q: FIND_Q, mode: "buy" }, toolDeps(w, { env, spendSetup }));
+  assert.equal(w.signs.length, 0);
+  assert.deepEqual(out.reason_codes, ["find_empty"]);
+  assert.equal(out.next_action, "rephrase_job_or_paste_url");
+});
+
+test("C buy with spend dir off signs 0", async () => {
+  resetSessionSpendForTests();
+  const { env, spendSetup } = setup();
+  const envOff = { ...env, [SPEND_DIR_ENV]: "off" };
+  const w = findBuyWorld({ [SELLER_A]: basicSeller(0) });
+  const out = await runFindAndPayTool({ q: FIND_Q, mode: "buy" }, { ...toolDeps(w, { env: envOff, spendSetup }), env: envOff });
+  assert.equal(w.signs.length, 0);
+  assert.deepEqual(out.reason_codes, ["spend_ledger_unreadable"]);
+});
+
+test("L session: safe_pay then find_and_pay buy respects shared cap", async () => {
+  resetSessionSpendForTests();
+  const { env, spendSetup } = setup();
+  env.VOUCH_SESSION_MAX_USD = "0.015";
+  const A = "https://a.example/v1/q";
+  const sw = world({ [A]: { verdict: "ALLOW", amount: "10000", payTo: payToOf(0), hash: "f".repeat(64) } });
+  await runSafePayTool({ url: A, maxUsd: 0.01 }, { env, signer: sw.signer, fetch: sw.fetchImpl, spendLedger: spendSetup.ledger });
+  assert.equal(sw.seen.eip3009.length, 1);
+  const w = findBuyWorld({ [SELLER_B]: basicSeller(1, "10000") });
+  const out = await runFindAndPayTool({ q: "other-job", mode: "buy", maxUsd: 0.01 }, toolDeps(w, { env, spendSetup }));
+  assert.equal(w.signs.length, 0);
+  assert.ok(out.reason_codes.includes("spend_rule_refused"));
+});
+
+test("M seller returns 200 without 402 => no_payment_required unsigned", async () => {
+  resetSessionSpendForTests();
+  const { env, spendSetup } = setup();
+  const w = findBuyWorld({ [SELLER_A]: { ...basicSeller(0), free: true } });
+  const out = await runFindAndPayTool({ q: FIND_Q, mode: "buy" }, toolDeps(w, { env, spendSetup }));
+  assert.equal(w.signs.length, 0);
+  assert.equal(out.status, "no_payment_required");
+});
+
+test("stdio tools/list includes find_and_pay", async () => {
+  const env = { ...process.env, VOUCH_API_URL: `${API}`, VET402_SPEND_DIR: "off", VET402_SPEND_RULES: "off" };
+  delete env.VOUCH_PAYER_PRIVATE_KEY;
+  const lines = [
+    { jsonrpc: "2.0", id: 1, method: "initialize", params: { protocolVersion: "2024-11-05", capabilities: {}, clientInfo: { name: "t", version: "0" } } },
+    { jsonrpc: "2.0", method: "notifications/initialized" },
+    { jsonrpc: "2.0", id: 2, method: "tools/list" },
+  ];
+  const child = spawn(process.execPath, [join(PKG, "dist/index.js")], { env, stdio: ["pipe", "pipe", "ignore"] });
+  let out = "";
+  child.stdout.on("data", (d) => { out += d; });
+  child.stdin.write(`${lines.map((l) => JSON.stringify(l)).join("\n")}\n`);
+  const got = await new Promise((resolve, reject) => {
+    const timer = setTimeout(() => reject(new Error("timeout")), 15_000);
+    child.stdout.on("data", () => {
+      const byId = {};
+      for (const line of out.split("\n")) {
+        try { const m = JSON.parse(line); if (m.id) byId[m.id] = m.result; } catch { /* */ }
+      }
+      if (byId[2]) { clearTimeout(timer); resolve(byId[2]); }
+    });
+  }).finally(() => child.kill());
+  const tool = got.tools.find((t) => t.name === "find_and_pay");
+  assert.ok(tool);
+  assert.doesNotMatch(tool.description, /\bwe\b|—|;/i);
+});
+
+test("B dual process same q: 10 rounds one sign total each", () => {
+  const root = mkdtempSync(join(tmpdir(), "fap-mp-"));
+  const worker = join(dirname(fileURLToPath(import.meta.url)), "find-and-pay-dual-mp-worker.mjs");
+  const out = spawnSync(process.execPath, [worker, root, "10"], { encoding: "utf8", timeout: 120_000 });
+  assert.equal(out.status, 0, out.stderr || out.stdout);
+});
