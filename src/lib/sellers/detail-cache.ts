@@ -8,7 +8,6 @@ import type { DeliveryCalendar } from "./delivery-calendar";
 import { buildDeliveryCalendar } from "./delivery-calendar";
 import {
   sellerHeadline as headlineFromListings,
-  sellerLastBoughtAt,
   sellerLastBoughtHeadline,
   type SellerDetail,
   type SellerListing,

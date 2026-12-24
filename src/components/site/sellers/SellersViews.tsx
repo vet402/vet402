@@ -96,9 +96,10 @@ export const TITLE_MAX = 60;
  */
 export function sellerHeading(host: string, lastBoughtAt: string | null, chain: string | null = null): string {
   const day = lastBoughtAt && /^\d{4}-\d{2}-\d{2}/.test(lastBoughtAt) ? lastBoughtAt.slice(0, 10) : null;
-  if (!day) return `${host}: x402 purchase results`;
+  // チェーンの分からない日付は出さない（決済の日付とチェーンは sellerLastBoughtHeadline が組で返す）。
+  if (!day || !chain) return `${host}: x402 purchase results`;
   // 2026-12-08 監査 N-9: 最新の settled が Base 以外のとき「on Base … on Arbitrum One」と矛盾した。そのときは Base と言わない。
-  if (chain && !/^base$/i.test(chain)) return `${host}: x402 purchase results, last bought ${day} on ${chain}`;
+  if (!/^base$/i.test(chain)) return `${host}: x402 purchase results, last bought ${day} on ${chain}`;
   return `${host}: x402 purchase results on Base, last bought ${day}`;
 }
 
@@ -120,7 +121,8 @@ export const SELLER_TITLE_SOFT_MAX = 75;
 
 /**
  * /sellers/[host] の <title>（2026-12-08 SEO 監査）: "{host}: x402 purchase record, last bought {date} | vet402"。
- * date は vet402 の最新の settled の購入の UTC 日付（sellerLastBoughtAt）。無ければ日付を付けない。
+ * date は vet402 の最新の settled の購入の UTC 日付（sellerLastBoughtHeadline の at。h1 と同じ1件）。無ければ日付を付けない。
+ * チェーンは長さの上限のため <title> には書かず、h1 と description に書く。
  * SELLER_TITLE_SOFT_MAX を超えるなら後ろから落とす（接尾辞 → 日付）。h1 と OG の表題は sellerHeading のまま。
  */
 export function sellerPageTitle(host: string, lastBoughtAt: string | null = null): string {
@@ -132,11 +134,11 @@ export function sellerPageTitle(host: string, lastBoughtAt: string | null = null
   return candidates.find((t) => t.length <= SELLER_TITLE_SOFT_MAX) ?? base;
 }
 
-/** meta description と JSON-LD。最新の購入が Base 以外なら、その鎖の公開名を入れる。 */
+/** meta description と JSON-LD。chain は最新の settled のチェーン（sellerLastBoughtHeadline）。settled が無ければチェーンを書かない。 */
 export function sellerDescription(host: string, chain: string | null = null): string {
   const lead = chain
-    ? `What happened when vet402 paid ${host} over x402. The latest purchase is on ${chain}`
-    : `What happened when vet402 paid ${host} over x402 on Base`;
+    ? `What happened when vet402 paid ${host} over x402. The latest settled purchase is on ${chain}`
+    : `What happened when vet402 paid ${host} over x402`;
   return `${lead}: each purchase result, what to fix, and whose side a failure was on.`;
 }
 

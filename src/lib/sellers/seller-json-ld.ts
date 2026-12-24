@@ -2,7 +2,8 @@
 // Pure builders from SellerDetail — no DB. Numbers come from the same fields the page prints.
 import { datasetJsonLd, publisherOrg, type VariableMeasuredEntry } from "@/lib/seo";
 import { SITE_URL } from "@/lib/site-url";
-import { exportDaysFor, sellerHeadline, type SellerDetail } from "./board";
+import { exportDaysFor, sellerHeadline,
+  sellerLastBoughtHeadline, type SellerDetail } from "./board";
 import { SELLER_INDEX_DELIVERY_WINDOW_DAYS } from "./seller-index";
 import {
   deliveredListings,
@@ -87,11 +88,15 @@ export function sellerItemPageJsonLd(
   };
 }
 
-export function sellerPurchaseRecordDatasetJsonLd(detail: SellerDetail) {
+/** name と description は h1 と同じ最新の settled（bought）。dateModified と窓は最新の試行（sellerHeadline）。 */
+export function sellerPurchaseRecordDatasetJsonLd(
+  detail: SellerDetail,
+  bought: { at: string | null; chain: string | null } = sellerLastBoughtHeadline(detail),
+) {
   const head = sellerHeadline(detail);
   const path = sellerPath(detail.host);
-  const name = sellerHeading(detail.host, head.at, head.chain);
-  const description = sellerDescription(detail.host, head.chain);
+  const name = sellerHeading(detail.host, bought.at, bought.chain);
+  const description = sellerDescription(detail.host, bought.chain);
   const days = ledgerExportWindowDays(head.at, detail.fetchedAt);
   return datasetJsonLd({
     name,

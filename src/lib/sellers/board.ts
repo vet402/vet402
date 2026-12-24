@@ -420,7 +420,7 @@ export type SellerDetailCacheView = {
   headline: { at: string | null; chain: string | null };
   otherChainSummary: string | null;
   deliveryCalendar: DeliveryCalendar | null;
-  /** 2026-12-08: newest settled purchase over the full read (sellerLastBoughtAt). Missing on older cache entries. */
+  /** 2026-12-08: newest settled purchase over the full read (sellerLastBoughtHeadline). Missing on older cache entries. */
   lastBoughtAt?: string | null;
   /** Settled purchase that lastBoughtAt names (payment chain label). Missing on older cache entries. */
   lastBoughtChain?: string | null;
@@ -503,15 +503,6 @@ export function sellerHeadline(detail: Pick<SellerDetail, "summary" | "listings"
     }
   }
   return { at, chain };
-}
-
-/**
- * 2026-12-08 SEO: the newest vet402 purchase on this host whose payment settled on-chain (status 'settled'),
- * from the rows the detail holds (Base latest and earlier rows, and the newest other-chain row). null when
- * none of them settled. A trimmed detail (cacheView) uses the value computed from the full read.
- */
-export function sellerLastBoughtAt(detail: Pick<SellerDetail, "listings" | "cacheView">): string | null {
-  return sellerLastBoughtHeadline(detail).at;
 }
 
 /** 出品の並び: 購入のある出品を新しい順、まだの出品は resource_key 順。時刻は Base と otherChain の新しい方。 */
@@ -729,26 +720,6 @@ export function newestSettledPurchase(
     else if (row.at === best.at && row.chain === "Base" && best.chain !== "Base") best = row;
   }
   return { at: best.at, chain: best.chain };
-}
-
-/** metadata / title helper when only a Base last-bought instant and extra listings are known. */
-export function sellerLastBoughtAtWithOtherChains(baseLastBoughtAt: string | null, extra: readonly OtherChainListing[]): string | null {
-  return sellerLastBoughtHeadline(
-    baseLastBoughtAt
-      ? {
-          listings: [],
-          cacheView: {
-            listingsTotal: 0,
-            headline: { at: null, chain: null },
-            otherChainSummary: null,
-            deliveryCalendar: null,
-            lastBoughtAt: baseLastBoughtAt,
-            lastBoughtChain: "Base",
-          },
-        }
-      : { listings: [] },
-    extra,
-  ).at;
 }
 
 /** <title> と h1 を揃える settled の最新と、その鎖の表示名。 */

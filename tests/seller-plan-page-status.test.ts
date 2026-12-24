@@ -181,10 +181,12 @@ test("paused box placement: four host kinds by paused vs resumed (8 cases)", () 
         assert.ok(boxAt > 0, `${kind.label} paused`);
         assert.equal(html.match(/one-off paid priority re-measure is paused/gi)?.length, 1, kind.label);
         assert.ok(boxAt < freeAt, `${kind.label} before free`);
-        if (kind.host && kind.status?.buyable !== "no_listing" && kind.status?.buyable !== "not_buyable" && payAt > 0) {
-          assert.ok(boxAt > payAt, `${kind.label} below pay`);
+        if (kind.host && kind.status?.buyable !== "no_listing") {
+          const codeAt = html.indexOf("Pay from your own code (proof and API steps)");
+          assert.ok(payAt > 0 && codeAt > payAt, `${kind.label} has the pay section`);
+          assert.ok(boxAt > codeAt, `${kind.label} below the whole pay section`);
         } else if (!kind.host) {
-          assert.ok(payAt < 0 || boxAt < payAt, `${kind.label} before pay`);
+          assert.ok(payAt > 0 && boxAt < payAt, `${kind.label} before pay`);
         }
       } else {
         assert.equal(boxAt, -1, `${kind.label} resumed`);

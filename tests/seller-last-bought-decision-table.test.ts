@@ -4,11 +4,12 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
   buildSellerDetail,
-  newestSettledPurchase,
   sellerLastBoughtHeadline,
   type OtherChainListing,
   type SellerDetail,
 } from "@/lib/sellers/board";
+import { sellerDescription, sellerHeading, sellerPageTitle } from "@/components/site/sellers/SellersViews";
+import { sellerPurchaseRecordDatasetJsonLd } from "@/lib/sellers/seller-json-ld";
 import type { SellerRowFacts } from "@/lib/sellers/fix-modes";
 import { paymentChainLabel } from "@/lib/observatory/chains";
 
@@ -111,7 +112,11 @@ function reference(
   const cch = detail.cacheView?.lastBoughtChain;
   if (cat && cch) rows.push({ at: cat, chain: cch });
   for (const l of extra) add(l.latest.facts.status, l.latest.facts.attemptedAt, l.chain);
-  return newestSettledPurchase(rows);
+  // 本番の関数を借りず、その場で並べ替えて1件目を取る。同時刻は Base を先に。
+  const sorted = [...rows].sort(
+    (x, y) => Date.parse(y.at) - Date.parse(x.at) || Number(y.chain === "Base") - Number(x.chain === "Base"),
+  );
+  return sorted[0] ?? { at: null, chain: null };
 }
 
 const caches = ["none", "has"] as const;
@@ -167,4 +172,37 @@ test("last bought: cache without chain is ignored (legacy v7 shape)", () => {
   };
   const extra = extraListing("old", "ex1");
   assert.deepEqual(sellerLastBoughtHeadline(detail, extra ? [extra] : []), { at: T_OLD, chain: "Arbitrum One" });
+});
+
+test("last bought: literal answers for the cells that used to go wrong", () => {
+  const base: Dims = { cache: "none", base: "old", sameOc: "none", extraOnly: "new", readable: true };
+  const run = (d: Dims) => {
+    const extra = extraListing(d.extraOnly, "ex1");
+    return sellerLastBoughtHeadline(buildCase(d), extra ? [extra] : []);
+  };
+  assert.deepEqual(run(base), { at: T_NEW, chain: "Arbitrum One" });
+  assert.deepEqual(run({ ...base, extraOnly: "failed" }), { at: T_OLD, chain: "Base" });
+  assert.deepEqual(run({ ...base, cache: "has", extraOnly: "old" }), { at: CACHE_AT, chain: "Base" });
+  assert.deepEqual(run({ ...base, base: "none", extraOnly: "failed" }), { at: null, chain: null });
+});
+
+test("last bought: title, h1, description and the Dataset name come from the same settled purchase", () => {
+  const detail = buildSellerDetail(
+    "h.example",
+    [EP],
+    [row({ status: "settle_failed", attemptedAt: T_NEW }), row({ attemptedAt: T_OLD })],
+    FETCHED,
+  );
+  const extra = extraListing("old", "ex1")!;
+  extra.latest.facts.attemptedAt = T_MID;
+  const bought = sellerLastBoughtHeadline(detail, [extra]);
+  assert.deepEqual(bought, { at: T_MID, chain: "Arbitrum One" });
+  assert.match(sellerPageTitle("h.example", bought.at), /last bought 2026-06-01/);
+  const h1 = sellerHeading("h.example", bought.at, bought.chain);
+  assert.equal(h1, "h.example: x402 purchase results, last bought 2026-06-01 on Arbitrum One");
+  assert.match(sellerDescription("h.example", bought.chain), /latest settled purchase is on Arbitrum One/);
+  const doc = sellerPurchaseRecordDatasetJsonLd(detail, bought) as Record<string, unknown>;
+  assert.equal(doc.name, h1);
+  // 更新日は最新の試行（失敗でも）。last bought の日付にはしない。
+  assert.equal(String(doc.dateModified).slice(0, 10), "2026-12-01");
 });

@@ -114,7 +114,6 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const detailForTitle = await getSellerDetailCached(host).catch(() => null);
   const extraForMeta = sellerNonBaseListings(await getSellerOtherChainsCached(host).catch(() => null));
   const boughtHeadForMeta = sellerLastBoughtHeadline(detailForTitle ?? { listings: [] }, extraForMeta);
-  if (detailForTitle) sellerHeadline(detailForTitle);
   const title = sellerHeading(host, boughtHeadForMeta.at, boughtHeadForMeta.chain);
   const description = sellerDescription(host, boughtHeadForMeta.chain);
   const signal = await loadSellerOgSignal(host);
@@ -204,7 +203,7 @@ export default async function SellerPage({ params, searchParams }: Props) {
   const structuredData = indexable
     ? [
         sellerItemPageJsonLd(detail, path, pageName, pageDescription, head.at),
-        sellerPurchaseRecordDatasetJsonLd(detail),
+        sellerPurchaseRecordDatasetJsonLd(detail, lastBoughtHeadline),
         breadcrumb,
       ]
     : [];

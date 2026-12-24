@@ -585,11 +585,11 @@ test("売り手頁の <title> は最新の settled の購入日（last bought）
   assert.doesNotMatch(sellerPageTitle("a.io", "2026-09-22T00:01:36Z"), /working/);
   assert.equal(
     sellerDescription("mailpulse.theaslangroupllc.com", "BSC"),
-    "What happened when vet402 paid mailpulse.theaslangroupllc.com over x402. The latest purchase is on BSC: each purchase result, what to fix, and whose side a failure was on.",
+    "What happened when vet402 paid mailpulse.theaslangroupllc.com over x402. The latest settled purchase is on BSC: each purchase result, what to fix, and whose side a failure was on.",
   );
   assert.equal(
     sellerDescription("shop.example", null),
-    "What happened when vet402 paid shop.example over x402 on Base: each purchase result, what to fix, and whose side a failure was on.",
+    "What happened when vet402 paid shop.example over x402: each purchase result, what to fix, and whose side a failure was on.",
   );
   const page = readFileSync("src/app/sellers/[host]/page.tsx", "utf8");
   assert.match(page, /sellerDescription\(host, boughtHeadForMeta\.chain\)/);

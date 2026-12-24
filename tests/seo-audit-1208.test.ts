@@ -7,7 +7,7 @@ import { join } from "node:path";
 import { reputationCanonicalPath, reputationSellerPath } from "@/lib/sellers/reputation";
 import { reputationSitemapHosts } from "@/lib/sitemap/dynamic";
 import { selectIndexableSellerHosts, sellerIndexGateOf, sellerPageIndexable } from "@/lib/sellers/seller-index";
-import { sellerLastBoughtAt, type SellerDetail } from "@/lib/sellers/board";
+import { sellerLastBoughtHeadline, type SellerDetail } from "@/lib/sellers/board";
 import { getPostBySlug } from "@/lib/blog";
 import { FOR_TYPE_PAGES } from "@/lib/for-types/content";
 
@@ -64,12 +64,12 @@ test("titles: last bought is the newest settled purchase, not the newest attempt
       { latest: row("settled", "2026-11-20T00:00:00Z"), earlier: [], otherChain: { status: "settled", attemptedAt: "2026-12-03T00:00:00Z" } },
     ],
   } as unknown as Pick<SellerDetail, "listings" | "cacheView">;
-  assert.equal(sellerLastBoughtAt(detail), "2026-12-03T00:00:00Z");
+  assert.equal(sellerLastBoughtHeadline(detail).at, "2026-12-03T00:00:00Z");
   const none = { listings: [{ latest: row("not_bought", "2026-12-05T00:00:00Z"), earlier: [], otherChain: null }] } as unknown as Pick<
     SellerDetail,
     "listings" | "cacheView"
   >;
-  assert.equal(sellerLastBoughtAt(none), null);
+  assert.deepEqual(sellerLastBoughtHeadline(none), { at: null, chain: null });
   const page = read("src/app/sellers/[host]/page.tsx");
   assert.match(page, /sellerPageTitle\(host, boughtHeadForMeta\.at\)/);
 });
@@ -107,7 +107,7 @@ test("seller heading drops 'on Base' when the latest attempt is on another chain
     "1gateway.dev: x402 purchase results, last bought 2026-11-29 on Arbitrum One",
   );
   assert.equal(sellerHeading("a.example", "2026-11-29T01:00:00Z", "Base"), "a.example: x402 purchase results on Base, last bought 2026-11-29");
-  assert.equal(sellerHeading("a.example", "2026-11-29T01:00:00Z"), "a.example: x402 purchase results on Base, last bought 2026-11-29");
+  assert.equal(sellerHeading("a.example", "2026-11-29T01:00:00Z"), "a.example: x402 purchase results");
 });
 
 // 2026-12-08 audit round 2 N-3: the page keeps the title's promise (SDK and MCP steps, 300+ words).
