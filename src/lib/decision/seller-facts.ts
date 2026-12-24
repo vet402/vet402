@@ -306,7 +306,7 @@ export type SellerFactsInput = {
   lastDeliveryOutsideWindow?: PurchaseInput | null;
   /**
    * 2026-12-24: 同じ resource_id の兄弟（exampleQuerySibling を除く）の全履歴の最後の L2 読める配達。
-   * loadSellerFacts が判定用に includeSiblingPurchases でこの出品に L2 読める配達が無いときだけ読む。
+   * loadSellerFacts が判定用に includeSiblingPurchases で、この出品自身の届いた行が 1 つも無いときだけ読む。
    */
   lastSiblingL2DeliveryOutsideWindow?: PurchaseInput | null;
   /** 2026-12-24: 兄弟行 endpoint id → declared_schema（L2 兄弟フォールバックの必須キー照合）。 */
@@ -1040,7 +1040,7 @@ export type LoadSellerFactsOptions = {
   /**
    * 2026-12-16: 判定（decide.ts）だけが true にする。同じ resource_id で pay_to・network が同じ兄弟行の購入も
    * L1 に数える。facts の API・トップの例は既定の false（その行だけ・記録頁と同じ数）。
-   * L2 は既定 false（この行だけ）。true のとき、自身に L2 読める配達が無ければ兄弟の match を読む（2026-12-24）。
+   * L2 は既定 false（この行だけ）。true のとき、自身の届いた行が 1 つも無いときだけ兄弟の match を読む（2026-12-24）。
    */
   includeSiblingPurchases?: boolean;
 };
@@ -1054,8 +1054,8 @@ export type LoadSellerFactsOptions = {
  * l1_not_attempted / l1_stale の誤った WARN を出していた（本番 39 件）。pay_to が違う兄弟は別の売り手の配達なので
  * 混ぜない。EVM（0x）の pay_to は大小を区別しない（取り込み口でチェックサム表記と小文字が混ざる）。network は
  * 文字列の一致。resource_id・pay_to・network のどれかが無い出品は自分だけを読む。盲検（publicPurchaseVisible）は
- * 今までどおり。L2・L0（プローブ）・決済の窓（settlements）は出品ごとのまま（兄弟の l2_schema は兄弟自身の宣言で
- * 測ったもので、買い直しの行には宣言が無い）。
+ * 今までどおり。L0（プローブ）・決済の窓（settlements）は出品ごとのまま。L2 は、自身の届いた行が 1 つも無いとき
+ * だけ兄弟の match を読む（2026-12-24.1・pickL2Delivery）。
  */
 export async function loadSellerFacts(endpointUuid: string, opts: LoadSellerFactsOptions = {}): Promise<SellerFactsLoaded | null> {
   const db = getDb();

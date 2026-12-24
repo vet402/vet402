@@ -76,7 +76,7 @@ export const ASYNC_RESULT_CONTENT_RULE_TEXT =
 
 /** 2026-12-24.1 で足す 1 文。発効より前の版の文には入れない。 */
 export const L2_SIBLING_DELIVERY_RULE_TEXT =
-  `Since rules ${L2_SIBLING_DELIVERY_RULES_ROW.version}, when this listing has no delivery of its own, L2 reads the latest readable delivery on a sibling listing with the same resource, pay_to and network, and the evidence names that purchase. A match there is l2_conform when vet402 checked the body against the output schema in the live 402, when this listing's catalog marks no output key as required, or when the declaration vet402 checked requires every key this catalog requires. l2_conform_no_required_keys is added when the record shows that check required no key. Any other result on the sibling leaves this listing at the word it has without it. `;
+  `Since rules ${L2_SIBLING_DELIVERY_RULES_ROW.version}, when this listing has no delivery of its own, L2 reads the latest readable delivery on a sibling listing with the same resource, pay_to and network, and the evidence names that purchase. A listing that vet402 paid with an example query of its own is left out of this L2 reading. A match there is l2_conform when vet402 checked the body against the output schema in the live 402, when this listing's catalog marks no output key as required, or when the declaration vet402 checked requires every key this catalog requires. l2_conform_no_required_keys is added when the record shows that check required no key. Any other result on the sibling leaves this listing at the word it has without it. `;
 
 function rulesCoreText(rulesVersion: string): string {
   return (

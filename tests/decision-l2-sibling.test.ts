@@ -335,3 +335,27 @@ test("(n) 窓外の自身の配達は、保留の形でも今までどおり読�
   assert.equal(facts.l2.status, "mismatch");
   assert.notEqual(out.l2FromSibling, true);
 });
+
+test("(o) 兄弟の最新が mismatch なら、古い match へ降りない", () => {
+  const newer = { ...l2Row(2, "mismatch"), siblingListing: true, endpointId: SIB };
+  const older = { ...l2Row(30, "match"), siblingListing: true, endpointId: SIB };
+  const { d, facts } = decideInput([newer, older], { siblingDeclaredSchemaByEndpointId: { [SIB]: DECL } });
+  assert.equal(facts.l2.status, "not_checked");
+  assert.equal(d.recommendation, "WARN");
+});
+
+test("(p) 30 日より古い兄弟の match だけでは ALLOW にならない", () => {
+  const old = { ...l2Row(24 * 40, "match"), siblingListing: true, endpointId: SIB };
+  const { d } = decideInput([], {
+    lastSiblingL2DeliveryOutsideWindow: old,
+    siblingDeclaredSchemaByEndpointId: { [SIB]: DECL },
+  });
+  assert.notEqual(d.recommendation, "ALLOW");
+});
+
+test("(q) 根拠のハッシュは、読んだ兄弟の購入 1 行のもの", () => {
+  const sib = { ...l2Row(2, "match"), siblingListing: true, endpointId: SIB };
+  const { facts } = decideInput([sib], { siblingDeclaredSchemaByEndpointId: { [SIB]: DECL } });
+  assert.equal(facts.l2.declaration_hash, sib.l2Detail?.declarationHash);
+  assert.equal(facts.l2.response_hash, sib.l2Detail?.responseHash);
+});
