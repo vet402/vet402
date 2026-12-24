@@ -756,21 +756,26 @@ export async function buyFindAndBuy(source, options) {
         spendLedger: options.spendLedger,
         jobKeys: [jobKey],
         network: "base",
+        ...(options.apiUrl === undefined ? {} : { apiUrl: options.apiUrl }),
         ...(options.apiKey === undefined ? {} : { apiKey: options.apiKey }),
         ...(options.allowWarn === undefined ? {} : { allowWarn: options.allowWarn }),
         ...(options.rpcUrl === undefined ? {} : { rpcUrl: options.rpcUrl }),
         findBuy,
     };
-    const finishPay = (result, signedAfterPay, releaseSessionBudget = true, sellerUrl) => resolveFindBuyPayFinish({
-        result,
-        signedAfterPay,
-        paymentSigningStarted,
-        quoteBound,
-        releaseSession,
-        releaseSessionBudget,
-        ...(sellerUrl === undefined ? {} : { sellerUrl }),
+    const finishPay = (result, signedAfterPay, releaseSessionBudget = true, sellerUrl, protectRefund = findProtectRefund) => ({
+        ...resolveFindBuyPayFinish({
+            result,
+            signedAfterPay,
+            paymentSigningStarted,
+            quoteBound,
+            releaseSession,
+            releaseSessionBudget,
+            ...(sellerUrl === undefined ? {} : { sellerUrl }),
+        }),
+        protectRefund,
     });
     let lastPayResult = null;
+    let findProtectRefund = "unknown";
     try {
         let candidateUrls = payUrl !== null ? [payUrl] : null;
         if (candidateUrls === null) {
@@ -797,6 +802,7 @@ export async function buyFindAndBuy(source, options) {
                 releaseSession(0n);
                 return refuseBuy(["find_unavailable"], quoteBound);
             }
+            findProtectRefund = parseProtectRefund(body);
             const urls = rowsOf(body);
             if (urls.length === 0) {
                 releaseSession(0n);

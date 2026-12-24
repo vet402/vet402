@@ -88,6 +88,7 @@ export type FindAndBuyResult = {
     spend_ledger_busy_files?: string[];
     x402_accept?: SafePayResult["x402_accept"];
     approval_hold_facts?: SafePayResult["approval_hold_facts"];
+    protectRefund?: FindAndBuyQuoteResult["protectRefund"];
 };
 export declare function signingStartedButPayUnconfirmed(paymentSigningStarted: boolean, result: SafePayResult, signedAfterPay: boolean): boolean;
 /** Maps one safePay result to a find-and-buy buy outcome and releases session budget when safe. */

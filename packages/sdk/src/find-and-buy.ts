@@ -124,6 +124,7 @@ export type FindAndBuyResult = {
   spend_ledger_busy_files?: string[];
   x402_accept?: SafePayResult["x402_accept"];
   approval_hold_facts?: SafePayResult["approval_hold_facts"];
+  protectRefund?: FindAndBuyQuoteResult["protectRefund"];
 };
 
 function isObject(v: unknown): v is Record<string, unknown> {
@@ -892,6 +893,7 @@ export async function buyFindAndBuy(source: FindBuySource, options: FindAndBuyOp
     spendLedger: options.spendLedger,
     jobKeys: [jobKey],
     network: "base" as const,
+    ...(options.apiUrl === undefined ? {} : { apiUrl: options.apiUrl }),
     ...(options.apiKey === undefined ? {} : { apiKey: options.apiKey }),
     ...(options.allowWarn === undefined ? {} : { allowWarn: options.allowWarn }),
     ...(options.rpcUrl === undefined ? {} : { rpcUrl: options.rpcUrl }),
@@ -903,8 +905,9 @@ export async function buyFindAndBuy(source: FindBuySource, options: FindAndBuyOp
     signedAfterPay: boolean,
     releaseSessionBudget = true,
     sellerUrl?: string,
-  ): FindAndBuyResult =>
-    resolveFindBuyPayFinish({
+    protectRefund: FindAndBuyQuoteResult["protectRefund"] = findProtectRefund,
+  ): FindAndBuyResult => ({
+    ...resolveFindBuyPayFinish({
       result,
       signedAfterPay,
       paymentSigningStarted,
@@ -912,9 +915,12 @@ export async function buyFindAndBuy(source: FindBuySource, options: FindAndBuyOp
       releaseSession,
       releaseSessionBudget,
       ...(sellerUrl === undefined ? {} : { sellerUrl }),
-    });
+    }),
+    protectRefund,
+  });
 
   let lastPayResult: Awaited<ReturnType<typeof safePay>> | null = null;
+  let findProtectRefund: FindAndBuyQuoteResult["protectRefund"] = "unknown";
 
   try {
     let candidateUrls: string[] | null = payUrl !== null ? [payUrl] : null;
@@ -941,6 +947,7 @@ export async function buyFindAndBuy(source: FindBuySource, options: FindAndBuyOp
         releaseSession(0n);
         return refuseBuy(["find_unavailable"], quoteBound);
       }
+      findProtectRefund = parseProtectRefund(body);
       const urls = rowsOf(body);
       if (urls.length === 0) {
         releaseSession(0n);
