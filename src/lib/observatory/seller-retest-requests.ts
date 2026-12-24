@@ -50,6 +50,36 @@ export function notSellerRetestRequestSourceSql(): SQL {
 }
 
 /**
+ * L0 の coverage の回だけ: レーン写し 3 種（evm / keeta / delivery）は候補から外す。
+ * seller_retest_request は paid_purchase_endpoints（ppe JOIN）に載った行だけ通す（settled / settle_claimed の購入があるもの）。
+ * c1・c2・all と公開掲載数は notSellerRetestRequestSourceSql() のまま。
+ */
+export function l0CoverageTierSourceSql(): SQL {
+  return sql`e.source <> ${EVM_LANE_ENDPOINT_SOURCE} AND e.source <> ${KEETA_LANE_ENDPOINT_SOURCE} AND e.source <> ${DELIVERY_LEDGER_ENDPOINT_SOURCE} AND (e.source <> ${SELLER_RETEST_REQUEST_SOURCE} OR ppe.endpoint_id IS NOT NULL)`;
+}
+
+/** 依頼表から id で 1 件。無ければ undefined（L0 は誤った形で叩かない）。 */
+export function sellerRetestRequestById(
+  id: string,
+  catalog: readonly SellerRetestRequest[] = sellerRetestRequestCatalog(),
+): SellerRetestRequest | undefined {
+  return catalog.find((r) => r.id === id);
+}
+
+/**
+ * 依頼レーンの coverage L0 が送る HTTP の形（購入の無払い要求と同じ URL・method・本文）。
+ * プレースホルダは resolveSellerRetestUrl（L1 と同じ）。sendDeclaredQuery: false は URL だけ（宣言の例クエリは足さない）。
+ */
+export function l0SellerRetestUnpaidHttp(
+  req: SellerRetestRequest,
+  payerAddress: string,
+): { url: string; method: "GET" | "POST"; postBody: string | null } {
+  const url = resolveSellerRetestUrl(req.url, payerAddress);
+  if (req.method === "GET") return { url, method: "GET", postBody: null };
+  return { url, method: "POST", postBody: req.body ?? null };
+}
+
+/**
  * 自動の L1 購入（主候補・レーン枠・census・自動 retest・買い直し refresh）だけから外す source。
  * l1-runner.ts の coreWhere に掛ける。依頼レーンと seller_plan の waitlist は別入口。
  */

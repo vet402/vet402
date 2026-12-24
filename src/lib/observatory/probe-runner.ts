@@ -22,15 +22,15 @@ import {
   l0CoverageHostReceiptCteSql,
   l0CoverageHostReceiptJoinSql,
   l0OrderBy,
+  l0CoverageProbeWhereSql,
   l0ProbeTierWhere,
 } from "./coverage";
 import { l0CoveragePaidPurchaseCteSql, l0CoveragePaidPurchaseJoinSql } from "./l0-coverage7d";
-import { notSellerRetestRequestSourceSql } from "./seller-retest-requests";
+import { SELLER_RETEST_REQUEST_SOURCE, notSellerRetestRequestSourceSql, sellerRetestRequestById, l0SellerRetestUnpaidHttp } from "./seller-retest-requests";
 import { insertRuleChangeReprobe, needsRuleChangeReprobe, needsRuleChangeReprobeSql, readNewestProbeRows } from "./l0-rule-change";
 import { attachDeclarationFreshness, declarationFreshnessSelectSql } from "./declaration-current";
 import { acquireLeaseFailClosed } from "@/lib/cron/lease-fail-closed";
 import { logServerErrorSafe } from "@/lib/util/log-safe";
-import { notPathTemplateSql } from "./path-template";
 import {
   L0_NORMAL_DOMAIN_INTERVAL_MS,
   L0_PROBE_BATCH_BUDGET_MS,
@@ -95,6 +95,8 @@ export type ProbeBatchSummary = {
   skippedBusy: number;
   /** 優先の段で、本文まで含めた合計の上限を超えて結果を書かずに打ち切った件数。 */
   priorityAbandoned: number;
+  /** 依頼レーンで台帳から依頼表へ結び付かない行（誤った形で叩かない）。 */
+  skippedNoSellerRequest: number;
   /** 1 件の中の例外（直近行の SELECT・要求・書き込み）で、その件だけ飛ばした件数。ログに残す。 */
   itemErrors: number;
   /** 普通の列で、本文まで含めた合計の上限を超えて結果を書かずに打ち切った件数（分子に入らない）。 */
@@ -181,7 +183,7 @@ export async function runL0ProbeBatch(
     tier === "all"
       ? sql`e.status = 'active' AND ${notSellerRetestRequestSourceSql()}`
       : tier === "coverage"
-        ? sql`e.status = 'active' AND ${notPathTemplateSql()} AND ${notSellerRetestRequestSourceSql()}`
+        ? l0CoverageProbeWhereSql()
         : l0ProbeTierWhere(tier, daily);
   const freshness = tier === "c2" ? sql`AND (lp.last_probed_at IS NULL OR lp.last_probed_at < now() - interval '5 hours')` : sql``;
   const db = getDb();
@@ -359,7 +361,7 @@ export async function runL0ProbeBatch(
   } catch (error) {
     await releasePriority();
     if (isMissingSchemaError(error)) {
-      return { probed: 0, pass: 0, fail: 0, unverified: 0, ruleChangeReprobed: 0, ruleChangeCorrected: 0, skippedRecent: 0, skippedBusy: 0, priorityAbandoned: 0, itemErrors: 0, normalAbandoned: 0, capped: [...capped] };
+      return { probed: 0, pass: 0, fail: 0, unverified: 0, ruleChangeReprobed: 0, ruleChangeCorrected: 0, skippedRecent: 0, skippedBusy: 0, priorityAbandoned: 0, itemErrors: 0, normalAbandoned: 0, skippedNoSellerRequest: 0, capped: [...capped] };
     }
     throw error;
   }
@@ -377,8 +379,44 @@ export async function runL0ProbeBatch(
     priorityAbandoned: 0,
     itemErrors: 0,
     normalAbandoned: 0,
+    skippedNoSellerRequest: 0,
     capped: [],
   };
+
+  async function probeTargetFor(c: Candidate): Promise<import("./l0-probe").ProbeTarget | null> {
+    const base = {
+      resourceUrl: c.resourceUrl,
+      method: c.method,
+      payTo: c.payTo,
+      network: c.network,
+      priceAmount: c.priceAmount,
+      priceAsset: c.priceAsset,
+      source: c.source,
+      declarationNotCurrent: c.declarationNotCurrent,
+    };
+    if (c.source !== SELLER_RETEST_REQUEST_SOURCE) return base;
+    const raw = await db!.execute(sql`
+      SELECT pu.raw_response_meta->>'sellerRequestId' AS request_id, pu.payer
+      FROM x402_l1_purchases pu
+      WHERE pu.endpoint_id = ${c.id}::uuid
+        AND pu.status IN ('settled', 'settle_claimed')
+        AND pu.raw_response_meta->>'sellerRequestId' IS NOT NULL
+      ORDER BY pu.attempted_at DESC
+      LIMIT 1`);
+    const row = (
+      Array.isArray(raw) ? raw : ((raw as { rows?: unknown[] }).rows ?? [])
+    )[0] as { request_id?: string; payer?: string } | undefined;
+    const requestId = typeof row?.request_id === "string" ? row.request_id : "";
+    const req = requestId ? sellerRetestRequestById(requestId) : undefined;
+    if (!req || !row?.payer) return null;
+    const unpaid = l0SellerRetestUnpaidHttp(req, row.payer);
+    return {
+      ...base,
+      resourceUrl: unpaid.url,
+      method: unpaid.method,
+      sellerRetestPostBody: unpaid.postBody,
+    };
+  }
 
   // 要求を出す直前の関門（優先と普通の列の両方）。順に見る:
   //   1. この実行がすでに始めた出品は飛ばす。
@@ -426,19 +464,12 @@ export async function runL0ProbeBatch(
         summary.skippedRecent++;
         return;
       }
-      const request = probeEndpoint(
-        {
-          resourceUrl: c.resourceUrl,
-          method: c.method,
-          payTo: c.payTo,
-          network: c.network,
-          priceAmount: c.priceAmount,
-          priceAsset: c.priceAsset,
-          source: c.source,
-          declarationNotCurrent: c.declarationNotCurrent,
-        },
-        { fetchImpl, timeoutMs },
-      );
+      const target = await probeTargetFor(c);
+      if (!target) {
+        summary.skippedNoSellerRequest++;
+        return;
+      }
+      const request = probeEndpoint(target, { fetchImpl, timeoutMs });
       let result: ProbeResult;
       if (stage === "priority") {
         // 優先の段は 1 件ごとに、本文の読みまで含めた合計の上限を掛ける（遅い本文の 1 件が段を

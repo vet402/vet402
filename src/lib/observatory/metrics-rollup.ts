@@ -41,6 +41,7 @@ import { publicPurchaseVisible } from "@/lib/observatory/blind";
 import { notDeliveryLedgerPurchaseSql } from "@/lib/observatory/l1-public-aggregate";
 import { PAID_ATTEMPT_STATUSES } from "./reader";
 import { operatorExclusionPredicate } from "./operator-sql";
+import { notSellerRetestRequestSourceSql } from "./seller-retest-requests";
 import { logServerErrorSafe } from "@/lib/util/log-safe";
 
 const DAY_RE = /^\d{4}-\d{2}-\d{2}$/;
@@ -139,6 +140,7 @@ function partsAndAggCte(day: string) {
         -- **過去の行は遡って書き換えない**（台帳を書き換えない）ので、この変更より
         -- 前の日付は旧い母集団のまま残る。L1 のずれで再計算した古い日だけ、その時の母集団になる。
         AND ${operatorExclusionPredicate("e")}
+        AND ${notSellerRetestRequestSourceSql()}
       GROUP BY 1
       UNION ALL
       SELECT

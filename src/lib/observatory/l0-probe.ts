@@ -91,6 +91,11 @@ export type ProbeTarget = {
    * 照合を省略する（skip ≠ fail）。402 の有無・封筒の検査は今までどおり。
    */
   declarationNotCurrent?: import("./declaration-current").DeclarationNotCurrentMeta;
+  /**
+   * seller_retest_request の coverage L0: 購入時と同じ POST 本文。GET では無視。
+   * undefined = 従来（operator / pay_skills / 空 JSON）。null = POST で本文を送らない。
+   */
+  sellerRetestPostBody?: string | null;
 };
 
 /**
@@ -319,6 +324,8 @@ export async function probeEndpoint(
   // vet402 が自分で足した出品（operator-listings.ts）の例の本文。他の出どころ・例の無い行は null（従来どおり `{}`）。
   const operatorExample = method === "POST" && target.source === OPERATOR_SOURCE ? operatorExampleBody(target.resourceUrl) : null;
   const paySkillsExample = method === "POST" && target.source === PAY_SKILLS_SOURCE ? paySkillsExampleBody(target.resourceUrl) : null;
+  const sellerRetestBody =
+    method === "POST" && target.sellerRetestPostBody !== undefined ? target.sellerRetestPostBody : undefined;
   const requestInit = (body: string | null): RequestInit => ({
     method,
     signal: controller.signal,
@@ -335,7 +342,13 @@ export async function probeEndpoint(
     // Empty JSON body on POST: the x402 wall answers 402 before the handler
     // parses anything, so this cannot trigger work on a compliant server.
     // 例外（2026-11-22 オーナー承認 22:10）: vet402 が自分で足した行（source = 'operator'）の POST だけ、一覧の例の本文を送る。
-    response = await fetchImpl(target.resourceUrl, requestInit(method === "POST" ? (operatorExample ?? paySkillsExample ?? "{}") : null));
+    const postBody =
+      method === "POST"
+        ? sellerRetestBody !== undefined
+          ? sellerRetestBody
+          : (operatorExample ?? paySkillsExample ?? "{}")
+        : null;
+    response = await fetchImpl(target.resourceUrl, requestInit(postBody));
   } catch (error) {
     const reason = classifyNetworkError(error);
     clearTimeout(timer);
@@ -448,9 +461,11 @@ export async function probeEndpoint(
         ...meta,
         detail: expectMpp
           ? "the wall validated the shape of the request before asking for payment; vet402 does not guess a request body, so this endpoint has not been measured"
-          : operatorExample !== null
-            ? "the unpaid POST carried the example body from vet402's own list and the endpoint rejected the input before asking for payment, so this endpoint has not been measured"
-            : "the unpaid POST carried an empty JSON body and the endpoint rejected the input before asking for payment; vet402 does not guess a request body, so this endpoint has not been measured",
+          : sellerRetestBody !== undefined && sellerRetestBody !== null
+            ? "the unpaid POST carried the body from the seller re-measure request list and the endpoint rejected the input before asking for payment, so this endpoint has not been measured"
+            : operatorExample !== null
+              ? "the unpaid POST carried the example body from vet402's own list and the endpoint rejected the input before asking for payment, so this endpoint has not been measured"
+              : "the unpaid POST carried an empty JSON body and the endpoint rejected the input before asking for payment; vet402 does not guess a request body, so this endpoint has not been measured",
       },
     };
   }

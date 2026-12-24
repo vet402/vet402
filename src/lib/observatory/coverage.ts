@@ -17,7 +17,7 @@ import { sql, type SQL } from "drizzle-orm";
 import { getDb } from "@/lib/db/client";
 import { SETTLEMENT_DAY, UTC_TODAY, withDailyFallback } from "@/lib/settlements/rollup";
 import { isPathTemplate, notPathTemplateSql } from "./path-template";
-import { notSellerRetestRequestSourceSql } from "./seller-retest-requests";
+import { l0CoverageTierSourceSql, notSellerRetestRequestSourceSql } from "./seller-retest-requests";
 import { RULE_CHANGE_PRIORITY_PER_HOST } from "./l0-rule-change";
 import { l0Coverage7dQueueClassSql } from "./l0-coverage7d";
 import { censusHostSql } from "./retest-sellers-sql";
@@ -153,6 +153,11 @@ export function l0TierWhere(tier: "c1" | "c2", daily = true): SQL {
 /** L0 プローブ候補（c1/c2/all の tier 句 + 依頼行の除外）。L1 の l1TierWhere には混ぜない（lazyPrimary の CTE に source 列が無い）。 */
 export function l0ProbeTierWhere(tier: "c1" | "c2", daily = true): SQL {
   return sql`${l0TierWhere(tier, daily)} AND ${notSellerRetestRequestSourceSql()}`;
+}
+
+/** coverage の回の候補 WHERE（paid_purchase_endpoints の LEFT JOIN が付いていること）。 */
+export function l0CoverageProbeWhereSql(): SQL {
+  return sql`e.status = 'active' AND ${notPathTemplateSql()} AND ${l0CoverageTierSourceSql()}`;
 }
 
 /**

@@ -19,16 +19,18 @@ test("CTE: settled / settle_claimed だけを DISTINCT endpoint_id で集める"
   assert.match(cte, /SELECT DISTINCT endpoint_id/);
 });
 
-test("probe-runner の coverage WHERE: seller_retest_request は候補に入らない（購入済みでも除外）", () => {
+test("probe-runner の coverage WHERE: 依頼レーンは settled 購入がある行だけ（l0CoverageProbeWhereSql）", () => {
   const runner = read("src/lib/observatory/probe-runner.ts");
-  assert.match(runner, /tier === "coverage"[\s\S]*notSellerRetestRequestSourceSql\(\)/);
-  assert.match(read("src/lib/observatory/seller-retest-requests.ts"), /seller_retest_request/);
+  assert.match(runner, /tier === "coverage"[\s\S]*l0CoverageProbeWhereSql/);
+  const cov = read("src/lib/observatory/coverage.ts");
+  assert.match(cov, /l0CoverageTierSourceSql/);
+  assert.doesNotMatch(cov, /l0CoverageProbeWhereSql[\s\S]*notSellerRetestRequestSourceSql/);
 });
 
-test("POST・Celo・クエリ付き URL は source が依頼レーンでなければ path テンプレート以外は coverage WHERE を通る", () => {
-  const runner = read("src/lib/observatory/probe-runner.ts");
-  assert.match(runner, /notPathTemplateSql/);
-  assert.match(runner, /e\.status = 'active'/);
+test("coverage WHERE は l0CoverageProbeWhereSql（path テンプレート除外・依頼は購入済みのみ）", () => {
+  const cov = read("src/lib/observatory/coverage.ts");
+  assert.match(cov, /l0CoverageProbeWhereSql[\s\S]*notPathTemplateSql/);
+  assert.match(read("src/lib/observatory/probe-runner.ts"), /l0CoverageProbeWhereSql/);
 });
 
 test("上限定数は 40（1 回の coverage 回の先頭組）", () => {
@@ -41,6 +43,7 @@ test("L0 は probeEndpoint のまま（購入・署名の経路を触らない�
   const runner = read("src/lib/observatory/probe-runner.ts");
   assert.match(runner, /probeEndpoint\(/);
   assert.doesNotMatch(runner, /purchaseOne\(/);
+  assert.match(runner, /sellerRetestPostBody|l0SellerRetestUnpaidHttp/);
 });
 
 test("POST と declared_input: L0 はカタログ method と空 JSON（operator / pay_skills 以外）・L1 は sellerRequestAsSent", () => {

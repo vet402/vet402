@@ -22,6 +22,7 @@ import { notDeliveryLedgerPurchaseSql } from "@/lib/observatory/l1-public-aggreg
 import { getDb } from "@/lib/db/client";
 import { deliveredPredicate, notPayerUnfundedPredicate, settledResultUnseenPredicate } from "@/lib/observatory/delivery";
 import { operatorExclusionPredicate } from "@/lib/observatory/operator-sql";
+import { notSellerRetestRequestSourceSql } from "@/lib/observatory/seller-retest-requests";
 import { TEMPO_QUERY_NETWORKS } from "@/lib/observatory/request-query";
 
 export const PAYMENT_PROTOCOLS = ["x402_v1", "x402_v2", "mpp", "unknown"] as const;
@@ -214,7 +215,7 @@ export async function readDeliveryByProtocol(): Promise<DeliveryByProtocol | nul
         ORDER BY p.probed_at DESC
         LIMIT 1
       ) lp ON true
-      WHERE ${operatorExclusionPredicate("e")}
+      WHERE ${operatorExclusionPredicate("e")} AND ${notSellerRetestRequestSourceSql()}
       GROUP BY 1
     `);
     return (Array.isArray(raw) ? raw : ((raw as { rows?: unknown[] }).rows ?? [])) as { protocol: string; listings: number }[];

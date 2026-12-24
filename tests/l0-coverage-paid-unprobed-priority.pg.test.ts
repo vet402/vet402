@@ -3,8 +3,8 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { assertTestDatabaseIsNotProduction } from "./helpers/pg-test-guard";
-import { notSellerRetestRequestSourceSql, SELLER_RETEST_REQUEST_SOURCE } from "@/lib/observatory/seller-retest-requests";
-import { notPathTemplateSql } from "@/lib/observatory/path-template";
+import { SELLER_RETEST_REQUEST_SOURCE } from "@/lib/observatory/seller-retest-requests";
+import { l0CoverageProbeWhereSql } from "@/lib/observatory/coverage";
 import { L0_COVERAGE_PAID_UNPROBED_PER_RUN } from "@/lib/observatory/l0-coverage7d";
 
 const TEST_DB = process.env.TEST_DATABASE_URL;
@@ -37,7 +37,7 @@ if (!TEST_DB) {
                false AS rule_change_reprobe
         FROM x402_l0_probes p WHERE p.endpoint_id = e.id
       ) lp ON true
-      WHERE e.status = 'active' AND e.resource_url NOT LIKE '%{%' AND e.source <> ${SELLER_RETEST_REQUEST_SOURCE}
+      WHERE ${l0CoverageProbeWhereSql()}
       ORDER BY ${l0OrderBy("coverage")}
       LIMIT 50`;
     const raw = await db.execute(q);
@@ -47,7 +47,7 @@ if (!TEST_DB) {
     assert.match(plan, /status = ANY.*settled.*settle_claimed|Filter:.*settle/, plan);
   });
 
-  test("購入済み未 L0 が先頭・上限超は通常並び・失敗購入のみ・delisted・7 日内 L0・依頼 source は除外", async () => {
+  test("購入済み未 L0 が先頭・上限超は通常並び・失敗購入のみ・delisted・7 日内 L0・依頼 source は sellerRequestId 無しで送信0", async () => {
     const { runL0ProbeBatch } = await import("@/lib/observatory/probe-runner");
     const { getDb } = await import("@/lib/db/client");
     const schema = await import("@/lib/db/schema");
@@ -199,7 +199,7 @@ if (!TEST_DB) {
     await tierNotPaidHead("fail-only.example", "settle_failed のみは先頭組に入らない");
     await tierNotPaidHead("no402-only.example", "no_402 のみは先頭組に入らない");
     assert.ok(!seen.some((u) => host(u) === "delisted.example"), "delisted は入らない");
-    assert.ok(!seen.some((u) => host(u) === "retest.example"), "seller_retest_request は入らない");
+    assert.ok(!seen.some((u) => host(u) === "retest.example"), "依頼 source で sellerRequestId が無い行は叩かない");
     const bulkSeen = seen.filter((u) => host(u) === "bulk-fill.example");
     assert.ok(bulkSeen.length <= 8, `登録ドメイン上限（1 回 limit 48・6 レーン → perDomain 8）内（bulk=${bulkSeen.length}）`);
     const rankQ = dsql`
@@ -214,7 +214,7 @@ if (!TEST_DB) {
         LEFT JOIN LATERAL (
           SELECT max(p.probed_at) AS last_probed_at FROM x402_l0_probes p WHERE p.endpoint_id = e.id
         ) lp ON true
-        WHERE e.status = 'active' AND ${notPathTemplateSql()} AND ${notSellerRetestRequestSourceSql()}
+        WHERE ${l0CoverageProbeWhereSql()}
       ) x WHERE tier = -1`;
     const rankRows = await db.execute(rankQ);
     const rankList = Array.isArray(rankRows) ? rankRows : ((rankRows as { rows?: unknown[] }).rows ?? []);
@@ -222,7 +222,7 @@ if (!TEST_DB) {
       WITH ${classSql.l0CoveragePaidPurchaseCteSql()}
       SELECT count(*)::int AS n FROM x402_endpoints e ${classSql.l0CoveragePaidPurchaseJoinSql()}
       LEFT JOIN LATERAL (SELECT max(p.probed_at) AS last_probed_at FROM x402_l0_probes p WHERE p.endpoint_id = e.id) lp ON true
-      WHERE e.status = 'active' AND ${notPathTemplateSql()} AND ${notSellerRetestRequestSourceSql()}
+      WHERE ${l0CoverageProbeWhereSql()}
         AND ${classSql.l0CoveragePaidUnprobedSql()}`;
     const eligRows = await db.execute(eligQ);
     const eligList = Array.isArray(eligRows) ? eligRows : ((eligRows as { rows?: unknown[] }).rows ?? []);
