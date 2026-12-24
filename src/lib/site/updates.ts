@@ -1,3 +1,5 @@
+import { apiEndpointId } from "@/lib/docs/api-endpoints-toc";
+
 export type SiteUpdate = {
   /** UTC calendar day the change shipped to production */
   date: string;
@@ -6,90 +8,89 @@ export type SiteUpdate = {
   href: string;
 };
 
+const DIAGNOSE_DOCS_HREF = `/docs/api#${apiEndpointId(
+  "GET",
+  "/api/v1/diagnose?url=https%3A%2F%2Fseller.example%2Fpaid",
+)}`;
+
 /** Newest first. One row per user-visible release since 2026-12-10. */
 export const SITE_UPDATES: SiteUpdate[] = [
   {
     date: "2026-12-24",
-    title: "Check binary and image sellers against their declared type",
-    body: "L2 compares the bytes vet402 received to the media kind the listing declares, not only JSON text.",
+    title: "Image and file sellers are checked by type",
+    body: "vet402 compares the first bytes of the answer with the media type the seller declared. A matching PNG now counts as a match.",
     href: "/observatory/methodology",
   },
   {
     date: "2026-12-24",
-    title: "Reuse another listing's L0 read when a purchase had no probe",
-    body: "The seller record can show the latest L0 from another active row on the same URL.",
-    href: "/how-verdicts-work",
+    title: "Celo sellers from ERC-8004 registrations",
+    body: "vet402 reads ERC-8004 agent registrations on Celo, lists the x402 URLs it finds there, and runs its free check on them.",
+    href: "/observatory",
   },
   {
     date: "2026-12-23",
-    title: "Audit public GitHub seller code over MCP",
-    body: "check_github_repo scans repositories for x402 handling and pinned SDK versions without a key.",
-    href: "/docs/mcp",
+    title: "Check a GitHub repository over MCP",
+    body: "check_github_repo reads a public repository for x402 seller code and compares its x402 SDK versions with published security advisories.",
+    href: "/docs/mcp#tools",
   },
   {
     date: "2026-12-23",
-    title: "Agent pay tools return the answer and say what happened to the money",
-    body: "safe_pay and pay_if_trusted in the MCP server return content, file paths when large, and a payment state instead of a bare not paid.",
-    href: "/docs/safe-pay",
+    title: "Paying tools say what happened to the money",
+    body: "safePay and the local MCP tools now answer paid, may_have_paid or not_paid. The same request is not signed again while the first payment can still settle.",
+    href: "/docs/safe-pay#result",
   },
   {
     date: "2026-12-23",
-    title: "Allow MetaMask smart accounts on the approval page",
-    body: "EIP-7702 wallets delegated to MetaMask's listed contract can approve payments. Other delegations still stop before signing.",
-    href: "/docs/mcp",
-  },
-  {
-    date: "2026-12-22",
-    title: "Find sellers payable with what your wallet holds",
-    body: "GET /api/v1/find and find_x402_sellers accept pay_network and pay_asset together and return only payable rows.",
-    href: "/docs/mcp#pay-with",
-  },
-  {
-    date: "2026-12-22",
-    title: "Read Circle Gateway balance and fees",
-    body: "gateway_pay_plan estimates routes and fees from your wallet address. vet402 does not sign or move funds.",
-    href: "/docs/mcp",
-  },
-  {
-    date: "2026-12-22",
-    title: "Open an approval link from search",
-    body: "request_payment_approval can start from a find result so you sign the payment in your own wallet on Base USDC.",
-    href: "/docs/mcp",
-  },
-  {
-    date: "2026-12-22",
-    title: "Lower the approval cap from the MCP URL",
-    body: "approval_max_usd on the connection URL tightens the per-request limit below the default ceiling.",
+    title: "MetaMask smart accounts can approve payments",
+    body: "The approval page accepts wallets delegated to MetaMask's own smart account contract. It still stops for contracts vet402 does not recognize.",
     href: "/docs/mcp#limits",
   },
   {
-    date: "2026-12-18",
-    title: "Approve agent payments in your wallet",
-    body: "request_payment_approval returns a page link. You connect a wallet, review the amount, and sign once.",
-    href: "/docs/mcp",
+    date: "2026-12-23",
+    title: "See your Circle Gateway balance and fees",
+    body: "gateway_pay_plan reads the USDC balance of a wallet address and the expected fee for each route. No funds move.",
+    href: "/docs/mcp#tools",
+  },
+  {
+    date: "2026-12-23",
+    title: "From search to an approval link",
+    body: "find_x402_sellers tells your agent how to open an approval request, and request_payment_approval returns the link you open and sign.",
+    href: "/docs/mcp#tools",
+  },
+  {
+    date: "2026-12-22",
+    title: "Lower the approval cap for one connection",
+    body: "Add approval_max_usd to the MCP server URL, and requests above it are refused.",
+    href: "/docs/mcp#limits",
+  },
+  {
+    date: "2026-12-22",
+    title: "Find sellers that take the funds you hold",
+    body: "GET /api/v1/find and find_x402_sellers accept pay_network and pay_asset. Sellers that do not accept them are left out.",
+    href: "/docs/mcp#pay-with",
   },
   {
     date: "2026-12-18",
-    title: "Diagnose JPYC, Polygon, and Kaia 402 requests",
-    body: "GET /api/v1/diagnose reads more networks read only before anyone pays.",
-    href: "/docs/api",
+    title: "Approve an agent's payment in your own wallet",
+    body: "Your agent sends a link. You see the seller and the amount, then sign in your wallet.",
+    href: "/docs/mcp#tools",
   },
   {
     date: "2026-12-18",
-    title: "See catalog usability counts on the state page",
-    body: "The public state document breaks out temporary tunnel hosts, L0 pass on active listings, and delivered endpoints.",
-    href: "/observatory/state",
+    title: "Read JPYC, Polygon and Kaia payment requests",
+    body: "GET /api/v1/diagnose reads payment requests on these networks. Nothing is paid.",
+    href: DIAGNOSE_DOCS_HREF,
   },
   {
     date: "2026-12-16",
-    title: "Download purchases per UTC day and network",
-    body: "The state API lists settled purchases grouped by day and chain for the public export.",
+    title: "Purchases per day and chain",
+    body: "The public state data lists settled purchases by UTC day and network.",
     href: "/observatory/state",
   },
   {
     date: "2026-12-13",
-    title: "Add many seller hosts to change alerts at once",
-    body: "A keyed call can register up to one hundred hosts on the watchlist. The free plan still alerts on three hosts.",
+    title: "Watch many sellers at once",
+    body: "One keyed call adds up to 100 seller hosts to a watchlist. A free API key gets alerts for 3 of them.",
     href: "/dashboard/lists",
   },
 ];

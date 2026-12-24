@@ -1,3 +1,5 @@
+import { apiEndpointId } from "@/lib/docs/api-endpoints-toc";
+
 export type CapabilityPhase = "before" | "while" | "after";
 
 export type SiteCapability = {
@@ -9,6 +11,11 @@ export type SiteCapability = {
   href: string;
 };
 
+const DIAGNOSE_DOCS_HREF = `/docs/api#${apiEndpointId(
+  "GET",
+  "/api/v1/diagnose?url=https%3A%2F%2Fseller.example%2Fpaid",
+)}`;
+
 /**
  * Shipped capabilities for the home page. Add one object to extend a phase.
  * Only list what is live in production today.
@@ -16,107 +23,109 @@ export type SiteCapability = {
 export const SITE_CAPABILITIES: SiteCapability[] = [
   {
     phase: "before",
-    name: "Read a seller record",
-    sentence: "See what vet402 measured before any agent signs.",
-    href: "/check",
+    name: "Check a seller",
+    sentence: "Paste a URL and see what came back when vet402 paid it, with ALLOW, WARN or BLOCK.",
+    href: "/#lp-check",
   },
   {
     phase: "before",
-    name: "Search by task",
-    sentence: "Match a plain-language query to listings that delivered recently.",
-    href: "/api/v1/find",
+    name: "Find an API that delivers",
+    sentence: "Search by use. The results are sellers that delivered in a vet402 paid test.",
+    href: "/#lp-find",
   },
   {
     phase: "before",
-    name: "Filter by wallet funds",
-    sentence: "Keep only sellers payable on a chain and asset the wallet already holds.",
+    name: "Match the funds you hold",
+    sentence: "Name a chain and a token. Sellers that do not accept them are left out.",
     href: "/docs/mcp#pay-with",
   },
   {
     phase: "before",
-    name: "Read a live 402",
-    sentence: "Inspect price, asset and payee from a URL without paying.",
-    href: "/docs/api",
+    name: "Read a payment request",
+    sentence: "See the price, token and recipient a seller asks for. Nothing is paid.",
+    href: DIAGNOSE_DOCS_HREF,
   },
   {
     phase: "before",
-    name: "Review public seller code",
-    sentence: "Scan a GitHub repo for x402 handling and SDK versions over MCP.",
+    name: "Check a GitHub repository",
+    sentence:
+      "Read a public repository for x402 seller code, and compare its x402 SDK versions with published security advisories.",
     href: "/docs/mcp#tools",
   },
   {
     phase: "before",
-    name: "Plan Gateway funding",
-    sentence: "Read Circle Gateway USDC balance and fee routes before moving funds.",
+    name: "See your Circle Gateway balance",
+    sentence: "Read the USDC balance and the expected fee for each route. No funds move.",
     href: "/docs/mcp#tools",
   },
   {
     phase: "while",
-    name: "Pay once after a check",
-    sentence: "The SDK pays only after vet402 returns ALLOW and refuses when a rule fails.",
+    name: "Check, then pay",
+    sentence: "safePay in @vet402/sdk asks vet402 first. At most one payment succeeds in a call.",
     href: "/docs/safe-pay",
   },
   {
     phase: "while",
-    name: "Pay from a local MCP tool",
-    sentence: "The vet402 MCP server signs once per request and returns what arrived.",
+    name: "Pay from your agent over MCP",
+    sentence: "The local MCP server checks the seller, pays from your own wallet and returns the answer.",
     href: "/connect",
   },
   {
     phase: "while",
-    name: "Cap each payment",
-    sentence: "Set max amount per call and a session total before signing.",
+    name: "Set a spending cap",
+    sentence: "maxUsd limits what one call can sign. The local MCP server also caps the session total.",
     href: "/docs/safe-pay#rules",
   },
   {
     phase: "while",
-    name: "Approve in your wallet",
-    sentence:
-      "Turn a find or check result into a link you open to sign on Base USDC, or pass approval_max_usd on the MCP URL to lower the cap.",
+    name: "Approve in your own wallet",
+    sentence: "Your agent sends a link. You see the seller and the amount, then sign. Up to 5 USDC, open for 15 minutes.",
     href: "/docs/mcp#limits",
   },
   {
     phase: "while",
-    name: "Block risky delegated wallets",
+    name: "Stop before a risky wallet signs",
     sentence:
-      "Stop before signing when EIP-7702 points at a contract outside vet402's list. MetaMask's own smart account contract passes.",
-    href: "/docs/mcp#tools",
+      "The approval page stops when the wallet is delegated to a contract vet402 does not recognize.",
+    href: "/docs/mcp#limits",
   },
   {
     phase: "while",
-    name: "Skip repeat signatures",
-    sentence: "The same payment request does not sign again for 24 hours in one process.",
+    name: "Avoid paying twice",
+    sentence:
+      "The same request is not signed again while the first payment can still settle. The SDK remembers this for 24 hours in one process.",
     href: "/docs/safe-pay#repeat",
   },
   {
     phase: "after",
-    name: "Verify signed receipts",
-    sentence: "Each purchase has a signed receipt and a path to check without trusting vet402 alone.",
-    href: "/docs/receipts",
-  },
-  {
-    phase: "after",
-    name: "Read payment proof on chain",
-    sentence: "MCP check_payment_proof reads the asset movement from a transaction hash.",
+    name: "Check where the money went",
+    sentence: "Give the transaction. vet402 reads the chain and compares the recipient with the seller's listing.",
     href: "/docs/after-payment",
   },
   {
     phase: "after",
-    name: "Match the body to the declaration",
-    sentence: "check_after_payment compares what arrived to what the seller declared.",
+    name: "Ask the seller for a refund",
+    sentence: "vet402 writes a statement you can send to the seller. vet402 does not refund the payment.",
     href: "/docs/after-payment",
   },
   {
     phase: "after",
-    name: "Get seller change alerts",
-    sentence: "Watch up to three seller hosts on a free API key and get mail when results move.",
+    name: "Check a receipt yourself",
+    sentence:
+      "Every purchase since Dec 1, 2026 has a signed receipt. You can check it against a public daily root.",
+    href: "/docs/receipts#verify",
+  },
+  {
+    phase: "after",
+    name: "Get an email when a seller changes",
+    sentence: "A free API key watches up to 3 seller hosts for a new recipient or a changed delivery verdict.",
     href: "/dashboard/lists",
   },
   {
     phase: "after",
-    name: "Download the public ledger",
-    sentence: "The full purchase export is CSV under CC BY 4.0.",
-    href: "/api/v1/observatory/export.csv?days=365",
+    name: "Read every purchase",
+    sentence: "The purchase ledger is public as a CSV file under CC BY 4.0.",
+    href: "/observatory",
   },
 ];
 

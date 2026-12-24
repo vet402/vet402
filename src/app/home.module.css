@@ -1802,6 +1802,28 @@
     padding-top: 22px;
   }
 }
+@media (max-width: 360px) {
+  .capGrid {
+    margin-top: 20px;
+  }
+  .capCol {
+    padding: 14px 0 16px;
+  }
+  .capPhase {
+    margin-bottom: 12px;
+    font-size: 0.75rem;
+  }
+  .capList {
+    gap: 14px;
+  }
+  .capName {
+    font-size: 1rem;
+  }
+  .capSentence {
+    font-size: 0.875rem;
+    line-height: 1.4;
+  }
+}
 .capTeaser {
   margin: 28px 0 0;
   padding-top: 20px;
