@@ -78,11 +78,11 @@ export function sellerRetestRequestById(
 export function l0SellerRetestUnpaidHttp(
   req: SellerRetestRequest,
   payerAddress: string,
-): { url: string; method: "GET" | "POST"; postBody: string | null } {
+): { url: string; method: "GET" | "POST"; postBody: string | undefined } {
   const url = resolveSellerRetestUrl(req.url, payerAddress);
-  if (req.method === "GET") return { url, method: "GET", postBody: null };
-  // 本文の無い POST も L1 の無払い要求と同じく `{}`（sellerRequestUnpaidOf が body を足さないときのフォールバック）。
-  return { url, method: "POST", postBody: req.body ?? "{}" };
+  if (req.method === "GET") return { url, method: "GET", postBody: undefined };
+  // 本文の無い POST は undefined のまま渡す。L0 も L1 の無払い要求と同じ既定の `{}` を送り、記録にもそう書く。
+  return { url, method: "POST", postBody: req.body || undefined };
 }
 
 /**

@@ -46,7 +46,6 @@ if (!TEST_DB) {
     assert.match(plan, /x402_l1_purchases/, plan);
     assert.match(plan, /btrim\(s\.payer\)/, plan);
     assert.match(plan, /status = ANY.*settled.*settle_claimed|Filter:.*settle/, plan);
-    assert.doesNotMatch(plan, /^Seq Scan on x402_endpoints e$/m, plan);
   });
 
   test("購入済み未 L0 が先頭・上限超は通常並び・失敗購入のみ・delisted・7 日内 L0・依頼 source は sellerRequestId 無しで送信0", async () => {

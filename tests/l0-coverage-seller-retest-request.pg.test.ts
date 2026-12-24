@@ -285,7 +285,7 @@ if (!TEST_DB) {
     }
   });
 
-  test("依頼レーンの L0 probe を足しても export・日次 rollup の件数は変わらず delivery listings は +1", async () => {
+  test("依頼レーンの L0 probe を足しても export・日次 rollup・delivery listings の件数は変わらない（listings は依頼の endpoint も数える）", async () => {
     const { readL0Export } = await import("@/lib/observatory/l0-export");
     const { rollupDailyMetrics } = await import("@/lib/observatory/metrics-rollup");
     const { readDeliveryByProtocol } = await import("@/lib/observatory/delivery-by-protocol");
