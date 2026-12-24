@@ -1,4 +1,5 @@
 import Link from "next/link";
+import TrackedLink from "@/components/site/TrackedLink";
 
 /**
  * 「ためらわなくてよい理由」（2026-12-09 オーナー「躊躇う必要がない理由もサイト上でユーザーが把握できるようにしておいて」）。
@@ -60,9 +61,15 @@ export function RelyFacts({
           <li key={f.title}>
             <p className={titleClassName}>{f.title}</p>
             <p className={bodyClassName}>{f.body}</p>
-            <Link href={f.href} className={linkClassName}>
-              {f.linkLabel}
-            </Link>
+            {f.href === "/sellers/plan" ? (
+              <TrackedLink href={f.href} event="seller_plan_click" props={{ target: "rely_facts" }} className={linkClassName}>
+                {f.linkLabel}
+              </TrackedLink>
+            ) : (
+              <Link href={f.href} className={linkClassName}>
+                {f.linkLabel}
+              </Link>
+            )}
           </li>
         ))}
       </ul>

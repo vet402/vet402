@@ -35,10 +35,17 @@ export default function TrackedLink({
   /** false for links to large non-page files (for example /openapi.yaml), so viewport prefetch does not download them. */
   prefetch?: boolean;
 }) {
-  const onClick = () => {
+  const countClick = () => {
     track(event, props);
     if (/^https?:\/\//.test(href) || href.startsWith("mailto:")) trackOutboundFromHref(href);
     after?.();
+  };
+  const onClick = (e: React.MouseEvent) => {
+    if (e.button !== 0) return;
+    countClick();
+  };
+  const onAuxClick = (e: React.MouseEvent) => {
+    if (e.button === 1) countClick();
   };
   const external = /^https?:\/\//.test(href);
 
@@ -47,6 +54,7 @@ export default function TrackedLink({
       <a
         href={href}
         onClick={onClick}
+        onAuxClick={onAuxClick}
         className={className}
         target="_blank"
         rel="noopener noreferrer"
@@ -61,6 +69,7 @@ export default function TrackedLink({
     <Link
       href={href}
       onClick={onClick}
+      onAuxClick={onAuxClick}
       className={className}
       aria-current={ariaCurrent}
       tabIndex={tabIndex}

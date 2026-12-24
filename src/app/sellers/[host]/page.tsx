@@ -3,7 +3,7 @@ import Link from "next/link";
 import { headers } from "next/headers";
 import { notFound } from "next/navigation";
 import { breadcrumbJsonLd, pageMetadata } from "@/lib/seo";
-import { sellerItemPageJsonLd, sellerPurchaseRecordDatasetJsonLd } from "@/lib/sellers/seller-json-ld";
+import { sellerDataModifiedAt, sellerItemPageJsonLd, sellerPurchaseRecordDatasetJsonLd } from "@/lib/sellers/seller-json-ld";
 import { safeJsonLd } from "@/lib/util/json-ld";
 import { applySellerShareMeta } from "@/lib/og/seller-og";
 import { loadSellerOgSignal } from "@/lib/og/seller-og-signal";
@@ -11,8 +11,7 @@ import { PUBLIC_READ_REVALIDATE } from "@/lib/observatory/public-read-revalidate
 import {
   resolveSellerPage,
   sellerHeadline,
-  sellerLastBoughtAt,
-  sellerLastBoughtAtWithOtherChains,
+  sellerLastBoughtHeadline,
   sellerNonBaseListings,
   type SellerPageData,
 } from "@/lib/sellers/board";
@@ -111,18 +110,12 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
   }
   // 2026-11-27 I4: index only when delivered in the last 30 days or the payee wallet claimed.
   const indexable = await sellerIndexGateForHost(host);
-  // 表題の日付は Base 行と otherChain の新しい方（sellerHeadline）。詳細の読み取りに失敗したときは一覧の lastAttemptAt に戻す。
+  // <title>（日付だけ）・h1（日付とチェーン）・description（チェーンだけ）は sellerLastBoughtHeadline の同じ1件から取る。detail が無くても extra の settled は渡す。
   const detailForTitle = await getSellerDetailCached(host).catch(() => null);
-  const head = detailForTitle
-    ? sellerHeadline(detailForTitle)
-    : {
-        at: await getSellerBoardCached()
-          .then((b) => b.sellers.find((x) => x.host === host)?.lastAttemptAt ?? null)
-          .catch(() => null),
-        chain: null,
-      };
-  const title = sellerHeading(host, head.at, head.chain);
-  const description = sellerDescription(host, head.chain);
+  const extraForMeta = sellerNonBaseListings(await getSellerOtherChainsCached(host).catch(() => null));
+  const boughtHeadForMeta = sellerLastBoughtHeadline(detailForTitle ?? { listings: [] }, extraForMeta);
+  const title = sellerHeading(host, boughtHeadForMeta.at, boughtHeadForMeta.chain);
+  const description = sellerDescription(host, boughtHeadForMeta.chain);
   const signal = await loadSellerOgSignal(host);
   // 共有カードの文（og:*・twitter:*）は OGP 画像と同じ判定。配達ありでなければ名前の入らない共通の文（2026-11-29 U12）。
   // <title>・meta description・本文は noindex の規則のまま変えない。
@@ -134,9 +127,7 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
   // 付けるかどうかを sellerPageTitle が決める。OG/Twitter の表題は素のまま（site_name が担う）。
   // 2026-12-08 SEO: <title> names the newest settled purchase date ("last bought"), not the newest attempt.
   // 2026-12-12: Base 以外のチェーンにだけある出品も頁に出すので、題の日付もその最新の settled を含める。
-  const extraForTitle = sellerNonBaseListings(await getSellerOtherChainsCached(host).catch(() => null));
-  const lastBoughtAt = sellerLastBoughtAtWithOtherChains(detailForTitle ? sellerLastBoughtAt(detailForTitle) : null, extraForTitle);
-  return { ...meta, title: { absolute: sellerPageTitle(host, lastBoughtAt) } };
+  return { ...meta, title: { absolute: sellerPageTitle(host, boughtHeadForMeta.at) } };
 }
 
 export default async function SellerPage({ params, searchParams }: Props) {
@@ -190,6 +181,8 @@ export default async function SellerPage({ params, searchParams }: Props) {
   const detail = data.detail;
   // 2026-12-12: Base の出品がある host でも、Base 以外のチェーンにだけある出品を頁に出す（読めなければ節を出さない）。
   const nonBaseListings = sellerNonBaseListings(await getSellerOtherChainsCached(detail.host).catch(() => null));
+  const lastBoughtHeadline = sellerLastBoughtHeadline(detail, nonBaseListings);
+  const head = sellerHeadline(detail);
   const indexable = await sellerIndexGateForHost(detail.host);
   const reputationSummaryHref = await loadSellerPageReputationCrossLink(detail).catch(() => null);
   const cardListingUrl = primaryListingUrl(detail);
@@ -200,18 +193,17 @@ export default async function SellerPage({ params, searchParams }: Props) {
   // （CSP の nonce 付き・safeJsonLd で "<" を逃がす）。ホスト名は DB 由来なので関門を必ず通す。
   const nonce = (await headers()).get("x-nonce") ?? undefined;
   const path = sellerPath(detail.host);
-  const head = sellerHeadline(detail);
   const breadcrumb = breadcrumbJsonLd([
     { name: "Home", path: "/" },
     { name: "Sellers", path: "/sellers" },
     { name: detail.host, path },
   ]);
-  const pageName = sellerHeading(detail.host, head.at, head.chain);
-  const pageDescription = sellerDescription(detail.host, head.chain);
+  const pageName = sellerHeading(detail.host, lastBoughtHeadline.at, lastBoughtHeadline.chain);
+  const pageDescription = sellerDescription(detail.host, lastBoughtHeadline.chain);
   const structuredData = indexable
     ? [
-        sellerItemPageJsonLd(detail, path, pageName, pageDescription, head.at),
-        sellerPurchaseRecordDatasetJsonLd(detail),
+        sellerItemPageJsonLd(detail, path, pageName, pageDescription, sellerDataModifiedAt(head.at, lastBoughtHeadline.at)),
+        sellerPurchaseRecordDatasetJsonLd(detail, lastBoughtHeadline),
         breadcrumb,
       ]
     : [];
@@ -244,6 +236,7 @@ export default async function SellerPage({ params, searchParams }: Props) {
         detail={detail}
         page={page}
         pageListings={pageListings}
+        lastBoughtHeadline={lastBoughtHeadline}
         now={Date.parse(detail.fetchedAt)}
         revalidateSec={PUBLIC_READ_REVALIDATE}
         lostSales={lostSales}

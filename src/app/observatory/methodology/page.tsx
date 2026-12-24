@@ -17,6 +17,7 @@ import {
 import { SITE_URL } from "@/lib/site-url";
 import { safeJsonLd } from "@/lib/util/json-ld";
 import TrackView from "@/components/site/TrackView";
+import TrackedLink from "@/components/site/TrackedLink";
 import {
   MIN_CONSECUTIVE_FAILS_TO_PUBLISH,
 } from "@/lib/observatory/l0-probe";
@@ -908,9 +909,9 @@ export default async function ObservatoryMethodologyPage() {
           <strong>Seller requests and paid re-measures.</strong> Two other paths change when a listing is
           bought, and neither changes what is recorded. A seller can ask for a one-time re-purchase (free,
           from{" "}
-          <Link href="/sellers/plan" className="underline">
+          <TrackedLink href="/sellers/plan" event="seller_plan_click" props={{ target: "methodology" }} className="underline">
             /sellers/plan
-          </Link>
+          </TrackedLink>
           ). An accepted request is checked in at{" "}
           <code>src/lib/observatory/seller-retest-requests.ts</code> and bought once, in its own lane of the L1
           run, at most {SELLER_RETEST_MAX_PER_RUN.toString()} requests per run. Anyone can also pay{" "}

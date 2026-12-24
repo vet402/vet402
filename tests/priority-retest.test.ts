@@ -414,7 +414,7 @@ test("C3-12 the price is written once in code, and the public docs say the same 
   assert.match(op, /eip155:8453/);
   assert.match(op, /https:\/\/vet402\.com\/sellers\/plan/);
   const line = readFileSync("src/app/sellers/[host]/PriorityRetestLine.tsx", "utf8");
-  assert.match(line, /free re-measure request/);
+  assert.match(line, /Free re-measure requests/);
   const lineText = line.slice(line.indexOf("<p "), line.indexOf("</p>"));
   // 2026-12-09: the card's text is built by priorityRetestApiNote from PRIORITY_RETEST_PAUSED (paused and reopened forms).
   const notes = [priorityRetestApiNote(true), priorityRetestApiNote(false)];
