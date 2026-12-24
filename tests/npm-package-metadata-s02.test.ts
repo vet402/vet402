@@ -37,7 +37,7 @@ type PkgSpec = {
 const PACKAGES: PkgSpec[] = [
   {
     dir: "packages/sdk",
-    version: "0.13.0",
+    version: "0.14.0",
     description:
       "Independent checks for x402 sellers. Read a measured decision before a payment, or let payOrRefuse pay on a supported chain only after every check passes.",
     homepage: "https://vet402.com",
@@ -52,7 +52,7 @@ const PACKAGES: PkgSpec[] = [
   },
   {
     dir: "packages/mcp-server",
-    version: "0.3.7",
+    version: "0.4.0",
     description:
       "MCP tools to check an x402 seller from vet402 purchase records before an agent pays. Hosted streamable HTTP at vet402.com/mcp or run locally with npx.",
     homepage: "https://vet402.com/docs/mcp",
