@@ -119,16 +119,15 @@ test("version 2 ledger is unreadable and file is untouched", async () => {
 test("child holds lock live: busy and lock token unchanged (not stolen on timeout)", async () => {
   const dir = tempDir();
   const rulesPath = rulesFile(dir, { maxPerDayUsd: 10 });
-  const env = {
-    ...process.env,
-    VET402_SPEND_DIR: dir,
-    VET402_SPEND_RULES_PATH: rulesPath,
-    VET402_SPEND_RULES_ENFORCED: "1",
-    VET402_SPEND_WORKER_MODE: "hold_lock",
-    VET402_SPEND_HOLD_LOCK_MS: "2000",
-    VET402_SPEND_REQUEST_KEY: SHARED_REQUEST_KEY,
+  const settings = {
+    dir,
+    rulesPath,
+    rulesEnforced: "1",
+    mode: "hold_lock",
+    holdLockMs: "2000",
+    requestKey: SHARED_REQUEST_KEY,
   };
-  const holder = spawn(process.execPath, [worker], { env, stdio: "ignore" });
+  const holder = spawn(process.execPath, [worker, JSON.stringify(settings)], { stdio: "ignore" });
   await new Promise((r) => setTimeout(r, 400));
   const lockPath = join(dir, LOCK_BASENAME);
   const before = readFileSync(lockPath, "utf8");
@@ -342,11 +341,11 @@ test("unwritable spend directory returns spend_ledger_unwritable without truncat
 test("8 processes × 20 reserves yield 160 distinct rows", async () => {
   const dir = tempDir();
   const rulesPath = rulesFile(dir, { maxPerDayUsd: 1000 });
-  const envBase = { ...process.env, VET402_SPEND_DIR: dir, VET402_SPEND_RULES_PATH: rulesPath, VET402_SPEND_RULES_ENFORCED: "1", VET402_SPEND_COUNT: "20", VET402_SPEND_WORKER_MODE: "reserve_batch" };
+  const settings = { dir, rulesPath, rulesEnforced: "1", count: "20", mode: "reserve_batch" };
   const runs = await Promise.all(
     Array.from({ length: 8 }, () =>
       new Promise((resolve, reject) => {
-        const c = spawn(process.execPath, [worker], { env: envBase, encoding: "utf8" });
+        const c = spawn(process.execPath, [worker, JSON.stringify(settings)], { encoding: "utf8" });
         let out = "";
         c.stdout.on("data", (chunk) => {
           out += chunk;
@@ -377,17 +376,16 @@ test("two-process race: $0.10 daily cap and $0.06 each leaves one winner per rou
       { mode: 0o600 },
     );
     rmSync(join(dir, "ledger.lock"), { force: true });
-    const env = {
-      ...process.env,
-      VET402_SPEND_DIR: dir,
-      VET402_SPEND_RULES_PATH: rulesPath,
-      VET402_SPEND_RULES_ENFORCED: "1",
-      VET402_SPEND_WORKER_MODE: "race_two",
-      VET402_SPEND_ROUND: String(round),
+    const settings = {
+      dir,
+      rulesPath,
+      rulesEnforced: "1",
+      mode: "race_two",
+      round: String(round),
     };
     const runSlot = (slot) =>
       new Promise((resolve) => {
-        const c = spawn(process.execPath, [worker], { env: { ...env, VET402_SPEND_SLOT: slot }, encoding: "utf8" });
+        const c = spawn(process.execPath, [worker, JSON.stringify({ ...settings, slot })], { encoding: "utf8" });
         let out = "";
         c.stdout.on("data", (chunk) => {
           out += chunk;
@@ -408,19 +406,18 @@ test("SIGKILL with lock: two reclaimers serialize; only one reserve with shared 
   const gate = join(dir, "reclaim-continue");
   const lockPath = join(dir, LOCK_BASENAME);
   const reclaimPath = join(dir, LOCK_RECLAIM_BASENAME);
-  const env = {
-    ...process.env,
-    VET402_SPEND_DIR: dir,
-    VET402_SPEND_RULES_PATH: rulesPath,
-    VET402_SPEND_RULES_ENFORCED: "1",
-    VET402_SPEND_WORKER_MODE: "hold_lock",
-    VET402_SPEND_HOLD_LOCK_MS: "5000",
-    VET402_SPEND_LOCK_WAIT_MS: "8000",
-    VET402_SPEND_RECLAIM_CONTINUE: gate,
-    VET402_SPEND_PAUSE_AFTER_RECLAIM_MS: "4000",
-    VET402_SPEND_REQUEST_KEY: SHARED_REQUEST_KEY,
+  const settings = {
+    dir,
+    rulesPath,
+    rulesEnforced: "1",
+    mode: "hold_lock",
+    holdLockMs: "5000",
+    lockWaitMs: "8000",
+    reclaimContinueFile: gate,
+    pauseAfterReclaimConfirmMs: "4000",
+    requestKey: SHARED_REQUEST_KEY,
   };
-  const holder = spawn(process.execPath, [worker], { env, stdio: "ignore" });
+  const holder = spawn(process.execPath, [worker, JSON.stringify(settings)], { stdio: "ignore" });
   await new Promise((r) => setTimeout(r, 600));
   holder.kill("SIGKILL");
   await new Promise((r) => {
@@ -429,8 +426,7 @@ test("SIGKILL with lock: two reclaimers serialize; only one reserve with shared 
   const deadLock = JSON.parse(readFileSync(lockPath, "utf8"));
   const waitReclaim = () =>
     new Promise((resolve) => {
-      const c = spawn(process.execPath, [worker], {
-        env: { ...env, VET402_SPEND_WORKER_MODE: "reclaim_wait" },
+      const c = spawn(process.execPath, [worker, JSON.stringify({ ...settings, mode: "reclaim_wait" })], {
         encoding: "utf8",
       });
       let out = "";

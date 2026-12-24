@@ -2,24 +2,26 @@
 import { createHash } from "node:crypto";
 import { createFileSpendLedger } from "../dist/file-spend-ledger.js";
 
-const mode = process.env.VET402_SPEND_WORKER_MODE;
-const dir = process.env.VET402_SPEND_DIR;
+// Settings come as one JSON argument, so this helper adds no environment variable names.
+const settings = JSON.parse(process.argv[2] ?? "{}");
+const mode = settings.mode;
+const dir = settings.dir;
 if (!mode || !dir) {
   process.exitCode = 2;
   process.exit(2);
 }
 
-const rulesPath = process.env.VET402_SPEND_RULES_PATH || null;
-const rulesEnforced = process.env.VET402_SPEND_RULES_ENFORCED === "1";
-const nowMs = () => Number(process.env.VET402_SPEND_NOW_MS || Date.now());
-const host = process.env.VET402_SPEND_HOSTNAME;
+const rulesPath = settings.rulesPath || null;
+const rulesEnforced = settings.rulesEnforced === "1";
+const nowMs = () => Number(settings.nowMs || Date.now());
+const host = settings.hostname;
 
 const testing = {};
-if (process.env.VET402_SPEND_HOLD_LOCK_MS) testing.holdLockMs = Number(process.env.VET402_SPEND_HOLD_LOCK_MS);
-if (process.env.VET402_SPEND_RECLAIM_CONTINUE) testing.reclaimContinueFile = process.env.VET402_SPEND_RECLAIM_CONTINUE;
-if (process.env.VET402_SPEND_LOCK_WAIT_MS) testing.lockWaitMs = Number(process.env.VET402_SPEND_LOCK_WAIT_MS);
-if (process.env.VET402_SPEND_PAUSE_AFTER_RECLAIM_MS) {
-  testing.pauseAfterReclaimConfirmMs = Number(process.env.VET402_SPEND_PAUSE_AFTER_RECLAIM_MS);
+if (settings.holdLockMs) testing.holdLockMs = Number(settings.holdLockMs);
+if (settings.reclaimContinueFile) testing.reclaimContinueFile = settings.reclaimContinueFile;
+if (settings.lockWaitMs) testing.lockWaitMs = Number(settings.lockWaitMs);
+if (settings.pauseAfterReclaimConfirmMs) {
+  testing.pauseAfterReclaimConfirmMs = Number(settings.pauseAfterReclaimConfirmMs);
 }
 
 const ledger = createFileSpendLedger({
@@ -51,7 +53,7 @@ function intent() {
 function reserveInput(i, amountUsd = 0.06) {
   const micros = String(Math.round(amountUsd * 1_000_000));
   const requestKey =
-    process.env.VET402_SPEND_REQUEST_KEY ||
+    settings.requestKey ||
     rk(`req-${process.pid}-${i}`);
   return {
     nowMs: nowMs(),
@@ -75,7 +77,7 @@ function reserveInput(i, amountUsd = 0.06) {
 
 async function run() {
   if (mode === "reserve_batch") {
-    const count = Number(process.env.VET402_SPEND_COUNT || "20");
+    const count = Number(settings.count || "20");
     let ok = 0;
     for (let i = 0; i < count; i += 1) {
       const r = await ledger.reservePayment(reserveInput(i));
@@ -85,8 +87,8 @@ async function run() {
     return;
   }
   if (mode === "race_two") {
-    const round = Number(process.env.VET402_SPEND_ROUND || "0");
-    const slot = process.env.VET402_SPEND_SLOT;
+    const round = Number(settings.round || "0");
+    const slot = settings.slot;
     const r = await ledger.reservePayment({
       ...reserveInput(round),
       requestKey: rk(`race-${round}-${slot}`),
