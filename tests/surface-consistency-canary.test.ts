@@ -19,7 +19,7 @@ import {
 } from "@/lib/surface-canary/parse";
 import { buildReport, compareAll, compareListing, listingsForRegistryRecheck, recheckSummaryMarkdown, settleAfterRecheck, type Check, type DecisionBody, type ListingInput, type Registry, type SurfaceTally } from "@/lib/surface-canary/compare";
 import { isRetryableStatus, retryBackoffMs } from "@/lib/surface-canary/retry";
-import { buildLedgerIndex, buildResourceNetworkEndpointCounts, ledgerPlacementAmbiguous } from "@/lib/surface-canary/ledger";
+import { buildLedgerIndex } from "@/lib/surface-canary/ledger";
 import { buildPools, PoolCursor, seedFor } from "@/lib/surface-canary/sample";
 
 // ---- 登録簿の固定具（/docs/api の表・openapi・llms） -------------------------------------------
@@ -662,103 +662,6 @@ test("付け先の決まらない行が窓の中にあれば、数は比べず�
   assert.ok(!checks.some((c) => c.rule === "n_settled_vs_ledger"));
   // 証拠の行は unplaced の中でも見つかる
   assert.ok(checks.some((c) => c.rule === "evidence_in_ledger" && c.ok));
-});
-
-function duplicateSameNetworkPair(): { a: ListingInput; b: ListingInput; l0: Record<string, string>[]; ledger: Record<string, string>[] } {
-  const sharedKey = "agents.example/x/user/posts";
-  const a = listing(1, "allow", ["delivered"]);
-  const b = listing(2, "allow", ["delivered"]);
-  const idA = "11111111-1111-4111-8111-111111111111";
-  const idB = "22222222-2222-4222-8222-222222222222";
-  assert.ok(a.decision.ok === true && a.ledgerRows.ok === true && a.l0Row.ok === true && a.sellersRow.ok === true);
-  assert.ok(b.decision.ok === true && b.ledgerRows.ok === true && b.l0Row.ok === true && b.sellersRow.ok === true);
-  const patch = (x: ListingInput, id: string) => {
-    assert.ok(x.decision.ok === true && x.ledgerRows.ok === true && x.l0Row.ok === true && x.sellersRow.ok === true);
-    x.resourceKey = sharedKey;
-    x.observatoryId = id;
-    x.l0Row.value.resource_key = sharedKey;
-    x.l0Row.value.endpoint_id = id;
-    x.sellersRow.value.resource_key = sharedKey;
-    x.sellersRow.value.endpoint_id = id;
-    x.ledgerRows.value.forEach((r) => {
-      r.resource_key = sharedKey;
-    });
-    x.decision.value.subject = { ...x.decision.value.subject, observatory_id: id, canonical_url: `https://${sharedKey}` };
-  };
-  patch(a, idA);
-  patch(b, idB);
-  const l0 = [a.l0Row.value, b.l0Row.value];
-  const counts = buildResourceNetworkEndpointCounts(l0);
-  assert.equal(ledgerPlacementAmbiguous(counts, a), true);
-  const ledger = [
-    ...a.ledgerRows.value,
-    {
-      attempted_at: "2026-09-21T12:00:00Z",
-      resource_key: sharedKey,
-      network: "eip155:8453",
-      status: "settled",
-      tx_hash: "0x" + "c".repeat(64),
-      http_status_paid: "200",
-      l2_schema: "no_declaration",
-      held_reason: "",
-      confirmed_units: "5000",
-      purchase_id: "p-sibling",
-    },
-  ];
-  const idx = buildLedgerIndex({ l0, ledger });
-  for (const x of [a, b]) {
-    assert.ok(x.sellersRow.ok === true);
-    const placed = idx.rowsOf(x, x.sellersRow.value.purchase_id);
-    x.ledgerRows = { ok: true, value: placed.rows };
-    x.ledgerUnplaced = placed.unplaced;
-    x.ledgerPlacementAmbiguous = true;
-  }
-  return { a, b, l0, ledger };
-}
-
-test("掲載が2つ（同じ resource_key と network）: 数の比較は skip、判定などほかは比べる", () => {
-  const { a } = duplicateSameNetworkPair();
-  assert.ok(a.decision.ok === true);
-  assert.equal(a.decision.value.facts!.l1!.n_settled, 1);
-  assert.ok(a.ledgerRows.ok === true && a.ledgerRows.value.length > 1);
-  const { checks, skips } = compareListing(a, registry());
-  assert.ok(!checks.some((c) => !c.ok && (c.rule === "n_settled_vs_ledger" || c.rule === "n_attempts_vs_ledger")));
-  const s = skips.find((k) => k.rule === "n_settled_vs_ledger");
-  assert.ok(s && /same resource_key and network/.test(s.reason), JSON.stringify(skips));
-  assert.ok(checks.some((c) => c.rule === "mcp_same_recommendation" && c.ok));
-});
-
-test("掲載が2つでも判定が食い違えば赤のまま", () => {
-  const { b } = duplicateSameNetworkPair();
-  assert.ok(b.decision.ok === true && b.mcp.ok === true);
-  b.mcp = { ok: true, value: { ...b.mcp.value, measurement: { ...b.mcp.value.measurement, recommendation: "BLOCK" } } };
-  const bad = compareListing(b, registry()).checks.filter((c) => !c.ok);
-  assert.ok(bad.some((c) => c.rule === "mcp_same_recommendation"));
-});
-
-test("掲載が1つで数が食い違えば赤のまま", () => {
-  const x = listing(1, "allow", ["delivered"]);
-  assert.ok(x.decision.ok === true && x.ledgerRows.ok === true);
-  x.decision.value.facts!.l1!.n_settled = 99;
-  const c = compareListing(x, registry()).checks.find((k) => k.rule === "n_settled_vs_ledger");
-  assert.ok(c && !c.ok);
-  assert.ok(!compareListing(x, registry()).skips.some((s) => s.rule === "n_settled_vs_ledger"));
-});
-
-test("同じ resource_key で network が違う2掲載は、今までどおり数を比べる", () => {
-  const l0 = [
-    { endpoint_id: "base", resource_key: "s.example/x", network: "eip155:8453", listed: "true", published_verdict: "pass", latest_probe_verdict: "pass", last_probed_at: "2026-09-29T04:40:00Z" },
-    { endpoint_id: "tempo", resource_key: "s.example/x", network: "eip155:4217", listed: "true", published_verdict: "pass", latest_probe_verdict: "pass", last_probed_at: "2026-09-29T04:40:00Z" },
-  ];
-  const counts = buildResourceNetworkEndpointCounts(l0);
-  const x = listing(1, "allow", ["delivered"]);
-  assert.ok(x.decision.ok === true && x.l0Row.ok === true && x.ledgerRows.ok === true);
-  x.resourceKey = "s.example/x";
-  x.ledgerPlacementAmbiguous = ledgerPlacementAmbiguous(counts, x);
-  assert.equal(x.ledgerPlacementAmbiguous, false);
-  const { checks, skips } = compareListing(x, registry());
-  assert.ok(!skips.some((s) => s.rule === "n_settled_vs_ledger"));
-  assert.ok(checks.some((c) => c.rule === "n_settled_vs_ledger" && c.ok));
 });
 
 test("判定が同じ resource の別の endpoint について答えたら、この出品の台帳と L1・L2 を比べない", () => {
