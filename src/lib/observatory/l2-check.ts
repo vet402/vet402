@@ -84,7 +84,7 @@ export function catalogDeclaresOutput(declaredSchema: unknown): boolean {
 
 export type L2RequiredKeys = "none" | "some" | "unknown";
 
-function catalogDeclarationHash(declaredSchema: unknown): string | null {
+export function catalogDeclarationHash(declaredSchema: unknown): string | null {
   if (declaredSchema === null || declaredSchema === undefined) return null;
   try {
     const json = JSON.stringify(declaredSchema);
@@ -92,6 +92,32 @@ function catalogDeclarationHash(declaredSchema: unknown): string | null {
   } catch {
     return null;
   }
+}
+
+/**
+ * 目録が出力を宣言しているとき、兄弟の配達で記録された L2 照合の宣言が、この目録の必須キーをすべて含むか。
+ * true = conform に足せる。false = 食い違い。null = 判断できない（not_checked のまま）。
+ */
+export function catalogRequiredKeysCoveredBySiblingL2(
+  catalogDeclaredSchema: unknown,
+  l2Detail: Pick<L2Detail, "declarationHash" | "liveOutputExample"> | null | undefined,
+  siblingCatalogDeclaredSchema: unknown,
+): boolean | null {
+  if (!catalogDeclaresOutput(catalogDeclaredSchema)) return true;
+  const { requiredKeys: catalogRequired } = declaredOutputOf(catalogDeclaredSchema);
+  if (catalogRequired.length === 0) return true;
+  const declHash = l2Detail?.declarationHash ?? null;
+  if (!declHash) return null;
+  const catHash = catalogDeclarationHash(catalogDeclaredSchema);
+  if (catHash !== null && declHash === catHash) return true;
+  const sibHash = catalogDeclarationHash(siblingCatalogDeclaredSchema);
+  if (sibHash !== null && declHash === sibHash) {
+    const { requiredKeys: sibRequired } = declaredOutputOf(siblingCatalogDeclaredSchema);
+    return catalogRequired.every((k) => sibRequired.includes(k));
+  }
+  const exampleHash = l2Detail?.liveOutputExample?.exampleHash ?? null;
+  if (exampleHash !== null && declHash === exampleHash) return null;
+  return null;
 }
 
 /**

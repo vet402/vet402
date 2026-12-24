@@ -1,0 +1,154 @@
+// ============================================================
+// L2 兄弟フォールバック（2026-12-24）。判定だけ includeSiblingPurchases のとき。
+// ============================================================
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
+import { catalogDeclarationHash } from "@/lib/observatory/l2-check";
+import {
+  assembleSellerFacts,
+  l1NotCountedOf,
+  l1TimelineOf,
+  l0UnverifiedCauseOf,
+  pickL2Delivery,
+  type ProbeInput,
+  type PurchaseInput,
+  type SellerFactsInput,
+} from "@/lib/decision/seller-facts";
+import { decidePayer } from "@/lib/decision/rules";
+import { toIsoUtc } from "@/lib/util/iso-utc";
+
+const NOW = new Date("2026-12-24T12:00:00Z");
+const hoursAgo = (h: number) => new Date(NOW.getTime() - h * 3_600_000).toISOString();
+const pass = (h: number): ProbeInput => ({
+  probedAt: hoursAgo(h),
+  verdict: "pass",
+  dialect: "v2",
+  failReason: null,
+  priceAmount: "declared",
+  priceAsset: null,
+  payTo: "declared",
+});
+const PROBES = [pass(1), pass(3)];
+const DECL = {
+  properties: {
+    output: {
+      properties: {
+        example: { type: "object", required: ["result"], properties: { result: { type: "string" } } },
+      },
+    },
+  },
+};
+const DECL_WEAK = {
+  properties: {
+    output: {
+      properties: {
+        example: { type: "object", required: ["ok"], properties: { ok: { type: "boolean" } } },
+      },
+    },
+  },
+};
+const SIB = "ffffffff-ffff-4fff-bfff-ffffffffffff";
+
+let seq = 0;
+const sha = (v: unknown) => createHash("sha256").update(JSON.stringify(v), "utf8").digest("hex");
+
+const l2Row = (
+  h: number,
+  l2Schema: string,
+  over: Partial<PurchaseInput> & { declHash?: string | null; missing?: string[] } = {},
+): PurchaseInput => {
+  const declHash = over.declHash === undefined ? sha(DECL) : over.declHash;
+  const missing = over.missing ?? (l2Schema === "mismatch" ? ["result"] : []);
+  return {
+    attemptedAt: hoursAgo(h),
+    status: "settled",
+    latencyMs: 100,
+    httpStatusPaid: 200,
+    payloadNonEmpty: true,
+    l2Schema,
+    txHash: `0x${(++seq).toString(16).padStart(64, "0")}`,
+    network: "eip155:8453",
+    l2Detail: { missing, declarationHash: declHash, responseHash: `r${seq}`, reason: l2Schema === "mismatch" ? "missing_keys" : null },
+    requestMeta: {},
+    contentType: "application/json",
+    ...over,
+  };
+};
+
+function decideInput(purchases: PurchaseInput[], over: Partial<SellerFactsInput> = {}) {
+  const sorted = [...purchases].sort((a, b) => (a.attemptedAt < b.attemptedAt ? 1 : -1));
+  const input: SellerFactsInput = {
+    probes: PROBES,
+    purchases: sorted,
+    settlements30d: { raw: 1, real: 1, test: 0, uniquePayersReal: 1 },
+    payees: [],
+    declaredSchema: DECL,
+    method: "GET",
+    declaredInput: null,
+    lastAttemptAt: sorted[0]?.attemptedAt ?? null,
+    lastSignedAttemptAt: sorted[0]?.attemptedAt ?? null,
+    lastDeliveredAt: sorted.find((p) => p.httpStatusPaid === 200)?.attemptedAt ?? null,
+    ...over,
+  };
+  const l1Timeline = l1TimelineOf(input, NOW.getTime());
+  const out: { l2SourceDelivery?: PurchaseInput | null; l2FromSibling?: boolean } = {};
+  const facts = assembleSellerFacts(input, { l1Timeline, out });
+  const d = decidePayer(facts, {
+    l1NotCounted: l1NotCountedOf(input, NOW.getTime()),
+    l0UnverifiedCause: l0UnverifiedCauseOf(input.probes),
+    l1Timeline,
+    now: NOW,
+  });
+  return { d, facts, out, input };
+}
+
+test("(a) 主行に L2 読める配達が無く兄弟が match → ALLOW・l2_conform", () => {
+  const sib = { ...l2Row(2, "match"), siblingListing: true, endpointId: SIB };
+  const { d, facts, out } = decideInput([sib], {
+    siblingDeclaredSchemaByEndpointId: { [SIB]: DECL },
+  });
+  assert.equal(facts.l2.status, "conform");
+  assert.equal(d.recommendation, "ALLOW");
+  assert.ok(d.reason_codes.includes("l2_conform"));
+  assert.equal(out.l2FromSibling, true);
+});
+
+test("(b) 兄弟が mismatch → l2_not_checked（WARN）", () => {
+  const sib = { ...l2Row(2, "mismatch"), siblingListing: true, endpointId: SIB };
+  const { d, facts } = decideInput([sib], { siblingDeclaredSchemaByEndpointId: { [SIB]: DECL } });
+  assert.equal(facts.l2.status, "not_checked");
+  assert.equal(d.recommendation, "WARN");
+  assert.ok(d.reason_codes.includes("l2_not_checked"));
+});
+
+test("(c) 主行 mismatch と兄弟 match → BLOCK", () => {
+  const own = l2Row(3, "mismatch");
+  const sib = { ...l2Row(2, "match"), siblingListing: true, endpointId: SIB };
+  const { d, facts, out } = decideInput([own, sib], { siblingDeclaredSchemaByEndpointId: { [SIB]: DECL } });
+  assert.equal(facts.l2.status, "mismatch");
+  assert.equal(d.recommendation, "BLOCK");
+  assert.notEqual(out.l2FromSibling, true);
+});
+
+test("(d) 目録の必須キーが兄弟の宣言に足りない → WARN", () => {
+  const sib = { ...l2Row(2, "match", { declHash: sha(DECL_WEAK) }), siblingListing: true, endpointId: SIB };
+  const { d, facts } = decideInput([sib], { siblingDeclaredSchemaByEndpointId: { [SIB]: DECL_WEAK } });
+  assert.equal(facts.l2.status, "not_checked");
+  assert.equal(d.recommendation, "WARN");
+});
+
+test("(f) pickL2Delivery: 兄弟 conform のとき観測時刻は兄弟の attemptedAt", () => {
+  const at = hoursAgo(5);
+  const sib = { ...l2Row(5, "match"), attemptedAt: at, siblingListing: true, endpointId: SIB };
+  const { facts } = decideInput([sib], { siblingDeclaredSchemaByEndpointId: { [SIB]: DECL } });
+  assert.equal(facts.l2.observed_at, toIsoUtc(at));
+});
+
+test("(e) exampleQuerySibling は兄弟 L2 に使わない", () => {
+  const sib = { ...l2Row(2, "match"), siblingListing: true, exampleQuerySibling: true, endpointId: SIB };
+  assert.equal(
+    pickL2Delivery({ purchases: [sib], declaredSchema: DECL, method: "GET", declaredInput: null }),
+    null,
+  );
+});

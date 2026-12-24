@@ -194,6 +194,8 @@ function evidenceForCode(
     verifiedTermsObservatoryId?: string | null;
     l2: SellerFacts["l2"] | null;
     l2PurchaseId: string | null;
+    /** 2026-12-24: L2 を兄弟行の購入から読んだとき、その行の id。 */
+    l2ObservatoryId?: string | null;
     sellerHost?: string | null;
   },
 ): ReasonEvidenceRef[] {
@@ -232,7 +234,7 @@ function evidenceForCode(
     if (!l2PurchaseId) {
       return [{ kind: "record", id: null, url: purchasesUrl(observatoryId) }];
     }
-    const refs = purchaseAndTxRefs(l2PurchaseId, null, observatoryId);
+    const refs = purchaseAndTxRefs(l2PurchaseId, null, input.l2ObservatoryId ?? observatoryId);
     if (l2?.response_hash) refs.push({ kind: "response_hash", id: l2.response_hash, url: null });
     if (l2?.declaration_hash) refs.push({ kind: "declaration_hash", id: l2.declaration_hash, url: null });
     if (l2?.diff_hash) refs.push({ kind: "diff_hash", id: l2.diff_hash, url: null });
@@ -280,6 +282,7 @@ export function explainReasons(input: {
   verifiedTermsObservatoryId?: string | null;
   l2: SellerFacts["l2"] | null;
   l2PurchaseId: string | null;
+  l2ObservatoryId?: string | null;
   /** J4: seller_refunded_failures の根拠リンク先（/sellers/[host]）。 */
   sellerHost?: string | null;
   /**
