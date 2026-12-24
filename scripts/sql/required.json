@@ -194,6 +194,17 @@
         { "kind": "index", "name": "payment_authorizations_one_open_pro_per_account", "contains": "pro_usdc" }
       ],
       "when": "always"
+    },
+    {
+      "file": "scripts/sql/2026-12-24-hook-usage-daily.sql",
+      "needs": [
+        { "kind": "table", "name": "hook_usage_daily" },
+        { "kind": "primary_key", "table": "hook_usage_daily", "columns": ["day", "api_key_id", "chain"] },
+        { "kind": "check", "name": "hook_usage_daily_relation_snapshot_check", "contains": "prezenti_grantee" },
+        { "kind": "index", "name": "hook_usage_daily_chain_day_idx" },
+        { "kind": "column", "table": "decision_usage_monthly_published", "column": "hook_calls" }
+      ],
+      "when": "always"
     }
   ]
 }

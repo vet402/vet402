@@ -1,5 +1,9 @@
 # @vet402/sdk
 
+## Unreleased
+
+- `vet402BeforePaymentHook` and `vet402OnPaymentRequested` accept optional `apiKey` and send `Authorization: Bearer …` on `POST /api/v1/check/presign` only. When `apiKey` is set and `selectedRequirements.network` is set, they add `selected_network` to the JSON body for usage counting only. The presign verdict is unchanged.
+
 ## 0.13.0
 
 - `payOrRefuse` returns the seller's answer in `response`. It takes `method`, `headers` and `body`, and sends the same request for the 402 and for the payment. Before, the answer was dropped and a POST always carried `{}`. `payChecked` gains the same fields.

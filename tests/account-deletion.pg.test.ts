@@ -61,6 +61,8 @@ before(async () => {
       stripe_session_id text NOT NULL, credits integer NOT NULL);
     CREATE TABLE decision_usage_daily (day date NOT NULL, api_key_id uuid NOT NULL, chain text NOT NULL,
       count integer NOT NULL, relation_snapshot text, owner_snapshot uuid, PRIMARY KEY (day, api_key_id, chain));
+    CREATE TABLE hook_usage_daily (day date NOT NULL, api_key_id uuid NOT NULL, chain text NOT NULL,
+      count integer NOT NULL, relation_snapshot text, owner_snapshot uuid, PRIMARY KEY (day, api_key_id, chain));
     CREATE TABLE trust_events (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), api_key_id uuid, wallet text);
     CREATE TABLE api_key_entry (api_key_id uuid PRIMARY KEY, client text NOT NULL);
     CREATE TABLE key_onboarding_mail (owner_id uuid PRIMARY KEY, api_key_id uuid NOT NULL);

@@ -90,6 +90,9 @@ export function vet402BeforePaymentHook(options = {}) {
     const onUnknown = options.onUnknown ?? "allow";
     const onLookupError = options.onLookupError ?? "allow";
     const apiBase = (options.apiBase ?? DEFAULT_API).replace(/\/$/, "");
+    const apiKey = options.apiKey !== undefined && typeof options.apiKey === "string" && options.apiKey.trim() !== ""
+        ? options.apiKey.trim()
+        : undefined;
     const fetchImpl = options.fetch ?? globalThis.fetch;
     return async (ctx) => {
         if (options.signal?.aborted) {
@@ -99,13 +102,25 @@ export function vet402BeforePaymentHook(options = {}) {
         const url = resourceUrlOf(paymentRequired);
         if (url !== null && vet402SkipsResourceLookup(url, apiBase))
             return undefined;
+        const presignUrl = `${apiBase}/check/presign`;
+        const headers = {
+            "content-type": "application/json",
+            accept: "application/json",
+            ...clientIdentityHeaders(),
+            ...(apiKey ? { Authorization: `Bearer ${apiKey}` } : {}),
+        };
+        const networkRaw = ctx.selectedRequirements?.network;
+        const selectedNetwork = apiKey && typeof networkRaw === "string" && networkRaw.trim() !== "" ? networkRaw.trim() : undefined;
+        const payload = url === null ? { challenge: paymentRequired } : { challenge: paymentRequired, url };
+        const body = selectedNetwork === undefined ? payload : { ...payload, selected_network: selectedNetwork };
         let response;
         try {
-            response = await fetchImpl(`${apiBase}/check/presign`, {
+            response = await fetchImpl(presignUrl, {
                 method: "POST",
-                headers: { "content-type": "application/json", accept: "application/json", ...clientIdentityHeaders() },
-                body: JSON.stringify(url === null ? { challenge: paymentRequired } : { challenge: paymentRequired, url }),
+                headers,
+                body: JSON.stringify(body),
                 signal: options.signal,
+                ...(apiKey ? { redirect: "manual" } : {}),
             });
         }
         catch (error) {
