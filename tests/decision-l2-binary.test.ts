@@ -391,3 +391,16 @@ test("JSON の宣言がある掲載 → バイナリ読み直しは効かない"
   });
   assert.equal(reading, "no_declaration");
 });
+
+test("自身の配達が無く、目録が JSON の出力を宣言しているなら、兄弟の画像の合格で conform にしない", () => {
+  const withRequired = { properties: { output: { properties: { example: { type: "object", required: ["price"], properties: { price: { type: "number" } } } } } } };
+  const withoutRequired = { properties: { output: { properties: { example: { type: "object", properties: { price: { type: "number" } } } } } } };
+  for (const declaredSchema of [withRequired, withoutRequired]) {
+    assert.equal(catalogDeclaresOutput(declaredSchema), true);
+    const { d, facts } = decideInput([siblingRow(2, BINARY_MATCH)], { declaredSchema });
+    assert.notEqual(facts.l2.status, "conform");
+    assert.notEqual(d.recommendation, "ALLOW");
+  }
+  const { facts } = decideInput([siblingRow(2, BINARY_MATCH)]);
+  assert.equal(facts.l2.status, "conform", "宣言の無い掲載では使う");
+});

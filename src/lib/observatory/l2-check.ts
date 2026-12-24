@@ -782,6 +782,11 @@ export function binaryKindExactPassOf(answerCheck: unknown): boolean {
   return false;
 }
 
+/** 購入の時に、宣言した種類と本文の先頭だけで match と記録した行か。 */
+export function storedBinaryMatch(l2Detail: unknown): boolean {
+  return Boolean(l2Detail && typeof l2Detail === "object" && (l2Detail as Record<string, unknown>).binary);
+}
+
 /**
  * 宣言（402 か目録）と届いた本文の型の突き合わせは、購入の後の検査（answer-check/binary-kind.ts）が済ませて
  * 購入の行に残している。pass は宣言が読めた時にしか付かないので、ここで非公開の 402 の原本を読み直さない。
@@ -801,6 +806,8 @@ export function l2ReadingOf(
   declaredSchema: unknown,
   ctx?: L2ReadingContext,
 ): string | null {
+  // 種類だけを見た合格は、今の目録が JSON の出力を宣言している掲載では、その宣言を確かめたことにならない。
+  if (row.l2Schema === "match" && storedBinaryMatch(row.l2Detail) && catalogDeclaresOutput(declaredSchema)) return "not_checked";
   const d = row.l2Detail && typeof row.l2Detail === "object" ? (row.l2Detail as Record<string, unknown>) : null;
   const missing = d && Array.isArray(d.missing) ? d.missing.filter((k): k is string => typeof k === "string") : null;
   const legacy = legacyL2SchemaOf({
