@@ -70,6 +70,7 @@ test("cron の経路は、その出どころの取り込みを呼ぶ", () => {
     [USEBUY_CATALOG_SOURCE]: /await syncUsebuyCatalog\(\)/,
     incentiv_discovery: /await syncIncentivDiscovery\(\)/,
     rail402_discovery: /await syncRail402Discovery\(\)/,
+    celo_8004_registration: /await syncCelo8004Registrations\(\)/,
   };
   for (const src of LISTING_SOURCES) {
     const route = readFileSync(join(ROOT, "src/app", LISTING_SYNC_CRON_PATHS[src.source], "route.ts"), "utf8");
@@ -104,7 +105,7 @@ test("出どころの URL と source は取り込みのコードの定数と一�
   assert.equal(circleSrc.includes("keepLearnedPayTo"), false);
   assert.deepEqual(
     LISTING_SOURCES.map((s) => s.source).sort(),
-    [CATALOG_SOURCE, CIRCLE_DISCOVERY_SOURCE, MPP_DIRECTORY_SOURCE, "blocky402_discovery", "celo_discovery", "seller_well_known", INDEX402_DISCOVERY_SOURCE, USEBUY_CATALOG_SOURCE, "incentiv_discovery", "rail402_discovery"].sort(),
+    [CATALOG_SOURCE, CIRCLE_DISCOVERY_SOURCE, MPP_DIRECTORY_SOURCE, "blocky402_discovery", "celo_discovery", "seller_well_known", INDEX402_DISCOVERY_SOURCE, USEBUY_CATALOG_SOURCE, "incentiv_discovery", "rail402_discovery", "celo_8004_registration"].sort(),
   );
 });
 

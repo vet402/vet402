@@ -7,6 +7,8 @@ import {
   wellKnownResources,
   wellKnownResourceEntries,
   catalogItemFrom402,
+  classifyHttpMethodIn402,
+  httpMethodDeclaredIn402,
 } from "@/lib/observatory/seller-well-known";
 import { parseCatalogItem } from "@/lib/observatory/catalog-source";
 import { SELLER_WELL_KNOWN_HOSTS } from "@/lib/observatory/listing-sources";
@@ -129,8 +131,77 @@ test("捨てた URL の理由を数え、userinfo の値は結果にもログ用
   }
 });
 
+test("GET で 402 を返しても tool.method が POST なら POST で載る", () => {
+  const url = "https://a-identity.xyz/api/celo/tools/risk_check";
+  const body = {
+    x402Version: 2,
+    resource: url,
+    tool: { method: "POST /api/celo/tools/risk_check" },
+    accepts: apixAccepts("10000", "0x9478B729d8FE37575fE79FDe6259e0179a839d15"),
+  };
+  assert.equal(httpMethodDeclaredIn402(body), "POST");
+  const item = catalogItemFrom402(url, body, "GET");
+  assert.ok(item);
+  assert.equal(item.method, "POST");
+});
+
+test("tool.method が DELETE・空・数・長い文字列・POSTX のとき推測で載せない", () => {
+  const base = { x402Version: 2, resource: "https://ex.example/r", accepts: apixAccepts("1") };
+  assert.equal(classifyHttpMethodIn402({ ...base, tool: { method: "DELETE /x" } }).kind, "rejected");
+  assert.equal(classifyHttpMethodIn402({ ...base, tool: { method: "" } }).kind, "rejected");
+  assert.equal(classifyHttpMethodIn402({ ...base, tool: { method: 42 } }).kind, "rejected");
+  assert.equal(classifyHttpMethodIn402({ ...base, tool: { method: "POSTX /a" } }).kind, "rejected");
+  const long = `POST ${"a".repeat(200)}`;
+  assert.equal(classifyHttpMethodIn402({ ...base, tool: { method: long } }).kind, "rejected");
+  assert.equal(httpMethodDeclaredIn402({ ...base, tool: { method: "DELETE /x" } }), null);
+  assert.equal(catalogItemFrom402("https://ex.example/r", { ...base, tool: { method: "DELETE /x" } }, "GET"), null);
+});
+
+test("402 で tool.method が DELETE の行は載せず method_rejected を数える", async () => {
+  const bad = { ...fx.paymentRequired, tool: { method: "DELETE /x" } };
+  const badB64 = Buffer.from(JSON.stringify(bad)).toString("base64");
+  const r = await fetchSellerWellKnown({
+    hosts: ["apix402data.com"],
+    fetchImpl: async (url) => {
+      if (url.endsWith("/.well-known/x402")) {
+        return new Response(JSON.stringify({ resources: apixFx.resources }), { status: 200 });
+      }
+      return new Response("{}", { status: 402, headers: { "payment-required": badB64 } });
+    },
+  });
+  assert.equal(r.items.length, 0);
+  assert.ok((r.rejectedByReason?.method_rejected ?? 0) >= 1);
+});
+
+test("bazaar と tool.method が食い違うとき拒否する", () => {
+  const body = {
+    x402Version: 2,
+    resource: "https://ex.example/r",
+    accepts: apixAccepts("1"),
+    extensions: { bazaar: { info: { input: { method: "GET" } } } },
+    tool: { method: "POST /api/celo/tools/risk_check" },
+  };
+  assert.equal(classifyHttpMethodIn402(body).kind, "rejected");
+});
+
+test("parseCatalogItem の method が宣言と違っても catalogItemFrom402 は宣言で上書きする", () => {
+  const url = "https://ex.example/r";
+  const body = {
+    x402Version: 2,
+    resource: url,
+    metadata: { method: "GET" },
+    tool: { method: "POST /x" },
+    accepts: apixAccepts("1"),
+  };
+  assert.equal(parseCatalogItem(body).method, "GET", "the shared parser reads the other method here");
+  const item = catalogItemFrom402(url, body, "GET");
+  assert.ok(item);
+  assert.equal(item.method, "POST");
+});
+
 test("402 の本文を目録の 1 件にする（Celo・POST・payTo）", () => {
   const item = catalogItemFrom402("https://agents.aigora.org/extract", fx.paymentRequired);
+  if (!item) assert.fail("expected item");
   assert.equal(item.resourceUrl, "https://agents.aigora.org/extract");
   assert.equal(item.network, "eip155:42220");
   assert.equal(item.method, "POST");

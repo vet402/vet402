@@ -7,6 +7,7 @@ import { sync402IndexDiscovery } from "@/lib/observatory/402index-discovery";
 import { syncUsebuyCatalog } from "@/lib/observatory/usebuy-catalog";
 import { syncIncentivDiscovery } from "@/lib/observatory/incentiv-discovery";
 import { syncRail402Discovery } from "@/lib/observatory/rail402-discovery";
+import { syncCelo8004Registrations } from "@/lib/observatory/celo-8004-registrations";
 import { syncCircleDiscovery } from "@/lib/observatory/circle-discovery";
 import { syncMppDirectory } from "@/lib/observatory/mpp-directory";
 import { syncOperatorListings } from "@/lib/observatory/operator-sync";
@@ -164,7 +165,22 @@ export async function GET(request: NextRequest) {
     logServerErrorSafe("cron.catalog-sync-aux.rail402-discovery", error);
     rail402Discovery = { error: "rail402_discovery_failed" };
   }
-  return NextResponse.json({ ok: true, discoveryPayees, mppDirectory, circleDiscovery, blocky402Discovery, blocky402TestnetDiscovery, celoDiscovery, sellerWellKnown, index402Discovery, usebuyCatalog, operatorListings, paySkillsListings, incentivDiscovery, rail402Discovery });
+  let celo8004Registration: unknown = null;
+  try {
+    const c8 = await syncCelo8004Registrations();
+    celo8004Registration = {
+      totalCount: c8.totalCount,
+      fetchedCount: c8.fetchedCount,
+      complete: c8.complete,
+      upserted: c8.upserted,
+      skipped: c8.skipped,
+      delisted: c8.events.filter((e) => e.eventType === "delisted").length,
+    };
+  } catch (error) {
+    logServerErrorSafe("cron.catalog-sync-aux.celo-8004-registration", error);
+    celo8004Registration = { error: "celo_8004_registration_failed" };
+  }
+  return NextResponse.json({ ok: true, discoveryPayees, mppDirectory, circleDiscovery, blocky402Discovery, blocky402TestnetDiscovery, celoDiscovery, sellerWellKnown, index402Discovery, usebuyCatalog, operatorListings, paySkillsListings, incentivDiscovery, rail402Discovery, celo8004Registration });
 }
 const __disallowed = exportDisallowedMethodHandlers(["GET"]);
 export const { POST, PUT, PATCH, DELETE, OPTIONS } = __disallowed;
