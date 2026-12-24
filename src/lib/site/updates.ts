@@ -77,8 +77,8 @@ export const SITE_UPDATES: SiteUpdate[] = [
   },
   {
     date: "2026-12-18",
-    title: "Read JPYC, Polygon and Kaia payment requests",
-    body: "GET /api/v1/diagnose reads payment requests on these networks. Nothing is paid.",
+    title: "Read more kinds of payment requests",
+    body: "GET /api/v1/diagnose now reads requests in USDC on Polygon, and in JPYC on Polygon and Kaia. Nothing is paid.",
     href: DIAGNOSE_DOCS_HREF,
   },
   {

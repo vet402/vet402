@@ -2,6 +2,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
+import { SITE_CAPABILITIES } from "@/lib/site/capabilities";
 
 /** オーナー承認なしに main 直下の section を増やしてはいけない上限 */
 /** FIX UX2: hero, entry cards, ERC-8004, use vet402, pricing (below the fold). 2026-12-01 LP cleanup.
@@ -72,6 +73,16 @@ test("legacy entry_ TrackedLink cards were replaced by HomeCapabilities", () => 
   const cards = [...page.matchAll(/event: "entry_/g)];
   assert.equal(cards.length, HOME_ENTRY_CARD_MAX);
   assert.match(page, /HomeCapabilities/);
+  const grid = readFileSync("src/components/site/home/HomeCapabilities.tsx", "utf8");
+  for (const name of ["entry_before_pay", "entry_while_pay", "entry_after_pay"]) assert.match(grid, new RegExp(`"${name}"`));
+});
+
+test("capability sentences stay within HOME_ENTRY_SENTENCE_WORD_MAX words, and the list has a size cap", () => {
+  assert.ok(SITE_CAPABILITIES.length <= 18, `items=${SITE_CAPABILITIES.length}`);
+  for (const c of SITE_CAPABILITIES) {
+    const n = c.sentence.split(/\s+/).filter(Boolean).length;
+    assert.ok(n <= HOME_ENTRY_SENTENCE_WORD_MAX, `"${c.sentence}" has ${n} words`);
+  }
 });
 
 test("main visible word count stays within HOME_MAIN_WORD_MAX", () => {

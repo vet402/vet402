@@ -6,7 +6,7 @@ import { SITE_UPDATES } from "@/lib/site/updates";
 import { SITE_URL } from "@/lib/site-url";
 
 const DESCRIPTION =
-  "What shipped on vet402 for people who pay x402 sellers: approvals, find filters, receipts, and MCP tools. Newest first.";
+  "What changed on vet402, newest first: seller checks, search, approvals and paying tools.";
 
 export const metadata = pageMetadata({
   title: "What's new on vet402",

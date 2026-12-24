@@ -1788,7 +1788,7 @@
     text-underline-offset: 3px;
   }
 }
-@media (max-width: 760px) {
+@media (max-width: 860px) {
   .capGrid {
     grid-template-columns: minmax(0, 1fr);
   }
