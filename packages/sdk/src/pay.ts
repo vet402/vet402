@@ -447,6 +447,20 @@ export async function pay(url: string | URL, init: RequestInit | undefined, opti
     }
     return await refusedEarly("no_payment_request");
   }
+  if (options.quotedAccept?.sellerAnsweredFreeOnProbe === true) {
+    const probedOffer = readOffer(first.headers.get("payment-required"), network);
+    await first.body?.cancel().catch(() => undefined);
+    if (probedOffer !== null && probedOffer.amountUsd <= maxUsd) {
+      return await unsigned({
+        ...refused(""),
+        status: "no_payment_required",
+        response: first,
+        reasonCodes: [],
+      });
+    }
+    const reason = probedOffer === null ? "safe_pay" : "price_above_ceiling";
+    return await unsigned(refused(reason));
+  }
   const offer = readOffer(first.headers.get("payment-required"), network);
   if (offer === null) return await refusedEarly("no_eligible_accept");
   if (offer.amountUsd > maxUsd) return await refusedEarly("price_above_ceiling");

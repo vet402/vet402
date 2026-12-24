@@ -586,6 +586,8 @@ export type PayOrRefuseBaseInput = {
     network: string;
     maxAmountMicros: string;
     expiresAtMs?: number;
+    /** find-and-buy: seller answered 200 on probe. Do not sign if pay later sees 402. */
+    sellerAnsweredFreeOnProbe?: boolean;
   };
   /** When set, {@link reservePaymentOnLedger} blocks repeat buys for the same delivered job within 24h. */
   findBuy?: { jobKey: string; quoteIssuedAtMs?: number };

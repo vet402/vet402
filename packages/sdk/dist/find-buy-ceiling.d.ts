@@ -12,3 +12,5 @@ export declare function resolveMaxPerTxUsd(requested: number | undefined, ceilin
 export declare function maxUsdForMicrosCap(maxMicros: bigint): number;
 /** Whole micro-dollars for a finite USD amount, or null when conversion is unsafe. */
 export declare function usdToMicrosFloor(usd: number): bigint | null;
+/** Micros implied by SDK `amountUsd` (micros / 1e6). Inverse of display rounding. */
+export declare function amountUsdToMicrosExact(amountUsd: number): bigint | null;

@@ -7,6 +7,7 @@ import { findBuyWorld, makeLedger, ledgerDir, FIND_JOB, SELLER_A, basicSeller } 
 const root = process.argv[2];
 const tag = process.argv[3];
 const startFile = process.argv[4];
+process.stderr.write("ready\n");
 if (startFile) {
   for (;;) {
     try {

@@ -1,4 +1,5 @@
 import { normalizeFindBuySource, type FindBuySource } from "./find-buy-job.js";
+import { gateFindBuyQuoteByLedger } from "./find-buy-ledger-gate.js";
 
 export const QUOTE_TTL_MS = 10 * 60 * 1000;
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
@@ -112,7 +113,9 @@ export function createFindBuyQuoteStore(spendDir: string): FindBuyQuoteStore {
       const path = await import("node:path");
       const dir = path.join(spendDir, "quotes");
       await fs.mkdir(dir, { recursive: true, mode: 0o700 });
-      await fs.chmod(dir, 0o700).catch(() => {});
+      if (process.platform !== "win32") {
+        await fs.chmod(dir, 0o700);
+      }
       const file = path.join(dir, `${quote.quoteId}.json`);
       await fs.writeFile(file, `${JSON.stringify(quote)}\n`, { mode: 0o600 });
     },
@@ -155,6 +158,11 @@ export function createFindBuyQuoteStore(spendDir: string): FindBuyQuoteStore {
             && Number.isFinite(writtenMs)
             && now - writtenMs > 60_000
           ) {
+            const quotePeek = await this.read(quoteId);
+            if (quotePeek !== null) {
+              const gate = await gateFindBuyQuoteByLedger(spendDir, quotePeek.jobKey, quotePeek.createdAtMs);
+              if (gate !== "allowed") return null;
+            }
             await fs.unlink(claim);
             await claimFresh();
           } else return null;
@@ -164,6 +172,11 @@ export function createFindBuyQuoteStore(spendDir: string): FindBuyQuoteStore {
       }
       const quote = await this.read(quoteId);
       if (quote === null || quote.consumed || Date.now() > quote.expiresAtMs) {
+        await fs.unlink(claim).catch(() => {});
+        return null;
+      }
+      const gate = await gateFindBuyQuoteByLedger(spendDir, quote.jobKey, quote.createdAtMs);
+      if (gate !== "allowed") {
         await fs.unlink(claim).catch(() => {});
         return null;
       }

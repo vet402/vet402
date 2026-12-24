@@ -9,7 +9,13 @@ import {
   normalizeFindBuySource,
   type FindBuySource,
 } from "./find-buy-job.js";
-import { maxUsdForMicrosCap, resolveMaxPerTxUsd, usdToMicrosFloor } from "./find-buy-ceiling.js";
+import {
+  amountUsdToMicrosExact,
+  maxUsdForMicrosCap,
+  resolveMaxPerTxUsd,
+  usdToMicrosFloor,
+} from "./find-buy-ceiling.js";
+import { gateFindBuyQuoteByLedger } from "./find-buy-ledger-gate.js";
 import type { SafePayResult } from "./safe-pay.js";
 import { probeSellerQuote402 } from "./find-buy-quote-probe.js";
 import {
@@ -20,7 +26,12 @@ import {
   type FindBuyQuoteFile,
   type FindBuyQuoteStore,
 } from "./file-find-buy-quote-store.js";
-import { isSpendRowPending, parseSpendLedgerFile, type SpendLedger } from "./spend-ledger.js";
+import {
+  isSpendRowPending,
+  parseSpendLedgerFile,
+  SpendLedgerRefusal,
+  type SpendLedger,
+} from "./spend-ledger.js";
 import { LEDGER_BASENAME } from "./file-spend-ledger.js";
 import type { SessionSpendReserve } from "./session-spend-reserve.js";
 import { DEFAULT_SAFE_PAY_CHECK_TIMEOUT_MS, safePay, type SafePayOptions } from "./safe-pay.js";
@@ -177,12 +188,12 @@ function spentMicrosFromPay(result: SafePayResult): bigint {
   let sum = 0n;
   for (const a of result.attempts) {
     if (!a.signed) continue;
-    const micros = usdToMicrosFloor(a.amountUsd);
+    const micros = amountUsdToMicrosExact(a.amountUsd);
     if (micros !== null) sum += micros;
   }
   if (sum > 0n) return sum;
-  const floor = usdToMicrosFloor(result.spentUsd);
-  return floor ?? 0n;
+  const exact = amountUsdToMicrosExact(result.spentUsd);
+  return exact ?? 0n;
 }
 
 const FIND_BUY_PAY_ERROR = Symbol("findBuyPayError");
@@ -201,20 +212,37 @@ function findBuyPayErrorKind(error: unknown): FindBuyPayErrorKind | null {
   return kind === "find" || kind === "seller" || kind === "ledger" ? kind : null;
 }
 
-async function jobLedgerReservationRemains(spendDir: string, jobKey: string): Promise<boolean> {
+function isSpendLedgerFailure(error: unknown): boolean {
+  if (error instanceof SpendLedgerRefusal) return true;
+  if (error instanceof Error && error.cause !== undefined) return isSpendLedgerFailure(error.cause);
+  return false;
+}
+
+function safePayExceptionKind(error: unknown): FindBuyPayErrorKind {
+  const tagged = findBuyPayErrorKind(error);
+  if (tagged !== null) return tagged;
+  if (isSpendLedgerFailure(error)) return "ledger";
+  return "seller";
+}
+
+type JobLedgerRemainCheck = false | "pending" | "unreadable";
+
+async function jobLedgerReservationCheck(spendDir: string, jobKey: string): Promise<JobLedgerRemainCheck> {
   const fs = await import("node:fs/promises");
   const path = await import("node:path");
   try {
     const text = await fs.readFile(path.join(spendDir, LEDGER_BASENAME), "utf8");
     const file = parseSpendLedgerFile(JSON.parse(text));
-    if (file === null) return false;
+    if (file === null) return "unreadable";
     const nowMs = Date.now();
     for (const row of file.rows) {
       if (!row.jobKeys.includes(jobKey)) continue;
-      if (isSpendRowPending(row, nowMs)) return true;
+      if (isSpendRowPending(row, nowMs)) return "pending";
     }
-  } catch {
-    return false;
+  } catch (err) {
+    const code = (err as NodeJS.ErrnoException).code;
+    if (code === "ENOENT") return false;
+    return "unreadable";
   }
   return false;
 }
@@ -238,11 +266,11 @@ export function shouldTryNextFindBuyCandidate(
 
 export function classifyFindBuyPayException(error: unknown, signingStarted: boolean): string[] {
   if (signingStarted) return ["settle_failed"];
-  const kind = findBuyPayErrorKind(error);
+  const kind = findBuyPayErrorKind(error) ?? (isSpendLedgerFailure(error) ? "ledger" : null);
   if (kind === "find") return ["find_unavailable"];
-  if (kind === "seller") return ["find_unavailable"];
+  if (kind === "seller") return ["seller_unreachable"];
   if (kind === "ledger") return ["spend_ledger_unreadable"];
-  return ["spend_ledger_unreadable"];
+  return ["safe_pay"];
 }
 
 export async function quoteFindAndBuy(
@@ -469,6 +497,9 @@ export async function buyFindAndBuy(source: FindBuySource, options: FindAndBuyOp
     if (Date.now() > quote.expiresAtMs) return refuseBuy(["quote_expired"], true);
     if (!quoteMatchesJob(quote, payer, source)) return refuseBuy(["quote_job_mismatch"], true);
     if (quote.selected === null) return refuseBuy(["quote_stale"], true);
+    const ledgerGate = await gateFindBuyQuoteByLedger(options.spendDir, quote.jobKey, quote.createdAtMs);
+    if (ledgerGate === "unreadable") return refuseBuy(["spend_ledger_unreadable"], quoteBound);
+    if (ledgerGate === "blocked") return refuseBuy(["quote_stale"], true);
     if (!acceptIsBaseUsdc(quote.selected)) return refuseBuy(["safe_pay"], true);
     const quoteCap = BigInt(quote.selected.amountMicros);
     if (quoteCap < maxMicros) maxMicros = quoteCap;
@@ -650,7 +681,7 @@ export async function buyFindAndBuy(source: FindBuySource, options: FindAndBuyOp
         const probe = await probeSellerQuote402(url, fetchFn, checkTimeoutMs);
         if (probe.ok === false) {
           if (probe.reason === "no_payment") {
-            quotedAccept = baseUsdcQuotedCap(maxMicros);
+            quotedAccept = { ...baseUsdcQuotedCap(maxMicros), sellerAnsweredFreeOnProbe: true };
           } else {
             const codes =
               probe.reason === "unsupported" ? ["safe_pay"] : [`find_probe_${probe.reason}`];
@@ -686,20 +717,30 @@ export async function buyFindAndBuy(source: FindBuySource, options: FindAndBuyOp
         });
       } catch (error: unknown) {
         if (claimedQuoteId !== undefined) {
-          try {
-            await store.abortClaim(claimedQuoteId);
-          } catch (abortError: unknown) {
-            throw findBuyPayError("ledger", abortError);
+          if (paymentSigningStarted) {
+            try {
+              await store.commitConsumed(claimedQuoteId);
+            } catch (consumeError: unknown) {
+              throw findBuyPayError("ledger", consumeError);
+            }
+          } else {
+            try {
+              await store.abortClaim(claimedQuoteId);
+            } catch (abortError: unknown) {
+              throw findBuyPayError("ledger", abortError);
+            }
           }
         }
-        throw findBuyPayError("seller", error);
+        throw findBuyPayError(safePayExceptionKind(error), error);
       }
       lastPayResult = result;
       const signed = result.attempts.some((a) => a.signed);
-      if (signed && claimedQuoteId !== undefined) {
-        await store.commitConsumed(claimedQuoteId);
-      } else if (claimedQuoteId !== undefined) {
-        await store.abortClaim(claimedQuoteId);
+      if (claimedQuoteId !== undefined) {
+        if (signed || paymentSigningStarted) {
+          await store.commitConsumed(claimedQuoteId);
+        } else {
+          await store.abortClaim(claimedQuoteId);
+        }
       }
 
       if (signed) {
@@ -711,7 +752,12 @@ export async function buyFindAndBuy(source: FindBuySource, options: FindAndBuyOp
       if (result.status === "authorization_pending" || result.status === "already_paid") {
         return finishPay(result, signed);
       }
-      const ledgerReserved = await jobLedgerReservationRemains(options.spendDir, jobKey);
+      const ledgerCheck = await jobLedgerReservationCheck(options.spendDir, jobKey);
+      if (ledgerCheck === "unreadable") {
+        releaseSession(0n);
+        return refuseBuy(["spend_ledger_unreadable"], quoteBound);
+      }
+      const ledgerReserved = ledgerCheck === "pending";
       if (!shouldTryNextFindBuyCandidate(result, quoteBound, ledgerReserved)) {
         return finishPay(result, signed);
       }

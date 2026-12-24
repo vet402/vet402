@@ -14,6 +14,7 @@ import {
 
 const root = process.argv[2];
 const startFile = process.argv[3];
+process.stderr.write("ready\n");
 if (startFile) {
   for (;;) {
     try {

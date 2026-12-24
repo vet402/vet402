@@ -45,3 +45,12 @@ export function usdToMicrosFloor(usd) {
         return null;
     return BigInt(m);
 }
+/** Micros implied by SDK `amountUsd` (micros / 1e6). Inverse of display rounding. */
+export function amountUsdToMicrosExact(amountUsd) {
+    if (!Number.isFinite(amountUsd) || amountUsd <= 0)
+        return null;
+    const micros = Math.round(amountUsd * 1_000_000);
+    if (!Number.isFinite(micros) || micros < 1 || micros > Number.MAX_SAFE_INTEGER)
+        return null;
+    return BigInt(micros);
+}

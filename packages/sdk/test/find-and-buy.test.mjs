@@ -1,7 +1,7 @@
 import "./_fresh-guard.mjs";
 import test from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -13,7 +13,8 @@ import {
   resolveMaxPerTxUsd,
   shouldTryNextFindBuyCandidate,
 } from "../dist/index.js";
-import { classifyFindBuyPayException, findBuyPayError } from "../dist/find-and-buy.js";
+import { classifyFindBuyPayException, createFindBuyQuoteStore, findBuyPayError } from "../dist/find-and-buy.js";
+import { amountUsdToMicrosExact } from "../dist/find-buy-ceiling.js";
 import { resetPaymentGuardForTests } from "../dist/payment-guard.js";
 import {
   findBuyWorld,
@@ -358,13 +359,8 @@ test("H maxUsd above quote still signs at quote micros", async () => {
   });
   assert.ok(reserves.length >= 1);
   assert.equal(reserves[0], 10000n, "session must reserve quote micros not ceiling");
-  if (w.signs.length === 0) {
-    assert.ok(r.reasonCodes.includes("quote_exceeded"), JSON.stringify(r.reasonCodes));
-  } else {
-    assert.equal(w.signs.length, 1, JSON.stringify(r.reasonCodes));
-    assert.equal(w.signs[0], "10000");
-    assert.ok(r.spentUsd <= q.selected.amountUsd + 1e-9);
-  }
+  assert.equal(w.signs.length, 0, JSON.stringify(r.reasonCodes));
+  assert.ok(r.reasonCodes.includes("quote_exceeded"), JSON.stringify(r.reasonCodes));
 });
 
 test("resolveMaxPerTxUsd clamps input", () => {
@@ -483,7 +479,7 @@ test("J pending payment blocks quoted buy", async () => {
   const second = await buyFindAndBuy({ q: FIND_JOB }, { ...opts, quoteId: q.quoteId });
   assert.equal(w.signs.length, 0, JSON.stringify(second.reasonCodes));
   assert.ok(
-    second.reasonCodes.some((c) => c.includes("previous_payment")),
+    second.reasonCodes.some((c) => c.includes("previous_payment") || c === "quote_stale"),
     `${first.status} ${JSON.stringify(second.reasonCodes)}`,
   );
 });
@@ -502,6 +498,8 @@ test("J same quote_id second buy signs 0", async () => {
   };
   const q = await quoteFindAndBuy({ q: FIND_JOB }, opts);
   await buyFindAndBuy({ q: FIND_JOB }, { ...opts, quoteId: q.quoteId });
+  const quoteBody = JSON.parse(readFileSync(join(ledgerDir(root), "quotes", `${q.quoteId}.json`), "utf8"));
+  assert.equal(quoteBody.consumed, true);
   w.signs.length = 0;
   const again = await buyFindAndBuy({ q: FIND_JOB }, { ...opts, quoteId: q.quoteId });
   assert.equal(w.signs.length, 0);
@@ -718,6 +716,36 @@ test("high4 unsafe maxUsd refuses without hanging", async () => {
   assert.ok(r.reasonCodes.includes("spend_rule_refused") || r.reasonCodes.includes("skipped_cap"));
 });
 
+test("mid1 sign throw with quote_id then rebuy quote_stale", async () => {
+  const root = fresh();
+  const w = findBuyWorld({ [SELLER_A]: basicSeller(0) }, { findUrls: [SELLER_A] });
+  const ledger = makeLedger(root);
+  const opts = {
+    account: w.account,
+    spendDir: ledgerDir(root),
+    spendLedger: ledger,
+    fetch: w.fetch,
+    maxUsd: 1,
+    allowWarn: true,
+  };
+  const q = await quoteFindAndBuy({ q: FIND_JOB }, opts);
+  const inner = w.account.signTypedData.bind(w.account);
+  w.account.signTypedData = async (t) => {
+    if (t.primaryType === "TransferWithAuthorization") throw new Error("wallet_aborted");
+    return inner(t);
+  };
+  const first = await buyFindAndBuy({ q: FIND_JOB }, { ...opts, quoteId: q.quoteId });
+  assert.equal(first.paymentState, "may_have_paid");
+  w.signs.length = 0;
+  w.account.signTypedData = inner;
+  const again = await buyFindAndBuy({ q: FIND_JOB }, { ...opts, quoteId: q.quoteId });
+  assert.equal(w.signs.length, 0, JSON.stringify(again.reasonCodes));
+  assert.ok(
+    again.reasonCodes.some((c) => c === "quote_stale" || c.includes("previous_payment")),
+    JSON.stringify(again.reasonCodes),
+  );
+});
+
 test("sdk-c high1 signing started then throw => may_have_paid not ledger unreadable", async () => {
   const root = fresh();
   const w = findBuyWorld({ [SELLER_A]: basicSeller(0) }, { findUrls: [SELLER_A] });
@@ -760,12 +788,14 @@ test("mid1 shouldTryNext blocks unknown status and ledger reservation", () => {
   );
 });
 
-test("mid2 pay exception kinds map seller to find_unavailable not ledger", () => {
+test("mid2 pay exception kinds map seller ledger find", () => {
   const seller = classifyFindBuyPayException(findBuyPayError("seller", new Error("socket hang up")), false);
-  assert.deepEqual(seller, ["find_unavailable"]);
+  assert.deepEqual(seller, ["seller_unreachable"]);
+  const find = classifyFindBuyPayException(findBuyPayError("find", new Error("timeout")), false);
+  assert.deepEqual(find, ["find_unavailable"]);
   const ledger = classifyFindBuyPayException(findBuyPayError("ledger", new Error("eacces")), false);
   assert.deepEqual(ledger, ["spend_ledger_unreadable"]);
-  assert.deepEqual(classifyFindBuyPayException(new Error("socket hang up"), false), ["spend_ledger_unreadable"]);
+  assert.deepEqual(classifyFindBuyPayException(new Error("socket hang up"), false), ["safe_pay"]);
 });
 
 test("sdk-c high2 noTx first seller stops before second", async () => {
@@ -802,6 +832,45 @@ test("sdk-c mid4 maxUsd zero refuses without signing", async () => {
   });
   assert.equal(w.signs.length, 0);
   assert.ok(r.reasonCodes.includes("spend_rule_refused"));
+});
+
+test("low7 probe 200 then base 402 at pay signs 0 no_payment_required", async () => {
+  const root = fresh();
+  const w = findBuyWorld({ [SELLER_A]: basicSeller(0) }, { findUrls: [SELLER_A] });
+  const orig = w.fetch;
+  let unpaidHits = 0;
+  w.fetch = async (input, init) => {
+    const url = String(input);
+    const headers = new Headers(init?.headers);
+    const paid = headers.has("payment-signature");
+    if (url === SELLER_A && !paid) {
+      unpaidHits += 1;
+      if (unpaidHits === 1) {
+        return new Response('{"free":true}', { status: 200, headers: { "content-type": "application/json" } });
+      }
+      const ch = b64({
+        x402Version: 2,
+        accepts: [{
+          scheme: "exact", network: "eip155:8453", asset: USDC, amount: "10000",
+          payTo: basicSeller(0).payTo,
+          extra: { name: "USD Coin", version: "2" },
+        }],
+      });
+      return new Response("", { status: 402, headers: { "payment-required": ch } });
+    }
+    return orig(input, init);
+  };
+  const ledger = makeLedger(root);
+  const r = await buyFindAndBuy({ q: FIND_JOB }, {
+    account: w.account,
+    spendDir: ledgerDir(root),
+    spendLedger: ledger,
+    fetch: w.fetch,
+    maxUsd: 1,
+    allowWarn: true,
+  });
+  assert.equal(w.signs.length, 0, JSON.stringify(r.reasonCodes));
+  assert.equal(r.status, "no_payment_required", JSON.stringify(r.reasonCodes));
 });
 
 test("sdk-c mid6 probe free then non-base 402 at sign => safe_pay", async () => {
@@ -964,4 +1033,44 @@ test("K quote job mismatch signs 0", async () => {
   });
   assert.equal(w.signs.length, 0);
   assert.ok(r.reasonCodes.includes("quote_job_mismatch"));
+});
+
+test("mid3 amountUsdToMicrosExact round-trips display micros", () => {
+  for (const m of [8070000, 1100000, 70000]) {
+    assert.equal(amountUsdToMicrosExact(m / 1_000_000), BigInt(m));
+  }
+  for (let i = 0; i < 200; i += 1) {
+    const m = 1 + Math.floor(Math.random() * 10_000_000);
+    assert.equal(amountUsdToMicrosExact(m / 1_000_000), BigInt(m));
+  }
+});
+
+test("low1 session cap NaN zero negative never reserves", () => {
+  for (const cap of [0, -1, Number.NaN, Number.POSITIVE_INFINITY]) {
+    const s = createSessionSpendReserve(cap);
+    assert.equal(s.tryReserve(1n), false, String(cap));
+  }
+});
+
+test("low6 stale claim needs both mtime and body age", async () => {
+  const root = fresh();
+  const w = findBuyWorld({ [SELLER_A]: basicSeller(0) });
+  const q = await quoteFindAndBuy({ q: FIND_JOB }, {
+    account: w.account, spendDir: ledgerDir(root), fetch: w.fetch, maxUsd: 1,
+  });
+  const store = createFindBuyQuoteStore(ledgerDir(root));
+  const first = await store.claimForBuy(q.quoteId);
+  assert.ok(first);
+  await store.abortClaim(q.quoteId);
+  const claimPath = join(ledgerDir(root), "quotes", `${q.quoteId}.claim`);
+  const old = Date.now() - 120_000;
+  const { utimesSync } = await import("node:fs");
+  writeFileSync(claimPath, String(Date.now()), { mode: 0o600 });
+  utimesSync(claimPath, old / 1000, old / 1000);
+  assert.equal(await store.claimForBuy(q.quoteId), null);
+  writeFileSync(claimPath, String(old), { mode: 0o600 });
+  utimesSync(claimPath, old / 1000, old / 1000);
+  const reclaimed = await store.claimForBuy(q.quoteId);
+  assert.ok(reclaimed);
+  await store.abortClaim(q.quoteId);
 });
