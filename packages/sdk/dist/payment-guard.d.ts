@@ -22,7 +22,7 @@
 import { CHAIN_PROFILES, type ChainProfile } from "./chain-profile.js";
 import { type SafePayJournal, type SafePayJournalRecord } from "./safe-pay-journal.js";
 import { type SellerRequest, type SellerRequestBody } from "./seller-request.js";
-import { SpendLedgerRefusal, type ReservePaymentRuleContext, type SpendLedger } from "./spend-ledger.js";
+import { SpendLedgerRefusal, type ReservePaymentRuleContext, type SpendLedger, type SpendLedgerRow } from "./spend-ledger.js";
 export { SpendLedgerRefusal };
 /**
  * "paid": the money moved. "may_have_paid": a signed payment exists and may have settled or may still settle.
@@ -143,6 +143,8 @@ export type PaymentClaim = {
     /** Spend-ledger finish failures and notices (append-only for this claim). */
     ledgerNotices(): readonly string[];
 };
+/** EVM facts from a spend-ledger row, for `previousPayment` and chain checks. No signature fields. */
+export declare function journalRecordFromSpendLedgerRow(row: SpendLedgerRow, profile: ChainProfile): SafePayJournalRecord | null;
 /** Checks the earlier payment and takes the request in one step, so two calls cannot both sign. */
 export declare function claimPayment(ctx: GuardContext): Promise<{
     earlier: EarlierPayment;

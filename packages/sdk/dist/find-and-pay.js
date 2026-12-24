@@ -390,13 +390,6 @@ export async function findAndPay(source, init, options) {
                 paymentState: result.paymentState,
             };
         }
-        if (result.status === "refused" && result.reasonCodes.includes("previous_payment_pending")) {
-            return {
-                ...blank("refused", [...result.reasonCodes, ...extra]),
-                spentUsd: spentMicros / USDC_UNITS,
-                paymentState: result.paymentState,
-            };
-        }
         // safePay stopped because this request already has a payment. Trying another seller could pay for the job twice.
         if (result.status === "authorization_pending" || result.status === "already_paid") {
             const earlier = result.previousPayment;

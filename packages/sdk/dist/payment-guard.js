@@ -307,27 +307,38 @@ function reconcileProfileAndRpc(ctx, pending) {
     }
     return null;
 }
+/** EVM facts from a spend-ledger row, for `previousPayment` and chain checks. No signature fields. */
+export function journalRecordFromSpendLedgerRow(row, profile) {
+    if (row.evm === null)
+        return null;
+    const state = row.state === "settled" ? (row.delivered === true ? "paid" : "failed") : "signing";
+    return {
+        idempotencyKey: row.requestKey,
+        resource: "",
+        network: row.network,
+        chainId: profile.chainId,
+        payer: row.payer,
+        payTo: row.payTo,
+        asset: row.asset,
+        amount: row.amountMicros,
+        nonce: row.evm.nonce,
+        validAfter: row.evm.validAfter,
+        validBefore: row.evm.validBefore,
+        recordedAt: new Date(row.at).toISOString(),
+        state,
+        txHash: row.txHash,
+        ...(row.delivered === null || row.delivered === undefined ? {} : { delivered: row.delivered }),
+    };
+}
 async function chainOutcomeForPendingRow(ctx, pending) {
     const rail = reconcileProfileAndRpc(ctx, pending);
     if (rail === null)
         return null;
     if (pending.evm !== null) {
-        const record = {
-            idempotencyKey: pending.requestKey,
-            resource: "",
-            network: pending.network,
-            chainId: rail.profile.chainId,
-            payer: pending.payer,
-            payTo: pending.payTo,
-            asset: pending.asset,
-            amount: pending.amountMicros,
-            nonce: pending.evm.nonce,
-            validAfter: pending.evm.validAfter,
-            validBefore: pending.evm.validBefore,
-            recordedAt: new Date(pending.at).toISOString(),
-            state: "signing",
-            txHash: null,
-        };
+        const base = journalRecordFromSpendLedgerRow(pending, rail.profile);
+        if (base === null)
+            return null;
+        const record = { ...base, state: "signing", txHash: null };
         const check = await checkEvmPayment({ record, profile: rail.profile, rpcUrl: rail.rpcUrl, fetch: ctx.fetch });
         if (check.kind === "expired_unused")
             return "released";

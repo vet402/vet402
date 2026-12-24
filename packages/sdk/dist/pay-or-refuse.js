@@ -60,12 +60,12 @@ import { keccak256Bytes } from "./keccak256.js";
 // 402 と判定の照合（2026-11-27 F7 に移した・中身は同じ）。import は verdict-shape と chain-profile だけ。
 import { matchDeclaredPayTerms, normalizeAccept as normalizeTermsAccept, sameAddress } from "./terms-match.js";
 // 支払いチェーンの定数表（Tokyo B3）。import を持たない定数だけのモジュールなので静的 import でよい。
-import { CHAIN_PROFILES, profileFor } from "./chain-profile.js";
+import { CHAIN_PROFILES, profileFor, profileForCaip2 } from "./chain-profile.js";
 // vet402 の API へ名乗る User-Agent（0.7.1）。import を持たない定数だけのモジュールなので静的 import でよい。
 // **売り手への要求には使わない**（402 の取得と支払いつきの再送は今までの形のまま）。
 import { clientIdentityHeaders } from "./user-agent.js";
 import { assertSellerRequest, CLOCK_SKEW_NOTICE_SECONDS, clockSkewSeconds, readChallengeHeader, sellerErrorReason, sellerRequestInit, } from "./seller-request.js";
-import { checkEvmPayment, DEFAULT_CHAIN_CHECK_MS, SpendLedgerRefusal, claimPayment, DEFAULT_PAYMENT_RPC_URLS, paymentRequestKey, reportEarlierPayment, } from "./payment-guard.js";
+import { checkEvmPayment, DEFAULT_CHAIN_CHECK_MS, SpendLedgerRefusal, claimPayment, DEFAULT_PAYMENT_RPC_URLS, journalRecordFromSpendLedgerRow, paymentRequestKey, reportEarlierPayment, } from "./payment-guard.js";
 import { REQUEST_KEY_PREFIX } from "./safe-pay-journal.js";
 import { ledgerTestnetForNetwork } from "./spend-ledger.js";
 import { answerReasons, assertAnswerLimits, readPaidAnswer } from "./paid-answer.js";
@@ -1341,12 +1341,7 @@ async function decideAndPay(input, facts) {
         });
         if (svmPaid !== null && typeof svmPaid === "object" && "ledgerRefusal" in svmPaid && svmPaid.ledgerRefusal instanceof SpendLedgerRefusal) {
             const codes = spendLedgerRefuseReasons(svmPaid.ledgerRefusal);
-            return {
-                ...refuse([...pathReasons, ...codes], "local_policy", decision, payeeScore, accept),
-                ...(svmPaid.ledgerRefusal.code === "spend_rule_refused" && svmPaid.ledgerRefusal.spendRule !== undefined
-                    ? { spend_rule: svmPaid.ledgerRefusal.spendRule }
-                    : {}),
-            };
+            return resultFromSpendLedgerRefusal(svmPaid.ledgerRefusal, refuse([...pathReasons, ...codes], "local_policy", decision, payeeScore, accept), profile);
         }
         if (svmPaid !== null && svmPaid.refused !== null) {
             await claim.release();
@@ -1427,12 +1422,7 @@ async function decideAndPay(input, facts) {
         });
         if (isLedgerRefusalBox(held)) {
             const codes = spendLedgerRefuseReasons(held.ledgerRefusal);
-            return {
-                ...refuse([...pathReasons, ...codes], "local_policy", decision, payeeScore, accept),
-                ...(held.ledgerRefusal.code === "spend_rule_refused" && held.ledgerRefusal.spendRule !== undefined
-                    ? { spend_rule: held.ledgerRefusal.spendRule }
-                    : {}),
-            };
+            return resultFromSpendLedgerRefusal(held.ledgerRefusal, refuse([...pathReasons, ...codes], "local_policy", decision, payeeScore, accept), profile);
         }
         if (held === null) {
             await claim.hold({ settled: false, txHash: null });
@@ -1526,12 +1516,7 @@ async function decideAndPay(input, facts) {
     });
     if (isLedgerRefusalBox(paid)) {
         const codes = spendLedgerRefuseReasons(paid.ledgerRefusal);
-        return {
-            ...refuse([...pathReasons, ...codes], "local_policy", decision, payeeScore, accept),
-            ...(paid.ledgerRefusal.code === "spend_rule_refused" && paid.ledgerRefusal.spendRule !== undefined
-                ? { spend_rule: paid.ledgerRefusal.spendRule }
-                : {}),
-        };
+        return resultFromSpendLedgerRefusal(paid.ledgerRefusal, refuse([...pathReasons, ...codes], "local_policy", decision, payeeScore, accept), profile);
     }
     facts.settlement = paid?.settlement ?? null;
     facts.responseStatus = paid?.responseStatus ?? null;
@@ -1666,6 +1651,42 @@ function isLedgerRefusalBox(v) {
         typeof v === "object" &&
         "ledgerRefusal" in v &&
         v.ledgerRefusal instanceof SpendLedgerRefusal);
+}
+function ledgerProfileForRow(row, callProfile) {
+    if (row.network === callProfile.network)
+        return callProfile;
+    return profileForCaip2(row.network);
+}
+function earlierPaymentFromLedgerRow(row, callProfile) {
+    const rowProfile = ledgerProfileForRow(row, callProfile);
+    return rowProfile === null ? null : journalRecordFromSpendLedgerRow(row, rowProfile);
+}
+function payOrRefuseFromLedgerRefusal(refusal, base, callProfile) {
+    const row = refusal.pendingRow;
+    if (refusal.code === "previous_payment_settled") {
+        return {
+            ...base,
+            paymentState: "paid",
+            previousPayment: row === undefined ? null : earlierPaymentFromLedgerRow(row, callProfile),
+        };
+    }
+    if (refusal.code === "previous_payment_pending") {
+        const previousPayment = row === undefined || row.evm === null ? null : earlierPaymentFromLedgerRow(row, callProfile);
+        const nonce = row?.svm?.memo !== undefined && row.evm === null ? row.svm.memo : null;
+        return {
+            ...base,
+            paymentState: "may_have_paid",
+            previousPayment,
+            ...(nonce === null ? {} : { nonce }),
+        };
+    }
+    return base;
+}
+function resultFromSpendLedgerRefusal(refusal, refused, callProfile) {
+    const withRule = refusal.code === "spend_rule_refused" && refusal.spendRule !== undefined
+        ? { ...refused, spend_rule: refusal.spendRule }
+        : refused;
+    return payOrRefuseFromLedgerRefusal(refusal, withRule, callProfile);
 }
 function withLedgerNotices(result, claim) {
     if (claim === null)
