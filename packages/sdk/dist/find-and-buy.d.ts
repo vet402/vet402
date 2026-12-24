@@ -1,5 +1,5 @@
 import { type FindBuySource } from "./find-buy-job.js";
-import type { SafePayResult } from "./safe-pay.js";
+import type { SafePayAttempt, SafePayCandidate, SafePayRefundRequest, SafePayResult } from "./safe-pay.js";
 import { createFindBuyQuoteStore, type FindBuyQuoteStore } from "./file-find-buy-quote-store.js";
 import { type SpendLedger } from "./spend-ledger.js";
 import type { SessionSpendReserve } from "./session-spend-reserve.js";
@@ -13,6 +13,23 @@ export type FindAndBuyQuoteOptions = {
     apiUrl?: string;
     fetch?: typeof fetch;
     checkTimeoutMs?: number;
+    allowWarn?: boolean;
+    allowUnknown?: boolean;
+};
+export type FindAndBuyEvidence = {
+    url: string;
+    nonce: string | null;
+    txHash: string | null;
+    response: {
+        status: number | null;
+        contentType: string | null;
+        deliveryReason: string;
+    };
+};
+export type FindAndBuyUndelivered = {
+    url: string;
+    amount_usd: number;
+    reason: string;
 };
 export type FindAndBuyQuoteSelected = {
     url: string;
@@ -59,6 +76,18 @@ export type FindAndBuyResult = {
     paymentState: "not_paid" | "may_have_paid" | "paid";
     quoteBound: boolean;
     response: Response | null;
+    attempts: SafePayAttempt[];
+    alternatives?: SafePayCandidate[];
+    delivery?: SafePayResult["delivery"];
+    receipt?: SafePayResult["receipt"];
+    refundRequest?: SafePayRefundRequest | null;
+    evidence?: FindAndBuyEvidence | null;
+    undelivered?: FindAndBuyUndelivered[];
+    spend_rule?: string;
+    spend_rule_cap_usd?: number;
+    spend_ledger_busy_files?: string[];
+    x402_accept?: SafePayResult["x402_accept"];
+    approval_hold_facts?: SafePayResult["approval_hold_facts"];
 };
 export declare function signingStartedButPayUnconfirmed(paymentSigningStarted: boolean, result: SafePayResult, signedAfterPay: boolean): boolean;
 /** Maps one safePay result to a find-and-buy buy outcome and releases session budget when safe. */
@@ -70,6 +99,8 @@ export declare function resolveFindBuyPayFinish(input: {
     releaseSession: (spentMicros?: bigint) => void;
     /** When false, session budget stays reserved (e.g. before trying the next find candidate). */
     releaseSessionBudget?: boolean;
+    /** Seller URL used for evidence when `result.finalUrl` is empty. */
+    sellerUrl?: string;
 }): FindAndBuyResult;
 type FindBuyPayErrorKind = "find" | "seller" | "ledger";
 export declare function findBuyPayError(kind: FindBuyPayErrorKind, cause: unknown): Error;

@@ -16,7 +16,8 @@ import {
   usdToMicrosFloor,
 } from "./find-buy-ceiling.js";
 import { gateFindBuyQuoteByLedger } from "./find-buy-ledger-gate.js";
-import type { SafePayResult } from "./safe-pay.js";
+import type { SafePayAttempt, SafePayCandidate, SafePayRefundRequest, SafePayResult } from "./safe-pay.js";
+import { checkVet402Resource } from "./vet402-resource-check.js";
 import { probeSellerQuote402 } from "./find-buy-quote-probe.js";
 import {
   createFindBuyQuoteStore,
@@ -50,6 +51,21 @@ export type FindAndBuyQuoteOptions = {
   apiUrl?: string;
   fetch?: typeof fetch;
   checkTimeoutMs?: number;
+  allowWarn?: boolean;
+  allowUnknown?: boolean;
+};
+
+export type FindAndBuyEvidence = {
+  url: string;
+  nonce: string | null;
+  txHash: string | null;
+  response: { status: number | null; contentType: string | null; deliveryReason: string };
+};
+
+export type FindAndBuyUndelivered = {
+  url: string;
+  amount_usd: number;
+  reason: string;
 };
 
 export type FindAndBuyQuoteSelected = {
@@ -96,6 +112,18 @@ export type FindAndBuyResult = {
   paymentState: "not_paid" | "may_have_paid" | "paid";
   quoteBound: boolean;
   response: Response | null;
+  attempts: SafePayAttempt[];
+  alternatives?: SafePayCandidate[];
+  delivery?: SafePayResult["delivery"];
+  receipt?: SafePayResult["receipt"];
+  refundRequest?: SafePayRefundRequest | null;
+  evidence?: FindAndBuyEvidence | null;
+  undelivered?: FindAndBuyUndelivered[];
+  spend_rule?: string;
+  spend_rule_cap_usd?: number;
+  spend_ledger_busy_files?: string[];
+  x402_accept?: SafePayResult["x402_accept"];
+  approval_hold_facts?: SafePayResult["approval_hold_facts"];
 };
 
 function isObject(v: unknown): v is Record<string, unknown> {
@@ -155,7 +183,78 @@ function refuseBuy(codes: string[], quoteBound = false): FindAndBuyResult {
     paymentState: "not_paid",
     quoteBound,
     response: null,
+    attempts: [],
   };
+}
+
+function signedSafePayAttempt(result: SafePayResult): SafePayAttempt | undefined {
+  return [...result.attempts].reverse().find((attempt) => attempt.signed);
+}
+
+function safePayFieldsForFindBuy(url: string, result: SafePayResult): Omit<
+  FindAndBuyResult,
+  | "status"
+  | "finalUrl"
+  | "spentUsd"
+  | "reasonCodes"
+  | "paymentState"
+  | "quoteBound"
+  | "response"
+> {
+  const signed = signedSafePayAttempt(result);
+  const undelivered: FindAndBuyUndelivered[] = [];
+  if (signed && result.delivery?.delivered === false) {
+    undelivered.push({
+      url,
+      amount_usd: result.spentUsd,
+      reason: result.delivery.reason ?? "undelivered",
+    });
+  }
+  return {
+    attempts: result.attempts,
+    alternatives: result.alternatives,
+    delivery: result.delivery,
+    receipt: result.receipt,
+    refundRequest: result.refundRequest,
+    evidence: signed
+      ? {
+          url,
+          nonce: signed.nonce ?? null,
+          txHash: signed.txHash ?? null,
+          response: {
+            status: result.response?.status ?? null,
+            contentType: result.response?.headers.get("content-type") ?? null,
+            deliveryReason: result.delivery?.reason ?? "no_response",
+          },
+        }
+      : null,
+    undelivered,
+    ...(result.spend_rule !== undefined ? { spend_rule: result.spend_rule } : {}),
+    ...(result.spend_rule_cap_usd !== undefined ? { spend_rule_cap_usd: result.spend_rule_cap_usd } : {}),
+    ...(result.spend_ledger_busy_files !== undefined ? { spend_ledger_busy_files: result.spend_ledger_busy_files } : {}),
+    ...(result.x402_accept !== undefined ? { x402_accept: result.x402_accept } : {}),
+    ...(result.approval_hold_facts !== undefined ? { approval_hold_facts: result.approval_hold_facts } : {}),
+  };
+}
+
+async function quotePolicyRefusal(
+  url: string,
+  fetchFn: typeof fetch,
+  apiBase: string,
+  allowWarn: boolean | undefined,
+  allowUnknown: boolean | undefined,
+): Promise<string | null> {
+  const check = await checkVet402Resource(url, { fetch: fetchFn, apiBase, method: "GET" });
+  if (check.recommendation === "ALLOW") return null;
+  if (check.recommendation === "WARN") {
+    return allowWarn === true ? null : "payee_recommendation_not_allow";
+  }
+  if (check.recommendation === "BLOCK") return "payee_recommendation_block";
+  if (check.verdict === "unlisted") {
+    return allowUnknown === true ? null : "resource_uncatalogued";
+  }
+  if (check.blockedByPolicy || check.verdict === "unavailable") return "evidence_unavailable";
+  return allowUnknown === true ? null : "resource_uncatalogued";
 }
 
 function parseProtectRefund(body: Record<string, unknown>): FindAndBuyQuoteResult["protectRefund"] {
@@ -249,6 +348,8 @@ export function resolveFindBuyPayFinish(input: {
   releaseSession: (spentMicros?: bigint) => void;
   /** When false, session budget stays reserved (e.g. before trying the next find candidate). */
   releaseSessionBudget?: boolean;
+  /** Seller URL used for evidence when `result.finalUrl` is empty. */
+  sellerUrl?: string;
 }): FindAndBuyResult {
   const {
     result,
@@ -257,7 +358,11 @@ export function resolveFindBuyPayFinish(input: {
     quoteBound,
     releaseSession,
     releaseSessionBudget = true,
+    sellerUrl = "",
   } = input;
+  const evidenceUrl = result.finalUrl ?? (sellerUrl !== "" ? sellerUrl : "");
+  const extras =
+    evidenceUrl !== "" ? safePayFieldsForFindBuy(evidenceUrl, result) : { attempts: result.attempts };
   const attemptSigned = anyPayAttemptSigned(result);
   const signed = signedAfterPay || attemptSigned;
   const ambiguous = signingStartedButPayUnconfirmed(paymentSigningStarted, result, signedAfterPay);
@@ -274,6 +379,7 @@ export function resolveFindBuyPayFinish(input: {
         paymentState,
         quoteBound,
         response: result.response,
+        ...extras,
       };
     }
     const stop = result.status === "paid" ? "paid" : "paid_outcome_unknown";
@@ -285,6 +391,7 @@ export function resolveFindBuyPayFinish(input: {
       paymentState,
       quoteBound,
       response: result.response,
+      ...extras,
     };
   }
 
@@ -311,6 +418,7 @@ export function resolveFindBuyPayFinish(input: {
       paymentState,
       quoteBound,
       response: result.response,
+      ...extras,
     };
   }
   if (!signed) {
@@ -326,6 +434,7 @@ export function resolveFindBuyPayFinish(input: {
         paymentState,
         quoteBound,
         response: result.response,
+        ...extras,
       };
     }
     return {
@@ -336,6 +445,12 @@ export function resolveFindBuyPayFinish(input: {
       paymentState: result.paymentState,
       quoteBound,
       response: null,
+      attempts: result.attempts,
+      ...(result.spend_rule !== undefined ? { spend_rule: result.spend_rule } : {}),
+      ...(result.spend_rule_cap_usd !== undefined ? { spend_rule_cap_usd: result.spend_rule_cap_usd } : {}),
+      ...(result.spend_ledger_busy_files !== undefined ? { spend_ledger_busy_files: result.spend_ledger_busy_files } : {}),
+      ...(result.x402_accept !== undefined ? { x402_accept: result.x402_accept } : {}),
+      ...(result.approval_hold_facts !== undefined ? { approval_hold_facts: result.approval_hold_facts } : {}),
     };
   }
   const paymentState =
@@ -349,6 +464,7 @@ export function resolveFindBuyPayFinish(input: {
       paymentState,
       quoteBound,
       response: result.response,
+      ...extras,
     };
   }
   const stop = result.status === "paid" ? "paid" : "paid_outcome_unknown";
@@ -360,6 +476,7 @@ export function resolveFindBuyPayFinish(input: {
     paymentState,
     quoteBound,
     response: result.response,
+    ...extras,
   };
 }
 
@@ -605,6 +722,17 @@ export async function quoteFindAndBuy(
       alternatives.push({ url, host: hostOf(url), quoteStatus: "skipped_cap" });
       continue;
     }
+    const policyCode = await quotePolicyRefusal(
+      url,
+      fetchFn,
+      apiBase,
+      options.allowWarn,
+      options.allowUnknown,
+    );
+    if (policyCode !== null) {
+      alternatives.push({ url, host: hostOf(url), quoteStatus: policyCode });
+      continue;
+    }
     if (selected === null) {
       selected = {
         url,
@@ -774,6 +902,7 @@ export async function buyFindAndBuy(source: FindBuySource, options: FindAndBuyOp
     result: Awaited<ReturnType<typeof safePay>>,
     signedAfterPay: boolean,
     releaseSessionBudget = true,
+    sellerUrl?: string,
   ): FindAndBuyResult =>
     resolveFindBuyPayFinish({
       result,
@@ -782,6 +911,7 @@ export async function buyFindAndBuy(source: FindBuySource, options: FindAndBuyOp
       quoteBound,
       releaseSession,
       releaseSessionBudget,
+      ...(sellerUrl === undefined ? {} : { sellerUrl }),
     });
 
   let lastPayResult: Awaited<ReturnType<typeof safePay>> | null = null;
@@ -909,9 +1039,9 @@ export async function buyFindAndBuy(source: FindBuySource, options: FindAndBuyOp
         }
       }
 
-      const settled = finishPay(result, signed, false);
+      const settled = finishPay(result, signed, false, url);
       if (signed || signingStartedButPayUnconfirmed(paymentSigningStarted, result, signed)) {
-        finishPay(result, signed, true);
+        finishPay(result, signed, true, url);
         return settled;
       }
       if (
@@ -919,7 +1049,7 @@ export async function buyFindAndBuy(source: FindBuySource, options: FindAndBuyOp
         || result.status === "authorization_pending"
         || result.status === "already_paid"
       ) {
-        finishPay(result, signed, true);
+        finishPay(result, signed, true, url);
         return settled;
       }
       const ledgerCheck = await jobLedgerReservationCheck(options.spendDir, jobKey);
@@ -931,14 +1061,14 @@ export async function buyFindAndBuy(source: FindBuySource, options: FindAndBuyOp
               ? result.reasonCodes
               : [...result.reasonCodes, "spend_ledger_unreadable"],
           };
-          return finishPay(unreadableResult, signed, true);
+          return finishPay(unreadableResult, signed, true, url);
         }
         releaseSession(0n);
         return refuseBuy(["spend_ledger_unreadable"], quoteBound);
       }
       const ledgerReserved = ledgerCheck === "pending";
       if (!shouldTryNextFindBuyCandidate(result, quoteBound, ledgerReserved, paymentSigningStarted)) {
-        finishPay(result, signed, true);
+        finishPay(result, signed, true, url);
         return settled;
       }
       lastRefused = {
@@ -949,6 +1079,12 @@ export async function buyFindAndBuy(source: FindBuySource, options: FindAndBuyOp
         paymentState: result.paymentState,
         quoteBound,
         response: null,
+        attempts: result.attempts,
+        ...(result.spend_rule !== undefined ? { spend_rule: result.spend_rule } : {}),
+        ...(result.spend_rule_cap_usd !== undefined ? { spend_rule_cap_usd: result.spend_rule_cap_usd } : {}),
+        ...(result.spend_ledger_busy_files !== undefined ? { spend_ledger_busy_files: result.spend_ledger_busy_files } : {}),
+        ...(result.x402_accept !== undefined ? { x402_accept: result.x402_accept } : {}),
+        ...(result.approval_hold_facts !== undefined ? { approval_hold_facts: result.approval_hold_facts } : {}),
       };
     }
 
@@ -963,19 +1099,25 @@ export async function buyFindAndBuy(source: FindBuySource, options: FindAndBuyOp
         || signingPayResult.paymentState !== "not_paid"
         || signingStartedButPayUnconfirmed(paymentSigningStarted, signingPayResult, signed)
       ) {
-        return finishPay(signingPayResult, signed);
+        return finishPay(signingPayResult, signed, true, paymentSigningUrl ?? undefined);
       }
     }
     if (paymentSigningStarted) {
-      return {
+      const failUrl = signingPayResult?.finalUrl ?? paymentSigningUrl ?? "";
+      const base = {
         status: "paid_outcome_unknown",
-        finalUrl: signingPayResult?.finalUrl ?? null,
+        finalUrl: signingPayResult?.finalUrl ?? paymentSigningUrl,
         spentUsd: signingPayResult?.spentUsd ?? 0,
         reasonCodes: classifyFindBuyPayException(error, true),
-        paymentState: "may_have_paid",
+        paymentState: "may_have_paid" as const,
         quoteBound,
         response: signingPayResult?.response ?? null,
+        attempts: signingPayResult?.attempts ?? [],
       };
+      if (signingPayResult !== null && failUrl !== "") {
+        return { ...base, ...safePayFieldsForFindBuy(failUrl, signingPayResult) };
+      }
+      return base;
     }
     releaseSession(0n);
     return refuseBuy(classifyFindBuyPayException(error, false), quoteBound);
