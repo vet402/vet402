@@ -16,6 +16,7 @@ import {
   CELO_8004_REGISTRATION_PUBLIC_URL,
   CELO_8004_REGISTRATION_SOURCE,
 } from "@/lib/observatory/listing-sources";
+import { canonicalNetworkId } from "@/lib/observatory/chains";
 import { notAutoL1PurchaseSourceSql, notSellerRetestRequestSourceSql, SELLER_RETEST_REQUEST_SOURCE } from "@/lib/observatory/seller-retest-requests";
 import { PgDialect } from "drizzle-orm/pg-core";
 
@@ -58,19 +59,23 @@ test("手書き一覧は https の URL だけを持ち comprabtc execute と has
 });
 
 test("fetchCelo8004Registrations: 各行を 1 回ずつ未払いで叩き Celo accept があれば取り込む", async () => {
-  const row = CELO_8004_REGISTRATIONS[0]!;
-  const calls: string[] = [];
+  const calls: { method: string; url: string; headers: Record<string, string> }[] = [];
   const r = await fetchCelo8004Registrations({
-    rows: [row],
     fetchImpl: async (url, init) => {
-      calls.push(`${init?.method ?? "GET"} ${url}`);
+      const headers = Object.fromEntries(new Headers(init?.headers).entries());
+      calls.push({ method: init?.method ?? "GET", url, headers });
+      assert.equal(headers["payment-signature"] ?? headers["PAYMENT-SIGNATURE"], undefined);
       return pay402(url);
     },
   });
-  assert.equal(r.items.length, 1);
-  assert.equal(r.items[0]?.method, row.method);
-  assert.equal(r.items[0]?.network, "eip155:42220");
-  assert.equal(calls.length, 1);
+  assert.equal(calls.length, CELO_8004_REGISTRATIONS.length);
+  assert.equal(r.items.length, CELO_8004_REGISTRATIONS.length);
+  for (let i = 0; i < CELO_8004_REGISTRATIONS.length; i += 1) {
+    const row = CELO_8004_REGISTRATIONS[i]!;
+    assert.equal(calls[i]?.url, row.url);
+    assert.equal(r.items[i]?.method, row.method);
+    assert.equal(r.items[i]?.network, "eip155:42220");
+  }
 });
 
 test("fetchCelo8004Registrations: 拒否 URL は fetch 0 回で url_rejected", async () => {
@@ -118,6 +123,10 @@ test("a-identity は GET プローブでも 402 の tool.method から POST で�
   });
   assert.equal(r.items[0]?.method, "POST");
   assert.equal(httpMethodDeclaredIn402({ tool: { method: "POST /api/celo/tools/risk_check" }, accepts: [CELO_ACCEPT] }), "POST");
+});
+
+test('canonicalNetworkId("celo") は eip155:42220 になる', () => {
+  assert.equal(canonicalNetworkId("celo"), "eip155:42220");
 });
 
 test("402 の network が celo でも eip155:42220 として載る", async () => {

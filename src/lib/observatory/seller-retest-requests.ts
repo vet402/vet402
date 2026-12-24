@@ -42,7 +42,7 @@ export const SELLER_RETEST_BASE_BLOCK_NUMBER = "53279000";
 /**
  * L0 候補・公開掲載数から外す endpoint source（x402_endpoints e）。
  * seller_retest_request（依頼レーン）と vet402_evm_lane / vet402_keeta_lane（公開レーン購入記録の写し）と
- * vet402_delivery_ledger（vet402-solana の公開データの台帳の写し・2026-12-06）の五つ。
+ * vet402_delivery_ledger（vet402-solana の公開データの台帳の写し・2026-12-06）の四つ。
  * celo_8004_registration は L0 の対象のまま。自動購入だけ notAutoL1PurchaseSourceSql で外す。
  */
 export function notSellerRetestRequestSourceSql(): SQL {

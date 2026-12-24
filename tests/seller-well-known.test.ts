@@ -189,10 +189,11 @@ test("parseCatalogItem の method が宣言と違っても catalogItemFrom402 �
   const body = {
     x402Version: 2,
     resource: url,
+    metadata: { method: "GET" },
     tool: { method: "POST /x" },
     accepts: apixAccepts("1"),
   };
-  const item = catalogItemFrom402(url, body, "POST");
+  const item = catalogItemFrom402(url, body, "GET");
   assert.ok(item);
   assert.equal(item.method, "POST");
 });

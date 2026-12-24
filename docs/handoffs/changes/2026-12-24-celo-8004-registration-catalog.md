@@ -16,17 +16,17 @@ Celo の ERC-8004 登録から x402 の売り手が見つかったが、facilita
 
 | registration | URL | method | unpaid status | network (402) | amount (402) |
 | --- | --- | --- | --- | --- | --- |
-| 9339 | https://ajo-ai-tan.vercel.app/api/invoke | POST | 402 | eip155:42220 | from 402 at sync |
-| 9759 | https://a-identity.xyz/api/celo/tools/risk_check | POST | 402 | eip155:42220 | from 402 at sync |
-| 9973 | https://anon.sterntalerapp.xyz/v1/index/report | GET | 402 | eip155:42220 | from 402 at sync |
-| 9978 | https://vigia-celo.netlify.app/api/check | GET | 402 | celo → eip155:42220 | from 402 at sync |
-| 9992 | https://naira-rate-api.onrender.com/v1/rates | GET | 402 | eip155:42220 | from 402 at sync |
-| 10034 | https://contest-radar-celo.vercel.app/api/scan | GET | 402 | eip155:42220 | from 402 at sync |
-| 10044 | https://usemeet.website/x402/rates | GET | 402 | celo → eip155:42220 | from 402 at sync |
-| 10134 | https://hexbox-scout.hexboxtools.workers.dev/v1/brief/full | GET | 402 | eip155:42220 | from 402 at sync |
-| 10154 | https://upswing-brlrail.upswing-labs.workers.dev/v1/x402/fx-quote | GET | 402 | eip155:42220 | from 402 at sync |
-| 10214 | https://penny-celo-fx.netlify.app/api/quote | GET | 402 | eip155:42220 | from 402 at sync |
-| 10286 | https://lapak-agent.pages.dev/caption-pack | POST | 402 | eip155:42220 | from 402 at sync |
+| 9339 | https://ajo-ai-tan.vercel.app/api/invoke | POST | 402 | eip155:42220 | 50000 `0xcebA9300f2b948710d2653dD7B07f33A8B32118C` (USDC) |
+| 9759 | https://a-identity.xyz/api/celo/tools/risk_check | POST | 402 | eip155:42220 | 5000 `0xcebA9300f2b948710d2653dD7B07f33A8B32118C` (USDC) |
+| 9973 | https://anon.sterntalerapp.xyz/v1/index/report | GET | 402 | eip155:42220 | 100000 `0xcebA9300f2b948710d2653dD7B07f33A8B32118C` (USDC) |
+| 9978 | https://vigia-celo.netlify.app/api/check | GET | 402 | celo → eip155:42220 | 取れなかった（未払い 1 回で Celo accept 無し） |
+| 9992 | https://naira-rate-api.onrender.com/v1/rates | GET | 402 | eip155:42220 | 10000 `0xD2ab3C9A02DBBAB236BfEC45D1d755DF4267F771` |
+| 10034 | https://contest-radar-celo.vercel.app/api/scan | GET | 402 | eip155:42220 | 10000 `0xcebA9300f2b948710d2653dD7B07f33A8B32118C` (USDC) |
+| 10044 | https://usemeet.website/x402/rates | GET | 402 | celo → eip155:42220 | 取れなかった（未払い 1 回で Celo accept 無し） |
+| 10134 | https://hexbox-scout.hexboxtools.workers.dev/v1/brief/full | GET | 402 | eip155:42220 | 20000 `0xcebA9300f2b948710d2653dD7B07f33A8B32118C` (USDC) |
+| 10154 | https://upswing-brlrail.upswing-labs.workers.dev/v1/x402/fx-quote | GET | 402 | eip155:42220 | 5000 `0x48065fbBE25f71C9282ddf5e1cD6D6A887483D5e` |
+| 10214 | https://penny-celo-fx.netlify.app/api/quote | GET | 402 | eip155:42220 | 1000 `0xcebA9300f2b948710d2653dD7B07f33A8B32118C` (USDC) |
+| 10286 | https://lapak-agent.pages.dev/caption-pack | POST | 402 | eip155:42220 | 990000 `0x48065fbBE25f71C9282ddf5e1cD6D6A887483D5e` |
 
 額と payTo は同期時の 402 から読み、コードには書かない。
 

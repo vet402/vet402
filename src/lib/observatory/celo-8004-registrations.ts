@@ -22,6 +22,10 @@ import {
   CELO_8004_REGISTRATION_PUBLIC_URL,
   CELO_8004_REGISTRATION_SOURCE,
 } from "./listing-sources";
+import { DELIVERY_LEDGER_ENDPOINT_SOURCE } from "./delivery-ledger-source";
+import { EVM_LANE_ENDPOINT_SOURCE } from "./evm-lane-ingest";
+import { KEETA_LANE_ENDPOINT_SOURCE } from "./keeta-lane-ingest";
+import { SELLER_RETEST_REQUEST_SOURCE } from "./seller-retest-requests";
 import {
   catalogItemFrom402,
   classifyHttpMethodIn402,
@@ -166,7 +170,17 @@ export async function filterCelo8004AlreadyListed(items: readonly ParsedCatalogI
     .from(x402Endpoints)
     .where(inArray(x402Endpoints.resourceKey, keys));
   const own = new Set(rows.filter((r) => r.source === CELO_8004_REGISTRATION_SOURCE).map((r) => r.resourceKey));
-  const blocked = new Set(rows.filter((r) => r.source !== CELO_8004_REGISTRATION_SOURCE).map((r) => r.resourceKey));
+  const overlapIgnored = new Set<string>([
+    SELLER_RETEST_REQUEST_SOURCE,
+    EVM_LANE_ENDPOINT_SOURCE,
+    KEETA_LANE_ENDPOINT_SOURCE,
+    DELIVERY_LEDGER_ENDPOINT_SOURCE,
+  ]);
+  const blocked = new Set(
+    rows
+      .filter((r) => r.source !== CELO_8004_REGISTRATION_SOURCE && !overlapIgnored.has(r.source))
+      .map((r) => r.resourceKey),
+  );
   return items.filter((item) => own.has(item.resourceKey) || !blocked.has(item.resourceKey));
 }
 
