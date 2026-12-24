@@ -1,4 +1,7 @@
 /** Child worker for spend-ledger-pay multiprocess / SIGKILL tests. Settings: one JSON argument (argv[2]). */
+import { existsSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { setTimeout as delay } from "node:timers/promises";
 import { payOrRefuse } from "../dist/pay-or-refuse.js";
 import { resetPaymentGuardForTests } from "../dist/payment-guard.js";
 import {
@@ -67,21 +70,19 @@ function buildAccount() {
       },
     };
   }
-  if (mode === "hang_after_sign") {
-    return {
-      address: PAYER_ADDR,
-      signTypedData: async () => {
-        signs.push("signed");
-        process.stdout.write("MARKER_SIGNED\n");
-        await hang();
-        return "0x" + "ab".repeat(65);
-      },
-    };
-  }
   return countedEvmAccount(signs);
 }
 
-const ledger = createTestSpendLedger(dir, maxPerDay);
+async function waitForGo() {
+  const readyPath = join(dir, `ready-${slot}`);
+  writeFileSync(readyPath, "1");
+  const goPath = join(dir, "go");
+  while (!existsSync(goPath)) {
+    await delay(10);
+  }
+}
+
+const ledger = mode === "por_no_ledger" ? null : createTestSpendLedger(dir, maxPerDay);
 
 async function payOnce() {
   resetPaymentGuardForTests();
@@ -102,21 +103,28 @@ async function payOnce() {
   };
   const base = payFetch(stub);
   let paidSeen = base.paidHeaders.length;
-  const fetch =
-    mode === "hang_after_send"
-      ? async (url, init) => {
-          const headers = init?.headers ?? {};
-          const willPay = !!(headers["PAYMENT-SIGNATURE"] ?? headers["payment-signature"]);
-          const r = await base.fetch(url, init);
-          if (willPay && base.paidHeaders.length > paidSeen) {
-            paidSeen = base.paidHeaders.length;
-            process.stdout.write("MARKER_SENT\n");
-            setInterval(() => {}, 1e9);
-            await hang();
-          }
-          return r;
-        }
-      : base.fetch;
+  const peerDone = join(dir, "peer-done");
+  const stallPaid = settings.stallPaid === true;
+  const fetch = async (url, init) => {
+    const headers = init?.headers ?? {};
+    const willPay = !!(headers["PAYMENT-SIGNATURE"] ?? headers["payment-signature"]);
+    const r = await base.fetch(url, init);
+    if (mode === "hang_after_sign" && willPay && signs.length > 0) {
+      process.stdout.write("MARKER_SIGNED\n");
+      setInterval(() => {}, 1e9);
+      await hang();
+    }
+    if (mode === "hang_after_send" && willPay && base.paidHeaders.length > paidSeen) {
+      paidSeen = base.paidHeaders.length;
+      process.stdout.write("MARKER_SENT\n");
+      setInterval(() => {}, 1e9);
+      await hang();
+    }
+    if (stallPaid && willPay && r.ok) {
+      while (!existsSync(peerDone)) await delay(15);
+    }
+    return r;
+  };
 
   return payOrRefuse({
     payee: PAYEE,
@@ -132,7 +140,21 @@ async function payOnce() {
   });
 }
 
-if (mode === "after_kill_retry") {
+if (mode === "por_no_ledger") {
+  resetPaymentGuardForTests();
+  const { fetch } = payFetch({});
+  const r = await payOrRefuse({
+    payee: PAYEE,
+    resource: RESOURCE,
+    amountUsd: 0.06,
+    fetch,
+    account: countedEvmAccount([]),
+    policy: paidPolicy(),
+    idempotencyKey: "no-ledger-child",
+    rpcUrl: "https://rpc.test.invalid",
+  });
+  process.stdout.write(JSON.stringify({ signed: r.signed, reason_codes: r.decision.reason_codes }));
+} else if (mode === "after_kill_retry") {
   const r = await payOnce();
   process.stdout.write(String(signs.length));
   process.stdout.write("|");
@@ -142,6 +164,7 @@ if (mode === "after_kill_retry") {
 } else if (mode === "hang_at_wallet" || mode === "hang_after_sign" || mode === "hang_after_send") {
   await payOnce();
 } else {
+  if (settings.waitForGo === true) await waitForGo();
   const r = await payOnce();
   process.stdout.write(String(signs.length));
   process.stdout.write("|");

@@ -382,7 +382,7 @@ export async function safePay(url, init, options) {
     const extra = [];
     let status = "refused";
     let last = null;
-    const { account: _account, maxUsd: _maxUsd, fetch: _fetch, fallback: _fb, maxAttempts: _ma, checkTimeoutMs: _ct, onDegraded: _od, receiptStore: _rs, onUndelivered: _ou, idempotencyKey: _ik, paymentJournal: _pj, rpcUrl: _ru, confirmations: _cf, confirmationTimeoutMs: _cft, ...payExtras } = options;
+    const { account: _account, maxUsd: _maxUsd, fetch: _fetch, fallback: _fb, maxAttempts: _ma, checkTimeoutMs: _ct, onDegraded: _od, receiptStore: _rs, onUndelivered: _ou, idempotencyKey: _ik, paymentJournal: _pj, rpcUrl: _ru, confirmations: _cf, confirmationTimeoutMs: _cft, jobKeys: callerJobKeys, ...payExtras } = options;
     // --- 0. An earlier call with the same idempotencyKey ---
     const idempotencyKey = options.idempotencyKey;
     const journal = idempotencyKey === undefined ? null : options.paymentJournal ?? defaultPaymentJournal;
@@ -519,11 +519,14 @@ export async function safePay(url, init, options) {
             : role === "alternative" && fromGuard.key !== toGuard.key
                 ? journalAliasPut(requestJournalRaw, [fromGuard.key, toGuard.key])
                 : requestJournalRaw;
-        const jobKeys = options.spendLedger !== undefined && role === "alternative" && fromGuard.key !== toGuard.key
+        const altJobKeys = options.spendLedger !== undefined && role === "alternative" && fromGuard.key !== toGuard.key
             ? [
                 await spendLedgerRequestKey(fromGuard.key, idempotencyKey !== undefined, CHAIN_PROFILES[network].network, String(options.account.address)),
             ]
-            : undefined;
+            : [];
+        const jobKeys = options.spendLedger === undefined
+            ? undefined
+            : [...new Set([...(callerJobKeys ?? []), ...altJobKeys])];
         const result = await pay(target, init, {
             ...payExtras,
             account: payAccount,

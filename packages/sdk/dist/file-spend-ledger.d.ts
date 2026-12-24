@@ -24,6 +24,8 @@ export type FileSpendLedgerTesting = {
     failLockTmpWriteWithCode?: string;
     /** When true, lock temp `unlinkSync` after successful `link` throws EIO (tests only). */
     failLockTmpUnlink?: boolean;
+    /** When set, the next `finishPayment` ledger rename throws this errno (tests only). */
+    failFinishLedgerWriteWithCode?: string;
 };
 export type CreateFileSpendLedgerOptions = {
     dir: string;

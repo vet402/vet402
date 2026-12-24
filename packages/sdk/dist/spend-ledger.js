@@ -24,6 +24,7 @@ export const SPEND_LEDGER_FAILURES = [
     "spend_rules_missing",
     "spend_rule_refused",
     "previous_payment_pending",
+    "previous_payment_settled",
 ];
 const ROW_STRING_FIELDS = [
     "id",
@@ -264,10 +265,52 @@ export function parseSpendLedgerFile(parsed) {
 export function emptySpendLedgerFile() {
     return { version: LEDGER_VERSION, rulesSeen: false, rows: [] };
 }
+export const SOLANA_DEVNET_NETWORK = "solana:EtWTRABZaYq6iMfeYKouRu166VU2xqa1";
+/** Whether a new ledger row for this CAIP-2 network should be marked testnet (§2.2). */
+const MAX_PER_DAY_SPEND_RULES = new Set([
+    "max_per_day",
+    "payee_max_per_day",
+    "host_max_per_day",
+    "resource_max_per_day",
+]);
+export function isMaxPerDaySpendRule(rule) {
+    return rule !== undefined && MAX_PER_DAY_SPEND_RULES.has(rule);
+}
+/** Up to `limit` pending rows whose EVM authorization window has ended (for §5 cap refresh). */
+export function pickExpiredPendingForReconcile(rows, nowMs, limit) {
+    const nowSec = BigInt(Math.floor(nowMs / 1000));
+    const picked = [];
+    for (const row of rows) {
+        if (picked.length >= limit)
+            break;
+        if (row.state !== "reserved" && row.state !== "unknown")
+            continue;
+        if (row.evm === null)
+            continue;
+        try {
+            if (nowSec >= BigInt(row.evm.validBefore))
+                picked.push(row);
+        }
+        catch {
+            // malformed validBefore
+        }
+    }
+    return picked;
+}
+export function ledgerTestnetForNetwork(network) {
+    const profile = profileForCaip2(network);
+    if (profile !== null)
+        return !profile.attest;
+    if (network === SOLANA_DEVNET_NETWORK)
+        return true;
+    return false;
+}
 function countsTowardMainnetTotals(row) {
     const profile = profileForCaip2(row.network);
     if (profile !== null)
         return profile.attest;
+    if (row.testnet)
+        return false;
     return true;
 }
 function rowCountsInSpendRules(row, nowMs) {
@@ -330,10 +373,12 @@ function keysForCollision(row) {
     const keys = [row.requestKey, ...row.jobKeys];
     return [...new Set(keys)];
 }
-export function findPendingCollision(rows, requestKey, jobKeys, nowMs) {
+export function findPendingCollision(rows, requestKey, jobKeys, nowMs, allowRepeatPayment = false) {
     const probe = new Set([requestKey, ...jobKeys]);
     for (const row of rows) {
         if (!isSpendRowPending(row, nowMs))
+            continue;
+        if (allowRepeatPayment && row.state === "settled" && row.delivered === false)
             continue;
         for (const key of keysForCollision(row)) {
             if (probe.has(key))
@@ -510,9 +555,13 @@ export function reservePaymentOnLedger(ledger, input) {
     }
     const pruned = pruneSpendLedgerRows(ledger.rows, input.nowMs);
     const base = { ...ledger, rows: pruned };
-    const collision = findPendingCollision(base.rows, input.requestKey, input.jobKeys, input.nowMs);
+    const allowRepeat = input.allowRepeatPayment === true;
+    const collision = findPendingCollision(base.rows, input.requestKey, input.jobKeys, input.nowMs, allowRepeat);
     if (collision !== null) {
-        return { ok: false, refusal: new SpendLedgerRefusal("previous_payment_pending", { pendingRow: collision }) };
+        const code = collision.state === "settled" && collision.delivered === false && !allowRepeat
+            ? "previous_payment_settled"
+            : "previous_payment_pending";
+        return { ok: false, refusal: new SpendLedgerRefusal(code, { pendingRow: collision }) };
     }
     if (input.rules !== null) {
         const history = ledgerRowsToSpendRecords(base.rows, input.nowMs);

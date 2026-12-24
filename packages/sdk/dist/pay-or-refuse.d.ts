@@ -4,7 +4,7 @@ import { type ChainProfileName } from "./chain-profile.js";
 import { type SellerRequestBody } from "./seller-request.js";
 import { type PaymentState } from "./payment-guard.js";
 import { type SafePayJournal, type SafePayJournalRecord } from "./safe-pay-journal.js";
-import type { SpendLedger } from "./spend-ledger.js";
+import { type SpendLedger } from "./spend-ledger.js";
 import { type AuthCaptureOptions, type AuthCaptureReceipt } from "./auth-capture.js";
 import type { EnsAttestationPolicy, EnsOfferCheck } from "./ens-attestation.js";
 import type { EnsReadClients } from "./ens-read.js";

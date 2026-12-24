@@ -570,7 +570,7 @@ export async function safePay(url: string | URL, init: RequestInit | undefined, 
 
   const { account: _account, maxUsd: _maxUsd, fetch: _fetch, fallback: _fb, maxAttempts: _ma, checkTimeoutMs: _ct,
     onDegraded: _od, receiptStore: _rs, onUndelivered: _ou, idempotencyKey: _ik, paymentJournal: _pj, rpcUrl: _ru,
-    confirmations: _cf, confirmationTimeoutMs: _cft, ...payExtras } = options;
+    confirmations: _cf, confirmationTimeoutMs: _cft, jobKeys: callerJobKeys, ...payExtras } = options;
 
   // --- 0. An earlier call with the same idempotencyKey ---
   const idempotencyKey = options.idempotencyKey;
@@ -702,7 +702,7 @@ export async function safePay(url: string | URL, init: RequestInit | undefined, 
         : role === "alternative" && fromGuard.key !== toGuard.key
           ? journalAliasPut(requestJournalRaw, [fromGuard.key, toGuard.key])
           : requestJournalRaw;
-    const jobKeys =
+    const altJobKeys =
       options.spendLedger !== undefined && role === "alternative" && fromGuard.key !== toGuard.key
         ? [
             await spendLedgerRequestKey(
@@ -712,7 +712,11 @@ export async function safePay(url: string | URL, init: RequestInit | undefined, 
               String(options.account.address),
             ),
           ]
-        : undefined;
+        : [];
+    const jobKeys =
+      options.spendLedger === undefined
+        ? undefined
+        : [...new Set([...(callerJobKeys ?? []), ...altJobKeys])];
     const result = await pay(target, init, {
       ...payExtras,
       account: payAccount,

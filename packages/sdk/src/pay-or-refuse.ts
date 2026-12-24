@@ -89,7 +89,7 @@ import {
   type SpendLedgerGuardFacts,
 } from "./payment-guard.js";
 import { REQUEST_KEY_PREFIX, type SafePayJournal, type SafePayJournalRecord } from "./safe-pay-journal.js";
-import type { SpendLedger } from "./spend-ledger.js";
+import { ledgerTestnetForNetwork, type SpendLedger } from "./spend-ledger.js";
 import { answerReasons, assertAnswerLimits, readPaidAnswer, type AnswerReading, type PaidAnswer } from "./paid-answer.js";
 // ENSIP-29 の拒否語（Tokyo B6）。`ens-reasons.ts` は何も import しない語彙だけのモジュールなので静的 import でよい。
 // **段 2.5 の本体（`ens-attestation.js`・`ens-read.js`・viem）は `payeeName` を渡した呼び手のときだけ動的 import する**
@@ -1823,7 +1823,7 @@ async function decideAndPay(input: DecideInput, facts: ReceiptFacts): Promise<Pa
           nowMs: Date.now(),
           amountMicros: accept.amount,
           network: accept.network,
-          testnet: rail === "evm" ? !profile.attest : false,
+          testnet: ledgerTestnetForNetwork(accept.network),
           payer: String(payer),
           payTo: accept.payTo,
           asset: accept.asset,
@@ -2076,7 +2076,7 @@ async function decideAndPay(input: DecideInput, facts: ReceiptFacts): Promise<Pa
     }
     if (held === null) {
       await claim.hold({ settled: false, txHash: null });
-      return {
+      return withLedgerNotices({
         paymentState: "may_have_paid",
         response: null,
         previousPayment: null,
@@ -2091,7 +2091,7 @@ async function decideAndPay(input: DecideInput, facts: ReceiptFacts): Promise<Pa
         storeError: null,
         rail,
         svmTransaction: null,
-      };
+      }, claim);
     }
     facts.settlement = held.settlement;
     facts.responseStatus = held.responseStatus;

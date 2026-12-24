@@ -6,12 +6,16 @@ import {
   emptySpendLedgerFile,
   finishPaymentIfUnchangedOnLedger,
   finishPaymentOnLedger,
+  isMaxPerDaySpendRule,
   parseSpendLedgerFile,
+  pickExpiredPendingForReconcile,
   reservePaymentOnLedger,
   type FinishPaymentIfUnchangedInput,
   type FinishPaymentInput,
+  type ReservePaymentOptions,
   type SpendLedger,
   type SpendLedgerFile,
+  type SpendLedgerRow,
   SpendLedgerRefusal,
 } from "./spend-ledger.js";
 import { loadSpendRulesFile } from "./spend-rules-file.js";
@@ -46,6 +50,8 @@ export type FileSpendLedgerTesting = {
   failLockTmpWriteWithCode?: string;
   /** When true, lock temp `unlinkSync` after successful `link` throws EIO (tests only). */
   failLockTmpUnlink?: boolean;
+  /** When set, the next `finishPayment` ledger rename throws this errno (tests only). */
+  failFinishLedgerWriteWithCode?: string;
 };
 
 export type CreateFileSpendLedgerOptions = {
@@ -153,6 +159,7 @@ export function createFileSpendLedger(options: CreateFileSpendLedgerOptions): Sp
   const reclaimPath = `${dir}/${LOCK_RECLAIM_BASENAME}`;
   let tail: Promise<unknown> = Promise.resolve();
   const reclaimSwap = { used: false };
+  let failNextFinishWrite = false;
 
   function withLedgerLock<T>(task: () => Promise<T>): Promise<T> {
     const run = tail.then(() => runWithLock(), () => runWithLock());
@@ -244,10 +251,15 @@ export function createFileSpendLedger(options: CreateFileSpendLedgerOptions): Sp
     }
   }
 
-  async function writeLedger(ledger: SpendLedgerFile): Promise<void> {
+  async function writeLedger(ledger: SpendLedgerFile, opts?: { finishing?: boolean }): Promise<void> {
     const { open, rename, chmod, mkdir, writeFile } = await import("node:fs/promises");
     const fsSync = await import("node:fs");
     await mkdir(dir, { recursive: true, mode: 0o700 });
+    if (opts?.finishing === true && failNextFinishWrite) {
+      failNextFinishWrite = false;
+      const code = testing.failFinishLedgerWriteWithCode ?? "ENOSPC";
+      throw Object.assign(new Error("simulated_finish_ledger_write"), { code });
+    }
     const part = `${ledgerPath}.${process.pid}.${Math.random().toString(16).slice(2)}`;
     const file = await open(part, "wx", 0o600);
     try {
@@ -301,10 +313,50 @@ export function createFileSpendLedger(options: CreateFileSpendLedgerOptions): Sp
     };
   }
 
+  async function readLedgerUnlocked(): Promise<SpendLedgerFile> {
+    return readLedgerOrThrow();
+  }
+
+  async function reconcileExpiredOutsideLock(
+    input: { nowMs: number; rules: import("./spend-rules.js").SpendRules | null; rulesEnforced: boolean; allowRepeatPayment?: boolean },
+    options: ReservePaymentOptions | undefined,
+  ): Promise<boolean> {
+    if (options?.reconcileExpiredPending === undefined) return false;
+    const ledger0 = await readLedgerUnlocked();
+    const expired = pickExpiredPendingForReconcile(ledger0.rows, input.nowMs, 5);
+    if (expired.length === 0) return false;
+    let changed = false;
+    for (const row of expired) {
+      const outcome = await options.reconcileExpiredPending(row);
+      if (outcome === null) continue;
+      const applied = await withLedgerLock(async () => {
+        const ledger1 = await readLedgerOrThrow();
+        const current = ledger1.rows.find((r) => r.id === row.id);
+        if (current === undefined || current.state !== row.state || current.updatedAt !== row.updatedAt) return false;
+        const result = finishPaymentIfUnchangedOnLedger(ledger1, {
+          nowMs: input.nowMs,
+          rowId: row.id,
+          expectedState: row.state,
+          expectedUpdatedAt: row.updatedAt,
+          outcome,
+        });
+        if (!result.ok) return false;
+        try {
+          await writeLedger(result.ledger);
+        } catch {
+          return false;
+        }
+        return true;
+      });
+      if (applied) changed = true;
+    }
+    return changed;
+  }
+
   return {
-    reservePayment: async (input) => {
-      try {
-        return await withLedgerLock(async () => {
+    reservePayment: async (input, options?: ReservePaymentOptions) => {
+      const reserveOnce = async () =>
+        withLedgerLock(async () => {
           const ledger0 = await readLedgerOrThrow();
           const { rules, ledger: ledger1 } = await loadRulesInsideLock(ledger0);
           const result = reservePaymentOnLedger(ledger1, { ...input, rules, rulesEnforced });
@@ -317,6 +369,24 @@ export function createFileSpendLedger(options: CreateFileSpendLedgerOptions): Sp
           }
           return { ok: true as const, rowId: result.row.id };
         });
+
+      try {
+        let result = await reserveOnce();
+        if (
+          !result.ok &&
+          result.refusal.code === "spend_rule_refused" &&
+          isMaxPerDaySpendRule(result.refusal.spendRule) &&
+          options?.reconcileExpiredPending !== undefined
+        ) {
+          const ledger0 = await readLedgerUnlocked();
+          const { rules } = await loadRulesInsideLock(ledger0);
+          const refreshed = await reconcileExpiredOutsideLock(
+            { nowMs: input.nowMs, rules, rulesEnforced, allowRepeatPayment: input.allowRepeatPayment },
+            options,
+          );
+          if (refreshed) result = await reserveOnce();
+        }
+        return result;
       } catch (error) {
         if (error instanceof SpendLedgerRefusal) return { ok: false as const, refusal: error };
         return { ok: false as const, refusal: new SpendLedgerRefusal("spend_ledger_unwritable") };
@@ -324,13 +394,14 @@ export function createFileSpendLedger(options: CreateFileSpendLedgerOptions): Sp
     },
     finishPayment: async (input: FinishPaymentInput) => {
       try {
+        if (testing.failFinishLedgerWriteWithCode !== undefined) failNextFinishWrite = true;
         return await withLedgerLock(async () => {
           const ledger0 = await readLedgerOrThrow();
           const { ledger: ledger1 } = await loadRulesInsideLock(ledger0);
           const result = finishPaymentOnLedger(ledger1, input);
           if (!result.ok) return result;
           try {
-            await writeLedger(result.ledger);
+            await writeLedger(result.ledger, { finishing: true });
           } catch (error) {
             if (error instanceof SpendLedgerRefusal) throw error;
             throw new SpendLedgerRefusal("spend_ledger_unwritable");
@@ -350,7 +421,7 @@ export function createFileSpendLedger(options: CreateFileSpendLedgerOptions): Sp
           const result = finishPaymentIfUnchangedOnLedger(ledger1, input);
           if (!result.ok) return result;
           try {
-            await writeLedger(result.ledger);
+            await writeLedger(result.ledger, { finishing: true });
           } catch (error) {
             if (error instanceof SpendLedgerRefusal) throw error;
             throw new SpendLedgerRefusal("spend_ledger_unwritable");

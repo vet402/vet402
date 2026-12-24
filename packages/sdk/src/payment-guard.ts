@@ -19,7 +19,7 @@
  * "The same request" is the wallet, chain, method, URL and body, or `idempotencyKey` when the caller gives one.
  * No signing happens here.
  */
-import { CHAIN_PROFILES, type ChainProfile } from "./chain-profile.js";
+import { CHAIN_PROFILES, profileForCaip2, type ChainProfile } from "./chain-profile.js";
 import {
   AUTHORIZATION_USED_TOPIC,
   checkJournalRecord,
@@ -420,16 +420,33 @@ async function finishLedgerRow(
   else liveRow.ledgerRowId = null;
 }
 
-async function tryReconcileLedgerPending(ctx: GuardContext, pending: SpendLedgerRow): Promise<boolean> {
-  if (ctx.spendLedger === null) return false;
-  const nowMs = Date.now();
-  let outcome: FinishPaymentInput["outcome"] | null = null;
+function reconcileProfileAndRpc(
+  ctx: GuardContext,
+  pending: SpendLedgerRow,
+): { profile: ChainProfile; rpcUrl: string | null } | null {
+  const callNetwork = ctx.ledgerFacts?.network ?? ctx.profile.network;
+  if (pending.network === callNetwork) {
+    return { profile: ctx.profile, rpcUrl: ctx.rpcUrl };
+  }
+  const rowProfile = profileForCaip2(pending.network);
+  if (rowProfile !== null) {
+    return { profile: rowProfile, rpcUrl: DEFAULT_PAYMENT_RPC_URLS[rowProfile.name] ?? null };
+  }
+  return null;
+}
+
+async function chainOutcomeForPendingRow(
+  ctx: GuardContext,
+  pending: SpendLedgerRow,
+): Promise<FinishPaymentInput["outcome"] | null> {
+  const rail = reconcileProfileAndRpc(ctx, pending);
+  if (rail === null) return null;
   if (pending.evm !== null) {
     const record: SafePayJournalRecord = {
       idempotencyKey: pending.requestKey,
       resource: "",
       network: pending.network,
-      chainId: ctx.profile.chainId,
+      chainId: rail.profile.chainId,
       payer: pending.payer,
       payTo: pending.payTo,
       asset: pending.asset,
@@ -441,11 +458,13 @@ async function tryReconcileLedgerPending(ctx: GuardContext, pending: SpendLedger
       state: "signing",
       txHash: null,
     };
-    const check = await checkEvmPayment({ record, profile: ctx.profile, rpcUrl: ctx.rpcUrl, fetch: ctx.fetch });
-    if (check.kind === "expired_unused") outcome = "released";
-    else if (check.kind === "used") outcome = { kind: "settled", delivered: false };
-    else return false;
-  } else if (pending.svm !== null && ctx.rpcUrl !== null) {
+    const check = await checkEvmPayment({ record, profile: rail.profile, rpcUrl: rail.rpcUrl, fetch: ctx.fetch });
+    if (check.kind === "expired_unused") return "released";
+    if (check.kind === "used") return { kind: "settled", delivered: false };
+    return null;
+  }
+  if (pending.svm !== null) {
+    if (rail.rpcUrl === null) return null;
     const check = await checkSvmPayment(
       {
         resource: "",
@@ -454,15 +473,23 @@ async function tryReconcileLedgerPending(ctx: GuardContext, pending: SpendLedger
         lastValidBlockHeight: pending.svm.lastValidBlockHeight,
         signedSlot: pending.svm.signedSlot,
         payer: pending.payer,
-        rpcUrl: ctx.rpcUrl,
+        rpcUrl: rail.rpcUrl,
         signedAtMs: pending.at,
       },
       ctx.fetch,
     );
-    if (check.kind === "expired_unused") outcome = "released";
-    else if (check.kind === "used") outcome = { kind: "settled", delivered: false };
-    else return false;
-  } else return false;
+    if (check.kind === "expired_unused") return "released";
+    if (check.kind === "used") return { kind: "settled", delivered: false };
+    return null;
+  }
+  return null;
+}
+
+async function tryReconcileLedgerPending(ctx: GuardContext, pending: SpendLedgerRow): Promise<boolean> {
+  if (ctx.spendLedger === null) return false;
+  const nowMs = Date.now();
+  const outcome = await chainOutcomeForPendingRow(ctx, pending);
+  if (outcome === null) return false;
   const result = await ctx.spendLedger.finishPaymentIfUnchanged({
     nowMs,
     rowId: pending.id,
@@ -499,9 +526,14 @@ async function reserveOnSpendLedger(
     svm: railFacts.svm,
     tool: facts.tool,
     intent: facts.intent,
+    allowRepeatPayment: ctx.allowRepeatPayment,
   };
+  const reconcileExpired = (row: SpendLedgerRow) => chainOutcomeForPendingRow(ctx, row);
   for (let attempt = 0; attempt < 2; attempt++) {
-    const reserved = await ledger.reservePayment(input);
+    const reserved = await ledger.reservePayment(
+      input,
+      attempt === 0 ? { reconcileExpiredPending: reconcileExpired } : undefined,
+    );
     if (reserved.ok) return reserved.rowId;
     if (
       reserved.refusal.code === "previous_payment_pending" &&
