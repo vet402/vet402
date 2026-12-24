@@ -24,6 +24,7 @@ import {
   l0OrderBy,
   l0ProbeTierWhere,
 } from "./coverage";
+import { l0CoveragePaidPurchaseCteSql, l0CoveragePaidPurchaseJoinSql } from "./l0-coverage7d";
 import { notSellerRetestRequestSourceSql } from "./seller-retest-requests";
 import { insertRuleChangeReprobe, needsRuleChangeReprobe, needsRuleChangeReprobeSql, readNewestProbeRows } from "./l0-rule-change";
 import { attachDeclarationFreshness, declarationFreshnessSelectSql } from "./declaration-current";
@@ -254,7 +255,7 @@ export async function runL0ProbeBatch(
     // 候補 SQL は settlement_daily を読む（30 日窓が生行の保持期間へ縮まないため）。
     // 表がまだ無い環境では生行だけの式へ落とす（withDailyFallback）。
     const candidatesSql = (daily: boolean, pageSize: number, offset: number) => {
-      const withParts = coverageTier ? [l0CoverageHostReceiptCteSql(daily)] : [];
+      const withParts = coverageTier ? [l0CoverageHostReceiptCteSql(daily), l0CoveragePaidPurchaseCteSql()] : [];
       const withClause =
         withParts.length === 0
           ? sql``
@@ -265,7 +266,7 @@ export async function runL0ProbeBatch(
              e.price_amount, e.price_asset, e.source, ${declarationFreshnessSelectSql("e")},
              lp.rule_change_reprobe
       FROM x402_endpoints e
-      ${coverageTier ? l0CoverageHostReceiptJoinSql() : sql``}
+      ${coverageTier ? sql`${l0CoverageHostReceiptJoinSql()} ${l0CoveragePaidPurchaseJoinSql()}` : sql``}
       LEFT JOIN LATERAL (
         SELECT max(p.probed_at) AS last_probed_at,
                count(*)::int AS probe_count,

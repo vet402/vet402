@@ -159,6 +159,7 @@ export function l0ProbeTierWhere(tier: "c1" | "c2", daily = true): SQL {
  * L0 候補の並び（x402_endpoints e + LATERAL lp: last_probed_at / probe_count / last_verdict /
  * rule_change_reprobe）。
  *
+ * 2026-12-24 coverage の回: 購入済みで 7 日 L0 無し → 窓の内の更新 → 未測定 → 窓の外 → 窓の内の残り（l0-coverage7d.ts）。
  * 2026-11-10 coverage7d（coverage の回だけ）: 窓の内の更新 → 未測定 → 窓の外の古い測定 → 窓の内の残り の 4 段、
  *   そのあとホスト交互（hostSpread）・同順位だけ 30 日受取（多い順）・古い順（l0-coverage7d.ts）。式は reader.ts のまま。
  *   c1・c2・all の並びは変えない（c1 は単発 fail → 未測定 → 古い順で、古い順が窓の外を先に取る。c2 は 6 時間の
@@ -234,8 +235,6 @@ export function l0OrderBy(tier: "c1" | "c2" | "all" | "coverage", circleUnprobed
   const coverage7dFirst = l0Coverage7dQueueClassSql();
   const oldestFirst = sql`lp.last_probed_at ASC NULLS FIRST, e.first_seen_at ASC`;
   const hostFromUrl = sql`lower(split_part(split_part(e.resource_url, '://', 2), '/', 1))`;
-  /** 1 ホストに偏らないよう、ホストごとの順位で交互に並べる（rule-change 以外も）。 */
-  const hostSpreadFromUrl = sql`row_number() OVER (PARTITION BY ${hostFromUrl} ORDER BY ${oldestFirst})`;
   if (tier === "coverage") {
     const censusHost = censusHostSql(sql`e.resource_key`);
     const hostSpread = sql`row_number() OVER (PARTITION BY ${censusHost} ORDER BY ${oldestFirst})`;
