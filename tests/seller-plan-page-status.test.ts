@@ -187,6 +187,8 @@ test("paused box placement: four host kinds by paused vs resumed (8 cases)", () 
           assert.ok(boxAt > codeAt, `${kind.label} below the whole pay section`);
         } else if (!kind.host) {
           assert.ok(payAt > 0 && boxAt < payAt, `${kind.label} before pay`);
+        } else {
+          assert.equal(payAt, -1, `${kind.label} has no pay section`);
         }
       } else {
         assert.equal(boxAt, -1, `${kind.label} resumed`);

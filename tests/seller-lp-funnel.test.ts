@@ -169,7 +169,7 @@ test("5 h1 and page title match last bought across chains when cache predates ot
   assert.notEqual(h1Text, sellerHeading("api.exa.ai", attempt.at, attempt.chain));
 });
 
-test("6 TrackedLink: left and middle click count once each; right click does not", async () => {
+test("6 TrackedLink: left and middle click count once each; right click does not", async (t) => {
   const events: { e: string; p: string; r: string }[] = [];
   const dom = new JSDOM("<!doctype html><html><body><div id=root></div></body></html>", {
     url: "https://vet402.com/pricing",
@@ -177,6 +177,14 @@ test("6 TrackedLink: left and middle click count once each; right click does not
   });
   const { window } = dom;
   const g = globalThis as unknown as Record<string, unknown>;
+  const keys = ["window", "document", "self", "MouseEvent", "navigator", "IS_REACT_ACT_ENVIRONMENT", "fetch"];
+  const saved = keys.map((k) => [k, Object.getOwnPropertyDescriptor(globalThis, k)] as const);
+  t.after(() => {
+    for (const [k, d] of saved) {
+      if (d) Object.defineProperty(globalThis, k, d);
+      else delete g[k];
+    }
+  });
   g.window = window;
   g.document = window.document;
   g.self = window;

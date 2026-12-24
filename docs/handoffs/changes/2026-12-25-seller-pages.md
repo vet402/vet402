@@ -4,7 +4,7 @@
 
 | # | 前 | 後 |
 |---|----|-----|
-| 中1 | `<title>` は `sellerLastBoughtAtWithOtherChains`、h1 は cache だけ | どちらも `sellerLastBoughtHeadline(detail, extra)` の `{ at, chain }` |
+| 中1 | `<title>` は `sellerLastBoughtAtWithOtherChains`、h1 は cache だけ | どちらも `sellerLastBoughtHeadline(detail, extra)` の同じ1件（title は日付だけ、h1 は日付とチェーン） |
 | 中2 | settled なし h1 に `on Base` | `{host}: x402 purchase results` のみ |
 | 中3 | Base の Latest attempt にチェーン無し | `Latest attempt on Base: …` |
 | 中4 | skip the queue・週次の強い約束 | 指定の2文＋リンク文言（plan は `#pay` ではなく `?host=` 先頭） |

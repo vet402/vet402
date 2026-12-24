@@ -110,7 +110,7 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
   }
   // 2026-11-27 I4: index only when delivered in the last 30 days or the payee wallet claimed.
   const indexable = await sellerIndexGateForHost(host);
-  // <title>・h1・description は sellerLastBoughtHeadline の同じ日付とチェーン。detail が無くても extra の settled は渡す。
+  // <title>（日付だけ）・h1（日付とチェーン）・description（チェーンだけ）は sellerLastBoughtHeadline の同じ1件から取る。detail が無くても extra の settled は渡す。
   const detailForTitle = await getSellerDetailCached(host).catch(() => null);
   const extraForMeta = sellerNonBaseListings(await getSellerOtherChainsCached(host).catch(() => null));
   const boughtHeadForMeta = sellerLastBoughtHeadline(detailForTitle ?? { listings: [] }, extraForMeta);
