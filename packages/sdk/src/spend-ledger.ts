@@ -1006,7 +1006,7 @@ export function finalizeApprovalHoldOnLedger(
     };
     const rows = [...ledger.rows];
     rows[index] = next;
-    return { ok: true, ledger: { ...ledger, rows } };
+    return { ok: true, ledger: { ...ledger, rows: pruneSpendLedgerRows(rows, input.nowMs) } };
   }
   return { ok: true, ledger };
 }

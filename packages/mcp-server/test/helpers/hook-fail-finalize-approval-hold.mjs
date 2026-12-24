@@ -11,7 +11,7 @@ export function createFileSpendLedger(...args) {
   const ledger = real.createFileSpendLedger(...args);
   const realFinalize = ledger.finalizeApprovalHold.bind(ledger);
   ledger.finalizeApprovalHold = async (input) => {
-    if (input.approvalUrl !== undefined) {
+    if (input.drop === true || input.approvalUrl !== undefined) {
       return { ok: false, refusal: new real.SpendLedgerRefusal("spend_ledger_unwritable") };
     }
     return realFinalize(input);

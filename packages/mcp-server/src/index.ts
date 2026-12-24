@@ -11,6 +11,7 @@ import { payerConfiguredFor, resolveSvmPayer, SOLANA_INSTALL_HINT, UNCONFIGURED_
 import { MAX_CONTENT_CHARS, PAID_CONTENT_DIR_ENV } from "./paid-content.js";
 import { paymentJournalFromEnv, PAYMENT_JOURNAL_ENV } from "./payment-journal.js";
 import { enrichEarlyRefusalPayload, enrichToolPayloadWithApproval } from "./approval-request.js";
+import { SOLANA_PAYEE_RE } from "./pay-if-trusted.js";
 import { formatSpendEnvMisconfigNotices, getSpendLedgerSetup } from "./spend-ledger-env.js";
 import { spendLedgerEarlyRefusal, spendLedgerPeekNoticeReasonCodes } from "./spend-ledger-notes.js";
 import { PAYMENT_RPC_URL_ENV, runSafePayTool, SAFE_PAY_BODY_PREVIEW_CHARS } from "./safe-pay-tool.js";
@@ -808,6 +809,9 @@ server.tool(
         },
       );
       const resourceIdForHold = await resourceIdFromUrl(method ?? "GET", url);
+      const acceptPayTo = out.x402_accept?.payTo;
+      const solanaPayeeFromAccept =
+        typeof acceptPayTo === "string" && SOLANA_PAYEE_RE.test(acceptPayTo) && !acceptPayTo.startsWith("0x");
       const enriched = await enrichToolPayloadWithApproval(out as unknown as Record<string, unknown>, {
         env: process.env,
         setup: spendSetup,
@@ -817,7 +821,7 @@ server.tool(
         payer: signer?.address ?? "",
         ...(body === undefined ? {} : { body }),
         ...(headers === undefined ? {} : { headers }),
-        solanaPayee: false,
+        solanaPayee: solanaPayeeFromAccept,
         ...(allow_repeat_payment === true ? { allowRepeatPayment: true } : {}),
         fetch,
       });

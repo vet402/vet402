@@ -292,7 +292,69 @@ function withApprovalHint(lines: string[], approval: ApprovalPayload | null): st
 
 const SELLER_REFUSED_SUMMARY = "The approval server refused this payment request.";
 
+const APPROVAL_HOLD_REMAINS_SUMMARY =
+  "An approval hold remains on disk. For up to 25 minutes the same request may return approval_pending instead of a new link.";
+
 const PREVIOUS_PAYMENT_REFUSAL = new Set(["previous_payment_pending", "previous_payment_settled"]);
+
+function beginApprovalHoldFailureResult(
+  refusalCode: string,
+  refuseReasons: string[],
+): OfferApprovalResult {
+  if (PREVIOUS_PAYMENT_REFUSAL.has(refusalCode)) {
+    return {
+      approval: null,
+      approval_error: "not_eligible",
+      summaryLines: withApprovalHint(["A previous payment for this request is still unresolved."], null),
+      reasonCodes: refuseReasons,
+    };
+  }
+  if (refusalCode === "approval_pending") {
+    return {
+      approval: null,
+      approval_error: "approval_pending",
+      summaryLines: withApprovalHint(["Approval is already pending for this request."], null),
+      reasonCodes: [...refuseReasons, "approval_pending"],
+    };
+  }
+  if (
+    refusalCode === "spend_ledger_unreadable" ||
+    refusalCode === "spend_ledger_unwritable" ||
+    refusalCode === "spend_ledger_busy"
+  ) {
+    return {
+      approval: null,
+      approval_error: "hold_unwritable",
+      summaryLines: withApprovalHint(["The spend ledger could not record an approval hold."], null),
+      reasonCodes: refuseReasons,
+    };
+  }
+  return {
+    approval: null,
+    approval_error: "not_eligible",
+    summaryLines: withApprovalHint(["This payment is not eligible for browser approval."], null),
+    reasonCodes: refuseReasons,
+  };
+}
+
+async function dropApprovalHoldOrHoldUnwritable(
+  ledger: SpendLedger,
+  input: { nowMs: number; rowId: string; refuseReasons: string[] },
+): Promise<OfferApprovalResult | null> {
+  const finalized = await ledger.finalizeApprovalHold({ nowMs: input.nowMs, rowId: input.rowId, drop: true });
+  if (!finalized.ok) {
+    return {
+      approval: null,
+      approval_error: "hold_unwritable",
+      summaryLines: withApprovalHint(
+        [APPROVAL_HOLD_REMAINS_SUMMARY, "The spend ledger could not clear an approval hold."],
+        null,
+      ),
+      reasonCodes: input.refuseReasons,
+    };
+  }
+  return null;
+}
 
 async function resolveApprovalHoldFacts(
   payload: Record<string, unknown>,
@@ -353,64 +415,47 @@ export async function offerApprovalOnSpendRefusal(input: OfferApprovalInput): Pr
 
   const getNowMs = input.getNowMs ?? (() => Date.now());
   const held = await input.ledger.beginApprovalHold(holdInput);
+  let holdRowId: string | null = held.ok ? held.rowId : null;
+
   if (!held.ok) {
-    if (PREVIOUS_PAYMENT_REFUSAL.has(held.refusal.code)) {
-      return {
-        approval: null,
-        approval_error: "not_eligible",
-        summaryLines: withApprovalHint(["A previous payment for this request is still unresolved."], null),
-        reasonCodes: input.refuseReasons,
-      };
-    }
     if (held.refusal.code === "approval_pending" && held.refusal.pendingRow !== undefined) {
       let pendingRow = held.refusal.pendingRow;
       const waitUntil = input.nowMs + APPROVAL_REQUEST_TIMEOUT_MS;
-      while (approvalUrlFromStoredRow(pendingRow) === null && getNowMs() < waitUntil) {
+      while (approvalUrlFromStoredRow(pendingRow) === null && getNowMs() < waitUntil && holdRowId === null) {
         await new Promise((resolve) => setTimeout(resolve, 25));
         const retry = await input.ledger.beginApprovalHold(holdInput);
-        if (!retry.ok && retry.refusal.code === "approval_pending" && retry.refusal.pendingRow !== undefined) {
-          pendingRow = retry.refusal.pendingRow;
-        } else {
+        if (retry.ok) {
+          holdRowId = retry.rowId;
           break;
         }
+        if (retry.refusal.code === "approval_pending" && retry.refusal.pendingRow !== undefined) {
+          pendingRow = retry.refusal.pendingRow;
+          continue;
+        }
+        return beginApprovalHoldFailureResult(retry.refusal.code, input.refuseReasons);
       }
-      const stored = approvalUrlFromStoredRow(pendingRow);
-      if (stored !== null) {
-        return {
-          approval: stored,
-          approval_error: null,
-          approval_pending_note: "Retrieval token omitted because the same approval link is already pending.",
-          summaryLines: withApprovalHint(["Approval is already pending for this request."], stored),
-          reasonCodes: [...input.refuseReasons, "approval_pending"],
-        };
+      if (holdRowId === null) {
+        const stored = approvalUrlFromStoredRow(pendingRow);
+        if (stored !== null) {
+          return {
+            approval: stored,
+            approval_error: null,
+            approval_pending_note: "Retrieval token omitted because the same approval link is already pending.",
+            summaryLines: withApprovalHint(["Approval is already pending for this request."], stored),
+            reasonCodes: [...input.refuseReasons, "approval_pending"],
+          };
+        }
+        if (held.refusal.code === "approval_pending") {
+          return beginApprovalHoldFailureResult("approval_pending", input.refuseReasons);
+        }
       }
+    } else {
+      return beginApprovalHoldFailureResult(held.refusal.code, input.refuseReasons);
     }
-    if (held.refusal.code === "approval_pending") {
-      return {
-        approval: null,
-        approval_error: "approval_pending",
-        summaryLines: withApprovalHint(["Approval is already pending for this request."], null),
-        reasonCodes: [...input.refuseReasons, "approval_pending"],
-      };
-    }
-    if (
-      held.refusal.code === "spend_ledger_unreadable" ||
-      held.refusal.code === "spend_ledger_unwritable" ||
-      held.refusal.code === "spend_ledger_busy"
-    ) {
-      return {
-        approval: null,
-        approval_error: "hold_unwritable",
-        summaryLines: withApprovalHint(["The spend ledger could not record an approval hold."], null),
-        reasonCodes: input.refuseReasons,
-      };
-    }
-    return {
-      approval: null,
-      approval_error: "not_eligible",
-      summaryLines: withApprovalHint(["This payment is not eligible for browser approval."], null),
-      reasonCodes: input.refuseReasons,
-    };
+  }
+
+  if (holdRowId === null) {
+    return beginApprovalHoldFailureResult("approval_pending", input.refuseReasons);
   }
 
   const mcpUrl = (input.env[APPROVAL_MCP_URL_ENV]?.trim() || DEFAULT_APPROVAL_MCP_URL).replace(/\/$/, "");
@@ -442,7 +487,7 @@ export async function offerApprovalOnSpendRefusal(input: OfferApprovalInput): Pr
     }
     const finalized = await input.ledger.finalizeApprovalHold({
       nowMs: input.nowMs,
-      rowId: held.rowId,
+      rowId: holdRowId,
       approvalUrl: approval.url,
       approvalExpiresAt: approval.expires_at,
     });
@@ -472,7 +517,12 @@ export async function offerApprovalOnSpendRefusal(input: OfferApprovalInput): Pr
   }
 
   if (response.kind === "refused") {
-    await input.ledger.finalizeApprovalHold({ nowMs: input.nowMs, rowId: held.rowId, drop: true });
+    const dropFailed = await dropApprovalHoldOrHoldUnwritable(input.ledger, {
+      nowMs: input.nowMs,
+      rowId: holdRowId,
+      refuseReasons: input.refuseReasons,
+    });
+    if (dropFailed !== null) return dropFailed;
     return {
       approval: null,
       approval_error: "seller_refused",
@@ -482,7 +532,12 @@ export async function offerApprovalOnSpendRefusal(input: OfferApprovalInput): Pr
   }
 
   if (response.kind === "rate_limited") {
-    await input.ledger.finalizeApprovalHold({ nowMs: input.nowMs, rowId: held.rowId, drop: true });
+    const dropFailed = await dropApprovalHoldOrHoldUnwritable(input.ledger, {
+      nowMs: input.nowMs,
+      rowId: holdRowId,
+      refuseReasons: input.refuseReasons,
+    });
+    if (dropFailed !== null) return dropFailed;
     return {
       approval: null,
       approval_error: "rate_limited",
@@ -492,7 +547,12 @@ export async function offerApprovalOnSpendRefusal(input: OfferApprovalInput): Pr
   }
 
   if (response.kind === "connect_failed") {
-    await input.ledger.finalizeApprovalHold({ nowMs: input.nowMs, rowId: held.rowId, drop: true });
+    const dropFailed = await dropApprovalHoldOrHoldUnwritable(input.ledger, {
+      nowMs: input.nowMs,
+      rowId: holdRowId,
+      refuseReasons: input.refuseReasons,
+    });
+    if (dropFailed !== null) return dropFailed;
     return {
       approval: null,
       approval_error: "unreachable",
@@ -521,6 +581,7 @@ const LEDGER_INFRA_REASONS = new Set([
   "spend_rules_invalid",
   "spend_rules_missing",
   "previous_payment_pending",
+  "previous_payment_settled",
 ]);
 
 function readRefuseReasons(payload: Record<string, unknown>): string[] {

@@ -224,6 +224,45 @@ test("#28 rate limit, timeout, and seller refusal map to approval_error without 
   assert.equal(ledgerAfter?.rows.some((r) => r.kind === "approval_hold" && r.state === "reserved"), true);
 });
 
+test("previous_payment_settled alone yields not_eligible without approval MCP on both tool shapes", async () => {
+  const spendDir = mkdtempSync(join(tmpdir(), "appr-pps-"));
+  const rulesPath = rulesFile(mkdtempSync(join(tmpdir(), "appr-pps-r-")), 50);
+  const env = envWithRules(spendDir, rulesPath);
+  const setup = await getSpendLedgerSetup(env);
+  const shared = {
+    env,
+    setup,
+    url: RESOURCE,
+    method: "GET",
+    resourceId: RESOURCE_ID,
+    payer: HOLD_FACTS.payer,
+    solanaPayee: false,
+    fetch: globalThis.fetch,
+  };
+  const pit = await enrichToolPayloadWithApproval(
+    {
+      decision: "REFUSE",
+      signed: false,
+      payment_state: "paid",
+      refuse_reasons: ["previous_payment_settled"],
+      summary: "already paid",
+    },
+    shared,
+  );
+  assert.equal(pit.approval_error, "not_eligible");
+  const sp = await enrichToolPayloadWithApproval(
+    {
+      status: "authorization_pending",
+      signed: false,
+      payment_state: "not_paid",
+      reason_codes: ["previous_payment_settled"],
+      summary: "pending",
+    },
+    shared,
+  );
+  assert.equal(sp.approval_error, "not_eligible");
+});
+
 test("#29 concurrent same request returns approval_pending with the same link", async () => {
   const spendDir = mkdtempSync(join(tmpdir(), "appr-29-"));
   const rulesPath = rulesFile(mkdtempSync(join(tmpdir(), "appr-29r-")), 0.05);
@@ -330,6 +369,27 @@ test("#30 ineligible cases perform zero approval MCP calls", async () => {
     callApprovalMcp,
   });
   assert.equal(big?.approval_error, "not_eligible");
+  assert.equal(calls, 0);
+  for (const spendRule of ["require_allow", "min_delivery_rate", "deny_pay_to"]) {
+    const capped = await offerApprovalOnSpendRefusal({
+      env,
+      setup,
+      ledger: setup.ledger,
+      nowMs: HOLD_FACTS.nowMs,
+      url: RESOURCE,
+      method: "GET",
+      resourceId: RESOURCE_ID,
+      payer: HOLD_FACTS.payer,
+      hasCustomHeaders: false,
+      solanaPayee: false,
+      refuseReasons: ["spend_rule_refused"],
+      spendRule,
+      x402Accept: { network: "eip155:8453", amount: "60000", payTo: PAYEE, asset: okAccept.asset },
+      approvalHoldFacts: { ...HOLD_FACTS, requestKey: `${spendRule}`.padEnd(64, "x") },
+      callApprovalMcp,
+    });
+    assert.equal(capped, null, spendRule);
+  }
   assert.equal(calls, 0);
 });
 

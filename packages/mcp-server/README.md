@@ -177,7 +177,7 @@ A `serverInfo` line comes back on stdout. The package also installs a
 
 ### Browser approval when spend rules block payment (0.4.0)
 
-When `VET402_SPEND_RULES` applies and a payment hits a daily total, hourly count, per-tx cap, or the server per-tx ceiling, the result may include `approval` with `url`, `id`, `expires_at`, and a one-time `retrieval_token`. The server sends only `url`, `method`, `network`, and `max_amount_usd` to vet402. The full URL, including query, is stored at vet402. `retrieval_token` is returned once and is not written to the spend ledger or logs. Open the link in a browser, then call `get_payment_approval` on the public MCP at vet402.com/mcp to receive the payment header. Set `VET402_APPROVAL_LINK=off` to disable this path. Owners place spend rules at the path named by `VET402_SPEND_RULES`.
+When `VET402_SPEND_RULES` applies and a payment hits a daily total, hourly count, per-tx cap, or the server per-tx ceiling, the result may include `approval` with `url`, `id`, `expires_at`, and a one-time `retrieval_token`. A refusal for the session cumulative cap alone happens before the x402 offer is read, so no approval link is returned on that path unless the tool already pinned an accept from an earlier step. The server sends only `url`, `method`, `network`, and `max_amount_usd` to vet402. The full URL, including query, is stored at vet402. `retrieval_token` is returned once and is not written to the spend ledger or logs. Open the link in a browser, then call `get_payment_approval` on the public MCP at vet402.com/mcp to receive the payment header. Set `VET402_APPROVAL_LINK=off` to disable this path. Owners place spend rules at the path named by `VET402_SPEND_RULES`.
 
 ### What a paid call returns (0.4.0)
 
