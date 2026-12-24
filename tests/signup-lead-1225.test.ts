@@ -27,7 +27,7 @@ test("the daily limit in the lead is the configured one, and is left out when th
 });
 
 test("the no-key facts stay on the page, after the form", () => {
-  assert.ok(page.indexOf("Checking one seller at a time needs no key.") > page.indexOf("</form>"));
+  assert.ok(page.indexOf("Seller checks need no key, one URL at a time.") > page.indexOf("</form>"));
   const lead = page.indexOf("{keylessDailyPreface ? ` ${keylessDailyPreface}` : null}");
   assert.ok(lead > 0 && lead < page.indexOf("<form"));
   assert.ok(readFileSync("src/app/signup/page.tsx", "utf8").includes("keylessDailyPreface={signupKeylessDailyPreface()}"));

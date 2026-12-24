@@ -417,7 +417,7 @@ export default function SignupPageClient({ keylessDailySuccessFragment, keylessD
         <code>POST /api/v1/check/batch</code> needs a key. It checks up to 100 URLs in one request, and
         each valid item counts as one keyed call.
         A key spends the monthly quota on keyed calls, including a decision sent with the key.
-        Checking one seller at a time needs no key. The observatory, a resource decision, and payee lookup stay public without one.{" "}
+        Seller checks need no key, one URL at a time. The observatory, a resource decision, and payee lookup stay public without one.{" "}
         <Link href="/observatory/methodology" className="doc-link">
           How a measurement is counted
         </Link>
