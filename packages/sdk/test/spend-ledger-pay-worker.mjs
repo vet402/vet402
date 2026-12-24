@@ -1,7 +1,4 @@
-/** Child worker for spend-ledger-pay multiprocess / kill tests. */
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
+/** Child worker for spend-ledger-pay multiprocess / SIGKILL tests. Settings: one JSON argument (argv[2]). */
 import { payOrRefuse } from "../dist/pay-or-refuse.js";
 import { resetPaymentGuardForTests } from "../dist/payment-guard.js";
 import {
@@ -15,66 +12,135 @@ import {
   requestKeySalt,
 } from "./_spend-ledger-pay-harness.mjs";
 
-const mode = process.env.VET402_SL_PAY_MODE;
-const dir = process.env.VET402_SL_PAY_DIR;
+const settings = JSON.parse(process.argv[2] ?? "{}");
+const mode = settings.mode;
+const dir = settings.dir;
 if (!mode || !dir) {
   process.exit(2);
 }
 
-const maxPerDay = Number(process.env.VET402_SL_PAY_MAX_DAY || "0.10");
-const requestKeyLabel = process.env.VET402_SL_PAY_REQ || "shared-req";
-const round = process.env.VET402_SL_PAY_ROUND || "0";
-const slot = process.env.VET402_SL_PAY_SLOT || "a";
-const rpcUrl = process.env.VET402_SL_PAY_RPC || "https://rpc.test.invalid";
+const maxPerDay = Number(settings.maxPerDay ?? "0.10");
+const requestKeyLabel = settings.requestKeyLabel ?? "shared-req";
+const round = settings.round ?? "0";
+const slot = settings.slot ?? "a";
+const rpcUrl = settings.rpcUrl ?? "https://rpc.test.invalid";
 
 const signs = [];
-const account =
-  mode === "hang_sign"
-    ? {
-        address: PAYER_ADDR,
-        signTypedData: async () => new Promise(() => {}),
-      }
-    : mode === "refuse_sign"
-      ? {
-          address: PAYER_ADDR,
-          signTypedData: async () => {
-            signs.push("x");
-            throw new Error("wallet_refused");
-          },
-        }
-      : countedEvmAccount(signs);
+const hang = () => new Promise(() => {});
+
+function evmUsedRpcHandler() {
+  return async (url, init) => {
+    const body = JSON.parse(String(init?.body ?? "{}"));
+    const method = body.method;
+    if (method === "eth_getLogs") {
+      return {
+        ok: true,
+        status: 200,
+        json: async () => ({ jsonrpc: "2.0", id: 1, result: [{ transactionHash: "0x" + "22".repeat(32) }] }),
+        headers: new Map(),
+      };
+    }
+    if (method === "eth_blockNumber") {
+      return {
+        ok: true,
+        status: 200,
+        json: async () => ({ jsonrpc: "2.0", id: 1, result: "0x" + (1_000_000).toString(16) }),
+        headers: new Map(),
+      };
+    }
+    return {
+      ok: true,
+      status: 200,
+      json: async () => ({ jsonrpc: "2.0", id: 1, result: "0x0" }),
+      headers: new Map(),
+    };
+  };
+}
+
+function buildAccount() {
+  if (mode === "hang_at_wallet") {
+    return {
+      address: PAYER_ADDR,
+      signTypedData: async () => {
+        process.stdout.write("MARKER_WALLET\n");
+        await hang();
+      },
+    };
+  }
+  if (mode === "hang_after_sign") {
+    return {
+      address: PAYER_ADDR,
+      signTypedData: async () => {
+        signs.push("signed");
+        process.stdout.write("MARKER_SIGNED\n");
+        await hang();
+        return "0x" + "ab".repeat(65);
+      },
+    };
+  }
+  return countedEvmAccount(signs);
+}
 
 const ledger = createTestSpendLedger(dir, maxPerDay);
-const { fetch } = payFetch({ rpcUrl });
 
 async function payOnce() {
   resetPaymentGuardForTests();
   const reqKey =
-    process.env.VET402_SL_PAY_IDEM ||
-    (mode === "same_request" || mode === "hang_sign" || mode === "after_kill_retry"
+    settings.idempotencyKey ??
+    (mode === "same_request" ||
+    mode === "hang_at_wallet" ||
+    mode === "hang_after_sign" ||
+    mode === "hang_after_send" ||
+    mode === "after_kill_retry"
       ? requestKeySalt(requestKeyLabel)
       : requestKeySalt(`${requestKeyLabel}-${round}-${slot}`));
+
+  const stub = {
+    rpcUrl,
+    ...(settings.accept ? { accept: settings.accept } : {}),
+    ...(settings.rpcUsed === true || mode === "hang_after_send" ? { rpcHandler: evmUsedRpcHandler() } : {}),
+  };
+  const base = payFetch(stub);
+  let paidSeen = base.paidHeaders.length;
+  const fetch =
+    mode === "hang_after_send"
+      ? async (url, init) => {
+          const headers = init?.headers ?? {};
+          const willPay = !!(headers["PAYMENT-SIGNATURE"] ?? headers["payment-signature"]);
+          const r = await base.fetch(url, init);
+          if (willPay && base.paidHeaders.length > paidSeen) {
+            paidSeen = base.paidHeaders.length;
+            process.stdout.write("MARKER_SENT\n");
+            setInterval(() => {}, 1e9);
+            await hang();
+          }
+          return r;
+        }
+      : base.fetch;
+
   return payOrRefuse({
     payee: PAYEE,
     resource: RESOURCE,
     amountUsd: 0.06,
     fetch,
-    account,
+    account: buildAccount(),
     policy: paidPolicy(),
     spendLedger: ledger,
     idempotencyKey: reqKey,
     rpcUrl,
+    ...(settings.chainCheckMs === undefined ? {} : { chainCheckMs: Number(settings.chainCheckMs) }),
   });
 }
 
-if (mode === "hang_sign") {
-  await payOnce();
-  process.stdout.write("hang");
-} else if (mode === "after_kill_retry") {
+if (mode === "after_kill_retry") {
   const r = await payOnce();
   process.stdout.write(String(signs.length));
   process.stdout.write("|");
-  process.stdout.write(r.status);
+  process.stdout.write(r.signed ? "1" : "0");
+  process.stdout.write("|");
+  process.stdout.write(r.decision.reason_codes.join(","));
+} else if (mode === "hang_at_wallet" || mode === "hang_after_sign" || mode === "hang_after_send") {
+  await payOnce();
 } else {
   const r = await payOnce();
   process.stdout.write(String(signs.length));

@@ -29,9 +29,10 @@ export function rulesFile(dir, maxPerDayUsd) {
   return p;
 }
 
-export function createTestSpendLedger(dir, maxPerDayUsd = 10) {
-  const rulesPath = rulesFile(dir, maxPerDayUsd);
-  return createFileSpendLedger({ dir, rulesPath });
+export function createTestSpendLedger(dir, maxPerDayUsd = 10, extra = {}) {
+  const rulesPath = extra.rulesPath ?? rulesFile(dir, maxPerDayUsd);
+  const { rulesPath: _drop, ...rest } = extra;
+  return createFileSpendLedger({ dir, rulesPath, ...rest });
 }
 
 export function countedEvmAccount(signs = []) {
