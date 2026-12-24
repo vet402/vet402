@@ -359,3 +359,22 @@ test("(q) 根拠のハッシュは、読んだ兄弟の購入 1 行のもの", (
   assert.equal(facts.l2.declaration_hash, sib.l2Detail?.declarationHash);
   assert.equal(facts.l2.response_hash, sib.l2Detail?.responseHash);
 });
+
+test("(r) 兄弟に目録があり、照合の宣言がどの目録とも違うなら、402 で照合したとは読まない（WARN のまま）", () => {
+  const live = { type: "object", required: ["result"], properties: { result: {} } };
+  const sib: PurchaseInput = {
+    ...l2Row(2, "match", { declHash: sha(live) }),
+    siblingListing: true,
+    endpointId: SIB,
+    l2Detail: {
+      missing: [],
+      declarationHash: sha(live),
+      responseHash: "r-live",
+      reason: null,
+      liveOutputExample: { exampleHash: sha({ result: "ok" }) },
+    },
+  };
+  const { d } = decideInput([sib], { siblingDeclaredSchemaByEndpointId: { [SIB]: AGENTDATA_CATALOG } });
+  assert.equal(d.recommendation, "WARN");
+  assert.ok(d.reason_codes.includes("l2_not_checked"));
+});

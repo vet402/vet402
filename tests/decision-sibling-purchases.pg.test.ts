@@ -223,6 +223,8 @@ if (!TEST_DB) {
       await probePass(p.id as string);
       const primaryTx =
         primaryL2 === "none" ? null : await mkDelivery(p.id as string, 48, primaryL2);
+      let siblingTx: string | null = null;
+      let siblingId: string | null = null;
       if (sibling) {
         const [sb] = await db
           .insert(schema.x402Endpoints)
@@ -238,9 +240,10 @@ if (!TEST_DB) {
             status: "active",
           })
           .returning();
-        await mkDelivery(sb.id as string, 2, sibling);
+        siblingId = sb.id as string;
+        siblingTx = await mkDelivery(siblingId, 2, sibling);
       }
-      return { id: p.id as string, primaryTx: primaryTx ?? "" };
+      return { id: p.id as string, primaryTx: primaryTx ?? "", siblingTx, siblingId };
     };
     const l2View = async ({ id, primaryTx }: { id: string; primaryTx: string }) => {
       const loaded = await loadSellerFacts(id, { includeSiblingPurchases: true });
@@ -263,10 +266,12 @@ if (!TEST_DB) {
     ] as const;
     for (const c of cases) {
       await t.test(`監査1 L2: ${c.name}`, async () => {
-        const got = await l2View(await mkCase(c.primary, c.sibling));
+        const made = await mkCase(c.primary, c.sibling);
+        const got = await l2View(made);
         assert.equal(got.l2, c.expectL2, `L2 status ${c.name}`);
         if (c.primary === "none" && c.sibling === "match") {
-          assert.ok(got.l2Sibling, "L2 根拠は兄弟行");
+          assert.equal(got.l2Sibling, made.siblingId, "L2 根拠は兄弟行");
+          assert.ok(made.siblingTx && String(got.l2PurchaseId).includes(made.siblingTx), "購入 id は兄弟の tx");
           assert.ok(got.l2Codes.includes("l2_conform"));
         }
         if (c.primary === "mismatch") {
