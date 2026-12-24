@@ -296,10 +296,7 @@ export function ledgerInfraShouldBlockWhenRulesOptional(rulesEnforced, rulesFile
 }
 function ledgerPeekHealthyWhenRulesOptional(rawText) {
     try {
-        const parsed = JSON.parse(rawText);
-        return (parsed.version === LEDGER_VERSION &&
-            parsed.rulesSeen === false &&
-            Array.isArray(parsed.rows));
+        return parseSpendLedgerFile(JSON.parse(rawText))?.rulesSeen === false;
     }
     catch {
         return false;

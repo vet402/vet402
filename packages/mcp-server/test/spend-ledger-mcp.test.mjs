@@ -1047,6 +1047,22 @@ test("index: spend dir off and rules unset, a healthy or missing default ledger 
   }
 });
 
+test("index: spend dir off and rules unset, a bad row or a folder in place of the ledger pays and says spend_ledger_unreadable", async () => {
+  for (const kind of ["bad-row", "folder"]) {
+    const fakeHome = mkdtempSync(join(tmpdir(), "mcp-idx-badrow-"));
+    const ledgerPath = join(fakeHome, "spend", "ledger-v1.json");
+    mkdirSync(join(fakeHome, "spend"), { recursive: true });
+    if (kind === "folder") mkdirSync(ledgerPath);
+    else writeFileSync(ledgerPath, JSON.stringify({ version: 1, rulesSeen: false, rows: [{ amountMicros: "x" }] }), { mode: 0o600 });
+    const env = { [SPEND_DIR_ENV]: "off", [SPEND_TEST_HOME_ENV]: fakeHome, VOUCH_PAYER_PRIVATE_KEY: ANVIL_KEY };
+    for (const [tool, args] of BOTH_TOOLS_INDEX) {
+      const r = await callMcpTool(tool, args, env, { unsetEnv: [SPEND_RULES_ENV], payFlow: true });
+      assert.equal(r.signCount, 1, `${kind} ${tool}`);
+      assert.ok(JSON.stringify(r.payload).includes("spend_ledger_unreadable"), `${kind} ${tool}`);
+    }
+  }
+});
+
 test("index: spend dir off and rules unset, a default ledger that loops as a symlink refuses", async () => {
   const fakeHome = mkdtempSync(join(tmpdir(), "mcp-idx-loop-"));
   mkdirSync(join(fakeHome, "spend"), { recursive: true });

@@ -343,12 +343,7 @@ export type LedgerPeekWhenRulesOptional =
 
 function ledgerPeekHealthyWhenRulesOptional(rawText: string): boolean {
   try {
-    const parsed = JSON.parse(rawText) as { version?: unknown; rulesSeen?: unknown; rows?: unknown };
-    return (
-      parsed.version === LEDGER_VERSION &&
-      parsed.rulesSeen === false &&
-      Array.isArray(parsed.rows)
-    );
+    return parseSpendLedgerFile(JSON.parse(rawText))?.rulesSeen === false;
   } catch {
     return false;
   }

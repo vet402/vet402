@@ -23,7 +23,7 @@ export function spendDirEnvMisconfiguredSummary(): string {
 
 const INFRA_LINES: Record<string, string> = {
   spend_ledger_unreadable:
-    "The spend ledger could not be read. The owner should rename the broken file aside and restart this MCP server. Totals restart from zero after that.",
+    "The spend ledger could not be read. The owner should check its file permissions. If the contents are broken, the owner should rename the file aside and restart this MCP server. Totals restart from zero after that.",
   spend_ledger_unwritable:
     "The spend ledger could not be written. The owner should fix disk space or permissions on the spend directory.",
   spend_ledger_busy:
