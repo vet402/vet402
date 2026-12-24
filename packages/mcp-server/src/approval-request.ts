@@ -13,6 +13,13 @@ export const APPROVAL_LINK_ENV = "VET402_APPROVAL_LINK";
 export const APPROVAL_MCP_URL_ENV = "VET402_APPROVAL_MCP_URL";
 export const DEFAULT_APPROVAL_MCP_URL = "https://vet402.com/mcp";
 export const APPROVAL_REQUEST_TIMEOUT_MS = 8_000;
+/** In-process approval-link tests only (import hook). Not env or tool input. */
+export const approvalRequestTestHooks = {
+  timeoutMsOverride: undefined as number | undefined,
+};
+function effectiveApprovalRequestTimeoutMs(): number {
+  return approvalRequestTestHooks.timeoutMsOverride ?? APPROVAL_REQUEST_TIMEOUT_MS;
+}
 const BASE_MAINNET = "eip155:8453";
 /** Same value as BASE_USDC in @vet402/sdk (pinned by a test). */
 export const APPROVAL_BASE_USDC = "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913";
@@ -195,7 +202,7 @@ export async function callPublicApprovalMcp(
 ): Promise<PublicApprovalMcpResponse> {
   const fetchFn = opts.fetch ?? fetch;
   const getNowMs = opts.getNowMs ?? (() => Date.now());
-  const deadline = opts.deadlineMs ?? opts.nowMs + APPROVAL_REQUEST_TIMEOUT_MS;
+  const deadline = opts.deadlineMs ?? opts.nowMs + effectiveApprovalRequestTimeoutMs();
   const remainingMs = () => Math.max(0, deadline - getNowMs());
   let transport: StreamableHTTPClientTransport | undefined;
   const client = new Client({ name: "vet402-mcp-local", version: "0.0.0" }, { capabilities: {} });
@@ -420,7 +427,7 @@ export async function offerApprovalOnSpendRefusal(input: OfferApprovalInput): Pr
   if (!held.ok) {
     if (held.refusal.code === "approval_pending" && held.refusal.pendingRow !== undefined) {
       let pendingRow = held.refusal.pendingRow;
-      const waitUntil = input.nowMs + APPROVAL_REQUEST_TIMEOUT_MS;
+      const waitUntil = input.nowMs + effectiveApprovalRequestTimeoutMs();
       while (approvalUrlFromStoredRow(pendingRow) === null && getNowMs() < waitUntil && holdRowId === null) {
         await new Promise((resolve) => setTimeout(resolve, 25));
         const retry = await input.ledger.beginApprovalHold(holdInput);
@@ -470,7 +477,7 @@ export async function offerApprovalOnSpendRefusal(input: OfferApprovalInput): Pr
     mcpUrl,
     fetch: input.fetch,
     nowMs: input.nowMs,
-    deadlineMs: input.nowMs + APPROVAL_REQUEST_TIMEOUT_MS,
+    deadlineMs: input.nowMs + effectiveApprovalRequestTimeoutMs(),
     getNowMs,
   });
 

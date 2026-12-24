@@ -4,6 +4,10 @@ export declare const APPROVAL_LINK_ENV = "VET402_APPROVAL_LINK";
 export declare const APPROVAL_MCP_URL_ENV = "VET402_APPROVAL_MCP_URL";
 export declare const DEFAULT_APPROVAL_MCP_URL = "https://vet402.com/mcp";
 export declare const APPROVAL_REQUEST_TIMEOUT_MS = 8000;
+/** In-process approval-link tests only (import hook). Not env or tool input. */
+export declare const approvalRequestTestHooks: {
+    timeoutMsOverride: number | undefined;
+};
 /** Same value as BASE_USDC in @vet402/sdk (pinned by a test). */
 export declare const APPROVAL_BASE_USDC = "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913";
 export type ApprovalErrorCode = "unreachable" | "rate_limited" | "not_eligible" | "seller_refused" | "hold_unwritable" | "approval_pending";

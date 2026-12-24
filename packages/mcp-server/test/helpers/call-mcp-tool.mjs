@@ -37,11 +37,34 @@ function localSellerUrlWithRequestQuery(localBase, originalUrl) {
   }
 }
 
+async function vet402DecisionBody(profile, micros) {
+  const base = await allowDecision(PAYEE, micros).json();
+  if (profile === "block") {
+    return { ...base, recommendation: "WARN", reason_codes: ["payee_recommendation_warn"] };
+  }
+  if (profile === "low_delivery") {
+    return {
+      ...base,
+      facts: { ...base.facts, l1: { n_delivered: 1, n_attempts: 10, n_inconclusive: 0 } },
+    };
+  }
+  return base;
+}
+
 export function callMcpTool(
   toolName,
   toolArgs,
   envExtra,
-  { nodeArgs = [], timeoutMs = 20_000, unsetEnv = [], payFlow = false, sellerUsd, carryRequestQuery = false } = {},
+  {
+    nodeArgs = [],
+    timeoutMs = 20_000,
+    unsetEnv = [],
+    payFlow = false,
+    sellerUsd,
+    carryRequestQuery = false,
+    decisionProfile,
+    sellerAccept,
+  } = {},
 ) {
   const signs = [];
   let capturedPaymentHeader = null;
@@ -69,7 +92,7 @@ export function callMcpTool(
                 ? activeArgs.maxUsd
                 : 0.06;
         const accept = {
-          ...okAccept,
+          ...(sellerAccept ?? okAccept),
           amount: String(Math.round(usd * 1_000_000)),
         };
         res.writeHead(402, {
@@ -124,14 +147,14 @@ export function callMcpTool(
       }
       if (url.includes("/resources/") && url.includes("/decision")) {
         const micros = activeArgs.maxUsd != null ? String(Math.round(activeArgs.maxUsd * 1_000_000)) : "60000";
-        const decision = await allowDecision(PAYEE, micros).json();
+        const decision = await vet402DecisionBody(decisionProfile, micros);
         res.writeHead(200, { "content-type": "application/json" });
         res.end(JSON.stringify({ ...decision, inputShapeHash: "c".repeat(64) }));
         return;
       }
       if (url.includes("/decision") || url.includes("/check")) {
         const micros = activeArgs.amountUsd != null ? String(Math.round(activeArgs.amountUsd * 1_000_000)) : "60000";
-        const decision = await allowDecision(PAYEE, micros).json();
+        const decision = await vet402DecisionBody(decisionProfile, micros);
         res.writeHead(200, { "content-type": "application/json" });
         res.end(JSON.stringify(decision));
         return;

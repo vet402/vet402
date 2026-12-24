@@ -58,7 +58,7 @@ const MUTATIONS = [
     apply: (s) =>
       s.replace(
         '  const timeoutMsg =\n    response.kind === "timeout"',
-        '  await input.ledger.finalizeApprovalHold({ nowMs: input.nowMs, rowId: held.rowId, drop: true });\n  const timeoutMsg =\n    response.kind === "timeout"',
+        '  await input.ledger.finalizeApprovalHold({ nowMs: input.nowMs, rowId: holdRowId, drop: true });\n  const timeoutMsg =\n    response.kind === "timeout"',
       ),
   },
 ];
