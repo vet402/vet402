@@ -248,7 +248,7 @@ const MUTATIONS = [
     find: `  if (pending.network === callNetwork) {
     return { profile: ctx.profile, rpcUrl: ctx.rpcUrl };
   }`,
-    replace: `  if (/* MUTANT */ true) {
+    replace: `  if (pending.network === callNetwork || (pending.network !== callNetwork && /* MUTANT */ true)) {
     return { profile: ctx.profile, rpcUrl: ctx.rpcUrl };
   }`,
   },

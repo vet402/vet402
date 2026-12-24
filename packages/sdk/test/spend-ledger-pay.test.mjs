@@ -22,7 +22,7 @@ import { spendLedgerRequestKey } from "../dist/pay-or-refuse.js";
 import { SOLANA_DEVNET_NETWORK } from "../dist/spend-ledger.js";
 import { parseSpendLedgerFile, sumLedgerMicrosInDay } from "../dist/spend-ledger.js";
 import { SpendLedgerRefusal } from "../dist/payment-guard.js";
-import { resetPaymentGuardForTests } from "../dist/payment-guard.js";
+import { resetPaymentGuardForTests, DEFAULT_PAYMENT_RPC_URLS } from "../dist/payment-guard.js";
 import {
   RESOURCE,
   PAYEE,
@@ -1103,6 +1103,12 @@ test("allowRepeatPayment crosses settled delivered false only", async () => {
   });
   assert.equal(again.signed, true);
   assert.equal(signs.length, 1);
+  const afterRepeat = parseSpendLedgerFile(JSON.parse(readFileSync(join(dir, "ledger-v1.json"), "utf8")));
+  assert.equal(afterRepeat.rows.length, 2);
+  assert.equal(sumLedgerMicrosInDay(afterRepeat.rows, Date.now()), 120_000n);
+  const stillSettled = afterRepeat.rows.filter((row) => row.state === "settled" && row.delivered === false);
+  assert.equal(stillSettled.length, 1);
+  assert.equal(stillSettled[0].txHash, `0x${"33".repeat(32)}`);
 });
 
 test("allowRepeatPayment does not cross reserved rows", async () => {
@@ -1167,11 +1173,38 @@ test("findAndPay B signs truncated → restart only C still signs 0 with jobKeys
   assert.ok(retryFap[2]?.includes("previous_payment_pending"), retryFap[2]);
 });
 
+function wrapFetchWithRpcLog(inner) {
+  const rpcLog = [];
+  const fetch = async (url, init) => {
+    const body = init?.body;
+    if (body !== undefined && body !== null) {
+      try {
+        const parsed = JSON.parse(String(body));
+        if (typeof parsed?.method === "string") rpcLog.push({ url: String(url), method: parsed.method });
+      } catch {
+        /* not json-rpc */
+      }
+    }
+    return inner(url, init);
+  };
+  return { fetch, rpcLog };
+}
+
+const BASE_DEFAULT_RPC = DEFAULT_PAYMENT_RPC_URLS.base;
+const SVM_JSONRPC_METHODS = new Set(["getEpochInfo", "getSignaturesForAddress", "getTransaction", "getLatestBlockhash"]);
+const EVM_JSONRPC_METHODS = new Set([
+  "eth_call",
+  "eth_getBlockByNumber",
+  "eth_blockNumber",
+  "eth_getLogs",
+  "eth_getTransactionReceipt",
+]);
+
 test("reconcile ignores wrong-chain rpc for foreign pending row", async () => {
   const dir = freshDir("slp-net-x-");
   const ledger = createTestSpendLedger(dir, 5);
   const ledgerKey = await spendLedgerRequestKey(requestKeySalt("base-pending"), false, "eip155:8453", PAYER_ADDR);
-  const vb = Math.floor(Date.now() / 1000) - 120;
+  const vb = Math.floor(Date.now() / 1000) + 3600;
   writeFileSync(
     join(dir, "ledger-v1.json"),
     JSON.stringify({
@@ -1195,7 +1228,7 @@ test("reconcile ignores wrong-chain rpc for foreign pending row", async () => {
           requestKey: ledgerKey,
           named: false,
           jobKeys: [],
-          evm: { nonce: "0x01", validAfter: "0", validBefore: String(vb) },
+          evm: { nonce: `0x${"01".repeat(32)}`, validAfter: "0", validBefore: String(vb) },
           svm: null,
           txHash: null,
           delivered: null,
@@ -1207,24 +1240,42 @@ test("reconcile ignores wrong-chain rpc for foreign pending row", async () => {
   );
   writeFileSync(join(dir, "initialized"), `${Date.now()}\n`, { mode: 0o600 });
   const signs = [];
-  const { fetch: baseFetch, rpcHandler: baseRpc } = payFetch({
-    rpcUrl: RPC_TEST,
-    rpcHandler: async (url, init) => {
-      const body = JSON.parse(String(init?.body ?? "{}"));
-      if (body.method === "eth_getLogs") {
-        return { ok: true, status: 200, json: async () => ({ jsonrpc: "2.0", id: 1, result: [] }), headers: new Map() };
-      }
-      return { ok: true, status: 200, json: async () => ({ jsonrpc: "2.0", id: 1, result: "0x0" }), headers: new Map() };
-    },
-  });
-  void baseRpc;
+  const evmReconcileRpc = async (_url, init) => {
+    const body = JSON.parse(String(init?.body ?? "{}"));
+    if (body.method === "eth_getBlockByNumber") {
+      return {
+        ok: true,
+        status: 200,
+        json: async () => ({
+          jsonrpc: "2.0",
+          id: 1,
+          result: { timestamp: `0x${Math.floor(Date.now() / 1000).toString(16)}`, number: "0x100" },
+        }),
+        headers: new Map(),
+      };
+    }
+    if (body.method === "eth_getLogs") {
+      return { ok: true, status: 200, json: async () => ({ jsonrpc: "2.0", id: 1, result: [] }), headers: new Map() };
+    }
+    if (body.method === "eth_call") {
+      return {
+        ok: true,
+        status: 200,
+        json: async () => ({ jsonrpc: "2.0", id: 1, result: `0x${"0".repeat(64)}` }),
+        headers: new Map(),
+      };
+    }
+    return { ok: true, status: 200, json: async () => ({ jsonrpc: "2.0", id: 1, result: "0x0" }), headers: new Map() };
+  };
+  const { fetch: baseFetch } = payFetch({ rpcUrl: RPC_TEST, rpcHandler: evmReconcileRpc });
   const payer = await keypairFromSeedFill(12);
   const payee = (await keypairFromSeedFill(13)).publicKey.toBase58();
   const feePayer = (await keypairFromSeedFill(14)).publicKey.toBase58();
-  const SOL_DEV = SOLANA_DEVNET_NETWORK;
+  const blockhash = (await keypairFromSeedFill(4)).publicKey.toBase58();
+  const SOLANA_MAINNET = "solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp";
   const solAccept = {
     scheme: "exact",
-    network: SOL_DEV,
+    network: SOLANA_MAINNET,
     amount: "20000",
     asset: "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v",
     payTo: payee,
@@ -1233,10 +1284,27 @@ test("reconcile ignores wrong-chain rpc for foreign pending row", async () => {
   };
   const svmResource = "https://sol-dev.test/api";
   const wrongRpc = "https://rpc.wrong.example/";
-  const fetch = withAutoResolve(async (url, init) => {
+  const innerFetch = withAutoResolve(async (url, init) => {
     const u = String(url);
     if (u.includes("/decision")) {
-      return allowDecision(payee, "20000", solAccept.asset, SOL_DEV, "exact");
+      return {
+        ok: true,
+        status: 200,
+        json: async () => ({
+          subject: { type: "resource", id: RESOURCE_ID },
+          role: "payer",
+          recommendation: "ALLOW",
+          reason_codes: ["l0_pass"],
+          facts: { l0: { status: "pass" }, l1: { n_delivered: 3, n_attempts: 3 }, l2: { status: "undeclared" } },
+          evidence: [],
+          degraded: false,
+          policy: "allow_only",
+          rules_version: "2026-09-02.1",
+          ...decisionFreshness(),
+          verified_terms: defaultVerifiedTerms(payee, "20000", solAccept.asset, SOLANA_MAINNET),
+        }),
+        headers: new Map(),
+      };
     }
     if (u.includes("/resolve")) {
       return { ok: true, status: 200, json: async () => ({ resource: { resource_id: RESOURCE_ID } }), headers: new Map() };
@@ -1248,11 +1316,12 @@ test("reconcile ignores wrong-chain rpc for foreign pending row", async () => {
         json: async () => ({
           jsonrpc: "2.0",
           id: 1,
-          result: { context: { slot: 1 }, value: { blockhash: (await keypairFromSeedFill(4)).publicKey.toBase58(), lastValidBlockHeight: 1 } },
+          result: { context: { slot: 1 }, value: { blockhash, lastValidBlockHeight: 100 } },
         }),
         headers: new Map(),
       };
     }
+    if (u === BASE_DEFAULT_RPC) return evmReconcileRpc(url, init);
     if (u.startsWith(svmResource)) {
       const h = init?.headers ?? {};
       if (!(h["PAYMENT-SIGNATURE"] ?? h["payment-signature"])) {
@@ -1266,6 +1335,7 @@ test("reconcile ignores wrong-chain rpc for foreign pending row", async () => {
     }
     return baseFetch(url, init);
   });
+  const { fetch, rpcLog } = wrapFetchWithRpcLog(innerFetch);
   const account = {
     address: payer.publicKey.toBase58(),
     signTransaction: async (tx) => {
@@ -1289,8 +1359,76 @@ test("reconcile ignores wrong-chain rpc for foreign pending row", async () => {
   });
   assert.equal(signs.length, 0);
   assert.equal(r.signed, false);
+  assert.ok(r.decision?.reason_codes?.includes("previous_payment_pending"), r.decision?.reason_codes);
   const file = parseSpendLedgerFile(JSON.parse(readFileSync(join(dir, "ledger-v1.json"), "utf8")));
   assert.equal(file.rows.some((row) => row.state === "reserved"), true);
+  const evmOnSolRpc = rpcLog.filter((c) => c.url === wrongRpc && EVM_JSONRPC_METHODS.has(c.method));
+  assert.equal(evmOnSolRpc.length, 0, JSON.stringify(rpcLog));
+  const ethOnBaseDefault = rpcLog.filter((c) => c.method === "eth_call" && c.url === BASE_DEFAULT_RPC);
+  assert.ok(ethOnBaseDefault.length >= 1, JSON.stringify(rpcLog));
+});
+
+test("reconcile ignores wrong-chain rpc for foreign svm pending row", async () => {
+  const dir = freshDir("slp-net-x-svm-");
+  const ledger = createTestSpendLedger(dir, 5);
+  const svmPayer = (await keypairFromSeedFill(20)).publicKey.toBase58();
+  const ledgerKey = await spendLedgerRequestKey(requestKeySalt("svm-pending"), false, SOLANA_DEVNET_NETWORK, svmPayer);
+  writeFileSync(
+    join(dir, "ledger-v1.json"),
+    JSON.stringify({
+      version: 1,
+      rulesSeen: true,
+      rows: [
+        {
+          id: crypto.randomUUID(),
+          state: "reserved",
+          kind: "payment",
+          at: Date.now(),
+          updatedAt: Date.now(),
+          amountMicros: "20000",
+          network: SOLANA_DEVNET_NETWORK,
+          testnet: true,
+          payer: svmPayer,
+          payTo: (await keypairFromSeedFill(21)).publicKey.toBase58(),
+          asset: "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v",
+          host: "sol-dev.test",
+          resourceId: RESOURCE_ID,
+          requestKey: ledgerKey,
+          named: false,
+          jobKeys: [],
+          evm: null,
+          svm: { memo: "cross-net", messageB64: "aGk=", lastValidBlockHeight: 1, signedSlot: 2 },
+          txHash: null,
+          delivered: null,
+          tool: null,
+        },
+      ],
+    }),
+    { mode: 0o600 },
+  );
+  writeFileSync(join(dir, "initialized"), `${Date.now()}\n`, { mode: 0o600 });
+  const signs = [];
+  const { fetch: evmPayFetch } = payFetch({ rpcUrl: RPC_TEST });
+  const { fetch, rpcLog } = wrapFetchWithRpcLog(evmPayFetch);
+  resetPaymentGuardForTests();
+  const r = await payOrRefuse({
+    payee: PAYEE,
+    resource: RESOURCE,
+    amountUsd: 0.06,
+    fetch,
+    account: countedEvmAccount(signs),
+    policy: paidPolicy(),
+    spendLedger: ledger,
+    jobKeys: [ledgerKey],
+    idempotencyKey: "evm-cross",
+    rpcUrl: RPC_TEST,
+    chainCheckMs: 0,
+  });
+  assert.equal(signs.length, 0);
+  assert.equal(r.signed, false);
+  assert.ok(r.decision?.reason_codes?.includes("previous_payment_pending"), r.decision?.reason_codes);
+  const svmOnEvmRpc = rpcLog.filter((c) => c.url === RPC_TEST && SVM_JSONRPC_METHODS.has(c.method));
+  assert.equal(svmOnEvmRpc.length, 0, JSON.stringify(rpcLog));
 });
 
 test("Solana devnet network marks testnet rows excluded from mainnet total", async () => {
