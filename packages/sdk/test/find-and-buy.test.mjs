@@ -340,6 +340,137 @@ test("L session cap via args blocks second reserve", async () => {
   assert.ok(r2.reasonCodes.includes("spend_rule_refused"));
 });
 
+function trackSessionSpend(capUsd) {
+  const inner = createSessionSpendReserve(capUsd);
+  let held = 0n;
+  return {
+    heldMicros: () => held,
+    session: {
+      tryReserve(amountMicros) {
+        const ok = inner.tryReserve(amountMicros);
+        if (ok) held += amountMicros;
+        return ok;
+      },
+      release(amountMicros) {
+        inner.release(amountMicros);
+        held = held > amountMicros ? held - amountMicros : 0n;
+      },
+    },
+  };
+}
+
+function sumSignMicros(signs) {
+  return signs.reduce((sum, v) => sum + BigInt(v), 0n);
+}
+
+test("high1 session reserve held across unsigned seller fallback", async () => {
+  const root = fresh();
+  const track = trackSessionSpend(0.02);
+  const w = findBuyWorld({
+    [SELLER_A]: { ...basicSeller(0, "10000"), verdict: "BLOCK" },
+    [SELLER_B]: basicSeller(1, "10000"),
+  }, { findUrls: [SELLER_A, SELLER_B] });
+  const ledger = makeLedger(root);
+  const opts = {
+    account: w.account,
+    spendDir: ledgerDir(root),
+    spendLedger: ledger,
+    fetch: w.fetch,
+    maxUsd: 0.02,
+    maxPerTxCeilingUsd: 0.02,
+    allowWarn: true,
+    sessionSpend: track.session,
+  };
+  const r1 = await buyFindAndBuy({ q: "job-one" }, opts);
+  assert.ok(r1.status === "paid" || r1.status === "no_payment_required", JSON.stringify(r1));
+  assert.equal(w.signs.length, 1, JSON.stringify(r1.reasonCodes));
+  assert.equal(sumSignMicros(w.signs), 10000n);
+  assert.equal(track.heldMicros(), 10000n);
+
+  const signsAfterFirst = w.signs.length;
+  const r2 = await buyFindAndBuy({ q: "job-two" }, opts);
+  assert.equal(w.signs.length, signsAfterFirst, JSON.stringify(r2.reasonCodes));
+  assert.ok(r2.reasonCodes.includes("spend_rule_refused"), JSON.stringify(r2.reasonCodes));
+
+  const r3 = await buyFindAndBuy({ q: "job-three" }, { ...opts, maxUsd: 0.01, maxPerTxCeilingUsd: 0.01 });
+  assert.equal(w.signs.length, 2, JSON.stringify(r3.reasonCodes));
+  assert.ok(sumSignMicros(w.signs) <= 20000n, JSON.stringify(w.signs));
+});
+
+test("high1 session cap with parallel buys and stalled first seller", async () => {
+  const root = fresh();
+  const track = trackSessionSpend(0.02);
+  const w = findBuyWorld({
+    [SELLER_A]: { ...basicSeller(0, "10000"), verdict: "BLOCK" },
+    [SELLER_B]: basicSeller(1, "10000"),
+  }, { findUrls: [SELLER_A, SELLER_B] });
+  const ledger = makeLedger(root);
+  const orig = w.fetch;
+  let releaseStall;
+  const stallOnA = new Promise((r) => {
+    releaseStall = r;
+  });
+  let aUnpaid = 0;
+  w.fetch = async (input, init) => {
+    const url = String(input);
+    const paid = new Headers(init?.headers).has("payment-signature");
+    if (url === SELLER_A && !paid && aUnpaid++ === 0) {
+      await stallOnA;
+    }
+    return orig(input, init);
+  };
+  const opts = {
+    account: w.account,
+    spendDir: ledgerDir(root),
+    spendLedger: ledger,
+    fetch: w.fetch,
+    maxUsd: 0.02,
+    maxPerTxCeilingUsd: 0.02,
+    allowWarn: true,
+    sessionSpend: track.session,
+  };
+  const first = buyFindAndBuy({ q: "stall-job" }, opts);
+  await new Promise((r) => setTimeout(r, 30));
+  const second = await buyFindAndBuy({ q: "overlap-job" }, opts);
+  assert.ok(second.reasonCodes.includes("spend_rule_refused"), JSON.stringify(second.reasonCodes));
+  releaseStall();
+  const r1 = await first;
+  assert.ok(r1.status === "paid" || r1.status === "no_payment_required", JSON.stringify(r1));
+  assert.ok(sumSignMicros(w.signs) <= 20000n, JSON.stringify(w.signs));
+});
+
+test("high1 session full release when every candidate refuses unsigned", async () => {
+  const root = fresh();
+  const track = trackSessionSpend(0.02);
+  const w = findBuyWorld({
+    [SELLER_A]: { ...basicSeller(0, "10000"), verdict: "BLOCK" },
+    [SELLER_B]: { ...basicSeller(1, "10000"), verdict: "BLOCK" },
+  }, { findUrls: [SELLER_A, SELLER_B] });
+  const ledger = makeLedger(root);
+  const opts = {
+    account: w.account,
+    spendDir: ledgerDir(root),
+    spendLedger: ledger,
+    fetch: w.fetch,
+    maxUsd: 0.02,
+    maxPerTxCeilingUsd: 0.02,
+    allowWarn: true,
+    sessionSpend: track.session,
+  };
+  const r = await buyFindAndBuy({ q: FIND_JOB }, opts);
+  assert.equal(w.signs.length, 0, JSON.stringify(r.reasonCodes));
+  assert.equal(track.heldMicros(), 0n);
+  const w2 = findBuyWorld({ [SELLER_A]: basicSeller(0, "10000") });
+  w2.account = w.account;
+  const r2 = await buyFindAndBuy({ q: "after-release" }, {
+    ...opts,
+    fetch: w2.fetch,
+    maxUsd: 0.02,
+    maxPerTxCeilingUsd: 0.02,
+  });
+  assert.equal(w.signs.length, 1, JSON.stringify(r2.reasonCodes));
+});
+
 test("H maxUsd above quote: a dearer 402 is refused with quote_exceeded", async () => {
   const root = fresh();
   const payTo = basicSeller(0, "10000").payTo;
@@ -746,7 +877,7 @@ test("high4 unsafe maxUsd refuses without hanging", async () => {
     checkTimeoutMs: 500,
   });
   assert.equal(w.signs.length, 0);
-  assert.ok(r.reasonCodes.includes("spend_rule_refused") || r.reasonCodes.includes("skipped_cap"));
+  assert.ok(r.reasonCodes.includes("spend_rule_refused"));
 });
 
 test("mid1 sign throw with quote_id then rebuy quote_stale", async () => {
@@ -1160,10 +1291,7 @@ test("sdk-c mid6 probe free then non-base 402 at sign => safe_pay", async () => 
     allowWarn: true,
   });
   assert.equal(w.signs.length, 0, JSON.stringify(r.reasonCodes));
-  assert.ok(
-    r.reasonCodes.some((c) => c === "quote_stale" || c === "safe_pay" || c === "no_eligible_accept"),
-    JSON.stringify(r.reasonCodes),
-  );
+  assert.ok(r.reasonCodes.includes("safe_pay"), JSON.stringify(r.reasonCodes));
 });
 
 test("mid3 all candidates probe fail returns probe reasons not find_empty", async () => {

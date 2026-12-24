@@ -68,6 +68,8 @@ export declare function resolveFindBuyPayFinish(input: {
     paymentSigningStarted: boolean;
     quoteBound: boolean;
     releaseSession: (spentMicros?: bigint) => void;
+    /** When false, session budget stays reserved (e.g. before trying the next find candidate). */
+    releaseSessionBudget?: boolean;
 }): FindAndBuyResult;
 type FindBuyPayErrorKind = "find" | "seller" | "ledger";
 export declare function findBuyPayError(kind: FindBuyPayErrorKind, cause: unknown): Error;

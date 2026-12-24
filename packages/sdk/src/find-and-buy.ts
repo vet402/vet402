@@ -228,8 +228,17 @@ export function resolveFindBuyPayFinish(input: {
   paymentSigningStarted: boolean;
   quoteBound: boolean;
   releaseSession: (spentMicros?: bigint) => void;
+  /** When false, session budget stays reserved (e.g. before trying the next find candidate). */
+  releaseSessionBudget?: boolean;
 }): FindAndBuyResult {
-  const { result, signedAfterPay, paymentSigningStarted, quoteBound, releaseSession } = input;
+  const {
+    result,
+    signedAfterPay,
+    paymentSigningStarted,
+    quoteBound,
+    releaseSession,
+    releaseSessionBudget = true,
+  } = input;
   const attemptSigned = anyPayAttemptSigned(result);
   const signed = signedAfterPay || attemptSigned;
   const ambiguous = signingStartedButPayUnconfirmed(paymentSigningStarted, result, signedAfterPay);
@@ -260,12 +269,14 @@ export function resolveFindBuyPayFinish(input: {
     };
   }
 
-  if (signed && signedSpendMicrosUnknown(result)) {
-    // Keep the session reservation when signed spend cannot be measured in micros.
-  } else if (!signed && result.paymentState === "not_paid" && !attemptSigned) {
-    releaseSession(0n);
-  } else {
-    releaseSession(spentMicrosFromPay(result));
+  if (releaseSessionBudget) {
+    if (signed && signedSpendMicrosUnknown(result)) {
+      // Keep the session reservation when signed spend cannot be measured in micros.
+    } else if (!signed && result.paymentState === "not_paid" && !attemptSigned) {
+      releaseSession(0n);
+    } else {
+      releaseSession(spentMicrosFromPay(result));
+    }
   }
 
   if (!signed && result.status === "no_payment_required") {
@@ -729,6 +740,7 @@ export async function buyFindAndBuy(source: FindBuySource, options: FindAndBuyOp
   const finishPay = (
     result: Awaited<ReturnType<typeof safePay>>,
     signedAfterPay: boolean,
+    releaseSessionBudget = true,
   ): FindAndBuyResult =>
     resolveFindBuyPayFinish({
       result,
@@ -736,6 +748,7 @@ export async function buyFindAndBuy(source: FindBuySource, options: FindAndBuyOp
       paymentSigningStarted,
       quoteBound,
       releaseSession,
+      releaseSessionBudget,
     });
 
   let lastPayResult: Awaited<ReturnType<typeof safePay>> | null = null;
@@ -861,8 +874,9 @@ export async function buyFindAndBuy(source: FindBuySource, options: FindAndBuyOp
         }
       }
 
-      const settled = finishPay(result, signed);
+      const settled = finishPay(result, signed, false);
       if (signed || signingStartedButPayUnconfirmed(paymentSigningStarted, result, signed)) {
+        finishPay(result, signed, true);
         return settled;
       }
       if (
@@ -870,6 +884,7 @@ export async function buyFindAndBuy(source: FindBuySource, options: FindAndBuyOp
         || result.status === "authorization_pending"
         || result.status === "already_paid"
       ) {
+        finishPay(result, signed, true);
         return settled;
       }
       const ledgerCheck = await jobLedgerReservationCheck(options.spendDir, jobKey);
@@ -879,7 +894,8 @@ export async function buyFindAndBuy(source: FindBuySource, options: FindAndBuyOp
       }
       const ledgerReserved = ledgerCheck === "pending";
       if (!shouldTryNextFindBuyCandidate(result, quoteBound, ledgerReserved, paymentSigningStarted)) {
-        return finishPay(result, signed);
+        finishPay(result, signed, true);
+        return settled;
       }
       lastRefused = {
         status: "refused",

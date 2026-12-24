@@ -49,8 +49,8 @@ const MUTATIONS = [
   {
     id: "stop-after-sign",
     file: "src/find-and-buy.ts",
-    find: "      const settled = finishPay(result, signed);\n      if (signed || signingStartedButPayUnconfirmed(paymentSigningStarted, result, signed)) {\n        return settled;\n      }\n      if (\n        result.status === \"no_payment_required\"\n        || result.status === \"authorization_pending\"\n        || result.status === \"already_paid\"\n      ) {\n        return settled;\n      }\n      const ledgerCheck = await jobLedgerReservationCheck(options.spendDir, jobKey);\n      if (ledgerCheck === \"unreadable\") {\n        releaseSession(0n);\n        return refuseBuy([\"spend_ledger_unreadable\"], quoteBound);\n      }\n      const ledgerReserved = ledgerCheck === \"pending\";\n      if (!shouldTryNextFindBuyCandidate(result, quoteBound, ledgerReserved, paymentSigningStarted)) {\n        return finishPay(result, signed);\n      }",
-    replace: "      const settled = finishPay(result, signed);\n      if (false && (signed || signingStartedButPayUnconfirmed(paymentSigningStarted, result, signed))) {\n        return settled;\n      }\n      if (\n        result.status === \"no_payment_required\"\n        || result.status === \"authorization_pending\"\n        || result.status === \"already_paid\"\n      ) {\n        return settled;\n      }\n      const ledgerCheck = await jobLedgerReservationCheck(options.spendDir, jobKey);\n      if (ledgerCheck === \"unreadable\") {\n        releaseSession(0n);\n        return refuseBuy([\"spend_ledger_unreadable\"], quoteBound);\n      }\n      const ledgerReserved = ledgerCheck === \"pending\";\n      if (false && !shouldTryNextFindBuyCandidate(result, quoteBound, ledgerReserved, paymentSigningStarted)) {\n        return finishPay(result, signed);\n      }",
+    find: "      const settled = finishPay(result, signed, false);\n      if (signed || signingStartedButPayUnconfirmed(paymentSigningStarted, result, signed)) {\n        finishPay(result, signed, true);\n        return settled;\n      }\n      if (\n        result.status === \"no_payment_required\"\n        || result.status === \"authorization_pending\"\n        || result.status === \"already_paid\"\n      ) {\n        finishPay(result, signed, true);\n        return settled;\n      }\n      const ledgerCheck = await jobLedgerReservationCheck(options.spendDir, jobKey);\n      if (ledgerCheck === \"unreadable\") {\n        releaseSession(0n);\n        return refuseBuy([\"spend_ledger_unreadable\"], quoteBound);\n      }\n      const ledgerReserved = ledgerCheck === \"pending\";\n      if (!shouldTryNextFindBuyCandidate(result, quoteBound, ledgerReserved, paymentSigningStarted)) {\n        finishPay(result, signed, true);\n        return settled;\n      }",
+    replace: "      const settled = finishPay(result, signed, false);\n      if (false && (signed || signingStartedButPayUnconfirmed(paymentSigningStarted, result, signed))) {\n        finishPay(result, signed, true);\n        return settled;\n      }\n      if (\n        result.status === \"no_payment_required\"\n        || result.status === \"authorization_pending\"\n        || result.status === \"already_paid\"\n      ) {\n        finishPay(result, signed, true);\n        return settled;\n      }\n      const ledgerCheck = await jobLedgerReservationCheck(options.spendDir, jobKey);\n      if (ledgerCheck === \"unreadable\") {\n        releaseSession(0n);\n        return refuseBuy([\"spend_ledger_unreadable\"], quoteBound);\n      }\n      const ledgerReserved = ledgerCheck === \"pending\";\n      if (false && !shouldTryNextFindBuyCandidate(result, quoteBound, ledgerReserved, paymentSigningStarted)) {\n        finishPay(result, signed, true);\n        return settled;\n      }",
     tests: ["I first seller truncates"],
   },
   {
@@ -93,7 +93,14 @@ const MUTATIONS = [
     file: "src/find-and-buy.ts",
     find: "    findBuy,",
     replace: "",
-    tests: ["B two processes two sellers"],
+    tests: ["A2 same job after delivered"],
+  },
+  {
+    id: "session-hold-across-fallback",
+    file: "src/find-and-buy.ts",
+    find: "      const settled = finishPay(result, signed, false);",
+    replace: "      const settled = finishPay(result, signed, true);",
+    tests: ["high1 session reserve held across unsigned seller fallback"],
   },
   {
     id: "quote-exceeded-before-ceiling",
