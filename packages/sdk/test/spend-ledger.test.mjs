@@ -15,6 +15,7 @@ import {
   findPendingCollision,
   isSpendRowPending,
   usdCapToMicros,
+  pickExpiredPendingForReconcile,
 } from "../dist/spend-ledger.js";
 import { evaluateSpendRules } from "../dist/spend-rules.js";
 
@@ -145,6 +146,27 @@ test("clock moved back: future-dated rows still count toward totals and enforced
   assert.equal(denied.ok, false);
   assert.equal(denied.refusal.code, "spend_rule_refused");
   assert.equal(denied.refusal.spendRule, "max_per_day");
+});
+
+test("pickExpiredPendingForReconcile includes SVM rows with lastValidBlockHeight", () => {
+  const now = NOW;
+  const picked = pickExpiredPendingForReconcile(
+    [
+      row({
+        evm: null,
+        svm: { memo: "m", messageB64: "aGk=", lastValidBlockHeight: 50, signedSlot: 10 },
+      }),
+      row({
+        id: "evm-exp",
+        requestKey: rk("evm-exp"),
+        evm: { nonce: "0x1", validAfter: "0", validBefore: String(Math.floor(now / 1000) - 5) },
+      }),
+    ],
+    now,
+    5,
+  );
+  assert.equal(picked.length, 2);
+  assert.equal(picked.some((r) => r.svm !== null), true);
 });
 
 test("usdCapToMicros matches decimal micro-dollars and never rounds caps upward", () => {

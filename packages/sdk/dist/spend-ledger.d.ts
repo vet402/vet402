@@ -66,7 +66,7 @@ export declare function parseSpendLedgerFile(parsed: unknown): SpendLedgerFile |
 export declare function emptySpendLedgerFile(): SpendLedgerFile;
 export declare const SOLANA_DEVNET_NETWORK = "solana:EtWTRABZaYq6iMfeYKouRu166VU2xqa1";
 export declare function isMaxPerDaySpendRule(rule: SpendRuleRefusal | undefined): boolean;
-/** Up to `limit` pending rows whose EVM authorization window has ended (for §5 cap refresh). */
+/** Up to `limit` pending rows due for §5 cap refresh (EVM `validBefore` passed, or SVM with `lastValidBlockHeight`). */
 export declare function pickExpiredPendingForReconcile(rows: SpendLedgerRow[], nowMs: number, limit: number): SpendLedgerRow[];
 export declare function ledgerTestnetForNetwork(network: string): boolean;
 /** Micro-dollars to USD for {@link evaluateSpendRules}; never rounds below the true micro amount. */

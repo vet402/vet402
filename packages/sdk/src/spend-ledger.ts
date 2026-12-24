@@ -310,18 +310,23 @@ export function isMaxPerDaySpendRule(rule: SpendRuleRefusal | undefined): boolea
   return rule !== undefined && MAX_PER_DAY_SPEND_RULES.has(rule);
 }
 
-/** Up to `limit` pending rows whose EVM authorization window has ended (for §5 cap refresh). */
+/** Up to `limit` pending rows due for §5 cap refresh (EVM `validBefore` passed, or SVM with `lastValidBlockHeight`). */
 export function pickExpiredPendingForReconcile(rows: SpendLedgerRow[], nowMs: number, limit: number): SpendLedgerRow[] {
   const nowSec = BigInt(Math.floor(nowMs / 1000));
   const picked: SpendLedgerRow[] = [];
   for (const row of rows) {
     if (picked.length >= limit) break;
     if (row.state !== "reserved" && row.state !== "unknown") continue;
-    if (row.evm === null) continue;
-    try {
-      if (nowSec >= BigInt(row.evm.validBefore)) picked.push(row);
-    } catch {
-      // malformed validBefore
+    if (row.evm !== null) {
+      try {
+        if (nowSec >= BigInt(row.evm.validBefore)) picked.push(row);
+      } catch {
+        // malformed validBefore
+      }
+      continue;
+    }
+    if (row.svm !== null && row.svm.lastValidBlockHeight !== null) {
+      picked.push(row);
     }
   }
   return picked;

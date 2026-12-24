@@ -108,14 +108,17 @@ export function payFetch(stub = {}) {
       ok: true,
       status: 200,
       json: async () => ({ ok: true }),
-      headers: new Map({
-        "payment-response": b64({
-          success: true,
-          transaction: stub.txHash ?? "0x" + "11".repeat(32),
-          network: "eip155:8453",
-          payer: PAYER_ADDR,
-        }),
-      }),
+      headers: new Map([
+        [
+          "payment-response",
+          b64({
+            success: true,
+            transaction: stub.txHash ?? "0x" + "11".repeat(32),
+            network: "eip155:8453",
+            payer: PAYER_ADDR,
+          }),
+        ],
+      ]),
     };
   });
   return { fetch, paidHeaders, rpcCalls };
