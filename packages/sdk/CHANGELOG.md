@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-- `vet402BeforePaymentHook` and `vet402OnPaymentRequested` accept optional `apiKey` and send `Authorization: Bearer …` on `POST /api/v1/check/presign` only. They pass `selectedRequirements.network` as the `network` query when set.
+- `vet402BeforePaymentHook` and `vet402OnPaymentRequested` accept optional `apiKey` and send `Authorization: Bearer …` on `POST /api/v1/check/presign` only. When `apiKey` is set and `selectedRequirements.network` is set, they add `selected_network` to the JSON body for usage counting only. The presign verdict is unchanged.
 
 ## 0.13.0
 

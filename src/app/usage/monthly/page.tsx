@@ -15,9 +15,9 @@ import {
 export const dynamic = "force-dynamic";
 
 export const metadata: Metadata = pageMetadata({
-  title: "Decision call counts",
+  title: "Decision and payment hook call counts",
   description:
-    "Counts of keyed decision API answers and payment hook calls, for one published chain and one closed UTC month. The figures are stored on the first read after 00:00 UTC on the 3rd day of the next month. Answers are summed by relation. Owner counts cover both kinds of keyed use. A labeled relation shows the number of owners. Fewer than 3 owners shows <3 and leaves both call counts out. An unclassified relation leaves both call counts out. This table lists keyed decision answers and keyed payment hook calls. Key-less call counts by network are kept in client_usage_daily_network and are not listed on this page. The page leaves out the key, the email address, and the name.",
+    "Counts of keyed decision API answers and payment hook calls, for one published chain and one closed UTC month. Payment hook calls count fresh presign answers whose recommendation is ALLOW, WARN or BLOCK and not_in_catalog is not true. The figures are stored on the first read after 00:00 UTC on the 3rd day of the next month. Answers are summed by relation. Owner counts cover both kinds of keyed use. A labeled relation shows the number of owners. Fewer than 3 owners shows <3 and leaves both call counts out. An unclassified relation leaves both call counts out. This table lists keyed decision answers and keyed payment hook calls. Key-less call counts by network are kept in client_usage_daily_network and are not listed on this page. The page leaves out the key, the email address, and the name.",
   path: "/usage/monthly",
   noindex: true,
 });

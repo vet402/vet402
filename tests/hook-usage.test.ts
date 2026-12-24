@@ -9,7 +9,7 @@ import { mcpDeps } from "@/lib/mcp/deps";
 test("hookUsageNetworkForCount ignores catalog capture and prefers selected_network", () => {
   assert.equal(hookUsageNetworkForCount("eip155:42220", null), "eip155:42220");
   assert.equal(hookUsageNetworkForCount("celo", "eip155:8453"), "eip155:42220");
-  assert.equal(hookUsageNetworkForCount("???", "eip155:42220"), "");
+  assert.equal(hookUsageNetworkForCount("???", "eip155:42220"), "eip155:42220");
   assert.equal(hookUsageNetworkForCount(undefined, "celo"), "eip155:42220");
   assert.equal(hookUsageNetworkForCount("", null), "");
 });

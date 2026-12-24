@@ -3029,6 +3029,8 @@ paths:
         (rate limit and lookup included, network and platform routing not included).
         vet402 publishes the cold-start time, and the p50, p90, p95 and p99 of the remaining probe calls on one seller, measured by its own probe with the run time, at https://vet402.com/data/presign-latency.json (null before the first published run), and apart from it, in distinct_sellers, the p50, p90, p95, p99 and max of the first check of sellers that delivered, one URL each, with the decision step (Server-Timing db_decide) in decide_ms. https://vet402.com/for/wallets shows the same numbers.
         vet402 does not store the 402 body or the URL. It adds 1 to a daily count per client name (route `rest:presign`).
+        With a valid API key, a fresh `200` whose `recommendation` is ALLOW, WARN or BLOCK and `not_in_catalog` is not true
+        also adds 1 to hook usage for that key and chain when the chain is known from `selected_network` in the body or the `network` query.
       security:
         - {}
         - ApiKeyAuth: []
@@ -3065,6 +3067,12 @@ paths:
                         - { type: string }
                     url: { type: string, maxLength: 2048, description: The https URL you called. }
                     method: { type: string, pattern: "^[A-Za-z]{1,10}$" }
+                    selected_network:
+                      type: string
+                      maxLength: 200
+                      description: >-
+                        Optional chain for keyed usage counting only. Same parsing as the network query.
+                        Does not change the verdict.
       responses:
         "200":
           description: Verdict from GET /api/v1/check and the per-accept terms.

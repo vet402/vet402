@@ -120,6 +120,7 @@ export function vet402BeforePaymentHook(options = {}) {
                 headers,
                 body: JSON.stringify(body),
                 signal: options.signal,
+                ...(apiKey ? { redirect: "manual" } : {}),
             });
         }
         catch (error) {

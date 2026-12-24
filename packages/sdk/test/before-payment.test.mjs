@@ -219,6 +219,46 @@ test("audit 10: mcp onPaymentRequested is true only when every accept matches", 
   assert.equal(picked, undefined);
 });
 
+test("apiKey does not follow presign redirects with Authorization", async () => {
+  const distSrc = await import("node:fs/promises").then((fs) =>
+    fs.readFile(new URL("../dist/before-payment.js", import.meta.url), "utf8"),
+  );
+  assert.match(distSrc, /redirect:\s*"manual"/);
+  const { vet402BeforePaymentHook } = await hooks();
+  const location = `${API}/collect`;
+  const fetchImpl = async (input, init = {}) => {
+    const url = String(input);
+    if (url === `${API}/check/presign`) {
+      assert.equal(init.redirect, "manual");
+      assert.equal(init.headers.Authorization, "Bearer vouch_live_testkey");
+      return new Response(null, { status: 302, headers: { location } });
+    }
+    assert.fail(`unexpected fetch to ${url}`);
+  };
+  const refused = await vet402BeforePaymentHook({
+    apiBase: API,
+    apiKey: "vouch_live_testkey",
+    fetch: fetchImpl,
+    onLookupError: "refuse",
+  })({
+    paymentRequired: challenge(),
+    selectedRequirements: { payTo: PAY_TO },
+  });
+  assert.equal(refused.abort, true);
+
+  const { fetchImpl: plainPresign, calls: plainCalls } = presign({
+    recommendation: "ALLOW",
+    not_in_catalog: false,
+    accepts: [{ pay_to: PAY_TO, terms_match: true, reason_codes: [] }],
+  });
+  await vet402BeforePaymentHook({ apiBase: API, fetch: plainPresign })({
+    paymentRequired: challenge(),
+    selectedRequirements: { payTo: PAY_TO },
+  });
+  assert.equal(plainCalls[0].init.redirect, undefined);
+  assert.equal(plainCalls.length, 1);
+});
+
 test("apiKey adds Authorization on presign only and selected_network goes in the body", async () => {
   const { vet402BeforePaymentHook } = await hooks();
   const { fetchImpl, calls } = presign({

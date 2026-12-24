@@ -6,8 +6,48 @@ import { execFileSync } from "node:child_process";
 import { join } from "node:path";
 import { NextRequest } from "next/server";
 import { assertTestDatabaseIsNotProduction } from "./helpers/pg-test-guard";
+import { keylessVerdictDeps, WITH_VERDICT_URL } from "./helpers/keyless-verdict-deps";
 
 const TEST_DB = process.env.TEST_DATABASE_URL;
+
+const PRESIGN_CHALLENGE = {
+  x402Version: 2,
+  resource: { url: WITH_VERDICT_URL, method: "GET" },
+  accepts: [
+    {
+      scheme: "exact",
+      network: "eip155:8453",
+      amount: "10000",
+      asset: "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+      payTo: "0x6246eee0355dd7a93c888fe59e1151388a0cc5a1",
+    },
+  ],
+};
+
+function defaultPresignBody(): string {
+  return JSON.stringify({ challenge: PRESIGN_CHALLENGE });
+}
+
+const PRESIGN_TEST_NOW = new Date("2026-12-24T00:00:00.000Z");
+
+function presignMcpDeps(opts: { recommendation?: "ALLOW" | "WARN" | "BLOCK" } = {}) {
+  const inner = keylessVerdictDeps(opts) as {
+    now: () => Date;
+    decide: (req?: unknown) => Promise<Record<string, unknown>>;
+    resolve: (q: string) => Promise<unknown>;
+    l1Purchases: () => Promise<unknown[]>;
+    sellerPage: object;
+    hostExtras: () => Promise<object>;
+  };
+  return {
+    ...inner,
+    now: () => PRESIGN_TEST_NOW,
+    decide: async (req?: unknown) => {
+      const decision = await inner.decide(req);
+      return { ...decision, scoredAt: PRESIGN_TEST_NOW.toISOString() };
+    },
+  } as never;
+}
 
 if (!TEST_DB) {
   test("hook usage (skipped: TEST_DATABASE_URL not set)", { skip: true }, () => {});
@@ -34,12 +74,37 @@ if (!TEST_DB) {
       recommendation = "ALLOW",
       selectedNetwork,
       queryNetwork,
-      body = "{}",
+      body = defaultPresignBody(),
     } = opts;
     const { setAfterResponseSchedulerForTest } = await import("@/lib/util/after-response");
     const { handleKeylessCheckRoute } = await import("@/lib/api/keyless-check-route");
+    const { handlePresign } = await import("@/lib/api/presign-handler");
+    const { setMcpDepsForTest } = await import("@/lib/mcp/deps");
+    const { __setCheckSellerCacheForTests } = await import("@/lib/api/check-seller-cache");
     const pending: Array<() => Promise<void>> = [];
     setAfterResponseSchedulerForTest((task) => pending.push(task));
+    if (recommendation === null) {
+      const nullDeps = presignMcpDeps() as {
+        decide: (req?: unknown) => Promise<Record<string, unknown>>;
+        [key: string]: unknown;
+      };
+      setMcpDepsForTest({
+        ...nullDeps,
+        decide: async (req?: unknown) => ({
+          ...(await nullDeps.decide(req)),
+          recommendation: null,
+        }),
+      } as never);
+    } else {
+      setMcpDepsForTest(
+        presignMcpDeps(
+          recommendation === "ALLOW" || recommendation === "WARN" || recommendation === "BLOCK"
+            ? { recommendation }
+            : {},
+        ),
+      );
+    }
+    __setCheckSellerCacheForTests(((fn: () => Promise<unknown>) => async () => fn()) as never);
     const q =
       queryNetwork === undefined
         ? ""
@@ -57,13 +122,16 @@ if (!TEST_DB) {
       },
       body: reqBody,
     });
-    const res = await handleKeylessCheckRoute(req, "rest:presign", async () =>
-      new Response(presignBody(recommendation), { status: 200, headers: { "content-type": "application/json" } }),
-    );
-    const text = await res.text();
-    while (pending.length) await pending.shift()!();
-    setAfterResponseSchedulerForTest(null);
-    return { status: res.status, body: JSON.parse(text) as Record<string, unknown>, url: req.url, headers: req.headers };
+    try {
+      const res = await handleKeylessCheckRoute(req, "rest:presign", (r, deps) => handlePresign(r, deps));
+      const text = await res.text();
+      while (pending.length) await pending.shift()!();
+      return { status: res.status, body: JSON.parse(text) as Record<string, unknown>, url: req.url, headers: req.headers };
+    } finally {
+      setAfterResponseSchedulerForTest(null);
+      setMcpDepsForTest(null);
+      __setCheckSellerCacheForTests(null);
+    }
   }
 
   const rowsOf = <T,>(raw: unknown): T[] => {
@@ -127,12 +195,21 @@ if (!TEST_DB) {
           "x-forwarded-for": `198.51.100.${++ipSeq}`,
           authorization: `Bearer ${key}`,
         },
-        body: JSON.stringify({ selected_network: "eip155:42220" }),
+        body: JSON.stringify({ challenge: PRESIGN_CHALLENGE, selected_network: "eip155:42220" }),
       });
       const started = performance.now();
-      const res = await handleKeylessCheckRoute(req, "rest:presign", async () =>
-        new Response(presignBody(), { status: 200, headers: { "content-type": "application/json" } }),
-      );
+      const { handlePresign } = await import("@/lib/api/presign-handler");
+      const { setMcpDepsForTest } = await import("@/lib/mcp/deps");
+      const { __setCheckSellerCacheForTests } = await import("@/lib/api/check-seller-cache");
+      setMcpDepsForTest(presignMcpDeps());
+      __setCheckSellerCacheForTests(((fn: () => Promise<unknown>) => async () => fn()) as never);
+      let res: Response;
+      try {
+        res = await handleKeylessCheckRoute(req, "rest:presign", (r, deps) => handlePresign(r, deps));
+      } finally {
+        setMcpDepsForTest(null);
+        __setCheckSellerCacheForTests(null);
+      }
       const waitedMs = performance.now() - started;
       await res.text();
       while (pending.length) await pending.shift()!();
@@ -238,11 +315,55 @@ if (!TEST_DB) {
     const { key } = await createApiKey({ plan: "free" });
     for (const selectedNetwork of ["eip155:999999", "???", "", "x".repeat(300)]) {
       const baseline = await presignViaRoute();
-      const keyed = await presignViaRoute({ auth: key, selectedNetwork: selectedNetwork || undefined });
+      const keyed = await presignViaRoute({ auth: key, selectedNetwork });
       assert.equal(keyed.status, 200);
       assert.equal(JSON.stringify(keyed.body), JSON.stringify(baseline.body));
     }
     console.log("#1b bogus selected_network status=200 body=same");
+  });
+
+  test("keyed presign with only captureUsageNetwork does not increment hook_usage", async () => {
+    const { getDb } = await import("@/lib/db/client");
+    const { sql } = await import("drizzle-orm");
+    const { createApiKey } = await import("@/lib/db/api-keys");
+    const { handleKeylessCheckRoute } = await import("@/lib/api/keyless-check-route");
+    const { handlePresign } = await import("@/lib/api/presign-handler");
+    const { setAfterResponseSchedulerForTest } = await import("@/lib/util/after-response");
+    const { setMcpDepsForTest } = await import("@/lib/mcp/deps");
+    const { __setCheckSellerCacheForTests } = await import("@/lib/api/check-seller-cache");
+    const db = getDb()!;
+    await db.execute(sql`TRUNCATE hook_usage_daily, ip_rate_limits`);
+    const { key } = await createApiKey({ plan: "free", name: "capture-only" });
+    const pending: Array<() => Promise<void>> = [];
+    setAfterResponseSchedulerForTest((task) => pending.push(task));
+    setMcpDepsForTest(presignMcpDeps());
+    __setCheckSellerCacheForTests(((fn: () => Promise<unknown>) => async () => fn()) as never);
+    try {
+      const req = new NextRequest("https://vet402.com/api/v1/check/presign", {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          "x-forwarded-for": `198.51.100.${++ipSeq}`,
+          authorization: `Bearer ${key}`,
+        },
+        body: defaultPresignBody(),
+      });
+      const res = await handleKeylessCheckRoute(req, "rest:presign", async (r, deps) => {
+        deps.captureUsageNetwork?.("eip155:42220");
+        return handlePresign(r, deps);
+      });
+      assert.equal(res.status, 200);
+      while (pending.length) await pending.shift()!();
+      const n = rowsOf<{ n: number }>(
+        await db.execute(sql`SELECT COALESCE(sum(count), 0)::int AS n FROM hook_usage_daily`),
+      )[0]?.n;
+      assert.equal(n, 0);
+      console.log(`#2c capture-only hook sum=${n}`);
+    } finally {
+      setAfterResponseSchedulerForTest(null);
+      setMcpDepsForTest(null);
+      __setCheckSellerCacheForTests(null);
+    }
   });
 
   test("without hook_usage_daily table presign still answers 200", async () => {

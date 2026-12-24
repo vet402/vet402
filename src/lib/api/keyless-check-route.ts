@@ -19,7 +19,7 @@ import { mcpDeps } from "@/lib/mcp/deps";
 import type { CheckSellerDeps } from "@/lib/mcp/tools";
 import { warmResponseSigningKey } from "@/lib/signing/response-signature";
 import { recordDecisionUsage, usageChainOf } from "@/lib/api/decision-usage";
-import { hookUsageChainOf, hookUsageNetworkForCount, recordHookUsage } from "@/lib/api/hook-usage";
+import { hookUsageChainOf, hookUsageNetworkForCount, persistHookUsage } from "@/lib/api/hook-usage";
 import { isNoVerdictAnswer } from "@/lib/api/no-verdict-answer";
 import { recordKeyedClientUsage, recordPaidClientUsage } from "@/lib/api/client-usage-keyed";
 import { keylessDailyHttpGate, resolveApiKeyAttempt, type ApiKeyAttempt } from "@/lib/keyless-daily/gate";
@@ -348,7 +348,7 @@ export async function handleKeylessCheckRoute(
         const apiKeyId = await loadKeyId();
         if (!apiKeyId) return;
         const chain = hookUsageChainOf(200, bodyForHook, networkForHook);
-        if (chain) recordHookUsage(apiKeyId, chain);
+        if (chain) await persistHookUsage(apiKeyId, chain);
       } catch (error) {
         logAndSwallowSafe("presign.hook_usage.after_response")(error);
       }
