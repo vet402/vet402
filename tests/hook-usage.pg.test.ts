@@ -72,6 +72,102 @@ if (!TEST_DB) {
     return Array.isArray(rows) ? (rows as T[]) : [];
   };
 
+  test("keyless presign increments client_usage_daily_network when check exposes network", async () => {
+    const { getDb } = await import("@/lib/db/client");
+    const { sql } = await import("drizzle-orm");
+    const { handleKeylessCheckRoute } = await import("@/lib/api/keyless-check-route");
+    const db = getDb()!;
+    await db.execute(sql`TRUNCATE client_usage_daily, client_usage_daily_network, ip_rate_limits`);
+    const req = new NextRequest("https://vet402.com/api/v1/check/presign", {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        "x-forwarded-for": `198.51.100.${++ipSeq}`,
+      },
+      body: "{}",
+    });
+    const res = await handleKeylessCheckRoute(req, "rest:presign", async (_r, deps) => {
+      deps.captureUsageNetwork?.("eip155:42220");
+      return new Response(presignBody(), { status: 200, headers: { "content-type": "application/json" } });
+    });
+    assert.equal(res.status, 200);
+    const net = rowsOf<{ network: string; route: string; count: number }>(
+      await db.execute(
+        sql`SELECT network, route, count::int AS count FROM client_usage_daily_network WHERE route = 'rest:presign'`,
+      ),
+    );
+    assert.equal(net.length, 1);
+    assert.equal(net[0]?.network, "eip155:42220");
+    assert.equal(net[0]?.count, 1);
+    console.log(`#1c keyless network count=${net[0]?.count}`);
+  });
+
+  test("keyed presign responds before slow key lookup and records hook afterward", async () => {
+    const { getDb } = await import("@/lib/db/client");
+    const { sql } = await import("drizzle-orm");
+    const { createApiKey } = await import("@/lib/db/api-keys");
+    const { handleKeylessCheckRoute, setResolveApiKeyAttemptOverrideForTest } = await import(
+      "@/lib/api/keyless-check-route",
+    );
+    const { setAfterResponseSchedulerForTest } = await import("@/lib/util/after-response");
+    const gate = await import("@/lib/keyless-daily/gate");
+    const db = getDb()!;
+    execFileSync("psql", [TEST_DB, "-v", "ON_ERROR_STOP=1", "-f", join(process.cwd(), "scripts/sql/2026-12-24-hook-usage-daily.sql")], {
+      stdio: "pipe",
+    });
+    await db.execute(sql`TRUNCATE hook_usage_daily, ip_rate_limits`);
+    const { key } = await createApiKey({ plan: "free", name: "slow-key" });
+    const presignOnce = async () => {
+      const pending: Array<() => Promise<void>> = [];
+      setAfterResponseSchedulerForTest((task) => pending.push(task));
+      const req = new NextRequest("https://vet402.com/api/v1/check/presign", {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          "x-forwarded-for": `198.51.100.${++ipSeq}`,
+          authorization: `Bearer ${key}`,
+        },
+        body: JSON.stringify({ selected_network: "eip155:42220" }),
+      });
+      const started = performance.now();
+      const res = await handleKeylessCheckRoute(req, "rest:presign", async () =>
+        new Response(presignBody(), { status: 200, headers: { "content-type": "application/json" } }),
+      );
+      const waitedMs = performance.now() - started;
+      await res.text();
+      while (pending.length) await pending.shift()!();
+      setAfterResponseSchedulerForTest(null);
+      return { status: res.status, waitedMs };
+    };
+    const realResolve = gate.resolveApiKeyAttempt;
+    setResolveApiKeyAttemptOverrideForTest(async (request) => {
+      await new Promise((r) => setTimeout(r, 3000));
+      return realResolve(request);
+    });
+    try {
+      const { status, waitedMs } = await presignOnce();
+      assert.equal(status, 200);
+      assert.ok(waitedMs < 2000, `response waited ${waitedMs}ms`);
+      const hookRows = rowsOf<{ count: number }>(
+        await db.execute(sql`SELECT count::int AS count FROM hook_usage_daily WHERE chain = 'eip155:42220'`),
+      );
+      assert.equal(hookRows[0]?.count, 1);
+      console.log(`#3 presign_ms=${waitedMs.toFixed(0)} hook=${hookRows[0]?.count}`);
+    } finally {
+      setResolveApiKeyAttemptOverrideForTest(null);
+    }
+    setResolveApiKeyAttemptOverrideForTest(async () => {
+      throw new Error("key lookup failed");
+    });
+    try {
+      const { status } = await presignOnce();
+      assert.equal(status, 200);
+      console.log("#3b throw status=200");
+    } finally {
+      setResolveApiKeyAttemptOverrideForTest(null);
+    }
+  });
+
   test("valid key and selected_network increments hook_usage_daily only", async () => {
     const { getDb } = await import("@/lib/db/client");
     const { sql } = await import("drizzle-orm");

@@ -36,6 +36,9 @@ import type { KeylessDailyLedgerRoute } from "@/lib/keyless-daily/limit-route";
 import { OVERAGE_EXPOSE_HEADERS } from "@/lib/keyless-daily/x402-response";
 import { PUBLIC_READ_CORS_HEADERS, applyPublicReadCors } from "@/lib/api/public-read-cors";
 import { recordCheckRouteHostLookup } from "@/lib/api/host-lookup";
+import { PRESIGN_MAX_BODY_BYTES } from "@/lib/api/presign-handler";
+import { runAfterResponse } from "@/lib/util/after-response";
+import { logAndSwallowSafe } from "@/lib/util/log-safe";
 
 /**
  * 2026-12-14: 鍵なしの日の無料枠（100/IP/UTC 日）を掛ける口と、その台帳の route。/check と decision は同じ IP の
@@ -60,6 +63,15 @@ function withCheckCors(res: Response, overage: boolean): Response {
 }
 
 warmResponseSigningKey();
+
+let resolveApiKeyAttemptOverrideForTest: ((request: Request) => Promise<ApiKeyAttempt>) | null = null;
+
+/** presign の応答待ち試験用。本番では常に null。 */
+export function setResolveApiKeyAttemptOverrideForTest(
+  fn: ((request: Request) => Promise<ApiKeyAttempt>) | null,
+): void {
+  resolveApiKeyAttemptOverrideForTest = fn;
+}
 
 const KEYLESS_POLICY = rateLimitPolicyHeader(RESOLVE_KEYLESS_LIMIT, RESOLVE_KEYLESS_WINDOW_MS);
 
@@ -108,6 +120,53 @@ function jsonBody(raw: string): unknown {
   }
 }
 
+function isBearerAuthorization(headers: Headers): boolean {
+  return (headers.get("authorization") ?? "").trim().startsWith("Bearer ");
+}
+
+async function readBoundedRequestUtf8(body: ReadableStream<Uint8Array>, maxBytes: number): Promise<string> {
+  const reader = body.getReader();
+  const parts: Buffer[] = [];
+  let total = 0;
+  try {
+    while (total < maxBytes) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      if (!value?.byteLength) continue;
+      const take = Math.min(value.byteLength, maxBytes - total);
+      parts.push(Buffer.from(take < value.byteLength ? value.subarray(0, take) : value));
+      total += take;
+    }
+  } finally {
+    reader.releaseLock();
+  }
+  return Buffer.concat(parts).toString("utf8");
+}
+
+/** 鍵つき presign の hook 数え用。鍵なしでは本文を読まない。 */
+async function presignSelectedNetworkForHookCount(request: NextRequest): Promise<unknown> {
+  if (!isBearerAuthorization(request.headers)) return undefined;
+  const declared = Number(request.headers.get("content-length") ?? "0");
+  if (Number.isFinite(declared) && declared > PRESIGN_MAX_BODY_BYTES) return undefined;
+  let text: string;
+  try {
+    if (Number.isFinite(declared) && declared > 0) {
+      text = await request.clone().text();
+    } else {
+      const stream = request.clone().body;
+      if (!stream) return undefined;
+      text = await readBoundedRequestUtf8(stream, PRESIGN_MAX_BODY_BYTES);
+    }
+  } catch {
+    return undefined;
+  }
+  const bodyParsed = jsonBody(text);
+  if (typeof bodyParsed === "object" && bodyParsed !== null) {
+    return (bodyParsed as { selected_network?: unknown }).selected_network;
+  }
+  return undefined;
+}
+
 /**
  * Shared keyless handler for GET /api/v1/check, GET /api/v1/decision and POST /api/v1/check/presign
  * （同じ IP の枠・同じ数え方。presign は handler だけ差し替える）。
@@ -146,7 +205,8 @@ export async function handleKeylessCheckRoute(
   let keyAttemptPromise: Promise<ApiKeyAttempt> | null = null;
   const loadKeyAttempt = (): Promise<ApiKeyAttempt> => {
     if (!tracksKeyedDecision && !tracksHookUsage) return Promise.resolve({ kind: "none" });
-    keyAttemptPromise ??= resolveApiKeyAttempt(request);
+    keyAttemptPromise ??=
+      resolveApiKeyAttemptOverrideForTest?.(request) ?? resolveApiKeyAttempt(request);
     return keyAttemptPromise;
   };
   const loadKeyCtx = async (): Promise<AuthenticatedContext | null> => {
@@ -194,22 +254,13 @@ export async function handleKeylessCheckRoute(
   const usage: { network?: string } = {};
   let hookCountNetwork = "";
   if (tracksHookUsage) {
-    let selectedNetwork: unknown;
-    try {
-      const bodyParsed = jsonBody(await request.clone().text());
-      selectedNetwork =
-        typeof bodyParsed === "object" && bodyParsed !== null
-          ? (bodyParsed as { selected_network?: unknown }).selected_network
-          : undefined;
-    } catch {
-      selectedNetwork = undefined;
-    }
+    const selectedNetwork = await presignSelectedNetworkForHookCount(request);
     hookCountNetwork = hookUsageNetworkForCount(selectedNetwork, new URL(request.url).searchParams.get("network"));
   }
   const deps = {
     ...mcpDeps(),
     captureUsageNetwork: (network: string) => {
-      if (!tracksHookUsage) usage.network = network;
+      usage.network = network;
     },
   };
   // 鍵なしの /check だけ、本文に無料の鍵への道を入れる（handleCheck の署名の前）。presign と decision は変えない。
@@ -258,8 +309,8 @@ export async function handleKeylessCheckRoute(
     }
   }
   if (tracksKeyedDecision || tracksHookUsage) {
-    // 日次枠が鍵を先に見ない経路でも、handler と重ねて 1 回だけ引く。
-    void loadKeyId();
+    // 日次枠が鍵を先に見ない経路でも、handler と重ねて 1 回だけ引く（失敗は応答に使わない）。
+    void loadKeyAttempt().catch((error) => logAndSwallowSafe("presign.key_lookup.prefetch")(error));
   }
   const res = keyHint || (keyNotice && handler === handleCheck) ? await runHandler() : await handler(request, deps);
   const rawBody = await res.text();
@@ -290,11 +341,18 @@ export async function handleKeylessCheckRoute(
     }
   }
   if (tracksHookUsage && res.status === 200) {
-    const apiKeyId = await loadKeyId();
-    if (apiKeyId) {
-      const chain = hookUsageChainOf(res.status, parsedBody, hookCountNetwork);
-      if (chain) recordHookUsage(apiKeyId, chain);
-    }
+    const bodyForHook = parsedBody;
+    const networkForHook = hookCountNetwork;
+    runAfterResponse(async () => {
+      try {
+        const apiKeyId = await loadKeyId();
+        if (!apiKeyId) return;
+        const chain = hookUsageChainOf(200, bodyForHook, networkForHook);
+        if (chain) recordHookUsage(apiKeyId, chain);
+      } catch (error) {
+        logAndSwallowSafe("presign.hook_usage.after_response")(error);
+      }
+    });
   }
   await settleQuota(res.status, headers, parsedBody);
   recordCheckRouteHostLookup(request, usageRoute, res.status, res.status === 200 && tracksKeyedDecision && (await loadKeyId()) !== null);
