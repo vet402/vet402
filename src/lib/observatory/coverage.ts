@@ -19,7 +19,7 @@ import { SETTLEMENT_DAY, UTC_TODAY, withDailyFallback } from "@/lib/settlements/
 import { isPathTemplate, notPathTemplateSql } from "./path-template";
 import { l0CoverageTierSourceSql, notSellerRetestRequestSourceSql } from "./seller-retest-requests";
 import { RULE_CHANGE_PRIORITY_PER_HOST } from "./l0-rule-change";
-import { l0Coverage7dQueueClassSql } from "./l0-coverage7d";
+import { l0Coverage7dQueueClassSql, L0_COVERAGE_PAID_UNPROBED_PER_RUN, l0CoveragePaidUnprobedSql } from "./l0-coverage7d";
 import { censusHostSql } from "./retest-sellers-sql";
 import { KEYED_CALLER_HASH_PREFIX } from "@/lib/decision/lookup-caller";
 
@@ -166,7 +166,7 @@ export function l0CoverageProbeWhereSql(): SQL {
  *
  * 2026-12-24 coverage の回: 購入済みで 7 日 L0 無し → 窓の内の更新 → 未測定 → 窓の外 → 窓の内の残り（l0-coverage7d.ts）。
  * 2026-11-10 coverage7d（coverage の回だけ）: 窓の内の更新 → 未測定 → 窓の外の古い測定 → 窓の内の残り の 4 段、
- *   そのあとホスト交互（hostSpread）・同順位だけ 30 日受取（多い順）・古い順（l0-coverage7d.ts）。式は reader.ts のまま。
+ *   そのあとホスト交互（hostSpread）・古い順。式は reader.ts のまま。同順位の受取は settlements 走査から外した（2026-12-25）。
  *   c1・c2・all の並びは変えない（c1 は単発 fail → 未測定 → 古い順で、古い順が窓の外を先に取る。c2 は 6 時間の
  *   測り直しが役目）。c1 の組の順と旧規則のホスト上限は DB 試験が固定している（2026-11-11 CI で前置が壊した）。
  *
@@ -189,62 +189,34 @@ export function l0CoverageProbeWhereSql(): SQL {
  * 後ろに並んだ。Gateway でしか払えない Circle の 1,902 件は L0 が一度も走らず、購入候補（L0 pass が条件）が
  * 0 件のままだった。上限の内側は CDP より先に測る。
  */
-/**
- * coverage 候補 SELECT 用: ホスト単位の 30 日帰属付き受取（生行 ∪ 日次）。
- * rollup は 1 文で生行を消して日次へ畳むが、遅延や手元の試験で同じ endpoint・日が両方に居るときは
- * 生行を数えない（日次を正とする）。ORDER BY ではなく WITH で 1 回集計し、相関副問い合わせを避ける。
- */
-export function l0CoverageHostReceiptCteSql(daily = true): SQL {
-  const hostKey = censusHostSql(sql`eh.resource_key`);
-  const rawNoDailyOverlap = sql`AND NOT EXISTS (
-      SELECT 1 FROM settlement_daily sd_ov
-      WHERE sd_ov.endpoint_id = s.endpoint_id
-        AND sd_ov.day = ${SETTLEMENT_DAY}
-        AND sd_ov.wash_flag = s.wash_flag
-        AND sd_ov.source = s.source
-        AND sd_ov.attribution = s.attribution
-    )`;
-  const rawRows = sql`
-    SELECT ${hostKey} AS host,
-           CASE WHEN s.amount ~ '^[0-9]+$' THEN s.amount::numeric ELSE 0::numeric END AS amt
-    FROM settlements s
-    JOIN x402_endpoints eh ON eh.id = s.endpoint_id
-    WHERE s.wash_flag = 'none'
-      AND s.attribution IN ('confirmed', 'probable')
-      AND ${SETTLEMENT_DAY} > ${UTC_TODAY} - ${SETTLEMENT_WINDOW_DAYS}::int`;
-  const rawForUnion = daily ? sql`${rawRows} ${rawNoDailyOverlap}` : rawRows;
-  const union =
-    daily ?
-      sql`${rawForUnion}
-    UNION ALL
-    SELECT ${hostKey} AS host, sd.amount_sum::numeric AS amt
-    FROM settlement_daily sd
-    JOIN x402_endpoints eh ON eh.id = sd.endpoint_id
-    WHERE sd.wash_flag = 'none'
-      AND sd.attribution IN ('confirmed', 'probable')
-      AND sd.day > ${UTC_TODAY} - ${SETTLEMENT_WINDOW_DAYS}::int`
-    : rawForUnion;
-  return sql`host_receipt_30d AS (
-    SELECT host, COALESCE(sum(amt), 0)::numeric AS receipt
-    FROM (${union}) u
-    GROUP BY host
-  )`;
+const coverageOldestFirst = sql`lp.last_probed_at ASC NULLS FIRST, e.first_seen_at ASC, e.id ASC`;
+
+function coverageHostSpreadSql(): SQL {
+  const censusHost = censusHostSql(sql`e.resource_key`);
+  return sql`row_number() OVER (PARTITION BY ${censusHost} ORDER BY ${coverageOldestFirst})`;
 }
 
-/** coverage 候補の FROM に付ける。`l0CoverageHostReceiptCteSql` とセット。 */
-export function l0CoverageHostReceiptJoinSql(): SQL {
-  return sql`LEFT JOIN host_receipt_30d hr ON hr.host = ${censusHostSql(sql`e.resource_key`)}`;
+/** coverage の主 SELECT の ORDER BY（4 段 → hostSpread → 古い順）。 */
+export function l0CoverageCandidateOrderBySql(): SQL {
+  return sql`${l0Coverage7dQueueClassSql()}, ${coverageHostSpreadSql()}, ${coverageOldestFirst}`;
+}
+
+/**
+ * coverage で主 SELECT が打ち切られたときの逃げ道 ORDER BY。
+ * 購入済み未 L0（上限つき）→ 未測定 → その他。hostSpread と fillPriorityByDomain でホスト偏りを抑える。
+ */
+export function l0CoverageFallbackOrderBySql(): SQL {
+  const paidUnprobed = l0CoveragePaidUnprobedSql();
+  const paidRank = sql`row_number() OVER (PARTITION BY ${paidUnprobed} ORDER BY ${coverageOldestFirst})`;
+  const neverProbed = sql`lp.last_probed_at IS NULL`;
+  return sql`CASE WHEN ${paidUnprobed} AND ${paidRank} <= ${L0_COVERAGE_PAID_UNPROBED_PER_RUN} THEN -1 WHEN ${neverProbed} THEN 0 ELSE 1 END, ${coverageHostSpreadSql()}, ${coverageOldestFirst}`;
 }
 
 export function l0OrderBy(tier: "c1" | "c2" | "all" | "coverage", circleUnprobedCap?: number): SQL {
-  const coverage7dFirst = l0Coverage7dQueueClassSql();
   const oldestFirst = sql`lp.last_probed_at ASC NULLS FIRST, e.first_seen_at ASC`;
   const hostFromUrl = sql`lower(split_part(split_part(e.resource_url, '://', 2), '/', 1))`;
   if (tier === "coverage") {
-    const censusHost = censusHostSql(sql`e.resource_key`);
-    const hostSpread = sql`row_number() OVER (PARTITION BY ${censusHost} ORDER BY ${oldestFirst})`;
-    const hostReceipt = sql`COALESCE(hr.receipt, 0)`;
-    return sql`${coverage7dFirst}, ${hostSpread}, ${hostReceipt} DESC, ${oldestFirst}`;
+    return l0CoverageCandidateOrderBySql();
   }
   if (tier !== "c1") return oldestFirst;
   const hostRank = sql`row_number() OVER (PARTITION BY ${hostFromUrl}, lp.rule_change_reprobe ORDER BY ${oldestFirst})`;

@@ -55,8 +55,12 @@ export const L0_CRON_DRAIN_CAP_MS = 50_000;
 export const L0_PROBE_PRIORITY_SELECT_CAP_MS = 10_000;
 /** 優先の段（最大 50 件・1 登録ドメイン 5 件）が返り切る上限。新しい開始はこの線から 1 件分の保持を引いた所で止める。 */
 export const L0_PROBE_PRIORITY_STAGE_MS = 55_000;
-/** 普通の列の候補 SELECT に待つ上限。頁の間でも見て、超えたらそこまでの候補で走る。 */
+/** c1・c2・all の候補 SELECT に待つ上限。頁の間でも見て、超えたらそこまでの候補で走る。 */
 export const L0_PROBE_CANDIDATE_SELECT_CAP_MS = 15_000;
+/** coverage の回だけ: 候補 SELECT に待つ上限（30 万行級の窓関数を 1 回で読む）。 */
+export const L0_PROBE_COVERAGE_CANDIDATE_SELECT_CAP_MS = 45_000;
+/** coverage で主 SELECT が切れたときの逃げ道 SELECT の上限。 */
+export const L0_PROBE_COVERAGE_FALLBACK_SELECT_CAP_MS = 15_000;
 /** 普通の列のレーンが全部空いたあと、レーンの上限を越えた行の書き込みを待つ余白。 */
 export const L0_PROBE_SETTLE_TAIL_MS = 10_000;
 
@@ -176,8 +180,13 @@ export function l0RunDeadlineAt(routeStartedAt: number): number {
  *   full     = 300 − 返却 − 書き込みの余白 − 候補 SELECT − drain − 優先の選定 − 優先の段
  *   coverage = 300 − 返却 − 書き込みの余白 − 候補 SELECT（drain と優先の段は無い）
  */
+export function l0CandidateSelectBudgetMs(mode: L0RunMode): number {
+  return mode === "coverage" ? L0_PROBE_COVERAGE_CANDIDATE_SELECT_CAP_MS : L0_PROBE_CANDIDATE_SELECT_CAP_MS;
+}
+
 export function l0NormalLaneWindowMs(mode: L0RunMode): number {
-  const base = L0_CRON_MAX_DURATION_MS - L0_ROUTE_RETURN_SAFETY_MS - L0_PROBE_SETTLE_TAIL_MS - L0_PROBE_CANDIDATE_SELECT_CAP_MS;
+  const base =
+    L0_CRON_MAX_DURATION_MS - L0_ROUTE_RETURN_SAFETY_MS - L0_PROBE_SETTLE_TAIL_MS - l0CandidateSelectBudgetMs(mode);
   if (mode === "coverage") return base;
   return base - L0_CRON_DRAIN_CAP_MS - L0_PROBE_PRIORITY_SELECT_CAP_MS - L0_PROBE_PRIORITY_STAGE_MS;
 }
@@ -346,6 +355,7 @@ export function l0RunLogDetail(input: {
   tier: string;
   limit: number;
   durationMs: number;
+  selection?: "primary" | "fallback";
   summary: {
     probed: number;
     pass: number;
@@ -374,5 +384,8 @@ export function l0RunLogDetail(input: {
     `normalAbandoned=${s.normalAbandoned}`,
     `itemErrors=${s.itemErrors}`,
     `capped=${s.capped.length > 0 ? s.capped.join(",") : "none"}`,
-  ].join(" ");
+    input.selection ? `selection=${input.selection}` : "",
+  ]
+    .filter(Boolean)
+    .join(" ");
 }

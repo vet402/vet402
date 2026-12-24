@@ -22,15 +22,15 @@ if (!TEST_DB) {
   test("候補 SELECT の計画に、購入の CTE（payer の空白除き・settled / settle_claimed）が出る", async () => {
     const { getDb } = await import("@/lib/db/client");
     const { sql } = await import("drizzle-orm");
-    const { l0CoverageHostReceiptCteSql, l0CoverageHostReceiptJoinSql, l0OrderBy } = await import("@/lib/observatory/coverage");
+    const { l0CoverageCandidateOrderBySql } = await import("@/lib/observatory/coverage");
     const { l0CoveragePaidPurchaseCteSql, l0CoveragePaidPurchaseJoinSql } = await import("@/lib/observatory/l0-coverage7d");
     const db = getDb()!;
     const q = sql`
       EXPLAIN (FORMAT TEXT)
-      WITH ${l0CoverageHostReceiptCteSql(true)}, ${l0CoveragePaidPurchaseCteSql()}
+      WITH ${l0CoveragePaidPurchaseCteSql()}
       SELECT e.id
       FROM x402_endpoints e
-      ${sql`${l0CoverageHostReceiptJoinSql()} ${l0CoveragePaidPurchaseJoinSql()}`}
+      ${sql`${l0CoveragePaidPurchaseJoinSql()}`}
       LEFT JOIN LATERAL (
         SELECT max(p.probed_at) AS last_probed_at, count(*)::int AS probe_count,
                (SELECT p2.verdict FROM x402_l0_probes p2 WHERE p2.endpoint_id = e.id ORDER BY p2.probed_at DESC LIMIT 1) AS last_verdict,
@@ -38,7 +38,7 @@ if (!TEST_DB) {
         FROM x402_l0_probes p WHERE p.endpoint_id = e.id
       ) lp ON true
       WHERE ${l0CoverageProbeWhereSql()}
-      ORDER BY ${l0OrderBy("coverage")}
+      ORDER BY ${l0CoverageCandidateOrderBySql()}
       LIMIT 50`;
     const raw = await db.execute(q);
     const lines = (Array.isArray(raw) ? raw : ((raw as { rows?: unknown[] }).rows ?? [])) as { "QUERY PLAN": string }[];

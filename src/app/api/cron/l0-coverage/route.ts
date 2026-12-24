@@ -27,9 +27,33 @@ export async function GET(request: NextRequest) {
       skipPriority: true,
       runDeadlineAt: l0RunDeadlineAt(routeStartedAt),
     });
+    const durationMs = Date.now() - routeStartedAt;
+    if (summary.capped.includes("candidate_select") && summary.probed === 0) {
+      logServerErrorSafe("cron.l0-coverage", new Error("no_candidates_selected"));
+      logServerInfoSafe(
+        "cron.l0-run",
+        l0RunLogDetail({
+          tier: "coverage",
+          limit: L0_COVERAGE_RUN_LIMIT,
+          durationMs,
+          selection: summary.selection,
+          summary,
+        }),
+      );
+      return NextResponse.json(
+        { ok: false, error: "no_candidates_selected", tier: "coverage", limit: L0_COVERAGE_RUN_LIMIT, ...summary },
+        { status: 500 },
+      );
+    }
     logServerInfoSafe(
       "cron.l0-run",
-      l0RunLogDetail({ tier: "coverage", limit: L0_COVERAGE_RUN_LIMIT, durationMs: Date.now() - routeStartedAt, summary }),
+      l0RunLogDetail({
+        tier: "coverage",
+        limit: L0_COVERAGE_RUN_LIMIT,
+        durationMs,
+        selection: summary.selection,
+        summary,
+      }),
     );
     return NextResponse.json({ ok: true, tier: "coverage", limit: L0_COVERAGE_RUN_LIMIT, ...summary });
   } catch (error) {
