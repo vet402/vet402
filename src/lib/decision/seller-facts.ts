@@ -452,7 +452,8 @@ function staleMismatchOverrideQualifies(p: PurchaseInput, catalogDeclaredSchema:
 
 /**
  * 自身の最新が「欠けたキーの無い不一致」の時、それより新しい届いた購入のうち最新の 1 件だけを見る。その 1 件が不一致・未確認・
- * 別 network なら置き換えない（それより古い合格は探さない）。同じ時刻に複数あれば、全部が条件を満たす時だけ使う。
+ * この掲載と別の network なら置き換えない（それより古い合格は探さない）。見るのは 30 日の窓の購入だけ（窓の外だけの
+ * 購入では、どちらに読んでも推奨は l1_stale の WARN のまま）。同じ時刻に複数あれば、全部が条件を満たす時だけ使う。
  */
 function findStaleMismatchL2Override(
   input: Pick<SellerFactsInput, "purchases" | "declaredSchema" | "listingNetwork">,
@@ -470,9 +471,8 @@ function findStaleMismatchL2Override(
   const latest = newer.filter((p) => epoch(p.attemptedAt) === latestT);
   const usable = (p: PurchaseInput) =>
     staleMismatchOverrideQualifies(p, input.declaredSchema) &&
-    Boolean(current.network) &&
-    Boolean(p.network) &&
-    (p.network === current.network || p.network === input.listingNetwork);
+    Boolean(input.listingNetwork) &&
+    p.network === input.listingNetwork;
   return latest.every(usable) ? latest[0]! : null;
 }
 

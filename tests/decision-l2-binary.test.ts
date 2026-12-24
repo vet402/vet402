@@ -343,6 +343,16 @@ test("新しい購入が別 network → 古い不一致のまま WARN", () => {
   assert.equal(d.recommendation, "WARN");
 });
 
+test("新しいバイナリ合格がこの掲載と別の network なら、古い不一致と同じ network でも WARN のまま", () => {
+  const net = (n: string) => ({ network: n }) as Parameters<typeof delivered>[1];
+  const old = { ...OLD_MISMATCH(), network: "stellar:pubnet" };
+  const stellar = decideInput([siblingRow(2, { ...BINARY_MATCH, ...net("stellar:pubnet") }), old], { listingNetwork: "eip155:8453" });
+  assert.equal(stellar.facts.l2.status, "mismatch");
+  assert.equal(stellar.d.recommendation, "WARN");
+  const base = decideInput([siblingRow(2, { ...BINARY_MATCH, ...net("eip155:8453") }), old], { listingNetwork: "eip155:8453" });
+  assert.equal(base.d.recommendation, "ALLOW");
+});
+
 test("欠けたキーのある mismatch → 変わらない BLOCK", () => {
   const old = delivered(48, {
     l2Schema: "mismatch",
