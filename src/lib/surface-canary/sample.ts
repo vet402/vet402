@@ -7,6 +7,8 @@
 // 同じ日に回せば同じ標本になる（seed = UTC の日付）。
 // ============================================================
 
+import { buildResourceNetworkEndpointCounts } from "./ledger";
+
 export const SAMPLE_TYPES = [
   "l1_failure",
   "l2_mismatch",
@@ -58,24 +60,25 @@ function shuffle<T>(xs: T[], rnd: () => number): T[] {
 }
 
 /**
- * 型ごとの候補の列。掲載中（l0 export の listed=true）の出品だけ。同じ resource_key と network を
- * 2 つの endpoint が持つもの（台帳の行をどちらに付けるか決まらない）は外す。
+ * 型ごとの候補の列。掲載中（l0 export の listed=true）の出品だけ。台帳に endpoint_id 列が無いときは、
+ * 同じ resource_key と network を 2 つの endpoint が持つもの（行の付け先が決まらない）を外す。
  */
 export function buildPools(args: {
   sellers: Record<string, string>[];
   l0: Record<string, string>[];
   ledger: Record<string, string>[];
+  /** 台帳 CSV のヘッダに endpoint_id がある（計器は include=endpoint_id で読む）。 */
+  ledgerHasEndpointIdColumn?: boolean;
   now: number;
   seed: number;
 }): Map<SampleType, Candidate[]> {
   const rnd = mulberry32(args.seed);
-  const keyCount = new Map<string, number>();
-  for (const r of args.l0) keyCount.set(`${r.resource_key}|${r.network}`, (keyCount.get(`${r.resource_key}|${r.network}`) ?? 0) + 1);
+  const keyCount = buildResourceNetworkEndpointCounts(args.l0);
   const byId = new Map<string, Candidate>();
   const byKey = new Map<string, Candidate>();
   for (const r of args.l0) {
     if (r.listed !== "true") continue;
-    if (keyCount.get(`${r.resource_key}|${r.network}`) !== 1) continue;
+    if (!args.ledgerHasEndpointIdColumn && (keyCount.get(`${r.resource_key}|${r.network}`) ?? 0) !== 1) continue;
     const c: Candidate = { observatoryId: r.endpoint_id, resourceKey: r.resource_key, network: r.network, host: r.resource_key.split("/")[0]!, types: [] };
     byId.set(c.observatoryId, c);
     byKey.set(`${r.resource_key}|${r.network}`, c);

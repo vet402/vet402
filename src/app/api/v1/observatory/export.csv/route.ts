@@ -7,6 +7,7 @@ import { EXPORT_CSV_COLUMN_NOTES, EXPORT_CSV_COLUMNS } from "@/lib/observatory/e
 import {
   EXPORT_CSV_INCLUDE_ALLOWED,
   EXPORT_CSV_INCLUDE_ASYNC_RESULT,
+  EXPORT_CSV_INCLUDE_ENDPOINT_ID,
   EXPORT_CSV_INCLUDE_ERC8004_AGENT,
   EXPORT_CSV_QUERY_ALLOWED,
   ledgerExportCsvShape,
@@ -63,6 +64,7 @@ import { exportDisallowedMethodHandlers, headFromGet } from "@/lib/api/method-no
  * 2026-11-17（段階 B）: `?include=` で任意の末尾列を足せる（export-csv-ledger-shape.ts）。既定の 19 列は変えない。
  *
  * 2026-12-08: `?include=async_result` で末尾に 2 列（result_unseen・async_result。async-result-public.ts）。既定の 21 列は変えない。
+ * 2026-12-25: `?include=endpoint_id` で末尾に 1 列（購入の listing id）。既定の 21 列は変えない。
  *   result_unseen  settled の行で、vet402 が結果を見届けていない（202 か HTTP の答えなし・取りに行って届いた 202 を除く）なら true。
  *   async_result   settled の 202 の行で、結果を後で取りに行った結果（delivered / pending / … / not_followed）。他の行は空。
  *
@@ -119,7 +121,12 @@ export async function GET(request: NextRequest) {
   }
 
   const includeAsyncResult = includeParam === EXPORT_CSV_INCLUDE_ASYNC_RESULT;
-  const { columns: emitColumns } = ledgerExportCsvShape(includeParam === EXPORT_CSV_INCLUDE_ERC8004_AGENT, includeAsyncResult);
+  const includeEndpointId = includeParam === EXPORT_CSV_INCLUDE_ENDPOINT_ID;
+  const { columns: emitColumns } = ledgerExportCsvShape(
+    includeParam === EXPORT_CSV_INCLUDE_ERC8004_AGENT,
+    includeAsyncResult,
+    includeEndpointId,
+  );
 
   const db = getDb();
   if (!db) {
@@ -132,7 +139,12 @@ export async function GET(request: NextRequest) {
     const { rows: emit, truncated } = await readLedgerExportRows(
       db,
       { kind: "rolling_days", days },
-      { limit: MAX_ROWS + 1, includeErc8004Agent: includeParam === EXPORT_CSV_INCLUDE_ERC8004_AGENT, includeAsyncResult },
+      {
+        limit: MAX_ROWS + 1,
+        includeErc8004Agent: includeParam === EXPORT_CSV_INCLUDE_ERC8004_AGENT,
+        includeAsyncResult,
+        includeEndpointId,
+      },
     );
 
     const lines = [emitColumns.join(",")];
