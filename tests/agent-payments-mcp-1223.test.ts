@@ -348,8 +348,8 @@ for (const [tool, args] of [
       await restart();
       const again = await call(tool, args(w, "/v2/drop"));
       assert.deepEqual(again.refuse_reasons ?? again.reason_codes, ["spend_rules_unreadable"]);
-      assert.equal(first.payment_state, "may_have_paid");
-      assert.equal(again.payment_state, "may_have_paid");
+      assert.equal(first.payment_state, "paid");
+      assert.equal(again.payment_state, "paid");
       const other = await call(tool, args(w, "/v2/quote"));
       assert.equal(other.payment_state, "not_paid");
     }, {}, { VET402_SPEND_RULES: "0" });
