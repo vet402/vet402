@@ -178,6 +178,7 @@ if (!TEST_DB) {
     assert.equal(s.selection, "fallback");
     assert.ok(s.probed >= 1, JSON.stringify(s));
     assert.equal(s.candidateSelectCalls, 2);
+    assert.ok(s.capped.includes("candidate_select"), JSON.stringify(s.capped));
   });
 
   test("coverage: 候補が無いときは capped でも probed 0（本当に 0 件）", async () => {
@@ -197,5 +198,30 @@ if (!TEST_DB) {
     });
     assert.equal(s.probed, 0);
     assert.ok(s.capped.includes("candidate_select"));
+    assert.ok(s.capped.includes("candidate_select_fallback"));
+  });
+
+  test("coverage GET: 候補 0 件で打ち切りでなければ 200", async () => {
+    const { GET } = await import("@/app/api/cron/l0-coverage/route");
+    const { getDb } = await import("@/lib/db/client");
+    const { sql } = await import("drizzle-orm");
+    const { NextRequest } = await import("next/server");
+    const db = getDb()!;
+    await db.execute(sql`TRUNCATE x402_endpoints, x402_catalog_snapshots, x402_l0_probes, x402_delisting_events`);
+    const savedSecret = process.env.CRON_SECRET;
+    process.env.CRON_SECRET = "l0-coverage-tier-pg-secret";
+    try {
+      const req = new NextRequest("http://localhost/api/cron/l0-coverage", {
+        headers: { authorization: "Bearer l0-coverage-tier-pg-secret" },
+      });
+      const res = await GET(req);
+      assert.equal(res.status, 200);
+      const body = (await res.json()) as { ok: boolean; probed: number };
+      assert.equal(body.ok, true);
+      assert.equal(body.probed, 0);
+    } finally {
+      if (savedSecret === undefined) delete process.env.CRON_SECRET;
+      else process.env.CRON_SECRET = savedSecret;
+    }
   });
 }

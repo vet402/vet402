@@ -34,17 +34,17 @@ Constants in `src/lib/observatory/l0-coverage7d.ts`:
 | worst-case lane hold | 12 s |
 | list size per run | 4,500 (c1, coverage), 1,500 (c2) |
 
-Normal-lane window after the fixed stages: 240 s for a coverage run (candidate select budget
-45 s), 155 s for a c1 or c2 run (drain 50 s, priority select 10 s, priority stage 55 s come
+Normal-lane window after the fixed stages: 255 s for a coverage run (candidate select budget
+30 s), 155 s for a c1 or c2 run (drain 50 s, priority select 10 s, priority stage 55 s come
 first; their candidate select budget stays 15 s). With every request holding its lane for
 the full 12 s:
 
 | run | slots per lane | starts per run |
 |---|---|---|
-| coverage | 20 | 800 |
+| coverage | 21 | 840 |
 | c1 / c2 | 12 | 480 |
 
-Worst-case daily total: 6 x 800 + 5 x 480 = 7,200 starts, plus up to 50 priority probes
+Worst-case daily total: 6 x 840 + 5 x 480 = 7,440 starts, plus up to 50 priority probes
 in each of the 5 full runs. The 4,500 list limit only binds when most requests answer fast.
 
 ## 3. What actually lands [measured]

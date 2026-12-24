@@ -21,6 +21,7 @@ import { withDailyFallback } from "@/lib/settlements/rollup";
 import {
   l0CoverageCandidateOrderBySql,
   l0CoverageFallbackOrderBySql,
+  l0CoverageFallbackProbeWhereSql,
   l0OrderBy,
   l0CoverageProbeWhereSql,
   l0ProbeTierWhere,
@@ -328,24 +329,45 @@ export async function runL0ProbeBatch(
     };
     let candidateSelectCalls = 0;
     let selection: "primary" | "fallback" = "primary";
-    const runCandidateSelect = async (capMs: number, pageSize: number, offset: number, orderBy: SQL): Promise<Candidate[]> => {
+    const coverageFallbackSql = (pageSize: number, offset: number) => {
+      const withClause = sql`WITH ${l0CoveragePaidPurchaseCteSql()}`;
+      return sql`
+      ${withClause}
+      SELECT e.id, e.resource_url, e.method, e.pay_to, e.network,
+             e.price_amount, e.price_asset, e.source, ${declarationFreshnessSelectSql("e")},
+             false AS rule_change_reprobe
+      FROM x402_endpoints e
+      ${l0CoveragePaidPurchaseJoinSql()}
+      WHERE ${l0CoverageFallbackProbeWhereSql()}
+      ${excludePriority}
+      ORDER BY ${l0CoverageFallbackOrderBySql()}
+      LIMIT ${pageSize} OFFSET ${offset}
+    `;
+    };
+    const runCandidateSelect = async (
+      capMs: number,
+      pageSize: number,
+      offset: number,
+      query: SQL,
+      capTag: "candidate_select" | "candidate_select_fallback",
+    ): Promise<Candidate[]> => {
       candidateSelectCalls++;
       const left = capMs;
-      const page = executeWithLocalStatementTimeout(db!, left, candidatesSql(true, pageSize, offset, orderBy));
+      const page = executeWithLocalStatementTimeout(db!, left, query);
       let rows;
       try {
         rows = await withTotalLimit(page, left);
       } catch (error) {
         page.catch(() => {});
         if (isQueryCanceledError(error)) {
-          capped.add("candidate_select");
+          capped.add(capTag);
           return [];
         }
         throw error;
       }
       if (rows === TOTAL_LIMIT_EXCEEDED) {
         page.catch(() => {});
-        capped.add("candidate_select");
+        capped.add(capTag);
         return [];
       }
       const list = Array.isArray(rows) ? rows : (rows as { rows?: unknown[] }).rows ?? [];
@@ -355,15 +377,21 @@ export async function runL0ProbeBatch(
       const pageSize = Math.max(1, Math.min(5000, restLimit));
       const maxPages = 4;
       const fetchLimit = pageSize * maxPages;
-      let pool = await runCandidateSelect(coverageCandidateSelectCapMs, fetchLimit, 0, l0CoverageCandidateOrderBySql());
+      let pool = await runCandidateSelect(
+        coverageCandidateSelectCapMs,
+        fetchLimit,
+        0,
+        candidatesSql(true, fetchLimit, 0, l0CoverageCandidateOrderBySql()),
+        "candidate_select",
+      );
       if (capped.has("candidate_select") && pool.length === 0) {
         selection = "fallback";
-        capped.delete("candidate_select");
         pool = await runCandidateSelect(
           coverageFallbackSelectCapMs,
           fetchLimit,
           0,
-          l0CoverageFallbackOrderBySql(),
+          coverageFallbackSql(fetchLimit, 0),
+          "candidate_select_fallback",
         );
       }
       candidateSelectCallsForSummary = candidateSelectCalls;

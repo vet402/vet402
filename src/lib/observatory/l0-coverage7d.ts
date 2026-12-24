@@ -58,7 +58,7 @@ export const L0_PROBE_PRIORITY_STAGE_MS = 55_000;
 /** c1・c2・all の候補 SELECT に待つ上限。頁の間でも見て、超えたらそこまでの候補で走る。 */
 export const L0_PROBE_CANDIDATE_SELECT_CAP_MS = 15_000;
 /** coverage の回だけ: 候補 SELECT に待つ上限（30 万行級の窓関数を 1 回で読む）。 */
-export const L0_PROBE_COVERAGE_CANDIDATE_SELECT_CAP_MS = 45_000;
+export const L0_PROBE_COVERAGE_CANDIDATE_SELECT_CAP_MS = 30_000;
 /** coverage で主 SELECT が切れたときの逃げ道 SELECT の上限。 */
 export const L0_PROBE_COVERAGE_FALLBACK_SELECT_CAP_MS = 15_000;
 /** 普通の列のレーンが全部空いたあと、レーンの上限を越えた行の書き込みを待つ余白。 */
@@ -351,6 +351,11 @@ export function coverage7dMeetsTarget(measured: number, activeEndpoints: number)
  * 7 日の 79 回（全部 HTTP 200）の 1 回あたりの件数・所要時間・打ち切りを、後から誰も数えられなかった。
  * docs/ops/l0-throughput.md はこの行を数えて書き直す。URL・出品の識別子は載せない（件数だけ）。
  */
+/** coverage cron: 主（と逃げ道）の候補 SELECT が切れて 1 件も測れなかったときだけ HTTP 500 にする。 */
+export function l0CoverageCronShould500NoCandidates(summary: { capped: readonly string[]; probed: number }): boolean {
+  return summary.capped.includes("candidate_select") && summary.probed === 0;
+}
+
 export function l0RunLogDetail(input: {
   tier: string;
   limit: number;

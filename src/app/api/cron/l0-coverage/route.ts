@@ -1,6 +1,12 @@
 import { NextRequest, NextResponse } from "next/server";
 import { authorizeCron } from "@/lib/cron/auth";
-import { L0_COVERAGE_RUN_LIMIT, L0_CRON_CONCURRENCY, l0RunDeadlineAt, l0RunLogDetail } from "@/lib/observatory/l0-coverage7d";
+import {
+  L0_COVERAGE_RUN_LIMIT,
+  L0_CRON_CONCURRENCY,
+  l0CoverageCronShould500NoCandidates,
+  l0RunDeadlineAt,
+  l0RunLogDetail,
+} from "@/lib/observatory/l0-coverage7d";
 import { runL0ProbeBatch } from "@/lib/observatory/probe-runner";
 import { logServerErrorSafe, logServerInfoSafe } from "@/lib/util/log-safe";
 import { exportDisallowedMethodHandlers, headFromGet } from "@/lib/api/method-not-allowed";
@@ -28,7 +34,7 @@ export async function GET(request: NextRequest) {
       runDeadlineAt: l0RunDeadlineAt(routeStartedAt),
     });
     const durationMs = Date.now() - routeStartedAt;
-    if (summary.capped.includes("candidate_select") && summary.probed === 0) {
+    if (l0CoverageCronShould500NoCandidates(summary)) {
       logServerErrorSafe("cron.l0-coverage", new Error("no_candidates_selected"));
       logServerInfoSafe(
         "cron.l0-run",

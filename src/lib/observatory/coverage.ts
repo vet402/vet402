@@ -160,6 +160,11 @@ export function l0CoverageProbeWhereSql(): SQL {
   return sql`e.status = 'active' AND ${notPathTemplateSql()} AND ${l0CoverageTierSourceSql()}`;
 }
 
+/** coverage 逃げ道 SELECT: LATERAL なし・一度も L0 行が無い active だけ。 */
+export function l0CoverageFallbackProbeWhereSql(): SQL {
+  return sql`${l0CoverageProbeWhereSql()} AND NOT EXISTS (SELECT 1 FROM x402_l0_probes p WHERE p.endpoint_id = e.id)`;
+}
+
 /**
  * L0 候補の並び（x402_endpoints e + LATERAL lp: last_probed_at / probe_count / last_verdict /
  * rule_change_reprobe）。
@@ -202,14 +207,16 @@ export function l0CoverageCandidateOrderBySql(): SQL {
 }
 
 /**
- * coverage で主 SELECT が打ち切られたときの逃げ道 ORDER BY。
- * 購入済み未 L0（上限つき）→ 未測定 → その他。hostSpread と fillPriorityByDomain でホスト偏りを抑える。
+ * coverage で主 SELECT が打ち切られたときの逃げ道 ORDER BY（lp 列なし）。
+ * 購入済み（ppe あり）の先頭 40 → ホスト交互 → first_seen_at, id。
  */
 export function l0CoverageFallbackOrderBySql(): SQL {
-  const paidUnprobed = l0CoveragePaidUnprobedSql();
-  const paidRank = sql`row_number() OVER (PARTITION BY ${paidUnprobed} ORDER BY ${coverageOldestFirst})`;
-  const neverProbed = sql`lp.last_probed_at IS NULL`;
-  return sql`CASE WHEN ${paidUnprobed} AND ${paidRank} <= ${L0_COVERAGE_PAID_UNPROBED_PER_RUN} THEN -1 WHEN ${neverProbed} THEN 0 ELSE 1 END, ${coverageHostSpreadSql()}, ${coverageOldestFirst}`;
+  const paid = sql`ppe.endpoint_id IS NOT NULL`;
+  const paidRank = sql`row_number() OVER (PARTITION BY ${paid} ORDER BY e.first_seen_at ASC, e.id ASC)`;
+  const oldest = sql`e.first_seen_at ASC, e.id ASC`;
+  const censusHost = censusHostSql(sql`e.resource_key`);
+  const hostSpread = sql`row_number() OVER (PARTITION BY ${censusHost} ORDER BY ${oldest})`;
+  return sql`CASE WHEN ${paid} AND ${paidRank} <= ${L0_COVERAGE_PAID_UNPROBED_PER_RUN} THEN -1 ELSE 0 END, ${hostSpread}, ${oldest}`;
 }
 
 export function l0OrderBy(tier: "c1" | "c2" | "all" | "coverage", circleUnprobedCap?: number): SQL {

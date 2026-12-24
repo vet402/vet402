@@ -125,7 +125,7 @@ test("時間: ルートの開始から 300 秒の内側で返る（drain・選�
   assert.ok(L0_PROBE_DB_BUDGET_MS >= 1_000, "リース・直近 SELECT・INSERT・リース解放の予算");
   const full = l0NormalLaneWindowMs("full");
   const coverage = l0NormalLaneWindowMs("coverage");
-  assert.equal(L0_PROBE_COVERAGE_CANDIDATE_SELECT_CAP_MS, 45_000);
+  assert.equal(L0_PROBE_COVERAGE_CANDIDATE_SELECT_CAP_MS, 30_000);
   assert.equal(l0CandidateSelectBudgetMs("coverage"), L0_PROBE_COVERAGE_CANDIDATE_SELECT_CAP_MS);
   assert.equal(l0CandidateSelectBudgetMs("full"), L0_PROBE_CANDIDATE_SELECT_CAP_MS);
   assert.equal(
@@ -141,7 +141,7 @@ test("時間: ルートの開始から 300 秒の内側で返る（drain・選�
   assert.equal(L0_PROBE_PRIORITY_STAGE_MS, 55_000);
   // floor(窓 / max(保持, 間隔))。
   assert.equal(l0SlotsPerLane(coverage), Math.floor(coverage / Math.max(L0_PROBE_LANE_HOLD_MS, REPROBE_MIN_INTERVAL_MS)));
-  assert.equal(l0SlotsPerLane(coverage), 20);
+  assert.equal(l0SlotsPerLane(coverage), 21);
   assert.equal(l0SlotsPerLane(full), 12);
   assert.equal(L0_NORMAL_DOMAIN_INTERVAL_MS, REPROBE_MIN_INTERVAL_MS);
 });
@@ -164,6 +164,9 @@ test("ルートとランナー: 期限はルートの開始から・各段に上
   assert.match(runner, /l0CoveragePaidPurchaseJoinSql/);
   assert.match(runner, /withTotalLimit\(selecting, L0_PROBE_PRIORITY_SELECT_CAP_MS\)/);
   assert.match(runner, /L0_PROBE_COVERAGE_CANDIDATE_SELECT_CAP_MS/);
+  assert.match(runner, /l0CoverageFallbackProbeWhereSql/);
+  assert.match(runner, /coverageFallbackSql/);
+  assert.doesNotMatch(runner, /capped\.delete\("candidate_select"\)/);
   assert.match(runner, /pool\.slice\(offset, offset \+ size\)/);
   assert.match(runner, /Math\.min\(now\(\) \+ L0_PROBE_PRIORITY_STAGE_MS, laneEndAt\)/);
   assert.match(runner, /laneHoldMaxMs: laneHoldMs/);
@@ -248,26 +251,23 @@ const baseInput = () => ({
   days: L0_COVERAGE7D_WINDOW_DAYS,
 });
 
-test("7 日後見込み（下限）: coverage 6 回・候補 SELECT 45 秒で 29,400（22.3%）", () => {
+test("7 日後見込み（下限）: coverage 6 回・候補 SELECT 30 秒で 31,080（目標を満たす）", () => {
   assert.equal(COVERAGE7D_OUT_OF_WINDOW_POOL_FLOOR_2026_11_10, 56_197);
   const p = pool();
   assert.ok(p.reduce((a, b) => a + b, 0) <= COVERAGE7D_OUT_OF_WINDOW_POOL_FLOOR_2026_11_10);
   assert.equal(l0PerDomainCap(L0_COVERAGE_RUN_LIMIT, L0_CRON_CONCURRENCY), 113, "ランナーと同じ ceil(4500 / 40)");
   const r = projectCoverage7dLowerBound(baseInput());
-  // 1 回 = 40 レーン × 20 − 窓の内 100 = 700。1 日 6 回 = 4,200。7 日 = 29,400（候補 SELECT 45 秒）。
-  assert.equal(r.perRun.find((x) => x.mode === "coverage")?.outOfWindowStarts, 700);
-  assert.equal(r.measuredLowerBound, 29_400);
-  assert.ok(
-    r.measuredLowerBound < COVERAGE7D_MEASURED_COUNT_TARGET,
-    "45 秒の候補 SELECT 予算は見込みの下限を 29,633 未満にする（速度と見込みのトレードオフ）",
-  );
-  assert.equal(pct1(r.measuredLowerBound, COVERAGE7D_BASELINE_2026_11_09.activeEndpoints), 22.3);
-  assert.equal(coverage7dMeetsTarget(r.measuredLowerBound, COVERAGE7D_BASELINE_2026_11_09.activeEndpoints), false);
-  assert.equal(coverage7dMeetsTarget(r.measuredLowerBound, 132_040), false);
+  // 1 回 = 40 レーン × 21 − 窓の内 100 = 740。1 日 6 回 = 4,440。7 日 = 31,080（候補 SELECT 30 秒）。
+  assert.equal(r.perRun.find((x) => x.mode === "coverage")?.outOfWindowStarts, 740);
+  assert.equal(r.measuredLowerBound, 31_080);
+  assert.ok(r.measuredLowerBound >= COVERAGE7D_MEASURED_COUNT_TARGET);
+  assert.ok(coverage7dMeetsTarget(r.measuredLowerBound, COVERAGE7D_BASELINE_2026_11_09.activeEndpoints));
+  assert.ok(coverage7dMeetsTarget(r.measuredLowerBound, 132_040), "2026-11-10 の公開分母でも");
+  assert.equal(pct1(r.measuredLowerBound, COVERAGE7D_BASELINE_2026_11_09.activeEndpoints), 23.5);
   assert.ok(r.poolLeft > 0, "標本の形のままでは窓の外が尽きない");
   // 10:30 の回（c1・drain と優先つき）も coverage の回と同じ取り方と仮定すると 35,420。c1 は頭打ちも
   // 残りの多いドメイン優先もしない（SQL の並びのまま）ので、これは参考値で、下限には数えない。
-  assert.equal(projectCoverage7dLowerBound({ ...baseInput(), countFullRuns: true }).measuredLowerBound, 32_060);
+  assert.equal(projectCoverage7dLowerBound({ ...baseInput(), countFullRuns: true }).measuredLowerBound, 33_740);
 });
 
 test("見込みは赤になりうる: 全部の回が drain と優先つきなら 18,620、打ち切り率 10% でも 29,633 未満", () => {
