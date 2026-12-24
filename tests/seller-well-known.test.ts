@@ -7,6 +7,7 @@ import {
   wellKnownResources,
   wellKnownResourceEntries,
   catalogItemFrom402,
+  httpMethodDeclaredIn402,
 } from "@/lib/observatory/seller-well-known";
 import { parseCatalogItem } from "@/lib/observatory/catalog-source";
 import { SELLER_WELL_KNOWN_HOSTS } from "@/lib/observatory/listing-sources";
@@ -127,6 +128,29 @@ test("捨てた URL の理由を数え、userinfo の値は結果にもログ用
   } finally {
     console.error = orig;
   }
+});
+
+test("GET で 402 を返しても tool.method が POST なら POST で載る", () => {
+  const url = "https://a-identity.xyz/api/celo/tools/risk_check";
+  const body = {
+    x402Version: 2,
+    resource: url,
+    tool: { method: "POST /api/celo/tools/risk_check" },
+    accepts: apixAccepts("10000", "0x9478B729d8FE37575fE79FDe6259e0179a839d15"),
+  };
+  assert.equal(httpMethodDeclaredIn402(body), "POST");
+  const item = catalogItemFrom402(url, body, "GET");
+  assert.equal(item.method, "POST");
+});
+
+test("tool.method が DELETE・空・数・長い文字列・POSTX のとき推測で載せない", () => {
+  const base = { x402Version: 2, resource: "https://ex.example/r", accepts: apixAccepts("1") };
+  assert.equal(httpMethodDeclaredIn402({ ...base, tool: { method: "DELETE /x" } }), null);
+  assert.equal(httpMethodDeclaredIn402({ ...base, tool: { method: "" } }), null);
+  assert.equal(httpMethodDeclaredIn402({ ...base, tool: { method: 42 } }), null);
+  assert.equal(httpMethodDeclaredIn402({ ...base, tool: { method: "POSTX /a" } }), null);
+  const long = `POST ${"a".repeat(200)}`;
+  assert.equal(httpMethodDeclaredIn402({ ...base, tool: { method: long } }), null);
 });
 
 test("402 の本文を目録の 1 件にする（Celo・POST・payTo）", () => {

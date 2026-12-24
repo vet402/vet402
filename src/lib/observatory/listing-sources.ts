@@ -67,6 +67,10 @@ export const INDEX402_DISCOVERY_URL = "https://402index.io/api/v1/services";
 export const USEBUY_CATALOG_SOURCE = "usebuy_catalog";
 export const USEBUY_CATALOG_PUBLIC_URL = "https://gateway.usebuy.ai/v1/catalog";
 
+/** Celo ERC-8004 登録から手で確かめた x402 URL（2026-12-24）。登録そのものを推薦しない。 */
+export const CELO_8004_REGISTRATION_SOURCE = "celo_8004_registration";
+export const CELO_8004_REGISTRATION_PUBLIC_URL = "https://eips.ethereum.org/EIPS/eip-8004";
+
 /** Blocky402 discovery（Hedera の facilitator・2026-11-27）。x402_endpoints.source に入る値と URL。 */
 export const BLOCKY402_DISCOVERY_SOURCE = "blocky402_discovery";
 export const BLOCKY402_DISCOVERY_URL = "https://api.blocky402.com/discovery/resources";
@@ -180,6 +184,13 @@ export const LISTING_SOURCES: readonly ListingSource[] = [
     protocol: "x402",
     sync_times_utc: ["01:30"],
   },
+  {
+    source: CELO_8004_REGISTRATION_SOURCE,
+    name: "Celo ERC-8004 registration review (manual)",
+    url: CELO_8004_REGISTRATION_PUBLIC_URL,
+    protocol: "x402",
+    sync_times_utc: ["01:30"],
+  },
 ];
 
 /** 取り込みの cron の経路。テストが vercel.json と突き合わせる。 */
@@ -194,6 +205,7 @@ export const LISTING_SYNC_CRON_PATHS: Record<string, string> = {
   [USEBUY_CATALOG_SOURCE]: "/api/cron/catalog-sync-aux",
   [INCENTIV_DISCOVERY_SOURCE]: "/api/cron/catalog-sync-aux",
   [RAIL402_DISCOVERY_SOURCE]: "/api/cron/catalog-sync-aux",
+  [CELO_8004_REGISTRATION_SOURCE]: "/api/cron/catalog-sync-aux",
 };
 
 /** /faq の節の id。resolver の documentation はここを指す。 */

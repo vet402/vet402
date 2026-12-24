@@ -41,6 +41,7 @@ const INDEX402 = listingSource("402index");
 const USEBUY_CATALOG = listingSource("usebuy_catalog");
 const INCENTIV = listingSource("incentiv_discovery");
 const RAIL402 = listingSource("rail402_discovery");
+const CELO_8004 = listingSource("celo_8004_registration");
 const FREE_SCORE_LOOKUPS = BILLING_PLANS.free.monthlyLimit.toLocaleString("en");
 
 export const FAQS: FaqItem[] = [
@@ -140,6 +141,7 @@ export const FAQS: FaqItem[] = [
       `For gateway.usebuy.ai, vet402 also reads the ${USEBUY_CATALOG.name} (${USEBUY_CATALOG.url}), with a sync that starts at ${syncTimesText(USEBUY_CATALOG.sync_times_utc)}. ` +
       `For Incentiv (eip155:24101), vet402 also reads the ${INCENTIV.name} (${INCENTIV.url}), with a sync that starts at ${syncTimesText(INCENTIV.sync_times_utc)}. ` +
       `For Stellar on Rail402, vet402 also reads the ${RAIL402.name} (${RAIL402.url}), with a sync that starts at ${syncTimesText(RAIL402.sync_times_utc)}. ` +
+      `vet402 also keeps a small manual list of x402 sellers found via ERC-8004 registration on Celo (${CELO_8004.url}), with a sync that starts at ${syncTimesText(CELO_8004.sync_times_utc)}. That list is not an endorsement of any registration. ` +
       `There is no application to vet402 and no fee. ` +
       `The CDP Bazaar belongs to CDP. Whether a route enters the CDP Bazaar is decided by CDP's index, not by vet402. ` +
       `CDP's docs say a route is indexed after it declares the Bazaar extension, answers 402, and a payment for it settles through the CDP facilitator. ` +

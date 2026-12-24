@@ -201,9 +201,18 @@ export async function paymentRequiredOf(res: Response): Promise<Record<string, u
 }
 
 /** 402 の本文 → parseCatalogItem が読む形（resource は文字列）。 */
-export function catalogItemFrom402(url: string, body: Record<string, unknown>): ParsedCatalogItem {
+export function catalogItemFrom402(
+  url: string,
+  body: Record<string, unknown>,
+  probedMethod?: "GET" | "POST" | null,
+): ParsedCatalogItem {
   const resourceUrl = typeof body.resource === "string" ? body.resource : (asRecord(body.resource)?.url as string | undefined) ?? url;
-  return parseCatalogItem({ ...body, resource: resourceUrl, x402Version: body.x402Version ?? 2 });
+  const item = parseCatalogItem({ ...body, resource: resourceUrl, x402Version: body.x402Version ?? 2 });
+  const fromBody = httpMethodDeclaredIn402(body);
+  if (fromBody && (probedMethod === null || probedMethod === undefined || probedMethod !== fromBody || !item.method)) {
+    return { ...item, method: fromBody };
+  }
+  return item;
 }
 
 type HostBudget = { requests: number; maxRequests: number; deadlineAt: number };
@@ -230,9 +239,22 @@ async function timed(fetchImpl: FetchImpl, url: string, budget: HostBudget, init
 }
 
 type ProbeOutcome =
-  | { kind: "paid"; body: Record<string, unknown> }
+  | { kind: "paid"; body: Record<string, unknown>; probedMethod: "GET" | "POST" }
   | { kind: "skip" }
   | { kind: "fail" };
+
+/** 402 本文の宣言（bazaar の method または tool.method の先頭語）。GET/POST 以外は null。 */
+export function httpMethodDeclaredIn402(body: Record<string, unknown>): "GET" | "POST" | null {
+  const bazaar = asRecord(asRecord(body.extensions)?.bazaar);
+  const input = asRecord(asRecord(bazaar?.info)?.input);
+  const fromBazaar = typeof input?.method === "string" ? input.method.toUpperCase() : null;
+  if (fromBazaar === "GET" || fromBazaar === "POST") return fromBazaar;
+  const toolMethod = typeof asRecord(body.tool)?.method === "string" ? String(asRecord(body.tool)!.method).trim() : "";
+  if (toolMethod === "" || toolMethod.length > 64) return null;
+  const first = toolMethod.split(/\s+/)[0]?.toUpperCase() ?? "";
+  if (first === "GET" || first === "POST") return first;
+  return null;
+}
 
 async function probeOne(
   fetchImpl: FetchImpl,
@@ -244,7 +266,7 @@ async function probeOne(
   const res = await timed(fetchImpl, url, budget, { method, ...init });
   if (res.status === 402) {
     const body = await paymentRequiredOf(res);
-    if (body) return { kind: "paid", body };
+    if (body) return { kind: "paid", body, probedMethod: method === "POST" ? "POST" : "GET" };
   }
   if (res.status >= 500) return { kind: "fail" };
   return { kind: "skip" };
@@ -369,7 +391,7 @@ export async function fetchSellerWellKnown(
         try {
           const outcome = await probe402Outcome(fetchImpl, entry.url, budget, entry.method);
           if (outcome.kind === "paid") {
-            const item = catalogItemFrom402(entry.url, outcome.body);
+            const item = catalogItemFrom402(entry.url, outcome.body, outcome.probedMethod);
             fetchedCount += 1;
             if (item.resourceKey && !items.some((i) => i.resourceKey === item.resourceKey)) items.push(item);
           } else {

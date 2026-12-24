@@ -8,6 +8,7 @@
 // ここは版管理された依頼の正典だけ。
 // ============================================================
 import { sql, type SQL } from "drizzle-orm";
+import { CELO_8004_REGISTRATION_SOURCE } from "./listing-sources";
 import { DELIVERY_LEDGER_ENDPOINT_SOURCE } from "./delivery-ledger-source";
 import { EVM_LANE_ENDPOINT_SOURCE } from "./evm-lane-ingest";
 import { KEETA_LANE_ENDPOINT_SOURCE } from "./keeta-lane-ingest";
@@ -41,10 +42,11 @@ export const SELLER_RETEST_BASE_BLOCK_NUMBER = "53279000";
 /**
  * L0 候補・L1 候補・公開掲載数から外す endpoint source（x402_endpoints e）。
  * seller_retest_request（依頼レーン）と vet402_evm_lane / vet402_keeta_lane（公開レーン購入記録の写し）と
- * vet402_delivery_ledger（vet402-solana の公開データの台帳の写し・2026-12-06）の四つ。
+ * vet402_delivery_ledger（vet402-solana の公開データの台帳の写し・2026-12-06）と
+ * celo_8004_registration（ERC-8004 から手で載せた目録・L0 のみ・2026-12-24）の六つ。
  */
 export function notSellerRetestRequestSourceSql(): SQL {
-  return sql`e.source <> ${SELLER_RETEST_REQUEST_SOURCE} AND e.source <> ${EVM_LANE_ENDPOINT_SOURCE} AND e.source <> ${KEETA_LANE_ENDPOINT_SOURCE} AND e.source <> ${DELIVERY_LEDGER_ENDPOINT_SOURCE}`;
+  return sql`e.source <> ${SELLER_RETEST_REQUEST_SOURCE} AND e.source <> ${EVM_LANE_ENDPOINT_SOURCE} AND e.source <> ${KEETA_LANE_ENDPOINT_SOURCE} AND e.source <> ${DELIVERY_LEDGER_ENDPOINT_SOURCE} AND e.source <> ${CELO_8004_REGISTRATION_SOURCE}`;
 }
 
 /**
