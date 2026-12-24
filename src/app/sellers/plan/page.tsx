@@ -86,7 +86,7 @@ function HostPlanSummary({ status }: { status: SellerPlanHostStatus }) {
       ) : null}
       {active}
       <p className="mt-2">
-        {status.activeUntil ? "To add 30 days: " : "Next: "}prove you run {status.host} (steps 1 to 3), then pay (step 4).{" "}
+        {status.activeUntil ? "To add 30 days: " : "Next: "}prove you run {status.host}, then pay.{" "}
         <Link href="#pay" className="doc-link">
           How to pay for this host
         </Link>

@@ -32,7 +32,7 @@ test("a buyable host: covers first, then host summary before the price table, pr
   assert.match(t, /What the plan covers/);
   assert.match(t, /shop\.example: Seller plan: 99 USDC for 30 days/);
   assert.match(t, /Paid to this host in Base USDC in the last 30 days: \$500 and under \$5,000\./);
-  assert.match(t, /Next: prove you run shop\.example \(steps 1 to 3\), then pay \(step 4\)\./);
+  assert.match(t, /Next: prove you run shop\.example, then pay\./);
   assert.match(html, /href="#pay"/);
   assert.match(html, /id="pay"/);
   assert.ok(t.indexOf("What the plan covers") < t.indexOf("Paid to this host in the last 30 days"), "covers is above the table");
