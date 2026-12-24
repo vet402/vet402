@@ -44,6 +44,7 @@ test("HOME sentences are the approved lines, and the title fits 60", () => {
 test("17,000+ is omitted when the public settled count is under 17,000 or unread", () => {
   assert.equal(homeBodyForSettledCount(17_000), HOME_BODY_WITH_COUNT);
   assert.equal(homeBodyForSettledCount(17_381), HOME_BODY_WITH_COUNT);
+  assert.match(homeBodyForSettledCount(18_160), /18,000\+/);
   assert.equal(homeBodyForSettledCount(16_999), HOME_BODY_WITHOUT_COUNT);
   assert.equal(homeBodyForSettledCount(0), HOME_BODY_WITHOUT_COUNT);
   assert.equal(homeBodyForSettledCount(null), HOME_BODY_WITHOUT_COUNT);
