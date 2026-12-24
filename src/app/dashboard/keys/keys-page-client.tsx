@@ -8,6 +8,7 @@ import { buttonClass } from "@/components/ui/Button";
 import { CHECK_SELLER_WATCH_HINT } from "@/lib/api/check-seller-watch-hint";
 import { DeleteAccountSection } from "./delete-account";
 import { FirstCallSnippets } from "@/components/dashboard/FirstCallSnippets";
+import type { CeloPublicExample } from "@/lib/docs/celo-example-snippets";
 
 type KeyInfo = {
   id: string;
@@ -29,7 +30,13 @@ function limitRefFromLocation(): { ref?: string } {
   }
 }
 
-export default function DashboardKeysPage({ origin }: { origin: string }) {
+export default function DashboardKeysPage({
+  origin,
+  celoExample,
+}: {
+  origin: string;
+  celoExample?: CeloPublicExample | null;
+}) {
   const [data, setData] = useState<KeysData | null>(null);
   const [newKey, setNewKey] = useState<string | null>(null);
   const [sellerWatchCap, setSellerWatchCap] = useState<number | null>(null);
@@ -225,7 +232,7 @@ export default function DashboardKeysPage({ origin }: { origin: string }) {
             </>
           )}
           <div className="mt-4">
-            <FirstCallSnippets apiKey={newKey} origin={origin} />
+            <FirstCallSnippets apiKey={newKey} origin={origin} celoExample={celoExample} />
           </div>
         </div>
       )}

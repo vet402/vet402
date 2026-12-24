@@ -1,6 +1,6 @@
 // /connect#celo: one screen from npm install to a Celo x402 payment that vet402 checks first.
 // The page and tests/connect-celo-guard.test.ts read these strings.
-// The code uses vet402BeforePaymentHook as published in @vet402/sdk 0.11.0 (packages/sdk/src/before-payment.ts).
+// The keyless hook line matches @vet402/sdk 0.11.0. The keyed hook line needs @vet402/sdk 0.14.0 for apiKey (packages/sdk/src/before-payment.ts).
 // Monthly count comes from BILLING_PLANS, the same source /signup reads.
 import { BILLING_PLANS } from "@/lib/billing/plans";
 import { VERDICT_DOCS } from "@/lib/decision/rules-text";
@@ -18,6 +18,11 @@ export const CONNECT_CELO_STEPS = [
 export const CONNECT_CELO_INSTALL = "npm install @vet402/sdk @x402/fetch @x402/evm viem";
 
 export const CONNECT_CELO_HOOK_LINE = "client.onBeforePaymentCreation(vet402BeforePaymentHook());";
+
+export const CONNECT_CELO_SDK_KEYED_VERSION = "0.14.0";
+
+export const CONNECT_CELO_HOOK_LINE_KEYED =
+  'client.onBeforePaymentCreation(vet402BeforePaymentHook({ apiKey: process.env["VET402_API_KEY"] }));';
 
 export const CONNECT_CELO_CODE = `import { wrapFetchWithPayment, x402Client } from "@x402/fetch";
 import { ExactEvmScheme } from "@x402/evm/exact/client";
@@ -40,10 +45,26 @@ export const CONNECT_CELO_MONTHLY = `A free key includes ${BILLING_PLANS.free.mo
 export const CONNECT_CELO_KEY_NOTE =
   "Keep the key in a server environment variable. Leave the key out of browser code.";
 
-export const CONNECT_CELO_CURL = [
-  `curl -s -H "Authorization: Bearer $VET402_API_KEY" \\`,
-  `  "https://vet402.com/api/v1/decision?url=https%3A%2F%2Fgateway.usebuy.ai%2Fchainstack%2Fcelo&method=POST&network=eip155%3A42220"`,
-].join("\n");
+export const CONNECT_CELO_KEYED_HEADING = "Use a key on the server";
+
+export const CONNECT_CELO_KEYED_STEPS = [
+  "Get a free API key.",
+  "Put the secret in a server environment variable named VET402_API_KEY.",
+  `Replace the hook line in the sample below with the @vet402/sdk ${CONNECT_CELO_SDK_KEYED_VERSION} line that passes apiKey.`,
+] as const;
+
+export const CONNECT_CELO_CODE_KEYED = `import { wrapFetchWithPayment, x402Client } from "@x402/fetch";
+import { ExactEvmScheme } from "@x402/evm/exact/client";
+import { privateKeyToAccount } from "viem/accounts";
+import { vet402BeforePaymentHook } from "@vet402/sdk";
+
+const signer = privateKeyToAccount(process.env["EVM_PRIVATE_KEY"] as \`0x\${string}\`);
+const client = new x402Client().register("eip155:42220", new ExactEvmScheme(signer));
+${CONNECT_CELO_HOOK_LINE_KEYED}
+export const payFetch = wrapFetchWithPayment(fetch, client);`;
+
+export const CONNECT_CELO_KEYED_FACTS =
+  "The presign answer is the same as without a key. With a key, each fresh Celo presign answer that names ALLOW, WARN or BLOCK counts once in hook_usage_daily for your key and chain. Those counts appear on the published monthly usage page for eip155:42220. They do not draw from the monthly keyed decision quota on /dashboard/billing.";
 
 // VERDICT_DOCS.WARN ends with a sentence about guards that refuse a WARN. The hook on this page lets a WARN pay, so that sentence is left out here.
 const WARN_GUARD_SENTENCE = " The SDK and the middleware refuse a WARN unless you opt out.";

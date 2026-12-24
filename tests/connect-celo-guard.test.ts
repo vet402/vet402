@@ -88,12 +88,26 @@ test("the page prints every Celo string, before the chooser", () => {
   const page = read("src/app/connect/page.tsx");
   const section = page.slice(page.indexOf("id={CONNECT_CELO_ID}"), page.indexOf("<ConnectChooser"));
   assert.equal(celo.CONNECT_CELO_ID, "celo");
+  const skip = new Set(["CONNECT_CELO_HOOK_LINE", "CONNECT_CELO_HOOK_LINE_KEYED", "CONNECT_CELO_SDK_KEYED_VERSION"]);
   for (const name of Object.keys(celo)) {
-    if (name === "CONNECT_CELO_HOOK_LINE") continue;
+    if (skip.has(name)) continue;
     assert.ok(section.includes(`{${name}`), name);
   }
   assert.ok(celo.CONNECT_CELO_CODE.includes(celo.CONNECT_CELO_HOOK_LINE));
+  assert.ok(celo.CONNECT_CELO_CODE_KEYED.includes(celo.CONNECT_CELO_HOOK_LINE_KEYED));
   assert.match(celo.CONNECT_CELO_CODE, /register\("eip155:42220"/);
+  assert.doesNotMatch(read("src/lib/connect/celo-guard.ts"), /CONNECT_CELO_CURL/);
+  assert.match(section, /connectCeloDecisionCurl/);
+  assert.match(read("src/app/connect/page.tsx"), /getCeloPublicExample/);
+});
+
+test("the keyed hook line matches the workspace SDK apiKey option", () => {
+  const sdk = read("packages/sdk/src/before-payment.ts");
+  assert.match(sdk, /apiKey\?: string/);
+  assert.equal(
+    celo.CONNECT_CELO_HOOK_LINE_KEYED,
+    'client.onBeforePaymentCreation(vet402BeforePaymentHook({ apiKey: process.env["VET402_API_KEY"] }));',
+  );
 });
 
 test("the monthly count and the verdict words come from their sources", () => {
@@ -116,6 +130,9 @@ test("public English: no we/our/us, dash, semicolon or ', not '", () => {
     celo.CONNECT_CELO_PASSES,
     celo.CONNECT_CELO_MONTHLY,
     celo.CONNECT_CELO_KEY_NOTE,
+    celo.CONNECT_CELO_KEYED_HEADING,
+    ...celo.CONNECT_CELO_KEYED_STEPS,
+    celo.CONNECT_CELO_KEYED_FACTS,
   ];
   for (const p of prose) assert.doesNotMatch(p, /\b(we|our|us)\b|[–—;]|, not /i, p);
 });
@@ -134,6 +151,15 @@ test("with two rows for the same payTo, only the first decides, as the page says
   ];
   assert.equal((await sign(verdict("ALLOW", twoRows))).signed, 1);
   assert.match(celo.CONNECT_CELO_STOPS, /checks the first of them only/);
+});
+
+test("the keyless step strings are unchanged", () => {
+  const expected = [
+    "Install the vet402 SDK next to the x402 client. No key is needed for this check.",
+    "Put the key of the paying wallet in EVM_PRIVATE_KEY, a server environment variable. Register the hook once. It runs after your client picks a payment option and before your wallet signs.",
+    "To read a seller's record in your own app, get a free key and call GET /api/v1/decision.",
+  ];
+  assert.deepEqual([...celo.CONNECT_CELO_STEPS], expected);
 });
 
 test("the code names EVM_PRIVATE_KEY as a hex key and the steps say where it lives", () => {

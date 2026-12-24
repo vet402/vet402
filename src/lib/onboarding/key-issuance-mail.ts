@@ -8,6 +8,8 @@ import {
   keyedFirstCallDecisionCurl,
   keyedFirstCallHostedMcpJson,
 } from "@/lib/docs/signup-first-call";
+import { celoExampleDecisionCurl, type CeloPublicExample } from "@/lib/docs/celo-example-snippets";
+import { getCeloPublicExample } from "@/lib/docs/celo-example";
 import { getAccountById } from "@/lib/db/accounts";
 import { sendMail } from "@/lib/mail/send";
 import { SITE_URL, allowedSiteOrigin } from "@/lib/site-url";
@@ -20,6 +22,7 @@ export const KEY_ISSUANCE_MAIL_SUBJECT = "Your vet402 API key is ready";
 export function buildKeyIssuanceMail(input: {
   keyPrefix?: string;
   siteUrl?: string;
+  celoExample?: CeloPublicExample | null;
 }): { subject: string; text: string } {
   const siteUrl = allowedSiteOrigin(input.siteUrl ?? SITE_URL);
   const curl = keyedFirstCallDecisionCurl("YOUR_KEY", siteUrl);
@@ -28,7 +31,7 @@ export function buildKeyIssuanceMail(input: {
     input.keyPrefix !== undefined
       ? `Your key starts with ${input.keyPrefix}. Paste the full secret you copied on screen wherever this message says YOUR_KEY.`
       : "Paste the full secret you copied on screen wherever this message says YOUR_KEY.";
-  const text = [
+  const lines = [
     "Hi,",
     "",
     "Here is how to make a first keyed call with the API key you just created.",
@@ -37,6 +40,11 @@ export function buildKeyIssuanceMail(input: {
     "",
     "One line (resolve, then decision):",
     curl,
+  ];
+  if (input.celoExample) {
+    lines.push("", "On Celo:", celoExampleDecisionCurl("YOUR_KEY", siteUrl, input.celoExample));
+  }
+  lines.push(
     "",
     "MCP client config (Cursor or Claude Desktop, HTTP transport):",
     mcp,
@@ -46,7 +54,8 @@ export function buildKeyIssuanceMail(input: {
     "If you did not create this key, you can ignore this email.",
     "",
     "vet402",
-  ].join("\n");
+  );
+  const text = lines.join("\n");
   return { subject: KEY_ISSUANCE_MAIL_SUBJECT, text };
 }
 
@@ -56,12 +65,14 @@ export function queueKeyIssuanceMail(input: {
   siteUrl?: string;
   /** Signup shows the full secret on screen; skip mailing even a prefix hint. */
   omitKeyPrefix?: boolean;
+  celoExample?: CeloPublicExample | null;
 }): void {
   const to = input.to.trim();
   if (!to) return;
   const mail = buildKeyIssuanceMail({
     keyPrefix: input.omitKeyPrefix ? undefined : apiKeyMailPrefix(input.apiKey),
     siteUrl: input.siteUrl,
+    celoExample: input.celoExample ?? null,
   });
   void sendMail({
     to,
@@ -87,14 +98,20 @@ export function scheduleKeyIssuanceMailForUser(input: {
   try {
     runAfterResponse(async () => {
       const account = await getAccountById(input.userId);
-      if (account?.email) {
-        queueKeyIssuanceMail({
-          to: account.email,
-          apiKey: input.apiKey,
-          siteUrl: input.siteUrl,
-          omitKeyPrefix: true,
-        });
+      if (!account?.email) return;
+      let celoExample: CeloPublicExample | null = null;
+      try {
+        celoExample = await getCeloPublicExample();
+      } catch (error) {
+        logAndSwallowSafe("key-issuance-mail.celo_example")(error);
       }
+      queueKeyIssuanceMail({
+        to: account.email,
+        apiKey: input.apiKey,
+        siteUrl: input.siteUrl,
+        omitKeyPrefix: true,
+        celoExample,
+      });
     });
   } catch (error) {
     logAndSwallowSafe("key-issuance-mail.schedule")(error);

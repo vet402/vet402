@@ -20,17 +20,21 @@ import {
 import { keylessUtcDayCapConnectSentence } from "@/lib/api/keyless-limits";
 import {
   CONNECT_CELO_CODE,
-  CONNECT_CELO_CURL,
+  CONNECT_CELO_CODE_KEYED,
   CONNECT_CELO_HEADING,
   CONNECT_CELO_ID,
   CONNECT_CELO_INSTALL,
   CONNECT_CELO_KEY_NOTE,
+  CONNECT_CELO_KEYED_FACTS,
+  CONNECT_CELO_KEYED_HEADING,
+  CONNECT_CELO_KEYED_STEPS,
   CONNECT_CELO_MONTHLY,
   CONNECT_CELO_PASSES,
   CONNECT_CELO_STEPS,
   CONNECT_CELO_STOPS,
   CONNECT_CELO_VERDICTS,
 } from "@/lib/connect/celo-guard";
+import { connectCeloDecisionCurl, getCeloPublicExample } from "@/lib/docs/celo-example";
 import { breadcrumbJsonLd, pageMetadata, webPageJsonLd } from "@/lib/seo";
 import { safeJsonLd } from "@/lib/util/json-ld";
 import styles from "./connect.module.css";
@@ -46,6 +50,7 @@ export const metadata: Metadata = pageMetadata({
 });
 
 export default async function ConnectPage() {
+  const celoExample = await getCeloPublicExample();
   const keylessUtcCap = keylessUtcDayCapConnectSentence();
   const nonce = (await headers()).get("x-nonce") ?? undefined;
   const breadcrumb = breadcrumbJsonLd([
@@ -300,8 +305,28 @@ export default async function ConnectPage() {
               . {CONNECT_CELO_MONTHLY} {CONNECT_CELO_KEY_NOTE}
             </li>
           </ol>
-          <MonoCode code={CONNECT_CELO_CURL} label="curl a Celo seller decision" />
+          {celoExample ? (
+            <MonoCode code={connectCeloDecisionCurl(celoExample)} label="curl a Celo seller decision" />
+          ) : null}
           <p className={styles.intro}>{CONNECT_CELO_VERDICTS}</p>
+          <h3 className={styles.sectionHeading}>{CONNECT_CELO_KEYED_HEADING}</h3>
+          <ol className={styles.steps}>
+            <li>
+              <span className={styles.mark}>1.</span> {CONNECT_CELO_KEYED_STEPS[0]}{" "}
+              <Link href={CONNECT_SIGNUP_HREF} className={styles.link}>
+                Get API key
+              </Link>
+              .
+            </li>
+            <li>
+              <span className={styles.mark}>2.</span> {CONNECT_CELO_KEYED_STEPS[1]}
+            </li>
+            <li>
+              <span className={styles.mark}>3.</span> {CONNECT_CELO_KEYED_STEPS[2]}
+            </li>
+          </ol>
+          <MonoCode code={CONNECT_CELO_CODE_KEYED} label="TypeScript: presign with a server API key" />
+          <p className={styles.intro}>{CONNECT_CELO_KEYED_FACTS}</p>
         </section>
 
         <ConnectChooser choices={CONNECT_CHOICES} signupHref={CONNECT_SIGNUP_HREF} />

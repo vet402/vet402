@@ -9,6 +9,7 @@ import { track } from "@/lib/analytics";
 import { signupAction, type SignupState } from "./actions";
 import { buttonClass } from "@/components/ui/Button";
 import { FirstCallSnippets } from "@/components/dashboard/FirstCallSnippets";
+import type { CeloPublicExample } from "@/lib/docs/celo-example-snippets";
 import { BILLING_PLANS } from "@/lib/billing/plans";
 import { keylessDecisionPerMinute } from "@/lib/api/keyless-limits";
 
@@ -70,9 +71,16 @@ type SignupPageClientProps = {
   limitRef?: string;
   /** Allowlisted page origin from the server render. */
   origin: string;
+  celoExample?: CeloPublicExample | null;
 };
 
-export default function SignupPageClient({ keylessDailySuccessFragment, keylessDailyNote, limitRef, origin }: SignupPageClientProps) {
+export default function SignupPageClient({
+  keylessDailySuccessFragment,
+  keylessDailyNote,
+  limitRef,
+  origin,
+  celoExample,
+}: SignupPageClientProps) {
   const [inviteCode, setInviteCode] = useState("");
   const [inviteRequired, setInviteRequired] = useState(false);
   // 2026-08-06 (L5 legal review): explicit clickwrap consent — an unticked-by-
@@ -185,7 +193,7 @@ export default function SignupPageClient({ keylessDailySuccessFragment, keylessD
             {keylessDailySuccessFragment ? `. ${keylessDailySuccessFragment}` : ""}. With this key it
             draws on your monthly quota of {FREE_MONTHLY_SCORE_LOOKUPS} lookups instead.
           </p>
-          <FirstCallSnippets apiKey={apiKey} origin={origin} />
+          <FirstCallSnippets apiKey={apiKey} origin={origin} celoExample={celoExample} />
           <p className="doc-p">
             Prefer the browser? Open a public{" "}
             <Link href={`/payee/${SAMPLE_WALLET}`} className="doc-link">
