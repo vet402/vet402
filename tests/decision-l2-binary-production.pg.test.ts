@@ -191,7 +191,7 @@ if (!TEST_DB) {
     assert.equal(checkRes.status, 200);
     const checkBody = (await checkRes.json()) as { recommendation: string | null; reason_codes?: string[] };
     assert.equal(checkBody.recommendation, "ALLOW");
-    assert.ok(checkBody.reason_codes.includes("l2_conform_binary_media"));
+    assert.ok(checkBody.reason_codes?.includes("l2_conform_binary_media"));
 
     for (const id of [idA, idB]) {
       const card = await readRecordPageCheck(URL, { observatoryId: id, timeoutMs: 30_000 });
