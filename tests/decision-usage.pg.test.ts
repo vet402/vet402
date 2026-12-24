@@ -689,9 +689,9 @@ if (!TEST_DB) {
         { owner_relation: "prezenti_grantee", owners: 3, calls: 12, hook_calls: 0 },
       ]);
       const page = renderToStaticMarkup(await pageMod.default({ searchParams: Promise.resolve({ chain: "eip155:42220", month: large }) }));
-      assert.match(page, /<td>prezenti_grantee<\/td><td>3<\/td><td>12<\/td>/);
+      assert.match(page, /<td>prezenti_grantee<\/td><td>3<\/td><td>12<\/td><td>0<\/td>/);
       const pageSmall = renderToStaticMarkup(await pageMod.default({ searchParams: Promise.resolve({ chain: "eip155:42220", month: small }) }));
-      assert.match(pageSmall, /<td>prezenti_grantee<\/td><td>&lt;3<\/td><td>withheld<\/td>/);
+      assert.match(pageSmall, /<td>prezenti_grantee<\/td><td>&lt;3<\/td><td>withheld<\/td><td>withheld<\/td>/);
       assert.doesNotMatch(pageSmall, /usage-prezenti/);
 
       // アカウントを消すと、区分は relation_snapshot に残る（広げた CHECK を通る）。

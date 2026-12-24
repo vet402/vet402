@@ -129,13 +129,13 @@ export default async function UsageMonthlyPage({
   return (
     <main className="px-4 pt-8 pb-4 sm:px-6 md:px-8 md:pt-12">
       <article className="sheet">
-        <h1 className="page-title mt-8">Decision call counts</h1>
+        <h1 className="page-title mt-8">Decision and payment hook call counts</h1>
         <p className="doc-p">
-          This page sums decision API answers made with a key, for one published chain and one closed UTC month. The
+          This page sums decision API answers and payment hook answers made with a key, each in its own column, for one published chain and one closed UTC month. The
           figures are stored on the first read after 00:00 UTC on the 3rd day of the next month, and later reads return
-          that stored copy. Answers are grouped by relation. A labeled relation shows the number of owners and the
-          number of calls. Fewer than 3 owners shows &lt;3 and leaves the call count off this page. An unclassified
-          relation leaves the call count off this page. This table lists keyed decision answers. Key-less call
+          that stored copy. Answers are grouped by relation. A labeled relation shows the number of owners and
+          both call counts. Fewer than 3 owners shows &lt;3 and leaves both call counts off this page. An unclassified
+          relation leaves both call counts off this page. This table lists keyed decision answers and keyed payment hook answers. Key-less call
           counts by network are kept in client_usage_daily_network and are not listed on this page. Relation is
           a label an operator sets by hand. A new key of the same account takes the label its other keys already
           share, revoked keys included. This table leaves no relation out. Keys labeled self and related have their own

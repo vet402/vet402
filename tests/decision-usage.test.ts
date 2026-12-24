@@ -227,7 +227,7 @@ test("公開の月次ページは noindex で、ポリシーは鍵なしを元�
   assert.match(privacy, /This table lists keyed decision answers/);
   assert.match(privacy, /Key-less call counts by network are kept in <code>client_usage_daily_network<\/code> and are not listed here/);
   assert.match(privacy, /A labeled relation with fewer than 3 owners shows/);
-  assert.match(privacy, /An unclassified relation shows the number of owners and leaves the call count out/);
+  assert.match(privacy, /An unclassified relation shows the number of owners and leaves both call counts out/);
   assert.match(privacy, /The first read at or after 00:00 UTC on the 3rd day of the next month stores the figures/);
   assert.match(privacy, /The table leaves out the key, the email address, and the name/);
   assert.match(privacy, /replaces the key id on these rows with a new random id/);

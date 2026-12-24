@@ -386,21 +386,31 @@ export default async function PrivacyPage() {
               billing count in <code>api_usage</code> keeps the original key id and is kept as a
               billing record.
             </li>
+            {/* 2026-12-24: 鍵つきの支払い前 hook（POST /api/v1/check/presign）の件数。src/lib/api/hook-usage.ts。課金と無料枠は変えない。 */}
+            <li>
+              <strong>Keyed payment hook counts</strong> (<code>hook_usage_daily</code>, since 2026-12-24): for answers
+              from <code>POST /api/v1/check/presign</code> made with an API key, a count per key, per UTC day and per
+              chain that the caller chose. The row holds no email address, no name, no URL and no payment terms, and it
+              is kept apart from the usage meter for billing. Deleting an account replaces the key id and the owner id on
+              these rows in the same way as on the keyed decision counts, and the relation label and the count for each
+              UTC day remain
+            </li>
             <li>
               <strong>Public monthly table</strong> (
               <a className="doc-link" href="/usage/monthly">
                 /usage/monthly
               </a>
               , <code>/api/v1/usage/monthly</code>): for one chain on the published list, decision
-              answers made with a key are summed by relation for a UTC month after that month has
+              answers and payment hook answers made with a key are summed separately by relation for a UTC month after that month has
               closed. The first read at or after 00:00 UTC on the 3rd day of the next month stores
               the figures, and later reads return that stored copy. The relations are{" "}
               <code>self</code>, <code>related</code>, <code>external</code>,{" "}
               <code>prezenti_grantee</code>, and unclassified. A
-              labeled relation shows the number of owners and the number of calls. A labeled relation
-              with fewer than 3 owners shows {"<3"} and leaves the call count out. An unclassified
-              relation shows the number of owners and leaves the call count out. Fewer than 3
-              unclassified owners shows {"<3"}. This table lists keyed decision answers. Key-less
+              labeled relation shows the number of owners and both call counts. An owner with both kinds
+              of answers counts once. A labeled relation
+              with fewer than 3 owners shows {"<3"} and leaves both call counts out. An unclassified
+              relation shows the number of owners and leaves both call counts out. Fewer than 3
+              unclassified owners shows {"<3"}. This table lists keyed decision answers and keyed payment hook answers. Key-less
               call counts by network are kept in <code>client_usage_daily_network</code> and are not
               listed here. The table leaves out the key, the email address, and the name.
             </li>
@@ -594,6 +604,7 @@ export default async function PrivacyPage() {
             Keyed decision counts are kept without an expiry date. Each row is a count for one key
             id, one UTC day and one chain, and a row whose key id was replaced with a new random id
             at account deletion still holds that count. The row holds no email address and no name.
+            Keyed payment hook counts are kept in the same way.
           </p>
           <p>
             Keyed and paid API call counts are kept without an expiry date. Each row is a count for one

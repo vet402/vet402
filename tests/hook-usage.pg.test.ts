@@ -454,6 +454,23 @@ if (!TEST_DB) {
     assert.equal(published[0]?.calls, 4);
     assert.equal(published[0]?.hook_calls, 0);
     console.log(`#4b monthly without hook table stored decision=${published[0]?.calls} hook=0`);
+    // 列も無い DB（SQL を流す前）でも、締まった月は判定の件数だけで固定できる。
+    await db.execute(sql`ALTER TABLE decision_usage_monthly_published DROP COLUMN IF EXISTS hook_calls`);
+    await db.execute(
+      sql`INSERT INTO decision_usage_daily (day, api_key_id, chain, count) VALUES ('2026-09-05'::date, ${keyId}::uuid, 'eip155:42220', 7)`,
+    );
+    const noColumn = parseMonthlyUsageQuery("eip155:42220", "2026-09");
+    assert.equal(noColumn.ok, true);
+    if (!noColumn.ok) return;
+    const older = await loadMonthlyDecisionUsage(noColumn, new Date("2026-11-04T00:00:00.000Z"));
+    assert.equal(older.relations.find((r) => r.owner_relation === "external")?.owners, "<3");
+    const storedNoColumn = rowsOf<{ calls: number }>(
+      await db.execute(
+        sql`SELECT calls::int AS calls FROM decision_usage_monthly_published
+            WHERE month = '2026-09-01'::date AND chain = 'eip155:42220' AND relation = 'external'`,
+      ),
+    );
+    assert.equal(storedNoColumn[0]?.calls, 7);
     execFileSync(
       "psql",
       [TEST_DB, "-v", "ON_ERROR_STOP=1", "-f", join(process.cwd(), "scripts/sql/2026-12-24-hook-usage-daily.sql")],
@@ -512,15 +529,16 @@ if (!TEST_DB) {
     assert.equal(parsed.ok, true);
     if (!parsed.ok) return;
     await loadMonthlyDecisionUsage(parsed, new Date("2026-11-04T00:00:00.000Z"));
-    const published = rowsOf<{ calls: number; hook_calls: number }>(
+    const published = rowsOf<{ owners: number; calls: number; hook_calls: number }>(
       await db.execute(
-        sql`SELECT calls::int AS calls, hook_calls::int AS hook_calls
+        sql`SELECT owners::int AS owners, calls::int AS calls, hook_calls::int AS hook_calls
             FROM decision_usage_monthly_published
             WHERE month = '2026-10-01'::date AND chain = 'eip155:42220' AND relation = 'external'`,
       ),
     );
     assert.equal(published[0]?.calls, 2);
     assert.equal(published[0]?.hook_calls, 3);
+    assert.equal(published[0]?.owners, 1);
     console.log(`#5 monthly external decision=${published[0]?.calls} hook=${published[0]?.hook_calls}`);
   });
 }
