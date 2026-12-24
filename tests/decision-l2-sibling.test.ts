@@ -148,7 +148,7 @@ test("(f) pickL2Delivery: 兄弟 conform のとき観測時刻は兄弟の attem
 test("(e) exampleQuerySibling は兄弟 L2 に使わない", () => {
   const sib = { ...l2Row(2, "match"), siblingListing: true, exampleQuerySibling: true, endpointId: SIB };
   assert.equal(
-    pickL2Delivery({ purchases: [sib], declaredSchema: DECL, method: "GET", declaredInput: null }),
+    pickL2Delivery({ purchases: [sib], declaredSchema: DECL }, null),
     null,
   );
 });
@@ -306,5 +306,32 @@ test("(l) 自身に届いた行があるが L2 非読取のとき兄弟に落と
     siblingDeclaredSchemaByEndpointId: { [SIB]: DECL },
   });
   assert.equal(facts.l2.status, "not_checked");
+  assert.notEqual(out.l2FromSibling, true);
+});
+test("(m) 兄弟の目録が出力を宣言していない見本 match → no_required_keys が付く・宣言していれば付かない", () => {
+  const cases: [unknown, boolean][] = [
+    [{ properties: { input: {} } }, true],
+    [AGENTDATA_CATALOG, false],
+  ];
+  for (const [sibSchema, marked] of cases) {
+    const sib = siblingExampleMatch(2, { balances: [], chain: "base" });
+    const { d } = decideInput([sib], {
+      declaredSchema: AGENTDATA_CATALOG,
+      siblingDeclaredSchemaByEndpointId: { [SIB]: sibSchema },
+    });
+    assert.equal(d.recommendation, "ALLOW");
+    assert.equal(d.reason_codes.includes("l2_conform_no_required_keys"), marked);
+  }
+});
+
+test("(n) 窓外の自身の配達は、保留の形でも今までどおり読む（兄弟へ移らない）", () => {
+  const sib = { ...l2Row(2, "match"), siblingListing: true, endpointId: SIB };
+  const ownHeld: PurchaseInput = { ...l2Row(50, "mismatch"), httpStatusPaid: 422 };
+  const { facts, out } = decideInput([], {
+    lastDeliveryOutsideWindow: ownHeld,
+    siblingDeclaredSchemaByEndpointId: { [SIB]: DECL },
+    purchases: [sib],
+  });
+  assert.equal(facts.l2.status, "mismatch");
   assert.notEqual(out.l2FromSibling, true);
 });

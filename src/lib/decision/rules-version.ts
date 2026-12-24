@@ -58,11 +58,11 @@ export const FIND_JOB_FIT_RULES_ROW = { version: "2026-12-12.2", effectiveAtUtc:
 export const FIND_JOB_GATE_RULES_ROW = { version: "2026-12-12.3", effectiveAtUtc: "2026-12-12T01:00:00.000Z" } as const;
 
 /**
- * 2026-12-24.1  この出品に L2 を読める配達が無いときだけ、同じ resource・pay_to・network の兄弟行の最新の
- *               読める配達の照合が match なら l2 = conform（目録の必須キーが兄弟の照合宣言に含まれるときだけ）。
- *               兄弟が mismatch・not_checked なら l2_not_checked のまま。自身に読める配達があれば自身だけを読む。
+ * 2026-12-24.1  この出品自身の配達が 1 つも無いときだけ、同じ resource・pay_to・network の兄弟行の最新の読める配達を
+ *               L2 に読む。match のとき l2 = conform にするのは、402 の output schema で照合した・目録の必須キーが 0・
+ *               照合した宣言が目録の必須キーを全部含む、のどれか。それ以外は今までどおりの語のまま。
  */
-export const L2_SIBLING_DELIVERY_RULES_ROW = { version: "2026-12-24.1", effectiveAtUtc: "2026-12-24T15:00:00.000Z" } as const;
+export const L2_SIBLING_DELIVERY_RULES_ROW = { version: "2026-12-24.1", effectiveAtUtc: "2026-12-24T10:00:00.000Z" } as const;
 
 export const LATER_RULES_ROWS: readonly { version: string; effectiveAtUtc: string }[] = [
   { version: "2026-12-08.1", effectiveAtUtc: "2026-12-08T00:00:00.000Z" },

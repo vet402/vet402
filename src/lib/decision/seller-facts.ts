@@ -41,7 +41,6 @@ import {
   catalogDeclaresOutput,
   catalogRequiredKeysCoveredBySiblingL2,
   legacyL2SchemaOf,
-  l2ConformNoRequiredKeysFromSiblingL2,
   l2RequiredKeysOf,
 } from "@/lib/observatory/l2-check";
 import { purchaseId as toPurchaseId } from "@/lib/ids/canonical";
@@ -377,7 +376,7 @@ export function isL2ReadableDelivery(p: PurchaseInput): boolean {
 
 /** 窓の中で L2 を読める最後の配達（新しい順）。facts.l1.n_delivered と同じ述語から、取りに行って届いた 202 を除いたもの。 */
 function latestDeliveredInWindow(purchases: readonly PurchaseInput[]): PurchaseInput | null {
-  return latestOwnL2ReadableInWindow(purchases);
+  return purchases.find((p) => isOwnListingPurchase(p) && isL2ReadableDelivery(p) && !isInconclusive(p)) ?? null;
 }
 
 function l2ReadableSigned(p: PurchaseInput): boolean {
@@ -389,21 +388,8 @@ export function isSiblingL2FallbackCandidate(p: PurchaseInput): boolean {
   return p.siblingListing === true && p.exampleQuerySibling !== true;
 }
 
-function latestOwnL2ReadableInWindow(purchases: readonly PurchaseInput[]): PurchaseInput | null {
-  return purchases.find((p) => isOwnListingPurchase(p) && l2ReadableSigned(p)) ?? null;
-}
-
 function latestSiblingL2ReadableInWindow(purchases: readonly PurchaseInput[]): PurchaseInput | null {
   return purchases.find((p) => isSiblingL2FallbackCandidate(p) && l2ReadableSigned(p)) ?? null;
-}
-
-function ownHasAnyL2ReadableDelivery(
-  purchases: readonly PurchaseInput[],
-  lastDeliveryOutsideWindow: PurchaseInput | null | undefined,
-): boolean {
-  if (latestOwnL2ReadableInWindow(purchases) !== null) return true;
-  const outside = lastDeliveryOutsideWindow ?? null;
-  return outside !== null && isOwnListingPurchase(outside) && l2ReadableSigned(outside);
 }
 
 /** 自身の届いた配達が 1 行でもあれば兄弟の L2 は読まない（L2 用に読めない行だけが在っても）。 */
@@ -430,17 +416,17 @@ function latestSiblingL2Readable(
 export type L2DeliveryPick = { delivery: PurchaseInput; fromSibling: boolean };
 
 /**
- * L2 を読む配達 1 行。自身に読める配達があれば自身だけ。無ければ兄弟の match だけ（必須キー照合後）。
+ * L2 を読む配達 1 行。own はこの出品自身の最後の配達（選び方は兄弟を読む前と同じ・assembleSellerFacts）で、あればそれだけを読む。
+ * 自身の配達が 1 つも無いときだけ、兄弟の最新の読める配達を読み、match のときだけ使う。
  */
-export function pickL2Delivery(input: Pick<SellerFactsInput, "purchases" | "declaredSchema" | "method" | "declaredInput" | "lastDeliveryOutsideWindow" | "lastSiblingL2DeliveryOutsideWindow" | "siblingDeclaredSchemaByEndpointId">): L2DeliveryPick | null {
-  const ownInWindow = latestOwnL2ReadableInWindow(input.purchases);
-  const ownOutside =
-    input.lastDeliveryOutsideWindow && isOwnListingPurchase(input.lastDeliveryOutsideWindow) && l2ReadableSigned(input.lastDeliveryOutsideWindow)
-      ? input.lastDeliveryOutsideWindow
-      : null;
-  const own = ownInWindow ?? ownOutside;
+export function pickL2Delivery(
+  input: Pick<
+    SellerFactsInput,
+    "purchases" | "declaredSchema" | "lastDeliveryOutsideWindow" | "lastSiblingL2DeliveryOutsideWindow" | "siblingDeclaredSchemaByEndpointId"
+  >,
+  own: PurchaseInput | null,
+): L2DeliveryPick | null {
   if (own) return { delivery: own, fromSibling: false };
-
   if (ownHasAnyDelivered(input.purchases, input.lastDeliveryOutsideWindow)) return null;
 
   const sibling = latestSiblingL2Readable(input.purchases, input.lastSiblingL2DeliveryOutsideWindow);
@@ -676,7 +662,11 @@ export function assembleSellerFacts(input: SellerFactsInput, opts?: AssembleSell
   let l2Detail: PurchaseInput["l2Detail"] = null;
   let l2ConformNoRequiredKeys = false;
   let l2FromSibling = false;
-  const l2Pick = pickL2Delivery(input);
+  // 2026-12-24: 自身の行の選び方は変えない。兄弟を読むのは、自身の配達が 1 つも無いときだけ。
+  const l2Pick = pickL2Delivery(
+    input,
+    delivered.find((p) => isOwnListingPurchase(p) && isL2ReadableDelivery(p)) ?? input.lastDeliveryOutsideWindow ?? null,
+  );
   const lastDelivered = l2Pick?.delivery ?? null;
   if (l2Pick?.fromSibling) l2FromSibling = true;
   if (lastDelivered) {
@@ -705,11 +695,9 @@ export function assembleSellerFacts(input: SellerFactsInput, opts?: AssembleSell
             (lastDelivered.endpointId && input.siblingDeclaredSchemaByEndpointId
               ? input.siblingDeclaredSchemaByEndpointId[lastDelivered.endpointId]
               : null) ?? null;
-          l2ConformNoRequiredKeys = l2ConformNoRequiredKeysFromSiblingL2(
-            lastDelivered.l2Detail,
-            sibSchema,
-            input.declaredSchema,
-          );
+          // 照合は兄弟の購入の時に行ったので、必須の欄を見たかは兄弟の目録で決まる（この出品の目録ではない）。
+          l2ConformNoRequiredKeys =
+            l2RequiredKeysOf({ l2Detail: lastDelivered.l2Detail, l2Reading: "match" }, sibSchema) === "none";
         } else {
           l2ConformNoRequiredKeys =
             l2RequiredKeysOf({ l2Detail: lastDelivered.l2Detail, l2Reading: "match" }, input.declaredSchema) === "none";
@@ -801,7 +789,7 @@ export function assembleSellerFacts(input: SellerFactsInput, opts?: AssembleSell
   if (opts?.out) {
     opts.out.l2ConformNoRequiredKeys = l2ConformNoRequiredKeys;
     opts.out.l2FromSibling = l2FromSibling;
-    opts.out.l2SourceDelivery = lastDelivered;
+    opts.out.l2SourceDelivery = l2FromSibling ? lastDelivered : null;
   }
   return facts;
 }
@@ -1389,7 +1377,7 @@ export async function loadSellerFacts(endpointUuid: string, opts: LoadSellerFact
       `),
     );
     for (const r of schemaRows) siblingDeclaredSchemaByEndpointId[r.id] = r.declared_schema ?? null;
-    if (!ownHasAnyL2ReadableDelivery(purchases, lastDeliveryOutsideWindow)) {
+    if (!ownHasAnyDelivered(purchases, lastDeliveryOutsideWindow)) {
       const row = await fetchLastDeliveredPurchaseRow(db, resourceIdSiblingIds);
       lastSiblingL2DeliveryOutsideWindow = row ? purchaseInputFromL1WindowRow(row, sides, ep.id) : null;
     }

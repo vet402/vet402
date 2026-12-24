@@ -133,30 +133,10 @@ export function catalogRequiredKeysCoveredBySiblingL2(
   const siblingCatalogMissing =
     siblingCatalogDeclaredSchema === null || siblingCatalogDeclaredSchema === undefined;
   if (siblingCatalogMissing) {
-    const checked = siblingL2CheckedDeclarationWhenSiblingCatalogNull(l2Detail);
-    if (checked === "live_schema") return true;
-    if (checked === "example") return null;
-    return null;
+    // 402 の output schema での照合は、この出品自身を買ったときと同じ宣言（402 が先・目録は予備）。
+    return siblingL2CheckedDeclarationWhenSiblingCatalogNull(l2Detail) === "live_schema" ? true : null;
   }
-  const exampleHash = l2Detail?.liveOutputExample?.exampleHash ?? null;
-  if (exampleHash !== null && declHash === exampleHash) return null;
   return null;
-}
-
-/**
- * 兄弟行の配達から l2_conform_no_required_keys を付けるか（自身の行の読み方は l2RequiredKeysOf のまま）。
- */
-export function l2ConformNoRequiredKeysFromSiblingL2(
-  l2Detail: Pick<L2Detail, "declarationHash" | "liveOutputExample"> | null | undefined,
-  siblingCatalogDeclaredSchema: unknown,
-  catalogDeclaredSchema: unknown,
-): boolean {
-  const siblingCatalogMissing =
-    siblingCatalogDeclaredSchema === null || siblingCatalogDeclaredSchema === undefined;
-  if (!siblingCatalogMissing) {
-    return l2RequiredKeysOf({ l2Detail, l2Reading: "match" }, catalogDeclaredSchema) === "none";
-  }
-  return siblingL2CheckedDeclarationWhenSiblingCatalogNull(l2Detail) === "example";
 }
 
 /**
