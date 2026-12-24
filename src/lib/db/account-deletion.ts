@@ -9,7 +9,7 @@
 //   x402_payee_watchers・customer_lists（その鍵の自分用の一覧。全体の blacklist は api_key_id が NULL なので入らない）・
 //   api_key_entry・key_onboarding_mail
 // 切り離すもの:
-//   decision_usage_daily … 鍵ごとに新しい uuid、持ち主は 1 つの新しい uuid（owner_snapshot）。件数と区分は残る
+//   decision_usage_daily と hook_usage_daily … 鍵ごとに新しい uuid、持ち主は 1 つの新しい uuid（owner_snapshot）。件数と区分は残る
 //   trust_events（問い合わせの記録）… api_key_id を NULL にする。行は保持期間どおり purge-logs が消す
 //     （鍵の無い行を free の 90 日で消す文は src/lib/cron/log-retention.ts。2026-12-08 privacy D1 まではこの行を拾えていなかった）
 // 触らないもの（プライバシーポリシーどおり、または金の記録）:
@@ -20,7 +20,7 @@
 //   Stripe の顧客 / 購読がある・有料プラン・前払いを買ったことがある → billing_attached を返し、サポートへ。
 // 判定と書き込みは同じ 1 文の中なので、判定の後に状態が変わる隙は無い。
 // ============================================================
-import { sql } from "drizzle-orm";
+import { sql, type SQL } from "drizzle-orm";
 import { getDb } from "./client";
 
 export type AccountDeletionResult =
@@ -49,11 +49,40 @@ function num(value: unknown): number {
  * ownerId（api_keys.user_id）の鍵とアカウントを消す。呼ぶ前に本人であることを確かめておくこと
  * （src/app/api/dashboard/account/route.ts が、セッションと、その場で入れ直した鍵の両方を見る）。
  */
-export async function deleteAccountForOwner(ownerId: string): Promise<AccountDeletionResult> {
-  const db = getDb();
-  if (!db) throw new Error("DATABASE_URL is not configured");
+async function hookUsageDailyPresent(db: NonNullable<ReturnType<typeof getDb>>): Promise<boolean> {
+  const row = rowsOf(await db.execute(sql`SELECT to_regclass('public.hook_usage_daily') IS NOT NULL AS ok`))[0] as
+    | { ok: boolean }
+    | undefined;
+  return row?.ok === true;
+}
 
-  const raw = await db.execute(sql`
+function accountDeletionSql(ownerId: string, withHook: boolean): SQL {
+  const hookRekeyed = withHook
+    ? sql`
+    hook_rekeyed AS (
+      UPDATE hook_usage_daily AS d
+         SET api_key_id = a.new_id,
+             relation_snapshot = a.owner_relation,
+             owner_snapshot = (SELECT new_owner FROM go)
+        FROM assigned a
+       WHERE d.api_key_id = a.old_id
+      RETURNING 1
+    ),
+    hook_owner AS (
+      UPDATE hook_usage_daily
+         SET owner_snapshot = (SELECT new_owner FROM go)
+       WHERE owner_snapshot = ${ownerId}::uuid
+         AND EXISTS (SELECT 1 FROM go)
+         AND api_key_id NOT IN (SELECT old_id FROM assigned)
+      RETURNING 1
+    ),`
+    : sql``;
+  const usageRowsCount = withHook
+    ? sql`((SELECT count(*) FROM usage_rekeyed) + (SELECT count(*) FROM usage_owner)
+        + (SELECT count(*) FROM hook_rekeyed) + (SELECT count(*) FROM hook_owner))::int`
+    : sql`((SELECT count(*) FROM usage_rekeyed) + (SELECT count(*) FROM usage_owner))::int`;
+
+  return sql`
     WITH
     doomed_keys AS (
       SELECT id, owner_relation, plan FROM api_keys WHERE user_id = ${ownerId}::uuid
@@ -92,6 +121,7 @@ export async function deleteAccountForOwner(ownerId: string): Promise<AccountDel
          AND api_key_id NOT IN (SELECT old_id FROM assigned)
       RETURNING 1
     ),
+    ${hookRekeyed}
     logs_unlinked AS (
       UPDATE trust_events SET api_key_id = NULL
        WHERE api_key_id IN (SELECT old_id FROM assigned)
@@ -115,7 +145,7 @@ export async function deleteAccountForOwner(ownerId: string): Promise<AccountDel
       (SELECT count(*) FROM blocked)::int AS blocked,
       (SELECT count(*) FROM keys_gone)::int AS keys,
       (SELECT count(*) FROM account_gone)::int AS accounts,
-      ((SELECT count(*) FROM usage_rekeyed) + (SELECT count(*) FROM usage_owner))::int AS usage_rows,
+      ${usageRowsCount} AS usage_rows,
       (SELECT count(*) FROM logs_unlinked)::int AS logs,
       (SELECT count(*) FROM entry_gone)::int AS entries,
       (SELECT count(*) FROM mail_gone)::int AS mails,
@@ -124,7 +154,14 @@ export async function deleteAccountForOwner(ownerId: string): Promise<AccountDel
       (SELECT count(*) FROM watchlist_gone)::int AS watchlist,
       (SELECT count(*) FROM watchers_gone)::int AS watchers,
       (SELECT count(*) FROM lists_gone)::int AS lists
-  `);
+  `;
+}
+
+export async function deleteAccountForOwner(ownerId: string): Promise<AccountDeletionResult> {
+  const db = getDb();
+  if (!db) throw new Error("DATABASE_URL is not configured");
+  const withHook = await hookUsageDailyPresent(db);
+  const raw = await db.execute(accountDeletionSql(ownerId, withHook));
 
   const row = rowsOf(raw)[0] ?? {};
   if (num(row.blocked) > 0) return { status: "billing_attached" };

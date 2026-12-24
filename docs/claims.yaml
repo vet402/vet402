@@ -871,18 +871,18 @@ claims:
     verified_at: 2026-12-14
   - id: privacy_monthly_table_unclassified_omits_calls
     surface: src/app/legal/privacy/page.tsx
-    quote: "An unclassified relation shows the number of owners and leaves the call count out."
-    means: "未分類は件数を出さない。3 人未満なら人数は <3。鍵を作れば入れる区分なので、件数の合計は出さない"
+    quote: "An unclassified relation shows the number of owners and leaves both call counts out."
+    means: "未分類は判定と支払い前 hook の件数をどちらも出さない。3 人未満なら人数は <3。鍵を作れば入れる区分なので、件数の合計は出さない"
     check: null
     why_unverifiable: "出力の形の約束。tests/decision-usage.pg.test.ts が未分類の <3 と、3 人以上でも件数が無いことを固定する"
-    verified_at: 2026-10-26
+    verified_at: 2026-12-24
   - id: privacy_monthly_table_omits_keyless_chain_counts
     surface: src/app/legal/privacy/page.tsx
-    quote: "This table lists keyed decision answers"
-    means: "公開の月次表は鍵ありの判定だけを載せる。鍵なしで network が分かる呼び出しは 2026-11-26 から client_usage_daily_network に日・client・route・network・件数で数え、月次表には載せない"
+    quote: "This table lists keyed decision answers and keyed payment hook answers."
+    means: "公開の月次表は鍵ありの判定と、鍵ありの支払い前 hook（2026-12-24 から）を別の列で載せる。鍵なしで network が分かる呼び出しは 2026-11-26 から client_usage_daily_network に日・client・route・network・件数で数え、月次表には載せない"
     check: null
     why_unverifiable: "保存と公開の約束。tests/client-usage.pg.test.ts が client_usage_daily_network の列を day / client / route / network / count に固定し、tests/decision-usage.pg.test.ts が月次の公開 JSON に鍵なしが無いことを固定する"
-    verified_at: 2026-11-26
+    verified_at: 2026-12-24
   - id: privacy_deleted_account_counts_as_one_owner
     surface: src/app/legal/privacy/page.tsx
     quote: "so the account still counts as one owner"
