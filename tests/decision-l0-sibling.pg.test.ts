@@ -245,6 +245,61 @@ if (!TEST_DB) {
       assert.ok(d?.reason_codes.includes("l0_unverified"));
     });
 
+    await t.test("includeSiblingPurchases 無しでは兄弟の L0 を読まない", async () => {
+      await reset();
+      const own = await mkEp("seller_retest_request", "GET");
+      const sib = await mkEp("cdp_bazaar", "GET");
+      await probePass(sib);
+      await buy(own);
+      const l = await loadSellerFacts(own, { includeSiblingPurchases: false });
+      assert.equal(l?.l0FromSibling, false);
+      assert.equal(l?.facts.l0.status, "unverified");
+    });
+
+    await t.test("窓の外だけプローブがある兄弟では ALLOW にしない", async () => {
+      await reset();
+      const own = await mkEp("seller_retest_request", "GET");
+      const sib = await mkEp("cdp_bazaar", "GET");
+      await probe(sib, 24 * 40, "pass");
+      await probe(sib, 24 * 42, "pass");
+      await buy(own);
+      const l = await load(own);
+      assert.equal(l?.l0FromSibling, true);
+      assert.equal(l?.facts.l0.status, "unverified");
+      invalidateDecisionCache();
+      const d = await decide({ role: "payer", observatoryId: own, operatorBlacklist: false, skipScore: true });
+      assert.notEqual(d?.recommendation, "ALLOW");
+    });
+
+    await t.test("同じ probed_at なら id の降順で先の行（ここでは pass）の兄弟 endpoint を選ぶ", async () => {
+      await reset();
+      const own = await mkEp("seller_retest_request", "GET");
+      const passEp = await mkEp("cdp_bazaar", "GET");
+      const failEp = await mkEp("other_catalog", "GET");
+      const same = hoursAgo(1);
+      const insProbe = (ep: string, verdict: "pass" | "fail") =>
+        db.insert(schema.x402L0Probes).values({
+          // id は乱数なので、同じ時刻の並び（id の降順）を試験で固定する。
+          id: verdict === "pass" ? "ffffffff-ffff-4fff-bfff-ffffffffffff" : "00000000-0000-4000-8000-000000000001",
+          endpointId: ep,
+          probedAt: same,
+          verdict,
+          method: "GET",
+          dialect: verdict === "pass" ? "x402v2" : null,
+          httpStatus: verdict === "pass" ? 402 : 500,
+          has402Challenge: verdict === "pass",
+          acceptsValid: verdict === "pass",
+          priceConsistent: true,
+          metadataConsistent: true,
+        } as never);
+      await insProbe(failEp, "fail");
+      await insProbe(passEp, "pass");
+      await buy(own);
+      const l = await load(own);
+      assert.equal(l?.l0SiblingEndpointId, passEp);
+      assert.equal(l?.facts.l0.status, "pass");
+    });
+
     await t.test("兄弟のプローブで payTo が変わっていれば、その合図も引き継ぐ", async () => {
       await reset();
       const own = await mkEp("seller_retest_request", "GET");

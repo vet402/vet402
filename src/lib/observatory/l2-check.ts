@@ -13,9 +13,10 @@
 //      落ちた応答も、1 バイト以上受け取っていれば判定しない（body_timeout / body_read_error）。数えるのは生のバイト。
 //   2. JSON として読めない本文からは欠けたキーを作らない。最後まで読めた本文が JSON として読めない（閉じていない等）
 //      のは売り手の不具合なので mismatch（unparseable・欠けたキーは空＝判定は l2_mismatch_unexplained の WARN）。
-//   3. 印（reason）の無い古い行は legacyL2SchemaOf で読み直す（判定・記録頁・export.csv の l2_reading が使う）。今の掲載に
-//      出力の宣言が無ければ no_declaration。not_checked にするのは、切れた証拠（記録した欠けたキーが、保存した本文の頭の
-//      最上位に見える）がある行と、欠けたキーの記録が無く JSON の本文が保存した頭より長い行（切れたのか壊れていたのか区別できない・2026-11-02.2）。
+//   3. 印（reason）の無い古い行は legacyL2SchemaOf で読み直す（判定・記録頁・export.csv の l2_reading が使う）。no_declaration で
+//      402 のバイナリ宣言と answerCheck の binary_kind pass・exact が揃う行は l2ReadingOf が match と読む（2026-12-24.3）。
+//      not_checked にするのは、切れた証拠（記録した欠けたキーが、保存した本文の頭の最上位に見える）がある行と、欠けたキーの
+//      記録が無く JSON の本文が保存した頭より長い行（切れたのか壊れていたのか区別できない・2026-11-02.2）。
 // ============================================================
 import { createHash } from "node:crypto";
 
@@ -70,9 +71,15 @@ export type L2Detail = {
   missing: string[];
   declarationHash: string | null;
   responseHash: string;
-  reason: L2Reason | null;
+  reason: L2Reason | L2BinaryReason | null;
   declarationSource?: Exclude<L2DeclarationSource, null>;
   liveOutputExample?: { exampleHash: string | null } | null;
+  binary?: {
+    declaredMediaType: string;
+    detectedKind: string | null;
+    exact: boolean;
+    contentTypeAgrees: boolean | null;
+  };
 };
 
 /** カタログが出力を宣言しているか（必須キーか example の properties）。 */
@@ -755,13 +762,55 @@ export function legacyL2SchemaOf(input: {
  * 台帳の l2_schema は変えない（互換）。読み直しの材料は raw_response_meta の l2（reason・missing）・bodyHead（mismatch の行だけ）・
  * contentType と、出品の今の宣言。SQL は l2ReadingColumnsSql が同じ材料を取り出す。
  */
+export type L2ReadingContext = {
+  answerCheck?: unknown;
+};
+
+export function binaryKindExactPassOf(answerCheck: unknown): boolean {
+  if (!answerCheck || typeof answerCheck !== "object" || Array.isArray(answerCheck)) return false;
+  const verdicts = (answerCheck as Record<string, unknown>).verdicts;
+  if (!Array.isArray(verdicts)) return false;
+  for (const raw of verdicts) {
+    if (!raw || typeof raw !== "object" || Array.isArray(raw)) continue;
+    const v = raw as Record<string, unknown>;
+    if (v.check !== "binary_kind" || v.result !== "pass") continue;
+    const detail = v.detail;
+    if (detail && typeof detail === "object" && !Array.isArray(detail) && (detail as Record<string, unknown>).exact === true) {
+      return true;
+    }
+  }
+  return false;
+}
+
+/** 購入の時に、宣言した種類と本文の先頭だけで match と記録した行か。 */
+export function storedBinaryMatch(l2Detail: unknown): boolean {
+  return Boolean(l2Detail && typeof l2Detail === "object" && (l2Detail as Record<string, unknown>).binary);
+}
+
+/**
+ * 宣言（402 か目録）と届いた本文の型の突き合わせは、購入の後の検査（answer-check/binary-kind.ts）が済ませて
+ * 購入の行に残している。pass は宣言が読めた時にしか付かないので、ここで非公開の 402 の原本を読み直さない。
+ */
+export function binaryNoDeclarationReadsAsMatch(
+  row: { l2Schema: string | null },
+  ctx: L2ReadingContext,
+  catalogDeclaredSchema: unknown,
+): boolean {
+  if (row.l2Schema !== "no_declaration") return false;
+  if (catalogDeclaresOutput(catalogDeclaredSchema)) return false;
+  return binaryKindExactPassOf(ctx.answerCheck);
+}
+
 export function l2ReadingOf(
   row: { l2Schema: string | null; l2Detail?: unknown; bodyHead?: string | null; contentType?: string | null },
   declaredSchema: unknown,
+  ctx?: L2ReadingContext,
 ): string | null {
+  // 種類だけを見た合格は、今の目録が JSON の出力を宣言している掲載では、その宣言を確かめたことにならない。
+  if (row.l2Schema === "match" && storedBinaryMatch(row.l2Detail) && catalogDeclaresOutput(declaredSchema)) return "not_checked";
   const d = row.l2Detail && typeof row.l2Detail === "object" ? (row.l2Detail as Record<string, unknown>) : null;
   const missing = d && Array.isArray(d.missing) ? d.missing.filter((k): k is string => typeof k === "string") : null;
-  return legacyL2SchemaOf({
+  const legacy = legacyL2SchemaOf({
     l2Schema: row.l2Schema,
     l2Reason: d && typeof d.reason === "string" ? d.reason : null,
     missing,
@@ -769,6 +818,20 @@ export function l2ReadingOf(
     contentType: row.contentType ?? null,
     declaredSchema,
   }).l2Schema;
+  if (legacy === "match" || legacy === "mismatch") return legacy;
+  if (binaryNoDeclarationReadsAsMatch(row, ctx ?? {}, declaredSchema)) return "match";
+  return legacy;
+}
+
+export function l2IsUnexplainedMismatchRow(row: {
+  l2Schema: string | null;
+  l2Detail?: { missing?: string[]; reason?: string | null } | null;
+}): boolean {
+  if (row.l2Schema !== "mismatch") return false;
+  const missing = row.l2Detail?.missing ?? [];
+  if (missing.length > 0) return false;
+  if (row.l2Detail?.reason === "missing_keys") return false;
+  return true;
 }
 
 /** l2ReadingOf の材料を取り出す SQL の列（alias は購入行の表の別名）。本文の先頭は mismatch の行だけ読む。 */
@@ -783,7 +846,7 @@ export function l2ReadingColumnsSql(alias: string): string {
 }
 
 // ============================================================
-// バイナリ出力の宣言と本文（2026-11-15 J1）。内部の判定と試験だけ。台帳・export には未接続。
+// バイナリ出力の宣言と本文（2026-11-15 J1）。2026-12-24.3 から L1 の購入記録と判定で使う。
 // ============================================================
 
 export type BinaryKind = "png" | "jpeg" | "gif" | "webp" | "pdf";
@@ -1070,8 +1133,7 @@ function binaryMediaTypeIsSupported(mt: string | null): mt is string {
 }
 
 /**
- * JSON 宣言が無いときだけバイナリ宣言で L2 を差し替える。
- * 内部の判定と試験だけ。有料購入の記録経路への接続は 11/19 以降の別作業。
+ * JSON 宣言が無いときだけバイナリ宣言で L2 を差し替える（L1 の購入記録で使う）。
  */
 export type CheckL2WithBinaryDeclarationResult = Omit<ReturnType<typeof checkL2Detailed>, "reason"> & {
   reason: L2Reason | L2BinaryReason | L2NotCheckedReason | null;

@@ -208,6 +208,8 @@ export type PayerOptions = {
   now?: Date;
   /** 2026-11-13: conform かつ宣言に必須キーが無い（l2_conform_no_required_keys）。 */
   l2ConformNoRequiredKeys?: boolean;
+  /** 2026-12-24.3: conform かつバイナリ宣言の種類照合（l2_conform_binary_media）。 */
+  l2ConformBinaryMedia?: boolean;
   /** 2026-11-30: L0 の連続する pass で payTo が変わり、新しい payTo に配達実績が無い。 */
   paytoChange?: PaytoChangeSignals | null;
 };
@@ -430,6 +432,7 @@ export function decidePayer(f: SellerFacts, o: PayerOptions = {}): Decision {
   if (v.staleDelivery) r.push("l1_stale");
   r.push(`l2_${f.l2.status}`);
   if (f.l2.status === "conform" && o.l2ConformNoRequiredKeys) r.push("l2_conform_no_required_keys");
+  if (f.l2.status === "conform" && o.l2ConformBinaryMedia) r.push("l2_conform_binary_media");
   const l2Explained = l2MismatchExplained(f);
   const l2Unexplained = f.l2.status === "mismatch" && !l2Explained;
   if (l2Unexplained) r.push(L2_MISMATCH_UNEXPLAINED);

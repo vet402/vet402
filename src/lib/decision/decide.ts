@@ -287,6 +287,7 @@ export function buildDecision(input: BuildInput): DecisionResult {
       l2ObservatoryId: input.siblingEvidenceEndpointIds?.l2 ?? null,
       // 2026-12-10（D2 S4・D16）: l0_fail の文は記録された落ち方から。
       l0: f.l0,
+      l2ConformBinaryMedia: options.l2ConformBinaryMedia === true,
     });
     return {
       evidence_age,
@@ -540,6 +541,7 @@ export async function decide(req: DecideRequest): Promise<DecisionResult | null>
           // 2026-09-29.2: 支払い済み未配達・最新の試行・鮮度の材料。渡さないと facts から保守的に作る（本番は必ず渡す）。
           l1Timeline: loaded.l1Timeline,
           l2ConformNoRequiredKeys: loaded.l2ConformNoRequiredKeys,
+          l2ConformBinaryMedia: loaded.l2ConformBinaryMedia,
           paytoChange: loaded.paytoChange ?? null,
         },
         score,

@@ -448,20 +448,27 @@ export function withSettledTier<
     l2Detail: unknown;
     l2BodyHead: string | null;
     l2ContentType: string | null;
+    answerCheck?: unknown;
   },
 >(
   rows: T[],
   declaredSchema: unknown,
-): (Omit<T, "authNonce" | "settlementVerified" | "lateSettlement" | "circleGateway" | "l2Detail" | "l2BodyHead" | "l2ContentType"> & {
+): (Omit<T, "authNonce" | "settlementVerified" | "lateSettlement" | "circleGateway" | "l2Detail" | "l2BodyHead" | "l2ContentType" | "answerCheck"> & {
   settledTier: SettledTier | null;
   settlementSource: SettlementSource | null;
   gatewayBatchTx: string | null;
   l2Reading: string | null;
   l2ReadingLabel: string | null;
 })[] {
-  return rows.map(({ authNonce, settlementVerified, lateSettlement, circleGateway, l2Detail, l2BodyHead, l2ContentType, ...rest }) => {
+  return rows.map(({ authNonce, settlementVerified, lateSettlement, circleGateway, l2Detail, l2BodyHead, l2ContentType, answerCheck, ...rest }) => {
     const l2Reading =
-      rest.l2Schema === null ? null : l2ReadingOf({ l2Schema: rest.l2Schema, l2Detail, bodyHead: l2BodyHead, contentType: l2ContentType }, declaredSchema);
+      rest.l2Schema === null
+        ? null
+        : l2ReadingOf(
+            { l2Schema: rest.l2Schema, l2Detail, bodyHead: l2BodyHead, contentType: l2ContentType },
+            declaredSchema,
+            { answerCheck },
+          );
     return {
       ...rest,
       settledTier: settledTier({ status: rest.status, authNonce, settlementVerified, network: rest.network }),
@@ -711,6 +718,7 @@ export async function readEndpointDetailWithLookup(
           l2Detail: sql<unknown>`CASE WHEN jsonb_typeof(${x402L1Purchases.rawResponseMeta}) = 'object' THEN ${x402L1Purchases.rawResponseMeta}->'l2' END`,
           l2BodyHead: sql<string | null>`CASE WHEN ${x402L1Purchases.l2Schema} = 'mismatch' AND jsonb_typeof(${x402L1Purchases.rawResponseMeta}) = 'object' THEN left(${x402L1Purchases.rawResponseMeta}->>'bodyHead', 500) END`,
           l2ContentType: sql<string | null>`CASE WHEN jsonb_typeof(${x402L1Purchases.rawResponseMeta}) = 'object' THEN left(${x402L1Purchases.rawResponseMeta}->>'contentType', 60) END`,
+          answerCheck: sql<unknown>`CASE WHEN jsonb_typeof(${x402L1Purchases.rawResponseMeta}) = 'object' THEN ${x402L1Purchases.rawResponseMeta}->'answerCheck' END`,
           // 2026-12-22 費用の第2段 P2: 取り消しの時刻（loadRevokedAtByPurchaseId と同じ条件）と件数（countPaidAttempts と同じ数）を
           // この文の列で読み、別の 2 本を省く。返す形は前と同じ。
           revokedAtRaw: sql<string | Date | null>`${sql.raw(purchaseRevokedAtSubquery("x402_l1_purchases"))}`,
@@ -926,6 +934,7 @@ export async function getEndpointPurchases(id: string): Promise<EndpointPurchase
           l2Detail: sql<unknown>`CASE WHEN jsonb_typeof(${x402L1Purchases.rawResponseMeta}) = 'object' THEN ${x402L1Purchases.rawResponseMeta}->'l2' END`,
           l2BodyHead: sql<string | null>`CASE WHEN ${x402L1Purchases.l2Schema} = 'mismatch' AND jsonb_typeof(${x402L1Purchases.rawResponseMeta}) = 'object' THEN left(${x402L1Purchases.rawResponseMeta}->>'bodyHead', 500) END`,
           l2ContentType: sql<string | null>`CASE WHEN jsonb_typeof(${x402L1Purchases.rawResponseMeta}) = 'object' THEN left(${x402L1Purchases.rawResponseMeta}->>'contentType', 60) END`,
+          answerCheck: sql<unknown>`CASE WHEN jsonb_typeof(${x402L1Purchases.rawResponseMeta}) = 'object' THEN ${x402L1Purchases.rawResponseMeta}->'answerCheck' END`,
         })
         .from(x402L1Purchases)
         .where(
