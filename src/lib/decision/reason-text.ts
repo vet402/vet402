@@ -48,7 +48,7 @@ export const REASON_TEXT: Readonly<Record<string, string>> = {
   l2_conform_no_required_keys:
     "The latest delivered body matched a declaration that marks no key as required, so vet402 checked only that the body is a JSON object or array.",
   l2_conform_binary_media:
-    "The latest delivered body matched a binary output declaration. vet402 checked the declared media kind from the leading bytes, not whether the file content is correct.",
+    "The latest delivered body matched a binary output declaration, and vet402 checked the declared media kind from the leading bytes, not whether the file content is correct.",
   l2_undeclared:
     "Neither the catalog nor the purchase row of the latest delivery gives an output declaration to check against.",
   l2_not_checked:
@@ -83,6 +83,10 @@ export const REASON_TEXT: Readonly<Record<string, string>> = {
 
 // REASON_CODES とキー集合を揃える（テストが固定）。
 void REASON_CODES;
+
+/** l2_conform_binary_media 判定時の l2_conform 行の説明（理由コードの表とは別）。 */
+export const L2_CONFORM_BINARY_READING_TEXT =
+  "The leading bytes of the latest delivered body match the declared media kind (for example image/png), and vet402 did not verify that the file content is correct.";
 
 export function reasonTextOf(code: string): string | null {
   const doc = reasonCodeDocOf(code);

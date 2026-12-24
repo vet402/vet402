@@ -66,7 +66,7 @@ export const L2_SIBLING_DELIVERY_RULES_ROW = { version: "2026-12-24.1", effectiv
 
 /**
  * 2026-12-24.2  この出品に L0 プローブが 1 件も無いときだけ、同じ resource_key・method・network・pay_to の
- *               兄弟の最新プローブ 1 本が指す出品の L0 をそのまま使う。自身に 1 件でもあれば今までどおり。
+ *               兄弟の最新プローブ 1 本が指す出品の L0 をそのまま使う（この出品自身に 30 日以内の届いた購入がある時だけ）。自身に 1 件でもあれば今までどおり。
  */
 export const L0_SIBLING_PROBE_RULES_ROW = { version: "2026-12-24.2", effectiveAtUtc: "2026-12-24T12:00:00.000Z" } as const;
 
@@ -74,7 +74,7 @@ export const L0_SIBLING_PROBE_RULES_ROW = { version: "2026-12-24.2", effectiveAt
  * 2026-12-24.3  購入の記録と判定で、JSON 宣言が無いとき 402 の画像など（contentMediaType）を L2 に使う。
  *               古い詳細なし mismatch は、同じ resource・pay_to・network で新しい合格配達があれば読み替える（欠けたキーありは除く）。
  */
-export const L2_BINARY_DECLARATION_RULES_ROW = { version: "2026-12-24.3", effectiveAtUtc: "2026-12-24T12:00:01.000Z" } as const;
+export const L2_BINARY_DECLARATION_RULES_ROW = { version: "2026-12-24.3", effectiveAtUtc: "2026-12-24T14:00:00.000Z" } as const;
 
 export const LATER_RULES_ROWS: readonly { version: string; effectiveAtUtc: string }[] = [
   { version: "2026-12-08.1", effectiveAtUtc: "2026-12-08T00:00:00.000Z" },

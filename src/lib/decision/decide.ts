@@ -287,6 +287,7 @@ export function buildDecision(input: BuildInput): DecisionResult {
       l2ObservatoryId: input.siblingEvidenceEndpointIds?.l2 ?? null,
       // 2026-12-10（D2 S4・D16）: l0_fail の文は記録された落ち方から。
       l0: f.l0,
+      l2ConformBinaryMedia: options.l2ConformBinaryMedia === true,
     });
     return {
       evidence_age,

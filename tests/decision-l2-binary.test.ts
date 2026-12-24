@@ -14,7 +14,9 @@ import {
   type SellerFactsInput,
 } from "@/lib/decision/seller-facts";
 import { decidePayer } from "@/lib/decision/rules";
-import { l2ReadingOf, binaryKindExactPassOf } from "@/lib/observatory/l2-check";
+import { explainReasons } from "@/lib/decision/reason-explain";
+import { L2_CONFORM_BINARY_READING_TEXT } from "@/lib/decision/reason-text";
+import { l2ReadingOf, binaryKindExactPassOf, catalogDeclaresOutput } from "@/lib/observatory/l2-check";
 
 const NOW = new Date("2026-12-24T18:00:00Z");
 const hoursAgo = (h: number) => new Date(NOW.getTime() - h * 3_600_000).toISOString();
@@ -31,6 +33,35 @@ const PROBES = [pass(1), pass(3)];
 
 const QR_402 = {
   accepts: [{ outputSchema: { type: "string", contentMediaType: "image/png" } }],
+};
+
+const CDP_BAZAAR_DECLARED_SCHEMA = {
+  type: "object",
+  required: ["input"],
+  properties: {
+    input: {
+      type: "object",
+      required: ["type", "method"],
+      properties: {
+        type: { type: "string", const: "http" },
+        method: { enum: ["GET"], type: "string" },
+        queryParams: {
+          type: "object",
+          required: ["text"],
+          properties: { size: { type: "string" }, text: { type: "string", maxLength: 2048 } },
+        },
+      },
+      additionalProperties: false,
+    },
+    output: {
+      type: "object",
+      required: ["type"],
+      properties: {
+        type: { type: "string" },
+        example: { type: "string", contentMediaType: "image/png" },
+      },
+    },
+  },
 };
 
 const PNG_HEAD = "\uFFFDPNG\r\n\u001a\nx";
@@ -98,6 +129,10 @@ function decideInput(purchases: PurchaseInput[], over: Partial<SellerFactsInput>
   return { d, facts, out, input };
 }
 
+test("catalog example contentMediaType only は JSON 出力を宣言していない", () => {
+  assert.equal(catalogDeclaresOutput(CDP_BAZAAR_DECLARED_SCHEMA), false);
+});
+
 test("no_declaration + answerCheck binary_kind pass exact → ALLOW・l2_conform・l2_conform_binary_media", () => {
   const row = delivered(2, {
     answerCheck: answerCheckBinaryPass(),
@@ -110,6 +145,56 @@ test("no_declaration + answerCheck binary_kind pass exact → ALLOW・l2_conform
   assert.ok(d.reason_codes.includes("l2_conform"));
   assert.ok(d.reason_codes.includes("l2_conform_binary_media"));
   assert.equal(out.l2ConformBinaryMedia, true);
+  const l2Reason = explainReasons({
+    codes: d.reason_codes,
+    role: "payer",
+    basis: null,
+    observatoryId: "obs",
+    verifiedTerms: null,
+    l2: facts.l2,
+    l2PurchaseId: facts.l1.last_purchase_id,
+    l2ConformBinaryMedia: true,
+  }).find((r) => r.code === "l2_conform");
+  assert.equal(l2Reason?.text, L2_CONFORM_BINARY_READING_TEXT);
+});
+
+test("兄弟が保存 match だけ（バイナリ無し）→ 古い unexplained mismatch は置き換えない", () => {
+  const old = delivered(48, {
+    l2Schema: "mismatch",
+    network: "eip155:8453",
+    l2Detail: {
+      missing: [],
+      declarationHash: "h",
+      responseHash: "r1",
+      reason: "not_json_content_type",
+    },
+  });
+  const newer = {
+    ...delivered(2, {
+      l2Schema: "match",
+      l2Detail: {
+        missing: [],
+        declarationHash: "h2",
+        responseHash: "r2",
+        reason: null,
+      },
+    }),
+    siblingListing: true,
+    endpointId: "bbbbbbbb-bbbb-4bbb-bbbb-bbbbbbbbbbbb",
+  };
+  const { d, facts } = decideInput([old, newer], { listingNetwork: "eip155:8453" });
+  assert.equal(facts.l2.status, "mismatch");
+  assert.equal(d.recommendation, "WARN");
+});
+
+test("binary conform は l2ObservedAt に attemptedAt を載せる", () => {
+  const row = delivered(2, {
+    answerCheck: answerCheckBinaryPass(),
+    challengeDocument: QR_402,
+    bodyHead: PNG_HEAD,
+  });
+  const { facts } = decideInput([row]);
+  assert.equal(facts.l2.observed_at, row.attemptedAt);
 });
 
 test("image/png 宣言だが本文が HTML → 合格にしない", () => {

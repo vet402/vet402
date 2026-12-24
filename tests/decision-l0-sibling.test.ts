@@ -143,7 +143,9 @@ test("(f) 兄弟 2 件で最新が fail なら fail 側（unverified）", () => 
 });
 
 test("(g) 規則版は発効後", () => {
-  assert.match(rulesAt(), /2026-12-24\.2/);
+  const from = Date.parse(L0_SIBLING_PROBE_RULES_ROW.effectiveAtUtc);
+  assert.equal(rulesVersionAt(new Date(from + 60_000)), L0_SIBLING_PROBE_RULES_ROW.version);
+  assert.notEqual(rulesVersionAt(new Date(from - 60_000)), L0_SIBLING_PROBE_RULES_ROW.version);
 });
 
 test("(h) 兄弟 pass の observed_at は兄弟プローブ時刻", () => {

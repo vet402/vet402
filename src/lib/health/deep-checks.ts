@@ -266,16 +266,6 @@ export async function runDeepHealthChecks(): Promise<DeepHealthResult> {
     checks.spending_halt = "unknown";
   }
 
-  try {
-    const { readPaidDeliveredL2ConformWarnCounts, formatPaidDeliveredL2ConformWarnCheck } = await import(
-      "@/lib/health/paid-delivered-warn-count"
-    );
-    const paidDeliveredWarn = await readPaidDeliveredL2ConformWarnCounts({ budgetMs: 15_000, limit: 150 });
-    checks.paid_delivered_l2_conform_warn = formatPaidDeliveredL2ConformWarnCheck(paidDeliveredWarn);
-  } catch {
-    checks.paid_delivered_l2_conform_warn = "error";
-  }
-
   return {
     // A cautious-but-working score is not "ok" — it means an upstream is down
     // and every verdict it produces is being forced conservative.

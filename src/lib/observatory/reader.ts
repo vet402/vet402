@@ -743,7 +743,7 @@ export async function readEndpointDetailWithLookup(
       }
       purchases = attachPurchaseStageFields(
         withSettledTier(
-          raw.map(({ id: _id, payloadNonEmpty: _p, revokedAtRaw: _r, paidTotals: _t, answerCheck: _ac, challengeDocument: _ch, ...row }) => row),
+          raw.map(({ id: _id, payloadNonEmpty: _p, revokedAtRaw: _r, paidTotals: _t, ...row }) => row),
           e.declaredSchema,
         ).map((p, i) => ({
           ...p,

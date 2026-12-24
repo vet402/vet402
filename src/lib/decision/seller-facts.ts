@@ -443,6 +443,13 @@ function l2ReadingForPurchase(p: PurchaseInput, catalogDeclaredSchema: unknown):
   );
 }
 
+function staleMismatchOverrideQualifies(p: PurchaseInput, catalogDeclaredSchema: unknown): boolean {
+  if (binaryNoDeclarationReadsAsMatch(p, l2ReadingContextOf(p), catalogDeclaredSchema)) return true;
+  if (p.l2Schema !== "match") return false;
+  const d = p.l2Detail;
+  return Boolean(d && typeof d === "object" && "binary" in d && (d as Record<string, unknown>).binary);
+}
+
 function findStaleMismatchL2Override(
   input: Pick<SellerFactsInput, "purchases" | "declaredSchema" | "listingNetwork">,
   current: PurchaseInput,
@@ -455,10 +462,11 @@ function findStaleMismatchL2Override(
     if (!l2ReadableSigned(p)) continue;
     const t = epoch(p.attemptedAt);
     if (Number.isFinite(t0) && Number.isFinite(t) && t <= t0) continue;
-    if (l2ReadingForPurchase(p, input.declaredSchema) !== "match") continue;
+    if (!staleMismatchOverrideQualifies(p, input.declaredSchema)) continue;
     const curNet = current.network;
     const pNet = p.network;
-    if (curNet && pNet && curNet !== pNet) {
+    if (!curNet || !pNet) continue;
+    if (curNet !== pNet) {
       const listingNet = input.listingNetwork ?? null;
       if (!listingNet || listingNet !== pNet) continue;
     }
@@ -763,6 +771,7 @@ export function assembleSellerFacts(input: SellerFactsInput, opts?: AssembleSell
           (lastDelivered.l2Detail && "binary" in lastDelivered.l2Detail && lastDelivered.l2Detail.binary))
       ) {
         l2ConformBinaryMedia = true;
+        if (!l2ObservedAt) l2ObservedAt = toIsoUtc(lastDelivered.attemptedAt);
       }
       if (l2Reading === "match") {
         if (l2FromSibling) {
@@ -1138,8 +1147,8 @@ export type LoadSellerFactsOptions = {
  * l1_not_attempted / l1_stale の誤った WARN を出していた（本番 39 件）。pay_to が違う兄弟は別の売り手の配達なので
  * 混ぜない。EVM（0x）の pay_to は大小を区別しない（取り込み口でチェックサム表記と小文字が混ざる）。network は
  * 文字列の一致。resource_id・pay_to・network のどれかが無い出品は自分だけを読む。盲検（publicPurchaseVisible）は
- * 今までどおり。L0（プローブ）・決済の窓（settlements）は出品ごとのまま。L2 は、自身の届いた行が 1 つも無いとき
- * だけ兄弟の match を読む（2026-12-24.1・pickL2Delivery）。
+ * 今までどおり。L0（プローブ）は includeSiblingPurchases のときだけ兄弟のプローブを読み、それ以外は出品ごとのまま。
+ * 決済の窓（settlements）は出品ごとのまま。L2 は、自身の届いた行が 1 つも無いときだけ兄弟の match を読む（2026-12-24.1・pickL2Delivery）。
  */
 async function loadL0ProbeMaterialForEndpoint(
   db: NonNullable<ReturnType<typeof getDb>>,
@@ -1154,7 +1163,7 @@ async function loadL0ProbeMaterialForEndpoint(
     FROM x402_l0_probes WHERE endpoint_id = ${endpointUuid}::uuid AND probed_at > now() - interval '30 days'
     ORDER BY probed_at DESC LIMIT 200
   `);
-  const probes = rowsOf<Record<string, unknown>>(probeRowsRaw).map<ProbeInput>((r) => ({
+  const probes = rowsOf<Record<string, unknown>>(probeRowsRaw).map<ProbeInput & { rawMeta?: unknown }>((r) => ({
     probedAt: String(r.probed_at),
     verdict: String(r.verdict),
     dialect: r.dialect === null ? null : String(r.dialect),
@@ -1162,6 +1171,7 @@ async function loadL0ProbeMaterialForEndpoint(
     priceAmount: r.price_consistent === false ? "changed" : "declared",
     priceAsset: null,
     payTo: r.metadata_consistent === false ? "changed" : "declared",
+    rawMeta: r.offered_min ? { offered: r.offered_min } : undefined,
   }));
   const l0VerdictsNeeded = l0VerdictsNeededBeforeWindow(probes);
   let l0VerdictsBeforeWindow: string[] = [];
@@ -1475,8 +1485,13 @@ export async function loadSellerFacts(endpointUuid: string, opts: LoadSellerFact
           INNER JOIN x402_endpoints s ON s.id = p.endpoint_id
           INNER JOIN x402_endpoints e ON e.id = ${endpointUuid}::uuid
           WHERE ${siblingL0EndpointMatchSql("e", "s")}
+            AND EXISTS (
+              SELECT 1 FROM x402_l1_purchases pu
+              WHERE pu.endpoint_id = e.id AND pu.attempted_at > now() - interval '30 days'
+                AND ${sql.raw(deliveredPredicate("pu"))} AND ${sql.raw(publicPurchaseVisible("pu"))}
+            )
           ${excl}
-          ORDER BY p.probed_at DESC
+          ORDER BY p.probed_at DESC, p.id DESC
           LIMIT 1
         `),
       )[0];
@@ -1516,7 +1531,9 @@ export async function loadSellerFacts(endpointUuid: string, opts: LoadSellerFact
   const verifiedPayToByNetwork = verifiedPayToByNetworkOf(rowsOf<Record<string, unknown>>(verifiedPayToRows));
 
   let verifiedPayeeWallets = new Set<string>();
-  const paytoPreview = paytoChangeSignalsOf(ownProbes, verifiedPayToByNetwork, verifiedPayeeWallets, ep.network);
+  // 兄弟の L0 を使う時は、payTo の変化の合図も同じプローブ列から読む（pass だけを借りない）。
+  const probes = siblingL0 ? siblingL0.probes : ownProbes;
+  const paytoPreview = paytoChangeSignalsOf(probes, verifiedPayToByNetwork, verifiedPayeeWallets, ep.network);
   if (paytoPreview.currentPayTo) {
     const w = paytoPreview.currentPayTo;
     const hit = rowsOf<{ hit: number }>(
@@ -1526,7 +1543,7 @@ export async function loadSellerFacts(endpointUuid: string, opts: LoadSellerFact
     );
     if (hit.length > 0) verifiedPayeeWallets = new Set([w]);
   }
-  const paytoChange = paytoChangeSignalsOf(ownProbes, verifiedPayToByNetwork, verifiedPayeeWallets, ep.network);
+  const paytoChange = paytoChangeSignalsOf(probes, verifiedPayToByNetwork, verifiedPayeeWallets, ep.network);
 
   const lastDeliveredAt = toIsoUtc(lastSigned?.last_delivered ?? null);
   const declaredSchema = ep.declared_schema ?? null;
