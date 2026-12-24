@@ -28,7 +28,7 @@ export const PRESIGN_DOCS = "https://vet402.com/docs/api#endpoints";
 export const PRESIGN_MAX_BODY_BYTES = 64 * 1024;
 /** 1 つの 402 で照合する accept の上限。 */
 export const PRESIGN_MAX_ACCEPTS = 32;
-const WRAPPER_KEYS = ["challenge", "url", "method"] as const;
+const WRAPPER_KEYS = ["challenge", "url", "method", "selected_network"] as const;
 
 export const PRESIGN_TERMS_NOTE =
   "terms_match compares each accept in the 402 with the terms vet402 paid and saw delivered (verified_terms, verified_pay_to_by_network, facts.payees). " +
@@ -93,7 +93,9 @@ export function parsePresignBody(text: string): Parsed {
     challenge = json;
   } else if ("challenge" in json) {
     const unknownKeys = Object.keys(json).filter((k) => !(WRAPPER_KEYS as readonly string[]).includes(k));
-    if (unknownKeys.length > 0) return bad("invalid_body", "Unknown keys in the body.", { allowed: [...WRAPPER_KEYS] });
+    if (unknownKeys.length > 0) {
+      return bad("invalid_body", "Unknown keys in the body.", { allowed: ["challenge", "url", "method"] });
+    }
     challenge = typeof json.challenge === "string" ? decodeHeaderChallenge(json.challenge) : isObj(json.challenge) ? json.challenge : null;
     url = json.url ?? null;
     method = json.method ?? null;

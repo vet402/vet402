@@ -1393,6 +1393,32 @@ export const SELLER_RETEST_REQUESTS: readonly SellerRetestRequest[] = [
     expiresOn: "2027-01-24",
     amountUnits: "5000",
   },
+  // 無料の測り直し（seller_retest・2026-12-23 08:19Z host=rowmeridian.worker.beacon.host、21:13Z host=manyshore.smokyanvil4.chatgpt.site）。
+  // どちらも目録に無い。402 は 2026-12-24 05:5x UTC に未払いで読んだ。accept は Base USDC の exact 1 つ（extra.name "USD Coin" / version "2"）。
+  // Manyshore の tx は、vet402 の Base の購入（ZapToll stock-quote・2026-12-24）の公開の取引。402 の例の tx は 0 が並ぶだけなので足さない。
+  {
+    id: "rowmeridian-2026-12-23-work-windows",
+    requestedOn: "2026-12-23",
+    sellerDomain: "rowmeridian.worker.beacon.host",
+    url: "https://rowmeridian.worker.beacon.host/v1/work-windows",
+    method: "GET",
+    network: BASE_CAIP2,
+    payTo: "0xdf5fa53CD44C9E7FFd885090fBFAC4BA7214Ba6C",
+    expiresOn: "2027-01-23",
+    amountUnits: "2000",
+  },
+  {
+    id: "manyshore-2026-12-23-receipt-check",
+    requestedOn: "2026-12-23",
+    sellerDomain: "manyshore.smokyanvil4.chatgpt.site",
+    url: "https://manyshore.smokyanvil4.chatgpt.site/api/labs/check/receipt?tx=0xaf6f43015cc7e976f06e31ce2b1be9edd4d80a030c0af7779628657eb11a4a80",
+    method: "GET",
+    network: BASE_CAIP2,
+    payTo: "0x47955fCDF2aCF09617db24BF41E0C6BCa74F4045",
+    expiresOn: "2027-01-23",
+    amountUnits: "20000",
+    sendDeclaredQuery: false,
+  },
 ];
 
 /** テスト専用の短いリスト（本番依頼と同じ規則・模擬ホスト・9 件）。 */

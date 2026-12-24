@@ -5,6 +5,8 @@ export type Vet402BeforePaymentHookOptions = {
     /** "allow" (default): a vet402 read that fails does not stop the signature. "refuse": it does. */
     onLookupError?: Vet402PaymentPolicy;
     apiBase?: string;
+    /** Sent as `Authorization: Bearer …` on the presign request only. Omitted means no header. */
+    apiKey?: string;
     fetch?: typeof fetch;
     /** Stops the presign read. When it fires, the hook throws the signal's reason. */
     signal?: AbortSignal;
@@ -13,6 +15,7 @@ export type Vet402BeforePaymentContext = {
     paymentRequired?: unknown;
     selectedRequirements?: {
         payTo?: string | null;
+        network?: string | null;
     } | null;
 };
 export type Vet402BeforePaymentDecision = {
