@@ -79,7 +79,12 @@ export declare function callPublicApprovalMcp(args: {
     nowMs: number;
     deadlineMs?: number;
 }): Promise<PublicApprovalMcpResponse>;
+/** Hostname for browser approval links (vet402.com in production; tests with a local MCP mock use the same host). */
+export declare function approvalSiteHostname(env: Record<string, string | undefined>): string;
+export declare function isTrustedApprovalUrl(url: string, env: Record<string, string | undefined>): boolean;
 export declare function offerApprovalOnSpendRefusal(input: OfferApprovalInput): Promise<OfferApprovalResult | null>;
+/** Attach approval fields to early index refusals (spend setup broken before pay runs). */
+export declare function enrichEarlyRefusalPayload(payload: Record<string, unknown>, env: Record<string, string | undefined>, setup: SpendLedgerSetup): Record<string, unknown>;
 export declare function enrichToolPayloadWithApproval(payload: Record<string, unknown>, options: {
     env: Record<string, string | undefined>;
     setup: SpendLedgerSetup;

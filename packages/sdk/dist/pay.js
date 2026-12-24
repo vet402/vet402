@@ -99,7 +99,14 @@ function readOffer(raw, network) {
                 continue;
             if (typeof amount !== "string" || !AMOUNT_RE.test(amount))
                 continue;
-            return { payTo: accept.payTo, amountUsd: Number(amount) / USDC_UNITS };
+            const net = typeof accept.network === "string" ? accept.network : profile.network;
+            return {
+                payTo: accept.payTo,
+                amountUsd: Number(amount) / USDC_UNITS,
+                amount,
+                network: net === profile.v1Slug ? profile.network : net,
+                asset: accept.asset,
+            };
         }
         return null;
     }
@@ -357,8 +364,17 @@ export async function pay(url, init, options) {
     const offer = readOffer(first.headers.get("payment-required"), network);
     if (offer === null)
         return await refusedEarly("no_eligible_accept");
-    if (offer.amountUsd > maxUsd)
-        return await refusedEarly("price_above_ceiling");
+    if (offer.amountUsd > maxUsd) {
+        return await unsigned({
+            ...refused("price_above_ceiling"),
+            x402_accept: {
+                network: offer.network,
+                amount: offer.amount,
+                payTo: offer.payTo,
+                asset: offer.asset,
+            },
+        });
+    }
     const policy = options.allowWarn === true
         ? { maxPerTxUsd: maxUsd, requireVet402Allow: false, evidence: { minL1Deliveries: 1 } }
         : { maxPerTxUsd: maxUsd };

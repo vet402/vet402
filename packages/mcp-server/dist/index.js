@@ -10,7 +10,7 @@ import { assertMcpPayPolicy, payIfTrusted } from "./pay-if-trusted.js";
 import { payerConfiguredFor, resolveSvmPayer, SOLANA_INSTALL_HINT, UNCONFIGURED_SVM_SIGNER, VIEM_INSTALL_HINT } from "./payer.js";
 import { MAX_CONTENT_CHARS, PAID_CONTENT_DIR_ENV } from "./paid-content.js";
 import { paymentJournalFromEnv, PAYMENT_JOURNAL_ENV } from "./payment-journal.js";
-import { enrichToolPayloadWithApproval } from "./approval-request.js";
+import { enrichEarlyRefusalPayload, enrichToolPayloadWithApproval } from "./approval-request.js";
 import { formatSpendEnvMisconfigNotices, getSpendLedgerSetup } from "./spend-ledger-env.js";
 import { spendLedgerEarlyRefusal, spendLedgerPeekNoticeReasonCodes } from "./spend-ledger-notes.js";
 import { PAYMENT_RPC_URL_ENV, runSafePayTool, SAFE_PAY_BODY_PREVIEW_CHARS } from "./safe-pay-tool.js";
@@ -522,20 +522,16 @@ async function main() {
             if (wantsPayment) {
                 const early = spendLedgerEarlyRefusal(spendSetup);
                 if (early !== null) {
+                    const body = enrichEarlyRefusalPayload({
+                        decision: "REFUSE",
+                        safe_to_pay: false,
+                        refuse_reasons: [early.reasonCode],
+                        signed: false,
+                        payment_state: "not_paid",
+                        summary: early.summary,
+                    }, process.env, spendSetup);
                     return {
-                        content: [
-                            {
-                                type: "text",
-                                text: JSON.stringify({
-                                    decision: "REFUSE",
-                                    safe_to_pay: false,
-                                    refuse_reasons: [early.reasonCode],
-                                    signed: false,
-                                    payment_state: "not_paid",
-                                    summary: early.summary,
-                                }, null, 2),
-                            },
-                        ],
+                        content: [{ type: "text", text: JSON.stringify(body, null, 2) }],
                     };
                 }
             }
@@ -700,19 +696,15 @@ async function main() {
             const spendSetup = await getSpendLedgerSetup(process.env);
             const early = spendLedgerEarlyRefusal(spendSetup);
             if (early !== null) {
+                const body = enrichEarlyRefusalPayload({
+                    status: "refused",
+                    payment_state: "not_paid",
+                    paid: false,
+                    reason_codes: [early.reasonCode],
+                    summary: early.summary,
+                }, process.env, spendSetup);
                 return {
-                    content: [
-                        {
-                            type: "text",
-                            text: JSON.stringify({
-                                status: "refused",
-                                payment_state: "not_paid",
-                                paid: false,
-                                reason_codes: [early.reasonCode],
-                                summary: early.summary,
-                            }, null, 2),
-                        },
-                    ],
+                    content: [{ type: "text", text: JSON.stringify(body, null, 2) }],
                 };
             }
             const signer = await resolvePayer();

@@ -10,6 +10,8 @@ const real = await import(${JSON.stringify(realSdk)});
 export const payOrRefuse = real.payOrRefuse;
 export const safePay = real.safePay;
 export const parseSpendLedgerFile = real.parseSpendLedgerFile;
+export const BASE_USDC = real.BASE_USDC;
+export const ledgerTestnetForNetwork = real.ledgerTestnetForNetwork;
 export const createFileSpendLedger = undefined;
 `;
 

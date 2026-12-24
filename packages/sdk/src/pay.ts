@@ -146,7 +146,7 @@ export type PayResult = {
   approval_hold_facts?: import("./spend-ledger.js").ApprovalHoldInput;
 };
 
-type Offer = { payTo: string; amountUsd: number };
+type Offer = { payTo: string; amountUsd: number; amount: string; network: string; asset: string };
 
 /** Reject when `signal` aborts even if the underlying fetch ignores `signal`. */
 function raceAbort<T>(promise: Promise<T>, signal: AbortSignal | null | undefined): Promise<T> {
@@ -208,7 +208,14 @@ function readOffer(raw: string | null, network: ChainProfileName): Offer | null 
       if (extra?.assetTransferMethod !== undefined && extra.assetTransferMethod !== "eip3009") continue;
       if (typeof accept.payTo !== "string" || !WALLET_RE.test(accept.payTo)) continue;
       if (typeof amount !== "string" || !AMOUNT_RE.test(amount)) continue;
-      return { payTo: accept.payTo, amountUsd: Number(amount) / USDC_UNITS };
+      const net = typeof accept.network === "string" ? accept.network : profile.network;
+      return {
+        payTo: accept.payTo,
+        amountUsd: Number(amount) / USDC_UNITS,
+        amount,
+        network: net === profile.v1Slug ? profile.network : net,
+        asset: accept.asset,
+      };
     }
     return null;
   } catch {
@@ -453,7 +460,17 @@ export async function pay(url: string | URL, init: RequestInit | undefined, opti
   }
   const offer = readOffer(first.headers.get("payment-required"), network);
   if (offer === null) return await refusedEarly("no_eligible_accept");
-  if (offer.amountUsd > maxUsd) return await refusedEarly("price_above_ceiling");
+  if (offer.amountUsd > maxUsd) {
+    return await unsigned({
+      ...refused("price_above_ceiling"),
+      x402_accept: {
+        network: offer.network,
+        amount: offer.amount,
+        payTo: offer.payTo,
+        asset: offer.asset,
+      },
+    });
+  }
 
   const policy: PayPolicy = options.allowWarn === true
     ? { maxPerTxUsd: maxUsd, requireVet402Allow: false, evidence: { minL1Deliveries: 1 } }

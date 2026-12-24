@@ -33,6 +33,8 @@ const APPROVAL_ELIGIBLE_SPEND_RULES = new Set([
 export function refusalTriggersApprovalLink(reasons, spendRule) {
     if (reasons.includes("price_above_ceiling"))
         return true;
+    if (reasons.includes("approval_pending"))
+        return true;
     if (!reasons.includes("spend_rule_refused"))
         return false;
     if (spendRule === undefined)
@@ -141,10 +143,39 @@ function approvalUrlFromStoredRow(row) {
         retrieval_token: null,
     };
 }
-function approvalFromMcpBody(body) {
+/** Hostname for browser approval links (vet402.com in production; tests with a local MCP mock use the same host). */
+export function approvalSiteHostname(env) {
+    const mcpUrl = env[APPROVAL_MCP_URL_ENV]?.trim() || DEFAULT_APPROVAL_MCP_URL;
+    try {
+        const host = new URL(mcpUrl).hostname;
+        if (host === "127.0.0.1" || host === "localhost" || host === "::1")
+            return "vet402.com";
+        return host;
+    }
+    catch {
+        return "vet402.com";
+    }
+}
+export function isTrustedApprovalUrl(url, env) {
+    let parsed;
+    try {
+        parsed = new URL(url);
+    }
+    catch {
+        return false;
+    }
+    if (parsed.protocol !== "https:")
+        return false;
+    if (parsed.hostname !== approvalSiteHostname(env))
+        return false;
+    return parsed.pathname.startsWith("/approve/");
+}
+function approvalFromMcpBody(body, env) {
     const url = typeof body.approval_url === "string" ? body.approval_url : null;
     const id = typeof body.approval_id === "string" ? body.approval_id : null;
     if (url === null || id === null)
+        return null;
+    if (!isTrustedApprovalUrl(url, env))
         return null;
     const expires = typeof body.expires_at === "string" ? body.expires_at : new Date(Date.now() + 15 * 60 * 1000).toISOString();
     const token = typeof body.retrieval_token === "string" ? body.retrieval_token : null;
@@ -156,8 +187,6 @@ export async function offerApprovalOnSpendRefusal(input) {
         return null;
     if (!refusalTriggersApprovalLink(input.refuseReasons, input.spendRule))
         return null;
-    if (input.approvalHoldFacts === undefined || input.ledger === undefined)
-        return null;
     const eligible = approvalEligibility(input);
     if (!eligible.ok) {
         return {
@@ -167,6 +196,8 @@ export async function offerApprovalOnSpendRefusal(input) {
             reasonCodes: input.refuseReasons,
         };
     }
+    if (input.approvalHoldFacts === undefined || input.ledger === undefined)
+        return null;
     const holdInput = {
         ...input.approvalHoldFacts,
         nowMs: input.nowMs,
@@ -219,7 +250,7 @@ export async function offerApprovalOnSpendRefusal(input) {
         deadlineMs: input.nowMs + APPROVAL_REQUEST_TIMEOUT_MS,
     });
     if (response.kind === "ok") {
-        const approval = approvalFromMcpBody(response.body);
+        const approval = approvalFromMcpBody(response.body, input.env);
         if (approval === null) {
             await input.ledger.finalizeApprovalHold({ nowMs: input.nowMs, rowId: held.rowId, drop: true });
             return {
@@ -274,6 +305,68 @@ export async function offerApprovalOnSpendRefusal(input) {
         reasonCodes: input.refuseReasons,
     };
 }
+const LEDGER_INFRA_REASONS = new Set([
+    "spend_ledger_unreadable",
+    "spend_ledger_unwritable",
+    "spend_ledger_busy",
+    "spend_rules_unreadable",
+    "spend_rules_invalid",
+    "spend_rules_missing",
+    "previous_payment_pending",
+]);
+function readRefuseReasons(payload) {
+    if (Array.isArray(payload.refuse_reasons)) {
+        return payload.refuse_reasons.filter((c) => typeof c === "string");
+    }
+    if (Array.isArray(payload.reason_codes)) {
+        return payload.reason_codes.filter((c) => typeof c === "string");
+    }
+    return [];
+}
+function readSpendRule(payload) {
+    if (typeof payload.spend_rule === "string")
+        return payload.spend_rule;
+    const rec = payload.decision_record;
+    return typeof rec?.spend_rule === "string" ? rec.spend_rule : undefined;
+}
+function offerApprovalWithoutMcpCall(payload, options) {
+    if (!approvalLinkFeatureEnabled(options.env, options.setup))
+        return null;
+    const refuseReasons = readRefuseReasons(payload);
+    const spendRule = readSpendRule(payload);
+    if (options.solanaPayee && refuseReasons.length > 0) {
+        return {
+            approval: null,
+            approval_error: "not_eligible",
+            summaryLines: ["Solana payments are not eligible for browser approval.", GET_PAYMENT_APPROVAL_HINT],
+            reasonCodes: refuseReasons,
+        };
+    }
+    if (refuseReasons.includes("spend_rule_refused") && spendRule !== undefined && !refusalTriggersApprovalLink(refuseReasons, spendRule)) {
+        return {
+            approval: null,
+            approval_error: "not_eligible",
+            summaryLines: ["This payment is not eligible for browser approval under the active spend rules.", GET_PAYMENT_APPROVAL_HINT],
+            reasonCodes: refuseReasons,
+        };
+    }
+    if (refuseReasons.some((c) => LEDGER_INFRA_REASONS.has(c))) {
+        return {
+            approval: null,
+            approval_error: "not_eligible",
+            summaryLines: ["Spending is blocked before a browser approval can be requested.", GET_PAYMENT_APPROVAL_HINT],
+            reasonCodes: refuseReasons,
+        };
+    }
+    return null;
+}
+/** Attach approval fields to early index refusals (spend setup broken before pay runs). */
+export function enrichEarlyRefusalPayload(payload, env, setup) {
+    const offer = offerApprovalWithoutMcpCall(payload, { env, setup, solanaPayee: false });
+    if (offer === null)
+        return payload;
+    return mergeApprovalIntoToolJson(payload, offer);
+}
 export async function enrichToolPayloadWithApproval(payload, options) {
     const signed = payload.signed === true;
     const state = payload.payment_state;
@@ -312,8 +405,12 @@ export async function enrichToolPayloadWithApproval(payload, options) {
         fetch: options.fetch,
         callApprovalMcp: options.callApprovalMcp,
     });
-    if (offer === null)
-        return payload;
+    if (offer === null) {
+        const fallback = offerApprovalWithoutMcpCall(payload, options);
+        if (fallback === null)
+            return payload;
+        return mergeApprovalIntoToolJson(payload, fallback);
+    }
     return mergeApprovalIntoToolJson(payload, offer);
 }
 export function mergeApprovalIntoToolJson(payload, approval) {

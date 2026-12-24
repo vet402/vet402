@@ -2394,7 +2394,7 @@ function resultFromSpendLedgerRefusal(
       ? { ...refused, decision: { ...refused.decision, ...extras } }
       : refused;
   let out = payOrRefuseFromLedgerRefusal(refusal, withRule, callProfile);
-  if (refusal.code === "spend_rule_refused") {
+  if (refusal.code === "spend_rule_refused" || refusal.code === "approval_pending") {
     const facts = approvalHoldFactsFromGuard(ledgerFacts);
     if (facts !== undefined) out = { ...out, approval_hold_facts: facts };
   }
