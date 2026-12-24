@@ -17,7 +17,7 @@ export const dynamic = "force-dynamic";
 export const metadata: Metadata = pageMetadata({
   title: "Decision call counts",
   description:
-    "Counts of decision API answers made with a key, for one published chain and one closed UTC month. The figures are stored on the first read after 00:00 UTC on the 3rd day of the next month. Answers are summed by relation. A labeled relation shows the number of owners. Fewer than 3 owners shows <3 and leaves the call count out. An unclassified relation leaves the call count out. This table lists keyed decision answers. Key-less call counts by network are kept in client_usage_daily_network and are not listed on this page. The page leaves out the key, the email address, and the name.",
+    "Counts of keyed decision API answers and payment hook calls, for one published chain and one closed UTC month. The figures are stored on the first read after 00:00 UTC on the 3rd day of the next month. Answers are summed by relation. Owner counts cover both kinds of keyed use. A labeled relation shows the number of owners. Fewer than 3 owners shows <3 and leaves both call counts out. An unclassified relation leaves both call counts out. This table lists keyed decision answers and keyed payment hook calls. Key-less call counts by network are kept in client_usage_daily_network and are not listed on this page. The page leaves out the key, the email address, and the name.",
   path: "/usage/monthly",
   noindex: true,
 });
@@ -33,7 +33,7 @@ function CountTable({
   rows,
 }: {
   label: string;
-  headers: [string, string, string] | [string, string];
+  headers: [string, string, string, string] | [string, string, string] | [string, string];
   rows: string[][];
 }) {
   return (
@@ -75,16 +75,18 @@ function Figures({ data }: { data: MonthlyDecisionUsage }) {
       {empty ? <p>{USAGE_MONTHLY_EMPTY_MESSAGE}</p> : null}
       <h2>Calls by relation</h2>
       <p>
-        A labeled relation with fewer than 3 owners shows &lt;3 and leaves the call count off this page. An unclassified
-        relation leaves the call count off this page.
+        A labeled relation with fewer than 3 owners shows &lt;3 and leaves both call counts off this page. An
+        unclassified relation leaves both call counts off this page. Older frozen months show zero payment hook calls
+        when that column was not stored yet.
       </p>
       <CountTable
-        label="Decision calls by relation"
-        headers={["Relation", "Owners", "Calls"]}
+        label="Keyed decision and payment hook calls by relation"
+        headers={["Relation", "Owners", "Decision API calls", "Payment hook calls"]}
         rows={data.relations.map((row) => [
           row.owner_relation ?? "unclassified",
           row.owners === "<3" ? "<3" : String(row.owners),
           row.calls === undefined ? "withheld" : String(row.calls),
+          row.hook_calls === undefined ? "withheld" : String(row.hook_calls),
         ])}
       />
       <p>

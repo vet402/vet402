@@ -1,7 +1,15 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { hookUsageChainOf } from "@/lib/api/hook-usage";
+import { hookUsageChainOf, hookUsageNetworkForCount } from "@/lib/api/hook-usage";
 import { publishMonthlyRelations } from "@/lib/api/decision-usage";
+
+test("hookUsageNetworkForCount ignores catalog capture and prefers selected_network", () => {
+  assert.equal(hookUsageNetworkForCount("eip155:42220", null), "eip155:42220");
+  assert.equal(hookUsageNetworkForCount("celo", "eip155:8453"), "eip155:42220");
+  assert.equal(hookUsageNetworkForCount("???", "eip155:42220"), "");
+  assert.equal(hookUsageNetworkForCount(undefined, "celo"), "eip155:42220");
+  assert.equal(hookUsageNetworkForCount("", null), "");
+});
 
 test("hookUsageChainOf counts only fresh recommendations with a chain", () => {
   const body = { recommendation: "ALLOW", not_in_catalog: false };

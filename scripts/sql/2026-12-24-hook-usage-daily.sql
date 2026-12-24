@@ -1,6 +1,6 @@
 -- vet402 2026-12-24 — 鍵ありの支払い前 hook（presign）の件数を、日・鍵・チェーンで数える。
 --
--- 本番の vouch DB には流さない（開発・試験用）。Safe to re-run.
+-- コードより先に流す。追加だけで、何度流しても同じ。
 -- 形は decision_usage_daily に揃える。api_usage とは別。
 --
 -- Apply with:

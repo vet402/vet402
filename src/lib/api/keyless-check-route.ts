@@ -19,7 +19,7 @@ import { mcpDeps } from "@/lib/mcp/deps";
 import type { CheckSellerDeps } from "@/lib/mcp/tools";
 import { warmResponseSigningKey } from "@/lib/signing/response-signature";
 import { recordDecisionUsage, usageChainOf } from "@/lib/api/decision-usage";
-import { hookUsageChainOf, recordHookUsage } from "@/lib/api/hook-usage";
+import { hookUsageChainOf, hookUsageNetworkForCount, recordHookUsage } from "@/lib/api/hook-usage";
 import { isNoVerdictAnswer } from "@/lib/api/no-verdict-answer";
 import { recordKeyedClientUsage, recordPaidClientUsage } from "@/lib/api/client-usage-keyed";
 import { keylessDailyHttpGate, resolveApiKeyAttempt, type ApiKeyAttempt } from "@/lib/keyless-daily/gate";
@@ -36,7 +36,6 @@ import type { KeylessDailyLedgerRoute } from "@/lib/keyless-daily/limit-route";
 import { OVERAGE_EXPOSE_HEADERS } from "@/lib/keyless-daily/x402-response";
 import { PUBLIC_READ_CORS_HEADERS, applyPublicReadCors } from "@/lib/api/public-read-cors";
 import { recordCheckRouteHostLookup } from "@/lib/api/host-lookup";
-import { parseListingNetworkQuery } from "@/lib/answer/network-query";
 
 /**
  * 2026-12-14: 鍵なしの日の無料枠（100/IP/UTC 日）を掛ける口と、その台帳の route。/check と decision は同じ IP の
@@ -193,17 +192,24 @@ export async function handleKeylessCheckRoute(
   };
 
   const usage: { network?: string } = {};
+  let hookCountNetwork = "";
   if (tracksHookUsage) {
-    const networkParsed = parseListingNetworkQuery(new URL(request.url).searchParams.get("network"));
-    if (networkParsed.ok) {
-      const fromQuery = usageChainOf(networkParsed.pickOpts.network ?? "");
-      if (fromQuery) usage.network = fromQuery;
+    let selectedNetwork: unknown;
+    try {
+      const bodyParsed = jsonBody(await request.clone().text());
+      selectedNetwork =
+        typeof bodyParsed === "object" && bodyParsed !== null
+          ? (bodyParsed as { selected_network?: unknown }).selected_network
+          : undefined;
+    } catch {
+      selectedNetwork = undefined;
     }
+    hookCountNetwork = hookUsageNetworkForCount(selectedNetwork, new URL(request.url).searchParams.get("network"));
   }
   const deps = {
     ...mcpDeps(),
     captureUsageNetwork: (network: string) => {
-      usage.network = network;
+      if (!tracksHookUsage) usage.network = network;
     },
   };
   // 鍵なしの /check だけ、本文に無料の鍵への道を入れる（handleCheck の署名の前）。presign と decision は変えない。
@@ -286,7 +292,7 @@ export async function handleKeylessCheckRoute(
   if (tracksHookUsage && res.status === 200) {
     const apiKeyId = await loadKeyId();
     if (apiKeyId) {
-      const chain = hookUsageChainOf(res.status, parsedBody, usage.network);
+      const chain = hookUsageChainOf(res.status, parsedBody, hookCountNetwork);
       if (chain) recordHookUsage(apiKeyId, chain);
     }
   }

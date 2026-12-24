@@ -196,7 +196,11 @@ test("2026-10-28 の SQL は 3 つの CHECK に prezenti_grantee を足すだけ
     for (const kept of ["self", "related", "external", "prezenti_grantee"]) assert.ok(check.includes(`'${kept}'`), `${check} has ${kept}`);
   }
   const schemaSrc = readFileSync("src/lib/db/schema.ts", "utf8");
-  assert.equal((schemaSrc.match(/'external', 'prezenti_grantee'/g) ?? []).length, 3, "schema.ts の 3 つの CHECK も同じ");
+  assert.equal(
+    (schemaSrc.match(/'external', 'prezenti_grantee'/g) ?? []).length,
+    4,
+    "schema.ts の relation CHECK（api_keys・decision 日次・月次公開・hook 日次）も同じ",
+  );
   const docSrc = readFileSync("docs/operations/api-key-owner-relation.md", "utf8");
   for (const url of [
     "https://forum.celo.org/t/meet-the-prezenti-season-3-ai-builder-sponsorship-cohort/13912",

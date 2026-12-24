@@ -262,10 +262,37 @@ export function publishMonthlyRelations(stored: PublishedRow[]): MonthlyRelation
   return relations;
 }
 
+type MonthlyHookSchema = { hookDaily: boolean; hookCallsColumn: boolean };
+
+async function monthlyHookSchema(db: AppDb): Promise<MonthlyHookSchema> {
+  const row = rowsOf<{ hook_daily: boolean; hook_calls: boolean }>(
+    await db.execute(sql`
+      SELECT to_regclass('public.hook_usage_daily') IS NOT NULL AS hook_daily,
+             EXISTS (
+               SELECT 1 FROM information_schema.columns
+               WHERE table_schema = 'public'
+                 AND table_name = 'decision_usage_monthly_published'
+                 AND column_name = 'hook_calls'
+             ) AS hook_calls
+    `),
+  )[0];
+  return { hookDaily: row?.hook_daily === true, hookCallsColumn: row?.hook_calls === true };
+}
+
 async function readPublished(db: AppDb, query: Extract<MonthlyUsageQuery, { ok: true }>): Promise<PublishedRow[]> {
+  const schema = await monthlyHookSchema(db);
+  if (schema.hookCallsColumn) {
+    return rowsOf<PublishedRow>(
+      await db.execute(sql`
+        SELECT relation, owners, calls, COALESCE(hook_calls, 0)::bigint AS hook_calls
+        FROM decision_usage_monthly_published
+        WHERE month = ${query.start}::date AND chain = ${query.chain}
+      `),
+    );
+  }
   return rowsOf<PublishedRow>(
     await db.execute(sql`
-      SELECT relation, owners, calls, COALESCE(hook_calls, 0)::bigint AS hook_calls
+      SELECT relation, owners, calls, 0::bigint AS hook_calls
       FROM decision_usage_monthly_published
       WHERE month = ${query.start}::date AND chain = ${query.chain}
     `),
@@ -276,7 +303,65 @@ async function readPublished(db: AppDb, query: Extract<MonthlyUsageQuery, { ok: 
  * 空の月も 5 区分（2026-10-28 に prezenti_grantee を足した）の 0 行を書いて固定する。あとから行が増えても、次の読み取りは再集計しない。
  * 0 人の区分は公開の配列に出さない。
  */
+async function freezeMonthlyDecisionUsageLegacy(db: AppDb, query: Extract<MonthlyUsageQuery, { ok: true }>): Promise<void> {
+  await db.execute(sql`
+    INSERT INTO decision_usage_monthly_published (month, chain, relation, owners, calls)
+    SELECT ${query.start}::date, ${query.chain}, bucket.relation,
+           COALESCE(agg.owners, 0)::int,
+           COALESCE(agg.calls, 0)::bigint
+    FROM (VALUES ('self'::text), ('related'::text), ('external'::text), ('prezenti_grantee'::text), ('unclassified'::text)) AS bucket(relation)
+    LEFT JOIN (
+      SELECT CASE
+               WHEN COALESCE(k.owner_relation, d.relation_snapshot) IN ('self', 'related', 'external', 'prezenti_grantee')
+               THEN COALESCE(k.owner_relation, d.relation_snapshot)
+               ELSE 'unclassified'
+             END AS relation,
+             count(DISTINCT COALESCE(k.user_id, d.owner_snapshot, k.id, d.api_key_id))::int AS owners,
+             COALESCE(sum(d.count), 0)::bigint AS calls
+      FROM decision_usage_daily d
+      LEFT JOIN api_keys k ON k.id = d.api_key_id
+      WHERE d.chain = ${query.chain}
+        AND d.day >= ${query.start}::date
+        AND d.day < ${query.end}::date
+      GROUP BY 1
+    ) AS agg ON agg.relation = bucket.relation
+    ON CONFLICT (month, chain, relation) DO NOTHING
+  `);
+}
+
 async function freezeMonthlyDecisionUsage(db: AppDb, query: Extract<MonthlyUsageQuery, { ok: true }>): Promise<void> {
+  const schema = await monthlyHookSchema(db);
+  if (!schema.hookCallsColumn) {
+    await freezeMonthlyDecisionUsageLegacy(db, query);
+    return;
+  }
+  if (!schema.hookDaily) {
+    await db.execute(sql`
+      INSERT INTO decision_usage_monthly_published (month, chain, relation, owners, calls, hook_calls)
+      SELECT ${query.start}::date, ${query.chain}, bucket.relation,
+             COALESCE(agg.owners, 0)::int,
+             COALESCE(agg.calls, 0)::bigint,
+             0::bigint
+      FROM (VALUES ('self'::text), ('related'::text), ('external'::text), ('prezenti_grantee'::text), ('unclassified'::text)) AS bucket(relation)
+      LEFT JOIN (
+        SELECT CASE
+                 WHEN COALESCE(k.owner_relation, d.relation_snapshot) IN ('self', 'related', 'external', 'prezenti_grantee')
+                 THEN COALESCE(k.owner_relation, d.relation_snapshot)
+                 ELSE 'unclassified'
+               END AS relation,
+               count(DISTINCT COALESCE(k.user_id, d.owner_snapshot, k.id, d.api_key_id))::int AS owners,
+               COALESCE(sum(d.count), 0)::bigint AS calls
+        FROM decision_usage_daily d
+        LEFT JOIN api_keys k ON k.id = d.api_key_id
+        WHERE d.chain = ${query.chain}
+          AND d.day >= ${query.start}::date
+          AND d.day < ${query.end}::date
+        GROUP BY 1
+      ) AS agg ON agg.relation = bucket.relation
+      ON CONFLICT (month, chain, relation) DO NOTHING
+    `);
+    return;
+  }
   await db.execute(sql`
     INSERT INTO decision_usage_monthly_published (month, chain, relation, owners, calls, hook_calls)
     SELECT ${query.start}::date, ${query.chain}, bucket.relation,

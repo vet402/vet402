@@ -9,9 +9,32 @@ import { getDb } from "@/lib/db/client";
 import { runAfterResponse } from "@/lib/util/after-response";
 import { logAndSwallowSafe } from "@/lib/util/log-safe";
 import { usageChainOf } from "@/lib/api/decision-usage";
+import { parseListingNetworkQuery } from "@/lib/answer/network-query";
 import { UUID_RE } from "@/lib/validation/uuid";
 
 const FRESH_RECOMMENDATIONS = new Set(["ALLOW", "WARN", "BLOCK"]);
+
+/**
+ * 呼び手が選んだチェーンだけ。本文の selected_network を ?network= より先に読む。判定には使わない。読めない値は無視する。
+ */
+export function hookUsageNetworkForCount(selectedNetwork: unknown, queryNetwork: string | null): string {
+  if (typeof selectedNetwork === "string") {
+    const trimmed = selectedNetwork.trim();
+    if (trimmed !== "") {
+      const bodyParsed = parseListingNetworkQuery(trimmed);
+      if (!bodyParsed.ok) return "";
+      const fromBody = usageChainOf(bodyParsed.pickOpts.network ?? "");
+      if (fromBody) return fromBody;
+      return "";
+    }
+  }
+  const networkParsed = parseListingNetworkQuery(queryNetwork);
+  if (networkParsed.ok) {
+    const fromQuery = usageChainOf(networkParsed.pickOpts.network ?? "");
+    if (fromQuery) return fromQuery;
+  }
+  return "";
+}
 
 /** presign の 200 本文から、数えるチェーンを取る。空なら数えない。 */
 export function hookUsageChainOf(status: number, body: unknown, network: string | undefined): string {

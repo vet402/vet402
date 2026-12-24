@@ -219,7 +219,7 @@ test("audit 10: mcp onPaymentRequested is true only when every accept matches", 
   assert.equal(picked, undefined);
 });
 
-test("apiKey adds Authorization on presign only and network becomes a query param", async () => {
+test("apiKey adds Authorization on presign only and selected_network goes in the body", async () => {
   const { vet402BeforePaymentHook } = await hooks();
   const { fetchImpl, calls } = presign({
     recommendation: "ALLOW",
@@ -237,8 +237,11 @@ test("apiKey adds Authorization on presign only and network becomes a query para
   assert.equal(calls.length, 1);
   assert.equal(calls[0].init.headers.Authorization, "Bearer vouch_live_testkey");
   const url = new URL(calls[0].url);
-  assert.equal(url.searchParams.get("network"), "eip155:42220");
-  assert.doesNotMatch(url.search, /testkey/);
+  assert.equal(url.pathname, "/api/v1/check/presign");
+  assert.equal(url.search, "");
+  const sentKeyed = JSON.parse(calls[0].init.body);
+  assert.equal(sentKeyed.selected_network, "eip155:42220");
+  assert.doesNotMatch(calls[0].init.body, /testkey/);
 
   const plain = presign({
     recommendation: "ALLOW",
@@ -251,9 +254,12 @@ test("apiKey adds Authorization on presign only and network becomes a query para
   });
   assert.equal(plain.calls[0].init.headers.Authorization, undefined);
   assert.deepEqual(
-  Object.keys(plain.calls[0].init.headers).sort(),
-  Object.keys(calls[0].init.headers)
-    .filter((k) => k !== "Authorization")
-    .sort(),
+    Object.keys(plain.calls[0].init.headers).sort(),
+    Object.keys(calls[0].init.headers)
+      .filter((k) => k !== "Authorization")
+      .sort(),
   );
+  const sentPlain = JSON.parse(plain.calls[0].init.body);
+  assert.equal(sentPlain.selected_network, undefined);
+  assert.equal(new URL(plain.calls[0].url).search, "");
 });

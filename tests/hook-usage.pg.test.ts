@@ -20,30 +20,50 @@ if (!TEST_DB) {
     JSON.stringify({ recommendation, not_in_catalog: false, reason_codes: recommendation ? ["l0_pass"] : [] });
 
   let ipSeq = 0;
-  async function presignViaRoute(auth?: string, recommendation: string | null = "ALLOW", network = "eip155:42220") {
+  type PresignOpts = {
+    auth?: string;
+    recommendation?: string | null;
+    selectedNetwork?: string;
+    queryNetwork?: string;
+    body?: string;
+  };
+
+  async function presignViaRoute(opts: PresignOpts = {}) {
+    const {
+      auth,
+      recommendation = "ALLOW",
+      selectedNetwork,
+      queryNetwork,
+      body = "{}",
+    } = opts;
     const { setAfterResponseSchedulerForTest } = await import("@/lib/util/after-response");
     const { handleKeylessCheckRoute } = await import("@/lib/api/keyless-check-route");
     const pending: Array<() => Promise<void>> = [];
     setAfterResponseSchedulerForTest((task) => pending.push(task));
-    const req = new NextRequest(
-      `https://vet402.com/api/v1/check/presign?network=${encodeURIComponent(network)}`,
-      {
-        method: "POST",
-        headers: {
-          "content-type": "application/json",
-          "x-forwarded-for": `198.51.100.${++ipSeq}`,
-          ...(auth ? { authorization: `Bearer ${auth}` } : {}),
-        },
-        body: "{}",
+    const q =
+      queryNetwork === undefined
+        ? ""
+        : `?network=${encodeURIComponent(queryNetwork)}`;
+    const reqBody =
+      selectedNetwork === undefined
+        ? body
+        : JSON.stringify({ ...JSON.parse(body), selected_network: selectedNetwork });
+    const req = new NextRequest(`https://vet402.com/api/v1/check/presign${q}`, {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        "x-forwarded-for": `198.51.100.${++ipSeq}`,
+        ...(auth ? { authorization: `Bearer ${auth}` } : {}),
       },
-    );
+      body: reqBody,
+    });
     const res = await handleKeylessCheckRoute(req, "rest:presign", async () =>
       new Response(presignBody(recommendation), { status: 200, headers: { "content-type": "application/json" } }),
     );
     const text = await res.text();
     while (pending.length) await pending.shift()!();
     setAfterResponseSchedulerForTest(null);
-    return { status: res.status, body: JSON.parse(text) as Record<string, unknown> };
+    return { status: res.status, body: JSON.parse(text) as Record<string, unknown>, url: req.url, headers: req.headers };
   }
 
   const rowsOf = <T,>(raw: unknown): T[] => {
@@ -52,7 +72,7 @@ if (!TEST_DB) {
     return Array.isArray(rows) ? (rows as T[]) : [];
   };
 
-  test("valid key and Celo network increments hook_usage_daily only", async () => {
+  test("valid key and selected_network increments hook_usage_daily only", async () => {
     const { getDb } = await import("@/lib/db/client");
     const { sql } = await import("drizzle-orm");
     const { createApiKey } = await import("@/lib/db/api-keys");
@@ -64,7 +84,7 @@ if (!TEST_DB) {
       sql`TRUNCATE hook_usage_daily, decision_usage_daily, api_usage, client_usage_daily, ip_rate_limits`,
     );
     const { key } = await createApiKey({ plan: "free", name: "hook-usage" });
-    const res = await presignViaRoute(key);
+    const res = await presignViaRoute({ auth: key, selectedNetwork: "eip155:42220" });
     assert.equal(res.status, 200);
     const hookRows = rowsOf<{ count: number }>(
       await db.execute(sql`SELECT count::int AS count FROM hook_usage_daily WHERE chain = 'eip155:42220'`),
@@ -86,19 +106,47 @@ if (!TEST_DB) {
     const db = getDb()!;
     await db.execute(sql`TRUNCATE hook_usage_daily, ip_rate_limits`);
     const { key, id } = await createApiKey({ plan: "free" });
-    const baseline = await presignViaRoute();
-    const bogus = await presignViaRoute("vouch_live_deadbeef");
+    const baseline = await presignViaRoute({ selectedNetwork: "eip155:42220" });
+    const bogus = await presignViaRoute({ auth: "vouch_live_deadbeef", selectedNetwork: "eip155:42220" });
     assert.equal(JSON.stringify(bogus.body), JSON.stringify(baseline.body));
-    const nullRec = await presignViaRoute(key, null);
+    const nullRec = await presignViaRoute({ auth: key, recommendation: null, selectedNetwork: "eip155:42220" });
     assert.equal(nullRec.body.recommendation, null);
     await revokeApiKey(id);
-    const revoked = await presignViaRoute(key);
+    const revoked = await presignViaRoute({ auth: key, selectedNetwork: "eip155:42220" });
     assert.equal(JSON.stringify(revoked.body), JSON.stringify(baseline.body));
     const n = rowsOf<{ n: number }>(
       await db.execute(sql`SELECT COALESCE(sum(count), 0)::int AS n FROM hook_usage_daily`),
     )[0]?.n;
     assert.equal(n, 0);
     console.log(`#2 hook sum=${n}`);
+  });
+
+  test("keyed presign without selected_network or query network does not increment", async () => {
+    const { getDb } = await import("@/lib/db/client");
+    const { sql } = await import("drizzle-orm");
+    const { createApiKey } = await import("@/lib/db/api-keys");
+    const db = getDb()!;
+    await db.execute(sql`TRUNCATE hook_usage_daily, ip_rate_limits`);
+    const { key } = await createApiKey({ plan: "free" });
+    const res = await presignViaRoute({ auth: key });
+    assert.equal(res.status, 200);
+    const n = rowsOf<{ n: number }>(
+      await db.execute(sql`SELECT COALESCE(sum(count), 0)::int AS n FROM hook_usage_daily`),
+    )[0]?.n;
+    assert.equal(n, 0);
+    console.log(`#2b no network hook sum=${n}`);
+  });
+
+  test("bogus selected_network still returns 200 with keyless-equivalent body", async () => {
+    const { createApiKey } = await import("@/lib/db/api-keys");
+    const { key } = await createApiKey({ plan: "free" });
+    for (const selectedNetwork of ["eip155:999999", "???", "", "x".repeat(300)]) {
+      const baseline = await presignViaRoute();
+      const keyed = await presignViaRoute({ auth: key, selectedNetwork: selectedNetwork || undefined });
+      assert.equal(keyed.status, 200);
+      assert.equal(JSON.stringify(keyed.body), JSON.stringify(baseline.body));
+    }
+    console.log("#1b bogus selected_network status=200 body=same");
   });
 
   test("without hook_usage_daily table presign still answers 200", async () => {
@@ -117,6 +165,83 @@ if (!TEST_DB) {
         { stdio: "pipe" },
       );
     }
+  });
+
+  test("account deletion without hook_usage_daily still completes", async () => {
+    const { getDb } = await import("@/lib/db/client");
+    const { sql } = await import("drizzle-orm");
+    const { deleteAccountForOwner } = await import("@/lib/db/account-deletion");
+    const { accounts, apiKeys } = await import("@/lib/db/schema");
+    const db = getDb()!;
+    await db.execute(sql`DROP TABLE IF EXISTS hook_usage_daily`);
+    const owner = "cccccccc-cccc-4ccc-8ccc-cccccccccccc";
+    const keyId = "dddddddd-dddd-4ddd-8ddd-dddddddddddd";
+    await db.execute(sql`DELETE FROM api_keys WHERE id = ${keyId}::uuid OR user_id = ${owner}::uuid`);
+    await db.execute(sql`DELETE FROM accounts WHERE id = ${owner}::uuid`);
+    await db.insert(accounts).values({ id: owner, email: "hook-no-table@example.com", plan: "free" });
+    await db.insert(apiKeys).values({
+      id: keyId,
+      userId: owner,
+      keyHash: "hook-no-table-hash",
+      plan: "free",
+      ownerRelation: "external",
+    });
+    const del = await deleteAccountForOwner(owner);
+    assert.equal(del.status, "deleted", JSON.stringify(del));
+    console.log("#4 account delete without hook table=deleted");
+    execFileSync(
+      "psql",
+      [TEST_DB, "-v", "ON_ERROR_STOP=1", "-f", join(process.cwd(), "scripts/sql/2026-12-24-hook-usage-daily.sql")],
+      { stdio: "pipe" },
+    );
+  });
+
+  test("monthly freeze without hook_usage_daily matches legacy decision-only counts", async () => {
+    const { getDb } = await import("@/lib/db/client");
+    const { sql } = await import("drizzle-orm");
+    const { loadMonthlyDecisionUsage, parseMonthlyUsageQuery } = await import("@/lib/api/decision-usage");
+    const { accounts, apiKeys } = await import("@/lib/db/schema");
+    const db = getDb()!;
+    await db.execute(sql`DROP TABLE IF EXISTS hook_usage_daily`);
+    await db.execute(sql`TRUNCATE decision_usage_daily, decision_usage_monthly_published`);
+    const owner = "ffffffff-ffff-4fff-8fff-ffffffffffff";
+    const keyId = "eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee";
+    await db.execute(sql`DELETE FROM api_keys WHERE id = ${keyId}::uuid OR user_id = ${owner}::uuid`);
+    await db.execute(sql`DELETE FROM accounts WHERE id = ${owner}::uuid`);
+    await db.insert(accounts).values({ id: owner, email: "monthly-legacy@example.com", plan: "free" });
+    await db.insert(apiKeys).values({
+      id: keyId,
+      userId: owner,
+      keyHash: "monthly-legacy-hash",
+      plan: "free",
+      ownerRelation: "external",
+    });
+    await db.execute(
+      sql`INSERT INTO decision_usage_daily (day, api_key_id, chain, count) VALUES ('2026-10-05'::date, ${keyId}::uuid, 'eip155:42220', 4)`,
+    );
+    const parsed = parseMonthlyUsageQuery("eip155:42220", "2026-10");
+    assert.equal(parsed.ok, true);
+    if (!parsed.ok) return;
+    const data = await loadMonthlyDecisionUsage(parsed, new Date("2026-11-04T00:00:00.000Z"));
+    const external = data.relations.find((r) => r.owner_relation === "external");
+    assert.equal(external?.owners, "<3");
+    assert.equal(external?.calls, undefined);
+    assert.equal(external?.hook_calls, undefined);
+    const published = rowsOf<{ calls: number; hook_calls: number }>(
+      await db.execute(
+        sql`SELECT calls::int AS calls, hook_calls::int AS hook_calls
+            FROM decision_usage_monthly_published
+            WHERE month = '2026-10-01'::date AND chain = 'eip155:42220' AND relation = 'external'`,
+      ),
+    );
+    assert.equal(published[0]?.calls, 4);
+    assert.equal(published[0]?.hook_calls, 0);
+    console.log(`#4b monthly without hook table stored decision=${published[0]?.calls} hook=0`);
+    execFileSync(
+      "psql",
+      [TEST_DB, "-v", "ON_ERROR_STOP=1", "-f", join(process.cwd(), "scripts/sql/2026-12-24-hook-usage-daily.sql")],
+      { stdio: "pipe" },
+    );
   });
 
   test("account deletion rekeys hook_usage and monthly freeze splits decision and hook calls", async () => {
