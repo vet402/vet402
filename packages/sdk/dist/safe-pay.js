@@ -347,6 +347,19 @@ function journalAliasPut(base, alias) {
         ...(typeof base.list === "function" ? { list: async () => base.list() } : {}),
     };
 }
+function spendFieldsFromPay(result) {
+    if (result === null || result === undefined)
+        return {};
+    return {
+        ...(typeof result.spend_rule === "string" ? { spend_rule: result.spend_rule } : {}),
+        ...(typeof result.spend_rule_cap_usd === "number" ? { spend_rule_cap_usd: result.spend_rule_cap_usd } : {}),
+        ...(result.spend_ledger_busy_files !== undefined
+            ? { spend_ledger_busy_files: result.spend_ledger_busy_files }
+            : {}),
+        ...(result.x402_accept !== undefined ? { x402_accept: result.x402_accept } : {}),
+        ...(result.approval_hold_facts !== undefined ? { approval_hold_facts: result.approval_hold_facts } : {}),
+    };
+}
 function authorizationNonce(result) {
     const authorization = result.receipt?.retry.authorization;
     if (authorization && authorization.nonce.length > 0)
@@ -809,6 +822,7 @@ export async function safePay(url, init, options) {
         confirmation,
         // The URL of the caller is always tried, so there is a last attempt.
         paymentState: done?.result.paymentState ?? "may_have_paid",
+        ...spendFieldsFromPay(done?.result),
     };
 }
 export class SafePayError extends Error {

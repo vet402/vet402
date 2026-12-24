@@ -3,7 +3,9 @@ export declare const LEDGER_VERSION: 1;
 export declare const DAY_MS: number;
 export declare const HOUR_MS: number;
 export declare const PRUNE_AFTER_MS: number;
-export declare const SPEND_LEDGER_FAILURES: readonly ["spend_ledger_unreadable", "spend_ledger_unwritable", "spend_ledger_busy", "spend_rules_unreadable", "spend_rules_invalid", "spend_rules_missing", "spend_rule_refused", "previous_payment_pending", "previous_payment_settled"];
+/** Hold row lifetime while an approval link may be in flight (15 min approval + 10 min signing). */
+export declare const APPROVAL_HOLD_TTL_MS: number;
+export declare const SPEND_LEDGER_FAILURES: readonly ["spend_ledger_unreadable", "spend_ledger_unwritable", "spend_ledger_busy", "spend_rules_unreadable", "spend_rules_invalid", "spend_rules_missing", "spend_rule_refused", "previous_payment_pending", "previous_payment_settled", "approval_pending"];
 export type SpendLedgerFailureCode = (typeof SPEND_LEDGER_FAILURES)[number];
 export type SpendLedgerRowState = "reserved" | "settled" | "unknown" | "released";
 export type SpendLedgerEvmFacts = {
@@ -41,6 +43,7 @@ export type SpendLedgerRow = {
     tool: string | null;
     sent?: boolean;
     approvalUrl?: string;
+    approvalExpiresAt?: string;
 };
 export type SpendLedgerFile = {
     version: typeof LEDGER_VERSION;
@@ -59,8 +62,11 @@ export declare class SpendLedgerRefusal extends Error {
      * (rules file configured or `rulesEnforced`). Undefined means treat as strict.
      */
     readonly rulesActive?: boolean;
+    /** When {@link SpendLedgerRefusal.code} is `spend_rule_refused` and {@link spendRule} is `max_per_tx`. */
+    readonly spendRuleCapUsd?: number;
     constructor(code: SpendLedgerFailureCode, opts?: {
         spendRule?: SpendRuleRefusal;
+        spendRuleCapUsd?: number;
         busyFiles?: string[];
         pendingRow?: SpendLedgerRow;
         rulesActive?: boolean;
@@ -70,6 +76,16 @@ export declare class SpendLedgerRefusal extends Error {
 export declare function validateSpendLedgerRow(raw: unknown): SpendLedgerRow | null;
 export declare function parseSpendLedgerFile(parsed: unknown): SpendLedgerFile | null;
 export declare function emptySpendLedgerFile(): SpendLedgerFile;
+/** Broken ledger bytes: rules were applied before if this pattern appears (whitespace-tolerant). */
+export declare function ledgerRawTextImpliesRulesSeen(text: string): boolean;
+export declare function spendRulesAreActive(rulesEnforced: boolean, rulesFilePresent: boolean): boolean;
+/**
+ * When spend rules are not active, whether infra failure (e.g. unreadable ledger) must block signing.
+ */
+export declare function ledgerInfraShouldBlockWhenRulesOptional(rulesEnforced: boolean, rulesFilePresent: boolean, unreadableLedgerRawText: string | undefined): boolean;
+export type LedgerPeekWhenRulesOptional = "rules_missing" | "unreadable_refuse" | "allow" | "allow_with_notice";
+/** Gate for {@link VET402_SPEND_DIR}=off peek when no spend-rules file is in effect. */
+export declare function classifyLedgerPeekWhenRulesOptional(rawText: string): LedgerPeekWhenRulesOptional;
 export declare const SOLANA_DEVNET_NETWORK = "solana:EtWTRABZaYq6iMfeYKouRu166VU2xqa1";
 export declare function isMaxPerDaySpendRule(rule: SpendRuleRefusal | undefined): boolean;
 /** Up to `limit` pending rows due for §5 cap refresh (EVM `validBefore` passed, or SVM with `lastValidBlockHeight`). */
@@ -80,6 +96,7 @@ export declare function microsToUsd(micros: bigint): number;
 /** Rows that should feed spend-rule windows. Future-dated rows still count when the clock moves back. */
 export declare function ledgerRowsToSpendRecords(rows: SpendLedgerRow[], nowMs: number): SpendRecord[];
 export declare function pruneSpendLedgerRows(rows: SpendLedgerRow[], nowMs: number): SpendLedgerRow[];
+export declare function isApprovalHoldActive(row: SpendLedgerRow, nowMs: number): boolean;
 export declare function isSpendRowPending(row: SpendLedgerRow, nowMs: number): boolean;
 export declare function pendingCollisionRefusalCode(collision: SpendLedgerRow, allowRepeatPayment: boolean): "previous_payment_pending" | "previous_payment_settled";
 /**
@@ -162,6 +179,47 @@ export type ReservePaymentOptions = {
     /** When set, §5 may call this (outside the lock) for up to five expired pending rows before a max-per-day refusal. */
     reconcileExpiredPending?: (row: SpendLedgerRow) => Promise<FinishPaymentInput["outcome"] | null>;
 };
+export type ApprovalHoldInput = {
+    nowMs: number;
+    requestKey: string;
+    jobKeys: string[];
+    network: string;
+    testnet: boolean;
+    payer: string;
+    payTo: string;
+    asset: string;
+    host: string;
+    resourceId: string;
+    named: boolean;
+    tool: string | null;
+    allowRepeatPayment?: boolean;
+};
+export type BeginApprovalHoldResult = {
+    ok: true;
+    rowId: string;
+    ledger: SpendLedgerFile;
+} | {
+    ok: false;
+    refusal: SpendLedgerRefusal;
+};
+export declare function findActiveApprovalHold(rows: SpendLedgerRow[], requestKey: string, jobKeys: string[], nowMs: number): SpendLedgerRow | null;
+export declare function beginApprovalHoldOnLedger(ledger: SpendLedgerFile, input: ApprovalHoldInput): BeginApprovalHoldResult;
+export type FinalizeApprovalHoldInput = {
+    nowMs: number;
+    rowId: string;
+    approvalUrl?: string;
+    approvalExpiresAt?: string;
+    /** Remove the hold row entirely (clear refusal or abandoned attempt). */
+    drop?: boolean;
+};
+export type FinalizeApprovalHoldResult = {
+    ok: true;
+    ledger: SpendLedgerFile;
+} | {
+    ok: false;
+    refusal: SpendLedgerRefusal;
+};
+export declare function finalizeApprovalHoldOnLedger(ledger: SpendLedgerFile, input: FinalizeApprovalHoldInput): FinalizeApprovalHoldResult;
 export type SpendLedger = {
     reservePayment(input: Omit<ReservePaymentInput, "rules" | "rulesEnforced">, options?: ReservePaymentOptions): Promise<{
         ok: true;
@@ -177,6 +235,19 @@ export type SpendLedger = {
         refusal: SpendLedgerRefusal;
     }>;
     finishPaymentIfUnchanged(input: FinishPaymentIfUnchangedInput): Promise<{
+        ok: true;
+    } | {
+        ok: false;
+        refusal: SpendLedgerRefusal;
+    }>;
+    beginApprovalHold(input: ApprovalHoldInput): Promise<{
+        ok: true;
+        rowId: string;
+    } | {
+        ok: false;
+        refusal: SpendLedgerRefusal;
+    }>;
+    finalizeApprovalHold(input: FinalizeApprovalHoldInput): Promise<{
         ok: true;
     } | {
         ok: false;

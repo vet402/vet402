@@ -49,6 +49,42 @@ export function notSellerRetestRequestSourceSql(): SQL {
   return sql`e.source <> ${SELLER_RETEST_REQUEST_SOURCE} AND e.source <> ${EVM_LANE_ENDPOINT_SOURCE} AND e.source <> ${KEETA_LANE_ENDPOINT_SOURCE} AND e.source <> ${DELIVERY_LEDGER_ENDPOINT_SOURCE}`;
 }
 
+/** L0 プローブ行を読む公開 rollup / export 用。依頼レーンの endpoint だけ外す（レーン写し 3 種は残す）。 */
+export function notSellerRetestRequestSourceOnlySql(): SQL {
+  return sql`e.source <> ${SELLER_RETEST_REQUEST_SOURCE}`;
+}
+
+/**
+ * L0 の coverage の回だけ: レーン写し 3 種（evm / keeta / delivery）は候補から外す。
+ * seller_retest_request は paid_purchase_endpoints（ppe JOIN）に載った行だけ通す（settled / settle_claimed の購入があるもの）。
+ * c1・c2・all と公開掲載数は notSellerRetestRequestSourceSql() のまま。
+ */
+export function l0CoverageTierSourceSql(): SQL {
+  return sql`e.source <> ${EVM_LANE_ENDPOINT_SOURCE} AND e.source <> ${KEETA_LANE_ENDPOINT_SOURCE} AND e.source <> ${DELIVERY_LEDGER_ENDPOINT_SOURCE} AND (e.source <> ${SELLER_RETEST_REQUEST_SOURCE} OR ppe.endpoint_id IS NOT NULL)`;
+}
+
+/** 依頼表から id で 1 件。無ければ undefined（L0 は誤った形で叩かない）。 */
+export function sellerRetestRequestById(
+  id: string,
+  catalog: readonly SellerRetestRequest[] = sellerRetestRequestCatalog(),
+): SellerRetestRequest | undefined {
+  return catalog.find((r) => r.id === id);
+}
+
+/**
+ * 依頼レーンの coverage L0 が送る HTTP の形（購入の無払い要求と同じ URL・method・本文）。
+ * プレースホルダは resolveSellerRetestUrl（L1 と同じ）。sendDeclaredQuery: false は URL だけ（宣言の例クエリは足さない）。
+ */
+export function l0SellerRetestUnpaidHttp(
+  req: SellerRetestRequest,
+  payerAddress: string,
+): { url: string; method: "GET" | "POST"; postBody: string | undefined } {
+  const url = resolveSellerRetestUrl(req.url, payerAddress);
+  if (req.method === "GET") return { url, method: "GET", postBody: undefined };
+  // 本文の無い POST は undefined のまま渡す。L0 も L1 の無払い要求と同じ既定の `{}` を送り、記録にもそう書く。
+  return { url, method: "POST", postBody: req.body || undefined };
+}
+
 /**
  * 自動の L1 購入（主候補・レーン枠・census・自動 retest・買い直し refresh）だけから外す source。
  * l1-runner.ts の coreWhere に掛ける。依頼レーンと seller_plan の waitlist は別入口。
@@ -1356,6 +1392,32 @@ export const SELLER_RETEST_REQUESTS: readonly SellerRetestRequest[] = [
     payTo: "0x4d9E88F9bA578d546cdb620219f8F519fF11B1c0",
     expiresOn: "2027-01-24",
     amountUnits: "5000",
+  },
+  // 無料の測り直し（seller_retest・2026-12-23 08:19Z host=rowmeridian.worker.beacon.host、21:13Z host=manyshore.smokyanvil4.chatgpt.site）。
+  // どちらも目録に無い。402 は 2026-12-24 05:5x UTC に未払いで読んだ。accept は Base USDC の exact 1 つ（extra.name "USD Coin" / version "2"）。
+  // Manyshore の tx は、vet402 の Base の購入（ZapToll stock-quote・2026-12-24）の公開の取引。402 の例の tx は 0 が並ぶだけなので足さない。
+  {
+    id: "rowmeridian-2026-12-23-work-windows",
+    requestedOn: "2026-12-23",
+    sellerDomain: "rowmeridian.worker.beacon.host",
+    url: "https://rowmeridian.worker.beacon.host/v1/work-windows",
+    method: "GET",
+    network: BASE_CAIP2,
+    payTo: "0xdf5fa53CD44C9E7FFd885090fBFAC4BA7214Ba6C",
+    expiresOn: "2027-01-23",
+    amountUnits: "2000",
+  },
+  {
+    id: "manyshore-2026-12-23-receipt-check",
+    requestedOn: "2026-12-23",
+    sellerDomain: "manyshore.smokyanvil4.chatgpt.site",
+    url: "https://manyshore.smokyanvil4.chatgpt.site/api/labs/check/receipt?tx=0xaf6f43015cc7e976f06e31ce2b1be9edd4d80a030c0af7779628657eb11a4a80",
+    method: "GET",
+    network: BASE_CAIP2,
+    payTo: "0x47955fCDF2aCF09617db24BF41E0C6BCa74F4045",
+    expiresOn: "2027-01-23",
+    amountUnits: "20000",
+    sendDeclaredQuery: false,
   },
 ];
 

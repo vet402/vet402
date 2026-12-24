@@ -107,8 +107,8 @@ test("[guard] 公平-1: 月次は 3 人未満なら件数を出さない（公�
   const { __setDbForTests } = await import("@/lib/db/client");
   assert.equal(PUBLIC_USAGE_MIN_OWNERS, 3);
   const stored = [
-    { relation: "external", owners: 2, calls: 500 },
-    { relation: "related", owners: 3, calls: 120 },
+    { relation: "external", owners: 2, calls: 500, hook_calls: 700 },
+    { relation: "related", owners: 3, calls: 120, hook_calls: 7 },
   ];
   __setDbForTests({ execute: async () => stored.map((r) => ({ ...r })) });
   try {
@@ -121,8 +121,10 @@ test("[guard] 公平-1: 月次は 3 人未満なら件数を出さない（公�
     const related = published.relations.find((r) => r.owner_relation === "related");
     assert.deepEqual(external, { owner_relation: "external", owners: "<3" }, "two owners publish no call count");
     assert.equal("calls" in (external ?? {}), false);
-    assert.deepEqual(related, { owner_relation: "related", owners: 3, calls: 120 });
+    assert.equal("hook_calls" in (external ?? {}), false);
+    assert.deepEqual(related, { owner_relation: "related", owners: 3, calls: 120, hook_calls: 7 });
     assert.ok(!JSON.stringify(published).includes("500"), "the two owner count of 500 is not in the public value");
+    assert.ok(!JSON.stringify(published).includes("700"), "the two owner hook count of 700 is not in the public value");
   } finally {
     __setDbForTests(null);
   }

@@ -84,6 +84,10 @@ type SdkSafePayResult = {
   paymentState?: ToolPaymentState;
   previousPayment?: unknown;
   spend_rule?: string;
+  spend_rule_cap_usd?: number;
+  spend_ledger_busy_files?: string[];
+  x402_accept?: { network: string; amount: string; payTo: string; asset: string };
+  approval_hold_facts?: Record<string, unknown>;
 };
 
 type SdkSafePay = (url: string, init: RequestInit | undefined, options: Record<string, unknown>) => Promise<SdkSafePayResult>;
@@ -98,6 +102,7 @@ export type SafePayToolDeps = {
   /** Where signed payments are remembered across restarts. Undefined keeps them in memory. */
   paymentJournal?: unknown;
   spendLedger?: SpendLedger;
+  additionalSpendReasonCodes?: string[];
 };
 
 export type SafePayToolOutput = {
@@ -119,6 +124,11 @@ export type SafePayToolOutput = {
   previous_payment: unknown;
   response: PaidContent | null;
   summary: string;
+  spend_rule?: string;
+  spend_rule_cap_usd?: number;
+  spend_ledger_busy_files?: string[];
+  x402_accept?: { network: string; amount: string; payTo: string; asset: string };
+  approval_hold_facts?: Record<string, unknown>;
 };
 
 function refused(code: string, maxUsd: number, summary: string): SafePayToolOutput {
@@ -246,7 +256,18 @@ async function runSafePayToolCore(input: SafePayToolInput, deps: SafePayToolDeps
     const paid = state === "paid" && (answer === "arrived" || answer === "other_type");
     const note = signed ? paymentJournalNote() : null;
     const spendRule = typeof result.spend_rule === "string" ? result.spend_rule : undefined;
-    const spendExtra = spendSummaryExtras(result.reasonCodes, spendRule, ceiling);
+    const spendRuleCapUsd = typeof result.spend_rule_cap_usd === "number" ? result.spend_rule_cap_usd : undefined;
+    const busyFiles = Array.isArray(result.spend_ledger_busy_files)
+      ? result.spend_ledger_busy_files.filter((p): p is string => typeof p === "string")
+      : undefined;
+    const spendExtra = spendSummaryExtras({
+      reasonCodes: [...result.reasonCodes, ...(deps.additionalSpendReasonCodes ?? [])],
+      spendRule,
+      ceiling,
+      spendRuleCapUsd,
+      busyFiles,
+      toolCapFieldName: "maxUsd",
+    });
     const lines = [
       result.status === "no_payment_required"
         ? "The seller answered without asking for a payment."
@@ -268,10 +289,15 @@ async function runSafePayToolCore(input: SafePayToolInput, deps: SafePayToolDeps
       delivery: result.delivery,
       receipt: result.receipt,
       refund_request: result.refundRequest,
-      reason_codes: result.reasonCodes,
+      reason_codes: [...result.reasonCodes, ...(deps.additionalSpendReasonCodes ?? [])],
       previous_payment: result.previousPayment ?? null,
       response: content,
       summary: lines.join(" "),
+      ...(spendRule !== undefined ? { spend_rule: spendRule } : {}),
+      ...(spendRuleCapUsd !== undefined ? { spend_rule_cap_usd: spendRuleCapUsd } : {}),
+      ...(busyFiles !== undefined ? { spend_ledger_busy_files: busyFiles } : {}),
+      ...(result.x402_accept !== undefined ? { x402_accept: result.x402_accept } : {}),
+      ...(result.approval_hold_facts !== undefined ? { approval_hold_facts: result.approval_hold_facts } : {}),
     };
   } catch (error) {
     if (wallet.signed()) {

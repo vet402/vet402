@@ -7,6 +7,8 @@ import {
   ledgerRowsToSpendRecords,
   parseSpendLedgerFile,
   pruneSpendLedgerRows,
+  APPROVAL_HOLD_TTL_MS,
+  isApprovalHoldActive,
   reservePaymentOnLedger,
   finishPaymentOnLedger,
   sumLedgerMicrosInDay,
@@ -17,6 +19,10 @@ import {
   isSpendRowPending,
   usdCapToMicros,
   pickExpiredPendingForReconcile,
+  ledgerRawTextImpliesRulesSeen,
+  classifyLedgerPeekWhenRulesOptional,
+  ledgerInfraShouldBlockWhenRulesOptional,
+  spendRulesAreActive,
 } from "../dist/spend-ledger.js";
 import { evaluateSpendRules } from "../dist/spend-rules.js";
 
@@ -108,6 +114,44 @@ test("ledger row validation rejects URL hosts, short request keys, and query app
 test("parseSpendLedgerFile rejects version 2 and broken rows", () => {
   assert.equal(parseSpendLedgerFile({ version: 2, rulesSeen: false, rows: [] }), null);
   assert.equal(parseSpendLedgerFile({ version: 1, rulesSeen: false, rows: [row({ amountMicros: "x" })] }), null);
+});
+
+test("ledgerRawTextImpliesRulesSeen tolerates whitespace", () => {
+  assert.equal(ledgerRawTextImpliesRulesSeen('{"rulesSeen":true}'), true);
+  assert.equal(ledgerRawTextImpliesRulesSeen('{"rulesSeen" : true, "x":1}'), true);
+  assert.equal(ledgerRawTextImpliesRulesSeen("{bad"), false);
+  assert.equal(ledgerRawTextImpliesRulesSeen('{"rulesSeen": false}'), false);
+});
+
+test("classifyLedgerPeekWhenRulesOptional matches spend-dir-off gate", () => {
+  assert.equal(
+    classifyLedgerPeekWhenRulesOptional(JSON.stringify({ version: 1, rulesSeen: true, rows: [] })),
+    "rules_missing",
+  );
+  assert.equal(
+    classifyLedgerPeekWhenRulesOptional(JSON.stringify({ version: 2, rulesSeen: false, rows: [] })),
+    "allow_with_notice",
+  );
+  assert.equal(
+    classifyLedgerPeekWhenRulesOptional(JSON.stringify({ version: 1, rulesSeen: false, rows: {} })),
+    "allow_with_notice",
+  );
+  assert.equal(classifyLedgerPeekWhenRulesOptional("{bad"), "allow_with_notice");
+  assert.equal(
+    classifyLedgerPeekWhenRulesOptional(JSON.stringify({ version: 1, rulesSeen: false, rows: [] })),
+    "allow",
+  );
+  assert.equal(classifyLedgerPeekWhenRulesOptional('{"rulesSeen": true, "broken"'), "unreadable_refuse");
+  const badRows = (rulesSeen) => JSON.stringify({ version: 1, rulesSeen, rows: [{ amountMicros: "x" }] });
+  assert.equal(classifyLedgerPeekWhenRulesOptional(badRows(true)), "unreadable_refuse");
+  assert.equal(classifyLedgerPeekWhenRulesOptional(badRows(false)), "allow_with_notice");
+});
+
+test("ledgerInfraShouldBlockWhenRulesOptional honors optional rules and rulesSeen bytes", () => {
+  assert.equal(ledgerInfraShouldBlockWhenRulesOptional(false, false, undefined), false);
+  assert.equal(ledgerInfraShouldBlockWhenRulesOptional(false, false, "{bad"), false);
+  assert.equal(ledgerInfraShouldBlockWhenRulesOptional(false, false, '{"rulesSeen": true'), true);
+  assert.equal(spendRulesAreActive(false, true), true);
 });
 
 test("24h window: exactly 24h ago counts, 1ms before does not (spend-rules parity)", () => {
@@ -360,4 +404,19 @@ test("bigint ledger totals block reservePaymentOnLedger enforced caps", () => {
   assert.equal(denied.ok, false);
   assert.equal(denied.refusal.code, "spend_rule_refused");
   assert.equal(denied.refusal.spendRule, "max_per_day");
+});
+
+test("pruneSpendLedgerRows drops expired approval_hold at 25m boundary", () => {
+  const hold = row({
+    kind: "approval_hold",
+    amountMicros: "0",
+    at: NOW - APPROVAL_HOLD_TTL_MS - 1,
+  });
+  const paymentReserved = row({ id: "pay-r", at: NOW - APPROVAL_HOLD_TTL_MS - 1 });
+  assert.equal(isApprovalHoldActive(hold, NOW), false);
+  assert.equal(isApprovalHoldActive(row({ ...hold, at: NOW - APPROVAL_HOLD_TTL_MS }), NOW), true);
+  assert.equal(isApprovalHoldActive(row({ ...hold, at: NOW - APPROVAL_HOLD_TTL_MS + 1000 }), NOW), true);
+  const pruned = pruneSpendLedgerRows([hold, paymentReserved], NOW);
+  assert.equal(pruned.some((r) => r.kind === "approval_hold"), false);
+  assert.equal(pruned.some((r) => r.id === "pay-r"), true);
 });

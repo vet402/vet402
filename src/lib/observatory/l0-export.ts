@@ -11,6 +11,7 @@ import { getDb } from "@/lib/db/client";
 import { chainLabel, isMainnet, isTestnet, toCaip2 } from "./chains";
 import { MIN_CONSECUTIVE_FAILS_TO_PUBLISH, publicProbeWord } from "./l0-verdict";
 import { operatorExclusionPredicate } from "./operator-sql";
+import { notSellerRetestRequestSourceOnlySql } from "./seller-retest-requests";
 
 export const L0_EXPORT_COLUMNS = [
   "endpoint_id",
@@ -83,7 +84,8 @@ export async function readL0Export(): Promise<{ fetchedAt: string; rows: L0Expor
         LIMIT ${MIN_CONSECUTIVE_FAILS_TO_PUBLISH}
       ) v
     ) lp ON true
-    WHERE ${operatorExclusionPredicate("e")}
+    -- 依頼レーンの endpoint 行は export に載せない（L0 probe の有無で公開 CSV の行数は変わらない）。
+    WHERE ${operatorExclusionPredicate("e")} AND ${notSellerRetestRequestSourceOnlySql()}
     ORDER BY e.resource_key ASC, e.id ASC
   `);
   const list = (Array.isArray(raw) ? raw : ((raw as { rows?: unknown[] }).rows ?? [])) as {

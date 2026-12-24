@@ -48,13 +48,16 @@ export function resolveMaxPerTxUsd(requested, rawEnv) {
     // ツール入力も同じ厳しさで読む。zod が既に正の有限数に絞っているが、
     // この関数はそれに依存しない（`dist` を直接呼ぶ経路もテストにある）。
     const wanted = typeof requested === "number" && Number.isFinite(requested) && requested > 0 ? requested : undefined;
+    const effective = wanted === undefined ? ceiling : Math.min(wanted, ceiling);
+    const effectiveSource = wanted !== undefined && effective === wanted ? "tool_input" : ceilingConfigured ? "env" : "builtin";
     return {
-        effective: wanted === undefined ? ceiling : Math.min(wanted, ceiling),
+        effective,
         ceiling,
         ...(wanted === undefined ? {} : { requested: wanted }),
         clamped: wanted !== undefined && wanted > ceiling,
         ceilingConfigured,
         envRejected,
+        effectiveSource,
     };
 }
 /**

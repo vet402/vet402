@@ -190,6 +190,8 @@ export type PayIfTrustedInput = {
     spendLedger?: SpendLedger;
     /** For spend-rule refusal summaries (which ceiling stopped). */
     ceilingResolution?: MaxPerTxUsdResolution;
+    /** Infra notices when there is no live ledger (e.g. DIR=off peek). */
+    additionalSpendReasonCodes?: string[];
 };
 type PayOrRefuseJournal = import("@vet402/sdk").SafePayJournal;
 /** ツール入力に載せる policy。SDK の `PayPolicy` から **鍵だけを除いた**形。 */

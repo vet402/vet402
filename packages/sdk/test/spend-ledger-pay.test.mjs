@@ -2040,6 +2040,29 @@ test("§2.6 ledger unreadable without rules → sign 1, paid, notice, ledger byt
   assert.equal(shaBefore, shaAfter);
 });
 
+test("§2.6 optional rules path without file: corrupt ledger without rulesSeen pays", async () => {
+  const dir = freshDir("slp26-opt-unreadable-");
+  const rulesPath = join(dir, "optional-missing.json");
+  const ledger = createTestSpendLedger(dir, 5, { rulesPath, rulesEnforced: false });
+  writeFileSync(join(dir, "ledger-v1.json"), "{bad", { mode: 0o600 });
+  const { r, signs } = await payOrRefuseLedgerFaultCase({ dir, ledger });
+  assert.equal(r.signed, true);
+  assert.equal(signs.length, 1);
+  assert.ok(r.decision.reason_codes.includes("spend_ledger_unreadable"));
+});
+
+test("§2.6 optional rules path without file: corrupt ledger with rulesSeen in raw refuses", async () => {
+  const dir = freshDir("slp26-opt-seen-");
+  const rulesPath = join(dir, "optional-missing.json");
+  const ledger = createTestSpendLedger(dir, 5, { rulesPath, rulesEnforced: false });
+  const bad = '{"rulesSeen": true, broken';
+  writeFileSync(join(dir, "ledger-v1.json"), bad, { mode: 0o600 });
+  const { r, signs } = await payOrRefuseLedgerFaultCase({ dir, ledger });
+  assert.equal(r.signed, false);
+  assert.equal(signs.length, 0);
+  assert.ok(r.decision.reason_codes.includes("spend_ledger_unreadable"));
+});
+
 test("§2.6 ledger unwritable with enforced rules → sign 0", async () => {
   const dir = freshDir("slp26-en-unwritable-");
   const ledger = createTestSpendLedger(dir, 5, {

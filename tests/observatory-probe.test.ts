@@ -244,3 +244,18 @@ test("recheck 経路（異議・C4）でもテンプレート URL は要求を�
   assert.equal(result.verdict, "unverified");
   assert.equal(result.failReason, "path_template");
 });
+
+test("seller retest POST without a body in the list: sends {} and says so", async () => {
+  const result = await probeEndpoint(
+    target({ method: "POST", source: "seller_retest_request", sellerRetestPostBody: undefined }),
+    {
+      fetchImpl: async (_url, init) => {
+        assert.equal(init?.body, "{}");
+        return new Response("{}", { status: 400 });
+      },
+    },
+  );
+  assert.equal(result.verdict, "unverified");
+  assert.match(String(result.rawResponseMeta?.detail), /carried an empty JSON body/);
+  assert.doesNotMatch(String(result.rawResponseMeta?.detail), /re-measure request list/);
+});

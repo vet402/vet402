@@ -10,6 +10,8 @@ export const LEDGER_VERSION = 1;
 export const DAY_MS = 24 * 60 * 60 * 1000;
 export const HOUR_MS = 60 * 60 * 1000;
 export const PRUNE_AFTER_MS = 7 * DAY_MS;
+/** Hold row lifetime while an approval link may be in flight (15 min approval + 10 min signing). */
+export const APPROVAL_HOLD_TTL_MS = 25 * 60 * 1000;
 const MICROS_PER_USD = 1000000n;
 const MAX_EXACT_MICROS = BigInt(Number.MAX_SAFE_INTEGER);
 const SHA256_HEX = /^[0-9a-f]{64}$/i;
@@ -25,6 +27,7 @@ export const SPEND_LEDGER_FAILURES = [
     "spend_rule_refused",
     "previous_payment_pending",
     "previous_payment_settled",
+    "approval_pending",
 ];
 const ROW_STRING_FIELDS = [
     "id",
@@ -53,6 +56,7 @@ const ROW_ALLOWED = new Set([
     "delivered",
     "sent",
     "approvalUrl",
+    "approvalExpiresAt",
 ]);
 const FORBIDDEN_ROW_KEYS = new Set([
     "signature",
@@ -78,12 +82,16 @@ export class SpendLedgerRefusal extends Error {
      * (rules file configured or `rulesEnforced`). Undefined means treat as strict.
      */
     rulesActive;
+    /** When {@link SpendLedgerRefusal.code} is `spend_rule_refused` and {@link spendRule} is `max_per_tx`. */
+    spendRuleCapUsd;
     constructor(code, opts) {
         super(code);
         this.name = "SpendLedgerRefusal";
         this.code = code;
         if (opts?.spendRule !== undefined)
             this.spendRule = opts.spendRule;
+        if (opts?.spendRuleCapUsd !== undefined)
+            this.spendRuleCapUsd = opts.spendRuleCapUsd;
         if (opts?.busyFiles !== undefined)
             this.busyFiles = opts.busyFiles;
         if (opts?.pendingRow !== undefined)
@@ -175,6 +183,12 @@ export function validateSpendLedgerRow(raw) {
         return null;
     if (kind !== "payment" && kind !== "approval_hold")
         return null;
+    if (kind === "approval_hold") {
+        if (raw.amountMicros !== "0")
+            return null;
+        if (state !== "reserved" && state !== "released")
+            return null;
+    }
     if (typeof raw.id !== "string" || raw.id === "")
         return null;
     if (typeof raw.at !== "number" || !Number.isFinite(raw.at))
@@ -272,6 +286,48 @@ export function parseSpendLedgerFile(parsed) {
 export function emptySpendLedgerFile() {
     return { version: LEDGER_VERSION, rulesSeen: false, rows: [] };
 }
+const LEDGER_RAW_RULES_SEEN_TRUE = /"rulesSeen"\s*:\s*true\b/;
+/** Broken ledger bytes: rules were applied before if this pattern appears (whitespace-tolerant). */
+export function ledgerRawTextImpliesRulesSeen(text) {
+    return LEDGER_RAW_RULES_SEEN_TRUE.test(text);
+}
+export function spendRulesAreActive(rulesEnforced, rulesFilePresent) {
+    return rulesEnforced || rulesFilePresent;
+}
+/**
+ * When spend rules are not active, whether infra failure (e.g. unreadable ledger) must block signing.
+ */
+export function ledgerInfraShouldBlockWhenRulesOptional(rulesEnforced, rulesFilePresent, unreadableLedgerRawText) {
+    if (spendRulesAreActive(rulesEnforced, rulesFilePresent))
+        return true;
+    if (unreadableLedgerRawText !== undefined && ledgerRawTextImpliesRulesSeen(unreadableLedgerRawText))
+        return true;
+    return false;
+}
+function ledgerPeekHealthyWhenRulesOptional(rawText) {
+    try {
+        return parseSpendLedgerFile(JSON.parse(rawText))?.rulesSeen === false;
+    }
+    catch {
+        return false;
+    }
+}
+/** Gate for {@link VET402_SPEND_DIR}=off peek when no spend-rules file is in effect. */
+export function classifyLedgerPeekWhenRulesOptional(rawText) {
+    if (ledgerRawTextImpliesRulesSeen(rawText)) {
+        try {
+            if (parseSpendLedgerFile(JSON.parse(rawText))?.rulesSeen === true)
+                return "rules_missing";
+        }
+        catch {
+            // invalid JSON with rulesSeen:true in raw → unreadable_refuse
+        }
+        return "unreadable_refuse";
+    }
+    if (ledgerPeekHealthyWhenRulesOptional(rawText))
+        return "allow";
+    return "allow_with_notice";
+}
 export const SOLANA_DEVNET_NETWORK = "solana:EtWTRABZaYq6iMfeYKouRu166VU2xqa1";
 /** Whether a new ledger row for this CAIP-2 network should be marked testnet (§2.2). */
 const MAX_PER_DAY_SPEND_RULES = new Set([
@@ -328,6 +384,8 @@ export function ledgerTestnetForNetwork(network) {
     return false;
 }
 function countsTowardMainnetTotals(row) {
+    if (row.kind === "approval_hold")
+        return false;
     const profile = profileForCaip2(row.network);
     if (profile !== null)
         return profile.attest;
@@ -336,6 +394,8 @@ function countsTowardMainnetTotals(row) {
     return true;
 }
 function rowCountsInSpendRules(row, nowMs) {
+    if (row.kind === "approval_hold")
+        return false;
     if (row.state === "released")
         return false;
     return inRollingDay(row.at, nowMs);
@@ -374,6 +434,9 @@ export function ledgerRowsToSpendRecords(rows, nowMs) {
 export function pruneSpendLedgerRows(rows, nowMs) {
     const cutoff = nowMs - PRUNE_AFTER_MS;
     return rows.filter((row) => {
+        if (row.kind === "approval_hold" && row.state === "reserved" && !isApprovalHoldActive(row, nowMs)) {
+            return false;
+        }
         if (row.state === "reserved" || row.state === "unknown")
             return true;
         if (row.at >= cutoff || row.updatedAt >= cutoff)
@@ -381,7 +444,15 @@ export function pruneSpendLedgerRows(rows, nowMs) {
         return false;
     });
 }
+export function isApprovalHoldActive(row, nowMs) {
+    if (row.kind !== "approval_hold" || row.state !== "reserved")
+        return false;
+    return nowMs - row.at <= APPROVAL_HOLD_TTL_MS;
+}
 export function isSpendRowPending(row, nowMs) {
+    if (row.kind === "approval_hold") {
+        return isApprovalHoldActive(row, nowMs);
+    }
     if (row.state === "unknown" && row.sent === false)
         return false;
     if (row.state === "reserved" || row.state === "unknown")
@@ -661,6 +732,9 @@ export function reservePaymentOnLedger(ledger, input) {
     }
     const collision = findPendingCollision(base.rows, input.requestKey, input.jobKeys, input.nowMs, allowRepeat, input.findBuy);
     if (collision !== null) {
+        if (collision.kind === "approval_hold" && isApprovalHoldActive(collision, input.nowMs)) {
+            return { ok: false, refusal: new SpendLedgerRefusal("approval_pending", { pendingRow: collision }) };
+        }
         const code = pendingCollisionRefusalCode(collision, allowRepeat);
         return { ok: false, refusal: new SpendLedgerRefusal(code, { pendingRow: collision }) };
     }
@@ -671,9 +745,10 @@ export function reservePaymentOnLedger(ledger, input) {
         const decision = evaluateSpendRules(input.rules, intent, history, input.nowMs);
         if (bigintRefusal !== null || !decision.allow) {
             const spendRule = bigintRefusal ?? (decision.refusedBy === null ? "invalid_rules" : decision.refusedBy);
+            const spendRuleCapUsd = spendRule === "max_per_tx" && input.rules?.maxPerTxUsd !== undefined ? input.rules.maxPerTxUsd : undefined;
             return {
                 ok: false,
-                refusal: new SpendLedgerRefusal("spend_rule_refused", { spendRule }),
+                refusal: new SpendLedgerRefusal("spend_rule_refused", { spendRule, spendRuleCapUsd }),
             };
         }
     }
@@ -764,4 +839,109 @@ export function sumLedgerMicrosInDay(rows, nowMs) {
         total += micros;
     }
     return total;
+}
+export function findActiveApprovalHold(rows, requestKey, jobKeys, nowMs) {
+    const probe = new Set([requestKey, ...jobKeys]);
+    for (const row of rows) {
+        if (!isApprovalHoldActive(row, nowMs))
+            continue;
+        for (const key of keysForCollision(row)) {
+            if (probe.has(key))
+                return row;
+        }
+    }
+    return null;
+}
+function findPendingPaymentCollision(rows, requestKey, jobKeys, nowMs, allowRepeatPayment = false) {
+    const probe = new Set([requestKey, ...jobKeys]);
+    for (const row of rows) {
+        if (row.kind === "approval_hold")
+            continue;
+        if (!isSpendRowPending(row, nowMs))
+            continue;
+        if (allowRepeatPayment && row.state === "settled" && row.delivered === false)
+            continue;
+        for (const key of keysForCollision(row)) {
+            if (probe.has(key))
+                return row;
+        }
+    }
+    return null;
+}
+function approvalHoldFieldsValid(input) {
+    if (!isLedgerHost(input.host))
+        return false;
+    if (!isSha256Hex(input.requestKey))
+        return false;
+    if (input.jobKeys.some((k) => !isSha256Hex(k)))
+        return false;
+    return true;
+}
+export function beginApprovalHoldOnLedger(ledger, input) {
+    if (!approvalHoldFieldsValid(input)) {
+        return { ok: false, refusal: new SpendLedgerRefusal("spend_ledger_unreadable") };
+    }
+    const pruned = pruneSpendLedgerRows(ledger.rows, input.nowMs);
+    const base = { ...ledger, rows: pruned };
+    const paymentCollision = findPendingPaymentCollision(base.rows, input.requestKey, input.jobKeys, input.nowMs, input.allowRepeatPayment === true);
+    if (paymentCollision !== null) {
+        const code = pendingCollisionRefusalCode(paymentCollision, input.allowRepeatPayment === true);
+        return { ok: false, refusal: new SpendLedgerRefusal(code, { pendingRow: paymentCollision }) };
+    }
+    const existingHold = findActiveApprovalHold(base.rows, input.requestKey, input.jobKeys, input.nowMs);
+    if (existingHold !== null) {
+        return { ok: false, refusal: new SpendLedgerRefusal("approval_pending", { pendingRow: existingHold }) };
+    }
+    const id = crypto.randomUUID();
+    const row = {
+        id,
+        state: "reserved",
+        kind: "approval_hold",
+        at: input.nowMs,
+        updatedAt: input.nowMs,
+        amountMicros: "0",
+        network: input.network,
+        testnet: input.testnet,
+        payer: input.payer,
+        payTo: input.payTo,
+        asset: input.asset,
+        host: input.host,
+        resourceId: input.resourceId,
+        requestKey: input.requestKey,
+        named: input.named,
+        jobKeys: [...input.jobKeys],
+        evm: null,
+        svm: null,
+        txHash: null,
+        delivered: null,
+        tool: input.tool,
+    };
+    return { ok: true, rowId: id, ledger: { ...base, rows: [...base.rows, row] } };
+}
+export function finalizeApprovalHoldOnLedger(ledger, input) {
+    const index = ledger.rows.findIndex((r) => r.id === input.rowId);
+    if (index < 0)
+        return { ok: false, refusal: new SpendLedgerRefusal("spend_ledger_unreadable") };
+    const row = ledger.rows[index];
+    if (row.kind !== "approval_hold")
+        return { ok: false, refusal: new SpendLedgerRefusal("spend_ledger_unreadable") };
+    if (input.drop === true) {
+        const rows = ledger.rows.filter((r) => r.id !== input.rowId);
+        return { ok: true, ledger: { ...ledger, rows: pruneSpendLedgerRows(rows, input.nowMs) } };
+    }
+    if (input.approvalUrl !== undefined) {
+        if (!isLedgerApprovalUrl(input.approvalUrl)) {
+            return { ok: false, refusal: new SpendLedgerRefusal("spend_ledger_unreadable") };
+        }
+        const next = {
+            ...row,
+            approvalUrl: input.approvalUrl,
+            ...(input.approvalExpiresAt !== undefined ? { approvalExpiresAt: input.approvalExpiresAt } : {}),
+            updatedAt: input.nowMs,
+        };
+        const rows = [...ledger.rows];
+        rows[index] = next;
+        return { ok: true, ledger: { ...ledger, rows: pruneSpendLedgerRows(rows, input.nowMs) } };
+    }
+    return { ok: true, ledger };
 }

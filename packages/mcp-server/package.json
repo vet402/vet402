@@ -1,6 +1,6 @@
 {
   "name": "@vet402/mcp-server",
-  "version": "0.3.7",
+  "version": "0.4.0",
   "type": "module",
   "bin": {
     "vet402-mcp": "dist/index.js"
@@ -13,7 +13,7 @@
   },
   "dependencies": {
     "@modelcontextprotocol/sdk": "^1.32.1",
-    "@vet402/sdk": "file:../../vendor/vet402-sdk-0.13.0.tgz",
+    "@vet402/sdk": "^0.14.0",
     "vet402": "^0.1.10",
     "zod": "^4.6.7"
   },

@@ -11,6 +11,7 @@ import {
   COVERAGE7D_BASELINE_2026_11_09,
   COVERAGE7D_MEASURED_COUNT_TARGET,
   COVERAGE7D_OUT_OF_WINDOW_POOL_FLOOR_2026_11_10,
+  L0_COVERAGE_PAID_UNPROBED_PER_RUN,
   L0_COVERAGE7D_IN_WINDOW_PER_RUN,
   L0_COVERAGE7D_WINDOW_DAYS,
   L0_COVERAGE_RUN_LIMIT,
@@ -29,6 +30,8 @@ import {
   L0_ROUTE_RETURN_SAFETY_MS,
   coverage7dMeetsTarget,
   l0Coverage7dQueueClassSql,
+  l0CoveragePaidUnprobedSql,
+  l0InCoverage7dLpSql,
   l0NormalLaneWindowMs,
   l0PerDomainCap,
   l0ProbedWithinCoverage7dSql,
@@ -71,18 +74,33 @@ test("式と分母は reader.ts のまま（7 日窓・active・運営 payTo 除
   assert.equal(COVERAGE7D_MEASURED_COUNT_TARGET, 29_633);
 });
 
-test("並び: 窓の内の更新（1 回の上限つき）→ 未測定 → 窓の外の古い測定 → 窓の内の残り。c2 は 6 時間の測り直しのまま", async () => {
+test("購入済み未 L0 の 7 日窓は lp.last_probed_at（EXISTS と同じ境界・候補 SELECT の相関を避ける）", () => {
+  const exists = flat(new PgDialect().sqlToQuery(l0ProbedWithinCoverage7dSql()).sql);
+  const lpWin = flat(new PgDialect().sqlToQuery(l0InCoverage7dLpSql()).sql);
+  assert.match(exists, /p\.probed_at > now\(\) - interval '7 days'/);
+  assert.match(lpWin, /lp\.last_probed_at > now\(\) - interval '7 days'/);
+  const paid = flat(new PgDialect().sqlToQuery(l0CoveragePaidUnprobedSql()).sql);
+  assert.doesNotMatch(paid, /NOT EXISTS/);
+  assert.match(paid, /NOT COALESCE\(lp\.last_probed_at > now\(\) - interval '7 days', false\)/);
+});
+
+test("並び: 購入済み未 L0（上限つき）→ 窓の内の更新 → 未測定 → 窓の外 → 窓の内の残り。c2 は 6 時間の測り直しのまま", async () => {
   const { l0OrderBy } = await import("@/lib/observatory/coverage");
   const render = (tier: "c1" | "c2" | "all" | "coverage") => flat(new PgDialect().sqlToQuery(l0OrderBy(tier)).sql);
   const q = new PgDialect().sqlToQuery(l0Coverage7dQueueClassSql());
   const qs = flat(q.sql);
   // 窓の内 ⇔ max(probed_at) > now() - 7 days（reader の EXISTS と同じ集合。NULL は窓の外）。
   assert.match(qs, /COALESCE\(lp\.last_probed_at > now\(\) - interval '7 days', false\)/);
-  assert.match(qs, /row_number\(\) OVER \(PARTITION BY COALESCE\(lp\.last_probed_at > now\(\) - interval '7 days', false\) ORDER BY lp\.rule_change_reprobe DESC NULLS LAST, \(lp\.probe_count = 1 AND lp\.last_verdict = 'fail'\) DESC NULLS LAST, lp\.last_probed_at ASC NULLS FIRST, e\.id ASC\) <= \$1 THEN 0/);
+  assert.match(qs, /ppe\.endpoint_id IS NOT NULL AND NOT COALESCE\(lp\.last_probed_at > now\(\) - interval '7 days', false\)/);
+  assert.match(
+    qs,
+    /row_number\(\) OVER \(PARTITION BY ppe\.endpoint_id IS NOT NULL AND NOT COALESCE\(lp\.last_probed_at > now\(\) - interval '7 days', false\)[\s\S]*\) <= \$1 THEN -1/,
+  );
+  assert.match(qs, /row_number\(\) OVER \(PARTITION BY COALESCE\(lp\.last_probed_at > now\(\) - interval '7 days', false\) ORDER BY lp\.rule_change_reprobe DESC NULLS LAST, \(lp\.probe_count = 1 AND lp\.last_verdict = 'fail'\) DESC NULLS LAST, lp\.last_probed_at ASC NULLS FIRST, e\.id ASC\) <= \$2 THEN 0/);
   assert.match(qs, /WHEN lp\.last_probed_at IS NULL THEN 1 WHEN NOT COALESCE\(lp\.last_probed_at > now\(\) - interval '7 days', false\) THEN 2 ELSE 3 END/);
-  assert.deepEqual(q.params, [L0_COVERAGE7D_IN_WINDOW_PER_RUN]);
+  assert.deepEqual(q.params, [L0_COVERAGE_PAID_UNPROBED_PER_RUN, L0_COVERAGE7D_IN_WINDOW_PER_RUN]);
   assert.ok(L0_COVERAGE7D_IN_WINDOW_PER_RUN > 0, "窓の内の更新を切らさない");
-  assert.ok(render("coverage").startsWith(`${qs},`), "coverage は coverage7d の 4 段が先頭");
+  assert.ok(render("coverage").startsWith(`${qs},`), "coverage は購入済み未 L0 を足した段が先頭");
   assert.match(
     render("coverage"),
     /row_number\(\) OVER \(PARTITION BY lower\(regexp_replace\(split_part\(e\.resource_key[\s\S]*hr\.receipt/,
@@ -136,6 +154,8 @@ test("ルートとランナー: 期限はルートの開始から・各段に上
   assert.match(covRoute, /runDeadlineAt: l0RunDeadlineAt\(routeStartedAt\)/);
   assert.doesNotMatch(covRoute, /drainVerificationRequests/, "coverage の回は drain しない（drain と優先は l0-probe と c2 の回）");
   const runner = read("src/lib/observatory/probe-runner.ts");
+  assert.match(runner, /l0CoveragePaidPurchaseCteSql/);
+  assert.match(runner, /l0CoveragePaidPurchaseJoinSql/);
   assert.match(runner, /withTotalLimit\(selecting, L0_PROBE_PRIORITY_SELECT_CAP_MS\)/);
   assert.match(runner, /L0_PROBE_CANDIDATE_SELECT_CAP_MS/);
   assert.match(runner, /Math\.min\(now\(\) \+ L0_PROBE_PRIORITY_STAGE_MS, laneEndAt\)/);

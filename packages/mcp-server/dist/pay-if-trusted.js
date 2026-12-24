@@ -146,18 +146,35 @@ export async function payIfTrusted(input) {
     const journalNote = result.signed ? paymentJournalNote() : null;
     if (journalNote !== null)
         notes.push(journalNote);
-    const spendRule = result.decision_record !== null &&
-        result.decision_record !== undefined &&
-        "spend_rule" in result.decision_record &&
-        typeof result.decision_record.spend_rule === "string"
-        ? result.decision_record.spend_rule
+    const dr = result.decision_record;
+    const spendRule = dr !== null && dr !== undefined && typeof dr.spend_rule === "string" ? dr.spend_rule : undefined;
+    const spendRuleCapUsd = dr !== null && dr !== undefined && typeof dr.spend_rule_cap_usd === "number" ? dr.spend_rule_cap_usd : undefined;
+    const busyFiles = dr !== null && dr !== undefined && Array.isArray(dr.spend_ledger_busy_files)
+        ? dr.spend_ledger_busy_files.filter((p) => typeof p === "string")
         : undefined;
     const reasonCodes = [
         ...result.refuse_reasons,
-        ...(Array.isArray(result.decision_record?.reason_codes) ? result.decision_record.reason_codes : []),
+        ...(Array.isArray(dr?.reason_codes) ? dr.reason_codes : []),
+        ...(input.additionalSpendReasonCodes ?? []),
     ];
     if (input.ceilingResolution !== undefined) {
-        notes.push(...spendSummaryExtras(reasonCodes, spendRule, input.ceilingResolution));
+        notes.push(...spendSummaryExtras({
+            reasonCodes,
+            spendRule,
+            ceiling: input.ceilingResolution,
+            spendRuleCapUsd,
+            busyFiles,
+        }));
+    }
+    const peekCodes = input.additionalSpendReasonCodes ?? [];
+    if (peekCodes.length > 0 && result.decision_record !== null && result.decision_record !== undefined) {
+        const existing = Array.isArray(result.decision_record.reason_codes) ? result.decision_record.reason_codes : [];
+        const merged = [...existing];
+        for (const code of peekCodes) {
+            if (!merged.includes(code))
+                merged.push(code);
+        }
+        result.decision_record = { ...result.decision_record, reason_codes: merged };
     }
     if (notes.length > 0)
         result.summary = [result.summary, ...notes].filter(Boolean).join(" ");
@@ -475,6 +492,17 @@ async function payIfTrustedCore(input, notes) {
             signed: paid.signed,
             nonce: paid.nonce,
             decision_record: paid.decision,
+            ...(paid.challenge !== null
+                ? {
+                    x402_accept: {
+                        network: paid.challenge.network,
+                        amount: paid.challenge.amount,
+                        payTo: paid.challenge.payTo,
+                        asset: paid.challenge.asset,
+                    },
+                }
+                : {}),
+            ...(paid.approval_hold_facts !== undefined ? { approval_hold_facts: paid.approval_hold_facts } : {}),
         };
     }
     if (paid.status === "failed") {

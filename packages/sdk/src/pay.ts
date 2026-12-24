@@ -141,9 +141,16 @@ export type PayResult = {
   paymentState: PaymentState;
   /** The earlier payment that stopped this call. Null otherwise. */
   previousPayment: SafePayJournalRecord | null;
+  /** Set when spend-rules evaluation refused with a named rule. */
+  spend_rule?: string;
+  spend_rule_cap_usd?: number;
+  spend_ledger_busy_files?: string[];
+  /** Pinned 402 accept when the seller was read before a refusal. */
+  x402_accept?: { network: string; amount: string; payTo: string; asset: string };
+  approval_hold_facts?: import("./spend-ledger.js").ApprovalHoldInput;
 };
 
-type Offer = { payTo: string; amountUsd: number };
+type Offer = { payTo: string; amountUsd: number; amount: string; network: string; asset: string };
 
 /** Reject when `signal` aborts even if the underlying fetch ignores `signal`. */
 function raceAbort<T>(promise: Promise<T>, signal: AbortSignal | null | undefined): Promise<T> {
@@ -277,7 +284,14 @@ function readOffer(raw: string | null, network: ChainProfileName): Offer | null 
       if (extra?.assetTransferMethod !== undefined && extra.assetTransferMethod !== "eip3009") continue;
       if (typeof accept.payTo !== "string" || !WALLET_RE.test(accept.payTo)) continue;
       if (typeof amount !== "string" || !AMOUNT_RE.test(amount)) continue;
-      return { payTo: accept.payTo, amountUsd: Number(amount) / USDC_UNITS };
+      const net = typeof accept.network === "string" ? accept.network : profile.network;
+      return {
+        payTo: accept.payTo,
+        amountUsd: Number(amount) / USDC_UNITS,
+        amount,
+        network: net === profile.v1Slug ? profile.network : net,
+        asset: accept.asset,
+      };
     }
     return null;
   } catch {
@@ -559,7 +573,17 @@ export async function pay(url: string | URL, init: RequestInit | undefined, opti
       return await refusedEarly("quote_exceeded");
     }
   }
-  if (offer.amountUsd > maxUsd) return await refusedEarly("price_above_ceiling");
+  if (offer.amountUsd > maxUsd) {
+    return await unsigned({
+      ...refused("price_above_ceiling"),
+      x402_accept: {
+        network: offer.network,
+        amount: offer.amount,
+        payTo: offer.payTo,
+        asset: offer.asset,
+      },
+    });
+  }
 
   const policy: PayPolicy = options.allowWarn === true
     ? { maxPerTxUsd: maxUsd, requireVet402Allow: false, evidence: { minL1Deliveries: 1 } }
@@ -594,15 +618,32 @@ export async function pay(url: string | URL, init: RequestInit | undefined, opti
     ...(options.findBuy === undefined ? {} : { findBuy: options.findBuy }),
   });
 
+  const decision = result.decision;
   return {
     status: result.status,
     response: result.response ?? null,
-    recommendation: typeof result.decision.decision?.recommendation === "string" ? result.decision.decision.recommendation : null,
-    reasonCodes: result.decision.reason_codes,
+    recommendation: typeof decision.decision?.recommendation === "string" ? decision.decision.recommendation : null,
+    reasonCodes: decision.reason_codes,
     signed: result.signed,
     txHash: result.txHash,
     receipt: result.receipt ?? null,
     paymentState: result.paymentState ?? (result.signed ? "may_have_paid" : "not_paid"),
     previousPayment: result.previousPayment ?? null,
+    ...(typeof decision.spend_rule === "string" ? { spend_rule: decision.spend_rule } : {}),
+    ...(typeof decision.spend_rule_cap_usd === "number" ? { spend_rule_cap_usd: decision.spend_rule_cap_usd } : {}),
+    ...(decision.spend_ledger_busy_files !== undefined
+      ? { spend_ledger_busy_files: decision.spend_ledger_busy_files }
+      : {}),
+    ...(result.challenge !== null
+      ? {
+          x402_accept: {
+            network: result.challenge.network,
+            amount: result.challenge.amount,
+            payTo: result.challenge.payTo,
+            asset: result.challenge.asset,
+          },
+        }
+      : {}),
+    ...(result.approval_hold_facts !== undefined ? { approval_hold_facts: result.approval_hold_facts } : {}),
   };
 }

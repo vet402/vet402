@@ -134,7 +134,18 @@ async function runSafePayToolCore(input, deps) {
         const paid = state === "paid" && (answer === "arrived" || answer === "other_type");
         const note = signed ? paymentJournalNote() : null;
         const spendRule = typeof result.spend_rule === "string" ? result.spend_rule : undefined;
-        const spendExtra = spendSummaryExtras(result.reasonCodes, spendRule, ceiling);
+        const spendRuleCapUsd = typeof result.spend_rule_cap_usd === "number" ? result.spend_rule_cap_usd : undefined;
+        const busyFiles = Array.isArray(result.spend_ledger_busy_files)
+            ? result.spend_ledger_busy_files.filter((p) => typeof p === "string")
+            : undefined;
+        const spendExtra = spendSummaryExtras({
+            reasonCodes: [...result.reasonCodes, ...(deps.additionalSpendReasonCodes ?? [])],
+            spendRule,
+            ceiling,
+            spendRuleCapUsd,
+            busyFiles,
+            toolCapFieldName: "maxUsd",
+        });
         const lines = [
             result.status === "no_payment_required"
                 ? "The seller answered without asking for a payment."
@@ -156,10 +167,15 @@ async function runSafePayToolCore(input, deps) {
             delivery: result.delivery,
             receipt: result.receipt,
             refund_request: result.refundRequest,
-            reason_codes: result.reasonCodes,
+            reason_codes: [...result.reasonCodes, ...(deps.additionalSpendReasonCodes ?? [])],
             previous_payment: result.previousPayment ?? null,
             response: content,
             summary: lines.join(" "),
+            ...(spendRule !== undefined ? { spend_rule: spendRule } : {}),
+            ...(spendRuleCapUsd !== undefined ? { spend_rule_cap_usd: spendRuleCapUsd } : {}),
+            ...(busyFiles !== undefined ? { spend_ledger_busy_files: busyFiles } : {}),
+            ...(result.x402_accept !== undefined ? { x402_accept: result.x402_accept } : {}),
+            ...(result.approval_hold_facts !== undefined ? { approval_hold_facts: result.approval_hold_facts } : {}),
         };
     }
     catch (error) {

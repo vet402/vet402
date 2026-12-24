@@ -12,7 +12,7 @@ const TEST_DB = process.env.TEST_DATABASE_URL;
 const HOST = "planpay-1220.pg.invalid";
 const USDC = "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913";
 const SELLER_PAY_TO = "0x1234567890abcdef1234567890abcdef12345678";
-const B_NONCE = (`0x${"f2".repeat(32)}` as Hex).toLowerCase();
+const NONCES = { a: `0x${"f1".repeat(32)}` as Hex, b: `0x${"f2".repeat(32)}` as Hex };
 
 if (!TEST_DB) {
   test("vt_planpay_1220 pg (skipped: TEST_DATABASE_URL not set)", { skip: true }, () => {});
@@ -54,7 +54,8 @@ if (!TEST_DB) {
     `);
   }
 
-  async function runPgRace(opts: { verifyingSql: boolean }) {
+  // 遅らせた側が負けるとは限らない（混んだ機械では入れ替わる）。勝った側と負けた側を答えから決め、同じ条件を両方の順で見る。
+  async function runPgRace(opts: { verifyingSql: boolean; late: "a" | "b" }) {
     applySellerPlanPgMigrations(TEST_DB!);
     const { getDb } = await import("@/lib/db/client");
     const { sql } = await import("drizzle-orm");
@@ -92,7 +93,7 @@ if (!TEST_DB) {
       const store = createPgSellerPlanStore(db);
       const insertBrowser = store.insertReceivedBrowser.bind(store);
       store.insertReceivedBrowser = async (row, payer, nowIso) => {
-        if (row.nonce.toLowerCase() === B_NONCE) await new Promise((r) => setTimeout(r, 500));
+        if (row.nonce.toLowerCase() === NONCES[opts.late]) await new Promise((r) => setTimeout(r, 500));
         return insertBrowser(row, payer, nowIso);
       };
       let proofBody = "missing";
@@ -134,41 +135,52 @@ if (!TEST_DB) {
       const [ra, rb] = await Promise.all([
         handleSellerPlan(
           post(`${SELLER_PLAN_PATH}?host=${HOST}`, {
-            "PAYMENT-SIGNATURE": await headerForNonce(`0x${"f1".repeat(32)}` as Hex),
+            "PAYMENT-SIGNATURE": await headerForNonce(NONCES.a),
             ...browserHeaders,
           }),
           deps,
         ),
         handleSellerPlan(
           post(`${SELLER_PLAN_PATH}?host=${HOST}`, {
-            "PAYMENT-SIGNATURE": await headerForNonce(`0x${"f2".repeat(32)}` as Hex),
+            "PAYMENT-SIGNATURE": await headerForNonce(NONCES.b),
             ...browserHeaders,
           }),
           deps,
         ),
       ]);
-      assert.equal(ra.status, 200, JSON.stringify(await ra.clone().json()));
-      const rbBody = await rb.json();
-      assert.equal(rbBody.charged, false);
-      if (rb.status === 409) {
-        assert.equal(rbBody.error, "seller_plan_payment_open", JSON.stringify(rbBody));
+      const answers = [
+        { nonce: NONCES.a, status: ra.status, body: await ra.json() },
+        { nonce: NONCES.b, status: rb.status, body: await rb.json() },
+      ];
+      const said = JSON.stringify(answers);
+      const paid = answers.filter((x) => x.body.charged === true);
+      assert.equal(paid.length, 1, said);
+      assert.equal(paid[0]!.status, 200, said);
+      const refused = answers.find((x) => x !== paid[0])!;
+      assert.equal(refused.body.charged, false, said);
+      if (refused.status === 409) {
+        assert.equal(refused.body.error, "seller_plan_payment_open", said);
       } else {
-        assert.equal(rb.status, 200, JSON.stringify(rbBody));
-        assert.equal(rbBody.error, "seller_plan_already_paid", JSON.stringify(rbBody));
+        assert.equal(refused.status, 200, said);
+        assert.equal(refused.body.error, "seller_plan_already_paid", said);
       }
       assert.equal(settles.length, 1);
-      const keyB = authorizationKey(SELLER_PLAN_NETWORK, { from: payer.address, nonce: `0x${"f2".repeat(32)}` as Hex });
-      assert.ok(await store.isBrowserRefusedAuthorization(keyB));
+      const keyOf = (nonce: Hex) => authorizationKey(SELLER_PLAN_NETWORK, { from: payer.address, nonce });
+      assert.equal(settles[0]!.key.toLowerCase().includes(paid[0]!.nonce.slice(2).toLowerCase()), true, settles[0]!.key);
+      assert.ok(await store.isBrowserRefusedAuthorization(keyOf(refused.nonce)));
+      assert.equal(await store.isBrowserRefusedAuthorization(keyOf(paid[0]!.nonce)), false);
     } finally {
       if (!opts.verifyingSql) await restoreVerifyingStateSql();
     }
   }
 
-  test("vt_planpay_1220 pg: after verifying-state SQL browser race does not settle twice", async () => {
-    await runPgRace({ verifyingSql: true });
-  });
+  for (const late of ["b", "a"] as const) {
+    test(`vt_planpay_1220 pg: after verifying-state SQL browser race does not settle twice (${late} arrives late)`, async () => {
+      await runPgRace({ verifyingSql: true, late });
+    });
 
-  test("vt_planpay_1220 pg: before verifying-state SQL browser race does not settle twice", async () => {
-    await runPgRace({ verifyingSql: false });
-  });
+    test(`vt_planpay_1220 pg: before verifying-state SQL browser race does not settle twice (${late} arrives late)`, async () => {
+      await runPgRace({ verifyingSql: false, late });
+    });
+  }
 }

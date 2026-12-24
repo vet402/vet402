@@ -258,6 +258,7 @@ export const PAY_REFUSE_REASONS = [
   "spend_rules_invalid",
   "spend_rules_missing",
   "spend_rule_refused",
+  "approval_pending",
   "quote_stale",
   "quote_exceeded",
   "quote_expired",
@@ -653,6 +654,12 @@ export type PayDecisionRecord = {
    * 読み直しの順に並ぶ。名前を使わない呼び手の決定行には、このキー自体が無い（形を1バイトも変えない）。
    */
   ens?: PayEnsEvidence[];
+  /** Set when spend-rules evaluation refused with a named rule. */
+  spend_rule?: string;
+  /** Cap from the owner's rules file when {@link spend_rule} is `max_per_tx`. */
+  spend_rule_cap_usd?: number;
+  /** Lock paths the operator may remove when the ledger was busy. */
+  spend_ledger_busy_files?: string[];
 };
 
 /**
@@ -717,6 +724,8 @@ export type PayOrRefuseResult = {
   response?: Response | null;
   /** 同じ要求への前の支払いの控え。`previous_payment_*` で断った時だけ入る（Solana・処理中は null）。 */
   previousPayment?: SafePayJournalRecord | null;
+  /** Facts for an approval hold when spend rules refused after the 402 was pinned. */
+  approval_hold_facts?: import("./spend-ledger.js").ApprovalHoldInput;
 };
 
 /**
@@ -2025,6 +2034,7 @@ async function decideAndPay(input: DecideInput, facts: ReceiptFacts): Promise<Pa
         svmPaid.ledgerRefusal,
         refuse([...pathReasons, ...codes], "local_policy", decision, payeeScore, accept),
         profile,
+        ledgerFacts,
       );
     }
     if (svmPaid !== null && svmPaid.refused !== null) {
@@ -2109,6 +2119,7 @@ async function decideAndPay(input: DecideInput, facts: ReceiptFacts): Promise<Pa
         held.ledgerRefusal,
         refuse([...pathReasons, ...codes], "local_policy", decision, payeeScore, accept),
         profile,
+        ledgerFacts,
       );
     }
     if (held === null) {
@@ -2206,6 +2217,7 @@ async function decideAndPay(input: DecideInput, facts: ReceiptFacts): Promise<Pa
       paid.ledgerRefusal,
       refuse([...pathReasons, ...codes], "local_policy", decision, payeeScore, accept),
       profile,
+      ledgerFacts,
     );
   }
   facts.settlement = paid?.settlement ?? null;
@@ -2382,16 +2394,49 @@ function payOrRefuseFromLedgerRefusal(
   };
 }
 
+function ledgerRefusalDecisionExtras(refusal: SpendLedgerRefusal): Partial<PayDecisionRecord> {
+  const extras: Partial<PayDecisionRecord> = {};
+  if (refusal.spendRule !== undefined) extras.spend_rule = refusal.spendRule;
+  if (refusal.spendRuleCapUsd !== undefined) extras.spend_rule_cap_usd = refusal.spendRuleCapUsd;
+  if (refusal.busyFiles !== undefined) extras.spend_ledger_busy_files = refusal.busyFiles;
+  return extras;
+}
+
+function approvalHoldFactsFromGuard(ledgerFacts: SpendLedgerGuardFacts | null): PayOrRefuseResult["approval_hold_facts"] {
+  if (ledgerFacts === null) return undefined;
+  return {
+    nowMs: ledgerFacts.nowMs,
+    requestKey: ledgerFacts.requestKey,
+    jobKeys: ledgerFacts.jobKeys,
+    network: ledgerFacts.network,
+    testnet: ledgerFacts.testnet,
+    payer: ledgerFacts.payer,
+    payTo: ledgerFacts.payTo,
+    asset: ledgerFacts.asset,
+    host: ledgerFacts.host,
+    resourceId: ledgerFacts.resourceId,
+    named: ledgerFacts.named,
+    tool: ledgerFacts.tool,
+  };
+}
+
 function resultFromSpendLedgerRefusal(
   refusal: SpendLedgerRefusal,
   refused: PayOrRefuseResult,
   callProfile: ChainProfile,
+  ledgerFacts: SpendLedgerGuardFacts | null = null,
 ): PayOrRefuseResult {
+  const extras = ledgerRefusalDecisionExtras(refusal);
   const withRule =
-    refusal.code === "spend_rule_refused" && refusal.spendRule !== undefined
-      ? { ...refused, spend_rule: refusal.spendRule }
+    Object.keys(extras).length > 0
+      ? { ...refused, decision: { ...refused.decision, ...extras } }
       : refused;
-  return payOrRefuseFromLedgerRefusal(refusal, withRule, callProfile);
+  let out = payOrRefuseFromLedgerRefusal(refusal, withRule, callProfile);
+  if (refusal.code === "spend_rule_refused" || refusal.code === "approval_pending") {
+    const facts = approvalHoldFactsFromGuard(ledgerFacts);
+    if (facts !== undefined) out = { ...out, approval_hold_facts: facts };
+  }
+  return out;
 }
 
 function withLedgerNotices(result: PayOrRefuseResult, claim: PaymentClaim | null): PayOrRefuseResult {
@@ -2408,6 +2453,7 @@ function withLedgerNotices(result: PayOrRefuseResult, claim: PaymentClaim | null
 }
 
 function spendLedgerRefuseReasons(refusal: SpendLedgerRefusal): PayRefuseReason[] {
+  if (refusal.code === "approval_pending") return ["approval_pending"];
   if (refusal.code === "spend_rule_refused" && refusal.spendRule !== undefined) {
     return ["spend_rule_refused"];
   }

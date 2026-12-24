@@ -10,7 +10,12 @@
 //   - 順番: 窓の内の更新を 1 回 L0_COVERAGE7D_IN_WINDOW_PER_RUN 件まで先に（切らさない）、残りは窓の外。
 //   - 見込み: 窓の外の行は 7 日の間に同じ出品を 2 度数えない（2 度目は窓の内になる）。7 日後の分子 ≥ 7 日間に
 //     書いた窓の外の行の数。起点 28,822 の残りを当てにしない下限。
+import { publicPurchaseVisible } from "./blind";
 import { sql, type SQL } from "drizzle-orm";
+import {
+  SELLER_RETEST_REQUEST_SOURCE,
+  sellerRetestRequestCatalog,
+} from "./seller-retest-requests";
 import { PRIORITY_REQUEST_TOTAL_MS } from "./reprobe-priority-const";
 import { REPROBE_MIN_INTERVAL_MS } from "./l0-rule-change-reprobe";
 import { pct1 } from "@/lib/util/pct";
@@ -20,6 +25,12 @@ export const L0_COVERAGE7D_WINDOW_DAYS = 7;
 
 /** 1 回の実行で、窓の内（直近 7 日に行がある）出品を先に測り直す上限。残りの枠は窓の外へ。 */
 export const L0_COVERAGE7D_IN_WINDOW_PER_RUN = 100;
+
+/**
+ * coverage の回だけ: settled / settle_claimed の購入があり、直近 7 日に L0 行が無い active を先頭組へ。
+ * 超えた分は通常の 4 段（窓の内の更新 → 未測定 → 窓の外 → 窓の内の残り）へ戻す。
+ */
+export const L0_COVERAGE_PAID_UNPROBED_PER_RUN = 40;
 
 /** 普通の L0 列の登録ドメインあたり開始間隔（優先の下限と同じ）。 */
 export const L0_NORMAL_DOMAIN_INTERVAL_MS = REPROBE_MIN_INTERVAL_MS;
@@ -95,7 +106,46 @@ export function l0InCoverage7dLpSql(): SQL {
 }
 
 /**
+ * coverage 候補 SELECT の CTE: 直近の settled / settle_claimed で「購入済み」とみなす endpoint。
+ * 依頼レーンは payer と依頼表の id がある行だけ（測れない行は先頭 40 に入れない）。
+ * まだ公開していない購入は見ない（測定が先に走ると、買ったことが公開の測定記録から推測できる）。
+ * 相関 EXISTS を 23 万行へ掛けない（l0CoveragePaidPurchaseJoinSql とセット）。
+ */
+export function l0CoveragePaidPurchaseCteSql(): SQL {
+  const catalogIds = sellerRetestRequestCatalog().map((r) => r.id);
+  const catalogArray = sql`ARRAY[${sql.join(catalogIds.map((id) => sql`${id}`), sql`, `)}]::text[]`;
+  return sql`paid_purchase_endpoints AS (
+    SELECT s.endpoint_id
+    FROM (
+      SELECT DISTINCT ON (pu.endpoint_id)
+        pu.endpoint_id,
+        e.source,
+        pu.payer,
+        pu.raw_response_meta->>'sellerRequestId' AS request_id
+      FROM x402_l1_purchases pu
+      INNER JOIN x402_endpoints e ON e.id = pu.endpoint_id
+      WHERE pu.status IN ('settled', 'settle_claimed')
+        AND ${sql.raw(publicPurchaseVisible("pu"))}
+      ORDER BY pu.endpoint_id, pu.attempted_at DESC, pu.id DESC
+    ) s
+    WHERE s.source <> ${SELLER_RETEST_REQUEST_SOURCE}
+       OR (s.payer IS NOT NULL AND btrim(s.payer) <> '' AND s.request_id = ANY(${catalogArray}))
+  )`;
+}
+
+/** `l0CoveragePaidPurchaseCteSql` と同じクエリの FROM。 */
+export function l0CoveragePaidPurchaseJoinSql(): SQL {
+  return sql`LEFT JOIN paid_purchase_endpoints ppe ON ppe.endpoint_id = e.id`;
+}
+
+/** 購入済み（settled / settle_claimed）かつ直近 7 日に L0 行が無い（候補 SELECT の lp と同じ 7 日窓）。 */
+export function l0CoveragePaidUnprobedSql(): SQL {
+  return sql`ppe.endpoint_id IS NOT NULL AND NOT ${l0InCoverage7dLpSql()}`;
+}
+
+/**
  * 列の先頭キー:
+ *  -1 = 購入済みで 7 日以内に L0 が無い（1 回 L0_COVERAGE_PAID_UNPROBED_PER_RUN 件まで・hostSpread の前段）
  *   0 = 窓の内の更新（旧規則の公開 fail → 1 回だけの fail → 古い順に、1 回 L0_COVERAGE7D_IN_WINDOW_PER_RUN 件まで）
  *   1 = 一度も L0 行が無い出品（lp.last_probed_at IS NULL）
  *   2 = 窓の外の残り（7 日より前に測った出品）
@@ -108,8 +158,10 @@ export function l0InCoverage7dLpSql(): SQL {
 export function l0Coverage7dQueueClassSql(): SQL {
   const inWindow = l0InCoverage7dLpSql();
   const neverProbed = sql`lp.last_probed_at IS NULL`;
+  const paidUnprobed = l0CoveragePaidUnprobedSql();
+  const paidRank = sql`row_number() OVER (PARTITION BY ${paidUnprobed} ORDER BY lp.last_probed_at ASC NULLS FIRST, e.first_seen_at ASC, e.id ASC)`;
   const refreshRank = sql`row_number() OVER (PARTITION BY ${inWindow} ORDER BY lp.rule_change_reprobe DESC NULLS LAST, (lp.probe_count = 1 AND lp.last_verdict = 'fail') DESC NULLS LAST, lp.last_probed_at ASC NULLS FIRST, e.id ASC)`;
-  return sql`CASE WHEN ${inWindow} AND ${refreshRank} <= ${L0_COVERAGE7D_IN_WINDOW_PER_RUN} THEN 0 WHEN ${neverProbed} THEN 1 WHEN NOT ${inWindow} THEN 2 ELSE 3 END`;
+  return sql`CASE WHEN ${paidUnprobed} AND ${paidRank} <= ${L0_COVERAGE_PAID_UNPROBED_PER_RUN} THEN -1 WHEN ${inWindow} AND ${refreshRank} <= ${L0_COVERAGE7D_IN_WINDOW_PER_RUN} THEN 0 WHEN ${neverProbed} THEN 1 WHEN NOT ${inWindow} THEN 2 ELSE 3 END`;
 }
 
 export type L0RunMode = "full" | "coverage";

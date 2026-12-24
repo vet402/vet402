@@ -120,14 +120,16 @@ const SURFACES: Surface[] = [
       // 2026-12-06 (SAFE_PAY A2): 入力の形だけのハッシュ。safePay が代わりの売り手へ自動で払う前に、
       // alternatives[].inputShapeHash と一致するかを見る。role=payee と宣言なしは null。
       "inputShapeHash",
+      // 2026-12-24.2: この掲載に L0 が無く、同じ URL の別の掲載の読み取りを使った時の1文。それ以外は null。
+      "l0_sibling_reading_note",
     ],
     pendingImpl: {
       "packages/sdk/src/index.ts": {
-        fields: ["l1_basis", "reasons", "evidence_age", "refunds", "pay_to_flags", "l1_result_unseen"],
+        fields: ["l1_basis", "reasons", "evidence_age", "refunds", "pay_to_flags", "l1_result_unseen", "l0_sibling_reading_note"],
         why: "SDK は凍結中（2026-09-29）。応答の未知のキーは型に無いだけで実行時はそのまま透過する（reason_codes も文字列のまま通す）。凍結が解けたら型に足してこの例外を消す。inputShapeHash は 2026-12-06 に SDK 0.10.9 の型へ足した。",
       },
       "packages/mcp-server/src/api-client.ts": {
-        fields: ["l1_basis", "verified_terms", "reasons", "evidence_age", "verified_pay_to_by_network", "pay_to_flags", "l1_result_unseen"],
+        fields: ["l1_basis", "verified_terms", "reasons", "evidence_age", "verified_pay_to_by_network", "pay_to_flags", "l1_result_unseen", "l0_sibling_reading_note"],
         why: "2026-09-29.2 の判定規則の変更は src/lib/decision の担当範囲で、MCP の型は別担当。実行時は応答をそのまま受ける。型に足したらこの例外を消す。",
       },
     },

@@ -184,7 +184,14 @@ function readOffer(raw, network) {
                 continue;
             if (typeof amount !== "string" || !AMOUNT_RE.test(amount))
                 continue;
-            return { payTo: accept.payTo, amountUsd: Number(amount) / USDC_UNITS };
+            const net = typeof accept.network === "string" ? accept.network : profile.network;
+            return {
+                payTo: accept.payTo,
+                amountUsd: Number(amount) / USDC_UNITS,
+                amount,
+                network: net === profile.v1Slug ? profile.network : net,
+                asset: accept.asset,
+            };
         }
         return null;
     }
@@ -478,8 +485,17 @@ export async function pay(url, init, options) {
             return await refusedEarly("quote_exceeded");
         }
     }
-    if (offer.amountUsd > maxUsd)
-        return await refusedEarly("price_above_ceiling");
+    if (offer.amountUsd > maxUsd) {
+        return await unsigned({
+            ...refused("price_above_ceiling"),
+            x402_accept: {
+                network: offer.network,
+                amount: offer.amount,
+                payTo: offer.payTo,
+                asset: offer.asset,
+            },
+        });
+    }
     const policy = options.allowWarn === true
         ? { maxPerTxUsd: maxUsd, requireVet402Allow: false, evidence: { minL1Deliveries: 1 } }
         : { maxPerTxUsd: maxUsd };
@@ -511,15 +527,32 @@ export async function pay(url, init, options) {
         ...(options.quotedAccept === undefined ? {} : { quotedAccept: options.quotedAccept }),
         ...(options.findBuy === undefined ? {} : { findBuy: options.findBuy }),
     });
+    const decision = result.decision;
     return {
         status: result.status,
         response: result.response ?? null,
-        recommendation: typeof result.decision.decision?.recommendation === "string" ? result.decision.decision.recommendation : null,
-        reasonCodes: result.decision.reason_codes,
+        recommendation: typeof decision.decision?.recommendation === "string" ? decision.decision.recommendation : null,
+        reasonCodes: decision.reason_codes,
         signed: result.signed,
         txHash: result.txHash,
         receipt: result.receipt ?? null,
         paymentState: result.paymentState ?? (result.signed ? "may_have_paid" : "not_paid"),
         previousPayment: result.previousPayment ?? null,
+        ...(typeof decision.spend_rule === "string" ? { spend_rule: decision.spend_rule } : {}),
+        ...(typeof decision.spend_rule_cap_usd === "number" ? { spend_rule_cap_usd: decision.spend_rule_cap_usd } : {}),
+        ...(decision.spend_ledger_busy_files !== undefined
+            ? { spend_ledger_busy_files: decision.spend_ledger_busy_files }
+            : {}),
+        ...(result.challenge !== null
+            ? {
+                x402_accept: {
+                    network: result.challenge.network,
+                    amount: result.challenge.amount,
+                    payTo: result.challenge.payTo,
+                    asset: result.challenge.asset,
+                },
+            }
+            : {}),
+        ...(result.approval_hold_facts !== undefined ? { approval_hold_facts: result.approval_hold_facts } : {}),
     };
 }

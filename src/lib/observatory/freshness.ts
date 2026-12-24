@@ -126,7 +126,7 @@ export const PUBLIC_FRESHNESS: readonly FreshnessRow[] = [
   cc(
     "`GET /api/v1/census/summary`",
     ["src/app/api/v1/census/summary/route.ts"],
-    "public, max-age=300, s-maxage=300, stale-while-revalidate=900",
+    "public, max-age=300, s-maxage=300, stale-while-revalidate=3600",
   ),
   cc(
     "key-less object reads (`/api/v1/resolve`, `/resources/{id}`, `/endpoints/{id}`, `/endpoints/{id}/payees`, `/payees/{address}/endpoints`, `/observatory/endpoints/{id}/facts`, `/observatory/corrections`)",

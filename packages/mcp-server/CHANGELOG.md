@@ -1,5 +1,10 @@
 # @vet402/mcp-server
 
+## 0.4.0
+
+- When owner spend rules block `pay_if_trusted` or `safe_pay`, the server may request a browser approval link from the public vet402 MCP and return `approval` / `approval_error`. Env: `VET402_APPROVAL_LINK`, `VET402_APPROVAL_MCP_URL`.
+- Depends on `@vet402/sdk` 0.14.0 for approval holds on the spend ledger.
+
 ## 0.3.7
 
 - `safe_pay` and `pay_if_trusted` return `payment_state` (`paid`, `may_have_paid` or `not_paid`) and `response`, the seller's whole answer. An answer that does not fit in the result, or is not text, is saved to a file only you can read.

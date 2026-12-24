@@ -205,6 +205,12 @@ export type SafePayResult = {
   previousPayment: SafePayJournalRecord | null;
   /** The block wait for `confirmations`. Null when `confirmations` is 0 or nothing was paid. */
   confirmation: SafePayConfirmation | null;
+  /** Set when spend-rules evaluation refused with a named rule. */
+  spend_rule?: string;
+  spend_rule_cap_usd?: number;
+  spend_ledger_busy_files?: string[];
+  x402_accept?: { network: string; amount: string; payTo: string; asset: string };
+  approval_hold_facts?: import("./spend-ledger.js").ApprovalHoldInput;
 };
 
 type DecisionAlternativeRow = {
@@ -530,6 +536,24 @@ function journalAliasPut(base: SafePayJournal, alias: [string, string]): SafePay
       await base.put(keyB, record);
     },
     ...(typeof base.list === "function" ? { list: async () => base.list!() } : {}),
+  };
+}
+
+function spendFieldsFromPay(
+  result: PayResult | null | undefined,
+): Pick<
+  SafePayResult,
+  "spend_rule" | "spend_rule_cap_usd" | "spend_ledger_busy_files" | "x402_accept" | "approval_hold_facts"
+> {
+  if (result === null || result === undefined) return {};
+  return {
+    ...(typeof result.spend_rule === "string" ? { spend_rule: result.spend_rule } : {}),
+    ...(typeof result.spend_rule_cap_usd === "number" ? { spend_rule_cap_usd: result.spend_rule_cap_usd } : {}),
+    ...(result.spend_ledger_busy_files !== undefined
+      ? { spend_ledger_busy_files: result.spend_ledger_busy_files }
+      : {}),
+    ...(result.x402_accept !== undefined ? { x402_accept: result.x402_accept } : {}),
+    ...(result.approval_hold_facts !== undefined ? { approval_hold_facts: result.approval_hold_facts } : {}),
   };
 }
 
@@ -1007,6 +1031,7 @@ export async function safePay(url: string | URL, init: RequestInit | undefined, 
     confirmation,
     // The URL of the caller is always tried, so there is a last attempt.
     paymentState: done?.result.paymentState ?? "may_have_paid",
+    ...spendFieldsFromPay(done?.result),
   };
 }
 
