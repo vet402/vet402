@@ -62,7 +62,9 @@ import {
 } from "./retest-example-query";
 import type { L1Timeline } from "./rules";
 import { parseL2Detail, type PurchaseInput, type SellerRowView } from "./purchase-input";
+import { pickL0Probes, siblingL0EndpointMatchSql, type L0SiblingProbeMaterial } from "./l0-sibling";
 export { parseL2Detail, type PurchaseInput, type SellerRowView };
+export { pickL0Probes, L0_SIBLING_READING_NOTE } from "./l0-sibling";
 
 export type ProbeInput = {
   probedAt: string;
@@ -311,6 +313,10 @@ export type SellerFactsInput = {
   lastSiblingL2DeliveryOutsideWindow?: PurchaseInput | null;
   /** 2026-12-24: 兄弟行 endpoint id → declared_schema（L2 兄弟フォールバックの必須キー照合）。 */
   siblingDeclaredSchemaByEndpointId?: Readonly<Record<string, unknown | null>>;
+  /** 2026-12-24.2: 自分に L0 が 1 件でもあれば true（loadSellerFacts が判定用にだけセット）。 */
+  ownHasAnyL0Probe?: boolean;
+  /** 2026-12-24.2: 兄弟 L0 の材料（自分に L0 が無いときだけ）。 */
+  siblingL0?: L0SiblingProbeMaterial | null;
 };
 
 /** 署名した（＝支払い済み・spent が立つ）status。§6.2 の n_attempts。 */
@@ -606,13 +612,21 @@ export function l0UnverifiedCauseOf(
 export type AssembleSellerFactsOpts = {
   l1Timeline?: L1Timeline;
   /** 2026-11-13: conform かつ必須キー 0（l2_conform_no_required_keys 用）。 */
-  out?: { l2ConformNoRequiredKeys?: boolean; l2FromSibling?: boolean; l2SourceDelivery?: PurchaseInput | null };
+  out?: {
+    l2ConformNoRequiredKeys?: boolean;
+    l2FromSibling?: boolean;
+    l2SourceDelivery?: PurchaseInput | null;
+    l0FromSibling?: boolean;
+    l0SiblingEndpointId?: string | null;
+  };
 };
 
 export function assembleSellerFacts(input: SellerFactsInput, opts?: AssembleSellerFactsOpts): SellerFacts {
-  const { probes, purchases } = input;
+  const { purchases } = input;
+  const l0Pick = pickL0Probes(input);
+  const probes = l0Pick.probes;
   const latestProbe = probes[0] ?? null;
-  const l0Status = l0StatusOf(probes, input.l0VerdictsBeforeWindow);
+  const l0Status = l0StatusOf(probes, l0Pick.l0VerdictsBeforeWindow);
 
   // inconclusive: 決済は確定したが有料応答が 4xx——我々のリクエストの形（POST に `{}`・
   // API キー無し）で説明がつく行。判定は `@/lib/observatory/delivery` の 1 定義に従う
@@ -790,6 +804,8 @@ export function assembleSellerFacts(input: SellerFactsInput, opts?: AssembleSell
     opts.out.l2ConformNoRequiredKeys = l2ConformNoRequiredKeys;
     opts.out.l2FromSibling = l2FromSibling;
     opts.out.l2SourceDelivery = l2FromSibling ? lastDelivered : null;
+    opts.out.l0FromSibling = l0Pick.fromSibling;
+    opts.out.l0SiblingEndpointId = l0Pick.siblingEndpointId;
   }
   return facts;
 }
@@ -892,6 +908,9 @@ export type SellerFactsLoaded = {
   paytoChange?: PaytoChangeSignals;
   /** 2026-12-06 (SAFE_PAY A2): sha256 of the declared input shape (alternatives/input-shape.ts). null without a readable input. */
   inputShapeHash?: string | null;
+  /** 2026-12-24.2: L0 を兄弟のプローブから読んだ（判定の includeSiblingPurchases のときだけ）。 */
+  l0FromSibling?: boolean;
+  l0SiblingEndpointId?: string | null;
   endpoint: {
     id: string;
     resourceId: string | null;
@@ -1057,6 +1076,60 @@ export type LoadSellerFactsOptions = {
  * 今までどおり。L0（プローブ）・決済の窓（settlements）は出品ごとのまま。L2 は、自身の届いた行が 1 つも無いとき
  * だけ兄弟の match を読む（2026-12-24.1・pickL2Delivery）。
  */
+async function loadL0ProbeMaterialForEndpoint(
+  db: NonNullable<ReturnType<typeof getDb>>,
+  endpointUuid: string,
+): Promise<Omit<L0SiblingProbeMaterial, "endpointId">> {
+  const probeRowsRaw = await db.execute(sql`
+    SELECT probed_at::text AS probed_at, verdict, dialect, fail_reason, price_consistent, metadata_consistent,
+           CASE WHEN verdict = 'pass' AND jsonb_typeof(raw_response_meta->'offered') = 'array' THEN (
+             SELECT jsonb_agg(jsonb_build_object('payTo', o->>'payTo', 'network', o->>'network'))
+             FROM jsonb_array_elements(raw_response_meta->'offered') o
+           ) END AS offered_min
+    FROM x402_l0_probes WHERE endpoint_id = ${endpointUuid}::uuid AND probed_at > now() - interval '30 days'
+    ORDER BY probed_at DESC LIMIT 200
+  `);
+  const probes = rowsOf<Record<string, unknown>>(probeRowsRaw).map<ProbeInput & { rawMeta?: unknown }>((r) => ({
+    probedAt: String(r.probed_at),
+    verdict: String(r.verdict),
+    dialect: r.dialect === null ? null : String(r.dialect),
+    failReason: r.fail_reason === null ? null : String(r.fail_reason),
+    priceAmount: r.price_consistent === false ? "changed" : "declared",
+    priceAsset: null,
+    payTo: r.metadata_consistent === false ? "changed" : "declared",
+    rawMeta: r.offered_min ? { offered: r.offered_min } : undefined,
+  }));
+  const l0VerdictsNeeded = l0VerdictsNeededBeforeWindow(probes);
+  let l0VerdictsBeforeWindow: string[] = [];
+  let l0HasProbeBeforeWindow = false;
+  if (l0VerdictsNeeded > 0 || probes.length === 0) {
+    const [beforeWindow, hasBefore] = await Promise.all([
+      l0VerdictsNeeded === 0
+        ? Promise.resolve([] as string[])
+        : db
+            .execute(sql`
+              SELECT verdict
+              FROM x402_l0_probes
+              WHERE endpoint_id = ${endpointUuid}::uuid AND probed_at < ${probes[probes.length - 1]!.probedAt}::timestamptz
+              ORDER BY probed_at DESC LIMIT ${l0VerdictsNeeded}
+            `)
+            .then((raw) => rowsOf<{ verdict: string }>(raw).map((r) => String(r.verdict))),
+      probes.length === 0
+        ? db
+            .execute(sql`
+              SELECT 1 AS hit FROM x402_l0_probes
+              WHERE endpoint_id = ${endpointUuid}::uuid AND probed_at <= now() - interval '30 days'
+              LIMIT 1
+            `)
+            .then((raw) => rowsOf(raw).length > 0)
+        : Promise.resolve(false),
+    ]);
+    l0VerdictsBeforeWindow = beforeWindow;
+    l0HasProbeBeforeWindow = hasBefore;
+  }
+  return { probes, l0VerdictsBeforeWindow, l0HasProbeBeforeWindow };
+}
+
 export async function loadSellerFacts(endpointUuid: string, opts: LoadSellerFactsOptions = {}): Promise<SellerFactsLoaded | null> {
   const db = getDb();
   if (!db) return null;
@@ -1277,7 +1350,7 @@ export async function loadSellerFacts(endpointUuid: string, opts: LoadSellerFact
   if (sides === null && purchaseEndpointIds.length > 1) return loadSellerFacts(endpointUuid);
   const { demandRows: demandShapeRows, ...settlements30d } = settlementWindow;
 
-  const probes = rowsOf<Record<string, unknown>>(probeRowsRaw).map<ProbeInput & { rawMeta?: unknown }>((r) => ({
+  const ownProbes = rowsOf<Record<string, unknown>>(probeRowsRaw).map<ProbeInput & { rawMeta?: unknown }>((r) => ({
     probedAt: String(r.probed_at),
     verdict: String(r.verdict),
     dialect: r.dialect === null ? null : String(r.dialect),
@@ -1288,10 +1361,10 @@ export async function loadSellerFacts(endpointUuid: string, opts: LoadSellerFact
     rawMeta: r.offered_min ? { offered: r.offered_min } : undefined,
   }));
 
-  const l0VerdictsNeeded = l0VerdictsNeededBeforeWindow(probes);
+  const l0VerdictsNeeded = l0VerdictsNeededBeforeWindow(ownProbes);
   let l0VerdictsBeforeWindow: string[] = [];
   let l0HasProbeBeforeWindow = false;
-  if (l0VerdictsNeeded > 0 || probes.length === 0) {
+  if (l0VerdictsNeeded > 0 || ownProbes.length === 0) {
     const [beforeWindow, hasBefore] = await Promise.all([
       l0VerdictsNeeded === 0
         ? Promise.resolve([] as string[])
@@ -1299,11 +1372,11 @@ export async function loadSellerFacts(endpointUuid: string, opts: LoadSellerFact
             .execute(sql`
               SELECT verdict
               FROM x402_l0_probes
-              WHERE endpoint_id = ${endpointUuid}::uuid AND probed_at < ${probes[probes.length - 1]!.probedAt}::timestamptz
+              WHERE endpoint_id = ${endpointUuid}::uuid AND probed_at < ${ownProbes[ownProbes.length - 1]!.probedAt}::timestamptz
               ORDER BY probed_at DESC LIMIT ${l0VerdictsNeeded}
             `)
             .then((raw) => rowsOf<{ verdict: string }>(raw).map((r) => String(r.verdict))),
-      probes.length === 0
+      ownProbes.length === 0
         ? db
             .execute(sql`
               SELECT 1 AS hit FROM x402_l0_probes
@@ -1315,6 +1388,44 @@ export async function loadSellerFacts(endpointUuid: string, opts: LoadSellerFact
     ]);
     l0VerdictsBeforeWindow = beforeWindow;
     l0HasProbeBeforeWindow = hasBefore;
+  }
+
+  let ownHasAnyL0Probe = ownProbes.length > 0 || l0HasProbeBeforeWindow;
+  let siblingL0: L0SiblingProbeMaterial | null = null;
+  if (opts.includeSiblingPurchases === true) {
+    if (!ownHasAnyL0Probe) {
+      const anyOwnRow = rowsOf(
+        await db.execute(sql`SELECT 1 AS hit FROM x402_l0_probes WHERE endpoint_id = ${endpointUuid}::uuid LIMIT 1`),
+      );
+      ownHasAnyL0Probe = anyOwnRow.length > 0;
+    }
+    if (!ownHasAnyL0Probe) {
+      const excl =
+        exampleQuerySiblingIds.length > 0
+          ? sql`AND NOT (${endpointIdInSql(sql`s.id`, exampleQuerySiblingIds)})`
+          : sql``;
+      const latestSib = rowsOf<{ endpoint_id: string }>(
+        await db.execute(sql`
+          SELECT p.endpoint_id::text AS endpoint_id
+          FROM x402_l0_probes p
+          INNER JOIN x402_endpoints s ON s.id = p.endpoint_id
+          INNER JOIN x402_endpoints e ON e.id = ${endpointUuid}::uuid
+          WHERE ${siblingL0EndpointMatchSql("e", "s")}
+            AND EXISTS (
+              SELECT 1 FROM x402_l1_purchases pu
+              WHERE pu.endpoint_id = e.id AND pu.attempted_at > now() - interval '30 days'
+                AND ${sql.raw(deliveredPredicate("pu"))} AND ${sql.raw(publicPurchaseVisible("pu"))}
+            )
+          ${excl}
+          ORDER BY p.probed_at DESC
+          LIMIT 1
+        `),
+      )[0];
+      if (latestSib?.endpoint_id) {
+        const mat = await loadL0ProbeMaterialForEndpoint(db, latestSib.endpoint_id);
+        siblingL0 = { ...mat, endpointId: latestSib.endpoint_id };
+      }
+    }
   }
 
   // 2026-12-16: 同じ resource_id の兄弟は配達だけ（SQL でも絞っている。分類で配達でないと読めた行もここで外す）。
@@ -1346,6 +1457,8 @@ export async function loadSellerFacts(endpointUuid: string, opts: LoadSellerFact
   const verifiedPayToByNetwork = verifiedPayToByNetworkOf(rowsOf<Record<string, unknown>>(verifiedPayToRows));
 
   let verifiedPayeeWallets = new Set<string>();
+  // 兄弟の L0 を使う時は、payTo の変化の合図も同じプローブ列から読む（pass だけを借りない）。
+  const probes = siblingL0 ? siblingL0.probes : ownProbes;
   const paytoPreview = paytoChangeSignalsOf(probes, verifiedPayToByNetwork, verifiedPayeeWallets, ep.network);
   if (paytoPreview.currentPayTo) {
     const w = paytoPreview.currentPayTo;
@@ -1383,8 +1496,11 @@ export async function loadSellerFacts(endpointUuid: string, opts: LoadSellerFact
     }
   }
   const factsInput = {
-    probes,
+    probes: ownProbes.map(({ rawMeta: _rawMeta, ...p }) => p),
     l0VerdictsBeforeWindow,
+    l0HasProbeBeforeWindow,
+    ownHasAnyL0Probe,
+    siblingL0,
     purchases,
     settlements30d,
     demandShapeRows,
@@ -1400,15 +1516,27 @@ export async function loadSellerFacts(endpointUuid: string, opts: LoadSellerFact
     siblingDeclaredSchemaByEndpointId,
   };
   const l1Timeline = l1TimelineOf(factsInput);
-  const assembleOut: { l2ConformNoRequiredKeys?: boolean; l2FromSibling?: boolean; l2SourceDelivery?: PurchaseInput | null } =
-    {};
+  const assembleOut: {
+    l2ConformNoRequiredKeys?: boolean;
+    l2FromSibling?: boolean;
+    l2SourceDelivery?: PurchaseInput | null;
+    l0FromSibling?: boolean;
+    l0SiblingEndpointId?: string | null;
+  } = {};
   const facts = assembleSellerFacts(factsInput, { l1Timeline, out: assembleOut });
+  const l0PickForCause = pickL0Probes(factsInput);
   return {
     facts,
     l2ConformNoRequiredKeys: assembleOut.l2ConformNoRequiredKeys,
+    l0FromSibling: assembleOut.l0FromSibling === true,
+    l0SiblingEndpointId: assembleOut.l0SiblingEndpointId ?? null,
     lastAttempt,
     l1NotCounted: l1NotCountedOf(factsInput),
-    l0UnverifiedCause: l0UnverifiedCauseOf(probes, l0VerdictsBeforeWindow, l0HasProbeBeforeWindow),
+    l0UnverifiedCause: l0UnverifiedCauseOf(
+      l0PickForCause.probes,
+      l0PickForCause.l0VerdictsBeforeWindow,
+      l0PickForCause.l0HasProbeBeforeWindow,
+    ),
     l1Timeline,
     verifiedTerms,
     verifiedPayToByNetwork,

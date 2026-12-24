@@ -23,7 +23,7 @@ import type { LruCache } from "@/lib/util/lru-cache";
 import { DECISION_CACHE_TTL_MS, decisionCache } from "./cache";
 import { lookupCallerHash } from "./lookup-caller";
 import { rowsOf } from "@/lib/settlements/upsert";
-import { l2EvidenceOf, loadSellerFacts, type SellerFactsLoaded } from "./seller-facts";
+import { L0_SIBLING_READING_NOTE, l2EvidenceOf, loadSellerFacts, type SellerFactsLoaded } from "./seller-facts";
 import { loadBuyerFacts } from "./buyer-facts";
 import { decidePayer, decidePayee, l1BasisOf, type L1Basis, type Recommendation, type PayerOptions } from "./rules";
 import { publicRulesVersion } from "./rules-version-public";
@@ -153,6 +153,10 @@ export type DecisionResult = {
    * listing declares no readable input or no query/body field, and always null for role=payee.
    */
   inputShapeHash: string | null;
+  /**
+   * 2026-12-24.2: この出品に L0 が無く、兄弟の読み取りを使ったときの説明（英語）。それ以外は null。
+   */
+  l0_sibling_reading_note?: string | null;
 };
 
 export type { DecisionHostRefunds } from "./seller-refunds";
@@ -210,6 +214,9 @@ export type BuildInput =
       inputShapeHash?: string | null;
       /** 2026-12-16: 根拠が兄弟行の購入を指すときの、その行の id（seller-facts siblingEvidenceEndpointIds）。省略は自分の id。 */
       siblingEvidenceEndpointIds?: { verifiedTerms: string | null; lastPurchase: string | null; l2: string | null };
+      /** 2026-12-24.2: L0 を兄弟のプローブから読んだ（seller-facts）。 */
+      l0FromSibling?: boolean;
+      l0SiblingEndpointId?: string | null;
       now?: Date;
     }
   | {
@@ -245,9 +252,8 @@ export function buildDecision(input: BuildInput): DecisionResult {
     // このサーバは The Graph を引かない（呼び手が自分の鍵で引き、payOrRefuse が
     // 同じ配列へ source: "subgraph" の行を足す）。我々の鍵で代理して引くと
     // 「あなたは vet402 を信じなくてよい」という主張が成立しなくなる。
-    const evidence: Evidence[] = [
-      vet402Evidence({ level: "L0", url: `https://vet402.com/observatory/e/${input.subject.observatory_id}` }),
-    ];
+    const l0EvidenceId = input.l0SiblingEndpointId ?? input.subject.observatory_id;
+    const evidence: Evidence[] = [vet402Evidence({ level: "L0", url: `https://vet402.com/observatory/e/${l0EvidenceId}` })];
     if (f.l1.last_purchase_id) {
       evidence.push(
         vet402Evidence({
@@ -311,6 +317,7 @@ export function buildDecision(input: BuildInput): DecisionResult {
       degraded: f.l0.status === "unverified",
       alternatives: [],
       inputShapeHash: input.inputShapeHash ?? null,
+      l0_sibling_reading_note: input.l0FromSibling === true ? L0_SIBLING_READING_NOTE : null,
     };
   }
   const d = decidePayee(input.facts, { now, operatorBlacklist: input.operatorBlacklist });
@@ -346,6 +353,7 @@ export function buildDecision(input: BuildInput): DecisionResult {
     degraded: input.facts.sybil.unavailable.length > 0,
     alternatives: [],
     inputShapeHash: null,
+    l0_sibling_reading_note: null,
   };
 }
 
@@ -543,6 +551,8 @@ export async function decide(req: DecideRequest): Promise<DecisionResult | null>
         l2PurchaseId: loaded.l2PurchaseId,
         inputShapeHash: loaded.inputShapeHash ?? null,
         siblingEvidenceEndpointIds: loaded.siblingEvidenceEndpointIds,
+        l0FromSibling: loaded.l0FromSibling,
+        l0SiblingEndpointId: loaded.l0SiblingEndpointId ?? null,
       });
       if (req.missTiming) req.missTiming.db_decide_build = performance.now() - tBuild;
       // 2026-12-10（D2 S4）: 判定と層が矛盾しないかを毎回検査する（試験では例外、本番は log と層の格下げだけ）。

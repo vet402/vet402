@@ -257,6 +257,20 @@ async function resolvePayer() {
         return null;
     }
 }
+/** A refusal before signing still says what happened to an earlier payment for the same request. */
+async function earlierForEarlyRefusal(input) {
+    if (input.url === undefined)
+        return { payment_state: paymentStateWhenNoEarlierLookup(), summary: "" };
+    return earlierPaymentState({
+        url: input.url,
+        method: input.method,
+        body: input.body ?? null,
+        payer: input.payer ?? null,
+        paymentJournal: paymentJournalFromEnv(process.env),
+        ...(process.env[PAYMENT_RPC_URL_ENV] ? { rpcUrl: process.env[PAYMENT_RPC_URL_ENV] } : {}),
+        fetch,
+    });
+}
 async function main() {
     for (const line of formatSpendEnvMisconfigNotices(process.env)) {
         console.error(line);
@@ -527,16 +541,22 @@ async function main() {
             if (wantsPayment) {
                 const early = spendLedgerEarlyRefusal(spendSetup);
                 if (early !== null) {
-                    const body = enrichEarlyRefusalPayload({
+                    const earlier = await earlierForEarlyRefusal({
+                        url: resource,
+                        method,
+                        body,
+                        payer: solanaPayee ? svmPayer?.signer.address : signer?.address,
+                    });
+                    const refusal = enrichEarlyRefusalPayload({
                         decision: "REFUSE",
                         safe_to_pay: false,
                         refuse_reasons: [early.reasonCode],
                         signed: false,
-                        payment_state: "not_paid",
-                        summary: early.summary,
+                        payment_state: earlier.payment_state,
+                        summary: earlier.summary ? `${early.summary} ${earlier.summary}` : early.summary,
                     }, process.env, spendSetup);
                     return {
-                        content: [{ type: "text", text: JSON.stringify(body, null, 2) }],
+                        content: [{ type: "text", text: JSON.stringify(refusal, null, 2) }],
                     };
                 }
             }
@@ -701,15 +721,16 @@ async function main() {
             const spendSetup = await getSpendLedgerSetup(process.env);
             const early = spendLedgerEarlyRefusal(spendSetup);
             if (early !== null) {
-                const body = enrichEarlyRefusalPayload({
+                const earlier = await earlierForEarlyRefusal({ url, method, body, payer: (await resolvePayer())?.address });
+                const refusal = enrichEarlyRefusalPayload({
                     status: "refused",
-                    payment_state: "not_paid",
+                    payment_state: earlier.payment_state,
                     paid: false,
                     reason_codes: [early.reasonCode],
-                    summary: early.summary,
+                    summary: earlier.summary ? `${early.summary} ${earlier.summary}` : early.summary,
                 }, process.env, spendSetup);
                 return {
-                    content: [{ type: "text", text: JSON.stringify(body, null, 2) }],
+                    content: [{ type: "text", text: JSON.stringify(refusal, null, 2) }],
                 };
             }
             const signer = await resolvePayer();
