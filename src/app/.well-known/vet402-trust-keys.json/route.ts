@@ -4,9 +4,17 @@ import { exportDisallowedMethodHandlers, headFromGet } from "@/lib/api/method-no
 
 export const dynamic = "force-dynamic";
 
-/** Alias of vet402-keys.json (frozen BRIDGE trust key URL). */
+/**
+ * The keys of vet402-keys.json, each with the two names the frozen bridge contract reads: keyId (= kid) and publicKey
+ * (0x and the raw 32 bytes in hex). The JWK fields stay for readers that use them.
+ */
 export async function GET() {
-  return NextResponse.json(getResponseSigningJwks(), {
+  const keys = getResponseSigningJwks().keys.map((k) => ({
+    ...k,
+    keyId: k.kid,
+    publicKey: `0x${Buffer.from(k.x, "base64url").toString("hex")}`,
+  }));
+  return NextResponse.json({ keys }, {
     headers: {
       "Cache-Control": "public, max-age=300",
     },

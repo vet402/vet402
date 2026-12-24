@@ -5,7 +5,7 @@
 | Topic | Spec claim | Code (this branch) | Disposition |
 |-------|------------|-------------------|-------------|
 | `protect_outcomes` + bridge | Blocker: missing | Added SQL, schema, POST/GET routes | P1a |
-| `vet402-trust-keys.json` | 404 on prod | Alias of `vet402-keys.json` | P1a |
+| `vet402-trust-keys.json` | 404 on prod | The keys of `vet402-keys.json`, each with `keyId` and `publicKey` added (bridge contract) | P1a |
 | D-1 decide/find blend | Blocker | `evidence.ts` + `config.ts` only; not wired | **P1b** |
 | MCP `get_agent_trust_profile` | Blocker | Not added | **P1b** |
 | `safe_pay_plan` protect block / 6 states | Blocker | P1-3 (`safe-pay-plan-protect.ts`, flag-gated) | **P1c done** |

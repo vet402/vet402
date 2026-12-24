@@ -4797,7 +4797,8 @@ paths:
         Bearer PROTECT_VET402_API_KEY only. The key is issued to the Protect service,
         scope protect-bridge, and draws no paid credits. vet402 builds a TrustScoreView
         from existing measurements and signs it with Ed25519 (keys at
-        /.well-known/vet402-trust-keys.json). UNKNOWN means vet402 has no record for
+        /.well-known/vet402-trust-keys.json, looked up by keyId). The signature covers
+        the RFC 8785 JCS of the body without signature, so keyId is signed too. UNKNOWN means vet402 has no record for
         the seller, not a bridge failure. 600 reads per minute per caller IP. Over the
         limit returns 429 E_RATE_LIMITED with Retry-After (seconds).
       security:
