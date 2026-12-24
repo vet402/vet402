@@ -79,7 +79,7 @@ export function buildLedgerIndex(args: {
       let rows: LedgerRow[];
       const unplaced: LedgerRow[] = [];
       if (byEndpointId) {
-        rows = rowsByEndpoint.get(listing.observatoryId) ?? [];
+        rows = [...(rowsByEndpoint.get(listing.observatoryId) ?? [])];
         // id の無い行は、どの掲載の物か分からない。同じ resource_key の掲載だけ、比べずに理由にする。
         unplaced.push(...all.filter((r) => r.endpoint_id === ""));
         return { rows, unplaced };

@@ -873,7 +873,7 @@ test("endpoint_id が付いていて判定と数が違えば赤のまま", () =>
   assert.ok(c && !c.ok);
 });
 
-test("endpoint_id の列が無いとき id が空の行は unplaced にしない（推測モード）", () => {
+test("endpoint_id の列が無い推測では unplaced にしない（推測モード）", () => {
   const l0 = [
     { endpoint_id: "a", resource_key: "k/x", network: "eip155:8453" },
     { endpoint_id: "b", resource_key: "k/x", network: "eip155:8453" },
