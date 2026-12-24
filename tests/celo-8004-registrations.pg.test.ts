@@ -51,7 +51,34 @@ if (!TEST_DB) {
     return [...ids].sort();
   }
 
-  test("celo_8004 の行は L1 に入らず L0 集計・probe・coverage・rule-change と公開掲載数に入る", async () => {
+  test("L0 の実行（runL0ProbeBatch）は celo_8004 の行を叩き、依頼レーンの行は叩かない", async () => {
+    const { getDb } = await import("@/lib/db/client");
+    const { runL0ProbeBatch } = await import("@/lib/observatory/probe-runner");
+    const db = getDb()!;
+    await db.execute(sql`TRUNCATE x402_endpoints, x402_l0_probes, x402_l1_purchases CASCADE`);
+    for (const [host, source] of [
+      ["celo-8004-l0.example", CELO_8004_REGISTRATION_SOURCE],
+      ["cdp-l0.example", "cdp_bazaar"],
+      ["request-l0.example", SELLER_RETEST_REQUEST_SOURCE],
+    ] as const) {
+      await db.execute(sql`
+        INSERT INTO x402_endpoints (resource_key, resource_url, source, method, network, pay_to, price_amount, price_asset, raw_accepts, status, last_seen_at, first_seen_at)
+        VALUES (${`${host}/v1/a`}, ${`https://${host}/v1/a`}, ${source}, 'GET', 'eip155:42220', ${payTo}, '5000', ${CELO_USDC}, ${accepts}::jsonb, 'active', now(), now() - interval '20 days')
+      `);
+    }
+    const hosts = new Set<string>();
+    await runL0ProbeBatch({
+      tier: "all",
+      skipPriority: true,
+      fetchImpl: async (u) => {
+        hosts.add(new URL(u).hostname);
+        return new Response(JSON.stringify({ x402Version: 2, accepts: JSON.parse(accepts) }), { status: 402, headers: { "content-type": "application/json" } });
+      },
+    });
+    assert.deepEqual([...hosts].sort(), ["cdp-l0.example", "celo-8004-l0.example"]);
+  });
+
+  test("celo_8004 の行は L1 に入らず L0 集計・coverage・rule-change と公開掲載数に入る", async () => {
     const { getDb } = await import("@/lib/db/client");
     const { getObservatoryStats } = await import("@/lib/observatory/reader");
     const { selectRuleChangeTargets } = await import("@/lib/observatory/l0-rule-change-reprobe");
@@ -99,13 +126,6 @@ if (!TEST_DB) {
     ) as { n: number }[];
     assert.equal(Number(l1Hit[0]?.n ?? 0), 0);
 
-    const probeHit = rowsOf(
-      await db.execute(sql`
-      SELECT id::text AS id FROM x402_endpoints e
-      WHERE e.status = 'active' AND ${notSellerRetestRequestSourceSql()}
-    `),
-    ) as { id: string }[];
-    assert.ok(probeHit.some((r) => r.id === idCelo));
 
     const c1Hit = rowsOf(
       await db.execute(sql`

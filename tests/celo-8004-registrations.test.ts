@@ -162,3 +162,42 @@ test("1 行だけ答えないとき、成功した行は items に残り complet
   assert.equal(r.items[0]?.resourceUrl, ok.url);
   assert.equal(r.complete, false);
 });
+
+test("v1 の 402（network \"celo\"・maxAmountRequired）を Celo の行として載せる（Meet の実物・2026-12-24）", async () => {
+  const url = "https://usemeet.website/x402/rates";
+  const payTo = "0xD452eed08e545d186c8a87e4c9001fc08A60Bab7";
+  const accept = (asset: string, name: string, version: string) => ({
+    scheme: "exact",
+    network: "celo",
+    maxAmountRequired: "1000",
+    resource: url,
+    payTo,
+    maxTimeoutSeconds: 60,
+    asset,
+    extra: { name, version },
+  });
+  const body = {
+    x402Version: 1,
+    accepts: [
+      accept("0x48065fbBE25f71C9282ddf5e1cD6D6A887483D5e", "Tether USD", "1"),
+      accept("0xcebA9300f2b948710d2653dD7B07f33A8B32118C", "USDC", "2"),
+    ],
+    error: "payment_required",
+  };
+  const run = (b: unknown) =>
+    fetchCelo8004Registrations({
+      rows: [{ registrationId: 10044, url, method: "GET" }],
+      fetchImpl: async () => new Response(JSON.stringify(b), { status: 402, headers: { "content-type": "application/json" } }),
+    });
+  const r = await run(body);
+  assert.equal(r.items.length, 1, JSON.stringify(r.skippedByReason));
+  const item = r.items[0]!;
+  assert.equal(item.network, "eip155:42220");
+  assert.equal(item.priceAmount, "1000");
+  assert.equal(item.payTo, payTo.toLowerCase());
+  assert.equal(item.method, "GET");
+  assert.equal(item.resourceUrl, url);
+
+  const testnet = await run({ ...body, accepts: body.accepts.map((x) => ({ ...x, network: "celo-sepolia" })) });
+  assert.equal(testnet.items.length, 0);
+});

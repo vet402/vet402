@@ -76,10 +76,30 @@ function acceptsCeloMainnet(body: Record<string, unknown>): boolean {
   });
 }
 
+/**
+ * v1 の 402 を目録の読み取り（parseCatalogItem）が読む形にそろえる。
+ * v1 は額を maxAmountRequired、network を "celo" と書く（Meet・Vigía の実物・2026-12-24）。parseCatalogItem は amount しか読まない。
+ */
+function withCanonicalAccepts(body: Record<string, unknown>): Record<string, unknown> {
+  if (!Array.isArray(body.accepts)) return body;
+  return {
+    ...body,
+    accepts: body.accepts.map((a) => {
+      if (!a || typeof a !== "object" || Array.isArray(a)) return a;
+      const rec = a as Record<string, unknown>;
+      return {
+        ...rec,
+        ...(typeof rec.network === "string" ? { network: canonicalNetworkId(rec.network) } : {}),
+        ...(rec.amount === undefined && typeof rec.maxAmountRequired === "string" ? { amount: rec.maxAmountRequired } : {}),
+      };
+    }),
+  };
+}
+
 function itemFrom402Probe(url: string, body: Record<string, unknown>, probedMethod: "GET" | "POST"): ParsedCatalogItem | null {
   if (classifyHttpMethodIn402(body).kind === "rejected") return null;
   if (!acceptsCeloMainnet(body)) return null;
-  const item = catalogItemFrom402(url, body, probedMethod);
+  const item = catalogItemFrom402(url, withCanonicalAccepts(body), probedMethod);
   if (!item) return null;
   const declared = httpMethodDeclaredIn402(body);
   const method = declared ?? item.method ?? probedMethod;

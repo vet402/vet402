@@ -193,6 +193,7 @@ test("parseCatalogItem の method が宣言と違っても catalogItemFrom402 �
     tool: { method: "POST /x" },
     accepts: apixAccepts("1"),
   };
+  assert.equal(parseCatalogItem(body).method, "GET", "the shared parser reads the other method here");
   const item = catalogItemFrom402(url, body, "GET");
   assert.ok(item);
   assert.equal(item.method, "POST");
