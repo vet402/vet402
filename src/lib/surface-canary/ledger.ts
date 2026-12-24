@@ -14,10 +14,33 @@
 //   - 2 つ以上 → network が 1 つの endpoint の network と一致する行はその endpoint の行。network が空の行
 //     （402 の前に止まった no_eligible_accept 等）は今までどおりどこにも付けない（署名していないので数に効かない）。
 //     network がどの endpoint とも一致しない行は、export だけでは付け先が決まらない → unplaced（比べずに skip の理由にする）。
+//     同じ resource_key と network の endpoint が 2 つ以上あるときも、network 一致だけではどちらの行か決まらない
+//     （compare.ts は ledgerPlacementAmbiguous で数の比較を skip する）。
 //   - 売り手一覧が指す最新の購入（purchase_id）は、同じ resource_key なら必ず含める（今までどおり）。
 // ============================================================
 
 export type LedgerRow = Record<string, string>;
+
+export function resourceNetworkKey(resourceKey: string, network: string): string {
+  return `${resourceKey}|${network}`;
+}
+
+/** L0 export の endpoint_id ごとに、同じ resource_key|network の本数を数える。 */
+export function buildResourceNetworkEndpointCounts(l0: readonly LedgerRow[]): Map<string, number> {
+  const keyCount = new Map<string, number>();
+  for (const r of l0) {
+    const k = resourceNetworkKey(r.resource_key, r.network);
+    keyCount.set(k, (keyCount.get(k) ?? 0) + 1);
+  }
+  return keyCount;
+}
+
+export function ledgerPlacementAmbiguous(
+  counts: Map<string, number>,
+  listing: { resourceKey: string; network: string },
+): boolean {
+  return (counts.get(resourceNetworkKey(listing.resourceKey, listing.network)) ?? 0) > 1;
+}
 
 export type ListingLedger = {
   /** その出品の行（判定と同じ集合のつもりの行） */

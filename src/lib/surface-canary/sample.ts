@@ -7,6 +7,8 @@
 // 同じ日に回せば同じ標本になる（seed = UTC の日付）。
 // ============================================================
 
+import { buildResourceNetworkEndpointCounts } from "./ledger";
+
 export const SAMPLE_TYPES = [
   "l1_failure",
   "l2_mismatch",
@@ -69,8 +71,7 @@ export function buildPools(args: {
   seed: number;
 }): Map<SampleType, Candidate[]> {
   const rnd = mulberry32(args.seed);
-  const keyCount = new Map<string, number>();
-  for (const r of args.l0) keyCount.set(`${r.resource_key}|${r.network}`, (keyCount.get(`${r.resource_key}|${r.network}`) ?? 0) + 1);
+  const keyCount = buildResourceNetworkEndpointCounts(args.l0);
   const byId = new Map<string, Candidate>();
   const byKey = new Map<string, Candidate>();
   for (const r of args.l0) {
