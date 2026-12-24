@@ -230,5 +230,6 @@ test("6 TrackedLink: left and middle click count once each; right click does not
   assert.match(src, /e\.button !== 0/);
   assert.match(src, /onAuxClick=\{onAuxClick\}/);
   assert.doesNotMatch(src, /onContextMenu/);
-  root.unmount();
+  await act(async () => root.unmount());
+  await new Promise((r) => setTimeout(r, 20));
 });
