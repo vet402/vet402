@@ -410,11 +410,16 @@ test("high1 session cap with parallel buys and stalled first seller", async () =
   const stallOnA = new Promise((r) => {
     releaseStall = r;
   });
+  let aUnpaidEntered;
+  const aUnpaidReady = new Promise((r) => {
+    aUnpaidEntered = r;
+  });
   let aUnpaid = 0;
   w.fetch = async (input, init) => {
     const url = String(input);
     const paid = new Headers(init?.headers).has("payment-signature");
     if (url === SELLER_A && !paid && aUnpaid++ === 0) {
+      aUnpaidEntered();
       await stallOnA;
     }
     return orig(input, init);
@@ -430,7 +435,7 @@ test("high1 session cap with parallel buys and stalled first seller", async () =
     sessionSpend: track.session,
   };
   const first = buyFindAndBuy({ q: "stall-job" }, opts);
-  await new Promise((r) => setTimeout(r, 30));
+  await aUnpaidReady;
   const second = await buyFindAndBuy({ q: "overlap-job" }, opts);
   assert.ok(second.reasonCodes.includes("spend_rule_refused"), JSON.stringify(second.reasonCodes));
   releaseStall();
@@ -1114,7 +1119,12 @@ test("g2 signing started safePay already_paid => may_have_paid keeps session", (
 });
 
 test("i1 signing started, no signed attempt, zero spend: every payment state keeps the session budget", () => {
-  for (const [status, paymentState] of [["failed", "may_have_paid"], ["paid", "paid"], ["failed", "not_paid"]]) {
+  for (const [status, paymentState] of [
+    ["failed", "may_have_paid"],
+    ["paid", "paid"],
+    ["failed", "not_paid"],
+    ["no_payment_required", "may_have_paid"],
+  ]) {
     for (const started of [true, false]) {
       const released = [];
       const r = resolveFindBuyPayFinish({
@@ -1429,6 +1439,31 @@ test("K quote job mismatch signs 0", async () => {
   });
   assert.equal(w.signs.length, 0);
   assert.ok(r.reasonCodes.includes("quote_job_mismatch"));
+});
+
+test("K quote file jobKey mismatch signs 0", async () => {
+  const root = fresh();
+  const w = findBuyWorld({ [SELLER_A]: basicSeller(0) }, { findUrls: [SELLER_A] });
+  const q = await quoteFindAndBuy({ q: FIND_JOB }, {
+    account: w.account, spendDir: ledgerDir(root), fetch: w.fetch, maxUsd: 1,
+  });
+  const fs = await import("node:fs/promises");
+  const path = await import("node:path");
+  const file = path.join(ledgerDir(root), "quotes", `${q.quoteId}.json`);
+  const raw = JSON.parse(await fs.readFile(file, "utf8"));
+  raw.jobKey = "a".repeat(64);
+  await fs.writeFile(file, `${JSON.stringify(raw)}\n`, { mode: 0o600 });
+  const ledger = makeLedger(root);
+  const r = await buyFindAndBuy({ q: FIND_JOB }, {
+    account: w.account,
+    spendDir: ledgerDir(root),
+    spendLedger: ledger,
+    fetch: w.fetch,
+    quoteId: q.quoteId,
+    allowWarn: true,
+  });
+  assert.equal(w.signs.length, 0);
+  assert.ok(r.reasonCodes.includes("quote_job_mismatch"), JSON.stringify(r.reasonCodes));
 });
 
 test("mid3 amountUsdToMicrosExact round-trips display micros", () => {

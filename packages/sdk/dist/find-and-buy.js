@@ -187,12 +187,15 @@ export function resolveFindBuyPayFinish(input) {
         }
     }
     if (!signed && result.status === "no_payment_required") {
+        const paymentState = paymentSigningStarted
+            ? (result.paymentState === "not_paid" ? "may_have_paid" : result.paymentState)
+            : "not_paid";
         return {
             status: "no_payment_required",
             finalUrl: result.finalUrl,
-            spentUsd: 0,
+            spentUsd: paymentSigningStarted ? result.spentUsd : 0,
             reasonCodes: result.reasonCodes,
-            paymentState: "not_paid",
+            paymentState,
             quoteBound,
             response: result.response,
         };
@@ -803,6 +806,15 @@ export async function buyFindAndBuy(source, options) {
             }
             const ledgerCheck = await jobLedgerReservationCheck(options.spendDir, jobKey);
             if (ledgerCheck === "unreadable") {
+                if (paymentSigningStarted) {
+                    const unreadableResult = {
+                        ...result,
+                        reasonCodes: result.reasonCodes.includes("spend_ledger_unreadable")
+                            ? result.reasonCodes
+                            : [...result.reasonCodes, "spend_ledger_unreadable"],
+                    };
+                    return finishPay(unreadableResult, signed, true);
+                }
                 releaseSession(0n);
                 return refuseBuy(["spend_ledger_unreadable"], quoteBound);
             }

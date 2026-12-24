@@ -49,8 +49,8 @@ const MUTATIONS = [
   {
     id: "stop-after-sign",
     file: "src/find-and-buy.ts",
-    find: "      const settled = finishPay(result, signed, false);\n      if (signed || signingStartedButPayUnconfirmed(paymentSigningStarted, result, signed)) {\n        finishPay(result, signed, true);\n        return settled;\n      }\n      if (\n        result.status === \"no_payment_required\"\n        || result.status === \"authorization_pending\"\n        || result.status === \"already_paid\"\n      ) {\n        finishPay(result, signed, true);\n        return settled;\n      }\n      const ledgerCheck = await jobLedgerReservationCheck(options.spendDir, jobKey);\n      if (ledgerCheck === \"unreadable\") {\n        releaseSession(0n);\n        return refuseBuy([\"spend_ledger_unreadable\"], quoteBound);\n      }\n      const ledgerReserved = ledgerCheck === \"pending\";\n      if (!shouldTryNextFindBuyCandidate(result, quoteBound, ledgerReserved, paymentSigningStarted)) {\n        finishPay(result, signed, true);\n        return settled;\n      }",
-    replace: "      const settled = finishPay(result, signed, false);\n      if (false && (signed || signingStartedButPayUnconfirmed(paymentSigningStarted, result, signed))) {\n        finishPay(result, signed, true);\n        return settled;\n      }\n      if (\n        result.status === \"no_payment_required\"\n        || result.status === \"authorization_pending\"\n        || result.status === \"already_paid\"\n      ) {\n        finishPay(result, signed, true);\n        return settled;\n      }\n      const ledgerCheck = await jobLedgerReservationCheck(options.spendDir, jobKey);\n      if (ledgerCheck === \"unreadable\") {\n        releaseSession(0n);\n        return refuseBuy([\"spend_ledger_unreadable\"], quoteBound);\n      }\n      const ledgerReserved = ledgerCheck === \"pending\";\n      if (false && !shouldTryNextFindBuyCandidate(result, quoteBound, ledgerReserved, paymentSigningStarted)) {\n        finishPay(result, signed, true);\n        return settled;\n      }",
+    find: "      const settled = finishPay(result, signed, false);\n      if (signed || signingStartedButPayUnconfirmed(paymentSigningStarted, result, signed)) {\n        finishPay(result, signed, true);\n        return settled;\n      }\n      if (\n        result.status === \"no_payment_required\"\n        || result.status === \"authorization_pending\"\n        || result.status === \"already_paid\"\n      ) {\n        finishPay(result, signed, true);\n        return settled;\n      }\n      const ledgerCheck = await jobLedgerReservationCheck(options.spendDir, jobKey);\n      if (ledgerCheck === \"unreadable\") {\n        if (paymentSigningStarted) {\n          const unreadableResult = {\n            ...result,\n            reasonCodes: result.reasonCodes.includes(\"spend_ledger_unreadable\")\n              ? result.reasonCodes\n              : [...result.reasonCodes, \"spend_ledger_unreadable\"],\n          };\n          return finishPay(unreadableResult, signed, true);\n        }\n        releaseSession(0n);\n        return refuseBuy([\"spend_ledger_unreadable\"], quoteBound);\n      }\n      const ledgerReserved = ledgerCheck === \"pending\";\n      if (!shouldTryNextFindBuyCandidate(result, quoteBound, ledgerReserved, paymentSigningStarted)) {\n        finishPay(result, signed, true);\n        return settled;\n      }",
+    replace: "      const settled = finishPay(result, signed, false);\n      if (false && (signed || signingStartedButPayUnconfirmed(paymentSigningStarted, result, signed))) {\n        finishPay(result, signed, true);\n        return settled;\n      }\n      if (\n        result.status === \"no_payment_required\"\n        || result.status === \"authorization_pending\"\n        || result.status === \"already_paid\"\n      ) {\n        finishPay(result, signed, true);\n        return settled;\n      }\n      const ledgerCheck = await jobLedgerReservationCheck(options.spendDir, jobKey);\n      if (ledgerCheck === \"unreadable\") {\n        if (paymentSigningStarted) {\n          const unreadableResult = {\n            ...result,\n            reasonCodes: result.reasonCodes.includes(\"spend_ledger_unreadable\")\n              ? result.reasonCodes\n              : [...result.reasonCodes, \"spend_ledger_unreadable\"],\n          };\n          return finishPay(unreadableResult, signed, true);\n        }\n        releaseSession(0n);\n        return refuseBuy([\"spend_ledger_unreadable\"], quoteBound);\n      }\n      const ledgerReserved = ledgerCheck === \"pending\";\n      if (false && !shouldTryNextFindBuyCandidate(result, quoteBound, ledgerReserved, paymentSigningStarted)) {\n        finishPay(result, signed, true);\n        return settled;\n      }",
     tests: ["I first seller truncates"],
   },
   {
@@ -105,8 +105,7 @@ const MUTATIONS = [
   {
     id: "quote-exceeded-before-ceiling",
     file: "src/pay.ts",
-    find: `  const quoted = options.quotedAccept;
-  if (quoted !== undefined) {
+    find: `  if (quoted !== undefined) {
     const offerMicros = readOfferMicros(first.headers.get("payment-required"), network);
     if (offerMicros !== null && offerMicros > BigInt(quoted.maxAmountMicros)) {
       return await refusedEarly("quote_exceeded");
@@ -114,7 +113,6 @@ const MUTATIONS = [
   }
   if (offer.amountUsd > maxUsd) return await refusedEarly("price_above_ceiling");`,
     replace: `  if (offer.amountUsd > maxUsd) return await refusedEarly("price_above_ceiling");
-  const quoted = options.quotedAccept;
   if (quoted !== undefined) {
     const offerMicros = readOfferMicros(first.headers.get("payment-required"), network);
     if (offerMicros !== null && offerMicros > BigInt(quoted.maxAmountMicros)) {
@@ -128,14 +126,24 @@ const MUTATIONS = [
     file: "src/find-and-buy.ts",
     find: "  if (ambiguous) {",
     replace: "  if (false && ambiguous) {",
-    tests: ["g2 signing started safePay no_payment_required"],
+    tests: [
+      "g2 signing started safePay authorization_pending => may_have_paid keeps session",
+      "i1 signing started, no signed attempt, zero spend: every payment state keeps the session budget",
+    ],
   },
   {
     id: "signed-spend-micros-unknown-hold",
     file: "src/find-and-buy.ts",
-    find: "  if (signed && signedSpendMicrosUnknown(result)) {",
-    replace: "  if (false && signed && signedSpendMicrosUnknown(result)) {",
+    find: "    if (signingStartedUnmeasured || (signed && signedSpendMicrosUnknown(result))) {",
+    replace: "    if (signingStartedUnmeasured || (false && signed && signedSpendMicrosUnknown(result))) {",
     tests: ["g2 signed spend micros unknown holds session"],
+  },
+  {
+    id: "signing-started-unmeasured-hold",
+    file: "src/find-and-buy.ts",
+    find: "    const signingStartedUnmeasured = paymentSigningStarted && spentMicrosFromPay(result) === 0n;",
+    replace: "    const signingStartedUnmeasured = false && paymentSigningStarted && spentMicrosFromPay(result) === 0n;",
+    tests: ["i1 signing started, no signed attempt, zero spend: every payment state keeps the session budget"],
   },
 ];
 

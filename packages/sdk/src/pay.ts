@@ -30,6 +30,7 @@ import { DEFAULT_PAYMENT_RPC_URLS, paymentRequestKey, reportEarlierPayment, type
 import type { SafePayJournal, SafePayJournalRecord } from "./safe-pay-journal.js";
 import { assertAnswerLimits } from "./paid-answer.js";
 import { assertSellerRequest, readChallengeHeader, type SellerRequestBody } from "./seller-request.js";
+import { sameAddress } from "./terms-match.js";
 
 const USDC_UNITS = 1_000_000;
 const WALLET_RE = /^0x[a-fA-F0-9]{40}$/;
@@ -210,6 +211,42 @@ function readOfferMicros(raw: string | null, network: ChainProfileName): bigint 
   } catch {
     return null;
   }
+}
+
+type RawAcceptFields = { network: string; asset: string; payTo: string };
+
+/** First exact accept in seller order when network, asset, payTo and amount can be read. */
+function readFirstAcceptFields(raw: string | null): RawAcceptFields | null {
+  if (!raw) return null;
+  try {
+    const parsed = JSON.parse(new TextDecoder().decode(Uint8Array.from(atob(raw), (c) => c.charCodeAt(0)))) as { accepts?: unknown };
+    if (!Array.isArray(parsed.accepts)) return null;
+    for (const item of parsed.accepts) {
+      if (typeof item !== "object" || item === null) continue;
+      const accept = item as Record<string, unknown>;
+      const amount = accept.amount ?? accept.maxAmountRequired;
+      if (accept.scheme !== "exact") continue;
+      if (typeof accept.network !== "string" || typeof accept.asset !== "string") continue;
+      if (typeof accept.payTo !== "string" || !WALLET_RE.test(accept.payTo)) continue;
+      if (typeof amount !== "string" || !AMOUNT_RE.test(amount)) continue;
+      return { network: accept.network, asset: accept.asset, payTo: accept.payTo };
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+
+function quotedAcceptStaleVsRaw402(
+  raw: string | null,
+  bound: NonNullable<PayOptions["quotedAccept"]>,
+): boolean {
+  const fields = readFirstAcceptFields(raw);
+  if (fields === null) return false;
+  if (fields.network !== bound.network) return true;
+  if (fields.asset.toLowerCase() !== bound.asset.toLowerCase()) return true;
+  if (bound.payTo !== undefined && !sameAddress(fields.payTo, bound.payTo)) return true;
+  return false;
 }
 
 /** The first payable USDC offer on this chain, in the seller's order. Null when none can be read. */
@@ -496,9 +533,15 @@ export async function pay(url: string | URL, init: RequestInit | undefined, opti
     const reason = probedMicros === null ? "safe_pay" : "price_above_ceiling";
     return await unsigned(refused(reason));
   }
-  const offer = readOffer(first.headers.get("payment-required"), network);
-  if (offer === null) return await refusedEarly("no_eligible_accept");
+  const paymentRequired = first.headers.get("payment-required");
+  const offer = readOffer(paymentRequired, network);
   const quoted = options.quotedAccept;
+  if (offer === null) {
+    if (quoted !== undefined && quotedAcceptStaleVsRaw402(paymentRequired, quoted)) {
+      return await refusedEarly("quote_stale");
+    }
+    return await refusedEarly("no_eligible_accept");
+  }
   if (quoted !== undefined) {
     const offerMicros = readOfferMicros(first.headers.get("payment-required"), network);
     if (offerMicros !== null && offerMicros > BigInt(quoted.maxAmountMicros)) {
