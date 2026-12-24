@@ -40,6 +40,7 @@ export type SafePayToolDeps = {
     /** Where signed payments are remembered across restarts. Undefined keeps them in memory. */
     paymentJournal?: unknown;
     spendLedger?: SpendLedger;
+    additionalSpendReasonCodes?: string[];
 };
 export type SafePayToolOutput = {
     status: string;

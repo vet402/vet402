@@ -100,6 +100,7 @@ export type SafePayToolDeps = {
   /** Where signed payments are remembered across restarts. Undefined keeps them in memory. */
   paymentJournal?: unknown;
   spendLedger?: SpendLedger;
+  additionalSpendReasonCodes?: string[];
 };
 
 export type SafePayToolOutput = {
@@ -256,7 +257,7 @@ async function runSafePayToolCore(input: SafePayToolInput, deps: SafePayToolDeps
       ? result.spend_ledger_busy_files.filter((p): p is string => typeof p === "string")
       : undefined;
     const spendExtra = spendSummaryExtras({
-      reasonCodes: result.reasonCodes,
+      reasonCodes: [...result.reasonCodes, ...(deps.additionalSpendReasonCodes ?? [])],
       spendRule,
       ceiling,
       spendRuleCapUsd,
@@ -284,7 +285,7 @@ async function runSafePayToolCore(input: SafePayToolInput, deps: SafePayToolDeps
       delivery: result.delivery,
       receipt: result.receipt,
       refund_request: result.refundRequest,
-      reason_codes: result.reasonCodes,
+      reason_codes: [...result.reasonCodes, ...(deps.additionalSpendReasonCodes ?? [])],
       previous_payment: result.previousPayment ?? null,
       response: content,
       summary: lines.join(" "),

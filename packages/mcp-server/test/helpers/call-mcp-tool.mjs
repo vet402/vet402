@@ -27,11 +27,21 @@ function tlsSelfSigned() {
 /**
  * @returns {Promise<{ text: string, stderr: string, payload: unknown, sellerUrl: string, signCount: number }>}
  */
+function localSellerUrlWithRequestQuery(localBase, originalUrl) {
+  if (typeof originalUrl !== "string" || originalUrl === "") return localBase;
+  try {
+    const search = new URL(originalUrl).search;
+    return search !== "" ? `${localBase}${search}` : localBase;
+  } catch {
+    return localBase;
+  }
+}
+
 export function callMcpTool(
   toolName,
   toolArgs,
   envExtra,
-  { nodeArgs = [], timeoutMs = 20_000, unsetEnv = [], payFlow = false, sellerUsd } = {},
+  { nodeArgs = [], timeoutMs = 20_000, unsetEnv = [], payFlow = false, sellerUsd, carryRequestQuery = false } = {},
 ) {
   const signs = [];
   let capturedPaymentHeader = null;
@@ -146,11 +156,19 @@ export function callMcpTool(
       const tempHome = mkdtempSync(join(tmpdir(), "mcp-call-home-"));
       const defaultSpendDir = join(tempHome, "spend");
       mkdirSync(defaultSpendDir, { recursive: true });
+      const pitResource =
+        carryRequestQuery && typeof toolArgs.resource === "string"
+          ? localSellerUrlWithRequestQuery(sellerUrl, toolArgs.resource)
+          : sellerUrl;
+      const spUrl =
+        carryRequestQuery && typeof toolArgs.url === "string"
+          ? localSellerUrlWithRequestQuery(sellerUrl, toolArgs.url)
+          : sellerUrl;
       const resolvedArgs =
         payFlow && toolName === "pay_if_trusted"
-          ? { ...toolArgs, resource: sellerUrl, resourceId: toolArgs.resourceId ?? RESOURCE_ID }
+          ? { ...toolArgs, resource: pitResource, resourceId: toolArgs.resourceId ?? RESOURCE_ID }
           : payFlow && toolName === "safe_pay"
-            ? { ...toolArgs, url: sellerUrl, maxUsd: toolArgs.maxUsd ?? 1 }
+            ? { ...toolArgs, url: spUrl, maxUsd: toolArgs.maxUsd ?? 1 }
             : toolArgs;
       Object.assign(activeArgs, resolvedArgs);
       const env = {
@@ -237,13 +255,20 @@ export function callMcpTool(
         const tls = tlsSelfSigned();
         sellerServer = createHttpsServer({ key: tls.key, cert: tls.cert }, sellerHandler);
         sellerServer.listen(0, "127.0.0.1", () => {
-          sellerUrl = `https://127.0.0.1:${sellerServer.address().port}/seller`;
+          const base = `https://127.0.0.1:${sellerServer.address().port}/seller`;
+          sellerUrl =
+            carryRequestQuery && typeof toolArgs.url === "string"
+              ? localSellerUrlWithRequestQuery(base, toolArgs.url)
+              : base;
           startChild();
         });
         return;
       }
       if (payFlow) {
         sellerUrl = `http://127.0.0.1:${apiPort}/seller`;
+        if (carryRequestQuery && toolName === "pay_if_trusted" && typeof toolArgs.resource === "string") {
+          sellerUrl = localSellerUrlWithRequestQuery(sellerUrl, toolArgs.resource);
+        }
       }
       startChild();
     });

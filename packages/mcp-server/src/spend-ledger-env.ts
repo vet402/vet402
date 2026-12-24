@@ -34,6 +34,8 @@ export type SpendLedgerSetup = {
   spendDirEnvInvalid: boolean;
   rulesSeenBlocksPay: boolean;
   spendLedgerPeekUnreadable: boolean;
+  /** Pay once and name spend_ledger_unreadable when peeking the default ledger under DIR=off. */
+  spendLedgerPeekPayUnreadableNotice: boolean;
 };
 
 const ledgerByKey = new Map<string, SpendLedger>();
@@ -119,13 +121,21 @@ function emptySetup(extra: Partial<SpendLedgerSetup> = {}): SpendLedgerSetup {
     spendDirEnvInvalid: false,
     rulesSeenBlocksPay: false,
     spendLedgerPeekUnreadable: false,
+    spendLedgerPeekPayUnreadableNotice: false,
     ...extra,
   };
 }
 
+type SpendDirOffPeek =
+  | "absent"
+  | "allow"
+  | "allow_with_notice"
+  | "rules_missing"
+  | "unreadable_refuse";
+
 async function peekDefaultLedgerWhenSpendDirOff(
   env: Record<string, string | undefined>,
-): Promise<"absent" | "allow" | "rules_missing" | "unreadable_refuse"> {
+): Promise<SpendDirOffPeek> {
   const defaultDir = join(vet402Root(env), "spend");
   const ledgerPath = join(defaultDir, "ledger-v1.json");
   try {
@@ -139,7 +149,8 @@ async function peekDefaultLedgerWhenSpendDirOff(
         ? error.code
         : undefined;
     if (code === "ENOENT") return "absent";
-    return "allow";
+    if (code === "EACCES" || code === "EPERM" || code === "EISDIR") return "allow_with_notice";
+    return "unreadable_refuse";
   }
 }
 
@@ -196,6 +207,9 @@ export async function spendLedgerSetupFromEnv(
     if (peek === "unreadable_refuse") {
       return emptySetup({ spendLedgerPeekUnreadable: true });
     }
+    if (peek === "allow_with_notice") {
+      return emptySetup({ spendLedgerPeekPayUnreadableNotice: true });
+    }
     return emptySetup();
   }
 
@@ -217,6 +231,7 @@ export async function spendLedgerSetupFromEnv(
     spendDirEnvInvalid: false,
     rulesSeenBlocksPay: false,
     spendLedgerPeekUnreadable: false,
+    spendLedgerPeekPayUnreadableNotice: false,
   };
 }
 

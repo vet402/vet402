@@ -217,11 +217,8 @@ function countNeedle(haystack, needle) {
   return count;
 }
 
-/** SL31: key, payment header, body, and optional query must not leak into ledger, stderr, or tool JSON. */
-function assertNoPaymentSecretsInSinks(
-  { ledgerText, stderr, toolText },
-  { key, paymentHeader, bodyMark, queryMark, skipQueryInToolText, skipQueryReason },
-) {
+/** SL31: key, payment header, body, and query must not leak into ledger or stderr (query may appear in tool JSON). */
+function assertNoPaymentSecretsInSinks({ ledgerText, stderr, toolText }, { key, paymentHeader, bodyMark, queryMark }) {
   for (const [label, blob] of [
     ["ledger", ledgerText],
     ["stderr", stderr],
@@ -230,13 +227,8 @@ function assertNoPaymentSecretsInSinks(
     assert.equal(countNeedle(blob, key), 0, `${label} leaked payer key`);
     if (paymentHeader) assert.equal(countNeedle(blob, paymentHeader), 0, `${label} leaked payment header`);
     assert.equal(countNeedle(blob, bodyMark), 0, `${label} leaked request body mark`);
-    if (label === "tool-json" && skipQueryInToolText) {
-      continue;
-    }
+    if (label === "tool-json") continue;
     if (queryMark) assert.equal(countNeedle(blob, queryMark), 0, `${label} leaked url query mark`);
-  }
-  if (skipQueryInToolText && skipQueryReason) {
-    assert.ok(skipQueryReason.length > 0);
   }
 }
 
@@ -538,6 +530,7 @@ test("SL17 default rules path: rulesSeen then file deleted refuses without cache
     { unsetEnv: [SPEND_RULES_ENV], payFlow: true },
   );
   assertMcpRefuse(pit.payload, "spend_rules_missing");
+  assert.equal(pit.signCount, 0);
   const sp = await callMcpTool(
     "safe_pay",
     { url: URL_A },
@@ -545,6 +538,7 @@ test("SL17 default rules path: rulesSeen then file deleted refuses without cache
     { unsetEnv: [SPEND_RULES_ENV], payFlow: true },
   );
   assertMcpSafeRefuse(sp.payload, "spend_rules_missing");
+  assert.equal(sp.signCount, 0);
 });
 
 test("SL17 never-used rules: unset env and no rules file still pays", async () => {
@@ -635,6 +629,7 @@ test("SL19 tool inputs cannot raise caps above rules and env", async () => {
     { payFlow: true },
   );
   assertMcpRefuse(pitRule.payload, "spend_rule_refused");
+  assert.equal(pitRule.signCount, 0);
   const spRule = await callMcpTool(
     "safe_pay",
     { url: URL_A, maxUsd: 0.06 },
@@ -642,6 +637,7 @@ test("SL19 tool inputs cannot raise caps above rules and env", async () => {
     { payFlow: true },
   );
   assertMcpSafeRefuse(spRule.payload, "spend_rule_refused");
+  assert.equal(spRule.signCount, 0);
 
   resetSessionSpendForTests();
   const spendDirCeil = mkdtempSync(join(tmpdir(), "mcp-sl19c-"));
@@ -983,6 +979,7 @@ test("index: default ledger version 2 with spend dir off and rules unset still p
   });
   assert.equal(pit.payload.decision, "PAID");
   assert.equal(pit.signCount, 1);
+  assert.ok(JSON.stringify(pit.payload).includes("spend_ledger_unreadable"));
   const sp = await callMcpTool(
     "safe_pay",
     { url: URL_A, maxUsd: 0.06 },
@@ -991,6 +988,7 @@ test("index: default ledger version 2 with spend dir off and rules unset still p
   );
   assert.equal(sp.payload.paid, true);
   assert.equal(sp.signCount, 1);
+  assert.ok(JSON.stringify(sp.payload).includes("spend_ledger_unreadable"));
 });
 
 test("index: ledger rows that are not an array with spend dir off and rules unset still pays at tools/call", async () => {
@@ -1003,9 +1001,47 @@ test("index: ledger rows that are not an array with spend dir off and rules unse
   const pit = await callMcpTool("pay_if_trusted", PIT_INDEX_ARGS, env, opts);
   assert.equal(pit.payload.decision, "PAID");
   assert.equal(pit.signCount, 1);
+  assert.ok(JSON.stringify(pit.payload).includes("spend_ledger_unreadable"));
   const sp = await callMcpTool("safe_pay", { url: URL_A, maxUsd: 0.06 }, env, opts);
   assert.equal(sp.payload.paid, true);
   assert.equal(sp.signCount, 1);
+  assert.ok(JSON.stringify(sp.payload).includes("spend_ledger_unreadable"));
+});
+
+test("index: permission denied on default ledger with spend dir off pays once and says spend_ledger_unreadable", async () => {
+  const fakeHome = mkdtempSync(join(tmpdir(), "mcp-idx-eac-"));
+  const spendDir = join(fakeHome, "spend");
+  mkdirSync(spendDir, { recursive: true });
+  const ledgerPath = join(spendDir, "ledger-v1.json");
+  writeFileSync(ledgerPath, JSON.stringify({ version: 1, rulesSeen: false, rows: [] }), { mode: 0o600 });
+  chmodSync(ledgerPath, 0o000);
+  const env = { [SPEND_DIR_ENV]: "off", [SPEND_TEST_HOME_ENV]: fakeHome, VOUCH_PAYER_PRIVATE_KEY: ANVIL_KEY };
+  const opts = { unsetEnv: [SPEND_RULES_ENV], payFlow: true };
+  try {
+    const pit = await callMcpTool("pay_if_trusted", PIT_INDEX_ARGS, env, opts);
+    assert.equal(pit.payload.decision, "PAID");
+    assert.equal(pit.signCount, 1);
+    assert.ok(JSON.stringify(pit.payload).includes("spend_ledger_unreadable"));
+  } finally {
+    chmodSync(ledgerPath, 0o600);
+  }
+});
+
+test("index: broken default ledger with spend dir off and rules unset pays once and says spend_ledger_unreadable", async () => {
+  const fakeHome = mkdtempSync(join(tmpdir(), "mcp-idx-bad-off-"));
+  const spendDir = join(fakeHome, "spend");
+  mkdirSync(spendDir, { recursive: true });
+  writeFileSync(join(spendDir, "ledger-v1.json"), "{bad", { mode: 0o600 });
+  const env = { [SPEND_DIR_ENV]: "off", [SPEND_TEST_HOME_ENV]: fakeHome, VOUCH_PAYER_PRIVATE_KEY: ANVIL_KEY };
+  const opts = { unsetEnv: [SPEND_RULES_ENV], payFlow: true };
+  for (const [tool, args] of [
+    ["pay_if_trusted", PIT_INDEX_ARGS],
+    ["safe_pay", { url: URL_A, maxUsd: 0.06 }],
+  ]) {
+    const r = await callMcpTool(tool, args, env, opts);
+    assert.equal(r.signCount, 1, tool);
+    assert.ok(JSON.stringify(r.payload).includes("spend_ledger_unreadable"), tool);
+  }
 });
 
 test("index: broken ledger with rulesSeen trace and spend dir off refuses at tools/call", async () => {
@@ -1070,6 +1106,65 @@ test("SL19 env default blocks tools/call when tool input tries to raise cap abov
   assert.match(sp.payload.summary ?? "", /\$0\.5/);
   assert.match(sp.payload.summary ?? "", /VOUCH_MAX_PER_TX_USD/);
   assert.doesNotMatch(sp.payload.summary ?? "", /rules file/i);
+});
+
+test("index: unwritable spend dir without rules still pays once and names spend_ledger_unwritable", async () => {
+  const spendDir = mkdtempSync(join(tmpdir(), "mcp-idx-nowr-unw-"));
+  mkdirSync(spendDir, { recursive: true });
+  chmodSync(spendDir, 0o500);
+  const env = {
+    [SPEND_DIR_ENV]: spendDir,
+    [SPEND_RULES_ENV]: "off",
+    VOUCH_PAYER_PRIVATE_KEY: ANVIL_KEY,
+  };
+  try {
+    for (const [tool, args] of [
+      ["pay_if_trusted", PIT_INDEX_ARGS],
+      ["safe_pay", { url: URL_A, maxUsd: 0.06 }],
+    ]) {
+      const r = await callMcpTool(tool, args, env, { payFlow: true });
+      assert.equal(r.signCount, 1, tool);
+      assert.ok(JSON.stringify(r.payload).includes("spend_ledger_unwritable"), tool);
+    }
+  } finally {
+    chmodSync(spendDir, 0o700);
+  }
+});
+
+test("index: live ledger lock busy without rules still pays once and names spend_ledger_busy", { timeout: 90_000 }, async () => {
+  const spendDir = mkdtempSync(join(tmpdir(), "mcp-busy-nowr-"));
+  const lockPath = join(spendDir, "ledger.lock");
+  const holder = spawn(
+    process.execPath,
+    [MP_LEDGER_WORKER, JSON.stringify({ dir: spendDir, rulesEnforced: "0", mode: "hold_lock", holdLockMs: "30000" })],
+    { stdio: "ignore" },
+  );
+  await new Promise((r) => setTimeout(r, 500));
+  try {
+    assert.ok(existsSync(lockPath));
+    const busyEnv = {
+      [SPEND_DIR_ENV]: spendDir,
+      [SPEND_RULES_ENV]: "off",
+      VOUCH_PAYER_PRIVATE_KEY: ANVIL_KEY,
+    };
+    const pit = await callMcpTool("pay_if_trusted", PIT_INDEX_ARGS, busyEnv, { payFlow: true, timeoutMs: 15_000 });
+    assert.equal(pit.signCount, 1);
+    assert.ok(JSON.stringify(pit.payload).includes("spend_ledger_busy"));
+    const sp = await callMcpTool(
+      "safe_pay",
+      { url: URL_A, maxUsd: 0.06 },
+      busyEnv,
+      { payFlow: true, timeoutMs: 15_000 },
+    );
+    assert.equal(sp.signCount, 1);
+    assert.ok(JSON.stringify(sp.payload).includes("spend_ledger_busy"));
+  } finally {
+    if (holder.exitCode === null && !holder.killed) holder.kill("SIGKILL");
+    await new Promise((resolve) => {
+      if (holder.exitCode !== null) resolve();
+      else holder.once("exit", resolve);
+    });
+  }
 });
 
 test("index: live ledger lock busy lists lock path for both payment tools", { timeout: 90_000 }, async () => {
@@ -1177,7 +1272,7 @@ test("SL31 fake key and signature never appear in ledger, tool JSON, or stderr",
     "pay_if_trusted",
     { resourceId: RESOURCE_ID, resource: queryUrl, payee: PAYEE, amountUsd: 0.06, method: "POST", body: bodyMark },
     mcpEnv,
-    { payFlow: true },
+    { payFlow: true, carryRequestQuery: true },
   );
   assert.equal(pitCall.signCount, 1);
   const pitLedgerText = existsSync(ledgerPath) ? readFileSync(ledgerPath, "utf8") : "";
@@ -1190,8 +1285,6 @@ test("SL31 fake key and signature never appear in ledger, tool JSON, or stderr",
       paymentHeader: pitCall.capturedPaymentHeader,
       bodyMark,
       queryMark,
-      skipQueryInToolText: true,
-      skipQueryReason: "pay_if_trusted pays against the local seller URL returned by payFlow, not the query-marked resource string.",
     },
   );
 
@@ -1199,7 +1292,7 @@ test("SL31 fake key and signature never appear in ledger, tool JSON, or stderr",
     "safe_pay",
     { url: queryUrl, method: "POST", body: bodyMark, maxUsd: 0.06 },
     mcpEnv,
-    { payFlow: true },
+    { payFlow: true, carryRequestQuery: true },
   );
   assert.equal(spCall.signCount, 1);
   const spLedgerText = existsSync(ledgerPath) ? readFileSync(ledgerPath, "utf8") : "";
@@ -1212,8 +1305,6 @@ test("SL31 fake key and signature never appear in ledger, tool JSON, or stderr",
       paymentHeader: spCall.capturedPaymentHeader,
       bodyMark,
       queryMark,
-      skipQueryInToolText: true,
-      skipQueryReason: "safe_pay returns final_url without the original query string under payFlow.",
     },
   );
 });

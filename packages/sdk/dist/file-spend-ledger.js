@@ -1,7 +1,6 @@
 /**
  * File-backed spend ledger with hostname-scoped lock reclaim.
  */
-import { readFileSync, statSync } from "node:fs";
 import { hostname } from "node:os";
 import { emptySpendLedgerFile, finishPaymentIfUnchangedOnLedger, finishPaymentOnLedger, isMaxPerDaySpendRule, ledgerInfraShouldBlockWhenRulesOptional, parseSpendLedgerFile, pickExpiredPendingForReconcile, reservePaymentOnLedger, spendRulesAreActive, SpendLedgerRefusal, } from "./spend-ledger.js";
 import { loadSpendRulesFile } from "./spend-rules-file.js";
@@ -102,17 +101,18 @@ export function createFileSpendLedger(options) {
     let tail = Promise.resolve();
     const reclaimSwap = { used: false };
     let failNextFinishWrite = false;
-    function rulesFilePresentOnDisk() {
+    async function rulesFilePresentOnDisk() {
         if (rulesPath === null)
             return false;
         try {
+            const { statSync } = await import("node:fs");
             return statSync(rulesPath).isFile();
         }
         catch {
             return false;
         }
     }
-    function tagInfraRefusal(refusal) {
+    async function tagInfraRefusal(refusal) {
         if (refusal.code !== "spend_ledger_unreadable" &&
             refusal.code !== "spend_ledger_unwritable" &&
             refusal.code !== "spend_ledger_busy") {
@@ -120,10 +120,11 @@ export function createFileSpendLedger(options) {
         }
         if (refusal.rulesActive !== undefined)
             return refusal;
-        const rulesFilePresent = rulesFilePresentOnDisk();
+        const rulesFilePresent = await rulesFilePresentOnDisk();
         let rulesActive = spendRulesAreActive(rulesEnforced, rulesFilePresent);
         if (refusal.code === "spend_ledger_unreadable" && !rulesActive) {
             try {
+                const { readFileSync } = await import("node:fs");
                 const raw = readFileSync(ledgerPath, "utf8");
                 rulesActive = ledgerInfraShouldBlockWhenRulesOptional(rulesEnforced, rulesFilePresent, raw);
             }
@@ -359,7 +360,7 @@ export function createFileSpendLedger(options) {
                 const { rules, ledger: ledger1 } = await loadRulesInsideLock(ledger0);
                 const result = reservePaymentOnLedger(ledger1, { ...input, rules, rulesEnforced });
                 if (!result.ok)
-                    return { ok: false, refusal: tagInfraRefusal(result.refusal) };
+                    return { ok: false, refusal: await tagInfraRefusal(result.refusal) };
                 try {
                     await writeLedger(result.ledger);
                 }
@@ -381,13 +382,16 @@ export function createFileSpendLedger(options) {
                         result = await reserveOnce();
                 }
                 if (!result.ok)
-                    return { ...result, refusal: tagInfraRefusal(result.refusal) };
+                    return { ...result, refusal: await tagInfraRefusal(result.refusal) };
                 return result;
             }
             catch (error) {
                 if (error instanceof SpendLedgerRefusal)
-                    return { ok: false, refusal: tagInfraRefusal(error) };
-                return { ok: false, refusal: tagInfraRefusal(new SpendLedgerRefusal("spend_ledger_unwritable")) };
+                    return { ok: false, refusal: await tagInfraRefusal(error) };
+                return {
+                    ok: false,
+                    refusal: await tagInfraRefusal(new SpendLedgerRefusal("spend_ledger_unwritable")),
+                };
             }
         },
         finishPayment: async (input) => {

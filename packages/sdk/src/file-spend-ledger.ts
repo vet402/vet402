@@ -1,7 +1,6 @@
 /**
  * File-backed spend ledger with hostname-scoped lock reclaim.
  */
-import { readFileSync, statSync } from "node:fs";
 import { hostname } from "node:os";
 import {
   emptySpendLedgerFile,
@@ -164,16 +163,17 @@ export function createFileSpendLedger(options: CreateFileSpendLedgerOptions): Sp
   const reclaimSwap = { used: false };
   let failNextFinishWrite = false;
 
-  function rulesFilePresentOnDisk(): boolean {
+  async function rulesFilePresentOnDisk(): Promise<boolean> {
     if (rulesPath === null) return false;
     try {
+      const { statSync } = await import("node:fs");
       return statSync(rulesPath).isFile();
     } catch {
       return false;
     }
   }
 
-  function tagInfraRefusal(refusal: SpendLedgerRefusal): SpendLedgerRefusal {
+  async function tagInfraRefusal(refusal: SpendLedgerRefusal): Promise<SpendLedgerRefusal> {
     if (
       refusal.code !== "spend_ledger_unreadable" &&
       refusal.code !== "spend_ledger_unwritable" &&
@@ -182,10 +182,11 @@ export function createFileSpendLedger(options: CreateFileSpendLedgerOptions): Sp
       return refusal;
     }
     if (refusal.rulesActive !== undefined) return refusal;
-    const rulesFilePresent = rulesFilePresentOnDisk();
+    const rulesFilePresent = await rulesFilePresentOnDisk();
     let rulesActive = spendRulesAreActive(rulesEnforced, rulesFilePresent);
     if (refusal.code === "spend_ledger_unreadable" && !rulesActive) {
       try {
+        const { readFileSync } = await import("node:fs");
         const raw = readFileSync(ledgerPath, "utf8");
         rulesActive = ledgerInfraShouldBlockWhenRulesOptional(rulesEnforced, rulesFilePresent, raw);
       } catch {
@@ -397,7 +398,7 @@ export function createFileSpendLedger(options: CreateFileSpendLedgerOptions): Sp
           const ledger0 = await readLedgerOrThrow();
           const { rules, ledger: ledger1 } = await loadRulesInsideLock(ledger0);
           const result = reservePaymentOnLedger(ledger1, { ...input, rules, rulesEnforced });
-          if (!result.ok) return { ok: false as const, refusal: tagInfraRefusal(result.refusal) };
+          if (!result.ok) return { ok: false as const, refusal: await tagInfraRefusal(result.refusal) };
           try {
             await writeLedger(result.ledger);
           } catch (error) {
@@ -418,11 +419,14 @@ export function createFileSpendLedger(options: CreateFileSpendLedgerOptions): Sp
           const refreshed = await reconcileExpiredOutsideLock(input.nowMs, options);
           if (refreshed) result = await reserveOnce();
         }
-        if (!result.ok) return { ...result, refusal: tagInfraRefusal(result.refusal) };
+        if (!result.ok) return { ...result, refusal: await tagInfraRefusal(result.refusal) };
         return result;
       } catch (error) {
-        if (error instanceof SpendLedgerRefusal) return { ok: false as const, refusal: tagInfraRefusal(error) };
-        return { ok: false as const, refusal: tagInfraRefusal(new SpendLedgerRefusal("spend_ledger_unwritable")) };
+        if (error instanceof SpendLedgerRefusal) return { ok: false as const, refusal: await tagInfraRefusal(error) };
+        return {
+          ok: false as const,
+          refusal: await tagInfraRefusal(new SpendLedgerRefusal("spend_ledger_unwritable")),
+        };
       }
     },
     finishPayment: async (input: FinishPaymentInput) => {

@@ -139,7 +139,7 @@ async function runSafePayToolCore(input, deps) {
             ? result.spend_ledger_busy_files.filter((p) => typeof p === "string")
             : undefined;
         const spendExtra = spendSummaryExtras({
-            reasonCodes: result.reasonCodes,
+            reasonCodes: [...result.reasonCodes, ...(deps.additionalSpendReasonCodes ?? [])],
             spendRule,
             ceiling,
             spendRuleCapUsd,
@@ -167,7 +167,7 @@ async function runSafePayToolCore(input, deps) {
             delivery: result.delivery,
             receipt: result.receipt,
             refund_request: result.refundRequest,
-            reason_codes: result.reasonCodes,
+            reason_codes: [...result.reasonCodes, ...(deps.additionalSpendReasonCodes ?? [])],
             previous_payment: result.previousPayment ?? null,
             response: content,
             summary: lines.join(" "),

@@ -335,7 +335,24 @@ export function ledgerInfraShouldBlockWhenRulesOptional(
   return false;
 }
 
-export type LedgerPeekWhenRulesOptional = "rules_missing" | "unreadable_refuse" | "allow";
+export type LedgerPeekWhenRulesOptional =
+  | "rules_missing"
+  | "unreadable_refuse"
+  | "allow"
+  | "allow_with_notice";
+
+function ledgerPeekHealthyWhenRulesOptional(rawText: string): boolean {
+  try {
+    const parsed = JSON.parse(rawText) as { version?: unknown; rulesSeen?: unknown; rows?: unknown };
+    return (
+      parsed.version === LEDGER_VERSION &&
+      parsed.rulesSeen === false &&
+      Array.isArray(parsed.rows)
+    );
+  } catch {
+    return false;
+  }
+}
 
 /** Gate for {@link VET402_SPEND_DIR}=off peek when no spend-rules file is in effect. */
 export function classifyLedgerPeekWhenRulesOptional(rawText: string): LedgerPeekWhenRulesOptional {
@@ -354,7 +371,8 @@ export function classifyLedgerPeekWhenRulesOptional(rawText: string): LedgerPeek
     }
     return "unreadable_refuse";
   }
-  return "allow";
+  if (ledgerPeekHealthyWhenRulesOptional(rawText)) return "allow";
+  return "allow_with_notice";
 }
 
 export const SOLANA_DEVNET_NETWORK = "solana:EtWTRABZaYq6iMfeYKouRu166VU2xqa1";

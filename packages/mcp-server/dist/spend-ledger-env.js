@@ -89,6 +89,7 @@ function emptySetup(extra = {}) {
         spendDirEnvInvalid: false,
         rulesSeenBlocksPay: false,
         spendLedgerPeekUnreadable: false,
+        spendLedgerPeekPayUnreadableNotice: false,
         ...extra,
     };
 }
@@ -107,7 +108,9 @@ async function peekDefaultLedgerWhenSpendDirOff(env) {
             : undefined;
         if (code === "ENOENT")
             return "absent";
-        return "allow";
+        if (code === "EACCES" || code === "EPERM" || code === "EISDIR")
+            return "allow_with_notice";
+        return "unreadable_refuse";
     }
 }
 async function openLedger(dir, rulesPath, rulesEnforced) {
@@ -157,6 +160,9 @@ export async function spendLedgerSetupFromEnv(env, recordOnly) {
         if (peek === "unreadable_refuse") {
             return emptySetup({ spendLedgerPeekUnreadable: true });
         }
+        if (peek === "allow_with_notice") {
+            return emptySetup({ spendLedgerPeekPayUnreadableNotice: true });
+        }
         return emptySetup();
     }
     const sdk = (await import("@vet402/sdk"));
@@ -176,6 +182,7 @@ export async function spendLedgerSetupFromEnv(env, recordOnly) {
         spendDirEnvInvalid: false,
         rulesSeenBlocksPay: false,
         spendLedgerPeekUnreadable: false,
+        spendLedgerPeekPayUnreadableNotice: false,
     };
 }
 export async function getSpendLedgerSetup(env) {

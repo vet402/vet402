@@ -80,7 +80,7 @@ export declare function spendRulesAreActive(rulesEnforced: boolean, rulesFilePre
  * When spend rules are not active, whether infra failure (e.g. unreadable ledger) must block signing.
  */
 export declare function ledgerInfraShouldBlockWhenRulesOptional(rulesEnforced: boolean, rulesFilePresent: boolean, unreadableLedgerRawText: string | undefined): boolean;
-export type LedgerPeekWhenRulesOptional = "rules_missing" | "unreadable_refuse" | "allow";
+export type LedgerPeekWhenRulesOptional = "rules_missing" | "unreadable_refuse" | "allow" | "allow_with_notice";
 /** Gate for {@link VET402_SPEND_DIR}=off peek when no spend-rules file is in effect. */
 export declare function classifyLedgerPeekWhenRulesOptional(rawText: string): LedgerPeekWhenRulesOptional;
 export declare const SOLANA_DEVNET_NETWORK = "solana:EtWTRABZaYq6iMfeYKouRu166VU2xqa1";

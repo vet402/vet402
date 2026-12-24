@@ -294,6 +294,17 @@ export function ledgerInfraShouldBlockWhenRulesOptional(rulesEnforced, rulesFile
         return true;
     return false;
 }
+function ledgerPeekHealthyWhenRulesOptional(rawText) {
+    try {
+        const parsed = JSON.parse(rawText);
+        return (parsed.version === LEDGER_VERSION &&
+            parsed.rulesSeen === false &&
+            Array.isArray(parsed.rows));
+    }
+    catch {
+        return false;
+    }
+}
 /** Gate for {@link VET402_SPEND_DIR}=off peek when no spend-rules file is in effect. */
 export function classifyLedgerPeekWhenRulesOptional(rawText) {
     if (ledgerRawTextImpliesRulesSeen(rawText)) {
@@ -310,7 +321,9 @@ export function classifyLedgerPeekWhenRulesOptional(rawText) {
         }
         return "unreadable_refuse";
     }
-    return "allow";
+    if (ledgerPeekHealthyWhenRulesOptional(rawText))
+        return "allow";
+    return "allow_with_notice";
 }
 export const SOLANA_DEVNET_NETWORK = "solana:EtWTRABZaYq6iMfeYKouRu166VU2xqa1";
 /** Whether a new ledger row for this CAIP-2 network should be marked testnet (§2.2). */

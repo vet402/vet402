@@ -9,6 +9,7 @@ export type SpendLedgerEarlyRefusal = {
     reasonCode: string;
     summary: string;
 };
+export declare function spendLedgerPeekNoticeReasonCodes(setup: SpendLedgerSetup): string[];
 export declare function spendLedgerEarlyRefusal(setup: SpendLedgerSetup): SpendLedgerEarlyRefusal | null;
 /** Name which cap fired. Never tell the model how to edit the rules file or env. */
 export declare function spendRuleStoppedNote(spendRule: string | undefined, ceiling: MaxPerTxUsdResolution, spendRuleCapUsd: number | undefined, reasonCodes: string[], toolCapFieldName?: string): string | undefined;

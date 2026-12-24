@@ -28,6 +28,8 @@ export type SpendLedgerSetup = {
     spendDirEnvInvalid: boolean;
     rulesSeenBlocksPay: boolean;
     spendLedgerPeekUnreadable: boolean;
+    /** Pay once and name spend_ledger_unreadable when peeking the default ledger under DIR=off. */
+    spendLedgerPeekPayUnreadableNotice: boolean;
 };
 export declare function spendDirEnvMisconfigured(env: Record<string, string | undefined>): boolean;
 export declare function spendRulesEnvMisconfigured(env: Record<string, string | undefined>): boolean;

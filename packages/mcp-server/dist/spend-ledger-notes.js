@@ -31,6 +31,9 @@ export function spendInfraNotice(code, busyFiles) {
     }
     return INFRA_LINES[code];
 }
+export function spendLedgerPeekNoticeReasonCodes(setup) {
+    return setup.spendLedgerPeekPayUnreadableNotice ? ["spend_ledger_unreadable"] : [];
+}
 export function spendLedgerEarlyRefusal(setup) {
     if (setup.spendRulesEnvInvalid && setup.spendDirEnvInvalid) {
         return {

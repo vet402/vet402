@@ -11,7 +11,7 @@ import { payerConfiguredFor, resolveSvmPayer, SOLANA_INSTALL_HINT, UNCONFIGURED_
 import { MAX_CONTENT_CHARS, PAID_CONTENT_DIR_ENV } from "./paid-content.js";
 import { paymentJournalFromEnv, PAYMENT_JOURNAL_ENV } from "./payment-journal.js";
 import { formatSpendEnvMisconfigNotices, getSpendLedgerSetup } from "./spend-ledger-env.js";
-import { spendLedgerEarlyRefusal } from "./spend-ledger-notes.js";
+import { spendLedgerEarlyRefusal, spendLedgerPeekNoticeReasonCodes } from "./spend-ledger-notes.js";
 import { PAYMENT_RPC_URL_ENV, runSafePayTool, SAFE_PAY_BODY_PREVIEW_CHARS } from "./safe-pay-tool.js";
 import { resolveMaxPerTxUsd, ceilingNotes, MAX_PER_TX_USD_ENV, DEFAULT_MAX_PER_TX_USD } from "./ceiling.js";
 import { mergePolicyFromEnv, policyFromEnv, releaseSessionSpend, sessionCapUsd, sessionSpentTotal, tryReserveSessionSpend, } from "./policy-env.js";
@@ -598,6 +598,7 @@ async function main() {
                 allowRepeatPayment: allow_repeat_payment,
                 spendLedger: spendSetup.ledger,
                 ceilingResolution: ceiling,
+                additionalSpendReasonCodes: spendLedgerPeekNoticeReasonCodes(spendSetup),
                 // payer が無いなら payee と amount を渡さないが、resource は前の支払いの照会に使う。
                 ...(typeof resource === "string" ? { resource, method } : {}),
                 ...(payerReady ? { payee, amountUsd, maxPerTxUsd: ceiling.effective, solanaRpcUrl: svmPayer?.rpcUrl } : {}),
@@ -701,7 +702,14 @@ async function main() {
                 };
             }
             const signer = await resolvePayer();
-            const out = await runSafePayTool({ url, method, body, contentType, headers, maxContentChars: max_content_chars, allowRepeatPayment: allow_repeat_payment, maxUsd, fallback, maxAttempts }, { env: process.env, signer, fetch, paymentJournal: paymentJournalFromEnv(process.env), spendLedger: spendSetup.ledger });
+            const out = await runSafePayTool({ url, method, body, contentType, headers, maxContentChars: max_content_chars, allowRepeatPayment: allow_repeat_payment, maxUsd, fallback, maxAttempts }, {
+                env: process.env,
+                signer,
+                fetch,
+                paymentJournal: paymentJournalFromEnv(process.env),
+                spendLedger: spendSetup.ledger,
+                additionalSpendReasonCodes: spendLedgerPeekNoticeReasonCodes(spendSetup),
+            });
             return { content: [{ type: "text", text: JSON.stringify(out, null, 2) }] };
         }
         catch (error) {

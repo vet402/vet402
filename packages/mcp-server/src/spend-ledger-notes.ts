@@ -49,6 +49,10 @@ export function spendInfraNotice(code: string, busyFiles?: string[]): string | u
 
 export type SpendLedgerEarlyRefusal = { reasonCode: string; summary: string };
 
+export function spendLedgerPeekNoticeReasonCodes(setup: SpendLedgerSetup): string[] {
+  return setup.spendLedgerPeekPayUnreadableNotice ? ["spend_ledger_unreadable"] : [];
+}
+
 export function spendLedgerEarlyRefusal(setup: SpendLedgerSetup): SpendLedgerEarlyRefusal | null {
   if (setup.spendRulesEnvInvalid && setup.spendDirEnvInvalid) {
     return {

@@ -247,6 +247,8 @@ export type PayIfTrustedInput = {
   spendLedger?: SpendLedger;
   /** For spend-rule refusal summaries (which ceiling stopped). */
   ceilingResolution?: MaxPerTxUsdResolution;
+  /** Infra notices when there is no live ledger (e.g. DIR=off peek). */
+  additionalSpendReasonCodes?: string[];
 };
 
 type PayOrRefuseJournal = import("@vet402/sdk").SafePayJournal;
@@ -349,6 +351,7 @@ export async function payIfTrusted(input: PayIfTrustedInput): Promise<PayIfTrust
   const reasonCodes = [
     ...result.refuse_reasons,
     ...(Array.isArray(dr?.reason_codes) ? dr.reason_codes : []),
+    ...(input.additionalSpendReasonCodes ?? []),
   ];
   if (input.ceilingResolution !== undefined) {
     notes.push(
@@ -360,6 +363,15 @@ export async function payIfTrusted(input: PayIfTrustedInput): Promise<PayIfTrust
         busyFiles,
       }),
     );
+  }
+  const peekCodes = input.additionalSpendReasonCodes ?? [];
+  if (peekCodes.length > 0 && result.decision_record !== null && result.decision_record !== undefined) {
+    const existing = Array.isArray(result.decision_record.reason_codes) ? result.decision_record.reason_codes : [];
+    const merged = [...existing];
+    for (const code of peekCodes) {
+      if (!merged.includes(code)) merged.push(code);
+    }
+    result.decision_record = { ...result.decision_record, reason_codes: merged };
   }
   if (notes.length > 0) result.summary = [result.summary, ...notes].filter(Boolean).join(" ");
   return result;

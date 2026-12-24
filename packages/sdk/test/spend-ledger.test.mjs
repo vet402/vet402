@@ -125,12 +125,19 @@ test("classifyLedgerPeekWhenRulesOptional matches spend-dir-off gate", () => {
     classifyLedgerPeekWhenRulesOptional(JSON.stringify({ version: 1, rulesSeen: true, rows: [] })),
     "rules_missing",
   );
-  assert.equal(classifyLedgerPeekWhenRulesOptional(JSON.stringify({ version: 2, rulesSeen: false, rows: [] })), "allow");
+  assert.equal(
+    classifyLedgerPeekWhenRulesOptional(JSON.stringify({ version: 2, rulesSeen: false, rows: [] })),
+    "allow_with_notice",
+  );
   assert.equal(
     classifyLedgerPeekWhenRulesOptional(JSON.stringify({ version: 1, rulesSeen: false, rows: {} })),
+    "allow_with_notice",
+  );
+  assert.equal(classifyLedgerPeekWhenRulesOptional("{bad"), "allow_with_notice");
+  assert.equal(
+    classifyLedgerPeekWhenRulesOptional(JSON.stringify({ version: 1, rulesSeen: false, rows: [] })),
     "allow",
   );
-  assert.equal(classifyLedgerPeekWhenRulesOptional("{bad"), "allow");
   assert.equal(classifyLedgerPeekWhenRulesOptional('{"rulesSeen": true, "broken"'), "unreadable_refuse");
 });
 
