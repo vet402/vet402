@@ -13,8 +13,15 @@ import {
   resolveMaxPerTxUsd,
   shouldTryNextFindBuyCandidate,
 } from "../dist/index.js";
-import { classifyFindBuyPayException, createFindBuyQuoteStore, findBuyPayError } from "../dist/find-and-buy.js";
-import { amountUsdToMicrosExact } from "../dist/find-buy-ceiling.js";
+import {
+  classifyFindBuyPayException,
+  createFindBuyQuoteStore,
+  findBuyPayError,
+  resolveFindBuyPayFinish,
+  signingStartedButPayUnconfirmed,
+} from "../dist/find-and-buy.js";
+import { amountUsdToMicrosExact, maxUsdForMicrosCap } from "../dist/find-buy-ceiling.js";
+import { pay } from "../dist/pay.js";
 import { resetPaymentGuardForTests } from "../dist/payment-guard.js";
 import {
   findBuyWorld,
@@ -161,6 +168,32 @@ test("C ledger lock write fails: sign 0", async () => {
   });
   assert.equal(w.signs.length, 0);
   assert.ok(r.reasonCodes.some((c) => c.includes("spend_ledger") || c === "spend_ledger_unreadable"));
+});
+
+test("g2 pay dearer first 402 with quotedAccept => quote_exceeded not price_above_ceiling", async () => {
+  const payTo = basicSeller(0, "10000").payTo;
+  const ch = b64({
+    x402Version: 2,
+    accepts: [{
+      scheme: "exact", network: "eip155:8453", asset: USDC, amount: "20000", payTo,
+      extra: { name: "USD Coin", version: "2" },
+    }],
+  });
+  const w = findBuyWorld({ [SELLER_A]: basicSeller(0) });
+  const r = await pay(SELLER_A, undefined, {
+    account: w.account,
+    maxUsd: maxUsdForMicrosCap(10000n),
+    fetch: async () => new Response("", { status: 402, headers: { "payment-required": ch } }),
+    quotedAccept: {
+      network: "eip155:8453",
+      asset: USDC,
+      maxAmountMicros: "10000",
+      payTo,
+    },
+  });
+  assert.equal(r.status, "refused", JSON.stringify(r.reasonCodes));
+  assert.ok(r.reasonCodes.includes("quote_exceeded"), JSON.stringify(r.reasonCodes));
+  assert.ok(!r.reasonCodes.includes("price_above_ceiling"), JSON.stringify(r.reasonCodes));
 });
 
 test("E quote bound: higher 402 at sign time => quote_exceeded", async () => {
@@ -890,6 +923,130 @@ test("mid2 shouldTryNext false when payment signing started", () => {
   assert.equal(shouldTryNextFindBuyCandidate({ ...base }, false, false, true), false);
 });
 
+function g2StubSafePay(status) {
+  const attempt = {
+    url: SELLER_A,
+    role: "original",
+    recommendation: null,
+    paid: false,
+    signed: false,
+    nonce: null,
+    txHash: null,
+    amountUsd: 0,
+    outcome: status,
+    reasonCodes: [],
+  };
+  return {
+    status,
+    finalUrl: status === "no_payment_required" ? SELLER_A : null,
+    spentUsd: 0,
+    reasonCodes: [],
+    paymentState: "not_paid",
+    attempts: [attempt],
+    response: status === "no_payment_required" ? new Response("ok") : null,
+  };
+}
+
+function g2Resolve(status) {
+  let released = "unset";
+  const result = g2StubSafePay(status);
+  assert.equal(signingStartedButPayUnconfirmed(true, result, false), true);
+  const r = resolveFindBuyPayFinish({
+    result,
+    signedAfterPay: false,
+    paymentSigningStarted: true,
+    quoteBound: true,
+    releaseSession: (m) => {
+      released = m;
+    },
+  });
+  assert.equal(released, "unset", status);
+  return r;
+}
+
+test("g2 signing started safePay no_payment_required => may_have_paid keeps session", () => {
+  const r = g2Resolve("no_payment_required");
+  assert.equal(r.status, "no_payment_required");
+  assert.equal(r.paymentState, "may_have_paid");
+});
+
+test("g2 signing started safePay authorization_pending => may_have_paid keeps session", () => {
+  const r = g2Resolve("authorization_pending");
+  assert.equal(r.status, "paid_outcome_unknown");
+  assert.equal(r.paymentState, "may_have_paid");
+});
+
+test("g2 signing started safePay already_paid => may_have_paid keeps session", () => {
+  const r = g2Resolve("already_paid");
+  assert.equal(r.status, "paid_outcome_unknown");
+  assert.equal(r.paymentState, "may_have_paid");
+});
+
+test("g2 signed spend micros unknown holds session", () => {
+  let released = "unset";
+  const r = resolveFindBuyPayFinish({
+    result: {
+      status: "failed",
+      finalUrl: null,
+      spentUsd: Number.NaN,
+      reasonCodes: ["settle_failed"],
+      paymentState: "not_paid",
+      attempts: [{
+        url: SELLER_A,
+        role: "original",
+        recommendation: null,
+        paid: false,
+        signed: true,
+        nonce: "0x01",
+        txHash: null,
+        amountUsd: Number.NaN,
+        outcome: "failed",
+        reasonCodes: ["settle_failed"],
+      }],
+      response: null,
+    },
+    signedAfterPay: false,
+    paymentSigningStarted: false,
+    quoteBound: false,
+    releaseSession: (m) => {
+      released = m;
+    },
+  });
+  assert.equal(released, "unset");
+  assert.equal(r.paymentState, "may_have_paid");
+});
+
+test("low2 probe 200 content-type preserved on response", async () => {
+  const root = fresh();
+  const w = findBuyWorld({ [SELLER_A]: basicSeller(0) }, { findUrls: [SELLER_A] });
+  const orig = w.fetch;
+  let unpaidHits = 0;
+  w.fetch = async (input, init) => {
+    const url = String(input);
+    const headers = new Headers(init?.headers);
+    const paid = headers.has("payment-signature");
+    if (url === SELLER_A && !paid) {
+      unpaidHits += 1;
+      if (unpaidHits === 1) {
+        return new Response("plain answer", { status: 200, headers: { "content-type": "text/plain" } });
+      }
+    }
+    return orig(input, init);
+  };
+  const ledger = makeLedger(root);
+  const r = await buyFindAndBuy({ q: FIND_JOB }, {
+    account: w.account,
+    spendDir: ledgerDir(root),
+    spendLedger: ledger,
+    fetch: w.fetch,
+    maxUsd: 1,
+    allowWarn: true,
+  });
+  assert.equal(r.status, "no_payment_required", JSON.stringify(r.reasonCodes));
+  assert.equal(r.response.headers.get("content-type"), "text/plain");
+  assert.equal(await r.response.text(), "plain answer");
+});
+
 test("sdk-c high2 noTx first seller stops before second", async () => {
   const root = fresh();
   const w = findBuyWorld({
@@ -1162,7 +1319,7 @@ test("low6 stale claim needs both mtime and body age", async () => {
   writeFileSync(claimPath, String(Date.now()), { mode: 0o600 });
   utimesSync(claimPath, old / 1000, old / 1000);
   assert.equal(await store.claimForBuy(q.quoteId), null);
-  writeFileSync(claimPath, String(Date.now()), { mode: 0o600 });
+  writeFileSync(claimPath, String(old), { mode: 0o600 });
   utimesSync(claimPath, Date.now() / 1000, Date.now() / 1000);
   assert.equal(await store.claimForBuy(q.quoteId), null, "stale body with fresh mtime must not reclaim");
   writeFileSync(claimPath, String(old), { mode: 0o600 });

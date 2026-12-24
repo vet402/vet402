@@ -417,6 +417,7 @@ export type PayOrRefuseBaseInput = {
         probeFreeSnapshot?: {
             status: number;
             body: string;
+            contentType?: string;
         };
     };
     /** When set, {@link reservePaymentOnLedger} blocks repeat buys for the same delivered job within 24h. */

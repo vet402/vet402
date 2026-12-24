@@ -49,8 +49,8 @@ const MUTATIONS = [
   {
     id: "stop-after-sign",
     file: "src/find-and-buy.ts",
-    find: "      if (signed) {\n        return finishPay(result, true);\n      }\n      if (result.status === \"no_payment_required\") {\n        return finishPay(result, false);\n      }\n      if (result.status === \"authorization_pending\" || result.status === \"already_paid\") {\n        return finishPay(result, signed);\n      }\n      if (\n        paymentSigningStarted\n        && !signed\n        && result.paymentState === \"not_paid\"\n        && !result.attempts.some((a) => a.signed)\n      ) {\n        return {\n          status: \"paid_outcome_unknown\",\n          finalUrl: result.finalUrl,\n          spentUsd: result.spentUsd,\n          reasonCodes: result.reasonCodes.length > 0 ? result.reasonCodes : [\"settle_failed\"],\n          paymentState: \"may_have_paid\",\n          quoteBound,\n          response: result.response,\n        };\n      }\n      const ledgerCheck = await jobLedgerReservationCheck(options.spendDir, jobKey);\n      if (ledgerCheck === \"unreadable\") {\n        releaseSession(0n);\n        return refuseBuy([\"spend_ledger_unreadable\"], quoteBound);\n      }\n      const ledgerReserved = ledgerCheck === \"pending\";\n      if (!shouldTryNextFindBuyCandidate(result, quoteBound, ledgerReserved, paymentSigningStarted)) {\n        return finishPay(result, signed);\n      }",
-    replace: "      if (false && signed) {\n        return finishPay(result, true);\n      }\n      if (result.status === \"no_payment_required\") {\n        return finishPay(result, false);\n      }\n      if (result.status === \"authorization_pending\" || result.status === \"already_paid\") {\n        return finishPay(result, signed);\n      }\n      if (\n        false && paymentSigningStarted\n        && !signed\n        && result.paymentState === \"not_paid\"\n        && !result.attempts.some((a) => a.signed)\n      ) {\n        return {\n          status: \"paid_outcome_unknown\",\n          finalUrl: result.finalUrl,\n          spentUsd: result.spentUsd,\n          reasonCodes: result.reasonCodes.length > 0 ? result.reasonCodes : [\"settle_failed\"],\n          paymentState: \"may_have_paid\",\n          quoteBound,\n          response: result.response,\n        };\n      }\n      const ledgerCheck = await jobLedgerReservationCheck(options.spendDir, jobKey);\n      if (ledgerCheck === \"unreadable\") {\n        releaseSession(0n);\n        return refuseBuy([\"spend_ledger_unreadable\"], quoteBound);\n      }\n      const ledgerReserved = ledgerCheck === \"pending\";\n      if (false && !shouldTryNextFindBuyCandidate(result, quoteBound, ledgerReserved, paymentSigningStarted)) {\n        return finishPay(result, signed);\n      }",
+    find: "      const settled = finishPay(result, signed);\n      if (signed || signingStartedButPayUnconfirmed(paymentSigningStarted, result, signed)) {\n        return settled;\n      }\n      if (\n        result.status === \"no_payment_required\"\n        || result.status === \"authorization_pending\"\n        || result.status === \"already_paid\"\n      ) {\n        return settled;\n      }\n      const ledgerCheck = await jobLedgerReservationCheck(options.spendDir, jobKey);\n      if (ledgerCheck === \"unreadable\") {\n        releaseSession(0n);\n        return refuseBuy([\"spend_ledger_unreadable\"], quoteBound);\n      }\n      const ledgerReserved = ledgerCheck === \"pending\";\n      if (!shouldTryNextFindBuyCandidate(result, quoteBound, ledgerReserved, paymentSigningStarted)) {\n        return finishPay(result, signed);\n      }",
+    replace: "      const settled = finishPay(result, signed);\n      if (false && (signed || signingStartedButPayUnconfirmed(paymentSigningStarted, result, signed))) {\n        return settled;\n      }\n      if (\n        result.status === \"no_payment_required\"\n        || result.status === \"authorization_pending\"\n        || result.status === \"already_paid\"\n      ) {\n        return settled;\n      }\n      const ledgerCheck = await jobLedgerReservationCheck(options.spendDir, jobKey);\n      if (ledgerCheck === \"unreadable\") {\n        releaseSession(0n);\n        return refuseBuy([\"spend_ledger_unreadable\"], quoteBound);\n      }\n      const ledgerReserved = ledgerCheck === \"pending\";\n      if (false && !shouldTryNextFindBuyCandidate(result, quoteBound, ledgerReserved, paymentSigningStarted)) {\n        return finishPay(result, signed);\n      }",
     tests: ["I first seller truncates"],
   },
   {
@@ -94,6 +94,41 @@ const MUTATIONS = [
     find: "    findBuy,",
     replace: "",
     tests: ["B two processes two sellers"],
+  },
+  {
+    id: "quote-exceeded-before-ceiling",
+    file: "src/pay.ts",
+    find: `  const quoted = options.quotedAccept;
+  if (quoted !== undefined) {
+    const offerMicros = readOfferMicros(first.headers.get("payment-required"), network);
+    if (offerMicros !== null && offerMicros > BigInt(quoted.maxAmountMicros)) {
+      return await refusedEarly("quote_exceeded");
+    }
+  }
+  if (offer.amountUsd > maxUsd) return await refusedEarly("price_above_ceiling");`,
+    replace: `  if (offer.amountUsd > maxUsd) return await refusedEarly("price_above_ceiling");
+  const quoted = options.quotedAccept;
+  if (quoted !== undefined) {
+    const offerMicros = readOfferMicros(first.headers.get("payment-required"), network);
+    if (offerMicros !== null && offerMicros > BigInt(quoted.maxAmountMicros)) {
+      return await refusedEarly("quote_exceeded");
+    }
+  }`,
+    tests: ["g2 pay dearer first 402 with quotedAccept"],
+  },
+  {
+    id: "signing-ambiguous-settle",
+    file: "src/find-and-buy.ts",
+    find: "  if (ambiguous) {",
+    replace: "  if (false && ambiguous) {",
+    tests: ["g2 signing started safePay no_payment_required"],
+  },
+  {
+    id: "signed-spend-micros-unknown-hold",
+    file: "src/find-and-buy.ts",
+    find: "  if (signed && signedSpendMicrosUnknown(result)) {",
+    replace: "  if (false && signed && signedSpendMicrosUnknown(result)) {",
+    tests: ["g2 signed spend micros unknown holds session"],
   },
 ];
 

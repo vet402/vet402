@@ -196,6 +196,138 @@ function spentMicrosFromPay(result: SafePayResult): bigint {
   return exact ?? 0n;
 }
 
+function anyPayAttemptSigned(result: SafePayResult): boolean {
+  return result.attempts.some((a) => a.signed);
+}
+
+/** Signed on chain but micro-USD spend cannot be derived from safePay attempts or spentUsd. */
+function signedSpendMicrosUnknown(result: SafePayResult): boolean {
+  if (!anyPayAttemptSigned(result)) return false;
+  for (const a of result.attempts) {
+    if (!a.signed) continue;
+    if (amountUsdToMicrosExact(a.amountUsd) === null) return true;
+  }
+  if (result.spentUsd > 0 && amountUsdToMicrosExact(result.spentUsd) === null) return true;
+  return false;
+}
+
+export function signingStartedButPayUnconfirmed(
+  paymentSigningStarted: boolean,
+  result: SafePayResult,
+  signedAfterPay: boolean,
+): boolean {
+  if (!paymentSigningStarted) return false;
+  if (signedAfterPay || anyPayAttemptSigned(result)) return false;
+  return result.paymentState === "not_paid";
+}
+
+/** Maps one safePay result to a find-and-buy buy outcome and releases session budget when safe. */
+export function resolveFindBuyPayFinish(input: {
+  result: SafePayResult;
+  signedAfterPay: boolean;
+  paymentSigningStarted: boolean;
+  quoteBound: boolean;
+  releaseSession: (spentMicros?: bigint) => void;
+}): FindAndBuyResult {
+  const { result, signedAfterPay, paymentSigningStarted, quoteBound, releaseSession } = input;
+  const attemptSigned = anyPayAttemptSigned(result);
+  const signed = signedAfterPay || attemptSigned;
+  const ambiguous = signingStartedButPayUnconfirmed(paymentSigningStarted, result, signedAfterPay);
+
+  if (ambiguous) {
+    const reasonCodes = result.reasonCodes.length > 0 ? result.reasonCodes : ["settle_failed"];
+    const paymentState = "may_have_paid" as const;
+    if (result.status === "no_payment_required") {
+      return {
+        status: "no_payment_required",
+        finalUrl: result.finalUrl,
+        spentUsd: result.spentUsd,
+        reasonCodes,
+        paymentState,
+        quoteBound,
+        response: result.response,
+      };
+    }
+    const stop = result.status === "paid" ? "paid" : "paid_outcome_unknown";
+    return {
+      status: stop,
+      finalUrl: result.finalUrl,
+      spentUsd: result.spentUsd,
+      reasonCodes,
+      paymentState,
+      quoteBound,
+      response: result.response,
+    };
+  }
+
+  if (signed && signedSpendMicrosUnknown(result)) {
+    // Keep the session reservation when signed spend cannot be measured in micros.
+  } else if (!signed && result.paymentState === "not_paid" && !attemptSigned) {
+    releaseSession(0n);
+  } else {
+    releaseSession(spentMicrosFromPay(result));
+  }
+
+  if (!signed && result.status === "no_payment_required") {
+    return {
+      status: "no_payment_required",
+      finalUrl: result.finalUrl,
+      spentUsd: 0,
+      reasonCodes: result.reasonCodes,
+      paymentState: "not_paid",
+      quoteBound,
+      response: result.response,
+    };
+  }
+  if (!signed) {
+    if (result.paymentState !== "not_paid") {
+      const paymentState = result.paymentState;
+      const stop = result.status === "paid" ? "paid" : "paid_outcome_unknown";
+      return {
+        status: stop,
+        finalUrl: result.finalUrl,
+        spentUsd: result.spentUsd,
+        reasonCodes: result.reasonCodes,
+        paymentState,
+        quoteBound,
+        response: result.response,
+      };
+    }
+    return {
+      status: "refused",
+      finalUrl: null,
+      spentUsd: 0,
+      reasonCodes: result.reasonCodes,
+      paymentState: result.paymentState,
+      quoteBound,
+      response: null,
+    };
+  }
+  const paymentState =
+    result.paymentState === "not_paid" ? "may_have_paid" : result.paymentState;
+  if (result.status === "no_payment_required") {
+    return {
+      status: "no_payment_required",
+      finalUrl: result.finalUrl,
+      spentUsd: result.spentUsd,
+      reasonCodes: result.reasonCodes,
+      paymentState,
+      quoteBound,
+      response: result.response,
+    };
+  }
+  const stop = result.status === "paid" ? "paid" : "paid_outcome_unknown";
+  return {
+    status: stop,
+    finalUrl: result.finalUrl,
+    spentUsd: result.spentUsd,
+    reasonCodes: result.reasonCodes,
+    paymentState,
+    quoteBound,
+    response: result.response,
+  };
+}
+
 const FIND_BUY_PAY_ERROR = Symbol("findBuyPayError");
 
 type FindBuyPayErrorKind = "find" | "seller" | "ledger";
@@ -597,73 +729,14 @@ export async function buyFindAndBuy(source: FindBuySource, options: FindAndBuyOp
   const finishPay = (
     result: Awaited<ReturnType<typeof safePay>>,
     signedAfterPay: boolean,
-  ): FindAndBuyResult => {
-    const spentMicros = spentMicrosFromPay(result);
-    if (!signedAfterPay && !result.attempts.some((a) => a.signed) && result.paymentState === "not_paid") {
-      releaseSession(0n);
-    } else {
-      releaseSession(spentMicros);
-    }
-    const signed = signedAfterPay || result.attempts.some((a) => a.signed);
-    if (!signed && result.status === "no_payment_required") {
-      return {
-        status: "no_payment_required",
-        finalUrl: result.finalUrl,
-        spentUsd: 0,
-        reasonCodes: result.reasonCodes,
-        paymentState: "not_paid",
-        quoteBound,
-        response: result.response,
-      };
-    }
-    if (!signed) {
-      if (result.paymentState !== "not_paid") {
-        const paymentState = result.paymentState;
-        const stop = result.status === "paid" ? "paid" : "paid_outcome_unknown";
-        return {
-          status: stop,
-          finalUrl: result.finalUrl,
-          spentUsd: result.spentUsd,
-          reasonCodes: result.reasonCodes,
-          paymentState,
-          quoteBound,
-          response: result.response,
-        };
-      }
-      return {
-        status: "refused",
-        finalUrl: null,
-        spentUsd: 0,
-        reasonCodes: result.reasonCodes,
-        paymentState: result.paymentState,
-        quoteBound,
-        response: null,
-      };
-    }
-    const paymentState =
-      result.paymentState === "not_paid" ? "may_have_paid" : result.paymentState;
-    if (result.status === "no_payment_required") {
-      return {
-        status: "no_payment_required",
-        finalUrl: result.finalUrl,
-        spentUsd: result.spentUsd,
-        reasonCodes: result.reasonCodes,
-        paymentState,
-        quoteBound,
-        response: result.response,
-      };
-    }
-    const stop = result.status === "paid" ? "paid" : "paid_outcome_unknown";
-    return {
-      status: stop,
-      finalUrl: result.finalUrl,
-      spentUsd: result.spentUsd,
-      reasonCodes: result.reasonCodes,
-      paymentState,
+  ): FindAndBuyResult =>
+    resolveFindBuyPayFinish({
+      result,
+      signedAfterPay,
+      paymentSigningStarted,
       quoteBound,
-      response: result.response,
-    };
-  };
+      releaseSession,
+    });
 
   let lastPayResult: Awaited<ReturnType<typeof safePay>> | null = null;
 
@@ -788,30 +861,16 @@ export async function buyFindAndBuy(source: FindBuySource, options: FindAndBuyOp
         }
       }
 
-      if (signed) {
-        return finishPay(result, true);
-      }
-      if (result.status === "no_payment_required") {
-        return finishPay(result, false);
-      }
-      if (result.status === "authorization_pending" || result.status === "already_paid") {
-        return finishPay(result, signed);
+      const settled = finishPay(result, signed);
+      if (signed || signingStartedButPayUnconfirmed(paymentSigningStarted, result, signed)) {
+        return settled;
       }
       if (
-        paymentSigningStarted
-        && !signed
-        && result.paymentState === "not_paid"
-        && !result.attempts.some((a) => a.signed)
+        result.status === "no_payment_required"
+        || result.status === "authorization_pending"
+        || result.status === "already_paid"
       ) {
-        return {
-          status: "paid_outcome_unknown",
-          finalUrl: result.finalUrl,
-          spentUsd: result.spentUsd,
-          reasonCodes: result.reasonCodes.length > 0 ? result.reasonCodes : ["settle_failed"],
-          paymentState: "may_have_paid",
-          quoteBound,
-          response: result.response,
-        };
+        return settled;
       }
       const ledgerCheck = await jobLedgerReservationCheck(options.spendDir, jobKey);
       if (ledgerCheck === "unreadable") {
@@ -838,7 +897,11 @@ export async function buyFindAndBuy(source: FindBuySource, options: FindAndBuyOp
   } catch (error: unknown) {
     if (lastPayResult !== null) {
       const signed = lastPayResult.attempts.some((a) => a.signed);
-      if (signed || lastPayResult.paymentState !== "not_paid") {
+      if (
+        signed
+        || lastPayResult.paymentState !== "not_paid"
+        || signingStartedButPayUnconfirmed(paymentSigningStarted, lastPayResult, signed)
+      ) {
         return finishPay(lastPayResult, signed);
       }
     }

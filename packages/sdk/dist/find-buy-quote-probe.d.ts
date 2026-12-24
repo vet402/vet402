@@ -2,6 +2,7 @@ import type { X402Accept } from "./pay-or-refuse.js";
 export type QuoteProbeFreeSnapshot = {
     status: number;
     body: string;
+    contentType?: string;
 };
 export type QuoteProbeResult = {
     ok: true;

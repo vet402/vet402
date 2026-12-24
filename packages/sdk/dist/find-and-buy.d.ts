@@ -60,6 +60,15 @@ export type FindAndBuyResult = {
     quoteBound: boolean;
     response: Response | null;
 };
+export declare function signingStartedButPayUnconfirmed(paymentSigningStarted: boolean, result: SafePayResult, signedAfterPay: boolean): boolean;
+/** Maps one safePay result to a find-and-buy buy outcome and releases session budget when safe. */
+export declare function resolveFindBuyPayFinish(input: {
+    result: SafePayResult;
+    signedAfterPay: boolean;
+    paymentSigningStarted: boolean;
+    quoteBound: boolean;
+    releaseSession: (spentMicros?: bigint) => void;
+}): FindAndBuyResult;
 type FindBuyPayErrorKind = "find" | "seller" | "ledger";
 export declare function findBuyPayError(kind: FindBuyPayErrorKind, cause: unknown): Error;
 /** Fetch to the seller failed or timed out. Other errors (e.g. TypeError) are not seller communication. */

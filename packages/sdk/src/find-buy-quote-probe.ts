@@ -42,7 +42,7 @@ function decodeChallenge(raw: string): { accept: X402Accept } | null {
   }
 }
 
-export type QuoteProbeFreeSnapshot = { status: number; body: string };
+export type QuoteProbeFreeSnapshot = { status: number; body: string; contentType?: string };
 
 export type QuoteProbeResult =
   | { ok: true; accept: X402Accept }
@@ -72,7 +72,16 @@ export async function probeSellerQuote402(
     });
     if (response.status >= 200 && response.status < 300) {
       const body = await response.text().catch(() => "");
-      return { ok: false, reason: "no_payment", probeFreeSnapshot: { status: response.status, body } };
+      const contentType = response.headers.get("content-type");
+      return {
+        ok: false,
+        reason: "no_payment",
+        probeFreeSnapshot: {
+          status: response.status,
+          body,
+          ...(contentType === null || contentType === "" ? {} : { contentType }),
+        },
+      };
     }
     const raw = await readChallengeHeader(response, timeoutMs);
     if (!raw) return { ok: false, reason: "unreadable" };

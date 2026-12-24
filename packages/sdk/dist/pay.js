@@ -397,7 +397,10 @@ export async function pay(url, init, options) {
             const snap = options.quotedAccept.probeFreeSnapshot;
             const response = snap === undefined
                 ? null
-                : new Response(snap.body, { status: snap.status, headers: { "content-type": "application/json" } });
+                : new Response(snap.body, {
+                    status: snap.status,
+                    ...(snap.contentType === undefined ? {} : { headers: { "content-type": snap.contentType } }),
+                });
             return await unsigned({
                 ...refused(""),
                 status: "no_payment_required",
@@ -411,6 +414,13 @@ export async function pay(url, init, options) {
     const offer = readOffer(first.headers.get("payment-required"), network);
     if (offer === null)
         return await refusedEarly("no_eligible_accept");
+    const quoted = options.quotedAccept;
+    if (quoted !== undefined) {
+        const offerMicros = readOfferMicros(first.headers.get("payment-required"), network);
+        if (offerMicros !== null && offerMicros > BigInt(quoted.maxAmountMicros)) {
+            return await refusedEarly("quote_exceeded");
+        }
+    }
     if (offer.amountUsd > maxUsd)
         return await refusedEarly("price_above_ceiling");
     const policy = options.allowWarn === true

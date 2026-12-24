@@ -60,7 +60,16 @@ export async function probeSellerQuote402(url, fetchFn, timeoutMs = 5000) {
         });
         if (response.status >= 200 && response.status < 300) {
             const body = await response.text().catch(() => "");
-            return { ok: false, reason: "no_payment", probeFreeSnapshot: { status: response.status, body } };
+            const contentType = response.headers.get("content-type");
+            return {
+                ok: false,
+                reason: "no_payment",
+                probeFreeSnapshot: {
+                    status: response.status,
+                    body,
+                    ...(contentType === null || contentType === "" ? {} : { contentType }),
+                },
+            };
         }
         const raw = await readChallengeHeader(response, timeoutMs);
         if (!raw)
