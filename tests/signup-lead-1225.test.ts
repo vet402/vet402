@@ -11,6 +11,8 @@ const page = readFileSync("src/app/signup/SignupPageClient.tsx", "utf8");
 test("the batch size on the page is the size the route accepts", () => {
   const at = page.indexOf(`checks up to ${CHECK_BATCH_MAX_ITEMS} URLs in one request`);
   assert.ok(at > page.indexOf("</form>"));
+  assert.match(page, /each valid item counts as one keyed call\./);
+  assert.match(page, /Free: \{FREE_MONTHLY_SCORE_LOOKUPS\} keyed calls a month\./);
 });
 
 test("the daily limit in the lead is the configured one, and is left out when the limit is off", () => {
@@ -19,7 +21,7 @@ test("the daily limit in the lead is the configured one, and is left out when th
     delete process.env.KEYLESS_DAILY_X402;
     assert.equal(signupKeylessDailyPreface(), null);
     process.env.KEYLESS_DAILY_X402 = "true";
-    assert.ok(signupKeylessDailyPreface()?.includes(` ${KEYLESS_DAILY_FREE_LIMIT} `));
+    assert.ok(signupKeylessDailyPreface()?.includes(` ${KEYLESS_DAILY_FREE_LIMIT} free calls per IP each UTC day.`));
   } finally {
     if (before === undefined) delete process.env.KEYLESS_DAILY_X402;
     else process.env.KEYLESS_DAILY_X402 = before;
