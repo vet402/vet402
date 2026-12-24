@@ -1,8 +1,14 @@
 import { type MaxPerTxUsdResolution } from "./ceiling.js";
+import type { SpendLedgerSetup } from "./spend-ledger-env.js";
 export declare function spendDirOffBlocksSummary(): string;
 export declare function spendRulesSdkTooOldSummary(): string;
 export declare function spendEnvMisconfiguredSummary(): string;
 export declare function spendInfraNotice(code: string, busyFiles?: string[]): string | undefined;
+export type SpendLedgerEarlyRefusal = {
+    reasonCode: string;
+    summary: string;
+};
+export declare function spendLedgerEarlyRefusal(setup: SpendLedgerSetup): SpendLedgerEarlyRefusal | null;
 /** Name which cap fired. Never tell the model how to edit the rules file or env. */
 export declare function spendRuleStoppedNote(spendRule: string | undefined, ceiling: MaxPerTxUsdResolution, spendRuleCapUsd: number | undefined, reasonCodes: string[]): string | undefined;
 export type SpendSummaryExtrasInput = {

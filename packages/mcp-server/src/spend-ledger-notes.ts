@@ -1,9 +1,10 @@
 import { DEFAULT_MAX_PER_TX_USD, MAX_PER_TX_USD_ENV, type MaxPerTxUsdResolution } from "./ceiling.js";
-import { SPEND_DIR_ENV } from "./spend-ledger-env.js";
+import type { SpendLedgerSetup } from "./spend-ledger-env.js";
+import { SPEND_ENV_MISCONFIG_NOTICE } from "./spend-ledger-env.js";
 
 export function spendDirOffBlocksSummary(): string {
   return (
-    `Not paid. Spend rules are in effect but ${SPEND_DIR_ENV} is off, so this server will not sign. ` +
+    "Not paid. Spend rules are in effect but the spend ledger is not recording payments on this server, so this server will not sign. " +
     "The owner sets spending limits. This server did not sign."
   );
 }
@@ -13,7 +14,7 @@ export function spendRulesSdkTooOldSummary(): string {
 }
 
 export function spendEnvMisconfiguredSummary(): string {
-  return "The owner sets spending limits. This server did not sign because spend env is misconfigured.";
+  return SPEND_ENV_MISCONFIG_NOTICE;
 }
 
 const INFRA_LINES: Record<string, string> = {
@@ -42,6 +43,32 @@ export function spendInfraNotice(code: string, busyFiles?: string[]): string | u
   return INFRA_LINES[code];
 }
 
+export type SpendLedgerEarlyRefusal = { reasonCode: string; summary: string };
+
+export function spendLedgerEarlyRefusal(setup: SpendLedgerSetup): SpendLedgerEarlyRefusal | null {
+  if (setup.spendRulesEnvInvalid) {
+    return { reasonCode: "spend_rules_unreadable", summary: spendEnvMisconfiguredSummary() };
+  }
+  if (setup.spendDirEnvInvalid) {
+    return { reasonCode: "spend_ledger_unreadable", summary: spendEnvMisconfiguredSummary() };
+  }
+  if (setup.spendLedgerPeekUnreadable) {
+    const line = spendInfraNotice("spend_ledger_unreadable");
+    return line === undefined ? null : { reasonCode: "spend_ledger_unreadable", summary: line };
+  }
+  if (setup.rulesSeenBlocksPay) {
+    const line = spendInfraNotice("spend_rules_missing");
+    return line === undefined ? null : { reasonCode: "spend_rules_missing", summary: line };
+  }
+  if (setup.spendDirOffBlocksPay) {
+    return { reasonCode: "spend_ledger_unreadable", summary: spendDirOffBlocksSummary() };
+  }
+  if (setup.sdkTooOldForRules) {
+    return { reasonCode: "sdk_too_old", summary: spendRulesSdkTooOldSummary() };
+  }
+  return null;
+}
+
 /** Name which cap fired. Never tell the model how to edit the rules file or env. */
 export function spendRuleStoppedNote(
   spendRule: string | undefined,
@@ -49,16 +76,16 @@ export function spendRuleStoppedNote(
   spendRuleCapUsd: number | undefined,
   reasonCodes: string[],
 ): string | undefined {
+  if (reasonCodes.includes("price_above_ceiling")) {
+    const capLabel = ceiling.ceilingConfigured
+      ? `${MAX_PER_TX_USD_ENV} ($${ceiling.ceiling})`
+      : `${MAX_PER_TX_USD_ENV} unset (built-in $${DEFAULT_MAX_PER_TX_USD})`;
+    return `Stopped at $${ceiling.effective} per payment. ${capLabel}.`;
+  }
   if (spendRule === undefined) return undefined;
   if (spendRule === "max_per_tx") {
     if (spendRuleCapUsd !== undefined) {
       return `Stopped at $${spendRuleCapUsd} per payment. The owner's rules file.`;
-    }
-    if (reasonCodes.includes("price_above_ceiling")) {
-      const capLabel = ceiling.ceilingConfigured
-        ? `${MAX_PER_TX_USD_ENV} ($${ceiling.ceiling})`
-        : `${MAX_PER_TX_USD_ENV} unset (built-in $${DEFAULT_MAX_PER_TX_USD})`;
-      return `Stopped at $${ceiling.effective} per payment. ${capLabel}.`;
     }
     return "Stopped by the per-payment cap in the owner's rules file.";
   }

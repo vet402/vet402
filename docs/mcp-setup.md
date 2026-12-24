@@ -82,7 +82,7 @@ A `serverInfo` line on stdout means the server starts and speaks MCP.
 | `VOUCH_SOLANA_PAYER_SECRET_KEY` + `SOLANA_RPC_URL` | Only for `pay_if_trusted` with a base58 (Solana) `payee`; also `npm install @solana/web3.js` | — (such a call refuses with `payer_not_configured`; the Base payer is never used for a Solana payee) |
 | `GRAPH_API_KEY` | Only for `pay_if_trusted` with `policy.evidence.source` `"subgraph"` / `"both"` | — (such a call refuses with `graph_key_not_configured`; the key is never a tool input) |
 | `VET402_SPEND_DIR` | No | `~/.vet402/spend` (`off` disables the ledger; when spend rules are active, `off` also blocks signing) |
-| `VET402_SPEND_RULES` | No | `~/.vet402/spend-rules.json` when present (`off` disables rules) |
+| `VET402_SPEND_RULES` | No | `~/.vet402/spend-rules.json` when present. Only `off` disables rules (`0` / `false` / `none` refuse signing). After rules were applied once, removing the default file refuses signing until the owner sets `off`. |
 
 > Version 0.1.0 defaulted `VOUCH_API_URL` to `http://localhost:3000/api/v1` — a
 > development default that shipped by accident, so an installed server pointed

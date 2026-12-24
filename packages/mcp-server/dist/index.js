@@ -11,7 +11,7 @@ import { payerConfiguredFor, resolveSvmPayer, SOLANA_INSTALL_HINT, UNCONFIGURED_
 import { MAX_CONTENT_CHARS, PAID_CONTENT_DIR_ENV } from "./paid-content.js";
 import { paymentJournalFromEnv, PAYMENT_JOURNAL_ENV } from "./payment-journal.js";
 import { formatSpendEnvMisconfigNotices, getSpendLedgerSetup } from "./spend-ledger-env.js";
-import { spendDirOffBlocksSummary, spendEnvMisconfiguredSummary, spendRulesSdkTooOldSummary, } from "./spend-ledger-notes.js";
+import { spendLedgerEarlyRefusal } from "./spend-ledger-notes.js";
 import { PAYMENT_RPC_URL_ENV, runSafePayTool, SAFE_PAY_BODY_PREVIEW_CHARS } from "./safe-pay-tool.js";
 import { resolveMaxPerTxUsd, ceilingNotes, MAX_PER_TX_USD_ENV, DEFAULT_MAX_PER_TX_USD } from "./ceiling.js";
 import { mergePolicyFromEnv, policyFromEnv, releaseSessionSpend, sessionCapUsd, sessionSpentTotal, tryReserveSessionSpend, } from "./policy-env.js";
@@ -519,7 +519,8 @@ async function main() {
             const cap = sessionCapUsd(process.env.VOUCH_SESSION_MAX_USD);
             const spendSetup = await getSpendLedgerSetup(process.env);
             if (payerReady && wantsPayment) {
-                if (spendSetup.spendEnvMisconfigured) {
+                const early = spendLedgerEarlyRefusal(spendSetup);
+                if (early !== null) {
                     return {
                         content: [
                             {
@@ -527,44 +528,10 @@ async function main() {
                                 text: JSON.stringify({
                                     decision: "REFUSE",
                                     safe_to_pay: false,
-                                    refuse_reasons: ["spend_ledger_unwritable"],
+                                    refuse_reasons: [early.reasonCode],
                                     signed: false,
                                     payment_state: "not_paid",
-                                    summary: spendEnvMisconfiguredSummary(),
-                                }, null, 2),
-                            },
-                        ],
-                    };
-                }
-                if (spendSetup.spendDirOffBlocksPay) {
-                    return {
-                        content: [
-                            {
-                                type: "text",
-                                text: JSON.stringify({
-                                    decision: "REFUSE",
-                                    safe_to_pay: false,
-                                    refuse_reasons: ["spend_ledger_unwritable"],
-                                    signed: false,
-                                    payment_state: "not_paid",
-                                    summary: spendDirOffBlocksSummary(),
-                                }, null, 2),
-                            },
-                        ],
-                    };
-                }
-                if (spendSetup.sdkTooOldForRules) {
-                    return {
-                        content: [
-                            {
-                                type: "text",
-                                text: JSON.stringify({
-                                    decision: "REFUSE",
-                                    safe_to_pay: false,
-                                    refuse_reasons: ["sdk_too_old"],
-                                    signed: false,
-                                    payment_state: "not_paid",
-                                    summary: spendRulesSdkTooOldSummary(),
+                                    summary: early.summary,
                                 }, null, 2),
                             },
                         ],
@@ -716,7 +683,8 @@ async function main() {
             const signer = await resolvePayer();
             const spendSetup = await getSpendLedgerSetup(process.env);
             if (signer !== null) {
-                if (spendSetup.spendEnvMisconfigured) {
+                const early = spendLedgerEarlyRefusal(spendSetup);
+                if (early !== null) {
                     return {
                         content: [
                             {
@@ -725,40 +693,8 @@ async function main() {
                                     status: "refused",
                                     payment_state: "not_paid",
                                     paid: false,
-                                    reason_codes: ["spend_ledger_unwritable"],
-                                    summary: spendEnvMisconfiguredSummary(),
-                                }, null, 2),
-                            },
-                        ],
-                    };
-                }
-                if (spendSetup.spendDirOffBlocksPay) {
-                    return {
-                        content: [
-                            {
-                                type: "text",
-                                text: JSON.stringify({
-                                    status: "refused",
-                                    payment_state: "not_paid",
-                                    paid: false,
-                                    reason_codes: ["spend_ledger_unwritable"],
-                                    summary: spendDirOffBlocksSummary(),
-                                }, null, 2),
-                            },
-                        ],
-                    };
-                }
-                if (spendSetup.sdkTooOldForRules) {
-                    return {
-                        content: [
-                            {
-                                type: "text",
-                                text: JSON.stringify({
-                                    status: "refused",
-                                    payment_state: "not_paid",
-                                    paid: false,
-                                    reason_codes: ["sdk_too_old"],
-                                    summary: spendRulesSdkTooOldSummary(),
+                                    reason_codes: [early.reasonCode],
+                                    summary: early.summary,
                                 }, null, 2),
                             },
                         ],

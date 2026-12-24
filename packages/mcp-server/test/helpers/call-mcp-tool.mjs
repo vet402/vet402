@@ -1,7 +1,10 @@
 import { createServer } from "node:http";
 import { spawn } from "node:child_process";
+import { mkdirSync, mkdtempSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { SPEND_DIR_ENV, SPEND_TEST_HOME_ENV } from "../../dist/spend-ledger-env.js";
 
 const PKG = join(dirname(fileURLToPath(import.meta.url)), "../..");
 
@@ -15,8 +18,10 @@ export function callMcpTool(toolName, toolArgs, envExtra, { nodeArgs = [], timeo
       res.writeHead(200, { "content-type": "application/json" });
       res.end(
         JSON.stringify({
-          resource_id: "a".repeat(64),
-          canonical_url: "https://ledger-mcp-a.example/v1/q",
+          resource: {
+            resource_id: "d".repeat(64),
+            canonical_url: "https://ledger-pay.test/api/resource",
+          },
         }),
       );
       return;
@@ -33,10 +38,16 @@ export function callMcpTool(toolName, toolArgs, envExtra, { nodeArgs = [], timeo
   return new Promise((resolve, reject) => {
     server.listen(0, "127.0.0.1", () => {
       const port = server.address().port;
+      const tempHome = mkdtempSync(join(tmpdir(), "mcp-call-home-"));
+      const defaultSpendDir = join(tempHome, "spend");
+      mkdirSync(defaultSpendDir, { recursive: true });
       const env = {
         ...process.env,
+        HOME: tempHome,
+        [SPEND_TEST_HOME_ENV]: tempHome,
         VOUCH_API_URL: `http://127.0.0.1:${port}/api/v1`,
         VET402_PAYMENT_JOURNAL: "off",
+        [SPEND_DIR_ENV]: defaultSpendDir,
         ...envExtra,
       };
       if (!("VOUCH_PAYER_PRIVATE_KEY" in envExtra)) delete env.VOUCH_PAYER_PRIVATE_KEY;
