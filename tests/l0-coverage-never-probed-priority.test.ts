@@ -13,12 +13,12 @@ test("列の先頭: 購入済み未 L0 の段が最初・未測定は窓の外�
   assert.ok(paid >= 0 && never > paid && older > never, qs);
 });
 
-test("coverage の ORDER BY: hostSpread のあと 30 日受取（同順位の重み）", async () => {
+test("coverage の ORDER BY: 4 段のあと hostSpread → 古い順（受取キーなし）", async () => {
   const { l0OrderBy } = await import("@/lib/observatory/coverage");
   const sql = new PgDialect().sqlToQuery(l0OrderBy("coverage")).sql.replace(/\s+/g, " ");
   const spread = sql.indexOf("row_number() OVER (PARTITION BY lower(regexp_replace(split_part(e.resource_key");
-  const receipt = sql.indexOf("hr.receipt");
-  assert.ok(spread >= 0 && receipt > spread, sql);
+  assert.ok(spread >= 0, sql);
+  assert.doesNotMatch(sql, /hr\.receipt/);
 });
 
 test("SQL の並びどおりに並べた未測定は fillPriorityByDomain で登録ドメイン上限の内側に入る", async () => {
