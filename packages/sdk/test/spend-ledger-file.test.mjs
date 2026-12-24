@@ -555,6 +555,14 @@ test("lock tmp unlink failure after link still acquires lock", async () => {
   assert.equal(r.ok, true);
 });
 
+test("optional rules path without file allows pay when rulesSeen is false", async () => {
+  const dir = tempDir();
+  const rulesPath = join(dir, "optional-rules.json");
+  const ledger = createFileSpendLedger({ dir, rulesPath, rulesEnforced: false });
+  const r = await ledger.reservePayment(reserve());
+  assert.equal(r.ok, true);
+});
+
 test("rulesSeen with deleted rules file returns spend_rules_missing", async () => {
   const dir = tempDir();
   const rulesPath = rulesFile(dir, { maxPerDayUsd: 10 });

@@ -1,4 +1,5 @@
 import { type PaidContent, type ToolPaymentState } from "./paid-content.js";
+import type { SpendLedger } from "@vet402/sdk";
 export declare const SAFE_PAY_BODY_PREVIEW_CHARS = 20000;
 /** JSON-RPC of the payment chain, read when it is unclear whether a payment went through. */
 export declare const PAYMENT_RPC_URL_ENV = "VET402_PAYMENT_RPC_URL";
@@ -38,6 +39,8 @@ export type SafePayToolDeps = {
     fetch?: typeof fetch;
     /** Where signed payments are remembered across restarts. Undefined keeps them in memory. */
     paymentJournal?: unknown;
+    spendLedger?: SpendLedger;
+    additionalSpendReasonCodes?: string[];
 };
 export type SafePayToolOutput = {
     status: string;
@@ -58,5 +61,8 @@ export type SafePayToolOutput = {
     previous_payment: unknown;
     response: PaidContent | null;
     summary: string;
+    spend_rule?: string;
+    spend_rule_cap_usd?: number;
+    spend_ledger_busy_files?: string[];
 };
 export declare function runSafePayTool(input: SafePayToolInput, deps: SafePayToolDeps): Promise<SafePayToolOutput>;

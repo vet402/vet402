@@ -107,5 +107,9 @@ export type PayResult = {
     paymentState: PaymentState;
     /** The earlier payment that stopped this call. Null otherwise. */
     previousPayment: SafePayJournalRecord | null;
+    /** Set when spend-rules evaluation refused with a named rule. */
+    spend_rule?: string;
+    spend_rule_cap_usd?: number;
+    spend_ledger_busy_files?: string[];
 };
 export declare function pay(url: string | URL, init: RequestInit | undefined, options: PayOptions): Promise<PayResult>;

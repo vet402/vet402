@@ -111,6 +111,11 @@ export {
   type SpendLedgerRow,
   type SpendLedgerFailureCode,
   LEDGER_VERSION,
+  ledgerRawTextImpliesRulesSeen,
+  spendRulesAreActive,
+  ledgerInfraShouldBlockWhenRulesOptional,
+  classifyLedgerPeekWhenRulesOptional,
+  type LedgerPeekWhenRulesOptional,
 } from "./spend-ledger.js";
 export {
   DEFAULT_PAYMENT_RPC_URLS,
