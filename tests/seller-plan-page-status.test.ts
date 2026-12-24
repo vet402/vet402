@@ -105,8 +105,8 @@ test("a missing grants table reads as no plan, and no database reads as nothing"
 test("the seller page line writes the price once in the plan link only", () => {
   const quoted = text(renderToStaticMarkup(createElement(SellerPlanLine, { host: HOST, offer: { tier: "299", usd: "299" } })));
   assert.match(quoted, /Is this your listing\?/);
-  assert.match(quoted, /Ask for a free re-measure/);
-  assert.match(quoted, /Seller plan: 299 USDC for 30 days/);
+  assert.match(quoted, /Ask vet402 to buy from it again, free/);
+  assert.match(quoted, /See the seller plan: 299 USDC for 30 days/);
   assert.equal(quoted.match(/299/g)?.length, 1);
   // 売り手頁は本文の列（.sheet）の中に一行を置く。
   assert.match(readFileSync("src/app/sellers/[host]/page.tsx", "utf8"), /<div className="sheet py-0 max-sm:py-0">\s*<SellerPlanLine/);
@@ -133,15 +133,16 @@ test("the paused box names the one-off re-measure, says the plan's place is not 
   assert.ok(withHost.includes(box));
   assert.doesNotMatch(withHost, /Paid priority re-measure is paused/);
   const payAt = withHost.indexOf("Pay for this host");
-  assert.ok(payAt > 0 && withHost.indexOf(box) > payAt, "below the pay section");
-  assert.ok(withHost.indexOf(box) < withHost.indexOf("Ask for a free re-measure"), "above the free re-measure");
+  const boxAt = withHost.indexOf(box);
+  assert.ok(payAt > 0 && boxAt > 0 && boxAt < payAt, "above the pay section");
+  assert.ok(boxAt < withHost.indexOf("Ask for a free re-measure"), "above the free re-measure");
   assert.doesNotMatch(withHost, /Need a sooner purchase\? The paid priority re-measure/);
   // 買えない host（払う口なし）でも、売り手枠の箱のすぐ下には来ない。
   const refused = flat(render(status({ buyable: "no_listing" })));
   assert.ok(refused.indexOf(box) > refused.indexOf("The plan does not renew by itself"));
   // host なしの頁は今までの位置（表の下）。
   const plain = flat(renderToStaticMarkup(createElement(SellerPlanArticle, {})));
-  assert.ok(plain.indexOf(box) > 0 && plain.indexOf(box) < plain.indexOf("Pay for this host"));
+  assert.ok(plain.indexOf(box) > 0 && plain.indexOf(box) < plain.indexOf("Pay for this host"), "before pay on hostless plan page");
   for (const f of ["src/app/sellers/[host]/PriorityRetestLine.tsx", "src/app/sellers/page.tsx"]) {
     const src = readFileSync(f, "utf8").replace(/\s+/g, " ");
     assert.match(src, /The one-off paid priority re-measure is paused/, f);

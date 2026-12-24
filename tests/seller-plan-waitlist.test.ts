@@ -195,7 +195,7 @@ test("seller plan and risk data pages render the reservation and no payment mout
   assert.doesNotMatch(read("src/app/sellers/plan/page.tsx"), /interest="seller_plan"/);
   assert.match(read("src/app/sellers/plan/page.tsx"), /interest="seller_retest"/);
   assert.match(seller, /Ask for a free re-measure/);
-  assert.match(read("src/components/site/SellerPlanLine.tsx"), /sellerPlanCoversLead/);
+  assert.match(read("src/components/site/SellerPlanLine.tsx"), /The plan page lists the limits/);
   assert.match(read("src/components/site/SellerPlanLine.tsx"), /seller_page_free_remeasure/);
   const planSrc = read("src/app/sellers/plan/page.tsx");
   assert.match(planSrc, new RegExp(SELLER_PLAN_PATH.replace(/[.*+?^${}()|[\]\\]/g, "\\$&") + "(?!/)"));

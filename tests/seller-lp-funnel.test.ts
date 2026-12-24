@@ -4,16 +4,16 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
+import { JSDOM } from "jsdom";
+import { createRoot } from "react-dom/client";
+import { act } from "react";
 
 import { SellerPlanArticle } from "@/app/sellers/plan/page";
 import { SellerPlanLine } from "@/components/site/SellerPlanLine";
 import PriorityRetestLine from "@/app/sellers/[host]/PriorityRetestLine";
-import { sellerHeading } from "@/components/site/sellers/SellersViews";
-import {
-  sellerLastBoughtHeadline,
-  sellerHeadline,
-  type SellerDetail,
-} from "@/lib/sellers/board";
+import TrackedLink from "@/components/site/TrackedLink";
+import { sellerHeading, sellerPageTitle } from "@/components/site/sellers/SellersViews";
+import { sellerLastBoughtHeadline, sellerHeadline, type SellerDetail } from "@/lib/sellers/board";
 import { sellerPlanClickSource, SELLER_PLAN_CLICK_PLACEMENTS } from "@/lib/site/event-sources";
 import type { SellerPlanHostStatus } from "@/lib/sellers/seller-plan-status";
 
@@ -32,25 +32,34 @@ function status(over: Partial<SellerPlanHostStatus> = {}): SellerPlanHostStatus 
 
 test("1 seller page line: benefits before price, separate free and plan links", () => {
   const html = renderToStaticMarkup(createElement(SellerPlanLine, { host: "shop.example", offer: { tier: "29", usd: "29" } }));
-  assert.match(html, /takes re-measure requests for your host ahead of others/);
+  assert.match(html, /Is this your listing\?/);
+  assert.match(html, /Ask vet402 to buy from it again, free/);
+  assert.match(html, /With a seller plan, re-measure requests for this host are taken ahead of others/);
+  assert.match(html, /The plan page lists the limits/);
+  assert.doesNotMatch(html, /skip the queue/i);
   assert.match(html, /href="\/sellers\/plan\?host=shop\.example#free-remeasure"/);
-  assert.match(html, /href="\/sellers\/plan\?host=shop\.example#pay"/);
-  assert.match(html, /Seller plan: 29 USDC for 30 days/);
+  assert.match(html, /href="\/sellers\/plan\?host=shop\.example"/);
+  assert.doesNotMatch(html, /href="\/sellers\/plan\?host=shop\.example#pay"/);
+  assert.match(html, /See the seller plan: 29 USDC for 30 days/);
   assert.doesNotMatch(html, /Or ask for a free re-measure/);
   const t = flat(html);
   assert.ok(t.indexOf("ahead of others") < t.indexOf("29 USDC"));
 });
 
-test("2 /sellers/plan section order: covers, price table, pay, free; not reserve", () => {
+test("2 /sellers/plan section order: covers, verdict, price table, pay, details, free; not reserve", () => {
   const html = flat(renderToStaticMarkup(createElement(SellerPlanArticle, { initialHost: "shop.example", status: status() })));
   const covers = html.indexOf("What the plan covers");
+  const verdict = html.indexOf("Paying does not buy a better verdict");
   const table = html.indexOf("Paid to this host in the last 30 days");
   const pay = html.indexOf("Pay for this host");
+  const details = html.indexOf("Pay from your own code");
   const free = html.indexOf("Ask for a free re-measure");
-  assert.ok(covers > 0 && covers < table && table < pay && pay < free);
+  assert.ok(covers > 0 && covers < table && table < verdict && verdict < pay && pay < details && details < free);
   assert.doesNotMatch(html, /Reserve a place/);
   assert.doesNotMatch(html, /Record interest/);
-  assert.match(html, /Pay from your own code/);
+  const raw = renderToStaticMarkup(createElement(SellerPlanArticle, { initialHost: "shop.example", status: status() }));
+  assert.match(raw, /id="pay"/);
+  assert.match(raw, /id="free-remeasure"/);
 });
 
 test("3 seller_plan interest form is gone from /sellers/plan source", () => {
@@ -59,19 +68,44 @@ test("3 seller_plan interest form is gone from /sellers/plan source", () => {
   assert.match(src, /interest="seller_retest"/);
 });
 
+const PAUSED_FOUR = (body: string) => {
+  assert.match(body, /one-off paid priority re-measure is paused/i);
+  assert.match(body, /No payment is taken/i);
+  assert.match(body, /place ahead of other requests that\s+a seller plan gives is not affected/i);
+  assert.match(body, /free re-measure.*stays open/i);
+};
+
 test("4 paused copy appears once per page in static markup", () => {
   const paused = /one-off paid priority re-measure is paused/gi;
-  const plan = flat(renderToStaticMarkup(createElement(SellerPlanArticle, { initialHost: "shop.example", status: status() })));
-  assert.equal(plan.match(paused)?.length, 1);
-  const seller = flat(renderToStaticMarkup(createElement(PriorityRetestLine, { host: "shop.example" })));
-  assert.equal(seller.match(paused)?.length, 1);
+  const planHost = flat(renderToStaticMarkup(createElement(SellerPlanArticle, { initialHost: "shop.example", status: status() })));
+  assert.equal(planHost.match(paused)?.length, 1);
+  PAUSED_FOUR(planHost);
+  const planNoHost = flat(renderToStaticMarkup(createElement(SellerPlanArticle, { initialHost: "", status: null })));
+  assert.equal(planNoHost.match(paused)?.length, 1);
+  PAUSED_FOUR(planNoHost);
+  const sellerPaused = flat(renderToStaticMarkup(createElement(PriorityRetestLine, { host: "shop.example", paused: true })));
+  assert.equal(sellerPaused.match(paused)?.length, 1);
+  PAUSED_FOUR(sellerPaused);
+  const sellerOpen = flat(renderToStaticMarkup(createElement(PriorityRetestLine, { host: "shop.example", paused: false })));
+  assert.equal(sellerOpen.match(paused)?.length ?? 0, 0);
+  assert.match(sellerOpen, /Need a sooner re-measure/);
+  const planOpen = flat(
+    renderToStaticMarkup(createElement(SellerPlanArticle, { initialHost: "shop.example", status: status(), priorityRetestPaused: false })),
+  );
+  assert.equal(planOpen.match(paused)?.length ?? 0, 0);
+  assert.match(planOpen, /Need a sooner purchase/);
   const sellersIndex = readFileSync("src/app/sellers/page.tsx", "utf8").replace(/\s+/g, " ");
   assert.equal(sellersIndex.match(paused)?.length, 1);
 });
 
-test("5 h1 date matches last bought across chains, not Base-only attempt", () => {
+test("5 h1 and page title match last bought across chains when cache predates other chains", () => {
   const detail = {
-    summary: { lastAttemptAt: "2026-11-28T12:00:00Z" },
+    host: "api.exa.ai",
+    summary: { lastAttemptAt: "2026-11-28T12:00:00Z", listings: 1, notTried: 0 },
+    fetchedAt: "2026-12-24T00:00:00Z",
+    sellerView: { delivered: 1, seller: 0, none: 0 },
+    selectedBy: { census: 0, retest: 0 },
+    hasConfirmedSeller: false,
     listings: [
       {
         latest: { facts: { status: "settled", attemptedAt: "2026-11-28T12:00:00Z" } },
@@ -79,6 +113,14 @@ test("5 h1 date matches last bought across chains, not Base-only attempt", () =>
         otherChain: null,
       },
     ],
+    cacheView: {
+      listingsTotal: 1,
+      headline: { at: "2026-11-28T12:00:00Z", chain: null },
+      otherChainSummary: null,
+      deliveryCalendar: null,
+      lastBoughtAt: "2026-11-28T12:00:00Z",
+      lastBoughtChain: undefined,
+    },
   } as unknown as SellerDetail;
   const extra = [
     {
@@ -92,17 +134,66 @@ test("5 h1 date matches last bought across chains, not Base-only attempt", () =>
   assert.equal(bought.at, "2026-12-24T00:00:00Z");
   assert.equal(bought.chain, "Arbitrum One");
   const h1 = sellerHeading("api.exa.ai", bought.at, bought.chain);
+  const title = sellerPageTitle("api.exa.ai", bought.at);
   assert.match(h1, /last bought 2026-12-24 on Arbitrum One/);
+  assert.match(title, /last bought 2026-12-24/);
+  assert.equal(sellerHeading("api.exa.ai", bought.at, bought.chain), h1);
+  assert.match(sellerPageTitle("api.exa.ai", bought.at), /2026-12-24/);
   const attempt = sellerHeadline(detail);
   assert.equal(attempt.at, "2026-11-28T12:00:00Z");
   assert.notEqual(h1, sellerHeading("api.exa.ai", attempt.at, attempt.chain));
 });
 
-test("6 TrackedLink: left and middle click count once each; right click does not double left", () => {
-  const src = readFileSync("src/components/site/TrackedLink.tsx", "utf8");
-  assert.match(src, /e\.button === 1/);
-  assert.match(src, /onAuxClick=\{onAuxClick\}/);
+test("6 TrackedLink: left and middle click count once each; right click does not", async () => {
+  const events: { e: string; p: string; r: string }[] = [];
+  const dom = new JSDOM("<!doctype html><html><body><div id=root></div></body></html>", {
+    url: "https://vet402.com/pricing",
+    pretendToBeVisual: true,
+  });
+  const { window } = dom;
+  const g = globalThis as unknown as Record<string, unknown>;
+  g.window = window;
+  g.document = window.document;
+  g.self = window;
+  g.MouseEvent = window.MouseEvent;
+  Object.defineProperty(globalThis, "navigator", { value: window.navigator, configurable: true });
+  g.IS_REACT_ACT_ENVIRONMENT = true;
+  window.navigator.sendBeacon = () => false;
+  globalThis.fetch = async (_input, init) => {
+    try {
+      const body = typeof init?.body === "string" ? JSON.parse(init.body) : null;
+      if (body?.e) events.push(body);
+    } catch {
+      /* ignore */
+    }
+    return new Response(null, { status: 204 });
+  };
+
+  const rootEl = window.document.getElementById("root")!;
+  const root = createRoot(rootEl);
+  await act(async () => {
+    root.render(
+      createElement(TrackedLink, {
+        href: "/sellers/plan",
+        event: "seller_plan_click",
+        props: { target: "pricing" },
+        children: "Plan",
+      }),
+    );
+  });
+  const link = rootEl.querySelector("a")!;
+  link.dispatchEvent(new window.MouseEvent("click", { bubbles: true, button: 0 }));
+  link.dispatchEvent(new window.MouseEvent("auxclick", { bubbles: true, button: 1 }));
+  link.dispatchEvent(new window.MouseEvent("auxclick", { bubbles: true, button: 2 }));
+  link.dispatchEvent(new window.MouseEvent("contextmenu", { bubbles: true, button: 2 }));
+  await new Promise((r) => setTimeout(r, 20));
+  assert.equal(events.filter((e) => e.e === "seller_plan_click").length, 2);
   assert.equal(sellerPlanClickSource("pricing"), "pricing");
   assert.ok(SELLER_PLAN_CLICK_PLACEMENTS.has("rely_facts"));
+  const src = readFileSync("src/components/site/TrackedLink.tsx", "utf8");
+  assert.match(src, /e\.button === 1/);
+  assert.match(src, /e\.button !== 0/);
+  assert.match(src, /onAuxClick=\{onAuxClick\}/);
   assert.doesNotMatch(src, /onContextMenu/);
+  root.unmount();
 });

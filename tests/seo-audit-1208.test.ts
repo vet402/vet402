@@ -71,7 +71,7 @@ test("titles: last bought is the newest settled purchase, not the newest attempt
   >;
   assert.equal(sellerLastBoughtAt(none), null);
   const page = read("src/app/sellers/[host]/page.tsx");
-  assert.match(page, /sellerPageTitle\(host, lastBoughtAt\)/);
+  assert.match(page, /sellerPageTitle\(host, boughtHeadForMeta\.at\)/);
 });
 
 test("P1-5: a host with zero settled purchases stays out; a host with one settled purchase stays in", () => {
