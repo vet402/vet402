@@ -302,7 +302,7 @@ test("pay_if_trusted: with vet402 down, a second call still says that the first 
   assert.equal(w.moved(), PRICE);
 });
 
-test("VET402_PAYMENT_JOURNAL=off keeps nothing on disk", async () => {
+test("VET402_PAYMENT_JOURNAL=off with VET402_SPEND_DIR=off forgets the payment after a restart", async () => {
   const w: Any = createOfficialWorld();
   await session(w, async (call, restart) => {
     await call("safe_pay", { url: `${SELLER}/v2/drop` });
@@ -344,11 +344,12 @@ for (const [tool, args] of [
   test(`${tool}: a refusal from broken spend settings still names the earlier payment for the same request`, async () => {
     const w: Any = createOfficialWorld();
     await session(w, async (call, restart) => {
-      await call(tool, args(w, "/v2/drop"));
+      const first = await call(tool, args(w, "/v2/drop"));
       await restart();
       const again = await call(tool, args(w, "/v2/drop"));
       assert.deepEqual(again.refuse_reasons ?? again.reason_codes, ["spend_rules_unreadable"]);
-      assert.notEqual(again.payment_state, "not_paid");
+      assert.equal(first.payment_state, "may_have_paid");
+      assert.equal(again.payment_state, "may_have_paid");
       const other = await call(tool, args(w, "/v2/quote"));
       assert.equal(other.payment_state, "not_paid");
     }, {}, { VET402_SPEND_RULES: "0" });
