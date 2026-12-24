@@ -427,7 +427,7 @@ function latestSiblingL2Readable(
 export type L2DeliveryPick = { delivery: PurchaseInput; fromSibling: boolean; staleMismatchOverride?: boolean };
 
 function l2ReadingContextOf(p: PurchaseInput): L2ReadingContext {
-  return { answerCheck: p.answerCheck, challengeDocument: p.challengeDocument };
+  return { answerCheck: p.answerCheck };
 }
 
 function l2ReadingForPurchase(p: PurchaseInput, catalogDeclaredSchema: unknown): string | null {

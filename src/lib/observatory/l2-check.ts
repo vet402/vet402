@@ -764,26 +764,7 @@ export function legacyL2SchemaOf(input: {
  */
 export type L2ReadingContext = {
   answerCheck?: unknown;
-  challengeDocument?: unknown;
 };
-
-/** purchase-evidence.ts の PURCHASE_EVIDENCE_VERSION と同じ値（この純関数のファイルは他を読まない。試験で一致を固定する）。 */
-export const L2_EVIDENCE_ENVELOPE_VERSION = 1;
-
-function challengeDocumentForBinary(challenge: unknown): unknown {
-  const rec = asPlain(challenge);
-  if (!rec) return challenge ?? {};
-  if (Array.isArray(rec.accepts)) return challenge;
-  const doc = rec.document;
-  if (doc === undefined) return challenge;
-  const v = rec.v;
-  const protocol = rec.protocol;
-  const looksLikeEvidenceEnvelope =
-    v === L2_EVIDENCE_ENVELOPE_VERSION &&
-    (protocol === "x402" || protocol === "mpp" || typeof rec.httpStatus === "number" || typeof rec.source === "string");
-  if (!looksLikeEvidenceEnvelope) return challenge;
-  return doc ?? {};
-}
 
 export function binaryKindExactPassOf(answerCheck: unknown): boolean {
   if (!answerCheck || typeof answerCheck !== "object" || Array.isArray(answerCheck)) return false;
@@ -801,6 +782,10 @@ export function binaryKindExactPassOf(answerCheck: unknown): boolean {
   return false;
 }
 
+/**
+ * 宣言（402 か目録）と届いた本文の型の突き合わせは、購入の後の検査（answer-check/binary-kind.ts）が済ませて
+ * 購入の行に残している。pass は宣言が読めた時にしか付かないので、ここで非公開の 402 の原本を読み直さない。
+ */
 export function binaryNoDeclarationReadsAsMatch(
   row: { l2Schema: string | null },
   ctx: L2ReadingContext,
@@ -808,9 +793,6 @@ export function binaryNoDeclarationReadsAsMatch(
 ): boolean {
   if (row.l2Schema !== "no_declaration") return false;
   if (catalogDeclaresOutput(catalogDeclaredSchema)) return false;
-  const doc = challengeDocumentForBinary(ctx.challengeDocument);
-  const mt = binaryMediaTypeFromDocument(doc) ?? binaryMediaTypeFromCatalog(catalogDeclaredSchema);
-  if (!mt || !binaryMediaTypeIsSupported(mt)) return false;
   return binaryKindExactPassOf(ctx.answerCheck);
 }
 

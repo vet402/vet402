@@ -1,8 +1,6 @@
 // ============================================================
 // L2 バイナリ宣言（2026-12-24.3）: 購入の読み直し・古い不一致の置き換え。
 // ============================================================
-import { L2_EVIDENCE_ENVELOPE_VERSION } from "@/lib/observatory/l2-check";
-import { PURCHASE_EVIDENCE_VERSION } from "@/lib/observatory/purchase-evidence";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
@@ -32,10 +30,6 @@ const pass = (h: number): ProbeInput => ({
   payTo: "declared",
 });
 const PROBES = [pass(1), pass(3)];
-
-const QR_402 = {
-  accepts: [{ outputSchema: { type: "string", contentMediaType: "image/png" } }],
-};
 
 const CDP_BAZAAR_DECLARED_SCHEMA = {
   type: "object",
@@ -138,7 +132,6 @@ test("catalog example contentMediaType only は JSON 出力を宣言していな
 test("no_declaration + answerCheck binary_kind pass exact → ALLOW・l2_conform・l2_conform_binary_media", () => {
   const row = delivered(2, {
     answerCheck: answerCheckBinaryPass(),
-    challengeDocument: QR_402,
     bodyHead: PNG_HEAD,
   });
   const { d, facts, out } = decideInput([row]);
@@ -192,7 +185,6 @@ test("兄弟が保存 match だけ（バイナリ無し）→ 古い unexplained
 test("binary conform は l2ObservedAt に attemptedAt を載せる", () => {
   const row = delivered(2, {
     answerCheck: answerCheckBinaryPass(),
-    challengeDocument: QR_402,
     bodyHead: PNG_HEAD,
   });
   const { facts } = decideInput([row]);
@@ -204,13 +196,12 @@ test("image/png 宣言だが本文が HTML → 合格にしない", () => {
     answerCheck: {
       verdicts: [{ check: "binary_kind", result: "not_checked", reason: "binary_text_body" }],
     },
-    challengeDocument: QR_402,
     bodyHead: "<html></html>",
   });
   const reading = l2ReadingOf(
     { l2Schema: row.l2Schema, l2Detail: row.l2Detail, bodyHead: row.bodyHead, contentType: row.contentType },
     null,
-    { answerCheck: row.answerCheck, challengeDocument: row.challengeDocument },
+    { answerCheck: row.answerCheck },
   );
   assert.notEqual(reading, "match");
   const { facts } = decideInput([row]);
@@ -218,11 +209,11 @@ test("image/png 宣言だが本文が HTML → 合格にしない", () => {
 });
 
 test("answerCheck 無し → 読み直しで match にしない", () => {
-  const row = delivered(2, { challengeDocument: QR_402, bodyHead: PNG_HEAD });
+  const row = delivered(2, { bodyHead: PNG_HEAD });
   const reading = l2ReadingOf(
     { l2Schema: row.l2Schema, l2Detail: row.l2Detail },
     null,
-    { challengeDocument: row.challengeDocument },
+    {},
   );
   assert.equal(reading, "no_declaration");
 });
@@ -231,7 +222,6 @@ test("binary_kind pass だが exact でない → match にしない", () => {
   assert.equal(binaryKindExactPassOf(answerCheckBinaryPass(false)), false);
   const row = delivered(2, {
     answerCheck: answerCheckBinaryPass(false),
-    challengeDocument: QR_402,
   });
   const { facts } = decideInput([row]);
   assert.notEqual(facts.l2.status, "conform");
@@ -247,7 +237,6 @@ test("最新が unexplained mismatch のとき、それより古い conform は�
       reason: null,
     },
     answerCheck: answerCheckBinaryPass(),
-    challengeDocument: QR_402,
   });
   const latest = delivered(2, {
     l2Schema: "mismatch",
@@ -332,7 +321,6 @@ test("新しい購入が別 network → 古い不一致のまま WARN", () => {
     ...delivered(2, {
       l2Schema: "match",
       answerCheck: answerCheckBinaryPass(),
-      challengeDocument: QR_402,
       network: "eip155:8453",
     }),
     siblingListing: true,
@@ -376,7 +364,6 @@ test("欠けたキーのある mismatch → 変わらない BLOCK", () => {
     ...delivered(2, {
       l2Schema: "match",
       answerCheck: answerCheckBinaryPass(),
-      challengeDocument: QR_402,
     }),
     siblingListing: true,
     endpointId: "bbbbbbbb-bbbb-4bbb-bbbb-bbbbbbbbbbbb",
@@ -398,15 +385,9 @@ test("JSON の宣言がある掲載 → バイナリ読み直しは効かない"
   };
   const row = delivered(2, {
     answerCheck: answerCheckBinaryPass(),
-    challengeDocument: QR_402,
   });
   const reading = l2ReadingOf({ l2Schema: "no_declaration", l2Detail: row.l2Detail }, DECL, {
     answerCheck: row.answerCheck,
-    challengeDocument: row.challengeDocument,
   });
   assert.equal(reading, "no_declaration");
-});
-
-test("証拠の包みの版は purchase-evidence.ts と同じ", () => {
-  assert.equal(L2_EVIDENCE_ENVELOPE_VERSION, PURCHASE_EVIDENCE_VERSION);
 });
