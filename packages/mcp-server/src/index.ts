@@ -827,7 +827,8 @@ server.tool(
         setup: spendSetup,
         url: payUrl,
         method: "GET",
-        resourceId: payUrl !== "" ? await resourceIdFromUrl("GET", payUrl) : "",
+        // Only a refusal can get an approval link. After a payment nothing here may stand between the buyer and the answer.
+        resourceId: out.payment_state === "not_paid" && payUrl !== "" ? await resourceIdFromUrl("GET", payUrl) : "",
         payer: signer?.address ?? "",
         solanaPayee: false,
         fetch,

@@ -20,4 +20,6 @@ const r = await callMcpTool(
   env,
   { findPayFlow: true, sellerUsd: 0.01, timeoutMs: 60_000, unsetEnv: ["DATABASE_URL"] },
 );
-process.stdout.write(String(r.signCount));
+process.stdout.write(
+  JSON.stringify({ signCount: r.signCount, reason_codes: r.payload?.reason_codes, payment_state: r.payload?.payment_state, spent_usd: r.payload?.spent_usd }),
+);

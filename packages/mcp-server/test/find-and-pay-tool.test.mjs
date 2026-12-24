@@ -156,6 +156,22 @@ test("C buy with spend dir off signs 0", async () => {
   assert.deepEqual(out.reason_codes, ["spend_ledger_unreadable"]);
 });
 
+test("C buy with a spend directory but no ledger object: the tool itself refuses before the SDK is asked", async () => {
+  resetSessionSpendForTests();
+  const { env, spendSetup } = setup();
+  const w = findBuyWorld({ [SELLER_A]: basicSeller(0) });
+  let asked = 0;
+  const out = await runFindAndPayTool({ q: FIND_Q, mode: "buy" }, {
+    ...toolDeps(w, { env, spendSetup: { ...spendSetup, ledger: undefined } }),
+    env,
+    loadSdk: async () => ({ quoteFindAndBuy: async () => { asked += 1; }, buyFindAndBuy: async () => { asked += 1; } }),
+  });
+  assert.equal(asked, 0);
+  assert.equal(w.signs.length, 0);
+  assert.equal(out.payment_state, "not_paid");
+  assert.deepEqual(out.reason_codes, ["spend_ledger_unreadable"]);
+});
+
 test("L session: safe_pay then find_and_pay buy respects shared cap", async () => {
   resetSessionSpendForTests();
   const { env, spendSetup } = setup();

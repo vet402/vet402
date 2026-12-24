@@ -278,7 +278,9 @@ serialTest("stdio restart after paid same q: the new process signs 0", async () 
     env: { ...process.env, DATABASE_URL: undefined },
   });
   assert.equal(out.status, 0, out.stderr || out.stdout);
-  assert.equal(Number(out.stdout.trim()), 0);
+  assert.deepEqual(JSON.parse(out.stdout), {
+    signCount: 0, reason_codes: ["previous_payment_settled"], payment_state: "paid", spent_usd: 0,
+  });
 });
 
 serialTest("stdio quote then buy with quote_id paid signs once", async () => {

@@ -34,7 +34,7 @@ const mutations = [
   }`,
         "  const ledger = deps.spendSetup.ledger as SpendLedger | undefined;",
       ),
-    expectFail: /C buy with spend dir off|§10 C stdio spend dir off buy/,
+    expectFail: /C buy with a spend directory but no ledger object/,
   },
   {
     name: "session_spend_dummy_container",
@@ -106,6 +106,7 @@ if (baseline.status !== 0) {
 
 let failed = 0;
 const original = readFileSync(TARGET, "utf8");
+process.on("exit", () => writeFileSync(TARGET, original));
 for (const m of mutations) {
   const mutated = m.apply(original);
   if (mutated === original) {
