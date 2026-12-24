@@ -6,7 +6,7 @@
 //  2. delivered のバケツは l1.delivered に入る式（asyncResultDeliveredPredicate と同じ asyncMetaDeliveredSql）。
 //  3. 和: accepted202 + noAnswer = settledResultUnseen、バケツの和 = settledAccepted202、settledAccepted202 − delivered = accepted202。
 //  4. 発効（2026-12-08.2）より前の fetchedAt は not_followed（判定と同じく数えない）。
-//  5. 既定の export の 21 列・月次凍結の列は変えない。include は 1 つだけ。
+//  5. 既定の export の 22 列・月次凍結の列は変えない。include は 1 つだけ。
 //  6. 既存の公開の数（attempts・settled・delivered・inconclusive・settledNotDelivered・settledResultUnseen）は動かない。
 //
 // DB の試験: TEST_DATABASE_URL=postgres://localhost/<試験用> npx tsx --test --test-force-exit tests/async-result-public.test.ts
@@ -66,8 +66,8 @@ test("state の形: 行から 2 つの形を作る・欠けた列は 0", () => {
   assert.deepEqual(Object.keys(r.asyncResultFollow).sort(), ["settledAccepted202", ...ASYNC_RESULT_PUBLIC_BUCKETS].sort());
 });
 
-test("export: 既定は 21 列のまま・include=async_result だけ末尾に 2 列", () => {
-  assert.equal(EXPORT_CSV_COLUMNS.length, 21);
+test("export: 既定は 22 列のまま・include=async_result だけ末尾に 2 列", () => {
+  assert.equal(EXPORT_CSV_COLUMNS.length, 22);
   assert.equal((EXPORT_CSV_COLUMNS as readonly string[]).includes("async_result"), false);
   assert.deepEqual(ledgerExportCsvShape(false).columns, EXPORT_CSV_COLUMNS);
   const s = ledgerExportCsvShape(false, true);
@@ -227,7 +227,7 @@ if (!TEST_DB) {
       assert.equal(rows.filter((r) => r.async_result === b).length, f[b], `export の ${b}`);
     }
     assert.equal(rows.filter((r) => r.async_result !== null && !(r.status === "settled" && Number(r.http_status_paid) === 202)).length, 0);
-    // 既定の export は 21 列のまま。
+    // 既定の export は 22 列のまま。
     const plain = await readLedgerExportRows(db, { kind: "rolling_days", days: 366 });
     assert.deepEqual(plain.columns, EXPORT_CSV_COLUMNS);
     assert.equal("async_result" in (plain.rows[0] ?? {}), false);

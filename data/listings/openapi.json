@@ -13416,7 +13416,7 @@
             }
           },
           {
-            "description": "When set to `erc8004_agent`, appends that column after `response_bytes` on every row.\nWhen set to `async_result`, appends `result_unseen` and `async_result` instead.\nThe default export without this parameter keeps the frozen 21 columns.\n",
+            "description": "When set to `erc8004_agent`, appends that column after `endpoint_id` on every row.\nWhen set to `async_result`, appends `result_unseen` and `async_result` instead.\nThe default export without this parameter keeps the frozen 22 columns.\n",
             "in": "query",
             "name": "include",
             "required": false,

@@ -87,11 +87,6 @@ export type ListingInput = {
    * （src/lib/surface-canary/ledger.ts）。窓の中に在れば数の比較を控える。
    */
   ledgerUnplaced?: Record<string, string>[];
-  /**
-   * 同じ resource_key と network の endpoint が L0 export に 2 つ以上ある（台帳 export に endpoint_id が無く、
-   * 行をこの掲載に一意に付けられない）。呼び手は buildResourceNetworkEndpointCounts（ledger.ts）から足す。
-   */
-  ledgerPlacementAmbiguous?: boolean;
   /** 台帳を読んだ時刻（x-vet402-retrieved-at）。これより後の購入は台帳に無くて当然なので数の比較を控える */
   ledgerRetrievedAt: string | null;
   l0Row: Fetched<Record<string, string>>;
@@ -331,12 +326,10 @@ export function compareListing(x: ListingInput, reg: Registry): { checks: Check[
   const win = ledger && Number.isFinite(scoredAt) ? ledger.filter((r) => inWindow(r.attempted_at)) : null;
   const unknownStatus = win?.filter((r) => !SIGNED.has(r.status) && !UNSIGNED.has(r.status)) ?? [];
   const unplacedInWindow = Number.isFinite(scoredAt) ? unplaced.filter((r) => inWindow(r.attempted_at)) : unplaced;
-  const ambiguousLedger = x.ledgerPlacementAmbiguous === true;
   const countsComparable =
     d &&
     win &&
     !subjectElsewhere &&
-    !ambiguousLedger &&
     unplacedInWindow.length === 0 &&
     !nearEdge &&
     !afterLedgerRead &&
@@ -347,9 +340,7 @@ export function compareListing(x: ListingInput, reg: Registry): { checks: Check[
       ? "ledger not read"
       : subjectElsewhere
         ? `decision answers for endpoint ${subjectElsewhere} of the same resource, not this listing`
-        : ambiguousLedger
-          ? "2 or more listings share the same resource_key and network (the ledger export has no endpoint_id to place rows on one listing)"
-          : unplacedInWindow.length > 0
+        : unplacedInWindow.length > 0
           ? `${unplacedInWindow.length} ledger rows of this resource_key are on a network none of its endpoints list (the export has no endpoint_id to place them)`
           : nearEdge
             ? "a ledger row sits within 2 h of the 30-day window edge"

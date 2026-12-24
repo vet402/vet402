@@ -67,7 +67,8 @@ test("列: 既存 11 列はそのまま、追加は末尾だけ（2026-09-20 の
   assert.deepEqual(EXPORT_CSV_COLUMNS.slice(14, 16), ["request_query", "request_query_sha256"]);
   assert.deepEqual(EXPORT_CSV_COLUMNS.slice(16, 18), ["confirmed_units", "purchase_id"]);
   assert.deepEqual(EXPORT_CSV_COLUMNS.slice(18, 19), ["l2_reading"]);
-  assert.deepEqual(EXPORT_CSV_COLUMNS.slice(19), ["response_sha256", "response_bytes"]);
+  assert.deepEqual(EXPORT_CSV_COLUMNS.slice(19, 21), ["response_sha256", "response_bytes"]);
+  assert.deepEqual(EXPORT_CSV_COLUMNS.slice(21), ["endpoint_id"]);
   assert.deepEqual([...EXPORT_CSV_OPTIONAL_COLUMNS], ["erc8004_agent"]);
   assert.deepEqual([...EXPORT_CSV_COLUMNS_SINCE_2026_09_20], EXPORT_CSV_COLUMNS.slice(11, 14));
   assert.deepEqual([...EXPORT_CSV_COLUMNS_SINCE_2026_09_21], EXPORT_CSV_COLUMNS.slice(14, 16));

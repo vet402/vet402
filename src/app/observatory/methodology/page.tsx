@@ -1149,7 +1149,8 @@ export default async function ObservatoryMethodologyPage() {
           body vet402 read (the bytes as received, not the body text republished). Blank means the row holds
           no record; <code>0</code> on <code>response_bytes</code> means an empty body was read completely.
           Filled only when vet402 read the paid response body through to the end (not when the read hit the cap or
-          stopped partway).
+          stopped partway). The column <code>endpoint_id</code> (since 2026-12-25) is the listing id for the
+          purchase, the same UUID as <code>/observatory/e/&lt;id&gt;</code> and the endpoint the decision answers for.
         </p>
         <p className="doc-p">
           <strong>Endpoints with a delivery (since 2026-11-26).</strong>{" "}
@@ -1455,7 +1456,7 @@ export default async function ObservatoryMethodologyPage() {
           <code>erc8004_agent</code> column (since 2026-11-17) as the last column when requested with{" "}
           <code>?include=erc8004_agent</code>; it carries the CAIP agent id for that rule on each
           purchase row, empty when there is no match. The default export without that query keeps the
-          frozen 21 columns. Off-chain feedback
+          frozen 22 columns. Off-chain feedback
           JSON for matched purchases is at{" "}
           <code>/api/v1/observatory/erc8004/feedback/&#123;purchase_id&#125;</code> (schema{" "}
           <code>ars-evidence/0.1</code>); weekly rollups at{" "}

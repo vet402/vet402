@@ -143,7 +143,8 @@ export async function readLedgerExportRows(
            pu.id::text AS purchase_id,
            ${sql.raw(l2ReadingColumnsSql("pu"))},
            (${sql.raw(responseSha256Sql("pu"))}) AS response_sha256,
-           (${sql.raw(responseBytesSql("pu"))}) AS response_bytes
+           (${sql.raw(responseBytesSql("pu"))}) AS response_bytes,
+           e.id::text AS endpoint_id
            ${sql.raw(extraSelectSql)},
            CASE WHEN pu.l2_schema = 'mismatch' THEN e.declared_schema END AS l2_declared_schema
     FROM x402_l1_purchases pu

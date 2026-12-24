@@ -92,6 +92,8 @@ const COLUMN_NOTES: Record<(typeof EXPORT_CSV_COLUMNS)[number], string> = {
     "lowercase hex SHA-256 of the paid response body bytes vet402 read. The body itself is not published. Blank when the row holds no record. Filled only when vet402 read the paid response body through to the end (not when the read hit the cap or stopped partway).",
   response_bytes:
     "byte length of that same body sequence. 0 means an empty body was read. Blank when the row holds no record. Filled only when vet402 read the paid response body through to the end (not when the read hit the cap or stopped partway).",
+  endpoint_id:
+    "the listing id for the purchase (a UUID). Same value as /observatory/e/<id> and the endpoint the decision reads. Carries no payer, payee or amount.",
 };
 
 export function bundleReadme(retrievedDay: string | null): string {

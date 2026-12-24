@@ -1,7 +1,7 @@
 // ============================================================
 // 月次の購入台帳凍結（F5・2026-11-27）。11 月分は 2026-12-01 00:00 UTC から公開する。
 //
-// 凍結の内容は export.csv の既定 21 列・attempted_at 昇順（同時刻は purchase_id 昇順）と同じ。
+// 凍結の内容は export.csv の既定 22 列・attempted_at 昇順（同時刻は purchase_id 昇順）と同じ。
 // 2026-11-30 から: 新しく作る凍結は末尾に配達の 3 列（delivery・delivery_reason・payload_non_empty）を足す
 // （LEDGER_FREEZE_DELIVERY_COLUMNS）。delivery.csv は 366 日の窓で、凍結した月の「届いた」が約 1 年後に読めなく
 // なるため。既にある凍結（2026-10 など）は書き換えない。どちらの形かは summary.columns が正（読む側はそれを使う）。
@@ -25,7 +25,7 @@ const YEAR_MAX = 2100;
 /** この日より前の日次 root には月次行を足さない（過去の封印 root を変えない）。 */
 export const MONTHLY_FREEZE_ANCHOR_FROM_DAY = "2026-12-01";
 
-/** 2026-11-30 以降に作る凍結の列: export.csv の既定 21 列 + 配達の 3 列。 */
+/** 2026-11-30 以降に作る凍結の列: export.csv の既定 22 列 + 配達の 3 列。 */
 export const MONTHLY_FREEZE_COLUMNS_WITH_DELIVERY = [...EXPORT_CSV_COLUMNS, ...LEDGER_FREEZE_DELIVERY_COLUMNS] as const;
 export { LEDGER_FREEZE_DELIVERY_COLUMNS as MONTHLY_FREEZE_DELIVERY_COLUMNS };
 

@@ -1335,7 +1335,8 @@ paths:
         `settlement_source` (since 2026-09-20), `request_query`,
         `request_query_sha256` (since 2026-09-21), `confirmed_units`
         (since 2026-09-29), `purchase_id` (since 2026-09-29), `l2_reading`
-        (since 2026-09-29), `response_sha256`, `response_bytes` (since 2026-11-24).
+        (since 2026-09-29), `response_sha256`, `response_bytes` (since 2026-11-24),
+        `endpoint_id` (since 2026-12-25).
         With `?include=erc8004_agent`, one more column is appended:
         `erc8004_agent` (since 2026-11-17). With `?include=async_result`, two
         columns are appended: `result_unseen`, `async_result` (since 2026-12-08).
@@ -1466,6 +1467,10 @@ paths:
           completely. Blank when the row holds no record. Blank is not `0`.
           Filled only when vet402 read the paid response body through to the
           end (not when the read hit the cap or stopped partway).
+        - `endpoint_id` — the listing id for the purchase (a UUID vet402
+          assigns to the endpoint row; same value as `/observatory/e/<id>` and
+          the endpoint keys on `/api/v1/resources/.../decision`). It carries no
+          payer, payee or amount.
         - `erc8004_agent` — only when `?include=erc8004_agent` is set: when the
           row's `pay_to` exactly matches the owner or `agentWallet` of an agent
           in vet402's Base ERC-8004 Identity Registry index, the CAIP id
@@ -1499,9 +1504,9 @@ paths:
             type: string
             enum: [erc8004_agent, async_result]
           description: |
-            When set to `erc8004_agent`, appends that column after `response_bytes` on every row.
+            When set to `erc8004_agent`, appends that column after `endpoint_id` on every row.
             When set to `async_result`, appends `result_unseen` and `async_result` instead.
-            The default export without this parameter keeps the frozen 21 columns.
+            The default export without this parameter keeps the frozen 22 columns.
       responses:
         "200":
           description: CSV, oldest attempt first

@@ -62,7 +62,10 @@ import { exportDisallowedMethodHandlers, headFromGet } from "@/lib/api/method-no
  *
  * 2026-11-17（段階 B）: `?include=` で任意の末尾列を足せる（export-csv-ledger-shape.ts）。既定の 19 列は変えない。
  *
- * 2026-12-08: `?include=async_result` で末尾に 2 列（result_unseen・async_result。async-result-public.ts）。既定の 21 列は変えない。
+ * 2026-12-08: `?include=async_result` で末尾に 2 列（result_unseen・async_result。async-result-public.ts）。既定の 22 列は変えない。
+ *
+ * 2026-12-25: さらに末尾に 1 列。既存の 21 列は変えていない（当時の response_bytes までの並びはそのまま）。
+ *   endpoint_id           購入の出品 id（UUID）。/observatory/e/<id> と同じ。判定が endpoint 単位で数えるのと同じ鍵。
  *   result_unseen  settled の行で、vet402 が結果を見届けていない（202 か HTTP の答えなし・取りに行って届いた 202 を除く）なら true。
  *   async_result   settled の 202 の行で、結果を後で取りに行った結果（delivered / pending / … / not_followed）。他の行は空。
  *

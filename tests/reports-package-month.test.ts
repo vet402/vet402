@@ -358,7 +358,7 @@ function deliveryFreezeInput(month = "2026-11") {
   return { summary, csvBody };
 }
 
-test("凍結の列の形: 既定の 21 列か、末尾に配達の 3 列を足した物だけ", () => {
+test("凍結の列の形: 既定の 22 列か、末尾に配達の 3 列を足した物だけ", () => {
   assert.equal(monthlyFreezeColumnsKind(EXPORT_CSV_COLUMNS), "export");
   assert.equal(monthlyFreezeColumnsKind(MONTHLY_FREEZE_COLUMNS_WITH_DELIVERY), "export_with_delivery");
   assert.deepEqual(MONTHLY_FREEZE_COLUMNS_WITH_DELIVERY.slice(0, EXPORT_CSV_COLUMNS.length), [...EXPORT_CSV_COLUMNS]);
@@ -416,7 +416,7 @@ test("配達の列を持つ凍結: 束の CSV の見出しは凍結の列のま�
     assert.doesNotMatch(text, /[—–;]/, `${rel} has a dash or semicolon`);
     assert.doesNotMatch(text, /\b(we|our|us)\b/i, `${rel} uses first person plural`);
   }
-  // 21 列の凍結の説明には 3 列の文を足さない。
+  // 22 列の凍結の説明には 3 列の文を足さない。
   const legacy = buildMonthlyReportBundleFiles(fixtureInput());
   assert.doesNotMatch(legacy["zenodo/README.md"]!, /delivery_reason/);
 });
