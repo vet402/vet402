@@ -351,7 +351,7 @@ export function coverage7dMeetsTarget(measured: number, activeEndpoints: number)
  * 7 日の 79 回（全部 HTTP 200）の 1 回あたりの件数・所要時間・打ち切りを、後から誰も数えられなかった。
  * docs/ops/l0-throughput.md はこの行を数えて書き直す。URL・出品の識別子は載せない（件数だけ）。
  */
-/** coverage cron: 主（と逃げ道）の候補 SELECT が切れて 1 件も測れなかったときだけ HTTP 500 にする。 */
+/** coverage cron: 主の候補 SELECT が切れ、逃げ道でも 1 件も測れなかった（probed=0）ときだけ HTTP 500 にする。 */
 export function l0CoverageCronShould500NoCandidates(summary: { capped: readonly string[]; probed: number }): boolean {
   return summary.capped.includes("candidate_select") && summary.probed === 0;
 }
