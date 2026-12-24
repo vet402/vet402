@@ -13,8 +13,10 @@ import { callMcpTool, callMcpToolSequence } from "./helpers/call-mcp-tool.mjs";
 import { startMockPublicApprovalMcp, okApprovalBody } from "./helpers/mock-public-approval-mcp.mjs";
 import { rulesFile, RESOURCE_ID, PAYEE, PAYER_ADDR, okAccept } from "../../sdk/test/_spend-ledger-pay-harness.mjs";
 import { parseSpendLedgerFile, sumLedgerMicrosInDay, APPROVAL_HOLD_TTL_MS } from "../../sdk/dist/spend-ledger.js";
+import { keypairFromSeedFill } from "./_solana-keypair.mjs";
 
 const ANVIL_KEY = "0xac0974bec39a17e36ba4a6b4d0ff1e4ad2b2b6b2c8c8c8c8c8c8c8c8c8c8c8c8";
+const ANVIL_PAYER = "0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266";
 const SHARED_URL = "https://approval-tools.example/v1/item";
 const PIT_ARGS = { resourceId: RESOURCE_ID, resource: SHARED_URL, payee: PAYEE, amountUsd: 0.06 };
 const SECRET = "retrieval_secret_should_not_leak";
@@ -26,7 +28,11 @@ function assertLegacyToolShape(payload) {
   assert.equal(payload.signed ?? false, false);
 }
 const FINALIZE_HOOK = new URL("./helpers/hook-fail-finalize-approval-hold.mjs", import.meta.url).pathname;
-function startPinnedSeller(amountAtomic = "60000") {
+const SHORT_TIMEOUT_HOOK = new URL("./helpers/hook-approval-short-timeout.mjs", import.meta.url).pathname;
+const WRONG_BASE_ASSET = "0x1111111111111111111111111111111111111111";
+/** Filled by #35 previous_payment_settled tools/call case for the final report. */
+let previousPaymentSettledToolsCallShape = null;
+function startPinnedSeller(amountAtomic = "60000", asset = okAccept.asset) {
   const dir = mkdtempSync(join(tmpdir(), "appr-seller-"));
   execSync(
     `openssl req -x509 -newkey rsa:2048 -keyout "${dir}/key.pem" -out "${dir}/cert.pem" -days 1 -nodes -subj /CN=localhost`,
@@ -43,7 +49,7 @@ function startPinnedSeller(amountAtomic = "60000") {
       return;
     }
     const paid = req.headers["payment-signature"] ?? req.headers["PAYMENT-SIGNATURE"];
-    const accept = { ...okAccept, amount: amountAtomic };
+    const accept = { ...okAccept, asset, amount: amountAtomic };
     if (!paid) {
       res.writeHead(402, {
         "payment-required": b64({ x402Version: 2, resource: { url: sellerBase }, accepts: [accept] }),
@@ -285,6 +291,42 @@ function assertSingleReason(payload, field, code, label) {
   assert.deepEqual(reasons, [code], label);
 }
 
+function rulesOpenMaxTx(rulesDir) {
+  const rulesPath = join(rulesDir, "spend-rules.json");
+  writeFileSync(
+    rulesPath,
+    JSON.stringify({ version: 1, rules: { maxPerDayUsd: 50, maxPerTxUsd: 50, requireAllow: false } }),
+    { mode: 0o600 },
+  );
+  return rulesPath;
+}
+
+async function bootstrapPaidPaymentRow(spendDir, env, toolName, toolArgs) {
+  const openRules = rulesOpenMaxTx(mkdtempSync(join(tmpdir(), "appr-boot-r-")));
+  const paid = await callMcpTool(toolName, toolArgs, { ...env, [SPEND_RULES_ENV]: openRules }, { payFlow: true });
+  if (toolName === "pay_if_trusted") {
+    assert.equal(paid.payload.decision, "PAID");
+  } else {
+    assert.equal(paid.payload.paid, true);
+  }
+  const ledgerPath = join(spendDir, "ledger-v1.json");
+  assert.equal(existsSync(ledgerPath), true);
+  return ledgerPath;
+}
+
+function mutateLedgerPaymentRow(ledgerPath, mutate) {
+  const raw = JSON.parse(readFileSync(ledgerPath, "utf8"));
+  const row = raw.rows.find((r) => r.kind === "payment");
+  assert.ok(row);
+  mutate(row);
+  writeFileSync(ledgerPath, JSON.stringify(raw), { mode: 0o600 });
+}
+
+function assertNoApprovalLink(payload) {
+  assert.equal(payload.approval == null, true);
+  assert.equal(typeof payload.approval?.url, "undefined");
+}
+
 test("#35 ineligible refusals perform zero approval MCP calls", async () => {
   const mock = await startMockPublicApprovalMcp(async () => okApprovalBody(mock));
   try {
@@ -359,14 +401,17 @@ test("#35 ineligible refusals perform zero approval MCP calls", async () => {
       mock.state.calls = 0;
       const pitArgs = c.pitArgs ?? PIT_ARGS;
       const spArgs = c.spArgs ?? { url: SHARED_URL, maxUsd: 0.06 };
-      const pit = await callMcpTool("pay_if_trusted", pitArgs, c.env, { payFlow: true, sellerUsd: 0.06 });
-      const sp = await callMcpTool("safe_pay", spArgs, c.env, { payFlow: true, sellerUsd: 0.06 });
+      const flowOpts = { payFlow: true, sellerUsd: 0.06, ...(c.callOpts ?? {}) };
+      const pit = await callMcpTool("pay_if_trusted", pitArgs, c.env, flowOpts);
+      const sp = await callMcpTool("safe_pay", spArgs, c.env, flowOpts);
       assert.equal(mock.state.calls, 0, c.reason);
       assert.equal(pit.signCount, 0, c.reason);
       assert.equal(sp.signCount, 0, c.reason);
       const expectedError = "not_eligible";
       assert.equal(pit.payload.approval_error, expectedError, c.reason);
       assert.equal(sp.payload.approval_error, expectedError, c.reason);
+      assertNoApprovalLink(pit.payload);
+      assertNoApprovalLink(sp.payload);
       if (c.reason !== "ledger_unwritable") {
         const spField = c.reasonField === "refuse_reasons" ? "reason_codes" : c.reasonField;
         assertSingleReason(pit.payload, c.reasonField, c.code, `${c.reason} pit`);
@@ -374,6 +419,183 @@ test("#35 ineligible refusals perform zero approval MCP calls", async () => {
       }
       c.after?.();
     }
+
+    for (const [reason, rulesExtra, decisionProfile, spendRule, envExtra] of [
+      [
+        "require_allow",
+        { requireAllow: true, maxPerDayUsd: 50, maxPerTxUsd: 0.1 },
+        "block",
+        "require_allow",
+        { VOUCH_ALLOW_WAIVE_VET402: "true", VOUCH_MIN_L1_DELIVERIES: "1" },
+      ],
+      [
+        "min_delivery_rate",
+        { minDeliveryRate: 0.9, maxPerDayUsd: 50, maxPerTxUsd: 0.1 },
+        "low_delivery",
+        "min_delivery_rate",
+        {},
+      ],
+    ]) {
+      const { spendDir, rulesPath } = spendLayout();
+      writeFileSync(rulesPath, JSON.stringify({ version: 1, rules: rulesExtra }), { mode: 0o600 });
+      const seller = await startPinnedSeller();
+      const env = {
+        ...baseEnv(spendDir, rulesPath, mock),
+        VOUCH_TEST_CANONICAL_SELLER_URL: seller.sellerUrl,
+        ...envExtra,
+      };
+      try {
+        mock.state.calls = 0;
+        const flowOpts = { payFlow: true, decisionProfile };
+        const pit = await callMcpTool("pay_if_trusted", PIT_ARGS, env, flowOpts);
+        assert.equal(mock.state.calls, 0, reason);
+        assert.equal(pit.signCount, 0, reason);
+        assert.equal(pit.payload.approval_error, "not_eligible", reason);
+        assertNoApprovalLink(pit.payload);
+        assert.ok(pit.payload.refuse_reasons.includes("spend_rule_refused"), reason);
+        assert.equal(pit.payload.decision_record?.spend_rule, spendRule, reason);
+        if (reason !== "require_allow") {
+          const sp = await callMcpTool("safe_pay", { url: SHARED_URL, maxUsd: 0.06 }, env, flowOpts);
+          assert.equal(sp.signCount, 0, reason);
+          assert.equal(sp.payload.approval_error, "not_eligible", reason);
+          assertNoApprovalLink(sp.payload);
+          assert.ok(sp.payload.reason_codes.includes("spend_rule_refused"), reason);
+          assert.equal(sp.payload.spend_rule, spendRule, reason);
+        } else {
+          // safe_pay stops at the seller check before the spend rule is read, so there is no spend refusal to explain.
+          const sp = await callMcpTool("safe_pay", { url: SHARED_URL, maxUsd: 0.06 }, env, flowOpts);
+          assert.equal(sp.signCount, 0, reason);
+          assert.equal(sp.payload.approval_error, undefined, reason);
+          assert.ok(sp.payload.reason_codes.includes("payee_recommendation_not_allow"), reason);
+          assertNoApprovalLink(sp.payload);
+        }
+        assert.equal(mock.state.calls, 0, `${reason} after safe_pay`);
+      } finally {
+        await seller.close();
+      }
+    }
+
+    const sellerSeed = await startPinnedSeller();
+    try {
+      const pinEnv = (spendDir, rulesPath) => ({
+        ...baseEnv(spendDir, rulesPath, mock),
+        VOUCH_TEST_CANONICAL_SELLER_URL: sellerSeed.sellerUrl,
+      });
+      for (const spec of [
+        {
+          reason: "previous_payment_reserved",
+          code: "previous_payment_pending",
+          mutate: (row) => {
+            row.state = "reserved";
+            row.txHash = null;
+            row.delivered = null;
+            row.evm = null;
+          },
+        },
+        {
+          reason: "previous_payment_unknown",
+          code: "previous_payment_pending",
+          mutate: (row) => {
+            row.state = "unknown";
+            row.sent = true;
+            row.txHash = `0x${"22".repeat(32)}`;
+          },
+        },
+        {
+          reason: "previous_payment_settled",
+          code: "previous_payment_settled",
+          mutate: (row) => {
+            row.delivered = false;
+          },
+        },
+      ]) {
+        const tools =
+          spec.reason === "previous_payment_unknown"
+            ? [["pay_if_trusted", PIT_ARGS, "refuse_reasons"]]
+            : [
+                ["pay_if_trusted", PIT_ARGS, "refuse_reasons"],
+                ["safe_pay", { url: SHARED_URL, maxUsd: 0.06 }, "reason_codes"],
+              ];
+        for (const [toolName, args, field] of tools) {
+          const { spendDir, rulesPath } = spendLayout();
+          const env = pinEnv(spendDir, rulesPath);
+          const ledgerPath = await bootstrapPaidPaymentRow(spendDir, env, toolName, args);
+          mutateLedgerPaymentRow(ledgerPath, spec.mutate);
+          mock.state.calls = 0;
+          const out = await callMcpTool(toolName, args, env, { payFlow: true });
+          const label = `${spec.reason}-${toolName}`;
+          assert.equal(mock.state.calls, 0, label);
+          assert.equal(out.signCount, 0, label);
+          assertNoApprovalLink(out.payload);
+          assertSingleReason(out.payload, field, spec.code, label);
+          if (toolName === "pay_if_trusted") {
+            assert.equal(out.payload.approval_error, "not_eligible", label);
+          } else if (out.payload.approval_error !== undefined) {
+            assert.equal(out.payload.approval_error, "not_eligible", label);
+          }
+          if (spec.reason === "previous_payment_settled") {
+            previousPaymentSettledToolsCallShape ??= {};
+            previousPaymentSettledToolsCallShape[toolName] = out.payload;
+          }
+        }
+      }
+    } finally {
+      await sellerSeed.close();
+    }
+
+    const sellerWrongAsset = await startPinnedSeller("60000", WRONG_BASE_ASSET);
+    const { spendDir: spendDirAsset, rulesPath: rulesPathAsset } = spendLayout();
+    const envWrongAsset = {
+      ...baseEnv(spendDirAsset, rulesPathAsset, mock),
+      VOUCH_TEST_CANONICAL_SELLER_URL: sellerWrongAsset.sellerUrl,
+    };
+    try {
+      mock.state.calls = 0;
+      const flowOpts = { payFlow: true };
+      const pitWa = await callMcpTool("pay_if_trusted", PIT_ARGS, envWrongAsset, flowOpts);
+      const spWa = await callMcpTool("safe_pay", { url: SHARED_URL, maxUsd: 0.06 }, envWrongAsset, flowOpts);
+      assert.equal(mock.state.calls, 0, "wrong_base_asset");
+      assertNoApprovalLink(pitWa.payload);
+      assertNoApprovalLink(spWa.payload);
+      assert.ok(
+        pitWa.payload.refuse_reasons.some((c) =>
+          ["no_eligible_accept", "chain_or_asset_mismatch", "spend_rule_refused"].includes(c),
+        ),
+        "wrong_base_asset pit",
+      );
+      assert.ok(
+        spWa.payload.reason_codes.some((c) =>
+          ["no_eligible_accept", "chain_or_asset_mismatch", "spend_rule_refused"].includes(c),
+        ),
+        "wrong_base_asset sp",
+      );
+      if (pitWa.payload.approval_error !== undefined) {
+        assert.equal(pitWa.payload.approval_error, "not_eligible", "wrong_base_asset pit");
+      }
+      if (spWa.payload.approval_error !== undefined) {
+        assert.equal(spWa.payload.approval_error, "not_eligible", "wrong_base_asset sp");
+      }
+    } finally {
+      await sellerWrongAsset.close();
+    }
+
+    const solPayee = (await keypairFromSeedFill(7)).publicKey.toBase58();
+    const { spendDir: spendDirSol, rulesPath: rulesPathSol } = spendLayout();
+    const envSol = baseEnv(spendDirSol, rulesPathSol, mock);
+    mock.state.calls = 0;
+    const pitSol = await callMcpTool(
+      "pay_if_trusted",
+      { ...PIT_ARGS, payee: solPayee, resource: "https://sol-approval.example/r" },
+      envSol,
+      { payFlow: true, sellerUsd: 0.06 },
+    );
+    assert.equal(mock.state.calls, 0, "solana_payee");
+    assert.equal(pitSol.signCount, 0, "solana_payee");
+    if (pitSol.payload.approval_error !== undefined && pitSol.payload.approval_error !== null) {
+      assert.equal(pitSol.payload.approval_error, "not_eligible", "solana_payee");
+    }
+    assertNoApprovalLink(pitSol.payload);
+    assertSingleReason(pitSol.payload, "refuse_reasons", "payer_not_configured", "solana_payee");
   } finally {
     await mock.close();
   }
@@ -400,27 +622,27 @@ test("#36 approval_error mapping for MCP failures keeps hold on timeout only", a
   }
 
   const { spendDir: spendDirT, rulesPath: rulesPathT } = spendLayout();
-  const mockTimeout = await startMockPublicApprovalMcp(async () => {
-    await new Promise((r) => setTimeout(r, 12_000));
-    return okApprovalBody(mockTimeout);
-  });
+  const mockTimeout = await startMockPublicApprovalMcp(() => new Promise(() => {}));
+  // One seller address for both tools, so this is the same request.
+  const sellerT = await startPinnedSeller();
   try {
-    const envT = baseEnv(spendDirT, rulesPathT, mockTimeout);
-    const pitT = await callMcpTool("pay_if_trusted", PIT_ARGS, envT, {
+    const envT = { ...baseEnv(spendDirT, rulesPathT, mockTimeout), VOUCH_TEST_CANONICAL_SELLER_URL: sellerT.sellerUrl };
+    const timeoutOpts = {
       payFlow: true,
       sellerUsd: 0.06,
       timeoutMs: 25_000,
-    });
-    const spT = await callMcpTool("safe_pay", { url: SHARED_URL, maxUsd: 0.06 }, envT, {
-      payFlow: true,
-      sellerUsd: 0.06,
-      timeoutMs: 25_000,
-    });
+      nodeArgs: ["--import", SHORT_TIMEOUT_HOOK],
+    };
+    const pitT = await callMcpTool("pay_if_trusted", PIT_ARGS, envT, timeoutOpts);
+    const spT = await callMcpTool("safe_pay", { url: SHARED_URL, maxUsd: 0.06 }, envT, timeoutOpts);
     assert.equal(pitT.payload.approval_error, "unreachable");
-    assert.equal(spT.payload.approval_error, "unreachable");
+    assert.equal(spT.payload.approval_error, "approval_pending");
+    assert.deepEqual([pitT.signCount, spT.signCount], [0, 0]);
+    assert.equal(mockTimeout.state.calls, 1, "the other tool must not ask again after a late answer");
     const ledgerT = parseSpendLedgerFile(JSON.parse(readFileSync(join(spendDirT, "ledger-v1.json"), "utf8")));
-    assert.ok(ledgerT.rows.some((r) => r.kind === "approval_hold" && r.state === "reserved"));
+    assert.equal(ledgerT.rows.filter((r) => r.kind === "approval_hold" && r.state === "reserved").length, 1);
   } finally {
+    await sellerT.close();
     await mockTimeout.close();
   }
 
@@ -466,6 +688,35 @@ test("#36 approval_error mapping for MCP failures keeps hold on timeout only", a
     assert.match(spD.payload.summary, /25 minutes/i);
   } finally {
     await mockDrop.close();
+  }
+});
+
+test("allow_repeat_payment with settled undelivered prior can still offer approval on spend-rule cap", async () => {
+  const seller = await startPinnedSeller();
+  const { spendDir, rulesPath } = spendLayout();
+  const mock = await startMockPublicApprovalMcp(async () => okApprovalBody(mock, "repeat_cap"));
+  const env = { ...baseEnv(spendDir, rulesPath, mock), VOUCH_TEST_CANONICAL_SELLER_URL: seller.sellerUrl };
+  try {
+    const ledgerPath = await bootstrapPaidPaymentRow(spendDir, env, "safe_pay", {
+      url: SHARED_URL,
+      maxUsd: 0.06,
+    });
+    mutateLedgerPaymentRow(ledgerPath, (row) => {
+      row.delivered = false;
+    });
+    const sp = await callMcpTool(
+      "safe_pay",
+      { url: SHARED_URL, maxUsd: 0.06, allow_repeat_payment: true },
+      env,
+      { payFlow: true },
+    );
+    assert.equal(mock.state.calls, 1);
+    assert.equal(sp.signCount, 0);
+    assert.match(sp.payload.approval?.url ?? "", /^https:\/\//);
+    assert.ok(sp.payload.reason_codes.includes("spend_rule_refused"));
+  } finally {
+    await seller.close();
+    await mock.close();
   }
 });
 
@@ -567,6 +818,40 @@ test("#39 unreadable spend dir yields hold_unwritable without approval MCP calls
     assert.equal(existsSync(ledgerPath), false);
   } finally {
     chmodSync(spendDir, 0o700);
+    await mock.close();
+  }
+});
+
+test("concurrent calls with an invalid approval MCP URL both get unreachable, sign nothing and leave no hold", async () => {
+  const { spendDir, rulesPath } = spendLayout();
+  let calls = 0;
+  const mock = await startMockPublicApprovalMcp(async () => {
+    calls += 1;
+    if (calls === 1) {
+      return {
+        isError: true,
+        content: [{ type: "text", text: JSON.stringify({ reason: "slow down", codes: ["rate_limited"] }) }],
+        structuredContent: { reason: "slow down", codes: ["rate_limited"] },
+      };
+    }
+    return okApprovalBody(mock, "should_not_happen");
+  });
+  const env = baseEnv(spendDir, rulesPath, mock, { VET402_APPROVAL_MCP_URL: "notaurl" });
+  try {
+    const [sp, pit] = await Promise.all([
+      callMcpTool("safe_pay", { url: SHARED_URL, maxUsd: 0.06 }, env, { payFlow: true, sellerUsd: 0.06, timeoutMs: 25_000 }),
+      callMcpTool("pay_if_trusted", PIT_ARGS, env, { payFlow: true, sellerUsd: 0.06, timeoutMs: 25_000 }),
+    ]);
+    assert.equal(calls, 0);
+    assert.deepEqual([sp.signCount, pit.signCount], [0, 0]);
+    for (const payload of [sp.payload, pit.payload]) {
+      assert.equal(payload.approval_error, "unreachable");
+      assert.equal(payload.approval, null);
+      assert.match(payload.summary, /could not be reached/i);
+    }
+    const ledger = parseSpendLedgerFile(JSON.parse(readFileSync(join(spendDir, "ledger-v1.json"), "utf8")));
+    assert.equal(ledger.rows.some((r) => r.kind === "approval_hold"), false);
+  } finally {
     await mock.close();
   }
 });

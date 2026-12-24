@@ -12,7 +12,7 @@ TypeScript client for vet402 check, presign, and payOrRefuse. Node 20+, ESM, zer
 - https://vet402.com/observatory
 
 ```bash
-npm install @vet402/sdk@0.13.0
+npm install @vet402/sdk@0.14.0
 ```
 
 ### Check a seller before paying (no key)

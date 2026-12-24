@@ -9,7 +9,8 @@ function usdAmountToMicros(amountUsd) {
     const micros = amountUsd * 1_000_000;
     if (!Number.isFinite(micros) || micros > Number.MAX_SAFE_INTEGER)
         return null;
-    const m = Math.floor(micros);
+    // Nearest, not floor: 2.01 * 1_000_000 is 2009999.9999999998 as a double, and the cap would lose a micro.
+    const m = Math.round(micros);
     if (m < 1)
         return null;
     return BigInt(m);

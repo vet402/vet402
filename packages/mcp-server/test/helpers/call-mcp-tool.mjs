@@ -39,6 +39,20 @@ function localSellerUrlWithRequestQuery(localBase, originalUrl) {
   }
 }
 
+async function vet402DecisionBody(profile, micros) {
+  const base = await allowDecision(PAYEE, micros).json();
+  if (profile === "block") {
+    return { ...base, recommendation: "WARN", reason_codes: ["payee_recommendation_warn"] };
+  }
+  if (profile === "low_delivery") {
+    return {
+      ...base,
+      facts: { ...base.facts, l1: { n_delivered: 1, n_attempts: 10, n_inconclusive: 0 } },
+    };
+  }
+  return base;
+}
+
 export function callMcpTool(
   toolName,
   toolArgs,
@@ -54,6 +68,8 @@ export function callMcpTool(
     sellerAmountMicros,
     sellerAnswersFree = false,
     carryRequestQuery = false,
+    decisionProfile,
+    sellerAccept,
   } = {},
 ) {
   const signs = [];
@@ -96,7 +112,7 @@ export function callMcpTool(
             ? String(sellerAmountMicros)
             : String(Math.round(usd * 1_000_000));
         const accept = {
-          ...okAccept,
+          ...(sellerAccept ?? okAccept),
           amount: amountAtomic,
         };
         res.writeHead(402, {
@@ -171,14 +187,14 @@ export function callMcpTool(
               : 0.06;
         const micros =
           sellerAmountMicros != null ? String(sellerAmountMicros) : String(Math.round(usd * 1_000_000));
-        const decision = await allowDecision(PAYEE, micros).json();
+        const decision = await vet402DecisionBody(decisionProfile, micros);
         res.writeHead(200, { "content-type": "application/json" });
         res.end(JSON.stringify({ ...decision, inputShapeHash: "c".repeat(64) }));
         return;
       }
       if (url.includes("/decision") || url.includes("/check")) {
         const micros = activeArgs.amountUsd != null ? String(Math.round(activeArgs.amountUsd * 1_000_000)) : "60000";
-        const decision = await allowDecision(PAYEE, micros).json();
+        const decision = await vet402DecisionBody(decisionProfile, micros);
         res.writeHead(200, { "content-type": "application/json" });
         res.end(JSON.stringify(decision));
         return;
