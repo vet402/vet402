@@ -271,7 +271,7 @@ if (!TEST_DB) {
       assert.notEqual(d?.recommendation, "ALLOW");
     });
 
-    await t.test("同じ probed_at なら pass の兄弟 endpoint を選ぶ（id タイブレーク）", async () => {
+    await t.test("同じ probed_at なら id の降順で先の行（ここでは pass）の兄弟 endpoint を選ぶ", async () => {
       await reset();
       const own = await mkEp("seller_retest_request", "GET");
       const passEp = await mkEp("cdp_bazaar", "GET");

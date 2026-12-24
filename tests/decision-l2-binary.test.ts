@@ -353,6 +353,14 @@ test("新しいバイナリ合格がこの掲載と別の network なら、古�
   assert.equal(base.d.recommendation, "ALLOW");
 });
 
+test("この掲載の目録が JSON のキーを宣言しているなら、兄弟の画像の合格では古い不一致を置き換えない", () => {
+  const declaresKeys = { properties: { output: { properties: { example: { type: "object", required: ["price"], properties: { price: { type: "number" } } } } } } };
+  assert.equal(catalogDeclaresOutput(declaresKeys), true);
+  const { d, facts } = decideInput([siblingRow(2, BINARY_MATCH), OLD_MISMATCH()], { listingNetwork: "eip155:8453", declaredSchema: declaresKeys });
+  assert.notEqual(facts.l2.status, "conform");
+  assert.notEqual(d.recommendation, "ALLOW");
+});
+
 test("欠けたキーのある mismatch → 変わらない BLOCK", () => {
   const old = delivered(48, {
     l2Schema: "mismatch",

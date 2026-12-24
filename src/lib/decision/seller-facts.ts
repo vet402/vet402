@@ -444,6 +444,8 @@ function l2ReadingForPurchase(p: PurchaseInput, catalogDeclaredSchema: unknown):
 }
 
 function staleMismatchOverrideQualifies(p: PurchaseInput, catalogDeclaredSchema: unknown): boolean {
+  // この掲載の目録が JSON のキーを宣言しているなら、画像・ファイルの合格はその宣言を満たしたことにならない。
+  if (catalogDeclaresOutput(catalogDeclaredSchema)) return false;
   if (binaryNoDeclarationReadsAsMatch(p, l2ReadingContextOf(p), catalogDeclaredSchema)) return true;
   if (p.l2Schema !== "match") return false;
   const d = p.l2Detail;
