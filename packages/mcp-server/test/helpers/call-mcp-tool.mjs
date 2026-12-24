@@ -9,6 +9,8 @@ import { SPEND_DIR_ENV, SPEND_TEST_HOME_ENV } from "../../dist/spend-ledger-env.
 import { RESOURCE_ID, PAYEE, PAYER_ADDR, okAccept, allowDecision } from "../../../sdk/test/_spend-ledger-pay-harness.mjs";
 
 const PKG = join(dirname(fileURLToPath(import.meta.url)), "../..");
+const REMAP_HOOK = join(dirname(fileURLToPath(import.meta.url)), "remap-seller-fetch.mjs");
+const PUBLIC_SELLER_PREFIX = "https://stdio-find-seller.test";
 const b64 = (o) => Buffer.from(JSON.stringify(o)).toString("base64");
 
 function tlsSelfSigned() {
@@ -41,10 +43,24 @@ export function callMcpTool(
   toolName,
   toolArgs,
   envExtra,
-  { nodeArgs = [], timeoutMs = 20_000, unsetEnv = [], payFlow = false, sellerUsd, carryRequestQuery = false } = {},
+  {
+    nodeArgs = [],
+    timeoutMs = 20_000,
+    unsetEnv = [],
+    payFlow = false,
+    findPayFlow = false,
+    findUrls,
+    sellerUsd,
+    sellerAmountMicros,
+    sellerAnswersFree = false,
+    carryRequestQuery = false,
+  } = {},
 ) {
   const signs = [];
+  const sellerStats = { unpaidGets: 0, paymentHeaders: 0 };
+  const apiCalls = [];
   let capturedPaymentHeader = null;
+  const flowPay = payFlow || findPayFlow;
   const activeArgs = { ...toolArgs, ...(sellerUsd != null ? { __sellerUsd: sellerUsd } : {}) };
   return new Promise((resolve, reject) => {
     let sellerUrl = "";
@@ -58,8 +74,15 @@ export function callMcpTool(
         res.end("");
         return;
       }
-      const paid = req.headers["payment-signature"] ?? req.headers["PAYMENT-SIGNATURE"];
+      const paid = req.headers["payment-signature"] ?? req.headers["PAYMENT-SIGNATURE"] ?? req.headers["x-payment"];
+      if (paid) sellerStats.paymentHeaders += 1;
       if (!paid) {
+        if (req.method === "GET") sellerStats.unpaidGets += 1;
+        if (sellerAnswersFree) {
+          res.writeHead(200, { "content-type": "application/json" });
+          res.end("{}");
+          return;
+        }
         const usd =
           activeArgs.__sellerUsd != null
             ? activeArgs.__sellerUsd
@@ -68,9 +91,13 @@ export function callMcpTool(
               : activeArgs.maxUsd != null
                 ? activeArgs.maxUsd
                 : 0.06;
+        const amountAtomic =
+          sellerAmountMicros != null
+            ? String(sellerAmountMicros)
+            : String(Math.round(usd * 1_000_000));
         const accept = {
           ...okAccept,
-          amount: String(Math.round(usd * 1_000_000)),
+          amount: amountAtomic,
         };
         res.writeHead(402, {
           "payment-required": b64({
@@ -97,6 +124,19 @@ export function callMcpTool(
 
     const apiHandler = async (req, res) => {
       const url = req.url ?? "";
+      apiCalls.push(url);
+      if (findPayFlow && url.includes("/find")) {
+        const publicSeller = sellerUrl !== "" ? `${PUBLIC_SELLER_PREFIX}/seller` : "";
+        const list = findUrls ?? (publicSeller !== "" ? [publicSeller] : []);
+        res.writeHead(200, { "content-type": "application/json" });
+        res.end(
+          JSON.stringify({
+            alternatives: list.map((u) => ({ url: u, host: new URL(u).hostname })),
+            protect_refund: "available",
+          }),
+        );
+        return;
+      }
       if (url.includes("/resolve")) {
         res.writeHead(200, { "content-type": "application/json" });
         res.end(
@@ -110,7 +150,7 @@ export function callMcpTool(
         );
         return;
       }
-      if (payFlow && url.startsWith("/rpc")) {
+      if (flowPay && url.startsWith("/rpc")) {
         for await (const _chunk of req) {
           /* drain */
         }
@@ -123,7 +163,14 @@ export function callMcpTool(
         return;
       }
       if (url.includes("/resources/") && url.includes("/decision")) {
-        const micros = activeArgs.maxUsd != null ? String(Math.round(activeArgs.maxUsd * 1_000_000)) : "60000";
+        const usd =
+          activeArgs.__sellerUsd != null
+            ? activeArgs.__sellerUsd
+            : activeArgs.maxUsd != null
+              ? activeArgs.maxUsd
+              : 0.06;
+        const micros =
+          sellerAmountMicros != null ? String(sellerAmountMicros) : String(Math.round(usd * 1_000_000));
         const decision = await allowDecision(PAYEE, micros).json();
         res.writeHead(200, { "content-type": "application/json" });
         res.end(JSON.stringify({ ...decision, inputShapeHash: "c".repeat(64) }));
@@ -134,6 +181,20 @@ export function callMcpTool(
         const decision = await allowDecision(PAYEE, micros).json();
         res.writeHead(200, { "content-type": "application/json" });
         res.end(JSON.stringify(decision));
+        return;
+      }
+      if (url.includes("/payees/") && url.includes("/score")) {
+        const now = Date.now();
+        res.writeHead(200, { "content-type": "application/json" });
+        res.end(
+          JSON.stringify({
+            recommendation: "ALLOW",
+            scoredAt: new Date(now).toISOString(),
+            cacheExpiresAt: new Date(now + 300_000).toISOString(),
+            reason_codes: ["l0_pass"],
+            facts: { l1: { n_delivered: 3, n_attempts: 3 } },
+          }),
+        );
         return;
       }
       const now = Date.now();
@@ -153,6 +214,11 @@ export function callMcpTool(
 
     const startChild = () => {
       const apiPort = apiServer.address().port;
+      const remapPair =
+        findPayFlow && sellerUrl !== ""
+          ? `${PUBLIC_SELLER_PREFIX}->${sellerUrl.replace(/\/seller$/, "")}`
+          : "";
+      const findPayNodeArgs = remapPair !== "" ? ["--import", REMAP_HOOK] : [];
       const tempHome = mkdtempSync(join(tmpdir(), "mcp-call-home-"));
       const defaultSpendDir = join(tempHome, "spend");
       mkdirSync(defaultSpendDir, { recursive: true });
@@ -178,7 +244,8 @@ export function callMcpTool(
         VOUCH_API_URL: `http://127.0.0.1:${apiPort}/api/v1`,
         VET402_PAYMENT_JOURNAL: "off",
         [SPEND_DIR_ENV]: defaultSpendDir,
-        ...(payFlow ? { VET402_PAYMENT_RPC_URL: `http://127.0.0.1:${apiPort}/rpc`, NODE_TLS_REJECT_UNAUTHORIZED: "0" } : {}),
+        ...(flowPay ? { VET402_PAYMENT_RPC_URL: `http://127.0.0.1:${apiPort}/rpc`, NODE_TLS_REJECT_UNAUTHORIZED: "0" } : {}),
+        ...(remapPair !== "" ? { VOUCH_TEST_SELLER_REMAP: remapPair } : {}),
         ...envExtra,
       };
       if (!("VOUCH_PAYER_PRIVATE_KEY" in envExtra)) delete env.VOUCH_PAYER_PRIVATE_KEY;
@@ -194,7 +261,7 @@ export function callMcpTool(
         { jsonrpc: "2.0", method: "notifications/initialized" },
         { jsonrpc: "2.0", id: 2, method: "tools/call", params: { name: toolName, arguments: resolvedArgs } },
       ];
-      const child = spawn(process.execPath, [...nodeArgs, join(PKG, "dist/index.js")], {
+      const child = spawn(process.execPath, [...findPayNodeArgs, ...nodeArgs, join(PKG, "dist/index.js")], {
         env,
         stdio: ["pipe", "pipe", "pipe"],
       });
@@ -233,6 +300,8 @@ export function callMcpTool(
           sellerUrl,
           signCount: signs.length,
           capturedPaymentHeader,
+          sellerStats: { ...sellerStats },
+          apiCalls: [...apiCalls],
         });
       };
       child.stdout.on("data", () => {
@@ -252,12 +321,12 @@ export function callMcpTool(
     apiServer.listen(0, "127.0.0.1", () => {
       const apiPort = apiServer.address().port;
       const pinnedSeller = typeof envExtra.VOUCH_TEST_CANONICAL_SELLER_URL === "string" ? envExtra.VOUCH_TEST_CANONICAL_SELLER_URL : "";
-      if (payFlow && pinnedSeller !== "") {
+      if (flowPay && pinnedSeller !== "") {
         sellerUrl = pinnedSeller;
         startChild();
         return;
       }
-      if (payFlow && toolName === "safe_pay") {
+      if (flowPay && (toolName === "safe_pay" || findPayFlow)) {
         const tls = tlsSelfSigned();
         sellerServer = createHttpsServer({ key: tls.key, cert: tls.cert }, sellerHandler);
         sellerServer.listen(0, "127.0.0.1", () => {
@@ -285,8 +354,23 @@ export function callMcpTool(
  * Several tools/call requests in one MCP process and one seller (stable URL / request key).
  * @param {{ name: string, arguments: Record<string, unknown> }[]} toolCalls
  */
-export function callMcpToolSequence(toolCalls, envExtra, { nodeArgs = [], timeoutMs = 30_000, unsetEnv = [], payFlow = false, sellerUsd } = {}) {
+export function callMcpToolSequence(
+  toolCalls,
+  envExtra,
+  {
+    nodeArgs = [],
+    timeoutMs = 30_000,
+    unsetEnv = [],
+    payFlow = false,
+    findPayFlow = false,
+    findUrls,
+    sellerUsd,
+    sellerAmountMicros,
+  } = {},
+) {
   const signs = [];
+  const apiCalls = [];
+  const flowPay = payFlow || findPayFlow;
   const activeArgs = { ...(sellerUsd != null ? { __sellerUsd: sellerUsd } : {}) };
   return new Promise((resolve, reject) => {
     let sellerUrl = "";
@@ -328,6 +412,19 @@ export function callMcpToolSequence(toolCalls, envExtra, { nodeArgs = [], timeou
 
     const apiHandler = async (req, res) => {
       const url = req.url ?? "";
+      apiCalls.push(url);
+      if (findPayFlow && url.includes("/find")) {
+        const publicSeller = sellerUrl !== "" ? `${PUBLIC_SELLER_PREFIX}/seller` : "";
+        const list = findUrls ?? (publicSeller !== "" ? [publicSeller] : []);
+        res.writeHead(200, { "content-type": "application/json" });
+        res.end(
+          JSON.stringify({
+            alternatives: list.map((u) => ({ url: u, host: new URL(u).hostname })),
+            protect_refund: "available",
+          }),
+        );
+        return;
+      }
       if (url.includes("/resolve")) {
         res.writeHead(200, { "content-type": "application/json" });
         res.end(
@@ -341,7 +438,7 @@ export function callMcpToolSequence(toolCalls, envExtra, { nodeArgs = [], timeou
         );
         return;
       }
-      if (payFlow && url.startsWith("/rpc")) {
+      if (flowPay && url.startsWith("/rpc")) {
         for await (const _chunk of req) {
           /* drain */
         }
@@ -354,7 +451,9 @@ export function callMcpToolSequence(toolCalls, envExtra, { nodeArgs = [], timeou
         return;
       }
       if (url.includes("/resources/") && url.includes("/decision")) {
-        const micros = String(Math.round((activeArgs.__sellerUsd ?? 0.06) * 1_000_000));
+        const usd = activeArgs.__sellerUsd != null ? activeArgs.__sellerUsd : 0.06;
+        const micros =
+          sellerAmountMicros != null ? String(sellerAmountMicros) : String(Math.round(usd * 1_000_000));
         const decision = await allowDecision(PAYEE, micros).json();
         res.writeHead(200, { "content-type": "application/json" });
         res.end(JSON.stringify({ ...decision, inputShapeHash: "c".repeat(64) }));
@@ -365,6 +464,20 @@ export function callMcpToolSequence(toolCalls, envExtra, { nodeArgs = [], timeou
         const decision = await allowDecision(PAYEE, micros).json();
         res.writeHead(200, { "content-type": "application/json" });
         res.end(JSON.stringify(decision));
+        return;
+      }
+      if (url.includes("/payees/") && url.includes("/score")) {
+        const now = Date.now();
+        res.writeHead(200, { "content-type": "application/json" });
+        res.end(
+          JSON.stringify({
+            recommendation: "ALLOW",
+            scoredAt: new Date(now).toISOString(),
+            cacheExpiresAt: new Date(now + 300_000).toISOString(),
+            reason_codes: ["l0_pass"],
+            facts: { l1: { n_delivered: 3, n_attempts: 3 } },
+          }),
+        );
         return;
       }
       const now = Date.now();
@@ -394,6 +507,11 @@ export function callMcpToolSequence(toolCalls, envExtra, { nodeArgs = [], timeou
 
     const startChild = () => {
       const apiPort = apiServer.address().port;
+      const remapPair =
+        findPayFlow && sellerUrl !== ""
+          ? `${PUBLIC_SELLER_PREFIX}->${sellerUrl.replace(/\/seller$/, "")}`
+          : "";
+      const findPayNodeArgs = remapPair !== "" ? ["--import", REMAP_HOOK] : [];
       const tempHome = mkdtempSync(join(tmpdir(), "mcp-call-home-"));
       const defaultSpendDir = join(tempHome, "spend");
       mkdirSync(defaultSpendDir, { recursive: true });
@@ -404,7 +522,8 @@ export function callMcpToolSequence(toolCalls, envExtra, { nodeArgs = [], timeou
         VOUCH_API_URL: `http://127.0.0.1:${apiPort}/api/v1`,
         VET402_PAYMENT_JOURNAL: "off",
         [SPEND_DIR_ENV]: defaultSpendDir,
-        ...(payFlow ? { VET402_PAYMENT_RPC_URL: `http://127.0.0.1:${apiPort}/rpc`, NODE_TLS_REJECT_UNAUTHORIZED: "0" } : {}),
+        ...(flowPay ? { VET402_PAYMENT_RPC_URL: `http://127.0.0.1:${apiPort}/rpc`, NODE_TLS_REJECT_UNAUTHORIZED: "0" } : {}),
+        ...(remapPair !== "" ? { VOUCH_TEST_SELLER_REMAP: remapPair } : {}),
         ...envExtra,
       };
       if (!("VOUCH_PAYER_PRIVATE_KEY" in envExtra)) delete env.VOUCH_PAYER_PRIVATE_KEY;
@@ -427,7 +546,7 @@ export function callMcpToolSequence(toolCalls, envExtra, { nodeArgs = [], timeou
           params: { name: c.name, arguments: c.arguments },
         })),
       ];
-      const child = spawn(process.execPath, [...nodeArgs, join(PKG, "dist/index.js")], {
+      const child = spawn(process.execPath, [...findPayNodeArgs, ...nodeArgs, join(PKG, "dist/index.js")], {
         env,
         stdio: ["pipe", "pipe", "pipe"],
       });
@@ -491,12 +610,12 @@ export function callMcpToolSequence(toolCalls, envExtra, { nodeArgs = [], timeou
     apiServer = createServer(apiHandler);
     apiServer.listen(0, "127.0.0.1", () => {
       const pinnedSeller = typeof envExtra.VOUCH_TEST_CANONICAL_SELLER_URL === "string" ? envExtra.VOUCH_TEST_CANONICAL_SELLER_URL : "";
-      if (payFlow && pinnedSeller !== "") {
+      if (flowPay && pinnedSeller !== "") {
         sellerUrl = pinnedSeller;
         startChild();
         return;
       }
-      if (payFlow) {
+      if (flowPay) {
         const tls = tlsSelfSigned();
         sellerServer = createHttpsServer({ key: tls.key, cert: tls.cert }, sellerHandler);
         sellerServer.listen(0, "127.0.0.1", () => {

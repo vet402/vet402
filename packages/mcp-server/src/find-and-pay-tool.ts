@@ -13,6 +13,9 @@ import {
   type ToolPaymentState,
 } from "./paid-content.js";
 import { PAYMENT_RPC_URL_ENV, type SafePaySigner } from "./safe-pay-tool.js";
+import { mkdtempSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { resolveSpendDirectory, type SpendLedgerSetup } from "./spend-ledger-env.js";
 import { spendSummaryExtras } from "./spend-ledger-notes.js";
 import { mcpSessionSpendBridge } from "./session-spend-bridge.js";
@@ -94,6 +97,8 @@ type SdkQuoteResult = {
   reasonCodes: string[];
 };
 
+type SdkProtectRefund = "unknown" | "available" | "none";
+
 type SdkBuyResult = {
   status: string;
   finalUrl: string | null;
@@ -110,7 +115,20 @@ type SdkBuyResult = {
   spend_ledger_busy_files?: string[];
   x402_accept?: Record<string, unknown>;
   approval_hold_facts?: Record<string, unknown>;
+  protectRefund?: SdkProtectRefund;
 };
+
+function signedUsdFromWallet(
+  walletSignedUsd: number | null,
+  resultSpentUsd: number,
+  maxUsd: number,
+): number {
+  if (walletSignedUsd !== null && Number.isFinite(walletSignedUsd)) {
+    return Math.min(maxUsd, walletSignedUsd);
+  }
+  if (Number.isFinite(resultSpentUsd)) return Math.min(maxUsd, resultSpentUsd);
+  return 0;
+}
 
 function hasQAndUrl(input: FindAndPayToolInput): { ok: false; code: string; summary: string } | { ok: true } {
   const hasQ = input.q !== undefined;
@@ -156,14 +174,24 @@ function pickNextAction(mode: FindAndPayMode, result: {
 }): FindAndPayNextAction {
   const codes = result.reasonCodes;
   if (mode === "quote") {
-    if (result.selected && codes.length === 0 && result.quoteId) return "call_find_and_pay_buy_with_quote_id";
+    if (result.selected && codes.length === 0 && result.quoteId !== undefined && result.quoteId !== "") {
+      return "call_find_and_pay_buy_with_quote_id";
+    }
     if (codes.includes("find_empty")) return "rephrase_job_or_paste_url";
     return "stop_or_ask_human";
   }
   if (result.paymentState === "paid" && (result.status === "paid" || result.status === "no_payment_required")) {
     return "use_response";
   }
-  if (codes.some((c) => c === "quote_stale" || c === "quote_expired" || c === "quote_job_mismatch")) {
+  if (
+    codes.some(
+      (c) =>
+        c === "quote_stale" ||
+        c === "quote_expired" ||
+        c === "quote_job_mismatch" ||
+        c === "quote_exceeded",
+    )
+  ) {
     return "get_a_new_quote";
   }
   if (codes.includes("find_empty")) return "rephrase_job_or_paste_url";
@@ -233,18 +261,20 @@ export async function runFindAndPayTool(input: FindAndPayToolInput, deps: FindAn
     return refused(mode, maxUsd, [one.code], one.summary, "stop_or_ask_human");
   }
 
-  const spendDir = resolveSpendDirectory(deps.env);
-  if (spendDir === null) {
+  const spendDirResolved = resolveSpendDirectory(deps.env);
+  const quoteSpendPersisted = spendDirResolved !== null;
+  if (mode === "buy" && spendDirResolved === null) {
     return refused(
       mode,
       maxUsd,
       ["spend_ledger_unreadable"],
-      mode === "buy"
-        ? "Not paid. This tool does not sign a buy when the spend ledger directory is not available on this server."
-        : "Quote could not be saved. The spend directory is not available on this server.",
+      "Not paid. This tool does not sign a buy when the spend ledger directory is not available on this server.",
       "stop_or_ask_human",
     );
   }
+  const spendDir =
+    spendDirResolved ??
+    mkdtempSync(join(tmpdir(), "find-pay-quote-"));
 
   if (deps.signer === null) {
     const payerSummary =
@@ -278,7 +308,7 @@ export async function runFindAndPayTool(input: FindAndPayToolInput, deps: FindAn
   const account = wallet.evm(deps.signer);
   const baseOpts = {
     account,
-    spendDir: spendDir!,
+    spendDir,
     maxUsd,
     maxPerTxCeilingUsd: ceiling.ceiling,
     fetch: deps.fetch,
@@ -290,22 +320,31 @@ export async function runFindAndPayTool(input: FindAndPayToolInput, deps: FindAn
 
   if (mode === "quote") {
     const result = await quoteFindAndBuy(source, baseOpts);
-    const reason_codes = [...result.reasonCodes, ...(deps.additionalSpendReasonCodes ?? [])];
+    const sdkReasonCodes = result.reasonCodes;
+    const unsavedNotice = !quoteSpendPersisted && result.selected !== null;
+    const unsavedSummary = "This quote is not saved, so it cannot bind a buy on this server.";
+    const persistNoticeCodes = unsavedNotice ? ["quote_not_saved"] : [];
+    const reason_codes = [...sdkReasonCodes, ...persistNoticeCodes, ...(deps.additionalSpendReasonCodes ?? [])];
+    const savedQuoteId = quoteSpendPersisted && result.quoteId !== "" ? result.quoteId : undefined;
     const payment_state: ToolPaymentState = "not_paid";
     const next_action = pickNextAction("quote", {
       paymentState: payment_state,
-      reasonCodes: reason_codes,
+      reasonCodes: sdkReasonCodes,
       selected: result.selected,
-      quoteId: result.quoteId || undefined,
+      quoteId: savedQuoteId,
     });
+    const summaryParts = [
+      quoteSummary(result, maxUsd, notes),
+      ...(unsavedNotice ? [unsavedSummary] : []),
+    ];
     return {
       mode_effective: "quote",
-      summary: quoteSummary(result, maxUsd, notes),
+      summary: summaryParts.join(" "),
       payment_state,
       reason_codes,
       next_action,
       max_usd: maxUsd,
-      ...(result.quoteId ? { quote_id: result.quoteId } : {}),
+      ...(savedQuoteId !== undefined ? { quote_id: savedQuoteId } : {}),
       job_fingerprint: result.jobFingerprint,
       selected: mapSelected(result.selected),
       alternatives: mapAlternatives(result.alternatives),
@@ -326,27 +365,27 @@ export async function runFindAndPayTool(input: FindAndPayToolInput, deps: FindAn
   }
 
   const sessionSpend = mcpSessionSpendBridge(deps.env.VOUCH_SESSION_MAX_USD);
+  let payResult: SdkBuyResult | null = null;
+  let signedUsdForReturn = 0;
+  let contentForReturn: PaidContent | null = null;
   try {
-    const result = await buyFindAndBuy(source, {
+    payResult = await buyFindAndBuy(source, {
       ...baseOpts,
       spendLedger: ledger,
       sessionSpend,
       ...(input.quoteId !== undefined ? { quoteId: input.quoteId } : {}),
     });
-    const signed = wallet.signedUsd() !== null;
-    const signedUsd = signed
-      ? Math.min(maxUsd, Math.max(Number.isFinite(result.spentUsd) ? result.spentUsd : maxUsd, wallet.signedUsd() ?? maxUsd))
-      : 0;
-    const reason_codes = [...result.reasonCodes, ...(deps.additionalSpendReasonCodes ?? [])];
-    const content = await readPaidContent(result.response, {
-      ...(input.maxContentChars === undefined ? {} : { maxChars: input.maxContentChars }),
-      ...(deps.env[PAID_CONTENT_DIR_ENV] ? { dir: deps.env[PAID_CONTENT_DIR_ENV] } : {}),
-      reasonCodes: reason_codes,
-    });
-    const spendRule = typeof result.spend_rule === "string" ? result.spend_rule : undefined;
-    const spendRuleCapUsd = typeof result.spend_rule_cap_usd === "number" ? result.spend_rule_cap_usd : undefined;
-    const busyFiles = Array.isArray(result.spend_ledger_busy_files)
-      ? result.spend_ledger_busy_files.filter((p): p is string => typeof p === "string")
+    const walletSigned = wallet.signedUsd();
+    signedUsdForReturn =
+      walletSigned !== null || payResult.paymentState !== "not_paid"
+        ? signedUsdFromWallet(walletSigned, payResult.spentUsd, maxUsd)
+        : 0;
+    const sdkReasonCodes = payResult.reasonCodes;
+    const reason_codes = [...sdkReasonCodes, ...(deps.additionalSpendReasonCodes ?? [])];
+    const spendRule = typeof payResult.spend_rule === "string" ? payResult.spend_rule : undefined;
+    const spendRuleCapUsd = typeof payResult.spend_rule_cap_usd === "number" ? payResult.spend_rule_cap_usd : undefined;
+    const busyFiles = Array.isArray(payResult.spend_ledger_busy_files)
+      ? payResult.spend_ledger_busy_files.filter((p): p is string => typeof p === "string")
       : undefined;
     const spendExtra = spendSummaryExtras({
       reasonCodes: reason_codes,
@@ -357,35 +396,94 @@ export async function runFindAndPayTool(input: FindAndPayToolInput, deps: FindAn
       toolCapFieldName: "max_usd",
     });
     const next_action = pickNextAction("buy", {
-      status: result.status,
-      paymentState: result.paymentState,
-      reasonCodes: reason_codes,
+      status: payResult.status,
+      paymentState: payResult.paymentState,
+      reasonCodes: sdkReasonCodes,
     });
-    return {
+    const protect_refund =
+      payResult.protectRefund === "available" || payResult.protectRefund === "none"
+        ? payResult.protectRefund
+        : "unknown";
+    const baseReturn = (): FindAndPayToolOutput => ({
       mode_effective: "buy",
-      summary: buySummary(result, maxUsd, signedUsd, notes, spendExtra),
-      payment_state: result.paymentState,
+      summary: buySummary(payResult!, maxUsd, signedUsdForReturn, notes, spendExtra),
+      payment_state: payResult!.paymentState,
       reason_codes,
       next_action,
       max_usd: maxUsd,
-      quote_bound: result.quoteBound,
-      status: result.status,
-      final_url: result.finalUrl,
-      spent_usd: signedUsd,
-      response: content,
-      ...(Array.isArray(result.attempts) ? { attempts: result.attempts } : {}),
-      ...(result.evidence !== undefined ? { evidence: result.evidence } : {}),
-      ...(Array.isArray(result.undelivered) ? { undelivered: result.undelivered } : {}),
+      quote_bound: payResult!.quoteBound,
+      status: payResult!.status,
+      final_url: payResult!.finalUrl,
+      spent_usd: signedUsdForReturn,
+      protect_refund,
+      response: contentForReturn,
+      ...(Array.isArray(payResult!.attempts) ? { attempts: payResult!.attempts } : {}),
+      ...(payResult!.evidence !== undefined ? { evidence: payResult!.evidence } : {}),
+      ...(Array.isArray(payResult!.undelivered) ? { undelivered: payResult!.undelivered } : {}),
       ...(spendRule !== undefined ? { spend_rule: spendRule } : {}),
       ...(spendRuleCapUsd !== undefined ? { spend_rule_cap_usd: spendRuleCapUsd } : {}),
       ...(busyFiles !== undefined ? { spend_ledger_busy_files: busyFiles } : {}),
-      ...(result.x402_accept !== undefined ? { x402_accept: result.x402_accept } : {}),
-      ...(result.approval_hold_facts !== undefined ? { approval_hold_facts: result.approval_hold_facts } : {}),
-    };
+      ...(payResult!.x402_accept !== undefined ? { x402_accept: payResult!.x402_accept } : {}),
+      ...(payResult!.approval_hold_facts !== undefined ? { approval_hold_facts: payResult!.approval_hold_facts } : {}),
+    });
+    try {
+      contentForReturn = await readPaidContent(payResult.response, {
+        ...(input.maxContentChars === undefined ? {} : { maxChars: input.maxContentChars }),
+        ...(deps.env[PAID_CONTENT_DIR_ENV] ? { dir: deps.env[PAID_CONTENT_DIR_ENV] } : {}),
+        reasonCodes: reason_codes,
+      });
+    } catch (readError) {
+      if (payResult.response !== null) {
+        try {
+          contentForReturn = await readPaidContent(payResult.response, {
+            ...(input.maxContentChars === undefined ? {} : { maxChars: input.maxContentChars }),
+            reasonCodes: reason_codes,
+          });
+        } catch {
+          contentForReturn = null;
+        }
+      }
+      const out = baseReturn();
+      out.summary = [out.summary, "Paid content could not be stored on this server."].join(" ");
+      return out;
+    }
+    return baseReturn();
   } catch (error) {
+    if (payResult !== null && (payResult.paymentState === "paid" || payResult.paymentState === "may_have_paid")) {
+      const sdkReasonCodes = payResult.reasonCodes;
+      const reason_codes = [...sdkReasonCodes, ...(deps.additionalSpendReasonCodes ?? [])];
+      const signedUsd = signedUsdFromWallet(wallet.signedUsd(), payResult.spentUsd, maxUsd);
+      const finalUrl = payResult.finalUrl;
+      return {
+        mode_effective: "buy",
+        summary: buySummary(payResult, maxUsd, signedUsd, notes, []),
+        payment_state: payResult.paymentState,
+        reason_codes,
+        next_action: pickNextAction("buy", {
+          status: payResult.status,
+          paymentState: payResult.paymentState,
+          reasonCodes: sdkReasonCodes,
+        }),
+        max_usd: maxUsd,
+        quote_bound: payResult.quoteBound,
+        status: payResult.status,
+        final_url: finalUrl,
+        spent_usd: signedUsd,
+        protect_refund:
+          payResult.protectRefund === "available" || payResult.protectRefund === "none"
+            ? payResult.protectRefund
+            : "unknown",
+        response: contentForReturn,
+        ...(Array.isArray(payResult.attempts) ? { attempts: payResult.attempts } : {}),
+        ...(payResult.evidence !== undefined ? { evidence: payResult.evidence } : {}),
+      };
+    }
     if (wallet.signed()) {
-      const signedUsd = Math.min(maxUsd, wallet.signedUsd() ?? maxUsd);
-      const payUrl = input.url ?? input.q ?? "";
+      const signedUsd = signedUsdFromWallet(wallet.signedUsd(), Number.NaN, maxUsd);
+      const payUrl =
+        typeof payResult?.finalUrl === "string"
+          ? payResult.finalUrl
+          : input.url ?? input.q ?? "";
       return {
         mode_effective: "buy",
         summary: moneySummary({
@@ -402,7 +500,9 @@ export async function runFindAndPayTool(input: FindAndPayToolInput, deps: FindAn
         status: "failed",
         final_url: payUrl !== "" ? payUrl : null,
         spent_usd: signedUsd,
-        attempts: [],
+        protect_refund: "unknown",
+        ...(Array.isArray(payResult?.attempts) ? { attempts: payResult!.attempts } : { attempts: [] }),
+        ...(payResult?.evidence !== undefined ? { evidence: payResult.evidence } : {}),
       };
     }
     throw error;

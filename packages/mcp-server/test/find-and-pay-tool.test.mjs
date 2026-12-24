@@ -68,14 +68,14 @@ test("premise: session bridge and safe_pay share tryReserveSessionSpend", async 
   assert.ok(sessionSpentTotal() <= 0.02 + 1e-9);
 });
 
-test("#1 buy q=paid or no_payment_required signs once", async () => {
+test("#1 buy q=paid signs once", async () => {
   resetSessionSpendForTests();
   const { env, spendSetup } = setup();
   const w = findBuyWorld({ [SELLER_A]: basicSeller(0) });
   const out = await runFindAndPayTool({ q: FIND_Q, mode: "buy" }, toolDeps(w, { env, spendSetup }));
-  assert.ok(out.status === "paid" || out.status === "no_payment_required", JSON.stringify(out));
+  assert.equal(out.status, "paid");
   assert.equal(w.signs.length, 1);
-  assert.equal(out.payment_state === "paid" || out.status === "no_payment_required", true);
+  assert.equal(out.payment_state, "paid");
 });
 
 test("#2 same q twice signs once total", async () => {
@@ -296,7 +296,8 @@ test("#6 quote then higher 402 => quote_exceeded", async () => {
   };
   const b = await runFindAndPayTool({ q: FIND_Q, mode: "buy", quoteId: q.quote_id }, { ...d, fetch: w.fetch });
   assert.equal(w.signs.length, 0);
-  assert.ok(b.reason_codes.includes("quote_exceeded"));
+  assert.deepEqual(b.reason_codes, ["quote_exceeded"]);
+  assert.equal(b.next_action, "get_a_new_quote");
 });
 
 test("#7 quote buy payTo change => quote_stale", async () => {
@@ -334,30 +335,24 @@ test("#7 quote buy payTo change => quote_stale", async () => {
   assert.deepEqual(b.reason_codes, ["quote_stale"]);
 });
 
-test("D quote: zero signTypedData and zero safePay", async () => {
+test("D quote: seller gets one unpaid GET and zero signatures", async () => {
   resetSessionSpendForTests();
   const { env, spendSetup } = setup();
+  let sellerGets = 0;
   const w = findBuyWorld({ [SELLER_A]: basicSeller(0) });
-  let safePayCalls = 0;
-  const d = {
-    ...toolDeps(w, { env, spendSetup }),
-    loadSdk: async () => {
-      const sdk = await import("@vet402/sdk");
-      const orig = sdk.safePay;
-      return {
-        ...sdk,
-        safePay: async (...args) => {
-          safePayCalls += 1;
-          return orig(...args);
-        },
-        quoteFindAndBuy: sdk.quoteFindAndBuy,
-        buyFindAndBuy: sdk.buyFindAndBuy,
-      };
-    },
+  const orig = w.fetch;
+  w.fetch = async (input, init) => {
+    const url = String(input);
+    const headers = new Headers(init?.headers);
+    if (url === SELLER_A && !headers.has("payment-signature") && !headers.has("x-payment")) {
+      sellerGets += 1;
+      assert.equal(init?.method ?? "GET", "GET");
+    }
+    return orig(input, init);
   };
-  await runFindAndPayTool({ q: FIND_Q, mode: "quote" }, d);
+  await runFindAndPayTool({ q: FIND_Q, mode: "quote" }, toolDeps(w, { env, spendSetup }));
   assert.equal(w.signs.length, 0);
-  assert.equal(safePayCalls, 0);
+  assert.equal(sellerGets, 1);
 });
 
 test("G quoted seller down at buy signs 0", async () => {
