@@ -143,7 +143,8 @@ if (!TEST_DB) {
     assert.equal(first!.observatoryId, newer);
     assert.notEqual(first!.observatoryId, older);
     assert.equal(first!.network, CELO);
-    assert.match(celoExampleDecisionUrl("https://vet402.com", first!), /network=eip155/);
+    const q = new URL(celoExampleDecisionUrl("https://vet402.com", first!)).searchParams;
+    assert.deepEqual([q.get("url"), q.get("method"), q.get("network")], [first!.url, first!.method, CELO]);
   });
 
   test("WARN, BLOCK, stale delivery, price drift and Base-only rows are not selected", async () => {

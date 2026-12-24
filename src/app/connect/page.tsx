@@ -1,3 +1,4 @@
+import { paidChangeNotifyEnabled } from "@/lib/observatory/paid-change-notify";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { headers } from "next/headers";
@@ -33,6 +34,7 @@ import {
   CONNECT_CELO_STEPS,
   CONNECT_CELO_STOPS,
   CONNECT_CELO_VERDICTS,
+  CONNECT_CELO_WATCH,
 } from "@/lib/connect/celo-guard";
 import { connectCeloDecisionCurl, getCeloPublicExample } from "@/lib/docs/celo-example";
 import { breadcrumbJsonLd, pageMetadata, webPageJsonLd } from "@/lib/seo";
@@ -312,9 +314,9 @@ export default async function ConnectPage() {
           <h3 className={styles.sectionHeading}>{CONNECT_CELO_KEYED_HEADING}</h3>
           <ol className={styles.steps}>
             <li>
-              <span className={styles.mark}>1.</span> {CONNECT_CELO_KEYED_STEPS[0]}{" "}
+              <span className={styles.mark}>1.</span>{" "}
               <Link href={CONNECT_SIGNUP_HREF} className={styles.link}>
-                Get API key
+                {CONNECT_CELO_KEYED_STEPS[0]}
               </Link>
               .
             </li>
@@ -333,6 +335,15 @@ export default async function ConnectPage() {
             </Link>
             .
           </p>
+          {paidChangeNotifyEnabled() ? (
+            <p className={styles.intro}>
+              {CONNECT_CELO_WATCH}{" "}
+              <Link href="/docs/api#get-api-v1-watchlist" className={styles.link}>
+                How to watch a seller
+              </Link>
+              .
+            </p>
+          ) : null}
         </section>
 
         <ConnectChooser choices={CONNECT_CHOICES} signupHref={CONNECT_SIGNUP_HREF} />

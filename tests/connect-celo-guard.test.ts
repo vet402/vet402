@@ -133,6 +133,7 @@ test("public English: no we/our/us, dash, semicolon or ', not '", () => {
     celo.CONNECT_CELO_KEYED_HEADING,
     ...celo.CONNECT_CELO_KEYED_STEPS,
     celo.CONNECT_CELO_KEYED_FACTS,
+    celo.CONNECT_CELO_WATCH,
   ];
   for (const p of prose) assert.doesNotMatch(p, /\b(we|our|us)\b|[–—;]|, not /i, p);
 });
@@ -188,4 +189,12 @@ test("a resource URL the hook does not look up signs without asking vet402, even
     assert.deepEqual(r.asked, [], url);
   }
   assert.match(celo.CONNECT_CELO_PASSES, /does not ask vet402 when the resource URL is not http or https, cannot be parsed, or points to a local or private host or to vet402\.com/);
+});
+
+test("the alert line names the free limit of the code and the page shows it only while seller watches are open", async () => {
+  const { FREE_PLAN_SELLER_CHANGE_ALERTS_LIMIT } = await import("@/lib/billing/seller-watch-limits");
+  assert.ok(celo.CONNECT_CELO_WATCH.includes(`watch ${FREE_PLAN_SELLER_CHANGE_ALERTS_LIMIT} seller hosts`));
+  const { readFileSync } = await import("node:fs");
+  const page = readFileSync("src/app/connect/page.tsx", "utf8");
+  assert.match(page, /paidChangeNotifyEnabled\(\) \? \(\s*<p className=\{styles\.intro\}>\s*\{CONNECT_CELO_WATCH\}/);
 });

@@ -2,6 +2,7 @@
 // The page and tests/connect-celo-guard.test.ts read these strings.
 // The keyless hook line matches @vet402/sdk 0.11.0. The keyed hook line needs @vet402/sdk 0.14.0 for apiKey (packages/sdk/src/before-payment.ts).
 // Monthly count comes from BILLING_PLANS, the same source /signup reads.
+import { FREE_PLAN_SELLER_CHANGE_ALERTS_LIMIT } from "@/lib/billing/seller-watch-limits";
 import { BILLING_PLANS } from "@/lib/billing/plans";
 import { VERDICT_DOCS } from "@/lib/decision/rules-text";
 
@@ -48,7 +49,7 @@ export const CONNECT_CELO_KEY_NOTE =
 export const CONNECT_CELO_KEYED_HEADING = "Use a key on the server";
 
 export const CONNECT_CELO_KEYED_STEPS = [
-  "Get a free API key.",
+  "Get a free API key",
   "Put the secret in a server environment variable named VET402_API_KEY.",
   `Use @vet402/sdk ${CONNECT_CELO_SDK_KEYED_VERSION} or later and replace the hook line above with this one.`,
 ] as const;
@@ -58,6 +59,9 @@ export const CONNECT_CELO_CODE_KEYED = CONNECT_CELO_HOOK_LINE_KEYED;
 
 export const CONNECT_CELO_KEYED_FACTS =
   "The payment check before signing returns the same verdict with or without a key. With a key, each Celo answer that names ALLOW, WARN, or BLOCK is counted in the public monthly totals, which show a chain once 3 owners are counted. It does not use up the monthly keyed calls of your plan.";
+
+/** Order 5 (Celo): the alert that already exists. Shown only while seller watches are open (paidChangeNotifyEnabled). */
+export const CONNECT_CELO_WATCH = `A free key can also watch ${FREE_PLAN_SELLER_CHANGE_ALERTS_LIMIT} seller hosts. The key owner gets one email when the payTo or the delivery verdict of a watched seller changes.`;
 
 // VERDICT_DOCS.WARN ends with a sentence about guards that refuse a WARN. The hook on this page lets a WARN pay, so that sentence is left out here.
 const WARN_GUARD_SENTENCE = " The SDK and the middleware refuse a WARN unless you opt out.";
