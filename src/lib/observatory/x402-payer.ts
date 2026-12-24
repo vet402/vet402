@@ -438,6 +438,8 @@ export { MAX_PER_PURCHASE_UNITS };
 export type ChallengeAccept = {
   scheme: string;
   network: string;
+  /** Seller's network string from the 402 accept before CAIP normalization (v1 X-PAYMENT echo). */
+  networkAsWritten?: string;
   /** Base units as decimal string (v1 maxAmountRequired normalized here). */
   amount: string;
   asset: string;
@@ -459,6 +461,7 @@ function normalizeNetwork(network: unknown): string {
   if (typeof network !== "string") return "";
   if (network === "base") return BASE_CAIP2; // v1 slug
   if (network === "base-sepolia") return "eip155:84532";
+  if (network === "celo") return CELO_CAIP2;
   return network;
 }
 
@@ -482,9 +485,11 @@ function normalizeAccept(raw: unknown, lenient = false): ChallengeAccept | null 
   const scheme = typeof rec.scheme === "string" ? rec.scheme : lenient ? "exact" : null;
   if (!amount || !scheme || !payTo) return null;
   if (typeof rec.asset !== "string") return null;
+  const networkAsWritten = typeof rec.network === "string" ? rec.network : undefined;
   return {
     scheme,
     network: normalizeNetwork(rec.network),
+    ...(networkAsWritten !== undefined ? { networkAsWritten } : {}),
     amount,
     asset: rec.asset,
     payTo,
@@ -1103,8 +1108,11 @@ export function encodePaymentHeader(input: {
     const body = {
       x402Version: 1,
       scheme: "exact",
-      // v1 slug when the chain has one we verified (Base); otherwise the CAIP-2 id verbatim.
-      network: evmChainFor(accept.network)?.v1Slug ?? accept.network,
+      // Base keeps the verified v1 slug. Other chains echo the seller's 402 network string when known.
+      network:
+        accept.network === BASE_CAIP2
+          ? (evmChainFor(accept.network)?.v1Slug ?? accept.network)
+          : (accept.networkAsWritten ?? evmChainFor(accept.network)?.v1Slug ?? accept.network),
       payload,
     };
     return {

@@ -135,6 +135,8 @@ test("blockscout celo request is on the seller retest list and Base requests sta
     ...SELLER_RETEST_REQUESTS.filter((r) => r.id.startsWith("celofeed-")).map((r) => r.id),
     "agentguard-2026-12-21-celo-market-brief",
     "aidentity-2026-12-24-celo-risk-check",
+    "meet-2026-12-24-celo-rates",
+    "upswing-2026-12-24-celo-fx-quote",
     "usebuy-2026-12-21-youtube-videos-search",
     "landingen24h-2026-12-21-celo-ar-dolar-casa-all",
   ].sort());
@@ -740,7 +742,9 @@ test("Lone Star Oracle re-measure (2026-12-20): 8 one-time Base rebuys with the 
       r.id === "usebuy-2026-12-21-youtube-videos-search" ||
       r.id === "landingen24h-2026-12-21-celo-ar-dolar-casa-all" ||
       r.id.startsWith("zaptoll-2026-12-24-") ||
-      r.id.startsWith("aidentity-"),
+      r.id.startsWith("aidentity-") ||
+      r.id.startsWith("meet-") ||
+      r.id.startsWith("upswing-"),
   ).length;
   assert.equal(lsoLast, SELLER_RETEST_REQUESTS.length - 1 - tailDec20SellerBlocks);
   assert.equal(SELLER_RETEST_REQUESTS[lsoLast + 1]?.id, "zaptoll-2026-12-20-token-verdict");
@@ -1015,7 +1019,7 @@ test("RelayRace re-measure (2026-12-20): 4 one-time Base POST rebuys with manife
   assert.equal(SELLER_RETEST_REQUESTS[rrFirst + 6]?.id, "cartcheck-2026-12-22-cases-r2");
   assert.equal(SELLER_RETEST_REQUESTS[rrFirst + 7]?.id, "agentguard-2026-12-21-celo-market-brief");
   assert.equal(SELLER_RETEST_REQUESTS[rrFirst + 10]?.id, "zaptoll-2026-12-24-crypto-quote-a");
-  assert.equal(rrFirst + 13, SELLER_RETEST_REQUESTS.length - 1);
+  assert.equal(rrFirst + 15, SELLER_RETEST_REQUESTS.length - 1);
 });
 
 const CELO_RETEST_1221 = [
@@ -1067,6 +1071,8 @@ test("Celo retest 2026-12-21: three vet402 rows sit after seller applications an
       "zaptoll-2026-12-24-stock-quote",
       "zaptoll-2026-12-24-crypto-quote-b",
       "aidentity-2026-12-24-celo-risk-check",
+      "meet-2026-12-24-celo-rates",
+      "upswing-2026-12-24-celo-fx-quote",
     ],
   );
   for (const c of CELO_RETEST_1221) {
@@ -1256,6 +1262,8 @@ test("approved re-measure 2026-12-24: ZapToll triple plus A-Identity Celo POST a
     "zaptoll-2026-12-24-stock-quote",
     "zaptoll-2026-12-24-crypto-quote-b",
     "aidentity-2026-12-24-celo-risk-check",
+    "meet-2026-12-24-celo-rates",
+    "upswing-2026-12-24-celo-fx-quote",
   ] as const;
   const rows = ids.map((id) => {
     const row = SELLER_RETEST_REQUESTS.find((r) => r.id === id);
@@ -1263,7 +1271,7 @@ test("approved re-measure 2026-12-24: ZapToll triple plus A-Identity Celo POST a
     return row!;
   });
   assert.deepEqual(
-    SELLER_RETEST_REQUESTS.slice(-4).map((r) => r.id),
+    SELLER_RETEST_REQUESTS.slice(-6).map((r) => r.id),
     [...ids],
   );
   const cryptoUrl = "https://zaptoll.com/x402/crypto-quote?symbols=BTC%2CETH%2CSOL";

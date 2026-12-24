@@ -224,10 +224,10 @@ test("the Celo RPC: env first, the public RPC only as the balance-read default; 
   });
 });
 
-test("evmChainFor resolves eip155:42220 and none of Celo's other spellings or testnets", () => {
+test("evmChainFor resolves eip155:42220 and the v1 celo slug; other spellings and testnets are out", () => {
   assert.equal(evmChainFor("eip155:42220")?.chainId, 42220);
-  assert.equal(evmChainFor("celo"), null, "the v1 slug is not resolved in the money path");
-  assert.equal(evmChainFor("Celo"), null);
+  assert.equal(evmChainFor("celo")?.chainId, 42220);
+  assert.equal(evmChainFor("Celo"), null, "slug match is case-sensitive");
   assert.equal(evmChainFor("eip155:11142220"), null, "Celo Sepolia is not a purchase chain");
   assert.equal(evmChainFor("eip155:44787"), null, "Alfajores is not a purchase chain");
   assert.equal(evmChainFor("eip155:4222"), null);
@@ -435,7 +435,7 @@ test("declaredPayTosFor(CELO_CHAIN): only an accept this module could sign on Ce
     BLOCKSCOUT_CELO,
     { ...AGENT402_CELO, asset: CELO_USDT, payTo: ROGUE_PAYTO, extra: { name: "Tether USD", version: "1" } },
     { ...AGENT402_CELO, scheme: "upto", payTo: ROGUE_PAYTO },
-    { ...AGENT402_CELO, network: "celo", payTo: ROGUE_PAYTO },
+    { ...AGENT402_CELO, network: "celo-sepolia", payTo: ROGUE_PAYTO },
     { ...AGENT402_CELO, network: "eip155:11142220", payTo: ROGUE_PAYTO },
     { ...AGENT402_CELO, extra: { name: "USD Coin", version: "2" }, payTo: ROGUE_PAYTO },
   ];
@@ -511,6 +511,13 @@ test("encodePaymentHeader carries the Celo accept verbatim in v2 and the CAIP-2 
   assert.equal(decoded2.accepted.amount, "1000");
   const v1 = encodePaymentHeader({ x402Version: 1, accept: AGENT402_CELO, payload, resourceUrl: "https://agent402.tools/api/hash" });
   assert.equal(JSON.parse(Buffer.from(v1.headerValue, "base64").toString()).network, "eip155:42220");
+  const v1Slug = encodePaymentHeader({
+    x402Version: 1,
+    accept: { ...AGENT402_CELO, networkAsWritten: "celo" },
+    payload,
+    resourceUrl: "https://agent402.tools/api/hash",
+  });
+  assert.equal(JSON.parse(Buffer.from(v1Slug.headerValue, "base64").toString()).network, "celo");
 });
 
 // ---- public labels and receipt links -------------------------------------------
