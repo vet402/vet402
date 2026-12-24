@@ -179,13 +179,13 @@ test("readSellerDetail の他チェーンは署名済み status を settle_faile
   assert.doesNotMatch(slice, /sql`settled`/);
 });
 
-test("売り手頁の題は最新の決済、dateModified は最新の試行の時刻", () => {
+test("売り手頁の題は最新の決済、dateModified は頁に出る最新の試行か購入の時刻", () => {
   const src = readFileSync("src/app/sellers/[host]/page.tsx", "utf8");
   const jsonLd = readFileSync("src/lib/sellers/seller-json-ld.ts", "utf8");
   assert.match(src, /sellerLastBoughtHeadline\(detailForTitle \?\? \{ listings: \[\] \}, extraForMeta\)/);
   assert.match(src, /sellerHeadline\(detail\)/);
-  assert.match(jsonLd, /dateModified: head\.at/);
-  assert.match(src, /sellerItemPageJsonLd\(detail, path, pageName, pageDescription, head\.at\)/);
+  assert.match(jsonLd, /const modified = sellerDataModifiedAt\(head\.at, bought\.at\);/);
+  assert.match(src, /sellerItemPageJsonLd\(detail, path, pageName, pageDescription, sellerDataModifiedAt\(head\.at, lastBoughtHeadline\.at\)\)/);
   assert.doesNotMatch(src, /dateModified: detail\.summary\.lastAttemptAt/);
 });
 

@@ -88,7 +88,16 @@ export function sellerItemPageJsonLd(
   };
 }
 
-/** name と description は h1 と同じ最新の settled（bought）。dateModified と窓は最新の試行（sellerHeadline）。 */
+/**
+ * dateModified: 頁に出る試行と購入のうち新しい方。sellerHeadline は Base 以外だけの出品を見ないので、
+ * その購入が見出しに出る売り手では、見出しの日付より更新日が古くなっていた（2026-12-25 api.exa.ai）。
+ */
+export function sellerDataModifiedAt(attemptAt: string | null, boughtAt: string | null): string | null {
+  if (!attemptAt || !boughtAt) return attemptAt ?? boughtAt;
+  return Date.parse(boughtAt) > Date.parse(attemptAt) ? boughtAt : attemptAt;
+}
+
+/** name と description は h1 と同じ最新の settled（bought）。dateModified は sellerDataModifiedAt、窓は最新の試行（sellerHeadline）。 */
 export function sellerPurchaseRecordDatasetJsonLd(
   detail: SellerDetail,
   bought: { at: string | null; chain: string | null } = sellerLastBoughtHeadline(detail),
@@ -98,14 +107,15 @@ export function sellerPurchaseRecordDatasetJsonLd(
   const name = sellerHeading(detail.host, bought.at, bought.chain);
   const description = sellerDescription(detail.host, bought.chain);
   const days = ledgerExportWindowDays(head.at, detail.fetchedAt);
+  const modified = sellerDataModifiedAt(head.at, bought.at);
   return datasetJsonLd({
     name,
     citeName: `seller purchase record for ${detail.host}`,
     description,
     path,
     citeUrl: `${SITE_URL}${path}`,
-    // Data time: the newest purchase attempt the page shows (sellerHeadline), not the read time.
-    ...(head.at ? { dateModified: head.at } : {}),
+    // Data time: the newest attempt or purchase the page shows, not the read time.
+    ...(modified ? { dateModified: modified } : {}),
     retrievedAt: detail.fetchedAt,
     measurementTechnique: SELLER_RECORD_TECHNIQUE,
     variableMeasured: sellerRecordVariableMeasured(detail),

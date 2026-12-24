@@ -9,7 +9,7 @@ import {
   type SellerDetail,
 } from "@/lib/sellers/board";
 import { sellerDescription, sellerHeading, sellerPageTitle } from "@/components/site/sellers/SellersViews";
-import { sellerPurchaseRecordDatasetJsonLd } from "@/lib/sellers/seller-json-ld";
+import { sellerDataModifiedAt, sellerPurchaseRecordDatasetJsonLd } from "@/lib/sellers/seller-json-ld";
 import type { SellerRowFacts } from "@/lib/sellers/fix-modes";
 import { paymentChainLabel } from "@/lib/observatory/chains";
 
@@ -203,6 +203,17 @@ test("last bought: title, h1, description and the Dataset name come from the sam
   assert.match(sellerDescription("h.example", bought.chain), /latest settled purchase is on Arbitrum One/);
   const doc = sellerPurchaseRecordDatasetJsonLd(detail, bought) as Record<string, unknown>;
   assert.equal(doc.name, h1);
-  // 更新日は最新の試行（失敗でも）。last bought の日付にはしない。
+  // 更新日は、頁に出る試行と購入のうち新しい方。ここでは失敗した試行の方が新しい。
+  assert.equal(String(doc.dateModified).slice(0, 10), "2026-12-01");
+});
+
+test("dateModified is never older than the last bought date in the name", () => {
+  assert.equal(sellerDataModifiedAt(T_OLD, T_NEW), T_NEW);
+  assert.equal(sellerDataModifiedAt(T_NEW, T_OLD), T_NEW);
+  assert.equal(sellerDataModifiedAt(null, T_OLD), T_OLD);
+  assert.equal(sellerDataModifiedAt(T_OLD, null), T_OLD);
+  assert.equal(sellerDataModifiedAt(null, null), null);
+  const detail = buildSellerDetail("h.example", [EP], [row({ attemptedAt: T_OLD })], FETCHED);
+  const doc = sellerPurchaseRecordDatasetJsonLd(detail, { at: T_NEW, chain: "Solana" }) as Record<string, unknown>;
   assert.equal(String(doc.dateModified).slice(0, 10), "2026-12-01");
 });

@@ -32,5 +32,5 @@
 ### What the plan covers 3項と origin/main
 
 2項だけ `above` を `on this page` にした（フォームは covers より下のため）。ほかの字は origin/main のまま。3項の改行は origin/main の `plan/page.tsx`（252–269行相当）と一致（課金 API・表の値段は未変更）。
-- Dataset JSON-LD の name と description も h1 と同じ最新の settled を使う（以前は最新の試行の日付）。dateModified は最新の試行のまま。
+- Dataset JSON-LD の name と description も h1 と同じ最新の settled を使う（以前は最新の試行の日付）。dateModified は、頁に出る試行と購入のうち新しい方（見出しの購入日より古くならない）。
 - `<title>` は日付だけ（長さの上限）。チェーンは h1 と description に書く。settled が無い頁の description は「on Base」と書かない。

@@ -3,7 +3,7 @@ import Link from "next/link";
 import { headers } from "next/headers";
 import { notFound } from "next/navigation";
 import { breadcrumbJsonLd, pageMetadata } from "@/lib/seo";
-import { sellerItemPageJsonLd, sellerPurchaseRecordDatasetJsonLd } from "@/lib/sellers/seller-json-ld";
+import { sellerDataModifiedAt, sellerItemPageJsonLd, sellerPurchaseRecordDatasetJsonLd } from "@/lib/sellers/seller-json-ld";
 import { safeJsonLd } from "@/lib/util/json-ld";
 import { applySellerShareMeta } from "@/lib/og/seller-og";
 import { loadSellerOgSignal } from "@/lib/og/seller-og-signal";
@@ -202,7 +202,7 @@ export default async function SellerPage({ params, searchParams }: Props) {
   const pageDescription = sellerDescription(detail.host, lastBoughtHeadline.chain);
   const structuredData = indexable
     ? [
-        sellerItemPageJsonLd(detail, path, pageName, pageDescription, head.at),
+        sellerItemPageJsonLd(detail, path, pageName, pageDescription, sellerDataModifiedAt(head.at, lastBoughtHeadline.at)),
         sellerPurchaseRecordDatasetJsonLd(detail, lastBoughtHeadline),
         breadcrumb,
       ]
