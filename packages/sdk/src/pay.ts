@@ -141,6 +141,9 @@ export type PayResult = {
   spend_rule?: string;
   spend_rule_cap_usd?: number;
   spend_ledger_busy_files?: string[];
+  /** Pinned 402 accept when the seller was read before a refusal. */
+  x402_accept?: { network: string; amount: string; payTo: string; asset: string };
+  approval_hold_facts?: import("./spend-ledger.js").ApprovalHoldInput;
 };
 
 type Offer = { payTo: string; amountUsd: number };
@@ -499,5 +502,16 @@ export async function pay(url: string | URL, init: RequestInit | undefined, opti
     ...(decision.spend_ledger_busy_files !== undefined
       ? { spend_ledger_busy_files: decision.spend_ledger_busy_files }
       : {}),
+    ...(result.challenge !== null
+      ? {
+          x402_accept: {
+            network: result.challenge.network,
+            amount: result.challenge.amount,
+            payTo: result.challenge.payTo,
+            asset: result.challenge.asset,
+          },
+        }
+      : {}),
+    ...(result.approval_hold_facts !== undefined ? { approval_hold_facts: result.approval_hold_facts } : {}),
   };
 }

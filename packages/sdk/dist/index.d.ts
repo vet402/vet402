@@ -6,7 +6,7 @@ export { safePay, wrapFetchWithSafePay, SafePayError, DEFAULT_SAFE_PAY_MAX_ATTEM
 export { findAndPay, createFindAndPaySignatureStore, DEFAULT_FIND_AND_PAY_MAX_CANDIDATES, type FindAndPaySource, type FindAndPayOptions, type FindAndPayResult, type FindAndPayStatus, type FindAndPayUndelivered, type FindAndPayEvidence, type FindAndPaySignatureStore, type FindAndPaySignedRecord, type FindAndPaySignatureOutcome, } from "./find-and-pay.js";
 export { createFilePaymentJournal } from "./file-payment-journal.js";
 export { createFileSpendLedger, type CreateFileSpendLedgerOptions } from "./file-spend-ledger.js";
-export { SpendLedgerRefusal, type SpendLedger, type SpendLedgerRow, type SpendLedgerFailureCode, LEDGER_VERSION, ledgerRawTextImpliesRulesSeen, spendRulesAreActive, ledgerInfraShouldBlockWhenRulesOptional, classifyLedgerPeekWhenRulesOptional, type LedgerPeekWhenRulesOptional, } from "./spend-ledger.js";
+export { SpendLedgerRefusal, type SpendLedger, type SpendLedgerRow, type SpendLedgerFailureCode, type ApprovalHoldInput, APPROVAL_HOLD_TTL_MS, LEDGER_VERSION, ledgerRawTextImpliesRulesSeen, spendRulesAreActive, ledgerInfraShouldBlockWhenRulesOptional, classifyLedgerPeekWhenRulesOptional, type LedgerPeekWhenRulesOptional, ledgerTestnetForNetwork, } from "./spend-ledger.js";
 export { DEFAULT_PAYMENT_RPC_URLS, findEarlierPayment, type EarlierPaymentQuery, type EarlierPaymentReport, type PaymentState, } from "./payment-guard.js";
 export { type SellerRequestBody } from "./seller-request.js";
 export { createMemoryPaymentJournal, AUTHORIZATION_USED_TOPIC, AUTHORIZATION_STATE_SELECTOR, type SafePayJournal, type SafePayJournalRecord, type SafePayConfirmation, } from "./safe-pay-journal.js";

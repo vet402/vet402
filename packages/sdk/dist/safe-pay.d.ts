@@ -138,6 +138,13 @@ export type SafePayResult = {
     spend_rule?: string;
     spend_rule_cap_usd?: number;
     spend_ledger_busy_files?: string[];
+    x402_accept?: {
+        network: string;
+        amount: string;
+        payTo: string;
+        asset: string;
+    };
+    approval_hold_facts?: import("./spend-ledger.js").ApprovalHoldInput;
 };
 export declare function safePay(url: string | URL, init: RequestInit | undefined, options: SafePayOptions): Promise<SafePayResult>;
 export declare class SafePayError extends Error {

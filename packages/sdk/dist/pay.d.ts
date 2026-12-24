@@ -111,5 +111,13 @@ export type PayResult = {
     spend_rule?: string;
     spend_rule_cap_usd?: number;
     spend_ledger_busy_files?: string[];
+    /** Pinned 402 accept when the seller was read before a refusal. */
+    x402_accept?: {
+        network: string;
+        amount: string;
+        payTo: string;
+        asset: string;
+    };
+    approval_hold_facts?: import("./spend-ledger.js").ApprovalHoldInput;
 };
 export declare function pay(url: string | URL, init: RequestInit | undefined, options: PayOptions): Promise<PayResult>;

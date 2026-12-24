@@ -404,5 +404,16 @@ export async function pay(url, init, options) {
         ...(decision.spend_ledger_busy_files !== undefined
             ? { spend_ledger_busy_files: decision.spend_ledger_busy_files }
             : {}),
+        ...(result.challenge !== null
+            ? {
+                x402_accept: {
+                    network: result.challenge.network,
+                    amount: result.challenge.amount,
+                    payTo: result.challenge.payTo,
+                    asset: result.challenge.asset,
+                },
+            }
+            : {}),
+        ...(result.approval_hold_facts !== undefined ? { approval_hold_facts: result.approval_hold_facts } : {}),
     };
 }

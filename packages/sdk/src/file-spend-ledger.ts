@@ -10,6 +10,8 @@ import {
   ledgerInfraShouldBlockWhenRulesOptional,
   parseSpendLedgerFile,
   pickExpiredPendingForReconcile,
+  beginApprovalHoldOnLedger,
+  finalizeApprovalHoldOnLedger,
   reservePaymentOnLedger,
   spendRulesAreActive,
   type FinishPaymentIfUnchangedInput,
@@ -459,6 +461,49 @@ export function createFileSpendLedger(options: CreateFileSpendLedgerOptions): Sp
           if (!result.ok) return result;
           try {
             await writeLedger(result.ledger, { finishing: true });
+          } catch (error) {
+            if (error instanceof SpendLedgerRefusal) throw error;
+            throw new SpendLedgerRefusal("spend_ledger_unwritable");
+          }
+          return { ok: true as const };
+        });
+      } catch (error) {
+        if (error instanceof SpendLedgerRefusal) return { ok: false as const, refusal: error };
+        return { ok: false as const, refusal: new SpendLedgerRefusal("spend_ledger_unwritable") };
+      }
+    },
+    beginApprovalHold: async (input) => {
+      try {
+        return await withLedgerLock(async () => {
+          const ledger0 = await readLedgerOrThrow();
+          const result = beginApprovalHoldOnLedger(ledger0, input);
+          if (!result.ok) return { ok: false as const, refusal: await tagInfraRefusal(result.refusal) };
+          try {
+            await writeLedger(result.ledger);
+          } catch (error) {
+            if (error instanceof SpendLedgerRefusal) throw error;
+            throw new SpendLedgerRefusal("spend_ledger_unwritable");
+          }
+          return { ok: true as const, rowId: result.rowId };
+        });
+      } catch (error) {
+        if (error instanceof SpendLedgerRefusal) {
+          return { ok: false as const, refusal: await tagInfraRefusal(error) };
+        }
+        return {
+          ok: false as const,
+          refusal: await tagInfraRefusal(new SpendLedgerRefusal("spend_ledger_unwritable")),
+        };
+      }
+    },
+    finalizeApprovalHold: async (input) => {
+      try {
+        return await withLedgerLock(async () => {
+          const ledger0 = await readLedgerOrThrow();
+          const result = finalizeApprovalHoldOnLedger(ledger0, input);
+          if (!result.ok) return result;
+          try {
+            await writeLedger(result.ledger);
           } catch (error) {
             if (error instanceof SpendLedgerRefusal) throw error;
             throw new SpendLedgerRefusal("spend_ledger_unwritable");

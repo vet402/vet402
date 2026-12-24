@@ -110,12 +110,15 @@ export {
   type SpendLedger,
   type SpendLedgerRow,
   type SpendLedgerFailureCode,
+  type ApprovalHoldInput,
+  APPROVAL_HOLD_TTL_MS,
   LEDGER_VERSION,
   ledgerRawTextImpliesRulesSeen,
   spendRulesAreActive,
   ledgerInfraShouldBlockWhenRulesOptional,
   classifyLedgerPeekWhenRulesOptional,
   type LedgerPeekWhenRulesOptional,
+  ledgerTestnetForNetwork,
 } from "./spend-ledger.js";
 export {
   DEFAULT_PAYMENT_RPC_URLS,

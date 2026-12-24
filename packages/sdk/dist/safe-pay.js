@@ -356,6 +356,8 @@ function spendFieldsFromPay(result) {
         ...(result.spend_ledger_busy_files !== undefined
             ? { spend_ledger_busy_files: result.spend_ledger_busy_files }
             : {}),
+        ...(result.x402_accept !== undefined ? { x402_accept: result.x402_accept } : {}),
+        ...(result.approval_hold_facts !== undefined ? { approval_hold_facts: result.approval_hold_facts } : {}),
     };
 }
 function authorizationNonce(result) {

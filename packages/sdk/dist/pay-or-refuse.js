@@ -200,6 +200,7 @@ export const PAY_REFUSE_REASONS = [
     "spend_rules_invalid",
     "spend_rules_missing",
     "spend_rule_refused",
+    "approval_pending",
 ];
 /** サーバの語に「透過してよい」印を付ける唯一の場所。語は 1 つも変えない・落とさない。 */
 function serverReasonCodes(words) {
@@ -1341,7 +1342,7 @@ async function decideAndPay(input, facts) {
         });
         if (svmPaid !== null && typeof svmPaid === "object" && "ledgerRefusal" in svmPaid && svmPaid.ledgerRefusal instanceof SpendLedgerRefusal) {
             const codes = spendLedgerRefuseReasons(svmPaid.ledgerRefusal);
-            return resultFromSpendLedgerRefusal(svmPaid.ledgerRefusal, refuse([...pathReasons, ...codes], "local_policy", decision, payeeScore, accept), profile);
+            return resultFromSpendLedgerRefusal(svmPaid.ledgerRefusal, refuse([...pathReasons, ...codes], "local_policy", decision, payeeScore, accept), profile, ledgerFacts);
         }
         if (svmPaid !== null && svmPaid.refused !== null) {
             await claim.release();
@@ -1422,7 +1423,7 @@ async function decideAndPay(input, facts) {
         });
         if (isLedgerRefusalBox(held)) {
             const codes = spendLedgerRefuseReasons(held.ledgerRefusal);
-            return resultFromSpendLedgerRefusal(held.ledgerRefusal, refuse([...pathReasons, ...codes], "local_policy", decision, payeeScore, accept), profile);
+            return resultFromSpendLedgerRefusal(held.ledgerRefusal, refuse([...pathReasons, ...codes], "local_policy", decision, payeeScore, accept), profile, ledgerFacts);
         }
         if (held === null) {
             await claim.hold({ settled: false, txHash: null });
@@ -1516,7 +1517,7 @@ async function decideAndPay(input, facts) {
     });
     if (isLedgerRefusalBox(paid)) {
         const codes = spendLedgerRefuseReasons(paid.ledgerRefusal);
-        return resultFromSpendLedgerRefusal(paid.ledgerRefusal, refuse([...pathReasons, ...codes], "local_policy", decision, payeeScore, accept), profile);
+        return resultFromSpendLedgerRefusal(paid.ledgerRefusal, refuse([...pathReasons, ...codes], "local_policy", decision, payeeScore, accept), profile, ledgerFacts);
     }
     facts.settlement = paid?.settlement ?? null;
     facts.responseStatus = paid?.responseStatus ?? null;
@@ -1683,12 +1684,36 @@ function ledgerRefusalDecisionExtras(refusal) {
         extras.spend_ledger_busy_files = refusal.busyFiles;
     return extras;
 }
-function resultFromSpendLedgerRefusal(refusal, refused, callProfile) {
+function approvalHoldFactsFromGuard(ledgerFacts) {
+    if (ledgerFacts === null)
+        return undefined;
+    return {
+        nowMs: ledgerFacts.nowMs,
+        requestKey: ledgerFacts.requestKey,
+        jobKeys: ledgerFacts.jobKeys,
+        network: ledgerFacts.network,
+        testnet: ledgerFacts.testnet,
+        payer: ledgerFacts.payer,
+        payTo: ledgerFacts.payTo,
+        asset: ledgerFacts.asset,
+        host: ledgerFacts.host,
+        resourceId: ledgerFacts.resourceId,
+        named: ledgerFacts.named,
+        tool: ledgerFacts.tool,
+    };
+}
+function resultFromSpendLedgerRefusal(refusal, refused, callProfile, ledgerFacts = null) {
     const extras = ledgerRefusalDecisionExtras(refusal);
     const withRule = Object.keys(extras).length > 0
         ? { ...refused, decision: { ...refused.decision, ...extras } }
         : refused;
-    return payOrRefuseFromLedgerRefusal(refusal, withRule, callProfile);
+    let out = payOrRefuseFromLedgerRefusal(refusal, withRule, callProfile);
+    if (refusal.code === "spend_rule_refused") {
+        const facts = approvalHoldFactsFromGuard(ledgerFacts);
+        if (facts !== undefined)
+            out = { ...out, approval_hold_facts: facts };
+    }
+    return out;
 }
 function withLedgerNotices(result, claim) {
     if (claim === null)
@@ -1705,6 +1730,8 @@ function withLedgerNotices(result, claim) {
     };
 }
 function spendLedgerRefuseReasons(refusal) {
+    if (refusal.code === "approval_pending")
+        return ["approval_pending"];
     if (refusal.code === "spend_rule_refused" && refusal.spendRule !== undefined) {
         return ["spend_rule_refused"];
     }

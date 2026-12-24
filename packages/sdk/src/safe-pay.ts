@@ -209,6 +209,8 @@ export type SafePayResult = {
   spend_rule?: string;
   spend_rule_cap_usd?: number;
   spend_ledger_busy_files?: string[];
+  x402_accept?: { network: string; amount: string; payTo: string; asset: string };
+  approval_hold_facts?: import("./spend-ledger.js").ApprovalHoldInput;
 };
 
 type DecisionAlternativeRow = {
@@ -537,7 +539,12 @@ function journalAliasPut(base: SafePayJournal, alias: [string, string]): SafePay
   };
 }
 
-function spendFieldsFromPay(result: PayResult | null | undefined): Pick<SafePayResult, "spend_rule" | "spend_rule_cap_usd" | "spend_ledger_busy_files"> {
+function spendFieldsFromPay(
+  result: PayResult | null | undefined,
+): Pick<
+  SafePayResult,
+  "spend_rule" | "spend_rule_cap_usd" | "spend_ledger_busy_files" | "x402_accept" | "approval_hold_facts"
+> {
   if (result === null || result === undefined) return {};
   return {
     ...(typeof result.spend_rule === "string" ? { spend_rule: result.spend_rule } : {}),
@@ -545,6 +552,8 @@ function spendFieldsFromPay(result: PayResult | null | undefined): Pick<SafePayR
     ...(result.spend_ledger_busy_files !== undefined
       ? { spend_ledger_busy_files: result.spend_ledger_busy_files }
       : {}),
+    ...(result.x402_accept !== undefined ? { x402_accept: result.x402_accept } : {}),
+    ...(result.approval_hold_facts !== undefined ? { approval_hold_facts: result.approval_hold_facts } : {}),
   };
 }
 
