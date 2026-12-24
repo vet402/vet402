@@ -2,7 +2,7 @@
  * File-backed spend ledger with hostname-scoped lock reclaim.
  */
 import { hostname } from "node:os";
-import { emptySpendLedgerFile, finishPaymentOnLedger, parseSpendLedgerFile, reservePaymentOnLedger, SpendLedgerRefusal, } from "./spend-ledger.js";
+import { emptySpendLedgerFile, finishPaymentIfUnchangedOnLedger, finishPaymentOnLedger, parseSpendLedgerFile, reservePaymentOnLedger, SpendLedgerRefusal, } from "./spend-ledger.js";
 import { loadSpendRulesFile } from "./spend-rules-file.js";
 export const LEDGER_BASENAME = "ledger-v1.json";
 export const LOCK_BASENAME = "ledger.lock";
@@ -303,6 +303,31 @@ export function createFileSpendLedger(options) {
                     const ledger0 = await readLedgerOrThrow();
                     const { ledger: ledger1 } = await loadRulesInsideLock(ledger0);
                     const result = finishPaymentOnLedger(ledger1, input);
+                    if (!result.ok)
+                        return result;
+                    try {
+                        await writeLedger(result.ledger);
+                    }
+                    catch (error) {
+                        if (error instanceof SpendLedgerRefusal)
+                            throw error;
+                        throw new SpendLedgerRefusal("spend_ledger_unwritable");
+                    }
+                    return { ok: true };
+                });
+            }
+            catch (error) {
+                if (error instanceof SpendLedgerRefusal)
+                    return { ok: false, refusal: error };
+                return { ok: false, refusal: new SpendLedgerRefusal("spend_ledger_unwritable") };
+            }
+        },
+        finishPaymentIfUnchanged: async (input) => {
+            try {
+                return await withLedgerLock(async () => {
+                    const ledger0 = await readLedgerOrThrow();
+                    const { ledger: ledger1 } = await loadRulesInsideLock(ledger0);
+                    const result = finishPaymentIfUnchangedOnLedger(ledger1, input);
                     if (!result.ok)
                         return result;
                     try {

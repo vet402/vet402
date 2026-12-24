@@ -337,6 +337,8 @@ export async function pay(url, init, options) {
         scope: options.journalScope ?? null,
         named: options.idempotencyKey !== undefined,
         allowRepeatPayment: false,
+        spendLedger: null,
+        ledgerFacts: null,
     }), (r) => ({ ...r, reasonCodes: [...r.reasonCodes, "journal_unreadable"] }));
     const refusedEarly = (reason) => unsigned(refused(reason));
     let first;
@@ -383,6 +385,8 @@ export async function pay(url, init, options) {
         ...(options.apiKey === undefined ? {} : { apiKey: options.apiKey }),
         ...(options.apiUrl === undefined ? {} : { apiUrl: options.apiUrl }),
         ...(options.decisionStore === undefined ? {} : { decisionStore: options.decisionStore }),
+        ...(options.spendLedger === undefined ? {} : { spendLedger: options.spendLedger }),
+        ...(options.jobKeys === undefined ? {} : { jobKeys: options.jobKeys }),
     });
     return {
         status: result.status,

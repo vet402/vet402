@@ -137,6 +137,8 @@ export declare function executeSvmPayment(args: {
     rawAccept?: Record<string, unknown> | null;
     fetch: typeof fetch;
     onSigned?: (info: SvmSignedInfo) => void;
+    /** Awaited immediately before {@link SvmPayerAccount.signTransaction} (same facts as `onSigned`). */
+    onSigning?: (info: SvmSignedInfo) => void | Promise<void>;
     onSending?: (info: {
         transactionB64: string;
     }) => void;

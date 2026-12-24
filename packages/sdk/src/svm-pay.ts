@@ -297,6 +297,8 @@ export async function executeSvmPayment(args: {
   rawAccept?: Record<string, unknown> | null;
   fetch: typeof fetch;
   onSigned?: (info: SvmSignedInfo) => void;
+  /** Awaited immediately before {@link SvmPayerAccount.signTransaction} (same facts as `onSigned`). */
+  onSigning?: (info: SvmSignedInfo) => void | Promise<void>;
   onSending?: (info: { transactionB64: string }) => void;
 }): Promise<SvmPayResult> {
   assertHttpsSellerResource(args.resource);
@@ -311,12 +313,15 @@ export async function executeSvmPayment(args: {
   const memo = randomMemo();
   const { transaction, messageBytes } = buildSvmPaymentTransaction(web3, { accept, payerAddress, recentBlockhash, memo });
 
-  // ここが「署名が存在する」唯一の行。プロパティ参照は 1 回だけに保つ（テストの Proxy は参照を数える）。
-  const returned: SvmTransactionLike = await account.signTransaction(transaction);
-  args.onSigned?.({
+  const signingInfo: SvmSignedInfo = {
     memo, recentBlockhash, payer: payerAddress,
     messageB64: toBase64(messageBytes), lastValidBlockHeight: latest.lastValidBlockHeight, signedSlot: latest.slot,
-  });
+  };
+  await args.onSigning?.(signingInfo);
+
+  // ここが「署名が存在する」唯一の行。プロパティ参照は 1 回だけに保つ（テストの Proxy は参照を数える）。
+  const returned: SvmTransactionLike = await account.signTransaction(transaction);
+  args.onSigned?.(signingInfo);
 
   const notSent = {
     refused: null,

@@ -78,6 +78,7 @@ import {
 import {
   checkEvmPayment,
   DEFAULT_CHAIN_CHECK_MS,
+  SpendLedgerRefusal,
   claimPayment,
   DEFAULT_PAYMENT_RPC_URLS,
   paymentRequestKey,
@@ -85,8 +86,10 @@ import {
   type GuardContext,
   type PaymentClaim,
   type PaymentState,
+  type SpendLedgerGuardFacts,
 } from "./payment-guard.js";
-import type { SafePayJournal, SafePayJournalRecord } from "./safe-pay-journal.js";
+import { REQUEST_KEY_PREFIX, type SafePayJournal, type SafePayJournalRecord } from "./safe-pay-journal.js";
+import type { SpendLedger } from "./spend-ledger.js";
 import { answerReasons, assertAnswerLimits, readPaidAnswer, type AnswerReading, type PaidAnswer } from "./paid-answer.js";
 // ENSIP-29 の拒否語（Tokyo B6）。`ens-reasons.ts` は何も import しない語彙だけのモジュールなので静的 import でよい。
 // **段 2.5 の本体（`ens-attestation.js`・`ens-read.js`・viem）は `payeeName` を渡した呼び手のときだけ動的 import する**
@@ -247,6 +250,13 @@ export const PAY_REFUSE_REASONS = [
   "previous_payment_settled",
   /** 控え（paymentJournal）を読めない。前の支払いがあるかどうか分からないので署名しない。`previous_payment_pending` に添える。 */
   "journal_unreadable",
+  "spend_ledger_unreadable",
+  "spend_ledger_unwritable",
+  "spend_ledger_busy",
+  "spend_rules_unreadable",
+  "spend_rules_invalid",
+  "spend_rules_missing",
+  "spend_rule_refused",
 ] as const;
 
 export type PayRefuseReason = (typeof PAY_REFUSE_REASONS)[number];
@@ -557,6 +567,10 @@ export type PayOrRefuseBaseInput = {
   responseBodyTimeoutMs?: number;
   /** `safePay` が自分の控えの名前空間を伝えるための口。 */
   journalScope?: object;
+  /** Shared spend ledger. When omitted, behavior matches builds without ledger support. */
+  spendLedger?: SpendLedger;
+  /** Linked job keys (sha256 hex). Used by `safePay` / `findAndPay` for cross-seller pending checks. */
+  jobKeys?: string[];
 };
 
 /**
@@ -1015,6 +1029,8 @@ export async function payOrRefuse(input: PayOrRefuseInput): Promise<PayOrRefuseR
       scope: input.journalScope ?? null,
       named: input.idempotencyKey !== undefined,
       allowRepeatPayment: false,
+      spendLedger: null,
+      ledgerFacts: null,
     };
   }, (r) => ({ ...r, decision: { ...r.decision, reason_codes: [...r.decision.reason_codes, "journal_unreadable"] } }));
   // 控えは結果そのものから組む（理由・402 の値・nonce・送った取引を写し間違えない）。決定行の JSONL には足さない。
@@ -1786,14 +1802,47 @@ async function decideAndPay(input: DecideInput, facts: ReceiptFacts): Promise<Pa
   // 前の署名の結果が決まるまで、新しい署名を作らない。ここまで来た呼び出しだけが署名者の `address` を読む。
   const payer = svm !== null ? svm.account.address : input.account.address;
   const rpcUrl = input.rpcUrl === undefined ? DEFAULT_PAYMENT_RPC_URLS[profile.name] : input.rpcUrl;
+  const requestKey = await paymentRequestKey({
+    ...(input.idempotencyKey === undefined ? {} : { idempotencyKey: input.idempotencyKey }),
+    network: accept.network,
+    payer: String(payer),
+    resource: input.resource,
+    request: sellerRequest,
+  });
+  const ledgerRequestKey = await spendLedgerRequestKey(
+    requestKey,
+    input.idempotencyKey !== undefined,
+    accept.network,
+    String(payer),
+  );
+  const spendLedger = input.spendLedger ?? null;
+  const ledgerFacts: SpendLedgerGuardFacts | null =
+    spendLedger === null
+      ? null
+      : {
+          nowMs: Date.now(),
+          amountMicros: accept.amount,
+          network: accept.network,
+          testnet: rail === "evm" ? !profile.attest : false,
+          payer: String(payer),
+          payTo: accept.payTo,
+          asset: accept.asset,
+          host: ledgerHostFromResource(input.resource),
+          resourceId,
+          requestKey: ledgerRequestKey,
+          named: input.idempotencyKey !== undefined,
+          jobKeys: input.jobKeys ?? [],
+          tool: input.source ?? null,
+          intent: {
+            payTo: accept.payTo,
+            host: ledgerHostFromResource(input.resource),
+            resourceId,
+            recommendation: decision?.recommendation ?? "ALLOW",
+            deliveryRate: deliveryRateFromDecision(decision),
+          },
+        };
   const guard: GuardContext = {
-    key: await paymentRequestKey({
-      ...(input.idempotencyKey === undefined ? {} : { idempotencyKey: input.idempotencyKey }),
-      network: accept.network,
-      payer: String(payer),
-      resource: input.resource,
-      request: sellerRequest,
-    }),
+    key: requestKey,
     profile,
     rpcUrl,
     fetch: fetchFn,
@@ -1801,6 +1850,8 @@ async function decideAndPay(input: DecideInput, facts: ReceiptFacts): Promise<Pa
     scope: input.journalScope ?? null,
     named: input.idempotencyKey !== undefined,
     allowRepeatPayment: input.allowRepeatPayment === true,
+    spendLedger,
+    ledgerFacts,
   };
   const { earlier, claim } = await claimPayment(guard);
   if (!earlier.ok || claim === null) {
@@ -1898,6 +1949,12 @@ async function decideAndPay(input: DecideInput, facts: ReceiptFacts): Promise<Pa
       body: input.body ?? null,
       rawAccept,
       fetch: fetchFn,
+      onSigning: async (info) => {
+        await claim.signingSvm({
+          resource: input.resource, memo: info.memo, messageB64: info.messageB64, lastValidBlockHeight: info.lastValidBlockHeight,
+          signedSlot: info.signedSlot, payer: info.payer, rpcUrl: svm.rpcUrl,
+        });
+      },
       onSigned: (info) => {
         svmMemo = info.memo;
         facts.svmMemo = info.memo;
@@ -1912,6 +1969,10 @@ async function decideAndPay(input: DecideInput, facts: ReceiptFacts): Promise<Pa
         svmSentTransaction = transactionB64;
       },
     }).catch(async (error: unknown) => {
+      if (error instanceof SpendLedgerRefusal) {
+        await claim.release();
+        return { refused: spendLedgerRefuseReasons(error)[0] ?? "spend_ledger_unreadable", ledgerRefusal: error };
+      }
       // 署名の**前**に落ちた（web3.js が無い・RPC が blockhash を返さない等）なら金は動いていない。そのまま投げる。
       if (svmMemo === null) {
         await claim.release();
@@ -1919,6 +1980,15 @@ async function decideAndPay(input: DecideInput, facts: ReceiptFacts): Promise<Pa
       }
       return null;
     });
+    if (svmPaid !== null && typeof svmPaid === "object" && "ledgerRefusal" in svmPaid && svmPaid.ledgerRefusal instanceof SpendLedgerRefusal) {
+      const codes = spendLedgerRefuseReasons(svmPaid.ledgerRefusal);
+      return {
+        ...refuse([...pathReasons, ...codes], "local_policy", decision, payeeScore, accept),
+        ...(svmPaid.ledgerRefusal.code === "spend_rule_refused" && svmPaid.ledgerRefusal.spendRule !== undefined
+          ? { spend_rule: svmPaid.ledgerRefusal.spendRule }
+          : {}),
+      };
+    }
     if (svmPaid !== null && svmPaid.refused !== null) {
       await claim.release();
       // ALLOW ブランチ内の、署名者に触る前の拒否（payTo が曲線外・feePayer が署名者自身）。
@@ -1930,13 +2000,16 @@ async function decideAndPay(input: DecideInput, facts: ReceiptFacts): Promise<Pa
     // Solana の確かめ直しは次の呼び出しでする（取引が載ったかは、払い手の取引の中身で分かる）。
     const svmAnswer = await readAnswer(svmPaid?.response ?? null);
     const svmUnsent = svmPaid !== null && !svmPaid.sent;
-    if (svmUnsent) await claim.release();
+    if (svmUnsent) {
+      if (spendLedger !== null) await claim.releaseUnsent();
+      else await claim.release();
+    }
     const svmSeen = svmUnsent
       ? { paid: false, state: "not_paid" as const, reasons: failureNotes(facts) }
       : await settleState({
           paid: svmPaid?.settled === true, txHash: svmPaid?.txHash ?? null, status: svmPaid?.responseStatus ?? null, reading: svmAnswer?.reading ?? null,
         });
-    return {
+    return withLedgerNotices({
       status: svmSeen.paid ? "paid" : "failed",
       paymentState: svmSeen.state,
       response: svmAnswer?.response ?? null,
@@ -1952,7 +2025,7 @@ async function decideAndPay(input: DecideInput, facts: ReceiptFacts): Promise<Pa
       storeError: null,
       rail,
       svmTransaction: svmPaid?.transactionB64 ?? svmSentTransaction,
-    };
+    }, claim);
   }
 
   if (accept.scheme === AUTH_CAPTURE_SCHEME) {
@@ -1981,6 +2054,10 @@ async function decideAndPay(input: DecideInput, facts: ReceiptFacts): Promise<Pa
         facts.payer = payer;
       },
     }).catch(async (error: unknown) => {
+      if (error instanceof SpendLedgerRefusal) {
+        await claim.release();
+        return { ledgerRefusal: error as SpendLedgerRefusal };
+      }
       // 署名の**前**に落ちたなら金は動いていない（上限・宛先・ドメインの食い違いで署名を拒んだときも含む）。
       if (acNonce === null) {
         await claim.release();
@@ -1988,6 +2065,15 @@ async function decideAndPay(input: DecideInput, facts: ReceiptFacts): Promise<Pa
       }
       return null;
     });
+    if (isLedgerRefusalBox(held)) {
+      const codes = spendLedgerRefuseReasons(held.ledgerRefusal);
+      return {
+        ...refuse([...pathReasons, ...codes], "local_policy", decision, payeeScore, accept),
+        ...(held.ledgerRefusal.code === "spend_rule_refused" && held.ledgerRefusal.spendRule !== undefined
+          ? { spend_rule: held.ledgerRefusal.spendRule }
+          : {}),
+      };
+    }
     if (held === null) {
       await claim.hold({ settled: false, txHash: null });
       return {
@@ -2021,7 +2107,7 @@ async function decideAndPay(input: DecideInput, facts: ReceiptFacts): Promise<Pa
     const failureReasons = held.paid
       ? []
       : [held.receipt.delivered ? "settle_failed" : "not_delivered", ...(held.receipt.capturedUndelivered ? ["operator_captured_undelivered"] : [])];
-    return {
+    return withLedgerNotices({
       status: held.paid ? "paid" : "failed",
       paymentState: acState,
       response: held.response,
@@ -2037,7 +2123,7 @@ async function decideAndPay(input: DecideInput, facts: ReceiptFacts): Promise<Pa
       rail,
       svmTransaction: null,
       authCapture: held.receipt,
-    };
+    }, claim);
   }
 
   const { executeX402Payment } = await import("./x402-pay.js");
@@ -2065,6 +2151,10 @@ async function decideAndPay(input: DecideInput, facts: ReceiptFacts): Promise<Pa
       facts.payer = authorization.from;
     },
   }).catch(async (error: unknown) => {
+    if (error instanceof SpendLedgerRefusal) {
+      await claim.release();
+      return { ledgerRefusal: error as SpendLedgerRefusal };
+    }
     // 署名の**前**に落ちたなら金は動いていない。呼び出し側の誤りとしてそのまま投げる。
     if (signedNonce === null) {
       await claim.release();
@@ -2073,6 +2163,15 @@ async function decideAndPay(input: DecideInput, facts: ReceiptFacts): Promise<Pa
     // 署名の**後**で落ちた（再送の応答を読めなかった等）。null にして下で failed に畳む。
     return null;
   });
+  if (isLedgerRefusalBox(paid)) {
+    const codes = spendLedgerRefuseReasons(paid.ledgerRefusal);
+    return {
+      ...refuse([...pathReasons, ...codes], "local_policy", decision, payeeScore, accept),
+      ...(paid.ledgerRefusal.code === "spend_rule_refused" && paid.ledgerRefusal.spendRule !== undefined
+        ? { spend_rule: paid.ledgerRefusal.spendRule }
+        : {}),
+    };
+  }
   facts.settlement = paid?.settlement ?? null;
   facts.responseStatus = paid?.responseStatus ?? null;
   facts.sellerError = paid?.sellerError ?? null;
@@ -2087,7 +2186,7 @@ async function decideAndPay(input: DecideInput, facts: ReceiptFacts): Promise<Pa
     // 2026-09-06 まで、ここは `decideAndPay` ごと throw して signedNonce を呼び手に返さなかった
     // ——上のコメントが嘘だった。署名した認可は validBefore まで生きた金で、遅れて決済され得る。
     // 例外を理由に nonce を失えば「払ったかもしれないのに照合できない」が起きる。
-    return {
+    return withLedgerNotices({
       status: "failed",
       paymentState: seen.state,
       response: null,
@@ -2102,13 +2201,13 @@ async function decideAndPay(input: DecideInput, facts: ReceiptFacts): Promise<Pa
       storeError: null,
       rail,
       svmTransaction: null,
-    };
+    }, claim);
   }
 
   if (!seen.paid) {
     // E18: 署名は実在する。隠さない。nonce も返す——署名した認可は validBefore まで
     // 生きた金で、後から遅れて決済され得る。何に署名したかが残らないと照合できない。
-    return {
+    return withLedgerNotices({
       status: "failed",
       paymentState: seen.state,
       response: answer?.response ?? null,
@@ -2123,7 +2222,7 @@ async function decideAndPay(input: DecideInput, facts: ReceiptFacts): Promise<Pa
       storeError: null,
       rail,
       svmTransaction: null,
-    };
+    }, claim);
   }
 
   let attested = false;
@@ -2151,7 +2250,7 @@ async function decideAndPay(input: DecideInput, facts: ReceiptFacts): Promise<Pa
     }
   }
 
-  return {
+  return withLedgerNotices({
     status: "paid",
     paymentState: "paid",
     response: answer?.response ?? null,
@@ -2166,7 +2265,78 @@ async function decideAndPay(input: DecideInput, facts: ReceiptFacts): Promise<Pa
     storeError: null,
     rail,
     svmTransaction: null,
+  }, claim);
+}
+
+async function sha256HexUtf8(text: string): Promise<string> {
+  const digest = await globalThis.crypto.subtle.digest("SHA-256", new TextEncoder().encode(text));
+  return Array.from(new Uint8Array(digest), (b) => b.toString(16).padStart(2, "0")).join("");
+}
+
+/** Stable sha256 hex for a find-and-pay job line or other cross-seller link. */
+export async function spendJobKeySha256(text: string): Promise<string> {
+  return sha256HexUtf8(text);
+}
+
+export async function spendLedgerRequestKey(
+  key: string,
+  named: boolean,
+  network: string,
+  payer: string,
+): Promise<string> {
+  if (named) {
+    const normalized = payer.startsWith("0x") ? payer.toLowerCase() : payer;
+    return sha256HexUtf8(`named\n${network}\n${normalized}\n${key}`);
+  }
+  if (key.startsWith(REQUEST_KEY_PREFIX)) return key.slice(REQUEST_KEY_PREFIX.length).toLowerCase();
+  if (/^[0-9a-f]{64}$/i.test(key)) return key.toLowerCase();
+  return sha256HexUtf8(key);
+}
+
+function ledgerHostFromResource(resource: string): string {
+  try {
+    return new URL(resource).hostname;
+  } catch {
+    return "";
+  }
+}
+
+function deliveryRateFromDecision(decision: DecisionResult | null): number {
+  const l1 = (decision?.facts as { l1?: { n_delivered?: number; n_attempts?: number } } | undefined)?.l1;
+  const delivered = typeof l1?.n_delivered === "number" ? l1.n_delivered : 0;
+  const attempts = typeof l1?.n_attempts === "number" ? l1.n_attempts : 0;
+  if (attempts <= 0) return 1;
+  return delivered / attempts;
+}
+
+function isLedgerRefusalBox(v: unknown): v is { ledgerRefusal: SpendLedgerRefusal } {
+  return (
+    v !== null &&
+    typeof v === "object" &&
+    "ledgerRefusal" in v &&
+    (v as { ledgerRefusal: unknown }).ledgerRefusal instanceof SpendLedgerRefusal
+  );
+}
+
+function withLedgerNotices<T extends { decision: PayDecisionRecord }>(result: T, claim: PaymentClaim | null): T {
+  if (claim === null) return result;
+  const notices = claim.ledgerNotices();
+  if (notices.length === 0) return result;
+  return {
+    ...result,
+    decision: {
+      ...result.decision,
+      reason_codes: [...new Set([...result.decision.reason_codes, ...notices])],
+    },
   };
+}
+
+function spendLedgerRefuseReasons(refusal: SpendLedgerRefusal): PayRefuseReason[] {
+  if (refusal.code === "spend_rule_refused" && refusal.spendRule !== undefined) {
+    return ["spend_rule_refused"];
+  }
+  const allowed = new Set<string>(PAY_REFUSE_REASONS);
+  return allowed.has(refusal.code) ? [refusal.code as PayRefuseReason] : ["spend_ledger_unreadable"];
 }
 
 /** 署名の前に書く控え。署名そのものは載せない。 */

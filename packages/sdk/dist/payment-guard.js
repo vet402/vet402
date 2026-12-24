@@ -22,7 +22,9 @@
 import { CHAIN_PROFILES } from "./chain-profile.js";
 import { AUTHORIZATION_USED_TOPIC, checkJournalRecord, HOLD_UNNAMED_MS, recordIsWellFormed, REQUEST_KEY_PREFIX, rpcCaller, } from "./safe-pay-journal.js";
 import { sellerBodyBytes } from "./seller-request.js";
+import { SpendLedgerRefusal, } from "./spend-ledger.js";
 import { SOLANA_MAINNET_NETWORK } from "./terms-match.js";
+export { SpendLedgerRefusal };
 /** Public JSON-RPC endpoints of the chain operator, read only after a payment whose result is unclear. */
 export const DEFAULT_PAYMENT_RPC_URLS = {
     base: "https://mainnet.base.org",
@@ -283,6 +285,114 @@ function judge(check, record, ctx, svmDeadMs) {
         return { ok: true, clearedExpired: false };
     return { ok: false, reason: "previous_payment_pending", detail: check.reason, record };
 }
+async function finishLedgerRow(ctx, liveRow, outcome) {
+    const rowId = liveRow.ledgerRowId;
+    if (rowId === null || ctx.spendLedger === null)
+        return;
+    const nowMs = Date.now();
+    const result = await ctx.spendLedger.finishPayment({ nowMs, rowId, outcome });
+    if (!result.ok)
+        liveRow.ledgerNotices.push(result.refusal.code);
+    else
+        liveRow.ledgerRowId = null;
+}
+async function tryReconcileLedgerPending(ctx, pending) {
+    if (ctx.spendLedger === null)
+        return false;
+    const nowMs = Date.now();
+    let outcome = null;
+    if (pending.evm !== null) {
+        const record = {
+            idempotencyKey: pending.requestKey,
+            resource: "",
+            network: pending.network,
+            chainId: ctx.profile.chainId,
+            payer: pending.payer,
+            payTo: pending.payTo,
+            asset: pending.asset,
+            amount: pending.amountMicros,
+            nonce: pending.evm.nonce,
+            validAfter: pending.evm.validAfter,
+            validBefore: pending.evm.validBefore,
+            recordedAt: new Date(pending.at).toISOString(),
+            state: "signing",
+            txHash: null,
+        };
+        const check = await checkEvmPayment({ record, profile: ctx.profile, rpcUrl: ctx.rpcUrl, fetch: ctx.fetch });
+        if (check.kind === "expired_unused")
+            outcome = "released";
+        else if (check.kind === "used")
+            outcome = { kind: "settled", delivered: false };
+        else
+            return false;
+    }
+    else if (pending.svm !== null && ctx.rpcUrl !== null) {
+        const check = await checkSvmPayment({
+            resource: "",
+            memo: pending.svm.memo,
+            messageB64: pending.svm.messageB64,
+            lastValidBlockHeight: pending.svm.lastValidBlockHeight,
+            signedSlot: pending.svm.signedSlot,
+            payer: pending.payer,
+            rpcUrl: ctx.rpcUrl,
+            signedAtMs: pending.at,
+        }, ctx.fetch);
+        if (check.kind === "expired_unused")
+            outcome = "released";
+        else if (check.kind === "used")
+            outcome = { kind: "settled", delivered: false };
+        else
+            return false;
+    }
+    else
+        return false;
+    const result = await ctx.spendLedger.finishPaymentIfUnchanged({
+        nowMs,
+        rowId: pending.id,
+        expectedState: pending.state,
+        expectedUpdatedAt: pending.updatedAt,
+        outcome,
+    });
+    return result.ok;
+}
+async function reserveOnSpendLedger(ctx, railFacts) {
+    const facts = ctx.ledgerFacts;
+    const ledger = ctx.spendLedger;
+    if (facts === null || ledger === null) {
+        throw new SpendLedgerRefusal("spend_ledger_unreadable");
+    }
+    const input = {
+        nowMs: facts.nowMs,
+        amountMicros: facts.amountMicros,
+        network: facts.network,
+        testnet: facts.testnet,
+        payer: facts.payer,
+        payTo: facts.payTo,
+        asset: facts.asset,
+        host: facts.host,
+        resourceId: facts.resourceId,
+        requestKey: facts.requestKey,
+        named: facts.named,
+        jobKeys: facts.jobKeys,
+        evm: railFacts.evm,
+        svm: railFacts.svm,
+        tool: facts.tool,
+        intent: facts.intent,
+    };
+    for (let attempt = 0; attempt < 2; attempt++) {
+        const reserved = await ledger.reservePayment(input);
+        if (reserved.ok)
+            return reserved.rowId;
+        if (reserved.refusal.code === "previous_payment_pending" &&
+            reserved.refusal.pendingRow !== undefined &&
+            attempt === 0 &&
+            (await tryReconcileLedgerPending(ctx, reserved.refusal.pendingRow))) {
+            continue;
+        }
+        throw reserved.refusal;
+    }
+    throw new SpendLedgerRefusal("previous_payment_pending");
+}
 /** Checks the earlier payment and takes the request in one step, so two calls cannot both sign. */
 export async function claimPayment(ctx) {
     const before = live.get(memoryKey(ctx));
@@ -292,11 +402,25 @@ export async function claimPayment(ctx) {
     // No await between this check and the set below.
     if (live.has(memoryKey(ctx)))
         return claimPayment(ctx);
-    const row = { inFlight: true, atMs: Date.now(), record: null, svm: null, settled: false };
+    const row = {
+        inFlight: true,
+        atMs: Date.now(),
+        record: null,
+        svm: null,
+        settled: false,
+        ledgerRowId: null,
+        ledgerNotices: [],
+    };
     live.set(memoryKey(ctx), row);
     for (const [k, r] of live)
         if (!r.inFlight && Date.now() - r.atMs > KEEP_MS)
             live.delete(k);
+    const memoryRelease = () => {
+        if (live.get(memoryKey(ctx)) === row)
+            live.delete(memoryKey(ctx));
+        if (before !== undefined && before.settled && !live.has(memoryKey(ctx)))
+            live.set(memoryKey(ctx), before);
+    };
     const save = async (patch) => {
         if (row.record === null)
             return;
@@ -313,6 +437,14 @@ export async function claimPayment(ctx) {
     let replaced = null;
     const claim = {
         signingEvm: async (input) => {
+            if (ctx.spendLedger !== null && ctx.ledgerFacts !== null) {
+                const evm = {
+                    nonce: input.nonce,
+                    validAfter: input.validAfter,
+                    validBefore: input.validBefore,
+                };
+                row.ledgerRowId = await reserveOnSpendLedger(ctx, { evm, svm: null });
+            }
             const record = {
                 ...input, idempotencyKey: ctx.key, recordedAt: new Date().toISOString(), state: "signing", txHash: null,
             };
@@ -323,20 +455,43 @@ export async function claimPayment(ctx) {
                     await ctx.journal.put(ctx.key, record);
                 }
                 catch (err) {
+                    if (row.ledgerRowId !== null)
+                        await finishLedgerRow(ctx, row, "released");
                     throw new Error(`payment_journal_unwritable: ${err instanceof Error ? err.message : String(err)}`);
                 }
             }
             row.record = record;
         },
+        signingSvm: async (info) => {
+            if (ctx.spendLedger !== null && ctx.ledgerFacts !== null) {
+                const svm = {
+                    memo: info.memo,
+                    messageB64: info.messageB64,
+                    lastValidBlockHeight: info.lastValidBlockHeight,
+                    signedSlot: info.signedSlot,
+                };
+                row.ledgerRowId = await reserveOnSpendLedger(ctx, { evm: null, svm });
+            }
+        },
         signedSvm: (info) => {
             row.svm = { ...info, signedAtMs: Date.now() };
         },
         release: async () => {
-            if (live.get(memoryKey(ctx)) === row)
-                live.delete(memoryKey(ctx));
-            if (before !== undefined && before.settled && !live.has(memoryKey(ctx)))
-                live.set(memoryKey(ctx), before);
+            memoryRelease();
+            await finishLedgerRow(ctx, row, "released");
             // A failed write leaves the "signing" record, which holds the next call until it expires. That errs on the safe side.
+            if (row.record !== null && ctx.journal !== null) {
+                try {
+                    await ctx.journal.put(ctx.key, replaced ?? { ...row.record, state: "unsigned" });
+                }
+                catch {
+                    // See above.
+                }
+            }
+        },
+        releaseUnsent: async () => {
+            memoryRelease();
+            await finishLedgerRow(ctx, row, { kind: "hold_unknown", sent: false });
             if (row.record !== null && ctx.journal !== null) {
                 try {
                     await ctx.journal.put(ctx.key, replaced ?? { ...row.record, state: "unsigned" });
@@ -348,23 +503,27 @@ export async function claimPayment(ctx) {
         },
         complete: async (txHash) => {
             await save({ state: "paid", delivered: true, ...(txHash === null ? {} : { txHash }) });
+            await finishLedgerRow(ctx, row, { kind: "settled", delivered: true });
             if (ctx.named) {
                 row.inFlight = false;
                 row.settled = true;
             }
             else
-                live.delete(memoryKey(ctx));
+                memoryRelease();
         },
         hold: async ({ settled, txHash }) => {
             row.inFlight = false;
             row.settled = settled;
             await save({ state: "failed", ...(txHash === null ? {} : { txHash }) });
+            await finishLedgerRow(ctx, row, settled ? { kind: "settled", delivered: false } : "unknown");
         },
         dead: async () => {
             await save({ state: "failed" });
-            live.delete(memoryKey(ctx));
+            await finishLedgerRow(ctx, row, "released");
+            memoryRelease();
         },
         record: () => row.record,
+        ledgerNotices: () => row.ledgerNotices,
     };
     return { earlier, claim };
 }
@@ -423,6 +582,8 @@ export function findEarlierPayment(query) {
         scope: query.journalScope ?? null,
         named: query.idempotencyKey !== undefined,
         allowRepeatPayment: false,
+        spendLedger: null,
+        ledgerFacts: null,
     });
     return reportOf(async () => {
         const { url, payer } = query;

@@ -185,12 +185,14 @@ export async function executeSvmPayment(args) {
     const recentBlockhash = latest.blockhash;
     const memo = randomMemo();
     const { transaction, messageBytes } = buildSvmPaymentTransaction(web3, { accept, payerAddress, recentBlockhash, memo });
-    // ここが「署名が存在する」唯一の行。プロパティ参照は 1 回だけに保つ（テストの Proxy は参照を数える）。
-    const returned = await account.signTransaction(transaction);
-    args.onSigned?.({
+    const signingInfo = {
         memo, recentBlockhash, payer: payerAddress,
         messageB64: toBase64(messageBytes), lastValidBlockHeight: latest.lastValidBlockHeight, signedSlot: latest.slot,
-    });
+    };
+    await args.onSigning?.(signingInfo);
+    // ここが「署名が存在する」唯一の行。プロパティ参照は 1 回だけに保つ（テストの Proxy は参照を数える）。
+    const returned = await account.signTransaction(transaction);
+    args.onSigned?.(signingInfo);
     const notSent = {
         refused: null,
         signed: true,

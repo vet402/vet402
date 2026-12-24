@@ -131,13 +131,19 @@ export class SpendLedgerRefusal extends Error {
   readonly spendRule?: SpendRuleRefusal;
   /** When {@link SpendLedgerRefusal.code} is spend_ledger_busy, paths the operator may remove after stopping MCP. */
   readonly busyFiles?: string[];
+  /** Set when {@link SpendLedgerRefusal.code} is `previous_payment_pending`. */
+  readonly pendingRow?: SpendLedgerRow;
 
-  constructor(code: SpendLedgerFailureCode, opts?: { spendRule?: SpendRuleRefusal; busyFiles?: string[] }) {
+  constructor(
+    code: SpendLedgerFailureCode,
+    opts?: { spendRule?: SpendRuleRefusal; busyFiles?: string[]; pendingRow?: SpendLedgerRow },
+  ) {
     super(code);
     this.name = "SpendLedgerRefusal";
     this.code = code;
     if (opts?.spendRule !== undefined) this.spendRule = opts.spendRule;
     if (opts?.busyFiles !== undefined) this.busyFiles = opts.busyFiles;
+    if (opts?.pendingRow !== undefined) this.pendingRow = opts.pendingRow;
   }
 }
 
@@ -565,7 +571,7 @@ export function reservePaymentOnLedger(
   const base: SpendLedgerFile = { ...ledger, rows: pruned };
   const collision = findPendingCollision(base.rows, input.requestKey, input.jobKeys, input.nowMs);
   if (collision !== null) {
-    return { ok: false, refusal: new SpendLedgerRefusal("previous_payment_pending") };
+    return { ok: false, refusal: new SpendLedgerRefusal("previous_payment_pending", { pendingRow: collision }) };
   }
   if (input.rules !== null) {
     const history = ledgerRowsToSpendRecords(base.rows, input.nowMs);
@@ -625,6 +631,24 @@ export type FinishPaymentResult =
   | { ok: true; ledger: SpendLedgerFile }
   | { ok: false; refusal: SpendLedgerRefusal };
 
+export type FinishPaymentIfUnchangedInput = FinishPaymentInput & {
+  expectedState: SpendLedgerRowState;
+  expectedUpdatedAt: number;
+};
+
+export function finishPaymentIfUnchangedOnLedger(
+  ledger: SpendLedgerFile,
+  input: FinishPaymentIfUnchangedInput,
+): FinishPaymentResult {
+  const index = ledger.rows.findIndex((r) => r.id === input.rowId);
+  if (index < 0) return { ok: false, refusal: new SpendLedgerRefusal("spend_ledger_unreadable") };
+  const row = ledger.rows[index];
+  if (row.state !== input.expectedState || row.updatedAt !== input.expectedUpdatedAt) {
+    return { ok: false, refusal: new SpendLedgerRefusal("previous_payment_pending", { pendingRow: row }) };
+  }
+  return finishPaymentOnLedger(ledger, input);
+}
+
 export function finishPaymentOnLedger(ledger: SpendLedgerFile, input: FinishPaymentInput): FinishPaymentResult {
   const index = ledger.rows.findIndex((r) => r.id === input.rowId);
   if (index < 0) return { ok: false, refusal: new SpendLedgerRefusal("spend_ledger_unreadable") };
@@ -674,4 +698,7 @@ export type SpendLedger = {
     | { ok: false; refusal: SpendLedgerRefusal }
   >;
   finishPayment(input: FinishPaymentInput): Promise<{ ok: true } | { ok: false; refusal: SpendLedgerRefusal }>;
+  finishPaymentIfUnchanged(
+    input: FinishPaymentIfUnchangedInput,
+  ): Promise<{ ok: true } | { ok: false; refusal: SpendLedgerRefusal }>;
 };

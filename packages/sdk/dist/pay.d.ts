@@ -16,6 +16,7 @@
  */
 import { type ChainProfileName } from "./chain-profile.js";
 import { type PayReceipt, type PayerAccount } from "./pay-or-refuse.js";
+import type { SpendLedger } from "./spend-ledger.js";
 import { type PaymentState } from "./payment-guard.js";
 import type { SafePayJournal, SafePayJournalRecord } from "./safe-pay-journal.js";
 /** Default wall-clock limit for paid seller response headers after a payment is sent. */
@@ -74,6 +75,10 @@ export type PayOptions = {
     allowRepeatPayment?: boolean;
     /** Used by safePay to name the journal it writes itself. */
     journalScope?: object;
+    /** Optional shared spend ledger (see `createFileSpendLedger`). */
+    spendLedger?: SpendLedger;
+    /** Linked job keys for cross-URL pending checks (sha256 hex). */
+    jobKeys?: string[];
 };
 export type PayStatus = "paid" | "refused" | "failed" | "no_payment_required";
 export type PayResult = {

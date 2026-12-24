@@ -21,7 +21,8 @@
  * `maxCandidates` is how many rows may be tried. Defaults are 1 USD and 2 rows.
  */
 import { DEFAULT_API_URL } from "./index.js";
-import { DEFAULT_MAX_PER_TX_USD } from "./pay-or-refuse.js";
+import { DEFAULT_MAX_PER_TX_USD, spendJobKeySha256 } from "./pay-or-refuse.js";
+import type { SpendLedger } from "./spend-ledger.js";
 import { DEFAULT_SAFE_PAY_CHECK_TIMEOUT_MS, safePay, type SafePayAttempt, type SafePayOptions, type SafePayResult } from "./safe-pay.js";
 import type { PaymentState } from "./payment-guard.js";
 import type { SafePayReceipt } from "./safe-pay-receipt.js";
@@ -70,6 +71,7 @@ export type FindAndPayOptions = {
   /** Limits on the body of the paid answer. Defaults 100 MiB and 120000 ms. */
   maxResponseBytes?: number;
   responseBodyTimeoutMs?: number;
+  spendLedger?: SpendLedger;
 };
 
 /**
@@ -396,6 +398,7 @@ export async function findAndPay(
   params.set(query.kind, query.value);
   const store = options.signatureStore ?? defaultSignatureStore;
   const job = jobKey(query, init, String(options.account.address));
+  const jobKeyHex = options.spendLedger === undefined ? null : await spendJobKeySha256(job);
   // Before the list is read, so every return below is for a job without an open payment.
   const open = store.get(job);
   if (open) return held(open, [], 0, []);
@@ -447,6 +450,8 @@ export async function findAndPay(
     ...(options.responseBodyTimeoutMs === undefined ? {} : { responseBodyTimeoutMs: options.responseBodyTimeoutMs }),
     // A store the caller made is a fresh job, so what this process remembers for other jobs does not hold it.
     ...(options.signatureStore === undefined ? {} : { journalScope: options.signatureStore }),
+    ...(options.spendLedger === undefined ? {} : { spendLedger: options.spendLedger }),
+    ...(jobKeyHex === null ? {} : { jobKeys: [jobKeyHex] }),
     fetch: fetchFn,
     checkTimeoutMs,
   };

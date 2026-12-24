@@ -52,9 +52,12 @@ export declare class SpendLedgerRefusal extends Error {
     readonly spendRule?: SpendRuleRefusal;
     /** When {@link SpendLedgerRefusal.code} is spend_ledger_busy, paths the operator may remove after stopping MCP. */
     readonly busyFiles?: string[];
+    /** Set when {@link SpendLedgerRefusal.code} is `previous_payment_pending`. */
+    readonly pendingRow?: SpendLedgerRow;
     constructor(code: SpendLedgerFailureCode, opts?: {
         spendRule?: SpendRuleRefusal;
         busyFiles?: string[];
+        pendingRow?: SpendLedgerRow;
     });
 }
 /** Reject extra or secret-shaped fields on one ledger row. */
@@ -119,6 +122,11 @@ export type FinishPaymentResult = {
     ok: false;
     refusal: SpendLedgerRefusal;
 };
+export type FinishPaymentIfUnchangedInput = FinishPaymentInput & {
+    expectedState: SpendLedgerRowState;
+    expectedUpdatedAt: number;
+};
+export declare function finishPaymentIfUnchangedOnLedger(ledger: SpendLedgerFile, input: FinishPaymentIfUnchangedInput): FinishPaymentResult;
 export declare function finishPaymentOnLedger(ledger: SpendLedgerFile, input: FinishPaymentInput): FinishPaymentResult;
 /** Sum micro-dollars for rows in the rolling day that count toward production totals. */
 export declare function sumLedgerMicrosInDay(rows: SpendLedgerRow[], nowMs: number): bigint;
@@ -131,6 +139,12 @@ export type SpendLedger = {
         refusal: SpendLedgerRefusal;
     }>;
     finishPayment(input: FinishPaymentInput): Promise<{
+        ok: true;
+    } | {
+        ok: false;
+        refusal: SpendLedgerRefusal;
+    }>;
+    finishPaymentIfUnchanged(input: FinishPaymentIfUnchangedInput): Promise<{
         ok: true;
     } | {
         ok: false;
