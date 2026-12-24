@@ -209,7 +209,7 @@ export type BuildInput =
       /** 2026-12-06: seller-facts inputShapeHash. Omitted means null. */
       inputShapeHash?: string | null;
       /** 2026-12-16: 根拠が兄弟行の購入を指すときの、その行の id（seller-facts siblingEvidenceEndpointIds）。省略は自分の id。 */
-      siblingEvidenceEndpointIds?: { verifiedTerms: string | null; lastPurchase: string | null };
+      siblingEvidenceEndpointIds?: { verifiedTerms: string | null; lastPurchase: string | null; l2: string | null };
       now?: Date;
     }
   | {
@@ -257,7 +257,12 @@ export function buildDecision(input: BuildInput): DecisionResult {
         }),
       );
     }
-    const l2Evidence = l2EvidenceOf(f, input.subject.observatory_id, input.l2ContentType, input.l2PurchaseId);
+    const l2Evidence = l2EvidenceOf(
+      f,
+      input.siblingEvidenceEndpointIds?.l2 ?? input.subject.observatory_id,
+      input.l2ContentType,
+      input.l2PurchaseId,
+    );
     if (l2Evidence) evidence.push(l2Evidence);
     // 配る直前に 1 回だけ検査する（源を名乗らない行・合算した行を外へ出さない）。
     assertEvidenceContract(evidence);
@@ -273,6 +278,7 @@ export function buildDecision(input: BuildInput): DecisionResult {
       l2: f.l2,
       // l2EvidenceOf と同じ読み方: 省略（undefined）のときだけ last_purchase_id。null は「L2 を決めた購入が無い」で、別の購入を付けない。
       l2PurchaseId: input.l2PurchaseId === undefined ? f.l1.last_purchase_id : input.l2PurchaseId,
+      l2ObservatoryId: input.siblingEvidenceEndpointIds?.l2 ?? null,
       // 2026-12-10（D2 S4・D16）: l0_fail の文は記録された落ち方から。
       l0: f.l0,
     });

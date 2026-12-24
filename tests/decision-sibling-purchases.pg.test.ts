@@ -3,8 +3,8 @@
 // 買い直し（seller_retest_request）や別の取り込み口の行に付いた購入を、主行の判定が見落として
 // l1_not_attempted / l1_stale の誤った WARN を出していた。読むのは pay_to と network が同じ兄弟だけ
 // （EVM の pay_to は大小を区別しない）。盲検中（blind_until が先）の行は今までどおり除く。
-// 2026-12-16 監査: 兄弟の購入を合わせるのは判定（decide）の L1 だけ。L2 は主行自身の配達だけで読む
-// （兄弟の l2_schema は兄弟の宣言で測ったもの）。facts の API と記録頁は、その行だけを読む。
+// 2026-12-16 監査: 兄弟の購入を合わせるのは判定（decide）の L1。L2 は主行に読める配達が無いとき兄弟の match（2026-12-24）。
+// facts の API と記録頁は、その行だけを読む。
 //
 // Run: TEST_DATABASE_URL=postgres://localhost/<test db> \
 //   npx tsx --test --test-force-exit --test-concurrency=1 tests/decision-sibling-purchases.pg.test.ts
@@ -35,6 +35,22 @@ if (!TEST_DB) {
     const PAY_CHECKSUM = "0x20faAca5F980E29639A0FCC6dcA6988E18ed333B";
     const OTHER_PAY = "0x" + "b".repeat(40);
     const hoursAgo = (h: number) => new Date(Date.now() - h * 3_600_000);
+    const probePass = async (ep: string) => {
+      for (const hr of [1, 3, 5]) {
+        await db.insert(schema.x402L0Probes).values({
+          endpointId: ep,
+          probedAt: hoursAgo(hr),
+          verdict: "pass",
+          method: "GET",
+          dialect: "x402v2",
+          httpStatus: 402,
+          has402Challenge: true,
+          acceptsValid: true,
+          priceConsistent: true,
+          metadataConsistent: true,
+        } as never);
+      }
+    };
     let seq = 0;
 
     const mkEndpoint = async (resourceId: string, source: string, over: { payTo?: string | null; network?: string | null } = {}) => {
@@ -142,13 +158,23 @@ if (!TEST_DB) {
     });
 
     // ---- 監査 1（高）: L2 は主行自身の配達だけで読む ----
-    const DECLARED = { properties: { output: { properties: { example: { required: ["result"], properties: { result: {} } } } } } };
+    const DECLARED = {
+      properties: {
+        output: {
+          properties: {
+            example: { type: "object", required: ["result"], properties: { result: { type: "string" } } },
+          },
+        },
+      },
+    };
+    const { catalogDeclarationHash } = await import("@/lib/observatory/l2-check");
+    const declHash = catalogDeclarationHash(DECLARED);
     const l2Meta = (l2Schema: "match" | "mismatch" | "no_declaration") => ({
       l2:
         l2Schema === "mismatch"
-          ? { missing: ["result"], declarationHash: "aa", responseHash: "r1", reason: "missing_required" }
+          ? { missing: ["result"], declarationHash: declHash, responseHash: "r1", reason: "missing_keys" }
           : l2Schema === "match"
-            ? { missing: [], declarationHash: "bb", responseHash: "r2", reason: null }
+            ? { missing: [], declarationHash: declHash, responseHash: "r2", reason: null }
             : { missing: [], declarationHash: null, responseHash: "r3", reason: null },
       contentType: "application/json",
     });
@@ -172,7 +198,10 @@ if (!TEST_DB) {
       return `0x${seq.toString(16).padStart(64, "0")}`;
     };
     /** 主行（宣言あり）と、宣言の無い買い直しの兄弟。sibling が null なら兄弟の行を作らない（主行だけの基準）。 */
-    const mkCase = async (primaryL2: "match" | "mismatch", sibling: "match" | "no_declaration" | null) => {
+    const mkCase = async (
+      primaryL2: "match" | "mismatch" | "none",
+      sibling: "match" | "no_declaration" | null,
+    ) => {
       ridSeq++;
       const r = `${ridSeq.toString(16).padStart(2, "0")}`.repeat(32);
       seq++;
@@ -191,7 +220,11 @@ if (!TEST_DB) {
           declaredSchema: DECLARED,
         })
         .returning();
-      const primaryTx = await mkDelivery(p.id as string, 48, primaryL2);
+      await probePass(p.id as string);
+      const primaryTx =
+        primaryL2 === "none" ? null : await mkDelivery(p.id as string, 48, primaryL2);
+      let siblingTx: string | null = null;
+      let siblingId: string | null = null;
       if (sibling) {
         const [sb] = await db
           .insert(schema.x402Endpoints)
@@ -207,9 +240,10 @@ if (!TEST_DB) {
             status: "active",
           })
           .returning();
-        await mkDelivery(sb.id as string, 2, sibling);
+        siblingId = sb.id as string;
+        siblingTx = await mkDelivery(siblingId, 2, sibling);
       }
-      return { id: p.id as string, primaryTx };
+      return { id: p.id as string, primaryTx: primaryTx ?? "", siblingTx, siblingId };
     };
     const l2View = async ({ id, primaryTx }: { id: string; primaryTx: string }) => {
       const loaded = await loadSellerFacts(id, { includeSiblingPurchases: true });
@@ -217,25 +251,32 @@ if (!TEST_DB) {
       const d = await decidePayer(id);
       return {
         l2: loaded.facts.l2.status,
-        l2FromPrimary: loaded.l2PurchaseId === `${NET}:${primaryTx}`,
+        l2PurchaseId: loaded.l2PurchaseId,
+        l2Sibling: loaded.siblingEvidenceEndpointIds?.l2 ?? null,
         recommendation: d.recommendation,
         l2Codes: d.reason_codes.filter((c) => c.startsWith("l2_")),
       };
     };
     const cases = [
-      { name: "主行 mismatch のみ", primary: "mismatch", sibling: null },
-      { name: "主行 mismatch＋兄弟 match", primary: "mismatch", sibling: "match" },
-      { name: "主行 mismatch＋兄弟 no_declaration", primary: "mismatch", sibling: "no_declaration" },
-      { name: "主行 conform のみ", primary: "match", sibling: null },
-      { name: "主行 conform＋兄弟 no_declaration", primary: "match", sibling: "no_declaration" },
+      { name: "主行 mismatch のみ", primary: "mismatch" as const, sibling: null, expectL2: "mismatch" },
+      { name: "主行 mismatch＋兄弟 match", primary: "mismatch" as const, sibling: "match" as const, expectL2: "mismatch" },
+      { name: "主行無し＋兄弟 match", primary: "none" as const, sibling: "match" as const, expectL2: "conform" },
+      { name: "主行無し＋兄弟 no_declaration", primary: "none" as const, sibling: "no_declaration" as const, expectL2: "not_checked" },
+      { name: "主行 conform のみ", primary: "match" as const, sibling: null, expectL2: "conform" },
     ] as const;
     for (const c of cases) {
-      await t.test(`監査1 L2: ${c.name} は主行だけの L2 と同じ判定`, async () => {
-        const baseline = await l2View(await mkCase(c.primary, null));
-        const got = await l2View(await mkCase(c.primary, c.sibling));
-        assert.equal(baseline.l2, c.primary === "match" ? "conform" : "mismatch", "基準の L2");
-        assert.equal(got.l2FromPrimary, true, "L2 の購入 ID は主行の配達");
-        assert.deepEqual(got, baseline);
+      await t.test(`監査1 L2: ${c.name}`, async () => {
+        const made = await mkCase(c.primary, c.sibling);
+        const got = await l2View(made);
+        assert.equal(got.l2, c.expectL2, `L2 status ${c.name}`);
+        if (c.primary === "none" && c.sibling === "match") {
+          assert.equal(got.l2Sibling, made.siblingId, "L2 根拠は兄弟行");
+          assert.ok(made.siblingTx && String(got.l2PurchaseId).includes(made.siblingTx), "購入 id は兄弟の tx");
+          assert.ok(got.l2Codes.includes("l2_conform"));
+        }
+        if (c.primary === "mismatch") {
+          assert.equal(got.l2Sibling, null);
+        }
       });
     }
 
@@ -280,22 +321,6 @@ if (!TEST_DB) {
     });
 
     // ---- 再監査 1（中）: 兄弟の配達で、主行の「払ったのに届かなかった」を打ち消さない ----
-    const probePass = async (ep: string) => {
-      for (const hr of [1, 3, 5]) {
-        await db.insert(schema.x402L0Probes).values({
-          endpointId: ep,
-          probedAt: hoursAgo(hr),
-          verdict: "pass",
-          method: "GET",
-          dialect: "x402v2",
-          httpStatus: 402,
-          has402Challenge: true,
-          acceptsValid: true,
-          priceConsistent: true,
-          metadataConsistent: true,
-        } as never);
-      }
-    };
     const buy = async (ep: string, h: number, http: number) => {
       seq++;
       await db.insert(schema.x402L1Purchases).values({

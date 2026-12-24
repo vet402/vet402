@@ -14,7 +14,7 @@ export function spendDirEnvMisconfiguredSummary() {
     return SPEND_DIR_ENV_MISCONFIG_NOTICE;
 }
 const INFRA_LINES = {
-    spend_ledger_unreadable: "The spend ledger could not be read. The owner should rename the broken file aside and restart this MCP server. Totals restart from zero after that.",
+    spend_ledger_unreadable: "The spend ledger could not be read. The owner should check its file permissions. If the contents are broken, the owner should rename the file aside and restart this MCP server. Totals restart from zero after that.",
     spend_ledger_unwritable: "The spend ledger could not be written. The owner should fix disk space or permissions on the spend directory.",
     spend_ledger_busy: "The spend ledger is busy. Stop other vet402 MCP servers on this machine or wait, then try again.",
     spend_rules_unreadable: "The spend rules file could not be read. The owner sets spending limits. This server did not sign.",

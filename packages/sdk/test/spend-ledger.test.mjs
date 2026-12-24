@@ -139,6 +139,9 @@ test("classifyLedgerPeekWhenRulesOptional matches spend-dir-off gate", () => {
     "allow",
   );
   assert.equal(classifyLedgerPeekWhenRulesOptional('{"rulesSeen": true, "broken"'), "unreadable_refuse");
+  const badRows = (rulesSeen) => JSON.stringify({ version: 1, rulesSeen, rows: [{ amountMicros: "x" }] });
+  assert.equal(classifyLedgerPeekWhenRulesOptional(badRows(true)), "unreadable_refuse");
+  assert.equal(classifyLedgerPeekWhenRulesOptional(badRows(false)), "allow_with_notice");
 });
 
 test("ledgerInfraShouldBlockWhenRulesOptional honors optional rules and rulesSeen bytes", () => {

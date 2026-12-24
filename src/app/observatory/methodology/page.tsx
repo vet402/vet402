@@ -1,4 +1,8 @@
-import { ASYNC_FINAL_FAILURE_CONDITION_TEXT, decisionRulesTextAt } from "@/lib/decision/rules-text";
+import {
+  ASYNC_FINAL_FAILURE_CONDITION_TEXT,
+  decisionRulesTextAt,
+  L2_SIBLING_DELIVERY_RULE_TEXT,
+} from "@/lib/decision/rules-text";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { headers } from "next/headers";
@@ -1419,8 +1423,9 @@ export default async function ObservatoryMethodologyPage() {
           not_checked. <code>conform</code> is written when the re-read L2 value (l2_reading) of the latest delivery is
           match. <code>mismatch</code> is written when that re-read value is mismatch. An older mismatch row with no recorded reason is re-read first, and a cut body reads not_checked.
           In the other cases the decision word is not_checked when the current declaration names
-          output (a required key or an example property), or when the purchase row of the latest delivery recorded a declaration and its re-read value is not_checked, and undeclared when neither holds. The
-          quickstart resource <code>https://api.exa.ai/search</code> is an example of where to read
+          output (a required key or an example property), or when the purchase row of the latest delivery recorded a declaration and its re-read value is not_checked, and undeclared when neither holds.{" "}
+          {L2_SIBLING_DELIVERY_RULE_TEXT}
+          The quickstart resource <code>https://api.exa.ai/search</code> is an example of where to read
           that resource&apos;s decision and its purchase rows. Read <code>facts.l2.status</code> on
           its decision and on its facts document, and <code>l2_schema</code> on its purchase rows.
         </p>

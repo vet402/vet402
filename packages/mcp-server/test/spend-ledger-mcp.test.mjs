@@ -5,7 +5,7 @@ import {
   mkdtempSync,
   mkdirSync,
   readFileSync,
-  writeFileSync,
+  symlinkSync, writeFileSync,
   chmodSync,
   unlinkSync,
   existsSync,
@@ -1008,6 +1008,11 @@ test("index: ledger rows that are not an array with spend dir off and rules unse
   assert.ok(JSON.stringify(sp.payload).includes("spend_ledger_unreadable"));
 });
 
+const BOTH_TOOLS_INDEX = [
+  ["pay_if_trusted", PIT_INDEX_ARGS],
+  ["safe_pay", { url: URL_A, maxUsd: 0.06 }],
+];
+
 test("index: permission denied on default ledger with spend dir off pays once and says spend_ledger_unreadable", async () => {
   const fakeHome = mkdtempSync(join(tmpdir(), "mcp-idx-eac-"));
   const spendDir = join(fakeHome, "spend");
@@ -1018,12 +1023,100 @@ test("index: permission denied on default ledger with spend dir off pays once an
   const env = { [SPEND_DIR_ENV]: "off", [SPEND_TEST_HOME_ENV]: fakeHome, VOUCH_PAYER_PRIVATE_KEY: ANVIL_KEY };
   const opts = { unsetEnv: [SPEND_RULES_ENV], payFlow: true };
   try {
-    const pit = await callMcpTool("pay_if_trusted", PIT_INDEX_ARGS, env, opts);
-    assert.equal(pit.payload.decision, "PAID");
-    assert.equal(pit.signCount, 1);
-    assert.ok(JSON.stringify(pit.payload).includes("spend_ledger_unreadable"));
+    for (const [tool, args] of BOTH_TOOLS_INDEX) {
+      const r = await callMcpTool(tool, args, env, opts);
+      assert.equal(r.signCount, 1, tool);
+      assert.ok(JSON.stringify(r.payload).includes("spend_ledger_unreadable"), tool);
+    }
   } finally {
     chmodSync(ledgerPath, 0o600);
+  }
+});
+
+test("index: spend dir off and rules unset, a healthy or missing default ledger pays with no notice", async () => {
+  for (const ledger of [JSON.stringify({ version: 1, rulesSeen: false, rows: [] }), null]) {
+    const fakeHome = mkdtempSync(join(tmpdir(), "mcp-idx-quiet-"));
+    mkdirSync(join(fakeHome, "spend"), { recursive: true });
+    if (ledger) writeFileSync(join(fakeHome, "spend", "ledger-v1.json"), ledger, { mode: 0o600 });
+    const env = { [SPEND_DIR_ENV]: "off", [SPEND_TEST_HOME_ENV]: fakeHome, VOUCH_PAYER_PRIVATE_KEY: ANVIL_KEY };
+    for (const [tool, args] of BOTH_TOOLS_INDEX) {
+      const r = await callMcpTool(tool, args, env, { unsetEnv: [SPEND_RULES_ENV], payFlow: true });
+      assert.equal(r.signCount, 1, tool);
+      assert.ok(!JSON.stringify(r.payload).includes("spend_ledger_unreadable"), tool);
+    }
+  }
+});
+
+test("index: spend dir off and rules unset, a bad row or a folder in place of the ledger pays and says spend_ledger_unreadable", async () => {
+  for (const kind of ["bad-row", "folder"]) {
+    const fakeHome = mkdtempSync(join(tmpdir(), "mcp-idx-badrow-"));
+    const ledgerPath = join(fakeHome, "spend", "ledger-v1.json");
+    mkdirSync(join(fakeHome, "spend"), { recursive: true });
+    if (kind === "folder") mkdirSync(ledgerPath);
+    else writeFileSync(ledgerPath, JSON.stringify({ version: 1, rulesSeen: false, rows: [{ amountMicros: "x" }] }), { mode: 0o600 });
+    const env = { [SPEND_DIR_ENV]: "off", [SPEND_TEST_HOME_ENV]: fakeHome, VOUCH_PAYER_PRIVATE_KEY: ANVIL_KEY };
+    for (const [tool, args] of BOTH_TOOLS_INDEX) {
+      const r = await callMcpTool(tool, args, env, { unsetEnv: [SPEND_RULES_ENV], payFlow: true });
+      assert.equal(r.signCount, 1, `${kind} ${tool}`);
+      assert.ok(JSON.stringify(r.payload).includes("spend_ledger_unreadable"), `${kind} ${tool}`);
+    }
+  }
+});
+
+test("index: spend dir off and rules unset, a bad row under rulesSeen true does not sign and says spend_ledger_unreadable", async () => {
+  const fakeHome = mkdtempSync(join(tmpdir(), "mcp-idx-badseen-"));
+  mkdirSync(join(fakeHome, "spend"), { recursive: true });
+  writeFileSync(
+    join(fakeHome, "spend", "ledger-v1.json"),
+    JSON.stringify({ version: 1, rulesSeen: true, rows: [{ amountMicros: "x" }] }),
+    { mode: 0o600 },
+  );
+  const env = { [SPEND_DIR_ENV]: "off", [SPEND_TEST_HOME_ENV]: fakeHome, VOUCH_PAYER_PRIVATE_KEY: ANVIL_KEY };
+  for (const [tool, args] of BOTH_TOOLS_INDEX) {
+    const r = await callMcpTool(tool, args, env, { unsetEnv: [SPEND_RULES_ENV], payFlow: true });
+    assert.equal(r.signCount, 0, tool);
+    const text = JSON.stringify(r.payload);
+    assert.ok(text.includes("spend_ledger_unreadable"), tool);
+    assert.ok(!text.includes("spend_rules_missing"), tool);
+  }
+});
+
+test("index: spend dir off and rules unset, a default ledger that loops as a symlink refuses", async () => {
+  const fakeHome = mkdtempSync(join(tmpdir(), "mcp-idx-loop-"));
+  mkdirSync(join(fakeHome, "spend"), { recursive: true });
+  const ledgerPath = join(fakeHome, "spend", "ledger-v1.json");
+  symlinkSync(ledgerPath, ledgerPath);
+  const env = { [SPEND_DIR_ENV]: "off", [SPEND_TEST_HOME_ENV]: fakeHome, VOUCH_PAYER_PRIVATE_KEY: ANVIL_KEY };
+  for (const [tool, args] of BOTH_TOOLS_INDEX) {
+    const r = await callMcpTool(tool, args, env, { unsetEnv: [SPEND_RULES_ENV], payFlow: true });
+    assert.equal(r.signCount, 0, tool);
+    assert.ok(JSON.stringify(r.payload).includes("spend_ledger_unreadable"), tool);
+  }
+});
+
+test("index: a spend-rules file added after the first payment applies to the next one in the same process", async () => {
+  const fakeHome = mkdtempSync(join(tmpdir(), "mcp-idx-late-rules-"));
+  const spendDir = join(fakeHome, "spend");
+  resetSpendLedgerEnvForTests();
+  const env = envBase(spendDir, { [SPEND_TEST_HOME_ENV]: fakeHome });
+  delete env[SPEND_RULES_ENV];
+  const saved = process.env[SPEND_TEST_HOME_ENV];
+  process.env[SPEND_TEST_HOME_ENV] = fakeHome;
+  try {
+    const signs = [];
+    const first = await callPayIfTrusted(env, spendDir, signs);
+    assert.equal(first.decision, "PAID");
+    writeFileSync(
+      join(fakeHome, "spend-rules.json"),
+      JSON.stringify({ version: 1, rules: { maxPerDayUsd: 0.000001, requireAllow: false } }),
+      { mode: 0o600 },
+    );
+    const second = await callPayIfTrusted(env, spendDir, signs);
+    assert.notEqual(second.decision, "PAID");
+    assert.equal(signs.length, 1);
+  } finally {
+    if (saved === undefined) delete process.env[SPEND_TEST_HOME_ENV];
+    else process.env[SPEND_TEST_HOME_ENV] = saved;
   }
 });
 

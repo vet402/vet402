@@ -1,4 +1,5 @@
 // 1語も文も、用途の語だけを残す。語形と png/webp は用途へ畳む。joke と abc は用途ではない。
+import { rulesVersionAt } from "@/lib/decision/rules-version";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
@@ -171,7 +172,7 @@ test("ten job sentences on the 2026-12-12 public pools: before was 0, after foll
     assert.deepEqual(body.query_terms, job.terms, job.q);
     assert.equal(body.alternatives.length, job.after, job.q);
     assert.equal(calls, job.terms.length, job.q);
-    assert.equal(body.rules_version, job.terms.length === 0 ? "2026-12-12.3" : "2026-12-12.2", job.q);
+    assert.equal(body.rules_version, job.terms.length === 0 ? rulesVersionAt(new Date()) : "2026-12-12.2", job.q);
     if (job.after === 0) {
       assert.deepEqual(body.alternatives, []);
       continue;
