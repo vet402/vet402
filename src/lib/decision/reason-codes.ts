@@ -238,7 +238,7 @@ export const REASON_CODES: readonly ReasonCodeDoc[] = [
     role: "payer",
     effect: "none",
     meaning:
-      "The latest delivered body matched a binary output declaration in the live 402. vet402 checked that the leading bytes match the declared media kind, not whether the file content is correct.",
+      "The latest delivered body matched the binary output (such as image/png) that the live 402 or the catalog declares. vet402 checked that the leading bytes match the declared media kind, not whether the file content is correct.",
     forPayer: "The bytes match the declared image or file kind. This code does not change the recommendation.",
     sellerCanFix: "n/a",
   },

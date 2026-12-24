@@ -19,7 +19,6 @@
 //      記録が無く JSON の本文が保存した頭より長い行（切れたのか壊れていたのか区別できない・2026-11-02.2）。
 // ============================================================
 import { createHash } from "node:crypto";
-import { PURCHASE_EVIDENCE_VERSION } from "@/lib/observatory/purchase-evidence";
 
 /**
  * 支払い付き応答の本文を読む上限（バイト）。2026-09-29 まで 16,000 だった。上限そのものは残す
@@ -768,6 +767,9 @@ export type L2ReadingContext = {
   challengeDocument?: unknown;
 };
 
+/** purchase-evidence.ts の PURCHASE_EVIDENCE_VERSION と同じ値（この純関数のファイルは他を読まない。試験で一致を固定する）。 */
+export const L2_EVIDENCE_ENVELOPE_VERSION = 1;
+
 function challengeDocumentForBinary(challenge: unknown): unknown {
   const rec = asPlain(challenge);
   if (!rec) return challenge ?? {};
@@ -777,7 +779,7 @@ function challengeDocumentForBinary(challenge: unknown): unknown {
   const v = rec.v;
   const protocol = rec.protocol;
   const looksLikeEvidenceEnvelope =
-    v === PURCHASE_EVIDENCE_VERSION &&
+    v === L2_EVIDENCE_ENVELOPE_VERSION &&
     (protocol === "x402" || protocol === "mpp" || typeof rec.httpStatus === "number" || typeof rec.source === "string");
   if (!looksLikeEvidenceEnvelope) return challenge;
   return doc ?? {};
@@ -855,7 +857,7 @@ export function l2ReadingColumnsSql(alias: string): string {
 }
 
 // ============================================================
-// バイナリ出力の宣言と本文（2026-11-15 J1）。内部の判定と試験だけ。台帳・export には未接続。
+// バイナリ出力の宣言と本文（2026-11-15 J1）。2026-12-24.3 から L1 の購入記録と判定で使う。
 // ============================================================
 
 export type BinaryKind = "png" | "jpeg" | "gif" | "webp" | "pdf";
@@ -1142,7 +1144,7 @@ function binaryMediaTypeIsSupported(mt: string | null): mt is string {
 }
 
 /**
- * JSON 宣言が無いときだけバイナリ宣言で L2 を差し替える（l1-runner.ts の購入記録で使う）。
+ * JSON 宣言が無いときだけバイナリ宣言で L2 を差し替える（L1 の購入記録で使う）。
  */
 export type CheckL2WithBinaryDeclarationResult = Omit<ReturnType<typeof checkL2Detailed>, "reason"> & {
   reason: L2Reason | L2BinaryReason | L2NotCheckedReason | null;

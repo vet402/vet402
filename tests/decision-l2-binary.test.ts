@@ -1,6 +1,8 @@
 // ============================================================
 // L2 バイナリ宣言（2026-12-24.3）: 購入の読み直し・古い不一致の置き換え。
 // ============================================================
+import { L2_EVIDENCE_ENVELOPE_VERSION } from "@/lib/observatory/l2-check";
+import { PURCHASE_EVIDENCE_VERSION } from "@/lib/observatory/purchase-evidence";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
@@ -261,35 +263,58 @@ test("最新が unexplained mismatch のとき、それより古い conform は�
   assert.equal(d.recommendation, "WARN");
 });
 
-test("古い unexplained mismatch + 新しい兄弟の conform（同 network）→ ALLOW", () => {
-  const old = delivered(48, {
+const OLD_MISMATCH = () =>
+  delivered(48, {
     l2Schema: "mismatch",
     network: "eip155:8453",
-    l2Detail: {
-      missing: [],
-      declarationHash: "h",
-      responseHash: "r1",
-      reason: "not_json_content_type",
-    },
+    l2Detail: { missing: [], declarationHash: "h", responseHash: "r1", reason: "not_json_content_type" },
   });
-  const newer = {
-    ...delivered(2, {
-      l2Schema: "match",
-      l2Detail: {
-        missing: [],
-        declarationHash: createHash("sha256").update(JSON.stringify({ contentMediaType: "image/png" }), "utf8").digest("hex"),
-        responseHash: "r2",
-        reason: null,
-      },
-      answerCheck: answerCheckBinaryPass(),
-      challengeDocument: QR_402,
-    }),
-    siblingListing: true,
-    endpointId: "bbbbbbbb-bbbb-4bbb-bbbb-bbbbbbbbbbbb",
-  };
-  const { d, facts } = decideInput([old, newer], { listingNetwork: "eip155:8453" });
+const siblingRow = (hours: number, over: Parameters<typeof delivered>[1], id = "bbbbbbbb-bbbb-4bbb-bbbb-bbbbbbbbbbbb") => ({
+  ...delivered(hours, { network: "eip155:8453", ...over }),
+  siblingListing: true,
+  endpointId: id,
+});
+const BINARY_MATCH = {
+  l2Schema: "match",
+  l2Detail: {
+    missing: [],
+    declarationHash: createHash("sha256").update(JSON.stringify({ contentMediaType: "image/png" }), "utf8").digest("hex"),
+    responseHash: "r2",
+    reason: null,
+    binary: { declaredMediaType: "image/png", detectedKind: "png", exact: true, contentTypeAgrees: true },
+  },
+} as Parameters<typeof delivered>[1];
+
+test("古い unexplained mismatch + 新しい兄弟のバイナリ合格（同 network）→ ALLOW。必須キー 0 の理由は付けない", () => {
+  const { d, facts } = decideInput([siblingRow(2, BINARY_MATCH), OLD_MISMATCH()], { listingNetwork: "eip155:8453" });
   assert.equal(facts.l2.status, "conform");
   assert.equal(d.recommendation, "ALLOW");
+  assert.ok(!d.reason_codes.includes("l2_conform_no_required_keys"));
+});
+
+test("新しい順に 不一致 → バイナリ合格 → 自身の不一致 なら、間の合格は使わない（最新だけを見る）", () => {
+  const latestBad = siblingRow(
+    1,
+    { l2Schema: "mismatch", l2Detail: { missing: [], declarationHash: "h", responseHash: "r3", reason: "not_json_content_type" } },
+    "cccccccc-cccc-4ccc-bccc-cccccccccccc",
+  );
+  for (const rows of [
+    [latestBad, siblingRow(2, BINARY_MATCH), OLD_MISMATCH()],
+    [siblingRow(2, BINARY_MATCH), latestBad, OLD_MISMATCH()],
+  ]) {
+    const { d, facts } = decideInput(rows, { listingNetwork: "eip155:8453" });
+    assert.equal(facts.l2.status, "mismatch");
+    assert.equal(d.recommendation, "WARN");
+  }
+});
+
+test("例のクエリの兄弟と、時刻の読めない兄弟は、古い不一致を置き換えない", () => {
+  const example = { ...siblingRow(2, BINARY_MATCH), exampleQuerySibling: true };
+  const noTime = { ...siblingRow(2, BINARY_MATCH), attemptedAt: "not-a-date" };
+  for (const row of [example, noTime]) {
+    const { facts } = decideInput([row, OLD_MISMATCH()], { listingNetwork: "eip155:8453" });
+    assert.equal(facts.l2.status, "mismatch");
+  }
 });
 
 test("新しい購入が別 network → 古い不一致のまま WARN", () => {
@@ -362,4 +387,8 @@ test("JSON の宣言がある掲載 → バイナリ読み直しは効かない"
     challengeDocument: row.challengeDocument,
   });
   assert.equal(reading, "no_declaration");
+});
+
+test("証拠の包みの版は purchase-evidence.ts と同じ", () => {
+  assert.equal(L2_EVIDENCE_ENVELOPE_VERSION, PURCHASE_EVIDENCE_VERSION);
 });

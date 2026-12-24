@@ -230,7 +230,7 @@ function evidenceForCode(
     return [{ kind: "record", id: null, url: recordUrl(observatoryId) }];
   }
 
-  if (code === "l2_conform" || code === "l2_conform_no_required_keys" || code === "l2_mismatch" || code === "l2_mismatch_unexplained") {
+  if (code === "l2_conform" || code === "l2_conform_no_required_keys" || code === "l2_conform_binary_media" || code === "l2_mismatch" || code === "l2_mismatch_unexplained") {
     if (!l2PurchaseId) {
       return [{ kind: "record", id: null, url: purchasesUrl(observatoryId) }];
     }

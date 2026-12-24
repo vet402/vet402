@@ -11728,24 +11728,25 @@ components:
             listing's L0, and a changed payTo in those probes counts for
             this listing too. When this listing has even one L0 probe, its
             own probes decide L0 as before. Since rules 2026-12-24.3, when
-            the live 402 names a binary output (contentMediaType such as
-            image/png) and the paid body matches that declared kind, L2
-            records match and reads conform even when the listing's JSON
-            output schema names nothing to check. vet402 compares declared
-            media kind to leading bytes only, not whether the image content
-            is correct. Rows that stayed no_declaration with a stored
-            answerCheck binary_kind pass and exact read as match without
-            rewriting l2_schema. An older mismatch without named missing
-            keys gives way to a newer delivered purchase on the same
-            resource, pay_to and network when that newer row qualifies,
-            including on a sibling listing when its network matches this
-            listing's network. A failure where no money moved is at most a
-            WARN (l1_never_delivered when nothing was ever delivered). When
-            no result came back and it is not yet known whether money moved
-            (an empty 2xx with no settlement linked, a receipt still
-            awaiting on-chain verification, or a signed attempt that failed
-            less than 90 minutes ago), l1_empty_2xx_settlement_unknown makes
-            it a WARN, never an ALLOW, until it settles. l1_latest_failed
+            the live 402, or the catalog when the 402 names none, declares a
+            binary output (contentMediaType such as image/png) and the paid
+            body matches that declared kind, L2 records match and reads
+            conform even when the listing's JSON output schema names nothing
+            to check. vet402 compares declared media kind to leading bytes
+            only, not whether the image content is correct. Rows that stayed
+            no_declaration with a stored answerCheck binary_kind pass and
+            exact read as match without rewriting l2_schema. An older
+            mismatch without named missing keys gives way to the latest
+            newer delivered purchase on the same resource, pay_to and
+            network when that latest one is such a binary match, including
+            on a sibling listing. When the latest one is not, the mismatch
+            stays. A failure where no money moved is at most a WARN
+            (l1_never_delivered when nothing was ever delivered). When no
+            result came back and it is not yet known whether money moved (an
+            empty 2xx with no settlement linked, a receipt still awaiting
+            on-chain verification, or a signed attempt that failed less than
+            90 minutes ago), l1_empty_2xx_settlement_unknown makes it a
+            WARN, never an ALLOW, until it settles. l1_latest_failed
             (something delivered, but the latest counted attempt did not) is
             a WARN. ALLOW needs a delivery within 30 days
             (l1_basis.fresh_days); otherwise l1_stale and a WARN, also the

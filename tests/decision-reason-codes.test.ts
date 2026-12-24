@@ -383,6 +383,11 @@ test("rules.ts（payer）が出しうる語は全部、表にある", () => {
     { ...SELLER_BASE, l2: { ...SELLER_BASE.l2, status: "conform" } },
     { l2ConformNoRequiredKeys: true, now: NOW },
   ).reason_codes) seen.add(c);
+  // 2026-12-24.3: 画像・ファイルの宣言に先頭バイトが合った conform。
+  for (const c of decidePayer(
+    { ...SELLER_BASE, l2: { ...SELLER_BASE.l2, status: "conform" } },
+    { l2ConformBinaryMedia: true, now: NOW },
+  ).reason_codes) seen.add(c);
   // 2026-11-30 A-L9: payTo の変化の 2 語。
   for (const sig of [
     { unverified: true, declared: false },

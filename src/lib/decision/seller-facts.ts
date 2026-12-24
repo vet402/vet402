@@ -450,32 +450,30 @@ function staleMismatchOverrideQualifies(p: PurchaseInput, catalogDeclaredSchema:
   return Boolean(d && typeof d === "object" && "binary" in d && (d as Record<string, unknown>).binary);
 }
 
+/**
+ * 自身の最新が「欠けたキーの無い不一致」の時、それより新しい届いた購入のうち最新の 1 件だけを見る。その 1 件が不一致・未確認・
+ * 別 network なら置き換えない（それより古い合格は探さない）。同じ時刻に複数あれば、全部が条件を満たす時だけ使う。
+ */
 function findStaleMismatchL2Override(
   input: Pick<SellerFactsInput, "purchases" | "declaredSchema" | "listingNetwork">,
   current: PurchaseInput,
 ): PurchaseInput | null {
   if (!l2IsUnexplainedMismatchRow({ l2Schema: current.l2Schema, l2Detail: current.l2Detail })) return null;
   const t0 = epoch(current.attemptedAt);
-  let best: PurchaseInput | null = null;
-  let bestT = Number.NEGATIVE_INFINITY;
-  for (const p of input.purchases) {
-    if (!l2ReadableSigned(p)) continue;
+  if (!Number.isFinite(t0)) return null;
+  const newer = input.purchases.filter((p) => {
     const t = epoch(p.attemptedAt);
-    if (Number.isFinite(t0) && Number.isFinite(t) && t <= t0) continue;
-    if (!staleMismatchOverrideQualifies(p, input.declaredSchema)) continue;
-    const curNet = current.network;
-    const pNet = p.network;
-    if (!curNet || !pNet) continue;
-    if (curNet !== pNet) {
-      const listingNet = input.listingNetwork ?? null;
-      if (!listingNet || listingNet !== pNet) continue;
-    }
-    if (!Number.isFinite(t) || t >= bestT) {
-      best = p;
-      bestT = Number.isFinite(t) ? t : bestT;
-    }
-  }
-  return best;
+    return Number.isFinite(t) && t > t0 && l2ReadableSigned(p) && (isOwnListingPurchase(p) || isSiblingL2FallbackCandidate(p));
+  });
+  if (newer.length === 0) return null;
+  const latestT = Math.max(...newer.map((p) => epoch(p.attemptedAt)));
+  const latest = newer.filter((p) => epoch(p.attemptedAt) === latestT);
+  const usable = (p: PurchaseInput) =>
+    staleMismatchOverrideQualifies(p, input.declaredSchema) &&
+    Boolean(current.network) &&
+    Boolean(p.network) &&
+    (p.network === current.network || p.network === input.listingNetwork);
+  return latest.every(usable) ? latest[0]! : null;
 }
 
 /**
@@ -774,7 +772,10 @@ export function assembleSellerFacts(input: SellerFactsInput, opts?: AssembleSell
         if (!l2ObservedAt) l2ObservedAt = toIsoUtc(lastDelivered.attemptedAt);
       }
       if (l2Reading === "match") {
-        if (l2FromSibling) {
+        // 先頭バイトの照合は JSON のキーを見ていないので、「必須キー 0」の理由は付けない。
+        if (l2ConformBinaryMedia) {
+          l2ConformNoRequiredKeys = false;
+        } else if (l2FromSibling) {
           const sibSchema =
             (lastDelivered.endpointId && input.siblingDeclaredSchemaByEndpointId
               ? input.siblingDeclaredSchemaByEndpointId[lastDelivered.endpointId]
@@ -1148,7 +1149,8 @@ export type LoadSellerFactsOptions = {
  * 混ぜない。EVM（0x）の pay_to は大小を区別しない（取り込み口でチェックサム表記と小文字が混ざる）。network は
  * 文字列の一致。resource_id・pay_to・network のどれかが無い出品は自分だけを読む。盲検（publicPurchaseVisible）は
  * 今までどおり。L0（プローブ）は includeSiblingPurchases のときだけ兄弟のプローブを読み、それ以外は出品ごとのまま。
- * 決済の窓（settlements）は出品ごとのまま。L2 は、自身の届いた行が 1 つも無いときだけ兄弟の match を読む（2026-12-24.1・pickL2Delivery）。
+ * 決済の窓（settlements）は出品ごとのまま。L2 は、自身の届いた行が 1 つも無いとき（2026-12-24.1・pickL2Delivery）と、自身の最新が欠けたキーの無い
+ * 不一致で、それより新しい最新の購入がバイナリの合格のとき（2026-12-24.3・findStaleMismatchL2Override）だけ兄弟を読む。
  */
 async function loadL0ProbeMaterialForEndpoint(
   db: NonNullable<ReturnType<typeof getDb>>,

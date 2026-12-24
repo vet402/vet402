@@ -279,6 +279,8 @@ if (!TEST_DB) {
       const same = hoursAgo(1);
       const insProbe = (ep: string, verdict: "pass" | "fail") =>
         db.insert(schema.x402L0Probes).values({
+          // id は乱数なので、同じ時刻の並び（id の降順）を試験で固定する。
+          id: verdict === "pass" ? "ffffffff-ffff-4fff-bfff-ffffffffffff" : "00000000-0000-4000-8000-000000000001",
           endpointId: ep,
           probedAt: same,
           verdict,
