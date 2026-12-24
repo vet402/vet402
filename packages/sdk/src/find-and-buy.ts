@@ -218,11 +218,36 @@ function isSpendLedgerFailure(error: unknown): boolean {
   return false;
 }
 
-function safePayExceptionKind(error: unknown): FindBuyPayErrorKind {
+const SELLER_PAY_COMM_ERRNO = new Set([
+  "ECONNREFUSED",
+  "ECONNRESET",
+  "ETIMEDOUT",
+  "ENOTFOUND",
+  "EAI_AGAIN",
+  "EPIPE",
+  "ENETUNREACH",
+  "EHOSTUNREACH",
+]);
+
+/** Fetch to the seller failed or timed out. Other errors (e.g. TypeError) are not seller communication. */
+export function isSellerPayCommunicationFailure(error: unknown): boolean {
+  if (error instanceof DOMException) {
+    return error.name === "TimeoutError" || error.name === "AbortError";
+  }
+  const code = (error as NodeJS.ErrnoException).code;
+  if (typeof code === "string" && SELLER_PAY_COMM_ERRNO.has(code)) return true;
+  if (error instanceof Error && error.cause !== undefined) {
+    return isSellerPayCommunicationFailure(error.cause);
+  }
+  return false;
+}
+
+function safePayExceptionKind(error: unknown): FindBuyPayErrorKind | null {
   const tagged = findBuyPayErrorKind(error);
   if (tagged !== null) return tagged;
   if (isSpendLedgerFailure(error)) return "ledger";
-  return "seller";
+  if (isSellerPayCommunicationFailure(error)) return "seller";
+  return null;
 }
 
 type JobLedgerRemainCheck = false | "pending" | "unreadable";
@@ -252,7 +277,9 @@ export function shouldTryNextFindBuyCandidate(
   result: SafePayResult,
   quoteBound: boolean,
   ledgerReservationRemains = false,
+  paymentSigningStarted = false,
 ): boolean {
+  if (paymentSigningStarted) return false;
   if (quoteBound) return false;
   if (ledgerReservationRemains) return false;
   if (result.attempts.some((a) => a.signed)) return false;
@@ -445,7 +472,19 @@ export async function quoteFindAndBuy(
         }
       : null,
   };
-  await store.write(file);
+  try {
+    await store.write(file);
+  } catch {
+    return {
+      quoteId: "",
+      jobFingerprint: file.jobFingerprint,
+      selected: null,
+      alternatives,
+      expiresAt: new Date(file.expiresAtMs).toISOString(),
+      protectRefund,
+      reasonCodes: ["spend_ledger_unreadable"],
+    };
+  }
 
   return {
     quoteId,
@@ -681,7 +720,11 @@ export async function buyFindAndBuy(source: FindBuySource, options: FindAndBuyOp
         const probe = await probeSellerQuote402(url, fetchFn, checkTimeoutMs);
         if (probe.ok === false) {
           if (probe.reason === "no_payment") {
-            quotedAccept = { ...baseUsdcQuotedCap(maxMicros), sellerAnsweredFreeOnProbe: true };
+            quotedAccept = {
+              ...baseUsdcQuotedCap(maxMicros),
+              sellerAnsweredFreeOnProbe: true,
+              ...(probe.probeFreeSnapshot === undefined ? {} : { probeFreeSnapshot: probe.probeFreeSnapshot }),
+            };
           } else {
             const codes =
               probe.reason === "unsupported" ? ["safe_pay"] : [`find_probe_${probe.reason}`];
@@ -731,7 +774,9 @@ export async function buyFindAndBuy(source: FindBuySource, options: FindAndBuyOp
             }
           }
         }
-        throw findBuyPayError(safePayExceptionKind(error), error);
+        const kind = safePayExceptionKind(error);
+        if (kind !== null) throw findBuyPayError(kind, error);
+        throw error;
       }
       lastPayResult = result;
       const signed = result.attempts.some((a) => a.signed);
@@ -752,13 +797,29 @@ export async function buyFindAndBuy(source: FindBuySource, options: FindAndBuyOp
       if (result.status === "authorization_pending" || result.status === "already_paid") {
         return finishPay(result, signed);
       }
+      if (
+        paymentSigningStarted
+        && !signed
+        && result.paymentState === "not_paid"
+        && !result.attempts.some((a) => a.signed)
+      ) {
+        return {
+          status: "paid_outcome_unknown",
+          finalUrl: result.finalUrl,
+          spentUsd: result.spentUsd,
+          reasonCodes: result.reasonCodes.length > 0 ? result.reasonCodes : ["settle_failed"],
+          paymentState: "may_have_paid",
+          quoteBound,
+          response: result.response,
+        };
+      }
       const ledgerCheck = await jobLedgerReservationCheck(options.spendDir, jobKey);
       if (ledgerCheck === "unreadable") {
         releaseSession(0n);
         return refuseBuy(["spend_ledger_unreadable"], quoteBound);
       }
       const ledgerReserved = ledgerCheck === "pending";
-      if (!shouldTryNextFindBuyCandidate(result, quoteBound, ledgerReserved)) {
+      if (!shouldTryNextFindBuyCandidate(result, quoteBound, ledgerReserved, paymentSigningStarted)) {
         return finishPay(result, signed);
       }
       lastRefused = {

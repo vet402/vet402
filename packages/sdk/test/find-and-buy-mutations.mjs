@@ -49,8 +49,8 @@ const MUTATIONS = [
   {
     id: "stop-after-sign",
     file: "src/find-and-buy.ts",
-    find: "      if (signed) {\n        return finishPay(result, true);\n      }\n      if (result.status === \"no_payment_required\") {\n        return finishPay(result, false);\n      }\n      if (result.status === \"authorization_pending\" || result.status === \"already_paid\") {\n        return finishPay(result, signed);\n      }\n      const ledgerCheck = await jobLedgerReservationCheck(options.spendDir, jobKey);\n      if (ledgerCheck === \"unreadable\") {\n        releaseSession(0n);\n        return refuseBuy([\"spend_ledger_unreadable\"], quoteBound);\n      }\n      const ledgerReserved = ledgerCheck === \"pending\";\n      if (!shouldTryNextFindBuyCandidate(result, quoteBound, ledgerReserved)) {\n        return finishPay(result, signed);\n      }",
-    replace: "      if (false && signed) {\n        return finishPay(result, true);\n      }\n      if (result.status === \"no_payment_required\") {\n        return finishPay(result, false);\n      }\n      if (result.status === \"authorization_pending\" || result.status === \"already_paid\") {\n        return finishPay(result, signed);\n      }\n      const ledgerCheck = await jobLedgerReservationCheck(options.spendDir, jobKey);\n      if (ledgerCheck === \"unreadable\") {\n        releaseSession(0n);\n        return refuseBuy([\"spend_ledger_unreadable\"], quoteBound);\n      }\n      const ledgerReserved = ledgerCheck === \"pending\";\n      if (false && !shouldTryNextFindBuyCandidate(result, quoteBound, ledgerReserved)) {\n        return finishPay(result, signed);\n      }",
+    find: "      if (signed) {\n        return finishPay(result, true);\n      }\n      if (result.status === \"no_payment_required\") {\n        return finishPay(result, false);\n      }\n      if (result.status === \"authorization_pending\" || result.status === \"already_paid\") {\n        return finishPay(result, signed);\n      }\n      if (\n        paymentSigningStarted\n        && !signed\n        && result.paymentState === \"not_paid\"\n        && !result.attempts.some((a) => a.signed)\n      ) {\n        return {\n          status: \"paid_outcome_unknown\",\n          finalUrl: result.finalUrl,\n          spentUsd: result.spentUsd,\n          reasonCodes: result.reasonCodes.length > 0 ? result.reasonCodes : [\"settle_failed\"],\n          paymentState: \"may_have_paid\",\n          quoteBound,\n          response: result.response,\n        };\n      }\n      const ledgerCheck = await jobLedgerReservationCheck(options.spendDir, jobKey);\n      if (ledgerCheck === \"unreadable\") {\n        releaseSession(0n);\n        return refuseBuy([\"spend_ledger_unreadable\"], quoteBound);\n      }\n      const ledgerReserved = ledgerCheck === \"pending\";\n      if (!shouldTryNextFindBuyCandidate(result, quoteBound, ledgerReserved, paymentSigningStarted)) {\n        return finishPay(result, signed);\n      }",
+    replace: "      if (false && signed) {\n        return finishPay(result, true);\n      }\n      if (result.status === \"no_payment_required\") {\n        return finishPay(result, false);\n      }\n      if (result.status === \"authorization_pending\" || result.status === \"already_paid\") {\n        return finishPay(result, signed);\n      }\n      if (\n        false && paymentSigningStarted\n        && !signed\n        && result.paymentState === \"not_paid\"\n        && !result.attempts.some((a) => a.signed)\n      ) {\n        return {\n          status: \"paid_outcome_unknown\",\n          finalUrl: result.finalUrl,\n          spentUsd: result.spentUsd,\n          reasonCodes: result.reasonCodes.length > 0 ? result.reasonCodes : [\"settle_failed\"],\n          paymentState: \"may_have_paid\",\n          quoteBound,\n          response: result.response,\n        };\n      }\n      const ledgerCheck = await jobLedgerReservationCheck(options.spendDir, jobKey);\n      if (ledgerCheck === \"unreadable\") {\n        releaseSession(0n);\n        return refuseBuy([\"spend_ledger_unreadable\"], quoteBound);\n      }\n      const ledgerReserved = ledgerCheck === \"pending\";\n      if (false && !shouldTryNextFindBuyCandidate(result, quoteBound, ledgerReserved, paymentSigningStarted)) {\n        return finishPay(result, signed);\n      }",
     tests: ["I first seller truncates"],
   },
   {
@@ -72,7 +72,14 @@ const MUTATIONS = [
     file: "src/find-and-buy.ts",
     find: "    if (quoteCap < maxMicros) maxMicros = quoteCap;",
     replace: "    if (false && quoteCap < maxMicros) maxMicros = quoteCap;",
-    tests: ["H maxUsd above quote"],
+    tests: ["H maxUsd above quote: a dearer 402"],
+  },
+  {
+    id: "signing-started-stop",
+    file: "src/find-and-buy.ts",
+    find: "  if (paymentSigningStarted) return false;",
+    replace: "  if (false && paymentSigningStarted) return false;",
+    tests: ["mid2 shouldTryNext false when payment signing started"],
   },
   {
     id: "quoted-accept-omit",

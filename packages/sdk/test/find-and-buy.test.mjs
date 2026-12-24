@@ -307,7 +307,7 @@ test("L session cap via args blocks second reserve", async () => {
   assert.ok(r2.reasonCodes.includes("spend_rule_refused"));
 });
 
-test("H maxUsd above quote still signs at quote micros", async () => {
+test("H maxUsd above quote: a dearer 402 is refused with quote_exceeded", async () => {
   const root = fresh();
   const payTo = basicSeller(0, "10000").payTo;
   const w = findBuyWorld({ [SELLER_A]: { ...basicSeller(0, "10000"), payTo } }, { findUrls: [SELLER_A] });
@@ -798,6 +798,98 @@ test("mid2 pay exception kinds map seller ledger find", () => {
   assert.deepEqual(classifyFindBuyPayException(new Error("socket hang up"), false), ["safe_pay"]);
 });
 
+test("mid1 buyFindAndBuy pay exception maps safe_pay seller ledger", async () => {
+  const root = fresh();
+  const w = findBuyWorld({ [SELLER_A]: basicSeller(0) }, { findUrls: [SELLER_A] });
+  const innerLedger = makeLedger(root);
+  const ledger = {
+    reservePayment: () => {
+      throw new TypeError("boom");
+    },
+    finishPayment: (input) => innerLedger.finishPayment(input),
+    finishPaymentIfUnchanged: (input) => innerLedger.finishPaymentIfUnchanged(input),
+  };
+  const typeErr = await buyFindAndBuy({ q: FIND_JOB }, {
+    account: w.account,
+    spendDir: ledgerDir(root),
+    spendLedger: ledger,
+    fetch: w.fetch,
+    maxUsd: 1,
+    allowWarn: true,
+  });
+  assert.ok(typeErr.reasonCodes.includes("safe_pay"), JSON.stringify(typeErr.reasonCodes));
+
+  const root2 = fresh();
+  const w2 = findBuyWorld({ [SELLER_A]: basicSeller(0) }, { findUrls: [SELLER_A] });
+  const err = new Error("connect failed");
+  err.code = "ECONNREFUSED";
+  const inner2 = w2.fetch;
+  let connHits = 0;
+  w2.fetch = async (input, init) => {
+    const url = String(input);
+    const paid = new Headers(init?.headers).has("payment-signature");
+    if (url === SELLER_A && !paid) {
+      connHits += 1;
+      if (connHits >= 2) throw err;
+    }
+    return inner2(input, init);
+  };
+  const conn = await buyFindAndBuy({ q: FIND_JOB }, {
+    account: w2.account,
+    spendDir: ledgerDir(root2),
+    spendLedger: makeLedger(root2),
+    fetch: w2.fetch,
+    maxUsd: 1,
+    allowWarn: true,
+  });
+  assert.ok(conn.reasonCodes.includes("seller_unreachable"), JSON.stringify(conn.reasonCodes));
+
+  const root3 = fresh();
+  const w3 = findBuyWorld({ [SELLER_A]: basicSeller(0) }, { findUrls: [SELLER_A] });
+  const dir3 = ledgerDir(root3);
+  makeLedger(root3);
+  writeFileSync(join(dir3, "ledger-v1.json"), "{not-json", { mode: 0o600 });
+  const led = await buyFindAndBuy({ q: FIND_JOB }, {
+    account: w3.account,
+    spendDir: dir3,
+    spendLedger: makeLedger(root3),
+    fetch: w3.fetch,
+    maxUsd: 1,
+    allowWarn: true,
+  });
+  assert.ok(led.reasonCodes.includes("spend_ledger_unreadable"), JSON.stringify(led.reasonCodes));
+});
+
+test("mid2 signing started blocks second seller after throw", async () => {
+  const root = fresh();
+  const w = findBuyWorld({
+    [SELLER_A]: basicSeller(0),
+    [SELLER_B]: basicSeller(1),
+  }, { findUrls: [SELLER_A, SELLER_B] });
+  const ledger = makeLedger(root);
+  const inner = w.account.signTypedData.bind(w.account);
+  w.account.signTypedData = async (t) => {
+    if (t.primaryType === "TransferWithAuthorization") throw new Error("wallet_aborted");
+    return inner(t);
+  };
+  const r = await buyFindAndBuy({ q: FIND_JOB }, {
+    account: w.account,
+    spendDir: ledgerDir(root),
+    spendLedger: ledger,
+    fetch: w.fetch,
+    maxUsd: 1,
+    allowWarn: true,
+  });
+  assert.equal(r.status, "paid_outcome_unknown", JSON.stringify(r));
+  assert.equal(r.paymentState, "may_have_paid", JSON.stringify(r.reasonCodes));
+  assert.equal(w.seen.seller.some((s) => s.url === SELLER_B), false, JSON.stringify(w.seen.seller));
+});
+
+test("mid2 shouldTryNext false when payment signing started", () => {
+  const base = { paymentState: "not_paid", attempts: [{ signed: false }], status: "failed" };
+  assert.equal(shouldTryNextFindBuyCandidate({ ...base }, false, false, true), false);
+});
+
 test("sdk-c high2 noTx first seller stops before second", async () => {
   const root = fresh();
   const w = findBuyWorld({
@@ -871,6 +963,8 @@ test("low7 probe 200 then base 402 at pay signs 0 no_payment_required", async ()
   });
   assert.equal(w.signs.length, 0, JSON.stringify(r.reasonCodes));
   assert.equal(r.status, "no_payment_required", JSON.stringify(r.reasonCodes));
+  const body = await r.response.text();
+  assert.equal(body, '{"free":true}');
 });
 
 test("sdk-c mid6 probe free then non-base 402 at sign => safe_pay", async () => {
@@ -1068,9 +1162,24 @@ test("low6 stale claim needs both mtime and body age", async () => {
   writeFileSync(claimPath, String(Date.now()), { mode: 0o600 });
   utimesSync(claimPath, old / 1000, old / 1000);
   assert.equal(await store.claimForBuy(q.quoteId), null);
+  writeFileSync(claimPath, String(Date.now()), { mode: 0o600 });
+  utimesSync(claimPath, Date.now() / 1000, Date.now() / 1000);
+  assert.equal(await store.claimForBuy(q.quoteId), null, "stale body with fresh mtime must not reclaim");
   writeFileSync(claimPath, String(old), { mode: 0o600 });
   utimesSync(claimPath, old / 1000, old / 1000);
   const reclaimed = await store.claimForBuy(q.quoteId);
   assert.ok(reclaimed);
   await store.abortClaim(q.quoteId);
+});
+
+test("low5 quote file write failure returns spend_ledger_unreadable", async () => {
+  const root = fresh();
+  const spend = ledgerDir(root);
+  mkdirSync(spend, { recursive: true, mode: 0o500 });
+  const w = findBuyWorld({ [SELLER_A]: basicSeller(0) }, { findUrls: [SELLER_A] });
+  const q = await quoteFindAndBuy({ q: FIND_JOB }, {
+    account: w.account, spendDir: spend, fetch: w.fetch, maxUsd: 1,
+  });
+  assert.equal(q.selected, null);
+  assert.ok(q.reasonCodes.includes("spend_ledger_unreadable"), JSON.stringify(q.reasonCodes));
 });

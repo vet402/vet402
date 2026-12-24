@@ -72,6 +72,41 @@ function assertReplayableBody(body) {
     if (!ok)
         throw new Error("invalid_body: pass a string, URLSearchParams or bytes, because the request is sent more than once");
 }
+/** Micros string of the first payable USDC offer, or null when none can be read. */
+function readOfferMicros(raw, network) {
+    if (!raw)
+        return null;
+    const profile = CHAIN_PROFILES[network];
+    try {
+        const parsed = JSON.parse(new TextDecoder().decode(Uint8Array.from(atob(raw), (c) => c.charCodeAt(0))));
+        if (!Array.isArray(parsed.accepts))
+            return null;
+        for (const item of parsed.accepts) {
+            if (typeof item !== "object" || item === null)
+                continue;
+            const accept = item;
+            const amount = accept.amount ?? accept.maxAmountRequired;
+            if (accept.scheme !== "exact")
+                continue;
+            if (accept.network !== profile.network && accept.network !== profile.v1Slug)
+                continue;
+            if (typeof accept.asset !== "string" || accept.asset.toLowerCase() !== profile.asset.toLowerCase())
+                continue;
+            const extra = accept.extra;
+            if (extra?.assetTransferMethod !== undefined && extra.assetTransferMethod !== "eip3009")
+                continue;
+            if (typeof accept.payTo !== "string" || !WALLET_RE.test(accept.payTo))
+                continue;
+            if (typeof amount !== "string" || !AMOUNT_RE.test(amount))
+                continue;
+            return BigInt(amount);
+        }
+        return null;
+    }
+    catch {
+        return null;
+    }
+}
 /** The first payable USDC offer on this chain, in the seller's order. Null when none can be read. */
 function readOffer(raw, network) {
     if (!raw)
@@ -355,17 +390,22 @@ export async function pay(url, init, options) {
         return await refusedEarly("no_payment_request");
     }
     if (options.quotedAccept?.sellerAnsweredFreeOnProbe === true) {
-        const probedOffer = readOffer(first.headers.get("payment-required"), network);
+        const probedMicros = readOfferMicros(first.headers.get("payment-required"), network);
+        const capMicros = BigInt(options.quotedAccept.maxAmountMicros);
         await first.body?.cancel().catch(() => undefined);
-        if (probedOffer !== null && probedOffer.amountUsd <= maxUsd) {
+        if (probedMicros !== null && probedMicros <= capMicros) {
+            const snap = options.quotedAccept.probeFreeSnapshot;
+            const response = snap === undefined
+                ? null
+                : new Response(snap.body, { status: snap.status, headers: { "content-type": "application/json" } });
             return await unsigned({
                 ...refused(""),
                 status: "no_payment_required",
-                response: first,
+                response,
                 reasonCodes: [],
             });
         }
-        const reason = probedOffer === null ? "safe_pay" : "price_above_ceiling";
+        const reason = probedMicros === null ? "safe_pay" : "price_above_ceiling";
         return await unsigned(refused(reason));
     }
     const offer = readOffer(first.headers.get("payment-required"), network);

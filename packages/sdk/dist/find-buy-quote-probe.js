@@ -59,7 +59,8 @@ export async function probeSellerQuote402(url, fetchFn, timeoutMs = 5000) {
             signal: AbortSignal.timeout(timeoutMs),
         });
         if (response.status >= 200 && response.status < 300) {
-            return { ok: false, reason: "no_payment" };
+            const body = await response.text().catch(() => "");
+            return { ok: false, reason: "no_payment", probeFreeSnapshot: { status: response.status, body } };
         }
         const raw = await readChallengeHeader(response, timeoutMs);
         if (!raw)

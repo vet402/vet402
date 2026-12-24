@@ -42,9 +42,15 @@ function decodeChallenge(raw: string): { accept: X402Accept } | null {
   }
 }
 
+export type QuoteProbeFreeSnapshot = { status: number; body: string };
+
 export type QuoteProbeResult =
   | { ok: true; accept: X402Accept }
-  | { ok: false; reason: "unreadable" | "no_payment" | "unsupported" };
+  | {
+      ok: false;
+      reason: "unreadable" | "no_payment" | "unsupported";
+      probeFreeSnapshot?: QuoteProbeFreeSnapshot;
+    };
 
 /** One unsigned GET to read Base USDC 402 terms. No payment headers are sent. */
 export async function probeSellerQuote402(
@@ -65,7 +71,8 @@ export async function probeSellerQuote402(
       signal: AbortSignal.timeout(timeoutMs),
     });
     if (response.status >= 200 && response.status < 300) {
-      return { ok: false, reason: "no_payment" };
+      const body = await response.text().catch(() => "");
+      return { ok: false, reason: "no_payment", probeFreeSnapshot: { status: response.status, body } };
     }
     const raw = await readChallengeHeader(response, timeoutMs);
     if (!raw) return { ok: false, reason: "unreadable" };

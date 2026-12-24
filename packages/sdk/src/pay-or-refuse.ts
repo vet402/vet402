@@ -588,6 +588,8 @@ export type PayOrRefuseBaseInput = {
     expiresAtMs?: number;
     /** find-and-buy: seller answered 200 on probe. Do not sign if pay later sees 402. */
     sellerAnsweredFreeOnProbe?: boolean;
+    /** Body of the probe's 2xx response, for pay() to return instead of a later 402. */
+    probeFreeSnapshot?: { status: number; body: string };
   };
   /** When set, {@link reservePaymentOnLedger} blocks repeat buys for the same delivered job within 24h. */
   findBuy?: { jobKey: string; quoteIssuedAtMs?: number };
