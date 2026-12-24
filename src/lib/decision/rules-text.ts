@@ -18,6 +18,7 @@ import {
   DECISION_RULES_VERSION_SCHEDULE,
   INTEGRITY_1_3_RELEASE,
   L0_SIBLING_PROBE_RULES_ROW,
+  L2_BINARY_DECLARATION_RULES_ROW,
   L2_SIBLING_DELIVERY_RULES_ROW,
   rulesVersionAt,
   type Integrity13Release,
@@ -83,6 +84,10 @@ export const L2_SIBLING_DELIVERY_RULE_TEXT =
 export const L0_SIBLING_PROBE_RULE_TEXT =
   `Since rules ${L0_SIBLING_PROBE_RULES_ROW.version}, when this listing has no L0 probe of its own, the decision reads the L0 probes on the sibling listing whose latest probe is newest among siblings with the same resource_key, pay_to, network and HTTP method (GET when the listing declares none). A listing that vet402 paid with an example query of its own is left out of this L0 reading. Any verdict on that sibling, including fail or unverified, is this listing's L0. When this listing has even one L0 probe, its own probes decide L0 as before. `;
 
+/** 2026-12-24.3 で足す 1 文。発効より前の版の文には入れない。 */
+export const L2_BINARY_DECLARATION_RULE_TEXT =
+  `Since rules ${L2_BINARY_DECLARATION_RULES_ROW.version}, when the live 402 names a binary output (contentMediaType such as image/png) and the paid body matches that declared kind, L2 records match and reads conform even when the listing's JSON output schema names nothing to check. vet402 compares declared media kind to leading bytes only, not whether the image content is correct. Rows that stayed no_declaration with a stored answerCheck binary_kind pass and exact read as match without rewriting l2_schema. An older mismatch without named missing keys gives way to a newer delivered purchase on the same resource, pay_to and network when that newer row qualifies, including on a sibling listing when its network matches this listing's network. `;
+
 function rulesCoreText(rulesVersion: string): string {
   return (
   `Rules ${rulesVersion} (rules_version). ${PURCHASE_CLASSIFICATION_TEXT} ` +
@@ -94,6 +99,7 @@ function rulesCoreText(rulesVersion: string): string {
   (ruleRowIn(rulesVersion, ASYNC_RESULT_CONTENT_RULES_ROW) ? ASYNC_RESULT_CONTENT_RULE_TEXT : "") +
   (ruleRowIn(rulesVersion, L2_SIBLING_DELIVERY_RULES_ROW) ? L2_SIBLING_DELIVERY_RULE_TEXT : "") +
   (ruleRowIn(rulesVersion, L0_SIBLING_PROBE_RULES_ROW) ? L0_SIBLING_PROBE_RULE_TEXT : "") +
+  (ruleRowIn(rulesVersion, L2_BINARY_DECLARATION_RULES_ROW) ? L2_BINARY_DECLARATION_RULE_TEXT : "") +
   "A failure where no money moved is at most a WARN (l1_never_delivered when nothing was ever delivered). " +
   `When no result came back and it is not yet known whether money moved (an empty 2xx with no settlement linked, a receipt still awaiting on-chain verification, or a signed attempt that failed less than ${LATE_LINK_PENDING_MINUTES} minutes ago), ` +
   "l1_empty_2xx_settlement_unknown makes it a WARN, never an ALLOW, until it settles. " +

@@ -47,6 +47,8 @@ export const REASON_TEXT: Readonly<Record<string, string>> = {
   l2_conform: "The latest delivered body has the keys the output declaration for this URL requires.",
   l2_conform_no_required_keys:
     "The latest delivered body matched a declaration that marks no key as required, so vet402 checked only that the body is a JSON object or array.",
+  l2_conform_binary_media:
+    "The latest delivered body matched a binary output declaration. vet402 checked the declared media kind from the leading bytes, not whether the file content is correct.",
   l2_undeclared:
     "Neither the catalog nor the purchase row of the latest delivery gives an output declaration to check against.",
   l2_not_checked:

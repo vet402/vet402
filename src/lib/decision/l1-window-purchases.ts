@@ -68,6 +68,9 @@ export function purchaseInputFromL1WindowRow(
     sellerView: sellerViewOfRow(r, sides),
     authNonce,
     contentType: typeof r.content_type === "string" && r.content_type !== "" ? r.content_type : null,
+    answerCheck:
+      typeof r.answer_check === "object" && r.answer_check !== null && !Array.isArray(r.answer_check) ? r.answer_check : null,
+    challengeDocument: r.challenge_document ?? null,
     // 2026-12-08: 202 の結果を後で取りに行って届いたと確かめた行（request_meta.asyncDelivered・delivery.ts isDelivered）。
     asyncResultDelivered:
       typeof r.request_meta === "object" && r.request_meta !== null && (r.request_meta as Record<string, unknown>).asyncDelivered === true,
@@ -95,7 +98,9 @@ const PURCHASE_INPUT_COLUMNS = sql`
            amount_units, p.payer, left(p.auth_nonce, 80) AS auth_nonce,
            CASE WHEN status = 'settle_failed' AND tx_hash IS NOT NULL THEN
              (settlement_verified IS TRUE OR EXISTS (SELECT 1 FROM settlements s WHERE s.tx_hash IN (p.tx_hash, lower(p.tx_hash))))
-           END AS settlement_confirmed`;
+           END AS settlement_confirmed,
+           CASE WHEN jsonb_typeof(raw_response_meta) = 'object' THEN raw_response_meta->'answerCheck' END AS answer_check,
+           p.challenge_402 AS challenge_document`;
 
 /**
  * 2026-12-16: 購入を読む出品の id の集合。1 つでも、同じ resource_id の兄弟（pay_to・network が同じ・

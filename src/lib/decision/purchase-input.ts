@@ -91,6 +91,10 @@ export type PurchaseInput = {
   exampleQuerySibling?: boolean;
   /** 2026-12-16: 兄弟行の購入のときだけ、その行の id（根拠の URL を兄弟の購入の頁へ向けるため）。 */
   endpointId?: string;
+  /** 2026-12-24.3: raw_response_meta.answerCheck（L2 バイナリ読み直し）。公開面には出さない。 */
+  answerCheck?: unknown;
+  /** 2026-12-24.3: challenge_402 列（L2 バイナリ読み直し）。公開面には出さない。 */
+  challengeDocument?: unknown;
 };
 
 /** 1 行の分類の要点（fix-modes.ts classifySellerRow の結果・board.ts の ShownRow から）。 */

@@ -1,0 +1,280 @@
+// ============================================================
+// L2 バイナリ宣言（2026-12-24.3）: 購入の読み直し・古い不一致の置き換え。
+// ============================================================
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
+import {
+  assembleSellerFacts,
+  l1NotCountedOf,
+  l1TimelineOf,
+  l0UnverifiedCauseOf,
+  type ProbeInput,
+  type PurchaseInput,
+  type SellerFactsInput,
+} from "@/lib/decision/seller-facts";
+import { decidePayer } from "@/lib/decision/rules";
+import { l2ReadingOf, binaryKindExactPassOf } from "@/lib/observatory/l2-check";
+
+const NOW = new Date("2026-12-24T18:00:00Z");
+const hoursAgo = (h: number) => new Date(NOW.getTime() - h * 3_600_000).toISOString();
+const pass = (h: number): ProbeInput => ({
+  probedAt: hoursAgo(h),
+  verdict: "pass",
+  dialect: "v2",
+  failReason: null,
+  priceAmount: "declared",
+  priceAsset: null,
+  payTo: "declared",
+});
+const PROBES = [pass(1), pass(3)];
+
+const QR_402 = {
+  accepts: [{ outputSchema: { type: "string", contentMediaType: "image/png" } }],
+};
+
+const PNG_HEAD = "\uFFFDPNG\r\n\u001a\nx";
+
+function answerCheckBinaryPass(exact = true) {
+  return {
+    version: 2,
+    checked: true,
+    outcome: "match",
+    verdicts: [{ check: "binary_kind", result: "pass", reason: "match", detail: { exact } }],
+  };
+}
+
+let seq = 0;
+const delivered = (
+  h: number,
+  over: Partial<PurchaseInput> & { l2Schema?: string } = {},
+): PurchaseInput => ({
+  attemptedAt: hoursAgo(h),
+  status: "settled",
+  latencyMs: 100,
+  httpStatusPaid: 200,
+  payloadNonEmpty: true,
+  l2Schema: over.l2Schema ?? "no_declaration",
+  txHash: `0x${(++seq).toString(16).padStart(64, "0")}`,
+  network: "eip155:8453",
+  l2Detail: {
+    missing: [],
+    declarationHash: null,
+    responseHash: createHash("sha256").update("body", "utf8").digest("hex"),
+    reason: null,
+  },
+  requestMeta: {},
+  contentType: "image/png",
+  ...over,
+});
+
+function decideInput(purchases: PurchaseInput[], over: Partial<SellerFactsInput> = {}) {
+  const sorted = [...purchases].sort((a, b) => (a.attemptedAt < b.attemptedAt ? 1 : -1));
+  const input: SellerFactsInput = {
+    probes: PROBES,
+    purchases: sorted,
+    settlements30d: { raw: 1, real: 1, test: 0, uniquePayersReal: 1 },
+    payees: [],
+    declaredSchema: null,
+    method: "GET",
+    declaredInput: null,
+    lastAttemptAt: sorted[0]?.attemptedAt ?? null,
+    lastSignedAttemptAt: sorted[0]?.attemptedAt ?? null,
+    lastDeliveredAt: sorted.find((p) => p.httpStatusPaid === 200)?.attemptedAt ?? null,
+    listingNetwork: "eip155:8453",
+    ...over,
+  };
+  const l1Timeline = l1TimelineOf(input, NOW.getTime());
+  const out: { l2ConformBinaryMedia?: boolean; l2ConformNoRequiredKeys?: boolean } = {};
+  const facts = assembleSellerFacts(input, { l1Timeline, out });
+  const d = decidePayer(facts, {
+    l1NotCounted: l1NotCountedOf(input, NOW.getTime()),
+    l0UnverifiedCause: l0UnverifiedCauseOf(input.probes),
+    l1Timeline,
+    now: NOW,
+    ...(out.l2ConformBinaryMedia ? { l2ConformBinaryMedia: true } : {}),
+    ...(out.l2ConformNoRequiredKeys ? { l2ConformNoRequiredKeys: true } : {}),
+  });
+  return { d, facts, out, input };
+}
+
+test("no_declaration + answerCheck binary_kind pass exact → ALLOW・l2_conform・l2_conform_binary_media", () => {
+  const row = delivered(2, {
+    answerCheck: answerCheckBinaryPass(),
+    challengeDocument: QR_402,
+    bodyHead: PNG_HEAD,
+  });
+  const { d, facts, out } = decideInput([row]);
+  assert.equal(facts.l2.status, "conform");
+  assert.equal(d.recommendation, "ALLOW");
+  assert.ok(d.reason_codes.includes("l2_conform"));
+  assert.ok(d.reason_codes.includes("l2_conform_binary_media"));
+  assert.equal(out.l2ConformBinaryMedia, true);
+});
+
+test("image/png 宣言だが本文が HTML → 合格にしない", () => {
+  const row = delivered(2, {
+    answerCheck: {
+      verdicts: [{ check: "binary_kind", result: "not_checked", reason: "binary_text_body" }],
+    },
+    challengeDocument: QR_402,
+    bodyHead: "<html></html>",
+  });
+  const reading = l2ReadingOf(
+    { l2Schema: row.l2Schema, l2Detail: row.l2Detail, bodyHead: row.bodyHead, contentType: row.contentType },
+    null,
+    { answerCheck: row.answerCheck, challengeDocument: row.challengeDocument },
+  );
+  assert.notEqual(reading, "match");
+  const { facts } = decideInput([row]);
+  assert.notEqual(facts.l2.status, "conform");
+});
+
+test("answerCheck 無し → 読み直しで match にしない", () => {
+  const row = delivered(2, { challengeDocument: QR_402, bodyHead: PNG_HEAD });
+  const reading = l2ReadingOf(
+    { l2Schema: row.l2Schema, l2Detail: row.l2Detail },
+    null,
+    { challengeDocument: row.challengeDocument },
+  );
+  assert.equal(reading, "no_declaration");
+});
+
+test("binary_kind pass だが exact でない → match にしない", () => {
+  assert.equal(binaryKindExactPassOf(answerCheckBinaryPass(false)), false);
+  const row = delivered(2, {
+    answerCheck: answerCheckBinaryPass(false),
+    challengeDocument: QR_402,
+  });
+  const { facts } = decideInput([row]);
+  assert.notEqual(facts.l2.status, "conform");
+});
+
+test("最新が unexplained mismatch のとき、それより古い conform は読み替えに使わない", () => {
+  const older = delivered(48, {
+    l2Schema: "match",
+    l2Detail: {
+      missing: [],
+      declarationHash: createHash("sha256").update(JSON.stringify({ contentMediaType: "image/png" }), "utf8").digest("hex"),
+      responseHash: "ro",
+      reason: null,
+    },
+    answerCheck: answerCheckBinaryPass(),
+    challengeDocument: QR_402,
+  });
+  const latest = delivered(2, {
+    l2Schema: "mismatch",
+    l2Detail: {
+      missing: [],
+      declarationHash: "h",
+      responseHash: "r1",
+      reason: "not_json_content_type",
+    },
+  });
+  const { d, facts } = decideInput([latest, older]);
+  assert.equal(facts.l2.status, "mismatch");
+  assert.equal(d.recommendation, "WARN");
+});
+
+test("古い unexplained mismatch + 新しい兄弟の conform（同 network）→ ALLOW", () => {
+  const old = delivered(48, {
+    l2Schema: "mismatch",
+    network: "eip155:8453",
+    l2Detail: {
+      missing: [],
+      declarationHash: "h",
+      responseHash: "r1",
+      reason: "not_json_content_type",
+    },
+  });
+  const newer = {
+    ...delivered(2, {
+      l2Schema: "match",
+      l2Detail: {
+        missing: [],
+        declarationHash: createHash("sha256").update(JSON.stringify({ contentMediaType: "image/png" }), "utf8").digest("hex"),
+        responseHash: "r2",
+        reason: null,
+      },
+      answerCheck: answerCheckBinaryPass(),
+      challengeDocument: QR_402,
+    }),
+    siblingListing: true,
+    endpointId: "bbbbbbbb-bbbb-4bbb-bbbb-bbbbbbbbbbbb",
+  };
+  const { d, facts } = decideInput([old, newer], { listingNetwork: "eip155:8453" });
+  assert.equal(facts.l2.status, "conform");
+  assert.equal(d.recommendation, "ALLOW");
+});
+
+test("新しい購入が別 network → 古い不一致のまま WARN", () => {
+  const old = delivered(48, {
+    l2Schema: "mismatch",
+    network: "stellar:pubnet",
+    l2Detail: {
+      missing: [],
+      declarationHash: "h",
+      responseHash: "r1",
+      reason: "not_json_content_type",
+    },
+  });
+  const newer = {
+    ...delivered(2, {
+      l2Schema: "match",
+      answerCheck: answerCheckBinaryPass(),
+      challengeDocument: QR_402,
+      network: "eip155:8453",
+    }),
+    siblingListing: true,
+    endpointId: "bbbbbbbb-bbbb-4bbb-bbbb-bbbbbbbbbbbb",
+  };
+  const { d, facts } = decideInput([old, newer], { listingNetwork: "stellar:pubnet" });
+  assert.equal(facts.l2.status, "mismatch");
+  assert.equal(d.recommendation, "WARN");
+});
+
+test("欠けたキーのある mismatch → 変わらない BLOCK", () => {
+  const old = delivered(48, {
+    l2Schema: "mismatch",
+    l2Detail: {
+      missing: ["price"],
+      declarationHash: "h",
+      responseHash: "r1",
+      reason: "missing_keys",
+    },
+    contentType: "application/json",
+  });
+  const newer = {
+    ...delivered(2, {
+      l2Schema: "match",
+      answerCheck: answerCheckBinaryPass(),
+      challengeDocument: QR_402,
+    }),
+    siblingListing: true,
+    endpointId: "bbbbbbbb-bbbb-4bbb-bbbb-bbbbbbbbbbbb",
+  };
+  const { d, facts } = decideInput([old, newer]);
+  assert.equal(facts.l2.status, "mismatch");
+  assert.equal(d.recommendation, "BLOCK");
+});
+
+test("JSON の宣言がある掲載 → バイナリ読み直しは効かない", () => {
+  const DECL = {
+    properties: {
+      output: {
+        properties: {
+          example: { type: "object", required: ["x"], properties: { x: { type: "string" } } },
+        },
+      },
+    },
+  };
+  const row = delivered(2, {
+    answerCheck: answerCheckBinaryPass(),
+    challengeDocument: QR_402,
+  });
+  const reading = l2ReadingOf({ l2Schema: "no_declaration", l2Detail: row.l2Detail }, DECL, {
+    answerCheck: row.answerCheck,
+    challengeDocument: row.challengeDocument,
+  });
+  assert.equal(reading, "no_declaration");
+});

@@ -93,6 +93,7 @@ export function storedAnswerFromPurchaseRow(input: {
       contentType: metaString(meta, "contentType"),
     },
     input.catalogDeclaredSchema,
+    { answerCheck: meta.answerCheck, challengeDocument: input.challengeDocument },
   );
   return {
     purchaseId: input.purchaseId,

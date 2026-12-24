@@ -234,6 +234,15 @@ export const REASON_CODES: readonly ReasonCodeDoc[] = [
     sellerCanFix: "yes",
   },
   {
+    code: "l2_conform_binary_media",
+    role: "payer",
+    effect: "none",
+    meaning:
+      "The latest delivered body matched a binary output declaration in the live 402. vet402 checked that the leading bytes match the declared media kind, not whether the file content is correct.",
+    forPayer: "The bytes match the declared image or file kind. This code does not change the recommendation.",
+    sellerCanFix: "n/a",
+  },
+  {
     code: "l2_undeclared",
     role: "payer",
     effect: "none",
