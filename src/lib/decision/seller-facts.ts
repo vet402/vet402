@@ -1498,6 +1498,7 @@ export async function loadSellerFacts(endpointUuid: string, opts: LoadSellerFact
   const factsInput = {
     probes: ownProbes.map(({ rawMeta: _rawMeta, ...p }) => p),
     l0VerdictsBeforeWindow,
+    l0HasProbeBeforeWindow,
     ownHasAnyL0Probe,
     siblingL0,
     purchases,

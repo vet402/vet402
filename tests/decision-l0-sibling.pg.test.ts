@@ -222,6 +222,7 @@ if (!TEST_DB) {
       const l = await load(own);
       assert.equal(l?.l0FromSibling, false);
       assert.equal(l?.facts.l0.status, "unverified");
+      assert.equal(l?.l0UnverifiedCause, "no_recent_probe", "測ったことはある、と出す");
     });
 
     await t.test("この出品で買っていなければ兄弟の L0 を使わない（allow_without_l1 でも ALLOW にしない）", async () => {
