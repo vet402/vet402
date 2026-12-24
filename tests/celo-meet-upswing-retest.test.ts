@@ -21,6 +21,7 @@ import {
   validateSellerRequest402,
 } from "@/lib/observatory/seller-retest";
 import { checkOfferReceipt } from "@/lib/observatory/offer-receipt";
+import { x402ChallengeEvidence } from "@/lib/observatory/purchase-evidence";
 
 const TEST_PK = "0xac0974bec39a17e36ba4a6b4d238ff944bacb478cbed5efcae784d7bf4f2ff80" as const;
 const account = privateKeyToAccount(TEST_PK);
@@ -361,4 +362,17 @@ test("a networkAsWritten field sent by the seller is dropped, for another chain 
     });
     assert.deepEqual(c!.accepts.map((a) => [a.network, a.networkAsWritten]), [[CELO_CAIP2, network], [CELO_CAIP2, network]]);
   }
+});
+
+test("the purchase record of a Meet 402 keeps the seller's document and leaves out our networkAsWritten note", () => {
+  const parsed = parseChallenge({ bodyText: meet402Body(), headers: new Headers() });
+  assert.ok(parsed);
+  const accept = parsed.accepts.find((a) => a.asset === CELO_USDC);
+  assert.equal(accept?.networkAsWritten, "celo");
+  const record = JSON.parse(
+    JSON.stringify(x402ChallengeEvidence({ httpStatus: 402, headers: new Headers(), bodyText: meet402Body(), selectedAccept: accept })),
+  );
+  assert.equal(record.selectedAccept.network, CELO_CAIP2);
+  assert.equal("networkAsWritten" in record.selectedAccept, false);
+  assert.equal(record.document.accepts[1].network, "celo");
 });
