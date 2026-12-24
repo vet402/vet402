@@ -20,7 +20,7 @@ export function HomeUpdatesTeaser({ s }: { s: Styles }) {
         ))}
       </ul>
       <Link href="/updates" className={s.capTeaserAll}>
-        All updates
+        More updates
       </Link>
     </aside>
   );

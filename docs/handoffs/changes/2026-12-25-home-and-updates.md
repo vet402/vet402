@@ -2,7 +2,7 @@
 
 - **A**: Receipt L0–L2 values wrap under the label when the receipt column is narrow (`@container` on `.receipt`). `CatalogUsabilityLine` no longer repeats “on record” after the glossary link. Hero copy uses `settledPurchaseClaimLabel` so counts like 18,160 show as `18,000+` while the four ledger counts stay exact.
 - **B**: “Before, while, after paying” is a three-column capability grid from `src/lib/site/capabilities.ts` (`SITE_CAPABILITIES`). The three `ENTRY_CARDS` are gone. Every link in a column now sends the same event as its old card (`entry_before_pay`, `entry_while_pay`, `entry_after_pay`). Copy and hrefs match the 2026-12-25 supervisor sheet (17 rows). One column up to 860px, tighter spacing at 360px.
-- **C**: `/updates` (“What's new”) from `src/lib/site/updates.ts`. Footer, sitemap, `sitemap-lastmod.json`, and `public/llms.txt` point at it. Home shows the latest three entries and “All updates” under the capability grid.
+- **C**: `/updates` (“What's new”) from `src/lib/site/updates.ts`. Footer, sitemap, `sitemap-lastmod.json`, and `public/llms.txt` point at it. Home shows the latest three entries and “More updates” under the capability grid.
 
 ### Capability rows (feature → code → link)
 
@@ -24,7 +24,7 @@
 | Ask the seller for a refund | `refund-basis` on after-pay docs | `/docs/after-payment` |
 | Check a receipt yourself | `PURCHASE_RECEIPTS_FROM` in `purchase-receipt.ts` | `/docs/receipts#verify` |
 | Get an email when a seller changes | `FREE_PLAN_SELLER_CHANGE_ALERTS_LIMIT` | `/dashboard/lists` |
-| Read every purchase | Observatory methodology CC BY 4.0 export copy | `/observatory` |
+| Read the purchase ledger | Observatory methodology CC BY 4.0 export copy | `/observatory` |
 
 ### What's new dates (PR → merge → Vercel success UTC)
 

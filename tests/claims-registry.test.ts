@@ -531,6 +531,9 @@ function publicSurfaces(): string[] {
   out.push(relative(ROOT, join(ROOT, "src/lib/integrity/integrity-page-terms.ts")));
   // 2026-12-01 Integrity 1.3: blind salts API が引退前の塩を出さない。
   out.push(relative(ROOT, join(ROOT, "src/lib/observatory/blind-salts.ts")));
+  // 2026-12-25: トップの機能の一覧と /updates のお知らせ。文は lib の配列に在り、頁がそのまま出す。
+  out.push(relative(ROOT, join(ROOT, "src/lib/site/capabilities.ts")));
+  out.push(relative(ROOT, join(ROOT, "src/lib/site/updates.ts")));
   return out.sort();
 }
 

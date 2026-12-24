@@ -123,8 +123,8 @@ export const SITE_CAPABILITIES: SiteCapability[] = [
   },
   {
     phase: "after",
-    name: "Read every purchase",
-    sentence: "The purchase ledger is public as a CSV file under CC BY 4.0.",
+    name: "Read the purchase ledger",
+    sentence: "The public record of vet402 purchases is a CSV file under CC BY 4.0.",
     href: "/observatory",
   },
 ];
