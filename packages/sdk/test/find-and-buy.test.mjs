@@ -304,7 +304,29 @@ test("F network change at sign => quote_stale", async () => {
   });
   const r = await quoteBuyWith402Flip(root, w, q, () => ({ network: "eip155:1" }));
   assert.equal(w.signs.length, 0, JSON.stringify(r.reasonCodes));
-  assert.ok(r.reasonCodes.includes("quote_stale"), JSON.stringify(r.reasonCodes));
+  assert.deepEqual(r.reasonCodes, ["quote_stale"]);
+});
+
+test("quoteFindAndBuy invalid https url => invalid_url only", async () => {
+  const root = fresh();
+  const w = findBuyWorld({});
+  const r = await quoteFindAndBuy({ url: "http://not-https.example/path" }, {
+    account: w.account,
+    spendDir: ledgerDir(root),
+    fetch: w.fetch,
+  });
+  assert.deepEqual(r.reasonCodes, ["invalid_url"]);
+});
+
+test("quoteFindAndBuy invalid q length => invalid_query only", async () => {
+  const root = fresh();
+  const w = findBuyWorld({});
+  const r = await quoteFindAndBuy({ q: "ab" }, {
+    account: w.account,
+    spendDir: ledgerDir(root),
+    fetch: w.fetch,
+  });
+  assert.deepEqual(r.reasonCodes, ["invalid_query"]);
 });
 
 test("F Solana-only 402 at sign => quote_stale", async () => {

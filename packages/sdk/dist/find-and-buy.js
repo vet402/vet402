@@ -18,6 +18,17 @@ const BASE_PROFILE = CHAIN_PROFILES.base;
 function isObject(v) {
     return typeof v === "object" && v !== null && !Array.isArray(v);
 }
+/** Quote-bound buys surface one quote refusal even when safePay also named no_eligible_accept. */
+function quoteBoundReasonCodes(quoteBound, reasonCodes) {
+    if (!quoteBound)
+        return reasonCodes;
+    const quoteOnly = ["quote_stale", "quote_exceeded", "quote_expired", "previous_payment_pending"];
+    for (const code of quoteOnly) {
+        if (reasonCodes.includes(code))
+            return [code];
+    }
+    return reasonCodes;
+}
 function hostOf(url) {
     try {
         return new URL(url).host;
@@ -208,6 +219,7 @@ export function resolveFindBuyPayFinish(input) {
         };
     }
     if (!signed) {
+        const reasonCodes = quoteBoundReasonCodes(quoteBound, result.reasonCodes);
         if (result.paymentState !== "not_paid") {
             const paymentState = result.paymentState;
             const stop = result.status === "paid" ? "paid" : "paid_outcome_unknown";
@@ -215,7 +227,7 @@ export function resolveFindBuyPayFinish(input) {
                 status: stop,
                 finalUrl: result.finalUrl,
                 spentUsd: result.spentUsd,
-                reasonCodes: result.reasonCodes,
+                reasonCodes,
                 paymentState,
                 quoteBound,
                 response: result.response,
@@ -225,7 +237,7 @@ export function resolveFindBuyPayFinish(input) {
             status: "refused",
             finalUrl: null,
             spentUsd: 0,
-            reasonCodes: result.reasonCodes,
+            reasonCodes,
             paymentState: result.paymentState,
             quoteBound,
             response: null,
@@ -718,7 +730,6 @@ export async function buyFindAndBuy(source, options) {
         let lastRefused = null;
         for (const url of candidateUrls) {
             signingCandidateUrl = url;
-            paymentSigningStarted = false;
             paymentSigningUrl = null;
             let quotedAccept = pendingQuoteAccept;
             let claimedQuoteId;
