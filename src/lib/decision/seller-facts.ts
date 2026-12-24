@@ -38,10 +38,14 @@ import { readRecordSidesForEndpoints } from "@/lib/sellers/reader";
 import { prefetchedRecordSides } from "@/lib/observatory/record-page-prefetch";
 import { MIN_CONSECUTIVE_FAILS_TO_PUBLISH, publishedVerdict } from "@/lib/observatory/l0-probe";
 import {
+  binaryNoDeclarationReadsAsMatch,
   catalogDeclaresOutput,
   catalogRequiredKeysCoveredBySiblingL2,
   legacyL2SchemaOf,
+  l2IsUnexplainedMismatchRow,
+  l2ReadingOf,
   l2RequiredKeysOf,
+  type L2ReadingContext,
 } from "@/lib/observatory/l2-check";
 import { purchaseId as toPurchaseId } from "@/lib/ids/canonical";
 import { toCaip2 } from "@/lib/observatory/chains";
@@ -317,6 +321,7 @@ export type SellerFactsInput = {
   ownHasAnyL0Probe?: boolean;
   /** 2026-12-24.2: 兄弟 L0 の材料（自分に L0 が無いときだけ）。 */
   siblingL0?: L0SiblingProbeMaterial | null;
+  listingNetwork?: string | null;
 };
 
 /** 署名した（＝支払い済み・spent が立つ）status。§6.2 の n_attempts。 */
@@ -419,7 +424,59 @@ function latestSiblingL2Readable(
   return null;
 }
 
-export type L2DeliveryPick = { delivery: PurchaseInput; fromSibling: boolean };
+export type L2DeliveryPick = { delivery: PurchaseInput; fromSibling: boolean; staleMismatchOverride?: boolean };
+
+function l2ReadingContextOf(p: PurchaseInput): L2ReadingContext {
+  return { answerCheck: p.answerCheck };
+}
+
+function l2ReadingForPurchase(p: PurchaseInput, catalogDeclaredSchema: unknown): string | null {
+  return l2ReadingOf(
+    {
+      l2Schema: p.l2Schema,
+      l2Detail: p.l2Detail,
+      bodyHead: p.bodyHead,
+      contentType: p.contentType,
+    },
+    catalogDeclaredSchema,
+    l2ReadingContextOf(p),
+  );
+}
+
+function staleMismatchOverrideQualifies(p: PurchaseInput, catalogDeclaredSchema: unknown): boolean {
+  // この掲載の目録が JSON のキーを宣言しているなら、画像・ファイルの合格はその宣言を満たしたことにならない。
+  if (catalogDeclaresOutput(catalogDeclaredSchema)) return false;
+  if (binaryNoDeclarationReadsAsMatch(p, l2ReadingContextOf(p), catalogDeclaredSchema)) return true;
+  if (p.l2Schema !== "match") return false;
+  const d = p.l2Detail;
+  return Boolean(d && typeof d === "object" && "binary" in d && (d as Record<string, unknown>).binary);
+}
+
+/**
+ * 自身の最新が「欠けたキーの無い不一致」の時、それより新しい届いた購入のうち最新の 1 件だけを見る。その 1 件が不一致・未確認・
+ * この掲載と別の network なら置き換えない（それより古い合格は探さない）。見るのは 30 日の窓の購入だけ（窓の外だけの
+ * 購入では、どちらに読んでも推奨は l1_stale の WARN のまま）。同じ時刻に複数あれば、全部が条件を満たす時だけ使う。
+ */
+function findStaleMismatchL2Override(
+  input: Pick<SellerFactsInput, "purchases" | "declaredSchema" | "listingNetwork">,
+  current: PurchaseInput,
+): PurchaseInput | null {
+  if (!l2IsUnexplainedMismatchRow({ l2Schema: current.l2Schema, l2Detail: current.l2Detail })) return null;
+  const t0 = epoch(current.attemptedAt);
+  if (!Number.isFinite(t0)) return null;
+  const newer = input.purchases.filter((p) => {
+    const t = epoch(p.attemptedAt);
+    return Number.isFinite(t) && t > t0 && l2ReadableSigned(p) && (isOwnListingPurchase(p) || isSiblingL2FallbackCandidate(p));
+  });
+  if (newer.length === 0) return null;
+  const latestT = Math.max(...newer.map((p) => epoch(p.attemptedAt)));
+  const latest = newer.filter((p) => epoch(p.attemptedAt) === latestT);
+  const usable = (p: PurchaseInput) =>
+    staleMismatchOverrideQualifies(p, input.declaredSchema) &&
+    Boolean(input.listingNetwork) &&
+    p.network === input.listingNetwork;
+  return latest.every(usable) ? latest[0]! : null;
+}
 
 /**
  * L2 を読む配達 1 行。own はこの出品自身の最後の配達（選び方は兄弟を読む前と同じ・assembleSellerFacts）で、あればそれだけを読む。
@@ -437,15 +494,7 @@ export function pickL2Delivery(
 
   const sibling = latestSiblingL2Readable(input.purchases, input.lastSiblingL2DeliveryOutsideWindow);
   if (!sibling) return null;
-  const l2 = legacyL2SchemaOf({
-    l2Schema: sibling.l2Schema,
-    l2Reason: sibling.l2Detail?.reason,
-    missing: sibling.l2Detail?.missing,
-    bodyHead: sibling.bodyHead,
-    contentType: sibling.contentType,
-    declaredSchema: input.declaredSchema,
-  });
-  if (l2.l2Schema !== "match") return null;
+  if (l2ReadingForPurchase(sibling, input.declaredSchema) !== "match") return null;
   const sibSchema =
     (sibling.endpointId && input.siblingDeclaredSchemaByEndpointId
       ? input.siblingDeclaredSchemaByEndpointId[sibling.endpointId]
@@ -614,6 +663,7 @@ export type AssembleSellerFactsOpts = {
   /** 2026-11-13: conform かつ必須キー 0（l2_conform_no_required_keys 用）。 */
   out?: {
     l2ConformNoRequiredKeys?: boolean;
+    l2ConformBinaryMedia?: boolean;
     l2FromSibling?: boolean;
     l2SourceDelivery?: PurchaseInput | null;
     l0FromSibling?: boolean;
@@ -675,21 +725,33 @@ export function assembleSellerFacts(input: SellerFactsInput, opts?: AssembleSell
   let l2ObservedAt: string | null = null;
   let l2Detail: PurchaseInput["l2Detail"] = null;
   let l2ConformNoRequiredKeys = false;
+  let l2ConformBinaryMedia = false;
   let l2FromSibling = false;
-  // 2026-12-24: 自身の行の選び方は変えない。兄弟を読むのは、自身の配達が 1 つも無いときだけ。
-  const l2Pick = pickL2Delivery(
-    input,
-    delivered.find((p) => isOwnListingPurchase(p) && isL2ReadableDelivery(p)) ?? input.lastDeliveryOutsideWindow ?? null,
-  );
-  const lastDelivered = l2Pick?.delivery ?? null;
+  let staleMismatchOverride = false;
+  const ownL2Row =
+    delivered.find((p) => isOwnListingPurchase(p) && isL2ReadableDelivery(p)) ?? input.lastDeliveryOutsideWindow ?? null;
+  let l2Pick = pickL2Delivery(input, ownL2Row);
+  let lastDelivered = l2Pick?.delivery ?? null;
+  if (lastDelivered && !l2Pick?.fromSibling && ownL2Row && lastDelivered === ownL2Row) {
+    const newer = findStaleMismatchL2Override(input, lastDelivered);
+    if (newer) {
+      lastDelivered = newer;
+      staleMismatchOverride = true;
+      l2Pick = { delivery: newer, fromSibling: isSiblingL2FallbackCandidate(newer), staleMismatchOverride: true };
+    }
+  }
   if (l2Pick?.fromSibling) l2FromSibling = true;
   if (lastDelivered) {
     const purchaseDecl = purchaseDeclaresOutput(lastDelivered.l2Detail);
-    if (catalogNonNull || purchaseDecl) {
+    const binaryBacked =
+      binaryNoDeclarationReadsAsMatch(lastDelivered, l2ReadingContextOf(lastDelivered), input.declaredSchema) ||
+      Boolean(lastDelivered.l2Detail && "binary" in lastDelivered.l2Detail && lastDelivered.l2Detail.binary);
+    if (catalogNonNull || purchaseDecl || binaryBacked) {
       if (catalogNonNull) {
         l2ObservedAt = toIsoUtc(lastDelivered.attemptedAt);
       }
-      const l2 = legacyL2SchemaOf({
+      const l2Reading = l2ReadingForPurchase(lastDelivered, input.declaredSchema);
+      const legacyL2 = legacyL2SchemaOf({
         l2Schema: lastDelivered.l2Schema,
         l2Reason: lastDelivered.l2Detail?.reason,
         missing: lastDelivered.l2Detail?.missing,
@@ -697,14 +759,25 @@ export function assembleSellerFacts(input: SellerFactsInput, opts?: AssembleSell
         contentType: lastDelivered.contentType,
         declaredSchema: input.declaredSchema,
       });
-      if (l2.l2Schema === "match") l2Status = "conform";
-      else if (l2.l2Schema === "mismatch") l2Status = "mismatch";
-      else if (!catalogHasOutput && purchaseDecl && l2.l2Schema === "not_checked") {
+      if (l2Reading === "match") l2Status = "conform";
+      else if (l2Reading === "mismatch") l2Status = "mismatch";
+      else if (!catalogHasOutput && purchaseDecl && l2Reading === "not_checked") {
         l2Status = "not_checked";
         l2ObservedAt = toIsoUtc(lastDelivered.attemptedAt);
       }
-      if (l2.l2Schema === "match") {
-        if (l2FromSibling) {
+      if (
+        l2Reading === "match" &&
+        (binaryNoDeclarationReadsAsMatch(lastDelivered, l2ReadingContextOf(lastDelivered), input.declaredSchema) ||
+          (lastDelivered.l2Detail && "binary" in lastDelivered.l2Detail && lastDelivered.l2Detail.binary))
+      ) {
+        l2ConformBinaryMedia = true;
+        if (!l2ObservedAt) l2ObservedAt = toIsoUtc(lastDelivered.attemptedAt);
+      }
+      if (l2Reading === "match") {
+        // 先頭バイトの照合は JSON のキーを見ていないので、「必須キー 0」の理由は付けない。
+        if (l2ConformBinaryMedia) {
+          l2ConformNoRequiredKeys = false;
+        } else if (l2FromSibling) {
           const sibSchema =
             (lastDelivered.endpointId && input.siblingDeclaredSchemaByEndpointId
               ? input.siblingDeclaredSchemaByEndpointId[lastDelivered.endpointId]
@@ -719,10 +792,12 @@ export function assembleSellerFacts(input: SellerFactsInput, opts?: AssembleSell
         if (!catalogNonNull && purchaseDecl) {
           l2ObservedAt = toIsoUtc(lastDelivered.attemptedAt);
         }
-      } else if (l2.l2Schema === "mismatch" && !catalogNonNull && purchaseDecl) {
+      } else if (l2Reading === "mismatch" && !catalogNonNull && purchaseDecl) {
         l2ObservedAt = toIsoUtc(lastDelivered.attemptedAt);
       }
-      l2Detail = lastDelivered.l2Detail ? { ...lastDelivered.l2Detail, missing: l2.missing ?? lastDelivered.l2Detail.missing } : null;
+      l2Detail = lastDelivered.l2Detail
+        ? { ...lastDelivered.l2Detail, missing: legacyL2.missing ?? lastDelivered.l2Detail.missing }
+        : null;
     }
   }
   const sha256 = (v: string) => createHash("sha256").update(v, "utf8").digest("hex");
@@ -802,8 +877,9 @@ export function assembleSellerFacts(input: SellerFactsInput, opts?: AssembleSell
   };
   if (opts?.out) {
     opts.out.l2ConformNoRequiredKeys = l2ConformNoRequiredKeys;
+    opts.out.l2ConformBinaryMedia = l2ConformBinaryMedia;
     opts.out.l2FromSibling = l2FromSibling;
-    opts.out.l2SourceDelivery = l2FromSibling ? lastDelivered : null;
+    opts.out.l2SourceDelivery = l2FromSibling || staleMismatchOverride ? lastDelivered : null;
     opts.out.l0FromSibling = l0Pick.fromSibling;
     opts.out.l0SiblingEndpointId = l0Pick.siblingEndpointId;
   }
@@ -904,6 +980,7 @@ export type SellerFactsLoaded = {
   siblingEvidenceEndpointIds?: { verifiedTerms: string | null; lastPurchase: string | null; l2: string | null };
   /** 2026-11-13: conform かつ必須キー 0 の宣言（判定の l2_conform_no_required_keys）。公開 facts には載せない。 */
   l2ConformNoRequiredKeys?: boolean;
+  l2ConformBinaryMedia?: boolean;
   /** 2026-11-30: L0 の連続 pass で payTo が変わったときの信号（判定へ渡す）。 */
   paytoChange?: PaytoChangeSignals;
   /** 2026-12-06 (SAFE_PAY A2): sha256 of the declared input shape (alternatives/input-shape.ts). null without a readable input. */
@@ -1073,8 +1150,9 @@ export type LoadSellerFactsOptions = {
  * l1_not_attempted / l1_stale の誤った WARN を出していた（本番 39 件）。pay_to が違う兄弟は別の売り手の配達なので
  * 混ぜない。EVM（0x）の pay_to は大小を区別しない（取り込み口でチェックサム表記と小文字が混ざる）。network は
  * 文字列の一致。resource_id・pay_to・network のどれかが無い出品は自分だけを読む。盲検（publicPurchaseVisible）は
- * 今までどおり。L0（プローブ）・決済の窓（settlements）は出品ごとのまま。L2 は、自身の届いた行が 1 つも無いとき
- * だけ兄弟の match を読む（2026-12-24.1・pickL2Delivery）。
+ * 今までどおり。L0（プローブ）は includeSiblingPurchases のときだけ兄弟のプローブを読み、それ以外は出品ごとのまま。
+ * 決済の窓（settlements）は出品ごとのまま。L2 は、自身の届いた行が 1 つも無いとき（2026-12-24.1・pickL2Delivery）と、自身の最新が欠けたキーの無い
+ * 不一致で、それより新しい最新の購入がバイナリの合格のとき（2026-12-24.3・findStaleMismatchL2Override）だけ兄弟を読む。
  */
 async function loadL0ProbeMaterialForEndpoint(
   db: NonNullable<ReturnType<typeof getDb>>,
@@ -1417,7 +1495,7 @@ export async function loadSellerFacts(endpointUuid: string, opts: LoadSellerFact
                 AND ${sql.raw(deliveredPredicate("pu"))} AND ${sql.raw(publicPurchaseVisible("pu"))}
             )
           ${excl}
-          ORDER BY p.probed_at DESC
+          ORDER BY p.probed_at DESC, p.id DESC
           LIMIT 1
         `),
       )[0];
@@ -1514,10 +1592,12 @@ export async function loadSellerFacts(endpointUuid: string, opts: LoadSellerFact
     lastDeliveryOutsideWindow,
     lastSiblingL2DeliveryOutsideWindow,
     siblingDeclaredSchemaByEndpointId,
+    listingNetwork: ep.network ?? null,
   };
   const l1Timeline = l1TimelineOf(factsInput);
   const assembleOut: {
     l2ConformNoRequiredKeys?: boolean;
+    l2ConformBinaryMedia?: boolean;
     l2FromSibling?: boolean;
     l2SourceDelivery?: PurchaseInput | null;
     l0FromSibling?: boolean;
@@ -1528,6 +1608,7 @@ export async function loadSellerFacts(endpointUuid: string, opts: LoadSellerFact
   return {
     facts,
     l2ConformNoRequiredKeys: assembleOut.l2ConformNoRequiredKeys,
+    l2ConformBinaryMedia: assembleOut.l2ConformBinaryMedia,
     l0FromSibling: assembleOut.l0FromSibling === true,
     l0SiblingEndpointId: assembleOut.l0SiblingEndpointId ?? null,
     lastAttempt,

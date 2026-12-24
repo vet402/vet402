@@ -49,8 +49,8 @@ test("A-06 keeps the decision enum and states when conform, mismatch, not_checke
   assert.equal(docs.includes("undeclared is no_declaration"), false);
   assert.equal(docs.includes("for those same rows"), false);
   const facts = read("src/lib/decision/seller-facts.ts");
-  assert.match(facts, /if \(l2\.l2Schema === "match"\) l2Status = "conform"/);
-  assert.match(facts, /else if \(l2\.l2Schema === "mismatch"\) l2Status = "mismatch"/);
+  assert.match(facts, /if \(l2Reading === "match"\) l2Status = "conform"/);
+  assert.match(facts, /else if \(l2Reading === "mismatch"\) l2Status = "mismatch"/);
   assert.equal(/l2Status = "no_declaration"/.test(facts), false);
   const home = read("src/app/memo/page.tsx");
   assert.match(home, /output: "match \/ mismatch \/ no_declaration \/ not_checked"/);

@@ -139,7 +139,7 @@ test("l1-runner は 402 を先に渡し、mismatch の記録へ declarationSourc
   assert.match(src, /liveOutputSchemaOf\(\{ bodyText: firstBody, headers: first\.headers \}\)/);
   assert.match(
     src,
-    /const d = checkL2Detailed\(\s*candidate\.declaredSchema,\s*paidBody,\s*contentType,\s*paidBodyRead\.incomplete,\s*liveOutputExample,\s*liveOutputSchema,\s*\)/,
+    /const d0 = checkL2Detailed\(\s*candidate\.declaredSchema,\s*paidBody,\s*contentType,\s*paidBodyRead\.incomplete,\s*liveOutputExample,\s*liveOutputSchema,\s*\)/,
   );
   assert.match(src, /l2Schema = d\.status/);
   assert.match(src, /declarationSource: d\.declarationSource/);

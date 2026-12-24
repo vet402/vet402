@@ -535,7 +535,10 @@ test("スイッチ off: 判定の数と理由の文が origin/main と同じ。�
   const got = JSON.parse(JSON.stringify(buildAsyncFollowOffSnapshot()));
   // 判定（WARN/ALLOW・理由・L1/L2 の数・settledNotDelivered）と理由の文は 1 文字も変わらない。
   assert.deepEqual(got.decisions, expected.decisions);
-  assert.deepEqual(got.texts.reasonText, expected.texts.reasonText);
+  // 2026-12-24.3 で足した新しい語だけは main の写しに無い。それ以外の語の文は 1 文字も変わらない。
+  const { l2_conform_binary_media: addedCode, ...reasonTextBefore } = got.texts.reasonText;
+  assert.equal(typeof addedCode, "string");
+  assert.deepEqual(reasonTextBefore, expected.texts.reasonText);
   // 許す差 1: 版名（main は 2026-12-08.1、変更後は 2026-12-08.2、2026-12-09 から 2026-12-09.1）。
   assert.equal(expected.texts.rulesVersion, "2026-12-08.1");
   assert.equal(got.texts.rulesVersion, ASYNC_RESULT_CONTENT_RULES_ROW.version);
