@@ -106,10 +106,13 @@ export function createFileSpendLedger(options) {
             return false;
         try {
             const { statSync } = await import("node:fs");
-            return statSync(rulesPath).isFile();
+            statSync(rulesPath);
+            return true;
         }
-        catch {
-            return false;
+        catch (error) {
+            // Absent only when the system says so. A folder that cannot be searched hides whether rules exist.
+            const code = typeof error === "object" && error !== null && "code" in error ? error.code : undefined;
+            return code !== "ENOENT" && code !== "ENOTDIR";
         }
     }
     async function tagInfraRefusal(refusal) {

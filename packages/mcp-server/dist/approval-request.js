@@ -5,12 +5,13 @@
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import { CallToolResultSchema } from "@modelcontextprotocol/sdk/types.js";
-import { BASE_USDC, hostFromUrl, ledgerTestnetForNetwork, paymentRequestKey, } from "@vet402/sdk";
 export const APPROVAL_LINK_ENV = "VET402_APPROVAL_LINK";
 export const APPROVAL_MCP_URL_ENV = "VET402_APPROVAL_MCP_URL";
 export const DEFAULT_APPROVAL_MCP_URL = "https://vet402.com/mcp";
 export const APPROVAL_REQUEST_TIMEOUT_MS = 8_000;
 const BASE_MAINNET = "eip155:8453";
+/** Same value as BASE_USDC in @vet402/sdk (pinned by a test). */
+export const APPROVAL_BASE_USDC = "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913";
 const MAX_APPROVAL_USD = 5;
 const MAX_APPROVAL_MICROS = 5000000n;
 export function approvalLinkFeatureEnabled(env, setup) {
@@ -68,7 +69,7 @@ export function approvalEligibility(input) {
         return { ok: false, reason: "No pinned x402 accept was available for approval." };
     if (accept.network !== BASE_MAINNET)
         return { ok: false, reason: "Only Base mainnet USDC is eligible for browser approval." };
-    if (accept.asset.toLowerCase() !== BASE_USDC.toLowerCase()) {
+    if (accept.asset.toLowerCase() !== APPROVAL_BASE_USDC.toLowerCase()) {
         return { ok: false, reason: "Only Base USDC is eligible for browser approval." };
     }
     const maxUsd = atomicUsdcToMaxAmountUsd(accept.amount);
@@ -213,6 +214,7 @@ async function resolveApprovalHoldFacts(payload, options) {
     const x402Accept = payload.x402_accept;
     if (x402Accept === undefined || !options.payer)
         return undefined;
+    const { hostFromUrl, ledgerTestnetForNetwork, paymentRequestKey } = await import("@vet402/sdk");
     const host = hostFromUrl(options.url);
     if (!host)
         return undefined;
@@ -253,6 +255,7 @@ export async function offerApprovalOnSpendRefusal(input) {
     }
     if (input.approvalHoldFacts === undefined || input.ledger === undefined)
         return null;
+    const { ledgerTestnetForNetwork } = await import("@vet402/sdk");
     const holdInput = {
         ...input.approvalHoldFacts,
         nowMs: input.nowMs,

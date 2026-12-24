@@ -4,7 +4,7 @@
  */
 import { homedir } from "node:os";
 import { join } from "node:path";
-import { existsSync } from "node:fs";
+import { statSync } from "node:fs";
 import type { SpendLedger } from "@vet402/sdk";
 
 export const SPEND_DIR_ENV = "VET402_SPEND_DIR";
@@ -79,13 +79,24 @@ export function resolveSpendDirectory(env: Record<string, string | undefined>): 
   return raw !== "" ? raw : join(vet402Root(env), "spend");
 }
 
+/** False only when the file is known to be absent. A folder that cannot be searched hides whether rules exist. */
+function defaultRulesFileMayExist(path: string): boolean {
+  try {
+    statSync(path);
+    return true;
+  } catch (error) {
+    const code = typeof error === "object" && error !== null && "code" in error ? error.code : undefined;
+    return code !== "ENOENT" && code !== "ENOTDIR";
+  }
+}
+
 export function resolveSpendRulesEnv(env: Record<string, string | undefined>): SpendRulesEnvResolution {
   const raw = env[SPEND_RULES_ENV]?.trim() ?? "";
   if (envIsExplicitOff(raw)) return { kind: "off" };
   if (raw !== "" && envLooksLikeFalseOff(raw)) return { kind: "invalid" };
   const defaultPath = join(vet402Root(env), "spend-rules.json");
   if (raw !== "") return { kind: "explicit", path: raw };
-  if (existsSync(defaultPath)) return { kind: "default_required", path: defaultPath };
+  if (defaultRulesFileMayExist(defaultPath)) return { kind: "default_required", path: defaultPath };
   return { kind: "default_optional", path: defaultPath };
 }
 
@@ -159,21 +170,24 @@ async function openLedger(
   rulesPath: string | null,
   rulesEnforced: boolean,
 ): Promise<SpendLedger> {
-  const cached = ledgerByKey.get(dir);
+  // Whether rules may exist can change while the process runs, so it is part of the key.
+  // Past use of rules is read from the ledger file (`rulesSeen`), not remembered here.
+  const key = JSON.stringify([dir, rulesPath, rulesEnforced]);
+  const cached = ledgerByKey.get(key);
   if (cached !== undefined) return cached;
-  const inflight = ledgerOpenByKey.get(dir);
+  const inflight = ledgerOpenByKey.get(key);
   if (inflight !== undefined) return inflight;
   const opening = (async () => {
     try {
       const { createFileSpendLedger } = await import("@vet402/sdk");
       const ledger = createFileSpendLedger({ dir, rulesPath: rulesPath ?? undefined, rulesEnforced });
-      ledgerByKey.set(dir, ledger);
+      ledgerByKey.set(key, ledger);
       return ledger;
     } finally {
-      ledgerOpenByKey.delete(dir);
+      ledgerOpenByKey.delete(key);
     }
   })();
-  ledgerOpenByKey.set(dir, opening);
+  ledgerOpenByKey.set(key, opening);
   return opening;
 }
 

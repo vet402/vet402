@@ -13,11 +13,7 @@
   },
   "dependencies": {
     "@modelcontextprotocol/sdk": "^1.32.1",
-<<<<<<< HEAD
     "@vet402/sdk": "file:../../vendor/vet402-sdk-0.14.0.tgz",
-=======
-    "@vet402/sdk": "file:../../vendor/vet402-sdk-0.13.0-ledger.tgz",
->>>>>>> s2-mcp
     "vet402": "^0.1.10",
     "zod": "^4.6.7"
   },

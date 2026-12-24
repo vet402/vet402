@@ -14,7 +14,9 @@ import {
   approvalLinkFeatureEnabled,
   enrichToolPayloadWithApproval,
   refusalTriggersApprovalLink,
+  APPROVAL_BASE_USDC,
 } from "../dist/approval-request.js";
+import { BASE_USDC } from "../../sdk/dist/index.js";
 import { getSpendLedgerSetup, resetSpendLedgerEnvForTests, SPEND_RULES_ENV, SPEND_DIR_ENV } from "../dist/spend-ledger-env.js";
 import { resetSessionSpendForTests } from "../dist/policy-env.js";
 import { callMcpTool } from "./helpers/call-mcp-tool.mjs";
@@ -332,4 +334,8 @@ test("VET402_APPROVAL_LINK=off and missing rules keep legacy behavior", () => {
   const setupOff = { rulesActive: true, spendDirOffBlocksPay: false };
   assert.equal(approvalLinkFeatureEnabled({ VET402_APPROVAL_LINK: "off" }, setupOff), false);
   assert.equal(approvalLinkFeatureEnabled({}, { rulesActive: false }), false);
+});
+
+test("the approval USDC address equals the SDK's BASE_USDC", () => {
+  assert.equal(APPROVAL_BASE_USDC, BASE_USDC);
 });

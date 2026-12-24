@@ -169,9 +169,12 @@ export function createFileSpendLedger(options: CreateFileSpendLedgerOptions): Sp
     if (rulesPath === null) return false;
     try {
       const { statSync } = await import("node:fs");
-      return statSync(rulesPath).isFile();
-    } catch {
-      return false;
+      statSync(rulesPath);
+      return true;
+    } catch (error) {
+      // Absent only when the system says so. A folder that cannot be searched hides whether rules exist.
+      const code = typeof error === "object" && error !== null && "code" in error ? error.code : undefined;
+      return code !== "ENOENT" && code !== "ENOTDIR";
     }
   }
 

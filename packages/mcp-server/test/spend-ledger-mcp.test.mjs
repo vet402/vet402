@@ -343,6 +343,7 @@ test("SL17 invalid rules file variants refuse before signing", async () => {
         ),
     ],
   ];
+  const UNREADABLE = new Set(["unreadable", "not-json"]);
   for (const [label, mut] of cases) {
     const spendDir = mkdtempSync(join(tmpdir(), "mcp-sl17-"));
     const rulesDir = mkdtempSync(join(tmpdir(), "mcp-sl17r-"));
@@ -354,8 +355,58 @@ test("SL17 invalid rules file variants refuse before signing", async () => {
     const r = await callPayIfTrusted(env, spendDir, signs);
     assert.equal(signs.length, 0, label);
     assert.equal(r.decision, "REFUSE", label);
+    for (const [tool, args] of BOTH_TOOLS_INDEX) {
+      const viaTool = await callMcpTool(
+        tool,
+        args,
+        { [SPEND_DIR_ENV]: spendDir, [SPEND_RULES_ENV]: rulesPath, VOUCH_PAYER_PRIVATE_KEY: ANVIL_KEY },
+        { payFlow: true },
+      );
+      assert.equal(viaTool.signCount, 0, `${label} ${tool}`);
+      const reasons = tool === "safe_pay" ? viaTool.payload.reason_codes : viaTool.payload.refuse_reasons;
+      assert.deepEqual(reasons, [UNREADABLE.has(label) ? "spend_rules_unreadable" : "spend_rules_invalid"], `${label} ${tool}`);
+    }
     if (existsSync(rulesPath)) chmodSync(rulesPath, 0o600);
     assertNoEscapeHints(JSON.stringify(r));
+  }
+});
+
+test("index: a default rules file under a folder that cannot be searched does not sign", async () => {
+  if (process.getuid?.() === 0) return;
+  for (const [tool, args] of BOTH_TOOLS_INDEX) {
+    const fakeHome = mkdtempSync(join(tmpdir(), "mcp-idx-rulesdir-"));
+    const locked = join(fakeHome, "locked");
+    mkdirSync(join(locked, "spend"), { recursive: true });
+    writeFileSync(join(locked, "spend-rules.json"), JSON.stringify({ version: 1, rules: { maxPerDayUsd: 0.01 } }), { mode: 0o600 });
+    chmodSync(locked, 0o000);
+    try {
+      const env = {
+        [SPEND_TEST_HOME_ENV]: locked,
+        [SPEND_DIR_ENV]: join(locked, "spend"),
+        VOUCH_PAYER_PRIVATE_KEY: ANVIL_KEY,
+      };
+      const r = await callMcpTool(tool, args, env, { unsetEnv: [SPEND_RULES_ENV], payFlow: true });
+      assert.equal(r.signCount, 0, tool);
+      assert.ok(JSON.stringify(r.payload).includes("spend_ledger_unwritable"), tool);
+    } finally {
+      chmodSync(locked, 0o700);
+    }
+  }
+});
+
+test("index: spend dir off and rules unset, a rulesSeen true ledger without read permission pays and says spend_ledger_unreadable", async () => {
+  if (process.getuid?.() === 0) return;
+  if (process.getuid?.() === 0) return;
+  const fakeHome = mkdtempSync(join(tmpdir(), "mcp-idx-seenperm-"));
+  const ledgerPath = join(fakeHome, "spend", "ledger-v1.json");
+  mkdirSync(join(fakeHome, "spend"), { recursive: true });
+  writeFileSync(ledgerPath, JSON.stringify({ version: 1, rulesSeen: true, rows: [] }));
+  chmodSync(ledgerPath, 0o000);
+  const env = { [SPEND_DIR_ENV]: "off", [SPEND_TEST_HOME_ENV]: fakeHome, VOUCH_PAYER_PRIVATE_KEY: ANVIL_KEY };
+  for (const [tool, args] of BOTH_TOOLS_INDEX) {
+    const r = await callMcpTool(tool, args, env, { unsetEnv: [SPEND_RULES_ENV], payFlow: true });
+    assert.equal(r.signCount, 1, tool);
+    assert.ok(JSON.stringify(r.payload).includes("spend_ledger_unreadable"), tool);
   }
 });
 
@@ -1014,6 +1065,7 @@ const BOTH_TOOLS_INDEX = [
 ];
 
 test("index: permission denied on default ledger with spend dir off pays once and says spend_ledger_unreadable", async () => {
+  if (process.getuid?.() === 0) return;
   const fakeHome = mkdtempSync(join(tmpdir(), "mcp-idx-eac-"));
   const spendDir = join(fakeHome, "spend");
   mkdirSync(spendDir, { recursive: true });
@@ -1118,6 +1170,46 @@ test("index: a spend-rules file added after the first payment applies to the nex
     if (saved === undefined) delete process.env[SPEND_TEST_HOME_ENV];
     else process.env[SPEND_TEST_HOME_ENV] = saved;
   }
+});
+
+test("a settings folder that becomes unsearchable after the first payment stops the next one in the same process", async () => {
+  if (process.getuid?.() === 0) return;
+  const home = mkdtempSync(join(tmpdir(), "mcp-late-lock-"));
+  const locked = join(home, "locked");
+  const spendDir = join(locked, "spend");
+  mkdirSync(spendDir, { recursive: true });
+  const env = envBase(spendDir, { [SPEND_TEST_HOME_ENV]: locked });
+  const signs = [];
+  assert.equal((await callPayIfTrusted(env, spendDir, signs)).decision, "PAID");
+  chmodSync(locked, 0o000);
+  try {
+    const second = await callPayIfTrusted(env, spendDir, signs);
+    assert.notEqual(second.decision, "PAID");
+    assert.equal(signs.length, 1);
+  } finally {
+    chmodSync(locked, 0o700);
+  }
+});
+
+test("a settings folder that becomes searchable again without a rules file lets the same process pay again", async () => {
+  if (process.getuid?.() === 0) return;
+  const home = mkdtempSync(join(tmpdir(), "mcp-lock-unlock-"));
+  const locked = join(home, "locked");
+  const spendDir = join(home, "spend");
+  mkdirSync(locked, { recursive: true });
+  mkdirSync(spendDir, { recursive: true });
+  const env = envBase(spendDir, { [SPEND_TEST_HOME_ENV]: locked });
+  const signs = [];
+  assert.equal((await callPayIfTrusted(env, spendDir, signs)).decision, "PAID");
+  chmodSync(locked, 0o000);
+  try {
+    assert.notEqual((await callPayIfTrusted(env, spendDir, signs)).decision, "PAID");
+    assert.equal(signs.length, 1);
+  } finally {
+    chmodSync(locked, 0o700);
+  }
+  assert.equal((await callPayIfTrusted(env, spendDir, signs)).decision, "PAID");
+  assert.equal(signs.length, 2);
 });
 
 test("index: broken default ledger with spend dir off and rules unset pays once and says spend_ledger_unreadable", async () => {
