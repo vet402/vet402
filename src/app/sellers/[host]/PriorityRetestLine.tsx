@@ -1,3 +1,4 @@
+import Link from "next/link";
 import TrackedLink from "@/components/site/TrackedLink";
 import { parseSellerHostParam } from "@/lib/sellers/host";
 import { PRIORITY_RETEST_PAUSED, priorityRetestPriceLabel } from "@/lib/observatory/priority-retest-price";
@@ -21,14 +22,19 @@ export default function PriorityRetestLine({ host, paused = PRIORITY_RETEST_PAUS
   );
   if (paused) {
     return (
-      <p className="doc-p mt-4 scroll-mt-24 border border-brand-deep px-4 py-3 font-semibold text-brand-deep" id="priority-re-measure">
-        The one-off paid priority re-measure is paused. No payment is taken for it. The place ahead of other requests that
-        a seller plan gives is not affected. {free} stays open. {VERDICT_LINE}{" "}
-        <a className="underline" href="/docs/api">
-          API reference
-        </a>
-        .
-      </p>
+      <>
+        <p className="doc-p mt-4 scroll-mt-24 border border-brand-deep px-4 py-3 font-semibold text-brand-deep" id="priority-re-measure">
+          The one-off paid priority re-measure is paused. No payment is taken for it. The place ahead of other requests that
+          a seller plan gives is not affected. {free} stays open.
+        </p>
+        <p className="doc-p">
+          {VERDICT_LINE}{" "}
+          <Link className="underline" href="/docs/api">
+            API reference
+          </Link>
+          .
+        </p>
+      </>
     );
   }
   return (
@@ -44,9 +50,9 @@ export default function PriorityRetestLine({ host, paused = PRIORITY_RETEST_PAUS
       returns the same amount of USDC by hand to the wallet that paid, within 7 days of the paid request. Read the status with{" "}
       <code>GET /api/v1/sellers/priority-retest?id=</code> and the id from the answer. {free} stays open.{" "}
       {VERDICT_LINE}{" "}
-      <a className="underline" href="/docs/api">
+      <Link className="underline" href="/docs/api">
         API reference
-      </a>
+      </Link>
       .
     </p>
   );

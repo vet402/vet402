@@ -1,7 +1,5 @@
 import TrackedLink from "@/components/site/TrackedLink";
-import { sellerPlanCoversLead } from "@/lib/sellers/seller-plan-covers-copy";
 import { parseSellerHostParam } from "@/lib/sellers/host";
-import { sellerPlanPriceLabel } from "@/lib/sellers/seller-plan-labels";
 
 /** 数えられた段。null は受取を読めなかったときで、額を出さない。 */
 export type SellerPlanLineOffer = { tier: string; usd: string } | null;
@@ -42,31 +40,25 @@ export function SellerPlanLine({
         </p>
       ) : (
         <p className="doc-p text-[0.8125rem]">
-          <span className="text-brand">Is this your listing?</span> {sellerPlanCoversLead()}{" "}
+          <span className="text-brand">Is this your listing?</span>{" "}
           <TrackedLink
             href={`${planHref}#free-remeasure`}
             event="seller_plan_click"
             props={{ target: "seller_page_free_remeasure" }}
             className="doc-link"
           >
-            Ask for a free re-measure
+            Ask vet402 to buy from it again, free
           </TrackedLink>
+          . With a seller plan, re-measure requests for this host are taken ahead of others, and vet402 can queue a paid
+          test about once a week. The plan page lists the limits.{" "}
           {offer ? (
-            <>
-              {" "}
-              or{" "}
-              <TrackedLink href={`${planHref}#pay`} event="seller_plan_click" props={{ target: "seller_page_plan" }} className="doc-link">
-                {sellerPlanPriceLabel(offer.usd)}
-              </TrackedLink>
-            </>
+            <TrackedLink href={planHref} event="seller_plan_click" props={{ target: "seller_page_plan" }} className="doc-link">
+              See the seller plan: {offer.usd} USDC for 30 days
+            </TrackedLink>
           ) : (
-            <>
-              {" "}
-              or{" "}
-              <TrackedLink href={planHref} event="seller_plan_click" props={{ target: "seller_page_plan" }} className="doc-link">
-                see the seller plan for this host
-              </TrackedLink>
-            </>
+            <TrackedLink href={planHref} event="seller_plan_click" props={{ target: "seller_page_plan" }} className="doc-link">
+              See the seller plan
+            </TrackedLink>
           )}
           .
         </p>

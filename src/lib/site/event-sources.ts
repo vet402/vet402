@@ -83,6 +83,7 @@ export const SELLER_PLAN_CLICK_PLACEMENTS = new Set([
   "sellers_index",
   "pricing",
   "methodology_l1",
+  "methodology",
   "rely_facts",
 ]);
 

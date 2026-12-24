@@ -167,7 +167,7 @@ export function SellerPlanArticle({
           Integrity Terms
         </Link>
       </p>
-      {initialHost ? null : pausedBox}
+      {pausedBox}
       {payOpen ? (
         <>
           <h2 id="pay" className="sec-head mt-10 scroll-mt-24">
@@ -215,7 +215,6 @@ export function SellerPlanArticle({
           </details>
         </>
       ) : null}
-      {initialHost ? pausedBox : null}
       <h2 id="free-remeasure" className="sec-head mt-10 scroll-mt-24">
         Ask for a free re-measure
       </h2>

@@ -10,9 +10,6 @@ import { loadSellerOgSignal } from "@/lib/og/seller-og-signal";
 import { PUBLIC_READ_REVALIDATE } from "@/lib/observatory/public-read-revalidate";
 import {
   resolveSellerPage,
-  sellerHeadline,
-  sellerLastBoughtAt,
-  sellerLastBoughtAtWithOtherChains,
   sellerLastBoughtHeadline,
   sellerNonBaseListings,
   type SellerPageData,
@@ -112,7 +109,7 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
   }
   // 2026-11-27 I4: index only when delivered in the last 30 days or the payee wallet claimed.
   const indexable = await sellerIndexGateForHost(host);
-  // 表題の日付は Base 行と otherChain の新しい方（sellerHeadline）。詳細の読み取りに失敗したときは一覧の lastAttemptAt に戻す。
+  // <title>・h1・description は sellerLastBoughtHeadline の同じ日付とチェーン。詳細の読み取りに失敗したら日付は無い。
   const detailForTitle = await getSellerDetailCached(host).catch(() => null);
   const extraForMeta = sellerNonBaseListings(await getSellerOtherChainsCached(host).catch(() => null));
   const boughtHeadForMeta = detailForTitle
@@ -131,11 +128,7 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
   // 付けるかどうかを sellerPageTitle が決める。OG/Twitter の表題は素のまま（site_name が担う）。
   // 2026-12-08 SEO: <title> names the newest settled purchase date ("last bought"), not the newest attempt.
   // 2026-12-12: Base 以外のチェーンにだけある出品も頁に出すので、題の日付もその最新の settled を含める。
-  const lastBoughtAt = sellerLastBoughtAtWithOtherChains(
-    detailForTitle ? sellerLastBoughtAt(detailForTitle) : null,
-    extraForMeta,
-  );
-  return { ...meta, title: { absolute: sellerPageTitle(host, lastBoughtAt) } };
+  return { ...meta, title: { absolute: sellerPageTitle(host, boughtHeadForMeta.at) } };
 }
 
 export default async function SellerPage({ params, searchParams }: Props) {

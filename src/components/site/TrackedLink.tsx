@@ -40,7 +40,10 @@ export default function TrackedLink({
     if (/^https?:\/\//.test(href) || href.startsWith("mailto:")) trackOutboundFromHref(href);
     after?.();
   };
-  const onClick = () => countClick();
+  const onClick = (e: React.MouseEvent) => {
+    if (e.button !== 0) return;
+    countClick();
+  };
   const onAuxClick = (e: React.MouseEvent) => {
     if (e.button === 1) countClick();
   };

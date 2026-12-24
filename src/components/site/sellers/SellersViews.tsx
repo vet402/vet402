@@ -96,7 +96,7 @@ export const TITLE_MAX = 60;
  */
 export function sellerHeading(host: string, lastBoughtAt: string | null, chain: string | null = null): string {
   const day = lastBoughtAt && /^\d{4}-\d{2}-\d{2}/.test(lastBoughtAt) ? lastBoughtAt.slice(0, 10) : null;
-  if (!day) return `${host}: x402 purchase results on Base`;
+  if (!day) return `${host}: x402 purchase results`;
   // 2026-12-08 監査 N-9: 最新の settled が Base 以外のとき「on Base … on Arbitrum One」と矛盾した。そのときは Base と言わない。
   if (chain && !/^base$/i.test(chain)) return `${host}: x402 purchase results, last bought ${day} on ${chain}`;
   return `${host}: x402 purchase results on Base, last bought ${day}`;
@@ -1319,7 +1319,8 @@ function SellerSummaryLines({ d, revalidateSec }: { d: SellerDetail; revalidateS
       <p className="doc-p text-[0.8125rem] text-brand-lift">
         {attemptHead.at ? (
           <>
-            Latest attempt{attemptHead.chain ? ` on ${attemptHead.chain}` : ""}: {fmtUtc(attemptHead.at)}.{" "}
+            Latest attempt on {attemptHead.chain && !/^base$/i.test(attemptHead.chain) ? attemptHead.chain : "Base"}:{" "}
+            {fmtUtc(attemptHead.at)}.{" "}
           </>
         ) : null}
         {showBaseAttempt ? <>Latest attempt on Base: {fmtUtc(baseAttemptAt)}. </> : null}

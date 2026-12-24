@@ -698,7 +698,7 @@ export function sellerNonBaseListings(other: SellerOtherChains | null): OtherCha
 
 /** 題の「last bought」: Base の頁の値と、足した Base 以外の出品の最新の settled の新しい方。 */
 export function sellerLastBoughtAtWithOtherChains(baseLastBoughtAt: string | null, extra: readonly OtherChainListing[]): string | null {
-  return sellerLastBoughtHeadlineFromAt(baseLastBoughtAt, extra).at;
+  return sellerLastBoughtHeadlineFromAt(baseLastBoughtAt, "Base", extra).at;
 }
 
 function settledNewest(
@@ -711,15 +711,10 @@ function settledNewest(
   return { at, chain };
 }
 
-/** <title> と h1 を揃える settled の最新と、その鎖の表示名。 */
-export function sellerLastBoughtHeadline(
-  detail: Pick<SellerDetail, "listings" | "cacheView">,
-  extra: readonly OtherChainListing[] = [],
+function sellerLastBoughtHeadlineFromListings(
+  detail: Pick<SellerDetail, "listings">,
+  extra: readonly OtherChainListing[],
 ): { at: string | null; chain: string | null } {
-  if (detail.cacheView) {
-    const at = detail.cacheView.lastBoughtAt ?? null;
-    return { at, chain: at ? (detail.cacheView.lastBoughtChain ?? "Base") : null };
-  }
   let head = { at: null as string | null, chain: null as string | null };
   const consider = (status: string, attemptedAt: string, nextChain: string | null) => {
     if (status !== "settled") return;
@@ -738,11 +733,30 @@ export function sellerLastBoughtHeadline(
   return head;
 }
 
+/** <title> と h1 を揃える settled の最新と、その鎖の表示名。 */
+export function sellerLastBoughtHeadline(
+  detail: Pick<SellerDetail, "listings" | "cacheView">,
+  extra: readonly OtherChainListing[] = [],
+): { at: string | null; chain: string | null } {
+  const fromListings = sellerLastBoughtHeadlineFromListings(detail, extra);
+  const cacheAt = detail.cacheView?.lastBoughtAt ?? null;
+  if (!cacheAt) return fromListings;
+  let cacheChain = detail.cacheView?.lastBoughtChain ?? null;
+  if (!cacheChain) {
+    const fromBaseSlice = sellerLastBoughtHeadlineFromListings(detail, []);
+    cacheChain = fromBaseSlice.at === cacheAt && fromBaseSlice.chain ? fromBaseSlice.chain : "Base";
+  }
+  const fromCache = sellerLastBoughtHeadlineFromAt(cacheAt, cacheChain, extra);
+  if (!fromListings.at) return fromCache;
+  return settledNewest(fromCache.at, fromCache.chain, fromListings.at, fromListings.chain);
+}
+
 function sellerLastBoughtHeadlineFromAt(
   baseLastBoughtAt: string | null,
+  baseChain: string | null,
   extra: readonly OtherChainListing[],
 ): { at: string | null; chain: string | null } {
-  let head = { at: baseLastBoughtAt, chain: baseLastBoughtAt ? "Base" : null };
+  let head = { at: baseLastBoughtAt, chain: baseLastBoughtAt ? (baseChain ?? "Base") : null };
   for (const l of extra) {
     if (l.latest.facts.status === "settled") {
       head = settledNewest(head.at, head.chain, l.latest.facts.attemptedAt, l.chain);
