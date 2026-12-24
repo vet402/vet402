@@ -11422,6 +11422,12 @@ components:
         refunds:
           type: object
           nullable: true
+        l0_sibling_reading_note:
+          type: string
+          nullable: true
+          description: >-
+            Since rules 2026-12-24.2. A sentence when L0 was read from another listing for the
+            same URL because this listing has no L0 probe of its own. Otherwise null.
         l0_status:
           type: string
           nullable: true
@@ -11576,7 +11582,7 @@ components:
     DecisionReasonCode:
       type: string
       description: >-
-        Since 2026-12-24.1. The reason codes of `DecisionResult.reason_codes`:
+        Since 2026-12-24.2. The reason codes of `DecisionResult.reason_codes`:
         the fixed words in `enum`, plus the families in `x-vet402-patterns`
         (l0_unverified_<cause>, <input>_unavailable). Meaning, effect on the
         verdict, what it means for the payer and whether the seller can fix
@@ -11619,7 +11625,7 @@ components:
             Machine-readable reasons. Every code, with its meaning, what it
             means for the payer and whether the seller can fix it, is in
             `DecisionReasonCode` and in the table at /docs/api#reason-codes.
-            Rules 2026-12-24.1 (rules_version). Each paid attempt (one L1
+            Rules 2026-12-24.2 (rules_version). Each paid attempt (one L1
             purchase row) is sorted by one function, the same one /sellers,
             /api/v1/sellers/export.csv and this decision read: whether money
             moved, whether it delivered, and whose side a failure is on.
@@ -11710,12 +11716,23 @@ components:
             vet402 checked requires every key this catalog requires.
             l2_conform_no_required_keys is added when the record shows that
             check required no key. Any other result on the sibling leaves
-            this listing at the word it has without it. A failure where no
-            money moved is at most a WARN (l1_never_delivered when nothing
-            was ever delivered). When no result came back and it is not yet
-            known whether money moved (an empty 2xx with no settlement
-            linked, a receipt still awaiting on-chain verification, or a
-            signed attempt that failed less than 90 minutes ago),
+            this listing at the word it has without it. Since rules
+            2026-12-24.2, when this listing has no L0 probe of its own and
+            vet402 bought from this listing and it delivered in the last 30
+            days, the decision reads the L0 probes on the sibling listing
+            whose latest probe is newest among siblings with the same
+            resource_key, pay_to, network and HTTP method (GET when the
+            listing declares none). A listing that vet402 paid with an
+            example query of its own is left out of this L0 reading. Any
+            verdict on that sibling, including fail or unverified, is this
+            listing's L0, and a changed payTo in those probes counts for
+            this listing too. When this listing has even one L0 probe, its
+            own probes decide L0 as before. A failure where no money moved
+            is at most a WARN (l1_never_delivered when nothing was ever
+            delivered). When no result came back and it is not yet known
+            whether money moved (an empty 2xx with no settlement linked, a
+            receipt still awaiting on-chain verification, or a signed
+            attempt that failed less than 90 minutes ago),
             l1_empty_2xx_settlement_unknown makes it a WARN, never an ALLOW,
             until it settles. l1_latest_failed (something delivered, but the
             latest counted attempt did not) is a WARN. ALLOW needs a
@@ -11936,6 +11953,12 @@ components:
             Since 2026-11-29 (role=payer). Up to three ALLOW listings from other sellers
             for the same use when recommendation is WARN or BLOCK. Empty for ALLOW, payee
             role, or when no confirmed match exists yet.
+        l0_sibling_reading_note:
+          type: string
+          nullable: true
+          description: >-
+            Since rules 2026-12-24.2. A sentence when L0 was read from another listing for the
+            same URL because this listing has no L0 probe of its own. Otherwise null.
         inputShapeHash:
           type: string
           nullable: true

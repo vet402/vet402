@@ -112,6 +112,9 @@
 //   2026-12-24.1（L2 兄弟配達）: この出品自身の配達が 1 つも無いときだけ、同じ resource・pay_to・network の兄弟の最新の
 //     読める配達の match を l2_conform に読む（条件は rules-version.ts L2_SIBLING_DELIVERY_RULES_ROW）。根拠は兄弟の購入。
 //     自身の配達があれば自身だけ。兄弟の mismatch・not_checked では語を変えない。
+//   2026-12-24.2（L0 兄弟プローブ）: この出品に L0 プローブが 1 件も無いときだけ、同じ resource_key・method・network・pay_to の
+//     兄弟の最新プローブ 1 本が指す出品の L0 をそのまま使う（l0-sibling.ts・rules-version.ts L0_SIBLING_PROBE_RULES_ROW）。
+//     自身の L0 があれば自身だけ（失敗・窓外のみでも）。兄弟の fail・期限切れは選別せずそのまま。
 //   BLOCK if l0 = fail ∨ paid_undelivered_seller_side_since_delivery ≥ 2
 //            ∨ (l2 = mismatch ∧ missing_keys ≠ ∅) ∨ wash_dominated ∨ operator_blacklist
 //   WARN  if l0 = unverified ∨ L1 の証拠なし／古い（オプトイン無し）∨ 結論なし（l1_inconclusive）

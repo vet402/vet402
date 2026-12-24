@@ -27,13 +27,14 @@ test("静的な面（llms-full-prose.txt・openapi.yaml・MCP の生成物）は
   }
 });
 
-test("規則 2026-12-24.1 の発効の後に書き出しても、静的な面は今の正典と一致する（L2 兄弟の文を含む）", () => {
+test("規則 2026-12-24.2 の発効の後に書き出しても、静的な面は今の正典と一致する（L2・L0 の兄弟の文を含む）", () => {
   const at = new Date("2026-12-25T00:00:00.000Z");
   for (const f of renderAll(ROOT, at)) {
     assert.equal(f.current === f.expected, true, `${f.path} が ${at.toISOString()} の正典と食い違う（STALE）`);
   }
-  assert.match(read("public/llms-full-prose.txt"), /Rules 2026-12-24\.1 /);
+  assert.match(read("public/llms-full-prose.txt"), /Rules 2026-12-24\.2 /);
   assert.match(read("public/llms-full-prose.txt"), /sibling listing with the same resource, pay_to and network/);
+  assert.match(read("public/llms-full-prose.txt"), /no L0 probe of its own/);
 });
 
 test("規則 2026-12-12.3 の発効の後（2026-12-13）の正典は、L2 兄弟の文をまだ含まない", () => {
