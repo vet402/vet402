@@ -10,7 +10,7 @@ import { exportDisallowedMethodHandlers, headFromGet } from "@/lib/api/method-no
 // 生値（raw）と実需（real = wash_flag none。self_deal / circular / test / measurement を除く）を同じ応答で両方返す。混ぜない（§7.2）。
 export const dynamic = "force-dynamic";
 export const maxDuration = 30;
-// 1 回の集計が約 15〜20 秒かかる（2026-12-24 実測・約 700 万行）。CDN は 5 分で取り直し、その間は前の答えを返す（取り直しに失敗し続けても最長 1 時間）。
+// 1 回の集計が約 15〜20 秒かかる（2026-12-24 実測・約 700 万行）。CDN は 5 分で取り直し、取り直す間は前の答えを返す（期限のあと最長 1 時間）。
 // 答えの時刻は retrievedAt に載る。
 
 export async function GET(request: NextRequest) {
