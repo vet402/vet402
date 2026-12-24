@@ -394,6 +394,12 @@ const NETWORK_LINES: readonly NetworkLine[] = [
   { file: SELLER_FACTS, line: "ORDER BY network, CASE WHEN pay_to ~* '^0x' THEN lower(pay_to) ELSE pay_to END, attempted_at DESC", kind: "shown", why: "same SQL" },
   { file: SELLER_FACTS, line: "const verifiedPayToByNetwork = verifiedPayToByNetworkOf(rowsOf<Record<string, unknown>>(verifiedPayToRows));", kind: "shown", why: "builds the shown field" },
   { file: SELLER_FACTS, line: "verifiedPayToByNetwork,", kind: "shown", why: "returns the shown field" },
+  // 2026-12-24.3: 古い不一致の置き換えは、この掲載と同じ network の購入だけ（等しいかだけを見る。どの鎖でも同じ規則・分岐なし）。
+  { file: SELLER_FACTS, line: "listingNetwork?: string | null;", kind: "carry", why: "input field with the listing's network" },
+  { file: SELLER_FACTS, line: 'input: Pick<SellerFactsInput, "purchases" | "declaredSchema" | "listingNetwork">,', kind: "carry", why: "type of the input the replacement rule reads" },
+  { file: SELLER_FACTS, line: "Boolean(input.listingNetwork) &&", kind: "shape", why: "the replacement rule needs the listing's network" },
+  { file: SELLER_FACTS, line: "p.network === input.listingNetwork;", kind: "shape", why: "the newer purchase must be on the listing's network; equality only, the same on every network" },
+  { file: SELLER_FACTS, line: "listingNetwork: ep.network ?? null,", kind: "carry", why: "copies the listing's network" },
   // l1-window-purchases.ts: the SQL that loads the purchases in the window
   { file: WINDOW_SQL, line: "network: r.network === null || r.network === undefined ? null : String(r.network),", kind: "shape", why: "reads the column" },
   {
