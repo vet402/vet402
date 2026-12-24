@@ -401,7 +401,7 @@ export async function runL0ProbeBatch(
       WHERE pu.endpoint_id = ${c.id}::uuid
         AND pu.status IN ('settled', 'settle_claimed')
         AND pu.raw_response_meta->>'sellerRequestId' IS NOT NULL
-      ORDER BY pu.attempted_at DESC
+      ORDER BY pu.attempted_at DESC, pu.id DESC
       LIMIT 1`);
     const row = (
       Array.isArray(raw) ? raw : ((raw as { rows?: unknown[] }).rows ?? [])

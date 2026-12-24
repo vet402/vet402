@@ -19,7 +19,7 @@ if (!TEST_DB) {
   const chain = "eip155:8453";
   const celo = "eip155:42220";
 
-  test("候補 SELECT は paid CTE を使い EXPLAIN で Seq Scan 全表 x402_endpoints を避けられる形", async () => {
+  test("候補 SELECT の計画に、購入の CTE（payer の空白除き・settled / settle_claimed）が出る", async () => {
     const { getDb } = await import("@/lib/db/client");
     const { sql } = await import("drizzle-orm");
     const { l0CoverageHostReceiptCteSql, l0CoverageHostReceiptJoinSql, l0OrderBy } = await import("@/lib/observatory/coverage");

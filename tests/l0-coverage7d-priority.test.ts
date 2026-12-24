@@ -100,7 +100,7 @@ test("並び: 購入済み未 L0（上限つき）→ 窓の内の更新 → 未
   assert.match(qs, /WHEN lp\.last_probed_at IS NULL THEN 1 WHEN NOT COALESCE\(lp\.last_probed_at > now\(\) - interval '7 days', false\) THEN 2 ELSE 3 END/);
   assert.deepEqual(q.params, [L0_COVERAGE_PAID_UNPROBED_PER_RUN, L0_COVERAGE7D_IN_WINDOW_PER_RUN]);
   assert.ok(L0_COVERAGE7D_IN_WINDOW_PER_RUN > 0, "窓の内の更新を切らさない");
-  assert.ok(render("coverage").startsWith(`${qs},`), "coverage は coverage7d の 4 段が先頭");
+  assert.ok(render("coverage").startsWith(`${qs},`), "coverage は購入済み未 L0 を足した段が先頭");
   assert.match(
     render("coverage"),
     /row_number\(\) OVER \(PARTITION BY lower\(regexp_replace\(split_part\(e\.resource_key[\s\S]*hr\.receipt/,

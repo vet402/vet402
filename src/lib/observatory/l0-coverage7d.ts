@@ -123,7 +123,7 @@ export function l0CoveragePaidPurchaseCteSql(): SQL {
       FROM x402_l1_purchases pu
       INNER JOIN x402_endpoints e ON e.id = pu.endpoint_id
       WHERE pu.status IN ('settled', 'settle_claimed')
-      ORDER BY pu.endpoint_id, pu.attempted_at DESC
+      ORDER BY pu.endpoint_id, pu.attempted_at DESC, pu.id DESC
     ) s
     WHERE s.source <> ${SELLER_RETEST_REQUEST_SOURCE}
        OR (s.payer IS NOT NULL AND btrim(s.payer) <> '' AND s.request_id = ANY(${catalogArray}))
