@@ -8,6 +8,7 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 
 import { SellerPlanArticle, sellerPlanNotBuyableReason } from "@/app/sellers/plan/page";
+import PriorityRetestLine from "@/app/sellers/[host]/PriorityRetestLine";
 import { SellerPlanLine } from "@/components/site/SellerPlanLine";
 import type { SellerPlanHostStatus } from "@/lib/sellers/seller-plan-status";
 import { readSellerPlanActiveUntil, readSellerPlanHostStatus } from "@/lib/sellers/seller-plan-status";
@@ -135,7 +136,7 @@ test("the paused box names the one-off re-measure, says the plan's place is not 
   assert.doesNotMatch(withHost, /Paid priority re-measure is paused/);
   const payAt = withHost.indexOf("Pay for this host");
   const boxAt = withHost.indexOf(box);
-  assert.ok(payAt > 0 && boxAt > 0 && boxAt < payAt, "above the pay section");
+  assert.ok(payAt > 0 && boxAt > 0 && boxAt > payAt, "below the pay section");
   assert.ok(boxAt < withHost.indexOf("Ask for a free re-measure"), "above the free re-measure");
   assert.doesNotMatch(withHost, /Need a sooner purchase\? The paid priority re-measure/);
   // 買えない host（払う口なし）でも、売り手枠の箱のすぐ下には来ない。
@@ -144,10 +145,52 @@ test("the paused box names the one-off re-measure, says the plan's place is not 
   // host なしの頁は今までの位置（表の下）。
   const plain = flat(renderToStaticMarkup(createElement(SellerPlanArticle, {})));
   assert.ok(plain.indexOf(box) > 0 && plain.indexOf(box) < plain.indexOf("Pay for this host"), "before pay on hostless plan page");
-  for (const f of ["src/app/sellers/[host]/PriorityRetestLine.tsx", "src/app/sellers/page.tsx"]) {
-    const src = readFileSync(f, "utf8").replace(/\s+/g, " ");
-    assert.match(src, /The one-off paid priority re-measure is paused/, f);
-    assert.ok(src.includes("place ahead") && src.includes("seller plan") && src.includes("not affected"), f);
+  const pausedTwo =
+    "The one-off paid priority re-measure is paused and takes no payment. Free re-measure requests stay open, and the place ahead that comes with a seller plan is not affected.";
+  assert.ok(readFileSync("src/app/sellers/page.tsx", "utf8").replace(/\s+/g, " ").includes(pausedTwo.replace(/\s+/g, " ")));
+  const linePaused = flat(renderToStaticMarkup(createElement(PriorityRetestLine, { host: HOST, paused: true })));
+  assert.ok(linePaused.includes(pausedTwo));
+});
+
+const PAUSED_BOX =
+  "The one-off paid priority re-measure is paused and takes no payment. Free re-measure requests stay open, and the place ahead that comes with a seller plan is not affected.";
+
+test("paused box placement: four host kinds by paused vs resumed (8 cases)", () => {
+  const sooner = /Need a sooner (purchase|re-measure)/;
+  const hostKinds: { label: string; host: string; status: SellerPlanHostStatus | null }[] = [
+    { label: "no host", host: "", status: null },
+    { label: "buyable host", host: HOST, status: status({}) },
+    { label: "refused host", host: HOST, status: status({ buyable: "no_listing" }) },
+    { label: "active plan host", host: HOST, status: status({ activeUntil: "2027-01-14 00:30" }) },
+  ];
+  for (const kind of hostKinds) {
+    for (const paused of [true, false] as const) {
+      const html = flat(
+        renderToStaticMarkup(
+          createElement(SellerPlanArticle, {
+            initialHost: kind.host,
+            status: kind.status,
+            priorityRetestPaused: paused,
+          }),
+        ),
+      );
+      const payAt = html.indexOf("Pay for this host");
+      const boxAt = html.indexOf(PAUSED_BOX);
+      const freeAt = html.indexOf("Ask for a free re-measure");
+      if (paused) {
+        assert.ok(boxAt > 0, `${kind.label} paused`);
+        assert.equal(html.match(/one-off paid priority re-measure is paused/gi)?.length, 1, kind.label);
+        assert.ok(boxAt < freeAt, `${kind.label} before free`);
+        if (kind.host && kind.status?.buyable !== "no_listing" && kind.status?.buyable !== "not_buyable" && payAt > 0) {
+          assert.ok(boxAt > payAt, `${kind.label} below pay`);
+        } else if (!kind.host) {
+          assert.ok(payAt < 0 || boxAt < payAt, `${kind.label} before pay`);
+        }
+      } else {
+        assert.equal(boxAt, -1, `${kind.label} resumed`);
+        assert.match(html, sooner, kind.label);
+      }
+    }
   }
 });
 

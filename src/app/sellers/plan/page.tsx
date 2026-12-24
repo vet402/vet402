@@ -130,6 +130,11 @@ export function SellerPlanArticle({
       <h1 className="page-title mt-8">Seller plan</h1>
       {hostStatus ? <HostPlanSummary status={hostStatus} /> : null}
       <h2 className="sec-head mt-10">What the plan covers</h2>
+      {/*
+        seller_plan_weekly_paid_test_on_public_record (docs/claims.yaml): vet402 queues an automatic paid test of that
+        host about once per week when vet402 has not bought that host in the last 7 days with a purchase that is already
+        on the public record. Body copy lives in SellerPlanCoversList.
+      */}
       <SellerPlanCoversList />
       <p className="doc-p mt-8">
         vet402 sets the price for 30 days from what the host was paid on Base USDC in the last 30 days. The plan does not
@@ -167,7 +172,7 @@ export function SellerPlanArticle({
           Integrity Terms
         </Link>
       </p>
-      {pausedBox}
+      {!initialHost ? pausedBox : null}
       {payOpen ? (
         <>
           <h2 id="pay" className="sec-head mt-10 scroll-mt-24">
@@ -215,6 +220,7 @@ export function SellerPlanArticle({
           </details>
         </>
       ) : null}
+      {initialHost ? pausedBox : null}
       <h2 id="free-remeasure" className="sec-head mt-10 scroll-mt-24">
         Ask for a free re-measure
       </h2>

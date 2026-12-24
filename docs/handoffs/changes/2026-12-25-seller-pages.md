@@ -31,4 +31,4 @@
 
 ### What the plan covers 3項と origin/main
 
-2項目のみ当ブランチでは `on this page` だった箇所を `above` に戻し、3項の改行を origin/main の `plan/page.tsx`（252–269行相当）と一致させた（diff 上は改行・`above` のみ。課金 API・表の値段は未変更）。
+2項だけ `above` を `on this page` にした（フォームは covers より下のため）。ほかの字は origin/main のまま。3項の改行は origin/main の `plan/page.tsx`（252–269行相当）と一致（課金 API・表の値段は未変更）。

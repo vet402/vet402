@@ -1,0 +1,170 @@
+// env -u DATABASE_URL ./node_modules/.bin/tsx --test --test-concurrency=2 tests/seller-last-bought-decision-table.test.ts
+// 設計 lp-seller 条件1: 決済済みの最大 {at, chain}。同時刻は Base。
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import {
+  buildSellerDetail,
+  newestSettledPurchase,
+  sellerLastBoughtHeadline,
+  type OtherChainListing,
+  type SellerDetail,
+} from "@/lib/sellers/board";
+import type { SellerRowFacts } from "@/lib/sellers/fix-modes";
+import { paymentChainLabel } from "@/lib/observatory/chains";
+
+const FETCHED = "2026-12-25T00:00:00.000Z";
+const T_OLD = "2026-01-01T00:00:00Z";
+const T_MID = "2026-06-01T00:00:00Z";
+const T_NEW = "2026-12-01T00:00:00Z";
+const T_TIE = "2026-05-01T00:00:00Z";
+const CACHE_AT = "2026-08-01T00:00:00Z";
+const EP = {
+  endpointId: "e1",
+  resourceKey: "h.example/a",
+  resourceUrl: "https://h.example/a",
+  method: "GET" as const,
+  priceAmount: "1000",
+};
+
+function row(p: Partial<SellerRowFacts>): SellerRowFacts {
+  return {
+    endpointId: "e1",
+    status: "settled",
+    httpStatusPaid: 200,
+    txHash: null,
+    attemptedAt: T_MID,
+    network: "eip155:8453",
+    method: "GET",
+    meta: null,
+    schema: null,
+    unpaidStatus: null,
+    selection: null,
+    verifyReason: null,
+    ...p,
+  };
+}
+
+function atOf(level: "none" | "old" | "new"): string | null {
+  if (level === "none") return null;
+  return level === "old" ? T_OLD : T_NEW;
+}
+
+function extraListing(level: "none" | "old" | "new" | "failed", id: string): OtherChainListing | null {
+  if (level === "none") return null;
+  const at = level === "old" ? T_OLD : level === "new" ? T_NEW : T_NEW;
+  const status = level === "failed" ? "settle_failed" : "settled";
+  return {
+    endpointId: id,
+    resourceKey: `h.example/${id}`,
+    chain: "Arbitrum One",
+    latest: { facts: { status, attemptedAt: at } },
+  } as OtherChainListing;
+}
+
+type Dims = {
+  cache: "none" | "has";
+  base: "none" | "old" | "new";
+  sameOc: "none" | "old" | "new";
+  extraOnly: "none" | "old" | "new" | "failed";
+  readable: boolean;
+};
+
+function buildCase(d: Dims): Pick<SellerDetail, "listings" | "cacheView"> {
+  const baseAt = atOf(d.base);
+  const ocAt = atOf(d.sameOc);
+  const rows: SellerRowFacts[] = [];
+  if (d.readable && baseAt) rows.push(row({ attemptedAt: baseAt }));
+  const otherAttempts =
+    d.readable && ocAt
+      ? [{ endpointId: "e1", network: "eip155:42161", status: "settled", attemptedAt: ocAt, httpStatusPaid: 200 }]
+      : [];
+  const detail = buildSellerDetail("h.example", [EP], rows, FETCHED, undefined, otherAttempts);
+  const extra = extraListing(d.extraOnly, "ex1");
+  const cacheView =
+    d.cache === "has"
+      ? {
+          listingsTotal: detail.listings.length,
+          headline: { at: null, chain: null },
+          otherChainSummary: null,
+          deliveryCalendar: null,
+          lastBoughtAt: CACHE_AT,
+          lastBoughtChain: "Base",
+        }
+      : undefined;
+  return { ...detail, listings: d.readable ? detail.listings : [], cacheView };
+}
+
+function reference(
+  detail: Pick<SellerDetail, "listings" | "cacheView">,
+  extra: OtherChainListing[],
+): { at: string | null; chain: string | null } {
+  const rows: { at: string; chain: string }[] = [];
+  const add = (status: string, at: string, chain: string) => {
+    if (status === "settled") rows.push({ at, chain });
+  };
+  for (const l of detail.listings) {
+    if (l.latest) add(l.latest.facts.status, l.latest.facts.attemptedAt, "Base");
+    for (const e of l.earlier) add(e.facts.status, e.facts.attemptedAt, "Base");
+    if (l.otherChain) add(l.otherChain.status, l.otherChain.attemptedAt, paymentChainLabel(l.otherChain.network));
+  }
+  const cat = detail.cacheView?.lastBoughtAt;
+  const cch = detail.cacheView?.lastBoughtChain;
+  if (cat && cch) rows.push({ at: cat, chain: cch });
+  for (const l of extra) add(l.latest.facts.status, l.latest.facts.attemptedAt, l.chain);
+  return newestSettledPurchase(rows);
+}
+
+const caches = ["none", "has"] as const;
+const triples = ["none", "old", "new"] as const;
+const extras = ["none", "old", "new", "failed"] as const;
+
+test("last bought: full combination table matches naive newest settled", () => {
+  let n = 0;
+  for (const cache of caches) {
+    for (const base of triples) {
+      for (const sameOc of triples) {
+        for (const extraOnly of extras) {
+          for (const readable of [true, false] as const) {
+            const dims: Dims = { cache, base, sameOc, extraOnly, readable };
+            const detail = buildCase(dims);
+            const extra = extraListing(extraOnly, "ex1");
+            const extraList = extra ? [extra] : [];
+            const want = reference(detail, extraList);
+            const got = sellerLastBoughtHeadline(detail, extraList);
+            assert.deepEqual(got, want, JSON.stringify(dims));
+            n += 1;
+          }
+        }
+      }
+    }
+  }
+  assert.equal(n, 144);
+});
+
+test("last bought: equal timestamps prefer Base over another chain", () => {
+  const tied = buildSellerDetail(
+    "h.example",
+    [EP],
+    [row({ attemptedAt: T_TIE })],
+    FETCHED,
+    undefined,
+    [{ endpointId: "e1", network: "eip155:42161", status: "settled", attemptedAt: T_TIE, httpStatusPaid: 200 }],
+  );
+  assert.deepEqual(sellerLastBoughtHeadline(tied), { at: T_TIE, chain: "Base" });
+});
+
+test("last bought: cache without chain is ignored (legacy v7 shape)", () => {
+  const detail: Pick<SellerDetail, "listings" | "cacheView"> = {
+    listings: [],
+    cacheView: {
+      listingsTotal: 0,
+      headline: { at: null, chain: null },
+      otherChainSummary: null,
+      deliveryCalendar: null,
+      lastBoughtAt: T_NEW,
+      lastBoughtChain: undefined,
+    },
+  };
+  const extra = extraListing("old", "ex1");
+  assert.deepEqual(sellerLastBoughtHeadline(detail, extra ? [extra] : []), { at: T_OLD, chain: "Arbitrum One" });
+});

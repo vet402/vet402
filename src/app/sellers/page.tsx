@@ -96,9 +96,8 @@ export default async function SellersPage({ searchParams }: { searchParams: Prom
         </p>
         {PRIORITY_RETEST_PAUSED ? (
           <p className="doc-p font-semibold text-brand-deep">
-            The one-off paid priority re-measure is paused while vet402 fixes how it schedules the purchase, and no
-            payment is taken for it. The place ahead of other requests that a seller plan gives is not affected. The
-            free request stays open.
+            The one-off paid priority re-measure is paused and takes no payment. Free re-measure requests stay open, and
+            the place ahead that comes with a seller plan is not affected.
           </p>
         ) : null}
         <p className="doc-p">

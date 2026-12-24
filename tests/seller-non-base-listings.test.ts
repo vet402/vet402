@@ -71,5 +71,5 @@ test("the section names the chain, links the record, shows HTTP 500, and is abse
 test("the Base seller page renders the section and uses it in the title", () => {
   const src = readFileSync("src/app/sellers/[host]/page.tsx", "utf8");
   assert.match(src, /<SellerNonBaseListingsSection host=\{detail\.host\} listings=\{nonBaseListings\} \/>/);
-  assert.match(src, /sellerLastBoughtAtWithOtherChains\(/);
+  assert.match(src, /sellerLastBoughtHeadline\(detail, nonBaseListings\)/);
 });

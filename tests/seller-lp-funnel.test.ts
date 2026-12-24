@@ -128,6 +128,14 @@ test("5 h1 and page title match last bought across chains when cache predates ot
     ],
     "2026-12-24T00:00:00Z",
   );
+  detail.cacheView = {
+    listingsTotal: 1,
+    headline: sellerHeadline(detail),
+    otherChainSummary: null,
+    deliveryCalendar: null,
+    lastBoughtAt: "2026-11-28T12:00:00Z",
+    lastBoughtChain: "Base",
+  };
   const extra = [
     {
       endpointId: "e1",
@@ -137,9 +145,11 @@ test("5 h1 and page title match last bought across chains when cache predates ot
     },
   ] as unknown as Parameters<typeof sellerLastBoughtHeadline>[1];
   const bought = sellerLastBoughtHeadline(detail, extra);
+  const day = bought.at?.slice(0, 10) ?? "";
   assert.equal(bought.at, "2026-12-24T00:00:00Z");
   assert.equal(bought.chain, "Arbitrum One");
   const title = sellerPageTitle("api.exa.ai", bought.at);
+  assert.equal(day, "2026-12-24");
   const viewHtml = renderToStaticMarkup(
     createElement(SellerDetailView, {
       detail,

@@ -10,9 +10,9 @@ import { loadSellerOgSignal } from "@/lib/og/seller-og-signal";
 import { PUBLIC_READ_REVALIDATE } from "@/lib/observatory/public-read-revalidate";
 import {
   resolveSellerPage,
+  sellerHeadline,
   sellerLastBoughtHeadline,
   sellerNonBaseListings,
-  type SellerDetail,
   type SellerPageData,
 } from "@/lib/sellers/board";
 import type { SellerLostSales } from "@/lib/sellers/lost-sales";
@@ -110,12 +110,11 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
   }
   // 2026-11-27 I4: index only when delivered in the last 30 days or the payee wallet claimed.
   const indexable = await sellerIndexGateForHost(host);
-  // <title>・h1・description は sellerLastBoughtHeadline の同じ日付とチェーン。詳細の読み取りに失敗したら日付は無い。
+  // <title>・h1・description は sellerLastBoughtHeadline の同じ日付とチェーン。detail が無くても extra の settled は渡す。
   const detailForTitle = await getSellerDetailCached(host).catch(() => null);
   const extraForMeta = sellerNonBaseListings(await getSellerOtherChainsCached(host).catch(() => null));
-  const boughtHeadForMeta = detailForTitle
-    ? sellerLastBoughtHeadline(detailForTitle, extraForMeta)
-    : sellerLastBoughtHeadline({ listings: [], cacheView: { lastBoughtAt: null } } as unknown as SellerDetail, extraForMeta);
+  const boughtHeadForMeta = sellerLastBoughtHeadline(detailForTitle ?? { listings: [] }, extraForMeta);
+  if (detailForTitle) sellerHeadline(detailForTitle);
   const title = sellerHeading(host, boughtHeadForMeta.at, boughtHeadForMeta.chain);
   const description = sellerDescription(host, boughtHeadForMeta.chain);
   const signal = await loadSellerOgSignal(host);
@@ -184,6 +183,7 @@ export default async function SellerPage({ params, searchParams }: Props) {
   // 2026-12-12: Base の出品がある host でも、Base 以外のチェーンにだけある出品を頁に出す（読めなければ節を出さない）。
   const nonBaseListings = sellerNonBaseListings(await getSellerOtherChainsCached(detail.host).catch(() => null));
   const lastBoughtHeadline = sellerLastBoughtHeadline(detail, nonBaseListings);
+  const head = sellerHeadline(detail);
   const indexable = await sellerIndexGateForHost(detail.host);
   const reputationSummaryHref = await loadSellerPageReputationCrossLink(detail).catch(() => null);
   const cardListingUrl = primaryListingUrl(detail);
@@ -203,7 +203,7 @@ export default async function SellerPage({ params, searchParams }: Props) {
   const pageDescription = sellerDescription(detail.host, lastBoughtHeadline.chain);
   const structuredData = indexable
     ? [
-        sellerItemPageJsonLd(detail, path, pageName, pageDescription, lastBoughtHeadline.at),
+        sellerItemPageJsonLd(detail, path, pageName, pageDescription, head.at),
         sellerPurchaseRecordDatasetJsonLd(detail),
         breadcrumb,
       ]
