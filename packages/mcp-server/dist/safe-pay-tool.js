@@ -22,6 +22,7 @@ import { answerKind, DEFAULT_CONTENT_CHARS, MAX_CONTENT_BYTES, moneySummary, PAI
 import { applyEarlierPayment } from "./earlier-payment.js";
 import { JOURNAL_UNWRITABLE, paymentJournalNote } from "./payment-journal.js";
 import { watchSignatures } from "./signature-watch.js";
+import { spendSummaryExtras } from "./spend-ledger-notes.js";
 import { VIEM_INSTALL_HINT } from "./payer.js";
 import { resolveMaxPerTxUsd, ceilingNotes, MAX_PER_TX_USD_ENV } from "./ceiling.js";
 export const SAFE_PAY_BODY_PREVIEW_CHARS = DEFAULT_CONTENT_CHARS;
@@ -113,6 +114,7 @@ async function runSafePayToolCore(input, deps) {
             ...(deps.fetch ? { fetch: deps.fetch } : {}),
             ...(deps.env[PAYMENT_RPC_URL_ENV] ? { rpcUrl: deps.env[PAYMENT_RPC_URL_ENV] } : {}),
             ...(deps.paymentJournal ? { paymentJournal: deps.paymentJournal } : {}),
+            ...(deps.spendLedger === undefined ? {} : { spendLedger: deps.spendLedger }),
             ...(input.allowRepeatPayment === true ? { allowRepeatPayment: true } : {}),
         });
         spent = Math.min(maxUsd, Math.max(Number.isFinite(result.spentUsd) ? result.spentUsd : maxUsd, wallet.signedUsd() ?? maxUsd));
@@ -131,12 +133,15 @@ async function runSafePayToolCore(input, deps) {
         });
         const paid = state === "paid" && (answer === "arrived" || answer === "other_type");
         const note = signed ? paymentJournalNote() : null;
+        const spendRule = typeof result.spend_rule === "string" ? result.spend_rule : undefined;
+        const spendExtra = spendSummaryExtras(result.reasonCodes, spendRule, ceiling);
         const lines = [
             result.status === "no_payment_required"
                 ? "The seller answered without asking for a payment."
                 : moneySummary({ state, answer, url: result.finalUrl ?? input.url, earlier: !signed, status: result.status, reasonCodes: result.reasonCodes }),
             `Signed ${spent} USD of ${maxUsd} USD in ${result.attempts.length} attempt(s).`,
             ...notes,
+            ...spendExtra,
             ...(note === null ? [] : [note]),
         ];
         return {

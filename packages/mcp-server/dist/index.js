@@ -10,6 +10,8 @@ import { assertMcpPayPolicy, payIfTrusted } from "./pay-if-trusted.js";
 import { payerConfiguredFor, resolveSvmPayer, SOLANA_INSTALL_HINT, UNCONFIGURED_SVM_SIGNER, VIEM_INSTALL_HINT } from "./payer.js";
 import { MAX_CONTENT_CHARS, PAID_CONTENT_DIR_ENV } from "./paid-content.js";
 import { paymentJournalFromEnv, PAYMENT_JOURNAL_ENV } from "./payment-journal.js";
+import { getSpendLedgerSetup } from "./spend-ledger-env.js";
+import { spendDirOffBlocksSummary, spendRulesSdkTooOldSummary } from "./spend-ledger-notes.js";
 import { PAYMENT_RPC_URL_ENV, runSafePayTool, SAFE_PAY_BODY_PREVIEW_CHARS } from "./safe-pay-tool.js";
 import { resolveMaxPerTxUsd, ceilingNotes, MAX_PER_TX_USD_ENV, DEFAULT_MAX_PER_TX_USD } from "./ceiling.js";
 import { mergePolicyFromEnv, policyFromEnv, releaseSessionSpend, sessionCapUsd, sessionSpentTotal, tryReserveSessionSpend, } from "./policy-env.js";
@@ -512,6 +514,43 @@ async function main() {
             const effectivePolicy = mergePolicyFromEnv(envPolicy, policy);
             assertMcpPayPolicy(effectivePolicy);
             const cap = sessionCapUsd(process.env.VOUCH_SESSION_MAX_USD);
+            const spendSetup = await getSpendLedgerSetup(process.env);
+            if (payerReady && wantsPayment) {
+                if (spendSetup.spendDirOffBlocksPay) {
+                    return {
+                        content: [
+                            {
+                                type: "text",
+                                text: JSON.stringify({
+                                    decision: "REFUSE",
+                                    safe_to_pay: false,
+                                    refuse_reasons: ["spend_ledger_unwritable"],
+                                    signed: false,
+                                    payment_state: "not_paid",
+                                    summary: spendDirOffBlocksSummary(),
+                                }, null, 2),
+                            },
+                        ],
+                    };
+                }
+                if (spendSetup.sdkTooOldForRules) {
+                    return {
+                        content: [
+                            {
+                                type: "text",
+                                text: JSON.stringify({
+                                    decision: "REFUSE",
+                                    safe_to_pay: false,
+                                    refuse_reasons: ["sdk_too_old"],
+                                    signed: false,
+                                    payment_state: "not_paid",
+                                    summary: spendRulesSdkTooOldSummary(),
+                                }, null, 2),
+                            },
+                        ],
+                    };
+                }
+            }
             const reserved = typeof amountUsd !== "number" || tryReserveSessionSpend(amountUsd, cap);
             if (!reserved) {
                 const journal = paymentJournalFromEnv(process.env);
@@ -570,6 +609,8 @@ async function main() {
                 payerAddress: signer?.address ?? null,
                 svmPayerAddress: svmPayer?.signer.address ?? null,
                 allowRepeatPayment: allow_repeat_payment,
+                spendLedger: spendSetup.ledger,
+                ceilingResolution: ceiling,
                 // payer が無いなら payee と amount を渡さないが、resource は前の支払いの照会に使う。
                 ...(typeof resource === "string" ? { resource, method } : {}),
                 ...(payerReady ? { payee, amountUsd, maxPerTxUsd: ceiling.effective, solanaRpcUrl: svmPayer?.rpcUrl } : {}),
@@ -653,7 +694,42 @@ async function main() {
     }, async ({ url, method, body, contentType, headers, max_content_chars, allow_repeat_payment, maxUsd, fallback, maxAttempts }) => {
         try {
             const signer = await resolvePayer();
-            const out = await runSafePayTool({ url, method, body, contentType, headers, maxContentChars: max_content_chars, allowRepeatPayment: allow_repeat_payment, maxUsd, fallback, maxAttempts }, { env: process.env, signer, fetch, paymentJournal: paymentJournalFromEnv(process.env) });
+            const spendSetup = await getSpendLedgerSetup(process.env);
+            if (signer !== null) {
+                if (spendSetup.spendDirOffBlocksPay) {
+                    return {
+                        content: [
+                            {
+                                type: "text",
+                                text: JSON.stringify({
+                                    status: "refused",
+                                    payment_state: "not_paid",
+                                    paid: false,
+                                    reason_codes: ["spend_ledger_unwritable"],
+                                    summary: spendDirOffBlocksSummary(),
+                                }, null, 2),
+                            },
+                        ],
+                    };
+                }
+                if (spendSetup.sdkTooOldForRules) {
+                    return {
+                        content: [
+                            {
+                                type: "text",
+                                text: JSON.stringify({
+                                    status: "refused",
+                                    payment_state: "not_paid",
+                                    paid: false,
+                                    reason_codes: ["sdk_too_old"],
+                                    summary: spendRulesSdkTooOldSummary(),
+                                }, null, 2),
+                            },
+                        ],
+                    };
+                }
+            }
+            const out = await runSafePayTool({ url, method, body, contentType, headers, maxContentChars: max_content_chars, allowRepeatPayment: allow_repeat_payment, maxUsd, fallback, maxAttempts }, { env: process.env, signer, fetch, paymentJournal: paymentJournalFromEnv(process.env), spendLedger: spendSetup.ledger });
             return { content: [{ type: "text", text: JSON.stringify(out, null, 2) }] };
         }
         catch (error) {

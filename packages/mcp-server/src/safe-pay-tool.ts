@@ -32,7 +32,8 @@ import {
 import { applyEarlierPayment } from "./earlier-payment.js";
 import { JOURNAL_UNWRITABLE, paymentJournalNote } from "./payment-journal.js";
 import { watchSignatures } from "./signature-watch.js";
-import type { SafePayJournal } from "@vet402/sdk";
+import type { SafePayJournal, SpendLedger } from "@vet402/sdk";
+import { spendSummaryExtras } from "./spend-ledger-notes.js";
 import { VIEM_INSTALL_HINT } from "./payer.js";
 import { resolveMaxPerTxUsd, ceilingNotes, MAX_PER_TX_USD_ENV } from "./ceiling.js";
 
@@ -82,6 +83,7 @@ type SdkSafePayResult = {
   receiptStoreError: string | null;
   paymentState?: ToolPaymentState;
   previousPayment?: unknown;
+  spend_rule?: string;
 };
 
 type SdkSafePay = (url: string, init: RequestInit | undefined, options: Record<string, unknown>) => Promise<SdkSafePayResult>;
@@ -95,6 +97,7 @@ export type SafePayToolDeps = {
   fetch?: typeof fetch;
   /** Where signed payments are remembered across restarts. Undefined keeps them in memory. */
   paymentJournal?: unknown;
+  spendLedger?: SpendLedger;
 };
 
 export type SafePayToolOutput = {
@@ -223,6 +226,7 @@ async function runSafePayToolCore(input: SafePayToolInput, deps: SafePayToolDeps
       ...(deps.fetch ? { fetch: deps.fetch } : {}),
       ...(deps.env[PAYMENT_RPC_URL_ENV] ? { rpcUrl: deps.env[PAYMENT_RPC_URL_ENV] } : {}),
       ...(deps.paymentJournal ? { paymentJournal: deps.paymentJournal } : {}),
+      ...(deps.spendLedger === undefined ? {} : { spendLedger: deps.spendLedger }),
       ...(input.allowRepeatPayment === true ? { allowRepeatPayment: true } : {}),
     });
     spent = Math.min(maxUsd, Math.max(Number.isFinite(result.spentUsd) ? result.spentUsd : maxUsd, wallet.signedUsd() ?? maxUsd));
@@ -241,12 +245,15 @@ async function runSafePayToolCore(input: SafePayToolInput, deps: SafePayToolDeps
     });
     const paid = state === "paid" && (answer === "arrived" || answer === "other_type");
     const note = signed ? paymentJournalNote() : null;
+    const spendRule = typeof result.spend_rule === "string" ? result.spend_rule : undefined;
+    const spendExtra = spendSummaryExtras(result.reasonCodes, spendRule, ceiling);
     const lines = [
       result.status === "no_payment_required"
         ? "The seller answered without asking for a payment."
         : moneySummary({ state, answer, url: result.finalUrl ?? input.url, earlier: !signed, status: result.status, reasonCodes: result.reasonCodes }),
       `Signed ${spent} USD of ${maxUsd} USD in ${result.attempts.length} attempt(s).`,
       ...notes,
+      ...spendExtra,
       ...(note === null ? [] : [note]),
     ];
     return {

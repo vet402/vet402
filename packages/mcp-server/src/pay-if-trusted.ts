@@ -100,7 +100,16 @@ import {
 import { createMcpBoundedFetch } from "./mcp-bounded-fetch.js";
 // 型だけ。値の import は ALLOW ブランチ内の動的 import に限る（第3層）。`import type` は
 // tsc が消すので、dist の拒否経路に `@vet402/sdk` への静的な参照は残らない。
-import type { PayDecisionRecord, PayEvidencePolicy, PayPolicy, PayRefuseReason, SvmPayerAccount } from "@vet402/sdk";
+import type {
+  PayDecisionRecord,
+  PayEvidencePolicy,
+  PayPolicy,
+  PayRefuseReason,
+  SpendLedger,
+  SvmPayerAccount,
+} from "@vet402/sdk";
+import { spendSummaryExtras } from "./spend-ledger-notes.js";
+import type { MaxPerTxUsdResolution } from "./ceiling.js";
 
 /** Solana の base58 アドレス。SDK の `payOrRefuse` がレールを決めるのと同じ形（0x でなければこれ）。 */
 export const SOLANA_PAYEE_RE = /^[1-9A-HJ-NP-Za-km-z]{32,44}$/;
@@ -234,6 +243,10 @@ export type PayIfTrustedInput = {
   svmPayerAddress?: string | null;
   /** 前の支払いが中身なしで済んでいる時に、もう一度買う。 */
   allowRepeatPayment?: boolean;
+  /** Shared spend ledger (both payment tools use the same instance). */
+  spendLedger?: SpendLedger;
+  /** For spend-rule refusal summaries (which ceiling stopped). */
+  ceilingResolution?: MaxPerTxUsdResolution;
 };
 
 type PayOrRefuseJournal = import("@vet402/sdk").SafePayJournal;
@@ -325,6 +338,20 @@ export async function payIfTrusted(input: PayIfTrustedInput): Promise<PayIfTrust
   }
   const journalNote = result.signed ? paymentJournalNote() : null;
   if (journalNote !== null) notes.push(journalNote);
+  const spendRule =
+    result.decision_record !== null &&
+    result.decision_record !== undefined &&
+    "spend_rule" in result.decision_record &&
+    typeof result.decision_record.spend_rule === "string"
+      ? result.decision_record.spend_rule
+      : undefined;
+  const reasonCodes = [
+    ...result.refuse_reasons,
+    ...(Array.isArray(result.decision_record?.reason_codes) ? result.decision_record.reason_codes : []),
+  ];
+  if (input.ceilingResolution !== undefined) {
+    notes.push(...spendSummaryExtras(reasonCodes, spendRule, input.ceilingResolution));
+  }
   if (notes.length > 0) result.summary = [result.summary, ...notes].filter(Boolean).join(" ");
   return result;
 }
@@ -626,6 +653,7 @@ async function payIfTrustedCore(input: PayIfTrustedInput, notes: string[]): Prom
     ...(input.paymentRpcUrl ? { rpcUrl: input.paymentRpcUrl } : {}),
     ...(input.paymentJournal === undefined ? {} : { paymentJournal: input.paymentJournal }),
     ...(input.allowRepeatPayment === true ? { allowRepeatPayment: true } : {}),
+    ...(input.spendLedger === undefined ? {} : { spendLedger: input.spendLedger }),
     maxResponseBytes: MAX_CONTENT_BYTES,
     responseBodyTimeoutMs: READ_LIMIT_MS,
     // 1.8 で正規化した id（凍結中の SDK が生の URL から作る id を使わせない）。

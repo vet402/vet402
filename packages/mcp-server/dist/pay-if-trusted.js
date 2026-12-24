@@ -90,6 +90,7 @@ import { JOURNAL_UNWRITABLE, paymentJournalNote } from "./payment-journal.js";
 import { watchSignatures } from "./signature-watch.js";
 import { SOLANA_LIVE_AUTH_SECONDS, clearLiveAuthorization, clearPendingAuthorization, hasLiveAuthorization, liveAuthorization, markPendingAuthorization, rememberLiveAuthorization, } from "./pending-payment.js";
 import { createMcpBoundedFetch } from "./mcp-bounded-fetch.js";
+import { spendSummaryExtras } from "./spend-ledger-notes.js";
 /** Solana の base58 アドレス。SDK の `payOrRefuse` がレールを決めるのと同じ形（0x でなければこれ）。 */
 export const SOLANA_PAYEE_RE = /^[1-9A-HJ-NP-Za-km-z]{32,44}$/;
 /**
@@ -145,6 +146,19 @@ export async function payIfTrusted(input) {
     const journalNote = result.signed ? paymentJournalNote() : null;
     if (journalNote !== null)
         notes.push(journalNote);
+    const spendRule = result.decision_record !== null &&
+        result.decision_record !== undefined &&
+        "spend_rule" in result.decision_record &&
+        typeof result.decision_record.spend_rule === "string"
+        ? result.decision_record.spend_rule
+        : undefined;
+    const reasonCodes = [
+        ...result.refuse_reasons,
+        ...(Array.isArray(result.decision_record?.reason_codes) ? result.decision_record.reason_codes : []),
+    ];
+    if (input.ceilingResolution !== undefined) {
+        notes.push(...spendSummaryExtras(reasonCodes, spendRule, input.ceilingResolution));
+    }
     if (notes.length > 0)
         result.summary = [result.summary, ...notes].filter(Boolean).join(" ");
     return result;
@@ -396,6 +410,7 @@ async function payIfTrustedCore(input, notes) {
             ...(input.paymentRpcUrl ? { rpcUrl: input.paymentRpcUrl } : {}),
             ...(input.paymentJournal === undefined ? {} : { paymentJournal: input.paymentJournal }),
             ...(input.allowRepeatPayment === true ? { allowRepeatPayment: true } : {}),
+            ...(input.spendLedger === undefined ? {} : { spendLedger: input.spendLedger }),
             maxResponseBytes: MAX_CONTENT_BYTES,
             responseBodyTimeoutMs: READ_LIMIT_MS,
             // 1.8 で正規化した id（凍結中の SDK が生の URL から作る id を使わせない）。

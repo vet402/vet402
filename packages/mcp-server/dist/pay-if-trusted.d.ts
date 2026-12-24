@@ -81,7 +81,8 @@
  */
 import { type CallerPolicy } from "./api-client.js";
 import { type PaidContent, type ToolPaymentState } from "./paid-content.js";
-import type { PayDecisionRecord, PayEvidencePolicy, PayPolicy, SvmPayerAccount } from "@vet402/sdk";
+import type { PayDecisionRecord, PayEvidencePolicy, PayPolicy, SpendLedger, SvmPayerAccount } from "@vet402/sdk";
+import type { MaxPerTxUsdResolution } from "./ceiling.js";
 /** Solana の base58 アドレス。SDK の `payOrRefuse` がレールを決めるのと同じ形（0x でなければこれ）。 */
 export declare const SOLANA_PAYEE_RE: RegExp;
 /**
@@ -185,6 +186,10 @@ export type PayIfTrustedInput = {
     svmPayerAddress?: string | null;
     /** 前の支払いが中身なしで済んでいる時に、もう一度買う。 */
     allowRepeatPayment?: boolean;
+    /** Shared spend ledger (both payment tools use the same instance). */
+    spendLedger?: SpendLedger;
+    /** For spend-rule refusal summaries (which ceiling stopped). */
+    ceilingResolution?: MaxPerTxUsdResolution;
 };
 type PayOrRefuseJournal = import("@vet402/sdk").SafePayJournal;
 /** ツール入力に載せる policy。SDK の `PayPolicy` から **鍵だけを除いた**形。 */
