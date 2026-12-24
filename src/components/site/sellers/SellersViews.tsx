@@ -10,6 +10,7 @@ import {
   filterSellersBySide,
   RESULT_UNSEEN_GROUP,
   sellerHeadline,
+  sellerLastBoughtHeadline,
   type SellerSideFilter,
   type FixGroup,
   type OutcomeCounts,
@@ -93,12 +94,12 @@ export const TITLE_MAX = 60;
  * 2026-09-29 第5巡: 「as of <日付>」は頁を読み出した時刻と読み違えられた。日付は最新の試行の日だと書く
  * （読み出した時刻は h1 の下と doc-head に別に出す）。
  */
-export function sellerHeading(host: string, lastAttemptAt: string | null, chain: string | null = null): string {
-  const day = lastAttemptAt && /^\d{4}-\d{2}-\d{2}/.test(lastAttemptAt) ? lastAttemptAt.slice(0, 10) : null;
+export function sellerHeading(host: string, lastBoughtAt: string | null, chain: string | null = null): string {
+  const day = lastBoughtAt && /^\d{4}-\d{2}-\d{2}/.test(lastBoughtAt) ? lastBoughtAt.slice(0, 10) : null;
   if (!day) return `${host}: x402 purchase results on Base`;
-  // 2026-12-08 監査 N-9: 最新の試行が Base 以外のとき「on Base … on Arbitrum One」と矛盾した。そのときは Base と言わない。
-  if (chain && !/^base$/i.test(chain)) return `${host}: x402 purchase results, latest attempt ${day} on ${chain}`;
-  return `${host}: x402 purchase results on Base, latest attempt ${day}`;
+  // 2026-12-08 監査 N-9: 最新の settled が Base 以外のとき「on Base … on Arbitrum One」と矛盾した。そのときは Base と言わない。
+  if (chain && !/^base$/i.test(chain)) return `${host}: x402 purchase results, last bought ${day} on ${chain}`;
+  return `${host}: x402 purchase results on Base, last bought ${day}`;
 }
 
 /** /sellers の表題（2026-09-29 第2巡: いつの結果かを日付で言う）。day は boardAsOfDay。 */
@@ -1293,8 +1294,14 @@ function OtherChainFacts({ a }: { a: OtherChainAttempt }) {
 function SellerSummaryLines({ d, revalidateSec }: { d: SellerDetail; revalidateSec: number }) {
   const s = d.summary;
   const v = d.sellerView;
-  const head = sellerHeadline(d);
+  const attemptHead = sellerHeadline(d);
   const otherLine = d.cacheView?.otherChainSummary ?? otherChainSummaryLine(d.listings);
+  const baseAttemptAt = s.lastAttemptAt;
+  const showBaseAttempt =
+    attemptHead.chain &&
+    !/^base$/i.test(attemptHead.chain) &&
+    baseAttemptAt &&
+    (!attemptHead.at || baseAttemptAt !== attemptHead.at);
   return (
     <>
       <p className="doc-p">
@@ -1310,11 +1317,12 @@ function SellerSummaryLines({ d, revalidateSec }: { d: SellerDetail; revalidateS
         By the latest attempt at each listing, whatever it was: <CountsLine c={s} notTriedWord="with no Base purchase" />.
       </p>
       <p className="doc-p text-[0.8125rem] text-brand-lift">
-        {head.at ? (
+        {attemptHead.at ? (
           <>
-            Latest attempt{head.chain ? ` on ${head.chain}` : ""}: {fmtUtc(head.at)}.{" "}
+            Latest attempt{attemptHead.chain ? ` on ${attemptHead.chain}` : ""}: {fmtUtc(attemptHead.at)}.{" "}
           </>
         ) : null}
+        {showBaseAttempt ? <>Latest attempt on Base: {fmtUtc(baseAttemptAt)}. </> : null}
         This page read the ledger at {fmtUtc(d.fetchedAt)} and reuses that read for up to{" "}
         {Math.round(revalidateSec / 60)} min. The first view after a quiet period can show an older read.
       </p>
@@ -1348,6 +1356,7 @@ export function SellerDetailView({
   pageListings,
   lostSales = null,
   lostSalesUnreadable = false,
+  lastBoughtHeadline = null,
 }: {
   detail: SellerDetail;
   page: number;
@@ -1363,6 +1372,8 @@ export function SellerDetailView({
   lostSales?: SellerLostSales | null;
   /** 30日の節だけ読めなかった。頁の残りは出す。 */
   lostSalesUnreadable?: boolean;
+  /** h1 と <title> と同じ settled の最新（全チェーン）。 */
+  lastBoughtHeadline?: { at: string | null; chain: string | null } | null;
 }) {
   const s = detail.summary;
   const { page: p, totalPages, listings: shown } = sellerListingsOnPage(detail, page, pageListings);
@@ -1374,14 +1385,14 @@ export function SellerDetailView({
   );
   const newest = detail.listings[0];
   const newestSignal = newest?.lastSellerSignal;
-  const head = sellerHeadline(detail);
+  const boughtHead = lastBoughtHeadline ?? sellerLastBoughtHeadline(detail);
   return (
     <article className="sheet sheet-wide">
       <WideColumn />
       {/* 2026-12-08 監査 r2 C−1: h1 が「on Arbitrum One」のとき上の帯が「on Base」と言って並びが食い違った。帯は網を言わない。 */}
       <DocHead title="Seller: x402 purchase results" fetched={<FetchedAt at={detail.fetchedAt} />} />
-      {/* 2026-09-29: 表題は最新の購入日つきの事実の言い方（sellerHeading）。ホスト名は長いのでどこででも折り返す。 */}
-      <h1 className="page-title mt-8 break-words [overflow-wrap:anywhere]">{sellerHeading(detail.host, head.at, head.chain)}</h1>
+      {/* 2026-12-25: h1 の日付は <title> と同じく全チェーンの最新 settled（last bought）。 */}
+      <h1 className="page-title mt-8 break-words [overflow-wrap:anywhere]">{sellerHeading(detail.host, boughtHead.at, boughtHead.chain)}</h1>
       {afterTitle}
       <SellerSummaryLines d={detail} revalidateSec={revalidateSec} />
       {afterSummary}

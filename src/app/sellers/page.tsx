@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
+import TrackedLink from "@/components/site/TrackedLink";
 import { headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { pageMetadata, breadcrumbJsonLd } from "@/lib/seo";
@@ -101,9 +102,14 @@ export default async function SellersPage({ searchParams }: { searchParams: Prom
           </p>
         ) : null}
         <p className="doc-p">
-          <Link href="/sellers/plan#free-remeasure" className="doc-link">
+          <TrackedLink
+            href="/sellers/plan#free-remeasure"
+            event="seller_plan_click"
+            props={{ target: "sellers_index" }}
+            className="doc-link"
+          >
             Ask for a free re-measure
-          </Link>
+          </TrackedLink>
         </p>
         <h2 className="sec-head">Whose side, and how to object</h2>
         <p className="doc-p">
