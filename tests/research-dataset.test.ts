@@ -417,7 +417,7 @@ test("all months carry delivery columns: the bundle keeps them, the dictionary n
   assert.doesNotThrow(() => assertPublicEnglishSurface(reproduce));
 });
 
-test("a period that mixes old and new freezes uses the 22 export columns for every month", () => {
+test("a period that mixes old and new freezes uses the 21 export columns for every month", () => {
   const period = parseResearchPeriod("2026-Q4");
   assert.equal(period.ok, true);
   if (!period.ok) return;
@@ -428,7 +428,7 @@ test("a period that mixes old and new freezes uses the 22 export columns for eve
   for (const line of csv.trimEnd().split("\n").slice(1)) {
     assert.equal(line.split(",").length, EXPORT_CSV_COLUMNS.length);
   }
-  // 新しい月の行は、配達の列を除けば 22 列の凍結と同じ行になる。
+  // 新しい月の行は、配達の列を除けば 21 列の凍結と同じ行になる。
   const plain = monthInput("2026-11", "41");
   assert.equal(csv.split("\n")[2], plain.csvBody.trimEnd());
   assert.match(bundle.files["REPRODUCE.md"]!, /Rebuild before/);

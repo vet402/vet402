@@ -1,4 +1,4 @@
-// GET /api/v1/observatory/export.csv の列構成（既定 22 列 + 任意の末尾列）。
+// GET /api/v1/observatory/export.csv の列構成（既定 21 列 + 任意の末尾列）。
 import { EXPORT_CSV_COLUMNS, EXPORT_CSV_COLUMNS_SINCE_2026_11_17 } from "@/lib/observatory/export-columns";
 import { erc8004AgentColumnSql } from "@/lib/observatory/erc8004-export-agent";
 import {
@@ -21,7 +21,7 @@ export type LedgerExportCsvShape = {
 /**
  * `?include=erc8004_agent` のときだけ末尾に erc8004_agent を足す。
  * 2026-12-08: `?include=async_result` のときだけ末尾に result_unseen・async_result を足す（async-result-public.ts）。
- * include は 1 つだけ受ける（両方は同時に付かない）。既定の 22 列は変えない。
+ * include は 1 つだけ受ける（両方は同時に付かない）。既定の 21 列は変えない。
  */
 export function ledgerExportCsvShape(includeErc8004Agent: boolean, includeAsyncResult = false): LedgerExportCsvShape {
   if (includeAsyncResult) {

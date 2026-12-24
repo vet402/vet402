@@ -105,11 +105,6 @@ const COLUMN_META: Record<(typeof EXPORT_CSV_COLUMNS)[number], { meaning: string
       "Byte length of the paid response body vet402 read. 0 means an empty body was read. Blank when the row holds no record.",
     unit: "bytes",
   },
-  endpoint_id: {
-    meaning:
-      "Listing id for the purchase (a UUID). Same value as /observatory/e/<id> and the endpoint the decision reads. Carries no payer, payee or amount.",
-    unit: null,
-  },
 };
 
 /** 2026-11-30 以降の凍結が末尾に持つ配達の 3 列（delivery.csv の同名の列と同じ値）。 */

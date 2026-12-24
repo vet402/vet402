@@ -35,10 +35,10 @@ const read = (p: string) => readFileSync(join(ROOT, p), "utf8");
 const EMPTY_SHA = createHash("sha256").update(new Uint8Array(0)).digest("hex");
 
 test("列: 末尾に response_sha256 / response_bytes（既存 19 列はそのまま）", () => {
-  assert.equal(EXPORT_CSV_COLUMNS.length, 22);
+  assert.equal(EXPORT_CSV_COLUMNS.length, 21);
   assert.deepEqual(EXPORT_CSV_COLUMNS.slice(18, 19), ["l2_reading"]);
   assert.deepEqual([...EXPORT_CSV_COLUMNS_SINCE_2026_11_24], ["response_sha256", "response_bytes"]);
-  assert.deepEqual(EXPORT_CSV_COLUMNS.slice(-3), ["response_sha256", "response_bytes", "endpoint_id"]);
+  assert.deepEqual(EXPORT_CSV_COLUMNS.slice(-2), ["response_sha256", "response_bytes"]);
   assert.deepEqual(EXPORT_CSV_COLUMNS.slice(0, 19), [
     "attempted_at",
     "resource_key",

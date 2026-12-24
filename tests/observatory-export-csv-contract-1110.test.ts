@@ -42,14 +42,13 @@ const FROZEN_CSV_COLUMNS = [
   "l2_reading",
   "response_sha256",
   "response_bytes",
-  "endpoint_id",
 ] as const;
 
 const FROZEN_CSV_HEADER_LINE = FROZEN_CSV_COLUMNS.join(",");
 const EXPORT_CONTENT_TYPE = "text/csv; charset=utf-8";
 
-test("凍結: 列名と順序は 22 列・export-columns.ts の EXPORT_CSV_COLUMNS と同じ", () => {
-  assert.equal(FROZEN_CSV_COLUMNS.length, 22);
+test("凍結: 列名と順序は 21 列・export-columns.ts の EXPORT_CSV_COLUMNS と同じ", () => {
+  assert.equal(FROZEN_CSV_COLUMNS.length, 21);
   assert.deepEqual([...EXPORT_CSV_COLUMNS], [...FROZEN_CSV_COLUMNS]);
   assert.equal(FROZEN_CSV_HEADER_LINE, EXPORT_CSV_COLUMNS.join(","));
 });

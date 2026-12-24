@@ -67,19 +67,13 @@ export const EXPORT_CSV_COLUMNS_SINCE_2026_09_29_B = ["l2_reading"] as const;
 export const EXPORT_CSV_COLUMNS_SINCE_2026_11_24 = ["response_sha256", "response_bytes"] as const;
 
 /**
- * 2026-12-25: その購入の出品 id（x402_l1_purchases.endpoint_id）。記録頁 `/observatory/e/<id>` と同じ
- * 公開してよい UUID。判定・/purchases・台帳の行の付け方はこの id で行う。
- */
-export const EXPORT_CSV_COLUMNS_SINCE_2026_12_25 = ["endpoint_id"] as const;
-
-/**
  * 2026-11-17（段階 B）: ERC-8004 Identity Registry の agent 番号（CAIP）。
  * 既定の export には含めない。`?include=erc8004_agent` のときだけ末尾に付く。
  * payTo と owner / agentWallet の完全一致があった行だけ。形式は eip155:8453:94639。
  */
 export const EXPORT_CSV_COLUMNS_SINCE_2026_11_17 = ["erc8004_agent"] as const;
 
-/** クエリでだけ付く列（既定の 22 列の契約には入れない）。 */
+/** クエリでだけ付く列（既定の 21 列の契約には入れない）。 */
 export const EXPORT_CSV_OPTIONAL_COLUMNS = [...EXPORT_CSV_COLUMNS_SINCE_2026_11_17] as const;
 
 /** 列を足したら openapi・methodology・llms.txt の説明にも名前で出す（tests/export-request-body.test.ts）。 */
@@ -89,7 +83,6 @@ export const EXPORT_CSV_COLUMNS_ADDED = [
   ...EXPORT_CSV_COLUMNS_SINCE_2026_09_29,
   ...EXPORT_CSV_COLUMNS_SINCE_2026_09_29_B,
   ...EXPORT_CSV_COLUMNS_SINCE_2026_11_24,
-  ...EXPORT_CSV_COLUMNS_SINCE_2026_12_25,
 ] as const;
 
 export const EXPORT_CSV_COLUMNS = [...COLUMNS_UNTIL_2026_09_17, ...EXPORT_CSV_COLUMNS_ADDED] as const;
@@ -112,5 +105,4 @@ export const EXPORT_CSV_COLUMN_NOTES =
   "confirmed_units = units vet402 re-read on-chain as transferred (spent_units on settled rows, 0 on every other row, " +
   "including settle_claimed rows awaiting re-read); " +
   "purchase_id = the purchase's id, the subject_id of its rows in /api/v1/observatory/corrections; " +
-  "l2_reading = l2_schema read again with today's rules (the value the record page and the decision use; l2_schema keeps the value recorded at the time); " +
-  "endpoint_id = the listing id for the purchase (same as /observatory/e/<id>). Full column definitions: https://vet402.com/openapi.yaml";
+  "l2_reading = l2_schema read again with today's rules (the value the record page and the decision use; l2_schema keeps the value recorded at the time). Full column definitions: https://vet402.com/openapi.yaml";

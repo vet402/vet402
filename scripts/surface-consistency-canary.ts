@@ -50,7 +50,7 @@ import {
   type SurfaceTally,
 } from "../src/lib/surface-canary/compare";
 import { isRetryableStatus, retryBackoffMs } from "../src/lib/surface-canary/retry";
-import { buildLedgerIndex } from "../src/lib/surface-canary/ledger";
+import { buildLedgerIndex, buildResourceNetworkEndpointCounts, ledgerPlacementAmbiguous } from "../src/lib/surface-canary/ledger";
 import { buildPools, PoolCursor, seedFor, TYPES_FOR_VERDICT, type Candidate, type SampleType } from "../src/lib/surface-canary/sample";
 // MCP の道具が叩く呼び出しそのもの（index.ts はサーバを起動するので import しない。応答の写し方は下の mcpView）。
 import { resourceDecision } from "../packages/mcp-server/src/resource-decision";
@@ -198,6 +198,7 @@ function listingReader(csv: Csvs, tally: SurfaceTally) {
   const l0ById = new Map(csv.l0.map((r) => [r.endpoint_id, r]));
   // 台帳の行の付け方は src/lib/surface-canary/ledger.ts（判定・/purchases と同じく endpoint 単位。別のチェーンで買った行も含む）。
   const ledgerIndex = buildLedgerIndex({ l0: csv.l0, ledger: csv.ledger.rows });
+  const endpointCounts = buildResourceNetworkEndpointCounts(csv.l0);
   const hostEndpoints = new Map<string, Map<string, string>>();
   const sellerPages = new Map<string, { page: number; listings: Map<string, SellerListing>; hasNext: boolean }[]>();
 
@@ -288,6 +289,7 @@ function listingReader(csv: Csvs, tally: SurfaceTally) {
       record,
       ledgerRows: { ok: true, value: ledger.rows },
       ledgerUnplaced: ledger.unplaced,
+      ledgerPlacementAmbiguous: ledgerPlacementAmbiguous(endpointCounts, c),
       ledgerRetrievedAt: csv.ledger.retrievedAt,
       l0Row: l0Row ? { ok: true, value: l0Row } : { ok: "n/a", why: "not in l0 export" },
     };
