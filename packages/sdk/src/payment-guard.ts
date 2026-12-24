@@ -652,7 +652,7 @@ export async function claimPayment(ctx: GuardContext): Promise<{ earlier: Earlie
       if (ctx.named) {
         row.inFlight = false;
         row.settled = true;
-      } else memoryRelease();
+      } else live.delete(memoryKey(ctx));
     },
     hold: async ({ settled, txHash }) => {
       row.inFlight = false;
@@ -667,7 +667,7 @@ export async function claimPayment(ctx: GuardContext): Promise<{ earlier: Earlie
     dead: async () => {
       await save({ state: "failed" });
       await finishLedgerRow(ctx, row, "released");
-      memoryRelease();
+      live.delete(memoryKey(ctx));
     },
     record: () => row.record,
     ledgerNotices: () => row.ledgerNotices,

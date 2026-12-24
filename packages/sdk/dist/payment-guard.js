@@ -528,7 +528,7 @@ export async function claimPayment(ctx) {
                 row.settled = true;
             }
             else
-                memoryRelease();
+                live.delete(memoryKey(ctx));
         },
         hold: async ({ settled, txHash }) => {
             row.inFlight = false;
@@ -539,7 +539,7 @@ export async function claimPayment(ctx) {
         dead: async () => {
             await save({ state: "failed" });
             await finishLedgerRow(ctx, row, "released");
-            memoryRelease();
+            live.delete(memoryKey(ctx));
         },
         record: () => row.record,
         ledgerNotices: () => row.ledgerNotices,

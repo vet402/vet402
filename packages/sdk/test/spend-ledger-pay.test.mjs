@@ -399,7 +399,7 @@ test("§7 test 24: finish write failure still returns paid body", async () => {
     chainCheckMs: 0,
   });
   assert.equal(r.signed, true);
-  assert.ok(r.status === "paid" || r.status === "failed");
+  assert.equal(r.status, "paid");
   assert.ok(r.response !== null && r.response !== undefined);
   const body = await r.response.json();
   assert.deepEqual(body, { ok: true });
@@ -1697,6 +1697,9 @@ test("max_per_day reconcile keeps pending when chain rpc is down", async () => {
   });
   assert.equal(r.signed, false);
   assert.equal(signs.length, 0);
+  assert.ok(r.decision?.reason_codes?.includes("spend_rule_refused"), JSON.stringify(r.decision?.reason_codes));
+  const kept = JSON.parse(readFileSync(join(dir, "ledger-v1.json"), "utf8"));
+  assert.deepEqual(kept.rows.map((row) => row.state), ["reserved"]);
 });
 
 function decisionBodyForPayChecked() {
