@@ -12,6 +12,8 @@ import { BILLING_PLANS, isStripeConfigured } from "@/lib/billing/plans";
 import { SITE_URL } from "@/lib/site-url";
 import { isPublicExplorerTxUrl } from "@/lib/observatory/chains";
 import { FindDelivered } from "@/components/site/home/FindDelivered";
+import { HomeCapabilities } from "@/components/site/home/HomeCapabilities";
+import { HomeUpdatesTeaser } from "@/components/site/home/HomeUpdatesTeaser";
 import { FindFieldLink } from "@/components/site/home/FindFieldLink";
 import { HOME_CHECK_BUTTON, HOME_FIND_BUTTON, HOME_H1, HOME_OG_TITLE } from "@/lib/og/home-copy";
 import { homeDescription } from "@/lib/observatory/public-settled-count";
@@ -71,30 +73,6 @@ function daysBetween(fromIso: string, toIso: string): number | null {
   return Math.floor((b - a) / 86_400_000);
 }
 
-const ENTRY_CARDS = [
-  {
-    title: "Before you pay",
-    sentence: "Check what a seller delivered before an agent signs.",
-    href: "/#lp-paste-url",
-    event: "entry_before_pay" as const,
-    linkLabel: "Check a seller",
-  },
-  {
-    title: "While you pay",
-    sentence: "The spend guard in @vet402/sdk caps each payment and refuses when a rule fails.",
-    // 2026-11-10: #quickstart は判定 API の curl の手順で、spend guard の説明は #packages にある。
-    href: "/docs/api#packages",
-    event: "entry_while_pay" as const,
-    linkLabel: "Spend guard in the SDK",
-  },
-  {
-    title: "After you pay",
-    sentence: "Public records list each purchase with its transaction and what came back.",
-    href: "/observatory",
-    event: "entry_after_pay" as const,
-    linkLabel: "Observatory",
-  },
-] as const;
 
 
 const FOOT_MAIN = [
@@ -426,17 +404,8 @@ export default async function Home({ searchParams }: HomeProps) {
           <h2 id="lp-entries" className={s.h2}>
             Before, while, after paying
           </h2>
-          <ul className={s.moments}>
-            {ENTRY_CARDS.map((card) => (
-              <li key={card.href}>
-                <TrackedLink href={card.href} event={card.event} className={s.moment}>
-                  <span className={s.linkName}>{card.title}</span>
-                  <span className={s.linkTag}>{card.sentence}</span>
-                  <span className={`${s.linkTag} ${s.linkCta}`}>{card.linkLabel}</span>
-                </TrackedLink>
-              </li>
-            ))}
-          </ul>
+          <HomeCapabilities s={s} />
+          <HomeUpdatesTeaser s={s} />
           {ledger && readAt ? (
             <div className={`${s.heroFacts} ${s.liveData}`}>
               <p className={s.readAt}>
