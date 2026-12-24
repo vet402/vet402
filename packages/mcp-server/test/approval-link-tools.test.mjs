@@ -462,12 +462,14 @@ test("#35 ineligible refusals perform zero approval MCP calls", async () => {
           assert.ok(sp.payload.reason_codes.includes("spend_rule_refused"), reason);
           assert.equal(sp.payload.spend_rule, spendRule, reason);
         } else {
+          // safe_pay stops at the seller check before the spend rule is read, so there is no spend refusal to explain.
           const sp = await callMcpTool("safe_pay", { url: SHARED_URL, maxUsd: 0.06 }, env, flowOpts);
           assert.equal(sp.signCount, 0, reason);
           assert.equal(sp.payload.approval_error, undefined, reason);
           assert.ok(sp.payload.reason_codes.includes("payee_recommendation_not_allow"), reason);
           assertNoApprovalLink(sp.payload);
         }
+        assert.equal(mock.state.calls, 0, `${reason} after safe_pay`);
       } finally {
         await seller.close();
       }
@@ -621,8 +623,10 @@ test("#36 approval_error mapping for MCP failures keeps hold on timeout only", a
 
   const { spendDir: spendDirT, rulesPath: rulesPathT } = spendLayout();
   const mockTimeout = await startMockPublicApprovalMcp(() => new Promise(() => {}));
+  // One seller address for both tools, so this is the same request.
+  const sellerT = await startPinnedSeller();
   try {
-    const envT = baseEnv(spendDirT, rulesPathT, mockTimeout);
+    const envT = { ...baseEnv(spendDirT, rulesPathT, mockTimeout), VOUCH_TEST_CANONICAL_SELLER_URL: sellerT.sellerUrl };
     const timeoutOpts = {
       payFlow: true,
       sellerUsd: 0.06,
@@ -632,10 +636,13 @@ test("#36 approval_error mapping for MCP failures keeps hold on timeout only", a
     const pitT = await callMcpTool("pay_if_trusted", PIT_ARGS, envT, timeoutOpts);
     const spT = await callMcpTool("safe_pay", { url: SHARED_URL, maxUsd: 0.06 }, envT, timeoutOpts);
     assert.equal(pitT.payload.approval_error, "unreachable");
-    assert.equal(spT.payload.approval_error, "unreachable");
+    assert.equal(spT.payload.approval_error, "approval_pending");
+    assert.deepEqual([pitT.signCount, spT.signCount], [0, 0]);
+    assert.equal(mockTimeout.state.calls, 1, "the other tool must not ask again after a late answer");
     const ledgerT = parseSpendLedgerFile(JSON.parse(readFileSync(join(spendDirT, "ledger-v1.json"), "utf8")));
-    assert.ok(ledgerT.rows.some((r) => r.kind === "approval_hold" && r.state === "reserved"));
+    assert.equal(ledgerT.rows.filter((r) => r.kind === "approval_hold" && r.state === "reserved").length, 1);
   } finally {
+    await sellerT.close();
     await mockTimeout.close();
   }
 
@@ -815,7 +822,7 @@ test("#39 unreadable spend dir yields hold_unwritable without approval MCP calls
   }
 });
 
-test("concurrent waiter gets unreachable with notaurl after peer drops hold on rate limit", async () => {
+test("concurrent calls with an invalid approval MCP URL both get unreachable, sign nothing and leave no hold", async () => {
   const { spendDir, rulesPath } = spendLayout();
   let calls = 0;
   const mock = await startMockPublicApprovalMcp(async () => {
@@ -836,6 +843,7 @@ test("concurrent waiter gets unreachable with notaurl after peer drops hold on r
       callMcpTool("pay_if_trusted", PIT_ARGS, env, { payFlow: true, sellerUsd: 0.06, timeoutMs: 25_000 }),
     ]);
     assert.equal(calls, 0);
+    assert.deepEqual([sp.signCount, pit.signCount], [0, 0]);
     for (const payload of [sp.payload, pit.payload]) {
       assert.equal(payload.approval_error, "unreachable");
       assert.equal(payload.approval, null);

@@ -48,8 +48,8 @@ const MUTATIONS = [
     desc: "skip approval_pending reuse and call MCP again",
     apply: (s) =>
       s.replace(
-        "      if (stored !== null) {\n        return {",
-        "      if (false && stored !== null) {\n        return {",
+        "        if (stored !== null) {\n          return {",
+        "        if (false && stored !== null) {\n          return {",
       ),
   },
   {
@@ -84,7 +84,13 @@ function runTests() {
 
 let failures = 0;
 for (const m of MUTATIONS) {
-  writeFileSync(TARGET, m.apply(original), "utf8");
+  const mutated = m.apply(original);
+  if (mutated === original) {
+    console.error(`${m.id}: the source no longer has the text this mutation replaces`);
+    failures += 1;
+    continue;
+  }
+  writeFileSync(TARGET, mutated, "utf8");
   const build = spawnSync("npm", ["run", "build"], { cwd: ROOT, encoding: "utf8", timeout: TIMEOUT_MS });
   if (build.status !== 0) {
     console.error(`${m.id}: build failed after mutation`);
@@ -104,7 +110,7 @@ for (const m of MUTATIONS) {
 }
 
 if (failures > 0) {
-  console.error(`${failures} mutation(s) survived`);
+  console.error(`${failures} mutation(s) survived or could not run`);
   process.exit(1);
 }
 console.log(`all ${MUTATIONS.length} mutations killed`);
