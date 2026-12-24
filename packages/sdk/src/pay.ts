@@ -19,6 +19,7 @@ import { DEFAULT_API_URL, DEFAULT_REQUEST_TIMEOUT_MS } from "./index.js";
 import {
   DEFAULT_MAX_PER_TX_USD,
   payOrRefuse,
+  type PayOrRefuseBaseInput,
   type PayOrRefuseResult,
   type PayPolicy,
   type PayReceipt,
@@ -107,6 +108,8 @@ export type PayOptions = {
   spendLedger?: SpendLedger;
   /** Linked job keys for cross-URL pending checks (sha256 hex). */
   jobKeys?: string[];
+  quotedAccept?: PayOrRefuseBaseInput["quotedAccept"];
+  findBuy?: PayOrRefuseBaseInput["findBuy"];
 };
 
 export type PayStatus = "paid" | "refused" | "failed" | "no_payment_required";
@@ -477,6 +480,8 @@ export async function pay(url: string | URL, init: RequestInit | undefined, opti
     ...(options.decisionStore === undefined ? {} : { decisionStore: options.decisionStore }),
     ...(options.spendLedger === undefined ? {} : { spendLedger: options.spendLedger }),
     ...(options.jobKeys === undefined ? {} : { jobKeys: options.jobKeys }),
+    ...(options.quotedAccept === undefined ? {} : { quotedAccept: options.quotedAccept }),
+    ...(options.findBuy === undefined ? {} : { findBuy: options.findBuy }),
   });
 
   return {

@@ -1,0 +1,342 @@
+/**
+ * quoteFindAndBuy / buyFindAndBuy: vet402 find with a quote step, then at most one signed payment per job.
+ * GET, no request body, Base USDC only. Buy requires a working spend ledger.
+ */
+import { DEFAULT_API_URL } from "./index.js";
+import { findBuyJobKeySha256, jobFingerprintFromKey, normalizeFindBuySource, } from "./find-buy-job.js";
+import { resolveMaxPerTxUsd, usdToMicrosFloor } from "./find-buy-ceiling.js";
+import { probeSellerQuote402 } from "./find-buy-quote-probe.js";
+import { createFindBuyQuoteStore, QUOTE_TTL_MS, quoteMatchesJob, validateQuoteId, } from "./file-find-buy-quote-store.js";
+import { DEFAULT_SAFE_PAY_CHECK_TIMEOUT_MS, safePay } from "./safe-pay.js";
+import { clientIdentityHeaders } from "./user-agent.js";
+const MAX_CANDIDATES = 2;
+function isObject(v) {
+    return typeof v === "object" && v !== null && !Array.isArray(v);
+}
+function hostOf(url) {
+    try {
+        return new URL(url).host;
+    }
+    catch {
+        return "";
+    }
+}
+function microsToUsdDisplay(micros) {
+    return Number(BigInt(micros)) / 1_000_000;
+}
+function rowsOf(body) {
+    if (!Array.isArray(body.alternatives))
+        return [];
+    const out = [];
+    const seen = new Set();
+    for (const row of body.alternatives) {
+        if (!isObject(row) || typeof row.url !== "string")
+            continue;
+        try {
+            const u = new URL(row.url);
+            if (u.protocol !== "https:")
+                continue;
+            if (u.username || u.password)
+                continue;
+            u.hash = "";
+            const key = u.toString();
+            if (seen.has(key))
+                continue;
+            seen.add(key);
+            out.push(key);
+        }
+        catch {
+            /* skip */
+        }
+    }
+    return out;
+}
+function refuseBuy(codes) {
+    return {
+        status: "refused",
+        finalUrl: null,
+        spentUsd: 0,
+        reasonCodes: codes,
+        paymentState: "not_paid",
+        quoteBound: false,
+    };
+}
+export async function quoteFindAndBuy(source, options) {
+    const norm = normalizeFindBuySource(source);
+    const payer = String(options.account.address);
+    const jobKey = await findBuyJobKeySha256(payer, source);
+    const fetchFn = options.fetch ?? globalThis.fetch;
+    const apiBase = (options.apiUrl ?? DEFAULT_API_URL).replace(/\/$/, "");
+    const checkTimeoutMs = options.checkTimeoutMs ?? DEFAULT_SAFE_PAY_CHECK_TIMEOUT_MS;
+    const cap = resolveMaxPerTxUsd(options.maxUsd, options.maxPerTxCeilingUsd);
+    const maxMicros = usdToMicrosFloor(cap.effective);
+    const maxCandidates = Math.min(options.maxCandidates ?? MAX_CANDIDATES, MAX_CANDIDATES);
+    const params = new URLSearchParams();
+    params.set(norm.kind, norm.value);
+    let found;
+    try {
+        found = await fetchFn(`${apiBase}/find?${params.toString()}`, {
+            method: "GET",
+            headers: clientIdentityHeaders(),
+            signal: AbortSignal.timeout(checkTimeoutMs),
+        });
+    }
+    catch {
+        return {
+            quoteId: "",
+            jobFingerprint: jobFingerprintFromKey(jobKey),
+            selected: null,
+            alternatives: [],
+            expiresAt: new Date().toISOString(),
+            protectRefund: "unknown",
+            reasonCodes: ["find_unavailable"],
+        };
+    }
+    if (!found.ok) {
+        return {
+            quoteId: "",
+            jobFingerprint: jobFingerprintFromKey(jobKey),
+            selected: null,
+            alternatives: [],
+            expiresAt: new Date().toISOString(),
+            protectRefund: "unknown",
+            reasonCodes: ["find_unavailable"],
+        };
+    }
+    const parsed = (await found.json().catch(() => null));
+    if (!isObject(parsed)) {
+        return {
+            quoteId: "",
+            jobFingerprint: jobFingerprintFromKey(jobKey),
+            selected: null,
+            alternatives: [],
+            expiresAt: new Date().toISOString(),
+            protectRefund: "unknown",
+            reasonCodes: ["find_unavailable"],
+        };
+    }
+    const urls = rowsOf(parsed);
+    if (urls.length === 0) {
+        return {
+            quoteId: "",
+            jobFingerprint: jobFingerprintFromKey(jobKey),
+            selected: null,
+            alternatives: [],
+            expiresAt: new Date().toISOString(),
+            protectRefund: "unknown",
+            reasonCodes: ["find_empty"],
+        };
+    }
+    const store = createFindBuyQuoteStore(options.spendDir);
+    const now = Date.now();
+    const quoteId = crypto.randomUUID();
+    const selectedUrls = urls.slice(0, maxCandidates);
+    const alternatives = [];
+    let selected = null;
+    for (const url of selectedUrls) {
+        const probe = await probeSellerQuote402(url, fetchFn);
+        if (probe.ok === false) {
+            alternatives.push({ url, host: hostOf(url), quoteStatus: probe.reason });
+            continue;
+        }
+        const micros = BigInt(probe.accept.amount);
+        if (micros > maxMicros) {
+            alternatives.push({ url, host: hostOf(url), quoteStatus: "skipped_cap" });
+            continue;
+        }
+        if (selected === null) {
+            selected = {
+                url,
+                host: hostOf(url),
+                amountUsd: microsToUsdDisplay(probe.accept.amount),
+                amountMicros: probe.accept.amount,
+                payTo: probe.accept.payTo,
+                network: probe.accept.network,
+                asset: probe.accept.asset,
+            };
+        }
+        else {
+            alternatives.push({ url, host: hostOf(url), quoteStatus: "probed" });
+        }
+    }
+    const file = {
+        version: 1,
+        quoteId,
+        jobFingerprint: jobFingerprintFromKey(jobKey),
+        jobKey,
+        payer,
+        source: norm,
+        createdAtMs: now,
+        expiresAtMs: now + QUOTE_TTL_MS,
+        consumed: false,
+        selected: selected
+            ? {
+                url: selected.url,
+                host: selected.host,
+                amountMicros: selected.amountMicros,
+                payTo: selected.payTo,
+                network: selected.network,
+                asset: selected.asset,
+            }
+            : null,
+    };
+    await store.write(file);
+    return {
+        quoteId,
+        jobFingerprint: file.jobFingerprint,
+        selected,
+        alternatives,
+        expiresAt: new Date(file.expiresAtMs).toISOString(),
+        protectRefund: "unknown",
+        reasonCodes: selected ? [] : ["find_empty"],
+    };
+}
+export async function buyFindAndBuy(source, options) {
+    if (!options.spendLedger) {
+        return refuseBuy(["spend_ledger_unreadable"]);
+    }
+    const norm = normalizeFindBuySource(source);
+    const payer = String(options.account.address);
+    const jobKey = await findBuyJobKeySha256(payer, source);
+    const fetchFn = options.fetch ?? globalThis.fetch;
+    const apiBase = (options.apiUrl ?? DEFAULT_API_URL).replace(/\/$/, "");
+    const checkTimeoutMs = options.checkTimeoutMs ?? DEFAULT_SAFE_PAY_CHECK_TIMEOUT_MS;
+    const cap = resolveMaxPerTxUsd(options.maxUsd, options.maxPerTxCeilingUsd);
+    const store = createFindBuyQuoteStore(options.spendDir);
+    const quoteBound = options.quoteId !== undefined;
+    let quotedAccept;
+    let payUrl = null;
+    let maxMicros = usdToMicrosFloor(cap.effective);
+    let quoteIssuedAt;
+    let findBuy = { jobKey };
+    if (options.quoteId !== undefined) {
+        if (!validateQuoteId(options.quoteId)) {
+            return refuseBuy(["quote_stale"]);
+        }
+        const quote = await store.read(options.quoteId);
+        if (quote === null)
+            return refuseBuy(["quote_stale"]);
+        if (quote.consumed)
+            return refuseBuy(["quote_stale"]);
+        if (Date.now() > quote.expiresAtMs)
+            return refuseBuy(["quote_expired"]);
+        if (!quoteMatchesJob(quote, payer, source))
+            return refuseBuy(["quote_job_mismatch"]);
+        if (quote.selected === null)
+            return refuseBuy(["quote_stale"]);
+        quotedAccept = {
+            payTo: quote.selected.payTo,
+            asset: quote.selected.asset,
+            network: quote.selected.network,
+            maxAmountMicros: quote.selected.amountMicros,
+        };
+        const quoteCap = BigInt(quote.selected.amountMicros);
+        if (quoteCap < maxMicros)
+            maxMicros = quoteCap;
+        payUrl = quote.selected.url;
+        quoteIssuedAt = quote.createdAtMs;
+        findBuy = { jobKey, quoteIssuedAtMs: quoteIssuedAt };
+        const marked = await store.markConsumed(options.quoteId);
+        if (!marked)
+            return refuseBuy(["quote_stale"]);
+    }
+    const session = options.sessionSpend;
+    const maxUsd = Number(maxMicros) / 1_000_000;
+    if (session && !session.tryReserve(maxUsd)) {
+        return refuseBuy(["spend_rule_refused"]);
+    }
+    try {
+        if (payUrl === null) {
+            const params = new URLSearchParams();
+            params.set(norm.kind, norm.value);
+            const found = await fetchFn(`${apiBase}/find?${params.toString()}`, {
+                method: "GET",
+                headers: clientIdentityHeaders(),
+                signal: AbortSignal.timeout(checkTimeoutMs),
+            });
+            if (!found.ok)
+                return refuseBuy(["find_unavailable"]);
+            const body = (await found.json().catch(() => null));
+            if (!isObject(body))
+                return refuseBuy(["find_unavailable"]);
+            const urls = rowsOf(body);
+            if (urls.length === 0)
+                return refuseBuy(["find_empty"]);
+            payUrl = urls[0] ?? null;
+        }
+        if (payUrl === null)
+            return refuseBuy(["find_empty"]);
+        const amountUsd = maxUsd;
+        const result = await safePay(payUrl, undefined, {
+            account: options.account,
+            maxUsd: amountUsd,
+            maxAttempts: 1,
+            fallback: "off",
+            fetch: fetchFn,
+            checkTimeoutMs,
+            spendLedger: options.spendLedger,
+            jobKeys: [jobKey],
+            network: "base",
+            ...(options.apiKey === undefined ? {} : { apiKey: options.apiKey }),
+            ...(options.allowWarn === undefined ? {} : { allowWarn: options.allowWarn }),
+            ...(options.rpcUrl === undefined ? {} : { rpcUrl: options.rpcUrl }),
+            ...(quotedAccept === undefined ? {} : { quotedAccept }),
+            ...(findBuy === undefined ? {} : { findBuy }),
+        });
+        const signed = result.attempts.some((a) => a.signed);
+        const spent = result.spentUsd;
+        if (session) {
+            if (signed)
+                session.release(maxUsd - spent);
+            else
+                session.release(maxUsd);
+        }
+        if (!signed && result.status === "no_payment_required") {
+            return {
+                status: "no_payment_required",
+                finalUrl: result.finalUrl,
+                spentUsd: 0,
+                reasonCodes: result.reasonCodes,
+                paymentState: "not_paid",
+                quoteBound,
+            };
+        }
+        if (!signed) {
+            return {
+                status: "refused",
+                finalUrl: null,
+                spentUsd: 0,
+                reasonCodes: result.reasonCodes,
+                paymentState: result.paymentState,
+                quoteBound,
+            };
+        }
+        if (result.status === "no_payment_required") {
+            return {
+                status: "no_payment_required",
+                finalUrl: result.finalUrl,
+                spentUsd: 0,
+                reasonCodes: result.reasonCodes,
+                paymentState: "not_paid",
+                quoteBound,
+            };
+        }
+        const stop = result.status === "paid" ? "paid" : "paid_outcome_unknown";
+        return {
+            status: stop,
+            finalUrl: result.finalUrl,
+            spentUsd: spent,
+            reasonCodes: result.reasonCodes,
+            paymentState: result.paymentState,
+            quoteBound,
+        };
+    }
+    catch {
+        if (session)
+            session.release(maxUsd);
+        return refuseBuy(["spend_ledger_unreadable"]);
+    }
+}
+export { createFindBuyQuoteStore };
+export { createSessionSpendReserve } from "./session-spend-reserve.js";
+export { resolveMaxPerTxUsd } from "./find-buy-ceiling.js";

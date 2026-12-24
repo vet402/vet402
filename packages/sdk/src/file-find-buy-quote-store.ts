@@ -1,0 +1,119 @@
+import type { FindBuySource } from "./find-buy-job.js";
+
+export const QUOTE_TTL_MS = 10 * 60 * 1000;
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+
+export type FindBuyQuoteSelected = {
+  url: string;
+  host: string;
+  amountMicros: string;
+  payTo: string;
+  network: string;
+  asset: string;
+};
+
+export type FindBuyQuoteFile = {
+  version: 1;
+  quoteId: string;
+  jobFingerprint: string;
+  jobKey: string;
+  payer: string;
+  source: { kind: "q" | "url"; value: string };
+  createdAtMs: number;
+  expiresAtMs: number;
+  consumed: boolean;
+  selected: FindBuyQuoteSelected | null;
+};
+
+function isObject(v: unknown): v is Record<string, unknown> {
+  return typeof v === "object" && v !== null && !Array.isArray(v);
+}
+
+function parseSelected(raw: unknown): FindBuyQuoteSelected | null {
+  if (!isObject(raw)) return null;
+  const { url, host, amountMicros, payTo, network, asset } = raw;
+  if (
+    typeof url !== "string"
+    || typeof host !== "string"
+    || typeof amountMicros !== "string"
+    || typeof payTo !== "string"
+    || typeof network !== "string"
+    || typeof asset !== "string"
+    || !/^[0-9]+$/.test(amountMicros)
+  ) {
+    return null;
+  }
+  return { url, host, amountMicros, payTo, network, asset };
+}
+
+export function parseFindBuyQuoteFile(raw: unknown): FindBuyQuoteFile | null {
+  if (!isObject(raw) || raw.version !== 1) return null;
+  if (typeof raw.quoteId !== "string" || !UUID_RE.test(raw.quoteId)) return null;
+  if (typeof raw.jobFingerprint !== "string" || typeof raw.jobKey !== "string") return null;
+  if (typeof raw.payer !== "string" || typeof raw.createdAtMs !== "number" || typeof raw.expiresAtMs !== "number") return null;
+  if (typeof raw.consumed !== "boolean") return null;
+  if (!isObject(raw.source) || (raw.source.kind !== "q" && raw.source.kind !== "url")) return null;
+  if (typeof raw.source.value !== "string") return null;
+  const selected = raw.selected === null ? null : parseSelected(raw.selected);
+  if (raw.selected !== null && selected === null) return null;
+  return {
+    version: 1,
+    quoteId: raw.quoteId,
+    jobFingerprint: raw.jobFingerprint,
+    jobKey: raw.jobKey,
+    payer: raw.payer,
+    source: { kind: raw.source.kind, value: raw.source.value },
+    createdAtMs: raw.createdAtMs,
+    expiresAtMs: raw.expiresAtMs,
+    consumed: raw.consumed,
+    selected,
+  };
+}
+
+export function validateQuoteId(id: string): boolean {
+  return UUID_RE.test(id) && !id.includes("..") && !id.includes("/");
+}
+
+export type FindBuyQuoteStore = {
+  write(quote: FindBuyQuoteFile): Promise<void>;
+  read(quoteId: string): Promise<FindBuyQuoteFile | null>;
+  markConsumed(quoteId: string): Promise<boolean>;
+};
+
+export function createFindBuyQuoteStore(spendDir: string): FindBuyQuoteStore {
+  return {
+    async write(quote) {
+      const fs = await import("node:fs/promises");
+      const path = await import("node:path");
+      const dir = path.join(spendDir, "quotes");
+      await fs.mkdir(dir, { recursive: true, mode: 0o700 });
+      const file = path.join(dir, `${quote.quoteId}.json`);
+      await fs.writeFile(file, `${JSON.stringify(quote)}\n`, { mode: 0o600 });
+    },
+    async read(quoteId) {
+      if (!validateQuoteId(quoteId)) return null;
+      const fs = await import("node:fs/promises");
+      const path = await import("node:path");
+      const file = path.join(spendDir, "quotes", `${quoteId}.json`);
+      try {
+        const text = await fs.readFile(file, "utf8");
+        return parseFindBuyQuoteFile(JSON.parse(text));
+      } catch {
+        return null;
+      }
+    },
+    async markConsumed(quoteId) {
+      const quote = await this.read(quoteId);
+      if (quote === null || quote.consumed) return false;
+      await this.write({ ...quote, consumed: true });
+      return true;
+    },
+  };
+}
+
+export function quoteMatchesJob(quote: FindBuyQuoteFile, payer: string, source: FindBuySource): boolean {
+  if (quote.payer.toLowerCase() !== payer.toLowerCase()) return false;
+  const kind = "q" in source && source.q !== undefined ? "q" : "url";
+  const value = kind === "q" ? (source as { q: string }).q.trim() : (source as { url: string }).url;
+  return quote.source.kind === kind && quote.source.value === value;
+}

@@ -82,6 +82,8 @@ export declare function ledgerRowsToSpendRecords(rows: SpendLedgerRow[], nowMs: 
 export declare function pruneSpendLedgerRows(rows: SpendLedgerRow[], nowMs: number): SpendLedgerRow[];
 export declare function isSpendRowPending(row: SpendLedgerRow, nowMs: number): boolean;
 export declare function pendingCollisionRefusalCode(collision: SpendLedgerRow, allowRepeatPayment: boolean): "previous_payment_pending" | "previous_payment_settled";
+/** Settled and delivered job key still blocks find-and-buy within the rolling day. */
+export declare function findDeliveredJobKeyBlock(rows: SpendLedgerRow[], jobKey: string, nowMs: number): SpendLedgerRow | null;
 export declare function findPendingCollision(rows: SpendLedgerRow[], requestKey: string, jobKeys: string[], nowMs: number, allowRepeatPayment?: boolean): SpendLedgerRow | null;
 /** Caller context for spend rules. Amount for caps is always taken from {@link ReservePaymentInput.amountMicros}. */
 export type ReservePaymentRuleContext = Omit<SpendIntent, "amountUsd">;
@@ -105,6 +107,10 @@ export type ReservePaymentInput = {
     rules: SpendRules | null;
     rulesEnforced: boolean;
     allowRepeatPayment?: boolean;
+    findBuy?: {
+        jobKey: string;
+        quoteIssuedAtMs?: number;
+    };
 };
 export type ReservePaymentResult = {
     ok: true;

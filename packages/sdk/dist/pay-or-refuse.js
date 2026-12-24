@@ -200,6 +200,10 @@ export const PAY_REFUSE_REASONS = [
     "spend_rules_invalid",
     "spend_rules_missing",
     "spend_rule_refused",
+    "quote_stale",
+    "quote_exceeded",
+    "quote_expired",
+    "quote_job_mismatch",
 ];
 /** サーバの語に「透過してよい」印を付ける唯一の場所。語は 1 つも変えない・落とさない。 */
 function serverReasonCodes(words) {
@@ -1055,6 +1059,17 @@ async function decideAndPay(input, facts) {
             return refuse([...pathReasons, "ens_offer_mismatch", ...selectionReasons, ...offerDiff], evidenceVerdictSource, decision, null, accept);
         }
     }
+    if (input.quotedAccept) {
+        const bound = input.quotedAccept;
+        if (accept.network !== bound.network
+            || accept.asset !== bound.asset
+            || !sameAddress(accept.payTo, bound.payTo)) {
+            return refuse([...pathReasons, ...selectionReasons, "quote_stale"], evidenceVerdictSource, decision, null, accept);
+        }
+        if (BigInt(accept.amount) > BigInt(bound.maxAmountMicros)) {
+            return refuse([...pathReasons, ...selectionReasons, "quote_exceeded"], evidenceVerdictSource, decision, null, accept);
+        }
+    }
     if (rail === "svm") {
         // Solana: 払える形の accept が 1 件も無いなら、提示された別レールの accept の payTo を照合しても意味が無い
         // （Base の 0x と base58 の payee は必ず違う）。一次の所見 `no_eligible_accept` と具体の不一致を返す。
@@ -1202,6 +1217,7 @@ async function decideAndPay(input, facts) {
                 recommendation: decision?.recommendation ?? "ALLOW",
                 deliveryRate: deliveryRateFromDecision(decision),
             },
+            ...(input.findBuy === undefined ? {} : { findBuy: input.findBuy }),
         };
     const guard = {
         key: requestKey,

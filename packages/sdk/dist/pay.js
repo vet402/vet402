@@ -387,6 +387,8 @@ export async function pay(url, init, options) {
         ...(options.decisionStore === undefined ? {} : { decisionStore: options.decisionStore }),
         ...(options.spendLedger === undefined ? {} : { spendLedger: options.spendLedger }),
         ...(options.jobKeys === undefined ? {} : { jobKeys: options.jobKeys }),
+        ...(options.quotedAccept === undefined ? {} : { quotedAccept: options.quotedAccept }),
+        ...(options.findBuy === undefined ? {} : { findBuy: options.findBuy }),
     });
     return {
         status: result.status,

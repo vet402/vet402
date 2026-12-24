@@ -103,6 +103,20 @@ export {
   type FindAndPaySignedRecord,
   type FindAndPaySignatureOutcome,
 } from "./find-and-pay.js";
+export {
+  quoteFindAndBuy,
+  buyFindAndBuy,
+  createFindBuyQuoteStore,
+  createSessionSpendReserve,
+  resolveMaxPerTxUsd,
+  type FindAndBuyOptions,
+  type FindAndBuyQuoteOptions,
+  type FindAndBuyQuoteResult,
+  type FindAndBuyResult,
+  type FindBuyQuoteStore,
+  type FindBuySource,
+  type SessionSpendReserve,
+} from "./find-and-buy.js";
 export { createFilePaymentJournal } from "./file-payment-journal.js";
 export { createFileSpendLedger, type CreateFileSpendLedgerOptions } from "./file-spend-ledger.js";
 export {

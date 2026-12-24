@@ -258,6 +258,10 @@ export const PAY_REFUSE_REASONS = [
   "spend_rules_invalid",
   "spend_rules_missing",
   "spend_rule_refused",
+  "quote_stale",
+  "quote_exceeded",
+  "quote_expired",
+  "quote_job_mismatch",
 ] as const;
 
 export type PayRefuseReason = (typeof PAY_REFUSE_REASONS)[number];
@@ -572,6 +576,18 @@ export type PayOrRefuseBaseInput = {
   spendLedger?: SpendLedger;
   /** Linked job keys (sha256 hex). Used by `safePay` / `findAndPay` for cross-seller pending checks. */
   jobKeys?: string[];
+  /**
+   * When set, the chosen accept must match these bound terms (find-and-buy quote). Checked after
+   * the 402 accept is selected and before signing.
+   */
+  quotedAccept?: {
+    payTo: string;
+    asset: string;
+    network: string;
+    maxAmountMicros: string;
+  };
+  /** When set, {@link reservePaymentOnLedger} blocks repeat buys for the same delivered job within 24h. */
+  findBuy?: { jobKey: string; quoteIssuedAtMs?: number };
 };
 
 /**
@@ -1682,6 +1698,19 @@ async function decideAndPay(input: DecideInput, facts: ReceiptFacts): Promise<Pa
     }
   }
 
+  if (input.quotedAccept) {
+    const bound = input.quotedAccept;
+    if (
+      accept.network !== bound.network
+      || accept.asset !== bound.asset
+      || !sameAddress(accept.payTo, bound.payTo)
+    ) {
+      return refuse([...pathReasons, ...selectionReasons, "quote_stale"], evidenceVerdictSource, decision, null, accept);
+    }
+    if (BigInt(accept.amount) > BigInt(bound.maxAmountMicros)) {
+      return refuse([...pathReasons, ...selectionReasons, "quote_exceeded"], evidenceVerdictSource, decision, null, accept);
+    }
+  }
   if (rail === "svm") {
     // Solana: 払える形の accept が 1 件も無いなら、提示された別レールの accept の payTo を照合しても意味が無い
     // （Base の 0x と base58 の payee は必ず違う）。一次の所見 `no_eligible_accept` と具体の不一致を返す。
@@ -1841,6 +1870,7 @@ async function decideAndPay(input: DecideInput, facts: ReceiptFacts): Promise<Pa
             recommendation: decision?.recommendation ?? "ALLOW",
             deliveryRate: deliveryRateFromDecision(decision),
           },
+          ...(input.findBuy === undefined ? {} : { findBuy: input.findBuy }),
         };
   const guard: GuardContext = {
     key: requestKey,

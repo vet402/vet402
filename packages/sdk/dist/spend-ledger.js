@@ -401,6 +401,19 @@ export function pendingCollisionRefusalCode(collision, allowRepeatPayment) {
     }
     return "previous_payment_pending";
 }
+/** Settled and delivered job key still blocks find-and-buy within the rolling day. */
+export function findDeliveredJobKeyBlock(rows, jobKey, nowMs) {
+    for (const row of rows) {
+        if (!row.jobKeys.includes(jobKey))
+            continue;
+        if (row.state !== "settled" || row.delivered !== true)
+            continue;
+        if (!inRollingDay(row.at, nowMs) && !inRollingDay(row.updatedAt, nowMs))
+            continue;
+        return row;
+    }
+    return null;
+}
 export function findPendingCollision(rows, requestKey, jobKeys, nowMs, allowRepeatPayment = false) {
     const probe = new Set([requestKey, ...jobKeys]);
     for (const row of rows) {
@@ -584,6 +597,18 @@ export function reservePaymentOnLedger(ledger, input) {
     const pruned = pruneSpendLedgerRows(ledger.rows, input.nowMs);
     const base = { ...ledger, rows: pruned };
     const allowRepeat = input.allowRepeatPayment === true;
+    if (input.findBuy) {
+        const delivered = findDeliveredJobKeyBlock(base.rows, input.findBuy.jobKey, input.nowMs);
+        if (delivered) {
+            const issued = input.findBuy.quoteIssuedAtMs;
+            if (issued === undefined || issued <= delivered.updatedAt) {
+                return {
+                    ok: false,
+                    refusal: new SpendLedgerRefusal("previous_payment_settled", { pendingRow: delivered }),
+                };
+            }
+        }
+    }
     const collision = findPendingCollision(base.rows, input.requestKey, input.jobKeys, input.nowMs, allowRepeat);
     if (collision !== null) {
         const code = pendingCollisionRefusalCode(collision, allowRepeat);
