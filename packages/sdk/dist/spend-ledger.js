@@ -285,19 +285,30 @@ export function pickExpiredPendingForReconcile(rows, nowMs, limit) {
             break;
         if (row.state !== "reserved" && row.state !== "unknown")
             continue;
-        if (row.evm !== null) {
-            try {
-                if (nowSec >= BigInt(row.evm.validBefore))
-                    picked.push(row);
-            }
-            catch {
-                // malformed validBefore
-            }
+        if (row.evm === null)
             continue;
+        try {
+            if (nowSec >= BigInt(row.evm.validBefore))
+                picked.push(row);
         }
-        if (row.svm !== null && row.svm.lastValidBlockHeight !== null) {
-            picked.push(row);
+        catch {
+            // malformed validBefore
         }
+    }
+    const svmPending = [];
+    for (const row of rows) {
+        if (row.state !== "reserved" && row.state !== "unknown")
+            continue;
+        if (row.evm !== null)
+            continue;
+        if (row.svm !== null && row.svm.lastValidBlockHeight !== null)
+            svmPending.push(row);
+    }
+    svmPending.sort((a, b) => a.at - b.at);
+    for (const row of svmPending) {
+        if (picked.length >= limit)
+            break;
+        picked.push(row);
     }
     return picked;
 }
@@ -376,6 +387,12 @@ export function isSpendRowPending(row, nowMs) {
 function keysForCollision(row) {
     const keys = [row.requestKey, ...row.jobKeys];
     return [...new Set(keys)];
+}
+export function pendingCollisionRefusalCode(collision, allowRepeatPayment) {
+    if (collision.state === "settled" && collision.delivered === false && !allowRepeatPayment) {
+        return "previous_payment_settled";
+    }
+    return "previous_payment_pending";
 }
 export function findPendingCollision(rows, requestKey, jobKeys, nowMs, allowRepeatPayment = false) {
     const probe = new Set([requestKey, ...jobKeys]);
@@ -562,9 +579,7 @@ export function reservePaymentOnLedger(ledger, input) {
     const allowRepeat = input.allowRepeatPayment === true;
     const collision = findPendingCollision(base.rows, input.requestKey, input.jobKeys, input.nowMs, allowRepeat);
     if (collision !== null) {
-        const code = collision.state === "settled" && collision.delivered === false && !allowRepeat
-            ? "previous_payment_settled"
-            : "previous_payment_pending";
+        const code = pendingCollisionRefusalCode(collision, allowRepeat);
         return { ok: false, refusal: new SpendLedgerRefusal(code, { pendingRow: collision }) };
     }
     if (input.rules !== null) {

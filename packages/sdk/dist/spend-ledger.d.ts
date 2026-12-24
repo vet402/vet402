@@ -75,6 +75,7 @@ export declare function microsToUsd(micros: bigint): number;
 export declare function ledgerRowsToSpendRecords(rows: SpendLedgerRow[], nowMs: number): SpendRecord[];
 export declare function pruneSpendLedgerRows(rows: SpendLedgerRow[], nowMs: number): SpendLedgerRow[];
 export declare function isSpendRowPending(row: SpendLedgerRow, nowMs: number): boolean;
+export declare function pendingCollisionRefusalCode(collision: SpendLedgerRow, allowRepeatPayment: boolean): "previous_payment_pending" | "previous_payment_settled";
 export declare function findPendingCollision(rows: SpendLedgerRow[], requestKey: string, jobKeys: string[], nowMs: number, allowRepeatPayment?: boolean): SpendLedgerRow | null;
 /** Caller context for spend rules. Amount for caps is always taken from {@link ReservePaymentInput.amountMicros}. */
 export type ReservePaymentRuleContext = Omit<SpendIntent, "amountUsd">;

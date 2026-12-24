@@ -138,6 +138,12 @@ async function payOnce() {
       }
     }
     const r = await base.fetch(url, init);
+    if (mode === "same_request" && settings.waitForGo === true && willPay && signs.length === 1) {
+      const peerPending = join(dir, "peer-pending");
+      while (!existsSync(peerPending)) {
+        await delay(15);
+      }
+    }
     if (mode === "hang_after_send" && willPay && base.paidHeaders.length > paidSeen) {
       paidSeen = base.paidHeaders.length;
       process.stdout.write("MARKER_SENT\n");

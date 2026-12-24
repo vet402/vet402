@@ -197,6 +197,29 @@ test("§7 test 1: two processes different requests cap $0.10 → one signature p
   }
 });
 
+test("§7 test 2 concurrent go: two processes same request from before reserve → one signature ×50", { timeout: 120_000 }, async () => {
+  for (let round = 0; round < 50; round += 1) {
+    const dir = freshDir("slp2go-");
+    const label = `same-go-${round}`;
+    const pair = await runConcurrentWorkers(
+      dir,
+      { mode: "same_request", maxPerDay: "1", requestKeyLabel: label, slot: "a" },
+      { mode: "same_request", maxPerDay: "1", requestKeyLabel: label, slot: "b" },
+    );
+    assert.equal(pair.a.status, 0, `round ${round} a: ${pair.a.stdout}`);
+    assert.equal(pair.b.status, 0, `round ${round} b: ${pair.b.stdout}`);
+    const signsA = Number(pair.a.stdout.split("|")[0]);
+    const signsB = Number(pair.b.stdout.split("|")[0]);
+    const reasonsA = pair.a.stdout.split("|")[2] ?? "";
+    const reasonsB = pair.b.stdout.split("|")[2] ?? "";
+    assert.equal(signsA + signsB, 1, `round ${round}`);
+    assert.ok(
+      reasonsA.includes("previous_payment_pending") || reasonsB.includes("previous_payment_pending"),
+      `round ${round}: ${reasonsA} / ${reasonsB}`,
+    );
+  }
+});
+
 test("§7 test 2: two processes same request → one signature per round ×50", { timeout: 120_000 }, async () => {
   for (let round = 0; round < 50; round += 1) {
     const dir = freshDir("slp2-");
