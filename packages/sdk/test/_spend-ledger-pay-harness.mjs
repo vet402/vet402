@@ -30,7 +30,7 @@ export function rulesFile(dir, maxPerDayUsd) {
 }
 
 export function createTestSpendLedger(dir, maxPerDayUsd = 10, extra = {}) {
-  const rulesPath = extra.rulesPath ?? rulesFile(dir, maxPerDayUsd);
+  const rulesPath = Object.hasOwn(extra, "rulesPath") ? extra.rulesPath : rulesFile(dir, maxPerDayUsd);
   const { rulesPath: _drop, ...rest } = extra;
   return createFileSpendLedger({ dir, rulesPath, ...rest });
 }

@@ -36,6 +36,7 @@ import {
   paidPolicy,
   payFetch,
   requestKeySalt,
+  rulesFile,
 } from "./_spend-ledger-pay-harness.mjs";
 import { allowlistFetch, decisionFreshness, defaultVerifiedTerms, withAutoResolve } from "./_pay-or-refuse-harness.mjs";
 import { world, payToOf, API } from "./_safe-pay-harness.mjs";
@@ -44,6 +45,7 @@ import { keypairFromSeedFill } from "./_solana-keypair.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const worker = join(here, "spend-ledger-pay-worker.mjs");
+const mpWorker = join(here, "spend-ledger-multiprocess-worker.mjs");
 const dirs = [];
 
 test.after(() => {
@@ -1420,19 +1422,51 @@ test("findAndPay B signs truncated → restart only C still signs 0 with jobKeys
   const sellersBefore = w.seen.seller.length;
   const afterFirst = parseSpendLedgerFile(JSON.parse(readFileSync(join(ledgerDir, "ledger-v1.json"), "utf8")));
   assert.ok(afterFirst.rows.some((row) => row.jobKeys.length > 0), "find job key must be stored on the ledger row");
+  const retry = runWorker({ mode: "find_and_pay_round2", dir: ledgerDir, maxPerDay: "5" });
+  assert.equal(retry.status, 0, retry.stderr);
+  const retryFap = retry.stdout.split("|");
+  assert.equal(Number(retryFap[0]), 0, "wallet must not sign again");
+  assert.ok(retryFap[2]?.includes("previous_payment_pending"), retryFap[2]);
+  assert.equal(retryFap[3], "paid_outcome_unknown", "findAndPay maps held job to paid_outcome_unknown");
+  assert.equal(w.seen.eip3009.length, 1);
+  assert.equal(w.seen.seller.length, sellersBefore, "first process must not fetch C after B");
+});
+
+test("findAndPay jobKeys empty mutation would allow second seller (baseline)", async () => {
+  const ledgerDir = freshDir("slp-fap-keys-mut-");
+  const ledger = createTestSpendLedger(ledgerDir, 5);
+  const w = world({
+    [SAFE_A]: allowSeller(0, { paid: "fail500" }),
+    [SAFE_B]: allowSeller(1, { paid: "fail500" }),
+    [SAFE_C]: allowSeller(2),
+  });
+  const findFetch = async (input, init) => {
+    const url = String(input instanceof Request ? input.url : input);
+    if (url.includes("/api/v1/find")) {
+      return new Response(JSON.stringify({ alternatives: [{ url: SAFE_B }, { url: SAFE_C }] }), {
+        status: 200,
+        headers: { "content-type": "application/json" },
+      });
+    }
+    return w.fetchImpl(input, init);
+  };
   resetPaymentGuardForTests();
-  const againFap = await findAndPay({ q: "ledger-job" }, undefined, {
+  await findAndPay({ q: "ledger-job-mut" }, undefined, {
     account: w.signer,
     fetch: findFetch,
-    signatureStore,
+    signatureStore: createFindAndPaySignatureStore(),
     spendLedger: ledger,
     rpcUrl: RPC_TEST,
     chainCheckMs: 0,
     apiUrl: API,
   });
-  assert.equal(w.seen.eip3009.length, 1);
-  assert.equal(w.seen.seller.length, sellersBefore, "next candidate seller fetches");
-  assert.equal(againFap.status, "paid_outcome_unknown");
+  const afterFirst = parseSpendLedgerFile(JSON.parse(readFileSync(join(ledgerDir, "ledger-v1.json"), "utf8")));
+  for (const row of afterFirst.rows) row.jobKeys = [];
+  writeFileSync(join(ledgerDir, "ledger-v1.json"), JSON.stringify(afterFirst), { mode: 0o600 });
+  const retry = runWorker({ mode: "find_and_pay_round2", dir: ledgerDir, maxPerDay: "5", q: "ledger-job-mut" });
+  assert.equal(retry.status, 0, retry.stderr);
+  const parts = retry.stdout.split("|");
+  assert.ok(Number(parts[0]) >= 1, "empty jobKeys should allow another signature attempt");
 });
 
 function wrapFetchWithRpcLog(inner) {
@@ -1943,9 +1977,124 @@ test("max_per_day reconcile keeps pending when chain rpc is down", async () => {
   assert.deepEqual(kept.rows.map((row) => row.state), ["reserved"]);
 });
 
+function ledgerFileSha256(dir) {
+  const path = join(dir, "ledger-v1.json");
+  if (!existsSync(path)) return null;
+  return crypto.createHash("sha256").update(readFileSync(path)).digest("hex");
+}
+
+async function payOrRefuseLedgerFaultCase({ dir, ledger, corruptLedger, extraPay = {} }) {
+  if (corruptLedger !== undefined) corruptLedger(dir);
+  const shaBefore = ledgerFileSha256(dir);
+  const signs = [];
+  const { fetch } = payFetch({});
+  resetPaymentGuardForTests();
+  const r = await payOrRefuse({
+    payee: PAYEE,
+    resource: RESOURCE,
+    amountUsd: 0.06,
+    fetch,
+    account: countedEvmAccount(signs),
+    policy: paidPolicy(),
+    spendLedger: ledger,
+    idempotencyKey: requestKeySalt("ledger-fault"),
+    rpcUrl: RPC_TEST,
+    ...extraPay,
+  });
+  return { r, signs, shaBefore, shaAfter: ledgerFileSha256(dir) };
+}
+
+test("§2.6 ledger unreadable with enforced rules → sign 0, ledger bytes unchanged", async () => {
+  const dir = freshDir("slp26-en-unreadable-");
+  const ledger = createTestSpendLedger(dir, 5, { rulesEnforced: true });
+  writeFileSync(join(dir, "ledger-v1.json"), "{bad", { mode: 0o600 });
+  const { r, signs, shaBefore, shaAfter } = await payOrRefuseLedgerFaultCase({ dir, ledger });
+  assert.equal(r.signed, false);
+  assert.equal(signs.length, 0);
+  assert.equal(r.status, "refused");
+  assert.ok(r.decision.reason_codes.includes("spend_ledger_unreadable"));
+  assert.equal(shaBefore, shaAfter);
+});
+
+test("§2.6 ledger unreadable without rules → sign 1, paid, notice, ledger bytes unchanged", async () => {
+  const dir = freshDir("slp26-no-unreadable-");
+  const ledger = createTestSpendLedger(dir, 5, { rulesPath: null, rulesEnforced: false });
+  writeFileSync(join(dir, "ledger-v1.json"), "{bad", { mode: 0o600 });
+  const { r, signs, shaBefore, shaAfter } = await payOrRefuseLedgerFaultCase({ dir, ledger });
+  assert.equal(r.signed, true);
+  assert.equal(signs.length, 1);
+  assert.equal(r.status, "paid");
+  assert.ok(r.decision.reason_codes.includes("spend_ledger_unreadable"));
+  assert.equal(shaBefore, shaAfter);
+});
+
+test("§2.6 ledger unwritable with enforced rules → sign 0", async () => {
+  const dir = freshDir("slp26-en-unwritable-");
+  const ledger = createTestSpendLedger(dir, 5, {
+    rulesEnforced: true,
+    testing: { failLockTmpWriteWithCode: "ENOSPC" },
+  });
+  const { r, signs } = await payOrRefuseLedgerFaultCase({ dir, ledger });
+  assert.equal(r.signed, false);
+  assert.equal(signs.length, 0);
+  assert.ok(r.decision.reason_codes.includes("spend_ledger_unwritable"));
+});
+
+test("§2.6 ledger unwritable without rules → sign 1, paid, notice", async () => {
+  const dir = freshDir("slp26-no-unwritable-");
+  const ledger = createTestSpendLedger(dir, 5, {
+    rulesPath: null,
+    rulesEnforced: false,
+    testing: { failLockTmpWriteWithCode: "ENOSPC" },
+  });
+  const { r, signs } = await payOrRefuseLedgerFaultCase({ dir, ledger });
+  assert.equal(r.signed, true);
+  assert.equal(signs.length, 1);
+  assert.equal(r.status, "paid");
+  assert.ok(r.decision.reason_codes.includes("spend_ledger_unwritable"));
+});
+
+test("§2.6 ledger busy with enforced rules → sign 0", async () => {
+  const dir = freshDir("slp26-en-busy-");
+  const rulesPath = rulesFile(dir, 5);
+  const holder = spawn(process.execPath, [
+    mpWorker,
+    JSON.stringify({ dir, rulesPath, rulesEnforced: "1", mode: "hold_lock", holdLockMs: "4000" }),
+  ], { stdio: "ignore" });
+  await delay(400);
+  const ledger = createTestSpendLedger(dir, 5, { rulesEnforced: true, testing: { lockWaitMs: 300 } });
+  const { r, signs } = await payOrRefuseLedgerFaultCase({ dir, ledger });
+  holder.kill("SIGKILL");
+  await new Promise((resolve) => holder.on("exit", resolve));
+  assert.equal(r.signed, false);
+  assert.equal(signs.length, 0);
+  assert.ok(r.decision.reason_codes.includes("spend_ledger_busy"));
+});
+
+test("§2.6 ledger busy without rules → sign 1, paid, notice", async () => {
+  const dir = freshDir("slp26-no-busy-");
+  const holder = spawn(process.execPath, [
+    mpWorker,
+    JSON.stringify({ dir, rulesEnforced: "0", mode: "hold_lock", holdLockMs: "4000" }),
+  ], { stdio: "ignore" });
+  await delay(400);
+  const ledger = createTestSpendLedger(dir, 5, {
+    rulesPath: null,
+    rulesEnforced: false,
+    testing: { lockWaitMs: 300 },
+  });
+  const { r, signs } = await payOrRefuseLedgerFaultCase({ dir, ledger });
+  holder.kill("SIGKILL");
+  await new Promise((resolve) => holder.on("exit", resolve));
+  assert.equal(r.signed, true);
+  assert.equal(signs.length, 1);
+  assert.equal(r.status, "paid");
+  assert.ok(r.decision.reason_codes.includes("spend_ledger_busy"));
+});
+
 test("spend_ledger_unreadable keeps paymentState not_paid and previousPayment null", async () => {
   const dir = freshDir("slp-unreadable-");
-  const ledger = createTestSpendLedger(dir, 5);
+  const ledger = createTestSpendLedger(dir, 5, { rulesEnforced: true });
   writeFileSync(join(dir, "ledger-v1.json"), "{not-valid-json", { mode: 0o600 });
   const signs = [];
   const { fetch } = payFetch({});

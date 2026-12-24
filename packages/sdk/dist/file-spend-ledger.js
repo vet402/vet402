@@ -101,6 +101,20 @@ export function createFileSpendLedger(options) {
     let tail = Promise.resolve();
     const reclaimSwap = { used: false };
     let failNextFinishWrite = false;
+    function tagInfraRefusal(refusal) {
+        if (refusal.code !== "spend_ledger_unreadable" &&
+            refusal.code !== "spend_ledger_unwritable" &&
+            refusal.code !== "spend_ledger_busy") {
+            return refusal;
+        }
+        if (refusal.rulesActive !== undefined)
+            return refusal;
+        const rulesActive = rulesEnforced || rulesPath !== null;
+        return new SpendLedgerRefusal(refusal.code, {
+            busyFiles: refusal.busyFiles,
+            rulesActive,
+        });
+    }
     function withLedgerLock(task) {
         const run = tail.then(() => runWithLock(), () => runWithLock());
         tail = run.then(() => undefined, () => undefined);
@@ -275,11 +289,11 @@ export function createFileSpendLedger(options) {
     async function readLedgerUnlocked() {
         return readLedgerOrThrow();
     }
-    async function reconcileExpiredOutsideLock(input, options) {
+    async function reconcileExpiredOutsideLock(nowMs, options) {
         if (options?.reconcileExpiredPending === undefined)
             return false;
         const ledger0 = await readLedgerUnlocked();
-        const expired = pickExpiredPendingForReconcile(ledger0.rows, input.nowMs, 5);
+        const expired = pickExpiredPendingForReconcile(ledger0.rows, nowMs, 5);
         if (expired.length === 0)
             return false;
         let changed = false;
@@ -293,7 +307,7 @@ export function createFileSpendLedger(options) {
                 if (current === undefined || current.state !== row.state || current.updatedAt !== row.updatedAt)
                     return false;
                 const result = finishPaymentIfUnchangedOnLedger(ledger1, {
-                    nowMs: input.nowMs,
+                    nowMs,
                     rowId: row.id,
                     expectedState: row.state,
                     expectedUpdatedAt: row.updatedAt,
@@ -321,7 +335,7 @@ export function createFileSpendLedger(options) {
                 const { rules, ledger: ledger1 } = await loadRulesInsideLock(ledger0);
                 const result = reservePaymentOnLedger(ledger1, { ...input, rules, rulesEnforced });
                 if (!result.ok)
-                    return result;
+                    return { ok: false, refusal: tagInfraRefusal(result.refusal) };
                 try {
                     await writeLedger(result.ledger);
                 }
@@ -338,18 +352,18 @@ export function createFileSpendLedger(options) {
                     result.refusal.code === "spend_rule_refused" &&
                     isMaxPerDaySpendRule(result.refusal.spendRule) &&
                     options?.reconcileExpiredPending !== undefined) {
-                    const ledger0 = await readLedgerUnlocked();
-                    const { rules } = await loadRulesInsideLock(ledger0);
-                    const refreshed = await reconcileExpiredOutsideLock({ nowMs: input.nowMs, rules, rulesEnforced, allowRepeatPayment: input.allowRepeatPayment }, options);
+                    const refreshed = await reconcileExpiredOutsideLock(input.nowMs, options);
                     if (refreshed)
                         result = await reserveOnce();
                 }
+                if (!result.ok)
+                    return { ...result, refusal: tagInfraRefusal(result.refusal) };
                 return result;
             }
             catch (error) {
                 if (error instanceof SpendLedgerRefusal)
-                    return { ok: false, refusal: error };
-                return { ok: false, refusal: new SpendLedgerRefusal("spend_ledger_unwritable") };
+                    return { ok: false, refusal: tagInfraRefusal(error) };
+                return { ok: false, refusal: tagInfraRefusal(new SpendLedgerRefusal("spend_ledger_unwritable")) };
             }
         },
         finishPayment: async (input) => {

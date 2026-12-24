@@ -73,6 +73,11 @@ export class SpendLedgerRefusal extends Error {
     busyFiles;
     /** Set when {@link SpendLedgerRefusal.code} is `previous_payment_pending`. */
     pendingRow;
+    /**
+     * When {@link SpendLedgerRefusal.code} is a ledger I/O failure, true if enforced spend-rules apply
+     * (rules file configured or `rulesEnforced`). Undefined means treat as strict.
+     */
+    rulesActive;
     constructor(code, opts) {
         super(code);
         this.name = "SpendLedgerRefusal";
@@ -83,6 +88,8 @@ export class SpendLedgerRefusal extends Error {
             this.busyFiles = opts.busyFiles;
         if (opts?.pendingRow !== undefined)
             this.pendingRow = opts.pendingRow;
+        if (opts?.rulesActive !== undefined)
+            this.rulesActive = opts.rulesActive;
     }
 }
 function isPlainObject(value) {

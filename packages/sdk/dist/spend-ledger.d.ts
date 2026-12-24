@@ -54,10 +54,16 @@ export declare class SpendLedgerRefusal extends Error {
     readonly busyFiles?: string[];
     /** Set when {@link SpendLedgerRefusal.code} is `previous_payment_pending`. */
     readonly pendingRow?: SpendLedgerRow;
+    /**
+     * When {@link SpendLedgerRefusal.code} is a ledger I/O failure, true if enforced spend-rules apply
+     * (rules file configured or `rulesEnforced`). Undefined means treat as strict.
+     */
+    readonly rulesActive?: boolean;
     constructor(code: SpendLedgerFailureCode, opts?: {
         spendRule?: SpendRuleRefusal;
         busyFiles?: string[];
         pendingRow?: SpendLedgerRow;
+        rulesActive?: boolean;
     });
 }
 /** Reject extra or secret-shaped fields on one ledger row. */

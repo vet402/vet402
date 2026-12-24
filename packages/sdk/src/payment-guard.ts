@@ -514,10 +514,22 @@ async function tryReconcileLedgerPending(ctx: GuardContext, pending: SpendLedger
   return result.ok;
 }
 
+const SPEND_LEDGER_INFRA_FAILURES = new Set<string>([
+  "spend_ledger_unreadable",
+  "spend_ledger_unwritable",
+  "spend_ledger_busy",
+]);
+
+function ledgerInfraBlocksSigning(refusal: SpendLedgerRefusal): boolean {
+  if (!SPEND_LEDGER_INFRA_FAILURES.has(refusal.code)) return true;
+  return refusal.rulesActive !== false;
+}
+
 async function reserveOnSpendLedger(
   ctx: GuardContext,
+  liveRow: LiveRow,
   railFacts: { evm: SpendLedgerEvmFacts | null; svm: SpendLedgerSvmFacts | null },
-): Promise<string> {
+): Promise<string | null> {
   const facts = ctx.ledgerFacts;
   const ledger = ctx.spendLedger;
   if (facts === null || ledger === null) {
@@ -556,6 +568,10 @@ async function reserveOnSpendLedger(
       (await tryReconcileLedgerPending(ctx, reserved.refusal.pendingRow))
     ) {
       continue;
+    }
+    if (!ledgerInfraBlocksSigning(reserved.refusal)) {
+      liveRow.ledgerNotices.push(reserved.refusal.code);
+      return null;
     }
     throw reserved.refusal;
   }
@@ -606,7 +622,7 @@ export async function claimPayment(ctx: GuardContext): Promise<{ earlier: Earlie
           validAfter: input.validAfter,
           validBefore: input.validBefore,
         };
-        row.ledgerRowId = await reserveOnSpendLedger(ctx, { evm, svm: null });
+        row.ledgerRowId = await reserveOnSpendLedger(ctx, row, { evm, svm: null });
       }
       const record: SafePayJournalRecord = {
         ...input, idempotencyKey: ctx.key, recordedAt: new Date().toISOString(), state: "signing", txHash: null,
@@ -631,7 +647,7 @@ export async function claimPayment(ctx: GuardContext): Promise<{ earlier: Earlie
           lastValidBlockHeight: info.lastValidBlockHeight,
           signedSlot: info.signedSlot,
         };
-        row.ledgerRowId = await reserveOnSpendLedger(ctx, { evm: null, svm });
+        row.ledgerRowId = await reserveOnSpendLedger(ctx, row, { evm: null, svm });
       }
     },
     signedSvm: (info) => {

@@ -262,7 +262,8 @@ if (mode === "por_no_ledger") {
     if (url === SAFE_C || url.startsWith(`${SAFE_C}?`)) nextCandidateSellerFetches += 1;
     return w2.fetchImpl(input, init);
   };
-  const again = await findAndPay({ q: "ledger-job" }, undefined, {
+  const jobQ = settings.q ?? "ledger-job";
+  const again = await findAndPay({ q: jobQ }, undefined, {
     account: w2.signer,
     fetch: findFetch2,
     signatureStore: createFindAndPaySignatureStore(),

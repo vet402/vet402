@@ -383,7 +383,17 @@ async function tryReconcileLedgerPending(ctx, pending) {
     });
     return result.ok;
 }
-async function reserveOnSpendLedger(ctx, railFacts) {
+const SPEND_LEDGER_INFRA_FAILURES = new Set([
+    "spend_ledger_unreadable",
+    "spend_ledger_unwritable",
+    "spend_ledger_busy",
+]);
+function ledgerInfraBlocksSigning(refusal) {
+    if (!SPEND_LEDGER_INFRA_FAILURES.has(refusal.code))
+        return true;
+    return refusal.rulesActive !== false;
+}
+async function reserveOnSpendLedger(ctx, liveRow, railFacts) {
     const facts = ctx.ledgerFacts;
     const ledger = ctx.spendLedger;
     if (facts === null || ledger === null) {
@@ -418,6 +428,10 @@ async function reserveOnSpendLedger(ctx, railFacts) {
             attempt === 0 &&
             (await tryReconcileLedgerPending(ctx, reserved.refusal.pendingRow))) {
             continue;
+        }
+        if (!ledgerInfraBlocksSigning(reserved.refusal)) {
+            liveRow.ledgerNotices.push(reserved.refusal.code);
+            return null;
         }
         throw reserved.refusal;
     }
@@ -473,7 +487,7 @@ export async function claimPayment(ctx) {
                     validAfter: input.validAfter,
                     validBefore: input.validBefore,
                 };
-                row.ledgerRowId = await reserveOnSpendLedger(ctx, { evm, svm: null });
+                row.ledgerRowId = await reserveOnSpendLedger(ctx, row, { evm, svm: null });
             }
             const record = {
                 ...input, idempotencyKey: ctx.key, recordedAt: new Date().toISOString(), state: "signing", txHash: null,
@@ -500,7 +514,7 @@ export async function claimPayment(ctx) {
                     lastValidBlockHeight: info.lastValidBlockHeight,
                     signedSlot: info.signedSlot,
                 };
-                row.ledgerRowId = await reserveOnSpendLedger(ctx, { evm: null, svm });
+                row.ledgerRowId = await reserveOnSpendLedger(ctx, row, { evm: null, svm });
             }
         },
         signedSvm: (info) => {
