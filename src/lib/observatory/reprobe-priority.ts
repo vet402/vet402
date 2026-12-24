@@ -535,8 +535,6 @@ export async function runWithDomainInterval<T>(
     intervalMs: number;
     domainOf: (item: T) => string;
     run: (item: T) => Promise<void | DomainHoldResult>;
-    /** true のとき items をコピーせずその配列を待ち行列にする（途中で push しても拾う）。 */
-    mutableQueue?: boolean;
     /** この時刻（ms epoch）以降は新規開始を打ち切る。 */
     deadlineAt?: number;
     /** 1 件がレーンを占める上限（ms）。過ぎたらレーンだけ空ける（ドメインは run が返るまで持つ）。 */
@@ -563,7 +561,7 @@ export async function runWithDomainInterval<T>(
   const concurrency = Math.max(1, Math.trunc(opts.concurrency) || 1);
   const intervalMs = Math.max(0, opts.intervalMs);
   const holds = opts.holds ?? createDomainHolds();
-  const pending = opts.mutableQueue ? (items as T[]) : items.slice();
+  const pending = items.slice();
   const remaining = new Map<string, number>();
   for (const it of pending) {
     const d = opts.domainOf(it);
