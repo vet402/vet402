@@ -139,11 +139,14 @@ export class SpendLedgerRefusal extends Error {
    * (rules file configured or `rulesEnforced`). Undefined means treat as strict.
    */
   readonly rulesActive?: boolean;
+  /** When {@link SpendLedgerRefusal.code} is `spend_rule_refused` and {@link spendRule} is `max_per_tx`. */
+  readonly spendRuleCapUsd?: number;
 
   constructor(
     code: SpendLedgerFailureCode,
     opts?: {
       spendRule?: SpendRuleRefusal;
+      spendRuleCapUsd?: number;
       busyFiles?: string[];
       pendingRow?: SpendLedgerRow;
       rulesActive?: boolean;
@@ -153,6 +156,7 @@ export class SpendLedgerRefusal extends Error {
     this.name = "SpendLedgerRefusal";
     this.code = code;
     if (opts?.spendRule !== undefined) this.spendRule = opts.spendRule;
+    if (opts?.spendRuleCapUsd !== undefined) this.spendRuleCapUsd = opts.spendRuleCapUsd;
     if (opts?.busyFiles !== undefined) this.busyFiles = opts.busyFiles;
     if (opts?.pendingRow !== undefined) this.pendingRow = opts.pendingRow;
     if (opts?.rulesActive !== undefined) this.rulesActive = opts.rulesActive;
@@ -658,9 +662,11 @@ export function reservePaymentOnLedger(
     if (bigintRefusal !== null || !decision.allow) {
       const spendRule: SpendRuleRefusal =
         bigintRefusal ?? (decision.refusedBy === null ? "invalid_rules" : decision.refusedBy);
+      const spendRuleCapUsd =
+        spendRule === "max_per_tx" && input.rules?.maxPerTxUsd !== undefined ? input.rules.maxPerTxUsd : undefined;
       return {
         ok: false,
-        refusal: new SpendLedgerRefusal("spend_rule_refused", { spendRule }),
+        refusal: new SpendLedgerRefusal("spend_rule_refused", { spendRule, spendRuleCapUsd }),
       };
     }
   } else if (input.rulesEnforced) {

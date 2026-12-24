@@ -146,18 +146,24 @@ export async function payIfTrusted(input) {
     const journalNote = result.signed ? paymentJournalNote() : null;
     if (journalNote !== null)
         notes.push(journalNote);
-    const spendRule = result.decision_record !== null &&
-        result.decision_record !== undefined &&
-        "spend_rule" in result.decision_record &&
-        typeof result.decision_record.spend_rule === "string"
-        ? result.decision_record.spend_rule
+    const dr = result.decision_record;
+    const spendRule = dr !== null && dr !== undefined && typeof dr.spend_rule === "string" ? dr.spend_rule : undefined;
+    const spendRuleCapUsd = dr !== null && dr !== undefined && typeof dr.spend_rule_cap_usd === "number" ? dr.spend_rule_cap_usd : undefined;
+    const busyFiles = dr !== null && dr !== undefined && Array.isArray(dr.spend_ledger_busy_files)
+        ? dr.spend_ledger_busy_files.filter((p) => typeof p === "string")
         : undefined;
     const reasonCodes = [
         ...result.refuse_reasons,
-        ...(Array.isArray(result.decision_record?.reason_codes) ? result.decision_record.reason_codes : []),
+        ...(Array.isArray(dr?.reason_codes) ? dr.reason_codes : []),
     ];
     if (input.ceilingResolution !== undefined) {
-        notes.push(...spendSummaryExtras(reasonCodes, spendRule, input.ceilingResolution));
+        notes.push(...spendSummaryExtras({
+            reasonCodes,
+            spendRule,
+            ceiling: input.ceilingResolution,
+            spendRuleCapUsd,
+            busyFiles,
+        }));
     }
     if (notes.length > 0)
         result.summary = [result.summary, ...notes].filter(Boolean).join(" ");

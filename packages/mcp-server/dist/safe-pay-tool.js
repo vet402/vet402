@@ -134,7 +134,17 @@ async function runSafePayToolCore(input, deps) {
         const paid = state === "paid" && (answer === "arrived" || answer === "other_type");
         const note = signed ? paymentJournalNote() : null;
         const spendRule = typeof result.spend_rule === "string" ? result.spend_rule : undefined;
-        const spendExtra = spendSummaryExtras(result.reasonCodes, spendRule, ceiling);
+        const spendRuleCapUsd = typeof result.spend_rule_cap_usd === "number" ? result.spend_rule_cap_usd : undefined;
+        const busyFiles = Array.isArray(result.spend_ledger_busy_files)
+            ? result.spend_ledger_busy_files.filter((p) => typeof p === "string")
+            : undefined;
+        const spendExtra = spendSummaryExtras({
+            reasonCodes: result.reasonCodes,
+            spendRule,
+            ceiling,
+            spendRuleCapUsd,
+            busyFiles,
+        });
         const lines = [
             result.status === "no_payment_required"
                 ? "The seller answered without asking for a payment."

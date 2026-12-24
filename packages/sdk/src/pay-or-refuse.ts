@@ -632,6 +632,12 @@ export type PayDecisionRecord = {
    * 読み直しの順に並ぶ。名前を使わない呼び手の決定行には、このキー自体が無い（形を1バイトも変えない）。
    */
   ens?: PayEnsEvidence[];
+  /** Set when spend-rules evaluation refused with a named rule. */
+  spend_rule?: string;
+  /** Cap from the owner's rules file when {@link spend_rule} is `max_per_tx`. */
+  spend_rule_cap_usd?: number;
+  /** Lock paths the operator may remove when the ledger was busy. */
+  spend_ledger_busy_files?: string[];
 };
 
 /**
@@ -2344,14 +2350,23 @@ function payOrRefuseFromLedgerRefusal(
   };
 }
 
+function ledgerRefusalDecisionExtras(refusal: SpendLedgerRefusal): Partial<PayDecisionRecord> {
+  const extras: Partial<PayDecisionRecord> = {};
+  if (refusal.spendRule !== undefined) extras.spend_rule = refusal.spendRule;
+  if (refusal.spendRuleCapUsd !== undefined) extras.spend_rule_cap_usd = refusal.spendRuleCapUsd;
+  if (refusal.busyFiles !== undefined) extras.spend_ledger_busy_files = refusal.busyFiles;
+  return extras;
+}
+
 function resultFromSpendLedgerRefusal(
   refusal: SpendLedgerRefusal,
   refused: PayOrRefuseResult,
   callProfile: ChainProfile,
 ): PayOrRefuseResult {
+  const extras = ledgerRefusalDecisionExtras(refusal);
   const withRule =
-    refusal.code === "spend_rule_refused" && refusal.spendRule !== undefined
-      ? { ...refused, spend_rule: refusal.spendRule }
+    Object.keys(extras).length > 0
+      ? { ...refused, decision: { ...refused.decision, ...extras } }
       : refused;
   return payOrRefuseFromLedgerRefusal(refusal, withRule, callProfile);
 }

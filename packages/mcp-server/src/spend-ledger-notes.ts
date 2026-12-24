@@ -4,12 +4,16 @@ import { SPEND_DIR_ENV } from "./spend-ledger-env.js";
 export function spendDirOffBlocksSummary(): string {
   return (
     `Not paid. Spend rules are in effect but ${SPEND_DIR_ENV} is off, so this server will not sign. ` +
-    "The owner can change the server env or the rules file."
+    "The owner sets spending limits. This server did not sign."
   );
 }
 
 export function spendRulesSdkTooOldSummary(): string {
   return "The installed @vet402/sdk is too old for spend rules. Install a newer @vet402/sdk next to this server.";
+}
+
+export function spendEnvMisconfiguredSummary(): string {
+  return "The owner sets spending limits. This server did not sign because spend env is misconfigured.";
 }
 
 const INFRA_LINES: Record<string, string> = {
@@ -20,28 +24,43 @@ const INFRA_LINES: Record<string, string> = {
   spend_ledger_busy:
     "The spend ledger is busy. Stop other vet402 MCP servers on this machine or wait, then try again.",
   spend_rules_unreadable:
-    "The spend rules file could not be read. This server signed nothing until the owner fixes it.",
+    "The spend rules file could not be read. The owner sets spending limits. This server did not sign.",
   spend_rules_invalid:
-    "The spend rules file is invalid. This server signed nothing until the owner fixes it.",
+    "The spend rules file is invalid. The owner sets spending limits. This server did not sign.",
   spend_rules_missing:
-    "The spend rules file disappeared after this server had already applied rules. This server signed nothing until the owner restores it or sets spend rules off in env.",
+    "The spend rules file disappeared after this server had already applied rules. The owner sets spending limits. This server did not sign.",
 };
 
-export function spendInfraNotice(code: string): string | undefined {
+export function spendInfraNotice(code: string, busyFiles?: string[]): string | undefined {
+  if (code === "spend_ledger_busy") {
+    let line = INFRA_LINES.spend_ledger_busy;
+    if (busyFiles !== undefined && busyFiles.length > 0) {
+      line += ` After stopping other MCP servers, the owner may remove: ${busyFiles.join(", ")}.`;
+    }
+    return line;
+  }
   return INFRA_LINES[code];
 }
 
-/** Name which cap fired. Never tell the model how to edit the rules file. */
+/** Name which cap fired. Never tell the model how to edit the rules file or env. */
 export function spendRuleStoppedNote(
   spendRule: string | undefined,
   ceiling: MaxPerTxUsdResolution,
+  spendRuleCapUsd: number | undefined,
+  reasonCodes: string[],
 ): string | undefined {
   if (spendRule === undefined) return undefined;
   if (spendRule === "max_per_tx") {
-    const capLabel = ceiling.ceilingConfigured
-      ? `${MAX_PER_TX_USD_ENV} ($${ceiling.ceiling})`
-      : `${MAX_PER_TX_USD_ENV} unset (built-in $${DEFAULT_MAX_PER_TX_USD})`;
-    return `Stopped at $${ceiling.effective} per payment. The smallest limit wins: tool input, ${capLabel}, and the owner's rules file were all considered.`;
+    if (spendRuleCapUsd !== undefined) {
+      return `Stopped at $${spendRuleCapUsd} per payment. The owner's rules file.`;
+    }
+    if (reasonCodes.includes("price_above_ceiling")) {
+      const capLabel = ceiling.ceilingConfigured
+        ? `${MAX_PER_TX_USD_ENV} ($${ceiling.ceiling})`
+        : `${MAX_PER_TX_USD_ENV} unset (built-in $${DEFAULT_MAX_PER_TX_USD})`;
+      return `Stopped at $${ceiling.effective} per payment. ${capLabel}.`;
+    }
+    return "Stopped by the per-payment cap in the owner's rules file.";
   }
   if (spendRule === "max_per_day" || spendRule.endsWith("_max_per_day")) {
     return "Stopped by the 24-hour spend total in the owner's rules file.";
@@ -55,21 +74,26 @@ export function spendRuleStoppedNote(
   return "Stopped by the owner's spend-rules file.";
 }
 
-export function spendSummaryExtras(
-  reasonCodes: string[],
-  spendRule: string | undefined,
-  ceiling: MaxPerTxUsdResolution,
-): string[] {
+export type SpendSummaryExtrasInput = {
+  reasonCodes: string[];
+  spendRule: string | undefined;
+  ceiling: MaxPerTxUsdResolution;
+  spendRuleCapUsd?: number;
+  busyFiles?: string[];
+};
+
+export function spendSummaryExtras(input: SpendSummaryExtrasInput): string[] {
+  const { reasonCodes, spendRule, ceiling, spendRuleCapUsd, busyFiles } = input;
   const out: string[] = [];
   const seen = new Set<string>();
   for (const code of reasonCodes) {
-    const line = spendInfraNotice(code);
+    const line = spendInfraNotice(code, code === "spend_ledger_busy" ? busyFiles : undefined);
     if (line !== undefined && !seen.has(line)) {
       seen.add(line);
       out.push(line);
     }
   }
-  const stopped = spendRuleStoppedNote(spendRule, ceiling);
+  const stopped = spendRuleStoppedNote(spendRule, ceiling, spendRuleCapUsd, reasonCodes);
   if (stopped !== undefined && !seen.has(stopped)) out.push(stopped);
   return out;
 }

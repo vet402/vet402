@@ -59,8 +59,11 @@ export declare class SpendLedgerRefusal extends Error {
      * (rules file configured or `rulesEnforced`). Undefined means treat as strict.
      */
     readonly rulesActive?: boolean;
+    /** When {@link SpendLedgerRefusal.code} is `spend_rule_refused` and {@link spendRule} is `max_per_tx`. */
+    readonly spendRuleCapUsd?: number;
     constructor(code: SpendLedgerFailureCode, opts?: {
         spendRule?: SpendRuleRefusal;
+        spendRuleCapUsd?: number;
         busyFiles?: string[];
         pendingRow?: SpendLedgerRow;
         rulesActive?: boolean;

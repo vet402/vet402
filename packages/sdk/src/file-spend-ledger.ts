@@ -320,7 +320,10 @@ export function createFileSpendLedger(options: CreateFileSpendLedgerOptions): Sp
     if (rulesPath === null) return { rules: null, ledger };
     const loaded = await loadSpendRulesFile(rulesPath);
     if (!loaded.ok) {
-      if (ledger.rulesSeen && loaded.code === "spend_rules_missing") throw new SpendLedgerRefusal("spend_rules_missing");
+      if (loaded.code === "spend_rules_missing") {
+        if (ledger.rulesSeen || rulesEnforced) throw new SpendLedgerRefusal("spend_rules_missing");
+        return { rules: null, ledger };
+      }
       throw new SpendLedgerRefusal(loaded.code);
     }
     return {

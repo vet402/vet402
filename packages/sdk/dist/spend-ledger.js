@@ -78,12 +78,16 @@ export class SpendLedgerRefusal extends Error {
      * (rules file configured or `rulesEnforced`). Undefined means treat as strict.
      */
     rulesActive;
+    /** When {@link SpendLedgerRefusal.code} is `spend_rule_refused` and {@link spendRule} is `max_per_tx`. */
+    spendRuleCapUsd;
     constructor(code, opts) {
         super(code);
         this.name = "SpendLedgerRefusal";
         this.code = code;
         if (opts?.spendRule !== undefined)
             this.spendRule = opts.spendRule;
+        if (opts?.spendRuleCapUsd !== undefined)
+            this.spendRuleCapUsd = opts.spendRuleCapUsd;
         if (opts?.busyFiles !== undefined)
             this.busyFiles = opts.busyFiles;
         if (opts?.pendingRow !== undefined)
@@ -596,9 +600,10 @@ export function reservePaymentOnLedger(ledger, input) {
         const decision = evaluateSpendRules(input.rules, intent, history, input.nowMs);
         if (bigintRefusal !== null || !decision.allow) {
             const spendRule = bigintRefusal ?? (decision.refusedBy === null ? "invalid_rules" : decision.refusedBy);
+            const spendRuleCapUsd = spendRule === "max_per_tx" && input.rules?.maxPerTxUsd !== undefined ? input.rules.maxPerTxUsd : undefined;
             return {
                 ok: false,
-                refusal: new SpendLedgerRefusal("spend_rule_refused", { spendRule }),
+                refusal: new SpendLedgerRefusal("spend_rule_refused", { spendRule, spendRuleCapUsd }),
             };
         }
     }

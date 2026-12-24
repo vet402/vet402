@@ -10,8 +10,12 @@ import { assertMcpPayPolicy, payIfTrusted, type PayIfTrustedSigner } from "./pay
 import { payerConfiguredFor, resolveSvmPayer, SOLANA_INSTALL_HINT, UNCONFIGURED_SVM_SIGNER, VIEM_INSTALL_HINT } from "./payer.js";
 import { MAX_CONTENT_CHARS, PAID_CONTENT_DIR_ENV } from "./paid-content.js";
 import { paymentJournalFromEnv, PAYMENT_JOURNAL_ENV } from "./payment-journal.js";
-import { getSpendLedgerSetup } from "./spend-ledger-env.js";
-import { spendDirOffBlocksSummary, spendRulesSdkTooOldSummary } from "./spend-ledger-notes.js";
+import { formatSpendEnvMisconfigNotices, getSpendLedgerSetup } from "./spend-ledger-env.js";
+import {
+  spendDirOffBlocksSummary,
+  spendEnvMisconfiguredSummary,
+  spendRulesSdkTooOldSummary,
+} from "./spend-ledger-notes.js";
 import { PAYMENT_RPC_URL_ENV, runSafePayTool, SAFE_PAY_BODY_PREVIEW_CHARS } from "./safe-pay-tool.js";
 import { resolveMaxPerTxUsd, ceilingNotes, MAX_PER_TX_USD_ENV, DEFAULT_MAX_PER_TX_USD } from "./ceiling.js";
 import {
@@ -305,6 +309,9 @@ async function resolvePayer(): Promise<PayIfTrustedSigner | null> {
 }
 
 async function main() {
+  for (const line of formatSpendEnvMisconfigNotices(process.env)) {
+    console.error(line);
+  }
   // 製品定義書 §9.1（2026-09-02）: 新規統合は /decision を正規とする。
 // facts（L0–L2 の測定記録）と recommendation が同じ応答にある。
 const RESOURCE_ID = z.string().regex(/^[0-9a-f]{64}$/).describe("resource_id — sha256(method + \" \" + canonical_url), from /api/v1/resolve?q=<url>. check_resource_decision also takes the URL itself as url.");
@@ -581,6 +588,27 @@ server.tool(
       const cap = sessionCapUsd(process.env.VOUCH_SESSION_MAX_USD);
       const spendSetup = await getSpendLedgerSetup(process.env);
       if (payerReady && wantsPayment) {
+        if (spendSetup.spendEnvMisconfigured) {
+          return {
+            content: [
+              {
+                type: "text" as const,
+                text: JSON.stringify(
+                  {
+                    decision: "REFUSE",
+                    safe_to_pay: false,
+                    refuse_reasons: ["spend_ledger_unwritable"],
+                    signed: false,
+                    payment_state: "not_paid",
+                    summary: spendEnvMisconfiguredSummary(),
+                  },
+                  null,
+                  2,
+                ),
+              },
+            ],
+          };
+        }
         if (spendSetup.spendDirOffBlocksPay) {
           return {
             content: [
@@ -776,6 +804,26 @@ server.tool(
       const signer = await resolvePayer();
       const spendSetup = await getSpendLedgerSetup(process.env);
       if (signer !== null) {
+        if (spendSetup.spendEnvMisconfigured) {
+          return {
+            content: [
+              {
+                type: "text" as const,
+                text: JSON.stringify(
+                  {
+                    status: "refused",
+                    payment_state: "not_paid",
+                    paid: false,
+                    reason_codes: ["spend_ledger_unwritable"],
+                    summary: spendEnvMisconfiguredSummary(),
+                  },
+                  null,
+                  2,
+                ),
+              },
+            ],
+          };
+        }
         if (spendSetup.spendDirOffBlocksPay) {
           return {
             content: [

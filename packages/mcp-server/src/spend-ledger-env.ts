@@ -7,34 +7,83 @@ import { join } from "node:path";
 import { existsSync } from "node:fs";
 import type { SpendLedger } from "@vet402/sdk";
 
-/** Directory for `ledger-v1.json`, or `off` for no ledger. */
 export const SPEND_DIR_ENV = "VET402_SPEND_DIR";
-/** Path to spend-rules JSON, `off` to ignore rules, or unset for `~/.vet402/spend-rules.json` when present. */
 export const SPEND_RULES_ENV = "VET402_SPEND_RULES";
+export const SPEND_TEST_HOME_ENV = "VET402_TEST_SPEND_RULES_HOME";
+
+export type SpendRulesEnvResolution =
+  | { kind: "off" }
+  | { kind: "invalid" }
+  | { kind: "explicit"; path: string }
+  | { kind: "default_optional"; path: string }
+  | { kind: "default_required"; path: string };
 
 export type SpendLedgerSetup = {
   ledger: SpendLedger | undefined;
-  /** Owner spend-rules file is in effect. */
   rulesActive: boolean;
-  /** Rules are on but spend dir is `off` — do not sign. */
   spendDirOffBlocksPay: boolean;
-  /** Rules need {@link createFileSpendLedger} from a newer SDK. */
   sdkTooOldForRules: boolean;
+  spendEnvMisconfigured: boolean;
 };
 
 const ledgerByKey = new Map<string, SpendLedger>();
 
-function envIsOff(raw: string | undefined): boolean {
-  return /^(off|0|false|none)$/i.test((raw ?? "").trim());
+function vet402Root(env: Record<string, string | undefined>): string {
+  const testRoot = env[SPEND_TEST_HOME_ENV]?.trim() ?? "";
+  if (testRoot !== "") return testRoot;
+  return join(homedir(), ".vet402");
+}
+
+function envIsExplicitOff(raw: string): boolean {
+  return /^off$/i.test(raw);
+}
+
+function envLooksLikeFalseOff(raw: string): boolean {
+  return /^(0|false|none)$/i.test(raw);
+}
+
+export function spendDirEnvMisconfigured(env: Record<string, string | undefined>): boolean {
+  const raw = env[SPEND_DIR_ENV]?.trim() ?? "";
+  return raw !== "" && !envIsExplicitOff(raw) && envLooksLikeFalseOff(raw);
+}
+
+export function spendRulesEnvMisconfigured(env: Record<string, string | undefined>): boolean {
+  const raw = env[SPEND_RULES_ENV]?.trim() ?? "";
+  return raw !== "" && !envIsExplicitOff(raw) && envLooksLikeFalseOff(raw);
+}
+
+export function formatSpendEnvMisconfigNotices(env: Record<string, string | undefined>): string[] {
+  const out: string[] = [];
+  if (spendDirEnvMisconfigured(env)) {
+    out.push(
+      `${SPEND_DIR_ENV} must be the word off (any case) to disable the spend ledger. This server will not sign payments until it is fixed.`,
+    );
+  }
+  if (spendRulesEnvMisconfigured(env)) {
+    out.push(
+      `${SPEND_RULES_ENV} must be the word off (any case) to disable spend rules. This server will not sign payments until it is fixed.`,
+    );
+  }
+  return out;
 }
 
 export function resolveSpendDirectory(env: Record<string, string | undefined>): string | null {
   const raw = env[SPEND_DIR_ENV]?.trim() ?? "";
-  if (envIsOff(raw)) return null;
-  return raw !== "" ? raw : join(homedir(), ".vet402", "spend");
+  if (envIsExplicitOff(raw)) return null;
+  if (raw !== "" && envLooksLikeFalseOff(raw)) return null;
+  return raw !== "" ? raw : join(vet402Root(env), "spend");
 }
 
-/** When `recordOnly` is true, rules files are not read (PR 3 recording-only). */
+export function resolveSpendRulesEnv(env: Record<string, string | undefined>): SpendRulesEnvResolution {
+  const raw = env[SPEND_RULES_ENV]?.trim() ?? "";
+  if (envIsExplicitOff(raw)) return { kind: "off" };
+  if (raw !== "" && envLooksLikeFalseOff(raw)) return { kind: "invalid" };
+  const defaultPath = join(vet402Root(env), "spend-rules.json");
+  if (raw !== "") return { kind: "explicit", path: raw };
+  if (existsSync(defaultPath)) return { kind: "default_required", path: defaultPath };
+  return { kind: "default_optional", path: defaultPath };
+}
+
 export function resolveSpendRulesConfig(
   env: Record<string, string | undefined>,
   recordOnly: boolean,
@@ -42,18 +91,14 @@ export function resolveSpendRulesConfig(
   if (recordOnly) {
     return { rulesPath: null, rulesEnforced: false, rulesActive: false };
   }
-  const raw = env[SPEND_RULES_ENV]?.trim() ?? "";
-  if (envIsOff(raw)) {
+  const resolved = resolveSpendRulesEnv(env);
+  if (resolved.kind === "off" || resolved.kind === "invalid") {
     return { rulesPath: null, rulesEnforced: false, rulesActive: false };
   }
-  if (raw !== "") {
-    return { rulesPath: raw, rulesEnforced: true, rulesActive: true };
+  if (resolved.kind === "explicit" || resolved.kind === "default_required") {
+    return { rulesPath: resolved.path, rulesEnforced: true, rulesActive: true };
   }
-  const defaultPath = join(homedir(), ".vet402", "spend-rules.json");
-  if (existsSync(defaultPath)) {
-    return { rulesPath: defaultPath, rulesEnforced: true, rulesActive: true };
-  }
-  return { rulesPath: null, rulesEnforced: false, rulesActive: false };
+  return { rulesPath: resolved.path, rulesEnforced: false, rulesActive: false };
 }
 
 export function resetSpendLedgerEnvForTests(): void {
@@ -74,14 +119,20 @@ async function openLedger(
   return ledger;
 }
 
-/**
- * `recordOnly` skips spend-rules (ledger records totals and pending rows only).
- * Set false in PR 4 to enforce the owner's rules file.
- */
 export async function spendLedgerSetupFromEnv(
   env: Record<string, string | undefined>,
   recordOnly: boolean,
 ): Promise<SpendLedgerSetup> {
+  const spendEnvMisconfigured = spendDirEnvMisconfigured(env) || spendRulesEnvMisconfigured(env);
+  if (spendEnvMisconfigured) {
+    return {
+      ledger: undefined,
+      rulesActive: false,
+      spendDirOffBlocksPay: false,
+      sdkTooOldForRules: false,
+      spendEnvMisconfigured: true,
+    };
+  }
   const dir = resolveSpendDirectory(env);
   const rules = resolveSpendRulesConfig(env, recordOnly);
 
@@ -91,6 +142,7 @@ export async function spendLedgerSetupFromEnv(
       rulesActive: true,
       spendDirOffBlocksPay: true,
       sdkTooOldForRules: false,
+      spendEnvMisconfigured: false,
     };
   }
   if (dir === null) {
@@ -99,6 +151,7 @@ export async function spendLedgerSetupFromEnv(
       rulesActive: rules.rulesActive,
       spendDirOffBlocksPay: false,
       sdkTooOldForRules: false,
+      spendEnvMisconfigured: false,
     };
   }
 
@@ -109,6 +162,7 @@ export async function spendLedgerSetupFromEnv(
       rulesActive: rules.rulesActive,
       spendDirOffBlocksPay: false,
       sdkTooOldForRules: rules.rulesActive,
+      spendEnvMisconfigured: false,
     };
   }
 
@@ -118,17 +172,10 @@ export async function spendLedgerSetupFromEnv(
     rulesActive: rules.rulesActive,
     spendDirOffBlocksPay: false,
     sdkTooOldForRules: false,
+    spendEnvMisconfigured: false,
   };
 }
 
-let setupRecordOnly = false;
-
-/** Tests call this to exercise record-only mode. Production enforces owner rules files. */
-export function setSpendRulesEnforcementForProcess(enabled: boolean): void {
-  setupRecordOnly = !enabled;
-  resetSpendLedgerEnvForTests();
-}
-
 export async function getSpendLedgerSetup(env: Record<string, string | undefined>): Promise<SpendLedgerSetup> {
-  return spendLedgerSetupFromEnv(env, setupRecordOnly);
+  return spendLedgerSetupFromEnv(env, false);
 }
