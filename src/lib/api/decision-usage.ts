@@ -219,7 +219,10 @@ export function recordDecisionUsage(apiKeyId: string, chain: string, now: Date =
 export type MonthlyRelationUsage = {
   owner_relation: UsageRelation | null;
   owners: number | "<3";
+  /** 判定 API（GET check / decision）の件数。 */
   calls?: number;
+  /** 支払い前 hook（POST presign）の件数。 */
+  hook_calls?: number;
 };
 
 export type MonthlyDecisionUsage = {
@@ -234,7 +237,7 @@ function asRelation(value: string | null): UsageRelation | null {
   return (USAGE_RELATIONS as readonly string[]).includes(value ?? "") ? (value as UsageRelation) : null;
 }
 
-type PublishedRow = { relation: string; owners: number | string; calls: number | string };
+type PublishedRow = { relation: string; owners: number | string; calls: number | string; hook_calls: number | string };
 
 type AppDb = NonNullable<ReturnType<typeof getDb>>;
 
@@ -243,6 +246,7 @@ export function publishMonthlyRelations(stored: PublishedRow[]): MonthlyRelation
   for (const row of stored) {
     const owners = Number(row.owners);
     const calls = Number(row.calls);
+    const hookCalls = Number(row.hook_calls ?? 0);
     if (!Number.isFinite(owners) || owners <= 0) continue;
     const owner_relation = row.relation === "unclassified" ? null : asRelation(row.relation);
     if (row.relation !== "unclassified" && owner_relation === null) continue;
@@ -252,7 +256,7 @@ export function publishMonthlyRelations(stored: PublishedRow[]): MonthlyRelation
       relations.push({ owner_relation, owners: below ? "<3" : owners });
       continue;
     }
-    relations.push({ owner_relation, owners, calls });
+    relations.push({ owner_relation, owners, calls, hook_calls: hookCalls });
   }
   relations.sort((a, b) => (RELATION_ORDER[a.owner_relation ?? ""] ?? 4) - (RELATION_ORDER[b.owner_relation ?? ""] ?? 4));
   return relations;
@@ -261,7 +265,7 @@ export function publishMonthlyRelations(stored: PublishedRow[]): MonthlyRelation
 async function readPublished(db: AppDb, query: Extract<MonthlyUsageQuery, { ok: true }>): Promise<PublishedRow[]> {
   return rowsOf<PublishedRow>(
     await db.execute(sql`
-      SELECT relation, owners, calls
+      SELECT relation, owners, calls, COALESCE(hook_calls, 0)::bigint AS hook_calls
       FROM decision_usage_monthly_published
       WHERE month = ${query.start}::date AND chain = ${query.chain}
     `),
@@ -274,25 +278,47 @@ async function readPublished(db: AppDb, query: Extract<MonthlyUsageQuery, { ok: 
  */
 async function freezeMonthlyDecisionUsage(db: AppDb, query: Extract<MonthlyUsageQuery, { ok: true }>): Promise<void> {
   await db.execute(sql`
-    INSERT INTO decision_usage_monthly_published (month, chain, relation, owners, calls)
+    INSERT INTO decision_usage_monthly_published (month, chain, relation, owners, calls, hook_calls)
     SELECT ${query.start}::date, ${query.chain}, bucket.relation,
            COALESCE(agg.owners, 0)::int,
-           COALESCE(agg.calls, 0)::bigint
+           COALESCE(agg.calls, 0)::bigint,
+           COALESCE(agg.hook_calls, 0)::bigint
     FROM (VALUES ('self'::text), ('related'::text), ('external'::text), ('prezenti_grantee'::text), ('unclassified'::text)) AS bucket(relation)
     LEFT JOIN (
-      SELECT CASE
-               WHEN COALESCE(k.owner_relation, d.relation_snapshot) IN ('self', 'related', 'external', 'prezenti_grantee')
-               THEN COALESCE(k.owner_relation, d.relation_snapshot)
-               ELSE 'unclassified'
-             END AS relation,
-             count(DISTINCT COALESCE(k.user_id, d.owner_snapshot, k.id, d.api_key_id))::int AS owners,
-             COALESCE(sum(d.count), 0)::bigint AS calls
-      FROM decision_usage_daily d
-      LEFT JOIN api_keys k ON k.id = d.api_key_id
-      WHERE d.chain = ${query.chain}
-        AND d.day >= ${query.start}::date
-        AND d.day < ${query.end}::date
-      GROUP BY 1
+      SELECT relation,
+             count(DISTINCT owner_id)::int AS owners,
+             COALESCE(sum(decision_calls), 0)::bigint AS calls,
+             COALESCE(sum(hook_calls), 0)::bigint AS hook_calls
+      FROM (
+        SELECT CASE
+                 WHEN COALESCE(k.owner_relation, d.relation_snapshot) IN ('self', 'related', 'external', 'prezenti_grantee')
+                 THEN COALESCE(k.owner_relation, d.relation_snapshot)
+                 ELSE 'unclassified'
+               END AS relation,
+               COALESCE(k.user_id, d.owner_snapshot, k.id, d.api_key_id) AS owner_id,
+               d.count::bigint AS decision_calls,
+               0::bigint AS hook_calls
+        FROM decision_usage_daily d
+        LEFT JOIN api_keys k ON k.id = d.api_key_id
+        WHERE d.chain = ${query.chain}
+          AND d.day >= ${query.start}::date
+          AND d.day < ${query.end}::date
+        UNION ALL
+        SELECT CASE
+                 WHEN COALESCE(k.owner_relation, h.relation_snapshot) IN ('self', 'related', 'external', 'prezenti_grantee')
+                 THEN COALESCE(k.owner_relation, h.relation_snapshot)
+                 ELSE 'unclassified'
+               END AS relation,
+               COALESCE(k.user_id, h.owner_snapshot, k.id, h.api_key_id) AS owner_id,
+               0::bigint AS decision_calls,
+               h.count::bigint AS hook_calls
+        FROM hook_usage_daily h
+        LEFT JOIN api_keys k ON k.id = h.api_key_id
+        WHERE h.chain = ${query.chain}
+          AND h.day >= ${query.start}::date
+          AND h.day < ${query.end}::date
+      ) combined
+      GROUP BY relation
     ) AS agg ON agg.relation = bucket.relation
     ON CONFLICT (month, chain, relation) DO NOTHING
   `);

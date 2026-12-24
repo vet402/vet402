@@ -9,7 +9,7 @@
 //   x402_payee_watchers・customer_lists（その鍵の自分用の一覧。全体の blacklist は api_key_id が NULL なので入らない）・
 //   api_key_entry・key_onboarding_mail
 // 切り離すもの:
-//   decision_usage_daily … 鍵ごとに新しい uuid、持ち主は 1 つの新しい uuid（owner_snapshot）。件数と区分は残る
+//   decision_usage_daily と hook_usage_daily … 鍵ごとに新しい uuid、持ち主は 1 つの新しい uuid（owner_snapshot）。件数と区分は残る
 //   trust_events（問い合わせの記録）… api_key_id を NULL にする。行は保持期間どおり purge-logs が消す
 //     （鍵の無い行を free の 90 日で消す文は src/lib/cron/log-retention.ts。2026-12-08 privacy D1 まではこの行を拾えていなかった）
 // 触らないもの（プライバシーポリシーどおり、または金の記録）:
@@ -92,6 +92,23 @@ export async function deleteAccountForOwner(ownerId: string): Promise<AccountDel
          AND api_key_id NOT IN (SELECT old_id FROM assigned)
       RETURNING 1
     ),
+    hook_rekeyed AS (
+      UPDATE hook_usage_daily AS d
+         SET api_key_id = a.new_id,
+             relation_snapshot = a.owner_relation,
+             owner_snapshot = (SELECT new_owner FROM go)
+        FROM assigned a
+       WHERE d.api_key_id = a.old_id
+      RETURNING 1
+    ),
+    hook_owner AS (
+      UPDATE hook_usage_daily
+         SET owner_snapshot = (SELECT new_owner FROM go)
+       WHERE owner_snapshot = ${ownerId}::uuid
+         AND EXISTS (SELECT 1 FROM go)
+         AND api_key_id NOT IN (SELECT old_id FROM assigned)
+      RETURNING 1
+    ),
     logs_unlinked AS (
       UPDATE trust_events SET api_key_id = NULL
        WHERE api_key_id IN (SELECT old_id FROM assigned)
@@ -115,7 +132,8 @@ export async function deleteAccountForOwner(ownerId: string): Promise<AccountDel
       (SELECT count(*) FROM blocked)::int AS blocked,
       (SELECT count(*) FROM keys_gone)::int AS keys,
       (SELECT count(*) FROM account_gone)::int AS accounts,
-      ((SELECT count(*) FROM usage_rekeyed) + (SELECT count(*) FROM usage_owner))::int AS usage_rows,
+      ((SELECT count(*) FROM usage_rekeyed) + (SELECT count(*) FROM usage_owner)
+        + (SELECT count(*) FROM hook_rekeyed) + (SELECT count(*) FROM hook_owner))::int AS usage_rows,
       (SELECT count(*) FROM logs_unlinked)::int AS logs,
       (SELECT count(*) FROM entry_gone)::int AS entries,
       (SELECT count(*) FROM mail_gone)::int AS mails,

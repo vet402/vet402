@@ -3006,7 +3006,9 @@ paths:
       tags: [Observatory]
       summary: Scan a 402 challenge before you sign — same verdict as GET /api/v1/check, plus per-accept terms
       description: |
-        Send the 402 an x402 seller returned, before you sign a payment. No API key.
+        Send the 402 an x402 seller returned, before you sign a payment. An API key is optional.
+        The same verdict is returned with or without a key. A missing, invalid or revoked key does not answer 401.
+        A valid key is counted separately for usage (not in `api_usage` or the keyless daily cap).
         The body is the 402 JSON body itself (with `accepts`), or
         `{ "challenge": <402 body or the base64 PAYMENT-REQUIRED header value>, "url"?: string, "method"?: string }`.
         x402 v1 accepts (`network: "base"`, `maxAmountRequired`, `resource`) and v2 accepts are read.
@@ -3027,7 +3029,9 @@ paths:
         (rate limit and lookup included, network and platform routing not included).
         vet402 publishes the cold-start time, and the p50, p90, p95 and p99 of the remaining probe calls on one seller, measured by its own probe with the run time, at https://vet402.com/data/presign-latency.json (null before the first published run), and apart from it, in distinct_sellers, the p50, p90, p95, p99 and max of the first check of sellers that delivered, one URL each, with the decision step (Server-Timing db_decide) in decide_ms. https://vet402.com/for/wallets shows the same numbers.
         vet402 does not store the 402 body or the URL. It adds 1 to a daily count per client name (route `rest:presign`).
-      security: []
+      security:
+        - {}
+        - ApiKeyAuth: []
       parameters:
         - in: query
           name: network

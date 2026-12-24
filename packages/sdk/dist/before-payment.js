@@ -90,6 +90,9 @@ export function vet402BeforePaymentHook(options = {}) {
     const onUnknown = options.onUnknown ?? "allow";
     const onLookupError = options.onLookupError ?? "allow";
     const apiBase = (options.apiBase ?? DEFAULT_API).replace(/\/$/, "");
+    const apiKey = options.apiKey !== undefined && typeof options.apiKey === "string" && options.apiKey.trim() !== ""
+        ? options.apiKey.trim()
+        : undefined;
     const fetchImpl = options.fetch ?? globalThis.fetch;
     return async (ctx) => {
         if (options.signal?.aborted) {
@@ -99,11 +102,20 @@ export function vet402BeforePaymentHook(options = {}) {
         const url = resourceUrlOf(paymentRequired);
         if (url !== null && vet402SkipsResourceLookup(url, apiBase))
             return undefined;
+        const networkRaw = ctx.selectedRequirements?.network;
+        const network = typeof networkRaw === "string" && networkRaw.trim() !== "" ? encodeURIComponent(networkRaw.trim()) : null;
+        const presignUrl = network === null ? `${apiBase}/check/presign` : `${apiBase}/check/presign?network=${network}`;
+        const headers = {
+            "content-type": "application/json",
+            accept: "application/json",
+            ...clientIdentityHeaders(),
+            ...(apiKey ? { Authorization: `Bearer ${apiKey}` } : {}),
+        };
         let response;
         try {
-            response = await fetchImpl(`${apiBase}/check/presign`, {
+            response = await fetchImpl(presignUrl, {
                 method: "POST",
-                headers: { "content-type": "application/json", accept: "application/json", ...clientIdentityHeaders() },
+                headers,
                 body: JSON.stringify(url === null ? { challenge: paymentRequired } : { challenge: paymentRequired, url }),
                 signal: options.signal,
             });

@@ -218,3 +218,42 @@ test("audit 10: mcp onPaymentRequested is true only when every accept matches", 
   });
   assert.equal(picked, undefined);
 });
+
+test("apiKey adds Authorization on presign only and network becomes a query param", async () => {
+  const { vet402BeforePaymentHook } = await hooks();
+  const { fetchImpl, calls } = presign({
+    recommendation: "ALLOW",
+    not_in_catalog: false,
+    accepts: [{ pay_to: PAY_TO, terms_match: true, reason_codes: [] }],
+  });
+  await vet402BeforePaymentHook({
+    apiBase: API,
+    apiKey: "vouch_live_testkey",
+    fetch: fetchImpl,
+  })({
+    paymentRequired: challenge(),
+    selectedRequirements: { payTo: PAY_TO, network: "eip155:42220" },
+  });
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0].init.headers.Authorization, "Bearer vouch_live_testkey");
+  const url = new URL(calls[0].url);
+  assert.equal(url.searchParams.get("network"), "eip155:42220");
+  assert.doesNotMatch(url.search, /testkey/);
+
+  const plain = presign({
+    recommendation: "ALLOW",
+    not_in_catalog: false,
+    accepts: [{ pay_to: PAY_TO, terms_match: true, reason_codes: [] }],
+  });
+  await vet402BeforePaymentHook({ apiBase: API, fetch: plain.fetchImpl })({
+    paymentRequired: challenge(),
+    selectedRequirements: { payTo: PAY_TO, network: "eip155:42220" },
+  });
+  assert.equal(plain.calls[0].init.headers.Authorization, undefined);
+  assert.deepEqual(
+  Object.keys(plain.calls[0].init.headers).sort(),
+  Object.keys(calls[0].init.headers)
+    .filter((k) => k !== "Authorization")
+    .sort(),
+  );
+});

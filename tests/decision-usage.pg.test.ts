@@ -39,7 +39,9 @@ if (!TEST_DB) {
       [...((Array.isArray(raw) ? raw : ((raw as { rows?: unknown[] }).rows ?? [])) as Record<string, unknown>[])];
 
     const sqlFile = join(process.cwd(), "scripts/sql/2026-10-26-decision-usage-chain.sql");
+    const hookSqlFile = join(process.cwd(), "scripts/sql/2026-12-24-hook-usage-daily.sql");
     execFileSync("psql", [TEST_DB, "-v", "ON_ERROR_STOP=1", "-f", sqlFile], { stdio: "pipe" });
+    execFileSync("psql", [TEST_DB, "-v", "ON_ERROR_STOP=1", "-f", hookSqlFile], { stdio: "pipe" });
     execFileSync("psql", [TEST_DB, "-v", "ON_ERROR_STOP=1", "-f", sqlFile], { stdio: "pipe" });
     assert.ok(readFileSync(sqlFile, "utf8").includes("decision_usage_daily"));
     const checks = rows(

@@ -2196,6 +2196,30 @@ export const decisionUsageDaily = pgTable(
  * 公開の応答は、3 人未満と未分類の件数をこの表の外で落とす。
  * SQL: scripts/sql/2026-10-26-decision-usage-chain.sql
  */
+/**
+ * hook_usage_daily — 鍵ありの POST /api/v1/check/presign が数える条件を満たした件数。日・鍵・チェーン。
+ * SQL: scripts/sql/2026-12-24-hook-usage-daily.sql
+ */
+export const hookUsageDaily = pgTable(
+  "hook_usage_daily",
+  {
+    day: date("day", { mode: "string" }).notNull(),
+    apiKeyId: uuid("api_key_id").notNull(),
+    chain: text("chain").notNull(),
+    count: bigint("count", { mode: "number" }).notNull(),
+    relationSnapshot: text("relation_snapshot"),
+    ownerSnapshot: uuid("owner_snapshot"),
+  },
+  (t) => [
+    primaryKey({ name: "hook_usage_daily_pk", columns: [t.day, t.apiKeyId, t.chain] }),
+    index("hook_usage_daily_chain_day_idx").on(t.chain, t.day),
+    check(
+      "hook_usage_daily_relation_snapshot_check",
+      sql`${t.relationSnapshot} IS NULL OR ${t.relationSnapshot} IN ('self', 'related', 'external', 'prezenti_grantee')`,
+    ),
+  ],
+);
+
 export const decisionUsageMonthlyPublished = pgTable(
   "decision_usage_monthly_published",
   {
@@ -2204,6 +2228,7 @@ export const decisionUsageMonthlyPublished = pgTable(
     relation: text("relation").notNull(),
     owners: integer("owners").notNull(),
     calls: bigint("calls", { mode: "number" }).notNull(),
+    hookCalls: bigint("hook_calls", { mode: "number" }).notNull().default(0),
     publishedAt: timestamp("published_at", { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [

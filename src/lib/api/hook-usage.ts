@@ -1,0 +1,60 @@
+// ============================================================
+// 鍵ありの支払い前 hook（POST /api/v1/check/presign）の件数を、鍵とチェーンで数える。
+// decision_usage_daily（判定 API）とは別。api_usage の課金とは別。
+// 応答の後に upsert し、失敗は捨てる。判定の応答は変えない。
+// 数えるのは 200 で recommendation が null でない、チェーンが分かる呼び出しだけ。
+// ============================================================
+import { sql } from "drizzle-orm";
+import { getDb } from "@/lib/db/client";
+import { runAfterResponse } from "@/lib/util/after-response";
+import { logAndSwallowSafe } from "@/lib/util/log-safe";
+import { usageChainOf } from "@/lib/api/decision-usage";
+import { UUID_RE } from "@/lib/validation/uuid";
+
+const FRESH_RECOMMENDATIONS = new Set(["ALLOW", "WARN", "BLOCK"]);
+
+/** presign の 200 本文から、数えるチェーンを取る。空なら数えない。 */
+export function hookUsageChainOf(status: number, body: unknown, network: string | undefined): string {
+  if (status !== 200) return "";
+  const chain = usageChainOf(network ?? "");
+  if (!chain) return "";
+  if (typeof body !== "object" || body === null) return "";
+  const row = body as { recommendation?: unknown; not_in_catalog?: unknown };
+  if (row.recommendation === null || row.recommendation === undefined) return "";
+  if (typeof row.recommendation !== "string" || !FRESH_RECOMMENDATIONS.has(row.recommendation)) return "";
+  if (row.not_in_catalog === true) return "";
+  return chain;
+}
+
+async function upsertHookUsage(apiKeyId: string, chain: string, day: string): Promise<void> {
+  let db: ReturnType<typeof getDb>;
+  try {
+    db = getDb();
+  } catch (error) {
+    logAndSwallowSafe("hook_usage.record")(error);
+    return;
+  }
+  if (!db) return;
+  if (!UUID_RE.test(apiKeyId)) return;
+  try {
+    await db.execute(
+      sql`INSERT INTO hook_usage_daily (day, api_key_id, chain, count)
+          VALUES (${day}::date, ${apiKeyId}::uuid, ${chain}, 1)
+          ON CONFLICT (day, api_key_id, chain) DO UPDATE SET count = hook_usage_daily.count + 1`,
+    );
+  } catch (error) {
+    logAndSwallowSafe("hook_usage.record")(error);
+  }
+}
+
+/** 鍵ありの presign 200（数える条件を満たす）。応答の後。失敗しても投げない。 */
+export function recordHookUsage(apiKeyId: string, chain: string, now: Date = new Date()): void {
+  try {
+    const stored = usageChainOf(chain);
+    if (!stored) return;
+    const day = now.toISOString().slice(0, 10);
+    runAfterResponse(() => upsertHookUsage(apiKeyId, stored, day));
+  } catch (error) {
+    logAndSwallowSafe("hook_usage.schedule")(error);
+  }
+}

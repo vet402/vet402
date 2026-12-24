@@ -26,6 +26,8 @@ export type Vet402BeforePaymentHookOptions = {
   /** "allow" (default): a vet402 read that fails does not stop the signature. "refuse": it does. */
   onLookupError?: Vet402PaymentPolicy;
   apiBase?: string;
+  /** Sent as `Authorization: Bearer …` on the presign request only. Omitted means no header. */
+  apiKey?: string;
   fetch?: typeof fetch;
   /** Stops the presign read. When it fires, the hook throws the signal's reason. */
   signal?: AbortSignal;
@@ -33,7 +35,7 @@ export type Vet402BeforePaymentHookOptions = {
 
 export type Vet402BeforePaymentContext = {
   paymentRequired?: unknown;
-  selectedRequirements?: { payTo?: string | null } | null;
+  selectedRequirements?: { payTo?: string | null; network?: string | null } | null;
 };
 
 export type Vet402BeforePaymentDecision = { abort: true; reason: string };
@@ -123,6 +125,10 @@ export function vet402BeforePaymentHook(
   const onUnknown = options.onUnknown ?? "allow";
   const onLookupError = options.onLookupError ?? "allow";
   const apiBase = (options.apiBase ?? DEFAULT_API).replace(/\/$/, "");
+  const apiKey =
+    options.apiKey !== undefined && typeof options.apiKey === "string" && options.apiKey.trim() !== ""
+      ? options.apiKey.trim()
+      : undefined;
   const fetchImpl = options.fetch ?? globalThis.fetch;
   return async (ctx) => {
     if (options.signal?.aborted) {
@@ -131,11 +137,22 @@ export function vet402BeforePaymentHook(
     const paymentRequired = ctx.paymentRequired;
     const url = resourceUrlOf(paymentRequired);
     if (url !== null && vet402SkipsResourceLookup(url, apiBase)) return undefined;
+    const networkRaw = ctx.selectedRequirements?.network;
+    const network =
+      typeof networkRaw === "string" && networkRaw.trim() !== "" ? encodeURIComponent(networkRaw.trim()) : null;
+    const presignUrl =
+      network === null ? `${apiBase}/check/presign` : `${apiBase}/check/presign?network=${network}`;
+    const headers: Record<string, string> = {
+      "content-type": "application/json",
+      accept: "application/json",
+      ...clientIdentityHeaders(),
+      ...(apiKey ? { Authorization: `Bearer ${apiKey}` } : {}),
+    };
     let response: Response;
     try {
-      response = await fetchImpl(`${apiBase}/check/presign`, {
+      response = await fetchImpl(presignUrl, {
         method: "POST",
-        headers: { "content-type": "application/json", accept: "application/json", ...clientIdentityHeaders() },
+        headers,
         body: JSON.stringify(url === null ? { challenge: paymentRequired } : { challenge: paymentRequired, url }),
         signal: options.signal,
       });

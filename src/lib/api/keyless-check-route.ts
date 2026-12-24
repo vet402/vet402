@@ -19,6 +19,7 @@ import { mcpDeps } from "@/lib/mcp/deps";
 import type { CheckSellerDeps } from "@/lib/mcp/tools";
 import { warmResponseSigningKey } from "@/lib/signing/response-signature";
 import { recordDecisionUsage, usageChainOf } from "@/lib/api/decision-usage";
+import { hookUsageChainOf, recordHookUsage } from "@/lib/api/hook-usage";
 import { isNoVerdictAnswer } from "@/lib/api/no-verdict-answer";
 import { recordKeyedClientUsage, recordPaidClientUsage } from "@/lib/api/client-usage-keyed";
 import { keylessDailyHttpGate, resolveApiKeyAttempt, type ApiKeyAttempt } from "@/lib/keyless-daily/gate";
@@ -35,6 +36,7 @@ import type { KeylessDailyLedgerRoute } from "@/lib/keyless-daily/limit-route";
 import { OVERAGE_EXPOSE_HEADERS } from "@/lib/keyless-daily/x402-response";
 import { PUBLIC_READ_CORS_HEADERS, applyPublicReadCors } from "@/lib/api/public-read-cors";
 import { recordCheckRouteHostLookup } from "@/lib/api/host-lookup";
+import { parseListingNetworkQuery } from "@/lib/answer/network-query";
 
 /**
  * 2026-12-14: 鍵なしの日の無料枠（100/IP/UTC 日）を掛ける口と、その台帳の route。/check と decision は同じ IP の
@@ -141,9 +143,10 @@ export async function handleKeylessCheckRoute(
   const keyless = isKeylessRequest(request.headers);
   // check と decision?url= だけ。鍵の照合はこの promise を 1 回だけ待つ（日次枠と集計で共有）。
   const tracksKeyedDecision = usageRoute === "rest:check" || usageRoute === "rest:decision";
+  const tracksHookUsage = usageRoute === "rest:presign";
   let keyAttemptPromise: Promise<ApiKeyAttempt> | null = null;
   const loadKeyAttempt = (): Promise<ApiKeyAttempt> => {
-    if (!tracksKeyedDecision) return Promise.resolve({ kind: "none" });
+    if (!tracksKeyedDecision && !tracksHookUsage) return Promise.resolve({ kind: "none" });
     keyAttemptPromise ??= resolveApiKeyAttempt(request);
     return keyAttemptPromise;
   };
@@ -190,6 +193,13 @@ export async function handleKeylessCheckRoute(
   };
 
   const usage: { network?: string } = {};
+  if (tracksHookUsage) {
+    const networkParsed = parseListingNetworkQuery(new URL(request.url).searchParams.get("network"));
+    if (networkParsed.ok) {
+      const fromQuery = usageChainOf(networkParsed.pickOpts.network ?? "");
+      if (fromQuery) usage.network = fromQuery;
+    }
+  }
   const deps = {
     ...mcpDeps(),
     captureUsageNetwork: (network: string) => {
@@ -241,7 +251,7 @@ export async function handleKeylessCheckRoute(
       return usageRoute === "rest:check" ? withCheckCors(out, true) : out;
     }
   }
-  if (tracksKeyedDecision) {
+  if (tracksKeyedDecision || tracksHookUsage) {
     // 日次枠が鍵を先に見ない経路でも、handler と重ねて 1 回だけ引く。
     void loadKeyId();
   }
@@ -271,6 +281,13 @@ export async function handleKeylessCheckRoute(
       recordKeyedClientUsage(request.headers, usageRoute as "rest:check" | "rest:decision", apiKeyId);
       const chain = freshDecisionChain(res.status, res.headers.get("Idempotent-Replay") === "true", parsedBody, usage.network);
       if (chain) recordDecisionUsage(apiKeyId, chain);
+    }
+  }
+  if (tracksHookUsage && res.status === 200) {
+    const apiKeyId = await loadKeyId();
+    if (apiKeyId) {
+      const chain = hookUsageChainOf(res.status, parsedBody, usage.network);
+      if (chain) recordHookUsage(apiKeyId, chain);
     }
   }
   await settleQuota(res.status, headers, parsedBody);
