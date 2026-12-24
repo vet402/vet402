@@ -13,7 +13,7 @@ import {
   type ToolPaymentState,
 } from "./paid-content.js";
 import { PAYMENT_RPC_URL_ENV, type SafePaySigner } from "./safe-pay-tool.js";
-import { mkdtempSync } from "node:fs";
+import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { resolveSpendDirectory, type SpendLedgerSetup } from "./spend-ledger-env.js";
@@ -272,10 +272,6 @@ export async function runFindAndPayTool(input: FindAndPayToolInput, deps: FindAn
       "stop_or_ask_human",
     );
   }
-  const spendDir =
-    spendDirResolved ??
-    mkdtempSync(join(tmpdir(), "find-pay-quote-"));
-
   if (deps.signer === null) {
     const payerSummary =
       mode === "quote"
@@ -301,6 +297,8 @@ export async function runFindAndPayTool(input: FindAndPayToolInput, deps: FindAn
       "stop_or_ask_human",
     );
   }
+  // Without a spend directory a quote still needs somewhere to work. It is removed right after the quote.
+  const spendDir = spendDirResolved ?? mkdtempSync(join(tmpdir(), "find-pay-quote-"));
 
   const source = sourceFromInput(input);
   const apiKey = resolveMcpBearerApiKey(deps.env);
@@ -319,7 +317,9 @@ export async function runFindAndPayTool(input: FindAndPayToolInput, deps: FindAn
   };
 
   if (mode === "quote") {
-    const result = await quoteFindAndBuy(source, baseOpts);
+    const result = await quoteFindAndBuy(source, baseOpts).finally(() => {
+      if (!quoteSpendPersisted) rmSync(spendDir, { recursive: true, force: true });
+    });
     const sdkReasonCodes = result.reasonCodes;
     const unsavedNotice = !quoteSpendPersisted && result.selected !== null;
     const unsavedSummary = "This quote is not saved, so it cannot bind a buy on this server.";
@@ -426,27 +426,12 @@ export async function runFindAndPayTool(input: FindAndPayToolInput, deps: FindAn
       ...(payResult!.x402_accept !== undefined ? { x402_accept: payResult!.x402_accept } : {}),
       ...(payResult!.approval_hold_facts !== undefined ? { approval_hold_facts: payResult!.approval_hold_facts } : {}),
     });
-    try {
-      contentForReturn = await readPaidContent(payResult.response, {
-        ...(input.maxContentChars === undefined ? {} : { maxChars: input.maxContentChars }),
-        ...(deps.env[PAID_CONTENT_DIR_ENV] ? { dir: deps.env[PAID_CONTENT_DIR_ENV] } : {}),
-        reasonCodes: reason_codes,
-      });
-    } catch (readError) {
-      if (payResult.response !== null) {
-        try {
-          contentForReturn = await readPaidContent(payResult.response, {
-            ...(input.maxContentChars === undefined ? {} : { maxChars: input.maxContentChars }),
-            reasonCodes: reason_codes,
-          });
-        } catch {
-          contentForReturn = null;
-        }
-      }
-      const out = baseReturn();
-      out.summary = [out.summary, "Paid content could not be stored on this server."].join(" ");
-      return out;
-    }
+    // Never throws: an answer that cannot be written to disk still comes back from memory.
+    contentForReturn = await readPaidContent(payResult.response, {
+      ...(input.maxContentChars === undefined ? {} : { maxChars: input.maxContentChars }),
+      ...(deps.env[PAID_CONTENT_DIR_ENV] ? { dir: deps.env[PAID_CONTENT_DIR_ENV] } : {}),
+      reasonCodes: reason_codes,
+    });
     return baseReturn();
   } catch (error) {
     if (payResult !== null && (payResult.paymentState === "paid" || payResult.paymentState === "may_have_paid")) {

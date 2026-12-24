@@ -5,7 +5,7 @@ import { resolveMcpBearerApiKey } from "./api-client.js";
 import { resolveMaxPerTxUsd, ceilingNotes, MAX_PER_TX_USD_ENV } from "./ceiling.js";
 import { DEFAULT_CONTENT_CHARS, moneySummary, PAID_CONTENT_DIR_ENV, readPaidContent, READ_LIMIT_MS, } from "./paid-content.js";
 import { PAYMENT_RPC_URL_ENV } from "./safe-pay-tool.js";
-import { mkdtempSync } from "node:fs";
+import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { resolveSpendDirectory } from "./spend-ledger-env.js";
@@ -128,8 +128,6 @@ export async function runFindAndPayTool(input, deps) {
     if (mode === "buy" && spendDirResolved === null) {
         return refused(mode, maxUsd, ["spend_ledger_unreadable"], "Not paid. This tool does not sign a buy when the spend ledger directory is not available on this server.", "stop_or_ask_human");
     }
-    const spendDir = spendDirResolved ??
-        mkdtempSync(join(tmpdir(), "find-pay-quote-"));
     if (deps.signer === null) {
         const payerSummary = mode === "quote"
             ? `Quotes need a payer too (the job key includes the wallet). Set VOUCH_PAYER_PRIVATE_KEY in this server's env block to run find_and_pay. ${VIEM_INSTALL_HINT} The key stays on this machine.`
@@ -143,6 +141,8 @@ export async function runFindAndPayTool(input, deps) {
     if (typeof quoteFindAndBuy !== "function" || typeof buyFindAndBuy !== "function") {
         return refused(mode, maxUsd, ["sdk_too_old"], "The installed @vet402/sdk has no quoteFindAndBuy or buyFindAndBuy. Install @vet402/sdk 0.14.0 or later next to this server.", "stop_or_ask_human");
     }
+    // Without a spend directory a quote still needs somewhere to work. It is removed right after the quote.
+    const spendDir = spendDirResolved ?? mkdtempSync(join(tmpdir(), "find-pay-quote-"));
     const source = sourceFromInput(input);
     const apiKey = resolveMcpBearerApiKey(deps.env);
     const wallet = watchSignatures();
@@ -159,7 +159,10 @@ export async function runFindAndPayTool(input, deps) {
         checkTimeoutMs: READ_LIMIT_MS,
     };
     if (mode === "quote") {
-        const result = await quoteFindAndBuy(source, baseOpts);
+        const result = await quoteFindAndBuy(source, baseOpts).finally(() => {
+            if (!quoteSpendPersisted)
+                rmSync(spendDir, { recursive: true, force: true });
+        });
         const sdkReasonCodes = result.reasonCodes;
         const unsavedNotice = !quoteSpendPersisted && result.selected !== null;
         const unsavedSummary = "This quote is not saved, so it cannot bind a buy on this server.";
@@ -257,29 +260,12 @@ export async function runFindAndPayTool(input, deps) {
             ...(payResult.x402_accept !== undefined ? { x402_accept: payResult.x402_accept } : {}),
             ...(payResult.approval_hold_facts !== undefined ? { approval_hold_facts: payResult.approval_hold_facts } : {}),
         });
-        try {
-            contentForReturn = await readPaidContent(payResult.response, {
-                ...(input.maxContentChars === undefined ? {} : { maxChars: input.maxContentChars }),
-                ...(deps.env[PAID_CONTENT_DIR_ENV] ? { dir: deps.env[PAID_CONTENT_DIR_ENV] } : {}),
-                reasonCodes: reason_codes,
-            });
-        }
-        catch (readError) {
-            if (payResult.response !== null) {
-                try {
-                    contentForReturn = await readPaidContent(payResult.response, {
-                        ...(input.maxContentChars === undefined ? {} : { maxChars: input.maxContentChars }),
-                        reasonCodes: reason_codes,
-                    });
-                }
-                catch {
-                    contentForReturn = null;
-                }
-            }
-            const out = baseReturn();
-            out.summary = [out.summary, "Paid content could not be stored on this server."].join(" ");
-            return out;
-        }
+        // Never throws: an answer that cannot be written to disk still comes back from memory.
+        contentForReturn = await readPaidContent(payResult.response, {
+            ...(input.maxContentChars === undefined ? {} : { maxChars: input.maxContentChars }),
+            ...(deps.env[PAID_CONTENT_DIR_ENV] ? { dir: deps.env[PAID_CONTENT_DIR_ENV] } : {}),
+            reasonCodes: reason_codes,
+        });
         return baseReturn();
     }
     catch (error) {

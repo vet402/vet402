@@ -49,8 +49,8 @@ const mutations = [
     name: "quote_mode_calls_buy_instead",
     apply: (s) =>
       s.replace(
-        "const result = await quoteFindAndBuy(source, baseOpts);",
-        "const result = (await buyFindAndBuy!(source, { ...baseOpts, spendLedger: deps.spendSetup.ledger as import(\"@vet402/sdk\").SpendLedger })) as unknown as SdkQuoteResult;",
+        "const result = await quoteFindAndBuy(source, baseOpts).finally(",
+        "const result = await (buyFindAndBuy!(source, { ...baseOpts, spendLedger: deps.spendSetup.ledger as import(\"@vet402/sdk\").SpendLedger }) as unknown as Promise<SdkQuoteResult>).finally(",
       ),
     expectFail: /#4 mode=quote signs 0|§10 D stdio quote/,
   },

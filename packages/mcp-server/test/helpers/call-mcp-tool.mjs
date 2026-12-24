@@ -385,6 +385,8 @@ export function callMcpToolSequence(
     sellerAnswersFree = false,
     decisionProfile,
     sellerAccept,
+    // Send each call only after the answer to the one before. By default all are sent at once.
+    oneAtATime = false,
   } = {},
 ) {
   const signs = [];
@@ -424,7 +426,7 @@ export function callMcpToolSequence(
                 : 0.06;
         const amountAtomic =
           sellerAmountMicros != null
-            ? String(sellerAmountMicros)
+            ? String(Array.isArray(sellerAmountMicros) ? sellerAmountMicros[Math.min(signs.length, sellerAmountMicros.length - 1)] : sellerAmountMicros)
             : String(Math.round(usd * 1_000_000));
         const accept = {
           ...(sellerAccept ?? okAccept),
@@ -501,7 +503,7 @@ export function callMcpToolSequence(
               ? activeArgs.maxUsd
               : 0.06;
         const micros =
-          sellerAmountMicros != null ? String(sellerAmountMicros) : String(Math.round(usd * 1_000_000));
+          sellerAmountMicros != null ? String(Array.isArray(sellerAmountMicros) ? sellerAmountMicros[Math.min(signs.length, sellerAmountMicros.length - 1)] : sellerAmountMicros) : String(Math.round(usd * 1_000_000));
         const decision = await vet402DecisionBody(decisionProfile, micros);
         res.writeHead(200, { "content-type": "application/json" });
         res.end(JSON.stringify({ ...decision, inputShapeHash: "c".repeat(64) }));
@@ -515,7 +517,7 @@ export function callMcpToolSequence(
               ? activeArgs.maxUsd
               : 0.06;
         const micros =
-          sellerAmountMicros != null ? String(sellerAmountMicros) : String(Math.round(usd * 1_000_000));
+          sellerAmountMicros != null ? String(Array.isArray(sellerAmountMicros) ? sellerAmountMicros[Math.min(signs.length, sellerAmountMicros.length - 1)] : sellerAmountMicros) : String(Math.round(usd * 1_000_000));
         const decision = await vet402DecisionBody(decisionProfile, micros);
         res.writeHead(200, { "content-type": "application/json" });
         res.end(JSON.stringify(decision));
@@ -607,14 +609,29 @@ export function callMcpToolSequence(
       });
       let out = "";
       let err = "";
+      const signCountAt = [];
       child.stdout.on("data", (d) => {
         out += d;
+        const whole = out.slice(0, out.lastIndexOf("\n") + 1).split("\n").filter((l) => l.trim());
+        for (const line of whole) {
+          let id;
+          try {
+            id = JSON.parse(line).id;
+          } catch {
+            continue;
+          }
+          if (typeof id !== "number" || id < 2 || signCountAt[id - 2] !== undefined) continue;
+          signCountAt[id - 2] = signs.length;
+          if (!oneAtATime) continue;
+          if (id - 1 < resolved.length) child.stdin.write(`${JSON.stringify(lines[id + 1])}\n`);
+          else child.stdin.end();
+        }
       });
       child.stderr.on("data", (d) => {
         err += d;
       });
-      child.stdin.write(`${lines.map((l) => JSON.stringify(l)).join("\n")}\n`);
-      child.stdin.end();
+      child.stdin.write(`${(oneAtATime ? lines.slice(0, 3) : lines).map((l) => JSON.stringify(l)).join("\n")}\n`);
+      if (!oneAtATime) child.stdin.end();
       const timer = setTimeout(() => {
         child.kill();
         apiServer.close();
@@ -645,7 +662,7 @@ export function callMcpToolSequence(
         resolve({
           results: toolCalls.map((_, i) => {
             const payload = payloads[i] ?? null;
-            return { payload, stderr: err, signCount: signs.length };
+            return { payload, stderr: err, signCount: signs.length, signCountAtAnswer: signCountAt[i] };
           }),
           sellerUrl,
           stderr: err,

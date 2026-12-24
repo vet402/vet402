@@ -822,34 +822,17 @@ server.tool(
             : typeof url === "string"
               ? url
               : "";
-      const paidOutcome =
-        out.payment_state === "paid" || out.payment_state === "may_have_paid";
-      try {
-        const resourceIdForHold = payUrl !== "" ? await resourceIdFromUrl("GET", payUrl) : "";
-        const enriched = await enrichToolPayloadWithApproval(out as unknown as Record<string, unknown>, {
-          env: process.env,
-          setup: spendSetup,
-          url: payUrl,
-          method: "GET",
-          resourceId: resourceIdForHold,
-          payer: signer?.address ?? "",
-          solanaPayee: false,
-          fetch,
-        });
-        return { content: [{ type: "text" as const, text: JSON.stringify(enriched, null, 2) }] };
-      } catch (enrichError) {
-        if (paidOutcome) {
-          const note =
-            enrichError instanceof Error ? enrichError.message : "Approval enrichment failed after payment.";
-          const fallback = {
-            ...out,
-            summary: [out.summary, "Approval links could not be added to this result."].filter(Boolean).join(" "),
-            approval_note: note,
-          };
-          return { content: [{ type: "text" as const, text: JSON.stringify(fallback, null, 2) }] };
-        }
-        throw enrichError;
-      }
+      const enriched = await enrichToolPayloadWithApproval(out as unknown as Record<string, unknown>, {
+        env: process.env,
+        setup: spendSetup,
+        url: payUrl,
+        method: "GET",
+        resourceId: payUrl !== "" ? await resourceIdFromUrl("GET", payUrl) : "",
+        payer: signer?.address ?? "",
+        solanaPayee: false,
+        fetch,
+      });
+      return { content: [{ type: "text" as const, text: JSON.stringify(enriched, null, 2) }] };
     } catch (error) {
       return {
         content: [{ type: "text" as const, text: sanitizeToolError(error) }],

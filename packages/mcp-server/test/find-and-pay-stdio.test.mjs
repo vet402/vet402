@@ -1,7 +1,7 @@
 // find_and_pay acceptance via real stdio tools/call (§7 + §10).
 import test from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync, mkdirSync, writeFileSync } from "node:fs";
+import { mkdtempSync, mkdirSync, readdirSync, writeFileSync } from "node:fs";
 import { spawnSync } from "node:child_process";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
@@ -112,25 +112,36 @@ serialTest("§10 C stdio spend dir off quote probes with quote_not_saved", async
   assert.equal(r.payload?.next_action, "stop_or_ask_human");
 });
 
-serialTest("§10 A stdio same q twice one sign", async () => {
+const SAME_JOB = { name: "find_and_pay", arguments: { q: FIND_Q, mode: "buy" } };
+const answerOf = ({ payload: p }) => ({
+  status: p.status, payment_state: p.payment_state, spent_usd: p.spent_usd, reason_codes: p.reason_codes, next_action: p.next_action,
+});
+const BOUGHT = { status: "paid", payment_state: "paid", spent_usd: 0.01, reason_codes: [], next_action: "use_response" };
+
+serialTest("§10 A stdio: the same job after the answer arrived is not signed again", async () => {
   const { env } = spendEnv();
-  const seq = await callMcpToolSequence(
-    [
-      { name: "find_and_pay", arguments: { q: FIND_Q, mode: "buy" } },
-      { name: "find_and_pay", arguments: { q: FIND_Q, mode: "buy" } },
-    ],
-    env,
-    { findPayFlow: true, sellerUsd: 0.01, timeoutMs: 90_000, unsetEnv: ["DATABASE_URL"] },
-  );
-  assert.equal(seq.results.length, 2);
+  const seq = await callMcpToolSequence([SAME_JOB, SAME_JOB], env, {
+    findPayFlow: true, sellerUsd: 0.01, timeoutMs: 90_000, unsetEnv: ["DATABASE_URL"], oneAtATime: true,
+  });
+  assert.deepEqual(seq.results.map((r) => r.signCountAtAnswer), [1, 1]);
+  assert.deepEqual(answerOf(seq.results[0]), BOUGHT);
+  assert.deepEqual(answerOf(seq.results[1]), {
+    status: "paid_outcome_unknown", payment_state: "paid", spent_usd: 0, reason_codes: ["previous_payment_settled"], next_action: "stop_or_ask_human",
+  });
+});
+
+serialTest("§10 A stdio: two calls for the same job at once sign once, and the other says a payment is pending", async () => {
+  const { env } = spendEnv();
+  const seq = await callMcpToolSequence([SAME_JOB, SAME_JOB], env, {
+    findPayFlow: true, sellerUsd: 0.01, timeoutMs: 90_000, unsetEnv: ["DATABASE_URL"],
+  });
   assert.equal(seq.results[1].signCount, 1);
-  const second = seq.results[1].payload;
-  assert.ok(
-    second?.reason_codes?.includes("previous_payment_pending")
-      || second?.payment_state === "may_have_paid"
-      || second?.payment_state === "not_paid"
-      || second?.spent_usd === 0,
-  );
+  // Either call can be the one that pays.
+  const [bought, other] = seq.results.map(answerOf).sort((a, b) => b.spent_usd - a.spent_usd);
+  assert.deepEqual(bought, BOUGHT);
+  assert.deepEqual(other, {
+    status: "paid_outcome_unknown", payment_state: "may_have_paid", spent_usd: 0, reason_codes: ["previous_payment_pending"], next_action: "stop_or_ask_human",
+  });
 });
 
 serialTest("§7 #6 stdio quote_exceeded => get_a_new_quote", async () => {
@@ -184,24 +195,40 @@ serialTest("§7 #10 stdio max_usd clamped by env", async () => {
 
 serialTest("session micros: 19.99 cap blocks second buy in sequence", async () => {
   const { env } = spendEnv({ VOUCH_SESSION_MAX_USD: "19.99", VOUCH_MAX_PER_TX_USD: "20" });
-  const micros = 19990000;
+  const second = { name: "find_and_pay", arguments: { q: "second-job", mode: "buy", max_usd: 0.01 } };
+  const opts = { findPayFlow: true, timeoutMs: 120_000, unsetEnv: ["DATABASE_URL"], oneAtATime: true };
   const seq = await callMcpToolSequence(
-    [
-      { name: "find_and_pay", arguments: { q: "first-job", mode: "buy", max_usd: 19.99 } },
-      { name: "find_and_pay", arguments: { q: "second-job", mode: "buy", max_usd: 0.01 } },
-    ],
+    [{ name: "find_and_pay", arguments: { q: "first-job", mode: "buy", max_usd: 19.99 } }, second],
     env,
-    {
-      findPayFlow: true,
-      sellerAmountMicros: String(micros),
-      timeoutMs: 120_000,
-      unsetEnv: ["DATABASE_URL"],
-    },
+    { ...opts, sellerAmountMicros: ["19990000", "10000"] },
   );
-  assert.equal(seq.results[0]?.payload?.spent_usd > 0, true);
-  assert.equal(seq.results[1]?.signCount, 1);
-  assert.deepEqual(seq.results[1]?.payload?.reason_codes, ["spend_rule_refused"]);
-  assert.equal(seq.results[1]?.payload?.spend_rule, undefined);
+  assert.deepEqual(seq.results.map((r) => r.signCountAtAnswer), [1, 1]);
+  assert.equal(seq.results[0].payload.spent_usd, 19.99);
+  assert.deepEqual(seq.results[1].payload.reason_codes, ["spend_rule_refused"]);
+  assert.equal(seq.results[1].payload.spent_usd, 0);
+  // The same second call goes through on its own, so the session total is what stopped it.
+  const alone = await callMcpToolSequence([second], spendEnv({ VOUCH_SESSION_MAX_USD: "19.99" }).env, { ...opts, sellerAmountMicros: "10000" });
+  assert.equal(alone.results[0].payload.status, "paid");
+});
+
+serialTest("stdio: a paid answer comes back when the server cannot write it to disk", async () => {
+  const { env, home } = spendEnv();
+  const notADirectory = join(home, "a-file");
+  writeFileSync(notADirectory, "x");
+  const r = await findCall({ q: FIND_Q, mode: "buy", max_content_chars: 1 }, { ...env, VET402_PAID_CONTENT_DIR: notADirectory }, { sellerUsd: 0.01 });
+  assert.equal(r.signCount, 1);
+  assert.equal(r.payload.payment_state, "paid");
+  assert.equal(r.payload.response.total_bytes, 11);
+  assert.equal(r.payload.response.body_preview, '{"ok":true}');
+});
+
+serialTest("stdio: a quote without a spend directory leaves no temporary directory behind", async () => {
+  const { env, home } = spendEnv();
+  const temp = join(home, "tmp");
+  mkdirSync(temp);
+  const r = await findCall({ q: FIND_Q, mode: "quote" }, { ...env, [SPEND_DIR_ENV]: "off", TMPDIR: temp }, { sellerUsd: 0.01 });
+  assert.deepEqual(r.payload.reason_codes, ["quote_not_saved"]);
+  assert.deepEqual(readdirSync(temp).filter((n) => n.startsWith("find-pay-quote-")), []);
 });
 
 serialTest("§10 B dual process", () => {
@@ -239,7 +266,7 @@ serialTest("§7 #11 stdio spend rule cap shows approval link field", async () =>
   }
 });
 
-serialTest("stdio restart after paid same q cumulative sign 0 in new process", async () => {
+serialTest("stdio restart after paid same q: the new process signs 0", async () => {
   const { env, spendDir } = spendEnv();
   const rulesPath = env[SPEND_RULES_ENV];
   const r = await findCall({ q: FIND_Q, mode: "buy" }, env, { sellerUsd: 0.01 });
