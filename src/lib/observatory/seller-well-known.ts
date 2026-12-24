@@ -48,7 +48,15 @@ export type WellKnownResourceEntry = {
   method: string | null;
 };
 
-export type WellKnownRejectReason = "userinfo" | "port" | "fragment" | "scheme" | "host" | "unparseable" | "method";
+export type WellKnownRejectReason =
+  | "userinfo"
+  | "port"
+  | "fragment"
+  | "scheme"
+  | "host"
+  | "unparseable"
+  | "method"
+  | "method_rejected";
 
 export type SellerWellKnownFetchResult = CatalogFetchResult & {
   incompleteHosts: string[];
@@ -200,16 +208,60 @@ export async function paymentRequiredOf(res: Response): Promise<Record<string, u
   return body;
 }
 
-/** 402 の本文 → parseCatalogItem が読む形（resource は文字列）。 */
+export type HttpMethod402Class =
+  | { kind: "absent" }
+  | { kind: "declared"; method: "GET" | "POST" }
+  | { kind: "rejected" };
+
+/** 402 本文の method 宣言。GET/POST の完全一致だけ採る。無効な宣言は rejected（absent ではない）。 */
+export function classifyHttpMethodIn402(body: Record<string, unknown>): HttpMethod402Class {
+  const bazaar = asRecord(asRecord(body.extensions)?.bazaar);
+  const input = asRecord(asRecord(bazaar?.info)?.input);
+  const bazaarRaw = input?.method;
+
+  let bazaarMethod: "GET" | "POST" | "invalid" | null = null;
+  if (bazaarRaw !== undefined && bazaarRaw !== null) {
+    if (typeof bazaarRaw !== "string") bazaarMethod = "invalid";
+    else {
+      const u = bazaarRaw.trim().toUpperCase();
+      bazaarMethod = u === "GET" || u === "POST" ? u : "invalid";
+    }
+  }
+
+  const toolRec = asRecord(body.tool);
+  const toolRaw = toolRec?.method;
+  let toolMethod: "GET" | "POST" | "invalid" | null = null;
+  if (toolRaw !== undefined && toolRaw !== null) {
+    if (typeof toolRaw !== "string") toolMethod = "invalid";
+    else {
+      const trimmed = toolRaw.trim();
+      if (trimmed === "" || trimmed.length > 64) toolMethod = "invalid";
+      else {
+        const first = trimmed.split(/\s+/)[0]?.toUpperCase() ?? "";
+        toolMethod = first === "GET" || first === "POST" ? first : "invalid";
+      }
+    }
+  }
+
+  if (bazaarMethod === "invalid" || toolMethod === "invalid") return { kind: "rejected" };
+  if (bazaarMethod && toolMethod && bazaarMethod !== toolMethod) return { kind: "rejected" };
+  if (bazaarMethod) return { kind: "declared", method: bazaarMethod };
+  if (toolMethod) return { kind: "declared", method: toolMethod };
+  return { kind: "absent" };
+}
+
+/** 402 の本文 → parseCatalogItem が読む形（resource は文字列）。無効な method 宣言のとき null。 */
 export function catalogItemFrom402(
   url: string,
   body: Record<string, unknown>,
   probedMethod?: "GET" | "POST" | null,
-): ParsedCatalogItem {
+): ParsedCatalogItem | null {
+  const methodClass = classifyHttpMethodIn402(body);
+  if (methodClass.kind === "rejected") return null;
   const resourceUrl = typeof body.resource === "string" ? body.resource : (asRecord(body.resource)?.url as string | undefined) ?? url;
   const item = parseCatalogItem({ ...body, resource: resourceUrl, x402Version: body.x402Version ?? 2 });
-  const fromBody = httpMethodDeclaredIn402(body);
-  if (fromBody && (probedMethod === null || probedMethod === undefined || probedMethod !== fromBody || !item.method)) {
+  const fromBody = methodClass.kind === "declared" ? methodClass.method : null;
+  if (fromBody && (probedMethod === null || probedMethod === undefined || probedMethod !== fromBody || !item.method || item.method !== fromBody)) {
     return { ...item, method: fromBody };
   }
   return item;
@@ -243,17 +295,10 @@ type ProbeOutcome =
   | { kind: "skip" }
   | { kind: "fail" };
 
-/** 402 本文の宣言（bazaar の method または tool.method の先頭語）。GET/POST 以外は null。 */
+/** 402 本文の宣言（bazaar の method または tool.method の先頭語）。無効・不一致は null（absent と同じ戻り）。 */
 export function httpMethodDeclaredIn402(body: Record<string, unknown>): "GET" | "POST" | null {
-  const bazaar = asRecord(asRecord(body.extensions)?.bazaar);
-  const input = asRecord(asRecord(bazaar?.info)?.input);
-  const fromBazaar = typeof input?.method === "string" ? input.method.toUpperCase() : null;
-  if (fromBazaar === "GET" || fromBazaar === "POST") return fromBazaar;
-  const toolMethod = typeof asRecord(body.tool)?.method === "string" ? String(asRecord(body.tool)!.method).trim() : "";
-  if (toolMethod === "" || toolMethod.length > 64) return null;
-  const first = toolMethod.split(/\s+/)[0]?.toUpperCase() ?? "";
-  if (first === "GET" || first === "POST") return first;
-  return null;
+  const c = classifyHttpMethodIn402(body);
+  return c.kind === "declared" ? c.method : null;
 }
 
 async function probeOne(
@@ -392,6 +437,11 @@ export async function fetchSellerWellKnown(
           const outcome = await probe402Outcome(fetchImpl, entry.url, budget, entry.method);
           if (outcome.kind === "paid") {
             const item = catalogItemFrom402(entry.url, outcome.body, outcome.probedMethod);
+            if (!item) {
+              bump(rejectedByReason, "method_rejected");
+              hostOk = false;
+              continue;
+            }
             fetchedCount += 1;
             if (item.resourceKey && !items.some((i) => i.resourceKey === item.resourceKey)) items.push(item);
           } else {

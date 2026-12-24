@@ -16,8 +16,7 @@ import {
   CELO_8004_REGISTRATION_PUBLIC_URL,
   CELO_8004_REGISTRATION_SOURCE,
 } from "@/lib/observatory/listing-sources";
-import { wellKnownResourceEntries } from "@/lib/observatory/seller-well-known";
-import { notSellerRetestRequestSourceSql, SELLER_RETEST_REQUEST_SOURCE } from "@/lib/observatory/seller-retest-requests";
+import { notAutoL1PurchaseSourceSql, notSellerRetestRequestSourceSql, SELLER_RETEST_REQUEST_SOURCE } from "@/lib/observatory/seller-retest-requests";
 import { PgDialect } from "drizzle-orm/pg-core";
 
 const ROOT = process.cwd();
@@ -54,6 +53,7 @@ test("手書き一覧は https の URL だけを持ち comprabtc execute と has
   const urls = CELO_8004_REGISTRATIONS.map((r) => r.url);
   assert.ok(!urls.some((u) => u.includes("comprabtc-api.vercel.app/api/execute")));
   assert.ok(!urls.some((u) => u.includes("api.hashproof.dev/issueCredential")));
+  assert.ok(!urls.some((u) => u.includes("celo-transaction-trace.onrender.com")));
   assert.ok(urls.includes("https://a-identity.xyz/api/celo/tools/risk_check"));
 });
 
@@ -73,53 +73,83 @@ test("fetchCelo8004Registrations: 各行を 1 回ずつ未払いで叩き Celo a
   assert.equal(calls.length, 1);
 });
 
-test("http・別ホスト・社内 IP・userinfo・別ポートは well-known と同じ守りで捨てる", () => {
-  const rejected: Parameters<typeof wellKnownResourceEntries>[2] = {};
-  const host = "apix402data.com";
-  wellKnownResourceEntries(
-    host,
-    {
-      resources: [
-        "http://apix402data.com/x",
-        "https://evil.apix402data.com/x",
-        "https://user:pw@apix402data.com/x",
-        "https://apix402data.com:8443/x",
-        "https://127.0.0.1/x",
-      ],
+test("fetchCelo8004Registrations: 拒否 URL は fetch 0 回で url_rejected", async () => {
+  let n = 0;
+  const r = await fetchCelo8004Registrations({
+    rows: [{ registrationId: 1, url: "http://evil.example/x", method: "GET" }],
+    fetchImpl: async () => {
+      n += 1;
+      return pay402("http://evil.example/x");
     },
-    rejected,
-  );
-  assert.ok((rejected.userinfo ?? 0) >= 1);
-  assert.ok((rejected.port ?? 0) >= 1);
-  assert.ok((rejected.scheme ?? 0) >= 1);
-  assert.ok((rejected.host ?? 0) >= 1);
+  });
+  assert.equal(n, 0);
+  assert.equal(r.items.length, 0);
+  assert.ok((r.skippedByReason.url_rejected ?? 0) >= 1);
 });
 
-test("出どころの正典と L0/L1 除外に celo_8004_registration が載る", () => {
+test("出どころの正典: celo は L0 用 notSeller から外れ、自動 L1 用 notAuto に載る", () => {
   assert.equal(CELO_8004_REGISTRATION_SOURCE, "celo_8004_registration");
   const src = LISTING_SOURCES.find((s) => s.source === CELO_8004_REGISTRATION_SOURCE);
   assert.ok(src);
   assert.equal(src.url, CELO_8004_REGISTRATION_PUBLIC_URL);
+  assert.match(src.name, /manual/);
+  assert.doesNotMatch(src.name, /review/i);
   assert.equal(LISTING_SYNC_CRON_PATHS[CELO_8004_REGISTRATION_SOURCE], "/api/cron/catalog-sync-aux");
   const route = readFileSync(join(ROOT, "src/app/api/cron/catalog-sync-aux/route.ts"), "utf8");
   assert.match(route, /await syncCelo8004Registrations\(\)/);
   const dialect = new PgDialect();
-  const q = dialect.sqlToQuery(notSellerRetestRequestSourceSql());
-  assert.ok(q.params.includes(CELO_8004_REGISTRATION_SOURCE));
+  const l0 = dialect.sqlToQuery(notSellerRetestRequestSourceSql());
+  assert.ok(!l0.params.includes(CELO_8004_REGISTRATION_SOURCE));
+  const l1 = dialect.sqlToQuery(notAutoL1PurchaseSourceSql());
+  assert.ok(l1.params.includes(CELO_8004_REGISTRATION_SOURCE));
   assert.notEqual(SELLER_RETEST_REQUEST_SOURCE, CELO_8004_REGISTRATION_SOURCE);
-  const block = readFileSync(join(ROOT, "src/lib/observatory/seller-retest-requests.ts"), "utf8");
-  assert.match(block, new RegExp(CELO_8004_REGISTRATION_SOURCE.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")));
+  const l1Runner = readFileSync(join(ROOT, "src/lib/observatory/l1-runner.ts"), "utf8");
+  assert.match(l1Runner, /notAutoL1PurchaseSourceSql\(\)/);
 });
 
 test("a-identity は GET プローブでも 402 の tool.method から POST で載る", async () => {
   const url = "https://a-identity.xyz/api/celo/tools/risk_check";
   const r = await fetchCelo8004Registrations({
-    rows: [{ registrationId: 9759, url, method: "POST" }],
+    rows: [{ registrationId: 9759, url, method: null }],
     fetchImpl: async (u, init) => {
-      assert.equal(init?.method ?? "GET", "POST");
+      assert.equal(init?.method ?? "GET", "GET");
       return pay402(u, { tool: { method: "POST /api/celo/tools/risk_check" } });
     },
   });
   assert.equal(r.items[0]?.method, "POST");
   assert.equal(httpMethodDeclaredIn402({ tool: { method: "POST /api/celo/tools/risk_check" }, accepts: [CELO_ACCEPT] }), "POST");
+});
+
+test("402 の network が celo でも eip155:42220 として載る", async () => {
+  const url = "https://usemeet.website/x402/rates";
+  const r = await fetchCelo8004Registrations({
+    rows: [{ registrationId: 10044, url, method: "GET" }],
+    fetchImpl: async (u) =>
+      pay402(u, {
+        accepts: [{ ...CELO_ACCEPT, network: "celo" }],
+      }),
+  });
+  assert.equal(r.items[0]?.network, "eip155:42220");
+});
+
+test("tool.method が DELETE の行は載せず method_rejected を数える", async () => {
+  const url = "https://celo-8004-test.example/r";
+  const r = await fetchCelo8004Registrations({
+    rows: [{ registrationId: 1, url, method: "GET" }],
+    fetchImpl: async (u) => pay402(u, { tool: { method: "DELETE /x" } }),
+  });
+  assert.equal(r.items.length, 0);
+  assert.equal(r.skippedByReason.method_rejected, 1);
+});
+
+test("1 行だけ答えないとき、成功した行は items に残り complete は false", async () => {
+  const ok = CELO_8004_REGISTRATIONS[0]!;
+  const bad = { registrationId: 99999, url: "https://celo-8004-missing.example/x", method: "GET" as const };
+  const r = await fetchCelo8004Registrations({
+    rows: [ok, bad],
+    fetchImpl: async (url) => (url.includes("missing") ? new Response("", { status: 404 }) : pay402(url)),
+  });
+  assert.equal(r.items.length, 1);
+  assert.equal(r.items[0]?.resourceUrl, ok.url);
+  assert.equal(r.complete, false);
 });

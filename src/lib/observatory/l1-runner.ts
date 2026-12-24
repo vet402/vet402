@@ -261,6 +261,7 @@ import { classifyPaidPurchaseResponse } from "./l1/classify-response";
 import { precheckPurchaseAccept } from "./l1/precheck";
 
 import {
+  notAutoL1PurchaseSourceSql,
   notSellerRetestRequestSourceSql,
   resolveSellerRetestUrl,
   sellerRetestLaneEnabled,
@@ -2529,6 +2530,7 @@ export function l1TargetsSqlBuilders(ctx: L1TargetsSqlContext) {
       -- 学習した pay_to を持つ行だけを L1 候補にする（受取先を知らない相手に署名しない）。
       AND (e.source <> 'mpp_directory' OR e.pay_to IS NOT NULL)
       AND ${notSellerRetestRequestSourceSql()}
+      AND ${notAutoL1PurchaseSourceSql()}
       -- 2026-09-29 監査 5 周目（中）: 全チェーンで、カタログが pay_to を宣言した https の出品だけを買う
       -- （purchaseOne の isL1PurchasableListing と同じ条件）。平文 http の 402 は経路上で payTo を差し替えられる。
       AND e.pay_to IS NOT NULL AND e.pay_to <> ''

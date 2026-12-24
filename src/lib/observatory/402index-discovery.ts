@@ -204,7 +204,7 @@ export async function fetch402IndexDiscovery(
         continue;
       }
       const parsed = catalogItemFrom402(row.url, body);
-      if (parsed.resourceKey && parsed.payTo) {
+      if (parsed?.resourceKey && parsed.payTo) {
         byKey.set(key, parsed);
       }
     } catch {

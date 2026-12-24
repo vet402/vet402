@@ -8,7 +8,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { sql } from "drizzle-orm";
 import { assertTestDatabaseIsNotProduction } from "./helpers/pg-test-guard";
-import { notSellerRetestRequestSourceSql } from "@/lib/observatory/seller-retest-requests";
+import { notAutoL1PurchaseSourceSql, notSellerRetestRequestSourceSql } from "@/lib/observatory/seller-retest-requests";
 
 const TEST_DB = process.env.TEST_DATABASE_URL;
 
@@ -42,7 +42,7 @@ if (!TEST_DB) {
     return [...ids].sort();
   }
 
-  test("celo_8004 の行は L1 に入らず、同形の cdp_bazaar 行は入る", async () => {
+  test("celo_8004 の行は L1 に入らず L0 集計には入り、同形の cdp_bazaar 行は L1 に入る", async () => {
     const { getDb } = await import("@/lib/db/client");
     const { CELO_8004_REGISTRATION_SOURCE } = await import("@/lib/observatory/celo-8004-registrations");
     const db = getDb()!;
@@ -75,11 +75,18 @@ if (!TEST_DB) {
     assert.ok(!picked.includes(idCelo), "celo_8004_registration must not be an L1 candidate");
     assert.ok(picked.includes(idCdp), "control cdp_bazaar row must remain selectable");
 
-    const hit = await db.execute(sql`
+    const l0Hit = await db.execute(sql`
       SELECT count(*)::int AS n FROM x402_endpoints e
       WHERE e.source = ${CELO_8004_REGISTRATION_SOURCE} AND ${notSellerRetestRequestSourceSql()}
     `);
-    const hitRows = (Array.isArray(hit) ? hit : ((hit as unknown as { rows?: unknown[] }).rows ?? [])) as { n: number }[];
-    assert.equal(Number(hitRows[0]?.n ?? 0), 0);
+    const l0Rows = (Array.isArray(l0Hit) ? l0Hit : ((l0Hit as unknown as { rows?: unknown[] }).rows ?? [])) as { n: number }[];
+    assert.equal(Number(l0Rows[0]?.n ?? 0), 1);
+
+    const l1Hit = await db.execute(sql`
+      SELECT count(*)::int AS n FROM x402_endpoints e
+      WHERE e.source = ${CELO_8004_REGISTRATION_SOURCE} AND ${notAutoL1PurchaseSourceSql()}
+    `);
+    const l1Rows = (Array.isArray(l1Hit) ? l1Hit : ((l1Hit as unknown as { rows?: unknown[] }).rows ?? [])) as { n: number }[];
+    assert.equal(Number(l1Rows[0]?.n ?? 0), 0);
   });
 }

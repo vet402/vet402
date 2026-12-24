@@ -69,6 +69,7 @@ export const USEBUY_CATALOG_PUBLIC_URL = "https://gateway.usebuy.ai/v1/catalog";
 
 /** Celo ERC-8004 登録から手で確かめた x402 URL（2026-12-24）。登録そのものを推薦しない。 */
 export const CELO_8004_REGISTRATION_SOURCE = "celo_8004_registration";
+/** EIP-8004 の説明ページ。同期の取得先ではない（一覧はコード内の手書き URL）。 */
 export const CELO_8004_REGISTRATION_PUBLIC_URL = "https://eips.ethereum.org/EIPS/eip-8004";
 
 /** Blocky402 discovery（Hedera の facilitator・2026-11-27）。x402_endpoints.source に入る値と URL。 */
@@ -186,7 +187,7 @@ export const LISTING_SOURCES: readonly ListingSource[] = [
   },
   {
     source: CELO_8004_REGISTRATION_SOURCE,
-    name: "Celo ERC-8004 registration review (manual)",
+    name: "Celo ERC-8004 registration (manual)",
     url: CELO_8004_REGISTRATION_PUBLIC_URL,
     protocol: "x402",
     sync_times_utc: ["01:30"],

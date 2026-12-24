@@ -11,19 +11,20 @@
 // 買うのは seller-retest-requests.ts に人が書いた依頼だけ。
 // cron は足さない。/api/cron/catalog-sync-aux が Rail402 の後に呼ぶ。
 // ============================================================
-import { and, eq, inArray } from "drizzle-orm";
+import { inArray } from "drizzle-orm";
 import { getDb } from "@/lib/db/client";
 import { x402Endpoints } from "@/lib/db/schema";
 import { safeFetch } from "@/lib/net/safe-fetch";
 import { type CatalogFetchResult, type ParsedCatalogItem, isImportableResourceUrl, normalizeResourceKey } from "./catalog-source";
 import { syncCatalog, type SyncSummary } from "./catalog-sync";
-import { isMainnet } from "./chains";
+import { canonicalNetworkId, isMainnet } from "./chains";
 import {
   CELO_8004_REGISTRATION_PUBLIC_URL,
   CELO_8004_REGISTRATION_SOURCE,
 } from "./listing-sources";
 import {
   catalogItemFrom402,
+  classifyHttpMethodIn402,
   httpMethodDeclaredIn402,
   paymentRequiredOf,
   probe402Outcome,
@@ -52,7 +53,6 @@ export const CELO_8004_REGISTRATIONS: readonly Celo8004RegistrationRow[] = [
   { registrationId: 9973, url: "https://anon.sterntalerapp.xyz/v1/index/report", method: "GET" },
   { registrationId: 9978, url: "https://vigia-celo.netlify.app/api/check", method: "GET" },
   { registrationId: 9992, url: "https://naira-rate-api.onrender.com/v1/rates", method: "GET" },
-  { registrationId: 10016, url: "https://celo-transaction-trace.onrender.com/decode", method: "POST" },
   { registrationId: 10034, url: "https://contest-radar-celo.vercel.app/api/scan", method: "GET" },
   { registrationId: 10044, url: "https://usemeet.website/x402/rates", method: "GET" },
   { registrationId: 10134, url: "https://hexbox-scout.hexboxtools.workers.dev/v1/brief/full", method: "GET" },
@@ -67,24 +67,28 @@ function acceptsCeloMainnet(body: Record<string, unknown>): boolean {
   const accepts = Array.isArray(body.accepts) ? body.accepts : [];
   return accepts.some((a) => {
     const rec = a && typeof a === "object" && !Array.isArray(a) ? (a as Record<string, unknown>) : null;
-    const net = typeof rec?.network === "string" ? rec.network : "";
+    const net = typeof rec?.network === "string" ? canonicalNetworkId(rec.network) : "";
     return net === CELO_CAIP2 && isMainnet(net);
   });
 }
 
 function itemFrom402Probe(url: string, body: Record<string, unknown>, probedMethod: "GET" | "POST"): ParsedCatalogItem | null {
+  if (classifyHttpMethodIn402(body).kind === "rejected") return null;
   if (!acceptsCeloMainnet(body)) return null;
-  const declared = httpMethodDeclaredIn402(body);
   const item = catalogItemFrom402(url, body, probedMethod);
+  if (!item) return null;
+  const declared = httpMethodDeclaredIn402(body);
   const method = declared ?? item.method ?? probedMethod;
   if (method !== "GET" && method !== "POST") return null;
   if (!isImportableResourceUrl(url) || !url.toLowerCase().startsWith("https://")) return null;
-  if (!item.payTo || !item.priceAmount || !item.network || item.network !== CELO_CAIP2) return null;
+  const network = canonicalNetworkId(item.network ?? "");
+  if (!item.payTo || !item.priceAmount || !network || network !== CELO_CAIP2) return null;
   return {
     ...item,
     resourceKey: normalizeResourceKey(url),
     resourceUrl: url,
     method,
+    network,
   };
 }
 
@@ -122,6 +126,10 @@ export async function fetchCelo8004Registrations(
         hostOk = false;
         continue;
       }
+      if (classifyHttpMethodIn402(outcome.body).kind === "rejected") {
+        bump("method_rejected");
+        continue;
+      }
       const item = itemFrom402Probe(row.url, outcome.body, outcome.probedMethod);
       if (!item) {
         bump("no_celo_accept");
@@ -148,7 +156,7 @@ export async function fetchCelo8004Registrations(
   };
 }
 
-/** 別の出どころに active 行があるキーは新規に入れない（自分の行は更新する）。 */
+/** 別の出どころに載っているキーは新規に入れない（status 問わず。自分の celo 行だけ更新する）。 */
 export async function filterCelo8004AlreadyListed(items: readonly ParsedCatalogItem[]): Promise<ParsedCatalogItem[]> {
   const db = getDb();
   if (!db || items.length === 0) return [...items];
@@ -156,7 +164,7 @@ export async function filterCelo8004AlreadyListed(items: readonly ParsedCatalogI
   const rows = await db
     .select({ resourceKey: x402Endpoints.resourceKey, source: x402Endpoints.source })
     .from(x402Endpoints)
-    .where(and(eq(x402Endpoints.status, "active"), inArray(x402Endpoints.resourceKey, keys)));
+    .where(inArray(x402Endpoints.resourceKey, keys));
   const own = new Set(rows.filter((r) => r.source === CELO_8004_REGISTRATION_SOURCE).map((r) => r.resourceKey));
   const blocked = new Set(rows.filter((r) => r.source !== CELO_8004_REGISTRATION_SOURCE).map((r) => r.resourceKey));
   return items.filter((item) => own.has(item.resourceKey) || !blocked.has(item.resourceKey));
