@@ -27,6 +27,7 @@ test("候補 SQL: ホスト受取は CTE の UNION ALL 集計・相関副問い�
   assert.match(join, /LEFT JOIN host_receipt_30d hr ON/);
   const runner = read("src/lib/observatory/probe-runner.ts");
   assert.match(runner, /l0CoverageHostReceiptCteSql/);
+  assert.match(runner, /l0CoveragePaidPurchaseCteSql/);
   assert.match(runner, /set_config\('statement_timeout'/);
   assert.match(runner, /executeWithLocalStatementTimeout/);
   assert.match(runner, /selectDeadlineAt - now\(\)/);

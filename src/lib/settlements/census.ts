@@ -143,21 +143,31 @@ export async function getCensusSummary(chain: string | null, window: CensusWindo
   // 生行 ∪ 日次集約。1 件の決済がこの 2 つに同時に載ることはない
   // （rollup.ts が「消して畳む」を単一文でやる）ので、足すだけで正確。
   // 集約がまだ 1 行も無ければ、これは生行だけの計算とまったく同じ式になる。
+  // 2026-12-24: 盲検の財布を外す条件（settlementPayerPublic）は payer_id だけで決まる。以前は 7d/30d の行ごとに
+  // 当てていて、本番の約 696 万行で GET /api/v1/census/summary が約 30 秒・504 になった。先に
+  // (payer_id, payee_id, endpoint_id, wash_flag, source, attribution) で畳み、畳んだ行にだけ当てる。
+  // 数・重複なしの人数は同じ（tests/census-summary-fold.pg.test.ts が直前の SQL と比べる）。
   const union = (daily: boolean) => sql`
-      WITH u AS (
-        SELECT payer_id, payee_id, endpoint_id, wash_flag, source, attribution, 1::bigint AS n
-        FROM settlements
-        WHERE ${SETTLEMENT_DAY} > ${UTC_TODAY} - ${days}::int ${chainRaw}
-          AND ${sql.raw(settlementPayerPublic("payer_id"))}
-        ${
-          daily
-            ? sql`UNION ALL
-        SELECT payer_id, payee_id, endpoint_id, wash_flag, source, attribution, n::bigint
-        FROM settlement_daily
-        WHERE day > ${UTC_TODAY} - ${days}::int ${chainRaw}
-          AND ${sql.raw(settlementPayerPublic("payer_id"))}`
-            : sql``
-        }
+      WITH g AS (
+        SELECT payer_id, payee_id, endpoint_id, wash_flag, source, attribution, sum(n)::bigint AS n
+        FROM (
+          SELECT payer_id, payee_id, endpoint_id, wash_flag, source, attribution, 1::bigint AS n
+          FROM settlements
+          WHERE ${SETTLEMENT_DAY} > ${UTC_TODAY} - ${days}::int ${chainRaw}
+          ${
+            daily
+              ? sql`UNION ALL
+          SELECT payer_id, payee_id, endpoint_id, wash_flag, source, attribution, n::bigint
+          FROM settlement_daily
+          WHERE day > ${UTC_TODAY} - ${days}::int ${chainRaw}`
+              : sql``
+          }
+        ) r
+        GROUP BY payer_id, payee_id, endpoint_id, wash_flag, source, attribution
+      ),
+      u AS (
+        SELECT payer_id, payee_id, endpoint_id, wash_flag, source, attribution, n FROM g
+        WHERE ${sql.raw(settlementPayerPublic("g.payer_id"))}
       )
       SELECT
         coalesce(sum(n), 0)::int AS raw,
@@ -181,17 +191,29 @@ export async function getCensusSummary(chain: string | null, window: CensusWindo
   // 索引の最古の日。**窓に関係なく**、生行 ∪ 日次集約のいちばん古い UTC 日を
   // チェーンごとに 1 文で取る。生行だけを見ると、畳んだ日（集約にしか無い日）を
   // 見落として「索引はもっと新しい」と過小に名乗ってしまう。
+  // 盲検の判定は payer 単位なので、(chain, payer_id) で畳んでから外し、chain ごとに min を取る。
+  // 日付への変換は行ごとではなく、畳んだ最小の時刻に 1 回だけ掛ける（SETTLEMENT_DAY と同じ式・min と順序は変わらない）。
   const oldestPerChain = (daily: boolean) => sql`
-      WITH u AS (
-        SELECT chain, min(${SETTLEMENT_DAY}) AS d
-        FROM settlements WHERE true ${chainRaw} AND ${sql.raw(settlementPayerPublic("payer_id"))} GROUP BY chain
-        ${
-          daily
-            ? sql`UNION ALL
-        SELECT chain, min(day) AS d
-        FROM settlement_daily WHERE true ${chainRaw} AND ${sql.raw(settlementPayerPublic("payer_id"))} GROUP BY chain`
-            : sql``
-        }
+      WITH g AS (
+        SELECT chain, payer_id, min(d) AS d
+        FROM (
+          SELECT chain, payer_id, (min(coalesce(block_time, observed_at)) AT TIME ZONE 'UTC')::date AS d
+          FROM settlements WHERE true ${chainRaw}
+          GROUP BY chain, payer_id
+          ${
+            daily
+              ? sql`UNION ALL
+          SELECT chain, payer_id, min(day) AS d
+          FROM settlement_daily WHERE true ${chainRaw}
+          GROUP BY chain, payer_id`
+              : sql``
+          }
+        ) r
+        GROUP BY chain, payer_id
+      ),
+      u AS (
+        SELECT chain, d FROM g
+        WHERE ${sql.raw(settlementPayerPublic("g.payer_id"))}
       )
       SELECT (SELECT ${UTC_TODAY})::text AS today, chain, min(d)::text AS oldest
       FROM u WHERE d IS NOT NULL GROUP BY chain
