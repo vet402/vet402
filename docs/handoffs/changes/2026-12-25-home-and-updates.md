@@ -1,7 +1,7 @@
 ## 2026-12-25 Home capabilities, what's new, and receipt layout fixes
 
 - **A**: Receipt L0–L2 values wrap under the label when the receipt column is narrow (`@container` on `.receipt`). `CatalogUsabilityLine` no longer repeats “on record” after the glossary link. Hero copy uses `settledPurchaseClaimLabel` so counts like 18,160 show as `18,000+` while the four ledger counts stay exact.
-- **B**: “Before, while, after paying” is a three-column capability grid from `src/lib/site/capabilities.ts` (`SITE_CAPABILITIES`). Legacy `ENTRY_CARDS` / `entry_*` TrackedLinks removed. Copy and hrefs match the 2026-12-25 supervisor sheet (17 rows). Narrow viewports tighten spacing at 360px without collapsing columns on wider breakpoints.
+- **B**: “Before, while, after paying” is a three-column capability grid from `src/lib/site/capabilities.ts` (`SITE_CAPABILITIES`). The three `ENTRY_CARDS` are gone. Every link in a column now sends the same event as its old card (`entry_before_pay`, `entry_while_pay`, `entry_after_pay`). Copy and hrefs match the 2026-12-25 supervisor sheet (17 rows). One column up to 860px, tighter spacing at 360px.
 - **C**: `/updates` (“What's new”) from `src/lib/site/updates.ts`. Footer, sitemap, `sitemap-lastmod.json`, and `public/llms.txt` point at it. Home shows the latest three entries and “All updates” under the capability grid.
 
 ### Capability rows (feature → code → link)

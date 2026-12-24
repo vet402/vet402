@@ -82,4 +82,10 @@ test("home renders capabilities from the shared array", () => {
   assert.match(css, /\.capGrid/);
   assert.match(css, /@container receipt/);
   assert.match(css, /@media \(max-width: 360px\)/);
+  assert.match(css, /@container receipt \(max-width: 26rem\) \{[\s\S]*?\.stampValue \{\s*grid-column: 2;/);
+  assert.match(css, /@media \(max-width: 860px\) \{\s*\.capGrid \{\s*grid-template-columns: minmax\(0, 1fr\);/);
+  const hrefs = SITE_CAPABILITIES.map((c) => c.href);
+  assert.ok(hrefs.includes("/#lp-check") && hrefs.includes("/#lp-find"));
+  assert.match(page, /id="lp-check"/);
+  assert.match(readFileSync("src/components/site/home/FindDelivered.tsx", "utf8"), /id="lp-find"/);
 });
