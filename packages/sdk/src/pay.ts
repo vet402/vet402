@@ -24,6 +24,7 @@ import {
   type PayReceipt,
   type PayerAccount,
 } from "./pay-or-refuse.js";
+import type { SpendLedger } from "./spend-ledger.js";
 import { DEFAULT_PAYMENT_RPC_URLS, paymentRequestKey, reportEarlierPayment, type PaymentState } from "./payment-guard.js";
 import type { SafePayJournal, SafePayJournalRecord } from "./safe-pay-journal.js";
 import { assertAnswerLimits } from "./paid-answer.js";
@@ -102,6 +103,10 @@ export type PayOptions = {
   allowRepeatPayment?: boolean;
   /** Used by safePay to name the journal it writes itself. */
   journalScope?: object;
+  /** Optional shared spend ledger (see `createFileSpendLedger`). */
+  spendLedger?: SpendLedger;
+  /** Linked job keys for cross-URL pending checks (sha256 hex). */
+  jobKeys?: string[];
 };
 
 export type PayStatus = "paid" | "refused" | "failed" | "no_payment_required";
@@ -422,6 +427,8 @@ export async function pay(url: string | URL, init: RequestInit | undefined, opti
       scope: options.journalScope ?? null,
       named: options.idempotencyKey !== undefined,
       allowRepeatPayment: false,
+      spendLedger: null,
+      ledgerFacts: null,
     }), (r) => ({ ...r, reasonCodes: [...r.reasonCodes, "journal_unreadable"] }));
   const refusedEarly = (reason: string): Promise<PayResult> => unsigned(refused(reason));
 
@@ -468,6 +475,8 @@ export async function pay(url: string | URL, init: RequestInit | undefined, opti
     ...(options.apiKey === undefined ? {} : { apiKey: options.apiKey }),
     ...(options.apiUrl === undefined ? {} : { apiUrl: options.apiUrl }),
     ...(options.decisionStore === undefined ? {} : { decisionStore: options.decisionStore }),
+    ...(options.spendLedger === undefined ? {} : { spendLedger: options.spendLedger }),
+    ...(options.jobKeys === undefined ? {} : { jobKeys: options.jobKeys }),
   });
 
   return {

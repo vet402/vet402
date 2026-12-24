@@ -42,6 +42,7 @@ export type PayCheckedInput = {
     /** Limits on the body of the paid answer. Defaults 100 MiB and 120000 ms. */
     maxResponseBytes?: number;
     responseBodyTimeoutMs?: number;
+    spendLedger?: import("./spend-ledger.js").SpendLedger;
     /**
      * Where the record of a signed payment is kept for retries from another process that pass no `idempotencyKey`.
      * With `idempotencyKey`, `store` already does that.

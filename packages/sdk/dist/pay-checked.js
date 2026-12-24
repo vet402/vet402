@@ -753,6 +753,7 @@ async function executePayment(input, fetchImpl, payer, payTo, resourceId, store)
         ...(input.responseBodyTimeoutMs === undefined ? {} : { responseBodyTimeoutMs: input.responseBodyTimeoutMs }),
         ...(input.paymentJournal === undefined ? {} : { paymentJournal: input.paymentJournal }),
         ...(input.allowRepeatPayment === undefined ? {} : { allowRepeatPayment: input.allowRepeatPayment }),
+        ...(input.spendLedger === undefined ? {} : { spendLedger: input.spendLedger }),
         ...(input.idempotencyKey === undefined || input.idempotencyKey === "" ? {} : { idempotencyKey: input.idempotencyKey, journalScope: storeScope(store) }),
         apiUrl: apiRoot(input.baseUrl),
         ...(resourceId !== "" ? { resourceId } : {}),

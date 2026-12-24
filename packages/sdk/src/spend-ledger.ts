@@ -32,6 +32,7 @@ export const SPEND_LEDGER_FAILURES = [
   "spend_rules_missing",
   "spend_rule_refused",
   "previous_payment_pending",
+  "previous_payment_settled",
 ] as const;
 
 export type SpendLedgerFailureCode = (typeof SPEND_LEDGER_FAILURES)[number];
@@ -131,13 +132,30 @@ export class SpendLedgerRefusal extends Error {
   readonly spendRule?: SpendRuleRefusal;
   /** When {@link SpendLedgerRefusal.code} is spend_ledger_busy, paths the operator may remove after stopping MCP. */
   readonly busyFiles?: string[];
+  /** Set when {@link SpendLedgerRefusal.code} is `previous_payment_pending`. */
+  readonly pendingRow?: SpendLedgerRow;
+  /**
+   * When {@link SpendLedgerRefusal.code} is a ledger I/O failure, true if enforced spend-rules apply
+   * (rules file configured or `rulesEnforced`). Undefined means treat as strict.
+   */
+  readonly rulesActive?: boolean;
 
-  constructor(code: SpendLedgerFailureCode, opts?: { spendRule?: SpendRuleRefusal; busyFiles?: string[] }) {
+  constructor(
+    code: SpendLedgerFailureCode,
+    opts?: {
+      spendRule?: SpendRuleRefusal;
+      busyFiles?: string[];
+      pendingRow?: SpendLedgerRow;
+      rulesActive?: boolean;
+    },
+  ) {
     super(code);
     this.name = "SpendLedgerRefusal";
     this.code = code;
     if (opts?.spendRule !== undefined) this.spendRule = opts.spendRule;
     if (opts?.busyFiles !== undefined) this.busyFiles = opts.busyFiles;
+    if (opts?.pendingRow !== undefined) this.pendingRow = opts.pendingRow;
+    if (opts?.rulesActive !== undefined) this.rulesActive = opts.rulesActive;
   }
 }
 
@@ -289,9 +307,59 @@ export function emptySpendLedgerFile(): SpendLedgerFile {
   return { version: LEDGER_VERSION, rulesSeen: false, rows: [] };
 }
 
+export const SOLANA_DEVNET_NETWORK = "solana:EtWTRABZaYq6iMfeYKouRu166VU2xqa1";
+
+/** Whether a new ledger row for this CAIP-2 network should be marked testnet (§2.2). */
+const MAX_PER_DAY_SPEND_RULES = new Set<SpendRuleRefusal>([
+  "max_per_day",
+  "payee_max_per_day",
+  "host_max_per_day",
+  "resource_max_per_day",
+]);
+
+export function isMaxPerDaySpendRule(rule: SpendRuleRefusal | undefined): boolean {
+  return rule !== undefined && MAX_PER_DAY_SPEND_RULES.has(rule);
+}
+
+/** Up to `limit` pending rows due for §5 cap refresh (EVM `validBefore` passed, or SVM with `lastValidBlockHeight`). */
+export function pickExpiredPendingForReconcile(rows: SpendLedgerRow[], nowMs: number, limit: number): SpendLedgerRow[] {
+  const nowSec = BigInt(Math.floor(nowMs / 1000));
+  const picked: SpendLedgerRow[] = [];
+  for (const row of rows) {
+    if (picked.length >= limit) break;
+    if (row.state !== "reserved" && row.state !== "unknown") continue;
+    if (row.evm === null) continue;
+    try {
+      if (nowSec >= BigInt(row.evm.validBefore)) picked.push(row);
+    } catch {
+      // malformed validBefore
+    }
+  }
+  const svmPending: SpendLedgerRow[] = [];
+  for (const row of rows) {
+    if (row.state !== "reserved" && row.state !== "unknown") continue;
+    if (row.evm !== null) continue;
+    if (row.svm !== null && row.svm.lastValidBlockHeight !== null) svmPending.push(row);
+  }
+  svmPending.sort((a, b) => a.at - b.at);
+  for (const row of svmPending) {
+    if (picked.length >= limit) break;
+    picked.push(row);
+  }
+  return picked;
+}
+
+export function ledgerTestnetForNetwork(network: string): boolean {
+  const profile = profileForCaip2(network);
+  if (profile !== null) return !profile.attest;
+  if (network === SOLANA_DEVNET_NETWORK) return true;
+  return false;
+}
+
 function countsTowardMainnetTotals(row: SpendLedgerRow): boolean {
   const profile = profileForCaip2(row.network);
   if (profile !== null) return profile.attest;
+  if (row.testnet) return false;
   return true;
 }
 
@@ -353,15 +421,27 @@ function keysForCollision(row: SpendLedgerRow): string[] {
   return [...new Set(keys)];
 }
 
+export function pendingCollisionRefusalCode(
+  collision: SpendLedgerRow,
+  allowRepeatPayment: boolean,
+): "previous_payment_pending" | "previous_payment_settled" {
+  if (collision.state === "settled" && collision.delivered === false && !allowRepeatPayment) {
+    return "previous_payment_settled";
+  }
+  return "previous_payment_pending";
+}
+
 export function findPendingCollision(
   rows: SpendLedgerRow[],
   requestKey: string,
   jobKeys: string[],
   nowMs: number,
+  allowRepeatPayment = false,
 ): SpendLedgerRow | null {
   const probe = new Set([requestKey, ...jobKeys]);
   for (const row of rows) {
     if (!isSpendRowPending(row, nowMs)) continue;
+    if (allowRepeatPayment && row.state === "settled" && row.delivered === false) continue;
     for (const key of keysForCollision(row)) {
       if (probe.has(key)) return row;
     }
@@ -391,6 +471,7 @@ export type ReservePaymentInput = {
   intent: ReservePaymentRuleContext;
   rules: SpendRules | null;
   rulesEnforced: boolean;
+  allowRepeatPayment?: boolean;
 };
 
 export type ReservePaymentResult =
@@ -563,9 +644,11 @@ export function reservePaymentOnLedger(
   }
   const pruned = pruneSpendLedgerRows(ledger.rows, input.nowMs);
   const base: SpendLedgerFile = { ...ledger, rows: pruned };
-  const collision = findPendingCollision(base.rows, input.requestKey, input.jobKeys, input.nowMs);
+  const allowRepeat = input.allowRepeatPayment === true;
+  const collision = findPendingCollision(base.rows, input.requestKey, input.jobKeys, input.nowMs, allowRepeat);
   if (collision !== null) {
-    return { ok: false, refusal: new SpendLedgerRefusal("previous_payment_pending") };
+    const code = pendingCollisionRefusalCode(collision, allowRepeat);
+    return { ok: false, refusal: new SpendLedgerRefusal(code, { pendingRow: collision }) };
   }
   if (input.rules !== null) {
     const history = ledgerRowsToSpendRecords(base.rows, input.nowMs);
@@ -625,6 +708,24 @@ export type FinishPaymentResult =
   | { ok: true; ledger: SpendLedgerFile }
   | { ok: false; refusal: SpendLedgerRefusal };
 
+export type FinishPaymentIfUnchangedInput = FinishPaymentInput & {
+  expectedState: SpendLedgerRowState;
+  expectedUpdatedAt: number;
+};
+
+export function finishPaymentIfUnchangedOnLedger(
+  ledger: SpendLedgerFile,
+  input: FinishPaymentIfUnchangedInput,
+): FinishPaymentResult {
+  const index = ledger.rows.findIndex((r) => r.id === input.rowId);
+  if (index < 0) return { ok: false, refusal: new SpendLedgerRefusal("spend_ledger_unreadable") };
+  const row = ledger.rows[index];
+  if (row.state !== input.expectedState || row.updatedAt !== input.expectedUpdatedAt) {
+    return { ok: false, refusal: new SpendLedgerRefusal("previous_payment_pending", { pendingRow: row }) };
+  }
+  return finishPaymentOnLedger(ledger, input);
+}
+
 export function finishPaymentOnLedger(ledger: SpendLedgerFile, input: FinishPaymentInput): FinishPaymentResult {
   const index = ledger.rows.findIndex((r) => r.id === input.rowId);
   if (index < 0) return { ok: false, refusal: new SpendLedgerRefusal("spend_ledger_unreadable") };
@@ -668,10 +769,20 @@ export function sumLedgerMicrosInDay(rows: SpendLedgerRow[], nowMs: number): big
   return total;
 }
 
+export type ReservePaymentOptions = {
+  /** When set, §5 may call this (outside the lock) for up to five expired pending rows before a max-per-day refusal. */
+  reconcileExpiredPending?: (
+    row: SpendLedgerRow,
+  ) => Promise<FinishPaymentInput["outcome"] | null>;
+};
+
 export type SpendLedger = {
-  reservePayment(input: Omit<ReservePaymentInput, "rules" | "rulesEnforced">): Promise<
-    | { ok: true; rowId: string }
-    | { ok: false; refusal: SpendLedgerRefusal }
-  >;
+  reservePayment(
+    input: Omit<ReservePaymentInput, "rules" | "rulesEnforced">,
+    options?: ReservePaymentOptions,
+  ): Promise<{ ok: true; rowId: string } | { ok: false; refusal: SpendLedgerRefusal }>;
   finishPayment(input: FinishPaymentInput): Promise<{ ok: true } | { ok: false; refusal: SpendLedgerRefusal }>;
+  finishPaymentIfUnchanged(
+    input: FinishPaymentIfUnchangedInput,
+  ): Promise<{ ok: true } | { ok: false; refusal: SpendLedgerRefusal }>;
 };

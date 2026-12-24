@@ -75,6 +75,7 @@ export type PayCheckedInput = {
   /** Limits on the body of the paid answer. Defaults 100 MiB and 120000 ms. */
   maxResponseBytes?: number;
   responseBodyTimeoutMs?: number;
+  spendLedger?: import("./spend-ledger.js").SpendLedger;
   /**
    * Where the record of a signed payment is kept for retries from another process that pass no `idempotencyKey`.
    * With `idempotencyKey`, `store` already does that.
@@ -931,6 +932,7 @@ async function executePayment(
     ...(input.responseBodyTimeoutMs === undefined ? {} : { responseBodyTimeoutMs: input.responseBodyTimeoutMs }),
     ...(input.paymentJournal === undefined ? {} : { paymentJournal: input.paymentJournal }),
     ...(input.allowRepeatPayment === undefined ? {} : { allowRepeatPayment: input.allowRepeatPayment }),
+    ...(input.spendLedger === undefined ? {} : { spendLedger: input.spendLedger }),
     ...(input.idempotencyKey === undefined || input.idempotencyKey === "" ? {} : { idempotencyKey: input.idempotencyKey, journalScope: storeScope(store) }),
     apiUrl: apiRoot(input.baseUrl),
     ...(resourceId !== "" ? { resourceId } : {}),

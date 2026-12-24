@@ -22,6 +22,8 @@
 import { CHAIN_PROFILES, type ChainProfile } from "./chain-profile.js";
 import { type SafePayJournal, type SafePayJournalRecord } from "./safe-pay-journal.js";
 import { type SellerRequest, type SellerRequestBody } from "./seller-request.js";
+import { SpendLedgerRefusal, type ReservePaymentRuleContext, type SpendLedger, type SpendLedgerRow } from "./spend-ledger.js";
+export { SpendLedgerRefusal };
 /**
  * "paid": the money moved. "may_have_paid": a signed payment exists and may have settled or may still settle.
  * "not_paid": nothing was signed, or what was signed can no longer settle and did not.
@@ -42,6 +44,23 @@ type SvmLive = {
     payer: string;
     rpcUrl: string;
     signedAtMs: number;
+};
+/** Facts written to the spend ledger at signing time (no rail-specific authorization yet). */
+export type SpendLedgerGuardFacts = {
+    nowMs: number;
+    amountMicros: string;
+    network: string;
+    testnet: boolean;
+    payer: string;
+    payTo: string;
+    asset: string;
+    host: string;
+    resourceId: string;
+    requestKey: string;
+    named: boolean;
+    jobKeys: string[];
+    tool: string | null;
+    intent: ReservePaymentRuleContext;
 };
 export type PaymentCheck = {
     kind: "used";
@@ -91,6 +110,8 @@ export type GuardContext = {
     /** The caller named the job, so a payment that was made and answered still counts. */
     named: boolean;
     allowRepeatPayment: boolean;
+    spendLedger: SpendLedger | null;
+    ledgerFacts: SpendLedgerGuardFacts | null;
 };
 /** The wallet was asked and did not sign, so no payment exists behind this record. */
 export declare function isUnsigned(stored: unknown): boolean;
@@ -102,9 +123,13 @@ export declare function readEarlierPayment(ctx: GuardContext): Promise<EarlierPa
 export type PaymentClaim = {
     /** Writes the record. Called before the wallet signs. Throws when the journal cannot be written. */
     signingEvm(record: Omit<SafePayJournalRecord, "idempotencyKey" | "recordedAt" | "state" | "txHash" | "delivered">): Promise<void>;
+    /** Reserves on the spend ledger, then records Solana facts. Called immediately before the wallet signs. */
+    signingSvm(info: Omit<SvmLive, "signedAtMs">): Promise<void>;
     signedSvm(info: Omit<SvmLive, "signedAtMs">): void;
     /** Nothing was signed: take back the claim and the record, and leave what was known before this call. */
     release(): Promise<void>;
+    /** Solana: signed but the bytes sent to the seller did not match. Does not block the next call. */
+    releaseUnsent(): Promise<void>;
     /** The seller answered and the money moved, so a later call is a new purchase. */
     complete(txHash: string | null): Promise<void>;
     /** The payment may still settle, or settled without an answer. Later calls for this request are held. */
@@ -115,7 +140,11 @@ export type PaymentClaim = {
     /** The signed payment can never settle. */
     dead(): Promise<void>;
     record(): SafePayJournalRecord | null;
+    /** Spend-ledger finish failures and notices (append-only for this claim). */
+    ledgerNotices(): readonly string[];
 };
+/** EVM facts from a spend-ledger row, for `previousPayment` and chain checks. No signature fields. */
+export declare function journalRecordFromSpendLedgerRow(row: SpendLedgerRow, profile: ChainProfile): SafePayJournalRecord | null;
 /** Checks the earlier payment and takes the request in one step, so two calls cannot both sign. */
 export declare function claimPayment(ctx: GuardContext): Promise<{
     earlier: EarlierPayment;
@@ -161,4 +190,3 @@ export type EarlierPaymentQuery = {
 export declare function findEarlierPayment(query: EarlierPaymentQuery): Promise<EarlierPaymentReport>;
 /** For tests: forget every payment this process remembers. */
 export declare function resetPaymentGuardForTests(): void;
-export {};

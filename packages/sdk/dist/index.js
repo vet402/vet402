@@ -16,6 +16,8 @@ export { safePay, wrapFetchWithSafePay, SafePayError, DEFAULT_SAFE_PAY_MAX_ATTEM
 // safePay's own fallback and its stop-after-sign rule are unchanged.
 export { findAndPay, createFindAndPaySignatureStore, DEFAULT_FIND_AND_PAY_MAX_CANDIDATES, } from "./find-and-pay.js";
 export { createFilePaymentJournal } from "./file-payment-journal.js";
+export { createFileSpendLedger } from "./file-spend-ledger.js";
+export { SpendLedgerRefusal, LEDGER_VERSION, } from "./spend-ledger.js";
 export { DEFAULT_PAYMENT_RPC_URLS, findEarlierPayment, } from "./payment-guard.js";
 export { createMemoryPaymentJournal, AUTHORIZATION_USED_TOPIC, AUTHORIZATION_STATE_SELECTOR, } from "./safe-pay-journal.js";
 export { signSafePayReceipt, verifySafePayReceipt, sha256Hex, SAFE_PAY_RECEIPT_DOMAIN, SAFE_PAY_RECEIPT_TYPES, SAFE_PAY_RECEIPT_PRIMARY_TYPE, ERC1271_MAGIC_VALUE, } from "./safe-pay-receipt.js";

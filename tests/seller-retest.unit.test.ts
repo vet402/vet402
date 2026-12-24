@@ -744,7 +744,9 @@ test("Lone Star Oracle re-measure (2026-12-20): 8 one-time Base rebuys with the 
       r.id.startsWith("zaptoll-2026-12-24-") ||
       r.id.startsWith("aidentity-") ||
       r.id.startsWith("meet-") ||
-      r.id.startsWith("upswing-"),
+      r.id.startsWith("upswing-") ||
+      r.id.startsWith("rowmeridian-") ||
+      r.id.startsWith("manyshore-"),
   ).length;
   assert.equal(lsoLast, SELLER_RETEST_REQUESTS.length - 1 - tailDec20SellerBlocks);
   assert.equal(SELLER_RETEST_REQUESTS[lsoLast + 1]?.id, "zaptoll-2026-12-20-token-verdict");
@@ -1019,7 +1021,7 @@ test("RelayRace re-measure (2026-12-20): 4 one-time Base POST rebuys with manife
   assert.equal(SELLER_RETEST_REQUESTS[rrFirst + 6]?.id, "cartcheck-2026-12-22-cases-r2");
   assert.equal(SELLER_RETEST_REQUESTS[rrFirst + 7]?.id, "agentguard-2026-12-21-celo-market-brief");
   assert.equal(SELLER_RETEST_REQUESTS[rrFirst + 10]?.id, "zaptoll-2026-12-24-crypto-quote-a");
-  assert.equal(rrFirst + 15, SELLER_RETEST_REQUESTS.length - 1);
+  assert.equal(rrFirst + 17, SELLER_RETEST_REQUESTS.length - 1);
 });
 
 const CELO_RETEST_1221 = [
@@ -1073,6 +1075,8 @@ test("Celo retest 2026-12-21: three vet402 rows sit after seller applications an
       "aidentity-2026-12-24-celo-risk-check",
       "meet-2026-12-24-celo-rates",
       "upswing-2026-12-24-celo-fx-quote",
+      "rowmeridian-2026-12-23-work-windows",
+      "manyshore-2026-12-23-receipt-check",
     ],
   );
   for (const c of CELO_RETEST_1221) {
@@ -1271,7 +1275,7 @@ test("approved re-measure 2026-12-24: ZapToll triple plus A-Identity Celo POST a
     return row!;
   });
   assert.deepEqual(
-    SELLER_RETEST_REQUESTS.slice(-6).map((r) => r.id),
+    SELLER_RETEST_REQUESTS.slice(-8, -2).map((r) => r.id),
     [...ids],
   );
   const cryptoUrl = "https://zaptoll.com/x402/crypto-quote?symbols=BTC%2CETH%2CSOL";
@@ -1345,4 +1349,67 @@ test("approved re-measure 2026-12-24: ZapToll triple plus A-Identity Celo POST a
   assert.equal(sellerRequestUnpaidOf(celo, "0x1").body, celo.body);
 
   assert.equal(total, 14_000n);
+});
+
+test("seller requests 2026-12-23: RowMeridian and Manyshore, one Base GET each, 0.022 USDC in total", async () => {
+  const { SELLER_RETEST_REQUESTS } = await import("@/lib/observatory/seller-retest-requests");
+  const { sellerRequestGateOf, validateSellerRequest402 } = await import("@/lib/observatory/seller-retest");
+  const { BASE_CAIP2, BASE_USDC, parseChallenge } = await import("@/lib/observatory/x402-payer");
+  const { isAddress } = await import("viem");
+
+  // payTo, amount and extra as read from each unpaid 402 on 2026-12-24.
+  const expected = [
+    {
+      id: "rowmeridian-2026-12-23-work-windows",
+      url: "https://rowmeridian.worker.beacon.host/v1/work-windows",
+      payTo: "0xdf5fa53CD44C9E7FFd885090fBFAC4BA7214Ba6C",
+      amount: "2000",
+      maxTimeoutSeconds: 60,
+      extra: { name: "USD Coin", version: "2" },
+    },
+    {
+      id: "manyshore-2026-12-23-receipt-check",
+      url: "https://manyshore.smokyanvil4.chatgpt.site/api/labs/check/receipt?tx=0xaf6f43015cc7e976f06e31ce2b1be9edd4d80a030c0af7779628657eb11a4a80",
+      payTo: "0x47955fCDF2aCF09617db24BF41E0C6BCa74F4045",
+      amount: "20000",
+      maxTimeoutSeconds: 120,
+      extra: { name: "USD Coin", version: "2", assetTransferMethod: "eip3009" },
+    },
+  ];
+  assert.deepEqual(SELLER_RETEST_REQUESTS.slice(-2).map((r) => r.id), expected.map((e) => e.id));
+
+  let total = 0n;
+  for (const e of expected) {
+    const req = SELLER_RETEST_REQUESTS.find((r) => r.id === e.id)!;
+    assert.equal(req.url, e.url);
+    assert.equal(new URL(req.url).hostname, req.sellerDomain);
+    assert.equal(req.method, "GET");
+    assert.equal(req.body, undefined);
+    assert.equal(req.network, BASE_CAIP2);
+    assert.equal(req.requestedBy, undefined);
+    assert.ok(isAddress(req.payTo));
+    total += BigInt(req.amountUnits!);
+
+    const accept = {
+      scheme: "exact",
+      network: BASE_CAIP2,
+      amount: e.amount,
+      asset: BASE_USDC,
+      payTo: e.payTo,
+      maxTimeoutSeconds: e.maxTimeoutSeconds,
+      extra: e.extra,
+    };
+    const verdictOf = (a: Record<string, unknown>) => {
+      const body = JSON.stringify({ x402Version: 2, resource: { url: e.url }, accepts: [a] });
+      const challenge = parseChallenge({ bodyText: body, headers: new Headers() });
+      assert.ok(challenge);
+      return validateSellerRequest402(challenge, sellerRequestGateOf(req));
+    };
+    assert.equal(verdictOf(accept).ok, true, e.id);
+    assert.equal(verdictOf({ ...accept, payTo: "0x000000000000000000000000000000000000dEaD" }).ok, false);
+    assert.equal(verdictOf({ ...accept, amount: String(BigInt(e.amount) + 1n) }).ok, false);
+  }
+  assert.equal(total, 22000n);
+  // Manyshore's 402 shows an all-zero example tx, so the declared query must stay out of the paid URL.
+  assert.equal(SELLER_RETEST_REQUESTS.find((r) => r.id === expected[1]!.id)!.sendDeclaredQuery, false);
 });

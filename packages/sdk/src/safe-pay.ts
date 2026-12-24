@@ -38,7 +38,7 @@
 import { CHAIN_PROFILES } from "./chain-profile.js";
 import { DEFAULT_API_URL } from "./index.js";
 import { pay, type PayOptions, type PayResult, type PayStatus } from "./pay.js";
-import { DEFAULT_MAX_PER_TX_USD } from "./pay-or-refuse.js";
+import { DEFAULT_MAX_PER_TX_USD, spendLedgerRequestKey } from "./pay-or-refuse.js";
 import {
   DEFAULT_PAYMENT_RPC_URLS,
   forgetPayment,
@@ -570,7 +570,7 @@ export async function safePay(url: string | URL, init: RequestInit | undefined, 
 
   const { account: _account, maxUsd: _maxUsd, fetch: _fetch, fallback: _fb, maxAttempts: _ma, checkTimeoutMs: _ct,
     onDegraded: _od, receiptStore: _rs, onUndelivered: _ou, idempotencyKey: _ik, paymentJournal: _pj, rpcUrl: _ru,
-    confirmations: _cf, confirmationTimeoutMs: _cft, ...payExtras } = options;
+    confirmations: _cf, confirmationTimeoutMs: _cft, jobKeys: callerJobKeys, ...payExtras } = options;
 
   // --- 0. An earlier call with the same idempotencyKey ---
   const idempotencyKey = options.idempotencyKey;
@@ -601,6 +601,8 @@ export async function safePay(url: string | URL, init: RequestInit | undefined, 
     scope: memoryScope,
     named: idempotencyKey !== undefined,
     allowRepeatPayment: options.allowRepeatPayment === true,
+    spendLedger: null,
+    ledgerFacts: null,
   });
   if (journal !== null && idempotencyKey !== undefined) {
     let prev: unknown;
@@ -700,6 +702,21 @@ export async function safePay(url: string | URL, init: RequestInit | undefined, 
         : role === "alternative" && fromGuard.key !== toGuard.key
           ? journalAliasPut(requestJournalRaw, [fromGuard.key, toGuard.key])
           : requestJournalRaw;
+    const altJobKeys =
+      options.spendLedger !== undefined && role === "alternative" && fromGuard.key !== toGuard.key
+        ? [
+            await spendLedgerRequestKey(
+              fromGuard.key,
+              idempotencyKey !== undefined,
+              CHAIN_PROFILES[network].network,
+              String(options.account.address),
+            ),
+          ]
+        : [];
+    const jobKeys =
+      options.spendLedger === undefined
+        ? undefined
+        : [...new Set([...(callerJobKeys ?? []), ...altJobKeys])];
     const result = await pay(target, init, {
       ...payExtras,
       account: payAccount,
@@ -708,6 +725,8 @@ export async function safePay(url: string | URL, init: RequestInit | undefined, 
       ...(idempotencyKey === undefined || journal === null ? {} : { idempotencyKey }),
       ...(memoryScope === null ? {} : { journalScope: memoryScope }),
       ...(payJournal === null ? {} : { paymentJournal: payJournal }),
+      ...(options.spendLedger === undefined ? {} : { spendLedger: options.spendLedger }),
+      ...(jobKeys === undefined ? {} : { jobKeys }),
       fetch: capturingFetch(baseFetch, apiBase, target, checkTimeoutMs, expect, cap),
     });
     let signedMicros = 0;
