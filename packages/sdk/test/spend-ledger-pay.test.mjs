@@ -1849,12 +1849,12 @@ test("auth-capture held null return merges spend ledger notices", async () => {
   assert.equal(r.decision.reason_codes.includes("spend_ledger_unwritable"), true, JSON.stringify(r.decision.reason_codes));
 });
 
-test("max_per_day refusal reconciles expired reserved row on chain", async () => {
+for (const sameRequestExpired of [false, true]) test(`max_per_day refusal reconciles expired reserved row on chain${sameRequestExpired ? ", also after the same request was released" : ""}`, async () => {
   const dir = freshDir("slp-max-recon-");
-  const ledger = createTestSpendLedger(dir, 0.1);
+  let ledger = createTestSpendLedger(dir, 5);
   const vbPast = String(Math.floor(Date.now() / 1000) - 10);
   const expiredKey = await spendLedgerRequestKey(requestKeySalt("expired-cap"), false, "eip155:8453", PAYER_ADDR);
-  const reserved = await ledger.reservePayment({
+  const row = {
     nowMs: Date.now() - 1000,
     amountMicros: "60000",
     network: "eip155:8453",
@@ -1877,8 +1877,14 @@ test("max_per_day refusal reconciles expired reserved row on chain", async () =>
       recommendation: "ALLOW",
       deliveryRate: 1,
     },
-  });
-  assert.equal(reserved.ok, true);
+  };
+  assert.equal((await ledger.reservePayment(row)).ok, true);
+  if (sameRequestExpired) {
+    const sameKey = await spendLedgerRequestKey(requestKeySalt("after-recon"), true, "eip155:8453", PAYER_ADDR);
+    const same = await ledger.reservePayment({ ...row, requestKey: sameKey, named: true, evm: { ...row.evm, nonce: "0x" + "98".repeat(32) } });
+    assert.equal(same.ok, true);
+  }
+  ledger = createTestSpendLedger(dir, 0.1);
   const signs = [];
   const { fetch } = payFetch({
     rpcUrl: RPC_TEST,
@@ -1923,7 +1929,7 @@ test("max_per_day refusal reconciles expired reserved row on chain", async () =>
   assert.equal(r.signed, true);
   assert.equal(signs.length, 1);
   const file = parseSpendLedgerFile(JSON.parse(readFileSync(join(dir, "ledger-v1.json"), "utf8")));
-  assert.ok(file.rows.some((row) => row.state === "released"));
+  assert.equal(file.rows.filter((row) => row.state === "released").length, sameRequestExpired ? 2 : 1);
 });
 
 test("max_per_day reconcile keeps pending when chain rpc is down", async () => {

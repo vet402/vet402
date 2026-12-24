@@ -556,10 +556,7 @@ async function reserveOnSpendLedger(
   };
   const reconcileExpired = (row: SpendLedgerRow) => chainOutcomeForPendingRow(ctx, row);
   for (let attempt = 0; attempt < 2; attempt++) {
-    const reserved = await ledger.reservePayment(
-      input,
-      attempt === 0 ? { reconcileExpiredPending: reconcileExpired } : undefined,
-    );
+    const reserved = await ledger.reservePayment(input, { reconcileExpiredPending: reconcileExpired });
     if (reserved.ok) return reserved.rowId;
     if (
       reserved.refusal.code === "previous_payment_pending" &&
