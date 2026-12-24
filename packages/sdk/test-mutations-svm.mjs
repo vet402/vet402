@@ -240,6 +240,18 @@ const MUTATIONS = [
     find: ", minContextSlot: slot },",
     replace: " /* MUTANT */ },",
   },
+  {
+    id: "V27",
+    what: "照合で network の違いを見ない",
+    rule: "reconcile は pending 行の network 用 RPC を使う",
+    file: "src/payment-guard.ts",
+    find: `  if (pending.network === callNetwork) {
+    return { profile: ctx.profile, rpcUrl: ctx.rpcUrl };
+  }`,
+    replace: `  if (pending.network === callNetwork || (pending.network !== callNetwork && /* MUTANT */ true)) {
+    return { profile: ctx.profile, rpcUrl: ctx.rpcUrl };
+  }`,
+  },
 ];
 
 // ---------- 実行器（test-mutations.mjs の写し）----------

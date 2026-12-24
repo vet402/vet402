@@ -104,6 +104,14 @@ export {
   type FindAndPaySignatureOutcome,
 } from "./find-and-pay.js";
 export { createFilePaymentJournal } from "./file-payment-journal.js";
+export { createFileSpendLedger, type CreateFileSpendLedgerOptions } from "./file-spend-ledger.js";
+export {
+  SpendLedgerRefusal,
+  type SpendLedger,
+  type SpendLedgerRow,
+  type SpendLedgerFailureCode,
+  LEDGER_VERSION,
+} from "./spend-ledger.js";
 export {
   DEFAULT_PAYMENT_RPC_URLS,
   findEarlierPayment,

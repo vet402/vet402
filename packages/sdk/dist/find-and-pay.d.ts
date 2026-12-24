@@ -1,3 +1,4 @@
+import type { SpendLedger } from "./spend-ledger.js";
 import { type SafePayOptions } from "./safe-pay.js";
 import type { PaymentState } from "./payment-guard.js";
 import type { SafePayReceipt } from "./safe-pay-receipt.js";
@@ -45,6 +46,7 @@ export type FindAndPayOptions = {
     /** Limits on the body of the paid answer. Defaults 100 MiB and 120000 ms. */
     maxResponseBytes?: number;
     responseBodyTimeoutMs?: number;
+    spendLedger?: SpendLedger;
 };
 /**
  * Why a remembered signature must not be signed again.

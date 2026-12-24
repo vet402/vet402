@@ -3,7 +3,7 @@ export declare const LEDGER_VERSION: 1;
 export declare const DAY_MS: number;
 export declare const HOUR_MS: number;
 export declare const PRUNE_AFTER_MS: number;
-export declare const SPEND_LEDGER_FAILURES: readonly ["spend_ledger_unreadable", "spend_ledger_unwritable", "spend_ledger_busy", "spend_rules_unreadable", "spend_rules_invalid", "spend_rules_missing", "spend_rule_refused", "previous_payment_pending"];
+export declare const SPEND_LEDGER_FAILURES: readonly ["spend_ledger_unreadable", "spend_ledger_unwritable", "spend_ledger_busy", "spend_rules_unreadable", "spend_rules_invalid", "spend_rules_missing", "spend_rule_refused", "previous_payment_pending", "previous_payment_settled"];
 export type SpendLedgerFailureCode = (typeof SPEND_LEDGER_FAILURES)[number];
 export type SpendLedgerRowState = "reserved" | "settled" | "unknown" | "released";
 export type SpendLedgerEvmFacts = {
@@ -52,22 +52,37 @@ export declare class SpendLedgerRefusal extends Error {
     readonly spendRule?: SpendRuleRefusal;
     /** When {@link SpendLedgerRefusal.code} is spend_ledger_busy, paths the operator may remove after stopping MCP. */
     readonly busyFiles?: string[];
+    /** Set when {@link SpendLedgerRefusal.code} is `previous_payment_pending`. */
+    readonly pendingRow?: SpendLedgerRow;
+    /**
+     * When {@link SpendLedgerRefusal.code} is a ledger I/O failure, true if enforced spend-rules apply
+     * (rules file configured or `rulesEnforced`). Undefined means treat as strict.
+     */
+    readonly rulesActive?: boolean;
     constructor(code: SpendLedgerFailureCode, opts?: {
         spendRule?: SpendRuleRefusal;
         busyFiles?: string[];
+        pendingRow?: SpendLedgerRow;
+        rulesActive?: boolean;
     });
 }
 /** Reject extra or secret-shaped fields on one ledger row. */
 export declare function validateSpendLedgerRow(raw: unknown): SpendLedgerRow | null;
 export declare function parseSpendLedgerFile(parsed: unknown): SpendLedgerFile | null;
 export declare function emptySpendLedgerFile(): SpendLedgerFile;
+export declare const SOLANA_DEVNET_NETWORK = "solana:EtWTRABZaYq6iMfeYKouRu166VU2xqa1";
+export declare function isMaxPerDaySpendRule(rule: SpendRuleRefusal | undefined): boolean;
+/** Up to `limit` pending rows due for §5 cap refresh (EVM `validBefore` passed, or SVM with `lastValidBlockHeight`). */
+export declare function pickExpiredPendingForReconcile(rows: SpendLedgerRow[], nowMs: number, limit: number): SpendLedgerRow[];
+export declare function ledgerTestnetForNetwork(network: string): boolean;
 /** Micro-dollars to USD for {@link evaluateSpendRules}; never rounds below the true micro amount. */
 export declare function microsToUsd(micros: bigint): number;
 /** Rows that should feed spend-rule windows. Future-dated rows still count when the clock moves back. */
 export declare function ledgerRowsToSpendRecords(rows: SpendLedgerRow[], nowMs: number): SpendRecord[];
 export declare function pruneSpendLedgerRows(rows: SpendLedgerRow[], nowMs: number): SpendLedgerRow[];
 export declare function isSpendRowPending(row: SpendLedgerRow, nowMs: number): boolean;
-export declare function findPendingCollision(rows: SpendLedgerRow[], requestKey: string, jobKeys: string[], nowMs: number): SpendLedgerRow | null;
+export declare function pendingCollisionRefusalCode(collision: SpendLedgerRow, allowRepeatPayment: boolean): "previous_payment_pending" | "previous_payment_settled";
+export declare function findPendingCollision(rows: SpendLedgerRow[], requestKey: string, jobKeys: string[], nowMs: number, allowRepeatPayment?: boolean): SpendLedgerRow | null;
 /** Caller context for spend rules. Amount for caps is always taken from {@link ReservePaymentInput.amountMicros}. */
 export type ReservePaymentRuleContext = Omit<SpendIntent, "amountUsd">;
 export type ReservePaymentInput = {
@@ -89,6 +104,7 @@ export type ReservePaymentInput = {
     intent: ReservePaymentRuleContext;
     rules: SpendRules | null;
     rulesEnforced: boolean;
+    allowRepeatPayment?: boolean;
 };
 export type ReservePaymentResult = {
     ok: true;
@@ -119,11 +135,20 @@ export type FinishPaymentResult = {
     ok: false;
     refusal: SpendLedgerRefusal;
 };
+export type FinishPaymentIfUnchangedInput = FinishPaymentInput & {
+    expectedState: SpendLedgerRowState;
+    expectedUpdatedAt: number;
+};
+export declare function finishPaymentIfUnchangedOnLedger(ledger: SpendLedgerFile, input: FinishPaymentIfUnchangedInput): FinishPaymentResult;
 export declare function finishPaymentOnLedger(ledger: SpendLedgerFile, input: FinishPaymentInput): FinishPaymentResult;
 /** Sum micro-dollars for rows in the rolling day that count toward production totals. */
 export declare function sumLedgerMicrosInDay(rows: SpendLedgerRow[], nowMs: number): bigint;
+export type ReservePaymentOptions = {
+    /** When set, §5 may call this (outside the lock) for up to five expired pending rows before a max-per-day refusal. */
+    reconcileExpiredPending?: (row: SpendLedgerRow) => Promise<FinishPaymentInput["outcome"] | null>;
+};
 export type SpendLedger = {
-    reservePayment(input: Omit<ReservePaymentInput, "rules" | "rulesEnforced">): Promise<{
+    reservePayment(input: Omit<ReservePaymentInput, "rules" | "rulesEnforced">, options?: ReservePaymentOptions): Promise<{
         ok: true;
         rowId: string;
     } | {
@@ -131,6 +156,12 @@ export type SpendLedger = {
         refusal: SpendLedgerRefusal;
     }>;
     finishPayment(input: FinishPaymentInput): Promise<{
+        ok: true;
+    } | {
+        ok: false;
+        refusal: SpendLedgerRefusal;
+    }>;
+    finishPaymentIfUnchanged(input: FinishPaymentIfUnchangedInput): Promise<{
         ok: true;
     } | {
         ok: false;

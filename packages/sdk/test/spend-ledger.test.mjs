@@ -15,6 +15,7 @@ import {
   findPendingCollision,
   isSpendRowPending,
   usdCapToMicros,
+  pickExpiredPendingForReconcile,
 } from "../dist/spend-ledger.js";
 import { evaluateSpendRules } from "../dist/spend-rules.js";
 
@@ -145,6 +146,53 @@ test("clock moved back: future-dated rows still count toward totals and enforced
   assert.equal(denied.ok, false);
   assert.equal(denied.refusal.code, "spend_rule_refused");
   assert.equal(denied.refusal.spendRule, "max_per_day");
+});
+
+test("pickExpiredPendingForReconcile includes SVM rows with lastValidBlockHeight", () => {
+  const now = NOW;
+  const picked = pickExpiredPendingForReconcile(
+    [
+      row({
+        evm: null,
+        svm: { memo: "m", messageB64: "aGk=", lastValidBlockHeight: 50, signedSlot: 10 },
+      }),
+      row({
+        id: "evm-exp",
+        requestKey: rk("evm-exp"),
+        evm: { nonce: "0x1", validAfter: "0", validBefore: String(Math.floor(now / 1000) - 5) },
+      }),
+    ],
+    now,
+    5,
+  );
+  assert.equal(picked.length, 2);
+  assert.equal(picked.some((r) => r.svm !== null), true);
+});
+
+test("pickExpiredPendingForReconcile prefers expired EVM over SVM when cap is full", () => {
+  const now = NOW;
+  const vbExpired = String(Math.floor(now / 1000) - 5);
+  const svmRows = [];
+  for (let i = 0; i < 5; i += 1) {
+    svmRows.push(
+      row({
+        id: `svm-${i}`,
+        requestKey: rk(`svm-${i}`),
+        at: NOW - (5 - i) * 1000,
+        updatedAt: NOW - (5 - i) * 1000,
+        evm: null,
+        svm: { memo: `m${i}`, messageB64: "aGk=", lastValidBlockHeight: 50 + i, signedSlot: 10 + i },
+      }),
+    );
+  }
+  const expiredEvm = row({
+    id: "evm-must-pick",
+    requestKey: rk("evm-must-pick"),
+    evm: { nonce: "0x2", validAfter: "0", validBefore: vbExpired },
+  });
+  const picked = pickExpiredPendingForReconcile([...svmRows, expiredEvm], now, 5);
+  assert.equal(picked.length, 5);
+  assert.ok(picked.some((r) => r.id === "evm-must-pick"), "expired EVM row must fit in the reconcile batch");
 });
 
 test("usdCapToMicros matches decimal micro-dollars and never rounds caps upward", () => {

@@ -21,7 +21,7 @@
  * `maxCandidates` is how many rows may be tried. Defaults are 1 USD and 2 rows.
  */
 import { DEFAULT_API_URL } from "./index.js";
-import { DEFAULT_MAX_PER_TX_USD } from "./pay-or-refuse.js";
+import { DEFAULT_MAX_PER_TX_USD, spendJobKeySha256 } from "./pay-or-refuse.js";
 import { DEFAULT_SAFE_PAY_CHECK_TIMEOUT_MS, safePay } from "./safe-pay.js";
 import { clientIdentityHeaders } from "./user-agent.js";
 /** How many find rows one call may try. The server returns at most three. Two leaves one retry. */
@@ -256,6 +256,7 @@ export async function findAndPay(source, init, options) {
     params.set(query.kind, query.value);
     const store = options.signatureStore ?? defaultSignatureStore;
     const job = jobKey(query, init, String(options.account.address));
+    const jobKeyHex = options.spendLedger === undefined ? null : await spendJobKeySha256(job);
     // Before the list is read, so every return below is for a job without an open payment.
     const open = store.get(job);
     if (open)
@@ -310,6 +311,8 @@ export async function findAndPay(source, init, options) {
         ...(options.responseBodyTimeoutMs === undefined ? {} : { responseBodyTimeoutMs: options.responseBodyTimeoutMs }),
         // A store the caller made is a fresh job, so what this process remembers for other jobs does not hold it.
         ...(options.signatureStore === undefined ? {} : { journalScope: options.signatureStore }),
+        ...(options.spendLedger === undefined ? {} : { spendLedger: options.spendLedger }),
+        ...(jobKeyHex === null ? {} : { jobKeys: [jobKeyHex] }),
         fetch: fetchFn,
         checkTimeoutMs,
     };

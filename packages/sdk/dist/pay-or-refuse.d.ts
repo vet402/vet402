@@ -3,7 +3,8 @@ import type { Eip3009Authorization, PayerAccount, X402Accept, X402Settlement } f
 import { type ChainProfileName } from "./chain-profile.js";
 import { type SellerRequestBody } from "./seller-request.js";
 import { type PaymentState } from "./payment-guard.js";
-import type { SafePayJournal, SafePayJournalRecord } from "./safe-pay-journal.js";
+import { type SafePayJournal, type SafePayJournalRecord } from "./safe-pay-journal.js";
+import { type SpendLedger } from "./spend-ledger.js";
 import { type AuthCaptureOptions, type AuthCaptureReceipt } from "./auth-capture.js";
 import type { EnsAttestationPolicy, EnsOfferCheck } from "./ens-attestation.js";
 import type { EnsReadClients } from "./ens-read.js";
@@ -104,7 +105,7 @@ export declare const DEFAULT_MAX_PER_TX_USD = 1;
  *    $1 の 402 を上限内だからと払うのは、上限は守っても名乗りを破っている。サーバの
  *    `caller_policy` は 402 を見ないのでこの語を出せない（SDK だけの語・parity テストが固定）
  */
-export declare const PAY_REFUSE_REASONS: readonly ["price_above_ceiling", "price_above_declared", "payee_mismatch", "chain_or_asset_mismatch", "evidence_unavailable", "payee_recommendation_block", "payee_recommendation_not_allow", "insufficient_delivery_evidence", "insufficient_subgraph_evidence", "resource_uncatalogued", "resource_unresolved_host_known", "decision_stale", "subgraph_evidence_unavailable", "no_eligible_accept", "allowed_by_caller_policy", "insufficient_chain_evidence", "chain_evidence_unavailable", "ens_name_unresolved", "ens_offer_missing", "ens_offer_malformed", "ens_offer_mismatch", "ens_attestation_missing", "ens_attestation_malformed", "ens_attestation_signer_mismatch", "ens_attestation_stale", "ens_attester_unresolved", "ens_attester_unpinned", "ens_attester_anchor_changed", "ens_record_changed_after_attestation", "ens_evidence_unavailable", "insufficient_ens_attestations", "vet402_unreachable", "payee_unverified_on_rail", "price_unverified", "previous_payment_pending", "previous_payment_settled", "journal_unreadable"];
+export declare const PAY_REFUSE_REASONS: readonly ["price_above_ceiling", "price_above_declared", "payee_mismatch", "chain_or_asset_mismatch", "evidence_unavailable", "payee_recommendation_block", "payee_recommendation_not_allow", "insufficient_delivery_evidence", "insufficient_subgraph_evidence", "resource_uncatalogued", "resource_unresolved_host_known", "decision_stale", "subgraph_evidence_unavailable", "no_eligible_accept", "allowed_by_caller_policy", "insufficient_chain_evidence", "chain_evidence_unavailable", "ens_name_unresolved", "ens_offer_missing", "ens_offer_malformed", "ens_offer_mismatch", "ens_attestation_missing", "ens_attestation_malformed", "ens_attestation_signer_mismatch", "ens_attestation_stale", "ens_attester_unresolved", "ens_attester_unpinned", "ens_attester_anchor_changed", "ens_record_changed_after_attestation", "ens_evidence_unavailable", "insufficient_ens_attestations", "vet402_unreachable", "payee_unverified_on_rail", "price_unverified", "previous_payment_pending", "previous_payment_settled", "journal_unreadable", "spend_ledger_unreadable", "spend_ledger_unwritable", "spend_ledger_busy", "spend_rules_unreadable", "spend_rules_invalid", "spend_rules_missing", "spend_rule_refused"];
 export type PayRefuseReason = (typeof PAY_REFUSE_REASONS)[number];
 /** 証拠源。`payOrRefuse` の判定が「誰の台帳を読んだか」を機械可読で残す。 */
 export type PayEvidenceSource = "vet402" | "subgraph" | "chain" | "ens";
@@ -396,6 +397,10 @@ export type PayOrRefuseBaseInput = {
     responseBodyTimeoutMs?: number;
     /** `safePay` が自分の控えの名前空間を伝えるための口。 */
     journalScope?: object;
+    /** Shared spend ledger. When omitted, behavior matches builds without ledger support. */
+    spendLedger?: SpendLedger;
+    /** Linked job keys (sha256 hex). Used by `safePay` / `findAndPay` for cross-seller pending checks. */
+    jobKeys?: string[];
 };
 /**
  * 支払いチェーンの受領を読む口（viem `PublicClient` の部分集合）。`getLogs` は ERC-20 `Transfer` を
@@ -582,6 +587,9 @@ export declare function isDecisionStale(body: {
  * 1本の JSONL へ追記される（下の {@link appendDecision}）。
  */
 export declare function payOrRefuse(input: PayOrRefuseInput): Promise<PayOrRefuseResult>;
+/** Stable sha256 hex for a find-and-pay job line or other cross-seller link. */
+export declare function spendJobKeySha256(text: string): Promise<string>;
+export declare function spendLedgerRequestKey(key: string, named: boolean, network: string, payer: string): Promise<string>;
 /** 既定の保存先。呼び出し側の cwd からの相対。 */
 export declare const DEFAULT_DECISION_STORE = ".vet402/decisions.jsonl";
 export type DecisionStoreOptions = {
