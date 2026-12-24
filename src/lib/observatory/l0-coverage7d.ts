@@ -126,7 +126,7 @@ export function l0CoveragePaidPurchaseCteSql(): SQL {
       ORDER BY pu.endpoint_id, pu.attempted_at DESC
     ) s
     WHERE s.source <> ${SELLER_RETEST_REQUEST_SOURCE}
-       OR (s.payer IS NOT NULL AND s.request_id = ANY(${catalogArray}))
+       OR (s.payer IS NOT NULL AND btrim(s.payer) <> '' AND s.request_id = ANY(${catalogArray}))
   )`;
 }
 
@@ -135,9 +135,9 @@ export function l0CoveragePaidPurchaseJoinSql(): SQL {
   return sql`LEFT JOIN paid_purchase_endpoints ppe ON ppe.endpoint_id = e.id`;
 }
 
-/** 購入済み（settled / settle_claimed）かつ直近 7 日に L0 行が無い（reader の分子と同じ 7 日窓）。 */
+/** 購入済み（settled / settle_claimed）かつ直近 7 日に L0 行が無い（候補 SELECT の lp と同じ 7 日窓）。 */
 export function l0CoveragePaidUnprobedSql(): SQL {
-  return sql`ppe.endpoint_id IS NOT NULL AND NOT ${l0ProbedWithinCoverage7dSql()}`;
+  return sql`ppe.endpoint_id IS NOT NULL AND NOT ${l0InCoverage7dLpSql()}`;
 }
 
 /**

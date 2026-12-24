@@ -236,64 +236,70 @@ if (!TEST_DB) {
   test("レーン写し 3 種は settled があっても coverage 候補に入らず HTTP を送らない", async () => {
     const { runL0ProbeBatch } = await import("@/lib/observatory/probe-runner");
     const { EVM_LANE_ENDPOINT_SOURCE } = await import("@/lib/observatory/evm-lane-ingest");
+    const { KEETA_LANE_ENDPOINT_SOURCE } = await import("@/lib/observatory/keeta-lane-ingest");
+    const { DELIVERY_LEDGER_ENDPOINT_SOURCE } = await import("@/lib/observatory/delivery-ledger-source");
     const { getDb } = await import("@/lib/db/client");
     const schema = await import("@/lib/db/schema");
     const { sql } = await import("drizzle-orm");
     const { randomUUID } = await import("node:crypto");
     const db = getDb()!;
-    await db.execute(sql`TRUNCATE x402_endpoints, x402_l0_probes, x402_l1_purchases`);
-    const id = randomUUID();
-    await db.insert(schema.x402Endpoints).values({
-      id,
-      resourceKey: "evm-lane.example/p",
-      resourceUrl: "https://evm-lane.example/p",
-      method: "GET",
-      priceAmount: "1000",
-      payTo,
-      network: chain,
-      source: EVM_LANE_ENDPOINT_SOURCE,
-      status: "active",
-    });
-    await db.insert(schema.x402L1Purchases).values({
-      endpointId: id,
-      status: "settled",
-      payer: PAYER,
-      network: chain,
-      spentUnits: "1",
-      amountUnits: "1",
-      attemptedAt: new Date(),
-    });
-    let hits = 0;
-    await runL0ProbeBatch({
-      tier: "coverage",
-      limit: 5,
-      fetchImpl: async () => {
-        hits++;
-        return new Response("{}", { status: 500 });
-      },
-      skipPriority: true,
-    });
-    assert.equal(hits, 0);
+    const laneSources = [
+      ["evm", EVM_LANE_ENDPOINT_SOURCE],
+      ["keeta", KEETA_LANE_ENDPOINT_SOURCE],
+      ["delivery", DELIVERY_LEDGER_ENDPOINT_SOURCE],
+    ] as const;
+    for (const [label, source] of laneSources) {
+      await db.execute(sql`TRUNCATE x402_endpoints, x402_l0_probes, x402_l1_purchases`);
+      const id = randomUUID();
+      await db.insert(schema.x402Endpoints).values({
+        id,
+        resourceKey: `${label}-lane.example/p`,
+        resourceUrl: `https://${label}-lane.example/p`,
+        method: "GET",
+        priceAmount: "1000",
+        payTo,
+        network: chain,
+        source,
+        status: "active",
+      });
+      await db.insert(schema.x402L1Purchases).values({
+        endpointId: id,
+        status: "settled",
+        payer: PAYER,
+        network: chain,
+        spentUnits: "1",
+        amountUnits: "1",
+        attemptedAt: new Date(),
+      });
+      let hits = 0;
+      await runL0ProbeBatch({
+        tier: "coverage",
+        limit: 5,
+        fetchImpl: async () => {
+          hits++;
+          return new Response("{}", { status: 500 });
+        },
+        skipPriority: true,
+      });
+      assert.equal(hits, 0, label);
+    }
   });
 
-  test("delivery 掲載数 SQL は seller_retest_request 行を数える（rollup の L0 除外とは別）", async () => {
+  test("依頼レーンの L0 probe を足しても export・日次 rollup の件数は変わらず delivery listings は +1", async () => {
+    const { readL0Export } = await import("@/lib/observatory/l0-export");
+    const { rollupDailyMetrics } = await import("@/lib/observatory/metrics-rollup");
+    const { readDeliveryByProtocol } = await import("@/lib/observatory/delivery-by-protocol");
+    const { ensureSellerRetestEndpoint } = await import("@/lib/observatory/seller-retest");
     const { getDb } = await import("@/lib/db/client");
     const schema = await import("@/lib/db/schema");
     const { sql } = await import("drizzle-orm");
-    const { operatorExclusionPredicate } = await import("@/lib/observatory/operator-sql");
     const { randomUUID } = await import("node:crypto");
     const db = getDb()!;
-    await db.execute(sql`TRUNCATE x402_endpoints, x402_l0_probes, x402_l1_purchases`);
-    const countListings = async () => {
-      const raw = await db.execute(sql`
-        SELECT count(*)::int AS n FROM x402_endpoints e
-        WHERE ${operatorExclusionPredicate("e")}`);
-      const rows = Array.isArray(raw) ? raw : ((raw as { rows?: unknown[] }).rows ?? []);
-      return Number((rows[0] as { n: number }).n);
-    };
-    const base = await countListings();
+    await db.execute(sql`TRUNCATE x402_endpoints, x402_l0_probes, x402_l1_purchases, x402_daily_metrics`);
+
+    const cdpId = randomUUID();
     await db.insert(schema.x402Endpoints).values({
-      id: randomUUID(),
+      id: cdpId,
       resourceKey: "plain.example/a",
       resourceUrl: "https://plain.example/a",
       method: "GET",
@@ -303,59 +309,63 @@ if (!TEST_DB) {
       source: "cdp_bazaar",
       status: "active",
     });
-    const withCdp = await countListings();
-    await db.insert(schema.x402Endpoints).values({
-      id: randomUUID(),
-      resourceKey: "req.example/r",
-      resourceUrl: "https://req.example/r",
-      method: "GET",
-      priceAmount: "1000",
-      payTo,
+    const req = SELLER_RETEST_TEST_REQUESTS[0]!;
+    const retestId = await ensureSellerRetestEndpoint(db, req, PAYER);
+    await db.insert(schema.x402L1Purchases).values({
+      endpointId: retestId,
+      status: "settled",
+      payer: PAYER,
       network: chain,
-      source: SELLER_RETEST_REQUEST_SOURCE,
-      status: "active",
+      spentUnits: "1",
+      amountUnits: "1",
+      attemptedAt: new Date(),
+      rawResponseMeta: { sellerRequestId: req.id },
     });
-    const withRetest = await countListings();
-    assert.equal(withCdp, base + 1);
-    assert.equal(withRetest, withCdp + 1);
-  });
 
-  if (process.env.L0_COVERAGE_EXPLAIN_BENCH === "1") {
-    test("EXPLAIN: 大きい fixture で coverage 候補 SELECT（手元ベンチのみ）", async () => {
-      const { getDb } = await import("@/lib/db/client");
-      const { sql } = await import("drizzle-orm");
-      const { l0CoverageHostReceiptCteSql, l0CoverageHostReceiptJoinSql, l0OrderBy } = await import(
-        "@/lib/observatory/coverage",
-      );
-      const { l0CoveragePaidPurchaseCteSql, l0CoveragePaidPurchaseJoinSql } = await import(
-        "@/lib/observatory/l0-coverage7d",
-      );
-      const { l0CoverageProbeWhereSql } = await import("@/lib/observatory/coverage");
-      const db = getDb()!;
-      await db.execute(sql`TRUNCATE x402_endpoints, x402_l0_probes, x402_l1_purchases`);
-      await db.execute(sql`
-        INSERT INTO x402_endpoints (id, resource_key, resource_url, method, price_amount, pay_to, network, source, status)
-        SELECT gen_random_uuid(), 'k' || g, 'https://bench.example/' || g, 'GET', '1000', ${payTo}, ${chain}, 'cdp_bazaar', 'active'
-        FROM generate_series(1, 200000) g`);
-      await db.execute(sql`
-        INSERT INTO x402_l1_purchases (endpoint_id, status, network, spent_units, amount_units, attempted_at)
-        SELECT id, 'settled', ${chain}, '1', '1', now() FROM x402_endpoints LIMIT 5000`);
-      await db.execute(sql`
-        INSERT INTO x402_l0_probes (endpoint_id, method, verdict, probed_at)
-        SELECT id, 'GET', 'pass', now() - interval '1 day' FROM x402_endpoints OFFSET 1000 LIMIT 500000`);
-      const raw = await db.execute(sql`
-        EXPLAIN (ANALYZE, FORMAT TEXT)
-        WITH ${l0CoverageHostReceiptCteSql(true)}, ${l0CoveragePaidPurchaseCteSql()}
-        SELECT e.id FROM x402_endpoints e
-        ${sql`${l0CoverageHostReceiptJoinSql()} ${l0CoveragePaidPurchaseJoinSql()}`}
-        LEFT JOIN LATERAL (SELECT max(p.probed_at) AS last_probed_at FROM x402_l0_probes p WHERE p.endpoint_id = e.id) lp ON true
-        WHERE ${l0CoverageProbeWhereSql()}
-        ORDER BY ${l0OrderBy("coverage")}
-        LIMIT 50`);
-      const lines = (Array.isArray(raw) ? raw : ((raw as { rows?: unknown[] }).rows ?? [])) as { "QUERY PLAN": string }[];
-      const plan = lines.map((r) => r["QUERY PLAN"] ?? Object.values(r)[0]).join("\n");
-      assert.match(plan, /x402_l1_purchases/);
-      assert.doesNotMatch(plan, /Seq Scan on x402_endpoints e\s*\n[^\n]*Rows Removed by Filter: [0-9]{5,}/, plan);
+    const day = new Date().toISOString().slice(0, 10);
+    const exportRows = () => (readL0Export() as Promise<NonNullable<Awaited<ReturnType<typeof readL0Export>>>>).then((r) => r.rows.length);
+    const rollupL0 = async () => {
+      await rollupDailyMetrics(day);
+      const rows = await db.select().from(schema.x402DailyMetrics);
+      return rows.reduce((a, r) => a + Number(r.l0Probes ?? 0), 0);
+    };
+    const listingTotal = async () => {
+      const body = (await readDeliveryByProtocol())!;
+      return body.windows.allTime.protocols.reduce((a, p) => a + p.listings, 0);
+    };
+
+    const expBefore = await exportRows();
+    const rollBefore = await rollupL0();
+    const listBefore = await listingTotal();
+    assert.equal(expBefore, 1, "export は cdp のみ（依頼レーンの endpoint は載せない）");
+    assert.equal(listBefore, 2, "delivery listings は依頼レーンも数える");
+
+    await db.insert(schema.x402L0Probes).values({
+      endpointId: retestId,
+      method: "GET",
+      verdict: "pass",
+      dialect: "v2",
+      probedAt: new Date(),
     });
-  }
+
+    const expAfter = await exportRows();
+    await db.execute(sql`TRUNCATE x402_daily_metrics`);
+    const rollAfter = await rollupL0();
+    const listAfter = await listingTotal();
+
+    assert.equal(expAfter, expBefore);
+    assert.equal(rollAfter, rollBefore);
+    assert.equal(listAfter, listBefore);
+
+    await db.insert(schema.x402L0Probes).values({
+      endpointId: cdpId,
+      method: "GET",
+      verdict: "pass",
+      dialect: "v2",
+      probedAt: new Date(),
+    });
+    await db.execute(sql`TRUNCATE x402_daily_metrics`);
+    const rollCdp = await rollupL0();
+    assert.equal(rollCdp, rollBefore + 1, "通常 endpoint の probe だけ日次に入る");
+  });
 }

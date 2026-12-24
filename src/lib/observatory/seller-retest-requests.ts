@@ -81,7 +81,8 @@ export function l0SellerRetestUnpaidHttp(
 ): { url: string; method: "GET" | "POST"; postBody: string | null } {
   const url = resolveSellerRetestUrl(req.url, payerAddress);
   if (req.method === "GET") return { url, method: "GET", postBody: null };
-  return { url, method: "POST", postBody: req.body ?? null };
+  // 本文の無い POST も L1 の無払い要求と同じく `{}`（sellerRequestUnpaidOf が body を足さないときのフォールバック）。
+  return { url, method: "POST", postBody: req.body ?? "{}" };
 }
 
 /**

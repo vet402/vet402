@@ -84,6 +84,7 @@ export async function readL0Export(): Promise<{ fetchedAt: string; rows: L0Expor
         LIMIT ${MIN_CONSECUTIVE_FAILS_TO_PUBLISH}
       ) v
     ) lp ON true
+    -- 依頼レーンの endpoint 行は export に載せない（L0 probe の有無で公開 CSV の行数は変わらない）。
     WHERE ${operatorExclusionPredicate("e")} AND ${notSellerRetestRequestSourceOnlySql()}
     ORDER BY e.resource_key ASC, e.id ASC
   `);

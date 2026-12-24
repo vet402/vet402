@@ -70,7 +70,10 @@ test("公開 rollup: metrics と l0-export は L0 行の読み取りだけ selle
 
 test("l0CoverageTierSourceSql: レーン写し 3 source 文字列を固定で除外", () => {
   const body = read("src/lib/observatory/seller-retest-requests.ts");
-  const fn = body.slice(body.indexOf("export function l0CoverageTierSourceSql"));
+  const start = body.indexOf("export function l0CoverageTierSourceSql");
+  const rest = body.slice(start + 1);
+  const nextExport = rest.search(/\nexport function /);
+  const fn = body.slice(start, start + 1 + (nextExport < 0 ? rest.length : nextExport));
   assert.match(fn, /EVM_LANE_ENDPOINT_SOURCE/);
   assert.match(fn, /KEETA_LANE_ENDPOINT_SOURCE/);
   assert.match(fn, /DELIVERY_LEDGER_ENDPOINT_SOURCE/);

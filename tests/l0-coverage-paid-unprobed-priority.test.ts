@@ -18,6 +18,7 @@ test("CTE: 直近の settled / settle_claimed で endpoint を決め、依頼レ
   assert.match(cte, /status IN \('settled', 'settle_claimed'\)/);
   assert.match(cte, /DISTINCT ON \(pu\.endpoint_id\)/);
   assert.match(cte, /request_id = ANY/);
+  assert.match(cte, /btrim\(s\.payer\) <> ''/);
   assert.doesNotMatch(cte, /SELECT DISTINCT endpoint_id\s+FROM x402_l1_purchases/);
 });
 
@@ -48,7 +49,7 @@ test("L0 は probeEndpoint のまま（購入・署名の経路を触らない�
   assert.match(runner, /sellerRetestPostBody|l0SellerRetestUnpaidHttp/);
 });
 
-test("POST と declared_input: L0 はカタログ method と空 JSON（operator / pay_skills 以外）・L1 は sellerRequestAsSent", () => {
+test("l0-probe の POST フォールバック `{}` が残り、L1 は sellerRequestAsSent を記録する", () => {
   const l0 = read("src/lib/observatory/l0-probe.ts");
   assert.match(l0, /operatorExample \?\? paySkillsExample \?\? "\{\}"/);
   const l1 = read("src/lib/observatory/l1-runner.ts");
