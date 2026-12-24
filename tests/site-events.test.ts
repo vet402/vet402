@@ -290,13 +290,16 @@ test("site-events route stores the waitlist source, drops a bad one, and never s
     );
   await send({ e: "waitlist_submit_failed", p: "/sellers/plan", r: "seller_retest.invalid" });
   await send({ e: "waitlist_submit_ok", p: "/watch", r: "someone@example.com" });
-  await send({ e: "seller_plan_click", p: "/sellers/api.example.com", r: "internal" });
+  await send({ e: "seller_plan_click", p: "/pricing", r: "pricing" });
+  await send({ e: "seller_plan_click", p: "/sellers/api.example.com", r: "not_a_placement" });
   await new Promise((r) => setTimeout(r, 10));
   const all = writes.join("\n");
   assert.match(all, /seller_retest\.invalid/);
   assert.match(all, /\/sellers\/plan/);
   assert.match(all, /seller_plan_click/);
-  assert.match(all, /\/sellers\/\[host\]/);
+  assert.match(all, /pricing/);
+  assert.doesNotMatch(all, /not_a_placement/);
+  assert.doesNotMatch(all, /\/sellers\/\[host\]/);
   assert.doesNotMatch(all, /someone@example\.com/);
   assert.doesNotMatch(all, /198\.51\.100\.7/);
   assert.doesNotMatch(all, /api\.example\.com/);

@@ -18,10 +18,19 @@ import {
   SellerDetailView,
   SellersIndexView,
   sellerDescription,
+  sellerHeading,
   sellerPageTitle,
   TITLE_MAX,
 } from "@/components/site/sellers/SellersViews";
-import { buildSellerBoard, buildSellerDetail, markRebuyEligible, searchSellers, sellerHeadline, type LatestRow } from "@/lib/sellers/board";
+import {
+  buildSellerBoard,
+  buildSellerDetail,
+  markRebuyEligible,
+  searchSellers,
+  sellerHeadline,
+  sellerLastBoughtHeadline,
+  type LatestRow,
+} from "@/lib/sellers/board";
 import type { SellerRowFacts } from "@/lib/sellers/fix-modes";
 
 const TX = `0x${"cd".repeat(32)}`;
@@ -110,8 +119,9 @@ test("SellerDetailView: 取得時刻・vet402 の側・買い直し・tx・expor
   assert.equal(leadCountSum(html), d.summary.listings);
   assert.match(html, /Read from the database 2026-09-28 13:04 UTC/);
   assert.match(html, /UTC\. Refreshed after a view, so the first view after a quiet period can be older\./);
-  // 2026-09-29: 表題は最新の購入日つきの事実の言い方（現在形の「Is … working?」をやめた）
-  assert.match(html, /<h1[^>]*>shop\.example: x402 purchase results on Base, latest attempt 2026-09-14<\/h1>/);
+  // 2026-12-25: h1 は最新 settled（last bought）。最新試行が settle_failed でも h1 は settled の日付。
+  assert.match(html, /<h1[^>]*>shop\.example: x402 purchase results on Base, last bought 2026-09-12<\/h1>/);
+  assert.match(html, /Latest attempt: 2026-09-14 01:02 UTC\./);
   assert.doesNotMatch(html, /working\?/);
   // 行に層（L1）を書く。記録頁の Published state（L0）と読み違えない
   assert.match(html, /Recorded \(L1 paid purchase\):/);
@@ -165,7 +175,7 @@ test("SellerDetailView: Base の購入が無い出品は、他チェーンの署
   assert.match(html, /Whose side<\/dt>\s*<dd class="m-0">\s*not tried on Base yet\s*<\/dd>/);
   assert.match(html, /Other chains<\/dt>\s*<dd class="m-0">\s*BNB Chain, 2026-10-19 03:31 UTC, settled, HTTP 200\s*<\/dd>/);
   assert.match(html, /Also bought on other chains: 1 listing \(BNB Chain 1\)\. Each card lists them under Other chains\./);
-  assert.match(html, /<h1[^>]*>[^<]*latest attempt 2026-10-19 on BNB Chain<\/h1>/);
+  assert.match(html, /<h1[^>]*>[^<]*last bought 2026-10-19 on BNB Chain<\/h1>/);
   assert.match(html, /No Base purchase is on this listing\./);
   assert.match(html, /record page shows that purchase in the Payment chain column/);
   assert.match(html, /opens the settlement on Basescan when the purchase is on Base/);
@@ -204,7 +214,8 @@ test("SellerDetailView: Base の購入が無い settle_failed は Result に sta
   assert.match(html, /Whose side<\/dt>\s*<dd class="m-0">\s*not tried on Base yet\s*<\/dd>/);
   assert.match(html, /Other chains<\/dt>\s*<dd class="m-0">\s*Stellar, 2026-10-18 21:30 UTC, settle_failed, HTTP 402\s*<\/dd>/);
   assert.match(html, /No Base purchase is on this listing\./);
-  assert.match(html, /<h1[^>]*>[^<]*latest attempt 2026-10-18 on Stellar<\/h1>/);
+  assert.match(html, /<h1[^>]*>carbon-cashmere\.example: x402 purchase results on Base<\/h1>/);
+  assert.match(html, /Latest attempt on Stellar: 2026-10-18 21:30 UTC\./);
   assert.doesNotMatch(html, /no failure \(delivered\)/);
   assert.equal(leadCountSum(html), d.summary.listings);
   const lead = html.split("By the latest attempt")[0] ?? "";
@@ -251,7 +262,7 @@ test("先頭の件数とカードの Result・Whose side は Base の行だけ�
   assert.doesNotMatch(overHtml, /The latest attempt failed on vet402/);
   assert.doesNotMatch(overHtml, /[Tt]here has been no attempt since/);
   assert.doesNotMatch(overHtml, /Your most recent purchase failed on vet402/);
-  assert.match(overHtml, /<h1[^>]*>[^<]*latest attempt 2026-10-18 on Stellar<\/h1>/);
+  assert.match(overHtml, /<h1[^>]*>[^<]*last bought 2026-10-18 on Stellar<\/h1>/);
   assert.match(overHtml, /The time filled in for the dispute is the latest Base attempt\./);
   assert.match(overHtml, /The time filled in is the latest Base attempt when that listing has a Base purchase\./);
   assert.match(overHtml, /purchase=2026-10-06T09%3A32%3A00Z/);
@@ -348,8 +359,10 @@ test("SellerDetailView: Base より新しい他チェーンの購入は、Base �
   assert.doesNotMatch(newerHtml, /Latest attempt<\/dt>/);
   assert.match(newerHtml, /Result<\/dt>\s*<dd class="m-0[^"]*">\s*delivered\s*<\/dd>/);
   assert.match(newerHtml, /Other chains<\/dt>\s*<dd class="m-0">\s*Stellar, 2026-10-18 21:30 UTC, settled, HTTP 200\s*<\/dd>/);
-  assert.match(newerHtml, /<h1[^>]*>[^<]*latest attempt 2026-10-18 on Stellar<\/h1>/);
+  assert.match(newerHtml, /<h1[^>]*>[^<]*last bought 2026-10-18 on Stellar<\/h1>/);
+  assert.match(newerHtml, /Latest attempt on Stellar: 2026-10-18 21:30 UTC\. Latest attempt on Base: 2026-10-06 09:32 UTC\./);
   assert.deepEqual(sellerHeadline(newer), { at: "2026-10-18T21:30:44Z", chain: "Stellar" });
+  assert.deepEqual(sellerLastBoughtHeadline(newer), { at: "2026-10-18T21:30:44Z", chain: "Stellar" });
   assert.doesNotMatch(newerHtml, /No Base purchase is on this listing/);
   assert.equal(leadCountSum(newerHtml), newer.summary.listings);
 
@@ -579,8 +592,9 @@ test("売り手頁の <title> は最新の settled の購入日（last bought）
     "What happened when vet402 paid shop.example over x402 on Base: each purchase result, what to fix, and whose side a failure was on.",
   );
   const page = readFileSync("src/app/sellers/[host]/page.tsx", "utf8");
-  assert.match(page, /sellerDescription\(host, head\.chain\)/);
-  assert.match(page, /sellerDescription\(detail\.host, head\.chain\)/);
+  assert.match(page, /sellerDescription\(host, boughtHeadForMeta\.chain\)/);
+  assert.match(page, /sellerDescription\(detail\.host, lastBoughtHeadline\.chain\)/);
+  assert.match(page, /lastBoughtHeadline=\{lastBoughtHeadline\}/);
 });
 
 test("売り手一覧は 640px 未満でラベル付きのカードになり、表は 640px 以上だけ（2026-09-28）", () => {

@@ -25,15 +25,17 @@ function status(over: Partial<SellerPlanHostStatus>): SellerPlanHostStatus {
 const render = (s: SellerPlanHostStatus | null, host = HOST) =>
   renderToStaticMarkup(createElement(SellerPlanArticle, { initialHost: host, status: s }));
 
-test("a buyable host: tier, bracket and next step come before the price table, written once", () => {
+test("a buyable host: covers first, then host summary before the price table, price written once", () => {
   const html = render(status({}));
   const t = text(html);
+  assert.match(t, /What the plan covers/);
   assert.match(t, /shop\.example: Seller plan: 99 USDC for 30 days/);
   assert.match(t, /Paid to this host in Base USDC in the last 30 days: \$500 and under \$5,000\./);
   assert.match(t, /Next: prove you run shop\.example \(steps 1 to 3\), then pay \(step 4\)\./);
   assert.match(html, /href="#pay"/);
   assert.match(html, /id="pay"/);
-  assert.ok(t.indexOf("Seller plan: 99 USDC") < t.indexOf("Paid to this host in the last 30 days"), "summary is above the table");
+  assert.ok(t.indexOf("What the plan covers") < t.indexOf("Paid to this host in the last 30 days"), "covers is above the table");
+  assert.ok(t.indexOf("Seller plan: 99 USDC") < t.indexOf("Price for 30 days"), "host summary is above the table");
   assert.equal(t.match(/99 USDC/g)?.length, 1, "the price is written once");
   assert.doesNotMatch(t, PAYMENT_MOUTH);
 });
@@ -100,9 +102,11 @@ test("a missing grants table reads as no plan, and no database reads as nothing"
   }
 });
 
-test("the seller page line writes the price once", () => {
+test("the seller page line writes the price once in the plan link only", () => {
   const quoted = text(renderToStaticMarkup(createElement(SellerPlanLine, { host: HOST, offer: { tier: "299", usd: "299" } })));
-  assert.match(quoted, /Is this your listing\? Seller plan: 299 USDC for 30 days\. Or ask for a free re-measure/);
+  assert.match(quoted, /Is this your listing\?/);
+  assert.match(quoted, /Ask for a free re-measure/);
+  assert.match(quoted, /Seller plan: 299 USDC for 30 days/);
   assert.equal(quoted.match(/299/g)?.length, 1);
   // 売り手頁は本文の列（.sheet）の中に一行を置く。
   assert.match(readFileSync("src/app/sellers/[host]/page.tsx", "utf8"), /<div className="sheet py-0 max-sm:py-0">\s*<SellerPlanLine/);
@@ -131,6 +135,7 @@ test("the paused box names the one-off re-measure, says the plan's place is not 
   const payAt = withHost.indexOf("Pay for this host");
   assert.ok(payAt > 0 && withHost.indexOf(box) > payAt, "below the pay section");
   assert.ok(withHost.indexOf(box) < withHost.indexOf("Ask for a free re-measure"), "above the free re-measure");
+  assert.doesNotMatch(withHost, /Need a sooner purchase\? The paid priority re-measure/);
   // 買えない host（払う口なし）でも、売り手枠の箱のすぐ下には来ない。
   const refused = flat(render(status({ buyable: "no_listing" })));
   assert.ok(refused.indexOf(box) > refused.indexOf("The plan does not renew by itself"));
