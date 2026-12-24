@@ -2,11 +2,10 @@
 // 2026-12-24: getCensusSummary を「先に畳んでから盲検を外す」形に直しても、
 // 行ごとに settlementPayerPublic を当てていた SQL と同じ答えになること。
 // 乱数データ 20 組と NULL・盲検・最古日だけ盲検などの境界を固定する。
-// EXPLAIN (ANALYZE) は 10 万行超の generate_series で前後を比べる（別 DB）。
+// 速さは本番の読み取りで測る（ここでは比べない）。行ごとの判定へ戻ることは census-summary-blind-after-group.test.ts が止める。
 // ============================================================
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { execSync } from "node:child_process";
 import { assertTestDatabaseIsNotProduction } from "./helpers/pg-test-guard";
 import type { CensusWindow } from "@/lib/settlements/census";
 
@@ -241,6 +240,14 @@ if (!TEST_DB) {
             `);
           }
         }
+        // 同じ買い手の行が何度も出る（畳みが効く）。盲検の財布の行も混ぜる。
+        const payerAt = (chain: string, r: () => number): string => {
+          if (blindCount > 0 && r() < 0.15) {
+            const b = Math.floor(r() * blindCount);
+            return `${chain}:0x${seed.toString(16)}BLIND${b.toString(16).padStart(8, "0")}`;
+          }
+          return `${chain}:0xp${Math.floor(r() * 12).toString(16)}`;
+        };
         let k = 0;
         const chunk: Parameters<typeof sql.join>[0] = [];
         const flushChunk = async () => {
@@ -255,7 +262,7 @@ if (!TEST_DB) {
           const chain = pick(rnd, [CHAIN, CHAIN2]);
           const daysAgo = Math.floor(rnd() * 28);
           const useNulls = rnd() < 0.08;
-          const payerId = useNulls && rnd() < 0.33 ? null : `${chain}:0x${(seed * 999 + i).toString(16).padStart(40, "0").slice(-40)}`;
+          const payerId = useNulls && rnd() < 0.33 ? null : payerAt(chain, rnd);
           const payeeId = useNulls && rnd() < 0.5 ? null : `${chain}:0xpay${(i % 40).toString(16)}`;
           const endpointId = useNulls && rnd() < 0.5 ? null : ep;
           const wash = pick(rnd, WASH);
@@ -276,7 +283,7 @@ if (!TEST_DB) {
           k++;
           const chain = pick(rnd, [CHAIN, CHAIN2]);
           const daysAgo = 3 + Math.floor(rnd() * 25);
-          const payerId = `${chain}:0xd${seed}${d}`;
+          const payerId = payerAt(chain, rnd);
           await db.execute(sql`
             INSERT INTO settlement_daily (day, chain, payee_id, payer_id, endpoint_id, wash_flag, source, attribution, n, amount_sum)
             VALUES (((now() AT TIME ZONE 'UTC')::date - ${daysAgo}::int), ${chain}, ${payee}, ${payerId}, ${ep}::uuid,
@@ -290,117 +297,5 @@ if (!TEST_DB) {
     }
 
     await db.execute(sql`TRUNCATE settlements, settlement_daily`);
-  });
-
-  test("census fold: EXPLAIN (ANALYZE) が畳み後の方が軽い（10 万行・template DB）", async () => {
-    const name = `census_fold_explain_${process.pid}`;
-    const base = TEST_DB.replace(/\/[^/]+$/, `/${name}`);
-    const savedDb = process.env.DATABASE_URL;
-    const savedTestDb = process.env.TEST_DATABASE_URL;
-    try {
-      execSync(`createdb -T vet402test ${name}`, { stdio: "pipe" });
-      process.env.DATABASE_URL = base;
-      process.env.TEST_DATABASE_URL = base;
-      const { __setDbForTests } = await import("@/lib/db/client");
-      __setDbForTests(null);
-      const { getDb } = await import("@/lib/db/client");
-      const { sql } = await import("drizzle-orm");
-      const { SETTLEMENT_DAY, UTC_TODAY } = await import("@/lib/settlements/rollup");
-      const { settlementPayerPublic } = await import("@/lib/observatory/blind");
-      const db = getDb()!;
-      await db.execute(sql`TRUNCATE settlements, settlement_daily`);
-      await db.execute(sql`
-        INSERT INTO settlements (chain, tx_hash, purchase_id, payer_id, payee_id, endpoint_id, block_time, attribution, wash_flag, source)
-        SELECT 'eip155:8453',
-               '0x' || lpad(i::text, 64, '0'),
-               'eip155:8453:0x' || lpad(i::text, 64, '0'),
-               'eip155:8453:0x' || lpad((i % 5000)::text, 40, '0'),
-               'eip155:8453:0xpay' || lpad((i % 200)::text, 32, '0'),
-               '00000000-0000-4000-8000-00000000cf02'::uuid,
-               (now() AT TIME ZONE 'UTC') - ((i % 7)::text || ' days')::interval,
-               (ARRAY['confirmed','probable','unmatched'])[1 + (i % 3)],
-               (ARRAY['none','test','self_deal'])[1 + (i % 3)],
-               (ARRAY['chain_index','l1_purchase','payments_api'])[1 + (i % 3)]
-        FROM generate_series(1, 120000) AS i
-      `);
-      await db.execute(sql`TRUNCATE x402_l1_purchases, x402_endpoints CASCADE`);
-      const { rowsOf: rowsOfEp } = await import("@/lib/settlements/upsert");
-      const [blindEp] = rowsOfEp<{ id: string }>(
-        await db.execute(sql`
-          INSERT INTO x402_endpoints (resource_key, resource_url, method, network)
-          VALUES ('cf-explain', 'https://cf-explain.example/x', 'GET', 'eip155:8453') RETURNING id::text AS id
-        `),
-      );
-      await db.execute(sql`
-        INSERT INTO x402_l1_purchases (endpoint_id, status, attempted_at, payer, blind_until)
-        SELECT ${blindEp.id}::uuid, 'settled', now(), '0x' || lpad(i::text, 40, 'b'), now() + interval '7 days'
-        FROM generate_series(1, 40) AS i
-      `);
-      await db.execute(sql`ANALYZE settlements`);
-      await db.execute(sql`ANALYZE x402_l1_purchases`);
-
-      const days = 7;
-      const legacyQ = sql`
-        WITH u AS (
-          SELECT payer_id, payee_id, endpoint_id, wash_flag, source, attribution, 1::bigint AS n
-          FROM settlements
-          WHERE ${SETTLEMENT_DAY} > ${UTC_TODAY} - ${days}::int
-            AND ${sql.raw(settlementPayerPublic("payer_id"))}
-        )
-        SELECT coalesce(sum(n), 0)::int AS raw FROM u
-      `;
-      const foldedQ = sql`
-        WITH g AS (
-          SELECT payer_id, payee_id, endpoint_id, wash_flag, source, attribution, sum(1::bigint) AS n
-          FROM settlements
-          WHERE ${SETTLEMENT_DAY} > ${UTC_TODAY} - ${days}::int
-          GROUP BY payer_id, payee_id, endpoint_id, wash_flag, source, attribution
-        ),
-        u AS (
-          SELECT n FROM g WHERE ${sql.raw(settlementPayerPublic("g.payer_id"))}
-        )
-        SELECT coalesce(sum(n), 0)::int AS raw FROM u
-      `;
-      const { PgDialect } = await import("drizzle-orm/pg-core");
-      const postgres = (await import("postgres")).default;
-      const dialect = new PgDialect();
-      const planMs = async (q: typeof legacyQ) => {
-        const { sql: text, params } = dialect.sqlToQuery(q);
-        const client = postgres(base, { max: 1 });
-        try {
-          const planRows = await client.unsafe(`EXPLAIN (ANALYZE, TIMING ON, COSTS OFF) ${text}`, params as never[]);
-          const joined = planRows.map((r) => String(r["QUERY PLAN"])).join("\n");
-          const m = joined.match(/Execution Time: ([0-9.]+) ms/);
-          return { ms: m ? Number(m[1]) : Number.POSITIVE_INFINITY, joined };
-        } finally {
-          await client.end({ timeout: 5 });
-        }
-      };
-      await planMs(legacyQ);
-      await planMs(foldedQ);
-      const legacyRuns = [await planMs(legacyQ), await planMs(legacyQ)];
-      const foldedRuns = [await planMs(foldedQ), await planMs(foldedQ)];
-      const legacyMs = Math.max(...legacyRuns.map((r) => r.ms));
-      const foldedMs = Math.min(...foldedRuns.map((r) => r.ms));
-      const legacyPlan = legacyRuns[0]!.joined;
-      const foldedPlan = foldedRuns[0]!.joined;
-      const { getCensusSummary } = await import("@/lib/settlements/census");
-      assert.equal((await legacyUnionAgg(db, null, days, false)).raw, (await getCensusSummary(null, "7d")).settlements_raw);
-      const subPlans = (p: string) => (p.match(/SubPlan/g) ?? []).length;
-      assert.ok(
-        foldedMs < legacyMs || subPlans(legacyPlan) > subPlans(foldedPlan),
-        `畳み後の方が軽いはず: legacy=${legacyMs}ms folded=${foldedMs}ms subPlan legacy=${subPlans(legacyPlan)} folded=${subPlans(foldedPlan)}\n${legacyPlan}\n---\n${foldedPlan}`,
-      );
-    } finally {
-      process.env.DATABASE_URL = savedDb ?? TEST_DB;
-      process.env.TEST_DATABASE_URL = savedTestDb ?? TEST_DB;
-      const { __setDbForTests } = await import("@/lib/db/client");
-      __setDbForTests(null);
-      try {
-        execSync(`dropdb --if-exists --force ${name}`, { stdio: "pipe" });
-      } catch {
-        /* 掃除できなくても本試験の失敗にはしない */
-      }
-    }
   });
 }

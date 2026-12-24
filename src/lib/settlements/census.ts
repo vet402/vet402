@@ -192,11 +192,12 @@ export async function getCensusSummary(chain: string | null, window: CensusWindo
   // チェーンごとに 1 文で取る。生行だけを見ると、畳んだ日（集約にしか無い日）を
   // 見落として「索引はもっと新しい」と過小に名乗ってしまう。
   // 盲検の判定は payer 単位なので、(chain, payer_id) で畳んでから外し、chain ごとに min を取る。
+  // 日付への変換は行ごとではなく、畳んだ最小の時刻に 1 回だけ掛ける（SETTLEMENT_DAY と同じ式・min と順序は変わらない）。
   const oldestPerChain = (daily: boolean) => sql`
       WITH g AS (
         SELECT chain, payer_id, min(d) AS d
         FROM (
-          SELECT chain, payer_id, min(${SETTLEMENT_DAY}) AS d
+          SELECT chain, payer_id, (min(coalesce(block_time, observed_at)) AT TIME ZONE 'UTC')::date AS d
           FROM settlements WHERE true ${chainRaw}
           GROUP BY chain, payer_id
           ${
