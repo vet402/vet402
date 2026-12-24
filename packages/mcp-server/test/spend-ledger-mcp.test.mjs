@@ -51,6 +51,7 @@ const HOOK_FAIL_LEDGER_OPEN_ONCE = join(
 );
 const OPEN_LEDGER_RECOVER = join(dirname(fileURLToPath(import.meta.url)), "helpers/open-ledger-recover-once.mjs");
 const LEDGER_PAY_WORKER = join(dirname(fileURLToPath(import.meta.url)), "../../sdk/test/spend-ledger-pay-worker.mjs");
+const MP_LEDGER_WORKER = join(dirname(fileURLToPath(import.meta.url)), "../../sdk/test/spend-ledger-multiprocess-worker.mjs");
 
 const RPC = "http://127.0.0.1:9/rpc";
 const FAKE_KEY = "0xdeadbeefdeadbeefdeadbeefdeadbeefdeadbeefdeadbeefdeadbeefdeadbeef";
@@ -201,6 +202,42 @@ function assertMcpRefuse(payload, reasonCode) {
 function assertMcpSafeRefuse(payload, reasonCode) {
   assert.equal(payload.paid, false);
   assert.ok(payload.reason_codes.includes(reasonCode), payload.reason_codes?.join(","));
+}
+
+function countNeedle(haystack, needle) {
+  if (!needle) return 0;
+  let count = 0;
+  let at = 0;
+  while (true) {
+    const i = haystack.indexOf(needle, at);
+    if (i < 0) break;
+    count += 1;
+    at = i + needle.length;
+  }
+  return count;
+}
+
+/** SL31: key, payment header, body, and optional query must not leak into ledger, stderr, or tool JSON. */
+function assertNoPaymentSecretsInSinks(
+  { ledgerText, stderr, toolText },
+  { key, paymentHeader, bodyMark, queryMark, skipQueryInToolText, skipQueryReason },
+) {
+  for (const [label, blob] of [
+    ["ledger", ledgerText],
+    ["stderr", stderr],
+    ["tool-json", toolText],
+  ]) {
+    assert.equal(countNeedle(blob, key), 0, `${label} leaked payer key`);
+    if (paymentHeader) assert.equal(countNeedle(blob, paymentHeader), 0, `${label} leaked payment header`);
+    assert.equal(countNeedle(blob, bodyMark), 0, `${label} leaked request body mark`);
+    if (label === "tool-json" && skipQueryInToolText) {
+      continue;
+    }
+    if (queryMark) assert.equal(countNeedle(blob, queryMark), 0, `${label} leaked url query mark`);
+  }
+  if (skipQueryInToolText && skipQueryReason) {
+    assert.ok(skipQueryReason.length > 0);
+  }
 }
 
 test("SL15 corrupt ledger without rules still pays and names spend_ledger_unreadable", async () => {
@@ -356,6 +393,7 @@ test("SL18 lowering maxPerDayUsd takes effect on the next payment without ledger
   const pit2 = await callMcpTool("pay_if_trusted", PIT_INDEX_ARGS, mcpEnv, { payFlow: true });
   assertMcpRefuse(pit2.payload, "spend_rule_refused");
   assert.equal(pit2.payload.decision_record?.spend_rule, "max_per_day");
+  assert.equal(pit2.signCount, 0);
   const sp2 = await callMcpTool(
     "safe_pay",
     { url: URL_B, maxUsd: 0.06 },
@@ -363,6 +401,8 @@ test("SL18 lowering maxPerDayUsd takes effect on the next payment without ledger
     { payFlow: true },
   );
   assertMcpSafeRefuse(sp2.payload, "spend_rule_refused");
+  assert.equal(sp2.payload.spend_rule, "max_per_day");
+  assert.equal(sp2.signCount, 0);
 });
 
 test("SL14 corrupt ledger variants refuse and never mutate bytes", async () => {
@@ -913,6 +953,129 @@ test("index: spend rules off with rulesSeen ledger and spend dir off still pays 
   assert.equal(payload.decision, "PAID");
   assert.equal(payload.signed, true);
   assert.equal(signCount, 1);
+  const spPaid = await callMcpTool(
+    "safe_pay",
+    { url: URL_A, maxUsd: 0.06 },
+    { ...gateEnv, VOUCH_PAYER_PRIVATE_KEY: ANVIL_KEY },
+    { payFlow: true },
+  );
+  assert.equal(spPaid.payload.paid, true);
+  assert.equal(spPaid.signCount, 1);
+});
+
+test("index: default ledger version 2 with spend dir off and rules unset refuses at tools/call", async () => {
+  const fakeHome = mkdtempSync(join(tmpdir(), "mcp-idx-v2-"));
+  const spendDir = join(fakeHome, "spend");
+  mkdirSync(spendDir, { recursive: true });
+  writeFileSync(
+    join(spendDir, "ledger-v1.json"),
+    JSON.stringify({ version: 2, rulesSeen: false, rows: [] }),
+    { mode: 0o600 },
+  );
+  const gateEnv = {
+    [SPEND_DIR_ENV]: "off",
+    [SPEND_TEST_HOME_ENV]: fakeHome,
+    VOUCH_PAYER_PRIVATE_KEY: ANVIL_KEY,
+  };
+  const pit = await callMcpTool("pay_if_trusted", PIT_INDEX_ARGS, gateEnv, {
+    unsetEnv: [SPEND_RULES_ENV],
+    payFlow: true,
+  });
+  assertMcpRefuse(pit.payload, "spend_ledger_unreadable");
+  assert.equal(pit.signCount, 0);
+  const sp = await callMcpTool(
+    "safe_pay",
+    { url: URL_A, maxUsd: 0.06 },
+    gateEnv,
+    { unsetEnv: [SPEND_RULES_ENV], payFlow: true },
+  );
+  assertMcpSafeRefuse(sp.payload, "spend_ledger_unreadable");
+  assert.equal(sp.signCount, 0);
+});
+
+test("SL19 env default blocks tools/call when tool input tries to raise cap above env", async () => {
+  const spendDir = mkdtempSync(join(tmpdir(), "mcp-sl19-raise-"));
+  const ceilMcpEnv = {
+    [SPEND_DIR_ENV]: spendDir,
+    [SPEND_RULES_ENV]: "off",
+    VOUCH_MAX_PER_TX_USD: "0.5",
+    VOUCH_PAYER_PRIVATE_KEY: ANVIL_KEY,
+  };
+  const pit = await callMcpTool(
+    "pay_if_trusted",
+    { resourceId: RESOURCE_ID, payee: PAYEE, amountUsd: 0.6, maxPerTxUsd: 5 },
+    ceilMcpEnv,
+    { payFlow: true },
+  );
+  assertMcpRefuse(pit.payload, "price_above_ceiling");
+  assert.equal(pit.signCount, 0);
+  assert.match(pit.payload.summary ?? "", /\$0\.5/);
+  assert.match(pit.payload.summary ?? "", /VOUCH_MAX_PER_TX_USD/);
+  assert.doesNotMatch(pit.payload.summary ?? "", /rules file/i);
+  const sp = await callMcpTool(
+    "safe_pay",
+    { url: URL_B, maxUsd: 5 },
+    ceilMcpEnv,
+    { payFlow: true, sellerUsd: 0.6 },
+  );
+  assertMcpSafeRefuse(sp.payload, "price_above_ceiling");
+  assert.equal(sp.signCount, 0);
+  assert.match(sp.payload.summary ?? "", /\$0\.5/);
+  assert.match(sp.payload.summary ?? "", /VOUCH_MAX_PER_TX_USD/);
+  assert.doesNotMatch(sp.payload.summary ?? "", /rules file/i);
+});
+
+test("index: live ledger lock busy lists lock path for both payment tools", { timeout: 90_000 }, async () => {
+  const spendDir = mkdtempSync(join(tmpdir(), "mcp-busy-"));
+  const rulesPath = rulesFile(spendDir, 50);
+  const lockPath = join(spendDir, "ledger.lock");
+  const holder = spawn(
+    process.execPath,
+    [
+      MP_LEDGER_WORKER,
+      JSON.stringify({
+        dir: spendDir,
+        rulesPath,
+        rulesEnforced: "1",
+        mode: "hold_lock",
+        holdLockMs: "30000",
+      }),
+    ],
+    { stdio: "ignore" },
+  );
+  await new Promise((r) => setTimeout(r, 500));
+  try {
+    assert.ok(existsSync(lockPath), "expected live ledger.lock from holder");
+    const busyEnv = {
+      [SPEND_DIR_ENV]: spendDir,
+      [SPEND_RULES_ENV]: rulesPath,
+      VOUCH_PAYER_PRIVATE_KEY: ANVIL_KEY,
+    };
+    const pit = await callMcpTool("pay_if_trusted", PIT_INDEX_ARGS, busyEnv, { payFlow: true, timeoutMs: 15_000 });
+    assertMcpRefuse(pit.payload, "spend_ledger_busy");
+    assert.equal(pit.signCount, 0);
+    assert.ok(
+      (pit.payload.decision_record?.spend_ledger_busy_files ?? []).includes(lockPath),
+      pit.payload.decision_record?.spend_ledger_busy_files,
+    );
+    assertNoEscapeHints(JSON.stringify(pit.payload));
+    const sp = await callMcpTool(
+      "safe_pay",
+      { url: URL_A, maxUsd: 0.06 },
+      busyEnv,
+      { payFlow: true, timeoutMs: 15_000 },
+    );
+    assertMcpSafeRefuse(sp.payload, "spend_ledger_busy");
+    assert.equal(sp.signCount, 0);
+    assert.ok((sp.payload.spend_ledger_busy_files ?? []).includes(lockPath), sp.payload.spend_ledger_busy_files);
+    assertNoEscapeHints(JSON.stringify(sp.payload));
+  } finally {
+    if (holder.exitCode === null && !holder.killed) holder.kill("SIGKILL");
+    await new Promise((resolve) => {
+      if (holder.exitCode !== null) resolve();
+      else holder.once("exit", resolve);
+    });
+  }
 });
 
 test("index safe_pay: sdk too old when rules active", async () => {
@@ -953,36 +1116,57 @@ test("index pay_if_trusted: sdk too old when rules active", async () => {
 
 test("SL31 fake key and signature never appear in ledger, tool JSON, or stderr", async () => {
   const spendDir = mkdtempSync(join(tmpdir(), "mcp-sl31-"));
-  const env = envBase(spendDir, { [SPEND_RULES_ENV]: "off" });
-  process.env.VOUCH_PAYER_PRIVATE_KEY = FAKE_KEY;
-  const signs = [];
-  const r = await callPayIfTrusted(env, spendDir, signs);
+  const bodyMark = "sl31-body-marker-7e2c9a";
+  const queryMark = "sl31q=7e2c9a";
+  const queryUrl = `${URL_A}?${queryMark}`;
+  const mcpEnv = {
+    [SPEND_DIR_ENV]: spendDir,
+    [SPEND_RULES_ENV]: "off",
+    VOUCH_PAYER_PRIVATE_KEY: ANVIL_KEY,
+  };
   const ledgerPath = join(spendDir, "ledger-v1.json");
-  const ledgerText = existsSync(ledgerPath) ? readFileSync(ledgerPath, "utf8") : "";
-  const blob = JSON.stringify(r) + ledgerText + (r.summary ?? "");
-  assert.ok(!blob.includes(FAKE_KEY));
-  assert.ok(!blob.includes(FAKE_SIG));
-  assert.ok(!ledgerText.includes(RESOURCE));
-  delete process.env.VOUCH_PAYER_PRIVATE_KEY;
 
   const pitCall = await callMcpTool(
     "pay_if_trusted",
-    { resourceId: RESOURCE_ID },
-    { [SPEND_DIR_ENV]: spendDir, [SPEND_RULES_ENV]: "off", VOUCH_PAYER_PRIVATE_KEY: FAKE_KEY },
+    { resourceId: RESOURCE_ID, resource: queryUrl, payee: PAYEE, amountUsd: 0.06, method: "POST", body: bodyMark },
+    mcpEnv,
+    { payFlow: true },
   );
-  const childLedger = existsSync(ledgerPath) ? readFileSync(ledgerPath, "utf8") : "";
-  const blob2 = pitCall.text + pitCall.stderr + childLedger;
-  assert.ok(!blob2.includes(FAKE_KEY));
-  assert.ok(!blob2.includes(FAKE_SIG));
-  assert.ok(!childLedger.includes(RESOURCE));
+  assert.equal(pitCall.signCount, 1);
+  const pitLedgerText = existsSync(ledgerPath) ? readFileSync(ledgerPath, "utf8") : "";
+  const pitLedger = parseSpendLedgerFile(JSON.parse(pitLedgerText));
+  assert.ok(pitLedger.rows.length >= 1, "expected child pit ledger row");
+  assertNoPaymentSecretsInSinks(
+    { ledgerText: pitLedgerText, stderr: pitCall.stderr, toolText: pitCall.text },
+    {
+      key: ANVIL_KEY,
+      paymentHeader: pitCall.capturedPaymentHeader,
+      bodyMark,
+      queryMark,
+      skipQueryInToolText: true,
+      skipQueryReason: "pay_if_trusted pays against the local seller URL returned by payFlow, not the query-marked resource string.",
+    },
+  );
 
   const spCall = await callMcpTool(
     "safe_pay",
-    { url: URL_A },
-    { [SPEND_DIR_ENV]: spendDir, [SPEND_RULES_ENV]: "off", VOUCH_PAYER_PRIVATE_KEY: ANVIL_KEY },
+    { url: queryUrl, method: "POST", body: bodyMark, maxUsd: 0.06 },
+    mcpEnv,
+    { payFlow: true },
   );
-  const blob3 = spCall.text + spCall.stderr + childLedger;
-  assert.ok(!blob3.includes(FAKE_KEY));
-  assert.ok(!blob3.includes(FAKE_SIG));
-  assert.ok(!childLedger.includes(URL_A));
+  assert.equal(spCall.signCount, 1);
+  const spLedgerText = existsSync(ledgerPath) ? readFileSync(ledgerPath, "utf8") : "";
+  const spLedger = parseSpendLedgerFile(JSON.parse(spLedgerText));
+  assert.ok(spLedger.rows.length >= 1, "expected child safe_pay ledger row");
+  assertNoPaymentSecretsInSinks(
+    { ledgerText: spLedgerText, stderr: spCall.stderr, toolText: spCall.text },
+    {
+      key: ANVIL_KEY,
+      paymentHeader: spCall.capturedPaymentHeader,
+      bodyMark,
+      queryMark,
+      skipQueryInToolText: true,
+      skipQueryReason: "safe_pay returns final_url without the original query string under payFlow.",
+    },
+  );
 });

@@ -171,6 +171,9 @@ async function runSafePayToolCore(input, deps) {
             previous_payment: result.previousPayment ?? null,
             response: content,
             summary: lines.join(" "),
+            ...(spendRule !== undefined ? { spend_rule: spendRule } : {}),
+            ...(spendRuleCapUsd !== undefined ? { spend_rule_cap_usd: spendRuleCapUsd } : {}),
+            ...(busyFiles !== undefined ? { spend_ledger_busy_files: busyFiles } : {}),
         };
     }
     catch (error) {

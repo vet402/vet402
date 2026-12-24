@@ -60,5 +60,8 @@ export type SafePayToolOutput = {
     previous_payment: unknown;
     response: PaidContent | null;
     summary: string;
+    spend_rule?: string;
+    spend_rule_cap_usd?: number;
+    spend_ledger_busy_files?: string[];
 };
 export declare function runSafePayTool(input: SafePayToolInput, deps: SafePayToolDeps): Promise<SafePayToolOutput>;

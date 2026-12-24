@@ -732,6 +732,8 @@ server.tool(
     "After a payment, delivery says whether the answer arrived (2xx, a body, and the declared content type),",
     "receipt is an EIP-712 receipt signed by your own wallet, and refund_request is a ready text for the seller",
     "when a signed payment did not deliver. vet402 stores none of it and sends nothing.",
+    "When spend rules or the ledger stop payment, the result may include spend_rule, spend_rule_cap_usd, and",
+    "spend_ledger_busy_files from the SDK. Each field is omitted when it does not apply.",
     "If the answer broke off or was empty, the money still moved: the same request is not paid again unless you pass",
     "allow_repeat_payment: true.",
     `response carries the answer: its status and its text up to max_content_chars (default ${SAFE_PAY_BODY_PREVIEW_CHARS}). A longer answer, and`,

@@ -34,6 +34,7 @@ export function callMcpTool(
   { nodeArgs = [], timeoutMs = 20_000, unsetEnv = [], payFlow = false, sellerUsd } = {},
 ) {
   const signs = [];
+  let capturedPaymentHeader = null;
   const activeArgs = { ...toolArgs, ...(sellerUsd != null ? { __sellerUsd: sellerUsd } : {}) };
   return new Promise((resolve, reject) => {
     let sellerUrl = "";
@@ -72,6 +73,7 @@ export function callMcpTool(
         return;
       }
       signs.push(1);
+      capturedPaymentHeader = typeof paid === "string" ? paid : Array.isArray(paid) ? paid[0] : String(paid ?? "");
       res.writeHead(200, {
         "payment-response": b64({
           success: true,
@@ -206,7 +208,14 @@ export function callMcpTool(
         } catch {
           payload = null;
         }
-        resolve({ text, stderr: err, payload, sellerUrl, signCount: signs.length });
+        resolve({
+          text,
+          stderr: err,
+          payload,
+          sellerUrl,
+          signCount: signs.length,
+          capturedPaymentHeader,
+        });
       };
       child.stdout.on("data", () => {
         for (const line of out.split("\n")) {

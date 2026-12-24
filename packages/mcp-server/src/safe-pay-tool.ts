@@ -121,6 +121,9 @@ export type SafePayToolOutput = {
   previous_payment: unknown;
   response: PaidContent | null;
   summary: string;
+  spend_rule?: string;
+  spend_rule_cap_usd?: number;
+  spend_ledger_busy_files?: string[];
 };
 
 function refused(code: string, maxUsd: number, summary: string): SafePayToolOutput {
@@ -285,6 +288,9 @@ async function runSafePayToolCore(input: SafePayToolInput, deps: SafePayToolDeps
       previous_payment: result.previousPayment ?? null,
       response: content,
       summary: lines.join(" "),
+      ...(spendRule !== undefined ? { spend_rule: spendRule } : {}),
+      ...(spendRuleCapUsd !== undefined ? { spend_rule_cap_usd: spendRuleCapUsd } : {}),
+      ...(busyFiles !== undefined ? { spend_ledger_busy_files: busyFiles } : {}),
     };
   } catch (error) {
     if (wallet.signed()) {
