@@ -404,3 +404,11 @@ test("自身の配達が無く、目録が JSON の出力を宣言している�
   const { facts } = decideInput([siblingRow(2, BINARY_MATCH)]);
   assert.equal(facts.l2.status, "conform", "宣言の無い掲載では使う");
 });
+
+test("自身の行が種類だけの合格でも、今の目録が JSON の出力を宣言していれば l2_not_checked の WARN", () => {
+  const declaredSchema = { properties: { output: { properties: { example: { type: "object", properties: { price: { type: "number" } } } } } } };
+  const { d, facts } = decideInput([delivered(2, BINARY_MATCH)], { declaredSchema });
+  assert.equal(facts.l2.status, "not_checked");
+  assert.equal(d.recommendation, "WARN");
+  assert.ok(d.reason_codes.includes("l2_not_checked"));
+});
