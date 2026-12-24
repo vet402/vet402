@@ -436,6 +436,8 @@ test("declaredPayTosFor(CELO_CHAIN): only an accept this module could sign on Ce
     { ...AGENT402_CELO, asset: CELO_USDT, payTo: ROGUE_PAYTO, extra: { name: "Tether USD", version: "1" } },
     { ...AGENT402_CELO, scheme: "upto", payTo: ROGUE_PAYTO },
     { ...AGENT402_CELO, network: "celo-sepolia", payTo: ROGUE_PAYTO },
+    { ...AGENT402_CELO, network: "Celo", payTo: ROGUE_PAYTO },
+    { ...AGENT402_CELO, network: "celo", asset: CELO_USDT, payTo: ROGUE_PAYTO, extra: { name: "Tether USD", version: "1" } },
     { ...AGENT402_CELO, network: "eip155:11142220", payTo: ROGUE_PAYTO },
     { ...AGENT402_CELO, extra: { name: "USD Coin", version: "2" }, payTo: ROGUE_PAYTO },
   ];
@@ -445,6 +447,8 @@ test("declaredPayTosFor(CELO_CHAIN): only an accept this module could sign on Ce
       assert.deepEqual(declaredPayTosFor(CELO_CHAIN, raw).sort(), [BLOCKSCOUT_CELO_PAYTO, AGENT402_PAYTO.toLowerCase()].sort());
       assert.deepEqual(declaredPayTosFor(CELO_CHAIN, JSON.stringify(raw)).sort(), [BLOCKSCOUT_CELO_PAYTO, AGENT402_PAYTO.toLowerCase()].sort());
       assert.deepEqual(declaredPayTosFor(ARC_CHAIN, raw), [], "a Celo accept declares nothing for Arc");
+      // The v1 name "celo" is Celo (Meet, 2026-12-24), so its payee is declared like any other Celo payee.
+      assert.deepEqual(declaredPayTosFor(CELO_CHAIN, [{ ...AGENT402_CELO, network: "celo" }]), [AGENT402_PAYTO.toLowerCase()]);
       assert.deepEqual(declaredPayTosFor(CELO_CHAIN, null), []);
       assert.deepEqual(declaredPayTosFor(CELO_CHAIN, "not json"), []);
     });

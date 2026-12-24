@@ -12,6 +12,7 @@ import {
   buildAuthorization,
   encodePaymentHeader,
   parseChallenge,
+  selectAccept,
   signX402Payment,
 } from "@/lib/observatory/x402-payer";
 import {
@@ -111,6 +112,49 @@ const upswing402Header = () => {
   return Buffer.from(JSON.stringify(doc)).toString("base64");
 };
 
+/** The signature covers exactly the approved transfer: Celo USDC on chain 42220, this payee, this amount. */
+async function assertSignedApprovedTransfer(input: {
+  signature: string;
+  authorization: ReturnType<typeof buildAuthorization>;
+  payTo: string;
+  value: string;
+}) {
+  const { signature, authorization } = input;
+  assert.equal(CELO_CHAIN.chainId, 42220);
+  assert.equal(authorization.to.toLowerCase(), input.payTo.toLowerCase());
+  assert.equal(String(authorization.value), input.value);
+  const ok = await verifyTypedData({
+    address: account.address,
+    domain: {
+      name: CELO_CHAIN.eip712Name,
+      version: CELO_CHAIN.eip712Version,
+      chainId: 42220,
+      verifyingContract: CELO_USDC as `0x${string}`,
+    },
+    types: {
+      TransferWithAuthorization: [
+        { name: "from", type: "address" },
+        { name: "to", type: "address" },
+        { name: "value", type: "uint256" },
+        { name: "validAfter", type: "uint256" },
+        { name: "validBefore", type: "uint256" },
+        { name: "nonce", type: "bytes32" },
+      ],
+    },
+    primaryType: "TransferWithAuthorization",
+    message: {
+      from: authorization.from as `0x${string}`,
+      to: input.payTo as `0x${string}`,
+      value: BigInt(input.value),
+      validAfter: BigInt(authorization.validAfter),
+      validBefore: BigInt(authorization.validBefore),
+      nonce: authorization.nonce as `0x${string}`,
+    },
+    signature: signature as `0x${string}`,
+  });
+  assert.equal(ok, true);
+}
+
 test("Meet v1: parse, validate, pick USDC, sign, X-PAYMENT network celo", async () => {
   const { SELLER_RETEST_REQUESTS } = await import("@/lib/observatory/seller-retest-requests");
   const req = SELLER_RETEST_REQUESTS.find((r) => r.id === "meet-2026-12-24-celo-rates");
@@ -131,47 +175,21 @@ test("Meet v1: parse, validate, pick USDC, sign, X-PAYMENT network celo", async 
   assert.equal(picked[0]?.payTo, MEET_PAYTO);
 
   await withCeloFlag(async () => {
+    // The purchase signs what selectAccept returns, so the envelope is built from that and not from the parsed accept.
+    const accept = selectAccept(picked, { declaredAmount: null, declaredPayTo: null, preferNetworks: [CELO_CAIP2] }).accept;
+    assert.ok(accept);
     const authorization = buildAuthorization({
       from: account.address,
-      to: picked[0]!.payTo,
-      value: picked[0]!.amount,
+      to: accept.payTo,
+      value: accept.amount,
       nowSec: 1_760_000_000,
       maxTimeoutSeconds: 60,
     });
-    const { signature } = await signX402Payment({ account, accept: picked[0]!, authorization });
-    const ok = await verifyTypedData({
-      address: account.address,
-      domain: {
-        name: CELO_CHAIN.eip712Name,
-        version: CELO_CHAIN.eip712Version,
-        chainId: CELO_CHAIN.chainId,
-        verifyingContract: CELO_USDC as `0x${string}`,
-      },
-      types: {
-        TransferWithAuthorization: [
-          { name: "from", type: "address" },
-          { name: "to", type: "address" },
-          { name: "value", type: "uint256" },
-          { name: "validAfter", type: "uint256" },
-          { name: "validBefore", type: "uint256" },
-          { name: "nonce", type: "bytes32" },
-        ],
-      },
-      primaryType: "TransferWithAuthorization",
-      message: {
-        from: authorization.from as `0x${string}`,
-        to: authorization.to as `0x${string}`,
-        value: BigInt(authorization.value),
-        validAfter: BigInt(authorization.validAfter),
-        validBefore: BigInt(authorization.validBefore),
-        nonce: authorization.nonce as `0x${string}`,
-      },
-      signature: signature as `0x${string}`,
-    });
-    assert.equal(ok, true);
+    const { signature } = await signX402Payment({ account, accept: accept, authorization });
+    await assertSignedApprovedTransfer({ signature, authorization, payTo: MEET_PAYTO, value: "1000" });
     const header = encodePaymentHeader({
       x402Version: 1,
-      accept: picked[0]!,
+      accept: accept,
       payload: { signature, authorization },
       resourceUrl: req!.url,
     });
@@ -199,8 +217,12 @@ test("Upswing v2: PAYMENT-REQUIRED header, third accept USDC, CAIP-2 in v2 envel
   assert.equal(picked[0]?.network, CELO_CAIP2);
   assert.equal(picked[0]?.networkAsWritten, "eip155:42220");
   assert.equal(picked[0]?.amount, "5000");
+  assert.equal(picked[0], challenge!.accepts[2], "the third accept, which is the only Celo USDC one");
+  assert.equal(picked[0]?.asset, CELO_USDC);
 
   await withCeloFlag(async () => {
+    const selected = selectAccept(picked, { declaredAmount: null, declaredPayTo: null, preferNetworks: [CELO_CAIP2] }).accept;
+    assert.deepEqual(selected, picked[0]);
     const authorization = buildAuthorization({
       from: account.address,
       to: picked[0]!.payTo,
@@ -209,6 +231,7 @@ test("Upswing v2: PAYMENT-REQUIRED header, third accept USDC, CAIP-2 in v2 envel
       maxTimeoutSeconds: 300,
     });
     const { signature } = await signX402Payment({ account, accept: picked[0]!, authorization });
+    await assertSignedApprovedTransfer({ signature, authorization, payTo: UPSWING_PAYTO, value: "5000" });
     const header = encodePaymentHeader({
       x402Version: 2,
       accept: picked[0]!,
@@ -283,27 +306,57 @@ test("Base encodePaymentHeader v1 and v2 stay unchanged", () => {
   const decoded1 = JSON.parse(Buffer.from(v1.headerValue, "base64").toString());
   assert.equal(v1.headerName, "X-PAYMENT");
   assert.equal(decoded1.network, "base");
+  // The whole headers, as encodePaymentHeader wrote them before networkAsWritten existed.
+  assert.deepEqual(decoded1, { x402Version: 1, scheme: "exact", network: "base", payload });
+  assert.deepEqual(decoded2, {
+    x402Version: 2,
+    resource: { url: "https://svc.example/api" },
+    accepted: {
+      scheme: "exact",
+      network: BASE_CAIP2,
+      amount: "3000",
+      asset: BASE_USDC,
+      payTo: accept.payTo,
+      maxTimeoutSeconds: 300,
+      extra: { name: "USD Coin", version: "2" },
+    },
+    payload,
+  });
 });
 
-test("PAYMENT-RESPONSE network celo matches purchase on eip155:42220 (offer-receipt)", async () => {
-  const check = await checkOfferReceipt(
-    {
-      info: {
-        receipt: {
-          format: "eip712",
-          signature: "0x" + "00".repeat(65),
-          payload: {
-            version: 1,
-            network: "celo",
-            resourceUrl: "https://usemeet.website/x402/rates",
-            payer: account.address,
-            issuedAt: 1,
-            transaction: `0x${"ab".repeat(32)}`,
-          },
+test("PAYMENT-RESPONSE network celo matches a purchase on eip155:42220 and no other chain (offer-receipt)", async () => {
+  const extensions = {
+    info: {
+      receipt: {
+        format: "eip712",
+        signature: "0x" + "00".repeat(65),
+        payload: {
+          version: 1,
+          network: "celo",
+          resourceUrl: "https://usemeet.website/x402/rates",
+          payer: account.address,
+          issuedAt: 1,
+          transaction: `0x${"ab".repeat(32)}`,
         },
       },
     },
-    { resourceUrls: ["https://usemeet.website/x402/rates"], payer: account.address, network: CELO_CAIP2 },
-  );
-  assert.equal(check.receipt === "present" && check.network === "match", true);
+  };
+  for (const [network, want] of [[CELO_CAIP2, "match"], [BASE_CAIP2, "mismatch"]] as const) {
+    const check = await checkOfferReceipt(extensions, {
+      resourceUrls: ["https://usemeet.website/x402/rates"],
+      payer: account.address,
+      network,
+    });
+    assert.equal(check.receipt, "present");
+    assert.equal(check.receipt === "present" ? check.network : null, want, network);
+  }
+});
+
+test("a networkAsWritten field sent by the seller cannot name another chain", () => {
+  const body = JSON.parse(meet402Body()) as { accepts: Record<string, unknown>[] };
+  const c = parseChallenge({
+    bodyText: JSON.stringify({ x402Version: 1, accepts: body.accepts.map((a) => ({ ...a, networkAsWritten: "base" })) }),
+    headers: new Headers(),
+  });
+  assert.deepEqual(c!.accepts.map((a) => [a.network, a.networkAsWritten]), [[CELO_CAIP2, "celo"], [CELO_CAIP2, "celo"]]);
 });

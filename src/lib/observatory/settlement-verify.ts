@@ -154,7 +154,7 @@ export async function readAuthorizationState(
   input: { network: string; payer: string; nonce: string },
   deps?: { client?: AuthorizationStateClient },
 ): Promise<boolean | null> {
-  const chain = evmChainFor(input.network);
+  const chain = input.network.startsWith("eip155:") ? evmChainFor(input.network) : null;
   if (!chain) return null;
   if (!/^0x[0-9a-fA-F]{40}$/.test(input.payer) || !/^0x[0-9a-fA-F]{64}$/.test(input.nonce)) return null;
   let client: AuthorizationStateClient | null;
@@ -399,7 +399,7 @@ export async function readAuthorizationNonces(
   input: { network: string; txHash: string; payer: string },
   deps?: { client?: EvmVerifyClient },
 ): Promise<string[] | null> {
-  const chain = evmChainFor(input.network);
+  const chain = input.network.startsWith("eip155:") || input.network === "base" ? evmChainFor(input.network) : null;
   if (!chain) return null;
   if (!isWellFormedSettlementTx(input.txHash, "evm")) return null;
   const client: EvmVerifyClient | null = deps?.client ?? clientFor(chain);

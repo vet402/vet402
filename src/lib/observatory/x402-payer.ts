@@ -290,8 +290,8 @@ export const CELO_CHAIN: EvmPayChain = {
   eip712Name: CELO_USDC_EIP712_NAME,
   eip712Version: CELO_USDC_EIP712_VERSION,
   label: publicChainLabel(CELO_CAIP2),
-  // No v1 slug in the money path: a v1 (X-PAYMENT) accept that names the chain as "celo" is not
-  // resolved by evmChainFor, and a v1 header echoes the CAIP-2 id the seller's own challenge used.
+  // No fixed v1 slug: normalizeNetwork reads a v1 accept that says exactly "celo" (Meet, 2026-12-24), and the
+  // v1 (X-PAYMENT) header echoes the name the seller's own 402 used (networkAsWritten).
   v1Slug: null,
   flagEnv: "OBSERVATORY_CELO_L1_ENABLED",
   requiredEnv: null,
@@ -485,7 +485,14 @@ function normalizeAccept(raw: unknown, lenient = false): ChallengeAccept | null 
   const scheme = typeof rec.scheme === "string" ? rec.scheme : lenient ? "exact" : null;
   if (!amount || !scheme || !payTo) return null;
   if (typeof rec.asset !== "string") return null;
-  const networkAsWritten = typeof rec.network === "string" ? rec.network : undefined;
+  // selectAccept normalizes again what parseChallenge already normalized. Keep the first name then, and only
+  // when it names the same chain (a seller's own networkAsWritten field cannot rename the chain).
+  const networkAsWritten =
+    typeof rec.networkAsWritten === "string" && normalizeNetwork(rec.networkAsWritten) === normalizeNetwork(rec.network)
+      ? rec.networkAsWritten
+      : typeof rec.network === "string"
+        ? rec.network
+        : undefined;
   return {
     scheme,
     network: normalizeNetwork(rec.network),
