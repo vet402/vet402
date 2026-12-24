@@ -16,6 +16,7 @@ import { execFileSync } from "node:child_process";
 import { tmpdir, hostname } from "node:os";
 import { join } from "node:path";
 import { createHash } from "node:crypto";
+import { createRequire, syncBuiltinESMExports } from "node:module";
 import { spawn } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { createFileSpendLedger, LOCK_BASENAME, LOCK_RECLAIM_BASENAME, LEDGER_BASENAME, INITIALIZED_MARKER } from "../dist/file-spend-ledger.js";
@@ -337,6 +338,48 @@ test("unwritable spend directory returns spend_ledger_unwritable without truncat
   assert.equal(readFileSync(ledgerPath, "utf8"), good);
   chmodSync(dir, 0o700);
 });
+
+for (const [step, method, nextHolder] of [
+  ["the file type check", "lstatSync", false],
+  ["the read", "readFileSync", false],
+  ["the read, and another live process takes the lock", "readFileSync", true],
+]) {
+  test(`lock released between the exists check and ${step}: waits and reserves, no busy refusal`, async () => {
+    const dir = tempDir();
+    const rulesPath = rulesFile(dir, { maxPerDayUsd: 10 });
+    const lockPath = join(dir, LOCK_BASENAME);
+    const lock = (token) => JSON.stringify({ pid: process.pid, hostname: hostname(), token });
+    writeFileSync(lockPath, lock("first-holder"), { mode: 0o600 });
+    const fs = createRequire(import.meta.url)("node:fs");
+    const original = fs[method];
+    let released = 0;
+    fs[method] = function (path, ...rest) {
+      if (path !== lockPath || released > 0) return original.call(this, path, ...rest);
+      released += 1;
+      fs.unlinkSync(lockPath);
+      try {
+        return original.call(this, path, ...rest);
+      } finally {
+        if (nextHolder) {
+          fs.writeFileSync(lockPath, lock("next-holder"), { mode: 0o600 });
+          setTimeout(() => rmSync(lockPath, { force: true }), 100);
+        }
+      }
+    };
+    syncBuiltinESMExports();
+    try {
+      const ledger = createFileSpendLedger({ dir, rulesPath, rulesEnforced: true });
+      const r = await ledger.reservePayment(reserve());
+      assert.equal(released, 1);
+      assert.equal(r.ok, true, r.ok ? "" : r.refusal.code);
+    } finally {
+      fs[method] = original;
+      syncBuiltinESMExports();
+    }
+    assert.equal(JSON.parse(readFileSync(join(dir, LEDGER_BASENAME), "utf8")).rows.length, 1);
+    assert.equal(existsSync(lockPath), false);
+  });
+}
 
 test("8 processes × 20 reserves yield 160 distinct rows", async () => {
   const dir = tempDir();

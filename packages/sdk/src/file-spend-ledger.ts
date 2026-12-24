@@ -115,10 +115,10 @@ function ensureSpendDirectory(fs: NodeFs, dir: string): SpendLedgerRefusal | nul
 
 function lockPathNotRegularFile(fs: NodeFs, path: string): boolean {
   try {
-    if (!fs.existsSync(path)) return false;
     return !fs.lstatSync(path).isFile();
-  } catch {
-    return true;
+  } catch (error) {
+    // Another process can release the lock at any moment: gone is not damaged.
+    return errnoCode(error) !== "ENOENT";
   }
 }
 
@@ -126,14 +126,12 @@ type ReadLockPayload = LockPayload | null | "absent";
 
 function readLockPayload(fs: NodeFs, path: string): ReadLockPayload {
   try {
-    if (!fs.existsSync(path)) return "absent";
     if (lockPathNotRegularFile(fs, path)) return null;
     const row = JSON.parse(fs.readFileSync(path, "utf8")) as LockPayload;
     if (typeof row.pid !== "number" || typeof row.hostname !== "string" || typeof row.token !== "string") return null;
     return row;
-  } catch {
-    if (!fs.existsSync(path)) return "absent";
-    return null;
+  } catch (error) {
+    return errnoCode(error) === "ENOENT" ? "absent" : null;
   }
 }
 
@@ -360,7 +358,7 @@ function attemptAcquire(
   if (fs.existsSync(reclaimPath)) {
     return "retry";
   }
-  if (fs.existsSync(lockPath) && lockPathNotRegularFile(fs, lockPath)) {
+  if (lockPathNotRegularFile(fs, lockPath)) {
     return new SpendLedgerRefusal("spend_ledger_busy", { busyFiles: [lockPath] });
   }
 
