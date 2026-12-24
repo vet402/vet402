@@ -63,18 +63,15 @@ function ensureSpendDirectory(fs, dir) {
 }
 function lockPathNotRegularFile(fs, path) {
     try {
-        if (!fs.existsSync(path))
-            return false;
         return !fs.lstatSync(path).isFile();
     }
-    catch {
-        return true;
+    catch (error) {
+        // Another process can release the lock at any moment: gone is not damaged.
+        return errnoCode(error) !== "ENOENT";
     }
 }
 function readLockPayload(fs, path) {
     try {
-        if (!fs.existsSync(path))
-            return "absent";
         if (lockPathNotRegularFile(fs, path))
             return null;
         const row = JSON.parse(fs.readFileSync(path, "utf8"));
@@ -82,10 +79,8 @@ function readLockPayload(fs, path) {
             return null;
         return row;
     }
-    catch {
-        if (!fs.existsSync(path))
-            return "absent";
-        return null;
+    catch (error) {
+        return errnoCode(error) === "ENOENT" ? "absent" : null;
     }
 }
 export function createFileSpendLedger(options) {
@@ -353,7 +348,7 @@ function attemptAcquire(fs, lockPath, reclaimPath, dir, hostname, token, testing
     if (fs.existsSync(reclaimPath)) {
         return "retry";
     }
-    if (fs.existsSync(lockPath) && lockPathNotRegularFile(fs, lockPath)) {
+    if (lockPathNotRegularFile(fs, lockPath)) {
         return new SpendLedgerRefusal("spend_ledger_busy", { busyFiles: [lockPath] });
     }
     const tmp = `${dir}/.lock-part-${process.pid}-${Math.random().toString(16).slice(2)}`;
