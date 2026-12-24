@@ -1170,6 +1170,41 @@ test("index: a spend-rules file added after the first payment applies to the nex
   }
 });
 
+test("a settings folder that becomes unsearchable after the first payment stops the next one in the same process", async () => {
+  if (process.getuid?.() === 0) return;
+  const home = mkdtempSync(join(tmpdir(), "mcp-late-lock-"));
+  const locked = join(home, "locked");
+  const spendDir = join(locked, "spend");
+  mkdirSync(spendDir, { recursive: true });
+  const env = envBase(spendDir, { [SPEND_TEST_HOME_ENV]: locked });
+  const signs = [];
+  assert.equal((await callPayIfTrusted(env, spendDir, signs)).decision, "PAID");
+  chmodSync(locked, 0o000);
+  try {
+    const second = await callPayIfTrusted(env, spendDir, signs);
+    assert.notEqual(second.decision, "PAID");
+    assert.equal(signs.length, 1);
+  } finally {
+    chmodSync(locked, 0o700);
+  }
+});
+
+test("rules once enforced stay enforced in the same process when the rules file and the ledger are both removed", async () => {
+  const home = mkdtempSync(join(tmpdir(), "mcp-sticky-rules-"));
+  const spendDir = join(home, "spend");
+  mkdirSync(spendDir, { recursive: true });
+  const rulesPath = join(home, "spend-rules.json");
+  writeFileSync(rulesPath, JSON.stringify({ version: 1, rules: { maxPerDayUsd: 5, requireAllow: false } }), { mode: 0o600 });
+  const env = envBase(spendDir, { [SPEND_TEST_HOME_ENV]: home });
+  const signs = [];
+  assert.equal((await callPayIfTrusted(env, spendDir, signs)).decision, "PAID");
+  unlinkSync(rulesPath);
+  unlinkSync(join(spendDir, "ledger-v1.json"));
+  const second = await callPayIfTrusted(env, spendDir, signs);
+  assert.notEqual(second.decision, "PAID");
+  assert.equal(signs.length, 1);
+});
+
 test("index: broken default ledger with spend dir off and rules unset pays once and says spend_ledger_unreadable", async () => {
   const fakeHome = mkdtempSync(join(tmpdir(), "mcp-idx-bad-off-"));
   const spendDir = join(fakeHome, "spend");

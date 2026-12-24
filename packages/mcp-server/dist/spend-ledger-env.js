@@ -125,24 +125,31 @@ async function peekDefaultLedgerWhenSpendDirOff(env) {
     }
 }
 async function openLedger(dir, rulesPath, rulesEnforced) {
-    const cached = ledgerByKey.get(dir);
+    // Rules can start to matter while the process runs, so an unenforced ledger is not reused for an enforced call.
+    // Once enforced, the ledger stays enforced until the process restarts.
+    const enforcedKey = JSON.stringify([dir, rulesPath, true]);
+    const enforcedLedger = ledgerByKey.get(enforcedKey) ?? ledgerOpenByKey.get(enforcedKey);
+    if (enforcedLedger !== undefined)
+        return enforcedLedger;
+    const key = JSON.stringify([dir, rulesPath, rulesEnforced]);
+    const cached = ledgerByKey.get(key);
     if (cached !== undefined)
         return cached;
-    const inflight = ledgerOpenByKey.get(dir);
+    const inflight = ledgerOpenByKey.get(key);
     if (inflight !== undefined)
         return inflight;
     const opening = (async () => {
         try {
             const { createFileSpendLedger } = await import("@vet402/sdk");
             const ledger = createFileSpendLedger({ dir, rulesPath: rulesPath ?? undefined, rulesEnforced });
-            ledgerByKey.set(dir, ledger);
+            ledgerByKey.set(key, ledger);
             return ledger;
         }
         finally {
-            ledgerOpenByKey.delete(dir);
+            ledgerOpenByKey.delete(key);
         }
     })();
-    ledgerOpenByKey.set(dir, opening);
+    ledgerOpenByKey.set(key, opening);
     return opening;
 }
 export async function spendLedgerSetupFromEnv(env, recordOnly) {
