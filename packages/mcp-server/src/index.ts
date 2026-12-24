@@ -6,6 +6,7 @@ import { z } from "zod";
 import { explainTrustScore } from "./explain.js";
 import { sanitizeToolError } from "./tool-errors.js";
 import { earlierPaymentState, paymentStateWhenNoEarlierLookup } from "./earlier-payment.js";
+import type { ToolPaymentState } from "./paid-content.js";
 import { assertMcpPayPolicy, payIfTrusted, type PayIfTrustedSigner } from "./pay-if-trusted.js";
 import { payerConfiguredFor, resolveSvmPayer, SOLANA_INSTALL_HINT, UNCONFIGURED_SVM_SIGNER, VIEM_INSTALL_HINT } from "./payer.js";
 import { MAX_CONTENT_CHARS, PAID_CONTENT_DIR_ENV } from "./paid-content.js";
@@ -304,6 +305,25 @@ async function resolvePayer(): Promise<PayIfTrustedSigner | null> {
   }
 }
 
+/** A refusal before signing still says what happened to an earlier payment for the same request. */
+async function earlierForEarlyRefusal(input: {
+  url: string | undefined;
+  method: string | undefined;
+  body: string | undefined;
+  payer: string | undefined;
+}): Promise<{ payment_state: ToolPaymentState; summary: string }> {
+  if (input.url === undefined) return { payment_state: paymentStateWhenNoEarlierLookup(), summary: "" };
+  return earlierPaymentState({
+    url: input.url,
+    method: input.method,
+    body: input.body ?? null,
+    payer: input.payer ?? null,
+    paymentJournal: paymentJournalFromEnv(process.env),
+    ...(process.env[PAYMENT_RPC_URL_ENV] ? { rpcUrl: process.env[PAYMENT_RPC_URL_ENV] } : {}),
+    fetch,
+  });
+}
+
 async function main() {
   for (const line of formatSpendEnvMisconfigNotices(process.env)) {
     console.error(line);
@@ -586,6 +606,12 @@ server.tool(
       if (wantsPayment) {
         const early = spendLedgerEarlyRefusal(spendSetup);
         if (early !== null) {
+          const earlier = await earlierForEarlyRefusal({
+            url: resource,
+            method,
+            body,
+            payer: solanaPayee ? svmPayer?.signer.address : signer?.address,
+          });
           return {
             content: [
               {
@@ -596,8 +622,8 @@ server.tool(
                     safe_to_pay: false,
                     refuse_reasons: [early.reasonCode],
                     signed: false,
-                    payment_state: "not_paid",
-                    summary: early.summary,
+                    payment_state: earlier.payment_state,
+                    summary: earlier.summary ? `${early.summary} ${earlier.summary}` : early.summary,
                   },
                   null,
                   2,
@@ -762,6 +788,7 @@ server.tool(
       const spendSetup = await getSpendLedgerSetup(process.env);
       const early = spendLedgerEarlyRefusal(spendSetup);
       if (early !== null) {
+        const earlier = await earlierForEarlyRefusal({ url, method, body, payer: (await resolvePayer())?.address });
         return {
           content: [
             {
@@ -769,10 +796,10 @@ server.tool(
               text: JSON.stringify(
                 {
                   status: "refused",
-                  payment_state: "not_paid",
+                  payment_state: earlier.payment_state,
                   paid: false,
                   reason_codes: [early.reasonCode],
-                  summary: early.summary,
+                  summary: earlier.summary ? `${early.summary} ${earlier.summary}` : early.summary,
                 },
                 null,
                 2,
