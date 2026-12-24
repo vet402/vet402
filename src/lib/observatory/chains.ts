@@ -119,6 +119,7 @@ export function toCaip2(network: unknown): string | null {
   const key = network.toLowerCase();
   if (key === "base") return "eip155:8453";
   if (key === "base-sepolia") return "eip155:84532";
+  if (key === "celo") return "eip155:42220";
   if (key === "polygon") return "eip155:137";
   if (key === "kaia") return "eip155:8217";
   if (key === "arc") return "eip155:5042";
