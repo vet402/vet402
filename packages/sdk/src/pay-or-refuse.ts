@@ -2356,7 +2356,7 @@ function resultFromSpendLedgerRefusal(
   return payOrRefuseFromLedgerRefusal(refusal, withRule, callProfile);
 }
 
-function withLedgerNotices<T extends { decision: PayDecisionRecord }>(result: T, claim: PaymentClaim | null): T {
+function withLedgerNotices(result: PayOrRefuseResult, claim: PaymentClaim | null): PayOrRefuseResult {
   if (claim === null) return result;
   const notices = claim.ledgerNotices();
   if (notices.length === 0) return result;
