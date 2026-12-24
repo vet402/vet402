@@ -1,0 +1,133 @@
+#!/usr/bin/env node
+/**
+ * §10 find-and-buy mutation kills (one site at a time).
+ */
+import { readFileSync, writeFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
+import { dirname, join } from "node:path";
+import { run, RUN_TIMEOUT_MS } from "../test-mutations-runner.mjs";
+
+const root = join(dirname(fileURLToPath(import.meta.url)), "..");
+const testFile = join(root, "test/find-and-buy.test.mjs");
+
+const MUTATIONS = [
+  {
+    id: "quoted-accept-gate",
+    file: "src/pay-or-refuse.ts",
+    find: "  if (input.quotedAccept) {",
+    replace: "  if (false && input.quotedAccept) {",
+    tests: ["E quote bound", "F payTo change"],
+  },
+  {
+    id: "delivered-job-block",
+    file: "src/spend-ledger.ts",
+    find: "    if (delivered) {",
+    replace: "    if (false && delivered) {",
+    tests: ["A2 same job after delivered"],
+  },
+  {
+    id: "job-keys-empty",
+    file: "src/find-and-buy.ts",
+    find: "    jobKeys: [jobKey],",
+    replace: "    jobKeys: [],",
+    tests: ["B two processes same job"],
+  },
+  {
+    id: "mark-consumed-skip-write",
+    file: "src/file-find-buy-quote-store.ts",
+    find: "      await this.write({ ...quote, consumed: true });",
+    replace: "      void quote;",
+    tests: ["J same quote_id second buy"],
+  },
+  {
+    id: "ledger-required",
+    file: "src/find-and-buy.ts",
+    find: "  if (!options.spendLedger) {",
+    replace: "  if (false && !options.spendLedger) {",
+    tests: ["C buy without ledger"],
+  },
+  {
+    id: "stop-after-sign",
+    file: "src/find-and-buy.ts",
+    find: "      if (signed) {\n        return finish(result, maxUsd);",
+    replace: "      if (false && signed) {\n        return finish(result, maxUsd);",
+    tests: ["I first seller truncates"],
+  },
+  {
+    id: "quote-calls-safepay",
+    file: "src/find-and-buy.ts",
+    find: "    const probe = await probeSellerQuote402(url, fetchFn);",
+    replace: "    await safePay(url, undefined, { account: options.account, maxUsd: 1, fetch: fetchFn });\n    const probe = await probeSellerQuote402(url, fetchFn);",
+    tests: ["D quote: no signTypedData"],
+  },
+  {
+    id: "min-clamp-ceiling",
+    file: "src/find-buy-ceiling.ts",
+    find: "    effective: wanted === undefined ? ceiling : Math.min(wanted, ceiling),",
+    replace: "    effective: wanted === undefined ? ceiling : Math.max(wanted, ceiling),",
+    tests: ["resolveMaxPerTxUsd clamps", "L session cap"],
+  },
+  {
+    id: "min-quote-cap",
+    file: "src/find-and-buy.ts",
+    find: "    if (quoteCap < maxMicros) maxMicros = quoteCap;",
+    replace: "    if (false && quoteCap < maxMicros) maxMicros = quoteCap;",
+    tests: ["H maxUsd above quote"],
+  },
+];
+
+async function runTests(nameFilter) {
+  const args = ["--test", `--test-name-pattern=${nameFilter}`, "test/find-and-buy.test.mjs"];
+  const { code, out, timedOut } = await run(process.execPath, args, { cwd: root, timeoutMs: RUN_TIMEOUT_MS });
+  return { code, out, timedOut };
+}
+
+function read(path) {
+  return readFileSync(join(root, path), "utf8");
+}
+
+function write(path, text) {
+  writeFileSync(join(root, path), text, "utf8");
+}
+
+async function main() {
+  const backups = new Map();
+  const rows = [];
+  for (const m of MUTATIONS) {
+    const path = m.file;
+    if (!backups.has(path)) backups.set(path, read(path));
+    const src = read(path);
+    if (!src.includes(m.find)) {
+      rows.push({ id: m.id, kill: "STALE", detail: `find missing in ${path}` });
+      continue;
+    }
+    write(path, src.replace(m.find, m.replace));
+    await run("npm", ["run", "build"], { cwd: root, timeoutMs: 120_000 });
+    let killed = false;
+    for (const t of m.tests) {
+      const r = await runTests(t);
+      if (r.timedOut || r.code === 124) {
+        rows.push({ id: m.id, kill: "TIMEOUT", detail: t });
+        killed = true;
+        break;
+      }
+      if (r.code !== 0) {
+        killed = true;
+      }
+    }
+    rows.push({ id: m.id, kill: killed ? "KILL" : "SURVIVED", detail: m.tests.join(", ") });
+    write(path, backups.get(path));
+  }
+  await run("npm", ["run", "build"], { cwd: root, timeoutMs: 120_000 });
+  console.log("| mutation | result | tests |");
+  console.log("|---|---|---|");
+  for (const row of rows) {
+    console.log(`| ${row.id} | ${row.kill} | ${row.detail} |`);
+  }
+  if (rows.some((r) => r.kill === "SURVIVED" || r.kill === "STALE")) process.exit(1);
+}
+
+main().catch((e) => {
+  console.error(e);
+  process.exit(1);
+});

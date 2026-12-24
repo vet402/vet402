@@ -245,51 +245,29 @@ export async function buyFindAndBuy(source, options) {
     if (session && !session.tryReserve(maxUsd)) {
         return refuseBuy(["spend_rule_refused"]);
     }
-    try {
-        if (payUrl === null) {
-            const params = new URLSearchParams();
-            params.set(norm.kind, norm.value);
-            const found = await fetchFn(`${apiBase}/find?${params.toString()}`, {
-                method: "GET",
-                headers: clientIdentityHeaders(),
-                signal: AbortSignal.timeout(checkTimeoutMs),
-            });
-            if (!found.ok)
-                return refuseBuy(["find_unavailable"]);
-            const body = (await found.json().catch(() => null));
-            if (!isObject(body))
-                return refuseBuy(["find_unavailable"]);
-            const urls = rowsOf(body);
-            if (urls.length === 0)
-                return refuseBuy(["find_empty"]);
-            payUrl = urls[0] ?? null;
-        }
-        if (payUrl === null)
-            return refuseBuy(["find_empty"]);
-        const amountUsd = maxUsd;
-        const result = await safePay(payUrl, undefined, {
-            account: options.account,
-            maxUsd: amountUsd,
-            maxAttempts: 1,
-            fallback: "off",
-            fetch: fetchFn,
-            checkTimeoutMs,
-            spendLedger: options.spendLedger,
-            jobKeys: [jobKey],
-            network: "base",
-            ...(options.apiKey === undefined ? {} : { apiKey: options.apiKey }),
-            ...(options.allowWarn === undefined ? {} : { allowWarn: options.allowWarn }),
-            ...(options.rpcUrl === undefined ? {} : { rpcUrl: options.rpcUrl }),
-            ...(quotedAccept === undefined ? {} : { quotedAccept }),
-            ...(findBuy === undefined ? {} : { findBuy }),
-        });
+    const payBase = {
+        account: options.account,
+        maxAttempts: 1,
+        fallback: "off",
+        fetch: fetchFn,
+        checkTimeoutMs,
+        spendLedger: options.spendLedger,
+        jobKeys: [jobKey],
+        network: "base",
+        ...(options.apiKey === undefined ? {} : { apiKey: options.apiKey }),
+        ...(options.allowWarn === undefined ? {} : { allowWarn: options.allowWarn }),
+        ...(options.rpcUrl === undefined ? {} : { rpcUrl: options.rpcUrl }),
+        ...(quotedAccept === undefined ? {} : { quotedAccept }),
+        ...(findBuy === undefined ? {} : { findBuy }),
+    };
+    const finish = (result, spentReserveUsd) => {
         const signed = result.attempts.some((a) => a.signed);
         const spent = result.spentUsd;
         if (session) {
             if (signed)
-                session.release(maxUsd - spent);
+                session.release(spentReserveUsd - spent);
             else
-                session.release(maxUsd);
+                session.release(spentReserveUsd);
         }
         if (!signed && result.status === "no_payment_required") {
             return {
@@ -330,6 +308,58 @@ export async function buyFindAndBuy(source, options) {
             paymentState: result.paymentState,
             quoteBound,
         };
+    };
+    try {
+        let candidateUrls = payUrl !== null ? [payUrl] : null;
+        if (candidateUrls === null) {
+            const params = new URLSearchParams();
+            params.set(norm.kind, norm.value);
+            const found = await fetchFn(`${apiBase}/find?${params.toString()}`, {
+                method: "GET",
+                headers: clientIdentityHeaders(),
+                signal: AbortSignal.timeout(checkTimeoutMs),
+            });
+            if (!found.ok)
+                return refuseBuy(["find_unavailable"]);
+            const body = (await found.json().catch(() => null));
+            if (!isObject(body))
+                return refuseBuy(["find_unavailable"]);
+            const urls = rowsOf(body);
+            if (urls.length === 0)
+                return refuseBuy(["find_empty"]);
+            candidateUrls = urls.slice(0, MAX_CANDIDATES);
+        }
+        let lastRefused = null;
+        for (const url of candidateUrls) {
+            const amountUsd = maxUsd;
+            const result = await safePay(url, undefined, {
+                ...payBase,
+                maxUsd: amountUsd,
+            });
+            const signed = result.attempts.some((a) => a.signed);
+            if (signed) {
+                return finish(result, maxUsd);
+            }
+            if (result.status === "no_payment_required") {
+                return finish(result, maxUsd);
+            }
+            if (result.status === "authorization_pending" || result.status === "already_paid") {
+                return finish(result, maxUsd);
+            }
+            lastRefused = {
+                status: "refused",
+                finalUrl: null,
+                spentUsd: 0,
+                reasonCodes: result.reasonCodes,
+                paymentState: result.paymentState,
+                quoteBound,
+            };
+            if (quoteBound)
+                break;
+        }
+        if (session)
+            session.release(maxUsd);
+        return lastRefused ?? refuseBuy(["find_empty"]);
     }
     catch {
         if (session)
