@@ -151,7 +151,7 @@ test("C broken ledger file: sign 0", async () => {
     allowWarn: true,
   });
   assert.equal(w.signs.length, 0);
-  assert.ok(r.reasonCodes.some((c) => c.includes("spend_ledger") || c === "spend_ledger_unreadable"));
+  assert.deepEqual(r.reasonCodes, ["spend_ledger_unreadable"]);
 });
 
 test("C ledger lock write fails: sign 0", async () => {
@@ -167,7 +167,7 @@ test("C ledger lock write fails: sign 0", async () => {
     allowWarn: true,
   });
   assert.equal(w.signs.length, 0);
-  assert.ok(r.reasonCodes.some((c) => c.includes("spend_ledger") || c === "spend_ledger_unreadable"));
+  assert.deepEqual(r.reasonCodes, ["spend_ledger_unwritable"]);
 });
 
 test("g2 pay dearer first 402 with quotedAccept => quote_exceeded not price_above_ceiling", async () => {
@@ -877,7 +877,7 @@ test("high4 unsafe maxUsd refuses without hanging", async () => {
     checkTimeoutMs: 500,
   });
   assert.equal(w.signs.length, 0);
-  assert.ok(r.reasonCodes.includes("spend_rule_refused"));
+  assert.deepEqual(r.reasonCodes, ["spend_rule_refused"]);
 });
 
 test("mid1 sign throw with quote_id then rebuy quote_stale", async () => {
@@ -1113,6 +1113,23 @@ test("g2 signing started safePay already_paid => may_have_paid keeps session", (
   assert.equal(r.paymentState, "may_have_paid");
 });
 
+test("i1 signing started, no signed attempt, zero spend: every payment state keeps the session budget", () => {
+  for (const [status, paymentState] of [["failed", "may_have_paid"], ["paid", "paid"], ["failed", "not_paid"]]) {
+    for (const started of [true, false]) {
+      const released = [];
+      const r = resolveFindBuyPayFinish({
+        result: { ...g2StubSafePay(status), paymentState, spentUsd: 0 },
+        signedAfterPay: false,
+        paymentSigningStarted: started,
+        quoteBound: false,
+        releaseSession: (micros) => released.push(micros),
+      });
+      assert.deepEqual(released, started ? [] : [0n], `${status} ${paymentState} ${started}`);
+      if (started) assert.notEqual(r.paymentState, "not_paid", `${status} ${paymentState}`);
+    }
+  }
+});
+
 test("g2 signed spend micros unknown holds session", () => {
   let released = "unset";
   const r = resolveFindBuyPayFinish({
@@ -1291,7 +1308,7 @@ test("sdk-c mid6 probe free then non-base 402 at sign => safe_pay", async () => 
     allowWarn: true,
   });
   assert.equal(w.signs.length, 0, JSON.stringify(r.reasonCodes));
-  assert.ok(r.reasonCodes.includes("safe_pay"), JSON.stringify(r.reasonCodes));
+  assert.deepEqual(r.reasonCodes, ["safe_pay"]);
 });
 
 test("mid3 all candidates probe fail returns probe reasons not find_empty", async () => {

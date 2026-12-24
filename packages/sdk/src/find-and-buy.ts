@@ -270,8 +270,9 @@ export function resolveFindBuyPayFinish(input: {
   }
 
   if (releaseSessionBudget) {
-    if (signed && signedSpendMicrosUnknown(result)) {
-      // Keep the session reservation when signed spend cannot be measured in micros.
+    const signingStartedUnmeasured = paymentSigningStarted && spentMicrosFromPay(result) === 0n;
+    if (signingStartedUnmeasured || (signed && signedSpendMicrosUnknown(result))) {
+      // Keep the session reservation: signing started and the spend cannot be measured in micros.
     } else if (!signed && result.paymentState === "not_paid" && !attemptSigned) {
       releaseSession(0n);
     } else {
@@ -678,6 +679,7 @@ export async function buyFindAndBuy(source: FindBuySource, options: FindAndBuyOp
     if (quote.consumed) return refuseBuy(["quote_stale"], true);
     if (Date.now() > quote.expiresAtMs) return refuseBuy(["quote_expired"], true);
     if (!quoteMatchesJob(quote, payer, source)) return refuseBuy(["quote_job_mismatch"], true);
+    if (quote.jobKey !== jobKey) return refuseBuy(["quote_job_mismatch"], true);
     if (quote.selected === null) return refuseBuy(["quote_stale"], true);
     const ledgerGate = await gateFindBuyQuoteByLedger(options.spendDir, quote.jobKey, quote.createdAtMs);
     if (ledgerGate === "unreadable") return refuseBuy(["spend_ledger_unreadable"], quoteBound);
