@@ -382,10 +382,15 @@ export function callMcpToolSequence(
     findUrls,
     sellerUsd,
     sellerAmountMicros,
+    sellerAnswersFree = false,
+    decisionProfile,
+    sellerAccept,
   } = {},
 ) {
   const signs = [];
+  const sellerStats = { unpaidGets: 0, paymentHeaders: 0 };
   const apiCalls = [];
+  let capturedPaymentHeader = null;
   const flowPay = payFlow || findPayFlow;
   const activeArgs = { ...(sellerUsd != null ? { __sellerUsd: sellerUsd } : {}) };
   return new Promise((resolve, reject) => {
@@ -400,10 +405,31 @@ export function callMcpToolSequence(
         res.end("");
         return;
       }
-      const paid = req.headers["payment-signature"] ?? req.headers["PAYMENT-SIGNATURE"];
+      const paid = req.headers["payment-signature"] ?? req.headers["PAYMENT-SIGNATURE"] ?? req.headers["x-payment"];
+      if (paid) sellerStats.paymentHeaders += 1;
       if (!paid) {
-        const usd = activeArgs.__sellerUsd != null ? activeArgs.__sellerUsd : 0.06;
-        const accept = { ...okAccept, amount: String(Math.round(usd * 1_000_000)) };
+        if (req.method === "GET") sellerStats.unpaidGets += 1;
+        if (sellerAnswersFree) {
+          res.writeHead(200, { "content-type": "application/json" });
+          res.end("{}");
+          return;
+        }
+        const usd =
+          activeArgs.__sellerUsd != null
+            ? activeArgs.__sellerUsd
+            : activeArgs.amountUsd != null
+              ? activeArgs.amountUsd
+              : activeArgs.maxUsd != null
+                ? activeArgs.maxUsd
+                : 0.06;
+        const amountAtomic =
+          sellerAmountMicros != null
+            ? String(sellerAmountMicros)
+            : String(Math.round(usd * 1_000_000));
+        const accept = {
+          ...(sellerAccept ?? okAccept),
+          amount: amountAtomic,
+        };
         res.writeHead(402, {
           "payment-required": b64({
             x402Version: 2,
@@ -415,6 +441,7 @@ export function callMcpToolSequence(
         return;
       }
       signs.push(1);
+      capturedPaymentHeader = typeof paid === "string" ? paid : Array.isArray(paid) ? paid[0] : String(paid ?? "");
       res.writeHead(200, {
         "payment-response": b64({
           success: true,
@@ -467,17 +494,29 @@ export function callMcpToolSequence(
         return;
       }
       if (url.includes("/resources/") && url.includes("/decision")) {
-        const usd = activeArgs.__sellerUsd != null ? activeArgs.__sellerUsd : 0.06;
+        const usd =
+          activeArgs.__sellerUsd != null
+            ? activeArgs.__sellerUsd
+            : activeArgs.maxUsd != null
+              ? activeArgs.maxUsd
+              : 0.06;
         const micros =
           sellerAmountMicros != null ? String(sellerAmountMicros) : String(Math.round(usd * 1_000_000));
-        const decision = await allowDecision(PAYEE, micros).json();
+        const decision = await vet402DecisionBody(decisionProfile, micros);
         res.writeHead(200, { "content-type": "application/json" });
         res.end(JSON.stringify({ ...decision, inputShapeHash: "c".repeat(64) }));
         return;
       }
       if (url.includes("/decision") || url.includes("/check")) {
-        const micros = String(Math.round((activeArgs.__sellerUsd ?? 0.06) * 1_000_000));
-        const decision = await allowDecision(PAYEE, micros).json();
+        const usd =
+          activeArgs.__sellerUsd != null
+            ? activeArgs.__sellerUsd
+            : activeArgs.maxUsd != null
+              ? activeArgs.maxUsd
+              : 0.06;
+        const micros =
+          sellerAmountMicros != null ? String(sellerAmountMicros) : String(Math.round(usd * 1_000_000));
+        const decision = await vet402DecisionBody(decisionProfile, micros);
         res.writeHead(200, { "content-type": "application/json" });
         res.end(JSON.stringify(decision));
         return;
@@ -582,7 +621,10 @@ export function callMcpToolSequence(
         sellerServer?.close();
         reject(new Error(`tools/call sequence timed out\n${err}`));
       }, timeoutMs);
+      let settled = false;
       const finish = () => {
+        if (settled) return;
+        settled = true;
         clearTimeout(timer);
         if (child.exitCode === null && !child.killed) child.kill();
         apiServer.close();
@@ -592,7 +634,7 @@ export function callMcpToolSequence(
           if (!line.trim()) continue;
           try {
             const msg = JSON.parse(line);
-            if (typeof msg.id === "number" && msg.id >= 2) {
+            if (typeof msg.id === "number" && msg.id >= 2 && msg.result) {
               const inner = JSON.parse(msg.result?.content?.[0]?.text ?? "{}");
               payloads[msg.id - 2] = inner;
             }
@@ -601,26 +643,15 @@ export function callMcpToolSequence(
           }
         }
         resolve({
-          results: payloads.map((payload) => ({ payload, stderr: err, signCount: signs.length })),
+          results: toolCalls.map((_, i) => {
+            const payload = payloads[i] ?? null;
+            return { payload, stderr: err, signCount: signs.length };
+          }),
           sellerUrl,
           stderr: err,
         });
       };
-      const tryFinish = () => {
-        let count = 0;
-        for (const line of out.split("\n")) {
-          if (!line.trim()) continue;
-          try {
-            const msg = JSON.parse(line);
-            if (typeof msg.id === "number" && msg.id >= 2 && msg.result) count += 1;
-          } catch {
-            /* ignore */
-          }
-        }
-        if (count >= toolCalls.length) finish();
-      };
-      child.stdout.on("data", tryFinish);
-      child.on("close", tryFinish);
+      child.on("close", finish);
     };
 
     apiServer = createServer(apiHandler);

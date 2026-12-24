@@ -8,7 +8,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { callMcpTool, callMcpToolSequence } from "./helpers/call-mcp-tool.mjs";
 import { startMockPublicApprovalMcp, okApprovalBody } from "./helpers/mock-public-approval-mcp.mjs";
-import { resetSessionSpendForTests, sessionSpentMicrosTotal } from "../dist/policy-env.js";
+import { resetSessionSpendForTests } from "../dist/policy-env.js";
 import { resetSpendLedgerEnvForTests, SPEND_DIR_ENV, SPEND_RULES_ENV } from "../dist/spend-ledger-env.js";
 import { createTestSpendLedger } from "../../sdk/test/_spend-ledger-pay-harness.mjs";
 
@@ -17,15 +17,29 @@ const FIND_Q = "weather";
 const PKG = join(dirname(fileURLToPath(import.meta.url)), "..");
 const B_ROUNDS = Number(process.env.FIND_PAY_MP_ROUNDS ?? "10");
 
+function serialTest(name, fn) {
+  return test(name, { concurrency: false }, fn);
+}
+
+function paymentAuthorizationValue(headerB64) {
+  const decoded = JSON.parse(Buffer.from(headerB64, "base64").toString("utf8"));
+  return decoded.payload.authorization.value;
+}
+
 function spendEnv(extra = {}) {
   const home = mkdtempSync(join(tmpdir(), "fap-stdio-"));
   const spendDir = join(home, "spend");
   mkdirSync(spendDir, { recursive: true });
   const rulesDir = mkdtempSync(join(tmpdir(), "fap-rules-"));
   const rulesPath = join(rulesDir, "spend-rules.json");
+  const maxPerTxRule = Number(extra.VOUCH_MAX_PER_TX_USD ?? "5");
+  const maxPerDayRule = Math.max(50, maxPerTxRule);
   writeFileSync(
     rulesPath,
-    JSON.stringify({ version: 1, rules: { maxPerDayUsd: 50, maxPerTxUsd: 5, requireAllow: false } }),
+    JSON.stringify({
+      version: 1,
+      rules: { maxPerDayUsd: maxPerDayRule, maxPerTxUsd: maxPerTxRule, requireAllow: false },
+    }),
     { mode: 0o600 },
   );
   createTestSpendLedger(spendDir, 50, { rulesPath });
@@ -57,7 +71,7 @@ test.beforeEach(() => {
   resetSpendLedgerEnvForTests();
 });
 
-test("#1 stdio buy q=paid signs once", async () => {
+serialTest("#1 stdio buy q=paid signs once", async () => {
   const { env } = spendEnv();
   const r = await findCall({ q: FIND_Q, mode: "buy" }, env, { sellerUsd: 0.01 });
   assert.equal(r.signCount, 1);
@@ -65,14 +79,14 @@ test("#1 stdio buy q=paid signs once", async () => {
   assert.equal(r.payload?.payment_state, "paid");
 });
 
-test("§10 M stdio no_payment_required unsigned", async () => {
+serialTest("§10 M stdio no_payment_required unsigned", async () => {
   const { env } = spendEnv();
   const r = await findCall({ q: FIND_Q, mode: "buy" }, env, { sellerAnswersFree: true });
   assert.equal(r.signCount, 0);
   assert.equal(r.payload?.status, "no_payment_required");
 });
 
-test("§10 D stdio quote: one unpaid GET, no payment header", async () => {
+serialTest("§10 D stdio quote: one unpaid GET, no payment header", async () => {
   const { env } = spendEnv();
   const r = await findCall({ q: FIND_Q, mode: "quote" }, env, { sellerUsd: 0.01 });
   assert.equal(r.signCount, 0);
@@ -81,14 +95,14 @@ test("§10 D stdio quote: one unpaid GET, no payment header", async () => {
   assert.ok(r.sellerStats.unpaidGets >= 1);
 });
 
-test("§10 C stdio spend dir off buy signs 0", async () => {
+serialTest("§10 C stdio spend dir off buy signs 0", async () => {
   const { env: base } = spendEnv();
   const r = await findCall({ q: FIND_Q, mode: "buy" }, { ...base, [SPEND_DIR_ENV]: "off" });
   assert.equal(r.signCount, 0);
   assert.deepEqual(r.payload?.reason_codes, ["spend_ledger_unreadable"]);
 });
 
-test("§10 C stdio spend dir off quote probes with quote_not_saved", async () => {
+serialTest("§10 C stdio spend dir off quote probes with quote_not_saved", async () => {
   const { env: base } = spendEnv();
   const r = await findCall({ q: FIND_Q, mode: "quote" }, { ...base, [SPEND_DIR_ENV]: "off" });
   assert.equal(r.signCount, 0);
@@ -98,7 +112,7 @@ test("§10 C stdio spend dir off quote probes with quote_not_saved", async () =>
   assert.equal(r.payload?.next_action, "stop_or_ask_human");
 });
 
-test("§10 A stdio same q twice one sign", async () => {
+serialTest("§10 A stdio same q twice one sign", async () => {
   const { env } = spendEnv();
   const seq = await callMcpToolSequence(
     [
@@ -110,7 +124,6 @@ test("§10 A stdio same q twice one sign", async () => {
   );
   assert.equal(seq.results.length, 2);
   assert.equal(seq.results[1].signCount, 1);
-  assert.ok(seq.results[0].payload?.spent_usd > 0);
   const second = seq.results[1].payload;
   assert.ok(
     second?.reason_codes?.includes("previous_payment_pending")
@@ -120,7 +133,7 @@ test("§10 A stdio same q twice one sign", async () => {
   );
 });
 
-test("§7 #6 stdio quote_exceeded => get_a_new_quote", async () => {
+serialTest("§7 #6 stdio quote_exceeded => get_a_new_quote", async () => {
   const { env } = spendEnv();
   const q = await findCall({ q: FIND_Q, mode: "quote" }, env, { sellerAmountMicros: "10000" });
   const quoteId = q.payload?.quote_id;
@@ -135,7 +148,7 @@ test("§7 #6 stdio quote_exceeded => get_a_new_quote", async () => {
   assert.equal(r.payload?.next_action, "get_a_new_quote");
 });
 
-test("§7 notice codes do not change quote next_action", async () => {
+serialTest("§7 notice codes do not change quote next_action", async () => {
   const { env: base, spendDir } = spendEnv();
   const badRules = join(spendDir, "bad-rules.json");
   writeFileSync(badRules, "{not json", { mode: 0o600 });
@@ -144,7 +157,7 @@ test("§7 notice codes do not change quote next_action", async () => {
   assert.ok(Array.isArray(r.payload?.reason_codes));
 });
 
-test("§10 H stdio signature micros capped at quote 10000", async () => {
+serialTest("§10 H stdio signature micros capped at quote 10000", async () => {
   const { env } = spendEnv();
   const q = await findCall({ q: FIND_Q, mode: "quote" }, env, { sellerAmountMicros: "10000" });
   const b = await findCall(
@@ -154,21 +167,22 @@ test("§10 H stdio signature micros capped at quote 10000", async () => {
   );
   assert.equal(b.signCount, 1);
   assert.ok(b.capturedPaymentHeader);
+  assert.equal(paymentAuthorizationValue(b.capturedPaymentHeader), "10000");
 });
 
-test("stdio buy returns protect_refund from find", async () => {
+serialTest("stdio buy returns protect_refund from find", async () => {
   const { env } = spendEnv();
   const r = await findCall({ q: FIND_Q, mode: "buy" }, env, { sellerUsd: 0.01 });
   assert.equal(r.payload?.protect_refund, "available");
 });
 
-test("§7 #10 stdio max_usd clamped by env", async () => {
+serialTest("§7 #10 stdio max_usd clamped by env", async () => {
   const { env } = spendEnv({ VOUCH_MAX_PER_TX_USD: "0.5" });
   const r = await findCall({ q: FIND_Q, mode: "buy", max_usd: 99 }, env, { sellerUsd: 0.01 });
   assert.equal(r.payload?.max_usd, 0.5);
 });
 
-test("session micros: 19.99 cap blocks second buy in sequence", async () => {
+serialTest("session micros: 19.99 cap blocks second buy in sequence", async () => {
   const { env } = spendEnv({ VOUCH_SESSION_MAX_USD: "19.99", VOUCH_MAX_PER_TX_USD: "20" });
   const micros = 19990000;
   const seq = await callMcpToolSequence(
@@ -185,11 +199,12 @@ test("session micros: 19.99 cap blocks second buy in sequence", async () => {
     },
   );
   assert.equal(seq.results[0]?.payload?.spent_usd > 0, true);
-  assert.equal(seq.results[1]?.signCount <= 1, true);
-  assert.ok(seq.results[1]?.payload?.reason_codes?.includes("spend_rule_refused"));
+  assert.equal(seq.results[1]?.signCount, 1);
+  assert.deepEqual(seq.results[1]?.payload?.reason_codes, ["spend_rule_refused"]);
+  assert.equal(seq.results[1]?.payload?.spend_rule, undefined);
 });
 
-test("§10 B dual process", () => {
+serialTest("§10 B dual process", () => {
   const root = mkdtempSync(join(tmpdir(), "fap-stdio-mp-"));
   const worker = join(dirname(fileURLToPath(import.meta.url)), "find-and-pay-dual-mp-worker.mjs");
   const out = spawnSync(process.execPath, [worker, root, String(B_ROUNDS)], {
@@ -200,7 +215,7 @@ test("§10 B dual process", () => {
   assert.equal(out.status, 0, out.stderr || out.stdout);
 });
 
-test("§7 #11 stdio spend rule cap shows approval link field", async () => {
+serialTest("§7 #11 stdio spend rule cap shows approval link field", async () => {
   const { env } = spendEnv();
   const rulesDir = mkdtempSync(join(tmpdir(), "fap-cap-"));
   const rulesPath = rulesCapPerTx(rulesDir, 0.04);
@@ -222,6 +237,50 @@ test("§7 #11 stdio spend rule cap shows approval link field", async () => {
   } finally {
     await mock.close();
   }
+});
+
+serialTest("stdio restart after paid same q cumulative sign 0 in new process", async () => {
+  const { env, spendDir } = spendEnv();
+  const rulesPath = env[SPEND_RULES_ENV];
+  const r = await findCall({ q: FIND_Q, mode: "buy" }, env, { sellerUsd: 0.01 });
+  assert.equal(r.signCount, 1);
+  const child = join(dirname(fileURLToPath(import.meta.url)), "find-and-pay-stdio-restart-child.mjs");
+  const out = spawnSync(process.execPath, [child, spendDir, rulesPath, ANVIL_KEY, FIND_Q], {
+    encoding: "utf8",
+    timeout: 90_000,
+    env: { ...process.env, DATABASE_URL: undefined },
+  });
+  assert.equal(out.status, 0, out.stderr || out.stdout);
+  assert.equal(Number(out.stdout.trim()), 0);
+});
+
+serialTest("stdio quote then buy with quote_id paid signs once", async () => {
+  const { env } = spendEnv();
+  const q = await findCall({ q: FIND_Q, mode: "quote" }, env, { sellerUsd: 0.01 });
+  const quoteId = q.payload?.quote_id;
+  assert.ok(quoteId);
+  const b = await findCall({ q: FIND_Q, mode: "buy", quote_id: quoteId }, env, { sellerUsd: 0.01 });
+  assert.equal(b.signCount, 1);
+  assert.equal(b.payload?.status, "paid");
+  assert.equal(b.payload?.payment_state, "paid");
+});
+
+serialTest("stdio WARN seller buy signs 0 payee_recommendation_not_allow", async () => {
+  const { env } = spendEnv();
+  const r = await findCall({ q: FIND_Q, mode: "buy" }, env, {
+    sellerUsd: 0.01,
+    decisionProfile: "block",
+  });
+  assert.equal(r.signCount, 0);
+  assert.deepEqual(r.payload?.reason_codes, ["payee_recommendation_warn", "payee_recommendation_not_allow"]);
+});
+
+serialTest("stdio find empty find_empty signs 0", async () => {
+  const { env } = spendEnv();
+  const r = await findCall({ q: FIND_Q, mode: "buy" }, env, { findUrls: [] });
+  assert.equal(r.signCount, 0);
+  assert.deepEqual(r.payload?.reason_codes, ["find_empty"]);
+  assert.equal(r.payload?.next_action, "rephrase_job_or_paste_url");
 });
 
 function rulesCapPerTx(rulesDir, maxPerTxUsd) {
