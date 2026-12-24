@@ -101,6 +101,12 @@ export function signupKeylessDailyLine(): string | null {
   );
 }
 
+/** What a free key gets a caller that runs on a server: one sentence for the top of /signup. */
+export function signupKeylessDailyPreface(): string | null {
+  if (!keylessDailyEnabled()) return null;
+  return "They skip the keyless limit of " + KEYLESS_DAILY_FREE_LIMIT + " free calls a day per IP.";
+}
+
 /** Fragment after the keyless per-minute sentence on the post-signup screen. */
 export function signupKeylessDailySuccessFragment(): string | null {
   if (!keylessDailyEnabled()) return null;

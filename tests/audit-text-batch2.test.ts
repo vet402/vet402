@@ -92,7 +92,8 @@ test("A-07 gates a payment on getDecision and does not pay from the wallet score
   assert.equal(readme.includes("`getDecision` needs a key"), false);
   assert.equal(readme.includes("Both are"), false);
   const signup = read("src/app/signup/SignupPageClient.tsx");
-  assert.match(signup, /Get a free API key for keyed calls\. Checking a seller needs no key\./);
+  assert.match(signup, /Get a free API key for calls from your server\./);
+  assert.match(signup, /Seller checks need no key\./);
   assert.match(signup, /The observatory, a resource decision, and payee lookup/);
   assert.equal(signup.includes("Score a payee before you pay"), false);
   assert.match(signup, /FirstCallSnippets/);
