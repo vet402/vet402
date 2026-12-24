@@ -5,11 +5,12 @@ import { PgDialect } from "drizzle-orm/pg-core";
 import { l0Coverage7dQueueClassSql } from "@/lib/observatory/l0-coverage7d";
 import { fillPriorityByDomain } from "@/lib/observatory/reprobe-priority";
 
-test("列の先頭: 未測定は窓の外の古い測定より前の段", () => {
+test("列の先頭: 購入済み未 L0 の段が最初・未測定は窓の外の古い測定より前", () => {
   const qs = new PgDialect().sqlToQuery(l0Coverage7dQueueClassSql()).sql.replace(/\s+/g, " ");
+  const paid = qs.indexOf("THEN -1");
   const never = qs.indexOf("WHEN lp.last_probed_at IS NULL THEN 1");
   const older = qs.indexOf("WHEN NOT COALESCE(lp.last_probed_at > now() - interval '7 days', false) THEN 2");
-  assert.ok(never >= 0 && older > never, qs);
+  assert.ok(paid >= 0 && never > paid && older > never, qs);
 });
 
 test("coverage の ORDER BY: hostSpread のあと 30 日受取（同順位の重み）", async () => {
