@@ -2,6 +2,7 @@
 import "./helpers/css-module-stub";
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { keyedFirstCallDecisionCurl, keyedFirstCallHostedMcpJson } from "@/lib/docs/signup-first-call";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { createElement } from "react";
@@ -28,7 +29,8 @@ test("pickCeloPublicExample is null without a database", async () => {
 });
 
 test("issuance mail without a Celo example matches the previous body", () => {
-  const baseline = [
+  const siteUrl = "https://vet402.com";
+  const expected = [
     "Hi,",
     "",
     "Here is how to make a first keyed call with the API key you just created.",
@@ -36,12 +38,19 @@ test("issuance mail without a Celo example matches the previous body", () => {
     "Paste the full secret you copied on screen wherever this message says YOUR_KEY.",
     "",
     "One line (resolve, then decision):",
-    `curl -H "Authorization: Bearer YOUR_KEY" "https://vet402.com/api/v1/decision?url=${encodeURIComponent("https://api.exa.ai/search")}&method=POST"`,
+    keyedFirstCallDecisionCurl("YOUR_KEY", siteUrl),
     "",
     "MCP client config (Cursor or Claude Desktop, HTTP transport):",
-  ];
-  const mail = buildKeyIssuanceMail({ siteUrl: "https://vet402.com" });
-  for (const line of baseline) assert.ok(mail.text.includes(line), line);
+    keyedFirstCallHostedMcpJson("YOUR_KEY", siteUrl),
+    "",
+    `More examples: ${siteUrl}/docs/api#quickstart`,
+    "",
+    "If you did not create this key, you can ignore this email.",
+    "",
+    "vet402",
+  ].join("\n");
+  const mail = buildKeyIssuanceMail({ siteUrl });
+  assert.equal(mail.text, expected);
   assert.doesNotMatch(mail.text, /On Celo:/);
 });
 

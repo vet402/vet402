@@ -178,12 +178,47 @@ if (!TEST_DB) {
     await probe(retestId, "pass");
     await purchase(retestId);
 
+    // payTo だけが購入と違う出品（ほかは全部そろっている）
+    const payToId = await endpoint({
+      key: "payto",
+      url: "https://celo-example-payto.example/p",
+      payTo: "0x000000000000000000000000000000000000d0d0",
+    });
+    await probe(payToId, "pass");
+    await purchase(payToId, { daysAgo: 0 });
+
     assert.equal((await decision(allowId)).recommendation, "ALLOW");
     assert.equal((await decision(blockId)).recommendation, "BLOCK");
 
     const picked = await pickCeloPublicExample();
     assert.ok(picked);
     assert.equal(picked!.observatoryId, allowId);
+  });
+
+  test("a candidate that answers WARN or no verdict is skipped even when its rows qualify", async () => {
+    const { allowListing, purchase } = await setup();
+    const allowId = await allowListing("good", "https://celo-example-good.example/p");
+    const warnId = await allowListing("warn", "https://celo-example-warn.example/p");
+    const nullId = await allowListing("null", "https://celo-example-null.example/p");
+    await purchase(warnId, { daysAgo: 0 });
+    await purchase(nullId, { daysAgo: 1 });
+    const asked: string[] = [];
+    setCeloPublicExampleTestHooks({
+      checkSeller: async (deps, input) => {
+        asked.push(input.url);
+        const out = await checkSeller(deps, input);
+        if (input.url.includes("-warn.")) return { ...out, recommendation: "WARN" };
+        if (input.url.includes("-null.")) return { ...out, recommendation: null };
+        return out;
+      },
+    });
+    try {
+      const picked = await pickCeloPublicExample();
+      assert.equal(picked?.observatoryId, allowId);
+      assert.equal(asked.length, 3, "the two newer candidates were asked first");
+    } finally {
+      setCeloPublicExampleTestHooks(null);
+    }
   });
 
   test("the example curl url, method and network yield ALLOW from the same path as GET /api/v1/decision", async () => {
