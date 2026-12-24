@@ -51,11 +51,31 @@ function evmUsedRpcHandler() {
         headers: new Map(),
       };
     }
+    if (method === "eth_getBlockByNumber") {
+      return {
+        ok: true,
+        status: 200,
+        json: async () => ({
+          jsonrpc: "2.0",
+          id: 1,
+          result: { timestamp: `0x${Math.floor(Date.now() / 1000).toString(16)}`, number: "0x100" },
+        }),
+        headers: new Map(),
+      };
+    }
     if (method === "eth_blockNumber") {
       return {
         ok: true,
         status: 200,
         json: async () => ({ jsonrpc: "2.0", id: 1, result: "0x" + (1_000_000).toString(16) }),
+        headers: new Map(),
+      };
+    }
+    if (method === "eth_call") {
+      return {
+        ok: true,
+        status: 200,
+        json: async () => ({ jsonrpc: "2.0", id: 1, result: `0x${"0".repeat(63)}1` }),
         headers: new Map(),
       };
     }
@@ -224,10 +244,13 @@ if (mode === "por_no_ledger") {
   process.stdout.write(again.signed ? "1" : "0");
   process.stdout.write("|");
   process.stdout.write(again.reasonCodes?.join(",") ?? "");
+  process.stdout.write("|");
+  process.stdout.write(again.status);
 } else if (mode === "find_and_pay_round2") {
   resetPaymentGuardForTests();
   const ledger2 = createTestSpendLedger(dir, Number(settings.maxPerDay ?? 5));
   const w2 = world({ [SAFE_C]: allowSeller(2) });
+  let nextCandidateSellerFetches = 0;
   const findFetch2 = async (input, init) => {
     const url = String(input instanceof Request ? input.url : input);
     if (url.includes("/api/v1/find")) {
@@ -236,6 +259,7 @@ if (mode === "por_no_ledger") {
         headers: { "content-type": "application/json" },
       });
     }
+    if (url === SAFE_C || url.startsWith(`${SAFE_C}?`)) nextCandidateSellerFetches += 1;
     return w2.fetchImpl(input, init);
   };
   const again = await findAndPay({ q: "ledger-job" }, undefined, {
@@ -252,6 +276,30 @@ if (mode === "por_no_ledger") {
   process.stdout.write(again.signed ? "1" : "0");
   process.stdout.write("|");
   process.stdout.write(again.reasonCodes?.join(",") ?? "");
+  process.stdout.write("|");
+  process.stdout.write(again.status);
+  process.stdout.write("|");
+  process.stdout.write(String(nextCandidateSellerFetches));
+} else if (mode === "safe_pay_settled_retry") {
+  resetPaymentGuardForTests();
+  const ledger2 = createTestSpendLedger(dir, Number(settings.maxPerDay ?? 5));
+  const reqKey = requestKeySalt(requestKeyLabel);
+  const { fetch } = payFetch({ rpcUrl, rpcHandler: evmUsedRpcHandler() });
+  const signsLocal = [];
+  const again = await safePay(RESOURCE, undefined, {
+    account: countedEvmAccount(signsLocal),
+    fetch,
+    spendLedger: ledger2,
+    idempotencyKey: reqKey,
+    rpcUrl,
+    chainCheckMs: 0,
+    allowWarn: true,
+  });
+  process.stdout.write(String(signsLocal.length));
+  process.stdout.write("|");
+  process.stdout.write(again.status);
+  process.stdout.write("|");
+  process.stdout.write(again.paymentState);
 } else if (mode === "svm_trunc_retry") {
   resetPaymentGuardForTests();
   const { keypairFromSeedFill } = await import("./_solana-keypair.mjs");

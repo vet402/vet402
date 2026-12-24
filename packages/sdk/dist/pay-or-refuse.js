@@ -1662,25 +1662,16 @@ function earlierPaymentFromLedgerRow(row, callProfile) {
     return rowProfile === null ? null : journalRecordFromSpendLedgerRow(row, rowProfile);
 }
 function payOrRefuseFromLedgerRefusal(refusal, base, callProfile) {
+    if (refusal.code !== "previous_payment_settled" && refusal.code !== "previous_payment_pending") {
+        return base;
+    }
     const row = refusal.pendingRow;
-    if (refusal.code === "previous_payment_settled") {
-        return {
-            ...base,
-            paymentState: "paid",
-            previousPayment: row === undefined ? null : earlierPaymentFromLedgerRow(row, callProfile),
-        };
-    }
-    if (refusal.code === "previous_payment_pending") {
-        const previousPayment = row === undefined || row.evm === null ? null : earlierPaymentFromLedgerRow(row, callProfile);
-        const nonce = row?.svm?.memo !== undefined && row.evm === null ? row.svm.memo : null;
-        return {
-            ...base,
-            paymentState: "may_have_paid",
-            previousPayment,
-            ...(nonce === null ? {} : { nonce }),
-        };
-    }
-    return base;
+    const previousPayment = row === undefined || row.evm === null ? null : earlierPaymentFromLedgerRow(row, callProfile);
+    return {
+        ...base,
+        paymentState: refusal.code === "previous_payment_settled" ? "paid" : "may_have_paid",
+        previousPayment,
+    };
 }
 function resultFromSpendLedgerRefusal(refusal, refused, callProfile) {
     const withRule = refusal.code === "spend_rule_refused" && refusal.spendRule !== undefined

@@ -2331,25 +2331,17 @@ function payOrRefuseFromLedgerRefusal(
   base: PayOrRefuseResult,
   callProfile: ChainProfile,
 ): PayOrRefuseResult {
+  if (refusal.code !== "previous_payment_settled" && refusal.code !== "previous_payment_pending") {
+    return base;
+  }
   const row = refusal.pendingRow;
-  if (refusal.code === "previous_payment_settled") {
-    return {
-      ...base,
-      paymentState: "paid",
-      previousPayment: row === undefined ? null : earlierPaymentFromLedgerRow(row, callProfile),
-    };
-  }
-  if (refusal.code === "previous_payment_pending") {
-    const previousPayment = row === undefined || row.evm === null ? null : earlierPaymentFromLedgerRow(row, callProfile);
-    const nonce = row?.svm?.memo !== undefined && row.evm === null ? row.svm.memo : null;
-    return {
-      ...base,
-      paymentState: "may_have_paid",
-      previousPayment,
-      ...(nonce === null ? {} : { nonce }),
-    };
-  }
-  return base;
+  const previousPayment =
+    row === undefined || row.evm === null ? null : earlierPaymentFromLedgerRow(row, callProfile);
+  return {
+    ...base,
+    paymentState: refusal.code === "previous_payment_settled" ? "paid" : "may_have_paid",
+    previousPayment,
+  };
 }
 
 function resultFromSpendLedgerRefusal(

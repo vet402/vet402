@@ -434,12 +434,16 @@ test("entry payOrRefuse writes one ledger row", async () => {
 test("§7 test 4: SIGKILL after reserve (wallet called) → retry same request signs 0", { timeout: 30_000 }, async () => {
   const dir = freshDir("slp4-");
   const label = "kill-after-reserve";
-  await spawnKillAtMarker({ mode: "hang_at_wallet", dir, requestKeyLabel: label }, "MARKER_WALLET\n");
-  const retry = runWorker({ mode: "after_kill_retry", dir, requestKeyLabel: label });
+  const cap = { maxPerDay: "5" };
+  await spawnKillAtMarker({ mode: "hang_at_wallet", dir, requestKeyLabel: label, ...cap }, "MARKER_WALLET\n");
+  const retry = runWorker({ mode: "after_kill_retry", dir, requestKeyLabel: label, ...cap });
   assert.equal(retry.status, 0, retry.stderr);
-  assert.equal(Number(retry.stdout.split("|")[0]), 0);
-  assert.equal(retry.stdout.split("|")[1], "0");
+  const retryParts = retry.stdout.split("|");
+  assert.equal(Number(retryParts[0]), 0);
+  assert.equal(retryParts[1], "0");
+  assert.ok(retryParts[2]?.includes("previous_payment_pending"), retryParts[2]);
   const file = parseSpendLedgerFile(JSON.parse(readFileSync(join(dir, "ledger-v1.json"), "utf8")));
+  assert.equal(file.rows.some((row) => row.state === "reserved"), true);
   assert.equal(sumLedgerMicrosInDay(file.rows, Date.now()) > 0n, true);
 });
 
@@ -515,6 +519,10 @@ test("§7 EVM sign send then truncated answer → restart signs 0, row unknown",
   });
   assert.equal(signs.length, 1);
   assert.equal(r2.signed, false);
+  assert.equal(r2.paymentState, "may_have_paid");
+  assert.equal(r2.nonce, null);
+  assert.ok(r2.previousPayment);
+  assert.equal(r2.previousPayment.nonce, signs[0]);
 });
 
 test("§7 test 6: SIGKILL after send with chain used → previous_payment_settled", { timeout: 30_000 }, async () => {
@@ -572,12 +580,79 @@ test("§7 test 6: SIGKILL after send with chain used → previous_payment_settle
     chainCheckMs: 0,
   });
   assert.equal(signs.length, 0);
+  assert.equal(r.signed, false);
+  assert.equal(r.paymentState, "paid");
+  assert.equal(r.nonce, null);
   assert.equal(r.decision.reason_codes.includes("previous_payment_settled"), true);
   const file = parseSpendLedgerFile(JSON.parse(readFileSync(join(dir, "ledger-v1.json"), "utf8")));
   const row = file.rows.find((r) => r.state === "settled");
   assert.ok(row);
   assert.equal(row.delivered, false);
+  assert.ok(r.previousPayment);
+  assert.equal(r.previousPayment.nonce, row.evm.nonce);
   assert.equal(sumLedgerMicrosInDay(file.rows, Date.now()) > 0n, true);
+});
+
+test("safePay maps ledger previous_payment_settled to already_paid", async () => {
+  const dir = freshDir("slp-sp-settled-");
+  const ledger = createTestSpendLedger(dir, 5);
+  const w = world({ [RESOURCE]: allowSeller(0) });
+  const payer = String(w.signer.address);
+  const idem = requestKeySalt("sp-settled");
+  const requestKey = await paymentRequestKey({
+    idempotencyKey: idem,
+    network: "eip155:8453",
+    payer,
+    resource: RESOURCE,
+    request: { method: "GET", body: null },
+  });
+  const ledgerKey = await spendLedgerRequestKey(requestKey, true, "eip155:8453", payer);
+  writeFileSync(
+    join(dir, "ledger-v1.json"),
+    JSON.stringify({
+      version: 1,
+      rulesSeen: true,
+      rows: [
+        {
+          id: crypto.randomUUID(),
+          state: "settled",
+          kind: "payment",
+          at: Date.now(),
+          updatedAt: Date.now(),
+          amountMicros: "10000",
+          network: "eip155:8453",
+          testnet: false,
+          payer,
+          payTo: payToOf(0),
+          asset: USDC,
+          host: new URL(RESOURCE).hostname,
+          resourceId: "a".repeat(64),
+          requestKey: ledgerKey,
+          named: true,
+          jobKeys: [],
+          evm: { nonce: "0x" + "ee".repeat(32), validAfter: "0", validBefore: "9999999999" },
+          svm: null,
+          txHash: "0x" + "55".repeat(32),
+          delivered: false,
+          tool: null,
+        },
+      ],
+    }),
+    { mode: 0o600 },
+  );
+  writeFileSync(join(dir, "initialized"), `${Date.now()}\n`, { mode: 0o600 });
+  resetPaymentGuardForTests();
+  const sp = await safePay(RESOURCE, undefined, {
+    account: w.signer,
+    fetch: w.fetchImpl,
+    spendLedger: ledger,
+    idempotencyKey: idem,
+    rpcUrl: RPC_TEST,
+    chainCheckMs: 0,
+  });
+  assert.equal(w.seen.eip3009.length, 0);
+  assert.equal(sp.status, "already_paid");
+  assert.equal(sp.paymentState, "paid");
 });
 
 test("§7 test 7: after kill-at-wallet, expired unused on chain → one signature", { timeout: 30_000 }, async () => {
@@ -697,6 +772,7 @@ test("§7 test 21: safePay alt seller truncated answer → restart reversed → 
   const retry21 = retry.stdout.split("|");
   assert.equal(Number(retry21[0]), 0);
   assert.ok(retry21[2]?.includes("previous_payment_pending"), retry21[2]);
+  assert.equal(retry21[3], "authorization_pending");
 });
 
 test("§7 test 22: Solana with rules enforced and unwritable ledger → wallet never called", async () => {
@@ -877,12 +953,165 @@ test("§7 test 23: Solana sign then truncated answer → restart same request si
     rpcUrl: "https://rpc.solana.example/",
   });
   assert.equal(signs.length, 1);
-  const retry = runWorker({ mode: "svm_trunc_retry", dir, idempotencyKey: idem });
-  assert.equal(retry.status, 0, retry.stderr);
-  const retry23 = retry.stdout.split("|");
-  assert.equal(Number(retry23[0]), 0);
-  assert.equal(retry23[1], "0");
-  assert.ok(retry23[2]?.includes("previous_payment_pending"), retry23[2]);
+  resetPaymentGuardForTests();
+  const r2 = await payOrRefuse({
+    payee: SVM_PAYEE,
+    resource: SVM_RESOURCE,
+    amountUsd: 0.02,
+    svm: { account, rpcUrl: "https://rpc.solana.example/" },
+    fetch,
+    policy: { evidence: { minL1Deliveries: 1, source: "vet402" }, skipVerifiedTermsCheck: true },
+    spendLedger: ledger,
+    idempotencyKey: idem,
+    rpcUrl: "https://rpc.solana.example/",
+  });
+  assert.equal(signs.length, 1);
+  assert.equal(r2.signed, false);
+  assert.equal(r2.nonce, null);
+  assert.equal(r2.previousPayment, null);
+  assert.equal(r2.paymentState, "may_have_paid");
+  assert.ok(r2.decision.reason_codes.includes("previous_payment_pending"));
+});
+
+test("Solana ledger settled refusal: paid state without nonce or previousPayment", async () => {
+  const dir = freshDir("slp-svm-settled-");
+  const ledger = createTestSpendLedger(dir, 5);
+  const payer = await keypairFromSeedFill(3);
+  const SVM_PAYEE = (await keypairFromSeedFill(8)).publicKey.toBase58();
+  const FEE_PAYER = (await keypairFromSeedFill(10)).publicKey.toBase58();
+  const BLOCKHASH = (await keypairFromSeedFill(4)).publicKey.toBase58();
+  const SVM_RESOURCE = "https://sol-settled-ledger.example/api/v1/x";
+  const SOLANA_MAINNET = "solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp";
+  const idem = requestKeySalt("svm-settled-ledger");
+  const payerAddr = payer.publicKey.toBase58();
+  const requestKey = await paymentRequestKey({
+    idempotencyKey: idem,
+    network: SOLANA_MAINNET,
+    payer: payerAddr,
+    resource: SVM_RESOURCE,
+    request: { method: "GET", body: null },
+  });
+  const ledgerKey = await spendLedgerRequestKey(requestKey, true, SOLANA_MAINNET, payerAddr);
+  const svmMemo = "memo-settled-ledger-test";
+  writeFileSync(
+    join(dir, "ledger-v1.json"),
+    JSON.stringify({
+      version: 1,
+      rulesSeen: true,
+      rows: [
+        {
+          id: crypto.randomUUID(),
+          state: "settled",
+          kind: "payment",
+          at: Date.now(),
+          updatedAt: Date.now(),
+          amountMicros: "20000",
+          network: SOLANA_MAINNET,
+          testnet: false,
+          payer: payer.publicKey.toBase58(),
+          payTo: SVM_PAYEE,
+          asset: "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v",
+          host: "sol-settled-ledger.example",
+          resourceId: RESOURCE_ID,
+          requestKey: ledgerKey,
+          named: false,
+          jobKeys: [],
+          evm: null,
+          svm: {
+            memo: svmMemo,
+            messageB64: "dGVzdA==",
+            lastValidBlockHeight: 100,
+            signedSlot: 1,
+          },
+          txHash: "5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp",
+          delivered: false,
+          sent: true,
+          tool: null,
+        },
+      ],
+    }),
+    { mode: 0o600 },
+  );
+  writeFileSync(join(dir, "initialized"), `${Date.now()}\n`, { mode: 0o600 });
+  const solAccept = {
+    scheme: "exact",
+    network: SOLANA_MAINNET,
+    amount: "20000",
+    asset: "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v",
+    payTo: SVM_PAYEE,
+    maxTimeoutSeconds: 60,
+    extra: { feePayer: FEE_PAYER },
+  };
+  const signs = [];
+  const fetch = withAutoResolve(async (url, init) => {
+    const u = String(url);
+    if (u.includes("/decision")) {
+      return {
+        ok: true,
+        status: 200,
+        json: async () => ({
+          subject: { type: "resource", id: RESOURCE_ID },
+          role: "payer",
+          recommendation: "ALLOW",
+          reason_codes: ["l0_pass"],
+          facts: { l0: { status: "pass" }, l1: { n_delivered: 3, n_attempts: 3 }, l2: { status: "undeclared" } },
+          evidence: [],
+          degraded: false,
+          policy: "allow_only",
+          rules_version: "2026-09-02.1",
+          ...decisionFreshness(),
+          verified_terms: defaultVerifiedTerms(SVM_PAYEE, "20000", solAccept.asset, SOLANA_MAINNET),
+        }),
+        headers: new Map(),
+      };
+    }
+    if (u.includes("/resolve")) {
+      return { ok: true, status: 200, json: async () => ({ resource: { resource_id: RESOURCE_ID } }), headers: new Map() };
+    }
+    if (u === "https://rpc.solana.example/") {
+      return {
+        ok: true,
+        status: 200,
+        json: async () => ({ jsonrpc: "2.0", id: 1, result: { context: { slot: 1 }, value: { blockhash: BLOCKHASH, lastValidBlockHeight: 100 } } }),
+        headers: new Map(),
+      };
+    }
+    if (u.startsWith(SVM_RESOURCE)) {
+      return {
+        ok: false,
+        status: 402,
+        json: async () => ({}),
+        headers: new Map([["payment-required", Buffer.from(JSON.stringify({ x402Version: 2, accepts: [solAccept] })).toString("base64")]]),
+      };
+    }
+    throw new Error(`unexpected fetch: ${u}`);
+  });
+  const account = {
+    address: payer.publicKey.toBase58(),
+    signTransaction: async (tx) => {
+      signs.push("signed");
+      await tx.sign([payer]);
+      return tx;
+    },
+  };
+  resetPaymentGuardForTests();
+  const r = await payOrRefuse({
+    payee: SVM_PAYEE,
+    resource: SVM_RESOURCE,
+    amountUsd: 0.02,
+    svm: { account, rpcUrl: "https://rpc.solana.example/" },
+    fetch,
+    policy: { evidence: { minL1Deliveries: 1, source: "vet402" }, skipVerifiedTermsCheck: true },
+    spendLedger: ledger,
+    idempotencyKey: idem,
+    rpcUrl: "https://rpc.solana.example/",
+  });
+  assert.equal(signs.length, 0);
+  assert.equal(r.signed, false);
+  assert.equal(r.nonce, null);
+  assert.equal(r.previousPayment, null);
+  assert.equal(r.paymentState, "paid");
+  assert.ok(r.decision.reason_codes.includes("previous_payment_settled"));
 });
 
 test("entry pay writes one ledger row", async () => {
@@ -1176,24 +1405,34 @@ test("findAndPay B signs truncated → restart only C still signs 0 with jobKeys
     }
     return w.fetchImpl(input, init);
   };
+  const signatureStore = createFindAndPaySignatureStore();
   resetPaymentGuardForTests();
   await findAndPay({ q: "ledger-job" }, undefined, {
     account: w.signer,
     fetch: findFetch,
-    signatureStore: createFindAndPaySignatureStore(),
+    signatureStore,
     spendLedger: ledger,
     rpcUrl: RPC_TEST,
     chainCheckMs: 0,
     apiUrl: API,
   });
   assert.equal(w.seen.eip3009.length, 1);
+  const sellersBefore = w.seen.seller.length;
   const afterFirst = parseSpendLedgerFile(JSON.parse(readFileSync(join(ledgerDir, "ledger-v1.json"), "utf8")));
   assert.ok(afterFirst.rows.some((row) => row.jobKeys.length > 0), "find job key must be stored on the ledger row");
-  const retry = runWorker({ mode: "find_and_pay_round2", dir: ledgerDir, rpcUrl: RPC_TEST, maxPerDay: "5" });
-  assert.equal(retry.status, 0, retry.stderr);
-  const retryFap = retry.stdout.split("|");
-  assert.equal(Number(retryFap[0]), 0);
-  assert.ok(retryFap[2]?.includes("previous_payment_pending"), retryFap[2]);
+  resetPaymentGuardForTests();
+  const againFap = await findAndPay({ q: "ledger-job" }, undefined, {
+    account: w.signer,
+    fetch: findFetch,
+    signatureStore,
+    spendLedger: ledger,
+    rpcUrl: RPC_TEST,
+    chainCheckMs: 0,
+    apiUrl: API,
+  });
+  assert.equal(w.seen.eip3009.length, 1);
+  assert.equal(w.seen.seller.length, sellersBefore, "next candidate seller fetches");
+  assert.equal(againFap.status, "paid_outcome_unknown");
 });
 
 function wrapFetchWithRpcLog(inner) {
@@ -1697,9 +1936,36 @@ test("max_per_day reconcile keeps pending when chain rpc is down", async () => {
   });
   assert.equal(r.signed, false);
   assert.equal(signs.length, 0);
+  assert.equal(r.paymentState, "not_paid");
+  assert.equal(r.previousPayment, null);
   assert.ok(r.decision?.reason_codes?.includes("spend_rule_refused"), JSON.stringify(r.decision?.reason_codes));
   const kept = JSON.parse(readFileSync(join(dir, "ledger-v1.json"), "utf8"));
   assert.deepEqual(kept.rows.map((row) => row.state), ["reserved"]);
+});
+
+test("spend_ledger_unreadable keeps paymentState not_paid and previousPayment null", async () => {
+  const dir = freshDir("slp-unreadable-");
+  const ledger = createTestSpendLedger(dir, 5);
+  writeFileSync(join(dir, "ledger-v1.json"), "{not-valid-json", { mode: 0o600 });
+  const signs = [];
+  const { fetch } = payFetch({});
+  resetPaymentGuardForTests();
+  const r = await payOrRefuse({
+    payee: PAYEE,
+    resource: RESOURCE,
+    amountUsd: 0.06,
+    fetch,
+    account: countedEvmAccount(signs),
+    policy: paidPolicy(),
+    spendLedger: ledger,
+    idempotencyKey: "ledger-unreadable",
+    rpcUrl: RPC_TEST,
+  });
+  assert.equal(r.signed, false);
+  assert.equal(signs.length, 0);
+  assert.equal(r.paymentState, "not_paid");
+  assert.equal(r.previousPayment, null);
+  assert.ok(r.decision.reason_codes.includes("spend_ledger_unreadable"));
 });
 
 function decisionBodyForPayChecked() {
