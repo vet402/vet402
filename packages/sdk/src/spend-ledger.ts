@@ -431,7 +431,56 @@ export function pendingCollisionRefusalCode(
   return "previous_payment_pending";
 }
 
-/** Settled and delivered job key still blocks find-and-buy within the rolling day. */
+function rowMatchesFindBuyJob(row: SpendLedgerRow, jobKey: string, nowMs: number): boolean {
+  if (!row.jobKeys.includes(jobKey)) return false;
+  return inRollingDay(row.at, nowMs) || inRollingDay(row.updatedAt, nowMs);
+}
+
+/**
+ * Blocks repeat find-and-buy for the same job within the rolling day.
+ * Pending and outcome-unknown rows always block (quotes do not override).
+ * Settled rows block unless a fresh quote was issued after every settled row's updatedAt.
+ */
+export function findFindBuyJobBlock(
+  rows: SpendLedgerRow[],
+  jobKey: string,
+  nowMs: number,
+  quoteIssuedAtMs?: number,
+): SpendLedgerRow | null {
+  let maxSettledUpdatedAt = -Infinity;
+  let firstSettled: SpendLedgerRow | null = null;
+  let urgent: SpendLedgerRow | null = null;
+
+  for (const row of rows) {
+    if (!rowMatchesFindBuyJob(row, jobKey, nowMs)) continue;
+    if (row.state === "reserved" || row.state === "unknown") {
+      urgent = urgent ?? row;
+      continue;
+    }
+    if (row.state === "settled") {
+      if (firstSettled === null) firstSettled = row;
+      maxSettledUpdatedAt = Math.max(maxSettledUpdatedAt, row.updatedAt);
+    }
+  }
+
+  if (urgent !== null) return urgent;
+  const hasSettled = maxSettledUpdatedAt > -Infinity;
+  if (!hasSettled) return null;
+
+  if (quoteIssuedAtMs !== undefined && quoteIssuedAtMs > maxSettledUpdatedAt) return null;
+
+  if (quoteIssuedAtMs === undefined) {
+    return firstSettled;
+  }
+
+  for (const row of rows) {
+    if (!rowMatchesFindBuyJob(row, jobKey, nowMs)) continue;
+    if (row.state === "settled" && row.updatedAt === maxSettledUpdatedAt) return row;
+  }
+  return firstSettled;
+}
+
+/** @deprecated Use {@link findFindBuyJobBlock}. Kept for older mutation id "delivered-job-block". */
 export function findDeliveredJobKeyBlock(
   rows: SpendLedgerRow[],
   jobKey: string,
@@ -452,11 +501,21 @@ export function findPendingCollision(
   jobKeys: string[],
   nowMs: number,
   allowRepeatPayment = false,
+  findBuy?: { jobKey: string; quoteIssuedAtMs?: number },
 ): SpendLedgerRow | null {
   const probe = new Set([requestKey, ...jobKeys]);
   for (const row of rows) {
     if (!isSpendRowPending(row, nowMs)) continue;
     if (allowRepeatPayment && row.state === "settled" && row.delivered === false) continue;
+    if (
+      findBuy !== undefined
+      && row.jobKeys.includes(findBuy.jobKey)
+      && row.state === "settled"
+      && findBuy.quoteIssuedAtMs !== undefined
+      && findBuy.quoteIssuedAtMs > row.updatedAt
+    ) {
+      continue;
+    }
     for (const key of keysForCollision(row)) {
       if (probe.has(key)) return row;
     }
@@ -662,18 +721,28 @@ export function reservePaymentOnLedger(
   const base: SpendLedgerFile = { ...ledger, rows: pruned };
   const allowRepeat = input.allowRepeatPayment === true;
   if (input.findBuy) {
-    const delivered = findDeliveredJobKeyBlock(base.rows, input.findBuy.jobKey, input.nowMs);
-    if (delivered) {
-      const issued = input.findBuy.quoteIssuedAtMs;
-      if (issued === undefined || issued <= delivered.updatedAt) {
-        return {
-          ok: false,
-          refusal: new SpendLedgerRefusal("previous_payment_settled", { pendingRow: delivered }),
-        };
-      }
+    const block = findFindBuyJobBlock(
+      base.rows,
+      input.findBuy.jobKey,
+      input.nowMs,
+      input.findBuy.quoteIssuedAtMs,
+    );
+    if (block !== null) {
+      const code = block.state === "settled" ? "previous_payment_settled" : "previous_payment_pending";
+      return {
+        ok: false,
+        refusal: new SpendLedgerRefusal(code, { pendingRow: block }),
+      };
     }
   }
-  const collision = findPendingCollision(base.rows, input.requestKey, input.jobKeys, input.nowMs, allowRepeat);
+  const collision = findPendingCollision(
+    base.rows,
+    input.requestKey,
+    input.jobKeys,
+    input.nowMs,
+    allowRepeat,
+    input.findBuy,
+  );
   if (collision !== null) {
     const code = pendingCollisionRefusalCode(collision, allowRepeat);
     return { ok: false, refusal: new SpendLedgerRefusal(code, { pendingRow: collision }) };

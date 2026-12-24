@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { buyFindAndBuy } from "../dist/index.js";
 import { resetPaymentGuardForTests } from "../dist/payment-guard.js";
@@ -5,6 +6,17 @@ import { findBuyWorld, makeLedger, ledgerDir, FIND_JOB, SELLER_A, basicSeller } 
 
 const root = process.argv[2];
 const tag = process.argv[3];
+const startFile = process.argv[4];
+if (startFile) {
+  for (;;) {
+    try {
+      readFileSync(startFile);
+      break;
+    } catch {
+      /* wait for coordinator */
+    }
+  }
+}
 resetPaymentGuardForTests();
 const w = findBuyWorld({ [SELLER_A]: basicSeller(0) }, { findUrls: [SELLER_A] });
 const ledger = makeLedger(root);

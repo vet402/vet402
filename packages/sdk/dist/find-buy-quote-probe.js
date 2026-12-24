@@ -1,7 +1,6 @@
 import { CHAIN_PROFILES } from "./chain-profile.js";
 import { readChallengeHeader } from "./seller-request.js";
 const BASE = CHAIN_PROFILES.base;
-const PROBE_TIMEOUT_MS = 5000;
 function isObject(v) {
     return typeof v === "object" && v !== null && !Array.isArray(v);
 }
@@ -45,7 +44,7 @@ function decodeChallenge(raw) {
     }
 }
 /** One unsigned GET to read Base USDC 402 terms. No payment headers are sent. */
-export async function probeSellerQuote402(url, fetchFn) {
+export async function probeSellerQuote402(url, fetchFn, timeoutMs = 5000) {
     let host;
     try {
         host = new URL(url);
@@ -57,12 +56,12 @@ export async function probeSellerQuote402(url, fetchFn) {
         const response = await fetchFn(url, {
             method: "GET",
             redirect: "error",
-            signal: AbortSignal.timeout(PROBE_TIMEOUT_MS),
+            signal: AbortSignal.timeout(timeoutMs),
         });
         if (response.status >= 200 && response.status < 300) {
             return { ok: false, reason: "no_payment" };
         }
-        const raw = await readChallengeHeader(response, PROBE_TIMEOUT_MS);
+        const raw = await readChallengeHeader(response, timeoutMs);
         if (!raw)
             return { ok: false, reason: "unreadable" };
         const decoded = decodeChallenge(raw);

@@ -1,19 +1,20 @@
+import { usdToMicrosFloor } from "./find-buy-ceiling.js";
 export function createSessionSpendReserve(capUsd) {
-    let held = 0;
-    const cap = Number.isFinite(capUsd) && capUsd > 0 ? capUsd : 10;
+    const capMicros = usdToMicrosFloor(Number.isFinite(capUsd) && capUsd > 0 ? capUsd : 10) ?? 10000000n;
+    let held = 0n;
     return {
-        tryReserve(amountUsd) {
-            if (!Number.isFinite(amountUsd) || amountUsd <= 0)
+        tryReserve(amountMicros) {
+            if (amountMicros <= 0n)
                 return false;
-            if (held + amountUsd > cap + 1e-9)
+            if (held + amountMicros > capMicros)
                 return false;
-            held += amountUsd;
+            held += amountMicros;
             return true;
         },
-        release(amountUsd) {
-            if (!Number.isFinite(amountUsd) || amountUsd <= 0)
+        release(amountMicros) {
+            if (amountMicros <= 0n)
                 return;
-            held = Math.max(0, held - amountUsd);
+            held = held > amountMicros ? held - amountMicros : 0n;
         },
     };
 }

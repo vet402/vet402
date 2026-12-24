@@ -32,7 +32,7 @@ export type FindAndBuyQuoteResult = {
         quoteStatus: string;
     }[];
     expiresAt: string;
-    protectRefund: "unknown";
+    protectRefund: "unknown" | "available" | "none";
     reasonCodes: string[];
 };
 export type FindAndBuyOptions = {
@@ -57,6 +57,7 @@ export type FindAndBuyResult = {
     reasonCodes: string[];
     paymentState: "not_paid" | "may_have_paid" | "paid";
     quoteBound: boolean;
+    response: Response | null;
 };
 export declare function quoteFindAndBuy(source: FindBuySource, options: FindAndBuyQuoteOptions): Promise<FindAndBuyQuoteResult>;
 export declare function buyFindAndBuy(source: FindBuySource, options: FindAndBuyOptions): Promise<FindAndBuyResult>;

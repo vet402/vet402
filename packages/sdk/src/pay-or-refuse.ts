@@ -585,6 +585,7 @@ export type PayOrRefuseBaseInput = {
     asset: string;
     network: string;
     maxAmountMicros: string;
+    expiresAtMs?: number;
   };
   /** When set, {@link reservePaymentOnLedger} blocks repeat buys for the same delivered job within 24h. */
   findBuy?: { jobKey: string; quoteIssuedAtMs?: number };
@@ -1700,6 +1701,9 @@ async function decideAndPay(input: DecideInput, facts: ReceiptFacts): Promise<Pa
 
   if (input.quotedAccept) {
     const bound = input.quotedAccept;
+    if (bound.expiresAtMs !== undefined && Date.now() > bound.expiresAtMs) {
+      return refuse([...pathReasons, ...selectionReasons, "quote_expired"], evidenceVerdictSource, decision, null, accept);
+    }
     if (
       accept.network !== bound.network
       || accept.asset !== bound.asset

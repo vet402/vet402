@@ -1,6 +1,6 @@
-/** In-process session spend cap (same shape as MCP policy-env tryReserveSessionSpend). */
+/** In-process session spend cap in micro-dollars (same idea as MCP tryReserveSessionSpend). */
 export type SessionSpendReserve = {
-    tryReserve(amountUsd: number): boolean;
-    release(amountUsd: number): void;
+    tryReserve(amountMicros: bigint): boolean;
+    release(amountMicros: bigint): void;
 };
 export declare function createSessionSpendReserve(capUsd: number): SessionSpendReserve;

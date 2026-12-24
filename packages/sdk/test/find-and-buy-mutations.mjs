@@ -21,8 +21,8 @@ const MUTATIONS = [
   {
     id: "delivered-job-block",
     file: "src/spend-ledger.ts",
-    find: "    if (delivered) {",
-    replace: "    if (false && delivered) {",
+    find: "    if (block !== null) {",
+    replace: "    if (false && block !== null) {",
     tests: ["A2 same job after delivered"],
   },
   {
@@ -35,8 +35,8 @@ const MUTATIONS = [
   {
     id: "mark-consumed-skip-write",
     file: "src/file-find-buy-quote-store.ts",
-    find: "      await this.write({ ...quote, consumed: true });",
-    replace: "      void quote;",
+    find: "      if (quote !== null) await this.write({ ...quote, consumed: true });",
+    replace: "      void quoteId;",
     tests: ["J same quote_id second buy"],
   },
   {
@@ -49,15 +49,15 @@ const MUTATIONS = [
   {
     id: "stop-after-sign",
     file: "src/find-and-buy.ts",
-    find: "      if (signed) {\n        return finish(result, maxUsd);",
-    replace: "      if (false && signed) {\n        return finish(result, maxUsd);",
+    find: "      if (signed) {\n        return finishPay(result, true);",
+    replace: "      if (false && signed) {\n        return finishPay(result, true);",
     tests: ["I first seller truncates"],
   },
   {
     id: "quote-calls-safepay",
     file: "src/find-and-buy.ts",
-    find: "    const probe = await probeSellerQuote402(url, fetchFn);",
-    replace: "    await safePay(url, undefined, { account: options.account, maxUsd: 1, fetch: fetchFn });\n    const probe = await probeSellerQuote402(url, fetchFn);",
+    find: "    const probe = await probeSellerQuote402(url, fetchFn, checkTimeoutMs);",
+    replace: "    await safePay(url, undefined, { account: options.account, maxUsd: 1, fetch: fetchFn });\n    const probe = await probeSellerQuote402(url, fetchFn, checkTimeoutMs);",
     tests: ["D quote: no signTypedData"],
   },
   {
@@ -73,6 +73,13 @@ const MUTATIONS = [
     find: "    if (quoteCap < maxMicros) maxMicros = quoteCap;",
     replace: "    if (false && quoteCap < maxMicros) maxMicros = quoteCap;",
     tests: ["H maxUsd above quote"],
+  },
+  {
+    id: "findbuy-on-pay",
+    file: "src/find-and-buy.ts",
+    find: "    findBuy,",
+    replace: "",
+    tests: ["E quote bound", "B two processes same job"],
   },
 ];
 

@@ -3,7 +3,6 @@ import { readChallengeHeader } from "./seller-request.js";
 import type { X402Accept } from "./pay-or-refuse.js";
 
 const BASE = CHAIN_PROFILES.base;
-const PROBE_TIMEOUT_MS = 5000;
 
 function isObject(v: unknown): v is Record<string, unknown> {
   return typeof v === "object" && v !== null && !Array.isArray(v);
@@ -48,7 +47,11 @@ export type QuoteProbeResult =
   | { ok: false; reason: "unreadable" | "no_payment" | "unsupported" };
 
 /** One unsigned GET to read Base USDC 402 terms. No payment headers are sent. */
-export async function probeSellerQuote402(url: string, fetchFn: typeof fetch): Promise<QuoteProbeResult> {
+export async function probeSellerQuote402(
+  url: string,
+  fetchFn: typeof fetch,
+  timeoutMs = 5000,
+): Promise<QuoteProbeResult> {
   let host: URL;
   try {
     host = new URL(url);
@@ -59,12 +62,12 @@ export async function probeSellerQuote402(url: string, fetchFn: typeof fetch): P
     const response = await fetchFn(url, {
       method: "GET",
       redirect: "error",
-      signal: AbortSignal.timeout(PROBE_TIMEOUT_MS),
+      signal: AbortSignal.timeout(timeoutMs),
     });
     if (response.status >= 200 && response.status < 300) {
       return { ok: false, reason: "no_payment" };
     }
-    const raw = await readChallengeHeader(response, PROBE_TIMEOUT_MS);
+    const raw = await readChallengeHeader(response, timeoutMs);
     if (!raw) return { ok: false, reason: "unreadable" };
     const decoded = decodeChallenge(raw);
     if (!decoded) return { ok: false, reason: "unsupported" };

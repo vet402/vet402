@@ -6,4 +6,5 @@ export type MaxPerTxUsdResolution = {
 };
 /** Same rules as MCP ceiling.ts. `ceilingUsd` replaces env for SDK callers. */
 export declare function resolveMaxPerTxUsd(requested: number | undefined, ceilingUsd: number | undefined): MaxPerTxUsdResolution;
-export declare function usdToMicrosFloor(usd: number): bigint;
+/** Whole micro-dollars for a finite USD amount, or null when conversion is unsafe. */
+export declare function usdToMicrosFloor(usd: number): bigint | null;

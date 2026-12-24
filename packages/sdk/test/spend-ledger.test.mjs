@@ -13,6 +13,7 @@ import {
   validateSpendLedgerRow,
   emptySpendLedgerFile,
   findPendingCollision,
+  findFindBuyJobBlock,
   isSpendRowPending,
   usdCapToMicros,
   pickExpiredPendingForReconcile,
@@ -266,6 +267,81 @@ test("bigint sum does not use float for micro-dollars", () => {
     row({ id: "id-2", requestKey: rk("r2"), amountMicros: "1" }),
   ];
   assert.equal(sumLedgerMicrosInDay(rows, NOW), 9007199254740993n);
+});
+
+test("§10 high1 settled delivered false blocks repeat find-buy without quote", () => {
+  const jobKey = rk("job-weather");
+  const ledger = emptySpendLedgerFile();
+  ledger.rows = [
+    row({
+      state: "settled",
+      delivered: false,
+      jobKeys: [jobKey],
+      updatedAt: NOW - 3_600_000,
+      at: NOW - 3_600_000,
+    }),
+  ];
+  const block = findFindBuyJobBlock(ledger.rows, jobKey, NOW);
+  assert.ok(block);
+  const denied = reservePaymentOnLedger(ledger, {
+    ...reserveInput({ requestKey: rk("retry"), jobKeys: [jobKey] }),
+    findBuy: { jobKey },
+  });
+  assert.equal(denied.ok, false);
+  assert.equal(denied.refusal.code, "previous_payment_settled");
+});
+
+test("§10 high1 settled delivered null blocks repeat find-buy", () => {
+  const jobKey = rk("job-null-delivered");
+  const ledger = emptySpendLedgerFile();
+  ledger.rows = [
+    row({
+      state: "settled",
+      delivered: null,
+      jobKeys: [jobKey],
+      updatedAt: NOW - 1_000,
+    }),
+  ];
+  assert.ok(findFindBuyJobBlock(ledger.rows, jobKey, NOW));
+});
+
+test("§10 high2 quote older than newest settled row is blocked", () => {
+  const jobKey = rk("job-two-settled");
+  const ledger = emptySpendLedgerFile();
+  const tOld = NOW - 5_000;
+  const tNew = NOW - 2_000;
+  const quoteMid = NOW - 3_500;
+  ledger.rows = [
+    row({
+      id: "old",
+      state: "settled",
+      delivered: true,
+      jobKeys: [jobKey],
+      updatedAt: tOld,
+      at: tOld,
+      requestKey: rk("old-req"),
+    }),
+    row({
+      id: "new",
+      state: "settled",
+      delivered: true,
+      jobKeys: [jobKey],
+      updatedAt: tNew,
+      at: tNew,
+      requestKey: rk("new-req"),
+    }),
+  ];
+  const block = findFindBuyJobBlock(ledger.rows, jobKey, NOW, quoteMid);
+  assert.ok(block);
+  assert.equal(block.updatedAt, tNew);
+  assert.equal(findFindBuyJobBlock(ledger.rows, jobKey, NOW, NOW - 1_000), null);
+});
+
+test("§10 high1 unknown outcome blocks even with fresh quote", () => {
+  const jobKey = rk("job-unknown");
+  const ledger = emptySpendLedgerFile();
+  ledger.rows = [row({ state: "unknown", sent: true, jobKeys: [jobKey], updatedAt: NOW - 500 })];
+  assert.ok(findFindBuyJobBlock(ledger.rows, jobKey, NOW, NOW));
 });
 
 test("bigint ledger totals block reservePaymentOnLedger enforced caps", () => {

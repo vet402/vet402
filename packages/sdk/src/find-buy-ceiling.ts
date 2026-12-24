@@ -24,10 +24,12 @@ export function resolveMaxPerTxUsd(
   };
 }
 
-export function usdToMicrosFloor(usd: number): bigint {
-  const units = 1_000_000;
-  let m = Math.floor(usd * units);
-  while (m > 0 && (m + 1) / units <= usd) m += 1;
-  while (m > 0 && m / units > usd) m -= 1;
+/** Whole micro-dollars for a finite USD amount, or null when conversion is unsafe. */
+export function usdToMicrosFloor(usd: number): bigint | null {
+  if (!Number.isFinite(usd) || usd <= 0) return null;
+  const micros = usd * 1_000_000;
+  if (!Number.isFinite(micros) || micros > Number.MAX_SAFE_INTEGER) return null;
+  const m = Math.floor(micros);
+  if (m < 1) return null;
   return BigInt(m);
 }

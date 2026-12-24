@@ -7,4 +7,4 @@ export type QuoteProbeResult = {
     reason: "unreadable" | "no_payment" | "unsupported";
 };
 /** One unsigned GET to read Base USDC 402 terms. No payment headers are sent. */
-export declare function probeSellerQuote402(url: string, fetchFn: typeof fetch): Promise<QuoteProbeResult>;
+export declare function probeSellerQuote402(url: string, fetchFn: typeof fetch, timeoutMs?: number): Promise<QuoteProbeResult>;

@@ -1,22 +1,24 @@
-/** In-process session spend cap (same shape as MCP policy-env tryReserveSessionSpend). */
+import { usdToMicrosFloor } from "./find-buy-ceiling.js";
+
+/** In-process session spend cap in micro-dollars (same idea as MCP tryReserveSessionSpend). */
 export type SessionSpendReserve = {
-  tryReserve(amountUsd: number): boolean;
-  release(amountUsd: number): void;
+  tryReserve(amountMicros: bigint): boolean;
+  release(amountMicros: bigint): void;
 };
 
 export function createSessionSpendReserve(capUsd: number): SessionSpendReserve {
-  let held = 0;
-  const cap = Number.isFinite(capUsd) && capUsd > 0 ? capUsd : 10;
+  const capMicros = usdToMicrosFloor(Number.isFinite(capUsd) && capUsd > 0 ? capUsd : 10) ?? 10_000_000n;
+  let held = 0n;
   return {
-    tryReserve(amountUsd: number) {
-      if (!Number.isFinite(amountUsd) || amountUsd <= 0) return false;
-      if (held + amountUsd > cap + 1e-9) return false;
-      held += amountUsd;
+    tryReserve(amountMicros: bigint) {
+      if (amountMicros <= 0n) return false;
+      if (held + amountMicros > capMicros) return false;
+      held += amountMicros;
       return true;
     },
-    release(amountUsd: number) {
-      if (!Number.isFinite(amountUsd) || amountUsd <= 0) return;
-      held = Math.max(0, held - amountUsd);
+    release(amountMicros: bigint) {
+      if (amountMicros <= 0n) return;
+      held = held > amountMicros ? held - amountMicros : 0n;
     },
   };
 }

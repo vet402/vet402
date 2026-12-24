@@ -82,9 +82,18 @@ export declare function ledgerRowsToSpendRecords(rows: SpendLedgerRow[], nowMs: 
 export declare function pruneSpendLedgerRows(rows: SpendLedgerRow[], nowMs: number): SpendLedgerRow[];
 export declare function isSpendRowPending(row: SpendLedgerRow, nowMs: number): boolean;
 export declare function pendingCollisionRefusalCode(collision: SpendLedgerRow, allowRepeatPayment: boolean): "previous_payment_pending" | "previous_payment_settled";
-/** Settled and delivered job key still blocks find-and-buy within the rolling day. */
+/**
+ * Blocks repeat find-and-buy for the same job within the rolling day.
+ * Pending and outcome-unknown rows always block (quotes do not override).
+ * Settled rows block unless a fresh quote was issued after every settled row's updatedAt.
+ */
+export declare function findFindBuyJobBlock(rows: SpendLedgerRow[], jobKey: string, nowMs: number, quoteIssuedAtMs?: number): SpendLedgerRow | null;
+/** @deprecated Use {@link findFindBuyJobBlock}. Kept for older mutation id "delivered-job-block". */
 export declare function findDeliveredJobKeyBlock(rows: SpendLedgerRow[], jobKey: string, nowMs: number): SpendLedgerRow | null;
-export declare function findPendingCollision(rows: SpendLedgerRow[], requestKey: string, jobKeys: string[], nowMs: number, allowRepeatPayment?: boolean): SpendLedgerRow | null;
+export declare function findPendingCollision(rows: SpendLedgerRow[], requestKey: string, jobKeys: string[], nowMs: number, allowRepeatPayment?: boolean, findBuy?: {
+    jobKey: string;
+    quoteIssuedAtMs?: number;
+}): SpendLedgerRow | null;
 /** Caller context for spend rules. Amount for caps is always taken from {@link ReservePaymentInput.amountMicros}. */
 export type ReservePaymentRuleContext = Omit<SpendIntent, "amountUsd">;
 export type ReservePaymentInput = {

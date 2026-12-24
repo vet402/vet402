@@ -1,4 +1,4 @@
-import type { FindBuySource } from "./find-buy-job.js";
+import { type FindBuySource } from "./find-buy-job.js";
 export declare const QUOTE_TTL_MS: number;
 export type FindBuyQuoteSelected = {
     url: string;
@@ -29,6 +29,9 @@ export type FindBuyQuoteStore = {
     write(quote: FindBuyQuoteFile): Promise<void>;
     read(quoteId: string): Promise<FindBuyQuoteFile | null>;
     markConsumed(quoteId: string): Promise<boolean>;
+    claimForBuy(quoteId: string): Promise<FindBuyQuoteFile | null>;
+    commitConsumed(quoteId: string): Promise<void>;
+    abortClaim(quoteId: string): Promise<void>;
 };
 export declare function createFindBuyQuoteStore(spendDir: string): FindBuyQuoteStore;
 export declare function quoteMatchesJob(quote: FindBuyQuoteFile, payer: string, source: FindBuySource): boolean;

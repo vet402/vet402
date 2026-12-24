@@ -9,7 +9,9 @@ import { probeSellerQuote402 } from "./find-buy-quote-probe.js";
 import { createFindBuyQuoteStore, QUOTE_TTL_MS, quoteMatchesJob, validateQuoteId, } from "./file-find-buy-quote-store.js";
 import { DEFAULT_SAFE_PAY_CHECK_TIMEOUT_MS, safePay } from "./safe-pay.js";
 import { clientIdentityHeaders } from "./user-agent.js";
+import { CHAIN_PROFILES } from "./chain-profile.js";
 const MAX_CANDIDATES = 2;
+const BASE_PROFILE = CHAIN_PROFILES.base;
 function isObject(v) {
     return typeof v === "object" && v !== null && !Array.isArray(v);
 }
@@ -51,18 +53,67 @@ function rowsOf(body) {
     }
     return out;
 }
-function refuseBuy(codes) {
+function refuseBuy(codes, quoteBound = false) {
     return {
         status: "refused",
         finalUrl: null,
         spentUsd: 0,
         reasonCodes: codes,
         paymentState: "not_paid",
-        quoteBound: false,
+        quoteBound,
+        response: null,
     };
 }
+function parseProtectRefund(body) {
+    const raw = body.protect_refund ?? body.protectRefund;
+    if (raw === "available" || raw === "none")
+        return raw;
+    return "unknown";
+}
+function quoteFailureReasons(alternatives) {
+    if (alternatives.length === 0)
+        return ["find_empty"];
+    const codes = new Set();
+    for (const alt of alternatives) {
+        if (alt.quoteStatus === "skipped_cap")
+            codes.add("skipped_cap");
+        else if (alt.quoteStatus === "unreadable")
+            codes.add("find_probe_unreadable");
+        else if (alt.quoteStatus === "unsupported")
+            codes.add("find_probe_unsupported");
+        else
+            codes.add(alt.quoteStatus);
+    }
+    return [...codes];
+}
+function microsToUsdNumber(micros) {
+    return Number(micros) / 1_000_000;
+}
+function sourceRefusal(err) {
+    const msg = err instanceof Error ? err.message : "";
+    if (msg.startsWith("invalid_url"))
+        return refuseBuy(["invalid_url"]);
+    return refuseBuy(["invalid_query"]);
+}
+function acceptIsBaseUsdc(accept) {
+    return accept.network === BASE_PROFILE.network && accept.asset.toLowerCase() === BASE_PROFILE.asset.toLowerCase();
+}
 export async function quoteFindAndBuy(source, options) {
-    const norm = normalizeFindBuySource(source);
+    let norm;
+    try {
+        norm = normalizeFindBuySource(source);
+    }
+    catch {
+        return {
+            quoteId: "",
+            jobFingerprint: "",
+            selected: null,
+            alternatives: [],
+            expiresAt: new Date().toISOString(),
+            protectRefund: "unknown",
+            reasonCodes: ["invalid_query"],
+        };
+    }
     const payer = String(options.account.address);
     const jobKey = await findBuyJobKeySha256(payer, source);
     const fetchFn = options.fetch ?? globalThis.fetch;
@@ -70,7 +121,19 @@ export async function quoteFindAndBuy(source, options) {
     const checkTimeoutMs = options.checkTimeoutMs ?? DEFAULT_SAFE_PAY_CHECK_TIMEOUT_MS;
     const cap = resolveMaxPerTxUsd(options.maxUsd, options.maxPerTxCeilingUsd);
     const maxMicros = usdToMicrosFloor(cap.effective);
-    const maxCandidates = Math.min(options.maxCandidates ?? MAX_CANDIDATES, MAX_CANDIDATES);
+    if (maxMicros === null) {
+        return {
+            quoteId: "",
+            jobFingerprint: jobFingerprintFromKey(jobKey),
+            selected: null,
+            alternatives: [],
+            expiresAt: new Date().toISOString(),
+            protectRefund: "unknown",
+            reasonCodes: ["spend_rule_refused"],
+        };
+    }
+    const wanted = options.maxCandidates ?? MAX_CANDIDATES;
+    const maxCandidates = Math.min(Math.max(wanted, 1), MAX_CANDIDATES);
     const params = new URLSearchParams();
     params.set(norm.kind, norm.value);
     let found;
@@ -115,6 +178,7 @@ export async function quoteFindAndBuy(source, options) {
             reasonCodes: ["find_unavailable"],
         };
     }
+    const protectRefund = parseProtectRefund(parsed);
     const urls = rowsOf(parsed);
     if (urls.length === 0) {
         return {
@@ -123,7 +187,7 @@ export async function quoteFindAndBuy(source, options) {
             selected: null,
             alternatives: [],
             expiresAt: new Date().toISOString(),
-            protectRefund: "unknown",
+            protectRefund,
             reasonCodes: ["find_empty"],
         };
     }
@@ -134,7 +198,7 @@ export async function quoteFindAndBuy(source, options) {
     const alternatives = [];
     let selected = null;
     for (const url of selectedUrls) {
-        const probe = await probeSellerQuote402(url, fetchFn);
+        const probe = await probeSellerQuote402(url, fetchFn, checkTimeoutMs);
         if (probe.ok === false) {
             alternatives.push({ url, host: hostOf(url), quoteStatus: probe.reason });
             continue;
@@ -187,15 +251,21 @@ export async function quoteFindAndBuy(source, options) {
         selected,
         alternatives,
         expiresAt: new Date(file.expiresAtMs).toISOString(),
-        protectRefund: "unknown",
-        reasonCodes: selected ? [] : ["find_empty"],
+        protectRefund,
+        reasonCodes: selected ? [] : quoteFailureReasons(alternatives),
     };
 }
 export async function buyFindAndBuy(source, options) {
     if (!options.spendLedger) {
         return refuseBuy(["spend_ledger_unreadable"]);
     }
-    const norm = normalizeFindBuySource(source);
+    let norm;
+    try {
+        norm = normalizeFindBuySource(source);
+    }
+    catch (err) {
+        return sourceRefusal(err);
+    }
     const payer = String(options.account.address);
     const jobKey = await findBuyJobKeySha256(payer, source);
     const fetchFn = options.fetch ?? globalThis.fetch;
@@ -204,46 +274,63 @@ export async function buyFindAndBuy(source, options) {
     const cap = resolveMaxPerTxUsd(options.maxUsd, options.maxPerTxCeilingUsd);
     const store = createFindBuyQuoteStore(options.spendDir);
     const quoteBound = options.quoteId !== undefined;
-    let quotedAccept;
     let payUrl = null;
-    let maxMicros = usdToMicrosFloor(cap.effective);
+    const capMicros = usdToMicrosFloor(cap.effective);
+    if (capMicros === null)
+        return refuseBuy(["spend_rule_refused"], quoteBound);
+    let maxMicros = capMicros;
     let quoteIssuedAt;
+    let quoteExpiresAt;
+    let quoteIdForPay;
+    let pendingQuoteAccept;
     let findBuy = { jobKey };
     if (options.quoteId !== undefined) {
         if (!validateQuoteId(options.quoteId)) {
-            return refuseBuy(["quote_stale"]);
+            return refuseBuy(["quote_stale"], true);
         }
         const quote = await store.read(options.quoteId);
         if (quote === null)
-            return refuseBuy(["quote_stale"]);
+            return refuseBuy(["quote_stale"], true);
         if (quote.consumed)
-            return refuseBuy(["quote_stale"]);
+            return refuseBuy(["quote_stale"], true);
         if (Date.now() > quote.expiresAtMs)
-            return refuseBuy(["quote_expired"]);
+            return refuseBuy(["quote_expired"], true);
         if (!quoteMatchesJob(quote, payer, source))
-            return refuseBuy(["quote_job_mismatch"]);
+            return refuseBuy(["quote_job_mismatch"], true);
         if (quote.selected === null)
-            return refuseBuy(["quote_stale"]);
-        quotedAccept = {
-            payTo: quote.selected.payTo,
-            asset: quote.selected.asset,
-            network: quote.selected.network,
-            maxAmountMicros: quote.selected.amountMicros,
-        };
+            return refuseBuy(["quote_stale"], true);
+        if (!acceptIsBaseUsdc(quote.selected))
+            return refuseBuy(["safe_pay"], true);
         const quoteCap = BigInt(quote.selected.amountMicros);
         if (quoteCap < maxMicros)
             maxMicros = quoteCap;
         payUrl = quote.selected.url;
         quoteIssuedAt = quote.createdAtMs;
+        quoteExpiresAt = quote.expiresAtMs;
+        quoteIdForPay = options.quoteId;
+        pendingQuoteAccept = {
+            payTo: quote.selected.payTo,
+            asset: quote.selected.asset,
+            network: quote.selected.network,
+            maxAmountMicros: quote.selected.amountMicros,
+            expiresAtMs: quote.expiresAtMs,
+        };
         findBuy = { jobKey, quoteIssuedAtMs: quoteIssuedAt };
-        const marked = await store.markConsumed(options.quoteId);
-        if (!marked)
-            return refuseBuy(["quote_stale"]);
     }
     const session = options.sessionSpend;
-    const maxUsd = Number(maxMicros) / 1_000_000;
-    if (session && !session.tryReserve(maxUsd)) {
-        return refuseBuy(["spend_rule_refused"]);
+    let sessionHeld = false;
+    const releaseSession = (spentUsd = 0) => {
+        if (!session || !sessionHeld)
+            return;
+        const spentMicros = BigInt(Math.max(0, Math.round(spentUsd * 1_000_000)));
+        const unused = maxMicros > spentMicros ? maxMicros - spentMicros : 0n;
+        session.release(unused);
+        sessionHeld = false;
+    };
+    if (session) {
+        if (!session.tryReserve(maxMicros))
+            return refuseBuy(["spend_rule_refused"], quoteBound);
+        sessionHeld = true;
     }
     const payBase = {
         account: options.account,
@@ -257,18 +344,11 @@ export async function buyFindAndBuy(source, options) {
         ...(options.apiKey === undefined ? {} : { apiKey: options.apiKey }),
         ...(options.allowWarn === undefined ? {} : { allowWarn: options.allowWarn }),
         ...(options.rpcUrl === undefined ? {} : { rpcUrl: options.rpcUrl }),
-        ...(quotedAccept === undefined ? {} : { quotedAccept }),
-        ...(findBuy === undefined ? {} : { findBuy }),
+        findBuy,
     };
-    const finish = (result, spentReserveUsd) => {
-        const signed = result.attempts.some((a) => a.signed);
-        const spent = result.spentUsd;
-        if (session) {
-            if (signed)
-                session.release(spentReserveUsd - spent);
-            else
-                session.release(spentReserveUsd);
-        }
+    const finishPay = (result, signedAfterPay) => {
+        releaseSession(result.spentUsd);
+        const signed = signedAfterPay || result.attempts.some((a) => a.signed);
         if (!signed && result.status === "no_payment_required") {
             return {
                 status: "no_payment_required",
@@ -277,6 +357,7 @@ export async function buyFindAndBuy(source, options) {
                 reasonCodes: result.reasonCodes,
                 paymentState: "not_paid",
                 quoteBound,
+                response: result.response,
             };
         }
         if (!signed) {
@@ -287,64 +368,135 @@ export async function buyFindAndBuy(source, options) {
                 reasonCodes: result.reasonCodes,
                 paymentState: result.paymentState,
                 quoteBound,
+                response: null,
             };
         }
+        const paymentState = result.paymentState === "not_paid" ? "may_have_paid" : result.paymentState;
         if (result.status === "no_payment_required") {
             return {
                 status: "no_payment_required",
                 finalUrl: result.finalUrl,
-                spentUsd: 0,
+                spentUsd: result.spentUsd,
                 reasonCodes: result.reasonCodes,
-                paymentState: "not_paid",
+                paymentState,
                 quoteBound,
+                response: result.response,
             };
         }
         const stop = result.status === "paid" ? "paid" : "paid_outcome_unknown";
         return {
             status: stop,
             finalUrl: result.finalUrl,
-            spentUsd: spent,
+            spentUsd: result.spentUsd,
             reasonCodes: result.reasonCodes,
-            paymentState: result.paymentState,
+            paymentState,
             quoteBound,
+            response: result.response,
         };
     };
+    let lastPayResult = null;
     try {
         let candidateUrls = payUrl !== null ? [payUrl] : null;
         if (candidateUrls === null) {
-            const params = new URLSearchParams();
-            params.set(norm.kind, norm.value);
-            const found = await fetchFn(`${apiBase}/find?${params.toString()}`, {
-                method: "GET",
-                headers: clientIdentityHeaders(),
-                signal: AbortSignal.timeout(checkTimeoutMs),
-            });
-            if (!found.ok)
-                return refuseBuy(["find_unavailable"]);
+            let found;
+            try {
+                const params = new URLSearchParams();
+                params.set(norm.kind, norm.value);
+                found = await fetchFn(`${apiBase}/find?${params.toString()}`, {
+                    method: "GET",
+                    headers: clientIdentityHeaders(),
+                    signal: AbortSignal.timeout(checkTimeoutMs),
+                });
+            }
+            catch {
+                releaseSession();
+                return refuseBuy(["find_unavailable"], quoteBound);
+            }
+            if (!found.ok) {
+                releaseSession();
+                return refuseBuy(["find_unavailable"], quoteBound);
+            }
             const body = (await found.json().catch(() => null));
-            if (!isObject(body))
-                return refuseBuy(["find_unavailable"]);
+            if (!isObject(body)) {
+                releaseSession();
+                return refuseBuy(["find_unavailable"], quoteBound);
+            }
             const urls = rowsOf(body);
-            if (urls.length === 0)
-                return refuseBuy(["find_empty"]);
+            if (urls.length === 0) {
+                releaseSession();
+                return refuseBuy(["find_empty"], quoteBound);
+            }
             candidateUrls = urls.slice(0, MAX_CANDIDATES);
         }
         let lastRefused = null;
         for (const url of candidateUrls) {
-            const amountUsd = maxUsd;
+            let quotedAccept = pendingQuoteAccept;
+            let claimedQuoteId;
+            if (quoteIdForPay !== undefined) {
+                if (Date.now() > (quoteExpiresAt ?? 0)) {
+                    releaseSession();
+                    return refuseBuy(["quote_expired"], quoteBound);
+                }
+                const claimed = await store.claimForBuy(quoteIdForPay);
+                if (claimed === null) {
+                    releaseSession();
+                    return refuseBuy(["quote_stale"], quoteBound);
+                }
+                claimedQuoteId = quoteIdForPay;
+                quotedAccept = pendingQuoteAccept;
+            }
+            else {
+                const probe = await probeSellerQuote402(url, fetchFn, checkTimeoutMs);
+                if (probe.ok === false) {
+                    if (probe.reason === "no_payment") {
+                        quotedAccept = undefined;
+                    }
+                    else {
+                        const codes = probe.reason === "unsupported" ? ["safe_pay"] : [`find_probe_${probe.reason}`];
+                        lastRefused = refuseBuy(codes, quoteBound);
+                        continue;
+                    }
+                }
+                else {
+                    if (!acceptIsBaseUsdc(probe.accept)) {
+                        lastRefused = refuseBuy(["safe_pay"], quoteBound);
+                        continue;
+                    }
+                    const ask = BigInt(probe.accept.amount);
+                    if (ask > maxMicros) {
+                        lastRefused = refuseBuy(["skipped_cap"], quoteBound);
+                        continue;
+                    }
+                    quotedAccept = {
+                        payTo: probe.accept.payTo,
+                        asset: probe.accept.asset,
+                        network: probe.accept.network,
+                        maxAmountMicros: probe.accept.amount,
+                    };
+                }
+            }
+            const maxUsdPay = microsToUsdNumber(maxMicros);
             const result = await safePay(url, undefined, {
                 ...payBase,
-                maxUsd: amountUsd,
+                maxUsd: maxUsdPay,
+                ...(quotedAccept === undefined ? {} : { quotedAccept }),
             });
+            lastPayResult = result;
             const signed = result.attempts.some((a) => a.signed);
+            if (signed && claimedQuoteId !== undefined) {
+                await store.commitConsumed(claimedQuoteId);
+            }
+            else if (claimedQuoteId !== undefined) {
+                await store.abortClaim(claimedQuoteId);
+            }
             if (signed) {
-                return finish(result, maxUsd);
+                return finishPay(result, true);
             }
             if (result.status === "no_payment_required") {
-                return finish(result, maxUsd);
+                return finishPay(result, false);
             }
             if (result.status === "authorization_pending" || result.status === "already_paid") {
-                return finish(result, maxUsd);
+                return finishPay(result, signed);
             }
             lastRefused = {
                 status: "refused",
@@ -353,18 +505,20 @@ export async function buyFindAndBuy(source, options) {
                 reasonCodes: result.reasonCodes,
                 paymentState: result.paymentState,
                 quoteBound,
+                response: null,
             };
             if (quoteBound)
                 break;
         }
-        if (session)
-            session.release(maxUsd);
-        return lastRefused ?? refuseBuy(["find_empty"]);
+        releaseSession();
+        return lastRefused ?? refuseBuy(["find_empty"], quoteBound);
     }
     catch {
-        if (session)
-            session.release(maxUsd);
-        return refuseBuy(["spend_ledger_unreadable"]);
+        if (lastPayResult?.attempts.some((a) => a.signed)) {
+            return finishPay(lastPayResult, true);
+        }
+        releaseSession();
+        return refuseBuy(["spend_ledger_unreadable"], quoteBound);
     }
 }
 export { createFindBuyQuoteStore };

@@ -1061,6 +1061,9 @@ async function decideAndPay(input, facts) {
     }
     if (input.quotedAccept) {
         const bound = input.quotedAccept;
+        if (bound.expiresAtMs !== undefined && Date.now() > bound.expiresAtMs) {
+            return refuse([...pathReasons, ...selectionReasons, "quote_expired"], evidenceVerdictSource, decision, null, accept);
+        }
         if (accept.network !== bound.network
             || accept.asset !== bound.asset
             || !sameAddress(accept.payTo, bound.payTo)) {

@@ -410,6 +410,7 @@ export type PayOrRefuseBaseInput = {
         asset: string;
         network: string;
         maxAmountMicros: string;
+        expiresAtMs?: number;
     };
     /** When set, {@link reservePaymentOnLedger} blocks repeat buys for the same delivered job within 24h. */
     findBuy?: {

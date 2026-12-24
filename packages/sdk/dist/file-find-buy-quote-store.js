@@ -1,3 +1,4 @@
+import { normalizeFindBuySource } from "./find-buy-job.js";
 export const QUOTE_TTL_MS = 10 * 60 * 1000;
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 function isObject(v) {
@@ -18,8 +19,22 @@ function parseSelected(raw) {
     }
     return { url, host, amountMicros, payTo, network, asset };
 }
+const QUOTE_FILE_KEYS = new Set([
+    "version",
+    "quoteId",
+    "jobFingerprint",
+    "jobKey",
+    "payer",
+    "source",
+    "createdAtMs",
+    "expiresAtMs",
+    "consumed",
+    "selected",
+]);
 export function parseFindBuyQuoteFile(raw) {
     if (!isObject(raw) || raw.version !== 1)
+        return null;
+    if (Object.keys(raw).some((k) => !QUOTE_FILE_KEYS.has(k)))
         return null;
     if (typeof raw.quoteId !== "string" || !UUID_RE.test(raw.quoteId))
         return null;
@@ -77,18 +92,50 @@ export function createFindBuyQuoteStore(spendDir) {
             }
         },
         async markConsumed(quoteId) {
-            const quote = await this.read(quoteId);
-            if (quote === null || quote.consumed)
+            const quote = await this.claimForBuy(quoteId);
+            if (quote === null)
                 return false;
-            await this.write({ ...quote, consumed: true });
+            await this.commitConsumed(quoteId);
             return true;
+        },
+        async claimForBuy(quoteId) {
+            if (!validateQuoteId(quoteId))
+                return null;
+            const fs = await import("node:fs/promises");
+            const path = await import("node:path");
+            const dir = path.join(spendDir, "quotes");
+            const claim = path.join(dir, `${quoteId}.claim`);
+            try {
+                await fs.writeFile(claim, String(Date.now()), { flag: "wx", mode: 0o600 });
+            }
+            catch {
+                return null;
+            }
+            const quote = await this.read(quoteId);
+            if (quote === null || quote.consumed) {
+                await fs.unlink(claim).catch(() => { });
+                return null;
+            }
+            return quote;
+        },
+        async commitConsumed(quoteId) {
+            const fs = await import("node:fs/promises");
+            const path = await import("node:path");
+            const quote = await this.read(quoteId);
+            if (quote !== null)
+                await this.write({ ...quote, consumed: true });
+            await fs.unlink(path.join(spendDir, "quotes", `${quoteId}.claim`)).catch(() => { });
+        },
+        async abortClaim(quoteId) {
+            const fs = await import("node:fs/promises");
+            const path = await import("node:path");
+            await fs.unlink(path.join(spendDir, "quotes", `${quoteId}.claim`)).catch(() => { });
         },
     };
 }
 export function quoteMatchesJob(quote, payer, source) {
     if (quote.payer.toLowerCase() !== payer.toLowerCase())
         return false;
-    const kind = "q" in source && source.q !== undefined ? "q" : "url";
-    const value = kind === "q" ? source.q.trim() : source.url;
-    return quote.source.kind === kind && quote.source.value === value;
+    const norm = normalizeFindBuySource(source);
+    return quote.source.kind === norm.kind && quote.source.value === norm.value;
 }
