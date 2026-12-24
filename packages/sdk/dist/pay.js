@@ -108,14 +108,14 @@ function readOfferMicros(raw, network) {
         return null;
     }
 }
-/** First exact accept in seller order when network, asset, payTo and amount can be read. */
-function readFirstAcceptFields(raw) {
+function parseExactAcceptsLoose(raw) {
     if (!raw)
-        return null;
+        return "unreadable";
     try {
         const parsed = JSON.parse(new TextDecoder().decode(Uint8Array.from(atob(raw), (c) => c.charCodeAt(0))));
         if (!Array.isArray(parsed.accepts))
-            return null;
+            return "unreadable";
+        const accepts = [];
         for (const item of parsed.accepts) {
             if (typeof item !== "object" || item === null)
                 continue;
@@ -125,29 +125,37 @@ function readFirstAcceptFields(raw) {
                 continue;
             if (typeof accept.network !== "string" || typeof accept.asset !== "string")
                 continue;
-            if (typeof accept.payTo !== "string" || !WALLET_RE.test(accept.payTo))
+            if (typeof accept.payTo !== "string" || accept.payTo.length === 0)
                 continue;
             if (typeof amount !== "string" || !AMOUNT_RE.test(amount))
                 continue;
-            return { network: accept.network, asset: accept.asset, payTo: accept.payTo };
+            accepts.push({ network: accept.network, asset: accept.asset, payTo: accept.payTo });
         }
-        return null;
+        return { accepts };
     }
     catch {
-        return null;
+        return "unreadable";
     }
 }
-function quotedAcceptStaleVsRaw402(raw, bound) {
-    const fields = readFirstAcceptFields(raw);
-    if (fields === null)
-        return false;
+function acceptMatchesQuotedBound(fields, bound) {
     if (fields.network !== bound.network)
-        return true;
+        return false;
     if (fields.asset.toLowerCase() !== bound.asset.toLowerCase())
-        return true;
+        return false;
     if (bound.payTo !== undefined && !sameAddress(fields.payTo, bound.payTo))
-        return true;
-    return false;
+        return false;
+    return true;
+}
+/** Quoted buy: readable 402 with no accept matching the bind → stale; unreadable 402 → eligible-none. */
+function quotedAcceptEarlyRefusal(raw, bound) {
+    const parsed = parseExactAcceptsLoose(raw);
+    if (parsed === "unreadable")
+        return "no_eligible_accept";
+    if (parsed.accepts.length === 0)
+        return "quote_stale";
+    if (!parsed.accepts.some((a) => acceptMatchesQuotedBound(a, bound)))
+        return "quote_stale";
+    return null;
 }
 /** The first payable USDC offer on this chain, in the seller's order. Null when none can be read. */
 function readOffer(raw, network) {
@@ -457,8 +465,10 @@ export async function pay(url, init, options) {
     const offer = readOffer(paymentRequired, network);
     const quoted = options.quotedAccept;
     if (offer === null) {
-        if (quoted !== undefined && quotedAcceptStaleVsRaw402(paymentRequired, quoted)) {
-            return await refusedEarly("quote_stale");
+        if (quoted !== undefined) {
+            const early = quotedAcceptEarlyRefusal(paymentRequired, quoted);
+            if (early !== null)
+                return await refusedEarly(early);
         }
         return await refusedEarly("no_eligible_accept");
     }

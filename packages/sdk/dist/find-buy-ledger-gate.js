@@ -26,5 +26,9 @@ export async function gateFindBuyQuoteByLedger(spendDir, jobKey, quoteIssuedAtMs
     if (file === null)
         return "unreadable";
     const block = findFindBuyJobBlock(file.rows, jobKey, Date.now(), quoteIssuedAtMs);
-    return block === null ? "allowed" : "blocked";
+    if (block === null)
+        return "allowed";
+    if (block.state === "reserved" || block.state === "unknown")
+        return "blocked_pending";
+    return "blocked_stale";
 }

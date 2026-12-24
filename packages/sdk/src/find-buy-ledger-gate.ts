@@ -1,7 +1,11 @@
 import { LEDGER_BASENAME } from "./file-spend-ledger.js";
 import { findFindBuyJobBlock, parseSpendLedgerFile } from "./spend-ledger.js";
 
-export type FindBuyQuoteLedgerGate = "allowed" | "blocked" | "unreadable";
+export type FindBuyQuoteLedgerGate =
+  | "allowed"
+  | "blocked_pending"
+  | "blocked_stale"
+  | "unreadable";
 
 /** Whether a quote may be opened for buy given ledger rows for its job. */
 export async function gateFindBuyQuoteByLedger(
@@ -29,5 +33,7 @@ export async function gateFindBuyQuoteByLedger(
   const file = parseSpendLedgerFile(parsed);
   if (file === null) return "unreadable";
   const block = findFindBuyJobBlock(file.rows, jobKey, Date.now(), quoteIssuedAtMs);
-  return block === null ? "allowed" : "blocked";
+  if (block === null) return "allowed";
+  if (block.state === "reserved" || block.state === "unknown") return "blocked_pending";
+  return "blocked_stale";
 }

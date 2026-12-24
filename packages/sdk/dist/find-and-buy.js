@@ -122,6 +122,13 @@ function spentMicrosFromPay(result) {
 function anyPayAttemptSigned(result) {
     return result.attempts.some((a) => a.signed);
 }
+function payResultForSigningUrl(result, signingUrl) {
+    if (result === null || signingUrl === null)
+        return null;
+    if (result.attempts.some((a) => a.url === signingUrl))
+        return result;
+    return null;
+}
 /** Signed on chain but micro-USD spend cannot be derived from safePay attempts or spentUsd. */
 function signedSpendMicrosUnknown(result) {
     if (!anyPayAttemptSigned(result))
@@ -362,7 +369,9 @@ export async function quoteFindAndBuy(source, options) {
     try {
         norm = normalizeFindBuySource(source);
     }
-    catch {
+    catch (err) {
+        const msg = err instanceof Error ? err.message : "";
+        const code = msg.startsWith("invalid_url") ? "invalid_url" : "invalid_query";
         return {
             quoteId: "",
             jobFingerprint: "",
@@ -370,7 +379,7 @@ export async function quoteFindAndBuy(source, options) {
             alternatives: [],
             expiresAt: new Date().toISOString(),
             protectRefund: "unknown",
-            reasonCodes: ["invalid_query"],
+            reasonCodes: [code],
         };
     }
     const payer = String(options.account.address);
@@ -600,7 +609,9 @@ export async function buyFindAndBuy(source, options) {
         const ledgerGate = await gateFindBuyQuoteByLedger(options.spendDir, quote.jobKey, quote.createdAtMs);
         if (ledgerGate === "unreadable")
             return refuseBuy(["spend_ledger_unreadable"], quoteBound);
-        if (ledgerGate === "blocked")
+        if (ledgerGate === "blocked_pending")
+            return refuseBuy(["previous_payment_pending"], quoteBound);
+        if (ledgerGate === "blocked_stale")
             return refuseBuy(["quote_stale"], true);
         if (!acceptIsBaseUsdc(quote.selected))
             return refuseBuy(["safe_pay"], true);
@@ -621,10 +632,15 @@ export async function buyFindAndBuy(source, options) {
         findBuy = { jobKey, quoteIssuedAtMs: quoteIssuedAt };
     }
     let paymentSigningStarted = false;
+    let paymentSigningUrl = null;
+    let signingCandidateUrl = null;
     const payAccount = {
         ...options.account,
         signTypedData: async (typed) => {
             paymentSigningStarted = true;
+            if (paymentSigningUrl === null && signingCandidateUrl !== null) {
+                paymentSigningUrl = signingCandidateUrl;
+            }
             return options.account.signTypedData(typed);
         },
     };
@@ -701,6 +717,9 @@ export async function buyFindAndBuy(source, options) {
         }
         let lastRefused = null;
         for (const url of candidateUrls) {
+            signingCandidateUrl = url;
+            paymentSigningStarted = false;
+            paymentSigningUrl = null;
             let quotedAccept = pendingQuoteAccept;
             let claimedQuoteId;
             if (quoteIdForPay !== undefined) {
@@ -837,23 +856,24 @@ export async function buyFindAndBuy(source, options) {
         return lastRefused ?? refuseBuy(["find_empty"], quoteBound);
     }
     catch (error) {
-        if (lastPayResult !== null) {
-            const signed = lastPayResult.attempts.some((a) => a.signed);
+        const signingPayResult = payResultForSigningUrl(lastPayResult, paymentSigningUrl);
+        if (signingPayResult !== null) {
+            const signed = signingPayResult.attempts.some((a) => a.signed);
             if (signed
-                || lastPayResult.paymentState !== "not_paid"
-                || signingStartedButPayUnconfirmed(paymentSigningStarted, lastPayResult, signed)) {
-                return finishPay(lastPayResult, signed);
+                || signingPayResult.paymentState !== "not_paid"
+                || signingStartedButPayUnconfirmed(paymentSigningStarted, signingPayResult, signed)) {
+                return finishPay(signingPayResult, signed);
             }
         }
         if (paymentSigningStarted) {
             return {
                 status: "paid_outcome_unknown",
-                finalUrl: lastPayResult?.finalUrl ?? null,
-                spentUsd: lastPayResult?.spentUsd ?? 0,
+                finalUrl: signingPayResult?.finalUrl ?? null,
+                spentUsd: signingPayResult?.spentUsd ?? 0,
                 reasonCodes: classifyFindBuyPayException(error, true),
                 paymentState: "may_have_paid",
                 quoteBound,
-                response: lastPayResult?.response ?? null,
+                response: signingPayResult?.response ?? null,
             };
         }
         releaseSession(0n);
