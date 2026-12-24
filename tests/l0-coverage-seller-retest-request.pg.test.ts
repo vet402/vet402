@@ -113,6 +113,52 @@ if (!TEST_DB) {
     assert.ok(!decision.reason_codes.includes("l0_unverified_not_probed"));
   });
 
+  test("まだ公開していない購入（blind_until が未来）だけの依頼は測らず、公開の時刻を過ぎたら測る", async () => {
+    const { runL0ProbeBatch } = await import("@/lib/observatory/probe-runner");
+    const { ensureSellerRetestEndpoint } = await import("@/lib/observatory/seller-retest");
+    const { getDb } = await import("@/lib/db/client");
+    const schema = await import("@/lib/db/schema");
+    const { sql } = await import("drizzle-orm");
+    const db = getDb()!;
+    await db.execute(
+      sql`TRUNCATE x402_endpoints, x402_catalog_snapshots, x402_l0_probes, x402_delisting_events, x402_l1_purchases`,
+    );
+    const req = SELLER_RETEST_TEST_REQUESTS[0]!;
+    const endpointId = await ensureSellerRetestEndpoint(db, req, PAYER);
+    await db.insert(schema.x402L1Purchases).values({
+      endpointId,
+      status: "settled",
+      payer: PAYER,
+      network: chain,
+      spentUnits: "5000",
+      amountUnits: "5000",
+      attemptedAt: new Date(),
+      txHash: `0x${"b1".repeat(32)}`,
+      authNonce: "auth-blind",
+      httpStatusPaid: 200,
+      payloadNonEmpty: true,
+      blindUntil: new Date(Date.now() + 86_400_000),
+      rawResponseMeta: { selection: "seller_request", sellerRequestId: req.id },
+    });
+    const urls: string[] = [];
+    const run = () =>
+      runL0ProbeBatch({
+        tier: "coverage",
+        limit: 5,
+        concurrency: 1,
+        skipPriority: true,
+        fetchImpl: async (url: string) => {
+          urls.push(url);
+          return new Response("{}", { status: 402 });
+        },
+      });
+    await run();
+    assert.deepEqual(urls, []);
+    await db.execute(sql`UPDATE x402_l1_purchases SET blind_until = now() - interval '1 minute'`);
+    await run();
+    assert.deepEqual(urls, [resolveSellerRetestUrl(req.url, PAYER)]);
+  });
+
   test("依頼表に無い settled 依頼が 40 件あっても、測れる 1 件へ HTTP が飛び 2 回目も同じ 40 件が先頭を占有しない", async () => {
     const { runL0ProbeBatch } = await import("@/lib/observatory/probe-runner");
     const { ensureSellerRetestEndpoint } = await import("@/lib/observatory/seller-retest");

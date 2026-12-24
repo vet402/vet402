@@ -10,6 +10,7 @@
 //   - 順番: 窓の内の更新を 1 回 L0_COVERAGE7D_IN_WINDOW_PER_RUN 件まで先に（切らさない）、残りは窓の外。
 //   - 見込み: 窓の外の行は 7 日の間に同じ出品を 2 度数えない（2 度目は窓の内になる）。7 日後の分子 ≥ 7 日間に
 //     書いた窓の外の行の数。起点 28,822 の残りを当てにしない下限。
+import { publicPurchaseVisible } from "./blind";
 import { sql, type SQL } from "drizzle-orm";
 import {
   SELLER_RETEST_REQUEST_SOURCE,
@@ -107,6 +108,7 @@ export function l0InCoverage7dLpSql(): SQL {
 /**
  * coverage 候補 SELECT の CTE: 直近の settled / settle_claimed で「購入済み」とみなす endpoint。
  * 依頼レーンは payer と依頼表の id がある行だけ（測れない行は先頭 40 に入れない）。
+ * まだ公開していない購入は見ない（測定が先に走ると、買ったことが公開の測定記録から推測できる）。
  * 相関 EXISTS を 23 万行へ掛けない（l0CoveragePaidPurchaseJoinSql とセット）。
  */
 export function l0CoveragePaidPurchaseCteSql(): SQL {
@@ -123,6 +125,7 @@ export function l0CoveragePaidPurchaseCteSql(): SQL {
       FROM x402_l1_purchases pu
       INNER JOIN x402_endpoints e ON e.id = pu.endpoint_id
       WHERE pu.status IN ('settled', 'settle_claimed')
+        AND ${sql.raw(publicPurchaseVisible("pu"))}
       ORDER BY pu.endpoint_id, pu.attempted_at DESC, pu.id DESC
     ) s
     WHERE s.source <> ${SELLER_RETEST_REQUEST_SOURCE}

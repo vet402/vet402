@@ -26,6 +26,7 @@ import {
   l0ProbeTierWhere,
 } from "./coverage";
 import { l0CoveragePaidPurchaseCteSql, l0CoveragePaidPurchaseJoinSql } from "./l0-coverage7d";
+import { publicPurchaseVisible } from "./blind";
 import { SELLER_RETEST_REQUEST_SOURCE, notSellerRetestRequestSourceSql, sellerRetestRequestById, l0SellerRetestUnpaidHttp } from "./seller-retest-requests";
 import { insertRuleChangeReprobe, needsRuleChangeReprobe, needsRuleChangeReprobeSql, readNewestProbeRows } from "./l0-rule-change";
 import { attachDeclarationFreshness, declarationFreshnessSelectSql } from "./declaration-current";
@@ -400,6 +401,7 @@ export async function runL0ProbeBatch(
       FROM x402_l1_purchases pu
       WHERE pu.endpoint_id = ${c.id}::uuid
         AND pu.status IN ('settled', 'settle_claimed')
+        AND ${sql.raw(publicPurchaseVisible("pu"))}
         AND pu.raw_response_meta->>'sellerRequestId' IS NOT NULL
       ORDER BY pu.attempted_at DESC, pu.id DESC
       LIMIT 1`);
