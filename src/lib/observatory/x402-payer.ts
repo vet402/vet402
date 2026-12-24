@@ -485,8 +485,8 @@ function normalizeAccept(raw: unknown, lenient = false): ChallengeAccept | null 
   const scheme = typeof rec.scheme === "string" ? rec.scheme : lenient ? "exact" : null;
   if (!amount || !scheme || !payTo) return null;
   if (typeof rec.asset !== "string") return null;
-  // selectAccept normalizes again what parseChallenge already normalized. Keep the first name then, and only
-  // when it names the same chain (a seller's own networkAsWritten field cannot rename the chain).
+  // selectAccept normalizes again what parseChallenge already normalized. Keep the first name then.
+  // parseChallenge drops a networkAsWritten the seller sent, so the value here is always ours.
   const networkAsWritten =
     typeof rec.networkAsWritten === "string" && normalizeNetwork(rec.networkAsWritten) === normalizeNetwork(rec.network)
       ? rec.networkAsWritten
@@ -503,6 +503,15 @@ function normalizeAccept(raw: unknown, lenient = false): ChallengeAccept | null 
     maxTimeoutSeconds: typeof rec.maxTimeoutSeconds === "number" ? rec.maxTimeoutSeconds : undefined,
     extra: asRecord(rec.extra) ?? undefined,
   };
+}
+
+/** networkAsWritten is our own note on a parsed accept. A field of that name in a seller's 402 is dropped. */
+function withoutNetworkNote(raw: unknown): unknown {
+  const rec = asRecord(raw);
+  if (!rec || !("networkAsWritten" in rec)) return raw;
+  const { networkAsWritten: _dropped, ...rest } = rec;
+  void _dropped;
+  return rest;
 }
 
 /**
@@ -540,7 +549,7 @@ export function parseChallenge(
     if (!rec || !Array.isArray(rec.accepts)) continue;
     const version = rec.x402Version === 1 ? 1 : 2;
     const accepts = rec.accepts
-      .map((a) => normalizeAccept(a, options.lenient === true))
+      .map((a) => normalizeAccept(withoutNetworkNote(a), options.lenient === true))
       .filter((a): a is ChallengeAccept => a !== null);
     if (accepts.length > 0) return { x402Version: version, accepts };
   }

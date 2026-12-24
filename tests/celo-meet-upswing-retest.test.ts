@@ -324,7 +324,7 @@ test("Base encodePaymentHeader v1 and v2 stay unchanged", () => {
   });
 });
 
-test("PAYMENT-RESPONSE network celo matches a purchase on eip155:42220 and no other chain (offer-receipt)", async () => {
+test("an offer receipt with network celo matches a purchase on eip155:42220 and not one on Base", async () => {
   const extensions = {
     info: {
       receipt: {
@@ -352,11 +352,13 @@ test("PAYMENT-RESPONSE network celo matches a purchase on eip155:42220 and no ot
   }
 });
 
-test("a networkAsWritten field sent by the seller cannot name another chain", () => {
+test("a networkAsWritten field sent by the seller is dropped, for another chain and for another name of the same chain", () => {
   const body = JSON.parse(meet402Body()) as { accepts: Record<string, unknown>[] };
-  const c = parseChallenge({
-    bodyText: JSON.stringify({ x402Version: 1, accepts: body.accepts.map((a) => ({ ...a, networkAsWritten: "base" })) }),
-    headers: new Headers(),
-  });
-  assert.deepEqual(c!.accepts.map((a) => [a.network, a.networkAsWritten]), [[CELO_CAIP2, "celo"], [CELO_CAIP2, "celo"]]);
+  for (const [network, sent] of [["celo", "base"], ["celo", "eip155:42220"], ["eip155:42220", "celo"]] as const) {
+    const c = parseChallenge({
+      bodyText: JSON.stringify({ x402Version: 1, accepts: body.accepts.map((a) => ({ ...a, network, networkAsWritten: sent })) }),
+      headers: new Headers(),
+    });
+    assert.deepEqual(c!.accepts.map((a) => [a.network, a.networkAsWritten]), [[CELO_CAIP2, network], [CELO_CAIP2, network]]);
+  }
 });
