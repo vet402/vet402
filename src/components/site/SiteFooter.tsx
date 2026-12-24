@@ -72,6 +72,7 @@ const COLUMNS: { caption: string; label: string; links: { label: string; href: s
       { label: "About vet402", href: "/about" },
       { label: "Who uses vet402", href: "/integrations" },
       { label: "Blog", href: "/blog" },
+      { label: "What's new", href: "/updates" },
       // 2026-08-14: 公開の運営者介入ログ（credible-neutrality の担保）。
       // 2026-09-02: LP §5 末尾の「Follow the build」箱を段落へ畳んだぶん、外部の 2 本は
       // サイト全頁から辿れる奥付にも置く。
