@@ -9,8 +9,11 @@ import {
   celoExampleDecisionUrl,
   getCeloPublicExampleForTests,
   pickCeloPublicExample,
+  setCeloPublicExampleTestHooks,
 } from "@/lib/docs/celo-example";
 import { invalidateDecisionCache } from "@/lib/decision/decide";
+import { checkSeller } from "@/lib/mcp/tools";
+import { mcpDeps } from "@/lib/mcp/deps";
 
 const TEST_DB = process.env.TEST_DATABASE_URL;
 
@@ -29,6 +32,7 @@ if (!TEST_DB) {
     const { getDb } = await import("@/lib/db/client");
     const { sql } = await import("drizzle-orm");
     const { decide } = await import("@/lib/decision/decide");
+    const { resourceId, endpointHash } = await import("@/lib/ids/canonical");
     const db = getDb()!;
     const rows = <T,>(raw: unknown) =>
       [...((Array.isArray(raw) ? raw : ((raw as { rows?: unknown[] }).rows ?? [])) as T[])];
@@ -37,6 +41,8 @@ if (!TEST_DB) {
       TRUNCATE record_subscriptions, disputes, x402_l0_probes, x402_l1_purchases, x402_endpoints, x402_catalog_snapshots,
         x402_catalog_passes, x402_delisting_events, correction_log, job_leases
     `);
+
+    let purchaseSeq = 0;
 
     const endpoint = async (input: {
       key: string;
@@ -47,18 +53,23 @@ if (!TEST_DB) {
       payTo?: string;
       priceAmount?: string;
       priceAsset?: string;
-    }) =>
-      rows<{ id: string }>(
+      firstSeenAgoDays?: number;
+    }) => {
+      const method = input.method ?? "POST";
+      const rid = resourceId(method, input.url);
+      return rows<{ id: string }>(
         await db.execute(sql`
           INSERT INTO x402_endpoints (
             resource_key, resource_url, method, network, pay_to, price_amount, price_asset, source, status,
-            last_seen_at, first_seen_at
+            canonical_url, resource_id, endpoint_hash, last_seen_at, first_seen_at
           ) VALUES (
-            ${input.key}, ${input.url}, ${input.method ?? "POST"}, ${input.network ?? CELO},
+            ${input.key}, ${input.url}, ${method}, ${input.network ?? CELO},
             ${input.payTo ?? PAYTO}, ${input.priceAmount ?? "10000"}, ${input.priceAsset ?? USDC_CELO},
-            ${input.source ?? "cdp_bazaar"}, 'active', now(), now() - interval '60 days'
+            ${input.source ?? "cdp_bazaar"}, 'active', ${input.url}, ${rid}, ${endpointHash(input.url)}, now(),
+            now() - make_interval(days => ${input.firstSeenAgoDays ?? 60})
           ) RETURNING id::text AS id`),
       )[0].id;
+    };
 
     const probe = async (id: string, verdict: "pass" | "fail", hoursAgo = 1) =>
       db.execute(sql`
@@ -76,8 +87,11 @@ if (!TEST_DB) {
         httpStatus?: number;
         payloadNonEmpty?: boolean;
       } = {},
-    ) =>
-      db.execute(sql`
+    ) => {
+      purchaseSeq += 1;
+      const seqHex = purchaseSeq.toString(16).padStart(64, "0");
+      const nonceHex = (purchaseSeq + 10_000).toString(16).padStart(64, "0");
+      return db.execute(sql`
         INSERT INTO x402_l1_purchases (
           endpoint_id, attempted_at, status, network, asset, pay_to, amount_units, spent_units,
           http_status_paid, payload_non_empty, tx_hash, auth_nonce
@@ -86,11 +100,12 @@ if (!TEST_DB) {
           'settled', ${opts.network ?? CELO}, ${opts.asset ?? USDC_CELO},
           ${opts.payTo ?? PAYTO}, ${opts.amount ?? "10000"}, '10000',
           ${opts.httpStatus ?? 200}, ${opts.payloadNonEmpty ?? true},
-          ${"0x" + "a".repeat(64)}, ${"0x" + "b".repeat(64)}
+          ${"0x" + seqHex}, ${"0x" + nonceHex}
         )`);
+    };
 
-    const allowListing = async (key: string, url: string) => {
-      const id = await endpoint({ key, url });
+    const allowListing = async (key: string, url: string, opts: { firstSeenAgoDays?: number } = {}) => {
+      const id = await endpoint({ key, url, ...opts });
       await probe(id, "pass");
       await purchase(id);
       return id;
@@ -103,7 +118,16 @@ if (!TEST_DB) {
       return d;
     };
 
-    return { db, sql, rows, endpoint, probe, purchase, allowListing, decision };
+    const decisionUrl = async (example: { url: string; method: string }) => {
+      const out = await checkSeller(mcpDeps(), {
+        url: example.url,
+        method: example.method,
+        network: CELO,
+      });
+      return out;
+    };
+
+    return { db, sql, rows, endpoint, probe, purchase, allowListing, decision, decisionUrl };
   }
 
   test("pickCeloPublicExample returns the newest delivered ALLOW Celo listing twice the same way", async () => {
@@ -162,14 +186,13 @@ if (!TEST_DB) {
     assert.equal(picked!.observatoryId, allowId);
   });
 
-  test("the example curl url, method and network yield a non-null recommendation from decide", async () => {
-    const { allowListing, decision } = await setup();
+  test("the example curl url, method and network yield ALLOW from the same path as GET /api/v1/decision", async () => {
+    const { allowListing, decisionUrl } = await setup();
     const id = await allowListing("curl", "https://celo-example-curl.example/q");
     const picked = await pickCeloPublicExample();
     assert.ok(picked);
     assert.equal(picked!.method, "POST");
-    const d = await decision(picked!.observatoryId);
-    assert.ok(d.recommendation);
+    const d = await decisionUrl(picked!);
     assert.equal(d.recommendation, "ALLOW");
     assert.equal(id, picked!.observatoryId);
   });
@@ -180,5 +203,56 @@ if (!TEST_DB) {
     const viaExport = await getCeloPublicExampleForTests();
     const direct = await pickCeloPublicExample();
     assert.deepEqual(viaExport, direct);
+  });
+
+  test("id ALLOW alone is not enough when the public url path resolves to a different listing", async () => {
+    const { allowListing, endpoint, probe, purchase, decision, db, sql } = await setup();
+    const shared = "https://celo-example-shared.example/same-path";
+    const primary = await allowListing("primary", shared, { firstSeenAgoDays: 90 });
+    const newer = await endpoint({ key: "newer", url: shared, firstSeenAgoDays: 1 });
+    await probe(newer, "pass");
+    await purchase(newer, { daysAgo: 1 });
+    assert.equal((await decision(primary)).recommendation, "ALLOW");
+    assert.equal((await decision(newer)).recommendation, "ALLOW");
+    const picked = await pickCeloPublicExample();
+    assert.ok(picked);
+    assert.equal(picked!.observatoryId, primary);
+    assert.notEqual(picked!.observatoryId, newer);
+  });
+
+  test("a delisted listing is not picked even when decide by id is ALLOW", async () => {
+    const { allowListing, decision, db, sql } = await setup();
+    const good = await allowListing("good-delisted", "https://celo-example-delisted-good.example/p");
+    const delisted = await allowListing("delisted", "https://celo-example-delisted-bad.example/p");
+    await db.execute(sql`
+      UPDATE x402_endpoints SET status = 'delisted', delisted_at = now() WHERE id = ${delisted}::uuid`);
+    assert.equal((await decision(delisted)).recommendation, "ALLOW");
+    const picked = await pickCeloPublicExample();
+    assert.ok(picked);
+    assert.equal(picked!.observatoryId, good);
+  });
+
+  test("a two-second deadline returns null and the next call can succeed", async () => {
+    const { allowListing } = await setup();
+    await allowListing("slow", "https://celo-example-slow.example/p");
+    setCeloPublicExampleTestHooks({
+      checkSeller: async (deps, input) => {
+        await new Promise((r) => setTimeout(r, 2_500));
+        return checkSeller(deps, input);
+      },
+    });
+    try {
+      const t0 = Date.now();
+      const first = await pickCeloPublicExample();
+      const elapsed = Date.now() - t0;
+      assert.equal(first, null);
+      assert.ok(elapsed < 2_500, `expected timeout near 2s, got ${elapsed}ms`);
+      setCeloPublicExampleTestHooks(null);
+      const second = await pickCeloPublicExample();
+      assert.ok(second);
+      assert.match(second!.url, /celo-example-slow/);
+    } finally {
+      setCeloPublicExampleTestHooks(null);
+    }
   });
 }

@@ -53,18 +53,11 @@ export const CONNECT_CELO_KEYED_STEPS = [
   `Replace the hook line in the sample below with the @vet402/sdk ${CONNECT_CELO_SDK_KEYED_VERSION} line that passes apiKey.`,
 ] as const;
 
-export const CONNECT_CELO_CODE_KEYED = `import { wrapFetchWithPayment, x402Client } from "@x402/fetch";
-import { ExactEvmScheme } from "@x402/evm/exact/client";
-import { privateKeyToAccount } from "viem/accounts";
-import { vet402BeforePaymentHook } from "@vet402/sdk";
-
-const signer = privateKeyToAccount(process.env["EVM_PRIVATE_KEY"] as \`0x\${string}\`);
-const client = new x402Client().register("eip155:42220", new ExactEvmScheme(signer));
-${CONNECT_CELO_HOOK_LINE_KEYED}
-export const payFetch = wrapFetchWithPayment(fetch, client);`;
+/** One-line change against CONNECT_CELO_CODE above; the connect page shows this snippet beside the keyless sample. */
+export const CONNECT_CELO_CODE_KEYED = CONNECT_CELO_HOOK_LINE_KEYED;
 
 export const CONNECT_CELO_KEYED_FACTS =
-  "The presign answer is the same as without a key. With a key, each fresh Celo presign answer that names ALLOW, WARN or BLOCK counts once in hook_usage_daily for your key and chain. Those counts appear on the published monthly usage page for eip155:42220. They do not draw from the monthly keyed decision quota on /dashboard/billing.";
+  "The payment check before signing returns the same verdict with or without a key. With a key, each Celo answer that names ALLOW, WARN, or BLOCK counts toward the published monthly totals at /usage/monthly. Those counts use a separate meter from the monthly keyed GET /api/v1/decision allowance shown on the billing page.";
 
 // VERDICT_DOCS.WARN ends with a sentence about guards that refuse a WARN. The hook on this page lets a WARN pay, so that sentence is left out here.
 const WARN_GUARD_SENTENCE = " The SDK and the middleware refuse a WARN unless you opt out.";

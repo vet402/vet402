@@ -325,7 +325,7 @@ export default async function ConnectPage() {
               <span className={styles.mark}>3.</span> {CONNECT_CELO_KEYED_STEPS[2]}
             </li>
           </ol>
-          <MonoCode code={CONNECT_CELO_CODE_KEYED} label="TypeScript: presign with a server API key" />
+          <MonoCode code={CONNECT_CELO_CODE_KEYED} label="TypeScript: hook line with a server API key" />
           <p className={styles.intro}>{CONNECT_CELO_KEYED_FACTS}</p>
         </section>
 
