@@ -49,6 +49,11 @@ export function notSellerRetestRequestSourceSql(): SQL {
   return sql`e.source <> ${SELLER_RETEST_REQUEST_SOURCE} AND e.source <> ${EVM_LANE_ENDPOINT_SOURCE} AND e.source <> ${KEETA_LANE_ENDPOINT_SOURCE} AND e.source <> ${DELIVERY_LEDGER_ENDPOINT_SOURCE}`;
 }
 
+/** L0 プローブ行を読む公開 rollup / export 用。依頼レーンの endpoint だけ外す（レーン写し 3 種は残す）。 */
+export function notSellerRetestRequestSourceOnlySql(): SQL {
+  return sql`e.source <> ${SELLER_RETEST_REQUEST_SOURCE}`;
+}
+
 /**
  * L0 の coverage の回だけ: レーン写し 3 種（evm / keeta / delivery）は候補から外す。
  * seller_retest_request は paid_purchase_endpoints（ppe JOIN）に載った行だけ通す（settled / settle_claimed の購入があるもの）。

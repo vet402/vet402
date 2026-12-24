@@ -463,9 +463,11 @@ export async function probeEndpoint(
           ? "the wall validated the shape of the request before asking for payment; vet402 does not guess a request body, so this endpoint has not been measured"
           : sellerRetestBody !== undefined && sellerRetestBody !== null
             ? "the unpaid POST carried the body from the seller re-measure request list and the endpoint rejected the input before asking for payment, so this endpoint has not been measured"
-            : operatorExample !== null
-              ? "the unpaid POST carried the example body from vet402's own list and the endpoint rejected the input before asking for payment, so this endpoint has not been measured"
-              : "the unpaid POST carried an empty JSON body and the endpoint rejected the input before asking for payment; vet402 does not guess a request body, so this endpoint has not been measured",
+            : sellerRetestBody !== undefined && sellerRetestBody === null
+              ? "the unpaid POST had no body from the seller re-measure request list and the endpoint rejected the input before asking for payment, so this endpoint has not been measured"
+              : operatorExample !== null
+                ? "the unpaid POST carried the example body from vet402's own list and the endpoint rejected the input before asking for payment, so this endpoint has not been measured"
+                : "the unpaid POST carried an empty JSON body and the endpoint rejected the input before asking for payment; vet402 does not guess a request body, so this endpoint has not been measured",
       },
     };
   }

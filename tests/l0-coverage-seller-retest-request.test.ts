@@ -58,10 +58,23 @@ test("probe-runner: 依頼表が無い行は skippedNoSellerRequest・支払い�
   assert.match(l0, /sellerRetestPostBody/);
 });
 
-test("公開 rollup: metrics と l0-export は L0 集計に notSellerRetestRequestSourceSql を付ける", () => {
+test("公開 rollup: metrics と l0-export は L0 行の読み取りだけ seller_retest_request を外す（掲載数は従来どおり）", () => {
   const metrics = read("src/lib/observatory/metrics-rollup.ts");
-  assert.match(metrics, /FROM x402_l0_probes p[\s\S]*notSellerRetestRequestSourceSql/);
-  assert.match(read("src/lib/observatory/l0-export.ts"), /notSellerRetestRequestSourceSql/);
+  assert.match(metrics, /FROM x402_l0_probes p[\s\S]*notSellerRetestRequestSourceOnlySql/);
+  assert.doesNotMatch(metrics, /FROM x402_l0_probes p[\s\S]*notSellerRetestRequestSourceSql\(\)/);
+  assert.match(read("src/lib/observatory/l0-export.ts"), /notSellerRetestRequestSourceOnlySql/);
+  const delivery = read("src/lib/observatory/delivery-by-protocol.ts");
+  assert.match(delivery, /listings = async/);
+  assert.doesNotMatch(delivery, /listings[\s\S]*notSellerRetestRequestSourceSql/);
+});
+
+test("l0CoverageTierSourceSql: レーン写し 3 source 文字列を固定で除外", () => {
+  const body = read("src/lib/observatory/seller-retest-requests.ts");
+  const fn = body.slice(body.indexOf("export function l0CoverageTierSourceSql"));
+  assert.match(fn, /EVM_LANE_ENDPOINT_SOURCE/);
+  assert.match(fn, /KEETA_LANE_ENDPOINT_SOURCE/);
+  assert.match(fn, /DELIVERY_LEDGER_ENDPOINT_SOURCE/);
+  assert.match(fn, /ppe\.endpoint_id IS NOT NULL/);
 });
 
 test("c1 の層は従来どおり seller_retest_request を除外", () => {

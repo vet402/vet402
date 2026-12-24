@@ -12,11 +12,13 @@ import {
 const flat = (s: string) => s.replace(/\s+/g, " ");
 const read = (p: string) => readFileSync(p, "utf8");
 
-test("CTE: settled / settle_claimed だけを DISTINCT endpoint_id で集める", () => {
+test("CTE: 直近の settled / settle_claimed で endpoint を決め、依頼レーンは payer と依頼表 id だけ", () => {
   const cte = flat(new PgDialect().sqlToQuery(l0CoveragePaidPurchaseCteSql()).sql);
   assert.match(cte, /paid_purchase_endpoints AS/);
   assert.match(cte, /status IN \('settled', 'settle_claimed'\)/);
-  assert.match(cte, /SELECT DISTINCT endpoint_id/);
+  assert.match(cte, /DISTINCT ON \(pu\.endpoint_id\)/);
+  assert.match(cte, /request_id = ANY/);
+  assert.doesNotMatch(cte, /SELECT DISTINCT endpoint_id\s+FROM x402_l1_purchases/);
 });
 
 test("probe-runner の coverage WHERE: 依頼レーンは settled 購入がある行だけ（l0CoverageProbeWhereSql）", () => {

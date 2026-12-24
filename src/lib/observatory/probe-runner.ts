@@ -250,6 +250,7 @@ export async function runL0ProbeBatch(
   // 2026-09-29 監査 6 周目: 旧規則の公開 fail（lp.rule_change_reprobe）。c1 はこれを先頭に並べ、
   // どの階層でも、これを測り直して公開判定が変われば訂正ログに残す（insertRuleChangeReprobe）。
   let candidates: Candidate[] = [];
+  let spillOne: (queue: Candidate[]) => Promise<void> = async () => {};
   try {
     if (restLimit === 0) {
       candidates = [];
@@ -357,6 +358,23 @@ export async function runL0ProbeBatch(
       // c1・c2・all は従来の 1 回の LIMIT（並びと選び方は l0OrderBy のまま・頭打ちしない）。
       candidates = await fetchCandidatePage(0, restLimit);
     }
+    if (coverageTier) {
+      const scheduledForSpill = new Set(candidates.map((c) => c.id));
+      let spillFetchOffset = Math.max(candidates.length, restLimit);
+      spillOne = async (queue: Candidate[]): Promise<void> => {
+        for (let attempt = 0; attempt < 6; attempt++) {
+          const page = await fetchCandidatePage(spillFetchOffset, Math.min(50, restLimit));
+          spillFetchOffset += Math.max(page.length, 1);
+          for (const c of page) {
+            if (scheduledForSpill.has(c.id)) continue;
+            scheduledForSpill.add(c.id);
+            queue.push(c);
+            return;
+          }
+          if (page.length === 0) return;
+        }
+      };
+    }
     }
   } catch (error) {
     await releasePriority();
@@ -441,7 +459,10 @@ export async function runL0ProbeBatch(
     return list.length > 0;
   };
 
-  async function probeOne(c: Candidate, stage: "priority" | "normal"): Promise<void | DomainHoldResult> {
+  async function probeOne(
+    c: Candidate,
+    stage: "priority" | "normal",
+  ): Promise<void | DomainHoldResult | "skipped_no_seller_request"> {
     let gate: Awaited<ReturnType<typeof claimBeforeRequest>>;
     try {
       gate = await claimBeforeRequest(c.id);
@@ -467,7 +488,7 @@ export async function runL0ProbeBatch(
       const target = await probeTargetFor(c);
       if (!target) {
         summary.skippedNoSellerRequest++;
-        return;
+        return "skipped_no_seller_request";
       }
       const request = probeEndpoint(target, { fetchImpl, timeoutMs });
       let result: ProbeResult;
@@ -569,7 +590,8 @@ export async function runL0ProbeBatch(
       laneHoldMaxMs: laneHoldMs,
       holds,
       domainOf: (c) => resourceRegisteredDomain(c.resourceUrl),
-      run: (c) => track(probeOne(c, "priority")),
+      run: (c) =>
+        track(probeOne(c, "priority").then((o) => (o === "skipped_no_seller_request" ? undefined : o))),
     });
   } finally {
     await releasePriority();
@@ -586,15 +608,24 @@ export async function runL0ProbeBatch(
         (c) => resourceRegisteredDomain(c.resourceUrl),
       )
     : candidates;
-  await runWithDomainInterval(orderedCandidates, {
+  const normalWorkQueue = coverageTier ? [...orderedCandidates] : orderedCandidates;
+  await runWithDomainInterval(normalWorkQueue, {
     concurrency,
     intervalMs: coverageTier ? L0_NORMAL_DOMAIN_INTERVAL_MS : 0,
     deadlineAt: laneEndAt - laneHoldMs + 1,
     laneHoldMaxMs: laneHoldMs,
     preferLongestDomainQueue: coverageTier,
+    mutableQueue: coverageTier,
     holds,
     domainOf: (c) => resourceRegisteredDomain(c.resourceUrl),
-    run: (c) => track(probeOne(c, "normal")),
+    run: (c) =>
+      track(
+        (async (): Promise<void | DomainHoldResult> => {
+          const outcome = await probeOne(c, "normal");
+          if (coverageTier && outcome === "skipped_no_seller_request") await spillOne(normalWorkQueue);
+          return outcome === "skipped_no_seller_request" ? undefined : outcome;
+        })(),
+      ),
   });
   // レーンの上限を越えて書き込み中の件を、期限まで待つ（上限超過で捨てた要求は待たない）。
   const settleLeft = runDeadlineAt - now();

@@ -45,6 +45,7 @@ if (!TEST_DB) {
     const plan = lines.map((r) => r["QUERY PLAN"] ?? Object.values(r)[0]).join("\n");
     assert.match(plan, /x402_l1_purchases/, plan);
     assert.match(plan, /status = ANY.*settled.*settle_claimed|Filter:.*settle/, plan);
+    assert.doesNotMatch(plan, /Seq Scan on x402_endpoints e\s*\n[^\n]*Rows Removed by Filter: [0-9]{5,}/, plan);
   });
 
   test("購入済み未 L0 が先頭・上限超は通常並び・失敗購入のみ・delisted・7 日内 L0・依頼 source は sellerRequestId 無しで送信0", async () => {
@@ -144,6 +145,7 @@ if (!TEST_DB) {
     await mk({ url: "https://skinny-never.example/z", firstSeenMs: 50_000 });
 
     const seen: string[] = [];
+    const host = (u: string) => new URL(u).hostname;
     const fetchImpl = async (url: string) => {
       seen.push(url);
       return new Response("{}", { status: 500 });
@@ -156,10 +158,11 @@ if (!TEST_DB) {
       fetchImpl,
       skipPriority: true,
     });
+    const paidHeadIdx = seen.findIndex((u) => host(u) === "paid-priority.example");
+    assert.ok(paidHeadIdx >= 0 && paidHeadIdx <= 7, `購入済み未 L0 は送信の先頭付近（index=${paidHeadIdx} / ${seen.length}）`);
 
     const classSql = await import("@/lib/observatory/l0-coverage7d");
     const { sql: dsql } = await import("drizzle-orm");
-    const host = (u: string) => new URL(u).hostname;
     assert.ok(seen.some((u) => host(u) === "paid-priority.example"), `購入済み未 L0 が選ばれる（${seen.join(", ")}）`);
     assert.ok(seen.some((u) => host(u) === "celo-paid.example"), "POST・クエリ・Celo も候補に入る");
     assert.ok(seen.some((u) => host(u) === "paid-old-l0.example"), "7 日より前の L0 のみの購入済みも先頭組");
@@ -279,5 +282,8 @@ if (!TEST_DB) {
     const mono = seen.filter((u) => new URL(u).hostname === "mono.example");
     assert.ok(mono.length >= 3 && mono.length < 10, `1 ホストに偏りすぎない（mono=${mono.length} / ${seen.length}）`);
     assert.ok(seen.some((u) => new URL(u).hostname === "other.example"));
+    const monoIdx = seen.map((u, i) => (new URL(u).hostname === "mono.example" ? i : -1)).filter((i) => i >= 0);
+    const otherIdx = seen.findIndex((u) => new URL(u).hostname === "other.example");
+    assert.ok(otherIdx >= 0 && otherIdx < monoIdx[monoIdx.length - 1]!, `other が mono の塊の前に混ざる（other@${otherIdx} mono@${monoIdx.join(",")}）`);
   });
 }
