@@ -84,7 +84,7 @@ export function catalogDeclaresOutput(declaredSchema: unknown): boolean {
 
 export type L2RequiredKeys = "none" | "some" | "unknown";
 
-function catalogDeclarationHash(declaredSchema: unknown): string | null {
+export function catalogDeclarationHash(declaredSchema: unknown): string | null {
   if (declaredSchema === null || declaredSchema === undefined) return null;
   try {
     const json = JSON.stringify(declaredSchema);
@@ -92,6 +92,51 @@ function catalogDeclarationHash(declaredSchema: unknown): string | null {
   } catch {
     return null;
   }
+}
+
+/**
+ * 兄弟行の目録が null のとき、購入行に残った declarationHash が 402 の見本か outputSchema か。
+ * exampleHash が無いときは種類が決められないので unknown。
+ */
+export function siblingL2CheckedDeclarationWhenSiblingCatalogNull(
+  l2Detail: Pick<L2Detail, "declarationHash" | "liveOutputExample"> | null | undefined,
+): "example" | "live_schema" | "unknown" | null {
+  const declHash = l2Detail?.declarationHash ?? null;
+  if (!declHash) return null;
+  const exampleHash = l2Detail?.liveOutputExample?.exampleHash ?? null;
+  if (exampleHash === null) return "unknown";
+  if (declHash === exampleHash) return "example";
+  return "live_schema";
+}
+
+/**
+ * 目録が出力を宣言しているとき、兄弟の配達で記録された L2 照合の宣言が、この目録の必須キーをすべて含むか。
+ * true = conform に足せる。false = 食い違い。null = 判断できない（not_checked のまま）。
+ */
+export function catalogRequiredKeysCoveredBySiblingL2(
+  catalogDeclaredSchema: unknown,
+  l2Detail: Pick<L2Detail, "declarationHash" | "liveOutputExample"> | null | undefined,
+  siblingCatalogDeclaredSchema: unknown,
+): boolean | null {
+  if (!catalogDeclaresOutput(catalogDeclaredSchema)) return true;
+  const { requiredKeys: catalogRequired } = declaredOutputOf(catalogDeclaredSchema);
+  if (catalogRequired.length === 0) return true;
+  const declHash = l2Detail?.declarationHash ?? null;
+  if (!declHash) return null;
+  const catHash = catalogDeclarationHash(catalogDeclaredSchema);
+  if (catHash !== null && declHash === catHash) return true;
+  const sibHash = catalogDeclarationHash(siblingCatalogDeclaredSchema);
+  if (sibHash !== null && declHash === sibHash) {
+    const { requiredKeys: sibRequired } = declaredOutputOf(siblingCatalogDeclaredSchema);
+    return catalogRequired.every((k) => sibRequired.includes(k));
+  }
+  const siblingCatalogMissing =
+    siblingCatalogDeclaredSchema === null || siblingCatalogDeclaredSchema === undefined;
+  if (siblingCatalogMissing) {
+    // 402 の output schema での照合は、この出品自身を買ったときと同じ宣言（402 が先・目録は予備）。
+    return siblingL2CheckedDeclarationWhenSiblingCatalogNull(l2Detail) === "live_schema" ? true : null;
+  }
+  return null;
 }
 
 /**

@@ -37,7 +37,12 @@ import { classifySellerRow, ONCE_SUFFIX, type SellerRowFacts } from "@/lib/selle
 import { readRecordSidesForEndpoints } from "@/lib/sellers/reader";
 import { prefetchedRecordSides } from "@/lib/observatory/record-page-prefetch";
 import { MIN_CONSECUTIVE_FAILS_TO_PUBLISH, publishedVerdict } from "@/lib/observatory/l0-probe";
-import { catalogDeclaresOutput, legacyL2SchemaOf, l2RequiredKeysOf } from "@/lib/observatory/l2-check";
+import {
+  catalogDeclaresOutput,
+  catalogRequiredKeysCoveredBySiblingL2,
+  legacyL2SchemaOf,
+  l2RequiredKeysOf,
+} from "@/lib/observatory/l2-check";
 import { purchaseId as toPurchaseId } from "@/lib/ids/canonical";
 import { toCaip2 } from "@/lib/observatory/chains";
 import { demandShapeOf } from "@/lib/settlements/demand-shape";
@@ -299,6 +304,13 @@ export type SellerFactsInput = {
    * loadSellerFacts が必要なときだけ読む（l2NeedsDeliveryOutsideWindow）。L1 の数・並びには混ぜない。
    */
   lastDeliveryOutsideWindow?: PurchaseInput | null;
+  /**
+   * 2026-12-24: 同じ resource_id の兄弟（exampleQuerySibling を除く）の全履歴の最後の L2 読める配達。
+   * loadSellerFacts が判定用に includeSiblingPurchases で、この出品自身の届いた行が 1 つも無いときだけ読む。
+   */
+  lastSiblingL2DeliveryOutsideWindow?: PurchaseInput | null;
+  /** 2026-12-24: 兄弟行 endpoint id → declared_schema（L2 兄弟フォールバックの必須キー照合）。 */
+  siblingDeclaredSchemaByEndpointId?: Readonly<Record<string, unknown | null>>;
 };
 
 /** 署名した（＝支払い済み・spent が立つ）status。§6.2 の n_attempts。 */
@@ -365,6 +377,76 @@ export function isL2ReadableDelivery(p: PurchaseInput): boolean {
 /** 窓の中で L2 を読める最後の配達（新しい順）。facts.l1.n_delivered と同じ述語から、取りに行って届いた 202 を除いたもの。 */
 function latestDeliveredInWindow(purchases: readonly PurchaseInput[]): PurchaseInput | null {
   return purchases.find((p) => isOwnListingPurchase(p) && isL2ReadableDelivery(p) && !isInconclusive(p)) ?? null;
+}
+
+function l2ReadableSigned(p: PurchaseInput): boolean {
+  return isL2ReadableDelivery(p) && !isInconclusive(p);
+}
+
+/** 2026-12-24: 例クエリの兄弟行は L2 兄弟フォールバックに使わない。 */
+export function isSiblingL2FallbackCandidate(p: PurchaseInput): boolean {
+  return p.siblingListing === true && p.exampleQuerySibling !== true;
+}
+
+function latestSiblingL2ReadableInWindow(purchases: readonly PurchaseInput[]): PurchaseInput | null {
+  return purchases.find((p) => isSiblingL2FallbackCandidate(p) && l2ReadableSigned(p)) ?? null;
+}
+
+/** 自身の届いた配達が 1 行でもあれば兄弟の L2 は読まない（L2 用に読めない行だけが在っても）。 */
+function ownHasAnyDelivered(
+  purchases: readonly PurchaseInput[],
+  lastDeliveryOutsideWindow: PurchaseInput | null | undefined,
+): boolean {
+  if (purchases.some((p) => isOwnListingPurchase(p) && isDelivered(p))) return true;
+  const outside = lastDeliveryOutsideWindow ?? null;
+  return outside !== null && isOwnListingPurchase(outside) && isDelivered(outside);
+}
+
+function latestSiblingL2Readable(
+  purchases: readonly PurchaseInput[],
+  lastSiblingL2DeliveryOutsideWindow: PurchaseInput | null | undefined,
+): PurchaseInput | null {
+  const inWindow = latestSiblingL2ReadableInWindow(purchases);
+  if (inWindow) return inWindow;
+  const outside = lastSiblingL2DeliveryOutsideWindow ?? null;
+  if (outside && isSiblingL2FallbackCandidate(outside) && l2ReadableSigned(outside)) return outside;
+  return null;
+}
+
+export type L2DeliveryPick = { delivery: PurchaseInput; fromSibling: boolean };
+
+/**
+ * L2 を読む配達 1 行。own はこの出品自身の最後の配達（選び方は兄弟を読む前と同じ・assembleSellerFacts）で、あればそれだけを読む。
+ * 自身の配達が 1 つも無いときだけ、兄弟の最新の読める配達を読み、match のときだけ使う。
+ */
+export function pickL2Delivery(
+  input: Pick<
+    SellerFactsInput,
+    "purchases" | "declaredSchema" | "lastDeliveryOutsideWindow" | "lastSiblingL2DeliveryOutsideWindow" | "siblingDeclaredSchemaByEndpointId"
+  >,
+  own: PurchaseInput | null,
+): L2DeliveryPick | null {
+  if (own) return { delivery: own, fromSibling: false };
+  if (ownHasAnyDelivered(input.purchases, input.lastDeliveryOutsideWindow)) return null;
+
+  const sibling = latestSiblingL2Readable(input.purchases, input.lastSiblingL2DeliveryOutsideWindow);
+  if (!sibling) return null;
+  const l2 = legacyL2SchemaOf({
+    l2Schema: sibling.l2Schema,
+    l2Reason: sibling.l2Detail?.reason,
+    missing: sibling.l2Detail?.missing,
+    bodyHead: sibling.bodyHead,
+    contentType: sibling.contentType,
+    declaredSchema: input.declaredSchema,
+  });
+  if (l2.l2Schema !== "match") return null;
+  const sibSchema =
+    (sibling.endpointId && input.siblingDeclaredSchemaByEndpointId
+      ? input.siblingDeclaredSchemaByEndpointId[sibling.endpointId]
+      : null) ?? null;
+  const covered = catalogRequiredKeysCoveredBySiblingL2(input.declaredSchema, sibling.l2Detail, sibSchema);
+  if (covered !== true) return null;
+  return { delivery: sibling, fromSibling: true };
 }
 
 /**
@@ -524,7 +606,7 @@ export function l0UnverifiedCauseOf(
 export type AssembleSellerFactsOpts = {
   l1Timeline?: L1Timeline;
   /** 2026-11-13: conform かつ必須キー 0（l2_conform_no_required_keys 用）。 */
-  out?: { l2ConformNoRequiredKeys?: boolean };
+  out?: { l2ConformNoRequiredKeys?: boolean; l2FromSibling?: boolean; l2SourceDelivery?: PurchaseInput | null };
 };
 
 export function assembleSellerFacts(input: SellerFactsInput, opts?: AssembleSellerFactsOpts): SellerFacts {
@@ -579,9 +661,14 @@ export function assembleSellerFacts(input: SellerFactsInput, opts?: AssembleSell
   let l2ObservedAt: string | null = null;
   let l2Detail: PurchaseInput["l2Detail"] = null;
   let l2ConformNoRequiredKeys = false;
-  // 2026-12-16: L2 はこの出品自身の配達だけで読む（兄弟行の購入は L1 だけ・isOwnListingPurchase）。
-  const lastDelivered =
-    delivered.find((p) => isOwnListingPurchase(p) && isL2ReadableDelivery(p)) ?? input.lastDeliveryOutsideWindow ?? null;
+  let l2FromSibling = false;
+  // 2026-12-24: 自身の行の選び方は変えない。兄弟を読むのは、自身の配達が 1 つも無いときだけ。
+  const l2Pick = pickL2Delivery(
+    input,
+    delivered.find((p) => isOwnListingPurchase(p) && isL2ReadableDelivery(p)) ?? input.lastDeliveryOutsideWindow ?? null,
+  );
+  const lastDelivered = l2Pick?.delivery ?? null;
+  if (l2Pick?.fromSibling) l2FromSibling = true;
   if (lastDelivered) {
     const purchaseDecl = purchaseDeclaresOutput(lastDelivered.l2Detail);
     if (catalogNonNull || purchaseDecl) {
@@ -603,8 +690,18 @@ export function assembleSellerFacts(input: SellerFactsInput, opts?: AssembleSell
         l2ObservedAt = toIsoUtc(lastDelivered.attemptedAt);
       }
       if (l2.l2Schema === "match") {
-        l2ConformNoRequiredKeys =
-          l2RequiredKeysOf({ l2Detail: lastDelivered.l2Detail, l2Reading: "match" }, input.declaredSchema) === "none";
+        if (l2FromSibling) {
+          const sibSchema =
+            (lastDelivered.endpointId && input.siblingDeclaredSchemaByEndpointId
+              ? input.siblingDeclaredSchemaByEndpointId[lastDelivered.endpointId]
+              : null) ?? null;
+          // 照合は兄弟の購入の時に行ったので、必須の欄を見たかは兄弟の目録で決まる（この出品の目録ではない）。
+          l2ConformNoRequiredKeys =
+            l2RequiredKeysOf({ l2Detail: lastDelivered.l2Detail, l2Reading: "match" }, sibSchema) === "none";
+        } else {
+          l2ConformNoRequiredKeys =
+            l2RequiredKeysOf({ l2Detail: lastDelivered.l2Detail, l2Reading: "match" }, input.declaredSchema) === "none";
+        }
         if (!catalogNonNull && purchaseDecl) {
           l2ObservedAt = toIsoUtc(lastDelivered.attemptedAt);
         }
@@ -616,7 +713,7 @@ export function assembleSellerFacts(input: SellerFactsInput, opts?: AssembleSell
   }
   const sha256 = (v: string) => createHash("sha256").update(v, "utf8").digest("hex");
   let declarationHash: string | null = null;
-  if (catalogNonNull && input.declaredSchema !== null && input.declaredSchema !== undefined) {
+  if (catalogNonNull && input.declaredSchema !== null && input.declaredSchema !== undefined && !l2FromSibling) {
     declarationHash = sha256(JSON.stringify(input.declaredSchema));
   } else if (
     (l2Status === "conform" || l2Status === "mismatch" || (l2Status === "not_checked" && !catalogHasOutput)) &&
@@ -689,7 +786,11 @@ export function assembleSellerFacts(input: SellerFactsInput, opts?: AssembleSell
       ? { demand_shape: demandShapeOf(input.demandShapeRows, test, 30) }
       : {}),
   };
-  if (opts?.out) opts.out.l2ConformNoRequiredKeys = l2ConformNoRequiredKeys;
+  if (opts?.out) {
+    opts.out.l2ConformNoRequiredKeys = l2ConformNoRequiredKeys;
+    opts.out.l2FromSibling = l2FromSibling;
+    opts.out.l2SourceDelivery = l2FromSibling ? lastDelivered : null;
+  }
   return facts;
 }
 
@@ -738,15 +839,20 @@ export function l2ContentTypeOf(
   purchases: readonly PurchaseInput[],
   facts: SellerFacts,
   lastDeliveryOutsideWindow?: PurchaseInput | null,
+  l2SourceDelivery?: PurchaseInput | null,
 ): string | null | undefined {
   if (facts.l2.status !== "conform" && facts.l2.status !== "mismatch") return undefined;
-  const d = latestDeliveredInWindow(purchases) ?? lastDeliveryOutsideWindow ?? null;
+  const d = l2SourceDelivery ?? latestDeliveredInWindow(purchases) ?? lastDeliveryOutsideWindow ?? null;
   return d?.contentType ?? null;
 }
 
 /** 2026-11-02.2: facts.l2 を決めた購入の ID（facts.l1.last_purchase_id と同じ形）。tx の無い行・配達が無ければ null。 */
-export function l2PurchaseIdOf(purchases: readonly PurchaseInput[], lastDeliveryOutsideWindow?: PurchaseInput | null): string | null {
-  const d = latestDeliveredInWindow(purchases) ?? lastDeliveryOutsideWindow ?? null;
+export function l2PurchaseIdOf(
+  purchases: readonly PurchaseInput[],
+  lastDeliveryOutsideWindow?: PurchaseInput | null,
+  l2SourceDelivery?: PurchaseInput | null,
+): string | null {
+  const d = l2SourceDelivery ?? latestDeliveredInWindow(purchases) ?? lastDeliveryOutsideWindow ?? null;
   return d?.txHash && d.network ? toPurchaseId(toCaip2(d.network) ?? d.network, d.txHash) : null;
 }
 
@@ -779,7 +885,7 @@ export type SellerFactsLoaded = {
    * 2026-12-16: 根拠が兄弟行の購入を指すときの、その行の id（判定の includeSiblingPurchases のときだけ立つ）。
    * verifiedTerms は verified_terms の購入、lastPurchase は facts.l1.last_purchase_id の購入。この出品自身の購入なら null。
    */
-  siblingEvidenceEndpointIds?: { verifiedTerms: string | null; lastPurchase: string | null };
+  siblingEvidenceEndpointIds?: { verifiedTerms: string | null; lastPurchase: string | null; l2: string | null };
   /** 2026-11-13: conform かつ必須キー 0 の宣言（判定の l2_conform_no_required_keys）。公開 facts には載せない。 */
   l2ConformNoRequiredKeys?: boolean;
   /** 2026-11-30: L0 の連続 pass で payTo が変わったときの信号（判定へ渡す）。 */
@@ -914,20 +1020,27 @@ function siblingEvidenceEndpointIdsOf(
   verifiedTermsRow: Record<string, unknown> | null,
   purchases: readonly PurchaseInput[],
   lastPurchaseId: string | null,
-): { verifiedTerms: string | null; lastPurchase: string | null } {
+  l2SourceDelivery: PurchaseInput | null | undefined,
+): { verifiedTerms: string | null; lastPurchase: string | null; l2: string | null } {
   const vt = typeof verifiedTermsRow?.endpoint_id === "string" ? verifiedTermsRow.endpoint_id : null;
   const tx = lastPurchaseId ? lastPurchaseId.slice(lastPurchaseId.lastIndexOf(":") + 1) : null;
   const last = tx ? purchases.find((p) => p.siblingListing === true && p.txHash?.toLowerCase() === tx.toLowerCase()) : undefined;
+  const l2Ep =
+    l2SourceDelivery && isSiblingL2FallbackCandidate(l2SourceDelivery) && l2SourceDelivery.endpointId && l2SourceDelivery.endpointId !== ownId
+      ? l2SourceDelivery.endpointId
+      : null;
   return {
     verifiedTerms: vt !== null && vt !== ownId ? vt : null,
     lastPurchase: last?.endpointId ?? null,
+    l2: l2Ep,
   };
 }
 
 export type LoadSellerFactsOptions = {
   /**
    * 2026-12-16: 判定（decide.ts）だけが true にする。同じ resource_id で pay_to・network が同じ兄弟行の購入も
-   * L1 に数える。facts の API・トップの例は既定の false（その行だけ・記録頁と同じ数）。L2 はどちらでもこの行だけ。
+   * L1 に数える。facts の API・トップの例は既定の false（その行だけ・記録頁と同じ数）。
+   * L2 は既定 false（この行だけ）。true のとき、自身の届いた行が 1 つも無いときだけ兄弟の match を読む（2026-12-24）。
    */
   includeSiblingPurchases?: boolean;
 };
@@ -941,8 +1054,8 @@ export type LoadSellerFactsOptions = {
  * l1_not_attempted / l1_stale の誤った WARN を出していた（本番 39 件）。pay_to が違う兄弟は別の売り手の配達なので
  * 混ぜない。EVM（0x）の pay_to は大小を区別しない（取り込み口でチェックサム表記と小文字が混ざる）。network は
  * 文字列の一致。resource_id・pay_to・network のどれかが無い出品は自分だけを読む。盲検（publicPurchaseVisible）は
- * 今までどおり。L2・L0（プローブ）・決済の窓（settlements）は出品ごとのまま（兄弟の l2_schema は兄弟自身の宣言で
- * 測ったもので、買い直しの行には宣言が無い）。
+ * 今までどおり。L0（プローブ）・決済の窓（settlements）は出品ごとのまま。L2 は、自身の届いた行が 1 つも無いとき
+ * だけ兄弟の match を読む（2026-12-24.1・pickL2Delivery）。
  */
 export async function loadSellerFacts(endpointUuid: string, opts: LoadSellerFactsOptions = {}): Promise<SellerFactsLoaded | null> {
   const db = getDb();
@@ -1253,6 +1366,22 @@ export async function loadSellerFacts(endpointUuid: string, opts: LoadSellerFact
     const row = await fetchLastDeliveredPurchaseRow(db, ep.id);
     lastDeliveryOutsideWindow = row ? purchaseInputFromL1WindowRow(row, null) : null;
   }
+  const siblingDeclaredSchemaByEndpointId: Record<string, unknown | null> = {};
+  let lastSiblingL2DeliveryOutsideWindow: PurchaseInput | null = null;
+  if (opts.includeSiblingPurchases === true && resourceIdSiblingIds.length > 0) {
+    const schemaRows = rowsOf<{ id: string; declared_schema: unknown | null }>(
+      await db.execute(sql`
+        SELECT id::text AS id, declared_schema
+        FROM x402_endpoints
+        WHERE ${endpointIdInSql(sql`x402_endpoints.id`, resourceIdSiblingIds)}
+      `),
+    );
+    for (const r of schemaRows) siblingDeclaredSchemaByEndpointId[r.id] = r.declared_schema ?? null;
+    if (!ownHasAnyDelivered(purchases, lastDeliveryOutsideWindow)) {
+      const row = await fetchLastDeliveredPurchaseRow(db, resourceIdSiblingIds);
+      lastSiblingL2DeliveryOutsideWindow = row ? purchaseInputFromL1WindowRow(row, sides, ep.id) : null;
+    }
+  }
   const factsInput = {
     probes,
     l0VerdictsBeforeWindow,
@@ -1267,9 +1396,12 @@ export async function loadSellerFacts(endpointUuid: string, opts: LoadSellerFact
     lastSignedAttemptAt: toIsoUtc(lastSigned?.last_signed ?? null),
     lastDeliveredAt,
     lastDeliveryOutsideWindow,
+    lastSiblingL2DeliveryOutsideWindow,
+    siblingDeclaredSchemaByEndpointId,
   };
   const l1Timeline = l1TimelineOf(factsInput);
-  const assembleOut: { l2ConformNoRequiredKeys?: boolean } = {};
+  const assembleOut: { l2ConformNoRequiredKeys?: boolean; l2FromSibling?: boolean; l2SourceDelivery?: PurchaseInput | null } =
+    {};
   const facts = assembleSellerFacts(factsInput, { l1Timeline, out: assembleOut });
   return {
     facts,
@@ -1280,13 +1412,14 @@ export async function loadSellerFacts(endpointUuid: string, opts: LoadSellerFact
     l1Timeline,
     verifiedTerms,
     verifiedPayToByNetwork,
-    l2ContentType: l2ContentTypeOf(purchases, facts, lastDeliveryOutsideWindow),
-    l2PurchaseId: l2PurchaseIdOf(purchases, lastDeliveryOutsideWindow),
+    l2ContentType: l2ContentTypeOf(purchases, facts, lastDeliveryOutsideWindow, assembleOut.l2SourceDelivery ?? null),
+    l2PurchaseId: l2PurchaseIdOf(purchases, lastDeliveryOutsideWindow, assembleOut.l2SourceDelivery ?? null),
     siblingEvidenceEndpointIds: siblingEvidenceEndpointIdsOf(
       ep.id,
       rowsOf<Record<string, unknown>>(verifiedTermsRows)[0] ?? null,
       purchases,
       facts.l1.last_purchase_id,
+      assembleOut.l2SourceDelivery ?? null,
     ),
     paytoChange,
     inputShapeHash: inputShapeHash(declaredSchema, ep.raw_method),
