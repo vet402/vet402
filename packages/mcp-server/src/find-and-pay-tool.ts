@@ -102,6 +102,14 @@ type SdkBuyResult = {
   paymentState: ToolPaymentState;
   quoteBound: boolean;
   response: Response | null;
+  attempts?: unknown[];
+  evidence?: unknown;
+  undelivered?: unknown[];
+  spend_rule?: string;
+  spend_rule_cap_usd?: number;
+  spend_ledger_busy_files?: string[];
+  x402_accept?: Record<string, unknown>;
+  approval_hold_facts?: Record<string, unknown>;
 };
 
 function hasQAndUrl(input: FindAndPayToolInput): { ok: false; code: string; summary: string } | { ok: true } {
@@ -159,7 +167,7 @@ function pickNextAction(mode: FindAndPayMode, result: {
     return "get_a_new_quote";
   }
   if (codes.includes("find_empty")) return "rephrase_job_or_paste_url";
-  if (codes.includes("safe_pay")) return "use_safe_pay";
+  if (codes.some((c) => c === "safe_pay" || c === "find_probe_unsupported")) return "use_safe_pay";
   return "stop_or_ask_human";
 }
 
@@ -239,13 +247,11 @@ export async function runFindAndPayTool(input: FindAndPayToolInput, deps: FindAn
   }
 
   if (deps.signer === null) {
-    return refused(
-      mode,
-      maxUsd,
-      ["payer_not_configured"],
-      `This server has no payer. Set VOUCH_PAYER_PRIVATE_KEY in its env block to enable find_and_pay. ${VIEM_INSTALL_HINT} The key stays on this machine.`,
-      "stop_or_ask_human",
-    );
+    const payerSummary =
+      mode === "quote"
+        ? `Quotes need a payer too (the job key includes the wallet). Set VOUCH_PAYER_PRIVATE_KEY in this server's env block to run find_and_pay. ${VIEM_INSTALL_HINT} The key stays on this machine.`
+        : `This server has no payer. Set VOUCH_PAYER_PRIVATE_KEY in its env block to enable find_and_pay. ${VIEM_INSTALL_HINT} The key stays on this machine.`;
+    return refused(mode, maxUsd, ["payer_not_configured"], payerSummary, "stop_or_ask_human");
   }
 
   const load = deps.loadSdk ?? (async () => (await import("@vet402/sdk")) as unknown as Record<string, unknown>);
@@ -280,7 +286,6 @@ export async function runFindAndPayTool(input: FindAndPayToolInput, deps: FindAn
     ...(apiKey ? { apiKey } : {}),
     ...(deps.env[PAYMENT_RPC_URL_ENV] ? { rpcUrl: deps.env[PAYMENT_RPC_URL_ENV] } : {}),
     checkTimeoutMs: READ_LIMIT_MS,
-    allowWarn: true,
   };
 
   if (mode === "quote") {
@@ -338,10 +343,17 @@ export async function runFindAndPayTool(input: FindAndPayToolInput, deps: FindAn
       ...(deps.env[PAID_CONTENT_DIR_ENV] ? { dir: deps.env[PAID_CONTENT_DIR_ENV] } : {}),
       reasonCodes: reason_codes,
     });
+    const spendRule = typeof result.spend_rule === "string" ? result.spend_rule : undefined;
+    const spendRuleCapUsd = typeof result.spend_rule_cap_usd === "number" ? result.spend_rule_cap_usd : undefined;
+    const busyFiles = Array.isArray(result.spend_ledger_busy_files)
+      ? result.spend_ledger_busy_files.filter((p): p is string => typeof p === "string")
+      : undefined;
     const spendExtra = spendSummaryExtras({
       reasonCodes: reason_codes,
-      spendRule: undefined,
+      spendRule,
       ceiling,
+      spendRuleCapUsd,
+      busyFiles,
       toolCapFieldName: "max_usd",
     });
     const next_action = pickNextAction("buy", {
@@ -361,25 +373,34 @@ export async function runFindAndPayTool(input: FindAndPayToolInput, deps: FindAn
       final_url: result.finalUrl,
       spent_usd: signedUsd,
       response: content,
-      attempts: [],
+      ...(Array.isArray(result.attempts) ? { attempts: result.attempts } : {}),
+      ...(result.evidence !== undefined ? { evidence: result.evidence } : {}),
+      ...(Array.isArray(result.undelivered) ? { undelivered: result.undelivered } : {}),
+      ...(spendRule !== undefined ? { spend_rule: spendRule } : {}),
+      ...(spendRuleCapUsd !== undefined ? { spend_rule_cap_usd: spendRuleCapUsd } : {}),
+      ...(busyFiles !== undefined ? { spend_ledger_busy_files: busyFiles } : {}),
+      ...(result.x402_accept !== undefined ? { x402_accept: result.x402_accept } : {}),
+      ...(result.approval_hold_facts !== undefined ? { approval_hold_facts: result.approval_hold_facts } : {}),
     };
   } catch (error) {
     if (wallet.signed()) {
       const signedUsd = Math.min(maxUsd, wallet.signedUsd() ?? maxUsd);
+      const payUrl = input.url ?? input.q ?? "";
       return {
         mode_effective: "buy",
         summary: moneySummary({
           state: "may_have_paid",
           answer: "none",
-          url: input.url ?? input.q ?? "",
+          url: payUrl,
           earlier: false,
           status: "failed",
         }),
         payment_state: "may_have_paid",
-        reason_codes: ["safe_pay"],
+        reason_codes: ["after_payment_error"],
         next_action: "stop_or_ask_human",
         max_usd: maxUsd,
         status: "failed",
+        final_url: payUrl !== "" ? payUrl : null,
         spent_usd: signedUsd,
         attempts: [],
       };
