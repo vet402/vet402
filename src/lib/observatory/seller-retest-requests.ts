@@ -1333,6 +1333,30 @@ export const SELLER_RETEST_REQUESTS: readonly SellerRetestRequest[] = [
     expiresOn: "2027-01-24",
     amountUnits: "5000",
   },
+  {
+    id: "meet-2026-12-24-celo-rates",
+    requestedBy: "vet402",
+    requestedOn: "2026-12-24",
+    sellerDomain: "usemeet.website",
+    url: "https://usemeet.website/x402/rates",
+    method: "GET",
+    network: CELO_CAIP2,
+    payTo: "0xD452eed08e545d186c8a87e4c9001fc08A60Bab7",
+    expiresOn: "2027-01-24",
+    amountUnits: "1000",
+  },
+  {
+    id: "upswing-2026-12-24-celo-fx-quote",
+    requestedBy: "vet402",
+    requestedOn: "2026-12-24",
+    sellerDomain: "upswing-brlrail.upswing-labs.workers.dev",
+    url: "https://upswing-brlrail.upswing-labs.workers.dev/v1/x402/fx-quote",
+    method: "GET",
+    network: CELO_CAIP2,
+    payTo: "0x4d9E88F9bA578d546cdb620219f8F519fF11B1c0",
+    expiresOn: "2027-01-24",
+    amountUnits: "5000",
+  },
 ];
 
 /** テスト専用の短いリスト（本番依頼と同じ規則・模擬ホスト・9 件）。 */

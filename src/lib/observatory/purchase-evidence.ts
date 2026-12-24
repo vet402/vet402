@@ -133,10 +133,14 @@ function decodeBase64UrlJson(value: string): unknown {
   }
 }
 
-/** 選んだ accept から MPP の内部の写し（mpp: challenge 全体）を外す。challenge 側は challenges に残る。 */
+/**
+ * 選んだ accept から内部の写しを外す。MPP の challenge 全体（mpp）は challenges に、売り手が書いた
+ * チェーン名（networkAsWritten、x402-payer.ts の覚え書き）は document の原文に残る。
+ */
 function selectedAcceptOf(accept: unknown): unknown {
-  const rec = asRecord(accept);
-  if (!rec) return accept ?? null;
+  const whole = asRecord(accept);
+  if (!whole) return accept ?? null;
+  const { networkAsWritten: _note, ...rec } = whole;
   if (!("mpp" in rec)) return rec;
   const { mpp, ...rest } = rec;
   const id = asRecord(mpp)?.id;

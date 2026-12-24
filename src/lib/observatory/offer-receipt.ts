@@ -10,6 +10,7 @@ function normalizeNetwork(network: unknown): string {
   if (typeof network !== "string") return "";
   if (network === "base") return "eip155:8453";
   if (network === "base-sepolia") return "eip155:84532";
+  if (network === "celo") return "eip155:42220";
   return network;
 }
 

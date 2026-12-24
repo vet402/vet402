@@ -290,8 +290,8 @@ export const CELO_CHAIN: EvmPayChain = {
   eip712Name: CELO_USDC_EIP712_NAME,
   eip712Version: CELO_USDC_EIP712_VERSION,
   label: publicChainLabel(CELO_CAIP2),
-  // No v1 slug in the money path: a v1 (X-PAYMENT) accept that names the chain as "celo" is not
-  // resolved by evmChainFor, and a v1 header echoes the CAIP-2 id the seller's own challenge used.
+  // No fixed v1 slug: normalizeNetwork reads a v1 accept that says exactly "celo" (Meet, 2026-12-24), and the
+  // v1 (X-PAYMENT) header echoes the name the seller's own 402 used (networkAsWritten).
   v1Slug: null,
   flagEnv: "OBSERVATORY_CELO_L1_ENABLED",
   requiredEnv: null,
@@ -438,6 +438,8 @@ export { MAX_PER_PURCHASE_UNITS };
 export type ChallengeAccept = {
   scheme: string;
   network: string;
+  /** Seller's network string from the 402 accept before CAIP normalization (v1 X-PAYMENT echo). */
+  networkAsWritten?: string;
   /** Base units as decimal string (v1 maxAmountRequired normalized here). */
   amount: string;
   asset: string;
@@ -459,6 +461,7 @@ function normalizeNetwork(network: unknown): string {
   if (typeof network !== "string") return "";
   if (network === "base") return BASE_CAIP2; // v1 slug
   if (network === "base-sepolia") return "eip155:84532";
+  if (network === "celo") return CELO_CAIP2;
   return network;
 }
 
@@ -482,15 +485,33 @@ function normalizeAccept(raw: unknown, lenient = false): ChallengeAccept | null 
   const scheme = typeof rec.scheme === "string" ? rec.scheme : lenient ? "exact" : null;
   if (!amount || !scheme || !payTo) return null;
   if (typeof rec.asset !== "string") return null;
+  // selectAccept normalizes again what parseChallenge already normalized. Keep the first name then.
+  // parseChallenge drops a networkAsWritten the seller sent, so the value here is always ours.
+  const networkAsWritten =
+    typeof rec.networkAsWritten === "string" && normalizeNetwork(rec.networkAsWritten) === normalizeNetwork(rec.network)
+      ? rec.networkAsWritten
+      : typeof rec.network === "string"
+        ? rec.network
+        : undefined;
   return {
     scheme,
     network: normalizeNetwork(rec.network),
+    ...(networkAsWritten !== undefined ? { networkAsWritten } : {}),
     amount,
     asset: rec.asset,
     payTo,
     maxTimeoutSeconds: typeof rec.maxTimeoutSeconds === "number" ? rec.maxTimeoutSeconds : undefined,
     extra: asRecord(rec.extra) ?? undefined,
   };
+}
+
+/** networkAsWritten is our own note on a parsed accept. A field of that name in a seller's 402 is dropped. */
+function withoutNetworkNote(raw: unknown): unknown {
+  const rec = asRecord(raw);
+  if (!rec || !("networkAsWritten" in rec)) return raw;
+  const { networkAsWritten: _dropped, ...rest } = rec;
+  void _dropped;
+  return rest;
 }
 
 /**
@@ -528,7 +549,7 @@ export function parseChallenge(
     if (!rec || !Array.isArray(rec.accepts)) continue;
     const version = rec.x402Version === 1 ? 1 : 2;
     const accepts = rec.accepts
-      .map((a) => normalizeAccept(a, options.lenient === true))
+      .map((a) => normalizeAccept(withoutNetworkNote(a), options.lenient === true))
       .filter((a): a is ChallengeAccept => a !== null);
     if (accepts.length > 0) return { x402Version: version, accepts };
   }
@@ -1103,8 +1124,11 @@ export function encodePaymentHeader(input: {
     const body = {
       x402Version: 1,
       scheme: "exact",
-      // v1 slug when the chain has one we verified (Base); otherwise the CAIP-2 id verbatim.
-      network: evmChainFor(accept.network)?.v1Slug ?? accept.network,
+      // Base keeps the verified v1 slug. Other chains echo the seller's 402 network string when known.
+      network:
+        accept.network === BASE_CAIP2
+          ? (evmChainFor(accept.network)?.v1Slug ?? accept.network)
+          : (accept.networkAsWritten ?? evmChainFor(accept.network)?.v1Slug ?? accept.network),
       payload,
     };
     return {
