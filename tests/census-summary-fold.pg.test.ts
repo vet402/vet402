@@ -181,6 +181,8 @@ if (!TEST_DB) {
     const db = getDb()!;
     const CHAIN = "eip155:8453";
     const CHAIN2 = "eip155:42220";
+    const BLIND_ONLY = "eip155:137";
+    const EDGE_CHAIN = "eip155:42161";
     const ep = "00000000-0000-4000-8000-00000000cf01";
     const payee = `${CHAIN}:0xpayee00000000000000000000000000000001`;
     const blindWallet = "0x00000000000000000000000000000000000b11Nd";
@@ -208,9 +210,24 @@ if (!TEST_DB) {
         VALUES
           (${CHAIN}, '0xcf1', 'cf:1', NULL, NULL, NULL, ${at(1)}, 'unmatched', 'none', 'chain_index'),
           (${CHAIN}, '0xcf2', 'cf:2', ${blindCaip}, ${payee}, ${ep}::uuid, ${at(1)}, 'unmatched', 'none', 'chain_index'),
+          (${CHAIN}, '0xcf5', 'cf:5', ${blindCaip}, ${payee}, ${ep}::uuid, ${at(40)}, 'unmatched', 'none', 'chain_index'),
+          (${BLIND_ONLY}, '0xcf6', 'cf:6', ${`${BLIND_ONLY}:${blindWallet.toLowerCase()}`}, ${payee}, NULL, ${at(3)}, 'unmatched', 'none', 'chain_index'),
           (${CHAIN}, '0xcf3', 'cf:3', ${payerA}, ${payee}, NULL, ${at(2)}, 'confirmed', 'none', 'l1_purchase'),
           (${CHAIN2}, '0xcf4', 'cf:4', ${payerC2}, ${payeeC2}, ${ep}::uuid, ${at(50)}, 'probable', 'test', 'payments_api')
       `);
+      // block_time が無い行は observed_at の日。UTC の日付の境（23:30 と翌 00:30）も同じ買い手で跨ぐ。
+      await db.execute(sql`
+        INSERT INTO settlements (chain, tx_hash, purchase_id, payer_id, payee_id, block_time, observed_at, attribution, wash_flag, source)
+        VALUES
+          (${EDGE_CHAIN}, '0xcf7', 'cf:7', ${payerA}, ${payee}, NULL, '2026-11-20T23:30:00Z', 'unmatched', 'none', 'chain_index'),
+          (${EDGE_CHAIN}, '0xcf8', 'cf:8', ${payerA}, ${payee}, '2026-11-21T00:30:00Z', '2026-11-25T00:00:00Z', 'unmatched', 'none', 'chain_index')
+      `);
+      const { getCensusSummary } = await import("@/lib/settlements/census");
+      const byChain = (await getCensusSummary(null, "7d")).indexed_since.byChain;
+      const twoDaysAgo = new Date(Date.now() - 2 * 86_400_000).toISOString().slice(0, 10);
+      assert.equal(byChain[CHAIN], twoDaysAgo, "盲検の 40 日前の行は最古の日に出ない");
+      assert.equal(BLIND_ONLY in byChain, false, "盲検の行だけのチェーンは出ない");
+      assert.equal(byChain[EDGE_CHAIN], "2026-11-20", "observed_at の UTC の日");
       await compareSummary(null, "7d", "edge-null-blind");
       await compareSummary(CHAIN, "30d", "edge-chain");
     });
@@ -244,7 +261,7 @@ if (!TEST_DB) {
         const payerAt = (chain: string, r: () => number): string => {
           if (blindCount > 0 && r() < 0.15) {
             const b = Math.floor(r() * blindCount);
-            return `${chain}:0x${seed.toString(16)}BLIND${b.toString(16).padStart(8, "0")}`;
+            return `${chain}:0x${seed.toString(16)}blind${b.toString(16).padStart(8, "0")}`;
           }
           return `${chain}:0xp${Math.floor(r() * 12).toString(16)}`;
         };

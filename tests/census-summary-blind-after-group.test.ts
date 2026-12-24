@@ -116,3 +116,10 @@ test("census oldestPerChain: settlements を payer ごとに畳んでから盲�
   const blindAt = oldestSql.indexOf("x402_l1_purchases");
   assert.ok(blindAt > groupChainPayer, "盲検の判定が (chain, payer_id) の畳み前にある");
 });
+test("census: 件数と最古の日の両方が、日次の表（settlement_daily）も足す", async () => {
+  const sqls = await renderCensusSqls();
+  const unionSql = sqls.find((s) => s.includes("payers_raw"));
+  const oldestSql = sqls.find((s) => s.includes("AS oldest"));
+  assert.ok(unionSql?.includes("FROM settlement_daily"), "件数が日次を足していない");
+  assert.ok(oldestSql?.includes("FROM settlement_daily"), "最古の日が日次を見ていない");
+});
