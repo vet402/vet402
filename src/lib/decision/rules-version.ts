@@ -57,6 +57,13 @@ export const FIND_JOB_FIT_RULES_ROW = { version: "2026-12-12.2", effectiveAtUtc:
  */
 export const FIND_JOB_GATE_RULES_ROW = { version: "2026-12-12.3", effectiveAtUtc: "2026-12-12T01:00:00.000Z" } as const;
 
+/**
+ * 2026-12-24.1  この出品自身の配達が 1 つも無いときだけ、同じ resource・pay_to・network の兄弟行の最新の読める配達を
+ *               L2 に読む。match のとき l2 = conform にするのは、402 の output schema で照合したと記録から分かる（兄弟の目録が無いときだけ分かる）・目録の必須キーが 0・
+ *               照合した宣言が目録の必須キーを全部含む、のどれか。それ以外は今までどおりの語のまま。
+ */
+export const L2_SIBLING_DELIVERY_RULES_ROW = { version: "2026-12-24.1", effectiveAtUtc: "2026-12-24T10:00:00.000Z" } as const;
+
 export const LATER_RULES_ROWS: readonly { version: string; effectiveAtUtc: string }[] = [
   { version: "2026-12-08.1", effectiveAtUtc: "2026-12-08T00:00:00.000Z" },
   ASYNC_RESULT_RULES_ROW,
@@ -64,6 +71,7 @@ export const LATER_RULES_ROWS: readonly { version: string; effectiveAtUtc: strin
   FIND_JOB_TERMS_RULES_ROW,
   FIND_JOB_FIT_RULES_ROW,
   FIND_JOB_GATE_RULES_ROW,
+  L2_SIBLING_DELIVERY_RULES_ROW,
 ];
 
 /** 2026-12-08.2 の発効（ミリ秒）。取りに行って届いた 202 を数え始める時刻・cron が取りに行き始める時刻。 */
