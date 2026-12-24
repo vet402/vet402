@@ -390,10 +390,10 @@ export default async function PrivacyPage() {
             <li>
               <strong>Keyed payment hook counts</strong> (<code>hook_usage_daily</code>, since 2026-12-24): for answers
               from <code>POST /api/v1/check/presign</code> made with an API key, a count per key, per UTC day and per
-              chain that the caller chose. The row holds no email address, no name, no URL and no payment terms, and it
+              chain that the caller chose. The row holds no email address, no name, no URL and no part of the 402 response, and it
               is kept apart from the usage meter for billing. Deleting an account replaces the key id and the owner id on
               these rows in the same way as on the keyed decision counts, and the relation label and the count for each
-              UTC day remain
+              UTC day remain.
             </li>
             <li>
               <strong>Public monthly table</strong> (

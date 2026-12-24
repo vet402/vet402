@@ -460,10 +460,12 @@ if (!TEST_DB) {
       sql`INSERT INTO decision_usage_daily (day, api_key_id, chain, count) VALUES ('2026-09-05'::date, ${keyId}::uuid, 'eip155:42220', 7)`,
     );
     const noColumn = parseMonthlyUsageQuery("eip155:42220", "2026-09");
-    assert.equal(noColumn.ok, true);
-    if (!noColumn.ok) return;
+    if (!noColumn.ok) throw new Error("2026-09 must parse");
     const older = await loadMonthlyDecisionUsage(noColumn, new Date("2026-11-04T00:00:00.000Z"));
-    assert.equal(older.relations.find((r) => r.owner_relation === "external")?.owners, "<3");
+    const olderExternal = older.relations.find((r) => r.owner_relation === "external");
+    assert.equal(olderExternal?.owners, "<3");
+    assert.equal(olderExternal?.calls, undefined);
+    assert.equal(olderExternal?.hook_calls, undefined);
     const storedNoColumn = rowsOf<{ calls: number }>(
       await db.execute(
         sql`SELECT calls::int AS calls FROM decision_usage_monthly_published

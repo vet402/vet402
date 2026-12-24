@@ -134,7 +134,7 @@ export default async function UsageMonthlyPage({
           This page sums decision API answers and payment hook answers made with a key, each in its own column, for one published chain and one closed UTC month. The
           figures are stored on the first read after 00:00 UTC on the 3rd day of the next month, and later reads return
           that stored copy. Answers are grouped by relation. A labeled relation shows the number of owners and
-          both call counts. Fewer than 3 owners shows &lt;3 and leaves both call counts off this page. An unclassified
+          both call counts. An owner with both kinds of answers counts once. Payment hook answers are counted since 2026-12-24. Fewer than 3 owners shows &lt;3 and leaves both call counts off this page. An unclassified
           relation leaves both call counts off this page. This table lists keyed decision answers and keyed payment hook answers. Key-less call
           counts by network are kept in client_usage_daily_network and are not listed on this page. Relation is
           a label an operator sets by hand. A new key of the same account takes the label its other keys already

@@ -215,7 +215,8 @@ test("公開の月次ページは noindex で、ポリシーは鍵なしを元�
   const page = readFileSync("src/app/usage/monthly/page.tsx", "utf8");
   const privacy = readFileSync("src/app/legal/privacy/page.tsx", "utf8").replace(/\s+/g, " ");
   assert.match(page, /noindex:\s*true/);
-  assert.match(page, /This table lists keyed decision answers/);
+  assert.match(page, /This table lists keyed decision answers and keyed payment hook answers/);
+  assert.match(page, /An owner with both kinds of answers counts once/);
   assert.match(page, /client_usage_daily_network/);
   assert.match(privacy, /made without an API key, a count per UTC day, client name and API route/);
   assert.match(privacy, /<code>client_usage_daily_network<\/code>/);
@@ -224,7 +225,10 @@ test("公開の月次ページは noindex で、ポリシーは鍵なしを元�
   assert.doesNotMatch(privacy, /A resolve row stores an empty chain/);
   assert.doesNotMatch(privacy, /Decision answers made without a key stay/);
   assert.doesNotMatch(privacy, /Calls made without a key are not counted per chain/);
-  assert.match(privacy, /This table lists keyed decision answers/);
+  assert.match(privacy, /This table lists keyed decision answers and keyed payment hook answers/);
+  assert.match(privacy, /An owner with both kinds of answers counts once/);
+  assert.match(privacy, /hook_usage_daily<\/code>, since 2026-12-24/);
+  assert.match(privacy, /Keyed payment hook counts are kept in the same way/);
   assert.match(privacy, /Key-less call counts by network are kept in <code>client_usage_daily_network<\/code> and are not listed here/);
   assert.match(privacy, /A labeled relation with fewer than 3 owners shows/);
   assert.match(privacy, /An unclassified relation shows the number of owners and leaves both call counts out/);
