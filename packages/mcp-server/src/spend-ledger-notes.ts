@@ -50,6 +50,12 @@ export function spendInfraNotice(code: string, busyFiles?: string[]): string | u
 export type SpendLedgerEarlyRefusal = { reasonCode: string; summary: string };
 
 export function spendLedgerEarlyRefusal(setup: SpendLedgerSetup): SpendLedgerEarlyRefusal | null {
+  if (setup.spendRulesEnvInvalid && setup.spendDirEnvInvalid) {
+    return {
+      reasonCode: "spend_rules_unreadable",
+      summary: `${spendEnvMisconfiguredSummary()} ${spendDirEnvMisconfiguredSummary()}`,
+    };
+  }
   if (setup.spendRulesEnvInvalid) {
     return { reasonCode: "spend_rules_unreadable", summary: spendEnvMisconfiguredSummary() };
   }

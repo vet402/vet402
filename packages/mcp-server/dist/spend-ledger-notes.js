@@ -32,6 +32,12 @@ export function spendInfraNotice(code, busyFiles) {
     return INFRA_LINES[code];
 }
 export function spendLedgerEarlyRefusal(setup) {
+    if (setup.spendRulesEnvInvalid && setup.spendDirEnvInvalid) {
+        return {
+            reasonCode: "spend_rules_unreadable",
+            summary: `${spendEnvMisconfiguredSummary()} ${spendDirEnvMisconfiguredSummary()}`,
+        };
+    }
     if (setup.spendRulesEnvInvalid) {
         return { reasonCode: "spend_rules_unreadable", summary: spendEnvMisconfiguredSummary() };
     }

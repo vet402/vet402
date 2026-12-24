@@ -680,27 +680,25 @@ async function main() {
         maxAttempts: z.number().int().min(1).max(5).optional().describe("URLs tried in this call, the original included. Default 3"),
     }, async ({ url, method, body, contentType, headers, max_content_chars, allow_repeat_payment, maxUsd, fallback, maxAttempts }) => {
         try {
-            const signer = await resolvePayer();
             const spendSetup = await getSpendLedgerSetup(process.env);
-            if (signer !== null) {
-                const early = spendLedgerEarlyRefusal(spendSetup);
-                if (early !== null) {
-                    return {
-                        content: [
-                            {
-                                type: "text",
-                                text: JSON.stringify({
-                                    status: "refused",
-                                    payment_state: "not_paid",
-                                    paid: false,
-                                    reason_codes: [early.reasonCode],
-                                    summary: early.summary,
-                                }, null, 2),
-                            },
-                        ],
-                    };
-                }
+            const early = spendLedgerEarlyRefusal(spendSetup);
+            if (early !== null) {
+                return {
+                    content: [
+                        {
+                            type: "text",
+                            text: JSON.stringify({
+                                status: "refused",
+                                payment_state: "not_paid",
+                                paid: false,
+                                reason_codes: [early.reasonCode],
+                                summary: early.summary,
+                            }, null, 2),
+                        },
+                    ],
+                };
             }
+            const signer = await resolvePayer();
             const out = await runSafePayTool({ url, method, body, contentType, headers, maxContentChars: max_content_chars, allowRepeatPayment: allow_repeat_payment, maxUsd, fallback, maxAttempts }, { env: process.env, signer, fetch, paymentJournal: paymentJournalFromEnv(process.env), spendLedger: spendSetup.ledger });
             return { content: [{ type: "text", text: JSON.stringify(out, null, 2) }] };
         }

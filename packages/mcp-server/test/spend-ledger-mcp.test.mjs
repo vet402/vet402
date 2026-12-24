@@ -11,6 +11,7 @@ import {
   existsSync,
   rmSync,
 } from "node:fs";
+import { spawn, spawnSync } from "node:child_process";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { payIfTrusted } from "../dist/pay-if-trusted.js";
@@ -44,10 +45,16 @@ import { callMcpTool } from "./helpers/call-mcp-tool.mjs";
 import { fileURLToPath } from "node:url";
 
 const HOOK_NO_LEDGER = join(dirname(fileURLToPath(import.meta.url)), "helpers/hook-no-file-spend-ledger.mjs");
+const HOOK_FAIL_LEDGER_OPEN_ONCE = join(
+  dirname(fileURLToPath(import.meta.url)),
+  "helpers/hook-fail-ledger-open-once.mjs",
+);
+const OPEN_LEDGER_RECOVER = join(dirname(fileURLToPath(import.meta.url)), "helpers/open-ledger-recover-once.mjs");
+const LEDGER_PAY_WORKER = join(dirname(fileURLToPath(import.meta.url)), "../../sdk/test/spend-ledger-pay-worker.mjs");
 
 const RPC = "http://127.0.0.1:9/rpc";
 const FAKE_KEY = "0xdeadbeefdeadbeefdeadbeefdeadbeefdeadbeefdeadbeefdeadbeefdeadbeef";
-const ANVIL_KEY = "0xac0974bec39a17e36ba4a6b4d0ff1e4ad2b2b6b2c8c8c8c8c8c8c8c8c8c8c800";
+const ANVIL_KEY = "0xac0974bec39a17e36ba4a6b4d0ff1e4ad2b2b6b2c8c8c8c8c8c8c8c8c8c8c8c8";
 const FAKE_SIG = `0x${"11".repeat(65)}`;
 const URL_A = "https://ledger-mcp-a.example/v1/q";
 const URL_B = "https://ledger-mcp-b.example/v1/q";
@@ -117,6 +124,83 @@ function readLedger(spendDir) {
 
 function assertNoEscapeHints(blob) {
   assert.doesNotMatch(blob, FORBIDDEN_HINT_RE);
+}
+
+/** Two workers on one ledger dir; both wait on GO (same pattern as SDK §7 test 2). */
+async function runConcurrentLedgerWorkers(dir, settingsA, settingsB, timeoutMs = 30_000) {
+  let childA;
+  let childB;
+  try {
+    return await new Promise((resolve, reject) => {
+      const timer = setTimeout(() => reject(new Error("concurrent worker timeout")), timeoutMs);
+      let outA = "";
+      let outB = "";
+      let done = 0;
+      let statusA = null;
+      let statusB = null;
+      const goPath = join(dir, "go");
+      const readyPoll = setInterval(() => {
+        if (existsSync(join(dir, "ready-a")) && existsSync(join(dir, "ready-b"))) {
+          clearInterval(readyPoll);
+          writeFileSync(goPath, "1");
+        }
+      }, 5);
+      const allDone = () => {
+        if (done < 2) return;
+        clearInterval(readyPoll);
+        clearTimeout(timer);
+        resolve({ a: { stdout: outA, status: statusA }, b: { stdout: outB, status: statusB } });
+      };
+      const wire = (child, onStdout, onExit) => {
+        child.stdout.on("data", onStdout);
+        child.stderr.on("data", () => {});
+        child.on("exit", onExit);
+        child.on("error", reject);
+      };
+      childA = spawn(process.execPath, [LEDGER_PAY_WORKER, JSON.stringify({ ...settingsA, dir, waitForGo: true })], {
+        stdio: ["pipe", "pipe", "pipe"],
+      });
+      wire(
+        childA,
+        (chunk) => {
+          outA += chunk;
+        },
+        (code) => {
+          statusA = code;
+          done += 1;
+          allDone();
+        },
+      );
+      childB = spawn(process.execPath, [LEDGER_PAY_WORKER, JSON.stringify({ ...settingsB, dir, waitForGo: true })], {
+        stdio: ["pipe", "pipe", "pipe"],
+      });
+      wire(
+        childB,
+        (chunk) => {
+          outB += chunk;
+        },
+        (code) => {
+          statusB = code;
+          done += 1;
+          allDone();
+        },
+      );
+    });
+  } finally {
+    for (const c of [childA, childB]) {
+      if (c && c.exitCode === null && !c.killed) c.kill("SIGKILL");
+    }
+  }
+}
+
+function assertMcpRefuse(payload, reasonCode) {
+  assert.equal(payload.signed, false);
+  assert.ok(payload.refuse_reasons.includes(reasonCode), payload.refuse_reasons?.join(","));
+}
+
+function assertMcpSafeRefuse(payload, reasonCode) {
+  assert.equal(payload.paid, false);
+  assert.ok(payload.reason_codes.includes(reasonCode), payload.reason_codes?.join(","));
 }
 
 test("SL15 corrupt ledger without rules still pays and names spend_ledger_unreadable", async () => {
@@ -264,6 +348,21 @@ test("SL18 lowering maxPerDayUsd takes effect on the next payment without ledger
     (r2.decision_record?.reason_codes ?? r2.refuse_reasons).includes("spend_rule_refused"),
     "expected spend_rule_refused",
   );
+  const mcpEnv = {
+    [SPEND_DIR_ENV]: spendDir,
+    [SPEND_RULES_ENV]: rulesPath,
+    VOUCH_PAYER_PRIVATE_KEY: ANVIL_KEY,
+  };
+  const pit2 = await callMcpTool("pay_if_trusted", PIT_INDEX_ARGS, mcpEnv, { payFlow: true });
+  assertMcpRefuse(pit2.payload, "spend_rule_refused");
+  assert.equal(pit2.payload.decision_record?.spend_rule, "max_per_day");
+  const sp2 = await callMcpTool(
+    "safe_pay",
+    { url: URL_B, maxUsd: 0.06 },
+    { ...mcpEnv, VOUCH_PAYER_PRIVATE_KEY: ANVIL_KEY },
+    { payFlow: true },
+  );
+  assertMcpSafeRefuse(sp2.payload, "spend_rule_refused");
 });
 
 test("SL14 corrupt ledger variants refuse and never mutate bytes", async () => {
@@ -392,6 +491,20 @@ test("SL17 default rules path: rulesSeen then file deleted refuses without cache
   const r3 = await callPayIfTrusted(env, spendDir, signs3);
   assert.equal(signs3.length, 0);
   assert.ok((r3.decision_record?.reason_codes ?? r3.refuse_reasons).includes("spend_rules_missing"));
+  const pit = await callMcpTool(
+    "pay_if_trusted",
+    PIT_INDEX_ARGS,
+    { [SPEND_TEST_HOME_ENV]: fakeHome, [SPEND_DIR_ENV]: spendDir, VOUCH_PAYER_PRIVATE_KEY: ANVIL_KEY },
+    { unsetEnv: [SPEND_RULES_ENV], payFlow: true },
+  );
+  assertMcpRefuse(pit.payload, "spend_rules_missing");
+  const sp = await callMcpTool(
+    "safe_pay",
+    { url: URL_A },
+    { [SPEND_TEST_HOME_ENV]: fakeHome, [SPEND_DIR_ENV]: spendDir, VOUCH_PAYER_PRIVATE_KEY: ANVIL_KEY },
+    { unsetEnv: [SPEND_RULES_ENV], payFlow: true },
+  );
+  assertMcpSafeRefuse(sp.payload, "spend_rules_missing");
 });
 
 test("SL17 never-used rules: unset env and no rules file still pays", async () => {
@@ -458,77 +571,60 @@ test("SL max_per_tx rules message names rule file amount not env default", async
 });
 
 test("SL19 tool inputs cannot raise caps above rules and env", async () => {
+  resetSpendLedgerEnvForTests();
   const homeBefore = lsHomeVet402();
-  const spendDir = mkdtempSync(join(tmpdir(), "mcp-sl19-"));
-  const rulesDir = mkdtempSync(join(tmpdir(), "mcp-sl19r-"));
+  const spendDirRule = mkdtempSync(join(tmpdir(), "mcp-sl19r-"));
+  const rulesDir = mkdtempSync(join(tmpdir(), "mcp-sl19rr-"));
   const rulesPath = join(rulesDir, "spend-rules.json");
   writeFileSync(
     rulesPath,
-    JSON.stringify({ version: 1, rules: { maxPerDayUsd: 0.2, maxPerTxUsd: 0.08, requireAllow: false } }),
+    JSON.stringify({ version: 1, rules: { maxPerDayUsd: 1, maxPerTxUsd: 0.05, requireAllow: false } }),
     { mode: 0o600 },
   );
-  const env = envBase(spendDir, { [SPEND_RULES_ENV]: rulesPath, VOUCH_MAX_PER_TX_USD: "0.5" });
-  assertPathUnderRoot(spendDir, tmpdir());
-  const signs = [];
-  const amountMicros = String(Math.round(0.12 * 1_000_000));
-  const accept = { ...okAccept, amount: amountMicros };
-  const { fetch } = payFetch({ rpcUrl: RPC, accept, decision: allowDecision(PAYEE, amountMicros) });
-  const ceiling = resolveMaxPerTxUsd(999, env.VOUCH_MAX_PER_TX_USD);
-  const setup = await ledgerSetup(env);
-  const r = await payIfTrusted({
-    resourceId: RESOURCE_ID,
-    resource: RESOURCE,
-    payee: PAYEE,
-    amountUsd: 0.12,
-    maxPerTxUsd: ceiling.effective,
-    signer: evmSigner(signs),
-    fetch,
-    apiUrl: "https://api.stub",
-    policy: { evidence: { minL1Deliveries: 1, source: "vet402" } },
-    spendLedger: setup.ledger,
-    paymentRpcUrl: RPC,
-    ceilingResolution: ceiling,
-  });
-  assert.equal(signs.length, 0);
-  assert.equal(r.decision, "REFUSE");
-  const { payload: pitPayload } = await callMcpTool(
+  assertPathUnderRoot(spendDirRule, tmpdir());
+  const ruleMcpEnv = {
+    [SPEND_DIR_ENV]: spendDirRule,
+    [SPEND_RULES_ENV]: rulesPath,
+    VOUCH_MAX_PER_TX_USD: "0.5",
+    VOUCH_PAYER_PRIVATE_KEY: ANVIL_KEY,
+  };
+  const pitRule = await callMcpTool(
     "pay_if_trusted",
-    { ...PIT_INDEX_ARGS, amountUsd: 0.12, maxPerTxUsd: 999 },
-    { [SPEND_DIR_ENV]: spendDir, [SPEND_RULES_ENV]: rulesPath, VOUCH_MAX_PER_TX_USD: "0.5", VOUCH_PAYER_PRIVATE_KEY: FAKE_KEY },
+    { resourceId: RESOURCE_ID, payee: PAYEE, amountUsd: 0.06, maxPerTxUsd: 1 },
+    ruleMcpEnv,
+    { payFlow: true },
   );
-  assert.equal(pitPayload.signed, false);
-  assert.equal(pitPayload.decision, "REFUSE");
-  assert.ok(
-    (r.decision_record?.reason_codes ?? r.refuse_reasons).some(
-      (c) => c === "spend_rule_refused" || c === "price_above_ceiling",
-    ),
+  assertMcpRefuse(pitRule.payload, "spend_rule_refused");
+  const spRule = await callMcpTool(
+    "safe_pay",
+    { url: URL_A, maxUsd: 0.06 },
+    { ...ruleMcpEnv, VOUCH_PAYER_PRIVATE_KEY: ANVIL_KEY },
+    { payFlow: true },
   );
-  const rulesDir2 = mkdtempSync(join(tmpdir(), "mcp-sl19sr-"));
-  const rulesPath2 = join(rulesDir2, "spend-rules.json");
-  writeFileSync(
-    rulesPath2,
-    JSON.stringify({ version: 1, rules: { maxPerDayUsd: 0.2, maxPerTxUsd: 0.08, requireAllow: false } }),
-    { mode: 0o600 },
+  assertMcpSafeRefuse(spRule.payload, "spend_rule_refused");
+
+  resetSessionSpendForTests();
+  const spendDirCeil = mkdtempSync(join(tmpdir(), "mcp-sl19c-"));
+  const ceilMcpEnv = {
+    [SPEND_DIR_ENV]: spendDirCeil,
+    [SPEND_RULES_ENV]: "off",
+    VOUCH_MAX_PER_TX_USD: "0.5",
+    VOUCH_PAYER_PRIVATE_KEY: ANVIL_KEY,
+  };
+  const pitCeil = await callMcpTool(
+    "pay_if_trusted",
+    { resourceId: RESOURCE_ID, payee: PAYEE, amountUsd: 0.06, maxPerTxUsd: 0.05 },
+    ceilMcpEnv,
+    { payFlow: true },
   );
-  const spendDir2 = mkdtempSync(join(tmpdir(), "mcp-sl19s-"));
-  const setupSafe = await ledgerSetup(envBase(spendDir2, { [SPEND_RULES_ENV]: rulesPath2, VOUCH_MAX_PER_TX_USD: "0.5" }));
-  const w = world({
-    [URL_A]: { verdict: "ALLOW", amount: "120000", payTo: payToOf(0), hash: HASH },
-  });
-  const spDirect = await runSafePayTool(
-    { url: URL_A, maxUsd: 999 },
-    {
-      env: envBase(spendDir2, { [SPEND_RULES_ENV]: rulesPath2, VOUCH_MAX_PER_TX_USD: "0.5" }),
-      signer: w.signer,
-      fetch: w.fetchImpl,
-      spendLedger: setupSafe.ledger,
-    },
+  assertMcpRefuse(pitCeil.payload, "price_above_ceiling");
+  const spCeil = await callMcpTool(
+    "safe_pay",
+    { url: URL_B, maxUsd: 0.05 },
+    { ...ceilMcpEnv, VOUCH_PAYER_PRIVATE_KEY: ANVIL_KEY },
+    { payFlow: true, sellerUsd: 0.06 },
   );
-  assert.equal(spDirect.paid, false);
-  assert.ok(
-    spDirect.reason_codes.some((c) => c === "spend_rule_refused" || c === "price_above_ceiling"),
-    spDirect.reason_codes.join(","),
-  );
+  assertMcpSafeRefuse(spCeil.payload, "price_above_ceiling");
   assert.equal(lsHomeVet402(), homeBefore);
 });
 
@@ -568,6 +664,21 @@ test("doc: request identity follows the URL string", async () => {
   assert.notEqual(plain, query);
 });
 
+test("doc: two processes same spend ledger same request sign at most once", { timeout: 60_000 }, async () => {
+  const dir = mkdtempSync(join(tmpdir(), "mcp-doc-conc-"));
+  const label = `mcp-conc-${Date.now()}`;
+  const pair = await runConcurrentLedgerWorkers(
+    dir,
+    { mode: "same_request", maxPerDay: "1", requestKeyLabel: label, slot: "a" },
+    { mode: "same_request", maxPerDay: "1", requestKeyLabel: label, slot: "b" },
+  );
+  assert.equal(pair.a.status, 0, pair.a.stdout);
+  assert.equal(pair.b.status, 0, pair.b.stdout);
+  const signsA = Number(pair.a.stdout.split("|")[0]);
+  const signsB = Number(pair.b.stdout.split("|")[0]);
+  assert.equal(signsA + signsB, 1, pair.a.stdout + pair.b.stdout);
+});
+
 test("doc: after a delivered payment the same resource can be paid again", async () => {
   const spendDir = mkdtempSync(join(tmpdir(), "mcp-doc-redo-"));
   const env = envBase(spendDir, { [SPEND_RULES_ENV]: "off" });
@@ -586,6 +697,16 @@ test("openLedger: concurrent setup shares one ledger instance", async () => {
   const [a, b] = await Promise.all([ledgerSetup(env), ledgerSetup(env)]);
   assert.ok(a.ledger);
   assert.equal(a.ledger, b.ledger);
+});
+
+test("openLedger: failed open does not poison the next open in one process", async () => {
+  const r = spawnSync(
+    process.execPath,
+    ["--import", HOOK_FAIL_LEDGER_OPEN_ONCE, OPEN_LEDGER_RECOVER],
+    { encoding: "utf8", timeout: 30_000 },
+  );
+  assert.equal(r.status, 0, r.stderr || r.stdout);
+  assert.match(r.stdout, /ok/);
 });
 
 test("SL19 env per-tx default beats rules maxPerTx in summary", async () => {
@@ -694,6 +815,30 @@ test("index pay_if_trusted: false spend dir env refuses", async () => {
   assert.doesNotMatch(payload.summary ?? "", /spend rules configuration could not be read/i);
 });
 
+test("index: both spend env typos refuse with both summaries", async () => {
+  const { payload } = await callMcpTool("pay_if_trusted", PIT_INDEX_ARGS, {
+    [SPEND_DIR_ENV]: "false",
+    [SPEND_RULES_ENV]: "false",
+    VOUCH_PAYER_PRIVATE_KEY: FAKE_KEY,
+  });
+  assertMcpRefuse(payload, "spend_rules_unreadable");
+  assert.match(payload.summary ?? "", /spend rules configuration could not be read/i);
+  assert.match(payload.summary ?? "", /ledger directory configuration could not be read/i);
+  const sp = await callMcpTool(
+    "safe_pay",
+    { url: URL_A },
+    { [SPEND_DIR_ENV]: "false", [SPEND_RULES_ENV]: "false", VOUCH_PAYER_PRIVATE_KEY: ANVIL_KEY },
+  );
+  assertMcpSafeRefuse(sp.payload, "spend_rules_unreadable");
+  assert.match(sp.payload.summary ?? "", /spend rules configuration could not be read/i);
+  assert.match(sp.payload.summary ?? "", /ledger directory configuration could not be read/i);
+});
+
+test("index safe_pay: false spend rules env refuses before payer lookup", async () => {
+  const { payload } = await callMcpTool("safe_pay", { url: URL_A }, { [SPEND_RULES_ENV]: "false" });
+  assertMcpSafeRefuse(payload, "spend_rules_unreadable");
+});
+
 test("index safe_pay: false spend dir env refuses", async () => {
   const { payload, stderr } = await callMcpTool(
     "safe_pay",
@@ -718,7 +863,7 @@ test("index safe_pay: false spend rules env refuses", async () => {
   assertNoEscapeHints(JSON.stringify(payload) + stderr);
 });
 
-test("index: rulesSeen with spend dir off refuses before signing", async () => {
+test("index: rulesSeen with spend dir off refuses when spend rules env unset", async () => {
   const fakeHome = mkdtempSync(join(tmpdir(), "mcp-idx-seen-"));
   const spendDir = join(fakeHome, "spend");
   mkdirSync(spendDir, { recursive: true });
@@ -728,22 +873,46 @@ test("index: rulesSeen with spend dir off refuses before signing", async () => {
     { mode: 0o600 },
   );
   assertPathUnderRoot(spendDir, fakeHome);
-  const gateEnv = { [SPEND_DIR_ENV]: "off", [SPEND_TEST_HOME_ENV]: fakeHome };
+  const gateEnv = { [SPEND_DIR_ENV]: "off", [SPEND_TEST_HOME_ENV]: fakeHome, VOUCH_PAYER_PRIVATE_KEY: FAKE_KEY };
   const homeBefore = lsHomeVet402();
-  const { payload: pitPayload } = await callMcpTool("pay_if_trusted", PIT_INDEX_ARGS, {
-    ...gateEnv,
-    VOUCH_PAYER_PRIVATE_KEY: FAKE_KEY,
+  const { payload: pitPayload } = await callMcpTool("pay_if_trusted", PIT_INDEX_ARGS, gateEnv, {
+    unsetEnv: [SPEND_RULES_ENV],
   });
-  assert.equal(pitPayload.signed, false);
-  assert.ok(pitPayload.refuse_reasons.includes("spend_rules_missing"));
+  assertMcpRefuse(pitPayload, "spend_rules_missing");
   const { payload: spPayload } = await callMcpTool(
     "safe_pay",
     { url: URL_A },
     { ...gateEnv, VOUCH_PAYER_PRIVATE_KEY: ANVIL_KEY },
+    { unsetEnv: [SPEND_RULES_ENV] },
   );
-  assert.equal(spPayload.paid, false);
-  assert.ok(spPayload.reason_codes.includes("spend_rules_missing"));
+  assertMcpSafeRefuse(spPayload, "spend_rules_missing");
   assert.equal(lsHomeVet402(), homeBefore);
+});
+
+test("index: spend rules off with rulesSeen ledger and spend dir off still pays once", async () => {
+  const fakeHome = mkdtempSync(join(tmpdir(), "mcp-idx-off-pay-"));
+  const spendDir = join(fakeHome, "spend");
+  mkdirSync(spendDir, { recursive: true });
+  writeFileSync(
+    join(spendDir, "ledger-v1.json"),
+    JSON.stringify({ version: 1, rulesSeen: true, rows: [] }),
+    { mode: 0o600 },
+  );
+  const gateEnv = {
+    [SPEND_DIR_ENV]: "off",
+    [SPEND_TEST_HOME_ENV]: fakeHome,
+    [SPEND_RULES_ENV]: "off",
+    VOUCH_PAYER_PRIVATE_KEY: FAKE_KEY,
+  };
+  const { payload, signCount } = await callMcpTool(
+    "pay_if_trusted",
+    PIT_INDEX_ARGS,
+    { ...gateEnv, VOUCH_PAYER_PRIVATE_KEY: ANVIL_KEY },
+    { payFlow: true },
+  );
+  assert.equal(payload.decision, "PAID");
+  assert.equal(payload.signed, true);
+  assert.equal(signCount, 1);
 });
 
 test("index safe_pay: sdk too old when rules active", async () => {
@@ -788,18 +957,32 @@ test("SL31 fake key and signature never appear in ledger, tool JSON, or stderr",
   process.env.VOUCH_PAYER_PRIVATE_KEY = FAKE_KEY;
   const signs = [];
   const r = await callPayIfTrusted(env, spendDir, signs);
-  const ledgerText = existsSync(join(spendDir, "ledger-v1.json")) ? readFileSync(join(spendDir, "ledger-v1.json"), "utf8") : "";
+  const ledgerPath = join(spendDir, "ledger-v1.json");
+  const ledgerText = existsSync(ledgerPath) ? readFileSync(ledgerPath, "utf8") : "";
   const blob = JSON.stringify(r) + ledgerText + (r.summary ?? "");
   assert.ok(!blob.includes(FAKE_KEY));
   assert.ok(!blob.includes(FAKE_SIG));
+  assert.ok(!ledgerText.includes(RESOURCE));
   delete process.env.VOUCH_PAYER_PRIVATE_KEY;
 
-  const { text, stderr } = await callMcpTool(
+  const pitCall = await callMcpTool(
     "pay_if_trusted",
     { resourceId: RESOURCE_ID },
     { [SPEND_DIR_ENV]: spendDir, [SPEND_RULES_ENV]: "off", VOUCH_PAYER_PRIVATE_KEY: FAKE_KEY },
   );
-  const blob2 = text + stderr;
+  const childLedger = existsSync(ledgerPath) ? readFileSync(ledgerPath, "utf8") : "";
+  const blob2 = pitCall.text + pitCall.stderr + childLedger;
   assert.ok(!blob2.includes(FAKE_KEY));
   assert.ok(!blob2.includes(FAKE_SIG));
+  assert.ok(!childLedger.includes(RESOURCE));
+
+  const spCall = await callMcpTool(
+    "safe_pay",
+    { url: URL_A },
+    { [SPEND_DIR_ENV]: spendDir, [SPEND_RULES_ENV]: "off", VOUCH_PAYER_PRIVATE_KEY: ANVIL_KEY },
+  );
+  const blob3 = spCall.text + spCall.stderr + childLedger;
+  assert.ok(!blob3.includes(FAKE_KEY));
+  assert.ok(!blob3.includes(FAKE_SIG));
+  assert.ok(!childLedger.includes(URL_A));
 });

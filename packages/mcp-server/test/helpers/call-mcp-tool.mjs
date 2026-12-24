@@ -1,64 +1,169 @@
 import { createServer } from "node:http";
-import { spawn } from "node:child_process";
-import { mkdirSync, mkdtempSync } from "node:fs";
+import { createServer as createHttpsServer } from "node:https";
+import { spawn, execSync } from "node:child_process";
+import { mkdirSync, mkdtempSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { SPEND_DIR_ENV, SPEND_TEST_HOME_ENV } from "../../dist/spend-ledger-env.js";
+import { RESOURCE_ID, PAYEE, PAYER_ADDR, okAccept, allowDecision } from "../../../sdk/test/_spend-ledger-pay-harness.mjs";
 
 const PKG = join(dirname(fileURLToPath(import.meta.url)), "../..");
+const b64 = (o) => Buffer.from(JSON.stringify(o)).toString("base64");
+
+function tlsSelfSigned() {
+  const dir = mkdtempSync(join(tmpdir(), "mcp-tls-"));
+  execSync(
+    `openssl req -x509 -newkey rsa:2048 -keyout "${dir}/key.pem" -out "${dir}/cert.pem" -days 1 -nodes -subj /CN=localhost`,
+    { stdio: "ignore" },
+  );
+  return {
+    key: readFileSync(join(dir, "key.pem")),
+    cert: readFileSync(join(dir, "cert.pem")),
+    dir,
+  };
+}
 
 /**
- * @returns {{ text: string, stderr: string, payload: unknown }}
+ * @returns {Promise<{ text: string, stderr: string, payload: unknown, sellerUrl: string, signCount: number }>}
  */
-export function callMcpTool(toolName, toolArgs, envExtra, { nodeArgs = [], timeoutMs = 20_000 } = {}) {
-  const seen = [];
-  const server = createServer((req, res) => {
-    if (req.url?.includes("/resolve")) {
+export function callMcpTool(
+  toolName,
+  toolArgs,
+  envExtra,
+  { nodeArgs = [], timeoutMs = 20_000, unsetEnv = [], payFlow = false, sellerUsd } = {},
+) {
+  const signs = [];
+  const activeArgs = { ...toolArgs, ...(sellerUsd != null ? { __sellerUsd: sellerUsd } : {}) };
+  return new Promise((resolve, reject) => {
+    let sellerUrl = "";
+    let apiServer;
+    let sellerServer;
+
+    const sellerHandler = async (req, res) => {
+      const url = req.url ?? "";
+      if (!url.startsWith("/seller")) {
+        res.writeHead(404);
+        res.end("");
+        return;
+      }
+      const paid = req.headers["payment-signature"] ?? req.headers["PAYMENT-SIGNATURE"];
+      if (!paid) {
+        const usd =
+          activeArgs.__sellerUsd != null
+            ? activeArgs.__sellerUsd
+            : activeArgs.amountUsd != null
+              ? activeArgs.amountUsd
+              : activeArgs.maxUsd != null
+                ? activeArgs.maxUsd
+                : 0.06;
+        const accept = {
+          ...okAccept,
+          amount: String(Math.round(usd * 1_000_000)),
+        };
+        res.writeHead(402, {
+          "payment-required": b64({
+            x402Version: 2,
+            resource: { url: sellerUrl },
+            accepts: [accept],
+          }),
+        });
+        res.end("");
+        return;
+      }
+      signs.push(1);
+      res.writeHead(200, {
+        "payment-response": b64({
+          success: true,
+          transaction: `0x${"11".repeat(32)}`,
+          network: "eip155:8453",
+          payer: PAYER_ADDR,
+        }),
+      });
+      res.end(JSON.stringify({ ok: true }));
+    };
+
+    const apiHandler = async (req, res) => {
+      const url = req.url ?? "";
+      if (url.includes("/resolve")) {
+        res.writeHead(200, { "content-type": "application/json" });
+        res.end(
+          JSON.stringify({
+            resource: {
+              resource_id: RESOURCE_ID,
+              canonical_url: sellerUrl,
+              method: "GET",
+            },
+          }),
+        );
+        return;
+      }
+      if (payFlow && url.startsWith("/rpc")) {
+        for await (const _chunk of req) {
+          /* drain */
+        }
+        res.writeHead(200, { "content-type": "application/json" });
+        res.end(JSON.stringify({ jsonrpc: "2.0", id: 1, result: "0x0" }));
+        return;
+      }
+      if (payFlow && toolName === "pay_if_trusted" && url.startsWith("/seller")) {
+        await sellerHandler(req, res);
+        return;
+      }
+      if (url.includes("/resources/") && url.includes("/decision")) {
+        const micros = activeArgs.maxUsd != null ? String(Math.round(activeArgs.maxUsd * 1_000_000)) : "60000";
+        const decision = await allowDecision(PAYEE, micros).json();
+        res.writeHead(200, { "content-type": "application/json" });
+        res.end(JSON.stringify({ ...decision, inputShapeHash: "c".repeat(64) }));
+        return;
+      }
+      if (url.includes("/decision") || url.includes("/check")) {
+        const micros = activeArgs.amountUsd != null ? String(Math.round(activeArgs.amountUsd * 1_000_000)) : "60000";
+        const decision = await allowDecision(PAYEE, micros).json();
+        res.writeHead(200, { "content-type": "application/json" });
+        res.end(JSON.stringify(decision));
+        return;
+      }
+      const now = Date.now();
       res.writeHead(200, { "content-type": "application/json" });
       res.end(
         JSON.stringify({
-          resource: {
-            resource_id: "d".repeat(64),
-            canonical_url: "https://ledger-pay.test/api/resource",
-            method: "GET",
-          },
+          recommendation: "ALLOW",
+          scoredAt: new Date(now).toISOString(),
+          cacheExpiresAt: new Date(now + 300_000).toISOString(),
+          reason_codes: ["l0_pass"],
+          facts: { l1: { n_delivered: 3, n_attempts: 3 } },
+          evidence: [{ level: "L1", source: "vet402" }],
+          measurement: { reason_codes: ["l0_pass"], facts: { l1: { n_delivered: 3, n_attempts: 3 } } },
         }),
       );
-      return;
-    }
-    seen.push(req.headers.authorization ?? null);
-    const now = Date.now();
-    res.writeHead(200, { "content-type": "application/json" });
-    res.end(
-      JSON.stringify({
-        recommendation: "ALLOW",
-        scoredAt: new Date(now).toISOString(),
-        cacheExpiresAt: new Date(now + 300_000).toISOString(),
-        reason_codes: ["l0_pass"],
-        facts: { l1: { n_delivered: 3, n_attempts: 3 } },
-        evidence: [{ level: "L1", source: "vet402" }],
-        measurement: { reason_codes: ["l0_pass"], facts: { l1: { n_delivered: 3, n_attempts: 3 } } },
-      }),
-    );
-  });
-  return new Promise((resolve, reject) => {
-    server.listen(0, "127.0.0.1", () => {
-      const port = server.address().port;
+    };
+
+    const startChild = () => {
+      const apiPort = apiServer.address().port;
       const tempHome = mkdtempSync(join(tmpdir(), "mcp-call-home-"));
       const defaultSpendDir = join(tempHome, "spend");
       mkdirSync(defaultSpendDir, { recursive: true });
+      const resolvedArgs =
+        payFlow && toolName === "pay_if_trusted"
+          ? { ...toolArgs, resource: sellerUrl, resourceId: toolArgs.resourceId ?? RESOURCE_ID }
+          : payFlow && toolName === "safe_pay"
+            ? { ...toolArgs, url: sellerUrl, maxUsd: toolArgs.maxUsd ?? 1 }
+            : toolArgs;
+      Object.assign(activeArgs, resolvedArgs);
       const env = {
         ...process.env,
         HOME: tempHome,
         [SPEND_TEST_HOME_ENV]: tempHome,
-        VOUCH_API_URL: `http://127.0.0.1:${port}/api/v1`,
+        VOUCH_API_URL: `http://127.0.0.1:${apiPort}/api/v1`,
         VET402_PAYMENT_JOURNAL: "off",
         [SPEND_DIR_ENV]: defaultSpendDir,
+        ...(payFlow ? { VET402_PAYMENT_RPC_URL: `http://127.0.0.1:${apiPort}/rpc`, NODE_TLS_REJECT_UNAUTHORIZED: "0" } : {}),
         ...envExtra,
       };
       if (!("VOUCH_PAYER_PRIVATE_KEY" in envExtra)) delete env.VOUCH_PAYER_PRIVATE_KEY;
       if (!("VOUCH_SOLANA_PAYER_SECRET_KEY" in envExtra)) delete env.VOUCH_SOLANA_PAYER_SECRET_KEY;
+      for (const key of unsetEnv) delete env[key];
       const lines = [
         {
           jsonrpc: "2.0",
@@ -67,7 +172,7 @@ export function callMcpTool(toolName, toolArgs, envExtra, { nodeArgs = [], timeo
           params: { protocolVersion: "2024-11-05", capabilities: {}, clientInfo: { name: "t", version: "0" } },
         },
         { jsonrpc: "2.0", method: "notifications/initialized" },
-        { jsonrpc: "2.0", id: 2, method: "tools/call", params: { name: toolName, arguments: toolArgs } },
+        { jsonrpc: "2.0", id: 2, method: "tools/call", params: { name: toolName, arguments: resolvedArgs } },
       ];
       const child = spawn(process.execPath, [...nodeArgs, join(PKG, "dist/index.js")], {
         env,
@@ -84,13 +189,15 @@ export function callMcpTool(toolName, toolArgs, envExtra, { nodeArgs = [], timeo
       child.stdin.write(`${lines.map((l) => JSON.stringify(l)).join("\n")}\n`);
       const timer = setTimeout(() => {
         child.kill();
-        server.close();
+        apiServer.close();
+        sellerServer?.close();
         reject(new Error(`tools/call timed out\n${err}`));
       }, timeoutMs);
       const finish = (text) => {
         clearTimeout(timer);
         child.kill();
-        server.close();
+        apiServer.close();
+        sellerServer?.close();
         let payload = null;
         try {
           const outer = JSON.parse(text);
@@ -99,7 +206,7 @@ export function callMcpTool(toolName, toolArgs, envExtra, { nodeArgs = [], timeo
         } catch {
           payload = null;
         }
-        resolve({ text, stderr: err, payload });
+        resolve({ text, stderr: err, payload, sellerUrl, signCount: signs.length });
       };
       child.stdout.on("data", () => {
         for (const line of out.split("\n")) {
@@ -112,6 +219,24 @@ export function callMcpTool(toolName, toolArgs, envExtra, { nodeArgs = [], timeo
           }
         }
       });
+    };
+
+    apiServer = createServer(apiHandler);
+    apiServer.listen(0, "127.0.0.1", () => {
+      const apiPort = apiServer.address().port;
+      if (payFlow && toolName === "safe_pay") {
+        const tls = tlsSelfSigned();
+        sellerServer = createHttpsServer({ key: tls.key, cert: tls.cert }, sellerHandler);
+        sellerServer.listen(0, "127.0.0.1", () => {
+          sellerUrl = `https://127.0.0.1:${sellerServer.address().port}/seller`;
+          startChild();
+        });
+        return;
+      }
+      if (payFlow) {
+        sellerUrl = `http://127.0.0.1:${apiPort}/seller`;
+      }
+      startChild();
     });
   });
 }

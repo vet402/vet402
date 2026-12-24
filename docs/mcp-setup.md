@@ -114,7 +114,7 @@ cd packages/mcp-server && npm install && npm run build
 
 ## Same URL and duplicate payment
 
-After an answer arrives, another call for the same URL can sign again as a new purchase. The server treats two calls as the same request only when the URL string matches exactly. A trailing slash or a different query counts as a different URL. Running the same job on two agents at once can pay twice when both calls proceed before either guard sees the other.
+After an answer arrives, another call for the same URL can sign again as a new purchase. The server treats two calls as the same request only when the URL string matches exactly. A trailing slash or a different query counts as a different URL. Two MCP servers on one machine that use the same spend ledger directory still sign at most once for the same request started together, because the shared ledger serializes inside its lock. Different hosts, different `VET402_SPEND_DIR` paths, or `off` do not share that ledger. After the first answer arrives, a later call with the same URL is a new purchase and can sign again, so two agents on the same URL can both pay when the first answer returns before the second payment signs. `allow_repeat_payment` on a tool call still buys again on purpose once an earlier payment finished or can no longer settle.
 
 ## Troubleshooting
 

@@ -108,6 +108,16 @@ export function resetSpendLedgerEnvForTests(): void {
   ledgerOpenByKey.clear();
 }
 
+/** Same shape checks as SDK `parseSpendLedgerFile` (peek only, no per-row import). */
+function peekLedgerFileShape(parsed: unknown): { rulesSeen: boolean } | null {
+  if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) return null;
+  const ledger = parsed as { version?: unknown; rulesSeen?: unknown; rows?: unknown };
+  if (ledger.version !== 1) return null;
+  if (typeof ledger.rulesSeen !== "boolean") return null;
+  if (!Array.isArray(ledger.rows)) return null;
+  return { rulesSeen: ledger.rulesSeen };
+}
+
 function emptySetup(extra: Partial<SpendLedgerSetup> = {}): SpendLedgerSetup {
   return {
     ledger: undefined,
@@ -130,8 +140,9 @@ async function peekRulesSeenInDefaultLedger(
   try {
     const { readFile } = await import("node:fs/promises");
     const raw = await readFile(ledgerPath, "utf8");
-    const ledger = JSON.parse(raw) as { rulesSeen?: unknown };
-    return ledger.rulesSeen === true;
+    const parsed = peekLedgerFileShape(JSON.parse(raw));
+    if (parsed === null) return "unreadable";
+    return parsed.rulesSeen === true;
   } catch (error) {
     const code =
       typeof error === "object" && error !== null && "code" in error && typeof error.code === "string"
@@ -152,11 +163,14 @@ async function openLedger(
   const inflight = ledgerOpenByKey.get(dir);
   if (inflight !== undefined) return inflight;
   const opening = (async () => {
-    const { createFileSpendLedger } = await import("@vet402/sdk");
-    const ledger = createFileSpendLedger({ dir, rulesPath: rulesPath ?? undefined, rulesEnforced });
-    ledgerByKey.set(dir, ledger);
-    ledgerOpenByKey.delete(dir);
-    return ledger;
+    try {
+      const { createFileSpendLedger } = await import("@vet402/sdk");
+      const ledger = createFileSpendLedger({ dir, rulesPath: rulesPath ?? undefined, rulesEnforced });
+      ledgerByKey.set(dir, ledger);
+      return ledger;
+    } finally {
+      ledgerOpenByKey.delete(dir);
+    }
   })();
   ledgerOpenByKey.set(dir, opening);
   return opening;
@@ -180,13 +194,6 @@ export async function spendLedgerSetupFromEnv(
 
   if (dir === null) {
     if (rulesEnv.kind === "off") {
-      const peekOff = await peekRulesSeenInDefaultLedger(env);
-      if (peekOff === "unreadable") {
-        return emptySetup({ spendLedgerPeekUnreadable: true });
-      }
-      if (peekOff === true) {
-        return emptySetup({ rulesSeenBlocksPay: true });
-      }
       return emptySetup();
     }
     if (rules.rulesActive) {
