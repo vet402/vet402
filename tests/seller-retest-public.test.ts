@@ -68,6 +68,8 @@ test("one-off purchases vet402 chose itself are not shown as seller requests", (
     "gateway.usebuy.ai",
     "landingen24h.com",
     "a-identity.xyz",
+    "usemeet.website",
+    "upswing-brlrail.upswing-labs.workers.dev",
   ]) {
     assert.deepEqual(publicRetestRequestsForHost(host), [], host);
   }
