@@ -112,7 +112,7 @@ export const SITE_CAPABILITIES: SiteCapability[] = [
     phase: "after",
     name: "Check a receipt yourself",
     sentence:
-      "Every purchase since Dec 1, 2026 has a signed receipt. You can check it against a public daily root.",
+      "vet402 signs receipts for the purchases it has recorded since Dec 1, 2026. You can check one against a public daily root.",
     href: "/docs/receipts#verify",
   },
   {

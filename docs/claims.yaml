@@ -197,10 +197,10 @@ claims:
       url: https://vet402.com/api/v1/check?url=https://horizonpulse.dev/api/market/quote
       assert: "delivery.paid_attempts >= 0"
     verified_at: 2026-12-09
-  - id: home_list_purchase_since_dec1_has_receipt
+  - id: home_list_receipts_since_dec1
     surface: src/lib/site/capabilities.ts
-    quote: "Every purchase since Dec 1, 2026 has a signed receipt. You can check it against a public daily root."
-    means: "2026-12-01 以降の購入には Ed25519 の受領証が付き、日次の root と照合できる（/docs/receipts#verify。照合待ちの行は確定してから付く）"
+    quote: "vet402 signs receipts for the purchases it has recorded since Dec 1, 2026. You can check one against a public daily root."
+    means: "2026-12-01 以降に記録した購入に purchase_receipt.v1（Ed25519 署名）が付く。進行中と、チェーンの読み直しを待つ決済にはまだ付かない。付いた受領証は発行日の日次 root に含まれ、/docs/receipts#verify で照合できる"
     check: null
     why_unverifiable: "全購入に受領証があるかは公開 GET の1つの数では返らない。受領証の仕組みと検算の手順は /docs/receipts に公開し、受領証の欠けは台帳の点検で見る"
     verified_at: 2026-12-25
