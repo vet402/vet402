@@ -27,6 +27,7 @@
 import { appendFileSync, writeFileSync } from "node:fs";
 import {
   parseCsv,
+  parseCsvHeader,
   parseDocsReasonTable,
   parseLlmsText,
   parseOpenApiReasonCodes,
@@ -164,8 +165,9 @@ async function readGlobals(tally: SurfaceTally) {
   const g = "(global)";
   const sellersCsv = await surface(tally, "sellers", g, async () => parseCsv((await getText("/api/v1/sellers/export.csv")).body));
   const ledgerCsv = await surface(tally, "ledger", g, async () => {
-    const r = await getText(`/api/v1/observatory/export.csv?days=${LEDGER_EXPORT_DAYS}`);
-    return { rows: parseCsv(r.body), retrievedAt: r.headers.get("x-vet402-retrieved-at") };
+    const r = await getText(`/api/v1/observatory/export.csv?days=${LEDGER_EXPORT_DAYS}&include=endpoint_id`);
+    const header = parseCsvHeader(r.body);
+    return { rows: parseCsv(r.body), header, retrievedAt: r.headers.get("x-vet402-retrieved-at") };
   });
   const l0Csv = await surface(tally, "l0", g, async () => parseCsv((await getText("/api/v1/observatory/l0/export.csv")).body));
   const docs = await surface(tally, "docs", g, async () => must(parseDocsReasonTable((await getText("/docs/api")).body), "/docs/api#reason-codes"));
@@ -197,7 +199,11 @@ function listingReader(csv: Csvs, tally: SurfaceTally) {
   const sellersById = new Map(csv.sellers.map((r) => [r.endpoint_id, r]));
   const l0ById = new Map(csv.l0.map((r) => [r.endpoint_id, r]));
   // 台帳の行の付け方は src/lib/surface-canary/ledger.ts（判定・/purchases と同じく endpoint 単位。別のチェーンで買った行も含む）。
-  const ledgerIndex = buildLedgerIndex({ l0: csv.l0, ledger: csv.ledger.rows });
+  const ledgerIndex = buildLedgerIndex({
+    l0: csv.l0,
+    ledger: csv.ledger.rows,
+    ledgerColumnNames: csv.ledger.header,
+  });
   const hostEndpoints = new Map<string, Map<string, string>>();
   const sellerPages = new Map<string, { page: number; listings: Map<string, SellerListing>; hasNext: boolean }[]>();
 
@@ -345,6 +351,7 @@ async function main() {
       sellers: csv.sellers,
       l0: csv.l0,
       ledger: csv.ledger.rows,
+      ledgerHasEndpointIdColumn: csv.ledger.header.includes("endpoint_id"),
       now: started.getTime(),
       seed: seedFor(started.toISOString().slice(0, 10)),
     });

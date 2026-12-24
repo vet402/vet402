@@ -1238,7 +1238,9 @@ export default async function ObservatoryMethodologyPage() {
           <code>error</code>), and a row bought from an unlisted wallet are never counted against the seller. A row with no HTTP answer names no
           result URL and is not fetched. The ledger export carries the same per row with{" "}
           <code>?include=async_result</code>: <code>result_unseen</code> (<code>true</code> or <code>false</code> on settled
-          rows) and <code>async_result</code> (the bucket, on settled <code>202</code> rows).
+          rows) and <code>async_result</code> (the bucket, on settled <code>202</code> rows).{" "}
+          <code>?include=endpoint_id</code>: <code>endpoint_id</code> (the listing id for the purchase, same as{" "}
+          <code>/observatory/e/&lt;id&gt;</code>).
         </p>
         <h3 className="doc-p font-semibold" id="delivery-values">
           Delivery values on settled rows (since 2026-11-15)

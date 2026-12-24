@@ -1316,7 +1316,8 @@ paths:
         `90.5` or `1e2` are 400 `invalid_days`). Any other query parameter,
         or `days` given twice, is 400 `invalid_query` (since 2026-09-29).
         Optional `include=erc8004_agent` (since 2026-11-17) appends one column at
-        the end, and `include=async_result` (since 2026-12-08) appends two; one
+        the end, `include=async_result` (since 2026-12-08) appends two, and
+        `include=endpoint_id` (since 2026-12-25) appends one; one
         `include` value per request, any other value is 400 `invalid_include`. Output
         truncates at 50,000 rows and says so in
         the `x-vet402-truncated` header. IP-throttled to 6/min. The three CSV
@@ -1339,6 +1340,9 @@ paths:
         With `?include=erc8004_agent`, one more column is appended:
         `erc8004_agent` (since 2026-11-17). With `?include=async_result`, two
         columns are appended: `result_unseen`, `async_result` (since 2026-12-08).
+        With `?include=endpoint_id`, one column is appended: `endpoint_id`
+        (since 2026-12-25): the listing id for the purchase (same as
+        `/observatory/e/<id>`).
 
         vet402 keeps `auth_nonce` on purchase rows for purchases it signs
         itself (EIP-3009 / memo binding). That value is internal to the

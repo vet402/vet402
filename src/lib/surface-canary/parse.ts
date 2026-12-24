@@ -49,6 +49,35 @@ export function parseCsv(text: string): Record<string, string>[] {
   return nonEmpty.slice(1).map((r) => Object.fromEntries(header.map((h, j) => [h, r[j] ?? ""])));
 }
 
+/** CSV の 1 行目だけ（列名の配列）。空ファイルは []。 */
+export function parseCsvHeader(text: string): string[] {
+  let field = "";
+  const row: string[] = [];
+  let inQuotes = false;
+  for (let i = 0; i < text.length; i++) {
+    const c = text[i]!;
+    if (inQuotes) {
+      if (c === '"') {
+        if (text[i + 1] === '"') {
+          field += '"';
+          i++;
+        } else inQuotes = false;
+      } else field += c;
+      continue;
+    }
+    if (c === '"') inQuotes = true;
+    else if (c === ",") {
+      row.push(field);
+      field = "";
+    } else if (c === "\n" || c === "\r") {
+      if (field !== "") row.push(field);
+      return row;
+    } else field += c;
+  }
+  if (field !== "") row.push(field);
+  return row;
+}
+
 // ---- HTML ---------------------------------------------------------------------------------
 
 const ENTITIES: Record<string, string> = { amp: "&", lt: "<", gt: ">", quot: '"', apos: "'", nbsp: " " };
