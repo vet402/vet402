@@ -4,7 +4,7 @@
  */
 import { homedir } from "node:os";
 import { join } from "node:path";
-import { existsSync } from "node:fs";
+import { statSync } from "node:fs";
 import type { SpendLedger } from "@vet402/sdk";
 
 export const SPEND_DIR_ENV = "VET402_SPEND_DIR";
@@ -79,13 +79,24 @@ export function resolveSpendDirectory(env: Record<string, string | undefined>): 
   return raw !== "" ? raw : join(vet402Root(env), "spend");
 }
 
+/** False only when the file is known to be absent. A folder that cannot be searched hides whether rules exist. */
+function defaultRulesFileMayExist(path: string): boolean {
+  try {
+    statSync(path);
+    return true;
+  } catch (error) {
+    const code = typeof error === "object" && error !== null && "code" in error ? error.code : undefined;
+    return code !== "ENOENT" && code !== "ENOTDIR";
+  }
+}
+
 export function resolveSpendRulesEnv(env: Record<string, string | undefined>): SpendRulesEnvResolution {
   const raw = env[SPEND_RULES_ENV]?.trim() ?? "";
   if (envIsExplicitOff(raw)) return { kind: "off" };
   if (raw !== "" && envLooksLikeFalseOff(raw)) return { kind: "invalid" };
   const defaultPath = join(vet402Root(env), "spend-rules.json");
   if (raw !== "") return { kind: "explicit", path: raw };
-  if (existsSync(defaultPath)) return { kind: "default_required", path: defaultPath };
+  if (defaultRulesFileMayExist(defaultPath)) return { kind: "default_required", path: defaultPath };
   return { kind: "default_optional", path: defaultPath };
 }
 

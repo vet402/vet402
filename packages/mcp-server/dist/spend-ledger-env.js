@@ -4,7 +4,7 @@
  */
 import { homedir } from "node:os";
 import { join } from "node:path";
-import { existsSync } from "node:fs";
+import { statSync } from "node:fs";
 export const SPEND_DIR_ENV = "VET402_SPEND_DIR";
 export const SPEND_RULES_ENV = "VET402_SPEND_RULES";
 /** Tests only: override `~/.vet402` for default spend-rules and spend-dir paths. Not documented for operators. */
@@ -49,6 +49,17 @@ export function resolveSpendDirectory(env) {
         return null;
     return raw !== "" ? raw : join(vet402Root(env), "spend");
 }
+/** False only when the file is known to be absent. A folder that cannot be searched hides whether rules exist. */
+function defaultRulesFileMayExist(path) {
+    try {
+        statSync(path);
+        return true;
+    }
+    catch (error) {
+        const code = typeof error === "object" && error !== null && "code" in error ? error.code : undefined;
+        return code !== "ENOENT" && code !== "ENOTDIR";
+    }
+}
 export function resolveSpendRulesEnv(env) {
     const raw = env[SPEND_RULES_ENV]?.trim() ?? "";
     if (envIsExplicitOff(raw))
@@ -58,7 +69,7 @@ export function resolveSpendRulesEnv(env) {
     const defaultPath = join(vet402Root(env), "spend-rules.json");
     if (raw !== "")
         return { kind: "explicit", path: raw };
-    if (existsSync(defaultPath))
+    if (defaultRulesFileMayExist(defaultPath))
         return { kind: "default_required", path: defaultPath };
     return { kind: "default_optional", path: defaultPath };
 }
