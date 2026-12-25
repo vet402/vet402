@@ -3096,7 +3096,13 @@ paths:
                   recommendation: { type: string, enum: [ALLOW, WARN, BLOCK], nullable: true }
                   reason_codes: { type: array, items: { type: string } }
                   truncated: { type: boolean }
-                  next_action: { nullable: true }
+                  next_action:
+                    nullable: true
+                    description: >-
+                      next_action is the GET /api/v1/check value, except when no accept
+                      matches and at least one is payee_mismatch, price_above_declared
+                      or chain_or_asset_mismatch: then it says not to pay on these
+                      terms, unless recommendation is BLOCK.
                   spending_halted: { type: boolean, nullable: true }
                   verified_terms: { type: object, nullable: true }
                   verified_pay_to_by_network: { type: array, items: { type: object } }
@@ -5262,6 +5268,9 @@ paths:
                       feedbackURI, or its feedback file names no payment transaction.
                   sources:
                     type: array
+                    description: |
+                      When the feedbackURI could not be read, the feedback_uri entry ends with the cause,
+                      such as http_403, timeout or not_json.
                     items:
                       type: object
                   as_of:

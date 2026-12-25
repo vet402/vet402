@@ -1,9 +1,9 @@
 // ============================================================
-// FeedbackUriReader、FEEDBACK_URI_MAX_BYTES、assertPublicHttpsUrl、readFeedbackUri、hashFeedbackBody、ProofOfPayment、RollupTransactionRow、isVet402WeeklyRollup、ほか 4 個 を export する。
+// FeedbackUriReader、FEEDBACK_URI_MAX_BYTES、assertPublicHttpsUrl、readFeedbackUri、classifyFeedbackUriReadFailure、hashFeedbackBody、ProofOfPayment、RollupTransactionRow、isVet402WeeklyRollup、ほか 4 個 を export する。
 // 入口: FeedbackUriReader、FEEDBACK_URI_MAX_BYTES、assertPublicHttpsUrl、readFeedbackUri、hashFeedbackBody、ProofOfPayment、RollupTransactionRow、isVet402WeeklyRollup、extractRollupTransactionProof、extractProofOfPayment、declaredAgentPayees、enrichProofFromFeedback。
 // ============================================================
 import { gunzipSync } from "node:zlib";
-import { safeFetch } from "@/lib/net/safe-fetch";
+import { safeFetch, UnsafeTargetError } from "@/lib/net/safe-fetch";
 import { keccak256, toBytes, type Hex } from "viem";
 import { pickRepresentativeTxRow } from "./representative-tx";
 
@@ -104,6 +104,57 @@ async function readCappedBytes(response: Response, cap: number): Promise<Uint8Ar
 /** feedbackURI の本文の上限（2026-11-18）。 */
 export const FEEDBACK_URI_MAX_BYTES = 256 * 1024;
 
+export type FeedbackUriReadFailureTag =
+  | "timeout"
+  | "too_large"
+  | "unsupported_scheme"
+  | "blocked_target"
+  | "redirect"
+  | "fetch_failed"
+  | "undecodable"
+  | `http_${number}`;
+
+const HTTP_STATUS_FAIL = /^http_\d{3}$/;
+const URI_BLOCKED_MSG = new Set([
+  "uri_credentials_refused",
+  "uri_port_refused",
+  "uri_host_refused",
+  "uri_ip_literal_refused",
+]);
+const URI_UNDECODABLE_MSG = new Set(["invalid_data_uri", "unsupported_encoding"]);
+const URI_UNSUPPORTED_SCHEME_MSG = new Set(["uri_scheme_refused", "invalid_uri"]);
+
+function isAbortError(error: unknown): boolean {
+  if (error instanceof DOMException && error.name === "AbortError") return true;
+  return error instanceof Error && error.name === "AbortError";
+}
+
+/** readFeedbackUri / defaultFetch が投げた失敗を、API sources に載せる固定語にする（例外文は出さない）。 */
+export function classifyFeedbackUriReadFailure(error: unknown): FeedbackUriReadFailureTag {
+  if (isAbortError(error)) return "timeout";
+  if (error instanceof UnsafeTargetError) {
+    // 名前を引けないのと、相手が別の所へ送るのは、こちらが止めた宛先ではない。
+    if (error.reason === "unresolvable") return "fetch_failed";
+    if (error.reason === "too_many_redirects") return "redirect";
+    if (error.reason === "unsafe_scheme") return "unsupported_scheme";
+    return "blocked_target";
+  }
+  if (error instanceof URIError) return "undecodable";
+  if (error instanceof Error) {
+    const msg = error.message;
+    const code = (error as NodeJS.ErrnoException).code ?? "";
+    if (code === "ERR_BUFFER_TOO_LARGE") return "too_large"; // gunzipSync の maxOutputLength
+    if (code.startsWith("Z_")) return "undecodable";
+    if (msg === "redirect_refused") return "redirect";
+    if (HTTP_STATUS_FAIL.test(msg)) return msg as FeedbackUriReadFailureTag;
+    if (msg === "too_large") return "too_large";
+    if (URI_UNDECODABLE_MSG.has(msg)) return "undecodable";
+    if (URI_UNSUPPORTED_SCHEME_MSG.has(msg)) return "unsupported_scheme";
+    if (URI_BLOCKED_MSG.has(msg)) return "blocked_target";
+  }
+  return "fetch_failed";
+}
+
 /**
  * feedbackURI はチェーンに誰でも書ける。サーバーが取りに行くのは https の公開の宛先だけ（2026-11-18）。
  * localhost・IP の直書き（私用・ループバック・リンクローカル・メタデータを含む全部）・ポート指定・認証情報つきは断る。
@@ -134,6 +185,13 @@ export async function readFeedbackUri(
   const timer = setTimeout(() => controller.abort(), timeoutMs);
   try {
     return await reader(uri, controller.signal);
+  } catch (error) {
+    // fetch は中断を別の例外に包むことがある。正体の分からない失敗だけを、自分の時計で時間切れと決める。
+    // 時計が切れた後でも、番号・大きさ・宛先など、理由の分かっている失敗はそのまま渡す。
+    if (controller.signal.aborted && !(error instanceof UnsafeTargetError) && classifyFeedbackUriReadFailure(error) === "fetch_failed") {
+      throw new DOMException("timeout", "AbortError");
+    }
+    throw error;
   } finally {
     clearTimeout(timer);
   }
