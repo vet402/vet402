@@ -267,6 +267,7 @@ export async function fetchL1WindowPurchaseRows(
         (SELECT ${cols}, p.attempted_at AS ord_at, p.id AS ord_id
          FROM x402_l1_purchases p WHERE ${endpointIdInSql(sql`p.endpoint_id`, [...crossNetwork])}
            AND ${crossListingDeliveredVisiblePurchaseSql("p", opts.listingNetwork, opts.listingPayTo)}
+           AND ${sql.raw(publicPurchaseVisible("p"))}
            AND p.attempted_at > now() - ${WINDOW_INTERVAL}
          ORDER BY p.attempted_at DESC, p.id DESC LIMIT ${L1_WINDOW_PURCHASE_LIMIT})`;
     const listingPayTo =

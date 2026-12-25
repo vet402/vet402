@@ -1266,11 +1266,13 @@ export async function loadSellerFacts(endpointUuid: string, opts: LoadSellerFact
                    SELECT 1 FROM x402_l1_purchases pu
                    WHERE pu.endpoint_id = s.id
                      AND ${crossListingDeliveredVisiblePurchaseSql("pu", sql`x402_endpoints.network`, sql`x402_endpoints.pay_to`)}
+                     AND ${sql.raw(publicPurchaseVisible("pu"))}
                  )
                ORDER BY (
                  SELECT max(pu.attempted_at) FROM x402_l1_purchases pu
                  WHERE pu.endpoint_id = s.id
                    AND ${crossListingDeliveredVisiblePurchaseSql("pu", sql`x402_endpoints.network`, sql`x402_endpoints.pay_to`)}
+                     AND ${sql.raw(publicPurchaseVisible("pu"))}
                ) DESC NULLS LAST, s.id
                LIMIT ${PURCHASE_SIBLING_LIMIT}
              ) AS cross_network_purchase_endpoint_ids` : sql`NULL::text[] AS purchase_endpoint_ids`}

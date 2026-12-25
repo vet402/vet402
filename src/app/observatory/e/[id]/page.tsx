@@ -451,7 +451,7 @@ export default async function ObservatoryEndpointPage({ params, searchParams }: 
           purchaseRecordedUnderSiblingId ? (
             <p className="doc-p text-brand-lift">
               vet402 bought this URL on this network, and the purchase is recorded under another listing of the same URL.{" "}
-              <Link href={`/observatory/e/${purchaseRecordedUnderSiblingId}`} className="underline">
+              <Link href={`/observatory/e/${purchaseRecordedUnderSiblingId}`} prefetch={false} className="underline">
                 See that purchase
               </Link>
               .
