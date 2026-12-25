@@ -43,6 +43,8 @@ export type ChainMovement = {
   to: string | null;
   asset: string | null;
   amount: string | null;
+  /** 複数の送金候補があり、宛先・金額・token を fail にできない。 */
+  ambiguous?: boolean;
 };
 
 type Supported =
@@ -107,7 +109,7 @@ function empty(state: ChainMovement["state"], block: string | null = null): Chai
   return { state, block, from: null, to: null, asset: null, amount: null };
 }
 
-function fromLeg(state: "confirmed" | "failed", block: string | null, leg: Leg | null): ChainMovement {
+function fromLeg(state: "confirmed" | "failed", block: string | null, leg: Leg | null, ambiguous = false): ChainMovement {
   if (!leg) return empty(state, block);
   return {
     state,
@@ -116,6 +118,7 @@ function fromLeg(state: "confirmed" | "failed", block: string | null, leg: Leg |
     to: leg.to,
     asset: leg.asset,
     amount: leg.amount.toString(),
+    ...(ambiguous ? { ambiguous: true } : {}),
   };
 }
 
@@ -125,7 +128,11 @@ function topicToAddress(topic: string): string {
 
 const ZERO_ADDRESS = "0x0000000000000000000000000000000000000000";
 
-function pickLeg(legs: Leg[], payer: string | null, normalize: (s: string) => string): Leg | null {
+function pickLeg(
+  legs: Leg[],
+  payer: string | null,
+  normalize: (s: string) => string,
+): { leg: Leg | null; ambiguous: boolean } {
   const positive = legs.filter((leg) => leg.amount > 0n);
   // Celo で手数料を USDC で払うと、burn（宛先 0x0）と mint（送り元 0x0）が Transfer になる。支払いではない。
   const candidates = positive.filter(
@@ -136,7 +143,7 @@ function pickLeg(legs: Leg[], payer: string | null, normalize: (s: string) => st
   for (const leg of pool) {
     if (!best || leg.amount > best.amount) best = leg;
   }
-  return best;
+  return { leg: best, ambiguous: pool.length >= 2 };
 }
 
 type ReceiptLike = {
@@ -189,7 +196,8 @@ async function readEvmLike(
     }
     legs.push({ from: topicToAddress(fromTopic), to: topicToAddress(toTopic), asset: assetLower, amount });
   }
-  return fromLeg("confirmed", block, pickLeg(legs, payer, (s) => s.toLowerCase()));
+  const picked = pickLeg(legs, payer, (s) => s.toLowerCase());
+  return fromLeg("confirmed", block, picked.leg, picked.ambiguous);
 }
 
 async function readEvm(
@@ -265,9 +273,17 @@ async function readSolana(
     }
   }
   const sent = pickLeg(legs, payer, (s) => s);
-  if (!sent) return empty("confirmed", block);
-  const to = bestReceived && bestReceived.owner !== sent.from ? bestReceived.owner : null;
-  return { state: "confirmed", block, from: sent.from, to, asset: SOLANA_USDC_MINT, amount: sent.amount.toString() };
+  if (!sent.leg) return empty("confirmed", block);
+  const to = bestReceived && bestReceived.owner !== sent.leg.from ? bestReceived.owner : null;
+  return {
+    state: "confirmed",
+    block,
+    from: sent.leg.from,
+    to,
+    asset: SOLANA_USDC_MINT,
+    amount: sent.leg.amount.toString(),
+    ...(sent.ambiguous ? { ambiguous: true } : {}),
+  };
 }
 
 async function readXrpl(tx: string, payer: string | null, reader: PaymentProofReaders["xrpl"]): Promise<ChainMovement> {

@@ -28,10 +28,13 @@ test("every combination: mismatch only from a failed check, verified words only 
                   const checks: Erc8004CheckChecks = {
                     ...ALL_PASS, feedback_hash, tx_exists, to_matches_agent_payTo_or_wallet: to, from_matches_client, amount, token,
                   };
-                  const got = decideVerdict(checks, tx_exists === "pass", { recipientUnconfirmed, amountStated });
-                  const label = JSON.stringify({ checks, recipientUnconfirmed, amountStated, got });
+                  for (const txFailed of [false, true])
+                    for (const feedbackOnChainData of [false, true]) {
+                  const got = decideVerdict(checks, tx_exists === "pass", { recipientUnconfirmed, amountStated, txFailed, feedbackOnChainData });
+                  const label = JSON.stringify({ checks, recipientUnconfirmed, amountStated, txFailed, feedbackOnChainData, got });
                   const failed = [
                     ...(feedback_hash === "fail" ? ["feedback_hash"] : []),
+                    ...(txFailed ? ["tx_failed"] : []),
                     ...(tx_exists === "fail" ? ["tx_not_found"] : []),
                     ...(to === "fail" ? ["recipient"] : []),
                     ...(amount === "fail" ? ["amount"] : []),
@@ -41,17 +44,31 @@ test("every combination: mismatch only from a failed check, verified words only 
                   assert.deepEqual(got.reasons ?? [], failed, label);
                   assert.equal(got.verdict === "unreadable", got.unreadable_reason !== undefined, label);
                   if (got.verdict.startsWith("verified")) {
-                    assert.equal(feedback_hash, "pass", label);
+                    assert.ok(feedback_hash === "pass" || feedbackOnChainData, label);
                     assert.equal(tx_exists, "pass", label);
                     assert.equal(recipientUnconfirmed, false, label);
+                    assert.equal(txFailed, false, label);
                   }
                   if (got.verdict === "verified") {
                     assert.ok(to === "pass" && from_matches_client === "pass" && token === "pass", label);
                     assert.ok(amount === "pass" || (amount === "unknown" && !amountStated), label);
                   }
                   n++;
+                    }
                 }
-  assert.equal(n, 3 ** 6 * 4);
+  assert.equal(n, 3 ** 6 * 4 * 4);
+});
+
+test("reverted payment is mismatch with tx_failed while tx_exists stays pass", () => {
+  const checks: Erc8004CheckChecks = { ...ALL_PASS, feedback_hash: "pass", tx_exists: "pass" };
+  assert.deepEqual(decideVerdict(checks, false, { txFailed: true }), { verdict: "mismatch", reasons: ["tx_failed"] });
+});
+
+test("zero-hash on-chain data URI allows verified when other checks pass", () => {
+  assert.deepEqual(
+    decideVerdict({ ...ALL_PASS, feedback_hash: "unknown" }, true, { feedbackOnChainData: true, amountStated: false }),
+    { verdict: "verified" },
+  );
 });
 
 test("a proof that states no amount is verified when everything else passes", () => {

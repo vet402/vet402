@@ -71,9 +71,10 @@ export function classifyRecipient(
   return canAssertMismatch ? "fail" : "unconfirmed";
 }
 
-function mismatchReasons(checks: Erc8004CheckChecks): Erc8004CheckMismatchReason[] {
+function mismatchReasons(checks: Erc8004CheckChecks, txFailed?: boolean): Erc8004CheckMismatchReason[] {
   const reasons: Erc8004CheckMismatchReason[] = [];
   if (checks.feedback_hash === "fail") reasons.push("feedback_hash");
+  if (txFailed) reasons.push("tx_failed");
   if (checks.tx_exists === "fail") reasons.push("tx_not_found");
   if (checks.to_matches_agent_payTo_or_wallet === "fail") reasons.push("recipient");
   if (checks.amount === "fail") reasons.push("amount");
@@ -91,11 +92,24 @@ function mismatchReasons(checks: Erc8004CheckChecks): Erc8004CheckMismatchReason
 export function decideVerdict(
   checks: Erc8004CheckChecks,
   hadPayment: boolean,
-  opts: { recipientUnconfirmed?: boolean; amountStated?: boolean } = {},
+  opts: {
+    recipientUnconfirmed?: boolean;
+    amountStated?: boolean;
+    txFailed?: boolean;
+    feedbackOnChainData?: boolean;
+    feedbackHashUnreadableReason?: Erc8004CheckUnreadableReason;
+  } = {},
 ): { verdict: Erc8004CheckVerdict; reasons?: Erc8004CheckMismatchReason[]; unreadable_reason?: Erc8004CheckUnreadableReason } {
-  const reasons = mismatchReasons(checks);
+  const reasons = mismatchReasons(checks, opts.txFailed);
   if (reasons.length > 0) return { verdict: "mismatch", reasons };
-  if (checks.feedback_hash !== "pass") return { verdict: "unreadable", unreadable_reason: "feedback_uri_unreadable" };
+  const hashBlocks =
+    checks.feedback_hash !== "pass" && opts.feedbackOnChainData !== true;
+  if (hashBlocks) {
+  const unreadable =
+    opts.feedbackHashUnreadableReason ??
+    (checks.feedback_hash === "unknown" ? "feedback_uri_unreadable" : "feedback_uri_unreadable");
+    return { verdict: "unreadable", unreadable_reason: unreadable };
+  }
   if (checks.tx_exists !== "pass" && !hadPayment) return { verdict: "unreadable", unreadable_reason: "payment_tx_unreadable" };
 
   // 宛先が owner でも agentWallet でもないのに対応表に行が無いだけの支払いは、verified の語で通さない（fail でもない）。

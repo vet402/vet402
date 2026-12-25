@@ -1237,7 +1237,7 @@ export const check8004AgentOutput = z
   .object({
     verdict: erc8004Verdict,
     reasons: z
-      .array(z.enum(["feedback_hash", "tx_not_found", "recipient", "amount", "token"]))
+      .array(z.enum(["feedback_hash", "tx_not_found", "tx_failed", "recipient", "amount", "token"]))
       .optional(),
     chain: z.string(),
     agentId: z.string(),
