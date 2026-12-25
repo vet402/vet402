@@ -9,25 +9,22 @@
 // Green exit 0, red exit 1. Last line: ✔/✖ erc8004-check-canary: compared … warnings … reds …
 // ============================================================
 import { writeFileSync } from "node:fs";
-import { decodeEventLog, type Hex } from "viem";
-import { getLogsChunked } from "../src/lib/chain/chunked-logs";
-import { SECONDS_PER_DAY } from "../src/lib/chain/block-clock";
-import { chainClock } from "../src/lib/chain/chains";
+import { createPublicClient, decodeEventLog, http, TransactionReceiptNotFoundError, type Hex } from "viem";
+import { base } from "viem/chains";
 import { ERC8004_ADDRESSES } from "../src/lib/chain/config";
 import { NEW_FEEDBACK_EVENT } from "../src/lib/chain/erc8004";
-import { getLogScanClient, getPublicClient } from "../src/lib/chain/client";
 import { safeFetch } from "../src/lib/net/safe-fetch";
 import { isRetryableStatus, retryBackoffMs } from "../src/lib/surface-canary/retry";
 import {
-  BASE_CHAIN_ID,
   CHAIN_CAIP,
   FEEDBACK_URI_MAX_BYTES,
   SECTION_A_ROWS,
   buildErc8004CanaryReport,
-  classifySectionBMismatch,
+  classifySectionB,
   evaluateSectionARow,
   evaluateSectionB404,
   formatSummaryLine,
+  isBaseChainName,
   isRetryableApi,
   type ApiCheckBody,
   type FetchOutcome,
@@ -46,6 +43,13 @@ const URI_TIMEOUT_MS = 10_000;
 const MAX_RETRIES = 3;
 const RETRY_WAIT_MS = 20_000;
 const SECTION_B_MAX = 40;
+const DAY_SEC = 86_400;
+/** NewFeedback を1万ブロックずつ返す、鍵の要らない公開 RPC（2026-12-25 に測った。mainnet.base.org は 429、drpc は 100 ブロックまで）。 */
+const RPC_URL = process.env.ERC8004_CANARY_RPC_URL ?? "https://base-rpc.publicnode.com";
+const LOG_RANGE = 10_000n;
+/** Base は 2026-11-05 から 0.2 秒ごと。始まりの当て推量にだけ使い、境目は下でブロックの時刻に合わせる。 */
+const FIRST_GUESS_BLOCKS_PER_DAY = 432_000n;
+const rpc = createPublicClient({ chain: base, transport: http(RPC_URL, { retryCount: 3, retryDelay: 1_000, timeout: 20_000 }) });
 
 const argOf = (name: string) => {
   const i = process.argv.indexOf(name);
@@ -127,7 +131,8 @@ async function loadFeedbackUri(uri: string): Promise<UriBytes> {
   return { contentBytes: null, gzipPayloadBytes: null, json: null, unreadable: true };
 }
 
-async function fetchCheck(agentId: string, client: string, feedbackIndex: string): Promise<FetchOutcome> {
+/** retryUnreadable: 決まった記録（A）だけ。B で読み直すと 40 件で job の時間を使い切る（読めない答えは本番側にも控えがある）。 */
+async function fetchCheck(agentId: string, client: string, feedbackIndex: string, retryUnreadable: boolean): Promise<FetchOutcome> {
   const params = new URLSearchParams({
     chain: CHAIN_CAIP,
     agentId,
@@ -161,7 +166,7 @@ async function fetchCheck(agentId: string, client: string, feedbackIndex: string
       }
       return { kind: "retry_exhausted", status: res.status, body };
     }
-    if (body?.verdict === "unreadable" && attempt < MAX_RETRIES) {
+    if (retryUnreadable && body?.verdict === "unreadable" && attempt < MAX_RETRIES) {
       await sleep(RETRY_WAIT_MS);
       continue;
     }
@@ -188,17 +193,29 @@ function logFromArgs(args: Record<string, unknown>, blockNumber: bigint, logInde
   };
 }
 
+/** 24 時間前のブロック。数えた数でなく、ブロックの時刻で合わせる（前後 5 分）。合わなければ投げる。 */
+async function blockADayAgo(): Promise<{ from: bigint; tip: bigint }> {
+  const head = await rpc.getBlock();
+  const target = Number(head.timestamp) - DAY_SEC;
+  let back = FIRST_GUESS_BLOCKS_PER_DAY;
+  for (let i = 0; i < 8; i++) {
+    const at = await rpc.getBlock({ blockNumber: head.number - back });
+    const age = Number(head.timestamp) - Number(at.timestamp);
+    if (Math.abs(Number(at.timestamp) - target) <= 300) return { from: head.number - back, tip: head.number };
+    if (age <= 0) break;
+    back = BigInt(Math.max(1, Math.round((Number(back) * DAY_SEC) / age)));
+  }
+  throw new Error("could not place the 24-hour boundary");
+}
+
 async function readRecentFeedbackOnce(): Promise<OnChainFeedback[]> {
-  const client = getLogScanClient(BASE_CHAIN_ID);
-  const tip = await client.getBlockNumber();
-  const windowBlocks = chainClock(BASE_CHAIN_ID).blocksIn(SECONDS_PER_DAY, tip);
-  const fromBlock = tip > windowBlocks ? tip - windowBlocks : 0n;
-  const logs = await getLogsChunked(client, {
-    address: ERC8004_ADDRESSES.reputationRegistry,
-    event: NEW_FEEDBACK_EVENT,
-    fromBlock,
-    toBlock: tip,
-  });
+  const { from, tip } = await blockADayAgo();
+  const logs = [];
+  for (let start = from; start <= tip; start += LOG_RANGE) {
+    const end = start + LOG_RANGE - 1n < tip ? start + LOG_RANGE - 1n : tip;
+    logs.push(...(await rpc.getLogs({ address: ERC8004_ADDRESSES.reputationRegistry, event: NEW_FEEDBACK_EVENT, fromBlock: start, toBlock: end })));
+  }
+  console.log(`  [B] ${logs.length} NewFeedback logs in blocks ${from}-${tip}`);
   const parsed: OnChainFeedback[] = [];
   for (const log of logs) {
     let args: Record<string, unknown> = {};
@@ -210,10 +227,11 @@ async function readRecentFeedbackOnce(): Promise<OnChainFeedback[]> {
       });
       args = decoded.args as Record<string, unknown>;
     } catch {
-      continue;
+      throw new Error("a NewFeedback log could not be decoded");
     }
     const row = logFromArgs(args, log.blockNumber ?? 0n, log.logIndex ?? 0);
-    if (row) parsed.push(row);
+    if (!row) throw new Error("a NewFeedback log has no agent, client or index");
+    parsed.push(row);
   }
   parsed.sort((a, b) => {
     if (a.blockNumber !== b.blockNumber) return a.blockNumber > b.blockNumber ? -1 : 1;
@@ -242,42 +260,41 @@ type TxRead = import("../src/lib/surface-canary/erc8004").TxRead;
 
 async function readTx(txHash: string | null, chain: string | null): Promise<TxRead> {
   if (!txHash) return "unreadable";
-  const net = (chain ?? CHAIN_CAIP).toLowerCase();
-  if (net !== CHAIN_CAIP && net !== "eip155:8453") return "non_base";
-  const rpc = getPublicClient(BASE_CHAIN_ID);
+  if (!isBaseChainName(chain)) return "non_base";
   try {
     const receipt = await rpc.getTransactionReceipt({ hash: txHash as Hex });
     return receipt.status === "success" ? "found_success" : "found_failed";
-  } catch {
-    return "not_found";
+  } catch (err) {
+    // 「無い」と「読めなかった」を混ぜない。
+    return err instanceof TransactionReceiptNotFoundError ? "not_found" : "unreadable";
   }
 }
 
 async function runSectionA() {
   const results = [];
   for (const row of SECTION_A_ROWS) {
-    const outcome = await fetchCheck(row.agentId, row.client, row.feedbackIndex);
+    const outcome = await fetchCheck(row.agentId, row.client, row.feedbackIndex, true);
     results.push(evaluateSectionARow(row, outcome));
     console.log(`  [A] ${row.label}: ${results[results.length - 1]!.tone} — ${results[results.length - 1]!.detail}`);
   }
   return results;
 }
 
-async function runSectionB(): Promise<{ rows: SectionBResult[]; note?: "no_records" | "rpc_unreadable"; amountToken: number }> {
+async function runSectionB(): Promise<{ rows: SectionBResult[]; note?: "no_records" | "rpc_unreadable"; valueMismatches: number }> {
   const { records, unreadable } = await readRecentFeedback();
   if (unreadable) {
     console.log("  [B] could not read NewFeedback logs (rpc_unreadable)");
-    return { rows: [], note: "rpc_unreadable", amountToken: 0 };
+    return { rows: [], note: "rpc_unreadable", valueMismatches: 0 };
   }
   if (records.length === 0) {
     console.log("  [B] no records in the last 24 hours");
-    return { rows: [], note: "no_records", amountToken: 0 };
+    return { rows: [], note: "no_records", valueMismatches: 0 };
   }
   const rows: SectionBResult[] = [];
-  let amountToken = 0;
+  let valueMismatches = 0;
   for (const onChain of records) {
     const key = `${onChain.agentId}/${onChain.client}/#${onChain.feedbackIndex}`;
-    const outcome = await fetchCheck(onChain.agentId, onChain.client, onChain.feedbackIndex);
+    const outcome = await fetchCheck(onChain.agentId, onChain.client, onChain.feedbackIndex, false);
     if (outcome.kind === "unreadable") {
       rows.push({ section: "B", key, tone: "warn", detail: outcome.detail, compared: true });
       console.log(`  [B] ${key}: warn — ${outcome.detail}`);
@@ -312,14 +329,8 @@ async function runSectionB(): Promise<{ rows: SectionBResult[]; note?: "no_recor
     const uri = await loadFeedbackUri(onChain.feedbackURI);
     const { txHash, chain } = proofTxFromBody(body);
     const txRead = await readTx(txHash, chain);
-    const verdict = classifySectionBMismatch({
-      body,
-      onChain,
-      uri,
-      txRead,
-      amountTokenTally: { amount: amountToken, token: amountToken },
-    });
-    if (verdict.bumpAmountToken) amountToken += 1;
+    const verdict = classifySectionB({ body, onChain, uri, txRead });
+    if (verdict.valueMismatch) valueMismatches += 1;
     const row: SectionBResult = {
       section: "B",
       key,
@@ -331,7 +342,7 @@ async function runSectionB(): Promise<{ rows: SectionBResult[]; note?: "no_recor
     rows.push(row);
     console.log(`  [B] ${key}: ${row.tone} — ${row.detail}`);
   }
-  return { rows, amountToken };
+  return { rows, valueMismatches };
 }
 
 async function main(): Promise<number> {
@@ -343,9 +354,10 @@ async function main(): Promise<number> {
     sectionA,
     sectionB: b.rows,
     sectionBNote: b.note,
-    amountTokenMismatchCount: b.amountToken,
+    valueMismatchCount: b.valueMismatches,
   });
   const summary = formatSummaryLine(report);
+  for (const why of report.failReasons) console.log(`  why: ${why}`);
   console.log(summary);
   if (OUT) {
     writeFileSync(

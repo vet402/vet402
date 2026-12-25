@@ -108,7 +108,8 @@ export type FetchOutcome =
   | { kind: "retry_exhausted"; status: number; body: ApiCheckBody | null }
   | { kind: "unreadable"; detail: string };
 
-export type RowTone = "pass" | "warn" | "red";
+/** skip: 相手の中身を canary も読めないので、API の「読めない」が正しいかを決められない（比べた件数に入れない）。 */
+export type RowTone = "pass" | "warn" | "red" | "skip";
 
 export type SectionAResult = {
   section: "A";
@@ -162,10 +163,6 @@ const ZERO_HASH_RE = /^0x0+$/i;
 export function isZeroFeedbackHash(hash: string): boolean {
   const t = hash.trim().toLowerCase();
   return t.length === 66 && ZERO_HASH_RE.test(t);
-}
-
-export function feedbackUriOnChainData(feedbackUri: string): boolean {
-  return feedbackUri.trim().toLowerCase().startsWith("data:");
 }
 
 export function hashFeedbackBytes(bytes: Uint8Array): Hex {
@@ -234,17 +231,8 @@ export function parseDataFeedbackUri(uri: string): UriBytes {
   }
 }
 
-export function bodyHasProof(json: unknown): boolean {
-  const root = asRecord(json);
-  if (!root) return false;
-  const pop = root.proofOfPayment;
-  if (pop && typeof pop === "object") return true;
-  if (Array.isArray(root.transactions)) return true;
-  return false;
-}
-
 export function proofTxFromBody(body: ApiCheckBody): { txHash: string | null; chain: string | null } {
-  const pop = body.proofOfPayment;
+  const pop = body.proofOfPayment; // API が答えに載せた、照合に使った取引
   if (!pop || typeof pop !== "object") return { txHash: null, chain: null };
   const txHash = pickString(pop.txHash) ?? pickString(pop.hash);
   const chain = pickString(pop.chain) ?? (pop.chainId != null ? `eip155:${pop.chainId}` : null);
@@ -255,13 +243,13 @@ function pickString(v: unknown): string | null {
   return typeof v === "string" && v.trim() ? v.trim() : null;
 }
 
-function asRecord(v: unknown): Record<string, unknown> | null {
-  return v && typeof v === "object" && !Array.isArray(v) ? (v as Record<string, unknown>) : null;
+/** 見張りが取引を読める鎖か（Base だけ）。書き方の違いは同じ鎖として読む。 */
+export function isBaseChainName(chain: string | null): boolean {
+  return chain === null || /^(eip155:8453|8453|base|base-mainnet)$/i.test(chain.trim());
 }
 
 export function isRetryableApi(status: number, body: ApiCheckBody | null): boolean {
   if (status === 503 || status === 504) return true;
-  if (status === 200 && body?.verdict === "unreadable") return true;
   if (body?.error === "chain_unreadable") return true;
   return false;
 }
@@ -302,8 +290,8 @@ export function evaluateSectionARow(row: SectionARow, outcome: FetchOutcome): Se
   if (verdict === row.expect.verdict) {
     return { section: "A", row, tone: "pass", detail: verdict, compared: true };
   }
-  if (isRetryableApi(status, body)) {
-    return { section: "A", row, tone: "warn", detail: `verdict ${verdict}`, compared: true };
+  if (verdict === "unreadable") {
+    return { section: "A", row, tone: "warn", detail: `unreadable ${body.unreadable_reason ?? ""}`.trim(), compared: true };
   }
   return {
     section: "A",
@@ -317,10 +305,9 @@ export function evaluateSectionARow(row: SectionARow, outcome: FetchOutcome): Se
 /** API said mismatch/feedback_hash but chain+URI show the hash side is not a real disagreement. */
 export function falseAlarmFeedbackHashMismatch(args: {
   recordedHash: string;
-  feedbackUri: string;
   uri: UriBytes;
 }): boolean {
-  const { recordedHash, feedbackUri, uri } = args;
+  const { recordedHash, uri } = args;
   if (isZeroFeedbackHash(recordedHash)) return true;
   if (uri.unreadable || !uri.contentBytes) return false;
   return hashMatchesFeedbackHash(recordedHash, uri.contentBytes, uri.gzipPayloadBytes);
@@ -334,64 +321,62 @@ export function falseAlarmTxFailed(txRead: TxRead): boolean {
   return txRead === "found_success";
 }
 
-export function falseAlarmNoProofMissingUri(onChainUri: string): boolean {
-  return onChainUri.trim().length > 0;
+type Finding = { tone: RowTone; detail: string };
+
+/** mismatch の理由1つを、自分で読んだ事実と照らす。確かめられなかった時は warn（合格に数えない）。 */
+function checkMismatchReason(reason: string, onChain: OnChainFeedback, uri: UriBytes, txRead: TxRead): Finding {
+  if (reason === "feedback_hash") {
+    if (falseAlarmFeedbackHashMismatch({ recordedHash: onChain.feedbackHash, uri })) {
+      return { tone: "red", detail: "false mismatch feedback_hash" };
+    }
+    if (uri.unreadable || !uri.contentBytes) return { tone: "warn", detail: "mismatch feedback_hash not confirmed: content unreadable here" };
+    return { tone: "pass", detail: "mismatch feedback_hash confirmed" };
+  }
+  if (reason === "tx_not_found" || reason === "tx_failed") {
+    if (txRead === "non_base") return { tone: "warn", detail: `${reason} on a chain this canary does not read` };
+    if (txRead === "unreadable") return { tone: "warn", detail: `${reason} not confirmed: transaction unreadable here` };
+    if (reason === "tx_not_found" ? falseAlarmTxNotFound(txRead) : falseAlarmTxFailed(txRead)) {
+      return { tone: "red", detail: `false mismatch ${reason}` };
+    }
+    if (reason === "tx_failed" && txRead === "not_found") return { tone: "warn", detail: "tx_failed not confirmed: no receipt here" };
+    return { tone: "pass", detail: `${reason} confirmed` };
+  }
+  // amount・token・recipient は自動では決めない。数えて、多い日だけ赤にする。
+  if (reason === "amount" || reason === "token" || reason === "recipient") return { tone: "warn", detail: `mismatch ${reason} (counted)` };
+  return { tone: "red", detail: `unknown mismatch reason ${reason}` };
 }
 
-export function classifySectionBMismatch(args: {
+export function classifySectionB(args: {
   body: ApiCheckBody;
   onChain: OnChainFeedback;
   uri: UriBytes;
   txRead: TxRead;
-  amountTokenTally: { amount: number; token: number };
-}): { tone: RowTone; detail: string; compared: boolean; bumpAmountToken?: boolean } {
+}): { tone: RowTone; detail: string; compared: boolean; valueMismatch: boolean } {
   const { body, onChain, uri, txRead } = args;
   const verdict = body.verdict ?? "";
   const reasons = body.reasons ?? [];
+  const of = (tone: RowTone, detail: string, valueMismatch = false) => ({ tone, detail, compared: tone !== "skip", valueMismatch });
 
-  if (verdict === "mismatch" && reasons.includes("feedback_hash")) {
-    if (falseAlarmFeedbackHashMismatch({ recordedHash: onChain.feedbackHash, feedbackUri: onChain.feedbackURI, uri })) {
-      return { tone: "red", detail: "false mismatch feedback_hash", compared: true };
-    }
-    return { tone: "pass", detail: "mismatch feedback_hash looks consistent", compared: true };
-  }
-  if (verdict === "mismatch" && reasons.includes("tx_not_found")) {
-    if (txRead === "non_base") return { tone: "warn", detail: "tx_not_found on non-Base chain", compared: true };
-    if (falseAlarmTxNotFound(txRead)) return { tone: "red", detail: "false mismatch tx_not_found", compared: true };
-    return { tone: "pass", detail: "tx_not_found consistent", compared: true };
-  }
-  if (verdict === "mismatch" && reasons.includes("tx_failed")) {
-    if (txRead === "non_base") return { tone: "warn", detail: "tx_failed on non-Base chain", compared: true };
-    if (falseAlarmTxFailed(txRead)) return { tone: "red", detail: "false mismatch tx_failed", compared: true };
-    return { tone: "pass", detail: "tx_failed consistent", compared: true };
-  }
-  if (verdict === "mismatch" && (reasons.includes("amount") || reasons.includes("token"))) {
-    return {
-      tone: "warn",
-      detail: `mismatch ${reasons.filter((r) => r === "amount" || r === "token").join(",")}`,
-      compared: true,
-      bumpAmountToken: true,
-    };
-  }
   if (verdict === "mismatch") {
-    return { tone: "pass", detail: `mismatch ${reasons.join(",")}`, compared: true };
+    if (reasons.length === 0) return of("red", "mismatch without a reason");
+    const found = reasons.map((reason) => checkMismatchReason(reason, onChain, uri, txRead));
+    const worst = found.find((f) => f.tone === "red") ?? found.find((f) => f.tone === "warn") ?? found[0]!;
+    return of(worst.tone, found.map((f) => f.detail).join("; "), reasons.some((x) => x === "amount" || x === "token" || x === "recipient"));
   }
-  if (verdict === "no_proof" && body.no_proof_reason === "no_feedback_uri") {
-    if (falseAlarmNoProofMissingUri(onChain.feedbackURI)) {
-      return { tone: "red", detail: "false no_proof no_feedback_uri", compared: true };
-    }
-    return { tone: "pass", detail: "no_feedback_uri consistent", compared: true };
+  if (verdict === "no_proof") {
+    if (body.no_proof_reason === "no_feedback_uri" && onChain.feedbackURI.trim().length > 0) return of("red", "false no_proof no_feedback_uri");
+    return of("pass", `no_proof ${body.no_proof_reason ?? ""}`.trim());
   }
   if (verdict === "unreadable") {
-    if (uri.unreadable && !feedbackUriOnChainData(onChain.feedbackURI)) {
-      return { tone: "warn", detail: "unreadable (https fetch failed)", compared: true };
-    }
-    return { tone: "warn", detail: "unreadable", compared: true };
+    if (body.unreadable_reason !== "feedback_uri_unreadable") return of("warn", `unreadable ${body.unreadable_reason ?? ""}`.trim());
+    // 自分でも取れない・JSON でない中身は、API の「読めない」と食い違わない。
+    if (uri.unreadable || uri.json === null) return of("skip", "content unreadable or not JSON here too");
+    return of("warn", "API could not read content that is readable here");
   }
-  if (verdict === "verified" || verdict === "verified_payment_unlinked_client" || verdict === "payment_recipient_unverified" || verdict === "no_proof") {
-    return { tone: "pass", detail: verdict, compared: true };
+  if (verdict === "verified" || verdict === "verified_payment_unlinked_client" || verdict === "payment_recipient_unverified") {
+    return of("pass", verdict);
   }
-  return { tone: "red", detail: `unexpected verdict ${verdict}`, compared: true };
+  return of("red", `unexpected verdict ${verdict || "(none)"}`);
 }
 
 export function evaluateSectionB404(onChainPresent: boolean): SectionBResult {
@@ -411,7 +396,7 @@ export function buildErc8004CanaryReport(input: {
   sectionA: SectionAResult[];
   sectionB: SectionBResult[];
   sectionBNote?: "no_records" | "rpc_unreadable";
-  amountTokenMismatchCount: number;
+  valueMismatchCount: number;
 }): Erc8004CanaryReport {
   const rows = [...input.sectionA, ...input.sectionB];
   const compared = rows.filter((r) => r.compared).length;
@@ -422,8 +407,8 @@ export function buildErc8004CanaryReport(input: {
   if (input.sectionBNote === "rpc_unreadable") failReasons.push("could not read NewFeedback logs");
   if (compared === 0) failReasons.push("compared zero rows");
   if (reds > 0) failReasons.push(`${reds} red row(s)`);
-  if (input.amountTokenMismatchCount > 3) {
-    failReasons.push(`amount/token mismatches ${input.amountTokenMismatchCount} (>3)`);
+  if (input.valueMismatchCount > 3) {
+    failReasons.push(`amount, token or recipient mismatches ${input.valueMismatchCount} (>3)`);
   }
   const softLimit = compared > 0 ? compared / 2 : 0;
   if (warnings > softLimit && compared > 0) {
@@ -434,7 +419,7 @@ export function buildErc8004CanaryReport(input: {
     compared > 0 &&
     reds === 0 &&
     input.sectionBNote !== "rpc_unreadable" &&
-    input.amountTokenMismatchCount <= 3 &&
+    input.valueMismatchCount <= 3 &&
     warnings <= softLimit;
 
   return {
@@ -453,10 +438,4 @@ export function formatSummaryLine(report: Erc8004CanaryReport): string {
   const mark = report.ok ? "✔" : "✖";
   const note = report.sectionBNote ? `, B=${report.sectionBNote}` : "";
   return `${mark} erc8004-check-canary: compared ${report.compared}, warnings ${report.warnings}, reds ${report.reds}${note}`;
-}
-
-/** Strip control characters and @ for GitHub issue bodies (no accidental mentions). */
-export function sanitizeIssueText(raw: string, maxLen = 400): string {
-  const flat = raw.replace(/[\p{Cc}\p{Cf}\u2028\u2029]+/gu, " ").replace(/@/g, "(at)");
-  return flat.length > maxLen ? `${flat.slice(0, maxLen)}…` : flat;
 }
