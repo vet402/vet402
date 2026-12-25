@@ -92,6 +92,7 @@ test("clientUsageLabel: 自社の監視は self-monitor（リポにある自社�
   // Takeshi_Automation の scripts/: `kizuna-<名前>/1` と `vet402-<名前>/1.0`
   for (const ua of [
     "vet402-surface-consistency-canary",
+    "vet402-erc8004-check-canary",
     "vet402-claims-canary",
     "vet402-state-snapshot/1.0",
     "vet402-weekly-facts/1.0",
@@ -163,6 +164,7 @@ test("vet402 リポが名乗る `vet402-` の UA は全部、self-monitor か配
   // 計器が見えていること: 毎日この 2 つの口を呼ぶカナリアと、公開している測定の UA を拾えている
   for (const must of [
     "vet402-surface-consistency-canary",
+    "vet402-erc8004-check-canary",
     "vet402-claims-canary",
     "vet402-observatory-l0",
     "vet402-observatory-l1",
