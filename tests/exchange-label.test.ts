@@ -24,6 +24,7 @@ import {
   publicRetestRequestsForHost,
   getExchangeRetestSectionCached,
   readExchangeRetestSection,
+  retestRowsOrUnreadable,
   readSellerRetestSection,
   sellerRetestLabelForPurchaseId,
   sellerRetestLabelSentence,
@@ -338,18 +339,21 @@ for (const kind of ["omit", "seller", "exchange"] as const) {
   });
 
   test(`seller page × ${kind} × read failed: row stays with unreadable sentence`, async () => {
-    const failDb = { execute: async () => { throw new Error("read_fail"); } };
-    if (kind === "exchange") {
-      const section = await readExchangeRetestSection(failDb as never, FIXTURE_HOST, fixtureList);
-      const row = section.find((r) => r.id === reqId);
-      assert.ok(row);
-      assert.equal(row!.outcomesUnreadable, true);
-    } else {
-      const section = await readSellerRetestSection(failDb as never, FIXTURE_HOST, fixtureList);
-      const row = section.find((r) => r.id === reqId);
-      assert.ok(row);
-      assert.equal(row!.outcomesUnreadable, true);
-    }
+    const failDb = { execute: async () => { throw new Error("read_fail"); } } as never;
+    const read = kind === "exchange" ? readExchangeRetestSection : readSellerRetestSection;
+    const listed = kind === "exchange" ? publicExchangeRetestRequestsForHost : publicRetestRequestsForHost;
+    // 作り置きの内側の読みは投げる。ここで答えに直すと、失敗が期限まで作り置きに残る。
+    await assert.rejects(read(failDb, FIXTURE_HOST, fixtureList), /read_fail/);
+    await assert.rejects(read(null, FIXTURE_HOST, fixtureList), /database unavailable/);
+    const section = await retestRowsOrUnreadable(
+      listed(FIXTURE_HOST, fixtureList),
+      () => read(failDb, FIXTURE_HOST, fixtureList),
+      "test.retest-section",
+    );
+    const row = section.find((r) => r.id === reqId);
+    assert.ok(row);
+    assert.equal(row.outcomesUnreadable, true);
+    assert.deepEqual(row.purchases, []);
   });
 }
 

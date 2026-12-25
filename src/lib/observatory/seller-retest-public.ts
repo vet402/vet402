@@ -207,19 +207,15 @@ export async function readRetestOutcomes(db: Exec, ids: readonly string[]): Prom
   return out;
 }
 
-async function readRetestSection(
-  db: Exec | null,
-  host: string,
-  requests: PublicRetestRequest[],
-): Promise<RetestRequestWithOutcomes[]> {
+/**
+ * 依頼の行に結果を付ける。読めなければ投げる（作り置き unstable_cache の内側で呼ぶので、
+ * ここで「読めなかった」に直すと、その答えが期限まで残る）。
+ */
+async function readRetestSection(db: Exec | null, requests: PublicRetestRequest[]): Promise<RetestRequestWithOutcomes[]> {
   if (requests.length === 0) return [];
-  if (!db) return unreadableRetestRows(requests);
-  try {
-    const outcomes = await readRetestOutcomes(db, requests.map((r) => r.id));
-    return requests.map((r) => ({ ...r, purchases: outcomes.get(r.id) ?? [] }));
-  } catch {
-    return unreadableRetestRows(requests);
-  }
+  if (!db) throw new Error("retest section: database unavailable");
+  const outcomes = await readRetestOutcomes(db, requests.map((r) => r.id));
+  return requests.map((r) => ({ ...r, purchases: outcomes.get(r.id) ?? [] }));
 }
 
 export async function readSellerRetestSection(
@@ -227,7 +223,7 @@ export async function readSellerRetestSection(
   host: string,
   list: readonly SellerRetestRequest[] = SELLER_RETEST_REQUESTS,
 ): Promise<RetestRequestWithOutcomes[]> {
-  return readRetestSection(db, host, publicRetestRequestsForHost(host, list));
+  return readRetestSection(db, publicRetestRequestsForHost(host, list));
 }
 
 export async function readExchangeRetestSection(
@@ -235,7 +231,7 @@ export async function readExchangeRetestSection(
   host: string,
   list: readonly SellerRetestRequest[] = SELLER_RETEST_REQUESTS,
 ): Promise<RetestRequestWithOutcomes[]> {
-  return readRetestSection(db, host, publicExchangeRetestRequestsForHost(host, list));
+  return readRetestSection(db, publicExchangeRetestRequestsForHost(host, list));
 }
 
 /** 申し込みの無い host は DB を読まない（キャッシュも作らない）。 */
@@ -251,30 +247,27 @@ const exchangeSectionCached = unstable_cache(
   { revalidate: PUBLIC_READ_REVALIDATE, tags: ["observatory"] },
 );
 
-function unreadableRetestRows(requests: PublicRetestRequest[]): RetestRequestWithOutcomes[] {
-  return requests.map((r) => ({ ...r, purchases: [], outcomesUnreadable: true }));
+/** 作り置きの外側で受ける。依頼の行は一覧から必ず出し、結果だけ「読めなかった」にする。失敗は作り置きに残らない。 */
+export async function retestRowsOrUnreadable(
+  requests: PublicRetestRequest[],
+  load: () => Promise<RetestRequestWithOutcomes[]>,
+  context: string,
+): Promise<RetestRequestWithOutcomes[]> {
+  if (requests.length === 0) return [];
+  try {
+    return await load();
+  } catch (error) {
+    logServerErrorSafe(context, error);
+    return requests.map((r) => ({ ...r, purchases: [], outcomesUnreadable: true }));
+  }
 }
 
 export async function getSellerRetestSectionCached(host: string): Promise<RetestRequestWithOutcomes[]> {
-  const requests = publicRetestRequestsForHost(host);
-  if (requests.length === 0) return [];
-  if (!getDb()) return unreadableRetestRows(requests);
-  try {
-    return await sellerSectionCached(host.trim().toLowerCase());
-  } catch (error) {
-    logServerErrorSafe("sellers.retest-requests-section", error);
-    return unreadableRetestRows(requests);
-  }
+  const load = () => sellerSectionCached(host.trim().toLowerCase());
+  return retestRowsOrUnreadable(publicRetestRequestsForHost(host), load, "sellers.retest-requests-section");
 }
 
 export async function getExchangeRetestSectionCached(host: string): Promise<RetestRequestWithOutcomes[]> {
-  const requests = publicExchangeRetestRequestsForHost(host);
-  if (requests.length === 0) return [];
-  if (!getDb()) return unreadableRetestRows(requests);
-  try {
-    return await exchangeSectionCached(host.trim().toLowerCase());
-  } catch (error) {
-    logServerErrorSafe("sellers.exchange-retest-requests-section", error);
-    return unreadableRetestRows(requests);
-  }
+  const load = () => exchangeSectionCached(host.trim().toLowerCase());
+  return retestRowsOrUnreadable(publicExchangeRetestRequestsForHost(host), load, "sellers.exchange-retest-requests-section");
 }
