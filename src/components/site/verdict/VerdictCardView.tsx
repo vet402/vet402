@@ -6,10 +6,11 @@ import type { BeforePaySnippet } from "@/lib/find/snippets";
 import { MonochromeLayerMark } from "./MonochromeLayerMark";
 import { VerdictCardCopyPanel } from "./VerdictCardCopyPanel";
 
-function listingPath(url: string): string {
+/** Host, path and query of the listing the verdict is for. */
+function listingName(url: string): string {
   try {
     const u = new URL(url);
-    return `${u.pathname}${u.search}` || "/";
+    return `${u.host}${u.pathname}${u.search}`;
   } catch {
     return url;
   }
@@ -44,7 +45,7 @@ export function VerdictCardView({
   onTab?: (tab: BeforePaySnippet["id"]) => void;
   /** Extra content under the facts (home: the record link note). */
   afterRows?: ReactNode;
-  /** Name the listing the verdict is for (seller page, where the host has several listings). */
+  /** Name the listing beside the verdict instead of the host (seller page, where the host has several listings). */
   showListing?: boolean;
 }) {
   const rec = data.recommendation;
@@ -67,7 +68,12 @@ export function VerdictCardView({
             ) : (
               <span className="text-[0.8125rem] font-normal text-brand-lift">No recommendation on record</span>
             )}
-            {host ? <span className="font-mono text-[0.8125rem] font-normal text-brand-lift break-all">{host}</span> : null}
+            {/* 2026-12-25: a host with several listings has one verdict per listing, so the listing is named, not the host. */}
+            {host ? (
+              <span className="min-w-0 font-mono text-[0.8125rem] font-normal text-brand-lift break-all">
+                {showListing ? listingName(data.checkedUrl) : host}
+              </span>
+            ) : null}
           </dd>
           <dd className="basis-full font-mono text-[0.8125rem] text-brand-lift" data-testid="verdict-purchase-evidence">
             {purchaseEvidenceLine({
@@ -83,12 +89,6 @@ export function VerdictCardView({
           ) : null}
           {nextStep ? <dd className="basis-full text-[0.8125rem] text-brand">{nextStep}</dd> : null}
         </div>
-        {showListing ? (
-          <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-0">
-            <dt className="text-brand-lift">Listing</dt>
-            <dd className="min-w-0 font-mono text-[0.8125rem] text-brand-deep break-all">{listingPath(data.checkedUrl)}</dd>
-          </div>
-        ) : null}
         <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-0">
           <dt className="text-brand-lift">Delivered</dt>
           <dd className="min-w-0 text-right font-mono text-[0.8125rem] text-brand-deep">{deliveredLine}</dd>
