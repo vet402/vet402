@@ -8,9 +8,9 @@ import { handleFind, type FindDeps } from "@/lib/find/find-handler";
 import { rankFindAlternatives } from "@/lib/find/rank";
 import { jobOf } from "@/lib/find/terms";
 import {
+  CALL_FILTER_REASONS,
   maxUsdToMicros,
-  parseCallFilter,
-  payWithSupportsPlainGetMax,
+  payWithSupportsMaxUsd,
   PLAIN_GET_CALL,
 } from "@/lib/find/call-filter";
 import { declaredSchemaSql } from "@/lib/find/declared-schema-read";
@@ -124,34 +124,76 @@ test("maxUsdToMicros parses decimals without floating point", () => {
   assert.equal(maxUsdToMicros("1.2.3"), null);
 });
 
-test("payWithSupportsPlainGetMax: Base USDC yes, Base EURC no", () => {
-  const base = parsePayWith("base", "USDC");
-  assert.ok(base.ok && base.value && payWithSupportsPlainGetMax(base.value));
-  const eurc = parsePayWith("base", "EURC");
-  assert.ok(eurc.ok && eurc.value && !payWithSupportsPlainGetMax(eurc.value));
+test("max_usd works with USDC by symbol or by asset id, and with nothing else", () => {
+  const supports = (n: string, a: string) => {
+    const p = parsePayWith(n, a);
+    assert.ok(p.ok && p.value, `${n} ${a}`);
+    return payWithSupportsMaxUsd(p.value);
+  };
+  assert.equal(supports("base", "USDC"), true);
+  assert.equal(supports("eip155:8453", BASE_USDC), true);
+  assert.equal(supports("eip155:8453", BASE_USDC.toLowerCase()), true);
+  assert.equal(supports("base", "EURC"), false);
+  assert.equal(supports("eip155:8453", "0x1111111111111111111111111111111111111111"), false);
+  assert.equal(supports("stellar:pubnet", "USDC"), false);
 });
 
-test("#17 invalid_call_filter when call, max_usd, pay_network or pay_asset missing or bad", async () => {
-  const d = deps([], new Map());
-  const cases: [string, string][] = [
-    [`q=weather&call=${PLAIN_GET_CALL}`, "missing max_usd"],
-    ["q=weather&max_usd=0.01", "missing call"],
-    [`q=weather&call=PLAIN_GET&max_usd=0.01&pay_network=base&pay_asset=USDC`, "call must be plain_get"],
-    [`q=weather&call=${PLAIN_GET_CALL}&max_usd=0.01&pay_network=base&pay_asset=USDC&call=${PLAIN_GET_CALL}`, "duplicate"],
-    [`q=weather&call=${PLAIN_GET_CALL}&max_usd=x&pay_network=base&pay_asset=USDC`, "invalid max_usd"],
-    [`q=weather&call=${PLAIN_GET_CALL}&max_usd=0.01&pay_network=base&pay_asset=EURC`, "6 decimals"],
+test("#17 the four parameters go together and bad values are 400", async () => {
+  const all: Record<string, string> = { call: PLAIN_GET_CALL, max_usd: "0.01", pay_network: BASE, pay_asset: BASE_USDC };
+  const cases: [Record<string, string | null>, string, string][] = [
+    [{ call: null }, "invalid_call_filter", "missing_call"],
+    [{ max_usd: null }, "invalid_call_filter", "missing_max_usd"],
+    [{ pay_network: null }, "invalid_call_filter", "missing_pay_network"],
+    [{ pay_asset: null }, "invalid_call_filter", "missing_pay_asset"],
+    [{ pay_network: null, pay_asset: null }, "invalid_call_filter", "missing_pay_network"],
+    [{ pay_network: "nochain" }, "invalid_call_filter", "unknown_pay_network"],
+    [{ call: "PLAIN_GET" }, "invalid_call_filter", "invalid_call"],
+    [{ call: "" }, "invalid_call_filter", "invalid_call"],
+    ...["", "0", "0.0", "-1", "1e3", ".5", "1.", "0.0000001", "1234567", " 0.01"].map(
+      (v): [Record<string, string | null>, string, string] => [{ max_usd: v }, "invalid_call_filter", "invalid_max_usd"],
+    ),
+    [{ pay_asset: "EURC" }, "invalid_call_filter", "max_usd_needs_usdc"],
+    [{ call: null, max_usd: null, pay_network: "nochain" }, "invalid_pay_with", "unknown_pay_network"],
   ];
-  for (const [qs, reasonPart] of cases) {
-    const res = await handleFind(new Request(`https://vet402.com/api/v1/find?${qs}`), d);
-    assert.equal(res.status, 400, qs);
+  for (const [change, error, reason] of cases) {
+    const params = new URLSearchParams({ q: "weather" });
+    for (const [k, v] of Object.entries({ ...all, ...change })) if (v !== null) params.set(k, v);
+    const res = await handleFind(new Request(`https://vet402.com/api/v1/find?${params}`), deps([], new Map()));
+    assert.equal(res.status, 400, params.toString());
     const body = await res.json();
-    if (qs.includes(`call=${PLAIN_GET_CALL}&max_usd=0.01&pay_network=base&pay_asset=USDC&call=`)) {
-      assert.equal(body.error, "invalid_query", qs);
-      continue;
-    }
-    assert.equal(body.error, "invalid_call_filter", qs);
-    assert.match(String(body.reason), new RegExp(reasonPart, "i"), qs);
+    assert.deepEqual([body.error, body.reason], [error, reason], params.toString());
   }
+  const twice = await handleFind(new Request(`https://vet402.com/api/v1/find?${FIND_Q}&call=${PLAIN_GET_CALL}`), deps([], new Map()));
+  assert.equal(twice.status, 400);
+  assert.equal((await twice.json()).error, "invalid_query");
+});
+
+test("the request the SDK sends (chain id and USDC address) is accepted", async () => {
+  const pool = [row({ observatoryId: "a", url: "https://a.example/weather", resourceKey: "a" })];
+  const params = new URLSearchParams({ q: "weather", pay_network: BASE, pay_asset: BASE_USDC, call: PLAIN_GET_CALL, max_usd: "0.01" });
+  const res = await handleFind(new Request(`https://vet402.com/api/v1/find?${params}`), deps(pool, new Map([["a", baseRecord("5000")]])));
+  assert.equal(res.status, 200);
+  const body = await res.json();
+  assert.equal(body.call, PLAIN_GET_CALL);
+  assert.equal(body.alternatives.length, 1);
+});
+
+test("no use word in the job: call and max_usd come back and left_out is all zero", async () => {
+  const res = await handleFind(new Request(`https://vet402.com/api/v1/find?${FIND_Q}`), deps([], new Map()));
+  const body = await res.json();
+  assert.equal(body.call, PLAIN_GET_CALL);
+  assert.deepEqual(body.left_out, { not_get: 0, input_required: 0, unknown: 0, bad_amount: 0, over_max: 0 });
+});
+
+test("a failed read of the declarations is 503, never an unfiltered list", async () => {
+  const pool = [row({ observatoryId: "a", url: "https://a.example/weather", resourceKey: "a" })];
+  const res = await handleFind(new Request(`https://vet402.com/api/v1/find?${FIND_Q}`), {
+    ...deps(pool, new Map([["a", baseRecord("5000")]])),
+    declaredSchemas: async () => {
+      throw new Error("db down");
+    },
+  });
+  assert.equal(res.status, 503);
 });
 
 test("#1 GET Base USDC within cap with no required input is kept", async () => {
@@ -402,6 +444,7 @@ test("openapi documents call and max_usd on GET /api/v1/find", () => {
   assert.match(slice, /plain_get/);
   assert.match(slice, /name: max_usd/);
   assert.match(slice, /left_out/);
+  assert.ok(slice.includes(`enum: [${CALL_FILTER_REASONS.join(", ")}]`), "openapi lists the call filter reasons");
 });
 
 test("API doc includes the published call filter sentence unchanged", () => {

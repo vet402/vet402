@@ -14,7 +14,6 @@ import { signedJson } from "@/lib/signing/response-signature";
 import { FIND_MAX_ALTERNATIVES, FIND_WINDOW_DAYS, findJudgedAttempts, rankFindAlternatives, wilsonLower } from "./rank";
 import {
   parseCallFilter,
-  CALL_FILTER_QUERY_KEYS,
   emptyLeftOut,
   type CallFilterActive,
 } from "./call-filter";
@@ -26,6 +25,7 @@ import {
   payWithSummary,
   readPayWithRecords,
   type PayWithReader,
+  type PlainGetRankOpts,
   type PayWithRecord,
 } from "./pay-with";
 import { publicRulesVersion } from "@/lib/decision/rules-version-public";
@@ -180,43 +180,23 @@ export async function handleFind(request: Request, deps: FindDeps): Promise<Resp
   }
   const discovery = discoveryParse;
 
-  const callFilterRequested =
-    CALL_FILTER_QUERY_KEYS.some((k) => url.searchParams.has(k)) || url.searchParams.has("call");
   const payParse = parsePayWith(url.searchParams.get("pay_network"), url.searchParams.get("pay_asset"));
-  if (!payParse.ok) {
-    if (callFilterRequested) {
-      const stub = parseCallFilter(url.searchParams, null, url.search.slice(1));
-      if (!stub.ok) {
-        return json(
-          request,
-          400,
-          { error: stub.error, reason: stub.reason, documentation: FIND_DOCS },
-          baseHeaders,
-        );
-      }
-    }
+  const callParse = parseCallFilter(url.searchParams, payParse);
+  for (const parsed of [callParse, payParse]) {
+    if (parsed.ok) continue;
     return json(
       request,
       400,
-      { error: payParse.error, reason: payParse.reason, documentation: FIND_DOCS },
+      { error: parsed.error, reason: parsed.reason, documentation: FIND_DOCS },
       baseHeaders,
     );
   }
+  if (!payParse.ok || !callParse.ok) throw new Error("find: unreachable");
   const payWith = payParse.value;
-  const callParse = parseCallFilter(url.searchParams, payWith, url.search.slice(1));
-  if (!callParse.ok) {
-    return json(
-      request,
-      400,
-      { error: callParse.error, reason: callParse.reason, documentation: FIND_DOCS },
-      baseHeaders,
-    );
-  }
   const callFilter: CallFilterActive | null = callParse.value;
-  const callFilterFields = (cf: CallFilterActive | null) =>
-    cf
-      ? { call: cf.call, max_usd: cf.maxUsd, left_out: emptyLeftOut() }
-      : {};
+  const emptyCallFilter: Record<string, unknown> = callFilter
+    ? { call: callFilter.call, max_usd: callFilter.maxUsd, left_out: emptyLeftOut() }
+    : {};
   const emptyPayWith = payWith ? { pay_with: payWithSummary(payWith, 0, 0) } : {};
 
   const urlRaw = url.searchParams.get("url");
@@ -284,7 +264,7 @@ export async function handleFind(request: Request, deps: FindDeps): Promise<Resp
         as_of: asOf,
         license: FIND_LICENSE,
         ...emptyPayWith,
-        ...callFilterFields(callFilter),
+        ...emptyCallFilter,
       },
       { headers: withNoindex(successHeaders(asOf, baseHeaders)) },
     );
@@ -309,7 +289,7 @@ export async function handleFind(request: Request, deps: FindDeps): Promise<Resp
           as_of: asOf,
           license: FIND_LICENSE,
           ...emptyPayWith,
-          ...callFilterFields(callFilter),
+          ...emptyCallFilter,
         },
         { headers: withNoindex(successHeaders(asOf, baseHeaders)) },
       );
@@ -361,7 +341,7 @@ export async function handleFind(request: Request, deps: FindDeps): Promise<Resp
     let ranked = payWith ? null : rankFindAlternatives(pool, excludeUrl, undefined, job, protectRanking);
     let payRecords: ReadonlyMap<string, PayWithRecord> | null = null;
     let payWithTop: Record<string, unknown> = {};
-    let callFilterTop: Record<string, unknown> = callFilterFields(callFilter);
+    let callFilterTop: Record<string, unknown> = emptyCallFilter;
     if (payWith) {
       const reader: PayWithReader =
         deps.payWithRecords ??
@@ -369,8 +349,7 @@ export async function handleFind(request: Request, deps: FindDeps): Promise<Resp
           if (!db) throw new Error("find: DATABASE_URL is not configured");
           return readPayWithRecords(db, ids, pw, FIND_WINDOW_DAYS);
         });
-      let schemaMap = new Map<string, unknown | null>();
-      let plainGetOpt = null;
+      let plainGetOpt: PlainGetRankOpts | null = null;
       if (callFilter) {
         const schemaReader: DeclaredSchemaReader =
           deps.declaredSchemas ??
@@ -378,8 +357,7 @@ export async function handleFind(request: Request, deps: FindDeps): Promise<Resp
             if (!db) throw new Error("find: DATABASE_URL is not configured");
             return readDeclaredSchemas(db, ids);
           });
-        const candidateIds = [...new Set(pool.map((s) => s.observatoryId))];
-        schemaMap = await schemaReader(candidateIds);
+        const schemaMap = await schemaReader([...new Set(pool.map((s) => s.observatoryId))]);
         plainGetOpt = {
           callFilter,
           schemaFor: (id: string) => schemaMap.get(id),

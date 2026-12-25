@@ -1,6 +1,6 @@
 // GET /api/v1/find の call=plain_get と max_usd（find-fit サーバー）。
 import type { FindListing } from "@/lib/find/reads";
-import type { PayWith, PayWithRecord } from "@/lib/find/pay-with";
+import type { PayWith, PayWithReason, PayWithRecord } from "@/lib/find/pay-with";
 import { usdcAssetForNetwork } from "@/lib/observatory/chains";
 import { plainGetOf, type PlainGetVerdict } from "@/lib/find/plain-get";
 
@@ -23,18 +23,26 @@ export type CallFilterActive = {
   maxMicros: bigint;
 };
 
+export const CALL_FILTER_REASONS = [
+  "missing_call",
+  "missing_max_usd",
+  "invalid_call",
+  "invalid_max_usd",
+  "max_usd_needs_usdc",
+] as const;
+export type CallFilterReason = (typeof CALL_FILTER_REASONS)[number] | PayWithReason;
+
 export type CallFilterParse =
   | { ok: true; value: CallFilterActive | null }
-  | { ok: false; error: "invalid_call_filter"; reason: string };
+  | { ok: false; error: "invalid_call_filter"; reason: CallFilterReason };
 
 export function emptyLeftOut(): LeftOutCounts {
   return { not_get: 0, input_required: 0, unknown: 0, bad_amount: 0, over_max: 0 };
 }
 
 export function maxUsdToMicros(raw: string): bigint | null {
-  const v = raw.trim();
-  if (!MAX_USD_RE.test(v)) return null;
-  const [whole, frac = ""] = v.split(".");
+  if (!MAX_USD_RE.test(raw)) return null;
+  const [whole, frac = ""] = raw.split(".");
   const wholeN = BigInt(whole);
   const fracPadded = `${frac}000000`.slice(0, 6);
   const micros = wholeN * 1_000_000n + BigInt(fracPadded);
@@ -42,68 +50,33 @@ export function maxUsdToMicros(raw: string): bigint | null {
   return micros;
 }
 
-/** max_usd は Base USDC（小数 6 桁）だけ。 */
-export function payWithSupportsPlainGetMax(pw: PayWith): boolean {
-  if (pw.symbol !== "USDC") return false;
-  return usdcAssetForNetwork(pw.network) !== null;
-}
-
-/** searchParams alone misses duplicate keys some stacks collapse; scan the raw query too. */
-function duplicateParam(searchParams: URLSearchParams, rawQuery: string, name: string): boolean {
-  if (searchParams.getAll(name).length > 1) return true;
-  const re = new RegExp(`(?:^|[&?])${name}=`, "g");
-  let n = 0;
-  for (const _ of rawQuery.matchAll(re)) n++;
-  return n > 1;
+/** max_usd は、その鎖の USDC（usdcAssetForNetwork の表にある 6 桁の物）だけ。記号で書いても番地で書いても同じ。 */
+export function payWithSupportsMaxUsd(pw: PayWith): boolean {
+  const usdc = usdcAssetForNetwork(pw.network);
+  return usdc !== null && pw.assets.some((a) => a.toLowerCase() === usdc.toLowerCase());
 }
 
 /**
- * call / max_usd / pay_network / pay_asset はセットで送る。
- * どれか1つだけ送ったときも 400。
+ * call・max_usd・pay_network・pay_asset は 4 つ一緒に送る。欠けたら 400。
+ * pay は parsePayWith の答え（読めなければその理由をそのまま返す）。同じ名前の 2 回書きは rejectUnknownQuery が先に 400 にする。
  */
 export function parseCallFilter(
   searchParams: URLSearchParams,
-  payWith: PayWith | null,
-  rawQuery = "",
+  pay: { ok: true; value: PayWith | null } | { ok: false; reason: PayWithReason },
 ): CallFilterParse {
-  const hasCall = searchParams.has("call");
-  const hasMax = searchParams.has("max_usd");
-  if (!hasCall && !hasMax) return { ok: true, value: null };
-
-  const quartet = hasCall || hasMax || searchParams.has("pay_network") || searchParams.has("pay_asset");
-  if (!hasCall) return { ok: false, error: "invalid_call_filter", reason: "missing call" };
-  if (!hasMax) return { ok: false, error: "invalid_call_filter", reason: "missing max_usd" };
-  if (!payWith) {
-    if (!searchParams.has("pay_network")) {
-      return { ok: false, error: "invalid_call_filter", reason: "missing pay_network" };
-    }
-    return { ok: false, error: "invalid_call_filter", reason: "missing pay_asset" };
-  }
-
-  if (duplicateParam(searchParams, rawQuery, "call") || duplicateParam(searchParams, rawQuery, "max_usd")) {
-    return { ok: false, error: "invalid_call_filter", reason: "duplicate query parameter" };
-  }
-
-  const callRaw = searchParams.get("call") ?? "";
-  if (callRaw !== PLAIN_GET_CALL) {
-    return { ok: false, error: "invalid_call_filter", reason: "call must be plain_get" };
-  }
-
-  const maxRaw = searchParams.get("max_usd") ?? "";
-  const maxMicros = maxUsdToMicros(maxRaw);
-  if (maxMicros === null) {
-    return { ok: false, error: "invalid_call_filter", reason: "invalid max_usd" };
-  }
-
-  if (!payWithSupportsPlainGetMax(payWith)) {
-    return { ok: false, error: "invalid_call_filter", reason: "max_usd needs USDC with 6 decimals on this chain" };
-  }
-
-  if (!quartet) {
-    return { ok: false, error: "invalid_call_filter", reason: "send call, max_usd, pay_network and pay_asset together" };
-  }
-
-  return { ok: true, value: { call: PLAIN_GET_CALL, maxUsd: maxRaw.trim(), maxMicros } };
+  const call = searchParams.get("call");
+  const maxUsd = searchParams.get("max_usd");
+  if (call === null && maxUsd === null) return { ok: true, value: null };
+  const bad = (reason: CallFilterReason): CallFilterParse => ({ ok: false, error: "invalid_call_filter", reason });
+  if (call === null) return bad("missing_call");
+  if (maxUsd === null) return bad("missing_max_usd");
+  if (!pay.ok) return bad(pay.reason);
+  if (pay.value === null) return bad("missing_pay_network");
+  if (call !== PLAIN_GET_CALL) return bad("invalid_call");
+  const maxMicros = maxUsdToMicros(maxUsd);
+  if (maxMicros === null) return bad("invalid_max_usd");
+  if (!payWithSupportsMaxUsd(pay.value)) return bad("max_usd_needs_usdc");
+  return { ok: true, value: { call: PLAIN_GET_CALL, maxUsd, maxMicros } };
 }
 
 export type RowCallFilterReason = PlainGetVerdict | "bad_amount" | "over_max" | "keep";

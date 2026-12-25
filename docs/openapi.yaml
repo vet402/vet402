@@ -3558,7 +3558,7 @@ paths:
           schema: { type: string, enum: [plain_get] }
           description: |
             Send only with max_usd, pay_network and pay_asset. The only allowed value is plain_get.
-            Any other value, an empty value, or a duplicate name is 400 invalid_call_filter with reason.
+            Any other value, or one of the four left out, is 400 invalid_call_filter with reason.
         - in: query
           name: max_usd
           required: false
@@ -3566,8 +3566,8 @@ paths:
           description: |
             A positive decimal USD cap as a string, sent only together with call=plain_get, pay_network and
             pay_asset. vet402 compares it to the accept amount in the asset base units without floating point.
-            When pay_asset is not USDC with six decimals on that chain, the request is 400 invalid_call_filter.
-            A duplicate name or a value outside the pattern is 400 invalid_call_filter with reason.
+            pay_asset must be USDC on that chain, as the symbol or its asset id. Otherwise, and for a value
+            outside the pattern or zero, the answer is 400 invalid_call_filter with reason.
       responses:
         "200":
           description: Ranked alternatives with rule text and license headers.
@@ -3730,8 +3730,10 @@ paths:
                       message: { type: string }
                       reason:
                         type: string
-                        description: Present with invalid_pay_with or invalid_call_filter.
-                        enum: [missing_pay_network, missing_pay_asset, unknown_pay_network, invalid_pay_asset, unknown_asset_symbol]
+                        description: Present with invalid_pay_with (the first list) and invalid_call_filter (both lists).
+                        anyOf:
+                          - enum: [missing_pay_network, missing_pay_asset, unknown_pay_network, invalid_pay_asset, unknown_asset_symbol]
+                          - enum: [missing_call, missing_max_usd, invalid_call, invalid_max_usd, max_usd_needs_usdc]
                       documentation: { type: string, format: uri }
         "429": { description: Rate limited }
         "503": { description: Store unavailable }
