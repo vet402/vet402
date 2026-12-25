@@ -19,7 +19,8 @@ import { withNoindex } from "@/lib/api/public-read-robots";
 import { isHttpsAbsoluteUrl } from "@/lib/mcp/schemas";
 import { ERROR_TEXT } from "@/lib/mcp/text";
 import type { CheckSellerDeps } from "@/lib/mcp/tools";
-import type { CheckSellerOutput } from "@/lib/mcp/schemas";
+import type { Recommendation } from "@/lib/decision/rules";
+import type { CheckSellerOutput, NextActionV1Out } from "@/lib/mcp/schemas";
 import { signedJson } from "@/lib/signing/response-signature";
 import { logServerErrorSafe } from "@/lib/util/log-safe";
 
@@ -29,6 +30,52 @@ export const PRESIGN_MAX_BODY_BYTES = 64 * 1024;
 /** 1 つの 402 で照合する accept の上限。 */
 export const PRESIGN_MAX_ACCEPTS = 32;
 const WRAPPER_KEYS = ["challenge", "url", "method", "selected_network"] as const;
+
+/** 食い違いがはっきりしたときだけ presign の next_action を書き換える（照合語と同じセット）。 */
+const PRESIGN_CLEAR_TERMS_MISMATCH_CODES = new Set<string>([
+  "payee_mismatch",
+  "price_above_declared",
+  "chain_or_asset_mismatch",
+]);
+
+export const PRESIGN_TERMS_MISMATCH_NEXT_ACTION_STRING =
+  "Do not pay on the terms in this 402. None of its accepts match the terms vet402 recorded for this URL, and at least one names a different recipient, asset or scheme, or a higher price. Read accepts[].reason_codes.";
+
+const PRESIGN_TERMS_MISMATCH_STRUCTURED_NEXT_ACTION: NextActionV1Out = {
+  action_kind: "abort",
+  mcp_tool: null,
+  mcp_args: null,
+  sdk_call: null,
+  protect_recommended: false,
+  reason_code: "terms_mismatch",
+};
+
+function acceptHasClearTermsMismatch(accept: PresignAcceptResult): boolean {
+  return (
+    accept.terms_match === false &&
+    accept.reason_codes.some((code) => PRESIGN_CLEAR_TERMS_MISMATCH_CODES.has(code))
+  );
+}
+
+function checkNextActionIsStructured(next: string | NextActionV1Out | null): next is NextActionV1Out {
+  return typeof next === "object" && next !== null && "action_kind" in next;
+}
+
+/**
+ * accepts の照合だけを読んで、GET /api/v1/check の next_action を上書きするか決める（規則は 1 か所）。
+ * recommendation・BLOCK・合う accept・「確かめられない」だけの食い違いは check の値のまま。
+ */
+export function presignNextActionAfterTermsCheck(
+  accepts: readonly PresignAcceptResult[],
+  checkNextAction: string | NextActionV1Out | null,
+  recommendation: Recommendation | null,
+): string | NextActionV1Out | null {
+  if (recommendation === "BLOCK") return checkNextAction;
+  if (accepts.some((a) => a.terms_match === true)) return checkNextAction;
+  if (!accepts.some(acceptHasClearTermsMismatch)) return checkNextAction;
+  if (checkNextActionIsStructured(checkNextAction)) return PRESIGN_TERMS_MISMATCH_STRUCTURED_NEXT_ACTION;
+  return PRESIGN_TERMS_MISMATCH_NEXT_ACTION_STRING;
+}
 
 export const PRESIGN_TERMS_NOTE =
   "terms_match compares each accept in the 402 with the terms vet402 paid and saw delivered (verified_terms, verified_pay_to_by_network, facts.payees). " +
@@ -301,7 +348,7 @@ export async function handlePresign(request: Request, deps: CheckSellerDeps): Pr
       recommendation: out.recommendation,
       reason_codes: [...out.reason_codes],
       truncated: out.truncated,
-      next_action: out.next_action,
+      next_action: presignNextActionAfterTermsCheck(accepts, out.next_action, out.recommendation),
       spending_halted: out.spending_halted,
       verified_terms: out.verified_terms,
       verified_pay_to_by_network: out.verified_pay_to_by_network,
