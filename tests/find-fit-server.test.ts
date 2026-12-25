@@ -216,6 +216,28 @@ test("#5 at cap kept, one micro over and non-integer amount left out", async () 
   assert.equal(body.left_out.bad_amount, 1);
 });
 
+test("#7 GET with body.required is input_required", async () => {
+  const bodyReq = {
+    type: "object",
+    properties: {
+      input: {
+        type: "object",
+        properties: {
+          method: { enum: ["GET"], type: "string" },
+          body: { type: "object", required: ["x"], properties: { x: { type: "string" } } },
+        },
+      },
+    },
+  };
+  const pool = [row({ observatoryId: "b", url: "https://b.example/weather", resourceKey: "b" })];
+  const res = await handleFind(
+    new Request(`https://vet402.com/api/v1/find?${FIND_Q}`),
+    deps(pool, new Map([["b", baseRecord("1000")]]), new Map([["b", bodyReq]])),
+  );
+  const body = await res.json();
+  assert.equal(body.left_out.input_required, 1);
+});
+
 test("#6 queryParams.required name excludes listing", async () => {
   const pool = [row({ observatoryId: "q", url: "https://q.example/weather", resourceKey: "q" })];
   const schemas = new Map([["q", QUERY_REQUIRED_SCHEMA]]);
@@ -237,6 +259,87 @@ test("#8 declaration missing or $ref shape is unknown", async () => {
   );
   const body = await res.json();
   assert.equal(body.left_out.unknown, 1);
+});
+
+test("#11 same resource_key keeps GET row when POST sibling is filtered out", async () => {
+  const pool: FindListing[] = [
+    row({
+      observatoryId: "post",
+      url: "https://x.example/weather",
+      resourceKey: "x.example/w",
+      method: "POST",
+      delivered30d: 50,
+      paidAttempts30d: 50,
+    }),
+    row({
+      observatoryId: "get",
+      url: "https://x.example/weather?v=2",
+      resourceKey: "x.example/w",
+      method: "GET",
+      delivered30d: 40,
+      paidAttempts30d: 40,
+    }),
+  ];
+  const records = new Map([
+    ["post", baseRecord("1000")],
+    ["get", baseRecord("1000")],
+  ]);
+  const res = await handleFind(new Request(`https://vet402.com/api/v1/find?${FIND_Q}`), deps(pool, records));
+  const body = await res.json();
+  assert.equal(body.alternatives.length, 1);
+  assert.equal(body.alternatives[0].url, "https://x.example/weather?v=2");
+});
+
+test("#20 I.required type and method only with optional query is kept", async () => {
+  const pool = [row({ observatoryId: "t", url: "https://t.example/weather", resourceKey: "t" })];
+  const res = await handleFind(
+    new Request(`https://vet402.com/api/v1/find?${FIND_Q}`),
+    deps(pool, new Map([["t", baseRecord("1000")]]), new Map([["t", NO_INPUT_SCHEMA]])),
+  );
+  assert.equal((await res.json()).alternatives.length, 1);
+});
+
+test("#21 I.required lists queryParams without required names is unknown", async () => {
+  const g = {
+    type: "object",
+    properties: {
+      input: {
+        type: "object",
+        required: ["type", "method", "queryParams"],
+        properties: {
+          type: { type: "string", const: "http" },
+          method: { enum: ["GET"], type: "string" },
+          queryParams: { type: "object", required: [], properties: {} },
+        },
+      },
+    },
+  };
+  const pool = [row({ observatoryId: "g", url: "https://g.example/weather", resourceKey: "g" })];
+  const res = await handleFind(
+    new Request(`https://vet402.com/api/v1/find?${FIND_Q}`),
+    deps(pool, new Map([["g", baseRecord("1000")]]), new Map([["g", g]])),
+  );
+  assert.equal((await res.json()).left_out.unknown, 1);
+});
+
+test("#22 unknown schema keywords are unknown", async () => {
+  const pool = [row({ observatoryId: "o", url: "https://o.example/weather", resourceKey: "o" })];
+  const oneOf = {
+    type: "object",
+    properties: {
+      input: {
+        type: "object",
+        properties: {
+          queryParams: { type: "object", oneOf: [{ type: "object" }], properties: {} },
+        },
+      },
+    },
+  };
+  const res = await handleFind(
+    new Request(`https://vet402.com/api/v1/find?${FIND_Q}`),
+    deps(pool, new Map([["o", baseRecord("1000")]]), new Map([["o", oneOf]])),
+  );
+  assert.equal((await res.json()).left_out.unknown, 1);
 });
 
 test("#12 filter before top-3 cap lets 4th GET through", async () => {
