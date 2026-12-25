@@ -98,18 +98,35 @@ export async function readRecordPageCheck(
 
 const PURCHASE_EVIDENCE_ENDPOINT_RE = /\/observatory\/(?:e|endpoints)\/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})/i;
 
+type SiblingPurchaseCheckInput = {
+  reasons?: readonly { evidence?: readonly { kind: string; id: string | null; url: string | null }[] }[];
+  same_resource_listings?: readonly { record_url: string }[];
+};
+
+function observatoryIdFromListingUrl(url: string): string | null {
+  const hit = PURCHASE_EVIDENCE_ENDPOINT_RE.exec(url);
+  return hit?.[1] ?? null;
+}
+
 /** 判定カードの購入根拠が別掲載を指すとき、その observatory id（DB を増やさない）。 */
 export function siblingPurchaseListingIdFromCheck(
-  check: { reasons?: readonly { evidence?: readonly { kind: string; url: string | null }[] }[] } | null,
+  check: SiblingPurchaseCheckInput | null,
   ownObservatoryId: string,
+  network: string | null,
 ): string | null {
-  if (!check) return null;
+  if (!check || !network) return null;
+  const networkPrefix = `${network}:`;
+  const siblingListingIds = new Set(
+    (check.same_resource_listings ?? [])
+      .map((row) => observatoryIdFromListingUrl(row.record_url))
+      .filter((id): id is string => Boolean(id)),
+  );
+  if (siblingListingIds.size === 0) return null;
   for (const reason of check.reasons ?? []) {
     for (const ev of reason.evidence ?? []) {
-      if (ev.kind !== "purchase" || !ev.url) continue;
-      const hit = PURCHASE_EVIDENCE_ENDPOINT_RE.exec(ev.url);
-      const id = hit?.[1] ?? null;
-      if (id && id !== ownObservatoryId) return id;
+      if (ev.kind !== "purchase" || !ev.url || !ev.id?.startsWith(networkPrefix)) continue;
+      const listingId = observatoryIdFromListingUrl(ev.url);
+      if (listingId && listingId !== ownObservatoryId && siblingListingIds.has(listingId)) return listingId;
     }
   }
   return null;

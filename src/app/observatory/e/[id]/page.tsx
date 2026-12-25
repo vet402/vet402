@@ -212,7 +212,9 @@ export default async function ObservatoryEndpointPage({ params, searchParams }: 
     prefetch: data.cardPrefetch,
   });
   const purchaseRecordedUnderSiblingId =
-    purchases.length === 0 ? siblingPurchaseListingIdFromCheck(initialCheck, endpoint.id) : null;
+    purchases.length === 0
+      ? siblingPurchaseListingIdFromCheck(initialCheck, endpoint.id, endpoint.network ?? null)
+      : null;
   const breadcrumb = breadcrumbJsonLd([
     { name: "Home", path: "/" },
     { name: "Observatory", path: "/observatory" },
