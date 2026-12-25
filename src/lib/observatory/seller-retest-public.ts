@@ -10,6 +10,7 @@
 import { unstable_cache } from "next/cache";
 import { sql } from "drizzle-orm";
 import { getDb } from "@/lib/db/client";
+import { sellerHostOf } from "@/lib/sellers/host";
 import { publicPurchaseVisible } from "./blind";
 import { asyncResultDeliveredPredicate, isDelivered } from "./delivery";
 import { PUBLIC_READ_REVALIDATE } from "./public-read-revalidate";
@@ -105,6 +106,19 @@ function mapPublicRetestRequests(
       expiresOn: r.expiresOn,
     }))
     .sort((a, b) => b.requestedOn.localeCompare(a.requestedOn) || a.id.localeCompare(b.id));
+}
+
+/**
+ * その host の購入に印が付きうるか（一覧に seller か exchange の行がある host だけ true）。
+ * false の host では、記録頁は印のための DB の読みを 1 本も足さない（tests/record-page-reads-p2.pg.test.ts の文の数）。
+ */
+export function hostMayHaveRetestLabels(
+  host: string,
+  list: readonly SellerRetestRequest[] = SELLER_RETEST_REQUESTS,
+): boolean {
+  const h = host.trim().toLowerCase();
+  // 記録頁の host は sellerHostOf を通した値。同じ規則に通してから比べる。
+  return h !== "" && list.some((r) => r.requestedBy !== "vet402" && sellerHostOf(hostOf(r.url) ?? "") === h);
 }
 
 /** その host への売り手の申し込み（日付の新しい順）。申し込みが無ければ空。 */

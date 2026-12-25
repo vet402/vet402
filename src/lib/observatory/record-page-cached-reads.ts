@@ -8,6 +8,7 @@
 // ============================================================
 import { cache } from "react";
 import { getDb } from "@/lib/db/client";
+import { logServerErrorSafe } from "@/lib/util/log-safe";
 import { readEndpointDetailWithLookup, type EndpointDetail } from "@/lib/observatory/reader";
 import { endpointHitFromLookupRow, type EndpointRef } from "@/lib/resolve/lookup";
 import type { RecordCardPrefetch } from "@/lib/observatory/record-page-prefetch";
@@ -16,7 +17,7 @@ import { sellerHostOfResourceKey } from "@/lib/sellers/host";
 import { readRecordSides } from "@/lib/sellers/reader";
 import type { RecordSides } from "@/lib/sellers/board";
 import { readRecordPageRetestLabels } from "./record-page-retest-labels";
-import type { SellerRetestPurchaseLabel } from "./seller-retest-public";
+import { hostMayHaveRetestLabels, type SellerRetestPurchaseLabel } from "./seller-retest-public";
 
 export type RecordPageData = {
   detail: NonNullable<EndpointDetail>;
@@ -62,8 +63,9 @@ export async function readRecordPageData(id: string): Promise<RecordPageData | n
       hostL1AllTime = null;
     }
     try {
-      retestLabels = await readRecordPageRetestLabels(db, id);
-    } catch {
+      if (hostMayHaveRetestLabels(host)) retestLabels = await readRecordPageRetestLabels(db, id);
+    } catch (error) {
+      logServerErrorSafe("observatory.record-page-retest-labels", error);
       retestLabels = null;
     }
   }

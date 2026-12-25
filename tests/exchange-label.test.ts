@@ -3,6 +3,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
+import { hostMayHaveRetestLabels } from "@/lib/observatory/seller-retest-public";
 import type { SellerRetestRequest } from "@/lib/observatory/seller-retest-requests";
 import { isSellerAskedRequest, sellerRequestAsSentMeta } from "@/lib/observatory/seller-request-as-sent";
 import { pendingSellerRetestRequests, sellerRequestGateOf, validateSellerRequest402 } from "@/lib/observatory/seller-retest";
@@ -239,4 +240,13 @@ test("seller page copy for exchange offers uses Offered and offer wording verbat
   );
   const section = read("src/app/sellers/[host]/RetestRequestsSection.tsx");
   assert.match(section, /dateLead = kind === "exchange" \? "Offered" : "Requested"/);
+});
+
+test("the record page reads labels only for hosts with a seller or exchange row", () => {
+  assert.equal(hostMayHaveRetestLabels(FIXTURE_HOST, fixtureList), true);
+  assert.equal(hostMayHaveRetestLabels(FIXTURE_HOST.toUpperCase(), fixtureList), true);
+  assert.equal(hostMayHaveRetestLabels("unlisted.example", fixtureList), false);
+  assert.equal(hostMayHaveRetestLabels("", fixtureList), false);
+  const own = fixtureList.map((r) => ({ ...r, requestedBy: "vet402" as const }));
+  assert.equal(hostMayHaveRetestLabels(FIXTURE_HOST, own), false);
 });

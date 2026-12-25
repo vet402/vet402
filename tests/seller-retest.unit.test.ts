@@ -1023,7 +1023,7 @@ test("RelayRace re-measure (2026-12-20): 4 one-time Base POST rebuys with manife
   assert.equal(SELLER_RETEST_REQUESTS[rrFirst + 6]?.id, "cartcheck-2026-12-22-cases-r2");
   assert.equal(SELLER_RETEST_REQUESTS[rrFirst + 7]?.id, "agentguard-2026-12-21-celo-market-brief");
   assert.equal(SELLER_RETEST_REQUESTS[rrFirst + 10]?.id, "zaptoll-2026-12-24-crypto-quote-a");
-  assert.equal(rrFirst + 22, SELLER_RETEST_REQUESTS.length - 1);
+  assert.equal(rrFirst + 24, SELLER_RETEST_REQUESTS.length - 1);
 });
 
 const CELO_RETEST_1221 = [
@@ -1282,7 +1282,7 @@ test("approved re-measure 2026-12-24: ZapToll triple plus A-Identity Celo POST a
     return row!;
   });
   assert.deepEqual(
-    SELLER_RETEST_REQUESTS.slice(-13, -7).map((r) => r.id),
+    SELLER_RETEST_REQUESTS.slice(-15, -9).map((r) => r.id),
     [...ids],
   );
   const cryptoUrl = "https://zaptoll.com/x402/crypto-quote?symbols=BTC%2CETH%2CSOL";
@@ -1383,7 +1383,7 @@ test("seller requests 2026-12-23: RowMeridian and Manyshore, one Base GET each, 
       extra: { name: "USD Coin", version: "2", assetTransferMethod: "eip3009" },
     },
   ];
-  assert.deepEqual(SELLER_RETEST_REQUESTS.slice(-7, -5).map((r) => r.id), expected.map((e) => e.id));
+  assert.deepEqual(SELLER_RETEST_REQUESTS.slice(-9, -7).map((r) => r.id), expected.map((e) => e.id));
 
   let total = 0n;
   for (const e of expected) {
@@ -1427,7 +1427,7 @@ test("seller request 2026-12-24: Agenda Output Verification, one Base POST, 0.01
   const { BASE_CAIP2, BASE_USDC, parseChallenge } = await import("@/lib/observatory/x402-payer");
   const { isAddress } = await import("viem");
 
-  const req = SELLER_RETEST_REQUESTS.at(-5)!;
+  const req = SELLER_RETEST_REQUESTS.at(-7)!;
   assert.equal(req.id, "agenda-2026-12-24-output-verification");
   assert.equal(req.url, "https://output-verification.agendamcp.dpdns.org/v1/agent-output/verification");
   assert.equal(new URL(req.url).hostname, req.sellerDomain);
@@ -1464,8 +1464,8 @@ test("seller request 2026-12-24: Agenda Output Verification, one Base POST, 0.01
 
 test("seller request 2026-12-25: Agenda Output Verification again, the same purchase once after the seller's fix", async () => {
   const { SELLER_RETEST_REQUESTS } = await import("@/lib/observatory/seller-retest-requests");
-  const first = SELLER_RETEST_REQUESTS.at(-5)!;
-  const again = SELLER_RETEST_REQUESTS.at(-4)!;
+  const first = SELLER_RETEST_REQUESTS.at(-7)!;
+  const again = SELLER_RETEST_REQUESTS.at(-6)!;
   assert.equal(first.id, "agenda-2026-12-24-output-verification");
   assert.deepEqual(again, {
     ...first,
@@ -1478,7 +1478,7 @@ test("seller request 2026-12-25: Agenda Output Verification again, the same purc
 
 test("retest list: the two StableDomains requests keep the seller's own query", async () => {
   const { SELLER_RETEST_REQUESTS } = await import("@/lib/observatory/seller-retest-requests");
-  const [drops, valuation] = SELLER_RETEST_REQUESTS.slice(-3, -1);
+  const [drops, valuation] = SELLER_RETEST_REQUESTS.slice(-5, -3);
   const common = {
     requestedOn: "2026-12-25",
     sellerDomain: "stabledomains.net",
@@ -1505,5 +1505,25 @@ test("retest list: the two StableDomains requests keep the seller's own query", 
 test("retest list: the third Agenda row is the second row with a new id", async () => {
   const { SELLER_RETEST_REQUESTS } = await import("@/lib/observatory/seller-retest-requests");
   const second = SELLER_RETEST_REQUESTS.find((r) => r.id === "agenda-2026-12-25-output-verification-r2")!;
-  assert.deepEqual(SELLER_RETEST_REQUESTS.at(-1), { ...second, id: "agenda-2026-12-25-output-verification-r3" });
+  assert.deepEqual(SELLER_RETEST_REQUESTS.at(-3), { ...second, id: "agenda-2026-12-25-output-verification-r3" });
+});
+
+test("Legible Check の 2 行は交換の申し出で、Celo・0.02 USDC・書いた URL のまま 1 回ずつ（2026-12-26 承認の計 0.04）", () => {
+  const rows = SELLER_RETEST_REQUESTS.filter((r) => r.requestedBy === "exchange");
+  assert.deepEqual(rows, SELLER_RETEST_REQUESTS.slice(-2));
+  assert.deepEqual(
+    rows.map((r) => ({ url: r.url, method: r.method, network: r.network, payTo: r.payTo, amountUnits: r.amountUnits, sendDeclaredQuery: r.sendDeclaredQuery })),
+    [
+      "https://legible-check.ezealfa.workers.dev/x402/seller?url=https%3A%2F%2Fsol.blockrun.ai%2Fapi%2Fv1%2Fchat%2Fcompletions",
+      "https://legible-check.ezealfa.workers.dev/x402check?url=https%3A%2F%2Fusebuy.ai%2Fgoogle%2Fvm",
+    ].map((url) => ({
+      url,
+      method: "GET",
+      network: "eip155:42220",
+      payTo: "0xc8844b6D05f5758A355E765e9f9841D5D1953E16",
+      amountUnits: "20000",
+      sendDeclaredQuery: false,
+    })),
+  );
+  assert.equal(rows.reduce((n, r) => n + BigInt(r.amountUnits!), 0n), 40_000n);
 });

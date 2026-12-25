@@ -1488,6 +1488,34 @@ export const SELLER_RETEST_REQUESTS: readonly SellerRetestRequest[] = [
     expiresOn: "2027-01-25",
     amountUnits: "10000",
   },
+  // 交換として vet402 が申し出た購入（2026-12-26 07:25 JST オーナー承認・Celo で 2 回・計 0.04 USDC）。
+  // 相手が頼み事を引き受けるかどうかに関係なく 1 回ずつ買い、結果はどちらでも公開する。URL の引数は書いたとおりに送る。
+  {
+    id: "exchange-2026-12-26-legible-check-seller-history",
+    requestedBy: "exchange",
+    requestedOn: "2026-12-26",
+    sellerDomain: "legible-check.ezealfa.workers.dev",
+    url: "https://legible-check.ezealfa.workers.dev/x402/seller?url=https%3A%2F%2Fsol.blockrun.ai%2Fapi%2Fv1%2Fchat%2Fcompletions",
+    method: "GET",
+    network: CELO_CAIP2,
+    payTo: "0xc8844b6D05f5758A355E765e9f9841D5D1953E16",
+    expiresOn: "2027-01-02",
+    amountUnits: "20000",
+    sendDeclaredQuery: false,
+  },
+  {
+    id: "exchange-2026-12-26-legible-check-x402check",
+    requestedBy: "exchange",
+    requestedOn: "2026-12-26",
+    sellerDomain: "legible-check.ezealfa.workers.dev",
+    url: "https://legible-check.ezealfa.workers.dev/x402check?url=https%3A%2F%2Fusebuy.ai%2Fgoogle%2Fvm",
+    method: "GET",
+    network: CELO_CAIP2,
+    payTo: "0xc8844b6D05f5758A355E765e9f9841D5D1953E16",
+    expiresOn: "2027-01-02",
+    amountUnits: "20000",
+    sendDeclaredQuery: false,
+  },
 ];
 
 /** テスト専用の短いリスト（本番依頼と同じ規則・模擬ホスト・9 件）。 */
