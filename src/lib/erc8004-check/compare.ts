@@ -3,13 +3,16 @@
 // 入口: isZeroFeedbackHash、feedbackUriOnChainData、compareFeedbackHash、comparePaymentToken、
 //       comparePaymentAmount、comparePaymentRecipient、hashMatchesFeedbackHash。
 // ============================================================
-import { isAddress, keccak256, type Hex } from "viem";
+import { keccak256, type Hex } from "viem";
+import { BNB_CAIP2, BNB_USD1_ADDRESS, BNB_USD1_DECIMALS } from "@/lib/chain/bnb";
+import { isRlusdCurrency, pinnedAssetFor } from "@/lib/diagnose/assets";
 import { ledgerUnitsToExactStroops } from "@/lib/observatory/settlement-verify-stellar";
-import { RLUSD_LEDGER_DECIMALS, rlusdToUnitsFloor } from "@/lib/observatory/xrpl402-payer";
+import { RLUSD_ISSUER, RLUSD_LEDGER_DECIMALS } from "@/lib/observatory/xrpl402-payer";
 import { usdcAssetForNetwork } from "@/lib/observatory/chains";
 import { assetSpellingsOnNetwork, PAY_WITH_SYMBOLS } from "@/lib/find/pay-with";
 import type { Erc8004CheckTriState, Erc8004CheckUnreadableReason } from "./types";
 import type { PaymentNetworkKind } from "./verdict";
+import { classifyRecipient } from "./verdict";
 
 const AMOUNT_DECIMAL_RE = /^(\d+)(\.\d+)?$/;
 const ZERO_HASH_RE = /^0x0+$/i;
@@ -67,13 +70,13 @@ export function compareFeedbackHash(args: {
   return { tri: match ? "pass" : "fail", onChainData };
 }
 
-/** 照合用: 記号の後ろにゴミ文字が付いていても先頭の USDC 等は読む。 */
 function normalizeDeclaredAsset(raw: string): string {
-  const upper = raw.toUpperCase();
+  const cleaned = raw.replace(/[\p{Cc}\p{Cf}\u2028\u2029]+/gu, "").trim();
+  const upper = cleaned.toUpperCase();
   for (const sym of PAY_WITH_SYMBOLS) {
-    if (upper.startsWith(sym)) return sym;
+    if (upper === sym) return sym;
   }
-  return raw;
+  return cleaned;
 }
 
 function normalizeAssetId(network: string, asset: string): string {
@@ -105,31 +108,37 @@ function isKnownUsdcOnNetwork(network: string, asset: string): boolean {
   return setsOverlap(spellingsForRead(network, asset), spellingsForDeclared(network, usdc));
 }
 
-function assetDecimals(network: string, assetSpellings: string[]): number | null {
-  const upperNet = network;
-  if (
-    upperNet === "xrpl:0" &&
-    assetSpellings.some((a) => a.toUpperCase() === "RLUSD" || a.toUpperCase().startsWith("RLUSD:"))
-  ) {
-    return RLUSD_LEDGER_DECIMALS;
-  }
-  for (const a of assetSpellings) {
-    const upper = a.toUpperCase();
-    if (upper === "RLUSD" || a.includes("RLUSD")) return RLUSD_LEDGER_DECIMALS;
-  }
-  if (upperNet === "stellar:pubnet") return 7;
-  const usdc = usdcAssetForNetwork(network);
-  if (usdc && setsOverlap(assetSpellings, spellingsForDeclared(network, usdc))) return 6;
-  if (network.startsWith("eip155:")) {
-    for (const a of assetSpellings) {
-      if (isAddress(a)) return 6;
-    }
+function decimalsForRlusdSpelling(asset: string): number | null {
+  const upper = asset.toUpperCase();
+  if (upper === "RLUSD" || isRlusdCurrency(asset)) return RLUSD_LEDGER_DECIMALS;
+  if (upper.startsWith("RLUSD:")) {
+    const issuer = asset.slice(asset.indexOf(":") + 1);
+    return issuer === RLUSD_ISSUER ? RLUSD_LEDGER_DECIMALS : null;
   }
   return null;
 }
 
+function assetDecimals(network: string, assetSpellings: string[]): number | null {
+  for (const a of assetSpellings) {
+    const pin = pinnedAssetFor(network, a);
+    if (pin) return pin.decimals;
+    const rlusd = decimalsForRlusdSpelling(a);
+    if (rlusd !== null) return rlusd;
+    if (network === BNB_CAIP2 && a.toLowerCase() === BNB_USD1_ADDRESS.toLowerCase()) return BNB_USD1_DECIMALS;
+    if (network === "xrpl:0" && a.toUpperCase() === "XRP") return 6;
+  }
+  const usdc = usdcAssetForNetwork(network);
+  if (usdc && setsOverlap(assetSpellings, spellingsForDeclared(network, usdc))) return 6;
+  return null;
+}
+
+function downgradedIfAmbiguous(tri: Erc8004CheckTriState, ambiguous?: boolean): Erc8004CheckTriState {
+  if (ambiguous && tri === "fail") return "unknown";
+  return tri;
+}
+
 /**
- * token 照合。ambiguous の時・読みが無い時は unknown。
+ * token 照合。ambiguous の時は fail だけ unknown（一致は pass のまま）。
  */
 export function comparePaymentToken(args: {
   network: string;
@@ -138,25 +147,28 @@ export function comparePaymentToken(args: {
   readAsset: string | null;
   ambiguous?: boolean;
 }): Erc8004CheckTriState {
-  if (args.ambiguous) return "unknown";
   if (!args.readAsset) return "unknown";
   const declared = normalizeDeclaredAsset((args.proofAsset ?? "").trim());
   if (!declared) {
-    return isKnownUsdcOnNetwork(args.network, args.readAsset) ? "pass" : "unknown";
+    return downgradedIfAmbiguous(
+      isKnownUsdcOnNetwork(args.network, args.readAsset) ? "pass" : "unknown",
+      args.ambiguous,
+    );
   }
   const declaredList = spellingsForDeclared(args.network, declared);
   const readList = spellingsForRead(args.network, args.readAsset);
   if (setsOverlap(declaredList, readList)) return "pass";
   const readIsUsdc = isKnownUsdcOnNetwork(args.network, args.readAsset);
   const declaredIsUsdc = declaredList.some((d) => isKnownUsdcOnNetwork(args.network, d));
-  if ((args.paymentKind === "evm" || args.paymentKind === "tempo") && readIsUsdc && !declaredIsUsdc) return "unknown";
+  if ((args.paymentKind === "evm" || args.paymentKind === "tempo") && readIsUsdc && !declaredIsUsdc) {
+    return "unknown";
+  }
   const knownDeclared =
     assetSpellingsOnNetwork(args.network, declared) !== null ||
-    isAddress(declared) ||
-    (usdcAssetForNetwork(args.network)?.toLowerCase() === declared.toLowerCase());
+    declaredList.some((d) => usdcAssetForNetwork(args.network)?.toLowerCase() === d.toLowerCase());
   const knownRead = assetSpellingsOnNetwork(args.network, args.readAsset) !== null || readIsUsdc;
-  if (knownDeclared && knownRead) return "fail";
-  return "unknown";
+  const tri: Erc8004CheckTriState = knownDeclared && knownRead ? "fail" : "unknown";
+  return downgradedIfAmbiguous(tri, args.ambiguous);
 }
 
 /**
@@ -172,38 +184,48 @@ export function comparePaymentAmount(args: {
   proofAsset: string | null | undefined;
   ambiguous?: boolean;
 }): Erc8004CheckTriState {
-  if (args.ambiguous || args.tokenTri !== "pass") return "unknown";
+  if (args.tokenTri !== "pass") return "unknown";
   if (!args.readAmount) return "unknown";
-  if (args.proofAmount === undefined || args.proofAmount === null || args.proofAmount === "") return "unknown";
+  if (args.proofAmount === undefined || args.proofAmount === null) return "unknown";
   const proof = String(args.proofAmount).trim();
+  if (proof === "") return "unknown";
   if (!AMOUNT_DECIMAL_RE.test(proof)) return "unknown";
 
   const read = args.readAmount.trim();
-  if (proof === read) return "pass";
 
   if (args.paymentKind === "stellar") {
     const stroops = ledgerUnitsToExactStroops(proof);
     if (stroops !== null && stroops.toString() === read) return "pass";
   }
 
+  const assetForDecimals = normalizeDeclaredAsset((args.proofAsset ?? args.readAsset ?? "").trim());
+  const decimalSpellings =
+    assetForDecimals !== ""
+      ? spellingsForDeclared(args.network, assetForDecimals)
+      : args.readAsset
+        ? spellingsForRead(args.network, args.readAsset)
+        : [];
+  const decimals = decimalSpellings.length > 0 ? assetDecimals(args.network, decimalSpellings) : null;
+
   try {
     const readBig = BigInt(read);
     if (proof.includes(".")) {
-      const assetForDecimals = (args.proofAsset ?? args.readAsset ?? "").trim();
-      const decimals =
-        assetForDecimals !== ""
-          ? assetDecimals(args.network, spellingsForDeclared(args.network, assetForDecimals) ?? [assetForDecimals])
-          : null;
       if (decimals === null) return "unknown";
       const frac = proof.split(".")[1] ?? "";
       if (frac.length > decimals) return "unknown";
       const scaled = scaleDecimalToUnits(proof, decimals);
       if (scaled !== null && scaled === readBig) return "pass";
-      if (scaled !== null && scaled !== readBig) return "fail";
-      return "unknown";
+      const tri: Erc8004CheckTriState = scaled !== null && scaled !== readBig ? "fail" : "unknown";
+      return downgradedIfAmbiguous(tri, args.ambiguous);
     }
-    if (BigInt(proof) === readBig) return "pass";
-    return "fail";
+    const proofBig = BigInt(proof);
+    if (proofBig === readBig) return "pass";
+    if (decimals !== null) {
+      const scaled = proofBig * 10n ** BigInt(decimals);
+      if (scaled === readBig) return "pass";
+      return downgradedIfAmbiguous("fail", args.ambiguous);
+    }
+    return "unknown";
   } catch {
     return "unknown";
   }
@@ -222,12 +244,6 @@ function scaleDecimalToUnits(value: string, decimals: number): bigint | null {
   }
 }
 
-/** XRPL RLUSD の証明 "0.01" と読み最小単位の一致（表の実例）。 */
-export function proofRlusdAmountMatchesRead(proofAmount: string, readUnits: string): boolean {
-  const units = rlusdToUnitsFloor(proofAmount);
-  return units !== null && units.toString() === readUnits;
-}
-
 export type RecipientCompareArgs = {
   movementTo: string | null;
   proofTo: string | null;
@@ -239,16 +255,17 @@ export type RecipientCompareArgs = {
 };
 
 /**
- * 宛先照合。fail は token pass・候補1本・EVM/Tempo・対応表に行がある時だけ。
+ * 宛先照合。classifyRecipient に委ねる。fail は対応表行・token pass・候補1本・EVM/Tempo の時だけ。
  */
 export function comparePaymentRecipient(args: RecipientCompareArgs): Erc8004CheckTriState | "unconfirmed" {
-  if (args.ambiguous || args.tokenTri !== "pass") return "unknown";
-  if (args.inPayTargets(args.movementTo)) return "pass";
-  if (!args.movementTo) return "unknown";
-  if (args.paymentKind !== "evm" && args.paymentKind !== "tempo") {
-    if (args.proofTo && args.movementTo === args.proofTo) return "unknown";
-    return "unknown";
-  }
-  const canAssertMismatch = args.vet402IndexedPayTo === true;
-  return canAssertMismatch ? "fail" : "unconfirmed";
+  const canAssertMismatch =
+    args.vet402IndexedPayTo === true &&
+    args.tokenTri === "pass" &&
+    args.ambiguous !== true &&
+    (args.paymentKind === "evm" || args.paymentKind === "tempo");
+  const c = classifyRecipient(args.movementTo, args.proofTo, args.paymentKind, args.inPayTargets, {
+    vet402IndexedPayTo: canAssertMismatch,
+  });
+  if (c === "fail" && (args.ambiguous || args.tokenTri !== "pass")) return "unknown";
+  return c;
 }

@@ -26,18 +26,15 @@ test("self-declared payee in feedback JSON does not pass recipient check", () =>
   assert.deepEqual(declared, [Y]);
   const recipient = evaluateRecipientCheck(Y, Y, "evm", () => false, { vet402IndexedPayTo: true });
   assert.equal(recipient, "fail");
-  const v = decideVerdict(
-    {
-      feedback_hash: "pass",
-      tx_exists: "pass",
-      to_matches_agent_payTo_or_wallet: recipient,
-      amount: "pass",
-      token: "pass",
-      block_time: "pass",
-      from_matches_client: triFromMatchesClient(CLIENT, CLIENT),
-    },
-    true,
-  );
+  const v = decideVerdict({
+    feedback_hash: "pass",
+    tx_exists: "pass",
+    to_matches_agent_payTo_or_wallet: recipient,
+    amount: "pass",
+    token: "pass",
+    block_time: "pass",
+    from_matches_client: triFromMatchesClient(CLIENT, CLIENT),
+  });
   assert.notEqual(v.verdict, "verified");
 });
 // 11/22 証明の監査 whitehat-R5-3 / adversary-N3: 対応表に行が無く、宛先が owner でも agentWallet でもない支払いを
@@ -55,11 +52,11 @@ test("payment to neither owner nor agentWallet, no index row → payment_recipie
     block_time: "pass",
     from_matches_client: triFromMatchesClient(CLIENT, "0x00000000000000000000000000000000000000a1"),
   } as const;
-  const v = decideVerdict(checks, true, { recipientUnconfirmed: true });
+  const v = decideVerdict(checks, { recipientUnconfirmed: true });
   assert.equal(v.verdict, "payment_recipient_unverified");
   assert.ok(!v.verdict.includes("verified_payment"));
   // 対照: 宛先が分からない理由が「別の網の記録」など unconfirmed でなければ、従来どおり unlinked_client。
-  assert.equal(decideVerdict(checks, true).verdict, "verified_payment_unlinked_client");
+  assert.equal(decideVerdict(checks).verdict, "verified_payment_unlinked_client");
 });
 
 test("classifyRecipient: with an index row the same payment is a fail (mismatch), as before", () => {

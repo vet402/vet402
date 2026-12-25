@@ -91,7 +91,6 @@ function mismatchReasons(checks: Erc8004CheckChecks, txFailed?: boolean): Erc800
  */
 export function decideVerdict(
   checks: Erc8004CheckChecks,
-  hadPayment: boolean,
   opts: {
     recipientUnconfirmed?: boolean;
     amountStated?: boolean;
@@ -102,15 +101,12 @@ export function decideVerdict(
 ): { verdict: Erc8004CheckVerdict; reasons?: Erc8004CheckMismatchReason[]; unreadable_reason?: Erc8004CheckUnreadableReason } {
   const reasons = mismatchReasons(checks, opts.txFailed);
   if (reasons.length > 0) return { verdict: "mismatch", reasons };
-  const hashBlocks =
-    checks.feedback_hash !== "pass" && opts.feedbackOnChainData !== true;
+  const hashBlocks = checks.feedback_hash !== "pass" && opts.feedbackOnChainData !== true;
   if (hashBlocks) {
-  const unreadable =
-    opts.feedbackHashUnreadableReason ??
-    (checks.feedback_hash === "unknown" ? "feedback_uri_unreadable" : "feedback_uri_unreadable");
+    const unreadable = opts.feedbackHashUnreadableReason ?? "feedback_uri_unreadable";
     return { verdict: "unreadable", unreadable_reason: unreadable };
   }
-  if (checks.tx_exists !== "pass" && !hadPayment) return { verdict: "unreadable", unreadable_reason: "payment_tx_unreadable" };
+  if (checks.tx_exists !== "pass") return { verdict: "unreadable", unreadable_reason: "payment_tx_unreadable" };
 
   // 宛先が owner でも agentWallet でもないのに対応表に行が無いだけの支払いは、verified の語で通さない（fail でもない）。
   if (opts.recipientUnconfirmed === true) return { verdict: "payment_recipient_unverified" };

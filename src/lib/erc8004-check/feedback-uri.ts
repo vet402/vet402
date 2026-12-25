@@ -30,6 +30,9 @@ function decodeDataUriPayload(uri: string): { bytes: Uint8Array; meta: string } 
 
 function openDataUriBytes(bytes: Uint8Array, meta: string): { bodyBytes: Uint8Array; gzipPayloadBytes: Uint8Array | null } {
   const lower = meta.toLowerCase();
+  if (lower.includes(";enc=") && !lower.includes(";enc=gzip")) {
+    throw new Error("unsupported_encoding");
+  }
   if (lower.includes(";enc=gzip")) {
     const gunzipped = gunzipSync(bytes, { maxOutputLength: FEEDBACK_URI_MAX_BYTES });
     return { bodyBytes: new Uint8Array(gunzipped), gzipPayloadBytes: bytes };
@@ -235,6 +238,23 @@ function pickAmount(obj: Record<string, unknown>): string | undefined {
   if (typeof raw === "string" && raw.trim()) return raw.trim();
   if (typeof raw === "number" && Number.isFinite(raw)) return String(raw);
   return undefined;
+}
+
+/** proofOfPayment に金額欄があり、空文字でないか（数値 0 は「書いてある」）。 */
+export function proofAmountFieldStated(parsed: unknown): boolean {
+  const root = asRecord(parsed);
+  if (!root) return false;
+  const proof = asRecord(root.proofOfPayment ?? root.proof_of_payment);
+  if (!proof) return false;
+  for (const key of ["amount", "value", "amount_atomic"] as const) {
+    if (!(key in proof)) continue;
+    const v = proof[key];
+    if (v === null || v === undefined) continue;
+    if (typeof v === "string" && v.trim() === "") continue;
+    if (typeof v === "number" && !Number.isFinite(v)) continue;
+    return true;
+  }
+  return false;
 }
 
 function asRecord(value: unknown): Record<string, unknown> | null {

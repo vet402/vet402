@@ -10,7 +10,7 @@ import {
   comparePaymentToken,
   hashMatchesFeedbackHash,
   isZeroFeedbackHash,
-  proofRlusdAmountMatchesRead,
+  comparePaymentRecipient,
 } from "@/lib/erc8004-check/compare";
 import { hashFeedbackBytes } from "@/lib/erc8004-check/feedback-uri";
 
@@ -135,7 +135,6 @@ test("token — 証明 RLUSD と読み RLUSD:issuer が pass（agent 57008 型�
 });
 
 test("amount — RLUSD 0.01 と最小単位 10000", () => {
-  assert.ok(proofRlusdAmountMatchesRead("0.01", "10000"));
   assert.equal(
     comparePaymentAmount({
       network: "xrpl:0",
@@ -202,4 +201,165 @@ test("amount — 整数一致で pass", () => {
     }),
     "pass",
   );
+});
+
+test("amount — 整数 1 と最小単位 1000000（桁 6）は pass", () => {
+  assert.equal(
+    comparePaymentAmount({
+      network: "eip155:8453",
+      paymentKind: "evm",
+      tokenTri: "pass",
+      proofAmount: "1",
+      readAmount: "1000000",
+      readAsset: "0x833589fcd6edb6e08f4c7c32d4f71b54bda02913",
+      proofAsset: "USDC",
+    }),
+    "pass",
+  );
+});
+
+test("token — USDC.e は USDC 前方一致にしない", () => {
+  assert.equal(
+    comparePaymentToken({
+      network: "eip155:8453",
+      paymentKind: "evm",
+      proofAsset: "USDC.e",
+      readAsset: "0x833589fcd6edb6e08f4c7c32d4f71b54bda02913",
+    }),
+    "unknown",
+  );
+});
+
+test("token — 偽 RLUSD 発行者は RLUSD と一致しない", () => {
+  assert.equal(
+    comparePaymentToken({
+      network: "xrpl:0",
+      paymentKind: "xrpl",
+      proofAsset: "RLUSD",
+      readAsset: `RLUSD:rFakeIssuerxxxxxxxxxxxxxxxxxxxx`,
+    }),
+    "unknown",
+  );
+});
+
+test("ambiguous — token が一致していれば pass、不一致だけ unknown", () => {
+  assert.equal(
+    comparePaymentToken({
+      network: "eip155:8453",
+      paymentKind: "evm",
+      proofAsset: "USDC",
+      readAsset: "0x833589fcd6edb6e08f4c7c32d4f71b54bda02913",
+      ambiguous: true,
+    }),
+    "pass",
+  );
+  assert.equal(
+    comparePaymentToken({
+      network: "eip155:8453",
+      paymentKind: "evm",
+      proofAsset: "EURC",
+      readAsset: "0x833589fcd6edb6e08f4c7c32d4f71b54bda02913",
+      ambiguous: true,
+    }),
+    "unknown",
+  );
+});
+
+test("recipient — 対応表なし・不一致は unconfirmed（token pass でも fail にしない）", () => {
+  const alien = "0x1111111111111111111111111111111111111111";
+  assert.equal(
+    comparePaymentRecipient({
+      movementTo: alien,
+      proofTo: null,
+      paymentKind: "evm",
+      tokenTri: "unknown",
+      ambiguous: false,
+      inPayTargets: () => false,
+      vet402IndexedPayTo: true,
+    }),
+    "unconfirmed",
+  );
+});
+
+test("amount 表 — fail は token pass・候補1本・桁が分かる・両読みで違う時だけ", () => {
+  const BASE = "eip155:8453";
+  const USDC = "0x833589fcd6edb6e08f4c7c32d4f71b54bda02913";
+  const proofAmounts: (string | number | undefined)[] = [
+    undefined,
+    "",
+    0,
+    "0",
+    "1",
+    "0.01",
+    "10000",
+    "1e3",
+    "abc",
+    "0.0000001",
+  ];
+  const readVariants: { read: string | null; kind: "match" | "scaled" | "diff" }[] = [
+    { read: "10000", kind: "match" },
+    { read: "10000000000", kind: "scaled" },
+    { read: "9999", kind: "diff" },
+    { read: null, kind: "diff" },
+  ];
+  for (const proofAmount of proofAmounts)
+    for (const tokenTri of ["pass", "fail", "unknown"] as const)
+      for (const ambiguous of [false, true])
+        for (const { read, kind } of readVariants) {
+          const got = comparePaymentAmount({
+            network: BASE,
+            paymentKind: "evm",
+            tokenTri,
+            proofAmount,
+            readAmount: read,
+            readAsset: USDC,
+            proofAsset: "USDC",
+            ambiguous,
+          });
+          if (tokenTri !== "pass" || read === null) {
+            assert.equal(got, "unknown", JSON.stringify({ proofAmount, tokenTri, ambiguous, read }));
+            continue;
+          }
+          if (proofAmount === undefined || proofAmount === "" || proofAmount === "abc" || proofAmount === "1e3") {
+            assert.equal(got, "unknown", JSON.stringify({ proofAmount }));
+            continue;
+          }
+          if (proofAmount === "0.0000001") {
+            assert.equal(got, "unknown");
+            continue;
+          }
+          const expectFail =
+            !ambiguous &&
+            tokenTri === "pass" &&
+            read !== null &&
+            kind === "diff" &&
+            (proofAmount === "10000" || proofAmount === "1" || proofAmount === "0.01");
+          if (expectFail) assert.equal(got, "fail", JSON.stringify({ proofAmount, read }));
+          else if (proofAmount === "1" && read === "1000000" && !ambiguous) assert.equal(got, "pass");
+          else if (proofAmount === "0.01" && read === "10000" && !ambiguous) assert.equal(got, "pass");
+          else if (ambiguous && got === "fail") assert.fail(`ambiguous must not fail: ${JSON.stringify({ proofAmount, read })}`);
+        }
+});
+
+test("recipient 表 — fail は EVM・token pass・1本・対応表ありの時だけ", () => {
+  const alien = "0x1111111111111111111111111111111111111111";
+  const kinds = ["evm", "tempo", "xrpl", "stellar", "solana"] as const;
+  for (const paymentKind of kinds)
+    for (const tokenTri of ["pass", "fail", "unknown"] as const)
+      for (const ambiguous of [false, true])
+        for (const indexed of [false, true]) {
+          const got = comparePaymentRecipient({
+            movementTo: alien,
+            proofTo: alien,
+            paymentKind,
+            tokenTri,
+            ambiguous,
+            inPayTargets: () => false,
+            vet402IndexedPayTo: indexed,
+          });
+          const wantFail =
+            (paymentKind === "evm" || paymentKind === "tempo") && tokenTri === "pass" && !ambiguous && indexed;
+          if (wantFail) assert.equal(got, "fail", JSON.stringify({ paymentKind, tokenTri, ambiguous, indexed }));
+          else if (got === "fail") assert.fail(JSON.stringify({ paymentKind, tokenTri, ambiguous, indexed, got }));
+        }
 });

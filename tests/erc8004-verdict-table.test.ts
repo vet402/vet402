@@ -30,7 +30,7 @@ test("every combination: mismatch only from a failed check, verified words only 
                   };
                   for (const txFailed of [false, true])
                     for (const feedbackOnChainData of [false, true]) {
-                  const got = decideVerdict(checks, tx_exists === "pass", { recipientUnconfirmed, amountStated, txFailed, feedbackOnChainData });
+                  const got = decideVerdict(checks, { recipientUnconfirmed, amountStated, txFailed, feedbackOnChainData });
                   const label = JSON.stringify({ checks, recipientUnconfirmed, amountStated, txFailed, feedbackOnChainData, got });
                   const failed = [
                     ...(feedback_hash === "fail" ? ["feedback_hash"] : []),
@@ -61,23 +61,23 @@ test("every combination: mismatch only from a failed check, verified words only 
 
 test("reverted payment is mismatch with tx_failed while tx_exists stays pass", () => {
   const checks: Erc8004CheckChecks = { ...ALL_PASS, feedback_hash: "pass", tx_exists: "pass" };
-  assert.deepEqual(decideVerdict(checks, false, { txFailed: true }), { verdict: "mismatch", reasons: ["tx_failed"] });
+  assert.deepEqual(decideVerdict(checks, { txFailed: true }), { verdict: "mismatch", reasons: ["tx_failed"] });
 });
 
 test("zero-hash on-chain data URI allows verified when other checks pass", () => {
   assert.deepEqual(
-    decideVerdict({ ...ALL_PASS, feedback_hash: "unknown" }, true, { feedbackOnChainData: true, amountStated: false }),
+    decideVerdict({ ...ALL_PASS, feedback_hash: "unknown" }, { feedbackOnChainData: true, amountStated: false }),
     { verdict: "verified" },
   );
 });
 
 test("a proof that states no amount is verified when everything else passes", () => {
-  assert.deepEqual(decideVerdict({ ...ALL_PASS, amount: "unknown" }, true, { amountStated: false }), { verdict: "verified" });
+  assert.deepEqual(decideVerdict({ ...ALL_PASS, amount: "unknown" }, { amountStated: false }), { verdict: "verified" });
 });
 
 test("a stated amount that could not be read is not verified, and a missing flag is treated as stated", () => {
   for (const opts of [{ amountStated: true }, {}])
-    assert.deepEqual(decideVerdict({ ...ALL_PASS, amount: "unknown" }, true, opts), {
+    assert.deepEqual(decideVerdict({ ...ALL_PASS, amount: "unknown" }, opts), {
       verdict: "unreadable",
       unreadable_reason: "payment_tx_unreadable",
     });

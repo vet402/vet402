@@ -174,6 +174,10 @@ if (!TEST_DB) {
     assert.equal(net.length, 1);
     assert.equal(net[0]?.network, "eip155:42220");
     assert.equal(net[0]?.count, 1);
+    await new Promise((r) => setTimeout(r, 100));
+    net = await readNet();
+    assert.equal(net.length, 1);
+    assert.equal(net[0]?.count, 1);
     console.log(`#1c keyless network count=${net[0]?.count}`);
   });
 

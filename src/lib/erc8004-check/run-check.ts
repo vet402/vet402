@@ -22,6 +22,7 @@ import {
   extractProofOfPayment,
   extractRollupTransactionProof,
   isVet402WeeklyRollup,
+  proofAmountFieldStated,
   readFeedbackUri,
   type FeedbackUriReader,
   type ProofOfPayment,
@@ -274,6 +275,23 @@ export async function runErc8004Check(
     });
   }
 
+  if (parsed === null) {
+    return baseResult({
+      verdict: "unreadable",
+      unreadable_reason: "feedback_uri_unreadable",
+      chain,
+      agentId,
+      client,
+      feedbackIndex,
+      log,
+      meta,
+      proof: null,
+      checks,
+      sources,
+      deps,
+    });
+  }
+
   if (!proof?.txHash) {
     return baseResult({
       verdict: "no_proof",
@@ -302,23 +320,6 @@ export async function runErc8004Check(
       log,
       meta,
       proof,
-      checks,
-      sources,
-      deps,
-    });
-  }
-
-  if (parsed === null) {
-    return baseResult({
-      verdict: "unreadable",
-      unreadable_reason: hashCmp.unreadableReason ?? "feedback_uri_unreadable",
-      chain,
-      agentId,
-      client,
-      feedbackIndex,
-      log,
-      meta,
-      proof: null,
       checks,
       sources,
       deps,
@@ -368,9 +369,9 @@ export async function runErc8004Check(
     proof = { ...proof, chain: paymentCheck.resolvedChain };
     checks.proof_chain = paymentCheck.resolvedChain;
   }
-  const decided = decideVerdict(checks, paymentCheck.hadPayment, {
+  const decided = decideVerdict(checks, {
     recipientUnconfirmed: paymentCheck.recipientUnconfirmed,
-    amountStated: Boolean(proof.amount),
+    amountStated: proofAmountFieldStated(parsed),
     txFailed: paymentCheck.txFailed,
     feedbackOnChainData: hashCmp.onChainData && checks.feedback_hash !== "pass",
     feedbackHashUnreadableReason: hashCmp.unreadableReason,
@@ -478,8 +479,9 @@ async function verifyProofOnChain(
   paymentKind = classified.network.kind;
 
   let txFailed = false;
-  if (movement.state === "not_found") checks.tx_exists = "fail";
-  else if (movement.state === "confirmed") checks.tx_exists = "pass";
+  if (movement.state === "not_found") {
+    checks.tx_exists = proofStatesPaymentChain(proof) ? "fail" : "unknown";
+  } else if (movement.state === "confirmed") checks.tx_exists = "pass";
   else if (movement.state === "failed") {
     checks.tx_exists = "pass";
     txFailed = true;
@@ -528,6 +530,13 @@ async function verifyProofOnChain(
   recipientUnconfirmed = recipient === "unconfirmed";
 
   return { hadPayment: movement.state === "confirmed", resolvedChain, recipientUnconfirmed, txFailed };
+}
+
+function proofStatesPaymentChain(proof: ProofOfPayment): boolean {
+  const chain = proof.chain?.trim();
+  if (chain) return true;
+  if (proof.chainId === undefined || proof.chainId === null) return false;
+  return String(proof.chainId).trim() !== "";
 }
 
 function networkFromChainId(chainId: number | string): string {

@@ -23,6 +23,7 @@ import {
   networkFilterIds,
   usdcAssetForNetwork,
 } from "@/lib/observatory/chains";
+import { RLUSD_ISSUER } from "@/lib/observatory/xrpl402-payer";
 
 export const PAY_WITH_QUERY_KEYS = ["pay_network", "pay_asset"] as const;
 
@@ -124,7 +125,10 @@ export function assetSpellingsOnNetwork(network: string, asset: string): string[
   if ((PAY_WITH_SYMBOLS as readonly string[]).includes(upper)) return symbolAssets(network, upper);
   const group = ASSET_GROUPS.find((g) => g.network === network && g.ids.includes(a));
   if (group) return group.ids;
-  if (network === "xrpl:0" && a.toUpperCase().startsWith("RLUSD:")) return symbolAssets(network, "RLUSD");
+  if (network === "xrpl:0" && a.toUpperCase().startsWith("RLUSD:")) {
+    const issuer = a.slice(a.indexOf(":") + 1);
+    return issuer === RLUSD_ISSUER ? symbolAssets(network, "RLUSD") : null;
+  }
   if (network.startsWith("eip155:") && EVM_ADDRESS_RE.test(a)) return [a];
   const usdc = usdcAssetForNetwork(network);
   if (usdc && a.toLowerCase() === usdc.toLowerCase()) return [usdc];

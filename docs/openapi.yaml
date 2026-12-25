@@ -5148,7 +5148,9 @@ paths:
         A proofOfPayment that states no
         amount leaves checks.amount unknown, and that alone does not change the
         verdict. 30 requests a minute per IP.
-        Results cache 30 minutes. No on-chain writes.
+        Results cache 30 minutes (60 seconds when unreadable_reason is
+        feedback_log_not_found_in_time, feedback_uri_unreadable or payment_tx_unreadable).
+        No on-chain writes.
       security: []
       parameters:
         - name: chain
