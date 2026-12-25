@@ -71,7 +71,11 @@ if (!TEST_DB) {
         .returning();
       return ep.id as string;
     };
-    const mkSettled200 = async (endpointId: string, h: number, over: { payTo?: string; blindUntil?: Date | null } = {}) => {
+    const mkSettled200 = async (
+      endpointId: string,
+      h: number,
+      over: { payTo?: string; blindUntil?: Date | null; network?: string } = {},
+    ) => {
       seq++;
       await db.insert(schema.x402L1Purchases).values({
         endpointId,
@@ -80,7 +84,7 @@ if (!TEST_DB) {
         httpStatusPaid: 200,
         payloadNonEmpty: true,
         txHash: `0x${seq.toString(16).padStart(64, "0")}`,
-        network: NET,
+        network: over.network ?? NET,
         payTo: over.payTo ?? PAY_LOWER,
         asset: "0xceba9300f2b948710d2653dd7b07f33a8b32118c",
         amountUnits: "1000",
@@ -115,7 +119,7 @@ if (!TEST_DB) {
       const otherSeller = await mkEndpoint(rid("c"), "pay_skills", { payTo: OTHER_PAY });
       await mkSettled200(otherSeller, 6, { payTo: OTHER_PAY });
       const otherNet = await mkEndpoint(rid("c"), "vet402_evm_lane", { network: "eip155:8453" });
-      await mkSettled200(otherNet, 5);
+      await mkSettled200(otherNet, 5, { network: "eip155:8453" });
       const loaded = await loadSellerFacts(primary, { includeSiblingPurchases: true });
       assert.ok(loaded);
       assert.equal(loaded.facts.l1.n_attempts, 0);

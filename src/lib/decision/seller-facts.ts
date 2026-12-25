@@ -61,6 +61,7 @@ import {
   endpointIdInSql,
   fetchL1WindowPurchaseRows,
   fetchLastDeliveredPurchaseRow,
+  crossListingDeliveredVisiblePurchaseSql,
   purchaseInputFromL1WindowRow,
   purchaseRowEndpointScopeSql,
   type L1PurchaseEndpointScope,
@@ -72,7 +73,6 @@ import {
   SELLER_RETEST_REQUEST_SOURCE,
 } from "./retest-example-query";
 import type { L1Timeline } from "./rules";
-import { crossNetworkPurchasesActiveAt } from "./rules-version";
 import { parseL2Detail, type PurchaseInput, type SellerRowView } from "./purchase-input";
 import { pickL0Probes, siblingL0EndpointMatchSql, type L0SiblingProbeMaterial } from "./l0-sibling";
 export { parseL2Detail, type PurchaseInput, type SellerRowView };
@@ -1147,8 +1147,6 @@ export type LoadSellerFactsOptions = {
    * L2 は既定 false（この行だけ）。true のとき、自身の届いた行が 1 つも無いときだけ兄弟の match を読む（2026-12-24）。
    */
   includeSiblingPurchases?: boolean;
-  /** 規則 2026-12-26.1 の別チェーン購入。省略時は new Date()。 */
-  rulesAt?: Date;
 };
 
 /**
@@ -1221,8 +1219,6 @@ async function loadL0ProbeMaterialForEndpoint(
 export async function loadSellerFacts(endpointUuid: string, opts: LoadSellerFactsOptions = {}): Promise<SellerFactsLoaded | null> {
   const db = getDb();
   if (!db) return null;
-  const rulesAt = opts.rulesAt ?? new Date();
-  const crossNetPurchasesActive = crossNetworkPurchasesActiveAt(rulesAt);
   const eps = rowsOf<{
     id: string;
     resource_id: string | null;
@@ -1258,9 +1254,7 @@ export async function loadSellerFacts(endpointUuid: string, opts: LoadSellerFact
                         s.id
                LIMIT ${PURCHASE_SIBLING_LIMIT}
              ) AS purchase_endpoint_ids
-             ${
-               crossNetPurchasesActive
-                 ? sql`, ARRAY(
+             , ARRAY(
                SELECT s.id::text FROM x402_endpoints s
                WHERE s.resource_id = x402_endpoints.resource_id
                  AND x402_endpoints.resource_id IS NOT NULL
@@ -1271,27 +1265,15 @@ export async function loadSellerFacts(endpointUuid: string, opts: LoadSellerFact
                  AND EXISTS (
                    SELECT 1 FROM x402_l1_purchases pu
                    WHERE pu.endpoint_id = s.id
-                     AND pu.network = x402_endpoints.network
-                     AND pu.pay_to IS NOT NULL
-                     AND (CASE WHEN pu.pay_to ~* '^0x' THEN lower(pu.pay_to) ELSE pu.pay_to END)
-                       = (CASE WHEN x402_endpoints.pay_to ~* '^0x' THEN lower(x402_endpoints.pay_to) ELSE x402_endpoints.pay_to END)
-                     AND ${sql.raw(deliveredPredicate("pu"))}
-                     AND ${sql.raw(publicPurchaseVisible("pu"))}
+                     AND ${crossListingDeliveredVisiblePurchaseSql("pu", sql`x402_endpoints.network`, sql`x402_endpoints.pay_to`)}
                  )
                ORDER BY (
                  SELECT max(pu.attempted_at) FROM x402_l1_purchases pu
                  WHERE pu.endpoint_id = s.id
-                   AND pu.network = x402_endpoints.network
-                   AND pu.pay_to IS NOT NULL
-                   AND (CASE WHEN pu.pay_to ~* '^0x' THEN lower(pu.pay_to) ELSE pu.pay_to END)
-                     = (CASE WHEN x402_endpoints.pay_to ~* '^0x' THEN lower(x402_endpoints.pay_to) ELSE x402_endpoints.pay_to END)
-                   AND ${sql.raw(deliveredPredicate("pu"))}
-                   AND ${sql.raw(publicPurchaseVisible("pu"))}
+                   AND ${crossListingDeliveredVisiblePurchaseSql("pu", sql`x402_endpoints.network`, sql`x402_endpoints.pay_to`)}
                ) DESC NULLS LAST, s.id
                LIMIT ${PURCHASE_SIBLING_LIMIT}
-             ) AS cross_network_purchase_endpoint_ids`
-                 : sql``
-             }` : sql`NULL::text[] AS purchase_endpoint_ids`}
+             ) AS cross_network_purchase_endpoint_ids` : sql`NULL::text[] AS purchase_endpoint_ids`}
              ${
                opts.includeSiblingPurchases === true && retestExampleQueryEnabled()
                  ? sql`, (
@@ -1366,10 +1348,9 @@ export async function loadSellerFacts(endpointUuid: string, opts: LoadSellerFact
     }
   }
   // 自分は必ず入れる（resource_id 等が無い出品は配列が空）。
-  const crossNetworkSiblingIds =
-    crossNetPurchasesActive && Array.isArray(ep.cross_network_purchase_endpoint_ids)
-      ? ep.cross_network_purchase_endpoint_ids.filter((id) => id !== ep.id)
-      : [];
+  const crossNetworkSiblingIds = Array.isArray(ep.cross_network_purchase_endpoint_ids)
+    ? ep.cross_network_purchase_endpoint_ids.filter((id) => id !== ep.id)
+    : [];
   const purchaseEndpointIds = [
     ...new Set([
       ep.id,

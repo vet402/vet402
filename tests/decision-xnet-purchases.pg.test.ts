@@ -1,5 +1,5 @@
 // ============================================================
-// 別チェーンの掲載に記録された購入（2026-12-26.1・briefs/xnet-purchase.design.md の表）。
+// 別チェーンの掲載に記録された購入（2026-12-25.1・briefs/xnet-purchase.design.md の表）。
 //
 // Run: TEST_DATABASE_URL=postgres://localhost/<test db> \
 //   npx tsx --test --test-force-exit --test-concurrency=2 tests/decision-xnet-purchases.pg.test.ts
@@ -95,8 +95,7 @@ if (!TEST_DB) {
     };
 
     const rid = (c: string) => c.repeat(64);
-    const RULES_AT = new Date("2026-12-26T03:00:00.000Z");
-    const siblingOpts = { includeSiblingPurchases: true as const, rulesAt: RULES_AT };
+    const siblingOpts = { includeSiblingPurchases: true as const };
     const decidePayer = async (id: string) => {
       invalidateDecisionCache();
       const d = await decide({
@@ -104,11 +103,15 @@ if (!TEST_DB) {
         observatoryId: id,
         operatorBlacklist: false,
         skipScore: true,
-        rulesAt: RULES_AT,
       });
       assert.ok(d);
       return d;
     };
+    const l1Snapshot = (loaded: Awaited<ReturnType<typeof loadSellerFacts>> & object) => ({
+      lastAttempt: loaded.lastAttempt,
+      lastSigned: loaded.l1Timeline?.last_signed_attempt_at ?? null,
+      l1: loaded.facts.l1,
+    });
 
     await t.test("Celo 0件: Base 掲載下の Celo・同 payTo・届いた → L1 に数える", async () => {
       const celo = await mkEndpoint(rid("1"), "celo_discovery", { network: CELO });
@@ -209,6 +212,85 @@ if (!TEST_DB) {
       const loaded = await loadSellerFacts(celo, siblingOpts);
       assert.ok(loaded?.verifiedTerms);
       assert.equal(loaded.siblingEvidenceEndpointIds?.verifiedTerms, base);
+    });
+
+    await t.test("届いた1件だけと、それより新しい届かなかった失敗があっても L1 の区切りは同じ", async () => {
+      const celo = await mkEndpoint(rid("b"), "celo_discovery", { network: CELO });
+      const base = await mkEndpoint(rid("b"), "vet402_evm_lane", { network: BASE });
+      await probePass(celo);
+      await mkSettled200(base, 8, { network: CELO });
+      const beforeLoaded = await loadSellerFacts(celo, siblingOpts);
+      assert.ok(beforeLoaded);
+      const beforeDecide = await decidePayer(celo);
+      const before = { snap: l1Snapshot(beforeLoaded), l1_basis: beforeDecide.l1_basis };
+      await mkSettled200(base, 2, { network: CELO, httpStatusPaid: 500 });
+      const afterLoaded = await loadSellerFacts(celo, siblingOpts);
+      assert.ok(afterLoaded);
+      const afterDecide = await decidePayer(celo);
+      assert.deepEqual(l1Snapshot(afterLoaded), before.snap);
+      assert.deepEqual(afterDecide.l1_basis, before.l1_basis);
+    });
+
+    await t.test("届かなかった購入だけ → l1_not_attempted", async () => {
+      const celo = await mkEndpoint(rid("d"), "celo_discovery", { network: CELO });
+      const base = await mkEndpoint(rid("d"), "vet402_evm_lane", { network: BASE });
+      await probePass(celo);
+      await mkSettled200(base, 3, { network: CELO, httpStatusPaid: 500 });
+      const loaded = await loadSellerFacts(celo, siblingOpts);
+      assert.ok(loaded);
+      assert.equal(loaded.facts.l1.n_settled, 0);
+      const d = await decidePayer(celo);
+      assert.ok(d.reason_codes.includes("l1_not_attempted"));
+    });
+
+    await t.test("L2 窓の外: 古い届いた Celo と新しい届いた Base では Celo だけ読む", async () => {
+      const daysAgo = (d: number) => new Date(Date.now() - d * 86_400_000);
+      const DECLARED = { properties: { output: { properties: { example: { type: "object", properties: { id: { type: "string" } } } } } } };
+      const { catalogDeclarationHash } = await import("@/lib/observatory/l2-check");
+      const declHash = catalogDeclarationHash(DECLARED);
+      const l2Meta = (missing: string[]) => ({
+        l2: { missing, declarationHash: declHash, responseHash: "r", reason: missing.length ? "missing_keys" : null },
+        contentType: "application/json",
+      });
+      const celo = await mkEndpoint(rid("e"), "celo_discovery", { network: CELO });
+      const base = await mkEndpoint(rid("e"), "vet402_evm_lane", { network: BASE });
+      await db.update(schema.x402Endpoints).set({ declaredSchema: DECLARED }).where(sql`id = ${celo}::uuid`);
+      await db.update(schema.x402Endpoints).set({ declaredSchema: DECLARED }).where(sql`id = ${base}::uuid`);
+      const celoTx = `0x${"c1".repeat(32)}`;
+      const baseTx = `0x${"b1".repeat(32)}`;
+      await db.insert(schema.x402L1Purchases).values({
+        endpointId: base,
+        attemptedAt: daysAgo(45),
+        status: "settled",
+        httpStatusPaid: 200,
+        payloadNonEmpty: true,
+        l2Schema: "match",
+        rawResponseMeta: l2Meta([]),
+        txHash: celoTx,
+        network: CELO,
+        payTo: PAY,
+        asset: "0xceba9300f2b948710d2653dd7b07f33a8b32118c",
+        amountUnits: "1000",
+      });
+      await db.insert(schema.x402L1Purchases).values({
+        endpointId: base,
+        attemptedAt: daysAgo(5),
+        status: "settled",
+        httpStatusPaid: 200,
+        payloadNonEmpty: true,
+        l2Schema: "mismatch",
+        rawResponseMeta: l2Meta(["id"]),
+        txHash: baseTx,
+        network: BASE,
+        payTo: PAY,
+        asset: "0x833589fcd6edb6e08f4c7c32d4f71b54bda02913",
+        amountUnits: "1000",
+      });
+      const loaded = await loadSellerFacts(celo, siblingOpts);
+      assert.ok(loaded);
+      assert.equal(loaded.facts.l1.n_settled, 0, "窓内にこの掲載の届いたは無い");
+      assert.equal(loaded.facts.l2.status, "conform", "別チェーンの古い Celo 届いたを窓の外から読む");
+      assert.equal(loaded.l2PurchaseId, `${CELO}:${celoTx}`);
     });
   });
 }
