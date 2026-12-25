@@ -169,7 +169,8 @@ export async function runErc8004Check(
       deps,
     });
   }
-  if (logLookup.kind === "not_found") return { error: "feedback_not_found" };
+  // readFeedback just returned this feedback, so a search that says "not found" is a read that disagrees with the registry.
+  if (logLookup.kind === "not_found") throw new Error("erc8004: the registry has this feedback but the log search did not find it");
   const log = logLookup.log;
   sources.push({
     kind: "new_feedback_log",

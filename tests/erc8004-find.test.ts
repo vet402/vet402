@@ -80,6 +80,8 @@ function mockReaders(opts: MockChainOptions): RegistryReaders {
       const slices = opts.logsAt?.(fromBlock) ?? [];
       return slices.map((s) => ({
         args: {
+          agentId: AGENT,
+          clientAddress: s.clientAddress,
           feedbackIndex: s.feedbackIndex,
           value: s.value,
           valueDecimals: s.valueDecimals,
@@ -497,4 +499,43 @@ test("条件4 — 返らない RPC は 12 秒で deadline", async () => {
   } finally {
     mock.timers.reset();
   }
+});
+
+test("条件2 — 最新のブロックの空返りは「読めない」（無いと言わない）", async () => {
+  const at = IDENTITY_REGISTRY_FROM_BLOCK + 30n;
+  const latest = at + 30n;
+  const readers = mockReaders({
+    latestBlock: latest,
+    lastIndexAt: (b) => (b >= at ? 1n : 0n),
+    emptyGetLastIndexAt: (b) => b === latest,
+  });
+  await assert.rejects(() => findFeedbackBlock(AGENT, CLIENT, 1n, CHAIN_ID, readers), /returned no data/);
+});
+
+test("同じブロックに別の client の同じ番号があっても、頼まれた client のログを返す", async () => {
+  const at = IDENTITY_REGISTRY_FROM_BLOCK + 30n;
+  const other = { ...sliceAt(at, 1n), clientAddress: CLIENT_B, value: 1n };
+  const mine = { ...sliceAt(at, 1n), value: 9n };
+  const lastIndexAt = (b: bigint) => (b >= at ? 1n : 0n);
+  const base = { latestBlock: at + 30n, lastIndexAt };
+  const found = await findFeedbackBlock(AGENT, CLIENT, 1n, CHAIN_ID, mockReaders({ ...base, logsAt: () => [other, mine] }));
+  assert.equal(found.kind === "found" && found.log.value, 9n);
+  await assert.rejects(
+    () => findFeedbackBlock(AGENT, CLIENT, 1n, CHAIN_ID, mockReaders({ ...base, logsAt: () => [other] })),
+    /has no log for an index/,
+  );
+});
+
+test("条件2 — readFeedback が有ると答えた後に探索が「無い」と言っても 404 にしない", async () => {
+  await assert.rejects(
+    () =>
+      runErc8004Check(
+        { agentId: String(AGENT), client: CLIENT, feedbackIndex: "1" },
+        {
+          readers: mockReaders({ latestBlock: 1000n, lastIndexAt: () => 1n }),
+          findFeedbackLog: async () => ({ kind: "not_found" }),
+        },
+      ),
+    /the registry has this feedback/,
+  );
 });

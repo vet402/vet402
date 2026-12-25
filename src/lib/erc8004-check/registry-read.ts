@@ -221,8 +221,14 @@ export async function findFeedbackLog(
   return findFeedbackBlock(agentId, client, feedbackIndex, chainId, readers);
 }
 
-/** One past read of getLastIndex. Only the empty answer of a block before the registry was deployed counts as 0. */
-async function lastIndexAt(rpc: RegistryRpc, agentId: bigint, client: Address, blockNumber: bigint): Promise<bigint> {
+/** getLastIndex at one block. With beforeDeployIsZero, the empty answer of a block before the registry existed is 0. */
+async function lastIndexAt(
+  rpc: RegistryRpc,
+  agentId: bigint,
+  client: Address,
+  blockNumber: bigint,
+  beforeDeployIsZero: boolean,
+): Promise<bigint> {
   try {
     return (await rpc.readContract({
       address: ERC8004_ADDRESSES.reputationRegistry,
@@ -232,7 +238,7 @@ async function lastIndexAt(rpc: RegistryRpc, agentId: bigint, client: Address, b
       blockNumber,
     })) as bigint;
   } catch (error) {
-    if (isPreDeployEmptyRead(error)) return 0n;
+    if (beforeDeployIsZero && isPreDeployEmptyRead(error)) return 0n;
     throw error;
   }
 }
@@ -270,7 +276,7 @@ export async function findFeedbackBlock(
 
   try {
     let hi = await round(1, getBlockNumber);
-    const latest = await round(1, () => lastIndexAt(rpc, agentId, client, hi));
+    const latest = await round(1, () => lastIndexAt(rpc, agentId, client, hi, false));
     if (latest < feedbackIndex) return { kind: "not_found" };
 
     // The block is in (lo, hi].
@@ -280,7 +286,7 @@ export async function findFeedbackBlock(
       const probes: bigint[] = [];
       for (let i = 1n; i < parts; i += 1n) probes.push(lo + ((hi - lo) * i) / parts);
       const values = await round(probes.length, () =>
-        Promise.all(probes.map((block) => lastIndexAt(rpc, agentId, client, block))),
+        Promise.all(probes.map((block) => lastIndexAt(rpc, agentId, client, block, true))),
       );
       const first = values.findIndex((value) => value >= feedbackIndex);
       if (first === -1) lo = probes[probes.length - 1]!;
@@ -299,7 +305,12 @@ export async function findFeedbackBlock(
         toBlock: hi,
       }),
     );
-    const log = logs.find((row) => toBigInt(row.args?.feedbackIndex) === feedbackIndex);
+    const log = logs.find(
+      (row) =>
+        toBigInt(row.args?.agentId) === agentId &&
+        String(row.args?.clientAddress).toLowerCase() === client.toLowerCase() &&
+        toBigInt(row.args?.feedbackIndex) === feedbackIndex,
+    );
     if (!log) throw new Error(`erc8004 feedback search: block ${hi} has no log for an index the registry reports`);
     return { kind: "found", log: logSliceFromArgs(client, log) };
   } catch (error) {
