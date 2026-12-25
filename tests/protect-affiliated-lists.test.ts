@@ -1,5 +1,6 @@
 // env -u DATABASE_URL ./node_modules/.bin/tsx --test tests/protect-affiliated-lists.test.ts
 import { createHash } from "node:crypto";
+import { readFileSync } from "node:fs";
 import { test, afterEach } from "node:test";
 import assert from "node:assert/strict";
 import {
@@ -397,4 +398,22 @@ test("hashed payer_key from list address matches", async () => {
     isAffiliatedForProtect("0x9999999999999999999999999999999999999999", payerKey!, HASH_OK, state),
     true,
   );
+});
+
+// 2026-12-26: 公開の一覧そのもの。隣の sha256 が中身と合わないと一覧は読めない扱いになり、自社の注文を外せない。
+test("the published list matches its checksum and covers vet402's own Protect order", async () => {
+  setEnv("PROTECT_AFFILIATED_LIST_URL", "https://example.com/vet402-affiliated.json");
+  const json = readFileSync("public/.well-known/vet402-affiliated.json", "utf8");
+  const sha256Body = readFileSync("public/.well-known/vet402-affiliated.json.sha256", "utf8");
+  const state = await buildAffiliatedListsState({ fetchImpl: mockAffiliatedFetch(json, { sha256Body }) });
+  assert.equal(state.ok, true);
+  if (!state.ok) return;
+  const other = "0x9999999999999999999999999999999999999999";
+  assert.equal(isAffiliatedForProtect("0x8c967b0251354723731c917938Ce975f2F399F96", null, HASH_OK, state), true);
+  assert.equal(isAffiliatedForProtect("0x260dcd604F0710A8cf469F5D5FED3C5EBe4518a7", null, HASH_OK, state), true);
+  assert.equal(
+    isAffiliatedForProtect(other, null, "0x8ba8177980538a2e852cb6b5dce9b30031b700fd9d2d841560232bc0cef20557", state),
+    true,
+  );
+  assert.equal(isAffiliatedForProtect(other, null, HASH_OK, state), false);
 });
