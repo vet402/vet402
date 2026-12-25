@@ -137,7 +137,7 @@ export async function findBuyCandidates(
   } catch {
     return { status: "unavailable" };
   }
-  if (!found.ok) return { status: "unavailable" };
+  if (found.status !== 200) return { status: "unavailable" };
   const parsed = (await found.json().catch(() => null)) as unknown;
   if (!isObject(parsed)) return { status: "unavailable" };
   if (parsed.call !== "plain_get") return { status: "unavailable" };

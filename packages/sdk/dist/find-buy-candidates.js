@@ -109,7 +109,7 @@ export async function findBuyCandidates(source, capMicros, options) {
     catch {
         return { status: "unavailable" };
     }
-    if (!found.ok)
+    if (found.status !== 200)
         return { status: "unavailable" };
     const parsed = (await found.json().catch(() => null));
     if (!isObject(parsed))

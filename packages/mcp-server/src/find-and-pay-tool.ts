@@ -246,10 +246,11 @@ function findEmptyDetail(left: SdkQuoteResult["leftOut"]): string | undefined {
   if (blocked > 0) {
     return `${blocked} sellers for this job need input, are not GET, or have unclear input requirements. List them with find, then buy with safe_pay using the URL and input.`;
   }
-  if (left.over_max > 0) {
-    return `${left.over_max} sellers for this job ask above your cap.`;
-  }
-  return undefined;
+  const parts = [
+    ...(left.over_max > 0 ? [`${left.over_max} sellers for this job ask above your cap.`] : []),
+    ...(left.bad_amount > 0 ? [`${left.bad_amount} sellers for this job list an amount that cannot be read.`] : []),
+  ];
+  return parts.length > 0 ? parts.join(" ") : undefined;
 }
 
 function quoteSummary(result: SdkQuoteResult, maxUsd: number, notes: string[]): string {

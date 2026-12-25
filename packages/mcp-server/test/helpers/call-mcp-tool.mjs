@@ -147,6 +147,7 @@ export function callMcpTool(
         res.writeHead(200, { "content-type": "application/json" });
         res.end(
           JSON.stringify({
+            call: "plain_get",
             alternatives: list.map((u) => ({ url: u, host: new URL(u).hostname })),
             protect_refund: "available",
           }),
@@ -464,6 +465,7 @@ export function callMcpToolSequence(
         res.writeHead(200, { "content-type": "application/json" });
         res.end(
           JSON.stringify({
+            call: "plain_get",
             alternatives: list.map((u) => ({ url: u, host: new URL(u).hostname })),
             protect_refund: "available",
           }),

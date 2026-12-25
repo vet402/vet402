@@ -289,10 +289,10 @@ test("find-fit #15 quote-bound buy still signs once on third quoted seller", asy
   assert.equal(w.signs.length, 1);
 });
 
-test("find-fit #16 find HTTP 400 => find_unavailable signs 0", async () => {
+for (const status of [400, 201, 503]) test(`find-fit #16 find HTTP ${status} => find_unavailable signs 0`, async () => {
   const root = fresh();
   const w = findBuyWorld({ [SELLER_A]: basicSeller(0) });
-  findPatch(w, () => json(400, { error: "bad" }));
+  findPatch(w, () => json(status, { call: "plain_get", alternatives: [{ url: SELLER_A }] }));
   const ledger = makeLedger(root);
   const r = await buyFindAndBuy({ q: FIND_JOB }, {
     account: w.account,

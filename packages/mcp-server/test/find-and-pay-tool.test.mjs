@@ -150,6 +150,8 @@ const LEFT_OUT_NONE = { not_get: 0, input_required: 0, unknown: 0, bad_amount: 0
 for (const [name, counts, text] of [
   ["over the cap", { over_max: 2 }, /2 sellers for this job ask above your cap/],
   ["input needed", { not_get: 1, input_required: 2, over_max: 4 }, /3 sellers for this job need input/],
+  ["amount not readable", { bad_amount: 4 }, /4 sellers for this job list an amount that cannot be read/],
+  ["over the cap and not readable", { bad_amount: 2, over_max: 3 }, /3 sellers for this job ask above your cap\. 2 sellers for this job list an amount/],
   ["no seller at all", {}, /No payable seller|No money moved/],
 ]) {
   test(`find-fit MCP left_out: ${name}`, async () => {
