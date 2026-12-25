@@ -194,3 +194,69 @@ jobs:
             gh issue comment "$EXISTING" --body "Green again at ${NOW} UTC: ${SUMMARY}. Closing."
             gh issue close "$EXISTING"
           fi
+
+  # 2026-12-25. GET /api/v1/erc8004/check against Base logs and feedbackURI bytes (scripts/erc8004-check-canary.ts).
+  # No DB, no implementation import — only production JSON vs chain facts. Opens an issue when red, closes on green.
+  erc8004-check-canary:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - name: Cross-check ERC-8004 check API against the chain
+        id: erc8004
+        run: |
+          set +e
+          npx tsx scripts/erc8004-check-canary.ts --out "$RUNNER_TEMP/erc8004-check-canary.json" | tee "$RUNNER_TEMP/erc8004-check-canary.log"
+          RC=${PIPESTATUS[0]}
+          SUMMARY=$(grep -E '^(✔|✖) erc8004-check-canary:' "$RUNNER_TEMP/erc8004-check-canary.log" | tail -1)
+          echo "summary=${SUMMARY:-erc8004-check-canary exited $RC without a summary line}" >> "$GITHUB_OUTPUT"
+          exit "$RC"
+
+      - name: Open or update an alert issue when the check disagrees with the chain
+        if: failure() || cancelled()
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+          SUMMARY: ${{ steps.erc8004.outputs.summary || 'the run was cancelled or timed out before it wrote a summary' }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          set -e
+          TITLE="ERC-8004 check disagrees with the chain (erc8004-check-canary)"
+          EXISTING=$(gh issue list --state open --label erc8004-check-canary --search "\"$TITLE\" in:title" --json number --jq '.[0].number' 2>/dev/null || echo "")
+          NOW=$(date -u +"%Y-%m-%dT%H:%M:%SZ")
+          CLEAN_SUMMARY=$(printf '%s' "$SUMMARY" | tr -d '\000-\037\177' | tr '@' '_' | cut -c1-400)
+          BODY="Red at ${NOW} UTC: ${CLEAN_SUMMARY}
+
+          Run: ${RUN_URL}"
+          if [ -n "$EXISTING" ]; then
+            gh issue comment "$EXISTING" --body "$BODY"
+          else
+            gh label create erc8004-check-canary --color b60205 --description "Daily ERC-8004 check API vs chain cross-check" 2>/dev/null || true
+            gh issue create --title "$TITLE" --label erc8004-check-canary --body "scripts/erc8004-check-canary.ts compares GET /api/v1/erc8004/check with Base Reputation Registry logs. This issue closes itself on the next green run.
+
+          ${BODY}"
+          fi
+
+      - name: Auto-close the alert issue on recovery
+        if: success()
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+          SUMMARY: ${{ steps.erc8004.outputs.summary }}
+        run: |
+          set -e
+          TITLE="ERC-8004 check disagrees with the chain (erc8004-check-canary)"
+          EXISTING=$(gh issue list --state open --label erc8004-check-canary --search "\"$TITLE\" in:title" --json number --jq '.[0].number' 2>/dev/null || echo "")
+          if [ -n "$EXISTING" ]; then
+            NOW=$(date -u +"%Y-%m-%dT%H:%M:%SZ")
+            CLEAN_SUMMARY=$(printf '%s' "$SUMMARY" | tr -d '\000-\037\177' | tr '@' '_' | cut -c1-400)
+            gh issue comment "$EXISTING" --body "Green again at ${NOW} UTC: ${CLEAN_SUMMARY}. Closing."
+            gh issue close "$EXISTING"
+          fi

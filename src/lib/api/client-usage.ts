@@ -154,6 +154,7 @@ export const DISTRIBUTED_CLIENTS = [
  */
 export const SELF_MONITOR_NAMES: readonly string[] = [
   "vet402-surface-consistency-canary",
+  "vet402-erc8004-check-canary",
   "vet402-observatory-bundle",
   "vet402-claims-canary",
   "vet402-observatory-l0",
