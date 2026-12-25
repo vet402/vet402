@@ -8,9 +8,11 @@ import { keccak256, toBytes } from "viem";
 import {
   SECTION_A_ROWS,
   buildErc8004CanaryReport,
+  answerKind,
   classifySectionB,
+  evaluateSectionBStatus,
+  type FetchOutcome,
   isBaseChainName,
-  isRetryableApi,
   type ApiCheckBody,
   type TxRead,
   type UriBytes,
@@ -36,20 +38,20 @@ test("section A — 設計表の件数", () => {
 for (const row of SECTION_A_ROWS) {
   test(`section A — ${row.label}`, () => {
     if (row.expect.kind === "http404") {
-      const pass = evaluateSectionARow(row, { kind: "ok", status: 404, body: { error: "feedback_not_found" } });
+      const pass = evaluateSectionARow(row, { status: 404, body: { error: "feedback_not_found" } });
       assert.equal(pass.tone, "pass");
-      const bad = evaluateSectionARow(row, { kind: "ok", status: 200, body: { verdict: "verified" } });
+      const bad = evaluateSectionARow(row, { status: 200, body: { verdict: "verified" } });
       assert.equal(bad.tone, "red");
       return;
     }
     const pass = evaluateSectionARow(row, {
-      kind: "ok",
+      
       status: 200,
       body: { verdict: row.expect.verdict },
     });
     assert.equal(pass.tone, "pass");
     const bad = evaluateSectionARow(row, {
-      kind: "ok",
+      
       status: 200,
       body: { verdict: "mismatch", reasons: ["amount"] },
     });
@@ -59,7 +61,7 @@ for (const row of SECTION_A_ROWS) {
 
 test("section A — 503 はリトライ後も同じなら警告", () => {
   const row = SECTION_A_ROWS[0]!;
-  const w = evaluateSectionARow(row, { kind: "retry_exhausted", status: 503, body: { error: "chain_unreadable" } });
+  const w = evaluateSectionARow(row, { status: 503, body: { error: "chain_unreadable" } });
   assert.equal(w.tone, "warn");
 });
 
@@ -172,12 +174,6 @@ test("script — 3 秒間隔・--out・erc8004-check import しない", () => {
   }
 });
 
-test("B 404 on chain — 常に赤", async () => {
-  const { evaluateSectionB404 } = await import("@/lib/surface-canary/erc8004");
-  assert.equal(evaluateSectionB404(true).tone, "red");
-  assert.equal(evaluateSectionB404(false).tone, "pass");
-});
-
 // ---- B の表を1行ずつ。自分で確かめられなかった物は pass にしない。 ----
 const JSON_BODY = '{"a":1}';
 const readable: UriBytes = { contentBytes: new TextEncoder().encode(JSON_BODY), gzipPayloadBytes: null, json: { a: 1 }, unreadable: false };
@@ -252,13 +248,6 @@ test("半分の判定は、読めなかった物だけを数える", () => {
   assert.equal(buildErc8004CanaryReport({ sectionA, sectionB: b(8, true), valueMismatchCount: 0 }).ok, true, "ちょうど半分は赤にしない");
 });
 
-test("A — 200 の本文に error が混じっていても、違う verdict は赤", () => {
-  const row = SECTION_A_ROWS[0]!;
-  assert.equal(evaluateSectionARow(row, { kind: "ok", status: 200, body: { verdict: "mismatch", reasons: ["feedback_hash"], error: "chain_unreadable" } }).tone, "red");
-  assert.equal(isRetryableApi(200), false);
-  assert.equal(isRetryableApi(503), true);
-});
-
 test("percent で書いた gzip も、前と後の両方の hash を見る", () => {
   const raw = Buffer.from('{"a":"é"}', "utf8");
   const gz = gzipSync(raw);
@@ -271,8 +260,35 @@ test("percent で書いた gzip も、前と後の両方の hash を見る", () 
   assert.equal(parseDataFeedbackUri("data:application/json,%zz").unreadable, true);
 });
 
-test("A — 500 は誤った答えではなく警告、400 は赤", () => {
-  const row = SECTION_A_ROWS[0]!;
-  assert.equal(evaluateSectionARow(row, { kind: "ok", status: 500, body: {} }).tone, "warn");
-  assert.equal(evaluateSectionARow(row, { kind: "ok", status: 400, body: {} }).tone, "red");
-});
+// ---- 応答の種類 × 期待 の全部の組み合わせ。穴を1つずつ塞がず、表で固定する。 ----
+const V = (verdict: string): ApiCheckBody => ({ verdict });
+const ANSWERS: readonly [string, FetchOutcome, "A-verdict", string, "A-404", string, "B", string][] = [
+  ["つながらない", { status: null, body: null }, "A-verdict", "warn", "A-404", "warn", "B", "warn"],
+  ["429", { status: 429, body: { error: "rate_limited" } }, "A-verdict", "warn", "A-404", "warn", "B", "warn"],
+  ["500 JSON", { status: 500, body: { error: "internal" } }, "A-verdict", "warn", "A-404", "warn", "B", "warn"],
+  ["502 HTML", { status: 502, body: null }, "A-verdict", "warn", "A-404", "warn", "B", "warn"],
+  ["503", { status: 503, body: { error: "chain_unreadable" } }, "A-verdict", "warn", "A-404", "warn", "B", "warn"],
+  ["500 に期待の verdict", { status: 500, body: V("verified") }, "A-verdict", "warn", "A-404", "warn", "B", "warn"],
+  ["200 HTML", { status: 200, body: null }, "A-verdict", "warn", "A-404", "red", "B", "warn"],
+  ["200 期待の verdict", { status: 200, body: V("verified") }, "A-verdict", "pass", "A-404", "red", "B", "verdict"],
+  ["200 違う verdict", { status: 200, body: V("mismatch") }, "A-verdict", "red", "A-404", "red", "B", "verdict"],
+  ["200 違う verdict と error", { status: 200, body: { verdict: "mismatch", error: "chain_unreadable" } }, "A-verdict", "red", "A-404", "red", "B", "verdict"],
+  ["200 unreadable", { status: 200, body: V("unreadable") }, "A-verdict", "warn", "A-404", "red", "B", "verdict"],
+  ["200 verdict 無し", { status: 200, body: {} }, "A-verdict", "red", "A-404", "red", "B", "verdict"],
+  ["404 feedback_not_found", { status: 404, body: { error: "feedback_not_found" } }, "A-verdict", "red", "A-404", "pass", "B", "red"],
+  ["404 別の error", { status: 404, body: { error: "not_found" } }, "A-verdict", "red", "A-404", "red", "B", "red"],
+  ["404 HTML", { status: 404, body: null }, "A-verdict", "red", "A-404", "red", "B", "red"],
+  ["400", { status: 400, body: { error: "invalid_query" } }, "A-verdict", "red", "A-404", "red", "B", "red"],
+];
+const VERIFIED_ROW = SECTION_A_ROWS.find((r) => r.expect.kind === "verdict" && r.expect.verdict === "verified")!;
+const MISSING_ROW = SECTION_A_ROWS.find((r) => r.expect.kind === "http404")!;
+for (const [name, outcome, , onVerdict, , on404, , onB] of ANSWERS) {
+  test(`応答の表 — ${name}: A verdict=${onVerdict} / A 404=${on404} / B=${onB}`, () => {
+    assert.equal(evaluateSectionARow(VERIFIED_ROW, outcome).tone, onVerdict);
+    assert.equal(evaluateSectionARow(MISSING_ROW, outcome).tone, on404);
+    const b = evaluateSectionBStatus(outcome);
+    assert.equal(b === null ? "verdict" : b.tone, onB);
+    if (b) assert.equal(b.unread, b.tone === "warn");
+    if (answerKind(outcome) === "no_answer") assert.deepEqual([onVerdict, on404, onB], ["warn", "warn", "warn"]);
+  });
+}

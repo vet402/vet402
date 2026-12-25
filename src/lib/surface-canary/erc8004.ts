@@ -103,10 +103,14 @@ export type ApiCheckBody = {
   error?: string;
 };
 
-export type FetchOutcome =
-  | { kind: "ok"; status: number; body: ApiCheckBody }
-  | { kind: "retry_exhausted"; status: number; body: ApiCheckBody | null }
-  | { kind: "unreadable"; detail: string };
+/** 1回の問い合わせの結果。status null は、つながらなかった・時間切れ・聞いていない。body null は JSON でない本文。 */
+export type FetchOutcome = { status: number | null; body: ApiCheckBody | null; detail?: string };
+
+/** 応答の種類。何を期待していたかに関係なく、ここだけで決める。 */
+export function answerKind(o: FetchOutcome): "no_answer" | "not_json" | "answer" {
+  if (o.status === null || o.status >= 500 || o.status === 429) return "no_answer";
+  return o.body === null ? "not_json" : "answer";
+}
 
 /** skip: 相手の中身を canary も読めないので、API の「読めない」が正しいかを決められない（比べた件数に入れない）。 */
 export type RowTone = "pass" | "warn" | "red" | "skip";
@@ -257,57 +261,35 @@ export function isBaseChainName(chain: string | null): boolean {
   return chain === null || /^(eip155:8453|8453|base|base-mainnet)$/i.test(chain.trim());
 }
 
-export function isRetryableApi(status: number): boolean {
-  // 状態番号だけで決める。200 の本文に error が混じっていても、verdict はその場で照らす。
-  return status === 503 || status === 504;
+/**
+ * 決まった記録（A）の判定。
+ *   答えが無い（no_answer）                 → warn（どの行でも）
+ *   404 を期待する行                        → 404 + feedback_not_found だけ pass、ほかは red（JSON でない 200 も red）
+ *   verdict を期待する行: 200 で JSON でない → warn、200 で unreadable → warn、200 で期待の verdict → pass、ほかは red
+ */
+export function evaluateSectionARow(row: SectionARow, o: FetchOutcome): SectionAResult {
+  const of = (tone: RowTone, detail: string): SectionAResult => ({ section: "A", row, tone, detail, compared: true });
+  const kind = answerKind(o);
+  const got = `HTTP ${o.status} ${o.body?.verdict ?? o.body?.error ?? "(no JSON)"}`;
+  if (kind === "no_answer") return of("warn", o.detail ?? `HTTP ${o.status}`);
+  if (row.expect.kind === "http404") {
+    return o.status === 404 && o.body?.error === row.expect.error ? of("pass", got) : of("red", `expected 404 ${row.expect.error}, got ${got}`);
+  }
+  if (o.status !== 200) return of("red", `expected ${row.expect.verdict}, got ${got}`);
+  if (kind === "not_json") return of("warn", got);
+  if (o.body?.verdict === row.expect.verdict) return of("pass", got);
+  if (o.body?.verdict === "unreadable") return of("warn", `unreadable ${o.body.unreadable_reason ?? ""}`.trim());
+  return of("red", `expected ${row.expect.verdict}, got ${got}`);
 }
 
-export function evaluateSectionARow(row: SectionARow, outcome: FetchOutcome): SectionAResult {
-  if (outcome.kind === "unreadable") {
-    return { section: "A", row, tone: "warn", detail: outcome.detail, compared: true };
-  }
-  if (outcome.kind === "retry_exhausted") {
-    return {
-      section: "A",
-      row,
-      tone: "warn",
-      detail: `still ${outcome.status} after retries`,
-      compared: true,
-    };
-  }
-  const { status, body } = outcome;
-  if (row.expect.kind === "http404") {
-    if (status === 404 && body.error === row.expect.error) {
-      return { section: "A", row, tone: "pass", detail: "404 feedback_not_found", compared: true };
-    }
-    return {
-      section: "A",
-      row,
-      tone: "red",
-      detail: `expected 404 ${row.expect.error}, got ${status} ${body.error ?? body.verdict ?? "?"}`,
-      compared: true,
-    };
-  }
-  if (status !== 200) {
-    if (status >= 500) {
-      return { section: "A", row, tone: "warn", detail: `HTTP ${status}`, compared: true };
-    }
-    return { section: "A", row, tone: "red", detail: `HTTP ${status}`, compared: true };
-  }
-  const verdict = body.verdict ?? "";
-  if (verdict === row.expect.verdict) {
-    return { section: "A", row, tone: "pass", detail: verdict, compared: true };
-  }
-  if (verdict === "unreadable") {
-    return { section: "A", row, tone: "warn", detail: `unreadable ${body.unreadable_reason ?? ""}`.trim(), compared: true };
-  }
-  return {
-    section: "A",
-    row,
-    tone: "red",
-    detail: `expected ${row.expect.verdict}, got ${verdict}`,
-    compared: true,
-  };
+/** 直近の記録（B）で、verdict を見る前に決まる分。null なら verdict を照らす。 */
+export function evaluateSectionBStatus(o: FetchOutcome): { tone: RowTone; detail: string; unread: boolean } | null {
+  const kind = answerKind(o);
+  if (kind === "no_answer") return { tone: "warn", detail: o.detail ?? `HTTP ${o.status}`, unread: true };
+  if (o.status === 404) return { tone: "red", detail: "HTTP 404 but feedback on chain", unread: false };
+  if (o.status !== 200) return { tone: "red", detail: `HTTP ${o.status}`, unread: false };
+  if (kind === "not_json") return { tone: "warn", detail: "HTTP 200 without JSON", unread: true };
+  return null;
 }
 
 /** API said mismatch/feedback_hash but chain+URI show the hash side is not a real disagreement. */
@@ -401,20 +383,6 @@ export function classifySectionB(args: {
     return of("pass", verdict);
   }
   return of("red", `unexpected verdict ${verdict || "(none)"}`);
-}
-
-export function evaluateSectionB404(onChainPresent: boolean): SectionBResult {
-  if (onChainPresent) {
-    return {
-      section: "B",
-      key: "404",
-      tone: "red",
-      detail: "HTTP 404 but feedback on chain",
-      compared: true,
-      unread: false,
-    };
-  }
-  return { section: "B", key: "404", tone: "pass", detail: "404 without on-chain row", compared: true, unread: false };
 }
 
 export function buildErc8004CanaryReport(input: {

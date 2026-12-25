@@ -14,18 +14,17 @@ import { base } from "viem/chains";
 import { ERC8004_ADDRESSES } from "../src/lib/chain/config";
 import { NEW_FEEDBACK_EVENT } from "../src/lib/chain/erc8004";
 import { safeFetch } from "../src/lib/net/safe-fetch";
-import { isRetryableStatus } from "../src/lib/surface-canary/retry";
 import {
   CHAIN_CAIP,
   FEEDBACK_URI_MAX_BYTES,
   SECTION_A_ROWS,
+  answerKind,
   buildErc8004CanaryReport,
   classifySectionB,
   evaluateSectionARow,
-  evaluateSectionB404,
+  evaluateSectionBStatus,
   formatSummaryLine,
   isBaseChainName,
-  isRetryableApi,
   type ApiCheckBody,
   type FetchOutcome,
   type OnChainFeedback,
@@ -136,49 +135,29 @@ async function loadFeedbackUri(uri: string): Promise<UriBytes> {
 
 /** retryUnreadable: 決まった記録（A）だけ。B で読み直すと 40 件で job の時間を使い切る（読めない答えは本番側にも控えがある）。 */
 async function fetchCheck(agentId: string, client: string, feedbackIndex: string, retryUnreadable: boolean): Promise<FetchOutcome> {
-  const params = new URLSearchParams({
-    chain: CHAIN_CAIP,
-    agentId,
-    client,
-    feedbackIndex,
-  });
+  const params = new URLSearchParams({ chain: CHAIN_CAIP, agentId, client, feedbackIndex });
   const url = `${BASE}/api/v1/erc8004/check?${params.toString()}`;
-  let lastStatus = 0;
-  let lastBody: ApiCheckBody | null = null;
-  for (let attempt = 0; attempt <= MAX_RETRIES; attempt++) {
-    if (pastDeadline()) return { kind: "unreadable", detail: "not asked: past the 20-minute deadline" };
-    let res: Response;
+  let last: FetchOutcome = { status: null, body: null, detail: "not asked: past the 20-minute deadline" };
+  for (let attempt = 0; attempt <= MAX_RETRIES && !pastDeadline(); attempt++) {
+    if (attempt > 0) await sleep(RETRY_WAIT_MS);
     try {
-      res = await pacedFetch(url);
-    } catch (e) {
-      if (attempt >= MAX_RETRIES) return { kind: "unreadable", detail: e instanceof Error ? e.message : "fetch failed" };
-      await sleep(RETRY_WAIT_MS);
-      continue;
-    }
-    let body: ApiCheckBody | null = null;
-    try {
-      body = (await res.json()) as ApiCheckBody;
-    } catch {
-      // 答えの形をしていない（エラー頁など）。判定の誤りとは数えない。
-      if (res.status < 400) return { kind: "unreadable", detail: `HTTP ${res.status} without JSON` };
-      body = null;
-    }
-    lastStatus = res.status;
-    lastBody = body;
-    if (isRetryableStatus(res.status) || isRetryableApi(res.status)) {
-      if (attempt < MAX_RETRIES) {
-        await sleep(RETRY_WAIT_MS);
-        continue;
+      const res = await pacedFetch(url);
+      const text = await res.text();
+      let body: ApiCheckBody | null = null;
+      try {
+        const parsed: unknown = JSON.parse(text);
+        if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) body = parsed as ApiCheckBody;
+      } catch {
+        body = null;
       }
-      return { kind: "retry_exhausted", status: res.status, body };
+      last = { status: res.status, body };
+    } catch (e) {
+      last = { status: null, body: null, detail: e instanceof Error ? e.message : "fetch failed" };
     }
-    if (retryUnreadable && body?.verdict === "unreadable" && attempt < MAX_RETRIES) {
-      await sleep(RETRY_WAIT_MS);
-      continue;
-    }
-    return { kind: "ok", status: res.status, body: body ?? {} };
+    const again = answerKind(last) === "no_answer" || (retryUnreadable && last.body?.verdict === "unreadable");
+    if (!again) break;
   }
-  return { kind: "retry_exhausted", status: lastStatus, body: lastBody };
+  return last;
 }
 
 function logFromArgs(args: Record<string, unknown>, blockNumber: bigint, logIndex: number): OnChainFeedback | null {
@@ -201,6 +180,7 @@ function logFromArgs(args: Record<string, unknown>, blockNumber: bigint, logInde
 
 /** 24 時間前のブロック。数えた数でなく、ブロックの時刻で合わせる（前後 5 分）。合わなければ投げる。 */
 async function blockADayAgo(): Promise<{ from: bigint; tip: bigint }> {
+  if (pastDeadline()) throw new Error("past the 20-minute deadline");
   const head = await rpc.getBlock();
   const target = Number(head.timestamp) - DAY_SEC;
   let back = FIRST_GUESS_BLOCKS_PER_DAY;
@@ -309,39 +289,14 @@ async function runSectionB(): Promise<{ rows: SectionBResult[]; note?: "no_recor
   for (const onChain of records) {
     const key = `${onChain.agentId}/${onChain.client}/#${onChain.feedbackIndex}`;
     const outcome = await fetchCheck(onChain.agentId, onChain.client, onChain.feedbackIndex, false);
-    if (outcome.kind === "unreadable") {
-      rows.push({ section: "B", key, tone: "warn", detail: outcome.detail, compared: true, unread: true });
-      console.log(`  [B] ${key}: warn — ${outcome.detail}`);
+    const early = evaluateSectionBStatus(outcome);
+    if (early || !outcome.body) {
+      const row = early ?? { tone: "warn" as const, detail: "no body", unread: true };
+      rows.push({ section: "B", key, ...row, compared: true, apiVerdict: outcome.body?.verdict });
+      console.log(`  [B] ${key}: ${row.tone} — ${row.detail}`);
       continue;
     }
-    if (outcome.kind === "retry_exhausted") {
-      rows.push({
-        section: "B",
-        key,
-        tone: "warn",
-        detail: `retry exhausted HTTP ${outcome.status}`,
-        compared: true,
-        unread: true,
-        apiVerdict: outcome.body?.verdict,
-      });
-      console.log(`  [B] ${key}: warn — retry exhausted`);
-      continue;
-    }
-    const { status, body } = outcome;
-    if (status === 404) {
-      const ev = evaluateSectionB404(true);
-      rows.push({ ...ev, key });
-      console.log(`  [B] ${key}: ${ev.tone} — ${ev.detail}`);
-      continue;
-    }
-    if (status !== 200) {
-      // 5xx は「答えられなかった」。誤った答えではないので、半分を超えた日だけ赤になる。
-      const tone = status >= 500 ? "warn" : "red";
-      const row: SectionBResult = { section: "B", key, tone, detail: `HTTP ${status}`, compared: true, unread: tone === "warn" };
-      rows.push(row);
-      console.log(`  [B] ${key}: ${tone} — HTTP ${status}`);
-      continue;
-    }
+    const { body } = outcome;
     const uri = await loadFeedbackUri(onChain.feedbackURI);
     const { txHash, chain } = proofTxFromBody(body);
     const txRead = await readTx(txHash, chain);
