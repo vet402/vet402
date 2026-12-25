@@ -1447,6 +1447,46 @@ export const SELLER_RETEST_REQUESTS: readonly SellerRetestRequest[] = [
     expiresOn: "2027-01-25",
     amountUnits: "10000",
   },
+  // StableDomains の売り手がメールで頼んだ2件（2026-12-25 UTC）。URL の query は売り手が書いた物そのまま。
+  // 402 は 2026-12-25 19:0x UTC に未払いで読んだ（Base USDC の exact 1 つ・extra.name "USD Coin" / version "2"）。
+  {
+    id: "stabledomains-2026-12-25-drops-full",
+    requestedOn: "2026-12-25",
+    sellerDomain: "stabledomains.net",
+    url: "https://stabledomains.net/api/v1/drops/full?tld=com&status=available&sort=score&limit=10",
+    method: "GET",
+    network: BASE_CAIP2,
+    payTo: "0xf773ea4A371114f12A4b82B6dE0b5ED3A6e2504B",
+    expiresOn: "2027-01-25",
+    amountUnits: "10000",
+    sendDeclaredQuery: false,
+  },
+  {
+    id: "stabledomains-2026-12-25-valuation",
+    requestedOn: "2026-12-25",
+    sellerDomain: "stabledomains.net",
+    url: "https://stabledomains.net/api/v1/valuation?domain=acme.ai",
+    method: "GET",
+    network: BASE_CAIP2,
+    payTo: "0xf773ea4A371114f12A4b82B6dE0b5ED3A6e2504B",
+    expiresOn: "2027-01-25",
+    amountUnits: "20000",
+    sendDeclaredQuery: false,
+  },
+  // 前の2行は HTTP 503 で届かず、USDC は動いていない。売り手の口への 0.01 USDC の決済が Base で1件成立した後（2026-12-25 17:09 UTC の
+  // メール。取引は Base で読んで確かめた）の買い直し1回。402 の額・payTo・asset は前と同じ。
+  {
+    id: "agenda-2026-12-25-output-verification-r3",
+    requestedOn: "2026-12-25",
+    sellerDomain: "output-verification.agendamcp.dpdns.org",
+    url: "https://output-verification.agendamcp.dpdns.org/v1/agent-output/verification",
+    method: "POST",
+    body: '{"claims":[{"claim_id":"c1","claim":"Fictional report says 120 participants.","support_level":"direct","evidence_ids":["e1"],"supporting_quotes":[{"evidence_id":"e1","quote":"120 participants"}]}],"evidence":[{"evidence_id":"e1","name":"Synthetic source excerpt","source_type":"official_document","content":"102 participants"}]}',
+    network: BASE_CAIP2,
+    payTo: "0x5b5296A3a7bAc0F5F096F93b60C1c121f2e5c663",
+    expiresOn: "2027-01-25",
+    amountUnits: "10000",
+  },
 ];
 
 /** テスト専用の短いリスト（本番依頼と同じ規則・模擬ホスト・9 件）。 */
