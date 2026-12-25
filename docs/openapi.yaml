@@ -3552,6 +3552,25 @@ paths:
             the same asset under two ids on a chain (Stellar USDC as a contract id and as USDC with its
             issuer, XRPL RLUSD as a hex currency code and as RLUSD), either id matches both. An unknown
             symbol is 400 invalid_pay_with with reason unknown_asset_symbol.
+        - in: query
+          name: call
+          required: false
+          schema: { type: string, enum: [plain_get] }
+          description: |
+            Send only with max_usd, pay_network and pay_asset. The only allowed value is plain_get.
+            When call or max_usd is sent, any other value of call, or one of the four left
+            out, is 400 invalid_call_filter with reason. When neither call nor max_usd is
+            sent, find answers as before.
+        - in: query
+          name: max_usd
+          required: false
+          schema: { type: string, pattern: '^\d{1,6}(\.\d{1,6})?$' }
+          description: |
+            A positive decimal USD cap as a string, sent only together with call=plain_get, pay_network and
+            pay_asset. vet402 compares it to the accept amount in the asset base units without floating point.
+            pay_asset must be USDC on Base, Arc, Celo, Arbitrum One or Avalanche C-Chain (6 decimals there), as the
+            symbol or its asset id. Any other asset or chain is reason max_usd_needs_usdc.
+            A value outside the pattern, or zero, is reason invalid_max_usd. Both are 400 invalid_call_filter.
       responses:
         "200":
           description: Ranked alternatives with rule text and license headers.
@@ -3682,8 +3701,25 @@ paths:
                       payable: { type: integer }
                       not_payable: { type: integer }
                       rule: { type: string }
+                  call:
+                    type: string
+                    enum: [plain_get]
+                    description: Echoed when call=plain_get was sent with max_usd, pay_network and pay_asset.
+                  max_usd:
+                    type: string
+                    description: Echoed max_usd from the request when call=plain_get was sent.
+                  left_out:
+                    type: object
+                    description: Counts per reason for listings that fit the job, meet the delivered bar and accept the named asset, but have no row left after call=plain_get and max_usd. Omitted when call is not sent. All zero on an early empty response.
+                    required: [not_get, input_required, unknown, bad_amount, over_max]
+                    properties:
+                      not_get: { type: integer }
+                      input_required: { type: integer }
+                      unknown: { type: integer }
+                      bad_amount: { type: integer }
+                      over_max: { type: integer }
         "400":
-          description: invalid_query, invalid_url or invalid_pay_with.
+          description: invalid_query, invalid_url, invalid_pay_with or invalid_call_filter.
           content:
             application/json:
               schema:
@@ -3697,8 +3733,10 @@ paths:
                       message: { type: string }
                       reason:
                         type: string
-                        description: Present with invalid_pay_with.
-                        enum: [missing_pay_network, missing_pay_asset, unknown_pay_network, invalid_pay_asset, unknown_asset_symbol]
+                        description: Present with invalid_pay_with (the first list) and invalid_call_filter (both lists).
+                        anyOf:
+                          - enum: [missing_pay_network, missing_pay_asset, unknown_pay_network, invalid_pay_asset, unknown_asset_symbol]
+                          - enum: [missing_call, missing_max_usd, invalid_call, invalid_max_usd, max_usd_needs_usdc]
                       documentation: { type: string, format: uri }
         "429": { description: Rate limited }
         "503": { description: Store unavailable }
