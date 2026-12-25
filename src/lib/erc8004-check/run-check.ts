@@ -23,6 +23,7 @@ import {
   extractRollupTransactionProof,
   isVet402WeeklyRollup,
   proofAmountFieldStated,
+  classifyFeedbackUriReadFailure,
   readFeedbackUri,
   type FeedbackUriReader,
   type ProofOfPayment,
@@ -212,8 +213,10 @@ export async function runErc8004Check(
     body = fetched.body;
     contentBytes = fetched.bytes ?? new TextEncoder().encode(body);
     gzipPayloadBytes = fetched.gzipPayloadBytes ?? null;
-    sources.push({ kind: "feedback_uri", detail: Array.from(onchainTextForOutput(log.feedbackURI)).slice(0, 120).join("") });
-  } catch {
+    sources.push({ kind: "feedback_uri", detail: feedbackUriSourceDetail(log.feedbackURI) });
+  } catch (error) {
+    const cause = classifyFeedbackUriReadFailure(error);
+    sources.push({ kind: "feedback_uri", detail: feedbackUriSourceDetail(log.feedbackURI, cause) });
     return baseResult({
       verdict: "unreadable",
       unreadable_reason: "feedback_uri_unreadable",
@@ -276,6 +279,8 @@ export async function runErc8004Check(
   }
 
   if (parsed === null) {
+    const uriSource = sources.find((s) => s.kind === "feedback_uri");
+    if (uriSource) uriSource.detail = feedbackUriSourceDetail(log.feedbackURI, "not_json");
     return baseResult({
       verdict: "unreadable",
       unreadable_reason: "feedback_uri_unreadable",
@@ -642,6 +647,13 @@ function baseResult(args: {
  * 照合に使う元の値は変えず、出力の直前だけで使う。
  */
 const ONCHAIN_TEXT_MAX_CHARS = 256;
+const FEEDBACK_URI_SOURCE_MAX_CHARS = 120;
+
+export function feedbackUriSourceDetail(uri: string, cause?: string): string {
+  const base = Array.from(onchainTextForOutput(uri)).slice(0, FEEDBACK_URI_SOURCE_MAX_CHARS).join("");
+  return cause ? `${base} (${cause})` : base;
+}
+
 export function onchainTextForOutput(raw: string | null | undefined): string {
   if (!raw) return "";
   const flat = raw.replace(/[\p{Cc}\p{Cf}\u2028\u2029]+/gu, " ").replace(/\s+/g, " ").trim();

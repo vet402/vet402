@@ -1,9 +1,9 @@
 // ============================================================
-// FeedbackUriReader、FEEDBACK_URI_MAX_BYTES、assertPublicHttpsUrl、readFeedbackUri、hashFeedbackBody、ProofOfPayment、RollupTransactionRow、isVet402WeeklyRollup、ほか 4 個 を export する。
+// FeedbackUriReader、FEEDBACK_URI_MAX_BYTES、assertPublicHttpsUrl、readFeedbackUri、classifyFeedbackUriReadFailure、hashFeedbackBody、ProofOfPayment、RollupTransactionRow、isVet402WeeklyRollup、ほか 4 個 を export する。
 // 入口: FeedbackUriReader、FEEDBACK_URI_MAX_BYTES、assertPublicHttpsUrl、readFeedbackUri、hashFeedbackBody、ProofOfPayment、RollupTransactionRow、isVet402WeeklyRollup、extractRollupTransactionProof、extractProofOfPayment、declaredAgentPayees、enrichProofFromFeedback。
 // ============================================================
 import { gunzipSync } from "node:zlib";
-import { safeFetch } from "@/lib/net/safe-fetch";
+import { safeFetch, UnsafeTargetError } from "@/lib/net/safe-fetch";
 import { keccak256, toBytes, type Hex } from "viem";
 import { pickRepresentativeTxRow } from "./representative-tx";
 
@@ -103,6 +103,45 @@ async function readCappedBytes(response: Response, cap: number): Promise<Uint8Ar
 
 /** feedbackURI の本文の上限（2026-11-18）。 */
 export const FEEDBACK_URI_MAX_BYTES = 256 * 1024;
+
+export type FeedbackUriReadFailureTag =
+  | "timeout"
+  | "too_large"
+  | "unsupported_scheme"
+  | "blocked_target"
+  | "fetch_failed"
+  | "undecodable"
+  | `http_${number}`;
+
+const HTTP_STATUS_FAIL = /^http_\d{3}$/;
+const URI_BLOCKED_MSG = new Set([
+  "uri_credentials_refused",
+  "uri_port_refused",
+  "uri_host_refused",
+  "uri_ip_literal_refused",
+]);
+const URI_UNDECODABLE_MSG = new Set(["invalid_data_uri", "unsupported_encoding"]);
+const URI_UNSUPPORTED_SCHEME_MSG = new Set(["uri_scheme_refused", "invalid_uri"]);
+
+function isAbortError(error: unknown): boolean {
+  if (error instanceof DOMException && error.name === "AbortError") return true;
+  return error instanceof Error && error.name === "AbortError";
+}
+
+/** readFeedbackUri / defaultFetch が投げた失敗を、API sources に載せる固定語にする（例外文は出さない）。 */
+export function classifyFeedbackUriReadFailure(error: unknown): FeedbackUriReadFailureTag {
+  if (isAbortError(error)) return "timeout";
+  if (error instanceof UnsafeTargetError) return "blocked_target";
+  if (error instanceof Error) {
+    const msg = error.message;
+    if (HTTP_STATUS_FAIL.test(msg)) return msg as FeedbackUriReadFailureTag;
+    if (msg === "too_large") return "too_large";
+    if (URI_UNDECODABLE_MSG.has(msg)) return "undecodable";
+    if (URI_UNSUPPORTED_SCHEME_MSG.has(msg)) return "unsupported_scheme";
+    if (URI_BLOCKED_MSG.has(msg)) return "blocked_target";
+  }
+  return "fetch_failed";
+}
 
 /**
  * feedbackURI はチェーンに誰でも書ける。サーバーが取りに行くのは https の公開の宛先だけ（2026-11-18）。
