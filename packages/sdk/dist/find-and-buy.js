@@ -106,12 +106,6 @@ async function quotePolicyRefusal(url, fetchFn, apiBase, allowWarn, allowUnknown
         return "evidence_unavailable";
     return allowUnknown === true ? null : "resource_uncatalogued";
 }
-function parseProtectRefund(body) {
-    const raw = body.protect_refund ?? body.protectRefund;
-    if (raw === "available" || raw === "none")
-        return raw;
-    return "unknown";
-}
 function quoteFailureReasons(alternatives) {
     if (alternatives.length === 0)
         return ["find_empty"];
@@ -612,7 +606,6 @@ export async function buyFindAndBuy(source, options) {
     const payer = String(options.account.address);
     const jobKey = await findBuyJobKeySha256(payer, source);
     const fetchFn = options.fetch ?? globalThis.fetch;
-    const apiBase = (options.apiUrl ?? DEFAULT_API_URL).replace(/\/$/, "");
     const checkTimeoutMs = options.checkTimeoutMs ?? DEFAULT_SAFE_PAY_CHECK_TIMEOUT_MS;
     const cap = resolveMaxPerTxUsd(options.maxUsd, options.maxPerTxCeilingUsd);
     const quoteBound = options.quoteId !== undefined;
@@ -927,6 +920,5 @@ export async function buyFindAndBuy(source, options) {
     }
 }
 export { createFindBuyQuoteStore };
-export { findBuyCandidates, microsToMaxUsdDecimal, summarizeFindEmptyFromLeftOut } from "./find-buy-candidates.js";
 export { createSessionSpendReserve } from "./session-spend-reserve.js";
 export { maxUsdForMicrosCap, resolveMaxPerTxUsd } from "./find-buy-ceiling.js";

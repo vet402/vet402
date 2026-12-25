@@ -146,31 +146,35 @@ test("#12 find empty => find_empty", async () => {
   assert.equal(out.next_action, "rephrase_job_or_paste_url");
 });
 
-test("find-fit MCP left_out on quote find_empty", async () => {
-  resetSessionSpendForTests();
-  const { env, spendSetup } = setup();
-  const w = findBuyWorld({});
-  const orig = w.fetch;
-  w.fetch = async (input, init) => {
-    const url = String(input instanceof Request ? input.url : input);
-    if (url.includes("/find")) {
-      const { json } = await import("../../sdk/test/_safe-pay-harness.mjs");
-      return json(200, {
-        call: "plain_get",
-        alternatives: [],
-        left_out: { not_get: 0, input_required: 0, unknown: 0, bad_amount: 0, over_max: 2 },
+const LEFT_OUT_NONE = { not_get: 0, input_required: 0, unknown: 0, bad_amount: 0, over_max: 0 };
+for (const [name, counts, text] of [
+  ["over the cap", { over_max: 2 }, /2 sellers for this job ask above your cap/],
+  ["input needed", { not_get: 1, input_required: 2, over_max: 4 }, /3 sellers for this job need input/],
+  ["no seller at all", {}, /No payable seller|No money moved/],
+]) {
+  test(`find-fit MCP left_out: ${name}`, async () => {
+    const { json } = await import("../../sdk/test/_safe-pay-harness.mjs");
+    for (const mode of ["quote", "buy"]) {
+      resetSessionSpendForTests();
+      const { env, spendSetup } = setup();
+      const w = findBuyWorld({});
+      const orig = w.fetch;
+      const left_out = { ...LEFT_OUT_NONE, ...counts };
+      w.fetch = async (input, init) =>
+        String(input instanceof Request ? input.url : input).includes("/find")
+          ? json(200, { call: "plain_get", alternatives: [], left_out })
+          : orig(input, init);
+      const out = await runFindAndPayTool({ q: FIND_Q, mode }, {
+        ...toolDeps(w, { env, spendSetup }),
+        loadSdk: async () => import("../../sdk/dist/index.js"),
       });
+      assert.deepEqual(out.reason_codes, ["find_empty"]);
+      assert.deepEqual(out.left_out, left_out);
+      assert.match(out.summary, text);
+      assert.equal(w.signs.length, 0);
     }
-    return orig(input, init);
-  };
-  const out = await runFindAndPayTool({ q: FIND_Q, mode: "quote" }, {
-    ...toolDeps(w, { env, spendSetup }),
-    loadSdk: async () => import("../../sdk/dist/index.js"),
   });
-  assert.deepEqual(out.reason_codes, ["find_empty"]);
-  assert.equal(out.left_out?.over_max, 2);
-  assert.match(out.summary, /above your cap/);
-});
+}
 
 test("C buy with spend dir off signs 0", async () => {
   resetSessionSpendForTests();

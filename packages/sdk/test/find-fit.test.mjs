@@ -5,7 +5,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { quoteFindAndBuy, buyFindAndBuy } from "../dist/index.js";
-import { microsToMaxUsdDecimal, summarizeFindEmptyFromLeftOut } from "../dist/find-buy-candidates.js";
+import { microsToMaxUsdDecimal } from "../dist/find-buy-candidates.js";
 import { maxUsdForMicrosCap } from "../dist/find-buy-ceiling.js";
 import { USDC, b64, json } from "./_safe-pay-harness.mjs";
 import {
@@ -87,7 +87,7 @@ test("find-fit find sends plain_get max_usd pay_network pay_asset", async () => 
   });
   const u = new URL(w.lastFindUrl());
   assert.equal(u.searchParams.get("call"), "plain_get");
-  assert.equal(u.searchParams.get("max_usd"), microsToMaxUsdDecimal(cap));
+  assert.equal(u.searchParams.get("max_usd"), "0.01");
   assert.equal(u.searchParams.get("pay_network"), "eip155:8453");
   assert.equal(u.searchParams.get("pay_asset")?.toLowerCase(), USDC.toLowerCase());
 });
@@ -348,17 +348,9 @@ test("find-fit #19 news job empty find keeps default reason", async () => {
   });
   assert.equal(w.signs.length, 0);
   assert.deepEqual(r.reasonCodes, ["find_empty"]);
-  assert.equal(summarizeFindEmptyFromLeftOut(r.leftOut), undefined);
 });
 
-test("find-fit left_out hint when input required sellers filtered", () => {
-  const hint = summarizeFindEmptyFromLeftOut({
-    not_get: 1,
-    input_required: 2,
-    unknown: 0,
-    bad_amount: 0,
-    over_max: 0,
-  });
-  assert.match(hint, /3 sellers/);
-  assert.match(hint, /safe_pay/);
+test("find-fit max_usd is an exact decimal string of the micro cap", () => {
+  const cases = [[1n, "0.000001"], [10000n, "0.01"], [10001n, "0.010001"], [100000n, "0.1"], [1000000n, "1"], [10000000n, "10"], [1500000n, "1.5"]];
+  for (const [micros, text] of cases) assert.equal(microsToMaxUsdDecimal(micros), text);
 });

@@ -117,7 +117,6 @@ export declare function quoteFindAndBuy(source: FindBuySource, options: FindAndB
 export declare function buyFindAndBuy(source: FindBuySource, options: FindAndBuyOptions): Promise<FindAndBuyResult>;
 export { createFindBuyQuoteStore, type FindBuyQuoteStore };
 export type { FindLeftOut } from "./find-buy-candidates.js";
-export { findBuyCandidates, microsToMaxUsdDecimal, summarizeFindEmptyFromLeftOut } from "./find-buy-candidates.js";
 export { createSessionSpendReserve, type SessionSpendReserve } from "./session-spend-reserve.js";
 export { maxUsdForMicrosCap, resolveMaxPerTxUsd } from "./find-buy-ceiling.js";
 export type { FindBuySource } from "./find-buy-job.js";

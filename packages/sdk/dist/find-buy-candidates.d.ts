@@ -27,6 +27,4 @@ export type FindBuyCandidatesResult = FindBuyCandidatesOk | {
 };
 /** Micro-USD to a decimal USD string without floating point (10000n → "0.01"). */
 export declare function microsToMaxUsdDecimal(micros: bigint): string;
-/** User-facing hint when find returns no payable rows and left_out explains why. */
-export declare function summarizeFindEmptyFromLeftOut(leftOut: FindLeftOut | undefined): string | undefined;
 export declare function findBuyCandidates(source: FindBuySource, capMicros: bigint, options: FindBuyCandidatesOptions): Promise<FindBuyCandidatesResult>;

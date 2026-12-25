@@ -101,19 +101,6 @@ function parseLeftOut(body: Record<string, unknown>): FindLeftOut | undefined {
   return { not_get, input_required, unknown, bad_amount, over_max };
 }
 
-/** User-facing hint when find returns no payable rows and left_out explains why. */
-export function summarizeFindEmptyFromLeftOut(leftOut: FindLeftOut | undefined): string | undefined {
-  if (leftOut === undefined) return undefined;
-  const blocked = leftOut.input_required + leftOut.unknown + leftOut.not_get;
-  if (blocked > 0) {
-    return `${blocked} sellers for this job need input, are not GET, or have unclear input requirements. List them with find, then buy with safe_pay using the URL and input.`;
-  }
-  if (leftOut.over_max > 0) {
-    return `${leftOut.over_max} sellers for this job ask above your cap.`;
-  }
-  return undefined;
-}
-
 export async function findBuyCandidates(
   source: FindBuySource,
   capMicros: bigint,
