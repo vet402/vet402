@@ -11,6 +11,8 @@ const TEST_PK = "0xac0974bec39a17e36ba4a6b4d238ff944bacb478cbed5efcae784d7bf4f2f
 const BASE = "eip155:8453";
 const ARB = "eip155:42161";
 const CELO = "eip155:42220";
+const ARB_USDC = "0xaf88d065e77c8cC2239327C5EDb3A432268e5831";
+const OWN_CHAIN_WALL_MAX = "250000";
 
 if (!TEST_DB) {
   test("l1 own_chain (skipped: TEST_DATABASE_URL not set)", { skip: true }, () => {});
@@ -19,17 +21,15 @@ if (!TEST_DB) {
   process.env.DATABASE_URL = TEST_DB;
 
   test("L1 own_chain lane", async (t) => {
-    const { runL1Batch } = await import("@/lib/observatory/l1-runner");
-    const { syncCatalog } = await import("@/lib/observatory/catalog-sync");
-    const { runL0ProbeBatch } = await import("@/lib/observatory/probe-runner");
-    const { parseCatalogItem } = await import("@/lib/observatory/catalog-source");
-    const { BASE_USDC } = await import("@/lib/observatory/x402-payer");
-    const { OWN_CHAIN_SELECTION, OWN_CHAIN_LIFETIME_MAX_UNITS } = await import("@/lib/observatory/l1-own-chain");
-    const { getDb } = await import("@/lib/db/client");
-    const { sql } = await import("drizzle-orm");
-    const db = getDb()!;
-
-    const ENV = ["OBSERVATORY_L1_ENABLED", "OBSERVATORY_WALLET_PRIVATE_KEY", "L1_OWN_CHAIN_REBUY", "L1_REFRESH_MAX_PER_DAY", "L1_REFRESH_MAX_USD_PER_DAY"] as const;
+    const ENV = [
+      "OBSERVATORY_L1_ENABLED",
+      "OBSERVATORY_WALLET_PRIVATE_KEY",
+      "L1_OWN_CHAIN_REBUY",
+      "L1_REFRESH_MAX_PER_DAY",
+      "L1_REFRESH_MAX_USD_PER_DAY",
+      "OBSERVATORY_ARBITRUM_L1_ENABLED",
+      "ARBITRUM_RPC_URL",
+    ] as const;
     const saved = Object.fromEntries(ENV.map((k) => [k, process.env[k]]));
     t.after(() => {
       for (const k of ENV) {
@@ -42,6 +42,17 @@ if (!TEST_DB) {
     process.env.OBSERVATORY_WALLET_PRIVATE_KEY = TEST_PK;
     process.env.L1_REFRESH_MAX_PER_DAY = "0";
     process.env.L1_REFRESH_MAX_USD_PER_DAY = "0";
+    process.env.ARBITRUM_RPC_URL = "http://127.0.0.1:9/arbitrum-own-chain-test";
+
+    const { runL1Batch } = await import("@/lib/observatory/l1-runner");
+    const { syncCatalog } = await import("@/lib/observatory/catalog-sync");
+    const { runL0ProbeBatch } = await import("@/lib/observatory/probe-runner");
+    const { parseCatalogItem } = await import("@/lib/observatory/catalog-source");
+    const { BASE_USDC } = await import("@/lib/observatory/x402-payer");
+    const { OWN_CHAIN_SELECTION, OWN_CHAIN_LIFETIME_MAX_UNITS } = await import("@/lib/observatory/l1-own-chain");
+    const { getDb } = await import("@/lib/db/client");
+    const { sql } = await import("drizzle-orm");
+    const db = getDb()!;
 
     type Listing = {
       url: string;
@@ -58,6 +69,7 @@ if (!TEST_DB) {
     let tx = 0;
     const wallFor = (map: Map<string, Listing>) => {
       const signed: { url: string; network: string | null }[] = [];
+      let unpaidFetchCount = 0;
       const fetchImpl = async (url: string, init?: RequestInit) => {
         const headers = new Headers(init?.headers);
         const sig = headers.get("PAYMENT-SIGNATURE") ?? headers.get("X-PAYMENT");
@@ -65,6 +77,7 @@ if (!TEST_DB) {
           ? (JSON.parse(Buffer.from(sig, "base64").toString("utf8")) as { accepted?: { network?: string } })
           : null;
         if (sig) signed.push({ url, network: decoded?.accepted?.network ?? null });
+        else if (map.has(url)) unpaidFetchCount += 1;
         const l = map.get(url);
         if (!l) return new Response("nope", { status: 404 });
         if (!sig) {
@@ -101,7 +114,12 @@ if (!TEST_DB) {
           },
         });
       };
-      return { fetchImpl, signed, signCount: () => signed.length };
+      return {
+        fetchImpl,
+        signed,
+        signCount: () => signed.length,
+        unpaidFetchCount: () => unpaidFetchCount,
+      };
     };
 
     async function truncate() {
@@ -137,6 +155,40 @@ if (!TEST_DB) {
       return String(r.id);
     }
 
+    /** カタログ同期に載せない delisted 行だけ足す（complete 同期で本題の掲載が delist されないように）。 */
+    async function forceL0Pass(resourceUrl: string) {
+      const id = await epId(resourceUrl);
+      await db.execute(sql`
+        UPDATE x402_l0_probes SET verdict = 'pass', price_consistent = true, fail_reason = NULL
+        WHERE endpoint_id = ${id}::uuid`);
+    }
+
+    async function seedProvenPayTo(payTo: string) {
+      const histUrl = `https://proven-${payTo.slice(2, 10)}.example/hist`;
+      await db.execute(sql`
+        INSERT INTO x402_endpoints (resource_key, resource_url, source, method, network, pay_to, price_amount, price_asset, raw_accepts, status)
+        VALUES (
+          ${histUrl},
+          ${histUrl},
+          'seller_well_known',
+          'GET',
+          ${BASE},
+          ${payTo},
+          '1000',
+          ${BASE_USDC},
+          ${JSON.stringify([{ scheme: "exact", network: BASE, amount: "1000", asset: BASE_USDC, payTo }])}::jsonb,
+          'delisted'
+        )`);
+      const histId = await epId(histUrl);
+      for (const daysAgo of [20, 10, 1]) {
+        await db.execute(sql`
+          INSERT INTO x402_l1_purchases (endpoint_id, status, payer, network, asset, pay_to, amount_units, spent_units,
+            http_status_paid, payload_non_empty, attempted_at)
+          VALUES (${histId}::uuid, 'settled', 'seed', ${BASE}, ${BASE_USDC}, ${payTo}, '10000', '10000', 200, true,
+                  now() - make_interval(days => ${daysAgo}))`);
+      }
+    }
+
     async function addPurchase(
       url: string,
       opts: { daysAgo: number; network: string | null; status?: string; selection?: string; blindUntil?: Date },
@@ -170,6 +222,18 @@ if (!TEST_DB) {
           ORDER BY pu.attempted_at ASC`),
       );
 
+    await t.test("402 が 0.25 ちょうど・実績あり → 署名 1 回", async () => {
+      await truncate();
+      const L: Listing = { url: url("wall-cap"), payTo: pay(20), amount: OWN_CHAIN_WALL_MAX, wallAmount: OWN_CHAIN_WALL_MAX };
+      await seedListings([L]);
+      await seedProvenPayTo(L.payTo);
+      await addPurchase(L.url, { daysAgo: 5, network: ARB });
+      const w = wallFor(new Map([[L.url, L]]));
+      await run(w);
+      assert.equal(w.signCount(), 1);
+      assert.equal(w.signed[0]?.network, BASE);
+    });
+
     await t.test("Arbitrum で届いた・Base 0 → Base で own_chain", async () => {
       await truncate();
       const L: Listing = { url: url("arb-buy"), payTo: pay(1), amount: "10000" };
@@ -195,7 +259,7 @@ if (!TEST_DB) {
       assert.equal((await ownRows()).length, 1);
     });
 
-    await t.test("Base 3 日前に失敗・Celo 5 日前 → 対象外", async () => {
+    await t.test("Base 3 日前に失敗・Celo 5 日前 → 402 も取りに行かない", async () => {
       await truncate();
       const L: Listing = { url: url("base-fail"), payTo: pay(3), amount: "12000" };
       await seedListings([L]);
@@ -204,6 +268,19 @@ if (!TEST_DB) {
       const w = wallFor(new Map([[L.url, L]]));
       await run(w);
       assert.equal((await ownRows()).length, 0);
+      assert.equal(w.signCount(), 0);
+      assert.equal(w.unpaidFetchCount(), 0);
+    });
+
+    await t.test("掲載 network base・Base 3 日前に失敗・Celo 5 日前 → 402 も取りに行かない", async () => {
+      await truncate();
+      const L: Listing = { url: url("base-slug"), payTo: pay(19), amount: "12000", network: "base" };
+      await seedListings([L]);
+      await addPurchase(L.url, { daysAgo: 3, network: "base", status: "settle_failed" });
+      await addPurchase(L.url, { daysAgo: 5, network: CELO });
+      const w = wallFor(new Map([[L.url, L]]));
+      await run(w);
+      assert.equal(w.unpaidFetchCount(), 0);
       assert.equal(w.signCount(), 0);
     });
 
@@ -282,29 +359,91 @@ if (!TEST_DB) {
       assert.equal(w.signCount(), 0);
     });
 
-    await t.test("402 が 0.26 → 署名しない", async () => {
+    await t.test("402 が 0.26・実績あり・売り手実績あり・共通上限 $1 → 署名しない", async () => {
       await truncate();
       const L: Listing = { url: url("wall-high"), payTo: pay(11), amount: "10000", wallAmount: "260000" };
       await seedListings([L]);
+      await forceL0Pass(L.url);
+      await seedProvenPayTo(L.payTo);
       await addPurchase(L.url, { daysAgo: 5, network: ARB });
       const w = wallFor(new Map([[L.url, L]]));
       await run(w);
       assert.equal(w.signCount(), 0);
     });
 
-    await t.test("402 に Base が無い → 署名しない", async () => {
+    await t.test("Arbitrum 枠 on・402 が Arbitrum だけ → 署名しない", async () => {
+      process.env.OBSERVATORY_ARBITRUM_L1_ENABLED = "true";
       await truncate();
       const L: Listing = {
         url: url("arb-only-wall"),
         payTo: pay(12),
         amount: "10000",
-        wallAccepts: [{ scheme: "exact", network: ARB, amount: "10000", asset: BASE_USDC, payTo: pay(12), maxTimeoutSeconds: 60 }],
+        wallAccepts: [
+          {
+            scheme: "exact",
+            network: ARB,
+            amount: "10000",
+            asset: ARB_USDC,
+            payTo: pay(12),
+            maxTimeoutSeconds: 60,
+            extra: { name: "USD Coin", version: "2" },
+          },
+        ],
       };
       await seedListings([L]);
       await addPurchase(L.url, { daysAgo: 5, network: CELO });
       const w = wallFor(new Map([[L.url, L]]));
-      await run(w);
+      await runL1Batch({
+        getPayerUsdcBalance: async () => 10_000_000_000n,
+        limit: 50,
+        fetchImpl: w.fetchImpl,
+        batchBudgetMs: 120_000,
+      });
       assert.equal(w.signCount(), 0);
+      delete process.env.OBSERVATORY_ARBITRUM_L1_ENABLED;
+    });
+
+    await t.test("Arbitrum 枠 on・402 に Arbitrum と Base → Base で署名 1 回", async () => {
+      process.env.OBSERVATORY_ARBITRUM_L1_ENABLED = "true";
+      await truncate();
+      const pt = pay(21);
+      const L: Listing = {
+        url: url("arb-base-wall"),
+        payTo: pt,
+        amount: "10000",
+        wallAccepts: [
+          {
+            scheme: "exact",
+            network: ARB,
+            amount: "10000",
+            asset: ARB_USDC,
+            payTo: pt,
+            maxTimeoutSeconds: 60,
+            extra: { name: "USD Coin", version: "2" },
+          },
+          {
+            scheme: "exact",
+            network: BASE,
+            amount: "10000",
+            asset: BASE_USDC,
+            payTo: pt,
+            maxTimeoutSeconds: 60,
+            extra: { name: "USD Coin", version: "2" },
+          },
+        ],
+      };
+      await seedListings([L]);
+      await addPurchase(L.url, { daysAgo: 5, network: ARB });
+      const w = wallFor(new Map([[L.url, L]]));
+      await runL1Batch({
+        getPayerUsdcBalance: async () => 10_000_000_000n,
+        limit: 50,
+        fetchImpl: w.fetchImpl,
+        batchBudgetMs: 120_000,
+      });
+      assert.equal(w.signCount(), 1);
+      assert.equal(w.signed[0]?.network, BASE);
+      delete process.env.OBSERVATORY_ARBITRUM_L1_ENABLED;
     });
 
     await t.test("通算残り 0.01・掲載 0.02 は買わない、安い方は買う", async () => {

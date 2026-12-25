@@ -201,6 +201,48 @@ if (!TEST_DB) {
       }
     });
 
+    async function insertPurchase(
+      epId: string,
+      opts: { daysAgo: number; network: string; status?: string },
+    ) {
+      const db = getDb()!;
+      await db.execute(sql`
+        INSERT INTO x402_l1_purchases (endpoint_id, status, payer, network, asset, pay_to, amount_units, spent_units,
+          http_status_paid, payload_non_empty, attempted_at)
+        SELECT ${epId}::uuid, ${opts.status ?? "settled"}, 'seed', ${opts.network}, ${BASE_USDC}, pay_to, ${AMOUNT}, ${AMOUNT},
+               200, true, now() - make_interval(days => ${opts.daysAgo})
+        FROM x402_endpoints WHERE id = ${epId}::uuid`);
+    }
+
+    await t.test("dup: Base 1 日前 eip155:8453 → already_purchased", async () => {
+      __setDbForTests(drizzle(postgres(TEST_DB, { max: 2, onnotice: () => {} }), { schema }));
+      const epId = await seedEndpoint("https://reserve-dup-caip.example/x");
+      await insertPurchase(epId, { daysAgo: 1, network: BASE });
+      const db = getDb()!;
+      const r = await reserveSpendForTests({ db, ...ownArgs(epId) });
+      assert.equal(r.ok, false);
+      if (!r.ok) assert.equal(r.reason, "already_purchased");
+    });
+
+    await t.test("dup: Base 1 日前 network base 表記 → already_purchased", async () => {
+      __setDbForTests(drizzle(postgres(TEST_DB, { max: 2, onnotice: () => {} }), { schema }));
+      const epId = await seedEndpoint("https://reserve-dup-slug.example/x");
+      await insertPurchase(epId, { daysAgo: 1, network: "base" });
+      const db = getDb()!;
+      const r = await reserveSpendForTests({ db, ...ownArgs(epId) });
+      assert.equal(r.ok, false);
+      if (!r.ok) assert.equal(r.reason, "already_purchased");
+    });
+
+    await t.test("dup: Base 31 日前なら予約できる", async () => {
+      __setDbForTests(drizzle(postgres(TEST_DB, { max: 2, onnotice: () => {} }), { schema }));
+      const epId = await seedEndpoint("https://reserve-dup-old.example/x");
+      await insertPurchase(epId, { daysAgo: 31, network: BASE });
+      const db = getDb()!;
+      const r = await reserveSpendForTests({ db, ...ownArgs(epId) });
+      assert.equal(r.ok, true);
+    });
+
     await t.test("unproven の枠で断られた予約は own_chain 池を増やさない", async () => {
       __setDbForTests(drizzle(postgres(TEST_DB, { max: 2, onnotice: () => {} }), { schema }));
       const epId = await seedEndpoint("https://reserve-unproven.example/x");

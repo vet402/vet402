@@ -138,7 +138,7 @@ import { PAY_SKILLS_SOURCE, paySkillsExampleBody } from "./pay-skills-listings";
 import { paidResponseFingerprintRecord } from "./paid-response-fingerprint";
 import { requestBodyRecord } from "./request-body";
 import { publicPurchaseVisible } from "./blind";
-import { deliveredHttpOnlyPredicate, deliveredPredicate, isDeliveryHttp } from "./delivery";
+import { deliveredHttpOnlyPredicate, isDeliveryHttp } from "./delivery";
 import {
   OWN_CHAIN_BASE_NETWORK_WINDOW_DAYS,
   OWN_CHAIN_DELIVERY_WINDOW_DAYS,
@@ -2916,7 +2916,7 @@ export function l1TargetsSqlBuilders(ctx: L1TargetsSqlContext) {
     WITH other_delivered AS (
       SELECT pu.endpoint_id, min(pu.attempted_at) AS oldest_other_delivered_at
       FROM x402_l1_purchases pu
-      WHERE ${sql.raw(deliveredPredicate("pu"))}
+      WHERE ${sql.raw(deliveredHttpOnlyPredicate("pu"))}
         AND ${sql.raw(publicPurchaseVisible("pu"))}
         AND pu.attempted_at > now() - make_interval(days => ${OWN_CHAIN_DELIVERY_WINDOW_DAYS})
         AND pu.network IS NOT NULL AND pu.network <> ''
