@@ -76,6 +76,23 @@ export const L0_SIBLING_PROBE_RULES_ROW = { version: "2026-12-24.2", effectiveAt
  */
 export const L2_BINARY_DECLARATION_RULES_ROW = { version: "2026-12-24.3", effectiveAtUtc: "2026-12-24T14:00:00.000Z" } as const;
 
+/**
+ * 2026-12-26.1  別チェーンの掲載に記録されたが、この掲載の network と pay_to で届いた購入を L1 に数える。
+ * L2 は兄弟配達と同じ読み方。根拠は購入が記録されている掲載を指す。
+ */
+export const CROSS_NETWORK_PURCHASE_RULES_ROW = { version: "2026-12-26.1", effectiveAtUtc: "2026-12-26T02:00:00.000Z" } as const;
+
+export const CROSS_NETWORK_PURCHASES_ACTIVE_SINCE_MS = Date.parse(CROSS_NETWORK_PURCHASE_RULES_ROW.effectiveAtUtc);
+
+/** 別チェーンの掲載に記録された購入を読み始める時刻（判定の rulesAt）。 */
+export function crossNetworkPurchasesActiveAt(
+  at: Date,
+  release: Integrity13Release | null = INTEGRITY_1_3_RELEASE,
+): boolean {
+  const t = at.getTime();
+  return Number.isFinite(t) && t >= CROSS_NETWORK_PURCHASES_ACTIVE_SINCE_MS;
+}
+
 export const LATER_RULES_ROWS: readonly { version: string; effectiveAtUtc: string }[] = [
   { version: "2026-12-08.1", effectiveAtUtc: "2026-12-08T00:00:00.000Z" },
   ASYNC_RESULT_RULES_ROW,
@@ -86,6 +103,7 @@ export const LATER_RULES_ROWS: readonly { version: string; effectiveAtUtc: strin
   L2_SIBLING_DELIVERY_RULES_ROW,
   L0_SIBLING_PROBE_RULES_ROW,
   L2_BINARY_DECLARATION_RULES_ROW,
+  CROSS_NETWORK_PURCHASE_RULES_ROW,
 ];
 
 /** 2026-12-08.2 の発効（ミリ秒）。取りに行って届いた 202 を数え始める時刻・cron が取りに行き始める時刻。 */

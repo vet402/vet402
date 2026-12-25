@@ -130,9 +130,77 @@ function rowsFrom(raw: unknown): Record<string, unknown>[] {
 }
 
 /** 例のクエリ経路: 購入行の pay_to が出品と同じときだけ数える（EVM は大小無視）。無ければ数えない。 */
-function purchasePayToMatchesListingSql(alias: string, listingPayTo: string): SQL {
+export function purchasePayToMatchesListingSql(alias: string, listingPayTo: string): SQL {
   return sql`${sql.raw(alias)}.pay_to IS NOT NULL AND (CASE WHEN ${sql.raw(alias)}.pay_to ~* '^0x' THEN lower(${sql.raw(alias)}.pay_to) ELSE ${sql.raw(alias)}.pay_to END)
     = (CASE WHEN ${listingPayTo} ~* '^0x' THEN lower(${listingPayTo}) ELSE ${listingPayTo} END)`;
+}
+
+/** 購入行の network と pay_to が、この掲載の network と pay_to と同じときだけ（2026-12-26・別チェーンの掲載に記録された購入）。 */
+export function purchaseNetworkPayToMatchesListingSql(alias: string, listingNetwork: string, listingPayTo: string): SQL {
+  return sql`${sql.raw(alias)}.network = ${listingNetwork} AND ${purchasePayToMatchesListingSql(alias, listingPayTo)}`;
+}
+
+/**
+ * L1 購入行を読む掲載の範囲（2026-12-16 の兄弟・2026-12-21 の例クエリ・2026-12-26 の別チェーンの掲載）。
+ * purchaseRowEndpointScopeSql / fetchL1WindowPurchaseRows / fetchLastDeliveredPurchaseRow / seller-facts の 5 か所が同じ物を使う。
+ */
+export type L1PurchaseEndpointScope = {
+  ownEndpointId: string;
+  /** 同じ resource_id・掲載と同じ network と pay_to */
+  resourceIdSiblingIds: readonly string[];
+  /** 同じ resource_id・掲載と違う network。行は掲載の network と pay_to に合う配達だけ */
+  crossNetworkSiblingIds: readonly string[];
+  exampleQuerySiblingIds: readonly string[];
+  listingNetwork: string | null;
+  listingPayTo: string | null;
+};
+
+/** この出品自身の行と、兄弟・別チェーン・例クエリの行（OR）。 */
+export function purchaseRowEndpointScopeSql(alias: string, scope: L1PurchaseEndpointScope): SQL {
+  const parts: SQL[] = [sql`${sql.raw(alias)}.endpoint_id = ${scope.ownEndpointId}::uuid`];
+  if (scope.resourceIdSiblingIds.length > 0) {
+    parts.push(
+      sql`(${endpointIdInSql(sql.raw(`${alias}.endpoint_id`), scope.resourceIdSiblingIds)} AND ${sql.raw(deliveredPredicate(alias))})`,
+    );
+  }
+  if (
+    scope.crossNetworkSiblingIds.length > 0 &&
+    typeof scope.listingNetwork === "string" &&
+    scope.listingNetwork !== "" &&
+    typeof scope.listingPayTo === "string" &&
+    scope.listingPayTo !== ""
+  ) {
+    parts.push(
+      sql`(${endpointIdInSql(sql.raw(`${alias}.endpoint_id`), scope.crossNetworkSiblingIds)} AND ${sql.raw(deliveredPredicate(alias))} AND ${purchaseNetworkPayToMatchesListingSql(alias, scope.listingNetwork, scope.listingPayTo)})`,
+    );
+  }
+  if (scope.exampleQuerySiblingIds.length > 0) {
+    parts.push(endpointIdInSql(sql.raw(`${alias}.endpoint_id`), scope.exampleQuerySiblingIds));
+  }
+  return sql`(${sql.join(parts, sql` OR `)})`;
+}
+
+/** 兄弟と別チェーンの掲載だけ（自身・例クエリは含めない）。L2 の窓の外の読み用。 */
+export function purchaseSiblingRowScopeSql(alias: string, scope: L1PurchaseEndpointScope): SQL {
+  const parts: SQL[] = [];
+  if (scope.resourceIdSiblingIds.length > 0) {
+    parts.push(
+      sql`(${endpointIdInSql(sql.raw(`${alias}.endpoint_id`), scope.resourceIdSiblingIds)} AND ${sql.raw(deliveredPredicate(alias))})`,
+    );
+  }
+  if (
+    scope.crossNetworkSiblingIds.length > 0 &&
+    typeof scope.listingNetwork === "string" &&
+    scope.listingNetwork !== "" &&
+    typeof scope.listingPayTo === "string" &&
+    scope.listingPayTo !== ""
+  ) {
+    parts.push(
+      sql`(${endpointIdInSql(sql.raw(`${alias}.endpoint_id`), scope.crossNetworkSiblingIds)} AND ${sql.raw(deliveredPredicate(alias))} AND ${purchaseNetworkPayToMatchesListingSql(alias, scope.listingNetwork, scope.listingPayTo)})`,
+    );
+  }
+  if (parts.length === 0) return sql`false`;
+  return sql`(${sql.join(parts, sql` OR `)})`;
 }
 
 export async function fetchL1WindowPurchaseRows(
@@ -153,13 +221,21 @@ export async function fetchL1WindowPurchaseRows(
     siblingsIncludeFailuresIds?: readonly string[];
     /** 例のクエリの依頼行を読むとき、購入行 pay_to がこの出品 pay_to と一致する行だけ。 */
     exampleQueryListingPayTo?: string | null;
+    /** 同じ resource・同じ network の兄弟（従来）。未指定時は endpointIds から own 以外をここに入れる。 */
+    resourceIdSiblingIds?: readonly string[];
+    /** 別チェーンの掲載。配達かつ購入の network/pay_to が出品と一致する行だけ。 */
+    crossNetworkSiblingIds?: readonly string[];
+    listingNetwork?: string | null;
+    listingPayTo?: string | null;
   } = {},
 ): Promise<Record<string, unknown>[]> {
   const ids = typeof endpointIds === "string" ? [endpointIds] : [...new Set(endpointIds)];
   const own = opts.siblingsDeliveredOnlyFor;
   if (ids.length > 1 && own) {
     const includeFailures = new Set((opts.siblingsIncludeFailuresIds ?? []).filter((id) => id !== own));
-    const siblings = ids.filter((id) => id !== own && !includeFailures.has(id));
+    const resourceSiblings = new Set(opts.resourceIdSiblingIds ?? ids.filter((id) => id !== own && !includeFailures.has(id)));
+    const crossNetwork = new Set((opts.crossNetworkSiblingIds ?? []).filter((id) => id !== own && !includeFailures.has(id)));
+    const siblings = [...resourceSiblings];
     const failureSiblings = ids.filter((id) => includeFailures.has(id));
     const cols = purchaseColumnsFor(endpointIds);
     const siblingSelect =
@@ -169,6 +245,22 @@ export async function fetchL1WindowPurchaseRows(
         UNION ALL
         (SELECT ${cols}, p.attempted_at AS ord_at, p.id AS ord_id
          FROM x402_l1_purchases p WHERE ${endpointIdInSql(sql`p.endpoint_id`, siblings)} AND ${sql.raw(deliveredPredicate("p"))}
+           AND p.attempted_at > now() - ${WINDOW_INTERVAL}
+           AND ${sql.raw(publicPurchaseVisible("p"))}
+         ORDER BY p.attempted_at DESC, p.id DESC LIMIT ${L1_WINDOW_PURCHASE_LIMIT})`;
+    const crossNetworkSelect =
+      crossNetwork.size === 0 ||
+      typeof opts.listingNetwork !== "string" ||
+      opts.listingNetwork === "" ||
+      typeof opts.listingPayTo !== "string" ||
+      opts.listingPayTo === ""
+        ? sql``
+        : sql`
+        UNION ALL
+        (SELECT ${cols}, p.attempted_at AS ord_at, p.id AS ord_id
+         FROM x402_l1_purchases p WHERE ${endpointIdInSql(sql`p.endpoint_id`, [...crossNetwork])}
+           AND ${sql.raw(deliveredPredicate("p"))}
+           AND ${purchaseNetworkPayToMatchesListingSql("p", opts.listingNetwork, opts.listingPayTo)}
            AND p.attempted_at > now() - ${WINDOW_INTERVAL}
            AND ${sql.raw(publicPurchaseVisible("p"))}
          ORDER BY p.attempted_at DESC, p.id DESC LIMIT ${L1_WINDOW_PURCHASE_LIMIT})`;
@@ -195,6 +287,7 @@ export async function fetchL1WindowPurchaseRows(
            AND ${sql.raw(publicPurchaseVisible("p"))}
          ORDER BY p.attempted_at DESC, p.id DESC LIMIT ${L1_WINDOW_PURCHASE_LIMIT})
         ${siblingSelect}
+        ${crossNetworkSelect}
         ${failureSelect}
       ) u
       ORDER BY u.ord_at DESC, u.ord_id DESC
@@ -218,11 +311,19 @@ export async function fetchL1WindowPurchaseRows(
  * 2026-12-09.1: 取りに行って届き、結果の本文に L2 を当てた 202（raw_response_meta.l2 がある）は読む（seller-facts isL2ReadableDelivery と同じ）。
  * 無ければ null。
  */
-export async function fetchLastDeliveredPurchaseRow(db: Db, endpointIds: PurchaseEndpointIds): Promise<Record<string, unknown> | null> {
+export async function fetchLastDeliveredPurchaseRow(
+  db: Db,
+  endpointIds: PurchaseEndpointIds,
+  scope?: L1PurchaseEndpointScope,
+): Promise<Record<string, unknown> | null> {
+  const siblingScope = scope && typeof endpointIds !== "string";
+  const endpointWhere = siblingScope
+    ? purchaseSiblingRowScopeSql("p", scope)
+    : endpointIdInSql(sql`p.endpoint_id`, endpointIds);
   const rows = rowsFrom(
     await db.execute(sql`
     SELECT ${purchaseColumnsFor(endpointIds)}
-    FROM x402_l1_purchases p WHERE ${endpointIdInSql(sql`p.endpoint_id`, endpointIds)}
+    FROM x402_l1_purchases p WHERE ${endpointWhere}
       AND (${sql.raw(deliveredHttpOnlyPredicate())}
            OR (${sql.raw(asyncResultDeliveredPredicate())} AND jsonb_typeof(raw_response_meta->'l2') = 'object'
                AND coalesce(raw_response_meta->'l2'->>'reason', '') <> 'async_result_shape_unverified'))

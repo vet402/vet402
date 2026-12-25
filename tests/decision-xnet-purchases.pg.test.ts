@@ -1,0 +1,214 @@
+// ============================================================
+// 別チェーンの掲載に記録された購入（2026-12-26.1・briefs/xnet-purchase.design.md の表）。
+//
+// Run: TEST_DATABASE_URL=postgres://localhost/<test db> \
+//   npx tsx --test --test-force-exit --test-concurrency=2 tests/decision-xnet-purchases.pg.test.ts
+// ============================================================
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { assertTestDatabaseIsNotProduction } from "./helpers/pg-test-guard";
+
+const TEST_DB = process.env.TEST_DATABASE_URL;
+
+if (!TEST_DB) {
+  test("decision xnet purchases (skipped: TEST_DATABASE_URL not set)", { skip: true }, () => {});
+} else {
+  assertTestDatabaseIsNotProduction(TEST_DB);
+  process.env.DATABASE_URL = TEST_DB;
+
+  test("cross-network purchase rows", async (t) => {
+    const { getDb } = await import("@/lib/db/client");
+    const schema = await import("@/lib/db/schema");
+    const { sql } = await import("drizzle-orm");
+    const { loadSellerFacts } = await import("@/lib/decision/seller-facts");
+    const { decide, invalidateDecisionCache } = await import("@/lib/decision/decide");
+    const db = getDb()!;
+    await db.execute(sql`TRUNCATE x402_endpoints, x402_l0_probes, x402_l1_purchases`);
+
+    const CELO = "eip155:42220";
+    const BASE = "eip155:8453";
+    const PAY = "0x20faaca5f980e29639a0fcc6dca6988e18ed333b";
+    const OTHER_PAY = "0x" + "b".repeat(40);
+    const hoursAgo = (h: number) => new Date(Date.now() - h * 3_600_000);
+    let seq = 0;
+
+    const mkEndpoint = async (
+      resourceId: string,
+      source: string,
+      over: { payTo?: string | null; network?: string | null; resourceId?: string | null } = {},
+    ) => {
+      seq++;
+      const rid = over.resourceId === undefined ? resourceId : over.resourceId;
+      const [ep] = await db
+        .insert(schema.x402Endpoints)
+        .values({
+          resourceKey: `xnet-${resourceId.slice(0, 6)}.example/api`,
+          resourceUrl: `https://xnet-${resourceId.slice(0, 6)}.example/api`,
+          canonicalUrl: `https://xnet-${resourceId.slice(0, 6)}.example/api`,
+          resourceId: rid,
+          source,
+          network: over.network === undefined ? CELO : over.network,
+          method: "POST",
+          payTo: over.payTo === undefined ? PAY : over.payTo,
+          status: "active",
+        })
+        .returning();
+      return ep.id as string;
+    };
+
+    const mkSettled200 = async (
+      endpointId: string,
+      h: number,
+      over: { network?: string; payTo?: string; blindUntil?: Date | null; httpStatusPaid?: number } = {},
+    ) => {
+      seq++;
+      await db.insert(schema.x402L1Purchases).values({
+        endpointId,
+        attemptedAt: hoursAgo(h),
+        status: "settled",
+        httpStatusPaid: over.httpStatusPaid ?? 200,
+        payloadNonEmpty: true,
+        txHash: `0x${seq.toString(16).padStart(64, "0")}`,
+        network: over.network ?? CELO,
+        payTo: over.payTo ?? PAY,
+        asset: "0xceba9300f2b948710d2653dd7b07f33a8b32118c",
+        amountUnits: "1000",
+        blindUntil: over.blindUntil ?? null,
+      });
+    };
+
+    const probePass = async (ep: string) => {
+      for (const hr of [1, 3, 5]) {
+        await db.insert(schema.x402L0Probes).values({
+          endpointId: ep,
+          probedAt: hoursAgo(hr),
+          verdict: "pass",
+          method: "GET",
+          dialect: "x402v2",
+          httpStatus: 402,
+          has402Challenge: true,
+          acceptsValid: true,
+          priceConsistent: true,
+          metadataConsistent: true,
+        } as never);
+      }
+    };
+
+    const rid = (c: string) => c.repeat(64);
+    const RULES_AT = new Date("2026-12-26T03:00:00.000Z");
+    const siblingOpts = { includeSiblingPurchases: true as const, rulesAt: RULES_AT };
+    const decidePayer = async (id: string) => {
+      invalidateDecisionCache();
+      const d = await decide({
+        role: "payer",
+        observatoryId: id,
+        operatorBlacklist: false,
+        skipScore: true,
+        rulesAt: RULES_AT,
+      });
+      assert.ok(d);
+      return d;
+    };
+
+    await t.test("Celo 0件: Base 掲載下の Celo・同 payTo・届いた → L1 に数える", async () => {
+      const celo = await mkEndpoint(rid("1"), "celo_discovery", { network: CELO });
+      const base = await mkEndpoint(rid("1"), "vet402_evm_lane", { network: BASE });
+      await probePass(celo);
+      await mkSettled200(base, 4, { network: CELO });
+      const loaded = await loadSellerFacts(celo, siblingOpts);
+      assert.ok(loaded);
+      assert.equal(loaded.facts.l1.n_settled, 1);
+      const d = await decidePayer(celo);
+      assert.ok(!d.reason_codes.includes("l1_not_attempted"));
+    });
+
+    await t.test("Celo 0件: Base 下に Base の購入だけ → 数えない", async () => {
+      const celo = await mkEndpoint(rid("2"), "celo_discovery", { network: CELO });
+      const base = await mkEndpoint(rid("2"), "vet402_evm_lane", { network: BASE });
+      await mkSettled200(base, 4, { network: BASE });
+      const loaded = await loadSellerFacts(celo, siblingOpts);
+      assert.ok(loaded);
+      assert.equal(loaded.facts.l1.n_settled, 0);
+    });
+
+    await t.test("Celo 0件: Base 下に Celo・別 payTo → 数えない", async () => {
+      const celo = await mkEndpoint(rid("3"), "celo_discovery", { network: CELO });
+      const base = await mkEndpoint(rid("3"), "vet402_evm_lane", { network: BASE });
+      await mkSettled200(base, 4, { network: CELO, payTo: OTHER_PAY });
+      const loaded = await loadSellerFacts(celo, siblingOpts);
+      assert.ok(loaded);
+      assert.equal(loaded.facts.l1.n_settled, 0);
+    });
+
+    await t.test("Celo 0件: Base 下に Celo・届かなかった → 数えない", async () => {
+      const celo = await mkEndpoint(rid("4"), "celo_discovery", { network: CELO });
+      const base = await mkEndpoint(rid("4"), "vet402_evm_lane", { network: BASE });
+      await mkSettled200(base, 4, { network: CELO, httpStatusPaid: 500 });
+      const loaded = await loadSellerFacts(celo, siblingOpts);
+      assert.ok(loaded);
+      assert.equal(loaded.facts.l1.n_settled, 0);
+    });
+
+    await t.test("Celo に届いたあり + Base 下の古い Celo 届いた → 両方数え、L2 は自分優先", async () => {
+      const celo = await mkEndpoint(rid("5"), "celo_discovery", { network: CELO });
+      const base = await mkEndpoint(rid("5"), "vet402_evm_lane", { network: BASE });
+      await mkSettled200(celo, 2, { network: CELO });
+      await mkSettled200(base, 8, { network: CELO });
+      const loaded = await loadSellerFacts(celo, siblingOpts);
+      assert.ok(loaded);
+      assert.equal(loaded.facts.l1.n_settled, 2);
+      assert.ok(loaded.lastAttempt.at, "最新試行は自分の新しい配達（h=2）");
+      const ownTs = hoursAgo(2).toISOString();
+      assert.ok(loaded.lastAttempt.at! >= ownTs.slice(0, 19), `lastAttempt=${loaded.lastAttempt.at}`);
+    });
+
+    await t.test("Celo 最新が失敗 + Base 下 Celo 届いた → 自分の失敗は残る", async () => {
+      const celo = await mkEndpoint(rid("6"), "celo_discovery", { network: CELO });
+      const base = await mkEndpoint(rid("6"), "vet402_evm_lane", { network: BASE });
+      await mkSettled200(celo, 2, { network: CELO, httpStatusPaid: 500 });
+      await mkSettled200(base, 6, { network: CELO });
+      const loaded = await loadSellerFacts(celo, siblingOpts);
+      assert.ok(loaded);
+      assert.equal(loaded.facts.l1.n_settled, 2);
+      assert.equal(loaded.lastAttempt.status, "settled");
+      assert.ok(loaded.lastAttempt.at, "最新試行は自分の失敗（h=2）が区切りとして残る");
+    });
+
+    await t.test("Base: Celo 掲載下の Base 購入 → 数える（対称）", async () => {
+      const celo = await mkEndpoint(rid("7"), "celo_discovery", { network: CELO });
+      const base = await mkEndpoint(rid("7"), "vet402_evm_lane", { network: BASE });
+      await mkSettled200(celo, 5, { network: BASE });
+      const loaded = await loadSellerFacts(base, siblingOpts);
+      assert.ok(loaded);
+      assert.equal(loaded.facts.l1.n_settled, 1);
+    });
+
+    await t.test("resource_id 無し → 自分だけ", async () => {
+      const a = await mkEndpoint(rid("8"), "celo_discovery", { resourceId: null, network: CELO });
+      const b = await mkEndpoint(rid("8"), "vet402_evm_lane", { resourceId: null, network: BASE });
+      await mkSettled200(b, 3, { network: CELO });
+      const loaded = await loadSellerFacts(a, siblingOpts);
+      assert.ok(loaded);
+      assert.equal(loaded.facts.l1.n_settled, 0);
+    });
+
+    await t.test("盲検中の行 → 見せない", async () => {
+      const celo = await mkEndpoint(rid("9"), "celo_discovery", { network: CELO });
+      const base = await mkEndpoint(rid("9"), "vet402_evm_lane", { network: BASE });
+      await mkSettled200(base, 3, { network: CELO, blindUntil: new Date(Date.now() + 86_400_000) });
+      const loaded = await loadSellerFacts(celo, siblingOpts);
+      assert.ok(loaded);
+      assert.equal(loaded.facts.l1.n_settled, 0);
+    });
+
+    await t.test("根拠 URL は購入が記録されている掲載を指す", async () => {
+      const celo = await mkEndpoint(rid("a"), "celo_discovery", { network: CELO });
+      const base = await mkEndpoint(rid("a"), "vet402_evm_lane", { network: BASE });
+      await probePass(celo);
+      await mkSettled200(base, 4, { network: CELO });
+      const loaded = await loadSellerFacts(celo, siblingOpts);
+      assert.ok(loaded?.verifiedTerms);
+      assert.equal(loaded.siblingEvidenceEndpointIds?.verifiedTerms, base);
+    });
+  });
+}

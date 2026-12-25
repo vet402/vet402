@@ -152,7 +152,11 @@ export type RecordPage = {
 export function parseRecordPage(html: string): RecordPage | null {
   const ps = /Published state:\s*(?:<[^>]*>\s*)*(?:<svg[\s\S]*?<\/svg>)?\s*([a-z]+)/i.exec(html);
   const cap = html.indexOf("L1 purchase history, newest first</caption>");
-  const noPurchases = html.includes("No paid purchases recorded for this endpoint yet");
+  const noPurchases =
+    html.includes("No paid purchases recorded for this endpoint yet") ||
+    html.includes(
+      "vet402 bought this URL on this network, and the purchase is recorded under another listing of the same URL.",
+    );
   if (!ps && cap < 0 && !noPurchases) return null; // 記録頁の形をしていない
   const rows: RecordRow[] = [];
   if (cap >= 0) {

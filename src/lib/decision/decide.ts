@@ -445,6 +445,8 @@ export type DecideRequest = (
        * MCP の route は外へ出ない約束なので必ず true で呼ぶ。既存の HTTP の route は渡さない（動きは変わらない）。
        */
       skipScore?: boolean;
+      /** 規則の基準時刻（省略時は decide の現在時刻）。loadSellerFacts の rulesAt に渡す。 */
+      rulesAt?: Date;
     }
   | { role: "payee"; observatoryId: string; payerId: string; operatorBlacklist: boolean }
 ) & {
@@ -492,7 +494,8 @@ export async function decide(req: DecideRequest): Promise<DecisionResult | null>
   };
   const tOutcomes = req.missTiming ? performance.now() : 0;
   // 2026-12-16: 判定だけ、同じ resource_id で pay_to・network が同じ兄弟行の購入も L1 に数える（L2 はこの行だけ）。
-  const loaded = await loadSellerFacts(req.observatoryId, { includeSiblingPurchases: true });
+  const rulesAt = req.role === "payer" && req.rulesAt ? req.rulesAt : new Date();
+  const loaded = await loadSellerFacts(req.observatoryId, { includeSiblingPurchases: true, rulesAt });
   if (req.missTiming) req.missTiming.db_outcomes = performance.now() - tOutcomes;
   if (!loaded) return null;
   const subject = subjectOf(loaded);

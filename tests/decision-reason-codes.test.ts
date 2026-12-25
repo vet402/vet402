@@ -108,7 +108,9 @@ test("版: Integrity 1.3 は 2026-12-05 より前 2026-11-30.1、以後 2026-12-
   assert.equal(rulesVersionAt(new Date("2026-12-24T12:00:00.000Z")), "2026-12-24.2");
   assert.equal(rulesVersionAt(new Date("2026-12-24T13:59:59.999Z")), "2026-12-24.2");
   assert.equal(rulesVersionAt(new Date("2026-12-24T14:00:00.000Z")), "2026-12-24.3");
-  assert.equal(rulesVersionAt(new Date("2030-01-01T00:00:00.000Z")), "2026-12-24.3");
+  assert.equal(rulesVersionAt(new Date("2026-12-26T01:59:59.999Z")), "2026-12-24.3");
+  assert.equal(rulesVersionAt(new Date("2026-12-26T02:00:00.000Z")), "2026-12-26.1");
+  assert.equal(rulesVersionAt(new Date("2030-01-01T00:00:00.000Z")), "2026-12-26.1");
 });
 
 // ------------------------------------------------------------------

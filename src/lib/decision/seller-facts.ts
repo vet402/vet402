@@ -57,7 +57,14 @@ import { toIsoUtc } from "@/lib/util/iso-utc";
 import { logServerErrorSafe } from "@/lib/util/log-safe";
 import { paytoChangeSignalsOf, type PaytoChangeSignals } from "./payto-change";
 import type { Dialect, Evidence, L2Status, OfferStability, SellerFacts, VerifiedPayTo, VerifiedTerms } from "./types";
-import { endpointIdInSql, fetchL1WindowPurchaseRows, fetchLastDeliveredPurchaseRow, purchaseInputFromL1WindowRow } from "./l1-window-purchases";
+import {
+  endpointIdInSql,
+  fetchL1WindowPurchaseRows,
+  fetchLastDeliveredPurchaseRow,
+  purchaseInputFromL1WindowRow,
+  purchaseRowEndpointScopeSql,
+  type L1PurchaseEndpointScope,
+} from "./l1-window-purchases";
 import {
   coerceRetestExampleCandidates,
   retestExampleQueryEnabled,
@@ -65,6 +72,7 @@ import {
   SELLER_RETEST_REQUEST_SOURCE,
 } from "./retest-example-query";
 import type { L1Timeline } from "./rules";
+import { crossNetworkPurchasesActiveAt } from "./rules-version";
 import { parseL2Detail, type PurchaseInput, type SellerRowView } from "./purchase-input";
 import { pickL0Probes, siblingL0EndpointMatchSql, type L0SiblingProbeMaterial } from "./l0-sibling";
 export { parseL2Detail, type PurchaseInput, type SellerRowView };
@@ -1139,6 +1147,8 @@ export type LoadSellerFactsOptions = {
    * L2 は既定 false（この行だけ）。true のとき、自身の届いた行が 1 つも無いときだけ兄弟の match を読む（2026-12-24）。
    */
   includeSiblingPurchases?: boolean;
+  /** 規則 2026-12-26.1 の別チェーン購入。省略時は new Date()。 */
+  rulesAt?: Date;
 };
 
 /**
@@ -1211,6 +1221,8 @@ async function loadL0ProbeMaterialForEndpoint(
 export async function loadSellerFacts(endpointUuid: string, opts: LoadSellerFactsOptions = {}): Promise<SellerFactsLoaded | null> {
   const db = getDb();
   if (!db) return null;
+  const rulesAt = opts.rulesAt ?? new Date();
+  const crossNetPurchasesActive = crossNetworkPurchasesActiveAt(rulesAt);
   const eps = rowsOf<{
     id: string;
     resource_id: string | null;
@@ -1225,6 +1237,7 @@ export async function loadSellerFacts(endpointUuid: string, opts: LoadSellerFact
     declared_input: unknown | null;
     listing_status: string | null;
     purchase_endpoint_ids: string[] | null;
+    cross_network_purchase_endpoint_ids: string[] | null;
     retest_example_candidates: unknown;
     resource_key: string | null;
     source: string | null;
@@ -1244,7 +1257,41 @@ export async function loadSellerFacts(endpointUuid: string, opts: LoadSellerFact
                             AND ${sql.raw(publicPurchaseVisible("pu"))}) DESC NULLS LAST,
                         s.id
                LIMIT ${PURCHASE_SIBLING_LIMIT}
-             )` : sql`NULL::text[]`} AS purchase_endpoint_ids
+             ) AS purchase_endpoint_ids
+             ${
+               crossNetPurchasesActive
+                 ? sql`, ARRAY(
+               SELECT s.id::text FROM x402_endpoints s
+               WHERE s.resource_id = x402_endpoints.resource_id
+                 AND x402_endpoints.resource_id IS NOT NULL
+                 AND x402_endpoints.network IS NOT NULL
+                 AND x402_endpoints.pay_to IS NOT NULL
+                 AND s.id <> x402_endpoints.id
+                 AND s.network IS DISTINCT FROM x402_endpoints.network
+                 AND EXISTS (
+                   SELECT 1 FROM x402_l1_purchases pu
+                   WHERE pu.endpoint_id = s.id
+                     AND pu.network = x402_endpoints.network
+                     AND pu.pay_to IS NOT NULL
+                     AND (CASE WHEN pu.pay_to ~* '^0x' THEN lower(pu.pay_to) ELSE pu.pay_to END)
+                       = (CASE WHEN x402_endpoints.pay_to ~* '^0x' THEN lower(x402_endpoints.pay_to) ELSE x402_endpoints.pay_to END)
+                     AND ${sql.raw(deliveredPredicate("pu"))}
+                     AND ${sql.raw(publicPurchaseVisible("pu"))}
+                 )
+               ORDER BY (
+                 SELECT max(pu.attempted_at) FROM x402_l1_purchases pu
+                 WHERE pu.endpoint_id = s.id
+                   AND pu.network = x402_endpoints.network
+                   AND pu.pay_to IS NOT NULL
+                   AND (CASE WHEN pu.pay_to ~* '^0x' THEN lower(pu.pay_to) ELSE pu.pay_to END)
+                     = (CASE WHEN x402_endpoints.pay_to ~* '^0x' THEN lower(x402_endpoints.pay_to) ELSE x402_endpoints.pay_to END)
+                   AND ${sql.raw(deliveredPredicate("pu"))}
+                   AND ${sql.raw(publicPurchaseVisible("pu"))}
+               ) DESC NULLS LAST, s.id
+               LIMIT ${PURCHASE_SIBLING_LIMIT}
+             ) AS cross_network_purchase_endpoint_ids`
+                 : sql``
+             }` : sql`NULL::text[] AS purchase_endpoint_ids`}
              ${
                opts.includeSiblingPurchases === true && retestExampleQueryEnabled()
                  ? sql`, (
@@ -1319,24 +1366,33 @@ export async function loadSellerFacts(endpointUuid: string, opts: LoadSellerFact
     }
   }
   // 自分は必ず入れる（resource_id 等が無い出品は配列が空）。
+  const crossNetworkSiblingIds =
+    crossNetPurchasesActive && Array.isArray(ep.cross_network_purchase_endpoint_ids)
+      ? ep.cross_network_purchase_endpoint_ids.filter((id) => id !== ep.id)
+      : [];
   const purchaseEndpointIds = [
-    ...new Set([ep.id, ...(Array.isArray(ep.purchase_endpoint_ids) ? ep.purchase_endpoint_ids : []), ...exampleQuerySiblingIds]),
+    ...new Set([
+      ep.id,
+      ...(Array.isArray(ep.purchase_endpoint_ids) ? ep.purchase_endpoint_ids : []),
+      ...crossNetworkSiblingIds,
+      ...exampleQuerySiblingIds,
+    ]),
   ];
   const exampleQuerySiblingSet = new Set(exampleQuerySiblingIds);
-  const resourceIdSiblingIds = purchaseEndpointIds.filter((id) => id !== ep.id && !exampleQuerySiblingSet.has(id));
-  // 2026-12-16: 同じ resource_id の兄弟は配達だけ。2026-12-21: 例のクエリの依頼行は失敗も読む。
+  const resourceIdSiblingIds = (
+    Array.isArray(ep.purchase_endpoint_ids) ? ep.purchase_endpoint_ids : []
+  ).filter((id) => id !== ep.id && !exampleQuerySiblingSet.has(id));
+  const purchaseScope: L1PurchaseEndpointScope = {
+    ownEndpointId: ep.id,
+    resourceIdSiblingIds,
+    crossNetworkSiblingIds,
+    exampleQuerySiblingIds,
+    listingNetwork: ep.network ?? null,
+    listingPayTo: ep.pay_to ?? null,
+  };
   const purchaseEp = (alias: string) => {
     if (purchaseEndpointIds.length <= 1) return endpointIdInSql(sql.raw(`${alias}.endpoint_id`), purchaseEndpointIds);
-    const parts = [sql`${sql.raw(alias)}.endpoint_id = ${ep.id}::uuid`];
-    if (resourceIdSiblingIds.length > 0) {
-      parts.push(
-        sql`(${endpointIdInSql(sql.raw(`${alias}.endpoint_id`), resourceIdSiblingIds)} AND ${sql.raw(deliveredPredicate(alias))})`,
-      );
-    }
-    if (exampleQuerySiblingIds.length > 0) {
-      parts.push(endpointIdInSql(sql.raw(`${alias}.endpoint_id`), exampleQuerySiblingIds));
-    }
-    return sql`(${sql.join(parts, sql` OR `)})`;
+    return purchaseRowEndpointScopeSql(alias, purchaseScope);
   };
 
   const probeRowsP = db.execute(sql`
@@ -1353,6 +1409,10 @@ export async function loadSellerFacts(endpointUuid: string, opts: LoadSellerFact
     siblingsDeliveredOnlyFor: ep.id,
     siblingsIncludeFailuresIds: exampleQuerySiblingIds,
     exampleQueryListingPayTo: exampleQuerySiblingIds.length > 0 ? ep.pay_to : null,
+    resourceIdSiblingIds,
+    crossNetworkSiblingIds,
+    listingNetwork: ep.network ?? null,
+    listingPayTo: ep.pay_to ?? null,
   });
   // 2026-12-22 費用の第2段 P2: 記録頁の判定カードでは、本体が同じ文で読んだ分類（この出品 1 つだけのとき）を使う。
   const prefetchedSides = prefetchedRecordSides(purchaseEndpointIds);
@@ -1559,17 +1619,18 @@ export async function loadSellerFacts(endpointUuid: string, opts: LoadSellerFact
   }
   const siblingDeclaredSchemaByEndpointId: Record<string, unknown | null> = {};
   let lastSiblingL2DeliveryOutsideWindow: PurchaseInput | null = null;
-  if (opts.includeSiblingPurchases === true && resourceIdSiblingIds.length > 0) {
+  const l2SiblingEndpointIds = [...resourceIdSiblingIds, ...crossNetworkSiblingIds];
+  if (opts.includeSiblingPurchases === true && l2SiblingEndpointIds.length > 0) {
     const schemaRows = rowsOf<{ id: string; declared_schema: unknown | null }>(
       await db.execute(sql`
         SELECT id::text AS id, declared_schema
         FROM x402_endpoints
-        WHERE ${endpointIdInSql(sql`x402_endpoints.id`, resourceIdSiblingIds)}
+        WHERE ${endpointIdInSql(sql`x402_endpoints.id`, l2SiblingEndpointIds)}
       `),
     );
     for (const r of schemaRows) siblingDeclaredSchemaByEndpointId[r.id] = r.declared_schema ?? null;
     if (!ownHasAnyDelivered(purchases, lastDeliveryOutsideWindow)) {
-      const row = await fetchLastDeliveredPurchaseRow(db, resourceIdSiblingIds);
+      const row = await fetchLastDeliveredPurchaseRow(db, l2SiblingEndpointIds, purchaseScope);
       lastSiblingL2DeliveryOutsideWindow = row ? purchaseInputFromL1WindowRow(row, sides, ep.id) : null;
     }
   }

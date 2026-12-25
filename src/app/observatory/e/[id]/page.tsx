@@ -20,7 +20,7 @@ import { getRecordPageDataCached } from "@/lib/observatory/record-page-cached-re
 import { explorerTxUrl, receiptNetwork, paymentChainLabel } from "@/lib/observatory/chains";
 import RecordSubscribe from "@/components/site/RecordSubscribe";
 import { SellerVerdictCard } from "@/components/site/verdict/SellerVerdictCard";
-import { readRecordPageCheck } from "@/lib/verdict/record-page-check";
+import { readRecordPageCheck, siblingPurchaseListingIdFromCheck } from "@/lib/verdict/record-page-check";
 import { declaredUsdcAmount } from "@/lib/verdict/card-data";
 import { VerdictWord, ProbeTimeline, SettleGauge, type L0Verdict } from "@/components/site/Figures";
 import { WideColumn } from "@/components/site/WideColumn";
@@ -211,6 +211,8 @@ export default async function ObservatoryEndpointPage({ params, searchParams }: 
     // 2026-12-22 費用の第2段 P2: 本体で読んだ出品の行と分類をカードの読みへ渡す（同じ読みを 2 本省く・値は同じ）。
     prefetch: data.cardPrefetch,
   });
+  const purchaseRecordedUnderSiblingId =
+    purchases.length === 0 ? siblingPurchaseListingIdFromCheck(initialCheck, endpoint.id) : null;
   const breadcrumb = breadcrumbJsonLd([
     { name: "Home", path: "/" },
     { name: "Observatory", path: "/observatory" },
@@ -444,9 +446,19 @@ export default async function ObservatoryEndpointPage({ params, searchParams }: 
           <span>L1: real purchases</span>
         </h2>
         {purchases.length === 0 ? (
-          <p className="doc-p text-brand-lift">
-            No paid purchases recorded for this endpoint yet.
-          </p>
+          purchaseRecordedUnderSiblingId ? (
+            <p className="doc-p text-brand-lift">
+              vet402 bought this URL on this network, and the purchase is recorded under another listing of the same URL.{" "}
+              <Link href={`/observatory/e/${purchaseRecordedUnderSiblingId}`} className="underline">
+                See that purchase
+              </Link>
+              .
+            </p>
+          ) : (
+            <p className="doc-p text-brand-lift">
+              No paid purchases recorded for this endpoint yet.
+            </p>
+          )
         ) : (
           <>
             {/* 2026-09-04 外部監査 E・P0-3: この行は settled だけを出していた。
