@@ -8,11 +8,6 @@ export type SiteUpdate = {
   href: string;
 };
 
-const DIAGNOSE_DOCS_HREF = `/docs/api#${apiEndpointId(
-  "GET",
-  "/api/v1/diagnose?url=https%3A%2F%2Fseller.example%2Fpaid",
-)}`;
-
 const PRESIGN_DOCS_HREF = `/docs/api#${apiEndpointId("POST", "/api/v1/check/presign")}`;
 const MCP_PACKAGE_HREF = "https://www.npmjs.com/package/@vet402/mcp-server";
 
