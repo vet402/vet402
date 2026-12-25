@@ -2,13 +2,15 @@ import Link from "next/link";
 import { logServerErrorSafe } from "@/lib/util/log-safe";
 import { STATUS_GLOSS } from "@/lib/sellers/fix-modes";
 import {
+  getExchangeRetestSectionCached,
   getSellerRetestSectionCached,
+  SELLER_RETEST_LABEL_SENTENCE_EXCHANGE,
   type RetestPurchaseOutcome,
   type RetestRequestWithOutcomes,
 } from "@/lib/observatory/seller-retest-public";
 
 /**
- * 売り手頁の「測り直しの申し込み」（2026-12-06）。申し込みの無い host には何も出さない。
+ * 売り手頁の「測り直しの申し込み」と交換の申し出（2026-12-06・2026-12-26 exchange-label）。
  * メールの文面・異議の中身は出さない。tx は記録頁が盲検の規則で出すので、ここはリンクだけ。
  */
 
@@ -38,48 +40,76 @@ export function retestNoPurchaseSentence(r: Pick<RetestRequestWithOutcomes, "exp
     : `No public result yet. The request is open until ${r.expiresOn}.`;
 }
 
+function RetestRequestList({
+  rows,
+  today,
+}: {
+  rows: RetestRequestWithOutcomes[];
+  today: string;
+}) {
+  return (
+    <ul className="mt-3 space-y-4">
+      {rows.map((r) => (
+        <li key={r.id}>
+          <p className="doc-p">
+            Requested <time dateTime={r.requestedOn}>{r.requestedOn}</time>: <code>{r.method}</code>{" "}
+            <code className="[overflow-wrap:anywhere]">{r.displayUrl}</code>
+          </p>
+          {r.purchases.length === 0 ? (
+            <p className="doc-p text-brand-lift">{retestNoPurchaseSentence(r, today)}</p>
+          ) : (
+            <ul className="mt-1 list-disc pl-6">
+              {r.purchases.map((p) => (
+                <li key={`${p.endpointId}:${p.attemptedAt}`} className="doc-p">
+                  <time dateTime={p.attemptedAt}>{utcMinute(p.attemptedAt)}</time>: {retestOutcomeSentence(p)}{" "}
+                  <Link prefetch={false} href={`/observatory/e/${p.endpointId}`} className="underline">
+                    Record
+                  </Link>
+                </li>
+              ))}
+            </ul>
+          )}
+        </li>
+      ))}
+    </ul>
+  );
+}
+
 export default async function RetestRequestsSection({ host }: { host: string }) {
-  let rows: RetestRequestWithOutcomes[];
+  let sellerRows: RetestRequestWithOutcomes[] = [];
+  let exchangeRows: RetestRequestWithOutcomes[] = [];
   try {
-    rows = await getSellerRetestSectionCached(host);
+    sellerRows = await getSellerRetestSectionCached(host);
   } catch (error) {
     logServerErrorSafe("sellers.retest-requests-section", error);
-    return null;
   }
-  if (rows.length === 0) return null;
+  try {
+    exchangeRows = await getExchangeRetestSectionCached(host);
+  } catch (error) {
+    logServerErrorSafe("sellers.exchange-retest-requests-section", error);
+  }
+  if (sellerRows.length === 0 && exchangeRows.length === 0) return null;
   const today = new Date().toISOString().slice(0, 10);
   return (
-    <section className="mx-auto mt-8 max-w-[70ch]" id="retest-requests">
-      <h2 className="doc-h2">Re-measure requests from this seller</h2>
-      <p className="doc-p">
-        The seller asked vet402 to buy these URLs again. Each request is listed in the public repository, and each purchase
-        links to its record.
-        {rows.some((r) => r.displayUrl.includes("{payer}")) ? <> In a URL, {"{payer}"} stands for the vet402 wallet that pays.</> : null}
-      </p>
-      <ul className="mt-3 space-y-4">
-        {rows.map((r) => (
-          <li key={r.id}>
-            <p className="doc-p">
-              Requested <time dateTime={r.requestedOn}>{r.requestedOn}</time>: <code>{r.method}</code>{" "}
-              <code className="[overflow-wrap:anywhere]">{r.displayUrl}</code>
-            </p>
-            {r.purchases.length === 0 ? (
-              <p className="doc-p text-brand-lift">{retestNoPurchaseSentence(r, today)}</p>
-            ) : (
-              <ul className="mt-1 list-disc pl-6">
-                {r.purchases.map((p) => (
-                  <li key={`${p.endpointId}:${p.attemptedAt}`} className="doc-p">
-                    <time dateTime={p.attemptedAt}>{utcMinute(p.attemptedAt)}</time>: {retestOutcomeSentence(p)}{" "}
-                    <Link prefetch={false} href={`/observatory/e/${p.endpointId}`} className="underline">
-                      Record
-                    </Link>
-                  </li>
-                ))}
-              </ul>
-            )}
-          </li>
-        ))}
-      </ul>
-    </section>
+    <>
+      {sellerRows.length > 0 ? (
+        <section className="mx-auto mt-8 max-w-[70ch]" id="retest-requests">
+          <h2 className="doc-h2">Re-measure requests from this seller</h2>
+          <p className="doc-p">
+            The seller asked vet402 to buy these URLs again. Each request is listed in the public repository, and each purchase
+            links to its record.
+            {sellerRows.some((r) => r.displayUrl.includes("{payer}")) ? <> In a URL, {"{payer}"} stands for the vet402 wallet that pays.</> : null}
+          </p>
+          <RetestRequestList rows={sellerRows} today={today} />
+        </section>
+      ) : null}
+      {exchangeRows.length > 0 ? (
+        <section className="mx-auto mt-8 max-w-[70ch]" id="exchange-retest-requests">
+          <h2 className="doc-h2">Purchases vet402 offered this seller</h2>
+          <p className="doc-p">{SELLER_RETEST_LABEL_SENTENCE_EXCHANGE}</p>
+          <RetestRequestList rows={exchangeRows} today={today} />
+        </section>
+      ) : null}
+    </>
   );
 }

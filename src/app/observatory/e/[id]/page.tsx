@@ -36,6 +36,7 @@ import { purchaseShownAsWithdrawn, WITHDRAWN_FROM_CATALOG, withdrawnFromCatalogS
 import { metricNameById } from "@/lib/observatory/metrics-glossary";
 import { L2_MATCH_NO_REQUIRED_KEYS_GLOSS } from "@/lib/observatory/l2-check";
 import { STAGE_DEFINITIONS, type PurchaseStageKey } from "@/lib/observatory/purchase-stage";
+import { sellerRetestLabelSentence } from "@/lib/observatory/seller-retest-public";
 
 /**
  * /observatory/e/[id] — one endpoint's full fact history (design §5).
@@ -139,7 +140,7 @@ export default async function ObservatoryEndpointPage({ params, searchParams }: 
   const data = await getRecordPageDataCached(id);
   if (!data) notFound();
 
-  const { detail, sides, host: recordHost, hostL1AllTime } = data;
+  const { detail, sides, host: recordHost, hostL1AllTime, retestLabels } = data;
   const { endpoint, probes, events, publishedVerdict, l1, purchases } = detail;
   const disputePurchase = purchaseParam((await searchParams)?.purchase);
   // D-03: フォーム異議が L0 の優先の列に入る出品か（掲載中でパステンプレート以外）。入らない頁では「次の実行で」を言わない。
@@ -665,6 +666,14 @@ export default async function ObservatoryEndpointPage({ params, searchParams }: 
                             Stage: {p.stage}
                             {p.revokedAt ? ` · revoked at ${p.revokedAt.slice(0, 16).replace("T", " ")} UTC` : ""}
                           </span>
+                          {(() => {
+                            const origin = retestLabels?.get(recordRowKey(p.attemptedAt, p.status, p.txHash));
+                            return origin ? (
+                              <span className="block font-[family-name:var(--font-sans)] text-[0.8125rem] text-brand-ink">
+                                {sellerRetestLabelSentence(origin)}
+                              </span>
+                            ) : null;
+                          })()}
                         </td>
                       </tr>
                     </Fragment>

@@ -4,6 +4,7 @@
 // 出す物: 申し込みの日付・URL・その申し込みで買った結果（x402_l1_purchases の raw_response_meta->>'sellerRequestId'）と
 // 記録頁へのリンク。出さない物: メールの文面・異議の中身・tx（盲検の行を漏らさないため。tx は記録頁が盲検の規則で出す）。
 // 元の一覧は seller-retest-requests.ts（リポで公開の正典）。requestedBy が "vet402" の 1 回は売り手の申し込みでないので出さない。
+// requestedBy が "exchange" の 1 回は別の見出し（2026-12-26 exchange-label）。
 // 売り手頁は支払いのコードを読まない（tests/sellers-no-payment-imports.test.ts）。このファイルも支払いのモジュールを import しない。
 // ============================================================
 import { unstable_cache } from "next/cache";
@@ -16,7 +17,7 @@ import {
   SELLER_RETEST_PAYER_PLACEHOLDER,
   SELLER_RETEST_REQUESTS,
   SELLER_RETEST_USDC_PLACEHOLDER,
-  type SellerRetestRequest,
+  type SellerRetestRequestRow,
 } from "./seller-retest-requests";
 
 export type PublicRetestRequest = {
@@ -38,6 +39,43 @@ export type RetestPurchaseOutcome = {
 
 export type RetestRequestWithOutcomes = PublicRetestRequest & { purchases: RetestPurchaseOutcome[] };
 
+/** 購入の行に載せる印（vet402・不明な ID・ID 無しは null）。 */
+export type SellerRetestPurchaseLabel = "seller" | "exchange";
+
+export const SELLER_RETEST_LABEL_SENTENCE_SELLER =
+  "The seller asked vet402 to make this purchase. It does not change the verdict rules." as const;
+
+export const SELLER_RETEST_LABEL_SENTENCE_EXCHANGE =
+  "vet402 offered this purchase to the seller as part of an exchange. The result is published either way, and it does not change the verdict rules." as const;
+
+export function sellerRetestLabelSentence(label: SellerRetestPurchaseLabel): string {
+  return label === "exchange" ? SELLER_RETEST_LABEL_SENTENCE_EXCHANGE : SELLER_RETEST_LABEL_SENTENCE_SELLER;
+}
+
+/**
+ * 台帳の sellerRequestId から印を引く（2026-12-26 exchange-label）。
+ * 一覧に無い ID・vet402・空は null。省略と "seller" は売り手の申し込み。
+ */
+export function sellerRetestLabelForPurchaseId(
+  sellerRequestId: string | null | undefined,
+  list: readonly SellerRetestRequestRow[] = SELLER_RETEST_REQUESTS as readonly SellerRetestRequestRow[],
+): SellerRetestPurchaseLabel | null {
+  if (sellerRequestId == null || sellerRequestId.trim() === "") return null;
+  const req = list.find((r) => r.id === sellerRequestId);
+  if (!req) return null;
+  if (req.requestedBy === "vet402") return null;
+  if (req.requestedBy === "exchange") return "exchange";
+  return "seller";
+}
+
+function isSellerAskedRetest(r: SellerRetestRequestRow): boolean {
+  return r.requestedBy !== "vet402" && r.requestedBy !== "exchange";
+}
+
+function isExchangeRetest(r: SellerRetestRequestRow): boolean {
+  return r.requestedBy === "exchange";
+}
+
 export function displayRetestUrl(template: string): string {
   return template.split(SELLER_RETEST_PAYER_PLACEHOLDER).join("{payer}").split(SELLER_RETEST_USDC_PLACEHOLDER).join("{usdc}");
 }
@@ -50,15 +88,15 @@ function hostOf(url: string): string | null {
   }
 }
 
-/** その host への売り手の申し込み（日付の新しい順）。申し込みが無ければ空。 */
-export function publicRetestRequestsForHost(
+function mapPublicRetestRequests(
   host: string,
-  list: readonly SellerRetestRequest[] = SELLER_RETEST_REQUESTS,
+  list: readonly SellerRetestRequestRow[],
+  pick: (r: SellerRetestRequestRow) => boolean,
 ): PublicRetestRequest[] {
   const h = host.trim().toLowerCase();
   if (!h) return [];
   return list
-    .filter((r) => r.requestedBy !== "vet402" && hostOf(r.url) === h)
+    .filter((r) => pick(r) && hostOf(r.url) === h)
     .map((r) => ({
       id: r.id,
       requestedOn: r.requestedOn,
@@ -67,6 +105,22 @@ export function publicRetestRequestsForHost(
       expiresOn: r.expiresOn,
     }))
     .sort((a, b) => b.requestedOn.localeCompare(a.requestedOn) || a.id.localeCompare(b.id));
+}
+
+/** その host への売り手の申し込み（日付の新しい順）。申し込みが無ければ空。 */
+export function publicRetestRequestsForHost(
+  host: string,
+  list: readonly SellerRetestRequestRow[] = SELLER_RETEST_REQUESTS as readonly SellerRetestRequestRow[],
+): PublicRetestRequest[] {
+  return mapPublicRetestRequests(host, list, isSellerAskedRetest);
+}
+
+/** その host への交換の申し出（日付の新しい順）。行が無ければ空。 */
+export function publicExchangeRetestRequestsForHost(
+  host: string,
+  list: readonly SellerRetestRequestRow[] = SELLER_RETEST_REQUESTS as readonly SellerRetestRequestRow[],
+): PublicRetestRequest[] {
+  return mapPublicRetestRequests(host, list, isExchangeRetest);
 }
 
 /** 1 申し込みに出す購入の上限（古い行から数えず、新しい行から）。 */
@@ -123,21 +177,43 @@ export async function readRetestOutcomes(db: Exec, ids: readonly string[]): Prom
   return out;
 }
 
-export async function readSellerRetestSection(db: Exec | null, host: string): Promise<RetestRequestWithOutcomes[]> {
-  const requests = publicRetestRequestsForHost(host);
+async function readRetestSection(
+  db: Exec | null,
+  host: string,
+  requests: PublicRetestRequest[],
+): Promise<RetestRequestWithOutcomes[]> {
   if (requests.length === 0) return [];
   const outcomes = db ? await readRetestOutcomes(db, requests.map((r) => r.id)) : new Map<string, RetestPurchaseOutcome[]>();
   return requests.map((r) => ({ ...r, purchases: outcomes.get(r.id) ?? [] }));
 }
 
+export async function readSellerRetestSection(db: Exec | null, host: string): Promise<RetestRequestWithOutcomes[]> {
+  return readRetestSection(db, host, publicRetestRequestsForHost(host));
+}
+
+export async function readExchangeRetestSection(db: Exec | null, host: string): Promise<RetestRequestWithOutcomes[]> {
+  return readRetestSection(db, host, publicExchangeRetestRequestsForHost(host));
+}
+
 /** 申し込みの無い host は DB を読まない（キャッシュも作らない）。 */
-const sectionCached = unstable_cache(
+const sellerSectionCached = unstable_cache(
   async (host: string) => readSellerRetestSection(getDb(), host),
   ["sellers:retest-requests:v1"],
   { revalidate: PUBLIC_READ_REVALIDATE, tags: ["observatory"] },
 );
 
+const exchangeSectionCached = unstable_cache(
+  async (host: string) => readExchangeRetestSection(getDb(), host),
+  ["sellers:exchange-retest-requests:v1"],
+  { revalidate: PUBLIC_READ_REVALIDATE, tags: ["observatory"] },
+);
+
 export async function getSellerRetestSectionCached(host: string): Promise<RetestRequestWithOutcomes[]> {
   if (publicRetestRequestsForHost(host).length === 0) return [];
-  return sectionCached(host.trim().toLowerCase());
+  return sellerSectionCached(host.trim().toLowerCase());
+}
+
+export async function getExchangeRetestSectionCached(host: string): Promise<RetestRequestWithOutcomes[]> {
+  if (publicExchangeRetestRequestsForHost(host).length === 0) return [];
+  return exchangeSectionCached(host.trim().toLowerCase());
 }

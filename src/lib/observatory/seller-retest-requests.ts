@@ -144,6 +144,12 @@ export type SellerRetestRequest = {
   sendDeclaredQuery?: false;
 };
 
+/** 公開一覧の 1 行（2026-12-26 exchange-label: requestedBy に "exchange" を足した型）。L1 レーンは SellerRetestRequest のまま。 */
+export type SellerRetestRequestRow = Omit<SellerRetestRequest, "requestedBy"> & {
+  /** 交換で売り手に申し出た 1 回は "exchange"（記録頁・売り手頁の別節。判定は変えない）。 */
+  requestedBy?: "seller" | "vet402" | "exchange";
+};
+
 const GOLDSKY_PAY_TO = "0x87aB362fEF2106d24762289410a18e7c42304C68";
 const GOLDSKY_DOMAIN = "edge.goldsky.com";
 

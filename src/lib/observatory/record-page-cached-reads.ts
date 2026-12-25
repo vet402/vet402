@@ -15,12 +15,16 @@ import { readHostL1Window, type KysL1Window } from "@/lib/kys/reader";
 import { sellerHostOfResourceKey } from "@/lib/sellers/host";
 import { readRecordSides } from "@/lib/sellers/reader";
 import type { RecordSides } from "@/lib/sellers/board";
+import { readRecordPageRetestLabels } from "./record-page-retest-labels";
+import type { SellerRetestPurchaseLabel } from "./seller-retest-public";
 
 export type RecordPageData = {
   detail: NonNullable<EndpointDetail>;
   sides: RecordSides | null;
   host: string;
   hostL1AllTime: KysL1Window | null;
+  /** 購入行の印。読みが落ちたら null（頁全体は落とさない）。 */
+  retestLabels: Map<string, SellerRetestPurchaseLabel> | null;
   /**
    * 判定カードの読み（record-page-check.ts）へ渡す、本体で読んだ値（2026-12-22 費用の第2段 P2）。
    * endpointHit は getEndpointWithNetwork(id) と同じ答え、sides は上の sides と同じ値。頁には描かない。
@@ -49,6 +53,7 @@ export async function readRecordPageData(id: string): Promise<RecordPageData | n
   const sides = await readRecordPageSides(id);
   const host = sellerHostOfResourceKey(detail.endpoint.resourceKey);
   let hostL1AllTime: KysL1Window | null = null;
+  let retestLabels: Map<string, SellerRetestPurchaseLabel> | null = null;
   const db = getDb();
   if (db) {
     try {
@@ -56,12 +61,18 @@ export async function readRecordPageData(id: string): Promise<RecordPageData | n
     } catch {
       hostL1AllTime = null;
     }
+    try {
+      retestLabels = await readRecordPageRetestLabels(db, id);
+    } catch {
+      retestLabels = null;
+    }
   }
   return {
     detail,
     sides,
     host,
     hostL1AllTime,
+    retestLabels,
     cardPrefetch: { endpointId: detail.endpoint.id, sides, endpointHit: endpointHitFromLookupRow(lookup) },
   };
 }
