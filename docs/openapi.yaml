@@ -5212,7 +5212,9 @@ paths:
                     description: |
                       Present when verdict is unreadable: rollup probe could not find the tx,
                       the NewFeedback log scan timed out before locating the issuance event,
-                      the feedbackURI could not be fetched, or the payment transaction (or its
+                      the feedbackURI could not be fetched, the feedback names a payment but was
+                      written with an all-zero feedbackHash on an https or ipfs URI
+                      (feedback_hash_not_set), or the payment transaction (or its
                       token or stated amount) could not be read.
                   no_proof_reason:
                     type: string

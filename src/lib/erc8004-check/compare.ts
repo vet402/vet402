@@ -127,8 +127,6 @@ function assetDecimals(network: string, assetSpellings: string[]): number | null
     if (network === BNB_CAIP2 && a.toLowerCase() === BNB_USD1_ADDRESS.toLowerCase()) return BNB_USD1_DECIMALS;
     if (network === "xrpl:0" && a.toUpperCase() === "XRP") return 6;
   }
-  const usdc = usdcAssetForNetwork(network);
-  if (usdc && setsOverlap(assetSpellings, spellingsForDeclared(network, usdc))) return 6;
   return null;
 }
 

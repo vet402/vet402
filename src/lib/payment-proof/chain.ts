@@ -265,16 +265,20 @@ async function readSolana(
   }
   const legs: Leg[] = [];
   let bestReceived: { owner: string; received: bigint } | null = null;
+  let receivers = 0;
   for (const owner of owners) {
     const delta = usdcOwnerDelta(pre, post, owner, SOLANA_USDC_MINT);
     if (delta.sent > 0n) legs.push({ from: owner, to: "", asset: SOLANA_USDC_MINT, amount: delta.sent });
+    if (delta.received > 0n) receivers += 1;
     if (delta.received > 0n && (!bestReceived || delta.received > bestReceived.received)) {
       bestReceived = { owner, received: delta.received };
     }
   }
   const sent = pickLeg(legs, payer, (s) => s);
   if (!sent.leg) return empty("confirmed", block);
-  const to = bestReceived && bestReceived.owner !== sent.leg.from ? bestReceived.owner : null;
+  // 残高の増減だけでは、送り手も受け手も2人以上の時に誰が誰へ払ったか決まらない。別人への支払いを宛先と言わない。
+  const paired = legs.length === 1 || receivers === 1;
+  const to = paired && bestReceived && bestReceived.owner !== sent.leg.from ? bestReceived.owner : null;
   return {
     state: "confirmed",
     block,
@@ -324,7 +328,8 @@ async function readXrpl(tx: string, payer: string | null, reader: PaymentProofRe
   const currency = typeof iou.currency === "string" ? iou.currency : null;
   const issuer = typeof iou.issuer === "string" ? iou.issuer : null;
   if (!currency) return empty("confirmed", block);
-  const asset = isRlusdAsset(currency) ? `RLUSD:${issuer ?? RLUSD_ISSUER}` : issuer ? `${currency}:${issuer}` : currency;
+  // 発行者が読めない IOU に正規の発行者を補わない（どの資産か決まらないので null）。
+  const asset = !issuer ? null : isRlusdAsset(currency) ? `RLUSD:${issuer}` : `${currency}:${issuer}`;
   let amount: string | null = null;
   if (isRlusdAsset(currency) && issuer === RLUSD_ISSUER && typeof iou.value === "string") {
     const units = rlusdToUnitsFloor(iou.value);
