@@ -264,7 +264,8 @@ export function isBaseChainName(chain: string | null): boolean {
 /**
  * 決まった記録（A）の判定。
  *   答えが無い（no_answer）                 → warn（どの行でも）
- *   404 を期待する行                        → 404 + feedback_not_found だけ pass、ほかは red（JSON でない 200 も red）
+ *   404 を期待する行                        → 404 + feedback_not_found だけ pass、ほかは red
+ *     （200 は中身に関係なく red。在ってはいけない記録で、鎖を読めない時の本番の答えは 503）
  *   verdict を期待する行: 200 で JSON でない → warn、200 で unreadable → warn、200 で期待の verdict → pass、ほかは red
  */
 export function evaluateSectionARow(row: SectionARow, o: FetchOutcome): SectionAResult {
@@ -404,8 +405,12 @@ export function buildErc8004CanaryReport(input: {
     failReasons.push(`amount, token or recipient mismatches ${input.valueMismatchCount} (>3)`);
   }
   // 半分の判定は「読めなかった・確かめられなかった」だけ。ほかの鎖の物や、金額の不一致（別に数える）は入れない。
-  const unread = input.sectionA.filter((r) => r.tone === "warn").length + input.sectionB.filter((r) => r.unread).length;
+  const unreadA = input.sectionA.filter((r) => r.tone === "warn").length;
+  // 決まった8件が答えられない日を、B の合格で薄めない。
+  const fixedRowsUnread = unreadA > input.sectionA.length / 2;
+  const unread = unreadA + input.sectionB.filter((r) => r.unread).length;
   const softLimit = compared / 2;
+  if (fixedRowsUnread) failReasons.push(`fixed rows not answered ${unreadA} of ${input.sectionA.length}`);
   if (compared > 0 && unread > softLimit) {
     failReasons.push(`not read or not confirmed ${unread} > half of compared ${compared}`);
   }
@@ -415,6 +420,7 @@ export function buildErc8004CanaryReport(input: {
     reds === 0 &&
     input.sectionBNote !== "rpc_unreadable" &&
     input.valueMismatchCount <= 3 &&
+    !fixedRowsUnread &&
     unread <= softLimit;
 
   return {

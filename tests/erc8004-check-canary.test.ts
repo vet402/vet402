@@ -45,13 +45,11 @@ for (const row of SECTION_A_ROWS) {
       return;
     }
     const pass = evaluateSectionARow(row, {
-      
       status: 200,
       body: { verdict: row.expect.verdict },
     });
     assert.equal(pass.tone, "pass");
     const bad = evaluateSectionARow(row, {
-      
       status: 200,
       body: { verdict: "mismatch", reasons: ["amount"] },
     });
@@ -292,3 +290,12 @@ for (const [name, outcome, , onVerdict, , on404, , onB] of ANSWERS) {
     if (answerKind(outcome) === "no_answer") assert.deepEqual([onVerdict, on404, onB], ["warn", "warn", "warn"]);
   });
 }
+
+test("決まった8件が答えられない日は、直近の記録が全部合格でも赤", () => {
+  const a = (warn: number): SectionAResult[] =>
+    SECTION_A_ROWS.map((row, i) => evaluateSectionARow(row, i < warn ? { status: 500, body: { error: "internal" } } : row.expect.kind === "http404" ? { status: 404, body: { error: "feedback_not_found" } } : { status: 200, body: V(row.expect.verdict) }));
+  const sectionB = Array.from({ length: 40 }, (_, i) => ({ section: "B" as const, key: String(i), tone: "pass" as const, detail: "", compared: true, unread: false }));
+  for (const [warn, ok] of [[0, true], [1, true], [4, true], [5, false], [8, false]] as const) {
+    assert.equal(buildErc8004CanaryReport({ sectionA: a(warn), sectionB, valueMismatchCount: 0 }).ok, ok, `${warn} 件`);
+  }
+});
