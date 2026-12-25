@@ -1316,7 +1316,8 @@ paths:
         `90.5` or `1e2` are 400 `invalid_days`). Any other query parameter,
         or `days` given twice, is 400 `invalid_query` (since 2026-09-29).
         Optional `include=erc8004_agent` (since 2026-11-17) appends one column at
-        the end, and `include=async_result` (since 2026-12-08) appends two; one
+        the end, `include=async_result` (since 2026-12-08) appends two, and
+        `include=endpoint_id` (since 2026-12-25) appends one; one
         `include` value per request, any other value is 400 `invalid_include`. Output
         truncates at 50,000 rows and says so in
         the `x-vet402-truncated` header. IP-throttled to 6/min. The three CSV
@@ -1339,6 +1340,9 @@ paths:
         With `?include=erc8004_agent`, one more column is appended:
         `erc8004_agent` (since 2026-11-17). With `?include=async_result`, two
         columns are appended: `result_unseen`, `async_result` (since 2026-12-08).
+        With `?include=endpoint_id`, one column is appended: `endpoint_id`
+        (since 2026-12-25): the listing id for the purchase (same as
+        `/observatory/e/<id>`).
 
         vet402 keeps `auth_nonce` on purchase rows for purchases it signs
         itself (EIP-3009 / memo binding). That value is internal to the
@@ -3548,6 +3552,25 @@ paths:
             the same asset under two ids on a chain (Stellar USDC as a contract id and as USDC with its
             issuer, XRPL RLUSD as a hex currency code and as RLUSD), either id matches both. An unknown
             symbol is 400 invalid_pay_with with reason unknown_asset_symbol.
+        - in: query
+          name: call
+          required: false
+          schema: { type: string, enum: [plain_get] }
+          description: |
+            Send only with max_usd, pay_network and pay_asset. The only allowed value is plain_get.
+            When call or max_usd is sent, any other value of call, or one of the four left
+            out, is 400 invalid_call_filter with reason. When neither call nor max_usd is
+            sent, find answers as before.
+        - in: query
+          name: max_usd
+          required: false
+          schema: { type: string, pattern: '^\d{1,6}(\.\d{1,6})?$' }
+          description: |
+            A positive decimal USD cap as a string, sent only together with call=plain_get, pay_network and
+            pay_asset. vet402 compares it to the accept amount in the asset base units without floating point.
+            pay_asset must be USDC on Base, Arc, Celo, Arbitrum One or Avalanche C-Chain (6 decimals there), as the
+            symbol or its asset id. Any other asset or chain is reason max_usd_needs_usdc.
+            A value outside the pattern, or zero, is reason invalid_max_usd. Both are 400 invalid_call_filter.
       responses:
         "200":
           description: Ranked alternatives with rule text and license headers.
@@ -3678,8 +3701,25 @@ paths:
                       payable: { type: integer }
                       not_payable: { type: integer }
                       rule: { type: string }
+                  call:
+                    type: string
+                    enum: [plain_get]
+                    description: Echoed when call=plain_get was sent with max_usd, pay_network and pay_asset.
+                  max_usd:
+                    type: string
+                    description: Echoed max_usd from the request when call=plain_get was sent.
+                  left_out:
+                    type: object
+                    description: Counts per reason for listings that fit the job, meet the delivered bar and accept the named asset, but have no row left after call=plain_get and max_usd. Omitted when call is not sent. All zero on an early empty response.
+                    required: [not_get, input_required, unknown, bad_amount, over_max]
+                    properties:
+                      not_get: { type: integer }
+                      input_required: { type: integer }
+                      unknown: { type: integer }
+                      bad_amount: { type: integer }
+                      over_max: { type: integer }
         "400":
-          description: invalid_query, invalid_url or invalid_pay_with.
+          description: invalid_query, invalid_url, invalid_pay_with or invalid_call_filter.
           content:
             application/json:
               schema:
@@ -3693,8 +3733,10 @@ paths:
                       message: { type: string }
                       reason:
                         type: string
-                        description: Present with invalid_pay_with.
-                        enum: [missing_pay_network, missing_pay_asset, unknown_pay_network, invalid_pay_asset, unknown_asset_symbol]
+                        description: Present with invalid_pay_with (the first list) and invalid_call_filter (both lists).
+                        anyOf:
+                          - enum: [missing_pay_network, missing_pay_asset, unknown_pay_network, invalid_pay_asset, unknown_asset_symbol]
+                          - enum: [missing_call, missing_max_usd, invalid_call, invalid_max_usd, max_usd_needs_usdc]
                       documentation: { type: string, format: uri }
         "429": { description: Rate limited }
         "503": { description: Store unavailable }
@@ -4797,7 +4839,8 @@ paths:
         Bearer PROTECT_VET402_API_KEY only. The key is issued to the Protect service,
         scope protect-bridge, and draws no paid credits. vet402 builds a TrustScoreView
         from existing measurements and signs it with Ed25519 (keys at
-        /.well-known/vet402-trust-keys.json). UNKNOWN means vet402 has no record for
+        /.well-known/vet402-trust-keys.json, looked up by keyId). The signature covers
+        the RFC 8785 JCS of the body without signature, so keyId is signed too. UNKNOWN means vet402 has no record for
         the seller, not a bridge failure. 600 reads per minute per caller IP. Over the
         limit returns 429 E_RATE_LIMITED with Retry-After (seconds).
       security:
@@ -5135,8 +5178,17 @@ paths:
         a demerit), payment_recipient_unverified (a payment exists but vet402
         could not confirm it went to the payTo or wallet of the agent; not verified
         and not a demerit), mismatch (hash, recipient, amount, or token conflict,
-        with reasons), no_proof, or unreadable. 30 requests a minute per IP.
-        Results cache 30 minutes. No on-chain writes.
+        with reasons), no_proof, or unreadable. mismatch is returned only when a
+        value the feedback states and the value vet402 read can be compared and differ,
+        or when the payment transaction failed. For an https feedbackURI, feedback_hash
+        fails when the content served now does not hash to feedbackHash. A feedback
+        written with an all-zero feedbackHash leaves the feedback_hash check unknown.
+        A proofOfPayment that states no
+        amount leaves checks.amount unknown, and that alone does not change the
+        verdict. 30 requests a minute per IP.
+        Results cache 30 minutes (60 seconds when unreadable_reason is
+        feedback_log_not_found_in_time, feedback_uri_unreadable or payment_tx_unreadable).
+        No on-chain writes.
       security: []
       parameters:
         - name: chain
@@ -5176,7 +5228,7 @@ paths:
                     type: array
                     items:
                       type: string
-                      enum: [feedback_hash, tx_not_found, recipient, amount, token]
+                      enum: [feedback_hash, tx_not_found, tx_failed, recipient, amount, token]
                     description: Present when verdict is mismatch.
                   checks:
                     type: object
@@ -5194,11 +5246,14 @@ paths:
                           found (rollup_transactions path only).
                   unreadable_reason:
                     type: string
-                    enum: [proof_tx_not_found_on_known_chains, feedback_log_not_found_in_time, feedback_uri_unreadable]
+                    enum: [proof_tx_not_found_on_known_chains, feedback_log_not_found_in_time, feedback_uri_unreadable, feedback_hash_not_set, payment_tx_unreadable]
                     description: |
                       Present when verdict is unreadable: rollup probe could not find the tx,
                       the NewFeedback log scan timed out before locating the issuance event,
-                      or the feedbackURI could not be fetched.
+                      the feedbackURI could not be fetched, the feedback names a payment but was
+                      written with an all-zero feedbackHash on an https or ipfs URI
+                      (feedback_hash_not_set), or the payment transaction (or its
+                      token or stated amount) could not be read.
                   no_proof_reason:
                     type: string
                     enum: [no_feedback_uri, no_proof_in_feedback]
@@ -5207,6 +5262,9 @@ paths:
                       feedbackURI, or its feedback file names no payment transaction.
                   sources:
                     type: array
+                    description: |
+                      When the feedbackURI could not be read, the feedback_uri entry ends with the cause,
+                      such as http_403, timeout or not_json.
                     items:
                       type: object
                   as_of:
@@ -11422,6 +11480,12 @@ components:
         refunds:
           type: object
           nullable: true
+        l0_sibling_reading_note:
+          type: string
+          nullable: true
+          description: >-
+            Since rules 2026-12-24.2. A sentence when L0 was read from another listing for the
+            same URL because this listing has no L0 probe of its own. Otherwise null.
         l0_status:
           type: string
           nullable: true
@@ -11576,12 +11640,12 @@ components:
     DecisionReasonCode:
       type: string
       description: >-
-        Since 2026-12-12.3. The reason codes of `DecisionResult.reason_codes`:
+        Since 2026-12-24.3. The reason codes of `DecisionResult.reason_codes`:
         the fixed words in `enum`, plus the families in `x-vet402-patterns`
         (l0_unverified_<cause>, <input>_unavailable). Meaning, effect on the
         verdict, what it means for the payer and whether the seller can fix
         it: /docs/api#reason-codes (same source, src/lib/decision/reason-codes.ts).
-      enum: [l0_pass, l0_fail, l0_unverified, l0_unverified_single_fail, l0_unverified_no_recent_probe, l1_delivered, l1_not_attempted, l1_stale, l1_inconclusive, l1_never_delivered, l1_paid_not_delivered, l1_latest_failed, l1_empty_2xx_settlement_unknown, l1_paid_result_unseen, l1_not_counted_vet402_side, l1_not_counted_held, l1_not_counted_no_charge, l1_not_counted_unproven, l1_not_counted_unconfirmed, l1_waived_by_operator, seller_refunded_failures, l2_conform, l2_conform_no_required_keys, l2_undeclared, l2_not_checked, l2_mismatch, l2_mismatch_unexplained, offer_drifting, payto_changed_unverified, payto_changed_declared, wash_dominated, dialect_mismatch, data_thin, operator_blacklist, sybil_high, retry_burst, thin_history, shared_funder, new_payer, erc8004_registered, history_ok]
+      enum: [l0_pass, l0_fail, l0_unverified, l0_unverified_single_fail, l0_unverified_no_recent_probe, l1_delivered, l1_not_attempted, l1_stale, l1_inconclusive, l1_never_delivered, l1_paid_not_delivered, l1_latest_failed, l1_empty_2xx_settlement_unknown, l1_paid_result_unseen, l1_not_counted_vet402_side, l1_not_counted_held, l1_not_counted_no_charge, l1_not_counted_unproven, l1_not_counted_unconfirmed, l1_waived_by_operator, seller_refunded_failures, l2_conform, l2_conform_no_required_keys, l2_conform_binary_media, l2_undeclared, l2_not_checked, l2_mismatch, l2_mismatch_unexplained, offer_drifting, payto_changed_unverified, payto_changed_declared, wash_dominated, dialect_mismatch, data_thin, operator_blacklist, sybil_high, retry_burst, thin_history, shared_funder, new_payer, erc8004_registered, history_ok]
       x-vet402-patterns: ["^l0_unverified_[a-z0-9_]{1,40}$", "^(settlements|funder_index|erc8004)_unavailable$"]
 
     DecisionResult:
@@ -11619,7 +11683,7 @@ components:
             Machine-readable reasons. Every code, with its meaning, what it
             means for the payer and whether the seller can fix it, is in
             `DecisionReasonCode` and in the table at /docs/api#reason-codes.
-            Rules 2026-12-12.3 (rules_version). Each paid attempt (one L1
+            Rules 2026-12-24.3 (rules_version). Each paid attempt (one L1
             purchase row) is sorted by one function, the same one /sellers,
             /api/v1/sellers/export.csv and this decision read: whether money
             moved, whether it delivered, and whose side a failure is on.
@@ -11698,8 +11762,47 @@ components:
             the UTC days are the days vet402 confirmed the final answer. A
             202 vet402 could not fetch, one it stopped fetching before a
             final answer, and one bought from an unlisted wallet still add
-            l1_paid_result_unseen and never count against the seller. A
-            failure where no money moved is at most a WARN
+            l1_paid_result_unseen and never count against the seller. Since
+            rules 2026-12-24.1, when this listing has no delivery of its
+            own, L2 reads the latest readable delivery on a sibling listing
+            with the same resource, pay_to and network, and the evidence
+            names that purchase. A listing that vet402 paid with an example
+            query of its own is left out of this L2 reading. A match there
+            is l2_conform when the record shows that vet402 checked the body
+            against the output schema in the live 402, when this listing's
+            catalog marks no output key as required, or when the declaration
+            vet402 checked requires every key this catalog requires.
+            l2_conform_no_required_keys is added when the record shows that
+            check required no key. Any other result on the sibling leaves
+            this listing at the word it has without it. Since rules
+            2026-12-24.2, when this listing has no L0 probe of its own and
+            vet402 bought from this listing and it delivered in the last 30
+            days, the decision reads the L0 probes on the sibling listing
+            whose latest probe is newest among siblings with the same
+            resource_key, pay_to, network and HTTP method (GET when the
+            listing declares none). A listing that vet402 paid with an
+            example query of its own is left out of this L0 reading. Any
+            verdict on that sibling, including fail or unverified, is this
+            listing's L0, and a changed payTo in those probes counts for
+            this listing too. When this listing has even one L0 probe, its
+            own probes decide L0 as before. Since rules 2026-12-24.3, when
+            the live 402, or the catalog when the 402 names none, declares a
+            binary output (contentMediaType such as image/png) and the paid
+            body matches that declared kind, L2 records match and reads
+            conform even when the listing's JSON output schema names nothing
+            to check. vet402 compares declared media kind to leading bytes
+            only, not whether the image content is correct. Rows that stayed
+            no_declaration with a stored answerCheck binary_kind pass and
+            exact read as match without rewriting l2_schema. An older
+            mismatch without named missing keys gives way to the latest
+            newer delivered purchase of the last 30 days on the same
+            resource, pay_to and network when that latest one is such a
+            binary match, including on a sibling listing. When the latest
+            one is not, the mismatch stays. When this listing's catalog
+            declares JSON output (a required key or an example property), a
+            match on the media kind alone does not count for it: it reads
+            neither as match nor as conform and replaces no older mismatch.
+            A failure where no money moved is at most a WARN
             (l1_never_delivered when nothing was ever delivered). When no
             result came back and it is not yet known whether money moved (an
             empty 2xx with no settlement linked, a receipt still awaiting
@@ -11925,6 +12028,12 @@ components:
             Since 2026-11-29 (role=payer). Up to three ALLOW listings from other sellers
             for the same use when recommendation is WARN or BLOCK. Empty for ALLOW, payee
             role, or when no confirmed match exists yet.
+        l0_sibling_reading_note:
+          type: string
+          nullable: true
+          description: >-
+            Since rules 2026-12-24.2. A sentence when L0 was read from another listing for the
+            same URL because this listing has no L0 probe of its own. Otherwise null.
         inputShapeHash:
           type: string
           nullable: true

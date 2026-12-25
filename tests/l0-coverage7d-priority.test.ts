@@ -11,6 +11,7 @@ import {
   COVERAGE7D_BASELINE_2026_11_09,
   COVERAGE7D_MEASURED_COUNT_TARGET,
   COVERAGE7D_OUT_OF_WINDOW_POOL_FLOOR_2026_11_10,
+  L0_COVERAGE_PAID_UNPROBED_PER_RUN,
   L0_COVERAGE7D_IN_WINDOW_PER_RUN,
   L0_COVERAGE7D_WINDOW_DAYS,
   L0_COVERAGE_RUN_LIMIT,
@@ -20,6 +21,8 @@ import {
   L0_CRON_MAX_DURATION_MS,
   L0_NORMAL_DOMAIN_INTERVAL_MS,
   L0_PROBE_CANDIDATE_SELECT_CAP_MS,
+  L0_PROBE_COVERAGE_CANDIDATE_SELECT_CAP_MS,
+  l0CandidateSelectBudgetMs,
   L0_PROBE_DB_BUDGET_MS,
   L0_PROBE_LANE_HOLD_MS,
   L0_PROBE_PRIORITY_SELECT_CAP_MS,
@@ -29,6 +32,8 @@ import {
   L0_ROUTE_RETURN_SAFETY_MS,
   coverage7dMeetsTarget,
   l0Coverage7dQueueClassSql,
+  l0CoveragePaidUnprobedSql,
+  l0InCoverage7dLpSql,
   l0NormalLaneWindowMs,
   l0PerDomainCap,
   l0ProbedWithinCoverage7dSql,
@@ -71,23 +76,39 @@ test("式と分母は reader.ts のまま（7 日窓・active・運営 payTo 除
   assert.equal(COVERAGE7D_MEASURED_COUNT_TARGET, 29_633);
 });
 
-test("並び: 窓の内の更新（1 回の上限つき）→ 未測定 → 窓の外の古い測定 → 窓の内の残り。c2 は 6 時間の測り直しのまま", async () => {
+test("購入済み未 L0 の 7 日窓は lp.last_probed_at（EXISTS と同じ境界・候補 SELECT の相関を避ける）", () => {
+  const exists = flat(new PgDialect().sqlToQuery(l0ProbedWithinCoverage7dSql()).sql);
+  const lpWin = flat(new PgDialect().sqlToQuery(l0InCoverage7dLpSql()).sql);
+  assert.match(exists, /p\.probed_at > now\(\) - interval '7 days'/);
+  assert.match(lpWin, /lp\.last_probed_at > now\(\) - interval '7 days'/);
+  const paid = flat(new PgDialect().sqlToQuery(l0CoveragePaidUnprobedSql()).sql);
+  assert.doesNotMatch(paid, /NOT EXISTS/);
+  assert.match(paid, /NOT COALESCE\(lp\.last_probed_at > now\(\) - interval '7 days', false\)/);
+});
+
+test("並び: 購入済み未 L0（上限つき）→ 窓の内の更新 → 未測定 → 窓の外 → 窓の内の残り。c2 は 6 時間の測り直しのまま", async () => {
   const { l0OrderBy } = await import("@/lib/observatory/coverage");
   const render = (tier: "c1" | "c2" | "all" | "coverage") => flat(new PgDialect().sqlToQuery(l0OrderBy(tier)).sql);
   const q = new PgDialect().sqlToQuery(l0Coverage7dQueueClassSql());
   const qs = flat(q.sql);
   // 窓の内 ⇔ max(probed_at) > now() - 7 days（reader の EXISTS と同じ集合。NULL は窓の外）。
   assert.match(qs, /COALESCE\(lp\.last_probed_at > now\(\) - interval '7 days', false\)/);
-  assert.match(qs, /row_number\(\) OVER \(PARTITION BY COALESCE\(lp\.last_probed_at > now\(\) - interval '7 days', false\) ORDER BY lp\.rule_change_reprobe DESC NULLS LAST, \(lp\.probe_count = 1 AND lp\.last_verdict = 'fail'\) DESC NULLS LAST, lp\.last_probed_at ASC NULLS FIRST, e\.id ASC\) <= \$1 THEN 0/);
+  assert.match(qs, /ppe\.endpoint_id IS NOT NULL AND NOT COALESCE\(lp\.last_probed_at > now\(\) - interval '7 days', false\)/);
+  assert.match(
+    qs,
+    /row_number\(\) OVER \(PARTITION BY ppe\.endpoint_id IS NOT NULL AND NOT COALESCE\(lp\.last_probed_at > now\(\) - interval '7 days', false\)[\s\S]*\) <= \$1 THEN -1/,
+  );
+  assert.match(qs, /row_number\(\) OVER \(PARTITION BY COALESCE\(lp\.last_probed_at > now\(\) - interval '7 days', false\) ORDER BY lp\.rule_change_reprobe DESC NULLS LAST, \(lp\.probe_count = 1 AND lp\.last_verdict = 'fail'\) DESC NULLS LAST, lp\.last_probed_at ASC NULLS FIRST, e\.id ASC\) <= \$2 THEN 0/);
   assert.match(qs, /WHEN lp\.last_probed_at IS NULL THEN 1 WHEN NOT COALESCE\(lp\.last_probed_at > now\(\) - interval '7 days', false\) THEN 2 ELSE 3 END/);
-  assert.deepEqual(q.params, [L0_COVERAGE7D_IN_WINDOW_PER_RUN]);
+  assert.deepEqual(q.params, [L0_COVERAGE_PAID_UNPROBED_PER_RUN, L0_COVERAGE7D_IN_WINDOW_PER_RUN]);
   assert.ok(L0_COVERAGE7D_IN_WINDOW_PER_RUN > 0, "窓の内の更新を切らさない");
-  assert.ok(render("coverage").startsWith(`${qs},`), "coverage は coverage7d の 4 段が先頭");
+  assert.ok(render("coverage").startsWith(`${qs},`), "coverage は購入済み未 L0 を足した段が先頭");
   assert.match(
     render("coverage"),
-    /row_number\(\) OVER \(PARTITION BY lower\(regexp_replace\(split_part\(e\.resource_key[\s\S]*hr\.receipt/,
-    "coverage は hostSpread のあと受取で同順位を決める",
+    /row_number\(\) OVER \(PARTITION BY lower\(regexp_replace\(split_part\(e\.resource_key/,
+    "coverage は 4 段のあと hostSpread",
   );
+  assert.doesNotMatch(render("coverage"), /hr\.receipt/, "coverage 候補 ORDER BY に受取キーは無い");
   // c1 は見込みに数えない（countFullRuns: false）。並びは従来の組（旧規則の公開 fail → 単発 fail → 未測定 → 古い順）
   // のまま。前に 3 段を置くと、窓の内の出品が未測定より先に出て、DB 試験（c1 の組の順・旧規則のホスト上限）が落ちる。
   assert.match(render("c1"), /^CASE WHEN lp\.rule_change_reprobe AND row_number\(\)/, "c1 は従来の組が先頭");
@@ -104,20 +125,23 @@ test("時間: ルートの開始から 300 秒の内側で返る（drain・選�
   assert.ok(L0_PROBE_DB_BUDGET_MS >= 1_000, "リース・直近 SELECT・INSERT・リース解放の予算");
   const full = l0NormalLaneWindowMs("full");
   const coverage = l0NormalLaneWindowMs("coverage");
+  assert.equal(L0_PROBE_COVERAGE_CANDIDATE_SELECT_CAP_MS, 30_000);
+  assert.equal(l0CandidateSelectBudgetMs("coverage"), L0_PROBE_COVERAGE_CANDIDATE_SELECT_CAP_MS);
+  assert.equal(l0CandidateSelectBudgetMs("full"), L0_PROBE_CANDIDATE_SELECT_CAP_MS);
   assert.equal(
     L0_CRON_DRAIN_CAP_MS + L0_PROBE_PRIORITY_SELECT_CAP_MS + L0_PROBE_PRIORITY_STAGE_MS +
       L0_PROBE_CANDIDATE_SELECT_CAP_MS + full + L0_PROBE_SETTLE_TAIL_MS + L0_ROUTE_RETURN_SAFETY_MS,
     L0_CRON_MAX_DURATION_MS,
   );
   assert.equal(
-    L0_PROBE_CANDIDATE_SELECT_CAP_MS + coverage + L0_PROBE_SETTLE_TAIL_MS + L0_ROUTE_RETURN_SAFETY_MS,
+    L0_PROBE_COVERAGE_CANDIDATE_SELECT_CAP_MS + coverage + L0_PROBE_SETTLE_TAIL_MS + L0_ROUTE_RETURN_SAFETY_MS,
     L0_CRON_MAX_DURATION_MS,
   );
   assert.ok(L0_PROBE_SETTLE_TAIL_MS >= L0_PROBE_DB_BUDGET_MS * 2, "最後の行の書き込みを待つ余白");
   assert.equal(L0_PROBE_PRIORITY_STAGE_MS, 55_000);
   // floor(窓 / max(保持, 間隔))。
   assert.equal(l0SlotsPerLane(coverage), Math.floor(coverage / Math.max(L0_PROBE_LANE_HOLD_MS, REPROBE_MIN_INTERVAL_MS)));
-  assert.equal(l0SlotsPerLane(coverage), 22);
+  assert.equal(l0SlotsPerLane(coverage), 21);
   assert.equal(l0SlotsPerLane(full), 12);
   assert.equal(L0_NORMAL_DOMAIN_INTERVAL_MS, REPROBE_MIN_INTERVAL_MS);
 });
@@ -136,8 +160,14 @@ test("ルートとランナー: 期限はルートの開始から・各段に上
   assert.match(covRoute, /runDeadlineAt: l0RunDeadlineAt\(routeStartedAt\)/);
   assert.doesNotMatch(covRoute, /drainVerificationRequests/, "coverage の回は drain しない（drain と優先は l0-probe と c2 の回）");
   const runner = read("src/lib/observatory/probe-runner.ts");
+  assert.match(runner, /l0CoveragePaidPurchaseCteSql/);
+  assert.match(runner, /l0CoveragePaidPurchaseJoinSql/);
   assert.match(runner, /withTotalLimit\(selecting, L0_PROBE_PRIORITY_SELECT_CAP_MS\)/);
-  assert.match(runner, /L0_PROBE_CANDIDATE_SELECT_CAP_MS/);
+  assert.match(runner, /L0_PROBE_COVERAGE_CANDIDATE_SELECT_CAP_MS/);
+  assert.match(runner, /l0CoverageFallbackProbeWhereSql/);
+  assert.match(runner, /coverageFallbackSql/);
+  assert.doesNotMatch(runner, /capped\.delete\("candidate_select"\)/);
+  assert.match(runner, /pool\.slice\(offset, offset \+ size\)/);
   assert.match(runner, /Math\.min\(now\(\) \+ L0_PROBE_PRIORITY_STAGE_MS, laneEndAt\)/);
   assert.match(runner, /laneHoldMaxMs: laneHoldMs/);
   assert.match(runner, /preferLongestDomainQueue: coverageTier/, "coverage の回は残りの多いドメインから（見込みの式の前提）");
@@ -221,23 +251,23 @@ const baseInput = () => ({
   days: L0_COVERAGE7D_WINDOW_DAYS,
 });
 
-test("7 日後見込み（下限）: coverage の 6 回だけで分子 29,633 以上・pct1 > 22.4", () => {
+test("7 日後見込み（下限）: coverage 6 回・候補 SELECT 30 秒で 31,080（目標を満たす）", () => {
   assert.equal(COVERAGE7D_OUT_OF_WINDOW_POOL_FLOOR_2026_11_10, 56_197);
   const p = pool();
   assert.ok(p.reduce((a, b) => a + b, 0) <= COVERAGE7D_OUT_OF_WINDOW_POOL_FLOOR_2026_11_10);
   assert.equal(l0PerDomainCap(L0_COVERAGE_RUN_LIMIT, L0_CRON_CONCURRENCY), 113, "ランナーと同じ ceil(4500 / 40)");
   const r = projectCoverage7dLowerBound(baseInput());
-  // 1 回 = 40 レーン × 22 − 窓の内 100 = 780。1 日 6 回 = 4,680。7 日 = 32,760。
-  assert.equal(r.perRun.find((x) => x.mode === "coverage")?.outOfWindowStarts, 780);
-  assert.equal(r.measuredLowerBound, 32_760);
+  // 1 回 = 40 レーン × 21 − 窓の内 100 = 740。1 日 6 回 = 4,440。7 日 = 31,080（候補 SELECT 30 秒）。
+  assert.equal(r.perRun.find((x) => x.mode === "coverage")?.outOfWindowStarts, 740);
+  assert.equal(r.measuredLowerBound, 31_080);
   assert.ok(r.measuredLowerBound >= COVERAGE7D_MEASURED_COUNT_TARGET);
   assert.ok(coverage7dMeetsTarget(r.measuredLowerBound, COVERAGE7D_BASELINE_2026_11_09.activeEndpoints));
-  assert.equal(pct1(r.measuredLowerBound, COVERAGE7D_BASELINE_2026_11_09.activeEndpoints), 24.8);
   assert.ok(coverage7dMeetsTarget(r.measuredLowerBound, 132_040), "2026-11-10 の公開分母でも");
+  assert.equal(pct1(r.measuredLowerBound, COVERAGE7D_BASELINE_2026_11_09.activeEndpoints), 23.5);
   assert.ok(r.poolLeft > 0, "標本の形のままでは窓の外が尽きない");
   // 10:30 の回（c1・drain と優先つき）も coverage の回と同じ取り方と仮定すると 35,420。c1 は頭打ちも
   // 残りの多いドメイン優先もしない（SQL の並びのまま）ので、これは参考値で、下限には数えない。
-  assert.equal(projectCoverage7dLowerBound({ ...baseInput(), countFullRuns: true }).measuredLowerBound, 35_420);
+  assert.equal(projectCoverage7dLowerBound({ ...baseInput(), countFullRuns: true }).measuredLowerBound, 33_740);
 });
 
 test("見込みは赤になりうる: 全部の回が drain と優先つきなら 18,620、打ち切り率 10% でも 29,633 未満", () => {

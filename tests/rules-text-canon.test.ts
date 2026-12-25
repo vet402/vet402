@@ -27,12 +27,22 @@ test("静的な面（llms-full-prose.txt・openapi.yaml・MCP の生成物）は
   }
 });
 
-test("規則 2026-12-12.3 の発効の後（2026-12-13T00:00:01Z）に書き出しても、静的な面は今の正典と一致する（版の時限で古くならない）", () => {
-  const at = new Date("2026-12-13T00:00:01.000Z");
+test("規則 2026-12-24.2 の発効の後に書き出しても、静的な面は今の正典と一致する（L2・L0 の兄弟の文を含む）", () => {
+  const at = new Date("2026-12-25T00:00:00.000Z");
   for (const f of renderAll(ROOT, at)) {
     assert.equal(f.current === f.expected, true, `${f.path} が ${at.toISOString()} の正典と食い違う（STALE）`);
   }
-  assert.match(read("public/llms-full-prose.txt"), /Rules 2026-12-12\.3 /);
+  assert.match(read("public/llms-full-prose.txt"), /Rules 2026-12-24\.3 /);
+  assert.match(read("public/llms-full-prose.txt"), /sibling listing with the same resource, pay_to and network/);
+  assert.match(read("public/llms-full-prose.txt"), /no L0 probe of its own/);
+  assert.match(read("public/llms-full-prose.txt"), /contentMediaType such as image\/png/);
+});
+
+test("規則 2026-12-12.3 の発効の後（2026-12-13）の正典は、L2 兄弟の文をまだ含まない", () => {
+  const at = new Date("2026-12-13T00:00:01.000Z");
+  const text = decisionRulesTextAt(at);
+  assert.match(text, /^Rules 2026-12-12\.3 /);
+  assert.ok(!text.includes("sibling listing with the same resource"));
 });
 
 test("動的な面（/docs/api・llms-full.txt・MCP の説明）は正典を import して埋め込む", () => {

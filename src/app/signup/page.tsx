@@ -1,5 +1,5 @@
 import { headers } from "next/headers";
-import { signupKeylessDailyLine, signupKeylessDailySuccessFragment } from "@/lib/api/keyless-limits";
+import { signupKeylessDailyLine, signupKeylessDailyPreface, signupKeylessDailySuccessFragment } from "@/lib/api/keyless-limits";
 import { SignupKeylessDailyNote } from "@/components/signup/SignupKeylessDailyNote";
 import { signupLimitRefParam } from "@/lib/keyless-daily/limit-ref";
 import { requestOriginFromHeaders } from "@/lib/site-url";
@@ -22,6 +22,7 @@ export default async function SignupPage({ searchParams }: SignupPageProps) {
       celoExample={celoExample}
       limitRef={limitRef}
       keylessDailySuccessFragment={signupKeylessDailySuccessFragment()}
+      keylessDailyPreface={signupKeylessDailyPreface()}
       keylessDailyNote={keylessDailyLine ? <SignupKeylessDailyNote line={keylessDailyLine} /> : null}
     />
   );

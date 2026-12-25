@@ -140,7 +140,7 @@ test("低C・低D: the plan page says what the queue does, with the same number 
       `A re-measure request for that host is taken ahead of other re-measure requests, one request per host in each run, for at most ${SELLER_PLAN_PRIORITY_SLOTS_PER_RUN} plan hosts in each run\\. Requests past that are not taken ahead and keep their usual place\\.`,
     ),
   );
-  assert.match(html, /Once per plan period, a request for that host sent through the free re-measure form above, by anyone, goes into the re-measure queue/);
+  assert.match(html, /Once per plan period, a request for that host sent through the free re-measure form on this page, by anyone, goes into the re-measure queue/);
   assert.doesNotMatch(html, /taken ahead of other re-measure requests\.\s/);
 
   // 実装: 枠の host が SELLER_PLAN_PRIORITY_SLOTS_PER_RUN + 1 あると、先頭に来るのはその数まで。同じ host の 2 件目は先頭に来ない。

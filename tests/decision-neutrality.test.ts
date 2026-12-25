@@ -357,7 +357,7 @@ const NETWORK_LINES: readonly NetworkLine[] = [
   { file: SELLER_FACTS, line: "AND s.network = x402_endpoints.network", kind: "shape", why: "retest example-query siblings must share the listing network; equality only, the same on every network" },
   { file: SELLER_FACTS, line: "network: row.network === null || row.network === undefined ? null : String(row.network),", kind: "shape", why: "reads the retest candidate network column" },
   // 2026-11-30 A-L9: payTo の変化は、verified_pay_to_by_network と同じく鎖ごとに比べる（どの鎖でも同じ規則・分岐なし）。
-  { file: SELLER_FACTS, line: "SELECT jsonb_agg(jsonb_build_object('payTo', o->>'payTo', 'network', o->>'network'))", kind: "shape", why: "reads the payTo of each offer with the chain it is on, from passing probes" },
+  { file: SELLER_FACTS, line: "SELECT jsonb_agg(jsonb_build_object('payTo', o->>'payTo', 'network', o->>'network'))", kind: "shape", count: 2, why: "reads the payTo of each offer with the chain it is on, from passing probes, once for this listing and once for the sibling whose L0 it uses" },
   { file: SELLER_FACTS, line: "const paytoPreview = paytoChangeSignalsOf(probes, verifiedPayToByNetwork, verifiedPayeeWallets, ep.network);", kind: "shape", why: "compares payTo on the listing's chain, as verified_pay_to_by_network does" },
   { file: SELLER_FACTS, line: "const paytoChange = paytoChangeSignalsOf(probes, verifiedPayToByNetwork, verifiedPayeeWallets, ep.network);", kind: "shape", why: "the same comparison after the verified payee wallets are read" },
   { file: SELLER_FACTS, line: 'import { toCaip2 } from "@/lib/observatory/chains";', kind: "carry", why: "import of the CAIP-2 normalizer" },
@@ -394,6 +394,12 @@ const NETWORK_LINES: readonly NetworkLine[] = [
   { file: SELLER_FACTS, line: "ORDER BY network, CASE WHEN pay_to ~* '^0x' THEN lower(pay_to) ELSE pay_to END, attempted_at DESC", kind: "shown", why: "same SQL" },
   { file: SELLER_FACTS, line: "const verifiedPayToByNetwork = verifiedPayToByNetworkOf(rowsOf<Record<string, unknown>>(verifiedPayToRows));", kind: "shown", why: "builds the shown field" },
   { file: SELLER_FACTS, line: "verifiedPayToByNetwork,", kind: "shown", why: "returns the shown field" },
+  // 2026-12-24.3: 古い不一致の置き換えは、この掲載と同じ network の購入だけ（等しいかだけを見る。どの鎖でも同じ規則・分岐なし）。
+  { file: SELLER_FACTS, line: "listingNetwork?: string | null;", kind: "shape", why: "input field with the listing's network" },
+  { file: SELLER_FACTS, line: 'input: Pick<SellerFactsInput, "purchases" | "declaredSchema" | "listingNetwork">,', kind: "carry", why: "type of the input the replacement rule reads" },
+  { file: SELLER_FACTS, line: "Boolean(input.listingNetwork) &&", kind: "shape", why: "the replacement rule needs the listing's network" },
+  { file: SELLER_FACTS, line: "p.network === input.listingNetwork;", kind: "shape", why: "the newer purchase must be on the listing's network; equality only, the same on every network" },
+  { file: SELLER_FACTS, line: "listingNetwork: ep.network ?? null,", kind: "carry", why: "copies the listing's network" },
   // l1-window-purchases.ts: the SQL that loads the purchases in the window
   { file: WINDOW_SQL, line: "network: r.network === null || r.network === undefined ? null : String(r.network),", kind: "shape", why: "reads the column" },
   {

@@ -373,7 +373,12 @@ export default async function ObservatoryEndpointPage({ params, searchParams }: 
           <span>Probe history</span>
         </h2>
         {probes.length === 0 ? (
-          <p className="doc-p text-brand-lift">No probes recorded yet.</p>
+          <>
+            <p className="doc-p text-brand-lift">No probes recorded yet.</p>
+            {initialCheck?.l0_sibling_reading_note ? (
+              <p className="doc-p text-brand-lift">{initialCheck.l0_sibling_reading_note}</p>
+            ) : null}
+          </>
         ) : (
           <>
           {/* 2026-09-02 UI/UX 監査（続）: 表の前に時間軸を 1 本。いつ・何回・どの判定かが

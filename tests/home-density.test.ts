@@ -2,14 +2,15 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
+import { SITE_CAPABILITIES } from "@/lib/site/capabilities";
 
 /** オーナー承認なしに main 直下の section を増やしてはいけない上限 */
 /** FIX UX2: hero, entry cards, ERC-8004, use vet402, pricing (below the fold). 2026-12-01 LP cleanup.
  *  2026-12-09: 6 に。「Why you can rely on it」の節を実画面で見せ、オーナーが承認（「1〜3 は全部承認」）。 */
 const HOME_MAIN_SECTION_MAX = 6;
 
-/** オーナー承認なしにエントリカードを増やしてはいけない上限 */
-const HOME_ENTRY_CARD_MAX = 3;
+/** 2026-12-25: entry cards became a three-phase capability grid (HOME_ENTRY_RULES superseded by lp-news). */
+const HOME_ENTRY_CARD_MAX = 0;
 
 /** 2026-11-10 改稿時の main 語数（ライブ数字ブロックを除く）。+10% まで許容 */
 const HOME_MAIN_WORD_BASE = 142;
@@ -68,22 +69,19 @@ test("main has at most HOME_MAIN_SECTION_MAX top-level sections", () => {
   );
 });
 
-test("at most HOME_ENTRY_CARD_MAX entry cards", () => {
+test("legacy entry_ TrackedLink cards were replaced by HomeCapabilities", () => {
   const cards = [...page.matchAll(/event: "entry_/g)];
-  assert.ok(cards.length <= HOME_ENTRY_CARD_MAX, `entry cards=${cards.length}`);
   assert.equal(cards.length, HOME_ENTRY_CARD_MAX);
+  assert.match(page, /HomeCapabilities/);
+  const grid = readFileSync("src/components/site/home/HomeCapabilities.tsx", "utf8");
+  for (const name of ["entry_before_pay", "entry_while_pay", "entry_after_pay"]) assert.match(grid, new RegExp(`"${name}"`));
 });
 
-test("ENTRY_CARDS sentences stay within HOME_ENTRY_SENTENCE_WORD_MAX words", () => {
-  const re = /sentence:\s*"([^"]+)"/g;
-  let m: RegExpExecArray | null;
-  const sentences: string[] = [];
-  const slice = page.slice(page.indexOf("const ENTRY_CARDS"), page.indexOf("] as const", page.indexOf("const ENTRY_CARDS")));
-  while ((m = re.exec(slice))) sentences.push(m[1]);
-  assert.equal(sentences.length, HOME_ENTRY_CARD_MAX);
-  for (const s of sentences) {
-    const n = s.split(/\s+/).filter(Boolean).length;
-    assert.ok(n <= HOME_ENTRY_SENTENCE_WORD_MAX, `"${s}" has ${n} words`);
+test("capability sentences stay within HOME_ENTRY_SENTENCE_WORD_MAX words, and the list has a size cap", () => {
+  assert.ok(SITE_CAPABILITIES.length <= 18, `items=${SITE_CAPABILITIES.length}`);
+  for (const c of SITE_CAPABILITIES) {
+    const n = c.sentence.split(/\s+/).filter(Boolean).length;
+    assert.ok(n <= HOME_ENTRY_SENTENCE_WORD_MAX, `"${c.sentence}" has ${n} words`);
   }
 });
 

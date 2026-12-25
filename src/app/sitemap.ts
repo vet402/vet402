@@ -225,6 +225,7 @@ async function coreStaticSitemap(): Promise<MetadataRoute.Sitemap> {
     // 上の規則どおり載せなかった。/ の doc-head から導線を付けたので、同じ規則で足す。
     { url: `${SITE_URL}/ethonline`, lastModified: pageLastMod("src/app/ethonline/page.tsx", "2026-09-09"), changeFrequency: "weekly", priority: 0.6 },
     { url: `${SITE_URL}/blog`, lastModified: pageLastMod("src/app/blog/page.tsx", REV_2026_10_26), changeFrequency: "weekly", priority: 0.8 },
+    { url: `${SITE_URL}/updates`, lastModified: pageLastMod("src/app/updates/page.tsx", REV_2026_11_08), changeFrequency: "weekly", priority: 0.65 },
     // 2026-10-31: /blog/rss.xml was listed here. It is a feed, not a page (no description, canonical or OG),
     // so it left the page sitemap. Every page still links it as <link rel="alternate" type="application/rss+xml">
     // (pageMetadata) and the footer links it.

@@ -1,6 +1,12 @@
 import { NextRequest, NextResponse } from "next/server";
 import { authorizeCron } from "@/lib/cron/auth";
-import { L0_COVERAGE_RUN_LIMIT, L0_CRON_CONCURRENCY, l0RunDeadlineAt, l0RunLogDetail } from "@/lib/observatory/l0-coverage7d";
+import {
+  L0_COVERAGE_RUN_LIMIT,
+  L0_CRON_CONCURRENCY,
+  l0CoverageCronShould500NoCandidates,
+  l0RunDeadlineAt,
+  l0RunLogDetail,
+} from "@/lib/observatory/l0-coverage7d";
 import { runL0ProbeBatch } from "@/lib/observatory/probe-runner";
 import { logServerErrorSafe, logServerInfoSafe } from "@/lib/util/log-safe";
 import { exportDisallowedMethodHandlers, headFromGet } from "@/lib/api/method-not-allowed";
@@ -27,9 +33,33 @@ export async function GET(request: NextRequest) {
       skipPriority: true,
       runDeadlineAt: l0RunDeadlineAt(routeStartedAt),
     });
+    const durationMs = Date.now() - routeStartedAt;
+    if (l0CoverageCronShould500NoCandidates(summary)) {
+      logServerErrorSafe("cron.l0-coverage", new Error("no_candidates_selected"));
+      logServerInfoSafe(
+        "cron.l0-run",
+        l0RunLogDetail({
+          tier: "coverage",
+          limit: L0_COVERAGE_RUN_LIMIT,
+          durationMs,
+          selection: summary.selection,
+          summary,
+        }),
+      );
+      return NextResponse.json(
+        { ok: false, error: "no_candidates_selected", tier: "coverage", limit: L0_COVERAGE_RUN_LIMIT, ...summary },
+        { status: 500 },
+      );
+    }
     logServerInfoSafe(
       "cron.l0-run",
-      l0RunLogDetail({ tier: "coverage", limit: L0_COVERAGE_RUN_LIMIT, durationMs: Date.now() - routeStartedAt, summary }),
+      l0RunLogDetail({
+        tier: "coverage",
+        limit: L0_COVERAGE_RUN_LIMIT,
+        durationMs,
+        selection: summary.selection,
+        summary,
+      }),
     );
     return NextResponse.json({ ok: true, tier: "coverage", limit: L0_COVERAGE_RUN_LIMIT, ...summary });
   } catch (error) {

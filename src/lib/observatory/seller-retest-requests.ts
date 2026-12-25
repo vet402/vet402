@@ -49,6 +49,42 @@ export function notSellerRetestRequestSourceSql(): SQL {
   return sql`e.source <> ${SELLER_RETEST_REQUEST_SOURCE} AND e.source <> ${EVM_LANE_ENDPOINT_SOURCE} AND e.source <> ${KEETA_LANE_ENDPOINT_SOURCE} AND e.source <> ${DELIVERY_LEDGER_ENDPOINT_SOURCE}`;
 }
 
+/** L0 プローブ行を読む公開 rollup / export 用。依頼レーンの endpoint だけ外す（レーン写し 3 種は残す）。 */
+export function notSellerRetestRequestSourceOnlySql(): SQL {
+  return sql`e.source <> ${SELLER_RETEST_REQUEST_SOURCE}`;
+}
+
+/**
+ * L0 の coverage の回だけ: レーン写し 3 種（evm / keeta / delivery）は候補から外す。
+ * seller_retest_request は paid_purchase_endpoints（ppe JOIN）に載った行だけ通す（settled / settle_claimed の購入があるもの）。
+ * c1・c2・all と公開掲載数は notSellerRetestRequestSourceSql() のまま。
+ */
+export function l0CoverageTierSourceSql(): SQL {
+  return sql`e.source <> ${EVM_LANE_ENDPOINT_SOURCE} AND e.source <> ${KEETA_LANE_ENDPOINT_SOURCE} AND e.source <> ${DELIVERY_LEDGER_ENDPOINT_SOURCE} AND (e.source <> ${SELLER_RETEST_REQUEST_SOURCE} OR ppe.endpoint_id IS NOT NULL)`;
+}
+
+/** 依頼表から id で 1 件。無ければ undefined（L0 は誤った形で叩かない）。 */
+export function sellerRetestRequestById(
+  id: string,
+  catalog: readonly SellerRetestRequest[] = sellerRetestRequestCatalog(),
+): SellerRetestRequest | undefined {
+  return catalog.find((r) => r.id === id);
+}
+
+/**
+ * 依頼レーンの coverage L0 が送る HTTP の形（購入の無払い要求と同じ URL・method・本文）。
+ * プレースホルダは resolveSellerRetestUrl（L1 と同じ）。sendDeclaredQuery: false は URL だけ（宣言の例クエリは足さない）。
+ */
+export function l0SellerRetestUnpaidHttp(
+  req: SellerRetestRequest,
+  payerAddress: string,
+): { url: string; method: "GET" | "POST"; postBody: string | undefined } {
+  const url = resolveSellerRetestUrl(req.url, payerAddress);
+  if (req.method === "GET") return { url, method: "GET", postBody: undefined };
+  // 本文の無い POST は undefined のまま渡す。L0 も L1 の無払い要求と同じ既定の `{}` を送り、記録にもそう書く。
+  return { url, method: "POST", postBody: req.body || undefined };
+}
+
 /**
  * 自動の L1 購入（主候補・レーン枠・census・自動 retest・買い直し refresh）だけから外す source。
  * l1-runner.ts の coreWhere に掛ける。依頼レーンと seller_plan の waitlist は別入口。
@@ -1382,6 +1418,20 @@ export const SELLER_RETEST_REQUESTS: readonly SellerRetestRequest[] = [
     expiresOn: "2027-01-23",
     amountUnits: "20000",
     sendDeclaredQuery: false,
+  },
+  // 無料の測り直し（seller_retest・2026-12-24 12:48Z host=output-verification.agendamcp.dpdns.org）。目録に無い。
+  // 402 は 2026-12-24 23:5x UTC に未払いで読んだ。本文は相手の 402（bazaar）にある架空の見本そのまま。
+  {
+    id: "agenda-2026-12-24-output-verification",
+    requestedOn: "2026-12-24",
+    sellerDomain: "output-verification.agendamcp.dpdns.org",
+    url: "https://output-verification.agendamcp.dpdns.org/v1/agent-output/verification",
+    method: "POST",
+    body: '{"claims":[{"claim_id":"c1","claim":"Fictional report says 120 participants.","support_level":"direct","evidence_ids":["e1"],"supporting_quotes":[{"evidence_id":"e1","quote":"120 participants"}]}],"evidence":[{"evidence_id":"e1","name":"Synthetic source excerpt","source_type":"official_document","content":"102 participants"}]}',
+    network: BASE_CAIP2,
+    payTo: "0x5b5296A3a7bAc0F5F096F93b60C1c121f2e5c663",
+    expiresOn: "2027-01-24",
+    amountUnits: "10000",
   },
 ];
 

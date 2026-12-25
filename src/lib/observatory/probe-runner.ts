@@ -19,21 +19,26 @@ import { probeEndpoint, type ProbeResult } from "./l0-probe";
 import { invalidateDecisionCache } from "@/lib/decision/cache";
 import { withDailyFallback } from "@/lib/settlements/rollup";
 import {
-  l0CoverageHostReceiptCteSql,
-  l0CoverageHostReceiptJoinSql,
+  l0CoverageCandidateOrderBySql,
+  l0CoverageFallbackOrderBySql,
+  l0CoverageFallbackProbeWhereSql,
   l0OrderBy,
+  l0CoverageProbeWhereSql,
   l0ProbeTierWhere,
 } from "./coverage";
-import { notSellerRetestRequestSourceSql } from "./seller-retest-requests";
+import { l0CoveragePaidPurchaseCteSql, l0CoveragePaidPurchaseJoinSql } from "./l0-coverage7d";
+import { publicPurchaseVisible } from "./blind";
+import { SELLER_RETEST_REQUEST_SOURCE, notSellerRetestRequestSourceSql, sellerRetestRequestById, l0SellerRetestUnpaidHttp } from "./seller-retest-requests";
 import { insertRuleChangeReprobe, needsRuleChangeReprobe, needsRuleChangeReprobeSql, readNewestProbeRows } from "./l0-rule-change";
 import { attachDeclarationFreshness, declarationFreshnessSelectSql } from "./declaration-current";
 import { acquireLeaseFailClosed } from "@/lib/cron/lease-fail-closed";
 import { logServerErrorSafe } from "@/lib/util/log-safe";
-import { notPathTemplateSql } from "./path-template";
 import {
   L0_NORMAL_DOMAIN_INTERVAL_MS,
   L0_PROBE_BATCH_BUDGET_MS,
   L0_PROBE_CANDIDATE_SELECT_CAP_MS,
+  L0_PROBE_COVERAGE_CANDIDATE_SELECT_CAP_MS,
+  L0_PROBE_COVERAGE_FALLBACK_SELECT_CAP_MS,
   L0_PROBE_LANE_HOLD_MS,
   L0_PROBE_PRIORITY_SELECT_CAP_MS,
   L0_PROBE_PRIORITY_STAGE_MS,
@@ -94,12 +99,18 @@ export type ProbeBatchSummary = {
   skippedBusy: number;
   /** 優先の段で、本文まで含めた合計の上限を超えて結果を書かずに打ち切った件数。 */
   priorityAbandoned: number;
+  /** 依頼レーンで台帳から依頼表へ結び付かない行（誤った形で叩かない）。 */
+  skippedNoSellerRequest: number;
   /** 1 件の中の例外（直近行の SELECT・要求・書き込み）で、その件だけ飛ばした件数。ログに残す。 */
   itemErrors: number;
   /** 普通の列で、本文まで含めた合計の上限を超えて結果を書かずに打ち切った件数（分子に入らない）。 */
   normalAbandoned: number;
   /** 上限で打ち切った段（priority_select・candidate_select）。この回は残りの時間で走った。 */
   capped: string[];
+  /** coverage の回: 主 SELECT を何回流したか（1 回の回で 1 度だけが正）。 */
+  candidateSelectCalls?: number;
+  /** coverage の回: 主 SELECT が切れたとき fallback で走ったか。 */
+  selection?: "primary" | "fallback";
 };
 
 type Candidate = {
@@ -144,6 +155,10 @@ export async function runL0ProbeBatch(
     laneHoldMs?: number;
     /** 優先の段を流さない（coverage の回。優先と drain は l0-probe と c2 の回が持つ）。 */
     skipPriority?: boolean;
+    /** 試験用: coverage の主候補 SELECT の上限（ms）。 */
+    coverageCandidateSelectCapMs?: number;
+    /** 試験用: coverage の逃げ道 SELECT の上限（ms）。 */
+    coverageFallbackSelectCapMs?: number;
   } = {},
 ): Promise<ProbeBatchSummary> {
   const {
@@ -157,6 +172,8 @@ export async function runL0ProbeBatch(
     normalRequestLimitMs = PRIORITY_REQUEST_TOTAL_MS,
     laneHoldMs = L0_PROBE_LANE_HOLD_MS,
     skipPriority = false,
+    coverageCandidateSelectCapMs = L0_PROBE_COVERAGE_CANDIDATE_SELECT_CAP_MS,
+    coverageFallbackSelectCapMs = L0_PROBE_COVERAGE_FALLBACK_SELECT_CAP_MS,
   } = options;
   // 時間（c36.rr3）: 期限は呼び手（ルート）の開始から。各段は上限で打ち切り、普通の列のレーンは
   // laneEndAt までに空く（最後の開始は laneEndAt − 保持）。レーンの上限を越えた行の書き込みは
@@ -180,7 +197,7 @@ export async function runL0ProbeBatch(
     tier === "all"
       ? sql`e.status = 'active' AND ${notSellerRetestRequestSourceSql()}`
       : tier === "coverage"
-        ? sql`e.status = 'active' AND ${notPathTemplateSql()} AND ${notSellerRetestRequestSourceSql()}`
+        ? l0CoverageProbeWhereSql()
         : l0ProbeTierWhere(tier, daily);
   const freshness = tier === "c2" ? sql`AND (lp.last_probed_at IS NULL OR lp.last_probed_at < now() - interval '5 hours')` : sql``;
   const db = getDb();
@@ -247,25 +264,27 @@ export async function runL0ProbeBatch(
   // 2026-09-29 監査 6 周目: 旧規則の公開 fail（lp.rule_change_reprobe）。c1 はこれを先頭に並べ、
   // どの階層でも、これを測り直して公開判定が変われば訂正ログに残す（insertRuleChangeReprobe）。
   let candidates: Candidate[] = [];
+  let candidateSelectCallsForSummary: number | undefined;
+  let selectionForSummary: "primary" | "fallback" | undefined;
   try {
     if (restLimit === 0) {
       candidates = [];
     } else {
-    // 候補 SQL は settlement_daily を読む（30 日窓が生行の保持期間へ縮まないため）。
-    // 表がまだ無い環境では生行だけの式へ落とす（withDailyFallback）。
-    const candidatesSql = (daily: boolean, pageSize: number, offset: number) => {
-      const withParts = coverageTier ? [l0CoverageHostReceiptCteSql(daily)] : [];
-      const withClause =
-        withParts.length === 0
-          ? sql``
-          : sql`WITH ${sql.join(withParts, sql`, `)}`;
+    // c1・c2・all は settlement_daily を読む場合あり（withDailyFallback）。coverage は購入 CTE のみ。
+    const candidatesSql = (
+      daily: boolean,
+      pageSize: number,
+      offset: number,
+      orderBy: SQL = l0OrderBy(tier, tier === "c1" ? Math.floor(restLimit / 3) : undefined),
+    ) => {
+      const withClause = coverageTier ? sql`WITH ${l0CoveragePaidPurchaseCteSql()}` : sql``;
       return sql`
       ${withClause}
       SELECT e.id, e.resource_url, e.method, e.pay_to, e.network,
              e.price_amount, e.price_asset, e.source, ${declarationFreshnessSelectSql("e")},
              lp.rule_change_reprobe
       FROM x402_endpoints e
-      ${coverageTier ? l0CoverageHostReceiptJoinSql() : sql``}
+      ${coverageTier ? sql`${l0CoveragePaidPurchaseJoinSql()}` : sql``}
       LEFT JOIN LATERAL (
         SELECT max(p.probed_at) AS last_probed_at,
                count(*)::int AS probe_count,
@@ -278,7 +297,7 @@ export async function runL0ProbeBatch(
       ${freshness}
       ${recentlyProbed}
       ${excludePriority}
-      ORDER BY ${l0OrderBy(tier, tier === "c1" ? Math.floor(restLimit / 3) : undefined)}
+      ORDER BY ${orderBy}
       LIMIT ${pageSize} OFFSET ${offset}
     `;
     };
@@ -308,49 +327,115 @@ export async function runL0ProbeBatch(
         ruleChangeReprobe: r.rule_change_reprobe === true,
       };
     };
-    // 候補 SELECT は L0_PROBE_CANDIDATE_SELECT_CAP_MS で打ち切る（頁の間でも見る）。超えたらそこまでの候補で走る。
-    const selectDeadlineAt = now() + L0_PROBE_CANDIDATE_SELECT_CAP_MS;
-    const fetchCandidatePage = async (offset: number, pageSize: number): Promise<Candidate[]> => {
-      const left = selectDeadlineAt - now();
-      if (left <= 0) {
-        capped.add("candidate_select");
-        return [];
-      }
-      const page = withDailyFallback(
-        async () => await executeWithLocalStatementTimeout(db!, left, candidatesSql(true, pageSize, offset)),
-        async () => await executeWithLocalStatementTimeout(db!, left, candidatesSql(false, pageSize, offset)),
-      );
+    let candidateSelectCalls = 0;
+    let selection: "primary" | "fallback" = "primary";
+    const coverageFallbackSql = (pageSize: number, offset: number) => {
+      const withClause = sql`WITH ${l0CoveragePaidPurchaseCteSql()}`;
+      return sql`
+      ${withClause}
+      SELECT e.id, e.resource_url, e.method, e.pay_to, e.network,
+             e.price_amount, e.price_asset, e.source, ${declarationFreshnessSelectSql("e")},
+             false AS rule_change_reprobe
+      FROM x402_endpoints e
+      ${l0CoveragePaidPurchaseJoinSql()}
+      WHERE ${l0CoverageFallbackProbeWhereSql()}
+      ${excludePriority}
+      ORDER BY ${l0CoverageFallbackOrderBySql()}
+      LIMIT ${pageSize} OFFSET ${offset}
+    `;
+    };
+    const runCandidateSelect = async (
+      capMs: number,
+      pageSize: number,
+      offset: number,
+      query: SQL,
+      capTag: "candidate_select" | "candidate_select_fallback",
+    ): Promise<Candidate[]> => {
+      candidateSelectCalls++;
+      const left = capMs;
+      const page = executeWithLocalStatementTimeout(db!, left, query);
       let rows;
       try {
         rows = await withTotalLimit(page, left);
       } catch (error) {
         page.catch(() => {});
         if (isQueryCanceledError(error)) {
-          capped.add("candidate_select");
+          capped.add(capTag);
           return [];
         }
         throw error;
       }
       if (rows === TOTAL_LIMIT_EXCEEDED) {
         page.catch(() => {});
-        capped.add("candidate_select");
+        capped.add(capTag);
         return [];
       }
       const list = Array.isArray(rows) ? rows : (rows as { rows?: unknown[] }).rows ?? [];
       return (list as Record<string, unknown>[]).map(mapRow);
     };
     if (coverageTier) {
-      // coverage の回だけ: 1 登録ドメイン ceil(残り / レーン) 件まで（l0PerDomainCap）。並びはホストごとの順位で
-      // 交互なので、1 頁目で多くのドメインが入る。頭打ちで落ちた分は次の頁で埋める（見込みの式の前提）。
+      const pageSize = Math.max(1, Math.min(5000, restLimit));
+      const maxPages = 4;
+      const fetchLimit = pageSize * maxPages;
+      let pool = await runCandidateSelect(
+        coverageCandidateSelectCapMs,
+        fetchLimit,
+        0,
+        candidatesSql(true, fetchLimit, 0, l0CoverageCandidateOrderBySql()),
+        "candidate_select",
+      );
+      if (capped.has("candidate_select") && pool.length === 0) {
+        selection = "fallback";
+        pool = await runCandidateSelect(
+          coverageFallbackSelectCapMs,
+          fetchLimit,
+          0,
+          coverageFallbackSql(fetchLimit, 0),
+          "candidate_select_fallback",
+        );
+      }
+      candidateSelectCallsForSummary = candidateSelectCalls;
+      selectionForSummary = selection;
+      const fetchCandidatePage = async (offset: number, size: number) => pool.slice(offset, offset + size);
       const perDomain = Math.max(1, Math.ceil(restLimit / Math.max(1, concurrency)));
       candidates = await fillPriorityByDomain(fetchCandidatePage, {
         perDomain,
         limit: restLimit,
-        pageSize: Math.max(1, Math.min(5000, restLimit)),
-        maxPages: 4,
+        pageSize,
+        maxPages,
         domainOf: (c) => resourceRegisteredDomain(c.resourceUrl),
       });
     } else {
+      const selectDeadlineAt = now() + L0_PROBE_CANDIDATE_SELECT_CAP_MS;
+      const fetchCandidatePage = async (offset: number, pageSize: number): Promise<Candidate[]> => {
+        const left = selectDeadlineAt - now();
+        if (left <= 0) {
+          capped.add("candidate_select");
+          return [];
+        }
+        const page = withDailyFallback(
+          async () => await executeWithLocalStatementTimeout(db!, left, candidatesSql(true, pageSize, offset)),
+          async () => await executeWithLocalStatementTimeout(db!, left, candidatesSql(false, pageSize, offset)),
+        );
+        let rows;
+        try {
+          rows = await withTotalLimit(page, left);
+        } catch (error) {
+          page.catch(() => {});
+          if (isQueryCanceledError(error)) {
+            capped.add("candidate_select");
+            return [];
+          }
+          throw error;
+        }
+        if (rows === TOTAL_LIMIT_EXCEEDED) {
+          page.catch(() => {});
+          capped.add("candidate_select");
+          return [];
+        }
+        const list = Array.isArray(rows) ? rows : (rows as { rows?: unknown[] }).rows ?? [];
+        return (list as Record<string, unknown>[]).map(mapRow);
+      };
       // c1・c2・all は従来の 1 回の LIMIT（並びと選び方は l0OrderBy のまま・頭打ちしない）。
       candidates = await fetchCandidatePage(0, restLimit);
     }
@@ -358,7 +443,7 @@ export async function runL0ProbeBatch(
   } catch (error) {
     await releasePriority();
     if (isMissingSchemaError(error)) {
-      return { probed: 0, pass: 0, fail: 0, unverified: 0, ruleChangeReprobed: 0, ruleChangeCorrected: 0, skippedRecent: 0, skippedBusy: 0, priorityAbandoned: 0, itemErrors: 0, normalAbandoned: 0, capped: [...capped] };
+      return { probed: 0, pass: 0, fail: 0, unverified: 0, ruleChangeReprobed: 0, ruleChangeCorrected: 0, skippedRecent: 0, skippedBusy: 0, priorityAbandoned: 0, itemErrors: 0, normalAbandoned: 0, skippedNoSellerRequest: 0, capped: [...capped] };
     }
     throw error;
   }
@@ -376,8 +461,45 @@ export async function runL0ProbeBatch(
     priorityAbandoned: 0,
     itemErrors: 0,
     normalAbandoned: 0,
+    skippedNoSellerRequest: 0,
     capped: [],
   };
+
+  async function probeTargetFor(c: Candidate): Promise<import("./l0-probe").ProbeTarget | null> {
+    const base = {
+      resourceUrl: c.resourceUrl,
+      method: c.method,
+      payTo: c.payTo,
+      network: c.network,
+      priceAmount: c.priceAmount,
+      priceAsset: c.priceAsset,
+      source: c.source,
+      declarationNotCurrent: c.declarationNotCurrent,
+    };
+    if (c.source !== SELLER_RETEST_REQUEST_SOURCE) return base;
+    const raw = await db!.execute(sql`
+      SELECT pu.raw_response_meta->>'sellerRequestId' AS request_id, pu.payer
+      FROM x402_l1_purchases pu
+      WHERE pu.endpoint_id = ${c.id}::uuid
+        AND pu.status IN ('settled', 'settle_claimed')
+        AND ${sql.raw(publicPurchaseVisible("pu"))}
+        AND pu.raw_response_meta->>'sellerRequestId' IS NOT NULL
+      ORDER BY pu.attempted_at DESC, pu.id DESC
+      LIMIT 1`);
+    const row = (
+      Array.isArray(raw) ? raw : ((raw as { rows?: unknown[] }).rows ?? [])
+    )[0] as { request_id?: string; payer?: string } | undefined;
+    const requestId = typeof row?.request_id === "string" ? row.request_id : "";
+    const req = requestId ? sellerRetestRequestById(requestId) : undefined;
+    if (!req || !row?.payer) return null;
+    const unpaid = l0SellerRetestUnpaidHttp(req, row.payer);
+    return {
+      ...base,
+      resourceUrl: unpaid.url,
+      method: unpaid.method,
+      sellerRetestPostBody: unpaid.postBody,
+    };
+  }
 
   // 要求を出す直前の関門（優先と普通の列の両方）。順に見る:
   //   1. この実行がすでに始めた出品は飛ばす。
@@ -425,19 +547,12 @@ export async function runL0ProbeBatch(
         summary.skippedRecent++;
         return;
       }
-      const request = probeEndpoint(
-        {
-          resourceUrl: c.resourceUrl,
-          method: c.method,
-          payTo: c.payTo,
-          network: c.network,
-          priceAmount: c.priceAmount,
-          priceAsset: c.priceAsset,
-          source: c.source,
-          declarationNotCurrent: c.declarationNotCurrent,
-        },
-        { fetchImpl, timeoutMs },
-      );
+      const target = await probeTargetFor(c);
+      if (!target) {
+        summary.skippedNoSellerRequest++;
+        return;
+      }
+      const request = probeEndpoint({ ...target, network: c.network }, { fetchImpl, timeoutMs });
       let result: ProbeResult;
       if (stage === "priority") {
         // 優先の段は 1 件ごとに、本文の読みまで含めた合計の上限を掛ける（遅い本文の 1 件が段を
@@ -570,5 +685,9 @@ export async function runL0ProbeBatch(
     await withTotalLimit(Promise.allSettled([...outstanding]), settleLeft);
   }
   summary.capped = [...capped];
+  if (coverageTier) {
+    summary.candidateSelectCalls = candidateSelectCallsForSummary;
+    summary.selection = selectionForSummary;
+  }
   return summary;
 }

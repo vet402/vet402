@@ -73,7 +73,7 @@ test("export: 既定は 21 列のまま・include=async_result だけ末尾に 2
   const s = ledgerExportCsvShape(false, true);
   assert.deepEqual(s.columns, [...EXPORT_CSV_COLUMNS, ...EXPORT_CSV_COLUMNS_ASYNC_RESULT]);
   assert.match(s.extraSelectSql, /AS result_unseen, .* AS async_result$/s);
-  assert.deepEqual([...EXPORT_CSV_INCLUDE_ALLOWED], ["erc8004_agent", "async_result"]);
+  assert.deepEqual([...EXPORT_CSV_INCLUDE_ALLOWED], ["erc8004_agent", "async_result", "endpoint_id"]);
 });
 
 test("文書: methodology・openapi・state の説明が同じ名前を持つ", () => {

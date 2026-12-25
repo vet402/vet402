@@ -302,14 +302,24 @@ test("pay_if_trusted: with vet402 down, a second call still says that the first 
   assert.equal(w.moved(), PRICE);
 });
 
-test("VET402_PAYMENT_JOURNAL=off keeps nothing on disk", async () => {
+test("VET402_PAYMENT_JOURNAL=off with VET402_SPEND_DIR=off forgets the payment after a restart", async () => {
+  const w: Any = createOfficialWorld();
+  await session(w, async (call, restart) => {
+    await call("safe_pay", { url: `${SELLER}/v2/drop` });
+    await restart();
+    await call("safe_pay", { url: `${SELLER}/v2/drop` });
+  }, { VET402_PAYMENT_JOURNAL: "off", VET402_SPEND_DIR: "off" });
+  assert.equal(w.moved(), PRICE * 2n, "documented: without the journal and the spend ledger a restart forgets");
+});
+
+test("VET402_PAYMENT_JOURNAL=off alone: the spend ledger still holds the unresolved request after a restart", async () => {
   const w: Any = createOfficialWorld();
   await session(w, async (call, restart) => {
     await call("safe_pay", { url: `${SELLER}/v2/drop` });
     await restart();
     await call("safe_pay", { url: `${SELLER}/v2/drop` });
   }, { VET402_PAYMENT_JOURNAL: "off" });
-  assert.equal(w.moved(), PRICE * 2n, "documented: without the journal a restart forgets");
+  assert.equal(w.moved(), PRICE);
 });
 
 for (const [tool, args] of [
@@ -328,6 +338,21 @@ for (const [tool, args] of [
       await restart();
       assert.equal((await call(tool, args(w, "/v2/cut"))).payment_state, "paid");
     });
+    assert.equal(w.moved(), PRICE);
+  });
+
+  test(`${tool}: a refusal from broken spend settings still names the earlier payment for the same request`, async () => {
+    const w: Any = createOfficialWorld();
+    await session(w, async (call, restart) => {
+      const first = await call(tool, args(w, "/v2/drop"));
+      await restart();
+      const again = await call(tool, args(w, "/v2/drop"));
+      assert.deepEqual(again.refuse_reasons ?? again.reason_codes, ["spend_rules_unreadable"]);
+      assert.equal(first.payment_state, "paid");
+      assert.equal(again.payment_state, "paid");
+      const other = await call(tool, args(w, "/v2/quote"));
+      assert.equal(other.payment_state, "not_paid");
+    }, {}, { VET402_SPEND_RULES: "0" });
     assert.equal(w.moved(), PRICE);
   });
 

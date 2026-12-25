@@ -12,7 +12,17 @@
 import { BUCKET_DOCS, LATE_LINK_PENDING_MINUTES, MONEY_DOC, SELLER_CONFIRM_DAYS } from "@/lib/sellers/fix-modes";
 import { L1_PAID_BODY_CAP_BYTES } from "@/lib/observatory/l2-check";
 import { L1_FRESH_DAYS, L1_PAID_UNDELIVERED_BLOCK, L1_WINDOW_DAYS } from "./rules";
-import { ASYNC_RESULT_CONTENT_RULES_ROW, ASYNC_RESULT_RULES_ROW, DECISION_RULES_VERSION_SCHEDULE, INTEGRITY_1_3_RELEASE, rulesVersionAt, type Integrity13Release } from "./rules-version";
+import {
+  ASYNC_RESULT_CONTENT_RULES_ROW,
+  ASYNC_RESULT_RULES_ROW,
+  DECISION_RULES_VERSION_SCHEDULE,
+  INTEGRITY_1_3_RELEASE,
+  L0_SIBLING_PROBE_RULES_ROW,
+  L2_BINARY_DECLARATION_RULES_ROW,
+  L2_SIBLING_DELIVERY_RULES_ROW,
+  rulesVersionAt,
+  type Integrity13Release,
+} from "./rules-version";
 import { METHOD_LIMIT_TEXT_1_3, METHOD_LIMIT_TEXT_LEGACY, methodLimitText } from "./method-limit-text";
 export { METHOD_LIMIT_TEXT_1_3, METHOD_LIMIT_TEXT_LEGACY, methodLimitText };
 
@@ -66,6 +76,18 @@ export const ASYNC_RESULT_CONTENT_RULE_TEXT =
   ASYNC_FINAL_FAILURE_CONDITION_TEXT +
   "A 202 vet402 could not fetch, one it stopped fetching before a final answer, and one bought from an unlisted wallet still add l1_paid_result_unseen and never count against the seller. ";
 
+/** 2026-12-24.1 で足す 1 文。発効より前の版の文には入れない。 */
+export const L2_SIBLING_DELIVERY_RULE_TEXT =
+  `Since rules ${L2_SIBLING_DELIVERY_RULES_ROW.version}, when this listing has no delivery of its own, L2 reads the latest readable delivery on a sibling listing with the same resource, pay_to and network, and the evidence names that purchase. A listing that vet402 paid with an example query of its own is left out of this L2 reading. A match there is l2_conform when the record shows that vet402 checked the body against the output schema in the live 402, when this listing's catalog marks no output key as required, or when the declaration vet402 checked requires every key this catalog requires. l2_conform_no_required_keys is added when the record shows that check required no key. Any other result on the sibling leaves this listing at the word it has without it. `;
+
+/** 2026-12-24.2 で足す 1 文。発効より前の版の文には入れない。 */
+export const L0_SIBLING_PROBE_RULE_TEXT =
+  `Since rules ${L0_SIBLING_PROBE_RULES_ROW.version}, when this listing has no L0 probe of its own and vet402 bought from this listing and it delivered in the last 30 days, the decision reads the L0 probes on the sibling listing whose latest probe is newest among siblings with the same resource_key, pay_to, network and HTTP method (GET when the listing declares none). A listing that vet402 paid with an example query of its own is left out of this L0 reading. Any verdict on that sibling, including fail or unverified, is this listing's L0, and a changed payTo in those probes counts for this listing too. When this listing has even one L0 probe, its own probes decide L0 as before. `;
+
+/** 2026-12-24.3 で足す 1 文。発効より前の版の文には入れない。 */
+export const L2_BINARY_DECLARATION_RULE_TEXT =
+  `Since rules ${L2_BINARY_DECLARATION_RULES_ROW.version}, when the live 402, or the catalog when the 402 names none, declares a binary output (contentMediaType such as image/png) and the paid body matches that declared kind, L2 records match and reads conform even when the listing's JSON output schema names nothing to check. vet402 compares declared media kind to leading bytes only, not whether the image content is correct. Rows that stayed no_declaration with a stored answerCheck binary_kind pass and exact read as match without rewriting l2_schema. An older mismatch without named missing keys gives way to the latest newer delivered purchase of the last 30 days on the same resource, pay_to and network when that latest one is such a binary match, including on a sibling listing. When the latest one is not, the mismatch stays. When this listing's catalog declares JSON output (a required key or an example property), a match on the media kind alone does not count for it: it reads neither as match nor as conform and replaces no older mismatch. `;
+
 function rulesCoreText(rulesVersion: string): string {
   return (
   `Rules ${rulesVersion} (rules_version). ${PURCHASE_CLASSIFICATION_TEXT} ` +
@@ -75,6 +97,9 @@ function rulesCoreText(rulesVersion: string): string {
   "Those add l1_paid_result_unseen instead, a WARN that allow_without_l1 does not waive and never a BLOCK. " +
   (asyncResultRuleIn(rulesVersion) ? ASYNC_RESULT_RULE_TEXT : "") +
   (ruleRowIn(rulesVersion, ASYNC_RESULT_CONTENT_RULES_ROW) ? ASYNC_RESULT_CONTENT_RULE_TEXT : "") +
+  (ruleRowIn(rulesVersion, L2_SIBLING_DELIVERY_RULES_ROW) ? L2_SIBLING_DELIVERY_RULE_TEXT : "") +
+  (ruleRowIn(rulesVersion, L0_SIBLING_PROBE_RULES_ROW) ? L0_SIBLING_PROBE_RULE_TEXT : "") +
+  (ruleRowIn(rulesVersion, L2_BINARY_DECLARATION_RULES_ROW) ? L2_BINARY_DECLARATION_RULE_TEXT : "") +
   "A failure where no money moved is at most a WARN (l1_never_delivered when nothing was ever delivered). " +
   `When no result came back and it is not yet known whether money moved (an empty 2xx with no settlement linked, a receipt still awaiting on-chain verification, or a signed attempt that failed less than ${LATE_LINK_PENDING_MINUTES} minutes ago), ` +
   "l1_empty_2xx_settlement_unknown makes it a WARN, never an ALLOW, until it settles. " +

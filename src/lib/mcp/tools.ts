@@ -918,6 +918,7 @@ export async function checkSellerBundle(
       window_days: L1_WINDOW_DAYS,
     },
     l0_status: facts.l0.status,
+    l0_sibling_reading_note: decision.l0_sibling_reading_note ?? null,
     verified_terms: vt
       ? {
           purchase_id: vt.purchase_id,

@@ -139,11 +139,14 @@ export class SpendLedgerRefusal extends Error {
    * (rules file configured or `rulesEnforced`). Undefined means treat as strict.
    */
   readonly rulesActive?: boolean;
+  /** When {@link SpendLedgerRefusal.code} is `spend_rule_refused` and {@link spendRule} is `max_per_tx`. */
+  readonly spendRuleCapUsd?: number;
 
   constructor(
     code: SpendLedgerFailureCode,
     opts?: {
       spendRule?: SpendRuleRefusal;
+      spendRuleCapUsd?: number;
       busyFiles?: string[];
       pendingRow?: SpendLedgerRow;
       rulesActive?: boolean;
@@ -153,6 +156,7 @@ export class SpendLedgerRefusal extends Error {
     this.name = "SpendLedgerRefusal";
     this.code = code;
     if (opts?.spendRule !== undefined) this.spendRule = opts.spendRule;
+    if (opts?.spendRuleCapUsd !== undefined) this.spendRuleCapUsd = opts.spendRuleCapUsd;
     if (opts?.busyFiles !== undefined) this.busyFiles = opts.busyFiles;
     if (opts?.pendingRow !== undefined) this.pendingRow = opts.pendingRow;
     if (opts?.rulesActive !== undefined) this.rulesActive = opts.rulesActive;
@@ -305,6 +309,58 @@ export function parseSpendLedgerFile(parsed: unknown): SpendLedgerFile | null {
 
 export function emptySpendLedgerFile(): SpendLedgerFile {
   return { version: LEDGER_VERSION, rulesSeen: false, rows: [] };
+}
+
+const LEDGER_RAW_RULES_SEEN_TRUE = /"rulesSeen"\s*:\s*true\b/;
+
+/** Broken ledger bytes: rules were applied before if this pattern appears (whitespace-tolerant). */
+export function ledgerRawTextImpliesRulesSeen(text: string): boolean {
+  return LEDGER_RAW_RULES_SEEN_TRUE.test(text);
+}
+
+export function spendRulesAreActive(rulesEnforced: boolean, rulesFilePresent: boolean): boolean {
+  return rulesEnforced || rulesFilePresent;
+}
+
+/**
+ * When spend rules are not active, whether infra failure (e.g. unreadable ledger) must block signing.
+ */
+export function ledgerInfraShouldBlockWhenRulesOptional(
+  rulesEnforced: boolean,
+  rulesFilePresent: boolean,
+  unreadableLedgerRawText: string | undefined,
+): boolean {
+  if (spendRulesAreActive(rulesEnforced, rulesFilePresent)) return true;
+  if (unreadableLedgerRawText !== undefined && ledgerRawTextImpliesRulesSeen(unreadableLedgerRawText)) return true;
+  return false;
+}
+
+export type LedgerPeekWhenRulesOptional =
+  | "rules_missing"
+  | "unreadable_refuse"
+  | "allow"
+  | "allow_with_notice";
+
+function ledgerPeekHealthyWhenRulesOptional(rawText: string): boolean {
+  try {
+    return parseSpendLedgerFile(JSON.parse(rawText))?.rulesSeen === false;
+  } catch {
+    return false;
+  }
+}
+
+/** Gate for {@link VET402_SPEND_DIR}=off peek when no spend-rules file is in effect. */
+export function classifyLedgerPeekWhenRulesOptional(rawText: string): LedgerPeekWhenRulesOptional {
+  if (ledgerRawTextImpliesRulesSeen(rawText)) {
+    try {
+      if (parseSpendLedgerFile(JSON.parse(rawText))?.rulesSeen === true) return "rules_missing";
+    } catch {
+      // invalid JSON with rulesSeen:true in raw → unreadable_refuse
+    }
+    return "unreadable_refuse";
+  }
+  if (ledgerPeekHealthyWhenRulesOptional(rawText)) return "allow";
+  return "allow_with_notice";
 }
 
 export const SOLANA_DEVNET_NETWORK = "solana:EtWTRABZaYq6iMfeYKouRu166VU2xqa1";
@@ -658,9 +714,11 @@ export function reservePaymentOnLedger(
     if (bigintRefusal !== null || !decision.allow) {
       const spendRule: SpendRuleRefusal =
         bigintRefusal ?? (decision.refusedBy === null ? "invalid_rules" : decision.refusedBy);
+      const spendRuleCapUsd =
+        spendRule === "max_per_tx" && input.rules?.maxPerTxUsd !== undefined ? input.rules.maxPerTxUsd : undefined;
       return {
         ok: false,
-        refusal: new SpendLedgerRefusal("spend_rule_refused", { spendRule }),
+        refusal: new SpendLedgerRefusal("spend_rule_refused", { spendRule, spendRuleCapUsd }),
       };
     }
   } else if (input.rulesEnforced) {

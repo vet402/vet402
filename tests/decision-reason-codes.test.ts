@@ -102,7 +102,13 @@ test("版: Integrity 1.3 は 2026-12-05 より前 2026-11-30.1、以後 2026-12-
   assert.equal(rulesVersionAt(new Date("2026-12-12T00:00:01.000Z")), "2026-12-12.2");
   assert.equal(rulesVersionAt(new Date("2026-12-12T00:59:59.000Z")), "2026-12-12.2");
   assert.equal(rulesVersionAt(new Date("2026-12-12T01:00:00.000Z")), "2026-12-12.3");
-  assert.equal(rulesVersionAt(new Date("2030-01-01T00:00:00.000Z")), "2026-12-12.3");
+  assert.equal(rulesVersionAt(new Date("2026-12-24T09:59:59.999Z")), "2026-12-12.3");
+  assert.equal(rulesVersionAt(new Date("2026-12-24T10:00:00.000Z")), "2026-12-24.1");
+  assert.equal(rulesVersionAt(new Date("2026-12-24T11:59:59.999Z")), "2026-12-24.1");
+  assert.equal(rulesVersionAt(new Date("2026-12-24T12:00:00.000Z")), "2026-12-24.2");
+  assert.equal(rulesVersionAt(new Date("2026-12-24T13:59:59.999Z")), "2026-12-24.2");
+  assert.equal(rulesVersionAt(new Date("2026-12-24T14:00:00.000Z")), "2026-12-24.3");
+  assert.equal(rulesVersionAt(new Date("2030-01-01T00:00:00.000Z")), "2026-12-24.3");
 });
 
 // ------------------------------------------------------------------
@@ -376,6 +382,11 @@ test("rules.ts（payer）が出しうる語は全部、表にある", () => {
   for (const c of decidePayer(
     { ...SELLER_BASE, l2: { ...SELLER_BASE.l2, status: "conform" } },
     { l2ConformNoRequiredKeys: true, now: NOW },
+  ).reason_codes) seen.add(c);
+  // 2026-12-24.3: 画像・ファイルの宣言に先頭バイトが合った conform。
+  for (const c of decidePayer(
+    { ...SELLER_BASE, l2: { ...SELLER_BASE.l2, status: "conform" } },
+    { l2ConformBinaryMedia: true, now: NOW },
   ).reason_codes) seen.add(c);
   // 2026-11-30 A-L9: payTo の変化の 2 語。
   for (const sig of [

@@ -21,7 +21,7 @@ const read = (p: string) => readFileSync(join(ROOT, p), "utf8");
 
 test("既定の EXPORT_CSV_COLUMNS は 21 列・末尾は response_bytes", () => {
   assert.equal(EXPORT_CSV_COLUMNS.length, 21);
-  assert.deepEqual([...EXPORT_CSV_OPTIONAL_COLUMNS], [...EXPORT_CSV_COLUMNS_SINCE_2026_11_17]);
+  assert.deepEqual([...EXPORT_CSV_OPTIONAL_COLUMNS], [...EXPORT_CSV_COLUMNS_SINCE_2026_11_17, "endpoint_id"]);
   assert.equal(EXPORT_CSV_COLUMNS[EXPORT_CSV_COLUMNS.length - 1], "response_bytes");
   assert.equal((EXPORT_CSV_COLUMNS as readonly string[]).includes("erc8004_agent"), false);
 });
@@ -58,7 +58,7 @@ test("invalid include は 400 invalid_include", async () => {
       }),
     );
     assert.equal(res.status, 400);
-    assert.deepEqual(await res.json(), { error: "invalid_include", allowed: ["erc8004_agent", "async_result"] });
+    assert.deepEqual(await res.json(), { error: "invalid_include", allowed: ["erc8004_agent", "async_result", "endpoint_id"] });
   } finally {
     if (savedDb === undefined) delete process.env.DATABASE_URL;
     else process.env.DATABASE_URL = savedDb;

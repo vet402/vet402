@@ -1673,9 +1673,20 @@ function payOrRefuseFromLedgerRefusal(refusal, base, callProfile) {
         previousPayment,
     };
 }
+function ledgerRefusalDecisionExtras(refusal) {
+    const extras = {};
+    if (refusal.spendRule !== undefined)
+        extras.spend_rule = refusal.spendRule;
+    if (refusal.spendRuleCapUsd !== undefined)
+        extras.spend_rule_cap_usd = refusal.spendRuleCapUsd;
+    if (refusal.busyFiles !== undefined)
+        extras.spend_ledger_busy_files = refusal.busyFiles;
+    return extras;
+}
 function resultFromSpendLedgerRefusal(refusal, refused, callProfile) {
-    const withRule = refusal.code === "spend_rule_refused" && refusal.spendRule !== undefined
-        ? { ...refused, spend_rule: refusal.spendRule }
+    const extras = ledgerRefusalDecisionExtras(refusal);
+    const withRule = Object.keys(extras).length > 0
+        ? { ...refused, decision: { ...refused.decision, ...extras } }
         : refused;
     return payOrRefuseFromLedgerRefusal(refusal, withRule, callProfile);
 }

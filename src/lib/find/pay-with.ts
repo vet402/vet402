@@ -10,6 +10,13 @@
 import { sql } from "drizzle-orm";
 import type { Db, FindListing } from "@/lib/find/reads";
 import type { JobRoles } from "@/lib/find/fit";
+import {
+  countLeftOut,
+  emptyLeftOut,
+  filterPayablePoolForCall,
+  type CallFilterActive,
+  type LeftOutCounts,
+} from "@/lib/find/call-filter";
 import { rankFindAlternatives, type ProtectFindRanking } from "@/lib/find/rank";
 import { PAY_WITH_POOL_SIZE } from "@/lib/find/pool";
 import { publicPurchaseVisible } from "@/lib/observatory/blind";
@@ -23,6 +30,7 @@ import {
   networkFilterIds,
   usdcAssetForNetwork,
 } from "@/lib/observatory/chains";
+import { RLUSD_ISSUER } from "@/lib/observatory/xrpl402-payer";
 
 export const PAY_WITH_QUERY_KEYS = ["pay_network", "pay_asset"] as const;
 
@@ -114,6 +122,26 @@ function symbolAssets(network: string, symbol: string): string[] | null {
   if (group) return group.ids;
   const one = symbol === "USDC" ? usdcAssetForNetwork(network) : symbol === "EURC" ? eurcAssetForNetwork(network) : null;
   return one ? [one] : null;
+}
+
+/** 記号・表の綴り・1 つの id を、同じ資産の綴り一覧に直す（ERC-8004 の token 照合で使う）。 */
+export function assetSpellingsOnNetwork(network: string, asset: string): string[] | null {
+  const a = asset.trim();
+  if (!a) return null;
+  const upper = a.toUpperCase();
+  if ((PAY_WITH_SYMBOLS as readonly string[]).includes(upper)) return symbolAssets(network, upper);
+  const group = ASSET_GROUPS.find((g) => g.network === network && g.ids.includes(a));
+  if (group) return group.ids;
+  if (network === "xrpl:0" && a.toUpperCase().startsWith("RLUSD:")) {
+    const issuer = a.slice(a.indexOf(":") + 1);
+    return issuer === RLUSD_ISSUER ? symbolAssets(network, "RLUSD") : null;
+  }
+  if (network.startsWith("eip155:") && EVM_ADDRESS_RE.test(a)) return [a];
+  const usdc = usdcAssetForNetwork(network);
+  if (usdc && a.toLowerCase() === usdc.toLowerCase()) return [usdc];
+  const eurc = eurcAssetForNetwork(network);
+  if (eurc && a.toLowerCase() === eurc.toLowerCase()) return [eurc];
+  return null;
 }
 
 /** 両方なしは null（案内なし）。片方だけ・読めない値は invalid_pay_with。 */
@@ -312,6 +340,11 @@ const RANK_ALL = Number.MAX_SAFE_INTEGER;
  * 先に重複を消すと、accepts の無い行が残って、払える行が落ちる（2026-12-22 点検 L5）。
  * notPayable は job に合って足切りを越えたのに、その鎖でその資産を受けない resource_key の数。
  */
+export type PlainGetRankOpts = {
+  callFilter: CallFilterActive;
+  schemaFor: (observatoryId: string) => unknown | null | undefined;
+};
+
 export async function rankPayable(
   pool: readonly FindListing[],
   opts: {
@@ -321,24 +354,43 @@ export async function rankPayable(
     cap: number;
     payWith: PayWith;
     reader: PayWithReader;
+    plainGet?: PlainGetRankOpts | null;
   },
-): Promise<{ alternatives: FindListing[]; records: Map<string, PayWithRecord>; payable: number; notPayable: number }> {
-  const { excludeUrl, job, protectRanking, cap, payWith, reader } = opts;
+): Promise<{
+  alternatives: FindListing[];
+  records: Map<string, PayWithRecord>;
+  payable: number;
+  notPayable: number;
+  leftOut: LeftOutCounts;
+}> {
+  const { excludeUrl, job, protectRanking, cap, payWith, reader, plainGet } = opts;
   const allFit = rankFindAlternatives([...pool], excludeUrl, RANK_ALL, job, protectRanking).alternatives;
   const ids = [...new Set(pool.map((s) => s.observatoryId))];
   const records = await reader(ids, payWith);
   const payablePool = pool.filter((s) => records.has(s.observatoryId));
-  const payRanked =
+  const payRankedBeforeCall =
     payablePool.length === 0
       ? []
       : rankFindAlternatives(payablePool, excludeUrl, RANK_ALL, job, protectRanking).alternatives;
-  const payableKeys = new Set(payRanked.map((s) => s.resourceKey.toLowerCase()));
-  const notPayable = allFit.filter((s) => !payableKeys.has(s.resourceKey.toLowerCase())).length;
+  const payableKeysBefore = new Set(payRankedBeforeCall.map((s) => s.resourceKey.toLowerCase()));
+  const notPayable = allFit.filter((s) => !payableKeysBefore.has(s.resourceKey.toLowerCase())).length;
+  let rankInput = payablePool;
+  let leftOut = emptyLeftOut();
+  if (plainGet) {
+    const schemaFor = plainGet.schemaFor;
+    leftOut = countLeftOut(payablePool, payableKeysBefore, records, schemaFor, plainGet.callFilter.maxMicros);
+    rankInput = filterPayablePoolForCall(payablePool, records, schemaFor, plainGet.callFilter.maxMicros);
+  }
+  const payRanked =
+    rankInput.length === 0
+      ? []
+      : rankFindAlternatives(rankInput, excludeUrl, RANK_ALL, job, protectRanking).alternatives;
   return {
     alternatives: payRanked.slice(0, Math.max(0, cap)),
     records: new Map(records),
-    payable: payRanked.length,
+    payable: payRankedBeforeCall.length,
     notPayable,
+    leftOut,
   };
 }
 

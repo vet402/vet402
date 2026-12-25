@@ -8,8 +8,9 @@ import { breadcrumbJsonLd, pageMetadata, webPageJsonLd } from "@/lib/seo";
 import { reservationHostFromQuery } from "@/lib/waitlist/input";
 import { safeJsonLd } from "@/lib/util/json-ld";
 import { PRIORITY_RETEST_PAUSED } from "@/lib/observatory/priority-retest-price";
-import { SELLER_PLAN_PRIORITY_SLOTS_PER_RUN } from "@/lib/observatory/seller-retest-requests";
 import { MAX_PER_PURCHASE_UNITS } from "@/lib/observatory/max-purchase-units";
+import { SellerPlanCoversList } from "@/lib/sellers/seller-plan-covers-copy";
+import { usdOfUnits } from "@/lib/sellers/seller-plan-covers-units";
 import { sellerPlanBracketLabel, sellerPlanPriceLabel } from "@/lib/sellers/seller-plan-labels";
 import { readSellerPlanHostStatus, type SellerPlanHostStatus } from "@/lib/sellers/seller-plan-status";
 
@@ -24,11 +25,6 @@ export const metadata: Metadata = pageMetadata({
 });
 
 type Props = { searchParams: Promise<{ host?: string | string[] }> };
-
-function usdOfUnits(units: bigint): string {
-  const cents = units / 10_000n;
-  return `$${cents / 100n}.${(cents % 100n).toString().padStart(2, "0")}`;
-}
 
 /** 払う口を出さない理由の1行。条件は 402 の関門（seller-plan-pg の listed）と同じ式・同じ上限。 */
 export function sellerPlanNotBuyableReason(status: SellerPlanHostStatus): string | null {
@@ -90,7 +86,7 @@ function HostPlanSummary({ status }: { status: SellerPlanHostStatus }) {
       ) : null}
       {active}
       <p className="mt-2">
-        {status.activeUntil ? "To add 30 days: " : "Next: "}prove you run {status.host} (steps 1 to 3), then pay (step 4).{" "}
+        {status.activeUntil ? "To add 30 days: " : "Next: "}prove you run {status.host}, then pay.{" "}
         <Link href="#pay" className="doc-link">
           How to pay for this host
         </Link>
@@ -120,8 +116,8 @@ export function SellerPlanArticle({
   // ?host= のときは、売り手枠の箱と並んで「枠も止まっている」と読まれないよう、払う口の節より下に置く。
   const pausedBox = priorityRetestPaused ? (
     <p className="doc-p mt-6 border border-brand-deep px-4 py-3 font-semibold text-brand-deep">
-      The one-off paid priority re-measure is paused. No payment is taken for it. The place ahead of other requests
-      that a seller plan gives is not affected. The free re-measure below stays open.
+      The one-off paid priority re-measure is paused and takes no payment. Free re-measure requests stay open, and the place
+      ahead that comes with a seller plan is not affected.
     </p>
   ) : null;
   const sellerPage = (
@@ -133,6 +129,13 @@ export function SellerPlanArticle({
     <article className="sheet">
       <h1 className="page-title mt-8">Seller plan</h1>
       {hostStatus ? <HostPlanSummary status={hostStatus} /> : null}
+      <h2 className="sec-head mt-10">What the plan covers</h2>
+      {/*
+        seller_plan_weekly_paid_test_on_public_record (docs/claims.yaml): vet402 queues an automatic paid test of that
+        host about once per week when vet402 has not bought that host in the last 7 days with a purchase that is already
+        on the public record. Body copy lives in SellerPlanCoversList.
+      */}
+      <SellerPlanCoversList />
       <p className="doc-p mt-8">
         vet402 sets the price for 30 days from what the host was paid on Base USDC in the last 30 days. The plan does not
         renew by itself.
@@ -169,7 +172,7 @@ export function SellerPlanArticle({
           Integrity Terms
         </Link>
       </p>
-      {initialHost ? null : pausedBox}
+      {!initialHost ? pausedBox : null}
       {payOpen ? (
         <>
           <h2 id="pay" className="sec-head mt-10 scroll-mt-24">
@@ -185,33 +188,36 @@ export function SellerPlanArticle({
             </code>
             . A request with no payment signature returns the price. A host that is not proven is refused before any charge.
           </p>
-          <p className="doc-p">
-            Paying from your own code: the price is above the default limit of the common payment client, so set that limit
-            first. The setting and a code sample are in the{" "}
-            <a href={`/docs/api#${apiEndpointId("POST", "/api/v1/billing/seller-plan")}`} className="doc-link">
-              API docs
-            </a>
-            . Pay from an ordinary wallet that signs with its own key. Contract wallets such as Safe are not accepted.
-          </p>
-          <ol className="mt-4 list-decimal space-y-2 pl-5 text-[0.9375rem] text-brand">
-            <li>
-              POST <code>/api/v1/billing/seller-plan/proof</code> with a JSON body{" "}
-              <code>{`{"host":"<host>"}`}</code>. Copy the token from the response.
-            </li>
-            <li>
-              Put that token, and no other characters, at{" "}
-              <code>https://&lt;host&gt;/.well-known/vet402-seller-plan</code>.
-            </li>
-            <li>
-              POST <code>/api/v1/billing/seller-plan/proof/confirm</code> with the same JSON body.
-            </li>
-            <li>
-              POST <code>/api/v1/billing/seller-plan</code> for that host with the payment signature. vet402 names the price
-              for that host. 30 days. It does not renew by itself. If this host already has an active seller plan, a later
-              POST with a new payment signature adds 30 days and charges again. The buttons on this page do not ask for
-              another signature while that grant is active.
-            </li>
-          </ol>
+          <details className="doc-p mt-4 border border-brand-deep px-4 py-3">
+            <summary className="cursor-pointer font-semibold text-brand-deep">Pay from your own code (proof and API steps)</summary>
+            <p className="mt-3">
+              Paying from your own code: the price is above the default limit of the common payment client, so set that limit
+              first. The setting and a code sample are in the{" "}
+              <a href={`/docs/api#${apiEndpointId("POST", "/api/v1/billing/seller-plan")}`} className="doc-link">
+                API docs
+              </a>
+              . Pay from an ordinary wallet that signs with its own key. Contract wallets such as Safe are not accepted.
+            </p>
+            <ol className="mt-4 list-decimal space-y-2 pl-5 text-[0.9375rem] text-brand">
+              <li>
+                POST <code>/api/v1/billing/seller-plan/proof</code> with a JSON body{" "}
+                <code>{`{"host":"<host>"}`}</code>. Copy the token from the response.
+              </li>
+              <li>
+                Put that token, and no other characters, at{" "}
+                <code>https://&lt;host&gt;/.well-known/vet402-seller-plan</code>.
+              </li>
+              <li>
+                POST <code>/api/v1/billing/seller-plan/proof/confirm</code> with the same JSON body.
+              </li>
+              <li>
+                POST <code>/api/v1/billing/seller-plan</code> for that host with the payment signature. vet402 names the price
+                for that host. 30 days. It does not renew by itself. If this host already has an active seller plan, a later
+                POST with a new payment signature adds 30 days and charges again. The buttons on this page do not ask for
+                another signature while that grant is active.
+              </li>
+            </ol>
+          </details>
         </>
       ) : null}
       {initialHost ? pausedBox : null}
@@ -232,13 +238,7 @@ export function SellerPlanArticle({
         no such record.
       </p>
       <ReservationForm interest="seller_retest" initialHost={initialHost} />
-      {priorityRetestPaused ? (
-        <p className="doc-p">
-          Need a sooner purchase? The paid priority re-measure on each seller page is paused while vet402 fixes how it
-          schedules the purchase, and no payment is taken. The free request above stays open. More on{" "}
-          {sellerPage}.
-        </p>
-      ) : (
+      {!priorityRetestPaused ? (
         <p className="doc-p">
           Need a sooner purchase? Each seller page has a paid priority re-measure, which tries the purchase on the hourly
           runs after L0, for up to 24 hours: {sellerPage}. If vet402 makes no paid purchase for that request in that
@@ -246,33 +246,7 @@ export function SellerPlanArticle({
           not record or confirm the payment. For either, the operator returns the same amount of USDC by hand to the
           wallet that paid, within 7 days of the paid request.
         </p>
-      )}
-      <h2 className="sec-head mt-10">What the plan covers</h2>
-      <ul className="mt-4 list-disc space-y-2 pl-5 text-[0.9375rem] text-brand">
-        <li>
-          A re-measure request for that host is taken ahead of other re-measure requests, one request per host in each
-          run, for at most {SELLER_PLAN_PRIORITY_SLOTS_PER_RUN} plan hosts in each run. Requests past that are not taken
-          ahead and keep their usual place.
-        </li>
-        <li>
-          Once per plan period, a request for that host sent through the free re-measure form above, by anyone, goes
-          into the re-measure queue without waiting for a person to read it, and vet402 buys from the cheapest listing on
-          that host it can buy. Later form requests in the same period are read like any other free request. Paying
-          again moves the end date and starts a new period.
-        </li>
-        <li>
-          While the seller plan for that host is active, vet402 queues an automatic paid test of that host about once per week
-          when vet402 has not bought that host in the last 7 days with a purchase that is already on the public record, no
-          open re-measure request is waiting for that host, and vet402 can buy a listing at or under{" "}
-          {usdOfUnits(MAX_PER_PURCHASE_UNITS)} on that run. That purchase is on the public record once vet402 can show it.
-          vet402 does not promise that the buyer-facing date stays within 7 days.
-        </li>
-      </ul>
-      <h2 className="sec-head mt-10">Reserve a place</h2>
-      <p className="doc-p">
-        vet402 does not charge a card on this form and does not send mail from this list.
-      </p>
-      <ReservationForm interest="seller_plan" initialHost={initialHost} />
+      ) : null}
     </article>
   );
 }

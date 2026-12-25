@@ -200,9 +200,9 @@ export function PricingSection({
         <p className="doc-p mt-4">
           Seller plan for x402 hosts: $29, $99, or $299 for 30 days, set from Base USDC paid to the host in
           the last 30 days. It does not renew by itself.{" "}
-          <Link href="/sellers/plan" className="doc-link">
+          <TrackedLink href="/sellers/plan" event="seller_plan_click" props={{ target: "pricing" }} className="doc-link">
             See the seller plan
-          </Link>
+          </TrackedLink>
         </p>
       ) : null}
 

@@ -10,6 +10,8 @@ import { assertMcpPayPolicy, payIfTrusted } from "./pay-if-trusted.js";
 import { payerConfiguredFor, resolveSvmPayer, SOLANA_INSTALL_HINT, UNCONFIGURED_SVM_SIGNER, VIEM_INSTALL_HINT } from "./payer.js";
 import { MAX_CONTENT_CHARS, PAID_CONTENT_DIR_ENV } from "./paid-content.js";
 import { paymentJournalFromEnv, PAYMENT_JOURNAL_ENV } from "./payment-journal.js";
+import { formatSpendEnvMisconfigNotices, getSpendLedgerSetup } from "./spend-ledger-env.js";
+import { spendLedgerEarlyRefusal, spendLedgerPeekNoticeReasonCodes } from "./spend-ledger-notes.js";
 import { PAYMENT_RPC_URL_ENV, runSafePayTool, SAFE_PAY_BODY_PREVIEW_CHARS } from "./safe-pay-tool.js";
 import { resolveMaxPerTxUsd, ceilingNotes, MAX_PER_TX_USD_ENV, DEFAULT_MAX_PER_TX_USD } from "./ceiling.js";
 import { mergePolicyFromEnv, policyFromEnv, releaseSessionSpend, sessionCapUsd, sessionSpentTotal, tryReserveSessionSpend, } from "./policy-env.js";
@@ -249,7 +251,24 @@ async function resolvePayer() {
         return null;
     }
 }
+/** A refusal before signing still says what happened to an earlier payment for the same request. */
+async function earlierForEarlyRefusal(input) {
+    if (input.url === undefined)
+        return { payment_state: paymentStateWhenNoEarlierLookup(), summary: "" };
+    return earlierPaymentState({
+        url: input.url,
+        method: input.method,
+        body: input.body ?? null,
+        payer: input.payer ?? null,
+        paymentJournal: paymentJournalFromEnv(process.env),
+        ...(process.env[PAYMENT_RPC_URL_ENV] ? { rpcUrl: process.env[PAYMENT_RPC_URL_ENV] } : {}),
+        fetch,
+    });
+}
 async function main() {
+    for (const line of formatSpendEnvMisconfigNotices(process.env)) {
+        console.error(line);
+    }
     // 製品定義書 §9.1（2026-09-02）: 新規統合は /decision を正規とする。
     // facts（L0–L2 の測定記録）と recommendation が同じ応答にある。
     const RESOURCE_ID = z.string().regex(/^[0-9a-f]{64}$/).describe("resource_id — sha256(method + \" \" + canonical_url), from /api/v1/resolve?q=<url>. check_resource_decision also takes the URL itself as url.");
@@ -512,6 +531,33 @@ async function main() {
             const effectivePolicy = mergePolicyFromEnv(envPolicy, policy);
             assertMcpPayPolicy(effectivePolicy);
             const cap = sessionCapUsd(process.env.VOUCH_SESSION_MAX_USD);
+            const spendSetup = await getSpendLedgerSetup(process.env);
+            if (wantsPayment) {
+                const early = spendLedgerEarlyRefusal(spendSetup);
+                if (early !== null) {
+                    const earlier = await earlierForEarlyRefusal({
+                        url: resource,
+                        method,
+                        body,
+                        payer: solanaPayee ? svmPayer?.signer.address : signer?.address,
+                    });
+                    return {
+                        content: [
+                            {
+                                type: "text",
+                                text: JSON.stringify({
+                                    decision: "REFUSE",
+                                    safe_to_pay: false,
+                                    refuse_reasons: [early.reasonCode],
+                                    signed: false,
+                                    payment_state: earlier.payment_state,
+                                    summary: earlier.summary ? `${early.summary} ${earlier.summary}` : early.summary,
+                                }, null, 2),
+                            },
+                        ],
+                    };
+                }
+            }
             const reserved = typeof amountUsd !== "number" || tryReserveSessionSpend(amountUsd, cap);
             if (!reserved) {
                 const journal = paymentJournalFromEnv(process.env);
@@ -570,6 +616,9 @@ async function main() {
                 payerAddress: signer?.address ?? null,
                 svmPayerAddress: svmPayer?.signer.address ?? null,
                 allowRepeatPayment: allow_repeat_payment,
+                spendLedger: spendSetup.ledger,
+                ceilingResolution: ceiling,
+                additionalSpendReasonCodes: spendLedgerPeekNoticeReasonCodes(spendSetup),
                 // payer が無いなら payee と amount を渡さないが、resource は前の支払いの照会に使う。
                 ...(typeof resource === "string" ? { resource, method } : {}),
                 ...(payerReady ? { payee, amountUsd, maxPerTxUsd: ceiling.effective, solanaRpcUrl: svmPayer?.rpcUrl } : {}),
@@ -630,6 +679,8 @@ async function main() {
         "After a payment, delivery says whether the answer arrived (2xx, a body, and the declared content type),",
         "receipt is an EIP-712 receipt signed by your own wallet, and refund_request is a ready text for the seller",
         "when a signed payment did not deliver. vet402 stores none of it and sends nothing.",
+        "When spend rules or the ledger stop payment, the result may include spend_rule, spend_rule_cap_usd, and",
+        "spend_ledger_busy_files from the SDK. Each field is omitted when it does not apply.",
         "If the answer broke off or was empty, the money still moved: the same request is not paid again unless you pass",
         "allow_repeat_payment: true.",
         `response carries the answer: its status and its text up to max_content_chars (default ${SAFE_PAY_BODY_PREVIEW_CHARS}). A longer answer, and`,
@@ -652,8 +703,34 @@ async function main() {
         maxAttempts: z.number().int().min(1).max(5).optional().describe("URLs tried in this call, the original included. Default 3"),
     }, async ({ url, method, body, contentType, headers, max_content_chars, allow_repeat_payment, maxUsd, fallback, maxAttempts }) => {
         try {
+            const spendSetup = await getSpendLedgerSetup(process.env);
+            const early = spendLedgerEarlyRefusal(spendSetup);
+            if (early !== null) {
+                const earlier = await earlierForEarlyRefusal({ url, method, body, payer: (await resolvePayer())?.address });
+                return {
+                    content: [
+                        {
+                            type: "text",
+                            text: JSON.stringify({
+                                status: "refused",
+                                payment_state: earlier.payment_state,
+                                paid: false,
+                                reason_codes: [early.reasonCode],
+                                summary: earlier.summary ? `${early.summary} ${earlier.summary}` : early.summary,
+                            }, null, 2),
+                        },
+                    ],
+                };
+            }
             const signer = await resolvePayer();
-            const out = await runSafePayTool({ url, method, body, contentType, headers, maxContentChars: max_content_chars, allowRepeatPayment: allow_repeat_payment, maxUsd, fallback, maxAttempts }, { env: process.env, signer, fetch, paymentJournal: paymentJournalFromEnv(process.env) });
+            const out = await runSafePayTool({ url, method, body, contentType, headers, maxContentChars: max_content_chars, allowRepeatPayment: allow_repeat_payment, maxUsd, fallback, maxAttempts }, {
+                env: process.env,
+                signer,
+                fetch,
+                paymentJournal: paymentJournalFromEnv(process.env),
+                spendLedger: spendSetup.ledger,
+                additionalSpendReasonCodes: spendLedgerPeekNoticeReasonCodes(spendSetup),
+            });
             return { content: [{ type: "text", text: JSON.stringify(out, null, 2) }] };
         }
         catch (error) {

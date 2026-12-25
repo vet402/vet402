@@ -866,6 +866,13 @@ export const checkSellerOutput = z
       .strict()
       .nullable(),
     l0_status: z.enum(["pass", "fail", "unverified"]).nullable(),
+    l0_sibling_reading_note: z
+      .string()
+      .nullable()
+      .optional()
+      .describe(
+        "Since 2026-12-24.2. When this listing has no L0 probe of its own and the decision used a sibling listing's L0, one English sentence says so. Otherwise null.",
+      ),
     verified_terms: verifiedTermsSchema.nullable(),
     verified_pay_to_by_network: z
       .array(verifiedPayToSchema)
@@ -1230,7 +1237,7 @@ export const check8004AgentOutput = z
   .object({
     verdict: erc8004Verdict,
     reasons: z
-      .array(z.enum(["feedback_hash", "tx_not_found", "recipient", "amount", "token"]))
+      .array(z.enum(["feedback_hash", "tx_not_found", "tx_failed", "recipient", "amount", "token"]))
       .optional(),
     chain: z.string(),
     agentId: z.string(),

@@ -25,7 +25,7 @@ test("l1-runner feeds the form requests for plan hosts into the seller lane with
   assert.match(src, /sellerPlanWeeklyRetestRequests\(/);
   assert.match(src, /const sellerCatalog = \[\.\.\.handSellerCatalog, \.\.\.planWaitlistRequests, \.\.\.planWeeklyRequests\];/);
   assert.match(src, /pendingSellerRetestRequests\(\s*sellerCatalog,[\s\S]{0,200}sellerPlanHosts,\s*\)/);
-  const page = readFileSync(join(process.cwd(), "src/app/sellers/plan/page.tsx"), "utf8");
+  const page = readFileSync(join(process.cwd(), "src/lib/sellers/seller-plan-covers-copy.tsx"), "utf8");
   assert.match(page, /A re-measure request for that host is taken ahead of other re-measure requests, one request per host in each/);
   assert.match(page, /for at most \{SELLER_PLAN_PRIORITY_SLOTS_PER_RUN\} plan hosts in each run/);
 });

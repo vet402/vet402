@@ -746,7 +746,8 @@ test("Lone Star Oracle re-measure (2026-12-20): 8 one-time Base rebuys with the 
       r.id.startsWith("meet-") ||
       r.id.startsWith("upswing-") ||
       r.id.startsWith("rowmeridian-") ||
-      r.id.startsWith("manyshore-"),
+      r.id.startsWith("manyshore-") ||
+      r.id.startsWith("agenda-"),
   ).length;
   assert.equal(lsoLast, SELLER_RETEST_REQUESTS.length - 1 - tailDec20SellerBlocks);
   assert.equal(SELLER_RETEST_REQUESTS[lsoLast + 1]?.id, "zaptoll-2026-12-20-token-verdict");
@@ -1021,7 +1022,7 @@ test("RelayRace re-measure (2026-12-20): 4 one-time Base POST rebuys with manife
   assert.equal(SELLER_RETEST_REQUESTS[rrFirst + 6]?.id, "cartcheck-2026-12-22-cases-r2");
   assert.equal(SELLER_RETEST_REQUESTS[rrFirst + 7]?.id, "agentguard-2026-12-21-celo-market-brief");
   assert.equal(SELLER_RETEST_REQUESTS[rrFirst + 10]?.id, "zaptoll-2026-12-24-crypto-quote-a");
-  assert.equal(rrFirst + 17, SELLER_RETEST_REQUESTS.length - 1);
+  assert.equal(rrFirst + 18, SELLER_RETEST_REQUESTS.length - 1);
 });
 
 const CELO_RETEST_1221 = [
@@ -1077,6 +1078,7 @@ test("Celo retest 2026-12-21: three vet402 rows sit after seller applications an
       "upswing-2026-12-24-celo-fx-quote",
       "rowmeridian-2026-12-23-work-windows",
       "manyshore-2026-12-23-receipt-check",
+      "agenda-2026-12-24-output-verification",
     ],
   );
   for (const c of CELO_RETEST_1221) {
@@ -1275,7 +1277,7 @@ test("approved re-measure 2026-12-24: ZapToll triple plus A-Identity Celo POST a
     return row!;
   });
   assert.deepEqual(
-    SELLER_RETEST_REQUESTS.slice(-8, -2).map((r) => r.id),
+    SELLER_RETEST_REQUESTS.slice(-9, -3).map((r) => r.id),
     [...ids],
   );
   const cryptoUrl = "https://zaptoll.com/x402/crypto-quote?symbols=BTC%2CETH%2CSOL";
@@ -1376,7 +1378,7 @@ test("seller requests 2026-12-23: RowMeridian and Manyshore, one Base GET each, 
       extra: { name: "USD Coin", version: "2", assetTransferMethod: "eip3009" },
     },
   ];
-  assert.deepEqual(SELLER_RETEST_REQUESTS.slice(-2).map((r) => r.id), expected.map((e) => e.id));
+  assert.deepEqual(SELLER_RETEST_REQUESTS.slice(-3, -1).map((r) => r.id), expected.map((e) => e.id));
 
   let total = 0n;
   for (const e of expected) {
@@ -1412,4 +1414,45 @@ test("seller requests 2026-12-23: RowMeridian and Manyshore, one Base GET each, 
   assert.equal(total, 22000n);
   // Manyshore's 402 shows an all-zero example tx, so the declared query must stay out of the paid URL.
   assert.equal(SELLER_RETEST_REQUESTS.find((r) => r.id === expected[1]!.id)!.sendDeclaredQuery, false);
+});
+
+test("seller request 2026-12-24: Agenda Output Verification, one Base POST, 0.01 USDC", async () => {
+  const { SELLER_RETEST_REQUESTS } = await import("@/lib/observatory/seller-retest-requests");
+  const { sellerRequestGateOf, validateSellerRequest402 } = await import("@/lib/observatory/seller-retest");
+  const { BASE_CAIP2, BASE_USDC, parseChallenge } = await import("@/lib/observatory/x402-payer");
+  const { isAddress } = await import("viem");
+
+  const req = SELLER_RETEST_REQUESTS.at(-1)!;
+  assert.equal(req.id, "agenda-2026-12-24-output-verification");
+  assert.equal(req.url, "https://output-verification.agendamcp.dpdns.org/v1/agent-output/verification");
+  assert.equal(new URL(req.url).hostname, req.sellerDomain);
+  assert.equal(req.method, "POST");
+  assert.equal(req.network, BASE_CAIP2);
+  assert.equal(req.amountUnits, "10000");
+  assert.equal(req.requestedBy, undefined);
+  assert.ok(isAddress(req.payTo));
+  // The body is the seller's own fictional example from its 402.
+  assert.deepEqual(JSON.parse(req.body!), {"claims":[{"claim_id":"c1","claim":"Fictional report says 120 participants.","support_level":"direct","evidence_ids":["e1"],"supporting_quotes":[{"evidence_id":"e1","quote":"120 participants"}]}],"evidence":[{"evidence_id":"e1","name":"Synthetic source excerpt","source_type":"official_document","content":"102 participants"}]});
+
+  // The accept as read from the unpaid 402 on 2026-12-24.
+  const accept = {
+    scheme: "exact",
+    network: BASE_CAIP2,
+    amount: "10000",
+    asset: BASE_USDC,
+    payTo: "0x5b5296A3a7bAc0F5F096F93b60C1c121f2e5c663",
+    maxTimeoutSeconds: 120,
+    extra: { name: "USD Coin", version: "2" },
+  };
+  const verdictOf = (a: Record<string, unknown>) => {
+    const challenge = parseChallenge({
+      bodyText: JSON.stringify({ x402Version: 2, resource: { url: req.url }, accepts: [a] }),
+      headers: new Headers(),
+    });
+    assert.ok(challenge);
+    return validateSellerRequest402(challenge, sellerRequestGateOf(req));
+  };
+  assert.equal(verdictOf(accept).ok, true);
+  assert.equal(verdictOf({ ...accept, payTo: "0x000000000000000000000000000000000000dEaD" }).ok, false);
+  assert.equal(verdictOf({ ...accept, amount: "10001" }).ok, false);
 });

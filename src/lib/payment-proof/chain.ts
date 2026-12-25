@@ -43,6 +43,8 @@ export type ChainMovement = {
   to: string | null;
   asset: string | null;
   amount: string | null;
+  /** 複数の送金候補があり、宛先・金額・token を fail にできない。 */
+  ambiguous?: boolean;
 };
 
 type Supported =
@@ -107,7 +109,7 @@ function empty(state: ChainMovement["state"], block: string | null = null): Chai
   return { state, block, from: null, to: null, asset: null, amount: null };
 }
 
-function fromLeg(state: "confirmed" | "failed", block: string | null, leg: Leg | null): ChainMovement {
+function fromLeg(state: "confirmed" | "failed", block: string | null, leg: Leg | null, ambiguous = false): ChainMovement {
   if (!leg) return empty(state, block);
   return {
     state,
@@ -116,6 +118,7 @@ function fromLeg(state: "confirmed" | "failed", block: string | null, leg: Leg |
     to: leg.to,
     asset: leg.asset,
     amount: leg.amount.toString(),
+    ...(ambiguous ? { ambiguous: true } : {}),
   };
 }
 
@@ -125,7 +128,11 @@ function topicToAddress(topic: string): string {
 
 const ZERO_ADDRESS = "0x0000000000000000000000000000000000000000";
 
-function pickLeg(legs: Leg[], payer: string | null, normalize: (s: string) => string): Leg | null {
+function pickLeg(
+  legs: Leg[],
+  payer: string | null,
+  normalize: (s: string) => string,
+): { leg: Leg | null; ambiguous: boolean } {
   const positive = legs.filter((leg) => leg.amount > 0n);
   // Celo で手数料を USDC で払うと、burn（宛先 0x0）と mint（送り元 0x0）が Transfer になる。支払いではない。
   const candidates = positive.filter(
@@ -136,7 +143,7 @@ function pickLeg(legs: Leg[], payer: string | null, normalize: (s: string) => st
   for (const leg of pool) {
     if (!best || leg.amount > best.amount) best = leg;
   }
-  return best;
+  return { leg: best, ambiguous: pool.length >= 2 };
 }
 
 type ReceiptLike = {
@@ -189,7 +196,8 @@ async function readEvmLike(
     }
     legs.push({ from: topicToAddress(fromTopic), to: topicToAddress(toTopic), asset: assetLower, amount });
   }
-  return fromLeg("confirmed", block, pickLeg(legs, payer, (s) => s.toLowerCase()));
+  const picked = pickLeg(legs, payer, (s) => s.toLowerCase());
+  return fromLeg("confirmed", block, picked.leg, picked.ambiguous);
 }
 
 async function readEvm(
@@ -257,17 +265,29 @@ async function readSolana(
   }
   const legs: Leg[] = [];
   let bestReceived: { owner: string; received: bigint } | null = null;
+  let receivers = 0;
   for (const owner of owners) {
     const delta = usdcOwnerDelta(pre, post, owner, SOLANA_USDC_MINT);
     if (delta.sent > 0n) legs.push({ from: owner, to: "", asset: SOLANA_USDC_MINT, amount: delta.sent });
+    if (delta.received > 0n) receivers += 1;
     if (delta.received > 0n && (!bestReceived || delta.received > bestReceived.received)) {
       bestReceived = { owner, received: delta.received };
     }
   }
   const sent = pickLeg(legs, payer, (s) => s);
-  if (!sent) return empty("confirmed", block);
-  const to = bestReceived && bestReceived.owner !== sent.from ? bestReceived.owner : null;
-  return { state: "confirmed", block, from: sent.from, to, asset: SOLANA_USDC_MINT, amount: sent.amount.toString() };
+  if (!sent.leg) return empty("confirmed", block);
+  // 残高の増減だけでは、送り手も受け手も2人以上の時に誰が誰へ払ったか決まらない。別人への支払いを宛先と言わない。
+  const paired = legs.length === 1 || receivers === 1;
+  const to = paired && bestReceived && bestReceived.owner !== sent.leg.from ? bestReceived.owner : null;
+  return {
+    state: "confirmed",
+    block,
+    from: sent.leg.from,
+    to,
+    asset: SOLANA_USDC_MINT,
+    amount: sent.leg.amount.toString(),
+    ...(sent.ambiguous ? { ambiguous: true } : {}),
+  };
 }
 
 async function readXrpl(tx: string, payer: string | null, reader: PaymentProofReaders["xrpl"]): Promise<ChainMovement> {
@@ -308,7 +328,8 @@ async function readXrpl(tx: string, payer: string | null, reader: PaymentProofRe
   const currency = typeof iou.currency === "string" ? iou.currency : null;
   const issuer = typeof iou.issuer === "string" ? iou.issuer : null;
   if (!currency) return empty("confirmed", block);
-  const asset = isRlusdAsset(currency) ? `RLUSD:${issuer ?? RLUSD_ISSUER}` : issuer ? `${currency}:${issuer}` : currency;
+  // 発行者が読めない IOU に正規の発行者を補わない（どの資産か決まらないので null）。
+  const asset = !issuer ? null : isRlusdAsset(currency) ? `RLUSD:${issuer}` : `${currency}:${issuer}`;
   let amount: string | null = null;
   if (isRlusdAsset(currency) && issuer === RLUSD_ISSUER && typeof iou.value === "string") {
     const units = rlusdToUnitsFloor(iou.value);

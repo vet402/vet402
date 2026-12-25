@@ -1,32 +1,57 @@
 // ============================================================
-// FeedbackUriReader、FEEDBACK_URI_MAX_BYTES、assertPublicHttpsUrl、readFeedbackUri、hashFeedbackBody、ProofOfPayment、RollupTransactionRow、isVet402WeeklyRollup、ほか 4 個 を export する。
+// FeedbackUriReader、FEEDBACK_URI_MAX_BYTES、assertPublicHttpsUrl、readFeedbackUri、classifyFeedbackUriReadFailure、hashFeedbackBody、ProofOfPayment、RollupTransactionRow、isVet402WeeklyRollup、ほか 4 個 を export する。
 // 入口: FeedbackUriReader、FEEDBACK_URI_MAX_BYTES、assertPublicHttpsUrl、readFeedbackUri、hashFeedbackBody、ProofOfPayment、RollupTransactionRow、isVet402WeeklyRollup、extractRollupTransactionProof、extractProofOfPayment、declaredAgentPayees、enrichProofFromFeedback。
 // ============================================================
-import { safeFetch } from "@/lib/net/safe-fetch";
+import { gunzipSync } from "node:zlib";
+import { safeFetch, UnsafeTargetError } from "@/lib/net/safe-fetch";
 import { keccak256, toBytes, type Hex } from "viem";
 import { pickRepresentativeTxRow } from "./representative-tx";
 
 const IPFS_GATEWAY = "https://cloudflare-ipfs.com/ipfs/";
 const URI_TIMEOUT_MS = 5_000;
 
-export type FeedbackUriReader = (uri: string, signal: AbortSignal) => Promise<{ body: string; contentType: string | null }>;
+export type FeedbackUriBody = { body: string; contentType: string | null; bytes?: Uint8Array; gzipPayloadBytes?: Uint8Array };
 
-async function defaultFetch(uri: string, signal: AbortSignal): Promise<{ body: string; contentType: string | null }> {
+export type FeedbackUriReader = (uri: string, signal: AbortSignal) => Promise<FeedbackUriBody>;
+
+function decodeDataUriPayload(uri: string): { bytes: Uint8Array; meta: string } {
+  const comma = uri.indexOf(",");
+  if (comma < 0) throw new Error("invalid_data_uri");
+  const meta = uri.slice(5, comma);
+  const payload = uri.slice(comma + 1);
+  const maxChars = meta.includes(";base64") ? Math.ceil((FEEDBACK_URI_MAX_BYTES * 4) / 3) + 4 : FEEDBACK_URI_MAX_BYTES * 3;
+  if (payload.length > maxChars) throw new Error("too_large");
+  const bytes = meta.includes(";base64")
+    ? new Uint8Array(Buffer.from(payload, "base64"))
+    : new Uint8Array(Buffer.from(decodeURIComponent(payload), "utf8"));
+  if (bytes.byteLength > FEEDBACK_URI_MAX_BYTES) throw new Error("too_large");
+  return { bytes, meta };
+}
+
+function openDataUriBytes(bytes: Uint8Array, meta: string): { bodyBytes: Uint8Array; gzipPayloadBytes: Uint8Array | null } {
+  const lower = meta.toLowerCase();
+  if (lower.includes(";enc=") && !lower.includes(";enc=gzip")) {
+    throw new Error("unsupported_encoding");
+  }
+  if (lower.includes(";enc=gzip")) {
+    const gunzipped = gunzipSync(bytes, { maxOutputLength: FEEDBACK_URI_MAX_BYTES });
+    return { bodyBytes: new Uint8Array(gunzipped), gzipPayloadBytes: bytes };
+  }
+  return { bodyBytes: bytes, gzipPayloadBytes: null };
+}
+
+async function defaultFetch(uri: string, signal: AbortSignal): Promise<FeedbackUriBody> {
   if (uri.startsWith("data:")) {
-    const comma = uri.indexOf(",");
-    if (comma < 0) throw new Error("invalid_data_uri");
-    const meta = uri.slice(5, comma);
-    const payload = uri.slice(comma + 1);
-    // data: もチェーンに誰でも書ける。デコードの前に大きさで断る（base64 は 4 文字で 3 バイト）。
-    // 1 バイトは base64 で 4/3 文字、percent-encoding で最大 3 文字。デコード後も上限で断る。
-    const maxChars = meta.includes(";base64") ? Math.ceil((FEEDBACK_URI_MAX_BYTES * 4) / 3) + 4 : FEEDBACK_URI_MAX_BYTES * 3;
-    if (payload.length > maxChars) throw new Error("too_large");
-    const body =
-      meta.includes(";base64")
-        ? Buffer.from(payload, "base64").toString("utf8")
-        : decodeURIComponent(payload);
-    if (Buffer.byteLength(body, "utf8") > FEEDBACK_URI_MAX_BYTES) throw new Error("too_large");
-    return { body, contentType: meta.split(";")[0] || "text/plain" };
+    const { bytes, meta } = decodeDataUriPayload(uri);
+    const opened = openDataUriBytes(bytes, meta);
+    const body = new TextDecoder().decode(opened.bodyBytes);
+    if (opened.bodyBytes.byteLength > FEEDBACK_URI_MAX_BYTES) throw new Error("too_large");
+    return {
+      body,
+      contentType: meta.split(";")[0] || "text/plain",
+      bytes: opened.bodyBytes,
+      ...(opened.gzipPayloadBytes ? { gzipPayloadBytes: opened.gzipPayloadBytes } : {}),
+    };
   }
 
   let url = uri;
@@ -42,12 +67,17 @@ async function defaultFetch(uri: string, signal: AbortSignal): Promise<{ body: s
   if (!response.ok) throw new Error(`http_${response.status}`);
   const declared = Number(response.headers.get("content-length") ?? "0");
   if (declared > FEEDBACK_URI_MAX_BYTES) throw new Error("too_large");
-  return { body: await readCapped(response, FEEDBACK_URI_MAX_BYTES), contentType: response.headers.get("content-type") };
+  const raw = await readCappedBytes(response, FEEDBACK_URI_MAX_BYTES);
+  return {
+    body: new TextDecoder().decode(raw),
+    contentType: response.headers.get("content-type"),
+    bytes: raw,
+  };
 }
 
 /** 本文を上限まで読み、超えたら読むのをやめて断る（Content-Length を偽られても全部は読まない）。 */
-async function readCapped(response: Response, cap: number): Promise<string> {
-  if (!response.body) return "";
+async function readCappedBytes(response: Response, cap: number): Promise<Uint8Array> {
+  if (!response.body) return new Uint8Array();
   const reader = response.body.getReader();
   const chunks: Uint8Array[] = [];
   let total = 0;
@@ -67,12 +97,63 @@ async function readCapped(response: Response, cap: number): Promise<string> {
     out.set(c, off);
     off += c.byteLength;
   }
-  return new TextDecoder().decode(out);
+  return out;
 }
 
 
 /** feedbackURI の本文の上限（2026-11-18）。 */
 export const FEEDBACK_URI_MAX_BYTES = 256 * 1024;
+
+export type FeedbackUriReadFailureTag =
+  | "timeout"
+  | "too_large"
+  | "unsupported_scheme"
+  | "blocked_target"
+  | "redirect"
+  | "fetch_failed"
+  | "undecodable"
+  | `http_${number}`;
+
+const HTTP_STATUS_FAIL = /^http_\d{3}$/;
+const URI_BLOCKED_MSG = new Set([
+  "uri_credentials_refused",
+  "uri_port_refused",
+  "uri_host_refused",
+  "uri_ip_literal_refused",
+]);
+const URI_UNDECODABLE_MSG = new Set(["invalid_data_uri", "unsupported_encoding"]);
+const URI_UNSUPPORTED_SCHEME_MSG = new Set(["uri_scheme_refused", "invalid_uri"]);
+
+function isAbortError(error: unknown): boolean {
+  if (error instanceof DOMException && error.name === "AbortError") return true;
+  return error instanceof Error && error.name === "AbortError";
+}
+
+/** readFeedbackUri / defaultFetch が投げた失敗を、API sources に載せる固定語にする（例外文は出さない）。 */
+export function classifyFeedbackUriReadFailure(error: unknown): FeedbackUriReadFailureTag {
+  if (isAbortError(error)) return "timeout";
+  if (error instanceof UnsafeTargetError) {
+    // 名前を引けないのと、相手が別の所へ送るのは、こちらが止めた宛先ではない。
+    if (error.reason === "unresolvable") return "fetch_failed";
+    if (error.reason === "too_many_redirects") return "redirect";
+    if (error.reason === "unsafe_scheme") return "unsupported_scheme";
+    return "blocked_target";
+  }
+  if (error instanceof URIError) return "undecodable";
+  if (error instanceof Error) {
+    const msg = error.message;
+    const code = (error as NodeJS.ErrnoException).code ?? "";
+    if (code === "ERR_BUFFER_TOO_LARGE") return "too_large"; // gunzipSync の maxOutputLength
+    if (code.startsWith("Z_")) return "undecodable";
+    if (msg === "redirect_refused") return "redirect";
+    if (HTTP_STATUS_FAIL.test(msg)) return msg as FeedbackUriReadFailureTag;
+    if (msg === "too_large") return "too_large";
+    if (URI_UNDECODABLE_MSG.has(msg)) return "undecodable";
+    if (URI_UNSUPPORTED_SCHEME_MSG.has(msg)) return "unsupported_scheme";
+    if (URI_BLOCKED_MSG.has(msg)) return "blocked_target";
+  }
+  return "fetch_failed";
+}
 
 /**
  * feedbackURI はチェーンに誰でも書ける。サーバーが取りに行くのは https の公開の宛先だけ（2026-11-18）。
@@ -99,18 +180,29 @@ export async function readFeedbackUri(
   uri: string,
   reader: FeedbackUriReader = defaultFetch,
   timeoutMs = URI_TIMEOUT_MS,
-): Promise<{ body: string; contentType: string | null }> {
+): Promise<FeedbackUriBody> {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
   try {
     return await reader(uri, controller.signal);
+  } catch (error) {
+    // fetch は中断を別の例外に包むことがある。正体の分からない失敗だけを、自分の時計で時間切れと決める。
+    // 時計が切れた後でも、番号・大きさ・宛先など、理由の分かっている失敗はそのまま渡す。
+    if (controller.signal.aborted && !(error instanceof UnsafeTargetError) && classifyFeedbackUriReadFailure(error) === "fetch_failed") {
+      throw new DOMException("timeout", "AbortError");
+    }
+    throw error;
   } finally {
     clearTimeout(timer);
   }
 }
 
 export function hashFeedbackBody(body: string): Hex {
-  return keccak256(toBytes(body));
+  return hashFeedbackBytes(toBytes(body));
+}
+
+export function hashFeedbackBytes(bytes: Uint8Array): Hex {
+  return keccak256(bytes);
 }
 
 export type ProofOfPayment = {
@@ -204,6 +296,23 @@ function pickAmount(obj: Record<string, unknown>): string | undefined {
   if (typeof raw === "string" && raw.trim()) return raw.trim();
   if (typeof raw === "number" && Number.isFinite(raw)) return String(raw);
   return undefined;
+}
+
+/** proofOfPayment に金額欄があり、空文字でないか（数値 0 は「書いてある」）。 */
+export function proofAmountFieldStated(parsed: unknown): boolean {
+  const root = asRecord(parsed);
+  if (!root) return false;
+  const proof = asRecord(root.proofOfPayment ?? root.proof_of_payment);
+  if (!proof) return false;
+  for (const key of ["amount", "value", "amount_atomic"] as const) {
+    if (!(key in proof)) continue;
+    const v = proof[key];
+    if (v === null || v === undefined) continue;
+    if (typeof v === "string" && v.trim() === "") continue;
+    if (typeof v === "number" && !Number.isFinite(v)) continue;
+    return true;
+  }
+  return false;
 }
 
 function asRecord(value: unknown): Record<string, unknown> | null {

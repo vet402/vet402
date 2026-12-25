@@ -1,4 +1,8 @@
-import { ASYNC_FINAL_FAILURE_CONDITION_TEXT, decisionRulesTextAt } from "@/lib/decision/rules-text";
+import {
+  ASYNC_FINAL_FAILURE_CONDITION_TEXT,
+  decisionRulesTextAt,
+  L2_SIBLING_DELIVERY_RULE_TEXT,
+} from "@/lib/decision/rules-text";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { headers } from "next/headers";
@@ -13,6 +17,7 @@ import {
 import { SITE_URL } from "@/lib/site-url";
 import { safeJsonLd } from "@/lib/util/json-ld";
 import TrackView from "@/components/site/TrackView";
+import TrackedLink from "@/components/site/TrackedLink";
 import {
   MIN_CONSECUTIVE_FAILS_TO_PUBLISH,
 } from "@/lib/observatory/l0-probe";
@@ -904,9 +909,9 @@ export default async function ObservatoryMethodologyPage() {
           <strong>Seller requests and paid re-measures.</strong> Two other paths change when a listing is
           bought, and neither changes what is recorded. A seller can ask for a one-time re-purchase (free,
           from{" "}
-          <Link href="/sellers/plan" className="underline">
+          <TrackedLink href="/sellers/plan" event="seller_plan_click" props={{ target: "methodology" }} className="underline">
             /sellers/plan
-          </Link>
+          </TrackedLink>
           ). An accepted request is checked in at{" "}
           <code>src/lib/observatory/seller-retest-requests.ts</code> and bought once, in its own lane of the L1
           run, at most {SELLER_RETEST_MAX_PER_RUN.toString()} requests per run. Anyone can also pay{" "}
@@ -1234,7 +1239,9 @@ export default async function ObservatoryMethodologyPage() {
           <code>error</code>), and a row bought from an unlisted wallet are never counted against the seller. A row with no HTTP answer names no
           result URL and is not fetched. The ledger export carries the same per row with{" "}
           <code>?include=async_result</code>: <code>result_unseen</code> (<code>true</code> or <code>false</code> on settled
-          rows) and <code>async_result</code> (the bucket, on settled <code>202</code> rows).
+          rows) and <code>async_result</code> (the bucket, on settled <code>202</code> rows).{" "}
+          <code>?include=endpoint_id</code>: <code>endpoint_id</code> (the listing id for the purchase, same as{" "}
+          <code>/observatory/e/&lt;id&gt;</code>).
         </p>
         <h3 className="doc-p font-semibold" id="delivery-values">
           Delivery values on settled rows (since 2026-11-15)
@@ -1419,8 +1426,9 @@ export default async function ObservatoryMethodologyPage() {
           not_checked. <code>conform</code> is written when the re-read L2 value (l2_reading) of the latest delivery is
           match. <code>mismatch</code> is written when that re-read value is mismatch. An older mismatch row with no recorded reason is re-read first, and a cut body reads not_checked.
           In the other cases the decision word is not_checked when the current declaration names
-          output (a required key or an example property), or when the purchase row of the latest delivery recorded a declaration and its re-read value is not_checked, and undeclared when neither holds. The
-          quickstart resource <code>https://api.exa.ai/search</code> is an example of where to read
+          output (a required key or an example property), or when the purchase row of the latest delivery recorded a declaration and its re-read value is not_checked, and undeclared when neither holds.{" "}
+          {L2_SIBLING_DELIVERY_RULE_TEXT}
+          The quickstart resource <code>https://api.exa.ai/search</code> is an example of where to read
           that resource&apos;s decision and its purchase rows. Read <code>facts.l2.status</code> on
           its decision and on its facts document, and <code>l2_schema</code> on its purchase rows.
         </p>

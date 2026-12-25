@@ -2,7 +2,7 @@
  * File-backed spend ledger with hostname-scoped lock reclaim.
  */
 import { hostname } from "node:os";
-import { emptySpendLedgerFile, finishPaymentIfUnchangedOnLedger, finishPaymentOnLedger, isMaxPerDaySpendRule, parseSpendLedgerFile, pickExpiredPendingForReconcile, reservePaymentOnLedger, SpendLedgerRefusal, } from "./spend-ledger.js";
+import { emptySpendLedgerFile, finishPaymentIfUnchangedOnLedger, finishPaymentOnLedger, isMaxPerDaySpendRule, ledgerInfraShouldBlockWhenRulesOptional, parseSpendLedgerFile, pickExpiredPendingForReconcile, reservePaymentOnLedger, spendRulesAreActive, SpendLedgerRefusal, } from "./spend-ledger.js";
 import { loadSpendRulesFile } from "./spend-rules-file.js";
 export const LEDGER_BASENAME = "ledger-v1.json";
 export const LOCK_BASENAME = "ledger.lock";
@@ -101,7 +101,21 @@ export function createFileSpendLedger(options) {
     let tail = Promise.resolve();
     const reclaimSwap = { used: false };
     let failNextFinishWrite = false;
-    function tagInfraRefusal(refusal) {
+    async function rulesFilePresentOnDisk() {
+        if (rulesPath === null)
+            return false;
+        try {
+            const { statSync } = await import("node:fs");
+            statSync(rulesPath);
+            return true;
+        }
+        catch (error) {
+            // Absent only when the system says so. A folder that cannot be searched hides whether rules exist.
+            const code = typeof error === "object" && error !== null && "code" in error ? error.code : undefined;
+            return code !== "ENOENT" && code !== "ENOTDIR";
+        }
+    }
+    async function tagInfraRefusal(refusal) {
         if (refusal.code !== "spend_ledger_unreadable" &&
             refusal.code !== "spend_ledger_unwritable" &&
             refusal.code !== "spend_ledger_busy") {
@@ -109,7 +123,18 @@ export function createFileSpendLedger(options) {
         }
         if (refusal.rulesActive !== undefined)
             return refusal;
-        const rulesActive = rulesEnforced || rulesPath !== null;
+        const rulesFilePresent = await rulesFilePresentOnDisk();
+        let rulesActive = spendRulesAreActive(rulesEnforced, rulesFilePresent);
+        if (refusal.code === "spend_ledger_unreadable" && !rulesActive) {
+            try {
+                const { readFileSync } = await import("node:fs");
+                const raw = readFileSync(ledgerPath, "utf8");
+                rulesActive = ledgerInfraShouldBlockWhenRulesOptional(rulesEnforced, rulesFilePresent, raw);
+            }
+            catch {
+                rulesActive = ledgerInfraShouldBlockWhenRulesOptional(rulesEnforced, rulesFilePresent, undefined);
+            }
+        }
         return new SpendLedgerRefusal(refusal.code, {
             busyFiles: refusal.busyFiles,
             rulesActive,
@@ -277,8 +302,11 @@ export function createFileSpendLedger(options) {
             return { rules: null, ledger };
         const loaded = await loadSpendRulesFile(rulesPath);
         if (!loaded.ok) {
-            if (ledger.rulesSeen && loaded.code === "spend_rules_missing")
-                throw new SpendLedgerRefusal("spend_rules_missing");
+            if (loaded.code === "spend_rules_missing") {
+                if (ledger.rulesSeen || rulesEnforced)
+                    throw new SpendLedgerRefusal("spend_rules_missing");
+                return { rules: null, ledger };
+            }
             throw new SpendLedgerRefusal(loaded.code);
         }
         return {
@@ -335,7 +363,7 @@ export function createFileSpendLedger(options) {
                 const { rules, ledger: ledger1 } = await loadRulesInsideLock(ledger0);
                 const result = reservePaymentOnLedger(ledger1, { ...input, rules, rulesEnforced });
                 if (!result.ok)
-                    return { ok: false, refusal: tagInfraRefusal(result.refusal) };
+                    return { ok: false, refusal: await tagInfraRefusal(result.refusal) };
                 try {
                     await writeLedger(result.ledger);
                 }
@@ -357,13 +385,16 @@ export function createFileSpendLedger(options) {
                         result = await reserveOnce();
                 }
                 if (!result.ok)
-                    return { ...result, refusal: tagInfraRefusal(result.refusal) };
+                    return { ...result, refusal: await tagInfraRefusal(result.refusal) };
                 return result;
             }
             catch (error) {
                 if (error instanceof SpendLedgerRefusal)
-                    return { ok: false, refusal: tagInfraRefusal(error) };
-                return { ok: false, refusal: tagInfraRefusal(new SpendLedgerRefusal("spend_ledger_unwritable")) };
+                    return { ok: false, refusal: await tagInfraRefusal(error) };
+                return {
+                    ok: false,
+                    refusal: await tagInfraRefusal(new SpendLedgerRefusal("spend_ledger_unwritable")),
+                };
             }
         },
         finishPayment: async (input) => {

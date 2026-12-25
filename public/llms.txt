@@ -25,6 +25,7 @@ Each page below carries FAQPage JSON-LD. A page that prints counts also prints t
 - How many x402 sellers and transactions has vet402 measured? https://vet402.com/x402/statistics (paid attempts, settled, delivered and endpoints from GET /api/v1/observatory/state, with retrievedAt)
 - Does the price in the CDP Bazaar match what an x402 seller actually charges? https://vet402.com/x402/bazaar-price-drift (active Bazaar listings whose live 402 asks the listed price, more, less, or another asset or network, by payTo and by week, JSON at https://vet402.com/x402/bazaar-price-drift.json)
 - What happens when an x402 seller disputes a vet402 measurement? https://vet402.com/x402/seller-disputes (the date, hosts, reason code, vet402's decision, and the checks of those listings after the decision, JSON at https://vet402.com/x402/seller-disputes.json)
+- What shipped recently on vet402? https://vet402.com/updates (product changes for people who pay x402 sellers, newest first)
 - Is there an MCP server to verify x402 sellers for AI agents? https://vet402.com/docs/mcp (https://vet402.com/mcp, streamable HTTP, no key, tool check_x402_seller)
 - What is an x402 trust score? https://vet402.com/x402/trust-score (vet402 deprecated its 0 to 100 score and publishes delivery facts instead)
 - Is there a list of x402 sellers verified by test purchase? https://vet402.com/observatory (each endpoint vet402 paid, with its purchase record)
@@ -151,7 +152,7 @@ Every number on this site moves, so it is published with the schedule that moves
   - `GET /api/v1/observatory/delivery.csv`: `Cache-Control: public, s-maxage=3600, stale-while-revalidate=7200`. A copy can be up to 3 hours old.
   - `GET /api/v1/observatory/delivery-feed`: `Cache-Control: public, s-maxage=300, stale-while-revalidate=600`. A copy can be up to 15 minutes old.
   - `GET /api/v1/observatory/export.csv`, `/history`, `/anchors`, `/traceable-by-chain`, `/backtest`, `/concentration`, `/delivery-by-protocol`: `Cache-Control: public, s-maxage=3600, stale-while-revalidate=7200`. A copy can be up to 3 hours old.
-  - `GET /api/v1/census/summary`: `Cache-Control: public, max-age=300, s-maxage=300, stale-while-revalidate=900`. A copy can be up to 20 minutes old.
+  - `GET /api/v1/census/summary`: `Cache-Control: public, max-age=300, s-maxage=300, stale-while-revalidate=3600`. A copy can be up to 65 minutes old.
   - key-less object reads (`/api/v1/resolve`, `/resources/{id}`, `/endpoints/{id}`, `/endpoints/{id}/payees`, `/payees/{address}/endpoints`, `/observatory/endpoints/{id}/facts`, `/observatory/corrections`): `Cache-Control: public, max-age=60, s-maxage=60, stale-while-revalidate=300`. A copy can be up to 6 minutes old.
   - `/llms.txt` and `/llms-full.txt`: `Cache-Control: public, max-age=3600`. A copy can be up to 1 hour old.
 - `retrievedAt` in the JSON (`generatedAt` on `/api/v1/accuracy`, the `x-vet402-retrieved-at` header on the CSV) is the time vet402 read the numbers from its database, not the time you asked. It travels inside the cached copy, so it stays true whichever copy you were served, and it is the date to cite.

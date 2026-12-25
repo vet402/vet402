@@ -4,7 +4,7 @@
 // ============================================================
 import { isAddress } from "viem";
 import type { AgentPayTargets } from "./payto";
-import type { Erc8004CheckChecks, Erc8004CheckMismatchReason, Erc8004CheckTriState, Erc8004CheckVerdict } from "./types";
+import type { Erc8004CheckChecks, Erc8004CheckMismatchReason, Erc8004CheckTriState, Erc8004CheckUnreadableReason, Erc8004CheckVerdict } from "./types";
 
 const STELLAR_ADDR = /^G[A-Z2-7]{55}$|^C[A-Z0-9]{55}$/;
 
@@ -71,9 +71,10 @@ export function classifyRecipient(
   return canAssertMismatch ? "fail" : "unconfirmed";
 }
 
-function mismatchReasons(checks: Erc8004CheckChecks): Erc8004CheckMismatchReason[] {
+function mismatchReasons(checks: Erc8004CheckChecks, txFailed?: boolean): Erc8004CheckMismatchReason[] {
   const reasons: Erc8004CheckMismatchReason[] = [];
   if (checks.feedback_hash === "fail") reasons.push("feedback_hash");
+  if (txFailed) reasons.push("tx_failed");
   if (checks.tx_exists === "fail") reasons.push("tx_not_found");
   if (checks.to_matches_agent_payTo_or_wallet === "fail") reasons.push("recipient");
   if (checks.amount === "fail") reasons.push("amount");
@@ -81,57 +82,39 @@ function mismatchReasons(checks: Erc8004CheckChecks): Erc8004CheckMismatchReason
   return reasons;
 }
 
+/**
+ * 守る条件（tests/erc8004-verdict-table.test.ts が全組み合わせで確かめる）:
+ * - mismatch は、どれかの検査が fail の時だけ。reasons は fail した検査と一致する。unknown から mismatch は作らない。
+ * - 取引を読めていない時は verified の語を返さず、unreadable にする。
+ * - ERC-8004 の proofOfPayment に金額の欄は無い。証明が金額を書いていない（amountStated が false）時の amount: unknown は、
+ *   それだけでは判定を変えない。証明が金額を書いているのに読めなかった時は verified にしない。
+ */
 export function decideVerdict(
   checks: Erc8004CheckChecks,
-  hadPayment: boolean,
-  opts: { recipientUnconfirmed?: boolean } = {},
-): { verdict: Erc8004CheckVerdict; reasons?: Erc8004CheckMismatchReason[] } {
-  const hardMismatch = mismatchReasons(checks);
-  if (hardMismatch.length > 0) {
-    return { verdict: "mismatch", reasons: hardMismatch };
+  opts: {
+    recipientUnconfirmed?: boolean;
+    amountStated?: boolean;
+    txFailed?: boolean;
+    feedbackOnChainData?: boolean;
+    feedbackHashUnreadableReason?: Erc8004CheckUnreadableReason;
+  } = {},
+): { verdict: Erc8004CheckVerdict; reasons?: Erc8004CheckMismatchReason[]; unreadable_reason?: Erc8004CheckUnreadableReason } {
+  const reasons = mismatchReasons(checks, opts.txFailed);
+  if (reasons.length > 0) return { verdict: "mismatch", reasons };
+  const hashBlocks = checks.feedback_hash !== "pass" && opts.feedbackOnChainData !== true;
+  if (hashBlocks) {
+    const unreadable = opts.feedbackHashUnreadableReason ?? "feedback_uri_unreadable";
+    return { verdict: "unreadable", unreadable_reason: unreadable };
   }
-
-  const paymentConfirmed =
-    checks.tx_exists === "pass" || (hadPayment && checks.tx_exists !== "fail");
-
-  const verifiedCore =
-    checks.feedback_hash === "pass" &&
-    paymentConfirmed &&
-    checks.to_matches_agent_payTo_or_wallet === "pass" &&
-    checks.amount === "pass" &&
-    checks.token === "pass" &&
-    checks.from_matches_client === "pass";
-
-  if (verifiedCore) {
-    return { verdict: "verified" };
-  }
-
-  if (checks.feedback_hash !== "pass") {
-    return { verdict: "mismatch", reasons: ["feedback_hash"] };
-  }
-
-  const paymentNotWrong =
-    checks.tx_exists !== "fail" &&
-    checks.to_matches_agent_payTo_or_wallet !== "fail" &&
-    checks.amount !== "fail" &&
-    checks.token !== "fail";
+  if (checks.tx_exists !== "pass") return { verdict: "unreadable", unreadable_reason: "payment_tx_unreadable" };
 
   // 宛先が owner でも agentWallet でもないのに対応表に行が無いだけの支払いは、verified の語で通さない（fail でもない）。
-  if (paymentNotWrong && opts.recipientUnconfirmed === true && (paymentConfirmed || checks.tx_exists === "unknown")) {
-    return { verdict: "payment_recipient_unverified" };
-  }
+  if (opts.recipientUnconfirmed === true) return { verdict: "payment_recipient_unverified" };
 
-  if (paymentNotWrong && paymentConfirmed && checks.from_matches_client !== "pass") {
+  if (checks.to_matches_agent_payTo_or_wallet !== "pass" || checks.from_matches_client !== "pass") {
     return { verdict: "verified_payment_unlinked_client" };
   }
-
-  if (
-    paymentNotWrong &&
-    (paymentConfirmed || checks.tx_exists === "unknown") &&
-    (checks.to_matches_agent_payTo_or_wallet === "unknown" || checks.from_matches_client !== "pass")
-  ) {
-    return { verdict: "verified_payment_unlinked_client" };
-  }
-
-  return { verdict: "mismatch", reasons: ["tx_not_found"] };
+  const amountOk = checks.amount === "pass" || opts.amountStated === false;
+  if (amountOk && checks.token === "pass") return { verdict: "verified" };
+  return { verdict: "unreadable", unreadable_reason: "payment_tx_unreadable" };
 }

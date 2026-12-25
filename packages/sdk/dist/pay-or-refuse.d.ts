@@ -467,6 +467,12 @@ export type PayDecisionRecord = {
      * 読み直しの順に並ぶ。名前を使わない呼び手の決定行には、このキー自体が無い（形を1バイトも変えない）。
      */
     ens?: PayEnsEvidence[];
+    /** Set when spend-rules evaluation refused with a named rule. */
+    spend_rule?: string;
+    /** Cap from the owner's rules file when {@link spend_rule} is `max_per_tx`. */
+    spend_rule_cap_usd?: number;
+    /** Lock paths the operator may remove when the ledger was busy. */
+    spend_ledger_busy_files?: string[];
 };
 export type PayOrRefuseResult = {
     /** "refused" は署名前に止まったこと。"failed" は署名後に settle が失敗したこと。 */

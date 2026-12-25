@@ -106,7 +106,7 @@ test("the first screen defines the record and does not say 2xx or lookups", () =
   assert.match(page, /Paste a URL to see the record/);
   assert.match(page, /keyed calls a month/);
   assert.match(page, /href="\/pricing"/);
-  assert.match(page, /href: "\/#lp-paste-url"/);
+  assert.match(page, /href="#lp-check"/);
   assert.match(readFileSync("src/components/site/home/PasteCheck.tsx", "utf8"), /id="lp-paste-url"/);
   assert.equal(cardDeliveredLabel({ held: false, delivered: true, httpStatus: 200 }), "Yes");
   assert.equal(cardDeliveredLabel({ held: false, delivered: false, httpStatus: 500 }), "No");
@@ -219,12 +219,11 @@ test("the home page sets Martian and Fragment next to Inter", () => {
   assert.match(fonts, /variable:\s*"--font-inter"/);
 });
 
-test("entry cards use the links grid and sections open with less padding", () => {
+test("capabilities grid and sections open with less padding", () => {
   assert.doesNotMatch(page, /style=\{\{ margin:/);
-  assert.match(page, /const ENTRY_CARDS/);
-  assert.match(page, /entry_before_pay/);
+  assert.match(page, /HomeCapabilities/);
+  assert.match(css, /\.capGrid\s*\{[^}]*grid-template-columns:\s*repeat\(3/);
   assert.match(css, /\.section\s*\{[^}]*padding:\s*80px 0 0/);
-  assert.match(css, /\.links\s*\{[^}]*grid-template-columns:\s*repeat\(3/);
   assert.match(css, /@media \(max-width: 640px\) \{\s*\.section \{\s*padding-top:\s*56px;/);
 });
 

@@ -49,8 +49,8 @@ test("A-06 keeps the decision enum and states when conform, mismatch, not_checke
   assert.equal(docs.includes("undeclared is no_declaration"), false);
   assert.equal(docs.includes("for those same rows"), false);
   const facts = read("src/lib/decision/seller-facts.ts");
-  assert.match(facts, /if \(l2\.l2Schema === "match"\) l2Status = "conform"/);
-  assert.match(facts, /else if \(l2\.l2Schema === "mismatch"\) l2Status = "mismatch"/);
+  assert.match(facts, /if \(l2Reading === "match"\) l2Status = "conform"/);
+  assert.match(facts, /else if \(l2Reading === "mismatch"\) l2Status = "mismatch"/);
   assert.equal(/l2Status = "no_declaration"/.test(facts), false);
   const home = read("src/app/memo/page.tsx");
   assert.match(home, /output: "match \/ mismatch \/ no_declaration \/ not_checked"/);
@@ -92,7 +92,8 @@ test("A-07 gates a payment on getDecision and does not pay from the wallet score
   assert.equal(readme.includes("`getDecision` needs a key"), false);
   assert.equal(readme.includes("Both are"), false);
   const signup = read("src/app/signup/SignupPageClient.tsx");
-  assert.match(signup, /Get a free API key for keyed calls\. Checking a seller needs no key\./);
+  assert.match(signup, /Get a free API key for calls from your server\./);
+  assert.match(signup, /Seller checks need no key, one URL at a time\./);
   assert.match(signup, /The observatory, a resource decision, and payee lookup/);
   assert.equal(signup.includes("Score a payee before you pay"), false);
   assert.match(signup, /FirstCallSnippets/);

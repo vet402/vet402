@@ -3,7 +3,7 @@
 // ============================================================
 import { explorerTxUrl } from "@/lib/observatory/chains";
 import { reasonCodeDocOf } from "./reason-codes";
-import { reasonTextOf } from "./reason-text";
+import { L2_CONFORM_BINARY_READING_TEXT, reasonTextOf } from "./reason-text";
 import { withAsyncResultNote } from "./async-result-note";
 import { l0FailCauseOf, l0FailTextOf } from "@/lib/answer/causes";
 import { blockReasonCodes, L1_FRESH_DAYS, type L1Basis } from "./rules";
@@ -194,6 +194,8 @@ function evidenceForCode(
     verifiedTermsObservatoryId?: string | null;
     l2: SellerFacts["l2"] | null;
     l2PurchaseId: string | null;
+    /** 2026-12-24: L2 を兄弟行の購入から読んだとき、その行の id。 */
+    l2ObservatoryId?: string | null;
     sellerHost?: string | null;
   },
 ): ReasonEvidenceRef[] {
@@ -228,11 +230,11 @@ function evidenceForCode(
     return [{ kind: "record", id: null, url: recordUrl(observatoryId) }];
   }
 
-  if (code === "l2_conform" || code === "l2_conform_no_required_keys" || code === "l2_mismatch" || code === "l2_mismatch_unexplained") {
+  if (code === "l2_conform" || code === "l2_conform_no_required_keys" || code === "l2_conform_binary_media" || code === "l2_mismatch" || code === "l2_mismatch_unexplained") {
     if (!l2PurchaseId) {
       return [{ kind: "record", id: null, url: purchasesUrl(observatoryId) }];
     }
-    const refs = purchaseAndTxRefs(l2PurchaseId, null, observatoryId);
+    const refs = purchaseAndTxRefs(l2PurchaseId, null, input.l2ObservatoryId ?? observatoryId);
     if (l2?.response_hash) refs.push({ kind: "response_hash", id: l2.response_hash, url: null });
     if (l2?.declaration_hash) refs.push({ kind: "declaration_hash", id: l2.declaration_hash, url: null });
     if (l2?.diff_hash) refs.push({ kind: "diff_hash", id: l2.diff_hash, url: null });
@@ -280,6 +282,7 @@ export function explainReasons(input: {
   verifiedTermsObservatoryId?: string | null;
   l2: SellerFacts["l2"] | null;
   l2PurchaseId: string | null;
+  l2ObservatoryId?: string | null;
   /** J4: seller_refunded_failures の根拠リンク先（/sellers/[host]）。 */
   sellerHost?: string | null;
   /**
@@ -287,10 +290,16 @@ export function explainReasons(input: {
    * 省略なら固定文（コードの説明）のまま。判定・効き目・根拠は変えない。
    */
   l0?: Pick<SellerFacts["l0"], "status" | "fail_reason"> | null;
+  /** 2026-12-24.3: l2_conform の公開文をキー照合ではなくバイナリ種類の文にする。 */
+  l2ConformBinaryMedia?: boolean;
 }): ReasonExplanation[] {
   return input.codes.map((code) => {
     const l0Cause = code === "l0_fail" ? l0FailCauseOf(input.l0) : null;
-    const text = l0Cause ? l0FailTextOf(l0Cause) : withAsyncResultNote(code, reasonTextOf(code) ?? MISSING_TEXT);
+    const baseText =
+      code === "l2_conform" && input.l2ConformBinaryMedia
+        ? L2_CONFORM_BINARY_READING_TEXT
+        : (reasonTextOf(code) ?? MISSING_TEXT);
+    const text = l0Cause ? l0FailTextOf(l0Cause) : withAsyncResultNote(code, baseText);
     const effect =
       input.role === "payer" ? effectForPayer(code, input.codes, input.basis) : effectForPayee(code);
     const evidence = input.role === "payee" ? [] : evidenceForCode(code, input);

@@ -13,13 +13,19 @@ import { logServerErrorSafe } from "@/lib/util/log-safe";
 import { signedJson } from "@/lib/signing/response-signature";
 import { FIND_MAX_ALTERNATIVES, FIND_WINDOW_DAYS, findJudgedAttempts, rankFindAlternatives, wilsonLower } from "./rank";
 import {
+  parseCallFilter,
+  emptyLeftOut,
+  type CallFilterActive,
+} from "./call-filter";
+import { readDeclaredSchemas, type DeclaredSchemaReader } from "./declared-schema-read";
+import {
   parsePayWith,
-  PAY_WITH_QUERY_KEYS,
   rankPayable,
   payWithPublicFields,
   payWithSummary,
   readPayWithRecords,
   type PayWithReader,
+  type PlainGetRankOpts,
   type PayWithRecord,
 } from "./pay-with";
 import { publicRulesVersion } from "@/lib/decision/rules-version-public";
@@ -63,6 +69,8 @@ export type FindDeps = {
   protectRegistrationForRequest?: () => Promise<import("@/lib/protect/seller-registration").SellerProtectRegistration>;
   /** pay_network と pay_asset の読み手。省略時は db（無ければ getDb()）で readPayWithRecords。 */
   payWithRecords?: PayWithReader;
+  /** call=plain_get の declared_schema 読み手。省略時は db で readDeclaredSchemas。 */
+  declaredSchemas?: DeclaredSchemaReader;
 };
 
 
@@ -126,11 +134,7 @@ export async function handleFind(request: Request, deps: FindDeps): Promise<Resp
   const url = new URL(request.url);
   const baseHeaders: Record<string, string> = {};
 
-  // pay_network・pay_asset を送ったときだけ allowed に足す（送らない 400 は origin/main と同じ allowed）。
-  const payKeysSent = PAY_WITH_QUERY_KEYS.some((k) => url.searchParams.has(k));
-  const allowedQuery = payKeysSent
-    ? [...allowedFindQueryKeys(url.searchParams), ...PAY_WITH_QUERY_KEYS]
-    : allowedFindQueryKeys(url.searchParams);
+  const allowedQuery = allowedFindQueryKeys(url.searchParams);
   const badQuery = rejectUnknownQuery(url.searchParams, allowedQuery, baseHeaders);
   if (badQuery) {
     const body = await badQuery.json();
@@ -177,15 +181,22 @@ export async function handleFind(request: Request, deps: FindDeps): Promise<Resp
   const discovery = discoveryParse;
 
   const payParse = parsePayWith(url.searchParams.get("pay_network"), url.searchParams.get("pay_asset"));
-  if (!payParse.ok) {
+  const callParse = parseCallFilter(url.searchParams, payParse);
+  for (const parsed of [callParse, payParse]) {
+    if (parsed.ok) continue;
     return json(
       request,
       400,
-      { error: payParse.error, reason: payParse.reason, documentation: FIND_DOCS },
+      { error: parsed.error, reason: parsed.reason, documentation: FIND_DOCS },
       baseHeaders,
     );
   }
+  if (!payParse.ok || !callParse.ok) throw new Error("find: unreachable");
   const payWith = payParse.value;
+  const callFilter: CallFilterActive | null = callParse.value;
+  const emptyCallFilter: Record<string, unknown> = callFilter
+    ? { call: callFilter.call, max_usd: callFilter.maxUsd, left_out: emptyLeftOut() }
+    : {};
   const emptyPayWith = payWith ? { pay_with: payWithSummary(payWith, 0, 0) } : {};
 
   const urlRaw = url.searchParams.get("url");
@@ -253,6 +264,7 @@ export async function handleFind(request: Request, deps: FindDeps): Promise<Resp
         as_of: asOf,
         license: FIND_LICENSE,
         ...emptyPayWith,
+        ...emptyCallFilter,
       },
       { headers: withNoindex(successHeaders(asOf, baseHeaders)) },
     );
@@ -277,6 +289,7 @@ export async function handleFind(request: Request, deps: FindDeps): Promise<Resp
           as_of: asOf,
           license: FIND_LICENSE,
           ...emptyPayWith,
+          ...emptyCallFilter,
         },
         { headers: withNoindex(successHeaders(asOf, baseHeaders)) },
       );
@@ -328,6 +341,7 @@ export async function handleFind(request: Request, deps: FindDeps): Promise<Resp
     let ranked = payWith ? null : rankFindAlternatives(pool, excludeUrl, undefined, job, protectRanking);
     let payRecords: ReadonlyMap<string, PayWithRecord> | null = null;
     let payWithTop: Record<string, unknown> = {};
+    let callFilterTop: Record<string, unknown> = emptyCallFilter;
     if (payWith) {
       const reader: PayWithReader =
         deps.payWithRecords ??
@@ -335,6 +349,20 @@ export async function handleFind(request: Request, deps: FindDeps): Promise<Resp
           if (!db) throw new Error("find: DATABASE_URL is not configured");
           return readPayWithRecords(db, ids, pw, FIND_WINDOW_DAYS);
         });
+      let plainGetOpt: PlainGetRankOpts | null = null;
+      if (callFilter) {
+        const schemaReader: DeclaredSchemaReader =
+          deps.declaredSchemas ??
+          ((ids) => {
+            if (!db) throw new Error("find: DATABASE_URL is not configured");
+            return readDeclaredSchemas(db, ids);
+          });
+        const schemaMap = await schemaReader([...new Set(pool.map((s) => s.observatoryId))]);
+        plainGetOpt = {
+          callFilter,
+          schemaFor: (id: string) => schemaMap.get(id),
+        };
+      }
       const out = await rankPayable(pool, {
         excludeUrl,
         job,
@@ -342,10 +370,14 @@ export async function handleFind(request: Request, deps: FindDeps): Promise<Resp
         cap: FIND_MAX_ALTERNATIVES,
         payWith,
         reader,
+        plainGet: plainGetOpt,
       });
       payRecords = out.records;
       ranked = { alternatives: out.alternatives, dropped: { noPaidTest: 0, lowRate: 0, sameUrl: 0 } };
       payWithTop = { pay_with: payWithSummary(payWith, out.payable, out.notPayable) };
+      if (callFilter) {
+        callFilterTop = { call: callFilter.call, max_usd: callFilter.maxUsd, left_out: out.leftOut };
+      }
     }
     const rankedList = ranked!.alternatives;
 
@@ -394,6 +426,7 @@ export async function handleFind(request: Request, deps: FindDeps): Promise<Resp
         as_of: asOf,
         license: FIND_LICENSE,
         ...payWithTop,
+        ...callFilterTop,
       },
       { headers: withNoindex(successHeaders(asOf, baseHeaders)) },
     );

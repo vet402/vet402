@@ -73,8 +73,14 @@ export const EXPORT_CSV_COLUMNS_SINCE_2026_11_24 = ["response_sha256", "response
  */
 export const EXPORT_CSV_COLUMNS_SINCE_2026_11_17 = ["erc8004_agent"] as const;
 
+/**
+ * 2026-12-25: 購入の listing id（x402_l1_purchases.endpoint_id）。
+ * 既定の export には含めない。`?include=endpoint_id` のときだけ末尾に付く。
+ */
+export const EXPORT_CSV_COLUMNS_ENDPOINT_ID = ["endpoint_id"] as const;
+
 /** クエリでだけ付く列（既定の 21 列の契約には入れない）。 */
-export const EXPORT_CSV_OPTIONAL_COLUMNS = [...EXPORT_CSV_COLUMNS_SINCE_2026_11_17] as const;
+export const EXPORT_CSV_OPTIONAL_COLUMNS = [...EXPORT_CSV_COLUMNS_SINCE_2026_11_17, ...EXPORT_CSV_COLUMNS_ENDPOINT_ID] as const;
 
 /** 列を足したら openapi・methodology・llms.txt の説明にも名前で出す（tests/export-request-body.test.ts）。 */
 export const EXPORT_CSV_COLUMNS_ADDED = [
