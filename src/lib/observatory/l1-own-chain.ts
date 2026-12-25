@@ -28,6 +28,17 @@ export const OWN_CHAIN_BASE_NETWORK_WINDOW_DAYS = 30;
 /** network が空の行を数えて締める窓（日）。 */
 export const OWN_CHAIN_EMPTY_NETWORK_DAYS = 6;
 
+/** reserveSpend が通算を締める x402_l1_spend_pool_daily の固定 UTC 日（表は増やさない）。 */
+export const OWN_CHAIN_SPEND_POOL_DAY = "2026-12-26";
+
+/** 通算枠の pool 名（上の固定日の 1 行）。 */
+export const OWN_CHAIN_SPEND_POOL_TOTAL = "own_chain";
+
+/** 掲載ごとの pool 名。同じ固定日。6 日以内の再取得は listing_claim が取れない。 */
+export function ownChainListingPool(endpointId: string): string {
+  return `own_chain:${endpointId}`;
+}
+
 export type OwnChainUsage = { spentUnits: bigint };
 
 /** 通算でこの枠に残っている額。負にはしない。 */

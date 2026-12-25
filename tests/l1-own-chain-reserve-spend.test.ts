@@ -23,3 +23,13 @@ test("reserveSpend: own_chain_lifetime CTE は ownChainLifetimeCapUnits があ�
   assert.match(src, /own_chain_lifetime AS \(/);
   assert.match(src, /raw_response_meta->>'selection' = \$\{OWN_CHAIN_SELECTION\}/);
 });
+
+test("reserveSpend: own_chain_total_claim / listing_claim は ownChainLifetimeCapUnits があるときだけ", () => {
+  assert.match(src, /own_chain_total_claim AS \(/);
+  assert.match(src, /own_chain_listing_claim AS \(/);
+  assert.match(src, /OWN_CHAIN_SPEND_POOL_DAY/);
+  assert.match(
+    src,
+    /lower\(coalesce\(pu\.network, ''\)\) IN \(lower\(\$\{input\.dupNetwork!\}\), 'base'\)/,
+  );
+});

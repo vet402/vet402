@@ -908,8 +908,8 @@ export default async function ObservatoryMethodologyPage() {
         <p className="doc-p">
           A listing that vet402 has only bought on another network is also bought on the listing&apos;s own
           network, within a fixed budget. For a Base catalog listing, that means a Base USDC payment when
-          vet402 has a delivered purchase on another network in the last 30 days and has not yet paid on Base
-          for that listing.
+          vet402 has a delivered purchase on another network in the last 30 days and no attempt on Base in the
+          same 30 days.
         </p>
         <p className="doc-p">
           <strong>Seller requests and paid re-measures.</strong> Two other paths change when a listing is

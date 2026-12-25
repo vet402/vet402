@@ -311,20 +311,38 @@ if (!TEST_DB) {
       await truncate();
       const expensive: Listing = { url: url("dear"), payTo: pay(13), amount: "20000" };
       const cheap: Listing = { url: url("cheap"), payTo: pay(14), amount: "10000" };
-      await seedListings([expensive, cheap]);
+      const seedHolder: Listing = { url: url("seed-holder"), payTo: pay(16), amount: "10000" };
+      await seedListings([expensive, cheap, seedHolder]);
       await addPurchase(expensive.url, { daysAgo: 6, network: ARB });
       await addPurchase(cheap.url, { daysAgo: 8, network: ARB });
+      await addPurchase(seedHolder.url, { daysAgo: 7, network: ARB });
       const spent = OWN_CHAIN_LIFETIME_MAX_UNITS - 10_000n;
-      const seedId = await epId(cheap.url);
+      const seedId = await epId(seedHolder.url);
       await db.execute(sql`
         INSERT INTO x402_l1_purchases (endpoint_id, status, payer, network, asset, pay_to, amount_units, spent_units, raw_response_meta, attempted_at)
         SELECT ${seedId}::uuid, 'settled', 'seed', ${BASE}, ${BASE_USDC}, pay_to, '1', ${String(spent)}, '{"selection":"own_chain"}'::jsonb, now()
         FROM x402_endpoints WHERE id = ${seedId}::uuid`);
-      const w = wallFor(new Map([[expensive.url, expensive], [cheap.url, cheap]]));
+      const w = wallFor(new Map([[expensive.url, expensive], [cheap.url, cheap], [seedHolder.url, seedHolder]]));
       await run(w);
       const bought = (await ownRows()).map((r) => String(r.url));
       assert.ok(!bought.includes(expensive.url));
       assert.ok(bought.includes(cheap.url));
+      assert.equal(w.signCount(), 1);
+      const nets = w.signed.map((s) => s.network);
+      assert.ok(nets.every((n) => n === BASE || n === "eip155:8453"));
+    });
+
+    await t.test("掲載価格が abc でも他の候補は買える", async () => {
+      await truncate();
+      const bad: Listing = { url: url("bad-price"), payTo: pay(17), amount: "10000" };
+      const good: Listing = { url: url("good-price"), payTo: pay(18), amount: "10000" };
+      await seedListings([bad, good]);
+      await db.execute(sql`UPDATE x402_endpoints SET price_amount = 'abc' WHERE resource_url = ${bad.url}`);
+      await addPurchase(good.url, { daysAgo: 5, network: ARB });
+      const w = wallFor(new Map([[good.url, good], [bad.url, bad]]));
+      const s = await run(w);
+      assert.ok(s.ownChain?.paid === 1, JSON.stringify(s.ownChain));
+      assert.equal(w.signCount(), 1);
     });
 
     await t.test("L1_OWN_CHAIN_REBUY=off → 使わない", async () => {

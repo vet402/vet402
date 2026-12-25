@@ -151,6 +151,9 @@ import {
   ownChainLaneEnabled,
   ownChainRemaining,
   OWN_CHAIN_LIFETIME_MAX_UNITS,
+  OWN_CHAIN_SPEND_POOL_DAY,
+  OWN_CHAIN_SPEND_POOL_TOTAL,
+  ownChainListingPool,
   type L1OwnChainSummary,
   type OwnChainUsage,
 } from "./l1-own-chain";
@@ -1622,9 +1625,12 @@ type Reservation =
          */
         | "unproven_cap"
         /** $0.10 を超える購入全体の日次枠（budget.ts OVER_DIME_*）に届かなかった。 */
-        | "over_dime_cap";
+        | "over_dime_cap"
+        /** own_chain の通算または掲載ごとの pool 行を取れなかった。 */
+        | "own_chain_cap";
       scope?: "payto" | "host" | "domain";
       unprovenScope?: "amount" | "pool";
+      ownChainScope?: "lifetime" | "listing";
     };
 
 /**
@@ -1755,7 +1761,7 @@ async function reserveSpend(input: {
         EXISTS (
           SELECT 1 FROM x402_l1_purchases pu
           WHERE pu.endpoint_id = ${endpointId}::uuid
-            AND lower(pu.network) = lower(${input.dupNetwork!})
+            AND lower(coalesce(pu.network, '')) IN (lower(${input.dupNetwork!}), 'base')
             AND pu.attempted_at > now() - make_interval(days => ${input.dupNetworkWindowDays!})
         )
         OR EXISTS (
@@ -1790,6 +1796,45 @@ async function reserveSpend(input: {
     ownChainCapUnits === null
       ? sql`day, chain_day, dup, first_day, seller_day, seller_proven`
       : sql`day, chain_day, own_chain_lifetime, dup, first_day, seller_day, seller_proven`;
+  const ownChainListingPoolName = ownChainCapUnits === null ? null : ownChainListingPool(endpointId);
+  const ownChainSpendGates = sql`${reserveGates}
+        AND (${amountUnits}::numeric <= ${overDimeLine}::numeric OR EXISTS (SELECT 1 FROM over_dime_claim))
+        AND (seller_proven.proven OR EXISTS (SELECT 1 FROM unproven_claim))`;
+  const ownChainInsGates =
+    ownChainCapUnits === null
+      ? sql``
+      : sql`AND EXISTS (SELECT 1 FROM own_chain_total_claim)
+        AND EXISTS (SELECT 1 FROM own_chain_listing_claim)`;
+  const ownChainClaimCtes =
+    ownChainCapUnits === null
+      ? sql``
+      : sql`), own_chain_total_claim AS (
+      -- own_chain 通算（設計の固定日 1 行）。下の over_dime / unproven と同じく、reserveGates を通った予約だけ数える。
+      INSERT INTO x402_l1_spend_pool_daily AS oc (day, pool, spent_units)
+      SELECT ${OWN_CHAIN_SPEND_POOL_DAY}::date, ${OWN_CHAIN_SPEND_POOL_TOTAL}, ${amountUnits}::numeric
+      FROM ${reserveFromTables}
+      WHERE ${ownChainSpendGates}
+      ON CONFLICT (day, pool) DO UPDATE
+        SET spent_units = oc.spent_units + EXCLUDED.spent_units, updated_at = now()
+        WHERE oc.spent_units + EXCLUDED.spent_units <= ${ownChainCapUnits}::numeric
+      RETURNING 1 AS claimed
+    ), own_chain_listing_claim AS (
+      -- 掲載ごとの 1 行（pool = own_chain:<id>・同じ固定日）。ins は total と listing の両方が取れたときだけ。
+      -- 片方だけ取れたときは締まった側の数だけ残る（通算側か掲載側のどちらか一方）。
+      INSERT INTO x402_l1_spend_pool_daily AS ol (day, pool, spent_units)
+      SELECT ${OWN_CHAIN_SPEND_POOL_DAY}::date, ${ownChainListingPoolName!}, ${amountUnits}::numeric
+      FROM ${reserveFromTables}
+      WHERE ${ownChainSpendGates}
+      ON CONFLICT (day, pool) DO UPDATE
+        SET spent_units = ol.spent_units + EXCLUDED.spent_units, updated_at = now()
+        WHERE ol.updated_at <= now() - make_interval(days => ${OWN_CHAIN_EMPTY_NETWORK_DAYS})
+      RETURNING 1 AS claimed
+    `;
+  const ownChainVerdictSelect =
+    ownChainCapUnits === null
+      ? sql``
+      : sql`, EXISTS (SELECT 1 FROM own_chain_total_claim) AS own_chain_total_claimed,
+           EXISTS (SELECT 1 FROM own_chain_listing_claim) AS own_chain_listing_claimed`;
   const raw = await db.execute(sql`
     WITH day AS (
       SELECT coalesce(sum(spent_units::numeric), 0) AS spent
@@ -1801,7 +1846,7 @@ async function reserveSpend(input: {
       SELECT coalesce(sum(spent_units::numeric), 0) AS spent
       FROM x402_l1_purchases
       WHERE attempted_at >= ${utcDayStart()} AND ${chainCapNetworkSql(spendCap, capLike)}
-    ), ${ownChainLifetimeCte} ${dupCte}, first_day AS (
+    ), ${ownChainLifetimeCte}${dupCte}, first_day AS (
       -- 初回購入の日次枠（FIRST_PURCHASE_DAILY_QUOTA）。候補 SQL がバッチ開始時に
       -- 一度外すが、1 バッチの途中で枠を跨ぐぶんはそこでは止まらない。Solana の
       -- 別枠と同じで、締めるのは予約の側（同じ 1 文の中で数える）。
@@ -1866,7 +1911,7 @@ async function reserveSpend(input: {
         SET spent_units = u.spent_units + EXCLUDED.spent_units, updated_at = now()
         WHERE u.spent_units + EXCLUDED.spent_units <= ${unprovenDailyCap}::numeric
       RETURNING 1 AS claimed
-    ), ins AS (
+    ${ownChainClaimCtes}), ins AS (
       INSERT INTO x402_l1_purchases
         (endpoint_id, status, payer, network, asset, pay_to, amount_units, spent_units${metaJson === null ? sql`` : sql`, raw_response_meta`}${challengeJson === null ? sql`` : sql`, challenge_402`})
       SELECT ${endpointId}::uuid, 'in_flight', ${payer}, ${network}, ${asset},
@@ -1875,6 +1920,7 @@ async function reserveSpend(input: {
       WHERE ${reserveGates}
         AND (${amountUnits}::numeric <= ${overDimeLine}::numeric OR EXISTS (SELECT 1 FROM over_dime_claim))
         AND (seller_proven.proven OR EXISTS (SELECT 1 FROM unproven_claim))
+        ${ownChainInsGates}
       RETURNING id
     )
     SELECT (SELECT id FROM ins)::text AS row_id, (SELECT taken FROM dup) AS taken,
@@ -1887,6 +1933,7 @@ async function reserveSpend(input: {
            (SELECT spent FROM day)::text AS day_spent,
            (SELECT proven FROM seller_proven) AS seller_proven,
            EXISTS (SELECT 1 FROM over_dime_claim) AS over_dime_claimed
+           ${ownChainVerdictSelect}
   `);
   const row = rowsOf(raw)[0];
   // No row back at all means the statement did not run as written — refuse to
@@ -1936,6 +1983,10 @@ async function reserveSpend(input: {
       if (amount > OVER_DIME_THRESHOLD_UNITS && row.over_dime_claimed !== true) return { ok: false, reason: "over_dime_cap" };
       if (row.seller_proven !== true) return { ok: false, reason: "unproven_cap", unprovenScope: "pool" };
     }
+  }
+  if (ownChainCapUnits !== null) {
+    if (row.own_chain_listing_claimed !== true) return { ok: false, reason: "own_chain_cap", ownChainScope: "listing" };
+    if (row.own_chain_total_claimed !== true) return { ok: false, reason: "own_chain_cap", ownChainScope: "lifetime" };
   }
   return { ok: false, reason: "daily_budget_exceeded" };
 }
@@ -2888,9 +2939,8 @@ export function l1TargetsSqlBuilders(ctx: L1TargetsSqlContext) {
       ) lp ON lp.verdict = 'pass'
       WHERE e.network IN (${BASE_CAIP2}, 'base')
         AND e.price_amount IS NOT NULL
-        AND e.price_amount ~ '^[0-9]+$'
-        AND e.price_amount::numeric > 0
-        AND e.price_amount::numeric <= ${String(OWN_CHAIN_MAX_PRICE_UNITS)}::numeric
+        AND CASE WHEN e.price_amount ~ '^[0-9]+$' THEN e.price_amount::numeric END > 0
+        AND CASE WHEN e.price_amount ~ '^[0-9]+$' THEN e.price_amount::numeric END <= ${String(OWN_CHAIN_MAX_PRICE_UNITS)}::numeric
         AND NOT EXISTS (
           SELECT 1 FROM x402_l1_purchases pu
           WHERE pu.endpoint_id = e.id
@@ -3579,14 +3629,6 @@ export async function runL1Batch(
   let ownChainClosed = false;
   let ownChainHead: Candidate[] = [];
   if (!onlyEndpointId && ownChainLaneEnabled()) {
-    const ownChainSummary: L1OwnChainSummary = {
-      candidates: 0,
-      paid: 0,
-      spentUnits: "0",
-      capSkipped: 0,
-      usedLifetimeUnits: "0",
-    };
-    summary.ownChain = ownChainSummary;
     try {
       const usedRaw = await db.execute(sql`
         SELECT coalesce(sum(spent_units::numeric), 0)::text AS spent
@@ -3599,7 +3641,6 @@ export async function runL1Batch(
         throw new Error("l1 own_chain usage query returned no total");
       }
       const usedLifetime: OwnChainUsage = { spentUnits: BigInt(spentRaw.split(".")[0]) };
-      ownChainSummary.usedLifetimeUnits = String(usedLifetime.spentUnits);
       const left = ownChainRemaining(usedLifetime);
       if (left > 0n && DAILY_BUDGET_UNITS - spentToday > 0n && !skipOptionalSetup()) {
         const raw = await db.execute(ownChainTargetsSql(Math.min(OWN_CHAIN_MAX_PER_RUN, limit)));
@@ -3608,8 +3649,17 @@ export async function runL1Batch(
           selection: OWN_CHAIN_SELECTION,
           pinnedNetwork: BASE_CAIP2,
         }));
-        ownChainSummary.candidates = ownChainHead.length;
-        ownChainLifetimeLeft = left;
+        if (ownChainHead.length > 0) {
+          const ownChainSummary: L1OwnChainSummary = {
+            candidates: ownChainHead.length,
+            paid: 0,
+            spentUnits: "0",
+            capSkipped: 0,
+            usedLifetimeUnits: String(usedLifetime.spentUnits),
+          };
+          summary.ownChain = ownChainSummary;
+          ownChainLifetimeLeft = left;
+        }
       }
     } catch (error) {
       logServerErrorSafe("observatory.l1.own_chain_read", redactedError(error));
@@ -5821,6 +5871,10 @@ async function purchaseOne(input: {
       // $0.10 を超える購入全体の日次枠（2026-11-02）。行を書かない: 売り手の失敗ではなく、書くと掃引の窓のあいだ再選択されない。翌 UTC 日にまた候補になる。
       return { kind: "over_dime_capped", settled: false, spent: 0n, skipReason: "reservation_over_dime_cap" };
     }
+    if (reservation.reason === "own_chain_cap") {
+      const scope = reservation.ownChainScope ?? "lifetime";
+      return { kind: "budget_denied", settled: false, spent: 0n, skipReason: `reservation_own_chain_cap_${scope}` };
+    }
     if (reservation.reason === "chain_daily_cap") {
       // そのチェーン（Solana・Arc）の別枠に届かなかった。行を書かない——書くとこの売り手は
       // スイープ窓のあいだ再選択されず、掃引が終わらない。翌 UTC 日にまた候補になる。
@@ -7051,3 +7105,6 @@ export function dbErrorCause(error: unknown): { code: string | null; message: st
  * 2026-09-29: 実装は l2-check.ts へ移した（判定の読み手が支払いのモジュールを読み込まずに使えるように）。
  */
 export const checkL2Detailed = checkL2DetailedImpl;
+
+/** own_chain 予約の同時実行 pg 試験専用。本番の呼び手は使わない。 */
+export { reserveSpend as reserveSpendForTests };
