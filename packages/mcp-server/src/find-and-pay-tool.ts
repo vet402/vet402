@@ -77,6 +77,7 @@ export type FindAndPayToolOutput = {
   spend_ledger_busy_files?: string[];
   x402_accept?: Record<string, unknown>;
   approval_hold_facts?: Record<string, unknown>;
+  left_out?: Record<string, number>;
 };
 
 type SdkQuoteResult = {
@@ -95,6 +96,13 @@ type SdkQuoteResult = {
   expiresAt: string;
   protectRefund: string;
   reasonCodes: string[];
+  leftOut?: {
+    not_get: number;
+    input_required: number;
+    unknown: number;
+    bad_amount: number;
+    over_max: number;
+  };
 };
 
 type SdkProtectRefund = "unknown" | "available" | "none";
@@ -116,6 +124,7 @@ type SdkBuyResult = {
   x402_accept?: Record<string, unknown>;
   approval_hold_facts?: Record<string, unknown>;
   protectRefund?: SdkProtectRefund;
+  leftOut?: SdkQuoteResult["leftOut"];
 };
 
 function signedUsdFromWallet(
@@ -220,6 +229,29 @@ function mapAlternatives(alts: SdkQuoteResult["alternatives"]) {
   }));
 }
 
+function mapLeftOut(left: SdkQuoteResult["leftOut"]) {
+  if (left === undefined) return undefined;
+  return {
+    not_get: left.not_get,
+    input_required: left.input_required,
+    unknown: left.unknown,
+    bad_amount: left.bad_amount,
+    over_max: left.over_max,
+  };
+}
+
+function findEmptyDetail(left: SdkQuoteResult["leftOut"]): string | undefined {
+  if (left === undefined) return undefined;
+  const blocked = left.input_required + left.unknown + left.not_get;
+  if (blocked > 0) {
+    return `${blocked} sellers for this job need input, are not GET, or have unclear input requirements. List them with find, then buy with safe_pay using the URL and input.`;
+  }
+  if (left.over_max > 0) {
+    return `${left.over_max} sellers for this job ask above your cap.`;
+  }
+  return undefined;
+}
+
 function quoteSummary(result: SdkQuoteResult, maxUsd: number, notes: string[]): string {
   if (result.selected) {
     return [
@@ -227,7 +259,11 @@ function quoteSummary(result: SdkQuoteResult, maxUsd: number, notes: string[]): 
       ...notes,
     ].join(" ");
   }
-  return [`No payable seller in this find list (${result.reasonCodes.join(", ") || "no match"}).`, ...notes].join(" ");
+  const emptyHint = result.reasonCodes.includes("find_empty") ? findEmptyDetail(result.leftOut) : undefined;
+  const lead =
+    emptyHint ??
+    `No payable seller in this find list (${result.reasonCodes.join(", ") || "no match"}).`;
+  return [lead, ...notes].join(" ");
 }
 
 function buySummary(
@@ -350,6 +386,7 @@ export async function runFindAndPayTool(input: FindAndPayToolInput, deps: FindAn
       alternatives: mapAlternatives(result.alternatives),
       expires_at: result.expiresAt,
       protect_refund: result.protectRefund,
+      ...(result.leftOut === undefined ? {} : { left_out: mapLeftOut(result.leftOut) }),
     };
   }
 
@@ -395,6 +432,9 @@ export async function runFindAndPayTool(input: FindAndPayToolInput, deps: FindAn
       busyFiles,
       toolCapFieldName: "max_usd",
     });
+    const findEmptyLead = reason_codes.includes("find_empty")
+      ? findEmptyDetail(payResult.leftOut)
+      : undefined;
     const next_action = pickNextAction("buy", {
       status: payResult.status,
       paymentState: payResult.paymentState,
@@ -404,9 +444,15 @@ export async function runFindAndPayTool(input: FindAndPayToolInput, deps: FindAn
       payResult.protectRefund === "available" || payResult.protectRefund === "none"
         ? payResult.protectRefund
         : "unknown";
+    const buySummaryText =
+      findEmptyLead !== undefined
+        ? [findEmptyLead, ...notes, ...spendExtra].filter(Boolean).join(" ")
+        : buySummary(payResult!, maxUsd, signedUsdForReturn, notes, spendExtra);
+    const leftOutField =
+      payResult.leftOut === undefined ? {} : { left_out: mapLeftOut(payResult.leftOut) };
     const baseReturn = (): FindAndPayToolOutput => ({
       mode_effective: "buy",
-      summary: buySummary(payResult!, maxUsd, signedUsdForReturn, notes, spendExtra),
+      summary: buySummaryText,
       payment_state: payResult!.paymentState,
       reason_codes,
       next_action,
@@ -425,6 +471,7 @@ export async function runFindAndPayTool(input: FindAndPayToolInput, deps: FindAn
       ...(busyFiles !== undefined ? { spend_ledger_busy_files: busyFiles } : {}),
       ...(payResult!.x402_accept !== undefined ? { x402_accept: payResult!.x402_accept } : {}),
       ...(payResult!.approval_hold_facts !== undefined ? { approval_hold_facts: payResult!.approval_hold_facts } : {}),
+      ...leftOutField,
     });
     // Never throws: an answer that cannot be written to disk still comes back from memory.
     contentForReturn = await readPaidContent(payResult.response, {

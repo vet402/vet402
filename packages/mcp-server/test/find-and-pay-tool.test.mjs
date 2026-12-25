@@ -146,6 +146,32 @@ test("#12 find empty => find_empty", async () => {
   assert.equal(out.next_action, "rephrase_job_or_paste_url");
 });
 
+test("find-fit MCP left_out on quote find_empty", async () => {
+  resetSessionSpendForTests();
+  const { env, spendSetup } = setup();
+  const w = findBuyWorld({});
+  const orig = w.fetch;
+  w.fetch = async (input, init) => {
+    const url = String(input instanceof Request ? input.url : input);
+    if (url.includes("/find")) {
+      const { json } = await import("../../sdk/test/_safe-pay-harness.mjs");
+      return json(200, {
+        call: "plain_get",
+        alternatives: [],
+        left_out: { not_get: 0, input_required: 0, unknown: 0, bad_amount: 0, over_max: 2 },
+      });
+    }
+    return orig(input, init);
+  };
+  const out = await runFindAndPayTool({ q: FIND_Q, mode: "quote" }, {
+    ...toolDeps(w, { env, spendSetup }),
+    loadSdk: async () => import("../../sdk/dist/index.js"),
+  });
+  assert.deepEqual(out.reason_codes, ["find_empty"]);
+  assert.equal(out.left_out?.over_max, 2);
+  assert.match(out.summary, /above your cap/);
+});
+
 test("C buy with spend dir off signs 0", async () => {
   resetSessionSpendForTests();
   const { env, spendSetup } = setup();

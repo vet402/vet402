@@ -45,6 +45,7 @@ export type FindAndPayToolOutput = {
     spend_ledger_busy_files?: string[];
     x402_accept?: Record<string, unknown>;
     approval_hold_facts?: Record<string, unknown>;
+    left_out?: Record<string, number>;
 };
 export declare function runFindAndPayTool(input: FindAndPayToolInput, deps: FindAndPayToolDeps): Promise<FindAndPayToolOutput>;
 export declare const FIND_AND_PAY_BODY_PREVIEW_CHARS = 20000;

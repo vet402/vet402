@@ -1500,6 +1500,7 @@ test("mid3 protect_refund copied from find when present", async () => {
     const url = String(input);
     if (url.includes("/find")) {
       return json(200, {
+        call: "plain_get",
         alternatives: [{ url: SELLER_A, host: "seller-a.test" }],
         protect_refund: "available",
       });
@@ -1563,11 +1564,11 @@ test("mid2 quote selected unknown field signs 0", async () => {
   assert.ok(r.reasonCodes.includes("quote_stale"));
 });
 
-test("low4 maxCandidates above 2 quote refuses", async () => {
+test("low4 maxCandidates above 3 quote refuses", async () => {
   const root = fresh();
   const w = findBuyWorld({ [SELLER_A]: basicSeller(0) }, { findUrls: [SELLER_A] });
   const q = await quoteFindAndBuy({ q: FIND_JOB }, {
-    account: w.account, spendDir: ledgerDir(root), fetch: w.fetch, maxUsd: 1, maxCandidates: 5,
+    account: w.account, spendDir: ledgerDir(root), fetch: w.fetch, maxUsd: 1, maxCandidates: 4,
   });
   assert.equal(q.quoteId, "");
   assert.ok(q.reasonCodes.includes("invalid_max_candidates"));

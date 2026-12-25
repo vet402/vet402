@@ -328,7 +328,15 @@ else console.log(result.status, result.undelivered);
 
 Pass `{ url: "https://api.example.com/v1/weather" }` instead of `{ q }` to start from a URL. Pass one of them, not both.
 
-The next row is tried only when this row was not signed. vet402 stopping the row, a 402 this call cannot pay, a price above the remaining cap, or a URL and request an earlier call already paid are the cases that move on. Once this call has signed, it stops. `evidence` carries the nonce, the transaction and the response facts whether the answer arrived (`paid` or `failed`), did not arrive, or is not known (`paid_outcome_unknown` or `paid_delivered_unexpected`). A 402 that names no transaction, and a facilitator `success: false` that names none, are not proof the authorization is unpaid: it can still settle until `validBefore`. A later call that finds that signature still unresolved returns the stored evidence and does not sign another row. The same URL and request are not signed twice. Pass `signatureStore: createFindAndPaySignatureStore()` to start a fresh job; otherwise one memory record is shared in the process. `maxUsd` (default 1) is the total signed in the call. `maxCandidates` (default 2) is how many rows may be tried.
+The next row is tried only when this row was not signed. vet402 stopping the row, a 402 this call cannot pay, a price above the remaining cap, or a URL and request an earlier call already paid are the cases that move on.
+
+### Quote and buy from find (`quoteFindAndBuy` / `buyFindAndBuy`)
+
+For hosted find used by MCP `find_and_pay`, both functions call `GET /api/v1/find` with Base USDC `pay_network` and `pay_asset`, plus `call=plain_get` and `max_usd` (a decimal string derived from your cap in micro-dollars, for example `10000` micros → `"0.01"`). The server keeps only GET listings with no required input that fit the cap. If the response is not HTTP 200 or `call` is not `plain_get`, the SDK returns `find_unavailable` and does not repeat find without those parameters.
+
+Each call tries up to three seller URLs from `alternatives` (override with `maxCandidates` on quote only, at most 3). Quotes probe sellers without signing. Buy requires a spend ledger and signs at most once per call unless a saved `quote_id` binds the pay.
+
+When find returns no rows but includes `left_out`, the result carries those counts. An empty list is still `find_empty`. Once this call has signed, it stops. `evidence` carries the nonce, the transaction and the response facts whether the answer arrived (`paid` or `failed`), did not arrive, or is not known (`paid_outcome_unknown` or `paid_delivered_unexpected`). A 402 that names no transaction, and a facilitator `success: false` that names none, are not proof the authorization is unpaid: it can still settle until `validBefore`. A later call that finds that signature still unresolved returns the stored evidence and does not sign another row. The same URL and request are not signed twice. Pass `signatureStore: createFindAndPaySignatureStore()` to start a fresh job; otherwise one memory record is shared in the process. `maxUsd` (default 1) is the total signed in the call. `maxCandidates` (default 2) is how many rows may be tried.
 
 ### Retrying the same job: `idempotencyKey`
 

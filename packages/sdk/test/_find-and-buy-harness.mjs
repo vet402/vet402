@@ -7,6 +7,8 @@ import { createTestSpendLedger, countedEvmAccount } from "./_spend-ledger-pay-ha
 export const FIND_JOB = "weather";
 export const SELLER_A = "https://seller-a.test/api/data";
 export const SELLER_B = "https://seller-b.test/api/data";
+export const SELLER_C = "https://seller-c.test/api/data";
+export const SELLER_D = "https://seller-d.test/api/data";
 
 export function findBuyWorld(sellerEntries, { findUrls } = {}) {
   const urls = findUrls ?? Object.keys(sellerEntries);
@@ -20,15 +22,27 @@ export function findBuyWorld(sellerEntries, { findUrls } = {}) {
     },
   };
   let findCalls = 0;
+  let lastFindUrl = "";
   const fetchImpl = async (input, init) => {
     const url = String(input instanceof Request ? input.url : input);
     if (url.startsWith(`${API}/find`)) {
       findCalls += 1;
-      return json(200, { alternatives: urls.map((u) => ({ url: u, host: new URL(u).host })) });
+      lastFindUrl = url;
+      return json(200, {
+        call: "plain_get",
+        alternatives: urls.map((u) => ({ url: u, host: new URL(u).host })),
+      });
     }
     return inner(input, init);
   };
-  return { fetch: fetchImpl, account, seen, signs, findCalls: () => findCalls };
+  return {
+    fetch: fetchImpl,
+    account,
+    seen,
+    signs,
+    findCalls: () => findCalls,
+    lastFindUrl: () => lastFindUrl,
+  };
 }
 
 export function ledgerDir(root) {

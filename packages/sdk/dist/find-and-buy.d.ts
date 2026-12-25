@@ -4,6 +4,7 @@ import { createFindBuyQuoteStore, type FindBuyQuoteStore } from "./file-find-buy
 import { type SpendLedger } from "./spend-ledger.js";
 import type { SessionSpendReserve } from "./session-spend-reserve.js";
 import { type SafePayOptions } from "./safe-pay.js";
+import { type FindLeftOut } from "./find-buy-candidates.js";
 export type FindAndBuyQuoteOptions = {
     account: SafePayOptions["account"];
     spendDir: string;
@@ -52,6 +53,7 @@ export type FindAndBuyQuoteResult = {
     expiresAt: string;
     protectRefund: "unknown" | "available" | "none";
     reasonCodes: string[];
+    leftOut?: FindLeftOut;
 };
 export type FindAndBuyOptions = {
     account: SafePayOptions["account"];
@@ -89,6 +91,7 @@ export type FindAndBuyResult = {
     x402_accept?: SafePayResult["x402_accept"];
     approval_hold_facts?: SafePayResult["approval_hold_facts"];
     protectRefund?: FindAndBuyQuoteResult["protectRefund"];
+    leftOut?: FindLeftOut;
 };
 export declare function signingStartedButPayUnconfirmed(paymentSigningStarted: boolean, result: SafePayResult, signedAfterPay: boolean): boolean;
 /** Maps one safePay result to a find-and-buy buy outcome and releases session budget when safe. */
@@ -113,6 +116,8 @@ export declare function classifyFindBuyPayException(error: unknown, signingStart
 export declare function quoteFindAndBuy(source: FindBuySource, options: FindAndBuyQuoteOptions): Promise<FindAndBuyQuoteResult>;
 export declare function buyFindAndBuy(source: FindBuySource, options: FindAndBuyOptions): Promise<FindAndBuyResult>;
 export { createFindBuyQuoteStore, type FindBuyQuoteStore };
+export type { FindLeftOut } from "./find-buy-candidates.js";
+export { findBuyCandidates, microsToMaxUsdDecimal, summarizeFindEmptyFromLeftOut } from "./find-buy-candidates.js";
 export { createSessionSpendReserve, type SessionSpendReserve } from "./session-spend-reserve.js";
 export { maxUsdForMicrosCap, resolveMaxPerTxUsd } from "./find-buy-ceiling.js";
 export type { FindBuySource } from "./find-buy-job.js";

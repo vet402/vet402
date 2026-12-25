@@ -36,10 +36,14 @@ import {
 import { LEDGER_BASENAME } from "./file-spend-ledger.js";
 import type { SessionSpendReserve } from "./session-spend-reserve.js";
 import { DEFAULT_SAFE_PAY_CHECK_TIMEOUT_MS, safePay, type SafePayOptions } from "./safe-pay.js";
-import { clientIdentityHeaders } from "./user-agent.js";
 import { CHAIN_PROFILES } from "./chain-profile.js";
+import {
+  findBuyCandidates,
+  MAX_FIND_BUY_CANDIDATES,
+  type FindLeftOut,
+} from "./find-buy-candidates.js";
 
-const MAX_CANDIDATES = 2;
+const MAX_CANDIDATES = MAX_FIND_BUY_CANDIDATES;
 const BASE_PROFILE = CHAIN_PROFILES.base;
 
 export type FindAndBuyQuoteOptions = {
@@ -86,6 +90,7 @@ export type FindAndBuyQuoteResult = {
   expiresAt: string;
   protectRefund: "unknown" | "available" | "none";
   reasonCodes: string[];
+  leftOut?: FindLeftOut;
 };
 
 export type FindAndBuyOptions = {
@@ -125,11 +130,8 @@ export type FindAndBuyResult = {
   x402_accept?: SafePayResult["x402_accept"];
   approval_hold_facts?: SafePayResult["approval_hold_facts"];
   protectRefund?: FindAndBuyQuoteResult["protectRefund"];
+  leftOut?: FindLeftOut;
 };
-
-function isObject(v: unknown): v is Record<string, unknown> {
-  return typeof v === "object" && v !== null && !Array.isArray(v);
-}
 
 /** Quote-bound buys surface one quote refusal even when safePay also named no_eligible_accept. */
 function quoteBoundReasonCodes(quoteBound: boolean, reasonCodes: string[]): string[] {
@@ -153,29 +155,11 @@ function microsToUsdDisplay(micros: string): number {
   return Number(BigInt(micros)) / 1_000_000;
 }
 
-function rowsOf(body: Record<string, unknown>): string[] {
-  if (!Array.isArray(body.alternatives)) return [];
-  const out: string[] = [];
-  const seen = new Set<string>();
-  for (const row of body.alternatives) {
-    if (!isObject(row) || typeof row.url !== "string") continue;
-    try {
-      const u = new URL(row.url);
-      if (u.protocol !== "https:") continue;
-      if (u.username || u.password) continue;
-      u.hash = "";
-      const key = u.toString();
-      if (seen.has(key)) continue;
-      seen.add(key);
-      out.push(key);
-    } catch {
-      /* skip */
-    }
-  }
-  return out;
-}
-
-function refuseBuy(codes: string[], quoteBound = false): FindAndBuyResult {
+function refuseBuy(
+  codes: string[],
+  quoteBound = false,
+  extra: { leftOut?: FindLeftOut } = {},
+): FindAndBuyResult {
   return {
     status: "refused",
     finalUrl: null,
@@ -185,6 +169,7 @@ function refuseBuy(codes: string[], quoteBound = false): FindAndBuyResult {
     quoteBound,
     response: null,
     attempts: [],
+    ...(extra.leftOut === undefined ? {} : { leftOut: extra.leftOut }),
   };
 }
 
@@ -648,16 +633,13 @@ export async function quoteFindAndBuy(
   }
   const maxCandidates = Math.trunc(wanted);
 
-  const params = new URLSearchParams();
-  params.set(norm.kind, norm.value);
-  let found: Response;
-  try {
-    found = await fetchFn(`${apiBase}/find?${params.toString()}`, {
-      method: "GET",
-      headers: clientIdentityHeaders(),
-      signal: AbortSignal.timeout(checkTimeoutMs),
-    });
-  } catch {
+  const found = await findBuyCandidates(source, maxMicros, {
+    apiUrl: options.apiUrl,
+    fetch: fetchFn,
+    checkTimeoutMs,
+    maxCandidates,
+  });
+  if (found.status === "unavailable") {
     return {
       quoteId: "",
       jobFingerprint: jobFingerprintFromKey(jobKey),
@@ -668,31 +650,9 @@ export async function quoteFindAndBuy(
       reasonCodes: ["find_unavailable"],
     };
   }
-  if (!found.ok) {
-    return {
-      quoteId: "",
-      jobFingerprint: jobFingerprintFromKey(jobKey),
-      selected: null,
-      alternatives: [],
-      expiresAt: new Date().toISOString(),
-      protectRefund: "unknown",
-      reasonCodes: ["find_unavailable"],
-    };
-  }
-  const parsed = (await found.json().catch(() => null)) as unknown;
-  if (!isObject(parsed)) {
-    return {
-      quoteId: "",
-      jobFingerprint: jobFingerprintFromKey(jobKey),
-      selected: null,
-      alternatives: [],
-      expiresAt: new Date().toISOString(),
-      protectRefund: "unknown",
-      reasonCodes: ["find_unavailable"],
-    };
-  }
-  const protectRefund = parseProtectRefund(parsed);
-  const urls = rowsOf(parsed);
+  const protectRefund = found.protectRefund;
+  const leftOutField = found.leftOut === undefined ? {} : { leftOut: found.leftOut };
+  const urls = found.urls;
   if (urls.length === 0) {
     return {
       quoteId: "",
@@ -702,6 +662,7 @@ export async function quoteFindAndBuy(
       expiresAt: new Date().toISOString(),
       protectRefund,
       reasonCodes: ["find_empty"],
+      ...leftOutField,
     };
   }
 
@@ -716,6 +677,10 @@ export async function quoteFindAndBuy(
     const probe = await probeSellerQuote402(url, fetchFn, checkTimeoutMs);
     if (probe.ok === false) {
       alternatives.push({ url, host: hostOf(url), quoteStatus: probe.reason });
+      continue;
+    }
+    if (!acceptIsBaseUsdc(probe.accept)) {
+      alternatives.push({ url, host: hostOf(url), quoteStatus: "unsupported" });
       continue;
     }
     const micros = BigInt(probe.accept.amount);
@@ -781,6 +746,7 @@ export async function quoteFindAndBuy(
       expiresAt: new Date(file.expiresAtMs).toISOString(),
       protectRefund,
       reasonCodes: ["spend_ledger_unreadable"],
+      ...leftOutField,
     };
   }
 
@@ -792,6 +758,7 @@ export async function quoteFindAndBuy(
     expiresAt: new Date(file.expiresAtMs).toISOString(),
     protectRefund,
     reasonCodes: selected ? [] : quoteFailureReasons(alternatives),
+    ...leftOutField,
   };
 }
 
@@ -924,36 +891,25 @@ export async function buyFindAndBuy(source: FindBuySource, options: FindAndBuyOp
 
   try {
     let candidateUrls: string[] | null = payUrl !== null ? [payUrl] : null;
+    let findLeftOut: FindLeftOut | undefined;
     if (candidateUrls === null) {
-      let found: Response;
-      try {
-        const params = new URLSearchParams();
-        params.set(norm.kind, norm.value);
-        found = await fetchFn(`${apiBase}/find?${params.toString()}`, {
-          method: "GET",
-          headers: clientIdentityHeaders(),
-          signal: AbortSignal.timeout(checkTimeoutMs),
-        });
-      } catch {
+      const found = await findBuyCandidates(source, maxMicros, {
+        apiUrl: options.apiUrl,
+        fetch: fetchFn,
+        checkTimeoutMs,
+        maxCandidates: MAX_CANDIDATES,
+      });
+      if (found.status === "unavailable") {
         releaseSession(0n);
         return refuseBuy(["find_unavailable"], quoteBound);
       }
-      if (!found.ok) {
+      findProtectRefund = found.protectRefund;
+      findLeftOut = found.leftOut;
+      if (found.urls.length === 0) {
         releaseSession(0n);
-        return refuseBuy(["find_unavailable"], quoteBound);
+        return refuseBuy(["find_empty"], quoteBound, { leftOut: findLeftOut });
       }
-      const body = (await found.json().catch(() => null)) as unknown;
-      if (!isObject(body)) {
-        releaseSession(0n);
-        return refuseBuy(["find_unavailable"], quoteBound);
-      }
-      findProtectRefund = parseProtectRefund(body);
-      const urls = rowsOf(body);
-      if (urls.length === 0) {
-        releaseSession(0n);
-        return refuseBuy(["find_empty"], quoteBound);
-      }
-      candidateUrls = urls.slice(0, MAX_CANDIDATES);
+      candidateUrls = found.urls;
     }
 
     let lastRefused: FindAndBuyResult | null = null;
@@ -1132,6 +1088,8 @@ export async function buyFindAndBuy(source: FindBuySource, options: FindAndBuyOp
 }
 
 export { createFindBuyQuoteStore, type FindBuyQuoteStore };
+export type { FindLeftOut } from "./find-buy-candidates.js";
+export { findBuyCandidates, microsToMaxUsdDecimal, summarizeFindEmptyFromLeftOut } from "./find-buy-candidates.js";
 export { createSessionSpendReserve, type SessionSpendReserve } from "./session-spend-reserve.js";
 export { maxUsdForMicrosCap, resolveMaxPerTxUsd } from "./find-buy-ceiling.js";
 export type { FindBuySource } from "./find-buy-job.js";

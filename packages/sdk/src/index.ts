@@ -117,6 +117,10 @@ export {
   type FindBuyQuoteStore,
   type FindBuySource,
   type SessionSpendReserve,
+  type FindLeftOut,
+  findBuyCandidates,
+  microsToMaxUsdDecimal,
+  summarizeFindEmptyFromLeftOut,
 } from "./find-and-buy.js";
 export { createFilePaymentJournal } from "./file-payment-journal.js";
 export { createFileSpendLedger, type CreateFileSpendLedgerOptions } from "./file-spend-ledger.js";

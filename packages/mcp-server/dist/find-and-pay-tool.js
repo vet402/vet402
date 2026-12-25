@@ -92,6 +92,29 @@ function mapAlternatives(alts) {
         quote_status: a.quoteStatus,
     }));
 }
+function mapLeftOut(left) {
+    if (left === undefined)
+        return undefined;
+    return {
+        not_get: left.not_get,
+        input_required: left.input_required,
+        unknown: left.unknown,
+        bad_amount: left.bad_amount,
+        over_max: left.over_max,
+    };
+}
+function findEmptyDetail(left) {
+    if (left === undefined)
+        return undefined;
+    const blocked = left.input_required + left.unknown + left.not_get;
+    if (blocked > 0) {
+        return `${blocked} sellers for this job need input, are not GET, or have unclear input requirements. List them with find, then buy with safe_pay using the URL and input.`;
+    }
+    if (left.over_max > 0) {
+        return `${left.over_max} sellers for this job ask above your cap.`;
+    }
+    return undefined;
+}
 function quoteSummary(result, maxUsd, notes) {
     if (result.selected) {
         return [
@@ -99,7 +122,10 @@ function quoteSummary(result, maxUsd, notes) {
             ...notes,
         ].join(" ");
     }
-    return [`No payable seller in this find list (${result.reasonCodes.join(", ") || "no match"}).`, ...notes].join(" ");
+    const emptyHint = result.reasonCodes.includes("find_empty") ? findEmptyDetail(result.leftOut) : undefined;
+    const lead = emptyHint ??
+        `No payable seller in this find list (${result.reasonCodes.join(", ") || "no match"}).`;
+    return [lead, ...notes].join(" ");
 }
 function buySummary(result, maxUsd, signedUsd, notes, spendExtra) {
     const answer = result.status === "no_payment_required"
@@ -193,6 +219,7 @@ export async function runFindAndPayTool(input, deps) {
             alternatives: mapAlternatives(result.alternatives),
             expires_at: result.expiresAt,
             protect_refund: result.protectRefund,
+            ...(result.leftOut === undefined ? {} : { left_out: mapLeftOut(result.leftOut) }),
         };
     }
     const ledger = deps.spendSetup.ledger;
@@ -230,6 +257,9 @@ export async function runFindAndPayTool(input, deps) {
             busyFiles,
             toolCapFieldName: "max_usd",
         });
+        const findEmptyLead = reason_codes.includes("find_empty")
+            ? findEmptyDetail(payResult.leftOut)
+            : undefined;
         const next_action = pickNextAction("buy", {
             status: payResult.status,
             paymentState: payResult.paymentState,
@@ -238,9 +268,13 @@ export async function runFindAndPayTool(input, deps) {
         const protect_refund = payResult.protectRefund === "available" || payResult.protectRefund === "none"
             ? payResult.protectRefund
             : "unknown";
+        const buySummaryText = findEmptyLead !== undefined
+            ? [findEmptyLead, ...notes, ...spendExtra].filter(Boolean).join(" ")
+            : buySummary(payResult, maxUsd, signedUsdForReturn, notes, spendExtra);
+        const leftOutField = payResult.leftOut === undefined ? {} : { left_out: mapLeftOut(payResult.leftOut) };
         const baseReturn = () => ({
             mode_effective: "buy",
-            summary: buySummary(payResult, maxUsd, signedUsdForReturn, notes, spendExtra),
+            summary: buySummaryText,
             payment_state: payResult.paymentState,
             reason_codes,
             next_action,
@@ -259,6 +293,7 @@ export async function runFindAndPayTool(input, deps) {
             ...(busyFiles !== undefined ? { spend_ledger_busy_files: busyFiles } : {}),
             ...(payResult.x402_accept !== undefined ? { x402_accept: payResult.x402_accept } : {}),
             ...(payResult.approval_hold_facts !== undefined ? { approval_hold_facts: payResult.approval_hold_facts } : {}),
+            ...leftOutField,
         });
         // Never throws: an answer that cannot be written to disk still comes back from memory.
         contentForReturn = await readPaidContent(payResult.response, {

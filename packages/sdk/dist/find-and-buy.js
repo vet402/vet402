@@ -12,13 +12,10 @@ import { createFindBuyQuoteStore, QUOTE_TTL_MS, quoteMatchesJob, validateQuoteId
 import { isSpendRowPending, parseSpendLedgerFile, SpendLedgerRefusal, } from "./spend-ledger.js";
 import { LEDGER_BASENAME } from "./file-spend-ledger.js";
 import { DEFAULT_SAFE_PAY_CHECK_TIMEOUT_MS, safePay } from "./safe-pay.js";
-import { clientIdentityHeaders } from "./user-agent.js";
 import { CHAIN_PROFILES } from "./chain-profile.js";
-const MAX_CANDIDATES = 2;
+import { findBuyCandidates, MAX_FIND_BUY_CANDIDATES, } from "./find-buy-candidates.js";
+const MAX_CANDIDATES = MAX_FIND_BUY_CANDIDATES;
 const BASE_PROFILE = CHAIN_PROFILES.base;
-function isObject(v) {
-    return typeof v === "object" && v !== null && !Array.isArray(v);
-}
 /** Quote-bound buys surface one quote refusal even when safePay also named no_eligible_accept. */
 function quoteBoundReasonCodes(quoteBound, reasonCodes) {
     if (!quoteBound)
@@ -41,34 +38,7 @@ function hostOf(url) {
 function microsToUsdDisplay(micros) {
     return Number(BigInt(micros)) / 1_000_000;
 }
-function rowsOf(body) {
-    if (!Array.isArray(body.alternatives))
-        return [];
-    const out = [];
-    const seen = new Set();
-    for (const row of body.alternatives) {
-        if (!isObject(row) || typeof row.url !== "string")
-            continue;
-        try {
-            const u = new URL(row.url);
-            if (u.protocol !== "https:")
-                continue;
-            if (u.username || u.password)
-                continue;
-            u.hash = "";
-            const key = u.toString();
-            if (seen.has(key))
-                continue;
-            seen.add(key);
-            out.push(key);
-        }
-        catch {
-            /* skip */
-        }
-    }
-    return out;
-}
-function refuseBuy(codes, quoteBound = false) {
+function refuseBuy(codes, quoteBound = false, extra = {}) {
     return {
         status: "refused",
         finalUrl: null,
@@ -78,6 +48,7 @@ function refuseBuy(codes, quoteBound = false) {
         quoteBound,
         response: null,
         attempts: [],
+        ...(extra.leftOut === undefined ? {} : { leftOut: extra.leftOut }),
     };
 }
 function signedSafePayAttempt(result) {
@@ -507,17 +478,13 @@ export async function quoteFindAndBuy(source, options) {
         };
     }
     const maxCandidates = Math.trunc(wanted);
-    const params = new URLSearchParams();
-    params.set(norm.kind, norm.value);
-    let found;
-    try {
-        found = await fetchFn(`${apiBase}/find?${params.toString()}`, {
-            method: "GET",
-            headers: clientIdentityHeaders(),
-            signal: AbortSignal.timeout(checkTimeoutMs),
-        });
-    }
-    catch {
+    const found = await findBuyCandidates(source, maxMicros, {
+        apiUrl: options.apiUrl,
+        fetch: fetchFn,
+        checkTimeoutMs,
+        maxCandidates,
+    });
+    if (found.status === "unavailable") {
         return {
             quoteId: "",
             jobFingerprint: jobFingerprintFromKey(jobKey),
@@ -528,31 +495,9 @@ export async function quoteFindAndBuy(source, options) {
             reasonCodes: ["find_unavailable"],
         };
     }
-    if (!found.ok) {
-        return {
-            quoteId: "",
-            jobFingerprint: jobFingerprintFromKey(jobKey),
-            selected: null,
-            alternatives: [],
-            expiresAt: new Date().toISOString(),
-            protectRefund: "unknown",
-            reasonCodes: ["find_unavailable"],
-        };
-    }
-    const parsed = (await found.json().catch(() => null));
-    if (!isObject(parsed)) {
-        return {
-            quoteId: "",
-            jobFingerprint: jobFingerprintFromKey(jobKey),
-            selected: null,
-            alternatives: [],
-            expiresAt: new Date().toISOString(),
-            protectRefund: "unknown",
-            reasonCodes: ["find_unavailable"],
-        };
-    }
-    const protectRefund = parseProtectRefund(parsed);
-    const urls = rowsOf(parsed);
+    const protectRefund = found.protectRefund;
+    const leftOutField = found.leftOut === undefined ? {} : { leftOut: found.leftOut };
+    const urls = found.urls;
     if (urls.length === 0) {
         return {
             quoteId: "",
@@ -562,6 +507,7 @@ export async function quoteFindAndBuy(source, options) {
             expiresAt: new Date().toISOString(),
             protectRefund,
             reasonCodes: ["find_empty"],
+            ...leftOutField,
         };
     }
     const store = createFindBuyQuoteStore(options.spendDir);
@@ -574,6 +520,10 @@ export async function quoteFindAndBuy(source, options) {
         const probe = await probeSellerQuote402(url, fetchFn, checkTimeoutMs);
         if (probe.ok === false) {
             alternatives.push({ url, host: hostOf(url), quoteStatus: probe.reason });
+            continue;
+        }
+        if (!acceptIsBaseUsdc(probe.accept)) {
+            alternatives.push({ url, host: hostOf(url), quoteStatus: "unsupported" });
             continue;
         }
         const micros = BigInt(probe.accept.amount);
@@ -634,6 +584,7 @@ export async function quoteFindAndBuy(source, options) {
             expiresAt: new Date(file.expiresAtMs).toISOString(),
             protectRefund,
             reasonCodes: ["spend_ledger_unreadable"],
+            ...leftOutField,
         };
     }
     return {
@@ -644,6 +595,7 @@ export async function quoteFindAndBuy(source, options) {
         expiresAt: new Date(file.expiresAtMs).toISOString(),
         protectRefund,
         reasonCodes: selected ? [] : quoteFailureReasons(alternatives),
+        ...leftOutField,
     };
 }
 export async function buyFindAndBuy(source, options) {
@@ -778,37 +730,25 @@ export async function buyFindAndBuy(source, options) {
     let findProtectRefund = "unknown";
     try {
         let candidateUrls = payUrl !== null ? [payUrl] : null;
+        let findLeftOut;
         if (candidateUrls === null) {
-            let found;
-            try {
-                const params = new URLSearchParams();
-                params.set(norm.kind, norm.value);
-                found = await fetchFn(`${apiBase}/find?${params.toString()}`, {
-                    method: "GET",
-                    headers: clientIdentityHeaders(),
-                    signal: AbortSignal.timeout(checkTimeoutMs),
-                });
-            }
-            catch {
+            const found = await findBuyCandidates(source, maxMicros, {
+                apiUrl: options.apiUrl,
+                fetch: fetchFn,
+                checkTimeoutMs,
+                maxCandidates: MAX_CANDIDATES,
+            });
+            if (found.status === "unavailable") {
                 releaseSession(0n);
                 return refuseBuy(["find_unavailable"], quoteBound);
             }
-            if (!found.ok) {
+            findProtectRefund = found.protectRefund;
+            findLeftOut = found.leftOut;
+            if (found.urls.length === 0) {
                 releaseSession(0n);
-                return refuseBuy(["find_unavailable"], quoteBound);
+                return refuseBuy(["find_empty"], quoteBound, { leftOut: findLeftOut });
             }
-            const body = (await found.json().catch(() => null));
-            if (!isObject(body)) {
-                releaseSession(0n);
-                return refuseBuy(["find_unavailable"], quoteBound);
-            }
-            findProtectRefund = parseProtectRefund(body);
-            const urls = rowsOf(body);
-            if (urls.length === 0) {
-                releaseSession(0n);
-                return refuseBuy(["find_empty"], quoteBound);
-            }
-            candidateUrls = urls.slice(0, MAX_CANDIDATES);
+            candidateUrls = found.urls;
         }
         let lastRefused = null;
         for (const url of candidateUrls) {
@@ -987,5 +927,6 @@ export async function buyFindAndBuy(source, options) {
     }
 }
 export { createFindBuyQuoteStore };
+export { findBuyCandidates, microsToMaxUsdDecimal, summarizeFindEmptyFromLeftOut } from "./find-buy-candidates.js";
 export { createSessionSpendReserve } from "./session-spend-reserve.js";
 export { maxUsdForMicrosCap, resolveMaxPerTxUsd } from "./find-buy-ceiling.js";
