@@ -401,7 +401,7 @@ test("hashed payer_key from list address matches", async () => {
 });
 
 // 2026-12-26: 公開の一覧そのもの。隣の sha256 が中身と合わないと一覧は読めない扱いになり、自社の注文を外せない。
-test("the published list matches its checksum and covers vet402's own Protect order", async () => {
+test("the published list matches its checksum and covers vet402's own Protect orders", async () => {
   setEnv("PROTECT_AFFILIATED_LIST_URL", "https://example.com/vet402-affiliated.json");
   const json = readFileSync("public/.well-known/vet402-affiliated.json", "utf8");
   const sha256Body = readFileSync("public/.well-known/vet402-affiliated.json.sha256", "utf8");
@@ -411,9 +411,12 @@ test("the published list matches its checksum and covers vet402's own Protect or
   const other = "0x9999999999999999999999999999999999999999";
   assert.equal(isAffiliatedForProtect("0x8c967b0251354723731c917938Ce975f2F399F96", null, HASH_OK, state), true);
   assert.equal(isAffiliatedForProtect("0x260dcd604F0710A8cf469F5D5FED3C5EBe4518a7", null, HASH_OK, state), true);
-  assert.equal(
-    isAffiliatedForProtect(other, null, "0x8ba8177980538a2e852cb6b5dce9b30031b700fd9d2d841560232bc0cef20557", state),
-    true,
-  );
+  for (const order of [
+    "0x8ba8177980538a2e852cb6b5dce9b30031b700fd9d2d841560232bc0cef20557",
+    "0xa4e42798d04cb97614e6e52a780c405f6648d9a6975d281f5f2f9bb6efc209e1",
+    "0xd9eaefd92767bd41402249f6a4707501d2818aab44d1618d091f1cce082f5aee",
+  ]) {
+    assert.equal(isAffiliatedForProtect(other, null, order, state), true, order);
+  }
   assert.equal(isAffiliatedForProtect(other, null, HASH_OK, state), false);
 });
