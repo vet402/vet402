@@ -19,6 +19,7 @@ import { handleApprovalWalletCheck } from "@/lib/approve/handle-wallet-check";
 import { handleApprovalReject } from "@/lib/approve/handle-reject";
 import { getPaymentApproval } from "@/lib/approve/get";
 import { newRetrievalToken } from "@/lib/approve/secrets";
+import { APPROVAL_AUTH_VALID_AFTER_LEAD_SEC, APPROVAL_AUTH_VALID_BEFORE_SEC } from "@/lib/approve/constants";
 import { resourceId } from "@/lib/ids/canonical";
 import { BASE_USDC } from "@/lib/observatory/x402-payer";
 import { TERMS_BASE_NETWORK } from "../packages/sdk/src/terms-match";
@@ -46,8 +47,10 @@ async function signEip3009(
     from: account.address,
     to: payTo,
     value: amount,
-    validAfter: String(nowSec),
-    validBefore: String(nowSec + 120),
+    // The page's own window. A 120 second window sat exactly on APPROVAL_SIGN_MIN_REMAINING_SEC, so one clock tick
+    // between signing and checking turned "approved" into "authorization_expired" (CI, 2026-12-25).
+    validAfter: String(nowSec - APPROVAL_AUTH_VALID_AFTER_LEAD_SEC),
+    validBefore: String(nowSec + APPROVAL_AUTH_VALID_BEFORE_SEC),
     nonce,
   };
   const signature = await account.signTypedData({
