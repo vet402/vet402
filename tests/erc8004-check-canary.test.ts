@@ -258,3 +258,21 @@ test("A — 200 の本文に error が混じっていても、違う verdict は
   assert.equal(isRetryableApi(200), false);
   assert.equal(isRetryableApi(503), true);
 });
+
+test("percent で書いた gzip も、前と後の両方の hash を見る", () => {
+  const raw = Buffer.from('{"a":"é"}', "utf8");
+  const gz = gzipSync(raw);
+  const pct = [...gz].map((b) => `%${b.toString(16).padStart(2, "0")}`).join("");
+  const uri = parseDataFeedbackUri(`data:application/json;enc=gzip,${pct}`);
+  assert.equal(uri.unreadable, false);
+  for (const h of [hashFeedbackBytes(raw), hashFeedbackBytes(gz)]) assert.equal(toneOf(mm("feedback_hash"), { hash: h, uri }).tone, "red");
+  const plain = parseDataFeedbackUri(`data:application/json,${encodeURIComponent('{"a":"é"}')}`);
+  assert.equal(hashFeedbackBytes(plain.contentBytes!), hashFeedbackBytes(raw));
+  assert.equal(parseDataFeedbackUri("data:application/json,%zz").unreadable, true);
+});
+
+test("A — 500 は誤った答えではなく警告、400 は赤", () => {
+  const row = SECTION_A_ROWS[0]!;
+  assert.equal(evaluateSectionARow(row, { kind: "ok", status: 500, body: {} }).tone, "warn");
+  assert.equal(evaluateSectionARow(row, { kind: "ok", status: 400, body: {} }).tone, "red");
+});

@@ -185,6 +185,13 @@ export function hashMatchesFeedbackHash(
   return false;
 }
 
+/** percent をバイト列へ戻す（gzip のような UTF-8 でない中身も壊さない）。 */
+function percentBytes(payload: string): Uint8Array {
+  if (/%(?![0-9a-f]{2})/i.test(payload)) throw new Error("invalid_data_uri");
+  const parts = payload.split(/((?:%[0-9a-f]{2})+)/i);
+  return new Uint8Array(Buffer.concat(parts.map((x) => (x.startsWith("%") ? Buffer.from(x.replaceAll("%", ""), "hex") : Buffer.from(x, "utf8")))));
+}
+
 export function decodeDataUri(uri: string): { bytes: Uint8Array; meta: string } {
   const comma = uri.indexOf(",");
   if (comma < 0) throw new Error("invalid_data_uri");
@@ -194,7 +201,7 @@ export function decodeDataUri(uri: string): { bytes: Uint8Array; meta: string } 
   if (payload.length > maxChars) throw new Error("too_large");
   const bytes = meta.includes(";base64")
     ? new Uint8Array(Buffer.from(payload, "base64"))
-    : new Uint8Array(Buffer.from(decodeURIComponent(payload), "utf8"));
+    : percentBytes(payload);
   if (bytes.byteLength > FEEDBACK_URI_MAX_BYTES) throw new Error("too_large");
   return { bytes, meta };
 }
@@ -282,8 +289,8 @@ export function evaluateSectionARow(row: SectionARow, outcome: FetchOutcome): Se
     };
   }
   if (status !== 200) {
-    if (isRetryableApi(status)) {
-      return { section: "A", row, tone: "warn", detail: `HTTP ${status} retryable`, compared: true };
+    if (status >= 500) {
+      return { section: "A", row, tone: "warn", detail: `HTTP ${status}`, compared: true };
     }
     return { section: "A", row, tone: "red", detail: `HTTP ${status}`, compared: true };
   }

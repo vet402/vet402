@@ -14,7 +14,7 @@ import { base } from "viem/chains";
 import { ERC8004_ADDRESSES } from "../src/lib/chain/config";
 import { NEW_FEEDBACK_EVENT } from "../src/lib/chain/erc8004";
 import { safeFetch } from "../src/lib/net/safe-fetch";
-import { isRetryableStatus, retryBackoffMs } from "../src/lib/surface-canary/retry";
+import { isRetryableStatus } from "../src/lib/surface-canary/retry";
 import {
   CHAIN_CAIP,
   FEEDBACK_URI_MAX_BYTES,
@@ -52,7 +52,7 @@ const RPC_URL = process.env.ERC8004_CANARY_RPC_URL ?? "https://base-rpc.publicno
 const LOG_RANGE = 10_000n;
 /** Base は 2026-11-05 から 0.2 秒ごと。始まりの当て推量にだけ使い、境目は下でブロックの時刻に合わせる。 */
 const FIRST_GUESS_BLOCKS_PER_DAY = 432_000n;
-const rpc = createPublicClient({ chain: base, transport: http(RPC_URL, { retryCount: 3, retryDelay: 1_000, timeout: 20_000 }) });
+const rpc = createPublicClient({ chain: base, transport: http(RPC_URL, { retryCount: 1, retryDelay: 1_000, timeout: 15_000 }) });
 
 const argOf = (name: string) => {
   const i = process.argv.indexOf(name);
@@ -159,13 +159,15 @@ async function fetchCheck(agentId: string, client: string, feedbackIndex: string
     try {
       body = (await res.json()) as ApiCheckBody;
     } catch {
+      // 答えの形をしていない（エラー頁など）。判定の誤りとは数えない。
+      if (res.status < 400) return { kind: "unreadable", detail: `HTTP ${res.status} without JSON` };
       body = null;
     }
     lastStatus = res.status;
     lastBody = body;
     if (isRetryableStatus(res.status) || isRetryableApi(res.status)) {
       if (attempt < MAX_RETRIES) {
-        await sleep(Math.max(RETRY_WAIT_MS, retryBackoffMs(res.headers, Date.now(), attempt)));
+        await sleep(RETRY_WAIT_MS);
         continue;
       }
       return { kind: "retry_exhausted", status: res.status, body };
@@ -203,6 +205,7 @@ async function blockADayAgo(): Promise<{ from: bigint; tip: bigint }> {
   const target = Number(head.timestamp) - DAY_SEC;
   let back = FIRST_GUESS_BLOCKS_PER_DAY;
   for (let i = 0; i < 8; i++) {
+    if (pastDeadline()) throw new Error("past the 20-minute deadline");
     const at = await rpc.getBlock({ blockNumber: head.number - back });
     const age = Number(head.timestamp) - Number(at.timestamp);
     if (Math.abs(Number(at.timestamp) - target) <= 300) return { from: head.number - back, tip: head.number };
@@ -332,7 +335,8 @@ async function runSectionB(): Promise<{ rows: SectionBResult[]; note?: "no_recor
       continue;
     }
     if (status !== 200) {
-      const tone = isRetryableApi(status) ? "warn" : "red";
+      // 5xx は「答えられなかった」。誤った答えではないので、半分を超えた日だけ赤になる。
+      const tone = status >= 500 ? "warn" : "red";
       const row: SectionBResult = { section: "B", key, tone, detail: `HTTP ${status}`, compared: true, unread: tone === "warn" };
       rows.push(row);
       console.log(`  [B] ${key}: ${tone} — HTTP ${status}`);
