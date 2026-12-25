@@ -208,6 +208,19 @@ function weeklyRollupJson(
 
 const PAYER = "0xcccccccccccccccccccccccccccccccccccccccc";
 
+test("proofOfPayment with no amount (the ERC-8004 fields) → verified, amount unknown", async () => {
+  const body = feedbackJson({ txHash: TX, chainId: "8453", fromAddress: CLIENT, toAddress: PAYEE });
+  const deps = {
+    ...baseDeps(makeLogSlice(body)),
+    paymentReaders: evmPaymentReader(PAYEE, CLIENT) as unknown as import("@/lib/payment-proof/chain").PaymentProofReaders,
+  };
+  const result = await runErc8004Check({ agentId: "94639", client: CLIENT, feedbackIndex: "1" }, deps);
+  assert.ok(!("error" in result));
+  assert.equal(result.checks.amount, "unknown");
+  assert.equal(result.verdict, "verified");
+  assert.equal(result.reasons, undefined);
+});
+
 test("verified_payment_unlinked_client — weekly rollup delivered tx first", async () => {
   const body = weeklyRollupJson([
     {

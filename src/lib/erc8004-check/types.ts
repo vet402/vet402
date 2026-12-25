@@ -26,6 +26,7 @@ export const ERC8004_UNREADABLE_REASONS = [
   "proof_tx_not_found_on_known_chains",
   "feedback_log_not_found_in_time",
   "feedback_uri_unreadable",
+  "payment_tx_unreadable",
 ] as const;
 export type Erc8004CheckUnreadableReason = (typeof ERC8004_UNREADABLE_REASONS)[number];
 

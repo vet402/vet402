@@ -5140,7 +5140,9 @@ paths:
         a demerit), payment_recipient_unverified (a payment exists but vet402
         could not confirm it went to the payTo or wallet of the agent; not verified
         and not a demerit), mismatch (hash, recipient, amount, or token conflict,
-        with reasons), no_proof, or unreadable. 30 requests a minute per IP.
+        with reasons), no_proof, or unreadable. A proofOfPayment that states no
+        amount leaves checks.amount unknown, and that alone does not change the
+        verdict. 30 requests a minute per IP.
         Results cache 30 minutes. No on-chain writes.
       security: []
       parameters:
@@ -5199,11 +5201,12 @@ paths:
                           found (rollup_transactions path only).
                   unreadable_reason:
                     type: string
-                    enum: [proof_tx_not_found_on_known_chains, feedback_log_not_found_in_time, feedback_uri_unreadable]
+                    enum: [proof_tx_not_found_on_known_chains, feedback_log_not_found_in_time, feedback_uri_unreadable, payment_tx_unreadable]
                     description: |
                       Present when verdict is unreadable: rollup probe could not find the tx,
                       the NewFeedback log scan timed out before locating the issuance event,
-                      or the feedbackURI could not be fetched.
+                      the feedbackURI could not be fetched, or the payment transaction (or its
+                      token or stated amount) could not be read.
                   no_proof_reason:
                     type: string
                     enum: [no_feedback_uri, no_proof_in_feedback]

@@ -342,10 +342,14 @@ export async function runErc8004Check(
     proof = { ...proof, chain: paymentCheck.resolvedChain };
     checks.proof_chain = paymentCheck.resolvedChain;
   }
-  const decided = decideVerdict(checks, paymentCheck.hadPayment, { recipientUnconfirmed: paymentCheck.recipientUnconfirmed });
+  const decided = decideVerdict(checks, paymentCheck.hadPayment, {
+    recipientUnconfirmed: paymentCheck.recipientUnconfirmed,
+    amountStated: Boolean(proof.amount),
+  });
   return baseResult({
     verdict: decided.verdict,
     reasons: decided.reasons,
+    unreadable_reason: decided.unreadable_reason,
     chain,
     agentId,
     client,

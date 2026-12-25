@@ -14,6 +14,7 @@ export const ERC8004_CHECK_LOG_TIMEOUT_CACHE_SECONDS = 60;
 const TEMPORARY_UNREADABLE_REASONS = new Set<Erc8004CheckUnreadableReason>([
   "feedback_log_not_found_in_time",
   "feedback_uri_unreadable",
+  "payment_tx_unreadable",
 ]);
 
 export function erc8004CheckCacheMaxAgeSeconds(result: Erc8004CheckResult): number {

@@ -159,11 +159,18 @@ if (!TEST_DB) {
       return new Response(presignBody(), { status: 200, headers: { "content-type": "application/json" } });
     });
     assert.equal(res.status, 200);
-    const net = rowsOf<{ network: string; route: string; count: number }>(
-      await db.execute(
-        sql`SELECT network, route, count::int AS count FROM client_usage_daily_network WHERE route = 'rest:presign'`,
-      ),
-    );
+    // 利用の記録は応答の後に書かれるので、行が入るまで待つ（最大 5 秒）。
+    const readNet = async () =>
+      rowsOf<{ network: string; route: string; count: number }>(
+        await db.execute(
+          sql`SELECT network, route, count::int AS count FROM client_usage_daily_network WHERE route = 'rest:presign'`,
+        ),
+      );
+    let net = await readNet();
+    for (let i = 0; i < 100 && net.length === 0; i++) {
+      await new Promise((r) => setTimeout(r, 50));
+      net = await readNet();
+    }
     assert.equal(net.length, 1);
     assert.equal(net[0]?.network, "eip155:42220");
     assert.equal(net[0]?.count, 1);
