@@ -8,9 +8,10 @@ import { recordRowKey } from "@/lib/sellers/board";
 import { publicPurchaseVisible } from "./blind";
 import { PAID_ATTEMPT_STATUSES } from "./l1-public-aggregate";
 import {
-  sellerRetestLabelForPurchaseId,
-  type SellerRetestPurchaseLabel,
-} from "./seller-retest-public";
+  SELLER_RETEST_REQUESTS,
+  type SellerRetestRequest,
+} from "./seller-retest-requests";
+import { sellerRetestLabelForPurchaseId, type SellerRetestPurchaseLabel } from "./seller-retest-public";
 
 type Exec = { execute: (q: ReturnType<typeof sql>) => Promise<unknown> };
 
@@ -25,7 +26,11 @@ function isoOf(v: unknown): string {
 }
 
 /** 表示している購入行（recordRowKey）ごとの印。印が無い行は入れない。 */
-export async function readRecordPageRetestLabels(db: Exec, endpointId: string): Promise<Map<string, SellerRetestPurchaseLabel>> {
+export async function readRecordPageRetestLabels(
+  db: Exec,
+  endpointId: string,
+  list: readonly SellerRetestRequest[] = SELLER_RETEST_REQUESTS,
+): Promise<Map<string, SellerRetestPurchaseLabel>> {
   const out = new Map<string, SellerRetestPurchaseLabel>();
   const statusList = PAID_ATTEMPT_STATUSES.map((st) => sql`${st}`);
   const raw = await db.execute(sql`
@@ -37,7 +42,7 @@ export async function readRecordPageRetestLabels(db: Exec, endpointId: string): 
       AND ${sql.raw(publicPurchaseVisible("pu"))}
   `);
   for (const r of rowsOf(raw)) {
-    const label = sellerRetestLabelForPurchaseId(r.seller_request_id == null ? null : String(r.seller_request_id));
+    const label = sellerRetestLabelForPurchaseId(r.seller_request_id == null ? null : String(r.seller_request_id), list);
     if (label === null) continue;
     const key = recordRowKey(isoOf(r.attempted_at), String(r.status), r.tx_hash == null ? null : String(r.tx_hash));
     out.set(key, label);

@@ -1,10 +1,10 @@
 import Link from "next/link";
-import { logServerErrorSafe } from "@/lib/util/log-safe";
 import { STATUS_GLOSS } from "@/lib/sellers/fix-modes";
 import {
   getExchangeRetestSectionCached,
   getSellerRetestSectionCached,
-  SELLER_RETEST_LABEL_SENTENCE_EXCHANGE,
+  RETEST_OUTCOMES_UNREADABLE_SENTENCE,
+  SELLER_RETEST_EXCHANGE_SECTION_INTRO,
   type RetestPurchaseOutcome,
   type RetestRequestWithOutcomes,
 } from "@/lib/observatory/seller-retest-public";
@@ -68,7 +68,9 @@ function RetestRequestList({
             <code className="[overflow-wrap:anywhere]">{r.displayUrl}</code>
           </p>
           {r.purchases.length === 0 ? (
-            <p className="doc-p text-brand-lift">{retestNoPurchaseSentence(r, today, kind)}</p>
+            <p className="doc-p text-brand-lift">
+              {r.outcomesUnreadable ? RETEST_OUTCOMES_UNREADABLE_SENTENCE : retestNoPurchaseSentence(r, today, kind)}
+            </p>
           ) : (
             <ul className="mt-1 list-disc pl-6">
               {r.purchases.map((p) => (
@@ -88,18 +90,8 @@ function RetestRequestList({
 }
 
 export default async function RetestRequestsSection({ host }: { host: string }) {
-  let sellerRows: RetestRequestWithOutcomes[] = [];
-  let exchangeRows: RetestRequestWithOutcomes[] = [];
-  try {
-    sellerRows = await getSellerRetestSectionCached(host);
-  } catch (error) {
-    logServerErrorSafe("sellers.retest-requests-section", error);
-  }
-  try {
-    exchangeRows = await getExchangeRetestSectionCached(host);
-  } catch (error) {
-    logServerErrorSafe("sellers.exchange-retest-requests-section", error);
-  }
+  const sellerRows = await getSellerRetestSectionCached(host);
+  const exchangeRows = await getExchangeRetestSectionCached(host);
   if (sellerRows.length === 0 && exchangeRows.length === 0) return null;
   const today = new Date().toISOString().slice(0, 10);
   return (
@@ -118,7 +110,12 @@ export default async function RetestRequestsSection({ host }: { host: string }) 
       {exchangeRows.length > 0 ? (
         <section className="mx-auto mt-8 max-w-[70ch]" id="exchange-retest-requests">
           <h2 className="doc-h2">Purchases vet402 offered this seller</h2>
-          <p className="doc-p">{SELLER_RETEST_LABEL_SENTENCE_EXCHANGE}</p>
+          <p className="doc-p">
+            {SELLER_RETEST_EXCHANGE_SECTION_INTRO}
+            {exchangeRows.some((r) => r.displayUrl.includes("{payer}")) ? (
+              <> In a URL, {"{payer}"} stands for the vet402 wallet that pays.</>
+            ) : null}
+          </p>
           <RetestRequestList rows={exchangeRows} today={today} kind="exchange" />
         </section>
       ) : null}

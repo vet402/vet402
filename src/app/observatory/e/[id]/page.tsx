@@ -36,7 +36,10 @@ import { purchaseShownAsWithdrawn, WITHDRAWN_FROM_CATALOG, withdrawnFromCatalogS
 import { metricNameById } from "@/lib/observatory/metrics-glossary";
 import { L2_MATCH_NO_REQUIRED_KEYS_GLOSS } from "@/lib/observatory/l2-check";
 import { STAGE_DEFINITIONS, type PurchaseStageKey } from "@/lib/observatory/purchase-stage";
-import { sellerRetestLabelSentence } from "@/lib/observatory/seller-retest-public";
+import {
+  RETEST_LABELS_UNAVAILABLE_SENTENCE,
+  sellerRetestLabelSentence,
+} from "@/lib/observatory/seller-retest-public";
 
 /**
  * /observatory/e/[id] — one endpoint's full fact history (design §5).
@@ -543,6 +546,9 @@ export default async function ObservatoryEndpointPage({ params, searchParams }: 
                 )}
               </p>
             )}
+            {retestLabels.state === "unavailable" ? (
+              <p className="doc-p text-brand-lift">{RETEST_LABELS_UNAVAILABLE_SENTENCE}</p>
+            ) : null}
             <RecordTerms purchases={purchases} held={shownSides.map((x) => x?.held ?? null)} />
             <SettleGauge
               n={2}
@@ -667,7 +673,10 @@ export default async function ObservatoryEndpointPage({ params, searchParams }: 
                             {p.revokedAt ? ` · revoked at ${p.revokedAt.slice(0, 16).replace("T", " ")} UTC` : ""}
                           </span>
                           {(() => {
-                            const origin = retestLabels?.get(recordRowKey(p.attemptedAt, p.status, p.txHash));
+                            const origin =
+                              retestLabels.state === "ok"
+                                ? retestLabels.labels.get(recordRowKey(p.attemptedAt, p.status, p.txHash))
+                                : undefined;
                             return origin ? (
                               <span className="block font-[family-name:var(--font-sans)] text-[0.8125rem] text-brand-ink">
                                 {sellerRetestLabelSentence(origin)}

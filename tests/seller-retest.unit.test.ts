@@ -139,6 +139,8 @@ test("blockscout celo request is on the seller retest list and Base requests sta
     "upswing-2026-12-24-celo-fx-quote",
     "usebuy-2026-12-21-youtube-videos-search",
     "landingen24h-2026-12-21-celo-ar-dolar-casa-all",
+    "exchange-2026-12-26-legible-check-seller-history",
+    "exchange-2026-12-26-legible-check-x402check",
   ].sort());
   for (const row of SELLER_RETEST_REQUESTS.filter((r) => m3CeloIds.includes(r.id))) {
     // Celo の M3 の1回は 1 セント（10000）まで。全体の上限 MAX_PER_PURCHASE_UNITS（$1）とは別の、この表だけの線。
@@ -748,7 +750,8 @@ test("Lone Star Oracle re-measure (2026-12-20): 8 one-time Base rebuys with the 
       r.id.startsWith("rowmeridian-") ||
       r.id.startsWith("manyshore-") ||
       r.id.startsWith("agenda-") ||
-      r.id.startsWith("stabledomains-"),
+      r.id.startsWith("stabledomains-") ||
+      r.id.startsWith("exchange-"),
   ).length;
   assert.equal(lsoLast, SELLER_RETEST_REQUESTS.length - 1 - tailDec20SellerBlocks);
   assert.equal(SELLER_RETEST_REQUESTS[lsoLast + 1]?.id, "zaptoll-2026-12-20-token-verdict");
@@ -1084,6 +1087,8 @@ test("Celo retest 2026-12-21: three vet402 rows sit after seller applications an
       "stabledomains-2026-12-25-drops-full",
       "stabledomains-2026-12-25-valuation",
       "agenda-2026-12-25-output-verification-r3",
+      "exchange-2026-12-26-legible-check-seller-history",
+      "exchange-2026-12-26-legible-check-x402check",
     ],
   );
   for (const c of CELO_RETEST_1221) {
@@ -1508,7 +1513,8 @@ test("retest list: the third Agenda row is the second row with a new id", async 
   assert.deepEqual(SELLER_RETEST_REQUESTS.at(-3), { ...second, id: "agenda-2026-12-25-output-verification-r3" });
 });
 
-test("Legible Check の 2 行は交換の申し出で、Celo・0.02 USDC・書いた URL のまま 1 回ずつ（2026-12-26 承認の計 0.04）", () => {
+test("Legible Check の 2 行は交換の申し出で、Celo・0.02 USDC・書いた URL のまま 1 回ずつ（2026-12-26 承認の計 0.04）", async () => {
+  const { SELLER_RETEST_REQUESTS } = await import("@/lib/observatory/seller-retest-requests");
   const rows = SELLER_RETEST_REQUESTS.filter((r) => r.requestedBy === "exchange");
   assert.deepEqual(rows, SELLER_RETEST_REQUESTS.slice(-2));
   assert.deepEqual(

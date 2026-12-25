@@ -10,6 +10,7 @@
 import { unstable_cache } from "next/cache";
 import { sql } from "drizzle-orm";
 import { getDb } from "@/lib/db/client";
+import { logServerErrorSafe } from "@/lib/util/log-safe";
 import { sellerHostOf } from "@/lib/sellers/host";
 import { publicPurchaseVisible } from "./blind";
 import { asyncResultDeliveredPredicate, isDelivered } from "./delivery";
@@ -38,7 +39,11 @@ export type RetestPurchaseOutcome = {
   delivered: boolean;
 };
 
-export type RetestRequestWithOutcomes = PublicRetestRequest & { purchases: RetestPurchaseOutcome[] };
+export type RetestRequestWithOutcomes = PublicRetestRequest & {
+  purchases: RetestPurchaseOutcome[];
+  /** 結果の DB 読みが落ちた（依頼の行自体は一覧から出す）。 */
+  outcomesUnreadable?: boolean;
+};
 
 /** 購入の行に載せる印（vet402・不明な ID・ID 無しは null）。 */
 export type SellerRetestPurchaseLabel = "seller" | "exchange";
@@ -48,6 +53,17 @@ export const SELLER_RETEST_LABEL_SENTENCE_SELLER =
 
 export const SELLER_RETEST_LABEL_SENTENCE_EXCHANGE =
   "vet402 offered this purchase to the seller as part of an exchange. The result is published either way, and it does not change the verdict rules." as const;
+
+/** 売り手頁の交換節の導入（結果が無い行があってもそのまま正しい）。行の印は SELLER_RETEST_LABEL_SENTENCE_EXCHANGE。 */
+export const SELLER_RETEST_EXCHANGE_SECTION_INTRO =
+  "vet402 offered these purchases to the seller as part of an exchange. vet402 publishes each result either way, and the offer does not change the verdict rules." as const;
+
+/** 記録頁で印の読みが落ちたとき、購入表の前に1文だけ出す（行ごとの seller / exchange の文は出さない）。 */
+export const RETEST_LABELS_UNAVAILABLE_SENTENCE =
+  "vet402 could not read who started each purchase below. Some may have been requested by the seller or offered by vet402." as const;
+
+/** 売り手頁で依頼の結果の読みが落ちたとき、行ごとに出す。 */
+export const RETEST_OUTCOMES_UNREADABLE_SENTENCE = "The result could not be read just now." as const;
 
 export function sellerRetestLabelSentence(label: SellerRetestPurchaseLabel): string {
   return label === "exchange" ? SELLER_RETEST_LABEL_SENTENCE_EXCHANGE : SELLER_RETEST_LABEL_SENTENCE_SELLER;
@@ -197,16 +213,29 @@ async function readRetestSection(
   requests: PublicRetestRequest[],
 ): Promise<RetestRequestWithOutcomes[]> {
   if (requests.length === 0) return [];
-  const outcomes = db ? await readRetestOutcomes(db, requests.map((r) => r.id)) : new Map<string, RetestPurchaseOutcome[]>();
-  return requests.map((r) => ({ ...r, purchases: outcomes.get(r.id) ?? [] }));
+  if (!db) return unreadableRetestRows(requests);
+  try {
+    const outcomes = await readRetestOutcomes(db, requests.map((r) => r.id));
+    return requests.map((r) => ({ ...r, purchases: outcomes.get(r.id) ?? [] }));
+  } catch {
+    return unreadableRetestRows(requests);
+  }
 }
 
-export async function readSellerRetestSection(db: Exec | null, host: string): Promise<RetestRequestWithOutcomes[]> {
-  return readRetestSection(db, host, publicRetestRequestsForHost(host));
+export async function readSellerRetestSection(
+  db: Exec | null,
+  host: string,
+  list: readonly SellerRetestRequest[] = SELLER_RETEST_REQUESTS,
+): Promise<RetestRequestWithOutcomes[]> {
+  return readRetestSection(db, host, publicRetestRequestsForHost(host, list));
 }
 
-export async function readExchangeRetestSection(db: Exec | null, host: string): Promise<RetestRequestWithOutcomes[]> {
-  return readRetestSection(db, host, publicExchangeRetestRequestsForHost(host));
+export async function readExchangeRetestSection(
+  db: Exec | null,
+  host: string,
+  list: readonly SellerRetestRequest[] = SELLER_RETEST_REQUESTS,
+): Promise<RetestRequestWithOutcomes[]> {
+  return readRetestSection(db, host, publicExchangeRetestRequestsForHost(host, list));
 }
 
 /** 申し込みの無い host は DB を読まない（キャッシュも作らない）。 */
@@ -222,12 +251,30 @@ const exchangeSectionCached = unstable_cache(
   { revalidate: PUBLIC_READ_REVALIDATE, tags: ["observatory"] },
 );
 
+function unreadableRetestRows(requests: PublicRetestRequest[]): RetestRequestWithOutcomes[] {
+  return requests.map((r) => ({ ...r, purchases: [], outcomesUnreadable: true }));
+}
+
 export async function getSellerRetestSectionCached(host: string): Promise<RetestRequestWithOutcomes[]> {
-  if (publicRetestRequestsForHost(host).length === 0) return [];
-  return sellerSectionCached(host.trim().toLowerCase());
+  const requests = publicRetestRequestsForHost(host);
+  if (requests.length === 0) return [];
+  if (!getDb()) return unreadableRetestRows(requests);
+  try {
+    return await sellerSectionCached(host.trim().toLowerCase());
+  } catch (error) {
+    logServerErrorSafe("sellers.retest-requests-section", error);
+    return unreadableRetestRows(requests);
+  }
 }
 
 export async function getExchangeRetestSectionCached(host: string): Promise<RetestRequestWithOutcomes[]> {
-  if (publicExchangeRetestRequestsForHost(host).length === 0) return [];
-  return exchangeSectionCached(host.trim().toLowerCase());
+  const requests = publicExchangeRetestRequestsForHost(host);
+  if (requests.length === 0) return [];
+  if (!getDb()) return unreadableRetestRows(requests);
+  try {
+    return await exchangeSectionCached(host.trim().toLowerCase());
+  } catch (error) {
+    logServerErrorSafe("sellers.exchange-retest-requests-section", error);
+    return unreadableRetestRows(requests);
+  }
 }
