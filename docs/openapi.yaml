@@ -5262,6 +5262,9 @@ paths:
                       feedbackURI, or its feedback file names no payment transaction.
                   sources:
                     type: array
+                    description: |
+                      When the feedbackURI could not be read, the feedback_uri entry ends with the cause,
+                      such as http_403, timeout or not_json.
                     items:
                       type: object
                   as_of:
