@@ -14,6 +14,13 @@ const INDEX = 1n;
 
 const ZERO_HASH = `0x${"00".repeat(32)}` as Hex;
 
+function feedbackIndexOobRevert(): Error {
+  const err = new Error("The contract function \"readFeedback\" reverted with: index out of bounds");
+  err.name = "ContractFunctionRevertedError";
+  (err as unknown as { walk: (fn: (node: unknown) => boolean) => boolean }).walk = (fn) => fn(err);
+  return err;
+}
+
 function metaReader(clients: readonly Address[]) {
   return {
     publicClient: {
@@ -30,7 +37,7 @@ function metaReader(clients: readonly Address[]) {
           if (who === CLIENT_A.toLowerCase() || who === CLIENT_B.toLowerCase()) {
             return [100n, 0, "tag-a", "", false];
           }
-          throw new Error("revert");
+          throw feedbackIndexOobRevert();
         }
         throw new Error(`unexpected ${functionName}`);
       },
@@ -135,7 +142,7 @@ test("存在しない feedbackIndex → 404 feedback_not_found", async () => {
         publicClient: {
           readContract: async ({ functionName }: { functionName: string }) => {
             if (functionName === "getClients") return [CLIENT_A];
-            if (functionName === "readFeedback") throw new Error("revert");
+            if (functionName === "readFeedback") throw feedbackIndexOobRevert();
             throw new Error("unexpected");
           },
         },
@@ -157,7 +164,7 @@ test("resolveClientForIndex の締切 → ambiguous_feedback_index", async () =>
             if (functionName === "readFeedback") {
               const who = String(args?.[1]).toLowerCase();
               if (who === manyClients[0]!.toLowerCase()) return [1n, 0, "", "", false];
-              throw new Error("revert");
+              throw feedbackIndexOobRevert();
             }
             throw new Error("unexpected");
           },

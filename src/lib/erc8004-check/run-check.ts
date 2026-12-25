@@ -41,6 +41,7 @@ import {
   parseErc8004Chain,
   parseFeedbackIndexParam,
   readOnChainFeedbackMeta,
+  isFeedbackIndexOutOfBounds,
   resolveClientForIndex,
   resolveFeedbackIndex,
   type FindFeedbackLogResult,
@@ -141,7 +142,13 @@ export async function runErc8004Check(
   if (!client || feedbackIndex === null) return { error: "feedback_not_found" };
 
   const sources: Erc8004CheckResult["sources"] = [];
-  const meta = await readOnChainFeedbackMeta(agentId, client, feedbackIndex, chain.chainId, rpc);
+  let meta: Awaited<ReturnType<typeof readOnChainFeedbackMeta>>;
+  try {
+    meta = await readOnChainFeedbackMeta(agentId, client, feedbackIndex, chain.chainId, rpc);
+  } catch (error) {
+    if (isFeedbackIndexOutOfBounds(error)) return { error: "feedback_not_found" };
+    throw error;
+  }
   sources.push({
     kind: "reputation_registry",
     detail: `readFeedback agent=${agentId} client=${client} index=${feedbackIndex}`,
