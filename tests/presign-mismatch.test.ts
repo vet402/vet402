@@ -149,6 +149,27 @@ for (const code of ["payee_unverified_on_rail", "price_unverified", "evidence_un
   });
 }
 
+test("presignNextActionAfterTermsCheck: one clear mismatch is enough, wherever it sits among up to 32 accepts", () => {
+  const unclear = (i: number) => acceptRow(false, ["evidence_unavailable"], i);
+  const lists = [
+    [acceptRow(false, ["payee_mismatch"], 0), unclear(1)],
+    [acceptRow(false, ["payee_unverified_on_rail"], 0), acceptRow(false, ["payee_mismatch"], 1)],
+    [...Array.from({ length: 31 }, (_, i) => unclear(i)), acceptRow(false, ["chain_or_asset_mismatch"], 31)],
+  ];
+  for (const accepts of lists) {
+    assert.equal(presignNextActionAfterTermsCheck(accepts, ALLOW_LEGACY, "ALLOW"), PRESIGN_TERMS_MISMATCH_NEXT_ACTION_STRING);
+    assert.equal(presignNextActionAfterTermsCheck(accepts, null, null), PRESIGN_TERMS_MISMATCH_NEXT_ACTION_STRING);
+    assert.deepEqual(presignNextActionAfterTermsCheck(accepts, STRUCTURED_ALLOW, "ALLOW"), STRUCTURED_MISMATCH);
+  }
+});
+
+test("presignNextActionAfterTermsCheck: each structured answer is its own object", () => {
+  const accepts = [acceptRow(false, ["payee_mismatch"])];
+  const first = presignNextActionAfterTermsCheck(accepts, STRUCTURED_ALLOW, "ALLOW") as NextActionV1Out;
+  first.reason_code = "changed";
+  assert.deepEqual(presignNextActionAfterTermsCheck(accepts, STRUCTURED_ALLOW, "ALLOW"), STRUCTURED_MISMATCH);
+});
+
 test("presignNextActionAfterTermsCheck: BLOCK keeps check next_action even with clear mismatch", () => {
   const accepts = [acceptRow(false, ["payee_mismatch"])];
   assert.equal(presignNextActionAfterTermsCheck(accepts, BLOCK_LEGACY, "BLOCK"), BLOCK_LEGACY);
@@ -249,7 +270,17 @@ test("handlePresign: next_action以外の欄は mismatch でも check と同じ"
 });
 
 test("handlePresign: cached check next_action is unchanged after mismatch presign", async () => {
-  __setCheckSellerCacheForTests(passthrough);
+  // 同じ物（同じ参照）を2回返すキャッシュ。1回目の応答がキャッシュの中身を書き換えると、2回目で見える。
+  let runs = 0;
+  let kept: Promise<unknown> | null = null;
+  const sameObject = ((fn: () => Promise<unknown>) => async () => {
+    if (kept === null) {
+      runs++;
+      kept = fn();
+    }
+    return kept;
+  }) as unknown as Parameters<typeof makeGetCheckSellerCached>[0];
+  __setCheckSellerCacheForTests(sameObject);
   const deadOnly = {
     x402Version: 2,
     resource: { url: URL_A },
@@ -275,6 +306,7 @@ test("handlePresign: cached check next_action is unchanged after mismatch presig
   const r2 = await handlePresign(post(matching), d);
   const b2 = (await r2.json()) as { next_action: string };
   assert.equal(b2.next_action, ALLOW_LEGACY);
+  assert.equal(runs, 1);
 });
 
 test("handlePresign: BLOCK seller keeps BLOCK next_action despite payee_mismatch", async () => {
@@ -299,12 +331,9 @@ test("handlePresign: BLOCK seller keeps BLOCK next_action despite payee_mismatch
 });
 
 test("presign mismatch docs: openapi and api-endpoints note mention the next_action rule", () => {
-  const openapi = readFileSync("docs/openapi.yaml", "utf8");
-  const endpoints = readFileSync("src/lib/docs/api-endpoints-data.tsx", "utf8");
-  for (const text of [openapi, endpoints]) {
-    assert.ok(text.includes("unless recommendation is BLOCK"));
-    assert.ok(text.includes("payee_mismatch"));
-    assert.ok(text.includes("price_above_declared"));
-    assert.ok(text.includes("chain_or_asset_mismatch"));
+  const rule =
+    "next_action is the GET /api/v1/check value, except when no accept matches and at least one is payee_mismatch, price_above_declared or chain_or_asset_mismatch: then it says not to pay on these terms, unless recommendation is BLOCK.";
+  for (const path of ["docs/openapi.yaml", "src/lib/docs/api-endpoints-data.tsx"]) {
+    assert.ok(readFileSync(path, "utf8").replace(/\s+/g, " ").includes(rule), path);
   }
 });

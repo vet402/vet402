@@ -3099,10 +3099,10 @@ paths:
                   next_action:
                     nullable: true
                     description: >-
-                      Same as GET /api/v1/check next_action, except when no accept
-                      matches and at least one accept has payee_mismatch,
-                      price_above_declared or chain_or_asset_mismatch: then it says
-                      not to pay on these terms, unless recommendation is BLOCK.
+                      next_action is the GET /api/v1/check value, except when no accept
+                      matches and at least one is payee_mismatch, price_above_declared
+                      or chain_or_asset_mismatch: then it says not to pay on these
+                      terms, unless recommendation is BLOCK.
                   spending_halted: { type: boolean, nullable: true }
                   verified_terms: { type: object, nullable: true }
                   verified_pay_to_by_network: { type: array, items: { type: object } }

@@ -73,7 +73,7 @@ export function presignNextActionAfterTermsCheck(
   if (recommendation === "BLOCK") return checkNextAction;
   if (accepts.some((a) => a.terms_match === true)) return checkNextAction;
   if (!accepts.some(acceptHasClearTermsMismatch)) return checkNextAction;
-  if (checkNextActionIsStructured(checkNextAction)) return PRESIGN_TERMS_MISMATCH_STRUCTURED_NEXT_ACTION;
+  if (checkNextActionIsStructured(checkNextAction)) return { ...PRESIGN_TERMS_MISMATCH_STRUCTURED_NEXT_ACTION };
   return PRESIGN_TERMS_MISMATCH_NEXT_ACTION_STRING;
 }
 
