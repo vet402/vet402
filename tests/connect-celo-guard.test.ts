@@ -94,6 +94,9 @@ test("the page prints every Celo string, before the chooser", () => {
   }
   assert.ok(celo.CONNECT_CELO_CODE.includes(celo.CONNECT_CELO_HOOK_LINE));
   assert.match(celo.CONNECT_CELO_CODE, /register\("eip155:42220"/);
+  assert.doesNotMatch(read("src/lib/connect/celo-guard.ts"), /CONNECT_CELO_CURL/);
+  assert.match(section, /connectCeloDecisionCurl/);
+  assert.match(read("src/app/connect/page.tsx"), /getCeloPublicExample/);
 });
 
 test("the monthly count and the verdict words come from their sources", () => {
@@ -116,6 +119,7 @@ test("public English: no we/our/us, dash, semicolon or ', not '", () => {
     celo.CONNECT_CELO_PASSES,
     celo.CONNECT_CELO_MONTHLY,
     celo.CONNECT_CELO_KEY_NOTE,
+    celo.CONNECT_CELO_WATCH,
   ];
   for (const p of prose) assert.doesNotMatch(p, /\b(we|our|us)\b|[–—;]|, not /i, p);
 });
@@ -134,6 +138,15 @@ test("with two rows for the same payTo, only the first decides, as the page says
   ];
   assert.equal((await sign(verdict("ALLOW", twoRows))).signed, 1);
   assert.match(celo.CONNECT_CELO_STOPS, /checks the first of them only/);
+});
+
+test("the keyless step strings are unchanged", () => {
+  const expected = [
+    "Install the vet402 SDK next to the x402 client. No key is needed for this check.",
+    "Put the key of the paying wallet in EVM_PRIVATE_KEY, a server environment variable. Register the hook once. It runs after your client picks a payment option and before your wallet signs.",
+    "To read a seller's record in your own app, get a free key and call GET /api/v1/decision.",
+  ];
+  assert.deepEqual([...celo.CONNECT_CELO_STEPS], expected);
 });
 
 test("the code names EVM_PRIVATE_KEY as a hex key and the steps say where it lives", () => {
@@ -162,4 +175,12 @@ test("a resource URL the hook does not look up signs without asking vet402, even
     assert.deepEqual(r.asked, [], url);
   }
   assert.match(celo.CONNECT_CELO_PASSES, /does not ask vet402 when the resource URL is not http or https, cannot be parsed, or points to a local or private host or to vet402\.com/);
+});
+
+test("the alert line names the free limit of the code and the page shows it only while seller watches are open", async () => {
+  const { FREE_PLAN_SELLER_CHANGE_ALERTS_LIMIT } = await import("@/lib/billing/seller-watch-limits");
+  assert.ok(celo.CONNECT_CELO_WATCH.includes(`watch ${FREE_PLAN_SELLER_CHANGE_ALERTS_LIMIT} seller hosts`));
+  const { readFileSync } = await import("node:fs");
+  const page = readFileSync("src/app/connect/page.tsx", "utf8");
+  assert.match(page, /paidChangeNotifyEnabled\(\) \? \(\s*<p className=\{styles\.intro\}>\s*\{CONNECT_CELO_WATCH\}/);
 });
