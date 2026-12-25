@@ -186,8 +186,11 @@ export async function readFeedbackUri(
   try {
     return await reader(uri, controller.signal);
   } catch (error) {
-    // fetch は中断を別の例外に包むことがある。時間切れかどうかは、例外の形でなく自分の時計で決める。
-    if (controller.signal.aborted) throw new DOMException("timeout", "AbortError");
+    // fetch は中断を別の例外に包むことがある。正体の分からない失敗だけを、自分の時計で時間切れと決める。
+    // 時計が切れた後でも、番号・大きさ・宛先など、理由の分かっている失敗はそのまま渡す。
+    if (controller.signal.aborted && !(error instanceof UnsafeTargetError) && classifyFeedbackUriReadFailure(error) === "fetch_failed") {
+      throw new DOMException("timeout", "AbortError");
+    }
     throw error;
   } finally {
     clearTimeout(timer);

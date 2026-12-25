@@ -246,3 +246,23 @@ test("readFeedbackUri — 中断が別の例外に包まれても timeout", asyn
     (err: unknown) => classifyFeedbackUriReadFailure(err) === "timeout",
   );
 });
+
+for (const [name, error, cause] of [
+  ["http_403", new Error("http_403"), "http_403"],
+  ["上限超え", new Error("too_large"), "too_large"],
+  ["リダイレクト", new Error("redirect_refused"), "redirect"],
+  ["止めた宛先", new UnsafeTargetError("unsafe_host", "https://example.test/"), "blocked_target"],
+  ["引けない名前", new UnsafeTargetError("unresolvable", "https://example.test/"), "fetch_failed"],
+] as const) {
+  test(`readFeedbackUri — 時計が切れた後の ${name} は、時間切れと言い換えない`, async () => {
+    const slow: FeedbackUriReader = async () => {
+      await new Promise((r) => setTimeout(r, 40));
+      throw error;
+    };
+    await assert.rejects(() => readFeedbackUri("https://example.test/x", slow, 10), (err: unknown) => classifyFeedbackUriReadFailure(err) === cause);
+  });
+}
+
+test("runErc8004Check — 中身が JSON の null だけの時は json_null", async () => {
+  await expectUriCause({ fetchFeedbackUri: async () => ({ body: " null\n", contentType: "application/json" }) }, "json_null");
+});

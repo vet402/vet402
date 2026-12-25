@@ -280,7 +280,7 @@ export async function runErc8004Check(
 
   if (parsed === null) {
     const uriSource = sources.find((s) => s.kind === "feedback_uri");
-    if (uriSource) uriSource.detail = feedbackUriSourceDetail(log.feedbackURI, "not_json");
+    if (uriSource) uriSource.detail = feedbackUriSourceDetail(log.feedbackURI, body.trim() === "null" ? "json_null" : "not_json");
     return baseResult({
       verdict: "unreadable",
       unreadable_reason: "feedback_uri_unreadable",
