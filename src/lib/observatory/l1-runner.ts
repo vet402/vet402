@@ -1753,8 +1753,8 @@ async function reserveSpend(input: {
         AND seller_day.host_spent + ${amountUnits}::numeric <= ${sellerCap}::numeric
         AND seller_day.domain_spent + ${amountUnits}::numeric <= ${domainCap}::numeric
         ${capUnits === null ? sql`` : sql`AND chain_day.spent + ${amountUnits}::numeric <= ${capUnits}::numeric`}
-        ${firstQuotaApplies ? sql`AND (NOT first_day.is_first OR first_day.n < ${firstQuota})` : sql``}
-        ${ownChainCapUnits === null ? sql`` : sql`AND own_chain_lifetime.spent + ${amountUnits}::numeric <= ${ownChainCapUnits}::numeric`}`;
+        ${firstQuotaApplies ? sql`AND (NOT first_day.is_first OR first_day.n < ${firstQuota})` : sql``}${ownChainCapUnits === null ? sql`` : sql`
+        AND own_chain_lifetime.spent + ${amountUnits}::numeric <= ${ownChainCapUnits}::numeric`}`;
   const dupCte = dupUsesNetworkWindows
     ? sql`dup AS (
       SELECT (
@@ -1803,7 +1803,8 @@ async function reserveSpend(input: {
   const ownChainInsGates =
     ownChainCapUnits === null
       ? sql``
-      : sql`AND EXISTS (SELECT 1 FROM own_chain_total_claim)
+      : sql`
+        AND EXISTS (SELECT 1 FROM own_chain_total_claim)
         AND EXISTS (SELECT 1 FROM own_chain_listing_claim)`;
   const ownChainClaimCtes =
     ownChainCapUnits === null
@@ -1919,8 +1920,7 @@ async function reserveSpend(input: {
       FROM ${reserveFromTables}
       WHERE ${reserveGates}
         AND (${amountUnits}::numeric <= ${overDimeLine}::numeric OR EXISTS (SELECT 1 FROM over_dime_claim))
-        AND (seller_proven.proven OR EXISTS (SELECT 1 FROM unproven_claim))
-        ${ownChainInsGates}
+        AND (seller_proven.proven OR EXISTS (SELECT 1 FROM unproven_claim))${ownChainInsGates}
       RETURNING id
     )
     SELECT (SELECT id FROM ins)::text AS row_id, (SELECT taken FROM dup) AS taken,
@@ -1932,8 +1932,7 @@ async function reserveSpend(input: {
            (SELECT domain_spent FROM seller_day)::text AS domain_spent,
            (SELECT spent FROM day)::text AS day_spent,
            (SELECT proven FROM seller_proven) AS seller_proven,
-           EXISTS (SELECT 1 FROM over_dime_claim) AS over_dime_claimed
-           ${ownChainVerdictSelect}
+           EXISTS (SELECT 1 FROM over_dime_claim) AS over_dime_claimed${ownChainVerdictSelect}
   `);
   const row = rowsOf(raw)[0];
   // No row back at all means the statement did not run as written — refuse to
