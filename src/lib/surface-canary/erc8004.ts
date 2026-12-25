@@ -375,10 +375,9 @@ export function classifySectionB(args: {
     return of("pass", `no_proof ${body.no_proof_reason}`);
   }
   if (verdict === "unreadable") {
-    if (body.unreadable_reason !== "feedback_uri_unreadable") return of("warn", `unreadable ${body.unreadable_reason ?? ""}`.trim(), { unread: true });
-    // 自分でも取れない・JSON でない中身は、API の「読めない」と食い違わない。
+    // 理由より先に中身を見る。自分でも取れない・JSON でない中身は、API の「読めない」と食い違わない。
     if (uri.unreadable || uri.json === null) return of("skip", "content unreadable or not JSON here too");
-    return of("warn", "API could not read content that is readable here", { unread: true });
+    return of("warn", `API unreadable (${body.unreadable_reason ?? "no reason"}), content is readable here`, { unread: true });
   }
   if (verdict === "verified" || verdict === "verified_payment_unlinked_client" || verdict === "payment_recipient_unverified") {
     return of("pass", verdict);

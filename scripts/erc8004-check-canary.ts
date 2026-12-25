@@ -208,7 +208,11 @@ async function readRecentFeedbackOnce(): Promise<RecentFeedback> {
   console.log(`  [B] ${logs.length} NewFeedback logs in blocks ${from}-${tip}`);
   const parsed: OnChainFeedback[] = [];
   let undecoded = 0; // 形の違う1件で、残りの全部を捨てない
-  for (const log of logs) {
+  // 新しい順の40件に切ってから解く。解けない記録も、この40件の中で数える。
+  const newest = [...logs]
+    .sort((a, b) => Number((b.blockNumber ?? 0n) - (a.blockNumber ?? 0n)) || (b.logIndex ?? 0) - (a.logIndex ?? 0))
+    .slice(0, SECTION_B_MAX);
+  for (const log of newest) {
     let args: Record<string, unknown> = {};
     try {
       const decoded = decodeEventLog({
@@ -225,11 +229,7 @@ async function readRecentFeedbackOnce(): Promise<RecentFeedback> {
     if (row) parsed.push(row);
     else undecoded++;
   }
-  parsed.sort((a, b) => {
-    if (a.blockNumber !== b.blockNumber) return a.blockNumber > b.blockNumber ? -1 : 1;
-    return b.logIndex - a.logIndex;
-  });
-  return { records: parsed.slice(0, SECTION_B_MAX), undecoded };
+  return { records: parsed, undecoded };
 }
 
 async function readRecentFeedback(): Promise<RecentFeedback & { unreadable: boolean }> {

@@ -299,3 +299,27 @@ test("決まった8件が答えられない日は、直近の記録が全部合�
     assert.equal(buildErc8004CanaryReport({ sectionA: a(warn), sectionB, valueMismatchCount: 0 }).ok, ok, `${warn} 件`);
   }
 });
+
+test("unreadable は、理由が何でも、先に中身を見る", () => {
+  const onChain = { agentId: "1", client: "0x1", feedbackIndex: "1", feedbackURI: "https://example.com/f", feedbackHash: "0x" + "00".repeat(32), blockNumber: 1n, logIndex: 0 };
+  const bytes = new TextEncoder().encode("{}");
+  for (const unreadable_reason of [undefined, "payment_tx_unreadable", "feedback_uri_unreadable"]) {
+    const of = (uri: Parameters<typeof classifySectionB>[0]["uri"]) =>
+      classifySectionB({ body: { verdict: "unreadable", unreadable_reason }, onChain, uri, txRead: "unreadable" });
+    const none = of({ unreadable: true, contentBytes: null, gzipPayloadBytes: null, json: null });
+    assert.deepEqual([none.tone, none.compared, none.unread], ["skip", false, false]);
+    const html = of({ unreadable: false, contentBytes: bytes, gzipPayloadBytes: null, json: null });
+    assert.deepEqual([html.tone, html.compared, html.unread], ["skip", false, false]);
+    const json = of({ unreadable: false, contentBytes: bytes, gzipPayloadBytes: null, json: {} });
+    assert.deepEqual([json.tone, json.compared, json.unread], ["warn", true, true]);
+  }
+});
+
+test("赤い行が1件でもあれば、残りが全部合格でも日は赤", () => {
+  const sectionA = SECTION_A_ROWS.map((row, i) => evaluateSectionARow(row, row.expect.kind === "http404" ? { status: 404, body: { error: "feedback_not_found" } } : { status: 200, body: V(i === 0 ? "mismatch" : row.expect.verdict) }));
+  assert.equal(sectionA.filter((x) => x.tone === "red").length, 1);
+  const sectionB = Array.from({ length: 40 }, (_, i) => ({ section: "B" as const, key: String(i), tone: "pass" as const, detail: "", compared: true, unread: false }));
+  const report = buildErc8004CanaryReport({ sectionA, sectionB, valueMismatchCount: 0 });
+  assert.equal(report.ok, false);
+  assert.equal(report.failReasons.length, 1);
+});
