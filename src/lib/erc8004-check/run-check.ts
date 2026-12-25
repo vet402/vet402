@@ -371,7 +371,8 @@ export async function runErc8004Check(
   }
   const decided = decideVerdict(checks, {
     recipientUnconfirmed: paymentCheck.recipientUnconfirmed,
-    amountStated: proofAmountFieldStated(parsed),
+    // lumiReceipt など別の欄から補った金額（proof.amount）も「書いてある」。
+    amountStated: proof.amount !== undefined || proofAmountFieldStated(parsed),
     txFailed: paymentCheck.txFailed,
     feedbackOnChainData: hashCmp.onChainData && checks.feedback_hash !== "pass",
     feedbackHashUnreadableReason: hashCmp.unreadableReason,
