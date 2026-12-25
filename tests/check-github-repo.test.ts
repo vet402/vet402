@@ -661,13 +661,20 @@ test("計算の時間の合計の上限: 残りのソースを見なかったと
   assert.equal(none.sdk.status, "lockfile_not_read");
 });
 
-test("遅くするために書かれたリポ: 1 件でも同時 6 件でも、ほかの要求を 200ms より長く止めない", async () => {
+// One step reads the whole JSON text and cannot be split. Its cost depends on the machine, so the tests below measure it and allow it on top.
+const jsonParse = (text: string) => Math.min(...[1, 2, 3].map(() => {
+  const from = performance.now();
+  try { JSON.parse(text); } catch { return 0; }
+  return performance.now() - from;
+}));
+
+test("遅くするために書かれたリポ: 1 件でも同時 6 件でも、ほかの要求を 200ms より長く止めない（分けられない JSON の読み取りは別に数える）", async () => {
   const held: string[] = [];
-  const measure = async (name: string, entries: TarEntry[]) => {
+  const measure = async (name: string, entries: TarEntry[], json = 0) => {
     const archive = tgz(entries);
     for (const n of [1, 6]) {
       const hold = await longestHold(() => Promise.all(Array.from({ length: n }, () => call(fakeGithub({ archive })))));
-      if (hold > 200) held.push(`${name} x${n}: ${Math.round(hold)}ms`);
+      if (hold > 200 + json) held.push(`${name} x${n}: ${Math.round(hold)}ms, JSON.parse ${Math.round(json)}ms`);
     }
   };
   for (const [name, text] of Object.entries(SLOW_SOURCES)) {
@@ -676,7 +683,7 @@ test("遅くするために書かれたリポ: 1 件でも同時 6 件でも、�
   }
   for (const [name, lockfile] of Object.entries(SLOW_LOCKFILES)) {
     const { name: file, text } = lockfile(REPO_CHECK_LIMITS.maxLockfileBytes);
-    await measure(name, [1, 2].map((i) => ({ path: `l${i}/${file}`, text })));
+    await measure(name, [1, 2].map((i) => ({ path: `l${i}/${file}`, text })), jsonParse(text));
   }
   assert.deepEqual(held, []);
 });
@@ -695,12 +702,6 @@ test("規則の 1 段はどの入力でも短い。lockfile は JSON を読む�
   const best = (make: () => Generator<void, unknown, void>) => Math.min(...[1, 2, 3].map(() => longestStep(make())));
   const slow: string[] = [];
   const add = (name: string, ms: number, json = 0) => void (ms > 60 + json && slow.push(`${name}: ${Math.round(ms)}ms, JSON.parse ${Math.round(json)}ms`));
-  // One step reads the whole JSON text and cannot be split. Its cost depends on the machine, so it is measured here and allowed on top.
-  const jsonParse = (text: string) => Math.min(...[1, 2, 3].map(() => {
-    const from = performance.now();
-    try { JSON.parse(text); } catch { return 0; }
-    return performance.now() - from;
-  }));
   for (const [name, text] of Object.entries(SLOW_SOURCES)) add(name, best(() => findingsSteps("a.ts", text(300_000), 200)));
   for (const [name, lockfile] of Object.entries(SLOW_LOCKFILES)) {
     const { name: file, text } = lockfile(REPO_CHECK_LIMITS.maxLockfileBytes);
