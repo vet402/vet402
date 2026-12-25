@@ -109,6 +109,7 @@ export type FeedbackUriReadFailureTag =
   | "too_large"
   | "unsupported_scheme"
   | "blocked_target"
+  | "redirect"
   | "fetch_failed"
   | "undecodable"
   | `http_${number}`;
@@ -131,9 +132,20 @@ function isAbortError(error: unknown): boolean {
 /** readFeedbackUri / defaultFetch が投げた失敗を、API sources に載せる固定語にする（例外文は出さない）。 */
 export function classifyFeedbackUriReadFailure(error: unknown): FeedbackUriReadFailureTag {
   if (isAbortError(error)) return "timeout";
-  if (error instanceof UnsafeTargetError) return "blocked_target";
+  if (error instanceof UnsafeTargetError) {
+    // 名前を引けないのと、相手が別の所へ送るのは、こちらが止めた宛先ではない。
+    if (error.reason === "unresolvable") return "fetch_failed";
+    if (error.reason === "too_many_redirects") return "redirect";
+    if (error.reason === "unsafe_scheme") return "unsupported_scheme";
+    return "blocked_target";
+  }
+  if (error instanceof URIError) return "undecodable";
   if (error instanceof Error) {
     const msg = error.message;
+    const code = (error as NodeJS.ErrnoException).code ?? "";
+    if (code === "ERR_BUFFER_TOO_LARGE") return "too_large"; // gunzipSync の maxOutputLength
+    if (code.startsWith("Z_")) return "undecodable";
+    if (msg === "redirect_refused") return "redirect";
     if (HTTP_STATUS_FAIL.test(msg)) return msg as FeedbackUriReadFailureTag;
     if (msg === "too_large") return "too_large";
     if (URI_UNDECODABLE_MSG.has(msg)) return "undecodable";
@@ -173,6 +185,10 @@ export async function readFeedbackUri(
   const timer = setTimeout(() => controller.abort(), timeoutMs);
   try {
     return await reader(uri, controller.signal);
+  } catch (error) {
+    // fetch は中断を別の例外に包むことがある。時間切れかどうかは、例外の形でなく自分の時計で決める。
+    if (controller.signal.aborted) throw new DOMException("timeout", "AbortError");
+    throw error;
   } finally {
     clearTimeout(timer);
   }

@@ -1,6 +1,7 @@
 // feedbackURI を開けなかった理由を sources[].detail の末尾に載せる（設計表の各行）。
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { gzipSync } from "node:zlib";
 import { type Address, type Hex } from "viem";
 import { UnsafeTargetError } from "@/lib/net/safe-fetch";
 import {
@@ -148,7 +149,7 @@ test("runErc8004Check — 未対応スキームは detail に unsupported_scheme
 test("runErc8004Check — ブロックされた宛先は detail に blocked_target", async () => {
   await expectUriCause({
     fetchFeedbackUri: async () => {
-      throw new UnsafeTargetError("too_many_redirects", "https://example.test/r");
+      throw new UnsafeTargetError("unsafe_host", "https://example.test/r");
     },
   }, "blocked_target");
 });
@@ -205,5 +206,43 @@ test("readFeedbackUri — 巨大 data URI は too_large", async () => {
   await assert.rejects(
     () => readFeedbackUri(big),
     (err: unknown) => classifyFeedbackUriReadFailure(err) === "too_large",
+  );
+});
+
+test("classify — 名前を引けない・リダイレクト・http への降格は、止めた宛先と言わない", () => {
+  const of = (reason: ConstructorParameters<typeof UnsafeTargetError>[0]) =>
+    classifyFeedbackUriReadFailure(new UnsafeTargetError(reason, "https://example.test/"));
+  assert.equal(of("unresolvable"), "fetch_failed");
+  assert.equal(of("too_many_redirects"), "redirect");
+  assert.equal(of("unsafe_scheme"), "unsupported_scheme");
+  assert.equal(of("unsafe_host"), "blocked_target");
+  assert.equal(classifyFeedbackUriReadFailure(new Error("redirect_refused")), "redirect");
+});
+
+// 例外は作り物でなく、本物の読み手（readFeedbackUri の既定）に壊れた入力を渡して出させる。
+const gz = (b: Buffer) => `data:application/json;enc=gzip;base64,${b.toString("base64")}`;
+for (const [name, uri, cause] of [
+  ["gzip でない中身", gz(Buffer.from("nope")), "undecodable"],
+  ["途中で切れた gzip", gz(gzipSync(Buffer.from("hello world")).subarray(0, 14)), "undecodable"],
+  ["開くと上限を超える gzip", gz(gzipSync(Buffer.alloc(FEEDBACK_URI_MAX_BYTES + 1))), "too_large"],
+  ["壊れた percent", "data:application/json,%zz", "undecodable"],
+  ["comma の無い data:", "data:application/json", "undecodable"],
+  ["知らない enc=", "data:application/json;enc=br;base64,AAAA", "undecodable"],
+  ["http", "http://example.test/x", "unsupported_scheme"],
+  ["IP の直書き", "https://127.0.0.1/x", "blocked_target"],
+] as const) {
+  test(`readFeedbackUri の既定の読み手 — ${name} は ${cause}`, async () => {
+    await assert.rejects(() => readFeedbackUri(uri), (err: unknown) => classifyFeedbackUriReadFailure(err) === cause);
+  });
+}
+
+test("readFeedbackUri — 中断が別の例外に包まれても timeout", async () => {
+  const wraps: FeedbackUriReader = (_uri, signal) =>
+    new Promise<FeedbackUriBody>((_resolve, reject) => {
+      signal.addEventListener("abort", () => reject(new TypeError("fetch failed")));
+    });
+  await assert.rejects(
+    () => readFeedbackUri("https://example.test/x", wraps, 40),
+    (err: unknown) => classifyFeedbackUriReadFailure(err) === "timeout",
   );
 });
