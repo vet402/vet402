@@ -1,5 +1,5 @@
 // erc8004-find — 設計表の各行と findFeedbackBlock の模擬鎖。
-import { test } from "node:test";
+import { mock, test } from "node:test";
 import assert from "node:assert/strict";
 import { type Address, type Hex } from "viem";
 import { IDENTITY_REGISTRY_FROM_BLOCK } from "@/lib/chain/config";
@@ -437,4 +437,64 @@ test("FIND_FEEDBACK — 定数は設計どおり", () => {
   assert.equal(FIND_FEEDBACK_LOG_DEADLINE_MS, 12_000);
   assert.equal(FIND_FEEDBACK_MAX_RPC_CALLS, 100);
   void NEW_FEEDBACK_EVENT;
+});
+test("表2 — 範囲のどの位置でも素朴探索と同じブロック（端と、登録簿の配備前の空返りを含む）", async () => {
+  const from = IDENTITY_REGISTRY_FROM_BLOCK;
+  for (const size of [0n, 1n, 2n, 7n, 8n, 9n, 64n, 70n]) {
+    for (let at = from; at <= from + size; at += 1n) {
+      const deployed = from + (at - from) / 2n;
+      const readers = mockReaders({
+        latestBlock: from + size,
+        lastIndexAt: (b) => (b >= at ? 4n : 0n),
+        emptyGetLastIndexAt: (b) => b < deployed,
+        logsAt: (b) => (b === at ? [1n, 2n, 3n, 4n].map((i) => sliceAt(b, i)) : []),
+      });
+      const result = await findFeedbackBlock(AGENT, CLIENT, 3n, CHAIN_ID, readers);
+      assert.equal(result.kind, "found", `size ${size} at ${at}`);
+      if (result.kind === "found") {
+        assert.equal(result.log.blockNumber, at);
+        assert.equal(result.log.feedbackIndex, 3n);
+      }
+    }
+  }
+});
+
+test("条件2 — 登録簿は有ると言うのにそのブロックのログが空 → 例外（無いと言わない）", async () => {
+  const at = IDENTITY_REGISTRY_FROM_BLOCK + 30n;
+  const readers = mockReaders({ latestBlock: at + 30n, lastIndexAt: (b) => (b >= at ? 1n : 0n), logsAt: () => [] });
+  await assert.rejects(() => findFeedbackBlock(AGENT, CLIENT, 1n, CHAIN_ID, readers), /has no log for an index/);
+});
+
+test("条件2 — ログの読みの失敗 → 例外", async () => {
+  const at = IDENTITY_REGISTRY_FROM_BLOCK + 30n;
+  const readers = mockReaders({ latestBlock: at + 30n, lastIndexAt: (b) => (b >= at ? 1n : 0n), failGetLogs: true });
+  await assert.rejects(() => findFeedbackBlock(AGENT, CLIENT, 1n, CHAIN_ID, readers), /missing trie node/);
+});
+
+test("条件1 — 本物の幅（7,500万ブロック）でも上限の回数で見つかる", async () => {
+  const from = IDENTITY_REGISTRY_FROM_BLOCK;
+  const at = from + 10_233_273n;
+  let reads = 0;
+  const readers = mockReaders({
+    latestBlock: from + 75_000_000n,
+    lastIndexAt: (b) => ((reads += 1), b >= at ? 1n : 0n),
+    logsAt: (b) => (b === at ? [sliceAt(b, 1n)] : []),
+  });
+  const result = await findFeedbackBlock(AGENT, CLIENT, 1n, CHAIN_ID, readers);
+  assert.equal(result.kind, "found");
+  assert.ok(reads <= 75, `reads ${reads}`);
+});
+
+test("条件4 — 返らない RPC は 12 秒で deadline", async () => {
+  mock.timers.enable({ apis: ["setTimeout"] });
+  try {
+    const pending = findFeedbackBlock(AGENT, CLIENT, 1n, CHAIN_ID, {
+      ...mockReaders({ latestBlock: 1n, lastIndexAt: () => 1n }),
+      getBlockNumber: () => new Promise<bigint>(() => {}),
+    });
+    mock.timers.tick(FIND_FEEDBACK_LOG_DEADLINE_MS);
+    assert.deepEqual(await pending, { kind: "deadline" });
+  } finally {
+    mock.timers.reset();
+  }
 });

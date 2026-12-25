@@ -19,7 +19,7 @@ export const ERC8004_CHECK_CHAIN_ID = 8453;
 export const RESOLVE_CLIENT_MAX_READS = 25;
 export const RESOLVE_CLIENT_DEADLINE_MS = 8_000;
 
-/** One check call path budget (DB + binary search + one getLogs). */
+/** Limits of one search of the past state (reads of getLastIndex plus one getLogs). */
 export const FIND_FEEDBACK_LOG_DEADLINE_MS = 12_000;
 export const FIND_FEEDBACK_MAX_RPC_CALLS = 100;
 const FIND_FEEDBACK_PROBE_COUNT = 7;
@@ -90,15 +90,15 @@ export type RegistryReaders = {
 
 export function isFeedbackIndexOutOfBounds(error: unknown): boolean {
   if (typeof error !== "object" || error === null) return false;
-  const err = error as { walk?: (fn: (node: unknown) => boolean) => boolean };
+  const err = error as { walk?: (fn: (node: unknown) => boolean) => unknown };
   if (typeof err.walk !== "function") return false;
-  return err.walk((node) => {
+  return Boolean(err.walk((node) => {
     if (typeof node !== "object" || node === null) return false;
     const n = node as { name?: string; shortMessage?: string; message?: string; reason?: string };
     if (n.name !== "ContractFunctionRevertedError") return false;
     const text = `${n.shortMessage ?? ""} ${n.message ?? ""} ${n.reason ?? ""}`.toLowerCase();
     return text.includes("index out of bounds");
-  });
+  }));
 }
 
 function isPreDeployEmptyRead(error: unknown): boolean {
@@ -221,27 +221,8 @@ export async function findFeedbackLog(
   return findFeedbackBlock(agentId, client, feedbackIndex, chainId, readers);
 }
 
-type FindFeedbackRpcBudget = {
-  deadline: ReturnType<typeof createDeadline>;
-  calls: number;
-};
-
-function consumeFindRpc(budget: FindFeedbackRpcBudget): FindFeedbackLogResult | null {
-  budget.deadline.throwIfExpired("findFeedbackBlock");
-  budget.calls += 1;
-  if (budget.calls > FIND_FEEDBACK_MAX_RPC_CALLS) return { kind: "deadline" };
-  return null;
-}
-
-async function readLastIndexAtBlock(
-  rpc: RegistryRpc,
-  agentId: bigint,
-  client: Address,
-  blockNumber: bigint,
-  budget: FindFeedbackRpcBudget,
-): Promise<bigint | FindFeedbackLogResult> {
-  const over = consumeFindRpc(budget);
-  if (over) return over;
+/** One past read of getLastIndex. Only the empty answer of a block before the registry was deployed counts as 0. */
+async function lastIndexAt(rpc: RegistryRpc, agentId: bigint, client: Address, blockNumber: bigint): Promise<bigint> {
   try {
     return (await rpc.readContract({
       address: ERC8004_ADDRESSES.reputationRegistry,
@@ -256,29 +237,11 @@ async function readLastIndexAtBlock(
   }
 }
 
-async function resolveLatestBlock(chainId: number, readers?: RegistryReaders, budget?: FindFeedbackRpcBudget): Promise<bigint> {
-  if (readers?.getBlockNumber) {
-    if (budget) {
-      const over = consumeFindRpc(budget);
-      if (over) throw new DeadlineExceededError("findFeedbackBlock", FIND_FEEDBACK_LOG_DEADLINE_MS);
-    }
-    return readers.getBlockNumber();
-  }
-  const rpc = readers?.publicClient ?? (getPublicClient(chainId) as RegistryRpc);
-  if (rpc.getBlockNumber) {
-    if (budget) {
-      const over = consumeFindRpc(budget);
-      if (over) throw new DeadlineExceededError("findFeedbackBlock", FIND_FEEDBACK_LOG_DEADLINE_MS);
-    }
-    return rpc.getBlockNumber();
-  }
-  if (budget) {
-    const over = consumeFindRpc(budget);
-    if (over) throw new DeadlineExceededError("findFeedbackBlock", FIND_FEEDBACK_LOG_DEADLINE_MS);
-  }
-  return getPublicClient(chainId).getBlockNumber();
-}
-
+/**
+ * Finds the NewFeedback log without scanning the chain. getLastIndex(agent, client) only grows, so the first block
+ * where it reaches feedbackIndex is the block that wrote it. "not_found" is said only when the latest state says so.
+ * An answer that contradicts the latest state throws, and the caller reports it as unreadable now.
+ */
 export async function findFeedbackBlock(
   agentId: bigint,
   client: Address,
@@ -288,125 +251,63 @@ export async function findFeedbackBlock(
 ): Promise<FindFeedbackLogResult> {
   const rpc: RegistryRpc = readers?.publicClient ?? (getPublicClient(chainId) as RegistryRpc);
   const logClient: RegistryRpc = readers?.logClient ?? (getLogScanClient(chainId) as RegistryRpc);
-  const budget: FindFeedbackRpcBudget = {
-    deadline: createDeadline(FIND_FEEDBACK_LOG_DEADLINE_MS),
-    calls: 0,
+  const getBlockNumber = readers?.getBlockNumber ?? rpc.getBlockNumber?.bind(rpc);
+  if (!getBlockNumber || !logClient.getLogs) throw new Error("erc8004 feedback search: the RPC client is incomplete");
+
+  const expired = () => new DeadlineExceededError("findFeedbackBlock", FIND_FEEDBACK_LOG_DEADLINE_MS);
+  let calls = 0;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const timeUp = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => reject(expired()), FIND_FEEDBACK_LOG_DEADLINE_MS);
+  });
+  timeUp.catch(() => {});
+  /** Runs one round of RPC calls inside the call limit and the time limit of the whole search. */
+  const round = <T>(count: number, run: () => Promise<T>): Promise<T> => {
+    calls += count;
+    if (calls > FIND_FEEDBACK_MAX_RPC_CALLS) return Promise.reject(expired());
+    return Promise.race([run(), timeUp]);
   };
 
-  let latestBlock: bigint;
   try {
-    latestBlock = await resolveLatestBlock(chainId, readers, budget);
-  } catch (error) {
-    if (error instanceof DeadlineExceededError) return { kind: "deadline" };
-    throw error;
-  }
+    let hi = await round(1, getBlockNumber);
+    const latest = await round(1, () => lastIndexAt(rpc, agentId, client, hi));
+    if (latest < feedbackIndex) return { kind: "not_found" };
 
-  let latestIndex: bigint | FindFeedbackLogResult;
-  try {
-    latestIndex = await readLastIndexAtBlock(rpc, agentId, client, latestBlock, budget);
-  } catch (error) {
-    throw error;
-  }
-  if (typeof latestIndex !== "bigint") return latestIndex;
-  if (latestIndex < feedbackIndex) return { kind: "not_found" };
-
-  let lo = IDENTITY_REGISTRY_FROM_BLOCK;
-  let hi = latestBlock;
-
-  while (lo < hi) {
-    const over = consumeFindRpc(budget);
-    if (over) return over;
-    budget.deadline.throwIfExpired("findFeedbackBlock");
-
-    const span = hi - lo;
-    if (span <= 8n) {
-      for (let b = lo; b <= hi; b += 1n) {
-        let at: bigint | FindFeedbackLogResult;
-        try {
-          at = await readLastIndexAtBlock(rpc, agentId, client, b, budget);
-        } catch (error) {
-          throw error;
-        }
-        if (typeof at !== "bigint") return at;
-        if (at >= feedbackIndex) {
-          hi = b;
-          lo = b;
-          break;
-        }
-        if (b === hi) return { kind: "not_found" };
+    // The block is in (lo, hi].
+    let lo = IDENTITY_REGISTRY_FROM_BLOCK - 1n;
+    while (hi - lo > 1n) {
+      const parts = hi - lo < BigInt(FIND_FEEDBACK_PROBE_COUNT + 1) ? hi - lo : BigInt(FIND_FEEDBACK_PROBE_COUNT + 1);
+      const probes: bigint[] = [];
+      for (let i = 1n; i < parts; i += 1n) probes.push(lo + ((hi - lo) * i) / parts);
+      const values = await round(probes.length, () =>
+        Promise.all(probes.map((block) => lastIndexAt(rpc, agentId, client, block))),
+      );
+      const first = values.findIndex((value) => value >= feedbackIndex);
+      if (first === -1) lo = probes[probes.length - 1]!;
+      else {
+        hi = probes[first]!;
+        if (first > 0) lo = probes[first - 1]!;
       }
-      break;
     }
 
-    const step = span / 8n;
-    const probes: bigint[] = [];
-    for (let i = 1; i <= FIND_FEEDBACK_PROBE_COUNT; i += 1) {
-      probes.push(lo + step * BigInt(i));
-    }
-
-    const values: (bigint | FindFeedbackLogResult)[] = await Promise.all(
-      probes.map((block) => readLastIndexAtBlock(rpc, agentId, client, block, budget)),
+    const logs = await round(1, () =>
+      logClient.getLogs!({
+        address: ERC8004_ADDRESSES.reputationRegistry,
+        event: NEW_FEEDBACK_EVENT,
+        args: { agentId, clientAddress: client },
+        fromBlock: hi,
+        toBlock: hi,
+      }),
     );
-    for (const v of values) {
-      if (typeof v !== "bigint") return v;
-    }
-    const indices = values as bigint[];
-
-    let firstAt = -1;
-    for (let i = 0; i < indices.length; i += 1) {
-      if (indices[i]! >= feedbackIndex) {
-        firstAt = i;
-        break;
-      }
-    }
-
-    if (firstAt === -1) {
-      lo = probes[FIND_FEEDBACK_PROBE_COUNT - 1]!;
-      continue;
-    }
-    if (firstAt === 0) {
-      hi = probes[0]!;
-      continue;
-    }
-    lo = probes[firstAt - 1]!;
-    hi = probes[firstAt]!;
-  }
-
-  const targetBlock = lo;
-  const getLogs = logClient.getLogs ?? (getLogScanClient(chainId) as RegistryRpc).getLogs;
-  if (!getLogs) throw new Error("log_client_missing_getLogs");
-
-  const over = consumeFindRpc(budget);
-  if (over) return over;
-
-  let logs: {
-    args?: Record<string, unknown>;
-    blockNumber?: bigint;
-    transactionHash?: Hex;
-  }[];
-  try {
-    logs = (await getLogs({
-      address: ERC8004_ADDRESSES.reputationRegistry,
-      event: NEW_FEEDBACK_EVENT,
-      args: { agentId, clientAddress: client },
-      fromBlock: targetBlock,
-      toBlock: targetBlock,
-    })) as typeof logs;
+    const log = logs.find((row) => toBigInt(row.args?.feedbackIndex) === feedbackIndex);
+    if (!log) throw new Error(`erc8004 feedback search: block ${hi} has no log for an index the registry reports`);
+    return { kind: "found", log: logSliceFromArgs(client, log) };
   } catch (error) {
     if (error instanceof DeadlineExceededError) return { kind: "deadline" };
     throw error;
+  } finally {
+    clearTimeout(timer);
   }
-
-  let match: FeedbackLogSlice | null = null;
-  for (const log of logs) {
-    const idx = toBigInt(log.args?.feedbackIndex);
-    if (idx !== feedbackIndex) continue;
-    const slice = logSliceFromArgs(client, log);
-    match = slice;
-    break;
-  }
-  if (!match) return { kind: "not_found" };
-  return { kind: "found", log: match };
 }
 
 async function decodeFeedbackFromTx(
