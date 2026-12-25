@@ -2,6 +2,7 @@
 // The page and tests/connect-celo-guard.test.ts read these strings.
 // The code uses vet402BeforePaymentHook as published in @vet402/sdk 0.11.0 (packages/sdk/src/before-payment.ts).
 // Monthly count comes from BILLING_PLANS, the same source /signup reads.
+import { FREE_PLAN_SELLER_CHANGE_ALERTS_LIMIT } from "@/lib/billing/seller-watch-limits";
 import { BILLING_PLANS } from "@/lib/billing/plans";
 import { VERDICT_DOCS } from "@/lib/decision/rules-text";
 
@@ -40,10 +41,8 @@ export const CONNECT_CELO_MONTHLY = `A free key includes ${BILLING_PLANS.free.mo
 export const CONNECT_CELO_KEY_NOTE =
   "Keep the key in a server environment variable. Leave the key out of browser code.";
 
-export const CONNECT_CELO_CURL = [
-  `curl -s -H "Authorization: Bearer $VET402_API_KEY" \\`,
-  `  "https://vet402.com/api/v1/decision?url=https%3A%2F%2Fgateway.usebuy.ai%2Fchainstack%2Fcelo&method=POST&network=eip155%3A42220"`,
-].join("\n");
+/** Order 5 (Celo): the alert that already exists. Shown only while seller watches are open (paidChangeNotifyEnabled). */
+export const CONNECT_CELO_WATCH = `A free key can also watch ${FREE_PLAN_SELLER_CHANGE_ALERTS_LIMIT} seller hosts. The key owner gets one email when the payTo or the delivery verdict of a watched seller changes.`;
 
 // VERDICT_DOCS.WARN ends with a sentence about guards that refuse a WARN. The hook on this page lets a WARN pay, so that sentence is left out here.
 const WARN_GUARD_SENTENCE = " The SDK and the middleware refuse a WARN unless you opt out.";
