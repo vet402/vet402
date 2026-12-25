@@ -3,7 +3,10 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import type { SellerRetestRequestRow } from "@/lib/observatory/seller-retest-requests";
+import type { SellerRetestRequest } from "@/lib/observatory/seller-retest-requests";
+import { isSellerAskedRequest, sellerRequestAsSentMeta } from "@/lib/observatory/seller-request-as-sent";
+import { pendingSellerRetestRequests, sellerRequestGateOf, validateSellerRequest402 } from "@/lib/observatory/seller-retest";
+import { retestNoPurchaseSentence } from "@/app/sellers/[host]/RetestRequestsSection";
 import {
   SELLER_RETEST_LABEL_SENTENCE_EXCHANGE,
   SELLER_RETEST_LABEL_SENTENCE_SELLER,
@@ -17,7 +20,7 @@ const read = (rel: string) => readFileSync(join(process.cwd(), rel), "utf8");
 
 const FIXTURE_HOST = "exchange-fixture.example";
 
-const fixtureList: readonly SellerRetestRequestRow[] = [
+const fixtureList: readonly SellerRetestRequest[] = [
   {
     id: "seller-omit",
     requestedOn: "2026-12-20",
@@ -141,11 +144,99 @@ test("verdict and L1 runner paths do not import the exchange label reader", () =
   }
 });
 
-test("requestedBy alone does not change seller-retest.ts SQL shape (exchange is only a type extension in the list file)", () => {
+test("SellerRetestRequest accepts an exchange row in the catalog (type and runtime)", () => {
+  const exchangeRow: SellerRetestRequest = {
+    id: "exchange-label-type-check",
+    requestedOn: "2026-12-26",
+    sellerDomain: "exchange-label-type.example",
+    url: "https://exchange-label-type.example/ping",
+    method: "GET",
+    network: "eip155:8453",
+    payTo: "0x" + "b".repeat(40),
+    expiresOn: "2027-01-26",
+    requestedBy: "exchange",
+  };
+  const catalog: SellerRetestRequest[] = [exchangeRow];
+  assert.equal(catalog[0]!.requestedBy, "exchange");
   const listSrc = read("src/lib/observatory/seller-retest-requests.ts");
-  assert.match(listSrc, /SellerRetestRequestRow/);
-  assert.match(listSrc, /"exchange"/);
+  assert.match(listSrc, /requestedBy\?: "seller" \| "vet402" \| "exchange"/);
+  assert.ok(!listSrc.includes("SellerRetestRequestRow"));
   const runner = read("src/lib/observatory/seller-retest.ts");
-  assert.ok(!runner.includes('"exchange"'));
   assert.ok(!runner.includes("requestedBy === "));
+});
+
+const twinBase = {
+  requestedOn: "2026-12-26",
+  sellerDomain: "exchange-l1-twin.example",
+  url: "https://exchange-l1-twin.example/twin",
+  method: "GET" as const,
+  network: "eip155:8453",
+  payTo: "0x" + "c".repeat(40),
+  expiresOn: "2027-01-26",
+};
+
+test("L1 picks seller and exchange rows the same way when only requestedBy differs", () => {
+  const sellerRow: SellerRetestRequest = { ...twinBase, id: "twin-seller", requestedBy: "seller" };
+  const exchangeRow: SellerRetestRequest = { ...twinBase, id: "twin-exchange", requestedBy: "exchange" };
+  const catalog = [sellerRow, exchangeRow];
+  const today = "2026-12-26";
+  const pendingSeller = pendingSellerRetestRequests(catalog, new Set(), today, new Set(), 10);
+  const pendingExchangeFirst = pendingSellerRetestRequests([exchangeRow, sellerRow], new Set(), today, new Set(), 10);
+  assert.deepEqual(
+    pendingSeller.map((r) => r.id),
+    ["twin-seller", "twin-exchange"],
+  );
+  assert.deepEqual(
+    pendingExchangeFirst.map((r) => r.id),
+    ["twin-exchange", "twin-seller"],
+  );
+  const gateSeller = sellerRequestGateOf(sellerRow);
+  const gateExchange = sellerRequestGateOf(exchangeRow);
+  assert.deepEqual(
+    { ...gateSeller, id: "x", requestedBy: "y" },
+    { ...gateExchange, id: "x", requestedBy: "y" },
+  );
+  assert.equal(gateSeller.requestedBy, "seller");
+  assert.equal(gateExchange.requestedBy, "exchange");
+  const challenge = {
+    x402Version: 2 as const,
+    accepts: [
+      {
+        scheme: "exact" as const,
+        network: twinBase.network,
+        amount: "5000",
+        asset: "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+        payTo: twinBase.payTo,
+      },
+    ],
+  };
+  assert.deepEqual(validateSellerRequest402(challenge, gateSeller), validateSellerRequest402(challenge, gateExchange));
+});
+
+test("exchange rows are not seller applications (public list, as-sent meta, request-as-sent link)", () => {
+  assert.deepEqual(publicRetestRequestsForHost(FIXTURE_HOST, fixtureList).map((r) => r.id), ["seller-omit", "seller-explicit"]);
+  assert.ok(!isSellerAskedRequest({ requestedBy: "exchange" }));
+  const payMeta = {
+    sellerRequest: { requestedBy: "exchange" as const },
+    userAgentKind: "vet402",
+    method: "GET",
+    url: "https://x.example/",
+    headers: {},
+    paymentHeaderName: null,
+    paymentHeaderValue: null,
+  };
+  assert.deepEqual(sellerRequestAsSentMeta(payMeta), {});
+});
+
+test("seller page copy for exchange offers uses Offered and offer wording verbatim", () => {
+  assert.equal(
+    retestNoPurchaseSentence({ expiresOn: "2027-01-06" }, "2026-12-06", "exchange"),
+    "No public result yet. The offer is open until 2027-01-06.",
+  );
+  assert.equal(
+    retestNoPurchaseSentence({ expiresOn: "2026-12-01" }, "2026-12-06", "exchange"),
+    "No public result was recorded before the offer closed on 2026-12-01.",
+  );
+  const section = read("src/app/sellers/[host]/RetestRequestsSection.tsx");
+  assert.match(section, /dateLead = kind === "exchange" \? "Offered" : "Requested"/);
 });

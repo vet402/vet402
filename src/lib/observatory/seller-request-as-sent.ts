@@ -4,7 +4,8 @@
 // 約束（2026-12-08 x402 Slack）: 売り手が頼んだ測り直しでは、その購入で vet402 が送ったクエリ込みの URL と、
 // 支払い以外のリクエストヘッダーを記録し、その売り手に渡せるようにする。
 //
-// 記録する行: candidate.sellerRequest があり、requestedBy が "vet402" でなく（売り手の申し込み）、
+// 記録する行: candidate.sellerRequest があり、売り手の申し込み（省略または "seller"）だけ。
+// "vet402" と "exchange" は記録しない。
 //   送った User-Agent の種類が "vet402" の行だけ。盲検（blind）と標本のブラウザ風 UA（browser_like）の行は記録しない
 //   （売り手に渡せば盲検の要求の見分けに使える。request-as-sent.ts の断る行と同じ考え方）。
 // 置場: x402_l1_purchases.raw_response_meta.sellerRequestAsSent（既存の jsonb・DDL なし）。
@@ -77,7 +78,7 @@ export type SellerRequestAsSentRecord = {
 
 export type SellerRequestAsSentInput = {
   /** candidate.sellerRequest（無ければ記録しない）。 */
-  sellerRequest: { requestedBy?: "seller" | "vet402" } | null | undefined;
+  sellerRequest: { requestedBy?: "seller" | "vet402" | "exchange" } | null | undefined;
   /** 送った User-Agent の種類（request-user-agent-kind.ts）。"vet402" 以外は記録しない。 */
   userAgentKind: string;
   method: string;
@@ -93,7 +94,11 @@ export type SellerRequestAsSentInput = {
 
 /** 売り手が頼んだ測り直しの行か（requestedBy の省略は売り手の申し込み・seller-retest-requests.ts）。 */
 export function isSellerAskedRequest(sellerRequest: SellerRequestAsSentInput["sellerRequest"]): boolean {
-  return sellerRequest != null && sellerRequest.requestedBy !== "vet402";
+  return (
+    sellerRequest != null &&
+    sellerRequest.requestedBy !== "vet402" &&
+    sellerRequest.requestedBy !== "exchange"
+  );
 }
 
 /**
@@ -177,7 +182,7 @@ export type SellerRequestAsSentReportRow = {
 
 export type SellerRequestAsSentListing = {
   /** 依頼表の行（無ければ null）。 */
-  request: { id: string; sellerDomain: string; url: string; method: string; body?: string; network: string; payTo: string; amountUnits?: string; requestedBy?: "seller" | "vet402" } | null;
+  request: { id: string; sellerDomain: string; url: string; method: string; body?: string; network: string; payTo: string; amountUnits?: string; requestedBy?: "seller" | "vet402" | "exchange" } | null;
   /** 依頼の URL のプレースホルダを置き換えた URL（依頼が無ければ x402_endpoints.resource_url）。 */
   listedUrl: string;
   listedMethod: string | null;
@@ -228,8 +233,14 @@ export function formatSellerRequestAsSent(
   clientHeaders: (url: URL, body: string | null) => { name: string; value: string }[],
 ): SellerRequestAsSentReport {
   if (row.blind) return { ok: false, reason: "blind_purchase", detail: "This row is a blind purchase. Its request is not handed to the seller." };
-  if (listing.request?.requestedBy === "vet402") {
-    return { ok: false, reason: "not_seller_asked", detail: "The request list marks this re-measure as vet402's own (requestedBy: vet402), not one a seller asked for." };
+  if (listing.request != null && !isSellerAskedRequest(listing.request)) {
+    const by = listing.request.requestedBy ?? "seller";
+    const kind = by === "vet402" ? "vet402's own" : "an exchange offer";
+    return {
+      ok: false,
+      reason: "not_seller_asked",
+      detail: `The request list marks this re-measure as ${kind} (requestedBy: ${by}), not one a seller asked for.`,
+    };
   }
   const rec = sellerRequestAsSentOf(row.record);
   if (!rec) {

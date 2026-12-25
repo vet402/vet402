@@ -17,7 +17,7 @@ import {
   SELLER_RETEST_PAYER_PLACEHOLDER,
   SELLER_RETEST_REQUESTS,
   SELLER_RETEST_USDC_PLACEHOLDER,
-  type SellerRetestRequestRow,
+  type SellerRetestRequest,
 } from "./seller-retest-requests";
 
 export type PublicRetestRequest = {
@@ -58,7 +58,7 @@ export function sellerRetestLabelSentence(label: SellerRetestPurchaseLabel): str
  */
 export function sellerRetestLabelForPurchaseId(
   sellerRequestId: string | null | undefined,
-  list: readonly SellerRetestRequestRow[] = SELLER_RETEST_REQUESTS as readonly SellerRetestRequestRow[],
+  list: readonly SellerRetestRequest[] = SELLER_RETEST_REQUESTS,
 ): SellerRetestPurchaseLabel | null {
   if (sellerRequestId == null || sellerRequestId.trim() === "") return null;
   const req = list.find((r) => r.id === sellerRequestId);
@@ -68,11 +68,11 @@ export function sellerRetestLabelForPurchaseId(
   return "seller";
 }
 
-function isSellerAskedRetest(r: SellerRetestRequestRow): boolean {
+function isSellerAskedRetest(r: SellerRetestRequest): boolean {
   return r.requestedBy !== "vet402" && r.requestedBy !== "exchange";
 }
 
-function isExchangeRetest(r: SellerRetestRequestRow): boolean {
+function isExchangeRetest(r: SellerRetestRequest): boolean {
   return r.requestedBy === "exchange";
 }
 
@@ -90,8 +90,8 @@ function hostOf(url: string): string | null {
 
 function mapPublicRetestRequests(
   host: string,
-  list: readonly SellerRetestRequestRow[],
-  pick: (r: SellerRetestRequestRow) => boolean,
+  list: readonly SellerRetestRequest[],
+  pick: (r: SellerRetestRequest) => boolean,
 ): PublicRetestRequest[] {
   const h = host.trim().toLowerCase();
   if (!h) return [];
@@ -110,7 +110,7 @@ function mapPublicRetestRequests(
 /** その host への売り手の申し込み（日付の新しい順）。申し込みが無ければ空。 */
 export function publicRetestRequestsForHost(
   host: string,
-  list: readonly SellerRetestRequestRow[] = SELLER_RETEST_REQUESTS as readonly SellerRetestRequestRow[],
+  list: readonly SellerRetestRequest[] = SELLER_RETEST_REQUESTS,
 ): PublicRetestRequest[] {
   return mapPublicRetestRequests(host, list, isSellerAskedRetest);
 }
@@ -118,7 +118,7 @@ export function publicRetestRequestsForHost(
 /** その host への交換の申し出（日付の新しい順）。行が無ければ空。 */
 export function publicExchangeRetestRequestsForHost(
   host: string,
-  list: readonly SellerRetestRequestRow[] = SELLER_RETEST_REQUESTS as readonly SellerRetestRequestRow[],
+  list: readonly SellerRetestRequest[] = SELLER_RETEST_REQUESTS,
 ): PublicRetestRequest[] {
   return mapPublicRetestRequests(host, list, isExchangeRetest);
 }

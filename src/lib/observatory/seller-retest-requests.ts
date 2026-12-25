@@ -131,9 +131,10 @@ export type SellerRetestRequest = {
   amountUnits?: string;
   /**
    * 2026-12-06: 売り手の申し込みでない 1 回（vet402 が自分で決めた買い直し・Prezenti M3 の Celo の 1 回など）は "vet402"。
+   * 交換で売り手に申し出た 1 回は "exchange"（記録頁・売り手頁の別節。L1 の買い方は売り手の申し込みと同じ）。
    * 省略は売り手の申し込み。売り手頁の「測り直しの申し込み」には売り手の申し込みだけを出す（seller-retest-public.ts）。
    */
-  requestedBy?: "seller" | "vet402";
+  requestedBy?: "seller" | "vet402" | "exchange";
   /**
    * 2026-12-22: false のとき、この依頼の有料の要求には売り手が 402 で宣言した例のクエリ（input.queryParams）を足さない。
    * 許可リスト OBSERVATORY_L1_DECLARED_QUERY_NETWORKS に依頼の network があっても、呼ぶ URL は依頼の URL のまま
@@ -142,12 +143,6 @@ export type SellerRetestRequest = {
    * 直したもの: cartcheck-2026-12-14-cases（12/22）は /v1/cases?unit=… を呼びながら封筒に /v1/cases と書き、400 で落ちた。
    */
   sendDeclaredQuery?: false;
-};
-
-/** 公開一覧の 1 行（2026-12-26 exchange-label: requestedBy に "exchange" を足した型）。L1 レーンは SellerRetestRequest のまま。 */
-export type SellerRetestRequestRow = Omit<SellerRetestRequest, "requestedBy"> & {
-  /** 交換で売り手に申し出た 1 回は "exchange"（記録頁・売り手頁の別節。判定は変えない）。 */
-  requestedBy?: "seller" | "vet402" | "exchange";
 };
 
 const GOLDSKY_PAY_TO = "0x87aB362fEF2106d24762289410a18e7c42304C68";

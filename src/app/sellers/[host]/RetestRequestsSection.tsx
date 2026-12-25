@@ -34,7 +34,16 @@ export function retestOutcomeSentence(p: RetestPurchaseOutcome): string {
   return gloss ? `${sentenceCase(gloss)}.` : `Recorded as ${p.status}.`;
 }
 
-export function retestNoPurchaseSentence(r: Pick<RetestRequestWithOutcomes, "expiresOn">, todayUtc: string): string {
+export function retestNoPurchaseSentence(
+  r: Pick<RetestRequestWithOutcomes, "expiresOn">,
+  todayUtc: string,
+  kind: "seller" | "exchange" = "seller",
+): string {
+  if (kind === "exchange") {
+    return todayUtc > r.expiresOn
+      ? `No public result was recorded before the offer closed on ${r.expiresOn}.`
+      : `No public result yet. The offer is open until ${r.expiresOn}.`;
+  }
   return todayUtc > r.expiresOn
     ? `No public result was recorded before the request closed on ${r.expiresOn}.`
     : `No public result yet. The request is open until ${r.expiresOn}.`;
@@ -43,20 +52,23 @@ export function retestNoPurchaseSentence(r: Pick<RetestRequestWithOutcomes, "exp
 function RetestRequestList({
   rows,
   today,
+  kind,
 }: {
   rows: RetestRequestWithOutcomes[];
   today: string;
+  kind: "seller" | "exchange";
 }) {
+  const dateLead = kind === "exchange" ? "Offered" : "Requested";
   return (
     <ul className="mt-3 space-y-4">
       {rows.map((r) => (
         <li key={r.id}>
           <p className="doc-p">
-            Requested <time dateTime={r.requestedOn}>{r.requestedOn}</time>: <code>{r.method}</code>{" "}
+            {dateLead} <time dateTime={r.requestedOn}>{r.requestedOn}</time>: <code>{r.method}</code>{" "}
             <code className="[overflow-wrap:anywhere]">{r.displayUrl}</code>
           </p>
           {r.purchases.length === 0 ? (
-            <p className="doc-p text-brand-lift">{retestNoPurchaseSentence(r, today)}</p>
+            <p className="doc-p text-brand-lift">{retestNoPurchaseSentence(r, today, kind)}</p>
           ) : (
             <ul className="mt-1 list-disc pl-6">
               {r.purchases.map((p) => (
@@ -100,14 +112,14 @@ export default async function RetestRequestsSection({ host }: { host: string }) 
             links to its record.
             {sellerRows.some((r) => r.displayUrl.includes("{payer}")) ? <> In a URL, {"{payer}"} stands for the vet402 wallet that pays.</> : null}
           </p>
-          <RetestRequestList rows={sellerRows} today={today} />
+          <RetestRequestList rows={sellerRows} today={today} kind="seller" />
         </section>
       ) : null}
       {exchangeRows.length > 0 ? (
         <section className="mx-auto mt-8 max-w-[70ch]" id="exchange-retest-requests">
           <h2 className="doc-h2">Purchases vet402 offered this seller</h2>
           <p className="doc-p">{SELLER_RETEST_LABEL_SENTENCE_EXCHANGE}</p>
-          <RetestRequestList rows={exchangeRows} today={today} />
+          <RetestRequestList rows={exchangeRows} today={today} kind="exchange" />
         </section>
       ) : null}
     </>
