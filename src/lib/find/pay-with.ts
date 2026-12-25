@@ -344,23 +344,22 @@ export async function rankPayable(
 }> {
   const { excludeUrl, job, protectRanking, cap, payWith, reader, plainGet } = opts;
   const allFit = rankFindAlternatives([...pool], excludeUrl, RANK_ALL, job, protectRanking).alternatives;
-  const fitKeys = new Set(allFit.map((s) => s.resourceKey.toLowerCase()));
   const ids = [...new Set(pool.map((s) => s.observatoryId))];
   const records = await reader(ids, payWith);
   const payablePool = pool.filter((s) => records.has(s.observatoryId));
-  let rankInput = payablePool;
-  let leftOut = emptyLeftOut();
-  if (plainGet) {
-    const schemaFor = plainGet.schemaFor;
-    leftOut = countLeftOut(payablePool, fitKeys, records, schemaFor, plainGet.callFilter.maxMicros);
-    rankInput = filterPayablePoolForCall(payablePool, records, schemaFor, plainGet.callFilter.maxMicros);
-  }
   const payRankedBeforeCall =
     payablePool.length === 0
       ? []
       : rankFindAlternatives(payablePool, excludeUrl, RANK_ALL, job, protectRanking).alternatives;
   const payableKeysBefore = new Set(payRankedBeforeCall.map((s) => s.resourceKey.toLowerCase()));
   const notPayable = allFit.filter((s) => !payableKeysBefore.has(s.resourceKey.toLowerCase())).length;
+  let rankInput = payablePool;
+  let leftOut = emptyLeftOut();
+  if (plainGet) {
+    const schemaFor = plainGet.schemaFor;
+    leftOut = countLeftOut(payablePool, payableKeysBefore, records, schemaFor, plainGet.callFilter.maxMicros);
+    rankInput = filterPayablePoolForCall(payablePool, records, schemaFor, plainGet.callFilter.maxMicros);
+  }
   const payRanked =
     rankInput.length === 0
       ? []

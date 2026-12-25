@@ -3566,8 +3566,9 @@ paths:
           description: |
             A positive decimal USD cap as a string, sent only together with call=plain_get, pay_network and
             pay_asset. vet402 compares it to the accept amount in the asset base units without floating point.
-            pay_asset must be USDC on that chain, as the symbol or its asset id. Otherwise, and for a value
-            outside the pattern or zero, the answer is 400 invalid_call_filter with reason.
+            pay_asset must be USDC on Base, Arc, Celo, Arbitrum One or Avalanche C-Chain (6 decimals there), as the
+            symbol or its asset id. Any other asset or chain is reason max_usd_needs_usdc.
+            A value outside the pattern, or zero, is reason invalid_max_usd. Both are 400 invalid_call_filter.
       responses:
         "200":
           description: Ranked alternatives with rule text and license headers.

@@ -162,3 +162,8 @@ test("plainGetOf h: type or method objects with keys outside KNOWN const enum ar
 test("plainGetOf i: known catalog shape is yes", () => {
   assert.equal(plainGetOf({ method: "GET", declaredSchema: NO_INPUT }), "yes");
 });
+
+test("plainGetOf a: a method with spaces around it is not GET", () => {
+  for (const method of [" GET", "GET ", "GET\n"]) assert.equal(plainGetOf({ method, declaredSchema: NO_INPUT }), "not_get");
+  assert.equal(plainGetOf({ method: "get", declaredSchema: NO_INPUT }), "yes");
+});

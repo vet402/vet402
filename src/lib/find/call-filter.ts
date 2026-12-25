@@ -125,7 +125,7 @@ function pickLeftOutReason(reasons: RowCallFilterReason[]): RowCallFilterReason 
 }
 
 /**
- * 用途に合い払える行（payablePool）の resource_key ごとに、
+ * fitResourceKeys（用途に合い、足切りを越えて払える掲載。pay_with.payable と同じ集合）ごとに、
  * フィルタ後に1行も残らなければ left_out に数える。
  */
 export function countLeftOut(

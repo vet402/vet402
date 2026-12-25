@@ -48,7 +48,7 @@ function partialsOf(p: Record<string, unknown>): Record<string, unknown>[] | nul
 export function plainGetOf(input: { method: string | null | undefined; declaredSchema: unknown }): PlainGetVerdict {
   // a
   if (input.method == null || input.method === "") return "unknown";
-  const method = input.method.trim().toUpperCase();
+  const method = input.method.toUpperCase();
   if (method !== "GET") return "not_get";
 
   const s = input.declaredSchema;

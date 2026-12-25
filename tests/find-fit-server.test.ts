@@ -136,6 +136,7 @@ test("max_usd works with USDC by symbol or by asset id, and with nothing else", 
   assert.equal(supports("base", "EURC"), false);
   assert.equal(supports("eip155:8453", "0x1111111111111111111111111111111111111111"), false);
   assert.equal(supports("stellar:pubnet", "USDC"), false);
+  for (const n of ["eip155:8453", "eip155:5042", "eip155:42220", "eip155:42161", "eip155:43114"]) assert.equal(supports(n, "USDC"), true, n);
 });
 
 test("#17 the four parameters go together and bad values are 400", async () => {
@@ -176,6 +177,22 @@ test("the request the SDK sends (chain id and USDC address) is accepted", async 
   const body = await res.json();
   assert.equal(body.call, PLAIN_GET_CALL);
   assert.equal(body.alternatives.length, 1);
+});
+
+test("left_out counts only listings that are payable before the filter", async () => {
+  const pool = [
+    row({ observatoryId: "a", url: "https://shop.example/w", resourceKey: "shop.example/w" }),
+    row({ observatoryId: "b", url: "https://shop.example/w?x=1", resourceKey: "shop.example/w", method: "POST", delivered30d: 0, paidAttempts30d: 0 }),
+    row({ observatoryId: "c", url: "https://c.example/weather", resourceKey: "c", method: "POST" }),
+  ];
+  const res = await handleFind(
+    new Request(`https://vet402.com/api/v1/find?${FIND_Q}`),
+    deps(pool, new Map([["b", baseRecord("1000")], ["c", baseRecord("1000")]])),
+  );
+  const body = await res.json();
+  assert.equal(body.pay_with.payable, 1);
+  assert.equal(body.pay_with.not_payable, 1);
+  assert.deepEqual(body.left_out, { not_get: 1, input_required: 0, unknown: 0, bad_amount: 0, over_max: 0 });
 });
 
 test("no use word in the job: call and max_usd come back and left_out is all zero", async () => {
@@ -450,7 +467,7 @@ test("openapi documents call and max_usd on GET /api/v1/find", () => {
 test("API doc includes the published call filter sentence unchanged", () => {
   const src = readFileSync("src/lib/docs/api-endpoints-data.tsx", "utf8");
   const published =
-    "call=plain_get` keeps listings whose catalog entry says GET and declares no required input. Listings where the declaration cannot be read are left out. `max_usd` keeps listings that ask for at most that amount in the asset you named. Send both together with `pay_network` and `pay_asset`.";
+    "call=plain_get` keeps listings whose catalog entry says GET and declares no required input. Listings where the declaration cannot be read are left out. `max_usd` keeps listings that ask for at most that amount in the asset you named, which must be USDC on Base, Arc, Celo, Arbitrum One or Avalanche C-Chain. Send both together with `pay_network` and `pay_asset`.";
   assert.ok(src.includes(published.replace(/`/g, "\\`")));
 });
 
