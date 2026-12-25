@@ -23,7 +23,7 @@ function SellerPlanFromUa() {
     <>
       {" "}
       If vet402 bought from your endpoint, you can ask for a free re-measure at{" "}
-      <TrackedLink href={SELLER_PLAN_FROM_UA_HREF} event="seller_plan_click" className="underline">
+      <TrackedLink href={SELLER_PLAN_FROM_UA_HREF} event="seller_plan_click" props={{ target: "methodology_l1" }} className="underline">
         /sellers/plan
       </TrackedLink>
       , which also links to the seller search.

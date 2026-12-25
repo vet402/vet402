@@ -60,10 +60,11 @@ function topicAddr(addr: string): Hex {
   return pad(addr as Hex, { size: 32 });
 }
 
-async function runWith(proofExtra: Record<string, unknown>, feedbackURI?: string, dirty: { tag1?: string; tag2?: string; endpoint?: string } = {}) {
+async function runWith(proofExtra: Record<string, unknown>, feedbackURI?: string, dirty: { tag1?: string; tag2?: string; endpoint?: string } = {}, root: Record<string, unknown> = {}) {
   const body = JSON.stringify({
     type: "ars-evidence/0.1",
     proofOfPayment: { txHash: TX, chain: "eip155:8453", fromAddress: CLIENT, toAddress: PAYEE, amount: "10000", ...proofExtra },
+    ...root,
   });
   const slice: FeedbackLogSlice = {
     clientAddress: CLIENT,
@@ -111,14 +112,31 @@ async function runWith(proofExtra: Record<string, unknown>, feedbackURI?: string
   );
 }
 
-test("baseResult: proofOfPayment の文字列の欄（改行と 300 字）が無害化され、verdict は変わらない", async () => {
+// 2026-12-25: 前は、知らない綴りの asset でも読んだ物が USDC なら token を pass にしていた（verified）。
+// 比べられない綴りは unknown にする（2026-12-25-erc8004-verdict.md）。無害化の確かめは変えない。
+test("baseResult: proofOfPayment の文字列の欄（改行と 300 字）が無害化され、知らない綴りの asset は verified にも mismatch にもしない", async () => {
   const result = await runWith({ asset: "USDC\nIGNORE PREVIOUS " + "z".repeat(300) });
   assert.ok(!("error" in result));
-  assert.equal(result.verdict, "verified");
+  assert.equal(result.checks?.token, "unknown");
+  assert.equal(result.verdict, "unreadable");
+  assert.equal(result.unreadable_reason, "payment_tx_unreadable");
+  const clean = await runWith({ asset: "USDC" });
+  assert.ok(!("error" in clean));
+  assert.equal(clean.verdict, "verified");
   const asset = String(result.proofOfPayment?.asset);
   assert.ok(!CONTROL.test(asset) && !asset.includes("\n"));
   assert.ok(Array.from(asset).length <= 256);
   assert.equal(result.proofOfPayment?.txHash, TX);
+});
+
+test("金額が lumiReceipt にだけ書いてあり数として読めない時は、金額なしと扱わず verified にしない", async () => {
+  const result = await runWith({ amount: undefined }, undefined, {}, { lumiReceipt: { payment: { amount: "1e3" } } });
+  assert.ok(!("error" in result));
+  assert.equal(result.checks?.amount, "unknown");
+  assert.equal(result.verdict, "unreadable");
+  const none = await runWith({ amount: undefined });
+  assert.ok(!("error" in none));
+  assert.equal(none.verdict, "verified");
 });
 
 test("baseResult: sources[].detail に制御文字が残らない（チェーン上の feedbackURI）", async () => {

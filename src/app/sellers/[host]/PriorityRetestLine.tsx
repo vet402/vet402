@@ -1,4 +1,5 @@
 import Link from "next/link";
+import TrackedLink from "@/components/site/TrackedLink";
 import { parseSellerHostParam } from "@/lib/sellers/host";
 import { PRIORITY_RETEST_PAUSED, priorityRetestPriceLabel } from "@/lib/observatory/priority-retest-price";
 
@@ -8,28 +9,32 @@ const VERDICT_LINE = "Paying does not buy a better verdict. The new purchase can
 /**
  * 売り手頁の有料の優先測り直しの案内（SAFE_PAY C3・2026-12-07 オーナー承認で開いた）。
  * 無料の申し込み（/sellers/plan）が残っていることを同じ行に並べる。値段は priority-retest-price.ts の定数だけを読む。
- * 2026-12-09: 止めている間（PRIORITY_RETEST_PAUSED・priority-retest-price.ts の 1 か所）は止まっている文、再開したら再開後の文
- * （払う前に断る条件・done の根拠・返金の約束・状態を読む口）。paused は試験が両方の文を描くためだけの口。
+ * 2026-12-09: 止めている間（PRIORITY_RETEST_PAUSED・priority-retest-price.ts の 1 か所）は止まっている文、再開したら再開後の文。
  */
 export default function PriorityRetestLine({ host, paused = PRIORITY_RETEST_PAUSED }: { host: string; paused?: boolean }) {
   const safe = parseSellerHostParam(host);
   if (!safe) return null;
+  const planHref = `/sellers/plan?host=${encodeURIComponent(safe)}`;
   const free = (
-    <Link className="underline" href={`/sellers/plan?host=${encodeURIComponent(safe)}`}>
-      The free re-measure request
-    </Link>
+    <TrackedLink className="underline" href={`${planHref}#free-remeasure`} event="seller_plan_click" props={{ target: "seller_page_free_remeasure" }}>
+      Free re-measure requests
+    </TrackedLink>
   );
   if (paused) {
     return (
-      <p className="doc-p mt-4 scroll-mt-24 border border-brand-deep px-4 py-3 font-semibold text-brand-deep" id="priority-re-measure">
-        The one-off paid priority re-measure is paused. No payment is taken for it. Need a sooner re-measure? It is
-        paused while vet402 fixes how it schedules the purchase. {free} stays open. The place ahead of other requests
-        that a seller plan gives is not affected. {VERDICT_LINE}{" "}
-        <Link className="underline" href="/docs/api">
-          API reference
-        </Link>
-        .
-      </p>
+      <>
+        <p className="doc-p mt-4 scroll-mt-24 border border-brand-deep px-4 py-3 font-semibold text-brand-deep" id="priority-re-measure">
+          The one-off paid priority re-measure is paused and takes no payment. {free} stay open, and the place ahead that comes
+          with a seller plan is not affected.
+        </p>
+        <p className="doc-p">
+          {VERDICT_LINE}{" "}
+          <Link className="underline" href="/docs/api">
+            API reference
+          </Link>
+          .
+        </p>
+      </>
     );
   }
   return (

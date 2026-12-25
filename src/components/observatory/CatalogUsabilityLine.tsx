@@ -19,7 +19,7 @@ export function CatalogUsabilityLine({
   return (
     <p className={className}>
       As of {readDate} UTC, the public catalog has {fmt(u.totalOnRecord)}{" "}
-      <MetricGlossaryLink id="totalEndpoints" className="underline" /> on record
+      <MetricGlossaryLink id="totalEndpoints" className="underline" />
       {u.onTemporaryHost != null ? (
         <>
           , including {fmt(u.onTemporaryHost)}{" "}

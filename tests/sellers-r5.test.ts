@@ -215,11 +215,11 @@ test("5: 決済が成立していない行は signed / attempted（paid・bought
   assert.doesNotMatch(html, /bought by the <code>retest<\/code>/);
 });
 
-test("5: 見出しの日付は最新の試行の日で、読み出した時刻は別の行に出す", () => {
+test("5: settled が無いとき h1 に日付は無く、最新試行の日付は別行に出す", () => {
   const d = buildSellerDetail("s.example", [ep("e1")], [proven({ status: "settle_failed", httpStatusPaid: 500, attemptedAt: "2026-09-20T12:00:00Z" })], FETCHED);
   const html = renderToStaticMarkup(createElement(SellerDetailView, { detail: d, page: 1, now: Date.parse(FETCHED), revalidateSec: 300 }));
-  assert.match(html, /<h1[^>]*>s\.example: x402 purchase results on Base, latest attempt 2026-09-20<\/h1>/);
-  assert.match(html, /Latest attempt: 2026-09-20 12:00 UTC\. This page read the ledger at 2026-09-29 04:10 UTC/);
+  assert.match(html, /<h1[^>]*>s\.example: x402 purchase results<\/h1>/);
+  assert.match(html, /Latest attempt on Base: 2026-09-20 12:00 UTC\. This page read the ledger at 2026-09-29 04:10 UTC/);
   assert.doesNotMatch(html, /as of 2026-09-20/);
 });
 

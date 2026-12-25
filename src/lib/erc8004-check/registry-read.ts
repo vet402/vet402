@@ -4,7 +4,6 @@
 // ============================================================
 import { and, eq } from "drizzle-orm";
 import { type Address, decodeEventLog, isAddress, type Hex } from "viem";
-import { getLogsChunked } from "@/lib/chain/chunked-logs";
 import { createDeadline, DeadlineExceededError } from "@/lib/util/deadline";
 import { getLogScanClient, getPublicClient } from "@/lib/chain/client";
 import { ERC8004_ADDRESSES, IDENTITY_REGISTRY_FROM_BLOCK } from "@/lib/chain/config";
@@ -19,6 +18,11 @@ export const ERC8004_CHECK_CHAIN_ID = 8453;
 /** Cap readFeedback probes when resolving feedbackIndex without client. */
 export const RESOLVE_CLIENT_MAX_READS = 25;
 export const RESOLVE_CLIENT_DEADLINE_MS = 8_000;
+
+/** Limits of one search of the past state (reads of getLastIndex plus one getLogs). */
+export const FIND_FEEDBACK_LOG_DEADLINE_MS = 12_000;
+export const FIND_FEEDBACK_MAX_RPC_CALLS = 100;
+const FIND_FEEDBACK_PROBE_COUNT = 7;
 
 export type ResolveClientForIndexResult =
   | { status: "found"; client: Address }
@@ -50,7 +54,22 @@ export type RegistryRpc = {
     abi: unknown;
     functionName: string;
     args: readonly unknown[];
+    blockNumber?: bigint;
   }) => Promise<unknown>;
+  getBlockNumber?: () => Promise<bigint>;
+  getLogs?: (args: {
+    address: `0x${string}`;
+    event: unknown;
+    args: Record<string, unknown>;
+    fromBlock: bigint;
+    toBlock: bigint;
+  }) => Promise<
+    readonly {
+      args?: Record<string, unknown>;
+      blockNumber?: bigint;
+      transactionHash?: Hex;
+    }[]
+  >;
   getTransactionReceipt?: (args: { hash: Hex }) => Promise<{
     blockNumber: bigint;
     logs: readonly {
@@ -63,10 +82,34 @@ export type RegistryRpc = {
 
 export type RegistryReaders = {
   publicClient?: RegistryRpc;
-  logClient?: ReturnType<typeof getLogScanClient>;
+  logClient?: RegistryRpc;
   loadTxHashes?: (chainId: number, agentId: bigint, client: Address) => Promise<readonly Hex[]>;
   getClients?: (agentId: bigint) => Promise<readonly Address[]>;
+  getBlockNumber?: () => Promise<bigint>;
 };
+
+export function isFeedbackIndexOutOfBounds(error: unknown): boolean {
+  if (typeof error !== "object" || error === null) return false;
+  const err = error as { walk?: (fn: (node: unknown) => boolean) => unknown };
+  if (typeof err.walk !== "function") return false;
+  return Boolean(err.walk((node) => {
+    if (typeof node !== "object" || node === null) return false;
+    const n = node as { name?: string; shortMessage?: string; message?: string; reason?: string };
+    if (n.name !== "ContractFunctionRevertedError") return false;
+    const text = `${n.shortMessage ?? ""} ${n.message ?? ""} ${n.reason ?? ""}`.toLowerCase();
+    return text.includes("index out of bounds");
+  }));
+}
+
+function isPreDeployEmptyRead(error: unknown): boolean {
+  const parts: string[] = [];
+  const err = error as { shortMessage?: string; message?: string; details?: string };
+  if (err?.shortMessage) parts.push(err.shortMessage);
+  if (err?.message) parts.push(err.message);
+  if (err?.details) parts.push(String(err.details));
+  const text = parts.join(" ").toLowerCase();
+  return text.includes("returned no data");
+}
 
 export function parseErc8004Chain(raw: string | null): { ok: true; caip: string; chainId: number } | { ok: false } {
   const trimmed = (raw ?? ERC8004_CHECK_CHAIN).trim();
@@ -106,8 +149,9 @@ export async function resolveClientForIndex(
       });
       matches.push(candidate);
       if (matches.length >= 2) return { status: "ambiguous" };
-    } catch {
-      // not this client
+    } catch (error) {
+      if (isFeedbackIndexOutOfBounds(error)) continue;
+      throw error;
     }
   }
   if (matches.length === 1) return { status: "found", client: matches[0] };
@@ -121,17 +165,13 @@ export async function resolveFeedbackIndex(
   clientRpc?: RegistryRpc,
 ): Promise<bigint | null> {
   const rpc: RegistryRpc = clientRpc ?? (getPublicClient(chainId) as RegistryRpc);
-  try {
-    const last = (await rpc.readContract({
-      address: ERC8004_ADDRESSES.reputationRegistry,
-      abi: reputationRegistryAbi,
-      functionName: "getLastIndex",
-      args: [agentId, client],
-    })) as bigint;
-    return last > 0n ? last : null;
-  } catch {
-    return null;
-  }
+  const last = (await rpc.readContract({
+    address: ERC8004_ADDRESSES.reputationRegistry,
+    abi: reputationRegistryAbi,
+    functionName: "getLastIndex",
+    args: [agentId, client],
+  })) as bigint;
+  return last > 0n ? last : null;
 }
 
 export async function readOnChainFeedbackMeta(
@@ -178,36 +218,107 @@ export async function findFeedbackLog(
     const slice = await decodeFeedbackFromTx(rpc, hash, agentId, client, feedbackIndex);
     if (slice) return { kind: "found", log: slice };
   }
-  const logClient = readers?.logClient ?? getLogScanClient(chainId);
-  let logs: {
-    args?: Record<string, unknown>;
-    blockNumber?: bigint;
-    transactionHash?: Hex;
-  }[];
+  return findFeedbackBlock(agentId, client, feedbackIndex, chainId, readers);
+}
+
+/** getLastIndex at one block. With beforeDeployIsZero, the empty answer of a block before the registry existed is 0. */
+async function lastIndexAt(
+  rpc: RegistryRpc,
+  agentId: bigint,
+  client: Address,
+  blockNumber: bigint,
+  beforeDeployIsZero: boolean,
+): Promise<bigint> {
   try {
-    logs = (await getLogsChunked(
-      logClient,
-      {
+    return (await rpc.readContract({
+      address: ERC8004_ADDRESSES.reputationRegistry,
+      abi: reputationRegistryAbi,
+      functionName: "getLastIndex",
+      args: [agentId, client],
+      blockNumber,
+    })) as bigint;
+  } catch (error) {
+    if (beforeDeployIsZero && isPreDeployEmptyRead(error)) return 0n;
+    throw error;
+  }
+}
+
+/**
+ * Finds the NewFeedback log without scanning the chain. getLastIndex(agent, client) only grows, so the first block
+ * where it reaches feedbackIndex is the block that wrote it. "not_found" is said only when the latest state says so.
+ * An answer that contradicts the latest state throws, and the caller reports it as unreadable now.
+ */
+export async function findFeedbackBlock(
+  agentId: bigint,
+  client: Address,
+  feedbackIndex: bigint,
+  chainId: number,
+  readers?: RegistryReaders,
+): Promise<FindFeedbackLogResult> {
+  const rpc: RegistryRpc = readers?.publicClient ?? (getPublicClient(chainId) as RegistryRpc);
+  const logClient: RegistryRpc = readers?.logClient ?? (getLogScanClient(chainId) as RegistryRpc);
+  const getBlockNumber = readers?.getBlockNumber ?? rpc.getBlockNumber?.bind(rpc);
+  if (!getBlockNumber || !logClient.getLogs) throw new Error("erc8004 feedback search: the RPC client is incomplete");
+
+  const expired = () => new DeadlineExceededError("findFeedbackBlock", FIND_FEEDBACK_LOG_DEADLINE_MS);
+  let calls = 0;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const timeUp = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => reject(expired()), FIND_FEEDBACK_LOG_DEADLINE_MS);
+  });
+  timeUp.catch(() => {});
+  /** Runs one round of RPC calls inside the call limit and the time limit of the whole search. */
+  const round = <T>(count: number, run: () => Promise<T>): Promise<T> => {
+    calls += count;
+    if (calls > FIND_FEEDBACK_MAX_RPC_CALLS) return Promise.reject(expired());
+    return Promise.race([run(), timeUp]);
+  };
+
+  try {
+    let hi = await round(1, getBlockNumber);
+    const latest = await round(1, () => lastIndexAt(rpc, agentId, client, hi, false));
+    if (latest < feedbackIndex) return { kind: "not_found" };
+
+    // The block is in (lo, hi].
+    let lo = IDENTITY_REGISTRY_FROM_BLOCK - 1n;
+    while (hi - lo > 1n) {
+      const parts = hi - lo < BigInt(FIND_FEEDBACK_PROBE_COUNT + 1) ? hi - lo : BigInt(FIND_FEEDBACK_PROBE_COUNT + 1);
+      const probes: bigint[] = [];
+      for (let i = 1n; i < parts; i += 1n) probes.push(lo + ((hi - lo) * i) / parts);
+      const values = await round(probes.length, () =>
+        Promise.all(probes.map((block) => lastIndexAt(rpc, agentId, client, block, true))),
+      );
+      const first = values.findIndex((value) => value >= feedbackIndex);
+      if (first === -1) lo = probes[probes.length - 1]!;
+      else {
+        hi = probes[first]!;
+        if (first > 0) lo = probes[first - 1]!;
+      }
+    }
+
+    const logs = await round(1, () =>
+      logClient.getLogs!({
         address: ERC8004_ADDRESSES.reputationRegistry,
         event: NEW_FEEDBACK_EVENT,
         args: { agentId, clientAddress: client },
-        fromBlock: IDENTITY_REGISTRY_FROM_BLOCK,
-        toBlock: "latest",
-      },
-      undefined,
-      2,
-      { deadlineMs: 12_000, delayMs: 0 },
-    )) as typeof logs;
+        fromBlock: hi,
+        toBlock: hi,
+      }),
+    );
+    const log = logs.find(
+      (row) =>
+        toBigInt(row.args?.agentId) === agentId &&
+        String(row.args?.clientAddress).toLowerCase() === client.toLowerCase() &&
+        toBigInt(row.args?.feedbackIndex) === feedbackIndex,
+    );
+    if (!log) throw new Error(`erc8004 feedback search: block ${hi} has no log for an index the registry reports`);
+    return { kind: "found", log: logSliceFromArgs(client, log) };
   } catch (error) {
     if (error instanceof DeadlineExceededError) return { kind: "deadline" };
     throw error;
+  } finally {
+    clearTimeout(timer);
   }
-  for (const log of logs) {
-    const idx = toBigInt(log.args?.feedbackIndex);
-    if (idx !== feedbackIndex) continue;
-    return { kind: "found", log: logSliceFromArgs(client, log) };
-  }
-  return { kind: "not_found" };
 }
 
 async function decodeFeedbackFromTx(

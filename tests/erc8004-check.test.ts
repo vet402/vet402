@@ -8,8 +8,9 @@ import { TransactionReceiptNotFoundError, keccak256, pad, toBytes, type Address,
 import { STELLAR_USDC_ISSUER } from "@/lib/observatory/stellar402-payer";
 import type { StellarHorizonReader } from "@/lib/observatory/settlement-verify-stellar";
 import { ARC_CHAIN, ARBITRUM_CHAIN, BASE_USDC } from "@/lib/observatory/x402-payer";
-import { hashFeedbackBody } from "@/lib/erc8004-check/feedback-uri";
+import { hashFeedbackBody, proofAmountFieldStated } from "@/lib/erc8004-check/feedback-uri";
 import type { FeedbackLogSlice } from "@/lib/erc8004-check/registry-read";
+import { comparePaymentAmount } from "@/lib/erc8004-check/compare";
 import { runErc8004Check } from "@/lib/erc8004-check/run-check";
 
 delete process.env.DATABASE_URL;
@@ -207,6 +208,19 @@ function weeklyRollupJson(
 }
 
 const PAYER = "0xcccccccccccccccccccccccccccccccccccccccc";
+
+test("proofOfPayment with no amount (the ERC-8004 fields) → verified, amount unknown", async () => {
+  const body = feedbackJson({ txHash: TX, chainId: "8453", fromAddress: CLIENT, toAddress: PAYEE });
+  const deps = {
+    ...baseDeps(makeLogSlice(body)),
+    paymentReaders: evmPaymentReader(PAYEE, CLIENT) as unknown as import("@/lib/payment-proof/chain").PaymentProofReaders,
+  };
+  const result = await runErc8004Check({ agentId: "94639", client: CLIENT, feedbackIndex: "1" }, deps);
+  assert.ok(!("error" in result));
+  assert.equal(result.checks.amount, "unknown");
+  assert.equal(result.verdict, "verified");
+  assert.equal(result.reasons, undefined);
+});
 
 test("verified_payment_unlinked_client — weekly rollup delivered tx first", async () => {
   const body = weeklyRollupJson([
@@ -533,6 +547,125 @@ test("verified_payment_unlinked_client — Stellar tx と EVM client（払い手
   assert.equal(result.verdict, "verified_payment_unlinked_client");
   assert.equal(result.checks.tx_exists, "pass");
   assert.equal(result.checks.from_matches_client, "unknown");
+});
+
+test("runErc8004Check — 非 JSON 本文は unreadable（no_proof にしない）", async () => {
+  const raw = "proofOfPayment={broken";
+  const result = await runErc8004Check(
+    { agentId: "94639", client: CLIENT, feedbackIndex: "1" },
+    baseDeps(makeLogSlice(raw)),
+  );
+  assert.ok(!("error" in result));
+  assert.equal(result.verdict, "unreadable");
+  assert.equal(result.unreadable_reason, "feedback_uri_unreadable");
+});
+
+test("runErc8004Check — data: の未知 enc= は unreadable", async () => {
+  const json = feedbackJson({ txHash: TX, chain: "eip155:8453", fromAddress: CLIENT, toAddress: PAYEE });
+  const payload = Buffer.from(json, "utf8").toString("base64");
+  const uri = `data:application/json;enc=brotli;base64,${payload}`;
+  const slice = { ...makeLogSlice(json), feedbackURI: uri, feedbackHash: hashFeedbackBody(json) };
+  const result = await runErc8004Check(
+    { agentId: "94639", client: CLIENT, feedbackIndex: "1" },
+    {
+      ...baseDeps(slice),
+      fetchFeedbackUri: async () => {
+        throw new Error("unsupported_encoding");
+      },
+    },
+  );
+  assert.ok(!("error" in result));
+  assert.equal(result.verdict, "unreadable");
+  assert.equal(result.unreadable_reason, "feedback_uri_unreadable");
+});
+
+test("runErc8004Check — 取引なし・鎖の記載なし → tx_exists unknown", async () => {
+  const body = feedbackJson({ txHash: TX, fromAddress: CLIENT, toAddress: PAYEE, amount: "10000" });
+  const result = await runErc8004Check(
+    { agentId: "94639", client: CLIENT, feedbackIndex: "1" },
+    {
+      ...baseDeps(makeLogSlice(body)),
+      paymentReaders: evmPaymentReaderMulti(new Map([[8453, "missing"]])) as unknown as import("@/lib/payment-proof/chain").PaymentProofReaders,
+    },
+  );
+  assert.ok(!("error" in result));
+  assert.equal(result.checks.tx_exists, "unknown");
+  assert.equal(result.verdict, "unreadable");
+  assert.equal(result.unreadable_reason, "payment_tx_unreadable");
+});
+
+test("runErc8004Check — 取引なし・鎖あり → tx_exists fail", async () => {
+  const body = feedbackJson({ txHash: TX, chain: "eip155:8453", fromAddress: CLIENT, toAddress: PAYEE, amount: "10000" });
+  const result = await runErc8004Check(
+    { agentId: "94639", client: CLIENT, feedbackIndex: "1" },
+    {
+      ...baseDeps(makeLogSlice(body)),
+      paymentReaders: evmPaymentReaderMulti(new Map([[8453, "missing"]])) as unknown as import("@/lib/payment-proof/chain").PaymentProofReaders,
+    },
+  );
+  assert.ok(!("error" in result));
+  assert.equal(result.checks.tx_exists, "fail");
+  assert.equal(result.verdict, "mismatch");
+});
+
+test("proofAmountFieldStated — 数値 0 は stated", () => {
+  const body = feedbackJson({ txHash: TX, chain: "eip155:8453", fromAddress: CLIENT, toAddress: PAYEE, amount: 0 });
+  assert.ok(proofAmountFieldStated(JSON.parse(body)));
+  assert.equal(
+    comparePaymentAmount({
+      network: "eip155:8453",
+      paymentKind: "evm",
+      tokenTri: "pass",
+      proofAmount: 0,
+      readAmount: "0",
+      readAsset: BASE_USDC,
+      proofAsset: "USDC",
+    }),
+    "pass",
+  );
+});
+
+test("runErc8004Check — Stellar・索引なし・宛先不一致は payment_recipient_unverified", async () => {
+  const wrongTo = `G${"D".repeat(55)}`;
+  const horizon = stellarHorizonFake();
+  const body = feedbackJson({
+    txHash: STELLAR_TX,
+    chain: "stellar:pubnet",
+    fromAddress: STELLAR_FROM,
+    toAddress: STELLAR_TO,
+    amount: "100000",
+    asset: `USDC:${STELLAR_USDC_ISSUER}`,
+  });
+  const targets = { ...defaultPayTargets, vet402IndexedPayTo: false };
+  const result = await runErc8004Check(
+    { agentId: "94639", client: CLIENT, feedbackIndex: "1" },
+    {
+      ...baseDeps(makeLogSlice(body)),
+      resolvePayTargets: async () => targets,
+      paymentReaders: {
+        stellar: async () => ({
+          ...horizon,
+          operations: async () => ({
+            _embedded: {
+              records: [
+                {
+                  type: "payment",
+                  from: STELLAR_FROM,
+                  to: wrongTo,
+                  amount: "0.0100000",
+                  asset_type: "credit_alphanum4",
+                  asset_code: "USDC",
+                  asset_issuer: STELLAR_USDC_ISSUER,
+                },
+              ],
+            },
+          }),
+        }),
+      } as unknown as import("@/lib/payment-proof/chain").PaymentProofReaders,
+    },
+  );
+  assert.ok(!("error" in result));
+  assert.equal(result.verdict, "payment_recipient_unverified");
 });
 
 test("llms.txt・docs・openapi に erc8004/check がある", () => {

@@ -45,6 +45,7 @@ export const LAYER_ROWS = {
   seller_refunded_failures: r("l1", null),
   l2_conform: r("l2", "pass"),
   l2_conform_no_required_keys: r("l2", "pass"),
+  l2_conform_binary_media: r("l2", "pass"),
   l2_undeclared: r("l2", "not_applicable"),
   l2_not_checked: r("l2", "unverified"),
   l2_mismatch: r("l2", "fail"),

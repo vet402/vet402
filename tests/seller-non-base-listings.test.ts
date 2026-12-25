@@ -6,7 +6,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { SellerNonBaseListingsSection } from "@/components/site/sellers/SellersViews";
 import {
   buildSellerOtherChains,
-  sellerLastBoughtAtWithOtherChains,
+  sellerLastBoughtHeadline,
   sellerNonBaseListings,
 } from "@/lib/sellers/board";
 import type { SellerRowFacts } from "@/lib/sellers/fix-modes";
@@ -51,11 +51,22 @@ test("only listings whose catalog and purchase are both outside Base are added",
 
 test("the title date is the newest settled purchase, and an unsettled newer row does not move it", () => {
   const extra = sellerNonBaseListings(other);
-  assert.equal(sellerLastBoughtAtWithOtherChains("2026-09-16T00:01:31Z", extra), "2026-12-11T13:32:08Z");
-  assert.equal(sellerLastBoughtAtWithOtherChains(null, extra), "2026-12-11T13:32:08Z");
-  assert.equal(sellerLastBoughtAtWithOtherChains("2026-09-16T00:01:31Z", []), "2026-09-16T00:01:31Z");
-  const failedOnly = sellerNonBaseListings(other).filter((l) => l.endpointId === "s2");
-  assert.equal(sellerLastBoughtAtWithOtherChains("2026-09-16T00:01:31Z", failedOnly), "2026-09-16T00:01:31Z");
+  const base = {
+    listings: [],
+    cacheView: {
+      listingsTotal: 0,
+      headline: { at: null, chain: null },
+      otherChainSummary: null,
+      deliveryCalendar: null,
+      lastBoughtAt: "2026-09-16T00:01:31Z",
+      lastBoughtChain: "Base",
+    },
+  };
+  assert.deepEqual(sellerLastBoughtHeadline(base, extra), { at: "2026-12-11T13:32:08Z", chain: "Solana" });
+  assert.deepEqual(sellerLastBoughtHeadline({ listings: [] }, extra), { at: "2026-12-11T13:32:08Z", chain: "Solana" });
+  assert.deepEqual(sellerLastBoughtHeadline(base, []), { at: "2026-09-16T00:01:31Z", chain: "Base" });
+  const failedOnly = extra.filter((l) => l.endpointId === "s2");
+  assert.deepEqual(sellerLastBoughtHeadline(base, failedOnly), { at: "2026-09-16T00:01:31Z", chain: "Base" });
 });
 
 test("the section names the chain, links the record, shows HTTP 500, and is absent when empty", () => {
@@ -71,5 +82,5 @@ test("the section names the chain, links the record, shows HTTP 500, and is abse
 test("the Base seller page renders the section and uses it in the title", () => {
   const src = readFileSync("src/app/sellers/[host]/page.tsx", "utf8");
   assert.match(src, /<SellerNonBaseListingsSection host=\{detail\.host\} listings=\{nonBaseListings\} \/>/);
-  assert.match(src, /sellerLastBoughtAtWithOtherChains\(/);
+  assert.match(src, /sellerLastBoughtHeadline\(detail, nonBaseListings\)/);
 });

@@ -15,21 +15,30 @@ export const HOME_CHECK_BUTTON = "Check a seller";
 /** Show the 17,000+ sentence only when the public settled-purchase count is at least this. */
 export const HOME_SETTLED_CLAIM_MIN = 17_000;
 
-export const HOME_BODY_WITH_COUNT =
-  "vet402 has paid x402 sellers 17,000+ times with its own money. Before your agent pays, match a delivered API.";
-
 export const HOME_BODY_WITHOUT_COUNT =
   "vet402 has paid x402 sellers with its own money. Before your agent pays, match a delivered API.";
 
+/** Rounds down to the latest thousand for the hero claim (e.g. 18,160 → 18,000+). */
+export function settledPurchaseClaimLabel(settled: number): string {
+  const floored = Math.floor(settled / 1000) * 1000;
+  return `${floored.toLocaleString("en-US")}+`;
+}
+
+/** Body copy when the settled count is exactly at the minimum qualifying threshold (17,000). */
+export const HOME_BODY_WITH_COUNT =
+  `vet402 has paid x402 sellers ${settledPurchaseClaimLabel(HOME_SETTLED_CLAIM_MIN)} times with its own money. Before your agent pays, match a delivered API.`;
+
 /**
  * Static fallback with no count. The page, the meta description, and the share image
- * call homeBodyForSettledCount so 17,000+ appears only when the public count qualifies.
+ * call homeBodyForSettledCount so the thousands claim appears only when the public count qualifies.
  */
 export const HOME_OG_DESCRIPTION = HOME_BODY_WITHOUT_COUNT;
 
 export const HOME_OG_IMAGE_ALT = `${HOME_OG_TITLE} ${HOME_OG_DESCRIPTION}`;
 
 export function homeBodyForSettledCount(settled: number | null): string {
-  if (settled !== null && Number.isFinite(settled) && settled >= HOME_SETTLED_CLAIM_MIN) return HOME_BODY_WITH_COUNT;
+  if (settled !== null && Number.isFinite(settled) && settled >= HOME_SETTLED_CLAIM_MIN) {
+    return `vet402 has paid x402 sellers ${settledPurchaseClaimLabel(settled)} times with its own money. Before your agent pays, match a delivered API.`;
+  }
   return HOME_BODY_WITHOUT_COUNT;
 }

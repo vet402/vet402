@@ -17,6 +17,7 @@ import {
 import { SITE_URL } from "@/lib/site-url";
 import { safeJsonLd } from "@/lib/util/json-ld";
 import TrackView from "@/components/site/TrackView";
+import TrackedLink from "@/components/site/TrackedLink";
 import {
   MIN_CONSECUTIVE_FAILS_TO_PUBLISH,
 } from "@/lib/observatory/l0-probe";
@@ -908,9 +909,9 @@ export default async function ObservatoryMethodologyPage() {
           <strong>Seller requests and paid re-measures.</strong> Two other paths change when a listing is
           bought, and neither changes what is recorded. A seller can ask for a one-time re-purchase (free,
           from{" "}
-          <Link href="/sellers/plan" className="underline">
+          <TrackedLink href="/sellers/plan" event="seller_plan_click" props={{ target: "methodology" }} className="underline">
             /sellers/plan
-          </Link>
+          </TrackedLink>
           ). An accepted request is checked in at{" "}
           <code>src/lib/observatory/seller-retest-requests.ts</code> and bought once, in its own lane of the L1
           run, at most {SELLER_RETEST_MAX_PER_RUN.toString()} requests per run. Anyone can also pay{" "}
@@ -1238,7 +1239,9 @@ export default async function ObservatoryMethodologyPage() {
           <code>error</code>), and a row bought from an unlisted wallet are never counted against the seller. A row with no HTTP answer names no
           result URL and is not fetched. The ledger export carries the same per row with{" "}
           <code>?include=async_result</code>: <code>result_unseen</code> (<code>true</code> or <code>false</code> on settled
-          rows) and <code>async_result</code> (the bucket, on settled <code>202</code> rows).
+          rows) and <code>async_result</code> (the bucket, on settled <code>202</code> rows).{" "}
+          <code>?include=endpoint_id</code>: <code>endpoint_id</code> (the listing id for the purchase, same as{" "}
+          <code>/observatory/e/&lt;id&gt;</code>).
         </p>
         <h3 className="doc-p font-semibold" id="delivery-values">
           Delivery values on settled rows (since 2026-11-15)

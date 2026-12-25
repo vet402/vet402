@@ -14,6 +14,7 @@
 // 2026-10-21: otherChain に payloadNonEmpty を足したので detail は v5（空の本文を届いたに数えない）。
 // 2026-10-21: 他チェーンは Base の件数に混ぜず、txHash を欄のリンクに使うので detail は v6。
 // 2026-11-29: 大きな売り手向けに listings を Data Cache の上限以下に切り詰める（detail は v7）。
+// 2026-12-25: last bought は cache に at と chain の組（lastBoughtChain）。鍵は v8。
 // 2026-11-03: 一覧の totals に sellerRequestListings を足したので board は v4。
 // ============================================================
 import { cache } from "react";
@@ -63,7 +64,7 @@ export const getSellerDetailCached: (host: string) => Promise<SellerDetail | nul
     const { buildSellerDetailCacheViewWithReputation } = await import("./seller-detail-cache-view");
     return trimSellerDetailForDataCache(full, buildSellerDetailCacheViewWithReputation(full));
   },
-  ["sellers:detail:v7"],
+  ["sellers:detail:v8"],
   { revalidate: PUBLIC_READ_REVALIDATE, tags: ["observatory"] },
 );
 

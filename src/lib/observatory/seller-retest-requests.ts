@@ -1419,6 +1419,20 @@ export const SELLER_RETEST_REQUESTS: readonly SellerRetestRequest[] = [
     amountUnits: "20000",
     sendDeclaredQuery: false,
   },
+  // 無料の測り直し（seller_retest・2026-12-24 12:48Z host=output-verification.agendamcp.dpdns.org）。目録に無い。
+  // 402 は 2026-12-24 23:5x UTC に未払いで読んだ。本文は相手の 402（bazaar）にある架空の見本そのまま。
+  {
+    id: "agenda-2026-12-24-output-verification",
+    requestedOn: "2026-12-24",
+    sellerDomain: "output-verification.agendamcp.dpdns.org",
+    url: "https://output-verification.agendamcp.dpdns.org/v1/agent-output/verification",
+    method: "POST",
+    body: '{"claims":[{"claim_id":"c1","claim":"Fictional report says 120 participants.","support_level":"direct","evidence_ids":["e1"],"supporting_quotes":[{"evidence_id":"e1","quote":"120 participants"}]}],"evidence":[{"evidence_id":"e1","name":"Synthetic source excerpt","source_type":"official_document","content":"102 participants"}]}',
+    network: BASE_CAIP2,
+    payTo: "0x5b5296A3a7bAc0F5F096F93b60C1c121f2e5c663",
+    expiresOn: "2027-01-24",
+    amountUnits: "10000",
+  },
 ];
 
 /** テスト専用の短いリスト（本番依頼と同じ規則・模擬ホスト・9 件）。 */

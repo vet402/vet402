@@ -8,6 +8,7 @@ import {
   homeVerdictSource,
   mcpPromptCopySource,
   navCheckClickSource,
+  sellerPlanClickSource,
   waitlistSubmitSource,
 } from "@/lib/site/event-sources";
 import {
@@ -111,6 +112,10 @@ export async function POST(request: NextRequest) {
     source = id;
   } else if (event === "mcp_html_redirect") {
     source = "direct";
+  } else if (event === "seller_plan_click") {
+    const placement = sellerPlanClickSource(refRaw);
+    if (!placement) return new NextResponse(null, { status: 204, headers: { "cache-control": "no-store" } });
+    source = placement;
   } else {
     let refHost: string | undefined;
     if (refRaw && /^[a-z0-9.-]+$/i.test(refRaw)) refHost = refRaw;

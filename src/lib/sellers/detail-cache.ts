@@ -8,11 +8,11 @@ import type { DeliveryCalendar } from "./delivery-calendar";
 import { buildDeliveryCalendar } from "./delivery-calendar";
 import {
   sellerHeadline as headlineFromListings,
-  sellerLastBoughtAt,
+  sellerLastBoughtHeadline,
   type SellerDetail,
   type SellerListing,
+  type SellerDetailCacheView,
 } from "./board";
-import type { SellerDetailCacheView } from "./board";
 /** Listings per page on /sellers/[host] (same as SellersViews SELLER_LISTINGS_PAGE_SIZE). */
 export const SELLER_DETAIL_LISTINGS_PAGE_SIZE = 5;
 
@@ -58,7 +58,10 @@ export function buildSellerDetailCacheViewBase(full: SellerDetail): SellerDetail
     headline: headlineFromListings(full),
     otherChainSummary: otherChainSummaryLine(full.listings),
     deliveryCalendar: deliveryCalendarOf(full),
-    lastBoughtAt: sellerLastBoughtAt({ listings: full.listings }),
+    ...(() => {
+      const bought = sellerLastBoughtHeadline(full);
+      return { lastBoughtAt: bought.at, lastBoughtChain: bought.chain };
+    })(),
   };
 }
 

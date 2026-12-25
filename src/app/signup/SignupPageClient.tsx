@@ -65,6 +65,7 @@ const SAMPLE_WALLET = "0xd8da6bf26964af9d7eed9e03e53415d37aa96045";
 
 type SignupPageClientProps = {
   keylessDailySuccessFragment: string | null;
+  keylessDailyPreface: string | null;
   keylessDailyNote?: ReactNode;
   /** 日の上限の get_key_url の ?ref=（2026-12-13）。隠し欄で Server Action へ送る。数えるだけ。 */
   limitRef?: string;
@@ -72,7 +73,7 @@ type SignupPageClientProps = {
   origin: string;
 };
 
-export default function SignupPageClient({ keylessDailySuccessFragment, keylessDailyNote, limitRef, origin }: SignupPageClientProps) {
+export default function SignupPageClient({ keylessDailySuccessFragment, keylessDailyPreface, keylessDailyNote, limitRef, origin }: SignupPageClientProps) {
   const [inviteCode, setInviteCode] = useState("");
   const [inviteRequired, setInviteRequired] = useState(false);
   // 2026-08-06 (L5 legal review): explicit clickwrap consent — an unticked-by-
@@ -239,14 +240,16 @@ export default function SignupPageClient({ keylessDailySuccessFragment, keylessD
 
         {/* 2026-07-27 growth施策(週次)の見出しはスコアだけを入口にしていた。
             2026-10-21 A-07: 無料鍵は受取人スコア、リソース判定は鍵なし、の2文。
-            2026-12-08 UI 監査 P1-3: 360 幅で Email 欄が1画面目に入るよう、前置きは1行。
+            2026-12-25: 見出しと前置きは、サーバーから呼ぶ人が鍵で得る物を先に言う。鍵なしの説明はフォームの後に残す。
+            2026-12-08 UI 監査 P1-3: 360 幅で Email 欄が1画面目に入るよう、前置きは短く。
             鍵なしの説明・日次の上限・利用者の条件はフォームの後へ。
             ダッシュは使わない。eyebrow の "Vouch" は削除済み。 */}
         <h1 className="page-title mt-8 max-w-[42ch]">
-          Get a free API key for keyed calls. Checking a seller needs no key.
+          Get a free API key for calls from your server.
         </h1>
         <p className="mx-auto mt-3 max-w-[56ch] text-center text-brand-lift" data-testid="signup-preface">
-          Free: {FREE_MONTHLY_SCORE_LOOKUPS} keyed calls a month. No card.
+          Free: {FREE_MONTHLY_SCORE_LOOKUPS} keyed calls a month.
+          {keylessDailyPreface ? ` ${keylessDailyPreface}` : null} No card.
         </p>
       {/* 2026-08-06 (UX audit item 7): this form now submits with or without
           JavaScript. The Server Action is the form's action, the inputs carry
@@ -411,8 +414,10 @@ export default function SignupPageClient({ keylessDailySuccessFragment, keylessD
       </form>
 
       <p className="mx-auto mt-6 max-w-[56ch] text-center text-brand-lift">
+        <code>POST /api/v1/check/batch</code> needs a key. It checks up to 100 URLs in one request, and
+        each valid item counts as one keyed call.
         A key spends the monthly quota on keyed calls, including a decision sent with the key.
-        Seller checks need no key. The observatory, a resource decision, and payee lookup stay public without one.{" "}
+        Seller checks need no key, one URL at a time. The observatory, a resource decision, and payee lookup stay public without one.{" "}
         <Link href="/observatory/methodology" className="doc-link">
           How a measurement is counted
         </Link>

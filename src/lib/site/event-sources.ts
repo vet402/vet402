@@ -74,6 +74,25 @@ export function waitlistFailureKind(status: number | null): WaitlistFailureKind 
  * Stored `source` for waitlist_submit_ok (`<interest>`) and waitlist_submit_failed (`<interest>.<kind>`).
  * Anything else (an email, a host, free text) returns null and the event is dropped.
  */
+/** seller_plan_click: placement names only (never a host). */
+export const SELLER_PLAN_CLICK_PLACEMENTS = new Set([
+  "internal",
+  "seller_page_plan",
+  "seller_page_free_remeasure",
+  "seller_page_active_next",
+  "sellers_index",
+  "pricing",
+  "methodology_l1",
+  "methodology",
+  "rely_facts",
+]);
+
+export function sellerPlanClickSource(raw: string | null | undefined): string | null {
+  const s = (raw ?? "").trim().toLowerCase();
+  if (!SELLER_PLAN_CLICK_PLACEMENTS.has(s)) return null;
+  return s;
+}
+
 export function waitlistSubmitSource(event: string, raw: string | null | undefined): string | null {
   const s = (raw ?? "").trim().toLowerCase();
   if (event === "waitlist_submit_ok") return WAITLIST_FORM_INTEREST_SET.has(s) ? s : null;

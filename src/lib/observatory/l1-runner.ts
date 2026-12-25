@@ -230,7 +230,22 @@ import {
   type MppxCharge,
 } from "./mpp-payer";
 // L2（宣言との一致）の判定と、支払い付き応答の本文の読み取り上限（2026-09-29・l2-check.ts）。
-import { L1_BODY_OVER_CAP_REASON, L1_PAID_BODY_CAP_BYTES, checkL2Detailed as checkL2DetailedImpl, legacyL2SchemaOf, liveOutputExampleHash, liveOutputExampleOf, liveOutputSchemaOf, paidBodyReadOf, type L2Detail, type LiveOutputExampleShadow } from "./l2-check";
+import {
+  L1_BODY_OVER_CAP_REASON,
+  L1_PAID_BODY_CAP_BYTES,
+  binaryMediaTypeFromCatalog,
+  checkL2Detailed as checkL2DetailedImpl,
+  checkL2WithBinaryDeclaration,
+  legacyL2SchemaOf,
+  liveBinaryMediaTypeOf,
+  liveOutputExampleHash,
+  liveOutputExampleOf,
+  liveOutputSchemaOf,
+  paidBodyReadOf,
+  type CheckL2WithBinaryDeclarationResult,
+  type L2Detail,
+  type LiveOutputExampleShadow,
+} from "./l2-check";
 import {
   buildSellerRetestCandidate,
   claimSellerRequestAuthSlot,
@@ -6096,7 +6111,12 @@ async function purchaseOne(input: {
           liveOutputSchema = null;
         }
       }
-      const d = checkL2Detailed(
+      const liveBinaryMt =
+        !isTempo
+          ? liveBinaryMediaTypeOf({ bodyText: firstBody, headers: first.headers })
+          : null;
+      const catalogBinaryMt = binaryMediaTypeFromCatalog(candidate.declaredSchema);
+      const d0 = checkL2Detailed(
         candidate.declaredSchema,
         paidBody,
         contentType,
@@ -6104,15 +6124,42 @@ async function purchaseOne(input: {
         liveOutputExample,
         liveOutputSchema,
       );
-      l2Schema = d.status;
+      let d: CheckL2WithBinaryDeclarationResult = d0;
+      if (d0.status === "no_declaration" && (liveBinaryMt || catalogBinaryMt)) {
+        const binaryMt = liveBinaryMt ?? catalogBinaryMt;
+        const binarySource = liveBinaryMt ? "live_402" : "catalog";
+        d = checkL2WithBinaryDeclaration(
+          candidate.declaredSchema,
+          paidBody,
+          contentType,
+          paidBodyRead.incomplete,
+          liveOutputExample,
+          liveOutputSchema,
+          binaryMt,
+          binarySource,
+        );
+      }
+      const binaryOnly = d0.status === "no_declaration" && d !== d0;
+      if (d.status === "match" && !binaryOnly) {
+        l2Schema = d.status;
+      } else if (binaryOnly) {
+        l2Schema = d.status === "match" ? "match" : "no_declaration";
+      } else {
+        l2Schema = d.status;
+      }
+      const declSrc =
+        d.status === "mismatch" && (d.declarationSource === "live_402" || d.declarationSource === "catalog")
+          ? { declarationSource: d.declarationSource }
+          : d.status === "match" && d.declarationSource
+            ? { declarationSource: d.declarationSource }
+            : {};
       l2Detail = {
-        missing: d.missing,
+        missing: d.status === "mismatch" ? d.missing : [],
         declarationHash: d.declarationHash,
         responseHash: d.responseHash,
-        reason: d.reason,
-        ...(d.status === "mismatch" && (d.declarationSource === "live_402" || d.declarationSource === "catalog")
-          ? { declarationSource: d.declarationSource }
-          : {}),
+        reason: l2Schema === "no_declaration" && binaryOnly && d.status !== "match" ? d.reason : d.status === "mismatch" ? d.reason : l2Schema === "match" ? null : d.reason,
+        ...declSrc,
+        ...(d.binary ? { binary: d.binary } : {}),
       };
       if (liveOutputExample) {
         // 影は購入の記録を落とさない（点検 3 周目 低）。l2_schema は上の d のまま。

@@ -664,6 +664,226 @@ test("付け先の決まらない行が窓の中にあれば、数は比べず�
   assert.ok(checks.some((c) => c.rule === "evidence_in_ledger" && c.ok));
 });
 
+function duplicateSameNetworkPair(): { a: ListingInput; b: ListingInput; l0: Record<string, string>[]; ledger: Record<string, string>[] } {
+  const sharedKey = "agents.example/x/user/posts";
+  const a = listing(1, "allow", ["delivered"]);
+  const b = listing(2, "allow", ["delivered"]);
+  const idA = "11111111-1111-4111-8111-111111111111";
+  const idB = "22222222-2222-4222-8222-222222222222";
+  assert.ok(a.decision.ok === true && a.ledgerRows.ok === true && a.l0Row.ok === true && a.sellersRow.ok === true);
+  assert.ok(b.decision.ok === true && b.ledgerRows.ok === true && b.l0Row.ok === true && b.sellersRow.ok === true);
+  const patch = (x: ListingInput, id: string) => {
+    assert.ok(x.decision.ok === true && x.ledgerRows.ok === true && x.l0Row.ok === true && x.sellersRow.ok === true);
+    x.resourceKey = sharedKey;
+    x.observatoryId = id;
+    x.l0Row.value.resource_key = sharedKey;
+    x.l0Row.value.endpoint_id = id;
+    x.sellersRow.value.resource_key = sharedKey;
+    x.sellersRow.value.endpoint_id = id;
+    x.ledgerRows.value.forEach((r) => {
+      r.resource_key = sharedKey;
+    });
+    x.decision.value.subject = { ...x.decision.value.subject, observatory_id: id, canonical_url: `https://${sharedKey}` };
+  };
+  patch(a, idA);
+  patch(b, idB);
+  const l0 = [a.l0Row.value, b.l0Row.value];
+  for (const x of [a, b]) {
+    assert.ok(x.ledgerRows.ok === true);
+    x.ledgerRows.value.forEach((r) => {
+      r.endpoint_id = x.observatoryId;
+    });
+  }
+  const ledger = [
+    ...a.ledgerRows.value,
+    {
+      attempted_at: "2026-09-21T12:00:00Z",
+      resource_key: sharedKey,
+      network: "eip155:8453",
+      status: "settled",
+      tx_hash: "0x" + "c".repeat(64),
+      http_status_paid: "200",
+      l2_schema: "no_declaration",
+      held_reason: "",
+      confirmed_units: "5000",
+      purchase_id: "p-sibling",
+      endpoint_id: idB,
+    },
+  ];
+  const header = ["endpoint_id"];
+  const idx = buildLedgerIndex({ l0, ledger, ledgerColumnNames: header });
+  for (const x of [a, b]) {
+    assert.ok(x.sellersRow.ok === true);
+    const placed = idx.rowsOf(x, x.sellersRow.value.purchase_id);
+    x.ledgerRows = { ok: true, value: placed.rows };
+    x.ledgerUnplaced = placed.unplaced;
+  }
+  return { a, b, l0, ledger };
+}
+
+test("掲載が2つ（同じ resource_key と network）: endpoint_id で行が1つずつ付き数の比較は緑", () => {
+  const { a } = duplicateSameNetworkPair();
+  assert.ok(a.decision.ok === true);
+  assert.equal(a.decision.value.facts!.l1!.n_settled, 1);
+  assert.ok(a.ledgerRows.ok === true);
+  assert.equal(a.ledgerRows.value.filter((r) => Number(r.confirmed_units) > 0).length, 1);
+  const { checks, skips } = compareListing(a, registry());
+  assert.ok(!skips.some((s) => s.rule === "n_settled_vs_ledger"));
+  assert.ok(checks.some((c) => c.rule === "n_settled_vs_ledger" && c.ok));
+  assert.ok(checks.some((c) => c.rule === "n_attempts_vs_ledger" && c.ok));
+});
+
+test("本番と同じ形: L0 は9d55a7ec 1行・台帳は同じ resource_key と network の settle_failed が2行（endpoint_id で別掲載）", () => {
+  const idA = "9d55a7ec-c176-4e74-b7bf-4470cbe1ecd2";
+  const idB = "15cba560-6d9e-47b3-ad37-65871aab5422";
+  const key = "agents.aigora.org/x/user/posts";
+  const net = "eip155:42220";
+  const atA = "2026-09-20T18:01:32Z";
+  const atB = "2026-09-19T00:01:20Z";
+  const l0 = [
+    {
+      endpoint_id: idA,
+      resource_key: key,
+      network: net,
+      listed: "true",
+      published_verdict: "pass",
+      latest_probe_verdict: "pass",
+      last_probed_at: "2026-09-29T04:40:00Z",
+    },
+  ];
+  const ledger = [
+    {
+      attempted_at: atA,
+      resource_key: key,
+      network: net,
+      status: "settle_failed",
+      confirmed_units: "0",
+      purchase_id: "ab59af4f-9010-4efd-a210-b3febeda4381",
+      endpoint_id: idA,
+    },
+    {
+      attempted_at: atB,
+      resource_key: key,
+      network: net,
+      status: "settle_failed",
+      confirmed_units: "0",
+      purchase_id: "4a9caccc-f4e9-4e43-a65d-539a4f17ee67",
+      endpoint_id: idB,
+    },
+  ];
+  const placed = buildLedgerIndex({ l0, ledger, ledgerColumnNames: ["endpoint_id", "status"] }).rowsOf(
+    { observatoryId: idA, resourceKey: key, network: net },
+    "ab59af4f-9010-4efd-a210-b3febeda4381",
+  );
+  assert.equal(placed.rows.length, 1);
+  assert.equal(placed.rows[0]!.endpoint_id, idA);
+  assert.deepEqual(placed.unplaced, []);
+  const x = listing(1, "warn_vet402", ["l1_failure"]);
+  assert.ok(x.decision.ok === true && x.l0Row.ok === true && x.mcp.ok === true);
+  x.resourceKey = key;
+  x.observatoryId = idA;
+  x.network = net;
+  x.l0Row = { ok: true, value: l0[0]! };
+  x.decision.value.subject = { ...x.decision.value.subject, observatory_id: idA, canonical_url: `https://${key}` };
+  x.mcp = { ok: true, value: { ...x.mcp.value, measurement: structuredClone(x.decision.value) } };
+  x.decision.value.facts!.l1!.n_attempts = 1;
+  x.decision.value.facts!.l1!.n_settled = 0;
+  x.decision.value.facts!.l1!.last_attempt_at = atA;
+  x.ledgerRows = { ok: true, value: placed.rows };
+  x.ledgerUnplaced = placed.unplaced;
+  const { checks, skips } = compareListing(x, registry());
+  assert.ok(!skips.some((s) => s.rule === "n_attempts_vs_ledger"), JSON.stringify(skips));
+  assert.ok(checks.some((c) => c.rule === "n_attempts_vs_ledger" && c.ok));
+});
+
+test("掲載が2つでも判定が食い違えば赤のまま", () => {
+  const { b } = duplicateSameNetworkPair();
+  assert.ok(b.decision.ok === true && b.mcp.ok === true);
+  b.mcp = { ok: true, value: { ...b.mcp.value, measurement: { ...b.mcp.value.measurement, recommendation: "BLOCK" } } };
+  const bad = compareListing(b, registry()).checks.filter((c) => !c.ok);
+  assert.ok(bad.some((c) => c.rule === "mcp_same_recommendation"));
+});
+
+test("掲載が1つで数が食い違えば赤のまま", () => {
+  const x = listing(1, "allow", ["delivered"]);
+  assert.ok(x.decision.ok === true && x.ledgerRows.ok === true);
+  x.decision.value.facts!.l1!.n_settled = 99;
+  const c = compareListing(x, registry()).checks.find((k) => k.rule === "n_settled_vs_ledger");
+  assert.ok(c && !c.ok);
+  assert.ok(!compareListing(x, registry()).skips.some((s) => s.rule === "n_settled_vs_ledger"));
+});
+
+test("endpoint_id の列があれば id だけで付ける: network 違いの2掲載は別々の行、resource_key が違っても id が同じなら入る", () => {
+  const l0 = [
+    { endpoint_id: "base", resource_key: "s.example/x", network: "eip155:8453" },
+    { endpoint_id: "tempo", resource_key: "s.example/x", network: "eip155:4217" },
+  ];
+  const row = (purchase_id: string, endpoint_id: string, resource_key = "s.example/x", network = "eip155:8453") => ({
+    purchase_id, endpoint_id, resource_key, network, status: "settled", attempted_at: "2026-09-29T04:40:00Z",
+  });
+  const ledger = [row("p1", "base"), row("p2", "base", "s.example/x", "eip155:42220"), row("p3", "tempo"), row("p4", "tempo", "s.example/other")];
+  const index = buildLedgerIndex({ l0, ledger, ledgerColumnNames: Object.keys(ledger[0]!) });
+  const ids = (observatoryId: string, network: string, latest?: string) => {
+    const r = index.rowsOf({ observatoryId, resourceKey: "s.example/x", network }, latest);
+    assert.deepEqual(r.unplaced, []);
+    return r.rows.map((x) => x.purchase_id);
+  };
+  assert.deepEqual(ids("base", "eip155:8453"), ["p1", "p2"]);
+  assert.deepEqual(ids("tempo", "eip155:4217"), ["p3", "p4"]);
+  // 売り手一覧が別の掲載の購入を指しても、その行は入らない
+  assert.deepEqual(ids("base", "eip155:8453", "p3"), ["p1", "p2"]);
+});
+
+test("endpoint_id の列が無い台帳 CSV: 同じ resource_key と network の2掲載に同じ行が付く（推測のまま）", () => {
+  const { a, b, l0, ledger } = duplicateSameNetworkPair();
+  const ledgerNoId = ledger.map(({ endpoint_id: _e, ...r }) => r);
+  const idx = buildLedgerIndex({ l0, ledger: ledgerNoId, ledgerColumnNames: [] });
+  const rowsA = idx.rowsOf(a, a.sellersRow.ok === true ? a.sellersRow.value.purchase_id : undefined).rows;
+  const rowsB = idx.rowsOf(b, b.sellersRow.ok === true ? b.sellersRow.value.purchase_id : undefined).rows;
+  assert.ok(rowsA.length > 1 && rowsA.length === rowsB.length);
+  assert.deepEqual(
+    rowsA.map((r) => r.purchase_id).sort(),
+    rowsB.map((r) => r.purchase_id).sort(),
+  );
+});
+
+test("ヘッダに endpoint_id があるだけで列判定する（行の値が空でも endpoint_id モード）", () => {
+  const l0 = [{ endpoint_id: "a", resource_key: "k/x", network: "n" }];
+  const ledger = [{ resource_key: "k/x", network: "n", status: "settle_failed", endpoint_id: "", purchase_id: "p0" }];
+  const placed = buildLedgerIndex({ l0, ledger, ledgerColumnNames: ["endpoint_id", "status"] }).rowsOf(
+    { observatoryId: "a", resourceKey: "k/x", network: "n" },
+  );
+  assert.deepEqual(placed.rows, []);
+  assert.equal(placed.unplaced.length, 1);
+});
+
+test("endpoint_id が付いていて判定と数が違えば赤のまま", () => {
+  const { a } = duplicateSameNetworkPair();
+  assert.ok(a.ledgerRows.ok === true);
+  a.ledgerRows.value.push({
+    attempted_at: "2026-09-22T12:00:00Z",
+    resource_key: a.resourceKey,
+    network: "eip155:8453",
+    status: "settled",
+    confirmed_units: "9999",
+    endpoint_id: a.observatoryId,
+    purchase_id: "p-extra",
+  });
+  const c = compareListing(a, registry()).checks.find((k) => k.rule === "n_settled_vs_ledger");
+  assert.ok(c && !c.ok);
+});
+
+test("endpoint_id の列が無い推測では unplaced にしない（推測モード）", () => {
+  const l0 = [
+    { endpoint_id: "a", resource_key: "k/x", network: "eip155:8453" },
+    { endpoint_id: "b", resource_key: "k/x", network: "eip155:8453" },
+  ];
+  const ledger = [{ resource_key: "k/x", network: "eip155:8453", status: "settle_failed", purchase_id: "p1" }];
+  const placed = buildLedgerIndex({ l0, ledger }).rowsOf({ observatoryId: "a", resourceKey: "k/x", network: "eip155:8453" });
+  assert.equal(placed.unplaced.length, 0);
+  assert.equal(placed.rows.length, 1);
+});
+
 test("判定が同じ resource の別の endpoint について答えたら、この出品の台帳と L1・L2 を比べない", () => {
   const x = listing(2, "warn_vet402", ["l1_failure"]);
   assert.ok(x.decision.ok === true);
@@ -1116,6 +1336,7 @@ test("workflow: report を赤でも緑でも成果物に残す（版は SHA で�
   const script = readFileSync(join(process.cwd(), "scripts/surface-consistency-canary.ts"), "utf8");
   assert.match(script, /isRetryableStatus\(res\.status\)/);
   assert.match(script, /recheckDiscrepancies\(/);
+  assert.match(script, /include=endpoint_id/);
 });
 
 test("withinLedgerWindow: a latest row just outside the 90-day ledger copy is not called missing (issue #107, 2026-11-23)", async () => {

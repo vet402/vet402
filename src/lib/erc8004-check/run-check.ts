@@ -4,7 +4,6 @@
 // ============================================================
 import { DeadlineExceededError } from "@/lib/util/deadline";
 import { canonicalNetworkId } from "@/lib/observatory/chains";
-import { BASE_USDC } from "@/lib/observatory/x402-payer";
 import {
   classifyPaymentNetwork,
   isReadableTx,
@@ -12,27 +11,25 @@ import {
   type PaymentProofReaders,
 } from "@/lib/payment-proof/chain";
 import {
+  compareFeedbackHash,
+  comparePaymentAmount,
+  comparePaymentRecipient,
+  comparePaymentToken,
+} from "./compare";
+import {
   declaredAgentPayees,
   enrichProofFromFeedback,
   extractProofOfPayment,
   extractRollupTransactionProof,
-  hashFeedbackBody,
   isVet402WeeklyRollup,
+  proofAmountFieldStated,
   readFeedbackUri,
   type FeedbackUriReader,
   type ProofOfPayment,
 } from "./feedback-uri";
 import { probeRollupPaymentTx } from "./rollup-probe";
-import { ledgerUnitsToExactStroops } from "@/lib/observatory/settlement-verify-stellar";
-import { STELLAR_USDC_ISSUER, STELLAR_USDC_SAC } from "@/lib/observatory/stellar402-payer";
 import { addressInPayTargets, resolveAgentPayTargets, type AgentPayTargets } from "./payto";
-import {
-  decideVerdict,
-  classifyRecipient,
-  payerLinkable,
-  triFromMatchesClient,
-  type PaymentNetworkKind,
-} from "./verdict";
+import { decideVerdict, payerLinkable, triFromMatchesClient, type PaymentNetworkKind } from "./verdict";
 import {
   ERC8004_CHECK_CHAIN,
   findFeedbackLog,
@@ -41,6 +38,7 @@ import {
   parseErc8004Chain,
   parseFeedbackIndexParam,
   readOnChainFeedbackMeta,
+  isFeedbackIndexOutOfBounds,
   resolveClientForIndex,
   resolveFeedbackIndex,
   type FindFeedbackLogResult,
@@ -141,7 +139,13 @@ export async function runErc8004Check(
   if (!client || feedbackIndex === null) return { error: "feedback_not_found" };
 
   const sources: Erc8004CheckResult["sources"] = [];
-  const meta = await readOnChainFeedbackMeta(agentId, client, feedbackIndex, chain.chainId, rpc);
+  let meta: Awaited<ReturnType<typeof readOnChainFeedbackMeta>>;
+  try {
+    meta = await readOnChainFeedbackMeta(agentId, client, feedbackIndex, chain.chainId, rpc);
+  } catch (error) {
+    if (isFeedbackIndexOutOfBounds(error)) return { error: "feedback_not_found" };
+    throw error;
+  }
   sources.push({
     kind: "reputation_registry",
     detail: `readFeedback agent=${agentId} client=${client} index=${feedbackIndex}`,
@@ -162,7 +166,8 @@ export async function runErc8004Check(
       deps,
     });
   }
-  if (logLookup.kind === "not_found") return { error: "feedback_not_found" };
+  // readFeedback just returned this feedback, so a search that says "not found" is a read that disagrees with the registry.
+  if (logLookup.kind === "not_found") throw new Error("erc8004: the registry has this feedback but the log search did not find it");
   const log = logLookup.log;
   sources.push({
     kind: "new_feedback_log",
@@ -200,9 +205,13 @@ export async function runErc8004Check(
 
   const reader = deps?.fetchFeedbackUri;
   let body: string;
+  let contentBytes: Uint8Array | null = null;
+  let gzipPayloadBytes: Uint8Array | null = null;
   try {
     const fetched = await readFeedbackUri(log.feedbackURI, reader);
     body = fetched.body;
+    contentBytes = fetched.bytes ?? new TextEncoder().encode(body);
+    gzipPayloadBytes = fetched.gzipPayloadBytes ?? null;
     sources.push({ kind: "feedback_uri", detail: Array.from(onchainTextForOutput(log.feedbackURI)).slice(0, 120).join("") });
   } catch {
     return baseResult({
@@ -222,16 +231,34 @@ export async function runErc8004Check(
   }
 
   const checks: Erc8004CheckChecks = { ...EMPTY_CHECKS };
-  const bodyHash = hashFeedbackBody(body);
-  checks.feedback_hash = bodyHash.toLowerCase() === String(log.feedbackHash).toLowerCase() ? "pass" : "fail";
+
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(body) as unknown;
+  } catch {
+    parsed = null;
+  }
+
+  let proof: ProofOfPayment | null = parsed !== null ? extractProofOfPayment(parsed) : null;
+  let proofSource: Erc8004CheckProofSource | undefined;
+  if (proof?.txHash) {
+    proofSource = "proofOfPayment";
+  } else if (parsed !== null) {
+    proof = extractRollupTransactionProof(parsed);
+    if (proof?.txHash) proofSource = "rollup_transactions";
+  }
+
+  const hashCmp = compareFeedbackHash({
+    recordedHash: String(log.feedbackHash),
+    feedbackUri: log.feedbackURI,
+    contentBytes,
+    gzipPayloadBytes,
+    hasProofInBody: Boolean(proof?.txHash),
+    bodyUnreadable: contentBytes === null,
+  });
+  checks.feedback_hash = hashCmp.tri;
+
   if (checks.feedback_hash === "fail") {
-    let proof: ProofOfPayment | null = null;
-    try {
-      const p = JSON.parse(body) as unknown;
-      proof = extractProofOfPayment(p);
-    } catch {
-      proof = null;
-    }
     return baseResult({
       verdict: "mismatch",
       reasons: ["feedback_hash"],
@@ -248,12 +275,10 @@ export async function runErc8004Check(
     });
   }
 
-  let parsed: unknown;
-  try {
-    parsed = JSON.parse(body) as unknown;
-  } catch {
+  if (parsed === null) {
     return baseResult({
       verdict: "unreadable",
+      unreadable_reason: "feedback_uri_unreadable",
       chain,
       agentId,
       client,
@@ -267,14 +292,6 @@ export async function runErc8004Check(
     });
   }
 
-  let proof = extractProofOfPayment(parsed);
-  let proofSource: Erc8004CheckProofSource | undefined;
-  if (proof?.txHash) {
-    proofSource = "proofOfPayment";
-  } else {
-    proof = extractRollupTransactionProof(parsed);
-    if (proof?.txHash) proofSource = "rollup_transactions";
-  }
   if (!proof?.txHash) {
     return baseResult({
       verdict: "no_proof",
@@ -291,6 +308,24 @@ export async function runErc8004Check(
       deps,
     });
   }
+
+  if (hashCmp.unreadableReason === "feedback_hash_not_set") {
+    return baseResult({
+      verdict: "unreadable",
+      unreadable_reason: "feedback_hash_not_set",
+      chain,
+      agentId,
+      client,
+      feedbackIndex,
+      log,
+      meta,
+      proof,
+      checks,
+      sources,
+      deps,
+    });
+  }
+
   if (proofSource) checks.proof_source = proofSource;
 
   proof = enrichProofFromFeedback(parsed, proof);
@@ -334,10 +369,18 @@ export async function runErc8004Check(
     proof = { ...proof, chain: paymentCheck.resolvedChain };
     checks.proof_chain = paymentCheck.resolvedChain;
   }
-  const decided = decideVerdict(checks, paymentCheck.hadPayment, { recipientUnconfirmed: paymentCheck.recipientUnconfirmed });
+  const decided = decideVerdict(checks, {
+    recipientUnconfirmed: paymentCheck.recipientUnconfirmed,
+    // lumiReceipt など別の欄から補った金額（proof.amount）も「書いてある」。
+    amountStated: proof.amount !== undefined || proofAmountFieldStated(parsed),
+    txFailed: paymentCheck.txFailed,
+    feedbackOnChainData: hashCmp.onChainData && checks.feedback_hash !== "pass",
+    feedbackHashUnreadableReason: hashCmp.unreadableReason,
+  });
   return baseResult({
     verdict: decided.verdict,
     reasons: decided.reasons,
+    unreadable_reason: decided.unreadable_reason,
     chain,
     agentId,
     client,
@@ -367,7 +410,13 @@ async function verifyProofOnChain(
   sources: Erc8004CheckResult["sources"],
   readers?: PaymentProofReaders,
   options?: VerifyProofOptions,
-): Promise<{ hadPayment: boolean; resolvedChain?: string; unreadable?: boolean; recipientUnconfirmed?: boolean }> {
+): Promise<{
+  hadPayment: boolean;
+  resolvedChain?: string;
+  unreadable?: boolean;
+  recipientUnconfirmed?: boolean;
+  txFailed?: boolean;
+}> {
   let recipientUnconfirmed = false;
   const proofTo = (proof.to ?? proof.toAddress ?? null)?.trim() ?? null;
   let paymentKind: PaymentNetworkKind = "unsupported";
@@ -430,39 +479,65 @@ async function verifyProofOnChain(
 
   paymentKind = classified.network.kind;
 
-  if (movement.state === "not_found") checks.tx_exists = "fail";
-  else if (movement.state === "confirmed") checks.tx_exists = "pass";
-  else if (movement.state === "failed") checks.tx_exists = "fail";
-  else checks.tx_exists = "unknown";
+  let txFailed = false;
+  if (movement.state === "not_found") {
+    checks.tx_exists = proofStatesPaymentChain(proof) ? "fail" : "unknown";
+  } else if (movement.state === "confirmed") checks.tx_exists = "pass";
+  else if (movement.state === "failed") {
+    checks.tx_exists = "pass";
+    txFailed = true;
+  } else checks.tx_exists = "unknown";
 
   checks.block_time = movement.block ? "pass" : movement.state === "confirmed" ? "unknown" : "unknown";
 
   checks.from_matches_client = triFromMatchesClient(client, movement.from);
 
-  const recipient = classifyRecipient(
-    movement.to,
+  const paymentNetwork = classified.network.caip;
+  const ambiguous = movement.ambiguous === true;
+
+  const tokenTri =
+    movement.asset || (proof.asset ?? proof.token)
+      ? comparePaymentToken({
+          network: paymentNetwork,
+          paymentKind,
+          proofAsset: proof.asset ?? proof.token,
+          readAsset: movement.asset,
+          ambiguous,
+        })
+      : "unknown";
+  checks.token = tokenTri;
+
+  checks.amount = comparePaymentAmount({
+    network: paymentNetwork,
+    paymentKind,
+    tokenTri,
+    proofAmount: proof.amount,
+    readAmount: movement.amount,
+    readAsset: movement.asset,
+    proofAsset: proof.asset ?? proof.token,
+    ambiguous,
+  });
+
+  const recipient = comparePaymentRecipient({
+    movementTo: movement.to,
     proofTo,
     paymentKind,
-    (to) => addressInPayTargets(to, payTargets),
-    payTargets,
-  );
+    tokenTri,
+    ambiguous,
+    inPayTargets: (to) => addressInPayTargets(to, payTargets),
+    vet402IndexedPayTo: payTargets.vet402IndexedPayTo,
+  });
   checks.to_matches_agent_payTo_or_wallet = recipient === "unconfirmed" ? "unknown" : recipient;
   recipientUnconfirmed = recipient === "unconfirmed";
 
-  checks.amount = comparePaymentAmount(proof.amount, movement.amount, paymentKind);
+  return { hadPayment: movement.state === "confirmed", resolvedChain, recipientUnconfirmed, txFailed };
+}
 
-  // 2026-11-18: 代表の支払いが Base 以外（Arc・Arbitrum など）のとき、"USDC" の記号は Base の USDC ではなくその網の USDC と照らす。
-  const declaredAsset = (proof.asset ?? proof.token ?? "").trim();
-  const chainUsdc =
-    classified.network.kind === "evm" ? (classified.network as { chain?: { usdc?: string } }).chain?.usdc ?? null : null;
-  const expectedAsset = (
-    /^0x[0-9a-fA-F]{40}$/.test(declaredAsset) ? declaredAsset : chainUsdc ?? (declaredAsset || BASE_USDC)
-  ).toLowerCase();
-  if (movement.asset) {
-    checks.token = paymentAssetsMatch(expectedAsset, movement.asset, paymentKind) ? "pass" : "fail";
-  }
-
-  return { hadPayment: movement.state === "confirmed", resolvedChain, recipientUnconfirmed };
+function proofStatesPaymentChain(proof: ProofOfPayment): boolean {
+  const chain = proof.chain?.trim();
+  if (chain) return true;
+  if (proof.chainId === undefined || proof.chainId === null) return false;
+  return String(proof.chainId).trim() !== "";
 }
 
 function networkFromChainId(chainId: number | string): string {
@@ -587,36 +662,4 @@ export function proofOfPaymentForOutput(proof: Record<string, unknown> | null): 
 
 export function triStateOk(v: Erc8004CheckTriState): boolean {
   return v === "pass";
-}
-
-function comparePaymentAmount(
-  proofAmount: string | number | undefined,
-  movementAmount: string | null,
-  paymentKind: PaymentNetworkKind,
-): Erc8004CheckTriState {
-  if (!proofAmount) return movementAmount ? "unknown" : "unknown";
-  const proof = String(proofAmount);
-  if (!movementAmount) return "unknown";
-  if (proof === movementAmount) return "pass";
-  if (paymentKind === "stellar") {
-    const stroops = ledgerUnitsToExactStroops(proof);
-    if (stroops !== null && stroops.toString() === movementAmount) return "pass";
-  }
-  return "fail";
-}
-
-function paymentAssetsMatch(expected: string, onChain: string, paymentKind: PaymentNetworkKind): boolean {
-  const chain = onChain.toLowerCase();
-  const want = expected.toLowerCase();
-  if (chain === want || chain === BASE_USDC.toLowerCase()) return true;
-  if (paymentKind === "stellar" && isStellarUsdcOnChain(chain) && (want === "usdc" || want.includes("usdc"))) return true;
-  return false;
-}
-
-function isStellarUsdcOnChain(asset: string): boolean {
-  const lower = asset.toLowerCase();
-  return (
-    lower.includes("usdc") &&
-    (lower.includes(STELLAR_USDC_ISSUER.toLowerCase()) || lower.includes(STELLAR_USDC_SAC.toLowerCase()))
-  );
 }

@@ -73,7 +73,7 @@ test("seller purchase record Dataset has required fields and public distribution
   const detail = sampleDetail();
   const doc = sellerPurchaseRecordDatasetJsonLd(detail);
   assert.equal(doc["@type"], "Dataset");
-  assert.equal(doc.name, "shop.example: x402 purchase results on Base, latest attempt 2026-11-16");
+  assert.equal(doc.name, "shop.example: x402 purchase results on Base, last bought 2026-11-16");
   assert.ok(doc.description.includes("shop.example"));
   assert.equal(doc.url, `${SITE_URL}/sellers/shop.example`);
   assert.equal(doc.license, DATA_LICENSE_URL);

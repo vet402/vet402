@@ -9,7 +9,7 @@ import { reasonTextOf } from "@/lib/decision/reason-text";
 import { withAsyncResultNote } from "@/lib/decision/async-result-note";
 import { blockReasonCodes } from "@/lib/decision/rules";
 import { reasonCodeDocOf } from "@/lib/decision/reason-codes";
-import type { SellerDetail } from "@/lib/sellers/board";
+import type { SellerListing } from "@/lib/sellers/board";
 import { isPublicExplorerTxUrl, publicChainLabel, usdcAssetForNetwork } from "@/lib/observatory/chains";
 
 export type VerdictCardData = {
@@ -132,13 +132,19 @@ function deliveredTx(check: CheckJson): { href: string | null; label: string; ch
   return null;
 }
 
-export function primaryListingUrl(detail: SellerDetail): string | null {
-  let pick: { url: string; at: string } | null = null;
+/**
+ * The listing the card at the top of /sellers/<host> is about: the one with the newest paid test that says something
+ * about the seller, delivered or a failure on the seller's side. 2026-12-25: the newest attempt alone put an
+ * inconclusive listing on top of a page whose other listings had delivered. Without any such test, the newest attempt.
+ */
+export function primaryListingUrl(detail: { listings: readonly Pick<SellerListing, "resourceUrl" | "latest" | "lastSellerSignal">[] }): string | null {
+  let pick: { url: string; signal: string; at: string } | null = null;
   for (const l of detail.listings) {
     const url = l.resourceUrl;
     if (!url.startsWith("https://")) continue;
+    const signal = l.lastSellerSignal?.at ?? "";
     const at = l.latest?.facts.attemptedAt ?? "";
-    if (!pick || at > pick.at) pick = { url, at };
+    if (!pick || signal > pick.signal || (signal === pick.signal && at > pick.at)) pick = { url, signal, at };
   }
   return pick?.url ?? null;
 }

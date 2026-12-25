@@ -3,6 +3,8 @@ import {
   type CapabilityTagV1,
   validateCapabilityTagsInput,
 } from "@/lib/discovery/capability-tags";
+import { CALL_FILTER_QUERY_KEYS } from "@/lib/find/call-filter";
+import { PAY_WITH_QUERY_KEYS } from "@/lib/find/pay-with";
 import { protectRankingBlendEnabled } from "@/lib/protect/config";
 
 export const FIND_QUERY_BASE = ["url", "q"] as const;
@@ -11,13 +13,22 @@ export const FIND_QUERY_DISCOVERY = ["protect_supported", "capability_tags"] as 
 /** Reason code when discovery filters are sent while PROTECT_RANKING_BLEND_ENABLED is off. */
 export const FIND_DISCOVERY_FILTER_REASON_CODE = "protect_ranking_blend_disabled" as const;
 
+function payOrCallFilterSent(searchParams: URLSearchParams): boolean {
+  return (
+    PAY_WITH_QUERY_KEYS.some((k) => searchParams.has(k)) || CALL_FILTER_QUERY_KEYS.some((k) => searchParams.has(k))
+  );
+}
+
 /** Query names permitted for this request (unknown names → 400 invalid_query). */
 export function allowedFindQueryKeys(searchParams: URLSearchParams): readonly string[] {
-  if (protectRankingBlendEnabled()) return [...FIND_QUERY_BASE, ...FIND_QUERY_DISCOVERY];
+  const payCall = payOrCallFilterSent(searchParams)
+    ? [...PAY_WITH_QUERY_KEYS, ...CALL_FILTER_QUERY_KEYS]
+    : [];
+  if (protectRankingBlendEnabled()) return [...FIND_QUERY_BASE, ...FIND_QUERY_DISCOVERY, ...payCall];
   for (const key of FIND_QUERY_DISCOVERY) {
-    if (searchParams.has(key)) return [...FIND_QUERY_BASE, ...FIND_QUERY_DISCOVERY];
+    if (searchParams.has(key)) return [...FIND_QUERY_BASE, ...FIND_QUERY_DISCOVERY, ...payCall];
   }
-  return [...FIND_QUERY_BASE];
+  return [...FIND_QUERY_BASE, ...payCall];
 }
 
 export type FindDiscoveryOptions = {

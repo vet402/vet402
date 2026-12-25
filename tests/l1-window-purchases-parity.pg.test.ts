@@ -118,7 +118,8 @@ if (!TEST_DB) {
                amount_units, payer, left(auth_nonce, 80) AS auth_nonce,
                CASE WHEN status = 'settle_failed' AND tx_hash IS NOT NULL THEN
                  (settlement_verified IS TRUE OR EXISTS (SELECT 1 FROM settlements s WHERE s.tx_hash IN (p.tx_hash, lower(p.tx_hash))))
-               END AS settlement_confirmed
+               END AS settlement_confirmed,
+               CASE WHEN jsonb_typeof(raw_response_meta) = 'object' THEN raw_response_meta->'answerCheck' END AS answer_check
         FROM x402_l1_purchases p WHERE endpoint_id = ${ep.id}::uuid AND attempted_at > now() - (${L1_WINDOW_DAYS} * interval '1 day')
         ORDER BY attempted_at DESC LIMIT 200
       `),
