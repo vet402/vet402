@@ -10,6 +10,13 @@
 import { sql } from "drizzle-orm";
 import type { Db, FindListing } from "@/lib/find/reads";
 import type { JobRoles } from "@/lib/find/fit";
+import {
+  countLeftOut,
+  emptyLeftOut,
+  filterPayablePoolForCall,
+  type CallFilterActive,
+  type LeftOutCounts,
+} from "@/lib/find/call-filter";
 import { rankFindAlternatives, type ProtectFindRanking } from "@/lib/find/rank";
 import { PAY_WITH_POOL_SIZE } from "@/lib/find/pool";
 import { publicPurchaseVisible } from "@/lib/observatory/blind";
@@ -312,6 +319,11 @@ const RANK_ALL = Number.MAX_SAFE_INTEGER;
  * 先に重複を消すと、accepts の無い行が残って、払える行が落ちる（2026-12-22 点検 L5）。
  * notPayable は job に合って足切りを越えたのに、その鎖でその資産を受けない resource_key の数。
  */
+export type PlainGetRankOpts = {
+  callFilter: CallFilterActive;
+  schemaFor: (observatoryId: string) => unknown | null | undefined;
+};
+
 export async function rankPayable(
   pool: readonly FindListing[],
   opts: {
@@ -321,24 +333,44 @@ export async function rankPayable(
     cap: number;
     payWith: PayWith;
     reader: PayWithReader;
+    plainGet?: PlainGetRankOpts | null;
   },
-): Promise<{ alternatives: FindListing[]; records: Map<string, PayWithRecord>; payable: number; notPayable: number }> {
-  const { excludeUrl, job, protectRanking, cap, payWith, reader } = opts;
+): Promise<{
+  alternatives: FindListing[];
+  records: Map<string, PayWithRecord>;
+  payable: number;
+  notPayable: number;
+  leftOut: LeftOutCounts;
+}> {
+  const { excludeUrl, job, protectRanking, cap, payWith, reader, plainGet } = opts;
   const allFit = rankFindAlternatives([...pool], excludeUrl, RANK_ALL, job, protectRanking).alternatives;
+  const fitKeys = new Set(allFit.map((s) => s.resourceKey.toLowerCase()));
   const ids = [...new Set(pool.map((s) => s.observatoryId))];
   const records = await reader(ids, payWith);
   const payablePool = pool.filter((s) => records.has(s.observatoryId));
-  const payRanked =
+  let rankInput = payablePool;
+  let leftOut = emptyLeftOut();
+  if (plainGet) {
+    const schemaFor = plainGet.schemaFor;
+    leftOut = countLeftOut(payablePool, fitKeys, records, schemaFor, plainGet.callFilter.maxMicros);
+    rankInput = filterPayablePoolForCall(payablePool, records, schemaFor, plainGet.callFilter.maxMicros);
+  }
+  const payRankedBeforeCall =
     payablePool.length === 0
       ? []
       : rankFindAlternatives(payablePool, excludeUrl, RANK_ALL, job, protectRanking).alternatives;
-  const payableKeys = new Set(payRanked.map((s) => s.resourceKey.toLowerCase()));
-  const notPayable = allFit.filter((s) => !payableKeys.has(s.resourceKey.toLowerCase())).length;
+  const payableKeysBefore = new Set(payRankedBeforeCall.map((s) => s.resourceKey.toLowerCase()));
+  const notPayable = allFit.filter((s) => !payableKeysBefore.has(s.resourceKey.toLowerCase())).length;
+  const payRanked =
+    rankInput.length === 0
+      ? []
+      : rankFindAlternatives(rankInput, excludeUrl, RANK_ALL, job, protectRanking).alternatives;
   return {
     alternatives: payRanked.slice(0, Math.max(0, cap)),
     records: new Map(records),
-    payable: payRanked.length,
+    payable: payRankedBeforeCall.length,
     notPayable,
+    leftOut,
   };
 }
 
