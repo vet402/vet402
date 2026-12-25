@@ -3558,7 +3558,8 @@ paths:
           schema: { type: string, enum: [plain_get] }
           description: |
             Send only with max_usd, pay_network and pay_asset. The only allowed value is plain_get.
-            Any other value, or one of the four left out, is 400 invalid_call_filter with reason.
+            When call or max_usd is sent, any other value of call, or one of the four left
+            out, is 400 invalid_call_filter with reason. Without both, find answers as before.
         - in: query
           name: max_usd
           required: false
