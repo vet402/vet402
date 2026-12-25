@@ -43,6 +43,9 @@ const URI_TIMEOUT_MS = 10_000;
 const MAX_RETRIES = 3;
 const RETRY_WAIT_MS = 20_000;
 const SECTION_B_MAX = 40;
+/** job の時間切れ（30 分）より前に自分で止まり、答えの無かった分を「読めなかった」と書いて終わる。 */
+const DEADLINE_AT = Date.now() + 20 * 60_000;
+const pastDeadline = () => Date.now() >= DEADLINE_AT;
 const DAY_SEC = 86_400;
 /** NewFeedback を1万ブロックずつ返す、鍵の要らない公開 RPC（2026-12-25 に測った。mainnet.base.org は 429、drpc は 100 ブロックまで）。 */
 const RPC_URL = process.env.ERC8004_CANARY_RPC_URL ?? "https://base-rpc.publicnode.com";
@@ -143,6 +146,7 @@ async function fetchCheck(agentId: string, client: string, feedbackIndex: string
   let lastStatus = 0;
   let lastBody: ApiCheckBody | null = null;
   for (let attempt = 0; attempt <= MAX_RETRIES; attempt++) {
+    if (pastDeadline()) return { kind: "unreadable", detail: "not asked: past the 20-minute deadline" };
     let res: Response;
     try {
       res = await pacedFetch(url);
@@ -159,7 +163,7 @@ async function fetchCheck(agentId: string, client: string, feedbackIndex: string
     }
     lastStatus = res.status;
     lastBody = body;
-    if (isRetryableStatus(res.status) || isRetryableApi(res.status, body)) {
+    if (isRetryableStatus(res.status) || isRetryableApi(res.status)) {
       if (attempt < MAX_RETRIES) {
         await sleep(Math.max(RETRY_WAIT_MS, retryBackoffMs(res.headers, Date.now(), attempt)));
         continue;
@@ -208,15 +212,19 @@ async function blockADayAgo(): Promise<{ from: bigint; tip: bigint }> {
   throw new Error("could not place the 24-hour boundary");
 }
 
-async function readRecentFeedbackOnce(): Promise<OnChainFeedback[]> {
+type RecentFeedback = { records: OnChainFeedback[]; undecoded: number };
+
+async function readRecentFeedbackOnce(): Promise<RecentFeedback> {
   const { from, tip } = await blockADayAgo();
   const logs = [];
   for (let start = from; start <= tip; start += LOG_RANGE) {
+    if (pastDeadline()) throw new Error("past the 20-minute deadline");
     const end = start + LOG_RANGE - 1n < tip ? start + LOG_RANGE - 1n : tip;
     logs.push(...(await rpc.getLogs({ address: ERC8004_ADDRESSES.reputationRegistry, event: NEW_FEEDBACK_EVENT, fromBlock: start, toBlock: end })));
   }
   console.log(`  [B] ${logs.length} NewFeedback logs in blocks ${from}-${tip}`);
   const parsed: OnChainFeedback[] = [];
+  let undecoded = 0; // 形の違う1件で、残りの全部を捨てない
   for (const log of logs) {
     let args: Record<string, unknown> = {};
     try {
@@ -227,33 +235,33 @@ async function readRecentFeedbackOnce(): Promise<OnChainFeedback[]> {
       });
       args = decoded.args as Record<string, unknown>;
     } catch {
-      throw new Error("a NewFeedback log could not be decoded");
+      undecoded++;
+      continue;
     }
     const row = logFromArgs(args, log.blockNumber ?? 0n, log.logIndex ?? 0);
-    if (!row) throw new Error("a NewFeedback log has no agent, client or index");
-    parsed.push(row);
+    if (row) parsed.push(row);
+    else undecoded++;
   }
   parsed.sort((a, b) => {
     if (a.blockNumber !== b.blockNumber) return a.blockNumber > b.blockNumber ? -1 : 1;
     return b.logIndex - a.logIndex;
   });
-  return parsed.slice(0, SECTION_B_MAX);
+  return { records: parsed.slice(0, SECTION_B_MAX), undecoded };
 }
 
-async function readRecentFeedback(): Promise<{ records: OnChainFeedback[]; unreadable: boolean }> {
+async function readRecentFeedback(): Promise<RecentFeedback & { unreadable: boolean }> {
   for (let attempt = 0; attempt <= MAX_RETRIES; attempt++) {
     try {
-      const records = await readRecentFeedbackOnce();
-      return { records, unreadable: false };
+      return { ...(await readRecentFeedbackOnce()), unreadable: false };
     } catch (err) {
-      if (attempt >= MAX_RETRIES) break;
+      if (attempt >= MAX_RETRIES || pastDeadline()) break;
       console.log(
         `  [B] log scan failed (${err instanceof Error ? err.message : "unknown"}), retry in ${RETRY_WAIT_MS / 1000}s`,
       );
       await sleep(RETRY_WAIT_MS);
     }
   }
-  return { records: [], unreadable: true };
+  return { records: [], undecoded: 0, unreadable: true };
 }
 
 type TxRead = import("../src/lib/surface-canary/erc8004").TxRead;
@@ -281,22 +289,25 @@ async function runSectionA() {
 }
 
 async function runSectionB(): Promise<{ rows: SectionBResult[]; note?: "no_records" | "rpc_unreadable"; valueMismatches: number }> {
-  const { records, unreadable } = await readRecentFeedback();
+  const { records, undecoded, unreadable } = await readRecentFeedback();
   if (unreadable) {
     console.log("  [B] could not read NewFeedback logs (rpc_unreadable)");
     return { rows: [], note: "rpc_unreadable", valueMismatches: 0 };
   }
-  if (records.length === 0) {
+  if (records.length === 0 && undecoded === 0) {
     console.log("  [B] no records in the last 24 hours");
     return { rows: [], note: "no_records", valueMismatches: 0 };
   }
   const rows: SectionBResult[] = [];
   let valueMismatches = 0;
+  for (let i = 0; i < undecoded; i++) {
+    rows.push({ section: "B", key: `undecoded log ${i + 1}`, tone: "warn", detail: "a NewFeedback log could not be decoded", compared: true, unread: true });
+  }
   for (const onChain of records) {
     const key = `${onChain.agentId}/${onChain.client}/#${onChain.feedbackIndex}`;
     const outcome = await fetchCheck(onChain.agentId, onChain.client, onChain.feedbackIndex, false);
     if (outcome.kind === "unreadable") {
-      rows.push({ section: "B", key, tone: "warn", detail: outcome.detail, compared: true });
+      rows.push({ section: "B", key, tone: "warn", detail: outcome.detail, compared: true, unread: true });
       console.log(`  [B] ${key}: warn — ${outcome.detail}`);
       continue;
     }
@@ -307,6 +318,7 @@ async function runSectionB(): Promise<{ rows: SectionBResult[]; note?: "no_recor
         tone: "warn",
         detail: `retry exhausted HTTP ${outcome.status}`,
         compared: true,
+        unread: true,
         apiVerdict: outcome.body?.verdict,
       });
       console.log(`  [B] ${key}: warn — retry exhausted`);
@@ -320,8 +332,8 @@ async function runSectionB(): Promise<{ rows: SectionBResult[]; note?: "no_recor
       continue;
     }
     if (status !== 200) {
-      const tone = isRetryableApi(status, body) ? "warn" : "red";
-      const row: SectionBResult = { section: "B", key, tone, detail: `HTTP ${status}`, compared: true };
+      const tone = isRetryableApi(status) ? "warn" : "red";
+      const row: SectionBResult = { section: "B", key, tone, detail: `HTTP ${status}`, compared: true, unread: tone === "warn" };
       rows.push(row);
       console.log(`  [B] ${key}: ${tone} — HTTP ${status}`);
       continue;
@@ -337,6 +349,7 @@ async function runSectionB(): Promise<{ rows: SectionBResult[]; note?: "no_recor
       tone: verdict.tone,
       detail: verdict.detail,
       compared: verdict.compared,
+      unread: verdict.unread,
       apiVerdict: body.verdict,
     };
     rows.push(row);

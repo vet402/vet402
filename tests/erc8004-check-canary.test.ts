@@ -10,6 +10,7 @@ import {
   buildErc8004CanaryReport,
   classifySectionB,
   isBaseChainName,
+  isRetryableApi,
   type ApiCheckBody,
   type TxRead,
   type UriBytes,
@@ -166,8 +167,9 @@ test("script — 3 秒間隔・--out・erc8004-check import しない", () => {
   const script = readFileSync(join(process.cwd(), "scripts/erc8004-check-canary.ts"), "utf8");
   assert.match(script, /MIN_GAP_MS = 3_100/);
   assert.match(script, /formatSummaryLine/);
-  assert.doesNotMatch(script, /@\/lib\/erc8004-check/);
-  assert.doesNotMatch(script, /payment-proof/);
+  for (const src of [script, readFileSync(join(process.cwd(), "src/lib/surface-canary/erc8004.ts"), "utf8")]) {
+    assert.doesNotMatch(src, /lib\/(erc8004-check|payment-proof)|from "\.\.\/(erc8004-check|payment-proof)/);
+  }
 });
 
 test("B 404 on chain — 常に赤", async () => {
@@ -207,7 +209,10 @@ for (const [name, got, tone] of [
   ["金額の mismatch", toneOf(mm("amount")), "warn"],
   ["宛先の mismatch", toneOf(mm("recipient")), "warn"],
   ["理由が2つで片方が誤り", toneOf(mm("amount", "feedback_hash"), { hash: ZERO }), "red"],
-  ["知らない理由", toneOf(mm("something_new")), "red"],
+  ["知らない理由", toneOf(mm("something_new")), "warn"],
+  ["HTML を返す先の hash の mismatch", toneOf(mm("feedback_hash"), { uri: html }), "warn"],
+  ["知らない理由の no_proof", toneOf({ verdict: "no_proof" }), "warn"],
+  ["支払いの無い記録の no_proof", toneOf({ verdict: "no_proof", no_proof_reason: "no_proof_in_feedback" }), "pass"],
   ["理由の無い mismatch", toneOf(mm()), "red"],
   ["URI が在るのに no_feedback_uri", toneOf({ verdict: "no_proof", no_proof_reason: "no_feedback_uri" }), "red"],
   ["URI が無い no_feedback_uri", toneOf({ verdict: "no_proof", no_proof_reason: "no_feedback_uri" }, { feedbackURI: "" }), "pass"],
@@ -237,4 +242,19 @@ test("記録を読めない日は、A が全部合格でも赤", () => {
   const sectionA: SectionAResult[] = SECTION_A_ROWS.map((row) => ({ section: "A", row, tone: "pass", detail: "ok", compared: true }));
   assert.equal(buildErc8004CanaryReport({ sectionA, sectionB: [], sectionBNote: "rpc_unreadable", valueMismatchCount: 0 }).ok, false);
   assert.equal(buildErc8004CanaryReport({ sectionA, sectionB: [], sectionBNote: "no_records", valueMismatchCount: 0 }).ok, true);
+});
+
+test("半分の判定は、読めなかった物だけを数える", () => {
+  const sectionA: SectionAResult[] = SECTION_A_ROWS.map((row) => ({ section: "A", row, tone: "pass", detail: "ok", compared: true }));
+  const b = (n: number, unread: boolean) => Array.from({ length: n }, (_, i) => ({ section: "B" as const, key: String(i), tone: "warn" as const, detail: "", compared: true, unread }));
+  assert.equal(buildErc8004CanaryReport({ sectionA, sectionB: b(25, false), valueMismatchCount: 0 }).ok, true, "ほかの鎖の警告だけなら緑");
+  assert.equal(buildErc8004CanaryReport({ sectionA, sectionB: b(25, true), valueMismatchCount: 0 }).ok, false, "読めない物が半分を超えたら赤");
+  assert.equal(buildErc8004CanaryReport({ sectionA, sectionB: b(8, true), valueMismatchCount: 0 }).ok, true, "ちょうど半分は赤にしない");
+});
+
+test("A — 200 の本文に error が混じっていても、違う verdict は赤", () => {
+  const row = SECTION_A_ROWS[0]!;
+  assert.equal(evaluateSectionARow(row, { kind: "ok", status: 200, body: { verdict: "mismatch", reasons: ["feedback_hash"], error: "chain_unreadable" } }).tone, "red");
+  assert.equal(isRetryableApi(200), false);
+  assert.equal(isRetryableApi(503), true);
 });

@@ -144,6 +144,8 @@ export type SectionBResult = {
   tone: RowTone;
   detail: string;
   compared: boolean;
+  /** 本番が読めなかった・答えなかった、または canary が確かめられなかった（半分を超えたら赤）。 */
+  unread: boolean;
   apiVerdict?: string;
 };
 
@@ -248,10 +250,9 @@ export function isBaseChainName(chain: string | null): boolean {
   return chain === null || /^(eip155:8453|8453|base|base-mainnet)$/i.test(chain.trim());
 }
 
-export function isRetryableApi(status: number, body: ApiCheckBody | null): boolean {
-  if (status === 503 || status === 504) return true;
-  if (body?.error === "chain_unreadable") return true;
-  return false;
+export function isRetryableApi(status: number): boolean {
+  // 状態番号だけで決める。200 の本文に error が混じっていても、verdict はその場で照らす。
+  return status === 503 || status === 504;
 }
 
 export function evaluateSectionARow(row: SectionARow, outcome: FetchOutcome): SectionAResult {
@@ -281,7 +282,7 @@ export function evaluateSectionARow(row: SectionARow, outcome: FetchOutcome): Se
     };
   }
   if (status !== 200) {
-    if (isRetryableApi(status, body)) {
+    if (isRetryableApi(status)) {
       return { section: "A", row, tone: "warn", detail: `HTTP ${status} retryable`, compared: true };
     }
     return { section: "A", row, tone: "red", detail: `HTTP ${status}`, compared: true };
@@ -321,7 +322,7 @@ export function falseAlarmTxFailed(txRead: TxRead): boolean {
   return txRead === "found_success";
 }
 
-type Finding = { tone: RowTone; detail: string };
+type Finding = { tone: RowTone; detail: string; unread?: boolean };
 
 /** mismatch の理由1つを、自分で読んだ事実と照らす。確かめられなかった時は warn（合格に数えない）。 */
 function checkMismatchReason(reason: string, onChain: OnChainFeedback, uri: UriBytes, txRead: TxRead): Finding {
@@ -329,21 +330,25 @@ function checkMismatchReason(reason: string, onChain: OnChainFeedback, uri: UriB
     if (falseAlarmFeedbackHashMismatch({ recordedHash: onChain.feedbackHash, uri })) {
       return { tone: "red", detail: "false mismatch feedback_hash" };
     }
-    if (uri.unreadable || !uri.contentBytes) return { tone: "warn", detail: "mismatch feedback_hash not confirmed: content unreadable here" };
+    // https の先がエラー頁や空の本文を返していることがある。JSON でない中身では「違う」を確かめたことにしない。
+    if (uri.unreadable || !uri.contentBytes || uri.json === null) {
+      return { tone: "warn", detail: "mismatch feedback_hash not confirmed: no JSON content here", unread: true };
+    }
     return { tone: "pass", detail: "mismatch feedback_hash confirmed" };
   }
   if (reason === "tx_not_found" || reason === "tx_failed") {
     if (txRead === "non_base") return { tone: "warn", detail: `${reason} on a chain this canary does not read` };
-    if (txRead === "unreadable") return { tone: "warn", detail: `${reason} not confirmed: transaction unreadable here` };
+    if (txRead === "unreadable") return { tone: "warn", detail: `${reason} not confirmed: transaction unreadable here`, unread: true };
     if (reason === "tx_not_found" ? falseAlarmTxNotFound(txRead) : falseAlarmTxFailed(txRead)) {
       return { tone: "red", detail: `false mismatch ${reason}` };
     }
-    if (reason === "tx_failed" && txRead === "not_found") return { tone: "warn", detail: "tx_failed not confirmed: no receipt here" };
+    if (reason === "tx_failed" && txRead === "not_found") return { tone: "warn", detail: "tx_failed not confirmed: no receipt here", unread: true };
     return { tone: "pass", detail: `${reason} confirmed` };
   }
   // amount・token・recipient は自動では決めない。数えて、多い日だけ赤にする。
   if (reason === "amount" || reason === "token" || reason === "recipient") return { tone: "warn", detail: `mismatch ${reason} (counted)` };
-  return { tone: "red", detail: `unknown mismatch reason ${reason}` };
+  // 新しい理由が足された時。誤りとは言えないので、確かめられなかった物に数える。
+  return { tone: "warn", detail: `mismatch ${reason} not confirmed: this canary does not know the reason`, unread: true };
 }
 
 export function classifySectionB(args: {
@@ -351,27 +356,39 @@ export function classifySectionB(args: {
   onChain: OnChainFeedback;
   uri: UriBytes;
   txRead: TxRead;
-}): { tone: RowTone; detail: string; compared: boolean; valueMismatch: boolean } {
+}): { tone: RowTone; detail: string; compared: boolean; unread: boolean; valueMismatch: boolean } {
   const { body, onChain, uri, txRead } = args;
   const verdict = body.verdict ?? "";
   const reasons = body.reasons ?? [];
-  const of = (tone: RowTone, detail: string, valueMismatch = false) => ({ tone, detail, compared: tone !== "skip", valueMismatch });
+  const of = (tone: RowTone, detail: string, more: { unread?: boolean; valueMismatch?: boolean } = {}) => ({
+    tone,
+    detail,
+    compared: tone !== "skip",
+    unread: more.unread ?? false,
+    valueMismatch: more.valueMismatch ?? false,
+  });
 
   if (verdict === "mismatch") {
     if (reasons.length === 0) return of("red", "mismatch without a reason");
     const found = reasons.map((reason) => checkMismatchReason(reason, onChain, uri, txRead));
     const worst = found.find((f) => f.tone === "red") ?? found.find((f) => f.tone === "warn") ?? found[0]!;
-    return of(worst.tone, found.map((f) => f.detail).join("; "), reasons.some((x) => x === "amount" || x === "token" || x === "recipient"));
+    return of(worst.tone, found.map((f) => f.detail).join("; "), {
+      unread: found.some((f) => f.unread),
+      valueMismatch: reasons.some((x) => x === "amount" || x === "token" || x === "recipient"),
+    });
   }
   if (verdict === "no_proof") {
     if (body.no_proof_reason === "no_feedback_uri" && onChain.feedbackURI.trim().length > 0) return of("red", "false no_proof no_feedback_uri");
-    return of("pass", `no_proof ${body.no_proof_reason ?? ""}`.trim());
+    if (body.no_proof_reason !== "no_feedback_uri" && body.no_proof_reason !== "no_proof_in_feedback") {
+      return of("warn", `no_proof with reason ${body.no_proof_reason ?? "(none)"}`, { unread: true });
+    }
+    return of("pass", `no_proof ${body.no_proof_reason}`);
   }
   if (verdict === "unreadable") {
-    if (body.unreadable_reason !== "feedback_uri_unreadable") return of("warn", `unreadable ${body.unreadable_reason ?? ""}`.trim());
+    if (body.unreadable_reason !== "feedback_uri_unreadable") return of("warn", `unreadable ${body.unreadable_reason ?? ""}`.trim(), { unread: true });
     // 自分でも取れない・JSON でない中身は、API の「読めない」と食い違わない。
     if (uri.unreadable || uri.json === null) return of("skip", "content unreadable or not JSON here too");
-    return of("warn", "API could not read content that is readable here");
+    return of("warn", "API could not read content that is readable here", { unread: true });
   }
   if (verdict === "verified" || verdict === "verified_payment_unlinked_client" || verdict === "payment_recipient_unverified") {
     return of("pass", verdict);
@@ -387,9 +404,10 @@ export function evaluateSectionB404(onChainPresent: boolean): SectionBResult {
       tone: "red",
       detail: "HTTP 404 but feedback on chain",
       compared: true,
+      unread: false,
     };
   }
-  return { section: "B", key: "404", tone: "pass", detail: "404 without on-chain row", compared: true };
+  return { section: "B", key: "404", tone: "pass", detail: "404 without on-chain row", compared: true, unread: false };
 }
 
 export function buildErc8004CanaryReport(input: {
@@ -410,9 +428,11 @@ export function buildErc8004CanaryReport(input: {
   if (input.valueMismatchCount > 3) {
     failReasons.push(`amount, token or recipient mismatches ${input.valueMismatchCount} (>3)`);
   }
-  const softLimit = compared > 0 ? compared / 2 : 0;
-  if (warnings > softLimit && compared > 0) {
-    failReasons.push(`warnings ${warnings} > half of compared ${compared}`);
+  // 半分の判定は「読めなかった・確かめられなかった」だけ。ほかの鎖の物や、金額の不一致（別に数える）は入れない。
+  const unread = input.sectionA.filter((r) => r.tone === "warn").length + input.sectionB.filter((r) => r.unread).length;
+  const softLimit = compared / 2;
+  if (compared > 0 && unread > softLimit) {
+    failReasons.push(`not read or not confirmed ${unread} > half of compared ${compared}`);
   }
 
   const ok =
@@ -420,7 +440,7 @@ export function buildErc8004CanaryReport(input: {
     reds === 0 &&
     input.sectionBNote !== "rpc_unreadable" &&
     input.valueMismatchCount <= 3 &&
-    warnings <= softLimit;
+    unread <= softLimit;
 
   return {
     ok,
