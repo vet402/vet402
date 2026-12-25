@@ -131,9 +131,10 @@ export type SellerRetestRequest = {
   amountUnits?: string;
   /**
    * 2026-12-06: 売り手の申し込みでない 1 回（vet402 が自分で決めた買い直し・Prezenti M3 の Celo の 1 回など）は "vet402"。
+   * 交換で売り手に申し出た 1 回は "exchange"（記録頁・売り手頁の別節。L1 の買い方は売り手の申し込みと同じ）。
    * 省略は売り手の申し込み。売り手頁の「測り直しの申し込み」には売り手の申し込みだけを出す（seller-retest-public.ts）。
    */
-  requestedBy?: "seller" | "vet402";
+  requestedBy?: "seller" | "vet402" | "exchange";
   /**
    * 2026-12-22: false のとき、この依頼の有料の要求には売り手が 402 で宣言した例のクエリ（input.queryParams）を足さない。
    * 許可リスト OBSERVATORY_L1_DECLARED_QUERY_NETWORKS に依頼の network があっても、呼ぶ URL は依頼の URL のまま
@@ -1486,6 +1487,34 @@ export const SELLER_RETEST_REQUESTS: readonly SellerRetestRequest[] = [
     payTo: "0x5b5296A3a7bAc0F5F096F93b60C1c121f2e5c663",
     expiresOn: "2027-01-25",
     amountUnits: "10000",
+  },
+  // 交換として vet402 が申し出た購入（2026-12-26 07:25 JST オーナー承認・Celo で 2 回・計 0.04 USDC）。
+  // 相手が頼み事を引き受けるかどうかに関係なく 1 回ずつ買い、結果はどちらでも公開する。URL の引数は書いたとおりに送る。
+  {
+    id: "exchange-2026-12-26-legible-check-seller-history",
+    requestedBy: "exchange",
+    requestedOn: "2026-12-26",
+    sellerDomain: "legible-check.ezealfa.workers.dev",
+    url: "https://legible-check.ezealfa.workers.dev/x402/seller?url=https%3A%2F%2Fsol.blockrun.ai%2Fapi%2Fv1%2Fchat%2Fcompletions",
+    method: "GET",
+    network: CELO_CAIP2,
+    payTo: "0xc8844b6D05f5758A355E765e9f9841D5D1953E16",
+    expiresOn: "2027-01-02",
+    amountUnits: "20000",
+    sendDeclaredQuery: false,
+  },
+  {
+    id: "exchange-2026-12-26-legible-check-x402check",
+    requestedBy: "exchange",
+    requestedOn: "2026-12-26",
+    sellerDomain: "legible-check.ezealfa.workers.dev",
+    url: "https://legible-check.ezealfa.workers.dev/x402check?url=https%3A%2F%2Fusebuy.ai%2Fgoogle%2Fvm",
+    method: "GET",
+    network: CELO_CAIP2,
+    payTo: "0xc8844b6D05f5758A355E765e9f9841D5D1953E16",
+    expiresOn: "2027-01-02",
+    amountUnits: "20000",
+    sendDeclaredQuery: false,
   },
 ];
 

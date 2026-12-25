@@ -8,6 +8,7 @@
 // ============================================================
 import { cache } from "react";
 import { getDb } from "@/lib/db/client";
+import { logServerErrorSafe } from "@/lib/util/log-safe";
 import { readEndpointDetailWithLookup, type EndpointDetail } from "@/lib/observatory/reader";
 import { endpointHitFromLookupRow, type EndpointRef } from "@/lib/resolve/lookup";
 import type { RecordCardPrefetch } from "@/lib/observatory/record-page-prefetch";
@@ -15,12 +16,21 @@ import { readHostL1Window, type KysL1Window } from "@/lib/kys/reader";
 import { sellerHostOfResourceKey } from "@/lib/sellers/host";
 import { readRecordSides } from "@/lib/sellers/reader";
 import type { RecordSides } from "@/lib/sellers/board";
+import { readRecordPageRetestLabels } from "./record-page-retest-labels";
+import { hostMayHaveRetestLabels, type SellerRetestPurchaseLabel } from "./seller-retest-public";
+
+/** 記録頁の印読み。none は host に行が無い／ok は行ごとの印／unavailable は読み失敗（行印は出さない）。 */
+export type RecordPageRetestLabels =
+  | { state: "none" }
+  | { state: "ok"; labels: Map<string, SellerRetestPurchaseLabel> }
+  | { state: "unavailable" };
 
 export type RecordPageData = {
   detail: NonNullable<EndpointDetail>;
   sides: RecordSides | null;
   host: string;
   hostL1AllTime: KysL1Window | null;
+  retestLabels: RecordPageRetestLabels;
   /**
    * 判定カードの読み（record-page-check.ts）へ渡す、本体で読んだ値（2026-12-22 費用の第2段 P2）。
    * endpointHit は getEndpointWithNetwork(id) と同じ答え、sides は上の sides と同じ値。頁には描かない。
@@ -49,6 +59,7 @@ export async function readRecordPageData(id: string): Promise<RecordPageData | n
   const sides = await readRecordPageSides(id);
   const host = sellerHostOfResourceKey(detail.endpoint.resourceKey);
   let hostL1AllTime: KysL1Window | null = null;
+  let retestLabels: RecordPageRetestLabels = { state: "none" };
   const db = getDb();
   if (db) {
     try {
@@ -57,11 +68,25 @@ export async function readRecordPageData(id: string): Promise<RecordPageData | n
       hostL1AllTime = null;
     }
   }
+  if (hostMayHaveRetestLabels(host)) {
+    if (!db) {
+      retestLabels = { state: "unavailable" };
+    } else {
+      try {
+        const labels = await readRecordPageRetestLabels(db, id);
+        retestLabels = { state: "ok", labels };
+      } catch (error) {
+        logServerErrorSafe("observatory.record-page-retest-labels", error);
+        retestLabels = { state: "unavailable" };
+      }
+    }
+  }
   return {
     detail,
     sides,
     host,
     hostL1AllTime,
+    retestLabels,
     cardPrefetch: { endpointId: detail.endpoint.id, sides, endpointHit: endpointHitFromLookupRow(lookup) },
   };
 }
