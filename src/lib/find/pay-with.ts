@@ -30,6 +30,7 @@ import {
   networkFilterIds,
   usdcAssetForNetwork,
 } from "@/lib/observatory/chains";
+import { RLUSD_ISSUER } from "@/lib/observatory/xrpl402-payer";
 
 export const PAY_WITH_QUERY_KEYS = ["pay_network", "pay_asset"] as const;
 
@@ -121,6 +122,26 @@ function symbolAssets(network: string, symbol: string): string[] | null {
   if (group) return group.ids;
   const one = symbol === "USDC" ? usdcAssetForNetwork(network) : symbol === "EURC" ? eurcAssetForNetwork(network) : null;
   return one ? [one] : null;
+}
+
+/** 記号・表の綴り・1 つの id を、同じ資産の綴り一覧に直す（ERC-8004 の token 照合で使う）。 */
+export function assetSpellingsOnNetwork(network: string, asset: string): string[] | null {
+  const a = asset.trim();
+  if (!a) return null;
+  const upper = a.toUpperCase();
+  if ((PAY_WITH_SYMBOLS as readonly string[]).includes(upper)) return symbolAssets(network, upper);
+  const group = ASSET_GROUPS.find((g) => g.network === network && g.ids.includes(a));
+  if (group) return group.ids;
+  if (network === "xrpl:0" && a.toUpperCase().startsWith("RLUSD:")) {
+    const issuer = a.slice(a.indexOf(":") + 1);
+    return issuer === RLUSD_ISSUER ? symbolAssets(network, "RLUSD") : null;
+  }
+  if (network.startsWith("eip155:") && EVM_ADDRESS_RE.test(a)) return [a];
+  const usdc = usdcAssetForNetwork(network);
+  if (usdc && a.toLowerCase() === usdc.toLowerCase()) return [usdc];
+  const eurc = eurcAssetForNetwork(network);
+  if (eurc && a.toLowerCase() === eurc.toLowerCase()) return [eurc];
+  return null;
 }
 
 /** 両方なしは null（案内なし）。片方だけ・読めない値は invalid_pay_with。 */
