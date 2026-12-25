@@ -140,6 +140,11 @@ if (!TEST_DB) {
           rows(await db.execute(sql`SELECT count(*)::int AS n FROM x402_l1_purchases WHERE endpoint_id = ${epId}::uuid`))[0].n,
         );
         assert.equal(n, 1);
+        // 買わなかった側は通算を減らさない（1 件ぶんだけ数える）。
+        const total = rows(
+          await db.execute(sql`SELECT spent_units::text AS s FROM x402_l1_spend_pool_daily WHERE pool = ${OWN_CHAIN_SPEND_POOL_TOTAL}`),
+        )[0].s;
+        assert.equal(total, AMOUNT);
       } finally {
         await clientA.end({ timeout: 5 });
         await clientB.end({ timeout: 5 });

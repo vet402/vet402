@@ -1809,19 +1809,8 @@ async function reserveSpend(input: {
   const ownChainClaimCtes =
     ownChainCapUnits === null
       ? sql``
-      : sql`), own_chain_total_claim AS (
-      -- own_chain 通算（設計の固定日 1 行）。下の over_dime / unproven と同じく、reserveGates を通った予約だけ数える。
-      INSERT INTO x402_l1_spend_pool_daily AS oc (day, pool, spent_units)
-      SELECT ${OWN_CHAIN_SPEND_POOL_DAY}::date, ${OWN_CHAIN_SPEND_POOL_TOTAL}, ${amountUnits}::numeric
-      FROM ${reserveFromTables}
-      WHERE ${ownChainSpendGates}
-      ON CONFLICT (day, pool) DO UPDATE
-        SET spent_units = oc.spent_units + EXCLUDED.spent_units, updated_at = now()
-        WHERE oc.spent_units + EXCLUDED.spent_units <= ${ownChainCapUnits}::numeric
-      RETURNING 1 AS claimed
-    ), own_chain_listing_claim AS (
-      -- 掲載ごとの 1 行（pool = own_chain:<id>・同じ固定日）。ins は total と listing の両方が取れたときだけ。
-      -- 片方だけ取れたときは締まった側の数だけ残る（通算側か掲載側のどちらか一方）。
+      : sql`), own_chain_listing_claim AS (
+      -- 掲載ごとの 1 行（pool = own_chain:<id>・own_chain の固定日）。重なった 2 つの実行のうち 1 つだけが取れる。
       INSERT INTO x402_l1_spend_pool_daily AS ol (day, pool, spent_units)
       SELECT ${OWN_CHAIN_SPEND_POOL_DAY}::date, ${ownChainListingPoolName!}, ${amountUnits}::numeric
       FROM ${reserveFromTables}
@@ -1829,6 +1818,16 @@ async function reserveSpend(input: {
       ON CONFLICT (day, pool) DO UPDATE
         SET spent_units = ol.spent_units + EXCLUDED.spent_units, updated_at = now()
         WHERE ol.updated_at <= now() - make_interval(days => ${OWN_CHAIN_EMPTY_NETWORK_DAYS})
+      RETURNING 1 AS claimed
+    ), own_chain_total_claim AS (
+      -- 通算（同じ固定日の 1 行）。掲載の行を取れた文だけが数える: 買わなかった側が通算を減らさない。
+      -- 通算だけが断った時は掲載の行が残り、その掲載は 6 日待つ（締まる側）。
+      INSERT INTO x402_l1_spend_pool_daily AS oc (day, pool, spent_units)
+      SELECT ${OWN_CHAIN_SPEND_POOL_DAY}::date, ${OWN_CHAIN_SPEND_POOL_TOTAL}, ${amountUnits}::numeric
+      FROM own_chain_listing_claim
+      ON CONFLICT (day, pool) DO UPDATE
+        SET spent_units = oc.spent_units + EXCLUDED.spent_units, updated_at = now()
+        WHERE oc.spent_units + EXCLUDED.spent_units <= ${ownChainCapUnits}::numeric
       RETURNING 1 AS claimed
     `;
   const ownChainVerdictSelect =

@@ -369,6 +369,11 @@ if (!TEST_DB) {
       const w = wallFor(new Map([[L.url, L]]));
       await run(w);
       assert.equal(w.signCount(), 0);
+      // 402 の額が掲載より高い時は、共通の照合（price_mismatch）が枠の 0.25 の確認より先に止める。枠の確認はその後ろの備え。
+      const last = rows(
+        await db.execute(sql`SELECT status FROM x402_l1_purchases WHERE endpoint_id = ${await epId(L.url)}::uuid ORDER BY attempted_at DESC LIMIT 1`),
+      )[0];
+      assert.equal(last.status, "price_mismatch");
     });
 
     await t.test("Arbitrum 枠 on・402 が Arbitrum だけ → 署名しない", async () => {
