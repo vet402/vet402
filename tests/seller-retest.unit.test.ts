@@ -1022,7 +1022,7 @@ test("RelayRace re-measure (2026-12-20): 4 one-time Base POST rebuys with manife
   assert.equal(SELLER_RETEST_REQUESTS[rrFirst + 6]?.id, "cartcheck-2026-12-22-cases-r2");
   assert.equal(SELLER_RETEST_REQUESTS[rrFirst + 7]?.id, "agentguard-2026-12-21-celo-market-brief");
   assert.equal(SELLER_RETEST_REQUESTS[rrFirst + 10]?.id, "zaptoll-2026-12-24-crypto-quote-a");
-  assert.equal(rrFirst + 18, SELLER_RETEST_REQUESTS.length - 1);
+  assert.equal(rrFirst + 19, SELLER_RETEST_REQUESTS.length - 1);
 });
 
 const CELO_RETEST_1221 = [
@@ -1079,6 +1079,7 @@ test("Celo retest 2026-12-21: three vet402 rows sit after seller applications an
       "rowmeridian-2026-12-23-work-windows",
       "manyshore-2026-12-23-receipt-check",
       "agenda-2026-12-24-output-verification",
+      "agenda-2026-12-25-output-verification-r2",
     ],
   );
   for (const c of CELO_RETEST_1221) {
@@ -1277,7 +1278,7 @@ test("approved re-measure 2026-12-24: ZapToll triple plus A-Identity Celo POST a
     return row!;
   });
   assert.deepEqual(
-    SELLER_RETEST_REQUESTS.slice(-9, -3).map((r) => r.id),
+    SELLER_RETEST_REQUESTS.slice(-10, -4).map((r) => r.id),
     [...ids],
   );
   const cryptoUrl = "https://zaptoll.com/x402/crypto-quote?symbols=BTC%2CETH%2CSOL";
@@ -1378,7 +1379,7 @@ test("seller requests 2026-12-23: RowMeridian and Manyshore, one Base GET each, 
       extra: { name: "USD Coin", version: "2", assetTransferMethod: "eip3009" },
     },
   ];
-  assert.deepEqual(SELLER_RETEST_REQUESTS.slice(-3, -1).map((r) => r.id), expected.map((e) => e.id));
+  assert.deepEqual(SELLER_RETEST_REQUESTS.slice(-4, -2).map((r) => r.id), expected.map((e) => e.id));
 
   let total = 0n;
   for (const e of expected) {
@@ -1422,7 +1423,7 @@ test("seller request 2026-12-24: Agenda Output Verification, one Base POST, 0.01
   const { BASE_CAIP2, BASE_USDC, parseChallenge } = await import("@/lib/observatory/x402-payer");
   const { isAddress } = await import("viem");
 
-  const req = SELLER_RETEST_REQUESTS.at(-1)!;
+  const req = SELLER_RETEST_REQUESTS.at(-2)!;
   assert.equal(req.id, "agenda-2026-12-24-output-verification");
   assert.equal(req.url, "https://output-verification.agendamcp.dpdns.org/v1/agent-output/verification");
   assert.equal(new URL(req.url).hostname, req.sellerDomain);
@@ -1455,4 +1456,18 @@ test("seller request 2026-12-24: Agenda Output Verification, one Base POST, 0.01
   assert.equal(verdictOf(accept).ok, true);
   assert.equal(verdictOf({ ...accept, payTo: "0x000000000000000000000000000000000000dEaD" }).ok, false);
   assert.equal(verdictOf({ ...accept, amount: "10001" }).ok, false);
+});
+
+test("seller request 2026-12-25: Agenda Output Verification again, the same purchase once after the seller's fix", async () => {
+  const { SELLER_RETEST_REQUESTS } = await import("@/lib/observatory/seller-retest-requests");
+  const first = SELLER_RETEST_REQUESTS.at(-2)!;
+  const again = SELLER_RETEST_REQUESTS.at(-1)!;
+  assert.equal(first.id, "agenda-2026-12-24-output-verification");
+  assert.deepEqual(again, {
+    ...first,
+    id: "agenda-2026-12-25-output-verification-r2",
+    requestedOn: "2026-12-25",
+    expiresOn: "2027-01-25",
+  });
+  assert.equal(SELLER_RETEST_REQUESTS.filter((r) => r.sellerDomain === first.sellerDomain).length, 2);
 });

@@ -1433,6 +1433,20 @@ export const SELLER_RETEST_REQUESTS: readonly SellerRetestRequest[] = [
     expiresOn: "2027-01-24",
     amountUnits: "10000",
   },
+  // 売り手が直したと返事をした後の買い直し1回（2026-12-25 07:25 UTC のメール）。前の行は HTTP 503 で届かず、USDC は動いていない。
+  // 402 は 2026-12-25 07:5x UTC に未払いで読み直した（額・payTo・asset は前と同じ）。
+  {
+    id: "agenda-2026-12-25-output-verification-r2",
+    requestedOn: "2026-12-25",
+    sellerDomain: "output-verification.agendamcp.dpdns.org",
+    url: "https://output-verification.agendamcp.dpdns.org/v1/agent-output/verification",
+    method: "POST",
+    body: '{"claims":[{"claim_id":"c1","claim":"Fictional report says 120 participants.","support_level":"direct","evidence_ids":["e1"],"supporting_quotes":[{"evidence_id":"e1","quote":"120 participants"}]}],"evidence":[{"evidence_id":"e1","name":"Synthetic source excerpt","source_type":"official_document","content":"102 participants"}]}',
+    network: BASE_CAIP2,
+    payTo: "0x5b5296A3a7bAc0F5F096F93b60C1c121f2e5c663",
+    expiresOn: "2027-01-25",
+    amountUnits: "10000",
+  },
 ];
 
 /** テスト専用の短いリスト（本番依頼と同じ規則・模擬ホスト・9 件）。 */
