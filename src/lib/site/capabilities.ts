@@ -67,13 +67,13 @@ export const SITE_CAPABILITIES: SiteCapability[] = [
   {
     phase: "while",
     name: "Pay from your agent over MCP",
-    sentence: "The local MCP server checks the seller, pays from your own wallet and returns the answer.",
+    sentence: "Name a job or a URL. The local MCP server checks the seller, pays from your own wallet and returns the answer.",
     href: "/connect",
   },
   {
     phase: "while",
     name: "Set a spending cap",
-    sentence: "maxUsd limits what one call can sign. The local MCP server also caps the session total.",
+    sentence: "maxUsd limits what one call can sign. The local MCP server also caps the session and, with your rules file, any 24 hours.",
     href: "/docs/safe-pay#rules",
   },
   {
