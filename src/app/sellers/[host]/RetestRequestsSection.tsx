@@ -49,6 +49,13 @@ export function retestNoPurchaseSentence(
     : `No public result yet. The request is open until ${r.expiresOn}.`;
 }
 
+/** 結果を読めなかった時は行に記録へのリンクが無いので、「各購入は記録へリンクする」を言わない。 */
+export function retestSellerIntro(rows: Pick<RetestRequestWithOutcomes, "outcomesUnreadable">[]): string {
+  return rows.some((r) => r.outcomesUnreadable)
+    ? "The seller asked vet402 to buy these URLs again. Each request is listed in the public repository."
+    : "The seller asked vet402 to buy these URLs again. Each request is listed in the public repository, and each purchase links to its record.";
+}
+
 function RetestRequestList({
   rows,
   today,
@@ -100,8 +107,7 @@ export default async function RetestRequestsSection({ host }: { host: string }) 
         <section className="mx-auto mt-8 max-w-[70ch]" id="retest-requests">
           <h2 className="doc-h2">Re-measure requests from this seller</h2>
           <p className="doc-p">
-            The seller asked vet402 to buy these URLs again. Each request is listed in the public repository, and each purchase
-            links to its record.
+            {retestSellerIntro(sellerRows)}
             {sellerRows.some((r) => r.displayUrl.includes("{payer}")) ? <> In a URL, {"{payer}"} stands for the vet402 wallet that pays.</> : null}
           </p>
           <RetestRequestList rows={sellerRows} today={today} kind="seller" />

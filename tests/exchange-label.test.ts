@@ -1,7 +1,7 @@
 // 2026-12-26 exchange-label: 設計の表（requestedBy × 面 × 結果）と変異の足場。
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { hostMayHaveRetestLabels } from "@/lib/observatory/seller-retest-public";
 import type { SellerRetestRequest } from "@/lib/observatory/seller-retest-requests";
@@ -13,7 +13,7 @@ import {
   validateSellerRequest402,
 } from "@/lib/observatory/seller-retest";
 import { __setDbForTests } from "@/lib/db/client";
-import { retestNoPurchaseSentence } from "@/app/sellers/[host]/RetestRequestsSection";
+import { retestNoPurchaseSentence, retestSellerIntro } from "@/app/sellers/[host]/RetestRequestsSection";
 import {
   RETEST_LABELS_UNAVAILABLE_SENTENCE,
   RETEST_OUTCOMES_UNREADABLE_SENTENCE,
@@ -137,27 +137,34 @@ test("exchange section intro and unavailable copy match the design brief verbati
   assert.equal(RETEST_OUTCOMES_UNREADABLE_SENTENCE, "The result could not be read just now.");
 });
 
-test("verdict and L1 runner paths do not import the exchange label reader", () => {
-  const forbid = ["src/lib/verdict", "src/lib/decision", "src/lib/observatory/seller-retest.ts", "src/lib/observatory/l1-runner.ts"];
-  for (const dirOrFile of forbid) {
-    const path = join(process.cwd(), dirOrFile);
-    try {
-      const stat = readFileSync(path);
-      void stat;
-    } catch {
-      // directory: grep files
-    }
-  }
-  for (const rel of [
+test("verdict, decision and L1 paths do not read the exchange label", () => {
+  const under = (dir: string) =>
+    readdirSync(join(process.cwd(), dir), { recursive: true, encoding: "utf8" })
+      .filter((f) => /\.tsx?$/.test(f))
+      .map((f) => `${dir}/${f}`);
+  const files = [
+    ...under("src/lib/verdict"),
+    ...under("src/lib/decision"),
     "src/lib/observatory/seller-retest.ts",
     "src/lib/observatory/l1-runner.ts",
-    "src/lib/verdict/record-page-check.ts",
-  ]) {
+  ];
+  assert.ok(files.length > 20, `walked only ${files.length} files`);
+  for (const rel of files) {
     const body = read(rel);
-    assert.ok(!body.includes("seller-retest-public"), rel);
-    assert.ok(!body.includes("record-page-retest-labels"), rel);
-    assert.ok(!body.includes("sellerRetestLabelForPurchaseId"), rel);
+    for (const word of ["seller-retest-public", "record-page-retest-labels", "sellerRetestLabelForPurchaseId"])
+      assert.ok(!body.includes(word), `${rel} reads ${word}`);
   }
+});
+
+test("the seller section promises a record link only when the results were read", () => {
+  const full =
+    "The seller asked vet402 to buy these URLs again. Each request is listed in the public repository, and each purchase links to its record.";
+  assert.equal(retestSellerIntro([{}]), full);
+  assert.equal(
+    retestSellerIntro([{ outcomesUnreadable: true }, {}]),
+    "The seller asked vet402 to buy these URLs again. Each request is listed in the public repository.",
+  );
+  assert.match(read("src/app/sellers/[host]/RetestRequestsSection.tsx"), /\{retestSellerIntro\(sellerRows\)\}/);
 });
 
 test("SellerRetestRequest accepts an exchange row in the catalog (type and runtime)", () => {
