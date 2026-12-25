@@ -338,7 +338,7 @@ export default async function ConnectPage() {
           {paidChangeNotifyEnabled() ? (
             <p className={styles.intro}>
               {CONNECT_CELO_WATCH}{" "}
-              <Link href="/docs/api#get-api-v1-watchlist" className={styles.link}>
+              <Link href="/watch" className={styles.link}>
                 How to watch a seller
               </Link>
               .
