@@ -200,11 +200,54 @@ if (!TEST_DB) {
         ]);
         assert.equal([a, b].filter((r) => r.ok).length, 1, JSON.stringify([a, b]));
         assert.equal(await poolTotal(), OWN_CHAIN_LIFETIME_MAX_UNITS);
+        const listingRows = rows(
+          await db.execute(sql`SELECT pool FROM x402_l1_spend_pool_daily WHERE pool LIKE 'own_chain:%'`),
+        );
+        assert.equal(listingRows.length, 1, "負けた側の掲載の行は残らない");
       } finally {
         await clientA.end({ timeout: 5 });
         await clientB.end({ timeout: 5 });
       }
     });
+
+    // 負けた側は共有の枠（over_dime / unproven）も増やさない。両方の文が枠を取りに行く額と売り手で確かめる。
+    for (const c of [
+      { name: "掲載 0.15・実績あり", amount: "150000", proven: true, pool: "over_dime" },
+      { name: "掲載 0.01・実績なし", amount: "10000", proven: false, pool: "unproven" },
+    ]) {
+      await t.test(`同じ掲載を2接続で同時に予約・${c.name} → 数の行は1件ぶん`, async () => {
+        const clientA = postgres(TEST_DB, { max: 1, onnotice: () => {} });
+        const clientB = postgres(TEST_DB, { max: 1, onnotice: () => {} });
+        try {
+          __setDbForTests(drizzle(clientA, { schema }));
+          const db = getDb()!;
+          const epId = await seedEndpoint("https://reserve-shared.example/x");
+          if (c.proven) {
+            for (const daysAgo of [60, 50, 40]) await insertPurchase(epId, { daysAgo, network: BASE });
+          }
+          await installHoldTrigger();
+          await db.execute(sql.raw(`SET test.own_chain_hold = 'on'`));
+          const args = { ...ownArgs(epId), amountUnits: c.amount };
+          const both = await Promise.all([
+            reserveSpendForTests({ db: drizzle(clientA, { schema }) as never, ...args }),
+            reserveSpendForTests({ db: drizzle(clientB, { schema }) as never, ...args }),
+          ]);
+          assert.equal(both.filter((r) => r.ok).length, 1, JSON.stringify(both));
+          const pools = rows(await db.execute(sql`SELECT pool, spent_units::text AS s FROM x402_l1_spend_pool_daily ORDER BY pool`));
+          assert.deepEqual(
+            pools.map((r) => [r.pool, r.s]).sort(),
+            [
+              [c.pool, c.amount],
+              [OWN_CHAIN_SPEND_POOL_TOTAL, c.amount],
+              [ownChainListingPool(epId), c.amount],
+            ].sort(),
+          );
+        } finally {
+          await clientA.end({ timeout: 5 });
+          await clientB.end({ timeout: 5 });
+        }
+      });
+    }
 
     async function insertPurchase(
       epId: string,

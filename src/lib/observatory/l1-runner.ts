@@ -1651,6 +1651,17 @@ type Reservation =
  * without the lease are the two spend pools below: each counts on one row, and a
  * conflicting update re-reads that row after the lock.
  */
+/** own_chain の予約の文が自分で失敗した印（22P02 と own_chain_rollback:<scope>）だけを読む。他の失敗は null。 */
+function ownChainRollbackScope(error: unknown): "listing" | "lifetime" | "shared" | null {
+  for (let e = error, depth = 0; typeof e === "object" && e !== null && depth < 5; depth++) {
+    const { code, message, cause } = e as { code?: unknown; message?: unknown; cause?: unknown };
+    const hit = code === "22P02" && typeof message === "string" ? /own_chain_rollback:(listing|lifetime|shared)/.exec(message) : null;
+    if (hit) return hit[1] as "listing" | "lifetime" | "shared";
+    e = cause;
+  }
+  return null;
+}
+
 async function reserveSpend(input: {
   db: NonNullable<ReturnType<typeof getDb>>;
   endpointId: string;
@@ -1820,8 +1831,7 @@ async function reserveSpend(input: {
         WHERE ol.updated_at <= now() - make_interval(days => ${OWN_CHAIN_EMPTY_NETWORK_DAYS})
       RETURNING 1 AS claimed
     ), own_chain_total_claim AS (
-      -- 通算（同じ固定日の 1 行）。掲載の行を取れた文だけが数える: 買わなかった側が通算を減らさない。
-      -- 通算だけが断った時は掲載の行が残り、その掲載は 6 日待つ（締まる側）。
+      -- 通算（同じ固定日の 1 行）。掲載の行を取れた文だけが数える。
       INSERT INTO x402_l1_spend_pool_daily AS oc (day, pool, spent_units)
       SELECT ${OWN_CHAIN_SPEND_POOL_DAY}::date, ${OWN_CHAIN_SPEND_POOL_TOTAL}, ${amountUnits}::numeric
       FROM own_chain_listing_claim
@@ -1834,8 +1844,18 @@ async function reserveSpend(input: {
     ownChainCapUnits === null
       ? sql``
       : sql`, EXISTS (SELECT 1 FROM own_chain_total_claim) AS own_chain_total_claimed,
-           EXISTS (SELECT 1 FROM own_chain_listing_claim) AS own_chain_listing_claimed`;
-  const raw = await db.execute(sql`
+           EXISTS (SELECT 1 FROM own_chain_listing_claim) AS own_chain_listing_claimed,
+           -- 数の行を 1 つでも取ったのに予約の行が書けなかった文は、ここで失敗させて 4 つの数の行を全部巻き戻す。
+           -- 本番の接続（neon-http）は取引を使えないので、1 文の中で戻す。印は ownChainRollbackScope が読む。
+           CASE WHEN NOT EXISTS (SELECT 1 FROM ins)
+                 AND (EXISTS (SELECT 1 FROM over_dime_claim) OR EXISTS (SELECT 1 FROM unproven_claim)
+                      OR EXISTS (SELECT 1 FROM own_chain_listing_claim) OR EXISTS (SELECT 1 FROM own_chain_total_claim))
+                THEN ('own_chain_rollback:' || CASE
+                  WHEN EXISTS (SELECT 1 FROM own_chain_listing_claim) THEN 'lifetime'
+                  WHEN (SELECT proven FROM seller_proven) OR EXISTS (SELECT 1 FROM unproven_claim) THEN 'listing'
+                  ELSE 'shared' END)::int
+           END AS own_chain_rollback`;
+  const reserving = db.execute(sql`
     WITH day AS (
       SELECT coalesce(sum(spent_units::numeric), 0) AS spent
       FROM x402_l1_purchases
@@ -1933,6 +1953,16 @@ async function reserveSpend(input: {
            (SELECT proven FROM seller_proven) AS seller_proven,
            EXISTS (SELECT 1 FROM over_dime_claim) AS over_dime_claimed${ownChainVerdictSelect}
   `);
+  let raw: unknown;
+  try {
+    raw = await reserving;
+  } catch (e) {
+    const scope = ownChainCapUnits === null ? null : ownChainRollbackScope(e);
+    if (scope === null) throw e;
+    // 文ごと巻き戻っている＝予約の行も数の行も無い。
+    if (scope === "shared") return { ok: false, reason: "unproven_cap", unprovenScope: "pool" };
+    return { ok: false, reason: "own_chain_cap", ownChainScope: scope };
+  }
   const row = rowsOf(raw)[0];
   // No row back at all means the statement did not run as written — refuse to
   // spend on a gate whose verdict we cannot read.

@@ -1779,7 +1779,8 @@ export const x402DiscoveryPayees = pgTable(
  * own_chain（通算・固定 UTC 日）と own_chain:<endpoint id>（掲載ごと・同じ固定日）。
  * reserveSpend の 1 文の中で ON CONFLICT DO UPDATE ... WHERE する。行ロックのあとで最新の値を読み直すので、同時の予約でも
  * 上限（budget.ts）を超えない。台帳の合計を読むだけでは、互いの INSERT が見えない 2 文が超える。
- * 予約を戻しても（spent_units を 0 にしても）減らさない: 締まる側に倒れるだけで、翌 UTC 日の別の行で元に戻る。
+ * 予約を戻しても（spent_units を 0 にしても）減らさない: 締まる側に倒れるだけ。unproven / over_dime は翌 UTC 日の別の行で元に戻る。
+ * own_chain の 2 種は固定の日なので翌日には戻らない（通算は戻らず、掲載の行は 6 日で取り直せる）。
  * SQL: scripts/sql/2026-11-02-l1-spend-pool-daily.sql
  */
 export const x402L1SpendPoolDaily = pgTable(
