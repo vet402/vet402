@@ -63,6 +63,6 @@ test("FirstCallSnippets renders no On Celo block when celoExample is absent", ()
 
 test("/connect hides the Celo decision curl when no example is available at build time", () => {
   const page = read("src/app/connect/page.tsx");
-  assert.match(page, /celoExample \?/);
+  assert.match(page, /\{celoExample \? \(\s*<MonoCode code=\{connectCeloDecisionCurl\(celoExample\)\} label="curl a Celo seller decision" \/>\s*\) : null\}/);
   assert.doesNotMatch(read("src/lib/connect/celo-guard.ts"), /chainstack\/celo/);
 });

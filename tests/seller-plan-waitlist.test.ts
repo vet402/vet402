@@ -307,6 +307,9 @@ test("/watch with seller watches open shows the add call for the host and no cla
   assert.doesNotMatch(html, PAYMENT_MOUTH);
   assert.match(watchAddCurl("api.seller.example"), /"targetType":"seller","target":"api\.seller\.example"/);
   assert.match(watchAddCurl(`x'; rm -rf ~ #`), /"target":"api\.example\.org"/);
+  const odd = renderToStaticMarkup(createElement(WatchArticle, { initialHost: "my_seller.example", alertsOpen: true }));
+  assert.match(odd, /Add a seller/);
+  assert.match(read("src/app/watch/page.tsx"), /DESCRIPTION_ON = "Get an email when a seller you watch changes/);
   assert.match(watchAddCurl(""), /"target":"api\.example\.org"/);
   assert.match(read("src/app/watch/page.tsx"), /alertsOpen=\{paidChangeNotifyEnabled\(\)\}/);
 });

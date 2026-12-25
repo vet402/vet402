@@ -14,7 +14,7 @@ import { reservationHostFromQuery } from "@/lib/waitlist/input";
 const PATH = "/watch";
 const DESCRIPTION_OFF =
   "Ask to be told when a seller's delivery record changes. Seller alerts do not exist yet. This page records interest and takes no payment.";
-const DESCRIPTION_ON = "Get an email when a seller you pay changes its payTo or its delivery verdict.";
+const DESCRIPTION_ON = "Get an email when a seller you watch changes its payTo or its delivery verdict.";
 
 export function generateMetadata(): Metadata {
   return pageMetadata({
@@ -44,9 +44,14 @@ export function watchHostFromQuery(query: { url?: string | string[]; host?: stri
   return reservationHostFromQuery(query.host);
 }
 
+/** Only plain host characters reach the heading and the shell line. */
+function plainHost(host: string): string {
+  return /^[a-z0-9.-]+$/i.test(host) ? host : "";
+}
+
 /** The add call with the host filled in. A host outside plain host characters falls back to the example. */
 export function watchAddCurl(host: string): string {
-  const target = /^[a-z0-9.-]+$/i.test(host) ? host : "api.example.org";
+  const target = plainHost(host) || "api.example.org";
   return [
     `curl -s -X POST -H "Authorization: Bearer $VET402_API_KEY" -H "Content-Type: application/json" \\`,
     `  https://vet402.com/api/v1/watchlist -d '{"targetType":"seller","target":"${target}"}'`,
@@ -61,7 +66,7 @@ function WatchHowTo({ host }: { host: string }) {
         When a seller you watch changes its payTo or its delivery verdict in the vet402 record, vet402 sends you an
         email. A free API key watches up to {FREE_PLAN_SELLER_CHANGE_ALERTS_LIMIT} seller hosts.
       </p>
-      <h2 className="sec-head mt-10">Add {host || "a seller"}</h2>
+      <h2 className="sec-head mt-10">Add {plainHost(host) || "a seller"}</h2>
       <ol className="doc-p list-decimal space-y-3 pl-5">
         <li>
           <Link href="/signup" className="doc-link">
