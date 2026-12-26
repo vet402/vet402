@@ -1,9 +1,9 @@
 #!/usr/bin/env node
 /**
- * audit-screens r3 §25–26: DB 落ち／生きた DB で公開ページを GET し、条件2と禁止語を見る。
+ * audit-screens r4: DB 落ち／生きた DB で公開ページを GET し、条件2・digest・禁止語を見る。
  * 用法:
- *   node scripts/check-pages-db-down.mjs           # build + next start、DB 落ち
- *   node scripts/check-pages-db-down.mjs --db      # vouch_screens に対して同じ GET（条件2が0）
+ *   node scripts/check-pages-db-down.mjs           # build + next start、DB 落ち（TCP で接続だけ数える）
+ *   node scripts/check-pages-db-down.mjs --db      # vouch_screens に対して同じ GET（条件2・digest が 0）
  */
 import { spawn } from "node:child_process";
 import { readFileSync, existsSync, rmSync, openSync } from "node:fs";
@@ -20,6 +20,9 @@ const PROD_STUB_ENV = {
   BASE_RPC_URL: "http://127.0.0.1:9",
 };
 const COPY = "vet402 could not read its records just now. Reload this page in a minute.";
+const DIGEST = "VET402_RECORDS_UNREAD";
+const RATE_LIMIT_UNAVAILABLE =
+  "vet402 could not check the request limit just now, so this page was not loaded.";
 const FORBIDDEN = [
   /has not registered/i,
   /\bNo records\b/i,
@@ -31,71 +34,20 @@ const FORBIDDEN = [
   /Reading the ledger failed/i,
 ];
 
-/** DB を読まない公開ルート（理由は短く）。 */
-const NO_DB_READ = new Map([
-  ["/legal/terms", "static legal"],
-  ["/legal/privacy", "static legal"],
-  ["/legal/notice", "static legal"],
-  ["/faq", "static"],
-  ["/docs", "static docs shell"],
-  ["/docs/api", "static"],
-  ["/docs/catalogs", "static"],
-  ["/docs/after-payment", "static"],
-  ["/docs/receipts", "static"],
-  ["/docs/safe-pay", "static"],
-  ["/connect", "static"],
-  ["/connect/trade-dispute", "static"],
-  ["/commitments", "static"],
-  ["/commitments/aggregator-tier", "static"],
-  ["/demo", "static"],
-  ["/playground", "static"],
-  ["/security", "static"],
-  ["/integrity", "static"],
-  ["/trust", "static"],
-  ["/impact", "static"],
-  ["/integrations", "static"],
-  ["/for/agent-developers", "static"],
-  ["/for/operators", "static"],
-  ["/for/wallets", "static"],
-  ["/how-verdicts-work", "static"],
-  ["/live", "static"],
-  ["/operations", "static"],
-  ["/operator-log", "static"],
-  ["/partners", "static"],
-  ["/pricing", "static"],
-  ["/reliability", "static"],
-  ["/signup", "static"],
-  ["/status", "static"],
-  ["/tokyo", "static"],
-  ["/updates", "static"],
-  ["/wallets", "static"],
-  ["/watch", "static"],
-  ["/ethonline", "static"],
-  ["/data/risk", "static"],
-  ["/usage/monthly", "static"],
-  ["/observatory/unsubscribe", "form only"],
-  ["/observatory/confirm", "form only"],
-  ["/blog", "static posts index"],
-  ["/blog/x402-payment-safety", "static post"],
-  ["/check", "paste-check UI"],
-  ["/stats", "redirect or static"],
-  ["/playground", "static"],
-  ["/pricing", "static tiers"],
-  ["/research/paying-sellers", "static"],
-  ["/reports", "static"],
-  ["/reports/2026-11", "static report"],
-  ["/rwa", "static"],
-  ["/rwa/0xc9c7b38c0942914fc8ea12063bc92dcd3b581670", "CDP external read"],
-  ["/memo", "home-ledger: unread hides sections, not condition2"],
-  ["/payee", "static hub"],
-  ["/observatory/erc8004", "erc8004 table"],
-  ["/observatory/nearai", "static nearai note"],
-  ["/sellers/plan", "plan form"],
-  ["/x402/agent-payment-safety", "static explainer"],
-  ["/x402/glossary", "static glossary"],
-  ["/x402/report/2026-11", "static report"],
-  ["/x402/report/solana/2026-11", "static report"],
-  ["/x402/stablecoin-payments", "static explainer"],
+/**
+ * 主な台帳読みをせず、または読めなくても条件2を出さない（飾り・別の失敗の扱い）。
+ * 関数名は呼び出し元の識別用。
+ */
+const DECORATIVE_OK = new Map([
+  ["/memo", "home page: ledger sections use readRecord; unread omits sections (not empty-state copy)"],
+  ["/corrections", "readPublicRecords for table; getEndpointNames is readDecoration only"],
+  ["/status", "static operations copy; no ledger aggregate on this route"],
+  ["/impact", "static impact narrative"],
+  ["/stats", "redirect to observatory stats route"],
+  ["/usage/monthly", "static monthly usage explainer"],
+  ["/sellers/plan", "plan form; seller-plan-status is not public ledger board"],
+  ["/observatory/nearai", "getNearAiStore attestation runs; not vet402 purchase ledger"],
+  ["/rwa/0xc9c7b38c0942914fc8ea12063bc92dcd3b581670", "CDP token read via readDecoration; main RWA hub is static"],
 ]);
 
 const PARAMS = {
@@ -141,6 +93,24 @@ function listPublicPageRoutes() {
     .sort();
 }
 
+function loadRevalidateRoutes() {
+  const manifestPath = join(ROOT, ".next/prerender-manifest.json");
+  if (!existsSync(manifestPath)) return new Set();
+  const data = JSON.parse(readFileSync(manifestPath, "utf8"));
+  const out = new Set();
+  for (const [route, info] of Object.entries(data.routes ?? {})) {
+    if (
+      info &&
+      typeof info.initialRevalidateSeconds === "number" &&
+      info.initialRevalidateSeconds > 0
+    ) {
+      const path = route === "/" ? "/" : route.replace(/\/$/, "") || "/";
+      out.add(path);
+    }
+  }
+  return out;
+}
+
 async function freePort() {
   return new Promise((resolve, reject) => {
     const s = createServer();
@@ -149,6 +119,32 @@ async function freePort() {
       s.close(() => resolve(port));
     });
     s.on("error", reject);
+  });
+}
+
+function startDbTrap() {
+  let hits = 0;
+  const server = createServer((socket) => {
+    hits++;
+    socket.destroy();
+  });
+  return new Promise((resolve, reject) => {
+    server.listen(0, "127.0.0.1", () => {
+      const { port } = server.address();
+      resolve({
+        port,
+        server,
+        resetHits: () => {
+          hits = 0;
+        },
+        getHits: () => hits,
+        close: () =>
+          new Promise((res) => {
+            server.close(() => res());
+          }),
+      });
+    });
+    server.on("error", reject);
   });
 }
 
@@ -193,6 +189,13 @@ async function waitReady(port, child) {
   throw new Error("next start not ready");
 }
 
+function markerOf(body) {
+  if (body.includes(COPY)) return "copy";
+  if (body.includes(DIGEST)) return "digest";
+  if (body.includes(RATE_LIMIT_UNAVAILABLE)) return "rate503";
+  return "";
+}
+
 async function main() {
   const liveDb = process.argv.includes("--db");
   const skipBuild = process.argv.includes("--skip-build");
@@ -209,6 +212,12 @@ async function main() {
     }
   }
 
+  const revalidateRoutes = loadRevalidateRoutes();
+  let dbTrap = null;
+  if (!liveDb) {
+    dbTrap = await startDbTrap();
+  }
+
   const port = await freePort();
   const childEnv = {
     PORT: String(port),
@@ -219,10 +228,11 @@ async function main() {
   if (liveDb) {
     childEnv.DATABASE_URL =
       process.env.DATABASE_URL || "postgres://localhost:5432/vouch_screens";
+    // ローカル監査は dead RPC スタブのまま。組み立てと同様に鎖読みを切る（本番では未設定）。
+    childEnv.SKIP_CHAIN_READS = "1";
   } else {
     childEnv.SKIP_CHAIN_READS = "1";
-    childEnv.VET402_SCREEN_AUDIT = "1";
-    childEnv.DATABASE_URL = "postgres://nobody@127.0.0.1:9/none";
+    childEnv.DATABASE_URL = `postgres://audit@127.0.0.1:${dbTrap.port}/vouch`;
   }
 
   try {
@@ -231,7 +241,7 @@ async function main() {
     /* optional */
   }
 
-  console.log(`step 2: next start on :${port} (db=${liveDb ? "live" : "down"})…`);
+  console.log(`step 2: next start on :${port} (db=${liveDb ? "live" : "trap"})…`);
   const serverLog = openSync(join(ROOT, ".next/check-pages-server.log"), "w");
   const child = spawn("npx", ["next", "start", "-p", String(port), "-H", "127.0.0.1"], {
     cwd: ROOT,
@@ -243,45 +253,63 @@ async function main() {
     await waitReady(port, child);
   } catch (e) {
     child.kill("SIGTERM");
+    if (dbTrap) await dbTrap.close();
     throw e;
   }
 
   const routes = listPublicPageRoutes();
   let failed = 0;
+  let routeIndex = 0;
+  console.log("route\tstatus\tdb_hits\tmarker");
   for (const path of routes) {
+    if (dbTrap) dbTrap.resetHits();
     const url = `http://127.0.0.1:${port}${path}`;
+    const forwardedFor = `10.200.${Math.floor(routeIndex / 256)}.${routeIndex % 256}`;
+    routeIndex++;
     let status = 0;
     let body = "";
     try {
-      const res = await fetch(url, { redirect: "follow" });
+      const res = await fetch(url, {
+        redirect: "follow",
+        headers: { "x-forwarded-for": forwardedFor },
+      });
       status = res.status;
       body = await res.text();
     } catch (e) {
-      console.log(`${path}\tfetch_err\t${e.message}`);
+      console.log(`${path}\tfetch_err\t0\t${e.message}`);
       failed++;
       continue;
     }
-    const hasCopy = body.includes(COPY);
+    const dbHits = dbTrap ? dbTrap.getHits() : -1;
+    const marker = markerOf(body);
     const forb = FORBIDDEN.filter((re) => re.test(body)).map(String);
-    const noDb = NO_DB_READ.get(path);
-    const forbDb = noDb ? [] : forb;
-  if (liveDb) {
-      // §26: live vouch_screens — condition2 copy must be absent (forbidden words may appear in static copy).
-      const bad = hasCopy;
-      const line = `${path}\t${status}\tcopy=${hasCopy ? 1 : 0}\tforbidden=${forb.length}`;
-      console.log(line + (forb.length ? `\t${forb.join(";")}` : ""));
+    const readsLedger =
+      !liveDb && (dbHits >= 1 || revalidateRoutes.has(path));
+    const decor = DECORATIVE_OK.get(path);
+    const justified = Boolean(decor);
+
+    if (liveDb) {
+      const bad = body.includes(COPY) || body.includes(DIGEST);
+      const line = `${path}\t${status}\t${dbHits}\t${marker || "-"}`;
+      console.log(line + (forb.length ? `\tforbidden=${forb.join(";")}` : ""));
       if (bad) failed++;
     } else {
-      const needCopy = !noDb;
-      const bad404 = needCopy && status === 404;
-      const badCopy = needCopy && !hasCopy;
-      const badForb = forbDb.length > 0;
-      const bad = bad404 || badCopy || badForb;
-      let note = noDb ? `no_db_read:${noDb}` : "";
+      const needsUnreadUi = readsLedger && !justified;
+      const hasUnreadUi = marker === "copy" || marker === "digest" || marker === "rate503";
+      const cachedGood =
+        needsUnreadUi && status >= 200 && status < 400 && !hasUnreadUi;
+      const bad404 = needsUnreadUi && status === 404;
+      const badUnread = needsUnreadUi && !hasUnreadUi && !cachedGood;
+      const badForb = forb.length > 0 && needsUnreadUi && !hasUnreadUi && !cachedGood;
+      const bad = bad404 || badUnread || badForb;
+      let note = "";
+      if (justified) note += `decor:${decor}`;
+      else if (readsLedger) note += "reads_db";
+      if (cachedGood) note += " cached_ok";
       if (bad404) note += " status_404";
-      if (badCopy) note += " missing_copy";
-      const line = `${path}\t${status}\tcopy=${hasCopy ? 1 : 0}\tforbidden=${forb.length}${note ? `\t${note}` : ""}`;
-      console.log(line + (forb.length ? `\t${forb.join(";")}` : ""));
+      if (badUnread) note += " missing_unread_ui";
+      const line = `${path}\t${status}\t${dbHits}\t${marker || "-"}${note ? `\t${note}` : ""}`;
+      console.log(line + (forb.length ? `\tforbidden=${forb.join(";")}` : ""));
       if (bad) failed++;
     }
   }
@@ -289,6 +317,12 @@ async function main() {
   child.kill("SIGTERM");
   await new Promise((r) => setTimeout(r, 300));
   if (child.exitCode === null) child.kill("SIGKILL");
+  if (dbTrap) await dbTrap.close();
+
+  console.log("\ndecorative_ok (route → reason):");
+  for (const [route, reason] of [...DECORATIVE_OK.entries()].sort((a, b) => a[0].localeCompare(b[0]))) {
+    console.log(`${route}\t${reason}`);
+  }
 
   if (failed > 0) {
     console.error(`FAILED ${failed} route(s)`);

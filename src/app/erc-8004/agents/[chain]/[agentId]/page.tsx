@@ -12,6 +12,7 @@ import { breadcrumbJsonLd, pageMetadata } from "@/lib/seo";
 import { safeJsonLd } from "@/lib/util/json-ld";
 import { SITE_URL } from "@/lib/site-url";
 import { getErc8004MatchCached } from "@/lib/observatory/erc8004-match";
+import { requireErc8004MatchOk } from "@/lib/observatory/erc8004-page";
 import {
   ERC8004_CHAIN_NAMES,
   ERC8004_CHAIN_SLUGS,
@@ -36,9 +37,7 @@ async function load(params: Props["params"]) {
   if (!agentId) return null;
   const dataRead = await readRecord(() => getErc8004MatchCached());
   if (isRecordsUnread(dataRead)) return "unread" as const;
-  if (dataRead.status !== "ok") {
-    return process.env.VET402_SCREEN_AUDIT === "1" ? ("unread" as const) : null;
-  }
+  requireErc8004MatchOk(dataRead);
   const data = dataRead;
   const rows = data.matches.filter((m) => m.chainId === ERC8004_CHAIN_SLUGS[slug] && m.agentId === agentId);
   if (rows.length === 0) return null;

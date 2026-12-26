@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /**
- * audit-screens r3 変異。1本ずつ前景・timeout 付き。
- * 用法: node scripts/test-mutations-audit-screens.mjs <1-4>
+ * audit-screens r4 変異。1本ずつ前景・timeout 付き。
+ * 用法: node scripts/test-mutations-audit-screens.mjs <1-5>
  */
 import { spawnSync } from "node:child_process";
 import { readFileSync, writeFileSync } from "node:fs";
@@ -13,35 +13,61 @@ const checkScript = "scripts/check-pages-db-down.mjs";
 
 const MUTATIONS = {
   1: {
+    file: "src/lib/public/records-read-errors.ts",
+    find: 'readonly digest = PUBLIC_RECORDS_UNREAD_DIGEST;',
+    replace: "// digest removed for mutation",
+    test: "audit",
+  },
+  2: {
+    file: "src/app/leaderboard/error.tsx",
+    find: `import { PublicRouteError } from "@/components/site/PublicRouteError";
+
+export default function Error({
+  error,
+  reset,
+}: {
+  error: Error & { digest?: string };
+  reset: () => void;
+}) {
+  return <PublicRouteError error={error} reset={reset} title="the leaderboard" />;
+}`,
+    replace: `import { DocErrorPanel } from "@/components/site/DocRouteFallback";
+
+export default function Error({
+  error,
+  reset,
+}: {
+  error: Error & { digest?: string };
+  reset: () => void;
+}) {
+  return <DocErrorPanel error={error} reset={reset} title="the leaderboard" />;
+}`,
+    test: "audit",
+  },
+  3: {
+    file: "src/app/erc-8004/page.tsx",
+    find: "requireErc8004MatchOk(matchRead);",
+    replace: "/* requireErc8004MatchOk removed for mutation */",
+    test: "check",
+  },
+  4: {
     file: "src/lib/public/records-read.ts",
     find: "throw new PublicRecordsUnavailableError();",
     replace: "return recordsUnread;",
     test: "audit",
   },
-  2: {
-    file: "src/app/error.tsx",
-    find: "recordsUnread={recordsUnread}",
-    replace: "recordsUnread={false}",
-    test: "audit",
-  },
-  3: {
+  5: {
     file: "src/app/leaderboard/page.tsx",
     find: "if (isRecordsUnread(boardRead)) {",
     replace: "if (false && isRecordsUnread(boardRead)) {",
     test: "check",
-  },
-  4: {
-    file: "src/lib/mcp/tools.ts",
-    find: 'fitBudget(out, ["reasons", "l1_purchases"]);',
-    replace: 'fitBudget(out, ["reasons", "reason_codes", "l1_purchases"]);',
-    test: "audit",
   },
 };
 
 const n = process.argv[2];
 const m = MUTATIONS[n];
 if (!m) {
-  console.error("usage: node scripts/test-mutations-audit-screens.mjs <1-4>");
+  console.error("usage: node scripts/test-mutations-audit-screens.mjs <1-5>");
   process.exit(2);
 }
 
@@ -51,14 +77,22 @@ if (!original.includes(m.find)) {
   console.error(`mut${n}: find string missing in ${m.file}`);
   process.exit(2);
 }
-writeFileSync(path, original.replace(m.find, m.replace));
+let mutated = original.replace(m.find, m.replace);
+if (m.extraFind && m.extraReplace) {
+  if (!mutated.includes(m.extraFind)) {
+    console.error(`mut${n}: extra find missing in ${m.file}`);
+    process.exit(2);
+  }
+  mutated = mutated.replace(m.extraFind, m.extraReplace);
+}
+writeFileSync(path, mutated);
 console.log(`mut${n}: applied to ${m.file}`);
 
 let cmd;
 let args;
 if (m.test === "check") {
   cmd = "node";
-  args = [checkScript];
+  args = [checkScript, "--skip-build"];
 } else {
   cmd = "npx";
   args = ["tsx", "--test", "--test-concurrency=2", testFile];

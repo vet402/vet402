@@ -28,13 +28,6 @@ export function shouldSoftFailPublicRecordsRead(): boolean {
   return !isDatabaseConfigured() || isPublicRecordsBuildPhase();
 }
 
-/**
- * 主な台帳読み。本番では失敗で PublicRecordsUnavailableError。組み立てと DB 無しは recordsUnread。
- */
-function softFailReads(): boolean {
-  return shouldSoftFailPublicRecordsRead() || process.env.VET402_SCREEN_AUDIT === "1";
-}
-
 function rethrowNextNavigationError(error: unknown): void {
   if (
     typeof error === "object" &&
@@ -49,7 +42,7 @@ function rethrowNextNavigationError(error: unknown): void {
 
 export async function readRecord<T>(load: () => Promise<T>): Promise<ReadRecordResult<T>> {
   if (!isDatabaseConfigured()) return recordsUnread;
-  if (softFailReads()) {
+  if (shouldSoftFailPublicRecordsRead()) {
     try {
       return await load();
     } catch (error) {

@@ -1,6 +1,6 @@
 "use client";
 
-import { DocErrorPanel } from "@/components/site/DocRouteFallback";
+import { PublicRouteError } from "@/components/site/PublicRouteError";
 
 export default function Error({
   error,
@@ -9,5 +9,5 @@ export default function Error({
   error: Error & { digest?: string };
   reset: () => void;
 }) {
-  return <DocErrorPanel error={error} reset={reset} title="this payee's profile" />;
+  return <PublicRouteError error={error} reset={reset} title="this payee's profile" />;
 }

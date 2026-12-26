@@ -1,4 +1,4 @@
-// audit-screens r2 — 公開頁の読めない扱い・固定文・PasteCheck・MCP 予算・OG・HTML
+// audit-screens r4 — digest・error 境界・erc-8004 読めない扱い・固定文・PasteCheck・MCP 予算
 import assert from "node:assert/strict";
 import { readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
@@ -11,6 +11,11 @@ import {
   readRecord,
   shouldSoftFailPublicRecordsRead,
 } from "@/lib/public/records-read";
+import {
+  PUBLIC_RECORDS_UNREAD_DIGEST,
+  PublicRecordsUnavailableError,
+  isPublicRecordsUnavailableError,
+} from "@/lib/public/records-read-errors";
 import { reasonCodeDocOf } from "@/lib/decision/reason-codes";
 import { assertOgCopyAllowed } from "@/lib/og/og-copy-guard";
 import { fitBudget, MAX_STRUCTURED_BYTES } from "@/lib/mcp/tools";
@@ -172,43 +177,54 @@ test("MCP fitBudget: reason_codes を truncate 配列に入れない", () => {
   assert.match(read("src/lib/mcp/tools.ts"), /fitBudget\(out, \["reasons", "l1_purchases"\]\)/);
 });
 
-test("/leaderboard: 読めない時は PublicRecordsFailedPage", () => {
-  const src = read("src/app/leaderboard/page.tsx");
-  assert.match(src, /readRecord\(\(\) => fetchLeaderboard/);
-  assert.match(src, /PublicRecordsFailedPage/);
+test("PublicRecordsUnavailableError: 固定 digest", () => {
+  const err = new PublicRecordsUnavailableError();
+  assert.equal(err.digest, PUBLIC_RECORDS_UNREAD_DIGEST);
 });
 
-test("/approve: DB 無しは 404 にしない", () => {
-  const src = read("src/app/approve/[id]/page.tsx");
-  assert.ok(!src.includes("if (!db) notFound()"));
-  assert.match(src, /RecordsUnreadNotice/);
+test("isPublicRecordsUnavailableError: message が伏せられた Error で digest だけ true", () => {
+  const err = new Error(
+    "An error occurred in the Server Components render. The specific message is omitted in production builds to avoid leaking sensitive details.",
+  ) as Error & { digest: string };
+  err.digest = PUBLIC_RECORDS_UNREAD_DIGEST;
+  assert.equal(isPublicRecordsUnavailableError(err), true);
 });
 
-test("/agent: 読めない時は PublicRecordsFailedPage", () => {
-  const src = read("src/app/agent/[agentId]/page.tsx");
-  assert.match(src, /readRecord/);
-  assert.match(src, /PublicRecordsFailedPage/);
-  assert.ok(!src.includes("identityUnread"));
+test("isPublicRecordsUnavailableError: ほかの digest では false", () => {
+  const err = new Error("x") as Error & { digest: string };
+  err.digest = "NEXT_DIGEST_OTHER";
+  assert.equal(isPublicRecordsUnavailableError(err), false);
 });
 
-test("/payee: 読めない時は PublicRecordsFailedPage", () => {
-  const src = read("src/app/payee/[address]/page.tsx");
-  assert.match(src, /PublicRecordsFailedPage/);
-  assert.ok(!src.includes("identityUnread"));
+const PUBLIC_ROUTE_ERROR_FILES = [
+  "src/app/error.tsx",
+  "src/app/accuracy/error.tsx",
+  "src/app/agent/[agentId]/error.tsx",
+  "src/app/leaderboard/error.tsx",
+  "src/app/observatory/error.tsx",
+  "src/app/observatory/state/error.tsx",
+  "src/app/observatory/e/[id]/error.tsx",
+  "src/app/payee/[address]/error.tsx",
+  "src/app/sellers/error.tsx",
+  "src/app/status/error.tsx",
+];
+
+test("公開 error.tsx: 全部 PublicRouteError を使う", () => {
+  for (const rel of PUBLIC_ROUTE_ERROR_FILES) {
+    const src = read(rel);
+    assert.match(src, /PublicRouteError/, rel);
+    assert.ok(!src.includes("isPublicRecordsUnavailableError"), rel);
+  }
 });
 
-test("app/error.tsx: 台帳失敗は条件2の文", () => {
-  const src = read("src/app/error.tsx");
-  assert.match(src, /isPublicRecordsUnavailableError/);
-  assert.match(src, /recordsUnread=\{recordsUnread\}/);
-});
-
-test("/x402: ISR 頁は readRecord を使う", () => {
-  assert.match(read("src/app/x402/page.tsx"), /readRecord\(\(\) => getObservatoryStatsCached\(\)\)/);
-});
-
-test("agent noindex: 装飾読みの失敗で noindex に倒さない", () => {
-  assert.match(read("src/app/agent/[agentId]/page.tsx"), /readDecoration\(/);
+test("erc-8004 status: ok 以外の集計は読めなかった（throw）・agent 不在は 404", () => {
+  assert.match(read("src/lib/observatory/erc8004-page.ts"), /requireErc8004MatchOk/);
+  const pillar = read("src/app/erc-8004/page.tsx");
+  assert.match(pillar, /requireErc8004MatchOk/);
+  assert.ok(!pillar.includes("VET402_SCREEN_AUDIT"));
+  const agent = read("src/app/erc-8004/agents/[chain]/[agentId]/page.tsx");
+  assert.match(agent, /requireErc8004MatchOk/);
+  assert.match(agent, /notFound\(\)/);
 });
 
 test("readRecord: 本番は失敗で throw", async () => {

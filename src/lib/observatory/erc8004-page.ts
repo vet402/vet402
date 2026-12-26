@@ -4,6 +4,7 @@
 // ============================================================
 import type { Erc8004ExtraChain, Erc8004MatchRead } from "@/lib/observatory/erc8004-match";
 import { ERC8004_INDEXED_CHAIN, type Erc8004ScannedChain, type Erc8004UnavailableChain } from "@/lib/observatory/erc8004-match";
+import { PublicRecordsUnavailableError } from "@/lib/public/records-read-errors";
 import { ERC8004_ATTEST_WRITER } from "@/lib/observatory/erc8004-attest";
 import { publicChainLabel } from "@/lib/observatory/chains";
 
@@ -16,6 +17,13 @@ export const ERC8004_PAGE_NOT_COUNTED =
 export const ERC8004_OBSERVATORY_CHAINS = [ERC8004_INDEXED_CHAIN, "eip155:1", "eip155:56"] as const;
 
 export type Erc8004ObservatoryChainKey = (typeof ERC8004_OBSERVATORY_CHAINS)[number];
+
+/** 台帳の答え全体が読めなかった（鎖ごとの unavailable は status ok のまま）。 */
+export function requireErc8004MatchOk(
+  data: Erc8004MatchRead,
+): asserts data is Erc8004MatchRead & { status: "ok" } {
+  if (data.status !== "ok") throw new PublicRecordsUnavailableError();
+}
 
 export function erc8004HeadlineChainLabel(chain: Erc8004ObservatoryChainKey | Erc8004ExtraChain): string {
   if (chain === ERC8004_INDEXED_CHAIN) return "Base";

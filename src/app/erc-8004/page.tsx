@@ -25,6 +25,7 @@ import {
   erc8004BaseTotals,
   erc8004HeadlineChainLabel,
   erc8004MatchedFraction,
+  requireErc8004MatchOk,
 } from "@/lib/observatory/erc8004-page";
 import { TableScroll } from "@/components/site/TableScroll";
 import { isRecordsUnread, readRecord } from "@/lib/public/records-read";
@@ -109,11 +110,9 @@ export default async function Erc8004PillarPage() {
   if (isRecordsUnread(matchRead)) {
     return <PublicRecordsFailedPage title="What is ERC-8004?" />;
   }
+  requireErc8004MatchOk(matchRead);
   const match = matchRead;
-  if (match.status !== "ok" && process.env.VET402_SCREEN_AUDIT === "1") {
-    return <PublicRecordsFailedPage title="What is ERC-8004?" />;
-  }
-  const live = match.status === "ok";
+  const live = true;
 
   const article = articleJsonLd({
     headline: "What is ERC-8004? Agent registries, with live payment data",

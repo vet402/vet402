@@ -1,7 +1,6 @@
 "use client";
 
-import { DocErrorPanel } from "@/components/site/DocRouteFallback";
-import { isPublicRecordsUnavailableError } from "@/lib/public/records-read-errors";
+import { PublicRouteError } from "@/components/site/PublicRouteError";
 
 export default function RootError({
   error,
@@ -10,8 +9,5 @@ export default function RootError({
   error: Error & { digest?: string };
   reset: () => void;
 }) {
-  const recordsUnread = isPublicRecordsUnavailableError(error);
-  return (
-    <DocErrorPanel error={error} reset={reset} title="this page" recordsUnread={recordsUnread} />
-  );
+  return <PublicRouteError error={error} reset={reset} title="this page" />;
 }

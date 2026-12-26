@@ -115,7 +115,17 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const indexable = await sellerIndexGateForHost(host);
   // <title>（日付だけ）・h1（日付とチェーン）・description（チェーンだけ）は sellerLastBoughtHeadline の同じ1件から取る。detail が無くても extra の settled は渡す。
   const detailForTitleRead = await readRecord(() => getSellerDetailCached(host));
-  const detailForTitle = isRecordsUnread(detailForTitleRead) ? null : detailForTitleRead;
+  if (isRecordsUnread(detailForTitleRead)) {
+    const title = host;
+    const description = sellerDescription(host, null);
+    const signal = await loadSellerOgSignal(host);
+    const meta = applySellerShareMeta(
+      pageMetadata({ title, description, path: `/sellers/${host}`, noindex: !indexable, perRouteOgImage: true }),
+      { host, latestCountedDelivered: signal.latestCountedDelivered, title, description },
+    );
+    return { ...meta, title: { absolute: sellerPageTitle(host, null) } };
+  }
+  const detailForTitle = detailForTitleRead;
   const otherMeta = await readDecoration(() => getSellerOtherChainsCached(host), null);
   const extraForMeta = otherMeta ? sellerNonBaseListings(otherMeta) : undefined;
   const boughtHeadForMeta = sellerLastBoughtHeadline(detailForTitle ?? { listings: [] }, extraForMeta);

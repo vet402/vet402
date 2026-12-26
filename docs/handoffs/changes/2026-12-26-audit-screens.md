@@ -1,8 +1,12 @@
+## 2026-12-26 audit-screens-r4
+
+- `VET402_SCREEN_AUDIT` を src から除去。`proxy.ts` は origin/main と同じ（レート制限を常に適用）。
+- 台帳読み失敗は `PublicRecordsUnavailableError` に digest `VET402_RECORDS_UNREAD`。公開 `error.tsx` は `PublicRouteError` に統一し `error.digest` で条件2を出す。
+- `requireErc8004MatchOk`: 集計の `status !== "ok"` は本番でも throw（404 は agent 不在のみ）。組み立て・DB 無しは従来どおり `PublicRecordsFailedPage`。
+- `sellers/[host]` の `generateMetadata`: 主読み unread 時はホスト名だけの題。
+- `scripts/check-pages-db-down.mjs`: TCP で DB 接続回数を数える。`prerender-manifest` の revalidate と合わせて読むページを機械判定。条件2・digest・rate503 を合格印に。
+- 試験: `tests/audit-screens.test.ts`（digest・error 統一・erc-8004）、変異 1–5。
+
 ## 2026-12-26 audit-screens-r3
 
-- `readRecord` / `readDecoration` / `recordsUnread` に公開台帳読みを一本化。本番失敗は `PublicRecordsUnavailableError`（`VET402_SCREEN_AUDIT=1` と組み立て・DB 無しは soft fail）。`notFound()` は navigation エラーとして握りつぶさない。
-- 公開 `page.tsx` 等を機械的移行。主読み失敗は `PublicRecordsFailedPage`（`DocRouteFallback`）。`/memo` は `origin/main` の `.catch(() => null)` のまま。
-- `scripts/check-pages-db-down.mjs`: DB 落ちで 95 ルート（条件2・禁止語・404 回避）。`--db` + `createdb -T vouch_test vouch_screens` で条件2 が 0。本番検査時のみ `VET402_SCREEN_AUDIT` / `SKIP_CHAIN_READS`。
-- `/erc-8004`: 画面監査時だけ `status !== "ok"` を条件2。生きた DB では従来どおり unavailable 文をページ内に表示。
-- `proxy.ts`: 画面監査時に sellers/payee/agent/observatory 系のレート制限をスキップ。
-- 試験: `tests/audit-screens.test.ts`（除外表・動き）、変異 1–4（`scripts/test-mutations-audit-screens.mjs`）。
+- `readRecord` / `readDecoration` / `recordsUnread` に公開台帳読みを一本化。主読み失敗は throw または条件2 UI。`/memo` は home-ledger のまま。
