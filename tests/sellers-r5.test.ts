@@ -140,6 +140,9 @@ test("2: 記録頁の noindex と sitemap の除外は、届かなかった購�
   const page = readFileSync(join(ROOT, "src/app/observatory/e/[id]/page.tsx"), "utf8");
   assert.match(page, /<strong>All chains<\/strong>/, "L1 summary names all-chain full history vs verdict card window");
   assert.doesNotMatch(page, /every row in the table below/);
+  assert.match(page, /verdict card above/);
+  assert.match(page, /one line per purchase/);
+  assert.match(page, /one row per chain/);
   // 2026-09-29 第6巡: 条件は board.ts の recordPageNoindex に移した（L0 が pass でない頁も noindex）。
   assert.match(page, /recordPageNoindex\(detail\.publishedVerdict, sides\) \? \{ noindex: true \}/);
   const route = readFileSync(join(ROOT, "src/app/sitemap-observatory.xml/route.ts"), "utf8");

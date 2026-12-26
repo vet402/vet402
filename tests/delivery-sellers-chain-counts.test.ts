@@ -118,6 +118,9 @@ test("bazaar annotate index: no networkHint picks listing chain row, else latest
   assert.ok(hit?.delivery);
   assert.equal(hit!.delivery!.paidAttempts30d, 1);
   assert.equal(hit!.delivery!.network, "eip155:8453");
+  const hinted = lookupBazaarDeliveryInSnapshot(snap, "https://bazaar.example/r", "GET", "eip155:42220");
+  assert.equal(hinted!.delivery!.paidAttempts30d, 9);
+  assert.equal(hinted!.delivery!.network, "eip155:42220");
 });
 
 test("pagination cursor walks one row per url+method+paid network", () => {
@@ -272,12 +275,12 @@ test("bazaar annotate picks the latest chain when the listing chain has no row, 
     },
   ];
   const snap = { as_of: "2026-12-26T00:00:00.000Z", rows };
-  for (const hint of [undefined, "stellar:pubnet"]) {
-    const hit = lookupBazaarDeliveryInSnapshot(snap, "https://bazaar.example/r", "GET", hint);
-    assert.ok(hit?.delivery);
-    assert.equal(hit!.delivery!.paidAttempts30d, 1);
-    assert.equal(hit!.delivery!.network, "stellar:pubnet", hint ?? "no hint: latest attempt");
-  }
+  const noHint = lookupBazaarDeliveryInSnapshot(snap, "https://bazaar.example/r", "GET");
+  assert.equal(noHint!.delivery!.network, "stellar:pubnet");
+  assert.equal(noHint!.delivery!.paidAttempts30d, 1);
+  const hintedOlder = lookupBazaarDeliveryInSnapshot(snap, "https://bazaar.example/r", "GET", "eip155:42220");
+  assert.equal(hintedOlder!.delivery!.network, "eip155:42220");
+  assert.equal(hintedOlder!.delivery!.paidAttempts30d, 1);
 });
 
 test("lastDeliveredPurchaseOf stays on the chain-filtered purchase set", () => {
