@@ -61,7 +61,7 @@ held. It does not trade, hold funds, issue a token, or give advice. Specificatio
    [Verify it yourself in five minutes](#verify-it-yourself-in-five-minutes).
 6. The same record, bought by an agent in September 2026: 0.01 USDG over x402 on Robinhood Chain.
    That lane has been closed since 2026-12-26. The record is sold in USDC on Base now.
-   The first settlement was a test I paid myself, settled through Dexter in tx
+   The first settlement was a test I paid myself, settled in tx
    [`0xeb26d1b5…3760`](https://robinhoodchain.blockscout.com/tx/0xeb26d1b5b0b1a12056ec8abd99640fcbb00860552b4c5a44d3e1b67b3da73760)
    ([`fixtures/rwa/paid-receipt.json`](../../fixtures/rwa/paid-receipt.json)). The free JSON stays free.
 
@@ -223,9 +223,9 @@ and how to narrow each one.
   answered "historical state … is not available". So past balances and past
   anchors are rebuilt from logs, not read at a block. To avoid trusting these
   endpoints, run the checker with `--rpc <your node>`.
-- **The paid lane depends on one facilitator, Dexter.** If Dexter does not answer
-  at verify, the paid route returns 502 and charges nothing. The free route does
-  not use it.
+- **The USDG lane is closed.** It depended on one facilitator. Since 2026-12-26 the
+  route answers 503 and charges nothing. The same record is sold in USDC on Base,
+  and the free route needs no payment.
 - **What the decoder does not understand is counted, not dropped.** It appears as
   `other_unparsed` and keeps the record `partial`. The demo wallet's anchored
   0.3 record (as_of 2026-09-30T03:00:07Z) has 42 `other_unparsed` events next to

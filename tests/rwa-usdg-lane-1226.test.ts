@@ -66,7 +66,19 @@ async function expectClosed(res: Response) {
 }
 
 test("USDG closed: no payment header → 503 payment_lane_closed with Base pay_instead", async () => {
-  await expectClosed(await callUsdg());
+  const fx = usdgFacilitator(() => json({ isValid: true }), () => json({}));
+  try {
+    await expectClosed(await callUsdg());
+    assert.deepEqual(fx.all, []); // neither the facilitator nor the chain
+  } finally {
+    fx.restore();
+  }
+  // The refusal comes before anything that builds the record.
+  const src = readFileSync("src/app/api/v1/rwa/paid/facts/[address]/route.ts", "utf8");
+  const closedAt = src.indexOf("if (!rwaUsdgLaneOpen())");
+  const buildAt = src.indexOf("rwaResponders(", closedAt);
+  assert.ok(closedAt > 0 && buildAt > closedAt);
+  assert.match(src.slice(closedAt, buildAt), /return NextResponse\.json\(rwaUsdgLaneClosedBody/);
 });
 
 test("USDG closed: valid PAYMENT-SIGNATURE → same 503 and facilitator never called", async () => {

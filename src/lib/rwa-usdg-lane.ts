@@ -1,5 +1,5 @@
 // USDG（Robinhood Chain）有料レーンの開閉。入口: rwaUsdgLaneOpen。
-// 呼び手: GET /api/v1/rwa/paid/facts、/.well-known/x402、/docs/api、/rwa、openapi の案内。
+// 呼び手: GET /api/v1/rwa/paid/facts、/.well-known/x402、/docs/api、/rwa。docs/openapi.yaml は静的な文で、この関数は読まない。
 
 export const RWA_USDG_LANE_ENV = "RWA_USDG_LANE";
 
