@@ -1,6 +1,6 @@
 // block-list 統合（TEST_DATABASE_URL 必須）。
 // dropdb --if-exists vouch_blk; createdb -T vouch_test vouch_blk
-// golden: tests/fixtures/block-list-no-list-golden/generate-golden.mts を origin/main と同 seed で実行して fixtures に置く。
+// golden: tests/fixtures/block-list-no-list-golden/generate-golden.mts を main のソースで実行して作る。
 // 比較では as_of・receipt・scored_at・signature_envelope を除く（helpers/block-list-golden.ts）。
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -8,6 +8,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { assertTestDatabaseIsNotProduction } from "./helpers/pg-test-guard";
 import { stableJson } from "./helpers/block-list-golden";
+import { captureNoListMouths } from "./helpers/block-list-mouths";
 
 const TEST_DB = process.env.TEST_DATABASE_URL;
 
@@ -21,7 +22,7 @@ if (!TEST_DB) {
 
   const PAY = "0x0000000000000000000000000000000000000abc";
   const payeeId = `eip155:8453:${PAY}`;
-  const URL = "https://block-list-check.example/x";
+  const URL = "https://block-list-check.example/weather";
   const LISTING_OBS_ID = "00000000-0000-4000-8000-000000000001";
 
   const BATCH_KEY_ID = "11111111-1111-4111-8111-111111111111";
@@ -585,104 +586,33 @@ if (!TEST_DB) {
     }
   });
 
-  test("no customer list: mouths match golden JSON (as_of, receipt, scored_at, signature_envelope stripped)", async () => {
-    const goldenPath = join(process.cwd(), "tests/fixtures/block-list-no-list-golden/golden.json");
-    const golden = JSON.parse(readFileSync(goldenPath, "utf8")) as {
+  test("no customer list: every answer is the one main gives (times and signatures stripped)", async () => {
+    const golden = JSON.parse(readFileSync(join(process.cwd(), "tests/fixtures/block-list-no-list-golden/golden.json"), "utf8")) as {
       mouths: Record<string, unknown>;
     };
-    const { mcpDeps } = await import("@/lib/mcp/deps");
-    const { checkSeller, safePayPlanOf } = await import("@/lib/mcp/tools");
-    const { handleCheck } = await import("@/lib/api/check-handler");
-    const { handleCheckBatch } = await import("@/lib/api/check-batch-handler");
-    const { handlePresign } = await import("@/lib/api/presign-handler");
     const { decidePayerWithManualList, decidePayeeWithManualList, ManualListLookupSession } = await import(
       "@/lib/decision/manual-list-enforce",
     );
-    const { invalidateDecisionCache } = await import("@/lib/decision/decide");
-    const { __setCheckSellerCacheForTests, __resetCheckSellerLatencyHelpersForTests } = await import(
-      "@/lib/api/check-seller-cache",
-    );
-    const db = (await import("@/lib/db/client")).getDb()!;
-    await seedListing(db);
-    await seedBatchKey(db);
-    invalidateDecisionCache();
-    __resetCheckSellerLatencyHelpersForTests();
-    __setCheckSellerCacheForTests(passthroughCache);
-    const cap = () => {};
     const session = new ManualListLookupSession();
-    const deps = { ...mcpDeps(), manualListSession: session, captureUsageNetwork: cap };
-    const input = { url: URL, method: "GET" as const };
-    const sellerNeutral = await checkSeller(deps, input);
-    const mouths: Record<string, unknown> = {
-      check_x402_seller: sellerNeutral,
-      safe_pay_plan: safePayPlanOf(URL, sellerNeutral),
-      check: await (
-        await handleCheck(
-          new Request(`https://vet402.com/api/v1/check?url=${encodeURIComponent(URL)}&method=GET`),
-          deps,
-        )
-      ).json(),
-      batch: await (
-        await handleCheckBatch(
-          new Request("https://vet402.com/api/v1/check/batch", {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ items: [{ url: URL }] }),
-          }),
-          { apiKeyId: BATCH_KEY_ID, plan: "pro" },
-          deps,
-        )
-      ).json(),
-      presign: await (
-        await handlePresign(
-          new Request("https://vet402.com/api/v1/check/presign", {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({
-              challenge: {
-                x402Version: 2,
-                resource: { url: URL, mimeType: "application/json" },
-                accepts: [
-                  {
-                    scheme: "exact",
-                    network: "eip155:8453",
-                    payTo: PAY,
-                    asset: "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
-                    amount: "1000",
-                  },
-                ],
-              },
-              url: URL,
-              method: "GET",
-            }),
-          }),
-          deps,
-        )
-      ).json(),
-    };
-    const resolved = await deps.resolve(URL, { method: "GET" });
-    const ref = resolved.resource!;
-    mouths.decision_payer = await decidePayerWithManualList(
-      deps.decide,
-      { role: "payer", observatoryId: ref.observatory_id, skipScore: true },
-      { apiKeyId: undefined, resource: ref, session },
+    const mouths = await captureNoListMouths(
+      { manualListSession: session },
+      (deps, input, ref) =>
+        decidePayerWithManualList((deps as { decide: never }).decide, input, { apiKeyId: undefined, resource: ref, session }),
+      (deps, input, ref) =>
+        decidePayeeWithManualList((deps as { decide: never }).decide, input, {
+          apiKeyId: undefined,
+          payerWallet: "0x00000000000000000000000000000000000000bb",
+          resource: ref,
+          session,
+        }),
     );
-    mouths.decision_payee = await decidePayeeWithManualList(
-      deps.decide,
-      {
-        role: "payee",
-        observatoryId: ref.observatory_id,
-        payerId: "eip155:8453:0x00000000000000000000000000000000000000bb",
-      },
-      {
-        apiKeyId: undefined,
-        payerWallet: "0x00000000000000000000000000000000000000bb",
-        resource: ref,
-        session,
-      },
-    );
-    assert.equal(stableJson(mouths), stableJson(golden.mouths));
-    __setCheckSellerCacheForTests(null);
+    // 場面ごとに比べる。まとめて比べると、どの場面が違うのか読めない。
+    assert.deepEqual(Object.keys(mouths).sort(), Object.keys(golden.mouths).sort());
+    for (const name of Object.keys(golden.mouths)) {
+      assert.equal(stableJson(mouths[name]), stableJson(golden.mouths[name]), name);
+    }
+    const alternatives = (mouths.alternatives as { check_x402_seller: { alternatives: unknown[] } }).check_x402_seller.alternatives;
+    assert.equal(alternatives.length, 3, "a Solana address and a missing address both stay");
   });
 
   test("mcp route: check_x402_seller reads caller api key once", async () => {
@@ -1349,6 +1279,7 @@ if (!TEST_DB) {
     );
     const altPay = "0x0000000000000000000000000000000000000a11";
     const altUrl = "https://block-list-alt.example/safe";
+    const keptUrl = "https://block-list-kept.example/weather";
     await seedListing(db);
     const keyId = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
     const owner = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
@@ -1384,9 +1315,22 @@ if (!TEST_DB) {
           lastDeliveredAt: "2026-11-25T00:00:00.000Z",
           recommendation: "ALLOW" as const,
           schemaHash: null,
-          categoryKey: null,
+          categoryKey: "weather",
           inputShapeHash: null,
           payTo: altPay,
+        },
+        {
+          endpointId: "00000000-0000-4000-8000-000000000209",
+          host: "block-list-kept.example",
+          resourceUrl: keptUrl,
+          network: "eip155:8453",
+          deliveredCount: 8,
+          lastDeliveredAt: "2026-11-25T00:00:00.000Z",
+          recommendation: "ALLOW" as const,
+          schemaHash: null,
+          categoryKey: "weather",
+          inputShapeHash: null,
+          payTo: "0x0000000000000000000000000000000000000a77",
         },
       ],
     };
@@ -1404,6 +1348,7 @@ if (!TEST_DB) {
     const plan = safePayPlanOf(URL, seller);
     const auto = plan.alternatives.filter((row) => row.pay_automatically && row.resource_url === altUrl);
     assert.equal(auto.length, 0);
+    assert.deepEqual((seller.alternatives ?? []).map((a) => a.resourceUrl), [keptUrl]);
     __setCheckSellerCacheForTests(null);
   });
 
@@ -1419,6 +1364,7 @@ if (!TEST_DB) {
     );
     const altPay = "0x0000000000000000000000000000000000000a22";
     const altUrl = "https://block-list-alt.example/rerun";
+    const keptUrl = "https://block-list-kept.example/weather";
     await seedListing(db);
     const keyId = "cccccccc-cccc-4ccc-8ccc-cccccccccccc";
     const owner = "dddddddd-dddd-4ddd-8ddd-dddddddddddd";
@@ -1453,9 +1399,22 @@ if (!TEST_DB) {
           lastDeliveredAt: "2026-11-25T00:00:00.000Z",
           recommendation: "ALLOW" as const,
           schemaHash: null,
-          categoryKey: null,
+          categoryKey: "weather",
           inputShapeHash: null,
           payTo: altPay,
+        },
+        {
+          endpointId: "00000000-0000-4000-8000-000000000309",
+          host: "block-list-kept.example",
+          resourceUrl: keptUrl,
+          network: "eip155:8453",
+          deliveredCount: 8,
+          lastDeliveredAt: "2026-11-25T00:00:00.000Z",
+          recommendation: "ALLOW" as const,
+          schemaHash: null,
+          categoryKey: "weather",
+          inputShapeHash: null,
+          payTo: "0x0000000000000000000000000000000000000a77",
         },
       ],
     };
@@ -1469,7 +1428,7 @@ if (!TEST_DB) {
     };
     const seller = await checkSeller(deps, { url: URL, method: "GET" });
     assert.equal(seller.recommendation, "BLOCK");
-    assert.ok((seller.alternatives ?? []).every((a) => a.resourceUrl !== altUrl));
+    assert.deepEqual((seller.alternatives ?? []).map((a) => a.resourceUrl), [keptUrl]);
     __setCheckSellerCacheForTests(null);
   });
 }
