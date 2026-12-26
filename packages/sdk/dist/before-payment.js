@@ -4,7 +4,8 @@
  * `vet402BeforePaymentHook` returns the function those clients call with the 402 they already
  * parsed. `vet402OnPaymentRequested` returns false when the same check says not to sign.
  * Both post the 402 to `/api/v1/check/presign`. BLOCK aborts. When the caller names the accept
- * it will sign, that accept aborts if `terms_match` is false. `vet402OnPaymentRequested` does not
+ * it will sign, the row is found by scheme, network, asset, amount and payTo together. It aborts if
+ * `terms_match` is false, or if other rows were checked and that one is missing from the answer. `vet402OnPaymentRequested` does not
  * learn which accept the MCP client will sign: the client chooses after the hook returns, and the
  * choice can be a custom selector. The hook returns true for terms only when every accept has
  * `terms_match: true`. A mix is false. Accepts that are all unknown follow `onUnknown`. A read
@@ -48,11 +49,6 @@ function resourceUrlOf(paymentRequired) {
 }
 function acceptsOf(body) {
     return Array.isArray(body.accepts) ? body.accepts.filter(isObject) : [];
-}
-function challengeAcceptsOf(paymentRequired) {
-    if (!isObject(paymentRequired))
-        return [];
-    return Array.isArray(paymentRequired.accepts) ? paymentRequired.accepts : [];
 }
 function normalizeNetworkLabel(network) {
     if (network === "base")
@@ -119,25 +115,6 @@ function presignRowMatches(row, want) {
 function presignRowsByFields(accepts, want) {
     return accepts.filter((row) => presignRowMatches(row, want));
 }
-function challengeIndicesFor(challengeAccepts, want) {
-    const indices = [];
-    challengeAccepts.forEach((raw, index) => {
-        const accept = normalizeAccept(raw);
-        if (accept !== null && acceptsEqual(accept, want))
-            indices.push(index);
-    });
-    return indices;
-}
-function presignRowForIndex(presignAccepts, index, want) {
-    const byIndex = presignAccepts.find((row) => typeof row.index === "number" && row.index === index);
-    if (byIndex) {
-        return presignRowMatches(byIndex, want) ? byIndex : (presignRowsByFields(presignAccepts, want)[0] ?? null);
-    }
-    const positional = presignAccepts[index];
-    if (positional && presignRowMatches(positional, want))
-        return positional;
-    return presignRowsByFields(presignAccepts, want)[0] ?? null;
-}
 function presignRowsForPayTo(presignAccepts, payTo, network) {
     const filterNet = typeof network === "string" && network.trim() !== "" ? normalizeNetworkLabel(network.trim()) : null;
     return presignAccepts.filter((row) => {
@@ -157,36 +134,17 @@ function decisionFromRows(rows) {
         const bad = rows.find((row) => row.terms_match === false);
         return { abort: true, reason: termsMessage(firstCode(bad?.reason_codes, "terms_mismatch")) };
     }
-    if (rows.every((row) => row.terms_match === true))
-        return undefined;
-    if (rows.every((row) => row.terms_match === null))
-        return "continue";
-    if (rows.some((row) => row.terms_match === true) && !rows.some((row) => row.terms_match === false))
-        return undefined;
-    return "continue";
+    return rows.some((row) => row.terms_match === true) ? undefined : "continue";
 }
 function selectedRequirementsProvided(selected) {
     return selected !== undefined && selected !== null && typeof selected === "object" && !Array.isArray(selected);
 }
-function decideSelectedRows(body, paymentRequired, selected) {
+function decideSelectedRows(body, selected) {
     const presignAccepts = acceptsOf(body);
-    const challengeAccepts = challengeAcceptsOf(paymentRequired);
     const normalized = normalizeSelected(selected);
     let rows = [];
     if (normalized !== null) {
-        const indices = challengeIndicesFor(challengeAccepts, normalized);
-        const picked = new Set();
-        if (indices.length > 0) {
-            for (const index of indices) {
-                const row = presignRowForIndex(presignAccepts, index, normalized);
-                if (row)
-                    picked.add(row);
-            }
-        }
-        if (picked.size === 0)
-            rows = presignRowsByFields(presignAccepts, normalized);
-        else
-            rows = [...picked];
+        rows = presignRowsByFields(presignAccepts, normalized);
     }
     else if (typeof selected.payTo === "string") {
         rows = presignRowsForPayTo(presignAccepts, selected.payTo, selected.network);
@@ -200,13 +158,13 @@ function decideSelectedRows(body, paymentRequired, selected) {
     }
     return "continue";
 }
-function decide(body, paymentRequired, selected, onUnknown, onLookupError) {
+function decide(body, selected, onUnknown, onLookupError) {
     if (body.recommendation === "BLOCK") {
         return { abort: true, reason: beforePayMessage("BLOCK", firstCode(body.reason_codes, "block")) };
     }
     const accepts = acceptsOf(body);
     if (selectedRequirementsProvided(selected)) {
-        const picked = decideSelectedRows(body, paymentRequired, selected);
+        const picked = decideSelectedRows(body, selected);
         if (picked !== "continue")
             return picked;
     }
@@ -293,7 +251,7 @@ export function vet402BeforePaymentHook(options = {}) {
                 return { abort: true, reason: beforePayMessage("unavailable", "evidence_unavailable") };
             return undefined;
         }
-        return decide(parsed, paymentRequired, ctx.selectedRequirements, onUnknown, onLookupError);
+        return decide(parsed, ctx.selectedRequirements, onUnknown, onLookupError);
     };
 }
 /**

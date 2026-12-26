@@ -154,6 +154,14 @@ test("D2 judgeDelivery covers each reason", () => {
   assert.deepEqual(judgeDelivery({ status: 200, contentType: null, body: body("x") }, { mimeType: null, outputSchema: null }), { delivered: true, shapeMatches: null, reason: "ok" });
 });
 
+test("readDeclaredOutput reads the accept of the paid network when accepts share a payTo", () => {
+  const row = (network, type) => ({ scheme: "exact", network, asset: "0x1", amount: "1", payTo: "0xa", outputSchema: { output: { type } } });
+  const two = { accepts: [row("eip155:8453", "object"), row("eip155:42220", "array")] };
+  assert.deepEqual(readDeclaredOutput(two, "0xa", "eip155:42220").outputSchema, { type: "array" });
+  assert.deepEqual(readDeclaredOutput(two, "0xa", "eip155:8453").outputSchema, { type: "object" });
+  assert.deepEqual(readDeclaredOutput(two, "0xa", "eip155:1").outputSchema, { type: "object" });
+});
+
 test("D3 readDeclaredOutput reads v2 resource.mimeType, v1 accept fields and the Bazaar schema", () => {
   assert.deepEqual(readDeclaredOutput({ resource: { mimeType: "text/csv" }, accepts: [] }), { mimeType: "text/csv", outputSchema: null });
   const v1 = { accepts: [{ payTo: "0xA", mimeType: "application/json", outputSchema: { output: { type: "object" } } }] };

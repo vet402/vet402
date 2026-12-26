@@ -170,7 +170,7 @@ test("with two rows for the same payTo, the chosen option decides, as the page s
       reason_codes: ["price_above_declared"],
     },
     {
-      index: 0,
+      index: 1,
       pay_to: PAY_TO,
       network: CELO,
       scheme: "exact",

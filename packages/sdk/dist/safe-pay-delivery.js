@@ -8,6 +8,7 @@
  *
  * Pure functions. No network, no clock.
  */
+import { normalizeAccept } from "./terms-match.js";
 function isObject(v) {
     return typeof v === "object" && v !== null && !Array.isArray(v);
 }
@@ -33,14 +34,15 @@ export function decodePaymentRequired(raw) {
  * x402 v2 puts the type on `resource.mimeType`. v1 puts it on each accept as `mimeType` and the
  * shape on `outputSchema.output`. The Bazaar extension can carry the shape on
  * `extensions.bazaar.schema.properties.output` or `extensions.bazaar.info.output.schema`.
- * `payTo` picks the accept that was paid when there is more than one.
+ * `payTo` picks the accept that was paid when there is more than one. `network` picks it among
+ * accepts that share that payTo. A network that no such accept names falls back to payTo alone.
  */
-export function readDeclaredOutput(challenge, payTo = null) {
+export function readDeclaredOutput(challenge, payTo = null, network = null) {
     if (challenge === null)
         return { mimeType: null, outputSchema: null };
     const accepts = Array.isArray(challenge.accepts) ? challenge.accepts.filter(isObject) : [];
-    const paid = (payTo === null ? undefined : accepts.find((a) => typeof a.payTo === "string" && a.payTo.toLowerCase() === payTo.toLowerCase())) ??
-        accepts[0];
+    const samePayTo = payTo === null ? [] : accepts.filter((a) => typeof a.payTo === "string" && a.payTo.toLowerCase() === payTo.toLowerCase());
+    const paid = samePayTo.find((a) => network !== null && normalizeAccept(a)?.network === network) ?? samePayTo[0] ?? accepts[0];
     let mimeType = null;
     const resource = challenge.resource;
     if (isObject(resource) && typeof resource.mimeType === "string" && resource.mimeType.trim() !== "")

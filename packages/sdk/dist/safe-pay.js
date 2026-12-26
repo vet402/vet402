@@ -717,7 +717,7 @@ export async function safePay(url, init, options) {
         }
         const contentType = response?.headers.get("content-type") ?? null;
         try {
-            delivery = judgeDelivery(response === null ? null : { status: response.status, contentType, body: bodyBytes ?? new Uint8Array(0), broken }, readDeclaredOutput(decodePaymentRequired(done.cap.paymentRequired), pr.receipt?.payTo ?? null));
+            delivery = judgeDelivery(response === null ? null : { status: response.status, contentType, body: bodyBytes ?? new Uint8Array(0), broken }, readDeclaredOutput(decodePaymentRequired(done.cap.paymentRequired), pr.receipt?.payTo ?? null, pr.receipt?.network ?? null));
         }
         catch {
             // The seller's own 402 or answer is too deep or too odd to compare. What arrived is judged without the declaration.

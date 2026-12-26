@@ -1,13 +1,3 @@
-/**
- * Did the paid answer arrive? (safePay B1)
- *
- * "Delivered" means: an HTTP 2xx status, a body with at least one byte, and a Content-Type that
- * matches the type the seller declared in its 402. When the 402 also declares the shape of the
- * output (a JSON Schema), the body is checked against that shape and the answer goes in
- * `shapeMatches`. A shape that does not match does not change `delivered`.
- *
- * Pure functions. No network, no clock.
- */
 export type SafePayDelivery = {
     /** 2xx, a body, and a Content-Type that matches the declared type. */
     delivered: boolean;
@@ -33,9 +23,10 @@ export declare function decodePaymentRequired(raw: string | null): Record<string
  * x402 v2 puts the type on `resource.mimeType`. v1 puts it on each accept as `mimeType` and the
  * shape on `outputSchema.output`. The Bazaar extension can carry the shape on
  * `extensions.bazaar.schema.properties.output` or `extensions.bazaar.info.output.schema`.
- * `payTo` picks the accept that was paid when there is more than one.
+ * `payTo` picks the accept that was paid when there is more than one. `network` picks it among
+ * accepts that share that payTo. A network that no such accept names falls back to payTo alone.
  */
-export declare function readDeclaredOutput(challenge: Record<string, unknown> | null, payTo?: string | null): DeclaredOutput;
+export declare function readDeclaredOutput(challenge: Record<string, unknown> | null, payTo?: string | null, network?: string | null): DeclaredOutput;
 /** True when the answer's Content-Type matches the declared type. `*` wildcards are honoured. */
 export declare function contentTypeMatches(declared: string | null, actual: string | null): boolean;
 /**
