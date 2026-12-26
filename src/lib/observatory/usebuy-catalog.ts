@@ -22,6 +22,7 @@ import {
   type ParsedCatalogItem,
 } from "./catalog-source";
 import { syncCatalog, type SyncSummary } from "./catalog-sync";
+import { readExternalJson, EXTERNAL_CATALOG_PAGE_MAX_BYTES } from "@/lib/net/read-external-response";
 import { isMainnet } from "./chains";
 import { x402DelistingEvents } from "@/lib/db/schema";
 import { recordVerdictChangeOnCatalogStatus } from "./probe-transition";
@@ -198,18 +199,18 @@ export async function fetchUsebuyCatalog(
         lastPageError: String(res.status),
       };
     }
-    try {
-      body = await res.json();
-    } catch {
+    const parsed = await readExternalJson(res, EXTERNAL_CATALOG_PAGE_MAX_BYTES);
+    if (!parsed.ok) {
       return {
         items: [],
         totalCount: 0,
         fetchedCount: 0,
         complete: false,
         stoppedBecause: "page_failed",
-        lastPageError: "unreadable_body",
+        lastPageError: parsed.reason === "too_large" ? "body_too_large" : "unreadable_body",
       };
     }
+    body = parsed.value;
   } catch {
     return {
       items: [],

@@ -21,6 +21,8 @@
 // ============================================================
 import { normalizeResourceKey, type CatalogFetchResult, type ParsedCatalogItem } from "./catalog-source";
 import { syncCatalog, type SyncSummary } from "./catalog-sync";
+import { createSafeFetchImpl } from "@/lib/net/safe-fetch";
+import { readExternalJson, EXTERNAL_MPP_DIRECTORY_MAX_BYTES } from "@/lib/net/read-external-response";
 import { MPP_CHARGE_SCHEME, MPP_DIRECTORY_SOURCE, TEMPO_CHAIN_ID, TEMPO_MAINNET_CAIP2 } from "./mpp-payer";
 import { MPP_DIRECTORY_PUBLIC_URL } from "./listing-sources";
 
@@ -165,15 +167,21 @@ export function parseMppDirectory(body: unknown): { items: ParsedCatalogItem[]; 
 export async function fetchMppDirectory(
   options: { fetchImpl?: (url: string) => Promise<Response>; url?: string; timeoutMs?: number } = {},
 ): Promise<CatalogFetchResult> {
-  const { fetchImpl = fetch, url = mppDirectoryUrl(), timeoutMs = 30_000 } = options;
+  const guardedFetch = createSafeFetchImpl();
+  const { fetchImpl = guardedFetch, url = mppDirectoryUrl(), timeoutMs = 30_000 } = options;
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
   let body: unknown = null;
   try {
-    const res = await (fetchImpl === fetch
-      ? fetch(url, { signal: controller.signal, headers: { accept: "application/json", "user-agent": "vet402-observatory-catalog/1.0 (+https://vet402.com/observatory/methodology)" } })
-      : fetchImpl(url));
-    if (res.ok) body = await res.json();
+    const res = await fetchImpl(url, {
+      signal: controller.signal,
+      redirect: "manual",
+      headers: { accept: "application/json", "user-agent": "vet402-observatory-catalog/1.0 (+https://vet402.com/observatory/methodology)" },
+    });
+    if (res.ok) {
+      const parsed = await readExternalJson(res, EXTERNAL_MPP_DIRECTORY_MAX_BYTES);
+      body = parsed.ok ? parsed.value : null;
+    }
   } catch {
     body = null;
   } finally {

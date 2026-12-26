@@ -120,7 +120,30 @@ else
   first=""
   [[ -f "$FAIL_MARKER" ]] && first=$(sed -n '3p' "$FAIL_MARKER" 2>/dev/null || echo "")
   [[ "$first" =~ ^[0-9]+$ ]] || first=$(( last > 0 ? last : now ))
-  if (( last == 0 || now - last >= REALERT_SECONDS )); then
+  prev_kind=""
+  [[ -f "$FAIL_MARKER" ]] && prev_kind=$(sed -n '4p' "$FAIL_MARKER" 2>/dev/null || echo "")
+  failed_line=$(printf '%s' "$OUT" | grep -m1 '^FAILED_CHECKS:' || true)
+  current_kind=public
+  if [[ -n "$failed_line" ]]; then
+    checks="${failed_line#FAILED_CHECKS:}"
+    checks="${checks#"${checks%%[![:space:]]*}"}"
+  else
+    checks=""
+  fi
+  if [[ -n "$checks" && "$checks" == "monitor-health" ]]; then
+    current_kind=monitor
+  fi
+  should_alert=false
+  if (( last == 0 )); then
+    should_alert=true
+  elif [[ "$current_kind" == public ]]; then
+    if [[ "$prev_kind" == monitor ]]; then
+      should_alert=true
+    elif (( now - last >= REALERT_SECONDS )); then
+      should_alert=true
+    fi
+  fi
+  if $should_alert; then
     reason="$(printf '%s' "$OUT" | grep -m1 '^FAIL:' || echo 'smoke-production.sh が非ゼロ終了')"
     hours=$(( (now - first) / 3600 ))
     if (( hours >= 1 )); then
@@ -150,10 +173,10 @@ Vercel がデプロイを止めている（$verr）。コードの不具合で�
       esac
     fi
     note_alert "$reason"
-    printf '%s\n%s\n%s\n' "$ts" "$now" "$first" >"$FAIL_MARKER"
+    printf '%s\n%s\n%s\n%s\n' "$ts" "$now" "$first" "$current_kind" >"$FAIL_MARKER"
   else
     # マーカーは維持したまま最終アラート時刻を保つ（連投しない）。
-    printf '%s\n%s\n%s\n' "$ts" "$last" "$first" >"$FAIL_MARKER"
+    printf '%s\n%s\n%s\n%s\n' "$ts" "$last" "$first" "$current_kind" >"$FAIL_MARKER"
   fi
 fi
 
