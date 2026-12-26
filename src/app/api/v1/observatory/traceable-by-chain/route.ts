@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getClientIp } from "@/lib/api/client-ip";
 import { consumeIpRateLimit, ipRateLimitHeaders, sharedCacheRateLimitHeaders } from "@/lib/api/ip-rate-limit";
+import { operatorCiteLead } from "@/lib/operator";
 import { readTraceableByChain } from "@/lib/observatory/traceable-by-chain";
 import { logServerErrorSafe } from "@/lib/util/log-safe";
 import { exportDisallowedMethodHandlers, headFromGet } from "@/lib/api/method-not-allowed";
@@ -29,7 +30,7 @@ export async function GET(request: NextRequest) {
     if (!body) {
       return NextResponse.json({ error: "observatory_unavailable" }, { status: 503, headers: perCaller });
     }
-    const cite = `vet402 Inc. vet402 observatory traceable purchases by chain, retrieved ${body.retrievedAt}. https://vet402.com/api/v1/observatory/traceable-by-chain`;
+    const cite = `${operatorCiteLead()} observatory traceable purchases by chain, retrieved ${body.retrievedAt}. https://vet402.com/api/v1/observatory/traceable-by-chain`;
     return NextResponse.json(
       { ...body, license: "CC-BY-4.0", licenseUrl: "https://creativecommons.org/licenses/by/4.0/", cite },
       { headers: { ...shared, "Cache-Control": "public, s-maxage=3600, stale-while-revalidate=7200" } },
