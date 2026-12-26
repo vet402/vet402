@@ -40,7 +40,7 @@ const ERROR_MESSAGES: Record<string, string> = {
   checkout_changed_try_again:
     "Another checkout was opened for this account. Press the button again.",
   stripe_unreadable:
-    "The card payment service could not be read just now. Nothing was charged. Try again in a moment.",
+    "The card payment service could not be read just now. Try again in a moment.",
   usdc_payment_in_progress:
     "A USDC payment for this account is being confirmed. Try again in a minute.",
   agent_id_or_wallet_required: "Enter a payee wallet, or a payer agent ID.",

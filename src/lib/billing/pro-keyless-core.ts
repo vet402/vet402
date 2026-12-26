@@ -583,11 +583,14 @@ export async function handleProKeyless(request: NextRequest, deps: ProKeylessDep
       usedNonce = true;
     }
   } catch {
-    // 一時的な失敗。同じ署名のもう一方は、この直後に verify を通って引かれうる（設計 C と同じ扱い）。
-    return json(
-      { error: "facilitator_unavailable", charged: "unknown", detail: SAME_SIGNATURE_DETAIL, key_recovery: KEY_RECOVERY },
-      502,
-      { "Retry-After": "2" },
+    return withUnchargedKeyless(
+      c,
+      intake,
+      json(
+        { error: "facilitator_unavailable", charged: "unknown", detail: SAME_SIGNATURE_DETAIL, key_recovery: KEY_RECOVERY },
+        502,
+        { "Retry-After": "2" },
+      ),
     );
   }
   // もう使われた署名は断らない。お金が動いたかもしれないので、下で鎖の答えを返す。

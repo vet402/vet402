@@ -41,7 +41,7 @@ test("前の契約の解約の知らせが遅れて届いても、今の契約�
 });
 test("知らない価格で払われている契約を、黙って free にしない（500 で知らせるか権利を残す）", async () => {
   const a = await seed("pro", null); const id = "sub_" + a.id; S(id, a.c, "active", "price_pro_previous"); const s = await post("customer.subscription.updated", subs[id]); const r = await a.read();
-  assert.ok(s === 500 || r.startsWith("pro/pro"), `status=${s} 状態=${r}`);
+  assert.equal(s, 500); assert.ok(r.startsWith("pro/pro"), r);
 });
 test("口座が見つからない支払いを、黙って 200 で終えない", async () => {
   await env(); const id = "sub_" + randomUUID(); S(id, "cus_none", "active", "price_pro"); const s = await post("checkout.session.completed", { id: "cs", object: "checkout.session", mode: "subscription", customer: "cus_none", subscription: id, metadata: { accountId: randomUUID() } });

@@ -328,15 +328,27 @@ export async function closeOpenSubscriptionSessions(
   customerId: string,
   keepId: string | null,
   known: string[] = [],
+  knownSubscriptionIds: string[] = [],
 ): Promise<CloseOpenSubscriptionSessionsResult> {
   const completeIds = new Set<string>();
   let unreadable = false;
   let closedOthers = false;
   const ids = new Set(known);
+  const knownSubs = new Set(knownSubscriptionIds);
   try {
     const listed = await listAllCheckoutSessions(reader, customerId);
     for (const s of openSubscriptionSessions(listed)) ids.add(s.id);
     for (const s of completedSessionsAwaitingSubscription(listed)) completeIds.add(s.id);
+    for (const s of listed) {
+      if (s.mode !== "subscription" || s.status !== "complete" || !s.subscription) continue;
+      if (knownSubs.has(s.subscription)) continue;
+      try {
+        const sub = await reader.subscriptions.retrieve(s.subscription);
+        if (subscriptionIsLiving(sub.status)) completeIds.add(s.id);
+      } catch {
+        unreadable = true;
+      }
+    }
   } catch {
     unreadable = true;
   }
@@ -359,6 +371,7 @@ type CheckoutCloseDecision = {
   keepId: string | null;
   result: SubscriptionCheckoutResult;
   known?: string[];
+  knownSubscriptionIds?: string[];
   verifyKeepAfterClose?: boolean;
 };
 
@@ -369,14 +382,15 @@ async function finishSubscriptionCheckout(
   decision: CheckoutCloseDecision,
 ): Promise<SubscriptionCheckoutResult> {
   const { result, keepId } = decision;
+  const knownSubs = decision.knownSubscriptionIds ?? [];
   const refuse = async (known: string[]): Promise<SubscriptionCheckoutResult> => {
-    const last = await closeOpenSubscriptionSessions(reader, customerId, null, known);
+    const last = await closeOpenSubscriptionSessions(reader, customerId, null, known, knownSubs);
     if (last.complete) return subscriptionPaymentPending();
     throw new StripeGuardUnreadableError();
   };
-  const closed = await closeOpenSubscriptionSessions(reader, customerId, keepId, decision.known);
+  const closed = await closeOpenSubscriptionSessions(reader, customerId, keepId, decision.known, knownSubs);
   if (closed.complete) {
-    if (keepId) await closeOpenSubscriptionSessions(reader, customerId, null, [keepId]);
+    if (keepId) await closeOpenSubscriptionSessions(reader, customerId, null, [keepId], knownSubs);
     return subscriptionPaymentPending();
   }
   if (closed.unreadable) {
@@ -485,13 +499,25 @@ export async function openSubscriptionCheckout(params: {
     known.push(...openSubscriptionSessions(sessions).map((s) => s.id));
     subscriptions = await listAllSubscriptions(params.reader, customerId);
   } catch {
-    return finishSubscriptionCheckout(params.reader, customerId, { keepId: null, known, result: STRIPE_UNREADABLE });
+    return finishSubscriptionCheckout(params.reader, customerId, {
+      keepId: null,
+      known,
+      knownSubscriptionIds: [],
+      result: STRIPE_UNREADABLE,
+    });
   }
 
+  let knownSubs = subscriptions.map((s) => s.id);
+  if (params.storedSubscriptionId) knownSubs = [...knownSubs, params.storedSubscriptionId];
   const living = subscriptions.filter((s) => subscriptionIsLiving(s.status));
   const livingBlock = livingSubscriptionsBlockCheckout(living, params.storedSubscriptionId);
   if (livingBlock) {
-    return finishSubscriptionCheckout(params.reader, customerId, { keepId: null, known, result: livingBlock });
+    return finishSubscriptionCheckout(params.reader, customerId, {
+      keepId: null,
+      known,
+      knownSubscriptionIds: knownSubs,
+      result: livingBlock,
+    });
   }
 
   const pendingComplete = completedSessionsAwaitingSubscription(sessions);
@@ -499,6 +525,7 @@ export async function openSubscriptionCheckout(params: {
     return finishSubscriptionCheckout(params.reader, customerId, {
       keepId: null,
       known,
+      knownSubscriptionIds: knownSubs,
       result: subscriptionPaymentPending(),
     });
   }
@@ -511,12 +538,13 @@ export async function openSubscriptionCheckout(params: {
       return finishSubscriptionCheckout(params.reader, customerId, {
         keepId: canonical.id,
         known,
+        knownSubscriptionIds: knownSubs,
         result: { ok: true, url: canonical.url, customerId, sessionId: canonical.id },
       });
     }
   }
 
-  const preCreateClose = await closeOpenSubscriptionSessions(params.reader, customerId, null, known);
+  const preCreateClose = await closeOpenSubscriptionSessions(params.reader, customerId, null, known, knownSubs);
   if (preCreateClose.complete) return subscriptionPaymentPending();
   if (preCreateClose.unreadable) throw new StripeGuardUnreadableError();
 
@@ -534,7 +562,12 @@ export async function openSubscriptionCheckout(params: {
     });
   } catch {
     // 返事が無くても作られていることがある。一覧で見つかれば閉じる。
-    return finishSubscriptionCheckout(params.reader, customerId, { keepId: null, known, result: STRIPE_UNREADABLE });
+    return finishSubscriptionCheckout(params.reader, customerId, {
+      keepId: null,
+      known,
+      knownSubscriptionIds: knownSubs,
+      result: STRIPE_UNREADABLE,
+    });
   }
 
   known.push(created.id);
@@ -543,19 +576,32 @@ export async function openSubscriptionCheckout(params: {
     sessions = await listAllCheckoutSessions(params.reader, customerId);
     known.push(...openSubscriptionSessions(sessions).map((s) => s.id));
     subscriptions = await listAllSubscriptions(params.reader, customerId);
+    knownSubs = subscriptions.map((s) => s.id);
+    if (params.storedSubscriptionId) knownSubs = [...knownSubs, params.storedSubscriptionId];
   } catch {
-    return finishSubscriptionCheckout(params.reader, customerId, { keepId: null, known, result: STRIPE_UNREADABLE });
+    return finishSubscriptionCheckout(params.reader, customerId, {
+      keepId: null,
+      known,
+      knownSubscriptionIds: knownSubs,
+      result: STRIPE_UNREADABLE,
+    });
   }
 
   const livingAfter = subscriptions.filter((s) => subscriptionIsLiving(s.status));
   const livingAfterBlock = livingSubscriptionsBlockCheckout(livingAfter, params.storedSubscriptionId);
   if (livingAfterBlock) {
-    return finishSubscriptionCheckout(params.reader, customerId, { keepId: null, known, result: livingAfterBlock });
+    return finishSubscriptionCheckout(params.reader, customerId, {
+      keepId: null,
+      known,
+      knownSubscriptionIds: knownSubs,
+      result: livingAfterBlock,
+    });
   }
   if (completedSessionsAwaitingSubscription(sessions).length > 0) {
     return finishSubscriptionCheckout(params.reader, customerId, {
       keepId: null,
       known,
+      knownSubscriptionIds: knownSubs,
       result: subscriptionPaymentPending(),
     });
   }
@@ -567,6 +613,7 @@ export async function openSubscriptionCheckout(params: {
     return finishSubscriptionCheckout(params.reader, customerId, {
       keepId: null,
       known,
+      knownSubscriptionIds: knownSubs,
       result: {
         ok: false,
         status: 409,
@@ -583,6 +630,7 @@ export async function openSubscriptionCheckout(params: {
   return finishSubscriptionCheckout(params.reader, customerId, {
     keepId: canonical.id,
     known,
+    knownSubscriptionIds: knownSubs,
     result: { ok: true, url: canonical.url, customerId, sessionId: canonical.id },
     verifyKeepAfterClose: hadDuplicate || preCreateClose.closedOthers,
   });
@@ -654,7 +702,20 @@ export async function expireOpenSubscriptionCheckouts(params: {
   reader: StripeGuardReader;
   customerId: string;
 }): Promise<void> {
-  const closed = await closeOpenSubscriptionSessions(params.reader, params.customerId, null);
+  let knownSubscriptionIds: string[] = [];
+  try {
+    const subs = await listAllSubscriptions(params.reader, params.customerId);
+    knownSubscriptionIds = subs.map((s) => s.id);
+  } catch {
+    throw new StripeGuardUnreadableError();
+  }
+  const closed = await closeOpenSubscriptionSessions(
+    params.reader,
+    params.customerId,
+    null,
+    [],
+    knownSubscriptionIds,
+  );
   if (closed.complete) {
     throw new CheckoutAlreadyCompleteError(`customer ${params.customerId} session ${closed.completeIds.join(",")}`);
   }
@@ -672,6 +733,7 @@ export async function syncAccountBillingFromStripe(params: {
     proUntil: Date | null;
     stripeCustomerId: string;
   };
+  eventSubscriptionId?: string | null;
   now?: Date;
 }): Promise<AccountBillingSnapshot> {
   let subscriptions: GuardSubscription[];
@@ -681,16 +743,21 @@ export async function syncAccountBillingFromStripe(params: {
     throw new StripeGuardUnreadableError();
   }
   const living = subscriptions.filter((s) => subscriptionIsLiving(s.status));
-  if (living.length === 0 && params.account.stripeSubscriptionId) {
-    let stored: GuardSubscription;
+  // 一覧にまだ無い契約は番号で読む。口座の番号は前の契約のことがあるので、今のイベントの番号も必ず読む。
+  const unlisted = [...new Set([params.account.stripeSubscriptionId, params.eventSubscriptionId])].filter(
+    (id): id is string => Boolean(id),
+  );
+  if (living.length === 0 && unlisted.length > 0) {
+    let read: GuardSubscription[];
     try {
-      stored = await params.reader.subscriptions.retrieve(params.account.stripeSubscriptionId);
+      read = await Promise.all(unlisted.map((id) => params.reader.subscriptions.retrieve(id)));
     } catch {
       throw new StripeGuardUnreadableError();
     }
-    if (subscriptionIsLiving(stored.status)) {
-      subscriptions = [...subscriptions, stored];
-    } else if (stored.status === "canceled" || stored.status === "incomplete_expired") {
+    const found = read.filter((s) => subscriptionIsLiving(s.status));
+    if (found.length > 0) {
+      subscriptions = [...subscriptions, ...found];
+    } else if (read.every((s) => s.status === "canceled" || s.status === "incomplete_expired")) {
       const now = params.now ?? new Date();
       const usdcActive =
         params.account.proUntil !== null && params.account.proUntil.getTime() > now.getTime();

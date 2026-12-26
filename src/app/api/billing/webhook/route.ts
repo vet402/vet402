@@ -69,8 +69,10 @@ export async function POST(request: NextRequest) {
         typeof session.customer === "string" ? session.customer : session.customer?.id;
 
       if (accountId && customerId) {
+        const eventSubscriptionId =
+          typeof session.subscription === "string" ? session.subscription : session.subscription?.id ?? null;
         await setAccountStripeIds(accountId, { stripeCustomerId: customerId });
-        const retry = await applyPlanFromStripeCustomer(customerId, accountId);
+        const retry = await applyPlanFromStripeCustomer(customerId, accountId, eventSubscriptionId);
         if (retry) return retry;
       }
       break;
@@ -128,6 +130,7 @@ function reportPaidTwice(accountId: string, billing: AccountBillingSnapshot, pro
 async function applyPlanFromStripeCustomer(
   customerId: string,
   checkoutAccountId?: string,
+  eventSubscriptionId?: string | null,
 ): Promise<NextResponse | null> {
   let account = await getAccountByStripeCustomerId(customerId);
   if (!account && checkoutAccountId) {
@@ -159,6 +162,7 @@ async function applyPlanFromStripeCustomer(
           proUntil: at.proUntil,
           stripeCustomerId,
         },
+        eventSubscriptionId,
       });
     // Stripe の読みが2回連続で同じになるまで書かない。途中で書くと USDC 期間中に free が入る。
     let prev = await read(account);

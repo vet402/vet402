@@ -579,13 +579,17 @@ if (!TEST_DB) {
   });
 
   test("webhook: 一覧が変わり続ける・払われたのに口座が無い → 500 と記録（Stripe が送り直す）", async () => {
-    const { userId, customerId } = await seedAccount("free", null);
+    const { db, sql, userId, customerId } = await seedAccount("free", null);
     const client = stripeMock({ customerId, subscriptions: [], sessions: [] });
     let reads = 0;
     (client.subscriptions as unknown as { list: () => Promise<unknown> }).list = async () => ({ data: [proSub(`sub_${++reads}`)], has_more: false });
     const moving = await hook(client, completed(userId, customerId, "sub_1"));
     assert.equal(moving.status, 500);
     assert.match(moving.log, /billing_webhook_not_settled/);
+    const kept = rowsOf<{ plan: string; stripe_subscription_id: string | null }>(
+      await db.execute(sql`SELECT plan, stripe_subscription_id FROM accounts WHERE id = ${userId}::uuid`),
+    )[0];
+    assert.deepEqual([kept?.plan, kept?.stripe_subscription_id], ["free", null]);
 
     const nobody = await hook(stripeMock({ customerId: "cus_none", subscriptions: [proSub("sub_1")], sessions: [] }), completed(randomUUID(), `cus_${randomUUID()}`, "sub_1"));
     assert.equal(nobody.status, 500);
@@ -602,8 +606,14 @@ if (!TEST_DB) {
   test("webhook: 手で付けた Pro は、顧客番号が付き、契約の一覧が空でも pro のまま", async () => {
     const { userId, customerId } = await seedAccount("pro", null);
     await addKey(userId, "pro");
-    const out = await hook(stripeMock({ customerId, subscriptions: [], sessions: [] }), completed(userId, customerId, "sub_gone"));
+    const ended = stripeMock({ customerId, subscriptions: [], sessions: [] });
+    (ended.subscriptions as unknown as { retrieve: () => Promise<unknown> }).retrieve = async () => ({ ...proSub("sub_gone"), status: "canceled" });
+    const out = await hook(ended, completed(userId, customerId, "sub_gone"));
     assert.equal(out.status, 200);
+    assert.deepEqual(await readBilling(userId), { plan: "pro", customer: customerId, subscription: null, keys: "pro" });
+    // 今のイベントの契約が読めない時は、Stripe に送り直してもらう。プランと鍵はそのまま。
+    const unread = await hook(stripeMock({ customerId, subscriptions: [], sessions: [] }), completed(userId, customerId, "sub_gone"));
+    assert.equal(unread.status, 500);
     assert.deepEqual(await readBilling(userId), { plan: "pro", customer: customerId, subscription: null, keys: "pro" });
   });
 

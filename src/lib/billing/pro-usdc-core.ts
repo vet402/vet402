@@ -771,8 +771,12 @@ export async function handleProUsdcSigned(c: Ctx, header: string): Promise<NextR
       return refuse402(c, verified.invalidReason ?? "payment_invalid", nextStepFor(verified.invalidReason ?? "payment_invalid"), intake);
     }
   } catch {
-    // 一時的な失敗。同じ署名のもう一方は、この直後に verify を通って引かれうる（設計 C と同じ扱い）。
-    return json({ error: "facilitator_unavailable", charged: "unknown", detail: SAME_PRO_SIGNATURE_DETAIL }, 502, { "Retry-After": "2" });
+    return withUncharged(
+      c,
+      intake.key,
+      intake,
+      json({ error: "facilitator_unavailable", charged: "unknown", detail: SAME_PRO_SIGNATURE_DETAIL }, 502, { "Retry-After": "2" }),
+    );
   }
   if (c.now() - c.started > PRO_USDC_SETTLE_START_BY_MS) {
     return withUncharged(

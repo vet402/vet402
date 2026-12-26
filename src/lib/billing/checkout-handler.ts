@@ -101,12 +101,31 @@ export async function handleBillingCheckout(request: NextRequest, deps: BillingC
     // subscription here would double-bill the customer while the old one is
     // still running.
     if (account.stripeSubscriptionId) {
+      let usdcFlying: boolean;
+      try {
+        usdcFlying = await deps.proPaymentInFlight(account.id);
+      } catch {
+        if (account.stripeCustomerId) await closeQuietly(deps, account.stripeCustomerId);
+        return NextResponse.json({ error: "stripe_unreadable" }, { status: 503 });
+      }
+      if (usdcFlying) {
+        if (account.stripeCustomerId) await closeQuietly(deps, account.stripeCustomerId);
+        return NextResponse.json(
+          {
+            error: "usdc_payment_in_progress",
+            detail: dashboardErrorMessage("usdc_payment_in_progress"),
+          },
+          { status: 409 },
+        );
+      }
       const readerForClose = deps.reader ? deps.reader() : stripeReaderFromClient(getStripe());
       if (account.stripeCustomerId) {
         const closed = await closeOpenSubscriptionSessions(
           readerForClose,
           account.stripeCustomerId,
           null,
+          [],
+          [account.stripeSubscriptionId],
         );
         if (closed.complete) {
           return NextResponse.json(

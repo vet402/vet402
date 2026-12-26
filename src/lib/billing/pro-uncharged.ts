@@ -26,9 +26,6 @@ export async function uncharged(params: {
   continueRow: UnchargedContinue;
   jsonUnknown: () => NextResponse;
 }): Promise<NextResponse> {
-  const body = await params.response.clone().json().catch(() => ({}));
-  const charged = typeof body === "object" && body !== null ? (body as { charged?: unknown }).charged : undefined;
-  if (charged !== false) return params.response;
   let row: PaymentRow | null;
   try {
     row = await params.store.get(params.key);

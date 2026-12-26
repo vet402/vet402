@@ -32,10 +32,12 @@ type MemState = {
   subscriptions: GuardSubscription[];
   sessions: GuardCheckoutSession[];
   createCalls: number;
+  /** 番号では読めるが、一覧にはまだ出ていない契約。 */
+  unlisted: Set<string>;
 };
 
 function freshState(customerId = "cus_test"): MemState {
-  return { customerId, subscriptions: [], sessions: [], createCalls: 0 };
+  return { customerId, subscriptions: [], sessions: [], createCalls: 0, unlisted: new Set() };
 }
 
 function memReader(state: MemState, hooks: { afterListSessions?: () => void; afterListSubscriptions?: () => void } = {}): StripeGuardReader {
@@ -43,7 +45,7 @@ function memReader(state: MemState, hooks: { afterListSessions?: () => void; aft
     subscriptions: {
       list: async ({ starting_after }) => {
         hooks.afterListSubscriptions?.();
-        const data = [...state.subscriptions].sort((a, b) => a.created - b.created);
+        const data = state.subscriptions.filter((s) => !state.unlisted.has(s.id)).sort((a, b) => a.created - b.created);
         const start = starting_after ? data.findIndex((s) => s.id === starting_after) + 1 : 0;
         return { data: data.slice(start, start + 100), has_more: start + 100 < data.length };
       },
@@ -140,6 +142,10 @@ function createTurns(seed: number) {
   }
   return { turn, random, run };
 }
+
+/** この試験がわざと起こす読めない失敗。入口（handleProUsdc・handleProKeylessHttp）が 503・charged:"unknown" にする。それ以外の例外は製品の誤り。 */
+const PLANNED = ["store unreadable", "account unreadable", "stripe unreadable"];
+const unplanned = (failures: unknown[]) => failures.filter((e) => !(e instanceof Error && PLANNED.includes(e.message)));
 
 type Core = "keyed" | "keyless";
 type Answer = { actor: string; nonce: Hex; status: number; charged: unknown; error: string; chargedWhenAnswered: boolean };
@@ -245,7 +251,8 @@ function createWorld(seed: number, opts: { faults: boolean }) {
         const roll = opts.faults ? random() : 1;
         const refused = !funded;
         const lost = !refused && roll < 0.12;
-        if (!refused && !(lost && random() < 0.5)) charges.set(nonce, (charges.get(nonce) ?? 0) + 1);
+        // 返事が無い送りは、引かれたかもしれない。引かれた側に数える。
+        if (!refused) charges.set(nonce, (charges.get(nonce) ?? 0) + 1);
         // 送った後、返事が届くまでの間にも、ほかの役が動ける。
         await step(actor);
         if (refused) return { kind: "failed" as const, result: { success: false, errorReason: "insufficient_funds", transaction: "", network: "eip155:8453" } };
@@ -310,7 +317,7 @@ function createWorld(seed: number, opts: { faults: boolean }) {
     if (url) given.add(url.split("/").pop()!);
   }
 
-  /** 受け取った画面で払う人。払い終わりと契約の現れは別の瞬間になる。 */
+  /** 受け取った画面で払う人。払い終わり・契約番号が画面に付く・契約が一覧に出る、は別の瞬間になる。 */
   async function human(actor: string) {
     for (let i = 0; i < 6; i++) {
       await step(actor);
@@ -319,8 +326,12 @@ function createWorld(seed: number, opts: { faults: boolean }) {
       open.status = "complete";
       await step(actor);
       const id = `sub_${open.id}`;
+      state.unlisted.add(id);
       state.subscriptions.push({ id, status: "active", created: state.subscriptions.length + 1, items: { data: [{ price: { id: "price_pro_test" } }] } });
       open.subscription = id;
+      // 一覧に出るまでの遅れは、短い時も、要求が1本終わるほど長い時もある。
+      for (let lag = Math.floor(random() * 30); lag >= 0; lag--) await step(actor);
+      state.unlisted.delete(id);
       return;
     }
   }
@@ -362,10 +373,11 @@ for (const core of ["keyed", "keyless"] as const) {
         h: () => w.human("h"),
       };
       if (seed % 4 === 0) actors.d = () => w.checkout("d", seed % 8 === 0 ? "scale" : "pro");
-      const { order } = await w.turns.run(actors);
+      const { failures, order } = await w.turns.run(actors);
+      assert.deepEqual(unplanned(failures), [], `seed ${seed}: ${order}`);
       orders.add(order);
       const card = hasLivingCard(w.state);
-      const payable = w.state.sessions.some((s) => s.status === "open" && w.given.has(s.id));
+      const payable = w.state.sessions.some((s) => w.given.has(s.id) && (s.status === "open" || s.status === "complete"));
       if (w.charged() > 0 && (card || payable)) {
         doubleSuccess++;
         assert.fail(`seed ${seed}: USDC を引いたのに ${card ? "生きた契約" : "払える画面"} が残った（${order}）`);
@@ -396,7 +408,8 @@ for (const core of ["keyed", "keyless"] as const) {
       if (seed % 3 === 0) actors.e = () => w.usdc("e", core, one.signed, one.nonce);
       if (seed % 5 === 0) actors.c = () => w.checkout("c", "pro");
       if (seed % 2 === 0) actors.f = () => w.fund("f");
-      const { order } = await w.turns.run(actors);
+      const { failures, order } = await w.turns.run(actors);
+      assert.deepEqual(unplanned(failures), [], `seed ${seed}: ${order}`);
       orders.add(order);
       if (w.charged() > 1) doubleSettle++;
       if (w.charged() > 0) runsCharged++;
@@ -463,6 +476,8 @@ test("checkout: USDC が動いている → usdc_payment_in_progress", async () 
     },
   );
   assert.equal(res.status, 409);
-  assert.equal((await res.json()).error, "usdc_payment_in_progress");
+  const body = (await res.json()) as { error?: string; detail?: string };
+  assert.equal(body.error, "usdc_payment_in_progress");
+  assert.equal(body.detail, "A USDC payment for this account is being confirmed. Try again in a minute.");
   assert.equal(openCount(state), 0);
 });

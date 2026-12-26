@@ -78,7 +78,7 @@ function memReader(state: MemState, hooks: MemHooks = {}): StripeGuardReader {
         subListCalls++;
         hooks.afterListSubscriptions?.(subListCalls);
         const data = state.subscriptions
-          .filter((s) => true)
+          .filter((s) => ((s as { customer?: string }).customer ?? state.customerId) === customer)
           .sort((a, b) => a.created - b.created);
         const start = starting_after ? data.findIndex((s) => s.id === starting_after) + 1 : 0;
         const slice = data.slice(start, start + 100);
@@ -92,16 +92,20 @@ function memReader(state: MemState, hooks: MemHooks = {}): StripeGuardReader {
     },
     checkout: {
       sessions: {
-        list: async ({ starting_after }) => {
+        list: async (params: { starting_after?: string; customer?: string }) => {
           sessionListCalls++;
           hooks.afterListSessions?.(sessionListCalls);
-          const data = [...state.sessions].sort((a, b) => a.created - b.created);
+          const customer = params.customer ?? state.customerId;
+          const data = state.sessions.filter((s) => s.customer === customer).sort((a, b) => a.created - b.created);
+          const starting_after = params.starting_after;
           const start = starting_after ? data.findIndex((s) => s.id === starting_after) + 1 : 0;
           const slice = data.slice(start, start + 100);
           return { data: slice, has_more: start + 100 < data.length };
         },
         create: async (params) => {
           await hooks.beforeCreate?.();
+          const customer = (params as { customer?: string }).customer;
+          if (customer !== state.customerId) throw new Error(`customer mismatch: ${String(customer)}`);
           state.createCalls++;
           const id = `cs_${state.sessions.length + 1}`;
           const session: GuardCheckoutSession = {
@@ -110,7 +114,7 @@ function memReader(state: MemState, hooks: MemHooks = {}): StripeGuardReader {
             status: "open",
             mode: String(params.mode),
             created: Math.floor(Date.now() / 1000) + state.sessions.length,
-            customer: state.customerId,
+            customer,
             subscription: null,
             metadata: (params.metadata ?? undefined) as Record<string, string>,
           };
@@ -509,7 +513,7 @@ test("鍵なし: もう使われた署名は Stripe の契約があっても断�
   );
   const body = (await res.json()) as { error?: string; charged?: unknown };
   assert.notEqual(body.error, "stripe_subscription_active", JSON.stringify(body));
-  assert.notEqual(body.charged, false, "お金が動いたかもしれないのに、動いていないと言わない");
+  assert.equal(body.charged, "unknown", JSON.stringify(body));
   assert.equal(stripeReads, 0);
 });
 
@@ -674,15 +678,20 @@ test("守る条件1〜3: 開いた画面0〜4枚・閉じた結果・契約の�
         if (sub === "unpaid" || sub === "active") living(sub);
         let listed = 0;
         let subListed = 0;
+        let readThrew = false;
+        const failRead = (): never => {
+          readThrew = true;
+          throw new Error("ETIMEDOUT");
+        };
         const reader = memReader(state, {
           afterListSessions: () => {
             listed++;
-            if (fault === `sessions${listed}`) throw new Error("ETIMEDOUT");
-            if (fault === "lists_after_create" && state.createCalls > 0) throw new Error("ETIMEDOUT");
+            if (fault === `sessions${listed}`) failRead();
+            if (fault === "lists_after_create" && state.createCalls > 0) failRead();
           },
           afterListSubscriptions: () => {
             subListed++;
-            if (fault === `subs${subListed}`) throw new Error("ETIMEDOUT");
+            if (fault === `subs${subListed}`) failRead();
           },
         });
         const s = reader.checkout.sessions;
@@ -695,27 +704,27 @@ test("守る条件1〜3: 開いた画面0〜4枚・閉じた結果・契約の�
           return fault === "created_not_listed" ? { ...page, data: page.data.filter((x) => how.has(x.id) || x.status === "complete") } : page;
         };
         s.create = async (p) => {
-          if (fault === "create") throw new Error("ETIMEDOUT");
+          if (fault === "create") failRead();
           const made = await create(p);
           if (sub === "active_later") living("active");
           if (sub === "paid_later") {
             state.sessions.push({ ...made, id: "cs_other_tab", status: "complete", url: null });
           }
-          if (fault === "create_lost") throw new Error("ETIMEDOUT");
+          if (fault === "create_lost") failRead();
           return made;
         };
         s.expire = async (id) => {
           const outcome = how.get(id) ?? "expired";
           if (outcome === "unreadable") {
             refusedToClose.add(id);
-            throw new Error("ETIMEDOUT");
+            failRead();
           }
           if (outcome === "complete") state.sessions.find((x) => x.id === id)!.status = "complete";
           return expire(id);
         };
         s.retrieve = async (id) => {
           if (refusedToClose.has(id) || (fault === "retrieve_keep" && state.sessions.find((x) => x.id === id)?.status === "open")) {
-            throw new Error("ETIMEDOUT");
+            failRead();
           }
           return retrieve(id);
         };
@@ -728,12 +737,16 @@ test("守る条件1〜3: 開いた画面0〜4枚・閉じた結果・契約の�
         });
         const open = state.sessions.filter((x) => x.status === "open");
         if (r?.ok) {
+          assert.equal(readThrew, false, `${label}: 読めないのに URL`);
           assert.deepEqual(open.map((x) => x.url), [r.url], label);
           assert.equal(state.sessions.some((x) => x.status === "complete"), false, label);
           assert.equal(state.subscriptions.length, 0, label);
         } else {
-          // 一覧そのものが最後まで読めない回だけは、番号を知らない古い画面を閉じようが無い。
-          const unknowable = fault === "sessions1" ? [] : open.filter((x) => !refusedToClose.has(x.id));
+          const unknowable = open.filter((x) => {
+            if (refusedToClose.has(x.id)) return false;
+            if (fault === "sessions1" && how.has(x.id)) return false;
+            return true;
+          });
           assert.deepEqual(unknowable.map((x) => x.id), [], label);
           if (r === null) assert.equal(state.sessions.some((x) => x.status === "complete" && how.has(x.id)), false, label);
         }
@@ -1333,11 +1346,39 @@ type Acc = { id: string; email: string; plan: string; stripeCustomerId: string |
 const acc = (over: Partial<Acc> = {}): Acc => ({
   id: ACCOUNT_ID, email: "a@example.com", plan: "free", stripeCustomerId: "cus_test", stripeSubscriptionId: null, proUntil: null, ...over,
 });
-const openPage = (id: string, plan = "pro"): GuardCheckoutSession => ({
-  id, url: `https://checkout.test/${id}`, status: "open", mode: "subscription", created: 1, customer: "cus_test", subscription: null, metadata: { plan },
+const openPage = (id: string, plan = "pro", customer = "cus_test"): GuardCheckoutSession => ({
+  id, url: `https://checkout.test/${id}`, status: "open", mode: "subscription", created: 1, customer, subscription: null, metadata: { plan },
 });
 const openCount = (s: MemState) => s.sessions.filter((x) => x.status === "open").length;
 const usdcPaid = { plan: "pro", proUntil: new Date(Date.now() + 86_400_000) };
+
+test("偽物の Stripe は別の顧客を空で返し、create は渡された顧客を保つ", async () => {
+  const state = freshState("cus_a");
+  state.subscriptions.push({
+    id: "sub_a",
+    status: "active",
+    created: 1,
+    items: { data: [{ price: { id: "price_pro_test" } }] },
+  });
+  state.sessions.push({ ...openPage("cs_a"), customer: "cus_a" });
+  const reader = memReader(state);
+  assert.deepEqual((await reader.subscriptions.list({ customer: "cus_b", limit: 100 })).data, []);
+  assert.deepEqual(
+    (await reader.checkout.sessions.list({ customer: "cus_b", limit: 100 })).data,
+    [],
+  );
+  assert.equal((await reader.subscriptions.list({ customer: "cus_a", limit: 100 })).data[0]?.id, "sub_a");
+  const made = await reader.checkout.sessions.create({
+    mode: "subscription",
+    customer: "cus_a",
+    metadata: { plan: "pro" },
+  } as never);
+  assert.equal(made.customer, "cus_a");
+  await assert.rejects(
+    () => reader.checkout.sessions.create({ mode: "subscription", customer: "cus_b" } as never),
+    /customer mismatch/,
+  );
+});
 
 async function postPro(state: MemState, accounts: (Acc | null | Error)[], hooks: MemHooks = {}) {
   let reads = 0;
@@ -1550,6 +1591,126 @@ function keyedCtx(over: Partial<ProCoreDeps>) {
     ...over,
   } as ProCoreDeps);
 }
+
+test("USDC の関所: complete に契約番号・一覧は空・retrieve active → 送らない", async () => {
+  const state = freshState("cus_x");
+  state.sessions.push({
+    id: "cs_paid",
+    url: null,
+    status: "complete",
+    mode: "subscription",
+    created: 1,
+    customer: state.customerId,
+    subscription: "sub_1",
+    metadata: { plan: "pro" },
+  });
+  state.subscriptions.push({ id: "sub_1", status: "active", created: 1, items: { data: [{ price: { id: "price_pro_test" } }] } });
+  const reader = memReader(state);
+  reader.subscriptions.list = async () => ({ data: [], has_more: false });
+  const account = { id: ACCOUNT_ID, plan: "free" as const, stripeSubscriptionId: null, stripeCustomerId: "cus_x", proUntil: null };
+  const req = new NextRequest("http://test.local/api/v1/billing/pro/usdc");
+  const block = await proStripeExpireAndGate(req, account, {
+    expireStripeCheckouts: (customerId) => expireOpenSubscriptionCheckouts({ reader, customerId }),
+    stripeLivingCheck: () => usdcBlockedByLivingStripeSubscription({ reader, customerId: state.customerId }),
+  });
+  assert.ok(block);
+  assert.equal(block.status, 409);
+  assert.equal(((await block.json()) as { charged?: unknown }).charged, false);
+});
+
+test("USDC の関所: complete に契約番号・retrieve 不可 → 503 charged unknown", async () => {
+  const state = freshState("cus_x");
+  state.sessions.push({
+    id: "cs_paid",
+    url: null,
+    status: "complete",
+    mode: "subscription",
+    created: 1,
+    customer: state.customerId,
+    subscription: "sub_1",
+    metadata: { plan: "pro" },
+  });
+  const reader = memReader(state);
+  reader.subscriptions.list = async () => ({ data: [], has_more: false });
+  reader.subscriptions.retrieve = async () => {
+    throw new Error("down");
+  };
+  const account = { id: ACCOUNT_ID, plan: "free" as const, stripeSubscriptionId: null, stripeCustomerId: "cus_x", proUntil: null };
+  const req = new NextRequest("http://test.local/api/v1/billing/pro/usdc");
+  const block = await proStripeExpireAndGate(req, account, {
+    expireStripeCheckouts: (customerId) => expireOpenSubscriptionCheckouts({ reader, customerId }),
+    stripeLivingCheck: () => usdcBlockedByLivingStripeSubscription({ reader, customerId: state.customerId }),
+  });
+  assert.ok(block);
+  assert.equal(block.status, 503);
+  assert.equal(((await block.json()) as { charged?: unknown }).charged, "unknown");
+});
+
+test("USDC の関所: complete の契約番号が canceled → 進める", async () => {
+  const state = freshState();
+  state.sessions.push({
+    id: "cs_old",
+    url: null,
+    status: "complete",
+    mode: "subscription",
+    created: 1,
+    customer: state.customerId,
+    subscription: "sub_old",
+    metadata: { plan: "pro" },
+  });
+  state.subscriptions.push({ id: "sub_old", status: "canceled", created: 1, items: { data: [{ price: { id: "price_pro_test" } }] } });
+  const reader = memReader(state);
+  reader.subscriptions.list = async () => ({ data: state.subscriptions, has_more: false });
+  await expireOpenSubscriptionCheckouts({ reader, customerId: state.customerId });
+});
+
+test("プラン変更: 動いている USDC がある → 変えない", async () => {
+  const state = freshState();
+  let changes = 0;
+  const store = createMemoryPaymentStore();
+  const { fresh } = await settledRow("pc");
+  await store.insertReceived(fresh);
+  await store.claim(fresh, fresh.authHash, "tok");
+  const res = await handleBillingCheckout(
+    new NextRequest("http://localhost/api/billing/checkout", { method: "POST", body: JSON.stringify({ plan: "scale" }) }),
+    {
+      authorize: (async () => ({ ok: true, ctx: { apiKeyId: "k", plan: "pro" } })) as never,
+      ownerUserId: async () => ACCOUNT_ID,
+      loadAccount: (async () => acc({ plan: "pro", stripeSubscriptionId: "sub_live" })) as never,
+      changePlan: async () => {
+        changes++;
+        return { subscriptionId: "sub_live" };
+      },
+      reader: () => memReader(state),
+      proPaymentInFlight: (id) => store.proPaymentInFlight(id),
+    },
+  );
+  assert.equal(res.status, 409);
+  assert.equal((await res.json()).error, "usdc_payment_in_progress");
+  assert.equal(changes, 0);
+});
+
+test("プラン変更: USDC を読めない → 変えない・開いた画面を残さない", async () => {
+  const state = freshState("cus_x");
+  state.sessions.push(openPage("cs_open", "pro", "cus_x"));
+  let changes = 0;
+  const res = await handleBillingCheckout(
+    new NextRequest("http://localhost/api/billing/checkout", { method: "POST", body: JSON.stringify({ plan: "scale" }) }),
+    {
+      authorize: (async () => ({ ok: true, ctx: { apiKeyId: "k", plan: "pro" } })) as never,
+      ownerUserId: async () => ACCOUNT_ID,
+      loadAccount: (async () => acc({ plan: "pro", stripeSubscriptionId: "sub_live", stripeCustomerId: "cus_x" })) as never,
+      changePlan: async () => {
+        changes++;
+        return { subscriptionId: "sub_live" };
+      },
+      reader: () => memReader(state),
+      proPaymentInFlight: async () => { throw new Error("down"); },
+    },
+  );
+  assert.equal(res.status, 503);
+  assert.deepEqual([changes, openCount(state)], [0, 0]);
+});
 
 test("USDC の 402: 生きた契約があれば断り、開いた画面も閉じる。閉じ損ねは unreadable と同じ 503", async () => {
   for (const [fails, status] of [
@@ -1781,17 +1942,21 @@ test("見回り: 候補が上限に届いたら、読めない残りがあると
 const priced = (id: string, status: string, price = "price_pro_test", created = 1): GuardSubscription => ({
   id, status, created, items: { data: [{ price: { id: price } }] },
 });
-const donePage = (id: string): GuardCheckoutSession => ({ ...openPage(id), status: "complete", url: null });
+const donePage = (id: string, customer = "cus_test"): GuardCheckoutSession => ({
+  ...openPage(id, "pro", customer),
+  status: "complete",
+  url: null,
+});
 
 test("USDC の署名: 払い終わった画面があり契約がまだ一覧に無い → 本物の片付けでも settle は0回", async () => {
-  const state = freshState();
-  state.sessions.push(donePage("cs_paid"), openPage("cs_other"));
+  const state = freshState("cus_x");
+  state.sessions.push(donePage("cs_paid", "cus_x"), openPage("cs_other", "pro", "cus_x"));
   const { header } = await settledRow("f1");
   let settled = 0;
   const res = await handleProUsdcSigned(
     keyedCtx({
       expireStripeCheckouts: (customerId) => expireOpenSubscriptionCheckouts({ reader: memReader(state), customerId }),
-      stripeLivingCheck: () => usdcBlockedByLivingStripeSubscription({ reader: memReader(state), customerId: "cus_test" }),
+      stripeLivingCheck: () => usdcBlockedByLivingStripeSubscription({ reader: memReader(state), customerId: "cus_x" }),
       settlePayment: async () => {
         settled++;
         throw new Error("must not settle");
@@ -1991,7 +2156,10 @@ test("作った後: 別の画面の払い終わりを一度でも見たら、次
       // 作った後の契約一覧（2回目）には、まだ契約が出ていない。その直後に契約番号が付く。
       afterListSubscriptions: (call) => {
         lists = call;
-        if (call === 2) become({ status: "complete", url: null, subscription: "sub_x" });
+        if (call === 2) {
+          become({ status: "complete", url: null, subscription: "sub_x" });
+          state.subscriptions.push({ id: "sub_x", status: "active", created: 1, items: { data: [{ price: { id: "price_pro_test" } }] } });
+        }
       },
       afterListSessions: () => {
         if (state.createCalls === 1 && lists === 1 && firstSeen === "complete") become({ status: "complete", url: null });
@@ -2001,6 +2169,27 @@ test("作った後: 別の画面の払い終わりを一度でも見たら、次
     assert.equal(!r.ok && r.error, "subscription_payment_pending", firstSeen);
     assert.equal(openCount(state), 0);
   }
+});
+
+test("作った後: 一覧で一度見えた別の画面は、次の一覧が読めなくなっても閉じる", async () => {
+  const state = freshState();
+  const reader = memReader(state, {
+    beforeCreate: () => void state.sessions.push(openPage("cs_other", "scale")),
+    // 作った後の画面の一覧は読めて cs_other が見える。その後の契約の一覧と、片付けの一覧は読めない。
+    afterListSubscriptions: (call) => {
+      if (call === 2) throw new Error("stripe down");
+    },
+    afterListSessions: () => {
+      if (state.createCalls === 1 && ++listsAfterCreate > 1) throw new Error("stripe down");
+    },
+  });
+  let listsAfterCreate = 0;
+  await assert.rejects(
+    openSubscriptionCheckout({ reader, accountId: ACCOUNT_ID, email: "a@example.com", plan: "pro", customerId: "cus_test" }),
+    StripeGuardUnreadableError,
+  );
+  assert.equal(state.createCalls, 1);
+  assert.equal(openCount(state), 0);
 });
 
 /** 行のある署名の送り直し。settle に入る道の全部で、カード側を先に読む（2026-12-26 独立点検 高1）。 */
@@ -2030,14 +2219,14 @@ async function storeWithRow(as: StoredAs, fresh: NewAuthorization) {
 
 type CardSide = { name: string; state: () => MemState; unreadable?: true; status: number; error?: string; settles: number };
 const CARD_SIDES: CardSide[] = [
-  { name: "払い終わった画面", state: () => ({ ...freshState("cus_x"), sessions: [donePage("cs_paid")] }), status: 409, error: "stripe_subscription_active", settles: 0 },
+  { name: "払い終わった画面", state: () => ({ ...freshState("cus_x"), sessions: [donePage("cs_paid", "cus_x")] }), status: 409, error: "stripe_subscription_active", settles: 0 },
   {
     name: "生きた契約",
     state: () => ({ ...freshState("cus_x"), subscriptions: [{ id: "sub_live", status: "active", created: 1, items: { data: [{ price: { id: "price_pro_test" } }] } }] }),
     status: 409, error: "stripe_subscription_active", settles: 0,
   },
   { name: "Stripe が読めない", state: () => freshState("cus_x"), unreadable: true, status: 503, error: "stripe_unreadable", settles: 0 },
-  { name: "開いた画面だけ", state: () => ({ ...freshState("cus_x"), sessions: [openPage("cs_open")] }), status: 200, settles: 1 },
+  { name: "開いた画面だけ", state: () => ({ ...freshState("cus_x"), sessions: [openPage("cs_open", "pro", "cus_x")] }), status: 200, settles: 1 },
   { name: "何も無い", state: () => freshState("cus_x"), status: 200, settles: 1 },
 ];
 
@@ -2198,7 +2387,7 @@ for (const kind of ["keyed", "keyless"] as const) {
       },
     });
     const body = (await res.json()) as { error?: string; charged?: unknown };
-    assert.notEqual(body.charged, false, JSON.stringify(body));
+    assert.equal(body.charged, "unknown", JSON.stringify(body));
     assert.notEqual(body.error, "stripe_subscription_active");
     assert.equal(calls.settle, 0);
   });
@@ -2244,9 +2433,18 @@ test("条件 C: 一時的な拒否は charged:unknown・耐久する拒否だけ
   const { fresh } = await settledRow("0c");
   const store = createMemoryPaymentStore();
   await store.insertReceived(fresh);
+  await store.claim(fresh, fresh.authHash, "t-c");
+  const order: string[] = [];
+  const watched = {
+    ...store,
+    finishReleased: async (key: NewAuthorization, token: string, reason: string) => {
+      order.push(`release:${reason}`);
+      return store.finishReleased(key, token, reason);
+    },
+  };
   const gateBlock = await openSendGate({
     request: new NextRequest("http://test.local/api/v1/billing/pro/usdc"),
-    store,
+    store: watched,
     key: fresh,
     token: "t-c",
     accountId: ACCOUNT_ID,
@@ -2259,12 +2457,20 @@ test("条件 C: 一時的な拒否は charged:unknown・耐久する拒否だけ
       },
       stripeLivingCheck: async () => ({ blocked: false }),
     },
-    json: (body, status, headers) => NextResponse.json(body, { status, headers }),
+    json: (body, status, headers) => {
+      order.push("json");
+      return NextResponse.json(body, { status, headers });
+    },
     attachChargedFalse: async (res) => res as NextResponse,
     answerRow: async () => NextResponse.json({ error: "row" }, { status: 409 }),
   });
   assert.ok(gateBlock);
-  assert.equal(((await gateBlock.json()) as { charged?: unknown }).charged, "unknown");
+  const body = (await gateBlock.json()) as { charged?: unknown };
+  assert.equal(body.charged, "unknown");
+  assert.equal(order[0]?.startsWith("release:"), true, order.join(","));
+  assert.ok(order.indexOf("json") > 0);
+  assert.equal((await store.get(fresh))?.state, "released");
+  assert.notEqual(await store.claim(fresh, fresh.authHash, "again"), null);
 });
 
 test("claim: settled・pending・リース中 settling は null", async () => {
@@ -2391,6 +2597,32 @@ test("終わった契約番号が残る口座: USDC の期間内なら pro の�
     });
   assert.deepEqual(await read(new Date(Date.now() + 86_400_000)), { plan: "pro", stripeSubscriptionId: null });
   assert.deepEqual(await read(null), { plan: "free", stripeSubscriptionId: null });
+});
+
+test("webhook の契約番号: 一覧が空でも読む。口座に終わった契約番号が残っていても、今の契約で決める", async () => {
+  const sub = (id: string, status: string) => ({ id, status, created: 1, items: { data: [{ price: { id: "price_pro_test" } }] } });
+  const read = (stored: string | null, event: string | null, subs: ReturnType<typeof sub>[], listed: ReturnType<typeof sub>[] = []) => {
+    const state = freshState("cus_x");
+    state.subscriptions.push(...(subs as never[]));
+    const reader = memReader(state);
+    reader.subscriptions.list = async () => ({ data: listed as never[], has_more: false });
+    return syncAccountBillingFromStripe({
+      reader,
+      account: { id: ACCOUNT_ID, plan: "free", stripeSubscriptionId: stored, proUntil: null, stripeCustomerId: "cus_x" },
+      eventSubscriptionId: event,
+    });
+  };
+  const old = sub("sub_old", "canceled");
+  const fresh = sub("sub_new", "active");
+  assert.deepEqual(await read(null, "sub_new", [fresh]), { plan: "pro", stripeSubscriptionId: "sub_new" });
+  assert.deepEqual(await read("sub_old", "sub_new", [old, fresh]), { plan: "pro", stripeSubscriptionId: "sub_new" });
+  assert.deepEqual(await read("sub_old", "sub_new", [old, fresh], [old]), { plan: "pro", stripeSubscriptionId: "sub_new" });
+  assert.deepEqual(await read("sub_old", "sub_old", [old]), { plan: "free", stripeSubscriptionId: null });
+  // 片方でも読めなければ、分からないまま free にしない。
+  await assert.rejects(() => read("sub_old", "sub_gone", [old]), StripeGuardUnreadableError);
+  // 一覧に動いている契約があれば、それで決める（イベントの番号で置き換えない）。
+  const live = sub("sub_live", "active");
+  assert.deepEqual(await read("sub_live", "sub_new", [live, fresh], [live]), { plan: "pro", stripeSubscriptionId: "sub_live" });
 });
 
 for (const [name, moved] of [
