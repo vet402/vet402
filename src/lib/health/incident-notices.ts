@@ -37,9 +37,41 @@ export interface IncidentNotice {
 
 /**
  * 告知の一覧。新しいものを先頭に足す。
- * 2026-12-08 時点で告知に当たる障害は無い（直近 30 日の error は 11/24・12/06 の 1 分未満のみ）。
+ * 2026-12-26: 運用の監査で、告知の線を越えた 2 件が載っていないと分かり、後から足した。時刻は health_snapshots と
+ * x402_l1_purchases の行から取った（error が 5 分以上続いたのは 12/18 の 4 回。最長は 15:02〜15:15 UTC）。
  */
-export const INCIDENT_NOTICES: readonly IncidentNotice[] = [];
+export const INCIDENT_NOTICES: readonly IncidentNotice[] = [
+  {
+    id: "2026-12-18-scoring-check-timeouts",
+    title: "Health check errors while the scoring check timed out",
+    affected: ["GET /api/health"],
+    startedAt: "2026-12-18T11:45:37Z",
+    resolvedAt: "2026-12-18T20:53:08Z",
+    updates: [
+      {
+        at: "2026-12-26T07:15:00Z",
+        state: "resolved",
+        text:
+          "Posted afterwards from the recorded samples. On 2026-12-18 GET /api/health answered 503 on and off from 11:47 to 17:09 UTC, because the scoring check inside it did not finish within 7 seconds. The longest unbroken stretch was 13 minutes, from 15:02 UTC. Degraded samples continued until 20:53 UTC. A score requested in that time may have been slow or missing. Nothing needs to be done now.",
+      },
+    ],
+  },
+  {
+    id: "2026-12-16-no-scheduled-test-purchases",
+    title: "No scheduled test purchases for two and a half days",
+    affected: ["Daily test purchases of x402 listings", "Seller re-tests"],
+    startedAt: "2026-12-16T18:02:30Z",
+    resolvedAt: "2026-12-19T05:37:36Z",
+    updates: [
+      {
+        at: "2026-12-26T07:15:00Z",
+        state: "resolved",
+        text:
+          "Posted afterwards. The job that buys from x402 listings ran out of time before its first purchase, so vet402 made no scheduled test purchase between 2026-12-16 18:02 UTC and 2026-12-19 05:37 UTC. The daily counts show zero attempts for 2026-12-17 and 2026-12-18. The gap is not counted against any seller. The job was fixed on 2026-12-19 and the counts were not filled in later.",
+      },
+    ],
+  },
+];
 
 /** この一覧を始めた日。頁は「ここに載せ始めてから」と言い、それより前を「障害なし」と言わない。 */
 export const INCIDENT_NOTICES_SINCE = "2026-12-08";
