@@ -12,6 +12,13 @@
  * payment package, and nothing is signed.
  */
 import { beforePayMessage, BEFORE_PAY_MESSAGE_MAX } from "./before-pay.js";
+import {
+  normalizeAccept,
+  sameAddress,
+  SOLANA_MAINNET_NETWORK,
+  TERMS_BASE_NETWORK,
+  type TermsAccept,
+} from "./terms-match.js";
 import { vet402SkipsResourceLookup } from "./vet402-resource-check.js";
 import { clientIdentityHeaders } from "./user-agent.js";
 
@@ -33,9 +40,18 @@ export type Vet402BeforePaymentHookOptions = {
   signal?: AbortSignal;
 };
 
+export type Vet402BeforePaymentSelectedRequirements = {
+  payTo?: string | null;
+  network?: string | null;
+  scheme?: string | null;
+  asset?: string | null;
+  amount?: string | null;
+  maxAmountRequired?: string | null;
+};
+
 export type Vet402BeforePaymentContext = {
   paymentRequired?: unknown;
-  selectedRequirements?: { payTo?: string | null; network?: string | null } | null;
+  selectedRequirements?: Vet402BeforePaymentSelectedRequirements | null;
 };
 
 export type Vet402BeforePaymentDecision = { abort: true; reason: string };
@@ -77,21 +93,164 @@ function acceptsOf(body: Record<string, unknown>): Record<string, unknown>[] {
   return Array.isArray(body.accepts) ? body.accepts.filter(isObject) : [];
 }
 
-function rowFor(accepts: Record<string, unknown>[], payTo: string | null | undefined): Record<string, unknown> | null {
-  if (!payTo) return null;
-  const want = payTo.toLowerCase();
-  return (
-    accepts.find((row) => {
-      const payee = row.pay_to;
-      if (typeof payee !== "string") return false;
-      return payee === payTo || (want.startsWith("0x") && payee.toLowerCase() === want);
-    }) ?? null
-  );
+function challengeAcceptsOf(paymentRequired: unknown): unknown[] {
+  if (!isObject(paymentRequired)) return [];
+  return Array.isArray(paymentRequired.accepts) ? paymentRequired.accepts : [];
+}
+
+function normalizeNetworkLabel(network: string): string {
+  if (network === "base") return TERMS_BASE_NETWORK;
+  if (network === "base-sepolia") return "eip155:84532";
+  if (network === "solana") return SOLANA_MAINNET_NETWORK;
+  return network;
+}
+
+function evmHex(value: string): boolean {
+  return /^0x[a-fA-F0-9]+$/i.test(value);
+}
+
+function addressEqual(a: string, b: string): boolean {
+  if (evmHex(a) && evmHex(b)) return sameAddress(a, b);
+  return a === b;
+}
+
+function acceptsEqual(a: TermsAccept, b: TermsAccept): boolean {
+  if (a.scheme !== b.scheme) return false;
+  if (normalizeNetworkLabel(a.network) !== normalizeNetworkLabel(b.network)) return false;
+  if (!addressEqual(a.asset, b.asset)) return false;
+  if (a.amount !== b.amount) return false;
+  if (!addressEqual(a.payTo, b.payTo)) return false;
+  return true;
+}
+
+function selectedToRaw(selected: Vet402BeforePaymentSelectedRequirements): Record<string, unknown> {
+  const raw: Record<string, unknown> = {};
+  if (typeof selected.scheme === "string") raw.scheme = selected.scheme;
+  if (typeof selected.network === "string") raw.network = selected.network;
+  if (typeof selected.asset === "string") raw.asset = selected.asset;
+  if (typeof selected.amount === "string") raw.amount = selected.amount;
+  if (typeof selected.maxAmountRequired === "string") raw.maxAmountRequired = selected.maxAmountRequired;
+  if (typeof selected.payTo === "string") raw.payTo = selected.payTo;
+  return raw;
+}
+
+function normalizeSelected(selected: Vet402BeforePaymentSelectedRequirements): TermsAccept | null {
+  return normalizeAccept(selectedToRaw(selected));
+}
+
+function presignRowToAccept(row: Record<string, unknown>): TermsAccept | null {
+  return normalizeAccept({
+    scheme: row.scheme,
+    network: row.network,
+    asset: row.asset,
+    amount: row.amount,
+    payTo: row.pay_to,
+  });
+}
+
+function presignRowMatches(row: Record<string, unknown>, want: TermsAccept): boolean {
+  const rowAccept = presignRowToAccept(row);
+  return rowAccept !== null && acceptsEqual(rowAccept, want);
+}
+
+function presignRowsByFields(accepts: Record<string, unknown>[], want: TermsAccept): Record<string, unknown>[] {
+  return accepts.filter((row) => presignRowMatches(row, want));
+}
+
+function challengeIndicesFor(challengeAccepts: unknown[], want: TermsAccept): number[] {
+  const indices: number[] = [];
+  challengeAccepts.forEach((raw, index) => {
+    const accept = normalizeAccept(raw);
+    if (accept !== null && acceptsEqual(accept, want)) indices.push(index);
+  });
+  return indices;
+}
+
+function presignRowForIndex(
+  presignAccepts: Record<string, unknown>[],
+  index: number,
+  want: TermsAccept,
+): Record<string, unknown> | null {
+  const byIndex = presignAccepts.find((row) => typeof row.index === "number" && row.index === index);
+  if (byIndex) {
+    return presignRowMatches(byIndex, want) ? byIndex : (presignRowsByFields(presignAccepts, want)[0] ?? null);
+  }
+  const positional = presignAccepts[index];
+  if (positional && presignRowMatches(positional, want)) return positional;
+  return presignRowsByFields(presignAccepts, want)[0] ?? null;
+}
+
+function presignRowsForPayTo(
+  presignAccepts: Record<string, unknown>[],
+  payTo: string,
+  network: string | null | undefined,
+): Record<string, unknown>[] {
+  const filterNet =
+    typeof network === "string" && network.trim() !== "" ? normalizeNetworkLabel(network.trim()) : null;
+  return presignAccepts.filter((row) => {
+    const rowPayTo = typeof row.pay_to === "string" ? row.pay_to : null;
+    if (rowPayTo === null || !addressEqual(rowPayTo, payTo)) return false;
+    if (filterNet === null) return true;
+    const rowNet = typeof row.network === "string" ? normalizeNetworkLabel(row.network) : null;
+    return rowNet === filterNet;
+  });
+}
+
+function decisionFromRows(rows: Record<string, unknown>[]): Vet402BeforePaymentDecision | undefined | "continue" {
+  if (rows.length === 0) return "continue";
+  if (rows.some((row) => row.terms_match === false)) {
+    const bad = rows.find((row) => row.terms_match === false);
+    return { abort: true, reason: termsMessage(firstCode(bad?.reason_codes, "terms_mismatch")) };
+  }
+  if (rows.every((row) => row.terms_match === true)) return undefined;
+  if (rows.every((row) => row.terms_match === null)) return "continue";
+  if (rows.some((row) => row.terms_match === true) && !rows.some((row) => row.terms_match === false)) return undefined;
+  return "continue";
+}
+
+function selectedRequirementsProvided(selected: Vet402BeforePaymentSelectedRequirements | null | undefined): selected is Vet402BeforePaymentSelectedRequirements {
+  return selected !== undefined && selected !== null && typeof selected === "object" && !Array.isArray(selected);
+}
+
+function decideSelectedRows(
+  body: Record<string, unknown>,
+  paymentRequired: unknown,
+  selected: Vet402BeforePaymentSelectedRequirements,
+): Vet402BeforePaymentDecision | undefined | "continue" {
+  const presignAccepts = acceptsOf(body);
+  const challengeAccepts = challengeAcceptsOf(paymentRequired);
+  const normalized = normalizeSelected(selected);
+
+  let rows: Record<string, unknown>[] = [];
+  if (normalized !== null) {
+    const indices = challengeIndicesFor(challengeAccepts, normalized);
+    const picked = new Set<Record<string, unknown>>();
+    if (indices.length > 0) {
+      for (const index of indices) {
+        const row = presignRowForIndex(presignAccepts, index, normalized);
+        if (row) picked.add(row);
+      }
+    }
+    if (picked.size === 0) rows = presignRowsByFields(presignAccepts, normalized);
+    else rows = [...picked];
+  } else if (typeof selected.payTo === "string") {
+    rows = presignRowsForPayTo(presignAccepts, selected.payTo, selected.network);
+  }
+
+  const fromRows = decisionFromRows(rows);
+  if (fromRows !== "continue") return fromRows;
+
+  const decided = presignAccepts.some((row) => row.terms_match === true || row.terms_match === false);
+  if (decided) {
+    return { abort: true, reason: termsMessage("selected_option_not_checked") };
+  }
+  return "continue";
 }
 
 function decide(
   body: Record<string, unknown>,
-  payTo: string | null | undefined,
+  paymentRequired: unknown,
+  selected: Vet402BeforePaymentSelectedRequirements | null | undefined,
   onUnknown: Vet402PaymentPolicy,
   onLookupError: Vet402PaymentPolicy,
 ): Vet402BeforePaymentDecision | undefined {
@@ -99,11 +258,10 @@ function decide(
     return { abort: true, reason: beforePayMessage("BLOCK", firstCode(body.reason_codes, "block")) };
   }
   const accepts = acceptsOf(body);
-  const selected = rowFor(accepts, payTo);
-  if (selected?.terms_match === false) {
-    return { abort: true, reason: termsMessage(firstCode(selected.reason_codes, "terms_mismatch")) };
-  }
-  if (!payTo && accepts.length > 0 && !accepts.every((row) => row.terms_match === true)) {
+  if (selectedRequirementsProvided(selected)) {
+    const picked = decideSelectedRows(body, paymentRequired, selected);
+    if (picked !== "continue") return picked;
+  } else if (accepts.length > 0 && !accepts.every((row) => row.terms_match === true)) {
     const decided = accepts.some((row) => row.terms_match === true || row.terms_match === false);
     if (decided) {
       const mismatched = accepts.find((row) => row.terms_match === false);
@@ -181,7 +339,7 @@ export function vet402BeforePaymentHook(
       if (onLookupError === "refuse") return { abort: true, reason: beforePayMessage("unavailable", "evidence_unavailable") };
       return undefined;
     }
-    return decide(parsed, ctx.selectedRequirements?.payTo, onUnknown, onLookupError);
+    return decide(parsed, paymentRequired, ctx.selectedRequirements, onUnknown, onLookupError);
   };
 }
 

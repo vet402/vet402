@@ -12,6 +12,7 @@
  * payment package, and nothing is signed.
  */
 import { beforePayMessage, BEFORE_PAY_MESSAGE_MAX } from "./before-pay.js";
+import { normalizeAccept, sameAddress, SOLANA_MAINNET_NETWORK, TERMS_BASE_NETWORK, } from "./terms-match.js";
 import { vet402SkipsResourceLookup } from "./vet402-resource-check.js";
 import { clientIdentityHeaders } from "./user-agent.js";
 const DEFAULT_API = "https://vet402.com/api/v1";
@@ -48,27 +49,168 @@ function resourceUrlOf(paymentRequired) {
 function acceptsOf(body) {
     return Array.isArray(body.accepts) ? body.accepts.filter(isObject) : [];
 }
-function rowFor(accepts, payTo) {
-    if (!payTo)
-        return null;
-    const want = payTo.toLowerCase();
-    return (accepts.find((row) => {
-        const payee = row.pay_to;
-        if (typeof payee !== "string")
-            return false;
-        return payee === payTo || (want.startsWith("0x") && payee.toLowerCase() === want);
-    }) ?? null);
+function challengeAcceptsOf(paymentRequired) {
+    if (!isObject(paymentRequired))
+        return [];
+    return Array.isArray(paymentRequired.accepts) ? paymentRequired.accepts : [];
 }
-function decide(body, payTo, onUnknown, onLookupError) {
+function normalizeNetworkLabel(network) {
+    if (network === "base")
+        return TERMS_BASE_NETWORK;
+    if (network === "base-sepolia")
+        return "eip155:84532";
+    if (network === "solana")
+        return SOLANA_MAINNET_NETWORK;
+    return network;
+}
+function evmHex(value) {
+    return /^0x[a-fA-F0-9]+$/i.test(value);
+}
+function addressEqual(a, b) {
+    if (evmHex(a) && evmHex(b))
+        return sameAddress(a, b);
+    return /* MUTANT */ a.toLowerCase() === b.toLowerCase();
+}
+function acceptsEqual(a, b) {
+    if (a.scheme !== b.scheme)
+        return false;
+    if (normalizeNetworkLabel(a.network) !== normalizeNetworkLabel(b.network))
+        return false;
+    if (!addressEqual(a.asset, b.asset))
+        return false;
+    if (a.amount !== b.amount)
+        return false;
+    if (!addressEqual(a.payTo, b.payTo))
+        return false;
+    return true;
+}
+function selectedToRaw(selected) {
+    const raw = {};
+    if (typeof selected.scheme === "string")
+        raw.scheme = selected.scheme;
+    if (typeof selected.network === "string")
+        raw.network = selected.network;
+    if (typeof selected.asset === "string")
+        raw.asset = selected.asset;
+    if (typeof selected.amount === "string")
+        raw.amount = selected.amount;
+    if (typeof selected.maxAmountRequired === "string")
+        raw.maxAmountRequired = selected.maxAmountRequired;
+    if (typeof selected.payTo === "string")
+        raw.payTo = selected.payTo;
+    return raw;
+}
+function normalizeSelected(selected) {
+    return normalizeAccept(selectedToRaw(selected));
+}
+function presignRowToAccept(row) {
+    return normalizeAccept({
+        scheme: row.scheme,
+        network: row.network,
+        asset: row.asset,
+        amount: row.amount,
+        payTo: row.pay_to,
+    });
+}
+function presignRowMatches(row, want) {
+    const rowAccept = presignRowToAccept(row);
+    return rowAccept !== null && acceptsEqual(rowAccept, want);
+}
+function presignRowsByFields(accepts, want) {
+    return accepts.filter((row) => presignRowMatches(row, want));
+}
+function challengeIndicesFor(challengeAccepts, want) {
+    const indices = [];
+    challengeAccepts.forEach((raw, index) => {
+        const accept = normalizeAccept(raw);
+        if (accept !== null && acceptsEqual(accept, want))
+            indices.push(index);
+    });
+    return indices;
+}
+function presignRowForIndex(presignAccepts, index, want) {
+    const byIndex = presignAccepts.find((row) => typeof row.index === "number" && row.index === index);
+    if (byIndex) {
+        return presignRowMatches(byIndex, want) ? byIndex : (presignRowsByFields(presignAccepts, want)[0] ?? null);
+    }
+    const positional = presignAccepts[index];
+    if (positional && presignRowMatches(positional, want))
+        return positional;
+    return presignRowsByFields(presignAccepts, want)[0] ?? null;
+}
+function presignRowsForPayTo(presignAccepts, payTo, network) {
+    const filterNet = typeof network === "string" && network.trim() !== "" ? normalizeNetworkLabel(network.trim()) : null;
+    return presignAccepts.filter((row) => {
+        const rowPayTo = typeof row.pay_to === "string" ? row.pay_to : null;
+        if (rowPayTo === null || !addressEqual(rowPayTo, payTo))
+            return false;
+        if (filterNet === null)
+            return true;
+        const rowNet = typeof row.network === "string" ? normalizeNetworkLabel(row.network) : null;
+        return rowNet === filterNet;
+    });
+}
+function decisionFromRows(rows) {
+    if (rows.length === 0)
+        return "continue";
+    if (rows.some((row) => row.terms_match === false)) {
+        const bad = rows.find((row) => row.terms_match === false);
+        return { abort: true, reason: termsMessage(firstCode(bad?.reason_codes, "terms_mismatch")) };
+    }
+    if (rows.every((row) => row.terms_match === true))
+        return undefined;
+    if (rows.every((row) => row.terms_match === null))
+        return "continue";
+    if (rows.some((row) => row.terms_match === true) && !rows.some((row) => row.terms_match === false))
+        return undefined;
+    return "continue";
+}
+function selectedRequirementsProvided(selected) {
+    return selected !== undefined && selected !== null && typeof selected === "object" && !Array.isArray(selected);
+}
+function decideSelectedRows(body, paymentRequired, selected) {
+    const presignAccepts = acceptsOf(body);
+    const challengeAccepts = challengeAcceptsOf(paymentRequired);
+    const normalized = normalizeSelected(selected);
+    let rows = [];
+    if (normalized !== null) {
+        const indices = challengeIndicesFor(challengeAccepts, normalized);
+        const picked = new Set();
+        if (indices.length > 0) {
+            for (const index of indices) {
+                const row = presignRowForIndex(presignAccepts, index, normalized);
+                if (row)
+                    picked.add(row);
+            }
+        }
+        if (picked.size === 0)
+            rows = presignRowsByFields(presignAccepts, normalized);
+        else
+            rows = [...picked];
+    }
+    else if (typeof selected.payTo === "string") {
+        rows = presignRowsForPayTo(presignAccepts, selected.payTo, selected.network);
+    }
+    const fromRows = decisionFromRows(rows);
+    if (fromRows !== "continue")
+        return fromRows;
+    const decided = presignAccepts.some((row) => row.terms_match === true || row.terms_match === false);
+    if (decided) {
+        return { abort: true, reason: termsMessage("selected_option_not_checked") };
+    }
+    return "continue";
+}
+function decide(body, paymentRequired, selected, onUnknown, onLookupError) {
     if (body.recommendation === "BLOCK") {
         return { abort: true, reason: beforePayMessage("BLOCK", firstCode(body.reason_codes, "block")) };
     }
     const accepts = acceptsOf(body);
-    const selected = rowFor(accepts, payTo);
-    if (selected?.terms_match === false) {
-        return { abort: true, reason: termsMessage(firstCode(selected.reason_codes, "terms_mismatch")) };
+    if (selectedRequirementsProvided(selected)) {
+        const picked = decideSelectedRows(body, paymentRequired, selected);
+        if (picked !== "continue")
+            return picked;
     }
-    if (!payTo && accepts.length > 0 && !accepts.every((row) => row.terms_match === true)) {
+    else if (accepts.length > 0 && !accepts.every((row) => row.terms_match === true)) {
         const decided = accepts.some((row) => row.terms_match === true || row.terms_match === false);
         if (decided) {
             const mismatched = accepts.find((row) => row.terms_match === false);
@@ -151,7 +293,7 @@ export function vet402BeforePaymentHook(options = {}) {
                 return { abort: true, reason: beforePayMessage("unavailable", "evidence_unavailable") };
             return undefined;
         }
-        return decide(parsed, ctx.selectedRequirements?.payTo, onUnknown, onLookupError);
+        return decide(parsed, paymentRequired, ctx.selectedRequirements, onUnknown, onLookupError);
     };
 }
 /**
