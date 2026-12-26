@@ -5,6 +5,7 @@ import {
   assembleSellerFacts,
   isAwaitingConfirmationRow,
   l1AwaitingConfirmationOf,
+  l1NotCountedOf,
   l1TimelineOf,
   rowViewOf,
   type PurchaseInput,
@@ -89,7 +90,8 @@ function decideWithPurchases(purchases: PurchaseInput[], lastDeliveredAt: string
   };
   const timeline = l1TimelineOf(input, NOW.getTime());
   const facts = assembleSellerFacts(input, { l1Timeline: timeline });
-  const options: PayerOptions = { l1Timeline: timeline, now: NOW };
+  // 本番の呼び手（loadSellerFacts → decide）と同じく、数えない試行も渡す。
+  const options: PayerOptions = { l1Timeline: timeline, l1NotCounted: l1NotCountedOf(input, NOW.getTime()), now: NOW };
   const d = decidePayer(facts, options);
   const basis = l1BasisOf(facts, options);
   const out = buildDecision({
@@ -271,4 +273,38 @@ test("変異: 待ちを届いたと数える（delivered=true）と isAwaitingCo
   const f = pendingContentRow(day(0));
   const view = { bucket: "delivered" as const, modeKey: null, held: null, money: "moved" as const, delivered: true };
   assert.equal(isAwaitingConfirmationRow(view, purchaseFromFacts(f)), false);
+});
+// 応答に出る最後の配達（兄弟行・窓の外を含む）より古い確認待ちを「newer」と書かない。
+test("確認待ちより新しい配達が応答に出ている時は newer と書かない", () => {
+  const pending = purchaseFromFacts(pendingContentRow(day(2)));
+  const { out, timeline } = decideWithPurchases([pending], day(1));
+  assert.equal(out.evidence_age?.last_delivered_at, day(1));
+  assert.equal(timeline.awaiting_confirmation_in_window, 1);
+  assert.equal(timeline.awaiting_confirmation_since_last_delivery, 0);
+  assert.doesNotMatch(out.evidence_age?.text ?? "", /newer|awaiting/);
+});
+
+test("窓の外に配達があり、確認待ちがそれより新しい時は追記する", () => {
+  const pending = purchaseFromFacts(pendingContentRow(day(0)));
+  const { out } = decideWithPurchases([pending], day(45));
+  assert.equal(out.evidence_age?.awaiting_confirmation_since_last_delivery, 1);
+  assert.match(out.evidence_age?.text ?? "", / A newer paid test returned content and is awaiting confirmation on chain\.$/);
+});
+
+test("確認待ちは届いた数・数えた数・推奨を変えない", () => {
+  const { out, basis } = decideWithPurchases([purchaseFromFacts(pendingContentRow(day(0)))]);
+  assert.equal(basis.n_counted, 0);
+  assert.equal(basis.last_delivered_at, null);
+  assert.equal(out.recommendation, "WARN");
+});
+
+test("確認待ちの欄を外しても判定と l1_basis は同じ（判定はこの欄を読まない）", () => {
+  const { facts, timeline, input, d, basis } = decideWithPurchases([purchaseFromFacts(pendingContentRow(day(0)))]);
+  const bare = { ...timeline };
+  delete bare.awaiting_confirmation_in_window;
+  delete bare.awaiting_confirmation_since_last_delivery;
+  delete bare.newest_awaiting_confirmation_at;
+  const options: PayerOptions = { l1Timeline: bare, l1NotCounted: l1NotCountedOf(input, NOW.getTime()), now: NOW };
+  assert.deepEqual(decidePayer(facts, options), d);
+  assert.deepEqual(l1BasisOf(facts, options), basis);
 });

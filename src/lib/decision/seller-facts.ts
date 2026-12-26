@@ -591,16 +591,7 @@ const epoch = (iso: string | null | undefined): number => {
   return iso8601 === null ? Number.NaN : Date.parse(iso8601);
 };
 
-/**
- * 判定（rules.ts decidePayer）へ渡す窓の中の並び（2026-09-29.2・2026-09-29 監査 7 周目で分類を 1 本にした）。
- *
- * 「数える」は l1NotCountedOf の裏返し＝届いた行と、売り手の側（確定）の行。お金が動いて届かなかった行
- * （isPaidUndelivered）は、最後の配達より後に 1 回でもあれば WARN、そのうち売り手の側（確定）が 2 回以上なら BLOCK。
- * 実例: cnvrt.ing/api/analyze-image は決済済み・HTTP 500 が 2 回だが /sellers は not sorted（vet402 unproven）。
- * 以前は BLOCK だった（売り手への誤った非難）。今は WARN。
- */
-
-/** 確認待ち（pending かつ 2xx で中身あり）。isSettlementUnknown の逆（お金の確認前に答えは返っている行）。 */
+/** 確認待ち（pending かつ 2xx で中身あり）。答えは返り、お金の確認がまだの行。空の 2xx（isSettlementUnknown）は含めない。 */
 export function isAwaitingConfirmationRow(
   v: SellerRowView,
   p: Pick<PurchaseInput, "httpStatusPaid" | "payloadNonEmpty">,
@@ -615,26 +606,33 @@ export type L1AwaitingConfirmation = {
   newest_at: string | null;
 };
 
-type SignedViewRow = ReturnType<typeof signedViews>[number];
-
-/** l1TimelineOf と同じ署名行・同じ分類から確認待ちを数える（盲検の行は呼び手が purchases から除いて渡す）。 */
-function l1AwaitingConfirmationFromRows(rows: SignedViewRow[]): L1AwaitingConfirmation {
-  const lastOwnDeliveredInWindow = rows.find((x) => x.v.delivered && isOwnListingPurchase(x.p)) ?? null;
-  const cut = lastOwnDeliveredInWindow ? lastOwnDeliveredInWindow.t : Number.NEGATIVE_INFINITY;
-  const afterCut = (x: { t: number }): boolean => !Number.isFinite(x.t) || x.t > cut;
+/**
+ * l1TimelineOf と同じ署名行・同じ分類から確認待ちを数える（盲検の行は呼び手が purchases から除いて渡す）。
+ * lastDeliveredAt は応答に出す最後の配達（兄弟行・窓の外も含む）。文が「newer」と言う相手と同じ時刻で比べる。
+ * 時刻が読めない行は、配達がある時は「新しい」と言わない。
+ */
+function awaitingConfirmationOf(rows: ReturnType<typeof signedViews>, lastDeliveredAt: string | null): L1AwaitingConfirmation {
   const awaiting = rows.filter((x) => isAwaitingConfirmationRow(x.v, x.p));
-  const newest = awaiting[0]?.p.attemptedAt ?? null;
+  const last = epoch(lastDeliveredAt);
   return {
     in_window: awaiting.length,
-    since_last_delivery: awaiting.filter(afterCut).length,
-    newest_at: newest ? toIsoUtc(newest) ?? newest : null,
+    since_last_delivery: lastDeliveredAt === null ? awaiting.length : awaiting.filter((x) => x.t > last).length,
+    newest_at: toIsoUtc(awaiting[0]?.p.attemptedAt ?? null),
   };
 }
 
 export function l1AwaitingConfirmationOf(input: L1Input, now: number = Date.now()): L1AwaitingConfirmation {
-  return l1AwaitingConfirmationFromRows(signedViews(input, now));
+  return awaitingConfirmationOf(signedViews(input, now), l1TimelineOf(input, now).last_delivered_at);
 }
 
+/**
+ * 判定（rules.ts decidePayer）へ渡す窓の中の並び（2026-09-29.2・2026-09-29 監査 7 周目で分類を 1 本にした）。
+ *
+ * 「数える」は l1NotCountedOf の裏返し＝届いた行と、売り手の側（確定）の行。お金が動いて届かなかった行
+ * （isPaidUndelivered）は、最後の配達より後に 1 回でもあれば WARN、そのうち売り手の側（確定）が 2 回以上なら BLOCK。
+ * 実例: cnvrt.ing/api/analyze-image は決済済み・HTTP 500 が 2 回だが /sellers は not sorted（vet402 unproven）。
+ * 以前は BLOCK だった（売り手への誤った非難）。今は WARN。
+ */
 export function l1TimelineOf(input: L1Input, now: number = Date.now()): L1Timeline {
   const rows = signedViews(input, now);
   const counted = rows.filter((x) => x.reason === null);
@@ -658,7 +656,8 @@ export function l1TimelineOf(input: L1Input, now: number = Date.now()): L1Timeli
     if (!Number.isFinite(tb)) return a as string;
     return ta >= tb ? (a as string) : (b as string);
   };
-  const awaiting = l1AwaitingConfirmationFromRows(rows);
+  const lastDeliveredAt = toIsoUtc(newer(lastDeliveredInWindow?.p.attemptedAt ?? null, input.lastDeliveredAt ?? null));
+  const awaiting = awaitingConfirmationOf(rows, lastDeliveredAt);
   return {
     n_counted: counted.length,
     n_paid_undelivered: l1SettledNotDeliveredCount(input, now),
@@ -669,7 +668,7 @@ export function l1TimelineOf(input: L1Input, now: number = Date.now()): L1Timeli
     n_paid_result_unseen: rows.filter((x) => isPaidResultUnseen(x.v, x.p)).length,
     // 公開面は ISO8601 UTC（::text の "2026-09-16 00:00:10.94+00" をそのまま出さない）。
     latest_counted: latest ? { at: toIsoUtc(latest.p.attemptedAt) ?? latest.p.attemptedAt, delivered: latest.v.delivered } : null,
-    last_delivered_at: toIsoUtc(newer(lastDeliveredInWindow?.p.attemptedAt ?? null, input.lastDeliveredAt ?? null)),
+    last_delivered_at: lastDeliveredAt,
     last_signed_attempt_at: toIsoUtc(newer(rows[0]?.p.attemptedAt ?? null, input.lastSignedAttemptAt ?? null)),
     awaiting_confirmation_in_window: awaiting.in_window,
     awaiting_confirmation_since_last_delivery: awaiting.since_last_delivery,
