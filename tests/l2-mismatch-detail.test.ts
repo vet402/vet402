@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { l2MismatchMissingKeysDetail as detail } from "@/lib/decision/l2-mismatch-detail";
+import { l2MismatchMissingKeysDetail as detail } from "@/lib/decision/reason-codes";
 
 test("missing keys are named when they are plain identifiers", () => {
   assert.equal(detail(["price", "data.items"]), "missing: price, data.items");

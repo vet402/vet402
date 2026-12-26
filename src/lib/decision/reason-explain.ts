@@ -2,8 +2,7 @@
 // 理由コードの効き目・根拠・配達の鮮度（純関数・DB なし・2026-11-15）。
 // ============================================================
 import { explorerTxUrl } from "@/lib/observatory/chains";
-import { reasonCodeDocOf } from "./reason-codes";
-import { l2MismatchMissingKeysDetail } from "./l2-mismatch-detail";
+import { l2MismatchMissingKeysDetail, reasonCodeDocOf } from "./reason-codes";
 import { L2_CONFORM_BINARY_READING_TEXT, reasonTextOf } from "./reason-text";
 import { withAsyncResultNote } from "./async-result-note";
 import { l0FailCauseOf, l0FailTextOf } from "@/lib/answer/causes";
