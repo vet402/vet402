@@ -66,28 +66,14 @@ export default function DashboardListsPage() {
     setImportMessage(null);
 
     try {
-      const response = await fetch("/api/dashboard/lists", {
+      const result = await dashboardFetch<{
+        imported: number;
+        skipped: number;
+        skipped_lines?: number[];
+      }>("/api/dashboard/lists", {
         method: "PUT",
-        credentials: "include",
-        headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ csv }),
       });
-      const result = (await response.json().catch(() => ({}))) as {
-        imported?: number;
-        skipped?: number;
-        skipped_lines?: number[];
-        error?: string;
-      };
-      if (!response.ok) {
-        if (Array.isArray(result.skipped_lines) && result.skipped_lines.length > 0) {
-          setImportMessage(
-            `Imported 0. Skipped ${result.skipped_lines.length} (already listed or invalid). Lines: ${result.skipped_lines.join(", ")}.`,
-          );
-          setTimeout(() => setImportMessage(null), 6000);
-          return;
-        }
-        throw new Error(result.error ?? "import_failed");
-      }
       setCsv("");
       await load();
       const lines =
@@ -95,9 +81,9 @@ export default function DashboardListsPage() {
           ? ` Lines: ${result.skipped_lines.join(", ")}.`
           : "";
       setImportMessage(
-        (result.skipped ?? 0) > 0
-          ? `Imported ${result.imported ?? 0}. Skipped ${result.skipped ?? 0} (already listed or invalid).${lines}`
-          : `Imported ${result.imported ?? 0}.`,
+        result.skipped > 0
+          ? `Imported ${result.imported}. Skipped ${result.skipped} (already listed or invalid).${lines}`
+          : `Imported ${result.imported}.`,
       );
       setTimeout(() => setImportMessage(null), 6000);
     } catch (err) {

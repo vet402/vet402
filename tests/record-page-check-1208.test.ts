@@ -127,7 +127,8 @@ test("the record card uses its own 60 second cache key, and the API keeps its ow
   } finally {
     mod.__setCheckSellerCacheForTests(null);
   }
-  assert.deepEqual(keys.map((k) => k[0]), ["check-seller:v5", "check-seller-card:v1", "check-seller-card:v1"]);
+  // v6: 控えに listWallets と sibling/alternative の財布を載せる（名簿用）。
+  assert.deepEqual(keys.map((k) => k[0]), ["check-seller:v6", "check-seller-card:v1", "check-seller-card:v1"]);
   assert.deepEqual(keys[0].slice(1), keys[1].slice(1));
   assert.deepEqual(revalidate, [60, 60, 60]);
 });

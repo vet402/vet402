@@ -159,13 +159,25 @@ export type ApplyManualListEmbedded = {
   alternativeListWallets?: readonly AlternativeListWallet[];
 };
 
+export type RerunCheckSellerForManualList = (
+  deps: CheckSellerDeps,
+  input: { url: string; method?: string; observatoryId?: string; network?: string },
+  timing?: CheckSellerCacheTiming,
+) => Promise<{
+  seller: CheckSellerOutput;
+  listWallets: readonly string[];
+  siblingWallets: readonly SiblingListWallet[];
+  alternativeListWallets: readonly AlternativeListWallet[];
+}>;
+
 /** 中立な check 本文に、呼び手の名簿を当てる（共有キャッシュの外）。 */
 export async function applyManualListToCheckSellerOutput(
   deps: CheckSellerDeps,
   input: { url: string; method?: string; observatoryId?: string; network?: string },
   out: CheckSellerOutput,
   listWallets: readonly string[],
-  timing?: CheckSellerCacheTiming,
+  timing: CheckSellerCacheTiming | undefined,
+  rerunForBlacklist: RerunCheckSellerForManualList,
   embedded: ApplyManualListEmbedded = {},
 ): Promise<CheckSellerOutput> {
   let siblingWallets = embedded.siblingWallets ?? [];
@@ -190,8 +202,7 @@ export async function applyManualListToCheckSellerOutput(
     if (warmupWallets.length > 0) await session.ensurePolicies(deps.apiKeyId, warmupWallets);
     const wallets = [...listWallets, ...extra];
     if (wallets.length > 0 && (await session.isSellerBlacklisted(deps.apiKeyId, wallets))) {
-      const { checkSellerBundle } = await import("@/lib/mcp/tools");
-      const blocked = await checkSellerBundle(
+      const blocked = await rerunForBlacklist(
         { ...deps, checkSellerOperatorBlacklist: true },
         input,
         timing,

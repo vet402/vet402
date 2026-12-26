@@ -1088,10 +1088,18 @@ export async function checkSeller(
   const bundle = await checkSellerBundle(deps, input, timing);
   if (deps.omitManualListOnCheck) return bundle.seller;
   const { applyManualListToCheckSellerOutput } = await import("@/lib/api/check-seller-manual-list");
-  return applyManualListToCheckSellerOutput(deps, input, bundle.seller, bundle.listWallets, timing, {
-    siblingWallets: bundle.siblingWallets,
-    alternativeListWallets: bundle.alternativeListWallets,
-  });
+  return applyManualListToCheckSellerOutput(
+    deps,
+    input,
+    bundle.seller,
+    bundle.listWallets,
+    timing,
+    checkSellerBundle,
+    {
+      siblingWallets: bundle.siblingWallets,
+      alternativeListWallets: bundle.alternativeListWallets,
+    },
+  );
 }
 
 // ------------------------------------------------------------
@@ -2073,6 +2081,7 @@ export function registerVet402Tools(server: McpServer, deps: McpDeps, state: Mcp
           neutral.seller,
           neutral.listWallets,
           undefined,
+          checkSellerBundle,
           {
             siblingWallets: neutral.siblingWallets,
             alternativeListWallets: neutral.alternativeListWallets,

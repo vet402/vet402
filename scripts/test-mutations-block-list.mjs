@@ -18,10 +18,18 @@ const MUTATIONS = [
     id: "BL01",
     what: "共有 check の外側の名簿適用を消す",
     file: "src/lib/api/check-seller-cache.ts",
-    find: `    return applyManualListToCheckSellerOutput(deps, input, neutral.out, neutral.listWallets, timing, {
-      siblingWallets: neutral.siblingWallets,
-      alternativeListWallets: neutral.alternativeListWallets,
-    });`,
+    find: `    return applyManualListToCheckSellerOutput(
+      deps,
+      input,
+      neutral.out,
+      neutral.listWallets,
+      timing,
+      checkSellerBundle,
+      {
+        siblingWallets: neutral.siblingWallets,
+        alternativeListWallets: neutral.alternativeListWallets,
+      },
+    );`,
     replace: "    /* MUTANT */ return neutral.out;",
   },
   {
@@ -34,10 +42,14 @@ const MUTATIONS = [
   },
   {
     id: "BL03",
-    what: "名簿が読めない時に中立の答えを返す",
+    what: "問い合わせが投げた時に中立を返す",
     file: "src/lib/db/customer-lists.ts",
-    find: 'throw new Error("manual_list_unavailable");',
-    replace: "/* MUTANT */ return out;",
+    find: `  } catch {
+    throw new Error("manual_list_unavailable");
+  }`,
+    replace: `  } catch {
+    /* MUTANT */ return out;
+  }`,
   },
   {
     id: "BL04",
