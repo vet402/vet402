@@ -37,7 +37,13 @@ import { createHash } from "node:crypto";
 import { Wallet, hashes, isValidClassicAddress } from "xrpl";
 import { XRPL_MAINNET_CAIP2, toCaip2 } from "./chains";
 import { sameAsset, sameNetwork } from "./price-at-or-below";
-import { MAX_AUTHORIZATION_WINDOW_SECONDS, MAX_PER_PURCHASE_UNITS, selectAccept, type ChallengeAccept } from "./x402-payer";
+import {
+  DEFAULT_AUTHORIZATION_WINDOW_SECONDS,
+  MAX_AUTHORIZATION_WINDOW_SECONDS,
+  MAX_PER_PURCHASE_UNITS,
+  selectAccept,
+  type ChallengeAccept,
+} from "./x402-payer";
 import { RLUSD_CURRENCY_HEX, RLUSD_ISSUER } from "./xrpl-constants";
 
 export { XRPL_MAINNET_CAIP2, RLUSD_CURRENCY_HEX, RLUSD_ISSUER };
@@ -352,7 +358,9 @@ export function invoiceIdField(invoiceId: string): string {
  * EVM の validBefore と同じ上限（MAX_AUTHORIZATION_WINDOW_SECONDS）で頭を打つ。
  */
 export function lastLedgerOffset(maxTimeoutSeconds: number | undefined): number {
-  const requested = Number.isInteger(maxTimeoutSeconds) ? (maxTimeoutSeconds as number) : MAX_AUTHORIZATION_WINDOW_SECONDS;
+  const requested = Number.isInteger(maxTimeoutSeconds)
+    ? (maxTimeoutSeconds as number)
+    : DEFAULT_AUTHORIZATION_WINDOW_SECONDS;
   const window = Math.min(Math.max(requested, 60), MAX_AUTHORIZATION_WINDOW_SECONDS);
   return Math.ceil(window / XRPL_LEDGER_INTERVAL_SECONDS) + 2;
 }

@@ -163,7 +163,7 @@ import { logServerErrorSafe, redactSecretsForLog } from "@/lib/util/log-safe";
 /**
  * 試行時刻からどれだけ後までを「この購入の決済」と見るか。
  *
- * 認可の有効期間の上限は 120 秒（x402-payer.MAX_AUTHORIZATION_WINDOW_SECONDS）
+ * 認可の有効期間の上限は 300 秒（x402-payer.MAX_AUTHORIZATION_WINDOW_SECONDS）
  * なので、それを過ぎた authorization は**チェーンが受け付けない**。窓を 30 分に
  * してあるのは、ブロック時刻の補間誤差（index-evm は窓の両端を実測して間を
  * 補間する。Base は 2026-11-07 からブロック時間の履歴で決める）と、旧い 600 秒窓で署名された行の取りこぼしを
@@ -1007,7 +1007,7 @@ const BASE_CHAIN_READ_LANE: ChainReadLane = { key: "base", networks: BASE_NETWOR
 const CELO_CHAIN_READ_LANE: ChainReadLane = { key: "celo", networks: [CELO_CAIP2], nonceBound: true, noAnswerFirst: true, rowWindows: true, decidesByAuthorizationState: true };
 // 2026-11-02 実測: 本番の BNB_RPC_URL（PublicNode）は USD1 の eth_getLogs に、同じ範囲で 406 件と 0 件を返し分ける
 // （約 7 日以内の 2,000 ブロック・24 回中 21 回が 0 件）。それより古い範囲は断る。ログの 0 件で決めると、実在の着金を
-// 永久に見落とすので、このレーンは認可の状態で決める。認可は最長 120 秒で、行はこの段に来た時点で 35 分以上前なので、
+// 永久に見落とすので、このレーンは認可の状態で決める。認可は最長 300 秒で、行はこの段に来た時点で 35 分以上前なので、
 // 使われていなければ、この先も使われない。
 const BNB_CHAIN_READ_LANE: ChainReadLane = { key: "bnb", networks: [BNB_CAIP2], nonceBound: true, noAnswerFirst: true, rowWindows: true, decidesByAuthorizationState: true };
 const ARBITRUM_CHAIN_READ_LANE: ChainReadLane = { key: "arbitrum", networks: [ARBITRUM_CAIP2], nonceBound: true, noAnswerFirst: true, rowWindows: true };

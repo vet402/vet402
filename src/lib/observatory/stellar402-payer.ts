@@ -173,7 +173,7 @@ function stellarTimeoutAccepted(maxTimeoutSeconds: number): boolean {
 }
 
 /**
- * 署名に使う認可の窓（秒）。売り手の値は 60 秒未満なら 60、120 秒を超えるなら
+ * 署名に使う認可の窓（秒）。売り手の値は 60 秒未満なら 60、300 秒を超えるなら
  * {@link MAX_AUTHORIZATION_WINDOW_SECONDS} に頭打ち。未指定・受け取れない値は 60。
  * 0・負・非整数をここで 60 に持ち上げても、select が先に unbuildable で落とす。
  */
