@@ -187,7 +187,19 @@ if (!TEST_DB) {
       assert.deepEqual(Object.keys(row).sort(), [...DELIVERY_FEED_PUBLIC_ROW_KEYS].sort(), "public row keys");
     }
 
-    const blob = JSON.stringify(body);
+    // 払い先は、届いた購入の 1 欄にだけ出る（2026-12-26）。ほかの欄に出ていないことを、その欄を除いて確かめる。
+    const deliveredRows = body.rows.filter((r) => r.last_delivered_at_30d !== null);
+    assert.ok(deliveredRows.length > 0);
+    for (const row of body.rows) {
+      const three = [row.last_delivered_network_30d, row.last_delivered_pay_to_30d, row.last_delivered_tx_30d];
+      if (row.last_delivered_at_30d === null) assert.deepEqual(three, [null, null, null], row.url);
+      else assert.ok(three.every((v) => typeof v === "string" && v !== ""), row.url);
+    }
+    // mixed: 届いた購入は 2 日前の 1 件目。1 日前の届かなかった購入の取引は出さない。
+    assert.equal(mixed.last_delivered_pay_to_30d, SECRETS.pay_to);
+    assert.equal(mixed.last_delivered_network_30d, "eip155:8453");
+    assert.equal(mixed.last_delivered_tx_30d, `0x${(1).toString(16).padStart(64, "0")}`);
+    const blob = JSON.stringify({ ...body, rows: body.rows.map((r) => ({ ...r, last_delivered_pay_to_30d: null })) });
     for (const k of ["nonce", "payer", "pay_to", "tx_hash"] as const) {
       assert.equal(blob.includes(SECRETS[k]), false, k);
     }
@@ -216,6 +228,7 @@ if (!TEST_DB) {
     assert.ok(stellarFiltered.rows.some((r) => r.url === stellarLaneUrl), "?network=stellar:pubnet matches purchase chain");
     const stellarRow = stellarFiltered.rows.find((r) => r.url === stellarLaneUrl)!;
     assert.equal(stellarRow.network, "eip155:8453", "row network stays catalog");
+    assert.equal(stellarRow.last_delivered_network_30d, "stellar:pubnet", "the paid chain is stated next to the transaction");
     const baseFiltered = await readDeliverySellersFeed(db, {
       network: "eip155:8453",
       minDelivered: null,

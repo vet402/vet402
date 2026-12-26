@@ -799,6 +799,9 @@ api.example.com,521e929e-…,api.example.com/v1/x,delivered,,,,,2026-09-29T00:02
     "settled_not_delivered_30d": 0,
     "last_attempt_at_30d": "2026-10-27T00:00:00Z",
     "last_delivered_at_30d": "2026-10-26T00:00:00Z",
+    "last_delivered_network_30d": "eip155:8453",
+    "last_delivered_pay_to_30d": "0x0000000000000000000000000000000000000001",
+    "last_delivered_tx_30d": "0x0000000000000000000000000000000000000000000000000000000000000001",
     "delivery_rate_lower_bps_30d": 3423,
     "delivery_rate_band_30d": "insufficient",
     "record_url": "https://vet402.com/observatory/e/00000000-0000-0000-0000-000000000001"

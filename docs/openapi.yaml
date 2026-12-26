@@ -1310,7 +1310,10 @@ paths:
         `spent_units` 0 and a blank `network`. No new claims are minted here:
         rows are the ledger facts (attempted_at, resource_key, network,
         status, amounts, tx_hash, delivery figures). Excludes vet402-side
-        non-events (budget_denied / halted / request_error / in_flight). `days`
+        non-events (budget_denied / halted / request_error / in_flight) and the
+        purchases copied from the public delivery ledger of vet402-solana, which
+        is a separate measurement (they do count in the per-listing answers and
+        in GET /api/v1/delivery/sellers.json). `days`
         is a decimal integer; a value outside 1..366 or with leading zeros is
         answered with a 308 to the canonical `?days=` (since 2026-09-29;
         `90.5` or `1e2` are 400 `invalid_days`). Any other query parameter,
@@ -1874,6 +1877,18 @@ paths:
                         settled_not_delivered_30d: { type: integer }
                         last_attempt_at_30d: { type: string, format: date-time, nullable: true }
                         last_delivered_at_30d: { type: string, format: date-time, nullable: true }
+                        last_delivered_network_30d:
+                          type: string
+                          nullable: true
+                          description: CAIP-2 chain on which vet402 paid the purchase named by last_delivered_at_30d. It can differ from network, which is the chain of the catalog listing. Null when that row has no delivery, or when the chain, recipient or transaction of that purchase is missing.
+                        last_delivered_pay_to_30d:
+                          type: string
+                          nullable: true
+                          description: Recipient vet402 paid in that same purchase, on last_delivered_network_30d. Null whenever last_delivered_network_30d is null.
+                        last_delivered_tx_30d:
+                          type: string
+                          nullable: true
+                          description: Transaction hash of that same purchase, on last_delivered_network_30d. Null whenever last_delivered_network_30d is null.
                         delivery_rate_lower_bps_30d:
                           type: integer
                           nullable: true
@@ -1895,6 +1910,9 @@ paths:
                         - settled_not_delivered_30d
                         - last_attempt_at_30d
                         - last_delivered_at_30d
+                        - last_delivered_network_30d
+                        - last_delivered_pay_to_30d
+                        - last_delivered_tx_30d
                         - delivery_rate_lower_bps_30d
                         - delivery_rate_band_30d
                         - record_url
