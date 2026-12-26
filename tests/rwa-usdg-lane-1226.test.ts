@@ -24,13 +24,15 @@ const callUsdg = (headers: Record<string, string> = {}, address = ADDR) =>
 
 function usdgFacilitator(verify: () => Response, settle: () => Response) {
   const calls: string[] = [];
+  const all: string[] = [];
   const f = mock.method(globalThis, "fetch", async (url: string) => {
     const path = new URL(String(url)).pathname;
+    all.push(String(url));
     if (path === "/") return json({ jsonrpc: "2.0", id: 0, error: { code: -32000, message: "no chain" } });
     calls.push(path);
     return path === "/verify" ? verify() : settle();
   });
-  return { calls, restore: () => f.mock.restore() };
+  return { calls, all, restore: () => f.mock.restore() };
 }
 
 function baseFacilitator(verify: () => Response, settle: () => Response) {
@@ -71,7 +73,7 @@ test("USDG closed: valid PAYMENT-SIGNATURE → same 503 and facilitator never ca
   const fx = usdgFacilitator(() => json({ isValid: true }), () => json({}));
   try {
     await expectClosed(await callUsdg({ "PAYMENT-SIGNATURE": b64json(await signUsdgPayment()) }));
-    assert.deepEqual(fx.calls.filter((p) => p === "/verify" || p === "/settle"), []);
+    assert.deepEqual(fx.all, []); // neither the facilitator nor the chain
   } finally {
     fx.restore();
   }
@@ -81,7 +83,7 @@ test("USDG closed: broken PAYMENT-SIGNATURE → same 503 without facilitator", a
   const fx = usdgFacilitator(() => json({ isValid: true }), () => json({}));
   try {
     await expectClosed(await callUsdg({ "PAYMENT-SIGNATURE": "not-valid-base64!!!" }));
-    assert.deepEqual(fx.calls.filter((p) => p === "/verify" || p === "/settle"), []);
+    assert.deepEqual(fx.all, []); // neither the facilitator nor the chain
   } finally {
     fx.restore();
   }
@@ -177,7 +179,9 @@ test("openapi documents USDG lane closed (503) without client payment snippets",
 test("base-core: settle-phase payment402 answers are not passed through refuseBeforeSettle", () => {
   const src = readFileSync("src/lib/paid-check/base-core.ts", "utf8");
   const postSettle = src.slice(src.indexOf("async function chainDecision"), src.indexOf("async function claimAndSettle"));
-  assert.doesNotMatch(postSettle, /refuseBeforeSettle\(c\.r\.payment402/);
+  assert.ok(postSettle.length > 0);
+  assert.doesNotMatch(postSettle, /refuseBeforeSettle/);
   const tail = src.slice(src.indexOf("async function claimAndSettle"));
-  assert.doesNotMatch(tail, /refuseBeforeSettle\(c\.r\.payment402/);
+  assert.ok(tail.startsWith("async function claimAndSettle"));
+  assert.doesNotMatch(tail, /refuseBeforeSettle/);
 });

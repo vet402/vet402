@@ -278,22 +278,40 @@ function frozenPageWithoutSeoSurface(src: string): string {
   return s;
 }
 
-const RWA_USDG_CLOSED_EDIT: ReadonlyArray<readonly [string, string]> = [
-  ['const PAID_TX = "0xeb26d1b5b0b1a12056ec8abd99640fcbb00860552b4c5a44d3e1b67b3da73760";\n', ""],
+const RWA_USDG_LANE_EDIT: ReadonlyArray<readonly [string, string]> = [
+  [
+    "import { EXAMPLE_WALLETS } from \"../../../packages/rwa/examples\";\n",
+    "import { EXAMPLE_WALLETS } from \"../../../packages/rwa/examples\";\nimport { rwaUsdgLaneOpen } from \"@/lib/rwa-usdg-lane\";\n",
+  ],
   [
     [
-      "or paid over x402 at{\" \"}",
+      "          <code>/api/v1/rwa/facts/&lt;address&gt;</code>, or paid over x402 at{\" \"}",
       "          <code>/api/v1/rwa/paid/facts/&lt;address&gt;</code> for 0.01 USDG on Robinhood Chain, charged only when the",
       "          record is returned. First settlement, a test I paid myself:{\" \"}",
-      '          <a className="underline" href={`${EXPLORER}/tx/${PAID_TX}`} rel="noreferrer" target="_blank">',
+      "          <a className=\"underline\" href={`${EXPLORER}/tx/${PAID_TX}`} rel=\"noreferrer\" target=\"_blank\">",
       "            {PAID_TX.slice(0, 10)}…",
       "          </a>",
       "          .",
     ].join("\n"),
     [
-      "or paid in USDC on Base over x402 at{\" \"}",
-      "          <code>/api/v1/rwa/paid/base/facts/&lt;address&gt;?chain=4663</code>, charged only when the record is",
-      "          returned. The USDG lane on Robinhood Chain is closed for now.",
+      "          <code>/api/v1/rwa/facts/&lt;address&gt;</code>",
+      "          {rwaUsdgLaneOpen() ? (",
+      "            <>",
+      "              , or paid over x402 at{\" \"}",
+      "              <code>/api/v1/rwa/paid/facts/&lt;address&gt;</code> for 0.01 USDG on Robinhood Chain, charged only when the",
+      "              record is returned. First settlement, a test I paid myself:{\" \"}",
+      "              <a className=\"underline\" href={`${EXPLORER}/tx/${PAID_TX}`} rel=\"noreferrer\" target=\"_blank\">",
+      "                {PAID_TX.slice(0, 10)}…",
+      "              </a>",
+      "              .",
+      "            </>",
+      "          ) : (",
+      "            <>",
+      "              . The USDG lane on Robinhood Chain is closed for now. The same record is sold in USDC on Base at{\" \"}",
+      "              <code>/api/v1/rwa/paid/base/facts/&lt;address&gt;?chain=4663</code>, charged only when the record is",
+      "              returned.",
+      "            </>",
+      "          )}",
     ].join("\n"),
   ],
 ];
@@ -309,8 +327,8 @@ test("凍結面のファイルは origin/main と同じで、ethonline の og al
   for (const rel of ["src/app/rwa/page.tsx", "src/app/ethonline/page.tsx"]) {
     const atRef = `origin/main:${rel}`;
     let baseline = frozenPageWithoutSeoSurface(execFileSync("git", ["show", atRef], { encoding: "utf8" }));
-    // 2026-12-26: USDG の口を閉じたので、/rwa の払い方の1文だけを差し替えた。ほかの行は今も1文字も変えられない。
-    if (rel === "src/app/rwa/page.tsx") for (const [before, after] of RWA_USDG_CLOSED_EDIT) baseline = baseline.replace(before, () => after);
+    // 2026-12-26: USDG の口の開閉で、/rwa の払い方の1文だけが変わる。ほかの行は今も1文字も変えられない。
+    if (rel === "src/app/rwa/page.tsx") for (const [before, after] of RWA_USDG_LANE_EDIT) baseline = baseline.replace(before, () => after);
     const current = frozenPageWithoutSeoSurface(read(rel));
     assert.equal(current, baseline, `${rel} body unchanged aside from SEO metadata and JSON-LD`);
   }

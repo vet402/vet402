@@ -6129,32 +6129,12 @@ paths:
           required: false
           schema: { type: string, description: base64 JSON PaymentPayload (x402 v2) }
       responses:
-        "200":
-          description: The reconstruction (same body as getRwaFacts). X-Payment-Status is `settled` (with PAYMENT-RESPONSE), `already_settled` on a resend, or `unknown`.
-        "202":
-          description: payment_unconfirmed. The payment may have moved and the chain cannot tell yet. Send the same signature again after `Retry-After`. Do not pay again.
         "400":
           description: invalid_address
-        "402":
-          description: Payment required, or refused (the reason is in `error`), or refused by the facilitator before the payment was sent to the chain (charged false, with `detail` when there is a next step).
-        "404":
-          description: no_stock_token_activity (not charged)
-        "409":
-          description: payment_bound_to_another_request, or authorization_conflict (another signature with the same wallet and nonce). No record.
-        "410":
-          description: resend_window_over. The payment is made, and more than 24 hours have passed since the signature expired. No new payment terms.
-        "422":
-          description: |
-            `wallet_too_large` (not charged, never settled): the same body as
-            getRwaFacts's 422 (`held`, `held_tokens`, `limit`, `detail`) plus
-            `charged: false`. Not rebuilt.
         "429":
-          description: rate_limited, or resend_limit_reached (the payment is made, and this caller has received the record 10 times)
-        "502":
-          description: facilitator_unavailable at verify (not charged)
+          description: rate_limited
         "503":
-          description: |
-            `payment_lane_closed` (USDG lane closed; `charged` false; `pay_instead` is the Base USDC lane for the same address; not charged), or when the lane is open, too_busy, feed_unavailable or too_slow_retry with Retry-After. temporarily_unavailable has charged unknown when the payment records could not be read.
+          description: "`payment_lane_closed`. `charged` is false, and `pay_instead` is the USDC route on Base for the same address."
 
   /api/v1/rwa/paid/base/facts/{address}:
     get:

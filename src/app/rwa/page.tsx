@@ -6,6 +6,7 @@ import { entryTarget } from "../../../packages/rwa/entry";
 import { EXAMPLE_WALLETS } from "../../../packages/rwa/examples";
 import { breadcrumbJsonLd, pageMetadata, webPageJsonLd } from "@/lib/seo";
 import { safeJsonLd } from "@/lib/util/json-ld";
+import { rwaUsdgLaneOpen } from "@/lib/rwa-usdg-lane";
 
 /**
  * /rwa — where "paste any wallet" lands. One field, no wallet connection, no
@@ -19,6 +20,7 @@ const EXPLORER = "https://robinhoodchain.blockscout.com";
 /** The demo wallet of the submission (SPEC patch 011/016): a public wallet, not the operator's. */
 const DEMO = "0xE9B08727131E34010b34006c660D4c1B436EC25f";
 const ANCHOR = "0x1955137e7773f2459eb75fb88842026c6517c22d";
+const PAID_TX = "0xeb26d1b5b0b1a12056ec8abd99640fcbb00860552b4c5a44d3e1b67b3da73760";
 /** The latest anchor of the demo record: rwa-recon-0.3 (fixtures/rwa/anchors/rwa-recon-0.3-76177721.json). */
 const ANCHOR_TX = "0x15f9ed8ae5dd466c2f35021c9f1291e7a624abbb52c8ac26b54d47442f585c7f";
 
@@ -160,9 +162,24 @@ export default async function RwaEntryPage({ searchParams }: { searchParams: Pro
         </li>
         <li>
           Agents: read this record before acting on a Stock Token wallet. The same JSON is free at{" "}
-          <code>/api/v1/rwa/facts/&lt;address&gt;</code>, or paid in USDC on Base over x402 at{" "}
-          <code>/api/v1/rwa/paid/base/facts/&lt;address&gt;?chain=4663</code>, charged only when the record is
-          returned. The USDG lane on Robinhood Chain is closed for now.
+          <code>/api/v1/rwa/facts/&lt;address&gt;</code>
+          {rwaUsdgLaneOpen() ? (
+            <>
+              , or paid over x402 at{" "}
+              <code>/api/v1/rwa/paid/facts/&lt;address&gt;</code> for 0.01 USDG on Robinhood Chain, charged only when the
+              record is returned. First settlement, a test I paid myself:{" "}
+              <a className="underline" href={`${EXPLORER}/tx/${PAID_TX}`} rel="noreferrer" target="_blank">
+                {PAID_TX.slice(0, 10)}…
+              </a>
+              .
+            </>
+          ) : (
+            <>
+              . The USDG lane on Robinhood Chain is closed for now. The same record is sold in USDC on Base at{" "}
+              <code>/api/v1/rwa/paid/base/facts/&lt;address&gt;?chain=4663</code>, charged only when the record is
+              returned.
+            </>
+          )}
         </li>
       </ol>
       <p className="mt-4 text-sm">
