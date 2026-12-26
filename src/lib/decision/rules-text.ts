@@ -141,7 +141,7 @@ export const VERDICT_DOCS: Readonly<Record<"BLOCK" | "WARN" | "ALLOW", string>> 
   BLOCK:
     `The record shows a reason not to pay: the L0 probe failed twice in a row (l0_fail), money moved without delivery ${TWO} or more times on the seller's side (l1_paid_not_delivered), the body lacks declared keys, wash volume, or your own block list.`,
   WARN:
-    "Not cleared: evidence is missing, old, unverified, not yet settled or not sorted to a side. A failure where no money moved, or one /sellers leaves not sorted, is a WARN at most. The SDK and the request middleware refuse a WARN unless you opt out. The facilitator wrapper lets it through.",
+    "Not cleared: evidence is missing, old, unverified, not yet settled or not sorted to a side. A failure where no money moved, or one /sellers leaves not sorted, is a WARN at most. The SDK and the middleware refuse a WARN unless you opt out.",
   ALLOW: `Needs a passing L0 probe, a delivery within ${L1_FRESH_DAYS} days, and no BLOCK or WARN reason. Compare the 402 you get with verified_terms before you pay.`,
 };
 

@@ -64,8 +64,7 @@ export const CONNECT_CELO_KEYED_FACTS =
 export const CONNECT_CELO_WATCH = `A free key can also watch ${FREE_PLAN_SELLER_CHANGE_ALERTS_LIMIT} seller hosts. The key owner gets one email when the payTo or the delivery verdict of a watched seller changes.`;
 
 // VERDICT_DOCS.WARN ends with a sentence about guards that refuse a WARN. The hook on this page lets a WARN pay, so that sentence is left out here.
-const WARN_GUARD_SENTENCE =
-  " The SDK and the request middleware refuse a WARN unless you opt out. The facilitator wrapper lets it through.";
+const WARN_GUARD_SENTENCE = " The SDK and the middleware refuse a WARN unless you opt out.";
 const CELO_WARN_DOC = VERDICT_DOCS.WARN.endsWith(WARN_GUARD_SENTENCE)
   ? VERDICT_DOCS.WARN.slice(0, -WARN_GUARD_SENTENCE.length)
   : VERDICT_DOCS.WARN;

@@ -415,7 +415,7 @@ app.use("/api/paid", createExpressGate({
         </p>
         <p className="text-[0.8125rem] text-brand">
           The facilitator wrapper is separate: it observes by default, and in enforce mode it
-          refuses only a BLOCK.
+          refuses a BLOCK and lets a WARN through.
         </p>
 
         {/* 2026-08-13 UX監査L3 [P5・実装者]。サイトの docs は mcp-server を

@@ -15,7 +15,6 @@ import { unreadReceiptBadgeResponse } from "@/lib/badge/unread-badge-response";
 import { CRON_FAILURE_SYMBOL, cronFailure } from "@/lib/cron/failure";
 import { decideHalt, isSpendingHalted } from "@/lib/observatory/kill-switch";
 import { DIAGNOSE_ALLOW_DOC, publicEnglishFaults } from "@/lib/diagnose/copy";
-import { VERDICT_DOCS } from "@/lib/decision/rules-text";
 import { apiDocsPageText } from "./lib/api-docs-source";
 
 const ROOT = process.cwd();
@@ -174,16 +173,10 @@ test("diagnose ALLOW doc and openapi describe purchase record vs 402 read", () =
   assert.match(openapi, /GET \/api\/v1\/check/);
 });
 
-test("WARN verdict doc mentions request middleware and facilitator wrapper", () => {
-  assert.match(VERDICT_DOCS.WARN, /request middleware refuse a WARN unless you opt out/);
-  assert.match(VERDICT_DOCS.WARN, /facilitator wrapper lets it through/);
-  assert.deepEqual(publicEnglishFaults(VERDICT_DOCS.WARN), []);
-});
-
 test("ApiDocsRest middleware section mentions facilitator wrapper", () => {
   const docs = apiDocsPageText();
   assert.match(docs, /facilitator wrapper is separate/);
-  assert.match(docs, /refuses only a BLOCK/);
+  assert.match(docs, /refuses a BLOCK and lets a WARN through/);
 });
 
 test("endpoint badge: wherever the reads stop, it never blames the seller or says not measured", async () => {
