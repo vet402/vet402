@@ -135,18 +135,17 @@ const MUTATIONS = [
   },
   {
     id: "B15",
-    what: "鍵なし Pro の Stripe 関門を外す",
+    what: "鍵なし Pro の新しい署名で Stripe の関門を外す",
     file: KEYLESS,
-    find: "      const stripeGate = await proStripeExpireAndGate(request, account, deps);\n      if (stripeGate) {",
-    replace:
-      "      const stripeGate = await proStripeExpireAndGate(request, account, deps);\n      if (false && stripeGate) { /* MUTANT */",
+    find: "    const stripeGate = await cardSideRefusal(c, known);\n",
+    replace: "    const stripeGate = null as NextResponse | null; /* MUTANT */\n    c.cardSideClear = true;\n",
   },
   {
     id: "B16",
     what: "使われた署名も Stripe の契約で断る",
     file: KEYLESS,
-    find: "  if (!usedNonce && known && deps.loadAccount) {",
-    replace: "  if (known && deps.loadAccount) { /* MUTANT */",
+    find: "  if (!usedNonce && known) {",
+    replace: "  if (known) { /* MUTANT */",
   },
   {
     id: "B17",
