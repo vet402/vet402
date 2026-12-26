@@ -93,6 +93,7 @@ function deps(): CheckSellerDeps {
       return null;
     }) as unknown as McpDeps["decide"],
     l1Purchases: async () => [],
+    deliveredOnNetwork: async () => null,
     sameResourceListings: async () => [ref(SOL_ID, SOLANA_MAINNET_CAIP2), ref(BASE_ID, BASE)],
   };
 }
@@ -104,6 +105,7 @@ test("check: 名乗った網に掲載が無いと recommendation は null で兄
   assert.equal(out.not_in_catalog, false);
   assert.equal(out.recommendation, null);
   assert.equal(out.network_unmatched, true);
+  assert.equal(out.delivered_on_network, null);
   assert.equal(out.record_url, null);
   assert.deepEqual(
     out.same_resource_listings.map((row) => [row.network, row.recommendation]).sort(),

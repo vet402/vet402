@@ -6371,8 +6371,10 @@ paths:
           description: >-
             Optional CAIP-2 or published slug. Chooses the active listing on that
             chain. If the resource exists but that chain has no active listing, the
-            body is recommendation null, network_unmatched true, degraded false, and
-            reason_codes []. An unrecognized value is 400 invalid_network. Omitted
+            body is recommendation null, network_unmatched true, degraded false,
+            reason_codes [], and delivered_on_network with the newest delivered purchase
+            vet402 made there, null when there is none, or read_unavailable true when
+            vet402 cannot read its records. An unrecognized value is 400 invalid_network. Omitted
             network prefers the active Base listing.
         - in: query
           name: allow_without_l1
@@ -11468,6 +11470,14 @@ components:
             Present and true when network named a chain vet402 recognizes and this URL
             has no active listing on that chain. recommendation is null. Other listings
             for the same URL and method are in same_resource_listings.
+        delivered_on_network:
+          nullable: true
+          allOf:
+            - $ref: "#/components/schemas/DeliveredOnNetwork"
+          description: >-
+            Present on network_unmatched answers only, with null when vet402 has no
+            delivered purchase at this URL on the requested network, and with
+            read_unavailable true when vet402 cannot read its records.
         reason_codes:
           type: array
           items: { type: string }
@@ -11582,6 +11592,27 @@ components:
             query and body field names, types, required, keys sorted). Compare it with
             inputShapeHash on each alternative. null outside the catalog or when the listing
             declares no readable input or no query/body field.
+
+    DeliveredOnNetwork:
+      description: >-
+        The newest delivered purchase that vet402 made at this URL on the requested
+        network, when vet402 has no listing there.
+      oneOf:
+        - type: object
+          required: [delivered_date, pay_to, tx_hash, record_url]
+          properties:
+            delivered_date:
+              type: string
+              pattern: "^\\d{4}-\\d{2}-\\d{2}$"
+            pay_to: { type: string }
+            tx_hash: { type: string, nullable: true, description: "Null when the payment was settled in a batch and has no transaction of its own." }
+            explorer_url: { type: string, nullable: true }
+            record_url: { type: string }
+        - type: object
+          description: "vet402 could not read its records for this answer."
+          required: [read_unavailable]
+          properties:
+            read_unavailable: { type: boolean, enum: [true] }
 
     VerifiedPayTo:
       type: object

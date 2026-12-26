@@ -278,6 +278,23 @@ export const l1PurchaseSchema = z
   })
   .strict();
 
+export const deliveredOnNetworkSchema = z
+  .union([
+    z
+      .object({
+        delivered_date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+        pay_to: z.string(),
+        tx_hash: z.string().nullable(),
+        explorer_url: z.string().nullable(),
+        record_url: z.string(),
+      })
+      .strict(),
+    z.object({ read_unavailable: z.literal(true) }).strict(),
+  ])
+  .describe(
+    "The newest delivered purchase that vet402 made at this URL on the requested network, when vet402 has no listing there.",
+  );
+
 export const listingSourceSchema = z
   .object({
     source: z.string(),
@@ -854,6 +871,7 @@ export const checkSellerOutput = z
       .describe(
         "True when network named a chain vet402 recognizes and this URL has no active listing on that chain. recommendation is null. Other listings for the same URL and method are in same_resource_listings.",
       ),
+    delivered_on_network: deliveredOnNetworkSchema.nullable().optional(),
     reason_codes: z.array(z.string()),
     reasons: z.array(reasonExplanationSchema),
     refunds: decisionHostRefundsSchema.nullable(),
@@ -1415,3 +1433,4 @@ export type FindSellersOutput = z.infer<typeof findSellersOutput>;
 export type Check8004AgentOutput = z.infer<typeof check8004AgentOutput>;
 export type CheckPaymentProofOutput = z.infer<typeof checkPaymentProofOutput>;
 export type L1PurchaseOut = z.infer<typeof l1PurchaseSchema>;
+export type DeliveredOnNetwork = z.infer<typeof deliveredOnNetworkSchema>;

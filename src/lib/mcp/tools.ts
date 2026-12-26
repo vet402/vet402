@@ -17,6 +17,7 @@ import type { resolve as resolveFn, resolveForRoute as resolveForRouteFn, Resolv
 import type { EndpointRef } from "@/lib/resolve/lookup";
 import { alternateEndpointRowsForResourceId, getEndpointWithNetwork, takeResolveModuleCold } from "@/lib/resolve/lookup";
 import { runDbMissTimingPhase, sliceWithApp } from "@/lib/db/miss-timing";
+import { networkUnmatchedDeliveredFields, readDeliveredOnNetwork } from "@/lib/answer/delivered-on-network";
 import { usageChainOf } from "@/lib/api/decision-usage";
 import { canonicalUrl } from "@/lib/ids/canonical";
 import { pinnedListingMatches } from "@/lib/answer/identify";
@@ -698,6 +699,8 @@ export async function checkSellerBundle(
         resource_id: anchor.resource_id,
         observatory_id: "00000000-0000-0000-0000-000000000000",
       });
+      const deliveredReader = deps.deliveredOnNetwork ?? readDeliveredOnNetwork;
+      const delivered = await networkUnmatchedDeliveredFields(anchor.resource_id, input.network, deliveredReader);
       return pack(
         withWatchHint({
           ...fitBudget<CheckSellerOutput>(
@@ -708,6 +711,7 @@ export async function checkSellerBundle(
               not_in_catalog: false,
               recommendation: null,
               network_unmatched: true,
+              delivered_on_network: delivered.delivered_on_network,
             reason_codes: [],
             reasons: [],
             delivery: null,
@@ -722,7 +726,7 @@ export async function checkSellerBundle(
             same_host_listings: [],
             same_resource_listings: listings,
             listing_sources: listingSources(),
-            note: null,
+            note: delivered.note,
             record_url: null,
             method_url: METHOD_URL,
             diagnose_url: null,
