@@ -1,14 +1,15 @@
-/** Escape for reason lines: printable ASCII key names from the seller declaration only. */
-export function safeDeclaredKeyName(key: string): string {
-  return key.replace(/[^\x20-\x7e]/g, "").trim();
-}
+/**
+ * A key name the seller declared, shown inside vet402's own reason text. Agents read that text, so only a plain
+ * identifier is shown: a "key" that is a sentence, a link or markup is counted but never printed.
+ */
+const PLAIN_KEY = /^[A-Za-z0-9_$.-]{1,40}$/;
+const SHOWN = 5;
 
 /** Parenthetical after l2_mismatch when missing key names are on record. */
 export function l2MismatchMissingKeysDetail(missingKeys: string[] | null | undefined): string | null {
   if (!Array.isArray(missingKeys) || missingKeys.length === 0) return null;
-  const keys = missingKeys.map(safeDeclaredKeyName).filter((k) => k !== "");
-  if (keys.length === 0) return "Key names were not recorded on the mismatch.";
-  const head = keys.slice(0, 5).join(", ");
-  const tail = keys.length > 5 ? `, +${keys.length - 5} more` : "";
-  return `missing: ${head}${tail}`;
+  const shown = missingKeys.filter((k) => typeof k === "string" && PLAIN_KEY.test(k)).slice(0, SHOWN);
+  if (shown.length === 0) return `${missingKeys.length} declared ${missingKeys.length === 1 ? "key is" : "keys are"} missing`;
+  const rest = missingKeys.length - shown.length;
+  return `missing: ${shown.join(", ")}${rest > 0 ? `, +${rest} more` : ""}`;
 }
