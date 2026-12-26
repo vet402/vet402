@@ -38,7 +38,7 @@ export function decideHalt(probe: HaltProbe): HaltVerdict {
     case "schema_missing":
       return { halted: false, reason: "flag_table_absent", source: "schema_missing" };
     case "unreachable":
-      return { halted: true, reason: clip(`halt_flag_unreadable: ${probe.detail}`), source: "unreachable" };
+      return { halted: true, reason: "halt_flag_unreadable", source: "unreachable" };
   }
 }
 

@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { authorizeCron } from "@/lib/cron/auth";
-import { logServerErrorSafe } from "@/lib/util/log-safe";
+import { cronFailure } from "@/lib/cron/failure";
 import { runDormantKeyMail } from "@/lib/onboarding/dormant-key-mail";
 import { exportDisallowedMethodHandlers, headFromGet } from "@/lib/api/method-not-allowed";
 
@@ -19,11 +19,7 @@ export async function GET(request: NextRequest) {
     const result = await runDormantKeyMail();
     return NextResponse.json({ ok: true, ...result });
   } catch (error) {
-    logServerErrorSafe("cron.key-onboarding-mail", error);
-    return NextResponse.json(
-      { ok: false, error: error instanceof Error ? error.message : String(error) },
-      { status: 500 },
-    );
+    return cronFailure("key-onboarding-mail", error);
   }
 }
 const __disallowed = exportDisallowedMethodHandlers(["GET"]);

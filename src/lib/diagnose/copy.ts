@@ -41,6 +41,10 @@ export function checkLabel(id: CheckId): string {
 export const VERDICTS = ["ALLOW", "WARN", "BLOCK"] as const;
 export type Verdict = (typeof VERDICTS)[number];
 
+/** /api/v1/diagnose: ALLOW names a live 402 read, not a purchase-record decision. */
+export const DIAGNOSE_ALLOW_DOC =
+  "This verdict reads the 402 only. For the purchase record, use GET /api/v1/check.";
+
 export type CheckStatus = "pass" | "warn" | "fail" | "info";
 
 const FIX: Record<CheckId, Partial<Record<CheckStatus, string>>> = {

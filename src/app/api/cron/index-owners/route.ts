@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { authorizeCron } from "@/lib/cron/auth";
+import { cronFailure } from "@/lib/cron/failure";
 import { logServerErrorSafe } from "@/lib/util/log-safe";
 import { isProduction } from "@/lib/config/env";
 import { runIdentityIndexes } from "@/lib/indexer/identity-index-run";
@@ -37,11 +38,7 @@ export async function GET(request: NextRequest) {
     for (const failure of failures) logServerErrorSafe("cron.index-owners", failure);
     return NextResponse.json(body, { status });
   } catch (error) {
-    logServerErrorSafe("cron.index-owners", error);
-    return NextResponse.json(
-      { ok: false, error: error instanceof Error ? error.message : String(error) },
-      { status: 500 },
-    );
+    return cronFailure("index-owners", error);
   }
 }
 const __disallowed = exportDisallowedMethodHandlers(["GET"]);

@@ -67,8 +67,7 @@ test("fail-closed 分岐 2: 行が無い（一度も止めていない）→ 通
 test("fail-closed 分岐 3: DB 到達不能・クエリ例外 → 止める", () => {
   const v = decideHalt({ kind: "unreachable", detail: "ECONNREFUSED" });
   assert.equal(v.halted, true, "読めないなら止める側へ倒す——金を動かす関門の既定は停止");
-  assert.match(v.reason, /unreadable/);
-  assert.match(v.reason, /ECONNREFUSED/);
+  assert.equal(v.reason, "halt_flag_unreadable");
 });
 
 test("理由の文字列は応答に載るので長さを縛る（売り手の文字列ではないが際限なく伸ばさない）", () => {
