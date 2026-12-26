@@ -73,15 +73,14 @@ const STATIC_PUBLISHED_FILES = [
 ] as const;
 
 /** 名指しの一覧に載せ忘れても落ちるよう、公開する場所は歩いて見る（2026-12-26 点検の中3）。 */
-const BINARY = /\.(png|jpe?g|gif|webp|avif|ico|woff2?|ttf|otf|mp4|webm|mp3|wav|pdf|tgz|gz|zip)$/i;
-const isPublishedText = (path: string): boolean => !BINARY.test(path);
+// 種類で選ばず全部のファイルを読む。圧縮された中身（tgz・woff2・png）の中の文字までは見えない。
 
 function walkPublished(dir: string, out: string[]): void {
   for (const name of readdirSync(dir)) {
     if (["node_modules", "dist", "test", "tests", ".next"].includes(name)) continue;
     const path = join(dir, name);
     if (statSync(path).isDirectory()) walkPublished(path, out);
-    else if (isPublishedText(path)) out.push(path);
+    else out.push(path);
   }
 }
 
@@ -92,7 +91,7 @@ function walk(dir: string, out: string[]): void {
     if (name === "node_modules" || name.startsWith(".")) continue;
     const path = join(dir, name);
     if (statSync(path).isDirectory()) walk(path, out);
-    else if (isPublishedText(path)) out.push(path);
+    else out.push(path);
   }
 }
 
