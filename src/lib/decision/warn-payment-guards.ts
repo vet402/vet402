@@ -3,7 +3,7 @@
  * VERDICT_DOCS.WARN, package READMEs and llms.txt must match this table. Tests run the real
  * functions and compare to these cells.
  */
-export type PaymentGuardAction = "continue" | "stop";
+export type PaymentGuardAction = "continue" | "stop" | "stop_unless_payee_allow";
 
 export type Vet402AnswerKind =
   | "allow"
@@ -17,7 +17,9 @@ export type Vet402AnswerKind =
 export type PaymentGuardRowId =
   | "pay_or_refuse"
   | "before_pay"
+  | "before_pay_refuse_warn"
   | "before_payment_hook"
+  | "before_payment_hook_refuse_warn"
   | "middleware_allow_only";
 
 /** Canonical table (tests fill any cell they measure). */
@@ -28,7 +30,7 @@ export const WARN_PAYMENT_GUARD_TABLE: Readonly<
     allow: "continue",
     warn: "stop",
     block: "stop",
-    unlisted_base: "stop",
+    unlisted_base: "stop_unless_payee_allow",
     unlisted_solana: "stop",
     unreadable: "stop",
     terms_mismatch: "stop",
@@ -42,7 +44,25 @@ export const WARN_PAYMENT_GUARD_TABLE: Readonly<
     unreadable: "continue",
     terms_mismatch: "continue",
   },
+  before_pay_refuse_warn: {
+    allow: "continue",
+    warn: "stop",
+    block: "stop",
+    unlisted_base: "continue",
+    unlisted_solana: "continue",
+    unreadable: "continue",
+    terms_mismatch: "continue",
+  },
   before_payment_hook: {
+    allow: "continue",
+    warn: "continue",
+    block: "stop",
+    unlisted_base: "continue",
+    unlisted_solana: "continue",
+    unreadable: "continue",
+    terms_mismatch: "stop",
+  },
+  before_payment_hook_refuse_warn: {
     allow: "continue",
     warn: "continue",
     block: "stop",
@@ -83,6 +103,7 @@ export function verdictWarnPaymentGuardsSentenceAt(at: Date = new Date()): strin
 const CELL_LABEL: Record<PaymentGuardAction, string> = {
   continue: "Continues",
   stop: "Stops",
+  stop_unless_payee_allow: "Stops (on Base, continues when the payee scores ALLOW)",
 };
 
 export function paymentGuardTableRows(): readonly {
@@ -97,16 +118,20 @@ export function paymentGuardTableRows(): readonly {
   termsMismatch: string;
 }[] {
   const cell = (a: PaymentGuardAction) => CELL_LABEL[a];
-  const payeeAllowNote = (a: PaymentGuardAction) =>
-    a === "stop"
-      ? "Stops (on Base, continues when the payee scores ALLOW)"
-      : CELL_LABEL[a];
   return (
     [
       ["pay_or_refuse", "safePay / payOrRefuse (default)"],
       ["before_pay", "vet402BeforePay (default)"],
+      ["before_pay_refuse_warn", "vet402BeforePay (refuseWarn)"],
       ["before_payment_hook", "vet402BeforePaymentHook / vet402OnPaymentRequested (default)"],
-      ["middleware_allow_only", '@vet402/middleware request gate (default policy: "allow-only")'],
+      [
+        "before_payment_hook_refuse_warn",
+        "vet402BeforePaymentHook / vet402OnPaymentRequested (refuseWarn passed, no WARN setting)",
+      ],
+      [
+        "middleware_allow_only",
+        "@vet402/middleware request gate (default: WARN, BLOCK, no record, and unreadable stop; terms not read)",
+      ],
     ] as const
   ).map(([id, label]) => {
     const row = WARN_PAYMENT_GUARD_TABLE[id];
@@ -116,7 +141,7 @@ export function paymentGuardTableRows(): readonly {
       allow: cell(row.allow),
       warn: cell(row.warn),
       block: cell(row.block),
-      unlistedBase: id === "pay_or_refuse" ? payeeAllowNote(row.unlisted_base) : cell(row.unlisted_base),
+      unlistedBase: cell(row.unlisted_base),
       unlistedSolana: cell(row.unlisted_solana),
       unreadable: cell(row.unreadable),
       termsMismatch: cell(row.terms_mismatch),

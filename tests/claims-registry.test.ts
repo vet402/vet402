@@ -731,8 +731,8 @@ const DETECTION_FLOOR: Record<string, number> = {
   // 2026-12-03: the Integrity 1.3 text now takes its change date from the release, so the template splits and its sentences are scanned (7).
   "src/lib/integrity/integrity-copy.ts": 7,
   "src/app/docs/api/page.tsx": 0,
-  // 2026-12-27 warn-text: ALLOW row and allow-only bullet import VERDICT_SDK_DEFAULT_POLICY_SENTENCE (fewer fragments).
-  "src/components/docs/ApiDocsRest.tsx": 36,
+  // 2026-12-29 warn-text: WARN bullet uses shared guards sentence (one fewer scanned fragment).
+  "src/components/docs/ApiDocsRest.tsx": 35,
   "src/lib/docs/api-endpoints-data.tsx": 24,
   "src/lib/mcp/text.ts": 5,
   // 2026-11-29 U8d: OG 説明文は impact-copy へ。床 8 は page 7 + copy 1。

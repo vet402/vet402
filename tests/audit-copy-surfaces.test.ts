@@ -37,3 +37,25 @@ test("stale evidence uses L1_FRESH_DAYS; thin stays at 14 days", () => {
   assert.equal(STALE_PURCHASE_DAYS, L1_FRESH_DAYS);
   assert.equal(THIN_PURCHASE_DAYS, 14);
 });
+
+test("public surfaces do not read as allow-only default for payment guards", () => {
+  for (const p of [
+    "src/components/docs/ApiDocsRest.tsx",
+    "src/app/accuracy/page.tsx",
+    "src/app/api/v1/accuracy/route.ts",
+    "public/llms-full-prose.txt",
+    "src/app/how-verdicts-work/page.tsx",
+  ]) {
+    const src = read(p);
+    assert.doesNotMatch(src, /The default is allow-only/);
+    assert.doesNotMatch(src, /only band the SDK/);
+    assert.doesNotMatch(src, /deny everything\s+that is not/);
+    assert.doesNotMatch(src, /default policy: "allow-only"/);
+  }
+  let guardsSrc = read("src/lib/decision/warn-payment-guards.ts");
+  guardsSrc = guardsSrc.replace(LEGACY_VERDICT_WARN_PAYMENT_GUARDS_SENTENCE, "");
+  assert.doesNotMatch(guardsSrc, /The default is allow-only/);
+  assert.doesNotMatch(guardsSrc, /only band the SDK/);
+  assert.doesNotMatch(guardsSrc, /deny everything\s+that is not/);
+  assert.doesNotMatch(guardsSrc, /default policy: "allow-only"/);
+});

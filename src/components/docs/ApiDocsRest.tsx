@@ -633,9 +633,9 @@ app.use("/api/paid", createExpressGate({
             cost money.
           </li>
           <li>
-            <strong>The default is allow-only, and that is the point.</strong>{" "}
-            {VERDICT_SDK_DEFAULT_POLICY_SENTENCE} The asymmetry is deliberate: declining a good payee costs a retry,
-            paying a bad one is final under x402&apos;s exact scheme.
+            <strong>WARN is a separate switch on each component.</strong>{" "}
+            {VERDICT_SDK_DEFAULT_POLICY_SENTENCE}{" "}
+            Declining a good payee costs a retry. Paying a bad one is final under x402&apos;s exact scheme.
           </li>
           <li>
             <strong>WARN is where your policy lives, not vet402&apos;s.</strong> vet402 publishes the band and the
