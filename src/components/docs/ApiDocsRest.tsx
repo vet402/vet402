@@ -17,6 +17,7 @@ import {
   keylessResolvePerMinute,
 } from "@/lib/api/keyless-limits";
 import { publishedDecisionRulesVersion, VERDICT_DOCS } from "@/lib/decision/rules-text";
+import { VERDICT_WARN_PAYMENT_GUARDS_SENTENCE } from "@/lib/decision/warn-payment-guards";
 import { REASON_CODES, EFFECT_LABEL, type SellerCanFix } from "@/lib/decision/reason-codes";
 import { withAsyncResultNote } from "@/lib/decision/async-result-note";
 import { DELIVERY_VALUE_DEFINITIONS } from "@/lib/observatory/delivery-values";
@@ -404,14 +405,15 @@ app.use("/api/paid", createExpressGate({
           <code>ALLOW</code> continues with the full decision on <code>req.vouchTrust</code>.
         </p>
         <p className="text-[0.8125rem] text-brand">
-          <strong>Both the SDK and the middleware default to allow-only.</strong> Only an{" "}
-          <code>ALLOW</code> passes; a <code>WARN</code>, a <code>BLOCK</code>, a degraded verdict
-          and a partially measured one are all denied unless the caller explicitly opts out. That
-          default is fail-closed on purpose: see{" "}
+          {VERDICT_WARN_PAYMENT_GUARDS_SENTENCE} See{" "}
           <a href="#verdicts" className="doc-link">
             Decision verdicts &amp; reason codes
           </a>{" "}
-          for what to do about a WARN.
+          and{" "}
+          <a href="/how-verdicts-work" className="doc-link">
+            How verdicts work
+          </a>{" "}
+          for the full table.
         </p>
         <p className="text-[0.8125rem] text-brand">
           The facilitator wrapper is separate: it observes by default, and in enforce mode it

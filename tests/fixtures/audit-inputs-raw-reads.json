@@ -97,7 +97,7 @@
   "src/lib/observatory/settlement-verify-stellar.ts": 1,
   "src/lib/observatory/subscription-token-body.ts": 1,
   "src/lib/observatory/xrpl402-payer.ts": 1,
-  "src/lib/paid-check/base-core.ts": 5,
+  "src/lib/paid-check/base-core.ts": 6,
   "src/lib/paid-check/enrich-response.ts": 1,
   "src/lib/paid-check/handler.ts": 5,
   "src/lib/paid-find/handler.ts": 1,
