@@ -558,7 +558,7 @@ export default async function Home({ searchParams }: HomeProps) {
             </ul>
           ))}
           <p className={s.footNote}>
-            vet402 is run by vet402 Inc. Figures on this page are measurements, shown with the time they were read.
+            vet402 is run by vet402. Figures on this page are measurements, shown with the time they were read.
           </p>
         </div>
       </footer>

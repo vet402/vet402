@@ -120,7 +120,7 @@ export default async function JaPage() {
           <h2 id="ja-operator" className="font-[family-name:var(--font-display)] text-[1.25rem] font-semibold text-brand-deep">
             運営
           </h2>
-          <p className="mt-2">運営者: 株式会社vet402</p>
+          <p className="mt-2">運営者: vet402</p>
           <p className="mt-1">
             連絡先:{" "}
             <a href={SUPPORT_MAILTO} className="doc-link">

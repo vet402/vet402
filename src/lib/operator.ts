@@ -1,12 +1,10 @@
-/** English label for the public operator / publisher (legal name in Japan: 株式会社vet402). */
+/** Flip to true on the day the company is registered in Japan; one edit switches every public surface. */
+export const OPERATOR_IS_REGISTERED = false;
+
+/** English legal name after registration (only stored here until then). */
 export const OPERATOR_LEGAL_NAME_EN = "vet402 Inc" as const;
 
-/** Same name with the sentence-ending period used in cite lines (`Name. vet402 …`). */
-export function operatorCitePrefix(): string {
-  return `${OPERATOR_LEGAL_NAME_EN}.`;
-}
-
-/** Japanese legal name of the operator. */
+/** Japanese legal name after registration (only stored here until then). */
 export const OPERATOR_LEGAL_NAME_JA = "株式会社vet402" as const;
 
 /**
@@ -14,3 +12,27 @@ export const OPERATOR_LEGAL_NAME_JA = "株式会社vet402" as const;
  * not as the current public operator.
  */
 export const OPERATOR_FORMER_NAME_EN = "KIZUNA Creation" as const;
+
+export function operatorPublicNameEn(registered = OPERATOR_IS_REGISTERED): string {
+  return registered ? OPERATOR_LEGAL_NAME_EN : "vet402";
+}
+
+export function operatorPublicNameJa(registered = OPERATOR_IS_REGISTERED): string {
+  return registered ? OPERATOR_LEGAL_NAME_JA : "vet402";
+}
+
+/** Cite line prefix with trailing period when registered; empty before registration. */
+export function operatorCitePrefix(registered = OPERATOR_IS_REGISTERED): string {
+  return registered ? `${OPERATOR_LEGAL_NAME_EN}.` : "";
+}
+
+/** Start of a dataset cite (`vet402 Inc. vet402` or `vet402`). */
+export function operatorCiteLead(registered = OPERATOR_IS_REGISTERED): string {
+  const prefix = operatorCitePrefix(registered);
+  return prefix ? `${prefix} vet402` : "vet402";
+}
+
+/** JSON-LD legalName after registration; omit the property before registration. */
+export function operatorJsonLdLegalName(registered = OPERATOR_IS_REGISTERED): string | undefined {
+  return registered ? OPERATOR_LEGAL_NAME_JA : undefined;
+}
