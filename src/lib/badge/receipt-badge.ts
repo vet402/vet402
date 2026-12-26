@@ -125,6 +125,18 @@ export function settleExcludingVet402Side(
   return { attempts, settled, ratePct: pct1(settled, attempts) };
 }
 
+/** vet402 could not read purchase records just now. Not "not yet measured". */
+export function endpointReceiptBadgeUnread(): ReceiptBadge {
+  return {
+    label: "record unavailable",
+    sublabel: "",
+    color: GREY,
+    aria: "vet402 could not read this record just now. Reload in a minute.",
+  };
+}
+
+export const RECEIPT_BADGE_UNREAD_CACHE_CONTROL = "no-store";
+
 export function endpointReceiptBadge(input: ReceiptBadgeInput): ReceiptBadge {
   const rawAttempts = Math.max(0, Math.trunc(input.attemptCount));
   const ours = Math.max(0, Math.min(rawAttempts, Math.trunc(input.vet402Side?.count ?? 0)));

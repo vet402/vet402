@@ -1,3 +1,4 @@
+import { unreadReceiptBadgeResponse } from "@/lib/badge/unread-badge-response";
 import { NextRequest, NextResponse } from "next/server";
 import { getClientIp } from "@/lib/api/client-ip";
 import { consumeIpRateLimit, ipRateLimitHeaders } from "@/lib/api/ip-rate-limit";
@@ -31,6 +32,8 @@ export const dynamic = "force-dynamic";
 export async function GET(request: NextRequest, { params }: { params: Promise<{ host: string }> }) {
   const ip = getClientIp(request) ?? "unknown";
   const limited = await consumeIpRateLimit(`badge-host:${ip}`, BADGE_LIMIT, BADGE_WINDOW_MS);
+  // The shared store did not answer: this is vet402's outage. The embed says so in place of a broken image.
+  if (limited.unavailable) return unreadReceiptBadgeResponse();
   if (!limited.allowed) {
     return NextResponse.json(
       { error: "rate_limited" },
@@ -63,7 +66,7 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
     );
   } catch (error) {
     logServerErrorSafe("badge_host", error);
-    return new NextResponse(null, { status: 404 });
+    return unreadReceiptBadgeResponse();
   }
 }
 const __disallowed = exportDisallowedMethodHandlers(["GET"]);

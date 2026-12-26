@@ -26,6 +26,7 @@
 import { sql } from "drizzle-orm";
 import { getDb } from "@/lib/db/client";
 import { isMissingSchemaError } from "@/lib/db/pg-errors";
+import { logServerErrorSafe } from "@/lib/util/log-safe";
 
 /** runtime_flags.name。DDL（scripts/sql/2026-09-05-runtime-flags.sql）・admin ルート・runbook が同じ名を参照する。 */
 export const SPENDING_HALT_FLAG = "l1_spending_halt";
@@ -77,7 +78,7 @@ export function decideHalt(probe: HaltProbe): HaltVerdict {
     case "unreachable":
       return {
         halted: true,
-        reason: clip(`halt_flag_unreadable: ${probe.detail}`),
+        reason: "halt_flag_unreadable",
         source: "unreachable",
       };
   }
@@ -111,6 +112,8 @@ async function probeSpendingHalt(dbOverride?: Db | null): Promise<HaltProbe> {
     };
   } catch (error) {
     if (isMissingSchemaError(error)) return { kind: "schema_missing" };
+    // The verdict carries a fixed word only, so the driver's own text goes to the redacted log here.
+    logServerErrorSafe("observatory.halt_flag_read", error);
     return { kind: "unreachable", detail: error instanceof Error ? error.message : String(error) };
   }
 }

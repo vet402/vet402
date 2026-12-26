@@ -3895,7 +3895,8 @@ paths:
       description: |
         Keyless read of one unpaid 402. No wallet. vet402 fetches the URL once
         through its SSRF guard and returns ALLOW, WARN, or BLOCK, the cheapest
-        payable accept, and one fix line per check. method is GET or POST.
+        payable accept, and one fix line per check. ALLOW reads the 402 only.
+        For the purchase record, use GET /api/v1/check. method is GET or POST.
         20 requests a minute per IP. The fetch stops at 10 seconds and 64 KB.
         Private addresses are refused with unsafe_target. A completed read may
         be cached for 60 seconds. A failed live read is not stored. A listed

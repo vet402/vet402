@@ -4,7 +4,7 @@
 // try を持たない cron ルートが 8 本あった。lib が throw すると Next の既定 500（HTML）が
 // 返り、uptime-cron / Vercel のログには「500」しか残らず、理由が消える。verify-the-
 // instrument と同じ形——壊れたことは分かるが何が壊れたかが誰にも届かない。
-// 全 cron ルートで { ok:false, error } を HTTP 500 で返し、logServerError に理由を残す。
+// 全 cron ルートで { ok:false, error: cron_failed, job } を HTTP 500 で返し、logServerError に理由を残す。
 // ============================================================
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -23,7 +23,10 @@ test("全 cron ルートが try/catch と logServerError を持つ", () => {
   for (const name of routes) {
     const src = readFileSync(join(CRON_DIR, name, "route.ts"), "utf8");
     assert.match(src, /try \{/, `${name}: try が無い——lib の throw が理由なしの 500 になる`);
-    assert.match(src, /logServerErrorSafe\(/, `${name}: logServerErrorSafe が無い——理由がログに残らない`);
+    assert.ok(
+      /logServerErrorSafe\(/.test(src) || /cronFailure\(/.test(src),
+      `${name}: logServerErrorSafe か cronFailure が無い——理由がログに残らない`,
+    );
   }
 });
 
@@ -52,9 +55,11 @@ test("purge-logs: DB が落ちたら {ok:false,error} を 500 で返し、理由
     });
     const { value: res, logged } = await captureConsoleError(() => GET(req as never));
     assert.equal(res.status, 500);
-    const body = (await res.json()) as { ok: boolean; error: string };
+    const body = (await res.json()) as { ok: boolean; error: string; job: string };
     assert.equal(body.ok, false);
-    assert.match(body.error, /ECONNREFUSED trust_events/);
+    assert.equal(body.error, "cron_failed");
+    assert.equal(body.job, "purge-logs");
+    assert.doesNotMatch(JSON.stringify(body), /ECONNREFUSED/);
     assert.ok(
       logged.some((l) => l.includes("cron.purge-logs") && l.includes("ECONNREFUSED trust_events")),
       `理由がログに出る: ${logged.join(" | ")}`,
