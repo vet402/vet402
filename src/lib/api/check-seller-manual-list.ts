@@ -121,7 +121,6 @@ export async function applyManualListToCheckSellerOutput(
   out: CheckSellerOutput,
   _timing?: CheckSellerCacheTiming, // eslint-disable-line @typescript-eslint/no-unused-vars
 ): Promise<CheckSellerOutput> {
-  return out; // MUTATION
   const extra = deps.extraManualListWallets ?? [];
 
   if (out.not_in_catalog) {
