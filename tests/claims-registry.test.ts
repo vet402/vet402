@@ -310,7 +310,7 @@ test("evaluator compares a share of another path, and is false when the whole ca
   assert.equal(evaluateAssertion(e, { part: 100, whole: 10_000 }).ok, false);
   assert.equal(evaluateAssertion("part <= 1% of a.whole", { part: 100, a: { whole: 10_000 } }).ok, true);
   assert.equal(evaluateAssertion("part > 0.5% of whole", { part: 51, whole: 10_000 }).ok, true);
-  for (const data of [{ part: 0 }, { part: 0, whole: 0 }, { part: 0, whole: "10" }, { part: 0, whole: -1 }, { whole: 10 }]) {
+  for (const data of [{ part: 0 }, { part: 0, whole: 0 }, { part: 0, whole: "10" }, { part: 0, whole: -1 }, { whole: 10 }, { part: -1, whole: 10_000 }]) {
     assert.equal(evaluateAssertion(e, data).ok, false, JSON.stringify(data));
   }
   assert.throws(() => evaluateAssertion("part == 1% of whole", { part: 1, whole: 100 }), /unsupported/i);
@@ -436,13 +436,17 @@ test("canary reads a url again only when the first read failed, and says so", as
 test("canary reads at most CANARY_CONCURRENCY urls at a time", async () => {
   let open = 0;
   let most = 0;
-  await runClaimChecks(claimsOn(Array.from({ length: 12 }, (_, i) => `https://example.test/${i}`)), async () => {
+  let calls = 0;
+  const report = await runClaimChecks(claimsOn(Array.from({ length: 12 }, (_, i) => `https://example.test/${i}`)), async () => {
+    calls++;
     most = Math.max(most, ++open);
     await new Promise((r) => setTimeout(r, 2));
     open--;
     return { pct: 60 };
   });
   assert.equal(most, CANARY_CONCURRENCY);
+  assert.equal(calls, 12);
+  assert.equal(report.ok, true);
 });
 
 test("the canary's read puts the monitoring key only on vet402's /api/v1/ and never follows a redirect", async () => {

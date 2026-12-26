@@ -1,6 +1,6 @@
 // ============================================================
 // 登録簿の check を本番へ当てる本体。取得は注入する（テストで実 API を叩かないため）。
-// 読み取り専用 — GET だけ、キーの要らない面だけ。
+// 読み取り専用 — GET だけ。鍵は fetch-json.ts が https://vet402.com/api/v1/ にだけ付ける。
 // ============================================================
 import { evaluateAssertion } from "./evaluate";
 import { mapWithConcurrency } from "@/lib/util/concurrency";
