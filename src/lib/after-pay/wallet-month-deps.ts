@@ -100,8 +100,8 @@ export function walletMonthReaders(db: Db): Pick<WalletMonthDeps, "settlements" 
     countsOnly: async (q) => {
       try {
         if (q.payerIds.length === 0 || (await blind(q.payerIds))) return { payments: 0, days: 0 };
-        // 一意索引 settlement_daily_key の先頭は day だが、表は保存期間（45 日）のぶんしか無く、日次の行が残る月を
-        // 頼むと表のほぼ全部が範囲に入り、day 先頭の索引では絞れない。settlement_daily_payer_day_idx (payer_id, day) に乗る
+        // 一意索引 settlement_daily_key の先頭は day なので、1 か月ぶんの全部の財布の行（およそ 20 万行）を
+        // 読んでから財布で絞ることになる。settlement_daily_payer_day_idx (payer_id, day) に乗る
         // （12/08 オーナー承認で本番に作成・EXPLAIN で Bitmap Index Scan 0.09 ms。作る前は Seq Scan 30〜130 ms）。
         const r = rowsOf<{ n: number; days: number }>(
           await timedDbExecute(() =>

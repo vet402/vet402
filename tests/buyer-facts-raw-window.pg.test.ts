@@ -66,13 +66,24 @@ if (!TEST_DB) {
       assert.equal(after.last_seen?.slice(0, 10), before.last_seen?.slice(0, 10), "最終観測は日単位で一致");
     });
 
-    await t.test("first_seen は「保持している範囲の初回」に縮む——消えはしない（既知の制約）", async () => {
-      // 200 日前の 1 件は集約の保持期間（既定 45 日）を過ぎて落ちている。
-      // 生涯の初回観測は保存し直さない限り復元できない。null にはせず、
-      // 保持範囲で最も古い 25 日前を返す。/decision の「新規（7 日未満）」
-      // 判定は保守側に振れるだけで、fail-open にはならない。
+    await t.test("畳んでも、保持期間（既定 400 日）の中の初回観測は残る", async () => {
       const after = await loadBuyerFacts(PAYER);
-      assert.ok(after.first_seen, "畳んでも first_seen は null にならない");
+      const age = ageDays(after.first_seen)!;
+      assert.ok(age > 199 && age < 202, `200 日前を返すはず (実際 ${Math.round(age)} 日)`);
+    });
+
+    await t.test("保持期間を過ぎた初回観測は「保持している範囲の初回」に縮む。消えはしない（既知の制約）", async () => {
+      // 200 日前の 1 件を、保持期間の外へ古くする。生涯の初回観測は保存し直さない限り
+      // 復元できない。null にはせず、保持範囲で最も古い 25 日前を返す。/decision の
+      // 「新規（7 日未満）」判定は保守側に振れるだけで、fail-open にはならない。
+      const moved = await db.execute(sql`
+        UPDATE settlement_daily SET day = (now() AT TIME ZONE 'UTC')::date - 401
+        WHERE day = (now() AT TIME ZONE 'UTC')::date - 200 RETURNING day::text AS day
+      `);
+      assert.equal((Array.isArray(moved) ? moved : (moved as unknown as { rows: unknown[] }).rows).length, 1, "動かした行は 1 つ");
+      await runRollup({ apply: true });
+      const after = await loadBuyerFacts(PAYER);
+      assert.ok(after.first_seen, "first_seen は null にならない");
       const age = ageDays(after.first_seen)!;
       assert.ok(age > 24 && age < 30, `保持範囲の最も古い 25 日前を返すはず (実際 ${Math.round(age)} 日)`);
     });
