@@ -120,6 +120,7 @@ test("the public alternative row carries inputShapeHash", () => {
     schemaHash: null,
     categoryKey: "x",
     inputShapeHash: inputShapeHash(BASE, "GET"),
+    payTo: null,
   });
   assert.deepEqual(Object.keys(row), ["host", "resourceUrl", "network", "deliveredCount", "lastDeliveredAt", "inputShapeHash"]);
   assert.equal(row.inputShapeHash, inputShapeHash(BASE, "GET"));

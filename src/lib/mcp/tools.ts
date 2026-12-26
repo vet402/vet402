@@ -31,7 +31,7 @@ import { diagnoseUrlFor } from "@/lib/api/diagnose-url";
 import { withWatchHint } from "@/lib/api/check-seller-watch-hint";
 import type { CheckSellerCacheTiming } from "@/lib/api/check-seller-miss-timing";
 import type { DecideRequest } from "@/lib/decision/decide";
-import { settledVerdictAlternativesOf, verdictAlternativesOf, wantsVerdictAlternatives } from "@/lib/alternatives/pick";
+import { wantsVerdictAlternatives } from "@/lib/alternatives/pick";
 import { ALTERNATIVE_CONFIRM_BUDGET_MS, type AlternativeGate } from "@/lib/alternatives/confirm";
 import type { VerdictAlternativesIndex } from "@/lib/alternatives/types";
 import { logServerErrorSafe } from "@/lib/util/log-safe";
@@ -511,6 +511,11 @@ function hostnameOf(url: string): string | null {
 // ① check_x402_seller
 // ------------------------------------------------------------
 
+type AlternativesForCheckBundle = {
+  alternatives: CheckSellerOutput["alternatives"];
+  alternativeListWallets: import("@/lib/api/check-seller-manual-list").AlternativeListWallet[];
+};
+
 async function alternativesForCheck(
   deps: CheckSellerDeps,
   subject: {
@@ -519,9 +524,10 @@ async function alternativesForCheck(
     canonicalUrl: string;
     declarationHash: string | null;
   },
-): Promise<CheckSellerOutput["alternatives"]> {
+): Promise<AlternativesForCheckBundle> {
+  const empty: AlternativesForCheckBundle = { alternatives: [], alternativeListWallets: [] };
   // ALLOW (and anything not WARN/BLOCK) never reads the index. Any failure answers [] (the verdict still goes out).
-  if (!wantsVerdictAlternatives(subject.recommendation) || !deps.verdictAlternativesIndex) return [];
+  if (!wantsVerdictAlternatives(subject.recommendation) || !deps.verdictAlternativesIndex) return empty;
   try {
     const index = await deps.verdictAlternativesIndex();
     const altSubject = {
@@ -530,14 +536,25 @@ async function alternativesForCheck(
       resourceUrl: subject.canonicalUrl,
       declarationHash: subject.declarationHash,
     };
+    const { alternativeListWalletsFromPicks } = await import("@/lib/api/check-seller-manual-list");
+    const { settledVerdictAlternativePicksOf, verdictAlternativePicksOf } = await import("@/lib/alternatives/pick");
     // The first check of a listing (the one safePay makes) waits a short budget for the candidates' decisions.
-    if (deps.verdictAlternativesGate) {
-      return await settledVerdictAlternativesOf(altSubject, index, deps.verdictAlternativesGate, ALTERNATIVE_CONFIRM_BUDGET_MS);
-    }
-    return verdictAlternativesOf(altSubject, index);
+    const picks = deps.verdictAlternativesGate
+      ? await settledVerdictAlternativePicksOf(altSubject, index, deps.verdictAlternativesGate, ALTERNATIVE_CONFIRM_BUDGET_MS)
+      : verdictAlternativePicksOf(altSubject, index);
+    return {
+      alternatives: picks.map((pick) => pick.alternative),
+      alternativeListWallets: alternativeListWalletsFromPicks(
+        picks.map((pick) => ({
+          resourceUrl: pick.alternative.resourceUrl,
+          network: pick.alternative.network,
+          payTo: pick.payTo,
+        })),
+      ),
+    };
   } catch (error) {
     logServerErrorSafe("check.alternatives", error);
-    return [];
+    return empty;
   }
 }
 
@@ -724,7 +741,7 @@ export async function checkSellerBundle(
       : await deps.resolve(input.url, broadOpts);
     const anchor = broad.resource;
     if (anchor?.resource_id) {
-      const { listings } = await sameResourceListingsForCheck(deps, {
+      const sameResourcePack = await sameResourceListingsForCheck(deps, {
         resource_id: anchor.resource_id,
         observatory_id: "00000000-0000-0000-0000-000000000000",
       });
@@ -753,7 +770,7 @@ export async function checkSellerBundle(
             freshness: null,
             l1_purchases: [],
             same_host_listings: [],
-            same_resource_listings: listings,
+            same_resource_listings: sameResourcePack.listings,
             listing_sources: listingSources(),
             note: delivered.note,
             record_url: null,
@@ -775,6 +792,9 @@ export async function checkSellerBundle(
           ["same_resource_listings"],
         ),
         }),
+        [],
+        sameResourcePack.siblingWallets,
+        [],
       );
     }
   }
@@ -926,6 +946,12 @@ export async function checkSellerBundle(
       ...fields,
       amountUsd: funnelProtectAmountUsd,
     });
+  const altBundle = await alternativesForCheck(deps, {
+    recommendation: decision.recommendation,
+    observatoryId: resource.observatory_id,
+    canonicalUrl: resource.canonical_url,
+    declarationHash: facts?.l2?.declaration_hash ?? null,
+  });
   const out = {
     evidence_age: decision.evidence_age ?? null,
     canonical_url: resource.canonical_url,
@@ -1011,12 +1037,7 @@ export async function checkSellerBundle(
       verifiedAmount: vt?.amount ?? null,
     }),
     rules_version: decision.rules_version,
-    alternatives: await alternativesForCheck(deps, {
-      recommendation: decision.recommendation,
-      observatoryId: resource.observatory_id,
-      canonicalUrl: resource.canonical_url,
-      declarationHash: facts?.l2?.declaration_hash ?? null,
-    }),
+    alternatives: altBundle.alternatives,
     inputShapeHash: decision.inputShapeHash ?? null,
   } as unknown as CheckSellerOutput;
   fitBudget(out, ["reasons", "l1_purchases"]);
@@ -1025,10 +1046,9 @@ export async function checkSellerBundle(
   }
   emitUsageNetwork(deps, usageNetworkFromSellerVerdict(vt, purchases, listingNetwork));
   const { listWalletsForCatalogSeller } = await import("@/lib/decision/manual-list-enforce");
-  const { collectAlternativeListWallets } = await import("@/lib/api/check-seller-manual-list");
-  const listWallets = operatorBlacklist ? [] : listWalletsForCatalogSeller(resource, decision, out);
-  const siblingWallets = operatorBlacklist ? [] : (await sameResource).siblingWallets;
-  const alternativeListWallets = operatorBlacklist ? [] : await collectAlternativeListWallets(deps, out.alternatives ?? []);
+  const listWallets = listWalletsForCatalogSeller(resource, decision, out);
+  const siblingWallets = (await sameResource).siblingWallets;
+  const alternativeListWallets = altBundle.alternativeListWallets;
   const skipProtectForList = decision.reason_codes.includes("operator_blacklist");
   let withProtect = out as unknown as CheckSellerOutput;
   if (!skipProtectForList) {

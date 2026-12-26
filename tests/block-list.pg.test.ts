@@ -1145,6 +1145,57 @@ if (!TEST_DB) {
     assert.equal(body.spending_halted, null);
   });
 
+  test("catalog seller without list hit: manual list DB read happens once", async () => {
+    const db = (await import("@/lib/db/client")).getDb()!;
+    const schema = await import("@/lib/db/schema");
+    const { invalidateDecisionCache } = await import("@/lib/decision/decide");
+    const { resourceId } = await import("@/lib/ids/canonical");
+    const { mcpDeps } = await import("@/lib/mcp/deps");
+    const { checkSeller } = await import("@/lib/mcp/tools");
+    const { __setCheckSellerCacheForTests, __resetCheckSellerLatencyHelpersForTests } = await import(
+      "@/lib/api/check-seller-cache",
+    );
+    const { ManualListLookupSession } = await import("@/lib/decision/manual-list-enforce");
+    const rid = await seedListing(db);
+    const sibUrl = `${URL}?sib=warmup`;
+    await db.insert(schema.x402Endpoints).values({
+      id: "00000000-0000-4000-8000-000000000701",
+      resourceKey: `GET ${sibUrl}`,
+      resourceUrl: sibUrl,
+      method: "GET",
+      network: "eip155:1",
+      payTo: "0x0000000000000000000000000000000000000701",
+      payeeId: "eip155:1:0x0000000000000000000000000000000000000701",
+      priceAmount: "1000",
+      status: "active",
+      canonicalUrl: sibUrl,
+      resourceId: rid,
+    });
+    invalidateDecisionCache();
+    __resetCheckSellerLatencyHelpersForTests();
+    __setCheckSellerCacheForTests(passthroughCache);
+    let reads = 0;
+    const { __setManualListBatchReadCounterForTests } = await import("@/lib/db/customer-lists");
+    __setManualListBatchReadCounterForTests(() => {
+      reads += 1;
+    });
+    try {
+      await checkSeller(
+        {
+          ...mcpDeps(),
+          apiKeyId: "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb",
+          manualListSession: new ManualListLookupSession(),
+          captureUsageNetwork: () => {},
+        },
+        { url: URL, method: "GET" },
+      );
+      assert.equal(reads, 1);
+    } finally {
+      __setManualListBatchReadCounterForTests(null);
+      __setCheckSellerCacheForTests(null);
+    }
+  });
+
   test("batch: three distinct payees batch manual list lookup once", async () => {
     const { getDb } = await import("@/lib/db/client");
     const schema = await import("@/lib/db/schema");
@@ -1217,5 +1268,208 @@ if (!TEST_DB) {
       __setManualListBatchReadCounterForTests(null);
       __setCheckSellerCacheForTests(null);
     }
+  });
+
+  test("network_unmatched: blocklisted sibling listing becomes BLOCK", async () => {
+    const db = (await import("@/lib/db/client")).getDb()!;
+    const schema = await import("@/lib/db/schema");
+    const { sql } = await import("drizzle-orm");
+    const { resourceId } = await import("@/lib/ids/canonical");
+    const { invalidateDecisionCache } = await import("@/lib/decision/decide");
+    const { mcpDeps } = await import("@/lib/mcp/deps");
+    const { checkSeller } = await import("@/lib/mcp/tools");
+    const { ManualListLookupSession } = await import("@/lib/decision/manual-list-enforce");
+    const { __setCheckSellerCacheForTests, __resetCheckSellerLatencyHelpersForTests } = await import(
+      "@/lib/api/check-seller-cache",
+    );
+    const nuUrl = "https://block-list-nu.example/x";
+    const rid = resourceId("GET", nuUrl);
+    const sibPay = "0x0000000000000000000000000000000000000b01";
+    await db.execute(
+      sql`TRUNCATE x402_endpoints, customer_lists RESTART IDENTITY CASCADE`,
+    );
+    await db.insert(schema.x402Endpoints).values({
+      id: LISTING_OBS_ID,
+      resourceKey: `GET ${nuUrl}`,
+      resourceUrl: nuUrl,
+      method: "GET",
+      network: "eip155:8453",
+      payTo: PAY,
+      payeeId,
+      priceAmount: "1000",
+      status: "active",
+      canonicalUrl: nuUrl,
+      resourceId: rid,
+    });
+    const nuSiblingUrl = `${nuUrl}?eth=1`;
+    await db.insert(schema.x402Endpoints).values({
+      id: "00000000-0000-4000-8000-000000000102",
+      resourceKey: `GET ${nuSiblingUrl}`,
+      resourceUrl: nuSiblingUrl,
+      method: "GET",
+      network: "eip155:1",
+      payTo: sibPay,
+      payeeId: `eip155:1:${sibPay}`,
+      priceAmount: "1000",
+      status: "active",
+      canonicalUrl: nuSiblingUrl,
+      resourceId: rid,
+    });
+    await db.insert(schema.customerLists).values({
+      apiKeyId: null,
+      wallet: sibPay,
+      listType: "blacklist",
+    });
+    invalidateDecisionCache();
+    __resetCheckSellerLatencyHelpersForTests();
+    __setCheckSellerCacheForTests(passthroughCache);
+    const out = await checkSeller(
+      {
+        ...mcpDeps(),
+        manualListSession: new ManualListLookupSession(),
+        captureUsageNetwork: () => {},
+      },
+      { url: nuUrl, method: "GET", network: "eip155:42161" },
+    );
+    assert.equal(out.network_unmatched, true);
+    const sib = out.same_resource_listings?.find((row) => row.network === "eip155:1");
+    assert.equal(sib?.recommendation, "BLOCK");
+    __setCheckSellerCacheForTests(null);
+  });
+
+  test("safe_pay_plan omits blocklisted alternatives from pay_automatically", async () => {
+    const db = (await import("@/lib/db/client")).getDb()!;
+    const schema = await import("@/lib/db/schema");
+    const { invalidateDecisionCache } = await import("@/lib/decision/decide");
+    const { mcpDeps } = await import("@/lib/mcp/deps");
+    const { checkSeller, safePayPlanOf } = await import("@/lib/mcp/tools");
+    const { ManualListLookupSession } = await import("@/lib/decision/manual-list-enforce");
+    const { __setCheckSellerCacheForTests, __resetCheckSellerLatencyHelpersForTests } = await import(
+      "@/lib/api/check-seller-cache",
+    );
+    const altPay = "0x0000000000000000000000000000000000000a11";
+    const altUrl = "https://block-list-alt.example/safe";
+    await seedListing(db);
+    const keyId = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
+    const owner = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
+    const { sql } = await import("drizzle-orm");
+    await db.execute(sql`DELETE FROM api_keys WHERE id = ${keyId}::uuid OR user_id = ${owner}::uuid`);
+    await db.execute(sql`DELETE FROM accounts WHERE id = ${owner}::uuid`);
+    await db.insert(schema.accounts).values({ id: owner, email: "safe@example.com", plan: "free" });
+    await db.insert(schema.apiKeys).values({
+      id: keyId,
+      userId: owner,
+      keyHash: "safe-hash",
+      plan: "free",
+      ownerRelation: "external",
+    });
+    await db.insert(schema.customerLists).values([
+      { apiKeyId: keyId, wallet: PAY, listType: "blacklist" },
+      { apiKeyId: keyId, wallet: altPay, listType: "blacklist" },
+    ]);
+    invalidateDecisionCache();
+    __resetCheckSellerLatencyHelpersForTests();
+    __setCheckSellerCacheForTests(passthroughCache);
+    const baseDeps = mcpDeps();
+    const index = {
+      asOf: "2026-12-01T00:00:00.000Z",
+      windowDays: 30,
+      rows: [
+        {
+          endpointId: "00000000-0000-4000-8000-000000000201",
+          host: "block-list-alt.example",
+          resourceUrl: altUrl,
+          network: "eip155:8453",
+          deliveredCount: 9,
+          lastDeliveredAt: "2026-11-25T00:00:00.000Z",
+          recommendation: "ALLOW" as const,
+          schemaHash: null,
+          categoryKey: null,
+          inputShapeHash: null,
+          payTo: altPay,
+        },
+      ],
+    };
+    const gate = { isConfirmed: () => true, request: () => {} };
+    const deps = {
+      ...baseDeps,
+      apiKeyId: keyId,
+      manualListSession: new ManualListLookupSession(),
+      captureUsageNetwork: () => {},
+      verdictAlternativesIndex: async () => index,
+      verdictAlternativesGate: gate,
+    };
+    const seller = await checkSeller(deps, { url: URL, method: "GET" });
+    assert.equal(seller.recommendation, "BLOCK");
+    const plan = safePayPlanOf(URL, seller);
+    const auto = plan.alternatives.filter((row) => row.pay_automatically && row.resource_url === altUrl);
+    assert.equal(auto.length, 0);
+    __setCheckSellerCacheForTests(null);
+  });
+
+  test("operator blacklist rerun filters alternatives from the blocked bundle", async () => {
+    const db = (await import("@/lib/db/client")).getDb()!;
+    const schema = await import("@/lib/db/schema");
+    const { invalidateDecisionCache } = await import("@/lib/decision/decide");
+    const { mcpDeps } = await import("@/lib/mcp/deps");
+    const { checkSeller } = await import("@/lib/mcp/tools");
+    const { ManualListLookupSession } = await import("@/lib/decision/manual-list-enforce");
+    const { __setCheckSellerCacheForTests, __resetCheckSellerLatencyHelpersForTests } = await import(
+      "@/lib/api/check-seller-cache",
+    );
+    const altPay = "0x0000000000000000000000000000000000000a22";
+    const altUrl = "https://block-list-alt.example/rerun";
+    await seedListing(db);
+    const keyId = "cccccccc-cccc-4ccc-8ccc-cccccccccccc";
+    const owner = "dddddddd-dddd-4ddd-8ddd-dddddddddddd";
+    const { sql } = await import("drizzle-orm");
+    await db.execute(sql`DELETE FROM api_keys WHERE id = ${keyId}::uuid OR user_id = ${owner}::uuid`);
+    await db.execute(sql`DELETE FROM accounts WHERE id = ${owner}::uuid`);
+    await db.insert(schema.accounts).values({ id: owner, email: "rerun@example.com", plan: "free" });
+    await db.insert(schema.apiKeys).values({
+      id: keyId,
+      userId: owner,
+      keyHash: "rerun-hash",
+      plan: "free",
+      ownerRelation: "external",
+    });
+    await db.insert(schema.customerLists).values([
+      { apiKeyId: keyId, wallet: PAY, listType: "blacklist" },
+      { apiKeyId: keyId, wallet: altPay, listType: "blacklist" },
+    ]);
+    invalidateDecisionCache();
+    __resetCheckSellerLatencyHelpersForTests();
+    __setCheckSellerCacheForTests(passthroughCache);
+    const index = {
+      asOf: "2026-12-01T00:00:00.000Z",
+      windowDays: 30,
+      rows: [
+        {
+          endpointId: "00000000-0000-4000-8000-000000000301",
+          host: "block-list-alt.example",
+          resourceUrl: altUrl,
+          network: "eip155:8453",
+          deliveredCount: 9,
+          lastDeliveredAt: "2026-11-25T00:00:00.000Z",
+          recommendation: "ALLOW" as const,
+          schemaHash: null,
+          categoryKey: null,
+          inputShapeHash: null,
+          payTo: altPay,
+        },
+      ],
+    };
+    const deps = {
+      ...mcpDeps(),
+      apiKeyId: keyId,
+      manualListSession: new ManualListLookupSession(),
+      captureUsageNetwork: () => {},
+      verdictAlternativesIndex: async () => index,
+      verdictAlternativesGate: { isConfirmed: () => true, request: () => {} },
+    };
+    const seller = await checkSeller(deps, { url: URL, method: "GET" });
+    assert.equal(seller.recommendation, "BLOCK");
+    assert.ok((seller.alternatives ?? []).every((a) => a.resourceUrl !== altUrl));
+    __setCheckSellerCacheForTests(null);
   });
 }

@@ -11,12 +11,13 @@ import {
   ManualListLookupSession,
 } from "@/lib/decision/manual-list-enforce";
 import { parsePartyId } from "@/lib/ids/canonical";
+import { alternativeListKey } from "@/lib/alternatives/pick";
 import { SITE } from "@/lib/mcp/text";
 
 const RECORD_PATH = `${SITE}/observatory/e/`;
 
 export type SiblingListWallet = { record_url: string; wallet: string };
-export type AlternativeListWallet = { resourceUrl: string; wallet: string };
+export type AlternativeListWallet = { resourceUrl: string; network: string | null; wallet: string };
 
 export function observatoryIdFromRecordUrl(recordUrl: string | null): string | null {
   if (!recordUrl || !recordUrl.startsWith(RECORD_PATH)) return null;
@@ -34,21 +35,16 @@ export function siblingWalletOf(row: {
   return { record_url: `${RECORD_PATH}${row.ref.observatory_id}`, wallet };
 }
 
-/** 中立な bundle の組み立て時に、代替候補の受取先を1回だけ集める（応答には載せない）。 */
-export async function collectAlternativeListWallets(
-  deps: CheckSellerDeps,
-  alternatives: ReadonlyArray<{ resourceUrl: string; network: string | null }>,
-): Promise<AlternativeListWallet[]> {
-  const rows: AlternativeListWallet[] = [];
-  for (const alt of alternatives) {
-    const resolved = deps.resolveForRoute
-      ? (await deps.resolveForRoute(alt.resourceUrl, alt.network ? { network: alt.network } : {})).result
-      : await deps.resolve(alt.resourceUrl, alt.network ? { network: alt.network } : {});
-    const address = resolved.resource?.payee_id ? parsePartyId(resolved.resource.payee_id)?.address ?? null : null;
-    const wallet = ethereumWalletForManualList(address);
-    if (wallet) rows.push({ resourceUrl: alt.resourceUrl, wallet });
+export function alternativeListWalletsFromPicks(
+  picks: ReadonlyArray<{ resourceUrl: string; network: string | null; payTo: string | null }>,
+): AlternativeListWallet[] {
+  const out: AlternativeListWallet[] = [];
+  for (const pick of picks) {
+    const wallet = ethereumWalletForManualList(pick.payTo);
+    if (!wallet) continue;
+    out.push({ resourceUrl: pick.resourceUrl, network: pick.network, wallet });
   }
-  return rows;
+  return out;
 }
 
 function blockOutputWithoutDecide(out: CheckSellerOutput): CheckSellerOutput {
@@ -84,16 +80,16 @@ function blockOutputWithoutDecide(out: CheckSellerOutput): CheckSellerOutput {
     nextFields.next_action !== null && typeof nextFields.next_action === "object"
       ? nextFields.next_action
       : scoreBlockedNext;
-  return {
+  const blocked = {
     ...out,
-    recommendation: "BLOCK",
+    recommendation: "BLOCK" as const,
     reason_codes,
     reasons,
     next_action,
     ...(nextFields.next_step !== undefined ? { next_step: nextFields.next_step } : {}),
-    spending_halted: out.spending_halted,
     verified_pay_to_by_network: out.not_in_catalog ? [] : out.verified_pay_to_by_network,
-  } as unknown as CheckSellerOutput;
+  };
+  return blocked as unknown as CheckSellerOutput;
 }
 
 export async function patchSameResourceListings(
@@ -104,8 +100,6 @@ export async function patchSameResourceListings(
 ): Promise<CheckSellerOutput> {
   if (siblingWallets.length === 0 || !out.same_resource_listings?.length) return out;
   const listSession = session ?? deps.manualListSession ?? new ManualListLookupSession();
-  const wallets = siblingWallets.map((row) => row.wallet);
-  await listSession.ensurePolicies(deps.apiKeyId, wallets);
   const blocked = new Set<string>();
   for (const row of siblingWallets) {
     if (await listSession.isSellerBlacklisted(deps.apiKeyId, [row.wallet])) blocked.add(row.record_url);
@@ -121,30 +115,21 @@ export async function patchSameResourceListings(
 
 type AltRow = { resourceUrl: string; network: string | null };
 
-export async function dropListedAlternatives<T extends AltRow>(
+export async function filterListedAlternatives<T extends AltRow>(
   deps: CheckSellerDeps,
   alternatives: readonly T[],
-  alternativeListWallets: readonly AlternativeListWallet[],
+  walletsByKey: ReadonlyMap<string, string>,
   session?: ManualListLookupSession,
 ): Promise<T[]> {
   if (alternatives.length === 0) return [...alternatives];
   const listSession = session ?? deps.manualListSession ?? new ManualListLookupSession();
-  const walletByUrl = new Map(alternativeListWallets.map((row) => [row.resourceUrl, row.wallet]));
-  for (const alt of alternatives) {
-    if (walletByUrl.has(alt.resourceUrl)) continue;
-    const resolved = deps.resolveForRoute
-      ? (await deps.resolveForRoute(alt.resourceUrl, alt.network ? { network: alt.network } : {})).result
-      : await deps.resolve(alt.resourceUrl, alt.network ? { network: alt.network } : {});
-    const address = resolved.resource?.payee_id ? parsePartyId(resolved.resource.payee_id)?.address ?? null : null;
-    const wallet = ethereumWalletForManualList(address);
-    if (wallet) walletByUrl.set(alt.resourceUrl, wallet);
-  }
-  const wallets = [...new Set(walletByUrl.values())];
-  await listSession.ensurePolicies(deps.apiKeyId, wallets);
   const kept: T[] = [];
   for (const alt of alternatives) {
-    const wallet = walletByUrl.get(alt.resourceUrl);
-    if (!wallet) continue;
+    const wallet = walletsByKey.get(alternativeListKey(alt.resourceUrl, alt.network));
+    if (!wallet) {
+      kept.push(alt);
+      continue;
+    }
     if (await listSession.isSellerBlacklisted(deps.apiKeyId, [wallet])) continue;
     kept.push(alt);
   }
@@ -158,15 +143,11 @@ async function applyEmbeddedManualList(
   alternativeListWallets: readonly AlternativeListWallet[],
   session: ManualListLookupSession,
 ): Promise<CheckSellerOutput> {
-  const embeddedWallets = [
-    ...siblingWallets.map((row) => row.wallet),
-    ...alternativeListWallets.map((row) => row.wallet),
-  ];
-  if (embeddedWallets.length > 0) {
-    await session.ensurePolicies(deps.apiKeyId, embeddedWallets);
-  }
   let result = await patchSameResourceListings(deps, out, siblingWallets, session);
-  const alts = await dropListedAlternatives(deps, result.alternatives ?? [], alternativeListWallets, session);
+  const walletsByKey = new Map(
+    alternativeListWallets.map((row) => [alternativeListKey(row.resourceUrl, row.network), row.wallet]),
+  );
+  const alts = await filterListedAlternatives(deps, result.alternatives ?? [], walletsByKey, session);
   if (alts.length !== (result.alternatives ?? []).length) {
     result = { ...result, alternatives: alts };
   }
@@ -187,17 +168,26 @@ export async function applyManualListToCheckSellerOutput(
   timing?: CheckSellerCacheTiming,
   embedded: ApplyManualListEmbedded = {},
 ): Promise<CheckSellerOutput> {
-  const siblingWallets = embedded.siblingWallets ?? [];
-  const alternativeListWallets = embedded.alternativeListWallets ?? [];
+  let siblingWallets = embedded.siblingWallets ?? [];
+  let alternativeListWallets = embedded.alternativeListWallets ?? [];
   const extra = deps.extraManualListWallets ?? [];
   const session = deps.manualListSession ?? new ManualListLookupSession();
 
   let base = out;
   if (out.recommendation === null || out.not_in_catalog) {
+    const warmupWallets = [...listWallets, ...extra, ...siblingWallets.map((row) => row.wallet), ...alternativeListWallets.map((row) => row.wallet)];
+    if (warmupWallets.length > 0) await session.ensurePolicies(deps.apiKeyId, warmupWallets);
     if (extra.length !== 0 && (await session.isSellerBlacklisted(deps.apiKeyId, extra))) {
       base = blockOutputWithoutDecide(out);
     }
   } else {
+    const warmupWallets = [
+      ...listWallets,
+      ...extra,
+      ...siblingWallets.map((row) => row.wallet),
+      ...alternativeListWallets.map((row) => row.wallet),
+    ];
+    if (warmupWallets.length > 0) await session.ensurePolicies(deps.apiKeyId, warmupWallets);
     const wallets = [...listWallets, ...extra];
     if (wallets.length > 0 && (await session.isSellerBlacklisted(deps.apiKeyId, wallets))) {
       const { checkSellerBundle } = await import("@/lib/mcp/tools");
@@ -207,6 +197,13 @@ export async function applyManualListToCheckSellerOutput(
         timing,
       );
       base = blocked.seller;
+      siblingWallets = blocked.siblingWallets;
+      alternativeListWallets = blocked.alternativeListWallets;
+      const embeddedWallets = [
+        ...siblingWallets.map((row) => row.wallet),
+        ...alternativeListWallets.map((row) => row.wallet),
+      ];
+      if (embeddedWallets.length > 0) await session.ensurePolicies(deps.apiKeyId, embeddedWallets);
     }
   }
   return applyEmbeddedManualList(deps, base, siblingWallets, alternativeListWallets, session);

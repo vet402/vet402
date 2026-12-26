@@ -17,7 +17,11 @@ import { classifyQuery } from "@/lib/resolve/classify";
 import type { CheckSellerOutput } from "@/lib/mcp/schemas";
 import { withWatchHint } from "@/lib/api/check-seller-watch-hint";
 import { CheckEndpointMismatchError, checkSellerBundle, type CheckSellerDeps } from "@/lib/mcp/tools";
-import { applyManualListToCheckSellerOutput } from "@/lib/api/check-seller-manual-list";
+import {
+  applyManualListToCheckSellerOutput,
+  type AlternativeListWallet,
+  type SiblingListWallet,
+} from "@/lib/api/check-seller-manual-list";
 import { isNoDataCacheError } from "@/lib/observatory/state-reads";
 import { keepAliveUntilSettled } from "@/lib/util/after-response";
 import { logServerErrorSafe } from "@/lib/util/log-safe";
@@ -78,9 +82,9 @@ export type CheckSellerCachedPayload = {
   /** 名簿照合用の受取先（小文字 0x）。応答には出さない。 */
   listWallets?: readonly string[];
   /** same_resource_listings の兄弟出品の受取先。応答には出さない。 */
-  siblingWallets?: readonly import("@/lib/api/check-seller-manual-list").SiblingListWallet[];
+  siblingWallets?: readonly SiblingListWallet[];
   /** alternatives の受取先。応答には出さない。 */
-  alternativeListWallets?: readonly import("@/lib/api/check-seller-manual-list").AlternativeListWallet[];
+  alternativeListWallets?: readonly AlternativeListWallet[];
 };
 
 export function isCheckSellerCachedReadFresh(
@@ -133,8 +137,8 @@ function payloadFromFresh(
 type NeutralCheck = {
   out: CheckSellerOutput;
   listWallets: readonly string[];
-  siblingWallets: readonly import("@/lib/api/check-seller-manual-list").SiblingListWallet[];
-  alternativeListWallets: readonly import("@/lib/api/check-seller-manual-list").AlternativeListWallet[];
+  siblingWallets: readonly SiblingListWallet[];
+  alternativeListWallets: readonly AlternativeListWallet[];
 };
 
 function neutralFromFreshRead(
@@ -191,8 +195,8 @@ const freshInflight = new Map<
       out: CheckSellerOutput;
       usageNetwork?: string;
       listWallets: readonly string[];
-      siblingWallets: readonly import("@/lib/api/check-seller-manual-list").SiblingListWallet[];
-      alternativeListWallets: readonly import("@/lib/api/check-seller-manual-list").AlternativeListWallet[];
+      siblingWallets: readonly SiblingListWallet[];
+      alternativeListWallets: readonly AlternativeListWallet[];
     }>;
     startedAt: string;
   }
@@ -248,8 +252,8 @@ async function readCheckSellerFresh(
   out: CheckSellerOutput;
   usageNetwork?: string;
   listWallets: readonly string[];
-  siblingWallets: readonly import("@/lib/api/check-seller-manual-list").SiblingListWallet[];
-  alternativeListWallets: readonly import("@/lib/api/check-seller-manual-list").AlternativeListWallet[];
+  siblingWallets: readonly SiblingListWallet[];
+  alternativeListWallets: readonly AlternativeListWallet[];
 }> {
   let usageNetwork: string | undefined;
   const wrapped: CheckSellerDeps = {

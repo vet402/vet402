@@ -14,7 +14,7 @@ import {
 import { decide, presentDecision, type DecisionResult } from "@/lib/decision/decide";
 import type { SellerFacts } from "@/lib/decision/types";
 import { getVerdictAlternativesIndexCached } from "@/lib/alternatives/cache";
-import { settledVerdictAlternativesOf, wantsVerdictAlternatives } from "@/lib/alternatives/pick";
+import { settledVerdictAlternativePicksOf, walletByAlternativeKey, wantsVerdictAlternatives } from "@/lib/alternatives/pick";
 import { ALTERNATIVE_CONFIRM_BUDGET_MS, productionAlternativeGate } from "@/lib/alternatives/confirm";
 import { getDb } from "@/lib/db/client";
 import { evaluateCallerPolicy, parseCallerPolicy, type CallerPolicyInput } from "@/lib/decision/caller-policy";
@@ -36,7 +36,7 @@ import { keylessDailyHttpGate } from "@/lib/keyless-daily/gate";
 import { OVERAGE_ROUTE_RESOURCE_DECISION, keylessDailyEnabled, overagePriceAtomic } from "@/lib/keyless-daily/config";
 import { isPaymentAuthorization } from "@/lib/keyless-daily/usage";
 import { mcpDeps } from "@/lib/mcp/deps";
-import { dropListedAlternatives } from "@/lib/api/check-seller-manual-list";
+import { filterListedAlternatives } from "@/lib/api/check-seller-manual-list";
 import type { CheckSellerDeps } from "@/lib/mcp/check-seller-deps";
 
 export { DECISION_KEYLESS_LIMIT };
@@ -301,7 +301,7 @@ async function executeResourceDecisionGet(
       try {
         const facts = result.facts as SellerFacts | undefined;
         const index = await getVerdictAlternativesIndexCached(getDb());
-        alternatives = await settledVerdictAlternativesOf(
+        const picks = await settledVerdictAlternativePicksOf(
           {
             recommendation: result.recommendation,
             observatoryId: result.subject?.observatory_id ?? null,
@@ -312,11 +312,19 @@ async function executeResourceDecisionGet(
           productionAlternativeGate,
           ALTERNATIVE_CONFIRM_BUDGET_MS,
         );
+        alternatives = picks.map((pick) => pick.alternative);
+        const walletsByKey = walletByAlternativeKey(picks);
+        if (alternatives.length > 0) {
+          await manualListSession.ensurePolicies(
+            apiKeyId,
+            [...new Set(walletsByKey.values())],
+          );
+        }
+        alternatives = await filterListedAlternatives(manualListDeps, alternatives, walletsByKey, manualListSession);
       } catch (error) {
         logServerErrorSafe("decision.alternatives", error);
         alternatives = [];
       }
-      alternatives = await dropListedAlternatives(manualListDeps, alternatives, []);
     }
     // inputShapeHash: a decision stored before 2026-12-06 has no key. null, never missing.
     const body: DecisionResult = { ...result, alternatives, inputShapeHash: result.inputShapeHash ?? null };

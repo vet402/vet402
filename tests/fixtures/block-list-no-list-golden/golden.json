@@ -1,5 +1,5 @@
 {
-  "originMainCommit": "2291d12bca5bf8c336778da121deb4e3292aaf2c",
+  "originMainCommit": "295d8c45d9e416337a23c12dca91a5e4f7805f1a",
   "resourceId": "48b2812b181434b5f507dd16978440e89c7ac4f4778123a871a1f38843894760",
   "url": "https://block-list-check.example/x",
   "mouths": {
@@ -112,7 +112,7 @@
       "record_url": "https://vet402.com/observatory/e/00000000-0000-4000-8000-000000000001",
       "diagnose_url": null,
       "method_url": "https://vet402.com/observatory/methodology",
-      "as_of": "2026-12-26T12:56:37.064Z",
+      "as_of": "2026-12-26T14:05:54.767Z",
       "truncated": false,
       "next_action": "Treat this as uncertain. The record is old or incomplete. Pay only under your own ceiling, or pick another URL.",
       "rules_version": "2026-12-25.1",
@@ -142,7 +142,7 @@
       "sdk_call": "safePay(\"https://block-list-check.example/x\", init, { account, maxUsd: 1 })",
       "record_url": "https://vet402.com/observatory/e/00000000-0000-4000-8000-000000000001",
       "method_url": "https://vet402.com/observatory/methodology",
-      "as_of": "2026-12-26T12:56:37.064Z",
+      "as_of": "2026-12-26T14:05:54.767Z",
       "rules_version": "2026-12-25.1"
     },
     "check": {
@@ -254,7 +254,7 @@
       "record_url": "https://vet402.com/observatory/e/00000000-0000-4000-8000-000000000001",
       "diagnose_url": null,
       "method_url": "https://vet402.com/observatory/methodology",
-      "as_of": "2026-12-26T12:56:37.064Z",
+      "as_of": "2026-12-26T14:05:54.767Z",
       "truncated": false,
       "next_action": "Treat this as uncertain. The record is old or incomplete. Pay only under your own ceiling, or pick another URL.",
       "rules_version": "2026-12-25.1",
@@ -294,12 +294,12 @@
             "text": "No paid test by vet402 has returned content from this URL so far."
           },
           "rules_version": "2026-12-25.1",
-          "as_of": "2026-12-26T12:56:37.064Z",
+          "as_of": "2026-12-26T14:05:54.767Z",
           "record_url": "https://vet402.com/observatory/e/00000000-0000-4000-8000-000000000001"
         }
       ],
       "count": 1,
-      "retrieved_at": "2026-12-26T12:56:37.092Z",
+      "retrieved_at": "2026-12-26T14:05:54.812Z",
       "rules_version": "2026-12-25.1",
       "documentation": "https://vet402.com/docs/api#endpoints"
     },
@@ -343,7 +343,7 @@
       "diagnose_url": null,
       "check_url": "https://vet402.com/api/v1/check?url=https%3A%2F%2Fblock-list-check.example%2Fx&method=GET",
       "rules_version": "2026-12-25.1",
-      "as_of": "2026-12-26T12:56:37.064Z",
+      "as_of": "2026-12-26T14:05:54.767Z",
       "alternatives": []
     },
     "decision_payer": {
@@ -376,8 +376,8 @@
         "tx_hash": null
       },
       "spending_halted": false,
-      "scoredAt": "2026-12-26T12:56:37.064Z",
-      "cacheExpiresAt": "2026-12-26T13:01:37.064Z",
+      "scoredAt": "2026-12-26T14:05:54.767Z",
+      "cacheExpiresAt": "2026-12-26T14:10:54.767Z",
       "disclaimer": "Scores are opinions; L0–L2 are measurement records. This is not credit assessment, KYC, sanctions screening, or certification.",
       "role": "payer",
       "payer": null,
@@ -552,8 +552,8 @@
         "tx_hash": null
       },
       "spending_halted": false,
-      "scoredAt": "2026-12-26T12:56:37.328Z",
-      "cacheExpiresAt": "2026-12-26T13:01:37.328Z",
+      "scoredAt": "2026-12-26T14:05:55.106Z",
+      "cacheExpiresAt": "2026-12-26T14:10:55.106Z",
       "disclaimer": "Scores are opinions; L0–L2 are measurement records. This is not credit assessment, KYC, sanctions screening, or certification.",
       "role": "payee",
       "payer": "eip155:8453:0x00000000000000000000000000000000000000bb",

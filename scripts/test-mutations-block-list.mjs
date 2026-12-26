@@ -87,15 +87,15 @@ const MUTATIONS = [
     id: "BL10",
     what: "代替候補の名簿フィルタを外す",
     file: "src/lib/api/check-seller-manual-list.ts",
-    find: "  const alts = await dropListedAlternatives(deps, result.alternatives ?? [], alternativeListWallets, session);",
+    find: "  const alts = await filterListedAlternatives(deps, result.alternatives ?? [], walletsByKey, session);",
     replace: "  /* MUTANT */ const alts = result.alternatives ?? [];",
   },
   {
     id: "BL11",
     what: "decision route の代替フィルタを外す",
     file: "src/app/api/v1/resources/[resourceId]/decision/route.ts",
-    find: "      alternatives = await dropListedAlternatives(manualListDeps, alternatives, []);",
-    replace: "      /* MUTANT alternatives filter */",
+    find: "        alternatives = await filterListedAlternatives(manualListDeps, alternatives, walletsByKey, manualListSession);",
+    replace: "        /* MUTANT alternatives filter */",
   },
   {
     id: "BL12",
@@ -118,6 +118,85 @@ const MUTATIONS = [
     file: "src/lib/api/keyless-check-route.ts",
     find: "    apiKeyId: apiKeyId ?? undefined,",
     replace: "    /* MUTANT apiKeyId */ apiKeyId: undefined,",
+  },
+  {
+    id: "BL15",
+    what: "0x でない代替を候補から落とす",
+    file: "src/lib/api/check-seller-manual-list.ts",
+    find: `    if (!wallet) {
+      kept.push(alt);
+      continue;
+    }`,
+    replace: `    if (!wallet) {
+      /* MUTANT */ continue;
+    }`,
+  },
+  {
+    id: "BL16",
+    what: "代替の鍵を URL だけにする",
+    file: "src/lib/alternatives/pick.ts",
+    find: `export function alternativeListKey(resourceUrl: string, network: string | null): string {
+  return \`\${resourceUrl}\\0\${network ?? ""}\`;
+}`,
+    replace: `export function alternativeListKey(resourceUrl: string, network: string | null): string {
+  /* MUTANT */ return resourceUrl;
+}`,
+  },
+  {
+    id: "BL17",
+    what: "network_unmatched で兄弟の受取先を載せない",
+    file: "src/lib/mcp/tools.ts",
+    find: `        [],
+        sameResourcePack.siblingWallets,
+        [],
+      );`,
+    replace: `        [],
+        /* MUTANT */ [],
+        [],
+      );`,
+  },
+  {
+    id: "BL18",
+    what: "通し直し後の代替に名簿を当てない",
+    file: "src/lib/api/check-seller-manual-list.ts",
+    find: `      siblingWallets = blocked.siblingWallets;
+      alternativeListWallets = blocked.alternativeListWallets;`,
+    replace: `      /* MUTANT */ void blocked.siblingWallets; void blocked.alternativeListWallets;`,
+  },
+  {
+    id: "BL19",
+    what: "payTo を公開の代替行に載せる",
+    file: "src/lib/alternatives/rank.ts",
+    find: `export function toVerdictAlternative(row: VerdictAlternativesIndexRow): VerdictAlternative {
+  return {
+    host: row.host,
+    resourceUrl: row.resourceUrl,
+    network: row.network,
+    deliveredCount: row.deliveredCount,
+    lastDeliveredAt: row.lastDeliveredAt,
+    inputShapeHash: row.inputShapeHash ?? null,
+  };
+}`,
+    replace: `export function toVerdictAlternative(row: VerdictAlternativesIndexRow): VerdictAlternative {
+  return {
+    host: row.host,
+    resourceUrl: row.resourceUrl,
+    network: row.network,
+    deliveredCount: row.deliveredCount,
+    lastDeliveredAt: row.lastDeliveredAt,
+    inputShapeHash: row.inputShapeHash ?? null,
+    /* MUTANT */ payTo: row.payTo,
+  } as VerdictAlternative;
+}`,
+  },
+  {
+    id: "BL20",
+    what: "名簿の読みを2回に割る",
+    file: "src/lib/api/check-seller-manual-list.ts",
+    find: "await session.ensurePolicies(deps.apiKeyId, warmupWallets);",
+    replace:
+      "/* MUTANT */ await session.ensurePolicies(deps.apiKeyId, warmupWallets.slice(0, Math.max(1, Math.ceil(warmupWallets.length / 2)))); await session.ensurePolicies(deps.apiKeyId, warmupWallets.slice(Math.max(1, Math.ceil(warmupWallets.length / 2))));",
+    replaceAll: true,
   },
 ];
 

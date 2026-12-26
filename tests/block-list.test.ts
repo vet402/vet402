@@ -269,14 +269,16 @@ test("applyManualListToCheckSellerOutput: drops blocklisted alternatives", async
     neutral as unknown as import("@/lib/mcp/schemas").CheckSellerOutput,
     [],
     undefined,
-    { siblingWallets: [], alternativeListWallets: [{ resourceUrl: altUrl, wallet: altWallet }] },
+    { siblingWallets: [], alternativeListWallets: [{ resourceUrl: altUrl, network: null, wallet: altWallet }] },
   );
   assert.equal(out.alternatives?.length, 0);
 });
 
 test("decision route applies manual list filtering to alternatives", () => {
   const src = readFileSync("src/app/api/v1/resources/[resourceId]/decision/route.ts", "utf8");
-  assert.match(src, /alternatives = await dropListedAlternatives\(manualListDeps, alternatives, \[\]\)/);
+  assert.match(src, /filterListedAlternatives\(manualListDeps, alternatives, walletsByKey, manualListSession\)/);
+  assert.doesNotMatch(src, /dropListedAlternatives/);
+  assert.doesNotMatch(src, /collectAlternativeListWallets/);
 });
 
 test("cache payload without listWallets is not treated as reusable", async () => {
@@ -371,6 +373,144 @@ test("mcp route: initialize and tools/list do not read api keys or manual lists"
     if (priorDb !== undefined) process.env.DATABASE_URL = priorDb;
     else delete process.env.DATABASE_URL;
   }
+});
+
+test("filterListedAlternatives keeps alternatives without an EVM pay_to", async () => {
+  const { filterListedAlternatives } = await import("@/lib/api/check-seller-manual-list");
+  const { mcpDeps } = await import("@/lib/mcp/deps");
+  const session = new ManualListLookupSession();
+  const solAlt = {
+    host: "sol.example",
+    resourceUrl: "https://sol.example/y",
+    network: "solana:mainnet",
+    deliveredCount: 2,
+    lastDeliveredAt: "2026-11-01T00:00:00.000Z",
+    inputShapeHash: null,
+  };
+  const kept = await filterListedAlternatives(
+    { ...mcpDeps(), apiKeyId: "k-sol", manualListSession: session },
+    [solAlt],
+    new Map(),
+    session,
+  );
+  assert.equal(kept.length, 1);
+  assert.equal(kept[0]?.resourceUrl, solAlt.resourceUrl);
+});
+
+test("check seller manual list module does not resolve alternatives by URL", () => {
+  const src = readFileSync("src/lib/api/check-seller-manual-list.ts", "utf8");
+  assert.doesNotMatch(src, /deps\.resolve/);
+  assert.doesNotMatch(src, /resolveForRoute/);
+  assert.doesNotMatch(src, /collectAlternativeListWallets/);
+  assert.doesNotMatch(src, /dropListedAlternatives/);
+});
+
+test("tools check path does not collect alternative wallets via resolve", () => {
+  const src = readFileSync("src/lib/mcp/tools.ts", "utf8");
+  assert.doesNotMatch(src, /collectAlternativeListWallets/);
+});
+
+test("manual list redo swaps in blocked bundle embedded wallets", () => {
+  const src = readFileSync("src/lib/api/check-seller-manual-list.ts", "utf8");
+  assert.match(src, /alternativeListWallets = blocked\.alternativeListWallets/);
+  assert.match(src, /siblingWallets = blocked\.siblingWallets/);
+});
+
+test("applyManualListToCheckSellerOutput: same URL different network drops only the listed one", async () => {
+  const { applyManualListToCheckSellerOutput } = await import("@/lib/api/check-seller-manual-list");
+  const { mcpDeps } = await import("@/lib/mcp/deps");
+  const session = new ManualListLookupSession();
+  const listed = "0x00000000000000000000000000000000000000d1";
+  session.seedPolicyForTest("k-net", listed, {
+    effective: "blacklist",
+    visible: "blacklist",
+    isGlobal: false,
+  });
+  session.seedPolicyForTest("k-net", "0x00000000000000000000000000000000000000d2", {
+    effective: "none",
+    visible: "none",
+    isGlobal: false,
+  });
+  const url = "https://same-url.example/z";
+  const neutral = {
+    recommendation: "WARN" as const,
+    not_in_catalog: false,
+    reason_codes: [] as string[],
+    reasons: [],
+    same_resource_listings: [],
+    alternatives: [
+      {
+        host: "same-url.example",
+        resourceUrl: url,
+        network: "eip155:8453",
+        deliveredCount: 1,
+        lastDeliveredAt: "2026-11-01T00:00:00.000Z",
+        inputShapeHash: null,
+      },
+      {
+        host: "same-url.example",
+        resourceUrl: url,
+        network: "eip155:1",
+        deliveredCount: 1,
+        lastDeliveredAt: "2026-11-02T00:00:00.000Z",
+        inputShapeHash: null,
+      },
+    ],
+  };
+  const out = await applyManualListToCheckSellerOutput(
+    { ...mcpDeps(), apiKeyId: "k-net", manualListSession: session },
+    { url: "https://example.test/x", method: "GET" },
+    neutral as unknown as import("@/lib/mcp/schemas").CheckSellerOutput,
+    [],
+    undefined,
+    {
+      siblingWallets: [],
+      alternativeListWallets: [
+        { resourceUrl: url, network: "eip155:8453", wallet: listed },
+        { resourceUrl: url, network: "eip155:1", wallet: "0x00000000000000000000000000000000000000d2" },
+      ],
+    },
+  );
+  assert.equal(out.alternatives?.length, 1);
+  assert.equal(out.alternatives?.[0]?.network, "eip155:1");
+});
+
+test("verdictAlternativePicksOf keeps payTo off the public alternative row", async () => {
+  const { verdictAlternativePicksOf } = await import("@/lib/alternatives/pick");
+  const { keysForListing } = await import("@/lib/alternatives/match");
+  const schema = { type: "object", properties: { input: { type: "object" } } };
+  const subjectUrl = "https://checked.example/x";
+  const altUrl = "https://alt.example/y";
+  const { schemaHash, categoryKey } = keysForListing(altUrl, schema);
+  const picks = verdictAlternativePicksOf(
+    {
+      recommendation: "WARN",
+      observatoryId: "subj",
+      resourceUrl: subjectUrl,
+      declaredSchema: schema,
+    },
+    {
+      asOf: "2026-12-01T00:00:00.000Z",
+      windowDays: 30,
+      rows: [
+        {
+          endpointId: "alt-1",
+          host: "alt.example",
+          resourceUrl: altUrl,
+          network: "eip155:8453",
+          deliveredCount: 3,
+          lastDeliveredAt: "2026-11-20T00:00:00.000Z",
+          recommendation: "ALLOW",
+          schemaHash,
+          categoryKey,
+          inputShapeHash: null,
+          payTo: "0x0000000000000000000000000000000000000abc",
+        },
+      ],
+    },
+  );
+  assert.equal(picks.length, 1);
+  assert.ok(!("payTo" in picks[0]!.alternative));
 });
 
 test("lookupManualListPoliciesBatch throws when database client is missing", async () => {
