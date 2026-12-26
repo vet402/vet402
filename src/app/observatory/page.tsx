@@ -82,7 +82,6 @@ export default async function ObservatoryPage({
   // 2026-09-02 UX 監査: 既定表示の上位 20 行が全部 unverified（登録の 84%）で、初見の人が
   // 「測れていない製品」と読んだ。判定ごとの件数を表の直上に出し、1 クリックで絞れるようにする。
   const statsRead = await readPublicRecords(() => getObservatoryStatsCached());
-  const statsUnread = !statsRead.ok;
   const stats = statsRead.ok ? statsRead.value : null;
   const totalPages = Math.max(1, Math.ceil(overview.totalEndpoints / overview.pageSize));
   const page = overview.page;

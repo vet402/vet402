@@ -5,7 +5,8 @@ import { getSellerBoardCached } from "@/lib/sellers/cached";
 import { FixFirstBoardClient } from "@/components/site/sellers/FixFirstBoardClient";
 import { FixFirstPreview } from "@/components/site/sellers/FixFirstPreview";
 import TrackView from "@/components/site/TrackView";
-import { readPublicLedger } from "@/lib/public/records-read";
+import { readPublicRecords } from "@/lib/public/records-read";
+import { RecordsUnreadNotice } from "@/components/site/RecordsUnreadNotice";
 
 /**
  * /sellers/fix-first — the Base listings whose latest purchase did not deliver, grouped by kind of
@@ -16,7 +17,8 @@ export const dynamic = "force-dynamic";
 
 // 2026-09-29 第2巡: 表題に「いつの結果か」の日付（最新の試行の UTC の日付・一覧のキャッシュから）。
 export async function generateMetadata(): Promise<Metadata> {
-  const { data: day } = await readPublicLedger(() => getSellerBoardCached().then((b) => boardAsOfDay(b)));
+  const dayRead = await readPublicRecords(() => getSellerBoardCached().then((b) => boardAsOfDay(b)));
+  const day = dayRead.ok ? dayRead.value : null;
   return pageMetadata({
     title: day ? `What to fix first (x402 on Base), as of ${day}` : "What to fix first (x402 on Base)",
     description:
@@ -28,11 +30,18 @@ export async function generateMetadata(): Promise<Metadata> {
 }
 
 export default async function FixFirstPage() {
-  const { data: board, unread: boardUnread } = await readPublicLedger(() => getSellerBoardCached());
+  const boardRead = await readPublicRecords(() => getSellerBoardCached());
+  const board = boardRead.ok ? boardRead.value : null;
+  const boardUnread = !boardRead.ok;
   return (
     <main className="px-4 pt-8 pb-4 sm:px-6 md:px-8 md:pt-12">
       <TrackView event="fix_first_open" />
-      {board ? (
+      {boardUnread ? (
+        <article className="sheet sheet-wide">
+          <h1 className="page-title mt-8">What to fix first (Base)</h1>
+          <RecordsUnreadNotice className="doc-p" />
+        </article>
+      ) : board ? (
         <FixFirstPreview board={board} />
       ) : (
         <article id="fix-first-ssr" className="sheet sheet-wide" aria-busy="true">

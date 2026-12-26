@@ -1,4 +1,4 @@
-import { PUBLIC_RECORDS_UNREAD_COPY } from "@/lib/public/records-read";
+import { PUBLIC_RECORDS_UNREAD_COPY } from "@/lib/public/records-read-copy";
 
 /** 台帳を読めなかった区画だけに置く。件数・表・No … と並べない。 */
 export function RecordsUnreadNotice({ className }: { className?: string }) {

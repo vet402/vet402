@@ -51,7 +51,6 @@ function fmt(n: number): string {
 export default async function X402StatisticsPage() {
   const nonce = (await headers()).get("x-nonce") ?? undefined;
   const statsRead = await readPublicRecords(() => getObservatoryStatsCached());
-  const statsUnread = !statsRead.ok;
   const stats = statsRead.ok ? statsRead.value : null;
   const live = statsRead.ok;
   const readAt = stats?.readAt ?? null;

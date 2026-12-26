@@ -1,7 +1,6 @@
-## 2026-12-26 audit-screens
+## 2026-12-26 audit-screens-r2
 
-- 公開頁の台帳読みを `readPublicRecords` / `readPublicLedger` と `RecordsUnreadNotice` に寄せ、読めないときに 0 件・空表に見えないようにした（条件 2 の固定文）。
-- `/approve/<id>` は DB 無し・読めないとき 404 にせず、本当に無い id だけ 404。
-- PasteCheck の form に `GET /check?url=`。MCP `fitBudget` から `reason_codes` を落とさない。OG 禁止語はホスト名を除いて判定。
-- async 202 final failed の公開文を `delivery.ts` / `fix-modes.ts` と揃えた（文 9・10）。
-- 関門: `tests/audit-screens.test.ts`（公開 page の catch パターン除外表・固定文・PasteCheck・OG・MCP 予算）。変異: `scripts/test-mutations-audit-screens.mjs` 1〜5。
+- `readPublicRecords` / `readPublicRecordsRevalidated` / `readPublicRecordsOrThrow` と `RecordsUnreadNotice` に統一。`logServerErrorSafe`、ルート `app/error.tsx`（条件2）、`DocErrorPanel` の台帳失敗モード。
+- `/agent`・`/payee`・`/decisions`・`/sellers/fix-first`・`/ja`・`/x402` ほか: 読めないとき「未登録」「0件」に見せず条件2。装飾の indexable 読みは除外表のまま。
+- 文9・10: `ASYNC_202_FINAL_FAILED_COUNTING_NOTE` を r2 固定文に。PasteCheck 503 は `Try again shortly.`（条件2文は使わない）。
+- `briefs/audit-screens.design.md` 削除。試験: `tests/audit-screens.test.ts`（HTML・catch・再検証 throw）、変異 1〜8。paste: `tests/home-paste-check-u1.test.ts` の 503 期待を戻した。

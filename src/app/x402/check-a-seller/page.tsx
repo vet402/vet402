@@ -30,7 +30,6 @@ export const revalidate = 300;
 export default async function CheckSellerPage() {
   const nonce = (await headers()).get("x-nonce") ?? undefined;
   const statsRead = await readPublicRecords(() => getObservatoryStatsCached());
-  const statsUnread = !statsRead.ok;
   const stats = statsRead.ok ? statsRead.value : null;
   const readAt = stats?.readAt ?? null;
   const faq = checkASellerFaq(stats?.l1 ?? null, readAt);

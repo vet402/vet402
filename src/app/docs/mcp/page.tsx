@@ -81,7 +81,6 @@ export default async function McpDocsPage() {
   const nonce = (await headers()).get("x-nonce") ?? undefined;
   // 2026-11-30 AI citation (Q5): the answer sentence under the title, FAQPage, and the ledger counts with their read time.
   const statsRead = await readPublicRecords(() => getObservatoryStatsCached());
-  const statsUnread = !statsRead.ok;
   const stats = statsRead.ok ? statsRead.value : null;
   const faq = mcpDocsFaq(stats?.l1 ?? null, stats?.readAt ?? null);
   const paidCheck = mcpCheckRateLimitedNextStep();

@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import { readPublicRecords } from "@/lib/public/records-read";
+import { RecordsUnreadNotice } from "@/components/site/RecordsUnreadNotice";
 import Link from "next/link";
 import { homeLedgerOf } from "@/components/site/HomeLedger";
 import { getObservatoryStatsCached } from "@/lib/observatory/cached-reads";
@@ -83,9 +84,9 @@ export default async function JaPage() {
               と同じ集計です。
             </p>
           </section>
-        ) : (
-          <p className="text-brand-lift">台帳の数値は現在読み取れません。</p>
-        )}
+        ) : statsUnread ? (
+          <RecordsUnreadNotice />
+        ) : null}
 
         <section aria-labelledby="ja-start">
           <h2 id="ja-start" className="font-[family-name:var(--font-display)] text-[1.25rem] font-semibold text-brand-deep">

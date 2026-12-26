@@ -28,7 +28,6 @@ export const metadata: Metadata = {
 export default async function WaysToCheckSellerPage() {
   const nonce = (await headers()).get("x-nonce") ?? undefined;
   const statsRead = await readPublicRecords(() => getObservatoryStatsCached());
-  const statsUnread = !statsRead.ok;
   const stats = statsRead.ok ? statsRead.value : null;
   const article = articleJsonLd({
     headline: H1,

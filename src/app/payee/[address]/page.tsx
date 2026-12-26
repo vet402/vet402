@@ -16,6 +16,8 @@ import CodeBlock from "@/components/docs/CodeBlock";
 import { getAddress } from "viem";
 import { SITE_URL } from "@/lib/site-url";
 import { PUBLIC_SCORE_DEPRECATED_NOTE } from "@/lib/scoring/public-score-ui-copy";
+import { readPublicRecords } from "@/lib/public/records-read";
+import { RecordsUnreadNotice } from "@/components/site/RecordsUnreadNotice";
 
 // Claim payee_score_deprecated_note: This 0 to 100 score was deprecated in September 2026. New integrations use GET /api/v1/check?url= and GET /api/v1/resources/{resourceId}/decision.
 
@@ -87,19 +89,21 @@ export default async function PayeePage({
   }
 
   const db = getDb();
-  let entry: { name: string; url: string | null; verifiedAt: Date | null } | null = null;
-  if (db) {
-    try {
-      const rows = await db
-        .select()
-        .from(verifiedPayees)
-        .where(eq(verifiedPayees.wallet, wallet))
-        .limit(1);
-      if (rows[0]) entry = { name: rows[0].name, url: rows[0].url, verifiedAt: rows[0].verifiedAt };
-    } catch {
-      entry = null;
-    }
-  }
+  type PayeeEntry = { name: string; url: string | null; verifiedAt: Date | null };
+  const identityRead = db
+    ? await readPublicRecords(async () => {
+        const rows = await db
+          .select()
+          .from(verifiedPayees)
+          .where(eq(verifiedPayees.wallet, wallet))
+          .limit(1);
+        if (!rows[0]) return null;
+        const row = rows[0];
+        return { name: row.name, url: row.url, verifiedAt: row.verifiedAt } satisfies PayeeEntry;
+      })
+    : ({ ok: false as const } as const);
+  const identityUnread = !identityRead.ok;
+  const entry: PayeeEntry | null = identityRead.ok ? identityRead.value : null;
 
   let score: {
     value: number;
@@ -307,7 +311,9 @@ export default async function PayeePage({
           <p className="doc-note mt-3 max-w-[60ch]">{decision.gloss}</p>
         </section>
 
-        {entry ? (
+        {identityUnread ? (
+          <RecordsUnreadNotice className="doc-p mt-8" />
+        ) : entry ? (
           <div className="mt-8 border-l-[3px] border-brand-deep bg-ground px-5 py-4">
             <p className="text-brand-deep">{entry.name}</p>
             <p className="mt-2 text-[0.8125rem] text-brand">

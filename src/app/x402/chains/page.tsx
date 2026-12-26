@@ -38,7 +38,6 @@ function rowFor(chain: string, rows: L1ChainStats[]): L1ChainStats | undefined {
 export default async function ChainsHubPage() {
   const nonce = (await headers()).get("x-nonce") ?? undefined;
   const statsRead = await readPublicRecords(() => getObservatoryStatsCached());
-  const statsUnread = !statsRead.ok;
   const stats = statsRead.ok ? statsRead.value : null;
   const rows = stats?.l1.byChain ?? [];
   const readable = rows.length > 0;

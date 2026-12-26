@@ -403,7 +403,7 @@ test("not_in_catalog and 503 and 429 messages", async () => {
   assert.match(dom.window.document.body.textContent ?? "", /Ask vet402 to test this seller/);
 
   await submit("https://api.example.com/fail503");
-  assert.match(dom.window.document.body.textContent ?? "", /could not read its records/);
+  assert.match(dom.window.document.body.textContent ?? "", /Try again shortly/);
 
   await submit("https://api.example.com/rate429");
   assert.match(dom.window.document.body.textContent ?? "", /Too many checks/);
@@ -457,7 +457,7 @@ test("rendered reason copy and REASON_TEXT have no semicolons", async () => {
     `Paste a full https URL, for example https://horizonpulse.dev/api/market/quote.`,
     "vet402 looks up https links. Paste one that starts with https://.",
     "Too many checks from this network. Try again in a minute.",
-    "vet402 could not read its records just now. Reload this page in a minute.",
+    "Try again shortly.",
     "vet402 has no purchase record for this URL.",
     "Alternatives could not be read just now.",
     "Checking",

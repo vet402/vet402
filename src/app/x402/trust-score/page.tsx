@@ -34,7 +34,6 @@ function fmt(n: number): string {
 export default async function TrustScorePage() {
   const nonce = (await headers()).get("x-nonce") ?? undefined;
   const statsRead = await readPublicRecords(() => getObservatoryStatsCached());
-  const statsUnread = !statsRead.ok;
   const stats = statsRead.ok ? statsRead.value : null;
   const live = stats !== null && stats.l1.attempts > 0;
   const readAt = stats?.readAt;

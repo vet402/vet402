@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
-import { readPublicRecords } from "@/lib/public/records-read";
+import { readPublicRecordsRevalidated } from "@/lib/public/records-read";
+import { RecordsUnreadNotice } from "@/components/site/RecordsUnreadNotice";
 import Link from "next/link";
 import { headers } from "next/headers";
 import { GUIDE_CHAINS } from "@/components/site/x402-guides";
@@ -60,8 +61,7 @@ const SCHEME_NOTE =
 
 export default async function X402PillarPage() {
   const nonce = (await headers()).get("x-nonce") ?? undefined;
-  const statsRead = await readPublicRecords(() => getObservatoryStatsCached());
-  const statsUnread = !statsRead.ok;
+  const statsRead = await readPublicRecordsRevalidated(() => getObservatoryStatsCached());
   const stats = statsRead.ok ? statsRead.value : null;
   const live = statsRead.ok;
   const awaiting = stats?.l1.awaitingReread ?? 0;
@@ -118,7 +118,7 @@ export default async function X402PillarPage() {
                 Ledger read <time dateTime={stats.readAt}>{stats.readAt.slice(0, 16).replace("T", " ")} UTC</time>
               </span>
             ) : (
-              <span>Ledger unread</span>
+              <RecordsUnreadNotice className="!text-[0.8125rem]" />
             )}
           </div>
           <div className="page-meta-col">
@@ -334,15 +334,7 @@ export default async function X402PillarPage() {
             </p>
           </>
         ) : (
-          <p className="doc-p">
-            Live figures are unavailable right now. The state API is at{" "}
-            {/* API route, not a page: a plain anchor avoids an RSC prefetch that answers 400. */}
-            {/* eslint-disable-next-line @next/next/no-html-link-for-pages */}
-            <a href="/api/v1/observatory/state" className="doc-link">
-              /api/v1/observatory/state
-            </a>
-            .
-          </p>
+          <RecordsUnreadNotice className="doc-p" />
         )}
 
         <h2 className="sec-head mt-8">

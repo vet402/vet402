@@ -52,7 +52,6 @@ export const revalidate = 300;
 export default async function RefundsPage() {
   const nonce = (await headers()).get("x-nonce") ?? undefined;
   const statsRead = await readPublicRecords(() => getObservatoryStatsCached());
-  const statsUnread = !statsRead.ok;
   const stats = statsRead.ok ? statsRead.value : null;
   const live = stats !== null && stats.l1.settled > 0 && stats.readAt;
   const readAt = stats?.readAt ?? null;
