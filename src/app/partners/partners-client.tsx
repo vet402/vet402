@@ -26,7 +26,7 @@ export default function PartnersClient() {
   if (state === "done") {
     return (
       <p className="mt-6 max-w-[62ch] font-semibold text-brand-deep" aria-live="polite">
-        Received. No automated emails follow: a human reads this list.
+        Recorded. No automated emails follow: a human reads this list.
       </p>
     );
   }

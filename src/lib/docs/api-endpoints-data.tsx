@@ -1149,9 +1149,9 @@ allow:
   {
     method: "POST",
     path: "/api/v1/waitlist",
-    note: "Store an email and an interest of premium_data, design_partner, other, seller_plan, risk_data, seller_retest, or seller_watch. An optional host is a listing hostname of at most 253 characters, stored at the start of note. seller_retest and seller_watch require host. One request of each kind is kept per email address, and a second one from the same address is not added. This route sends no mail and takes no payment. Key-less. 5 requests per minute per IP.",
+    note: "Store an email and an interest of premium_data, design_partner, other, seller_plan, risk_data, seller_retest, or seller_watch. An optional host is a listing hostname of at most 253 characters, stored at the start of note. seller_retest and seller_watch require host. This route sends no mail and takes no payment. Key-less. 5 requests per minute per IP.",
     request: `{ "email": "person@example.com", "interest": "premium_data" }`,
-    response: `HTTP 201 when received, also when an earlier request of the same kind from the same address is already kept.`,
+    response: `HTTP 201 when recorded.`,
   },
   {
     method: "GET",

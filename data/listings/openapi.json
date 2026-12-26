@@ -21233,7 +21233,7 @@
     },
     "/api/v1/waitlist": {
       "post": {
-        "description": "Stores an email + interest. Sends nothing — no automated emails; a\nhuman reads the list. One request of each kind is kept per email address:\na second one from the same address is not added and gets the same 201.\nPaid surfaces stay off until the economic-\ncapture gates (docs/economic-capture-design.md §5) are passed. 5/min.\n",
+        "description": "Stores an email + interest. Sends nothing — no automated emails; a\nhuman reads the list. Paid surfaces stay off until the economic-\ncapture gates (docs/economic-capture-design.md §5) are passed. 5/min.\n",
         "operationId": "joinWaitlist",
         "requestBody": {
           "content": {
@@ -21277,7 +21277,7 @@
         },
         "responses": {
           "201": {
-            "description": "Received. An earlier request of the same kind from the same address is kept."
+            "description": "Recorded"
           },
           "400": {
             "$ref": "#/components/responses/BadRequest"
