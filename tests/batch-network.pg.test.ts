@@ -1,7 +1,7 @@
 // batch-network: GET /api/v1/check?network= と POST /api/v1/check/batch の出品選択の一致（設計の表）。
 // Run: dropdb --if-exists vouch_bnet; createdb -T vouch_test vouch_bnet
 // TEST_DATABASE_URL=postgres://localhost/vouch_bnet npx tsx --test --test-force-exit --test-concurrency=1 tests/batch-network.pg.test.ts
-import { test } from "node:test";
+import { after, test } from "node:test";
 import assert from "node:assert/strict";
 import { assertTestDatabaseIsNotProduction } from "./helpers/pg-test-guard";
 import { handleCheck } from "@/lib/api/check-handler";
@@ -45,6 +45,16 @@ if (!TEST_DB) {
 } else {
   assertTestDatabaseIsNotProduction(TEST_DB);
   process.env.DATABASE_URL = TEST_DB;
+
+  // CI は全部の DB 試験を1つの DB で続けて走らせる。行を残さない。
+  after(async () => {
+    const { getDb } = await import("@/lib/db/client");
+    const { sql } = await import("drizzle-orm");
+    const db = getDb()!;
+    await db.execute(sql`TRUNCATE x402_endpoints, customer_lists, decision_usage_daily, api_usage RESTART IDENTITY CASCADE`);
+    await db.execute(sql`DELETE FROM api_keys WHERE id = ${BATCH_KEY_ID}::uuid OR user_id = ${OWNER}::uuid`);
+    await db.execute(sql`DELETE FROM accounts WHERE id = ${OWNER}::uuid`);
+  });
 
   async function seedPairAndSolo() {
     const { getDb } = await import("@/lib/db/client");
