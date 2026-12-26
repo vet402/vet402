@@ -11,7 +11,7 @@
   "src/app/connect/page.tsx": "2026-12-25",
   "src/app/connect/trade-dispute/page.tsx": "2026-11-16",
   "src/app/corrections/page.tsx": "2026-12-26",
-  "src/app/dashboard/billing/page.tsx": "2026-12-09",
+  "src/app/dashboard/billing/page.tsx": "2026-12-26",
   "src/app/dashboard/buyer/page.tsx": "2026-11-13",
   "src/app/dashboard/integrations/page.tsx": "2026-12-09",
   "src/app/dashboard/keys/page.tsx": "2026-12-25",
