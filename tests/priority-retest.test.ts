@@ -732,7 +732,8 @@ test("A3 GET ?id= reads one request: status, closed_at, refund_by, the evidence 
   assert.equal((await handlePriorityRetestStatus(get("?id=00000000-0000-4000-8000-0000000000d2"), { db })).status, 404);
   // The route serves GET (and HEAD), and the POST answer carries the id.
   const route = readFileSync("src/app/api/v1/sellers/priority-retest/route.ts", "utf8");
-  assert.match(route, /export async function GET\(request: NextRequest\) \{\n  return handlePriorityRetestStatus\(request\);/);
+  // Paused: the handler answers directly. Open: the same handler answers, wrapped for browsers.
+  assert.match(route, /export async function GET\(request: NextRequest\) \{\n  if \(PRIORITY_RETEST_PAUSED\) return handlePriorityRetestStatus\(request\);\n  return withPaidCors\(request, \(\) => handlePriorityRetestStatus\(request\)\);\n\}/);
   const { db: fdb } = fakeDb();
   const { deps } = intakeDeps(fdb);
   const paid = await (await handlePriorityRetest(post({ url: LISTING }, await signedPayment()), deps)).json();

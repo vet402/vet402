@@ -50,10 +50,10 @@ const MUTATIONS = [
   },
   {
     id: "PB06",
-    file: "src/app/api/v1/paid/check/route.ts",
-    find: 'return paidCorsOptionsResponse("GET, HEAD, OPTIONS");',
+    file: "src/lib/api/paid-cors.ts",
+    find: "export function paidCorsOptionsResponse(allowMethods: string): Response {\n",
     replace:
-      'return new Response(null, { status: 200, headers: { "Access-Control-Allow-Origin": "*" } }); /* MUTATION PB06 */',
+      "export function paidCorsOptionsResponse(allowMethods: string): Response {\n  void import(\"@/lib/api/public-route\").then((m) => m.publicRateLimit(new NextRequest(\"https://vet402.com/api/v1/paid/check\"), \"pay-browser-options\", 1, 60_000)); /* MUTATION PB06 */\n",
   },
   {
     id: "PB07",

@@ -43,7 +43,8 @@ export async function POST(request: NextRequest) {
 }
 
 export async function GET(request: NextRequest) {
-  return handlePriorityRetestStatus(request);
+  if (PRIORITY_RETEST_PAUSED) return handlePriorityRetestStatus(request);
+  return withPaidCors(request, () => handlePriorityRetestStatus(request));
 }
 
 export const HEAD = headFromGet(GET);

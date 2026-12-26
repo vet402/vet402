@@ -2,6 +2,7 @@
 // Run: env -u DATABASE_URL npx tsx --test --test-concurrency=2 tests/pay-browser.test.ts
 import { test, beforeEach, afterEach } from "node:test";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { NextRequest } from "next/server";
 import { privateKeyToAccount, generatePrivateKey } from "viem/accounts";
 import { b64json, type BasePaymentPayload } from "@/lib/x402/base-usdc";
@@ -222,4 +223,31 @@ test("docs x402-integration lists cross-origin paid routes", async () => {
   assert.match(md, /cross-origin browser requests/);
   assert.match(md, /\/api\/v1\/paid\/check/);
   assert.match(md, /\/api\/v1\/paid\/find/);
+});
+
+test("priority-retest GET and HEAD use paid CORS only while open", () => {
+  const src = readFileSync("src/app/api/v1/sellers/priority-retest/route.ts", "utf8");
+  const getFn = src.slice(src.indexOf("export async function GET"), src.indexOf("export const HEAD"));
+  assert.match(getFn, /if \(PRIORITY_RETEST_PAUSED\) return handlePriorityRetestStatus\(request\);/);
+  assert.match(getFn, /return withPaidCors\(request, \(\) => handlePriorityRetestStatus\(request\)\);/);
+  assert.match(src, /export const HEAD = headFromGet\(GET\);/); // HEAD answers with GET's headers
+  const postFn = src.slice(src.indexOf("export async function POST"), src.indexOf("export async function GET"));
+  assert.match(postFn.slice(0, postFn.indexOf("withPaidCors")), /status: 503/);
+});
+
+test("OPTIONS does not touch rate limit, usage, db, or settlement", () => {
+  const slice = (file: string, start: string, end: string) => {
+    const src = readFileSync(file, "utf8");
+    const i = src.indexOf(start);
+    const j = src.indexOf(end, i + start.length);
+    assert.ok(i >= 0 && j > i, `${file} ${start}`);
+    return src.slice(i, j);
+  };
+  for (const fn of [
+    slice("src/lib/api/paid-cors.ts", "export function paidCorsOptionsResponse", "export async function withPaidCors"),
+    slice("src/app/api/v1/check/route.ts", "export async function OPTIONS", "const __disallowed"),
+    slice("src/app/api/v1/sellers/priority-retest/route.ts", "export function OPTIONS", "const methodNotAllowed"),
+  ]) {
+    assert.doesNotMatch(fn, /publicRateLimit|recordPaidClientUsage|getDb|settlePayment|verifyPayment/);
+  }
 });
