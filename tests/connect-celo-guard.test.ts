@@ -115,8 +115,10 @@ test("the monthly count and the verdict words come from their sources", () => {
   assert.doesNotMatch(read("src/lib/connect/celo-guard.ts"), /\b3,?000\b/);
   for (const word of ["ALLOW", "BLOCK"] as const) assert.ok(celo.CONNECT_CELO_VERDICTS.includes(VERDICT_DOCS[word]));
   // The hook on this page lets a WARN pay, so the page must not repeat the sentence about guards that refuse one.
-  assert.ok(VERDICT_DOCS.WARN.endsWith(" The SDK and the middleware refuse a WARN unless you opt out."), "WARN doc changed: recheck the Celo section");
-  assert.ok(celo.CONNECT_CELO_VERDICTS.includes(VERDICT_DOCS.WARN.replace(" The SDK and the middleware refuse a WARN unless you opt out.", "")));
+  const warnGuard =
+    " The SDK and the request middleware refuse a WARN unless you opt out. The facilitator wrapper lets it through.";
+  assert.ok(VERDICT_DOCS.WARN.endsWith(warnGuard), "WARN doc changed: recheck the Celo section");
+  assert.ok(celo.CONNECT_CELO_VERDICTS.includes(VERDICT_DOCS.WARN.replace(warnGuard, "")));
   assert.doesNotMatch(celo.CONNECT_CELO_VERDICTS, /refuse a WARN/);
   assert.match(celo.CONNECT_CELO_VERDICTS, /lets a WARN pay only when vet402 has delivered terms that match the chosen option\./);
   assert.match(celo.CONNECT_CELO_PASSES, /onUnknown: "refuse" or onLookupError: "refuse"/);

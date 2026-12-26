@@ -3,6 +3,7 @@ import { getClientIp } from "@/lib/api/client-ip";
 import { consumeIpRateLimit, ipRateLimitHeaders } from "@/lib/api/ip-rate-limit";
 import { endpointHasL0Probe, endpointL0OfferBadge } from "@/lib/badge/l0-offer-badge";
 import { endpointReceiptBadge, renderReceiptBadgeSvg } from "@/lib/badge/receipt-badge";
+import { unreadReceiptBadgeResponse } from "@/lib/badge/unread-badge-response";
 import { getEndpointL0BadgeSummary, getEndpointPurchases } from "@/lib/observatory/reader";
 import { publicProbeWord } from "@/lib/observatory/l0-verdict";
 import { getDb } from "@/lib/db/client";
@@ -138,9 +139,8 @@ export async function GET(
     );
   } catch (error) {
     logServerErrorSafe("badge_endpoint", error);
-    const badge = endpointReceiptBadge({ attemptCount: 0, settledCount: 0 });
     scheduleBadgeFetch(request.headers.get("referer"), "endpoint");
-    return svgResponse(renderReceiptBadgeSvg(badge), "public, max-age=60");
+    return unreadReceiptBadgeResponse();
   }
 }
 const __disallowed = exportDisallowedMethodHandlers(["GET"]);

@@ -4,6 +4,7 @@ import { consumeIpRateLimit, ipRateLimitHeaders } from "@/lib/api/ip-rate-limit"
 import { getCheckSellerCached } from "@/lib/api/check-seller-cache";
 import { parseListingNetworkQuery } from "@/lib/answer/network-query";
 import { endpointReceiptBadge, renderReceiptBadgeSvg } from "@/lib/badge/receipt-badge";
+import { unreadReceiptBadgeResponse } from "@/lib/badge/unread-badge-response";
 import { scheduleBadgeFetch } from "@/lib/badge/fetch-stats";
 import {
   endpointIdFromRecordUrl,
@@ -90,7 +91,7 @@ export async function GET(request: NextRequest) {
     logServerErrorSafe("badge_listing", error);
     if (target === "badge") {
       scheduleBadgeFetch(request.headers.get("referer"), "endpoint");
-      return notMeasured();
+      return unreadReceiptBadgeResponse();
     }
     return NextResponse.json({ error: "temporarily_unavailable" }, { status: 503 });
   }

@@ -77,7 +77,7 @@ export function decideHalt(probe: HaltProbe): HaltVerdict {
     case "unreachable":
       return {
         halted: true,
-        reason: clip(`halt_flag_unreadable: ${probe.detail}`),
+        reason: "halt_flag_unreadable",
         source: "unreachable",
       };
   }

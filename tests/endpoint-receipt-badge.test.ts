@@ -12,6 +12,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
   endpointReceiptBadge,
+  endpointReceiptBadgeUnread,
   RECEIPT_BADGE_HEIGHT,
   renderReceiptBadgeSvg,
 } from "@/lib/badge/receipt-badge";
@@ -28,6 +29,12 @@ test("an endpoint with no paid attempts says 'not yet measured', never 0/0", () 
   const b = endpointReceiptBadge({ attemptCount: 0, settledCount: 0 });
   assert.equal(b.label, "not yet measured");
   assert.doesNotMatch(b.label, /0\/0|0%/);
+});
+
+test("unread state says record unavailable, not not yet measured", () => {
+  const b = endpointReceiptBadgeUnread();
+  assert.equal(b.label, "record unavailable");
+  assert.doesNotMatch(b.label, /not yet measured/i);
 });
 
 test("all-settled and none-settled are both stated plainly (no colour-coding of good/bad)", () => {
