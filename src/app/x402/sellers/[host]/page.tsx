@@ -31,6 +31,8 @@ import { TableScroll } from "@/components/site/TableScroll";
 import { WatchSellersInterest } from "@/components/site/sellers/WatchSellersInterest";
 import { SellerPlanLine, type SellerPlanLineOffer } from "@/components/site/SellerPlanLine";
 import { readSellerPlanHostStatus } from "@/lib/sellers/seller-plan-status";
+// 読めない時は /sellers/<host> へ送る。その頁が「読めなかった」と書く。
+import { readDecoration } from "@/lib/public/records-read";
 
 type Props = { params: Promise<{ host: string }> };
 
@@ -43,12 +45,12 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const host = parseSellerHostParam(raw);
   if (!host) notFound();
   const [allowed, indexHosts] = await Promise.all([
-    getReputationHostsCached().catch(() => null),
-    getIndexableSellerHostsCached().catch(() => [] as string[]),
+    readDecoration(() => getReputationHostsCached(), null),
+    readDecoration(() => getIndexableSellerHostsCached(), [] as string[]),
   ]);
   if (!allowed?.includes(host)) redirect(sellerPath(host));
   const indexable = indexHosts.includes(host);
-  const detail = await getSellerDetailCached(host).catch(() => null);
+  const detail = await readDecoration(() => getSellerDetailCached(host), null);
   // 2026-11-24 SEO: the stale headline ("... Latest delivery is older than 30 days") made titles of
   // 90+ characters that search engines cut. The H1 keeps the full sentence. The title keeps the
   // question and only the word "still" for the stale case.
@@ -199,15 +201,15 @@ export default async function ReputationSellerPage({ params }: Props) {
   const { host: raw } = await params;
   const host = parseSellerHostParam(raw);
   if (!host) notFound();
-  const allowed = await getReputationHostsCached().catch(() => null);
+  const allowed = await readDecoration(() => getReputationHostsCached(), null);
   if (!allowed?.includes(host)) redirect(sellerPath(host));
 
-  const detail = await getSellerDetailCached(host).catch(() => null);
+  const detail = await readDecoration(() => getSellerDetailCached(host), null);
   if (!detail || !reputationPageEligible(detail)) redirect(sellerPath(host));
 
   const [nonce, indexHosts] = await Promise.all([
     headers().then((h) => h.get("x-nonce") ?? undefined),
-    getIndexableSellerHostsCached().catch(() => [] as string[]),
+    readDecoration(() => getIndexableSellerHostsCached(), [] as string[]),
   ]);
   const indexable = indexHosts.includes(host);
   const planStatus = await readSellerPlanHostStatus(host, { buyable: false });

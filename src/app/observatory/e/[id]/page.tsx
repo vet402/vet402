@@ -40,6 +40,8 @@ import {
   RETEST_LABELS_UNAVAILABLE_SENTENCE,
   sellerRetestLabelSentence,
 } from "@/lib/observatory/seller-retest-public";
+import { isRecordsUnread, readRecord } from "@/lib/public/records-read";
+import { PublicRecordsFailedPage } from "@/components/site/PublicRecordsFailedPage";
 
 /**
  * /observatory/e/[id] — one endpoint's full fact history (design §5).
@@ -140,8 +142,15 @@ function fmt(d: Date | null): string {
 
 export default async function ObservatoryEndpointPage({ params, searchParams }: Props) {
   const { id } = await params;
-  const data = await getRecordPageDataCached(id);
-  if (!data) notFound();
+  const dataRead = await readRecord(async () => {
+    const data = await getRecordPageDataCached(id);
+    if (!data) notFound();
+    return data;
+  });
+  if (isRecordsUnread(dataRead)) {
+    return <PublicRecordsFailedPage title="Observatory record" />;
+  }
+  const data = dataRead;
 
   const { detail, sides, host: recordHost, hostL1AllTime, retestLabels } = data;
   const { endpoint, probes, events, publishedVerdict, l1, purchases } = detail;

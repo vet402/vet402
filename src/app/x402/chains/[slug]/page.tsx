@@ -14,6 +14,8 @@ import { chainSellersPath, getChainSellerRosterForSlug } from "@/lib/sellers/cha
 import { AeoFaqBlock } from "@/components/site/AeoFaqBlock";
 import { X402LedgerReadLabel } from "@/components/site/X402LedgerReadLabel";
 import { chainSlugFaq, faqPageJsonLd } from "@/lib/x402/aeo-faqs";
+import { isRecordsUnread, readRecord } from "@/lib/public/records-read";
+import { PublicRecordsFailedPage } from "@/components/site/PublicRecordsFailedPage";
 
 export function generateStaticParams() {
   return GUIDE_CHAINS.map((c) => ({ slug: c.slug }));
@@ -42,8 +44,12 @@ export default async function ChainGuidePage({ params }: { params: Promise<Param
   const chain = guideChainBySlug((await params).slug);
   if (!chain) notFound();
   const nonce = (await headers()).get("x-nonce") ?? undefined;
-  const stats = await getObservatoryStatsCached().catch(() => null);
-  const rows = stats?.l1.byChain ?? [];
+  const statsRead = await readRecord(() => getObservatoryStatsCached());
+  if (isRecordsUnread(statsRead)) {
+    return <PublicRecordsFailedPage title={chain.headline} />;
+  }
+  const stats = statsRead;
+  const rows = stats.l1.byChain ?? [];
   const readable = rows.length > 0;
   const row = readable
     ? rows.find(
@@ -56,8 +62,11 @@ export default async function ChainGuidePage({ params }: { params: Promise<Param
     : undefined;
   const path = `/x402/chains/${chain.slug}`;
   const guidePublished = chain.guidePublished ?? GUIDE_UPDATED;
-  const roster = await getChainSellerRosterForSlug(chain.slug).catch(() => null);
-  const rosterRows = roster?.rows ?? [];
+  const rosterRead = await readRecord(() => getChainSellerRosterForSlug(chain.slug));
+  if (isRecordsUnread(rosterRead)) {
+    return <PublicRecordsFailedPage title={chain.headline} />;
+  }
+  const rosterRows = rosterRead?.rows ?? [];
   const article = articleJsonLd({
     headline: chain.headline,
     description: chain.description,

@@ -25,8 +25,11 @@ import {
   erc8004BaseTotals,
   erc8004HeadlineChainLabel,
   erc8004MatchedFraction,
+  requireErc8004MatchOk,
 } from "@/lib/observatory/erc8004-page";
 import { TableScroll } from "@/components/site/TableScroll";
+import { isRecordsUnread, readRecord } from "@/lib/public/records-read";
+import { PublicRecordsFailedPage } from "@/components/site/PublicRecordsFailedPage";
 
 const PATH = "/erc-8004";
 const PUBLISHED = "2026-11-24";
@@ -103,8 +106,13 @@ function fmt(n: number): string {
 
 export default async function Erc8004PillarPage() {
   const nonce = (await headers()).get("x-nonce") ?? undefined;
-  const match = await getErc8004MatchCached();
-  const live = match.status === "ok";
+  const matchRead = await readRecord(() => getErc8004MatchCached());
+  if (isRecordsUnread(matchRead)) {
+    return <PublicRecordsFailedPage title="What is ERC-8004?" />;
+  }
+  requireErc8004MatchOk(matchRead);
+  const match = matchRead;
+  const live = true;
 
   const article = articleJsonLd({
     headline: "What is ERC-8004? Agent registries, with live payment data",

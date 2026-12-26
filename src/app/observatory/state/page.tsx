@@ -28,6 +28,9 @@ import {
   getMeasurementAgeCached,
 } from "@/lib/observatory/cached-reads";
 import { getDailyMetricsCoverage, getDailyMetricsHistory, type DailyMetricsRow } from "@/lib/observatory/metrics-rollup";
+import { ASYNC_202_FINAL_FAILED_COUNTING_NOTE } from "@/lib/observatory/async-result-public-copy";
+import { isRecordsUnread, readDecoration, readRecord } from "@/lib/public/records-read";
+import { PublicRecordsFailedPage } from "@/components/site/PublicRecordsFailedPage";
 import { humanDuration, maxStaleSecondsOf } from "@/lib/observatory/freshness";
 import { PUBLIC_READ_REVALIDATE } from "@/lib/observatory/public-read-revalidate";
 import { getAnchors } from "@/lib/observatory/anchors";
@@ -146,21 +149,26 @@ function HistoryChart({ rows, lastRollupAt }: { rows: DailyMetricsRow[]; lastRol
 }
 
 export default async function ObservatoryStatePage() {
-  // 2026-11-29 U10: the reads do not depend on each other, so they run together. With no loading.tsx the
-  // first byte waits for them, and the slowest one sets that time instead of their sum.
-  // 2026-09-29 監査 5 周目: 表は「mainnet と分かっている」network だけ。外した testnet と、名前で分からない id の件数。
-  const [stats, spendingHalted, chainRead, chainScope, history, historyCoverage, coverage, measurementAge, anchors] =
-    await Promise.all([
-    getObservatoryStatsCached(),
-    isSpendingHalted(),
-    getObservatoryStatsByChainCached(),
-    getChainScopeCached().catch(() => null),
-    getDailyMetricsHistory(HISTORY_DAYS),
-    getDailyMetricsCoverage(),
-    getCoverageShareCached(),
-    getMeasurementAgeCached(),
-    getAnchors(1),
-  ]);
+  const loaded = await readRecord(async () => {
+    const [stats, spendingHalted, chainRead, chainScope, history, historyCoverage, coverage, measurementAge, anchors] =
+      await Promise.all([
+        getObservatoryStatsCached(),
+        isSpendingHalted(),
+        getObservatoryStatsByChainCached(),
+        readDecoration(() => getChainScopeCached(), null),
+        getDailyMetricsHistory(HISTORY_DAYS),
+        getDailyMetricsCoverage(),
+        getCoverageShareCached(),
+        getMeasurementAgeCached(),
+        getAnchors(1),
+      ]);
+    return { stats, spendingHalted, chainRead, chainScope, history, historyCoverage, coverage, measurementAge, anchors };
+  });
+  if (isRecordsUnread(loaded)) {
+    return <PublicRecordsFailedPage title="Observatory state" />;
+  }
+  const { stats, spendingHalted, chainRead, chainScope, history, historyCoverage, coverage, measurementAge, anchors } =
+    loaded;
   const chainStats = chainRead.rows;
   const chainReadAt = chainRead.readAt;
   // 2026-09-29 監査: 注記が history.length（チェーン×日の行数、当時 293）を「日数」と
@@ -869,7 +877,8 @@ export default async function ObservatoryStatePage() {
                     <MetricGlossaryLink id="l1-settledNotDelivered" className="underline" /> (a <code>3xx</code>, a{" "}
                     <code>5xx</code> or an empty <code>2xx</code> body). vet402 does not count these as a malformed request. A{" "}
                     <code>202 Accepted</code> or no answer before vet402 stopped waiting is not here: vet402 did not
-                    see the result ({stats.l1.settledResultUnseen.toLocaleString()} rows, <code>l1.settledResultUnseen</code>)
+                    see the result ({stats.l1.settledResultUnseen.toLocaleString()} rows, <code>l1.settledResultUnseen</code>).{" "}
+                    {ASYNC_202_FINAL_FAILED_COUNTING_NOTE}
                   </td>
                   <td className="num">{stats.l1.settledNotDelivered.toLocaleString()}</td>
                   <td className="num">{pct(stats.l1.settledNotDelivered, stats.l1.attempts)} of attempts</td>

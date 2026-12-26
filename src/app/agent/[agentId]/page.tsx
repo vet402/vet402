@@ -13,6 +13,8 @@ import { scoreAgentById } from "@/lib/scoring/engine";
 import { hasUnavailableInput } from "@/lib/scoring/verdict";
 import TrackView from "@/components/site/TrackView";
 import { PUBLIC_SCORE_DEPRECATED_NOTE } from "@/lib/scoring/public-score-ui-copy";
+import { isRecordsUnread, readDecoration, readRecord } from "@/lib/public/records-read";
+import { PublicRecordsFailedPage } from "@/components/site/PublicRecordsFailedPage";
 
 // Claim agent_score_deprecated_note: This 0 to 100 score was deprecated in September 2026. New integrations use GET /api/v1/check?url= and GET /api/v1/resources/{resourceId}/decision.
 
@@ -70,17 +72,15 @@ async function agentHasRegisteredIdentity(agentIdParam: string): Promise<boolean
   const agentId = parseAgentId(agentIdParam);
   if (agentId === null) return false;
   const db = getDb();
-  if (!db) return false;
-  try {
+  if (!db) return true;
+  return readDecoration(async () => {
     const rows = await db
       .select({ agentId: agentPassports.agentId })
       .from(agentPassports)
       .where(eq(agentPassports.agentId, agentId))
       .limit(1);
     return rows.length > 0;
-  } catch {
-    return false;
-  }
+  }, true);
 }
 
 export default async function AgentPage({
@@ -93,21 +93,29 @@ export default async function AgentPage({
   if (agentId === null) notFound();
 
   const db = getDb();
-  let entry: { name: string; url: string | null; wallet: string; verifiedAt: Date | null } | null = null;
-  if (db) {
-    try {
-      const rows = await db
-        .select()
-        .from(agentPassports)
-        .where(eq(agentPassports.agentId, agentId))
-        .limit(1);
-      if (rows[0]) {
-        entry = { name: rows[0].name, url: rows[0].url, wallet: rows[0].wallet, verifiedAt: rows[0].verifiedAt };
-      }
-    } catch {
-      entry = null;
-    }
+  if (!db) {
+    return <PublicRecordsFailedPage title={`Agent ${agentIdParam}`} />;
   }
+  type AgentEntry = { name: string; url: string | null; wallet: string; verifiedAt: Date | null };
+  const identityRead = await readRecord(async () => {
+    const rows = await db
+      .select()
+      .from(agentPassports)
+      .where(eq(agentPassports.agentId, agentId))
+      .limit(1);
+    if (!rows[0]) return null;
+    const row = rows[0];
+    return {
+      name: row.name,
+      url: row.url,
+      wallet: row.wallet,
+      verifiedAt: row.verifiedAt,
+    } satisfies AgentEntry;
+  });
+  if (isRecordsUnread(identityRead)) {
+    return <PublicRecordsFailedPage title={`Agent ${agentIdParam}`} />;
+  }
+  const entry: AgentEntry | null = identityRead;
 
   let score:
     | {

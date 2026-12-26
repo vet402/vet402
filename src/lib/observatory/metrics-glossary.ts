@@ -4,6 +4,7 @@
  */
 import type { ObservatoryStats } from "@/lib/observatory/reader";
 import type { DecisionTotals } from "@/lib/observatory/decisions";
+import { ASYNC_202_FINAL_FAILED_COUNTING_NOTE } from "@/lib/observatory/async-result-public-copy";
 
 export type MetricUnit = "purchases" | "endpoints" | "decisions" | "records";
 
@@ -63,7 +64,7 @@ export const METRICS_GLOSSARY: readonly MetricEntry[] = [
     id: "l1-settledResultUnseen",
     name: "Settled, result not seen",
     definition:
-      "Settled rows where vet402 did not see the result: a 202 Accepted not yet fetched and found complete with a result beyond status words, or no HTTP answer before vet402 stopped waiting. Not counted against the seller (except a 202 whose result URL vet402 found finally failed, which stays in this count and counts against the seller since rules 2026-12-09.1) and left out of delivered-rate denominators (since rules 2026-12-08.1).",
+      `Settled rows where vet402 did not see the result: a 202 Accepted not yet fetched and found complete with a result beyond status words, or no HTTP answer before vet402 stopped waiting. Not counted against the seller (${ASYNC_202_FINAL_FAILED_COUNTING_NOTE}) and left out of delivered-rate denominators (since rules 2026-12-08.1).`,
     howCounted: "settled rows matching settledResultUnseenPredicate in delivery.ts, published as l1.settledResultUnseen.",
     source: { api: "/api/v1/observatory/state", field: "l1.settledResultUnseen" },
     unit: "purchases",

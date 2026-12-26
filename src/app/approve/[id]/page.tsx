@@ -5,6 +5,8 @@ import { getDb } from "@/lib/db/client";
 import { getApprovalById, issueApprovalActionToken } from "@/lib/approve/store";
 import { loadApprovalVet402Record } from "@/lib/approve/vet402-record";
 import { pageMetadata } from "@/lib/seo";
+import { RecordsUnreadNotice } from "@/components/site/RecordsUnreadNotice";
+import { isRecordsUnread, readRecord } from "@/lib/public/records-read";
 import ApproveWallet from "./ApproveWallet";
 
 export const dynamic = "force-dynamic";
@@ -21,13 +23,38 @@ export async function generateMetadata({ params }: { params: Promise<{ id: strin
 
 export default async function ApprovePage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
-  const db = getDb();
-  if (!db) notFound();
-  const row = await getApprovalById(db, id);
-  if (!row) notFound();
-
-  const method = row.method === "POST" ? "POST" : "GET";
-  const vet402Record = await loadApprovalVet402Record(db, row.listingUrl, method).catch(() => null);
+  const loaded = await readRecord(async () => {
+    const db = getDb();
+    if (!db) return { kind: "no_db" as const };
+    const row = await getApprovalById(db, id);
+    if (!row) return { kind: "not_found" as const };
+    const method = row.method === "POST" ? "POST" : "GET";
+    const vet402Record = await loadApprovalVet402Record(db, row.listingUrl, method);
+    return { kind: "ok" as const, db, row, method, vet402Record };
+  });
+  if (isRecordsUnread(loaded)) {
+    return (
+      <main className="px-4 pt-8 pb-4 sm:px-6 md:px-8 md:pt-12">
+        <article className="sheet max-w-xl">
+          <h1 className="page-title mt-8">Approve x402 payment</h1>
+          <RecordsUnreadNotice />
+        </article>
+      </main>
+    );
+  }
+  if (loaded.kind === "not_found") notFound();
+  if (loaded.kind === "no_db") {
+    return (
+      <main className="px-4 pt-8 pb-4 sm:px-6 md:px-8 md:pt-12">
+        <article className="sheet max-w-xl">
+          <h1 className="page-title mt-8">Approve x402 payment</h1>
+          <RecordsUnreadNotice />
+        </article>
+      </main>
+    );
+  }
+  const { db, row, method, vet402Record } = loaded;
+  const vet402RecordUnread = false;
 
   const actionToken = row.status === "pending" ? await issueApprovalActionToken(db, id) : null;
   const eip3009Nonce = row.eip3009Nonce ?? null;
@@ -62,7 +89,14 @@ export default async function ApprovePage({ params }: { params: Promise<{ id: st
               <dd className="whitespace-pre-wrap break-words">{row.agentPurpose}</dd>
             </div>
           ) : null}
-          {vet402Record ? (
+          {vet402RecordUnread ? (
+            <div>
+              <dt className="font-medium">vet402 purchases of this listing</dt>
+              <dd>
+                <RecordsUnreadNotice className="text-sm text-brand-lift" />
+              </dd>
+            </div>
+          ) : vet402Record ? (
             <div>
               <dt className="font-medium">vet402 purchases of this listing</dt>
               <dd>

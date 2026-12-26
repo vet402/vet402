@@ -3,12 +3,15 @@ import Link from "next/link";
 import { getDb } from "@/lib/db/client";
 import { listFrozenMonthlyLedger } from "@/lib/observatory/monthly-freeze";
 import { pageMetadata } from "@/lib/seo";
+import { isRecordsUnread, readRecord } from "@/lib/public/records-read";
+import { PublicRecordsFailedPage } from "@/components/site/PublicRecordsFailedPage";
 
 export const dynamic = "force-dynamic";
 
 // 2026-11-29: indexable once at least one month is frozen (an empty index stays noindex).
 export async function generateMetadata(): Promise<Metadata> {
-  const months = await readFrozenMonths();
+  const monthsRead = await readRecord(() => readFrozenMonthsOrThrow());
+  const months = isRecordsUnread(monthsRead) ? [] : monthsRead;
   return pageMetadata({
     title: "Monthly ledger freezes",
     description:
@@ -18,19 +21,21 @@ export async function generateMetadata(): Promise<Metadata> {
   });
 }
 
-async function readFrozenMonths(): Promise<{ month: string; rowCount: number; contentSha256: string }[] | null> {
+async function readFrozenMonthsOrThrow(): Promise<
+  { month: string; rowCount: number; contentSha256: string }[]
+> {
   const db = getDb();
-  if (!db) return null;
-  try {
-    const frozen = await listFrozenMonthlyLedger(db);
-    return frozen.map((r) => ({ month: r.month, rowCount: r.summary.rowCount, contentSha256: r.contentSha256 }));
-  } catch {
-    return null;
-  }
+  if (!db) throw new Error("db missing");
+  const frozen = await listFrozenMonthlyLedger(db);
+  return frozen.map((r) => ({ month: r.month, rowCount: r.summary.rowCount, contentSha256: r.contentSha256 }));
 }
 
 export default async function ReportsIndexPage() {
-  const months = await readFrozenMonths();
+  const monthsRead = await readRecord(() => readFrozenMonthsOrThrow());
+  if (isRecordsUnread(monthsRead)) {
+    return <PublicRecordsFailedPage title="Monthly ledger freezes" />;
+  }
+  const months = monthsRead;
 
   return (
     <main className="px-4 pt-8 pb-4 sm:px-6 md:px-8 md:pt-12">
@@ -42,13 +47,9 @@ export default async function ReportsIndexPage() {
           <code>attempted_at</code> as a second-precision ISO string, then <code>purchase_id</code>.
         </p>
 
-        {months === null ? <p className="doc-p">The monthly freeze store could not be read.</p> : null}
+        {months.length === 0 ? <p className="doc-p">No frozen months are stored yet.</p> : null}
 
-        {months !== null && months.length === 0 ? (
-          <p className="doc-p">No frozen months are stored yet.</p>
-        ) : null}
-
-        {months !== null && months.length > 0 ? (
+        {months.length > 0 ? (
           <ul className="doc-p list-disc pl-6">
             {months.map((m) => (
               <li key={m.month}>

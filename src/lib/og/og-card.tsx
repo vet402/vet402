@@ -1,6 +1,9 @@
 import type { CSSProperties } from "react";
 import { ImageResponse } from "next/og";
 import { OG_CONTENT_TYPE, OG_IMAGE_SIZE, ogImageFonts } from "@/lib/og/fonts";
+import { assertOgCopyAllowed } from "@/lib/og/og-copy-guard";
+
+export { assertOgCopyAllowed } from "@/lib/og/og-copy-guard";
 
 /** Strip layout / OG suffix so the PNG title is not doubled with vet402.com on the card. */
 export function normalizeOgTitle(title: string): string {
@@ -20,20 +23,6 @@ export type OgCardInput = {
   /** og:image:alt */
   alt: string;
 };
-
-const FORBIDDEN_OG_WORDS = /\b(certified|guaranteed|safe|verified safe)\b/i;
-
-export function assertOgCopyAllowed(text: string): void {
-  if (FORBIDDEN_OG_WORDS.test(text)) {
-    throw new Error(`OG copy contains a forbidden word: ${text}`);
-  }
-  if (/\b(we|our|us)\b/i.test(text)) {
-    throw new Error(`OG copy must not use first-person plural: ${text}`);
-  }
-  if (/[;—–]/.test(text)) {
-    throw new Error(`OG copy must not use em-dash or semicolon: ${text}`);
-  }
-}
 
 /** Thin grey graph-paper grid on white (home LP texture, line form). */
 function graphPaperStyle(): CSSProperties {
