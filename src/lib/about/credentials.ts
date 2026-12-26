@@ -132,7 +132,7 @@ function validateCredentials(data: unknown): AboutCredentials {
   }
   // 2026-12-26: the operator's name lives only in src/lib/operator.ts, so it cannot be written here.
   if ("publisher" in b) {
-    throw new Error("credentials.json: builder.publisher is read from src/lib/operator.ts, not from this file");
+    throw new Error("credentials.json: builder.publisher is not allowed in this file, the name lives in src/lib/operator.ts");
   }
   if (typeof b.builderName !== "string" || !b.builderName) {
     throw new Error("credentials.json: builder.builderName must be a non-empty string");
