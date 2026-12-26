@@ -40,7 +40,7 @@ test("item 9: BLOCK sample row omits hostname from the visible label", () => {
 
 test("item 10: /ja page and hreflang on / and /ja", () => {
   const ja = read("src/app/ja/page.tsx");
-  assert.match(ja, /株式会社vet402/);
+  assert.match(ja, /運営者: \{operatorPublicNameJa\(\)\}/);
   assert.match(ja, /SUPPORT_EMAIL/);
   assert.match(ja, /lang="ja"/);
   assert.match(ja, /決済/);

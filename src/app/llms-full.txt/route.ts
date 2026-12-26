@@ -1,3 +1,4 @@
+import { operatorPublicNameEn } from "@/lib/operator";
 import { sellerPlanClientCapNote } from "@/lib/billing/seller-plan-copy";
 import { EOA_ONLY_NOTE } from "@/lib/x402/next-step";
 import { readFileSync } from "node:fs";
@@ -128,7 +129,7 @@ ${blog}
 
 ## Who builds vet402
 
-${CREDENTIALS.builder.builderName} builds vet402 alone. The site is published by ${CREDENTIALS.builder.publisher}, a company established in Japan (株式会社vet402). Track record (the same record as ${SITE_URL}/about and the funding rows of ${SITE_URL}/legal/notice#relationships):
+${CREDENTIALS.builder.builderName} builds vet402 alone. The site is published by ${operatorPublicNameEn()}. Track record (the same record as ${SITE_URL}/about and the funding rows of ${SITE_URL}/legal/notice#relationships):
 
 ${credentialLines().join("\n")}
 

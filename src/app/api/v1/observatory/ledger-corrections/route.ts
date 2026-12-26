@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createHash, timingSafeEqual } from "node:crypto";
+import { operatorCiteLead } from "@/lib/operator";
 import { publicRateLimit } from "@/lib/api/public-route";
 import {
   ledgerCorrectionSignMessage,
@@ -68,7 +69,7 @@ export async function GET(request: NextRequest) {
       }),
     );
     const retrievedAt = new Date().toISOString();
-    const cite = `vet402 Inc. vet402 observatory ledger corrections, retrieved ${retrievedAt}. https://vet402.com/api/v1/observatory/ledger-corrections`;
+    const cite = `${operatorCiteLead()} observatory ledger corrections, retrieved ${retrievedAt}. https://vet402.com/api/v1/observatory/ledger-corrections`;
     return NextResponse.json(
       {
         corrections,
