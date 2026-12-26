@@ -162,12 +162,9 @@ export default async function RwaEntryPage({ searchParams }: { searchParams: Pro
         <li>
           Agents: read this record before acting on a Stock Token wallet. The same JSON is free at{" "}
           <code>/api/v1/rwa/facts/&lt;address&gt;</code>, or paid over x402 at{" "}
-          <code>/api/v1/rwa/paid/facts/&lt;address&gt;</code> for 0.01 USDG on Robinhood Chain, charged only when the
-          record is returned. First settlement, a test I paid myself:{" "}
-          <a className="underline" href={`${EXPLORER}/tx/${PAID_TX}`} rel="noreferrer" target="_blank">
-            {PAID_TX.slice(0, 10)}…
-          </a>
-          .
+          <code>/api/v1/rwa/paid/base/facts/&lt;address&gt;?chain=4663</code> for the same JSON in USDC on Base over x402,
+          charged only when the record is returned.{" "}
+          The USDG lane on Robinhood Chain is closed for now. The same record is sold in USDC on Base.
         </li>
       </ol>
       <p className="mt-4 text-sm">
