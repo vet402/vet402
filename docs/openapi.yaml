@@ -2783,6 +2783,10 @@ paths:
         EIP-3009 `TransferWithAuthorization`, facilitator Coinbase CDP; the 402
         carries `extensions.bazaar`. When the Solana rail is on, the same 402
         also carries an MPP `WWW-Authenticate: Payment` challenge.
+        Pay from an externally owned account (EOA). Contract wallets such as Safe
+        are not accepted. An EOA with an EIP-7702 delegation can pay when its own
+        key signs and the delegate contract accepts that signature. A contract
+        wallet gets 402 `contract_wallet_not_supported`.
         A URL with no record (`not_in_catalog: true`) and any non-200 answer are
         returned with `charged: false` and nothing is settled.
         `X-Payment-Status: settled` comes with `PAYMENT-RESPONSE` (x402) or
@@ -3780,6 +3784,10 @@ paths:
         asset USDC `0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913`, amount `2000`,
         payTo `0x6777E11fB0A7917b8110B7dab9188AA3F6D23986`. EIP-3009 via the
         Coinbase CDP facilitator. The 402 carries `extensions.bazaar`.
+        Pay from an externally owned account (EOA). Contract wallets such as Safe
+        are not accepted. An EOA with an EIP-7702 delegation can pay when its own
+        key signs and the delegate contract accepts that signature. A contract
+        wallet gets 402 `contract_wallet_not_supported`.
         A call with no matching seller is returned with `charged: false` and
         nothing is settled. A settled call returns the find document with
         `X-Payment-Status: settled` and `PAYMENT-RESPONSE`.

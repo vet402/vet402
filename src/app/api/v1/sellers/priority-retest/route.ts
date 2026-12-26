@@ -1,5 +1,6 @@
 import { NextRequest } from "next/server";
-import { exportDisallowedMethodHandlers, headFromGet } from "@/lib/api/method-not-allowed";
+import { apiMethodNotAllowed, headFromGet } from "@/lib/api/method-not-allowed";
+import { applyPaidCors, paidCorsOptionsResponse, withPaidCors } from "@/lib/api/paid-cors";
 import { recordPaidClientUsage } from "@/lib/api/client-usage-keyed";
 import { handlePriorityRetest, handlePriorityRetestStatus } from "@/lib/observatory/priority-retest-intake";
 import { PRIORITY_RETEST_PAUSED, PRIORITY_RETEST_ROUTE, priorityRetestPriceAtomic } from "@/lib/observatory/priority-retest";
@@ -33,10 +34,12 @@ export async function POST(request: NextRequest) {
       { status: 503, headers: { "Cache-Control": "no-store", "Retry-After": "86400" } },
     );
   }
-  const res = await handlePriorityRetest(request);
-  // paid/check と同じ: 払われて受けた 200（X-Payment-Status: settled）だけ client_usage_paid_daily に足す。
-  recordPaidClientUsage(request.headers, PRIORITY_RETEST_ROUTE, res, priorityRetestPriceAtomic());
-  return res;
+  return withPaidCors(request, async () => {
+    const res = await handlePriorityRetest(request);
+    // paid/check と同じ: 払われて受けた 200（X-Payment-Status: settled）だけ client_usage_paid_daily に足す。
+    recordPaidClientUsage(request.headers, PRIORITY_RETEST_ROUTE, res, priorityRetestPriceAtomic());
+    return res;
+  });
 }
 
 export async function GET(request: NextRequest) {
@@ -45,5 +48,17 @@ export async function GET(request: NextRequest) {
 
 export const HEAD = headFromGet(GET);
 
-const __disallowed = exportDisallowedMethodHandlers(["GET", "POST"]);
-export const { PUT, PATCH, DELETE, OPTIONS } = __disallowed;
+const ALLOWED = ["GET", "POST", "HEAD", "OPTIONS"] as const;
+
+export function OPTIONS() {
+  if (PRIORITY_RETEST_PAUSED) {
+    return new Response(null, { status: 405, headers: { Allow: "GET, POST, HEAD", "Cache-Control": "no-store" } });
+  }
+  return paidCorsOptionsResponse("GET, POST, HEAD, OPTIONS");
+}
+
+const methodNotAllowed = () =>
+  PRIORITY_RETEST_PAUSED ? apiMethodNotAllowed(ALLOWED) : applyPaidCors(apiMethodNotAllowed(ALLOWED));
+export const PUT = methodNotAllowed;
+export const PATCH = methodNotAllowed;
+export const DELETE = methodNotAllowed;

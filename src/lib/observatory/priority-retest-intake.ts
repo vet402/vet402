@@ -17,7 +17,7 @@
 //
 // 状態を読む口（GET ?id=<申し込みの id>・2026-12-09 監査）: handlePriorityRetestStatus。止めている間も動く。
 // ============================================================
-import { facilitatorUnavailableDetail } from "@/lib/x402/next-step";
+import { facilitatorUnavailableDetail, signatureRefusal } from "@/lib/x402/next-step";
 import { classifyCdpSettle } from "@/lib/payments/core/cdp-port";
 import { randomUUID } from "node:crypto";
 import { NextRequest, NextResponse } from "next/server";
@@ -261,7 +261,10 @@ export async function handlePriorityRetest(request: NextRequest, deps: PriorityR
     if (err instanceof BadPayment) return payment402(resourceUrl, base.payTo, rate, err.reason);
     throw err;
   }
-  if (!(await checkSignature(payment))) return payment402(resourceUrl, base.payTo, rate, "signature_does_not_match_from");
+  if (!(await checkSignature(payment))) {
+    const pl = payment.payload as { signature?: unknown; authorization: { from: string } };
+    return payment402(resourceUrl, base.payTo, rate, await signatureRefusal(pl.authorization, pl.signature));
+  }
 
   // 2026-12-09 証明の監査: 残高の無い使い捨ての鍵で重い判定を走らせないよう、CDP の verify（残高と署名）を判定より先にする。
   if (!cdpConfigured()) return json({ error: "facilitator_unconfigured", charged: false }, 503, rate);

@@ -2,7 +2,7 @@ import { NextRequest } from "next/server";
 export { handleCheck } from "@/lib/api/check-handler";
 import { handleKeylessCheckRoute } from "@/lib/api/keyless-check-route";
 import { exportDisallowedMethodHandlers, headFromGet } from "@/lib/api/method-not-allowed";
-import { publicReadOptionsResponse } from "@/lib/api/public-read-cors";
+import { PUBLIC_READ_CORS_HEADERS } from "@/lib/api/public-read-cors";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 30;
@@ -11,7 +11,13 @@ export async function GET(request: NextRequest) {
   return handleKeylessCheckRoute(request, "rest:check");
 }
 export async function OPTIONS() {
-  return publicReadOptionsResponse();
+  return new Response(null, {
+    status: 204,
+    headers: {
+      ...PUBLIC_READ_CORS_HEADERS,
+      "Access-Control-Allow-Headers": "payment-signature, authorization, content-type, accept",
+    },
+  });
 }
 const __disallowed = exportDisallowedMethodHandlers(["GET", "OPTIONS"]);
 export const { POST, PUT, PATCH, DELETE } = __disallowed;

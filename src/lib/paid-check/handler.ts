@@ -17,7 +17,7 @@ import {
   type BasePaymentPayload,
 } from "@/lib/x402/base-usdc";
 import { cdpConfigured, payerOf, settlePayment, verifyPayment } from "@/lib/x402/cdp-facilitator";
-import { facilitatorUnavailableDetail } from "@/lib/x402/next-step";
+import { facilitatorUnavailableDetail, signatureRefusal } from "@/lib/x402/next-step";
 import { buildMppSolanaChallenge } from "./mpp-challenge";
 import { paidCheckX402Body, paidCheckX402Headers } from "./x402-response";
 import { paidCheckDiscovery } from "./bazaar";
@@ -253,7 +253,8 @@ export async function handlePaidCheck(
     if (!(await checkSignature(payment))) {
       const gate = await publicRateLimit(request, "paid-check-402", 60, 60_000);
       const rh = gate.ok ? gate.headers : {};
-      return await payment402(request, rh, "signature_does_not_match_from");
+      const pl = payment.payload as { signature?: unknown; authorization: { from: string } };
+      return await payment402(request, rh, await signatureRefusal(pl.authorization, pl.signature));
     }
 
     if (!cdpConfigured()) {
