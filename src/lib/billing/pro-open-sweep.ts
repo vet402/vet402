@@ -98,6 +98,9 @@ export async function sweepProOpenRows(deps: ProOpenSweepDeps): Promise<ProOpenS
 
   // 解けない行が先頭に居続けても後ろに届くよう、候補を輪として room 件ずつ進む。
   const allRows = await deps.store.listProRowsToResolve(PRO_OPEN_SWEEP_MAX_CANDIDATES);
+  if (allRows.length === PRO_OPEN_SWEEP_MAX_CANDIDATES) {
+    logServerErrorSafe("billing_pro_open_rows_over_cap", new Error(`at least ${allRows.length} open rows; later ones are not read`));
+  }
   const offset = allRows.length > room ? proOpenSweepRowOffset(started, allRows.length, room) : 0;
   const rows = [...allRows.slice(offset), ...allRows.slice(0, offset)].slice(0, room);
   for (let i = 0; i < rows.length; i++) {

@@ -273,7 +273,7 @@ export function subscriptionCheckoutUrls(kind: "subscription" | "prepaid"): {
 }
 
 export type SubscriptionCheckoutResult =
-  | { ok: true; url: string; customerId: string }
+  | { ok: true; url: string; customerId: string; sessionId: string }
   | { ok: false; status: 409; error: "update_payment_method" }
   | { ok: false; status: 409; error: "subscription_payment_pending"; detail: string }
   | { ok: false; status: 409; error: "checkout_changed_try_again"; detail: string }
@@ -326,9 +326,14 @@ export async function closeOpenSubscriptionSessions(
   for (const id of ids) {
     if (id === keepId) continue;
     closedOthers = true;
-    const outcome = await expireCheckoutSession(reader, id);
+    let outcome = await expireCheckoutSession(reader, id);
+    if (outcome === "unreadable") outcome = await expireCheckoutSession(reader, id);
     if (outcome === "complete") complete = true;
-    else if (outcome === "unreadable") unreadable = true;
+    else if (outcome === "unreadable") {
+      unreadable = true;
+      // 払える画面が残ったかもしれない。答えの種類によらず、人が見る記録を残す。
+      logServerErrorSafe("billing_checkout_left_open", new Error(`customer ${customerId} session ${id}`));
+    }
   }
   return { complete, unreadable, closedOthers };
 }
@@ -384,7 +389,7 @@ async function finishSubscriptionCheckout(
         detail: dashboardErrorMessage("checkout_changed_try_again"),
       };
     }
-    return { ok: true, url: verified.url, customerId: result.customerId };
+    return { ...result, url: verified.url };
   }
   return result;
 }
@@ -435,6 +440,8 @@ export async function openSubscriptionCheckout(params: {
   plan: PaidPlan;
   customerId?: string | null;
   storedSubscriptionId?: string | null;
+  /** 新しい customer の番号を、画面を作る前に残す。残せなければ画面を作らない。 */
+  onCustomerCreated?: (customerId: string) => Promise<void>;
 }): Promise<SubscriptionCheckoutResult> {
   const priceId = BILLING_PLANS[params.plan].stripePriceId();
   if (!priceId) return { ok: false, status: 503, error: "billing_not_configured" };
@@ -450,6 +457,7 @@ export async function openSubscriptionCheckout(params: {
   } catch {
     throw new StripeGuardUnreadableError();
   }
+  if (!params.customerId) await params.onCustomerCreated?.(customerId);
 
   let sessions: GuardCheckoutSession[];
   let subscriptions: GuardSubscription[];
@@ -486,7 +494,7 @@ export async function openSubscriptionCheckout(params: {
       return finishSubscriptionCheckout(params.reader, customerId, {
         keepId: canonical.id,
         known,
-        result: { ok: true, url: canonical.url, customerId },
+        result: { ok: true, url: canonical.url, customerId, sessionId: canonical.id },
       });
     }
   }
@@ -557,7 +565,7 @@ export async function openSubscriptionCheckout(params: {
   return finishSubscriptionCheckout(params.reader, customerId, {
     keepId: canonical.id,
     known,
-    result: { ok: true, url: canonical.url, customerId },
+    result: { ok: true, url: canonical.url, customerId, sessionId: canonical.id },
     verifyKeepAfterClose: hadDuplicate || preCreateClose.closedOthers,
   });
 }

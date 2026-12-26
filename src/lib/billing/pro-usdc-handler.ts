@@ -17,6 +17,7 @@ import {
   usdcBlockedByLivingStripeSubscription,
 } from "./subscription-guard";
 import { getStripe } from "./stripe";
+import { closingCheckoutsAfterGrant } from "./pro-grant-store";
 import { SAME_PRO_SIGNATURE_DETAIL, buildProCtx, handleProUsdcSigned, handleProUsdcUnsigned, type ProCoreDeps } from "./pro-usdc-core";
 import type { PaymentStore } from "@/lib/payments/core/store";
 import type { ChainResolver } from "@/lib/payments/core/resolve";
@@ -69,7 +70,7 @@ async function defaultStore(nowMs: number): Promise<PaymentStore | null> {
   const db = getDb();
   if (!db) return null;
   if (!(await proUsdcSchemaReady(db, nowMs))) return null;
-  return createPgPaymentStore(db);
+  return closingCheckoutsAfterGrant(createPgPaymentStore(db));
 }
 
 function unavailable(error: unknown, signed: boolean): NextResponse {

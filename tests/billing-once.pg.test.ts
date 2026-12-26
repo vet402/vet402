@@ -368,4 +368,83 @@ if (!TEST_DB) {
     assert.equal(out.status, 200, JSON.stringify(out.body));
     assert.equal(out.body.url, "https://checkout.stripe.test/cs_new");
   });
+
+  // USDC の期間を付ける本番の口は3つ。どれも既定の台帳のまま呼び、付与の後にカードの画面が閉じることを見る。
+  const openPage = (id: string): GuardCheckoutSession =>
+    ({ id, url: `https://checkout.stripe.test/${id}`, status: "open", mode: "subscription", created: 1, customer: null, subscription: null, metadata: { plan: "pro" } });
+
+  async function paidButNotGranted(userId: string) {
+    const { signAuthorization, headerFor } = await import("./helpers/pro-usdc-fakes");
+    const { authHash, authorizationKey } = await import("@/lib/payments/core/identity");
+    const { createPgPaymentStore } = await import("@/lib/payments/core/store-pg");
+    const { PRO_USDC_PAY_TO, PRO_USDC_PRICE_ATOMIC } = await import("@/lib/billing/pro-usdc-plan");
+    const { getDb } = await import("@/lib/db/client");
+    const { privateKeyToAccount, generatePrivateKey } = await import("viem/accounts");
+    const nowSec = Math.floor(Date.now() / 1000);
+    const nonce = `0x${randomUUID().replaceAll("-", "").repeat(2)}` as `0x${string}`;
+    const signed = await signAuthorization({ nonce, validAfter: nowSec - 60, validBefore: nowSec + 600, account: privateKeyToAccount(generatePrivateKey()) });
+    const auth = (signed.payload.payload as { authorization: Parameters<typeof authHash>[0] }).authorization;
+    const key = authorizationKey("eip155:8453", auth);
+    const inserted = await createPgPaymentStore(getDb() as never).insertFirstSightSettled(
+      {
+        ...key, authHash: authHash(auth), payTo: PRO_USDC_PAY_TO.toLowerCase(), asset: "0x833589fcd6edb6e08f4c7c32d4f71b54bda02913",
+        valueAtomic: PRO_USDC_PRICE_ATOMIC, validAfter: signed.validAfter, validBefore: signed.validBefore,
+        product: "pro_usdc", bindingKind: "account", bindingValue: userId,
+      },
+      { tx: nonce, ledger: { rail: "x402", payer: key.payer, route: "pro:usdc-30d", isOwnWallet: false } },
+    );
+    assert.equal(inserted, true);
+    return { header: headerFor(signed), payer: key.payer };
+  }
+
+  for (const entry of ["keyed", "keyless", "cron"] as const) {
+    test(`USDC の期間が付くと、開いたカードの画面が閉じる（本番の台帳・${entry}）`, async () => {
+      const { db, sql, userId, customerId } = await seedAccount("free", null);
+      const { header, payer } = await paidButNotGranted(userId);
+      const state: MockBillingState = { customerId, subscriptions: [], sessions: [openPage("cs_1"), openPage("cs_2")] };
+      const { __setStripeForTests } = await import("@/lib/billing/stripe");
+      __setStripeForTests(stripeMock(state));
+      try {
+        if (entry === "keyed") {
+          const { handleProUsdc } = await import("@/lib/billing/pro-usdc-handler");
+          const res = await handleProUsdc(new NextRequest("http://localhost/api/v1/billing/pro/usdc", { method: "POST" }), {
+            authenticate: (async () => ({ ok: true, ctx: { ownerId: userId, apiKeyId: randomUUID() } })) as never,
+            resolver: null,
+          });
+          assert.equal(res.status, 200, await res.clone().text());
+        } else if (entry === "keyless") {
+          await db.execute(sql`INSERT INTO pro_keyless_wallets (payer, account_id) VALUES (${payer}, ${userId}::uuid)`);
+          const { handleProKeylessHttp } = await import("@/lib/billing/pro-keyless-handler");
+          const res = await handleProKeylessHttp(
+            new NextRequest("http://localhost/api/v1/billing/pro/keyless", { method: "POST", headers: { "PAYMENT-SIGNATURE": header } }),
+          );
+          assert.equal(res.status, 200, await res.clone().text());
+        } else {
+          process.env.CRON_SECRET = "test-cron";
+          const { handleProOpenCron } = await import("@/app/api/cron/pro-open-rows/route");
+          const res = await handleProOpenCron(
+            new NextRequest("http://localhost/api/cron/pro-open-rows", { headers: { authorization: "Bearer test-cron" } }),
+            { acquireLease: (async () => ({ acquired: true, release: async () => {} })) as never, resolver: { resolve: async () => ({ kind: "unknown" }) } as never },
+          );
+          assert.ok(res.status === 200 || res.status === 500, String(res.status));
+        }
+        const row = rowsOf<{ pro_until: unknown }>(await db.execute(sql`SELECT pro_until FROM accounts WHERE id = ${userId}::uuid`))[0];
+        assert.ok(row?.pro_until, "期間が付いている");
+        assert.deepEqual(state.sessions.map((s) => s.status), ["expired", "expired"]);
+      } finally {
+        __setStripeForTests(null);
+      }
+    });
+  }
+
+  test("webhook: 鍵と口座のプラン・契約番号がそろって書かれる", async () => {
+    const { db, sql, userId, customerId } = await seedAccount("free", null);
+    const { applyAccountBilling } = await import("@/lib/db/accounts");
+    await applyAccountBilling(userId, { plan: "pro", stripeCustomerId: customerId, stripeSubscriptionId: "sub_1" });
+    const read = async () =>
+      rowsOf<Record<string, unknown>>(await db.execute(sql`SELECT plan, stripe_customer_id, stripe_subscription_id FROM accounts WHERE id = ${userId}::uuid`))[0];
+    assert.deepEqual(await read(), { plan: "pro", stripe_customer_id: customerId, stripe_subscription_id: "sub_1" });
+    await applyAccountBilling(userId, { plan: "free", stripeCustomerId: customerId, stripeSubscriptionId: null });
+    assert.deepEqual(await read(), { plan: "free", stripe_customer_id: customerId, stripe_subscription_id: null });
+  });
 }

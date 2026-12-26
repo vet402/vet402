@@ -2214,7 +2214,7 @@ test("a payment still being checked is not called finished on the page", async (
   if (result.kind === "error") {
     assert.equal(
       result.message,
-      "This signature was not charged. An earlier payment for this host is still being checked. If it is yours, send that same PAYMENT-SIGNATURE again to read its result. Otherwise sign a new authorization after 2026-12-22 10:05:00 UTC.",
+      "This signature was not charged. An earlier payment for this host is still being checked. If it is yours, send that same PAYMENT-SIGNATURE again to read its result. Otherwise sign a new authorization after 2026-12-22 10:05:00 UTC. This signature will not be charged.",
     );
   }
 });
@@ -2230,7 +2230,7 @@ test("buyer check 1222: seller_plan_payment_open names the wait and the time to 
   if (result.kind === "error") {
     assert.equal(
       result.message,
-      "This signature was not charged. An earlier payment for this host is not finished yet. If it is yours, send that same PAYMENT-SIGNATURE again to read its result. Otherwise sign a new authorization after 2026-12-22 10:05:00 UTC.",
+      "This signature was not charged. An earlier payment for this host is not finished yet. If it is yours, send that same PAYMENT-SIGNATURE again to read its result. Otherwise sign a new authorization after 2026-12-22 10:05:00 UTC. This signature will not be charged.",
     );
   }
 });

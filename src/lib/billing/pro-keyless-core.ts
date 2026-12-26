@@ -531,7 +531,10 @@ export async function handleProKeyless(request: NextRequest, deps: ProKeylessDep
     const account = await deps.loadAccount(known);
     if (account) {
       const stripeGate = await proStripeExpireAndGate(request, account, deps);
-      if (stripeGate) return stripeGate;
+      if (stripeGate) {
+        const raced = await deps.store.get(intake.key);
+        return raced ? continueRow(c, intake, raced) : stripeGate;
+      }
     }
   }
   if (!usedNonce && now() - c.started > PRO_USDC_SETTLE_START_BY_MS) {

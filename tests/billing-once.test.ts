@@ -14,6 +14,11 @@ import { handleProKeyless, type ProKeylessDeps } from "@/lib/billing/pro-keyless
 import type { KeylessDirectory } from "@/lib/billing/pro-keyless-directory";
 import { PRO_KEYLESS_PATH } from "@/lib/billing/pro-keyless-plan";
 import { sweepProOpenRows } from "@/lib/billing/pro-open-sweep";
+import { closeCheckoutsOfAccount, closingCheckoutsAfterGrant } from "@/lib/billing/pro-grant-store";
+import { handleBillingCheckout } from "@/lib/billing/checkout-handler";
+import { handleProUsdcUnsigned } from "@/lib/billing/pro-usdc-core";
+import { authHash, authorizationKey } from "@/lib/payments/core/identity";
+import type { NewAuthorization } from "@/lib/payments/core/store";
 import type { Hex } from "viem";
 import { signAuthorization, headerFor } from "./helpers/pro-usdc-fakes";
 import { PRO_USDC_PAY_TO, PRO_USDC_PRICE_ATOMIC } from "@/lib/billing/pro-usdc-plan";
@@ -1296,4 +1301,328 @@ test("見回り: 9 行あるとき offset が効けば最後の行も触る", as
     if (touched.has(lastNonce)) break;
   }
   assert.ok(touched.has(lastNonce), `expected last row touched within 9 hours, got ${[...touched].join(",")}`);
+});
+// ---- 5回目: 断る答え・付与・同時の要求 ----
+const ACCOUNT_ID = "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa";
+type Acc = { id: string; email: string; plan: string; stripeCustomerId: string | null; stripeSubscriptionId: string | null; proUntil: Date | null };
+const acc = (over: Partial<Acc> = {}): Acc => ({
+  id: ACCOUNT_ID, email: "a@example.com", plan: "free", stripeCustomerId: "cus_test", stripeSubscriptionId: null, proUntil: null, ...over,
+});
+const openPage = (id: string, plan = "pro"): GuardCheckoutSession => ({
+  id, url: `https://checkout.test/${id}`, status: "open", mode: "subscription", created: 1, customer: "cus_test", subscription: null, metadata: { plan },
+});
+const openCount = (s: MemState) => s.sessions.filter((x) => x.status === "open").length;
+const usdcPaid = { plan: "pro", proUntil: new Date(Date.now() + 86_400_000) };
+
+async function postPro(state: MemState, accounts: (Acc | null | Error)[], hooks: MemHooks = {}) {
+  let reads = 0;
+  const res = await handleBillingCheckout(
+    new NextRequest("http://localhost/api/billing/checkout", { method: "POST", body: JSON.stringify({ plan: "pro" }) }),
+    {
+      authorize: (async () => ({ ok: true, ctx: { apiKeyId: "k", plan: "free" } })) as never,
+      ownerUserId: async () => ACCOUNT_ID,
+      loadAccount: (async () => {
+        const a = accounts[Math.min(reads++, accounts.length - 1)];
+        if (a instanceof Error) throw a;
+        return a;
+      }) as never,
+      reader: () => memReader(state, hooks),
+    },
+  );
+  return { status: res.status, body: (await res.json()) as { error?: string; url?: string } };
+}
+
+test("カードの画面を作る間に USDC の期間が付いた → 画面を閉じて usdc_term_active", async () => {
+  const state = freshState();
+  const out = await postPro(state, [acc(), acc(usdcPaid)]);
+  assert.equal(out.body.error, "usdc_term_active");
+  assert.equal(out.body.url, undefined);
+  assert.equal(state.createCalls, 1);
+  assert.equal(openCount(state), 0);
+});
+
+test("作った画面が一覧にまだ出ない時も、期間が付いていれば閉じる", async () => {
+  const state = freshState();
+  const reader = memReader(state);
+  const list = reader.checkout.sessions.list;
+  let lists = 0;
+  reader.checkout.sessions.list = async (p) => (++lists > 3 ? { data: [], has_more: false } : list(p));
+  let reads = 0;
+  const res = await handleBillingCheckout(
+    new NextRequest("http://localhost/api/billing/checkout", { method: "POST", body: JSON.stringify({ plan: "pro" }) }),
+    {
+      authorize: (async () => ({ ok: true, ctx: { apiKeyId: "k", plan: "free" } })) as never,
+      ownerUserId: async () => ACCOUNT_ID,
+      loadAccount: (async () => (reads++ === 0 ? acc() : acc(usdcPaid))) as never,
+      reader: () => reader,
+    },
+  );
+  assert.notEqual(res.status, 200);
+  assert.equal(state.createCalls, 1);
+  assert.equal(openCount(state), 0);
+});
+
+test("渡す直前に口座が読めない・消えた → 画面を残さない", async () => {
+  for (const last of [new Error("db down"), null]) {
+    const state = freshState();
+    const out = await postPro(state, [acc(), last]);
+    assert.equal(out.body.url, undefined);
+    assert.equal(state.createCalls, 1);
+    assert.equal(openCount(state), 0);
+  }
+});
+
+test("USDC の期間内にもう一度押す → 断る前に、前に渡した画面を閉じる", async () => {
+  const state = freshState();
+  state.sessions.push(openPage("cs_old"), openPage("cs_scale", "scale"));
+  const out = await postPro(state, [acc(usdcPaid)]);
+  assert.equal(out.body.error, "usdc_term_active");
+  assert.equal(openCount(state), 0);
+});
+
+test("新しい customer の番号は、画面を作る前に残す。残せなければ画面を作らない", async () => {
+  const run = async (save: () => Promise<void>) => {
+    const state = freshState();
+    let createdWhenSaved = -1;
+    const p = openSubscriptionCheckout({
+      reader: memReader(state), accountId: ACCOUNT_ID, email: "a@example.com", plan: "pro", customerId: null,
+      onCustomerCreated: async (id) => {
+        assert.equal(id, "cus_test");
+        createdWhenSaved = state.createCalls;
+        await save();
+      },
+    });
+    return { state, p, at: () => createdWhenSaved };
+  };
+  const ok = await run(async () => {});
+  assert.equal((await ok.p).ok, true);
+  assert.equal(ok.at(), 0);
+  const bad = await run(async () => {
+    throw new Error("db down");
+  });
+  await assert.rejects(bad.p, /db down/);
+  assert.equal(bad.state.createCalls, 0);
+});
+
+test("閉じるのに一度失敗しても、もう一度試して閉じる", async () => {
+  const state = freshState();
+  state.sessions.push(openPage("cs_a"));
+  const reader = memReader(state);
+  const expire = reader.checkout.sessions.expire;
+  let calls = 0;
+  reader.checkout.sessions.expire = async (id) => {
+    if (++calls === 1) throw new Error("timeout");
+    return expire(id);
+  };
+  assert.deepEqual(await closeOpenSubscriptionSessions(reader, "cus_test", null), { complete: false, unreadable: false, closedOthers: true });
+  assert.equal(openCount(state), 0);
+});
+
+async function logged(run: () => Promise<unknown>): Promise<string> {
+  const lines: string[] = [];
+  const original = console.error;
+  console.error = (...a: unknown[]) => void lines.push(a.map(String).join(" "));
+  try {
+    await run();
+  } finally {
+    console.error = original;
+  }
+  return lines.join("\n");
+}
+
+test("最後まで閉じられない画面は、払い終わった画面と混ざっていても記録に残る", async () => {
+  const state = freshState();
+  state.sessions.push(openPage("cs_stuck"), openPage("cs_done"));
+  const reader = memReader(state);
+  reader.checkout.sessions.expire = async (id) => {
+    if (id === "cs_done") state.sessions[1]!.status = "complete";
+    throw new Error("no");
+  };
+  const out = await logged(() => closeOpenSubscriptionSessions(reader, "cus_test", null));
+  assert.match(out, /billing_checkout_left_open/);
+  assert.match(out, /cs_stuck/);
+  assert.doesNotMatch(out, /cs_done/);
+});
+
+async function settledRow(nonce: string): Promise<{ fresh: NewAuthorization; header: string }> {
+  const nowSec = Math.floor(Date.now() / 1000);
+  const signed = await signAuthorization({ nonce: `0x${nonce.repeat(32)}` as Hex, validAfter: nowSec - 60, validBefore: nowSec + 600 });
+  const auth = (signed.payload.payload as { authorization: Parameters<typeof authHash>[0] }).authorization;
+  return {
+    header: headerFor(signed),
+    fresh: {
+      ...authorizationKey("eip155:8453", auth), authHash: authHash(auth), payTo: PRO_USDC_PAY_TO.toLowerCase(),
+      asset: "0x833589fcd6edb6e08f4c7c32d4f71b54bda02913", valueAtomic: PRO_USDC_PRICE_ATOMIC,
+      validAfter: signed.validAfter, validBefore: signed.validBefore, product: "pro_usdc", bindingKind: "account", bindingValue: ACCOUNT_ID,
+    },
+  };
+}
+const TX = `0x${"cd".repeat(32)}`;
+const LEDGER = { rail: "x402", payer: null, route: "pro:usdc-30d", isOwnWallet: false } as const;
+
+test("USDC の期間が付いたら、その口座の画面を閉じる。付かなければ閉じない", async () => {
+  const base = createMemoryPaymentStore();
+  const closed: string[] = [];
+  const store = closingCheckoutsAfterGrant(base, async (id) => void closed.push(id));
+  const a = await settledRow("a1");
+  assert.equal(await store.fulfillProGrant(a.fresh, new Date().toISOString(), 30), null);
+  assert.deepEqual(closed, []);
+  await base.insertFirstSightSettled(a.fresh, { tx: TX, ledger: LEDGER });
+  assert.equal((await store.fulfillProGrant(a.fresh, new Date().toISOString(), 30))?.extended, true);
+  assert.deepEqual(closed, [ACCOUNT_ID]);
+  assert.equal((await store.fulfillProGrant(a.fresh, new Date().toISOString(), 30))?.extended, false);
+  assert.deepEqual(closed, [ACCOUNT_ID], "同じ支払いを読み直しただけでは閉じない");
+  const b = await settledRow("b2");
+  await base.insertFirstSightSettled(b.fresh, { tx: `0x${"ce".repeat(32)}`, ledger: LEDGER });
+  assert.ok(await store.fulfillOutstandingProGrants(ACCOUNT_ID, new Date().toISOString(), 30));
+  assert.equal(closed.length, 2);
+});
+
+test("付与の後の片付け: 画面を閉じる・Stripe が答えなくても待ち続けない・カードも払い終わっていたら記録する", async () => {
+  const loadAccount = async () => ({ stripeCustomerId: "cus_test" });
+  const state = freshState();
+  state.sessions.push(openPage("cs_a"), openPage("cs_b"));
+  await closeCheckoutsOfAccount(ACCOUNT_ID, { loadAccount, reader: () => memReader(state) });
+  assert.equal(openCount(state), 0);
+
+  const hung = memReader(freshState());
+  hung.checkout.sessions.list = () => new Promise(() => {});
+  const out = await logged(() =>
+    Promise.race([closeCheckoutsOfAccount(ACCOUNT_ID, { loadAccount, reader: () => hung, timeoutMs: 20 }), new Promise((r) => setTimeout(r, 2_000))]),
+  );
+  assert.match(out, /billing_checkout_left_open/);
+
+  const paid = freshState();
+  paid.sessions.push(openPage("cs_paid"));
+  const r = memReader(paid);
+  r.checkout.sessions.expire = async () => {
+    paid.sessions[0]!.status = "complete";
+    throw new Error("complete");
+  };
+  assert.match(await logged(() => closeCheckoutsOfAccount(ACCOUNT_ID, { loadAccount, reader: () => r })), /billing_card_and_usdc/);
+});
+
+function keyedCtx(over: Partial<ProCoreDeps>) {
+  return buildProCtx(new NextRequest("http://test.local/api/v1/billing/pro/usdc"), {
+    store: createMemoryPaymentStore(),
+    account: { id: ACCOUNT_ID, plan: "free", stripeSubscriptionId: null, stripeCustomerId: "cus_x", proUntil: null },
+    apiKeyId: null,
+    resolver: null,
+    cdpConfigured: () => true,
+    verifyPayment: async () => ({ isValid: true }),
+    ...over,
+  } as ProCoreDeps);
+}
+
+test("USDC の 402: 生きた契約があれば断り、開いた画面も閉じる。閉じられなくても断る答えは同じ", async () => {
+  for (const fails of [false, true]) {
+    const closed: string[] = [];
+    const res = await handleProUsdcUnsigned(
+      keyedCtx({
+        stripeLivingCheck: async () => ({ blocked: true, kind: "stripe_pro_active" }),
+        expireStripeCheckouts: async (id) => {
+          closed.push(id);
+          if (fails) throw new StripeGuardUnreadableError();
+        },
+      }),
+    );
+    assert.equal(res.status, 409);
+    assert.deepEqual(closed, ["cus_x"]);
+  }
+});
+
+test("USDC の署名: 生きた契約・払い終わった画面・読めない → settle は0回で、先に画面を閉じる", async () => {
+  const cases = [
+    { status: 409, expire: null, living: { blocked: true, kind: "stripe_pro_active" } },
+    { status: 409, expire: new CheckoutAlreadyCompleteError(), living: { blocked: false } },
+    { status: 503, expire: new StripeGuardUnreadableError(), living: { blocked: false } },
+    { status: 503, expire: null, living: { blocked: true, kind: "unreadable" } },
+  ] as const;
+  for (const [i, c] of cases.entries()) {
+    const { header } = await settledRow(`c${i}`);
+    const order: string[] = [];
+    const res = await handleProUsdcSigned(
+      keyedCtx({
+        expireStripeCheckouts: async () => {
+          order.push("expire");
+          if (c.expire) throw c.expire;
+        },
+        stripeLivingCheck: async () => c.living,
+        settlePayment: async () => {
+          order.push("settle");
+          throw new Error("must not settle");
+        },
+      }),
+      header,
+    );
+    assert.equal(res.status, c.status);
+    assert.equal(((await res.json()) as { charged?: unknown }).charged, false);
+    assert.deepEqual(order, ["expire"]);
+  }
+});
+
+test("同じ署名の2つの要求: Stripe を読む間にもう一方が払い終えた → 「課金していない」と言わず、その結果を返す", async () => {
+  const { header, fresh } = await settledRow("d4");
+  const store = createMemoryPaymentStore();
+  const settle = async () => {
+    await store.insertFirstSightSettled(fresh, { tx: TX, ledger: LEDGER });
+    return { blocked: true, kind: "stripe_pro_active" } as const;
+  };
+  const keyed = await handleProUsdcSigned(keyedCtx({ store, stripeLivingCheck: settle }), header);
+  assert.equal(keyed.status, 200, await keyed.clone().text());
+
+  const two = await settledRow("e5");
+  const keylessStore = createMemoryPaymentStore();
+  const res = await handleProKeyless(
+    new NextRequest(`http://test.local${PRO_KEYLESS_PATH}`, { headers: { "PAYMENT-SIGNATURE": two.header } }),
+    {
+      store: keylessStore,
+      directory: {
+        accountIdForPayer: async () => ACCOUNT_ID, ensure: async () => ({ accountId: ACCOUNT_ID }), hasPaid: async () => true,
+        issueFirstKey: async () => null, replaceKey: async () => null, claimRecovery: async () => true,
+      },
+      cdpConfigured: () => true,
+      verifyPayment: async () => ({ isValid: true }),
+      loadAccount: async () => ({ id: ACCOUNT_ID, plan: "free", stripeSubscriptionId: null, stripeCustomerId: "cus_x", proUntil: null }),
+      stripeLivingCheck: async () => {
+        await keylessStore.insertFirstSightSettled(two.fresh, { tx: TX, ledger: LEDGER });
+        return { blocked: true, kind: "stripe_pro_active" };
+      },
+    },
+  );
+  assert.notEqual(((await res.json()) as { charged?: unknown }).charged, false);
+  assert.equal(res.status, 200);
+});
+
+test("checkout の route の POST は、差し込み口なしの本番の道で、よそのサイトからの要求を断る", async () => {
+  const { POST } = await import("@/app/api/billing/checkout/route");
+  const before = process.env.APP_ENV;
+  process.env.APP_ENV = "test"; // 開発機では送り元を見ない決まりなので、この1回だけ外す
+  const res = await POST(
+    new NextRequest("http://localhost/api/billing/checkout", {
+      method: "POST",
+      headers: { origin: "https://evil.example" },
+      body: JSON.stringify({ plan: "pro" }),
+    }),
+  ).finally(() => {
+    if (before === undefined) delete process.env.APP_ENV;
+    else process.env.APP_ENV = before;
+  });
+  assert.equal(res.status, 403);
+});
+
+test("見回り: 候補が上限に届いたら、読めない残りがあると記録する", async () => {
+  const { PRO_OPEN_SWEEP_MAX_CANDIDATES } = await import("@/lib/billing/pro-open-sweep");
+  const base = createMemoryPaymentStore();
+  const run = (n: number) =>
+    logged(() =>
+      sweepProOpenRows({
+        store: { ...base, listProRowsToResolve: async () => new Array(n).fill({ network: "x", payer: "y", nonce: "z" }) as never },
+        resolver: { resolve: async () => ({ kind: "unknown" }) } as never,
+        ledgerFor: async () => LEDGER,
+        maxRows: 1,
+      }),
+    );
+  assert.match(await run(PRO_OPEN_SWEEP_MAX_CANDIDATES), /billing_pro_open_rows_over_cap/);
+  assert.doesNotMatch(await run(PRO_OPEN_SWEEP_MAX_CANDIDATES - 1), /over_cap/);
 });

@@ -13,7 +13,7 @@ import {
   getAccountById,
   getAccountByStripeCustomerId,
   setAccountStripeIds,
-  updateAccountPlan,
+  applyAccountBilling,
 } from "@/lib/db/accounts";
 
 export const runtime = "nodejs";
@@ -137,8 +137,8 @@ async function applyPlanFromStripeCustomer(
         stripeCustomerId,
       },
     });
-    await updateAccountPlan(account.id, update.plan);
-    await setAccountStripeIds(account.id, {
+    await applyAccountBilling(account.id, {
+      plan: update.plan,
       stripeCustomerId,
       stripeSubscriptionId: update.stripeSubscriptionId,
     });

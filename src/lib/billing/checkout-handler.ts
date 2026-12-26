@@ -16,7 +16,7 @@ import { dashboardErrorMessage } from "@/lib/dashboard/errors";
 import { isStripeConfigured, type PaidPlan } from "@/lib/billing/plans";
 import { checkoutDisposition } from "@/lib/billing/subscription-status";
 import { checkoutPlanDecision } from "@/lib/billing/pro-usdc-plan";
-import { getAccountById, setAccountStripeIds, updateAccountPlan } from "@/lib/db/accounts";
+import { getAccountById, setAccountStripeIds, updateAccountPlan, type AccountRecord } from "@/lib/db/accounts";
 import { ensureOwnerUserId } from "@/lib/db/api-keys";
 import { authorizeDashboardRequest } from "@/lib/dashboard/auth";
 import { logServerErrorSafe } from "@/lib/util/log-safe";
@@ -33,6 +33,33 @@ export type BillingCheckoutDeps = {
   changePlan?: typeof changeSubscriptionPlan;
   loadAccount?: typeof getAccountById;
 };
+
+function planRefusal(
+  account: Pick<AccountRecord, "plan" | "stripeSubscriptionId" | "proUntil">,
+  want: PaidPlan,
+): NextResponse | null {
+  const decision = checkoutPlanDecision({
+    plan: account.plan,
+    want,
+    stripeSubscriptionId: account.stripeSubscriptionId,
+    proUntil: account.proUntil,
+    now: new Date(),
+  });
+  if (decision.ok) return null;
+  const detail = decision.error === "usdc_term_active" ? { detail: decision.detail } : {};
+  return NextResponse.json({ error: decision.error, ...detail }, { status: decision.status });
+}
+
+/** 断ると決まった後の片付け。閉じ損ねは closeOpenSubscriptionSessions が記録し、断る答えは変えない。 */
+async function closeQuietly(deps: BillingCheckoutDeps, customerId: string, known: string[] = []): Promise<void> {
+  try {
+    const reader = deps.reader ? deps.reader() : stripeReaderFromClient(getStripe());
+    const closed = await closeOpenSubscriptionSessions(reader, customerId, null, known);
+    if (closed.complete) logServerErrorSafe("billing_card_and_usdc", new Error(`customer ${customerId}`));
+  } catch (error) {
+    logServerErrorSafe("billing_checkout_left_open", error);
+  }
+}
 
 export async function handleBillingCheckout(request: NextRequest, deps: BillingCheckoutDeps = {}): Promise<Response> {
   const auth = await (deps.authorize ?? authorizeDashboardRequest)(request);
@@ -54,18 +81,11 @@ export async function handleBillingCheckout(request: NextRequest, deps: BillingC
     return NextResponse.json({ error: "account_not_found" }, { status: 404 });
   }
 
-  const decision = checkoutPlanDecision({
-    plan: account.plan,
-    want: parsed.data.plan,
-    stripeSubscriptionId: account.stripeSubscriptionId,
-    proUntil: account.proUntil,
-    now: new Date(),
-  });
-  if (!decision.ok) {
-    if (decision.error === "usdc_term_active") {
-      return NextResponse.json({ error: decision.error, detail: decision.detail }, { status: decision.status });
-    }
-    return NextResponse.json({ error: decision.error }, { status: decision.status });
+  const refusal = planRefusal(account, parsed.data.plan);
+  if (refusal) {
+    // 断る答えは、前に渡した払える画面を残さない。
+    if (account.stripeCustomerId) await closeQuietly(deps, account.stripeCustomerId);
+    return refusal;
   }
 
   try {
@@ -128,6 +148,7 @@ export async function handleBillingCheckout(request: NextRequest, deps: BillingC
       plan: parsed.data.plan as PaidPlan,
       customerId: account.stripeCustomerId,
       storedSubscriptionId: account.stripeSubscriptionId,
+      onCustomerCreated: (stripeCustomerId) => setAccountStripeIds(account.id, { stripeCustomerId }),
     });
     if (!opened.ok) {
       if (
@@ -142,8 +163,20 @@ export async function handleBillingCheckout(request: NextRequest, deps: BillingC
       return NextResponse.json({ error: opened.error }, { status: opened.status });
     }
 
-    if (!account.stripeCustomerId) {
-      await setAccountStripeIds(account.id, { stripeCustomerId: opened.customerId });
+    // 画面を作る間に USDC の期間が付いたかもしれない。渡す直前に読み直し、付いていれば閉じて断る。
+    let after: Awaited<ReturnType<typeof getAccountById>>;
+    try {
+      after = await (deps.loadAccount ?? getAccountById)(userId);
+    } catch (error) {
+      await closeQuietly(deps, opened.customerId, [opened.sessionId]);
+      throw error;
+    }
+    const lateRefusal = after
+      ? planRefusal(after, parsed.data.plan)
+      : NextResponse.json({ error: "account_not_found" }, { status: 404 });
+    if (lateRefusal) {
+      await closeQuietly(deps, opened.customerId, [opened.sessionId]);
+      return lateRefusal;
     }
 
     return NextResponse.json({ url: opened.url });

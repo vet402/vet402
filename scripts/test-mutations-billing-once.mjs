@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * billing-once 変異試験（24 つ）。
+ * billing-once 変異試験（37 つ）。
  *   node scripts/test-mutations-billing-once.mjs [B01 ...]
  */
 import { readFile, writeFile } from "node:fs/promises";
@@ -137,9 +137,9 @@ const MUTATIONS = [
     id: "B15",
     what: "鍵なし Pro の Stripe 関門を外す",
     file: KEYLESS,
-    find: "      const stripeGate = await proStripeExpireAndGate(request, account, deps);\n      if (stripeGate) return stripeGate;",
+    find: "      const stripeGate = await proStripeExpireAndGate(request, account, deps);\n      if (stripeGate) {",
     replace:
-      "      /* MUTANT keyless gate removed */\n      void proStripeExpireAndGate;\n      void account;\n      void deps;",
+      "      const stripeGate = await proStripeExpireAndGate(request, account, deps);\n      if (false && stripeGate) { /* MUTANT */",
   },
   {
     id: "B16",
@@ -200,6 +200,97 @@ const MUTATIONS = [
     replace: `        if (false && closed.unreadable) { /* MUTANT */
           return NextResponse.json({ error: "stripe_unreadable" }, { status: 503 });
         }`,
+  },
+  {
+    id: "B25",
+    what: "渡す直前の読み直しを外す",
+    file: CHECKOUT,
+    find: "    if (lateRefusal) {",
+    replace: "    if (false && lateRefusal) { /* MUTANT */",
+  },
+  {
+    id: "B26",
+    what: "断る前の片付けを外す",
+    file: CHECKOUT,
+    find: "    if (account.stripeCustomerId) await closeQuietly(deps, account.stripeCustomerId);\n    return refusal;",
+    replace: "    return refusal; /* MUTANT */",
+  },
+  {
+    id: "B27",
+    what: "いま作った画面を片付けに渡さない",
+    file: CHECKOUT,
+    find: "      await closeQuietly(deps, opened.customerId, [opened.sessionId]);\n      return lateRefusal;",
+    replace: "      await closeQuietly(deps, opened.customerId); /* MUTANT */\n      return lateRefusal;",
+  },
+  {
+    id: "B28",
+    what: "口座が読めない時に画面を残す",
+    file: CHECKOUT,
+    find: "      await closeQuietly(deps, opened.customerId, [opened.sessionId]);\n      throw error;",
+    replace: "      throw error; /* MUTANT */",
+  },
+  {
+    id: "B29",
+    what: "customer の番号を先に残さない",
+    file: GUARD,
+    find: "  if (!params.customerId) await params.onCustomerCreated?.(customerId);",
+    replace: "  /* MUTANT */",
+  },
+  {
+    id: "B30",
+    what: "閉じるのを一度しか試さない",
+    file: GUARD,
+    find: "    if (outcome === \"unreadable\") outcome = await expireCheckoutSession(reader, id);",
+    replace: "    /* MUTANT */",
+  },
+  {
+    id: "B31",
+    what: "閉じ損ねを記録しない",
+    file: GUARD,
+    find: "      logServerErrorSafe(\"billing_checkout_left_open\", new Error(`customer ${customerId} session ${id}`));",
+    replace: "      /* MUTANT */",
+  },
+  {
+    id: "B32",
+    what: "鍵つき: 断る前に行を読み直さない",
+    file: CORE,
+    find: "    return raced ? continueRow(c, intake, raced) : settleGate;",
+    replace: "    return settleGate; /* MUTANT */",
+  },
+  {
+    id: "B33",
+    what: "鍵なし: 断る前に行を読み直さない",
+    file: KEYLESS,
+    find: "        return raced ? continueRow(c, intake, raced) : stripeGate;",
+    replace: "        return stripeGate; /* MUTANT */",
+  },
+  {
+    id: "B34",
+    what: "USDC の 402 で断る時に画面を閉じない",
+    file: CORE,
+    find: "    if (account.stripeCustomerId) await c.deps.expireStripeCheckouts?.(account.stripeCustomerId).catch(() => undefined);",
+    replace: "    /* MUTANT */",
+  },
+  {
+    id: "B35",
+    what: "付与の後に閉じない",
+    file: "src/lib/billing/pro-grant-store.ts",
+    find: "      if (granted?.extended) {",
+    replace: "      if (false && granted?.extended) { /* MUTANT */",
+  },
+  {
+    id: "B36",
+    what: "まとめての付与の後に閉じない",
+    file: "src/lib/billing/pro-grant-store.ts",
+    find: "      if (granted) await close(accountId);",
+    replace: "      /* MUTANT */",
+  },
+  {
+    id: "B37",
+    what: "片付けに時間の上限を置かない",
+    file: "src/lib/billing/pro-grant-store.ts",
+    find: "    await Promise.race([work, late]);",
+    replace: "    late.catch(() => {}); await work; /* MUTANT */",
   },
 ];
 

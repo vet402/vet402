@@ -1,6 +1,6 @@
 // ============================================================
-// AccountRecord、readAccountPlanClock、getAccountById、getAccountByEmail、getAccountByStripeCustomerId、createAccountWithApiKey、setAccountStripeIds、updateAccountPlan を export する。
-// 入口: AccountRecord、readAccountPlanClock、getAccountById、getAccountByEmail、getAccountByStripeCustomerId、createAccountWithApiKey、setAccountStripeIds、updateAccountPlan。
+// AccountRecord、readAccountPlanClock、getAccountById、getAccountByEmail、getAccountByStripeCustomerId、createAccountWithApiKey、setAccountStripeIds、updateAccountPlan、applyAccountBilling を export する。
+// 入口: AccountRecord、readAccountPlanClock、getAccountById、getAccountByEmail、getAccountByStripeCustomerId、createAccountWithApiKey、setAccountStripeIds、updateAccountPlan、applyAccountBilling。
 // ============================================================
 import { eq, sql } from "drizzle-orm";
 import { isProduction } from "@/lib/config/env";
@@ -263,4 +263,19 @@ export async function updateAccountPlan(accountId: string, plan: string): Promis
     .where(eq(apiKeys.userId, accountId));
 
   await db.update(accounts).set({ plan: normalized }).where(eq(accounts.id, accountId));
+}
+
+/** Stripe の一覧から決めた結果を残す。口座の行は1回の UPDATE なので、プランと契約番号が割れない。鍵のプランを先に書く理由は updateAccountPlan と同じ。 */
+export async function applyAccountBilling(
+  accountId: string,
+  params: { plan: string; stripeCustomerId: string; stripeSubscriptionId: string | null },
+): Promise<void> {
+  const db = getDb();
+  if (!db) return;
+  const plan = normalizePlan(params.plan);
+  await db.update(apiKeys).set({ plan }).where(eq(apiKeys.userId, accountId));
+  await db
+    .update(accounts)
+    .set({ plan, stripeCustomerId: params.stripeCustomerId, stripeSubscriptionId: params.stripeSubscriptionId })
+    .where(eq(accounts.id, accountId));
 }

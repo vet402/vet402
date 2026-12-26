@@ -239,9 +239,7 @@ export default function DashboardBillingPage() {
             The payment is still being recorded. Reload this page in a few minutes. You will not need to pay again.
             Billing questions: {SUPPORT_EMAIL}.
           </p>
-        ) : prepaidAdded ? (
-          <p className="dash-alert dash-alert-ok">Your prepaid lookups are added.</p>
-        ) : (
+        ) : prepaidAdded ? null : (
           <p className="dash-alert dash-alert-ok">
             Payment received. Your prepaid lookups appear below in a moment.
           </p>

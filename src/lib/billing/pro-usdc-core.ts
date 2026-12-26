@@ -431,7 +431,11 @@ export async function handleProUsdcUnsigned(c: Ctx): Promise<NextResponse> {
   if (account.plan === "scale") return attachChargedFalse(json({ error: "already_on_plan", plan: "scale" }, 409), c.request);
   if (compedPro(account)) return attachChargedFalse(json({ error: "already_on_plan", plan: "pro" }, 409), c.request);
   const stripeGate = await stripeProGate(c);
-  if (stripeGate) return stripeGate;
+  if (stripeGate) {
+    // 断る答えは、払える画面を残さない。閉じ損ねは closeOpenSubscriptionSessions が記録する。
+    if (account.stripeCustomerId) await c.deps.expireStripeCheckouts?.(account.stripeCustomerId).catch(() => undefined);
+    return stripeGate;
+  }
   return payment402(c);
 }
 
@@ -689,7 +693,11 @@ export async function handleProUsdcSigned(c: Ctx, header: string): Promise<NextR
   if (account.plan === "scale") return attachChargedFalse(json({ error: "already_on_plan", plan: "scale" }, 409), c.request);
   if (compedPro(account)) return attachChargedFalse(json({ error: "already_on_plan", plan: "pro" }, 409), c.request);
   const settleGate = await proStripeExpireAndGate(c.request, account, c.deps);
-  if (settleGate) return settleGate;
+  if (settleGate) {
+    // Stripe を読む間に、同じ署名の別の要求が払い終えたかもしれない。行があれば、その結果を返す。
+    const raced = await c.deps.store.get(intake.key);
+    return raced ? continueRow(c, intake, raced) : settleGate;
+  }
   const cdpReady = (c.deps.cdpConfigured ?? cdpConfigured)();
   if (!cdpReady) return json({ error: "facilitator_unconfigured", charged: false }, 503);
   const resourceUrl = `${c.request.nextUrl.origin}${PRO_USDC_PATH}`;
