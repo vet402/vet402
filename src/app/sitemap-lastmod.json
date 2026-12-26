@@ -49,7 +49,7 @@
   "src/app/legal/privacy/page.tsx": "2026-12-26",
   "src/app/legal/terms/page.tsx": "2026-12-26",
   "src/app/live/page.tsx": "2026-11-30",
-  "src/app/memo/page.tsx": "2026-12-12",
+  "src/app/memo/page.tsx": "2026-12-26",
   "src/app/observatory/confirm/page.tsx": "2026-11-30",
   "src/app/observatory/e/[id]/page.tsx": "2026-12-26",
   "src/app/observatory/erc8004/page.tsx": "2026-12-26",
