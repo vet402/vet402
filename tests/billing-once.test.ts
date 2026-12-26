@@ -2774,7 +2774,9 @@ for (const kind of ["keyed", "keyless"] as const) {
         throw new Error("down");
       },
     });
-    assert.equal(c.res.status, 200, await c.res.clone().text());
+    const duringBody = (await c.res.json()) as { charged?: unknown };
+    assert.equal(c.res.status, 200, JSON.stringify(duringBody));
+    assert.notEqual(duringBody.charged, false, JSON.stringify(duringBody));
     assert.equal(c.calls.settle, 0);
 
     // verify が断った後、行を読むたびに別の要求が進む。最後の読みで settled を見る。
