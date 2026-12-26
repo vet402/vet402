@@ -8972,8 +8972,8 @@ paths:
         on the 3rd day of the next month stores the figures, and later reads
         return that stored copy. Answers are summed by relation. Owner counts
         cover both kinds of keyed use. A labeled relation shows the number of
-        owners. Fewer than 3 owners shows <3 and leaves both call counts out.
-        An unclassified relation leaves both call counts out. Key-less calls
+        owners. Fewer than 3 owners shows <3 and leaves the three counts out.
+        An unclassified relation leaves the three counts out. Key-less calls
         with a known network are counted in client_usage_daily_network by UTC
         day, client, route and network. Those counts are not in this response.
         The response leaves out the key, the email address, and the name.
@@ -9027,6 +9027,11 @@ paths:
                           description: >
                             Payment hook call count. Present under the same rules as calls. Zero when the month was
                             frozen before hook counts were stored.
+                        batch_calls:
+                          type: integer
+                          description: >
+                            Batch check answer count. Present under the same rules as calls. Zero when the month was
+                            frozen before batch counts were stored.
         "400":
           description: |
             `chain_required` when `chain` is missing. `chain_invalid` when

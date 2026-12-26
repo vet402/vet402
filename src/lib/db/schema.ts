@@ -2176,6 +2176,7 @@ export const decisionUsageDaily = pgTable(
     apiKeyId: uuid("api_key_id").notNull(),
     chain: text("chain").notNull(),
     count: bigint("count", { mode: "number" }).notNull(),
+    batchCount: bigint("batch_count", { mode: "number" }).notNull().default(0),
     /** 鍵を消した時点の owner_relation。生きている鍵の行は NULL。 */
     relationSnapshot: text("relation_snapshot"),
     /** 鍵を消したあとの持ち主。鍵 1 本だけ消したときは user_id、アカウントを消したときはそのアカウントだけの新しい uuid。 */
@@ -2207,6 +2208,7 @@ export const decisionUsageMonthlyPublished = pgTable(
     owners: integer("owners").notNull(),
     calls: bigint("calls", { mode: "number" }).notNull(),
     hookCalls: bigint("hook_calls", { mode: "number" }).notNull().default(0),
+    batchCalls: bigint("batch_calls", { mode: "number" }).notNull().default(0),
     publishedAt: timestamp("published_at", { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [
