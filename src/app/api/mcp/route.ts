@@ -46,7 +46,7 @@ import { CHECK_GITHUB_REPO_PER_MIN } from "@/lib/mcp/check-github-repo";
 import { SERVER_INSTRUCTIONS } from "@/lib/mcp/text";
 import { MCP_SERVER_INFO } from "@/lib/mcp/server-info";
 import { ManualListLookupSession } from "@/lib/decision/manual-list-enforce";
-import { keylessDailyMcpGate, requestHasValidApiKey, resolveValidApiKeyId } from "@/lib/keyless-daily/gate";
+import { keylessDailyMcpGate, resolveValidApiKeyId } from "@/lib/keyless-daily/gate";
 import { scheduleFunnelEvent } from "@/lib/kpi/funnel-events";
 import { recordKeyedClientUsageAfterAuth } from "@/lib/api/client-usage-keyed";
 import { keyedRequestResult } from "@/lib/api/keyed-request";
@@ -267,8 +267,12 @@ async function handlePost(request: NextRequest): Promise<Response> {
     if (!more.ok) return rateLimitedOrUnavailable(more.response, id, tool, extra.bucket);
   }
 
+  const knownKey = keyedRequestResult(request);
+  const apiKeyId =
+    knownKey !== undefined ? (knownKey ?? undefined) : ((await resolveValidApiKeyId(request)) ?? undefined);
+
   if (typeof tool === "string" && keylessDailyEnabled()) {
-    const dailyBlocked = await keylessDailyMcpGate(request, tool, { hasValidKey: await requestHasValidApiKey(request) });
+    const dailyBlocked = await keylessDailyMcpGate(request, tool, { hasValidKey: apiKeyId !== undefined });
     if (dailyBlocked) {
       const headers: Record<string, string> = {};
       for (const [k, v] of Object.entries(gate.headers)) headers[k] = v;
@@ -280,7 +284,6 @@ async function handlePost(request: NextRequest): Promise<Response> {
   }
 
   const state: McpRequestState = { unavailable: false };
-  const apiKeyId = await resolveValidApiKeyId(request);
   const deps = {
     ...mcpDeps(),
     apiKeyId: apiKeyId ?? undefined,

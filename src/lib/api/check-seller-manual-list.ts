@@ -34,7 +34,7 @@ export async function applyManualListToCheckSellerOutput(
   const extra = deps.extraManualListWallets ?? [];
   const session = deps.manualListSession ?? new ManualListLookupSession();
 
-  if (out.not_in_catalog) {
+  if (out.recommendation === null || out.not_in_catalog) {
     if (extra.length === 0) return out;
     if (!(await session.isSellerBlacklisted(deps.apiKeyId, extra))) return out;
     return blockOutputWithoutDecide(out);

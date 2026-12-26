@@ -1042,8 +1042,10 @@ export async function checkSeller(
   input: { url: string; method?: string; observatoryId?: string; network?: string },
   timing?: CheckSellerCacheTiming,
 ): Promise<CheckSellerOutput> {
-  const { getCheckSellerCached } = await import("@/lib/api/check-seller-cache");
-  return getCheckSellerCached(deps, input, timing);
+  const bundle = await checkSellerBundle(deps, input, timing);
+  if (deps.omitManualListOnCheck) return bundle.seller;
+  const { applyManualListToCheckSellerOutput } = await import("@/lib/api/check-seller-manual-list");
+  return applyManualListToCheckSellerOutput(deps, input, bundle.seller, bundle.listWallets, timing);
 }
 
 // ------------------------------------------------------------

@@ -345,10 +345,6 @@ export async function handlePresign(request: Request, deps: CheckSellerDeps): Pr
     const tTerms = performance.now();
     const decision = await termsDecisionForCheckOutput(deps, url, parsed.method, out, cacheTiming);
     const accepts = compareAccepts(parsed.challenge.accepts as unknown[], decision);
-    const recommendation: Recommendation | null = out.recommendation;
-    const reasonCodes = [...out.reason_codes];
-    const spendingHalted = out.spending_halted;
-    const verifiedPayToByNetwork = out.verified_pay_to_by_network;
     const termsMs = performance.now() - tTerms;
     const innerTiming = formatPresignCheckTiming(cacheMs, cachePath, termsMs, cacheTiming.miss);
     const version = parsed.challenge.x402Version;
@@ -359,13 +355,13 @@ export async function handlePresign(request: Request, deps: CheckSellerDeps): Pr
       method: out.method,
       not_in_catalog: out.not_in_catalog,
       ...(out.network_unmatched === true ? { network_unmatched: true } : {}),
-      recommendation,
-      reason_codes: reasonCodes,
+      recommendation: out.recommendation,
+      reason_codes: out.reason_codes,
       truncated: out.truncated,
-      next_action: presignNextActionAfterTermsCheck(accepts, out.next_action, recommendation),
-      spending_halted: spendingHalted,
+      next_action: presignNextActionAfterTermsCheck(accepts, out.next_action, out.recommendation),
+      spending_halted: out.spending_halted,
       verified_terms: out.verified_terms,
-      verified_pay_to_by_network: verifiedPayToByNetwork,
+      verified_pay_to_by_network: out.verified_pay_to_by_network,
       x402_version: version === 1 || version === 2 ? version : null,
       accepts,
       matching_accepts: accepts.filter((a) => a.terms_match === true).map((a) => a.index),

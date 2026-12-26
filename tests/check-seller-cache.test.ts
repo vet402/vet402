@@ -779,6 +779,7 @@ test("prefetched payload is used when unstable_cache cacheReadAt is stale", asyn
       inputShapeHash: null,
     }),
     cacheReadAt: prefetchedAt,
+    listWallets: [],
   });
   t.mock.timers.enable({ apis: ["Date"], now: Date.parse("2026-11-18T10:00:55.000Z") });
   const staleOnly = (() => async () => ({
@@ -837,7 +838,7 @@ test("an expired prefetched read is not returned; the call reads again", async (
   const asOf = "2026-11-18T10:00:00.000Z";
   const storeK = checkSellerCacheKey(URL_A)!;
   const old = await makeGetCheckSellerCached(((fn: () => Promise<unknown>) => fn) as never)(countingDeps("2026-11-18T09:00:00.000Z"), { url: URL_A });
-  prefetchedByStoreKeyForTests(storeK, { out: old, cacheReadAt: "2026-11-18T09:59:00.000Z" });
+  prefetchedByStoreKeyForTests(storeK, { out: old, cacheReadAt: "2026-11-18T09:59:00.000Z", listWallets: [] });
   t.mock.timers.enable({ apis: ["Date"], now: Date.parse("2026-11-18T10:00:30.000Z") });
   const cache = staleCacheFor("2026-11-18T09:00:00.000Z");
   __setCheckSellerCacheForTests(cache);
@@ -959,6 +960,7 @@ test("stale cache waits for an in-flight prefetch before reading again", async (
       inputShapeHash: null,
     }),
     cacheReadAt: asOf,
+    listWallets: [],
   });
   release();
   const body = await pending;

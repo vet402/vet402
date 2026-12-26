@@ -23,6 +23,45 @@ test("ManualListLookupSession: seeded policy is reused without a second lookup",
   assert.equal(await session.policyFor("key-a", "0x000000000000000000000000000000000001").then((p) => p.effective), "blacklist");
 });
 
+test("decidePayeeWithManualList: seller wallet on list blocks without payer listed", async () => {
+  const session = new ManualListLookupSession();
+  const seller = "0x00000000000000000000000000000000000000aa";
+  session.seedPolicyForTest("k1", seller, {
+    effective: "blacklist",
+    visible: "blacklist",
+    isGlobal: false,
+  });
+  session.seedPolicyForTest("k1", "0x00000000000000000000000000000000000000bb", {
+    effective: "none",
+    visible: "none",
+    isGlobal: false,
+  });
+  const baseDecision = {
+    recommendation: "ALLOW",
+    reason_codes: ["l0_pass"],
+    facts: { payees: [] },
+    verified_terms: { pay_to: seller },
+    verified_pay_to_by_network: [],
+    catalog_pay_to: null,
+  } as unknown as DecisionResult;
+
+  const { decidePayeeWithManualList } = await import("@/lib/decision/manual-list-enforce");
+  const result = await decidePayeeWithManualList(
+    async (req) =>
+      req.operatorBlacklist
+        ? ({ ...baseDecision, recommendation: "BLOCK", reason_codes: ["operator_blacklist"] } as DecisionResult)
+        : baseDecision,
+    { role: "payee", observatoryId: "obs-1", payerId: "eip155:8453:0x00000000000000000000000000000000000000bb" },
+    {
+      apiKeyId: "k1",
+      payerWallet: "0x00000000000000000000000000000000000000bb",
+      resource: { payee_id: `eip155:8453:${seller}` },
+      session,
+    },
+  );
+  assert.equal(result?.recommendation, "BLOCK");
+});
+
 test("decidePayerWithManualList: applies operatorBlacklist only after list hit", async () => {
   const session = new ManualListLookupSession();
   session.seedPolicyForTest("k1", "0x00000000000000000000000000000000000000aa", {
@@ -123,6 +162,32 @@ test("presign route file passes the caller key into deps", () => {
   const keyless = readFileSync("src/lib/api/keyless-check-route.ts", "utf8");
   assert.match(keyless, /apiKeyId/);
   assert.match(keyless, /manualListSession/);
+});
+
+test("cache payload without listWallets is not treated as reusable", async () => {
+  const { __payloadHasListWalletsForTests } = await import("@/lib/api/check-seller-cache");
+  assert.equal(
+    __payloadHasListWalletsForTests({
+      out: { recommendation: "ALLOW" } as import("@/lib/mcp/schemas").CheckSellerOutput,
+      cacheReadAt: new Date().toISOString(),
+    }),
+    false,
+  );
+  assert.equal(
+    __payloadHasListWalletsForTests({
+      out: { recommendation: "ALLOW" } as import("@/lib/mcp/schemas").CheckSellerOutput,
+      cacheReadAt: new Date().toISOString(),
+      listWallets: [],
+    }),
+    true,
+  );
+});
+
+test("mcp POST handler resolves caller api key once and does not use requestHasValidApiKey", () => {
+  const src = readFileSync("src/app/api/mcp/route.ts", "utf8");
+  const handlePost = src.slice(src.indexOf("async function handlePost"));
+  assert.equal((handlePost.match(/resolveValidApiKeyId\(/g) ?? []).length, 1);
+  assert.doesNotMatch(src, /requestHasValidApiKey/);
 });
 
 test("lookupManualListPoliciesBatch throws when database client is missing", async () => {

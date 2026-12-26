@@ -287,38 +287,56 @@ async function applyBatchManualList(
   const session = deps.manualListSession ?? new ManualListLookupSession();
   const allWallets: string[] = [];
   const perKey = new Map<string, readonly string[]>();
+  const keysWithWallets: string[] = [];
 
   for (const [key] of uniqueEntries) {
     const loaded = loadedByKey.get(key);
     if (!loaded || loaded.kind === "fail") continue;
     if (loaded.out.not_in_catalog) continue;
+    if (loaded.listWallets.length === 0) continue;
     perKey.set(key, loaded.listWallets);
     allWallets.push(...loaded.listWallets);
+    keysWithWallets.push(key);
   }
   if (allWallets.length === 0) return;
-  await session.ensurePolicies(deps.apiKeyId, allWallets);
+
+  try {
+    await session.ensurePolicies(deps.apiKeyId, allWallets);
+  } catch (error) {
+    logServerErrorSafe("check_batch_manual_list", error);
+    for (const key of keysWithWallets) {
+      loadedByKey.set(key, { kind: "fail", error: "temporarily_unavailable" });
+    }
+    return;
+  }
 
   const { checkSellerBundle } = await import("@/lib/mcp/tools");
+  const blockedKeys = uniqueEntries.filter(([key]) => perKey.has(key));
 
-  for (const [key, { url, method }] of uniqueEntries) {
+  await mapWithConcurrency(blockedKeys, CHECK_BATCH_CONCURRENCY, async ([key, { url, method }]) => {
     const loaded = loadedByKey.get(key);
-    if (!loaded || loaded.kind === "fail") continue;
+    if (!loaded || loaded.kind === "fail") return;
     const listWallets = perKey.get(key);
-    if (!listWallets || listWallets.length === 0) continue;
-    if (!(await session.isSellerBlacklisted(deps.apiKeyId, listWallets))) continue;
+    if (!listWallets || listWallets.length === 0) return;
+    if (!(await session.isSellerBlacklisted(deps.apiKeyId, listWallets))) return;
 
-    const blocked = await checkSellerBundle(
-      { ...deps, checkSellerOperatorBlacklist: true },
-      loaded.cacheInput,
-    );
-    loaded.out = blocked.seller;
-    const verdict = receiptVerdictOf(loaded.out.recommendation);
-    const body = await attachVerdictReceipt(
-      loaded.out,
-      verdict ? { canonicalInput: checkCanonicalInput(url, method), verdict, asOf: loaded.out.as_of } : null,
-    );
-    loaded.fields = pickCheckBatchAnswerFields(body as Record<string, unknown>);
-  }
+    try {
+      const blocked = await checkSellerBundle(
+        { ...deps, checkSellerOperatorBlacklist: true },
+        loaded.cacheInput,
+      );
+      loaded.out = blocked.seller;
+      const verdict = receiptVerdictOf(loaded.out.recommendation);
+      const body = await attachVerdictReceipt(
+        loaded.out,
+        verdict ? { canonicalInput: checkCanonicalInput(url, method), verdict, asOf: loaded.out.as_of } : null,
+      );
+      loaded.fields = pickCheckBatchAnswerFields(body as Record<string, unknown>);
+    } catch (error) {
+      logServerErrorSafe("check_batch_list_redecide", error);
+      loadedByKey.set(key, { kind: "fail", error: "temporarily_unavailable" });
+    }
+  });
 }
 
 export async function handleCheckBatch(

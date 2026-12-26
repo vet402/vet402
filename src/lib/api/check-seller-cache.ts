@@ -138,6 +138,16 @@ function neutralFromFreshRead(
   };
 }
 
+/** listWallets を載せない古い控え・裏読みは使わない（読み直す）。 */
+function payloadHasListWallets(payload: CheckSellerCachedPayload): boolean {
+  return payload.listWallets !== undefined;
+}
+
+/** 試験用: listWallets の無い古い控えを識別する。 */
+export function __payloadHasListWalletsForTests(payload: CheckSellerCachedPayload): boolean {
+  return payloadHasListWallets(payload);
+}
+
 function neutralFromPayload(
   deps: CheckSellerDeps,
   payload: CheckSellerCachedPayload,
@@ -323,7 +333,11 @@ function takeFreshPrefetched(
 ): NeutralCheck | null {
   const prefetched = prefetchedByStoreKey.get(storeK);
   if (prefetched) prefetchedByStoreKey.delete(storeK);
-  if (prefetched && isCheckSellerCachedReadFresh(prefetched.cacheReadAt)) {
+  if (
+    prefetched &&
+    isCheckSellerCachedReadFresh(prefetched.cacheReadAt) &&
+    payloadHasListWallets(prefetched)
+  ) {
     markPath(timing, "prefetch");
     return neutralFromPayload(deps, prefetched, callerUrl);
   }
@@ -382,7 +396,7 @@ export function makeGetCheckSellerCached(cache: CacheFn, keyRoot = "check-seller
 
     try {
       const cached = await read();
-      if (isCheckSellerCachedReadFresh(cached.cacheReadAt)) {
+      if (isCheckSellerCachedReadFresh(cached.cacheReadAt) && payloadHasListWallets(cached)) {
         markPath(timing, "fresh");
         scheduleCheckSellerPrefetch(deps, storeK, keyInput, cached.cacheReadAt, read);
         return neutralFromPayload(deps, cached, input.url);
