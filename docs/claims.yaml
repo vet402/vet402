@@ -1926,8 +1926,8 @@ claims:
     quote: "canonical day JSON of all L1 rows on record when the day was sealed, pk-ascending"
     means: "日次ルートは、締めた時点で記録にあったその日の L1 行を全部入れて計算する（抜き取りではない。締めた後に入った行は入らない）"
     check: null
-    why_unverifiable: "2026-09-19 独立レビュー W5: 以前は anchors.0.entryCount >= 1 を当てていたが、それは「鎖が存在する」しか見ておらず、**その日の L1 行を全部入れたか**を検査していない。突合には生の購入行が要り、公開 API はそれを返さない。射影は src/lib/observatory/anchors.ts（オープンソース）で、tests/observatory-anchors.test.ts・anchors-backfill.pg.test.ts が日ごとの行の網羅を守る"
-    verified_at: 2026-09-19
+    why_unverifiable: "2026-09-19 独立レビュー W5: 以前は anchors.0.entryCount >= 1 を当てていたが、それは「鎖が存在する」しか見ておらず、**締めた時点で記録にあったその日の L1 行を全部入れたか**を検査していない。突合には生の購入行が要り、公開 API はそれを返さない。射影は src/lib/observatory/anchors.ts（オープンソース）で、tests/observatory-anchors.test.ts・anchors-backfill.pg.test.ts が日ごとの行の網羅を守る"
+    verified_at: 2026-12-26
   - id: api_disputes_records_are_never_deleted
     surface: src/app/api/v1/observatory/disputes/route.ts
     quote: "Records are never deleted on dispute — corrections publish with the same weight."

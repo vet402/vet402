@@ -43,7 +43,7 @@ export interface IncidentNotice {
 export const INCIDENT_NOTICES: readonly IncidentNotice[] = [
   {
     id: "2026-12-18-scoring-check-timeouts",
-    title: "Health check errors while the scoring check timed out",
+    title: "Health check errors, then degraded samples, on 2026-12-18",
     affected: ["GET /api/health"],
     startedAt: "2026-12-18T11:45:37Z",
     resolvedAt: "2026-12-18T20:53:08Z",
@@ -52,7 +52,7 @@ export const INCIDENT_NOTICES: readonly IncidentNotice[] = [
         at: "2026-12-26T07:15:00Z",
         state: "resolved",
         text:
-          "Posted afterwards from the recorded samples. On 2026-12-18 GET /api/health answered 503 on and off from 11:47 to 17:09 UTC, because the scoring check inside it did not finish within 7 seconds. The longest unbroken stretch was 13 minutes, from 15:02 UTC. Degraded samples continued until 20:53 UTC. A score requested in that time may have been slow or missing. Nothing needs to be done now.",
+          "Posted afterwards from the recorded samples. The start and end times above cover degraded samples too. GET /api/health answered 503 on and off from 11:47 to 17:09 UTC, because the scoring check inside it did not finish within 7 seconds. Four stretches lasted longer than five minutes: 13, 9, 7 and 7 minutes. The longest began at 15:02 UTC. These samples record the health check and not single score requests. The last degraded sample was at 20:53 UTC.",
       },
     ],
   },
@@ -67,7 +67,7 @@ export const INCIDENT_NOTICES: readonly IncidentNotice[] = [
         at: "2026-12-26T07:15:00Z",
         state: "resolved",
         text:
-          "Posted afterwards. The job that buys from x402 listings ran out of time before its first purchase, so vet402 made no scheduled test purchase between 2026-12-16 18:02 UTC and 2026-12-19 05:37 UTC. The daily counts show zero attempts for 2026-12-17 and 2026-12-18. The gap is not counted against any seller. The job was fixed on 2026-12-19 and the counts were not filled in later.",
+          "Posted afterwards. The job that buys from x402 listings ran out of time before its first purchase, so after the purchase at 2026-12-16 18:02 UTC the next one was at 2026-12-19 05:37 UTC. The daily counts show zero attempts for 2026-12-17 and 2026-12-18. The gap is not counted against any seller. The job was fixed on 2026-12-19 and the counts were not filled in later.",
       },
     ],
   },
