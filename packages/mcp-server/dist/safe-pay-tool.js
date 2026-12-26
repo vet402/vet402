@@ -174,6 +174,8 @@ async function runSafePayToolCore(input, deps) {
             ...(spendRule !== undefined ? { spend_rule: spendRule } : {}),
             ...(spendRuleCapUsd !== undefined ? { spend_rule_cap_usd: spendRuleCapUsd } : {}),
             ...(busyFiles !== undefined ? { spend_ledger_busy_files: busyFiles } : {}),
+            ...(result.x402_accept !== undefined ? { x402_accept: result.x402_accept } : {}),
+            ...(result.approval_hold_facts !== undefined ? { approval_hold_facts: result.approval_hold_facts } : {}),
         };
     }
     catch (error) {

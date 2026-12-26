@@ -189,6 +189,11 @@ fails if this table and those constants drift apart. Server `reason_codes` (for 
 | `spend_rules_invalid` | only when you passed `spendLedger` with a rules file: the file has an unknown key or a wrong value, or it belongs to another user, or another user can write to it or to its directory, so nothing was signed | tell the person who set the rules. Do not edit the rules file |
 | `spend_rules_missing` | only when you passed `spendLedger` with a rules file: the file is not there, so nothing was signed | tell the person who set the rules. Do not create a rules file |
 | `spend_rule_refused` | only when you passed `spendLedger` with rules: a limit that the person set stopped the payment. `spend_rule` in the result names it | do not pay, and do not split the payment to stay under the limit. Tell the person which limit it was |
+| `approval_pending` | only when the person has rules set and a limit stopped this same request: an approval link is open for it, and nothing was signed | do not pay another way. Give the person the link in `approval`, and call the same tool again with the same request after they answer |
+| `quote_stale` | a saved find quote no longer matches what the seller asks for at sign time (payTo, asset, or terms moved) | get a fresh `mode=quote` and pass the new `quote_id` on buy; do not improvise a higher cap |
+| `quote_exceeded` | the seller's 402 asks for more micro-USDC than the saved quote bound allows | quote again or lower the job; signing is blocked |
+| `quote_expired` | the saved quote's `expires_at` passed | run `mode=quote` again |
+| `quote_job_mismatch` | `quote_id` was saved for a different `q` or URL than this buy | quote and buy for the same job in one flow |
 | `previous_payment_pending` | an earlier call signed a payment for the same request and it can still settle | sign nothing and pay no other seller for the job. Call again after its `validBefore`; the tool reads the chain first |
 | `journal_unreadable` | the record of earlier payments could not be read, so nothing was signed. Comes with `previous_payment_pending` | tell the person who runs the agent to check the directory in `VET402_PAYMENT_JOURNAL`. Pay no other seller for the job |
 | `previous_payment_settled` | an earlier payment for the same request went through and no whole answer arrived | do not pay again. Ask the seller for the answer or a refund with the nonce. `allow_repeat_payment` buys again, and only when the person whose money it is says so |
@@ -237,7 +242,7 @@ a verifier that re-reads the chain may say "settled".
 Install as a Claude Code plugin from a clone of the repository (the manifest is
 `.claude-plugin/plugin.json`; it registers this skill, and the MCP server `vet402` from the
 `.claude-plugin/mcp.json`). The server's `dist/` is committed, but its `node_modules` are not, and
-`@vet402/sdk` is declared as `^0.13.0` and resolved by this repo's lockfile to the local
+`@vet402/sdk` is declared as `^0.14.0` and resolved by this repo's lockfile to the local
 `packages/sdk` — so install in the same order as the root `SKILL.md`'s **Build order** before
 starting Claude Code:
 

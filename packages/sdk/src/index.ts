@@ -103,6 +103,22 @@ export {
   type FindAndPaySignedRecord,
   type FindAndPaySignatureOutcome,
 } from "./find-and-pay.js";
+export {
+  quoteFindAndBuy,
+  buyFindAndBuy,
+  createFindBuyQuoteStore,
+  createSessionSpendReserve,
+  resolveMaxPerTxUsd,
+  shouldTryNextFindBuyCandidate,
+  type FindAndBuyOptions,
+  type FindAndBuyQuoteOptions,
+  type FindAndBuyQuoteResult,
+  type FindAndBuyResult,
+  type FindBuyQuoteStore,
+  type FindBuySource,
+  type SessionSpendReserve,
+  type FindLeftOut,
+} from "./find-and-buy.js";
 export { createFilePaymentJournal } from "./file-payment-journal.js";
 export { createFileSpendLedger, type CreateFileSpendLedgerOptions } from "./file-spend-ledger.js";
 export {
@@ -110,16 +126,20 @@ export {
   type SpendLedger,
   type SpendLedgerRow,
   type SpendLedgerFailureCode,
+  type ApprovalHoldInput,
+  APPROVAL_HOLD_TTL_MS,
   LEDGER_VERSION,
   ledgerRawTextImpliesRulesSeen,
   spendRulesAreActive,
   ledgerInfraShouldBlockWhenRulesOptional,
   classifyLedgerPeekWhenRulesOptional,
   type LedgerPeekWhenRulesOptional,
+  ledgerTestnetForNetwork,
 } from "./spend-ledger.js";
 export {
   DEFAULT_PAYMENT_RPC_URLS,
   findEarlierPayment,
+  paymentRequestKey,
   type EarlierPaymentQuery,
   type EarlierPaymentReport,
   type PaymentState,

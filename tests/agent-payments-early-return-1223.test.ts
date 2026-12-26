@@ -444,7 +444,7 @@ test("every not_paid in the source is written where the earlier payment is looke
   const count = (file: string, what: RegExp) => [...readFileSync(resolve("packages", file), "utf8").matchAll(what)].length;
   const state = /paymentState: "not_paid"|payment_state: "not_paid"/g;
   const allowed: Record<string, number> = {
-    "sdk/src/pay.ts": 1, "sdk/src/pay-or-refuse.ts": 1, "sdk/src/pay-checked.ts": 1, "sdk/src/find-and-pay.ts": 1, "sdk/src/payment-guard.ts": 1,
+    "sdk/src/pay.ts": 1, "sdk/src/pay-or-refuse.ts": 1, "sdk/src/pay-checked.ts": 1, "sdk/src/find-and-pay.ts": 1, "sdk/src/find-and-buy.ts": 2, "sdk/src/payment-guard.ts": 1,
     "langchain/src/pay-tool-core.ts": 1, "ai-sdk/src/pay-tool-core.ts": 1, "agentkit/src/pay-tool-core.ts": 1,
     "mcp-server/src/safe-pay-tool.ts": 1, "mcp-server/src/pay-if-trusted.ts": 1,
   };

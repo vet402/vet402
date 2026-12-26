@@ -86,6 +86,8 @@ type SdkSafePayResult = {
   spend_rule?: string;
   spend_rule_cap_usd?: number;
   spend_ledger_busy_files?: string[];
+  x402_accept?: { network: string; amount: string; payTo: string; asset: string };
+  approval_hold_facts?: Record<string, unknown>;
 };
 
 type SdkSafePay = (url: string, init: RequestInit | undefined, options: Record<string, unknown>) => Promise<SdkSafePayResult>;
@@ -125,6 +127,8 @@ export type SafePayToolOutput = {
   spend_rule?: string;
   spend_rule_cap_usd?: number;
   spend_ledger_busy_files?: string[];
+  x402_accept?: { network: string; amount: string; payTo: string; asset: string };
+  approval_hold_facts?: Record<string, unknown>;
 };
 
 function refused(code: string, maxUsd: number, summary: string): SafePayToolOutput {
@@ -292,6 +296,8 @@ async function runSafePayToolCore(input: SafePayToolInput, deps: SafePayToolDeps
       ...(spendRule !== undefined ? { spend_rule: spendRule } : {}),
       ...(spendRuleCapUsd !== undefined ? { spend_rule_cap_usd: spendRuleCapUsd } : {}),
       ...(busyFiles !== undefined ? { spend_ledger_busy_files: busyFiles } : {}),
+      ...(result.x402_accept !== undefined ? { x402_accept: result.x402_accept } : {}),
+      ...(result.approval_hold_facts !== undefined ? { approval_hold_facts: result.approval_hold_facts } : {}),
     };
   } catch (error) {
     if (wallet.signed()) {

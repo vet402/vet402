@@ -137,7 +137,26 @@ import { OPERATOR_SOURCE, operatorExampleBody } from "./operator-listings";
 import { PAY_SKILLS_SOURCE, paySkillsExampleBody } from "./pay-skills-listings";
 import { paidResponseFingerprintRecord } from "./paid-response-fingerprint";
 import { requestBodyRecord } from "./request-body";
+import { publicPurchaseVisible } from "./blind";
 import { deliveredHttpOnlyPredicate, isDeliveryHttp } from "./delivery";
+import {
+  OWN_CHAIN_BASE_NETWORK_WINDOW_DAYS,
+  OWN_CHAIN_DELIVERY_WINDOW_DAYS,
+  OWN_CHAIN_EMPTY_NETWORK_DAYS,
+  OWN_CHAIN_MAX_PER_HOST,
+  OWN_CHAIN_MAX_PER_RUN,
+  OWN_CHAIN_MAX_PRICE_UNITS,
+  OWN_CHAIN_SELECTION,
+  ownChainGate,
+  ownChainLaneEnabled,
+  ownChainRemaining,
+  OWN_CHAIN_LIFETIME_MAX_UNITS,
+  OWN_CHAIN_SPEND_POOL_DAY,
+  OWN_CHAIN_SPEND_POOL_TOTAL,
+  ownChainListingPool,
+  type L1OwnChainSummary,
+  type OwnChainUsage,
+} from "./l1-own-chain";
 import {
   REFRESH_MIN_AGE_DAYS,
   REFRESH_SELECTION,
@@ -461,6 +480,8 @@ export type L1BatchSummary = {
    * キーごと載せない（従来の応答と同じ形）。公開口には出さない。
    */
   refresh?: L1RefreshSummary;
+  /** own_chain 枠（l1-own-chain.ts）の内訳。枠が無効の回は載せない。 */
+  ownChain?: L1OwnChainSummary;
   /** tier_agg 枠（l1-tier-agg.ts）の内訳。枠が無効の回は載せない。 */
   tierAgg?: L1TierAggSummary;
   /** 402 Index 未購入 host の優先枠（2026-12-16）。 */
@@ -522,6 +543,7 @@ export type PublicL1BatchSummary = Omit<
   | "arkivRulingUnread"
   | "arkivRulingThrew"
   | "refresh"
+  | "ownChain"
   | "tierAgg"
 >;
 
@@ -583,6 +605,8 @@ type Candidate = {
    * purchaseOne が 402 の額をこれと比べ、超えれば署名せず行も書かない。それ以外の候補は undefined（従来どおり）。
    */
   refreshMaxUnits?: bigint;
+  /** own_chain 枠の候補だけ: 通算の残り（この回の batch 内分を除く）で署名前に掛ける上限。 */
+  ownChainMaxUnits?: bigint;
   /** tier_agg の枠候補だけ: この回に tier_agg で払ってよい残りの額（USDC 基本単位）。 */
   tierAggMaxUnits?: bigint;
   /** 売り手依頼の 1 回きり買い直し（2026-10-30）: 402 照合と sellerRequestId。 */
@@ -1559,6 +1583,7 @@ export type CensusSelection =
   | "seller_request"
   | "pinned_purchase"
   | typeof REFRESH_SELECTION
+  | typeof OWN_CHAIN_SELECTION
   | typeof TIER_AGG_SELECTION
   | typeof INDEX402_DISCOVERY_SELECTION;
 
@@ -1600,9 +1625,12 @@ type Reservation =
          */
         | "unproven_cap"
         /** $0.10 を超える購入全体の日次枠（budget.ts OVER_DIME_*）に届かなかった。 */
-        | "over_dime_cap";
+        | "over_dime_cap"
+        /** own_chain の通算または掲載ごとの pool 行を取れなかった。 */
+        | "own_chain_cap";
       scope?: "payto" | "host" | "domain";
       unprovenScope?: "amount" | "pool";
+      ownChainScope?: "lifetime" | "listing";
     };
 
 /**
@@ -1623,6 +1651,17 @@ type Reservation =
  * without the lease are the two spend pools below: each counts on one row, and a
  * conflicting update re-reads that row after the lock.
  */
+/** own_chain の予約の文が自分で失敗した印（22P02 と own_chain_rollback:<scope>）だけを読む。他の失敗は null。 */
+function ownChainRollbackScope(error: unknown): "listing" | "lifetime" | "shared" | null {
+  for (let e = error, depth = 0; typeof e === "object" && e !== null && depth < 5; depth++) {
+    const { code, message, cause } = e as { code?: unknown; message?: unknown; cause?: unknown };
+    const hit = code === "22P02" && typeof message === "string" ? /own_chain_rollback:(listing|lifetime|shared)/.exec(message) : null;
+    if (hit) return hit[1] as "listing" | "lifetime" | "shared";
+    e = cause;
+  }
+  return null;
+}
+
 async function reserveSpend(input: {
   db: NonNullable<ReturnType<typeof getDb>>;
   endpointId: string;
@@ -1662,6 +1701,15 @@ async function reserveSpend(input: {
   dupSellerRequestId?: string;
   /** 有料の優先測り直し（2026-12-09）: この申し込み id と同じ資格行だけを窓の重複に数える（dupCredentialOnly と併用）。 */
   dupPriorityRetestId?: string;
+  /**
+   * own_chain（2026-12-26）: 3 つとも渡したときだけ、重複判定を endpoint の同一 network の窓と空 network の窓に差し替える。
+   * 渡さない呼び出しは従来の dup（windowDays）のまま 1 文字も変えない。
+   */
+  dupNetworkWindowDays?: number;
+  dupNetwork?: string;
+  dupEmptyNetworkDays?: number;
+  /** own_chain の通算上限（USDC 基本単位）。渡したときだけ reserveGates に lifetime の条件を足す。 */
+  ownChainLifetimeCapUnits?: bigint;
 }): Promise<Reservation> {
   const { db, endpointId, payer, network, asset, payTo, amountUnits, windowDays } = input;
   const dupCredentialWhere = input.dupCredentialOnly === true ? sql`AND pu.auth_nonce IS NOT NULL` : sql``;
@@ -1705,6 +1753,10 @@ async function reserveSpend(input: {
   const overDimeCap = String(overDimeDailyCapUnits());
   const overDimeLine = String(OVER_DIME_THRESHOLD_UNITS);
   const deliveredRow = sql.raw(deliveredHttpOnlyPredicate("pv"));
+  const dupUsesNetworkWindows =
+    input.dupNetworkWindowDays !== undefined && input.dupNetwork !== undefined && input.dupEmptyNetworkDays !== undefined;
+  const ownChainCapUnits =
+    input.ownChainLifetimeCapUnits !== undefined ? String(input.ownChainLifetimeCapUnits) : null;
   // 予約の条件。行を書く INSERT と、数の行を足す INSERT が同じ条件を見る（断られた予約で数の行を増やさない）。
   const reserveGates = sql`NOT dup.taken
         AND day.spent + ${amountUnits}::numeric <= ${String(DAILY_BUDGET_UNITS)}::numeric
@@ -1712,8 +1764,98 @@ async function reserveSpend(input: {
         AND seller_day.host_spent + ${amountUnits}::numeric <= ${sellerCap}::numeric
         AND seller_day.domain_spent + ${amountUnits}::numeric <= ${domainCap}::numeric
         ${capUnits === null ? sql`` : sql`AND chain_day.spent + ${amountUnits}::numeric <= ${capUnits}::numeric`}
-        ${firstQuotaApplies ? sql`AND (NOT first_day.is_first OR first_day.n < ${firstQuota})` : sql``}`;
-  const raw = await db.execute(sql`
+        ${firstQuotaApplies ? sql`AND (NOT first_day.is_first OR first_day.n < ${firstQuota})` : sql``}${ownChainCapUnits === null ? sql`` : sql`
+        AND own_chain_lifetime.spent + ${amountUnits}::numeric <= ${ownChainCapUnits}::numeric`}`;
+  const dupCte = dupUsesNetworkWindows
+    ? sql`dup AS (
+      SELECT (
+        EXISTS (
+          SELECT 1 FROM x402_l1_purchases pu
+          WHERE pu.endpoint_id = ${endpointId}::uuid
+            AND lower(coalesce(pu.network, '')) IN (lower(${input.dupNetwork!}), 'base')
+            AND pu.attempted_at > now() - make_interval(days => ${input.dupNetworkWindowDays!})
+        )
+        OR EXISTS (
+          SELECT 1 FROM x402_l1_purchases pu
+          WHERE pu.endpoint_id = ${endpointId}::uuid
+            AND (pu.network IS NULL OR pu.network = '')
+            AND pu.attempted_at > now() - make_interval(days => ${input.dupEmptyNetworkDays!})
+        )
+      ) AS taken
+    )`
+    : sql`dup AS (
+      SELECT EXISTS (
+        SELECT 1 FROM x402_l1_purchases pu
+        WHERE pu.endpoint_id = ${endpointId}::uuid
+          AND pu.attempted_at > now() - make_interval(days => ${windowDays})
+          ${dupCredentialWhere}
+          ${dupSellerRequestWhere}
+          ${dupPriorityRetestWhere}
+      ) AS taken
+    )`;
+  const ownChainLifetimeCte =
+    ownChainCapUnits === null
+      ? sql``
+      : sql`own_chain_lifetime AS (
+      SELECT coalesce(sum(spent_units::numeric), 0) AS spent
+      FROM x402_l1_purchases
+      WHERE jsonb_typeof(raw_response_meta) = 'object'
+        AND raw_response_meta->>'selection' = ${OWN_CHAIN_SELECTION}
+        AND spent_units::numeric > 0
+    ),`;
+  const reserveFromTables =
+    ownChainCapUnits === null
+      ? sql`day, chain_day, dup, first_day, seller_day, seller_proven`
+      : sql`day, chain_day, own_chain_lifetime, dup, first_day, seller_day, seller_proven`;
+  const ownChainListingPoolName = ownChainCapUnits === null ? null : ownChainListingPool(endpointId);
+  const ownChainSpendGates = sql`${reserveGates}
+        AND (${amountUnits}::numeric <= ${overDimeLine}::numeric OR EXISTS (SELECT 1 FROM over_dime_claim))
+        AND (seller_proven.proven OR EXISTS (SELECT 1 FROM unproven_claim))`;
+  const ownChainInsGates =
+    ownChainCapUnits === null
+      ? sql``
+      : sql`
+        AND EXISTS (SELECT 1 FROM own_chain_total_claim)
+        AND EXISTS (SELECT 1 FROM own_chain_listing_claim)`;
+  const ownChainClaimCtes =
+    ownChainCapUnits === null
+      ? sql``
+      : sql`), own_chain_listing_claim AS (
+      -- 掲載ごとの 1 行（pool = own_chain:<id>・own_chain の固定日）。重なった 2 つの実行のうち 1 つだけが取れる。
+      INSERT INTO x402_l1_spend_pool_daily AS ol (day, pool, spent_units)
+      SELECT ${OWN_CHAIN_SPEND_POOL_DAY}::date, ${ownChainListingPoolName!}, ${amountUnits}::numeric
+      FROM ${reserveFromTables}
+      WHERE ${ownChainSpendGates}
+      ON CONFLICT (day, pool) DO UPDATE
+        SET spent_units = ol.spent_units + EXCLUDED.spent_units, updated_at = now()
+        WHERE ol.updated_at <= now() - make_interval(days => ${OWN_CHAIN_EMPTY_NETWORK_DAYS})
+      RETURNING 1 AS claimed
+    ), own_chain_total_claim AS (
+      -- 通算（同じ固定日の 1 行）。掲載の行を取れた文だけが数える。
+      INSERT INTO x402_l1_spend_pool_daily AS oc (day, pool, spent_units)
+      SELECT ${OWN_CHAIN_SPEND_POOL_DAY}::date, ${OWN_CHAIN_SPEND_POOL_TOTAL}, ${amountUnits}::numeric
+      FROM own_chain_listing_claim
+      ON CONFLICT (day, pool) DO UPDATE
+        SET spent_units = oc.spent_units + EXCLUDED.spent_units, updated_at = now()
+        WHERE oc.spent_units + EXCLUDED.spent_units <= ${ownChainCapUnits}::numeric
+      RETURNING 1 AS claimed
+    `;
+  const ownChainVerdictSelect =
+    ownChainCapUnits === null
+      ? sql``
+      : sql`, EXISTS (SELECT 1 FROM own_chain_total_claim) AS own_chain_total_claimed,
+           EXISTS (SELECT 1 FROM own_chain_listing_claim) AS own_chain_listing_claimed,
+           -- 数の行を 1 つでも取ったのに予約の行が書けなかった文は、ここで失敗させて 4 つの数の行を全部巻き戻す。
+           -- 本番の接続（neon-http）は取引を使えないので、1 文の中で戻す。印は ownChainRollbackScope が読む。
+           CASE WHEN NOT EXISTS (SELECT 1 FROM ins)
+                 AND (EXISTS (SELECT 1 FROM over_dime_claim) OR EXISTS (SELECT 1 FROM unproven_claim)
+                      OR EXISTS (SELECT 1 FROM own_chain_listing_claim) OR EXISTS (SELECT 1 FROM own_chain_total_claim))
+                THEN ('own_chain_rollback:' || CASE
+                  WHEN EXISTS (SELECT 1 FROM own_chain_listing_claim) THEN 'lifetime'
+                  WHEN (SELECT proven FROM seller_proven) OR EXISTS (SELECT 1 FROM unproven_claim) THEN 'listing'
+                  ELSE 'shared' END)::int
+           END AS own_chain_rollback`;
+  const reserving = db.execute(sql`
     WITH day AS (
       SELECT coalesce(sum(spent_units::numeric), 0) AS spent
       FROM x402_l1_purchases
@@ -1724,16 +1866,7 @@ async function reserveSpend(input: {
       SELECT coalesce(sum(spent_units::numeric), 0) AS spent
       FROM x402_l1_purchases
       WHERE attempted_at >= ${utcDayStart()} AND ${chainCapNetworkSql(spendCap, capLike)}
-    ), dup AS (
-      SELECT EXISTS (
-        SELECT 1 FROM x402_l1_purchases pu
-        WHERE pu.endpoint_id = ${endpointId}::uuid
-          AND pu.attempted_at > now() - make_interval(days => ${windowDays})
-          ${dupCredentialWhere}
-          ${dupSellerRequestWhere}
-          ${dupPriorityRetestWhere}
-      ) AS taken
-    ), first_day AS (
+    ), ${ownChainLifetimeCte}${dupCte}, first_day AS (
       -- 初回購入の日次枠（FIRST_PURCHASE_DAILY_QUOTA）。候補 SQL がバッチ開始時に
       -- 一度外すが、1 バッチの途中で枠を跨ぐぶんはそこでは止まらない。Solana の
       -- 別枠と同じで、締めるのは予約の側（同じ 1 文の中で数える）。
@@ -1774,7 +1907,7 @@ async function reserveSpend(input: {
       -- ここの数だけ残る（締まる側に倒れる・翌 UTC 日の別の行で元に戻る）。
       INSERT INTO x402_l1_spend_pool_daily AS o (day, pool, spent_units)
       SELECT (now() AT TIME ZONE 'utc')::date, ${SPEND_POOL_OVER_DIME}, ${amountUnits}::numeric
-      FROM day, chain_day, dup, first_day, seller_day, seller_proven
+      FROM ${reserveFromTables}
       WHERE ${reserveGates}
         AND ${amountUnits}::numeric > ${overDimeLine}::numeric
         AND ${amountUnits}::numeric <= ${overDimeCap}::numeric
@@ -1788,7 +1921,7 @@ async function reserveSpend(input: {
       -- 互いの INSERT が見えない同時の予約でも超えない。条件を落ちた文は数の行を増やさない。この文が巻き戻れば数も戻る。
       INSERT INTO x402_l1_spend_pool_daily AS u (day, pool, spent_units)
       SELECT (now() AT TIME ZONE 'utc')::date, ${SPEND_POOL_UNPROVEN}, ${amountUnits}::numeric
-      FROM day, chain_day, dup, first_day, seller_day, seller_proven
+      FROM ${reserveFromTables}
       WHERE ${reserveGates}
         AND NOT seller_proven.proven
         AND ${amountUnits}::numeric <= ${String(unprovenPurchaseCap)}::numeric
@@ -1798,15 +1931,15 @@ async function reserveSpend(input: {
         SET spent_units = u.spent_units + EXCLUDED.spent_units, updated_at = now()
         WHERE u.spent_units + EXCLUDED.spent_units <= ${unprovenDailyCap}::numeric
       RETURNING 1 AS claimed
-    ), ins AS (
+    ${ownChainClaimCtes}), ins AS (
       INSERT INTO x402_l1_purchases
         (endpoint_id, status, payer, network, asset, pay_to, amount_units, spent_units${metaJson === null ? sql`` : sql`, raw_response_meta`}${challengeJson === null ? sql`` : sql`, challenge_402`})
       SELECT ${endpointId}::uuid, 'in_flight', ${payer}, ${network}, ${asset},
              ${payTo}, ${amountUnits}, ${amountUnits}${metaJson === null ? sql`` : sql`, ${metaJson}::jsonb`}${challengeJson === null ? sql`` : sql`, ${challengeJson}::jsonb`}
-      FROM day, chain_day, dup, first_day, seller_day, seller_proven
+      FROM ${reserveFromTables}
       WHERE ${reserveGates}
         AND (${amountUnits}::numeric <= ${overDimeLine}::numeric OR EXISTS (SELECT 1 FROM over_dime_claim))
-        AND (seller_proven.proven OR EXISTS (SELECT 1 FROM unproven_claim))
+        AND (seller_proven.proven OR EXISTS (SELECT 1 FROM unproven_claim))${ownChainInsGates}
       RETURNING id
     )
     SELECT (SELECT id FROM ins)::text AS row_id, (SELECT taken FROM dup) AS taken,
@@ -1818,8 +1951,18 @@ async function reserveSpend(input: {
            (SELECT domain_spent FROM seller_day)::text AS domain_spent,
            (SELECT spent FROM day)::text AS day_spent,
            (SELECT proven FROM seller_proven) AS seller_proven,
-           EXISTS (SELECT 1 FROM over_dime_claim) AS over_dime_claimed
+           EXISTS (SELECT 1 FROM over_dime_claim) AS over_dime_claimed${ownChainVerdictSelect}
   `);
+  let raw: unknown;
+  try {
+    raw = await reserving;
+  } catch (e) {
+    const scope = ownChainCapUnits === null ? null : ownChainRollbackScope(e);
+    if (scope === null) throw e;
+    // 文ごと巻き戻っている＝予約の行も数の行も無い。
+    if (scope === "shared") return { ok: false, reason: "unproven_cap", unprovenScope: "pool" };
+    return { ok: false, reason: "own_chain_cap", ownChainScope: scope };
+  }
   const row = rowsOf(raw)[0];
   // No row back at all means the statement did not run as written — refuse to
   // spend on a gate whose verdict we cannot read.
@@ -1868,6 +2011,10 @@ async function reserveSpend(input: {
       if (amount > OVER_DIME_THRESHOLD_UNITS && row.over_dime_claimed !== true) return { ok: false, reason: "over_dime_cap" };
       if (row.seller_proven !== true) return { ok: false, reason: "unproven_cap", unprovenScope: "pool" };
     }
+  }
+  if (ownChainCapUnits !== null) {
+    if (row.own_chain_listing_claimed !== true) return { ok: false, reason: "own_chain_cap", ownChainScope: "listing" };
+    if (row.own_chain_total_claimed !== true) return { ok: false, reason: "own_chain_cap", ownChainScope: "lifetime" };
   }
   return { ok: false, reason: "daily_budget_exceeded" };
 }
@@ -2791,6 +2938,58 @@ export function l1TargetsSqlBuilders(ctx: L1TargetsSqlContext) {
     LIMIT ${refreshLimit}
   `;
   /**
+   * own_chain 枠（2026-12-26・l1-own-chain.ts）。Base の掲載で、30 日以内に別チェーンでは届いたが Base ではまだ買っていない出品。
+   * 列・coreWhere・primaryExtra は refresh と同じ。並びは一番古い別チェーンの届いた日、同じなら id。
+   */
+  const ownChainTargetsSql = (pickLimit: number) => sql`
+    WITH other_delivered AS (
+      SELECT pu.endpoint_id, min(pu.attempted_at) AS oldest_other_delivered_at
+      FROM x402_l1_purchases pu
+      WHERE ${sql.raw(deliveredHttpOnlyPredicate("pu"))}
+        AND ${sql.raw(publicPurchaseVisible("pu"))}
+        AND pu.attempted_at > now() - make_interval(days => ${OWN_CHAIN_DELIVERY_WINDOW_DAYS})
+        AND pu.network IS NOT NULL AND pu.network <> ''
+        AND lower(pu.network) NOT IN (lower(${BASE_CAIP2}), 'base')
+      GROUP BY pu.endpoint_id
+    ),
+    capped AS (
+      SELECT ${baseColumns}, od.oldest_other_delivered_at AS own_chain_other_delivered_at,
+        row_number() OVER (
+          PARTITION BY ${CENSUS_HOST_SQL}
+          ORDER BY od.oldest_other_delivered_at ASC, e.id ASC
+        ) AS own_chain_host_rn
+      FROM other_delivered od
+      JOIN x402_endpoints e ON e.id = od.endpoint_id
+      JOIN LATERAL (
+        SELECT verdict FROM x402_l0_probes p
+        WHERE p.endpoint_id = e.id
+        ORDER BY probed_at DESC LIMIT 1
+      ) lp ON lp.verdict = 'pass'
+      WHERE e.network IN (${BASE_CAIP2}, 'base')
+        AND e.price_amount IS NOT NULL
+        AND CASE WHEN e.price_amount ~ '^[0-9]+$' THEN e.price_amount::numeric END > 0
+        AND CASE WHEN e.price_amount ~ '^[0-9]+$' THEN e.price_amount::numeric END <= ${String(OWN_CHAIN_MAX_PRICE_UNITS)}::numeric
+        AND NOT EXISTS (
+          SELECT 1 FROM x402_l1_purchases pu
+          WHERE pu.endpoint_id = e.id
+            AND pu.attempted_at > now() - make_interval(days => ${OWN_CHAIN_BASE_NETWORK_WINDOW_DAYS})
+            AND lower(coalesce(pu.network, '')) IN (lower(${BASE_CAIP2}), 'base')
+        )
+        AND NOT EXISTS (
+          SELECT 1 FROM x402_l1_purchases pu
+          WHERE pu.endpoint_id = e.id
+            AND pu.attempted_at > now() - make_interval(days => ${OWN_CHAIN_EMPTY_NETWORK_DAYS})
+            AND (pu.network IS NULL OR pu.network = '')
+        )
+        AND ${coreWhereOf(undefined, undefined, undefined, laneExclusions)}
+        ${primaryExtra}
+    )
+    SELECT * FROM capped
+    WHERE own_chain_host_rn <= ${OWN_CHAIN_MAX_PER_HOST}
+    ORDER BY own_chain_other_delivered_at ASC, id ASC
+    LIMIT ${pickLimit}
+  `;
+  /**
    * tier_agg の枠（2026-12-03・l1-tier-agg.ts）。直近 SETTLEMENT_WINDOW_DAYS 日の決済インデックス（source = chain_index、
    * wash_flag = none）で endpoint を並べ、上位 topN のうち L1 の目標周期を満たし、カタログ価格が上限以下で買えるもの。
    * purchaseWhere は掛けない（周期は last_l1 で SQL 側、予算は関門で）。coreWhere と primaryExtra は主候補と同じ。
@@ -2876,7 +3075,7 @@ export function l1TargetsSqlBuilders(ctx: L1TargetsSqlContext) {
     ORDER BY d.index402_listings DESC, d.price_amount::numeric ASC, d.id ASC
     LIMIT ${pickLimit}
   `;
-  return { targetsSql, censusTargetsSql, primaryExtra, refreshTargetsSql, tierAggTargetsSql, index402TargetsSql };
+  return { targetsSql, censusTargetsSql, primaryExtra, refreshTargetsSql, ownChainTargetsSql, tierAggTargetsSql, index402TargetsSql };
 }
 
 /** Gateway 専用・POST・目録本文不明の active 行数。DB 障害時は null。 */
@@ -3268,7 +3467,7 @@ export async function runL1Batch(
   // 2026-09-19 最終確認 Note: 読み取り経路の逐語コピーは operator-sql.ts へ寄せた。
   // 買い手側に残っていたこの 1 箇所も同じ述語を通す（denylist が空なら `AND true` で、
   // 以前の「句ごと空」と結果は同じ。違いは、空なら 1 回鳴ること）。
-  const { targetsSql, censusTargetsSql, primaryExtra, refreshTargetsSql, tierAggTargetsSql, index402TargetsSql } = l1TargetsSqlBuilders({
+  const { targetsSql, censusTargetsSql, primaryExtra, refreshTargetsSql, ownChainTargetsSql, tierAggTargetsSql, index402TargetsSql } = l1TargetsSqlBuilders({
     limit,
     onlyEndpointId,
     laneExclusions,
@@ -3451,6 +3650,51 @@ export async function runL1Batch(
       refreshLeft = null;
     }
   }
+  // 3.652 own_chain 枠（2026-12-26・l1-own-chain.ts）。refresh の直後。L1_OWN_CHAIN_REBUY=off なら使わない。
+  let ownChainLifetimeLeft: bigint | null = null;
+  const ownChainUsed: OwnChainUsage = { spentUnits: 0n };
+  let ownChainPaid = 0;
+  let ownChainClosed = false;
+  let ownChainHead: Candidate[] = [];
+  if (!onlyEndpointId && ownChainLaneEnabled()) {
+    try {
+      const usedRaw = await db.execute(sql`
+        SELECT coalesce(sum(spent_units::numeric), 0)::text AS spent
+        FROM x402_l1_purchases
+        WHERE jsonb_typeof(raw_response_meta) = 'object'
+          AND raw_response_meta->>'selection' = ${OWN_CHAIN_SELECTION}
+          AND spent_units::numeric > 0`);
+      const spentRaw = rowsOf(usedRaw)[0]?.spent;
+      if (typeof spentRaw !== "string" || !/^[0-9]+(\.[0-9]+)?$/.test(spentRaw)) {
+        throw new Error("l1 own_chain usage query returned no total");
+      }
+      const usedLifetime: OwnChainUsage = { spentUnits: BigInt(spentRaw.split(".")[0]) };
+      const left = ownChainRemaining(usedLifetime);
+      if (left > 0n && DAILY_BUDGET_UNITS - spentToday > 0n && !skipOptionalSetup()) {
+        const raw = await db.execute(ownChainTargetsSql(Math.min(OWN_CHAIN_MAX_PER_RUN, limit)));
+        ownChainHead = rowsOf(raw).map((r) => ({
+          ...rowToCandidate(r),
+          selection: OWN_CHAIN_SELECTION,
+          pinnedNetwork: BASE_CAIP2,
+        }));
+        if (ownChainHead.length > 0) {
+          const ownChainSummary: L1OwnChainSummary = {
+            candidates: ownChainHead.length,
+            paid: 0,
+            spentUnits: "0",
+            capSkipped: 0,
+            usedLifetimeUnits: String(usedLifetime.spentUnits),
+          };
+          summary.ownChain = ownChainSummary;
+          ownChainLifetimeLeft = left;
+        }
+      }
+    } catch (error) {
+      logServerErrorSafe("observatory.l1.own_chain_read", redactedError(error));
+      ownChainHead = [];
+      ownChainLifetimeLeft = null;
+    }
+  }
   // 3.655 402 Index の未購入 host（2026-12-16）。レーン枠の直後・tier_agg の前。払う経路は purchaseOne のまま。
   let index402Head: Candidate[] = [];
   if (!onlyEndpointId) {
@@ -3546,14 +3790,14 @@ export async function runL1Batch(
   // tier_agg（3.66）はレーンの直後・優先ホストの前。買い直し（3.65）は従来どおり優先の後。
   const priorityForDedup = candidates.filter((c) => c.isPriority && !laneIds.has(c.id));
   const priorityHead =
-    fairHead.length > 0 || refreshHead.length > 0 || tierAggHead.length > 0 || index402Head.length > 0
+    fairHead.length > 0 || refreshHead.length > 0 || ownChainHead.length > 0 || tierAggHead.length > 0 || index402Head.length > 0
       ? priorityForDedup
       : [];
   const priorityIds = new Set(priorityHead.map((c) => c.id));
   const index402Picked = pickIndex402Picked(index402Head, {
     laneIds,
     priorityIds,
-    otherHeads: [...laneHead.head, ...fairHead, ...refreshHead, ...tierAggHead, ...priorityForDedup],
+    otherHeads: [...laneHead.head, ...fairHead, ...refreshHead, ...ownChainHead, ...tierAggHead, ...priorityForDedup],
   });
   const index402Ids = new Set(index402Picked.map((c) => c.id));
   const tierAggPicked = tierAggHead.filter((c) => !laneIds.has(c.id) && !priorityIds.has(c.id) && !index402Ids.has(c.id));
@@ -3562,13 +3806,30 @@ export async function runL1Batch(
     (c) => !laneIds.has(c.id) && !priorityIds.has(c.id) && !tierAggIds.has(c.id) && !index402Ids.has(c.id),
   );
   const refreshIds = new Set(refreshPicked.map((c) => c.id));
+  const ownChainPicked = ownChainHead.filter(
+    (c) =>
+      !laneIds.has(c.id) &&
+      !priorityIds.has(c.id) &&
+      !tierAggIds.has(c.id) &&
+      !index402Ids.has(c.id) &&
+      !refreshIds.has(c.id),
+  );
+  const ownChainIds = new Set(ownChainPicked.map((c) => c.id));
   const head = [
     ...laneHead.head,
     ...index402Picked,
     ...tierAggPicked,
     ...priorityHead,
     ...refreshPicked,
-    ...fairHead.filter((c) => !priorityIds.has(c.id) && !refreshIds.has(c.id) && !tierAggIds.has(c.id) && !index402Ids.has(c.id)),
+    ...ownChainPicked,
+    ...fairHead.filter(
+      (c) =>
+        !priorityIds.has(c.id) &&
+        !refreshIds.has(c.id) &&
+        !ownChainIds.has(c.id) &&
+        !tierAggIds.has(c.id) &&
+        !index402Ids.has(c.id),
+    ),
   ];
   if (head.length > 0) {
     // 主候補にも入っていた行は先頭へ移す（同じ売り手を 1 回のバッチで 2 度買わない）。
@@ -4061,6 +4322,25 @@ export async function runL1Batch(
       }
       candidate.refreshMaxUnits = refreshLeft.units - refreshUsed.spentUnits;
     }
+    if (candidate.selection === OWN_CHAIN_SELECTION) {
+      const lifetimeLeft =
+        ownChainLifetimeLeft === null ? 0n : ownChainLifetimeLeft - ownChainUsed.spentUnits;
+      const verdict =
+        ownChainLifetimeLeft === null
+          ? "closed"
+          : ownChainGate({
+              remainingLifetimeUnits: lifetimeLeft > 0n ? lifetimeLeft : 0n,
+              usedInBatchUnits: 0n,
+              priceUnits: listingLedgerUnitsOf(candidate.network, candidate.priceAmount),
+              closed: ownChainClosed,
+            });
+      if (verdict !== "ok" || ownChainLifetimeLeft === null) {
+        summary.skipped++;
+        if (summary.ownChain) summary.ownChain.capSkipped++;
+        continue;
+      }
+      candidate.ownChainMaxUnits = lifetimeLeft;
+    }
     if (candidate.selection === TIER_AGG_SELECTION) {
       const verdict =
         tierAggLeft === null || tierAggConfig === null
@@ -4086,7 +4366,8 @@ export async function runL1Batch(
       // レーンがまだ開いていて（別枠が残る）、この endpoint にそのチェーンでの決済主張も非決済も
       // 無いときに、そのレーンの network を先に選ばせる。主候補には掛けない。
       const laneNetwork = candidate.laneChain !== null ? LANE_NETWORK[candidate.laneChain] : undefined;
-      const preferNetworks =
+      const ownChainPinned = candidate.selection === OWN_CHAIN_SELECTION;
+      let preferNetworks: string[] =
         candidate.laneChain !== null &&
         laneNetwork !== undefined &&
         laneOpen(candidate.laneChain) &&
@@ -4099,6 +4380,10 @@ export async function runL1Batch(
         !candidate.failedNetworks.includes(laneNetwork)
           ? [laneNetwork]
           : [];
+      if (ownChainPinned) {
+        candidate.pinnedNetwork = BASE_CAIP2;
+        preferNetworks = [BASE_CAIP2];
+      }
       // network を書いた予約は、その network を優先できない回（別枠が尽きた・旗が off・残高が無い・その network で失敗済み）は
       // 402 も取りに行かない。主ネットワーク（Base）では買わない（2026-11-27）。
       if (candidate.pinnedNetwork && !preferNetworks.includes(candidate.pinnedNetwork)) {
@@ -4113,43 +4398,48 @@ export async function runL1Batch(
       // 選ばれるのは Celo の accept で、結果は同じ）。残高の読み取りはバッチ内でキャッシュ済みなので RPC は増えない。
       if (outcome.kind === "payer_unfunded" && outcome.payerChain === "celo") {
         celoLaneUnavailable = true;
-        if (preferNetworks.includes(CELO_CAIP2)) outcome = await purchaseOne({ ...purchaseInput, preferNetworks: [] });
+        if (preferNetworks.includes(CELO_CAIP2) && !ownChainPinned)
+          outcome = await purchaseOne({ ...purchaseInput, preferNetworks: [] });
       }
       // BNB の残高が足りない／読めない（署名していない・行も予約も無い）。以後の BNB レーンの優先を閉じる。
       // いまの候補が「BNB を優先された Base 先頭の出品」なら、優先なしでもう 1 回だけ通す。BNB が主ネットワークの
       // 候補はやり直さない。残高の読み取りはバッチ内でキャッシュ済みなので RPC は増えない。
       if (outcome.kind === "payer_unfunded" && outcome.payerChain === "bnb") {
         bnbLaneUnavailable = true;
-        if (preferNetworks.includes(BNB_CAIP2)) outcome = await purchaseOne({ ...purchaseInput, preferNetworks: [] });
+        if (preferNetworks.includes(BNB_CAIP2) && !ownChainPinned)
+          outcome = await purchaseOne({ ...purchaseInput, preferNetworks: [] });
       }
       // Arbitrum の残高が足りない／読めない（署名していない・行も予約も無い）。以後の Arbitrum レーンの優先を閉じる。
       // いまの候補が「Arbitrum を優先された Base 先頭の出品」なら、優先なしでもう 1 回だけ通す。Arbitrum が主ネットワークの
       // 候補はやり直さない。残高の読み取りはバッチ内でキャッシュ済みなので RPC は増えない。
       if (outcome.kind === "payer_unfunded" && outcome.payerChain === "arbitrum") {
         arbitrumLaneUnavailable = true;
-        if (preferNetworks.includes(ARBITRUM_CAIP2)) outcome = await purchaseOne({ ...purchaseInput, preferNetworks: [] });
+        if (preferNetworks.includes(ARBITRUM_CAIP2) && !ownChainPinned)
+          outcome = await purchaseOne({ ...purchaseInput, preferNetworks: [] });
       }
       // Avalanche の残高が足りない／読めない（署名していない・行も予約も無い）。以後の Avalanche レーンの優先を閉じる。
       // いまの候補が「Avalanche を優先された Base 先頭の出品」なら、優先なしでもう 1 回だけ通す。Avalanche が主ネットワークの
       // 候補はやり直さない。残高の読み取りはバッチ内でキャッシュ済みなので RPC は増えない。
       if (outcome.kind === "payer_unfunded" && outcome.payerChain === "avalanche") {
         avalancheLaneUnavailable = true;
-        if (preferNetworks.includes(AVALANCHE_CAIP2)) outcome = await purchaseOne({ ...purchaseInput, preferNetworks: [] });
+        if (preferNetworks.includes(AVALANCHE_CAIP2) && !ownChainPinned)
+          outcome = await purchaseOne({ ...purchaseInput, preferNetworks: [] });
       }
       // Stellar の未入金は、優先を閉じてから Base 先頭の候補だけ 1 回買い直す。
       // 主ネットワークが pubnet の行は stellarLanePreferred が偽なので買い直さない。
       if (outcome.kind === "payer_unfunded" && outcome.payerChain === "stellar") {
         stellarLaneUnavailable = true;
-        if (stellarLanePreferred) outcome = await purchaseOne({ ...purchaseInput, stellarLanePreferred: false, preferNetworks: [] });
+        if (stellarLanePreferred && !ownChainPinned)
+          outcome = await purchaseOne({ ...purchaseInput, stellarLanePreferred: false, preferNetworks: [] });
       }
       // 署名前の故障だけ（retryBase）。署名後は行を残したまま下の枝でレーンを閉じ、Base では買わない。
-      if (outcome.kind === "stellar_signing_unavailable" && outcome.retryBase === true && stellarLanePreferred) {
+      if (outcome.kind === "stellar_signing_unavailable" && outcome.retryBase === true && stellarLanePreferred && !ownChainPinned) {
         stellarLaneUnavailable = true;
         outcome = await purchaseOne({ ...purchaseInput, stellarLanePreferred: false, preferNetworks: [] });
       }
       if (outcome.kind === "payer_unfunded" && outcome.payerChain === "arc_gateway") {
         arcGatewayLaneUnavailable = true;
-        if (outcome.retryWithoutGateway) {
+        if (outcome.retryWithoutGateway && !ownChainPinned) {
           outcome = await purchaseOne({ ...purchaseInput, arcGatewayPreferred: false, preferNetworks: [] });
         }
       }
@@ -4160,6 +4450,14 @@ export async function runL1Batch(
         if (summary.refresh) {
           summary.refresh.paid = refreshUsed.paid;
           summary.refresh.spentUnits = String(refreshUsed.spentUnits);
+        }
+      }
+      if (candidate.selection === OWN_CHAIN_SELECTION) {
+        ownChainUsed.spentUnits += outcome.spent;
+        if (outcome.spent > 0n) ownChainPaid++;
+        if (summary.ownChain) {
+          summary.ownChain.paid = ownChainPaid;
+          summary.ownChain.spentUnits = String(ownChainUsed.spentUnits);
         }
       }
       if (candidate.selection === TIER_AGG_SELECTION) {
@@ -4282,6 +4580,7 @@ export async function runL1Batch(
       summary.skipped++;
       // 買い直しの候補で落ちたら、払った額が分からないので、この回の残りの買い直しは止める（翌回は台帳から数え直す）。
       if (candidate.selection === REFRESH_SELECTION) refreshClosed = true;
+      if (candidate.selection === OWN_CHAIN_SELECTION) ownChainClosed = true;
       if (candidate.selection === TIER_AGG_SELECTION) tierAggClosed = true;
     }
   }
@@ -5304,6 +5603,12 @@ async function purchaseOne(input: {
   if (candidate.refreshMaxUnits !== undefined && amount > candidate.refreshMaxUnits) {
     return { kind: "budget_denied", settled: false, spent: 0n, skipReason: "refresh_lane_cap" };
   }
+  if (candidate.ownChainMaxUnits !== undefined && amount > candidate.ownChainMaxUnits) {
+    return { kind: "budget_denied", settled: false, spent: 0n, skipReason: "own_chain_lane_cap" };
+  }
+  if (candidate.ownChainMaxUnits !== undefined && amount > OWN_CHAIN_MAX_PRICE_UNITS) {
+    return { kind: "budget_denied", settled: false, spent: 0n, skipReason: "own_chain_lane_cap" };
+  }
   if (candidate.tierAggMaxUnits !== undefined && amount > candidate.tierAggMaxUnits) {
     return { kind: "budget_denied", settled: false, spent: 0n, skipReason: "tier_agg_lane_cap" };
   }
@@ -5531,6 +5836,14 @@ async function purchaseOne(input: {
       : {}),
     // 有料の優先測り直し（2026-12-09）: スイープ窓の重複ではなく、この申し込み id で資格を出した行だけを重複に数える。
     ...(candidate.priorityRetestId ? { dupCredentialOnly: true, dupPriorityRetestId: candidate.priorityRetestId } : {}),
+    ...(candidate.selection === OWN_CHAIN_SELECTION
+      ? {
+          dupNetworkWindowDays: OWN_CHAIN_BASE_NETWORK_WINDOW_DAYS,
+          dupNetwork: BASE_CAIP2,
+          dupEmptyNetworkDays: OWN_CHAIN_EMPTY_NETWORK_DAYS,
+          ownChainLifetimeCapUnits: OWN_CHAIN_LIFETIME_MAX_UNITS,
+        }
+      : {}),
   });
   if (reservation.ok && blindRowExtras.blindUntil) {
     await db
@@ -5585,6 +5898,10 @@ async function purchaseOne(input: {
     if (reservation.reason === "over_dime_cap") {
       // $0.10 を超える購入全体の日次枠（2026-11-02）。行を書かない: 売り手の失敗ではなく、書くと掃引の窓のあいだ再選択されない。翌 UTC 日にまた候補になる。
       return { kind: "over_dime_capped", settled: false, spent: 0n, skipReason: "reservation_over_dime_cap" };
+    }
+    if (reservation.reason === "own_chain_cap") {
+      const scope = reservation.ownChainScope ?? "lifetime";
+      return { kind: "budget_denied", settled: false, spent: 0n, skipReason: `reservation_own_chain_cap_${scope}` };
     }
     if (reservation.reason === "chain_daily_cap") {
       // そのチェーン（Solana・Arc）の別枠に届かなかった。行を書かない——書くとこの売り手は
@@ -6816,3 +7133,6 @@ export function dbErrorCause(error: unknown): { code: string | null; message: st
  * 2026-09-29: 実装は l2-check.ts へ移した（判定の読み手が支払いのモジュールを読み込まずに使えるように）。
  */
 export const checkL2Detailed = checkL2DetailedImpl;
+
+/** own_chain 予約の同時実行 pg 試験専用。本番の呼び手は使わない。 */
+export { reserveSpend as reserveSpendForTests };

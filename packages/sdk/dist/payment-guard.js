@@ -417,6 +417,7 @@ async function reserveOnSpendLedger(ctx, liveRow, railFacts) {
         tool: facts.tool,
         intent: facts.intent,
         allowRepeatPayment: ctx.allowRepeatPayment,
+        ...(facts.findBuy === undefined ? {} : { findBuy: facts.findBuy }),
     };
     const reconcileExpired = (row) => chainOutcomeForPendingRow(ctx, row);
     for (let attempt = 0; attempt < 2; attempt++) {

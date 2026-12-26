@@ -258,6 +258,11 @@ export const PAY_REFUSE_REASONS = [
   "spend_rules_invalid",
   "spend_rules_missing",
   "spend_rule_refused",
+  "approval_pending",
+  "quote_stale",
+  "quote_exceeded",
+  "quote_expired",
+  "quote_job_mismatch",
 ] as const;
 
 export type PayRefuseReason = (typeof PAY_REFUSE_REASONS)[number];
@@ -572,6 +577,23 @@ export type PayOrRefuseBaseInput = {
   spendLedger?: SpendLedger;
   /** Linked job keys (sha256 hex). Used by `safePay` / `findAndPay` for cross-seller pending checks. */
   jobKeys?: string[];
+  /**
+   * When set, the chosen accept must match these bound terms (find-and-buy quote). Checked after
+   * the 402 accept is selected and before signing.
+   */
+  quotedAccept?: {
+    payTo?: string;
+    asset: string;
+    network: string;
+    maxAmountMicros: string;
+    expiresAtMs?: number;
+    /** find-and-buy: seller answered 200 on probe. Do not sign if pay later sees 402. */
+    sellerAnsweredFreeOnProbe?: boolean;
+    /** Body of the probe's 2xx response, for pay() to return instead of a later 402. */
+    probeFreeSnapshot?: { status: number; body: string; contentType?: string };
+  };
+  /** When set, {@link reservePaymentOnLedger} blocks repeat buys for the same delivered job within 24h. */
+  findBuy?: { jobKey: string; quoteIssuedAtMs?: number };
 };
 
 /**
@@ -702,6 +724,8 @@ export type PayOrRefuseResult = {
   response?: Response | null;
   /** 同じ要求への前の支払いの控え。`previous_payment_*` で断った時だけ入る（Solana・処理中は null）。 */
   previousPayment?: SafePayJournalRecord | null;
+  /** Facts for an approval hold when spend rules refused after the 402 was pinned. */
+  approval_hold_facts?: import("./spend-ledger.js").ApprovalHoldInput;
 };
 
 /**
@@ -1688,6 +1712,22 @@ async function decideAndPay(input: DecideInput, facts: ReceiptFacts): Promise<Pa
     }
   }
 
+  if (input.quotedAccept) {
+    const bound = input.quotedAccept;
+    if (bound.expiresAtMs !== undefined && Date.now() > bound.expiresAtMs) {
+      return refuse([...pathReasons, ...selectionReasons, "quote_expired"], evidenceVerdictSource, decision, null, accept);
+    }
+    if (
+      accept.network !== bound.network
+      || accept.asset.toLowerCase() !== bound.asset.toLowerCase()
+      || (bound.payTo !== undefined && !sameAddress(accept.payTo, bound.payTo))
+    ) {
+      return refuse([...pathReasons, ...selectionReasons, "quote_stale"], evidenceVerdictSource, decision, null, accept);
+    }
+    if (BigInt(accept.amount) > BigInt(bound.maxAmountMicros)) {
+      return refuse([...pathReasons, ...selectionReasons, "quote_exceeded"], evidenceVerdictSource, decision, null, accept);
+    }
+  }
   if (rail === "svm") {
     // Solana: 払える形の accept が 1 件も無いなら、提示された別レールの accept の payTo を照合しても意味が無い
     // （Base の 0x と base58 の payee は必ず違う）。一次の所見 `no_eligible_accept` と具体の不一致を返す。
@@ -1847,6 +1887,7 @@ async function decideAndPay(input: DecideInput, facts: ReceiptFacts): Promise<Pa
             recommendation: decision?.recommendation ?? "ALLOW",
             deliveryRate: deliveryRateFromDecision(decision),
           },
+          ...(input.findBuy === undefined ? {} : { findBuy: input.findBuy }),
         };
   const guard: GuardContext = {
     key: requestKey,
@@ -1993,6 +2034,7 @@ async function decideAndPay(input: DecideInput, facts: ReceiptFacts): Promise<Pa
         svmPaid.ledgerRefusal,
         refuse([...pathReasons, ...codes], "local_policy", decision, payeeScore, accept),
         profile,
+        ledgerFacts,
       );
     }
     if (svmPaid !== null && svmPaid.refused !== null) {
@@ -2077,6 +2119,7 @@ async function decideAndPay(input: DecideInput, facts: ReceiptFacts): Promise<Pa
         held.ledgerRefusal,
         refuse([...pathReasons, ...codes], "local_policy", decision, payeeScore, accept),
         profile,
+        ledgerFacts,
       );
     }
     if (held === null) {
@@ -2174,6 +2217,7 @@ async function decideAndPay(input: DecideInput, facts: ReceiptFacts): Promise<Pa
       paid.ledgerRefusal,
       refuse([...pathReasons, ...codes], "local_policy", decision, payeeScore, accept),
       profile,
+      ledgerFacts,
     );
   }
   facts.settlement = paid?.settlement ?? null;
@@ -2358,17 +2402,41 @@ function ledgerRefusalDecisionExtras(refusal: SpendLedgerRefusal): Partial<PayDe
   return extras;
 }
 
+function approvalHoldFactsFromGuard(ledgerFacts: SpendLedgerGuardFacts | null): PayOrRefuseResult["approval_hold_facts"] {
+  if (ledgerFacts === null) return undefined;
+  return {
+    nowMs: ledgerFacts.nowMs,
+    requestKey: ledgerFacts.requestKey,
+    jobKeys: ledgerFacts.jobKeys,
+    network: ledgerFacts.network,
+    testnet: ledgerFacts.testnet,
+    payer: ledgerFacts.payer,
+    payTo: ledgerFacts.payTo,
+    asset: ledgerFacts.asset,
+    host: ledgerFacts.host,
+    resourceId: ledgerFacts.resourceId,
+    named: ledgerFacts.named,
+    tool: ledgerFacts.tool,
+  };
+}
+
 function resultFromSpendLedgerRefusal(
   refusal: SpendLedgerRefusal,
   refused: PayOrRefuseResult,
   callProfile: ChainProfile,
+  ledgerFacts: SpendLedgerGuardFacts | null = null,
 ): PayOrRefuseResult {
   const extras = ledgerRefusalDecisionExtras(refusal);
   const withRule =
     Object.keys(extras).length > 0
       ? { ...refused, decision: { ...refused.decision, ...extras } }
       : refused;
-  return payOrRefuseFromLedgerRefusal(refusal, withRule, callProfile);
+  let out = payOrRefuseFromLedgerRefusal(refusal, withRule, callProfile);
+  if (refusal.code === "spend_rule_refused" || refusal.code === "approval_pending") {
+    const facts = approvalHoldFactsFromGuard(ledgerFacts);
+    if (facts !== undefined) out = { ...out, approval_hold_facts: facts };
+  }
+  return out;
 }
 
 function withLedgerNotices(result: PayOrRefuseResult, claim: PaymentClaim | null): PayOrRefuseResult {
@@ -2385,6 +2453,7 @@ function withLedgerNotices(result: PayOrRefuseResult, claim: PaymentClaim | null
 }
 
 function spendLedgerRefuseReasons(refusal: SpendLedgerRefusal): PayRefuseReason[] {
+  if (refusal.code === "approval_pending") return ["approval_pending"];
   if (refusal.code === "spend_rule_refused" && refusal.spendRule !== undefined) {
     return ["spend_rule_refused"];
   }

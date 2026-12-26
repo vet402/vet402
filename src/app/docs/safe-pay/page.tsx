@@ -81,7 +81,7 @@ export default function SafePayDocsPage() {
               @vet402/sdk
             </a>{" "}
             from 0.10.9. The code on this page needs 0.13.0, which added paymentState and the repeat protection:{" "}
-            <code className="text-brand-deep">npm install @vet402/sdk@0.13.0 viem</code>. An earlier version pays without them. The query and no-402 fallbacks are in 0.10.10. The full option list is in the SDK README under Pay safely. For a payer that already calls a beforePay hook before it signs, 0.10.11 adds vet402BeforePay: it throws when vet402&apos;s answer for the URL is BLOCK, and signing and paying stay with your payer.
+            <code className="text-brand-deep">npm install @vet402/sdk@0.14.0 viem</code>. An earlier version pays without them. The query and no-402 fallbacks are in 0.10.10. The full option list is in the SDK README under Pay safely. For a payer that already calls a beforePay hook before it signs, 0.10.11 adds vet402BeforePay: it throws when vet402&apos;s answer for the URL is BLOCK, and signing and paying stay with your payer.
           </p>
           <ul className="list-disc space-y-1 pl-5 text-[0.8125rem] text-brand">
             {SAFE_PAY_KEEPS.map((t) => (

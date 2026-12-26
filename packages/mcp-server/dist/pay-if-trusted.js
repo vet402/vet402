@@ -492,6 +492,17 @@ async function payIfTrustedCore(input, notes) {
             signed: paid.signed,
             nonce: paid.nonce,
             decision_record: paid.decision,
+            ...(paid.challenge !== null
+                ? {
+                    x402_accept: {
+                        network: paid.challenge.network,
+                        amount: paid.challenge.amount,
+                        payTo: paid.challenge.payTo,
+                        asset: paid.challenge.asset,
+                    },
+                }
+                : {}),
+            ...(paid.approval_hold_facts !== undefined ? { approval_hold_facts: paid.approval_hold_facts } : {}),
         };
     }
     if (paid.status === "failed") {

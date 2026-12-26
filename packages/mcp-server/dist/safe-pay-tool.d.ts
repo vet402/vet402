@@ -64,5 +64,12 @@ export type SafePayToolOutput = {
     spend_rule?: string;
     spend_rule_cap_usd?: number;
     spend_ledger_busy_files?: string[];
+    x402_accept?: {
+        network: string;
+        amount: string;
+        payTo: string;
+        asset: string;
+    };
+    approval_hold_facts?: Record<string, unknown>;
 };
 export declare function runSafePayTool(input: SafePayToolInput, deps: SafePayToolDeps): Promise<SafePayToolOutput>;

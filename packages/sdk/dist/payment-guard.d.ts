@@ -61,6 +61,10 @@ export type SpendLedgerGuardFacts = {
     jobKeys: string[];
     tool: string | null;
     intent: ReservePaymentRuleContext;
+    findBuy?: {
+        jobKey: string;
+        quoteIssuedAtMs?: number;
+    };
 };
 export type PaymentCheck = {
     kind: "used";

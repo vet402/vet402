@@ -15,7 +15,7 @@
  * Default: only ALLOW pays. WARN needs allowWarn. A URL vet402 has no record of needs allowUnknown.
  */
 import { type ChainProfileName } from "./chain-profile.js";
-import { type PayReceipt, type PayerAccount } from "./pay-or-refuse.js";
+import { type PayOrRefuseBaseInput, type PayReceipt, type PayerAccount } from "./pay-or-refuse.js";
 import type { SpendLedger } from "./spend-ledger.js";
 import { type PaymentState } from "./payment-guard.js";
 import type { SafePayJournal, SafePayJournalRecord } from "./safe-pay-journal.js";
@@ -79,6 +79,8 @@ export type PayOptions = {
     spendLedger?: SpendLedger;
     /** Linked job keys for cross-URL pending checks (sha256 hex). */
     jobKeys?: string[];
+    quotedAccept?: PayOrRefuseBaseInput["quotedAccept"];
+    findBuy?: PayOrRefuseBaseInput["findBuy"];
 };
 export type PayStatus = "paid" | "refused" | "failed" | "no_payment_required";
 export type PayResult = {
@@ -111,5 +113,13 @@ export type PayResult = {
     spend_rule?: string;
     spend_rule_cap_usd?: number;
     spend_ledger_busy_files?: string[];
+    /** Pinned 402 accept when the seller was read before a refusal. */
+    x402_accept?: {
+        network: string;
+        amount: string;
+        payTo: string;
+        asset: string;
+    };
+    approval_hold_facts?: import("./spend-ledger.js").ApprovalHoldInput;
 };
 export declare function pay(url: string | URL, init: RequestInit | undefined, options: PayOptions): Promise<PayResult>;

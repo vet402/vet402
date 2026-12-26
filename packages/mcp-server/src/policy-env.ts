@@ -7,10 +7,26 @@ const L1_FLOOR_ENV = "VOUCH_MIN_L1_DELIVERIES";
 
 type EvidenceSource = NonNullable<PayEvidencePolicy["source"]>;
 
-let sessionSpentUsd = 0;
+let sessionSpentMicros = 0n;
+
+function usdAmountToMicros(amountUsd: number): bigint | null {
+  if (!Number.isFinite(amountUsd) || amountUsd <= 0) return null;
+  const micros = amountUsd * 1_000_000;
+  if (!Number.isFinite(micros) || micros > Number.MAX_SAFE_INTEGER) return null;
+  // Nearest, not floor: 2.01 * 1_000_000 is 2009999.9999999998 as a double, and the cap would lose a micro.
+  const m = Math.round(micros);
+  if (m < 1) return null;
+  return BigInt(m);
+}
+
+function capUsdToMicros(capUsd: number): bigint {
+  const cap = usdAmountToMicros(capUsd);
+  if (cap === null) return 0n;
+  return cap;
+}
 
 export function resetSessionSpendForTests(): void {
-  sessionSpentUsd = 0;
+  sessionSpentMicros = 0n;
 }
 
 export function sessionCapUsd(rawEnv: string | undefined): number {
@@ -93,30 +109,46 @@ export function mergePolicyFromEnv(envPolicy: PayPolicy, tool?: PayPolicy): PayP
 
 /** @deprecated Use tryReserveSessionSpend — kept for tests that import chargeSessionSpend directly. */
 export function sessionWouldExceed(amountUsd: number, cap: number): boolean {
-  if (!Number.isFinite(amountUsd) || amountUsd <= 0) return false;
-  return sessionSpentUsd + amountUsd > cap;
+  const micros = usdAmountToMicros(amountUsd);
+  if (micros === null) return false;
+  return sessionSpentMicros + micros > capUsdToMicros(cap);
 }
 
 /** Reserve spend before an awaited payment; release with {@link releaseSessionSpend} if nothing was signed. */
 export function tryReserveSessionSpend(amountUsd: number, cap: number): boolean {
-  if (!Number.isFinite(amountUsd) || amountUsd <= 0) return true;
-  if (sessionSpentUsd + amountUsd > cap) return false;
-  sessionSpentUsd += amountUsd;
+  const micros = usdAmountToMicros(amountUsd);
+  if (micros === null) return true;
+  return tryReserveSessionSpendMicros(micros, cap);
+}
+
+/** Same session bucket as {@link tryReserveSessionSpend}, in integer micros. */
+export function tryReserveSessionSpendMicros(amountMicros: bigint, capUsd: number): boolean {
+  if (amountMicros <= 0n) return true;
+  const capMicros = capUsdToMicros(capUsd);
+  if (sessionSpentMicros + amountMicros > capMicros) return false;
+  sessionSpentMicros += amountMicros;
   return true;
 }
 
 export function releaseSessionSpend(amountUsd: number): void {
-  if (!Number.isFinite(amountUsd) || amountUsd <= 0) return;
-  sessionSpentUsd = Math.max(0, sessionSpentUsd - amountUsd);
+  const micros = usdAmountToMicros(amountUsd);
+  if (micros === null) return;
+  releaseSessionSpendMicros(micros);
+}
+
+export function releaseSessionSpendMicros(amountMicros: bigint): void {
+  if (amountMicros <= 0n) return;
+  sessionSpentMicros = sessionSpentMicros > amountMicros ? sessionSpentMicros - amountMicros : 0n;
 }
 
 export function sessionSpentTotal(): number {
-  return sessionSpentUsd;
+  return Number(sessionSpentMicros) / 1_000_000;
+}
+
+export function sessionSpentMicrosTotal(): bigint {
+  return sessionSpentMicros;
 }
 
 export function chargeSessionSpend(amountUsd: number, cap: number): boolean {
-  if (!Number.isFinite(amountUsd) || amountUsd <= 0) return true;
-  if (sessionSpentUsd + amountUsd > cap) return false;
-  sessionSpentUsd += amountUsd;
-  return true;
+  return tryReserveSessionSpend(amountUsd, cap);
 }
