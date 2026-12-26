@@ -6,6 +6,7 @@ import { entryTarget } from "../../../packages/rwa/entry";
 import { EXAMPLE_WALLETS } from "../../../packages/rwa/examples";
 import { breadcrumbJsonLd, pageMetadata, webPageJsonLd } from "@/lib/seo";
 import { safeJsonLd } from "@/lib/util/json-ld";
+import { rwaUsdgLaneOpen } from "@/lib/rwa-usdg-lane";
 
 /**
  * /rwa — where "paste any wallet" lands. One field, no wallet connection, no
@@ -161,13 +162,24 @@ export default async function RwaEntryPage({ searchParams }: { searchParams: Pro
         </li>
         <li>
           Agents: read this record before acting on a Stock Token wallet. The same JSON is free at{" "}
-          <code>/api/v1/rwa/facts/&lt;address&gt;</code>, or paid over x402 at{" "}
-          <code>/api/v1/rwa/paid/facts/&lt;address&gt;</code> for 0.01 USDG on Robinhood Chain, charged only when the
-          record is returned. First settlement, a test I paid myself:{" "}
-          <a className="underline" href={`${EXPLORER}/tx/${PAID_TX}`} rel="noreferrer" target="_blank">
-            {PAID_TX.slice(0, 10)}…
-          </a>
-          .
+          <code>/api/v1/rwa/facts/&lt;address&gt;</code>
+          {rwaUsdgLaneOpen() ? (
+            <>
+              , or paid over x402 at{" "}
+              <code>/api/v1/rwa/paid/facts/&lt;address&gt;</code> for 0.01 USDG on Robinhood Chain, charged only when the
+              record is returned. First settlement, a test I paid myself:{" "}
+              <a className="underline" href={`${EXPLORER}/tx/${PAID_TX}`} rel="noreferrer" target="_blank">
+                {PAID_TX.slice(0, 10)}…
+              </a>
+              .
+            </>
+          ) : (
+            <>
+              . The USDG lane on Robinhood Chain is closed for now. The same record is sold in USDC on Base at{" "}
+              <code>/api/v1/rwa/paid/base/facts/&lt;address&gt;?chain=4663</code>, charged only when the record is
+              returned.
+            </>
+          )}
         </li>
       </ol>
       <p className="mt-4 text-sm">
