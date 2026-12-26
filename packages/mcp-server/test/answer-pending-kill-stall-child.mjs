@@ -148,14 +148,25 @@ const child = spawn(process.execPath, [...importHooks, join(PKG, "dist/index.js"
   stdio: ["pipe", "pipe", "pipe"],
 });
 child.stdin.write(`${lines.map((l) => JSON.stringify(l)).join("\n")}\n`);
-const killWhenSigned = setInterval(() => {
-  if (signs.length >= 1) {
-    clearInterval(killWhenSigned);
+// The seller answered, the payment is on record, and the answer to call 2 is held: stop the process there.
+// Stopping on the signature alone would sometimes come before the record of the paid answer.
+let held = false;
+let stderrText = "";
+child.stderr.on("data", (chunk) => {
+  stderrText += chunk;
+  if (!held && /^VET402_TEST_SEND_STALLED 2$/m.test(stderrText)) {
+    held = true;
     child.kill("SIGKILL");
   }
-}, 25);
+});
+child.stdout.resume();
+const giveUp = setTimeout(() => child.kill("SIGKILL"), 60_000);
 await new Promise((resolve) => child.on("close", resolve));
-clearInterval(killWhenSigned);
+clearTimeout(giveUp);
 apiServer.close();
 sellerServer.close();
+if (!held) {
+  process.stderr.write(`the answer to call 2 was never held\n${stderrText.slice(-2000)}`);
+  process.exit(1);
+}
 process.stdout.write(JSON.stringify({ sellerUrl, signCount: signs.length, tool }));
