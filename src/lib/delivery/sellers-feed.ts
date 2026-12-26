@@ -226,7 +226,7 @@ export function lastDeliveredPurchaseOf(
     const network = str(r.purchase_network);
     const payTo = str(r.pay_to);
     const tx = str(r.tx_hash);
-    if (network === null || payTo === null || tx === null) continue;
+    if (network === null || payTo === null || tx === null) return none;
     return {
       last_delivered_network_30d: toCaip2(network) ?? network,
       last_delivered_pay_to_30d: payTo,

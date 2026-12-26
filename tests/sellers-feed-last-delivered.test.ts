@@ -36,3 +36,7 @@ test("no delivery, another time, or a missing value gives three nulls, never a m
     assert.deepEqual(lastDeliveredPurchaseOf([row({ [k]: null })], AT), NONE, k);
   }
 });
+
+test("a purchase at that time with a missing value gives three nulls, and no other purchase fills in", () => {
+  assert.deepEqual(lastDeliveredPurchaseOf([row({ pay_to: "0xA", tx_hash: null }), row({ pay_to: "0xB", tx_hash: "0xB" })], AT), NONE);
+});
