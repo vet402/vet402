@@ -116,6 +116,21 @@ test("listing badge: the database is down, so the image says unavailable and to=
   assert.equal((await withDb(dbDown, () => GET(at("&to=record")), false)).status, 503);
 });
 
+for (const [name, load, param] of [
+  ["address", () => import("@/app/api/badge/[address]/route"), { address: `0x${"ab".repeat(20)}.svg` }],
+  ["agent", () => import("@/app/api/badge/agent/[agentId]/route"), { agentId: "42.svg" }],
+  ["host", () => import("@/app/api/badge/host/[host]/route"), { host: "example.com.svg" }],
+] as const) {
+  test(`${name} badge: the database is down, so it says unavailable and is not stored`, async () => {
+    const { GET } = (await load()) as unknown as { GET: (r: NextRequest, c: { params: Promise<unknown> }) => Promise<Response> };
+    const call = () => GET(new NextRequest("http://localhost/api/badge/x"), { params: Promise.resolve(param) });
+    await assertUnread(await withDb(dbDown, call));
+    await assertUnread(await withDb(dbDown, call, false));
+    const healthy = await withDb(async () => [], call);
+    assert.doesNotMatch(await healthy.text(), /record unavailable/, "an answered read is not an outage");
+  });
+}
+
 test("the halt read keeps the driver's text in the log, and out of the verdict", async () => {
   process.env.DATABASE_URL ??= "postgres://unused";
   const logged: string[] = [];

@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * server-batch 設計の変異 8 本。
+ * server-batch 設計の変異 10 本。
  *   node scripts/test-mutations-server-batch.mjs
  */
 import { readFile, writeFile } from "node:fs/promises";
@@ -16,7 +16,7 @@ const MUTATIONS = [
     id: "S01",
     what: "印の catch を未測定に戻す",
     file: "src/app/api/badge/endpoint/[id]/route.ts",
-    find: "return unreadReceiptBadgeResponse();",
+    find: 'scheduleBadgeFetch(request.headers.get("referer"), "endpoint");\n    return unreadReceiptBadgeResponse();',
     replace: '/* MUTANT */ return svgResponse(renderReceiptBadgeSvg(endpointReceiptBadge({ attemptCount: 0, settledCount: 0 })), "public, max-age=60");',
   },
   {
@@ -69,6 +69,20 @@ const MUTATIONS = [
     file: "src/lib/observatory/kill-switch.ts",
     find: 'logServerErrorSafe("observatory.halt_flag_read", error);',
     replace: "/* MUTANT halt log */",
+  },
+  {
+    id: "S09",
+    what: "支払い先の印: 読めない時を未確認の印に戻す",
+    file: "src/app/api/badge/[address]/route.ts",
+    find: "      return unreadReceiptBadgeResponse();",
+    replace: "      signed = false; /* MUTANT */",
+  },
+  {
+    id: "S10",
+    what: "ホストの印: 読めない時を 404 に戻す",
+    file: "src/app/api/badge/host/[host]/route.ts",
+    find: '    logServerErrorSafe("badge_host", error);\n    return unreadReceiptBadgeResponse();',
+    replace: "    return new NextResponse(null, { status: 404 }); /* MUTANT */",
   },
 ];
 
