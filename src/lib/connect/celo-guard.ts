@@ -1,6 +1,6 @@
 // /connect#celo: one screen from npm install to a Celo x402 payment that vet402 checks first.
 // The page and tests/connect-celo-guard.test.ts read these strings.
-// The code uses vet402BeforePaymentHook as published in @vet402/sdk 0.11.0 (packages/sdk/src/before-payment.ts).
+// The keyless hook line matches @vet402/sdk 0.11.0. The keyed hook line needs @vet402/sdk 0.14.0 for apiKey (packages/sdk/src/before-payment.ts).
 // Monthly count comes from BILLING_PLANS, the same source /signup reads.
 import { FREE_PLAN_SELLER_CHANGE_ALERTS_LIMIT } from "@/lib/billing/seller-watch-limits";
 import { BILLING_PLANS } from "@/lib/billing/plans";
@@ -19,6 +19,11 @@ export const CONNECT_CELO_STEPS = [
 export const CONNECT_CELO_INSTALL = "npm install @vet402/sdk @x402/fetch @x402/evm viem";
 
 export const CONNECT_CELO_HOOK_LINE = "client.onBeforePaymentCreation(vet402BeforePaymentHook());";
+
+export const CONNECT_CELO_SDK_KEYED_VERSION = "0.14.0";
+
+export const CONNECT_CELO_HOOK_LINE_KEYED =
+  'client.onBeforePaymentCreation(vet402BeforePaymentHook({ apiKey: process.env["VET402_API_KEY"] }));';
 
 export const CONNECT_CELO_CODE = `import { wrapFetchWithPayment, x402Client } from "@x402/fetch";
 import { ExactEvmScheme } from "@x402/evm/exact/client";
@@ -40,6 +45,20 @@ export const CONNECT_CELO_MONTHLY = `A free key includes ${BILLING_PLANS.free.mo
 
 export const CONNECT_CELO_KEY_NOTE =
   "Keep the key in a server environment variable. Leave the key out of browser code.";
+
+export const CONNECT_CELO_KEYED_HEADING = "Use a key on the server";
+
+export const CONNECT_CELO_KEYED_STEPS = [
+  "Get a free API key",
+  "Put the secret in a server environment variable named VET402_API_KEY.",
+  `Use @vet402/sdk ${CONNECT_CELO_SDK_KEYED_VERSION} or later and replace the hook line above with this one.`,
+] as const;
+
+/** One-line change against CONNECT_CELO_CODE above; the connect page shows this snippet beside the keyless sample. */
+export const CONNECT_CELO_CODE_KEYED = CONNECT_CELO_HOOK_LINE_KEYED;
+
+export const CONNECT_CELO_KEYED_FACTS =
+  "The payment check before signing returns the same verdict with or without a key. With a key, each Celo answer that names ALLOW, WARN, or BLOCK is counted in the public monthly totals, which show a chain once 3 owners are counted. It does not use up the monthly keyed calls of your plan.";
 
 /** Order 5 (Celo): the alert that already exists. Shown only while seller watches are open (paidChangeNotifyEnabled). */
 export const CONNECT_CELO_WATCH = `A free key can also watch ${FREE_PLAN_SELLER_CHANGE_ALERTS_LIMIT} seller hosts. The key owner gets one email when the payTo or the delivery verdict of a watched seller changes.`;

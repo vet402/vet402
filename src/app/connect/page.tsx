@@ -21,10 +21,14 @@ import {
 import { keylessUtcDayCapConnectSentence } from "@/lib/api/keyless-limits";
 import {
   CONNECT_CELO_CODE,
+  CONNECT_CELO_CODE_KEYED,
   CONNECT_CELO_HEADING,
   CONNECT_CELO_ID,
   CONNECT_CELO_INSTALL,
   CONNECT_CELO_KEY_NOTE,
+  CONNECT_CELO_KEYED_FACTS,
+  CONNECT_CELO_KEYED_HEADING,
+  CONNECT_CELO_KEYED_STEPS,
   CONNECT_CELO_MONTHLY,
   CONNECT_CELO_PASSES,
   CONNECT_CELO_STEPS,
@@ -307,6 +311,30 @@ export default async function ConnectPage() {
             <MonoCode code={connectCeloDecisionCurl(celoExample)} label="curl a Celo seller decision" />
           ) : null}
           <p className={styles.intro}>{CONNECT_CELO_VERDICTS}</p>
+          <h3 className={styles.sectionHeading}>{CONNECT_CELO_KEYED_HEADING}</h3>
+          <ol className={styles.steps}>
+            <li>
+              <span className={styles.mark}>1.</span>{" "}
+              <Link href={CONNECT_SIGNUP_HREF} className={styles.link}>
+                {CONNECT_CELO_KEYED_STEPS[0]}
+              </Link>
+              .
+            </li>
+            <li>
+              <span className={styles.mark}>2.</span> {CONNECT_CELO_KEYED_STEPS[1]}
+            </li>
+            <li>
+              <span className={styles.mark}>3.</span> {CONNECT_CELO_KEYED_STEPS[2]}
+            </li>
+          </ol>
+          <MonoCode code={CONNECT_CELO_CODE_KEYED} label="TypeScript: hook line with a server API key" />
+          <p className={styles.intro}>
+            {CONNECT_CELO_KEYED_FACTS}{" "}
+            <Link href="/usage/monthly" className={styles.link}>
+              See the monthly totals
+            </Link>
+            .
+          </p>
           {paidChangeNotifyEnabled() ? (
             <p className={styles.intro}>
               {CONNECT_CELO_WATCH}{" "}
