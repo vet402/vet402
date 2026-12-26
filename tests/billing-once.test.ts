@@ -1414,7 +1414,7 @@ test("閉じるのに一度失敗しても、もう一度試して閉じる", as
     if (++calls === 1) throw new Error("timeout");
     return expire(id);
   };
-  assert.deepEqual(await closeOpenSubscriptionSessions(reader, "cus_test", null), { complete: false, unreadable: false, closedOthers: true });
+  assert.deepEqual(await closeOpenSubscriptionSessions(reader, "cus_test", null), { complete: false, completeIds: [], unreadable: false, closedOthers: true });
   assert.equal(openCount(state), 0);
 });
 
@@ -1570,6 +1570,7 @@ test("同じ署名の2つの要求: Stripe を読む間にもう一方が払い�
   };
   const keyed = await handleProUsdcSigned(keyedCtx({ store, stripeLivingCheck: settle }), header);
   assert.equal(keyed.status, 200, await keyed.clone().text());
+  assert.notEqual(((await keyed.json()) as { charged?: unknown }).charged, false);
 
   const two = await settledRow("e5");
   const keylessStore = createMemoryPaymentStore();
@@ -1625,4 +1626,183 @@ test("見回り: 候補が上限に届いたら、読めない残りがあると
     );
   assert.match(await run(PRO_OPEN_SWEEP_MAX_CANDIDATES), /billing_pro_open_rows_over_cap/);
   assert.doesNotMatch(await run(PRO_OPEN_SWEEP_MAX_CANDIDATES - 1), /over_cap/);
+});
+
+// ---- 6回目: 払い終わった画面・生きた契約と USDC の重なり・残りの表の行 ----
+const priced = (id: string, status: string, price = "price_pro_test", created = 1): GuardSubscription => ({
+  id, status, created, items: { data: [{ price: { id: price } }] },
+});
+const donePage = (id: string): GuardCheckoutSession => ({ ...openPage(id), status: "complete", url: null });
+
+test("USDC の署名: 払い終わった画面があり契約がまだ一覧に無い → 本物の片付けでも settle は0回", async () => {
+  const state = freshState();
+  state.sessions.push(donePage("cs_paid"), openPage("cs_other"));
+  const { header } = await settledRow("f1");
+  let settled = 0;
+  const res = await handleProUsdcSigned(
+    keyedCtx({
+      expireStripeCheckouts: (customerId) => expireOpenSubscriptionCheckouts({ reader: memReader(state), customerId }),
+      stripeLivingCheck: () => usdcBlockedByLivingStripeSubscription({ reader: memReader(state), customerId: "cus_test" }),
+      settlePayment: async () => {
+        settled++;
+        throw new Error("must not settle");
+      },
+    }),
+    header,
+  );
+  assert.equal(res.status, 409);
+  assert.equal(((await res.json()) as { charged?: unknown }).charged, false);
+  assert.equal(settled, 0);
+  assert.equal(openCount(state), 0);
+});
+
+test("付与の後: 払い終わった画面か生きた契約があれば、番号つきで billing_card_and_usdc。どちらも無ければ出さない", async () => {
+  const run = (state: MemState) =>
+    logged(() => closeCheckoutsOfAccount(ACCOUNT_ID, { loadAccount: async () => ({ stripeCustomerId: "cus_test" }), reader: () => memReader(state) }));
+  const waiting = freshState();
+  waiting.sessions.push(donePage("cs_paid"));
+  assert.match(await run(waiting), /billing_card_and_usdc.*cus_test.*cs_paid/s);
+  const living = freshState();
+  living.subscriptions.push(priced("sub_live", "active"));
+  assert.match(await run(living), /billing_card_and_usdc.*cus_test.*sub_live/s);
+  const old = freshState();
+  old.sessions.push({ ...donePage("cs_old"), subscription: "sub_old" });
+  old.subscriptions.push(priced("sub_old", "canceled"));
+  assert.equal(await run(old), "");
+});
+
+test("付与の後: 画面が閉じられなくても、生きた契約は見て両方を記録する", async () => {
+  const state = freshState();
+  state.sessions.push(openPage("cs_stuck"));
+  state.subscriptions.push(priced("sub_live", "active"));
+  const reader = memReader(state);
+  reader.checkout.sessions.expire = async () => {
+    throw new Error("no");
+  };
+  const out = await logged(() => closeCheckoutsOfAccount(ACCOUNT_ID, { loadAccount: async () => ({ stripeCustomerId: "cus_test" }), reader: () => reader }));
+  assert.match(out, /billing_checkout_left_open/);
+  assert.match(out, /billing_card_and_usdc/);
+});
+
+test("付与の後: 時間切れの後に二重の支払いが分かっても、記録に残る", async () => {
+  const state = freshState();
+  state.sessions.push(donePage("cs_late"));
+  const reader = memReader(state);
+  const list = reader.checkout.sessions.list;
+  let release: () => void = () => {};
+  const gate = new Promise<void>((r) => (release = r));
+  reader.checkout.sessions.list = async (p) => (await gate, list(p));
+  const out = await logged(async () => {
+    await closeCheckoutsOfAccount(ACCOUNT_ID, { loadAccount: async () => ({ stripeCustomerId: "cus_test" }), reader: () => reader, timeoutMs: 10 });
+    release();
+    await new Promise((r) => setTimeout(r, 30));
+  });
+  assert.match(out, /billing_checkout_left_open.*close_timeout/s);
+  assert.match(out, /billing_card_and_usdc.*cs_late/s);
+});
+
+for (const status of ["past_due", "unpaid", "incomplete", "paused"]) {
+  test(`${status} の契約があれば画面を作らず 409。プランは ${status === "past_due" ? "保ち" : "free で"}番号は残す`, async () => {
+    const state = freshState();
+    state.subscriptions.push(priced("sub_s", status));
+    for (const storedSubscriptionId of [null, "sub_s"]) {
+      const r = await openSubscriptionCheckout({ reader: memReader(state), accountId: ACCOUNT_ID, email: "a@example.com", plan: "pro", customerId: "cus_test", storedSubscriptionId });
+      assert.equal(!r.ok && r.error, "update_payment_method");
+    }
+    assert.equal(state.createCalls, 0);
+    const b = resolveAccountBillingFromStripeList({ account: acc({ stripeSubscriptionId: "sub_s" }), subscriptions: state.subscriptions, now: new Date() });
+    assert.deepEqual(b, { plan: status === "past_due" ? "pro" : "free", stripeSubscriptionId: "sub_s" });
+    assert.equal((await usdcBlockedByLivingStripeSubscription({ reader: memReader(state), customerId: "cus_test" })).blocked, true);
+  });
+}
+
+test("webhook の決め方: 死んだ番号は新しい契約に載せ替え、Scale が終わり USDC が残れば pro、2本なら古い番号と警報", () => {
+  const now = new Date();
+  const of = (account: Partial<Acc>, subscriptions: GuardSubscription[]) =>
+    resolveAccountBillingFromStripeList({ account: acc(account), subscriptions, now });
+  assert.deepEqual(of({ stripeSubscriptionId: "sub_dead" }, [priced("sub_new", "active")]), { plan: "pro", stripeSubscriptionId: "sub_new" });
+  assert.deepEqual(of({ plan: "scale", stripeSubscriptionId: "sub_s", proUntil: usdcPaid.proUntil }, [priced("sub_s", "canceled", "price_scale_test")]), {
+    plan: "pro",
+    stripeSubscriptionId: null,
+  });
+  assert.deepEqual(of({ plan: "scale", stripeSubscriptionId: "sub_a" }, [priced("sub_b", "active"), priced("sub_a", "active", "price_scale_test", 2)]), {
+    plan: "scale",
+    stripeSubscriptionId: "sub_a",
+    alertTwoSubscriptions: true,
+  });
+});
+
+test("2タブ同時・違うプラン → 開いた画面は0か1、開いていない URL は返さず、負けた側は checkout_changed_try_again", async () => {
+  const state = freshState();
+  let arrived = 0;
+  let release: () => void = () => {};
+  const both = new Promise<void>((r) => (release = r));
+  const reader = memReader(state, {
+    beforeCreate: async () => {
+      if (++arrived === 2) release();
+      await both;
+    },
+  });
+  const press = (plan: "pro" | "scale") =>
+    openSubscriptionCheckout({ reader, accountId: ACCOUNT_ID, email: "a@example.com", plan, customerId: "cus_test" });
+  const results = await Promise.all([press("pro"), press("scale")]);
+  assert.equal(state.createCalls, 2);
+  assert.ok(openCount(state) <= 1);
+  const open = state.sessions.filter((s) => s.status === "open").map((s) => s.url);
+  for (const r of results) {
+    if (r.ok) assert.ok(open.includes(r.url));
+    else {
+      assert.equal(r.error, "checkout_changed_try_again");
+      assert.match("detail" in r ? r.detail : "", /Press the button again/);
+    }
+  }
+  assert.ok(results.some((r) => !r.ok));
+});
+
+test("プラン変更の成功: 開いた画面を0枚にしてから変え、updated を返す", async () => {
+  const state = freshState();
+  state.sessions.push(openPage("cs_open"));
+  let openAtChange = -1;
+  const res = await handleBillingCheckout(
+    new NextRequest("http://localhost/api/billing/checkout", { method: "POST", body: JSON.stringify({ plan: "scale" }) }),
+    {
+      authorize: (async () => ({ ok: true, ctx: { apiKeyId: "k", plan: "pro" } })) as never,
+      ownerUserId: async () => ACCOUNT_ID,
+      loadAccount: (async () => acc({ plan: "pro", stripeSubscriptionId: "sub_live" })) as never,
+      changePlan: async () => {
+        openAtChange = openCount(state);
+        return { subscriptionId: "sub_live" };
+      },
+      reader: () => memReader(state),
+    },
+  );
+  assert.equal(res.status, 200);
+  assert.deepEqual(await res.json(), { updated: true });
+  assert.equal(openAtChange, 0);
+});
+
+test("見回り: 払われたのに付いていない行は、何時の回でも先に付与される", async () => {
+  for (let hour = 0; hour < 5; hour++) {
+    const store = createMemoryPaymentStore();
+    const paid = await settledRow(`${hour}7`);
+    await store.insertFirstSightSettled(paid.fresh, { tx: TX, ledger: LEDGER });
+    const stuck = { network: "x", payer: "y", nonce: "z" };
+    const out = await logged(async () => {
+      const r = await sweepProOpenRows({
+        store: { ...store, listProRowsToResolve: async () => new Array(10).fill(stuck) as never },
+        resolver: { resolve: async () => ({ kind: "unknown" }) } as never,
+        ledgerFor: async () => LEDGER,
+        now: () => Date.now() + hour * 3_600_000,
+        maxRows: 2,
+      });
+      assert.equal(r.granted, 1);
+    });
+    assert.doesNotMatch(out, /over_cap/);
+  }
+});
+
+test("checkout の route は、試験した handleBillingCheckout をそのまま呼ぶ", async () => {
+  const { readFileSync } = await import("node:fs");
+  const route = readFileSync("src/app/api/billing/checkout/route.ts", "utf8");
+  assert.match(route, /return handleBillingCheckout\(request\);/);
 });

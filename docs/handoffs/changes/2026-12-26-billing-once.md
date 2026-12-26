@@ -10,3 +10,5 @@ Round 4: 断る時・プラン変更の前も含め、答えを返す直前に�
 - Every answer leaves through one path. It closes every subscription checkout except the one it returns, and a refusal leaves none open. A page seen once is remembered, so it is closed even when a later list fails.
 - After a new checkout is made, a page paid in another tab turns the answer into `subscription_payment_pending`.
 - The open-row sweep reads up to 1000 candidates and checks 16 of them per hour as a ring, so rows that never resolve do not hide the ones behind them.
+- Round 6: a checkout that is already complete but whose subscription is not listed yet counts as a card payment. USDC is not settled, and after a USDC term is granted it is logged as `billing_card_and_usdc` with the customer and session ids. A living subscription after the grant is logged the same way.
+- The Stripe webhook never writes `free` over a USDC term that is still running (`applyAccountBilling` decides in one SQL statement), reads Stripe again after writing until the two agree, and logs `billing_two_subscriptions` or `billing_card_and_usdc`. A paid checkout with no account, or no database, answers 500 so Stripe sends it again.

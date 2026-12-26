@@ -62,10 +62,10 @@ export class StripeGuardUnreadableError extends Error {
   }
 }
 
-/** 閉じようとした Checkout が、もう払い終わっていた。 */
+/** カードの定期の支払いが、もう済んでいた（払い終わった画面か、生きた契約がある）。detail は人が調べるための番号。 */
 export class CheckoutAlreadyCompleteError extends Error {
-  constructor() {
-    super("checkout_already_complete");
+  constructor(detail?: string) {
+    super(detail ? `checkout_already_complete ${detail}` : "checkout_already_complete");
   }
 }
 
@@ -299,13 +299,16 @@ async function expireCheckoutSession(
 }
 
 export type CloseOpenSubscriptionSessionsResult = {
+  /** 払い終わった画面があった。閉じようとして分かった物と、もう complete で契約番号がまだ空の物の両方。 */
   complete: boolean;
+  completeIds: string[];
   unreadable: boolean;
   closedOthers: boolean;
 };
 
 /**
- * keepId 以外の subscription Checkout を全部閉じる。complete が1つでもあれば complete を立て、輪は止めない。
+ * keepId 以外の subscription Checkout を全部閉じる。払い終わった画面が1つでもあれば complete を立て、輪は止めない。
+ * open だけを見ると、直前に払い終わった画面（契約がまだ一覧に出ない）を見落とし、USDC と二重に受け取ってしまう。
  * known は、一覧に出ていなくても在ると分かっている画面（いま作った物など）。一覧が読めない時も、それは閉じる。
  */
 export async function closeOpenSubscriptionSessions(
@@ -314,12 +317,14 @@ export async function closeOpenSubscriptionSessions(
   keepId: string | null,
   known: string[] = [],
 ): Promise<CloseOpenSubscriptionSessionsResult> {
-  let complete = false;
+  const completeIds = new Set<string>();
   let unreadable = false;
   let closedOthers = false;
   const ids = new Set(known);
   try {
-    for (const s of openSubscriptionSessions(await listAllCheckoutSessions(reader, customerId))) ids.add(s.id);
+    const listed = await listAllCheckoutSessions(reader, customerId);
+    for (const s of openSubscriptionSessions(listed)) ids.add(s.id);
+    for (const s of completedSessionsAwaitingSubscription(listed)) completeIds.add(s.id);
   } catch {
     unreadable = true;
   }
@@ -328,14 +333,14 @@ export async function closeOpenSubscriptionSessions(
     closedOthers = true;
     let outcome = await expireCheckoutSession(reader, id);
     if (outcome === "unreadable") outcome = await expireCheckoutSession(reader, id);
-    if (outcome === "complete") complete = true;
+    if (outcome === "complete") completeIds.add(id);
     else if (outcome === "unreadable") {
       unreadable = true;
       // 払える画面が残ったかもしれない。答えの種類によらず、人が見る記録を残す。
       logServerErrorSafe("billing_checkout_left_open", new Error(`customer ${customerId} session ${id}`));
     }
   }
-  return { complete, unreadable, closedOthers };
+  return { complete: completeIds.size > 0, completeIds: [...completeIds], unreadable, closedOthers };
 }
 
 type CheckoutCloseDecision = {
@@ -638,7 +643,7 @@ export async function expireOpenSubscriptionCheckouts(params: {
 }): Promise<void> {
   const closed = await closeOpenSubscriptionSessions(params.reader, params.customerId, null);
   if (closed.complete) {
-    throw new CheckoutAlreadyCompleteError();
+    throw new CheckoutAlreadyCompleteError(`customer ${params.customerId} session ${closed.completeIds.join(",")}`);
   }
   if (closed.unreadable) {
     throw new StripeGuardUnreadableError();
@@ -662,15 +667,11 @@ export async function syncAccountBillingFromStripe(params: {
   } catch {
     throw new StripeGuardUnreadableError();
   }
-  const snapshot = resolveAccountBillingFromStripeList({
+  return resolveAccountBillingFromStripeList({
     account: params.account,
     subscriptions,
     now: params.now ?? new Date(),
   });
-  if (snapshot.alertTwoSubscriptions) {
-    logServerErrorSafe("billing_two_subscriptions", new Error(`account ${params.account.id}`));
-  }
-  return snapshot;
 }
 
 /**

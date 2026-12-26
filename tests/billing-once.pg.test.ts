@@ -437,14 +437,155 @@ if (!TEST_DB) {
     });
   }
 
-  test("webhook: 鍵と口座のプラン・契約番号がそろって書かれる", async () => {
+  const proSub = (id: string, created = 1): GuardSubscription => ({ id, status: "active", created, items: { data: [{ price: { id: "price_pro_test" } }] } });
+  const completed = (userId: string, customerId: string, subscription: string) => ({
+    id: `cs_${randomUUID()}`, object: "checkout.session", mode: "subscription", payment_status: "paid", customer: customerId, subscription,
+    metadata: { accountId: userId, plan: "pro" },
+  });
+  const deleted = (customerId: string, id: string) => ({ id, object: "subscription", customer: customerId, status: "canceled", items: { data: [] } });
+
+  async function hook(client: Stripe, object: Record<string, unknown>, type?: string) {
+    const lines: { status: number; log: string } = { status: 0, log: "" };
+    const { __setStripeForTests } = await import("@/lib/billing/stripe");
+    const out: string[] = [];
+    const original = console.error;
+    console.error = (...a: unknown[]) => void out.push(a.map(String).join(" "));
+    __setStripeForTests(client);
+    try {
+      lines.status = (await postWebhook(object, type)).res.status;
+    } finally {
+      console.error = original;
+      __setStripeForTests(null);
+    }
+    lines.log = out.join("\n");
+    return lines;
+  }
+  async function readBilling(userId: string) {
+    const { getDb } = await import("@/lib/db/client");
+    const { sql } = await import("drizzle-orm");
+    return rowsOf<Record<string, unknown>>(
+      await getDb()!.execute(sql`
+        SELECT a.plan, a.stripe_customer_id AS customer, a.stripe_subscription_id AS subscription,
+               (SELECT string_agg(k.plan, ',') FROM api_keys k WHERE k.user_id = a.id) AS keys
+        FROM accounts a WHERE a.id = ${userId}::uuid`),
+    )[0];
+  }
+  async function addKey(userId: string, plan = "free") {
+    const { getDb } = await import("@/lib/db/client");
+    const { sql } = await import("drizzle-orm");
+    await getDb()!.execute(sql`INSERT INTO api_keys (user_id, key_hash, plan) VALUES (${userId}::uuid, ${randomUUID()}, ${plan})`);
+  }
+  async function giveTerm(userId: string) {
+    const { getDb } = await import("@/lib/db/client");
+    const { sql } = await import("drizzle-orm");
+    await getDb()!.execute(sql`UPDATE accounts SET plan = 'pro', pro_until = now() + interval '30 days' WHERE id = ${userId}::uuid`);
+    await getDb()!.execute(sql`UPDATE api_keys SET plan = 'pro' WHERE user_id = ${userId}::uuid`);
+  }
+
+  test("webhook: 口座と鍵のプラン・customer・契約番号がそろって書かれ、同じ知らせが2回来ても変わらない", async () => {
+    const { userId, customerId } = await seedAccount("free", null);
+    await addKey(userId);
+    const client = stripeMock({ customerId, subscriptions: [proSub("sub_1")], sessions: [] });
+    const want = { plan: "pro", customer: customerId, subscription: "sub_1", keys: "pro" };
+    const event = completed(userId, customerId, "sub_1");
+    for (let i = 0; i < 2; i++) {
+      const out = await hook(client, event);
+      assert.deepEqual(out, { status: 200, log: "" });
+      assert.deepEqual(await readBilling(userId), want);
+    }
+  });
+
+  test("webhook: 新しい契約の完了と古い契約の終わりは、どちらの順でも同じ結果になる", async () => {
+    for (const order of [["completed", "deleted"], ["deleted", "completed"]]) {
+      const { userId, customerId } = await seedAccount("pro", "sub_old");
+      await addKey(userId, "pro");
+      const client = stripeMock({ customerId, subscriptions: [proSub("sub_new", 2)], sessions: [] });
+      for (const kind of order) {
+        const out =
+          kind === "completed"
+            ? await hook(client, completed(userId, customerId, "sub_new"))
+            : await hook(client, deleted(customerId, "sub_old"), "customer.subscription.deleted");
+        assert.equal(out.status, 200);
+      }
+      assert.deepEqual(await readBilling(userId), { plan: "pro", customer: customerId, subscription: "sub_new", keys: "pro" });
+    }
+  });
+
+  test("webhook: 生きた契約が2本 → プランを保ち、番号は古い方、billing_two_subscriptions を残す", async () => {
+    const { userId, customerId } = await seedAccount("pro", "sub_primary");
+    await addKey(userId, "pro");
+    const out = await hook(
+      stripeMock({ customerId, subscriptions: [proSub("sub_primary", 1), proSub("sub_newer", 2)], sessions: [] }),
+      completed(userId, customerId, "sub_newer"),
+    );
+    assert.equal(out.status, 200);
+    assert.match(out.log, new RegExp(`billing_two_subscriptions.*${userId}`, "s"));
+    assert.deepEqual(await readBilling(userId), { plan: "pro", customer: customerId, subscription: "sub_primary", keys: "pro" });
+  });
+
+  test("webhook: 生きた契約と USDC の期間が重なったら billing_card_and_usdc を残す", async () => {
+    const { userId, customerId } = await seedAccount("free", null);
+    await giveTerm(userId);
+    const out = await hook(stripeMock({ customerId, subscriptions: [proSub("sub_1")], sessions: [] }), completed(userId, customerId, "sub_1"));
+    assert.equal(out.status, 200);
+    assert.match(out.log, new RegExp(`billing_card_and_usdc.*${userId}.*sub_1`, "s"));
+  });
+
+  test("webhook: Stripe を読む間に USDC の期間が付いても、口座も鍵も free に戻さない", async () => {
+    const { userId, customerId } = await seedAccount("free", "sub_old");
+    await addKey(userId);
+    const client = stripeMock({ customerId, subscriptions: [], sessions: [] });
+    let reads = 0;
+    (client.subscriptions as unknown as { list: () => Promise<unknown> }).list = async () => {
+      if (++reads === 1) await giveTerm(userId);
+      return { data: [], has_more: false };
+    };
+    const out = await hook(client, deleted(customerId, "sub_old"), "customer.subscription.deleted");
+    assert.equal(out.status, 200);
+    assert.deepEqual(await readBilling(userId), { plan: "pro", customer: customerId, subscription: null, keys: "pro" });
+  });
+
+  test("applyAccountBilling: 期間が残る口座には free を書かず、期間が切れていれば書く。口座が無ければ throw", async () => {
     const { db, sql, userId, customerId } = await seedAccount("free", null);
+    await addKey(userId);
+    await giveTerm(userId);
     const { applyAccountBilling } = await import("@/lib/db/accounts");
-    await applyAccountBilling(userId, { plan: "pro", stripeCustomerId: customerId, stripeSubscriptionId: "sub_1" });
-    const read = async () =>
-      rowsOf<Record<string, unknown>>(await db.execute(sql`SELECT plan, stripe_customer_id, stripe_subscription_id FROM accounts WHERE id = ${userId}::uuid`))[0];
-    assert.deepEqual(await read(), { plan: "pro", stripe_customer_id: customerId, stripe_subscription_id: "sub_1" });
-    await applyAccountBilling(userId, { plan: "free", stripeCustomerId: customerId, stripeSubscriptionId: null });
-    assert.deepEqual(await read(), { plan: "free", stripe_customer_id: customerId, stripe_subscription_id: null });
+    const free = { plan: "free", stripeCustomerId: customerId, stripeSubscriptionId: null };
+    const kept = await applyAccountBilling(userId, free);
+    assert.equal(kept.plan, "pro");
+    assert.ok(kept.proUntil && kept.proUntil.getTime() > Date.now());
+    assert.equal((await readBilling(userId))?.keys, "pro");
+    await db.execute(sql`UPDATE accounts SET pro_until = now() - interval '1 second' WHERE id = ${userId}::uuid`);
+    assert.equal((await applyAccountBilling(userId, free)).plan, "free");
+    assert.deepEqual(await readBilling(userId), { plan: "free", customer: customerId, subscription: null, keys: "free" });
+    await assert.rejects(applyAccountBilling(randomUUID(), free), /account not found/);
+  });
+
+  test("webhook: 先に読んだ古い一覧で、後から分かった生きた契約を消さない", async () => {
+    const { userId, customerId } = await seedAccount("free", null);
+    await addKey(userId);
+    const client = stripeMock({ customerId, subscriptions: [], sessions: [] });
+    let reads = 0;
+    (client.subscriptions as unknown as { list: () => Promise<unknown> }).list = async () => ({
+      data: ++reads === 1 ? [] : [proSub("sub_new")],
+      has_more: false,
+    });
+    const out = await hook(client, deleted(customerId, "sub_old"), "customer.subscription.deleted");
+    assert.equal(out.status, 200);
+    assert.deepEqual(await readBilling(userId), { plan: "pro", customer: customerId, subscription: "sub_new", keys: "pro" });
+  });
+
+  test("webhook: 一覧が変わり続ける・払われたのに口座が無い → 500 と記録（Stripe が送り直す）", async () => {
+    const { userId, customerId } = await seedAccount("free", null);
+    const client = stripeMock({ customerId, subscriptions: [], sessions: [] });
+    let reads = 0;
+    (client.subscriptions as unknown as { list: () => Promise<unknown> }).list = async () => ({ data: [proSub(`sub_${++reads}`)], has_more: false });
+    const moving = await hook(client, completed(userId, customerId, "sub_1"));
+    assert.equal(moving.status, 500);
+    assert.match(moving.log, /billing_webhook_not_settled/);
+
+    const nobody = await hook(stripeMock({ customerId: "cus_none", subscriptions: [proSub("sub_1")], sessions: [] }), completed(randomUUID(), `cus_${randomUUID()}`, "sub_1"));
+    assert.equal(nobody.status, 500);
+    assert.match(nobody.log, /billing_account_not_found/);
   });
 }

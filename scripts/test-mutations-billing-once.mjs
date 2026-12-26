@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * billing-once 変異試験（37 つ）。
+ * billing-once 変異試験（47 本。webhook と口座の行は TEST_DATABASE_URL が要る）。
  *   node scripts/test-mutations-billing-once.mjs [B01 ...]
  */
 import { readFile, writeFile } from "node:fs/promises";
@@ -20,15 +20,15 @@ const UNIT_TESTS = ["tests/billing-once.test.ts"];
 if (process.env.TEST_DATABASE_URL) {
   UNIT_TESTS.push("tests/billing-once.pg.test.ts");
 }
-const TEST_TIMEOUT_MS = 90_000;
+const TEST_TIMEOUT_MS = 180_000;
 
 const MUTATIONS = [
   {
     id: "B01",
     what: "余りを expire する輪を外す",
     file: GUARD,
-    find: "  const verifyKeep =\n    decision.verifyKeepAfterClose ?? (closed.closedOthers && keepId !== null);",
-    replace: "  const verifyKeep = false; /* MUTANT */",
+    find: "    if (id === keepId) continue;",
+    replace: "    if (id) continue; /* MUTANT */",
   },
   {
     id: "B02",
@@ -159,8 +159,8 @@ const MUTATIONS = [
     id: "B18",
     what: "complete で輪を止める",
     file: GUARD,
-    find: '    if (outcome === "complete") complete = true;',
-    replace: '    if (outcome === "complete") { complete = true; break; } /* MUTANT */',
+    find: '    if (outcome === "complete") completeIds.add(id);',
+    replace: '    if (outcome === "complete") { completeIds.add(id); break; } /* MUTANT */',
   },
   {
     id: "B19",
@@ -289,8 +289,78 @@ const MUTATIONS = [
     id: "B37",
     what: "片付けに時間の上限を置かない",
     file: "src/lib/billing/pro-grant-store.ts",
-    find: "    await Promise.race([work, late]);",
-    replace: "    late.catch(() => {}); await work; /* MUTANT */",
+    find: "  await Promise.race([work, late]);",
+    replace: "  await work; /* MUTANT */",
+  },
+  {
+    id: "B38",
+    what: "払い終わった画面を、USDC の側で見ない",
+    file: GUARD,
+    find: "    for (const s of completedSessionsAwaitingSubscription(listed)) completeIds.add(s.id);",
+    replace: "    /* MUTANT */",
+  },
+  {
+    id: "B39",
+    what: "付与の後に生きた契約を見ない",
+    file: "src/lib/billing/pro-grant-store.ts",
+    find: "    if (living.length > 0) {",
+    replace: "    if (false && living.length > 0) { /* MUTANT */",
+  },
+  {
+    id: "B40",
+    what: "期間が残る口座に free を書く",
+    file: "src/lib/db/accounts.ts",
+    find: "CASE WHEN ${plan}::text = 'free' AND accounts.pro_until > now() THEN 'pro' ELSE ${plan}::text END",
+    replace: "${plan}::text",
+  },
+  {
+    id: "B41",
+    what: "webhook が書いた後に読み直さない",
+    file: WEBHOOK,
+    find: "      if (again.plan === update.plan && again.stripeSubscriptionId === update.stripeSubscriptionId) {",
+    replace: "      if (true) { /* MUTANT */",
+  },
+  {
+    id: "B42",
+    what: "カードと USDC の重なりを webhook が記録しない",
+    file: WEBHOOK,
+    find: "  if (billing.stripeSubscriptionId && proUntil && proUntil.getTime() > Date.now()) {",
+    replace: "  if (false && billing.stripeSubscriptionId && proUntil) { /* MUTANT */",
+  },
+  {
+    id: "B43",
+    what: "契約が2本でも記録しない",
+    file: WEBHOOK,
+    find: "  if (billing.alertTwoSubscriptions) {",
+    replace: "  if (false && billing.alertTwoSubscriptions) { /* MUTANT */",
+  },
+  {
+    id: "B44",
+    what: "past_due・incomplete・paused を終わった契約とみなす",
+    file: GUARD,
+    find: '  return status !== "canceled" && status !== "incomplete_expired";',
+    replace: '  return status === "active" || status === "trialing" || status === "unpaid"; /* MUTANT */',
+  },
+  {
+    id: "B45",
+    what: "プラン変更の前に画面を閉じない",
+    file: CHECKOUT,
+    find: "      if (account.stripeCustomerId) {\n        const closed",
+    replace: "      if (false && account.stripeCustomerId) { /* MUTANT */\n        const closed",
+  },
+  {
+    id: "B46",
+    what: "鍵のプランを書かない",
+    file: "src/lib/db/accounts.ts",
+    find: "UPDATE api_keys SET plan = acc.plan FROM acc WHERE api_keys.user_id = acc.id",
+    replace: "UPDATE api_keys SET plan = api_keys.plan FROM acc WHERE api_keys.user_id = acc.id",
+  },
+  {
+    id: "B47",
+    what: "払われたのに口座が無くても 200 を返す",
+    file: WEBHOOK,
+    find: "    if (!checkoutAccountId) return null;",
+    replace: "    return null; /* MUTANT */",
   },
 ];
 

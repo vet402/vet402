@@ -8,7 +8,14 @@ import type { PaymentStore } from "@/lib/payments/core/store";
 import { logServerErrorSafe } from "@/lib/util/log-safe";
 import { isStripeConfigured } from "./plans";
 import { getStripe } from "./stripe";
-import { CheckoutAlreadyCompleteError, expireOpenSubscriptionCheckouts, stripeReaderFromClient, type StripeGuardReader } from "./subscription-guard";
+import {
+  CheckoutAlreadyCompleteError,
+  expireOpenSubscriptionCheckouts,
+  listAllSubscriptions,
+  stripeReaderFromClient,
+  subscriptionIsLiving,
+  type StripeGuardReader,
+} from "./subscription-guard";
 
 const CLOSE_TIMEOUT_MS = 8_000;
 
@@ -19,26 +26,37 @@ export type CloseCheckoutsDeps = {
   timeoutMs?: number;
 };
 
-/** 期間はもう付いている。閉じられなくても付与の答えは変えず、人が見る記録を残す。 */
+/**
+ * 期間はもう付いている。閉じられなくても付与の答えは変えず、人が見る記録を残す。
+ * カードも払い終わっていれば（払い終わった画面か、生きた契約）billing_card_and_usdc を残す。
+ */
 export async function closeCheckoutsOfAccount(accountId: string, deps: CloseCheckoutsDeps = {}): Promise<void> {
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  try {
+  const report = (error: unknown) =>
+    logServerErrorSafe(
+      error instanceof CheckoutAlreadyCompleteError ? "billing_card_and_usdc" : "billing_checkout_left_open",
+      new Error(`account ${accountId}: ${String(error)}`),
+    );
+  // 自分の失敗は自分で記録する。時間切れの後に分かったことも、ここで記録に残る。
+  const work = (async () => {
     const reader = deps.reader ? deps.reader() : isStripeConfigured() ? stripeReaderFromClient(getStripe()) : null;
     if (!reader) return;
-    const work = (async () => {
-      const account = await (deps.loadAccount ?? getAccountById)(accountId);
-      if (account?.stripeCustomerId) await expireOpenSubscriptionCheckouts({ reader, customerId: account.stripeCustomerId });
-    })();
-    const late = new Promise<never>((_, reject) => {
-      timer = setTimeout(() => reject(new Error("close_timeout")), deps.timeoutMs ?? CLOSE_TIMEOUT_MS);
-    });
-    await Promise.race([work, late]);
-  } catch (error) {
-    const paidTwice = error instanceof CheckoutAlreadyCompleteError;
-    logServerErrorSafe(paidTwice ? "billing_card_and_usdc" : "billing_checkout_left_open", new Error(`account ${accountId}: ${String(error)}`));
-  } finally {
-    clearTimeout(timer);
-  }
+    const customerId = (await (deps.loadAccount ?? getAccountById)(accountId))?.stripeCustomerId;
+    if (!customerId) return;
+    await expireOpenSubscriptionCheckouts({ reader, customerId }).catch(report);
+    const living = (await listAllSubscriptions(reader, customerId)).filter((s) => subscriptionIsLiving(s.status));
+    if (living.length > 0) {
+      throw new CheckoutAlreadyCompleteError(`customer ${customerId} subscription ${living.map((s) => s.id).join(",")}`);
+    }
+  })().catch(report);
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const late = new Promise<void>((resolve) => {
+    timer = setTimeout(() => {
+      report(new Error("close_timeout"));
+      resolve();
+    }, deps.timeoutMs ?? CLOSE_TIMEOUT_MS);
+  });
+  await Promise.race([work, late]);
+  clearTimeout(timer);
 }
 
 /** 付与の道は4つ（鍵つき・鍵なし・取り戻し・定時の見回り）。全部この台帳を通すので、ここで包めば抜けが無い。 */

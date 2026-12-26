@@ -5,6 +5,7 @@ import {
   StripeGuardUnreadableError,
   stripeReaderFromClient,
   syncAccountBillingFromStripe,
+  type AccountBillingSnapshot,
 } from "@/lib/billing/subscription-guard";
 import { getStripe } from "@/lib/billing/stripe";
 import { exportDisallowedMethodHandlers } from "@/lib/api/method-not-allowed";
@@ -108,6 +109,21 @@ export async function POST(request: NextRequest) {
   return NextResponse.json({ received: true });
 }
 
+const MAX_SYNC_TURNS = 3;
+
+/** 二重の支払いは、起きた後でも必ず人が気づけるように記録する。期間は書いた瞬間の行の値を使う。 */
+function reportPaidTwice(accountId: string, billing: AccountBillingSnapshot, proUntil: Date | null): void {
+  if (billing.alertTwoSubscriptions) {
+    logServerErrorSafe("billing_two_subscriptions", new Error(`account ${accountId}`));
+  }
+  if (billing.stripeSubscriptionId && proUntil && proUntil.getTime() > Date.now()) {
+    logServerErrorSafe(
+      "billing_card_and_usdc",
+      new Error(`account ${accountId} subscription ${billing.stripeSubscriptionId} usdc_until ${proUntil.toISOString()}`),
+    );
+  }
+}
+
 async function applyPlanFromStripeCustomer(
   customerId: string,
   checkoutAccountId?: string,
@@ -120,29 +136,46 @@ async function applyPlanFromStripeCustomer(
       account = await getAccountById(checkoutAccountId);
     }
   }
-  if (!account) return null;
+  if (!account) {
+    if (!checkoutAccountId) return null;
+    // 払われたのに口座が見つからない。200 を返すと誰も気づかない。
+    logServerErrorSafe("billing_account_not_found", new Error(`account ${checkoutAccountId} customer ${customerId}`));
+    return NextResponse.json({ error: "account_not_found" }, { status: 500 });
+  }
 
   const stripeCustomerId = account.stripeCustomerId ?? customerId;
   if (!stripeCustomerId) return null;
 
   try {
     const reader = stripeReaderFromClient(getStripe());
-    const update = await syncAccountBillingFromStripe({
-      reader,
-      account: {
-        id: account.id,
-        plan: account.plan,
-        stripeSubscriptionId: account.stripeSubscriptionId,
-        proUntil: account.proUntil,
+    const read = (at: { plan: string; stripeSubscriptionId: string | null; proUntil: Date | null }) =>
+      syncAccountBillingFromStripe({
+        reader,
+        account: {
+          id: account.id,
+          plan: at.plan,
+          stripeSubscriptionId: at.stripeSubscriptionId,
+          proUntil: at.proUntil,
+          stripeCustomerId,
+        },
+      });
+    // 知らせは同時に届く。先に読んだ古い一覧で後から上書きしないよう、書いた後にもう一度読み、同じになるまで続ける。
+    let update = await read(account);
+    for (let turn = 0; turn < MAX_SYNC_TURNS; turn++) {
+      const written = await applyAccountBilling(account.id, {
+        plan: update.plan,
         stripeCustomerId,
-      },
-    });
-    await applyAccountBilling(account.id, {
-      plan: update.plan,
-      stripeCustomerId,
-      stripeSubscriptionId: update.stripeSubscriptionId,
-    });
-    return null;
+        stripeSubscriptionId: update.stripeSubscriptionId,
+      });
+      const again = await read({ ...written, stripeSubscriptionId: update.stripeSubscriptionId });
+      if (again.plan === update.plan && again.stripeSubscriptionId === update.stripeSubscriptionId) {
+        reportPaidTwice(account.id, again, written.proUntil);
+        return null;
+      }
+      update = again;
+    }
+    logServerErrorSafe("billing_webhook_not_settled", new Error(`account ${account.id}`));
+    return NextResponse.json({ error: "billing_changing" }, { status: 500 });
   } catch (error) {
     if (error instanceof StripeGuardUnreadableError) {
       return NextResponse.json({ error: "stripe_unreadable" }, { status: 500 });
