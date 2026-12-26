@@ -209,6 +209,15 @@ export function matchDeclaredPayTerms(
  * ここで揃えておかないと、金銭ゲートが v1 を丸ごと chain_or_asset_mismatch で落とし、
  * v1 の transport（X-PAYMENT）が届かない死んだ枝になる。
  */
+/** CAIP-2 ids and published slugs for listing networks (shared by normalizeAccept and presign hooks). */
+export function canonicalListingNetwork(network: string): string {
+  if (network === "base") return TERMS_BASE_NETWORK;
+  if (network === "base-sepolia") return "eip155:84532";
+  // v1 Solana slug (same as production `x402-payer.ts` normalizeAccept).
+  if (network === "solana") return SOLANA_MAINNET_NETWORK;
+  return network;
+}
+
 export function normalizeAccept(raw: unknown): TermsAccept | null {
   if (typeof raw !== "object" || raw === null) return null;
   const rec = raw as Record<string, unknown>;
@@ -220,13 +229,7 @@ export function normalizeAccept(raw: unknown): TermsAccept | null {
   if (amount === null || payTo === null) return null;
   if (typeof rec.scheme !== "string" || typeof rec.asset !== "string") return null;
   const network =
-    rec.network === "base" ? TERMS_BASE_NETWORK
-    : rec.network === "base-sepolia" ? "eip155:84532"
-    // v1 の Solana スラグ（本番 `x402-payer.ts` の normalizeAccept と同じ）。v1 の壁は Solana では払わない
-    // （SVM の選別が x402 v2 を要求する）が、「何を提示されたか」は正規形で残す。
-    : rec.network === "solana" ? SOLANA_MAINNET_NETWORK
-    : typeof rec.network === "string" ? rec.network
-    : "";
+    typeof rec.network === "string" ? canonicalListingNetwork(rec.network) : "";
   return {
     scheme: rec.scheme,
     network,

@@ -700,14 +700,25 @@ test("hook-option: a choice named by some fields is compared on every field it n
   assert.match((await ask([usdc], { payTo: PAY_TO, scheme: "upto" })).reason, /selected_option_not_checked/);
 });
 
-test("hook-option: a row that carries maxAmountRequired is the same option", async () => {
+test("hook-option: maxAmountRequired alone picks the row at the named amount", async () => {
   const { vet402BeforePaymentHook } = await hooks();
-  const row = { scheme: "exact", network: BASE_NET, asset: USDC_BASE, maxAmountRequired: "10000", pay_to: PAY_TO, terms_match: true, reason_codes: [] };
-  const out = await vet402BeforePaymentHook({ apiBase: API, fetch: optionAnswer([row]) })({
+  const rows = [
+    { scheme: "exact", network: CELO_NET, asset: USDC_CELO, amount: "10000", pay_to: PAY_TO, terms_match: true, reason_codes: [] },
+    { scheme: "exact", network: CELO_NET, asset: USDC_CELO, amount: "20000", pay_to: PAY_TO, terms_match: false, reason_codes: ["price_above_declared"] },
+  ];
+  assert.equal(
+    await vet402BeforePaymentHook({ apiBase: API, fetch: optionAnswer(rows) })({
+      paymentRequired: challenge(),
+      selectedRequirements: { scheme: "exact", network: CELO_NET, asset: USDC_CELO, maxAmountRequired: "10000", payTo: PAY_TO },
+    }),
+    undefined,
+  );
+  const blocked = await vet402BeforePaymentHook({ apiBase: API, fetch: optionAnswer(rows) })({
     paymentRequired: challenge(),
-    selectedRequirements: { scheme: "exact", network: "base", asset: USDC_BASE, maxAmountRequired: "10000", payTo: PAY_TO },
+    selectedRequirements: { scheme: "exact", network: CELO_NET, asset: USDC_CELO, maxAmountRequired: "20000", payTo: PAY_TO },
   });
-  assert.equal(out, undefined);
+  assert.equal(blocked?.abort, true);
+  assert.match(blocked.reason, /price_above_declared|terms_mismatch/);
 });
 
 test("hook-option: an undecided choice follows onUnknown even when other rows were decided", async () => {
@@ -732,4 +743,72 @@ test("hook-option: a choice that is not an object does not throw and is not pass
     const out = await vet402BeforePaymentHook({ apiBase: API, fetch: optionAnswer([row]) })({ paymentRequired: challenge(), selectedRequirements });
     assert.match(out.reason, /selected_option_not_checked/);
   }
+});
+
+test("hook-option: a numeric amount field does not match a string row", async () => {
+  const { vet402BeforePaymentHook } = await hooks();
+  const row = { scheme: "exact", network: CELO_NET, asset: USDC_CELO, amount: "10000", pay_to: PAY_TO, terms_match: true, reason_codes: [] };
+  const out = await vet402BeforePaymentHook({ apiBase: API, fetch: optionAnswer([row]) })({
+    paymentRequired: challenge(),
+    selectedRequirements: { scheme: "exact", network: CELO_NET, asset: USDC_CELO, amount: 20000, payTo: PAY_TO },
+  });
+  assert.match(out.reason, /selected_option_not_checked/);
+});
+
+test("hook-option: payTo-only refuses when true and null share the payTo on refuse", async () => {
+  const { vet402BeforePaymentHook } = await hooks();
+  const rows = [
+    { pay_to: PAY_TO, network: BASE_NET, terms_match: true, reason_codes: [] },
+    { pay_to: PAY_TO, network: CELO_NET, terms_match: null, reason_codes: [] },
+  ];
+  const stop = await vet402BeforePaymentHook({ apiBase: API, fetch: optionAnswer(rows), onUnknown: "refuse" })({
+    paymentRequired: challenge(),
+    selectedRequirements: { payTo: PAY_TO },
+  });
+  assert.equal(stop?.abort, true);
+  const go = await vet402BeforePaymentHook({ apiBase: API, fetch: optionAnswer(rows), onUnknown: "allow" })({
+    paymentRequired: challenge(),
+    selectedRequirements: { payTo: PAY_TO },
+  });
+  assert.equal(go, undefined);
+});
+
+const SOL_NET = "solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp";
+
+test("hook-option: presign ?network= changes the verdict between Base and Solana", async () => {
+  const { vet402BeforePaymentHook } = await hooks();
+  const fetchImpl = async (input) => {
+    const network = new URL(String(input)).searchParams.get("network");
+  const body =
+    network === SOL_NET
+      ? { recommendation: "BLOCK", not_in_catalog: false, reason_codes: ["block"], accepts: [{ pay_to: PAY_TO, terms_match: false, reason_codes: ["block"] }] }
+      : { recommendation: "ALLOW", not_in_catalog: false, accepts: [{ pay_to: PAY_TO, network: BASE_NET, terms_match: true, reason_codes: [] }] };
+    return new Response(JSON.stringify(body), { status: 200, headers: { "content-type": "application/json" } });
+  };
+  const baseOk = await vet402BeforePaymentHook({ apiBase: API, fetch: fetchImpl })({
+    paymentRequired: challenge(),
+    selectedRequirements: { payTo: PAY_TO, network: BASE_NET },
+  });
+  assert.equal(baseOk, undefined);
+  const solStop = await vet402BeforePaymentHook({ apiBase: API, fetch: fetchImpl })({
+    paymentRequired: challenge(),
+    selectedRequirements: { payTo: PAY_TO, network: SOL_NET },
+  });
+  assert.equal(solStop?.abort, true);
+});
+
+test("hook-option: network_unmatched follows onUnknown like an uncatalogued URL", async () => {
+  const { vet402BeforePaymentHook } = await hooks();
+  const body = { recommendation: null, network_unmatched: true, not_in_catalog: false, reason_codes: ["network_unmatched"], accepts: [] };
+  const refused = await vet402BeforePaymentHook({ apiBase: API, fetch: optionAnswer([], body), onUnknown: "refuse" })({
+    paymentRequired: challenge(),
+    selectedRequirements: { payTo: PAY_TO },
+  });
+  assert.equal(refused?.abort, true);
+  assert.match(refused.reason, /network_unmatched/);
+  const allowed = await vet402BeforePaymentHook({ apiBase: API, fetch: optionAnswer([], body), onUnknown: "allow" })({
+    paymentRequired: challenge(),
+    selectedRequirements: { payTo: PAY_TO },
+  });
+  assert.equal(allowed, undefined);
 });

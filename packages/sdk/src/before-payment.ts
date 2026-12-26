@@ -15,7 +15,7 @@
  */
 import { beforePayMessage, BEFORE_PAY_MESSAGE_MAX } from "./before-pay.js";
 import {
-  normalizeAccept,
+  canonicalListingNetwork,
   sameAddress,
 } from "./terms-match.js";
 import { vet402SkipsResourceLookup } from "./vet402-resource-check.js";
@@ -55,6 +55,16 @@ export type Vet402BeforePaymentContext = {
 
 export type Vet402BeforePaymentDecision = { abort: true; reason: string };
 
+type OptionField = { kind: "missing" } | { kind: "value"; value: string } | { kind: "unreadable" };
+
+type ParsedOption = {
+  scheme: OptionField;
+  network: OptionField;
+  asset: OptionField;
+  amount: OptionField;
+  payTo: OptionField;
+};
+
 function isObject(v: unknown): v is Record<string, unknown> {
   return typeof v === "object" && v !== null && !Array.isArray(v);
 }
@@ -92,11 +102,6 @@ function acceptsOf(body: Record<string, unknown>): Record<string, unknown>[] {
   return Array.isArray(body.accepts) ? body.accepts.filter(isObject) : [];
 }
 
-/** The same network names the SDK reads on a 402, so "base" and "eip155:8453" are one network here too. */
-function canonicalNetwork(network: string): string {
-  return normalizeAccept({ scheme: "", asset: "", amount: "", payTo: "", network })?.network ?? network;
-}
-
 function evmHex(value: string): boolean {
   return /^0x[a-fA-F0-9]+$/i.test(value);
 }
@@ -106,21 +111,52 @@ function addressEqual(a: string, b: string): boolean {
   return a === b;
 }
 
-function amountOf(raw: Record<string, unknown>): string | null {
-  if (typeof raw.amount === "string") return raw.amount;
-  return typeof raw.maxAmountRequired === "string" ? raw.maxAmountRequired : null;
+function readStringField(raw: Record<string, unknown>, ...keys: string[]): OptionField {
+  for (const key of keys) {
+    if (!Object.hasOwn(raw, key)) continue;
+    const v = raw[key];
+    if (v === null || v === undefined) return { kind: "missing" };
+    if (typeof v !== "string") return { kind: "unreadable" };
+    return { kind: "value", value: v };
+  }
+  return { kind: "missing" };
 }
 
-/** Every field the caller named has to agree with the row. A field the caller left out is not compared. */
-function rowMatchesSelected(row: Record<string, unknown>, want: Record<string, unknown>): boolean {
-  if (typeof want.payTo !== "string" || typeof row.pay_to !== "string" || !addressEqual(row.pay_to, want.payTo)) return false;
-  if (typeof want.scheme === "string" && row.scheme !== want.scheme) return false;
-  if (typeof want.network === "string" && want.network.trim() !== "") {
-    if (typeof row.network !== "string" || canonicalNetwork(row.network) !== canonicalNetwork(want.network.trim())) return false;
+/** Normalize a presign row or the caller's selection to comparable payment fields. */
+function optionOf(raw: unknown): ParsedOption | "unreadable" {
+  if (!isObject(raw)) return "unreadable";
+  const payTo = readStringField(raw, "payTo", "pay_to");
+  const scheme = readStringField(raw, "scheme");
+  let network = readStringField(raw, "network");
+  if (network.kind === "value") {
+    const trimmed = network.value.trim();
+    network = trimmed === "" ? { kind: "missing" } : { kind: "value", value: canonicalListingNetwork(trimmed) };
   }
-  if (typeof want.asset === "string" && (typeof row.asset !== "string" || !addressEqual(row.asset, want.asset))) return false;
-  const amount = amountOf(want);
-  return amount === null || amountOf(row) === amount;
+  const asset = readStringField(raw, "asset");
+  let amount = readStringField(raw, "amount");
+  if (amount.kind === "missing") amount = readStringField(raw, "maxAmountRequired");
+  return { scheme, network, asset, amount, payTo };
+}
+
+function selectionHasUnreadable(want: ParsedOption): boolean {
+  return [want.scheme, want.network, want.asset, want.amount, want.payTo].some((f) => f.kind === "unreadable");
+}
+
+function compareNamedField(want: OptionField, row: OptionField, addresses: boolean): boolean {
+  if (want.kind === "missing") return true;
+  if (want.kind === "unreadable" || row.kind === "unreadable" || row.kind === "missing") return false;
+  if (addresses) return addressEqual(want.value, row.value);
+  return want.value === row.value;
+}
+
+function optionsMatch(want: ParsedOption, row: ParsedOption): boolean {
+  if (selectionHasUnreadable(want)) return false;
+  if (want.payTo.kind !== "value" || row.payTo.kind !== "value") return false;
+  if (!addressEqual(want.payTo.value, row.payTo.value)) return false;
+  if (!compareNamedField(want.scheme, row.scheme, false)) return false;
+  if (!compareNamedField(want.network, row.network, false)) return false;
+  if (!compareNamedField(want.asset, row.asset, true)) return false;
+  return compareNamedField(want.amount, row.amount, false);
 }
 
 function decisionFromRows(rows: Record<string, unknown>[]): Vet402BeforePaymentDecision | undefined | "continue" {
@@ -129,18 +165,25 @@ function decisionFromRows(rows: Record<string, unknown>[]): Vet402BeforePaymentD
     const bad = rows.find((row) => row.terms_match === false);
     return { abort: true, reason: termsMessage(firstCode(bad?.reason_codes, "terms_mismatch")) };
   }
-  return rows.some((row) => row.terms_match === true) ? undefined : "continue";
+  return rows.every((row) => row.terms_match === true) ? undefined : "continue";
 }
 
 function decideSelectedRows(
   accepts: Record<string, unknown>[],
-  selected: Record<string, unknown>,
+  selected: unknown,
   onUnknown: Vet402PaymentPolicy,
 ): Vet402BeforePaymentDecision | undefined | "continue" {
-  const rows = accepts.filter((row) => rowMatchesSelected(row, selected));
+  const want = optionOf(selected);
+  if (want === "unreadable" || selectionHasUnreadable(want)) {
+    const decided = accepts.some((row) => row.terms_match === true || row.terms_match === false);
+    return decided ? { abort: true, reason: termsMessage("selected_option_not_checked") } : "continue";
+  }
+  const rows = accepts.filter((row) => {
+    const parsed = optionOf(row);
+    return parsed !== "unreadable" && optionsMatch(want, parsed);
+  });
   const found = decisionFromRows(rows);
   if (found !== "continue") return found;
-  // The chosen row is there but undecided. The caller's rule for unknown options applies to it.
   if (rows.length > 0 && onUnknown === "allow") return "continue";
   const decided = accepts.some((row) => row.terms_match === true || row.terms_match === false);
   return decided ? { abort: true, reason: termsMessage("selected_option_not_checked") } : "continue";
@@ -157,7 +200,7 @@ function decide(
   }
   const accepts = acceptsOf(body);
   if (selected !== undefined && selected !== null) {
-    const picked = decideSelectedRows(accepts, selected as Record<string, unknown>, onUnknown);
+    const picked = decideSelectedRows(accepts, selected, onUnknown);
     if (picked !== "continue") return picked;
   } else if (accepts.length > 0 && !accepts.every((row) => row.terms_match === true)) {
     const decided = accepts.some((row) => row.terms_match === true || row.terms_match === false);
@@ -165,6 +208,10 @@ function decide(
       const mismatched = accepts.find((row) => row.terms_match === false);
       return { abort: true, reason: termsMessage(firstCode(mismatched?.reason_codes, "terms_mismatch")) };
     }
+  }
+  if (body.network_unmatched === true) {
+    if (onUnknown === "refuse") return { abort: true, reason: unknownMessage(firstCode(body.reason_codes, "network_unmatched")) };
+    return undefined;
   }
   if (body.not_in_catalog === true) {
     if (onUnknown === "refuse") return { abort: true, reason: unknownMessage(firstCode(body.reason_codes, "resource_uncatalogued")) };

@@ -170,6 +170,25 @@ test("readDeclaredOutput reads the accept of the paid network when accepts share
   assert.deepEqual(readDeclaredOutput(solana, "Abc").outputSchema, { type: "array" });
 });
 
+test("readDeclaredOutput with no payTo filters by network on every accept row", () => {
+  const row = (network, type) => ({ scheme: "exact", network, asset: "0x1", payTo: "0xa", outputSchema: { output: { type } } });
+  const two = { accepts: [row("eip155:8453", "object"), row("eip155:42220", "array")] };
+  assert.deepEqual(readDeclaredOutput(two, null, "eip155:42220").outputSchema, { type: "array" });
+  assert.equal(readDeclaredOutput(two, null, "eip155:1").outputSchema, null);
+});
+
+test("readDeclaredOutput applies the same network slug map on the receipt network", () => {
+  const row = (network, mime) => ({ scheme: "exact", network, asset: "0x1", amount: "1", payTo: "0xa", mimeType: mime });
+  const v1 = { accepts: [row("eip155:8453", "application/json"), row("eip155:42220", "text/csv")] };
+  assert.equal(readDeclaredOutput(v1, "0xa", "base").mimeType, "application/json");
+});
+
+test("readDeclaredOutput keeps a row without amount when the network matches", () => {
+  const withAmount = { scheme: "exact", network: "eip155:42220", asset: "0x2", amount: "1", payTo: "0xa", mimeType: "application/json" };
+  const noAmount = { scheme: "exact", network: "eip155:42220", asset: "0x2", payTo: "0xa", mimeType: "text/csv" };
+  assert.equal(readDeclaredOutput({ accepts: [noAmount, withAmount] }, "0xa", "eip155:42220").mimeType, null);
+});
+
 test("D3 readDeclaredOutput reads v2 resource.mimeType, v1 accept fields and the Bazaar schema", () => {
   assert.deepEqual(readDeclaredOutput({ resource: { mimeType: "text/csv" }, accepts: [] }), { mimeType: "text/csv", outputSchema: null });
   const v1 = { accepts: [{ payTo: "0xA", mimeType: "application/json", outputSchema: { output: { type: "object" } } }] };

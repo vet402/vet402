@@ -14,7 +14,7 @@
  * payment package, and nothing is signed.
  */
 import { beforePayMessage, BEFORE_PAY_MESSAGE_MAX } from "./before-pay.js";
-import { normalizeAccept, sameAddress, } from "./terms-match.js";
+import { canonicalListingNetwork, sameAddress, } from "./terms-match.js";
 import { vet402SkipsResourceLookup } from "./vet402-resource-check.js";
 import { clientIdentityHeaders } from "./user-agent.js";
 const DEFAULT_API = "https://vet402.com/api/v1";
@@ -51,10 +51,6 @@ function resourceUrlOf(paymentRequired) {
 function acceptsOf(body) {
     return Array.isArray(body.accepts) ? body.accepts.filter(isObject) : [];
 }
-/** The same network names the SDK reads on a 402, so "base" and "eip155:8453" are one network here too. */
-function canonicalNetwork(network) {
-    return normalizeAccept({ scheme: "", asset: "", amount: "", payTo: "", network })?.network ?? network;
-}
 function evmHex(value) {
     return /^0x[a-fA-F0-9]+$/i.test(value);
 }
@@ -63,25 +59,62 @@ function addressEqual(a, b) {
         return sameAddress(a, b);
     return a === b;
 }
-function amountOf(raw) {
-    if (typeof raw.amount === "string")
-        return raw.amount;
-    return typeof raw.maxAmountRequired === "string" ? raw.maxAmountRequired : null;
-}
-/** Every field the caller named has to agree with the row. A field the caller left out is not compared. */
-function rowMatchesSelected(row, want) {
-    if (typeof want.payTo !== "string" || typeof row.pay_to !== "string" || !addressEqual(row.pay_to, want.payTo))
-        return false;
-    if (typeof want.scheme === "string" && row.scheme !== want.scheme)
-        return false;
-    if (typeof want.network === "string" && want.network.trim() !== "") {
-        if (typeof row.network !== "string" || canonicalNetwork(row.network) !== canonicalNetwork(want.network.trim()))
-            return false;
+function readStringField(raw, ...keys) {
+    for (const key of keys) {
+        if (!Object.hasOwn(raw, key))
+            continue;
+        const v = raw[key];
+        if (v === null || v === undefined)
+            return { kind: "missing" };
+        if (typeof v !== "string")
+            return { kind: "unreadable" };
+        return { kind: "value", value: v };
     }
-    if (typeof want.asset === "string" && (typeof row.asset !== "string" || !addressEqual(row.asset, want.asset)))
+    return { kind: "missing" };
+}
+/** Normalize a presign row or the caller's selection to comparable payment fields. */
+function optionOf(raw) {
+    if (!isObject(raw))
+        return "unreadable";
+    const payTo = readStringField(raw, "payTo", "pay_to");
+    const scheme = readStringField(raw, "scheme");
+    let network = readStringField(raw, "network");
+    if (network.kind === "value") {
+        const trimmed = network.value.trim();
+        network = trimmed === "" ? { kind: "missing" } : { kind: "value", value: canonicalListingNetwork(trimmed) };
+    }
+    const asset = readStringField(raw, "asset");
+    let amount = readStringField(raw, "amount");
+    /* MUTANT */ if (false && amount.kind === "missing")
+        amount = readStringField(raw, "maxAmountRequired");
+    return { scheme, network, asset, amount, payTo };
+}
+function selectionHasUnreadable(want) {
+    return [want.scheme, want.network, want.asset, want.amount, want.payTo].some((f) => f.kind === "unreadable");
+}
+function compareNamedField(want, row, addresses) {
+    if (want.kind === "missing")
+        return true;
+    if (want.kind === "unreadable" || row.kind === "unreadable" || row.kind === "missing")
         return false;
-    const amount = amountOf(want);
-    return amount === null || amountOf(row) === amount;
+    if (addresses)
+        return addressEqual(want.value, row.value);
+    return want.value === row.value;
+}
+function optionsMatch(want, row) {
+    if (selectionHasUnreadable(want))
+        return false;
+    if (want.payTo.kind !== "value" || row.payTo.kind !== "value")
+        return false;
+    if (!addressEqual(want.payTo.value, row.payTo.value))
+        return false;
+    if (!compareNamedField(want.scheme, row.scheme, false))
+        return false;
+    if (!compareNamedField(want.network, row.network, false))
+        return false;
+    if (!compareNamedField(want.asset, row.asset, true))
+        return false;
+    return compareNamedField(want.amount, row.amount, false);
 }
 function decisionFromRows(rows) {
     if (rows.length === 0)
@@ -90,14 +123,21 @@ function decisionFromRows(rows) {
         const bad = rows.find((row) => row.terms_match === false);
         return { abort: true, reason: termsMessage(firstCode(bad?.reason_codes, "terms_mismatch")) };
     }
-    return rows.some((row) => row.terms_match === true) ? undefined : "continue";
+    return rows.every((row) => row.terms_match === true) ? undefined : "continue";
 }
 function decideSelectedRows(accepts, selected, onUnknown) {
-    const rows = accepts.filter((row) => rowMatchesSelected(row, selected));
+    const want = optionOf(selected);
+    if (want === "unreadable" || selectionHasUnreadable(want)) {
+        const decided = accepts.some((row) => row.terms_match === true || row.terms_match === false);
+        return decided ? { abort: true, reason: termsMessage("selected_option_not_checked") } : "continue";
+    }
+    const rows = accepts.filter((row) => {
+        const parsed = optionOf(row);
+        return parsed !== "unreadable" && optionsMatch(want, parsed);
+    });
     const found = decisionFromRows(rows);
     if (found !== "continue")
         return found;
-    // The chosen row is there but undecided. The caller's rule for unknown options applies to it.
     if (rows.length > 0 && onUnknown === "allow")
         return "continue";
     const decided = accepts.some((row) => row.terms_match === true || row.terms_match === false);
@@ -119,6 +159,11 @@ function decide(body, selected, onUnknown, onLookupError) {
             const mismatched = accepts.find((row) => row.terms_match === false);
             return { abort: true, reason: termsMessage(firstCode(mismatched?.reason_codes, "terms_mismatch")) };
         }
+    }
+    if (body.network_unmatched === true) {
+        if (onUnknown === "refuse")
+            return { abort: true, reason: unknownMessage(firstCode(body.reason_codes, "network_unmatched")) };
+        return undefined;
     }
     if (body.not_in_catalog === true) {
         if (onUnknown === "refuse")

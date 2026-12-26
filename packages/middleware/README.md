@@ -18,6 +18,11 @@ Drop-in x402 transaction gate for Express, Next.js, and Hono. Fail-closed by def
 > downstream) is now the explicit opt-out `policy: "block-only"`; custom
 > `blockOn`/`warnOn` banding requires `policy: "custom"`.
 
+The `allow-only` policy above applies to the Express, Next.js, and Hono route
+gates in this package. The `withVet402` facilitator wrapper is separate: its
+default `mode: "observe"` does not stop payments, and `mode: "enforce"` refuses
+only `BLOCK` unless you change `blockOn`.
+
 This is the productized form of the `facilitator-gate` and `x402-trust-gate`
 reference adapters. The x402 payment gate stays your beacon; this middleware
 reads Vouch before it settles.

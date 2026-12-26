@@ -8,7 +8,7 @@
  *
  * Pure functions. No network, no clock.
  */
-import { normalizeAccept } from "./terms-match.js";
+import { canonicalListingNetwork, sameAddress } from "./terms-match.js";
 
 export type SafePayDelivery = {
   /** 2xx, a body, and a Content-Type that matches the declared type. */
@@ -54,7 +54,11 @@ export function decodePaymentRequired(raw: string | null): Record<string, unknow
 
 function samePayee(a: unknown, b: string): boolean {
   if (typeof a !== "string") return false;
-  return /^0x/i.test(a) && /^0x/i.test(b) ? a.toLowerCase() === b.toLowerCase() : a === b;
+  return /^0x/i.test(a) && /^0x/i.test(b) ? sameAddress(a, b) : a === b;
+}
+
+function rowNetwork(a: Record<string, unknown>): string | null {
+  return typeof a.network === "string" ? canonicalListingNetwork(a.network) : null;
 }
 
 function paidAccept(
@@ -62,10 +66,21 @@ function paidAccept(
   payTo: string | null,
   network: string | null,
 ): Record<string, unknown> | undefined {
-  if (payTo === null) return accepts[0];
-  const samePayTo = accepts.filter((a) => samePayee(a.payTo, payTo));
-  const onNetwork = network === null ? [] : samePayTo.filter((a) => normalizeAccept(a)?.network === network);
-  const fits = onNetwork.length > 0 ? onNetwork : samePayTo.length > 0 ? samePayTo : accepts;
+  const netCanon = network === null ? null : canonicalListingNetwork(network);
+  let fits: Record<string, unknown>[];
+  if (payTo === null) {
+    fits = accepts;
+    if (netCanon !== null) fits = accepts.filter((a) => rowNetwork(a) === netCanon);
+  } else {
+    const samePayTo = accepts.filter((a) => samePayee(a.payTo, payTo));
+    if (netCanon !== null) {
+      const onNetwork = samePayTo.filter((a) => rowNetwork(a) === netCanon);
+      fits = onNetwork.length > 0 ? onNetwork : samePayTo;
+    } else {
+      fits = samePayTo.length > 0 ? samePayTo : accepts;
+    }
+  }
+  if (fits.length === 0) return undefined;
   const declared = (a: Record<string, unknown>) => JSON.stringify([a.mimeType ?? null, a.outputSchema ?? null]);
   return fits.every((a) => declared(a) === declared(fits[0]!)) ? fits[0] : undefined;
 }

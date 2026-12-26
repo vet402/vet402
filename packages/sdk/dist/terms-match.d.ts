@@ -37,4 +37,6 @@ export declare function matchDeclaredPayTerms(decision: TermsDecision | null, ac
  * ここで揃えておかないと、金銭ゲートが v1 を丸ごと chain_or_asset_mismatch で落とし、
  * v1 の transport（X-PAYMENT）が届かない死んだ枝になる。
  */
+/** CAIP-2 ids and published slugs for listing networks (shared by normalizeAccept and presign hooks). */
+export declare function canonicalListingNetwork(network: string): string;
 export declare function normalizeAccept(raw: unknown): TermsAccept | null;

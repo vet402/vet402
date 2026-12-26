@@ -1,0 +1,155 @@
+#!/usr/bin/env node
+/**
+ * sdk-s1 変異試験（フック・readDeclaredOutput）。1 か所ずつ壊し、関連試験が落ちることを確かめる。
+ *
+ *   node scripts/test-mutations-sdk-batch.mjs
+ */
+import { readFile, writeFile } from "node:fs/promises";
+import { spawn } from "node:child_process";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
+
+const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
+const SDK_ROOT = join(ROOT, "packages/sdk");
+const RUN_TIMEOUT_MS = 300_000;
+
+const MUTATIONS = [
+  {
+    id: "S01",
+    file: "packages/sdk/src/before-payment.ts",
+    test: "test/before-payment.test.mjs",
+    what: "optionOf から asset を比べない",
+    find: "if (!compareNamedField(want.asset, row.asset, true)) return false;",
+    replace: "if (/* MUTANT */ false) return false;",
+  },
+  {
+    id: "S02",
+    file: "packages/sdk/src/before-payment.ts",
+    test: "test/before-payment.test.mjs",
+    what: "読めない欄があっても一致させる",
+    find: "if (want === \"unreadable\" || selectionHasUnreadable(want)) {",
+    replace: "if (/* MUTANT */ want === \"unreadable\" && selectionHasUnreadable(want)) {",
+  },
+  {
+    id: "S03",
+    file: "packages/sdk/src/before-payment.ts",
+    test: "test/before-payment.test.mjs",
+    what: "true と null の混在をそのまま通す",
+    find: "return rows.every((row) => row.terms_match === true) ? undefined : \"continue\";",
+    replace: "return /* MUTANT */ rows.some((row) => row.terms_match === true) ? undefined : \"continue\";",
+  },
+  {
+    id: "S04",
+    file: "packages/sdk/src/before-payment.ts",
+    test: "test/before-payment.test.mjs",
+    what: "presign から ?network= を外す",
+    find: ": `${apiBase}/check/presign?${new URLSearchParams({ network: selectedNetwork }).toString()}`;",
+    replace: ": /* MUTANT */ `${apiBase}/check/presign`;",
+  },
+  {
+    id: "S05",
+    file: "packages/sdk/src/before-payment.ts",
+    test: "test/before-payment.test.mjs",
+    what: "network_unmatched を通す",
+    find: "if (body.network_unmatched === true) {",
+    replace: "if (/* MUTANT */ false && body.network_unmatched === true) {",
+  },
+  {
+    id: "S06",
+    file: "packages/sdk/src/safe-pay-delivery.ts",
+    test: "test/safe-pay-receipt.test.mjs",
+    what: "readDeclaredOutput の network 絞りを外す",
+    find: "if (netCanon !== null) fits = accepts.filter((a) => rowNetwork(a) === netCanon);",
+    replace: "if (/* MUTANT */ false && netCanon !== null) fits = accepts.filter((a) => rowNetwork(a) === netCanon);",
+  },
+  {
+    id: "S07",
+    file: "packages/sdk/src/before-payment.ts",
+    test: "test/before-payment.test.mjs",
+    what: "optionOf の amount 欄を読まない",
+    find: "if (amount.kind === \"missing\") amount = readStringField(raw, \"maxAmountRequired\");",
+    replace: "/* MUTANT */ if (false && amount.kind === \"missing\") amount = readStringField(raw, \"maxAmountRequired\");",
+  },
+];
+
+function run(cmd, args, cwd) {
+  return new Promise((resolve) => {
+    const child = spawn(cmd, args, {
+      cwd,
+      stdio: ["ignore", "pipe", "pipe"],
+      detached: process.platform !== "win32",
+    });
+    const pid = child.pid;
+    let timedOut = false;
+    let settled = false;
+    const killTree = () => {
+      if (pid === undefined) return;
+      try {
+        if (process.platform !== "win32") process.kill(-pid, "SIGKILL");
+        else child.kill("SIGKILL");
+      } catch {
+        /* already gone */
+      }
+    };
+    const finish = (code) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      resolve(timedOut ? 124 : code ?? 1);
+    };
+    const timer = setTimeout(() => {
+      timedOut = true;
+      killTree();
+    }, RUN_TIMEOUT_MS);
+    child.on("close", (code) => finish(code));
+    child.on("error", () => finish(1));
+  });
+}
+
+async function main() {
+  const originals = new Map();
+  for (const file of new Set(MUTATIONS.map((m) => m.file))) {
+    originals.set(file, await readFile(join(ROOT, file), "utf8"));
+  }
+
+  const buildCode = await run("npm", ["run", "build"], SDK_ROOT);
+  if (buildCode !== 0) {
+    console.error("baseline build failed", buildCode);
+    process.exit(1);
+  }
+
+  let failed = 0;
+  for (const mut of MUTATIONS) {
+    const orig = originals.get(mut.file);
+    if (!orig.includes(mut.find)) {
+      console.error(`SKIP ${mut.id}: find string missing`);
+      failed += 1;
+      continue;
+    }
+    await writeFile(join(ROOT, mut.file), orig.replace(mut.find, mut.replace), "utf8");
+    try {
+      const b = await run("npm", ["run", "build"], SDK_ROOT);
+      const t = b === 0 ? await run("node", ["--test", "--test-concurrency=2", mut.test], SDK_ROOT) : 1;
+      const survived = b === 0 && t === 0;
+      console.log(`${survived ? "SURVIVED" : "KILLED"} ${mut.id}: ${mut.what}`);
+      if (survived) failed += 1;
+    } finally {
+      await writeFile(join(ROOT, mut.file), orig, "utf8");
+    }
+  }
+
+  for (const [file, text] of originals) {
+    const after = await readFile(join(ROOT, file), "utf8");
+    if (after !== text) {
+      console.error(`restore failed for ${file}`);
+      await writeFile(join(ROOT, file), text, "utf8");
+      failed += 1;
+    }
+  }
+  process.exit(failed > 0 ? 1 : 0);
+}
+
+main().catch((e) => {
+  console.error(e);
+  process.exit(2);
+});
