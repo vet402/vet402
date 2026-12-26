@@ -54,6 +54,8 @@ import RetestRequestsSection from "./RetestRequestsSection";
 import DisputesSection from "./DisputesSection";
 import DeliveryProofLine from "./DeliveryProofLine";
 import PriorityRetestLine from "./PriorityRetestLine";
+import { isRecordsUnread, readDecoration, readRecord } from "@/lib/public/records-read";
+import { PublicRecordsFailedPage } from "@/components/site/PublicRecordsFailedPage";
 
 /**
  * /sellers/[host] — one seller's Base listings, each with its latest purchase, what vet402 saw,
@@ -80,7 +82,8 @@ export const dynamic = "force-dynamic";
 type Props = { params: Promise<{ host: string }>; searchParams: Promise<{ page?: string }> };
 
 async function sellerIndexGateForHost(host: string): Promise<boolean> {
-  const allowed = await getIndexableSellerHostsCached().catch(() => [] as string[]);
+  // Decorative: I4 index gate for structured data and noindex.
+  const allowed = await readDecoration(() => getIndexableSellerHostsCached(), [] as string[]);
   return allowed.includes(host);
 }
 
@@ -111,8 +114,10 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
   // 2026-11-27 I4: index only when delivered in the last 30 days or the payee wallet claimed.
   const indexable = await sellerIndexGateForHost(host);
   // <title>（日付だけ）・h1（日付とチェーン）・description（チェーンだけ）は sellerLastBoughtHeadline の同じ1件から取る。detail が無くても extra の settled は渡す。
-  const detailForTitle = await getSellerDetailCached(host).catch(() => null);
-  const extraForMeta = sellerNonBaseListings(await getSellerOtherChainsCached(host).catch(() => null));
+  // Decorative: 題名の日付だけ。読めなければ日付の無い題名にする（本文は下で「読めなかった」と出す）。
+  const detailForTitle = await readDecoration(() => getSellerDetailCached(host), null);
+  const otherMeta = await readDecoration(() => getSellerOtherChainsCached(host), null);
+  const extraForMeta = sellerNonBaseListings(otherMeta);
   const boughtHeadForMeta = sellerLastBoughtHeadline(detailForTitle ?? { listings: [] }, extraForMeta);
   const title = sellerHeading(host, boughtHeadForMeta.at, boughtHeadForMeta.chain);
   const description = sellerDescription(host, boughtHeadForMeta.chain);
@@ -140,11 +145,7 @@ export default async function SellerPage({ params, searchParams }: Props) {
   } catch (error) {
     // notFound() は例外で抜けるので、そのまま投げ直す（読み取りの失敗とだけ区別する）。
     if (error && typeof error === "object" && "digest" in error) throw error;
-    return (
-      <main className="px-4 pt-8 pb-4 sm:px-6 md:px-8 md:pt-12">
-        <SellersNotice title={host}>Reading the ledger failed. Please reload in a minute.</SellersNotice>
-      </main>
-    );
+    return <PublicRecordsFailedPage title={host} />;
   }
   if (data.kind === "none") notFound();
   // 2026-12-16: 段（402 と同じ読み取り）と、有効な枠の期限。読めないものは出さない。
@@ -180,15 +181,26 @@ export default async function SellerPage({ params, searchParams }: Props) {
   }
   const detail = data.detail;
   // 2026-12-12: Base の出品がある host でも、Base 以外のチェーンにだけある出品を頁に出す（読めなければ節を出さない）。
-  const nonBaseListings = sellerNonBaseListings(await getSellerOtherChainsCached(detail.host).catch(() => null));
+  // Decorative: Base-only hosts with purchases on other chains.
+  const otherChains = await readDecoration(() => getSellerOtherChainsCached(detail.host), null);
+  const nonBaseListings = sellerNonBaseListings(otherChains);
   const lastBoughtHeadline = sellerLastBoughtHeadline(detail, nonBaseListings);
   const head = sellerHeadline(detail);
   const indexable = await sellerIndexGateForHost(detail.host);
-  const reputationSummaryHref = await loadSellerPageReputationCrossLink(detail).catch(() => null);
+  // Decorative: cross-link to the indexed reputation summary page.
+  const reputationSummaryHref = await readDecoration(() => loadSellerPageReputationCrossLink(detail), null);
   const cardListingUrl = primaryListingUrl(detail);
   const { page: rawPage } = await searchParams;
   const page = Math.max(1, Math.trunc(Number(rawPage ?? "1")) || 1);
-  const pageListings = await readSellerDetailListingsPageSlice(detail, page).catch(() => null);
+  const pageListingsRead = await readRecord(() => readSellerDetailListingsPageSlice(detail, page));
+  if (isRecordsUnread(pageListingsRead)) {
+    return (
+      <PublicRecordsFailedPage
+        title={sellerHeading(detail.host, lastBoughtHeadline.at, lastBoughtHeadline.chain)}
+      />
+    );
+  }
+  const pageListings = pageListingsRead;
   // 構造化データ: I4 で索引対象のときだけ ItemPage + Dataset + BreadcrumbList（2026-11-28）。
   // （CSP の nonce 付き・safeJsonLd で "<" を逃がす）。ホスト名は DB 由来なので関門を必ず通す。
   const nonce = (await headers()).get("x-nonce") ?? undefined;

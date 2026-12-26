@@ -183,6 +183,25 @@ if (!TEST_DB) {
     });
   }
 
+  test("売り手が available と書いた口は、値段が読めなくても別 source の行を閉じない。available=false は閉じる", async () => {
+    const db = getDb();
+    assert.ok(db);
+    await seedGhosts(db);
+    const body = JSON.parse(readFileSync(FIXTURE, "utf8")) as { capabilities: { url: string; available: boolean; price?: unknown }[] };
+    const live = body.capabilities.find((c) => c.url === `https://${LIVE}`);
+    assert.ok(live);
+    delete live.price;
+    const fetchResult = finishUsebuyCatalogFetch(body);
+    assert.ok(!fetchResult.items.some((i) => i.resourceKey === LIVE));
+    await syncUsebuyCatalog({ fetchResult, today: TODAY });
+    const rows = await db
+      .select({ key: x402Endpoints.resourceKey, status: x402Endpoints.status })
+      .from(x402Endpoints)
+      .where(eq(x402Endpoints.source, "celo_discovery"));
+    assert.equal(rows.find((r) => r.key === LIVE)?.status, "active");
+    assert.equal(rows.find((r) => r.key === GHOST)?.status, "delisted");
+  });
+
   test("完全な catalog 同期のあと、一覧に無い x/posts/search の別 source 行は delisted になる", async () => {
     const db = getDb();
     assert.ok(db);

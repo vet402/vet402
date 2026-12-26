@@ -6,8 +6,10 @@ import { safeJsonLd } from "@/lib/util/json-ld";
 import { SITE_URL } from "@/lib/site-url";
 import { WideColumn } from "@/components/site/WideColumn";
 import { Erc8004ObservatoryView } from "@/components/observatory/Erc8004ObservatoryView";
-import { ERC8004_PAGE_MATCH_RULE } from "@/lib/observatory/erc8004-page";
+import { ERC8004_PAGE_MATCH_RULE, requireErc8004MatchOk } from "@/lib/observatory/erc8004-page";
 import { getErc8004MatchCached } from "@/lib/observatory/erc8004-match";
+import { isRecordsUnread, readRecord } from "@/lib/public/records-read";
+import { PublicRecordsFailedPage } from "@/components/site/PublicRecordsFailedPage";
 
 export const metadata: Metadata = pageMetadata({
   title: "ERC-8004 agents matched to vet402 payTo addresses",
@@ -19,7 +21,12 @@ export const metadata: Metadata = pageMetadata({
 export const revalidate = 600;
 
 export default async function ObservatoryErc8004Page() {
-  const data = await getErc8004MatchCached();
+  const dataRead = await readRecord(() => getErc8004MatchCached());
+  if (isRecordsUnread(dataRead)) {
+    return <PublicRecordsFailedPage title="ERC-8004 agents matched to vet402 payTo addresses" />;
+  }
+  requireErc8004MatchOk(dataRead);
+  const data = dataRead;
   const nonce = (await headers()).get("x-nonce") ?? undefined;
 
   const breadcrumb = breadcrumbJsonLd([

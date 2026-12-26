@@ -1,3 +1,4 @@
+import { unreadReceiptBadgeResponse } from "@/lib/badge/unread-badge-response";
 import { NextRequest, NextResponse } from "next/server";
 import { eq } from "drizzle-orm";
 import { getClientIp } from "@/lib/api/client-ip";
@@ -41,6 +42,8 @@ export async function GET(
 ) {
   const ip = getClientIp(request) ?? "unknown";
   const limited = await consumeIpRateLimit(`badge:${ip}`, BADGE_LIMIT, BADGE_WINDOW_MS);
+  // The shared store did not answer: this is vet402's outage. The embed says so in place of a broken image.
+  if (limited.unavailable) return unreadReceiptBadgeResponse();
   if (!limited.allowed) {
     return NextResponse.json(
       { error: "rate_limited" },
@@ -63,8 +66,10 @@ export async function GET(
         .where(eq(verifiedPayees.wallet, walletLower))
         .limit(1);
       signed = rows.length > 0;
-    } catch {
-      signed = false;
+    } catch (error) {
+      // Not read is not "unverified": a signed wallet must not lose its badge to vet402's outage.
+      logServerErrorSafe("badge_payee_claim", error);
+      return unreadReceiptBadgeResponse();
     }
   }
 

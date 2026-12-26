@@ -12,6 +12,7 @@ import { breadcrumbJsonLd, pageMetadata } from "@/lib/seo";
 import { safeJsonLd } from "@/lib/util/json-ld";
 import { SITE_URL } from "@/lib/site-url";
 import { getErc8004MatchCached } from "@/lib/observatory/erc8004-match";
+import { requireErc8004MatchOk } from "@/lib/observatory/erc8004-page";
 import {
   ERC8004_CHAIN_NAMES,
   ERC8004_CHAIN_SLUGS,
@@ -21,6 +22,8 @@ import {
   type Erc8004ChainSlug,
 } from "@/lib/erc8004-pages/agents";
 import { TableScroll } from "@/components/site/TableScroll";
+import { isRecordsUnread, readRecord } from "@/lib/public/records-read";
+import { PublicRecordsFailedPage } from "@/components/site/PublicRecordsFailedPage";
 
 type Props = { params: Promise<{ chain: string; agentId: string }> };
 
@@ -32,8 +35,10 @@ async function load(params: Props["params"]) {
   const slug = chain as Erc8004ChainSlug;
   const agentId = parseAgentIdParam(raw);
   if (!agentId) return null;
-  const data = await getErc8004MatchCached();
-  if (data.status !== "ok") return null;
+  const dataRead = await readRecord(() => getErc8004MatchCached());
+  if (isRecordsUnread(dataRead)) return "unread" as const;
+  requireErc8004MatchOk(dataRead);
+  const data = dataRead;
   const rows = data.matches.filter((m) => m.chainId === ERC8004_CHAIN_SLUGS[slug] && m.agentId === agentId);
   if (rows.length === 0) return null;
   return { slug, agentId, rows, readAt: data.readAt };
@@ -41,6 +46,14 @@ async function load(params: Props["params"]) {
 
 export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const d = await load(params);
+  if (d === "unread") {
+    return pageMetadata({
+      title: "ERC-8004 agent",
+      description: "ERC-8004 agent purchase record on vet402.",
+      path: "/erc-8004",
+      noindex: true,
+    });
+  }
   if (!d) notFound();
   const chainName = ERC8004_CHAIN_NAMES[d.slug];
   const title = `ERC-8004 agent ${d.agentId} on ${chainName}: x402 purchase record`;
@@ -57,6 +70,9 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
 
 export default async function Erc8004AgentPage({ params }: Props) {
   const d = await load(params);
+  if (d === "unread") {
+    return <PublicRecordsFailedPage title="ERC-8004 agent" />;
+  }
   if (!d) notFound();
   const nonce = (await headers()).get("x-nonce") ?? undefined;
   const chainName = ERC8004_CHAIN_NAMES[d.slug];

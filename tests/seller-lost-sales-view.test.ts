@@ -145,7 +145,7 @@ test("頁は Base と他チェーンの両方へ lostSales を渡す", () => {
 test("受けそこねの読みが投げても、頁全体を Reading the ledger failed にしない", () => {
   const src = readFileSync("src/app/sellers/[host]/page.tsx", "utf8");
   const start = src.indexOf("let data: SellerPageData;");
-  const fatal = src.indexOf("Reading the ledger failed. Please reload in a minute.");
+  const fatal = src.indexOf("return <PublicRecordsFailedPage title={host} />;");
   assert.ok(start >= 0 && fatal > start);
   assert.doesNotMatch(src.slice(start, fatal), /getSellerLostSalesCached/);
   assert.match(src, /lostSalesUnreadable = true/);

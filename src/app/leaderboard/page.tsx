@@ -9,6 +9,8 @@ import { safeJsonLd } from "@/lib/util/json-ld";
 import { SITE_URL } from "@/lib/site-url";
 import { WideColumn } from "@/components/site/WideColumn";
 import { PUBLIC_SCORE_DEPRECATED_NOTE } from "@/lib/scoring/public-score-ui-copy";
+import { isRecordsUnread, readRecord } from "@/lib/public/records-read";
+import { PublicRecordsFailedPage } from "@/components/site/PublicRecordsFailedPage";
 
 // Claim leaderboard_score_deprecated_note: This 0 to 100 score was deprecated in September 2026. New integrations use GET /api/v1/check?url= and GET /api/v1/resources/{resourceId}/decision.
 
@@ -93,12 +95,11 @@ export default async function LeaderboardPage({
   const allParam = (await searchParams).all;
   const showAll = (Array.isArray(allParam) ? allParam[0] : allParam) === "1";
 
-  let all: Awaited<ReturnType<typeof fetchLeaderboard>> = [];
-  try {
-    all = await fetchLeaderboard(MAX_ROWS);
-  } catch {
-    all = [];
+  const boardRead = await readRecord(() => fetchLeaderboard(MAX_ROWS));
+  if (isRecordsUnread(boardRead)) {
+    return <PublicRecordsFailedPage title="Top-scored ERC-8004 agents and wallets" />;
   }
+  const all = boardRead;
   const total = all.length;
   const rows = showAll ? all : all.slice(0, DEFAULT_ROWS);
   const hidden = all.slice(rows.length);
