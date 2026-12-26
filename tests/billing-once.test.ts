@@ -1487,9 +1487,14 @@ test("付与の後の片付け: 画面を閉じる・Stripe が答えなくて�
 
   const hung = memReader(freshState());
   hung.checkout.sessions.list = () => new Promise(() => {});
+  let returned = false;
   const out = await logged(() =>
-    Promise.race([closeCheckoutsOfAccount(ACCOUNT_ID, { loadAccount, reader: () => hung, timeoutMs: 20 }), new Promise((r) => setTimeout(r, 2_000))]),
+    Promise.race([
+      closeCheckoutsOfAccount(ACCOUNT_ID, { loadAccount, reader: () => hung, timeoutMs: 20 }).then(() => void (returned = true)),
+      new Promise((r) => setTimeout(r, 2_000)),
+    ]),
   );
+  assert.equal(returned, true, "Stripe が答えなくても戻る");
   assert.match(out, /billing_checkout_left_open/);
 
   const paid = freshState();
@@ -1693,7 +1698,8 @@ test("付与の後: 時間切れの後に二重の支払いが分かっても、
   const gate = new Promise<void>((r) => (release = r));
   reader.checkout.sessions.list = async (p) => (await gate, list(p));
   const out = await logged(async () => {
-    await closeCheckoutsOfAccount(ACCOUNT_ID, { loadAccount: async () => ({ stripeCustomerId: "cus_test" }), reader: () => reader, timeoutMs: 10 });
+    const closing = closeCheckoutsOfAccount(ACCOUNT_ID, { loadAccount: async () => ({ stripeCustomerId: "cus_test" }), reader: () => reader, timeoutMs: 10 });
+    await Promise.race([closing, new Promise((r) => setTimeout(r, 1_000))]);
     release();
     await new Promise((r) => setTimeout(r, 30));
   });
