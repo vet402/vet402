@@ -352,6 +352,9 @@ export const evidenceAgeSchema = z
     waived_by_caller: z.boolean(),
     fresh_within_days: z.literal(7),
     stale_after_days: z.number(),
+    awaiting_confirmation: z.number().int(),
+    awaiting_confirmation_since_last_delivery: z.number().int(),
+    newest_awaiting_confirmation_at: z.string().nullable(),
     text: z.string(),
   })
   .strict();

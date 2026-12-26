@@ -43,6 +43,9 @@ export const PAID_CHECK_OUTPUT_EXAMPLE = {
     last_delivered_at: "2026-12-14T00:00:00.000Z",
     days_since_last_delivery: 9.6,
     tier: "aging",
+    awaiting_confirmation: 0,
+    awaiting_confirmation_since_last_delivery: 0,
+    newest_awaiting_confirmation_at: null,
     text: "Content last came back on a paid test on 2026-12-14, 9.6 days before this answer.",
   },
 };

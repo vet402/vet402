@@ -32,7 +32,19 @@ export type EvidenceAge = {
   waived_by_caller: boolean;
   fresh_within_days: 7;
   stale_after_days: number;
+  /** 窓の中で pending かつ 2xx で中身あり。0 のとき公開の文は従来どおり。 */
+  awaiting_confirmation: number;
+  /** 最後の配達より新しい確認待ちの件数。0 のときカードは従来どおり。 */
+  awaiting_confirmation_since_last_delivery: number;
+  /** 最後の配達より新しい確認待ちのうち、いちばん新しい試行（ISO8601 UTC）。awaiting_confirmation が 0 なら null。 */
+  newest_awaiting_confirmation_at: string | null;
   text: string;
+};
+
+export type EvidenceAgeAwaitingInput = {
+  in_window: number;
+  since_last_delivery: number;
+  newest_at: string | null;
 };
 
 export const EVIDENCE_FRESH_WITHIN_DAYS = 7 as const;
@@ -127,22 +139,37 @@ function evidenceAgeText(
   daysRaw: number | null,
   tier: EvidenceAge["tier"],
   maxRec: EvidenceAge["max_recommendation"],
+  awaiting: EvidenceAgeAwaitingInput,
 ): string {
   if (tier === "none") {
+    if (awaiting.in_window > 0) {
+      const date = isoDate(awaiting.newest_at) ?? "unknown date";
+      return `A paid test on ${date} returned content. Its payment is awaiting confirmation on chain, so it does not count as a delivery yet.`;
+    }
     return "No paid test by vet402 has returned content from this URL so far.";
   }
   const date = isoDate(lastDeliveredAt) ?? "unknown date";
   const daysStr = daysRaw === null ? "0" : formatDaysForText(daysRaw);
-  const body = `Content last came back on a paid test on ${date}, ${daysStr} days before this answer`;
+  let body = `Content last came back on a paid test on ${date}, ${daysStr} days before this answer`;
   if (tier === "stale" && maxRec === "WARN") {
-    return `${body}, so the answer can be no better than WARN.`;
+    body = `${body}, so the answer can be no better than WARN.`;
+  } else {
+    body = `${body}.`;
   }
-  return `${body}.`;
+  if (awaiting.since_last_delivery > 0) {
+    const newer =
+      awaiting.since_last_delivery === 1
+        ? " A newer paid test returned content and is awaiting confirmation on chain."
+        : ` ${awaiting.since_last_delivery} newer paid tests returned content and are awaiting confirmation on chain.`;
+    return `${body}${newer}`;
+  }
+  return body;
 }
 
 export function evidenceAgeOf(
   basis: L1Basis,
   decision: { reason_codes: readonly string[] },
+  awaiting: EvidenceAgeAwaitingInput = { in_window: 0, since_last_delivery: 0, newest_at: null },
 ): EvidenceAge {
   const daysRaw = basis.days_since_last_delivery;
   const codes = decision.reason_codes;
@@ -160,6 +187,8 @@ export function evidenceAgeOf(
   const waived = codes.includes("l1_waived_by_operator") && (tier === "stale" || tier === "none");
   const maxRec: EvidenceAge["max_recommendation"] =
     tier === "fresh" || tier === "aging" ? "ALLOW" : waived ? "ALLOW" : "WARN";
+  const inWindow = Math.max(0, awaiting.in_window);
+  const sinceDelivery = Math.max(0, awaiting.since_last_delivery);
   return {
     last_delivered_at: basis.last_delivered_at,
     days_since_last_delivery: daysRaw,
@@ -169,7 +198,14 @@ export function evidenceAgeOf(
     waived_by_caller: waived,
     fresh_within_days: EVIDENCE_FRESH_WITHIN_DAYS,
     stale_after_days: L1_FRESH_DAYS,
-    text: evidenceAgeText(basis.last_delivered_at, daysRaw, tier, maxRec),
+    awaiting_confirmation: inWindow,
+    awaiting_confirmation_since_last_delivery: sinceDelivery,
+    newest_awaiting_confirmation_at: inWindow > 0 ? awaiting.newest_at : null,
+    text: evidenceAgeText(basis.last_delivered_at, daysRaw, tier, maxRec, {
+      in_window: inWindow,
+      since_last_delivery: sinceDelivery,
+      newest_at: inWindow > 0 ? awaiting.newest_at : null,
+    }),
   };
 }
 

@@ -251,6 +251,10 @@ export type L1Timeline = {
    * 判定には使わない。/check の delivery.result_unseen と、ホームの貼り付け欄の率の分母から外す数。省略時は 0。
    */
   n_paid_result_unseen?: number;
+  /** 窓の中で pending かつ 2xx で中身あり（確認待ち）。判定は読まない（公開の evidence_age の材料）。 */
+  awaiting_confirmation_in_window?: number;
+  awaiting_confirmation_since_last_delivery?: number;
+  newest_awaiting_confirmation_at?: string | null;
 };
 
 /** 応答の l1_basis（role=payer）。判定が L1 について何を読んだかを、そのまま数と時刻で出す。 */

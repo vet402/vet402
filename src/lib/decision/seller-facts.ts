@@ -599,6 +599,42 @@ const epoch = (iso: string | null | undefined): number => {
  * 実例: cnvrt.ing/api/analyze-image は決済済み・HTTP 500 が 2 回だが /sellers は not sorted（vet402 unproven）。
  * 以前は BLOCK だった（売り手への誤った非難）。今は WARN。
  */
+
+/** 確認待ち（pending かつ 2xx で中身あり）。isSettlementUnknown の逆（お金の確認前に答えは返っている行）。 */
+export function isAwaitingConfirmationRow(
+  v: SellerRowView,
+  p: Pick<PurchaseInput, "httpStatusPaid" | "payloadNonEmpty">,
+): boolean {
+  if (v.bucket !== "pending") return false;
+  return isDeliveryHttp(p.httpStatusPaid) && p.payloadNonEmpty === true;
+}
+
+export type L1AwaitingConfirmation = {
+  in_window: number;
+  since_last_delivery: number;
+  newest_at: string | null;
+};
+
+type SignedViewRow = ReturnType<typeof signedViews>[number];
+
+/** l1TimelineOf と同じ署名行・同じ分類から確認待ちを数える（盲検の行は呼び手が purchases から除いて渡す）。 */
+function l1AwaitingConfirmationFromRows(rows: SignedViewRow[]): L1AwaitingConfirmation {
+  const lastOwnDeliveredInWindow = rows.find((x) => x.v.delivered && isOwnListingPurchase(x.p)) ?? null;
+  const cut = lastOwnDeliveredInWindow ? lastOwnDeliveredInWindow.t : Number.NEGATIVE_INFINITY;
+  const afterCut = (x: { t: number }): boolean => !Number.isFinite(x.t) || x.t > cut;
+  const awaiting = rows.filter((x) => isAwaitingConfirmationRow(x.v, x.p));
+  const newest = awaiting[0]?.p.attemptedAt ?? null;
+  return {
+    in_window: awaiting.length,
+    since_last_delivery: awaiting.filter(afterCut).length,
+    newest_at: newest ? toIsoUtc(newest) ?? newest : null,
+  };
+}
+
+export function l1AwaitingConfirmationOf(input: L1Input, now: number = Date.now()): L1AwaitingConfirmation {
+  return l1AwaitingConfirmationFromRows(signedViews(input, now));
+}
+
 export function l1TimelineOf(input: L1Input, now: number = Date.now()): L1Timeline {
   const rows = signedViews(input, now);
   const counted = rows.filter((x) => x.reason === null);
@@ -622,6 +658,7 @@ export function l1TimelineOf(input: L1Input, now: number = Date.now()): L1Timeli
     if (!Number.isFinite(tb)) return a as string;
     return ta >= tb ? (a as string) : (b as string);
   };
+  const awaiting = l1AwaitingConfirmationFromRows(rows);
   return {
     n_counted: counted.length,
     n_paid_undelivered: l1SettledNotDeliveredCount(input, now),
@@ -634,6 +671,9 @@ export function l1TimelineOf(input: L1Input, now: number = Date.now()): L1Timeli
     latest_counted: latest ? { at: toIsoUtc(latest.p.attemptedAt) ?? latest.p.attemptedAt, delivered: latest.v.delivered } : null,
     last_delivered_at: toIsoUtc(newer(lastDeliveredInWindow?.p.attemptedAt ?? null, input.lastDeliveredAt ?? null)),
     last_signed_attempt_at: toIsoUtc(newer(rows[0]?.p.attemptedAt ?? null, input.lastSignedAttemptAt ?? null)),
+    awaiting_confirmation_in_window: awaiting.in_window,
+    awaiting_confirmation_since_last_delivery: awaiting.since_last_delivery,
+    newest_awaiting_confirmation_at: awaiting.newest_at,
   };
 }
 

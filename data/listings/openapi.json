@@ -3058,6 +3058,20 @@
           },
           "waived_by_caller": {
             "type": "boolean"
+          },
+          "awaiting_confirmation": {
+            "description": "Window attempts that are pending with a 2xx non-empty answer while on-chain confirmation is still outstanding, without changing delivery counts or the verdict.",
+            "type": "integer"
+          },
+          "awaiting_confirmation_since_last_delivery": {
+            "description": "The part of awaiting_confirmation newer than the last counted delivery in the window.",
+            "type": "integer"
+          },
+          "newest_awaiting_confirmation_at": {
+            "description": "Newest window attempt in that state as ISO 8601 UTC, or null when awaiting_confirmation is zero.",
+            "format": "date-time",
+            "nullable": true,
+            "type": "string"
           }
         },
         "required": [
@@ -3069,6 +3083,9 @@
           "waived_by_caller",
           "fresh_within_days",
           "stale_after_days",
+          "awaiting_confirmation",
+          "awaiting_confirmation_since_last_delivery",
+          "newest_awaiting_confirmation_at",
           "text"
         ],
         "type": "object"
