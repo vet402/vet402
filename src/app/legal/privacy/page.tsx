@@ -68,7 +68,7 @@ export default async function PrivacyPage() {
             Protection of Personal Information (APPI).
           </p>
           <p>
-            vet402 is operated by the operator named in the{" "}
+            The operator of vet402 is named in the{" "}
             <a className="doc-link" href="/legal/notice">
               Legal Notice
             </a>

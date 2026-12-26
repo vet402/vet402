@@ -21,6 +21,11 @@ export function operatorPublicNameJa(registered = OPERATOR_IS_REGISTERED): strin
   return registered ? OPERATOR_LEGAL_NAME_JA : "vet402";
 }
 
+/** Home footer sentence. Empty before registration, since "vet402 is run by vet402" says nothing. */
+export function operatorRunByLine(registered = OPERATOR_IS_REGISTERED): string {
+  return registered ? `vet402 is run by ${OPERATOR_LEGAL_NAME_EN}. ` : "";
+}
+
 /** Cite line prefix with trailing period when registered; empty before registration. */
 export function operatorCitePrefix(registered = OPERATOR_IS_REGISTERED): string {
   return registered ? `${OPERATOR_LEGAL_NAME_EN}.` : "";

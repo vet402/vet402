@@ -1,3 +1,4 @@
+import { operatorPublicNameJa } from "@/lib/operator";
 import type { Metadata } from "next";
 import { isRecordsUnread, readRecord } from "@/lib/public/records-read";
 import { PublicRecordsFailedPage } from "@/components/site/PublicRecordsFailedPage";
@@ -120,7 +121,7 @@ export default async function JaPage() {
           <h2 id="ja-operator" className="font-[family-name:var(--font-display)] text-[1.25rem] font-semibold text-brand-deep">
             運営
           </h2>
-          <p className="mt-2">運営者: vet402</p>
+          <p className="mt-2">運営者: {operatorPublicNameJa()}</p>
           <p className="mt-1">
             連絡先:{" "}
             <a href={SUPPORT_MAILTO} className="doc-link">

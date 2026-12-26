@@ -1,3 +1,4 @@
+import { operatorPublicNameEn } from "@/lib/operator";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { headers } from "next/headers";
@@ -59,8 +60,8 @@ export default async function SecurityPage() {
         <section className="space-y-2">
           <h2 className="sec-head">Who runs it</h2>
           <p className="doc-p">
-            vet402 is operated by one person, {operator}. The service is published from Japan by vet402. There is no
-            separate security team or on-call roster beyond that operator.
+            vet402 is operated by one person, {operator}. The service is published from Japan by{" "}
+            {operatorPublicNameEn()}. There is no separate security team or on-call roster beyond that operator.
           </p>
         </section>
 

@@ -13,6 +13,7 @@ import {
   operatorJsonLdLegalName,
   operatorPublicNameEn,
   operatorPublicNameJa,
+  operatorRunByLine,
 } from "@/lib/operator";
 import { citeAs, organizationJsonLd, publisherOrg } from "@/lib/seo";
 
@@ -55,6 +56,7 @@ const STATIC_PUBLISHED_FILES = [
   "LICENSE",
   "LICENSE-DATA",
   "CLA.md",
+  "docs/PENTEST_SCOPE.md",
   ".claude-plugin/plugin.json",
   "public/llms-full-prose.txt",
   "scripts/observatory-bundle.ts",
@@ -95,6 +97,8 @@ test("登記前の印は false、登記後の名前定数だけが会社名を�
 test("名前・引用・JSON-LD は印の両方で期待どおり切り替わる", () => {
   assert.equal(operatorPublicNameEn(false), "vet402");
   assert.equal(operatorPublicNameJa(false), "vet402");
+  assert.equal(operatorRunByLine(false), "");
+  assert.equal(operatorRunByLine(true), "vet402 is run by vet402 Inc. ");
   assert.equal(operatorCitePrefix(false), "");
   assert.equal(operatorCiteLead(false), "vet402");
   assert.equal(operatorJsonLdLegalName(false), undefined);
@@ -165,11 +169,11 @@ test("配布物の静的ファイルに会社の名乗りが無い", () => {
 
 test("主要公開頁は vet402 を運営者として名乗り、会社名は載せない", () => {
   const pages: { file: string; includes: string; excludes: string }[] = [
-    { file: "src/app/page.tsx", includes: "vet402 is run by vet402", excludes: "vet402 Inc" },
-    { file: "src/app/ja/page.tsx", includes: "運営者: vet402", excludes: "株式会社vet402" },
-    { file: "src/app/about/page.tsx", includes: "published by vet402", excludes: "company established" },
+    { file: "src/app/page.tsx", includes: "{operatorRunByLine()}Figures on this page", excludes: "vet402 Inc" },
+    { file: "src/app/ja/page.tsx", includes: "運営者: {operatorPublicNameJa()}", excludes: "株式会社vet402" },
+    { file: "src/app/about/page.tsx", includes: "published by {operatorPublicNameEn()}", excludes: "company established" },
     { file: "src/app/legal/privacy/page.tsx", includes: "operator named in the", excludes: "vet402 Inc" },
-    { file: "src/app/security/page.tsx", includes: "published from Japan by vet402", excludes: "株式会社vet402" },
+    { file: "src/app/security/page.tsx", includes: "{operatorPublicNameEn()}. There is no separate", excludes: "株式会社vet402" },
     { file: "src/app/legal/terms/page.tsx", includes: "operator named in the", excludes: "vet402 Inc." },
   ];
   for (const page of pages) {
