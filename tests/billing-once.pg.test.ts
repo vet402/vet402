@@ -536,6 +536,8 @@ if (!TEST_DB) {
     const { userId, customerId } = await seedAccount("free", "sub_old");
     await addKey(userId);
     const client = stripeMock({ customerId, subscriptions: [], sessions: [] });
+    // 終わった契約も Stripe から番号で読める。一覧が空の時は、その番号の状態を見てから決める。
+    (client.subscriptions as unknown as { retrieve: () => Promise<unknown> }).retrieve = async () => ({ ...proSub("sub_old"), status: "canceled" });
     let reads = 0;
     (client.subscriptions as unknown as { list: () => Promise<unknown> }).list = async () => {
       if (++reads === 1) await giveTerm(userId);
@@ -588,5 +590,45 @@ if (!TEST_DB) {
     const nobody = await hook(stripeMock({ customerId: "cus_none", subscriptions: [proSub("sub_1")], sessions: [] }), completed(randomUUID(), `cus_${randomUUID()}`, "sub_1"));
     assert.equal(nobody.status, 500);
     assert.match(nobody.log, /billing_account_not_found/);
+  });
+
+  // 口座に残した契約番号と、Stripe の一覧が食い違う時（一覧は遅れて空になりうる）。
+  const listEmptyRetrieve = (customerId: string, retrieve: () => Promise<GuardSubscription>) => {
+    const client = stripeMock({ customerId, subscriptions: [], sessions: [] });
+    (client.subscriptions as unknown as { retrieve: () => Promise<unknown> }).retrieve = retrieve;
+    return client;
+  };
+
+  test("webhook: 手で付けた Pro は、顧客番号が付き、契約の一覧が空でも pro のまま", async () => {
+    const { userId, customerId } = await seedAccount("pro", null);
+    await addKey(userId, "pro");
+    const out = await hook(stripeMock({ customerId, subscriptions: [], sessions: [] }), completed(userId, customerId, "sub_gone"));
+    assert.equal(out.status, 200);
+    assert.deepEqual(await readBilling(userId), { plan: "pro", customer: customerId, subscription: null, keys: "pro" });
+  });
+
+  test("webhook: 一覧が空でも、口座の契約が生きていれば free にしない。終わっていれば free、読めなければ書かずに 500", async () => {
+    const cases: [string, () => Promise<GuardSubscription>, number, { plan: string; subscription: string | null; keys: string }][] = [
+      ["生きている", async () => proSub("sub_keep"), 200, { plan: "pro", subscription: "sub_keep", keys: "pro" }],
+      ["終わった", async () => ({ ...proSub("sub_keep"), status: "canceled" }), 200, { plan: "free", subscription: null, keys: "free" }],
+      ["読めない", async () => { throw new Error("stripe down"); }, 500, { plan: "pro", subscription: "sub_keep", keys: "pro" }],
+    ];
+    for (const [name, retrieve, status, want] of cases) {
+      const { userId, customerId } = await seedAccount("pro", "sub_keep");
+      await addKey(userId, "pro");
+      const out = await hook(listEmptyRetrieve(customerId, retrieve), deleted(customerId, "sub_keep"), "customer.subscription.deleted");
+      assert.equal(out.status, status, name);
+      assert.deepEqual(await readBilling(userId), { ...want, customer: customerId }, name);
+    }
+  });
+
+  test("webhook: Pro でも Scale でもない価格の契約 → 口座を変えずに 500 と記録", async () => {
+    const { userId, customerId } = await seedAccount("pro", "sub_odd");
+    await addKey(userId, "pro");
+    const odd = { ...proSub("sub_odd"), items: { data: [{ price: { id: "price_somewhere_else" } }] } };
+    const out = await hook(stripeMock({ customerId, subscriptions: [odd], sessions: [] }), completed(userId, customerId, "sub_odd"));
+    assert.equal(out.status, 500);
+    assert.match(out.log, /billing_price_unknown/);
+    assert.deepEqual(await readBilling(userId), { plan: "pro", customer: customerId, subscription: "sub_odd", keys: "pro" });
   });
 }

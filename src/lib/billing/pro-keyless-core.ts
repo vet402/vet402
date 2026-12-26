@@ -17,7 +17,6 @@ import {
   AUTHORIZATION_USED_BEFORE_RECORDED,
   EOA_ONLY_SHORT,
   USED_BEFORE_RECORDED_DETAIL,
-  facilitatorUnavailableDetail,
   nextStepAfterSettleRefusal,
   nextStepFor,
   nonceWasUsed,
@@ -44,6 +43,7 @@ import {
   isReleasedToSettlingRefused,
   proSiblingGrant,
   releasedResendDeferred,
+  rowMovedOn,
   yieldToRivalPayment,
   type ProAccount,
 } from "./pro-usdc-core";
@@ -291,14 +291,6 @@ function waitUnknown(): NextResponse {
   );
 }
 
-function tryAgainResponse(): NextResponse {
-  return json(
-    { error: "temporarily_unavailable", charged: false, detail: "Nothing was charged by this call. Send the same PAYMENT-SIGNATURE again." },
-    503,
-    { "Retry-After": "2" },
-  );
-}
-
 function jsonUnknownKeyless(): NextResponse {
   return json(
     { error: "temporarily_unavailable", charged: "unknown", detail: "Do not pay again. This payment is still being confirmed." },
@@ -410,8 +402,15 @@ async function withUnchargedKeyless(c: Ctx, intake: Intake, res: NextResponse): 
   });
 }
 
+/** nonce が分かった後に断る 402。答える直前に行を読み直す（設計 D）。 */
+async function refuseUnsent(c: Ctx, intake: Intake, reason: string, detail: string | null = nextStepFor(reason)): Promise<NextResponse> {
+  return withUnchargedKeyless(c, intake, await refuse402(c.request, reason, detail));
+}
+
+/** 送る権利を取れず、行も released のまま。同じ署名のもう一方が次に取りうるので、「課金していない」とは言わない。 */
 async function tryAgain(c: Ctx, intake: Intake): Promise<NextResponse> {
-  return withUnchargedKeyless(c, intake, tryAgainResponse());
+  const row = await c.deps.store.get(intake.key).catch(() => null);
+  return rowMovedOn(row) ? continueRow(c, intake, row) : jsonUnknownKeyless();
 }
 
 async function claimAndSettle(c: Ctx, intake: Intake, accountId: string): Promise<NextResponse> {
@@ -473,7 +472,7 @@ async function claimAndSettle(c: Ctx, intake: Intake, accountId: string): Promis
   const signal = classifyCdpSettle(outcome);
   if (signal.kind === "rejected_pre_record") {
     await c.deps.store.finishReleased(intake.key, token, signal.reason).catch((error) => logServerErrorSafe("keyless_finish", error));
-    return refuse402(c.request, signal.reason, nextStepAfterSettleRefusal(signal.reason, validBefore, Math.floor(c.now() / 1000), true));
+    return refuseUnsent(c, intake, signal.reason, nextStepAfterSettleRefusal(signal.reason, validBefore, Math.floor(c.now() / 1000), true));
   }
   if (signal.kind === "unknown") {
     await c.deps.store.finishPending(intake.key, token, signal.reason ?? "settle_unknown").catch((error) => logServerErrorSafe("keyless_finish", error));
@@ -557,12 +556,12 @@ export async function handleProKeyless(request: NextRequest, deps: ProKeylessDep
     if (earlier) return earlier;
   }
 
-  if (clock) return refuse402(request, clock);
+  if (clock) return refuseUnsent(c, intake, clock);
   if (Number(auth.validBefore) > nowSec + PRO_USDC_MAX_VALID_BEFORE_AHEAD_SEC) {
-    return refuse402(request, "valid_before_too_late");
+    return refuseUnsent(c, intake, "valid_before_too_late");
   }
   if (Number(auth.validBefore) - Math.max(Number(auth.validAfter), nowSec) > PRO_USDC_MAX_WINDOW_SEC) {
-    return refuse402(request, "authorization_window_too_long");
+    return refuseUnsent(c, intake, "authorization_window_too_long");
   }
 
   if (!(deps.cdpConfigured ?? cdpConfigured)()) {
@@ -580,14 +579,15 @@ export async function handleProKeyless(request: NextRequest, deps: ProKeylessDep
     if (!verified.isValid) {
       const raced = await deps.store.get(intake.key);
       if (raced) return continueRow(c, intake, raced);
-      if (!nonceWasUsed(verified.invalidReason)) return refuse402(request, verified.invalidReason ?? "payment_invalid");
+      if (!nonceWasUsed(verified.invalidReason)) return refuseUnsent(c, intake, verified.invalidReason ?? "payment_invalid");
       usedNonce = true;
     }
   } catch {
-    return withUnchargedKeyless(
-      c,
-      intake,
-      await attachChargedFalse(json({ error: "facilitator_unavailable" }, 502), facilitatorUnavailableDetail(PLAN_MIN_VALIDITY_SEC)),
+    // 一時的な失敗。同じ署名のもう一方は、この直後に verify を通って引かれうる（設計 C と同じ扱い）。
+    return json(
+      { error: "facilitator_unavailable", charged: "unknown", detail: SAME_SIGNATURE_DETAIL, key_recovery: KEY_RECOVERY },
+      502,
+      { "Retry-After": "2" },
     );
   }
   // もう使われた署名は断らない。お金が動いたかもしれないので、下で鎖の答えを返す。

@@ -125,9 +125,6 @@ async function gateGet(params: SendGateParams): Promise<PaymentRow | null | "unr
  */
 export async function openSendGate(params: SendGateParams): Promise<NextResponse | null> {
   const load = params.readers.loadAccount;
-  if (!load) {
-    return unreadableResponse(params);
-  }
   let account: ProAccount | null;
   try {
     account = await load(params.accountId);
@@ -147,9 +144,6 @@ export async function openSendGate(params: SendGateParams): Promise<NextResponse
       if (error instanceof CheckoutAlreadyCompleteError) return livingBlockResponse(params);
       return unreadableResponse(params);
     }
-    const afterExpire = await gateGet(params);
-    if (afterExpire === "unreadable") return unreadableResponse(params);
-    if (rowMovedOnDuringGate(afterExpire)) return params.answerRow();
   }
 
   let outcome: UsdcStripeGuardResult;

@@ -9689,11 +9689,12 @@ paths:
         "409":
           description: already_on_plan (Scale, or comped Pro), stripe_subscription_active (a new USDC payment while Stripe Pro is still active; verify and settle are not called; null and empty stripe_subscription_id are not this; an authorization that already has a row is granted or confirmed instead, pro_until is extended, the grant is recorded, and the Stripe id stays), or payment_already_used (the authorization is bound to another account, or conflicts with another stored authorization; nothing settled for this account). It also covers an authorization that was already used on chain before vet402 had a record of it. Then charged is unknown, no term is granted, and `detail` says to write to support@vet402.com with the transaction
         "502":
-          description: facilitator_unavailable (not charged)
+          description: "facilitator_unavailable. Send the same signature again to read the result (`charged: \"unknown\"`)."
         "503":
           description: >
-            facilitator_unconfigured or too_slow_retry (`charged: false`, settle
-            was not started). `settlement_unknown` (`charged: "unknown"`) means
+            facilitator_unconfigured (`charged: false`, settle was not started).
+            too_slow_retry and stripe_unreadable (`charged: "unknown"`): send the
+            same signature again to read the result. `settlement_unknown` (`charged: "unknown"`) means
             the settle result was not known on this request. The row stays
             open and later requests return 202 until the chain decides,
             without a second settle. `pro_grant_pending` (`charged: true`)
@@ -9790,7 +9791,7 @@ paths:
         "409":
           description: payment_already_used when the authorization was sent with an API key or is bound to another account. Nothing is settled by this call.
         "502":
-          description: facilitator_unavailable (not charged).
+          description: "facilitator_unavailable. Send the same signature again to read the result (`charged: \"unknown\"`)."
         "503":
           description: pro_keyless_not_ready, facilitator_unconfigured, settlement_unknown, or pro_grant_pending.
 

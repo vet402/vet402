@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * billing-once 変異試験（60 本。webhook と口座の行は TEST_DATABASE_URL が要る）。
+ * billing-once 変異試験（73 本。webhook と口座の行は TEST_DATABASE_URL が要る）。
  *   node scripts/test-mutations-billing-once.mjs [B01 ...]
  */
 import { readFile, writeFile } from "node:fs/promises";
@@ -18,7 +18,7 @@ const SWEEP = "src/lib/billing/pro-open-sweep.ts";
 const WEBHOOK = "src/app/api/billing/webhook/route.ts";
 const CHECKOUT = "src/lib/billing/checkout-handler.ts";
 
-const UNIT_TESTS = ["tests/billing-once.test.ts", "tests/billing-once-interleave.test.ts"];
+const UNIT_TESTS = ["tests/billing-once.test.ts", "tests/billing-once-interleave.test.ts", "tests/pro-usdc-c-audit.test.ts"];
 if (process.env.TEST_DATABASE_URL) {
   UNIT_TESTS.push("tests/billing-once.pg.test.ts");
 }
@@ -36,8 +36,8 @@ const MUTATIONS = [
     id: "B02",
     what: "生きた契約の確認を外す",
     file: GUARD,
-    find: "  const living = subscriptions.filter((s) => subscriptionIsLiving(s.status));",
-    replace: "  const living = []; /* MUTANT */",
+    find: "  const living = subscriptions.filter((s) => subscriptionIsLiving(s.status));\n  const livingBlock",
+    replace: "  const living: GuardSubscription[] = []; /* MUTANT */\n  const livingBlock",
   },
   {
     id: "B03",
@@ -50,8 +50,8 @@ const MUTATIONS = [
     id: "B04",
     what: "Stripe が読めない時に USDC を進める",
     file: SEND_GATE,
-    find: '  if (outcome.blocked && outcome.kind === "unreadable") {',
-    replace: '  if (false && outcome.blocked && outcome.kind === "unreadable") { /* MUTANT */',
+    find: "  if (rowMovedOnDuringGate(afterLiving)) return params.answerRow();\n  if (outcome.blocked && outcome.kind === \"unreadable\") {\n    return unreadableResponse(params);\n  }\n",
+    replace: "  if (rowMovedOnDuringGate(afterLiving)) return params.answerRow();\n  /* MUTANT */\n",
   },
   {
     id: "B05",
@@ -65,8 +65,8 @@ const MUTATIONS = [
     id: "B06",
     what: "USDC 期間中に free に落とす",
     file: GUARD,
-    find: "    const plan: StoredPlan = usdcActive ? \"pro\" : \"free\";",
-    replace: "    const plan: StoredPlan = \"free\"; /* MUTANT */",
+    find: "      if (isCompedProAccount(params.account) || usdcActive) {",
+    replace: "      if (isCompedProAccount(params.account)) { /* MUTANT */",
   },
   {
     id: "B07",
@@ -86,9 +86,8 @@ const MUTATIONS = [
     id: "B09",
     what: "作る前に読む順を逆にする",
     file: GUARD,
-    find: "    sessions = await listAllCheckoutSessions(params.reader, customerId);\n    known.push(...openSubscriptionSessions(sessions).map((s) => s.id));\n    subscriptions = await listAllSubscriptions(params.reader, customerId);",
-    replace:
-      "    subscriptions = await listAllSubscriptions(params.reader, customerId);\n    sessions = await listAllCheckoutSessions(params.reader, customerId); /* MUTANT */",
+    find: "  const known: string[] = [];\n  try {\n    sessions = await listAllCheckoutSessions(params.reader, customerId);\n    known.push(...openSubscriptionSessions(sessions).map((s) => s.id));\n    subscriptions = await listAllSubscriptions(params.reader, customerId);",
+    replace: "  const known: string[] = [];\n  try {\n    subscriptions = await listAllSubscriptions(params.reader, customerId); /* MUTANT */\n    sessions = await listAllCheckoutSessions(params.reader, customerId);\n    known.push(...openSubscriptionSessions(sessions).map((s) => s.id));",
   },
   {
     id: "B24",
@@ -225,10 +224,10 @@ const MUTATIONS = [
   },
   {
     id: "B28",
-    what: "口座が読めない時に画面を残す",
+    what: "USDC や口座が読めない時に画面を残す",
     file: CHECKOUT,
-    find: "      await closeQuietly(deps, opened.customerId, [opened.sessionId]);\n      throw error;",
-    replace: "      throw error; /* MUTANT */",
+    find: "  await closeQuietly(deps, opened.customerId, [opened.sessionId]);\n  return NextResponse.json({ error: \"stripe_unreadable\" }, { status: 503 });",
+    replace: "  /* MUTANT */\n  return NextResponse.json({ error: \"stripe_unreadable\" }, { status: 503 });",
   },
   {
     id: "B29",
@@ -316,10 +315,10 @@ const MUTATIONS = [
   },
   {
     id: "B41",
-    what: "webhook が書いた後に読み直さない",
+    what: "webhook が Stripe を1回しか読まずに書く",
     file: WEBHOOK,
-    find: "      if (again.plan === update.plan && again.stripeSubscriptionId === update.stripeSubscriptionId) {",
-    replace: "      if (true) { /* MUTANT */",
+    find: "    while (prev.plan !== next.plan || prev.stripeSubscriptionId !== next.stripeSubscriptionId) {",
+    replace: "    while (false) { /* MUTANT */",
   },
   {
     id: "B42",
@@ -393,10 +392,10 @@ const MUTATIONS = [
   },
   {
     id: "B52",
-    file: SEND_GATE,
-    find: "  if (!account) {\n    return unreadableResponse(params, \"The account could not be read just now. Try this payment again in a moment.\");\n  }",
-    replace: "  if (!account) {\n    return null; /* MUTANT */\n  }",
     what: "読み直した口座が無い時も送る",
+    file: SEND_GATE,
+    find: "  if (!account) {\n    return unreadableResponse(params);\n  }",
+    replace: "  if (!account) {\n    return null; /* MUTANT */\n  }",
   },
   {
     id: "B53",
@@ -411,13 +410,6 @@ const MUTATIONS = [
     find: "  if (params.now() - params.started > PRO_USDC_SETTLE_START_BY_MS) {\n",
     replace: "  if (false && params.now() - params.started > PRO_USDC_SETTLE_START_BY_MS) { /* MUTANT */\n",
     what: "遅れても送る（関所）",
-  },
-  {
-    id: "B55",
-    file: SEND_GATE,
-    find: "  if (!load) {\n",
-    replace: "  if (false && !load) { /* MUTANT */\n",
-    what: "口座を読む手段が無くても引く",
   },
   {
     id: "B56",
@@ -456,25 +448,101 @@ const MUTATIONS = [
   },
   {
     id: "B61",
-    file: CHECKOUT,
-    find: "    if (deps.proPaymentInFlight && (await deps.proPaymentInFlight(account.id))) {\n",
-    replace: "    if (false && deps.proPaymentInFlight && (await deps.proPaymentInFlight(account.id))) { /* MUTANT */\n",
     what: "カードの側の USDC ① を消す",
+    file: CHECKOUT,
+    find: "    if (usdcFlying) {\n",
+    replace: "    if (usdcFlying && false) { /* MUTANT */\n",
   },
   {
     id: "B62",
+    what: "カードの側で ①より先に期間を読む",
     file: CHECKOUT,
-    find: "    if (deps.proPaymentInFlight && (await deps.proPaymentInFlight(account.id))) {\n      await closeQuietly(deps, opened.customerId, [opened.sessionId]);\n      return NextResponse.json(\n        {\n          error: \"usdc_payment_in_progress\",\n          detail: dashboardErrorMessage(\"usdc_payment_in_progress\"),\n        },\n        { status: 409 },\n      );\n    }\n\n    // 画面を作る間に USDC の期間が付いたかもしれない。",
-    replace:
-      "    // 画面を作る間に USDC の期間が付いたかもしれない。 /* MUTANT ①と②を逆 */",
-    what: "カードの側で ①より先に期間だけ読む",
+    find: "    let usdcFlying: boolean;\n    try {\n      usdcFlying = await deps.proPaymentInFlight(account.id);\n    } catch {\n      return usdcInFlightUnreadable(deps, opened);\n    }\n    if (usdcFlying) {\n      await closeQuietly(deps, opened.customerId, [opened.sessionId]);\n      return NextResponse.json(\n        {\n          error: \"usdc_payment_in_progress\",\n          detail: dashboardErrorMessage(\"usdc_payment_in_progress\"),\n        },\n        { status: 409 },\n      );\n    }\n\n    // 画面を作る間に USDC の期間が付いたかもしれない。渡す直前に読み直し、付いていれば閉じて断る。\n    let after: Awaited<ReturnType<typeof getAccountById>>;\n    try {\n      after = await (deps.loadAccount ?? getAccountById)(userId);\n    } catch {\n      return usdcInFlightUnreadable(deps, opened);\n    }\n    const lateRefusal = after\n      ? planRefusal(after, parsed.data.plan)\n      : NextResponse.json({ error: \"account_not_found\" }, { status: 404 });\n    if (lateRefusal) {\n      await closeQuietly(deps, opened.customerId, [opened.sessionId]);\n      return lateRefusal;\n    }\n\n",
+    replace: "    // 画面を作る間に USDC の期間が付いたかもしれない。渡す直前に読み直し、付いていれば閉じて断る。\n    let after: Awaited<ReturnType<typeof getAccountById>>;\n    try {\n      after = await (deps.loadAccount ?? getAccountById)(userId);\n    } catch {\n      return usdcInFlightUnreadable(deps, opened);\n    }\n    const lateRefusal = after\n      ? planRefusal(after, parsed.data.plan)\n      : NextResponse.json({ error: \"account_not_found\" }, { status: 404 });\n    if (lateRefusal) {\n      await closeQuietly(deps, opened.customerId, [opened.sessionId]);\n      return lateRefusal;\n    }\n\n    let usdcFlying: boolean;\n    try {\n      usdcFlying = await deps.proPaymentInFlight(account.id);\n    } catch {\n      return usdcInFlightUnreadable(deps, opened);\n    }\n    if (usdcFlying) {\n      await closeQuietly(deps, opened.customerId, [opened.sessionId]);\n      return NextResponse.json(\n        {\n          error: \"usdc_payment_in_progress\",\n          detail: dashboardErrorMessage(\"usdc_payment_in_progress\"),\n        },\n        { status: 409 },\n      );\n    }\n\n    /* MUTANT */\n",
   },
   {
     id: "B63",
+    what: "鍵つき: 関所が断っても進める",
     file: CORE,
-    find: "  if (gateBlock) return withUncharged(c, intake.key, intake, gateBlock, true);\n",
+    find: "  if (gateBlock) return withUncharged(c, intake.key, intake, gateBlock);\n",
     replace: "  /* MUTANT */\n",
-    what: "鍵つき関所を通しても進める",
+  },
+  {
+    id: "B64",
+    what: "鍵なし: 関所が断っても進める",
+    file: KEYLESS,
+    find: "  if (gateBlock) return withUnchargedKeyless(c, intake, gateBlock);\n",
+    replace: "  /* MUTANT */\n",
+  },
+  {
+    id: "B65",
+    what: "鍵つき: verify で落ちた答えの前に行を読み直さない",
+    file: CORE,
+    find: "nextStepFor(verified.invalidReason ?? \"payment_invalid\"), intake);",
+    replace: "nextStepFor(verified.invalidReason ?? \"payment_invalid\")); /* MUTANT */",
+  },
+  {
+    id: "B66",
+    what: "鍵なし: nonce が分かった後の 402 の前に行を読み直さない",
+    file: KEYLESS,
+    find: "  return withUnchargedKeyless(c, intake, await refuse402(c.request, reason, detail));",
+    replace: "  return refuse402(c.request, reason, detail); /* MUTANT */",
+  },
+  {
+    id: "B67",
+    what: "① が読めない時に「動いていない」とみなす",
+    file: CHECKOUT,
+    find: "      usdcFlying = await deps.proPaymentInFlight(account.id);\n    } catch {\n      return usdcInFlightUnreadable(deps, opened);",
+    replace: "      usdcFlying = await deps.proPaymentInFlight(account.id);\n    } catch {\n      usdcFlying = false; /* MUTANT */",
+  },
+  {
+    id: "B68",
+    what: "一覧が空なら、生きた契約を見ずに free にする",
+    file: GUARD,
+    find: "      subscriptions = [...subscriptions, stored];",
+    replace: "      return { plan: \"free\", stripeSubscriptionId: null }; /* MUTANT */",
+  },
+  {
+    id: "B69",
+    what: "顧客番号のある手付けの Pro を、手付けとみなさない",
+    file: GUARD,
+    find: "  return account.plan === \"pro\" && !account.stripeSubscriptionId && !account.proUntil;",
+    replace: "  return account.plan === \"pro\" && !account.stripeSubscriptionId && !account.proUntil && !account.stripeCustomerId; /* MUTANT */",
+  },
+  {
+    id: "B70",
+    what: "関所の順を逆にする（契約を見てから画面を閉じる）",
+    file: SEND_GATE,
+    find: "  if (account.stripeCustomerId) {\n    try {\n      await params.readers.expireStripeCheckouts(account.stripeCustomerId);\n    } catch (error) {\n      if (error instanceof CheckoutAlreadyCompleteError) return livingBlockResponse(params);\n      return unreadableResponse(params);\n    }\n    const afterExpire = await gateGet(params);\n    if (afterExpire === \"unreadable\") return unreadableResponse(params);\n    if (rowMovedOnDuringGate(afterExpire)) return params.answerRow();\n  }\n\n  let outcome: UsdcStripeGuardResult;\n  try {\n    const check = params.readers.stripeLivingCheck;\n    outcome = check ? await check(account) : ({ blocked: true, kind: \"unreadable\" } as const);\n  } catch {\n    return unreadableResponse(params);\n  }\n  const afterLiving = await gateGet(params);\n  if (afterLiving === \"unreadable\") return unreadableResponse(params);\n  if (rowMovedOnDuringGate(afterLiving)) return params.answerRow();\n  if (outcome.blocked && outcome.kind === \"unreadable\") {\n    return unreadableResponse(params);\n  }\n  if (outcome.blocked && outcome.kind === \"stripe_pro_active\") return livingBlockResponse(params);\n\n",
+    replace: "  let outcome: UsdcStripeGuardResult;\n  try {\n    const check = params.readers.stripeLivingCheck;\n    outcome = check ? await check(account) : ({ blocked: true, kind: \"unreadable\" } as const);\n  } catch {\n    return unreadableResponse(params);\n  }\n  const afterLiving = await gateGet(params);\n  if (afterLiving === \"unreadable\") return unreadableResponse(params);\n  if (rowMovedOnDuringGate(afterLiving)) return params.answerRow();\n  if (outcome.blocked && outcome.kind === \"unreadable\") {\n    return unreadableResponse(params);\n  }\n  if (outcome.blocked && outcome.kind === \"stripe_pro_active\") return livingBlockResponse(params);\n\n  if (account.stripeCustomerId) {\n    try {\n      await params.readers.expireStripeCheckouts(account.stripeCustomerId);\n    } catch (error) {\n      if (error instanceof CheckoutAlreadyCompleteError) return livingBlockResponse(params);\n      return unreadableResponse(params);\n    }\n    const afterExpire = await gateGet(params);\n    if (afterExpire === \"unreadable\") return unreadableResponse(params);\n    if (rowMovedOnDuringGate(afterExpire)) return params.answerRow();\n  }\n\n  /* MUTANT */\n",
+  },
+  {
+    id: "B71",
+    what: "鍵つき: 業者が答えない時に「課金していない」と言い切る",
+    file: CORE,
+    find: "    return json({ error: \"facilitator_unavailable\", charged: \"unknown\",",
+    replace: "    return json({ error: \"facilitator_unavailable\", charged: false, /* MUTANT */",
+  },
+  {
+    id: "B72",
+    what: "鍵なし: 業者が答えない時に「課金していない」と言い切る",
+    file: KEYLESS,
+    find: "      { error: \"facilitator_unavailable\", charged: \"unknown\",",
+    replace: "      { error: \"facilitator_unavailable\", charged: false, /* MUTANT */",
+  },
+  {
+    id: "B73",
+    what: "関所が手付けの Pro を断らない",
+    file: SEND_GATE,
+    find: "  if (compedProAccount(account)) return planBlockResponse(params, \"pro\");\n\n",
+    replace: "  /* MUTANT */\n\n",
+  },
+  {
+    id: "B74",
+    what: "鍵つき: 送った後の結果を、再送の時にチェーンで確かめない",
+    file: CORE,
+    find: "    const resolved = await resolveRow(c, row);\n",
+    replace: "    const resolved = null; /* MUTANT */\n",
   },
 ];
 
@@ -540,12 +608,12 @@ async function main() {
   let failed = 0;
   for (const m of runList) {
     const base = originals.get(m.file);
-    if (!base?.includes(m.find)) {
-      console.error(`skip ${m.id}: anchor not found in ${m.file}`);
+    if (base?.split(m.find).length !== 2 && !m.replaceAll) {
+      console.error(`skip ${m.id}: anchor must appear once in ${m.file}`);
       failed++;
       continue;
     }
-    const next = m.replaceAll ? base.replaceAll(m.find, m.replace) : base.replace(m.find, m.replace);
+    const next = m.replaceAll ? base.replaceAll(m.find, m.replace) : base.replace(m.find, () => m.replace);
     await writeFile(join(ROOT, m.file), next);
     let code = 1;
     try {

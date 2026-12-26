@@ -18,7 +18,6 @@ import {
   EOA_ONLY_SHORT,
   AUTHORIZATION_USED_BEFORE_RECORDED,
   USED_BEFORE_RECORDED_DETAIL,
-  facilitatorUnavailableDetail,
   nextStepAfterSettleRefusal,
   nextStepFor,
   nonceWasUsed,
@@ -532,13 +531,6 @@ async function continueRow(c: Ctx, intake: ReturnType<typeof intakeOf>, row: Pay
   }
   if (row.state === "settled" && row.tx) return tryGrant(c, intake.key, row.tx);
   if (row.state === "failed") return refuse402(c, row.failureReason ?? "payment_failed");
-  if (row.state === "pending") {
-    return json(
-      { error: "pro_grant_pending", charged: "unknown", detail: "Do not pay again. This payment is still being confirmed." },
-      202,
-    );
-  }
-  if (row.state === "settling" && row.leaseActive) return settlingWait(c, row.validBefore);
   if (row.state === "released") {
     const paid = await paidBySibling(c, intake.key);
     if (paid) return paid;
@@ -547,31 +539,54 @@ async function continueRow(c: Ctx, intake: ReturnType<typeof intakeOf>, row: Pay
     }
     return answerReleasedPastValidity(c, intake.key);
   }
-  if (row.state === "received") {
-    if (row.releaseReason === AUTHORIZATION_USED_BEFORE_RECORDED) {
-      return json({ error: "payment_already_used", charged: "unknown", detail: USED_BEFORE_RECORDED_DETAIL }, 409);
+  if (row.state === "settling" && row.leaseActive) return settlingWait(c, row.validBefore);
+  if (row.state === "pending" || row.state === "received" || row.state === "settling") {
+    const resolved = await resolveRow(c, row);
+    const latest = resolved ?? (await c.deps.store.get(intake.key));
+    if (latest?.state === "settled" && latest.tx) return tryGrant(c, intake.key, latest.tx);
+    if (latest?.state === "failed") return refuse402(c, latest.failureReason ?? "payment_failed");
+    if (latest?.state === "settling" && latest.leaseActive) return settlingWait(c, latest.validBefore);
+    if (latest?.state === "released") {
+      const paid = await paidBySibling(c, intake.key);
+      if (paid) return paid;
+      if (latest.releaseReason !== "answered_by_other_payment" && Math.floor(c.now() / 1000) < latest.validBefore) {
+        return claimAndSettle(c, intake);
+      }
+      return answerReleasedPastValidity(c, intake.key);
     }
-    if (row.settleCalls === 0 && Math.floor(c.now() / 1000) < row.validBefore) {
+    if (latest?.state === "pending" || latest?.state === "received") {
+      if (
+        latest.state === "received" &&
+        latest.releaseReason === AUTHORIZATION_USED_BEFORE_RECORDED
+      ) {
+        return json({ error: "payment_already_used", charged: "unknown", detail: USED_BEFORE_RECORDED_DETAIL }, 409);
+      }
+      if (
+        latest.state === "received" &&
+        latest.settleCalls === 0 &&
+        Math.floor(c.now() / 1000) < latest.validBefore
+      ) {
+        return claimAndSettle(c, intake);
+      }
+      return json(
+        { error: "pro_grant_pending", charged: "unknown", detail: "Do not pay again. This payment is still being confirmed." },
+        202,
+      );
+    }
+    if (latest?.state === "settling" && !latest.leaseActive) {
+      // settle_calls > 0 means a settle was already sent. claim() will not take
+      // the row, and calling claimAndSettle would read it and call continueRow again.
+      if (latest.settleCalls > 0) {
+        await c.deps.store.abandonExpired(intake.key, intake.hash).catch((error) => logServerErrorSafe("pro_abandon", error));
+        const abandoned = await c.deps.store.get(intake.key);
+        if (abandoned && abandoned.state !== "settling") return continueRow(c, intake, abandoned);
+        return json(
+          { error: "pro_grant_pending", charged: "unknown", detail: "Do not pay again. This payment is still being confirmed." },
+          202,
+        );
+      }
       return claimAndSettle(c, intake);
     }
-    return json(
-      { error: "pro_grant_pending", charged: "unknown", detail: "Do not pay again. This payment is still being confirmed." },
-      202,
-    );
-  }
-  if (row.state === "settling" && !row.leaseActive && row.settleCalls === 0) {
-    return claimAndSettle(c, intake);
-  }
-  if (row.state === "settling" && row.settleCalls > 0) {
-    await c.deps.store.abandonExpired(intake.key, intake.hash).catch((error) => logServerErrorSafe("pro_abandon", error));
-    const abandoned = await c.deps.store.get(intake.key);
-    if (abandoned && !(abandoned.state === "settling" && abandoned.settleCalls > 0)) {
-      return continueRow(c, intake, abandoned);
-    }
-    return json(
-      { error: "pro_grant_pending", charged: "unknown", detail: "Do not pay again. This payment is still being confirmed." },
-      202,
-    );
   }
   return json(
     { error: "pro_grant_pending", charged: "unknown", detail: "Do not pay again. This payment is still being confirmed." },
@@ -651,6 +666,7 @@ async function claimAndSettle(c: Ctx, intake: ReturnType<typeof intakeOf>): Prom
       c,
       signal.reason,
       nextStepAfterSettleRefusal(signal.reason, Number(intake.auth.validBefore), Math.floor(c.now() / 1000), true),
+      intake,
     );
   }
   if (signal.kind === "unknown") {
@@ -755,16 +771,8 @@ export async function handleProUsdcSigned(c: Ctx, header: string): Promise<NextR
       return refuse402(c, verified.invalidReason ?? "payment_invalid", nextStepFor(verified.invalidReason ?? "payment_invalid"), intake);
     }
   } catch {
-    return withUncharged(
-      c,
-      intake.key,
-      intake,
-      await attachChargedFalse(
-        json({ error: "facilitator_unavailable" }, 502),
-        c.request,
-        facilitatorUnavailableDetail(PLAN_MIN_VALIDITY_SEC),
-      ),
-    );
+    // 一時的な失敗。同じ署名のもう一方は、この直後に verify を通って引かれうる（設計 C と同じ扱い）。
+    return json({ error: "facilitator_unavailable", charged: "unknown", detail: SAME_PRO_SIGNATURE_DETAIL }, 502, { "Retry-After": "2" });
   }
   if (c.now() - c.started > PRO_USDC_SETTLE_START_BY_MS) {
     return withUncharged(
