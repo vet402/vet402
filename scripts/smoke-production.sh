@@ -78,11 +78,17 @@ if [[ -n "${CRON_SECRET:-}" ]]; then
   echo
   case "$code" in
     200) ;;
+    # monitor-health は「検査は動き、遅れを見つけた」の 503 だけの名前。それ以外は検査そのものが動いていないので、
+    # 公開面と同じく 6 時間ごとに知らせ続ける monitor-probe にする。
+    503) smoke_fail "monitor-health" "unexpected monitor-health status: 503" ;;
     401|403)
-      smoke_fail "monitor-health" "monitor-health rejected CRON_SECRET (http $code) — deep health checks are NOT running"
+      # fail-loud: a rejected CRON_SECRET means runDeepHealthChecks never runs,
+      # so the deep probe is DOWN. Do not report this as OK — that was the
+      # 2026-07-29 "fake OK" bug where a mismatched secret masked real outages.
+      smoke_fail "monitor-probe" "monitor-health rejected CRON_SECRET (http $code) — deep health checks are NOT running"
       ;;
     *)
-      smoke_fail "monitor-health" "unexpected monitor-health status: $code"
+      smoke_fail "monitor-probe" "unexpected monitor-health status: $code"
       ;;
   esac
 else

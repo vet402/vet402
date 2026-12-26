@@ -310,3 +310,38 @@ test("表: health 500 のあと monitor だけ 503 では知らせを重ねな�
     rmSync(sandbox, { recursive: true, force: true });
   }
 });
+
+test("裏の検査そのものが動いていない（401・500）時は、裏の遅れと分けて、すぐ知らせ、6 時間ごとに重ねる", async () => {
+  for (const status of [401, 500]) {
+    const sandbox = makeSandbox();
+    const alerts = join(sandbox, "ALERTS.md");
+    writeFileSync(alerts, "# alerts\n");
+    const { server, base, port } = await startProdServer((req, res) => {
+      if (req.url === "/api/health") {
+        res.writeHead(200, { "content-type": "application/json" });
+        return void res.end('{"status":"ok"}');
+      }
+      if (req.url === "/api/cron/monitor-health") {
+        res.writeHead(status, { "content-type": "application/json" });
+        return void res.end("{}");
+      }
+      okPage(res);
+    });
+    try {
+      const env = { PROD_URL: base, EXPECTED_HOST: `127.0.0.1:${port}`, VET402_ALERTS_FILE: alerts };
+      const marker = join(sandbox, "logs/uptime-cron.FAIL");
+      const now = Math.floor(Date.now() / 1000);
+      writeFileSync(marker, `seed\n${now - 60}\n${now - 60}\nmonitor\n`);
+      await runScript(sandbox, "scripts/uptime-cron.sh", env);
+      assert.equal(countAlerts(readFileSync(alerts, "utf8")), 1, `${status}: 裏の遅れの後でも知らせる`);
+      await runScript(sandbox, "scripts/uptime-cron.sh", env);
+      assert.equal(countAlerts(readFileSync(alerts, "utf8")), 1, `${status}: 直後は重ねない`);
+      writeFileSync(marker, `seed\n${now - 22_000}\n${now - 30_000}\npublic\n`);
+      await runScript(sandbox, "scripts/uptime-cron.sh", env);
+      assert.equal(countAlerts(readFileSync(alerts, "utf8")), 2, `${status}: 6 時間後にもう一度`);
+    } finally {
+      server.close();
+      rmSync(sandbox, { recursive: true, force: true });
+    }
+  }
+});

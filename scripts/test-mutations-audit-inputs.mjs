@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * audit-inputs 変異 10 つ（設計 r2 #18 + r3）。
+ * audit-inputs 変異 11 つ（設計 r2 #18 + r3）。
  *
  *   TEST_DATABASE_URL=postgres://localhost/vouch_inputs node scripts/test-mutations-audit-inputs.mjs
  */
@@ -95,6 +95,13 @@ const MUTATIONS = [
     file: "src/lib/settlements/recover-late.ts",
     find: "      typeof options.deadlineAt === \"number\" ? Math.max(0, options.deadlineAt - Date.now()) : Infinity;",
     replace: "      Infinity; /* MUTANT deadline ignored */",
+  },
+  {
+    id: "AI11",
+    what: "裏の検査が断られた時を、裏の遅れと同じ名前にする",
+    file: "scripts/smoke-production.sh",
+    find: '      smoke_fail "monitor-probe" "monitor-health rejected',
+    replace: '      smoke_fail "monitor-health" "monitor-health rejected',
   },
 ];
 
