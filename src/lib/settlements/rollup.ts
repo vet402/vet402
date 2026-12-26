@@ -40,8 +40,8 @@ export const RAW_RETENTION_DAYS = intFromEnv("SETTLEMENTS_RAW_RETENTION_DAYS", 3
  * 400 日にした根拠（2026-12-26 本番実測）:
  *   - 1 年前の同じ月まで、財布ごとの件数を出せるようにする（GET /api/v1/after-pay/wallet-month）。
  *     買い手の生涯の初回観測（buyer-facts.ts）も、この日数より前へは戻れない。
- *   - 104,209 行・16 日・90 MB。1 日およそ 6,500 行・5.7 MB なので、400 日で約 2.3 GB。
- *     Neon の保存は $0.35/GB-月なので、満ちた時で月 $0.8 ほど。
+ *   - 104,209 行・16 日・90 MB（1 日およそ 6,500 行・5.6 MB）。直近 30 日は生行のままなので、満ちた時の
+ *     日別の表は 371 日ぶん・約 2.0 GB。Neon の保存は $0.35/GB-月なので、月 $0.7 ほど。
  *   - 45 日だった時の理由は無料枠 512 MB だった。今は従量のプランなので当たらない。
  * 変える前に、1 日あたりの集約行数を実測すること（下の SQL）:
  *   SELECT day, count(*) FROM settlement_daily GROUP BY day ORDER BY day DESC LIMIT 30;
