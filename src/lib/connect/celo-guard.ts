@@ -59,7 +59,7 @@ export const CONNECT_CELO_KEYED_STEPS = [
 export const CONNECT_CELO_CODE_KEYED = CONNECT_CELO_HOOK_LINE_KEYED;
 
 export const CONNECT_CELO_KEYED_FACTS =
-  "The payment check before signing returns the same verdict with or without a key. With a key, each Celo answer that names ALLOW, WARN, or BLOCK is counted in the public monthly totals, which show a chain once 3 owners are counted. It does not use up the monthly keyed calls of your plan.";
+  "The payment check before signing returns the same verdict with or without a key, except that a wallet on the block list of the key's account returns BLOCK. With a key, each Celo answer that names ALLOW, WARN, or BLOCK is counted in the public monthly totals, which show a chain once 3 owners are counted. It does not use up the monthly keyed calls of your plan.";
 
 /** Order 5 (Celo): the alert that already exists. Shown only while seller watches are open (paidChangeNotifyEnabled). */
 export const CONNECT_CELO_WATCH = `A free key can also watch ${FREE_PLAN_SELLER_CHANGE_ALERTS_LIMIT} seller hosts. The key owner gets one email when the payTo or the delivery verdict of a watched seller changes.`;

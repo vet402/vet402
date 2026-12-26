@@ -107,24 +107,27 @@ async function fullDeclarationHashes(
   db: Db,
   endpointIds: string[],
   methods: Map<string, string | null>,
-): Promise<Map<string, { schemaHash: string; inputShapeHash: string | null }>> {
-  const out = new Map<string, { schemaHash: string; inputShapeHash: string | null }>();
+): Promise<Map<string, { schemaHash: string; inputShapeHash: string | null; payTo: string | null }>> {
+  const out = new Map<string, { schemaHash: string; inputShapeHash: string | null; payTo: string | null }>();
   for (let i = 0; i < endpointIds.length; i += 500) {
     const chunk = endpointIds.slice(i, i + 500);
     if (chunk.length === 0) continue;
     const idList = sql.join(chunk.map((id) => sql`${id}::uuid`), sql`, `);
     const raw = await db.execute(sql`
-      SELECT id::text AS endpoint_id, declared_schema
+      SELECT id::text AS endpoint_id, declared_schema, pay_to
       FROM x402_endpoints
-      WHERE id IN (${idList}) AND declared_schema IS NOT NULL
+      WHERE id IN (${idList})
     `);
     for (const r of rowsOf(raw)) {
-      if (r.declared_schema === null || r.declared_schema === undefined) continue;
       const id = String(r.endpoint_id);
-      out.set(id, {
-        schemaHash: declarationHashOfStored(r.declared_schema),
-        inputShapeHash: inputShapeHash(r.declared_schema, methods.get(id) ?? null),
-      });
+      const payTo = str(r.pay_to);
+      let schemaHash = "";
+      let inputShape: string | null = null;
+      if (r.declared_schema !== null && r.declared_schema !== undefined) {
+        schemaHash = declarationHashOfStored(r.declared_schema);
+        inputShape = inputShapeHash(r.declared_schema, methods.get(id) ?? null);
+      }
+      out.set(id, { schemaHash, inputShapeHash: inputShape, payTo });
     }
   }
   return out;
@@ -227,6 +230,7 @@ export async function readVerdictAlternativesIndex(db: FeedDb): Promise<VerdictA
       schemaHash,
       categoryKey,
       inputShapeHash: null,
+      payTo: null,
     });
   }
 
@@ -238,8 +242,9 @@ export async function readVerdictAlternativesIndex(db: FeedDb): Promise<VerdictA
   );
   for (const r of kept) {
     const h = fullHashes.get(r.endpointId);
-    r.schemaHash = h?.schemaHash ?? null;
+    r.schemaHash = h?.schemaHash ? h.schemaHash : null;
     r.inputShapeHash = h?.inputShapeHash ?? null;
+    r.payTo = h?.payTo ?? null;
   }
 
   return {

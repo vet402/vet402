@@ -2886,7 +2886,8 @@ paths:
         /api/v1/receipts/verify checks that signature with no API key. When
         the variable is unset, receipt is omitted and the rest of the body
         stays as it is.
-        No API key is needed and a key does not change the answer. A request that
+        No API key is needed. A key changes the answer only for wallets on the block
+        list of its account, which return BLOCK. A request that
         sends an Authorization header gets `x-vet402-key` back: `valid`,
         `invalid` (a Bearer key vet402 checked and refused), `ignored` (not a
         Bearer key) or `unchecked` (the key store could not be read). An invalid
@@ -2930,7 +2931,7 @@ paths:
             x-vet402-key:
               description: >-
                 Only when the request sent an Authorization header. valid,
-                invalid, ignored or unchecked. The answer is the same in every case.
+                invalid, ignored or unchecked.
               schema: { type: string, enum: [valid, invalid, ignored, unchecked] }
           content:
             application/json:
@@ -3031,7 +3032,7 @@ paths:
       summary: Scan a 402 challenge before you sign — same verdict as GET /api/v1/check, plus per-accept terms
       description: |
         Send the 402 an x402 seller returned, before you sign a payment. An API key is optional.
-        The same verdict is returned with or without a key. A missing, invalid or revoked key does not answer 401.
+        The same verdict is returned with or without a key, except that a wallet on the block list of the key's account returns BLOCK. A missing, invalid or revoked key does not answer 401.
         A valid key is counted separately for usage (not in `api_usage` or the keyless daily cap).
         The body is the 402 JSON body itself (with `accepts`), or
         `{ "challenge": <402 body or the base64 PAYMENT-REQUIRED header value>, "url"?: string, "method"?: string }`.
@@ -3039,7 +3040,11 @@ paths:
         The listing is found by `url`, else the 402's `resource.url`, else the first `accepts[].resource`.
         The 402's own resource URL can name an internal host, so pass `url` when you know the URL you called.
         `recommendation`, `reason_codes`, `verified_terms`, `verified_pay_to_by_network` and `rules_version`
-        come from the same cached read as `GET /api/v1/check` and are not changed.
+        come from the same cached read as `GET /api/v1/check` when the payee is on no list. When the payee is on the operator-wide
+        block list, or on the block list of the key's account, vet402 decides again with that block applied: `recommendation` is
+        BLOCK and `reason_codes` includes `operator_blacklist`. A payee on another account's list leaves this read unchanged.
+        For a URL not in the catalog, a readable accept `payTo` on either of those block lists is BLOCK with `operator_blacklist`,
+        and `not_in_catalog` stays true.
         `accepts[]` compares each accept with the terms vet402 paid and saw delivered, using the
         same function the vet402 SDK `payOrRefuse` runs before it signs (`packages/sdk/src/terms-match.ts`).
         The words are the SDK words: `payee_mismatch`, `price_above_declared`, `chain_or_asset_mismatch`,

@@ -2,6 +2,7 @@ import { NextRequest } from "next/server";
 import { authenticateApiRequest } from "@/lib/api/guard";
 import { handleCheckBatch } from "@/lib/api/check-batch-handler";
 import { exportDisallowedMethodHandlers } from "@/lib/api/method-not-allowed";
+import { ManualListLookupSession } from "@/lib/decision/manual-list-enforce";
 import { mcpDeps } from "@/lib/mcp/deps";
 import { warmResponseSigningKey } from "@/lib/signing/response-signature";
 import { withKeyedUsage } from "@/lib/api/client-usage-keyed";
@@ -14,7 +15,11 @@ warmResponseSigningKey();
 async function handlePOST(request: NextRequest) {
   const auth = await authenticateApiRequest(request);
   if (!auth.ok) return auth.error;
-  const deps = mcpDeps();
+  const deps = {
+    ...mcpDeps(),
+    apiKeyId: auth.ctx.apiKeyId,
+    manualListSession: new ManualListLookupSession(),
+  };
   return handleCheckBatch(request, auth.ctx, deps);
 }
 

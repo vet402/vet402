@@ -107,13 +107,28 @@ test("the record card uses its own 60 second cache key, and the API keeps its ow
   }) as never);
   try {
     const input = { url: "https://api.example.com/v1/x", method: "GET", observatoryId: "00000000-0000-4000-8000-000000000001" };
-    await mod.getCheckSellerCached({} as CheckSellerDeps, input);
-    await mod.getRecordCardCheckCached({} as CheckSellerDeps, input);
+    const stubDeps = {
+      omitManualListOnCheck: true,
+      endpointById: async () => ({
+        ref: { observatory_id: input.observatoryId, canonical_url: input.url, method: "GET", payee_id: null },
+        network: "eip155:8453",
+      }),
+      resolve: async () => ({
+        query: { kind: "url", value: input.url },
+        resource: { observatory_id: input.observatoryId, canonical_url: input.url, method: "GET", payee_id: null },
+        disclaimer: "",
+      }),
+      decide: async () => null,
+      l1Purchases: async () => [],
+    } as unknown as CheckSellerDeps;
+    await mod.getCheckSellerCached(stubDeps, input);
+    await mod.getRecordCardCheckCached(stubDeps, input);
     await readRecordPageCheck(input.url, { observatoryId: input.observatoryId, method: "GET" });
   } finally {
     mod.__setCheckSellerCacheForTests(null);
   }
-  assert.deepEqual(keys.map((k) => k[0]), ["check-seller:v5", "check-seller-card:v1", "check-seller-card:v1"]);
+  // v6: 控えに listWallets と sibling/alternative の財布を載せる（名簿用）。
+  assert.deepEqual(keys.map((k) => k[0]), ["check-seller:v6", "check-seller-card:v1", "check-seller-card:v1"]);
   assert.deepEqual(keys[0].slice(1), keys[1].slice(1));
   assert.deepEqual(revalidate, [60, 60, 60]);
 });

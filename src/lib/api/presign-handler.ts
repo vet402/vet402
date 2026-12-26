@@ -319,10 +319,20 @@ export async function handlePresign(request: Request, deps: CheckSellerDeps): Pr
   }
 
   try {
+    const challengeAccepts = (parsed.challenge.accepts ?? []) as Array<{ pay_to?: unknown }>;
+    const extraWallets: string[] = [];
+    for (const accept of challengeAccepts) {
+      const payTo = accept?.pay_to ?? (accept as { payTo?: unknown }).payTo;
+      if (typeof payTo === "string") extraWallets.push(payTo);
+    }
+    const listDeps: CheckSellerDeps = {
+      ...deps,
+      extraManualListWallets: extraWallets,
+    };
     const cacheTiming: CheckSellerCacheTiming = {};
     const tCache = performance.now();
     const out: CheckSellerOutput = await getCheckSellerCached(
-      deps,
+      listDeps,
       {
         url,
         method: parsed.method ?? undefined,
@@ -346,7 +356,8 @@ export async function handlePresign(request: Request, deps: CheckSellerDeps): Pr
       not_in_catalog: out.not_in_catalog,
       ...(out.network_unmatched === true ? { network_unmatched: true } : {}),
       recommendation: out.recommendation,
-      reason_codes: [...out.reason_codes],
+      reason_codes: out.reason_codes,
+      ...(out.recommendation === "BLOCK" ? { reasons: out.reasons } : {}),
       truncated: out.truncated,
       next_action: presignNextActionAfterTermsCheck(accepts, out.next_action, out.recommendation),
       spending_halted: out.spending_halted,

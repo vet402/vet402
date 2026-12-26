@@ -589,6 +589,11 @@ test("MCP check_x402_seller: network が分かるとき client_usage_daily_netwo
   setAfterResponseSchedulerForTest((task) => tasks.push(task));
   const seen: string[] = [];
   __setDbForTests({
+    select: () => ({
+      from: () => ({
+        where: () => Promise.resolve([]),
+      }),
+    }),
     execute: async (q: unknown) => {
       seen.push(JSON.stringify(q));
       return { rows: [] };

@@ -25,6 +25,7 @@ function poolRow(
     categoryKey: partial.categoryKey ?? categoryKey,
     ...partial,
     inputShapeHash: partial.inputShapeHash ?? null,
+    payTo: partial.payTo ?? null,
   };
 }
 
