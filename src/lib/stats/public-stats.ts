@@ -295,6 +295,7 @@ export async function readStatsInputsFromDb(db: Pick<AppDb, "execute">, now: Dat
                      FROM decision_usage_daily du
                      LEFT JOIN api_keys ak ON ak.id = du.api_key_id
                      WHERE du.day >= ${from}::date
+                       AND du.count > 0
                        AND COALESCE(ak.owner_relation, du.relation_snapshot) IS DISTINCT FROM 'self'
                      GROUP BY 1, 2, 3`),
     ),
@@ -315,7 +316,7 @@ export async function readStatsInputsFromDb(db: Pick<AppDb, "execute">, now: Dat
     tryRows<{ client_usage: string | null; page_views: string | null; keyed_usage: string | null }>(() =>
       db.execute(sql`SELECT (SELECT min(day)::text FROM client_usage_daily) AS client_usage,
                             (SELECT min(day)::text FROM site_events_daily WHERE event = 'page_view') AS page_views,
-                            (SELECT min(day)::text FROM decision_usage_daily) AS keyed_usage`),
+                            (SELECT min(day)::text FROM decision_usage_daily WHERE count > 0) AS keyed_usage`),
     ),
   ]);
   const k = keyRows?.[0];
