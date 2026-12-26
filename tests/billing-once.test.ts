@@ -95,7 +95,7 @@ function memReader(state: MemState, hooks: MemHooks = {}): StripeGuardReader {
         list: async (params: { starting_after?: string; customer?: string }) => {
           sessionListCalls++;
           hooks.afterListSessions?.(sessionListCalls);
-          const customer = params.customer ?? state.customerId;
+          const customer = params.customer;
           const data = state.sessions.filter((s) => s.customer === customer).sort((a, b) => a.created - b.created);
           const starting_after = params.starting_after;
           const start = starting_after ? data.findIndex((s) => s.id === starting_after) + 1 : 0;
@@ -1381,6 +1381,10 @@ test("偽物の Stripe は別の顧客を空で返し、create は渡された�
     (await reader.checkout.sessions.list({ customer: "cus_b", limit: 100 })).data,
     [],
   );
+  assert.deepEqual(
+    (await reader.checkout.sessions.list({ limit: 100 } as never)).data,
+    [],
+  );
   assert.equal((await reader.subscriptions.list({ customer: "cus_a", limit: 100 })).data[0]?.id, "sub_a");
   const made = await reader.checkout.sessions.create({
     mode: "subscription",
@@ -1841,7 +1845,46 @@ test("USDC の新しい署名（鍵つき）: 先読みの charged:false は pen
     }),
     header,
   );
-  assert.notEqual(((await res.json()) as { error?: string }).error, "stripe_subscription_active");
+  const body = (await res.json()) as { error?: string; charged?: unknown };
+  assert.notEqual(body.charged, false, JSON.stringify(body));
+  assert.notEqual(body.error, "stripe_subscription_active", JSON.stringify(body));
+  assert.ok(res.status !== 409 || body.charged === "unknown", JSON.stringify(body));
+});
+
+test("USDC の新しい署名（鍵なし）: 先読みの charged:false は pending の行があれば bare 409 にしない", async () => {
+  const { header, fresh } = await settledRow("f7");
+  const store = createMemoryPaymentStore();
+  await store.insertReceived(fresh);
+  const tok = "tok-pend-k";
+  await store.claim(fresh, fresh.authHash, tok);
+  await store.finishPending(fresh, tok, "chain_lag");
+  const res = await handleProKeyless(
+    new NextRequest(`http://test.local${PRO_KEYLESS_PATH}`, { headers: { "PAYMENT-SIGNATURE": header } }),
+    {
+      store,
+      directory: {
+        accountIdForPayer: async () => ACCOUNT_ID,
+        ensure: async () => ({ accountId: ACCOUNT_ID }),
+        hasPaid: async () => true,
+        issueFirstKey: async () => null,
+        replaceKey: async () => null,
+        claimRecovery: async () => true,
+      },
+      cdpConfigured: () => true,
+      verifyPayment: async () => ({ isValid: true }),
+      loadAccount: async () => ({ id: ACCOUNT_ID, plan: "free", stripeSubscriptionId: null, stripeCustomerId: "cus_x", proUntil: null }),
+      stripeLivingCheck: async () => ({ blocked: true, kind: "stripe_pro_active" }),
+      expireStripeCheckouts: async () => {},
+      settlePayment: async () => {
+        throw new Error("must not settle");
+      },
+      isOwnWallet: async () => false,
+    },
+  );
+  const body = (await res.json()) as { error?: string; charged?: unknown };
+  assert.notEqual(body.charged, false, JSON.stringify(body));
+  assert.notEqual(body.error, "stripe_subscription_active", JSON.stringify(body));
+  assert.ok(res.status !== 409 || body.charged === "unknown", JSON.stringify(body));
 });
 
 test("USDC の新しい署名（鍵なし）: 先読みで断る間に received ができたら settle まで進む", async () => {
@@ -2297,6 +2340,7 @@ for (const kind of ["keyed", "keyless"] as const) {
           assert.equal(body.error, side.error, where);
           const expectCharged = side.status === 409 ? false : "unknown";
           assert.equal(body.charged, expectCharged, where);
+          assert.equal((await store.get(row as NewAuthorization))?.state, "released", where);
         } else assert.equal(calls.openAtSettle, 0, `${where}: 開いた画面を閉じてから送る`);
       }
     }
@@ -2487,6 +2531,53 @@ test("条件 C: 一時的な拒否は charged:unknown・耐久する拒否だけ
   assert.notEqual(await store.claim(fresh, fresh.authHash, "again"), null);
 });
 
+test("条件 C: 続く拒否は finishReleased の後にだけ答え、行は released", async () => {
+  const { fresh } = await settledRow("0f");
+  const store = createMemoryPaymentStore();
+  await store.insertReceived(fresh);
+  await store.claim(fresh, fresh.authHash, "t-d");
+  const order: string[] = [];
+  const watched = {
+    ...store,
+    finishReleased: async (key: NewAuthorization, token: string, reason: string) => {
+      order.push(`release:${reason}`);
+      return store.finishReleased(key, token, reason);
+    },
+  };
+  const gateBlock = await openSendGate({
+    request: new NextRequest("http://test.local/api/v1/billing/pro/usdc"),
+    store: watched,
+    key: fresh,
+    token: "t-d",
+    accountId: ACCOUNT_ID,
+    started: Date.now(),
+    now: Date.now,
+    readers: {
+      loadAccount: async () => ({ id: ACCOUNT_ID, plan: "free", stripeSubscriptionId: null, stripeCustomerId: "cus_x", proUntil: null }),
+      expireStripeCheckouts: async () => {},
+      stripeLivingCheck: async () => ({ blocked: true, kind: "stripe_pro_active" as const }),
+    },
+    json: (body, status, headers) => {
+      order.push("json");
+      return NextResponse.json(body, { status, headers });
+    },
+    attachChargedFalse: async (res) => {
+      order.push("attach");
+      return res as NextResponse;
+    },
+    answerRow: async () => NextResponse.json({ error: "row" }, { status: 409 }),
+  });
+  assert.ok(gateBlock);
+  assert.equal(gateBlock.status, 409);
+  assert.equal(order[0]?.startsWith("release:"), true, order.join(","));
+  const answered = Math.max(order.indexOf("json"), order.indexOf("attach"));
+  assert.ok(answered > 0, order.join(","));
+  assert.equal((await store.get(fresh))?.state, "released");
+  const body = (await gateBlock.json()) as { charged?: unknown };
+  assert.ok(body.charged === false || order.includes("attach"), order.join(",") + JSON.stringify(body));
+  assert.notEqual(body.charged, "unknown", JSON.stringify(body));
+});
+
 test("claim: settled・pending・リース中 settling は null", async () => {
   const settledStore = createMemoryPaymentStore();
   const { fresh: f1 } = await settledRow("01");
@@ -2536,6 +2627,20 @@ test("uncharged: 答える直前の読みで行が進んでいれば、その結
   } };
   assert.deepEqual(await ask(raced), { from: "settled" });
   assert.equal((await ask({ ...store, get: async () => { throw new Error("db down"); } })).charged, "unknown");
+});
+
+test("verify の残高不足は、競争が無いとき 402 charged:false。settle は0", async () => {
+  for (const kind of ["keyed", "keyless"] as const) {
+    const { header } = await settledRow(kind === "keyed" ? "f8" : "f9");
+    const store = createMemoryPaymentStore();
+    const { res, calls } = await resend(kind, header, store, CARD_SIDES[4]!, freshState("cus_x"), {
+      verifyPayment: async () => ({ isValid: false, invalidReason: "insufficient_funds" }),
+    });
+    const body = (await res.json()) as { charged?: unknown };
+    assert.equal(res.status, 402, kind);
+    assert.equal(body.charged, false, kind);
+    assert.equal(calls.settle, 0, kind);
+  }
 });
 
 for (const kind of ["keyed", "keyless"] as const) {
