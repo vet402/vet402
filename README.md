@@ -127,7 +127,7 @@ GRAPH_API_KEY=… node examples/ethonline-2026-demo/src/run.ts judge https://kro
 
 - Line 2 prints one table, one exit code per step, and `unset`s every key before it starts — a green run is proof that none is needed.
 - Line 3 reads the seller's real 402 challenge, vet402's `/decision` and The Graph's x402 Base subgraph (`_meta.block.number`, live) side by side, then prints `verdict: ALLOW|REFUSE`, `reason_codes[]`, `signed: false`. Dry run — the signing module is never loaded. About 4 s.
-- Keys: one free Graph key from <https://thegraph.com/studio> → *API Keys*. `/decision` answers key-less (10/min per IP); nothing else is required.
+- Keys: one free Graph key from <https://thegraph.com/studio> → *API Keys*. `/decision` answers key-less (60/min per IP); nothing else is required.
 - Everything else a judge can run, in dependency order, with the recorded output: [`SKILL.md`](./SKILL.md).
 - **Continuity Track boundary** — what predates the hackathon window, what does not, and the git commands that separate them: [`docs/ethonline-2026/README_CONTINUITY_SECTION.md`](./docs/ethonline-2026/README_CONTINUITY_SECTION.md).
 - **Language.** Source comments are written in Japanese, my working language; commit subjects are Japanese, and **the rule from 20:00 JST on 2026-09-08 is to write new ones in English** (`docs/ethonline-2026/GIT_RULES.md`) — a rule going forward, not a property of the log behind it. It took effect mid-evening, not at the start of that day, and work already in flight kept landing in Japanese for a few commits after. Nothing is rewritten to tidy this up, so count it rather than take my word: `TZ=Asia/Tokyo git log origin/main --since='2026-09-08 20:00:00 +0900' --pretty=%s`. The English route through the work is [`SKILL.md`](./SKILL.md), [`AI_USAGE.md`](./AI_USAGE.md) and [`docs/ethonline-2026/CHANGED_FILES.md`](./docs/ethonline-2026/CHANGED_FILES.md). **Seven** source files carry an English header above the Japanese one — the SDK's decision and payment path, the MCP bridge, and the two example front-ends: `packages/sdk/src/pay-or-refuse.ts`, `packages/sdk/src/subgraph-evidence.ts`, `packages/sdk/src/x402-pay.ts`, `packages/mcp-server/src/pay-if-trusted.ts`, `examples/ethonline-2026-demo/src/run.ts`, `examples/ethonline-2026-demo/src/render.ts`, `examples/ethonline-2026-ab/src/mcp.mjs`. Count them yourself: `grep -rln "English header for judges" packages/ examples/ | grep -v dist`.
@@ -209,7 +209,7 @@ npm i @vet402/mcp-server   # MCP tools for Cursor / Claude Desktop
 import { createVouchClient } from "@vet402/sdk";
 ```
 
-Get a free API key at <https://vet402.com/signup> (1,000 lookups/month, no card required).
+Get a free API key at <https://vet402.com/signup> (3,000 lookups/month, no card required).
 
 ## Verification levels
 
@@ -222,7 +222,7 @@ A result never moves up a level: an L0 probe cannot report settlement, and an L3
 | L2 | Conformance — does the response match the seller's own declaration? | Purchase + machine diff | conform / mismatch / undeclared / not_checked |
 | L3 | Quality — is the content any good? | Not built | none |
 
-The 0–100 trust score this API returns today (banded `ALLOW` / `WARN` / `BLOCK`) predates these levels. It stays available to API and SDK callers during the transition, and is never reported as an L0–L2 result. Methodology: <https://vet402.com/#methodology>.
+The 0–100 trust score (banded `ALLOW` / `WARN` / `BLOCK`) predates these levels. vet402 deprecated it in September 2026. The API still returns it to API and SDK callers, and it is never reported as an L0–L2 result. Methodology: <https://vet402.com/#methodology>.
 
 Since 2026-09-02 (product spec v1.0), the canonical integration is `GET /api/v1/resources/{resource_id}/decision`: the L0–L2 facts and the `ALLOW` / `WARN` / `BLOCK` recommendation arrive in the same document, with `reason_codes`, `freshness`, `evidence` and the `rules_version` that produced it. `GET /api/v1/resolve?q=<url|domain|address|tx>` turns whatever you hold into the §5 object ids. The score endpoints remain as a thin compatibility layer.
 
@@ -350,7 +350,7 @@ API keys are stored as SHA-256 hashes. Monthly quotas are enforced **per owner**
 
 | Plan | Monthly limit |
 |---|---|
-| free | 1,000 |
+| free | 3,000 |
 | pro | 50,000 |
 | scale | 500,000 |
 
