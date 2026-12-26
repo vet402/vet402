@@ -10104,6 +10104,7 @@
                             "type": "integer"
                           },
                           "price_usd": {
+                            "description": "Catalog listed price in US dollars. null on a row for a paid chain other than the listing chain.",
                             "nullable": true,
                             "type": "number"
                           },
@@ -11068,6 +11069,7 @@
                             "type": "object"
                           },
                           "price_usd": {
+                            "description": "Catalog listed price in US dollars. null on a row for a paid chain other than the listing chain.",
                             "nullable": true,
                             "type": "number"
                           },

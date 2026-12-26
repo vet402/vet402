@@ -1,4 +1,4 @@
-# 2026-12-27 chain-counts
+## 2026-12-27 chain-counts
 
 ## What
 

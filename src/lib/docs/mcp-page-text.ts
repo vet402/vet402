@@ -28,7 +28,7 @@ export const MCP_DOCS_SETTLED_NOT_DELIVERED_FEED =
   "settled_not_delivered_30d uses the same rule as check_x402_seller delivery.settled_not_delivered: payment moved on chain with no delivery, and the count excludes vet402-side rows, rows held while HTTP outcomes stay inconclusive, and (since rules 2026-12-08.1, rate_formula v1.1-wilson95) a 202 Accepted or a paid request with no HTTP answer, where vet402 did not see the result, unless /sellers puts that row on the seller's side.";
 
 export const MCP_DOCS_FEED_INTRO =
-  "GET /api/v1/delivery/sellers.json lists active listings where vet402 made at least one signed purchase attempt in the last 30 days. Each JSON row is one listing. Rows sort by url, method and network ascending. " +
+  "GET /api/v1/delivery/sellers.json lists active listings where vet402 made at least one signed purchase attempt in the last 30 days. Each JSON row is one listing URL, method and chain vet402 paid on in that window. Rows sort by url, method and network ascending. " +
   `Pages hold at most ${DELIVERY_FEED_PAGE_SIZE.toLocaleString("en-US")} rows. Use next_cursor to continue.`;
 
 export const MCP_DOCS_FEED_STALENESS =
@@ -38,12 +38,12 @@ export const MCP_DOCS_FEED_FILTERS =
   "Filters: network (a chain id vet402 recognizes, for example eip155:8453 or solana). The network filter keeps rows whose network is that paid chain. Other filters: min_delivered (integer 0 through 100000), listed_in (bazaar, circle, mpp or operator) and cursor (continuation token). Any other query parameter returns 400.";
 
 export const MCP_DOCS_FEED_FIELD_URL =
-  "Listing URL. One row per URL, method and chain vet402 paid on in the window. When vet402 paid the same URL on several chains, add the counts of those rows. Take last_delivered_at_30d with its network, pay_to and tx from the row where it is newest.";
+  "Listing URL. One row per URL, method and chain vet402 paid on in the window. When two catalogued listings share the same URL, method and paid chain, the feed has two rows and the counts add. When vet402 paid the same URL on several chains, add the counts of those rows. Take last_delivered_at_30d with its network, pay_to and tx from the row where it is newest.";
 export const MCP_DOCS_FEED_FIELD_METHOD = "HTTP method of the listing.";
 export const MCP_DOCS_FEED_FIELD_NETWORK =
   "CAIP-2 chain vet402 paid on for this row. Counts on the row use only purchases on this chain.";
 export const MCP_DOCS_FEED_FIELD_PRICE =
-  "Listed price in dollars when the catalog holds a USDC amount with six decimal places.";
+  "Catalog listed price in US dollars when the catalog holds a USDC amount with six decimal places. null on a row for another paid chain than the listing chain.";
 export const MCP_DOCS_FEED_FIELD_LISTED_IN = "Catalog source: bazaar, circle or mpp, or operator for a seller vet402 added itself from the checked-in list src/lib/observatory/operator-listings.ts.";
 export const MCP_DOCS_FEED_FIELD_BAZAAR_PAYERS = "Bazaar quality payers in the last 30 days, or null outside Bazaar.";
 export const MCP_DOCS_FEED_FIELD_PAID = "Signed purchase attempts in the last 30 days (same window as check_x402_seller).";

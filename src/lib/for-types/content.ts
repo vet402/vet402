@@ -106,7 +106,7 @@ export const FOR_TYPE_PAGES: Record<ForTypeSlug, ForTypePage> = {
     trackEvent: "for_operators_view",
     title: "For operators: seller delivery feed",
     description:
-      "Marketplace and facilitator operators read GET /api/v1/delivery/sellers.json to list sellers vet402 measured in the last 30 days.",
+      "Marketplace and facilitator operators read GET /api/v1/delivery/sellers.json for per-chain delivery rows vet402 measured in the last 30 days.",
     h1: "For operators",
     lead: "Read GET /api/v1/delivery/sellers.json to see which listings delivered in the last 30 days.",
     codeLabel: "GET /api/v1/delivery/sellers.json",

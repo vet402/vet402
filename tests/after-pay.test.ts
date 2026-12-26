@@ -682,6 +682,17 @@ const CITE_ROW = {
   record_url: "https://vet402.com/observatory/e/b3ee6622-6208-4146-8230-db4e71e907a2",
 };
 
+test("pickDeliveryRow returns the Base row when Celo and Base rows share an endpoint", async () => {
+  const { pickDeliveryRow } = await import("@/lib/after-pay/deps");
+  const rows = [
+    { ...CITE_ROW, network: "eip155:42220", paid_attempts_30d: 5, listing_network: BASE },
+    { ...CITE_ROW, network: BASE, paid_attempts_30d: 1, listing_network: BASE },
+  ];
+  const hit = pickDeliveryRow(rows as never, { url: CITE, method: "POST", network: BASE, endpointId: CITE_ROW.endpoint_id });
+  assert.equal(hit?.network, BASE);
+  assert.equal(hit?.paid_attempts_30d, 1);
+});
+
 test("本番の読み手: 本線（accepts[0]）以外のチェーンの購入も、sellers.json と同じく window_purchase_networks で行を選ぶ", async () => {
   const { pickDeliveryRow } = await import("@/lib/after-pay/deps");
   const got = pickDeliveryRow([CITE_ROW as never], { url: CITE, method: "POST", network: XLM, endpointId: null }) as { endpoint_id: string } | null;

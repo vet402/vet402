@@ -40,7 +40,7 @@ Each `delivery` property is the camelCase name of the matching public row column
 | `recordUrl` | `record_url` |
 | `network` | `network` |
 
-Price, listing source, and Bazaar payer counts stay on `sellers.json` only. The delivery object does not repeat them.
+Price, listing source, and Bazaar payer counts stay on `sellers.json` only. The delivery object does not repeat them. On `sellers.json`, `price_usd` is the catalog listed price and is null on a row for a paid chain other than the listing chain.
 
 ## URL and method matching
 

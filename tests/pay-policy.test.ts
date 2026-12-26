@@ -150,6 +150,18 @@ test("buildPayPolicy: failed-only seller host is omitted", () => {
   assert.equal(hosts.some((h) => h.includes("bad-only")), false);
 });
 
+test("buildPayPolicy: policy_allows on each row stay on that paid chain", () => {
+  const snap = snapshotFixture();
+  const solRow = snap.rows.find((r) => r.host === "sol.example")!;
+  const baseRows = snap.rows.filter((r) => r.host === "good.example");
+  assert.equal(solRow.policy_allows.length, 1);
+  assert.match(solRow.policy_allows[0]!.network, /solana/);
+  assert.equal(baseRows.every((r) => r.policy_allows.every((a) => a.network === "eip155:8453")), true);
+  const solOnly = buildPayPolicyIntent(snap, { network: "solana", minDelivered: null, maxAmountUsd: null });
+  assert.equal(solOnly.allow_count, 1);
+  assert.match(solOnly.allow[0]!.pay_to, /7xKX/);
+});
+
 test("buildPayPolicy: min_delivered and network filters", () => {
   const base = buildPayPolicyIntent(snapshotFixture(), { network: null, minDelivered: 2, maxAmountUsd: null });
   assert.equal(base.allow_count, 1);

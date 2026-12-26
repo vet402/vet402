@@ -99,7 +99,7 @@ async function listingsByPayee(payeeId: string): Promise<AfterPayCandidate[]> {
 
 /**
  * sellers.json と同じ絞り方（rowMatchesNetwork: 行の払ったチェーン）で、同じ URL・method の行を選ぶ。
- * 照合に当たった行（endpointId）を先に、次に払ったチェーンが一致する行を選ぶ。どれも無ければ null（掲載中の記録の中に無い）。
+ * 払ったチェーンが一致する行だけを候補にし、その中で endpointId が一致する行を返す。無ければそのチェーンの先頭。どれも無ければ null。
  */
 export function pickDeliveryRow(rows: readonly DeliveryFeedRow[], q: AfterPayDeliveryQuery): DeliveryFeedRow | null {
   const c = canonicalUrl(q.url);

@@ -246,7 +246,7 @@ function windowSignedPurchaseNetworks(pRows: Record<string, unknown>[]): string[
   const nets = new Set<string>();
   for (const r of pRows) {
     if (!SIGNED_STATUSES.has(String(r.status))) continue;
-    const c = canonicalFeedPurchaseChain(str(r.purchase_network) ?? str(r.network));
+    const c = canonicalFeedPurchaseChain(str(r.purchase_network));
     if (c !== null) nets.add(c);
   }
   return [...nets];
@@ -260,7 +260,7 @@ export function canonicalFeedPurchaseChain(raw: string | null | undefined): stri
 }
 
 function purchaseChainFromRow(r: Record<string, unknown>): string | null {
-  return canonicalFeedPurchaseChain(str(r.purchase_network) ?? str(r.network));
+  return canonicalFeedPurchaseChain(str(r.purchase_network));
 }
 
 /** 署名済み購入のあるチェーン（窓内）。1 出品あたり 1 行ずつ数える。 */
@@ -278,11 +278,24 @@ export function feedRowChainKeys(pRows: readonly Record<string, unknown>[]): (st
   return out;
 }
 
+/** 行の払ったチェーンと掲載チェーンが一致するときだけ catalog から price_usd を出す。 */
+export function deliveryFeedRowPriceUsd(
+  chainKey: string | null,
+  listingNetwork: string | null,
+  priceAmount: string | null,
+  priceAsset: string | null,
+  listingRaw: string | null,
+): number | null {
+  return chainKey !== null && chainKey === listingNetwork
+    ? feedPriceUsd(priceAmount, priceAsset, listingRaw)
+    : null;
+}
+
 function purchaseRowsForFeedChain(pRows: readonly Record<string, unknown>[], chain: string | null): Record<string, unknown>[] {
   return pRows.filter((r) => {
     const c = purchaseChainFromRow(r);
     if (chain === null) return c === null;
-    return c !== null && c.toLowerCase() === chain.toLowerCase();
+    return c === chain;
   });
 }
 
@@ -292,7 +305,7 @@ function purchaseInputsForFeedChain(
   sides: RecordSides | null | undefined,
 ): PurchaseInput[] {
   return purchaseRowsForFeedChain(pRows, chain).map((r) =>
-    purchaseInputFromL1WindowRow({ ...r, network: str(r.purchase_network) ?? str(r.network) }, sides),
+    purchaseInputFromL1WindowRow({ ...r, network: str(r.purchase_network) }, sides),
   );
 }
 
@@ -366,6 +379,7 @@ export async function readDeliverySellersFeedSnapshot(db: Db): Promise<DeliveryF
     const host = hostFromListingUrl(resourceUrl);
     const recordUrl = `https://vet402.com/observatory/e/${endpointId}`;
     for (const chainKey of feedRowChainKeys(pRows)) {
+      if (chainKey === null) continue;
       const chainRows = purchaseRowsForFeedChain(pRows, chainKey);
       const counts = l1CountsOf(purchaseInputsForFeedChain(pRows, chainKey, sides), countInput(meta));
       if (counts.paid_attempts === 0) continue;
@@ -375,7 +389,7 @@ export async function readDeliverySellersFeedSnapshot(db: Db): Promise<DeliveryF
         method: String(meta.method),
         network: chainKey,
         listing_network: listingNetwork,
-        price_usd: feedPriceUsd(str(meta.price_amount), str(meta.price_asset), chainKey ?? listingRaw),
+        price_usd: deliveryFeedRowPriceUsd(chainKey, listingNetwork, str(meta.price_amount), str(meta.price_asset), listingRaw),
         listed_in: listed,
         bazaar_payers_30d: bazaarPayers,
         paid_attempts_30d: counts.paid_attempts,

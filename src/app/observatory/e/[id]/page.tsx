@@ -481,13 +481,14 @@ export default async function ObservatoryEndpointPage({ params, searchParams }: 
                 settled は転送の確認、delivered は応答の到着で、別の事実である。
                 api.exa.ai/search は settled 10 件のうち 2xx が 0 件だった。 */}
             <p className="doc-p">
-              <strong>All chains</strong>, full history on this listing (every row in the table below, not only the last{" "}
-              {L1_WINDOW_DAYS} days). The verdict card above counts paid calls in the last {L1_WINDOW_DAYS} days on all
-              chains.{" "}
+              <strong>All chains</strong>, full history on this listing, not only the last {L1_WINDOW_DAYS} days and not
+              one chain. The verdict card above counts paid calls in the last {L1_WINDOW_DAYS} days on all chains. The
+              purchase table below is full history on all chains, one line per purchase. The settled and delivered
+              sentence after this paragraph uses the same full history as the table.{" "}
               <Link href="/api/v1/delivery/sellers.json" className="underline">
                 sellers.json
               </Link>{" "}
-              lists one row per chain vet402 paid on in that window.
+              is the last {L1_WINDOW_DAYS} days, one row per chain vet402 paid on.
             </p>
             <p className="doc-p">
               {/* 2026-09-29 第6巡: 「receipt」は売り手の受領証（PAYMENT-RESPONSE）の意味だけにする。settled の行には
