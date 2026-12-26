@@ -42,6 +42,7 @@ function snapshotFixture(): DeliveryFeedSnapshot {
         last_delivered_pay_to_30d: null,
         last_delivered_tx_30d: null,
         record_url: "https://vet402.com/observatory/e/ep-delivered",
+        listing_network: "eip155:8453",
         window_purchase_networks: ["eip155:8453"],
         host: "good.example",
         policy_allows: [
@@ -65,6 +66,7 @@ function snapshotFixture(): DeliveryFeedSnapshot {
         last_delivered_pay_to_30d: null,
         last_delivered_tx_30d: null,
         record_url: "https://vet402.com/observatory/e/ep-failed-only",
+        listing_network: "eip155:8453",
         window_purchase_networks: ["eip155:8453"],
         host: "bad-only.example",
         policy_allows: [],
@@ -86,6 +88,7 @@ function snapshotFixture(): DeliveryFeedSnapshot {
         last_delivered_pay_to_30d: null,
         last_delivered_tx_30d: null,
         record_url: "https://vet402.com/observatory/e/ep-other-chain",
+        listing_network: "eip155:8453",
         window_purchase_networks: ["solana:5eykt4usfv8p8njdtrepy1vzqkqzkvdp"],
         host: "sol.example",
         policy_allows: [

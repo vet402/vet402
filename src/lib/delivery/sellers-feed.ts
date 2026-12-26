@@ -13,7 +13,7 @@ import {
   purchaseInputFromL1WindowRow,
 } from "@/lib/decision/l1-window-purchases";
 import { toCaip2, networkFilterIds } from "@/lib/observatory/chains";
-import { buildRecordSides } from "@/lib/sellers/board";
+import { buildRecordSides, type RecordSides } from "@/lib/sellers/board";
 import { toIsoUtc } from "@/lib/util/iso-utc";
 import { listingDeclaredSchemaMinSql, toRowFacts } from "@/lib/sellers/reader";
 import { feedListedIn, type FeedListedIn } from "./listed-in";
@@ -32,6 +32,7 @@ export const DELIVERY_FEED_METHOD_URL = "https://vet402.com/observatory/methodol
 export const DELIVERY_FEED_LICENSE = "CC-BY-4.0";
 export const DELIVERY_FEED_LICENSE_URL = "https://creativecommons.org/licenses/by/4.0/";
 
+// 外の読み手がいる。変える前に知らせる（last_delivered_* 4 欄・url・method・record_url）。
 export const DELIVERY_FEED_PUBLIC_ROW_KEYS = [
   "url",
   "method",
@@ -70,6 +71,8 @@ export type DeliveryFeedRow = {
   last_delivered_pay_to_30d: string | null;
   last_delivered_tx_30d: string | null;
   record_url: string;
+  /** Bazaar の行選択・説明用。掲載のチェーン。公開 JSON には出さない。 */
+  listing_network: string | null;
   /** 絞り込み用。公開 JSON には出さない。 */
   window_purchase_networks: string[];
   /** policy 書き出し用。公開 JSON には出さない。 */
@@ -77,7 +80,10 @@ export type DeliveryFeedRow = {
   policy_allows: { pay_to: string; network: string; max_amount_units: string; asset: string | null }[];
 };
 
-export type DeliveryFeedPublicRow = Omit<DeliveryFeedRow, "endpoint_id" | "window_purchase_networks" | "host" | "policy_allows"> & {
+export type DeliveryFeedPublicRow = Omit<
+  DeliveryFeedRow,
+  "endpoint_id" | "listing_network" | "window_purchase_networks" | "host" | "policy_allows"
+> & {
   /** 95% Wilson 下限（bps）。settled（delivered + settled_not_delivered）が 0 なら null。式は rate_formula。 */
   delivery_rate_lower_bps_30d: number | null;
   delivery_rate_band_30d: DeliveryRateBand;
@@ -240,11 +246,54 @@ function windowSignedPurchaseNetworks(pRows: Record<string, unknown>[]): string[
   const nets = new Set<string>();
   for (const r of pRows) {
     if (!SIGNED_STATUSES.has(String(r.status))) continue;
-    const raw = str(r.purchase_network);
-    if (raw === null) continue;
-    nets.add(toCaip2(raw) ?? raw);
+    const c = canonicalFeedPurchaseChain(str(r.purchase_network) ?? str(r.network));
+    if (c !== null) nets.add(c);
   }
   return [...nets];
+}
+
+/** 窓の購入行から払ったチェーン（CAIP-2）。旧い綴りは toCaip2 で揃える。 */
+export function canonicalFeedPurchaseChain(raw: string | null | undefined): string | null {
+  const s = str(raw);
+  if (s === null) return null;
+  return toCaip2(s) ?? s;
+}
+
+function purchaseChainFromRow(r: Record<string, unknown>): string | null {
+  return canonicalFeedPurchaseChain(str(r.purchase_network) ?? str(r.network));
+}
+
+/** 署名済み購入のあるチェーン（窓内）。1 出品あたり 1 行ずつ数える。 */
+export function feedRowChainKeys(pRows: readonly Record<string, unknown>[]): (string | null)[] {
+  const nets = new Set<string>();
+  let nullChain = false;
+  for (const r of pRows) {
+    if (!SIGNED_STATUSES.has(String(r.status))) continue;
+    const c = purchaseChainFromRow(r);
+    if (c === null) nullChain = true;
+    else nets.add(c);
+  }
+  const out: (string | null)[] = [...nets].sort((a, b) => a.localeCompare(b));
+  if (nullChain) out.push(null);
+  return out;
+}
+
+function purchaseRowsForFeedChain(pRows: readonly Record<string, unknown>[], chain: string | null): Record<string, unknown>[] {
+  return pRows.filter((r) => {
+    const c = purchaseChainFromRow(r);
+    if (chain === null) return c === null;
+    return c !== null && c.toLowerCase() === chain.toLowerCase();
+  });
+}
+
+function purchaseInputsForFeedChain(
+  pRows: readonly Record<string, unknown>[],
+  chain: string | null,
+  sides: RecordSides | null | undefined,
+): PurchaseInput[] {
+  return purchaseRowsForFeedChain(pRows, chain).map((r) =>
+    purchaseInputFromL1WindowRow({ ...r, network: str(r.purchase_network) ?? str(r.network) }, sides),
+  );
 }
 
 /** pg テスト: 窓 SQL 経路の PurchaseInput（sellerView 付き）。 */
@@ -296,60 +345,64 @@ export async function readDeliverySellersFeedSnapshot(db: Db): Promise<DeliveryF
       },
     ),
   );
+  const countInput = (meta: Record<string, unknown>) => ({
+    declaredSchema: asRecord(meta.declared_schema_min),
+    method: str(meta.method),
+    declaredInput: asRecord(meta.declared_input),
+  });
   for (const { meta, purchases: pRows } of entries) {
     const endpointId = String(meta.endpoint_id);
     const sides = sidesMap.get(endpointId);
-    const purchases: PurchaseInput[] = pRows.map((r) => purchaseInputFromL1WindowRow(r, sides));
-    const counts = l1CountsOf(purchases, {
-      declaredSchema: asRecord(meta.declared_schema_min),
-      method: str(meta.method),
-      declaredInput: asRecord(meta.declared_input),
-    });
-    if (counts.paid_attempts === 0) continue;
     const source = String(meta.source);
     const listed = feedListedIn(source);
     const quality = meta.quality_payers_30d;
     const bazaarPayers =
       listed === "bazaar" ? (quality == null || quality === "" ? null : Number(quality)) : null;
-    const netRaw = str(meta.network);
+    const listingRaw = str(meta.network);
+    const listingNetwork = listingRaw === null ? null : (toCaip2(listingRaw) ?? listingRaw);
     const resourceUrl = String(meta.resource_url);
-    const purchaseNetwork = (r: Record<string, unknown>) => {
-      const raw = str(r.purchase_network) ?? str(r.network);
-      return raw === null ? null : (toCaip2(raw) ?? raw);
-    };
-    rows.push({
-      endpoint_id: endpointId,
-      url: resourceUrl,
-      method: String(meta.method),
-      network: netRaw === null ? null : (toCaip2(netRaw) ?? netRaw),
-      price_usd: feedPriceUsd(str(meta.price_amount), str(meta.price_asset), str(meta.network)),
-      listed_in: listed,
-      bazaar_payers_30d: bazaarPayers,
-      paid_attempts_30d: counts.paid_attempts,
-      delivered_30d: counts.delivered,
-      settled_not_delivered_30d: counts.settled_not_delivered,
-      last_attempt_at_30d: counts.last_attempt_at_in_window,
-      last_delivered_at_30d: counts.last_delivered_at,
-      ...lastDeliveredPurchaseOf(pRows, counts.last_delivered_at),
-      record_url: `https://vet402.com/observatory/e/${endpointId}`,
-      window_purchase_networks: windowSignedPurchaseNetworks(pRows),
-      host: hostFromListingUrl(resourceUrl),
-      policy_allows: policyAllowsFromDeliveredRows(pRows, isDeliveredPurchaseRow, purchaseNetwork),
-    });
+    const purchaseNetwork = (r: Record<string, unknown>) => purchaseChainFromRow(r);
+    const windowNets = windowSignedPurchaseNetworks(pRows);
+    const host = hostFromListingUrl(resourceUrl);
+    const recordUrl = `https://vet402.com/observatory/e/${endpointId}`;
+    for (const chainKey of feedRowChainKeys(pRows)) {
+      const chainRows = purchaseRowsForFeedChain(pRows, chainKey);
+      const counts = l1CountsOf(purchaseInputsForFeedChain(pRows, chainKey, sides), countInput(meta));
+      if (counts.paid_attempts === 0) continue;
+      rows.push({
+        endpoint_id: endpointId,
+        url: resourceUrl,
+        method: String(meta.method),
+        network: chainKey,
+        listing_network: listingNetwork,
+        price_usd: feedPriceUsd(str(meta.price_amount), str(meta.price_asset), chainKey ?? listingRaw),
+        listed_in: listed,
+        bazaar_payers_30d: bazaarPayers,
+        paid_attempts_30d: counts.paid_attempts,
+        delivered_30d: counts.delivered,
+        settled_not_delivered_30d: counts.settled_not_delivered,
+        last_attempt_at_30d: counts.last_attempt_at_in_window,
+        last_delivered_at_30d: counts.last_delivered_at,
+        ...lastDeliveredPurchaseOf(chainRows, counts.last_delivered_at),
+        record_url: recordUrl,
+        window_purchase_networks: windowNets,
+        host,
+        policy_allows: policyAllowsFromDeliveredRows(chainRows, isDeliveredPurchaseRow, purchaseNetwork),
+      });
+    }
   }
 
   rows.sort((a, b) => compareFeedRows(a, b));
   return { as_of: asOf, rows };
 }
 
-/** sellers.json の network 絞り込み（掲載の網か、窓の中の購入の網）。after-pay も同じ規則で読む。 */
+/** sellers.json の network 絞り込み（行の払ったチェーン）。after-pay も同じ規則で読む。 */
 export function rowMatchesNetwork(row: DeliveryFeedRow, network: string): boolean {
   const ids = networkFilterIds(network);
   if (ids.length === 0) return false;
   const lower = ids.map((id) => id.toLowerCase());
-  const catalog = (row.network ?? "").toLowerCase();
-  if (lower.some((id) => id === catalog)) return true;
-  return row.window_purchase_networks.some((p) => lower.includes(p.toLowerCase()));
+  const paid = (row.network ?? "").toLowerCase();
+  return lower.some((id) => id === paid);
 }
 
 function filterRows(all: DeliveryFeedRow[], query: DeliverySellersQuery): DeliveryFeedRow[] {
@@ -388,6 +441,7 @@ function feedRowAfterCursor(r: DeliveryFeedRow, cursor: { url: string; method: s
 export function deliveryFeedPublicRow(row: DeliveryFeedRow): DeliveryFeedPublicRow {
   const {
     endpoint_id: _id,
+    listing_network: _listingNet,
     window_purchase_networks: _purchaseNets,
     host: _host,
     policy_allows: _policy,

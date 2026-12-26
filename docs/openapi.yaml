@@ -1800,14 +1800,14 @@ paths:
     get:
       operationId: getDeliverySellersFeed
       tags: [Observatory]
-      summary: "Delivery feed: one row per active listing vet402 paid in the last 30 days (JSON)"
+      summary: "Delivery feed: one row per URL, method and chain vet402 paid on (JSON)"
       description: |
         Key-less JSON feed of active listings with at least one signed purchase attempt in
-        the last 30 days. Rows sort by url, method and network ascending. Up to 2,000 rows
-        per page; use next_cursor to continue. License CC-BY-4.0 (`x-vet402-license`, `Link`
-        rel=license and rel=describedby). Filters: `network` (chain id vet402 recognizes;
-        keeps rows whose catalog network matches or vet402 signed a purchase on that chain
-        in the window), `min_delivered` (0 to 100000), `listed_in` (`bazaar`, `circle`, `mpp`,
+        the last 30 days. One row per URL, method and chain vet402 paid on in the window.
+        Rows sort by url, method and network ascending. Up to 2,000 rows per page; use
+        next_cursor to continue. License CC-BY-4.0 (`x-vet402-license`, `Link` rel=license
+        and rel=describedby). Filters: `network` (chain id vet402 recognizes; keeps rows whose
+        `network` is that paid chain), `min_delivered` (0 to 100000), `listed_in` (`bazaar`, `circle`, `mpp`,
         `operator`) and `cursor`. Besides the catalogs it reads, vet402 also measures a short
         checked-in list of sellers it adds itself (src/lib/observatory/operator-listings.ts in the
         vet402 repository, `listed_in` `operator`); each entry names its reason and date, and
@@ -1821,8 +1821,7 @@ paths:
           schema: { type: string }
           description: >-
             CAIP-2 chain id vet402 recognizes (for example `eip155:8453`). Keeps rows whose
-            catalog network matches or vet402 signed a purchase on that chain in the window.
-            Row `network` is still the catalog listing network. An unrecognized value is
+            `network` is that chain (the chain vet402 paid on for the row). An unrecognized value is
             400 invalid_network.
         - in: query
           name: min_delivered
@@ -1868,7 +1867,7 @@ paths:
                         network:
                           type: string
                           nullable: true
-                          description: CAIP-2 catalog listing network, not the payment chain vet402 used.
+                          description: CAIP-2 chain vet402 paid on for this row. Counts on the row use only purchases on this chain.
                         price_usd: { type: number, nullable: true }
                         listed_in: { type: string, nullable: true }
                         bazaar_payers_30d: { type: integer, nullable: true }
@@ -1880,7 +1879,7 @@ paths:
                         last_delivered_network_30d:
                           type: string
                           nullable: true
-                          description: CAIP-2 chain on which vet402 paid the purchase named by last_delivered_at_30d. It can differ from network, which is the chain of the catalog listing. Null when that row has no delivery, or when the chain, recipient or transaction of that purchase is missing.
+                          description: CAIP-2 chain on which vet402 paid the purchase named by last_delivered_at_30d. It matches `network` when that purchase exists. Null when that row has no delivery, or when the chain, recipient or transaction of that purchase is missing.
                         last_delivered_pay_to_30d:
                           type: string
                           nullable: true

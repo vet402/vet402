@@ -50,10 +50,10 @@ Lookups canonicalize the Bazaar `resource` URL with the same rules vet402 uses t
 
 ## Network when several feed rows share URL and method
 
-Feed rows are keyed by canonical URL and method. Multiple networks for the same pair appear as separate rows in `sellers.json`.
+Feed rows are keyed by canonical URL, method and the chain vet402 paid on (`network`). Multiple paid chains for the same URL and method appear as separate rows in `sellers.json`. Row counts use only purchases on that chain.
 
-- **Annotate:** vet402 reads the Bazaar item primary accept network (`accepts[0].network`, same as catalog import) and picks the feed row whose `network` matches it. If nothing matches, vet402 picks the first row in the same sort order as `sellers.json` (`url`, then `method`, then `network`, then `endpoint_id`).
-- **By resource:** there is no network query parameter today. When several rows match URL and method, vet402 returns the first row in that same sort order.
+- **Annotate:** vet402 reads the Bazaar item primary accept network (`accepts[0].network`, same as catalog import) and picks the feed row whose `network` matches it. If nothing matches, vet402 picks the row whose `network` matches the catalog listing network. If still nothing matches, vet402 picks the row with the newest `last_attempt_at_30d`.
+- **By resource:** there is no network query parameter today. When several rows match URL and method, vet402 uses the same pick order as annotate (listing network, then newest attempt).
 
 ## HTTP APIs
 
