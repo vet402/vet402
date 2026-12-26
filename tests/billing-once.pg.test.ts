@@ -573,6 +573,8 @@ if (!TEST_DB) {
       data: ++reads === 1 ? [] : [proSub("sub_new")],
       has_more: false,
     });
+    // Stripe は、終わった契約も番号で読める。
+    (client.subscriptions as unknown as { retrieve: (id: string) => Promise<unknown> }).retrieve = async (id) => ({ ...proSub(id), status: "canceled" });
     const out = await hook(client, deleted(customerId, "sub_old"), "customer.subscription.deleted");
     assert.equal(out.status, 200);
     assert.deepEqual(await readBilling(userId), { plan: "pro", customer: customerId, subscription: "sub_new", keys: "pro" });
@@ -631,6 +633,30 @@ if (!TEST_DB) {
       assert.deepEqual(await readBilling(userId), { ...want, customer: customerId }, name);
     }
   });
+
+  for (const type of ["customer.subscription.updated", "invoice.payment_failed"] as const) {
+    test(`webhook（${type}）: 一覧にまだ無い今のイベントの契約も、番号で読んでから決める`, async () => {
+      const event = (customerId: string) =>
+        type === "invoice.payment_failed"
+          ? { id: `in_${randomUUID()}`, object: "invoice", customer: customerId, parent: { subscription_details: { subscription: "sub_new" } } }
+          : { ...proSub("sub_new"), object: "subscription", customer: customerId };
+      for (const stored of [null, "sub_old"]) {
+        const { userId, customerId } = await seedAccount("free", stored);
+        await addKey(userId, "free");
+        const client = stripeMock({ customerId, subscriptions: [], sessions: [] });
+        const subs = client.subscriptions as unknown as { retrieve: (id: string) => Promise<unknown> };
+        subs.retrieve = async (id) => {
+          if (id === "sub_new") throw new Error("stripe down");
+          return { ...proSub(id), status: "canceled" };
+        };
+        assert.equal((await hook(client, event(customerId), type)).status, 500, `${stored}: 読めない`);
+        assert.deepEqual(await readBilling(userId), { plan: "free", customer: customerId, subscription: stored, keys: "free" });
+        subs.retrieve = async (id) => (id === "sub_new" ? proSub(id) : { ...proSub(id), status: "canceled" });
+        assert.equal((await hook(client, event(customerId), type)).status, 200, `${stored}: 読めた`);
+        assert.deepEqual(await readBilling(userId), { plan: "pro", customer: customerId, subscription: "sub_new", keys: "pro" });
+      }
+    });
+  }
 
   test("webhook: Pro でも Scale でもない価格の契約 → 口座を変えずに 500 と記録", async () => {
     const { userId, customerId } = await seedAccount("pro", "sub_odd");

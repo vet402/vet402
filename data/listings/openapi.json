@@ -8569,7 +8569,7 @@
             "description": "facilitator_unavailable. Send the same signature again to read the result (`charged: \"unknown\"`)."
           },
           "503": {
-            "description": "pro_keyless_not_ready, facilitator_unconfigured, settlement_unknown, or pro_grant_pending."
+            "description": "pro_keyless_not_ready, facilitator_unconfigured, settlement_unknown, pro_grant_pending, or temporarily_unavailable. Also `stripe_unreadable` and `too_slow_retry`, both with `charged: \"unknown\"`: send the same signature again after `Retry-After`."
           }
         },
         "security": [],

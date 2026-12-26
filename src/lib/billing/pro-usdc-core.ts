@@ -367,9 +367,9 @@ async function stripeProGate(c: Ctx): Promise<NextResponse | null> {
   });
 }
 
-function jsonUnknown(c: Ctx): NextResponse {
+function jsonUnknown(): NextResponse {
   return json(
-    { error: "temporarily_unavailable", charged: "unknown", detail: "Do not pay again. This payment is still being confirmed." },
+    { error: "temporarily_unavailable", charged: "unknown", detail: SAME_PRO_SIGNATURE_DETAIL },
     503,
     { "Retry-After": "2" },
   );
@@ -385,7 +385,7 @@ async function withUncharged(
     store: c.deps.store,
     key,
     response: res,
-    jsonUnknown: () => jsonUnknown(c),
+    jsonUnknown: () => jsonUnknown(),
     continueRow: (row) => continueRow(c, intake, row),
   });
 }
@@ -598,11 +598,7 @@ async function claimAndSettle(c: Ctx, intake: ReturnType<typeof intakeOf>): Prom
   const { store } = c.deps;
   c.claimAttempts = (c.claimAttempts ?? 0) + 1;
   if (c.claimAttempts > 2) {
-    return json(
-      { error: "temporarily_unavailable", charged: "unknown", detail: "Do not pay again. This payment is still being confirmed." },
-      503,
-      { "Retry-After": "2" },
-    );
+    return withUncharged(c, intake.key, intake, jsonUnknown());
   }
   const token = randomUUID();
   let claimed: Awaited<ReturnType<PaymentStore["claim"]>> = null;

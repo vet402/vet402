@@ -2629,6 +2629,42 @@ test("uncharged: 答える直前の読みで行が進んでいれば、その結
   assert.equal((await ask({ ...store, get: async () => { throw new Error("db down"); } })).charged, "unknown");
 });
 
+for (const kind of ["keyed", "keyless"] as const) {
+  test(`送る権利が続けて取れない時（${kind}）: 打ち切る前に行を読み、払い終わっていればその結果。まだなら同じ署名を送るよう案内する`, async () => {
+    for (const paidInTheEnd of [true, false]) {
+      const { header, fresh } = await settledRow(kind === "keyed" ? (paidInTheEnd ? "a1" : "a2") : paidInTheEnd ? "a3" : "a4");
+      const row = { ...fresh, apiKeyId: null } as NewAuthorization;
+      const store = createMemoryPaymentStore();
+      await store.insertReceived(row);
+      let claims = 0;
+      let readsAfterSecond = 0;
+      const crowded = {
+        ...store,
+        // 同じ署名の別の要求が、いつも先に送る権利を取る。
+        claim: async () => { claims++; return null; },
+        get: async (key: Parameters<typeof store.get>[0]) => {
+          // 2回目の読み直しまでは、行は received のまま。打ち切りの直前に、別の要求が払い終える。
+          if (claims >= 2 && ++readsAfterSecond === (kind === "keyed" ? 3 : 2) && paidInTheEnd) {
+            await store.claim(row, row.authHash, "other");
+            await store.markSending(row, "other");
+            await store.finishSettled(row, "other", { tx: TX, paymentResponse: "x", ledger: LEDGER });
+          }
+          return store.get(key);
+        },
+      };
+      const { res, calls } = await resend(kind, header, crowded, CARD_SIDES[4]!, freshState("cus_x"));
+      const body = (await res.json()) as { error?: string; charged?: unknown; detail?: string };
+      assert.equal(claims, 2, JSON.stringify(body));
+      assert.equal(calls.settle, 0);
+      if (paidInTheEnd) assert.equal(res.status, 200, JSON.stringify(body));
+      else {
+        assert.deepEqual([res.status, body.charged], [503, "unknown"], JSON.stringify(body));
+        assert.match(body.detail ?? "", /Send the same PAYMENT-SIGNATURE/);
+      }
+    }
+  });
+}
+
 test("verify の残高不足は、競争が無いとき 402 charged:false。settle は0", async () => {
   for (const kind of ["keyed", "keyless"] as const) {
     const { header } = await settledRow(kind === "keyed" ? "f8" : "f9");

@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * billing-once 変異試験（73 本。webhook と口座の行は TEST_DATABASE_URL が要る）。
+ * billing-once 変異試験（85 本。webhook と口座の行は TEST_DATABASE_URL が要る）。
  *   node scripts/test-mutations-billing-once.mjs [B01 ...]
  */
 import { readFile, writeFile } from "node:fs/promises";
@@ -601,6 +601,34 @@ const MUTATIONS = [
     file: KEYLESS,
     find: "await c.deps.store.finishPending(intake.key, token, signal.reason ?? \"settle_unknown\")",
     replace: "await c.deps.store.finishReleased(intake.key, token, signal.reason ?? \"settle_unknown\") /* MUTANT */",
+  },
+  {
+    id: "B85",
+    what: "更新と解約の webhook がイベントの契約番号を捨てる",
+    file: WEBHOOK,
+    find: "applyPlanFromStripeCustomer(customerId, undefined, stale.id)",
+    replace: "applyPlanFromStripeCustomer(customerId) /* MUTANT */",
+  },
+  {
+    id: "B86",
+    what: "請求失敗の webhook がイベントの契約番号を捨てる",
+    file: WEBHOOK,
+    find: "applyPlanFromStripeCustomer(customerId, undefined, invoiceSubscriptionId)",
+    replace: "applyPlanFromStripeCustomer(customerId, undefined, invoiceSubscriptionId && null) /* MUTANT */",
+  },
+  {
+    id: "B87",
+    what: "打ち切る時に行を読まない（鍵つき）",
+    file: CORE,
+    find: "    return withUncharged(c, intake.key, intake, jsonUnknown());\n  }\n  const token",
+    replace: "    return jsonUnknown(); /* MUTANT */\n  }\n  const token",
+  },
+  {
+    id: "B88",
+    what: "打ち切る時に行を読まない（鍵なし）",
+    file: KEYLESS,
+    find: "    return tryAgain(c, intake);\n  }\n  const token",
+    replace: "    return jsonUnknownKeyless(); /* MUTANT */\n  }\n  const token",
   },
 ];
 

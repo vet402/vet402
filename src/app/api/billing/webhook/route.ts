@@ -90,7 +90,7 @@ export async function POST(request: NextRequest) {
       const stale = event.data.object as Stripe.Subscription;
       const customerId =
         typeof stale.customer === "string" ? stale.customer : stale.customer.id;
-      const retry = await applyPlanFromStripeCustomer(customerId);
+      const retry = await applyPlanFromStripeCustomer(customerId, undefined, stale.id);
       if (retry) return retry;
       break;
     }
@@ -99,9 +99,9 @@ export async function POST(request: NextRequest) {
       const customerId =
         typeof invoice.customer === "string" ? invoice.customer : invoice.customer?.id;
       if (!customerId) break;
-      // parent.subscription_details links the failed invoice to a subscription when present.
-      void invoice.parent?.subscription_details;
-      const retry = await applyPlanFromStripeCustomer(customerId);
+      const details = invoice.parent?.subscription_details?.subscription;
+      const invoiceSubscriptionId = typeof details === "string" ? details : details?.id ?? null;
+      const retry = await applyPlanFromStripeCustomer(customerId, undefined, invoiceSubscriptionId);
       if (retry) return retry;
       break;
     }

@@ -293,7 +293,7 @@ function waitUnknown(): NextResponse {
 
 function jsonUnknownKeyless(): NextResponse {
   return json(
-    { error: "temporarily_unavailable", charged: "unknown", detail: "Do not pay again. This payment is still being confirmed." },
+    { error: "temporarily_unavailable", charged: "unknown", detail: SAME_SIGNATURE_DETAIL, key_recovery: KEY_RECOVERY },
     503,
     { "Retry-After": "2" },
   );
@@ -416,11 +416,7 @@ async function tryAgain(c: Ctx, intake: Intake): Promise<NextResponse> {
 async function claimAndSettle(c: Ctx, intake: Intake, accountId: string): Promise<NextResponse> {
   c.claimAttempts = (c.claimAttempts ?? 0) + 1;
   if (c.claimAttempts > 2) {
-    return json(
-      { error: "temporarily_unavailable", charged: "unknown", detail: "Do not pay again. This payment is still being confirmed." },
-      503,
-      { "Retry-After": "2" },
-    );
+    return tryAgain(c, intake);
   }
   const token = randomUUID();
   const validBefore = Number(intake.auth.validBefore);
