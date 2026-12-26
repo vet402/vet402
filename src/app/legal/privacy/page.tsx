@@ -210,8 +210,12 @@ export default async function PrivacyPage() {
               <code>vet402-codex/</code>,{" "}
               <code>vet402-n8n/</code>,{" "}
               <code>vet402-opencode/</code>,{" "}
-              <code>vet402-openclaw/</code> or{" "}
-              <code>vet402-solana-agent-kit/</code>{" "}
+              <code>vet402-openclaw/</code>,{" "}
+              <code>vet402-solana-agent-kit/</code>,{" "}
+              <code>vet402-crewai/</code>,{" "}
+              <code>vet402-copilot/</code>,{" "}
+              <code>vet402-cline/</code> or{" "}
+              <code>vet402-goat/</code>{" "}
               followed by a version number for the tools vet402 publishes,{" "}
               <code>innovation-lab-vet402-check/</code>,{" "}
               <code>olas-mech-vet402-check/</code>,{" "}

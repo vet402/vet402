@@ -150,6 +150,10 @@ export const DISTRIBUTED_CLIENTS = [
   "vet402-opencode",
   "vet402-openclaw",
   "vet402-solana-agent-kit",
+  "vet402-crewai",
+  "vet402-copilot",
+  "vet402-cline",
+  "vet402-goat",
 ] as const;
 /**
  * 自社の道具が名乗る UA の先頭の名前（`/`・空白・`(`・`;` の前まで）。完全一致だけ。
