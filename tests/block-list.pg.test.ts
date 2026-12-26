@@ -4,7 +4,7 @@
 // 比較では as_of・receipt・scored_at・signature_envelope を除く（helpers/block-list-golden.ts）。
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { test } from "node:test";
+import { after, test } from "node:test";
 import assert from "node:assert/strict";
 import { assertTestDatabaseIsNotProduction } from "./helpers/pg-test-guard";
 import { stableJson } from "./helpers/block-list-golden";
@@ -27,6 +27,15 @@ if (!TEST_DB) {
 
   const BATCH_KEY_ID = "11111111-1111-4111-8111-111111111111";
   const BATCH_OWNER = "22222222-2222-4222-8222-222222222222";
+
+  // CI は全部の pg の試験を 1 つの DB で順に回す。行を残すと後のファイルが落ちる。
+  after(async () => {
+    const { getDb } = await import("@/lib/db/client");
+    const { sql } = await import("drizzle-orm");
+    await getDb()!.execute(
+      sql`TRUNCATE x402_endpoints, customer_lists, x402_l1_purchases, decision_usage_daily, ip_rate_limits RESTART IDENTITY CASCADE`,
+    );
+  });
 
   async function seedBatchKey(db: NonNullable<Awaited<ReturnType<typeof import("@/lib/db/client").getDb>>>) {
     const schema = await import("@/lib/db/schema");
@@ -1537,5 +1546,174 @@ if (!TEST_DB) {
     assert.equal(seller.recommendation, "BLOCK");
     assert.deepEqual((seller.alternatives ?? []).map((a) => a.resourceUrl), [keptUrl]);
     __setCheckSellerCacheForTests(null);
+  });
+
+  test("keyed routes: the caller's key is awaited only when a wallet is on a list, and a listed wallet is never answered without it", async () => {
+    const { getDb } = await import("@/lib/db/client");
+    const schema = await import("@/lib/db/schema");
+    const { NextRequest } = await import("next/server");
+    const { invalidateDecisionCache } = await import("@/lib/decision/decide");
+    const { __setCheckSellerCacheForTests, __resetCheckSellerLatencyHelpersForTests } = await import(
+      "@/lib/api/check-seller-cache"
+    );
+    const { handleKeylessCheckRoute, setResolveApiKeyAttemptOverrideForTest } = await import("@/lib/api/keyless-check-route");
+    const { handlePresign } = await import("@/lib/api/presign-handler");
+    const { setAfterResponseSchedulerForTest } = await import("@/lib/util/after-response");
+    type Attempt = import("@/lib/keyless-daily/gate").ApiKeyAttempt;
+    const OTHER_KEY = "33333333-3333-4333-8333-333333333333";
+    const OTHER_OWNER = "44444444-4444-4444-8444-444444444444";
+    const db = getDb()!;
+    const { sql } = await import("drizzle-orm");
+    const valid: Attempt = { kind: "valid", ctx: { apiKeyId: BATCH_KEY_ID, ownerId: BATCH_OWNER, plan: "pro" } };
+    const unread: Attempt = { kind: "unavailable", storeUnread: true };
+    const throttled: Attempt = { kind: "unavailable", storeUnread: false };
+    const SLOW_MS = 1500;
+    let ip = 0;
+    const ask = async (mouth: "check" | "presign", listedBy: string | null | "nobody", attempt: Attempt, slow = false) => {
+      await seedListing(db);
+      await seedBatchKey(db);
+      await db.execute(sql`DELETE FROM api_keys WHERE id = ${OTHER_KEY}::uuid`);
+      await db.execute(sql`DELETE FROM accounts WHERE id = ${OTHER_OWNER}::uuid`);
+      await db.insert(schema.accounts).values({ id: OTHER_OWNER, email: "other@example.com", plan: "pro" });
+      await db.insert(schema.apiKeys).values({ id: OTHER_KEY, userId: OTHER_OWNER, keyHash: "other-hash", plan: "pro", ownerRelation: "external" });
+      if (listedBy !== "nobody") {
+        await db.insert(schema.customerLists).values({ apiKeyId: listedBy, wallet: PAY, listType: "blacklist" });
+      }
+      invalidateDecisionCache();
+      __resetCheckSellerLatencyHelpersForTests();
+      __setCheckSellerCacheForTests(passthroughCache);
+      setAfterResponseSchedulerForTest(() => {});
+      setResolveApiKeyAttemptOverrideForTest(async () => {
+        if (slow) await new Promise((r) => setTimeout(r, SLOW_MS));
+        return attempt;
+      });
+      const headers = {
+        "content-type": "application/json",
+        "x-forwarded-for": `198.51.100.${++ip}`,
+        authorization: "Bearer vouch_live_test",
+      };
+      try {
+        const started = performance.now();
+        const res =
+          mouth === "check"
+            ? await handleKeylessCheckRoute(
+                new NextRequest(`https://vet402.com/api/v1/check?url=${encodeURIComponent(URL)}`, { headers }),
+                "rest:check",
+              )
+            : await handleKeylessCheckRoute(
+                new NextRequest("https://vet402.com/api/v1/check/presign", {
+                  method: "POST",
+                  headers,
+                  body: JSON.stringify({
+                    url: URL,
+                    challenge: {
+                      x402Version: 1,
+                      accepts: [{ scheme: "exact", network: "base", maxAmountRequired: "1000", resource: URL, payTo: PAY, asset: "0x833589fcd6edb6e08f4c7c32d4f71b54bda02913" }],
+                    },
+                  }),
+                }),
+                "rest:presign",
+                (r, deps) => handlePresign(r, deps),
+              );
+        const waitedMs = performance.now() - started;
+        const body = (await res.json()) as { recommendation?: string; reason_codes?: string[] };
+        return { status: res.status, blocked: body.recommendation === "BLOCK" && body.reason_codes?.includes("operator_blacklist") === true, waitedMs };
+      } finally {
+        setResolveApiKeyAttemptOverrideForTest(null);
+        setAfterResponseSchedulerForTest(null);
+        __setCheckSellerCacheForTests(null);
+      }
+    };
+    for (const mouth of ["check", "presign"] as const) {
+      const rows: Array<[string, string | null, Attempt, number, boolean]> = [
+        ["own list", BATCH_KEY_ID, valid, 200, true],
+        ["another account's list", OTHER_KEY, valid, 200, false],
+        ["operator list", null, valid, 200, true],
+        ["operator list, wrong key", null, { kind: "rejected", error: new Response(null, { status: 401 }) }, 200, true],
+        ["own list, key store unread", BATCH_KEY_ID, unread, 503, false],
+        ["nobody's list, key store unread", "nobody", unread, 200, false],
+        ["a list, caller throttled for wrong keys", OTHER_KEY, throttled, 200, false],
+      ];
+      for (const [name, listedBy, attempt, status, blocked] of rows) {
+        const got = await ask(mouth, listedBy, attempt);
+        assert.equal(got.status, status, `${mouth}: ${name}`);
+        assert.equal(got.blocked, blocked, `${mouth}: ${name}`);
+      }
+    }
+    const free = await ask("presign", "nobody", valid, true);
+    assert.equal(free.status, 200);
+    assert.ok(free.waitedMs < SLOW_MS, `no list row, yet waited ${free.waitedMs}ms for the key`);
+    const listed = await ask("presign", BATCH_KEY_ID, valid, true);
+    assert.equal(listed.blocked, true, "a slow key lookup still ends in the caller's own BLOCK");
+  });
+
+  test("the list table cannot be read: no answer that says nobody lists the wallet", async () => {
+    const { anyManualListRow } = await import("@/lib/db/customer-lists");
+    const { getDb } = await import("@/lib/db/client");
+    const { sql } = await import("drizzle-orm");
+    const db = getDb()!;
+    await db.execute(sql`ALTER TABLE customer_lists RENAME COLUMN wallet TO wallet_away`);
+    try {
+      await assert.rejects(() => anyManualListRow([PAY]), /manual_list_unavailable/);
+    } finally {
+      await db.execute(sql`ALTER TABLE customer_lists RENAME COLUMN wallet_away TO wallet`);
+    }
+  });
+
+  test("wrong keys sent until the limiter answers 429 do not count as an unread key store", async () => {
+    const { resolveApiKeyAttempt } = await import("@/lib/keyless-daily/gate");
+    const { getDb } = await import("@/lib/db/client");
+    const { sql } = await import("drizzle-orm");
+    await getDb()!.execute(sql`TRUNCATE ip_rate_limits`);
+    const wrong = () =>
+      resolveApiKeyAttempt(
+        new Request("https://vet402.com/api/v1/check", {
+          headers: { "x-forwarded-for": "198.51.100.250", authorization: "Bearer vouch_live_wrong" },
+        }),
+      );
+    let last = await wrong();
+    assert.equal(last.kind, "rejected");
+    for (let i = 0; i < 200 && last.kind === "rejected"; i++) last = await wrong();
+    assert.deepEqual(last, { kind: "unavailable", storeUnread: false });
+  });
+
+  test("mcp route: a listed wallet gets no verdict while the key store cannot be read", async () => {
+    const db = (await import("@/lib/db/client")).getDb()!;
+    const schema = await import("@/lib/db/schema");
+    const { invalidateDecisionCache } = await import("@/lib/decision/decide");
+    const { POST } = await import("@/app/api/mcp/route");
+    const { NextRequest } = await import("next/server");
+    const { sql } = await import("drizzle-orm");
+    const ask = async () =>
+      POST(
+        new NextRequest("http://localhost:3000/api/mcp", {
+          method: "POST",
+          headers: {
+            "content-type": "application/json",
+            accept: "application/json, text/event-stream",
+            "x-real-ip": "203.0.113.91",
+            "mcp-protocol-version": "2025-06-18",
+            authorization: "Bearer vouch_live_test",
+          },
+          body: JSON.stringify({ jsonrpc: "2.0", id: 9, method: "tools/call", params: { name: "check_x402_seller", arguments: { url: URL, method: "GET" } } }),
+        }),
+      );
+    await seedListing(db);
+    await seedBatchKey(db);
+    await db.insert(schema.customerLists).values({ apiKeyId: BATCH_KEY_ID, wallet: PAY, listType: "blacklist" });
+    invalidateDecisionCache();
+    // 鍵の表だけを読めなくする（名簿の表は読める）。
+    await db.execute(sql`ALTER TABLE api_keys RENAME COLUMN key_hash TO key_hash_away`);
+    try {
+      const listed = await ask();
+      assert.doesNotMatch(await listed.text(), /"recommendation"/);
+      await db.execute(sql`DELETE FROM customer_lists`);
+      invalidateDecisionCache();
+      const free = await ask();
+      assert.equal(free.status, 200);
+      assert.match(await free.text(), /recommendation/);
+    } finally {
+      await db.execute(sql`ALTER TABLE api_keys RENAME COLUMN key_hash_away TO key_hash`);
+    }
   });
 }

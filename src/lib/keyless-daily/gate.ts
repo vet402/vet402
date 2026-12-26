@@ -168,8 +168,24 @@ export function __setKeyResolveReadCounterForTests(counter: (() => void) | null)
  * values are null, so they stay under the daily cap. One call is one lookup.
  */
 export async function resolveValidApiKeyId(request: Request): Promise<string | null> {
+  return (await resolveCallerKey(request)).apiKeyId;
+}
+
+/** resolveValidApiKeyId と同じ 1 回の照合。storeUnread は、鍵の表が読めず有効かどうか言えない時だけ true。 */
+export async function resolveCallerKey(request: Request): Promise<{ apiKeyId: string | null; storeUnread: boolean }> {
   keyResolveReadCounter?.();
-  return (await resolveValidApiKeyContext(request))?.apiKeyId ?? null;
+  const attempt = await resolveApiKeyAttempt(request);
+  return { apiKeyId: callerKeyIdOf(attempt), storeUnread: attempt.kind === "unavailable" && attempt.storeUnread };
+}
+
+function callerKeyIdOf(attempt: ApiKeyAttempt): string | null {
+  return attempt.kind === "valid" ? attempt.ctx.apiKeyId : null;
+}
+
+/** 名簿を引くための鍵の id。鍵の表が読めない時は投げる（その鍵の名簿を見ていないため）。 */
+export function manualListKeyIdOf(attempt: ApiKeyAttempt): string | null {
+  if (attempt.kind === "unavailable" && attempt.storeUnread) throw new Error("manual_list_unavailable");
+  return callerKeyIdOf(attempt);
 }
 
 /**
@@ -190,13 +206,14 @@ export async function resolveValidApiKeyContext(request: Request): Promise<Authe
  *   2026-12-08 audit P1-1: GET /api/v1/decision returns this instead of
  *   silently treating the caller as keyless (docs say 401 for an invalid key).
  * - unavailable: the key store could not be read (503, 429 or a throw). Callers keep the keyless path,
- *   since "the key is wrong" cannot be said.
+ *   since "the key is wrong" cannot be said. storeUnread is true for the 503 and the throw, and false for the
+ *   429, which a caller can cause by sending wrong keys.
  */
 export type ApiKeyAttempt =
   | { kind: "none" }
   | { kind: "valid"; ctx: AuthenticatedContext }
   | { kind: "rejected"; error: Response }
-  | { kind: "unavailable" };
+  | { kind: "unavailable"; storeUnread: boolean };
 
 export async function resolveApiKeyAttempt(request: Request): Promise<ApiKeyAttempt> {
   const auth = (request.headers.get("authorization") ?? "").trim();
@@ -208,9 +225,9 @@ export async function resolveApiKeyAttempt(request: Request): Promise<ApiKeyAtte
     if (!bearer) return { kind: "none" };
     const status = result.error.status;
     if (status === 401) return { kind: "rejected", error: result.error };
-    return { kind: "unavailable" };
+    return { kind: "unavailable", storeUnread: status !== 429 };
   } catch {
-    return { kind: "unavailable" };
+    return { kind: "unavailable", storeUnread: true };
   }
 }
 

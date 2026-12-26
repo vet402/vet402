@@ -23,7 +23,7 @@ import { decisionUsageChainOfFresh200, recordDecisionUsage } from "@/lib/api/dec
 import { hookUsageChainOf, hookUsageNetworkForCount, persistHookUsage } from "@/lib/api/hook-usage";
 import { isNoVerdictAnswer } from "@/lib/api/no-verdict-answer";
 import { recordKeyedClientUsage, recordPaidClientUsage } from "@/lib/api/client-usage-keyed";
-import { keylessDailyHttpGate, resolveApiKeyAttempt, type ApiKeyAttempt } from "@/lib/keyless-daily/gate";
+import { keylessDailyHttpGate, manualListKeyIdOf, resolveApiKeyAttempt, type ApiKeyAttempt } from "@/lib/keyless-daily/gate";
 import { applyRateLimit, refundRateLimitUnits, type AuthenticatedContext } from "@/lib/api/guard";
 import { rateLimitHeaders, type RateLimitResult } from "@/lib/api/rate-limit";
 import { quotaNoticeForResult, quotaNoticeHeaders } from "@/lib/api/quota-notice";
@@ -84,7 +84,7 @@ function withPolicy(headers: Record<string, string>): Record<string, string> {
 export const KEY_STATUS_HEADER = "x-vet402-key";
 
 /** valid: 照合できた鍵。invalid: 照合して拒んだ Bearer 鍵（答えには使っていない）。ignored: Bearer でない値。
- *  unchecked: 鍵の表が読めず確かめられなかった。どれでも /check の答えは鍵なしと同じ。 */
+ *  unchecked: 鍵の表が読めず確かめられなかった。有効な鍵の持ち主の名簿に載った受取先だけ、答えが BLOCK に変わる。 */
 export function keyStatusHeaderValue(attempt: ApiKeyAttempt): "valid" | "invalid" | "ignored" | "unchecked" {
   switch (attempt.kind) {
     case "valid":
@@ -244,11 +244,12 @@ export async function handleKeylessCheckRoute(
     const selectedNetwork = await presignSelectedNetworkForHookCount(request);
     hookCountNetwork = hookUsageNetworkForCount(selectedNetwork, new URL(request.url).searchParams.get("network"));
   }
-  const apiKeyId = await loadKeyId();
-  const manualListSession = new ManualListLookupSession();
+  // 名簿は鍵の照合を待たずに引き始める。受取先がどの名簿にも無ければ、鍵が誰でも答えは同じなので待たない。
+  const manualListSession = new ManualListLookupSession(
+    keyless ? undefined : async () => manualListKeyIdOf(await loadKeyAttempt()),
+  );
   const deps: CheckSellerDeps = {
     ...mcpDeps(),
-    apiKeyId: apiKeyId ?? undefined,
     manualListSession,
     captureUsageNetwork: (network: string) => {
       usage.network = network;
@@ -257,7 +258,7 @@ export async function handleKeylessCheckRoute(
   // 鍵なしの /check だけ、本文に無料の鍵への道を入れる（handleCheck の署名の前）。presign と decision は変えない。
   const keyHint = usageRoute === "rest:check" && keyless && handler === handleCheck;
   // 2026-12-08 監査 r2 B: /check に Authorization が付いていたら、照合の結果を `x-vet402-key` で返し、拒んだ鍵は本文の
-  // `api_key` 欄でも知らせる。401 にはしない: /check は鍵で答えも枠も変わらない読みで、@vet402/sdk・vet402・MCP サーバは
+  // `api_key` 欄でも知らせる。401 にはしない: /check は鍵が違っても鍵なしの答えを返せる読みで、@vet402/sdk・vet402・MCP サーバは
   // /check を呼ばない（resolve と resources/{id}/decision を呼び、そちらは前から 401）。/check を呼ぶのは鍵を全部の呼び出しに
   // 付ける外の統合（docs/handoffs/changes/2026-12-03-keyed-check-usage.md）で、401 にすると古い鍵のまま答えが止まる。
   const keyNotice = usageRoute === "rest:check" && !keyless;
