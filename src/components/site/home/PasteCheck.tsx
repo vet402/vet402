@@ -332,7 +332,7 @@ export function PasteCheck({
           if (res.status === 429)
             return { err: "Too many checks from this network. Try again in a minute." as const, body: null };
           if (res.status === 503 || !res.ok)
-            return { err: "vet402 could not read its records just now. Try again shortly." as const, body: null };
+            return { err: "Try again shortly." as const, body: null };
           return { err: null, body: (await res.json()) as CheckBody };
         })
         .catch(() => {
@@ -450,7 +450,7 @@ export function PasteCheck({
 
   return (
     <div className={s.paste}>
-      <form className={s.pasteForm} onSubmit={onSubmit} noValidate>
+      <form className={s.pasteForm} action="/check" method="get" onSubmit={onSubmit} noValidate>
         <label className={s.pasteLabel} htmlFor="lp-paste-url">
           Paste an x402 URL
         </label>

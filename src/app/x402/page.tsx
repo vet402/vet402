@@ -1,4 +1,6 @@
 import type { Metadata } from "next";
+import { isRecordsUnread, readRecord } from "@/lib/public/records-read";
+import { PublicRecordsFailedPage } from "@/components/site/PublicRecordsFailedPage";
 import Link from "next/link";
 import { headers } from "next/headers";
 import { GUIDE_CHAINS } from "@/components/site/x402-guides";
@@ -59,8 +61,11 @@ const SCHEME_NOTE =
 
 export default async function X402PillarPage() {
   const nonce = (await headers()).get("x-nonce") ?? undefined;
-  const stats = await getObservatoryStatsCached().catch(() => null);
-  const live = stats !== null;
+  const statsRead = await readRecord(() => getObservatoryStatsCached());
+  if (isRecordsUnread(statsRead)) {
+    return <PublicRecordsFailedPage title="x402: the HTTP 402 payment standard, explained with live data" />;
+  }
+  const stats = statsRead;
   const awaiting = stats?.l1.awaitingReread ?? 0;
   const rates = stats
     ? deliveredRates({
@@ -110,13 +115,9 @@ export default async function X402PillarPage() {
         <div className="page-meta">
           <div className="page-meta-col">
             <span>x402 reference</span>
-            {live && stats ? (
-              <span>
-                Ledger read <time dateTime={stats.readAt}>{stats.readAt.slice(0, 16).replace("T", " ")} UTC</time>
-              </span>
-            ) : (
-              <span>Ledger unread</span>
-            )}
+            <span>
+              Ledger read <time dateTime={stats.readAt}>{stats.readAt.slice(0, 16).replace("T", " ")} UTC</time>
+            </span>
           </div>
           <div className="page-meta-col">
             <span>vet402</span>
@@ -238,7 +239,7 @@ export default async function X402PillarPage() {
         <h2 className="sec-head mt-8">
           <span>Live data: what x402 sellers delivered</span>
         </h2>
-        {live && stats && rates ? (
+        {rates ? (
           <>
             <p className="doc-caption">
               As of{" "}
@@ -330,17 +331,7 @@ export default async function X402PillarPage() {
               Cite as: {citeAs("observatory", `${SITE_URL}/api/v1/observatory/state`, stats.readAt.slice(0, 10))}
             </p>
           </>
-        ) : (
-          <p className="doc-p">
-            Live figures are unavailable right now. The state API is at{" "}
-            {/* API route, not a page: a plain anchor avoids an RSC prefetch that answers 400. */}
-            {/* eslint-disable-next-line @next/next/no-html-link-for-pages */}
-            <a href="/api/v1/observatory/state" className="doc-link">
-              /api/v1/observatory/state
-            </a>
-            .
-          </p>
-        )}
+        ) : null}
 
         <h2 className="sec-head mt-8">
           <span>Check an x402 seller before paying</span>

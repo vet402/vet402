@@ -31,6 +31,8 @@ import { HomeVerdictSamples } from "@/components/site/home/HomeVerdictSamples";
 import HomePurchaseSparkline from "@/components/site/home/HomePurchaseSparkline";
 import { HomeIndexedSellers } from "@/components/site/home/HomeIndexedSellers";
 import { MetricGlossaryLink } from "@/components/observatory/MetricGlossaryLink";
+import { isRecordsUnread, readDecoration, readRecord } from "@/lib/public/records-read";
+import { PublicRecordsFailedPage } from "@/components/site/PublicRecordsFailedPage";
 import { FIRST_SETTLED_AT as GLOSSARY_FIRST_SETTLED } from "@/lib/observatory/metrics-glossary";
 import s from "./home.module.css";
 
@@ -144,10 +146,15 @@ export default async function Home({ searchParams }: HomeProps) {
   const nonce = (await headers()).get("x-nonce") ?? undefined;
   const description = await homeDescription();
   const findQuery = oneParam((await searchParams).q);
-  const [stats, example, verdictSamples] = await Promise.all([
-    getObservatoryStatsCached().catch(() => null),
-    getHomeExampleCached().catch(() => null),
-    getHomeVerdictSamplesCached().catch(() => null),
+  const statsRead = await readRecord(() => getObservatoryStatsCached());
+  if (isRecordsUnread(statsRead)) {
+    return <PublicRecordsFailedPage title={HOME_H1} />;
+  }
+  const stats = statsRead;
+  // Decorative: example receipt card and verdict samples below the fold.
+  const [example, verdictSamples] = await Promise.all([
+    readDecoration(() => getHomeExampleCached(), null),
+    readDecoration(() => getHomeVerdictSamplesCached(), null),
   ]);
   const ledger = homeLedgerOf(stats);
   const readAt = stats?.readAt ?? null;

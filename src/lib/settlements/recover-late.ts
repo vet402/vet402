@@ -502,7 +502,7 @@ export async function recoverLateSettlements(
   const bySet = await linkInterchangeableSets(db, errors);
   rows.push(...bySet);
   // チェーンの直読みのレーン（CHAIN_READ_LANES の順）。
-  //   Base（2026-09-29）: Transfer の読み手だけで走る。持ち時間は chainReadBudgetMs（締切は掛けない・従来どおり）。
+  //   Base（2026-09-29）: Transfer の読み手だけで走る。持ち時間は chainReadBudgetMs を cron の deadlineAt までの残りで頭打ちにする（他レーンと同じ）。
   //   それ以外（Celo 2026-10-11・BNB 10-19・Arbitrum 10-22・Avalanche 10-26・Tempo / Arc / Solana 11-03）: nonce で決めるので、
   //   Transfer の読み手と nonce の読み手の両方が渡されたときだけ走る（片方でも無ければその行は選びもしない＝印も付けない）。
   //   行の上限は Base と同じ数を**レーンごとに別枠で**持ち、持ち時間はレーンごとの既定（30 秒）を締切までの残りで頭打ちにする
@@ -528,10 +528,9 @@ export async function recoverLateSettlements(
       byLane[lane.key] = none;
       continue;
     }
-    const budgetMs =
-      lane.key === "base"
-        ? laneBudgets.base
-        : Math.min(laneBudgets[lane.key], typeof options.deadlineAt === "number" ? options.deadlineAt - Date.now() : Infinity);
+    const remain =
+      typeof options.deadlineAt === "number" ? Math.max(0, options.deadlineAt - Date.now()) : Infinity;
+    const budgetMs = Math.min(laneBudgets[lane.key], remain);
     byLane[lane.key] = await linkFromChain(
       db,
       lane,

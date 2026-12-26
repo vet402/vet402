@@ -14,6 +14,8 @@ import {
   getLatestSettledReceipts5Cached,
   withoutReadAt,
 } from "@/lib/observatory/impact-cached-reads";
+import { isRecordsUnread, readRecord } from "@/lib/public/records-read";
+import { PublicRecordsFailedPage } from "@/components/site/PublicRecordsFailedPage";
 import { explorerTxUrl } from "@/lib/observatory/chains";
 import { WideColumn } from "@/components/site/WideColumn";
 import { TableScroll } from "@/components/site/TableScroll";
@@ -48,13 +50,15 @@ async function settledRead<T>(p: Promise<T>): Promise<{ ok: true; value: T } | {
 export default async function ImpactPage() {
   // stats と coverage は 1 つの読み（同じ段落に並ぶので同じ時点の数にする）。失敗したら頁ごと落とすのは変更前と同じ。
   // 残り 4 つは失敗しても頁を出す（変更前の .catch と同じ値に倒す）。全部を 1 段で並列に読む。
-  const [headline, backtestR, decisionsR, anchorsR, receiptsR] = await Promise.all([
-    getImpactHeadlineCached(),
+  const [headlineRead, backtestR, decisionsR, anchorsR, receiptsR] = await Promise.all([
+    readRecord(() => getImpactHeadlineCached()),
     settledRead(getSpendGuardBacktestCached()),
     settledRead(getDecisionFeed30Cached()),
     settledRead(getImpactAnchorsCached()),
     settledRead(getLatestSettledReceipts5Cached()),
   ]);
+  if (isRecordsUnread(headlineRead)) return <PublicRecordsFailedPage title="Impact" />;
+  const headline = headlineRead;
   const { stats, coverage } = headline;
   const backtest = backtestR.ok ? withoutReadAt(backtestR.value) : null;
   const decisions = decisionsR.ok ? withoutReadAt(decisionsR.value) : null;

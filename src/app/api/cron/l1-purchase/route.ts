@@ -26,12 +26,9 @@ export async function GET(request: NextRequest) {
     return NextResponse.json({ ok: false, error: "invalid_lane" }, { status: 400 });
   }
 
-  // 2026-08-24 監査: バッチ全体の排他。予約SQLは単一文で原子的なので日次上限
-  // そのものは破れないが、二重起動は孤児 in_flight の増減・summary の混乱・
-  // 同じエンドポイントへの重複購入を生む。Vercel cron の重複発火は実在し得るし、
-  // 手動トリガと定時が重なることもある（デモ日に一番困る形）。
-  // TTL は maxDuration より少しだけ長く——短いと走行中に奪われ、長いと
-  // 殺された後の再開が遅れる。
+  // バッチ全体の排他（acquireLeaseFailClosed）。予約 SQL は単一文で原子的なので日次上限
+  // そのものは破れないが、二重起動は孤児 in_flight の増減・summary の混乱・重複購入を生む。
+  // 取得の失敗を「取れた」とみなさないのは lease-fail-closed 側（lease.ts の可用性優先版とは別）。
   const lease = await acquireLeaseFailClosed("l1-purchase", 330);
   if (!lease.acquired && lease.reason === "unverified") {
     return NextResponse.json({ ok: false, error: "lease_unverified" }, { status: 503 });

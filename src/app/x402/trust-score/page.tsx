@@ -1,4 +1,6 @@
 import type { Metadata } from "next";
+import { isRecordsUnread, readRecord } from "@/lib/public/records-read";
+import { PublicRecordsFailedPage } from "@/components/site/PublicRecordsFailedPage";
 import Link from "next/link";
 import { headers } from "next/headers";
 import CodeBlock from "@/components/docs/CodeBlock";
@@ -31,7 +33,11 @@ function fmt(n: number): string {
 
 export default async function TrustScorePage() {
   const nonce = (await headers()).get("x-nonce") ?? undefined;
-  const stats = await getObservatoryStatsCached().catch(() => null);
+  const statsRead = await readRecord(() => getObservatoryStatsCached());
+  if (isRecordsUnread(statsRead)) {
+    return <PublicRecordsFailedPage title={PAGE.title} />;
+  }
+  const stats = statsRead;
   const live = stats !== null && stats.l1.attempts > 0;
   const readAt = stats?.readAt;
   const article = articleJsonLd({
@@ -101,18 +107,14 @@ export default async function TrustScorePage() {
           <span>{PAGE.sections.counts.title}</span>
         </h2>
         <p className="doc-p">{PAGE.sections.counts.body}</p>
-        {live && stats && readAt ? (
-          <p className="doc-p">
-            This ledger read: {fmt(stats.l1.settled)} settled L1 purchases, {fmt(stats.l1.delivered)} delivered, as of{" "}
-            <time dateTime={readAt}>{readAt.slice(0, 10)}</time> (UTC).{" "}
-            <Link href="/observatory/state" className="doc-link">
-              State of x402
-            </Link>
-            .
-          </p>
-        ) : (
-          <p className="doc-p">The ledger could not be read for this rendering, so no counts are shown.</p>
-        )}
+        <p className="doc-p">
+          This ledger read: {fmt(stats.l1.settled)} settled L1 purchases, {fmt(stats.l1.delivered)} delivered, as of{" "}
+          <time dateTime={readAt}>{readAt.slice(0, 10)}</time> (UTC).{" "}
+          <Link href="/observatory/state" className="doc-link">
+            State of x402
+          </Link>
+          .
+        </p>
 
         <h2 className="sec-head">
           <span className="sec-no">4.</span>

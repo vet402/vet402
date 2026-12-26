@@ -3,6 +3,8 @@ import Link from "next/link";
 import { headers } from "next/headers";
 import { SUPPORT_EMAIL, SUPPORT_MAILTO } from "@/lib/support";
 import { listOperatorOverrides } from "@/lib/db/operator-overrides";
+import { isRecordsUnread, readRecord } from "@/lib/public/records-read";
+import { PublicRecordsFailedPage } from "@/components/site/PublicRecordsFailedPage";
 import { pageMetadata, breadcrumbJsonLd } from "@/lib/seo";
 import { safeJsonLd } from "@/lib/util/json-ld";
 
@@ -36,7 +38,11 @@ export const metadata: Metadata = pageMetadata({
 export const dynamic = "force-dynamic";
 
 export default async function OperatorLogPage() {
-  const overrides = await listOperatorOverrides();
+  const overridesRead = await readRecord(() => listOperatorOverrides());
+  if (isRecordsUnread(overridesRead)) {
+    return <PublicRecordsFailedPage title="Operator overrides" />;
+  }
+  const overrides = overridesRead;
   const nonce = (await headers()).get("x-nonce") ?? undefined;
   const breadcrumb = breadcrumbJsonLd([
     { name: "Home", path: "/" },

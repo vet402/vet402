@@ -11,6 +11,8 @@ import { WideColumn } from "@/components/site/WideColumn";
 import { explorerTxUrl } from "@/lib/observatory/chains";
 import { MetricGlossaryLink } from "@/components/observatory/MetricGlossaryLink";
 import { DECISIONS_TABLE_INITIAL_ROWS } from "@/lib/public-page-fold";
+import { isRecordsUnread, readDecoration, readRecord } from "@/lib/public/records-read";
+import { PublicRecordsFailedPage } from "@/components/site/PublicRecordsFailedPage";
 
 /**
  * /decisions — 実資金の判定台帳（次波①・SPEC20 A4の実装形）。
@@ -58,18 +60,23 @@ export default async function DecisionsPage() {
     { name: "Decisions", path: "/decisions" },
   ]);
   const webPage = webPageJsonLd({ name: "Decisions", description: DECISIONS_OG_DESCRIPTION, path: "/decisions" });
-  const feedRead = await getDecisionFeed30Cached();
-  const feed = withoutReadAt(feedRead);
-  const asOf = feedRead.readAt.slice(0, 16).replace("T", " ") + " UTC";
+  const feedContainerRead = await readRecord(() => getDecisionFeed30Cached());
+  if (isRecordsUnread(feedContainerRead)) {
+    return <PublicRecordsFailedPage title="Decisions" />;
+  }
+  const feed = withoutReadAt(feedContainerRead);
+  const asOf = feedContainerRead.readAt.slice(0, 16).replace("T", " ") + " UTC";
   // 見出しの 3 つに入らない判定（受領証なしと、未確定の決済の主張）。行から数えず合計から出す。
-  const otherDecisions = Math.max(0, feed.totalDecisions - feed.totals.refused - feed.totals.paidSettled - feed.totals.paidNoSettlement);
-  const backtest = await getSpendGuardBacktestCached()
-    .then(withoutReadAt)
-    .catch(() => null);
+  const otherDecisions = Math.max(
+    0,
+    feed.totalDecisions - feed.totals.refused - feed.totals.paidSettled - feed.totals.paidNoSettlement,
+  );
+  // Decorative: spend-guard backtest paragraph in the abstract.
+  const backtest = await readDecoration(() => getSpendGuardBacktestCached().then(withoutReadAt), null);
   const decisionRowsInitial = feed.rows.slice(0, DECISIONS_TABLE_INITIAL_ROWS);
   const decisionRowsFolded = feed.rows.slice(DECISIONS_TABLE_INITIAL_ROWS);
 
-  const renderDecisionRow = (r: (typeof feed.rows)[number], i: number) => (
+  const renderDecisionRow = (r: (typeof decisionRowsInitial)[number] | (typeof decisionRowsFolded)[number], i: number) => (
     <tr key={`${r.at}-${i}`}>
       <td className="whitespace-nowrap text-brand-lift">{r.at.slice(0, 16).replace("T", " ")}</td>
       <td className="max-w-[12rem] text-brand sm:max-w-[18rem]">
@@ -119,13 +126,13 @@ export default async function DecisionsPage() {
             {/* 2026-09-04 外部監査 E・P0-4: この 3 つの数は "last 30 days" と名乗りながら
                 LIMIT 200 で切ったあとの行を数えていた。合計は窓全体を SQL で数える。 */}
             <span>
-              <MetricGlossaryLink id="decisions-totals-refused" className="underline" />:{" "}
-              <span className="text-signal">{feed.totals.refused.toLocaleString()}</span> ·{" "}
-              <MetricGlossaryLink id="decisions-totals-paidSettled" className="underline" />:{" "}
-              <span className="text-signal">{feed.totals.paidSettled.toLocaleString()}</span> ·{" "}
-              <MetricGlossaryLink id="decisions-totals-paidNoSettlement" className="underline" />:{" "}
-              <span className="text-signal">{feed.totals.paidNoSettlement.toLocaleString()}</span>
-            </span>
+                <MetricGlossaryLink id="decisions-totals-refused" className="underline" />:{" "}
+                <span className="text-signal">{feed.totals.refused.toLocaleString()}</span> ·{" "}
+                <MetricGlossaryLink id="decisions-totals-paidSettled" className="underline" />:{" "}
+                <span className="text-signal">{feed.totals.paidSettled.toLocaleString()}</span> ·{" "}
+                <MetricGlossaryLink id="decisions-totals-paidNoSettlement" className="underline" />:{" "}
+                <span className="text-signal">{feed.totals.paidNoSettlement.toLocaleString()}</span>
+              </span>
           </div>
           <div className="page-meta-col">
             <span>vet402</span>
@@ -153,7 +160,7 @@ export default async function DecisionsPage() {
             gates were paid, and the outcome (settled on-chain or not) is published with the
             same weight. An attempt that did not settle has no confirmed transfer on-chain, so its
             amount is what was put at stake, not money lost. Nothing here is simulated.
-            {backtest && (
+            {backtest ? (
               <>
                 {" "}Across the whole ledger, {backtest.avoided.count.toLocaleString()} of{" "}
                 {backtest.attemptsTotal.toLocaleString()} signed attempts with a final outcome carried a
@@ -163,10 +170,11 @@ export default async function DecisionsPage() {
                 agent honoring the signals skips both: the attempts that went nowhere and the ones
                 that would have worked.
               </>
-            )}
+            ) : null}
           </p>
         </div>
 
+        <>
         <h2 className="sec-head">
           <span className="sec-no">1.</span>
           <span>The register</span>
@@ -246,6 +254,7 @@ export default async function DecisionsPage() {
             </TableScroll>
           </details>
         ) : null}
+        </>
 
         <h2 className="sec-head">
           <span className="sec-no">2.</span>
@@ -253,11 +262,11 @@ export default async function DecisionsPage() {
         </h2>
         <p className="doc-p">{feed.definition}</p>
         {/* 2026-09-29 敵対的監査 4 周目: 本文の avoided / forgone の定義（分母の status）を頁に出す。 */}
-        {backtest && (
+        {backtest ? (
           <p className="doc-p">
             Signal backtest (<code>/api/v1/observatory/backtest</code>): {backtest.definition}
           </p>
-        )}
+        ) : null}
       </article>
     </main>
   );

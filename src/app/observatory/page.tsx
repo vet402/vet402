@@ -1,4 +1,6 @@
 import type { Metadata } from "next";
+import { isRecordsUnread, readRecord } from "@/lib/public/records-read";
+import { PublicRecordsFailedPage } from "@/components/site/PublicRecordsFailedPage";
 import Link from "next/link";
 import { headers } from "next/headers";
 import { OBSERVATORY_OG_DESCRIPTION, OBSERVATORY_OG_TITLE } from "@/lib/og/observatory-copy";
@@ -77,10 +79,14 @@ export default async function ObservatoryPage({
 }) {
   const params = await searchParams;
   const query = parseObservatorySearchParams(params);
-  const overview = await getObservatoryOverviewCached(query);
-  // 2026-09-02 UX 監査: 既定表示の上位 20 行が全部 unverified（登録の 84%）で、初見の人が
-  // 「測れていない製品」と読んだ。判定ごとの件数を表の直上に出し、1 クリックで絞れるようにする。
-  const stats = await getObservatoryStatsCached().catch(() => null);
+  const loaded = await readRecord(async () => ({
+    overview: await getObservatoryOverviewCached(query),
+    stats: await getObservatoryStatsCached(),
+  }));
+  if (isRecordsUnread(loaded)) {
+    return <PublicRecordsFailedPage title="Observatory" />;
+  }
+  const { overview, stats } = loaded;
   const totalPages = Math.max(1, Math.ceil(overview.totalEndpoints / overview.pageSize));
   const page = overview.page;
   const nonce = (await headers()).get("x-nonce") ?? undefined;

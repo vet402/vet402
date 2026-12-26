@@ -1,4 +1,6 @@
 import type { Metadata } from "next";
+import { isRecordsUnread, readDecoration, readRecord } from "@/lib/public/records-read";
+import { PublicRecordsFailedPage } from "@/components/site/PublicRecordsFailedPage";
 import Link from "next/link";
 import { headers } from "next/headers";
 import { GLOSSARY_OG_DESCRIPTION, GLOSSARY_OG_TITLE } from "@/lib/og/glossary-copy";
@@ -37,14 +39,19 @@ function formatReadAt(iso: string | null): string {
 
 export default async function ObservatoryGlossaryPage() {
   const nonce = (await headers()).get("x-nonce") ?? undefined;
-  const [statsRead, coverageRead, decisionsRead, hosts] = await Promise.all([
-    getObservatoryStatsCached().catch(() => null),
-    getCoverageShareCached().catch(() => null),
-    getDecisionFeed30Cached().catch(() => null),
-    getIndexableSellerHostsCached().catch(() => [] as string[]),
+  const [statsLedger, coverageLedger, decisionsLedger, hosts] = await Promise.all([
+    readRecord(() => getObservatoryStatsCached()),
+    readRecord(() => getCoverageShareCached()),
+    readRecord(() => getDecisionFeed30Cached()),
+    readDecoration(() => getIndexableSellerHostsCached(), [] as string[]),
   ]);
-  const stats = statsRead ?? null;
-  const readAt = statsRead?.readAt ?? null;
+  if (isRecordsUnread(statsLedger) || isRecordsUnread(coverageLedger) || isRecordsUnread(decisionsLedger)) {
+    return <PublicRecordsFailedPage title="Metrics glossary" />;
+  }
+  const stats = statsLedger;
+  const readAt = stats.readAt ?? null;
+  const coverageRead = coverageLedger;
+  const decisionsRead = decisionsLedger;
   const coverage = coverageRead
     ? {
         measuredLast7d: coverageRead.measuredLast7d,
