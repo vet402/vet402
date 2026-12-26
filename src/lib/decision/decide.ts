@@ -157,6 +157,8 @@ export type DecisionResult = {
    * 2026-12-24.2: この出品に L0 が無く、兄弟の読み取りを使ったときの説明（英語）。それ以外は null。
    */
   l0_sibling_reading_note?: string | null;
+  /** network で名指しされたチェーンに出品が無い 200 だけが true で持つ（/decision の route が作る）。decide() は付けない。 */
+  network_unmatched?: boolean;
 };
 
 export type { DecisionHostRefunds } from "./seller-refunds";

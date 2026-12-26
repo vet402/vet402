@@ -68,7 +68,8 @@ test("ALLOW and WARN with matching terms sign, after one presign read", async ()
   for (const word of ["ALLOW", "WARN"]) {
     const r = await sign(verdict(word, accept(true)));
     assert.equal(r.signed, 1, `${word}: ${r.stopped}`);
-    assert.deepEqual(r.asked, ["https://vet402.com/api/v1/check/presign"]);
+    // Since SDK 0.15.0 the hook names the chain the client selected.
+    assert.deepEqual(r.asked, ["https://vet402.com/api/v1/check/presign?network=eip155%3A42220"]);
   }
 });
 

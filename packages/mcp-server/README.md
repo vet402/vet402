@@ -123,7 +123,7 @@ Paying needs one more library next to the server. With npx, use these arguments 
 "args": ["-y", "-p", "viem", "-p", "@vet402/mcp-server@0.5.0", "vet402-mcp"]
 ```
 
-The version is named because earlier ones pay without returning the whole answer.
+The version is named because the payment behavior differs by version. 0.5.0 does not sign the same request again until the MCP client has finished sending the tool result. With `allow_repeat_payment: true` it still signs again on purpose, once the earlier payment finished or can no longer settle. Versions before 0.4.0 pay without returning the whole answer.
 
 For a Solana payee, add `"-p", "@solana/web3.js"` in the same way. With a global install, run `npm install -g @vet402/mcp-server@0.5.0 viem`.
 

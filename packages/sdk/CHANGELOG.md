@@ -9,7 +9,7 @@
 - On one chain with one currency, quoted prices compare in that currency even when the asset is not USDC.
 - Seller lint treats a declaration with only `type` and `example` as missing output shape, not as a full body declaration.
 - `vet402BeforePaymentHook` and `vet402OnPaymentRequested` follow `onUnknown` for chains vet402 does not read instead of always blocking.
-- `vet402BeforePaymentHook` and `vet402OnPaymentRequested` accept optional `apiKey` and send `Authorization: Bearer …` on `POST /api/v1/check/presign` only. When `apiKey` is set and `selectedRequirements.network` is set, they add `selected_network` to the JSON body for usage counting only. The presign verdict is unchanged.
+- `vet402BeforePaymentHook` and `vet402OnPaymentRequested` accept optional `apiKey` and send `Authorization: Bearer …` on `POST /api/v1/check/presign` only. When `selectedRequirements.network` is set, `vet402BeforePaymentHook` adds `?network=<network>` to that URL, so the verdict is for the chain the client will sign on.
 - The payment hook now checks the option the client chose. Before, it checked the first option with the same payTo, so a seller with one address on many networks could be stopped or passed on the wrong option.
 - `safePay` reads the declared media type and output shape from the option that was paid when several options share one payTo. When that still leaves options with different declarations, it uses none of them. `readDeclaredOutput` takes an optional third argument, the network.
 

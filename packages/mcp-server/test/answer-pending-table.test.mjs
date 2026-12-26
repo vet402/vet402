@@ -263,7 +263,7 @@ test("packed @vet402/mcp-server: same request after a full answer signs twice", 
   assert.equal(seq.results[1].signCountAtAnswer, 2);
 });
 
-test("SDK 0.14.0 from dist: same request after a full answer signs twice", async () => {
+test("SDK 0.14.0 tarball: same request after a full answer signs twice", async () => {
   const home = mkdtempSync(join(tmpdir(), "sdk014-"));
   const env = journalEnv(home);
   process.env.VET402_OLD_SDK_ROOT = sdk014Root();
