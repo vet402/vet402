@@ -172,10 +172,12 @@ async function checkPrepaidPrice(
   }
 }
 
+const WEBHOOK_LIST_MAX_PAGES = 20;
+
 async function listAllWebhookEndpoints(stripe: Stripe): Promise<Stripe.WebhookEndpoint[]> {
   const out: Stripe.WebhookEndpoint[] = [];
   let startingAfter: string | undefined;
-  for (;;) {
+  for (let pageNum = 1; pageNum <= WEBHOOK_LIST_MAX_PAGES; pageNum++) {
     const page = await withStripeTimeout(
       stripe.webhookEndpoints.list({
         limit: 100,
@@ -184,6 +186,9 @@ async function listAllWebhookEndpoints(stripe: Stripe): Promise<Stripe.WebhookEn
     );
     out.push(...page.data);
     if (!page.has_more || page.data.length === 0) break;
+    if (pageNum === WEBHOOK_LIST_MAX_PAGES) {
+      throw new Error("webhook_list_page_limit");
+    }
     startingAfter = page.data[page.data.length - 1]!.id;
   }
   return out;
@@ -205,13 +210,14 @@ async function checkWebhookEndpoint(): Promise<BillingConfigCheckItem> {
     if (matches.length === 0) {
       return { item, status: "mismatch", reason: "missing" };
     }
-    if (matches.length > 1) {
-      return { item, status: "mismatch", reason: "duplicate" };
-    }
-    const endpoint = matches[0]!;
-    if (endpoint.status === "disabled") {
+    const active = matches.filter((endpoint) => endpoint.status === "enabled");
+    if (active.length === 0) {
       return { item, status: "mismatch", reason: "disabled" };
     }
+    if (active.length > 1) {
+      return { item, status: "mismatch", reason: "duplicate" };
+    }
+    const endpoint = active[0]!;
     const required = BILLING_WEBHOOK_EVENTS;
     const enabled = new Set(endpoint.enabled_events);
     if (enabled.has("*")) {

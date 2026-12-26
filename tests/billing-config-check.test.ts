@@ -1,5 +1,5 @@
 // billing-config-check: Stripe の読み取りだけで plans.ts と本番設定を毎日照合する。
-// env -u DATABASE_URL npx tsx --test --test-concurrency=2 tests/billing-config-check.test.ts
+// env -u DATABASE_URL npx tsx --test --test-concurrency=1 tests/billing-config-check.test.ts
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
@@ -58,12 +58,22 @@ type MockOpts = {
   webhookEndpoints?: Stripe.WebhookEndpoint[];
   webhookListThrows?: boolean;
   webhookPages?: Stripe.WebhookEndpoint[][];
+  webhookAlwaysMore?: boolean;
 };
 
 function stripeMock(opts: MockOpts): Stripe {
   const priceThrows = new Set(opts.priceThrows ?? []);
   const pages = opts.webhookPages ?? (opts.webhookEndpoints ? [opts.webhookEndpoints] : [[]]);
-  let pageIndex = 0;
+  let infinitePage = 0;
+
+  const pageIndexForCursor = (startingAfter?: string): number => {
+    if (!startingAfter) return 0;
+    for (let i = 0; i < pages.length - 1; i++) {
+      const last = pages[i]?.[pages[i]!.length - 1];
+      if (last && last.id === startingAfter) return i + 1;
+    }
+    return 0;
+  };
 
   return {
     prices: {
@@ -75,11 +85,26 @@ function stripeMock(opts: MockOpts): Stripe {
       },
     },
     webhookEndpoints: {
-      list: async () => {
+      list: async (params?: { limit?: number; starting_after?: string }) => {
         if (opts.webhookListThrows) throw new Error("stripe_webhook_down");
-        const data = pages[pageIndex] ?? [];
-        const has_more = pageIndex < pages.length - 1;
-        if (has_more) pageIndex++;
+        if (opts.webhookAlwaysMore) {
+          infinitePage += 1;
+          return {
+            data: [
+              {
+                id: `we_infinite_${infinitePage}`,
+                object: "webhook_endpoint",
+                url: `https://infinite-${infinitePage}.example/w`,
+                enabled_events: ["*"],
+                status: "enabled",
+              } as Stripe.WebhookEndpoint,
+            ],
+            has_more: true,
+          };
+        }
+        const idx = pageIndexForCursor(params?.starting_after);
+        const data = pages[idx] ?? [];
+        const has_more = idx < pages.length - 1;
         return { data, has_more };
       },
     },
@@ -114,7 +139,11 @@ async function withStripeEnv<T>(
 function assertNoLeaks(text: string): void {
   assert.doesNotMatch(text, /LEAK_/);
   assert.doesNotMatch(text, /sk_live_/);
+  assert.doesNotMatch(text, /rk_live_/);
+  assert.doesNotMatch(text, /rk_test_/);
   assert.doesNotMatch(text, /price_LEAK/);
+  assert.doesNotMatch(text, /we_[A-Za-z0-9_]+/);
+  assert.doesNotMatch(text, /https:\/\//);
 }
 
 test("billing webhook events match the cases in route.ts", () => {
@@ -125,6 +154,14 @@ test("billing webhook events match the cases in route.ts", () => {
   assert.ok(fromHelper.includes("checkout.session.async_payment_succeeded"));
   // The deployed function does not contain the repository sources, so the check must not read a file.
   assert.doesNotMatch(readFileSync("src/lib/billing/config-check.ts", "utf8"), /node:fs|process\.cwd/);
+
+  const checkSrc = readFileSync("src/lib/billing/config-check.ts", "utf8");
+  assert.match(checkSrc, /const expectedUsd = BILLING_PLANS\[plan\]\.monthlyUsd;/);
+  assert.match(checkSrc, /const expectedUsd = PREPAID_PACKS\[pack\]\.usd;/);
+  assert.deepEqual(
+    [...checkSrc.matchAll(/if \(price\.unit_amount !== ([^)]+)\)/g)].map((m) => m[1]),
+    ["expectedUsd * 100", "expectedUsd * 100"],
+  );
 });
 
 test("matrix: secret key live, test, and missing", async () => {
@@ -145,6 +182,23 @@ test("matrix: secret key live, test, and missing", async () => {
 
   const missing = await withStripeEnv(null, { STRIPE_SECRET_KEY: undefined }, () => runBillingConfigCheck());
   assert.equal(itemOf(missing.items, "stripe_secret_key").status, "not_configured");
+
+  const restricted = await withStripeEnv(
+    null,
+    { STRIPE_SECRET_KEY: "rk_live_billing_cfg_0123456789" },
+    () => runBillingConfigCheck(),
+  );
+  assert.equal(itemOf(restricted.items, "stripe_secret_key").status, "ok");
+  assert.doesNotMatch(JSON.stringify(restricted.items), /rk_live_/);
+
+  const restrictedTest = await withStripeEnv(
+    null,
+    { STRIPE_SECRET_KEY: "rk_test_billing_cfg" },
+    () => runBillingConfigCheck(),
+  );
+  assert.equal(itemOf(restrictedTest.items, "stripe_secret_key").status, "mismatch");
+  assert.equal(itemOf(restrictedTest.items, "stripe_secret_key").reason, "test_key");
+  assert.doesNotMatch(JSON.stringify(restrictedTest.items), /rk_test_/);
 });
 
 test("matrix: subscription prices ok and mismatches", async () => {
@@ -193,6 +247,12 @@ test("matrix: subscription prices ok and mismatches", async () => {
       reason: "interval",
       patch: { recurring: { interval: "year", interval_count: 1 } as Stripe.Price.Recurring },
     },
+    {
+      plan: "pro",
+      reason: "interval",
+      patch: { recurring: { interval: "month", interval_count: 12 } as Stripe.Price.Recurring },
+    },
+    { plan: "pro", reason: "interval", patch: { recurring: undefined } },
     { plan: "pro", reason: "test_mode", patch: { livemode: false } },
     { plan: "scale", reason: "amount", patch: { unit_amount: 1 } },
   ];
@@ -219,6 +279,7 @@ test("matrix: subscription prices ok and mismatches", async () => {
     const row = itemOf(res.items, c.plan === "pro" ? "stripe_price_pro" : "stripe_price_scale");
     assert.equal(row.status, "mismatch", c.reason);
     assert.equal(row.reason, c.reason);
+    assert.equal(res.allOk, false);
     assertNoLeaks(JSON.stringify(res.items));
   }
 });
@@ -244,7 +305,69 @@ test("matrix: prepaid prices and env missing", async () => {
     },
     () => runBillingConfigCheck(),
   );
+  assert.equal(itemOf(recurring.items, "stripe_price_prepaid_pack20").status, "mismatch");
   assert.equal(itemOf(recurring.items, "stripe_price_prepaid_pack20").reason, "recurring");
+  assert.equal(recurring.allOk, false);
+
+  const prepaidBasePrices = () => ({
+    [LEAK_PRICE_PRO]: subscriptionPrice("pro"),
+    [LEAK_PRICE_SCALE]: subscriptionPrice("scale"),
+    [LEAK_PRICE_PACK5]: prepaidPrice("pack5"),
+    [LEAK_PRICE_PACK20]: prepaidPrice("pack20"),
+  });
+  const prepaidGoodWebhook = (url: string) =>
+    ({
+      id: "we_prepaid",
+      object: "webhook_endpoint",
+      url,
+      enabled_events: [...BILLING_WEBHOOK_EVENTS],
+      status: "enabled",
+    }) as Stripe.WebhookEndpoint;
+  const prepaidBaseEnv = {
+    STRIPE_SECRET_KEY: LEAK_KEY,
+    STRIPE_PRICE_PRO: LEAK_PRICE_PRO,
+    STRIPE_PRICE_SCALE: LEAK_PRICE_SCALE,
+    STRIPE_PRICE_PACK_5: LEAK_PRICE_PACK5,
+    STRIPE_PRICE_PACK_20: LEAK_PRICE_PACK20,
+    NEXT_PUBLIC_APP_URL: "https://example.test",
+  };
+  const prepaidCases: Array<{ reason: string; patch: Partial<Stripe.Price> }> = [
+    { reason: "inactive", patch: { active: false } },
+    { reason: "currency", patch: { currency: "eur" } },
+    { reason: "amount", patch: { unit_amount: 1 } },
+    { reason: "test_mode", patch: { livemode: false } },
+  ];
+  for (const c of prepaidCases) {
+    const res = await withStripeEnv(
+      stripeMock({
+        prices: {
+          ...prepaidBasePrices(),
+          [LEAK_PRICE_PACK5]: prepaidPrice("pack5", c.patch),
+        },
+        webhookEndpoints: [prepaidGoodWebhook("https://example.test/api/billing/webhook")],
+      }),
+      prepaidBaseEnv,
+      () => runBillingConfigCheck(),
+    );
+    const row = itemOf(res.items, "stripe_price_prepaid_pack5");
+    assert.equal(row.status, "mismatch", c.reason);
+    assert.equal(row.reason, c.reason);
+    assert.equal(res.allOk, false);
+    assertNoLeaks(JSON.stringify(res.items));
+  }
+
+  const prepaidUnread = await withStripeEnv(
+    stripeMock({
+      prices: prepaidBasePrices(),
+      priceThrows: [LEAK_PRICE_PACK5],
+      webhookEndpoints: [prepaidGoodWebhook("https://example.test/api/billing/webhook")],
+    }),
+    prepaidBaseEnv,
+    () => runBillingConfigCheck(),
+  );
+  assert.equal(itemOf(prepaidUnread.items, "stripe_price_prepaid_pack5").status, "unread");
+  assert.equal(prepaidUnread.allOk, false);
+  assertNoLeaks(JSON.stringify(prepaidUnread.items));
 
   const noEnv = await withStripeEnv(null, { STRIPE_PRICE_PRO: undefined }, () => runBillingConfigCheck());
   assert.equal(itemOf(noEnv.items, "stripe_price_pro").status, "not_configured");
@@ -288,6 +411,8 @@ test("matrix: webhook missing, disabled, duplicate, events_missing, unread, pagi
     () => runBillingConfigCheck(),
   );
   assert.equal(itemOf(missing.items, "stripe_webhook").reason, "missing");
+  assert.equal(itemOf(missing.items, "stripe_webhook").status, "mismatch");
+  assert.equal(missing.allOk, false);
 
   const disabled = await withStripeEnv(
     stripeMock({ prices, webhookEndpoints: [goodEndpoint({ status: "disabled" })] }),
@@ -295,6 +420,8 @@ test("matrix: webhook missing, disabled, duplicate, events_missing, unread, pagi
     () => runBillingConfigCheck(),
   );
   assert.equal(itemOf(disabled.items, "stripe_webhook").reason, "disabled");
+  assert.equal(itemOf(disabled.items, "stripe_webhook").status, "mismatch");
+  assert.equal(disabled.allOk, false);
 
   const duplicate = await withStripeEnv(
     stripeMock({
@@ -305,6 +432,8 @@ test("matrix: webhook missing, disabled, duplicate, events_missing, unread, pagi
     () => runBillingConfigCheck(),
   );
   assert.equal(itemOf(duplicate.items, "stripe_webhook").reason, "duplicate");
+  assert.equal(itemOf(duplicate.items, "stripe_webhook").status, "mismatch");
+  assert.equal(duplicate.allOk, false);
 
   const eventsMissing = await withStripeEnv(
     stripeMock({
@@ -315,6 +444,65 @@ test("matrix: webhook missing, disabled, duplicate, events_missing, unread, pagi
     () => runBillingConfigCheck(),
   );
   assert.equal(itemOf(eventsMissing.items, "stripe_webhook").reason, "events_missing");
+  assert.equal(itemOf(eventsMissing.items, "stripe_webhook").status, "mismatch");
+  assert.equal(eventsMissing.allOk, false);
+
+  const star = await withStripeEnv(
+    stripeMock({
+      prices,
+      webhookEndpoints: [goodEndpoint({ enabled_events: ["*"] })],
+    }),
+    baseEnv,
+    () => runBillingConfigCheck(),
+  );
+  assert.equal(itemOf(star.items, "stripe_webhook").status, "ok");
+
+  const extra = await withStripeEnv(
+    stripeMock({
+      prices,
+      webhookEndpoints: [
+        goodEndpoint({ enabled_events: [...BILLING_WEBHOOK_EVENTS, "invoice.paid"] }),
+      ],
+    }),
+    baseEnv,
+    () => runBillingConfigCheck(),
+  );
+  assert.equal(itemOf(extra.items, "stripe_webhook").status, "ok");
+
+  const noUrl = await withStripeEnv(
+    stripeMock({
+      prices,
+      webhookEndpoints: [goodEndpoint()],
+    }),
+    { ...baseEnv, NEXT_PUBLIC_APP_URL: undefined },
+    () => runBillingConfigCheck(),
+  );
+  assert.equal(itemOf(noUrl.items, "stripe_webhook").status, "not_configured");
+  assert.equal(noUrl.allOk, false);
+
+  const noClient = await withStripeEnv(
+    null,
+    {
+      STRIPE_SECRET_KEY: undefined,
+      STRIPE_PRICE_PRO: LEAK_PRICE_PRO,
+      STRIPE_PRICE_SCALE: LEAK_PRICE_SCALE,
+      STRIPE_PRICE_PACK_5: LEAK_PRICE_PACK5,
+      STRIPE_PRICE_PACK_20: LEAK_PRICE_PACK20,
+      NEXT_PUBLIC_APP_URL: "https://example.test",
+    },
+    () => runBillingConfigCheck(),
+  );
+  assert.equal(itemOf(noClient.items, "stripe_secret_key").status, "not_configured");
+  for (const name of [
+    "stripe_price_pro",
+    "stripe_price_scale",
+    "stripe_price_prepaid_pack5",
+    "stripe_price_prepaid_pack20",
+    "stripe_webhook",
+  ]) {
+    assert.equal(itemOf(noClient.items, name).status, "unread", name);
+  }
+  assert.equal(noClient.allOk, false);
 
   const unread = await withStripeEnv(
     stripeMock({ prices, webhookListThrows: true }),
@@ -333,6 +521,65 @@ test("matrix: webhook missing, disabled, duplicate, events_missing, unread, pagi
     () => runBillingConfigCheck(),
   );
   assert.equal(itemOf(paged.items, "stripe_webhook").status, "ok");
+
+  const pageLimitUnread = await withStripeEnv(
+    stripeMock({ prices, webhookAlwaysMore: true }),
+    baseEnv,
+    () => runBillingConfigCheck(),
+  );
+  assert.equal(itemOf(pageLimitUnread.items, "stripe_webhook").status, "unread");
+  assert.equal(pageLimitUnread.allOk, false);
+});
+
+test("enabled webhook stays ok when a disabled twin remains", async () => {
+  const url = "https://example.test/api/billing/webhook";
+  const prices = {
+    [LEAK_PRICE_PRO]: subscriptionPrice("pro"),
+    [LEAK_PRICE_SCALE]: subscriptionPrice("scale"),
+    [LEAK_PRICE_PACK5]: prepaidPrice("pack5"),
+    [LEAK_PRICE_PACK20]: prepaidPrice("pack20"),
+  };
+  const env = {
+    STRIPE_SECRET_KEY: LEAK_KEY,
+    STRIPE_PRICE_PRO: LEAK_PRICE_PRO,
+    STRIPE_PRICE_SCALE: LEAK_PRICE_SCALE,
+    STRIPE_PRICE_PACK_5: LEAK_PRICE_PACK5,
+    STRIPE_PRICE_PACK_20: LEAK_PRICE_PACK20,
+    NEXT_PUBLIC_APP_URL: "https://example.test",
+  };
+  const ok = await withStripeEnv(
+    stripeMock({
+      prices,
+      webhookEndpoints: [
+        goodWebhookEndpoint(url),
+        { ...goodWebhookEndpoint(url), id: "we_old", status: "disabled" } as Stripe.WebhookEndpoint,
+      ],
+    }),
+    env,
+    () => runBillingConfigCheck(),
+  );
+  assert.equal(itemOf(ok.items, "stripe_webhook").status, "ok");
+  assert.equal(ok.allOk, true);
+  assertNoLeaks(JSON.stringify(ok.items));
+
+  const thin = await withStripeEnv(
+    stripeMock({
+      prices,
+      webhookEndpoints: [
+        goodWebhookEndpoint(url),
+        {
+          ...goodWebhookEndpoint(url),
+          id: "we_old",
+          status: "enabled",
+          enabled_events: ["checkout.session.completed"],
+        } as Stripe.WebhookEndpoint,
+      ],
+    }),
+    env,
+    () => runBillingConfigCheck(),
+  );
+  assert.equal(itemOf(thin.items, "stripe_webhook").status, "mismatch");
+  assert.equal(itemOf(thin.items, "stripe_webhook").reason, "duplicate");
 });
 
 test("one stripe failure does not stop other items", async () => {
@@ -360,7 +607,6 @@ test("one stripe failure does not stop other items", async () => {
 });
 
 test("cron route: 403 without auth does not call stripe", async () => {
-  process.env.CRON_SECRET = "billing-config-cron-secret";
   const { GET } = await import("@/app/api/cron/billing-config-check/route");
   let stripeCalled = false;
   await withStripeEnv(
@@ -379,6 +625,7 @@ test("cron route: 403 without auth does not call stripe", async () => {
       },
     } as unknown as Stripe,
     {
+      CRON_SECRET: "billing-config-cron-secret",
       STRIPE_SECRET_KEY: LEAK_KEY,
       STRIPE_PRICE_PRO: LEAK_PRICE_PRO,
       STRIPE_PRICE_SCALE: LEAK_PRICE_SCALE,
@@ -395,7 +642,6 @@ test("cron route: 403 without auth does not call stripe", async () => {
 });
 
 test("cron route: 200 when all ok and 500 when mismatch", async () => {
-  process.env.CRON_SECRET = "billing-config-cron-secret";
   const { GET } = await import("@/app/api/cron/billing-config-check/route");
 
   const okClient = stripeMock({
@@ -420,6 +666,7 @@ test("cron route: 200 when all ok and 500 when mismatch", async () => {
     const okRes = await withStripeEnv(
       okClient,
       {
+        CRON_SECRET: "billing-config-cron-secret",
         STRIPE_SECRET_KEY: LEAK_KEY,
         STRIPE_PRICE_PRO: LEAK_PRICE_PRO,
         STRIPE_PRICE_SCALE: LEAK_PRICE_SCALE,
@@ -443,6 +690,7 @@ test("cron route: 200 when all ok and 500 when mismatch", async () => {
     const badRes = await withStripeEnv(
       stripeMock({ prices: {}, webhookEndpoints: [] }),
       {
+        CRON_SECRET: "billing-config-cron-secret",
         STRIPE_SECRET_KEY: "sk_test_route",
         STRIPE_PRICE_PRO: LEAK_PRICE_PRO,
         NEXT_PUBLIC_APP_URL: "https://example.test",
