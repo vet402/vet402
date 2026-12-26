@@ -1,5 +1,6 @@
 // 鍵なし Pro。署名なしは 402。払うと鍵は応答の 1 回だけ。DB 側の偽物はハッシュだけを持つ。
 import { test } from "node:test";
+import { NO_CARD_SIDE } from "./helpers/no-card-side";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { NextRequest } from "next/server";
@@ -106,6 +107,7 @@ function world(mode: "settled" | "failed" | "unknown_lost" = "settled") {
     return base.settlePayment!(payment, url, fetchImpl, requirements, merge);
   };
   const deps = (resolver?: ChainResolver | null): ProKeylessDeps => ({
+    ...NO_CARD_SIDE,
     store: payments,
     directory,
     nowMs: () => clock.ms,

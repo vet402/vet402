@@ -580,7 +580,14 @@ export default function SellerPlanBrowserPay({ host }: Props) {
         </li>
         <li>
           {phase === "paid" ? (
-            <p className="text-sm text-brand-deep">This seller plan is recorded for this host. vet402 does not ask for another payment signature while the grant is active.</p>
+            <div className="space-y-2 text-sm text-brand-deep">
+              <p>This seller plan is recorded for this host. vet402 does not ask for another payment signature while the grant is active.</p>
+              <p>
+                <Link href={`/sellers/${encodeURIComponent(host)}`} prefetch={false} className="underline">
+                  Open this host&apos;s seller page
+                </Link>
+              </p>
+            </div>
           ) : signatureHeld ? (
             <>
               <p className="text-sm text-brand-deep">vet402 does not ask for another payment signature until the seller plan status is confirmed.</p>

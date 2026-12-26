@@ -125,4 +125,6 @@ export interface PaymentStore {
   fulfillProGrant(k: AuthorizationKey, nowIso: string, periodDays: number): Promise<ProGrantResult | null>;
   /** Pro: 口座の settled 未付与を古い順に付与し、最後の結果を返す。 */
   fulfillOutstandingProGrants(accountId: string, nowIso: string, periodDays: number): Promise<(ProGrantResult & { tx: string }) | null>;
+  /** Pro: settling・pending、または settled でまだ付与前の行があるか（カード checkout の先読み ①）。 */
+  proPaymentInFlight(accountId: string): Promise<boolean>;
 }

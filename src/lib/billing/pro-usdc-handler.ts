@@ -9,11 +9,48 @@ import { getAccountById } from "@/lib/db/accounts";
 import { isMissingSchemaError } from "@/lib/db/pg-errors";
 import { createPgPaymentStore, proUsdcSchemaReady } from "@/lib/payments/core/store-pg";
 import { createProUsdcChainResolver } from "./pro-usdc-chain-resolver";
+import { isStripeConfigured } from "./plans";
+import { usdcBlockedByStripePro } from "./pro-usdc-plan";
+import {
+  expireOpenSubscriptionCheckouts,
+  stripeReaderFromClient,
+  usdcBlockedByLivingStripeSubscription,
+} from "./subscription-guard";
+import { getStripe } from "./stripe";
+import { closingCheckoutsAfterGrant } from "./pro-grant-store";
 import { SAME_PRO_SIGNATURE_DETAIL, buildProCtx, handleProUsdcSigned, handleProUsdcUnsigned, type ProCoreDeps } from "./pro-usdc-core";
 import type { PaymentStore } from "@/lib/payments/core/store";
 import type { ChainResolver } from "@/lib/payments/core/resolve";
 
 const noStore = { "Cache-Control": "no-store" } as const;
+
+export function buildProStripeGuardDeps(): Pick<ProCoreDeps, "stripeLivingCheck" | "expireStripeCheckouts"> {
+  return {
+    stripeLivingCheck: async (acc) => {
+      if (!isStripeConfigured()) {
+        return usdcBlockedByStripePro(acc)
+          ? ({ blocked: true as const, kind: "stripe_pro_active" as const })
+          : ({ blocked: false as const });
+      }
+      if (!acc.stripeCustomerId) {
+        return usdcBlockedByStripePro(acc)
+          ? ({ blocked: true as const, kind: "stripe_pro_active" as const })
+          : ({ blocked: false as const });
+      }
+      return usdcBlockedByLivingStripeSubscription({
+        reader: stripeReaderFromClient(getStripe()),
+        customerId: acc.stripeCustomerId,
+      });
+    },
+    expireStripeCheckouts: async (customerId) => {
+      if (!isStripeConfigured()) return;
+      await expireOpenSubscriptionCheckouts({
+        reader: stripeReaderFromClient(getStripe()),
+        customerId,
+      });
+    },
+  };
+}
 
 export type ProUsdcDeps = {
   authenticate?: typeof authenticateApiRequest;
@@ -33,7 +70,7 @@ async function defaultStore(nowMs: number): Promise<PaymentStore | null> {
   const db = getDb();
   if (!db) return null;
   if (!(await proUsdcSchemaReady(db, nowMs))) return null;
-  return createPgPaymentStore(db);
+  return closingCheckoutsAfterGrant(createPgPaymentStore(db));
 }
 
 function unavailable(error: unknown, signed: boolean): NextResponse {
@@ -75,14 +112,28 @@ export async function handleProUsdc(request: NextRequest, deps: ProUsdcDeps = {}
     const account = await (deps.loadAccount ?? getAccountById)(ownerId);
     if (!account) return NextResponse.json({ error: "invalid_api_key" }, { status: 401, headers: noStore });
 
+    const loadAccount = deps.loadAccount ?? getAccountById;
     const coreDeps: ProCoreDeps = {
       store,
       account: {
         id: account.id,
         plan: account.plan,
         stripeSubscriptionId: account.stripeSubscriptionId,
+        stripeCustomerId: account.stripeCustomerId,
         proUntil: account.proUntil ?? null,
       },
+      loadAccount: async (accountId) => {
+        const row = await loadAccount(accountId);
+        if (!row) return null;
+        return {
+          id: row.id,
+          plan: row.plan,
+          stripeSubscriptionId: row.stripeSubscriptionId,
+          stripeCustomerId: row.stripeCustomerId,
+          proUntil: row.proUntil ?? null,
+        };
+      },
+      ...buildProStripeGuardDeps(),
       apiKeyId: auth.ctx.apiKeyId,
       resolver: deps.resolver === undefined ? createProUsdcChainResolver() : deps.resolver,
       verifyPayment: deps.verifyPayment,
