@@ -128,7 +128,10 @@ test("pay() goes on to pay on ALLOW and stops unpaid on every other answer (pay_
   for (const [kind, c] of Object.entries(cases) as [Vet402AnswerKind, (typeof cases)[Vet402AnswerKind]][]) {
     const r = await run(c.answer);
     expect("pay_or_refuse", kind, r.paidRequests > 0 ? "continue" : "stop");
-    if (c.reason !== null) {
+    if (c.reason === null) {
+      assert.equal(r.paidRequests, 1, kind);
+      assert.notEqual(r.status, "refused", kind);
+    } else {
       assert.equal(r.status, "refused", kind);
       assert.ok(r.reasons.includes(c.reason), `${kind}: ${r.reasons.join(",")}`);
     }

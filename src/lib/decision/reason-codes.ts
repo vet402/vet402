@@ -422,10 +422,10 @@ export const EFFECT_LABEL: Record<ReasonEffect, string> = {
 
 /**
  * A key name the seller declared, shown to a person on the record page. Only a plain identifier is shown: a "key" that
- * is a sentence, a link or markup is counted but never printed. The reason text that agents read carries no name at all
+ * is a sentence, a link or markup is counted but never printed; the API carries every name as data in facts.l2.missing_keys. The reason text that agents read carries no name at all
  * (l2MismatchMissingKeysCount): a list of short plain names can still spell an instruction.
  */
-const PLAIN_KEY = /^[A-Za-z0-9_$.-]{1,40}$/;
+const PLAIN_KEY = /^[A-Za-z0-9_$.[\]-]{1,64}$/;
 const SHOWN = 5;
 
 /** For the reason text in answers: the number of missing keys. The names stay data, in facts.l2.missing_keys. */
