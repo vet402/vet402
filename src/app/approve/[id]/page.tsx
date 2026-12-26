@@ -5,6 +5,8 @@ import { getDb } from "@/lib/db/client";
 import { getApprovalById, issueApprovalActionToken } from "@/lib/approve/store";
 import { loadApprovalVet402Record } from "@/lib/approve/vet402-record";
 import { pageMetadata } from "@/lib/seo";
+import { RecordsUnreadNotice } from "@/components/site/RecordsUnreadNotice";
+import { readPublicRecords } from "@/lib/public/records-read";
 import ApproveWallet from "./ApproveWallet";
 
 export const dynamic = "force-dynamic";
@@ -22,12 +24,23 @@ export async function generateMetadata({ params }: { params: Promise<{ id: strin
 export default async function ApprovePage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
   const db = getDb();
-  if (!db) notFound();
+  if (!db) {
+    return (
+      <main className="px-4 pt-8 pb-4 sm:px-6 md:px-8 md:pt-12">
+        <article className="sheet max-w-xl">
+          <h1 className="page-title mt-8">Approve x402 payment</h1>
+          <RecordsUnreadNotice />
+        </article>
+      </main>
+    );
+  }
   const row = await getApprovalById(db, id);
   if (!row) notFound();
 
   const method = row.method === "POST" ? "POST" : "GET";
-  const vet402Record = await loadApprovalVet402Record(db, row.listingUrl, method).catch(() => null);
+  const vet402RecordRead = await readPublicRecords(() => loadApprovalVet402Record(db, row.listingUrl, method));
+  const vet402Record = vet402RecordRead.ok ? vet402RecordRead.value : null;
+  const vet402RecordUnread = !vet402RecordRead.ok;
 
   const actionToken = row.status === "pending" ? await issueApprovalActionToken(db, id) : null;
   const eip3009Nonce = row.eip3009Nonce ?? null;
@@ -62,7 +75,14 @@ export default async function ApprovePage({ params }: { params: Promise<{ id: st
               <dd className="whitespace-pre-wrap break-words">{row.agentPurpose}</dd>
             </div>
           ) : null}
-          {vet402Record ? (
+          {vet402RecordUnread ? (
+            <div>
+              <dt className="font-medium">vet402 purchases of this listing</dt>
+              <dd>
+                <RecordsUnreadNotice className="text-sm text-brand-lift" />
+              </dd>
+            </div>
+          ) : vet402Record ? (
             <div>
               <dt className="font-medium">vet402 purchases of this listing</dt>
               <dd>

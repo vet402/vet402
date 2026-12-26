@@ -5,6 +5,8 @@ import { SUPPORT_EMAIL, SUPPORT_MAILTO } from "@/lib/support";
 import { pageMetadata, breadcrumbJsonLd } from "@/lib/seo";
 import { safeJsonLd } from "@/lib/util/json-ld";
 import { WideColumn } from "@/components/site/WideColumn";
+import { readPublicRecords } from "@/lib/public/records-read";
+import { RecordsUnreadNotice } from "@/components/site/RecordsUnreadNotice";
 import {
   CORRECTIONS_PAGE_MAX,
   countCorrectionsByReason,
@@ -424,10 +426,11 @@ const ROWS_IN_LOG_2026_09_04 = 484;
 export default async function CorrectionsPage() {
   // 2026-09-02: §10 の訂正ログ（correction_log）はここで公開する。9/2 に path_template の
   // 訂正 12 件が入ったのに、この頁は手書きの定数だけを見て「0 件」と言っていた。
-  const rows: CorrectionRow[] = await listCorrections({ limit: ROWS_FETCHED }).catch(() => []);
-  // 2026-09-19 独立レビュー W7: 見出しの件数は配列長ではなく count(*) で取る。
-  // rows は上限に張り付くので、その長さは「件数」ではなく「上限」だった。
-  const totals = await countCorrectionsByReason().catch(() => ({ settlementBackfill: 0, verdictChanges: 0 }));
+  const rowsRead = await readPublicRecords(() => listCorrections({ limit: ROWS_FETCHED }));
+  const totalsRead = await readPublicRecords(() => countCorrectionsByReason());
+  const ledgerUnread = !rowsRead.ok || !totalsRead.ok;
+  const rows: CorrectionRow[] = rowsRead.ok ? rowsRead.value : [];
+  const totals = totalsRead.ok ? totalsRead.value : { settlementBackfill: 0, verdictChanges: 0 };
   // 2026-09-04 外部監査 E・P1-11: この表は 484 行を丸ごと "machine-recorded
   // corrections" と呼んでいたが、うち 472 行は settlement_backfill——
   // settle_claimed → settled という**想定内の昇格**で、誤りの訂正ではない。
@@ -513,7 +516,9 @@ export default async function CorrectionsPage() {
           <span>Issued corrections</span>
         </h2>
 
-        {verdictCorrections.length > 0 && (
+        {ledgerUnread ? (
+          <RecordsUnreadNotice className="doc-p" />
+        ) : verdictCorrections.length > 0 ? (
           <>
             <p className="doc-p">
               {totals.verdictChanges.toLocaleString()} machine-recorded correction
@@ -553,9 +558,9 @@ export default async function CorrectionsPage() {
               </table>
             </div>
           </>
-        )}
+        ) : null}
 
-        {CORRECTIONS.length === 0 && verdictCorrections.length === 0 ? (
+        {!ledgerUnread && CORRECTIONS.length === 0 && verdictCorrections.length === 0 ? (
           <div className="dashbox mt-6 max-w-[64ch]">
             <p className="doc-caption">Empty log</p>
             <p className="mt-3 text-brand">No corrections have been issued yet.</p>

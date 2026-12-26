@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { readPublicRecords } from "@/lib/public/records-read";
 import Link from "next/link";
 import { homeLedgerOf } from "@/components/site/HomeLedger";
 import { getObservatoryStatsCached } from "@/lib/observatory/cached-reads";
@@ -20,7 +21,9 @@ export const metadata: Metadata = pageMetadata({
 });
 
 export default async function JaPage() {
-  const stats = await getObservatoryStatsCached().catch(() => null);
+  const statsRead = await readPublicRecords(() => getObservatoryStatsCached());
+  const statsUnread = !statsRead.ok;
+  const stats = statsRead.ok ? statsRead.value : null;
   const ledger = homeLedgerOf(stats);
   const readAt = stats?.readAt ?? null;
   const inconclusiveSettled = stats?.l1.inconclusiveSettled ?? 0;

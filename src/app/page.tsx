@@ -31,6 +31,8 @@ import { HomeVerdictSamples } from "@/components/site/home/HomeVerdictSamples";
 import HomePurchaseSparkline from "@/components/site/home/HomePurchaseSparkline";
 import { HomeIndexedSellers } from "@/components/site/home/HomeIndexedSellers";
 import { MetricGlossaryLink } from "@/components/observatory/MetricGlossaryLink";
+import { readPublicRecords } from "@/lib/public/records-read";
+import { RecordsUnreadNotice } from "@/components/site/RecordsUnreadNotice";
 import { FIRST_SETTLED_AT as GLOSSARY_FIRST_SETTLED } from "@/lib/observatory/metrics-glossary";
 import s from "./home.module.css";
 
@@ -144,11 +146,15 @@ export default async function Home({ searchParams }: HomeProps) {
   const nonce = (await headers()).get("x-nonce") ?? undefined;
   const description = await homeDescription();
   const findQuery = oneParam((await searchParams).q);
-  const [stats, example, verdictSamples] = await Promise.all([
-    getObservatoryStatsCached().catch(() => null),
-    getHomeExampleCached().catch(() => null),
-    getHomeVerdictSamplesCached().catch(() => null),
+  const [statsRead, exampleRead, verdictSamplesRead] = await Promise.all([
+    readPublicRecords(() => getObservatoryStatsCached()),
+    readPublicRecords(() => getHomeExampleCached()),
+    readPublicRecords(() => getHomeVerdictSamplesCached()),
   ]);
+  const statsUnread = !statsRead.ok;
+  const stats = statsRead.ok ? statsRead.value : null;
+  const example = exampleRead.ok ? exampleRead.value : null;
+  const verdictSamples = verdictSamplesRead.ok ? verdictSamplesRead.value : null;
   const ledger = homeLedgerOf(stats);
   const readAt = stats?.readAt ?? null;
   const days = readAt ? daysBetween(FIRST_SETTLED_AT, readAt) : null;
@@ -271,7 +277,9 @@ export default async function Home({ searchParams }: HomeProps) {
                 {HOME_CHECK_BUTTON}
               </a>
             </div>
-            {ledger && readAt ? (
+            {statsUnread ? (
+              <RecordsUnreadNotice className={`${s.lede} text-brand-lift`} />
+            ) : ledger && readAt ? (
               <dl className={s.facts} aria-label="The public ledger in four counts">
                 <div>
                   <dt>

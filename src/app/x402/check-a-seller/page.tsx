@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { readPublicRecords } from "@/lib/public/records-read";
 import Link from "next/link";
 import { headers } from "next/headers";
 import { KEYLESS_READ_STOP, keylessDecisionPerMinute } from "@/lib/api/keyless-limits";
@@ -28,7 +29,9 @@ export const revalidate = 300;
 
 export default async function CheckSellerPage() {
   const nonce = (await headers()).get("x-nonce") ?? undefined;
-  const stats = await getObservatoryStatsCached().catch(() => null);
+  const statsRead = await readPublicRecords(() => getObservatoryStatsCached());
+  const statsUnread = !statsRead.ok;
+  const stats = statsRead.ok ? statsRead.value : null;
   const readAt = stats?.readAt ?? null;
   const faq = checkASellerFaq(stats?.l1 ?? null, readAt);
   const howTo = howToJsonLd({

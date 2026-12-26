@@ -12,6 +12,7 @@ import { getIndexableSellerHostsCached } from "@/lib/sellers/seller-index";
 import { DISPUTE_NO_PURCHASE, SellersIndexView, SellersNotice, sellerPath } from "@/components/site/sellers/SellersViews";
 import { PRIORITY_RETEST_PAUSED } from "@/lib/observatory/priority-retest-price";
 import { ATTRIBUTION_REVIEW_NOTE, ATTRIBUTION_UNDER_REVIEW, SELLER_CONFIRM_DAYS } from "@/lib/sellers/fix-modes";
+import { PUBLIC_RECORDS_UNREAD_COPY, readPublicRecords } from "@/lib/public/records-read";
 
 /**
  * /sellers — a Base x402 seller finds its own purchase results by domain (2026-09-28).
@@ -25,9 +26,8 @@ export const dynamic = "force-dynamic";
 
 // 2026-09-29 第2巡: 表題に「いつの結果か」の日付（最新の試行の UTC の日付・一覧のキャッシュから）。
 export async function generateMetadata(): Promise<Metadata> {
-  const day = await getSellerBoardCached()
-    .then((b) => boardAsOfDay(b))
-    .catch(() => null);
+  const dayRead = await readPublicRecords(() => getSellerBoardCached().then((b) => boardAsOfDay(b)));
+  const day = dayRead.ok ? dayRead.value : null;
   return pageMetadata({
     title: day ? `Sellers on Base: purchase results as of ${day}` : "Sellers on Base: purchase results",
     description: SELLERS_INDEX_OG_DESCRIPTION,
@@ -43,19 +43,15 @@ export default async function SellersPage({ searchParams }: { searchParams: Prom
   // 一覧と同時に始める。失敗の扱いは今までどおり（一覧は通知の頁へ、索引は空の集合へ）。
   const indexableHostsRead = getIndexableSellerHostsCached().catch(() => [] as string[]);
   const params = await searchParams;
-  let board: SellerBoard | null = null;
-  try {
-    board = await getSellerBoardCached();
-  } catch {
-    board = null;
-  }
-  if (!board) {
+  const boardRead = await readPublicRecords(() => getSellerBoardCached());
+  if (!boardRead.ok) {
     return (
       <main className="px-4 pt-8 pb-4 sm:px-6 md:px-8 md:pt-12">
-        <SellersNotice title="Sellers on Base">Reading the ledger failed. Please reload in a minute.</SellersNotice>
+        <SellersNotice title="Sellers on Base">{PUBLIC_RECORDS_UNREAD_COPY}</SellersNotice>
       </main>
     );
   }
+  const board = boardRead.value;
   const q = typeof params.q === "string" ? params.q.slice(0, 300) : "";
   const search = q.trim() ? searchSellers(board.sellers, q) : null;
   let purchasedLookupFailed = false;

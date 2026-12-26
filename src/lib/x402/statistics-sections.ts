@@ -1,4 +1,5 @@
 /** Shared copy for /x402/statistics (HTML, FAQ, and dataset JSON-LD). */
+import { ASYNC_202_FINAL_FAILED_COUNTING_NOTE } from "@/lib/observatory/async-result-public-copy";
 
 export const STATISTICS_PAGE_TITLE = "x402 statistics: paid purchases, settlement, and delivery";
 
@@ -14,7 +15,7 @@ export const STATISTICS_DEFINITIONS = {
   settledNotDelivered:
     "Settled minus delivered minus inconclusiveSettled minus settledResultUnseen counts settled rows that are not delivered, not inconclusive and whose answer vet402 saw (a 3xx, a 5xx or an empty 2xx body), not a 4xx vet402 could have malformed. l1.settledNotDelivered publishes that count directly. Before rules 2026-12-08.1 it also held 202 Accepted and rows with no HTTP status on record.",
   settledResultUnseen:
-    "l1.settledResultUnseen counts settled rows where vet402 did not see the result: the paid request answered 202 Accepted and vet402 has not fetched a completed result, or no HTTP answer came back before vet402 stopped waiting. They do not count against the seller, except a 202 whose result URL vet402 found finally failed, which stays in this count and counts against the seller since rules 2026-12-09.1.",
+    `l1.settledResultUnseen counts settled rows where vet402 did not see the result: the paid request answered 202 Accepted and vet402 has not fetched a completed result, or no HTTP answer came back before vet402 stopped waiting. They do not count against the seller. ${ASYNC_202_FINAL_FAILED_COUNTING_NOTE}`,
   endpointsAttempted: "Distinct endpoints purchased from",
   endpointsDelivered:
     "l1.endpointsDelivered counts endpoints, active or not, with at least one delivered row.",

@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { readPublicRecords } from "@/lib/public/records-read";
 import Link from "next/link";
 import { headers } from "next/headers";
 import { GLOSSARY_OG_DESCRIPTION, GLOSSARY_OG_TITLE } from "@/lib/og/glossary-copy";
@@ -37,14 +38,16 @@ function formatReadAt(iso: string | null): string {
 
 export default async function ObservatoryGlossaryPage() {
   const nonce = (await headers()).get("x-nonce") ?? undefined;
-  const [statsRead, coverageRead, decisionsRead, hosts] = await Promise.all([
-    getObservatoryStatsCached().catch(() => null),
-    getCoverageShareCached().catch(() => null),
-    getDecisionFeed30Cached().catch(() => null),
+  const [statsLedger, coverageLedger, decisionsLedger, hosts] = await Promise.all([
+    readPublicRecords(() => getObservatoryStatsCached()),
+    readPublicRecords(() => getCoverageShareCached()),
+    readPublicRecords(() => getDecisionFeed30Cached()),
     getIndexableSellerHostsCached().catch(() => [] as string[]),
   ]);
-  const stats = statsRead ?? null;
-  const readAt = statsRead?.readAt ?? null;
+  const stats = statsLedger.ok ? statsLedger.value : null;
+  const readAt = stats?.readAt ?? null;
+  const coverageRead = coverageLedger.ok ? coverageLedger.value : null;
+  const decisionsRead = decisionsLedger.ok ? decisionsLedger.value : null;
   const coverage = coverageRead
     ? {
         measuredLast7d: coverageRead.measuredLast7d,

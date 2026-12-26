@@ -11,6 +11,7 @@ import { WideColumn } from "@/components/site/WideColumn";
 import { explorerTxUrl } from "@/lib/observatory/chains";
 import { MetricGlossaryLink } from "@/components/observatory/MetricGlossaryLink";
 import { DECISIONS_TABLE_INITIAL_ROWS } from "@/lib/public-page-fold";
+import { readPublicRecords } from "@/lib/public/records-read";
 
 /**
  * /decisions — 実資金の判定台帳（次波①・SPEC20 A4の実装形）。
@@ -63,9 +64,8 @@ export default async function DecisionsPage() {
   const asOf = feedRead.readAt.slice(0, 16).replace("T", " ") + " UTC";
   // 見出しの 3 つに入らない判定（受領証なしと、未確定の決済の主張）。行から数えず合計から出す。
   const otherDecisions = Math.max(0, feed.totalDecisions - feed.totals.refused - feed.totals.paidSettled - feed.totals.paidNoSettlement);
-  const backtest = await getSpendGuardBacktestCached()
-    .then(withoutReadAt)
-    .catch(() => null);
+  const backtestRead = await readPublicRecords(() => getSpendGuardBacktestCached().then(withoutReadAt));
+  const backtest = backtestRead.ok ? backtestRead.value : null;
   const decisionRowsInitial = feed.rows.slice(0, DECISIONS_TABLE_INITIAL_ROWS);
   const decisionRowsFolded = feed.rows.slice(DECISIONS_TABLE_INITIAL_ROWS);
 

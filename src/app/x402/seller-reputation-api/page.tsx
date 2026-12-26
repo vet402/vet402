@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { readPublicRecords } from "@/lib/public/records-read";
 import Link from "next/link";
 import { headers } from "next/headers";
 import CodeBlock from "@/components/docs/CodeBlock";
@@ -29,7 +30,9 @@ export const revalidate = 300;
 
 export default async function SellerReputationApiPage() {
   const nonce = (await headers()).get("x-nonce") ?? undefined;
-  const stats = await getObservatoryStatsCached().catch(() => null);
+  const statsRead = await readPublicRecords(() => getObservatoryStatsCached());
+  const statsUnread = !statsRead.ok;
+  const stats = statsRead.ok ? statsRead.value : null;
   const readAt = stats?.readAt ?? null;
   const faq = sellerReputationApiFaq(stats?.l1 ?? null, readAt);
   const article = articleJsonLd({

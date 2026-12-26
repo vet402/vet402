@@ -23,6 +23,7 @@ import { getDb } from "@/lib/db/client";
 import { deliveredPredicate, notPayerUnfundedPredicate, settledResultUnseenPredicate } from "@/lib/observatory/delivery";
 import { operatorExclusionPredicate } from "@/lib/observatory/operator-sql";
 import { TEMPO_QUERY_NETWORKS } from "@/lib/observatory/request-query";
+import { ASYNC_202_FINAL_FAILED_COUNTING_NOTE } from "@/lib/observatory/async-result-public-copy";
 
 export const PAYMENT_PROTOCOLS = ["x402_v1", "x402_v2", "mpp", "unknown"] as const;
 export type PaymentProtocolKey = (typeof PAYMENT_PROTOCOLS)[number];
@@ -36,7 +37,7 @@ export const DELIVERY_BY_PROTOCOL_DEFINITION =
   "x402 v1 and x402 v2 come from the dialect of the latest L0 probe of that listing at or before the purchase, or the first one after it when none is kept from before (v1, v2, and both counted as v2 because the probe reads the v2 header first). " +
   "Rows vet402 cannot classify (unpayable, or no L0 probe with a dialect for that listing) are unknown. " +
   "delivered means settled and the paid response passed delivery.ts isDelivered (2xx other than 202, non-empty body when recorded, or a 202 Accepted whose result vet402 later fetched and found complete with a result beyond status words, since rules 2026-12-08.2, the result part since 2026-12-09.1). " +
-  "resultUnseen counts settled purchases whose result vet402 did not see (a 202 Accepted not fetched and found complete with a result beyond status words, or no HTTP answer before vet402 stopped waiting); they are not counted against the seller (except a 202 whose result URL vet402 found finally failed, which stays in this count and counts against the seller since rules 2026-12-09.1). " +
+  `resultUnseen counts settled purchases whose result vet402 did not see (a 202 Accepted not fetched and found complete with a result beyond status words, or no HTTP answer before vet402 stopped waiting); they are not counted against the seller (${ASYNC_202_FINAL_FAILED_COUNTING_NOTE}) ` +
   "deliveryRate is delivered divided by settled minus resultUnseen when that is at least " +
   String(DELIVERY_BY_PROTOCOL_MIN_SAMPLE) +
   ", otherwise null (since rules 2026-12-08.1; before it the denominator was settled). " +

@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { readPublicRecords } from "@/lib/public/records-read";
 import { headers } from "next/headers";
 import Link from "next/link";
 import { SUPPORT_EMAIL, SUPPORT_MAILTO } from "@/lib/support";
@@ -44,11 +45,13 @@ export default async function AboutPage() {
     { name: "About", path: "/about" },
   ]);
 
-  const [stats, downloads, adoption] = await Promise.all([
-    getObservatoryStatsCached().catch(() => null),
+  const [statsRead, downloads, adoptionRead] = await Promise.all([
+    readPublicRecords(() => getObservatoryStatsCached()),
     fetchSdkDownloads(),
-    readAdoption().catch(() => null),
+    readPublicRecords(() => readAdoption()),
   ]);
+  const stats = statsRead.ok ? statsRead.value : null;
+  const adoption = adoptionRead.ok ? adoptionRead.value : null;
   const outsideCalls = adoption?.keyedDecisionCalls ?? [];
   const leadStats = observatoryLeadSentence(stats);
 

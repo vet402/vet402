@@ -28,6 +28,8 @@ import {
   getMeasurementAgeCached,
 } from "@/lib/observatory/cached-reads";
 import { getDailyMetricsCoverage, getDailyMetricsHistory, type DailyMetricsRow } from "@/lib/observatory/metrics-rollup";
+import { ASYNC_202_FINAL_FAILED_COUNTING_NOTE } from "@/lib/observatory/async-result-public-copy";
+import { readPublicRecords } from "@/lib/public/records-read";
 import { humanDuration, maxStaleSecondsOf } from "@/lib/observatory/freshness";
 import { PUBLIC_READ_REVALIDATE } from "@/lib/observatory/public-read-revalidate";
 import { getAnchors } from "@/lib/observatory/anchors";
@@ -154,7 +156,7 @@ export default async function ObservatoryStatePage() {
     getObservatoryStatsCached(),
     isSpendingHalted(),
     getObservatoryStatsByChainCached(),
-    getChainScopeCached().catch(() => null),
+    readPublicRecords(() => getChainScopeCached()).then((r) => (r.ok ? r.value : null)),
     getDailyMetricsHistory(HISTORY_DAYS),
     getDailyMetricsCoverage(),
     getCoverageShareCached(),
@@ -869,7 +871,8 @@ export default async function ObservatoryStatePage() {
                     <MetricGlossaryLink id="l1-settledNotDelivered" className="underline" /> (a <code>3xx</code>, a{" "}
                     <code>5xx</code> or an empty <code>2xx</code> body). vet402 does not count these as a malformed request. A{" "}
                     <code>202 Accepted</code> or no answer before vet402 stopped waiting is not here: vet402 did not
-                    see the result ({stats.l1.settledResultUnseen.toLocaleString()} rows, <code>l1.settledResultUnseen</code>)
+                    see the result ({stats.l1.settledResultUnseen.toLocaleString()} rows, <code>l1.settledResultUnseen</code>).{" "}
+                    {ASYNC_202_FINAL_FAILED_COUNTING_NOTE}
                   </td>
                   <td className="num">{stats.l1.settledNotDelivered.toLocaleString()}</td>
                   <td className="num">{pct(stats.l1.settledNotDelivered, stats.l1.attempts)} of attempts</td>

@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { readPublicRecords } from "@/lib/public/records-read";
 import Link from "next/link";
 import { headers } from "next/headers";
 import { GUIDE_CHAINS } from "@/components/site/x402-guides";
@@ -59,8 +60,10 @@ const SCHEME_NOTE =
 
 export default async function X402PillarPage() {
   const nonce = (await headers()).get("x-nonce") ?? undefined;
-  const stats = await getObservatoryStatsCached().catch(() => null);
-  const live = stats !== null;
+  const statsRead = await readPublicRecords(() => getObservatoryStatsCached());
+  const statsUnread = !statsRead.ok;
+  const stats = statsRead.ok ? statsRead.value : null;
+  const live = statsRead.ok;
   const awaiting = stats?.l1.awaitingReread ?? 0;
   const rates = stats
     ? deliveredRates({

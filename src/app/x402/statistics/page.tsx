@@ -1,4 +1,6 @@
 import type { Metadata } from "next";
+import { readPublicRecords } from "@/lib/public/records-read";
+import { RecordsUnreadNotice } from "@/components/site/RecordsUnreadNotice";
 import Link from "next/link";
 import { headers } from "next/headers";
 import {
@@ -48,8 +50,10 @@ function fmt(n: number): string {
 
 export default async function X402StatisticsPage() {
   const nonce = (await headers()).get("x-nonce") ?? undefined;
-  const stats = await getObservatoryStatsCached().catch(() => null);
-  const live = stats !== null;
+  const statsRead = await readPublicRecords(() => getObservatoryStatsCached());
+  const statsUnread = !statsRead.ok;
+  const stats = statsRead.ok ? statsRead.value : null;
+  const live = statsRead.ok;
   const readAt = stats?.readAt ?? null;
   const rows = stats?.l1.byChain ?? [];
 
@@ -166,7 +170,7 @@ export default async function X402StatisticsPage() {
         {answerLead ? (
           <p className="doc-p text-brand-deep font-medium">{answerLead}</p>
         ) : (
-          <p className="doc-p">The ledger could not be read for this rendering, so no counts are shown.</p>
+          <RecordsUnreadNotice className="doc-p" />
         )}
         <p className="doc-p">
           vet402 buys from public x402 sellers with real money. For each paid request it records whether the transfer
@@ -184,7 +188,7 @@ export default async function X402StatisticsPage() {
           <span>Headline counts</span>
         </h2>
         {!live ? (
-          <p className="doc-p">The ledger could not be read for this rendering, so no counts are shown.</p>
+          <RecordsUnreadNotice className="doc-p" />
         ) : (
           <TableScroll label="x402 L1 purchase statistics">
             <table className="fact-table">

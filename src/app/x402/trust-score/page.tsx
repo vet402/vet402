@@ -1,4 +1,6 @@
 import type { Metadata } from "next";
+import { readPublicRecords } from "@/lib/public/records-read";
+import { RecordsUnreadNotice } from "@/components/site/RecordsUnreadNotice";
 import Link from "next/link";
 import { headers } from "next/headers";
 import CodeBlock from "@/components/docs/CodeBlock";
@@ -31,7 +33,9 @@ function fmt(n: number): string {
 
 export default async function TrustScorePage() {
   const nonce = (await headers()).get("x-nonce") ?? undefined;
-  const stats = await getObservatoryStatsCached().catch(() => null);
+  const statsRead = await readPublicRecords(() => getObservatoryStatsCached());
+  const statsUnread = !statsRead.ok;
+  const stats = statsRead.ok ? statsRead.value : null;
   const live = stats !== null && stats.l1.attempts > 0;
   const readAt = stats?.readAt;
   const article = articleJsonLd({
@@ -111,7 +115,7 @@ export default async function TrustScorePage() {
             .
           </p>
         ) : (
-          <p className="doc-p">The ledger could not be read for this rendering, so no counts are shown.</p>
+          <RecordsUnreadNotice className="doc-p" />
         )}
 
         <h2 className="sec-head">

@@ -990,9 +990,9 @@ export async function checkSellerBundle(
     }),
     inputShapeHash: decision.inputShapeHash ?? null,
   } as unknown as CheckSellerOutput;
-  fitBudget(out, ["reasons"]);
+  fitBudget(out, ["reasons", "l1_purchases"]);
   if (Buffer.byteLength(JSON.stringify(out), "utf8") > MAX_STRUCTURED_BYTES) {
-    fitBudget(out, ["l1_purchases", "reason_codes"]);
+    fitBudget(out, ["l1_purchases"]);
   }
   emitUsageNetwork(deps, usageNetworkFromSellerVerdict(vt, purchases, listingNetwork));
   const { adjustRecommendationWithProtect } = await import("@/lib/protect/request-evidence");

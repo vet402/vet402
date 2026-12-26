@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { readPublicRecords } from "@/lib/public/records-read";
 import InstallTabs from "@/components/docs/InstallTabs";
 import { MCP_INSTALL_TABS } from "@/lib/docs/mcp-install-tabs";
 import Link from "next/link";
@@ -79,7 +80,9 @@ export default async function McpDocsPage() {
   const hasGateway = tools.some((t) => t.name === "gateway_pay_plan");
   const nonce = (await headers()).get("x-nonce") ?? undefined;
   // 2026-11-30 AI citation (Q5): the answer sentence under the title, FAQPage, and the ledger counts with their read time.
-  const stats = await getObservatoryStatsCached().catch(() => null);
+  const statsRead = await readPublicRecords(() => getObservatoryStatsCached());
+  const statsUnread = !statsRead.ok;
+  const stats = statsRead.ok ? statsRead.value : null;
   const faq = mcpDocsFaq(stats?.l1 ?? null, stats?.readAt ?? null);
   const paidCheck = mcpCheckRateLimitedNextStep();
   const breadcrumb = breadcrumbJsonLd([

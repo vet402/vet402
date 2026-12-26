@@ -1,4 +1,6 @@
 import type { Metadata } from "next";
+import { readPublicRecords } from "@/lib/public/records-read";
+import { RecordsUnreadNotice } from "@/components/site/RecordsUnreadNotice";
 import Link from "next/link";
 import { headers } from "next/headers";
 import { CHAINS_HUB, GUIDE_UPDATED } from "@/components/site/x402-answers";
@@ -35,7 +37,9 @@ function rowFor(chain: string, rows: L1ChainStats[]): L1ChainStats | undefined {
 
 export default async function ChainsHubPage() {
   const nonce = (await headers()).get("x-nonce") ?? undefined;
-  const stats = await getObservatoryStatsCached().catch(() => null);
+  const statsRead = await readPublicRecords(() => getObservatoryStatsCached());
+  const statsUnread = !statsRead.ok;
+  const stats = statsRead.ok ? statsRead.value : null;
   const rows = stats?.l1.byChain ?? [];
   const readable = rows.length > 0;
   const article = articleJsonLd({
@@ -96,7 +100,7 @@ export default async function ChainsHubPage() {
           <span>Purchase lanes</span>
         </h2>
         {!readable ? (
-          <p className="doc-p">The ledger could not be read for this rendering, so no counts are shown.</p>
+          <RecordsUnreadNotice className="doc-p" />
         ) : (
           <TableScroll label="vet402 L1 purchases by chain" className="mt-4">
             <table className="fact-table">

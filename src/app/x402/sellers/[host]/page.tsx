@@ -31,6 +31,7 @@ import { TableScroll } from "@/components/site/TableScroll";
 import { WatchSellersInterest } from "@/components/site/sellers/WatchSellersInterest";
 import { SellerPlanLine, type SellerPlanLineOffer } from "@/components/site/SellerPlanLine";
 import { readSellerPlanHostStatus } from "@/lib/sellers/seller-plan-status";
+import { readPublicLedger } from "@/lib/public/records-read";
 
 type Props = { params: Promise<{ host: string }> };
 
@@ -42,13 +43,14 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const { host: raw } = await params;
   const host = parseSellerHostParam(raw);
   if (!host) notFound();
-  const [allowed, indexHosts] = await Promise.all([
-    getReputationHostsCached().catch(() => null),
+  const [allowedLedger, indexHosts] = await Promise.all([
+    readPublicLedger(() => getReputationHostsCached()),
     getIndexableSellerHostsCached().catch(() => [] as string[]),
   ]);
-  if (!allowed?.includes(host)) redirect(sellerPath(host));
+  const allowed = allowedLedger.data;
+  if (!allowedLedger.unread && !allowed?.includes(host)) redirect(sellerPath(host));
   const indexable = indexHosts.includes(host);
-  const detail = await getSellerDetailCached(host).catch(() => null);
+  const { data: detail, unread: detailUnread } = await readPublicLedger(() => getSellerDetailCached(host));
   // 2026-11-24 SEO: the stale headline ("... Latest delivery is older than 30 days") made titles of
   // 90+ characters that search engines cut. The H1 keeps the full sentence. The title keeps the
   // question and only the word "still" for the stale case.
@@ -199,10 +201,10 @@ export default async function ReputationSellerPage({ params }: Props) {
   const { host: raw } = await params;
   const host = parseSellerHostParam(raw);
   if (!host) notFound();
-  const allowed = await getReputationHostsCached().catch(() => null);
+  const { data: allowed, unread: allowedUnread } = await readPublicLedger(() => getReputationHostsCached());
   if (!allowed?.includes(host)) redirect(sellerPath(host));
 
-  const detail = await getSellerDetailCached(host).catch(() => null);
+  const { data: detail, unread: detailUnread } = await readPublicLedger(() => getSellerDetailCached(host));
   if (!detail || !reputationPageEligible(detail)) redirect(sellerPath(host));
 
   const [nonce, indexHosts] = await Promise.all([

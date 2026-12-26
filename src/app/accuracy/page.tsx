@@ -20,10 +20,10 @@ import {
   type L0AccuracyRead,
   type SloSnapshotRead,
 } from "@/lib/scoring/accuracy-cached-reads";
-import { computeAccuracyReport } from "@/lib/scoring/accuracy";
-import { computeBenchmarkReport, computeDeliveredBenchmarkReport } from "@/lib/scoring/benchmark-report";
 import { sloRows, type SloRow } from "@/lib/scoring/l0-accuracy";
 import { ACCURACY_DESCRIPTION, ACCURACY_H1, ACCURACY_TITLE } from "@/lib/og/zero-click-1130-copy";
+import { readPublicRecords } from "@/lib/public/records-read";
+import { RecordsUnreadNotice } from "@/components/site/RecordsUnreadNotice";
 
 /**
  * /accuracy — the page competitors cannot copy without doing the work.
@@ -123,48 +123,28 @@ function daysSince(iso: string, refMs: number): number {
   return Math.floor((refMs - new Date(iso).getTime()) / 86_400_000);
 }
 
-async function settledRead<T>(p: Promise<T>): Promise<{ ok: true; value: T } | { ok: false }> {
-  try {
-    return { ok: true, value: await p };
-  } catch {
-    return { ok: false };
-  }
-}
-
 export default async function AccuracyPage() {
   const [accuracyR, benchmarkR, l0R, sloR, deliveredR] = await Promise.all([
-    settledRead(getAccuracyReportCached()),
-    settledRead(getBenchmarkReportCached()),
-    settledRead(getL0AccuracyCached()),
-    settledRead(getSloSnapshotCached()),
-    settledRead(getDeliveredBenchmarkReportCached()),
+    readPublicRecords(() => getAccuracyReportCached()),
+    readPublicRecords(() => getBenchmarkReportCached()),
+    readPublicRecords(() => getL0AccuracyCached()),
+    readPublicRecords(() => getSloSnapshotCached()),
+    readPublicRecords(() => getDeliveredBenchmarkReportCached()),
   ]);
-  // 2026-11-30: second known-good set, read on its own. A failed read shows the empty report.
-  const delivered = deliveredR.ok ? deliveredR.value : computeDeliveredBenchmarkReport([]);
   const readAts: string[] = [];
-  for (const r of [accuracyR, benchmarkR, l0R, sloR]) {
+  for (const r of [accuracyR, benchmarkR, l0R, sloR, deliveredR]) {
     if (r.ok) readAts.push(r.value.readAt);
   }
-  // 4 読みが全部失敗したときだけ描画時刻。成功読みの readAt を失敗側に載せないと表示ラベルが無い。
   const fallbackReadAt = readAts[0] ?? new Date().toISOString();
-  const accuracyRead: AccuracyReportRead =
-    accuracyR.ok ? accuracyR.value : { ...computeAccuracyReport([]), readAt: fallbackReadAt };
-  // Operator benchmark — self-seeded on purpose, and therefore fetched,
-  // computed, and rendered as its OWN section: fetchAccuracyRows excludes
-  // these rows at the SQL layer, so nothing here can pad the external
-  // figures above. See src/lib/benchmark/dataset.ts for the address sources.
-  const benchmarkRead: BenchmarkReportRead =
-    benchmarkR.ok ? benchmarkR.value : { ...computeBenchmarkReport([]), readAt: fallbackReadAt };
-  // 2026-09-29 監査: L0 の誤 fail 率は /api/v1/accuracy の l0 にだけ出ていて、
-  // 目標（3%）を超えている週も HTML には何も出ていなかった。API と同じ関数で数え、
-  // 目標との比較ごと出す（都合の悪い週ほど見える場所に置く）。
+  const accuracyRead: AccuracyReportRead | null = accuracyR.ok ? accuracyR.value : null;
+  const benchmarkRead: BenchmarkReportRead | null = benchmarkR.ok ? benchmarkR.value : null;
   const l0Read: L0AccuracyRead | null = l0R.ok ? l0R.value : null;
-  // 2026-09-29 再監査: c1・c2 などの SLO は API の `slo` にだけ出ていて、目標を大きく下回っても
-  // HTML には何も出ていなかった（上の注記は「目標を外したら印字する」と言っている）。同じ関数で読む。
   const sloRead: SloSnapshotRead | null = sloR.ok ? sloR.value : null;
-  const report = withoutReadAt(accuracyRead);
-  const benchmarkReadAt = benchmarkRead.readAt;
-  const benchmark = withoutReadAt(benchmarkRead);
+  const deliveredRead = deliveredR.ok ? deliveredR.value : null;
+  const report = accuracyRead ? withoutReadAt(accuracyRead) : null;
+  const benchmarkReadAt = benchmarkRead?.readAt ?? fallbackReadAt;
+  const benchmark = benchmarkRead ? withoutReadAt(benchmarkRead) : null;
+  const delivered = deliveredRead ? withoutReadAt(deliveredRead) : null;
   const l0 = l0Read?.l0 ?? null;
   const slo = sloRead?.slo ?? null;
   const sloTable: SloRow[] = slo ? sloRows(slo) : [];
@@ -178,14 +158,15 @@ export default async function AccuracyPage() {
   // 「Weekly」と書いていたが、実行が止まった週があった（2026-09-16 の後、09-29 まで 0 件）。
   // 予定と実績を分けて出す: 予定は vercel.json の週次 cron、実績は最後の scan の日付。
   const benchmarkRefMs = new Date(benchmarkReadAt).getTime();
-  const benchmarkAgeDays = benchmark.lastScanAt ? daysSince(benchmark.lastScanAt, benchmarkRefMs) : null;
+  const benchmarkAgeDays = benchmark?.lastScanAt ? daysSince(benchmark.lastScanAt, benchmarkRefMs) : null;
   const benchmarkOverdue = benchmarkAgeDays !== null && benchmarkAgeDays > 8;
   const readOn = readOnUtc(benchmarkReadAt);
 
-  const hasAnyData = report.observedVerdicts > 0;
-  const benchmarkAddresses = benchmark.knownBad.total + benchmark.knownGood.total;
-  const hasBenchmarkData = benchmarkAddresses > 0;
-  const scale = !hasAnyData && !hasBenchmarkData ? await fetchObservatoryScale() : null;
+  const hasAnyData = report !== null && report.observedVerdicts > 0;
+  const benchmarkAddresses = benchmark ? benchmark.knownBad.total + benchmark.knownGood.total : 0;
+  const hasBenchmarkData = benchmark !== null && benchmarkAddresses > 0;
+  const scale =
+    report !== null && benchmark !== null && !hasAnyData && !hasBenchmarkData ? await fetchObservatoryScale() : null;
   const nonce = (await headers()).get("x-nonce") ?? undefined;
 
   const dataset = datasetJsonLd({
@@ -247,7 +228,7 @@ export default async function AccuracyPage() {
           </div>
           <div className="doc-head-col">
             <span>vet402</span>
-            <span>Score methodology v{report.methodologyVersion}</span>
+            <span>Score methodology v{report?.methodologyVersion ?? "—"}</span>
             <span>Aggregate counts only</span>
           </div>
         </div>
@@ -262,10 +243,15 @@ export default async function AccuracyPage() {
             with an API key are recorded as watched events (payee scores and key-less reads are
             not): an on-chain detector and partner reports label what the wallet actually did next,
             and the aggregate is published here:{" "}
-            <strong>including the number that flatters vet402 least.</strong> In the current 90-day
-            window {report.observedVerdicts.toLocaleString("en-US")}{" "}
-            {report.observedVerdicts === 1 ? "verdict has" : "verdicts have"} a recorded outcome
-            (<code>observedVerdicts</code> in the JSON). This ledger is for
+            <strong>including the number that flatters vet402 least.</strong>{" "}
+            {report ? (
+              <>
+                In the current 90-day window {report.observedVerdicts.toLocaleString("en-US")}{" "}
+                {report.observedVerdicts === 1 ? "verdict has" : "verdicts have"} a recorded outcome (
+                <code>observedVerdicts</code> in the JSON).{" "}
+              </>
+            ) : null}
+            This ledger is for
             score verdicts (ALLOW / WARN / BLOCK), not observatory L0-L2 facts;{" "}
             <Link href="/observatory" className="doc-link">
               those live on the observatory
@@ -274,7 +260,9 @@ export default async function AccuracyPage() {
           </p>
         </div>
 
-        {l0 ? (
+        {!l0R.ok ? (
+          <RecordsUnreadNotice className="doc-p mt-8" />
+        ) : l0 ? (
           <>
             <p className="doc-caption mt-8">Observatory L0 measurement quality, last {l0.window_days} days</p>
             <TableScroll label="L0 false-fail and false-pass rates against their targets">
@@ -345,7 +333,9 @@ export default async function AccuracyPage() {
           </>
         ) : null}
 
-        {slo ? (
+        {!sloR.ok ? (
+          <RecordsUnreadNotice className="doc-p mt-8" />
+        ) : slo ? (
           <>
             <p className="doc-caption mt-8">Observatory operating targets</p>
             <TableScroll label="Observatory operating targets and current values">
@@ -469,83 +459,89 @@ export default async function AccuracyPage() {
           §2.
         </p>
 
-        <TableScroll label="Headline accuracy figures over the last 90 days">
-          <table className="fact-table">
-            <caption className="sr-only">
-              Headline accuracy figures over the last 90 days
-            </caption>
-            <thead>
-              <tr>
-                <th scope="col">Measurement</th>
-                <th scope="col" className="num">
-                  Rate
-                </th>
-              </tr>
-            </thead>
-            <tbody>
-              <tr>
-                <td className="font-[family-name:var(--font-sans)] font-normal whitespace-normal text-brand">
-                  ALLOW verdicts that later showed adverse activity
-                </td>
-                <td className="num whitespace-nowrap">
-                  <Rate value={report.allowAdverseRate} />
-                </td>
-              </tr>
-              <tr>
-                <td className="font-[family-name:var(--font-sans)] font-normal whitespace-normal text-brand">
-                  BLOCK verdicts later confirmed legitimate (vet402 false positives)
-                </td>
-                <td className="num whitespace-nowrap">
-                  <Rate value={report.blockFalsePositiveRate} />
-                </td>
-              </tr>
-            </tbody>
-          </table>
-        </TableScroll>
+        {!accuracyR.ok ? (
+          <RecordsUnreadNotice className="doc-p" />
+        ) : report ? (
+          <>
+            <TableScroll label="Headline accuracy figures over the last 90 days">
+              <table className="fact-table">
+                <caption className="sr-only">
+                  Headline accuracy figures over the last 90 days
+                </caption>
+                <thead>
+                  <tr>
+                    <th scope="col">Measurement</th>
+                    <th scope="col" className="num">
+                      Rate
+                    </th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr>
+                    <td className="font-[family-name:var(--font-sans)] font-normal whitespace-normal text-brand">
+                      ALLOW verdicts that later showed adverse activity
+                    </td>
+                    <td className="num whitespace-nowrap">
+                      <Rate value={report.allowAdverseRate} />
+                    </td>
+                  </tr>
+                  <tr>
+                    <td className="font-[family-name:var(--font-sans)] font-normal whitespace-normal text-brand">
+                      BLOCK verdicts later confirmed legitimate (vet402 false positives)
+                    </td>
+                    <td className="num whitespace-nowrap">
+                      <Rate value={report.blockFalsePositiveRate} />
+                    </td>
+                  </tr>
+                </tbody>
+              </table>
+            </TableScroll>
 
-        {/* 2026-08-06 (320px persona audit A-6): the column gutters pushed the
+            {/* 2026-08-06 (320px persona audit A-6): the column gutters pushed the
             rightmost column — the single most important number on this page —
             off screen at 320px. The table now scrolls inside its own container
             and the page itself never scrolls sideways. */}
-        <TableScroll label="Outcome counts by recommendation over the last 90 days">
-          <table className="fact-table">
-            <caption className="sr-only">
-              Outcome counts by recommendation over the last 90 days
-            </caption>
-            <thead>
-              <tr>
-                <th scope="col">Verdict</th>
-                <th scope="col" className="num">
-                  Resolved
-                </th>
-                <th scope="col" className="num">
-                  Went bad
-                </th>
-                <th scope="col" className="num">
-                  Stayed good
-                </th>
-                <th scope="col" className="num">
-                  Adverse rate
-                </th>
-              </tr>
-            </thead>
-            <tbody>
-              {report.byRecommendation.map((row) => (
-                <tr key={row.recommendation}>
-                  <td>
-                    <VerdictBadge verdict={row.recommendation} />
-                  </td>
-                  <td className="num">{row.resolved}</td>
-                  <td className="num">{row.wentBad}</td>
-                  <td className="num">{row.stayedGood}</td>
-                  <td className="num whitespace-nowrap">
-                    <Rate value={row.adverseRate} />
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </TableScroll>
+            <TableScroll label="Outcome counts by recommendation over the last 90 days">
+              <table className="fact-table">
+                <caption className="sr-only">
+                  Outcome counts by recommendation over the last 90 days
+                </caption>
+                <thead>
+                  <tr>
+                    <th scope="col">Verdict</th>
+                    <th scope="col" className="num">
+                      Resolved
+                    </th>
+                    <th scope="col" className="num">
+                      Went bad
+                    </th>
+                    <th scope="col" className="num">
+                      Stayed good
+                    </th>
+                    <th scope="col" className="num">
+                      Adverse rate
+                    </th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {report.byRecommendation.map((row) => (
+                    <tr key={row.recommendation}>
+                      <td>
+                        <VerdictBadge verdict={row.recommendation} />
+                      </td>
+                      <td className="num">{row.resolved}</td>
+                      <td className="num">{row.wentBad}</td>
+                      <td className="num">{row.stayedGood}</td>
+                      <td className="num whitespace-nowrap">
+                        <Rate value={row.adverseRate} />
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </TableScroll>
+          </>
+        ) : null}
 
         <p className="doc-note mt-5 max-w-[70ch]">
           {hasAnyData ? (
@@ -602,7 +598,9 @@ export default async function AccuracyPage() {
           completed run is printed below the table.
         </p>
 
-        {hasBenchmarkData ? (
+        {!benchmarkR.ok ? (
+          <RecordsUnreadNotice className="doc-p" />
+        ) : hasBenchmarkData && benchmark ? (
           <>
             <TableScroll label="Operator benchmark results over the last 90 days">
               <table className="fact-table">
@@ -726,21 +724,25 @@ export default async function AccuracyPage() {
         {/* 2026-11-30 (TEN_OUT_OF_TEN A-X, decision (a)): the second known-good set, beside the
             first and never added to it. Rule: src/lib/benchmark/delivered-set.ts. */}
         <h3 className="doc-p mt-8 font-semibold">Second known-good set: sellers with L1 delivery records</h3>
-        <p className="doc-note mt-3 max-w-[70ch]">
-          Sellers vet402 paid in the last {delivered.rule.windowDays} days that delivered at least{" "}
-          {delivered.rule.minDelivered} times, on at least {delivered.rule.minDeliveredPctOfJudgedSettled}% of
-          judged paid calls, up to {delivered.rule.maxEntries} sellers (rule v{delivered.rule.version}). Scored with
-          the payee engine. Sellers are carried as IDs, and this page shows counts, not names.{" "}
-          {delivered.knownGood.total > 0
-            ? `${delivered.knownGood.allowed} of ${delivered.knownGood.total} allowed, ${delivered.knownGood.warned} warned, ${delivered.knownGood.blocked} blocked${delivered.lastScanAt ? `, most recent scan ${delivered.lastScanAt.slice(0, 10)}` : ""}.`
-            : "No scan of this set in the current window yet. The weekly pass publishes here."}{" "}
-          {delivered.caveat}
-        </p>
+        {!deliveredR.ok ? (
+          <RecordsUnreadNotice className="doc-note mt-3 max-w-[70ch]" />
+        ) : delivered ? (
+          <p className="doc-note mt-3 max-w-[70ch]">
+            Sellers vet402 paid in the last {delivered.rule.windowDays} days that delivered at least{" "}
+            {delivered.rule.minDelivered} times, on at least {delivered.rule.minDeliveredPctOfJudgedSettled}% of
+            judged paid calls, up to {delivered.rule.maxEntries} sellers (rule v{delivered.rule.version}). Scored with
+            the payee engine. Sellers are carried as IDs, and this page shows counts, not names.{" "}
+            {delivered.knownGood.total > 0
+              ? `${delivered.knownGood.allowed} of ${delivered.knownGood.total} allowed, ${delivered.knownGood.warned} warned, ${delivered.knownGood.blocked} blocked${delivered.lastScanAt ? `, most recent scan ${delivered.lastScanAt.slice(0, 10)}` : ""}.`
+              : "No scan of this set in the current window yet. The weekly pass publishes here."}{" "}
+            {delivered.caveat}
+          </p>
+        ) : null}
 
         {/* ===== 3. Methodology ===== */}
         <h2 className="sec-head">
           <span className="sec-no">3.</span>
-          <span>Score methodology (v{report.methodologyVersion})</span>
+          <span>Score methodology (v{report?.methodologyVersion ?? "—"})</span>
         </h2>
 
         <div className="mt-6 space-y-5">
@@ -767,7 +769,7 @@ export default async function AccuracyPage() {
             not for vet402.
           </MethodItem>
           <MethodItem no="3.4" title="Minimum sample">
-            A rate is published only at {report.minSample}+ resolved verdicts for that bucket; below
+            A rate is published only at {report?.minSample ?? 30}+ resolved verdicts for that bucket; below
             that the page says &ldquo;insufficient data&rdquo; rather than printing noise.
           </MethodItem>
           <MethodItem no="3.5" title="Window">
@@ -794,7 +796,7 @@ export default async function AccuracyPage() {
             addresses reported separately. The full address set with per-address sources lives in
             the codebase at{" "}
             <code className="break-all text-brand-deep">src/lib/benchmark/dataset.ts</code>, and
-            rates follow the same {report.minSample}+ minimum-sample rule.
+            rates follow the same {report?.minSample ?? 30}+ minimum-sample rule.
           </MethodItem>
         </div>
 
