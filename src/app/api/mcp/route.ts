@@ -45,6 +45,7 @@ import { APPROVE_GET_PER_MIN, APPROVE_REQUEST_PER_MIN } from "@/lib/approve/rate
 import { CHECK_GITHUB_REPO_PER_MIN } from "@/lib/mcp/check-github-repo";
 import { SERVER_INSTRUCTIONS } from "@/lib/mcp/text";
 import { MCP_SERVER_INFO } from "@/lib/mcp/server-info";
+import { ManualListLookupSession } from "@/lib/decision/manual-list-enforce";
 import { keylessDailyMcpGate, requestHasValidApiKey, resolveValidApiKeyId } from "@/lib/keyless-daily/gate";
 import { scheduleFunnelEvent } from "@/lib/kpi/funnel-events";
 import { recordKeyedClientUsageAfterAuth } from "@/lib/api/client-usage-keyed";
@@ -279,8 +280,11 @@ async function handlePost(request: NextRequest): Promise<Response> {
   }
 
   const state: McpRequestState = { unavailable: false };
+  const apiKeyId = await resolveValidApiKeyId(request);
   const deps = {
     ...mcpDeps(),
+    apiKeyId: apiKeyId ?? undefined,
+    manualListSession: new ManualListLookupSession(),
     // 利用者が接続の URL で下げた承認の上限（J2 #8）。下げるだけで、5 USDC より上には上がらない。
     approvalUserCap: userApprovalCapFromUrl(request.url),
     captureUsageNetwork: (network: string) => {

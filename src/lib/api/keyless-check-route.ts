@@ -15,6 +15,7 @@ import { RESOLVE_KEYLESS_LIMIT, RESOLVE_KEYLESS_WINDOW_MS } from "@/lib/api/keyl
 import { rateLimitPolicyHeader } from "@/lib/api/ip-rate-limit";
 import { checkIpRateLimitedNextStep } from "@/lib/api/next-step";
 import { publicRateLimit } from "@/lib/api/public-route";
+import { ManualListLookupSession } from "@/lib/decision/manual-list-enforce";
 import { mcpDeps } from "@/lib/mcp/deps";
 import type { CheckSellerDeps } from "@/lib/mcp/tools";
 import { warmResponseSigningKey } from "@/lib/signing/response-signature";
@@ -257,8 +258,12 @@ export async function handleKeylessCheckRoute(
     const selectedNetwork = await presignSelectedNetworkForHookCount(request);
     hookCountNetwork = hookUsageNetworkForCount(selectedNetwork, new URL(request.url).searchParams.get("network"));
   }
-  const deps = {
+  const apiKeyId = await loadKeyId();
+  const manualListSession = new ManualListLookupSession();
+  const deps: CheckSellerDeps = {
     ...mcpDeps(),
+    apiKeyId: apiKeyId ?? undefined,
+    manualListSession,
     captureUsageNetwork: (network: string) => {
       usage.network = network;
     },

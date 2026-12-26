@@ -98,6 +98,80 @@ export async function lookupManualListPolicy(
   return NONE_POLICY;
 }
 
+/** 複数の受取先を1回の SELECT で引く（同一要求内の batch 用）。 */
+export async function lookupManualListPoliciesBatch(
+  apiKeyId: string | undefined,
+  wallets: readonly string[],
+): Promise<Map<string, ManualListPolicy>> {
+  const out = new Map<string, ManualListPolicy>();
+  const normalized: string[] = [];
+  for (const w of wallets) {
+    const lower = w.toLowerCase();
+    if (!lower.startsWith("0x")) continue;
+    if (!out.has(lower)) {
+      out.set(lower, NONE_POLICY);
+      normalized.push(lower);
+    }
+  }
+  if (normalized.length === 0) return out;
+
+  const db = getDb();
+  if (!db) return out;
+
+  let scope: ReturnType<typeof or> | ReturnType<typeof isNull>;
+  if (apiKeyId && apiKeyId !== "dev") {
+    const keyIds = await ownerKeyIds(apiKeyId);
+    scope = or(isNull(customerLists.apiKeyId), inArray(customerLists.apiKeyId, keyIds));
+  } else {
+    scope = isNull(customerLists.apiKeyId);
+  }
+
+  const rows = await db
+    .select({
+      wallet: customerLists.wallet,
+      listType: customerLists.listType,
+      apiKeyId: customerLists.apiKeyId,
+    })
+    .from(customerLists)
+    .where(and(inArray(sql`lower(${customerLists.wallet})`, normalized), scope));
+
+  const byWallet = new Map<string, typeof rows>();
+  for (const row of rows) {
+    const key = row.wallet.toLowerCase();
+    const bucket = byWallet.get(key);
+    if (bucket) bucket.push(row);
+    else byWallet.set(key, [row]);
+  }
+
+  for (const wallet of normalized) {
+    const hits = byWallet.get(wallet) ?? [];
+    const globalBlacklist = hits.some(
+      (row) => row.listType === "blacklist" && row.apiKeyId === null,
+    );
+    if (globalBlacklist) {
+      out.set(wallet, { effective: "blacklist", visible: "none", isGlobal: true });
+      continue;
+    }
+    const customerBlacklist = hits.some(
+      (row) => row.listType === "blacklist" && row.apiKeyId !== null,
+    );
+    if (customerBlacklist) {
+      out.set(wallet, { effective: "blacklist", visible: "blacklist", isGlobal: false });
+      continue;
+    }
+    const customerWhitelist = hits.some(
+      (row) => row.listType === "whitelist" && row.apiKeyId !== null,
+    );
+    if (customerWhitelist) {
+      out.set(wallet, { effective: "whitelist", visible: "whitelist", isGlobal: false });
+      continue;
+    }
+    out.set(wallet, NONE_POLICY);
+  }
+
+  return out;
+}
+
 /** @deprecated Use lookupManualListPolicy */
 export async function lookupManualList(
   apiKeyId: string | undefined,
@@ -275,14 +349,16 @@ export async function removeCustomerListEntry(
 
 export async function importCustomerListEntries(params: {
   apiKeyId: string;
-  entries: Array<{ wallet: string; listType: ListType }>;
-}): Promise<{ imported: number; skipped: number }> {
+  entries: Array<{ wallet: string; listType: ListType; line?: number }>;
+  /** 取り込み前に形が正しくなかった行（1 始まりの行番号）。 */
+  skippedLines?: readonly number[];
+}): Promise<{ imported: number; skipped: number; skipped_lines: number[] }> {
   if (params.entries.length > MAX_CSV_ENTRIES) {
     throw new Error("csv_too_large");
   }
 
   let imported = 0;
-  let skipped = 0;
+  const skippedLines = [...(params.skippedLines ?? [])];
 
   for (const entry of params.entries) {
     try {
@@ -293,11 +369,12 @@ export async function importCustomerListEntries(params: {
       });
       imported++;
     } catch {
-      skipped++;
+      if (entry.line !== undefined) skippedLines.push(entry.line);
     }
   }
 
-  return { imported, skipped };
+  const uniqueSkipped = [...new Set(skippedLines)].sort((a, b) => a - b);
+  return { imported, skipped: uniqueSkipped.length, skipped_lines: uniqueSkipped };
 }
 
 export { MAX_CSV_ENTRIES };

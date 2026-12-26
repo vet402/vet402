@@ -315,9 +315,15 @@ test("buildJudgment: operator blacklist uses key-less list lookup and decide sha
   const observatoryId = "obs-test-uuid";
   const payee = "eip155:8453:0x00000000000000000000000000000000000000dd";
   const resourceId = "c".repeat(64);
-  let listWallet: string | null = null;
   type DecideReq = Parameters<typeof import("@/lib/decision/decide").decide>[0];
   let decideInput: DecideReq | null = null;
+  const { ManualListLookupSession } = await import("@/lib/decision/manual-list-enforce");
+  const manualListSession = new ManualListLookupSession();
+  manualListSession.seedPolicyForTest(undefined, "0x00000000000000000000000000000000000000dd", {
+    effective: "blacklist",
+    visible: "none",
+    isGlobal: true,
+  });
 
   const doc = await buildJudgment(resourceId, "2026-11-15", {
     getResourceWithNetwork: async () => ({
@@ -334,10 +340,7 @@ test("buildJudgment: operator blacklist uses key-less list lookup and decide sha
       },
       network: "eip155:8453",
     }),
-    lookupManualList: async (_apiKeyId, wallet) => {
-      listWallet = wallet;
-      return "blacklist";
-    },
+    manualListSession,
     decide: async (req) => {
       decideInput = req;
       return {
@@ -364,7 +367,6 @@ test("buildJudgment: operator blacklist uses key-less list lookup and decide sha
     },
   });
 
-  assert.equal(listWallet, "0x00000000000000000000000000000000000000dd");
   assert.ok(decideInput);
   const payerReq = decideInput as Extract<DecideReq, { role: "payer" }>;
   assert.equal(payerReq.role, "payer");

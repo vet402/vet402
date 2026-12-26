@@ -10,7 +10,7 @@ import {
 } from "@/lib/db/customer-lists";
 import { authorizeDashboardRequest } from "@/lib/dashboard/auth";
 import { invalidateScoreCacheForListChange } from "@/lib/scoring/cache-invalidation";
-import { parseListCsv } from "@/lib/util/csv";
+import { parseListCsvDetailed } from "@/lib/util/csv";
 import { exportDisallowedMethodHandlers, headFromGet } from "@/lib/api/method-not-allowed";
 
 const LIST_MUTATION_LIMIT = 30;
@@ -91,7 +91,16 @@ export async function PUT(request: NextRequest) {
     return NextResponse.json({ error: "invalid_request" }, { status: 400 });
   }
 
-  const entries = parseListCsv(parsed.data.csv).filter((entry) => isValidAddress(entry.wallet));
+  const parsedCsv = parseListCsvDetailed(parsed.data.csv);
+  const skippedLines = [...parsedCsv.skippedLines];
+  const entries: Array<{ wallet: string; listType: "whitelist" | "blacklist"; line: number }> = [];
+  for (const entry of parsedCsv.entries) {
+    if (!isValidAddress(entry.wallet)) {
+      skippedLines.push(entry.line);
+      continue;
+    }
+    entries.push(entry);
+  }
   if (entries.length === 0) {
     return NextResponse.json({ error: "no_valid_entries" }, { status: 400 });
   }
@@ -104,6 +113,7 @@ export async function PUT(request: NextRequest) {
     const result = await importCustomerListEntries({
       apiKeyId: auth.ctx.apiKeyId,
       entries,
+      skippedLines,
     });
 
     for (const entry of entries) {

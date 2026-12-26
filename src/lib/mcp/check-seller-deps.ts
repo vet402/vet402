@@ -10,6 +10,7 @@ import type {
 } from "@/lib/resolve/lookup";
 import type { AlternativeGate } from "@/lib/alternatives/confirm";
 import type { VerdictAlternativesIndex } from "@/lib/alternatives/types";
+import type { ManualListLookupSession } from "@/lib/decision/manual-list-enforce";
 import type { CheckSellerOutput, DeliveredOnNetwork, L1PurchaseOut } from "./schemas";
 
 /** ① check_x402_seller が読む読み手だけ（tests の最小 fake deps 用）。 */
@@ -37,6 +38,10 @@ export type CheckSellerDeps = {
   sellerProtectRegistrationForRequest?: import("@/lib/protect/seller-registration").SellerProtectRegistration;
   /** network_unmatched の delivered_on_network 読み（試験で差し替える。省略時は DB の readDeliveredOnNetwork）。 */
   deliveredOnNetwork?: (resourceId: string, chainCaip: string) => Promise<DeliveredOnNetwork | null>;
+  /** 鍵ありの呼び手の名簿（鍵なしは undefined で全体ブロックだけ効く）。 */
+  apiKeyId?: string;
+  /** 1 要求内での名簿照合の合流・batch 照合。 */
+  manualListSession?: ManualListLookupSession;
 };
 
 export type CheckSellerFn = (

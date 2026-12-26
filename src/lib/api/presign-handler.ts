@@ -19,6 +19,10 @@ import { withNoindex } from "@/lib/api/public-read-robots";
 import { isHttpsAbsoluteUrl } from "@/lib/mcp/schemas";
 import { ERROR_TEXT } from "@/lib/mcp/text";
 import type { CheckSellerDeps } from "@/lib/mcp/tools";
+import {
+  ManualListLookupSession,
+  isPayToOperatorBlacklisted,
+} from "@/lib/decision/manual-list-enforce";
 import type { Recommendation } from "@/lib/decision/rules";
 import type { CheckSellerOutput, NextActionV1Out } from "@/lib/mcp/schemas";
 import { signedJson } from "@/lib/signing/response-signature";
@@ -335,6 +339,17 @@ export async function handlePresign(request: Request, deps: CheckSellerDeps): Pr
     const tTerms = performance.now();
     const decision = await termsDecisionForCheckOutput(deps, url, parsed.method, out, cacheTiming);
     const accepts = compareAccepts(parsed.challenge.accepts as unknown[], decision);
+    const listSession = deps.manualListSession ?? new ManualListLookupSession();
+    let recommendation: Recommendation | null = out.recommendation;
+    let reasonCodes = [...out.reason_codes];
+    for (const accept of accepts) {
+      if (!accept.pay_to) continue;
+      if (await isPayToOperatorBlacklisted(deps.apiKeyId, accept.pay_to, listSession)) {
+        recommendation = "BLOCK";
+        if (!reasonCodes.includes("operator_blacklist")) reasonCodes = [...reasonCodes, "operator_blacklist"];
+        break;
+      }
+    }
     const termsMs = performance.now() - tTerms;
     const innerTiming = formatPresignCheckTiming(cacheMs, cachePath, termsMs, cacheTiming.miss);
     const version = parsed.challenge.x402Version;
@@ -345,10 +360,10 @@ export async function handlePresign(request: Request, deps: CheckSellerDeps): Pr
       method: out.method,
       not_in_catalog: out.not_in_catalog,
       ...(out.network_unmatched === true ? { network_unmatched: true } : {}),
-      recommendation: out.recommendation,
-      reason_codes: [...out.reason_codes],
+      recommendation,
+      reason_codes: reasonCodes,
       truncated: out.truncated,
-      next_action: presignNextActionAfterTermsCheck(accepts, out.next_action, out.recommendation),
+      next_action: presignNextActionAfterTermsCheck(accepts, out.next_action, recommendation),
       spending_halted: out.spending_halted,
       verified_terms: out.verified_terms,
       verified_pay_to_by_network: out.verified_pay_to_by_network,

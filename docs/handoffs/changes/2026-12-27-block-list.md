@@ -1,0 +1,7 @@
+## 2026-12-27 ブロック名簿を全部の判定の口で効かせる
+
+- Customer block lists and the operator-wide global block list feed seller checks through one lookup session per request. Checks always read a list-neutral cached seller answer first, then query the list once per payee wallet (batched per request), and re-run `decide` with `operatorBlacklist: true` only when a match applies.
+- Keyed callers see their own block list and global blocks. Keyless callers see global blocks only. Shared 60-second check caches stay keyed by URL, method, and network only, so one caller's list result never ships inside another caller's payload.
+- `/api/v1/resources/{id}/decision`, `GET /api/v1/check`, `GET /api/v1/decision?url=`, `POST /api/v1/check/batch`, `POST /api/v1/check/presign`, and MCP `check_x402_seller` all use the same enforcement path when an API key is present on the request.
+- `POST /api/v1/check/presign` also blocks when any readable accept `pay_to` is on the caller's or global block list, including URLs not in the catalog.
+- CSV import on `/dashboard/lists` returns skipped row numbers; the dashboard shows them after import. Allow-list copy states that allow entries affect keyed payee trust scores only, not seller `recommendation`.
