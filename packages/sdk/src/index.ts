@@ -150,6 +150,7 @@ export {
   type AcknowledgePaymentInput,
   type RecordAnswerSavedPathInput,
 } from "./acknowledge-payment.js";
+export { beginAnswerAckClearing, waitBeforeReadingPaymentStores } from "./answer-ack-clearing.js";
 export { type SellerRequestBody } from "./seller-request.js";
 export {
   createMemoryPaymentJournal,

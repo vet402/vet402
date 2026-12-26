@@ -481,7 +481,7 @@ export function pendingCollisionRefusalCode(collision, allowRepeatPayment) {
     if (collision.state === "settled" && collision.delivered === false && !allowRepeatPayment) {
         return "previous_payment_settled";
     }
-    if (collision.state === "settled" && collision.delivered === true && /* MUTANT */ false && !allowRepeatPayment) {
+    if (collision.state === "settled" && collision.delivered === true && collision.answerPending === true && !allowRepeatPayment) {
         return "previous_payment_settled";
     }
     return "previous_payment_pending";

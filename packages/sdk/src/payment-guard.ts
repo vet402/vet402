@@ -41,6 +41,7 @@ import {
   type SpendLedgerSvmFacts,
 } from "./spend-ledger.js";
 import { SOLANA_MAINNET_NETWORK } from "./terms-match.js";
+import { waitBeforeReadingPaymentStores } from "./answer-ack-clearing.js";
 
 export { SpendLedgerRefusal };
 
@@ -325,6 +326,7 @@ export function forgetPayment(ctx: Pick<GuardContext, "key" | "journal" | "scope
 
 /** Looks at one earlier payment. Never signs, never reserves. */
 export async function readEarlierPayment(ctx: GuardContext): Promise<EarlierPayment> {
+  await waitBeforeReadingPaymentStores();
   const own = memoryKey(ctx);
   const alias = aliases.get(own);
   if (alias !== undefined && !live.has(own)) {

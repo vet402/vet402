@@ -24,6 +24,7 @@ import { AUTHORIZATION_USED_TOPIC, checkJournalRecord, HOLD_UNNAMED_MS, recordIs
 import { sellerBodyBytes } from "./seller-request.js";
 import { SpendLedgerRefusal, } from "./spend-ledger.js";
 import { SOLANA_MAINNET_NETWORK } from "./terms-match.js";
+import { waitBeforeReadingPaymentStores } from "./answer-ack-clearing.js";
 export { SpendLedgerRefusal };
 /** Public JSON-RPC endpoints of the chain operator, read only after a payment whose result is unclear. */
 export const DEFAULT_PAYMENT_RPC_URLS = {
@@ -210,6 +211,7 @@ export function forgetPayment(ctx) {
 }
 /** Looks at one earlier payment. Never signs, never reserves. */
 export async function readEarlierPayment(ctx) {
+    await waitBeforeReadingPaymentStores();
     const own = memoryKey(ctx);
     const alias = aliases.get(own);
     if (alias !== undefined && !live.has(own)) {

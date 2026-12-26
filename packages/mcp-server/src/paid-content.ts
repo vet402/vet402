@@ -82,6 +82,27 @@ async function defaultDir(): Promise<string> {
   return mkdtemp(join(tmpdir(), "vet402-paid-"));
 }
 
+/** Writes text for an answer that never left stdio. Does not run during a normal completed call. */
+export async function writeAnswerTextSnapshot(text: string, options: { dir?: string } = {}): Promise<string | null> {
+  const trimmed = text.trim();
+  if (trimmed === "") return null;
+  const named = options.dir?.trim() ?? "";
+  try {
+    const dir = named !== "" ? named : await defaultDir();
+    if (named !== "") await mkdir(dir, { recursive: true, mode: 0o700 });
+    const path = join(dir, `${new Date().toISOString().replace(/[:.]/g, "-")}-${process.pid}-${Math.random().toString(16).slice(2)}.bin`);
+    const fh = await open(path, "wx", 0o600);
+    try {
+      await fh.write(Buffer.from(trimmed, "utf8"));
+    } finally {
+      await fh.close();
+    }
+    return path;
+  } catch {
+    return null;
+  }
+}
+
 async function dropOldFiles(dir: string): Promise<void> {
   try {
     for (const name of await readdir(dir)) {

@@ -2,6 +2,7 @@
  * File-backed spend ledger with hostname-scoped lock reclaim.
  */
 import { hostname } from "node:os";
+import { waitBeforeReadingPaymentStores } from "./answer-ack-clearing.js";
 import {
   acknowledgeAnswerOnLedger,
   recordAnswerSavedPathOnLedger,
@@ -400,6 +401,7 @@ export function createFileSpendLedger(options: CreateFileSpendLedgerOptions): Sp
 
   return {
     reservePayment: async (input, options?: ReservePaymentOptions) => {
+      await waitBeforeReadingPaymentStores();
       const reserveOnce = async () =>
         withLedgerLock(async () => {
           const ledger0 = await readLedgerOrThrow();

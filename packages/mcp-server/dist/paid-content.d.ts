@@ -24,6 +24,10 @@ export type PaidContent = {
     complete: boolean;
     note: string;
 };
+/** Writes text for an answer that never left stdio. Does not run during a normal completed call. */
+export declare function writeAnswerTextSnapshot(text: string, options?: {
+    dir?: string;
+}): Promise<string | null>;
 /** Reads the whole answer once. Never throws. `reasonCodes` are the SDK's, which say when the answer broke off. */
 export declare function readPaidContent(response: Response | null | undefined, options?: {
     maxChars?: number;

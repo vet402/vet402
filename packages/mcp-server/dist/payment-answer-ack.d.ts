@@ -9,6 +9,11 @@ export type McpToolAckExtras = {
     signal: AbortSignal;
     requestId: RequestId;
 };
+export type AnswerAckPersistFields = {
+    savedPath?: string | null;
+    answerPreview?: string | null;
+    paidContentDir?: string | null;
+};
 export type PaymentAckRegistration = {
     nonce: string;
     paymentJournal?: SafePayJournal | null;
@@ -18,15 +23,15 @@ export type PaymentAckRegistration = {
             nonce: string;
         }): Promise<boolean>;
     } | null;
-};
+} & AnswerAckPersistFields;
+export declare function answerAckPersistFieldsFromResponse(response: unknown, paidContentDir: string | undefined): AnswerAckPersistFields;
 /** Register (or on abort, persist saved answer path) after a paying tool built its payload. */
 export declare function planPaymentAckAfterTool(extra: McpToolAckExtras, input: {
     nonce: string | null;
     paid: boolean;
-    savedPath?: string | null;
     paymentJournal?: SafePayJournal | null;
     spendLedger?: PaymentAckRegistration["spendLedger"];
-}): Promise<void>;
+} & AnswerAckPersistFields): Promise<void>;
 export declare function registerPaymentAck(requestId: RequestId, registration: PaymentAckRegistration): void;
 export declare function dropPaymentAck(requestId: RequestId): void;
 /** Patch `transport.send` so acknowledged payments clear `answerPending` after the response is written. */

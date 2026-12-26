@@ -2,6 +2,7 @@
  * File-backed spend ledger with hostname-scoped lock reclaim.
  */
 import { hostname } from "node:os";
+import { waitBeforeReadingPaymentStores } from "./answer-ack-clearing.js";
 import { acknowledgeAnswerOnLedger, recordAnswerSavedPathOnLedger, emptySpendLedgerFile, finishPaymentIfUnchangedOnLedger, finishPaymentOnLedger, isMaxPerDaySpendRule, ledgerInfraShouldBlockWhenRulesOptional, parseSpendLedgerFile, pickExpiredPendingForReconcile, beginApprovalHoldOnLedger, finalizeApprovalHoldOnLedger, reservePaymentOnLedger, spendRulesAreActive, SpendLedgerRefusal, } from "./spend-ledger.js";
 import { loadSpendRulesFile } from "./spend-rules-file.js";
 export const LEDGER_BASENAME = "ledger-v1.json";
@@ -358,6 +359,7 @@ export function createFileSpendLedger(options) {
     }
     return {
         reservePayment: async (input, options) => {
+            await waitBeforeReadingPaymentStores();
             const reserveOnce = async () => withLedgerLock(async () => {
                 const ledger0 = await readLedgerOrThrow();
                 const { rules, ledger: ledger1 } = await loadRulesInsideLock(ledger0);

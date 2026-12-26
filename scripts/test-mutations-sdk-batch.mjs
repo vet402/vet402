@@ -100,9 +100,9 @@ const MUTATIONS = [
     file: "packages/mcp-server/src/payment-answer-ack.ts",
     test: "test/payment-answer-ack.test.mjs",
     what: "取り消しでも印を外す",
-    find: "      });\n    }\n    return;\n  }\n  if (input.nonce !== null && input.paid) {",
+    find: "    }\n    return;\n  }\n  if (input.nonce !== null && input.paid) {\n    registerPaymentAck",
     replace:
-      "      });\n    }\n    try {\n      const sdk = await import(\"@vet402/sdk\");\n      if (input.nonce !== null && typeof sdk.acknowledgePayment === \"function\") {\n        await sdk.acknowledgePayment({ nonce: input.nonce, paymentJournal: input.paymentJournal, spendLedger: input.spendLedger as never });\n      }\n    } catch {}\n    return;\n  }\n  if (input.nonce !== null && input.paid) {",
+      "    }\n    try {\n      const sdk = await loadAcknowledgeSdk();\n      if (sdk !== null && input.nonce !== null) {\n        await sdk.acknowledgePayment({ nonce: input.nonce, paymentJournal: input.paymentJournal, spendLedger: input.spendLedger as never });\n      }\n    } catch {}\n    return;\n  }\n  if (input.nonce !== null && input.paid) {\n    registerPaymentAck",
     package: "mcp",
   },
   {
@@ -150,6 +150,49 @@ const MUTATIONS = [
     what: "buyFindAndBuy の既定を true に戻す",
     find: "...(options.holdUntilAcknowledged === true ? { holdUntilAcknowledged: true } : {}),",
     replace: "holdUntilAcknowledged: true, /* MUTANT */",
+  },
+  {
+    id: "S18",
+    file: "packages/sdk/src/payment-guard.ts",
+    test: "test/answer-pending-stdio.test.mjs",
+    what: "控えを読む前に待たない",
+    find: "  await waitBeforeReadingPaymentStores();\n  const own = memoryKey(ctx);",
+    replace: "  /* MUTANT */ const own = memoryKey(ctx);",
+    package: "mcp",
+  },
+  {
+    id: "S19",
+    file: "packages/mcp-server/src/payment-answer-ack.ts",
+    test: "test/payment-answer-ack-saved.test.mjs",
+    what: "応答を書く前に印を外す",
+    find: "    try {\n      await send(message);\n      if (reg === undefined || key === undefined) return;\n      pendingByRequestId.delete(key);\n      const sdk = await loadAcknowledgeSdk();\n      if (sdk === null) return;\n      try {\n        await sdk.acknowledgePayment({",
+    replace:
+      "    try {\n      if (reg !== undefined && key !== undefined) {\n        pendingByRequestId.delete(key);\n        const sdkEarly = await loadAcknowledgeSdk();\n        if (sdkEarly !== null) {\n          try {\n            await sdkEarly.acknowledgePayment({ nonce: reg.nonce, paymentJournal: reg.paymentJournal, spendLedger: reg.spendLedger as never });\n          } catch {}\n        }\n      }\n      await send(message);\n      if (reg === undefined || key === undefined) return;\n      pendingByRequestId.delete(key);\n      const sdk = await loadAcknowledgeSdk();\n      if (sdk === null) return;\n      try {\n        await sdk.acknowledgePayment({",
+    package: "mcp",
+  },
+  {
+    id: "S20",
+    file: "packages/mcp-server/src/payment-answer-ack.ts",
+    test: "test/payment-answer-ack-saved.test.mjs",
+    what: "短い本文を保存しない",
+    find: "  return writeAnswerTextSnapshot(input.answerPreview, dir === undefined ? {} : { dir });",
+    replace: "  return /* MUTANT */ null;",
+    package: "mcp",
+  },
+  {
+    id: "S21",
+    file: "packages/mcp-server/src/payment-answer-ack.ts",
+    test: "test/payment-answer-ack-saved.test.mjs",
+    what: "abort を受けない",
+    find: `  extra.signal.addEventListener(
+    "abort",
+    () => {
+      void onAbort();
+    },
+    { once: true },
+  );`,
+    replace: "  /* MUTANT */ void extra.signal;",
+    package: "mcp",
   },
 ];
 

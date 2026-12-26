@@ -28,8 +28,6 @@ function unpack(tgz, destName, stage) {
 test("packed mcp-server dist has no monorepo sdk relative imports", () => {
   const stage = mkdtempSync(join(tmpdir(), "pack-stage-"));
   dirs.push(stage);
-  execFileSync("npm", ["run", "build"], { cwd: SDK_ROOT, stdio: "ignore" });
-  execFileSync("npm", ["run", "build"], { cwd: MCP_ROOT, stdio: "ignore" });
   const sdkTgz = execFileSync("npm", ["pack", "--pack-destination", stage], { cwd: SDK_ROOT, encoding: "utf8" })
     .trim()
     .split("\n")

@@ -15,7 +15,7 @@ import { SOLANA_PAYEE_RE } from "./pay-if-trusted.js";
 import { formatSpendEnvMisconfigNotices, getSpendLedgerSetup } from "./spend-ledger-env.js";
 import { spendLedgerEarlyRefusal, spendLedgerPeekNoticeReasonCodes } from "./spend-ledger-notes.js";
 import { PAYMENT_RPC_URL_ENV, paymentNonceFromSdkResult, runSafePayTool, SAFE_PAY_BODY_PREVIEW_CHARS } from "./safe-pay-tool.js";
-import { dropPaymentAck, installPaymentAckOnStdioTransport, paymentNonceFromPayIfTrusted, planPaymentAckAfterTool, } from "./payment-answer-ack.js";
+import { dropPaymentAck, installPaymentAckOnStdioTransport, paymentNonceFromPayIfTrusted, answerAckPersistFieldsFromResponse, planPaymentAckAfterTool, } from "./payment-answer-ack.js";
 import { runFindAndPayTool } from "./find-and-pay-tool.js";
 import { resolveMaxPerTxUsd, ceilingNotes, MAX_PER_TX_USD_ENV, DEFAULT_MAX_PER_TX_USD } from "./ceiling.js";
 import { mergePolicyFromEnv, policyFromEnv, releaseSessionSpend, sessionCapUsd, sessionSpentTotal, tryReserveSessionSpend, } from "./policy-env.js";
@@ -669,13 +669,10 @@ async function main() {
                 fetch,
             });
             const pitPaid = result.decision === "PAID" && result.signed === true;
-            const pitSaved = enriched.response && typeof enriched.response === "object" && enriched.response !== null
-                ? enriched.response.saved_to
-                : null;
             await planPaymentAckAfterTool(extra, {
                 nonce: paymentNonceFromPayIfTrusted(result),
                 paid: pitPaid,
-                savedPath: pitSaved,
+                ...answerAckPersistFieldsFromResponse(enriched.response, process.env[PAID_CONTENT_DIR_ENV]),
                 paymentJournal,
                 spendLedger: spendSetup.ledger,
             });
@@ -753,16 +750,13 @@ async function main() {
                 fetch,
             });
             const fapPaid = out.payment_state === "paid" && out.status === "paid";
-            const fapSaved = enriched.response && typeof enriched.response === "object" && enriched.response !== null
-                ? enriched.response.saved_to
-                : null;
             await planPaymentAckAfterTool(extra, {
                 nonce: paymentNonceFromSdkResult({
                     attempts: Array.isArray(out.attempts) ? out.attempts : [],
                     previousPayment: null,
                 }),
                 paid: fapPaid,
-                savedPath: fapSaved,
+                ...answerAckPersistFieldsFromResponse(enriched.response, process.env[PAID_CONTENT_DIR_ENV]),
                 paymentJournal: paymentJournalFromEnv(process.env),
                 spendLedger: spendSetup.ledger,
             });
@@ -860,14 +854,13 @@ async function main() {
                 ...(allow_repeat_payment === true ? { allowRepeatPayment: true } : {}),
                 fetch,
             });
-            const spSaved = out.response?.saved_to ?? null;
             await planPaymentAckAfterTool(extra, {
                 nonce: paymentNonceFromSdkResult({
                     attempts: Array.isArray(out.attempts) ? out.attempts : [],
                     previousPayment: out.previous_payment,
                 }),
                 paid: out.paid === true,
-                savedPath: spSaved,
+                ...answerAckPersistFieldsFromResponse(out.response, process.env[PAID_CONTENT_DIR_ENV]),
                 paymentJournal: paymentJournalFromEnv(process.env),
                 spendLedger: spendSetup.ledger,
             });

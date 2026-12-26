@@ -1,4 +1,6 @@
+import { beginAnswerAckClearing } from "@vet402/sdk";
 import { loadAcknowledgeSdk } from "./sdk-can-hold.js";
+import { writeAnswerTextSnapshot } from "./paid-content.js";
 export function paymentNonceFromPayIfTrusted(result) {
     return typeof result.nonce === "string" && result.nonce.length > 0 ? result.nonce : null;
 }
@@ -22,20 +24,38 @@ async function recordSavedAnswerPath(input) {
         /* leave answerPending set */
     }
 }
+export function answerAckPersistFieldsFromResponse(response, paidContentDir) {
+    const row = response !== null && typeof response === "object"
+        ? response
+        : null;
+    return {
+        savedPath: typeof row?.saved_to === "string" ? row.saved_to : null,
+        answerPreview: typeof row?.body_preview === "string" ? row.body_preview : null,
+        paidContentDir: paidContentDir ?? null,
+    };
+}
+async function resolveSavedPath(input) {
+    if (typeof input.savedPath === "string" && input.savedPath.length > 0)
+        return input.savedPath;
+    if (typeof input.answerPreview !== "string" || input.answerPreview.length === 0)
+        return null;
+    const dir = typeof input.paidContentDir === "string" && input.paidContentDir.length > 0 ? input.paidContentDir : undefined;
+    return writeAnswerTextSnapshot(input.answerPreview, dir === undefined ? {} : { dir });
+}
 /** Register (or on abort, persist saved answer path) after a paying tool built its payload. */
 export async function planPaymentAckAfterTool(extra, input) {
     if (extra.signal.aborted) {
         dropPaymentAck(extra.requestId);
-        if (input.nonce !== null &&
-            input.paid &&
-            typeof input.savedPath === "string" &&
-            input.savedPath.length > 0) {
-            await recordSavedAnswerPath({
-                nonce: input.nonce,
-                path: input.savedPath,
-                paymentJournal: input.paymentJournal,
-                spendLedger: input.spendLedger,
-            });
+        if (input.nonce !== null && input.paid) {
+            const path = await resolveSavedPath(input);
+            if (path !== null) {
+                await recordSavedAnswerPath({
+                    nonce: input.nonce,
+                    path,
+                    paymentJournal: input.paymentJournal,
+                    spendLedger: input.spendLedger,
+                });
+            }
         }
         return;
     }
@@ -44,16 +64,50 @@ export async function planPaymentAckAfterTool(extra, input) {
             nonce: input.nonce,
             paymentJournal: input.paymentJournal,
             spendLedger: input.spendLedger,
+            savedPath: input.savedPath,
+            answerPreview: input.answerPreview,
+            paidContentDir: input.paidContentDir,
         });
+        const onAbort = wireAbortBeforeSend(extra, {
+            nonce: input.nonce,
+            paymentJournal: input.paymentJournal,
+            spendLedger: input.spendLedger,
+            savedPath: input.savedPath,
+            answerPreview: input.answerPreview,
+            paidContentDir: input.paidContentDir,
+        });
+        if (extra.signal.aborted)
+            await onAbort();
     }
+}
+function wireAbortBeforeSend(extra, input) {
+    const key = idKey(extra.requestId);
+    const onAbort = async () => {
+        const reg = pendingByRequestId.get(key);
+        if (reg === undefined)
+            return;
+        pendingByRequestId.delete(key);
+        const path = await resolveSavedPath(input);
+        if (path !== null) {
+            await recordSavedAnswerPath({
+                nonce: input.nonce,
+                path,
+                paymentJournal: input.paymentJournal,
+                spendLedger: input.spendLedger,
+            });
+        }
+    };
+    /* MUTANT */ void extra.signal;
+    return onAbort;
 }
 export function registerPaymentAck(requestId, registration) {
     if (registration.nonce.trim() === "")
         return;
-    pendingByRequestId.set(idKey(requestId), registration);
+    pendingByRequestId.set(idKey(requestId), { ...registration });
 }
 export function dropPaymentAck(requestId) {
-    pendingByRequestId.delete(idKey(requestId));
+    const key = idKey(requestId);
+    pendingByRequestId.delete(key);
 }
 function responseId(message) {
     if (typeof message !== "object" || message === null || !("id" in message))
@@ -65,27 +119,45 @@ function responseId(message) {
 export function installPaymentAckOnStdioTransport(transport) {
     const send = transport.send.bind(transport);
     transport.send = async (message) => {
-        await send(message);
         const rpcId = responseId(message);
-        if (rpcId === undefined)
-            return;
-        const key = idKey(rpcId);
-        const reg = pendingByRequestId.get(key);
-        if (reg === undefined)
-            return;
-        pendingByRequestId.delete(key);
-        const sdk = await loadAcknowledgeSdk();
-        if (sdk === null)
-            return;
+        const key = rpcId === undefined ? undefined : idKey(rpcId);
+        const reg = key === undefined ? undefined : pendingByRequestId.get(key);
+        const endClearing = reg !== undefined ? beginAnswerAckClearing() : () => { };
         try {
-            await sdk.acknowledgePayment({
-                nonce: reg.nonce,
-                paymentJournal: reg.paymentJournal,
-                spendLedger: reg.spendLedger,
-            });
+            await send(message);
+            if (reg === undefined || key === undefined)
+                return;
+            pendingByRequestId.delete(key);
+            const sdk = await loadAcknowledgeSdk();
+            if (sdk === null)
+                return;
+            try {
+                await sdk.acknowledgePayment({
+                    nonce: reg.nonce,
+                    paymentJournal: reg.paymentJournal,
+                    spendLedger: reg.spendLedger,
+                });
+            }
+            catch {
+                // A failed ack leaves answerPending set, which blocks repeat payment on the safe side.
+            }
         }
-        catch {
-            // A failed ack leaves answerPending set, which blocks repeat payment on the safe side.
+        catch (err) {
+            if (reg !== undefined) {
+                const path = await resolveSavedPath(reg);
+                if (path !== null) {
+                    await recordSavedAnswerPath({
+                        nonce: reg.nonce,
+                        path,
+                        paymentJournal: reg.paymentJournal,
+                        spendLedger: reg.spendLedger,
+                    });
+                }
+            }
+            throw err;
+        }
+        finally {
+            endClearing();
         }
     };
 }
