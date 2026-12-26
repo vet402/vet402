@@ -18,7 +18,8 @@ export type DeclaredOutput = {
 };
 /**
  * JSON Schema wrappers ({type, example, …}) describe an example shape, not the paid answer shape.
- * When this cannot be told apart from a one-field real declaration, returns true (do not verify).
+ * A wrapper names `type` and `example`, with `format` at most. A real body with the same two field names
+ * cannot be told apart from it, so that one is not verified either.
  */
 export declare function isSchemaEnvelopeOnly(schema: Record<string, unknown>): boolean;
 /** Decode the base64 JSON of a `payment-required` header. Null when it does not parse. */

@@ -15,6 +15,7 @@ import {
   enrichToolPayloadWithApproval,
   refusalTriggersApprovalLink,
   APPROVAL_BASE_USDC,
+  APPROVAL_HOLD_TTL_MS,
   APPROVAL_REQUEST_TIMEOUT_MS,
 } from "../dist/approval-request.js";
 import { BASE_USDC } from "../../sdk/dist/index.js";
@@ -22,7 +23,7 @@ import { getSpendLedgerSetup, resetSpendLedgerEnvForTests, SPEND_RULES_ENV, SPEN
 import { resetSessionSpendForTests } from "../dist/policy-env.js";
 import { callMcpTool } from "./helpers/call-mcp-tool.mjs";
 import { rulesFile, RESOURCE, RESOURCE_ID, PAYEE, okAccept } from "../../sdk/test/_spend-ledger-pay-harness.mjs";
-import { parseSpendLedgerFile, SpendLedgerRefusal } from "../../sdk/dist/spend-ledger.js";
+import { APPROVAL_HOLD_TTL_MS as SDK_HOLD_TTL_MS, parseSpendLedgerFile, SpendLedgerRefusal } from "../../sdk/dist/spend-ledger.js";
 
 test.beforeEach(() => {
   resetSessionSpendForTests();
@@ -482,4 +483,8 @@ test("VET402_APPROVAL_LINK=off and missing rules keep legacy behavior", () => {
 
 test("the approval USDC address equals the SDK's BASE_USDC", () => {
   assert.equal(APPROVAL_BASE_USDC, BASE_USDC);
+});
+
+test("the approval hold lasts as long as the SDK keeps it", () => {
+  assert.equal(APPROVAL_HOLD_TTL_MS, SDK_HOLD_TTL_MS);
 });

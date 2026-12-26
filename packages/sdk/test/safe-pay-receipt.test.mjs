@@ -197,6 +197,25 @@ test("readDeclaredOutput ignores JSON Schema envelope wrappers", () => {
   );
 });
 
+test("a type and example wrapper is never the shape of the body, and a declaration without example is", () => {
+  const read = (output) =>
+    readDeclaredOutput({ accepts: [{ scheme: "exact", network: "eip155:8453", asset: "0x1", amount: "1", payTo: "0xa", outputSchema: { output } }] }).outputSchema;
+  const str = { type: "string" };
+  const wrappers = [
+    { type: "object", properties: { type: { type: "object", properties: { a: str } }, example: { type: "object" } } },
+    { type: "object", properties: { type: str, example: {}, format: str }, required: ["type", "format", "example"] },
+    { type: "object", properties: { type: { const: "json" }, example: {} }, required: ["example"] },
+  ];
+  for (const w of wrappers) assert.equal(read(w), null, JSON.stringify(w));
+  const real = [
+    { type: "object", properties: { type: str }, required: ["type"] },
+    { type: "object", properties: { type: str, format: str } },
+    { type: "object", properties: { type: str, example: {}, price: str } },
+    { type: "object", properties: { type: str, example: {} }, required: ["type", "price"] },
+  ];
+  for (const s of real) assert.deepEqual(read(s), s);
+});
+
 test("readDeclaredOutput with no payTo filters by network on every accept row", () => {
   const row = (network, type) => ({ scheme: "exact", network, asset: "0x1", payTo: "0xa", outputSchema: { output: { type } } });
   const two = { accepts: [row("eip155:8453", "object"), row("eip155:42220", "array")] };

@@ -16,8 +16,8 @@ export const approvalRequestTestHooks = {
 function effectiveApprovalRequestTimeoutMs() {
     return approvalRequestTestHooks.timeoutMsOverride ?? APPROVAL_REQUEST_TIMEOUT_MS;
 }
-/** Same as `APPROVAL_HOLD_TTL_MS` in @vet402/sdk (approval holds on the spend ledger). */
-const APPROVAL_HOLD_TTL_MS = 25 * 60 * 1000;
+/** Same as `APPROVAL_HOLD_TTL_MS` in @vet402/sdk (approval holds on the spend ledger). Pinned by a test. */
+export const APPROVAL_HOLD_TTL_MS = 25 * 60 * 1000;
 const BASE_MAINNET = "eip155:8453";
 /** Same value as BASE_USDC in @vet402/sdk (pinned by a test). */
 export const APPROVAL_BASE_USDC = "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913";

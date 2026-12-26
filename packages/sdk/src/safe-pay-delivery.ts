@@ -42,18 +42,10 @@ function looksLikeJsonSchema(v: unknown): v is Record<string, unknown> {
 
 const ENVELOPE_PROPERTY_NAMES = new Set(["type", "example", "format"]);
 
-function isTypeDescriptionField(v: unknown): boolean {
-  if (typeof v === "string") return true;
-  if (!isObject(v)) return false;
-  if (typeof v.type === "string" && !Object.hasOwn(v, "properties")) return true;
-  if (Object.hasOwn(v, "const")) return true;
-  if (Array.isArray(v.enum) && v.enum.length === 1) return true;
-  return false;
-}
-
 /**
  * JSON Schema wrappers ({type, example, …}) describe an example shape, not the paid answer shape.
- * When this cannot be told apart from a one-field real declaration, returns true (do not verify).
+ * A wrapper names `type` and `example`, with `format` at most. A real body with the same two field names
+ * cannot be told apart from it, so that one is not verified either.
  */
 export function isSchemaEnvelopeOnly(schema: Record<string, unknown>): boolean {
   if (!looksLikeJsonSchema(schema)) return false;
@@ -61,14 +53,8 @@ export function isSchemaEnvelopeOnly(schema: Record<string, unknown>): boolean {
   if (!isObject(props)) return false;
   const names = Object.keys(props);
   if (!names.every((n) => ENVELOPE_PROPERTY_NAMES.has(n))) return false;
-  if (!Object.hasOwn(props, "type") || !isTypeDescriptionField(props.type)) return false;
-  if (Array.isArray(schema.required)) {
-    for (const key of schema.required) {
-      if (typeof key !== "string") return false;
-      if (key !== "type" && key !== "example") return false;
-    }
-  }
-  return true;
+  if (!Object.hasOwn(props, "type") || !Object.hasOwn(props, "example")) return false;
+  return !Array.isArray(schema.required) || schema.required.every((k) => typeof k === "string" && ENVELOPE_PROPERTY_NAMES.has(k));
 }
 
 function outputSchemaForDelivery(schema: Record<string, unknown> | null): Record<string, unknown> | null {

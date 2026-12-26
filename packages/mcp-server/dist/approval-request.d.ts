@@ -8,6 +8,8 @@ export declare const APPROVAL_REQUEST_TIMEOUT_MS = 8000;
 export declare const approvalRequestTestHooks: {
     timeoutMsOverride: number | undefined;
 };
+/** Same as `APPROVAL_HOLD_TTL_MS` in @vet402/sdk (approval holds on the spend ledger). Pinned by a test. */
+export declare const APPROVAL_HOLD_TTL_MS: number;
 /** Same value as BASE_USDC in @vet402/sdk (pinned by a test). */
 export declare const APPROVAL_BASE_USDC = "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913";
 export type ApprovalErrorCode = "unreachable" | "rate_limited" | "not_eligible" | "seller_refused" | "hold_unwritable" | "approval_pending";
