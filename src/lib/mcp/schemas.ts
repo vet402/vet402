@@ -284,7 +284,7 @@ export const deliveredOnNetworkSchema = z
       .object({
         delivered_date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
         pay_to: z.string(),
-        tx_hash: z.string(),
+        tx_hash: z.string().nullable(),
         explorer_url: z.string().nullable(),
         record_url: z.string(),
       })

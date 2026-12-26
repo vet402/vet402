@@ -6371,8 +6371,9 @@ paths:
           description: >-
             Optional CAIP-2 or published slug. Chooses the active listing on that
             chain. If the resource exists but that chain has no active listing, the
-            body is recommendation null, network_unmatched true, degraded false, and
-            reason_codes []. An unrecognized value is 400 invalid_network. Omitted
+            body is recommendation null, network_unmatched true, degraded false,
+            reason_codes [], and delivered_on_network with the newest delivered purchase
+            vet402 made there or null. An unrecognized value is 400 invalid_network. Omitted
             network prefers the active Base listing.
         - in: query
           name: allow_without_l1
@@ -11473,8 +11474,8 @@ components:
           allOf:
             - $ref: "#/components/schemas/DeliveredOnNetwork"
           description: >-
-            Present on network_unmatched answers only. The newest delivered purchase
-            vet402 made at this URL on the requested network, or null when none.
+            Present on network_unmatched answers only, with null when vet402 has no
+            delivered purchase at this URL on the requested network.
         reason_codes:
           type: array
           items: { type: string }
@@ -11602,10 +11603,11 @@ components:
               type: string
               pattern: "^\\d{4}-\\d{2}-\\d{2}$"
             pay_to: { type: string }
-            tx_hash: { type: string }
+            tx_hash: { type: string, nullable: true, description: "Null when the payment was settled in a batch and has no transaction of its own." }
             explorer_url: { type: string, nullable: true }
             record_url: { type: string }
         - type: object
+          description: "vet402 could not read its records for this answer."
           required: [read_unavailable]
           properties:
             read_unavailable: { type: boolean, enum: [true] }

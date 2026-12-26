@@ -89,6 +89,8 @@ if (!TEST_DB) {
         httpStatusPaid?: number;
         payloadNonEmpty?: boolean;
         blindUntil?: Date | null;
+        status?: "settled" | "settle_claimed" | "settle_failed";
+        txHash?: string | null;
       } = {},
     ) => {
       seq++;
@@ -96,10 +98,10 @@ if (!TEST_DB) {
       await db.insert(schema.x402L1Purchases).values({
         endpointId,
         attemptedAt: at,
-        status: "settled",
+        status: over.status ?? "settled",
         httpStatusPaid: over.httpStatusPaid ?? 200,
         payloadNonEmpty: over.payloadNonEmpty ?? true,
-        txHash: `0x${seq.toString(16).padStart(64, "0")}`,
+        txHash: over.txHash === undefined ? `0x${seq.toString(16).padStart(64, "0")}` : over.txHash,
         network: over.network ?? CELO,
         payTo: PAY,
         asset: "0xceba9300f2b948710d2653dd7b07f33a8b32118c",
@@ -111,7 +113,7 @@ if (!TEST_DB) {
 
     const askCelo = async (key: string, method = "POST") => {
       const url = urlFor(key);
-      return checkSeller(deps(), { url, method, network: "celo" });
+      return checkSeller(deps(), { url, method, network: CELO });
     };
 
     const resetDb = async () => {
@@ -162,6 +164,28 @@ if (!TEST_DB) {
       assert.equal(out.delivered_on_network, null);
     });
 
+    await t.test("確認待ち（settle_claimed）と settle_failed は、答えが 200 で中身があっても null", async () => {
+      await resetDb();
+      const base = await mkEndpoint("4p", { network: BASE });
+      await mkSettled(base.id, { network: CELO, status: "settle_claimed" });
+      await mkSettled(base.id, { network: CELO, status: "settle_failed" });
+      const out = await askCelo("4p");
+      assert.equal(out.network_unmatched, true);
+      assert.equal(out.delivered_on_network, null);
+      assert.equal(out.note, null);
+    });
+
+    await t.test("取引番号の無い届いた購入（まとめて精算）は、記録が無いと答えず tx_hash null で返す", async () => {
+      await resetDb();
+      const base = await mkEndpoint("4t", { network: BASE });
+      await mkSettled(base.id, { network: CELO, txHash: null });
+      const got = (await askCelo("4t")).delivered_on_network;
+      assert.ok(got && !("read_unavailable" in got));
+      assert.equal(got.tx_hash, null);
+      assert.equal(got.explorer_url, null);
+      assert.equal(got.pay_to, PAY);
+    });
+
     await t.test("盲検中 → null", async () => {
       await resetDb();
       const base = await mkEndpoint("5", { network: BASE });
@@ -206,7 +230,7 @@ if (!TEST_DB) {
       await mkEndpoint("9", { network: CELO, source: "celo_discovery" });
       const base = await mkEndpoint("9", { network: BASE });
       await mkSettled(base.id, { network: CELO });
-      const out = await checkSeller(deps(), { url: urlFor("9"), method: "POST", network: "celo" });
+      const out = await checkSeller(deps(), { url: urlFor("9"), method: "POST", network: CELO });
       assert.equal(out.network_unmatched, undefined);
       assert.equal(out.delivered_on_network, undefined);
     });
@@ -224,7 +248,7 @@ if (!TEST_DB) {
       await resetDb();
       const base = await mkEndpoint("b", { network: BASE });
       const tx = await mkSettled(base.id, { network: SOLANA_MAINNET_CAIP2 });
-      const out = await checkSeller(deps(), { url: urlFor("b"), method: "POST", network: "solana" });
+      const out = await checkSeller(deps(), { url: urlFor("b"), method: "POST", network: SOLANA_MAINNET_CAIP2 });
       assert.equal(out.network_unmatched, true);
       const db = out.delivered_on_network;
       assert.equal(db && !("read_unavailable" in db) ? db.tx_hash : null, tx);
@@ -254,7 +278,7 @@ if (!TEST_DB) {
       await mkSettled(base.id, { network: CELO });
       const res = await handleCheck(
         new NextRequest(
-          `https://vet402.com/api/v1/check?${new URLSearchParams({ url: urlFor("d"), method: "POST", network: "celo" })}`,
+          `https://vet402.com/api/v1/check?${new URLSearchParams({ url: urlFor("d"), method: "POST", network: CELO })}`,
           { headers: { "x-real-ip": freshIp() } },
         ),
         deps(),

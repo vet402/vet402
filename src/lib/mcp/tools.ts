@@ -641,10 +641,9 @@ export async function checkSellerBundle(
   const pack = (seller: CheckSellerOutput): CheckSellerBundle => ({ seller, catalogPayTo });
   const now = (deps.now ?? (() => new Date()))();
   const method = input.method ? input.method.toUpperCase() : undefined;
-  const namedChain = input.network ? usageChainOf(input.network) : "";
   const resolveOpts = {
     ...(method ? { method } : {}),
-    ...(namedChain ? { network: namedChain } : {}),
+    ...(input.network ? { network: input.network } : {}),
     skipDomainEndpointsOnResourceHit: true,
   } satisfies ResolveOpts;
   const miss = timing?.miss ?? (timing ? (timing.miss = {}) : undefined);
@@ -689,7 +688,7 @@ export async function checkSellerBundle(
   }
   const resource = resolved.resource;
   // 名乗った網に掲載中が無いとき、別の網の判定を主にしない。兄弟は same_resource_listings に残す。
-  if (!pinned && namedChain && !resource) {
+  if (!pinned && input.network && !resource) {
     const broadOpts = method ? { method } : {};
     const broad = deps.resolveForRoute
       ? (await deps.resolveForRoute(input.url, broadOpts)).result
@@ -701,7 +700,7 @@ export async function checkSellerBundle(
         observatory_id: "00000000-0000-0000-0000-000000000000",
       });
       const deliveredReader = deps.deliveredOnNetwork ?? readDeliveredOnNetwork;
-      const delivered = await networkUnmatchedDeliveredFields(anchor.resource_id, input.network ?? "", deliveredReader);
+      const delivered = await networkUnmatchedDeliveredFields(anchor.resource_id, input.network, deliveredReader);
       return pack(
         withWatchHint({
           ...fitBudget<CheckSellerOutput>(

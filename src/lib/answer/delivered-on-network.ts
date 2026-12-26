@@ -10,11 +10,13 @@ import { explorerTxUrl } from "@/lib/observatory/chains";
 import { deliveredPredicate } from "@/lib/observatory/delivery";
 import { publicPurchaseVisible } from "@/lib/observatory/blind";
 import { recordUrlOf } from "@/lib/mcp/text";
+import { logServerErrorSafe } from "@/lib/util/log-safe";
 
 export type DeliveredOnNetworkRow = {
   delivered_date: string;
   pay_to: string;
-  tx_hash: string;
+  /** 取引が1つに決まらない決済（まとめて精算する Gateway など）では null。 */
+  tx_hash: string | null;
   explorer_url: string | null;
   record_url: string;
 };
@@ -66,16 +68,18 @@ export async function readDeliveredOnNetwork(resourceId: string, chainCaip: stri
     const txHash = str(row.tx_hash);
     const observatoryId = str(row.observatory_id);
     const deliveredDate = str(row.delivered_date);
-    if (!payTo || !txHash || !observatoryId || !deliveredDate) return null;
+    // 届いた行はある。欄が欠けていても「記録が無い」とは答えない。
+    if (!payTo || !observatoryId || !deliveredDate) return { read_unavailable: true };
     const network = str(row.network);
     return {
       delivered_date: deliveredDate,
       pay_to: payTo,
       tx_hash: txHash,
-      explorer_url: explorerTxUrl(network, txHash),
+      explorer_url: txHash ? explorerTxUrl(network, txHash) : null,
       record_url: recordUrlOf(observatoryId),
     };
-  } catch {
+  } catch (error) {
+    logServerErrorSafe("delivered_on_network", error);
     return { read_unavailable: true };
   }
 }

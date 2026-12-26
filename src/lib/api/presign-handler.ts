@@ -344,12 +344,7 @@ export async function handlePresign(request: Request, deps: CheckSellerDeps): Pr
       canonical_url: out.canonical_url,
       method: out.method,
       not_in_catalog: out.not_in_catalog,
-      ...(out.network_unmatched === true
-        ? {
-            network_unmatched: true,
-            delivered_on_network: out.delivered_on_network ?? null,
-          }
-        : {}),
+      ...(out.network_unmatched === true ? { network_unmatched: true } : {}),
       recommendation: out.recommendation,
       reason_codes: [...out.reason_codes],
       truncated: out.truncated,

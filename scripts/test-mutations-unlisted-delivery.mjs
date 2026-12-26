@@ -28,15 +28,21 @@ const MUTATIONS = [
   },
   {
     id: "U03",
-    what: "届いたを確認待ちにも広げる（deliveredPredicate を false に）",
+    what: "届いたを確認待ちにも広げる",
     find: "AND ${sql.raw(deliveredPredicate(\"pu\"))}",
-    replace: "AND /* MUTANT */ false",
+    replace: "AND /* MUTANT */ pu.status IN ('settled', 'settle_claimed') AND pu.payload_non_empty",
   },
   {
     id: "U04",
     what: "resource_id 条件を外す",
     find: "WHERE e.resource_id = ${resourceId}",
     replace: "WHERE /* MUTANT */ true",
+  },
+  {
+    id: "U06",
+    what: "取引番号の無い届いた購入を、記録が無いと答える",
+    find: "if (!payTo || !observatoryId || !deliveredDate) return { read_unavailable: true };",
+    replace: "/* MUTANT */ if (!payTo || !txHash || !observatoryId || !deliveredDate) return null;",
   },
   {
     id: "U05",
