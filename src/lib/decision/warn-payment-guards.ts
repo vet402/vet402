@@ -15,6 +15,7 @@ export type Vet402AnswerKind =
   | "terms_mismatch";
 
 export type PaymentGuardRowId =
+  | "safe_pay"
   | "pay_or_refuse"
   | "before_pay"
   | "before_pay_refuse_warn"
@@ -25,6 +26,15 @@ export type PaymentGuardRowId =
 export const WARN_PAYMENT_GUARD_TABLE: Readonly<
   Record<PaymentGuardRowId, Readonly<Record<Vet402AnswerKind, PaymentGuardAction>>>
 > = {
+  safe_pay: {
+    allow: "continue",
+    warn: "stop",
+    block: "stop",
+    unlisted_base: "stop",
+    unlisted_solana: "stop",
+    unreadable: "stop",
+    terms_mismatch: "stop",
+  },
   pay_or_refuse: {
     allow: "continue",
     warn: "stop",
@@ -110,7 +120,8 @@ export function paymentGuardTableRows(): readonly {
   const cell = (a: PaymentGuardAction) => CELL_LABEL[a];
   return (
     [
-      ["pay_or_refuse", "safePay / payOrRefuse (default)"],
+      ["safe_pay", "safePay (default)"],
+      ["pay_or_refuse", "payOrRefuse (default)"],
       ["before_pay", "vet402BeforePay (default)"],
       ["before_pay_refuse_warn", "vet402BeforePay (refuseWarn)"],
       ["before_payment_hook", "vet402BeforePaymentHook / vet402OnPaymentRequested (no WARN setting)"],

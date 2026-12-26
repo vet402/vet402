@@ -731,7 +731,7 @@ const DETECTION_FLOOR: Record<string, number> = {
   // 2026-12-03: the Integrity 1.3 text now takes its change date from the release, so the template splits and its sentences are scanned (7).
   "src/lib/integrity/integrity-copy.ts": 7,
   "src/app/docs/api/page.tsx": 0,
-  // 2026-12-29 warn-text: WARN bullet uses shared guards sentence (one fewer scanned fragment).
+  // 2026-12-29 warn-text: WARN bullet uses shared guards sentence (two fewer scanned fragments, 37→35).
   "src/components/docs/ApiDocsRest.tsx": 35,
   "src/lib/docs/api-endpoints-data.tsx": 24,
   "src/lib/mcp/text.ts": 5,
