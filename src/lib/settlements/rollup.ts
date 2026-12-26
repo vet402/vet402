@@ -37,19 +37,16 @@ export const RAW_RETENTION_DAYS = intFromEnv("SETTLEMENTS_RAW_RETENTION_DAYS", 3
 /**
  * 日次集約を残す UTC 日数。ここで全体の保存量が有界になる。
  *
- * 45 日にした根拠（2026-09-04 本番実測）。丸めた数字ではなく、要る量から出す:
- *   - センサスが読むのは 30 日。集約が要るのはそこだけ。
- *   - 索引が遅れて古い日を埋めることがあるので 15 日の余裕を足して 45 日。
- *   - 集約は 1 行 261 バイト・索引込みで約 690 バイト。直近の実績で 1 日
- *     約 2,000 行できるので、45 日で約 9 万行・約 62 MB。
- *   - 無料枠 512 MB の内訳は settlements 以外が 164 MB、生行 7 日ぶんが
- *     約 160 MB。ここを 400 日（約 550 MB）にすると枠を超えて、
- *     INSERT が落ちるという直そうとしている問題がそのまま戻る。
- * もっと長い履歴が要るなら SETTLEMENTS_DAILY_RETENTION_DAYS で伸ばす。
- * 伸ばす前に、1 日あたりの集約行数を実測すること（下の SQL）:
+ * 400 日にした根拠（2026-12-26 本番実測）:
+ *   - 1 年前の同じ月まで、財布ごとの件数を出せるようにする（GET /api/v1/after-pay/wallet-month）。
+ *     買い手の生涯の初回観測（buyer-facts.ts）も、この日数より前へは戻れない。
+ *   - 104,209 行・16 日・90 MB。1 日およそ 6,500 行・5.7 MB なので、400 日で約 2.3 GB。
+ *     Neon の保存は $0.35/GB-月なので、満ちた時で月 $0.8 ほど。
+ *   - 45 日だった時の理由は無料枠 512 MB だった。今は従量のプランなので当たらない。
+ * 変える前に、1 日あたりの集約行数を実測すること（下の SQL）:
  *   SELECT day, count(*) FROM settlement_daily GROUP BY day ORDER BY day DESC LIMIT 30;
  */
-export const DAILY_RETENTION_DAYS = intFromEnv("SETTLEMENTS_DAILY_RETENTION_DAYS", 45);
+export const DAILY_RETENTION_DAYS = intFromEnv("SETTLEMENTS_DAILY_RETENTION_DAYS", 400);
 
 function intFromEnv(name: string, fallback: number): number {
   const raw = process.env[name];
