@@ -1,8 +1,10 @@
-## 2026-12-26 billing-once
+## 2026-12-26 billing-once-r2
 
-One Stripe subscription checkout and one living subscription per account. Stripe lists drive checkout, USDC Pro, and webhooks instead of DB-only guards.
+Round 2: Stripe subscription list is the source of truth for plan and subscription id. Checkout reads open sessions before subscriptions; only complete sessions with an empty subscription block new checkout. Webhook events sync through `syncAccountBillingFromStripe` instead of writing subscription id on `checkout.session.completed`.
 
-- `subscription-guard.ts` lists subscriptions and open checkout sessions (full pages), dedupes after create, idempotent customer create, USDC block from live Stripe, webhook merge rules, pro-open sweep offset.
-- Billing return URLs carry `kind=subscription` or `kind=prepaid`; dashboard polls up to 2 minutes after subscription success.
-- Seller plan browser: `seller_plan_payment_open` copy starts with "This signature was not charged." Paid flow links to `/sellers/<host>`.
-- Tests: `tests/billing-once.test.ts`. Updated `seller-plan-browser-pay.test.ts` lines for design item 13 payment-open copy only.
+- `subscription-guard.ts`: `resolveAccountBillingFromStripeList`, read-order fix, `checkout_changed_try_again`, expire via session retrieve, USDC post-expire living check path unchanged in guard but handler restores `usdcBlockedByStripePro` when Stripe is off or customer is missing.
+- Webhook: customer id on completed checkout only, then list sync; 500 when Stripe is unreadable.
+- Dashboard: after plan updates, success line is "Your plan is active." only (not stacked with the waiting copy).
+- Removed unused `createCheckoutSession` from `stripe.ts`.
+- Tests: expanded `billing-once.test.ts` (table rows, static guards for mutations). Mutation script: 11 variants with per-id arg and 90s cap.
+- Alerts: `billing_two_subscriptions` via `logServerInfoSafe` (no dedicated ALERTS column).

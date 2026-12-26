@@ -700,6 +700,8 @@ export async function handleProUsdcSigned(c: Ctx, header: string): Promise<NextR
         "Stripe could not be read just now. Try this payment again in a moment.",
       );
     }
+    const afterExpire = await stripeProGate(c);
+    if (afterExpire) return afterExpire;
   }
   const cdpReady = (c.deps.cdpConfigured ?? cdpConfigured)();
   if (!cdpReady) return json({ error: "facilitator_unconfigured", charged: false }, 503);

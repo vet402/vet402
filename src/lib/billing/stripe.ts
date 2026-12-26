@@ -1,11 +1,10 @@
 // ============================================================
-// getStripe、createCheckoutSession、SubscriptionNotChangeableError、changeSubscriptionPlan、createBillingPortalSession を export する。
-// 入口: getStripe、createCheckoutSession、SubscriptionNotChangeableError、changeSubscriptionPlan、createBillingPortalSession。
+// getStripe、SubscriptionNotChangeableError、changeSubscriptionPlan、createBillingPortalSession を export する。
+// 入口: getStripe、SubscriptionNotChangeableError、changeSubscriptionPlan、createBillingPortalSession。
 // ============================================================
 import Stripe from "stripe";
 import { BILLING_PLANS, type PaidPlan } from "./plans";
 import { checkoutDisposition } from "./subscription-status";
-import { subscriptionCheckoutUrls } from "./subscription-guard";
 
 let stripeClient: Stripe | null = null;
 
@@ -20,48 +19,6 @@ export function getStripe(): Stripe {
   }
 
   return stripeClient;
-}
-
-export async function createCheckoutSession(params: {
-  accountId: string;
-  email: string;
-  plan: PaidPlan;
-  customerId?: string | null;
-}): Promise<{ url: string; customerId: string }> {
-  const stripe = getStripe();
-  const priceId = BILLING_PLANS[params.plan].stripePriceId();
-  if (!priceId) {
-    throw new Error("stripe_price_not_configured");
-  }
-
-  const urls = subscriptionCheckoutUrls("subscription");
-
-  let customerId = params.customerId ?? undefined;
-  if (!customerId) {
-    const customer = await stripe.customers.create({
-      email: params.email,
-      metadata: { accountId: params.accountId },
-    });
-    customerId = customer.id;
-  }
-
-  const session = await stripe.checkout.sessions.create({
-    mode: "subscription",
-    customer: customerId,
-    line_items: [{ price: priceId, quantity: 1 }],
-    success_url: urls.success,
-    cancel_url: urls.cancel,
-    metadata: { accountId: params.accountId, plan: params.plan },
-    subscription_data: {
-      metadata: { accountId: params.accountId, plan: params.plan },
-    },
-  });
-
-  if (!session.url) {
-    throw new Error("stripe_checkout_failed");
-  }
-
-  return { url: session.url, customerId };
 }
 
 /**

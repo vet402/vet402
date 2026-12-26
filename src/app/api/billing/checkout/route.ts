@@ -107,9 +107,13 @@ export async function POST(request: NextRequest) {
       email: account.email,
       plan: parsed.data.plan as PaidPlan,
       customerId: account.stripeCustomerId,
+      storedSubscriptionId: account.stripeSubscriptionId,
     });
     if (!opened.ok) {
-      if (opened.error === "subscription_payment_pending") {
+      if (
+        opened.error === "subscription_payment_pending" ||
+        opened.error === "checkout_changed_try_again"
+      ) {
         return NextResponse.json(
           { error: opened.error, detail: opened.detail },
           { status: opened.status },

@@ -1,11 +1,16 @@
 import { NextRequest, NextResponse } from "next/server";
 import Stripe from "stripe";
 import { applyPrepaidCheckoutSession, PrepaidGrantError } from "@/lib/billing/prepaid-webhook";
-import { applySubscriptionToAccount } from "@/lib/billing/subscription-guard";
+import {
+  StripeGuardUnreadableError,
+  stripeReaderFromClient,
+  syncAccountBillingFromStripe,
+} from "@/lib/billing/subscription-guard";
 import { getStripe } from "@/lib/billing/stripe";
 import { exportDisallowedMethodHandlers } from "@/lib/api/method-not-allowed";
 import { logServerErrorSafe } from "@/lib/util/log-safe";
 import {
+  getAccountById,
   getAccountByStripeCustomerId,
   setAccountStripeIds,
   updateAccountPlan,
@@ -23,37 +28,6 @@ async function grantPrepaid(session: Stripe.Checkout.Session): Promise<NextRespo
     logServerErrorSafe("prepaid_webhook_not_granted", error);
     return NextResponse.json({ error: "prepaid_not_granted" }, { status: 500 });
   }
-}
-
-async function applyPlanFromSubscription(subscription: Stripe.Subscription): Promise<void> {
-  const customerId =
-    typeof subscription.customer === "string" ? subscription.customer : subscription.customer.id;
-
-  const account = await getAccountByStripeCustomerId(customerId);
-  if (!account) return;
-
-  const guardSub = {
-    id: subscription.id,
-    status: subscription.status,
-    created: subscription.created,
-    items: subscription.items,
-    metadata: subscription.metadata as Record<string, string> | undefined,
-  };
-  const update = applySubscriptionToAccount({
-    account: {
-      id: account.id,
-      plan: account.plan,
-      stripeSubscriptionId: account.stripeSubscriptionId,
-      proUntil: account.proUntil,
-    },
-    subscription: guardSub,
-    now: new Date(),
-  });
-
-  await updateAccountPlan(account.id, update.plan);
-  await setAccountStripeIds(account.id, {
-    stripeSubscriptionId: update.stripeSubscriptionId,
-  });
 }
 
 export async function POST(request: NextRequest) {
@@ -93,19 +67,9 @@ export async function POST(request: NextRequest) {
         typeof session.customer === "string" ? session.customer : session.customer?.id;
 
       if (accountId && customerId) {
-        const subscriptionId =
-          typeof session.subscription === "string" ? session.subscription : null;
-
-        await setAccountStripeIds(accountId, {
-          stripeCustomerId: customerId,
-          stripeSubscriptionId: subscriptionId,
-        });
-
-        // Derive plan from Stripe price ID — never trust session.metadata.plan alone.
-        if (subscriptionId) {
-          const subscription = await getStripe().subscriptions.retrieve(subscriptionId);
-          await applyPlanFromSubscription(subscription);
-        }
+        await setAccountStripeIds(accountId, { stripeCustomerId: customerId });
+        const retry = await applyPlanFromStripeCustomer(customerId, accountId);
+        if (retry) return retry;
       }
       break;
     }
@@ -119,19 +83,11 @@ export async function POST(request: NextRequest) {
     }
     case "customer.subscription.updated":
     case "customer.subscription.deleted": {
-      // 2026-08-15 (audit): Stripe does not guarantee delivery order, and a
-      // failed delivery is retried later — so an `updated` event carrying an
-      // OLDER plan can arrive after a newer one already applied (e.g. a
-      // customer changes plan twice in quick succession and one delivery
-      // attempt is delayed). Trusting the event's own embedded snapshot lets
-      // that stale delivery overwrite the account with a plan that no longer
-      // reflects the real subscription. Re-fetching by ID gets Stripe's
-      // CURRENT state regardless of which event triggered this delivery —
-      // the same pattern `checkout.session.completed` and
-      // `invoice.payment_failed` above already use.
       const stale = event.data.object as Stripe.Subscription;
-      const subscription = await getStripe().subscriptions.retrieve(stale.id);
-      await applyPlanFromSubscription(subscription);
+      const customerId =
+        typeof stale.customer === "string" ? stale.customer : stale.customer.id;
+      const retry = await applyPlanFromStripeCustomer(customerId);
+      if (retry) return retry;
       break;
     }
     case "invoice.payment_failed": {
@@ -139,13 +95,10 @@ export async function POST(request: NextRequest) {
       const customerId =
         typeof invoice.customer === "string" ? invoice.customer : invoice.customer?.id;
       if (!customerId) break;
-      const failedAccount = await getAccountByStripeCustomerId(customerId);
-      if (!failedAccount) break;
-      const subscriptionId =
-        subscriptionIdFromInvoice(invoice) ?? failedAccount.stripeSubscriptionId;
-      if (!subscriptionId) break;
-      const subscription = await getStripe().subscriptions.retrieve(subscriptionId);
-      await applyPlanFromSubscription(subscription);
+      // parent.subscription_details links the failed invoice to a subscription when present.
+      void invoice.parent?.subscription_details;
+      const retry = await applyPlanFromStripeCustomer(customerId);
+      if (retry) return retry;
       break;
     }
     default:
@@ -155,13 +108,48 @@ export async function POST(request: NextRequest) {
   return NextResponse.json({ received: true });
 }
 
-function subscriptionIdFromInvoice(invoice: Stripe.Invoice): string | null {
-  const fromParent = invoice.parent?.subscription_details?.subscription;
-  if (typeof fromParent === "string") return fromParent;
-  if (fromParent && typeof fromParent === "object" && "id" in fromParent) {
-    return fromParent.id;
+async function applyPlanFromStripeCustomer(
+  customerId: string,
+  checkoutAccountId?: string,
+): Promise<NextResponse | null> {
+  let account = await getAccountByStripeCustomerId(customerId);
+  if (!account && checkoutAccountId) {
+    account = await getAccountById(checkoutAccountId);
+    if (account && !account.stripeCustomerId) {
+      await setAccountStripeIds(checkoutAccountId, { stripeCustomerId: customerId });
+      account = await getAccountById(checkoutAccountId);
+    }
   }
-  return null;
+  if (!account) return null;
+
+  const stripeCustomerId = account.stripeCustomerId ?? customerId;
+  if (!stripeCustomerId) return null;
+
+  try {
+    const reader = stripeReaderFromClient(getStripe());
+    const update = await syncAccountBillingFromStripe({
+      reader,
+      account: {
+        id: account.id,
+        plan: account.plan,
+        stripeSubscriptionId: account.stripeSubscriptionId,
+        proUntil: account.proUntil,
+        stripeCustomerId,
+      },
+    });
+    await updateAccountPlan(account.id, update.plan);
+    await setAccountStripeIds(account.id, {
+      stripeCustomerId,
+      stripeSubscriptionId: update.stripeSubscriptionId,
+    });
+    return null;
+  } catch (error) {
+    if (error instanceof StripeGuardUnreadableError) {
+      return NextResponse.json({ error: "stripe_unreadable" }, { status: 500 });
+    }
+    throw error;
+  }
 }
+
 const __disallowed = exportDisallowedMethodHandlers(["POST"]);
 export const { GET, HEAD, PUT, PATCH, DELETE, OPTIONS } = __disallowed;

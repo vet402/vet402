@@ -10,6 +10,7 @@ import { isMissingSchemaError } from "@/lib/db/pg-errors";
 import { createPgPaymentStore, proUsdcSchemaReady } from "@/lib/payments/core/store-pg";
 import { createProUsdcChainResolver } from "./pro-usdc-chain-resolver";
 import { isStripeConfigured } from "./plans";
+import { usdcBlockedByStripePro } from "./pro-usdc-plan";
 import {
   expireOpenSubscriptionCheckouts,
   stripeReaderFromClient,
@@ -92,7 +93,16 @@ export async function handleProUsdc(request: NextRequest, deps: ProUsdcDeps = {}
         proUntil: account.proUntil ?? null,
       },
       stripeLivingCheck: async (acc) => {
-        if (!isStripeConfigured() || !acc.stripeCustomerId) return { blocked: false as const };
+        if (!isStripeConfigured()) {
+          return usdcBlockedByStripePro(acc)
+            ? ({ blocked: true as const, kind: "stripe_pro_active" as const })
+            : ({ blocked: false as const });
+        }
+        if (!acc.stripeCustomerId) {
+          return usdcBlockedByStripePro(acc)
+            ? ({ blocked: true as const, kind: "stripe_pro_active" as const })
+            : ({ blocked: false as const });
+        }
         return usdcBlockedByLivingStripeSubscription({
           reader: stripeReaderFromClient(getStripe()),
           customerId: acc.stripeCustomerId,

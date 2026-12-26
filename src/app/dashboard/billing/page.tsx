@@ -183,11 +183,19 @@ export default function DashboardBillingPage() {
         </p>
       </div>
 
-      {checkoutStatus === "success" && (
+      {checkoutStatus === "success" && checkoutKind === "prepaid" && (
         <p className="dash-alert dash-alert-ok">
-          {checkoutKind === "prepaid"
-            ? "Payment received. Your prepaid lookups appear below in a moment."
-            : "Payment received. Your plan updates here in a moment."}
+          Payment received. Your prepaid lookups appear below in a moment.
+        </p>
+      )}
+
+      {checkoutStatus === "success" && checkoutKind !== "prepaid" && info.plan !== "free" && (
+        <p className="dash-alert dash-alert-ok">Your plan is active.</p>
+      )}
+
+      {checkoutStatus === "success" && checkoutKind !== "prepaid" && info.plan === "free" && !subscriptionPending && (
+        <p className="dash-alert dash-alert-ok">
+          Payment received. Your plan updates here in a moment.
         </p>
       )}
 
