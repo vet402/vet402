@@ -73,14 +73,15 @@ const STATIC_PUBLISHED_FILES = [
 ] as const;
 
 /** 名指しの一覧に載せ忘れても落ちるよう、公開する場所は歩いて見る（2026-12-26 点検の中3）。 */
-const PUBLISHED_TEXT = /\.(md|mdx|txt|json|jsonl|html|xml|svg|css|rst|webmanifest|ya?ml|csv|py|toml|ts|tsx|js|mjs|cjs)$|(^|\/)(LICENSE|README)[^/]*$/;
+const BINARY = /\.(png|jpe?g|gif|webp|avif|ico|woff2?|ttf|otf|mp4|webm|mp3|wav|pdf|tgz|gz|zip)$/i;
+const isPublishedText = (path: string): boolean => !BINARY.test(path);
 
 function walkPublished(dir: string, out: string[]): void {
   for (const name of readdirSync(dir)) {
     if (["node_modules", "dist", "test", "tests", ".next"].includes(name)) continue;
     const path = join(dir, name);
     if (statSync(path).isDirectory()) walkPublished(path, out);
-    else if (PUBLISHED_TEXT.test(path)) out.push(path);
+    else if (isPublishedText(path)) out.push(path);
   }
 }
 
@@ -91,7 +92,7 @@ function walk(dir: string, out: string[]): void {
     if (name === "node_modules" || name.startsWith(".")) continue;
     const path = join(dir, name);
     if (statSync(path).isDirectory()) walk(path, out);
-    else if (PUBLISHED_TEXT.test(path)) out.push(path);
+    else if (isPublishedText(path)) out.push(path);
   }
 }
 
