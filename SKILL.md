@@ -52,7 +52,7 @@ The suites it runs include the boundary-shape tests (`packages/sdk/test/_shapes.
 | key | needed by | not needed by | where to get it |
 |---|---|---|---|
 | *(none)* | — | `npm run judge-check`, sections **1–3** below (tests, offline refusal, `tools/list`), section **4** (it deliberately uses a wrong key) | — |
-| `VOUCH_API_KEY` | **any judgement of an *uncatalogued* seller** — there the verdict comes from the **payee score**, which is a keyed read. The demo's `pay` (its payee is The Graph, uncatalogued) and `judge <url>` on an uncatalogued URL read `[ ? ] verdict not read` without it and flip to REFUSE (measured both ways, 2026-09-08). Also the payee-score and attest tools | catalogued sellers — their verdict comes from `/decision`, which answers key-less at 10/min per IP since 2026-09-07 (`judge https://kronossignals.com/api/v1/price/btc` measured key-less 2026-09-08: `verdict ALLOW`, `verdict from decision`). The demo's `refuse` likewise (same WARN, same refusal). Key-less REST reads: `GET /api/v1/resolve?q=…` and the object reads listed in `README.md` → *Resolve, then decide*; the Bazantic MCP gateway (see **What is not built yet**) | free: <https://vet402.com/signup> (1,000 lookups/month, no card) → <https://vet402.com/dashboard/keys> |
+| `VOUCH_API_KEY` | **any judgement of an *uncatalogued* seller** — there the verdict comes from the **payee score**, which is a keyed read. The demo's `pay` (its payee is The Graph, uncatalogued) and `judge <url>` on an uncatalogued URL read `[ ? ] verdict not read` without it and flip to REFUSE (measured both ways, 2026-09-08). Also the payee-score and attest tools | catalogued sellers — their verdict comes from `/decision`, which answers key-less at 60/min per IP (`judge https://kronossignals.com/api/v1/price/btc` measured key-less 2026-09-08: `verdict ALLOW`, `verdict from decision`). The demo's `refuse` likewise (same WARN, same refusal). Key-less REST reads: `GET /api/v1/resolve?q=…` and the object reads listed in `README.md` → *Resolve, then decide*; the Bazantic MCP gateway (see **What is not built yet**) | free: <https://vet402.com/signup> (3,000 lookups/month, no card) → <https://vet402.com/dashboard/keys> |
 | `GRAPH_API_KEY` | the demo (all three commands read The Graph live) and any `policy.evidence.source: "subgraph" \| "both"` call | everything that reads vet402 only | free key from Subgraph Studio: <https://thegraph.com/studio> → *API Keys* |
 | `VOUCH_PAYER_PRIVATE_KEY` / `DEMO_PAYER_PRIVATE_KEY` | moving real money (`--live`) — **and the two `pay_if_trusted` blocks that show a subgraph evidence row** (*`pay_if_trusted` with The Graph evidence*, *Paying a seller outside the catalogue — live*). Those two do not sign: their floor of 10⁹ receipts cannot be met. They need a payer only because the server withholds `resource` / `payee` / `amountUsd` from the SDK when none is configured (`packages/mcp-server/src/index.ts`), so without it the call refuses at `payer_not_configured` before The Graph is read — the measured payer-less output is printed in that section. **A payer is the key *and* viem** (`resolvePayer()` needs both): see **Build order** step 5, and the one-line way to tell the two apart in that section | sections **1–4**, the demo's three commands, and every dry run — those load no signing module | the two blocks generate their own in the shell (`generatePrivateKey()`, no funds, never printed) and read it as `$THROWAWAY_KEY`; `--live` needs your own funded throwaway wallet on Base. **Nothing on this page signs or spends**, with or without it |
 
@@ -80,7 +80,7 @@ Neither means "they are bad".
 ## Install
 
 The stdio server `@vet402/mcp-server` in this repository exposes 11 tools. The hosted MCP
-server exposes 10 tools (`TOOL_NAMES` in `src/lib/mcp/tools.ts`). The 2026-09 submission
+server exposes 14 tools (`TOOL_NAMES` in `src/lib/mcp/tools.ts`). The 2026-09 submission
 counts are in [`docs/history/2026-09-submission.md`](./docs/history/2026-09-submission.md).
 **Building from the repo is the route this runbook walks, and the
 route the Claude Code plugin uses, so what a judge runs is the code in this commit:**
@@ -106,7 +106,7 @@ The MCP server takes no constructor arguments — **its env block is its options
       "command": "node",
       "args": ["/absolute/path/to/vet402/packages/mcp-server/dist/index.js"],
       "env": {
-        "VOUCH_API_KEY": "…",          // optional since 2026-09-07: check_resource_decision / pay_if_trusted read /decision key-less (10/min per IP); the score and attest tools still need one. https://vet402.com/dashboard/keys
+        "VOUCH_API_KEY": "…",          // optional since 2026-09-07: check_resource_decision / pay_if_trusted read /decision key-less (60/min per IP); the score and attest tools still need one. https://vet402.com/dashboard/keys
         "VOUCH_TIMEOUT_MS": "10000"    // optional, default 10000
         // "VOUCH_MAX_PER_TX_USD": "1"      // optional, default 1 — the ceiling a tool call cannot raise
         // "VOUCH_PAYER_PRIVATE_KEY": "0x…"  // optional — see "Actually paying"
@@ -210,7 +210,7 @@ no signature exists.
 ### 3. The MCP server over stdio, listing the tool
 
 ```bash
-# live: expect .[0].result.tools | map(.name) == ["check_agent_trust","check_wallet_trust","check_payee_trust","explain_trust_score","audit_seller_code","attest_x402_payment","check_resource_decision","diagnose_x402_url","pay_if_trusted","safe_pay"]
+# live: expect .[0].result.tools | map(.name) == ["check_agent_trust","check_wallet_trust","check_payee_trust","explain_trust_score","audit_seller_code","attest_x402_payment","check_resource_decision","diagnose_x402_url","pay_if_trusted","find_and_pay","safe_pay"]
 cd packages/mcp-server && printf '%s\n%s\n%s\n' \
  '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2024-11-05","capabilities":{},"clientInfo":{"name":"judge","version":"0"}}}' \
  '{"jsonrpc":"2.0","method":"notifications/initialized"}' \
@@ -218,12 +218,12 @@ cd packages/mcp-server && printf '%s\n%s\n%s\n' \
  | VOUCH_API_KEY=dummy node dist/index.js | tail -1
 ```
 
-Returns ten tools:
+Returns eleven tools:
 
 ```
 check_agent_trust, check_wallet_trust, check_payee_trust, explain_trust_score,
 audit_seller_code, attest_x402_payment, check_resource_decision, diagnose_x402_url,
-pay_if_trusted, safe_pay
+pay_if_trusted, find_and_pay, safe_pay
 ```
 
 `pay_if_trusted` input schema: `resourceId, resource, payee, amountUsd, method, body, headers, max_content_chars, allow_repeat_payment, maxPerTxUsd, policy, onUnresolved`
@@ -397,7 +397,7 @@ node src/run.ts refuse    # two sources side by side; refuses before a signature
 node src/run.ts pay       # dry run: fetches the real 402 challenge, signs nothing (no --live)
 ```
 
-**`VOUCH_API_KEY` is not optional for `pay`.** `/decision` answers key-less (10/min per IP), so
+**`VOUCH_API_KEY` is not optional for `pay`.** `/decision` answers key-less (60/min per IP), so
 `refuse` is unaffected — measured key-less on 2026-09-08, same `WARN`, same refusal, and so is
 `judge` on a **catalogued** URL (`verdict ALLOW`, `verdict from decision`). But `pay`'s payee is The
 Graph, which is **not** in vet402's catalogue, so its verdict comes from the **payee score** — a keyed
@@ -876,5 +876,5 @@ Stated plainly, because a SKILL.md that oversells is worse than none.
 |---|---|
 | **Evidence policy on the MCP tool** | Since 2026-09-06: `policy.requireVet402Allow` and `policy.evidence` (`source`, `minSubgraphReceipts`, `minL1Deliveries`) are tool inputs; the Graph key comes from `GRAPH_API_KEY`. See **`pay_if_trusted` with The Graph evidence**. |
 | **The uncatalogued-seller path in MCP** | Since 2026-09-06: when `resource` is given, a `/decision` 404 is handed to `payOrRefuse`, which judges from the 402 `payTo`, the payee score for that address and the caller's evidence floors (I23). Without `resource` a 404 still refuses with `evidence_unavailable`. See **Paying a seller outside the catalogue — live**. |
-| **npm publish** | The stdio server `@vet402/mcp-server` in this repository exposes 11 tools. The hosted MCP server exposes 10 tools (`TOOL_NAMES` in `src/lib/mcp/tools.ts`). The 2026-09 submission counts are in [`docs/history/2026-09-submission.md`](./docs/history/2026-09-submission.md). This runbook and the plugin still build from the repo. |
+| **npm publish** | The stdio server `@vet402/mcp-server` in this repository exposes 11 tools. The hosted MCP server exposes 14 tools (`TOOL_NAMES` in `src/lib/mcp/tools.ts`). The 2026-09 submission counts are in [`docs/history/2026-09-submission.md`](./docs/history/2026-09-submission.md). This runbook and the plugin still build from the repo. |
 | **The hosted MCP gateway** | Two MCP surfaces, two roles. The Bazantic gateway (`https://2vjhqfgvw5dt5lja2zpjsjwrem.bazgateway.com/mcp`, Recipe `x402-payee-verification-via-vet402-gateway`) fronts vet402's REST API as **57 tools** (`tools/list`, measured 2026-09-06) — use it for discovery and every key-free read (`/decision`, `/resolve`, scores). `pay_if_trusted` is the one tool that holds a signer, and it is **only** in this package over stdio, not on the gateway. |

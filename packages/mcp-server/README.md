@@ -18,8 +18,8 @@ npm install -g @vet402/mcp-server   # optional — the configs below use npx
 ## Hosted endpoint (no install)
 
 Since 2026-10-28 vet402 also runs an MCP server on the web at
-**`https://vet402.com/mcp`** (Streamable HTTP, stateless, read only, no
-key). Without an API key, the first 100 calls per IP each UTC day are free, counted together across `/api/v1/check` (and the /check page), `/api/v1/decision`, `/api/v1/resources/{id}/decision` and the hosted MCP tools except `check_x402_seller`. `/api/v1/check/presign`, `/api/v1/resolve` and `check_x402_seller` are not counted. Past that a counted hosted tool answers isError with `keyless_daily_limit` and
+**`https://vet402.com/mcp`** (Streamable HTTP, stateless, no
+key). The server holds no key and signs nothing. `request_payment_approval` opens a page where a person can sign one payment. Without an API key, the first 100 calls per IP each UTC day are free, counted together across `/api/v1/check` (and the /check page), `/api/v1/decision`, `/api/v1/resources/{id}/decision` and the hosted MCP tools except `check_x402_seller`. `/api/v1/check/presign`, `/api/v1/resolve` and `check_x402_seller` are not counted. Past that a counted hosted tool answers isError with `keyless_daily_limit` and
 `get_key_url`, and a call with a valid API key is not counted. Full setup, tools, the delivery feed, and limits:
 **[https://vet402.com/docs/mcp](https://vet402.com/docs/mcp)**.
 
@@ -57,7 +57,7 @@ minute for `find_x402_sellers` and 30 per minute for `check_my_x402_endpoint`.
 ## Tools
 
 Eleven tools. `check_resource_decision`, `pay_if_trusted`, `safe_pay`, `find_and_pay`, `diagnose_x402_url`, and
-`audit_seller_code` work with no API key. The `/decision` route answers key-less at 10 requests a minute per IP.
+`audit_seller_code` work with no API key. The `/decision` route answers key-less at 60 requests a minute per IP.
 Their `/decision` calls count toward the same 100 free calls per IP each UTC day (`/resolve` is not counted); set `VOUCH_API_KEY` to leave that daily limit.
 `diagnose_x402_url` reads one unpaid 402 and does not pay. `audit_seller_code` scans seller source on this machine only and never uploads it to vet402.com. The
 other five (`check_agent_trust`, `check_wallet_trust`, `check_payee_trust`,
@@ -161,7 +161,7 @@ A `serverInfo` line comes back on stdout. The package also installs a
 | Variable | Default | Description |
 |---|---|---|
 | `VET402_API_KEY` | — | API key for vet402 (preferred name). When set, it overrides `VOUCH_API_KEY` for the same value. |
-| `VOUCH_API_KEY` | — | Older name for the same key. Optional since 2026-09-07: `check_resource_decision` and `pay_if_trusted` read `/decision` key-less (10/min per IP, then 429 `rate_limited`). The score and attest tools still need one (the API answers `missing_api_key`). [Create one here](https://vet402.com/dashboard/keys). |
+| `VOUCH_API_KEY` | — | Older name for the same key. Optional since 2026-09-07: `check_resource_decision` and `pay_if_trusted` read `/decision` key-less (60/min per IP, then 429 `rate_limited`). The score and attest tools still need one (the API answers `missing_api_key`). [Create one here](https://vet402.com/dashboard/keys). |
 | `VOUCH_API_URL` | `https://vet402.com/api/v1` | API base URL. Override only to point at another deployment. |
 | `VOUCH_SOLANA_PAYER_SECRET_KEY` | — | Solana payer for `pay_if_trusted` when `payee` is a base58 address (2026-09-15). `solana-keygen` JSON array or base64 of the 64-byte secret key. Needs `SOLANA_RPC_URL` and `@solana/web3.js` installed next to the server; without them a base58 payee refuses with `payer_not_configured`. The Base payer (`VOUCH_PAYER_PRIVATE_KEY`) is never used for a Solana payee, or the reverse. Never commit or print a real value. |
 | `SOLANA_RPC_URL` | — | Solana RPC the payer reads one `getLatestBlockhash` from, only after an `ALLOW` (2026-09-15). |

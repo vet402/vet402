@@ -31,7 +31,7 @@ skill is the path where the tool itself holds the signer.
 
 The server is `packages/mcp-server` **in this repository**, launched with `node` from the plugin's
 own checkout (`.claude-plugin/mcp.json` runs `${CLAUDE_PLUGIN_ROOT}/packages/mcp-server/dist/index.js`). `@vet402/mcp-server`
-on npm carries `pay_if_trusted` too (`tools/list` returns 10 tools since 0.3.6), but the plugin still starts the build from the clone, not the npm package, so what runs is the code
+on npm carries `pay_if_trusted` too (`tools/list` returns 11 tools since 0.4.0), but the plugin still starts the build from the clone, not the npm package, so what runs is the code
 in this commit. The 0.2.0 release that stood through the window (2026-08-24) returned 5 tools and
 had no `pay_if_trusted`. This plugin registers the server as `vet402`; without the plugin, add the
 block from `packages/mcp-server/README.md` to your client, pointing `command`/`args` at the same
@@ -258,7 +258,7 @@ Environment for the MCP server (all optional; the gate refuses loudly for whatev
 | variable | when you need it |
 |---|---|
 | `VOUCH_API_URL` | defaults to `https://vet402.com/api/v1` in the plugin manifest |
-| `VOUCH_API_KEY` | any judgement of an *uncatalogued* seller (payee score is a keyed read). Catalogued sellers answer key-less at 10 requests/min per IP. Free at <https://vet402.com/signup> |
+| `VOUCH_API_KEY` | any judgement of an *uncatalogued* seller (payee score is a keyed read). Catalogued sellers answer key-less at 60 requests/min per IP. Free at <https://vet402.com/signup> |
 | `GRAPH_API_KEY` | `policy.evidence.source` = `subgraph` or `both` |
 | `VOUCH_PAYER_PRIVATE_KEY` + `npm i viem` in the server package | actually paying. Without both, every payment attempt refuses with `payer_not_configured`; the server cannot move money by default, on purpose |
 
