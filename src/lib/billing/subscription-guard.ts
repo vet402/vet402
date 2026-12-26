@@ -529,6 +529,7 @@ export async function openSubscriptionCheckout(params: {
   try {
     if (!created.url) throw new StripeGuardUnreadableError();
     sessions = await listAllCheckoutSessions(params.reader, customerId);
+    known.push(...openSubscriptionSessions(sessions).map((s) => s.id));
     subscriptions = await listAllSubscriptions(params.reader, customerId);
   } catch {
     return finishSubscriptionCheckout(params.reader, customerId, { keepId: null, known, result: STRIPE_UNREADABLE });

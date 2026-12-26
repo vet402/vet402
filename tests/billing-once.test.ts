@@ -1806,3 +1806,28 @@ test("checkout の route は、試験した handleBillingCheckout をそのま�
   const route = readFileSync("src/app/api/billing/checkout/route.ts", "utf8");
   assert.match(route, /return handleBillingCheckout\(request\);/);
 });
+
+test("作った後: 別の画面の払い終わりを一度でも見たら、次の一覧で契約番号が付いていても画面を返さない", async () => {
+  for (const firstSeen of ["complete", "open"] as const) {
+    const state = freshState();
+    // 先に読んだ一覧の中身は変わらないので、書き換えずに差し替える。
+    const become = (over: Partial<GuardCheckoutSession>) => {
+      state.sessions = state.sessions.map((s) => (s.id === "cs_other" ? { ...s, ...over } : s));
+    };
+    let lists = 0;
+    const reader = memReader(state, {
+      beforeCreate: () => void state.sessions.push(openPage("cs_other", "scale")),
+      // 作った後の契約一覧（2回目）には、まだ契約が出ていない。その直後に契約番号が付く。
+      afterListSubscriptions: (call) => {
+        lists = call;
+        if (call === 2) become({ status: "complete", url: null, subscription: "sub_x" });
+      },
+      afterListSessions: () => {
+        if (state.createCalls === 1 && lists === 1 && firstSeen === "complete") become({ status: "complete", url: null });
+      },
+    });
+    const r = await openSubscriptionCheckout({ reader, accountId: ACCOUNT_ID, email: "a@example.com", plan: "pro", customerId: "cus_test" });
+    assert.equal(!r.ok && r.error, "subscription_payment_pending", firstSeen);
+    assert.equal(openCount(state), 0);
+  }
+});

@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * billing-once 変異試験（47 本。webhook と口座の行は TEST_DATABASE_URL が要る）。
+ * billing-once 変異試験（48 本。webhook と口座の行は TEST_DATABASE_URL が要る）。
  *   node scripts/test-mutations-billing-once.mjs [B01 ...]
  */
 import { readFile, writeFile } from "node:fs/promises";
@@ -92,7 +92,7 @@ const MUTATIONS = [
     id: "B24",
     what: "作った後に読む順を逆にする",
     file: GUARD,
-    find: "    if (!created.url) throw new StripeGuardUnreadableError();\n    sessions = await listAllCheckoutSessions(params.reader, customerId);\n    subscriptions = await listAllSubscriptions(params.reader, customerId);",
+    find: "    if (!created.url) throw new StripeGuardUnreadableError();\n    sessions = await listAllCheckoutSessions(params.reader, customerId);\n    known.push(...openSubscriptionSessions(sessions).map((s) => s.id));\n    subscriptions = await listAllSubscriptions(params.reader, customerId);",
     replace:
       "    subscriptions = await listAllSubscriptions(params.reader, customerId);\n    sessions = await listAllCheckoutSessions(params.reader, customerId); /* MUTANT */",
   },
@@ -354,6 +354,13 @@ const MUTATIONS = [
     file: "src/lib/db/accounts.ts",
     find: "UPDATE api_keys SET plan = acc.plan FROM acc WHERE api_keys.user_id = acc.id",
     replace: "UPDATE api_keys SET plan = api_keys.plan FROM acc WHERE api_keys.user_id = acc.id",
+  },
+  {
+    id: "B48",
+    what: "作った後の一覧で見えた画面を覚えない",
+    file: GUARD,
+    find: "    if (!created.url) throw new StripeGuardUnreadableError();\n    sessions = await listAllCheckoutSessions(params.reader, customerId);\n    known.push(...openSubscriptionSessions(sessions).map((s) => s.id));",
+    replace: "    if (!created.url) throw new StripeGuardUnreadableError();\n    sessions = await listAllCheckoutSessions(params.reader, customerId); /* MUTANT */",
   },
   {
     id: "B47",
