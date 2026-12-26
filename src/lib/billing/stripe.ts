@@ -5,6 +5,7 @@
 import Stripe from "stripe";
 import { BILLING_PLANS, type PaidPlan } from "./plans";
 import { checkoutDisposition } from "./subscription-status";
+import { subscriptionCheckoutUrls } from "./subscription-guard";
 
 let stripeClient: Stripe | null = null;
 
@@ -33,7 +34,7 @@ export async function createCheckoutSession(params: {
     throw new Error("stripe_price_not_configured");
   }
 
-  const appUrl = process.env.NEXT_PUBLIC_APP_URL ?? "http://localhost:3000";
+  const urls = subscriptionCheckoutUrls("subscription");
 
   let customerId = params.customerId ?? undefined;
   if (!customerId) {
@@ -48,8 +49,8 @@ export async function createCheckoutSession(params: {
     mode: "subscription",
     customer: customerId,
     line_items: [{ price: priceId, quantity: 1 }],
-    success_url: `${appUrl}/dashboard/billing?checkout=success`,
-    cancel_url: `${appUrl}/dashboard/billing?checkout=cancelled`,
+    success_url: urls.success,
+    cancel_url: urls.cancel,
     metadata: { accountId: params.accountId, plan: params.plan },
     subscription_data: {
       metadata: { accountId: params.accountId, plan: params.plan },

@@ -4,6 +4,7 @@
 // ============================================================
 import Stripe from "stripe";
 import { PREPAID_PACKS, type PrepaidPackId } from "./plans";
+import { ensureStripeCustomer, subscriptionCheckoutUrls, stripeReaderFromClient } from "./subscription-guard";
 import { getStripe } from "./stripe";
 
 export async function createPrepaidCheckoutSession(params: {
@@ -19,16 +20,14 @@ export async function createPrepaidCheckoutSession(params: {
     throw new Error("stripe_price_not_configured");
   }
 
-  const appUrl = process.env.NEXT_PUBLIC_APP_URL ?? "http://localhost:3000";
-
-  let customerId = params.customerId ?? undefined;
-  if (!customerId) {
-    const customer = await stripe.customers.create({
-      email: params.email,
-      metadata: { accountId: params.accountId },
-    });
-    customerId = customer.id;
-  }
+  const reader = stripeReaderFromClient(stripe);
+  const customerId = await ensureStripeCustomer({
+    reader,
+    accountId: params.accountId,
+    email: params.email,
+    customerId: params.customerId,
+  });
+  const urls = subscriptionCheckoutUrls("prepaid");
 
   const metadata = {
     kind: "prepaid",
@@ -40,8 +39,8 @@ export async function createPrepaidCheckoutSession(params: {
     mode: "payment",
     customer: customerId,
     line_items: [{ price: priceId, quantity: 1 }],
-    success_url: `${appUrl}/dashboard/billing?checkout=success`,
-    cancel_url: `${appUrl}/dashboard/billing?checkout=cancelled`,
+    success_url: urls.success,
+    cancel_url: urls.cancel,
     metadata,
     payment_intent_data: { metadata },
   });

@@ -1,8 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import Stripe from "stripe";
 import { applyPrepaidCheckoutSession, PrepaidGrantError } from "@/lib/billing/prepaid-webhook";
-import { planFromStripePriceId } from "@/lib/billing/plans";
-import { resolveAccountPlanFromStripe } from "@/lib/billing/subscription-status";
+import { applySubscriptionToAccount } from "@/lib/billing/subscription-guard";
 import { getStripe } from "@/lib/billing/stripe";
 import { exportDisallowedMethodHandlers } from "@/lib/api/method-not-allowed";
 import { logServerErrorSafe } from "@/lib/util/log-safe";
@@ -33,16 +32,27 @@ async function applyPlanFromSubscription(subscription: Stripe.Subscription): Pro
   const account = await getAccountByStripeCustomerId(customerId);
   if (!account) return;
 
-  const priceId = subscription.items.data[0]?.price.id;
-  const plan = priceId ? planFromStripePriceId(priceId) : null;
-  const resolved = resolveAccountPlanFromStripe({
-    stripeStatus: subscription.status,
-    pricePlan: plan,
+  const guardSub = {
+    id: subscription.id,
+    status: subscription.status,
+    created: subscription.created,
+    items: subscription.items,
+    metadata: subscription.metadata as Record<string, string> | undefined,
+  };
+  const update = applySubscriptionToAccount({
+    account: {
+      id: account.id,
+      plan: account.plan,
+      stripeSubscriptionId: account.stripeSubscriptionId,
+      proUntil: account.proUntil,
+    },
+    subscription: guardSub,
+    now: new Date(),
   });
 
-  await updateAccountPlan(account.id, resolved.plan);
+  await updateAccountPlan(account.id, update.plan);
   await setAccountStripeIds(account.id, {
-    stripeSubscriptionId: resolved.health === "canceled" ? null : subscription.id,
+    stripeSubscriptionId: update.stripeSubscriptionId,
   });
 }
 

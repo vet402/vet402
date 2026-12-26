@@ -27,14 +27,27 @@ type BillingInfo = {
 
 type PaidPlanId = "pro" | "scale";
 
+const BILLING_PAGE_ERRORS: Record<string, string> = {
+  subscription_payment_pending:
+    "Payment received. Your plan updates here in a moment. You do not need to pay again.",
+};
+
+function billingPageError(code: string): string {
+  return BILLING_PAGE_ERRORS[code] ?? dashboardErrorMessage(code);
+}
+
 export default function DashboardBillingPage() {
   const [info, setInfo] = useState<BillingInfo | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState<string | null>(null);
-  const [checkoutStatus] = useState<string | null>(() => {
-    if (typeof window === "undefined") return null;
-    return new URLSearchParams(window.location.search).get("checkout");
+  const [checkoutParams] = useState(() => {
+    if (typeof window === "undefined") return { checkout: null as string | null, kind: null as string | null };
+    const q = new URLSearchParams(window.location.search);
+    return { checkout: q.get("checkout"), kind: q.get("kind") };
   });
+  const checkoutStatus = checkoutParams.checkout;
+  const checkoutKind = checkoutParams.kind;
+  const [subscriptionPending, setSubscriptionPending] = useState(false);
   const [planChanged, setPlanChanged] = useState(false);
   // 2026-09-29 (特商法 12 条の 6): 申込みの最終確認。Upgrade はこの確認を開くだけで、
   // Stripe へ進む（または既存の契約を変える）のは確認の中のボタンだけ。
@@ -46,6 +59,39 @@ export default function DashboardBillingPage() {
       .then(setInfo)
       .catch((err) => setError(err instanceof Error ? err.message : "load_failed"));
   }, []);
+
+  useEffect(() => {
+    if (checkoutStatus !== "success") return;
+    const subscriptionReturn = checkoutKind !== "prepaid";
+    if (!subscriptionReturn) return;
+    let cancelled = false;
+    let tries = 0;
+    const maxTries = 24;
+    const tick = () => {
+      if (cancelled || tries >= maxTries) {
+        if (!cancelled && tries >= maxTries) setSubscriptionPending(true);
+        return;
+      }
+      tries++;
+      dashboardFetch<BillingInfo>("/api/billing/checkout")
+        .then((data) => {
+          if (cancelled) return;
+          setInfo(data);
+          if (data.plan !== "free") {
+            setSubscriptionPending(false);
+            return;
+          }
+          window.setTimeout(tick, 5_000);
+        })
+        .catch(() => {
+          if (!cancelled) window.setTimeout(tick, 5_000);
+        });
+    };
+    window.setTimeout(tick, 2_000);
+    return () => {
+      cancelled = true;
+    };
+  }, [checkoutStatus, checkoutKind]);
 
   async function upgrade(plan: PaidPlanId) {
     setLoading(plan);
@@ -72,7 +118,8 @@ export default function DashboardBillingPage() {
       setLoading(null);
       dashboardFetch<BillingInfo>("/api/billing/checkout").then(setInfo).catch(() => {});
     } catch (err) {
-      setError(err instanceof Error ? err.message : "checkout_failed");
+      const code = err instanceof Error ? err.message : "checkout_failed";
+      setError(code);
       setLoading(null);
     }
   }
@@ -110,7 +157,7 @@ export default function DashboardBillingPage() {
     if (error) {
       return (
         <p role="alert" aria-live="assertive" className="text-[0.8125rem] text-red-700">
-          {dashboardErrorMessage(error)}
+          {billingPageError(error)}
         </p>
       );
     }
@@ -138,7 +185,17 @@ export default function DashboardBillingPage() {
 
       {checkoutStatus === "success" && (
         <p className="dash-alert dash-alert-ok">
-          Payment successful. Your plan will update shortly.
+          {checkoutKind === "prepaid"
+            ? "Payment received. Your prepaid lookups appear below in a moment."
+            : "Payment received. Your plan updates here in a moment."}
+        </p>
+      )}
+
+      {checkoutStatus === "success" && checkoutKind !== "prepaid" && info.plan === "free" && (
+        <p className="dash-alert dash-alert-muted">
+          {subscriptionPending
+            ? `The payment is still being recorded. Reload this page in a few minutes. You will not need to pay again. Billing questions: ${SUPPORT_EMAIL}.`
+            : "Waiting for Stripe to confirm the subscription. Upgrade buttons stay hidden until the plan updates."}
         </p>
       )}
 
@@ -164,7 +221,7 @@ export default function DashboardBillingPage() {
 
       {error && (
         <p role="alert" aria-live="assertive" className="dash-alert dash-alert-error">
-          {dashboardErrorMessage(error)}
+          {billingPageError(error)}
         </p>
       )}
 
@@ -192,7 +249,11 @@ export default function DashboardBillingPage() {
               <p className="mt-2 text-[0.8125rem] text-zinc-600">
                 {plan.monthlyLimit.toLocaleString()} lookups / month
               </p>
-              {planId !== "free" && info.stripeConfigured && !isCurrent && info.canChangePlan && (
+              {planId !== "free" &&
+                info.stripeConfigured &&
+                !isCurrent &&
+                info.canChangePlan &&
+                !(checkoutStatus === "success" && checkoutKind !== "prepaid" && info.plan === "free") && (
                 <button
                   type="button"
                   disabled={loading !== null}

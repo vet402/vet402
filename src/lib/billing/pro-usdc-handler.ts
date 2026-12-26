@@ -9,6 +9,13 @@ import { getAccountById } from "@/lib/db/accounts";
 import { isMissingSchemaError } from "@/lib/db/pg-errors";
 import { createPgPaymentStore, proUsdcSchemaReady } from "@/lib/payments/core/store-pg";
 import { createProUsdcChainResolver } from "./pro-usdc-chain-resolver";
+import { isStripeConfigured } from "./plans";
+import {
+  expireOpenSubscriptionCheckouts,
+  stripeReaderFromClient,
+  usdcBlockedByLivingStripeSubscription,
+} from "./subscription-guard";
+import { getStripe } from "./stripe";
 import { SAME_PRO_SIGNATURE_DETAIL, buildProCtx, handleProUsdcSigned, handleProUsdcUnsigned, type ProCoreDeps } from "./pro-usdc-core";
 import type { PaymentStore } from "@/lib/payments/core/store";
 import type { ChainResolver } from "@/lib/payments/core/resolve";
@@ -81,7 +88,22 @@ export async function handleProUsdc(request: NextRequest, deps: ProUsdcDeps = {}
         id: account.id,
         plan: account.plan,
         stripeSubscriptionId: account.stripeSubscriptionId,
+        stripeCustomerId: account.stripeCustomerId,
         proUntil: account.proUntil ?? null,
+      },
+      stripeLivingCheck: async (acc) => {
+        if (!isStripeConfigured() || !acc.stripeCustomerId) return { blocked: false as const };
+        return usdcBlockedByLivingStripeSubscription({
+          reader: stripeReaderFromClient(getStripe()),
+          customerId: acc.stripeCustomerId,
+        });
+      },
+      expireStripeCheckouts: async (customerId) => {
+        if (!isStripeConfigured()) return;
+        await expireOpenSubscriptionCheckouts({
+          reader: stripeReaderFromClient(getStripe()),
+          customerId,
+        });
       },
       apiKeyId: auth.ctx.apiKeyId,
       resolver: deps.resolver === undefined ? createProUsdcChainResolver() : deps.resolver,

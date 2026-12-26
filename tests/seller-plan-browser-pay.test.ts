@@ -2173,18 +2173,18 @@ test("pp13: charged false with unknown error on 502 holds the signature", async 
 
 test("pp13: definite refusal charged false stays error so a new signature is allowed", async () => {
   const { sellerPlanBrowserPayFromHttpPost } = await import("@/lib/billing/seller-plan-browser");
-  for (const error of [
-    "seller_plan_signature_refused",
-    "seller_plan_payment_open",
-    "host_not_proven",
-  ] as const) {
+  for (const error of ["seller_plan_signature_refused", "host_not_proven"] as const) {
     const result = sellerPlanBrowserPayFromHttpPost(409, { charged: false, error }, "hdr");
     assert.equal(result.kind, "error", error);
-    // 2026-12-22: the page shows words, not the code (特命の検収 不合格5).
     if (result.kind === "error") {
       assert.match(result.message, /^No payment was taken\./, error);
       assert.doesNotMatch(result.message, new RegExp(`^${error}$`), error);
     }
+  }
+  const open = sellerPlanBrowserPayFromHttpPost(409, { charged: false, error: "seller_plan_payment_open" }, "hdr");
+  assert.equal(open.kind, "error");
+  if (open.kind === "error") {
+    assert.match(open.message, /^This signature was not charged\./);
   }
 });
 
@@ -2214,7 +2214,7 @@ test("a payment still being checked is not called finished on the page", async (
   if (result.kind === "error") {
     assert.equal(
       result.message,
-      "No payment was taken. An earlier payment for this host is still being checked. If it is yours, send that same PAYMENT-SIGNATURE again to read its result. Otherwise sign a new authorization after 2026-12-22 10:05:00 UTC. This signature will not be charged.",
+      "This signature was not charged. An earlier payment for this host is still being checked. If it is yours, send that same PAYMENT-SIGNATURE again to read its result. Otherwise sign a new authorization after 2026-12-22 10:05:00 UTC.",
     );
   }
 });
@@ -2230,7 +2230,7 @@ test("buyer check 1222: seller_plan_payment_open names the wait and the time to 
   if (result.kind === "error") {
     assert.equal(
       result.message,
-      "No payment was taken. An earlier payment for this host is not finished yet. If it is yours, send that same PAYMENT-SIGNATURE again to read its result. Otherwise sign a new authorization after 2026-12-22 10:05:00 UTC. This signature will not be charged.",
+      "This signature was not charged. An earlier payment for this host is not finished yet. If it is yours, send that same PAYMENT-SIGNATURE again to read its result. Otherwise sign a new authorization after 2026-12-22 10:05:00 UTC.",
     );
   }
 });

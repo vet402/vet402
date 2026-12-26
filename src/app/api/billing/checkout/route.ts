@@ -3,10 +3,14 @@ import { z } from "zod";
 import {
   changeSubscriptionPlan,
   createBillingPortalSession,
-  createCheckoutSession,
   getStripe,
   SubscriptionNotChangeableError,
 } from "@/lib/billing/stripe";
+import {
+  openSubscriptionCheckout,
+  StripeGuardUnreadableError,
+  stripeReaderFromClient,
+} from "@/lib/billing/subscription-guard";
 import {
   BILLING_PLANS,
   isStripeConfigured,
@@ -96,19 +100,33 @@ export async function POST(request: NextRequest) {
       }
     }
 
-    const { url, customerId } = await createCheckoutSession({
+    const reader = stripeReaderFromClient(getStripe());
+    const opened = await openSubscriptionCheckout({
+      reader,
       accountId: account.id,
       email: account.email,
       plan: parsed.data.plan as PaidPlan,
       customerId: account.stripeCustomerId,
     });
-
-    if (!account.stripeCustomerId) {
-      await setAccountStripeIds(account.id, { stripeCustomerId: customerId });
+    if (!opened.ok) {
+      if (opened.error === "subscription_payment_pending") {
+        return NextResponse.json(
+          { error: opened.error, detail: opened.detail },
+          { status: opened.status },
+        );
+      }
+      return NextResponse.json({ error: opened.error }, { status: opened.status });
     }
 
-    return NextResponse.json({ url });
+    if (!account.stripeCustomerId) {
+      await setAccountStripeIds(account.id, { stripeCustomerId: opened.customerId });
+    }
+
+    return NextResponse.json({ url: opened.url });
   } catch (error) {
+    if (error instanceof StripeGuardUnreadableError) {
+      return NextResponse.json({ error: "stripe_unreadable" }, { status: 503 });
+    }
     // 2026-08-15 audit: this used to return `error.message` verbatim. Whatever
     // threw here is Stripe's SDK or the database, and their messages carry
     // internals (price/customer ids, SQL text, host names) that a customer has

@@ -53,11 +53,17 @@ import {
   PRO_USDC_SETTLE_START_BY_MS,
   STRIPE_PRO_ACTIVE_DETAIL,
   effectivePlanForKey,
-  usdcBlockedByStripePro,
   PRO_USDC_CONFIRM_SEC,
 } from "./pro-usdc-plan";
+import type { UsdcStripeGuardResult } from "./subscription-guard";
 
-export type ProAccount = { id: string; plan: string; stripeSubscriptionId: string | null; proUntil: Date | null };
+export type ProAccount = {
+  id: string;
+  plan: string;
+  stripeSubscriptionId: string | null;
+  stripeCustomerId?: string | null;
+  proUntil: Date | null;
+};
 
 const EXPOSE = "WWW-Authenticate, PAYMENT-REQUIRED, PAYMENT-RESPONSE, X-Payment-Status";
 const MIN_RESOLVE_MS = 3_000;
@@ -75,6 +81,8 @@ export type ProCoreDeps = {
   settlePayment?: typeof settlePayment;
   sleep?: (ms: number) => Promise<void>;
   clockMs?: () => number;
+  stripeLivingCheck?: (account: ProAccount) => Promise<UsdcStripeGuardResult>;
+  expireStripeCheckouts?: (customerId: string) => Promise<void>;
 };
 
 /** 時計だけを持つ形。鍵なし Pro も同じ答えを使う。 */
@@ -326,6 +334,23 @@ function refuseStripePro(c: Ctx): Promise<NextResponse> {
   );
 }
 
+async function stripeProGate(c: Ctx): Promise<NextResponse | null> {
+  const check = c.deps.stripeLivingCheck;
+  if (!check) return null;
+  const outcome = await check(c.deps.account);
+  if (outcome.blocked && outcome.kind === "unreadable") {
+    return attachChargedFalse(
+      json({ error: "stripe_unreadable" }, 503, { "Retry-After": "2" }),
+      c.request,
+      "Stripe could not be read just now. Try this payment again in a moment.",
+    );
+  }
+  if (outcome.blocked && outcome.kind === "stripe_pro_active") {
+    return refuseStripePro(c);
+  }
+  return null;
+}
+
 /** from and nonce only. Does not verify or settle. A header that does not name an authorization is null, so a new payment still gets 409. */
 function authorizationIdentity(header: string): { from: string; nonce: string } | null {
   let parsed: unknown;
@@ -399,7 +424,8 @@ export async function handleProUsdcUnsigned(c: Ctx): Promise<NextResponse> {
   if (held) return held;
   if (account.plan === "scale") return attachChargedFalse(json({ error: "already_on_plan", plan: "scale" }, 409), c.request);
   if (compedPro(account)) return attachChargedFalse(json({ error: "already_on_plan", plan: "pro" }, 409), c.request);
-  if (usdcBlockedByStripePro(account)) return refuseStripePro(c);
+  const stripeGate = await stripeProGate(c);
+  if (stripeGate) return stripeGate;
   return payment402(c);
 }
 
@@ -630,10 +656,10 @@ async function answerNewSignature(c: Ctx, intake: ReturnType<typeof intakeOf>, u
 }
 
 export async function handleProUsdcSigned(c: Ctx, header: string): Promise<NextResponse> {
-  // 409 refuses a new payment only. A row for this authorization is granted or confirmed, including after a Stripe id appears.
-  if (usdcBlockedByStripePro(c.deps.account)) {
-    const existing = await existingProAuthorization(c, header);
-    if (!existing) return refuseStripePro(c);
+  const existingEarly = await existingProAuthorization(c, header);
+  if (!existingEarly) {
+    const stripeGate = await stripeProGate(c);
+    if (stripeGate) return stripeGate;
   }
   const { account } = c.deps;
   const nowSec = Math.floor(c.now() / 1000);
@@ -661,6 +687,20 @@ export async function handleProUsdcSigned(c: Ctx, header: string): Promise<NextR
     return refuse402(c, "authorization_window_too_long");
   if (account.plan === "scale") return attachChargedFalse(json({ error: "already_on_plan", plan: "scale" }, 409), c.request);
   if (compedPro(account)) return attachChargedFalse(json({ error: "already_on_plan", plan: "pro" }, 409), c.request);
+  if (c.deps.expireStripeCheckouts && account.stripeCustomerId) {
+    try {
+      await c.deps.expireStripeCheckouts(account.stripeCustomerId);
+    } catch (error) {
+      if (error instanceof Error && error.message === "checkout_already_complete") {
+        return refuseStripePro(c);
+      }
+      return attachChargedFalse(
+        json({ error: "stripe_unreadable" }, 503, { "Retry-After": "2" }),
+        c.request,
+        "Stripe could not be read just now. Try this payment again in a moment.",
+      );
+    }
+  }
   const cdpReady = (c.deps.cdpConfigured ?? cdpConfigured)();
   if (!cdpReady) return json({ error: "facilitator_unconfigured", charged: false }, 503);
   const resourceUrl = `${c.request.nextUrl.origin}${PRO_USDC_PATH}`;

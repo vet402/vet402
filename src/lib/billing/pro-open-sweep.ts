@@ -7,6 +7,7 @@ import type { LedgerEntry, PaymentRow, PaymentStore } from "@/lib/payments/core/
 import { logServerErrorSafe } from "@/lib/util/log-safe";
 import { confirmProOpenRow } from "./pro-open-confirm";
 import { PRO_USDC_PERIOD_DAYS } from "./pro-usdc-plan";
+import { proOpenSweepRowOffset } from "./subscription-guard";
 
 /** 1 回の cron が触る行の上限（付与とチェーン読みの合計）。 */
 export const PRO_OPEN_SWEEP_MAX_ROWS = 8;
@@ -93,7 +94,11 @@ export async function sweepProOpenRows(deps: ProOpenSweepDeps): Promise<ProOpenS
   const room = maxRows - result.examined;
   if (room <= 0 || left() <= 0) return result;
 
-  const rows = await deps.store.listProRowsToResolve(room);
+  const rawOffset = proOpenSweepRowOffset(started);
+  const fetchLimit = room + rawOffset;
+  const allRows = await deps.store.listProRowsToResolve(fetchLimit);
+  const offset = allRows.length > room ? rawOffset : 0;
+  const rows = allRows.slice(offset, offset + room);
   for (let i = 0; i < rows.length; i++) {
     if (left() <= 0) {
       result.skippedBudget += rows.length - i;
