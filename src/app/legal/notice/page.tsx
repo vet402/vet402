@@ -279,18 +279,18 @@ export default async function LegalNoticePage() {
                   public record shows no purchase of that host from the last seven days.
                 </p>
                 <p>
-                  <strong>Pro paid in USDC.</strong> 49 USDC for 30 days.
+                  <strong>Pro paid in USDC:</strong> 49 USDC for 30 days.
                 </p>
                 <p>
-                  <strong>Payment.</strong> USDC on Base, sent in one payment that your wallet signs.{" "}
-                  <strong>When the service is provided.</strong> each payment buys one block of 30 days. The plan
+                  <strong>Payment:</strong> USDC on Base, sent in one payment that your wallet signs.{" "}
+                  <strong>When the service is provided:</strong> each payment buys one block of 30 days. The plan
                   turns on when vet402 confirms the payment on the chain, and the block starts at that moment. If
                   an earlier block for the same host or the same Pro key is still running at that moment, the new
-                  block starts when the earlier one ends. <strong>Renewal.</strong> neither renews by itself, so
+                  block starts when the earlier one ends. <strong>Renewal:</strong> neither renews by itself, so
                   there is nothing to cancel.
                 </p>
                 <p>
-                  <strong>Refunds.</strong> a payment is not refunded once vet402 has confirmed it on the chain,
+                  <strong>Refunds:</strong> a payment is not refunded once vet402 has confirmed it on the chain,
                   except in the cases below or where the law requires a refund.
                 </p>
                 <ul className="list-disc space-y-1 pl-5">
@@ -325,20 +325,20 @@ export default async function LegalNoticePage() {
               <dt className="text-brand-deep">Paid calls without a subscription</dt>
               <dd className="mt-1 space-y-2">
                 <p>
-                  <strong>Price.</strong> seller check, 0.002 USDC per call. Seller search, 0.002 USDC per call. RWA
+                  <strong>Price:</strong> seller check, 0.002 USDC per call. Seller search, 0.002 USDC per call. RWA
                   facts record, 0.01 USDC per call. The 402 answer shows the price before you sign, and that price is
                   the one that applies.
                 </p>
                 <p>
-                  <strong>Payment.</strong> USDC on Base over x402. The seller check can also be paid in USDC on
+                  <strong>Payment:</strong> USDC on Base over x402. The seller check can also be paid in USDC on
                   Solana over MPP.
                 </p>
                 <p>
-                  <strong>When the service is provided.</strong> the answer to the call is the service, and it comes
+                  <strong>When the service is provided:</strong> the answer to the call is the service, and it comes
                   back in the same response.
                 </p>
                 <p>
-                  <strong>Refunds.</strong> For payments on Base over x402, vet402 takes the payment only when it
+                  <strong>Refunds:</strong> For payments on Base over x402, vet402 takes the payment only when it
                   has an answer to give, and a call that ends without one is not charged. If you were charged on Base
                   and the answer did not reach you, send the same signed request again: it returns the answer and is
                   not charged a second time. If that does not work, email{" "}
@@ -367,7 +367,7 @@ export default async function LegalNoticePage() {
                   </p>
                 )}
                 <p>
-                  <strong>Price.</strong> {priorityRetestPriceLabel()} per request, the full amount.
+                  <strong>Price:</strong> {priorityRetestPriceLabel()} per request, the full amount.
                   vet402 adds no other charge.
                 </p>
                 <p>
@@ -377,13 +377,13 @@ export default async function LegalNoticePage() {
                   authorization, after the checks described in section 17 of the Terms.
                 </p>
                 <p>
-                  <strong>When the service is provided.</strong> L0, a free check of the
+                  <strong>When the service is provided:</strong> L0, a free check of the
                   listing&apos;s 402 answer, runs on the first hourly run after the paid request. L1,
                   a real paid purchase by vet402, is tried on the hourly runs after L0, for up to 24
                   hours after the paid request.
                 </p>
                 <p>
-                  <strong>Refunds.</strong> As in{" "}
+                  <strong>Refunds:</strong> As in{" "}
                   <a className="doc-link" href="/legal/terms#priority-re-measure">
                     section 17 of the Terms
                   </a>
@@ -400,7 +400,7 @@ export default async function LegalNoticePage() {
                 <dt className="text-brand-deep">Key-less check past the free daily limit</dt>
                 <dd className="mt-1 space-y-2">
                   <p>
-                    <strong>Price.</strong> {overagePriceUsdcLabel()} USDC per check, the full amount, for each key-less call
+                    <strong>Price:</strong> {overagePriceUsdcLabel()} USDC per check, the full amount, for each key-less call
                     after the first {KEYLESS_DAILY_FREE_LIMIT} free calls from one IP in a UTC day, asked for only when vet402
                     has a verdict for the URL. A URL with no verdict gets the free answer. vet402 adds no other charge.
                   </p>
@@ -418,7 +418,7 @@ export default async function LegalNoticePage() {
                     The /check page takes no payment.
                   </p>
                   <p>
-                    <strong>When the service is provided.</strong> The answer comes in the same response as the payment.
+                    <strong>When the service is provided:</strong> The answer comes in the same response as the payment.
                     {baseOverage ? " Over x402 the payment is taken only when that answer is a 200 that carries a verdict." : ""}
                     {solanaOverage
                       ? " Over MPP the USDC is sent before the call, and a payment for a call that could not return a verdict is refunded on request, as in the Refunds row."
