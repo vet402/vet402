@@ -139,7 +139,7 @@ test("vet402BeforePaymentHook matches the before_payment_hook row", async () => 
   expect("before_payment_hook", "terms_mismatch", "stop");
 });
 
-test("vet402BeforePaymentHook with refuseWarn passed matches before_payment_hook_refuse_warn", async () => {
+test("vet402BeforePaymentHook ignores refuseWarn, so it stays on the before_payment_hook row", async () => {
   const fetchWarnMatch = async () =>
     Response.json({
       recommendation: "WARN",
@@ -156,7 +156,7 @@ test("vet402BeforePaymentHook with refuseWarn passed matches before_payment_hook
     }),
     undefined,
   );
-  expect("before_payment_hook_refuse_warn", "warn", "continue");
+  expect("before_payment_hook", "warn", "continue");
 });
 
 test("vet402OnPaymentRequested follows the before_payment_hook row", async () => {
@@ -216,7 +216,7 @@ test("vet402OnPaymentRequested follows the before_payment_hook row", async () =>
   expect("before_payment_hook", "terms_mismatch", "stop");
 });
 
-test("vet402OnPaymentRequested with refuseWarn passed matches before_payment_hook_refuse_warn", async () => {
+test("vet402OnPaymentRequested ignores refuseWarn, so it stays on the before_payment_hook row", async () => {
   const fetchWarnMatch = async () =>
     Response.json({
       recommendation: "WARN",
@@ -232,7 +232,7 @@ test("vet402OnPaymentRequested with refuseWarn passed matches before_payment_hoo
     }),
     true,
   );
-  expect("before_payment_hook_refuse_warn", "warn", "continue");
+  expect("before_payment_hook", "warn", "continue");
 });
 
 test("pay() matches the pay_or_refuse row on Base", async () => {

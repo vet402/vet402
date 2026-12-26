@@ -19,7 +19,6 @@ export type PaymentGuardRowId =
   | "before_pay"
   | "before_pay_refuse_warn"
   | "before_payment_hook"
-  | "before_payment_hook_refuse_warn"
   | "middleware_allow_only";
 
 /** Canonical table (tests fill any cell they measure). */
@@ -54,15 +53,6 @@ export const WARN_PAYMENT_GUARD_TABLE: Readonly<
     terms_mismatch: "continue",
   },
   before_payment_hook: {
-    allow: "continue",
-    warn: "continue",
-    block: "stop",
-    unlisted_base: "continue",
-    unlisted_solana: "continue",
-    unreadable: "continue",
-    terms_mismatch: "stop",
-  },
-  before_payment_hook_refuse_warn: {
     allow: "continue",
     warn: "continue",
     block: "stop",
@@ -123,11 +113,7 @@ export function paymentGuardTableRows(): readonly {
       ["pay_or_refuse", "safePay / payOrRefuse (default)"],
       ["before_pay", "vet402BeforePay (default)"],
       ["before_pay_refuse_warn", "vet402BeforePay (refuseWarn)"],
-      ["before_payment_hook", "vet402BeforePaymentHook / vet402OnPaymentRequested (default)"],
-      [
-        "before_payment_hook_refuse_warn",
-        "vet402BeforePaymentHook / vet402OnPaymentRequested (refuseWarn passed, no WARN setting)",
-      ],
+      ["before_payment_hook", "vet402BeforePaymentHook / vet402OnPaymentRequested (no WARN setting)"],
       [
         "middleware_allow_only",
         "@vet402/middleware request gate (default: WARN, BLOCK, no record, and unreadable stop; terms not read)",
