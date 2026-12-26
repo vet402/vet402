@@ -61,7 +61,7 @@
   },
   "description": "Independent checks for x402 sellers. Read a measured decision before a payment, or let payOrRefuse pay on a supported chain only after every check passes.",
   "license": "MIT",
-  "author": "vet402 Inc.",
+  "author": "vet402",
   "homepage": "https://vet402.com",
   "repository": {
     "type": "git",

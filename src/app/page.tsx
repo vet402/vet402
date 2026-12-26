@@ -1,3 +1,4 @@
+import { operatorRunByLine } from "@/lib/operator";
 import { RelyFacts } from "@/components/site/RelyFacts";
 import type { Metadata, Viewport } from "next";
 import { headers } from "next/headers";
@@ -558,7 +559,7 @@ export default async function Home({ searchParams }: HomeProps) {
             </ul>
           ))}
           <p className={s.footNote}>
-            vet402 is run by vet402 Inc. Figures on this page are measurements, shown with the time they were read.
+            {operatorRunByLine()}Figures on this page are measurements, shown with the time they were read.
           </p>
         </div>
       </footer>

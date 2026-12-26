@@ -6,6 +6,7 @@ import {
   sharedCacheRateLimitHeaders,
 } from "@/lib/api/ip-rate-limit";
 import { withNoindex } from "@/lib/api/public-read-robots";
+import { operatorCiteLead } from "@/lib/operator";
 import { buildNamedBuyerDeliveryForecastFromPinnedSnapshot } from "@/lib/v4/named-buyer-delivery-forecast";
 import { exportDisallowedMethodHandlers, headFromGet } from "@/lib/api/method-not-allowed";
 
@@ -44,7 +45,7 @@ export async function GET(request: NextRequest) {
       retrievedAt,
       license: "CC-BY-4.0",
       licenseUrl: "https://creativecommons.org/licenses/by/4.0/",
-      cite: `vet402 Inc. vet402 named-buyer delivery forecast, retrieved ${retrievedAt}. https://vet402.com/api/v1/v4/named-buyer-delivery-forecast`,
+      cite: `${operatorCiteLead()} named-buyer delivery forecast, retrieved ${retrievedAt}. https://vet402.com/api/v1/v4/named-buyer-delivery-forecast`,
     },
     { headers: shared },
   );
