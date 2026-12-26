@@ -9,6 +9,8 @@ import {
 import { getDb } from "@/lib/db/client";
 import { logServerErrorSafe } from "@/lib/util/log-safe";
 import { exportDisallowedMethodHandlers } from "@/lib/api/method-not-allowed";
+import { getClientIp } from "@/lib/api/client-ip";
+import { consumeIpRateLimit, ipRateLimitHeaders } from "@/lib/api/ip-rate-limit";
 
 /**
  * POST /api/v1/observatory/anchors/tx — register a Base mainnet self-tx that etches a sealed day root.
@@ -28,12 +30,23 @@ function bearer(request: NextRequest): string {
   return h.toLowerCase().startsWith("bearer ") ? h.slice(7).trim() : "";
 }
 
+/** 秘密を当てる試みを止める枠。照合の前に数える。正しい呼び手（日に数回の台本）は届かない。 */
+const RL_LIMIT = 10;
+const RL_WINDOW_MS = 60_000;
+
 const DEFAULT_RPC = "https://mainnet.base.org";
 
 export async function POST(request: NextRequest) {
   const secret = (process.env.ANCHOR_POST_SECRET ?? "").trim();
   if (secret === "") {
     return NextResponse.json({ error: "anchor_post_unconfigured" }, { status: 503 });
+  }
+  const limited = await consumeIpRateLimit(`anchor-post:${getClientIp(request) ?? "unknown"}`, RL_LIMIT, RL_WINDOW_MS);
+  if (!limited.allowed) {
+    return NextResponse.json(
+      { error: limited.unavailable ? "observatory_unavailable" : "rate_limited" },
+      { status: limited.unavailable ? 503 : 429, headers: ipRateLimitHeaders(limited) },
+    );
   }
   const given = bearer(request);
   if (given === "" || !sameSecret(given, secret)) {

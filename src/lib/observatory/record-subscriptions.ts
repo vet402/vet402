@@ -31,6 +31,7 @@ import { consumeIpRateLimit, type IpRateLimitResult } from "@/lib/api/ip-rate-li
 import { getDb } from "@/lib/db/client";
 import { recordSubscriptions, x402Endpoints } from "@/lib/db/schema";
 import { sendMail, type MailInput, type SendResult } from "@/lib/mail/send";
+import { sellerHostOfResourceKey } from "@/lib/sellers/host";
 import { SITE_URL } from "@/lib/site-url";
 import { SUPPORT_EMAIL } from "@/lib/support";
 import { logServerErrorSafe } from "@/lib/util/log-safe";
@@ -579,12 +580,13 @@ export async function notifySubscribers(
       keyUnset++;
       continue;
     }
-    const name = detail.get(s.endpointId)?.resourceKey ?? s.endpointId;
+    const resourceKey = detail.get(s.endpointId)?.resourceKey ?? s.endpointId;
+    const hostLabel = sellerHostOfResourceKey(resourceKey) || resourceKey;
     const url = `${SITE_URL}/observatory/e/${s.endpointId}`;
     const text = [
       `The public verdict of the endpoint record you follow has changed.`,
       ``,
-      `Endpoint: ${name}`,
+      `Endpoint: ${resourceKey}`,
       `Was:      ${s.lastVerdict}`,
       `Now:      ${s.currentVerdict}`,
       `Record:   ${url}`,
@@ -597,7 +599,7 @@ export async function notifySubscribers(
     ].join("\n");
     const result = await send({
       to: s.email,
-      subject: `[vet402] ${name}: ${s.lastVerdict} → ${s.currentVerdict}`,
+      subject: `[vet402] ${hostLabel}: ${s.lastVerdict} → ${s.currentVerdict}`,
       text,
       replyTo: SUPPORT_EMAIL,
       headers: listUnsubscribeHeaders(s.id, unsub),

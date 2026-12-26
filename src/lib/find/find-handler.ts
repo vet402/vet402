@@ -5,7 +5,7 @@
 import { rejectUnknownQuery } from "@/lib/api/export-guard";
 import { withNoindex } from "@/lib/api/public-read-robots";
 import { isHttpsAbsoluteUrl } from "@/lib/mcp/schemas";
-import { priceUsdOf, sanitizeSellerText } from "@/lib/mcp/tools";
+import { priceUsdOf, redactSellerInstructions, sanitizeSellerText } from "@/lib/mcp/tools";
 import { ERROR_TEXT, recordUrlOf } from "@/lib/mcp/text";
 import { CapabilityTagsTableMissingError, type FindAlternativesReadContext, type FindListing } from "@/lib/find/reads";
 import { pct1 } from "@/lib/util/pct";
@@ -393,7 +393,7 @@ export async function handleFind(request: Request, deps: FindDeps): Promise<Resp
           const meta = protectMeta?.get(s.resourceKey.toLowerCase());
           const base = {
             url: s.url,
-            seller_description: sanitizeSellerText(s.description),
+            seller_description: redactSellerInstructions(sanitizeSellerText(s.description)),
             text_source: "seller" as const,
             price_usd: priceUsdOf(s.priceAmount),
             network: s.network,

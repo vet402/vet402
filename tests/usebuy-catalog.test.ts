@@ -9,6 +9,7 @@ import {
   fetchUsebuyCatalog,
   finishUsebuyCatalogFetch,
   parseUsebuyCatalogCapabilities,
+  usebuyAvailableKeys,
   usebuyCatalogDocumentIsWellFormed,
   USEBUY_GATEWAY_HOST,
 } from "@/lib/observatory/usebuy-catalog";
@@ -110,4 +111,32 @@ test("出どころの正典: aux cron と URL・ghostDelisted 指標", () => {
   const mod = readFileSync(join(ROOT, "src/lib/observatory/usebuy-catalog.ts"), "utf8");
   assert.match(mod, /syncCatalog\(\{ fetchResult, today, source: USEBUY_CATALOG_SOURCE \}\)/);
   assert.equal(USEBUY_GATEWAY_HOST, "gateway.usebuy.ai");
+});
+const OPTIONS_BODY = {
+  payment: {
+    payTo: "0x" + "2".repeat(40),
+    chainId: 42220,
+    scheme: "exact",
+    tokens: [{ asset: "0xcebA9300f2b948710d2653dD7B07f33A8B32118C" }],
+  },
+  capabilities: [
+    { available: true, method: "POST", url: "https://gateway.usebuy.ai/v1/browser/sessions", priceOptions: [{ atomic: "12000" }, { atomic: "3606" }, { atomic: "9060" }] },
+    { available: true, method: "POST", url: "https://gateway.usebuy.ai/v1/unpriced", priceOptions: [{ usd: "0.1" }] },
+    { available: false, method: "POST", url: "https://gateway.usebuy.ai/v1/off", priceOptions: [{ atomic: "10" }] },
+    { available: true, method: "POST", url: "https://other.example/v1/x", price: { atomic: "10" } },
+    { available: true, method: "POST", url: "not a url", price: { atomic: "10" } },
+    null,
+  ],
+};
+
+test("選べる値段だけの口は、一番安い値段で取り込む（数として比べる）", () => {
+  const items = parseUsebuyCatalogCapabilities({ ...OPTIONS_BODY, capabilities: OPTIONS_BODY.capabilities.slice(0, 4) });
+  assert.deepEqual(items.map((i) => [i.resourceKey, i.priceAmount]), [["gateway.usebuy.ai/v1/browser/sessions", "3606"]]);
+});
+
+test("available の口は、値段が読めなくても「載っている」に数え、売り切れと別ホストは数えない", () => {
+  const keys = ["gateway.usebuy.ai/v1/browser/sessions", "gateway.usebuy.ai/v1/unpriced"];
+  assert.deepEqual(usebuyAvailableKeys(OPTIONS_BODY), keys);
+  assert.deepEqual(finishUsebuyCatalogFetch({ ...OPTIONS_BODY, capabilities: OPTIONS_BODY.capabilities.slice(0, 4) }).retainKeys, keys);
+  assert.deepEqual(usebuyAvailableKeys(null), []);
 });

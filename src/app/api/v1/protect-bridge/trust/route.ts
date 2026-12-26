@@ -24,7 +24,11 @@ export async function GET(request: NextRequest) {
   const limited = await rateLimitRead(request);
   const rlHeaders = ipRateLimitHeaders(limited);
   if (!limited.allowed) {
-    return bridgeErrorResponse(429, "E_RATE_LIMITED", "Rate limit exceeded.", {
+    // 枠の置き場が読めない時は、使いすぎ（429）でなく「いま答えられない」（503）。ほかの橋の口と同じ。
+    const status = limited.unavailable ? 503 : 429;
+    const code = limited.unavailable ? "E_BRIDGE_UNAVAILABLE" : "E_RATE_LIMITED";
+    const message = limited.unavailable ? "Rate limit store unavailable." : "Rate limit exceeded.";
+    return bridgeErrorResponse(status, code, message, {
       ...rlHeaders,
       ...(limited.retryAfter ? { "Retry-After": String(limited.retryAfter) } : {}),
     });
