@@ -185,6 +185,10 @@ test("seller plan 402 description links to Terms and Refunds", () => {
   assert.match(CATALOG_DESCRIPTION, /Terms: https:\/\/vet402\.com\/legal\/terms/);
   assert.match(CATALOG_DESCRIPTION, /Refunds: https:\/\/vet402\.com\/legal\/notice/);
   assert.match(HOST_DESCRIPTION, /Terms: https:\/\/vet402\.com\/legal\/terms/);
+  for (const d of [CATALOG_DESCRIPTION, HOST_DESCRIPTION]) {
+    assert.ok(d.endsWith(" Terms: https://vet402.com/legal/terms. Refunds: https://vet402.com/legal/notice."), d);
+    assert.doesNotMatch(d, /\.\./);
+  }
 });
 
 test("trust copy exports the neutrality body constant", () => {
