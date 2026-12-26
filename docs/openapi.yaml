@@ -1871,7 +1871,7 @@ paths:
                         price_usd:
                           type: number
                           nullable: true
-                          description: Catalog listed price in US dollars. null on a row for a paid chain other than the listing chain.
+                          description: Catalog listed price in USD. null on a row for a paid chain other than the listing chain.
                         listed_in: { type: string, nullable: true }
                         bazaar_payers_30d: { type: integer, nullable: true }
                         paid_attempts_30d: { type: integer }
@@ -3645,7 +3645,7 @@ paths:
                         price_usd:
                           type: number
                           nullable: true
-                          description: Catalog listed price in US dollars. null on a row for a paid chain other than the listing chain.
+                          description: Catalog listed price in USD. null on a row for a paid chain other than the listing chain.
                         network: { type: string, nullable: true }
                         delivered_30d: { type: integer }
                         paid_attempts_30d: { type: integer }

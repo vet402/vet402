@@ -485,9 +485,9 @@ export default async function ObservatoryEndpointPage({ params, searchParams }: 
               one chain. The verdict card above counts paid calls in the last {L1_WINDOW_DAYS} days on all chains. The
               purchase table below is full history on all chains, one line per purchase. The settled and delivered
               sentence after this paragraph uses the same full history as the table.{" "}
-              <Link href="/api/v1/delivery/sellers.json" className="underline">
+              <a href="/api/v1/delivery/sellers.json" className="underline">
                 sellers.json
-              </Link>{" "}
+              </a>{" "}
               is the last {L1_WINDOW_DAYS} days, one row per chain vet402 paid on.
             </p>
             <p className="doc-p">
