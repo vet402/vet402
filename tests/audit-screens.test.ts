@@ -112,9 +112,17 @@ test("MCP fitBudget: reason_codes だけでは 7000 バイトを超えない", (
   assert.equal(out.reason_codes.length, 200);
 });
 
+test("MCP fitBudget: reason_codes を truncate 配列に入れない", () => {
+  assert.match(read("src/lib/mcp/tools.ts"), /fitBudget\(out, \["reasons", "l1_purchases"\]\)/);
+});
+
 test("/leaderboard: 読めない時は RecordsUnreadNotice", () => {
-  assert.match(read("src/app/leaderboard/page.tsx"), /boardUnread/);
-  assert.match(read("src/app/leaderboard/page.tsx"), /RecordsUnreadNotice/);
+  const src = read("src/app/leaderboard/page.tsx");
+  assert.match(src, /readPublicRecords\(\(\) => fetchLeaderboard/);
+  assert.match(src, /boardUnread/);
+  assert.match(src, /\{boardUnread \? \(/);
+  assert.ok(!src.includes("{false && boardUnread"));
+  assert.match(src, /RecordsUnreadNotice/);
 });
 
 test("/approve: DB 無しは 404 にしない", () => {
