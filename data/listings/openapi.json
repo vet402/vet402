@@ -3064,7 +3064,7 @@
             "type": "integer"
           },
           "awaiting_confirmation_since_last_delivery": {
-            "description": "The part of awaiting_confirmation newer than last_delivered_at in this answer, which can be older than the window. Equal to awaiting_confirmation when last_delivered_at is null.",
+            "description": "The part of awaiting_confirmation newer than last_delivered_at in this answer, or all of awaiting_confirmation when last_delivered_at is null.",
             "type": "integer"
           },
           "newest_awaiting_confirmation_at": {
