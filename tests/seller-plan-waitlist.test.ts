@@ -473,3 +473,44 @@ test("methodology L1 identity paragraph links sellers to /sellers/plan?utm_sourc
   assert.match(plan, /Ask for a free re-measure/);
   assert.match(plan, /href="\/sellers"/);
 });
+
+test("the answer says one request per address is kept, and is the same for a first and a second request", async () => {
+  const priorProxy = process.env.PROXY_HEADER_SOURCE;
+  process.env.PROXY_HEADER_SOURCE = "generic";
+  const kept = new Set<string>();
+  try {
+    __setDbForTests({
+      insert() {
+        return {
+          values(row: { email?: string; interest?: string }) {
+            return {
+              onConflictDoNothing: async () => void kept.add(`${row.email}|${row.interest}`),
+              onConflictDoUpdate() {
+                return { returning: async () => [] };
+              },
+            };
+          },
+        };
+      },
+    });
+    const ask = (host: string, ip: string) => post({ email: "again@example.com", interest: "seller_retest", host }, ip);
+    const first = await ask("one.example.com", "203.0.113.40");
+    const second = await ask("two.example.com", "203.0.113.41");
+    assert.equal(first.status, 201);
+    assert.equal(second.status, 201);
+    const a = await first.json();
+    // 同じ文にする: 違う文だと、他人のメールが載っているかを誰でも試せる。
+    assert.deepEqual(await second.json(), a);
+    assert.match(a.note, /one request of each kind per email address/);
+    assert.match(a.note, /A second one from the same address is not added/);
+    assert.match(a.note, /support@vet402\.com/);
+    assert.doesNotMatch(a.note, /Recorded/);
+    const form = read("src/components/site/ReservationForm.tsx");
+    assert.doesNotMatch(form, /["`]Recorded/);
+    assert.match(form, /WAITLIST_ONE_PER_ADDRESS/);
+  } finally {
+    __setDbForTests(null);
+    if (priorProxy === undefined) delete process.env.PROXY_HEADER_SOURCE;
+    else process.env.PROXY_HEADER_SOURCE = priorProxy;
+  }
+});

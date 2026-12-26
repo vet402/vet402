@@ -14,7 +14,8 @@ export function SellerPlanCoversList() {
       <li>
         Once per plan period, a request for that host sent through the free re-measure form on this page, by anyone, goes
         into the re-measure queue without waiting for a person to read it, and vet402 buys from the cheapest listing on
-        that host it can buy. Later form requests in the same period are read like any other free request. Paying
+        that host it can buy. The form keeps one request per email address. Later requests in the same period that the form
+        keeps are read like any other free request. Paying
         again moves the end date and starts a new period.
       </li>
       <li>

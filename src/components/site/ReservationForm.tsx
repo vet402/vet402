@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { WAITLIST_ASK_AGAIN, WAITLIST_ONE_PER_ADDRESS } from "@/lib/waitlist/copy";
 import type { WaitlistInterest } from "@/lib/waitlist/input";
 import { cleanUtmSource } from "@/lib/waitlist/utm";
 import { track } from "@/lib/analytics";
@@ -63,12 +64,12 @@ export default function ReservationForm({
     return (
       <p className="mt-6 max-w-[62ch] font-semibold text-brand-deep" aria-live="polite">
         {retest
-          ? "Recorded. vet402 reads each request and, when it can pay the listing, buys from it again and adds the result to its public record. No mail is sent and nothing is charged."
+          ? `Received. ${WAITLIST_ONE_PER_ADDRESS} ${WAITLIST_ASK_AGAIN} vet402 reads each request it keeps and, when it can pay the listing, buys from it again and adds the result to its public record. No mail is sent and nothing is charged.`
           : watch
-            ? "Recorded. Seller alerts do not exist yet. If vet402 builds them, it writes to this address once. Nothing is charged."
+            ? `Received. ${WAITLIST_ONE_PER_ADDRESS} Seller alerts do not exist yet. If vet402 builds them, it writes to this address once. Nothing is charged.`
             : plan
-              ? "Recorded. This form does not charge a card and does not send mail. The steps for this host stay on this page."
-              : "Recorded. vet402 does not send mail from this list and does not take payment here."}
+              ? "Received. This form does not charge a card and does not send mail. The steps for this host stay on this page."
+              : "Received. vet402 does not send mail from this list and does not take payment here."}
       </p>
     );
   }

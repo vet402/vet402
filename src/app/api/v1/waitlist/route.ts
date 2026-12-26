@@ -5,6 +5,7 @@ import { getDb } from "@/lib/db/client";
 import { waitlistEntries } from "@/lib/db/schema";
 import { logServerErrorSafe } from "@/lib/util/log-safe";
 import { exportDisallowedMethodHandlers } from "@/lib/api/method-not-allowed";
+import { WAITLIST_ASK_AGAIN, WAITLIST_ONE_PER_ADDRESS } from "@/lib/waitlist/copy";
 import { cleanUtmSource, isWaitlistInterest, packWaitlistNote, readWaitlistHost } from "@/lib/waitlist/input";
 
 /**
@@ -60,7 +61,10 @@ export async function POST(request: NextRequest) {
       .values({ email, interest, note })
       .onConflictDoNothing();
     return NextResponse.json(
-      { ok: true, note: "Recorded. No emails are sent from this list until you hear from a human." },
+      {
+        ok: true,
+        note: `Received. ${WAITLIST_ONE_PER_ADDRESS} ${WAITLIST_ASK_AGAIN} No emails are sent from this list until you hear from a human.`,
+      },
       { status: 201, headers: perCaller },
     );
   } catch (error) {
