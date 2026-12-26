@@ -3201,6 +3201,8 @@ paths:
         `match`, `payto_unverified`, `amount_above_verified`, `network_unverified`,
         `evidence_unavailable` or `resource_uncatalogued`, with `terms_reason_codes` from
         the same function the vet402 SDK `payOrRefuse` runs before it signs.
+        When an API key is present, each element's declared pay_to or payment_requirements.payTo
+        is checked against that key's manual list the same way as `POST /api/v1/check/presign`.
         Duplicate `url`, `method` and listing network tuples are read once. Billing counts
         one monthly unit per readable element, duplicates included. vet402 refunds one unit
         per element that returned `temporarily_unavailable` or no verdict (`not_in_catalog`
