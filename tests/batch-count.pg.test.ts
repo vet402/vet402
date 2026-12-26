@@ -186,13 +186,20 @@ if (!TEST_DB) {
       __setDbForTests(null);
       setAfterResponseSchedulerForTest(null);
     });
-    __setDbForTests({
-      execute: async () => {
-        throw new Error("batch write down");
-      },
-    } as never);
-    recordBatchDecisionUsage("aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa", new Map([["eip155:42220", 2]]));
-    while (pending.length) await pending.shift()!();
+    // failAt 1: the read of the columns fails. failAt 2: the columns are read and the INSERT fails.
+    for (const failAt of [1, 2]) {
+      let calls = 0;
+      __setDbForTests({
+        execute: async () => {
+          calls += 1;
+          if (calls < failAt) return [{ hook_daily: false, hook_calls: false, batch_count: true, batch_calls: false }];
+          throw new Error("batch write down");
+        },
+      } as never);
+      recordBatchDecisionUsage("aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa", new Map([["eip155:42220", 2]]));
+      while (pending.length) await pending.shift()!();
+      assert.equal(calls, failAt);
+    }
     const { sql } = await import("drizzle-orm");
     const n = rowsOf<{ n: number }>(
       await realDb.execute(
@@ -309,6 +316,32 @@ if (!TEST_DB) {
       owner_relation: "external",
       owners: "<3",
     });
+  });
+
+  test("a key that only used the batch check is not counted as a decision caller elsewhere", async () => {
+    await applyBaseSql();
+    const { getDb } = await import("@/lib/db/client");
+    const { readStatsInputsFromDb } = await import("@/lib/stats/public-stats");
+    const { readWeeklyCallers } = await import("@/lib/api/client-usage-public");
+    const { sql } = await import("drizzle-orm");
+    const db = getDb()!;
+    const now = new Date("2026-12-30T12:00:00.000Z");
+    await db.execute(sql`TRUNCATE decision_usage_daily`);
+    const add = (day: string, key: string, count: number, batch: number) =>
+      db.execute(
+        sql`INSERT INTO decision_usage_daily (day, api_key_id, chain, count, batch_count) VALUES (${day}::date, ${key}::uuid, 'eip155:42220', ${count}, ${batch})`,
+      );
+    const read = async () => {
+      const s = await readStatsInputsFromDb(db as never, now);
+      return JSON.stringify([s, await readWeeklyCallers(db as never, "2026-12-01")]);
+    };
+    await add("2026-12-29", "20000000-0000-4000-8000-000000000001", 5, 0);
+    const before = await read();
+    assert.match(before, /20000000-0000-4000-8000-000000000001/);
+    // An earlier day, the same week and another key: none of them may move a figure.
+    await add("2026-12-20", "20000000-0000-4000-8000-000000000002", 0, 7);
+    await add("2026-12-29", "20000000-0000-4000-8000-000000000003", 0, 7);
+    assert.equal(await read(), before);
   });
 
   test("account deletion keeps batch_count on rekeyed decision_usage_daily row", async () => {

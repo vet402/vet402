@@ -252,14 +252,14 @@ async function upsertBatchDecisionUsage(
   }
   if (!db) return;
   if (!UUID_RE.test(apiKeyId)) return;
-  const schema = await monthlyUsageSchema(db);
-  if (!schema.batchCountColumn) {
-    logAndSwallowSafe("decision_usage.batch_record_column_missing")(new Error("batch_count column missing"));
-    return;
-  }
-  const entries = [...countsByChain.entries()].filter(([, n]) => n > 0);
-  if (entries.length === 0) return;
   try {
+    const schema = await monthlyUsageSchema(db);
+    if (!schema.batchCountColumn) {
+      logAndSwallowSafe("decision_usage.batch_record_column_missing")(new Error("batch_count column missing"));
+      return;
+    }
+    const entries = [...countsByChain.entries()].filter(([, n]) => n > 0);
+    if (entries.length === 0) return;
     const rowValues = sql.join(
       entries.map(([chain, n]) => sql`(${day}::date, ${apiKeyId}::uuid, ${chain}, 0::bigint, ${n}::bigint)`),
       sql`, `,

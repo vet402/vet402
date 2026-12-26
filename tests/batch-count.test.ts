@@ -1,3 +1,4 @@
+import { execFileSync } from "node:child_process";
 // batch の判定件数（チェーン・重複・判定なし）と公開文の欄名。
 import { test } from "node:test";
 import assert from "node:assert/strict";
@@ -116,4 +117,25 @@ test("openapi and monthly page mention batch_calls and Batch check answers", () 
   assert.match(openapi, /batch_calls:/);
   assert.match(page, /Batch check answers/);
   assert.match(page, /row\.batch_calls/);
+});
+
+// A key that only used the batch check has a row with count = 0. A reader that counts decision callers or their
+// owners must skip it, or a group below the owner minimum could be published.
+test("every other reader of decision_usage_daily leaves out rows with count = 0", () => {
+  const files = execFileSync("git", ["grep", "-l", "FROM decision_usage_daily", "--", "src"], { encoding: "utf8" })
+    .trim()
+    .split("\n")
+    .sort();
+  // decision-usage.ts sums each column. dormant-key-mail.ts asks if the key was used at all, and a batch check is use.
+  const byDesign = ["src/lib/api/decision-usage.ts", "src/lib/onboarding/dormant-key-mail.ts"];
+  const others = files.filter((f) => !byDesign.includes(f));
+  assert.deepEqual(others, [
+    "src/lib/api/client-usage-public.ts",
+    "src/lib/api/client-usage-weekly.ts",
+    "src/lib/stats/public-stats.ts",
+  ]);
+  for (const f of others) {
+    const parts = readFileSync(f, "utf8").split("FROM decision_usage_daily").slice(1);
+    for (const part of parts) assert.match(part.slice(0, 260), /^[^`]*?\b(du\.)?count > 0/, f);
+  }
 });

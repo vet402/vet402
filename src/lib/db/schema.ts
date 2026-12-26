@@ -2162,7 +2162,8 @@ export const hostLookupDaily = pgTable(
 );
 
 /**
- * decision_usage_daily — 鍵ありの判定 API が 200 で答えた件数。日・鍵・チェーン。
+ * decision_usage_daily — 鍵ありの判定 API が 200 で答えた件数（count）と、一括 check で判定が付いた URL の数（batch_count）。日・鍵・チェーン。
+ * 一括だけの日は count = 0 の行になる。判定 API の利用者を数える読み手は count > 0 で絞る。
  * api_usage の課金・上限とは別の表（あちらは触らない）。鍵を消しても残るよう外部キーは置かない。
  * 公開するときは鍵 id を出さない。公開値は decision_usage_monthly_published に一度固定する。
  * relation_snapshot は、アカウントや鍵を消すときにその時点の区分を残す。生きている鍵は NULL のまま、

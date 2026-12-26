@@ -15,7 +15,7 @@ import {
 export const dynamic = "force-dynamic";
 
 export const metadata: Metadata = pageMetadata({
-  title: "Decision and payment hook call counts",
+  title: "Decision, payment hook and batch check call counts",
   description:
     "Counts of keyed decision API answers, payment hook calls and batch check answers, for one published chain and one closed UTC month. Payment hook calls count fresh presign answers whose recommendation is ALLOW, WARN or BLOCK and not_in_catalog is not true. Batch check answers count URLs in POST /api/v1/check/batch that got ALLOW, WARN or BLOCK. The figures are stored on the first read after 00:00 UTC on the 3rd day of the next month. Answers are summed by relation. Owner counts cover keyed decision, payment hook and batch use together. A labeled relation shows the number of owners. Fewer than 3 owners shows <3 and leaves the three counts out. An unclassified relation leaves the three counts out. This table lists keyed decision answers, keyed payment hook calls and keyed batch check answers. Key-less call counts by network are kept in client_usage_daily_network and are not listed on this page. The page leaves out the key, the email address, and the name.",
   path: "/usage/monthly",
@@ -134,7 +134,7 @@ export default async function UsageMonthlyPage({
   return (
     <main className="px-4 pt-8 pb-4 sm:px-6 md:px-8 md:pt-12">
       <article className="sheet">
-        <h1 className="page-title mt-8">Decision and payment hook call counts</h1>
+        <h1 className="page-title mt-8">Decision, payment hook and batch check call counts</h1>
         <p className="doc-p">
           This page sums decision API answers, payment hook answers and batch check answers made with a key, each in its
           own column, for one published chain and one closed UTC month. The figures are stored on the first read after

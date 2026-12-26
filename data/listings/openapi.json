@@ -20430,7 +20430,7 @@
     },
     "/api/v1/usage/monthly": {
       "get": {
-        "description": "Counts of keyed decision API answers and payment hook calls, for one\npublished chain and one closed UTC month. The first read after 00:00 UTC\non the 3rd day of the next month stores the figures, and later reads\nreturn that stored copy. Answers are summed by relation. Owner counts\ncover both kinds of keyed use. A labeled relation shows the number of\nowners. Fewer than 3 owners shows <3 and leaves the three counts out.\nAn unclassified relation leaves the three counts out. Key-less calls\nwith a known network are counted in client_usage_daily_network by UTC\nday, client, route and network. Those counts are not in this response.\nThe response leaves out the key, the email address, and the name.\nKey-less. 60 requests per minute.\n`chain` must be a published network id. `eip155:42220` is published.\nA slug that names that same network, such as `celo`, is accepted.\nAn `eip155:` prefix is read in lower case, so `EIP155:42220` is `eip155:42220`.\n`month` is `YYYY-MM` in UTC, from 2026 through 2100.\n",
+        "description": "Counts of keyed decision API answers, payment hook calls and batch check answers, for one\npublished chain and one closed UTC month. The first read after 00:00 UTC\non the 3rd day of the next month stores the figures, and later reads\nreturn that stored copy. Answers are summed by relation. Owner counts\ncover keyed decision, payment hook and batch use together. A labeled relation shows the number of\nowners. Fewer than 3 owners shows <3 and leaves the three counts out.\nAn unclassified relation leaves the three counts out. Key-less calls\nwith a known network are counted in client_usage_daily_network by UTC\nday, client, route and network. Those counts are not in this response.\nThe response leaves out the key, the email address, and the name.\nKey-less. 60 requests per minute.\n`chain` must be a published network id. `eip155:42220` is published.\nA slug that names that same network, such as `celo`, is accepted.\nAn `eip155:` prefix is read in lower case, so `EIP155:42220` is `eip155:42220`.\n`month` is `YYYY-MM` in UTC, from 2026 through 2100.\n",
         "operationId": "getMonthlyDecisionUsage",
         "parameters": [
           {
@@ -20565,7 +20565,7 @@
           }
         },
         "security": [],
-        "summary": "Keyed decision and payment hook call counts for one published chain and one closed UTC month",
+        "summary": "Keyed decision, payment hook and batch check call counts for one published chain and one closed UTC month",
         "tags": [
           "Usage"
         ]
