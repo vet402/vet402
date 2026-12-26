@@ -200,6 +200,11 @@ export const PAY_REFUSE_REASONS = [
     "spend_rules_invalid",
     "spend_rules_missing",
     "spend_rule_refused",
+    "approval_pending",
+    "quote_stale",
+    "quote_exceeded",
+    "quote_expired",
+    "quote_job_mismatch",
 ];
 /** サーバの語に「透過してよい」印を付ける唯一の場所。語は 1 つも変えない・落とさない。 */
 function serverReasonCodes(words) {
@@ -1055,6 +1060,20 @@ async function decideAndPay(input, facts) {
             return refuse([...pathReasons, "ens_offer_mismatch", ...selectionReasons, ...offerDiff], evidenceVerdictSource, decision, null, accept);
         }
     }
+    if (input.quotedAccept) {
+        const bound = input.quotedAccept;
+        if (bound.expiresAtMs !== undefined && Date.now() > bound.expiresAtMs) {
+            return refuse([...pathReasons, ...selectionReasons, "quote_expired"], evidenceVerdictSource, decision, null, accept);
+        }
+        if (accept.network !== bound.network
+            || accept.asset.toLowerCase() !== bound.asset.toLowerCase()
+            || (bound.payTo !== undefined && !sameAddress(accept.payTo, bound.payTo))) {
+            return refuse([...pathReasons, ...selectionReasons, "quote_stale"], evidenceVerdictSource, decision, null, accept);
+        }
+        if (BigInt(accept.amount) > BigInt(bound.maxAmountMicros)) {
+            return refuse([...pathReasons, ...selectionReasons, "quote_exceeded"], evidenceVerdictSource, decision, null, accept);
+        }
+    }
     if (rail === "svm") {
         // Solana: 払える形の accept が 1 件も無いなら、提示された別レールの accept の payTo を照合しても意味が無い
         // （Base の 0x と base58 の payee は必ず違う）。一次の所見 `no_eligible_accept` と具体の不一致を返す。
@@ -1202,6 +1221,7 @@ async function decideAndPay(input, facts) {
                 recommendation: decision?.recommendation ?? "ALLOW",
                 deliveryRate: deliveryRateFromDecision(decision),
             },
+            ...(input.findBuy === undefined ? {} : { findBuy: input.findBuy }),
         };
     const guard = {
         key: requestKey,
@@ -1341,7 +1361,7 @@ async function decideAndPay(input, facts) {
         });
         if (svmPaid !== null && typeof svmPaid === "object" && "ledgerRefusal" in svmPaid && svmPaid.ledgerRefusal instanceof SpendLedgerRefusal) {
             const codes = spendLedgerRefuseReasons(svmPaid.ledgerRefusal);
-            return resultFromSpendLedgerRefusal(svmPaid.ledgerRefusal, refuse([...pathReasons, ...codes], "local_policy", decision, payeeScore, accept), profile);
+            return resultFromSpendLedgerRefusal(svmPaid.ledgerRefusal, refuse([...pathReasons, ...codes], "local_policy", decision, payeeScore, accept), profile, ledgerFacts);
         }
         if (svmPaid !== null && svmPaid.refused !== null) {
             await claim.release();
@@ -1422,7 +1442,7 @@ async function decideAndPay(input, facts) {
         });
         if (isLedgerRefusalBox(held)) {
             const codes = spendLedgerRefuseReasons(held.ledgerRefusal);
-            return resultFromSpendLedgerRefusal(held.ledgerRefusal, refuse([...pathReasons, ...codes], "local_policy", decision, payeeScore, accept), profile);
+            return resultFromSpendLedgerRefusal(held.ledgerRefusal, refuse([...pathReasons, ...codes], "local_policy", decision, payeeScore, accept), profile, ledgerFacts);
         }
         if (held === null) {
             await claim.hold({ settled: false, txHash: null });
@@ -1516,7 +1536,7 @@ async function decideAndPay(input, facts) {
     });
     if (isLedgerRefusalBox(paid)) {
         const codes = spendLedgerRefuseReasons(paid.ledgerRefusal);
-        return resultFromSpendLedgerRefusal(paid.ledgerRefusal, refuse([...pathReasons, ...codes], "local_policy", decision, payeeScore, accept), profile);
+        return resultFromSpendLedgerRefusal(paid.ledgerRefusal, refuse([...pathReasons, ...codes], "local_policy", decision, payeeScore, accept), profile, ledgerFacts);
     }
     facts.settlement = paid?.settlement ?? null;
     facts.responseStatus = paid?.responseStatus ?? null;
@@ -1683,12 +1703,36 @@ function ledgerRefusalDecisionExtras(refusal) {
         extras.spend_ledger_busy_files = refusal.busyFiles;
     return extras;
 }
-function resultFromSpendLedgerRefusal(refusal, refused, callProfile) {
+function approvalHoldFactsFromGuard(ledgerFacts) {
+    if (ledgerFacts === null)
+        return undefined;
+    return {
+        nowMs: ledgerFacts.nowMs,
+        requestKey: ledgerFacts.requestKey,
+        jobKeys: ledgerFacts.jobKeys,
+        network: ledgerFacts.network,
+        testnet: ledgerFacts.testnet,
+        payer: ledgerFacts.payer,
+        payTo: ledgerFacts.payTo,
+        asset: ledgerFacts.asset,
+        host: ledgerFacts.host,
+        resourceId: ledgerFacts.resourceId,
+        named: ledgerFacts.named,
+        tool: ledgerFacts.tool,
+    };
+}
+function resultFromSpendLedgerRefusal(refusal, refused, callProfile, ledgerFacts = null) {
     const extras = ledgerRefusalDecisionExtras(refusal);
     const withRule = Object.keys(extras).length > 0
         ? { ...refused, decision: { ...refused.decision, ...extras } }
         : refused;
-    return payOrRefuseFromLedgerRefusal(refusal, withRule, callProfile);
+    let out = payOrRefuseFromLedgerRefusal(refusal, withRule, callProfile);
+    if (refusal.code === "spend_rule_refused" || refusal.code === "approval_pending") {
+        const facts = approvalHoldFactsFromGuard(ledgerFacts);
+        if (facts !== undefined)
+            out = { ...out, approval_hold_facts: facts };
+    }
+    return out;
 }
 function withLedgerNotices(result, claim) {
     if (claim === null)
@@ -1705,6 +1749,8 @@ function withLedgerNotices(result, claim) {
     };
 }
 function spendLedgerRefuseReasons(refusal) {
+    if (refusal.code === "approval_pending")
+        return ["approval_pending"];
     if (refusal.code === "spend_rule_refused" && refusal.spendRule !== undefined) {
         return ["spend_rule_refused"];
     }

@@ -1,0 +1,56 @@
+import { DEFAULT_MAX_PER_TX_USD } from "./pay-or-refuse.js";
+/** Same rules as MCP ceiling.ts. `ceilingUsd` replaces env for SDK callers. */
+export function resolveMaxPerTxUsd(requested, ceilingUsd) {
+    const parsed = typeof ceilingUsd === "number" && Number.isFinite(ceilingUsd) && ceilingUsd > 0 ? ceilingUsd : Number.NaN;
+    const ceiling = Number.isFinite(parsed) ? parsed : DEFAULT_MAX_PER_TX_USD;
+    if (typeof requested === "number" && Number.isFinite(requested)) {
+        if (requested <= 0) {
+            return { effective: ceiling, ceiling, requested, clamped: false, refusedInput: true };
+        }
+        return {
+            effective: Math.min(requested, ceiling),
+            ceiling,
+            requested,
+            clamped: requested > ceiling,
+        };
+    }
+    if (typeof requested === "number") {
+        return { effective: ceiling, ceiling, clamped: false, refusedInput: true };
+    }
+    return {
+        effective: ceiling,
+        ceiling,
+        clamped: false,
+    };
+}
+/** USD passed to safePay so the internal micro cap never exceeds `maxMicros`. */
+export function maxUsdForMicrosCap(maxMicros) {
+    const usd = Number(maxMicros) / 1_000_000;
+    const back = usdToMicrosFloor(usd);
+    if (back === maxMicros)
+        return usd;
+    if (maxMicros <= 0n)
+        return 0;
+    return Number(maxMicros - 1n) / 1_000_000;
+}
+/** Whole micro-dollars for a finite USD amount, or null when conversion is unsafe. */
+export function usdToMicrosFloor(usd) {
+    if (!Number.isFinite(usd) || usd <= 0)
+        return null;
+    const micros = usd * 1_000_000;
+    if (!Number.isFinite(micros) || micros > Number.MAX_SAFE_INTEGER)
+        return null;
+    const m = Math.floor(micros);
+    if (m < 1)
+        return null;
+    return BigInt(m);
+}
+/** Micros implied by SDK `amountUsd` (micros / 1e6). Inverse of display rounding. */
+export function amountUsdToMicrosExact(amountUsd) {
+    if (!Number.isFinite(amountUsd) || amountUsd <= 0)
+        return null;
+    const micros = Math.round(amountUsd * 1_000_000);
+    if (!Number.isFinite(micros) || micros < 1 || micros > Number.MAX_SAFE_INTEGER)
+        return null;
+    return BigInt(micros);
+}

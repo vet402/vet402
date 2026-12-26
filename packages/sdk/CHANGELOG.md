@@ -4,6 +4,11 @@
 
 - `vet402BeforePaymentHook` and `vet402OnPaymentRequested` accept optional `apiKey` and send `Authorization: Bearer …` on `POST /api/v1/check/presign` only. When `apiKey` is set and `selectedRequirements.network` is set, they add `selected_network` to the JSON body for usage counting only. The presign verdict is unchanged.
 
+## 0.14.0
+
+- Shared spend ledger: `approval_hold` rows, `beginApprovalHold` / `finalizeApprovalHold` on `SpendLedger`, and reason code `approval_pending`.
+- `payOrRefuse` may return `approval_hold_facts` when spend rules refuse after the 402 is pinned. `pay` and `safePay` pass through `x402_accept` for the pinned accept.
+
 ## 0.13.0
 
 - `payOrRefuse` returns the seller's answer in `response`. It takes `method`, `headers` and `body`, and sends the same request for the 402 and for the payment. Before, the answer was dropped and a POST always carried `{}`. `payChecked` gains the same fields.

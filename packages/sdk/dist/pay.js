@@ -20,6 +20,7 @@ import { DEFAULT_MAX_PER_TX_USD, payOrRefuse, } from "./pay-or-refuse.js";
 import { DEFAULT_PAYMENT_RPC_URLS, paymentRequestKey, reportEarlierPayment } from "./payment-guard.js";
 import { assertAnswerLimits } from "./paid-answer.js";
 import { assertSellerRequest, readChallengeHeader } from "./seller-request.js";
+import { sameAddress } from "./terms-match.js";
 const USDC_UNITS = 1_000_000;
 const WALLET_RE = /^0x[a-fA-F0-9]{40}$/;
 const AMOUNT_RE = /^[1-9][0-9]*$/;
@@ -72,6 +73,90 @@ function assertReplayableBody(body) {
     if (!ok)
         throw new Error("invalid_body: pass a string, URLSearchParams or bytes, because the request is sent more than once");
 }
+/** Micros string of the first payable USDC offer, or null when none can be read. */
+function readOfferMicros(raw, network) {
+    if (!raw)
+        return null;
+    const profile = CHAIN_PROFILES[network];
+    try {
+        const parsed = JSON.parse(new TextDecoder().decode(Uint8Array.from(atob(raw), (c) => c.charCodeAt(0))));
+        if (!Array.isArray(parsed.accepts))
+            return null;
+        for (const item of parsed.accepts) {
+            if (typeof item !== "object" || item === null)
+                continue;
+            const accept = item;
+            const amount = accept.amount ?? accept.maxAmountRequired;
+            if (accept.scheme !== "exact")
+                continue;
+            if (accept.network !== profile.network && accept.network !== profile.v1Slug)
+                continue;
+            if (typeof accept.asset !== "string" || accept.asset.toLowerCase() !== profile.asset.toLowerCase())
+                continue;
+            const extra = accept.extra;
+            if (extra?.assetTransferMethod !== undefined && extra.assetTransferMethod !== "eip3009")
+                continue;
+            if (typeof accept.payTo !== "string" || !WALLET_RE.test(accept.payTo))
+                continue;
+            if (typeof amount !== "string" || !AMOUNT_RE.test(amount))
+                continue;
+            return BigInt(amount);
+        }
+        return null;
+    }
+    catch {
+        return null;
+    }
+}
+function parseExactAcceptsLoose(raw) {
+    if (!raw)
+        return "unreadable";
+    try {
+        const parsed = JSON.parse(new TextDecoder().decode(Uint8Array.from(atob(raw), (c) => c.charCodeAt(0))));
+        if (!Array.isArray(parsed.accepts))
+            return "unreadable";
+        const accepts = [];
+        for (const item of parsed.accepts) {
+            if (typeof item !== "object" || item === null)
+                continue;
+            const accept = item;
+            const amount = accept.amount ?? accept.maxAmountRequired;
+            if (accept.scheme !== "exact")
+                continue;
+            if (typeof accept.network !== "string" || typeof accept.asset !== "string")
+                continue;
+            if (typeof accept.payTo !== "string" || accept.payTo.length === 0)
+                continue;
+            if (typeof amount !== "string" || !AMOUNT_RE.test(amount))
+                continue;
+            accepts.push({ network: accept.network, asset: accept.asset, payTo: accept.payTo });
+        }
+        return { accepts };
+    }
+    catch {
+        return "unreadable";
+    }
+}
+function acceptMatchesQuotedBound(fields, bound) {
+    if (fields.network !== bound.network)
+        return false;
+    if (fields.asset.toLowerCase() !== bound.asset.toLowerCase())
+        return false;
+    if (bound.payTo !== undefined && !sameAddress(fields.payTo, bound.payTo))
+        return false;
+    return true;
+}
+/** Quoted buy: readable 402 with no accept matching the bind → stale; unreadable 402 → eligible-none. */
+function quotedAcceptEarlyRefusal(raw, bound) {
+    const parsed = parseExactAcceptsLoose(raw);
+    if (parsed === "unreadable")
+        return "no_eligible_accept";
+    if (parsed.accepts.length === 0)
+        return "quote_stale";
+    if (!parsed.accepts.some((a) => acceptMatchesQuotedBound(a, bound)))
+        return "quote_stale";
+    return null;
+}
 /** The first payable USDC offer on this chain, in the seller's order. Null when none can be read. */
 function readOffer(raw, network) {
     if (!raw)
@@ -99,7 +184,14 @@ function readOffer(raw, network) {
                 continue;
             if (typeof amount !== "string" || !AMOUNT_RE.test(amount))
                 continue;
-            return { payTo: accept.payTo, amountUsd: Number(amount) / USDC_UNITS };
+            const net = typeof accept.network === "string" ? accept.network : profile.network;
+            return {
+                payTo: accept.payTo,
+                amountUsd: Number(amount) / USDC_UNITS,
+                amount,
+                network: net === profile.v1Slug ? profile.network : net,
+                asset: accept.asset,
+            };
         }
         return null;
     }
@@ -354,11 +446,56 @@ export async function pay(url, init, options) {
         }
         return await refusedEarly("no_payment_request");
     }
-    const offer = readOffer(first.headers.get("payment-required"), network);
-    if (offer === null)
+    if (options.quotedAccept?.sellerAnsweredFreeOnProbe === true) {
+        const probedMicros = readOfferMicros(first.headers.get("payment-required"), network);
+        const capMicros = BigInt(options.quotedAccept.maxAmountMicros);
+        await first.body?.cancel().catch(() => undefined);
+        if (probedMicros !== null && probedMicros <= capMicros) {
+            const snap = options.quotedAccept.probeFreeSnapshot;
+            const response = snap === undefined
+                ? null
+                : new Response(snap.body, {
+                    status: snap.status,
+                    ...(snap.contentType === undefined ? {} : { headers: { "content-type": snap.contentType } }),
+                });
+            return await unsigned({
+                ...refused(""),
+                status: "no_payment_required",
+                response,
+                reasonCodes: [],
+            });
+        }
+        const reason = probedMicros === null ? "safe_pay" : "price_above_ceiling";
+        return await unsigned(refused(reason));
+    }
+    const paymentRequired = first.headers.get("payment-required");
+    const offer = readOffer(paymentRequired, network);
+    const quoted = options.quotedAccept;
+    if (offer === null) {
+        if (quoted !== undefined) {
+            const early = quotedAcceptEarlyRefusal(paymentRequired, quoted);
+            if (early !== null)
+                return await refusedEarly(early);
+        }
         return await refusedEarly("no_eligible_accept");
-    if (offer.amountUsd > maxUsd)
-        return await refusedEarly("price_above_ceiling");
+    }
+    if (quoted !== undefined) {
+        const offerMicros = readOfferMicros(first.headers.get("payment-required"), network);
+        if (offerMicros !== null && offerMicros > BigInt(quoted.maxAmountMicros)) {
+            return await refusedEarly("quote_exceeded");
+        }
+    }
+    if (offer.amountUsd > maxUsd) {
+        return await unsigned({
+            ...refused("price_above_ceiling"),
+            x402_accept: {
+                network: offer.network,
+                amount: offer.amount,
+                payTo: offer.payTo,
+                asset: offer.asset,
+            },
+        });
+    }
     const policy = options.allowWarn === true
         ? { maxPerTxUsd: maxUsd, requireVet402Allow: false, evidence: { minL1Deliveries: 1 } }
         : { maxPerTxUsd: maxUsd };
@@ -387,6 +524,8 @@ export async function pay(url, init, options) {
         ...(options.decisionStore === undefined ? {} : { decisionStore: options.decisionStore }),
         ...(options.spendLedger === undefined ? {} : { spendLedger: options.spendLedger }),
         ...(options.jobKeys === undefined ? {} : { jobKeys: options.jobKeys }),
+        ...(options.quotedAccept === undefined ? {} : { quotedAccept: options.quotedAccept }),
+        ...(options.findBuy === undefined ? {} : { findBuy: options.findBuy }),
     });
     const decision = result.decision;
     return {
@@ -404,5 +543,16 @@ export async function pay(url, init, options) {
         ...(decision.spend_ledger_busy_files !== undefined
             ? { spend_ledger_busy_files: decision.spend_ledger_busy_files }
             : {}),
+        ...(result.challenge !== null
+            ? {
+                x402_accept: {
+                    network: result.challenge.network,
+                    amount: result.challenge.amount,
+                    payTo: result.challenge.payTo,
+                    asset: result.challenge.asset,
+                },
+            }
+            : {}),
+        ...(result.approval_hold_facts !== undefined ? { approval_hold_facts: result.approval_hold_facts } : {}),
     };
 }

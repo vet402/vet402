@@ -99,6 +99,17 @@ const SELLER_REQUESTS: SellerRetestRequest[] = [
     payTo: "0x4",
     expiresOn: "2027-01-01",
   },
+  {
+    id: "exchange-one",
+    requestedBy: "exchange",
+    requestedOn: "2026-12-01",
+    sellerDomain: "seller.example",
+    url: RESOURCE_URL,
+    method: "POST",
+    network: "eip155:8453",
+    payTo: "0x2",
+    expiresOn: "2027-01-01",
+  },
 ];
 
 const ENDPOINT: RequestAsSentEndpoint = { resourceUrl: RESOURCE_URL, method: "POST", source: "seller_retest_request" };
@@ -176,8 +187,13 @@ test("有料の要求を出していない行・本文の記録が無い行は�
   assert.equal(old.reason, "request_shape_not_recorded");
 });
 
-test("売り手の申し込みに結び付かない行は --any が要る（vet402 が自分で決めた依頼も同じ）", () => {
-  for (const meta of [{ selection: "census", sellerRequestId: undefined }, { sellerRequestId: "vet402-own" }, { sellerRequestId: "gone-from-catalog" }]) {
+test("売り手の申し込みに結び付かない行は --any が要る（vet402・交換も同じ）", () => {
+  for (const meta of [
+    { selection: "census", sellerRequestId: undefined },
+    { sellerRequestId: "vet402-own" },
+    { sellerRequestId: "exchange-one" },
+    { sellerRequestId: "gone-from-catalog" },
+  ]) {
     const r = buildRequestAsSent(row({}, meta), ENDPOINT, OPTS);
     assert.ok(r.refused, JSON.stringify(meta));
     assert.equal(r.reason, "not_linked_to_seller_request");
