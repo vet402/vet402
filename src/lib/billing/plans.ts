@@ -70,9 +70,16 @@ export function billingPlanIdFromAuth(plan: string): BillingPlanId {
 
 export const PRO_PLANS = new Set<PaidPlan>(["pro", "scale"]);
 
+/** 価格を替えた後も、前の価格で払い続けている人を読めるようにする（カンマ区切り。無ければ空）。 */
+function previousPriceIds(raw: string | undefined): string[] {
+  return (raw ?? "").split(",").map((id) => id.trim()).filter(Boolean);
+}
+
 export function planFromStripePriceId(priceId: string): PaidPlan | null {
   if (priceId === process.env.STRIPE_PRICE_PRO) return "pro";
   if (priceId === process.env.STRIPE_PRICE_SCALE) return "scale";
+  if (previousPriceIds(process.env.STRIPE_PRICE_PRO_PREVIOUS).includes(priceId)) return "pro";
+  if (previousPriceIds(process.env.STRIPE_PRICE_SCALE_PREVIOUS).includes(priceId)) return "scale";
   return null;
 }
 

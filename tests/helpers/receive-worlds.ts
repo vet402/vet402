@@ -1,6 +1,7 @@
 // 受け取る口 R1（売り手枠）・R2（Pro）・R3（鍵なし Pro）を、DB と facilitator の偽物の上で通す（2026-12-23）。
 // facilitator は偽のチェーンの上で実行する（tests/helpers/pro-usdc-fakes.ts）。時計は1つで、試験が進める。
 import assert from "node:assert/strict";
+import { NO_CARD_SIDE } from "./no-card-side";
 import { randomUUID } from "node:crypto";
 import { NextRequest } from "next/server";
 import type { LocalAccount } from "viem/accounts";
@@ -151,6 +152,7 @@ export async function keylessWorld(mode: SettleMode = "settled", over: Partial<P
   const payments = createMemoryPaymentStore({ now: b.now });
   const directory = new MemDirectory(payments);
   const deps: ProKeylessDeps = {
+    ...NO_CARD_SIDE,
     store: payments,
     directory,
     nowMs: b.now,

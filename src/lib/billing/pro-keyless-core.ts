@@ -88,8 +88,9 @@ export type ProKeylessDeps = {
   ownWalletContext?: OwnWalletContext | null;
   /** settle の結果が DB に残る前に応答が落ちたとき、チェーンを読む。無ければ再 settle はしない。 */
   resolver?: ChainResolver | null;
-  loadAccount?: (accountId: string) => Promise<ProAccount | null>;
-  stripeLivingCheck?: (account: ProAccount) => Promise<UsdcStripeGuardResult>;
+  /** Stripe の側を確かめるのに要る。必須にして、渡し忘れたまま引き落とす道を型でも止める。 */
+  loadAccount: (accountId: string) => Promise<ProAccount | null>;
+  stripeLivingCheck: (account: ProAccount) => Promise<UsdcStripeGuardResult>;
   expireStripeCheckouts?: (customerId: string) => Promise<void>;
 };
 
@@ -382,8 +383,8 @@ async function failureOf(c: Ctx, key: AuthorizationKey): Promise<string> {
 
 /** 鍵つき Pro と同じ関所。claimAndSettle は、この要求で一度も通っていなければここで通す。口座が読めない時は引かない。 */
 async function cardSideRefusal(c: Ctx, accountId: string): Promise<NextResponse | null> {
-  if (c.cardSideClear || !c.deps.loadAccount) return null;
-  const account = await c.deps.loadAccount(accountId);
+  if (c.cardSideClear) return null;
+  const account = await c.deps.loadAccount?.(accountId);
   if (!account) return tryAgain();
   const gate = await proStripeExpireAndGate(c.request, account, c.deps);
   if (!gate) c.cardSideClear = true;

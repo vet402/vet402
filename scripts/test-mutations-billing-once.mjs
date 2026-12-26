@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * billing-once 変異試験（48 本。webhook と口座の行は TEST_DATABASE_URL が要る）。
+ * billing-once 変異試験（60 本。webhook と口座の行は TEST_DATABASE_URL が要る）。
  *   node scripts/test-mutations-billing-once.mjs [B01 ...]
  */
 import { readFile, writeFile } from "node:fs/promises";
@@ -410,6 +410,48 @@ const MUTATIONS = [
     find: "    if (c.now() - c.started > PRO_USDC_SETTLE_START_BY_MS) return json({ error: \"too_slow_retry\", charged: false }, 503, { \"Retry-After\": \"1\" });\n  }\n",
     replace: "  }\n",
     what: "遅れても送る（鍵つき）",
+  },
+  {
+    id: "B55",
+    file: CORE,
+    find: '{ blocked: true, kind: "unreadable" };\n  if (outcome.blocked',
+    replace: '{ blocked: false };\n  if (outcome.blocked',
+    what: "契約を読む手段が無くても引く",
+  },
+  {
+    id: "B56",
+    file: KEYLESS,
+    find: "  if (c.cardSideClear) return null;\n",
+    replace: "  if (c.cardSideClear || !c.deps.loadAccount) return null;\n",
+    what: "口座を読む手段が無くても引く（鍵なし）",
+  },
+  {
+    id: "B57",
+    file: CORE,
+    find: "(row.leaseActive || row.settleCalls > 0)",
+    replace: "row.leaseActive",
+    what: "送ってから落ちた行に「課金していない」と言う",
+  },
+  {
+    id: "B58",
+    file: KEYLESS,
+    find: "    if (c.now() - c.started > PRO_USDC_SETTLE_START_BY_MS) {\n      return json({ error: \"too_slow_retry\", charged: false }, 503, { \"Retry-After\": \"1\" });\n    }\n  }\n  const token",
+    replace: "  }\n  const token",
+    what: "遅れても送る（鍵なし）",
+  },
+  {
+    id: "B59",
+    file: GUARD,
+    find: "  if (pricePlan === null && PLAN_KEEPING_STATUSES.has(primary.status)) {",
+    replace: "  if (false) {",
+    what: "知らない価格で払っている人を free にする",
+  },
+  {
+    id: "B60",
+    file: "src/lib/billing/plans.ts",
+    find: "  if (previousPriceIds(process.env.STRIPE_PRICE_PRO_PREVIOUS).includes(priceId)) return \"pro\";\n",
+    replace: "",
+    what: "前の Pro の価格を読まない",
   },
 ];
 

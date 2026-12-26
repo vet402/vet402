@@ -81,7 +81,7 @@ export type ProCoreDeps = {
   settlePayment?: typeof settlePayment;
   sleep?: (ms: number) => Promise<void>;
   clockMs?: () => number;
-  stripeLivingCheck?: (account: ProAccount) => Promise<UsdcStripeGuardResult>;
+  stripeLivingCheck: (account: ProAccount) => Promise<UsdcStripeGuardResult>;
   expireStripeCheckouts?: (customerId: string) => Promise<void>;
 };
 
@@ -334,8 +334,8 @@ async function stripeLivingGateResponse(
   account: ProAccount,
   check: ProCoreDeps["stripeLivingCheck"],
 ): Promise<NextResponse | null> {
-  if (!check) return null;
-  const outcome = await check(account);
+  // 読む手段が渡されていない時も「読めない」と同じ。確かめずに引き落とす道を残さない。
+  const outcome: UsdcStripeGuardResult = check ? await check(account) : { blocked: true, kind: "unreadable" };
   if (outcome.blocked && outcome.kind === "unreadable") {
     return attachChargedFalse(
       json({ error: "stripe_unreadable" }, 503, { "Retry-After": "2" }),
@@ -396,9 +396,9 @@ async function cardSideRefusal(c: Ctx): Promise<NextResponse | null> {
   return gate;
 }
 
-/** Stripe を読む間に、同じ署名の別の要求が送った・終えた行。まだ誰も送っていない行は含めない。 */
+/** Stripe を読む間に、同じ署名の別の要求が送った・送ったかもしれない・終えた行。まだ誰も送っていない行は含めない。 */
 export function rowMovedOn(row: PaymentRow | null): row is PaymentRow {
-  return !!row && (["settled", "failed", "pending"].includes(row.state) || (row.state === "settling" && row.leaseActive));
+  return !!row && (["settled", "failed", "pending"].includes(row.state) || (row.state === "settling" && (row.leaseActive || row.settleCalls > 0)));
 }
 
 function grantedBody(input: { periodEnd: string | null; extended: boolean; tx: string; plan?: string }) {

@@ -62,6 +62,13 @@ export class StripeGuardUnreadableError extends Error {
   }
 }
 
+/** 払われている契約の価格が、Pro とも Scale とも読めない。読めない時と同じく、口座の権利は変えない。 */
+export class UnknownStripePriceError extends StripeGuardUnreadableError {
+  constructor(detail: string) {
+    super(`stripe_price_unknown ${detail}`);
+  }
+}
+
 /** カードの定期の支払いが、もう済んでいた（払い終わった画面か、生きた契約がある）。detail は人が調べるための番号。 */
 export class CheckoutAlreadyCompleteError extends Error {
   constructor(detail?: string) {
@@ -178,6 +185,8 @@ export type AccountBillingSnapshot = {
 };
 
 const PRIMARY_ACTIVE_STATUSES = new Set(["active", "trialing"]);
+/** 有料のプランを持てる状態（subscription-status.ts と同じ）。この時に価格が読めなければ、free とは決めない。 */
+const PLAN_KEEPING_STATUSES = new Set(["active", "trialing", "past_due"]);
 const PRIMARY_PORTAL_STATUSES = new Set(["past_due", "unpaid", "incomplete", "paused"]);
 
 function livingPoolForPrimaryPick(living: GuardSubscription[]): GuardSubscription[] {
@@ -235,6 +244,9 @@ export function resolveAccountBillingFromStripeList(input: {
 
   const { primary, alertTwo } = pickPrimaryLivingSubscription(living, input.account.stripeSubscriptionId);
   const pricePlan = planFromSubscription(primary);
+  if (pricePlan === null && PLAN_KEEPING_STATUSES.has(primary.status)) {
+    throw new UnknownStripePriceError(`account ${input.account.id} subscription ${primary.id}`);
+  }
   const plan = resolveAccountPlanFromStripe({
     stripeStatus: primary.status,
     pricePlan,

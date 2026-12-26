@@ -3,6 +3,7 @@ import Stripe from "stripe";
 import { applyPrepaidCheckoutSession, PrepaidGrantError } from "@/lib/billing/prepaid-webhook";
 import {
   StripeGuardUnreadableError,
+  UnknownStripePriceError,
   stripeReaderFromClient,
   syncAccountBillingFromStripe,
   type AccountBillingSnapshot,
@@ -177,6 +178,11 @@ async function applyPlanFromStripeCustomer(
     logServerErrorSafe("billing_webhook_not_settled", new Error(`account ${account.id}`));
     return NextResponse.json({ error: "billing_changing" }, { status: 500 });
   } catch (error) {
+    if (error instanceof UnknownStripePriceError) {
+      // 払っている人の価格が読めない。権利は変えずに記録する。STRIPE_PRICE_*_PREVIOUS を直せば、Stripe の送り直しで付く。
+      logServerErrorSafe("billing_price_unknown", error);
+      return NextResponse.json({ error: "price_unknown" }, { status: 500 });
+    }
     if (error instanceof StripeGuardUnreadableError) {
       return NextResponse.json({ error: "stripe_unreadable" }, { status: 500 });
     }

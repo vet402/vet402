@@ -24,6 +24,7 @@ import { signAuthorization, headerFor } from "./helpers/pro-usdc-fakes";
 import { PRO_USDC_PAY_TO, PRO_USDC_PRICE_ATOMIC } from "@/lib/billing/pro-usdc-plan";
 import type { PaymentState } from "@/lib/payments/core/machine";
 import {
+  UnknownStripePriceError,
   CheckoutAlreadyCompleteError,
   customerIdempotencyKey,
   openSubscriptionCheckout,
@@ -1738,6 +1739,26 @@ test("webhook の決め方: 死んだ番号は新しい契約に載せ替え、S
   });
 });
 
+test("webhook の決め方: 払われている契約の価格が読めなければ決めない。前の価格として登録すれば読める", () => {
+  const of = (status: string) =>
+    resolveAccountBillingFromStripeList({ account: acc({ plan: "pro", stripeSubscriptionId: "sub_old" }), subscriptions: [priced("sub_old", status, "price_old")], now: new Date() });
+  for (const status of ["active", "trialing", "past_due"]) assert.throws(() => of(status), UnknownStripePriceError, status);
+  assert.deepEqual(of("unpaid"), { plan: "free", stripeSubscriptionId: "sub_old" });
+  const saved = [process.env.STRIPE_PRICE_PRO_PREVIOUS, process.env.STRIPE_PRICE_SCALE_PREVIOUS];
+  try {
+    process.env.STRIPE_PRICE_PRO_PREVIOUS = "price_older, price_old";
+    assert.equal(of("active").plan, "pro");
+    delete process.env.STRIPE_PRICE_PRO_PREVIOUS;
+    process.env.STRIPE_PRICE_SCALE_PREVIOUS = "price_old";
+    assert.equal(of("active").plan, "scale");
+  } finally {
+    for (const [i, name] of ["STRIPE_PRICE_PRO_PREVIOUS", "STRIPE_PRICE_SCALE_PREVIOUS"].entries()) {
+      if (saved[i] === undefined) delete process.env[name];
+      else process.env[name] = saved[i];
+    }
+  }
+});
+
 test("2タブ同時・違うプラン → 開いた画面は0か1、開いていない URL は返さず、負けた側は checkout_changed_try_again", async () => {
   const state = freshState();
   let arrived = 0;
@@ -1987,6 +2008,46 @@ test("送り直し（鍵つき）: 手で付けた Pro と Scale の口座から
     assert.equal(calls.settle, 0);
   }
 });
+
+for (const kind of ["keyed", "keyless"] as const) {
+  test(`送り直し（${kind}）: カード側を読む手段が渡されていなければ、読めない時と同じく引かない`, async () => {
+    const side = CARD_SIDES[4];
+    const missing = kind === "keyed" ? ["stripeLivingCheck"] : ["stripeLivingCheck", "loadAccount"];
+    for (const [i, name] of missing.entries()) {
+      const { header, fresh } = await settledRow((kind === "keyed" ? 0x70 : 0x72 + i).toString(16));
+      const store = await storeWithRow("received", { ...fresh, apiKeyId: null } as NewAuthorization);
+      const { res, calls } = await resend(kind, header, store, side, side.state(), { [name]: undefined });
+      assert.equal(res.status, 503, name);
+      assert.equal(((await res.json()) as { charged?: unknown }).charged, false, name);
+      assert.equal(calls.settle, 0, name);
+    }
+  });
+
+  test(`送り直し（${kind}）: 読む間に別の要求が送ってから落ちた行には「課金していない」と言わず、もう一度送らない`, async () => {
+    const { header, fresh } = await settledRow(kind === "keyed" ? "75" : "76");
+    const inner = await storeWithRow("received", { ...fresh, apiKeyId: null } as NewAuthorization);
+    // もう一方の要求が送った直後に落ち、リースも切れた行（settling・送った回数1）。着いたかはまだ分からない。
+    let sentElsewhere = false;
+    const store = {
+      ...inner,
+      get: async (key: Parameters<typeof inner.get>[0]) => {
+        const row = await inner.get(key);
+        return row && sentElsewhere ? { ...row, state: "settling" as const, leaseActive: false, settleCalls: 1 } : row;
+      },
+    };
+    const side = CARD_SIDES[1];
+    const { res, calls } = await resend(kind, header, store, side, side.state(), {
+      stripeLivingCheck: async () => {
+        sentElsewhere = true;
+        return { blocked: true, kind: "stripe_pro_active" };
+      },
+    });
+    const body = (await res.json()) as { error?: string; charged?: unknown };
+    assert.notEqual(body.charged, false, JSON.stringify(body));
+    assert.notEqual(body.error, "stripe_subscription_active");
+    assert.equal(calls.settle, 0);
+  });
+}
 
 test("送り直し（鍵なし）: 口座が読めない時は引かない", async () => {
   const { header, fresh } = await settledRow("67");
