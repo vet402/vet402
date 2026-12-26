@@ -63,6 +63,15 @@ async function finishSafePayRefusal(output, lookup) {
         return output;
     return applyEarlierPayment({ ...output, signed: false }, lookup);
 }
+export function paymentNonceFromSdkResult(result) {
+    for (let i = result.attempts.length - 1; i >= 0; i -= 1) {
+        const nonce = result.attempts[i]?.nonce;
+        if (typeof nonce === "string" && nonce.length > 0)
+            return nonce;
+    }
+    const prev = result.previousPayment;
+    return typeof prev?.nonce === "string" && prev.nonce.length > 0 ? prev.nonce : null;
+}
 export async function runSafePayTool(input, deps) {
     const lookup = earlierLookup(input, deps);
     const out = await runSafePayToolCore(input, deps);
@@ -116,6 +125,7 @@ async function runSafePayToolCore(input, deps) {
             ...(deps.paymentJournal ? { paymentJournal: deps.paymentJournal } : {}),
             ...(deps.spendLedger === undefined ? {} : { spendLedger: deps.spendLedger }),
             ...(input.allowRepeatPayment === true ? { allowRepeatPayment: true } : {}),
+            holdUntilAcknowledged: true,
         });
         spent = Math.min(maxUsd, Math.max(Number.isFinite(result.spentUsd) ? result.spentUsd : maxUsd, wallet.signedUsd() ?? maxUsd));
         const signed = result.attempts.some((a) => a?.signed === true);

@@ -14,7 +14,8 @@ import { enrichEarlyRefusalPayload, enrichToolPayloadWithApproval } from "./appr
 import { SOLANA_PAYEE_RE } from "./pay-if-trusted.js";
 import { formatSpendEnvMisconfigNotices, getSpendLedgerSetup } from "./spend-ledger-env.js";
 import { spendLedgerEarlyRefusal, spendLedgerPeekNoticeReasonCodes } from "./spend-ledger-notes.js";
-import { PAYMENT_RPC_URL_ENV, runSafePayTool, SAFE_PAY_BODY_PREVIEW_CHARS } from "./safe-pay-tool.js";
+import { PAYMENT_RPC_URL_ENV, paymentNonceFromSdkResult, runSafePayTool, SAFE_PAY_BODY_PREVIEW_CHARS } from "./safe-pay-tool.js";
+import { dropPaymentAck, installPaymentAckOnStdioTransport, registerPaymentAck, } from "./payment-answer-ack.js";
 import { runFindAndPayTool } from "./find-and-pay-tool.js";
 import { resolveMaxPerTxUsd, ceilingNotes, MAX_PER_TX_USD_ENV, DEFAULT_MAX_PER_TX_USD } from "./ceiling.js";
 import { mergePolicyFromEnv, policyFromEnv, releaseSessionSpend, sessionCapUsd, sessionSpentTotal, tryReserveSessionSpend, } from "./policy-env.js";
@@ -790,7 +791,7 @@ async function main() {
         maxUsd: z.number().positive().optional().describe(`Total USD this call may sign across every attempt. Default and upper limit: ${MAX_PER_TX_USD_ENV} in the server env (default 1)`),
         fallback: z.enum(["same-use", "off"]).optional().describe("same-use (default) tries vet402's alternatives with the same input shape. off makes one attempt"),
         maxAttempts: z.number().int().min(1).max(5).optional().describe("URLs tried in this call, the original included. Default 3"),
-    }, async ({ url, method, body, contentType, headers, max_content_chars, allow_repeat_payment, maxUsd, fallback, maxAttempts }) => {
+    }, async ({ url, method, body, contentType, headers, max_content_chars, allow_repeat_payment, maxUsd, fallback, maxAttempts }, extra) => {
         try {
             const spendSetup = await getSpendLedgerSetup(process.env);
             const early = spendLedgerEarlyRefusal(spendSetup);
@@ -832,9 +833,25 @@ async function main() {
                 ...(allow_repeat_payment === true ? { allowRepeatPayment: true } : {}),
                 fetch,
             });
+            if (extra.signal.aborted)
+                dropPaymentAck(extra.requestId);
+            else {
+                const nonce = paymentNonceFromSdkResult({
+                    attempts: Array.isArray(out.attempts) ? out.attempts : [],
+                    previousPayment: out.previous_payment,
+                });
+                if (nonce !== null && out.paid === true) {
+                    registerPaymentAck(extra.requestId, {
+                        nonce,
+                        paymentJournal: paymentJournalFromEnv(process.env),
+                        spendLedger: spendSetup.ledger,
+                    });
+                }
+            }
             return { content: [{ type: "text", text: JSON.stringify(enriched, null, 2) }] };
         }
         catch (error) {
+            dropPaymentAck(extra.requestId);
             return {
                 content: [{ type: "text", text: sanitizeToolError(error) }],
                 isError: true,
@@ -842,6 +859,7 @@ async function main() {
         }
     });
     const transport = new StdioServerTransport();
+    installPaymentAckOnStdioTransport(transport);
     await server.connect(transport);
 }
 main().catch((error) => {

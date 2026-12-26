@@ -1232,6 +1232,7 @@ async function decideAndPay(input, facts) {
         scope: input.journalScope ?? null,
         named: input.idempotencyKey !== undefined,
         allowRepeatPayment: input.allowRepeatPayment === true,
+        holdUntilAcknowledged: input.holdUntilAcknowledged === true,
         spendLedger,
         ledgerFacts,
     };

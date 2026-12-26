@@ -73,6 +73,7 @@ export type PayOptions = {
      * for every purchase after the first.
      */
     allowRepeatPayment?: boolean;
+    holdUntilAcknowledged?: boolean;
     /** Used by safePay to name the journal it writes itself. */
     journalScope?: object;
     /** Optional shared spend ledger (see `createFileSpendLedger`). */

@@ -72,4 +72,8 @@ export type SafePayToolOutput = {
     };
     approval_hold_facts?: Record<string, unknown>;
 };
+export declare function paymentNonceFromSdkResult(result: {
+    attempts: unknown[];
+    previousPayment?: unknown;
+}): string | null;
 export declare function runSafePayTool(input: SafePayToolInput, deps: SafePayToolDeps): Promise<SafePayToolOutput>;

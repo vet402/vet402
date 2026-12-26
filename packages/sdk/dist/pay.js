@@ -518,6 +518,7 @@ export async function pay(url, init, options) {
         ...(options.idempotencyKey === undefined ? {} : { idempotencyKey: options.idempotencyKey }),
         ...(options.paymentJournal === undefined ? {} : { paymentJournal: options.paymentJournal }),
         ...(options.allowRepeatPayment === undefined ? {} : { allowRepeatPayment: options.allowRepeatPayment }),
+        ...(options.holdUntilAcknowledged === undefined ? {} : { holdUntilAcknowledged: options.holdUntilAcknowledged }),
         ...(options.journalScope === undefined ? {} : { journalScope: options.journalScope }),
         ...(options.apiKey === undefined ? {} : { apiKey: options.apiKey }),
         ...(options.apiUrl === undefined ? {} : { apiUrl: options.apiUrl }),
