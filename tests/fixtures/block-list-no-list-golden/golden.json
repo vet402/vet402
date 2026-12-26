@@ -1,0 +1,615 @@
+{
+  "originMainCommit": "2291d12bca5bf8c336778da121deb4e3292aaf2c",
+  "resourceId": "48b2812b181434b5f507dd16978440e89c7ac4f4778123a871a1f38843894760",
+  "url": "https://block-list-check.example/x",
+  "mouths": {
+    "check_x402_seller": {
+      "evidence_age": {
+        "last_delivered_at": null,
+        "days_since_last_delivery": null,
+        "last_paid_test_at": null,
+        "tier": "none",
+        "max_recommendation": "WARN",
+        "waived_by_caller": false,
+        "fresh_within_days": 7,
+        "stale_after_days": 30,
+        "awaiting_confirmation": 0,
+        "awaiting_confirmation_since_last_delivery": 0,
+        "newest_awaiting_confirmation_at": null,
+        "text": "No paid test by vet402 has returned content from this URL so far."
+      },
+      "canonical_url": "https://block-list-check.example/x",
+      "method": "GET",
+      "not_in_catalog": false,
+      "recommendation": "WARN",
+      "reason_codes": [
+        "l0_unverified",
+        "l0_unverified_not_probed",
+        "l1_not_attempted",
+        "l2_undeclared"
+      ],
+      "reasons": [
+        {
+          "code": "l0_unverified",
+          "text": "vet402 has not measured a valid HTTP 402 recently, and a companion code names why when vet402 recorded one.",
+          "effect": "caps_at_warn",
+          "max_recommendation": "WARN",
+          "evidence_status": "record",
+          "evidence": [
+            {
+              "kind": "record",
+              "id": null,
+              "url": "https://vet402.com/observatory/e/00000000-0000-4000-8000-000000000001"
+            }
+          ]
+        },
+        {
+          "code": "l0_unverified_not_probed",
+          "text": "vet402 could not measure a valid HTTP 402 from this URL, and the code names the cause such as not_probed, tls or path_template.",
+          "effect": "caps_at_warn",
+          "max_recommendation": "WARN",
+          "evidence_status": "record",
+          "evidence": [
+            {
+              "kind": "record",
+              "id": null,
+              "url": "https://vet402.com/observatory/e/00000000-0000-4000-8000-000000000001"
+            }
+          ]
+        },
+        {
+          "code": "l1_not_attempted",
+          "text": "vet402 has not signed a paid attempt against this URL.",
+          "effect": "caps_at_warn",
+          "max_recommendation": "WARN",
+          "evidence_status": "none",
+          "evidence": []
+        },
+        {
+          "code": "l2_undeclared",
+          "text": "Neither the catalog nor the purchase row of the latest delivery gives an output declaration to check against.",
+          "effect": "none",
+          "max_recommendation": "ALLOW",
+          "evidence_status": "none",
+          "evidence": []
+        }
+      ],
+      "delivery": {
+        "paid_attempts": 0,
+        "delivered": 0,
+        "settled_not_delivered": 0,
+        "result_unseen": 0,
+        "last_attempt_at": null,
+        "window_days": 30
+      },
+      "l0_status": "unverified",
+      "l0_sibling_reading_note": null,
+      "verified_terms": null,
+      "verified_pay_to_by_network": [],
+      "pay_to_flags": [],
+      "spending_halted": false,
+      "refunds": {
+        "window_days": 30,
+        "networks_read": [
+          "eip155:8453"
+        ],
+        "read_through": "2026-11-02T00:00:01.000Z",
+        "failures_counted": 0,
+        "paid_units": "0",
+        "refunded_units": "0",
+        "refund_rate": null
+      },
+      "freshness": {
+        "l0": null,
+        "l1": null,
+        "l2": null
+      },
+      "l1_purchases": [],
+      "same_host_listings": [],
+      "same_resource_listings": [],
+      "listing_sources": [],
+      "note": null,
+      "record_url": "https://vet402.com/observatory/e/00000000-0000-4000-8000-000000000001",
+      "diagnose_url": null,
+      "method_url": "https://vet402.com/observatory/methodology",
+      "as_of": "2026-12-26T12:56:37.064Z",
+      "truncated": false,
+      "next_action": "Treat this as uncertain. The record is old or incomplete. Pay only under your own ceiling, or pick another URL.",
+      "rules_version": "2026-12-25.1",
+      "alternatives": [],
+      "inputShapeHash": null,
+      "protect_evidence": null
+    },
+    "safe_pay_plan": {
+      "url": "https://block-list-check.example/x",
+      "canonical_url": "https://block-list-check.example/x",
+      "not_in_catalog": false,
+      "recommendation": "WARN",
+      "pay_original": false,
+      "pay_to": null,
+      "network": null,
+      "asset": null,
+      "last_delivered_price_usd": null,
+      "suggested_max_usd": null,
+      "input_shape_hash": null,
+      "alternatives": [],
+      "steps": [
+        "safePay checks the URL with vet402 and gets WARN, so it does not pay this URL.",
+        "No alternative has the same input shape, so safePay pays nothing and returns the alternatives for your decision.",
+        "Each payment is signed by your own wallet, and the total stays under the maxUsd you pass."
+      ],
+      "signer": "caller",
+      "sdk_call": "safePay(\"https://block-list-check.example/x\", init, { account, maxUsd: 1 })",
+      "record_url": "https://vet402.com/observatory/e/00000000-0000-4000-8000-000000000001",
+      "method_url": "https://vet402.com/observatory/methodology",
+      "as_of": "2026-12-26T12:56:37.064Z",
+      "rules_version": "2026-12-25.1"
+    },
+    "check": {
+      "evidence_age": {
+        "last_delivered_at": null,
+        "days_since_last_delivery": null,
+        "last_paid_test_at": null,
+        "tier": "none",
+        "max_recommendation": "WARN",
+        "waived_by_caller": false,
+        "fresh_within_days": 7,
+        "stale_after_days": 30,
+        "awaiting_confirmation": 0,
+        "awaiting_confirmation_since_last_delivery": 0,
+        "newest_awaiting_confirmation_at": null,
+        "text": "No paid test by vet402 has returned content from this URL so far."
+      },
+      "canonical_url": "https://block-list-check.example/x",
+      "method": "GET",
+      "not_in_catalog": false,
+      "recommendation": "WARN",
+      "reason_codes": [
+        "l0_unverified",
+        "l0_unverified_not_probed",
+        "l1_not_attempted",
+        "l2_undeclared"
+      ],
+      "reasons": [
+        {
+          "code": "l0_unverified",
+          "text": "vet402 has not measured a valid HTTP 402 recently, and a companion code names why when vet402 recorded one.",
+          "effect": "caps_at_warn",
+          "max_recommendation": "WARN",
+          "evidence_status": "record",
+          "evidence": [
+            {
+              "kind": "record",
+              "id": null,
+              "url": "https://vet402.com/observatory/e/00000000-0000-4000-8000-000000000001"
+            }
+          ]
+        },
+        {
+          "code": "l0_unverified_not_probed",
+          "text": "vet402 could not measure a valid HTTP 402 from this URL, and the code names the cause such as not_probed, tls or path_template.",
+          "effect": "caps_at_warn",
+          "max_recommendation": "WARN",
+          "evidence_status": "record",
+          "evidence": [
+            {
+              "kind": "record",
+              "id": null,
+              "url": "https://vet402.com/observatory/e/00000000-0000-4000-8000-000000000001"
+            }
+          ]
+        },
+        {
+          "code": "l1_not_attempted",
+          "text": "vet402 has not signed a paid attempt against this URL.",
+          "effect": "caps_at_warn",
+          "max_recommendation": "WARN",
+          "evidence_status": "none",
+          "evidence": []
+        },
+        {
+          "code": "l2_undeclared",
+          "text": "Neither the catalog nor the purchase row of the latest delivery gives an output declaration to check against.",
+          "effect": "none",
+          "max_recommendation": "ALLOW",
+          "evidence_status": "none",
+          "evidence": []
+        }
+      ],
+      "delivery": {
+        "paid_attempts": 0,
+        "delivered": 0,
+        "settled_not_delivered": 0,
+        "result_unseen": 0,
+        "last_attempt_at": null,
+        "window_days": 30
+      },
+      "l0_status": "unverified",
+      "l0_sibling_reading_note": null,
+      "verified_terms": null,
+      "verified_pay_to_by_network": [],
+      "pay_to_flags": [],
+      "spending_halted": false,
+      "refunds": {
+        "window_days": 30,
+        "networks_read": [
+          "eip155:8453"
+        ],
+        "read_through": "2026-11-02T00:00:01.000Z",
+        "failures_counted": 0,
+        "paid_units": "0",
+        "refunded_units": "0",
+        "refund_rate": null
+      },
+      "freshness": {
+        "l0": null,
+        "l1": null,
+        "l2": null
+      },
+      "l1_purchases": [],
+      "same_host_listings": [],
+      "same_resource_listings": [],
+      "listing_sources": [],
+      "note": null,
+      "record_url": "https://vet402.com/observatory/e/00000000-0000-4000-8000-000000000001",
+      "diagnose_url": null,
+      "method_url": "https://vet402.com/observatory/methodology",
+      "as_of": "2026-12-26T12:56:37.064Z",
+      "truncated": false,
+      "next_action": "Treat this as uncertain. The record is old or incomplete. Pay only under your own ceiling, or pick another URL.",
+      "rules_version": "2026-12-25.1",
+      "alternatives": [],
+      "inputShapeHash": null,
+      "protect_evidence": null
+    },
+    "batch": {
+      "items": [
+        {
+          "index": 0,
+          "canonical_url": "https://block-list-check.example/x",
+          "method": "GET",
+          "not_in_catalog": false,
+          "recommendation": "WARN",
+          "reason_codes": [
+            "l0_unverified",
+            "l0_unverified_not_probed",
+            "l1_not_attempted",
+            "l2_undeclared"
+          ],
+          "verified_terms": null,
+          "verified_pay_to_by_network": [],
+          "pay_to_flags": [],
+          "evidence_age": {
+            "last_delivered_at": null,
+            "days_since_last_delivery": null,
+            "last_paid_test_at": null,
+            "tier": "none",
+            "max_recommendation": "WARN",
+            "waived_by_caller": false,
+            "fresh_within_days": 7,
+            "stale_after_days": 30,
+            "awaiting_confirmation": 0,
+            "awaiting_confirmation_since_last_delivery": 0,
+            "newest_awaiting_confirmation_at": null,
+            "text": "No paid test by vet402 has returned content from this URL so far."
+          },
+          "rules_version": "2026-12-25.1",
+          "as_of": "2026-12-26T12:56:37.064Z",
+          "record_url": "https://vet402.com/observatory/e/00000000-0000-4000-8000-000000000001"
+        }
+      ],
+      "count": 1,
+      "retrieved_at": "2026-12-26T12:56:37.092Z",
+      "rules_version": "2026-12-25.1",
+      "documentation": "https://vet402.com/docs/api#endpoints"
+    },
+    "presign": {
+      "resource_url": "https://block-list-check.example/x",
+      "resource_url_source": "body",
+      "canonical_url": "https://block-list-check.example/x",
+      "method": "GET",
+      "not_in_catalog": false,
+      "recommendation": "WARN",
+      "reason_codes": [
+        "l0_unverified",
+        "l0_unverified_not_probed",
+        "l1_not_attempted",
+        "l2_undeclared"
+      ],
+      "truncated": false,
+      "next_action": "Treat this as uncertain. The record is old or incomplete. Pay only under your own ceiling, or pick another URL.",
+      "spending_halted": false,
+      "verified_terms": null,
+      "verified_pay_to_by_network": [],
+      "x402_version": 2,
+      "accepts": [
+        {
+          "index": 0,
+          "readable": true,
+          "scheme": "exact",
+          "network": "eip155:8453",
+          "asset": "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+          "amount": "1000",
+          "pay_to": "0x0000000000000000000000000000000000000abc",
+          "terms_match": false,
+          "reason_codes": [
+            "price_unverified"
+          ]
+        }
+      ],
+      "matching_accepts": [],
+      "terms_note": "terms_match compares each accept in the 402 with the terms vet402 paid and saw delivered (verified_terms, verified_pay_to_by_network, facts.payees). It uses the same function the vet402 SDK payOrRefuse runs before it signs. It does not change recommendation. It does not apply your own limits such as a per-transaction ceiling. terms_match true on a network does not mean the SDK pays on that network. An accept with no readable amount, payTo, scheme or asset is evidence_unavailable.",
+      "record_url": "https://vet402.com/observatory/e/00000000-0000-4000-8000-000000000001",
+      "diagnose_url": null,
+      "check_url": "https://vet402.com/api/v1/check?url=https%3A%2F%2Fblock-list-check.example%2Fx&method=GET",
+      "rules_version": "2026-12-25.1",
+      "as_of": "2026-12-26T12:56:37.064Z",
+      "alternatives": []
+    },
+    "decision_payer": {
+      "evidence_age": {
+        "last_delivered_at": null,
+        "days_since_last_delivery": null,
+        "last_paid_test_at": null,
+        "tier": "none",
+        "max_recommendation": "WARN",
+        "waived_by_caller": false,
+        "fresh_within_days": 7,
+        "stale_after_days": 30,
+        "awaiting_confirmation": 0,
+        "awaiting_confirmation_since_last_delivery": 0,
+        "newest_awaiting_confirmation_at": null,
+        "text": "No paid test by vet402 has returned content from this URL so far."
+      },
+      "subject": {
+        "type": "resource",
+        "id": "48b2812b181434b5f507dd16978440e89c7ac4f4778123a871a1f38843894760",
+        "endpoint_id": "00000000-0000-4000-8000-000000000001",
+        "observatory_id": "00000000-0000-4000-8000-000000000001",
+        "canonical_url": "https://block-list-check.example/x",
+        "method": "GET"
+      },
+      "policy": "allow_only",
+      "rules_version": "2026-12-25.1",
+      "registry": {
+        "status": "off",
+        "tx_hash": null
+      },
+      "spending_halted": false,
+      "scoredAt": "2026-12-26T12:56:37.064Z",
+      "cacheExpiresAt": "2026-12-26T13:01:37.064Z",
+      "disclaimer": "Scores are opinions; L0–L2 are measurement records. This is not credit assessment, KYC, sanctions screening, or certification.",
+      "role": "payer",
+      "payer": null,
+      "recommendation": "WARN",
+      "reason_codes": [
+        "l0_unverified",
+        "l0_unverified_not_probed",
+        "l1_not_attempted",
+        "l2_undeclared"
+      ],
+      "reasons": [
+        {
+          "code": "l0_unverified",
+          "text": "vet402 has not measured a valid HTTP 402 recently, and a companion code names why when vet402 recorded one.",
+          "effect": "caps_at_warn",
+          "max_recommendation": "WARN",
+          "evidence_status": "record",
+          "evidence": [
+            {
+              "kind": "record",
+              "id": null,
+              "url": "https://vet402.com/observatory/e/00000000-0000-4000-8000-000000000001"
+            }
+          ]
+        },
+        {
+          "code": "l0_unverified_not_probed",
+          "text": "vet402 could not measure a valid HTTP 402 from this URL, and the code names the cause such as not_probed, tls or path_template.",
+          "effect": "caps_at_warn",
+          "max_recommendation": "WARN",
+          "evidence_status": "record",
+          "evidence": [
+            {
+              "kind": "record",
+              "id": null,
+              "url": "https://vet402.com/observatory/e/00000000-0000-4000-8000-000000000001"
+            }
+          ]
+        },
+        {
+          "code": "l1_not_attempted",
+          "text": "vet402 has not signed a paid attempt against this URL.",
+          "effect": "caps_at_warn",
+          "max_recommendation": "WARN",
+          "evidence_status": "none",
+          "evidence": []
+        },
+        {
+          "code": "l2_undeclared",
+          "text": "Neither the catalog nor the purchase row of the latest delivery gives an output declaration to check against.",
+          "effect": "none",
+          "max_recommendation": "ALLOW",
+          "evidence_status": "none",
+          "evidence": []
+        }
+      ],
+      "facts": {
+        "l0": {
+          "status": "unverified",
+          "observed_at": null,
+          "dialect": null,
+          "fail_reason": null
+        },
+        "l1": {
+          "n_delivered": 0,
+          "n_settled": 0,
+          "n_attempts": 0,
+          "n_inconclusive": 0,
+          "n_probe_error": 0,
+          "p50_ms": null,
+          "p95_ms": null,
+          "last_purchase_id": null,
+          "observed_at": null,
+          "last_attempt_at": null
+        },
+        "l2": {
+          "status": "undeclared",
+          "declaration_hash": null,
+          "response_hash": null,
+          "diff_hash": null,
+          "missing_keys": null,
+          "observed_at": null
+        },
+        "availability_7d": null,
+        "availability_30d": null,
+        "offer_stability": "unknown",
+        "payees": [
+          "eip155:8453:0x0000000000000000000000000000000000000abc"
+        ],
+        "settlement_30d_real": 0,
+        "settlement_30d_raw": 0,
+        "settlement_30d_test": 0,
+        "settlement_30d_measurement": 0,
+        "unique_payers_30d_real": 0,
+        "wash_dominated": false,
+        "demand_shape": {
+          "window_days": 30,
+          "distinct_payers": 0,
+          "settlements": 0,
+          "top_payer_amount_share": null,
+          "hhi": null,
+          "repeat_payer_share": null,
+          "excluded_vet402_settlements": 0,
+          "basis": "count",
+          "note": "The shape of demand, not a finding of fraud."
+        }
+      },
+      "not_attempted_reason": null,
+      "freshness": {
+        "l0": null,
+        "l1": null,
+        "l2": null
+      },
+      "l1_basis": {
+        "window_days": 30,
+        "fresh_days": 30,
+        "n_counted": 0,
+        "n_not_counted": 0,
+        "n_paid_undelivered": 0,
+        "n_paid_undelivered_since_last_delivery": 0,
+        "n_paid_undelivered_seller_side_since_last_delivery": 0,
+        "latest_counted_delivered": null,
+        "last_attempt_at": null,
+        "last_signed_attempt_at": null,
+        "last_delivered_at": null,
+        "days_since_last_attempt": null,
+        "days_since_last_delivery": null
+      },
+      "l1_result_unseen": 0,
+      "verified_terms": null,
+      "catalog_pay_to": "0x0000000000000000000000000000000000000abc",
+      "verified_pay_to_by_network": [],
+      "pay_to_flags": [],
+      "evidence": [
+        {
+          "level": "L0",
+          "url": "https://vet402.com/observatory/e/00000000-0000-4000-8000-000000000001",
+          "source": "vet402"
+        }
+      ],
+      "score": null,
+      "degraded": true,
+      "alternatives": [],
+      "inputShapeHash": null,
+      "l0_sibling_reading_note": null,
+      "refunds": {
+        "window_days": 30,
+        "networks_read": [
+          "eip155:8453"
+        ],
+        "read_through": "2026-11-02T00:00:01.000Z",
+        "failures_counted": 0,
+        "paid_units": "0",
+        "refunded_units": "0",
+        "refund_rate": null
+      }
+    },
+    "decision_payee": {
+      "evidence_age": null,
+      "subject": {
+        "type": "resource",
+        "id": "48b2812b181434b5f507dd16978440e89c7ac4f4778123a871a1f38843894760",
+        "endpoint_id": "00000000-0000-4000-8000-000000000001",
+        "observatory_id": "00000000-0000-4000-8000-000000000001",
+        "canonical_url": "https://block-list-check.example/x",
+        "method": "GET"
+      },
+      "policy": "allow_only",
+      "rules_version": "2026-12-25.1",
+      "registry": {
+        "status": "off",
+        "tx_hash": null
+      },
+      "spending_halted": false,
+      "scoredAt": "2026-12-26T12:56:37.328Z",
+      "cacheExpiresAt": "2026-12-26T13:01:37.328Z",
+      "disclaimer": "Scores are opinions; L0–L2 are measurement records. This is not credit assessment, KYC, sanctions screening, or certification.",
+      "role": "payee",
+      "payer": "eip155:8453:0x00000000000000000000000000000000000000bb",
+      "recommendation": "BLOCK",
+      "reason_codes": [
+        "erc8004_unavailable"
+      ],
+      "reasons": [
+        {
+          "code": "erc8004_unavailable",
+          "text": "A payee input could not be read, for example settlements or funder_index, so the answer stays BLOCK.",
+          "effect": "sets_block",
+          "max_recommendation": "BLOCK",
+          "evidence_status": "none",
+          "evidence": []
+        }
+      ],
+      "facts": {
+        "settled_count_30d": 0,
+        "unique_payees_30d": 0,
+        "short_interval_payment_rate": null,
+        "retry_burst_rate": null,
+        "sybil": {
+          "multi_agent_owner": false,
+          "shared_funder": false,
+          "cluster_id": null,
+          "unavailable": [
+            "erc8004"
+          ]
+        },
+        "erc8004": {
+          "agent_id": null,
+          "feedback_with_payment_proof_ratio": null
+        },
+        "first_seen": null,
+        "last_seen": null
+      },
+      "not_attempted_reason": null,
+      "freshness": {
+        "l0": null,
+        "l1": null,
+        "l2": null
+      },
+      "l1_basis": null,
+      "l1_result_unseen": null,
+      "verified_terms": null,
+      "catalog_pay_to": "0x0000000000000000000000000000000000000abc",
+      "verified_pay_to_by_network": [],
+      "pay_to_flags": [],
+      "evidence": [],
+      "score": null,
+      "degraded": true,
+      "alternatives": [],
+      "inputShapeHash": null,
+      "l0_sibling_reading_note": null,
+      "refunds": null
+    }
+  }
+}

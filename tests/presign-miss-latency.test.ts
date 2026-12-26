@@ -13,6 +13,8 @@ import { handlePresign } from "@/lib/api/presign-handler";
 import { checkSeller, type CheckSellerDeps } from "@/lib/mcp/tools";
 import type { DecideRequest } from "@/lib/decision/decide";
 import type { CheckSellerOutput } from "@/lib/mcp/schemas";
+import { ManualListLookupSession } from "@/lib/decision/manual-list-enforce";
+import { stubManualListDbForUnitTests, clearManualListDbStub } from "./helpers/manual-list-db-stub";
 
 const URL = "https://api.example.org/x";
 const OBS = "00000000-0000-0000-0000-000000000001";
@@ -80,9 +82,11 @@ function baseOutput(verified: boolean): CheckSellerOutput {
 }
 
 function depsFromOutput(out: CheckSellerOutput, failL1?: boolean): CheckSellerDeps & { counts: { resolve: number; decide: number; l1: number } } {
+  stubManualListDbForUnitTests();
   const counts = { resolve: 0, decide: 0, l1: 0 };
   return {
     counts,
+    manualListSession: new ManualListLookupSession(),
     resolve: (async () => {
       counts.resolve++;
       return { resource: { observatory_id: OBS, canonical_url: URL, method: "GET" }, endpoints: [] };
@@ -132,6 +136,7 @@ const staleCoalesced = (() => {
 afterEach(() => {
   __setCheckSellerCacheForTests(null);
   __resetCheckSellerLatencyHelpersForTests();
+  clearManualListDbStub();
 });
 
 test("presign miss: Server-Timing lists db_resolve and db_outcomes on stale refresh (fresh path)", async () => {
@@ -249,9 +254,10 @@ test("checkSeller: decide が落ちたら投げる（l1 の並列読みが失敗
 });
 
 test("presign: 他の呼び手が残した fresh では、verified_terms が無い時の terms_payees だけが段に出る", async () => {
-  const cached = ((_fn: () => Promise<unknown>) => async () => ({
+  const cached = (() => async () => ({
     out: baseOutput(false),
     cacheReadAt: new Date().toISOString(),
+    listWallets: [],
   })) as unknown as Parameters<typeof makeGetCheckSellerCached>[0];
   __setCheckSellerCacheForTests(cached);
   const d = depsFromOutput(baseOutput(false));

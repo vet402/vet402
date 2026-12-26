@@ -98,11 +98,19 @@ export async function lookupManualListPolicy(
   return NONE_POLICY;
 }
 
+let manualListBatchReadCounter: (() => void) | null = null;
+
+/** 試験で名簿 batch 読みの回数を数える（本番では未設定）。 */
+export function __setManualListBatchReadCounterForTests(counter: (() => void) | null): void {
+  manualListBatchReadCounter = counter;
+}
+
 /** 複数の受取先を1回の SELECT で引く（同一要求内の batch 用）。 */
 export async function lookupManualListPoliciesBatch(
   apiKeyId: string | undefined,
   wallets: readonly string[],
 ): Promise<Map<string, ManualListPolicy>> {
+  manualListBatchReadCounter?.();
   const out = new Map<string, ManualListPolicy>();
   const normalized: string[] = [];
   for (const w of wallets) {

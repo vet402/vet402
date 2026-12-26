@@ -1,8 +1,13 @@
 // block-list 統合（TEST_DATABASE_URL 必須）。
 // dropdb --if-exists vouch_blk; createdb -T vouch_test vouch_blk
+// golden: tests/fixtures/block-list-no-list-golden/generate-golden.mts を origin/main と同 seed で実行して fixtures に置く。
+// 比較では as_of・receipt・scored_at・signature_envelope を除く（helpers/block-list-golden.ts）。
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { assertTestDatabaseIsNotProduction } from "./helpers/pg-test-guard";
+import { stableJson } from "./helpers/block-list-golden";
 
 const TEST_DB = process.env.TEST_DATABASE_URL;
 
@@ -17,6 +22,27 @@ if (!TEST_DB) {
   const PAY = "0x0000000000000000000000000000000000000abc";
   const payeeId = `eip155:8453:${PAY}`;
   const URL = "https://block-list-check.example/x";
+  const LISTING_OBS_ID = "00000000-0000-4000-8000-000000000001";
+
+  const BATCH_KEY_ID = "11111111-1111-4111-8111-111111111111";
+  const BATCH_OWNER = "22222222-2222-4222-8222-222222222222";
+
+  async function seedBatchKey(db: NonNullable<Awaited<ReturnType<typeof import("@/lib/db/client").getDb>>>) {
+    const schema = await import("@/lib/db/schema");
+    const { sql } = await import("drizzle-orm");
+    await db.execute(
+      sql`DELETE FROM api_keys WHERE id = ${BATCH_KEY_ID}::uuid OR user_id = ${BATCH_OWNER}::uuid`,
+    );
+    await db.execute(sql`DELETE FROM accounts WHERE id = ${BATCH_OWNER}::uuid`);
+    await db.insert(schema.accounts).values({ id: BATCH_OWNER, email: "batch@example.com", plan: "pro" });
+    await db.insert(schema.apiKeys).values({
+      id: BATCH_KEY_ID,
+      userId: BATCH_OWNER,
+      keyHash: "batch-hash",
+      plan: "pro",
+      ownerRelation: "external",
+    });
+  }
 
   async function seedListing(db: NonNullable<Awaited<ReturnType<typeof import("@/lib/db/client").getDb>>>) {
     const schema = await import("@/lib/db/schema");
@@ -27,6 +53,7 @@ if (!TEST_DB) {
       sql`TRUNCATE x402_endpoints, customer_lists, decision_usage_daily, ip_rate_limits RESTART IDENTITY CASCADE`,
     );
     await db.insert(schema.x402Endpoints).values({
+      id: LISTING_OBS_ID,
       resourceKey: `GET ${URL}`,
       resourceUrl: URL,
       method: "GET",
@@ -111,7 +138,6 @@ if (!TEST_DB) {
     invalidateDecisionCache();
     __resetCheckSellerLatencyHelpersForTests();
     __setCheckSellerCacheForTests(passthroughCache);
-    const { ManualListLookupSession } = await import("@/lib/decision/manual-list-enforce");
     const out = await checkSeller(
       { ...mcpDeps(), captureUsageNetwork: () => {} },
       { url: URL, method: "GET" },
@@ -130,7 +156,6 @@ if (!TEST_DB) {
     const { __setCheckSellerCacheForTests, __resetCheckSellerLatencyHelpersForTests } = await import(
       "@/lib/api/check-seller-cache"
     );
-    const { unstable_cache } = await import("next/cache");
     const { sql } = await import("drizzle-orm");
     const db = getDb()!;
     await seedListing(db);
@@ -448,14 +473,10 @@ if (!TEST_DB) {
     const schema = await import("@/lib/db/schema");
     const { invalidateDecisionCache } = await import("@/lib/decision/decide");
     const { mcpDeps } = await import("@/lib/mcp/deps");
-    const { checkSeller } = await import("@/lib/mcp/tools");
     const {
       getCheckSellerCached,
       __setCheckSellerCacheForTests,
       __resetCheckSellerLatencyHelpersForTests,
-      checkSellerCacheKey,
-      checkSellerFreezeForCache,
-      prefetchedByStoreKeyForTests,
     } = await import("@/lib/api/check-seller-cache");
     const { ManualListLookupSession } = await import("@/lib/decision/manual-list-enforce");
     const { sql } = await import("drizzle-orm");
@@ -560,6 +581,506 @@ if (!TEST_DB) {
       assert.equal(body.items[0]?.error, "temporarily_unavailable");
     } finally {
       ManualListLookupSession.prototype.ensurePolicies = orig;
+      __setCheckSellerCacheForTests(null);
+    }
+  });
+
+  test("no customer list: mouths match golden JSON (as_of, receipt, scored_at, signature_envelope stripped)", async () => {
+    const goldenPath = join(process.cwd(), "tests/fixtures/block-list-no-list-golden/golden.json");
+    const golden = JSON.parse(readFileSync(goldenPath, "utf8")) as {
+      mouths: Record<string, unknown>;
+    };
+    const { mcpDeps } = await import("@/lib/mcp/deps");
+    const { checkSeller, safePayPlanOf } = await import("@/lib/mcp/tools");
+    const { handleCheck } = await import("@/lib/api/check-handler");
+    const { handleCheckBatch } = await import("@/lib/api/check-batch-handler");
+    const { handlePresign } = await import("@/lib/api/presign-handler");
+    const { decidePayerWithManualList, decidePayeeWithManualList, ManualListLookupSession } = await import(
+      "@/lib/decision/manual-list-enforce",
+    );
+    const { invalidateDecisionCache } = await import("@/lib/decision/decide");
+    const { __setCheckSellerCacheForTests, __resetCheckSellerLatencyHelpersForTests } = await import(
+      "@/lib/api/check-seller-cache",
+    );
+    const db = (await import("@/lib/db/client")).getDb()!;
+    await seedListing(db);
+    await seedBatchKey(db);
+    invalidateDecisionCache();
+    __resetCheckSellerLatencyHelpersForTests();
+    __setCheckSellerCacheForTests(passthroughCache);
+    const cap = () => {};
+    const session = new ManualListLookupSession();
+    const deps = { ...mcpDeps(), manualListSession: session, captureUsageNetwork: cap };
+    const input = { url: URL, method: "GET" as const };
+    const sellerNeutral = await checkSeller(deps, input);
+    const mouths: Record<string, unknown> = {
+      check_x402_seller: sellerNeutral,
+      safe_pay_plan: safePayPlanOf(URL, sellerNeutral),
+      check: await (
+        await handleCheck(
+          new Request(`https://vet402.com/api/v1/check?url=${encodeURIComponent(URL)}&method=GET`),
+          deps,
+        )
+      ).json(),
+      batch: await (
+        await handleCheckBatch(
+          new Request("https://vet402.com/api/v1/check/batch", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ items: [{ url: URL }] }),
+          }),
+          { apiKeyId: BATCH_KEY_ID, plan: "pro" },
+          deps,
+        )
+      ).json(),
+      presign: await (
+        await handlePresign(
+          new Request("https://vet402.com/api/v1/check/presign", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              challenge: {
+                x402Version: 2,
+                resource: { url: URL, mimeType: "application/json" },
+                accepts: [
+                  {
+                    scheme: "exact",
+                    network: "eip155:8453",
+                    payTo: PAY,
+                    asset: "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+                    amount: "1000",
+                  },
+                ],
+              },
+              url: URL,
+              method: "GET",
+            }),
+          }),
+          deps,
+        )
+      ).json(),
+    };
+    const resolved = await deps.resolve(URL, { method: "GET" });
+    const ref = resolved.resource!;
+    mouths.decision_payer = await decidePayerWithManualList(
+      deps.decide,
+      { role: "payer", observatoryId: ref.observatory_id, skipScore: true },
+      { apiKeyId: undefined, resource: ref, session },
+    );
+    mouths.decision_payee = await decidePayeeWithManualList(
+      deps.decide,
+      {
+        role: "payee",
+        observatoryId: ref.observatory_id,
+        payerId: "eip155:8453:0x00000000000000000000000000000000000000bb",
+      },
+      {
+        apiKeyId: undefined,
+        payerWallet: "0x00000000000000000000000000000000000000bb",
+        resource: ref,
+        session,
+      },
+    );
+    assert.equal(stableJson(mouths), stableJson(golden.mouths));
+    __setCheckSellerCacheForTests(null);
+  });
+
+  test("mcp route: check_x402_seller reads caller api key once", async () => {
+    let keyReads = 0;
+    const { __setKeyResolveReadCounterForTests } = await import("@/lib/keyless-daily/gate");
+    __setKeyResolveReadCounterForTests(() => {
+      keyReads += 1;
+    });
+    try {
+      const db = (await import("@/lib/db/client")).getDb()!;
+      const { invalidateDecisionCache } = await import("@/lib/decision/decide");
+      await seedListing(db);
+      invalidateDecisionCache();
+      const { POST } = await import("@/app/api/mcp/route");
+      const { NextRequest } = await import("next/server");
+      const req = new NextRequest("http://localhost:3000/api/mcp", {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          accept: "application/json, text/event-stream",
+          "x-real-ip": "203.0.113.88",
+          "mcp-protocol-version": "2025-06-18",
+        },
+        body: JSON.stringify({
+          jsonrpc: "2.0",
+          id: 3,
+          method: "tools/call",
+          params: { name: "check_x402_seller", arguments: { url: URL, method: "GET" } },
+        }),
+      });
+      assert.equal((await POST(req)).status, 200);
+      assert.equal(keyReads, 1);
+    } finally {
+      __setKeyResolveReadCounterForTests(null);
+    }
+  });
+
+  test("catalog_pay_to on list blocks when verified pay_to differs", async () => {
+    const CATALOG = "0x00000000000000000000000000000000000000c1";
+    const VERIFIED = "0x00000000000000000000000000000000000000e1";
+    const db = (await import("@/lib/db/client")).getDb()!;
+    const schema = await import("@/lib/db/schema");
+    const { sql } = await import("drizzle-orm");
+    const { resourceId } = await import("@/lib/ids/canonical");
+    const { invalidateDecisionCache } = await import("@/lib/decision/decide");
+    const { mcpDeps } = await import("@/lib/mcp/deps");
+    const { checkSeller } = await import("@/lib/mcp/tools");
+    const { handleCheckBatch } = await import("@/lib/api/check-batch-handler");
+    const { decidePayerWithManualList, ManualListLookupSession } = await import("@/lib/decision/manual-list-enforce");
+    const { __setCheckSellerCacheForTests, __resetCheckSellerLatencyHelpersForTests } = await import(
+      "@/lib/api/check-seller-cache",
+    );
+    const keyId = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
+    const owner = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
+    const catUrl = "https://block-list-check.example/catalog-split";
+    await db.execute(
+      sql`TRUNCATE x402_endpoints, customer_lists, x402_l1_purchases RESTART IDENTITY CASCADE`,
+    );
+    const rid = resourceId("GET", catUrl);
+    const inserted = await db
+      .insert(schema.x402Endpoints)
+      .values({
+        resourceKey: `GET ${catUrl}`,
+        resourceUrl: catUrl,
+        method: "GET",
+        network: "eip155:8453",
+        payTo: CATALOG,
+        payeeId: `eip155:8453:${CATALOG}`,
+        priceAmount: "1000",
+        status: "active",
+        canonicalUrl: catUrl,
+        resourceId: rid,
+      })
+      .returning();
+    const endpointId = inserted[0]!.id;
+    await db.insert(schema.x402L0Probes).values({
+      endpointId,
+      probedAt: new Date("2026-01-01T00:00:00Z"),
+      method: "GET",
+      verdict: "pass",
+    });
+    await db.insert(schema.x402L1Purchases).values({
+      endpointId,
+      status: "settled",
+      httpStatusPaid: 200,
+      payloadNonEmpty: true,
+      txHash: `0x${"a".repeat(64)}`,
+      attemptedAt: new Date("2026-01-01T00:00:00Z"),
+      network: "eip155:8453",
+      asset: "0x833589fcd6edb6e08f4c7c32d4f71b54bda02913",
+      payTo: VERIFIED,
+      amountUnits: "1000",
+      spentUnits: "1000",
+      latencyMs: 100,
+      l2Schema: "no_declaration",
+    });
+    await db.execute(sql`DELETE FROM api_keys WHERE id = ${keyId}::uuid OR user_id = ${owner}::uuid`);
+    await db.execute(sql`DELETE FROM accounts WHERE id = ${owner}::uuid`);
+    await db.insert(schema.accounts).values({ id: owner, email: "cat@example.com", plan: "pro" });
+    await db.insert(schema.apiKeys).values({
+      id: keyId,
+      userId: owner,
+      keyHash: "cat-hash",
+      plan: "pro",
+      ownerRelation: "external",
+    });
+    await db.insert(schema.customerLists).values({ apiKeyId: keyId, wallet: CATALOG, listType: "blacklist" });
+    invalidateDecisionCache();
+    __resetCheckSellerLatencyHelpersForTests();
+    __setCheckSellerCacheForTests(passthroughCache);
+    const session = new ManualListLookupSession();
+    const deps = {
+      ...mcpDeps(),
+      apiKeyId: keyId,
+      manualListSession: session,
+      captureUsageNetwork: () => {},
+    };
+    const checkOut = await checkSeller(deps, { url: catUrl, method: "GET" });
+    assert.equal(checkOut.recommendation, "BLOCK");
+    assert.ok(checkOut.reason_codes.includes("operator_blacklist"));
+    const batch = (await (
+      await handleCheckBatch(
+        new Request("https://vet402.com/api/v1/check/batch", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ items: [{ url: catUrl }] }),
+        }),
+        { apiKeyId: keyId, plan: "pro" },
+        deps,
+      )
+    ).json()) as { items: Array<{ recommendation?: string; reason_codes?: string[] }> };
+    assert.equal(batch.items[0]?.recommendation, "BLOCK");
+    assert.ok(batch.items[0]?.reason_codes?.includes("operator_blacklist"));
+    const resolved = await deps.resolve(catUrl, { method: "GET" });
+    const payerDec = await decidePayerWithManualList(
+      deps.decide,
+      { role: "payer", observatoryId: resolved.resource!.observatory_id, skipScore: true },
+      { apiKeyId: keyId, resource: resolved.resource!, session },
+    );
+    assert.equal(payerDec?.recommendation, "BLOCK");
+    assert.ok(payerDec?.reason_codes.includes("operator_blacklist"));
+    __setCheckSellerCacheForTests(null);
+  });
+
+  test("manual list unreadable: check presign decision and mcp answer 503 without ALLOW", async () => {
+    const db = (await import("@/lib/db/client")).getDb()!;
+    const { invalidateDecisionCache } = await import("@/lib/decision/decide");
+    const { mcpDeps } = await import("@/lib/mcp/deps");
+    const { handleCheck } = await import("@/lib/api/check-handler");
+    const { handlePresign } = await import("@/lib/api/presign-handler");
+    const { ManualListLookupSession } = await import("@/lib/decision/manual-list-enforce");
+    const { __setCheckSellerCacheForTests, __resetCheckSellerLatencyHelpersForTests } = await import(
+      "@/lib/api/check-seller-cache",
+    );
+    const { POST } = await import("@/app/api/mcp/route");
+    const { NextRequest } = await import("next/server");
+    const { GET } = await import("@/app/api/v1/resources/[resourceId]/decision/route");
+    await seedListing(db);
+    invalidateDecisionCache();
+    __resetCheckSellerLatencyHelpersForTests();
+    __setCheckSellerCacheForTests(passthroughCache);
+    const keyId = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
+    const orig = ManualListLookupSession.prototype.ensurePolicies;
+    ManualListLookupSession.prototype.ensurePolicies = async function () {
+      throw new Error("manual_list_unavailable");
+    };
+    try {
+      const deps = {
+        ...mcpDeps(),
+        apiKeyId: keyId,
+        manualListSession: new ManualListLookupSession(),
+        captureUsageNetwork: () => {},
+      };
+      const checkRes = await handleCheck(
+        new Request(`https://vet402.com/api/v1/check?url=${encodeURIComponent(URL)}&method=GET`),
+        deps,
+      );
+      assert.equal(checkRes.status, 503);
+      assert.deepEqual(await checkRes.json(), { error: "temporarily_unavailable" });
+      const presignRes = await handlePresign(
+        new Request("https://vet402.com/api/v1/check/presign", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            challenge: {
+              x402Version: 2,
+              resource: { url: URL, mimeType: "application/json" },
+              accepts: [
+                {
+                  scheme: "exact",
+                  network: "eip155:8453",
+                  payTo: PAY,
+                  asset: "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+                  amount: "1000",
+                },
+              ],
+            },
+            url: URL,
+            method: "GET",
+          }),
+        }),
+        deps,
+      );
+      assert.equal(presignRes.status, 503);
+      assert.deepEqual(await presignRes.json(), { error: "temporarily_unavailable" });
+      const rid = (await import("@/lib/ids/canonical")).resourceId("GET", URL);
+      const decRes = await GET(
+        new NextRequest(`https://vet402.com/api/v1/resources/${rid}/decision?role=payer`, {
+          headers: { "x-real-ip": "203.0.113.55" },
+        }),
+        { params: Promise.resolve({ resourceId: rid }) },
+      );
+      assert.equal(decRes.status, 503);
+      const decBody = await decRes.json();
+      assert.equal(decBody.error, "decision_unavailable");
+      const mcpRes = await POST(
+        new NextRequest("http://localhost:3000/api/mcp", {
+          method: "POST",
+          headers: {
+            "content-type": "application/json",
+            accept: "application/json, text/event-stream",
+            "x-real-ip": "203.0.113.44",
+            "mcp-protocol-version": "2025-06-18",
+          },
+          body: JSON.stringify({
+            jsonrpc: "2.0",
+            id: 4,
+            method: "tools/call",
+            params: { name: "check_x402_seller", arguments: { url: URL, method: "GET" } },
+          }),
+        }),
+      );
+      assert.equal(mcpRes.status, 503);
+      assert.deepEqual(await mcpRes.json(), { error: "temporarily_unavailable" });
+    } finally {
+      ManualListLookupSession.prototype.ensurePolicies = orig;
+      __setCheckSellerCacheForTests(null);
+    }
+  });
+
+  test("mouths matrix: safe_pay_plan follows list scope like check", async () => {
+    const db = (await import("@/lib/db/client")).getDb()!;
+    const schema = await import("@/lib/db/schema");
+    const { sql } = await import("drizzle-orm");
+    const { invalidateDecisionCache } = await import("@/lib/decision/decide");
+    const { mcpDeps } = await import("@/lib/mcp/deps");
+    const { checkSeller } = await import("@/lib/mcp/tools");
+    const { registerVet402Tools, TOOL_NAMES } = await import("@/lib/mcp/tools");
+    const { createMcpHandler } = await import("mcp-handler");
+    const { MCP_SERVER_INFO } = await import("@/app/api/mcp/route");
+    const { SERVER_INSTRUCTIONS } = await import("@/lib/mcp/text");
+    const { ManualListLookupSession } = await import("@/lib/decision/manual-list-enforce");
+    const { __setCheckSellerCacheForTests, __resetCheckSellerLatencyHelpersForTests } = await import(
+      "@/lib/api/check-seller-cache",
+    );
+    const owner = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
+    const owner2 = "cccccccc-cccc-4ccc-8ccc-cccccccccccc";
+    const keyId = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
+    const siblingKey = "dddddddd-dddd-4ddd-8ddd-dddddddddddd";
+    const otherKey = "eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee";
+    await seedListing(db);
+    await db.execute(
+      sql`DELETE FROM api_keys WHERE id IN (${keyId}::uuid, ${siblingKey}::uuid, ${otherKey}::uuid) OR user_id IN (${owner}::uuid, ${owner2}::uuid)`,
+    );
+    await db.execute(sql`DELETE FROM accounts WHERE id IN (${owner}::uuid, ${owner2}::uuid)`);
+    await db.insert(schema.accounts).values([
+      { id: owner, email: "mx1@example.com", plan: "free" },
+      { id: owner2, email: "mx2@example.com", plan: "free" },
+    ]);
+    await db.insert(schema.apiKeys).values([
+      { id: keyId, userId: owner, keyHash: "mx1", plan: "free", ownerRelation: "external" },
+      { id: siblingKey, userId: owner, keyHash: "mx1b", plan: "free", ownerRelation: "external" },
+      { id: otherKey, userId: owner2, keyHash: "mx2", plan: "free", ownerRelation: "external" },
+    ]);
+    invalidateDecisionCache();
+    __resetCheckSellerLatencyHelpersForTests();
+    __setCheckSellerCacheForTests(passthroughCache);
+    const input = { url: URL, method: "GET" as const };
+    const cap = () => {};
+    const baseline = await checkSeller({ ...mcpDeps(), captureUsageNetwork: cap }, input);
+    assert.notEqual(baseline.recommendation, "BLOCK");
+
+    async function safePlanRec(deps: import("@/lib/mcp/check-seller-deps").CheckSellerDeps) {
+      const seller = await checkSeller(deps, input);
+      const { safePayPlanOf } = await import("@/lib/mcp/tools");
+      return { seller, plan: safePayPlanOf(URL, seller) };
+    }
+
+    const scenarios: Array<{
+      name: string;
+      seed: () => Promise<void>;
+      apiKeyId: string | undefined;
+      expectBlock: boolean;
+      unreadable?: boolean;
+    }> = [
+      {
+        name: "global list",
+        seed: async () => {
+          await db.insert(schema.customerLists).values({ apiKeyId: null, wallet: PAY, listType: "blacklist" });
+        },
+        apiKeyId: undefined,
+        expectBlock: true,
+      },
+      {
+        name: "own list",
+        seed: async () => {
+          await db.insert(schema.customerLists).values({ apiKeyId: keyId, wallet: PAY, listType: "blacklist" });
+        },
+        apiKeyId: keyId,
+        expectBlock: true,
+      },
+      {
+        name: "sibling key",
+        seed: async () => {
+          await db.insert(schema.customerLists).values({ apiKeyId: keyId, wallet: PAY, listType: "blacklist" });
+        },
+        apiKeyId: siblingKey,
+        expectBlock: true,
+      },
+      {
+        name: "other key",
+        seed: async () => {
+          await db.insert(schema.customerLists).values({ apiKeyId: keyId, wallet: PAY, listType: "blacklist" });
+        },
+        apiKeyId: otherKey,
+        expectBlock: false,
+      },
+      {
+        name: "no list",
+        seed: async () => {},
+        apiKeyId: keyId,
+        expectBlock: false,
+      },
+    ];
+
+    for (const scenario of scenarios) {
+      await db.execute(sql`TRUNCATE customer_lists RESTART IDENTITY`);
+      await scenario.seed();
+      invalidateDecisionCache();
+      const session = new ManualListLookupSession();
+      const deps = {
+        ...mcpDeps(),
+        apiKeyId: scenario.apiKeyId,
+        manualListSession: session,
+        captureUsageNetwork: cap,
+      };
+      const { seller, plan } = await safePlanRec(deps);
+      if (scenario.expectBlock) {
+        assert.equal(seller.recommendation, "BLOCK", scenario.name);
+        assert.equal(plan.recommendation, "BLOCK", scenario.name);
+      } else {
+        assert.notEqual(seller.recommendation, "BLOCK", scenario.name);
+        assert.equal(seller.recommendation, baseline.recommendation, scenario.name);
+        assert.equal(plan.recommendation, baseline.recommendation, scenario.name);
+      }
+    }
+
+    await db.execute(sql`TRUNCATE customer_lists RESTART IDENTITY`);
+    invalidateDecisionCache();
+    const unreadableOrig = ManualListLookupSession.prototype.ensurePolicies;
+    ManualListLookupSession.prototype.ensurePolicies = async function () {
+      throw new Error("manual_list_unavailable");
+    };
+    try {
+      const deps = {
+        ...mcpDeps(),
+        apiKeyId: keyId,
+        manualListSession: new ManualListLookupSession(),
+        captureUsageNetwork: cap,
+      };
+      await assert.rejects(() => checkSeller(deps, input), /manual_list_unavailable/);
+      const state = { unavailable: false };
+      const handler = createMcpHandler(
+        (server) => registerVet402Tools(server, deps, state),
+        { serverInfo: { ...MCP_SERVER_INFO }, instructions: SERVER_INSTRUCTIONS },
+      );
+      const res = await handler(
+        new Request("http://localhost/mcp", {
+          method: "POST",
+          headers: {
+            "content-type": "application/json",
+            accept: "application/json, text/event-stream",
+            "mcp-protocol-version": "2025-06-18",
+          },
+          body: JSON.stringify({
+            jsonrpc: "2.0",
+            id: 1,
+            method: "tools/call",
+            params: { name: TOOL_NAMES.safePayPlan, arguments: { url: URL, method: "GET" } },
+          }),
+        }),
+      );
+      const text = await res.text();
+      assert.equal(res.status, 200);
+      assert.match(text, /temporarily_unavailable/);
+      assert.equal(state.unavailable, true);
+    } finally {
+      ManualListLookupSession.prototype.ensurePolicies = unreadableOrig;
       __setCheckSellerCacheForTests(null);
     }
   });

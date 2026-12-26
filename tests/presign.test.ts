@@ -11,6 +11,8 @@ import { POST as presignPOST, GET as presignGET } from "@/app/api/v1/check/presi
 import { SOLANA_MAINNET } from "../packages/sdk/src/pay-or-refuse";
 import { SOLANA_MAINNET_NETWORK, TERMS_BASE_NETWORK } from "../packages/sdk/src/terms-match";
 import { CHAIN_PROFILES } from "../packages/sdk/src/chain-profile";
+import { ManualListLookupSession } from "@/lib/decision/manual-list-enforce";
+import { stubManualListDbForUnitTests, clearManualListDbStub } from "./helpers/manual-list-db-stub";
 
 const URL_A = "https://1gateway.dev/v1/news/brief";
 const OBS_ID = "00000000-0000-0000-0000-0000000000f7";
@@ -44,11 +46,13 @@ const VERIFIED = {
 };
 
 function deps(opts: { inCatalog?: boolean; verified?: boolean } = {}): McpDeps & { counts: { resolve: number; decide: number } } {
+  stubManualListDbForUnitTests();
   const inCatalog = opts.inCatalog ?? true;
   const verified = opts.verified ?? true;
   const counts = { resolve: 0, decide: 0 };
   return {
     counts,
+    manualListSession: new ManualListLookupSession(),
     now: () => new Date("2026-11-27T00:00:00.000Z"),
     resolve: (async () => {
       counts.resolve++;
@@ -98,6 +102,7 @@ function post(body: unknown, path = "/api/v1/check/presign"): Request {
 afterEach(() => {
   __setCheckSellerCacheForTests(null);
   setMcpDepsForTest(null);
+  clearManualListDbStub();
 });
 
 test("presign: the 402 body returns check's verdict and per-accept terms with the SDK words", async () => {
@@ -206,6 +211,7 @@ test("presign: a body over 64 KB is 413", () => {
 });
 
 test("presign route: POST goes through the keyless check limiter, GET is 405", async () => {
+  stubManualListDbForUnitTests();
   process.env.PROXY_HEADER_SOURCE = "generic";
   __setCheckSellerCacheForTests(passthrough);
   setMcpDepsForTest(deps());

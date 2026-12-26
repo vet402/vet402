@@ -190,6 +190,72 @@ test("mcp POST handler resolves caller api key once and does not use requestHasV
   assert.doesNotMatch(src, /requestHasValidApiKey/);
 });
 
+test("mcp route: initialize and tools/list do not read api keys or manual lists", async () => {
+  const priorDb = process.env.DATABASE_URL;
+  delete process.env.DATABASE_URL;
+  process.env.MCP_ENABLED = "true";
+  process.env.PROXY_HEADER_SOURCE = "generic";
+  let keyReads = 0;
+  let listReads = 0;
+  const { __setKeyResolveReadCounterForTests } = await import("@/lib/keyless-daily/gate");
+  const { __setManualListBatchReadCounterForTests } = await import("@/lib/db/customer-lists");
+  const { TOOL_NAMES } = await import("@/lib/mcp/tools");
+  __setKeyResolveReadCounterForTests(() => {
+    keyReads += 1;
+  });
+  __setManualListBatchReadCounterForTests(() => {
+    listReads += 1;
+  });
+  let seq = 0;
+  try {
+    const { POST } = await import("@/app/api/mcp/route");
+    const { NextRequest } = await import("next/server");
+    const post = async (body: unknown, extra: Record<string, string> = {}) => {
+      const req = new NextRequest("http://localhost:3000/api/mcp", {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          accept: "application/json, text/event-stream",
+          authorization: "Bearer should-not-resolve-on-non-tool",
+          "x-real-ip": `203.0.113.${++seq % 200 + 10}`,
+          ...extra,
+        },
+        body: JSON.stringify(body),
+      });
+      return POST(req);
+    };
+    const init = {
+      jsonrpc: "2.0",
+      id: 1,
+      method: "initialize",
+      params: { protocolVersion: "2025-06-18", capabilities: {}, clientInfo: { name: "blk", version: "1" } },
+    };
+    assert.equal((await post(init)).status, 200);
+    assert.equal(keyReads, 0);
+    assert.equal(listReads, 0);
+    const list = { jsonrpc: "2.0", id: 2, method: "tools/list", params: {} };
+    assert.equal((await post(list, { "mcp-protocol-version": "2025-06-18" })).status, 200);
+    assert.equal(keyReads, 0);
+    assert.equal(listReads, 0);
+    keyReads = 0;
+    listReads = 0;
+    const checkCall = {
+      jsonrpc: "2.0",
+      id: 3,
+      method: "tools/call",
+      params: { name: TOOL_NAMES.checkSeller, arguments: { url: "https://example.com/x", method: "GET" } },
+    };
+    await post(checkCall, { "mcp-protocol-version": "2025-06-18" });
+    assert.equal(keyReads, 1);
+    assert.equal(listReads, 0);
+  } finally {
+    __setKeyResolveReadCounterForTests(null);
+    __setManualListBatchReadCounterForTests(null);
+    if (priorDb !== undefined) process.env.DATABASE_URL = priorDb;
+    else delete process.env.DATABASE_URL;
+  }
+});
+
 test("lookupManualListPoliciesBatch throws when database client is missing", async () => {
   const { __setDbForTests } = await import("@/lib/db/client");
   const prior = process.env.DATABASE_URL;

@@ -49,7 +49,7 @@ import { ManualListLookupSession } from "@/lib/decision/manual-list-enforce";
 import { keylessDailyMcpGate, resolveValidApiKeyId } from "@/lib/keyless-daily/gate";
 import { scheduleFunnelEvent } from "@/lib/kpi/funnel-events";
 import { recordKeyedClientUsageAfterAuth } from "@/lib/api/client-usage-keyed";
-import { keyedRequestResult } from "@/lib/api/keyed-request";
+import { keyedRequestResult, markKeyedRequest } from "@/lib/api/keyed-request";
 import { keylessDailyEnabled } from "@/lib/keyless-daily/config";
 
 export { MCP_SERVER_INFO };
@@ -268,8 +268,15 @@ async function handlePost(request: NextRequest): Promise<Response> {
   }
 
   const knownKey = keyedRequestResult(request);
-  const apiKeyId =
-    knownKey !== undefined ? (knownKey ?? undefined) : ((await resolveValidApiKeyId(request)) ?? undefined);
+  let apiKeyId: string | undefined;
+  if (typeof tool === "string") {
+    if (knownKey === undefined) {
+      apiKeyId = (await resolveValidApiKeyId(request)) ?? undefined;
+      markKeyedRequest(request, apiKeyId ?? null);
+    } else {
+      apiKeyId = knownKey ?? undefined;
+    }
+  }
 
   if (typeof tool === "string" && keylessDailyEnabled()) {
     const dailyBlocked = await keylessDailyMcpGate(request, tool, { hasValidKey: apiKeyId !== undefined });

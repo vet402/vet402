@@ -156,11 +156,19 @@ export async function keylessDailyMcpGate(
   return null;
 }
 
+let keyResolveReadCounter: (() => void) | null = null;
+
+/** 試験で resolveValidApiKeyId の呼び出し回数を数える（本番では未設定）。 */
+export function __setKeyResolveReadCounterForTests(counter: (() => void) | null): void {
+  keyResolveReadCounter = counter;
+}
+
 /**
  * Id of a real API key, or null. Empty, MPP (`Payment …`) and unknown Authorization
  * values are null, so they stay under the daily cap. One call is one lookup.
  */
 export async function resolveValidApiKeyId(request: Request): Promise<string | null> {
+  keyResolveReadCounter?.();
   return (await resolveValidApiKeyContext(request))?.apiKeyId ?? null;
 }
 

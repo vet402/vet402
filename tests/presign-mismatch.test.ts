@@ -12,6 +12,8 @@ import {
 import { verdictNextStep } from "@/lib/decision/verdict-next-step";
 import type { NextActionV1Out } from "@/lib/mcp/schemas";
 import type { McpDeps } from "@/lib/mcp/tools";
+import { ManualListLookupSession } from "@/lib/decision/manual-list-enforce";
+import { stubManualListDbForUnitTests, clearManualListDbStub } from "./helpers/manual-list-db-stub";
 
 const URL_A = "https://1gateway.dev/v1/news/brief";
 const OBS_ID = "00000000-0000-0000-0000-0000000000f7";
@@ -77,8 +79,10 @@ function post(body: unknown): Request {
 }
 
 function deps(opts: { recommendation?: "ALLOW" | "WARN" | "BLOCK" } = {}): McpDeps {
+  stubManualListDbForUnitTests();
   const recommendation = opts.recommendation ?? "ALLOW";
   return {
+    manualListSession: new ManualListLookupSession(),
     now: () => new Date("2026-11-27T00:00:00.000Z"),
     resolve: (async () => ({
       resource: { observatory_id: OBS_ID, canonical_url: URL_A, method: "GET" },
@@ -112,6 +116,7 @@ function deps(opts: { recommendation?: "ALLOW" | "WARN" | "BLOCK" } = {}): McpDe
 
 afterEach(() => {
   __setCheckSellerCacheForTests(null);
+  clearManualListDbStub();
 });
 
 test("presignNextActionAfterTermsCheck: matching accept keeps legacy string", () => {
@@ -262,7 +267,10 @@ test("handlePresign: next_action以外の欄は mismatch でも check と同じ"
   const a = (await checkOnly.json()) as Record<string, unknown>;
   const b = (await mismatch.json()) as Record<string, unknown>;
   const strip = (o: Record<string, unknown>) => {
-    const { next_action: _n, accepts: _a, matching_accepts: _m, ...rest } = o;
+    const rest = { ...o };
+    delete rest.next_action;
+    delete rest.accepts;
+    delete rest.matching_accepts;
     return rest;
   };
   assert.deepEqual(strip(a), strip(b));
