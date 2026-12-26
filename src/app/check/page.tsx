@@ -111,7 +111,8 @@ export default async function CheckPage({ searchParams }: Props) {
         {daily.kind === "exceeded" ? (
           <div className="mt-6 w-full max-w-[34rem]" data-testid="check-page-daily-limit" role="status">
             <p className="doc-p">
-              <strong>Today&apos;s free checks from this network are used up.</strong> {daily.fields.message}
+              <strong>Today&apos;s free checks from this network are used up.</strong> This network has used today&apos;s{" "}
+              {daily.fields.limit} free checks without a key.
             </p>
             <p className="doc-p">
               The count starts again at 00:00 UTC.{" "}

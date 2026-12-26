@@ -14,6 +14,7 @@ import {
 import { KEYLESS_DAILY_FREE_LIMIT } from "@/lib/keyless-daily/config";
 import { proUsdcClientCapNote } from "@/lib/billing/pro-usdc-copy";
 import { sellerPlanClientCapNote, sellerPlanClientCapSnippet } from "@/lib/billing/seller-plan-copy";
+import { rwaUsdgLaneClosedNote, rwaUsdgLaneOpen } from "@/lib/rwa-usdg-lane";
 import { rwaUsdgApproveSnippet, rwaUsdgClientNote, rwaUsdgClientSnippet } from "@/lib/rwa-paid-copy";
 import { EOA_ONLY_NOTE } from "@/lib/x402/next-step";
 import { decisionRulesTextAt, methodLimitText } from "@/lib/decision/rules-text";
@@ -566,7 +567,7 @@ export function apiDocEndpoints(at: Date = new Date()): ApiDocEndpoint[] {
   {
     method: "GET",
     path: "/api/v1/after-pay/wallet",
-    note: "Keyless. The payments from one wallet that vet402's settlement index holds for one UTC calendar month (month=YYYY-MM, default the current month), with totals by verdict. The index holds payments to payTo addresses its catalog lists, vet402's own purchases and payments registered with proof of wallet ownership, not every payment from the wallet. verdict is delivered or not_delivered only when vet402 made that payment itself and saw the response. Any other payment is undetermined, because vet402 did not see the response the payer received. listing_record is vet402's own paid requests to that listing in the last 30 days and is not a verdict on the payment. vet402 keeps each payment with its transaction for 30 days and counts without transactions for 45 days, and coverage says which days of the month that covers. network is required for a non-EVM wallet. limit is 1 to 500 (default 100). Wallets vet402 is using for blind purchases are left out until their blind window ends. 20 requests a minute per IP. This route does not pay, sign or refund.",
+    note: "Keyless. The payments from one wallet that vet402's settlement index holds for one UTC calendar month (month=YYYY-MM, default the current month), with totals by verdict. The index holds payments to payTo addresses its catalog lists, vet402's own purchases and payments registered with proof of wallet ownership, not every payment from the wallet. verdict is delivered or not_delivered only when vet402 made that payment itself and saw the response. Any other payment is undetermined, because vet402 did not see the response the payer received. listing_record is vet402's own paid requests to that listing in the last 30 days and is not a verdict on the payment. vet402 keeps each payment with its transaction for 30 days and counts without transactions for 400 days, and coverage says which days of the month that covers. network is required for a non-EVM wallet. limit is 1 to 500 (default 100). Wallets vet402 is using for blind purchases are left out until their blind window ends. 20 requests a minute per IP. This route does not pay, sign or refund.",
     response: `{ "type": "wallet_month.v1", "wallet": "0x…", "networks": ["eip155:8453"], "month": "2026-12", "period": { "from": "2026-12-01T00:00:00.000Z", "to": "2027-01-01T00:00:00.000Z" }, "coverage": { "status": "complete", "tx_rows_from": "2026-11-09", "…": "…" }, "totals": { "payments": 3, "delivered": 0, "not_delivered": 0, "undetermined": 3, "…": "…" }, "payments": [ { "tx": "0x…", "paid_to": "0x…", "url": "https://seller.example/v1/q", "verdict": "undetermined", "verdict_reason": "vet402_did_not_see_this_response", "listing_record": "delivered", "evidence": { "explorer": "https://basescan.org/tx/0x…", "listing_record_url": "https://vet402.com/observatory/e/…", "receipt_url": null } } ], "as_of": "…" }`,
   },
   {
@@ -1039,13 +1040,28 @@ allow:
     note: "Stock Token track record of one address on Robinhood Chain (eip155:4663), rebuilt from public chain data. The response field scope states what was scanned. Key-less.",
     response: `HTTP 200. Facts JSON. scope states the scan. gaps names what was not scanned.`,
   },
-  {
-    method: "GET",
-    path: "/api/v1/rwa/paid/facts/:address",
-    note: "The same JSON as GET /api/v1/rwa/facts/:address, paid per call over x402 v2 in USDG on Robinhood Chain (eip155:4663). Without a PAYMENT-SIGNATURE header the answer is 402. Asset 0x5fc5360D0400a0Fd4f2af552ADD042D716F1d168, amount 10000 base units (0.01 USDG), payTo 0x6777E11fB0A7917b8110B7dab9188AA3F6D23986, facilitator Dexter. Key-less aside from that payment header. If the answer did not arrive, send the same signature again: it is settled at most once and returns the record, until 24 hours after the signature expires and up to 10 times for each caller IP." + " " + rwaUsdgClientNote() + " " + EOA_ONLY_NOTE,
-    request: `${rwaUsdgApproveSnippet()}\n\n${rwaUsdgClientSnippet()}`,
-    response: `HTTP 200 with the facts JSON after a valid payment. HTTP 402 with PAYMENT-REQUIRED when the header is absent.`,
-  },
+  rwaUsdgLaneOpen()
+    ? {
+        method: "GET",
+        path: "/api/v1/rwa/paid/facts/:address",
+        note:
+          "The same JSON as GET /api/v1/rwa/facts/:address, paid per call over x402 v2 in USDG on Robinhood Chain (eip155:4663). Without a PAYMENT-SIGNATURE header the answer is 402. Asset 0x5fc5360D0400a0Fd4f2af552ADD042D716F1d168, amount 10000 base units (0.01 USDG), payTo 0x6777E11fB0A7917b8110B7dab9188AA3F6D23986, facilitator Dexter. Key-less aside from that payment header. If the answer did not arrive, send the same signature again: it is settled at most once and returns the record, until 24 hours after the signature expires and up to 10 times for each caller IP." +
+          " " +
+          rwaUsdgClientNote() +
+          " " +
+          EOA_ONLY_NOTE,
+        request: `${rwaUsdgApproveSnippet()}\n\n${rwaUsdgClientSnippet()}`,
+        response: `HTTP 200 with the facts JSON after a valid payment. HTTP 402 with PAYMENT-REQUIRED when the header is absent.`,
+      }
+    : {
+        method: "GET",
+        path: "/api/v1/rwa/paid/facts/:address",
+        note:
+          "The same JSON as GET /api/v1/rwa/facts/:address on Robinhood Chain. The USDG payment lane has been closed since 2026-12-26. Each request answers HTTP 503 with payment_lane_closed, charged false, pay_instead pointing at GET /api/v1/rwa/paid/base/facts/:address with chain=4663, and a detail sentence. No 402 and no PAYMENT-REQUIRED. Key-less. " +
+          rwaUsdgLaneClosedNote(),
+        response:
+          "HTTP 503 payment_lane_closed with charged false and pay_instead (Base USDC lane for the same address). HTTP 400 invalid_address unchanged.",
+      },
   {
     method: "GET",
     path: "/api/v1/rwa/paid/base/facts/:address",
@@ -1280,7 +1296,7 @@ allow:
   {
     method: "GET",
     path: "/api/v1/usage/monthly",
-    note: "Keyed decision API call counts and payment hook call counts, for one published chain and one closed UTC month. Figures are stored on the first read after 00:00 UTC on the 3rd day of the next month. Owner counts cover both kinds of keyed use. A labeled relation shows the number of owners. Fewer than 3 owners shows <3 and leaves both call counts out. An unclassified relation leaves both call counts out. Key-less call counts by network are kept in client_usage_daily_network and are not listed in this table. The response leaves out the key, the email address, and the name. chain eip155:42220 is published. month is YYYY-MM from 2026 through 2100. Key-less. 60 requests per minute per IP.",
+    note: "Keyed decision API call counts, payment hook call counts and batch check answer counts, for one published chain and one closed UTC month. Figures are stored on the first read after 00:00 UTC on the 3rd day of the next month. Owner counts cover keyed decision, payment hook and batch use together. A labeled relation shows the number of owners. Fewer than 3 owners shows <3 and leaves the three counts out. An unclassified relation leaves the three counts out. Key-less call counts by network are kept in client_usage_daily_network and are not listed in this table. The response leaves out the key, the email address, and the name. chain eip155:42220 is published. month is YYYY-MM from 2026 through 2100. Key-less. 60 requests per minute per IP.",
     response: `HTTP 200. chain, month, relations. HTTP 400 when chain or month is missing, unreadable, outside 2026 through 2100, still open, or not yet at the 3rd day of the next month. HTTP 503 when the usage tables could not be read.`,
   },
   {
