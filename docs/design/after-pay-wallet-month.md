@@ -12,7 +12,7 @@
 
 「vet402 の記録から、ある財布の払いを月ごとに tx つきで引ける」は**半分だけ真**（コードで確認）。
 
-- 生行 `settlements` は直近 `RAW_RETENTION_DAYS`（既定 30）日だけ残り、古い日は `settlement_daily` に畳まれて tx が消える。集約も `DAILY_RETENTION_DAYS`（既定 45）日で消える（src/lib/settlements/rollup.ts）。
+- 生行 `settlements` は直近 `RAW_RETENTION_DAYS`（既定 30）日だけ残り、古い日は `settlement_daily` に畳まれて tx が消える。集約も `DAILY_RETENTION_DAYS`（既定 400。2026-12-26 までは 45）日で消える（src/lib/settlements/rollup.ts）。
 - 索引に入るのは「掲載が宣言した payTo への送金」「vet402 自身の購入」「POST /payments/x402 で所有証明された行」だけ。財布の全部の支払いではない。
 - だから応答に `coverage` を必ず付け、tx つきで出せる日・件数だけ出せる日・もう持っていない日を分けて書く。過去の月の完全な台帳が要る払う側は、毎月この応答を自分で保存する（vet402 が長期保存を約束しない。保存期間を延ばすのは継続支出なので別の判断）。
 

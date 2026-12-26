@@ -23,7 +23,7 @@ if (!TEST_DB) {
     const { getDb } = await import("@/lib/db/client");
     const { sql } = await import("drizzle-orm");
     const { getCensusSummary, getSettlementCounts } = await import("@/lib/settlements/census");
-    const { planRollup, runRollup, RAW_RETENTION_DAYS } = await import("@/lib/settlements/rollup");
+    const { planRollup, runRollup, RAW_RETENTION_DAYS, DAILY_RETENTION_DAYS } = await import("@/lib/settlements/rollup");
     const { rowsOf } = await import("@/lib/settlements/upsert");
     const db = getDb()!;
 
@@ -168,7 +168,18 @@ if (!TEST_DB) {
       await seed(500, 502);
       await runRollup({ apply: true });
       const keptN = await scalar(sql`SELECT count(*)::int AS n FROM settlement_daily`);
-      assert.equal(keptN, 0, "既定 45 日より古い集約は残さない");
+      assert.equal(keptN, 0, "既定 400 日より古い集約は残さない");
+    });
+
+    await t.test("保持期間は既定 400 日。ちょうど 400 日前は残り、401 日前は落ちる", async () => {
+      assert.equal(DAILY_RETENTION_DAYS, 400);
+      await db.execute(sql`TRUNCATE settlements, settlement_daily`);
+      await seed(399, 402);
+      await runRollup({ apply: true });
+      const days = rowsOf<{ ago: number }>(
+        await db.execute(sql`SELECT DISTINCT ((now() AT TIME ZONE 'UTC')::date - day)::int AS ago FROM settlement_daily ORDER BY ago`),
+      ).map((r) => Number(r.ago));
+      assert.deepEqual(days, [399, 400]);
     });
 
     await db.execute(sql`TRUNCATE settlements, settlement_daily`);
