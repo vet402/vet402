@@ -23,6 +23,34 @@ import type { ChainResolver } from "@/lib/payments/core/resolve";
 
 const noStore = { "Cache-Control": "no-store" } as const;
 
+export function buildProStripeGuardDeps(): Pick<ProCoreDeps, "stripeLivingCheck" | "expireStripeCheckouts"> {
+  return {
+    stripeLivingCheck: async (acc) => {
+      if (!isStripeConfigured()) {
+        return usdcBlockedByStripePro(acc)
+          ? ({ blocked: true as const, kind: "stripe_pro_active" as const })
+          : ({ blocked: false as const });
+      }
+      if (!acc.stripeCustomerId) {
+        return usdcBlockedByStripePro(acc)
+          ? ({ blocked: true as const, kind: "stripe_pro_active" as const })
+          : ({ blocked: false as const });
+      }
+      return usdcBlockedByLivingStripeSubscription({
+        reader: stripeReaderFromClient(getStripe()),
+        customerId: acc.stripeCustomerId,
+      });
+    },
+    expireStripeCheckouts: async (customerId) => {
+      if (!isStripeConfigured()) return;
+      await expireOpenSubscriptionCheckouts({
+        reader: stripeReaderFromClient(getStripe()),
+        customerId,
+      });
+    },
+  };
+}
+
 export type ProUsdcDeps = {
   authenticate?: typeof authenticateApiRequest;
   loadAccount?: typeof getAccountById;
@@ -92,29 +120,7 @@ export async function handleProUsdc(request: NextRequest, deps: ProUsdcDeps = {}
         stripeCustomerId: account.stripeCustomerId,
         proUntil: account.proUntil ?? null,
       },
-      stripeLivingCheck: async (acc) => {
-        if (!isStripeConfigured()) {
-          return usdcBlockedByStripePro(acc)
-            ? ({ blocked: true as const, kind: "stripe_pro_active" as const })
-            : ({ blocked: false as const });
-        }
-        if (!acc.stripeCustomerId) {
-          return usdcBlockedByStripePro(acc)
-            ? ({ blocked: true as const, kind: "stripe_pro_active" as const })
-            : ({ blocked: false as const });
-        }
-        return usdcBlockedByLivingStripeSubscription({
-          reader: stripeReaderFromClient(getStripe()),
-          customerId: acc.stripeCustomerId,
-        });
-      },
-      expireStripeCheckouts: async (customerId) => {
-        if (!isStripeConfigured()) return;
-        await expireOpenSubscriptionCheckouts({
-          reader: stripeReaderFromClient(getStripe()),
-          customerId,
-        });
-      },
+      ...buildProStripeGuardDeps(),
       apiKeyId: auth.ctx.apiKeyId,
       resolver: deps.resolver === undefined ? createProUsdcChainResolver() : deps.resolver,
       verifyPayment: deps.verifyPayment,

@@ -43,9 +43,12 @@ import {
   answerHold,
   isReleasedToSettlingRefused,
   proSiblingGrant,
+  proStripeExpireAndGate,
   releasedResendDeferred,
   yieldToRivalPayment,
+  type ProAccount,
 } from "./pro-usdc-core";
+import type { UsdcStripeGuardResult } from "./subscription-guard";
 import {
   PRO_KEYLESS_PATH,
   PRO_KEYLESS_RECOVER_PATH,
@@ -84,6 +87,9 @@ export type ProKeylessDeps = {
   ownWalletContext?: OwnWalletContext | null;
   /** settle の結果が DB に残る前に応答が落ちたとき、チェーンを読む。無ければ再 settle はしない。 */
   resolver?: ChainResolver | null;
+  loadAccount?: (accountId: string) => Promise<ProAccount | null>;
+  stripeLivingCheck?: (account: ProAccount) => Promise<UsdcStripeGuardResult>;
+  expireStripeCheckouts?: (customerId: string) => Promise<void>;
 };
 
 type Ctx = {
@@ -525,6 +531,14 @@ export async function handleProKeyless(request: NextRequest, deps: ProKeylessDep
   }
 
   const { accountId } = await deps.directory.ensure(intake.key.payer);
+  const hadWalletBefore = known !== null;
+  if (hadWalletBefore && deps.loadAccount) {
+    const account = await deps.loadAccount(accountId);
+    if (account) {
+      const stripeGate = await proStripeExpireAndGate(request, account, deps);
+      if (stripeGate) return stripeGate;
+    }
+  }
   if (usedNonce) return answerUsedNonce(c, intake, accountId);
   if (!(await deps.store.insertReceived(freshRow(intake, accountId)))) {
     const row = await deps.store.get(intake.key);

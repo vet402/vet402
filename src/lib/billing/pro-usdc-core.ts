@@ -327,28 +327,59 @@ function compedPro(account: ProAccount): boolean {
   return account.plan === "pro" && !account.stripeSubscriptionId && !account.proUntil;
 }
 
-function refuseStripePro(c: Ctx): Promise<NextResponse> {
-  return attachChargedFalse(
-    json({ error: "stripe_subscription_active", detail: STRIPE_PRO_ACTIVE_DETAIL }, 409),
-    c.request,
-  );
-}
-
-async function stripeProGate(c: Ctx): Promise<NextResponse | null> {
-  const check = c.deps.stripeLivingCheck;
+async function stripeLivingGateResponse(
+  request: NextRequest,
+  account: ProAccount,
+  check: ProCoreDeps["stripeLivingCheck"],
+): Promise<NextResponse | null> {
   if (!check) return null;
-  const outcome = await check(c.deps.account);
+  const outcome = await check(account);
   if (outcome.blocked && outcome.kind === "unreadable") {
     return attachChargedFalse(
       json({ error: "stripe_unreadable" }, 503, { "Retry-After": "2" }),
-      c.request,
+      request,
       "Stripe could not be read just now. Try this payment again in a moment.",
     );
   }
   if (outcome.blocked && outcome.kind === "stripe_pro_active") {
-    return refuseStripePro(c);
+    return attachChargedFalse(
+      json({ error: "stripe_subscription_active", detail: STRIPE_PRO_ACTIVE_DETAIL }, 409),
+      request,
+    );
   }
   return null;
+}
+
+async function stripeProGate(c: Ctx): Promise<NextResponse | null> {
+  return stripeLivingGateResponse(c.request, c.deps.account, c.deps.stripeLivingCheck);
+}
+
+/** settle の前: Checkout を閉じてから生きた Stripe 契約を読む（鍵つき・鍵なし Pro 共通）。 */
+export async function proStripeExpireAndGate(
+  request: NextRequest,
+  account: ProAccount,
+  deps: Pick<ProCoreDeps, "stripeLivingCheck" | "expireStripeCheckouts">,
+): Promise<NextResponse | null> {
+  if (deps.expireStripeCheckouts && account.stripeCustomerId) {
+    try {
+      await deps.expireStripeCheckouts(account.stripeCustomerId);
+    } catch (error) {
+      if (error instanceof Error && error.message === "checkout_already_complete") {
+        return attachChargedFalse(
+          json({ error: "stripe_subscription_active", detail: STRIPE_PRO_ACTIVE_DETAIL }, 409),
+          request,
+        );
+      }
+      return attachChargedFalse(
+        json({ error: "stripe_unreadable" }, 503, { "Retry-After": "2" }),
+        request,
+        "Stripe could not be read just now. Try this payment again in a moment.",
+      );
+    }
+    const afterExpire = await stripeLivingGateResponse(request, account, deps.stripeLivingCheck);
+    if (afterExpire) return afterExpire;
+  }
+  return stripeLivingGateResponse(request, account, deps.stripeLivingCheck);
 }
 
 /** from and nonce only. Does not verify or settle. A header that does not name an authorization is null, so a new payment still gets 409. */
@@ -687,22 +718,8 @@ export async function handleProUsdcSigned(c: Ctx, header: string): Promise<NextR
     return refuse402(c, "authorization_window_too_long");
   if (account.plan === "scale") return attachChargedFalse(json({ error: "already_on_plan", plan: "scale" }, 409), c.request);
   if (compedPro(account)) return attachChargedFalse(json({ error: "already_on_plan", plan: "pro" }, 409), c.request);
-  if (c.deps.expireStripeCheckouts && account.stripeCustomerId) {
-    try {
-      await c.deps.expireStripeCheckouts(account.stripeCustomerId);
-    } catch (error) {
-      if (error instanceof Error && error.message === "checkout_already_complete") {
-        return refuseStripePro(c);
-      }
-      return attachChargedFalse(
-        json({ error: "stripe_unreadable" }, 503, { "Retry-After": "2" }),
-        c.request,
-        "Stripe could not be read just now. Try this payment again in a moment.",
-      );
-    }
-    const afterExpire = await stripeProGate(c);
-    if (afterExpire) return afterExpire;
-  }
+  const settleGate = await proStripeExpireAndGate(c.request, account, c.deps);
+  if (settleGate) return settleGate;
   const cdpReady = (c.deps.cdpConfigured ?? cdpConfigured)();
   if (!cdpReady) return json({ error: "facilitator_unconfigured", charged: false }, 503);
   const resourceUrl = `${c.request.nextUrl.origin}${PRO_USDC_PATH}`;

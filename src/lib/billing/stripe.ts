@@ -7,8 +7,25 @@ import { BILLING_PLANS, type PaidPlan } from "./plans";
 import { checkoutDisposition } from "./subscription-status";
 
 let stripeClient: Stripe | null = null;
+let stripeClientForTests: Stripe | null | undefined;
+
+export function __setStripeForTests(client: Stripe | null): void {
+  stripeClientForTests = client;
+  stripeClient = client;
+}
+
+export function __clearStripeForTests(): void {
+  stripeClientForTests = undefined;
+  stripeClient = null;
+}
 
 export function getStripe(): Stripe {
+  if (stripeClientForTests !== undefined) {
+    if (!stripeClientForTests) {
+      throw new Error("STRIPE_SECRET_KEY is not configured");
+    }
+    return stripeClientForTests;
+  }
   const key = process.env.STRIPE_SECRET_KEY;
   if (!key) {
     throw new Error("STRIPE_SECRET_KEY is not configured");

@@ -10,6 +10,7 @@ import {
   openSubscriptionCheckout,
   StripeGuardUnreadableError,
   stripeReaderFromClient,
+  type StripeGuardReader,
 } from "@/lib/billing/subscription-guard";
 import {
   BILLING_PLANS,
@@ -34,8 +35,21 @@ const checkoutSchema = z.object({
   plan: z.enum(["pro", "scale"]),
 });
 
+type CheckoutRouteTestDeps = {
+  userId: string;
+  reader?: StripeGuardReader;
+} | null;
+
+let checkoutRouteTestDeps: CheckoutRouteTestDeps = null;
+
+export function __setBillingCheckoutRouteForTests(deps: CheckoutRouteTestDeps): void {
+  checkoutRouteTestDeps = deps;
+}
+
 export async function POST(request: NextRequest) {
-  const auth = await authorizeDashboardRequest(request);
+  const auth = checkoutRouteTestDeps
+    ? ({ ok: true as const, ctx: { apiKeyId: "billing-once-test", plan: "free" as const } })
+    : await authorizeDashboardRequest(request);
   if (!auth.ok) return auth.error;
 
   if (!isStripeConfigured()) {
@@ -48,7 +62,9 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ error: "invalid_request" }, { status: 400 });
   }
 
-  const userId = await ensureOwnerUserId(auth.ctx.apiKeyId);
+  const userId = checkoutRouteTestDeps
+    ? checkoutRouteTestDeps.userId
+    : await ensureOwnerUserId(auth.ctx.apiKeyId);
   const account = await getAccountById(userId);
   if (!account) {
     return NextResponse.json({ error: "account_not_found" }, { status: 404 });
@@ -100,7 +116,8 @@ export async function POST(request: NextRequest) {
       }
     }
 
-    const reader = stripeReaderFromClient(getStripe());
+    const reader =
+      checkoutRouteTestDeps?.reader ?? stripeReaderFromClient(getStripe());
     const opened = await openSubscriptionCheckout({
       reader,
       accountId: account.id,

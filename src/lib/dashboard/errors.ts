@@ -35,6 +35,12 @@ const ERROR_MESSAGES: Record<string, string> = {
     "USDC Pro is still active. Starting a Stripe subscription now would charge you again before that term ends.",
   update_payment_method:
     "Update the card via Manage subscription before changing plans. Opening checkout now would charge twice.",
+  subscription_payment_pending:
+    "Payment received. Your plan updates here in a moment. You do not need to pay again.",
+  checkout_changed_try_again:
+    "Another checkout was opened for this account. Press the button again.",
+  stripe_unreadable:
+    "The card payment service could not be read just now. Nothing was charged. Try again in a moment.",
   agent_id_or_wallet_required: "Enter a payee wallet, or a payer agent ID.",
   invalid_wallet_address: "That is not a valid wallet address.",
   invalid_agent_id: "That is not a valid agent ID.",

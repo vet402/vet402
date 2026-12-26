@@ -5,8 +5,7 @@ import type Stripe from "stripe";
 import { BILLING_PLANS, planFromStripePriceId, type PaidPlan } from "./plans";
 import { checkoutDisposition, resolveAccountPlanFromStripe, type StoredPlan } from "./subscription-status";
 import { getStripe } from "./stripe";
-import { effectivePlanForKey } from "./pro-usdc-plan";
-import { logServerInfoSafe } from "@/lib/util/log-safe";
+import { logServerErrorSafe } from "@/lib/util/log-safe";
 
 export type GuardSubscription = {
   id: string;
@@ -63,10 +62,7 @@ export class StripeGuardUnreadableError extends Error {
   }
 }
 
-const PAYMENT_PENDING_DETAIL =
-  "Payment received. Your plan updates here in a moment. You do not need to pay again.";
-
-const CHECKOUT_CHANGED_DETAIL = "Another checkout was opened for this account. Press the button again.";
+import { dashboardErrorMessage } from "@/lib/dashboard/errors";
 
 export function subscriptionIsLiving(status: string | null | undefined): boolean {
   if (!status) return false;
@@ -176,16 +172,36 @@ export type AccountBillingSnapshot = {
   alertTwoSubscriptions?: boolean;
 };
 
+const PRIMARY_ACTIVE_STATUSES = new Set(["active", "trialing"]);
+const PRIMARY_PORTAL_STATUSES = new Set(["past_due", "unpaid", "incomplete", "paused"]);
+
+function livingPoolForPrimaryPick(living: GuardSubscription[]): GuardSubscription[] {
+  const activeTrialing = living.filter((s) => PRIMARY_ACTIVE_STATUSES.has(s.status));
+  if (activeTrialing.length > 0) return activeTrialing;
+  const needsPortal = living.filter((s) => PRIMARY_PORTAL_STATUSES.has(s.status));
+  if (needsPortal.length > 0) return needsPortal;
+  return living;
+}
+
 function pickPrimaryLivingSubscription(
   living: GuardSubscription[],
   storedId: string | null,
 ): { primary: GuardSubscription; alertTwo: boolean } {
-  const sorted = [...living].sort((a, b) => a.created - b.created);
+  const pool = livingPoolForPrimaryPick(living);
+  const sorted = [...pool].sort((a, b) => a.created - b.created);
   if (living.length <= 1) {
     return { primary: sorted[0]!, alertTwo: false };
   }
-  const storedInList = storedId ? living.find((s) => s.id === storedId) : null;
-  return { primary: storedInList ?? sorted[0]!, alertTwo: true };
+  const storedInPool = storedId ? pool.find((s) => s.id === storedId) : null;
+  return { primary: storedInPool ?? sorted[0]!, alertTwo: true };
+}
+
+function storedSubscriptionMissingFromLiving(
+  storedId: string | null | undefined,
+  living: GuardSubscription[],
+): boolean {
+  if (!storedId) return true;
+  return !living.some((s) => s.id === storedId);
 }
 
 /** Stripe の契約一覧から口座のプランと契約番号を一度に決める（webhook 共通）。 */
@@ -214,19 +230,10 @@ export function resolveAccountBillingFromStripeList(input: {
 
   const { primary, alertTwo } = pickPrimaryLivingSubscription(living, input.account.stripeSubscriptionId);
   const pricePlan = planFromSubscription(primary);
-  let plan = resolveAccountPlanFromStripe({
+  const plan = resolveAccountPlanFromStripe({
     stripeStatus: primary.status,
     pricePlan,
   }).plan;
-
-  if (usdcActive && (primary.status === "canceled" || primary.status === "incomplete_expired")) {
-    plan = effectivePlanForKey({
-      keyPlan: input.account.plan,
-      proUntil: input.account.proUntil,
-      stripeSubscriptionId: primary.id,
-      now: input.now,
-    }) as StoredPlan;
-  }
 
   return {
     plan,
@@ -291,7 +298,7 @@ function subscriptionPaymentPending(): SubscriptionCheckoutResult {
     ok: false,
     status: 409,
     error: "subscription_payment_pending",
-    detail: PAYMENT_PENDING_DETAIL,
+    detail: dashboardErrorMessage("subscription_payment_pending"),
   };
 }
 
@@ -301,10 +308,12 @@ function livingSubscriptionsBlockCheckout(
 ): SubscriptionCheckoutResult | null {
   if (living.length === 0) return null;
 
-  const activeTrialingNoStored = living.some(
-    (s) => (s.status === "active" || s.status === "trialing") && !storedSubscriptionId,
+  const activeTrialingStoredDead = living.some(
+    (s) =>
+      (s.status === "active" || s.status === "trialing") &&
+      storedSubscriptionMissingFromLiving(storedSubscriptionId, living),
   );
-  if (activeTrialingNoStored) {
+  if (activeTrialingStoredDead) {
     return subscriptionPaymentPending();
   }
 
@@ -435,22 +444,35 @@ export async function openSubscriptionCheckout(params: {
       ok: false,
       status: 409,
       error: "checkout_changed_try_again",
-      detail: CHECKOUT_CHANGED_DETAIL,
+      detail: dashboardErrorMessage("checkout_changed_try_again"),
     };
   }
 
+  let expiredExtra = false;
   for (const session of planOpen) {
     if (session.id === canonical.id) continue;
+    expiredExtra = true;
     const outcome = await expireCheckoutSession(params.reader, session.id);
     if (outcome === "complete") return subscriptionPaymentPending();
     if (outcome === "unreadable") throw new StripeGuardUnreadableError();
   }
 
-  if (openAfter.length <= 1 && openAfter[0]?.id === created.id) {
-    return { ok: true, url: created.url, customerId };
+  let returnUrl = canonical.url;
+  if (expiredExtra) {
+    const verified = await params.reader.checkout.sessions.retrieve(canonical.id);
+    if (verified.status === "complete") return subscriptionPaymentPending();
+    if (verified.status !== "open" || !verified.url) {
+      return {
+        ok: false,
+        status: 409,
+        error: "checkout_changed_try_again",
+        detail: dashboardErrorMessage("checkout_changed_try_again"),
+      };
+    }
+    returnUrl = verified.url;
   }
 
-  return { ok: true, url: canonical.url, customerId };
+  return { ok: true, url: returnUrl, customerId };
 }
 
 function mapCheckoutSession(s: Stripe.Checkout.Session): GuardCheckoutSession {
@@ -542,14 +564,19 @@ export async function syncAccountBillingFromStripe(params: {
   };
   now?: Date;
 }): Promise<AccountBillingSnapshot> {
-  const subscriptions = await listAllSubscriptions(params.reader, params.account.stripeCustomerId);
+  let subscriptions: GuardSubscription[];
+  try {
+    subscriptions = await listAllSubscriptions(params.reader, params.account.stripeCustomerId);
+  } catch {
+    throw new StripeGuardUnreadableError();
+  }
   const snapshot = resolveAccountBillingFromStripeList({
     account: params.account,
     subscriptions,
     now: params.now ?? new Date(),
   });
   if (snapshot.alertTwoSubscriptions) {
-    logServerInfoSafe("billing_two_subscriptions", { accountId: params.account.id });
+    logServerErrorSafe("billing_two_subscriptions", new Error(`account ${params.account.id}`));
   }
   return snapshot;
 }

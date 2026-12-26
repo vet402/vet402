@@ -27,15 +27,6 @@ type BillingInfo = {
 
 type PaidPlanId = "pro" | "scale";
 
-const BILLING_PAGE_ERRORS: Record<string, string> = {
-  subscription_payment_pending:
-    "Payment received. Your plan updates here in a moment. You do not need to pay again.",
-};
-
-function billingPageError(code: string): string {
-  return BILLING_PAGE_ERRORS[code] ?? dashboardErrorMessage(code);
-}
-
 export default function DashboardBillingPage() {
   const [info, setInfo] = useState<BillingInfo | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -48,6 +39,8 @@ export default function DashboardBillingPage() {
   const checkoutStatus = checkoutParams.checkout;
   const checkoutKind = checkoutParams.kind;
   const [subscriptionPending, setSubscriptionPending] = useState(false);
+  const [prepaidPending, setPrepaidPending] = useState(false);
+  const [prepaidBaseline, setPrepaidBaseline] = useState<number | null>(null);
   const [planChanged, setPlanChanged] = useState(false);
   // 2026-09-29 (特商法 12 条の 6): 申込みの最終確認。Upgrade はこの確認を開くだけで、
   // Stripe へ進む（または既存の契約を変える）のは確認の中のボタンだけ。
@@ -92,6 +85,45 @@ export default function DashboardBillingPage() {
       cancelled = true;
     };
   }, [checkoutStatus, checkoutKind]);
+
+  useEffect(() => {
+    if (checkoutStatus !== "success" || checkoutKind !== "prepaid") return;
+    if (!info?.prepaid.enabled) return;
+    setPrepaidBaseline((b) => (b === null ? info.prepaid.remaining : b));
+  }, [checkoutStatus, checkoutKind, info?.prepaid.enabled, info?.prepaid.remaining]);
+
+  useEffect(() => {
+    if (checkoutStatus !== "success" || checkoutKind !== "prepaid") return;
+    if (!info?.prepaid.enabled || prepaidBaseline === null) return;
+    const baseline = prepaidBaseline;
+    let cancelled = false;
+    let tries = 0;
+    const maxTries = 24;
+    const tick = () => {
+      if (cancelled || tries >= maxTries) {
+        if (!cancelled && tries >= maxTries) setPrepaidPending(true);
+        return;
+      }
+      tries++;
+      dashboardFetch<BillingInfo>("/api/billing/checkout")
+        .then((data) => {
+          if (cancelled) return;
+          setInfo(data);
+          if (data.prepaid.remaining > baseline) {
+            setPrepaidPending(false);
+            return;
+          }
+          window.setTimeout(tick, 5_000);
+        })
+        .catch(() => {
+          if (!cancelled) window.setTimeout(tick, 5_000);
+        });
+    };
+    window.setTimeout(tick, 2_000);
+    return () => {
+      cancelled = true;
+    };
+  }, [checkoutStatus, checkoutKind, info?.prepaid.enabled, prepaidBaseline]);
 
   async function upgrade(plan: PaidPlanId) {
     setLoading(plan);
@@ -157,7 +189,7 @@ export default function DashboardBillingPage() {
     if (error) {
       return (
         <p role="alert" aria-live="assertive" className="text-[0.8125rem] text-red-700">
-          {billingPageError(error)}
+          {dashboardErrorMessage(error)}
         </p>
       );
     }
@@ -183,11 +215,38 @@ export default function DashboardBillingPage() {
         </p>
       </div>
 
-      {checkoutStatus === "success" && checkoutKind === "prepaid" && (
-        <p className="dash-alert dash-alert-ok">
-          Payment received. Your prepaid lookups appear below in a moment.
-        </p>
-      )}
+      {checkoutStatus === "success" &&
+        checkoutKind === "prepaid" &&
+        info.prepaid.enabled &&
+        prepaidBaseline !== null &&
+        info.prepaid.remaining > prepaidBaseline && (
+          <p className="dash-alert dash-alert-ok">
+            Payment received. Your prepaid lookups appear below in a moment.
+          </p>
+        )}
+
+      {checkoutStatus === "success" &&
+        checkoutKind === "prepaid" &&
+        info.prepaid.enabled &&
+        prepaidBaseline !== null &&
+        info.prepaid.remaining <= prepaidBaseline &&
+        !prepaidPending && (
+          <p className="dash-alert dash-alert-ok">
+            Payment received. Your prepaid lookups appear below in a moment.
+          </p>
+        )}
+
+      {checkoutStatus === "success" &&
+        checkoutKind === "prepaid" &&
+        info.prepaid.enabled &&
+        prepaidBaseline !== null &&
+        info.prepaid.remaining <= prepaidBaseline && (
+          <p className="dash-alert dash-alert-muted">
+            {prepaidPending
+              ? `The payment is still being recorded. Reload this page in a few minutes. You will not need to pay again. Billing questions: ${SUPPORT_EMAIL}.`
+              : "Waiting for Stripe to confirm the purchase. Prepaid balance updates here when credits land."}
+          </p>
+        )}
 
       {checkoutStatus === "success" && checkoutKind !== "prepaid" && info.plan !== "free" && (
         <p className="dash-alert dash-alert-ok">Your plan is active.</p>
@@ -229,7 +288,7 @@ export default function DashboardBillingPage() {
 
       {error && (
         <p role="alert" aria-live="assertive" className="dash-alert dash-alert-error">
-          {billingPageError(error)}
+          {dashboardErrorMessage(error)}
         </p>
       )}
 

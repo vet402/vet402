@@ -2,10 +2,20 @@
 // Run: env -u DATABASE_URL npx tsx --test --test-concurrency=2 tests/billing-once.test.ts
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
+import { NextRequest } from "next/server";
 import { createMemoryPaymentStore } from "@/lib/payments/core/store-memory";
+import {
+  buildProCtx,
+  handleProUsdcSigned,
+  proStripeExpireAndGate,
+  type ProCoreDeps,
+} from "@/lib/billing/pro-usdc-core";
+import { handleProKeyless, type ProKeylessDeps } from "@/lib/billing/pro-keyless-core";
+import type { KeylessDirectory } from "@/lib/billing/pro-keyless-directory";
+import { PRO_KEYLESS_PATH } from "@/lib/billing/pro-keyless-plan";
 import { sweepProOpenRows } from "@/lib/billing/pro-open-sweep";
+import type { Hex } from "viem";
+import { signAuthorization, headerFor } from "./helpers/pro-usdc-fakes";
 import { PRO_USDC_PAY_TO, PRO_USDC_PRICE_ATOMIC } from "@/lib/billing/pro-usdc-plan";
 import type { PaymentState } from "@/lib/payments/core/machine";
 import {
@@ -33,12 +43,23 @@ type MemState = {
   subscriptions: GuardSubscription[];
   sessions: GuardCheckoutSession[];
   customerCreates: { key?: string }[];
+  createCalls: number;
 };
 
-function memReader(state: MemState): StripeGuardReader {
+type MemHooks = {
+  beforeCreate?: () => void | Promise<void>;
+  afterListSessions?: (call: number) => void;
+  afterListSubscriptions?: (call: number) => void;
+};
+
+function memReader(state: MemState, hooks: MemHooks = {}): StripeGuardReader {
+  let sessionListCalls = 0;
+  let subListCalls = 0;
   return {
     subscriptions: {
       list: async ({ customer, starting_after }) => {
+        subListCalls++;
+        hooks.afterListSubscriptions?.(subListCalls);
         const data = state.subscriptions
           .filter((s) => true)
           .sort((a, b) => a.created - b.created);
@@ -55,12 +76,16 @@ function memReader(state: MemState): StripeGuardReader {
     checkout: {
       sessions: {
         list: async ({ starting_after }) => {
+          sessionListCalls++;
+          hooks.afterListSessions?.(sessionListCalls);
           const data = [...state.sessions].sort((a, b) => a.created - b.created);
           const start = starting_after ? data.findIndex((s) => s.id === starting_after) + 1 : 0;
           const slice = data.slice(start, start + 100);
           return { data: slice, has_more: start + 100 < data.length };
         },
         create: async (params) => {
+          await hooks.beforeCreate?.();
+          state.createCalls++;
           const id = `cs_${state.sessions.length + 1}`;
           const session: GuardCheckoutSession = {
             id,
@@ -99,39 +124,307 @@ function memReader(state: MemState): StripeGuardReader {
 }
 
 function freshState(customerId = "cus_test"): MemState {
-  return { customerId, subscriptions: [], sessions: [], customerCreates: [] };
+  return { customerId, subscriptions: [], sessions: [], customerCreates: [], createCalls: 0 };
 }
 
-test("openSubscriptionCheckout は画面を契約より先に読む", () => {
-  const src = readFileSync(join(process.cwd(), "src/lib/billing/subscription-guard.ts"), "utf8");
-  const fn = src.slice(
-    src.indexOf("export async function openSubscriptionCheckout"),
-    src.indexOf("export function stripeReaderFromClient"),
-  );
-  let pos = 0;
-  const ordered: boolean[] = [];
-  while (pos < fn.length) {
-    const sessionsAt = fn.indexOf("listAllCheckoutSessions", pos);
-    const subsAt = fn.indexOf("listAllSubscriptions", pos);
-    if (sessionsAt < 0 || subsAt < 0) break;
-    ordered.push(sessionsAt < subsAt);
-    pos = subsAt + 1;
-  }
-  assert.ok(ordered.length >= 2);
-  assert.ok(ordered.every(Boolean), "sessions before subscriptions on every read");
+test("2タブ同時・同じプラン → 開いた画面は1つ・URL は同じ", async () => {
+  const state = freshState();
+  let release: () => void = () => {};
+  const gate = new Promise<void>((res) => {
+    release = res;
+  });
+  const reader = memReader(state, {
+    beforeCreate: async () => {
+      if (state.createCalls === 0) await gate;
+    },
+  });
+  const base = {
+    reader,
+    accountId: "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa",
+    email: "a@example.com",
+    plan: "pro" as const,
+    customerId: state.customerId,
+  };
+  const first = openSubscriptionCheckout(base);
+  const second = openSubscriptionCheckout(base);
+  release();
+  const [r1, r2] = await Promise.all([first, second]);
+  assert.equal(r1.ok, true);
+  assert.equal(r2.ok, true);
+  if (r1.ok && r2.ok) assert.equal(r1.url, r2.url);
+  assert.equal(state.sessions.filter((s) => s.status === "open").length, 1);
 });
 
-test("作った後の dedupe 関門がある", () => {
-  const src = readFileSync(join(process.cwd(), "src/lib/billing/subscription-guard.ts"), "utf8");
-  assert.match(src, /openAfter\.length <= 1 && openAfter\[0\]\?\.id === created\.id/);
+test("画面一覧の直後に契約だけ生えると新しい画面を作らない", async () => {
+  const state = freshState();
+  const reader = memReader(state, {
+    afterListSessions: (call) => {
+      if (call === 1) {
+        state.subscriptions.push({
+          id: "sub_live",
+          status: "active",
+          created: 1,
+          items: { data: [{ price: { id: "price_pro_test" } }] },
+        });
+      }
+    },
+  });
+  const r = await openSubscriptionCheckout({
+    reader,
+    accountId: "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa",
+    email: "a@example.com",
+    plan: "pro",
+    customerId: state.customerId,
+    storedSubscriptionId: null,
+  });
+  assert.equal(r.ok, false);
+  if (!r.ok) assert.equal(r.error, "subscription_payment_pending");
+  assert.equal(state.createCalls, 0);
 });
 
-test("USDC settle 前に expire し unreadable を止める", () => {
-  const core = readFileSync(join(process.cwd(), "src/lib/billing/pro-usdc-core.ts"), "utf8");
-  assert.match(core, /expireStripeCheckouts && account\.stripeCustomerId/);
-  assert.match(core, /outcome\.blocked && outcome\.kind === "unreadable"/);
-  assert.doesNotMatch(core, /if \(false && c\.deps\.expireStripeCheckouts/);
-  assert.doesNotMatch(core, /if \(false && outcome\.blocked && outcome\.kind === "unreadable"/);
+test("契約一覧の直後・画面一覧の前に払い終わると新しい画面を作らない", async () => {
+  const state = freshState();
+  let armed = false;
+  const reader = memReader(state, {
+    afterListSubscriptions: () => {
+      if (armed) return;
+      armed = true;
+      state.sessions.push({
+        id: "cs_paid",
+        url: null,
+        status: "complete",
+        mode: "subscription",
+        created: 99,
+        customer: state.customerId,
+        subscription: null,
+        metadata: { plan: "pro" },
+      });
+      state.subscriptions.push({
+        id: "sub_live",
+        status: "active",
+        created: 1,
+        items: { data: [{ price: { id: "price_pro_test" } }] },
+      });
+    },
+  });
+  const r = await openSubscriptionCheckout({
+    reader,
+    accountId: "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa",
+    email: "a@example.com",
+    plan: "pro",
+    customerId: state.customerId,
+  });
+  assert.equal(r.ok, false);
+  if (!r.ok) assert.equal(r.error, "subscription_payment_pending");
+  assert.equal(state.createCalls, 0);
+});
+
+test("画面一覧の直後に払い終わると新しい画面を作らない", async () => {
+  const state = freshState();
+  let armed = false;
+  const reader = memReader(state, {
+    afterListSessions: (call) => {
+      if (call !== 1 || armed) return;
+      armed = true;
+      state.sessions.push({
+        id: "cs_paid",
+        url: null,
+        status: "complete",
+        mode: "subscription",
+        created: 99,
+        customer: state.customerId,
+        subscription: null,
+        metadata: { plan: "pro" },
+      });
+    },
+  });
+  const r = await openSubscriptionCheckout({
+    reader,
+    accountId: "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa",
+    email: "a@example.com",
+    plan: "pro",
+    customerId: state.customerId,
+  });
+  assert.equal(r.ok, false);
+  if (!r.ok) assert.equal(r.error, "subscription_payment_pending");
+  assert.equal(state.createCalls, 0);
+});
+
+test("primary は active を incomplete より優先する", () => {
+  const r = resolveAccountBillingFromStripeList({
+    account: { id: "acc", plan: "free", stripeSubscriptionId: "sub_inc", proUntil: null },
+    subscriptions: [
+      { id: "sub_inc", status: "incomplete", created: 1, items: { data: [{ price: { id: "price_pro_test" } }] } },
+      { id: "sub_act", status: "active", created: 2, items: { data: [{ price: { id: "price_pro_test" } }] } },
+    ],
+    now: new Date(),
+  });
+  assert.equal(r.stripeSubscriptionId, "sub_act");
+  assert.equal(r.plan, "pro");
+});
+
+test("死んだ DB 番号と active → subscription_payment_pending", async () => {
+  const state = freshState();
+  state.subscriptions.push({
+    id: "sub_live",
+    status: "active",
+    created: 1,
+    items: { data: [{ price: { id: "price_pro_test" } }] },
+  });
+  const r = await openSubscriptionCheckout({
+    reader: memReader(state),
+    accountId: "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa",
+    email: "a@example.com",
+    plan: "pro",
+    customerId: state.customerId,
+    storedSubscriptionId: "sub_canceled_dead",
+  });
+  assert.equal(r.ok, false);
+  if (!r.ok) assert.equal(r.error, "subscription_payment_pending");
+});
+
+test("余り expire 後 retrieve で complete なら pending", async () => {
+  const state = freshState();
+  let release: () => void = () => {};
+  const gate = new Promise<void>((res) => {
+    release = res;
+  });
+  const reader = memReader(state, {
+    beforeCreate: async () => {
+      if (state.createCalls === 0) await gate;
+    },
+  });
+  reader.checkout.sessions.retrieve = async (id) => {
+    const s = state.sessions.find((x) => x.id === id)!;
+    s.status = "complete";
+    return s;
+  };
+  const base = {
+    reader,
+    accountId: "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa",
+    email: "a@example.com",
+    plan: "pro" as const,
+    customerId: state.customerId,
+  };
+  const p1 = openSubscriptionCheckout(base);
+  const p2 = openSubscriptionCheckout(base);
+  release();
+  const [r1, r2] = await Promise.all([p1, p2]);
+  const pending = [r1, r2].filter((r) => !r.ok && r.error === "subscription_payment_pending");
+  assert.ok(pending.length >= 1, "expected subscription_payment_pending after retrieve sees complete");
+});
+
+test("鍵なし: 既存口座に Stripe active なら settle しない", async () => {
+  // proKeylessRequirements と同じ EIP-3009 署名を使う。
+  const store = createMemoryPaymentStore();
+  const accountId = "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa";
+  const nowSec = Math.floor(Date.now() / 1000);
+  const signed = await signAuthorization({
+    nonce: `0x${"aa".repeat(32)}` as Hex,
+    validAfter: nowSec - 60,
+    validBefore: nowSec + 600,
+  });
+  const header = headerFor(signed);
+  const directory: KeylessDirectory = {
+    accountIdForPayer: async () => accountId,
+    ensure: async () => ({ accountId }),
+    hasPaid: async () => false,
+    issueFirstKey: async () => null,
+    replaceKey: async () => null,
+    claimRecovery: async () => true,
+  };
+  let settleCalls = 0;
+  const deps: ProKeylessDeps = {
+    store,
+    directory,
+    nowMs: () => Date.now(),
+    cdpConfigured: () => true,
+    verifyPayment: async () => ({ isValid: true }),
+    settlePayment: async () => {
+      settleCalls++;
+      throw new Error("must not settle");
+    },
+    loadAccount: async () => ({
+      id: accountId,
+      plan: "free",
+      stripeSubscriptionId: "sub_x",
+      stripeCustomerId: "cus_x",
+      proUntil: null,
+    }),
+    stripeLivingCheck: async () => ({ blocked: true, kind: "stripe_pro_active" }),
+  };
+  const req = new NextRequest(`http://test.local${PRO_KEYLESS_PATH}`, {
+    headers: { "PAYMENT-SIGNATURE": header },
+  });
+  const res = await handleProKeyless(req, deps);
+  assert.equal(res.status, 409);
+  assert.equal(settleCalls, 0);
+});
+
+test("USDC: Stripe unreadable は 503", async () => {
+  const account = {
+    id: "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa",
+    plan: "free",
+    stripeSubscriptionId: null,
+    stripeCustomerId: "cus_x",
+    proUntil: null,
+  };
+  const req = new NextRequest("http://test.local/api/v1/billing/pro/usdc");
+  const res = await proStripeExpireAndGate(req, account, {
+    stripeLivingCheck: async () => ({ blocked: true, kind: "unreadable" }),
+  });
+  assert.equal(res?.status, 503);
+});
+
+test("USDC: expire が complete なら 409", async () => {
+  const account = {
+    id: "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa",
+    plan: "free",
+    stripeSubscriptionId: null,
+    stripeCustomerId: "cus_x",
+    proUntil: null,
+  };
+  const req = new NextRequest("http://test.local/api/v1/billing/pro/usdc");
+  const res = await proStripeExpireAndGate(req, account, {
+    expireStripeCheckouts: async () => {
+      throw new Error("checkout_already_complete");
+    },
+    stripeLivingCheck: async () => ({ blocked: false }),
+  });
+  assert.equal(res?.status, 409);
+});
+
+test("USDC: 生きた契約では expire して settle しない", async () => {
+  const order: string[] = [];
+  const store = createMemoryPaymentStore();
+  const deps: ProCoreDeps = {
+    store,
+    apiKeyId: "key",
+    account: {
+      id: "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa",
+      plan: "free",
+      stripeSubscriptionId: null,
+      stripeCustomerId: "cus_x",
+      proUntil: null,
+    },
+    stripeLivingCheck: async () => ({ blocked: true, kind: "stripe_pro_active" }),
+    expireStripeCheckouts: async () => {
+      order.push("expire");
+    },
+    settlePayment: async () => {
+      order.push("settle");
+      throw new Error("must not settle");
+    },
+    cdpConfigured: () => true,
+    verifyPayment: async () => ({ isValid: true }),
+  };
+  const req = new NextRequest("http://test.local/api/v1/billing/pro/usdc", {
+    headers: { "PAYMENT-SIGNATURE": Buffer.from("{}").toString("base64") },
+  });
+  const ctx = buildProCtx(req, deps);
+  const res = await handleProUsdcSigned(ctx, Buffer.from("{}").toString("base64"));
+  assert.equal(res.status, 409);
+  assert.deepEqual(order, []);
 });
 
 test("生きた active 契約があると画面を増やさない", async () => {
@@ -152,16 +445,6 @@ test("生きた active 契約があると画面を増やさない", async () => 
   });
   assert.equal(r.ok, false);
   assert.equal(state.sessions.length, 0);
-});
-
-test("webhook checkout.session.completed は契約番号を先に書かない", () => {
-  const src = readFileSync(join(process.cwd(), "src/app/api/billing/webhook/route.ts"), "utf8");
-  const block = src.slice(src.indexOf("checkout.session.completed"));
-  assert.doesNotMatch(
-    block.slice(0, 1200),
-    /stripeSubscriptionId:\s*[\s\S]*session\.subscription/,
-    "subscription id must come from syncAccountBillingFromStripe, not inline on completed",
-  );
 });
 
 test("契約なし・画面なし → Pro を押すと画面1つ", async () => {
@@ -368,11 +651,6 @@ test("webhook: unpaid でも契約番号は残す", () => {
   });
   assert.equal(u.stripeSubscriptionId, "sub_a");
   assert.equal(u.plan, "free");
-});
-
-test("unpaid の番号を null にしない実装", () => {
-  const src = readFileSync(join(process.cwd(), "src/lib/billing/subscription-guard.ts"), "utf8");
-  assert.doesNotMatch(src, /primary\.status === 'unpaid' \? null/);
 });
 
 test("1回解約: 昔の契約番号付き complete 画面 → 新しい画面", async () => {

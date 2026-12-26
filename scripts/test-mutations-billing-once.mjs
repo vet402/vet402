@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * billing-once 変異試験（11 つ）。
+ * billing-once 変異試験（15 つ）。
  *   node scripts/test-mutations-billing-once.mjs [B01 ...]
  */
 import { readFile, writeFile } from "node:fs/promises";
@@ -11,19 +11,24 @@ import { fileURLToPath } from "node:url";
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
 const GUARD = "src/lib/billing/subscription-guard.ts";
 const CORE = "src/lib/billing/pro-usdc-core.ts";
+const KEYLESS = "src/lib/billing/pro-keyless-core.ts";
 const SWEEP = "src/lib/billing/pro-open-sweep.ts";
 const WEBHOOK = "src/app/api/billing/webhook/route.ts";
 
 const UNIT_TESTS = ["tests/billing-once.test.ts"];
+if (process.env.TEST_DATABASE_URL) {
+  UNIT_TESTS.push("tests/billing-once.pg.test.ts");
+}
 const TEST_TIMEOUT_MS = 90_000;
 
 const MUTATIONS = [
   {
     id: "B01",
-    what: "作った後の読み直しを外す",
+    what: "余りを expire する輪を外す",
     file: GUARD,
-    find: "  if (openAfter.length <= 1 && openAfter[0]?.id === created.id) {",
-    replace: "  if (true) { /* MUTANT skip dedupe */",
+    find: "  let expiredExtra = false;\n  for (const session of planOpen) {\n    if (session.id === canonical.id) continue;\n    expiredExtra = true;",
+    replace:
+      "  let expiredExtra = false;\n  for (const session of planOpen) {\n    continue; /* MUTANT skip expire loop */\n    if (session.id === canonical.id) continue;\n    expiredExtra = true;",
   },
   {
     id: "B02",
@@ -36,8 +41,8 @@ const MUTATIONS = [
     id: "B03",
     what: "USDC settle 前の expire を外す",
     file: CORE,
-    find: "  if (c.deps.expireStripeCheckouts && account.stripeCustomerId) {",
-    replace: "  if (false && c.deps.expireStripeCheckouts && account.stripeCustomerId) { /* MUTANT */",
+    find: "  if (deps.expireStripeCheckouts && account.stripeCustomerId) {",
+    replace: "  if (false && deps.expireStripeCheckouts && account.stripeCustomerId) { /* MUTANT */",
   },
   {
     id: "B04",
@@ -82,6 +87,7 @@ const MUTATIONS = [
     find: "    sessions = await listAllCheckoutSessions(params.reader, customerId);\n    subscriptions = await listAllSubscriptions(params.reader, customerId);",
     replace:
       "    subscriptions = await listAllSubscriptions(params.reader, customerId);\n    sessions = await listAllCheckoutSessions(params.reader, customerId); /* MUTANT */",
+    replaceAll: true,
   },
   {
     id: "B10",
@@ -99,6 +105,36 @@ const MUTATIONS = [
     replace:
       '    (s) => s.mode === "subscription" && s.status === "complete", /* MUTANT */',
   },
+  {
+    id: "B12",
+    what: "primary を created だけで選ぶ",
+    file: GUARD,
+    find: "  const pool = livingPoolForPrimaryPick(living);",
+    replace: "  const pool = living; /* MUTANT */",
+  },
+  {
+    id: "B13",
+    what: "DB 番号の有無だけで pending 判定",
+    file: GUARD,
+    find: "      storedSubscriptionMissingFromLiving(storedSubscriptionId, living),",
+    replace: "!storedSubscriptionId, /* MUTANT */",
+  },
+  {
+    id: "B14",
+    what: "expire 後の retrieve を外す",
+    file: GUARD,
+    find: "  if (expiredExtra) {\n    const verified = await params.reader.checkout.sessions.retrieve(canonical.id);",
+    replace:
+      "  if (false && expiredExtra) {\n    const verified = await params.reader.checkout.sessions.retrieve(canonical.id); /* MUTANT */",
+  },
+  {
+    id: "B15",
+    what: "鍵なし Pro の Stripe 関門を外す",
+    file: KEYLESS,
+    find: "      const stripeGate = await proStripeExpireAndGate(request, account, deps);\n      if (stripeGate) return stripeGate;",
+    replace:
+      "      /* MUTANT keyless gate removed */\n      void proStripeExpireAndGate;\n      void account;\n      void deps;",
+  },
 ];
 
 async function readSources(files) {
@@ -113,10 +149,20 @@ function runTests() {
   return new Promise((resolve, reject) => {
     const child = spawn(
       "npx",
-      ["tsx", "--test", "--test-concurrency=2", ...UNIT_TESTS.map((t) => join(ROOT, t))],
+      [
+        "tsx",
+        "--test",
+        "--test-force-exit",
+        "--test-concurrency=1",
+        "--test-timeout=120000",
+        ...UNIT_TESTS.map((t) => join(ROOT, t)),
+      ],
       {
         cwd: ROOT,
-        env: { ...process.env, DATABASE_URL: "" },
+        env: {
+          ...process.env,
+          DATABASE_URL: process.env.TEST_DATABASE_URL ?? "",
+        },
         stdio: "inherit",
       },
     );
@@ -153,7 +199,8 @@ async function main() {
       failed++;
       continue;
     }
-    await writeFile(join(ROOT, m.file), base.replace(m.find, m.replace));
+    const next = m.replaceAll ? base.replaceAll(m.find, m.replace) : base.replace(m.find, m.replace);
+    await writeFile(join(ROOT, m.file), next);
     let code = 1;
     try {
       code = await runTests();
