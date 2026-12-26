@@ -4054,15 +4054,18 @@ paths:
           description: Invalid JSON or input.
         "404":
           description: SAFE_PAY_PLAN_PROTECT_ENABLED is false on this deployment.
+        "429": { description: E_RATE_LIMITED. More than 30 requests in a minute from one network. }
         "503":
-          description: E_PROTECT_UNAVAILABLE when protect_mode is require and Protect cannot proceed.
+          description: >-
+            E_PROTECT_UNAVAILABLE when protect_mode is require and Protect cannot proceed.
+            E_UNAVAILABLE with code and message only, when the request cannot be counted right now.
           content:
             application/json:
               schema:
                 type: object
-                required: [code, message, reason_code, retryable, retry_after_seconds]
+                required: [code, message]
                 properties:
-                  code: { type: string, enum: [E_PROTECT_UNAVAILABLE] }
+                  code: { type: string, enum: [E_PROTECT_UNAVAILABLE, E_UNAVAILABLE] }
                   message: { type: string }
                   reason_code:
                     type: string

@@ -1,5 +1,7 @@
 import { NextRequest } from "next/server";
 import { exportDisallowedMethodHandlers } from "@/lib/api/method-not-allowed";
+import { getClientIp } from "@/lib/api/client-ip";
+import { consumeIpRateLimit, ipRateLimitHeaders } from "@/lib/api/ip-rate-limit";
 import { mcpDeps } from "@/lib/mcp/deps";
 import { isHttpsAbsoluteUrl } from "@/lib/mcp/schemas";
 import { runSafePayProtectEligibility } from "@/lib/protect/safe-pay-eligibility";
@@ -7,6 +9,10 @@ import { logServerErrorSafe } from "@/lib/util/log-safe";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 30;
+
+/** 1回の問いで売り手の URL を読みに行くことがあるので、IP ごとに数える。 */
+const RL_LIMIT = 30;
+const RL_WINDOW_MS = 60_000;
 
 function parseBody(json: unknown): { ok: true; value: Parameters<typeof runSafePayProtectEligibility>[1] } | { ok: false } {
   if (typeof json !== "object" || json === null || Array.isArray(json)) return { ok: false };
@@ -34,6 +40,15 @@ function parseBody(json: unknown): { ok: true; value: Parameters<typeof runSafeP
 }
 
 export async function POST(request: NextRequest) {
+  const limited = await consumeIpRateLimit(`protect-eligibility:${getClientIp(request) ?? "unknown"}`, RL_LIMIT, RL_WINDOW_MS);
+  if (!limited.allowed) {
+    return Response.json(
+      limited.unavailable
+        ? { code: "E_UNAVAILABLE", message: "This check cannot be answered right now. Try again in a minute." }
+        : { code: "E_RATE_LIMITED", message: "Too many requests from this network. Try again in a minute." },
+      { status: limited.unavailable ? 503 : 429, headers: { "Cache-Control": "no-store", ...ipRateLimitHeaders(limited) } },
+    );
+  }
   let body: unknown;
   try {
     body = await request.json();
