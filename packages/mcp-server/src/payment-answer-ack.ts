@@ -7,6 +7,15 @@ import type { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdi
 import type { RequestId } from "@modelcontextprotocol/sdk/types.js";
 import type { SafePayJournal } from "../../sdk/dist/safe-pay-journal.js";
 
+export function paymentNonceFromPayIfTrusted(result: { nonce?: unknown; signed?: boolean }): string | null {
+  return typeof result.nonce === "string" && result.nonce.length > 0 ? result.nonce : null;
+}
+
+export type McpToolAckExtras = {
+  signal: { aborted: boolean };
+  requestId: RequestId;
+};
+
 export type PaymentAckRegistration = {
   nonce: string;
   paymentJournal?: SafePayJournal | null;
@@ -18,6 +27,44 @@ const pendingByRequestId = new Map<string, PaymentAckRegistration>();
 
 function idKey(id: RequestId): string {
   return typeof id === "string" ? id : String(id);
+}
+
+/** Register (or on abort, persist saved answer path) after a paying tool built its payload. */
+export async function planPaymentAckAfterTool(
+  extra: McpToolAckExtras,
+  input: {
+    nonce: string | null;
+    paid: boolean;
+    savedPath?: string | null;
+    paymentJournal?: SafePayJournal | null;
+    spendLedger?: PaymentAckRegistration["spendLedger"];
+  },
+): Promise<void> {
+  if (extra.signal.aborted) {
+    dropPaymentAck(extra.requestId);
+    if (
+      input.nonce !== null &&
+      input.paid &&
+      typeof input.savedPath === "string" &&
+      input.savedPath.length > 0
+    ) {
+      const { recordAnswerSavedPath } = await import("../../sdk/dist/acknowledge-payment.js");
+      await recordAnswerSavedPath({
+        nonce: input.nonce,
+        path: input.savedPath,
+        paymentJournal: input.paymentJournal,
+        spendLedger: input.spendLedger as never,
+      });
+    }
+    return;
+  }
+  if (input.nonce !== null && input.paid) {
+    registerPaymentAck(extra.requestId, {
+      nonce: input.nonce,
+      paymentJournal: input.paymentJournal,
+      spendLedger: input.spendLedger,
+    });
+  }
 }
 
 export function registerPaymentAck(requestId: RequestId, registration: PaymentAckRegistration): void {

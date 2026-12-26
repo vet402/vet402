@@ -47,6 +47,8 @@ export type SafePayJournalRecord = {
      * (MCP: stdio response not fully written). Absent means the same as false.
      */
     answerPending?: boolean;
+    /** Local path where the answer body was saved when the MCP caller cancelled before stdio finished (optional). */
+    answerSavedPath?: string;
 };
 /**
  * Where the records live. The caller supplies it (a file, a database row, Redis ...). `get` returns null or

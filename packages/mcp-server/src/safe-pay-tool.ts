@@ -20,6 +20,7 @@ import { resolveMcpBearerApiKey } from "./api-client.js";
 import { releaseSessionSpend, sessionCapUsd, tryReserveSessionSpend } from "./policy-env.js";
 import {
   answerKind,
+  answerNotDeliveredSummary,
   DEFAULT_CONTENT_CHARS,
   MAX_CONTENT_BYTES,
   moneySummary,
@@ -281,10 +282,29 @@ async function runSafePayToolCore(input: SafePayToolInput, deps: SafePayToolDeps
       busyFiles,
       toolCapFieldName: "maxUsd",
     });
-    const lines = [
+    const urlForSummary = result.finalUrl ?? input.url;
+    const prevRecord = result.previousPayment as { answerSavedPath?: string } | null;
+    const prevSaved = typeof prevRecord?.answerSavedPath === "string" ? prevRecord.answerSavedPath : null;
+    const undelivered = result.reasonCodes.some((c) => String(c).includes("answer_not_delivered"));
+    const summaryLead =
       result.status === "no_payment_required"
         ? "The seller answered without asking for a payment."
-        : moneySummary({ state, answer, url: result.finalUrl ?? input.url, earlier: !signed, status: result.status, reasonCodes: result.reasonCodes }),
+        : undelivered && result.status === "already_paid"
+          ? answerNotDeliveredSummary(urlForSummary, prevSaved ?? content?.saved_to)
+          : moneySummary({
+              state,
+              answer,
+              url: urlForSummary,
+              earlier: !signed,
+              status: result.status,
+              reasonCodes: result.reasonCodes,
+            });
+    const responseOut =
+      prevSaved !== null && content !== null && content.saved_to === null
+        ? { ...content, saved_to: prevSaved }
+        : content;
+    const lines = [
+      summaryLead,
       `Signed ${spent} USD of ${maxUsd} USD in ${result.attempts.length} attempt(s).`,
       ...notes,
       ...spendExtra,
@@ -304,7 +324,7 @@ async function runSafePayToolCore(input: SafePayToolInput, deps: SafePayToolDeps
       refund_request: result.refundRequest,
       reason_codes: [...result.reasonCodes, ...(deps.additionalSpendReasonCodes ?? [])],
       previous_payment: result.previousPayment ?? null,
-      response: content,
+      response: responseOut,
       summary: lines.join(" "),
       ...(spendRule !== undefined ? { spend_rule: spendRule } : {}),
       ...(spendRuleCapUsd !== undefined ? { spend_rule_cap_usd: spendRuleCapUsd } : {}),

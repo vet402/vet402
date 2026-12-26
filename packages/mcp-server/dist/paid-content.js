@@ -211,10 +211,21 @@ export function answerKind(input) {
         return "empty";
     return input.contentTypeMismatch === true ? "other_type" : "arrived";
 }
+/** When an earlier payment's answer never reached the MCP caller (stdio ack missing). */
+export function answerNotDeliveredSummary(url, savedPath) {
+    const saved = typeof savedPath === "string" && savedPath.length > 0 ? ` The answer is saved at ${savedPath}.` : "";
+    return `An earlier call paid ${url}, and its answer did not reach you. This call signed nothing.${saved} To buy it again, pass allow_repeat_payment: true.`;
+}
+function reasonMentionsAnswerNotDelivered(codes) {
+    return codes.some((c) => String(c).includes("answer_not_delivered"));
+}
 /** One wording for what happened to the money, used by safe_pay and pay_if_trusted. */
 export function moneySummary(input) {
     const { state, answer, url, earlier, status } = input;
     const codes = input.reasonCodes ?? [];
+    if (earlier && state === "paid" && reasonMentionsAnswerNotDelivered(codes)) {
+        return answerNotDeliveredSummary(url);
+    }
     if (codes.includes("journal_unreadable")) {
         return (`This call signed nothing for ${url}. The record of earlier payments could not be read, so it is not known whether one was made. ` +
             `Check that this server can read and write the directory in ${PAYMENT_JOURNAL_ENV} (default ~/.vet402/payments).`);

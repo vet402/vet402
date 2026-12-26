@@ -15,7 +15,7 @@ import { SOLANA_PAYEE_RE } from "./pay-if-trusted.js";
 import { formatSpendEnvMisconfigNotices, getSpendLedgerSetup } from "./spend-ledger-env.js";
 import { spendLedgerEarlyRefusal, spendLedgerPeekNoticeReasonCodes } from "./spend-ledger-notes.js";
 import { PAYMENT_RPC_URL_ENV, paymentNonceFromSdkResult, runSafePayTool, SAFE_PAY_BODY_PREVIEW_CHARS } from "./safe-pay-tool.js";
-import { dropPaymentAck, installPaymentAckOnStdioTransport, registerPaymentAck, } from "./payment-answer-ack.js";
+import { dropPaymentAck, installPaymentAckOnStdioTransport, paymentNonceFromPayIfTrusted, planPaymentAckAfterTool, } from "./payment-answer-ack.js";
 import { runFindAndPayTool } from "./find-and-pay-tool.js";
 import { resolveMaxPerTxUsd, ceilingNotes, MAX_PER_TX_USD_ENV, DEFAULT_MAX_PER_TX_USD } from "./ceiling.js";
 import { mergePolicyFromEnv, policyFromEnv, releaseSessionSpend, sessionCapUsd, sessionSpentTotal, tryReserveSessionSpend, } from "./policy-env.js";
@@ -514,7 +514,7 @@ async function main() {
         })
             .optional()
             .describe("Caller's own rule, merged with the server env (floors take the larger value, waiver only if the env allows it, a source that differs from the env becomes both). The Graph key is NOT an input - set GRAPH_API_KEY in the server env."),
-    }, async ({ resourceId, resource, payee, amountUsd, method, body, headers, max_content_chars, allow_repeat_payment, maxPerTxUsd, policy, onUnresolved }) => {
+    }, async ({ resourceId, resource, payee, amountUsd, method, body, headers, max_content_chars, allow_repeat_payment, maxPerTxUsd, policy, onUnresolved }, extra) => {
         let reservedUsd = null;
         try {
             // 2026-09-07: VOUCH_API_KEY is optional — /decision answers key-less
@@ -668,9 +668,21 @@ async function main() {
                 ...(allow_repeat_payment === true ? { allowRepeatPayment: true } : {}),
                 fetch,
             });
+            const pitPaid = result.decision === "PAID" && result.signed === true;
+            const pitSaved = enriched.response && typeof enriched.response === "object" && enriched.response !== null
+                ? enriched.response.saved_to
+                : null;
+            await planPaymentAckAfterTool(extra, {
+                nonce: paymentNonceFromPayIfTrusted(result),
+                paid: pitPaid,
+                savedPath: pitSaved,
+                paymentJournal,
+                spendLedger: spendSetup.ledger,
+            });
             return { content: [{ type: "text", text: JSON.stringify(enriched, null, 2) }] };
         }
         catch (error) {
+            dropPaymentAck(extra.requestId);
             if (reservedUsd !== null)
                 releaseSessionSpend(reservedUsd);
             return scoreToolFailure(error);
@@ -691,7 +703,7 @@ async function main() {
             .optional()
             .describe(`USD cap for this call. Capped by ${MAX_PER_TX_USD_ENV} and session total (default 1)`),
         max_content_chars: CONTENT_CHARS,
-    }, async ({ q, url, mode, quote_id, max_usd, max_content_chars }) => {
+    }, async ({ q, url, mode, quote_id, max_usd, max_content_chars }, extra) => {
         try {
             const spendSetup = await getSpendLedgerSetup(process.env);
             const modeEffective = mode ?? "buy";
@@ -740,9 +752,24 @@ async function main() {
                 solanaPayee: false,
                 fetch,
             });
+            const fapPaid = out.payment_state === "paid" && out.status === "paid";
+            const fapSaved = enriched.response && typeof enriched.response === "object" && enriched.response !== null
+                ? enriched.response.saved_to
+                : null;
+            await planPaymentAckAfterTool(extra, {
+                nonce: paymentNonceFromSdkResult({
+                    attempts: Array.isArray(out.attempts) ? out.attempts : [],
+                    previousPayment: null,
+                }),
+                paid: fapPaid,
+                savedPath: fapSaved,
+                paymentJournal: paymentJournalFromEnv(process.env),
+                spendLedger: spendSetup.ledger,
+            });
             return { content: [{ type: "text", text: JSON.stringify(enriched, null, 2) }] };
         }
         catch (error) {
+            dropPaymentAck(extra.requestId);
             return {
                 content: [{ type: "text", text: sanitizeToolError(error) }],
                 isError: true,
@@ -833,21 +860,17 @@ async function main() {
                 ...(allow_repeat_payment === true ? { allowRepeatPayment: true } : {}),
                 fetch,
             });
-            if (extra.signal.aborted)
-                dropPaymentAck(extra.requestId);
-            else {
-                const nonce = paymentNonceFromSdkResult({
+            const spSaved = out.response?.saved_to ?? null;
+            await planPaymentAckAfterTool(extra, {
+                nonce: paymentNonceFromSdkResult({
                     attempts: Array.isArray(out.attempts) ? out.attempts : [],
                     previousPayment: out.previous_payment,
-                });
-                if (nonce !== null && out.paid === true) {
-                    registerPaymentAck(extra.requestId, {
-                        nonce,
-                        paymentJournal: paymentJournalFromEnv(process.env),
-                        spendLedger: spendSetup.ledger,
-                    });
-                }
-            }
+                }),
+                paid: out.paid === true,
+                savedPath: spSaved,
+                paymentJournal: paymentJournalFromEnv(process.env),
+                spendLedger: spendSetup.ledger,
+            });
             return { content: [{ type: "text", text: JSON.stringify(enriched, null, 2) }] };
         }
         catch (error) {

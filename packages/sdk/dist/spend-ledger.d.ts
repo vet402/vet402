@@ -42,6 +42,8 @@ export type SpendLedgerRow = {
     delivered: boolean | null;
     /** True while the answer is not acknowledged by the caller (optional, forward-compatible). */
     answerPending?: boolean;
+    /** Path on disk when the answer was saved but not delivered to the caller (optional). */
+    answerSavedPath?: string;
     tool: string | null;
     sent?: boolean;
     approvalUrl?: string;
@@ -176,6 +178,7 @@ export type FinishPaymentIfUnchangedInput = FinishPaymentInput & {
 };
 export declare function finishPaymentIfUnchangedOnLedger(ledger: SpendLedgerFile, input: FinishPaymentIfUnchangedInput): FinishPaymentResult;
 export declare function acknowledgeAnswerOnLedger(ledger: SpendLedgerFile, nonce: string, nowMs: number): FinishPaymentResult;
+export declare function recordAnswerSavedPathOnLedger(ledger: SpendLedgerFile, nonce: string, path: string, nowMs: number): FinishPaymentResult;
 export declare function finishPaymentOnLedger(ledger: SpendLedgerFile, input: FinishPaymentInput): FinishPaymentResult;
 /** Sum micro-dollars for rows in the rolling day that count toward production totals. */
 export declare function sumLedgerMicrosInDay(rows: SpendLedgerRow[], nowMs: number): bigint;
@@ -259,6 +262,11 @@ export type SpendLedger = {
     }>;
     acknowledgeAnswer(input: {
         nonce: string;
+        nowMs?: number;
+    }): Promise<boolean>;
+    recordAnswerSavedPath?(input: {
+        nonce: string;
+        path: string;
         nowMs?: number;
     }): Promise<boolean>;
 };

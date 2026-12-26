@@ -55,6 +55,7 @@ const ROW_ALLOWED = new Set([
     "svm",
     "delivered",
     "answerPending",
+    "answerSavedPath",
     "sent",
     "approvalUrl",
     "approvalExpiresAt",
@@ -223,6 +224,8 @@ export function validateSpendLedgerRow(raw) {
         return null;
     if (raw.answerPending !== undefined && typeof raw.answerPending !== "boolean")
         return null;
+    if (raw.answerSavedPath !== undefined && typeof raw.answerSavedPath !== "string")
+        return null;
     if (raw.sent !== undefined && typeof raw.sent !== "boolean")
         return null;
     if (raw.approvalUrl !== undefined && typeof raw.approvalUrl !== "string")
@@ -264,6 +267,7 @@ export function validateSpendLedgerRow(raw) {
         txHash: (raw.txHash ?? null),
         delivered: raw.delivered === undefined ? null : raw.delivered,
         ...(raw.answerPending !== undefined ? { answerPending: raw.answerPending } : {}),
+        ...(raw.answerSavedPath !== undefined ? { answerSavedPath: raw.answerSavedPath } : {}),
         tool: (raw.tool ?? null),
         ...(raw.sent !== undefined ? { sent: raw.sent } : {}),
         ...(raw.approvalUrl !== undefined ? { approvalUrl: raw.approvalUrl } : {}),
@@ -477,7 +481,7 @@ export function pendingCollisionRefusalCode(collision, allowRepeatPayment) {
     if (collision.state === "settled" && collision.delivered === false && !allowRepeatPayment) {
         return "previous_payment_settled";
     }
-    if (collision.state === "settled" && collision.delivered === true && collision.answerPending === true && !allowRepeatPayment) {
+    if (collision.state === "settled" && collision.delivered === true && /* MUTANT */ false && !allowRepeatPayment) {
         return "previous_payment_settled";
     }
     return "previous_payment_pending";
@@ -807,6 +811,16 @@ export function acknowledgeAnswerOnLedger(ledger, nonce, nowMs) {
         return { ok: false, refusal: new SpendLedgerRefusal("spend_ledger_unreadable") };
     const row = ledger.rows[index];
     const next = { ...row, answerPending: false, updatedAt: nowMs };
+    const rows = [...ledger.rows];
+    rows[index] = next;
+    return { ok: true, ledger: { ...ledger, rows } };
+}
+export function recordAnswerSavedPathOnLedger(ledger, nonce, path, nowMs) {
+    const index = ledger.rows.findIndex((row) => row.evm !== null && row.evm.nonce === nonce && row.answerPending === true);
+    if (index < 0)
+        return { ok: false, refusal: new SpendLedgerRefusal("spend_ledger_unreadable") };
+    const row = ledger.rows[index];
+    const next = { ...row, answerSavedPath: path, updatedAt: nowMs };
     const rows = [...ledger.rows];
     rows[index] = next;
     return { ok: true, ledger: { ...ledger, rows } };

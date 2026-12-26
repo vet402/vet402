@@ -55,3 +55,52 @@ export async function acknowledgePayment(input: AcknowledgePaymentInput): Promis
   }
   return ok;
 }
+
+export type RecordAnswerSavedPathInput = {
+  nonce: string;
+  path: string;
+  paymentJournal?: SafePayJournal | null;
+  spendLedger?: SpendLedger | null;
+};
+
+async function pathOnJournalRow(journal: SafePayJournal, key: string, nonce: string, path: string): Promise<boolean> {
+  let stored: unknown;
+  try {
+    stored = await journal.get(key);
+  } catch {
+    return false;
+  }
+  if (!recordIsWellFormed(stored) || stored.nonce !== nonce || stored.answerPending !== true) return false;
+  try {
+    await journal.put(key, { ...stored, answerSavedPath: path });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** Records where the answer file lives when stdio was cancelled before the response was written. */
+export async function recordAnswerSavedPath(input: RecordAnswerSavedPathInput): Promise<boolean> {
+  const { nonce, path, paymentJournal, spendLedger } = input;
+  if (path.trim() === "") return false;
+  let ok = false;
+  if (paymentJournal !== undefined && paymentJournal !== null && paymentJournal.list) {
+    try {
+      const rows = await paymentJournal.list();
+      for (const row of rows) {
+        if (row.nonce !== nonce || row.answerPending !== true) continue;
+        if (await pathOnJournalRow(paymentJournal, row.idempotencyKey, nonce, path)) ok = true;
+      }
+    } catch {
+      /* keep partial */
+    }
+  }
+  if (spendLedger !== undefined && spendLedger !== null && spendLedger.recordAnswerSavedPath) {
+    try {
+      if (await spendLedger.recordAnswerSavedPath({ nonce, path })) ok = true;
+    } catch {
+      return ok;
+    }
+  }
+  return ok;
+}

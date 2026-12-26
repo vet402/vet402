@@ -4,6 +4,7 @@
 import { hostname } from "node:os";
 import {
   acknowledgeAnswerOnLedger,
+  recordAnswerSavedPathOnLedger,
   emptySpendLedgerFile,
   finishPaymentIfUnchangedOnLedger,
   finishPaymentOnLedger,
@@ -525,6 +526,24 @@ export function createFileSpendLedger(options: CreateFileSpendLedgerOptions): Sp
           const ledger0 = await readLedgerOrThrow();
           const { ledger: ledger1 } = await loadRulesInsideLock(ledger0);
           const result = acknowledgeAnswerOnLedger(ledger1, input.nonce, input.nowMs ?? Date.now());
+          if (!result.ok) return false;
+          try {
+            await writeLedger(result.ledger, { finishing: true });
+          } catch {
+            return false;
+          }
+          return true;
+        });
+      } catch {
+        return false;
+      }
+    },
+    recordAnswerSavedPath: async (input) => {
+      try {
+        return await withLedgerLock(async () => {
+          const ledger0 = await readLedgerOrThrow();
+          const { ledger: ledger1 } = await loadRulesInsideLock(ledger0);
+          const result = recordAnswerSavedPathOnLedger(ledger1, input.nonce, input.path, input.nowMs ?? Date.now());
           if (!result.ok) return false;
           try {
             await writeLedger(result.ledger, { finishing: true });

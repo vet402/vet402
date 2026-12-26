@@ -662,7 +662,8 @@ async function payIfTrustedCore(input: PayIfTrustedInput, notes: string[]): Prom
   let paid: Awaited<ReturnType<typeof import("@vet402/sdk").payOrRefuse>>;
   try {
   const { payOrRefuse } = await import("@vet402/sdk");
-  paid = await payOrRefuse({
+  // Workspace SDK exposes holdUntilAcknowledged; the npm @vet402/sdk typings in this package can lag the monorepo.
+  const payOrRefuseInput = {
     payee: input.payee,
     resource,
     amountUsd: input.amountUsd,
@@ -675,6 +676,7 @@ async function payIfTrustedCore(input: PayIfTrustedInput, notes: string[]): Prom
     ...(input.paymentJournal === undefined ? {} : { paymentJournal: input.paymentJournal }),
     ...(input.allowRepeatPayment === true ? { allowRepeatPayment: true } : {}),
     ...(input.spendLedger === undefined ? {} : { spendLedger: input.spendLedger }),
+    holdUntilAcknowledged: true as const,
     maxResponseBytes: MAX_CONTENT_BYTES,
     responseBodyTimeoutMs: READ_LIMIT_MS,
     // 1.8 で正規化した id（凍結中の SDK が生の URL から作る id を使わせない）。
@@ -690,7 +692,8 @@ async function payIfTrustedCore(input: PayIfTrustedInput, notes: string[]): Prom
         ? { evidence: { ...input.policy.evidence, ...(input.graphApiKey ? { graphApiKey: input.graphApiKey } : {}) } }
         : {}),
     },
-  });
+  } as unknown as Parameters<typeof payOrRefuse>[0];
+  paid = await payOrRefuse(payOrRefuseInput);
   } catch (error) {
     if (wallet.signed()) {
       // SDK は署名の後に投げない。それでも投げた時は、お金が動いたかもしれないので、上限に数える結果として返す。

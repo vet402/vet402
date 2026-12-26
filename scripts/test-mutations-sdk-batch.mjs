@@ -11,6 +11,7 @@ import { fileURLToPath } from "node:url";
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
 const SDK_ROOT = join(ROOT, "packages/sdk");
+const MCP_ROOT = join(ROOT, "packages/mcp-server");
 const RUN_TIMEOUT_MS = 300_000;
 
 const MUTATIONS = [
@@ -78,6 +79,41 @@ const MUTATIONS = [
     replace: 'refused.error === "never"',
     test: "test/before-payment.test.mjs",
   },
+  {
+    id: "S09",
+    file: "packages/sdk/src/payment-guard.ts",
+    test: "test/answer-pending.test.mjs",
+    what: "印を付けない",
+    find: "const holdAck = ctx.holdUntilAcknowledged === true;",
+    replace: "const holdAck = /* MUTANT */ false;",
+  },
+  {
+    id: "S10",
+    file: "packages/sdk/src/payment-guard.ts",
+    test: "test/answer-pending.test.mjs",
+    what: "complete が journal 記録に印を付けない",
+    find: "...(holdAck ? { answerPending: true } : { answerPending: false }),",
+    replace: "...(holdAck ? { answerPending: false } : { answerPending: false }), /* MUTANT */",
+  },
+  {
+    id: "S11",
+    file: "packages/mcp-server/src/payment-answer-ack.ts",
+    test: "test/payment-answer-ack.test.mjs",
+    what: "取り消しでも印を外す",
+    find: "      });\n    }\n    return;\n  }\n  if (input.nonce !== null && input.paid) {",
+    replace:
+      "      });\n    }\n    try {\n      const { acknowledgePayment } = await import(\"../../sdk/dist/acknowledge-payment.js\");\n      if (input.nonce !== null) {\n        await acknowledgePayment({ nonce: input.nonce, paymentJournal: input.paymentJournal, spendLedger: input.spendLedger as never });\n      }\n    } catch {}\n    return;\n  }\n  if (input.nonce !== null && input.paid) {",
+    package: "mcp",
+  },
+  {
+    id: "S12",
+    file: "packages/sdk/src/spend-ledger.ts",
+    test: "test/spend-ledger.test.mjs",
+    what: "台帳の側だけ印を見ない",
+    find: "if (collision.state === \"settled\" && collision.delivered === true && collision.answerPending === true && !allowRepeatPayment) {",
+    replace:
+      "if (collision.state === \"settled\" && collision.delivered === true && /* MUTANT */ false && !allowRepeatPayment) {",
+  },
 ];
 
 function run(cmd, args, cwd) {
@@ -136,8 +172,18 @@ async function main() {
     }
     await writeFile(join(ROOT, mut.file), orig.replace(mut.find, mut.replace), "utf8");
     try {
-      const b = await run("npm", ["run", "build"], SDK_ROOT);
-      const t = b === 0 ? await run("node", ["--test", "--test-concurrency=2", mut.test], SDK_ROOT) : 1;
+      const pkgRoot = mut.package === "mcp" ? MCP_ROOT : SDK_ROOT;
+      const b = await run("npm", ["run", "build"], pkgRoot);
+      if (mut.package === "mcp") {
+        const sb = await run("npm", ["run", "build"], SDK_ROOT);
+        if (sb !== 0) {
+          console.error(`BUILD_FAILED ${mut.id}: sdk build failed`);
+          failed += 1;
+          continue;
+        }
+      }
+      const testCwd = mut.package === "mcp" ? MCP_ROOT : SDK_ROOT;
+      const t = b === 0 ? await run("node", ["--test", "--test-concurrency=2", mut.test], testCwd) : 1;
       if (b !== 0) {
         console.error(`BUILD_FAILED ${mut.id}: a mutant that does not build proves nothing`);
         failed += 1;

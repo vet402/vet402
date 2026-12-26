@@ -39,6 +39,8 @@ export declare function answerKind(input: {
     reasonCodes: readonly string[];
     contentTypeMismatch?: boolean;
 }): AnswerKind;
+/** When an earlier payment's answer never reached the MCP caller (stdio ack missing). */
+export declare function answerNotDeliveredSummary(url: string, savedPath?: string | null): string;
 /** One wording for what happened to the money, used by safe_pay and pay_if_trusted. */
 export declare function moneySummary(input: {
     state: ToolPaymentState;
