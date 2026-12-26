@@ -38,7 +38,7 @@ export const MCP_DOCS_FEED_FILTERS =
   "Filters: network (a chain id vet402 recognizes, for example eip155:8453 or solana). The network filter keeps rows whose network is that paid chain. Other filters: min_delivered (integer 0 through 100000), listed_in (bazaar, circle, mpp or operator) and cursor (continuation token). Any other query parameter returns 400.";
 
 export const MCP_DOCS_FEED_FIELD_URL =
-  "Listing URL. One row per URL, method and chain vet402 paid on in the window. When two catalogued listings share the same URL, method and paid chain, the feed has two rows and the counts add. When vet402 paid the same URL on several chains, add the counts of those rows. Take last_delivered_at_30d with its network, pay_to and tx from the row where it is newest.";
+  "Listing URL. One row per URL, method and chain vet402 paid on in the window. When two catalogued listings share the same URL, method and paid chain, the feed has two rows and the counts add. When vet402 paid the same URL on several chains, add paid_attempts_30d, delivered_30d and settled_not_delivered_30d of those rows. Take bazaar_payers_30d from one row, because it repeats on each. Take last_delivered_at_30d with its network, pay_to and tx from the row where it is newest.";
 export const MCP_DOCS_FEED_FIELD_METHOD = "HTTP method of the listing.";
 export const MCP_DOCS_FEED_FIELD_NETWORK =
   "CAIP-2 chain vet402 paid on for this row. Counts on the row use only purchases on this chain.";

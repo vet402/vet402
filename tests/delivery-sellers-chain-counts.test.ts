@@ -107,8 +107,8 @@ function mockRows(): DeliveryFeedRow[] {
     window_purchase_networks: ["eip155:8453", "eip155:42220"],
   };
   return [
-    { ...base, network: "eip155:8453", paid_attempts_30d: 1, delivered_30d: 1, last_attempt_at_30d: "2026-12-26T00:00:00.000Z", last_delivered_at_30d: "2026-12-26T00:00:00.000Z", last_delivered_network_30d: "eip155:8453" },
-    { ...base, network: "eip155:42220", paid_attempts_30d: 1, delivered_30d: 1, last_attempt_at_30d: "2026-11-19T00:00:00.000Z", last_delivered_at_30d: "2026-11-19T00:00:00.000Z", last_delivered_network_30d: "eip155:42220" },
+    { ...base, network: "eip155:8453", paid_attempts_30d: 1, delivered_30d: 1, last_attempt_at_30d: "2026-11-01T00:00:00.000Z", last_delivered_at_30d: "2026-11-01T00:00:00.000Z", last_delivered_network_30d: "eip155:8453" },
+    { ...base, network: "eip155:42220", paid_attempts_30d: 9, delivered_30d: 1, last_attempt_at_30d: "2026-12-20T00:00:00.000Z", last_delivered_at_30d: "2026-12-20T00:00:00.000Z", last_delivered_network_30d: "eip155:42220" },
   ];
 }
 
@@ -234,7 +234,7 @@ test("signed purchase without purchase_network does not count on the listing cha
   assert.equal(baseOnly.length, 1);
 });
 
-test("bazaar annotate picks stellar row when hinted and listing chain row is absent from fixture", () => {
+test("bazaar annotate picks the latest chain when the listing chain has no row, with or without a hint", () => {
   const base = {
     endpoint_id: "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa",
     url: "https://bazaar.example/r",
@@ -272,10 +272,12 @@ test("bazaar annotate picks stellar row when hinted and listing chain row is abs
     },
   ];
   const snap = { as_of: "2026-12-26T00:00:00.000Z", rows };
-  const hit = lookupBazaarDeliveryInSnapshot(snap, "https://bazaar.example/r", "GET", "stellar:pubnet");
-  assert.ok(hit?.delivery);
-  assert.equal(hit!.delivery!.paidAttempts30d, 1);
-  assert.equal(hit!.delivery!.network, "stellar:pubnet");
+  for (const hint of [undefined, "stellar:pubnet"]) {
+    const hit = lookupBazaarDeliveryInSnapshot(snap, "https://bazaar.example/r", "GET", hint);
+    assert.ok(hit?.delivery);
+    assert.equal(hit!.delivery!.paidAttempts30d, 1);
+    assert.equal(hit!.delivery!.network, "stellar:pubnet", hint ?? "no hint: latest attempt");
+  }
 });
 
 test("lastDeliveredPurchaseOf stays on the chain-filtered purchase set", () => {

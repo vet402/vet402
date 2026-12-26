@@ -92,6 +92,9 @@ if (!TEST_DB) {
       .reduce((n, r) => n + r.paid_attempts_30d, 0);
     assert.equal(acmePaid, 2);
     assert.equal(byNet.get("eip155:42220")!.last_delivered_pay_to_30d, "0xcelo-payto");
+    const allows = (net: string) => byNet.get(net)!.policy_allows;
+    assert.ok(allows("eip155:42220").some((a) => a.network === "eip155:42220" && a.pay_to === "0xcelo-payto"));
+    assert.ok(!allows("eip155:8453").some((a) => a.pay_to === "0xcelo-payto" || a.network === "eip155:42220"));
     assert.notEqual(byNet.get("eip155:8453")!.last_delivered_tx_30d, byNet.get("eip155:42220")!.last_delivered_tx_30d);
     const paidSum = rows.reduce((n, r) => n + r.paid_attempts_30d, 0);
     assert.equal(paidSum, 6);

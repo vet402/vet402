@@ -693,7 +693,7 @@ test("pickDeliveryRow returns the Base row when Celo and Base rows share an endp
   assert.equal(hit?.paid_attempts_30d, 1);
 });
 
-test("本番の読み手: 本線（accepts[0]）以外のチェーンの購入も、sellers.json と同じく window_purchase_networks で行を選ぶ", async () => {
+test("本番の読み手: 本線（accepts[0]）以外のチェーンの購入も、sellers.json と同じく 行の network が払ったチェーンと一致する行を返す", async () => {
   const { pickDeliveryRow } = await import("@/lib/after-pay/deps");
   const got = pickDeliveryRow([CITE_ROW as never], { url: CITE, method: "POST", network: XLM, endpointId: null }) as { endpoint_id: string } | null;
   assert.equal(got?.endpoint_id, CITE_ROW.endpoint_id);

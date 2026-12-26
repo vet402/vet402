@@ -108,7 +108,7 @@ export const FOR_TYPE_PAGES: Record<ForTypeSlug, ForTypePage> = {
     description:
       "Marketplace and facilitator operators read GET /api/v1/delivery/sellers.json for per-chain delivery rows vet402 measured in the last 30 days.",
     h1: "For operators",
-    lead: "Read GET /api/v1/delivery/sellers.json to see which listings delivered in the last 30 days.",
+    lead: "Read GET /api/v1/delivery/sellers.json to see which listings delivered in the last 30 days, per chain vet402 paid on.",
     codeLabel: "GET /api/v1/delivery/sellers.json",
     code: `curl -s '${SITE_URL}/api/v1/delivery/sellers.json?min_delivered=1'`,
   },
