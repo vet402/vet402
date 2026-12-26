@@ -269,6 +269,93 @@ export default async function LegalNoticePage() {
                 </dd>
               </div>
             )}
+            <div id="seller-plan-pro-usdc">
+              <dt className="text-brand-deep">Seller plan and Pro paid in USDC</dt>
+              <dd className="mt-1 space-y-2">
+                <p>
+                  Seller plan: 29, 99 or 299 USDC for 30 days for one host. The price depends on the Base USDC paid
+                  to that host in the last 30 days, and the plan page shows the price before you pay. The plan has
+                  that host&apos;s re-test requests read first, and it queues a paid test about once a week while the
+                  public record shows no purchase of that host from the last seven days.
+                </p>
+                <p>
+                  <strong>Pro paid in USDC.</strong> 49 USDC for 30 days.
+                </p>
+                <p>
+                  <strong>Payment.</strong> USDC on Base, sent in one payment that your wallet signs.{" "}
+                  <strong>When the service is provided.</strong> each payment buys one block of 30 days. The plan
+                  turns on when vet402 confirms the payment on the chain, and the block starts at that moment. If
+                  an earlier block for the same host or the same Pro key is still running at that moment, the new
+                  block starts when the earlier one ends. <strong>Renewal.</strong> neither renews by itself, so
+                  there is nothing to cancel.
+                </p>
+                <p>
+                  <strong>Refunds.</strong> a payment is not refunded once vet402 has confirmed it on the chain,
+                  except in the cases below or where the law requires a refund.
+                </p>
+                <ul className="list-disc space-y-1 pl-5">
+                  <li>
+                    You paid and the plan did not turn on. You choose one of two. A person at vet402 turns it on,
+                    and the 30 days of that payment start at the moment the person turns it on, or when an earlier
+                    block for the same host or the same Pro key ends if that is later. Or vet402 returns the full
+                    amount of that payment, and the dates of every other block stay as they are.
+                  </li>
+                  <li>
+                    You paid more than once for the same host or the same Pro key when you meant to pay once.
+                    vet402 returns each extra payment and takes back its block of 30 days.
+                  </li>
+                  <li>
+                    vet402 ends the plan early. For each payment, vet402 returns the amount of that payment
+                    multiplied by the number of full days left in its block and divided by 30, with any fraction
+                    below 0.000001 USDC dropped. A block that has not started is returned in full. If you stop
+                    using the plan early yourself, nothing is returned.
+                  </li>
+                </ul>
+                <p>
+                  To ask for a refund, email{" "}
+                  <a className="doc-link" href={SUPPORT_MAILTO}>
+                    {SUPPORT_EMAIL}
+                  </a>{" "}
+                  with the transaction hash. A person reads the request and sends the refund within 14 days of your
+                  email, in USDC on Base, to the wallet that paid.
+                </p>
+              </dd>
+            </div>
+            <div id="paid-calls-without-subscription">
+              <dt className="text-brand-deep">Paid calls without a subscription</dt>
+              <dd className="mt-1 space-y-2">
+                <p>
+                  <strong>Price.</strong> seller check, 0.002 USDC per call. Seller search, 0.002 USDC per call. RWA
+                  facts record, 0.01 USDC per call. The 402 answer shows the price before you sign, and that price is
+                  the one that applies.
+                </p>
+                <p>
+                  <strong>Payment.</strong> USDC on Base over x402. The seller check can also be paid in USDC on
+                  Solana over MPP.
+                </p>
+                <p>
+                  <strong>When the service is provided.</strong> the answer to the call is the service, and it comes
+                  back in the same response.
+                </p>
+                <p>
+                  <strong>Refunds.</strong> For payments on Base over x402, vet402 takes the payment only when it
+                  has an answer to give, and a call that ends without one is not charged. If you were charged on Base
+                  and the answer did not reach you, send the same signed request again: it returns the answer and is
+                  not charged a second time. If that does not work, email{" "}
+                  <a className="doc-link" href={SUPPORT_MAILTO}>
+                    {SUPPORT_EMAIL}
+                  </a>{" "}
+                  with the transaction hash, and vet402 returns the payment. For payments on Solana over MPP, you can
+                  pay before the call, so a call that ends without an answer can already be paid. If you paid on
+                  Solana and got no answer, email{" "}
+                  <a className="doc-link" href={SUPPORT_MAILTO}>
+                    {SUPPORT_EMAIL}
+                  </a>{" "}
+                  with the transaction signature, and vet402 returns the payment. A payment whose answer you received
+                  is not refunded, except where the law requires it.
+                </p>
+              </dd>
+            </div>
             {/* 2026-12-09: 有料の優先測り直し（x402・USDC）の表示。値段は priority-retest-price.ts の定数、返金は terms §17。 */}
             <div id="priority-re-measure">
               <dt className="text-brand-deep">Paid priority re-measure</dt>

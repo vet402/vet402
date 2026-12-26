@@ -141,11 +141,16 @@ export function PricingPageDetails() {
 
       <section className="space-y-2" aria-labelledby="pricing-integrity">
         <h2 id="pricing-integrity" className="sec-head">
-          Measurement is not for sale
+          A result is not for sale
         </h2>
         <p className="doc-p">
-          Paid tiers raise the monthly keyed-call cap and the webhook and watchlist caps, and add score history. They do not change how vet402 measures sellers, how often vet402 buys
-          on the public record, or how results are published or corrected. See the{" "}
+          Pro and Scale raise the monthly keyed-call cap and the webhook and watchlist caps, and add score
+          history. They do not change how vet402 measures sellers, how often vet402 buys on the public
+          record, or how results are published or corrected. A seller plan is a separate purchase for one
+          host, and it does change how often: that host&apos;s re-test requests are read first, and vet402
+          queues a paid test about once a week while the public record shows no purchase of that host from
+          the last seven days. It does not change the rules, the verdict, or whether a result is published.
+          See the{" "}
           <Link href="/integrity" className="doc-link">
             Integrity Terms
           </Link>

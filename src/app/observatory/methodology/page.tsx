@@ -1516,9 +1516,8 @@ export default async function ObservatoryMethodologyPage() {
           differs, and the list is named there rather than left implicit. Three more paths in section 6
           change when a listing is bought: a seller&apos;s free request for a one-time re-purchase, a paid
           priority re-measure ({priorityRetestPriceLabel()}), and the long-wait run described in section 2. They
-          use the same pipeline, gates and publication rules. No operator gets a
-          different measurement, a suppressed result, or a softer word for the same finding, and
-          that is what partners are told they cannot buy. These observatory pages publish facts with reason
+          use the same pipeline, gates and publication rules.           No operator gets a different judgment, a suppressed result, or a softer word for the same
+          finding, and that is what partners are told they cannot buy. These observatory pages publish facts with reason
           codes and timestamps; they do not publish composite scores, rankings, or evaluative
           language about any operator.
           Corrections follow the site-wide{" "}

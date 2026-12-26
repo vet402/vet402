@@ -306,10 +306,13 @@ export type SellerPlanQuote = {
   windowEnd: string;
 };
 
+const SELLER_PLAN_402_LEGAL_LINKS =
+  " Terms: https://vet402.com/legal/terms. Refunds: https://vet402.com/legal/notice.";
 const CATALOG_DESCRIPTION =
-  `30 days of the vet402 seller plan for one host. vet402 sets the price from Base USDC paid to that host in the last 30 days. No automatic renewal. ${EOA_ONLY_SHORT} ${sellerPlanClientCapNote()}`;
+  `30 days of the vet402 seller plan for one host. vet402 sets the price from Base USDC paid to that host in the last 30 days. No automatic renewal. ${EOA_ONLY_SHORT} ${sellerPlanClientCapNote()}.${SELLER_PLAN_402_LEGAL_LINKS}`;
 const HOST_DESCRIPTION =
-  `30 days of the vet402 seller plan for the host in this URL. vet402 sets the price from Base USDC paid to that host in the last 30 days. No automatic renewal. ${EOA_ONLY_SHORT} ${sellerPlanClientCapNote()}`;
+  `30 days of the vet402 seller plan for the host in this URL. vet402 sets the price from Base USDC paid to that host in the last 30 days. No automatic renewal. ${EOA_ONLY_SHORT} ${sellerPlanClientCapNote()}.${SELLER_PLAN_402_LEGAL_LINKS}`;
+export { SELLER_PLAN_402_LEGAL_LINKS, CATALOG_DESCRIPTION, HOST_DESCRIPTION };
 
 function challengeBody(host: string | null, quote: SellerPlanQuote | null, error?: string) {
   if (host && !quote) throw new Error("seller_plan_quote_missing");

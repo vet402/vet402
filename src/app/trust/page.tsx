@@ -15,7 +15,7 @@ import {
   TRUST_LICENSE_MIT_HREF,
   TRUST_METADATA_DESCRIPTION,
   TRUST_METADATA_TITLE,
-  TRUST_NEUTRALITY_BULLETS,
+  TRUST_NEUTRALITY_BODY,
   TRUST_NEUTRALITY_TITLE,
   TRUST_PATH,
   TRUST_SECTION_LINKS,
@@ -102,15 +102,11 @@ export default async function TrustPage() {
           <h2 id="trust-neutrality" className="font-[family-name:var(--font-display)] text-[1.0625rem] font-semibold text-brand-deep">
             {TRUST_NEUTRALITY_TITLE}
           </h2>
-          <ul className="list-disc space-y-2 pl-5 text-brand">
-            {TRUST_NEUTRALITY_BULLETS.map((line) => (
-              <li key={line}>{line}</li>
-            ))}
-            <li>
-              ALLOW, WARN and BLOCK follow the published decision rules ({rulesVersion}), which is separate from the
-              methodology version above.
-            </li>
-          </ul>
+          <p className="text-brand">{TRUST_NEUTRALITY_BODY}</p>
+          <p className="text-brand">
+            ALLOW, WARN and BLOCK follow the published decision rules ({rulesVersion}), which is separate from the
+            methodology version above.
+          </p>
         </section>
 
         <section className="space-y-2 border-t border-hair pt-6" aria-labelledby="trust-contact">

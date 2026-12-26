@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { buttonClass } from "@/components/ui/Button";
 import { sendSiteEvent } from "@/lib/analytics";
@@ -603,6 +604,17 @@ export default function SellerPlanBrowserPay({ host }: Props) {
                   Price for 30 days on Base: <strong>{priceLine}</strong>
                 </p>
               ) : null}
+              <p className="mb-2 text-sm">
+                By paying you agree to the{" "}
+                <Link href="/legal/terms" className="doc-link">
+                  Terms
+                </Link>
+                . Price, start date and refunds are on the{" "}
+                <Link href="/legal/notice#commercial-transactions" className="doc-link">
+                  Legal Notice
+                </Link>
+                .
+              </p>
               <button type="button" className={buttonClass()} disabled={busy || !account || !quotedAtomic || statusUnknown || signatureHeld || proofReissueRequired} onClick={() => void pay()}>
                 Sign payment on Base
               </button>
