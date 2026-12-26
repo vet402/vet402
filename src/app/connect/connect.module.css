@@ -243,19 +243,23 @@
   font-size: 0.8125rem;
 }
 
+/* The button sits beside the code, so it never covers a command that is wider than the box. */
 .codeWrap {
-  position: relative;
+  display: flex;
+  align-items: flex-start;
+  border: 1px solid var(--line);
+  background: var(--surface);
 }
 
 .code {
+  flex: 1 1 auto;
+  min-width: 0;
   margin: 0;
   min-height: 48px;
   max-width: 100%;
-  padding: 12px 56px 12px 12px;
+  padding: 12px;
   overflow-x: auto;
   overflow-y: hidden;
-  border: 1px solid var(--line);
-  background: var(--surface);
   color: var(--ink);
   font-family: var(--font-mono), ui-monospace, SFMono-Regular, Menlo, monospace;
   font-size: 12px;
@@ -286,10 +290,7 @@
 }
 
 .copy {
-  position: absolute;
-  top: 1px;
-  right: 1px;
-  z-index: 1;
+  flex: none;
   display: flex;
   align-items: center;
   justify-content: center;

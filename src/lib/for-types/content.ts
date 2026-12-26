@@ -53,7 +53,7 @@ export const FOR_TYPE_PAGES: Record<ForTypeSlug, ForTypePage> = {
         id: "answer",
         heading: "What check returns",
         paragraphs: [
-          "check from the vet402 package returns a recommendation (ALLOW, WARN or BLOCK) with its reason codes and the terms vet402 paid (verifiedTerms: payee, network, price), or UNKNOWN with a reason such as not_found, url_not_on_record or stale.",
+          "check from the vet402 package returns a recommendation (ALLOW, WARN or BLOCK) with its reason codes and the terms vet402 paid (verifiedTerms: pay_to, network, price), or UNKNOWN with a reason such as not_found, url_not_on_record or stale.",
           "Decide what UNKNOWN means for your agent before it ships. A common rule is to stop on BLOCK, log WARN with its reason codes, and treat UNKNOWN as unverified rather than as safe. The delivery counts for the last 30 days are in the JSON from GET /api/v1/check and the MCP tool below.",
         ],
       },

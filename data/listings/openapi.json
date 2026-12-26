@@ -18977,7 +18977,7 @@
     },
     "/api/v1/rwa/paid/facts/{address}": {
       "get": {
-        "description": "docs/rwa/SPEC.md patch 017. Returns exactly what getRwaFacts returns,\nat 60 requests/min/IP instead of 10. The free route is unchanged.\nPaying does not jump the queue: one reconstruction at a time per\ninstance is shared with the free route and the /rwa page.\nWithout a `PAYMENT-SIGNATURE` header the answer is 402 with\n`PAYMENT-REQUIRED` (base64 JSON, also the body): scheme `exact`,\nnetwork `eip155:4663`, asset USDG\n`0x5fc5360D0400a0Fd4f2af552ADD042D716F1d168`, amount `10000`\n(0.01 USDG), `assetTransferMethod: permit2`, payTo\n`0x6777E11fB0A7917b8110B7dab9188AA3F6D23986`, facilitator Dexter.\nWith the header: the terms and the Permit2 signature are checked\nlocally, the payment is verified at the facilitator, the record is\nbuilt, and only then settled. 404, 422 and 503 carry `charged: false`.\nSend the same signature to the same URL again if the answer did not arrive.\nIt is settled at most once, and the resend returns the record with\n`X-Payment-Status: already_settled` until 24 hours after the signature\nexpires, up to 10 times for each caller IP. After that the answer is 410\n`resend_window_over` or 429 `resend_limit_reached`, with no new payment\nterms. When settle has no clear result, the server reads the chain. If the payment is\nthere, the record is returned. If the chain cannot tell yet, the answer is\n202 `payment_unconfirmed` with `charged: \"unknown\"` and `retry_after`,\nwithout new payment terms. Do not sign a new payment then. The same\nsignature on another address is 409 `payment_bound_to_another_request`.\n`X-Payment-Status: settled` comes with `PAYMENT-RESPONSE` (base64 JSON\nwith the tx hash); `X-Payment-Status: unknown` means the facilitator\ndid not give a clear answer and the payment may or may not have moved.\n\nTwo steps before the first payment in USDG. First, send one approve\ntransaction to the USDG contract with spender\n0x000000000022D473030F116dDEE9F6B43aC78BA3 (Permit2). It needs a little ETH\non Robinhood Chain for gas. An allowance of 1 USDG covers 100 calls. Second,\nadd USDG to spendControls.allowedAssets, because the x402Client in\n@x402/core (used by @x402/fetch) signs only for the assets in its own\ndefault list until another asset is added. Pay from an externally owned\naccount (EOA). Contract wallets such as Safe are not accepted. An EOA with\nan EIP-7702 delegation can pay when its own key signs and the delegate\ncontract accepts that signature.\n\n```ts\nimport { createWalletClient, erc20Abi, http } from \"viem\";\n\nconst wallet = createWalletClient({ account, transport: http(\"https://rpc.mainnet.chain.robinhood.com\") });\nconst hash = await wallet.writeContract({\n  chain: null,\n  address: \"0x5fc5360D0400a0Fd4f2af552ADD042D716F1d168\", // USDG\n  abi: erc20Abi,\n  functionName: \"approve\",\n  args: [\"0x000000000022D473030F116dDEE9F6B43aC78BA3\", 1_000_000n], // Permit2, 1 USDG\n});\n```\n\n```ts\nimport { wrapFetchWithPaymentFromConfig } from \"@x402/fetch\";\nimport { ExactEvmScheme } from \"@x402/evm/exact/client\";\n\nconst fetchWithPayment = wrapFetchWithPaymentFromConfig(fetch, {\n  schemes: [{ network: \"eip155:4663\", client: new ExactEvmScheme(account) }],\n  spendControls: {\n    allowedAssets: [{ network: \"eip155:4663\", asset: \"0x5fc5360D0400a0Fd4f2af552ADD042D716F1d168\", maxAmountPerPayment: \"10000\" }],\n  },\n});\n\nconst res = await fetchWithPayment(\"https://vet402.com/api/v1/rwa/paid/facts/0xE9B08727131E34010b34006c660D4c1B436EC25f\");\n```\n",
+        "description": "docs/rwa/SPEC.md patch 017. The USDG payment lane on Robinhood Chain is closed\nas of 2026-12-26. Each request, with or without `PAYMENT-SIGNATURE`, answers\nHTTP 503 with `error` `payment_lane_closed`, `charged` false, `pay_instead`\npointing at getRwaFactsPaidBase for the same `{address}` with `chain=4663`,\nand a `detail` sentence. No 402 and no `PAYMENT-REQUIRED`. The facilitator and\nchain are not called. HTTP 400 `invalid_address` and rate limits are unchanged.\n\nThe same reconstruction JSON is sold in USDC on Base at `pay_instead`.\n",
         "operationId": "getRwaFactsPaid",
         "parameters": [
           {
@@ -19000,42 +19000,18 @@
           }
         ],
         "responses": {
-          "200": {
-            "description": "The reconstruction (same body as getRwaFacts). X-Payment-Status is `settled` (with PAYMENT-RESPONSE), `already_settled` on a resend, or `unknown`."
-          },
-          "202": {
-            "description": "payment_unconfirmed. The payment may have moved and the chain cannot tell yet. Send the same signature again after `Retry-After`. Do not pay again."
-          },
           "400": {
             "description": "invalid_address"
           },
-          "402": {
-            "description": "Payment required, or refused (the reason is in `error`), or refused by the facilitator before the payment was sent to the chain (charged false, with `detail` when there is a next step)."
-          },
-          "404": {
-            "description": "no_stock_token_activity (not charged)"
-          },
-          "409": {
-            "description": "payment_bound_to_another_request, or authorization_conflict (another signature with the same wallet and nonce). No record."
-          },
-          "410": {
-            "description": "resend_window_over. The payment is made, and more than 24 hours have passed since the signature expired. No new payment terms."
-          },
-          "422": {
-            "description": "`wallet_too_large` (not charged, never settled): the same body as\ngetRwaFacts's 422 (`held`, `held_tokens`, `limit`, `detail`) plus\n`charged: false`. Not rebuilt.\n"
-          },
           "429": {
-            "description": "rate_limited, or resend_limit_reached (the payment is made, and this caller has received the record 10 times)"
-          },
-          "502": {
-            "description": "facilitator_unavailable at verify (not charged)"
+            "description": "rate_limited"
           },
           "503": {
-            "description": "too_busy, feed_unavailable or too_slow_retry, with Retry-After (not charged). temporarily_unavailable has charged unknown when the payment records could not be read."
+            "description": "`payment_lane_closed`. `charged` is false, and `pay_instead` is the USDC route on Base for the same address."
           }
         },
         "security": [],
-        "summary": "The same facts JSON, paid per call over x402 v2 in USDG on Robinhood Chain",
+        "summary": "The same facts JSON (USDG lane on Robinhood Chain closed since 2026-12-26)",
         "tags": [
           "RWA"
         ]
