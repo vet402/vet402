@@ -1564,8 +1564,9 @@ paths:
 
         Every row is a purchase vet402 made with its own wallets, so the
         rates describe vet402's own purchases, not every buyer of the seller.
-        This file does not list the purchases named by `last_delivered_tx_30d` on
-        `GET /api/v1/delivery/sellers.json`, so a sellers.json tx can be missing here.
+        Purchases copied from the public delivery ledger are left out of this file.
+        `last_delivered_tx_30d` on `GET /api/v1/delivery/sellers.json` can name one of
+        those, so a transaction shown there can be missing here.
         Response headers since 2026-11-16: `x-vet402-buyer` (always `vet402`),
         `x-vet402-as-of` (the latest `attempted_at` among the rows in the
         file, in UTC, blank when the file has no rows) and
@@ -1817,8 +1818,8 @@ paths:
         Any other query returns 400. 30 requests per minute per IP. Process cache 300 seconds.
         CDN `Cache-Control`: `public, s-maxage=300, stale-while-revalidate=600`.
         `last_delivered_tx_30d` on a row can name a purchase copied from the public delivery
-        ledger snapshot. That purchase is not listed in `GET /api/v1/observatory/delivery.csv`,
-        so a tx in sellers.json can be absent from delivery.csv.
+        ledger. `GET /api/v1/observatory/delivery.csv` leaves those purchases out, so a
+        transaction shown here can be missing there.
       security: []
       parameters:
         - in: query
@@ -3184,7 +3185,8 @@ paths:
         `payment_requirements.network`) selects the listing the same way as
         `GET /api/v1/check?network=`. When no listing is active on that chain,
         `recommendation` is null and `network_unmatched` is true, with
-        `delivered_on_network` when vet402 has a settled purchase on that chain at the URL.
+        `delivered_on_network` naming the newest delivered purchase vet402 made there, or
+        null when there is none.
         An unrecognized `network` or `payment_requirements.network` on an item answers
         `error: invalid_network` on that index, the same rule as `GET /api/v1/check?network=`
         for an unknown chain. Those elements do not consume quota.
@@ -3268,7 +3270,10 @@ paths:
                             as_of: { type: string }
                             record_url: { type: string, nullable: true }
                             network_unmatched: { type: boolean }
-                            delivered_on_network: { type: string, nullable: true }
+                            delivered_on_network:
+                              nullable: true
+                              allOf:
+                                - $ref: "#/components/schemas/DeliveredOnNetwork"
                             terms_match:
                               type: string
                               enum: [match, payto_unverified, amount_above_verified, network_unverified, evidence_unavailable, resource_uncatalogued]
