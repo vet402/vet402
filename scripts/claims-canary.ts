@@ -4,9 +4,9 @@
 //
 //   npm run claims:canary
 //
-// 読み取りのみ（GET だけ・キーの要らない面だけ）。落ちた主張があれば exit 1。
-// VET402_MONITOR_API_KEY があれば、vet402 自身の /api/v1/ にだけ付ける（鍵なしの日の無料枠を使い切ると 402 になり、
-// 主張が偽に見えるため）。無ければ鍵なしで読む。
+// 読み取りのみ（GET だけ）。落ちた主張があれば exit 1。
+// VET402_MONITOR_API_KEY があれば、vet402 自身の /api/v1/ にだけ付ける（src/lib/claims/fetch-json.ts）。鍵なしの日の
+// 無料枠を使い切ると 402 になり、主張が偽に見えるため。無ければ鍵なしで読む。
 //
 // なぜ在るか: 2026-08-13 の LP は「probed daily」と書き、2026-08-20 に
 // /observatory/state が同じサイトへ 18.8% を出した。矛盾は 20 日間公開され、
@@ -18,35 +18,12 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { parseRegistry } from "../src/lib/claims/yaml";
 import { runClaimChecks } from "../src/lib/claims/canary";
-import { canaryApiHeaders, monitorApiKey } from "../src/lib/surface-canary/api-auth";
-
-const BASE = "https://vet402.com";
-// 冷えた時の /accuracy の実測が 35 秒（2026-12-26）。
-const TIMEOUT_MS = 60_000;
-
-async function fetchJson(url: string): Promise<unknown> {
-  const res = await fetch(url, {
-    method: "GET",
-    redirect: "follow",
-    headers: {
-      accept: "application/json",
-      "user-agent": "vet402-claims-canary",
-      ...canaryApiHeaders(url, BASE, monitorApiKey()),
-    },
-    signal: AbortSignal.timeout(TIMEOUT_MS),
-  });
-  if (!res.ok) throw new Error(`HTTP ${res.status} ${res.statusText}`);
-  const text = await res.text();
-  try {
-    return JSON.parse(text);
-  } catch {
-    throw new Error(`not JSON (${res.headers.get("content-type") ?? "no content-type"}, ${text.length} bytes)`);
-  }
-}
+import { fetchClaimJson } from "../src/lib/claims/fetch-json";
+import { monitorApiKey } from "../src/lib/surface-canary/api-auth";
 
 async function main() {
   const registry = parseRegistry(readFileSync(join(process.cwd(), "docs/claims.yaml"), "utf8"));
-  const report = await runClaimChecks(registry.claims, fetchJson);
+  const report = await runClaimChecks(registry.claims, (url) => fetchClaimJson(url, monitorApiKey()));
 
   const unverifiable = registry.claims.filter((c) => c.check === null).length;
   console.log(JSON.stringify(report, null, 2));

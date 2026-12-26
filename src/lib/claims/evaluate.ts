@@ -48,8 +48,8 @@ export function evaluateAssertion(expr: string, data: unknown): EvalResult {
   if (share) {
     if (op !== "<" && op !== "<=" && op !== ">" && op !== ">=") throw new Error(`unsupported assertion expression: ${expr}`);
     const whole = readPath(data, share[2]);
-    // 分母が無い・0 以下・数でないときは、割合が言えないので偽。
-    if (typeof actual !== "number" || typeof whole !== "number" || !(whole > 0)) return { ok: false, actual, expected };
+    // 分母が無い・0 以下・数でないとき、分子が負か数でないときは、割合が言えないので偽。
+    if (typeof actual !== "number" || !(actual >= 0) || typeof whole !== "number" || !(whole > 0)) return { ok: false, actual, expected };
     return { ok: compare(op, actual * 100, Number(share[1]) * whole), actual: `${actual} of ${whole}`, expected };
   }
   const want = parseLiteral(rawLiteral);

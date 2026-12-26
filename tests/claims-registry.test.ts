@@ -26,6 +26,9 @@ import { extractAssertions, ASSERTIVE_TERMS } from "@/lib/claims/extract";
 import { parseRegistry } from "@/lib/claims/yaml";
 import { evaluateAssertion } from "@/lib/claims/evaluate";
 import { CANARY_CONCURRENCY, runClaimChecks } from "@/lib/claims/canary";
+import { createServer } from "node:http";
+import type { AddressInfo } from "node:net";
+import { fetchClaimJson } from "../src/lib/claims/fetch-json";
 
 const ROOT = process.cwd();
 const read = (rel: string) => readFileSync(join(ROOT, rel), "utf8");
@@ -442,11 +445,43 @@ test("canary reads at most CANARY_CONCURRENCY urls at a time", async () => {
   assert.equal(most, CANARY_CONCURRENCY);
 });
 
-test("claims:canary sends the monitoring key only through canaryApiHeaders", () => {
+test("the canary's read puts the monitoring key only on vet402's /api/v1/ and never follows a redirect", async () => {
+  const seen: Array<[string, string | null]> = [];
+  const real = globalThis.fetch;
+  globalThis.fetch = (async (url: string, init: RequestInit) => {
+    seen.push([url, new Headers(init.headers).get("authorization")]);
+    assert.equal(init.redirect, "error");
+    return new Response("{}");
+  }) as typeof fetch;
+  const urls = ["https://vet402.com/api/v1/x", "https://vet402.com/api/health", "https://example.test/api/v1/x"];
+  try {
+    for (const u of urls) await fetchClaimJson(u, "k-test");
+    await fetchClaimJson(urls[0], undefined);
+  } finally {
+    globalThis.fetch = real;
+  }
+  assert.deepEqual(seen, [[urls[0], "Bearer k-test"], [urls[1], null], [urls[2], null], [urls[0], null]]);
+  // The script has no other way to read a URL or to hold the key.
   const src = read("scripts/claims-canary.ts");
-  assert.ok(src.includes("...canaryApiHeaders(url, BASE, monitorApiKey()),"));
-  assert.ok(src.includes('const BASE = "https://vet402.com";'));
-  assert.equal(/authorization|process\.env/i.test(src), false);
+  assert.ok(src.includes("fetchClaimJson(url, monitorApiKey())"));
+  assert.doesNotMatch(src, /[^.\w]fetch\(|authorization|process\.env/i);
+});
+
+test("a redirected claim url fails as unread, with nothing sent on", async () => {
+  let reached = 0;
+  const srv = createServer((req, res) => {
+    if (req.url === "/collect") reached++;
+    res.writeHead(req.url === "/collect" ? 200 : 302, { location: "/collect" });
+    res.end("{}");
+  });
+  await new Promise<void>((r) => srv.listen(0, "127.0.0.1", r));
+  try {
+    const { port } = srv.address() as AddressInfo;
+    await assert.rejects(fetchClaimJson(`http://127.0.0.1:${port}/api/v1/x`, "k-test"));
+    assert.equal(reached, 0);
+  } finally {
+    srv.close();
+  }
 });
 
 // ---------- 4. 登録簿そのものの規律 ----------
