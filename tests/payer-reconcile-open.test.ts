@@ -9,7 +9,11 @@ import {
   type LoadExternalLedger,
   type PayerReconcileHistoryLoad,
 } from "@/lib/settlements/payer-reconcile";
-import { loadPayerReconcileReviewedTxs, REVIEWED_LIST_UNREADABLE } from "@/lib/settlements/payer-reconcile-explained";
+import {
+  isReviewedTx,
+  loadPayerReconcileReviewedTxs,
+  REVIEWED_LIST_UNREADABLE,
+} from "@/lib/settlements/payer-reconcile-explained";
 import { payerOutgoingOk } from "@/lib/settlements/payer-outgoing-readers";
 import type { OwnWalletContext } from "@/lib/settlements/own-wallets";
 
@@ -372,4 +376,264 @@ test("openUnrecordedKey: Solana は大小を維持", () => {
   const k1 = openUnrecordedKey("solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp", "SoPayer", sig);
   const k2 = openUnrecordedKey("solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp", "SoPayer", sig.toLowerCase());
   assert.notEqual(k1, k2);
+});
+
+test("Stellar 大小は openUnrecordedKey で同一視", () => {
+  assert.equal(
+    openUnrecordedKey(STELLAR, PAYER, TX_REVIEWED),
+    openUnrecordedKey(STELLAR, PAYER, TX_REVIEWED.toUpperCase()),
+  );
+});
+
+test("説明済みの大小は openUnrecordedKey と同じ", () => {
+  const upper = TX_REVIEWED.toUpperCase();
+  const reviewed = loadPayerReconcileReviewedTxs(
+    reviewedEnv([
+      { network: STELLAR, tx: TX_REVIEWED, reason: "case", reviewedAt: "2026-12-01T00:00:00.000Z" },
+    ]),
+  );
+  const folded =
+    openUnrecordedKey(STELLAR, PAYER, TX_REVIEWED) === openUnrecordedKey(STELLAR, PAYER, upper);
+  assert.equal(isReviewedTx(reviewed, STELLAR, upper), folded);
+});
+
+test("説明済み Solana は trim して鍵にする", () => {
+  const sig = "5Kd3NBUJKP4kD87vTss9HDqH8kBWcNnpr6nYgKxFG7wz".padEnd(87, "x");
+  const reviewed = loadPayerReconcileReviewedTxs(
+    reviewedEnv([
+      {
+        network: "solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp",
+        tx: `${sig}\n`,
+        reason: "trim",
+        reviewedAt: "2026-12-01T00:00:00.000Z",
+      },
+    ]),
+  );
+  assert.equal(
+    isReviewedTx(reviewed, "solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp", sig),
+    true,
+  );
+});
+
+test("DB 無しで loadHistory 既定 → history_unreadable・ok:false", async () => {
+  const result = await runPayerReconcile({
+    persistRun: noopPersist,
+    deadlineAt: FAR,
+    loadNetworks: async () => [{ network: STELLAR, payer: PAYER }],
+    loadTxHashes: async () => new Set(),
+    readOutgoing: async () => payerOutgoingOk([]),
+    ownWallets: emptyOwn,
+  });
+  assert.equal(result.historyLoadFailed, true);
+  assert.equal(result.historyLoadReason, "history_unreadable");
+  assert.equal(result.ok, false);
+  assert.equal(result.totalUnrecorded, 0);
+  const blob = JSON.stringify(result);
+  assert.ok(!blob.includes("postgres"));
+  assert.ok(!blob.includes("SQL"));
+});
+
+test("履歴読みの理由に例外文を出さない", async () => {
+  const result = await runPayerReconcile({
+    persistRun: noopPersist,
+    deadlineAt: FAR,
+    loadHistory: async () => ({ ok: false, reason: "history_unreadable" }),
+    loadNetworks: async () => [{ network: STELLAR, payer: PAYER }],
+    loadTxHashes: async () => new Set(),
+    readOutgoing: async () => payerOutgoingOk([stellarTransfer(TX_OPEN)]),
+    ownWallets: emptyOwn,
+  });
+  assert.equal(result.historyLoadReason, "history_unreadable");
+  assert.ok(!JSON.stringify(result).includes("Error"));
+});
+
+test("matrix: 窓の中・購入台帳にある → 数えない", async () => {
+  const result = await runPayerReconcile({
+    persistRun: noopPersist,
+    deadlineAt: FAR,
+    loadHistory: async () => ({ ok: true, items: [] }),
+    loadNetworks: async () => [{ network: STELLAR, payer: PAYER }],
+    loadTxHashes: async () => new Set([TX_OPEN]),
+    readOutgoing: async () => payerOutgoingOk([stellarTransfer(TX_OPEN)]),
+    ownWallets: emptyOwn,
+  });
+  const c = result.chains[0];
+  assert.equal(c && c.status === "ok" && c.unrecorded, 0);
+  assert.equal(result.totalUnrecorded, 0);
+  assert.equal(result.ok, true);
+});
+
+test("matrix: 窓の中・外の台帳にある → matchedExternal、未記録にしない", async () => {
+  const loadExternalLedger: LoadExternalLedger = async () => ({
+    ok: true,
+    ledger: "vet402_delivery_remeasure",
+    txHashes: new Set([TX_OPEN]),
+    days: [],
+    missingDays: [],
+  });
+  const result = await runPayerReconcile({
+    persistRun: noopPersist,
+    deadlineAt: FAR,
+    loadExternalLedger,
+    loadHistory: async () => ({ ok: true, items: [] }),
+    loadNetworks: async () => [{ network: STELLAR, payer: PAYER }],
+    loadTxHashes: async () => new Set(),
+    readOutgoing: async () => payerOutgoingOk([stellarTransfer(TX_OPEN)]),
+    ownWallets: emptyOwn,
+  });
+  const c = result.chains[0];
+  assert.equal(c && c.status === "ok" && c.matchedExternal, 1);
+  assert.equal(result.totalUnrecorded, 0);
+});
+
+test("matrix: 窓の外・外の台帳にある → run 経由で数えない", async () => {
+  const loadExternalLedger: LoadExternalLedger = async () => ({
+    ok: true,
+    ledger: "vet402_delivery_remeasure",
+    txHashes: new Set([TX_OPEN]),
+    days: [],
+    missingDays: [],
+  });
+  const result = await runPayerReconcile({
+    persistRun: noopPersist,
+    deadlineAt: FAR,
+    loadExternalLedger,
+    loadHistory: history([
+      {
+        network: STELLAR,
+        payer: PAYER,
+        tx: TX_OPEN,
+        firstSeenAt: "2026-11-20T00:00:00.000Z",
+        windowFrom: "2026-11-18T00:00:00.000Z",
+        windowTo: "2026-11-20T00:00:00.000Z",
+      },
+    ]),
+    loadNetworks: async () => [{ network: STELLAR, payer: PAYER }],
+    loadTxHashes: async () => new Set(),
+    readOutgoing: async () => payerOutgoingOk([]),
+    ownWallets: emptyOwn,
+  });
+  assert.equal(result.totalUnrecorded, 0);
+  assert.equal(result.ok, true);
+});
+
+test("matrix: 窓の中・外の台帳が読めない → unavailable、未記録を成功の 0 にしない", async () => {
+  const loadExternalLedger: LoadExternalLedger = async () => ({
+    ok: false,
+    ledger: "vet402_delivery_remeasure",
+    detail: "unavailable",
+  });
+  const saved: Date[] = [];
+  const result = await runPayerReconcile({
+    persistRun: noopPersist,
+    deadlineAt: FAR,
+    loadExternalLedger,
+    loadHistory: async () => ({ ok: true, items: [] }),
+    loadNetworks: async () => [{ network: STELLAR, payer: PAYER }],
+    loadTxHashes: async () => new Set(),
+    readOutgoing: async () => payerOutgoingOk([stellarTransfer(TX_OPEN)]),
+    saveWindowEnd: async (_n, _p, end) => {
+      saved.push(end);
+    },
+    ownWallets: emptyOwn,
+  });
+  const c = result.chains[0];
+  assert.equal(c && c.status, "unavailable");
+  assert.equal(result.ok, false);
+  assert.equal(saved.length, 0);
+});
+
+test("環境変数が無い日は reviewed_list_unreadable にしない", async () => {
+  const result = await runPayerReconcile({
+    persistRun: noopPersist,
+    deadlineAt: FAR,
+    loadReviewed: () => {
+      const env = { ...process.env };
+      delete env.PAYER_RECONCILE_REVIEWED_TXS;
+      return loadPayerReconcileReviewedTxs(env);
+    },
+    loadHistory: async () => ({ ok: true, items: [] }),
+    loadNetworks: async () => [{ network: STELLAR, payer: PAYER }],
+    loadTxHashes: async () => new Set([TX_OPEN]),
+    readOutgoing: async () => payerOutgoingOk([stellarTransfer(TX_OPEN)]),
+    ownWallets: emptyOwn,
+  });
+  assert.equal(result.reviewedListUnreadable, undefined);
+  assert.equal(result.totalUnrecorded, 0);
+  assert.equal(result.ok, true);
+});
+
+test("説明済みの tx と理由は、未記録と混ざった警告文にも出ない", async () => {
+  const alerts: string[] = [];
+  const result = await runPayerReconcile({
+    persistRun: noopPersist,
+    deadlineAt: FAR,
+    loadHistory: async () => ({ ok: true, items: [] }),
+    loadReviewed: () =>
+      loadPayerReconcileReviewedTxs(
+        reviewedEnv([
+          { network: STELLAR, tx: TX_REVIEWED, reason: "ops", reviewedAt: "2026-12-01T00:00:00.000Z" },
+        ]),
+      ),
+    loadNetworks: async () => [{ network: STELLAR, payer: PAYER }],
+    loadTxHashes: async () => new Set(),
+    readOutgoing: async () => payerOutgoingOk([stellarTransfer(TX_REVIEWED), stellarTransfer(TX_OPEN)]),
+    onUnrecorded: (d) => alerts.push(d),
+    ownWallets: emptyOwn,
+  });
+  const blob = JSON.stringify(result) + alerts.join("\n");
+  assert.ok(!blob.includes(TX_REVIEWED));
+  assert.ok(!blob.includes("ops"));
+  assert.equal(result.totalUnrecorded, 1);
+});
+
+test("同じ未記録鍵は早い firstSeenAt を残す", async () => {
+  const result = await runPayerReconcile({
+    persistRun: noopPersist,
+    deadlineAt: FAR,
+    loadHistory: history([
+      {
+        network: STELLAR,
+        payer: PAYER,
+        tx: TX_OPEN,
+        firstSeenAt: "2026-11-18T10:00:00.000Z",
+        windowFrom: "2026-11-18T00:00:00.000Z",
+        windowTo: "2026-11-20T00:00:00.000Z",
+      },
+    ]),
+    loadNetworks: async () => [{ network: STELLAR, payer: PAYER }],
+    loadTxHashes: async () => new Set(),
+    readOutgoing: async () => payerOutgoingOk([stellarTransfer(TX_OPEN)]),
+    ownWallets: emptyOwn,
+  });
+  assert.equal(result.openUnrecorded[0]?.firstSeenAt, "2026-11-18T10:00:00.000Z");
+});
+
+test("残りがあっても印は進む", async () => {
+  const saved: string[] = [];
+  const result = await runPayerReconcile({
+    persistRun: noopPersist,
+    deadlineAt: FAR,
+    loadHistory: async () => ({ ok: true, items: [] }),
+    loadNetworks: async () => [{ network: EVM, payer: EVM_PAYER }],
+    loadTxHashes: async () => new Set(),
+    loadWindowFrom: async (_n, _p, from) => from,
+    readOutgoing: async () =>
+      payerOutgoingOk([
+        {
+          txHash: TX_OPEN_EVM,
+          from: EVM_PAYER,
+          to: "0xdest",
+          value: "1",
+          blockTime: "2026-11-25T12:00:00.000Z",
+        },
+      ]),
+    saveWindowEnd: async (_n, _p, end) => {
+      saved.push(end.toISOString());
+    },
+    ownWallets: emptyOwn,
+  });
+  assert.equal(result.ok, false);
+  assert.equal(result.totalUnrecorded, 1);
+  assert.equal(saved.length, 1);
 });

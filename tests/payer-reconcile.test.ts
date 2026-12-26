@@ -77,6 +77,7 @@ function transfer(
 }
 
 const noopPersist = async () => {};
+const emptyReconcileHistory = async () => ({ ok: true as const, items: [] });
 const FAR_FUTURE_DEADLINE = Date.now() + 25_000;
 
 test("payerReconcilePurchaseNetwork: stellar:pubnet は isMainnet が false でも照合対象", () => {
@@ -87,6 +88,8 @@ test("payerReconcilePurchaseNetwork: stellar:pubnet は isMainnet が false で�
 
 test("stellar の行が loadNetworks にあれば結果に必ず 1 行出る", async () => {
   const result = await runPayerReconcile({
+    loadHistory: emptyReconcileHistory,
+
     persistRun: noopPersist,
     deadlineAt: FAR_FUTURE_DEADLINE,
     loadNetworks: async () => [{ network: STELLAR, payer: PAYER }],
@@ -245,6 +248,8 @@ test("ARC gateway deposit is excluded and counted", () => {
 
 test("reader fail → unavailable, ok false", async () => {
   const result = await runPayerReconcile({
+    loadHistory: emptyReconcileHistory,
+
     persistRun: noopPersist,
     deadlineAt: FAR_FUTURE_DEADLINE,
     loadNetworks: async () => [{ network: STELLAR, payer: PAYER }],
@@ -258,6 +263,8 @@ test("reader fail → unavailable, ok false", async () => {
 
 test("reader fail with message → unavailable", async () => {
   const result = await runPayerReconcile({
+    loadHistory: emptyReconcileHistory,
+
     persistRun: noopPersist,
     deadlineAt: FAR_FUTURE_DEADLINE,
     loadNetworks: async () => [{ network: STELLAR, payer: PAYER }],
@@ -271,6 +278,8 @@ test("reader fail with message → unavailable", async () => {
 
 test("time budget → unavailable reason budget", async () => {
   const result = await runPayerReconcile({
+    loadHistory: emptyReconcileHistory,
+
     persistRun: noopPersist,
     deadlineAt: Date.now() - 1,
     loadNetworks: async () => [{ network: STELLAR, payer: PAYER }],
@@ -306,6 +315,8 @@ test("one transfer missing on ledger → unrecorded 1 and alert hook", async () 
   const alerts: string[] = [];
   const now = new Date("2026-11-26T10:00:00.000Z");
   const result = await runPayerReconcile({
+    loadHistory: emptyReconcileHistory,
+
     now,
     persistRun: noopPersist,
     deadlineAt: FAR_FUTURE_DEADLINE,
@@ -326,6 +337,8 @@ test("one transfer missing on ledger → unrecorded 1 and alert hook", async () 
 test("unavailable with zero unrecorded still makes ok false", async () => {
   const unavail: string[] = [];
   const result = await runPayerReconcile({
+    loadHistory: emptyReconcileHistory,
+
     persistRun: noopPersist,
     deadlineAt: FAR_FUTURE_DEADLINE,
     loadNetworks: async () => [
@@ -369,6 +382,8 @@ test("EVM empty rpc path → unavailable not zero transfers", async () => {
 
 test("Solana without RPC → not_configured, no recent purchases", async () => {
   const result = await runPayerReconcile({
+    loadHistory: emptyReconcileHistory,
+
     persistRun: noopPersist,
     deadlineAt: FAR_FUTURE_DEADLINE,
     loadNetworks: async () => [{ network: SOLANA_MAINNET_CAIP2, payer: "SoPayer111" }],
@@ -385,6 +400,8 @@ test("Solana without RPC → not_configured, no recent purchases", async () => {
 
 test("not_configured with recent purchases makes ok false", async () => {
   const result = await runPayerReconcile({
+    loadHistory: emptyReconcileHistory,
+
     persistRun: noopPersist,
     deadlineAt: FAR_FUTURE_DEADLINE,
     loadNetworks: async () => [{ network: ARBITRUM_CAIP2, payer: EVM_PAYER }],
@@ -439,6 +456,8 @@ test("checkpoint advances only after persist succeeds", async () => {
   const saved: string[] = [];
   const result = await withBnbRpc(() =>
     runPayerReconcile({
+      loadHistory: emptyReconcileHistory,
+
       deadlineAt: FAR_FUTURE_DEADLINE,
       persistRun: async () => {
         throw new Error("db down");
@@ -462,6 +481,8 @@ test("two payers: only successful chain gets checkpoint", async () => {
   const p2 = "0x2222222222222222222222222222222222222222";
   await withBnbRpc(() =>
     runPayerReconcile({
+      loadHistory: emptyReconcileHistory,
+
       deadlineAt: FAR_FUTURE_DEADLINE,
       persistRun: noopPersist,
       saveWindowEnd: async (network, payer, end) => {
@@ -493,6 +514,8 @@ test("incremental chains read 24h slices until window end", async () => {
 
   await withIncrementalRpcEnv(() =>
     runPayerReconcile({
+      loadHistory: emptyReconcileHistory,
+
       now,
       persistRun: noopPersist,
       deadlineAt: FAR_FUTURE_DEADLINE,
@@ -527,6 +550,8 @@ test("bookmark lag over 36h makes ok false", async () => {
 
   const result = await withBnbRpc(() =>
     runPayerReconcile({
+      loadHistory: emptyReconcileHistory,
+
       now,
       persistRun: noopPersist,
       deadlineAt: Date.now() - 1,
@@ -550,6 +575,8 @@ test("bookmark lag over 36h makes ok false", async () => {
 test("budget aborts in-flight reader", async () => {
   let aborted = false;
   await runPayerReconcile({
+    loadHistory: emptyReconcileHistory,
+
     deadlineAt: Date.now() + 30,
     persistRun: noopPersist,
     loadNetworks: async () => [{ network: STELLAR, payer: PAYER }],
@@ -568,6 +595,8 @@ test("budget aborts in-flight reader", async () => {
 
 test("not_configured chain with no purchases does not block ok", async () => {
   const result = await runPayerReconcile({
+    loadHistory: emptyReconcileHistory,
+
     deadlineAt: FAR_FUTURE_DEADLINE,
     persistRun: noopPersist,
     loadNetworks: async () => [
@@ -591,6 +620,8 @@ test("incremental slice size is 24 hours", () => {
 
 test("read_failed unavailable exposes detail next to reason", async () => {
   const result = await runPayerReconcile({
+    loadHistory: emptyReconcileHistory,
+
     persistRun: noopPersist,
     deadlineAt: FAR_FUTURE_DEADLINE,
     loadNetworks: async () => [{ network: EVM, payer: EVM_PAYER }],
@@ -691,6 +722,8 @@ test("different chains read in parallel", async () => {
 
   await withIncrementalRpcEnv(() =>
     runPayerReconcile({
+      loadHistory: emptyReconcileHistory,
+
       persistRun: noopPersist,
       deadlineAt: FAR_FUTURE_DEADLINE,
       loadNetworks: async () => [
@@ -723,6 +756,8 @@ test("different chains read in parallel", async () => {
 test("same-chain payers read sequentially", async () => {
   const order: string[] = [];
   await runPayerReconcile({
+    loadHistory: emptyReconcileHistory,
+
     persistRun: noopPersist,
     deadlineAt: FAR_FUTURE_DEADLINE,
     loadNetworks: async () => [
@@ -748,6 +783,8 @@ test("node behind window: bookmark stops at readThroughMs and status is node_beh
   const saved: string[] = [];
 
   const result = await runPayerReconcile({
+    loadHistory: emptyReconcileHistory,
+
     now,
     persistRun: noopPersist,
     deadlineAt: FAR_FUTURE_DEADLINE,
@@ -790,6 +827,8 @@ test("Base fromBlock > toBlock → unavailable (not empty ok)", async () => {
   if (!out.ok) assert.match(out.detail, /fromBlock > toBlock|invalid_block_range/);
 
   const result = await runPayerReconcile({
+    loadHistory: emptyReconcileHistory,
+
     persistRun: noopPersist,
     deadlineAt: FAR_FUTURE_DEADLINE,
     loadNetworks: async () => [{ network: EVM, payer: EVM_PAYER }],
@@ -1242,6 +1281,8 @@ test("Base payer Blockscout: indexed head behind window → node_behind_window",
   const indexedBehind = new Date(windowTo.getTime() - 6 * 60 * 60 * 1000);
 
   const result = await runPayerReconcile({
+    loadHistory: emptyReconcileHistory,
+
     now,
     persistRun: noopPersist,
     deadlineAt: FAR_FUTURE_DEADLINE,

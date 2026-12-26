@@ -1,3 +1,3 @@
-# 2026-12-29: reconcile-open（未記録の残り）
+## 2026-12-29 Payer reconcile keeps unexplained transfers open
 
-払い手照合で、一度 `unrecordedTxs` に載った取引は、購入台帳・払い手の外の台帳・本番環境変数 `PAYER_RECONCILE_REVIEWED_TXS` のいずれかで説明できるまで `total_unrecorded` に残る。説明済みの取引ハッシュと理由はリポ・ログ・cron 応答に出さず、件数と `explained` だけを返す。
+Payer reconcile keeps counting a transfer as unrecorded after it first appears in `unrecordedTxs`, until it shows up on the purchase ledger, the payer external ledger, or the production-only reviewed list in `PAYER_RECONCILE_REVIEWED_TXS`. Reviewed transaction hashes and reasons stay out of the repo, logs, and cron responses. Only counts and `explained` are exposed.

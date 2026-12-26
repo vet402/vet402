@@ -22,7 +22,14 @@ import {
   payerOutgoingNotConfiguredReason,
   type PayerOutgoingReader,
 } from "./payer-outgoing-readers";
-import { payerReconcilePurchaseNetwork } from "./payer-reconcile-network";
+import {
+  alertTxHash,
+  normalizePayerForKey,
+  openUnrecordedKey,
+  payerReconcilePurchaseNetwork,
+} from "./payer-reconcile-network";
+
+export { alertTxHash, normalizePayerForKey, openUnrecordedKey };
 import { STELLAR_PUBNET_CAIP2 } from "@/lib/observatory/stellar402-payer";
 import {
   insertPayerReconcileRun,
@@ -219,22 +226,10 @@ export function payerReconcileWindow(
   return { from, to };
 }
 
-export function normalizePayerForKey(network: string, payer: string): string {
-  const caip = toCaip2(network) ?? network;
-  if (caip.startsWith("eip155:")) return payer.toLowerCase();
-  return payer;
-}
-
 export function txHashOnLedger(network: string, txHash: string, ledger: ReadonlySet<string>): boolean {
   const caip = toCaip2(network) ?? network;
   if (caip === SOLANA_MAINNET_CAIP2 || caip.startsWith("solana:")) return ledger.has(txHash);
   return ledger.has(txHash.trim().toLowerCase());
-}
-
-export function alertTxHash(network: string, txHash: string): string {
-  const caip = toCaip2(network) ?? network;
-  if (caip === SOLANA_MAINNET_CAIP2 || caip.startsWith("solana:")) return txHash;
-  return txHash.trim().toLowerCase();
 }
 
 function uniqueByTx(network: string, transfers: ChainTransfer[]): ChainTransfer[] {
@@ -733,11 +728,6 @@ function groupNetworksByChain(networks: { network: string; payer: string }[]): {
   return [...byNetwork.values()];
 }
 
-export function openUnrecordedKey(network: string, payer: string, tx: string): string {
-  const caip = toCaip2(network) ?? network;
-  return `${caip}\0${normalizePayerForKey(caip, payer)}\0${alertTxHash(caip, tx)}`;
-}
-
 type OpenCandidate = OpenUnrecordedItem & { windowFrom: string; windowTo: string };
 
 function currentWindowCandidates(
@@ -762,23 +752,22 @@ function mergeOpenCandidates(
   current: readonly OpenCandidate[],
 ): Map<string, OpenCandidate> {
   const map = new Map<string, OpenCandidate>();
+  const consider = (item: OpenCandidate) => {
+    const key = openUnrecordedKey(item.network, item.payer, item.tx);
+    const existing = map.get(key);
+    if (!existing || item.firstSeenAt < existing.firstSeenAt) map.set(key, item);
+  };
   for (const h of history) {
-    const key = openUnrecordedKey(h.network, h.payer, h.tx);
-    if (!map.has(key)) {
-      map.set(key, {
-        network: h.network,
-        payer: h.payer,
-        tx: h.tx,
-        firstSeenAt: h.firstSeenAt,
-        windowFrom: h.windowFrom,
-        windowTo: h.windowTo,
-      });
-    }
+    consider({
+      network: h.network,
+      payer: h.payer,
+      tx: h.tx,
+      firstSeenAt: h.firstSeenAt,
+      windowFrom: h.windowFrom,
+      windowTo: h.windowTo,
+    });
   }
-  for (const c of current) {
-    const key = openUnrecordedKey(c.network, c.payer, c.tx);
-    if (!map.has(key)) map.set(key, c);
-  }
+  for (const c of current) consider(c);
   return map;
 }
 
@@ -861,12 +850,11 @@ export async function resolveOpenUnrecorded(input: {
 }
 
 async function defaultLoadHistory(): Promise<PayerReconcileHistoryLoad> {
-  if (!getDb()) return { ok: true, items: [] };
+  if (!getDb()) return { ok: false, reason: "history_unreadable" };
   try {
     return { ok: true, items: await listHistoricalUnrecordedTxsFromRuns() };
-  } catch (e) {
-    const msg = e instanceof Error ? e.message : String(e);
-    return { ok: false, reason: msg.slice(0, 200) };
+  } catch {
+    return { ok: false, reason: "history_unreadable" };
   }
 }
 

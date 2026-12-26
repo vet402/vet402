@@ -6,6 +6,7 @@ import { desc, sql } from "drizzle-orm";
 import { getDb } from "@/lib/db/client";
 import { payerReconcileRuns } from "@/lib/db/schema";
 import { toCaip2 } from "@/lib/observatory/chains";
+import { openUnrecordedKey } from "./payer-reconcile-network";
 import { rowsOf } from "./upsert";
 import type { PayerReconcileResult } from "./payer-reconcile";
 
@@ -63,6 +64,23 @@ export async function listPayerReconcileRuns(limit = 30): Promise<
   }));
 }
 
+function dedupeHistoricalUnrecorded(rows: HistoricalUnrecordedTx[]): HistoricalUnrecordedTx[] {
+  const map = new Map<string, HistoricalUnrecordedTx>();
+  for (const row of rows) {
+    const caip = toCaip2(row.network) ?? row.network;
+    const key = openUnrecordedKey(caip, row.payer, row.tx);
+    const item: HistoricalUnrecordedTx = { ...row, network: caip };
+    const existing = map.get(key);
+    if (!existing || item.firstSeenAt < existing.firstSeenAt) map.set(key, item);
+  }
+  return [...map.values()].sort(
+    (a, b) =>
+      a.network.localeCompare(b.network) ||
+      a.payer.localeCompare(b.payer) ||
+      a.tx.localeCompare(b.tx),
+  );
+}
+
 /** 過去の全部の回から、未記録 tx を (network, payer, tx) で重複なし。最初に載った回の ranAt と窓。 */
 export async function listHistoricalUnrecordedTxsFromRuns(): Promise<HistoricalUnrecordedTx[]> {
   const db = getDb();
@@ -78,12 +96,8 @@ export async function listHistoricalUnrecordedTxsFromRuns(): Promise<HistoricalU
     await db.execute(sql`
       SELECT DISTINCT ON (
         c->>'network',
-        CASE WHEN (c->>'network') LIKE 'eip155:%' THEN lower(c->>'payer') ELSE c->>'payer' END,
-        CASE
-          WHEN (c->>'network') LIKE 'solana:%' OR (c->>'network') LIKE 'stellar:%' THEN tx_elem
-          WHEN (c->>'network') LIKE 'eip155:%' THEN lower(tx_elem)
-          ELSE tx_elem
-        END
+        c->>'payer',
+        tx_elem
       )
         c->>'network' AS network,
         c->>'payer' AS payer,
@@ -101,16 +115,12 @@ export async function listHistoricalUnrecordedTxsFromRuns(): Promise<HistoricalU
         AND trim(tx_elem) <> ''
       ORDER BY
         c->>'network',
-        CASE WHEN (c->>'network') LIKE 'eip155:%' THEN lower(c->>'payer') ELSE c->>'payer' END,
-        CASE
-          WHEN (c->>'network') LIKE 'solana:%' OR (c->>'network') LIKE 'stellar:%' THEN tx_elem
-          WHEN (c->>'network') LIKE 'eip155:%' THEN lower(tx_elem)
-          ELSE tx_elem
-        END,
+        c->>'payer',
+        tx_elem,
         r.ran_at ASC
     `),
   );
-  return rows.map((row) => {
+  const mapped = rows.map((row) => {
     const caip = toCaip2(row.network) ?? row.network;
     return {
       network: caip,
@@ -121,4 +131,5 @@ export async function listHistoricalUnrecordedTxsFromRuns(): Promise<HistoricalU
       firstSeenAt: new Date(row.first_seen_at).toISOString(),
     };
   });
+  return dedupeHistoricalUnrecorded(mapped);
 }

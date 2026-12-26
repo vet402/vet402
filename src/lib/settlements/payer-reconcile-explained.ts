@@ -3,12 +3,7 @@
 // ============================================================
 import { toCaip2 } from "@/lib/observatory/chains";
 import { SOLANA_MAINNET_CAIP2 } from "@/lib/observatory/sol402-payer";
-
-function alertTxHash(network: string, txHash: string): string {
-  const caip = toCaip2(network) ?? network;
-  if (caip === SOLANA_MAINNET_CAIP2 || caip.startsWith("solana:")) return txHash;
-  return txHash.trim().toLowerCase();
-}
+import { alertTxHash } from "./payer-reconcile-network";
 
 export const REVIEWED_LIST_UNREADABLE = "reviewed_list_unreadable" as const;
 
