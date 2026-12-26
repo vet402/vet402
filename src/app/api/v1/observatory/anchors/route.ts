@@ -6,6 +6,7 @@ import {
   ipRateLimitHeaders,
   sharedCacheRateLimitHeaders,
 } from "@/lib/api/ip-rate-limit";
+import { operatorCiteLead } from "@/lib/operator";
 import { enrichAnchorRow } from "@/lib/observatory/anchor-base";
 import { chainContinuity, getAnchors, readDayVerificationInputs } from "@/lib/observatory/anchors";
 import { evaluateHeadFreshness, missingHeadDays } from "@/lib/observatory/ledger-head-freshness";
@@ -76,7 +77,7 @@ export async function GET(request: NextRequest) {
       });
     }
     const retrievedAt = new Date().toISOString();
-    const cite = `vet402 Inc. vet402 observatory ledger anchors, retrieved ${retrievedAt}. https://vet402.com/api/v1/observatory/anchors`;
+    const cite = `${operatorCiteLead()} observatory ledger anchors, retrieved ${retrievedAt}. https://vet402.com/api/v1/observatory/anchors`;
     // 遅れたヘッドを 200 の成功として返さない。本文は同じ形で返し、遅れの理由を headFreshness に書く。
     const ok = headFreshness.ok;
     return signedJson(
