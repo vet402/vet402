@@ -226,6 +226,11 @@ function assertMatchesGuardRow(row: "safe_pay" | "pay_or_refuse", kind: Vet402An
   } else if (action === "stop_unless_payee_allow") {
     assert.equal(kind, "unlisted_base", row);
     assert.equal(status, "paid", `${row} ${kind} (payee ALLOW)`);
+  } else if (action === "stop_no_solana_payment") {
+    assert.equal(kind, "unlisted_solana", row);
+    assert.equal(status, "refused", `${row} ${kind}`);
+  } else {
+    assert.fail(`unchecked action ${String(action)} for ${row} ${kind}`);
   }
   expect(row, kind, action);
 }

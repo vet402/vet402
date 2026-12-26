@@ -54,7 +54,7 @@ test("stalePurchaseEvidence matches l1_stale: strictly older than L1_FRESH_DAYS 
 
 test("a signed purchase outside the 30-day window is stale, not thin", () => {
   const line = purchaseEvidenceLine({ purchaseCount: 0, daysSinceLastPurchase: 40, daysSinceLastDelivery: 40, windowDays: 30 });
-  assert.equal(line, "0 paid checks in 30 days, last purchase 40 days ago (stale evidence)");
+  assert.equal(line, "0 paid checks in 30 days, last purchase 40 days ago (stale evidence, last delivery 40 days ago)");
   assert.doesNotMatch(line, /thin evidence/);
   const onTheEdge = purchaseEvidenceLine({ purchaseCount: 1, daysSinceLastPurchase: 30, daysSinceLastDelivery: 30, windowDays: 30 });
   assert.match(onTheEdge, /thin evidence/);
@@ -139,4 +139,9 @@ test("the three verdict surfaces call the same display function", () => {
   assert.match(read("src/components/site/verdict/SellerVerdictCard.tsx"), /<VerdictCardView\b/);
   assert.doesNotMatch(card, /\b(we|our|us)\b/i);
   assert.doesNotMatch(home, /\b(we|our|us)\b/i);
+});
+
+test("the stale flag names the delivery age when the last signed purchase is recent", () => {
+  const line = purchaseEvidenceLine({ purchaseCount: 5, daysSinceLastPurchase: 3, daysSinceLastDelivery: 40, windowDays: 30 });
+  assert.equal(line, "5 paid checks in 30 days, last purchase 3 days ago (stale evidence, last delivery 40 days ago)");
 });

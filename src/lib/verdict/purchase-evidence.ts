@@ -95,7 +95,8 @@ export function stalePurchaseEvidence(data: PurchaseEvidenceInput): boolean {
 export function purchaseEvidenceLine(data: PurchaseEvidenceInput): string {
   const flags: string[] = [];
   if (thinPurchaseEvidence(data)) flags.push("thin evidence");
-  if (stalePurchaseEvidence(data)) flags.push("stale evidence");
+  // The age before the brackets is the last signed purchase. This flag is about the last delivery, so it names its own age.
+  if (stalePurchaseEvidence(data)) flags.push(`stale evidence, last delivery ${Math.floor(data.daysSinceLastDelivery!)} days ago`);
   const flag = flags.length > 0 ? ` (${flags.join(", ")})` : "";
   const age = data.daysSinceLastPurchase == null ? "no signed purchase on record" : agePhrase(data.daysSinceLastPurchase);
 
