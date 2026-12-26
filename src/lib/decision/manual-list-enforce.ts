@@ -61,6 +61,19 @@ export function sellerWalletsForManualList(
   return [...wallets];
 }
 
+/** 控えに載せる名簿照合用の受取先（decide の確かめた pay_to と pay_to_flags）。 */
+export function listWalletsForCatalogSeller(
+  resource: Pick<EndpointRef, "payee_id">,
+  decision: DecisionResult,
+  seller: { pay_to_flags?: ReadonlyArray<{ pay_to?: string | null }> },
+): string[] {
+  const wallets = new Set(sellerWalletsForManualList(resource, decision));
+  for (const row of seller.pay_to_flags ?? []) {
+    addWallet(wallets, row?.pay_to ?? null);
+  }
+  return [...wallets];
+}
+
 export class ManualListLookupSession {
   private readonly cached = new Map<string, ManualListPolicy>();
 

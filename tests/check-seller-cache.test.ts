@@ -49,6 +49,7 @@ function countingDeps(asOf: string, extra?: Partial<McpDeps>): McpDeps & { count
   const counts = { resolve: 0 };
   return {
     counts,
+    omitManualListOnCheck: true,
     now: () => new Date(asOf),
     resolve: (async () => {
       counts.resolve++;
@@ -66,6 +67,7 @@ function depsWithDecision(spendingHalted: boolean, asOf: string): McpDeps & { co
   const counts = { resolve: 0, decide: 0 };
   return {
     counts,
+    omitManualListOnCheck: true,
     now: () => new Date(asOf),
     resolve: (async () => {
       counts.resolve++;

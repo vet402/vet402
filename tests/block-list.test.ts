@@ -5,6 +5,7 @@ import assert from "node:assert/strict";
 import {
   ManualListLookupSession,
   decidePayerWithManualList,
+  listWalletsForCatalogSeller,
   sellerWalletsForManualList,
 } from "@/lib/decision/manual-list-enforce";
 import type { DecisionResult } from "@/lib/decision/decide";
@@ -59,6 +60,23 @@ test("decidePayerWithManualList: applies operatorBlacklist only after list hit",
 
   assert.deepEqual(calls, [false, true]);
   assert.equal(result?.recommendation, "BLOCK");
+});
+
+test("listWalletsForCatalogSeller: adds pay_to_flags for cache payload", () => {
+  const wallets = listWalletsForCatalogSeller(
+    { payee_id: "eip155:8453:0x00000000000000000000000000000000000000aa" },
+    {
+      catalog_pay_to: null,
+      verified_terms: null,
+      verified_pay_to_by_network: [],
+      facts: { payees: [] },
+    } as unknown as import("@/lib/decision/decide").DecisionResult,
+    { pay_to_flags: [{ pay_to: "0x00000000000000000000000000000000000000bb" }] },
+  );
+  assert.deepEqual(new Set(wallets), new Set([
+    "0x00000000000000000000000000000000000000aa",
+    "0x00000000000000000000000000000000000000bb",
+  ]));
 });
 
 test("sellerWalletsForManualList: collects payee_id and verified pay_to", () => {

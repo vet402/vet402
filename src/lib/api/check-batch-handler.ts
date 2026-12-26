@@ -22,14 +22,7 @@ import { signedJson } from "@/lib/signing/response-signature";
 import { mapWithConcurrency } from "@/lib/util/concurrency";
 import { decisionUsageChainOfFresh200, recordBatchDecisionUsage } from "@/lib/api/decision-usage";
 import { logServerErrorSafe } from "@/lib/util/log-safe";
-import {
-  decisionStubFromCheckOutput,
-  observatoryIdFromRecordUrl,
-  patchOutputFromDecision,
-  payeeIdFromCheckOutput,
-} from "@/lib/api/check-seller-manual-list";
-import { ManualListLookupSession, redecideBlocked } from "@/lib/decision/manual-list-enforce";
-import type { DecideRequest } from "@/lib/decision/decide";
+import { ManualListLookupSession } from "@/lib/decision/manual-list-enforce";
 
 export const CHECK_BATCH_DOCS = "https://vet402.com/docs/api#endpoints";
 export const CHECK_BATCH_MAX_ITEMS = 100;
@@ -200,6 +193,8 @@ type LoadedCheck = {
   fields: CheckBatchAnswerFields;
   out: CheckSellerOutput;
   usageNetwork?: string;
+  listWallets: readonly string[];
+  cacheInput: { url: string; method?: string };
   decision: Awaited<ReturnType<typeof termsDecisionForCheckOutput>>;
 } | { kind: "fail"; error: "temporarily_unavailable" };
 
@@ -229,7 +224,15 @@ async function loadCheckEntry(
     const fields = pickCheckBatchAnswerFields(body as Record<string, unknown>);
     // 支払い条件を渡した要素がある URL だけ照合の材料を読む（照合を求めない要素に余分な読みと失敗の筋を足さない）。
     const decision = needsTerms ? await termsDecisionForCheckOutput(deps, url, method, out, cacheTiming) : null;
-    return { kind: "ok", fields, out, usageNetwork, decision };
+    return {
+      kind: "ok",
+      fields,
+      out,
+      usageNetwork,
+      listWallets: cacheTiming.listWallets ?? [],
+      cacheInput: { url, method: method ?? undefined },
+      decision,
+    };
   } catch (error) {
     logServerErrorSafe("check_batch", error);
     return { kind: "fail", error: "temporarily_unavailable" };
@@ -282,59 +285,37 @@ async function applyBatchManualList(
   loadedByKey: Map<string, LoadedCheck>,
 ): Promise<void> {
   const session = deps.manualListSession ?? new ManualListLookupSession();
-  const batchItems: Array<{
-    key: string;
-    url: string;
-    method: string | null;
-    resource: { payee_id: string | null };
-    decideReq: DecideRequest & { observatoryId: string };
-    decision: NonNullable<ReturnType<typeof decisionStubFromCheckOutput>>;
-  }> = [];
+  const allWallets: string[] = [];
+  const perKey = new Map<string, readonly string[]>();
+
+  for (const [key] of uniqueEntries) {
+    const loaded = loadedByKey.get(key);
+    if (!loaded || loaded.kind === "fail") continue;
+    if (loaded.out.not_in_catalog) continue;
+    perKey.set(key, loaded.listWallets);
+    allWallets.push(...loaded.listWallets);
+  }
+  if (allWallets.length === 0) return;
+  await session.ensurePolicies(deps.apiKeyId, allWallets);
+
+  const { checkSellerBundle } = await import("@/lib/mcp/tools");
 
   for (const [key, { url, method }] of uniqueEntries) {
     const loaded = loadedByKey.get(key);
     if (!loaded || loaded.kind === "fail") continue;
-    const out = loaded.out;
-    if (out.not_in_catalog) continue;
-    const observatoryId = observatoryIdFromRecordUrl(out.record_url);
-    if (!observatoryId) continue;
-    const stub = decisionStubFromCheckOutput(out);
-    batchItems.push({
-      key,
-      url,
-      method,
-      resource: { payee_id: payeeIdFromCheckOutput(out) },
-      decideReq: {
-        role: "payer",
-        observatoryId,
-        operatorBlacklist: false,
-        callerMaterial: null,
-        skipScore: true,
-      },
-      decision: stub,
-    });
-  }
+    const listWallets = perKey.get(key);
+    if (!listWallets || listWallets.length === 0) continue;
+    if (!(await session.isSellerBlacklisted(deps.apiKeyId, listWallets))) continue;
 
-  if (batchItems.length === 0) return;
-
-  const redone = await redecideBlocked(
-    deps.apiKeyId,
-    session,
-    batchItems.map(({ resource, decideReq, decision }) => ({ resource, decideReq, decision })),
-    deps.decide,
-  );
-
-  for (let i = 0; i < batchItems.length; i++) {
-    const item = batchItems[i]!;
-    const next = redone[i];
-    if (!next || next === item.decision) continue;
-    const loaded = loadedByKey.get(item.key);
-    if (!loaded || loaded.kind === "fail") continue;
-    loaded.out = await patchOutputFromDecision(deps, loaded.out, next);
+    const blocked = await checkSellerBundle(
+      { ...deps, checkSellerOperatorBlacklist: true },
+      loaded.cacheInput,
+    );
+    loaded.out = blocked.seller;
     const verdict = receiptVerdictOf(loaded.out.recommendation);
     const body = await attachVerdictReceipt(
       loaded.out,
-      verdict ? { canonicalInput: checkCanonicalInput(item.url, item.method), verdict, asOf: loaded.out.as_of } : null,
+      verdict ? { canonicalInput: checkCanonicalInput(url, method), verdict, asOf: loaded.out.as_of } : null,
     );
     loaded.fields = pickCheckBatchAnswerFields(body as Record<string, unknown>);
   }

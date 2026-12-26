@@ -75,6 +75,8 @@ export type CheckSellerCachedPayload = {
   cacheReadAt: string;
   /** client_usage_daily_network 用。endpoint から分かった network（CAIP-2）。 */
   usageNetwork?: string;
+  /** 名簿照合用の受取先（小文字 0x）。応答には出さない。 */
+  listWallets?: readonly string[];
 };
 
 export function isCheckSellerCachedReadFresh(
@@ -118,16 +120,34 @@ function payloadFromFresh(
     out: checkSellerForStore(fresh.out),
     cacheReadAt: fresh.out.spending_halted === true ? "" : cacheReadAt,
     usageNetwork: fresh.usageNetwork,
+    listWallets: fresh.listWallets,
   };
 }
 
-function deliverPrefetched(
+type NeutralCheck = { out: CheckSellerOutput; listWallets: readonly string[] };
+
+function neutralFromFreshRead(
+  deps: CheckSellerDeps,
+  fresh: Awaited<ReturnType<typeof readCheckSellerFresh>>,
+  callerUrl: string,
+): NeutralCheck {
+  if (fresh.usageNetwork) deps.captureUsageNetwork?.(fresh.usageNetwork);
+  return {
+    out: checkSellerForCaller(checkSellerForStore(fresh.out), callerUrl),
+    listWallets: fresh.listWallets ?? [],
+  };
+}
+
+function neutralFromPayload(
   deps: CheckSellerDeps,
   payload: CheckSellerCachedPayload,
   callerUrl: string,
-): CheckSellerOutput {
+): NeutralCheck {
   if (payload.usageNetwork) deps.captureUsageNetwork?.(payload.usageNetwork);
-  return checkSellerForCaller(stripCheckSellerCachedPayload(payload), callerUrl);
+  return {
+    out: checkSellerForCaller(stripCheckSellerCachedPayload(payload), callerUrl),
+    listWallets: payload.listWallets ?? [],
+  };
 }
 
 const prefetchedByStoreKey = new Map<string, CheckSellerCachedPayload>();
@@ -135,7 +155,10 @@ const prefetchInflight = new Map<string, Promise<void>>();
 /** 裏読みの本読み（checkSeller ＋ 載せる）だけが終わる約束。unstable_cache の温め直しは含めない（表は温めを待たない）。 */
 const prefetchReady = new Map<string, Promise<void>>();
 /** 同じ鍵の読み直し。startedAt はその読みを始めた時刻（合流した側もこの時刻で 60 秒を数える）。 */
-const freshInflight = new Map<string, { read: Promise<{ out: CheckSellerOutput; usageNetwork?: string }>; startedAt: string }>();
+const freshInflight = new Map<
+  string,
+  { read: Promise<{ out: CheckSellerOutput; usageNetwork?: string; listWallets: readonly string[] }>; startedAt: string }
+>();
 
 /** 裏読みの持ち数の上限。超えたら古い順に捨てる（URL ごとに増え続けない）。 */
 const PREFETCH_MAX_ENTRIES = 256;
@@ -183,7 +206,7 @@ async function readCheckSellerFresh(
   deps: CheckSellerDeps,
   input: CheckReadInput,
   timing?: CheckSellerCacheTiming,
-): Promise<{ out: CheckSellerOutput; usageNetwork?: string }> {
+): Promise<{ out: CheckSellerOutput; usageNetwork?: string; listWallets: readonly string[] }> {
   let usageNetwork: string | undefined;
   const wrapped: CheckSellerDeps = {
     ...deps,
@@ -191,22 +214,9 @@ async function readCheckSellerFresh(
       usageNetwork = network;
     },
   };
-  const out = checkSellerFreezeForCache((await checkSellerBundle(wrapped, input, timing)).seller);
-  return { out, usageNetwork };
-}
-
-async function deliverWithManualList(
-  deps: CheckSellerDeps,
-  input: CheckReadInput,
-  out: CheckSellerOutput,
-  timing?: CheckSellerCacheTiming,
-): Promise<CheckSellerOutput> {
-  return applyManualListToCheckSellerOutput(deps, out, timing);
-}
-
-function finishFreshRead(deps: CheckSellerDeps, fresh: Awaited<ReturnType<typeof readCheckSellerFresh>>): CheckSellerOutput {
-  if (fresh.usageNetwork) deps.captureUsageNetwork?.(fresh.usageNetwork);
-  return fresh.out;
+  const bundle = await checkSellerBundle(wrapped, input, timing);
+  const out = checkSellerFreezeForCache(bundle.seller);
+  return { out, usageNetwork, listWallets: bundle.listWallets };
 }
 
 type CoalescedFresh = {
@@ -256,11 +266,11 @@ async function coalescedForCaller(
   storeK: string,
   timing?: CheckSellerCacheTiming,
   cachePath: CheckSellerCachePath = "fresh",
-): Promise<CheckSellerOutput> {
+): Promise<NeutralCheck> {
   const joined = freshInflight.has(storeK);
   const { fresh, joined: merged } = await coalescedFreshRead(deps, keyInput, storeK, joined ? undefined : timing);
   markPath(timing, merged || joined ? "coalesced" : cachePath);
-  return checkSellerForCaller(checkSellerForStore(finishFreshRead(deps, fresh)), callerUrl);
+  return neutralFromFreshRead(deps, fresh, callerUrl);
 }
 
 function scheduleCheckSellerPrefetch(
@@ -310,12 +320,12 @@ function takeFreshPrefetched(
   storeK: string,
   callerUrl: string,
   timing: CheckSellerCacheTiming | undefined,
-): CheckSellerOutput | null {
+): NeutralCheck | null {
   const prefetched = prefetchedByStoreKey.get(storeK);
   if (prefetched) prefetchedByStoreKey.delete(storeK);
   if (prefetched && isCheckSellerCachedReadFresh(prefetched.cacheReadAt)) {
     markPath(timing, "prefetch");
-    return deliverPrefetched(deps, prefetched, callerUrl);
+    return neutralFromPayload(deps, prefetched, callerUrl);
   }
   return null;
 }
@@ -330,7 +340,7 @@ async function deliverPrefetchOrWait(
   storeK: string,
   callerUrl: string,
   timing: CheckSellerCacheTiming | undefined,
-): Promise<CheckSellerOutput | null> {
+): Promise<NeutralCheck | null> {
   const now = takeFreshPrefetched(deps, storeK, callerUrl, timing);
   if (now) return now;
   const pending = prefetchReady.get(storeK) ?? prefetchInflight.get(storeK);
@@ -342,12 +352,13 @@ async function deliverPrefetchOrWait(
 /** keyRoot: 本文の形が違う読み（記録ページのカード）は別の名前を渡し、API の本文と同じ鍵に載せない。 */
 export function makeGetCheckSellerCached(cache: CacheFn, keyRoot = "check-seller:v5"): GetCheckSellerCached {
   return async (deps, input, timing) => {
-    const neutral = await (async (): Promise<CheckSellerOutput> => {
+    const neutral = await (async (): Promise<NeutralCheck> => {
     const parts = checkSellerCacheKeyParts(input.url, input.method, input.network);
     // 正規化で伸びて照会の上限を超える URL は、正規化した形では引けないのでキャッシュを通さない。
     if (parts === null || classifyQuery(parts[0]).kind !== "url") {
       markPath(timing, "direct");
-      return finishFreshRead(deps, await readCheckSellerFresh(deps, input, timing));
+      const fresh = await readCheckSellerFresh(deps, input, timing);
+      return neutralFromFreshRead(deps, fresh, input.url);
     }
 
     const [urlKey, methodKey, networkKey] = parts;
@@ -374,8 +385,7 @@ export function makeGetCheckSellerCached(cache: CacheFn, keyRoot = "check-seller
       if (isCheckSellerCachedReadFresh(cached.cacheReadAt)) {
         markPath(timing, "fresh");
         scheduleCheckSellerPrefetch(deps, storeK, keyInput, cached.cacheReadAt, read);
-        if (cached.usageNetwork) deps.captureUsageNetwork?.(cached.usageNetwork);
-        return checkSellerForCaller(stripCheckSellerCachedPayload(cached), input.url);
+        return neutralFromPayload(deps, cached, input.url);
       }
 
       const prefetched = await deliverPrefetchOrWait(deps, storeK, input.url, timing);
@@ -392,8 +402,9 @@ export function makeGetCheckSellerCached(cache: CacheFn, keyRoot = "check-seller
       throw error;
     }
     })();
-    if (deps.omitManualListOnCheck) return neutral;
-    return deliverWithManualList(deps, input, neutral, timing);
+    if (timing) timing.listWallets = neutral.listWallets;
+    if (deps.omitManualListOnCheck) return neutral.out;
+    return applyManualListToCheckSellerOutput(deps, input, neutral.out, neutral.listWallets, timing);
   };
 }
 

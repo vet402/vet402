@@ -44,8 +44,10 @@ export type CheckSellerDeps = {
   manualListSession?: ManualListLookupSession;
   /** presign の challenge accept.pay_to など、キャッシュの外で足す財布。 */
   extraManualListWallets?: readonly string[];
-  /** batch が redecideBlocked でまとめて当てるとき、check の戻りでは名簿を当てない。 */
+  /** batch がまとめて名簿を当てるとき、check の戻りでは名簿を当てない。 */
   omitManualListOnCheck?: boolean;
+  /** 名簿に当たったあとの通し直し（共有控えには入れない）。 */
+  checkSellerOperatorBlacklist?: boolean;
 };
 
 export type CheckSellerFn = (

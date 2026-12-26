@@ -347,12 +347,8 @@ export async function handlePresign(request: Request, deps: CheckSellerDeps): Pr
     const accepts = compareAccepts(parsed.challenge.accepts as unknown[], decision);
     const recommendation: Recommendation | null = out.recommendation;
     const reasonCodes = [...out.reason_codes];
-    const spendingHalted =
-      recommendation === "BLOCK" && reasonCodes.includes("operator_blacklist") ? true : out.spending_halted;
-    const verifiedPayToByNetwork =
-      out.not_in_catalog && recommendation === "BLOCK" && reasonCodes.includes("operator_blacklist")
-        ? []
-        : out.verified_pay_to_by_network;
+    const spendingHalted = out.spending_halted;
+    const verifiedPayToByNetwork = out.verified_pay_to_by_network;
     const termsMs = performance.now() - tTerms;
     const innerTiming = formatPresignCheckTiming(cacheMs, cachePath, termsMs, cacheTiming.miss);
     const version = parsed.challenge.x402Version;

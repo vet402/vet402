@@ -630,7 +630,11 @@ async function sameResourceListingsForCheck(
   });
 }
 
-export type CheckSellerBundle = { seller: CheckSellerOutput; catalogPayTo: string | null };
+export type CheckSellerBundle = {
+  seller: CheckSellerOutput;
+  catalogPayTo: string | null;
+  listWallets: readonly string[];
+};
 
 export async function checkSellerBundle(
   deps: CheckSellerDeps,
@@ -638,7 +642,12 @@ export async function checkSellerBundle(
   timing?: CheckSellerCacheTiming,
 ): Promise<CheckSellerBundle> {
   let catalogPayTo: string | null = null;
-  const pack = (seller: CheckSellerOutput): CheckSellerBundle => ({ seller, catalogPayTo });
+  const pack = (seller: CheckSellerOutput, listWallets: readonly string[] = []): CheckSellerBundle => ({
+    seller,
+    catalogPayTo,
+    listWallets,
+  });
+  const operatorBlacklist = deps.checkSellerOperatorBlacklist === true;
   const now = (deps.now ?? (() => new Date()))();
   const method = input.method ? input.method.toUpperCase() : undefined;
   const resolveOpts = {
@@ -752,7 +761,7 @@ export async function checkSellerBundle(
   const decideReq = {
     role: "payer" as const,
     observatoryId: "",
-    operatorBlacklist: false,
+    operatorBlacklist,
     callerMaterial: null,
     skipScore: true,
     missTiming: miss,
@@ -995,31 +1004,37 @@ export async function checkSellerBundle(
     fitBudget(out, ["l1_purchases"]);
   }
   emitUsageNetwork(deps, usageNetworkFromSellerVerdict(vt, purchases, listingNetwork));
-  const { adjustRecommendationWithProtect } = await import("@/lib/protect/request-evidence");
-  const adjusted = await adjustRecommendationWithProtect({
-    canonicalUrl: resource.canonical_url,
-    recommendation: out.recommendation!,
-    reason_codes: out.reason_codes,
-    vet402Delivered30d: out.delivery!.delivered,
-    vet402PaidAttempts30d: out.delivery!.paid_attempts,
-    vet402ResultUnseen30d: out.delivery!.result_unseen,
-  });
-  out.recommendation = adjusted.recommendation;
-  out.reason_codes = adjusted.reason_codes;
-  Object.assign(
-    out,
-    checkNextFields({
-      recommendation: adjusted.recommendation,
-      notInCatalog: false,
-      url: resource.canonical_url,
-      protectSupported: protectSupportedSeller,
-      listingRegistrationStatus,
-      legacyNext: verdictNextStep(adjusted.recommendation, adjusted.reason_codes),
-      verifiedAmount: vt?.amount ?? null,
-    }),
-  );
-  const withProtect = { ...out, protect_evidence: adjusted.protect_evidence } as unknown as CheckSellerOutput;
-  return pack(withWatchHint(withProtect));
+  const { listWalletsForCatalogSeller } = await import("@/lib/decision/manual-list-enforce");
+  const listWallets = operatorBlacklist ? [] : listWalletsForCatalogSeller(resource, decision, out);
+  const skipProtectForList = decision.reason_codes.includes("operator_blacklist");
+  let withProtect = out as unknown as CheckSellerOutput;
+  if (!skipProtectForList) {
+    const { adjustRecommendationWithProtect } = await import("@/lib/protect/request-evidence");
+    const adjusted = await adjustRecommendationWithProtect({
+      canonicalUrl: resource.canonical_url,
+      recommendation: out.recommendation!,
+      reason_codes: out.reason_codes,
+      vet402Delivered30d: out.delivery!.delivered,
+      vet402PaidAttempts30d: out.delivery!.paid_attempts,
+      vet402ResultUnseen30d: out.delivery!.result_unseen,
+    });
+    out.recommendation = adjusted.recommendation;
+    out.reason_codes = adjusted.reason_codes;
+    Object.assign(
+      out,
+      checkNextFields({
+        recommendation: adjusted.recommendation,
+        notInCatalog: false,
+        url: resource.canonical_url,
+        protectSupported: protectSupportedSeller,
+        listingRegistrationStatus,
+        legacyNext: verdictNextStep(adjusted.recommendation, adjusted.reason_codes),
+        verifiedAmount: vt?.amount ?? null,
+      }),
+    );
+    withProtect = { ...out, protect_evidence: adjusted.protect_evidence } as unknown as CheckSellerOutput;
+  }
+  return pack(withWatchHint(withProtect), listWallets);
 }
 
 export async function checkSeller(
@@ -2000,12 +2015,16 @@ export function registerVet402Tools(server: McpServer, deps: McpDeps, state: Mcp
           sellerRegistration !== undefined
             ? { ...deps, sellerProtectRegistrationForRequest: sellerRegistration }
             : deps;
-        const { seller: neutralSeller, catalogPayTo } = await checkSellerBundle(planDeps, {
-          url: args.url,
-          method: args.method,
-        });
+        const checkInput = { url: args.url, method: args.method };
+        const neutral = await checkSellerBundle(planDeps, checkInput);
+        const catalogPayTo = neutral.catalogPayTo;
         const { applyManualListToCheckSellerOutput } = await import("@/lib/api/check-seller-manual-list");
-        const seller = await applyManualListToCheckSellerOutput(planDeps, neutralSeller);
+        const seller = await applyManualListToCheckSellerOutput(
+          planDeps,
+          checkInput,
+          neutral.seller,
+          neutral.listWallets,
+        );
         if (!safePayPlanProtectEnabled()) {
           return ok(safePayPlanOf(args.url, seller));
         }

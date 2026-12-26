@@ -61,6 +61,8 @@ export type CheckSellerCacheTiming = {
   miss?: CheckSellerMissTimingMs;
   /** presign の terms 照合用。応答には出さない。 */
   catalogPayees?: string[];
+  /** 共有控えから出した listWallets（batch の名簿照合用。応答には出さない）。 */
+  listWallets?: readonly string[];
 };
 
 const MISS_PATHS = new Set(["direct", "coalesced"]);
