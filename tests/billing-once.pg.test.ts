@@ -198,8 +198,8 @@ if (!TEST_DB) {
 
   test("webhook: Stripe 一覧が読めないと 500 で DB は変わらない", async () => {
     const { db, sql, userId, customerId } = await seedAccount("free", null);
-    const before = rowsOf<{ plan: string }>(
-      await db.execute(sql`SELECT plan FROM accounts WHERE id = ${userId}::uuid`),
+    const before = rowsOf<{ plan: string; stripe_subscription_id: string | null }>(
+      await db.execute(sql`SELECT plan, stripe_subscription_id FROM accounts WHERE id = ${userId}::uuid`),
     )[0];
     const mockState: MockBillingState = {
       customerId,

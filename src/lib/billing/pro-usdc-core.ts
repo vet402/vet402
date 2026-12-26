@@ -55,7 +55,7 @@ import {
   effectivePlanForKey,
   PRO_USDC_CONFIRM_SEC,
 } from "./pro-usdc-plan";
-import type { UsdcStripeGuardResult } from "./subscription-guard";
+import { CheckoutAlreadyCompleteError, type UsdcStripeGuardResult } from "./subscription-guard";
 
 export type ProAccount = {
   id: string;
@@ -364,7 +364,7 @@ export async function proStripeExpireAndGate(
     try {
       await deps.expireStripeCheckouts(account.stripeCustomerId);
     } catch (error) {
-      if (error instanceof Error && error.message === "checkout_already_complete") {
+      if (error instanceof CheckoutAlreadyCompleteError) {
         return attachChargedFalse(
           json({ error: "stripe_subscription_active", detail: STRIPE_PRO_ACTIVE_DETAIL }, 409),
           request,
@@ -378,29 +378,6 @@ export async function proStripeExpireAndGate(
     }
   }
   return stripeLivingGateResponse(request, account, deps.stripeLivingCheck);
-}
-
-/** from and nonce only. Does not verify or settle. A header that does not name an authorization is null, so a new payment still gets 409. */
-function authorizationIdentity(header: string): { from: string; nonce: string } | null {
-  let parsed: unknown;
-  try {
-    parsed = JSON.parse(Buffer.from(header, "base64").toString("utf8"));
-  } catch {
-    return null;
-  }
-  const auth = (parsed as { payload?: { authorization?: { from?: unknown; nonce?: unknown } } } | null)?.payload
-    ?.authorization;
-  if (!auth || typeof auth.from !== "string" || typeof auth.nonce !== "string") return null;
-  if (!/^0x[0-9a-fA-F]{40}$/.test(auth.from) || !/^0x[0-9a-fA-F]{64}$/.test(auth.nonce)) return null;
-  return { from: auth.from, nonce: auth.nonce };
-}
-
-async function existingProAuthorization(c: Ctx, header: string): Promise<PaymentRow | null> {
-  const auth = authorizationIdentity(header);
-  if (!auth) return null;
-  const row = await c.deps.store.get(authorizationKey(PRO_USDC_NETWORK, auth));
-  if (!row || row.product !== "pro_usdc") return null;
-  return row;
 }
 
 function grantedBody(input: { periodEnd: string | null; extended: boolean; tx: string; plan?: string }) {

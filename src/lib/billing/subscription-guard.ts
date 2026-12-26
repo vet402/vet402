@@ -62,6 +62,13 @@ export class StripeGuardUnreadableError extends Error {
   }
 }
 
+/** 閉じようとした Checkout が、もう払い終わっていた。 */
+export class CheckoutAlreadyCompleteError extends Error {
+  constructor() {
+    super("checkout_already_complete");
+  }
+}
+
 export function subscriptionIsLiving(status: string | null | undefined): boolean {
   if (!status) return false;
   return status !== "canceled" && status !== "incomplete_expired";
@@ -297,20 +304,29 @@ export type CloseOpenSubscriptionSessionsResult = {
   closedOthers: boolean;
 };
 
-/** keepId 以外の subscription Checkout を全部閉じる。complete が1つでもあれば complete を立て、輪は止めない。 */
+/**
+ * keepId 以外の subscription Checkout を全部閉じる。complete が1つでもあれば complete を立て、輪は止めない。
+ * known は、一覧に出ていなくても在ると分かっている画面（いま作った物など）。一覧が読めない時も、それは閉じる。
+ */
 export async function closeOpenSubscriptionSessions(
   reader: StripeGuardReader,
   customerId: string,
   keepId: string | null,
+  known: string[] = [],
 ): Promise<CloseOpenSubscriptionSessionsResult> {
   let complete = false;
   let unreadable = false;
   let closedOthers = false;
-  const sessions = await listAllCheckoutSessions(reader, customerId);
-  for (const session of openSubscriptionSessions(sessions)) {
-    if (keepId !== null && session.id === keepId) continue;
+  const ids = new Set(known);
+  try {
+    for (const s of openSubscriptionSessions(await listAllCheckoutSessions(reader, customerId))) ids.add(s.id);
+  } catch {
+    unreadable = true;
+  }
+  for (const id of ids) {
+    if (id === keepId) continue;
     closedOthers = true;
-    const outcome = await expireCheckoutSession(reader, session.id);
+    const outcome = await expireCheckoutSession(reader, id);
     if (outcome === "complete") complete = true;
     else if (outcome === "unreadable") unreadable = true;
   }
@@ -320,28 +336,45 @@ export async function closeOpenSubscriptionSessions(
 type CheckoutCloseDecision = {
   keepId: string | null;
   result: SubscriptionCheckoutResult;
+  known?: string[];
   verifyKeepAfterClose?: boolean;
 };
 
+/** 答えを返す唯一の道。返す1枚のほかは閉じ、断る時は1枚も残さない。 */
 async function finishSubscriptionCheckout(
   reader: StripeGuardReader,
   customerId: string,
   decision: CheckoutCloseDecision,
 ): Promise<SubscriptionCheckoutResult> {
-  const closed = await closeOpenSubscriptionSessions(reader, customerId, decision.keepId);
+  const { result, keepId } = decision;
+  const refuse = async (known: string[]): Promise<SubscriptionCheckoutResult> => {
+    const last = await closeOpenSubscriptionSessions(reader, customerId, null, known);
+    if (last.complete) return subscriptionPaymentPending();
+    throw new StripeGuardUnreadableError();
+  };
+  const closed = await closeOpenSubscriptionSessions(reader, customerId, keepId, decision.known);
   if (closed.complete) {
-    await closeOpenSubscriptionSessions(reader, customerId, null);
+    if (keepId) await closeOpenSubscriptionSessions(reader, customerId, null, [keepId]);
     return subscriptionPaymentPending();
   }
-  if (closed.unreadable) throw new StripeGuardUnreadableError();
-
-  const { result, keepId } = decision;
-  if (!result.ok) return result;
+  if (closed.unreadable) {
+    if (keepId) return refuse([keepId]);
+    throw new StripeGuardUnreadableError();
+  }
+  if (!result.ok) {
+    if (result.error === "stripe_unreadable") throw new StripeGuardUnreadableError();
+    return result;
+  }
 
   const verifyKeep =
     decision.verifyKeepAfterClose ?? (closed.closedOthers && keepId !== null);
   if (verifyKeep && keepId) {
-    const verified = await reader.checkout.sessions.retrieve(keepId);
+    let verified: GuardCheckoutSession;
+    try {
+      verified = await reader.checkout.sessions.retrieve(keepId);
+    } catch {
+      return refuse([keepId]);
+    }
     if (verified.status === "complete") return subscriptionPaymentPending();
     if (verified.status !== "open" || !verified.url) {
       return {
@@ -355,6 +388,8 @@ async function finishSubscriptionCheckout(
   }
   return result;
 }
+
+const STRIPE_UNREADABLE = { ok: false, status: 503, error: "stripe_unreadable" } as const;
 
 function subscriptionPaymentPending(): SubscriptionCheckoutResult {
   return {
@@ -418,23 +453,27 @@ export async function openSubscriptionCheckout(params: {
 
   let sessions: GuardCheckoutSession[];
   let subscriptions: GuardSubscription[];
+  // 一度でも見えた定期の画面。後の一覧が読めない時も、これは閉じる。
+  const known: string[] = [];
   try {
     sessions = await listAllCheckoutSessions(params.reader, customerId);
+    known.push(...openSubscriptionSessions(sessions).map((s) => s.id));
     subscriptions = await listAllSubscriptions(params.reader, customerId);
   } catch {
-    throw new StripeGuardUnreadableError();
+    return finishSubscriptionCheckout(params.reader, customerId, { keepId: null, known, result: STRIPE_UNREADABLE });
   }
 
   const living = subscriptions.filter((s) => subscriptionIsLiving(s.status));
   const livingBlock = livingSubscriptionsBlockCheckout(living, params.storedSubscriptionId);
   if (livingBlock) {
-    return finishSubscriptionCheckout(params.reader, customerId, { keepId: null, result: livingBlock });
+    return finishSubscriptionCheckout(params.reader, customerId, { keepId: null, known, result: livingBlock });
   }
 
   const pendingComplete = completedSessionsAwaitingSubscription(sessions);
   if (pendingComplete.length > 0) {
     return finishSubscriptionCheckout(params.reader, customerId, {
       keepId: null,
+      known,
       result: subscriptionPaymentPending(),
     });
   }
@@ -446,12 +485,13 @@ export async function openSubscriptionCheckout(params: {
     if (canonical?.url) {
       return finishSubscriptionCheckout(params.reader, customerId, {
         keepId: canonical.id,
+        known,
         result: { ok: true, url: canonical.url, customerId },
       });
     }
   }
 
-  const preCreateClose = await closeOpenSubscriptionSessions(params.reader, customerId, null);
+  const preCreateClose = await closeOpenSubscriptionSessions(params.reader, customerId, null, known);
   if (preCreateClose.complete) return subscriptionPaymentPending();
   if (preCreateClose.unreadable) throw new StripeGuardUnreadableError();
 
@@ -468,22 +508,30 @@ export async function openSubscriptionCheckout(params: {
       subscription_data: { metadata: { accountId: params.accountId, plan: params.plan } },
     });
   } catch {
-    throw new StripeGuardUnreadableError();
+    // 返事が無くても作られていることがある。一覧で見つかれば閉じる。
+    return finishSubscriptionCheckout(params.reader, customerId, { keepId: null, known, result: STRIPE_UNREADABLE });
   }
 
-  if (!created.url) throw new StripeGuardUnreadableError();
-
+  known.push(created.id);
   try {
+    if (!created.url) throw new StripeGuardUnreadableError();
     sessions = await listAllCheckoutSessions(params.reader, customerId);
     subscriptions = await listAllSubscriptions(params.reader, customerId);
   } catch {
-    throw new StripeGuardUnreadableError();
+    return finishSubscriptionCheckout(params.reader, customerId, { keepId: null, known, result: STRIPE_UNREADABLE });
   }
 
   const livingAfter = subscriptions.filter((s) => subscriptionIsLiving(s.status));
   const livingAfterBlock = livingSubscriptionsBlockCheckout(livingAfter, params.storedSubscriptionId);
   if (livingAfterBlock) {
-    return finishSubscriptionCheckout(params.reader, customerId, { keepId: null, result: livingAfterBlock });
+    return finishSubscriptionCheckout(params.reader, customerId, { keepId: null, known, result: livingAfterBlock });
+  }
+  if (completedSessionsAwaitingSubscription(sessions).length > 0) {
+    return finishSubscriptionCheckout(params.reader, customerId, {
+      keepId: null,
+      known,
+      result: subscriptionPaymentPending(),
+    });
   }
 
   const openAfter = openSubscriptionSessions(sessions);
@@ -492,6 +540,7 @@ export async function openSubscriptionCheckout(params: {
   if (!canonical?.url) {
     return finishSubscriptionCheckout(params.reader, customerId, {
       keepId: null,
+      known,
       result: {
         ok: false,
         status: 409,
@@ -507,6 +556,7 @@ export async function openSubscriptionCheckout(params: {
 
   return finishSubscriptionCheckout(params.reader, customerId, {
     keepId: canonical.id,
+    known,
     result: { ok: true, url: canonical.url, customerId },
     verifyKeepAfterClose: hadDuplicate || preCreateClose.closedOthers,
   });
@@ -580,7 +630,7 @@ export async function expireOpenSubscriptionCheckouts(params: {
 }): Promise<void> {
   const closed = await closeOpenSubscriptionSessions(params.reader, params.customerId, null);
   if (closed.complete) {
-    throw new Error("checkout_already_complete");
+    throw new CheckoutAlreadyCompleteError();
   }
   if (closed.unreadable) {
     throw new StripeGuardUnreadableError();
@@ -615,9 +665,12 @@ export async function syncAccountBillingFromStripe(params: {
   return snapshot;
 }
 
-/** pro-open-sweep: 先頭固定行が占めても後ろを回すためのずらし（DB 列は使わない）。 */
-export function proOpenSweepRowOffset(nowMs: number, candidateCount: number): number {
+/**
+ * pro-open-sweep: 時刻から、候補の輪のどこから読むかを決める（DB 列は使わない）。
+ * 1時間ごとに room 件ずつ進むので、候補が変わらなければ ceil(候補/room) 回で全件に届く。
+ */
+export function proOpenSweepRowOffset(nowMs: number, candidateCount: number, room: number): number {
   if (candidateCount <= 0) return 0;
   const hour = Math.floor(nowMs / 3_600_000);
-  return hour % candidateCount;
+  return (hour * room) % candidateCount;
 }

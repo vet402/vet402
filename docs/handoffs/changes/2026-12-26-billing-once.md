@@ -7,3 +7,6 @@ Round 4: 断る時・プラン変更の前も含め、答えを返す直前に�
 - `pro-usdc-core.ts`: settle 前の early `stripeProGate` を外す。
 - `page.tsx`: 定期 success で待ち中は1文だけ。
 - 試験: 表の拒否行・組み合わせ1本・USDC は settle 前 close・route POST 認証・pg の一覧失敗と subscription id。変異 20 本（B17–B20 追加）。
+- Every answer leaves through one path. It closes every subscription checkout except the one it returns, and a refusal leaves none open. A page seen once is remembered, so it is closed even when a later list fails.
+- After a new checkout is made, a page paid in another tab turns the answer into `subscription_payment_pending`.
+- The open-row sweep reads up to 1000 candidates and checks 16 of them per hour as a ring, so rows that never resolve do not hide the ones behind them.

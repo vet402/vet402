@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * billing-once 変異試験（20 つ）。
+ * billing-once 変異試験（24 つ）。
  *   node scripts/test-mutations-billing-once.mjs [B01 ...]
  */
 import { readFile, writeFile } from "node:fs/promises";
@@ -77,17 +77,24 @@ const MUTATIONS = [
     id: "B08",
     what: "見回りのずらしを外す",
     file: SWEEP,
-    find: "    allRows.length > room ? proOpenSweepRowOffset(started, allRows.length) : 0;",
+    find: "allRows.length > room ? proOpenSweepRowOffset(started, allRows.length, room) : 0;",
     replace: "0; /* MUTANT */",
   },
   {
     id: "B09",
-    what: "読む順を逆にする",
+    what: "作る前に読む順を逆にする",
     file: GUARD,
-    find: "    sessions = await listAllCheckoutSessions(params.reader, customerId);\n    subscriptions = await listAllSubscriptions(params.reader, customerId);",
+    find: "    sessions = await listAllCheckoutSessions(params.reader, customerId);\n    known.push(...openSubscriptionSessions(sessions).map((s) => s.id));\n    subscriptions = await listAllSubscriptions(params.reader, customerId);",
     replace:
       "    subscriptions = await listAllSubscriptions(params.reader, customerId);\n    sessions = await listAllCheckoutSessions(params.reader, customerId); /* MUTANT */",
-    replaceAll: true,
+  },
+  {
+    id: "B24",
+    what: "作った後に読む順を逆にする",
+    file: GUARD,
+    find: "    if (!created.url) throw new StripeGuardUnreadableError();\n    sessions = await listAllCheckoutSessions(params.reader, customerId);\n    subscriptions = await listAllSubscriptions(params.reader, customerId);",
+    replace:
+      "    subscriptions = await listAllSubscriptions(params.reader, customerId);\n    sessions = await listAllCheckoutSessions(params.reader, customerId); /* MUTANT */",
   },
   {
     id: "B10",
@@ -123,9 +130,8 @@ const MUTATIONS = [
     id: "B14",
     what: "expire 後の retrieve を外す",
     file: GUARD,
-    find: "  if (verifyKeep && keepId) {\n    const verified = await reader.checkout.sessions.retrieve(keepId);",
-    replace:
-      "  if (false && verifyKeep && keepId) {\n    const verified = await reader.checkout.sessions.retrieve(keepId); /* MUTANT */",
+    find: "  if (verifyKeep && keepId) {",
+    replace: "  if (false && verifyKeep && keepId) { /* MUTANT */",
   },
   {
     id: "B15",
@@ -146,7 +152,7 @@ const MUTATIONS = [
     id: "B17",
     what: "断る時に閉じない",
     file: GUARD,
-    find: "    return finishSubscriptionCheckout(params.reader, customerId, { keepId: null, result: livingBlock });",
+    find: "    return finishSubscriptionCheckout(params.reader, customerId, { keepId: null, known, result: livingBlock });",
     replace: "    return livingBlock; /* MUTANT */",
   },
   {
@@ -160,8 +166,29 @@ const MUTATIONS = [
     id: "B19",
     what: "作った後の一覧の失敗で閉じない",
     file: GUARD,
-    find: "    return finishSubscriptionCheckout(params.reader, customerId, { keepId: null, result: livingAfterBlock });",
+    find: "  known.push(created.id);",
+    replace: "  /* MUTANT */",
+  },
+  {
+    id: "B21",
+    what: "作った後に生きた契約が見つかっても、作った画面を残す",
+    file: GUARD,
+    find: "    return finishSubscriptionCheckout(params.reader, customerId, { keepId: null, known, result: livingAfterBlock });",
     replace: "    return livingAfterBlock; /* MUTANT */",
+  },
+  {
+    id: "B22",
+    what: "ほかの画面が閉じられない時に、返す予定の1枚を残す",
+    file: GUARD,
+    find: "    if (keepId) return refuse([keepId]);",
+    replace: "    /* MUTANT */",
+  },
+  {
+    id: "B23",
+    what: "作った後に別の画面が払い終わっていても画面を返す",
+    file: GUARD,
+    find: "  if (completedSessionsAwaitingSubscription(sessions).length > 0) {",
+    replace: "  if (false) { /* MUTANT */",
   },
   {
     id: "B20",

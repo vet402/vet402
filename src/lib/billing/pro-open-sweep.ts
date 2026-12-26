@@ -11,6 +11,8 @@ import { proOpenSweepRowOffset } from "./subscription-guard";
 
 /** 1 回の cron が触る行の上限（付与とチェーン読みの合計）。 */
 export const PRO_OPEN_SWEEP_MAX_ROWS = 8;
+/** 1回に一覧から読む候補の上限。確かめるのは MAX_ROWS まで。 */
+export const PRO_OPEN_SWEEP_MAX_CANDIDATES = 1000;
 /**
  * 新しい行を始めない時刻。1 行のチェーン読みは最大 15 秒なので、
  * route の maxDuration 60 秒に対して 40 秒で打ち切る。
@@ -94,11 +96,10 @@ export async function sweepProOpenRows(deps: ProOpenSweepDeps): Promise<ProOpenS
   const room = maxRows - result.examined;
   if (room <= 0 || left() <= 0) return result;
 
-  const fetchLimit = room * 2;
-  const allRows = await deps.store.listProRowsToResolve(fetchLimit);
-  const offset =
-    allRows.length > room ? proOpenSweepRowOffset(started, allRows.length) : 0;
-  const rows = allRows.slice(offset, offset + room);
+  // 解けない行が先頭に居続けても後ろに届くよう、候補を輪として room 件ずつ進む。
+  const allRows = await deps.store.listProRowsToResolve(PRO_OPEN_SWEEP_MAX_CANDIDATES);
+  const offset = allRows.length > room ? proOpenSweepRowOffset(started, allRows.length, room) : 0;
+  const rows = [...allRows.slice(offset), ...allRows.slice(0, offset)].slice(0, room);
   for (let i = 0; i < rows.length; i++) {
     if (left() <= 0) {
       result.skippedBudget += rows.length - i;

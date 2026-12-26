@@ -19,6 +19,7 @@ import { signAuthorization, headerFor } from "./helpers/pro-usdc-fakes";
 import { PRO_USDC_PAY_TO, PRO_USDC_PRICE_ATOMIC } from "@/lib/billing/pro-usdc-plan";
 import type { PaymentState } from "@/lib/payments/core/machine";
 import {
+  CheckoutAlreadyCompleteError,
   customerIdempotencyKey,
   openSubscriptionCheckout,
   pickCanonicalOpenSession,
@@ -521,7 +522,7 @@ test("USDC: expire が complete なら 409", async () => {
   const req = new NextRequest("http://test.local/api/v1/billing/pro/usdc");
   const res = await proStripeExpireAndGate(req, account, {
     expireStripeCheckouts: async () => {
-      throw new Error("checkout_already_complete");
+      throw new CheckoutAlreadyCompleteError();
     },
     stripeLivingCheck: async () => ({ blocked: false }),
   });
@@ -627,104 +628,146 @@ test("拒否: 届いた支払い待ちと開いた画面1枚 → 開いた画面
   assert.equal(state.sessions.filter((s) => s.status === "open").length, 0);
 });
 
-test("守る条件1〜3: 開いた画面枚数と閉じた結果の組み合わせ", async () => {
-  type CloseResult = "expired" | "complete" | "unreadable";
-  const cases: {
-    openCount: number;
-    closeResults: CloseResult[];
-    living: boolean;
-    expectOpen: number;
-    expectError?: string;
-    expect503?: boolean;
-    expectOk?: boolean;
-  }[] = [
-    { openCount: 0, closeResults: [], living: true, expectOpen: 0, expectError: "update_payment_method" },
-    { openCount: 2, closeResults: ["expired", "expired"], living: false, expectOpen: 1, expectOk: true },
-    { openCount: 2, closeResults: ["complete", "expired"], living: false, expectOpen: 0, expectError: "subscription_payment_pending" },
-    { openCount: 1, closeResults: ["unreadable"], living: true, expectOpen: 1, expect503: true },
-  ];
-
-  for (const c of cases) {
-    const state = freshState();
-    if (c.living) {
-      state.subscriptions.push({
-        id: "sub_live",
-        status: "unpaid",
-        created: 1,
-        items: { data: [{ price: { id: "price_pro_test" } }] },
-      });
-    }
-    for (let i = 0; i < c.openCount; i++) {
-      state.sessions.push({
-        id: `cs_${i}`,
-        url: `https://checkout.test/${i}`,
-        status: "open",
-        mode: "subscription",
-        created: i + 1,
-        customer: state.customerId,
-        subscription: null,
-        metadata: { plan: "pro" },
-      });
-    }
-    const reader = memReader(state);
-    let expireIdx = 0;
-    const origExpire = reader.checkout.sessions.expire.bind(reader.checkout.sessions);
-    reader.checkout.sessions.expire = async (id) => {
-      const mode = c.closeResults[expireIdx++] ?? "expired";
-      if (mode === "complete") {
-        const s = state.sessions.find((x) => x.id === id);
-        if (s) s.status = "complete";
-        throw new Error("already complete");
-      }
-      if (mode === "unreadable") throw new Error("unreadable");
-      return origExpire(id);
-    };
-    reader.checkout.sessions.retrieve = async (id) => {
-      if (c.closeResults.includes("unreadable")) throw new Error("unreadable");
-      const s = state.sessions.find((x) => x.id === id);
-      if (!s) throw new Error("missing");
-      return s;
-    };
-
-    try {
-      if (c.expect503) {
-        await assert.rejects(
-          () =>
-            openSubscriptionCheckout({
-              reader,
-              accountId: "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa",
-              email: "a@example.com",
-              plan: "pro",
-              customerId: state.customerId,
-              storedSubscriptionId: c.living ? "sub_live" : null,
-            }),
-          (err: unknown) => err instanceof StripeGuardUnreadableError,
-        );
-      } else {
-        const r = await openSubscriptionCheckout({
-          reader,
-          accountId: "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa",
-          email: "a@example.com",
-          plan: "pro",
-          customerId: state.customerId,
-          storedSubscriptionId: c.living ? "sub_live" : null,
-        });
-        if (c.expectOk) {
-          assert.equal(r.ok, true, JSON.stringify(c));
-        } else {
-          assert.equal(r.ok, false, JSON.stringify(c));
-          if (!r.ok && c.expectError) assert.equal(r.error, c.expectError, JSON.stringify(c));
+test("守る条件1〜3: 開いた画面0〜4枚・閉じた結果・契約の有無・落ちる所の全組み合わせ", async () => {
+  type Outcome = "expired" | "complete" | "unreadable";
+  const outcomes: Outcome[] = ["expired", "complete", "unreadable"];
+  // どこで Stripe が読めなくなるか。sessions/subs は何回目の一覧か。
+  const faults = ["none", "sessions1", "sessions2", "sessions3", "subs1", "subs2", "create", "create_lost", "lists_after_create", "created_not_listed", "retrieve_keep"] as const;
+  const subs = ["none", "unpaid", "active", "active_later", "paid_later"] as const;
+  const plans = ["pro", "mixed"] as const;
+  let ran = 0;
+  for (let n = 0; n <= 4; n++) {
+    for (let code = 0; code < outcomes.length ** n; code++) {
+      for (const sub of subs) for (const fault of faults) for (const plan of plans) {
+        const label = JSON.stringify({ n, code, sub, fault, plan });
+        const state = freshState();
+        const how = new Map<string, Outcome>();
+        for (let i = 0, c = code; i < n; i++, c = Math.floor(c / 3)) {
+          const id = `cs_old_${i}`;
+          how.set(id, outcomes[c % 3]!);
+          state.sessions.push({
+            id, url: `https://checkout.test/${id}`, status: "open", mode: "subscription", created: i + 1,
+            customer: state.customerId, subscription: null, metadata: { plan: plan === "mixed" && i % 2 === 0 ? "scale" : "pro" },
+          });
         }
+        const living = (status: string) => state.subscriptions.push({
+          id: "sub_live", status, created: 1, items: { data: [{ price: { id: "price_pro_test" } }] },
+        });
+        if (sub === "unpaid" || sub === "active") living(sub);
+        let listed = 0;
+        let subListed = 0;
+        const reader = memReader(state, {
+          afterListSessions: () => {
+            listed++;
+            if (fault === `sessions${listed}`) throw new Error("ETIMEDOUT");
+            if (fault === "lists_after_create" && state.createCalls > 0) throw new Error("ETIMEDOUT");
+          },
+          afterListSubscriptions: () => {
+            subListed++;
+            if (fault === `subs${subListed}`) throw new Error("ETIMEDOUT");
+          },
+        });
+        const s = reader.checkout.sessions;
+        const [create, expire, retrieve] = [s.create.bind(s), s.expire.bind(s), s.retrieve.bind(s)];
+        const refusedToClose = new Set<string>();
+        const list = s.list.bind(s);
+        s.list = async (p) => {
+          const page = await list(p);
+          // Stripe の一覧に、いま作った画面がまだ出ていない。
+          return fault === "created_not_listed" ? { ...page, data: page.data.filter((x) => how.has(x.id) || x.status === "complete") } : page;
+        };
+        s.create = async (p) => {
+          if (fault === "create") throw new Error("ETIMEDOUT");
+          const made = await create(p);
+          if (sub === "active_later") living("active");
+          if (sub === "paid_later") {
+            state.sessions.push({ ...made, id: "cs_other_tab", status: "complete", url: null });
+          }
+          if (fault === "create_lost") throw new Error("ETIMEDOUT");
+          return made;
+        };
+        s.expire = async (id) => {
+          const outcome = how.get(id) ?? "expired";
+          if (outcome === "unreadable") {
+            refusedToClose.add(id);
+            throw new Error("ETIMEDOUT");
+          }
+          if (outcome === "complete") state.sessions.find((x) => x.id === id)!.status = "complete";
+          return expire(id);
+        };
+        s.retrieve = async (id) => {
+          if (refusedToClose.has(id) || (fault === "retrieve_keep" && state.sessions.find((x) => x.id === id)?.status === "open")) {
+            throw new Error("ETIMEDOUT");
+          }
+          return retrieve(id);
+        };
+        const r = await openSubscriptionCheckout({
+          reader, accountId: "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa", email: "a@example.com", plan: "pro",
+          customerId: state.customerId, storedSubscriptionId: sub === "none" ? null : "sub_live",
+        }).catch((e: unknown) => {
+          assert.ok(e instanceof StripeGuardUnreadableError, `${label}: ${String(e)}`);
+          return null;
+        });
+        const open = state.sessions.filter((x) => x.status === "open");
+        if (r?.ok) {
+          assert.deepEqual(open.map((x) => x.url), [r.url], label);
+          assert.equal(state.sessions.some((x) => x.status === "complete"), false, label);
+          assert.equal(state.subscriptions.length, 0, label);
+        } else {
+          // 一覧そのものが最後まで読めない回だけは、番号を知らない古い画面を閉じようが無い。
+          const unknowable = fault === "sessions1" ? [] : open.filter((x) => !refusedToClose.has(x.id));
+          assert.deepEqual(unknowable.map((x) => x.id), [], label);
+          if (r === null) assert.equal(state.sessions.some((x) => x.status === "complete" && how.has(x.id)), false, label);
+        }
+        ran++;
       }
-      assert.equal(
-        state.sessions.filter((s) => s.mode === "subscription" && s.status === "open").length,
-        c.expectOpen,
-        JSON.stringify(c),
-      );
-    } catch (e) {
-      throw new Error(`${JSON.stringify(c)}: ${e instanceof Error ? e.message : e}`);
     }
   }
+  assert.equal(ran, (1 + 3 + 9 + 27 + 81) * 5 * 11 * 2);
+});
+
+for (const when of ["作る前", "作った後"] as const) {
+  test(`${when}の2つの一覧の間に別のタブで払い終わっても、画面を返さない`, async () => {
+    const state = freshState();
+    let calls = 0;
+    // 2つの一覧の、どちらが先でも、2つ目を読む直前に払い終わる。
+    const tick = () => {
+      if (when === "作った後" && state.createCalls === 0) return;
+      if (++calls !== 2) return;
+      state.sessions.push({
+        id: "cs_other_tab", url: null, status: "complete", mode: "subscription", created: 99,
+        customer: state.customerId, subscription: "sub_live", metadata: { plan: "pro" },
+      });
+      state.subscriptions.push({ id: "sub_live", status: "active", created: 1, items: { data: [{ price: { id: "price_pro_test" } }] } });
+    };
+    const r = await openSubscriptionCheckout({
+      reader: memReader(state, { afterListSessions: tick, afterListSubscriptions: tick }),
+      accountId: "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa", email: "a@example.com", plan: "pro",
+      customerId: state.customerId, storedSubscriptionId: null,
+    });
+    assert.equal(r.ok, false);
+    if (!r.ok) assert.equal(r.error, "subscription_payment_pending");
+    assert.equal(state.sessions.filter((s) => s.status === "open").length, 0);
+    assert.equal(state.createCalls, when === "作る前" ? 0 : 1);
+  });
+}
+
+test("USDC: 払い終わった画面が先に見つかっても、残りの画面を全部閉じる", async () => {
+  const state = freshState();
+  for (const [i, id] of ["cs_paid", "cs_b", "cs_c"].entries()) {
+    state.sessions.push({
+      id, url: `https://checkout.test/${id}`, status: "open", mode: "subscription", created: i + 1,
+      customer: state.customerId, subscription: null, metadata: { plan: "pro" },
+    });
+  }
+  const reader = memReader(state);
+  const expire = reader.checkout.sessions.expire;
+  reader.checkout.sessions.expire = async (id) => {
+    if (id === "cs_paid") state.sessions[0]!.status = "complete";
+    return expire(id);
+  };
+  await assert.rejects(expireOpenSubscriptionCheckouts({ reader, customerId: state.customerId }), CheckoutAlreadyCompleteError);
+  assert.deepEqual(state.sessions.map((s) => s.status), ["complete", "expired", "expired"]);
 });
 
 test("checkout: 契約番号ありで Checkout が閉じられない → 503 でプラン変更しない", async () => {
@@ -1132,14 +1175,21 @@ test("戻り先 URL に kind=subscription / prepaid", () => {
   assert.match(subscriptionCheckoutUrls("prepaid").success, /kind=prepaid/);
 });
 
-test("見回りのずらしは候補件数を法にする", () => {
-  const offsets = new Set<number>();
-  const n = 9;
-  for (let h = 0; h < n * 2; h++) {
-    offsets.add(proOpenSweepRowOffset(h * 3_600_000, n));
+test("見回りのずらしは、候補が何件でも ceil(候補/room) 回で全件に届く", () => {
+  const start = 495_000;
+  for (const room of [1, 3, 8, 16]) {
+    for (const n of [1, 8, 9, 16, 17, 33, 100, 257]) {
+      const seen = new Set<number>();
+      const rounds = Math.ceil(n / room);
+      // 輪の継ぎ目（hour*room が n で割り切れる所）から数える。
+      const first = Math.ceil(start / n) * n;
+      for (let h = first; h < first + rounds; h++) {
+        const o = proOpenSweepRowOffset(h * 3_600_000, n, room);
+        for (let k = 0; k < room; k++) seen.add((o + k) % n);
+      }
+      assert.equal(seen.size, n, `room ${room}, n ${n}`);
+    }
   }
-  assert.ok(offsets.size > 1);
-  for (const o of offsets) assert.ok(o >= 0 && o < n);
 });
 
 test("expire は open だけ消す", async () => {
