@@ -115,15 +115,18 @@ function receipt(hash: string, from: string, to: string, token: string, sender: 
   };
 }
 
-const saved = { alchemy: process.env.RWA_ALCHEMY_URL, rpc: process.env.RWA_RPC_URL, key: process.env.ALCHEMY_API_KEY };
+const saved = { alchemy: process.env.RWA_ALCHEMY_URL, rpc: process.env.RWA_RPC_URL, key: process.env.ALCHEMY_API_KEY, usdgLane: process.env.RWA_USDG_LANE };
 beforeEach(() => {
   delete process.env.RWA_ALCHEMY_URL;
   delete process.env.RWA_RPC_URL;
   delete process.env.ALCHEMY_API_KEY;
+  process.env.RWA_USDG_LANE = "open";
   __resetFactsCacheForTest();
   __resetRefusedUrlsForTest();
 });
 afterEach(() => {
+  if (saved.usdgLane === undefined) delete process.env.RWA_USDG_LANE;
+  else process.env.RWA_USDG_LANE = saved.usdgLane;
   if (saved.key === undefined) delete process.env.ALCHEMY_API_KEY;
   else process.env.ALCHEMY_API_KEY = saved.key;
   if (saved.alchemy === undefined) delete process.env.RWA_ALCHEMY_URL;

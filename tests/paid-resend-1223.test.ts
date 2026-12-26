@@ -214,6 +214,7 @@ after(() => {
   setPayerCodeReaderForTest(null);
 });
 beforeEach(async () => {
+  process.env.RWA_USDG_LANE = "open";
   mock.timers.reset();
   w = newWorld();
   ip = `198.51.100.${++caller}`;
