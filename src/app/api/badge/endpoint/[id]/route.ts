@@ -3,6 +3,7 @@ import { getClientIp } from "@/lib/api/client-ip";
 import { consumeIpRateLimit, ipRateLimitHeaders } from "@/lib/api/ip-rate-limit";
 import { endpointHasL0Probe, endpointL0OfferBadge } from "@/lib/badge/l0-offer-badge";
 import { endpointReceiptBadge, renderReceiptBadgeSvg } from "@/lib/badge/receipt-badge";
+import { unreadReceiptBadgeResponse } from "@/lib/badge/unread-badge-response";
 import { getEndpointL0BadgeSummary, getEndpointPurchases } from "@/lib/observatory/reader";
 import { publicProbeWord } from "@/lib/observatory/l0-verdict";
 import { getDb } from "@/lib/db/client";
@@ -68,6 +69,8 @@ export async function GET(
 ) {
   const ip = getClientIp(request) ?? "unknown";
   const limited = await consumeIpRateLimit(`badge-endpoint:${ip}`, BADGE_LIMIT, BADGE_WINDOW_MS);
+  // The shared store did not answer: this is vet402's outage. The embed says so in place of a broken image.
+  if (limited.unavailable) return unreadReceiptBadgeResponse();
   if (!limited.allowed) {
     return NextResponse.json(
       { error: "rate_limited" },
@@ -110,9 +113,10 @@ export async function GET(
       scheduleBadgeFetch(request.headers.get("referer"), "endpoint");
       return svgResponse(renderReceiptBadgeSvg(badge), "public, max-age=60");
     }
-    // 2026-09-29 第4巡: vet402 の側の失敗を分母から外す（記録頁と同じ分類・src/lib/sellers）。読めなければ従来どおり。
+    // 2026-09-29 第4巡: vet402 の側の失敗を分母から外す（記録頁と同じ分類・src/lib/sellers）。
+    // 2026-12-26: 読めない時は外せないまま売り手の失敗として配らず、下の catch で「今は読めない」の印にする。
     const db = getDb();
-    const sides = db ? await readRecordSides(db, clean).catch(() => null) : null;
+    const sides = db ? await readRecordSides(db, clean) : null;
     const badge = endpointReceiptBadge({
       vet402Side: sides
         ? { count: sides.vet402Side, settled: sides.vet402SideSettled, held: sides.vet402SideHeld, heldSettled: sides.vet402SideHeldSettled }
@@ -138,9 +142,8 @@ export async function GET(
     );
   } catch (error) {
     logServerErrorSafe("badge_endpoint", error);
-    const badge = endpointReceiptBadge({ attemptCount: 0, settledCount: 0 });
     scheduleBadgeFetch(request.headers.get("referer"), "endpoint");
-    return svgResponse(renderReceiptBadgeSvg(badge), "public, max-age=60");
+    return unreadReceiptBadgeResponse();
   }
 }
 const __disallowed = exportDisallowedMethodHandlers(["GET"]);

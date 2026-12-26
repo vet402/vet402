@@ -3,7 +3,7 @@ import { authorizeCron } from "@/lib/cron/auth";
 import { acquireLeaseFailClosed } from "@/lib/cron/lease-fail-closed";
 import { notifyAllowlistChanges } from "@/lib/observatory/allowlist-notify";
 import { paidChangeNotifyEnabled } from "@/lib/observatory/paid-change-notify";
-import { logServerErrorSafe } from "@/lib/util/log-safe";
+import { cronFailure } from "@/lib/cron/failure";
 import { exportDisallowedMethodHandlers, headFromGet } from "@/lib/api/method-not-allowed";
 
 export const maxDuration = 300;
@@ -26,11 +26,7 @@ export async function GET(request: NextRequest) {
     const result = await notifyAllowlistChanges();
     return NextResponse.json({ ok: true, ...result });
   } catch (error) {
-    logServerErrorSafe("cron.allowlist-notify", error);
-    return NextResponse.json(
-      { ok: false, error: error instanceof Error ? error.message : String(error) },
-      { status: 500 },
-    );
+    return cronFailure("allowlist-notify", error);
   } finally {
     await lease.release();
   }

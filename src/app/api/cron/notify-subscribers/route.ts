@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { authorizeCron } from "@/lib/cron/auth";
 import { acquireLeaseFailClosed } from "@/lib/cron/lease-fail-closed";
-import { logServerErrorSafe } from "@/lib/util/log-safe";
+import { cronFailure } from "@/lib/cron/failure";
 import { notifySubscribers } from "@/lib/observatory/record-subscriptions";
 import { exportDisallowedMethodHandlers, headFromGet } from "@/lib/api/method-not-allowed";
 
@@ -32,11 +32,7 @@ export async function GET(request: NextRequest) {
     const result = await notifySubscribers(Math.min(5_000, Math.max(1, limit)));
     return NextResponse.json({ ok: true, ...result });
   } catch (error) {
-    logServerErrorSafe("cron.notify-subscribers", error);
-    return NextResponse.json(
-      { ok: false, error: error instanceof Error ? error.message : String(error) },
-      { status: 500 },
-    );
+    return cronFailure("notify-subscribers", error);
   } finally {
     await lease.release();
   }

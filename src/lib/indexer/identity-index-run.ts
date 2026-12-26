@@ -3,6 +3,7 @@
 // 入口: IDENTITY_INDEX_LEASE、IDENTITY_INDEX_LEASE_TTL_SECONDS、identityIndexCaughtUp、IdentityIndexSkippedBody、IdentityIndexRunBody、runIdentityIndexes。
 // ============================================================
 import { acquireLeaseFailClosed } from "@/lib/cron/lease-fail-closed";
+import { redactSecretsForLog } from "@/lib/util/log-safe";
 import { indexAgentWallets, type AgentWalletIndexResult } from "./agent-wallet-indexer";
 import { indexOwnerAgents, type OwnerIndexResult } from "./owner-indexer";
 import { indexErc8004StateChains, type Erc8004StateIndexResult, DEFAULT_STATE_TIME_BUDGET_MS } from "./erc8004-state-indexer";
@@ -66,8 +67,9 @@ export type IdentityIndexRunBody = {
 
 const BUDGET_STOPS = new Set(["time_budget", "hard_stop", "write_deadline"]);
 
+/** Goes into the cron answer: an RPC error carries the RPC URL and its key, so it is redacted like a log line. */
 function message(reason: unknown): string {
-  return reason instanceof Error ? reason.message : String(reason);
+  return redactSecretsForLog(reason instanceof Error ? reason.message : String(reason));
 }
 
 function stateToWalletResult(r: Erc8004StateIndexResult): AgentWalletIndexResult | { error: string } {

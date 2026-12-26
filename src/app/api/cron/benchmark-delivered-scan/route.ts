@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { authorizeCron } from "@/lib/cron/auth";
-import { logServerErrorSafe } from "@/lib/util/log-safe";
+import { cronFailure } from "@/lib/cron/failure";
 import { runDeliveredBenchmarkScan } from "@/lib/benchmark/delivered-runner";
 import { exportDisallowedMethodHandlers, headFromGet } from "@/lib/api/method-not-allowed";
 
@@ -21,11 +21,7 @@ export async function GET(request: NextRequest) {
     const failed = result.scanned > 0 && result.recorded === 0;
     return NextResponse.json({ ok: !failed, ...result }, { status: failed ? 500 : 200 });
   } catch (error) {
-    logServerErrorSafe("cron.benchmark-delivered-scan", error);
-    return NextResponse.json(
-      { ok: false, error: error instanceof Error ? error.message : String(error) },
-      { status: 500 },
-    );
+    return cronFailure("benchmark-delivered-scan", error);
   }
 }
 const __disallowed = exportDisallowedMethodHandlers(["GET"]);

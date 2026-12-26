@@ -413,6 +413,10 @@ app.use("/api/paid", createExpressGate({
           </a>{" "}
           for what to do about a WARN.
         </p>
+        <p className="text-[0.8125rem] text-brand">
+          The facilitator wrapper is separate: it observes by default, and in enforce mode it
+          refuses a BLOCK and lets a WARN through.
+        </p>
 
         {/* 2026-08-13 UX監査L3 [P5・実装者]。サイトの docs は mcp-server を
             install 一行でしか触れず、設定ブロック・tool 名・mcpServers JSON が
