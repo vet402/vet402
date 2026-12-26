@@ -751,6 +751,7 @@ export async function safePay(url: string | URL, init: RequestInit | undefined, 
       ...(payJournal === null ? {} : { paymentJournal: payJournal }),
       ...(options.spendLedger === undefined ? {} : { spendLedger: options.spendLedger }),
       ...(jobKeys === undefined ? {} : { jobKeys }),
+      ...(options.holdUntilAcknowledged === true ? { holdUntilAcknowledged: true } : {}),
       fetch: capturingFetch(baseFetch, apiBase, target, checkTimeoutMs, expect, cap),
     });
     let signedMicros = 0;

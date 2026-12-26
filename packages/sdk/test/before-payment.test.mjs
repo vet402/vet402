@@ -259,7 +259,7 @@ test("apiKey does not follow presign redirects with Authorization", async () => 
   assert.equal(plainCalls.length, 1);
 });
 
-test("apiKey adds Authorization on presign only and selected_network goes in the body", async () => {
+test("apiKey adds Authorization on presign only and network goes in the presign query", async () => {
   const { vet402BeforePaymentHook } = await hooks();
   const { fetchImpl, calls } = presign({
     recommendation: "ALLOW",
@@ -278,9 +278,9 @@ test("apiKey adds Authorization on presign only and selected_network goes in the
   assert.equal(calls[0].init.headers.Authorization, "Bearer vouch_live_testkey");
   const url = new URL(calls[0].url);
   assert.equal(url.pathname, "/api/v1/check/presign");
-  assert.equal(url.search, "");
+  assert.equal(url.searchParams.get("network"), "eip155:42220");
   const sentKeyed = JSON.parse(calls[0].init.body);
-  assert.equal(sentKeyed.selected_network, "eip155:42220");
+  assert.equal(sentKeyed.selected_network, undefined);
   assert.doesNotMatch(calls[0].init.body, /testkey/);
 
   const plain = presign({
@@ -301,7 +301,7 @@ test("apiKey adds Authorization on presign only and selected_network goes in the
   );
   const sentPlain = JSON.parse(plain.calls[0].init.body);
   assert.equal(sentPlain.selected_network, undefined);
-  assert.equal(new URL(plain.calls[0].url).search, "");
+  assert.equal(new URL(plain.calls[0].url).searchParams.get("network"), "eip155:42220");
 });
 
 const BASE_NET = "eip155:8453";

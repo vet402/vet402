@@ -565,6 +565,8 @@ export type PayOrRefuseBaseInput = {
   paymentJournal?: SafePayJournal;
   /** 前の支払いが済んでいる時に、もう一度買う。前の署名がまだ決済され得る間は、true でも新しく署名しない。 */
   allowRepeatPayment?: boolean;
+  /** When true, a complete answer keeps the request held until {@link acknowledgePayment} clears `answerPending`. */
+  holdUntilAcknowledged?: boolean;
   /**
    * 払った後の本文を持つ上限（0.13.0・既定 100 MiB）と、本文を待つ上限（既定 120000 ms）。支払いは、本文が最後まで
    * 届いてから「答えが来た」と数える。超えた時は届いた分を返し、`answer_incomplete` を付け、同じ要求を止めたままにする。
@@ -1898,6 +1900,7 @@ async function decideAndPay(input: DecideInput, facts: ReceiptFacts): Promise<Pa
     scope: input.journalScope ?? null,
     named: input.idempotencyKey !== undefined,
     allowRepeatPayment: input.allowRepeatPayment === true,
+    holdUntilAcknowledged: input.holdUntilAcknowledged === true,
     spendLedger,
     ledgerFacts,
   };

@@ -103,6 +103,7 @@ export type PayOptions = {
    * for every purchase after the first.
    */
   allowRepeatPayment?: boolean;
+  holdUntilAcknowledged?: boolean;
   /** Used by safePay to name the journal it writes itself. */
   journalScope?: object;
   /** Optional shared spend ledger (see `createFileSpendLedger`). */
@@ -608,6 +609,7 @@ export async function pay(url: string | URL, init: RequestInit | undefined, opti
     ...(options.idempotencyKey === undefined ? {} : { idempotencyKey: options.idempotencyKey }),
     ...(options.paymentJournal === undefined ? {} : { paymentJournal: options.paymentJournal }),
     ...(options.allowRepeatPayment === undefined ? {} : { allowRepeatPayment: options.allowRepeatPayment }),
+    ...(options.holdUntilAcknowledged === undefined ? {} : { holdUntilAcknowledged: options.holdUntilAcknowledged }),
     ...(options.journalScope === undefined ? {} : { journalScope: options.journalScope }),
     ...(options.apiKey === undefined ? {} : { apiKey: options.apiKey }),
     ...(options.apiUrl === undefined ? {} : { apiUrl: options.apiUrl }),

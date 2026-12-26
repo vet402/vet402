@@ -144,6 +144,7 @@ export {
   type EarlierPaymentReport,
   type PaymentState,
 } from "./payment-guard.js";
+export { acknowledgePayment, type AcknowledgePaymentInput } from "./acknowledge-payment.js";
 export { type SellerRequestBody } from "./seller-request.js";
 export {
   createMemoryPaymentJournal,

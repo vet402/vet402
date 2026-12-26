@@ -277,6 +277,11 @@ export type EarlierPayment =
       record: SafePayJournalRecord | null;
     };
 
+function settledDetail(record: SafePayJournalRecord | null): string {
+  if (record?.answerPending === true) return "journal_authorization_used:answer_not_delivered";
+  return "journal_authorization_used";
+}
+
 export type GuardContext = {
   key: string;
   profile: ChainProfile;
@@ -288,6 +293,8 @@ export type GuardContext = {
   /** The caller named the job, so a payment that was made and answered still counts. */
   named: boolean;
   allowRepeatPayment: boolean;
+  /** When true, `complete` keeps the request held until {@link acknowledgePayment} clears `answerPending`. */
+  holdUntilAcknowledged?: boolean;
   spendLedger: SpendLedger | null;
   ledgerFacts: SpendLedgerGuardFacts | null;
 };
@@ -334,7 +341,9 @@ async function readRow(ctx: GuardContext, memory: string): Promise<EarlierPaymen
   else if (row !== undefined) {
     if (row.inFlight) return { ok: false, reason: "previous_payment_pending", detail: "in_progress", record: row.record };
     if (row.settled) {
-      if (!ctx.allowRepeatPayment) return { ok: false, reason: "previous_payment_settled", detail: "journal_authorization_used", record: row.record };
+      if (!ctx.allowRepeatPayment) {
+        return { ok: false, reason: "previous_payment_settled", detail: settledDetail(row.record), record: row.record };
+      }
       live.delete(memory);
       return { ok: true, clearedExpired: false };
     }
@@ -365,7 +374,18 @@ async function readRow(ctx: GuardContext, memory: string): Promise<EarlierPaymen
   if (record !== null && !ctx.named && Date.now() - Date.parse(record.recordedAt) > KEEP_MS && Number(record.validBefore) * 1000 < Date.now()) {
     return { ok: true, clearedExpired: false };
   }
-  if (record !== null && record.state === "paid" && record.delivered === true && !ctx.named) return { ok: true, clearedExpired: false };
+  if (
+    record !== null &&
+    record.state === "paid" &&
+    record.delivered === true &&
+    record.answerPending !== true &&
+    !ctx.named
+  ) {
+    return { ok: true, clearedExpired: false };
+  }
+  if (record !== null && record.state === "paid" && record.delivered === true && record.answerPending === true && !ctx.allowRepeatPayment) {
+    return { ok: false, reason: "previous_payment_settled", detail: settledDetail(record), record };
+  }
   const check: PaymentCheck =
     record === null ? { kind: "unverified", reason: "journal_record_invalid" }
     : await checkEvmPayment({ record, profile: ctx.profile, rpcUrl: ctx.rpcUrl, fetch: ctx.fetch });
@@ -377,7 +397,7 @@ function judge(check: PaymentCheck, record: SafePayJournalRecord | null, ctx: Gu
   if (check.kind === "used") {
     if (ctx.allowRepeatPayment) return { ok: true, clearedExpired: false };
     const seen = record === null || check.txHash === null ? record : { ...record, txHash: check.txHash };
-    return { ok: false, reason: "previous_payment_settled", detail: "journal_authorization_used", record: seen };
+    return { ok: false, reason: "previous_payment_settled", detail: settledDetail(seen), record: seen };
   }
   if (check.kind === "unexpired_unused") return { ok: false, reason: "previous_payment_pending", detail: "journal_authorization_unexpired", record };
   // The chain could not be read. Past validBefore the earlier payment cannot settle any more, so the only open
@@ -676,12 +696,21 @@ export async function claimPayment(ctx: GuardContext): Promise<{ earlier: Earlie
       }
     },
     complete: async (txHash) => {
-      await save({ state: "paid", delivered: true, ...(txHash === null ? {} : { txHash }) });
-      await finishLedgerRow(ctx, row, { kind: "settled", delivered: true });
-      if (ctx.named) {
-        row.inFlight = false;
-        row.settled = true;
-      } else live.delete(memoryKey(ctx));
+      const holdAck = ctx.holdUntilAcknowledged === true;
+      await save({
+        state: "paid",
+        delivered: true,
+        ...(holdAck ? { answerPending: true } : { answerPending: false }),
+        ...(txHash === null ? {} : { txHash }),
+      });
+      await finishLedgerRow(
+        ctx,
+        row,
+        holdAck ? { kind: "settled", delivered: true, answerPending: true } : { kind: "settled", delivered: true },
+      );
+      row.inFlight = false;
+      row.settled = true;
+      if (!holdAck && !ctx.named) live.delete(memoryKey(ctx));
     },
     hold: async ({ settled, txHash }) => {
       row.inFlight = false;
@@ -825,6 +854,17 @@ export function findEarlierPayment(query: EarlierPaymentQuery): Promise<EarlierP
 
 /** Not the key of any row in memory, so only the journal is read. */
 const NO_MEMORY = "";
+
+/** Clears in-process memory for a payment whose answer was acknowledged (by authorization nonce). */
+export function acknowledgeLiveByNonce(nonce: string): boolean {
+  let cleared = false;
+  for (const [key, row] of live) {
+    if (row.record?.nonce !== nonce || row.record.answerPending !== true) continue;
+    live.delete(key);
+    cleared = true;
+  }
+  return cleared;
+}
 
 function sameUrl(wanted: string): (url: string) => boolean {
   const plain = (raw: string): string => {

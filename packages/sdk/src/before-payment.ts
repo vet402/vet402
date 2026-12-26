@@ -193,7 +193,6 @@ export function vet402BeforePaymentHook(
     const paymentRequired = ctx.paymentRequired;
     const url = resourceUrlOf(paymentRequired);
     if (url !== null && vet402SkipsResourceLookup(url, apiBase)) return undefined;
-    const presignUrl = `${apiBase}/check/presign`;
     const headers: Record<string, string> = {
       "content-type": "application/json",
       accept: "application/json",
@@ -202,11 +201,14 @@ export function vet402BeforePaymentHook(
     };
     const networkRaw = ctx.selectedRequirements?.network;
     const selectedNetwork =
-      apiKey && typeof networkRaw === "string" && networkRaw.trim() !== "" ? networkRaw.trim() : undefined;
+      typeof networkRaw === "string" && networkRaw.trim() !== "" ? networkRaw.trim() : undefined;
+    const presignUrl =
+      selectedNetwork === undefined
+        ? `${apiBase}/check/presign`
+        : `${apiBase}/check/presign?${new URLSearchParams({ network: selectedNetwork }).toString()}`;
     const payload =
       url === null ? { challenge: paymentRequired } : { challenge: paymentRequired, url };
-    const body =
-      selectedNetwork === undefined ? payload : { ...payload, selected_network: selectedNetwork };
+    const body = payload;
     let response: Response;
     try {
       response = await fetchImpl(presignUrl, {

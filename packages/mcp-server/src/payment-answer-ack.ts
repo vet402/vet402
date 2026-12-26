@@ -1,0 +1,60 @@
+/**
+ * Register EIP-3009 nonces for tool calls that paid with `holdUntilAcknowledged`, and clear them once
+ * stdio has finished writing the JSON-RPC response.
+ */
+import type { JSONRPCMessage } from "@modelcontextprotocol/sdk/types.js";
+import type { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
+import type { RequestId } from "@modelcontextprotocol/sdk/types.js";
+import type { SafePayJournal } from "../../sdk/dist/safe-pay-journal.js";
+
+export type PaymentAckRegistration = {
+  nonce: string;
+  paymentJournal?: SafePayJournal | null;
+  /** Runtime ledger from @vet402/sdk (may predate acknowledgeAnswer until packages align). */
+  spendLedger?: { acknowledgeAnswer?(input: { nonce: string }): Promise<boolean> } | null;
+};
+
+const pendingByRequestId = new Map<string, PaymentAckRegistration>();
+
+function idKey(id: RequestId): string {
+  return typeof id === "string" ? id : String(id);
+}
+
+export function registerPaymentAck(requestId: RequestId, registration: PaymentAckRegistration): void {
+  if (registration.nonce.trim() === "") return;
+  pendingByRequestId.set(idKey(requestId), registration);
+}
+
+export function dropPaymentAck(requestId: RequestId): void {
+  pendingByRequestId.delete(idKey(requestId));
+}
+
+function responseId(message: JSONRPCMessage): RequestId | undefined {
+  if (typeof message !== "object" || message === null || !("id" in message)) return undefined;
+  const id = (message as { id?: RequestId }).id;
+  return id === undefined ? undefined : id;
+}
+
+/** Patch `transport.send` so acknowledged payments clear `answerPending` after the response is written. */
+export function installPaymentAckOnStdioTransport(transport: StdioServerTransport): void {
+  const send = transport.send.bind(transport);
+  transport.send = async (message: JSONRPCMessage) => {
+    await send(message);
+    const rpcId = responseId(message);
+    if (rpcId === undefined) return;
+    const key = idKey(rpcId);
+    const reg = pendingByRequestId.get(key);
+    if (reg === undefined) return;
+    pendingByRequestId.delete(key);
+    try {
+      const { acknowledgePayment } = await import("../../sdk/dist/acknowledge-payment.js");
+      await acknowledgePayment({
+        nonce: reg.nonce,
+        paymentJournal: reg.paymentJournal,
+        spendLedger: reg.spendLedger as never,
+      });
+    } catch {
+      // A failed ack leaves answerPending set, which blocks repeat payment on the safe side.
+    }
+  };
+}
