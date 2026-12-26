@@ -28,21 +28,22 @@ export const MCP_DOCS_SETTLED_NOT_DELIVERED_FEED =
   "settled_not_delivered_30d uses the same rule as check_x402_seller delivery.settled_not_delivered: payment moved on chain with no delivery, and the count excludes vet402-side rows, rows held while HTTP outcomes stay inconclusive, and (since rules 2026-12-08.1, rate_formula v1.1-wilson95) a 202 Accepted or a paid request with no HTTP answer, where vet402 did not see the result, unless /sellers puts that row on the seller's side.";
 
 export const MCP_DOCS_FEED_INTRO =
-  "GET /api/v1/delivery/sellers.json lists active listings where vet402 made at least one signed purchase attempt in the last 30 days. Each JSON row is one listing. Rows sort by url, method and network ascending. " +
+  "GET /api/v1/delivery/sellers.json lists active listings where vet402 made at least one signed purchase attempt in the last 30 days. Each JSON row is one listing URL, method and chain vet402 paid on in that window. Rows sort by url, method and network ascending. " +
   `Pages hold at most ${DELIVERY_FEED_PAGE_SIZE.toLocaleString("en-US")} rows. Use next_cursor to continue.`;
 
 export const MCP_DOCS_FEED_STALENESS =
   "The feed snapshot is cached in the vet402 process for 300 seconds. HTTP responses use Cache-Control public, s-maxage=300, stale-while-revalidate=600.";
 
 export const MCP_DOCS_FEED_FILTERS =
-  "Filters: network (a chain id vet402 recognizes, for example eip155:8453 or solana). The network filter keeps rows whose catalog network matches or vet402 signed a purchase on that chain in the window. Other filters: min_delivered (integer 0 through 100000), listed_in (bazaar, circle, mpp or operator) and cursor (continuation token). Any other query parameter returns 400.";
+  "Filters: network (a chain id vet402 recognizes, for example eip155:8453 or solana). The network filter keeps rows whose network is that paid chain. Other filters: min_delivered (integer 0 through 100000), listed_in (bazaar, circle, mpp or operator) and cursor (continuation token). Any other query parameter returns 400.";
 
-export const MCP_DOCS_FEED_FIELD_URL = "Listing URL (one row per listing). When two listings share url, method and network, each has its own row and its own purchases, so add the counts of the rows and take last_delivered_at_30d with its network, pay_to and tx from the row where it is newest.";
+export const MCP_DOCS_FEED_FIELD_URL =
+  "Listing URL. One row per URL, method and chain vet402 paid on in the window. When two catalogued listings share the same URL, method and paid chain, the feed has two rows and the counts add. When vet402 paid the same URL on several chains, add paid_attempts_30d, delivered_30d and settled_not_delivered_30d of those rows. Take bazaar_payers_30d from one row, because it repeats on each. Take last_delivered_at_30d with its network, pay_to and tx from the row where it is newest.";
 export const MCP_DOCS_FEED_FIELD_METHOD = "HTTP method of the listing.";
 export const MCP_DOCS_FEED_FIELD_NETWORK =
-  "CAIP-2 catalog listing network when the catalog stores a known chain. The network query parameter also matches listings vet402 paid on that chain in the window.";
+  "CAIP-2 chain vet402 paid on for this row. Counts on the row use only purchases on this chain.";
 export const MCP_DOCS_FEED_FIELD_PRICE =
-  "Listed price in dollars when the catalog holds a USDC amount with six decimal places.";
+  "Catalog listed price in USD when the catalog holds a USDC amount with six decimal places. null on a row for another paid chain than the listing chain.";
 export const MCP_DOCS_FEED_FIELD_LISTED_IN = "Catalog source: bazaar, circle or mpp, or operator for a seller vet402 added itself from the checked-in list src/lib/observatory/operator-listings.ts.";
 export const MCP_DOCS_FEED_FIELD_BAZAAR_PAYERS = "Bazaar quality payers in the last 30 days, or null outside Bazaar.";
 export const MCP_DOCS_FEED_FIELD_PAID = "Signed purchase attempts in the last 30 days (same window as check_x402_seller).";
@@ -64,7 +65,7 @@ export const MCP_DOCS_FEED_FIELDS: { name: string; meaning: string }[] = [
   { name: "settled_not_delivered_30d", meaning: MCP_DOCS_SETTLED_NOT_DELIVERED_FEED },
   { name: "last_attempt_at_30d", meaning: MCP_DOCS_FEED_FIELD_LAST_ATTEMPT },
   { name: "last_delivered_at_30d", meaning: MCP_DOCS_FEED_FIELD_LAST_DELIVERED },
-  { name: "last_delivered_network_30d", meaning: "CAIP-2 chain on which vet402 paid the purchase named by last_delivered_at_30d. It can differ from network, which is the chain of the catalog listing. Null when that row has no delivery, or when the chain, recipient or transaction of that purchase is missing." },
+  { name: "last_delivered_network_30d", meaning: "CAIP-2 chain on which vet402 paid the purchase named by last_delivered_at_30d. It matches network when that purchase exists. Null when that row has no delivery, or when the chain, recipient or transaction of that purchase is missing." },
   { name: "last_delivered_pay_to_30d", meaning: "Recipient vet402 paid in that same purchase, on last_delivered_network_30d. Null whenever last_delivered_network_30d is null." },
   { name: "last_delivered_tx_30d", meaning: "Transaction hash of that same purchase, on last_delivered_network_30d. Null whenever last_delivered_network_30d is null." },
   { name: "delivery_rate_lower_bps_30d", meaning: "95% Wilson lower bound of delivered over delivered plus settled_not_delivered_30d in the window, in basis points (0 to 10000), or null when that is 0. Formula v1.1-wilson95 (since rules 2026-12-08.1: a 202 Accepted or a paid request with no HTTP answer is in neither count)." },

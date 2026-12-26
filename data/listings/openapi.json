@@ -9960,11 +9960,11 @@
     },
     "/api/v1/delivery/sellers.json": {
       "get": {
-        "description": "Key-less JSON feed of active listings with at least one signed purchase attempt in\nthe last 30 days. Rows sort by url, method and network ascending. Up to 2,000 rows\nper page; use next_cursor to continue. License CC-BY-4.0 (`x-vet402-license`, `Link`\nrel=license and rel=describedby). Filters: `network` (chain id vet402 recognizes;\nkeeps rows whose catalog network matches or vet402 signed a purchase on that chain\nin the window), `min_delivered` (0 to 100000), `listed_in` (`bazaar`, `circle`, `mpp`,\n`operator`) and `cursor`. Besides the catalogs it reads, vet402 also measures a short\nchecked-in list of sellers it adds itself (src/lib/observatory/operator-listings.ts in the\nvet402 repository, `listed_in` `operator`); each entry names its reason and date, and\nsellers cannot pay or ask to be added.\nAny other query returns 400. 30 requests per minute per IP. Process cache 300 seconds.\nCDN `Cache-Control`: `public, s-maxage=300, stale-while-revalidate=600`.\n",
+        "description": "Key-less JSON feed of active listings with at least one signed purchase attempt in\nthe last 30 days. One row per URL, method and chain vet402 paid on in the window.\nRows sort by url, method and network ascending. Up to 2,000 rows per page; use\nnext_cursor to continue. License CC-BY-4.0 (`x-vet402-license`, `Link` rel=license\nand rel=describedby). Filters: `network` (chain id vet402 recognizes; keeps rows whose\n`network` is that paid chain), `min_delivered` (0 to 100000), `listed_in` (`bazaar`, `circle`, `mpp`,\n`operator`) and `cursor`. Besides the catalogs it reads, vet402 also measures a short\nchecked-in list of sellers it adds itself (src/lib/observatory/operator-listings.ts in the\nvet402 repository, `listed_in` `operator`); each entry names its reason and date, and\nsellers cannot pay or ask to be added.\nAny other query returns 400. 30 requests per minute per IP. Process cache 300 seconds.\nCDN `Cache-Control`: `public, s-maxage=300, stale-while-revalidate=600`.\n",
         "operationId": "getDeliverySellersFeed",
         "parameters": [
           {
-            "description": "CAIP-2 chain id vet402 recognizes (for example `eip155:8453`). Keeps rows whose catalog network matches or vet402 signed a purchase on that chain in the window. Row `network` is still the catalog listing network. An unrecognized value is 400 invalid_network.",
+            "description": "CAIP-2 chain id vet402 recognizes (for example `eip155:8453`). Keeps rows whose `network` is that chain (the chain vet402 paid on for the row). An unrecognized value is 400 invalid_network.",
             "in": "query",
             "name": "network",
             "schema": {
@@ -10074,7 +10074,7 @@
                             "type": "string"
                           },
                           "last_delivered_network_30d": {
-                            "description": "CAIP-2 chain on which vet402 paid the purchase named by last_delivered_at_30d. It can differ from network, which is the chain of the catalog listing. Null when that row has no delivery, or when the chain, recipient or transaction of that purchase is missing.",
+                            "description": "CAIP-2 chain on which vet402 paid the purchase named by last_delivered_at_30d. It matches `network` when that purchase exists. Null when that row has no delivery, or when the chain, recipient or transaction of that purchase is missing.",
                             "nullable": true,
                             "type": "string"
                           },
@@ -10096,7 +10096,7 @@
                             "type": "string"
                           },
                           "network": {
-                            "description": "CAIP-2 catalog listing network, not the payment chain vet402 used.",
+                            "description": "CAIP-2 chain vet402 paid on for this row. Counts on the row use only purchases on this chain.",
                             "nullable": true,
                             "type": "string"
                           },
@@ -10104,6 +10104,7 @@
                             "type": "integer"
                           },
                           "price_usd": {
+                            "description": "Catalog listed price in USD. null on a row for a paid chain other than the listing chain.",
                             "nullable": true,
                             "type": "number"
                           },
@@ -10184,7 +10185,7 @@
           }
         },
         "security": [],
-        "summary": "Delivery feed: one row per active listing vet402 paid in the last 30 days (JSON)",
+        "summary": "Delivery feed: one row per URL, method and chain vet402 paid on (JSON)",
         "tags": [
           "Observatory"
         ]
@@ -11068,6 +11069,7 @@
                             "type": "object"
                           },
                           "price_usd": {
+                            "description": "Catalog listed price in USD. null on a row for a paid chain other than the listing chain.",
                             "nullable": true,
                             "type": "number"
                           },
