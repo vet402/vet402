@@ -6117,9 +6117,7 @@ paths:
         and a `detail` sentence. No 402 and no `PAYMENT-REQUIRED`. The facilitator and
         chain are not called. HTTP 400 `invalid_address` and rate limits are unchanged.
 
-        The same reconstruction JSON is sold in USDC on Base at `pay_instead`. Set
-        deployment env `RWA_USDG_LANE=open` to restore patch 017 behavior (402 terms,
-        verify, settle).
+        The same reconstruction JSON is sold in USDC on Base at `pay_instead`.
       security: []
       parameters:
         - in: path

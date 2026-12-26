@@ -18973,7 +18973,7 @@
     },
     "/api/v1/rwa/paid/facts/{address}": {
       "get": {
-        "description": "docs/rwa/SPEC.md patch 017. The USDG payment lane on Robinhood Chain is closed\nas of 2026-12-26. Every request, with or without `PAYMENT-SIGNATURE`, answers\nHTTP 503 with `error` `payment_lane_closed`, `charged` false, `pay_instead`\npointing at getRwaFactsPaidBase for the same `{address}` with `chain=4663`,\nand a `detail` sentence. No 402 and no `PAYMENT-REQUIRED`. The facilitator and\nchain are not called. HTTP 400 `invalid_address` and rate limits are unchanged.\n\nThe same reconstruction JSON is sold in USDC on Base at `pay_instead`. Set\ndeployment env `RWA_USDG_LANE=open` to restore patch 017 behavior (402 terms,\nverify, settle).\n",
+        "description": "docs/rwa/SPEC.md patch 017. The USDG payment lane on Robinhood Chain is closed\nas of 2026-12-26. Each request, with or without `PAYMENT-SIGNATURE`, answers\nHTTP 503 with `error` `payment_lane_closed`, `charged` false, `pay_instead`\npointing at getRwaFactsPaidBase for the same `{address}` with `chain=4663`,\nand a `detail` sentence. No 402 and no `PAYMENT-REQUIRED`. The facilitator and\nchain are not called. HTTP 400 `invalid_address` and rate limits are unchanged.\n\nThe same reconstruction JSON is sold in USDC on Base at `pay_instead`.\n",
         "operationId": "getRwaFactsPaid",
         "parameters": [
           {

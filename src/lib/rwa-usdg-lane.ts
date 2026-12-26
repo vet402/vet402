@@ -28,8 +28,3 @@ export function rwaUsdgLaneClosedBody(origin: string, address: string) {
 export function rwaUsdgLaneClosedNote(): string {
   return "Closed for now: the answer is 503 with charged false and the Base URL in pay_instead.";
 }
-
-/** /rwa の案内（閉） */
-export function rwaUsdgLaneClosedPageSentence(): string {
-  return "The USDG lane on Robinhood Chain is closed for now. The same record is sold in USDC on Base.";
-}

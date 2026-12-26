@@ -42,7 +42,7 @@ import { PRO_USDC_MAX_VALID_BEFORE_AHEAD_SEC } from "@/lib/billing/pro-usdc-plan
 import { isOwnOveragePayer } from "./ledger";
 import { PAID_CHECK_ROUTE } from "./config";
 
-/** settle 前の 402 本文に charged が無ければ false を足す（PAYMENT-REQUIRED の中身は触らない）。 */
+/** settle 前の 402 本文に charged が無ければ false を足す（PAYMENT-REQUIRED の中身は触らない）。読むのは、この関数の直前に自分で組んだ答えだけ。 */
 async function refuseBeforeSettle(p: Promise<NextResponse>): Promise<NextResponse> {
   const res = await p;
   if (res.status !== 402) return res;
