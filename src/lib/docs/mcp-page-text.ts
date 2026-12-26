@@ -43,7 +43,7 @@ export const MCP_DOCS_FEED_FIELD_METHOD = "HTTP method of the listing.";
 export const MCP_DOCS_FEED_FIELD_NETWORK =
   "CAIP-2 chain vet402 paid on for this row. Counts on the row use only purchases on this chain.";
 export const MCP_DOCS_FEED_FIELD_PRICE =
-  "Catalog listed price in US dollars when the catalog holds a USDC amount with six decimal places. null on a row for another paid chain than the listing chain.";
+  "Catalog listed price in USD when the catalog holds a USDC amount with six decimal places. null on a row for another paid chain than the listing chain.";
 export const MCP_DOCS_FEED_FIELD_LISTED_IN = "Catalog source: bazaar, circle or mpp, or operator for a seller vet402 added itself from the checked-in list src/lib/observatory/operator-listings.ts.";
 export const MCP_DOCS_FEED_FIELD_BAZAAR_PAYERS = "Bazaar quality payers in the last 30 days, or null outside Bazaar.";
 export const MCP_DOCS_FEED_FIELD_PAID = "Signed purchase attempts in the last 30 days (same window as check_x402_seller).";
