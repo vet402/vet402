@@ -4,7 +4,8 @@
 // Monthly count comes from BILLING_PLANS, the same source /signup reads.
 import { FREE_PLAN_SELLER_CHANGE_ALERTS_LIMIT } from "@/lib/billing/seller-watch-limits";
 import { BILLING_PLANS } from "@/lib/billing/plans";
-import { VERDICT_DOCS } from "@/lib/decision/rules-text";
+import { VERDICT_DOCS, VERDICT_WARN_PREFIX } from "@/lib/decision/rules-text";
+import { VERDICT_WARN_PAYMENT_GUARDS_SENTENCE } from "@/lib/decision/warn-payment-guards";
 
 export const CONNECT_CELO_ID = "celo";
 
@@ -63,10 +64,10 @@ export const CONNECT_CELO_KEYED_FACTS =
 /** Order 5 (Celo): the alert that already exists. Shown only while seller watches are open (paidChangeNotifyEnabled). */
 export const CONNECT_CELO_WATCH = `A free key can also watch ${FREE_PLAN_SELLER_CHANGE_ALERTS_LIMIT} seller hosts. The key owner gets one email when the payTo or the delivery verdict of a watched seller changes.`;
 
-// VERDICT_DOCS.WARN ends with a sentence about guards that refuse a WARN. The hook on this page lets a WARN pay, so that sentence is left out here.
-const WARN_GUARD_SENTENCE = " The SDK and the middleware refuse a WARN unless you opt out.";
+// VERDICT_DOCS.WARN ends with payment-guard defaults. The hook on this page lets a WARN pay, so that sentence is left out here.
+const WARN_GUARD_SENTENCE = ` ${VERDICT_WARN_PAYMENT_GUARDS_SENTENCE}`;
 const CELO_WARN_DOC = VERDICT_DOCS.WARN.endsWith(WARN_GUARD_SENTENCE)
-  ? VERDICT_DOCS.WARN.slice(0, -WARN_GUARD_SENTENCE.length)
+  ? VERDICT_WARN_PREFIX
   : VERDICT_DOCS.WARN;
 
 export const CONNECT_CELO_VERDICTS = `recommendation is ALLOW, WARN or BLOCK. ALLOW: ${VERDICT_DOCS.ALLOW} WARN: ${CELO_WARN_DOC} The hook above lets a WARN pay only when vet402 has delivered terms that match the chosen option. BLOCK: ${VERDICT_DOCS.BLOCK}`;

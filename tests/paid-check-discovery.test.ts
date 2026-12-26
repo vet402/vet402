@@ -93,6 +93,9 @@ test("RWA Base 402: payTo is the owner wallet; amount, asset, network unchanged"
 });
 
 test("RWA 4663 402: payTo is the owner wallet; amount, asset, network, permit2 unchanged", async () => {
+  const saved = process.env.RWA_USDG_LANE;
+  process.env.RWA_USDG_LANE = "open";
+  try {
   const res = await RWA_4663_GET(new NextRequest(`https://vet402.com/api/v1/rwa/paid/facts/${RWA_DEMO}`), {
     params: Promise.resolve({ address: RWA_DEMO }),
   });
@@ -106,6 +109,10 @@ test("RWA 4663 402: payTo is the owner wallet; amount, asset, network, permit2 u
   assert.equal(a.extra.assetTransferMethod, "permit2");
   const x402 = readFileSync("packages/rwa/x402.ts", "utf8");
   assert.ok(x402.includes('FACILITATOR_URL = "https://x402.dexter.cash"'), "facilitator is still Dexter");
+  } finally {
+    if (saved === undefined) delete process.env.RWA_USDG_LANE;
+    else process.env.RWA_USDG_LANE = saved;
+  }
 });
 
 // ---- 10: anchor sender ----
@@ -215,6 +222,9 @@ test("mergePayload default (RWA) and bazaar:false never forward the payer's reso
 // ---- 4: /.well-known/x402 ----
 
 test("/.well-known/x402 answers 200 and lists paid/check and both RWA paid routes", async () => {
+  const saved = process.env.RWA_USDG_LANE;
+  process.env.RWA_USDG_LANE = "open";
+  try {
   const res = WELL_KNOWN_GET(new Request("https://vet402.com/.well-known/x402") as import("next/server").NextRequest);
   assert.equal(res.status, 200);
   const body = await res.json();
@@ -223,6 +233,10 @@ test("/.well-known/x402 answers 200 and lists paid/check and both RWA paid route
   assert.ok(body.resources.some((u: string) => u.includes("/api/v1/rwa/paid/base/facts/")));
   assert.ok(body.resources.some((u: string) => u.includes("/api/v1/rwa/paid/facts/")));
   for (const u of body.resources) assert.ok(u.startsWith("https://vet402.com/"));
+  } finally {
+    if (saved === undefined) delete process.env.RWA_USDG_LANE;
+    else process.env.RWA_USDG_LANE = saved;
+  }
 });
 
 // ---- 5: openapi ----
@@ -237,7 +251,7 @@ test("openapi documents paid/check as a paid operation (x402scan: x-payment-info
   assert.ok(op.responses["402"]);
   assert.deepEqual(op.security, []);
   const dexter = spec.paths["/api/v1/rwa/paid/facts/{address}"].get.description as string;
-  assert.ok(dexter.includes(OWNER) && !dexter.includes(ANCHOR));
+  assert.ok(dexter.includes("payment_lane_closed"));
 });
 
 // ---- 6: revenue meter ----

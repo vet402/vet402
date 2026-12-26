@@ -4,6 +4,7 @@ import { PRO_KEYLESS_PATH } from "@/lib/billing/pro-keyless-plan";
 import { proKeylessOfferSentence, proUsdcClientCapNote } from "@/lib/billing/pro-usdc-copy";
 import { PAID_CHECK_DESCRIPTION } from "@/lib/paid-check/bazaar";
 import { PAID_FIND_DESCRIPTION } from "@/lib/paid-find/bazaar";
+import { rwaUsdgLaneOpen } from "@/lib/rwa-usdg-lane";
 import { SITE_URL } from "@/lib/site-url";
 
 /** RWA demo wallet that answers 200 on the free route (fixtures/rwa/anchors/rwa-recon-0.3-76177721.json). */
@@ -16,7 +17,7 @@ export function x402WellKnownDocument(site: string = SITE_URL) {
       `${site}/api/v1/paid/check`,
       `${site}/api/v1/paid/find`,
       `${site}/api/v1/rwa/paid/base/facts/${RWA_DEMO_WALLET}?chain=4663`,
-      `${site}/api/v1/rwa/paid/facts/${RWA_DEMO_WALLET}`,
+      ...(rwaUsdgLaneOpen() ? [`${site}/api/v1/rwa/paid/facts/${RWA_DEMO_WALLET}`] : []),
       `${site}${PRO_KEYLESS_PATH}`,
     ],
     instructions:

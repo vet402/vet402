@@ -19,8 +19,9 @@ Chain. Each item names the file or command that shows whether we kept it.
 - The page and the facts JSON need no key, no account and no fee. Limits are
   published in `docs/openapi.yaml` and do not change quietly.
 - Agents that want a looser limit can pay per call: the same JSON at
-  `/api/v1/rwa/paid/facts/<address>` over x402, 0.01 USDG on Robinhood Chain,
-  settled only after the record is built. The free route stays free.
+  `/api/v1/rwa/paid/base/facts/<address>?chain=4663` over x402, in USDC on Base,
+  settled only after the record is built. The USDG lane on Robinhood Chain has been
+  closed since 2026-12-26. The free route stays free.
 - Reads go to `RWA_ALCHEMY_URL`, else `RWA_RPC_URL`, else Robinhood Chain's
   public RPC. The paid lane reads through that third-party RPC whenever one is
   set. With Alchemy set, every canonical token a wallet ever moved is in scope.

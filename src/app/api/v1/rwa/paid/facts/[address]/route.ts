@@ -8,6 +8,7 @@ import { createUsdgChainResolver } from "@/lib/paid-check/usdg-chain-resolver";
 import { USDG_SCHEME } from "@/lib/paid-check/usdg-scheme";
 import { RWA_CHAIN_READ_START_BY_MS, RWA_SETTLE_START_BY_MS, rwaFactsAnswer, rwaResponders } from "@/lib/rwa-paid";
 import { RWA_CHAIN_ID } from "../../../../../../../../packages/rwa/config";
+import { rwaUsdgLaneClosedBody, rwaUsdgLaneOpen } from "@/lib/rwa-usdg-lane";
 import { paymentRequired, paymentRequirements } from "../../../../../../../../packages/rwa/x402";
 
 /**
@@ -52,6 +53,13 @@ export async function GET(request: NextRequest, context: RouteContext) {
   if (chain !== String(RWA_CHAIN_ID)) {
     return NextResponse.json({ error: "invalid_address", detail: `chain must be ${RWA_CHAIN_ID}` }, { status: 400, headers: gate.headers });
   }
+  if (!rwaUsdgLaneOpen()) {
+    return NextResponse.json(rwaUsdgLaneClosedBody(request.nextUrl.origin, address), {
+      status: 503,
+      headers: { ...gate.headers, "Cache-Control": "no-store" },
+    });
+  }
+
   const resourceUrl = `${request.nextUrl.origin}${request.nextUrl.pathname}`;
   const r = rwaResponders((error) => paymentRequired(resourceUrl, error), gate.headers, EXPOSED);
 

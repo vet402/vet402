@@ -190,7 +190,7 @@ export function VerdictCardView({
 
       {host ? (
         <p className="mt-3 text-[0.8125rem]">
-          <a href="#badge" className="underline decoration-1 hover:decoration-2">
+          <a href={`/sellers/${encodeURIComponent(host)}#badge`} className="underline decoration-1 hover:decoration-2">
             Badge for your docs
           </a>
         </p>

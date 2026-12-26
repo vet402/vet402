@@ -84,9 +84,9 @@ export function SellerVerdictCard({
       ) : state.kind === "limit" ? (
         <p data-testid="verdict-card-daily-limit">
           This network has used today&apos;s {state.limit} free checks without a key, so the verdict was not read. The count
-          starts again at 00:00 UTC. A free API key is not under this limit:{" "}
+          starts again at 00:00 UTC.{" "}
           <a className="underline" href={state.getKeyUrl}>
-            get a key
+            Get a free API key
           </a>
           .
         </p>

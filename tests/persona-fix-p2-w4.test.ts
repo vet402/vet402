@@ -9,11 +9,11 @@ import { assertPublicEnglishSurface } from "@/lib/v4/public-english";
 const ROOT = process.cwd();
 const read = (rel: string) => readFileSync(join(ROOT, rel), "utf8");
 
-test("G1-006: MCP explain prompt matches public check (POST api.exa.ai/search is ALLOW, not BLOCK)", () => {
+test("G1-006: MCP explain prompt does not pin a verdict for api.exa.ai/search", () => {
   const explain = MCP_FIRST_PROMPTS.find((p) => p.id === "explain_verdict");
   assert.ok(explain);
-  assert.match(explain!.prompt, /method POST is ALLOW/);
-  assert.doesNotMatch(explain!.prompt, /\bis BLOCK\b/);
+  assert.match(explain!.prompt, /explain the verdict for https:\/\/api\.exa\.ai\/search with method POST/);
+  assert.doesNotMatch(explain!.prompt, /\bis ALLOW\b|\bis BLOCK\b/);
   assertPublicEnglishSurface(explain!.prompt);
 });
 

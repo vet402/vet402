@@ -12,6 +12,7 @@
 import { BUCKET_DOCS, LATE_LINK_PENDING_MINUTES, MONEY_DOC, SELLER_CONFIRM_DAYS } from "@/lib/sellers/fix-modes";
 import { L1_PAID_BODY_CAP_BYTES } from "@/lib/observatory/l2-check";
 import { L1_FRESH_DAYS, L1_PAID_UNDELIVERED_BLOCK, L1_WINDOW_DAYS } from "./rules";
+import { VERDICT_WARN_PAYMENT_GUARDS_SENTENCE } from "./warn-payment-guards";
 import {
   ASYNC_RESULT_CONTENT_RULES_ROW,
   ASYNC_RESULT_RULES_ROW,
@@ -136,12 +137,14 @@ export function decisionRulesTextAt(
   return rulesCoreText(publishedDecisionRulesVersion(at, release));
 }
 
+export const VERDICT_WARN_PREFIX =
+  "Not cleared: evidence is missing, old, unverified, not yet settled or not sorted to a side. A failure where no money moved, or one /sellers leaves not sorted, is a WARN at most.";
+
 /** 判定の 3 語の説明（/docs/api#verdicts の箇条書き）。 */
 export const VERDICT_DOCS: Readonly<Record<"BLOCK" | "WARN" | "ALLOW", string>> = {
   BLOCK:
     `The record shows a reason not to pay: the L0 probe failed twice in a row (l0_fail), money moved without delivery ${TWO} or more times on the seller's side (l1_paid_not_delivered), the body lacks declared keys, wash volume, or your own block list.`,
-  WARN:
-    "Not cleared: evidence is missing, old, unverified, not yet settled or not sorted to a side. A failure where no money moved, or one /sellers leaves not sorted, is a WARN at most. The SDK and the middleware refuse a WARN unless you opt out.",
+  WARN: `${VERDICT_WARN_PREFIX} ${VERDICT_WARN_PAYMENT_GUARDS_SENTENCE}`,
   ALLOW: `Needs a passing L0 probe, a delivery within ${L1_FRESH_DAYS} days, and no BLOCK or WARN reason. Compare the 402 you get with verified_terms before you pay.`,
 };
 

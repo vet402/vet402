@@ -99,7 +99,10 @@ const json = (v: unknown, status = 200) => new Response(JSON.stringify(v), { sta
 const decode = (h: string | null) => (h ? JSON.parse(Buffer.from(h, "base64").toString("utf8")) : null);
 const prefill = () => cachedFactsWith(ADDR, async () => FAKE_FACTS as never);
 
-beforeEach(() => __resetFactsCacheForTest());
+beforeEach(() => {
+  __resetFactsCacheForTest();
+  process.env.RWA_USDG_LANE = "open";
+});
 
 test("terms: exact / eip155:4663 / USDG / 0.01 / permit2, paid to the owner wallet (2026-12-08)", () => {
   const r = paymentRequirements();

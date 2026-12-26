@@ -19,6 +19,7 @@ import { SELLER_PLAN_TIERS } from "@/lib/billing/seller-plan-tiers";
 import { proUsdcClientCapSnippet } from "@/lib/billing/pro-usdc-copy";
 import { PRO_USDC_PRICE_ATOMIC } from "@/lib/billing/pro-usdc-plan";
 import { apiDocEndpoints } from "@/lib/docs/api-endpoints-data";
+import { rwaUsdgLaneClosedNote } from "@/lib/rwa-usdg-lane";
 import { rwaUsdgApproveSnippet, rwaUsdgClientNote, rwaUsdgClientSnippet } from "@/lib/rwa-paid-copy";
 import { b64json, checkSignature, parsePaymentShape, paymentRequirements } from "@/lib/x402/base-usdc";
 import { PRO_KEYLESS_RECOVERY_PURPOSE, proKeylessRecoveryMessage } from "@/lib/billing/pro-keyless-plan";
@@ -105,15 +106,22 @@ test("the Pro code signs 49 USDC", async () => {
 });
 
 test("the USDG code signs a Permit2 payment this server accepts, and needs the allowedAssets entry", async () => {
-  const wall = () =>
-    localWall({ header: b64json(usdgRequired("https://vet402.com/api/v1/rwa/paid/facts/0x0")), accept: (s) => checkUsdg(readUsdg(s)) });
-  const w = wall();
-  const res = (await runClient(rwaUsdgClientSnippet(), w, freshAccount())) as Response;
-  assert.equal(res.status, 200);
-  assert.equal(w.seen[1]!.accepted, true);
-  const plain = rwaUsdgClientSnippet().replace(/ {2}spendControls: \{[\s\S]*?\n {2}\},\n/, "");
-  assert.doesNotMatch(plain, /spendControls/);
-  await assert.rejects(runClient(plain, wall(), freshAccount()), /allowedAssets/);
+  const saved = process.env.RWA_USDG_LANE;
+  process.env.RWA_USDG_LANE = "open";
+  try {
+    const wall = () =>
+      localWall({ header: b64json(usdgRequired("https://vet402.com/api/v1/rwa/paid/facts/0x0")), accept: (s) => checkUsdg(readUsdg(s)) });
+    const w = wall();
+    const res = (await runClient(rwaUsdgClientSnippet(), w, freshAccount())) as Response;
+    assert.equal(res.status, 200);
+    assert.equal(w.seen[1]!.accepted, true);
+    const plain = rwaUsdgClientSnippet().replace(/ {2}spendControls: \{[\s\S]*?\n {2}\},\n/, "");
+    assert.doesNotMatch(plain, /spendControls/);
+    await assert.rejects(runClient(plain, wall(), freshAccount()), /allowedAssets/);
+  } finally {
+    if (saved === undefined) delete process.env.RWA_USDG_LANE;
+    else process.env.RWA_USDG_LANE = saved;
+  }
 });
 
 test("the approve code sends one approve of 1 USDG to Permit2 on chain 4663", async () => {
@@ -165,10 +173,7 @@ test("the API docs and the OpenAPI file carry the same notes and the same code",
     assert.ok(start > 0, path);
     return yaml.slice(start, yaml.indexOf("\n  /api/", start + 5));
   };
-  const cases: [string, string, string[]][] = [
-    ["/api/v1/billing/seller-plan", sellerPlanClientCapNote(), [sellerPlanClientCapSnippet()]],
-    ["/api/v1/rwa/paid/facts/{address}", rwaUsdgClientNote(), [rwaUsdgApproveSnippet(), rwaUsdgClientSnippet()]],
-  ];
+  const cases: [string, string, string[]][] = [["/api/v1/billing/seller-plan", sellerPlanClientCapNote(), [sellerPlanClientCapSnippet()]]];
   for (const [path, note, snippets] of cases) {
     assert.ok(section(path).replace(/\s+/g, " ").includes(note), `${path}: note`);
     for (const code of snippets) {
@@ -179,4 +184,11 @@ test("the API docs and the OpenAPI file carry the same notes and the same code",
     for (const code of snippets) assert.ok(card?.request?.includes(code), `${path}: /docs/api code`);
     assert.ok(String(card?.note).includes(note), `${path}: /docs/api card`);
   }
+  const usdgPath = "/api/v1/rwa/paid/facts/{address}";
+  const closedNote = rwaUsdgLaneClosedNote();
+  assert.ok(section(usdgPath).replace(/\s+/g, " ").includes("payment_lane_closed"), `${usdgPath}: openapi closed`);
+  assert.doesNotMatch(section(usdgPath), /wrapFetchWithPaymentFromConfig/);
+  const usdgCard = apiDocEndpoints().find((e) => e.path === "/api/v1/rwa/paid/facts/:address");
+  assert.ok(String(usdgCard?.note).includes(closedNote), `${usdgPath}: /docs/api closed note`);
+  assert.equal(usdgCard?.request, undefined);
 });

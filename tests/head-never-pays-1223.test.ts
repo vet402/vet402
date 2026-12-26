@@ -69,6 +69,8 @@ test("HEAD with a payment header on each paid GET route answers the unpaid 402 a
     },
   ];
   for (const c of cases) {
+  const laneSaved = process.env.RWA_USDG_LANE;
+  if (c.name === "rwa robinhood") process.env.RWA_USDG_LANE = "open";
     const fx = payingFacilitator();
     try {
       const paidHead = await c.head(new NextRequest(c.url, { method: "HEAD", headers: { "PAYMENT-SIGNATURE": c.header } }));
@@ -80,6 +82,10 @@ test("HEAD with a payment header on each paid GET route answers the unpaid 402 a
       assert.equal(paidHead.headers.get("PAYMENT-REQUIRED"), unpaid.headers.get("PAYMENT-REQUIRED"), `${c.name}: same terms as an unpaid GET`);
     } finally {
       fx.restore();
+      if (c.name === "rwa robinhood") {
+        if (laneSaved === undefined) delete process.env.RWA_USDG_LANE;
+        else process.env.RWA_USDG_LANE = laneSaved;
+      }
     }
   }
 });

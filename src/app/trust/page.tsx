@@ -4,6 +4,7 @@ import { headers } from "next/headers";
 import TrackView from "@/components/site/TrackView";
 import { breadcrumbJsonLd, pageMetadata, webPageJsonLd } from "@/lib/seo";
 import { safeJsonLd } from "@/lib/util/json-ld";
+import { publicRulesVersion } from "@/lib/decision/rules-version-public";
 import {
   TRUST_CONTACT_HREF,
   TRUST_CONTACT_TITLE,
@@ -28,6 +29,7 @@ export const metadata: Metadata = pageMetadata({
 });
 
 export default async function TrustPage() {
+  const rulesVersion = publicRulesVersion(new Date());
   const nonce = (await headers()).get("x-nonce") ?? undefined;
   const breadcrumb = breadcrumbJsonLd([
     { name: "Home", path: "/" },
@@ -104,6 +106,10 @@ export default async function TrustPage() {
             {TRUST_NEUTRALITY_BULLETS.map((line) => (
               <li key={line}>{line}</li>
             ))}
+            <li>
+              ALLOW, WARN and BLOCK follow the published decision rules ({rulesVersion}), which is separate from the
+              methodology version above.
+            </li>
           </ul>
         </section>
 

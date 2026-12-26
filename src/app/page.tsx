@@ -439,7 +439,7 @@ export default async function Home({ searchParams }: HomeProps) {
                 <time dateTime={readAt}>
                   {ledger.readDate} {ledger.readTime} UTC
                 </time>
-. Delivered means a non-empty 2xx. A 4xx is inconclusive, because it can come from the shape of
+. Delivered means a non-empty 2xx other than 202 Accepted. A 4xx is inconclusive, because it can come from the shape of
                 vet402&apos;s own request.{" "}
                 <MetricGlossaryLink id="l1-inconclusiveSettled" className={s.inlineLink}>
                   Settled, inconclusive (4xx)

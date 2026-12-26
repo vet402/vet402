@@ -44,7 +44,8 @@ import { citeAs, DATA_LICENSE_URL } from "@/lib/seo";
 import { BUCKET_DOCS, SELLER_CONFIRM_DAYS, ATTRIBUTION_REVIEW_NOTE, type Bucket } from "@/lib/sellers/fix-modes";
 import { ASYNC_RESULT_DELIVERED_NOTE } from "@/lib/decision/async-result-note";
 import { ASYNC_RESULT_COUNTED_SINCE_MS } from "@/lib/decision/rules-version";
-import { VERDICT_DOCS } from "@/lib/decision/rules-text";
+import { VERDICT_WARN_PREFIX } from "@/lib/decision/rules-text";
+import { verdictWarnPaymentGuardsSentenceAt } from "@/lib/decision/warn-payment-guards";
 import {
   STATISTICS_DEFINITIONS as STAT_DEFINITIONS,
   STATISTICS_PAGE_DESCRIPTION as PAGE_DESCRIPTION,
@@ -266,7 +267,16 @@ export function renderIntegrityMarkdown(at: Date = new Date()): string {
   }
   // 2026-12-08.2: 表の条件は規則の文のまま（固定）。届いたの今の扱いは表の後ろに 1 文で併記する（発効より前の時刻は前のまま）。
   if (at.getTime() >= ASYNC_RESULT_COUNTED_SINCE_MS) lines.push("", ASYNC_RESULT_DELIVERED_NOTE);
-  lines.push("", `An outcome that counts neither way can still keep a check from ALLOW. WARN means: ${VERDICT_DOCS.WARN}`, "", ATTRIBUTION_REVIEW_NOTE, "", "## 3. What vet402 does not do", "", `${DOES_NOT_TEXT} ALLOW, WARN and BLOCK are recommendations to the customer who asked. vet402 does not accept, refuse, delay or reverse anyone's payment. An ALLOW is the fact that the terms vet402 paid were delivered, not a promise about a different recipient or a higher price.`);
+  lines.push(
+    "",
+    `An outcome that counts neither way can still keep a check from ALLOW. WARN means: ${VERDICT_WARN_PREFIX} ${verdictWarnPaymentGuardsSentenceAt(at)}`,
+    "",
+    ATTRIBUTION_REVIEW_NOTE,
+    "",
+    "## 3. What vet402 does not do",
+    "",
+    `${DOES_NOT_TEXT} ALLOW, WARN and BLOCK are recommendations to the customer who asked. vet402 does not accept, refuse, delay or reverse anyone's payment. An ALLOW is the fact that the terms vet402 paid were delivered, not a promise about a different recipient or a higher price.`,
+  );
   if (!integrity13Active(at)) {
     lines.push("", `Every paid purchase carries User-Agent: ${L1_USER_AGENT}.`);
   }

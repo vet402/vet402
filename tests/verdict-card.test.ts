@@ -109,7 +109,7 @@ test("delivered but the purchase is outside the five recent rows: point at the r
 test("seller page keeps the server-rendered badge section, and the card links to it", () => {
   assert.match(read("src/app/sellers/[host]/page.tsx"), /<SellerHostBadgeSection host=\{detail\.host\} \/>/);
   assert.match(read("src/components/site/sellers/SellerHostBadgeSection.tsx"), /id="badge"/);
-  assert.match(read(VIEW), /href="#badge"/);
+  assert.match(read(VIEW), /\/sellers\/\$\{encodeURIComponent\(host\)\}#badge/);
 });
 
 test("layer marks say their result to screen readers", () => {

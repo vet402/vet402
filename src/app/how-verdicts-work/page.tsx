@@ -12,6 +12,7 @@ import {
 } from "@/lib/decision/rules";
 import { publicRulesVersion } from "@/lib/decision/rules-version-public";
 import { ASYNC_FINAL_FAILURE_CONDITION_TEXT, VERDICT_DOCS } from "@/lib/decision/rules-text";
+import { paymentGuardTableRows } from "@/lib/decision/warn-payment-guards";
 import { verdictTableRows } from "@/lib/decision/verdict-table";
 import { breadcrumbJsonLd, pageMetadata } from "@/lib/seo";
 import { safeJsonLd } from "@/lib/util/json-ld";
@@ -199,6 +200,32 @@ export default async function HowVerdictsWorkPage() {
             Rules version <code>{rulesVersion}</code> (also <code>rules_version</code> on keyed responses).{" "}
             {VERDICT_DOCS.ALLOW} {VERDICT_DOCS.WARN} {VERDICT_DOCS.BLOCK}
           </p>
+          <TableScroll label="Default payment behaviour by integration">
+            <table className="fact-table">
+              <thead>
+                <tr>
+                  <th scope="col">Function</th>
+                  <th scope="col">ALLOW</th>
+                  <th scope="col">WARN</th>
+                  <th scope="col">BLOCK</th>
+                  <th scope="col">No record</th>
+                  <th scope="col">Unreadable</th>
+                </tr>
+              </thead>
+              <tbody>
+                {paymentGuardTableRows().map((row) => (
+                  <tr key={row.id}>
+                    <td>{row.label}</td>
+                    <td>{row.allow}</td>
+                    <td>{row.warn}</td>
+                    <td>{row.block}</td>
+                    <td>{row.unlisted}</td>
+                    <td>{row.unreadable}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </TableScroll>
           <p className="doc-p">
             ALLOW needs L0 pass, a delivery counted within {L1_FRESH_DAYS} days unless you opted in with{" "}
             <code>allow_without_l1</code>, and no code in the BLOCK or WARN tables below. Money that moved without

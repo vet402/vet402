@@ -25,7 +25,10 @@ import { join, relative } from "node:path";
 import { extractAssertions, ASSERTIVE_TERMS } from "@/lib/claims/extract";
 import { parseRegistry } from "@/lib/claims/yaml";
 import { evaluateAssertion } from "@/lib/claims/evaluate";
-import { runClaimChecks } from "@/lib/claims/canary";
+import { CANARY_CONCURRENCY, runClaimChecks } from "@/lib/claims/canary";
+import { createServer } from "node:http";
+import type { AddressInfo } from "node:net";
+import { fetchClaimJson } from "../src/lib/claims/fetch-json";
 
 const ROOT = process.cwd();
 const read = (rel: string) => readFileSync(join(ROOT, rel), "utf8");
@@ -301,6 +304,18 @@ test("evaluator refuses an expression it cannot parse", () => {
   assert.throws(() => evaluateAssertion("coverage.pct ~~ 3", {}), /unsupported/i);
 });
 
+test("evaluator compares a share of another path, and is false when the whole cannot be read", () => {
+  const e = "part < 1% of whole";
+  assert.deepEqual(evaluateAssertion(e, { part: 99, whole: 10_000 }), { ok: true, actual: "99 of 10000", expected: e });
+  assert.equal(evaluateAssertion(e, { part: 100, whole: 10_000 }).ok, false);
+  assert.equal(evaluateAssertion("part <= 1% of a.whole", { part: 100, a: { whole: 10_000 } }).ok, true);
+  assert.equal(evaluateAssertion("part > 0.5% of whole", { part: 51, whole: 10_000 }).ok, true);
+  for (const data of [{ part: 0 }, { part: 0, whole: 0 }, { part: 0, whole: "10" }, { part: 0, whole: -1 }, { whole: 10 }, { part: -1, whole: 10_000 }]) {
+    assert.equal(evaluateAssertion(e, data).ok, false, JSON.stringify(data));
+  }
+  assert.throws(() => evaluateAssertion("part == 1% of whole", { part: 1, whole: 100 }), /unsupported/i);
+});
+
 // ---------- 3b. カナリアの本体（取得は注入する） ----------
 
 test("canary reports a failing claim with its actual value", async () => {
@@ -386,6 +401,91 @@ test("canary turns a fetch failure into a failed claim, not a crash", async () =
   });
   assert.equal(report.ok, false);
   assert.equal(report.failed[0].actual, "fetch failed: HTTP 503");
+});
+
+const claimsOn = (urls: string[]) =>
+  parseRegistry(
+    [
+      `claims:`,
+      ...urls.flatMap((u, i) => [
+        `  - id: c${i}`,
+        `    surface: src/app/page.tsx`,
+        `    quote: "q${i}"`,
+        `    means: "m"`,
+        `    check:`,
+        `      url: ${u}`,
+        `      assert: "pct >= 50"`,
+        `    verified_at: 2026-09-04`,
+      ]),
+    ].join("\n"),
+  ).claims;
+
+test("canary reads a url again only when the first read failed, and says so", async () => {
+  const calls: Record<string, number> = {};
+  const urls = ["https://example.test/slow", "https://example.test/false", "https://example.test/down"];
+  const report = await runClaimChecks(claimsOn(urls), async (url) => {
+    calls[url] = (calls[url] ?? 0) + 1;
+    if (url.endsWith("/down") || (url.endsWith("/slow") && calls[url] === 1)) throw new Error("timeout");
+    return { pct: url.endsWith("/false") ? 1 : 68.8 };
+  });
+  assert.deepEqual(calls, { [urls[0]]: 2, [urls[1]]: 1, [urls[2]]: 2 });
+  assert.deepEqual(report.retried, [urls[0]]);
+  assert.deepEqual(report.failed.map((f) => [f.id, f.actual]), [["c1", 1], ["c2", "fetch failed: timeout"]]);
+});
+
+test("canary reads at most CANARY_CONCURRENCY urls at a time", async () => {
+  let open = 0;
+  let most = 0;
+  let calls = 0;
+  const report = await runClaimChecks(claimsOn(Array.from({ length: 12 }, (_, i) => `https://example.test/${i}`)), async () => {
+    calls++;
+    most = Math.max(most, ++open);
+    await new Promise((r) => setTimeout(r, 2));
+    open--;
+    return { pct: 60 };
+  });
+  assert.equal(most, CANARY_CONCURRENCY);
+  assert.equal(calls, 12);
+  assert.equal(report.ok, true);
+});
+
+test("the canary's read puts the monitoring key only on vet402's /api/v1/ and never follows a redirect", async () => {
+  const seen: Array<[string, string | null]> = [];
+  const real = globalThis.fetch;
+  globalThis.fetch = (async (url: string, init: RequestInit) => {
+    seen.push([url, new Headers(init.headers).get("authorization")]);
+    assert.equal(init.redirect, "error");
+    return new Response("{}");
+  }) as typeof fetch;
+  const urls = ["https://vet402.com/api/v1/x", "https://vet402.com/api/health", "https://example.test/api/v1/x"];
+  try {
+    for (const u of urls) await fetchClaimJson(u, "k-test");
+    await fetchClaimJson(urls[0], undefined);
+  } finally {
+    globalThis.fetch = real;
+  }
+  assert.deepEqual(seen, [[urls[0], "Bearer k-test"], [urls[1], null], [urls[2], null], [urls[0], null]]);
+  // The script has no other way to read a URL or to hold the key.
+  const src = read("scripts/claims-canary.ts");
+  assert.ok(src.includes("fetchClaimJson(url, monitorApiKey())"));
+  assert.doesNotMatch(src, /[^.\w]fetch\(|authorization|process\.env/i);
+});
+
+test("a redirected claim url fails as unread, with nothing sent on", async () => {
+  let reached = 0;
+  const srv = createServer((req, res) => {
+    if (req.url === "/collect") reached++;
+    res.writeHead(req.url === "/collect" ? 200 : 302, { location: "/collect" });
+    res.end("{}");
+  });
+  await new Promise<void>((r) => srv.listen(0, "127.0.0.1", r));
+  try {
+    const { port } = srv.address() as AddressInfo;
+    await assert.rejects(fetchClaimJson(`http://127.0.0.1:${port}/api/v1/x`, "k-test"));
+    assert.equal(reached, 0);
+  } finally {
+    srv.close();
+  }
 });
 
 // ---------- 4. 登録簿そのものの規律 ----------

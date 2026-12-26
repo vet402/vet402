@@ -42,6 +42,17 @@ import { PRO_USDC_MAX_VALID_BEFORE_AHEAD_SEC } from "@/lib/billing/pro-usdc-plan
 import { isOwnOveragePayer } from "./ledger";
 import { PAID_CHECK_ROUTE } from "./config";
 
+/** settle 前の 402 本文に charged が無ければ false を足す（PAYMENT-REQUIRED の中身は触らない）。読むのは、この関数の直前に自分で組んだ答えだけ。 */
+async function refuseBeforeSettle(p: Promise<NextResponse>): Promise<NextResponse> {
+  const res = await p;
+  if (res.status !== 402) return res;
+  const parsed = (await res.clone().json().catch(() => null)) as Record<string, unknown> | null;
+  if (!parsed || typeof parsed !== "object" || Array.isArray(parsed) || Object.hasOwn(parsed, "charged")) return res;
+  const headers = new Headers(res.headers);
+  headers.delete("content-length");
+  return NextResponse.json({ ...parsed, charged: false }, { status: 402, headers });
+}
+
 /**
  * D1 B2・B3（2026-12-10）: Base の有料チェック（x402・CDP）を支払いの芯（payment_authorizations）に載せた流れ。
  * handler.ts の hasX402 && rails.base の枝から、芯の表が使えるときだけ呼ばれる（使えなければ main と同じ旧経路）。
@@ -405,12 +416,12 @@ async function runPaidCore<P>(c: CoreCtx<P>): Promise<NextResponse> {
     payment = scheme.parse(c.paymentSig, deps.clockSec?.());
   } catch (err) {
     if (!(err instanceof BadPayment)) throw err;
-    if (err.reason !== "valid_before_too_soon" && err.reason !== "deadline_too_soon") return r.payment402(request, err.reason);
+    if (err.reason !== "valid_before_too_soon" && err.reason !== "deadline_too_soon") return refuseBeforeSettle(r.payment402(request, err.reason));
     payment = scheme.parseShape(c.paymentSig);
     tooLate = err.reason;
   }
 
-  if (!(await scheme.check(payment))) return r.payment402(request, await scheme.mismatchReason(payment));
+  if (!(await scheme.check(payment))) return refuseBeforeSettle(r.payment402(request, await scheme.mismatchReason(payment)));
 
   const intake = intakeOf(c, payment);
   let row: PaymentRow | null;
@@ -425,7 +436,7 @@ async function runPaidCore<P>(c: CoreCtx<P>): Promise<NextResponse> {
     // 行が無い期限切れのヘッダ: 第三者がすでに提出して payTo へ払われていれば答えを渡す（初見）。それ以外は main と同じ 402。
     const seen = await firstSight(c, intake);
     if (seen.kind === "answer") return seen.response;
-    return r.payment402(request, tooLate);
+    return refuseBeforeSettle(r.payment402(request, tooLate));
   }
   // 新しい nonce だけ（行がある再送は窓を見ない）。窓は今から測る: validBefore を今（サーバの時計）から
   // PRO_USDC_MAX_VALID_BEFORE_AHEAD_SEC より先にした署名は受けない。チェーン照合の範囲は validBefore − PRO_USDC_MAX_WINDOW_SEC
@@ -433,7 +444,7 @@ async function runPaidCore<P>(c: CoreCtx<P>): Promise<NextResponse> {
   // 標準の x402 クライアントは validBefore = 今 + maxTimeoutSeconds（120）で署名する。
   const nowSec = deps.clockSec?.() ?? Math.floor(Date.now() / 1000);
   if (Number(intake.auth.validBefore) > nowSec + PRO_USDC_MAX_VALID_BEFORE_AHEAD_SEC) {
-    return r.payment402(request, "valid_before_too_late") as Promise<NextResponse>;
+    return refuseBeforeSettle(r.payment402(request, "valid_before_too_late") as Promise<NextResponse>);
   }
 
   if (!scheme.configured()) {
@@ -452,7 +463,7 @@ async function runPaidCore<P>(c: CoreCtx<P>): Promise<NextResponse> {
       // 「使用済み」と言われた署名を、使われていないと言えるのは、チェーンがそう言った時だけ。
       if (nonceWasUsed(reason) && seen.kind !== "failed") return unconfirmed(c);
       if (mayHideUsedNonce(reason) && seen.kind === "undecided") return unconfirmed(c);
-      return r.payment402(request, reason);
+      return refuseBeforeSettle(r.payment402(request, reason));
     }
   } catch (err) {
     logServerErrorSafe("paid_check_verify", err);

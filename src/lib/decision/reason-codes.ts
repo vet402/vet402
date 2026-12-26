@@ -419,3 +419,26 @@ export const EFFECT_LABEL: Record<ReasonEffect, string> = {
   // "—" は記号（散文ではない）。src/lib/surface-canary/compare.ts が「判定なし」の印としてこの文字を読む。
   none: "—",
 };
+
+/**
+ * A key name the seller declared, shown to a person on the record page. Only a plain identifier is shown: a "key" that
+ * is a sentence, a link or markup is counted but never printed; the API carries every name as data in facts.l2.missing_keys. The reason text that agents read carries no name at all
+ * (l2MismatchMissingKeysCount): a list of short plain names can still spell an instruction.
+ */
+const PLAIN_KEY = /^[A-Za-z0-9_$.[\]-]{1,64}$/;
+const SHOWN = 5;
+
+/** For the reason text in answers: the number of missing keys. The names stay data, in facts.l2.missing_keys. */
+export function l2MismatchMissingKeysCount(missingKeys: string[] | null | undefined): string | null {
+  if (!Array.isArray(missingKeys) || missingKeys.length === 0) return null;
+  return `${missingKeys.length} declared ${missingKeys.length === 1 ? "key is" : "keys are"} missing`;
+}
+
+/** Parenthetical after l2_mismatch on the record page, when missing key names are on record. */
+export function l2MismatchMissingKeysDetail(missingKeys: string[] | null | undefined): string | null {
+  if (!Array.isArray(missingKeys) || missingKeys.length === 0) return null;
+  const shown = missingKeys.filter((k) => typeof k === "string" && PLAIN_KEY.test(k)).slice(0, SHOWN);
+  if (shown.length === 0) return l2MismatchMissingKeysCount(missingKeys);
+  const rest = missingKeys.length - shown.length;
+  return `missing: ${shown.join(", ")}${rest > 0 ? `, +${rest} more` : ""}`;
+}
