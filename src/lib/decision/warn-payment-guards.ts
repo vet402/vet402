@@ -3,7 +3,7 @@
  * VERDICT_DOCS.WARN, package READMEs and llms.txt must match this table. Tests run the real
  * functions and compare to these cells.
  */
-export type PaymentGuardAction = "continue" | "stop" | "stop_unless_payee_allow";
+export type PaymentGuardAction = "continue" | "stop" | "stop_unless_payee_allow" | "stop_no_solana_payment";
 
 export type Vet402AnswerKind =
   | "allow"
@@ -31,7 +31,7 @@ export const WARN_PAYMENT_GUARD_TABLE: Readonly<
     warn: "stop",
     block: "stop",
     unlisted_base: "stop",
-    unlisted_solana: "stop",
+    unlisted_solana: "stop_no_solana_payment",
     unreadable: "stop",
     terms_mismatch: "stop",
   },
@@ -104,6 +104,7 @@ const CELL_LABEL: Record<PaymentGuardAction, string> = {
   continue: "Continues",
   stop: "Stops",
   stop_unless_payee_allow: "Stops (on Base, continues when the payee scores ALLOW)",
+  stop_no_solana_payment: "Stops (safePay does not pay on Solana)",
 };
 
 export function paymentGuardTableRows(): readonly {

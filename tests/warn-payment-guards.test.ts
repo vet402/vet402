@@ -92,7 +92,7 @@ function makeBaseEvmPayFetch(opts: {
   decisionFn: () => Response;
   offers?: () => unknown[];
   resolveUnlisted?: boolean;
-  scoreRecommendation?: "ALLOW" | "BLOCK";
+  scoreRecommendation?: "ALLOW" | "BLOCK" | "WARN";
 }) {
   const challenge = {
     x402Version: 2,
@@ -618,6 +618,15 @@ test("safePay and payOrRefuse fill the safe_pay and pay_or_refuse rows", async (
     resolveUnlisted: true,
     scoreRecommendation: "BLOCK",
   });
+  const warnScoreFetch = makeBaseEvmPayFetch({
+    decisionFn: unlistedDecision,
+    resolveUnlisted: true,
+    scoreRecommendation: "WARN",
+  });
+  const warnBasePor = await runPayOrRefuseOnBase(warnScoreFetch);
+  const warnBaseSafe = await runSafePayOnBase(warnScoreFetch);
+  assert.equal(warnBasePor.status, "refused");
+  assert.equal(warnBaseSafe.status, "refused");
   const allowBasePor = await runPayOrRefuseOnBase(allowScoreFetch);
   const blockBasePor = await runPayOrRefuseOnBase(blockScoreFetch);
   const allowBaseSafe = await runSafePayOnBase(allowScoreFetch);
@@ -651,20 +660,22 @@ test("safePay and payOrRefuse fill the safe_pay and pay_or_refuse rows", async (
   assert.equal(solPor.status, "refused");
   assert.ok(solFetched.some((u) => u.includes("/decision")));
 
-  const solSafe = await safePay(
-    SOL_RESOURCE,
-    undefined,
-    {
-      account: signAccount,
-      svm: svm as never,
-      apiUrl: API,
-      fetch: makeSolUnlistedFetch(solSafeFetched, "500") as unknown as typeof fetch,
-      maxUsd: 1,
-    } as never,
+  // safePay has no Solana signer option: SafePayOptions takes an EVM account only.
+  const solSafe = await safePay(SOL_RESOURCE, undefined, {
+    account: signAccount,
+    apiUrl: API,
+    fetch: makeSolUnlistedFetch(solSafeFetched, "402") as unknown as typeof fetch,
+    maxUsd: 1,
+  });
+  assert.equal(solSafe.status, "refused");
+  assert.deepEqual(solSafe.reasonCodes, ["no_eligible_accept"]);
+  assert.ok(solSafeFetched.some((u) => u.startsWith("https://sol-seller.test/")));
+  assert.equal(
+    paymentGuardTableRows().find((r) => r.id === "safe_pay")!.unlistedSolana,
+    "Stops (safePay does not pay on Solana)",
   );
-  assert.ok(solSafeFetched.some((u) => u.includes("/decision")));
   assertMatchesGuardRow("pay_or_refuse", "unlisted_solana", solPor.status);
-  assertMatchesGuardRow("safe_pay", "unlisted_solana", solSafe.status);
+  expect("safe_pay", "unlisted_solana", "stop_no_solana_payment");
 });
 
 test("middleware allow-only matches the middleware_allow_only row", async () => {
