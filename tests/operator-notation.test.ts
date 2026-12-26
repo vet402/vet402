@@ -72,6 +72,18 @@ const STATIC_PUBLISHED_FILES = [
   "packages/agentkit/LICENSE",
 ] as const;
 
+/** 名指しの一覧に載せ忘れても落ちるよう、公開する場所は歩いて見る（2026-12-26 点検の中3）。 */
+const PUBLISHED_TEXT = /\.(md|mdx|txt|json|jsonl|html|xml|svg|webmanifest|ya?ml|csv|py|toml|ts|tsx|js|mjs|cjs)$|(^|\/)LICENSE[^/]*$/;
+
+function walkPublished(dir: string, out: string[]): void {
+  for (const name of readdirSync(dir)) {
+    if (["node_modules", "dist", "test", "tests", ".next"].includes(name)) continue;
+    const path = join(dir, name);
+    if (statSync(path).isDirectory()) walkPublished(path, out);
+    else if (PUBLISHED_TEXT.test(path)) out.push(path);
+  }
+}
+
 const FORBIDDEN = /KIZUNA Creation|sole proprietorship|個人事業|設立準備中/;
 
 function walk(dir: string, out: string[]): void {
@@ -164,6 +176,17 @@ test("配布物の静的ファイルに会社の名乗りが無い", () => {
     const text = readFileSync(join(ROOT, file), "utf8");
     if (COMPANY_MARKERS.test(text)) hits.push(file);
   }
+  assert.deepEqual(hits, []);
+});
+
+test("public・packages・scripts・.claude-plugin のどのファイルにも会社の名乗りが無い", () => {
+  const files: string[] = [];
+  for (const dir of ["public", "packages", "scripts", ".claude-plugin"]) walkPublished(join(ROOT, dir), files);
+  const seen = new Set(files.map(rel));
+  for (const f of ["public/llms.txt", "packages/sdk/README.md", "packages/sdk/package.json", "packages/langchain/LICENSE"]) {
+    assert.ok(seen.has(f), `the walk must reach ${f}`);
+  }
+  const hits = files.filter((f) => COMPANY_MARKERS.test(readFileSync(f, "utf8"))).map(rel);
   assert.deepEqual(hits, []);
 });
 
