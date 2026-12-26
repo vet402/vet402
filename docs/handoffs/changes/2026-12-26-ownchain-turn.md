@@ -1,4 +1,4 @@
-# ownchain-turn — `?lane=own_chain` 専用の L1 購入回
+## 2026-12-26 買い直し専用の L1 購入回（`?lane=own_chain`）
 
 ## What
 
