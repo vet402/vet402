@@ -1,0 +1,127 @@
+#!/usr/bin/env node
+/**
+ * audit-inputs 変異 6 つ（設計 r2 #18）。
+ *
+ *   TEST_DATABASE_URL=postgres://localhost/vouch_inputs node scripts/test-mutations-audit-inputs.mjs
+ */
+import { readFile, writeFile } from "node:fs/promises";
+import { spawn } from "node:child_process";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
+
+const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
+
+const TEST_FILES = [
+  "tests/audit-inputs-guards.test.ts",
+  "tests/audit-inputs-external-reads.test.ts",
+  "tests/audit-inputs-monitor-scripts.test.ts",
+  "tests/audit-inputs-notify.pg.test.ts",
+  "tests/audit-inputs-recover-deadline.pg.test.ts",
+  "tests/l1-runner-characterization.test.ts",
+];
+
+const MUTATIONS = [
+  {
+    id: "AI01",
+    what: "上限を外す",
+    file: "src/lib/net/read-external-response.ts",
+    find: 'if (read.bytes > maxBytes) return { ok: false, reason: "too_large", maxBytes };',
+    replace: "/* MUTANT */",
+  },
+  {
+    id: "AI02",
+    what: "cancel を外す",
+    file: "src/lib/net/read-external-response.ts",
+    find: "  try {\n    await body.cancel();",
+    replace: "  try {\n    /* MUTANT */ if (false) await body.cancel();",
+  },
+  {
+    id: "AI03",
+    what: "リダイレクトの検査を外す",
+    file: "src/lib/net/safe-fetch.ts",
+    find: "if (!isPublicHostUrl(href)) {",
+    replace: "if (false && !isPublicHostUrl(href)) {",
+  },
+  {
+    id: "AI04",
+    what: "ホストの比較を外す",
+    file: "src/lib/observatory/seller-well-known.ts",
+    find: "return a.protocol === b.protocol && a.host.toLowerCase() === b.host.toLowerCase();",
+    replace: "return true; /* MUTANT */",
+  },
+  {
+    id: "AI05",
+    what: "伏せを外す",
+    file: "src/lib/find/find-handler.ts",
+    find: "seller_description: redactSellerInstructions(sanitizeSellerText(s.description)),",
+    replace: "seller_description: sanitizeSellerText(s.description), /* MUTANT */",
+  },
+  {
+    id: "AI06",
+    what: "lease を外す",
+    file: "src/lib/cron/lease-fail-closed.ts",
+    find: "if (rows.length === 0) return { acquired: false, reason: \"held\" };",
+    replace: "if (rows.length === 0) return { acquired: true, release: async () => {} }; /* MUTANT */",
+  },
+];
+
+function runTests() {
+  return new Promise((resolve) => {
+    const child = spawn(
+      "npx",
+      ["tsx", "--test", "--test-force-exit", "--test-concurrency=2", "--test-timeout=120000", ...TEST_FILES],
+      { cwd: ROOT, env: { ...process.env }, stdio: ["ignore", "pipe", "pipe"] },
+    );
+    let out = "";
+    child.stdout.on("data", (c) => (out += c));
+    child.stderr.on("data", (c) => (out += c));
+    child.on("close", (code) => resolve({ code: code ?? 1, out }));
+  });
+}
+
+async function applyMutation(mut) {
+  const file = join(ROOT, mut.file);
+  const text = await readFile(file, "utf8");
+  if (!text.includes(mut.find)) throw new Error(`stale: ${mut.id}`);
+  await writeFile(file, text.replace(mut.find, mut.replace));
+}
+
+async function main() {
+  if (!process.env.TEST_DATABASE_URL) {
+    console.error("FAIL: TEST_DATABASE_URL required");
+    process.exit(1);
+  }
+  process.env.DATABASE_URL = process.env.TEST_DATABASE_URL;
+  const baseline = await runTests();
+  if (baseline.code !== 0) {
+    console.error("FAIL: baseline not green\n", baseline.out.slice(-4000));
+    process.exit(1);
+  }
+  const originals = new Map();
+  for (const file of new Set(MUTATIONS.map((m) => m.file))) {
+    originals.set(file, await readFile(join(ROOT, file), "utf8"));
+  }
+  let failed = 0;
+  for (const mut of MUTATIONS) {
+    await applyMutation(mut);
+    const result = await runTests();
+    await writeFile(join(ROOT, mut.file), originals.get(mut.file));
+    if (result.code === 0) {
+      console.log(`${mut.id} SURVIVED ${mut.what}`);
+      failed = 1;
+    } else {
+      console.log(`${mut.id} KILLED ${mut.what}`);
+    }
+  }
+  const after = await runTests();
+  if (after.code !== 0) {
+    console.error("FAIL: restore not green");
+    process.exit(1);
+  }
+  process.exit(failed);
+}
+
+main().catch((e) => {
+  console.error(e);
+  process.exit(1);
+});

@@ -214,12 +214,12 @@ export async function paymentRequiredOf(res: Response): Promise<Record<string, u
   return body;
 }
 
-/** 402 の resource URL が探した URL と同じホストか（http/https・大文字小文字は URL の規則どおり）。 */
+/** 402 の resource URL が探した URL と同じホストか（ポート含む。既定 443/80 は URL の規則で消える）。http/https は別扱い。 */
 export function resourceUrlSameHostAsProbed(probedUrl: string, resourceUrl: string): boolean {
   try {
     const a = new URL(probedUrl);
     const b = new URL(resourceUrl);
-    return a.hostname.toLowerCase() === b.hostname.toLowerCase() && a.protocol === b.protocol;
+    return a.protocol === b.protocol && a.host.toLowerCase() === b.host.toLowerCase();
   } catch {
     return false;
   }

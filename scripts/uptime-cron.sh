@@ -123,7 +123,7 @@ else
   [[ "$first" =~ ^[0-9]+$ ]] || first=$(( last > 0 ? last : now ))
   # /api/health は 200 だが monitor-health だけ 503 のとき、公開面は動いている。同じ deep 失敗を 6 時間ごとに重ねない。
   health_ok=false
-  printf '%s' "$OUT" | grep -q '==> health$' && printf '%s' "$OUT" | grep -q '^ok (200)$' && health_ok=true
+  printf '%s' "$OUT" | grep -q '==> health' && printf '%s' "$OUT" | grep -q 'ok (200)' && health_ok=true
   monitor_only=false
   if $health_ok && printf '%s' "$OUT" | grep -q 'unexpected monitor-health status: 503'; then
     monitor_only=true

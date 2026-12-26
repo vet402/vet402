@@ -159,6 +159,12 @@ test("fetchFullCatalog の既定は CDP の URL に limit=100 のまま。pageLi
 
 // ---- fetchFullCatalog (paging, backoff, honest partial reporting) ----------
 
+function jsonResponse(body: unknown, init: ResponseInit = { status: 200 }): Response {
+  const headers = new Headers(init.headers);
+  if (!headers.has("content-type")) headers.set("content-type", "application/json");
+  return new Response(JSON.stringify(body), { ...init, headers });
+}
+
 function makePagedFetch(pages: Record<number, unknown>, opts?: { failOffsets?: number[] }) {
   const calls: string[] = [];
   const failed = new Set(opts?.failOffsets ?? []);
@@ -167,11 +173,11 @@ function makePagedFetch(pages: Record<number, unknown>, opts?: { failOffsets?: n
     const offset = Number(new URL(url).searchParams.get("offset") ?? "0");
     if (failed.has(offset)) {
       failed.delete(offset); // fail once, succeed on retry
-      return { ok: false, status: 429, json: async () => ({}) } as Response;
+      return new Response("", { status: 429 });
     }
     const body = pages[offset];
-    if (!body) return { ok: false, status: 500, json: async () => ({}) } as Response;
-    return { ok: true, status: 200, json: async () => body } as unknown as Response;
+    if (!body) return new Response("", { status: 500 });
+    return jsonResponse(body);
   };
   return { fetchImpl, calls };
 }
@@ -241,8 +247,8 @@ function makeSlowPages(n: number, delayMs: (offset: number) => number, failForev
     } finally {
       inFlight--;
     }
-    if (failForever.includes(offset) || offset >= n) return { ok: false, status: 500, json: async () => ({}) } as Response;
-    return { ok: true, status: 200, json: async () => page([fakeItem(offset)], n) } as unknown as Response;
+    if (failForever.includes(offset) || offset >= n) return new Response("", { status: 500 });
+    return jsonResponse(page([fakeItem(offset)], n));
   };
   return { fetchImpl, offsets, maxInFlight: () => maxInFlight };
 }
@@ -265,11 +271,9 @@ test("fetchFullCatalog with concurrency: on a key collision the lowest offset wi
     const offset = Number(new URL(url).searchParams.get("offset") ?? "0");
     await new Promise((r) => setTimeout(r, offset === 1 ? 40 : 0));
     const resource = offset === 0 ? "https://first.example/api" : "https://same.example/api";
-    return {
-      ok: true,
-      status: 200,
-      json: async () => page([{ resource, description: `from-${offset}`, accepts: [], extensions: {} }], 3),
-    } as unknown as Response;
+    return jsonResponse(
+      page([{ resource, description: `from-${offset}`, accepts: [], extensions: {} }], 3),
+    );
   };
   const result = await fetchFullCatalog({ fetchImpl, pageLimit: 1, sleepMs: 0, concurrency: 2 });
   assert.equal(result.items.length, 2);
@@ -285,7 +289,7 @@ function makeNumberedPages(total: number, size: number, sizes: Record<number, nu
     const offset = Number(u.searchParams.get("offset") ?? "0");
     const len = Math.max(0, Math.min(sizes[offset] ?? size, total - offset));
     const items = Array.from({ length: len }, (_, i) => fakeItem(offset + i));
-    return { ok: true, status: 200, json: async () => page(items, totals[offset] ?? total) } as unknown as Response;
+    return jsonResponse(page(items, totals[offset] ?? total));
   };
 }
 
@@ -351,13 +355,13 @@ test("fetchFullCatalog: the reported page error is the one that ended the day, n
     const offset = Number(new URL(url).searchParams.get("offset") ?? "0");
     if (offset === 1) {
       await new Promise((r) => setTimeout(r, 5));
-      return { ok: false, status: 429, json: async () => ({}) } as Response;
+      return new Response("", { status: 429 });
     }
     if (offset === 2 && two++ === 0) {
       await new Promise((r) => setTimeout(r, 30));
       throw new Error("socket hang up");
     }
-    return { ok: true, status: 200, json: async () => page([fakeItem(offset)], 4) } as unknown as Response;
+    return jsonResponse(page([fakeItem(offset)], 4));
   };
   const result = await fetchFullCatalog({ fetchImpl, pageLimit: 1, sleepMs: 0, concurrency: 3, maxRetriesPerPage: 2 });
   assert.equal(result.complete, false);
@@ -457,10 +461,10 @@ function throttlingFetch(total: number, step: number, throttlesPerPage: Record<n
     const n = left.get(offset) ?? 0;
     if (n > 0) {
       left.set(offset, n - 1);
-      return { ok: false, status: 429, headers: new Headers(headers ?? {}), json: async () => ({}) } as unknown as Response;
+      return new Response("", { status: 429, headers: new Headers(headers ?? {}) });
     }
     const items = Array.from({ length: Math.min(step, total - offset) }, (_, i) => fakeItem(offset + i));
-    return { ok: true, status: 200, headers: new Headers(), json: async () => page(items, total) } as unknown as Response;
+    return jsonResponse(page(items, total));
   };
   return { fetchImpl, calls };
 }
@@ -501,10 +505,10 @@ test("fetchFullCatalog: one 429 pauses every worker until Retry-After has passed
     sent.push({ offset, at });
     if (offset === 2 && throttledAt === 0) {
       throttledAt = at;
-      return { ok: false, status: 429, headers: new Headers({ "retry-after": "1" }), json: async () => ({}) } as unknown as Response;
+      return new Response("", { status: 429, headers: new Headers({ "retry-after": "1" }) });
     }
     const items = Array.from({ length: Math.min(2, 12 - offset) }, (_, i) => fakeItem(offset + i));
-    return { ok: true, status: 200, headers: new Headers(), json: async () => page(items, 12) } as unknown as Response;
+    return jsonResponse(page(items, 12));
   };
   const result = await fetchFullCatalog({
     fetchImpl,

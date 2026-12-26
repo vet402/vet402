@@ -79,15 +79,7 @@ export async function readBodyCappedDetailed(
   if (!body || typeof body.getReader !== "function") {
     try {
       let whole: Uint8Array;
-      try {
-        whole = new Uint8Array(await response.arrayBuffer());
-      } catch {
-        try {
-          whole = new TextEncoder().encode(await response.text());
-        } catch {
-          whole = new TextEncoder().encode(JSON.stringify(await response.json()));
-        }
-      }
+      whole = new TextEncoder().encode(await response.text());
       const raw = whole.subarray(0, maxBytes);
       return { text: new TextDecoder("utf-8").decode(raw), bytes: whole.byteLength, raw, error: null };
     } catch (error) {

@@ -1,7 +1,7 @@
-## 2026-12-26 audit-inputs
+## 2026-12-26 audit-inputs r2
 
-外の相手の応答に上限・SSRF 関門・ホスト一致・伏せ・cron lease を足した。`read-external-response.ts` が目録／402／well-known の JSON を読む。`/api/v1/find` の `seller_description` は MCP と同じ `redactSellerInstructions` を通す。`allowlist-notify` はイベントごとにカーソルを進め、cron 両方に `acquireLeaseFailClosed`。`smoke-production.sh` は monitor-health 503 を不合格にし、`uptime-cron.sh` は health 200 + monitor 503 の知らせを重ねない。`recover-late` の Base も `deadlineAt` で頭打ち。
+r2: 説明文は長さだけ切る（空白詰めなし）。402 host 比較にポート。除外表はファイル単位＋リクエスト本文別表。read-external-response の未使用 API を削除。grep 試験を差し替え・catalog モック は本物の Response。uptime-cron の health_ok 検出を修正。変異 6 本すべて KILL。
 
-試験: `tests/audit-inputs-guards.test.ts`・`tests/audit-inputs-external-reads.test.ts`・触った既存試験・`tests/l1-runner-characterization.test.ts`・tsc。
+試験: audit-inputs-*.test.ts・observatory-catalog.test.ts（Response モック）・seller-well-known・l1-runner-characterization・tsc・変異スクリプト。pg: audit-inputs-notify/recover-deadline（vouch_inputs）。
 
-未着手: src 全体の外応答読みの除外表はまだ多く、設計 C の「全部」を一段で終えていない。除外表とスキャナで増分を止める。
+verified: unit+e2e — env -u DATABASE_URL npx tsx --test --test-concurrency=2 tests/audit-inputs-*.test.ts tests/observatory-catalog.test.ts tests/seller-well-known.test.ts tests/l1-runner-characterization.test.ts && TEST_DATABASE_URL=postgres://localhost/vouch_inputs npx tsx --test --test-force-exit --test-concurrency=1 tests/audit-inputs-notify.pg.test.ts tests/audit-inputs-recover-deadline.pg.test.ts && npx tsc --noEmit && heavy_slot mutation script 6/6 KILL → pass
