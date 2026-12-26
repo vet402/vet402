@@ -136,7 +136,10 @@ test("A-14 fills cite from the response clock and marks the last history day unf
   assert.equal(stateRoute.includes("retrieved {retrievedAt}"), false);
   assert.equal(historyRoute.includes("retrieved {retrievedAt}"), false);
   assert.match(stateRoute, /citeAs\("observatory", `\$\{SITE_URL\}\/api\/v1\/observatory\/state`, retrievedAt\)/);
-  assert.match(historyRoute, /retrieved \$\{retrievedAt\}/);
+  assert.match(
+    historyRoute,
+    /citeAs\(\s*"observatory",\s*`https:\/\/vet402\.com\/api\/v1\/observatory\/history\?days=\$\{days\}`,\s*retrievedAt,/,
+  );
   assert.match(historyRoute, /license: "CC-BY-4\.0"/);
   assert.match(historyRoute, /licenseUrl: "https:\/\/creativecommons\.org\/licenses\/by\/4\.0\/"/);
   assert.match(historyRoute, /history\?days=\$\{days\}/);
