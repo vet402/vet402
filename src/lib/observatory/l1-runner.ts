@@ -3518,7 +3518,7 @@ export async function runL1Batch(
 
   // 旗 on で 1 件を名指ししたときだけ、Gateway 以外に署名できる accept が無い出品をレーンに戻す。
   // 旗 off ではこの問い合わせを出さない。主候補の SQL は origin/main のまま。
-  if (!onlyOwnChain && onlyEndpointId && isArcGatewayL1Enabled() && laneSelectable.get("arc_gateway") === true) {
+  if (onlyEndpointId && isArcGatewayL1Enabled() && laneSelectable.get("arc_gateway") === true) {
     const pinnedRaw = await withDailyFallback(
       async () => await db.execute(targetsSql(true, undefined, undefined, undefined, gatewayCandidateInclusionSql(), gatewayExclusions)),
       async () => await db.execute(targetsSql(false, undefined, undefined, undefined, gatewayCandidateInclusionSql(), gatewayExclusions)),
@@ -3530,7 +3530,7 @@ export async function runL1Batch(
       candidates = [pinned, ...candidates.filter((c) => c.id !== pinned.id)];
     }
   }
-  if (!onlyOwnChain && priorityRetestRequestId && onlyEndpointId) {
+  if (priorityRetestRequestId && onlyEndpointId) {
     candidates = candidates.map((c) => (c.id === onlyEndpointId ? { ...c, priorityRetestId: priorityRetestRequestId } : c));
   }
 
@@ -3685,7 +3685,7 @@ export async function runL1Batch(
   let ownChainPaid = 0;
   let ownChainClosed = false;
   let ownChainHead: Candidate[] = [];
-  if ((onlyOwnChain || !onlyEndpointId) && ownChainLaneEnabled()) {
+  if (!onlyEndpointId && ownChainLaneEnabled()) {
     const dedicatedOwnChain = onlyOwnChain;
     if (dedicatedOwnChain) {
       summary.ownChain = {
@@ -3781,7 +3781,9 @@ export async function runL1Batch(
   let tierAggClosed = false;
   let tierAggHead: Candidate[] = [];
   const tierAggMaxPrice = tierAggConfig ? tierAggMaxPriceUnits(tierAggConfig) : 0n;
-  if (tierAggConfig && !onlyOwnChain) {
+  // 専用の回（onlyOwnChain）は tier_agg の候補を引かない。
+  if (!onlyOwnChain)
+  if (tierAggConfig) {
     const tierAggSummary: L1TierAggSummary = {
       candidates: 0,
       paid: 0,
@@ -3832,59 +3834,55 @@ export async function runL1Batch(
   // その前に置かない。retest も census も 0 件の日（旗 OFF を含む）は従来の並びのまま（何も動かさない）。
   // census の最低枠（OBSERVATORY_L1_CENSUS_MIN_PER_RUN・2026-09-29）があれば、その分の census は retest より前
   // （planCensusAndRetest）。1 回のバッチが実際に回せるのは 50〜70 件なので、後ろに置くと枠があっても買われない。
-  if (onlyOwnChain) {
-    candidates = ownChainHead;
-  } else {
-    const fairHead = plan.head;
-    // tier_agg（3.66）はレーンの直後・優先ホストの前。買い直し（3.65）は従来どおり優先の後。
-    const priorityForDedup = candidates.filter((c) => c.isPriority && !laneIds.has(c.id));
-    const priorityHead =
-      fairHead.length > 0 || refreshHead.length > 0 || ownChainHead.length > 0 || tierAggHead.length > 0 || index402Head.length > 0
-        ? priorityForDedup
-        : [];
-    const priorityIds = new Set(priorityHead.map((c) => c.id));
-    const index402Picked = pickIndex402Picked(index402Head, {
-      laneIds,
-      priorityIds,
-      otherHeads: [...laneHead.head, ...fairHead, ...refreshHead, ...ownChainHead, ...tierAggHead, ...priorityForDedup],
-    });
-    const index402Ids = new Set(index402Picked.map((c) => c.id));
-    const tierAggPicked = tierAggHead.filter((c) => !laneIds.has(c.id) && !priorityIds.has(c.id) && !index402Ids.has(c.id));
-    const tierAggIds = new Set(tierAggPicked.map((c) => c.id));
-    const refreshPicked = refreshHead.filter(
-      (c) => !laneIds.has(c.id) && !priorityIds.has(c.id) && !tierAggIds.has(c.id) && !index402Ids.has(c.id),
-    );
-    const refreshIds = new Set(refreshPicked.map((c) => c.id));
-    const ownChainPicked = ownChainHead.filter(
+  const fairHead = plan.head;
+  // tier_agg（3.66）はレーンの直後・優先ホストの前。買い直し（3.65）は従来どおり優先の後。
+  const priorityForDedup = candidates.filter((c) => c.isPriority && !laneIds.has(c.id));
+  const priorityHead =
+    fairHead.length > 0 || refreshHead.length > 0 || ownChainHead.length > 0 || tierAggHead.length > 0 || index402Head.length > 0
+      ? priorityForDedup
+      : [];
+  const priorityIds = new Set(priorityHead.map((c) => c.id));
+  const index402Picked = pickIndex402Picked(index402Head, {
+    laneIds,
+    priorityIds,
+    otherHeads: [...laneHead.head, ...fairHead, ...refreshHead, ...ownChainHead, ...tierAggHead, ...priorityForDedup],
+  });
+  const index402Ids = new Set(index402Picked.map((c) => c.id));
+  const tierAggPicked = tierAggHead.filter((c) => !laneIds.has(c.id) && !priorityIds.has(c.id) && !index402Ids.has(c.id));
+  const tierAggIds = new Set(tierAggPicked.map((c) => c.id));
+  const refreshPicked = refreshHead.filter(
+    (c) => !laneIds.has(c.id) && !priorityIds.has(c.id) && !tierAggIds.has(c.id) && !index402Ids.has(c.id),
+  );
+  const refreshIds = new Set(refreshPicked.map((c) => c.id));
+  const ownChainPicked = ownChainHead.filter(
+    (c) =>
+      !laneIds.has(c.id) &&
+      !priorityIds.has(c.id) &&
+      !tierAggIds.has(c.id) &&
+      !index402Ids.has(c.id) &&
+      !refreshIds.has(c.id),
+  );
+  const ownChainIds = new Set(ownChainPicked.map((c) => c.id));
+  const head = [
+    ...laneHead.head,
+    ...index402Picked,
+    ...tierAggPicked,
+    ...priorityHead,
+    ...refreshPicked,
+    ...ownChainPicked,
+    ...fairHead.filter(
       (c) =>
-        !laneIds.has(c.id) &&
         !priorityIds.has(c.id) &&
+        !refreshIds.has(c.id) &&
+        !ownChainIds.has(c.id) &&
         !tierAggIds.has(c.id) &&
-        !index402Ids.has(c.id) &&
-        !refreshIds.has(c.id),
-    );
-    const ownChainIds = new Set(ownChainPicked.map((c) => c.id));
-    const head = [
-      ...laneHead.head,
-      ...index402Picked,
-      ...tierAggPicked,
-      ...priorityHead,
-      ...refreshPicked,
-      ...ownChainPicked,
-      ...fairHead.filter(
-        (c) =>
-          !priorityIds.has(c.id) &&
-          !refreshIds.has(c.id) &&
-          !ownChainIds.has(c.id) &&
-          !tierAggIds.has(c.id) &&
-          !index402Ids.has(c.id),
-      ),
-    ];
-    if (head.length > 0) {
-      // 主候補にも入っていた行は先頭へ移す（同じ売り手を 1 回のバッチで 2 度買わない）。
-      const headIds = new Set(head.map((c) => c.id));
-      candidates = [...head, ...candidates.filter((c) => !headIds.has(c.id))];
-    }
+        !index402Ids.has(c.id),
+    ),
+  ];
+  if (head.length > 0) {
+    // 主候補にも入っていた行は先頭へ移す（同じ売り手を 1 回のバッチで 2 度買わない）。
+    const headIds = new Set(head.map((c) => c.id));
+    candidates = [...head, ...candidates.filter((c) => !headIds.has(c.id))];
   }
 
   // 版管理された予約購入（pinned-purchases.ts）: 窓の内で settled が足りなければ先頭へ。上限・署名は変えない。

@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { authorizeCron } from "@/lib/cron/auth";
 // 2026-09-29 会計監査 7 周目（低）: acquireLease は取得の例外で「取れた」を返す。取れたと確かめられたときだけ走る。
 import { acquireLeaseFailClosed } from "@/lib/cron/lease-fail-closed";
+import { resolveL1PurchaseLane } from "@/lib/observatory/l1-purchase-lane";
 import { runL1Batch } from "@/lib/observatory/l1-runner";
 import { logServerErrorSafe } from "@/lib/util/log-safe";
 import { exportDisallowedMethodHandlers, headFromGet } from "@/lib/api/method-not-allowed";
@@ -14,14 +15,6 @@ import { exportDisallowedMethodHandlers, headFromGet } from "@/lib/api/method-no
 // absent, the batch refuses before any network traffic (tested).
 // 2026-12-26 ownchain-turn: ?lane=own_chain で own_chain 枠だけを買う専用回（普段の回と同じ lease）。
 export const maxDuration = 300;
-
-/** cron の lane 引数。無しは普段の回。own_chain が 1 つだけなら専用回。それ以外は invalid。 */
-export function resolveL1PurchaseLane(searchParams: URLSearchParams): "daily" | "own_chain" | "invalid" {
-  const lanes = searchParams.getAll("lane");
-  if (lanes.length === 0) return "daily";
-  if (lanes.length === 1 && lanes[0] === "own_chain") return "own_chain";
-  return "invalid";
-}
 
 export async function GET(request: NextRequest) {
   if (!authorizeCron(request)) {

@@ -28,8 +28,8 @@ const MUTATIONS = [
     id: "O02",
     what: "L1_OWN_CHAIN_REBUY=off を専用回で無視する",
     file: RUNNER,
-    find: "if ((onlyOwnChain || !onlyEndpointId) && ownChainLaneEnabled()) {",
-    replace: "if ((onlyOwnChain || !onlyEndpointId) && (onlyOwnChain || ownChainLaneEnabled())) { /* MUTANT */",
+    find: "if (!onlyEndpointId && ownChainLaneEnabled()) {",
+    replace: "if (!onlyEndpointId && (onlyOwnChain || ownChainLaneEnabled())) { /* MUTANT */",
   },
   {
     id: "O03",

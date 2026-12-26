@@ -3,7 +3,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { resolveL1PurchaseLane } from "@/app/api/cron/l1-purchase/route";
+import { resolveL1PurchaseLane } from "@/lib/observatory/l1-purchase-lane";
 
 test("resolveL1PurchaseLane: 無しは普段の回", () => {
   assert.equal(resolveL1PurchaseLane(new URLSearchParams("")), "daily");
