@@ -6,7 +6,7 @@ import { test } from "node:test";
 import { NextRequest } from "next/server";
 import type Stripe from "stripe";
 import {
-  billingWebhookHandledEventTypes,
+  BILLING_WEBHOOK_EVENTS,
   runBillingConfigCheck,
   type BillingConfigCheckItem,
 } from "@/lib/billing/config-check";
@@ -117,12 +117,14 @@ function assertNoLeaks(text: string): void {
   assert.doesNotMatch(text, /price_LEAK/);
 }
 
-test("billing webhook events are read from route.ts cases", () => {
-  const fromHelper = billingWebhookHandledEventTypes();
+test("billing webhook events match the cases in route.ts", () => {
+  const fromHelper: string[] = [...BILLING_WEBHOOK_EVENTS];
   const route = readFileSync("src/app/api/billing/webhook/route.ts", "utf8");
   const fromRoute = [...route.matchAll(/case\s+"([^"]+)":/g)].map((m) => m[1]!);
   assert.deepEqual(fromHelper, [...new Set(fromRoute)].sort());
   assert.ok(fromHelper.includes("checkout.session.async_payment_succeeded"));
+  // The deployed function does not contain the repository sources, so the check must not read a file.
+  assert.doesNotMatch(readFileSync("src/lib/billing/config-check.ts", "utf8"), /node:fs|process\.cwd/);
 });
 
 test("matrix: secret key live, test, and missing", async () => {
@@ -136,6 +138,10 @@ test("matrix: secret key live, test, and missing", async () => {
   );
   assert.equal(itemOf(testKey.items, "stripe_secret_key").status, "mismatch");
   assert.equal(itemOf(testKey.items, "stripe_secret_key").reason, "test_key");
+
+  const odd = await withStripeEnv(null, { STRIPE_SECRET_KEY: "other_key" }, () => runBillingConfigCheck());
+  assert.equal(itemOf(odd.items, "stripe_secret_key").status, "mismatch");
+  assert.equal(itemOf(odd.items, "stripe_secret_key").reason, "unknown_key");
 
   const missing = await withStripeEnv(null, { STRIPE_SECRET_KEY: undefined }, () => runBillingConfigCheck());
   assert.equal(itemOf(missing.items, "stripe_secret_key").status, "not_configured");
@@ -154,7 +160,7 @@ test("matrix: subscription prices ok and mismatches", async () => {
         id: "we_leak",
         object: "webhook_endpoint",
         url: LEAK_WEBHOOK_PATH,
-        enabled_events: billingWebhookHandledEventTypes(),
+        enabled_events: [...BILLING_WEBHOOK_EVENTS],
         status: "enabled",
       } as Stripe.WebhookEndpoint,
     ],
@@ -271,7 +277,7 @@ test("matrix: webhook missing, disabled, duplicate, events_missing, unread, pagi
       id: "we_1",
       object: "webhook_endpoint",
       url: "https://example.test/api/billing/webhook",
-      enabled_events: billingWebhookHandledEventTypes(),
+      enabled_events: [...BILLING_WEBHOOK_EVENTS],
       status: "enabled",
       ...extra,
     }) as Stripe.WebhookEndpoint;
@@ -464,7 +470,7 @@ function goodWebhookEndpoint(url: string): Stripe.WebhookEndpoint {
     id: "we_ok",
     object: "webhook_endpoint",
     url,
-    enabled_events: billingWebhookHandledEventTypes(),
+    enabled_events: [...BILLING_WEBHOOK_EVENTS],
     status: "enabled",
   } as Stripe.WebhookEndpoint;
 }

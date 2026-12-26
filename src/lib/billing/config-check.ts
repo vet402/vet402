@@ -1,6 +1,4 @@
 // Daily read-only Stripe settings check against plans.ts (prices.retrieve, webhookEndpoints.list).
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
 import type Stripe from "stripe";
 import { BILLING_PLANS, PREPAID_PACKS, type PaidPlan } from "@/lib/billing/plans";
 import { getStripe } from "@/lib/billing/stripe";
@@ -30,17 +28,14 @@ const PREPAID_PRICE_ITEMS = [
   { item: "stripe_price_prepaid_pack20", pack: "pack20" as const },
 ];
 
-/** Event types handled in billing webhook route.ts (read from source so tests stay aligned). */
-export function billingWebhookHandledEventTypes(): string[] {
-  const src = readFileSync(join(process.cwd(), "src/app/api/billing/webhook/route.ts"), "utf8");
-  const events: string[] = [];
-  const re = /case\s+"([^"]+)":/g;
-  let match: RegExpExecArray | null;
-  while ((match = re.exec(src)) !== null) {
-    events.push(match[1]!);
-  }
-  return [...new Set(events)].sort();
-}
+/** Event types the billing webhook route handles. tests/billing-config-check.test.ts compares this list with the route's cases. */
+export const BILLING_WEBHOOK_EVENTS = [
+  "checkout.session.async_payment_succeeded",
+  "checkout.session.completed",
+  "customer.subscription.deleted",
+  "customer.subscription.updated",
+  "invoice.payment_failed",
+] as const;
 
 function withStripeTimeout<T>(work: Promise<T>): Promise<T> {
   return new Promise((resolve, reject) => {
@@ -78,7 +73,7 @@ function checkSecretKey(): BillingConfigCheckItem {
   if (/^(sk|rk)_test_/.test(key)) {
     return { item, status: "mismatch", reason: "test_key" };
   }
-  return { item, status: "mismatch", reason: "test_key" };
+  return { item, status: "mismatch", reason: "unknown_key" };
 }
 
 function expectedWebhookUrl(): string | null {
@@ -217,7 +212,7 @@ async function checkWebhookEndpoint(): Promise<BillingConfigCheckItem> {
     if (endpoint.status === "disabled") {
       return { item, status: "mismatch", reason: "disabled" };
     }
-    const required = billingWebhookHandledEventTypes();
+    const required = BILLING_WEBHOOK_EVENTS;
     const enabled = new Set(endpoint.enabled_events);
     if (enabled.has("*")) {
       return { item, status: "ok" };
