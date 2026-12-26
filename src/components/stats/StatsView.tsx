@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { TableScroll } from "@/components/site/TableScroll";
 import {
   STATS_BOT_RULE,
   STATS_NOTES,
@@ -64,7 +65,7 @@ export function StatsView({ body }: { body: PublicStatsBody | null }) {
             <h2 id="stats-windows" className={H2}>
               Calls and views
             </h2>
-            <div className="overflow-x-auto">
+            <TableScroll label="Calls and views">
               <table className="fact-table">
                 <thead>
                   <tr>
@@ -89,7 +90,7 @@ export function StatsView({ body }: { body: PublicStatsBody | null }) {
                   ))}
                 </tbody>
               </table>
-            </div>
+            </TableScroll>
           </section>
 
           <section className="space-y-3" aria-labelledby="stats-mcp">
@@ -118,7 +119,7 @@ export function StatsView({ body }: { body: PublicStatsBody | null }) {
                 {n(body.paid?.prepaid_purchases_30d)}. Source: {STATS_SOURCES.paid}.
               </li>
             </ul>
-            <div className="overflow-x-auto">
+            <TableScroll label="npm package downloads">
               <table className="fact-table">
                 <thead>
                   <tr>
@@ -139,7 +140,7 @@ export function StatsView({ body }: { body: PublicStatsBody | null }) {
                   ))}
                 </tbody>
               </table>
-            </div>
+            </TableScroll>
             <p>
               npm read at {body.npm.read_at ?? "not read"} from {body.npm.source}. npm counts downloads from mirrors and CI
               too.

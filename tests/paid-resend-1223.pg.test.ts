@@ -51,6 +51,7 @@ if (!TEST_DB) {
 
   for (const lane of ["base", "usdg"] as const) {
     test(`RWA ${lane}: one settle, one ledger row, the resend gets the record; a lost settle is closed by the cron on the right chain`, async () => {
+      if (lane === "usdg") process.env.RWA_USDG_LANE = "open";
       const { getDb } = await import("@/lib/db/client");
       const { createPgPaymentStore } = await import("@/lib/payments/core/store-pg");
       const { cachedFactsWith, __resetFactsCacheForTest } = await import("../packages/rwa/cache");

@@ -360,14 +360,14 @@ test("プレイグラウンドの実行中と結果注は、デモの 1 回を�
   assert.match(para, /This demo is not written into the public register\./);
 });
 
-test("未宣言メソッドが主因ではない、の検査は状態の methodUndeclared が 100 未満", () => {
+test("未宣言メソッドが主因ではない、の検査は状態の methodUndeclared が publishedUnverified の 1% 未満", () => {
   const src = read("docs/claims.yaml");
   const start = src.indexOf("id: audit_e_method_undeclared_is_not_the_main_cause");
   const end = src.indexOf("\n  - id:", start + 10);
   assert.ok(start > 0 && end > start);
   const block = src.slice(start, end);
   assert.match(block, /url: https:\/\/vet402\.com\/api\/v1\/observatory\/state/);
-  assert.match(block, /assert: "methodUndeclared < 100"/);
+  assert.match(block, /assert: "methodUndeclared < 1% of publishedUnverified"/);
   assert.equal(block.includes("check: null"), false);
   assert.equal(block.includes("到達失敗"), false);
 });
