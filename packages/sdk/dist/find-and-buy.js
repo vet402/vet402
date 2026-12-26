@@ -699,7 +699,7 @@ export async function buyFindAndBuy(source, options) {
         fetch: fetchFn,
         checkTimeoutMs,
         spendLedger: options.spendLedger,
-        holdUntilAcknowledged: true,
+        ...(options.holdUntilAcknowledged === true ? { holdUntilAcknowledged: true } : {}),
         jobKeys: [jobKey],
         network: "base",
         ...(options.apiUrl === undefined ? {} : { apiUrl: options.apiUrl }),

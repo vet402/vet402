@@ -22,6 +22,7 @@ import { mcpSessionSpendBridge } from "./session-spend-bridge.js";
 import { VIEM_INSTALL_HINT } from "./payer.js";
 import { watchSignatures } from "./signature-watch.js";
 import type { SpendLedger } from "@vet402/sdk";
+import { mcpHoldUntilAcknowledged } from "./sdk-can-hold.js";
 
 export type FindAndPayMode = "quote" | "buy";
 
@@ -412,6 +413,7 @@ export async function runFindAndPayTool(input: FindAndPayToolInput, deps: FindAn
       spendLedger: ledger,
       sessionSpend,
       ...(input.quoteId !== undefined ? { quoteId: input.quoteId } : {}),
+      ...(await mcpHoldUntilAcknowledged() ? { holdUntilAcknowledged: true as const } : {}),
     });
     const walletSigned = wallet.signedUsd();
     signedUsdForReturn =

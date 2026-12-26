@@ -13,6 +13,7 @@ import { spendSummaryExtras } from "./spend-ledger-notes.js";
 import { mcpSessionSpendBridge } from "./session-spend-bridge.js";
 import { VIEM_INSTALL_HINT } from "./payer.js";
 import { watchSignatures } from "./signature-watch.js";
+import { mcpHoldUntilAcknowledged } from "./sdk-can-hold.js";
 function signedUsdFromWallet(walletSignedUsd, resultSpentUsd, maxUsd) {
     if (walletSignedUsd !== null && Number.isFinite(walletSignedUsd)) {
         return Math.min(maxUsd, walletSignedUsd);
@@ -237,6 +238,7 @@ export async function runFindAndPayTool(input, deps) {
             spendLedger: ledger,
             sessionSpend,
             ...(input.quoteId !== undefined ? { quoteId: input.quoteId } : {}),
+            ...(await mcpHoldUntilAcknowledged() ? { holdUntilAcknowledged: true } : {}),
         });
         const walletSigned = wallet.signedUsd();
         signedUsdForReturn =

@@ -1,14 +1,12 @@
 import type { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import type { RequestId } from "@modelcontextprotocol/sdk/types.js";
-import type { SafePayJournal } from "../../sdk/dist/safe-pay-journal.js";
+import type { SafePayJournal } from "@vet402/sdk";
 export declare function paymentNonceFromPayIfTrusted(result: {
     nonce?: unknown;
     signed?: boolean;
 }): string | null;
 export type McpToolAckExtras = {
-    signal: {
-        aborted: boolean;
-    };
+    signal: AbortSignal;
     requestId: RequestId;
 };
 export type PaymentAckRegistration = {

@@ -17,6 +17,7 @@
  * - The summary never says "not paid" when money moved or may have moved. It is built from the SDK's `paymentState`.
  */
 import { resolveMcpBearerApiKey } from "./api-client.js";
+import { mcpHoldUntilAcknowledged } from "./sdk-can-hold.js";
 import { releaseSessionSpend, sessionCapUsd, tryReserveSessionSpend } from "./policy-env.js";
 import {
   answerKind,
@@ -251,7 +252,7 @@ async function runSafePayToolCore(input: SafePayToolInput, deps: SafePayToolDeps
       ...(deps.paymentJournal ? { paymentJournal: deps.paymentJournal } : {}),
       ...(deps.spendLedger === undefined ? {} : { spendLedger: deps.spendLedger }),
       ...(input.allowRepeatPayment === true ? { allowRepeatPayment: true } : {}),
-      holdUntilAcknowledged: true,
+      ...(await mcpHoldUntilAcknowledged() ? { holdUntilAcknowledged: true as const } : {}),
     });
     spent = Math.min(maxUsd, Math.max(Number.isFinite(result.spentUsd) ? result.spentUsd : maxUsd, wallet.signedUsd() ?? maxUsd));
     const signed = result.attempts.some((a) => (a as { signed?: unknown } | null)?.signed === true);

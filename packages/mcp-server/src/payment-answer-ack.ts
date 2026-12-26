@@ -5,14 +5,15 @@
 import type { JSONRPCMessage } from "@modelcontextprotocol/sdk/types.js";
 import type { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import type { RequestId } from "@modelcontextprotocol/sdk/types.js";
-import type { SafePayJournal } from "../../sdk/dist/safe-pay-journal.js";
+import type { SafePayJournal } from "@vet402/sdk";
+import { loadAcknowledgeSdk } from "./sdk-can-hold.js";
 
 export function paymentNonceFromPayIfTrusted(result: { nonce?: unknown; signed?: boolean }): string | null {
   return typeof result.nonce === "string" && result.nonce.length > 0 ? result.nonce : null;
 }
 
 export type McpToolAckExtras = {
-  signal: { aborted: boolean };
+  signal: AbortSignal;
   requestId: RequestId;
 };
 
@@ -27,6 +28,26 @@ const pendingByRequestId = new Map<string, PaymentAckRegistration>();
 
 function idKey(id: RequestId): string {
   return typeof id === "string" ? id : String(id);
+}
+
+async function recordSavedAnswerPath(input: {
+  nonce: string;
+  path: string;
+  paymentJournal?: SafePayJournal | null;
+  spendLedger?: PaymentAckRegistration["spendLedger"];
+}): Promise<void> {
+  const sdk = await loadAcknowledgeSdk();
+  if (sdk === null) return;
+  try {
+    await sdk.recordAnswerSavedPath({
+      nonce: input.nonce,
+      path: input.path,
+      paymentJournal: input.paymentJournal,
+      spendLedger: input.spendLedger as never,
+    });
+  } catch {
+    /* leave answerPending set */
+  }
 }
 
 /** Register (or on abort, persist saved answer path) after a paying tool built its payload. */
@@ -48,12 +69,11 @@ export async function planPaymentAckAfterTool(
       typeof input.savedPath === "string" &&
       input.savedPath.length > 0
     ) {
-      const { recordAnswerSavedPath } = await import("../../sdk/dist/acknowledge-payment.js");
-      await recordAnswerSavedPath({
+      await recordSavedAnswerPath({
         nonce: input.nonce,
         path: input.savedPath,
         paymentJournal: input.paymentJournal,
-        spendLedger: input.spendLedger as never,
+        spendLedger: input.spendLedger,
       });
     }
     return;
@@ -93,9 +113,10 @@ export function installPaymentAckOnStdioTransport(transport: StdioServerTranspor
     const reg = pendingByRequestId.get(key);
     if (reg === undefined) return;
     pendingByRequestId.delete(key);
+    const sdk = await loadAcknowledgeSdk();
+    if (sdk === null) return;
     try {
-      const { acknowledgePayment } = await import("../../sdk/dist/acknowledge-payment.js");
-      await acknowledgePayment({
+      await sdk.acknowledgePayment({
         nonce: reg.nonce,
         paymentJournal: reg.paymentJournal,
         spendLedger: reg.spendLedger as never,

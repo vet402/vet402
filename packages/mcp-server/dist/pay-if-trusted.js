@@ -415,7 +415,8 @@ async function payIfTrustedCore(input, notes) {
     let paid;
     try {
         const { payOrRefuse } = await import("@vet402/sdk");
-        // Workspace SDK exposes holdUntilAcknowledged; the npm @vet402/sdk typings in this package can lag the monorepo.
+        const { mcpHoldUntilAcknowledged } = await import("./sdk-can-hold.js");
+        const holdAck = await mcpHoldUntilAcknowledged();
         const payOrRefuseInput = {
             payee: input.payee,
             resource,
@@ -429,7 +430,7 @@ async function payIfTrustedCore(input, notes) {
             ...(input.paymentJournal === undefined ? {} : { paymentJournal: input.paymentJournal }),
             ...(input.allowRepeatPayment === true ? { allowRepeatPayment: true } : {}),
             ...(input.spendLedger === undefined ? {} : { spendLedger: input.spendLedger }),
-            holdUntilAcknowledged: true,
+            ...(holdAck ? { holdUntilAcknowledged: true } : {}),
             maxResponseBytes: MAX_CONTENT_BYTES,
             responseBodyTimeoutMs: READ_LIMIT_MS,
             // 1.8 で正規化した id（凍結中の SDK が生の URL から作る id を使わせない）。

@@ -69,6 +69,8 @@ export type FindAndBuyOptions = {
     apiKey?: string;
     allowWarn?: boolean;
     rpcUrl?: string | null;
+    /** When true, delivery keeps the job held until {@link acknowledgePayment} (callers like MCP pass this explicitly). */
+    holdUntilAcknowledged?: boolean;
 };
 export type FindAndBuyResult = {
     status: string;

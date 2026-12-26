@@ -1,9 +1,26 @@
+import { loadAcknowledgeSdk } from "./sdk-can-hold.js";
 export function paymentNonceFromPayIfTrusted(result) {
     return typeof result.nonce === "string" && result.nonce.length > 0 ? result.nonce : null;
 }
 const pendingByRequestId = new Map();
 function idKey(id) {
     return typeof id === "string" ? id : String(id);
+}
+async function recordSavedAnswerPath(input) {
+    const sdk = await loadAcknowledgeSdk();
+    if (sdk === null)
+        return;
+    try {
+        await sdk.recordAnswerSavedPath({
+            nonce: input.nonce,
+            path: input.path,
+            paymentJournal: input.paymentJournal,
+            spendLedger: input.spendLedger,
+        });
+    }
+    catch {
+        /* leave answerPending set */
+    }
 }
 /** Register (or on abort, persist saved answer path) after a paying tool built its payload. */
 export async function planPaymentAckAfterTool(extra, input) {
@@ -13,21 +30,13 @@ export async function planPaymentAckAfterTool(extra, input) {
             input.paid &&
             typeof input.savedPath === "string" &&
             input.savedPath.length > 0) {
-            const { recordAnswerSavedPath } = await import("../../sdk/dist/acknowledge-payment.js");
-            await recordAnswerSavedPath({
+            await recordSavedAnswerPath({
                 nonce: input.nonce,
                 path: input.savedPath,
                 paymentJournal: input.paymentJournal,
                 spendLedger: input.spendLedger,
             });
         }
-        try {
-            const { acknowledgePayment } = await import("../../sdk/dist/acknowledge-payment.js");
-            if (input.nonce !== null) {
-                await acknowledgePayment({ nonce: input.nonce, paymentJournal: input.paymentJournal, spendLedger: input.spendLedger });
-            }
-        }
-        catch { }
         return;
     }
     if (input.nonce !== null && input.paid) {
@@ -65,9 +74,11 @@ export function installPaymentAckOnStdioTransport(transport) {
         if (reg === undefined)
             return;
         pendingByRequestId.delete(key);
+        const sdk = await loadAcknowledgeSdk();
+        if (sdk === null)
+            return;
         try {
-            const { acknowledgePayment } = await import("../../sdk/dist/acknowledge-payment.js");
-            await acknowledgePayment({
+            await sdk.acknowledgePayment({
                 nonce: reg.nonce,
                 paymentJournal: reg.paymentJournal,
                 spendLedger: reg.spendLedger,

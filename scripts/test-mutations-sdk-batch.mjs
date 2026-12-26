@@ -102,7 +102,7 @@ const MUTATIONS = [
     what: "取り消しでも印を外す",
     find: "      });\n    }\n    return;\n  }\n  if (input.nonce !== null && input.paid) {",
     replace:
-      "      });\n    }\n    try {\n      const { acknowledgePayment } = await import(\"../../sdk/dist/acknowledge-payment.js\");\n      if (input.nonce !== null) {\n        await acknowledgePayment({ nonce: input.nonce, paymentJournal: input.paymentJournal, spendLedger: input.spendLedger as never });\n      }\n    } catch {}\n    return;\n  }\n  if (input.nonce !== null && input.paid) {",
+      "      });\n    }\n    try {\n      const sdk = await import(\"@vet402/sdk\");\n      if (input.nonce !== null && typeof sdk.acknowledgePayment === \"function\") {\n        await sdk.acknowledgePayment({ nonce: input.nonce, paymentJournal: input.paymentJournal, spendLedger: input.spendLedger as never });\n      }\n    } catch {}\n    return;\n  }\n  if (input.nonce !== null && input.paid) {",
     package: "mcp",
   },
   {
@@ -113,6 +113,43 @@ const MUTATIONS = [
     find: "if (collision.state === \"settled\" && collision.delivered === true && collision.answerPending === true && !allowRepeatPayment) {",
     replace:
       "if (collision.state === \"settled\" && collision.delivered === true && /* MUTANT */ false && !allowRepeatPayment) {",
+  },
+  {
+    id: "S13",
+    file: "packages/mcp-server/src/payment-answer-ack.ts",
+    test: "test/mcp-sdk-imports.test.mjs",
+    what: "相対の道で ack を読む",
+    find: 'import { loadAcknowledgeSdk } from "./sdk-can-hold.js";',
+    replace:
+      'async function loadAcknowledgeSdk() {\n  try {\n    return await import("../../sdk/dist/acknowledge-payment.js");\n  } catch {\n    return null;\n  }\n}\n/* MUTANT */ void loadAcknowledgeSdk;',
+    package: "mcp",
+  },
+  {
+    id: "S14",
+    file: "packages/mcp-server/src/payment-answer-ack.ts",
+    test: "test/payment-answer-ack-saved.test.mjs",
+    what: "書き込みの失敗で印を外す",
+    find: "    await send(message);\n    const rpcId = responseId(message);",
+    replace:
+      "    try {\n      await send(message);\n    } catch {\n      const rpcId = responseId(message);\n      if (rpcId !== undefined) {\n        const reg = pendingByRequestId.get(idKey(rpcId));\n        if (reg !== undefined) {\n          pendingByRequestId.delete(idKey(rpcId));\n          const sdk = await loadAcknowledgeSdk();\n          if (sdk !== null) await sdk.acknowledgePayment({ nonce: reg.nonce, paymentJournal: reg.paymentJournal, spendLedger: reg.spendLedger as never });\n        }\n      }\n      return;\n    }\n    const rpcId = responseId(message);",
+    package: "mcp",
+  },
+  {
+    id: "S15",
+    file: "packages/mcp-server/src/sdk-can-hold.ts",
+    test: "test/sdk-can-hold.test.mjs",
+    what: "0.14.0 でも hold を付ける",
+    find: "    cached =\n      typeof sdk.acknowledgePayment === \"function\" && typeof sdk.recordAnswerSavedPath === \"function\";",
+    replace: "    cached = /* MUTANT */ true;",
+    package: "mcp",
+  },
+  {
+    id: "S16",
+    file: "packages/sdk/src/find-and-buy.ts",
+    test: "test/answer-pending-buy-find.test.mjs",
+    what: "buyFindAndBuy の既定を true に戻す",
+    find: "...(options.holdUntilAcknowledged === true ? { holdUntilAcknowledged: true } : {}),",
+    replace: "holdUntilAcknowledged: true, /* MUTANT */",
   },
 ];
 
