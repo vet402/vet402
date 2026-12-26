@@ -30,6 +30,12 @@ export type VerdictCardData = {
   evidenceTier: "fresh" | "aging" | "stale" | "none" | null;
   /** evidence_age.days_since_last_delivery from the API. */
   daysSinceLastDelivery: number | null;
+  /** evidence_age.awaiting_confirmation from the API. */
+  awaitingConfirmation: number;
+  /** evidence_age.newest_awaiting_confirmation_at from the API. */
+  newestAwaitingConfirmationAt: string | null;
+  /** Rows newer than last delivery still awaiting confirmation (from evidence_age fields). */
+  awaitingConfirmationSinceLastDelivery: number;
   /**
    * Days from evidence_age.last_paid_test_at to as_of. Null when that signed
    * timestamp is absent. delivery.last_attempt_at is any status and is not used.
@@ -186,6 +192,9 @@ export function verdictCardDataFromCheck(check: CheckJson, checkedUrl: string, c
     txChain: tx?.chain ?? null,
     evidenceTier: check.evidence_age?.tier ?? null,
     daysSinceLastDelivery: check.evidence_age?.days_since_last_delivery ?? null,
+    awaitingConfirmation: check.evidence_age?.awaiting_confirmation ?? 0,
+    newestAwaitingConfirmationAt: check.evidence_age?.newest_awaiting_confirmation_at ?? null,
+    awaitingConfirmationSinceLastDelivery: check.evidence_age?.awaiting_confirmation_since_last_delivery ?? 0,
     daysSinceLastPurchase: daysSinceIso(check.evidence_age?.last_paid_test_at ?? null, check.as_of ?? null),
     terms: termsFromCheck(check),
     layers: layerVerdictsFromCheck({ reason_codes: codes, l0_status: check.l0_status ?? null, reasons: check.reasons ?? null }),
@@ -201,8 +210,11 @@ export function formatVerdictTimestamp(iso: string | null): string {
 }
 
 /** "Last delivered paid test" value: the time, or which of the two empty states applies. */
-export function lastDeliveredLabel(data: Pick<VerdictCardData, "lastDeliveredAt" | "paidAttempts">): string {
+export function lastDeliveredLabel(
+  data: Pick<VerdictCardData, "lastDeliveredAt" | "paidAttempts"> & Partial<Pick<VerdictCardData, "awaitingConfirmation">>,
+): string {
   if (data.lastDeliveredAt) return fmtUtc(data.lastDeliveredAt);
+  if ((data.awaitingConfirmation ?? 0) > 0) return "Awaiting confirmation on chain";
   return (data.paidAttempts ?? 0) === 0 ? "No paid test yet" : "No delivered paid test yet";
 }
 /**
@@ -211,7 +223,12 @@ export function lastDeliveredLabel(data: Pick<VerdictCardData, "lastDeliveredAt"
  */
 export function evidenceLine(
   data: Pick<VerdictCardData, "paidAttempts" | "daysSinceLastDelivery" | "evidenceTier"> &
-    Partial<Pick<VerdictCardData, "windowDays">>,
+    Partial<
+      Pick<
+        VerdictCardData,
+        "windowDays" | "awaitingConfirmation" | "awaitingConfirmationSinceLastDelivery" | "newestAwaitingConfirmationAt" | "lastDeliveredAt"
+      >
+    >,
 ): string {
   // 2026-12-08 監査 N-2: 件数は直近 window_days 日、最終配達は全期間。混ぜて読まれないよう窓を書く。
   const n = data.paidAttempts ?? 0;
@@ -227,7 +244,38 @@ export function evidenceLine(
     return `No paid tests${inWindow}. Last delivery ${ago(d)}`;
   }
   const tests = `${n} paid ${n === 1 ? "test" : "tests"}${inWindow}`;
-  if (d === null || d === undefined) return `${tests}, none delivered`;
+  const awaiting = data.awaitingConfirmation ?? 0;
+  if (d === null || d === undefined) {
+    if (awaiting > 0) {
+      const phrase =
+        awaiting === 1
+          ? "1 returned content and is awaiting confirmation on chain"
+          : `${awaiting} returned content and are awaiting confirmation on chain`;
+      return `${tests}, ${phrase}`;
+    }
+    return `${tests}, none delivered`;
+  }
   const tier = data.evidenceTier && data.evidenceTier !== "none" ? ` (${data.evidenceTier})` : "";
-  return `${tests}, last delivery ${ago(d)}${tier}`;
+  let line = `${tests}, last delivery ${ago(d)}${tier}`;
+  const since = data.awaitingConfirmationSinceLastDelivery ?? 0;
+  if (since > 0) {
+    line +=
+      since === 1
+        ? ". 1 newer test is awaiting confirmation on chain"
+        : `. ${since} newer tests are awaiting confirmation on chain`;
+  }
+  return line;
+}
+
+export function deliveredCallsLabel(
+  data: Pick<VerdictCardData, "delivered" | "paidAttempts" | "windowDays" | "awaitingConfirmation">,
+): string {
+  const awaiting = data.awaitingConfirmation ?? 0;
+  if (data.paidAttempts === null || data.delivered === null) {
+    return awaiting > 0 ? `${awaiting} awaiting confirmation` : "No paid test yet";
+  }
+  const w = data.windowDays ?? 30;
+  let line = `${data.delivered}/${data.paidAttempts} paid calls, last ${w} days`;
+  if (awaiting > 0) line += `, ${awaiting} awaiting confirmation`;
+  return line;
 }

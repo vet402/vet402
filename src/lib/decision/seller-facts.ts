@@ -591,6 +591,40 @@ const epoch = (iso: string | null | undefined): number => {
   return iso8601 === null ? Number.NaN : Date.parse(iso8601);
 };
 
+/** 確認待ち（pending かつ 2xx で中身あり）。答えは返り、お金の確認がまだの行。空の 2xx（isSettlementUnknown）は含めない。 */
+export function isAwaitingConfirmationRow(
+  v: SellerRowView,
+  p: Pick<PurchaseInput, "httpStatusPaid" | "payloadNonEmpty">,
+): boolean {
+  if (v.bucket !== "pending") return false;
+  return isDeliveryHttp(p.httpStatusPaid) && p.payloadNonEmpty === true;
+}
+
+export type L1AwaitingConfirmation = {
+  in_window: number;
+  since_last_delivery: number;
+  newest_at: string | null;
+};
+
+/**
+ * l1TimelineOf と同じ署名行・同じ分類から確認待ちを数える（盲検の行は呼び手が purchases から除いて渡す）。
+ * lastDeliveredAt は応答に出す最後の配達（兄弟行・窓の外も含む）。文が「newer」と言う相手と同じ時刻で比べる。
+ * 時刻が読めない行は、配達がある時は「新しい」と言わない。
+ */
+function awaitingConfirmationOf(rows: ReturnType<typeof signedViews>, lastDeliveredAt: string | null): L1AwaitingConfirmation {
+  const awaiting = rows.filter((x) => isAwaitingConfirmationRow(x.v, x.p));
+  const last = epoch(lastDeliveredAt);
+  return {
+    in_window: awaiting.length,
+    since_last_delivery: lastDeliveredAt === null ? awaiting.length : awaiting.filter((x) => x.t > last).length,
+    newest_at: toIsoUtc(awaiting[0]?.p.attemptedAt ?? null),
+  };
+}
+
+export function l1AwaitingConfirmationOf(input: L1Input, now: number = Date.now()): L1AwaitingConfirmation {
+  return awaitingConfirmationOf(signedViews(input, now), l1TimelineOf(input, now).last_delivered_at);
+}
+
 /**
  * 判定（rules.ts decidePayer）へ渡す窓の中の並び（2026-09-29.2・2026-09-29 監査 7 周目で分類を 1 本にした）。
  *
@@ -622,6 +656,8 @@ export function l1TimelineOf(input: L1Input, now: number = Date.now()): L1Timeli
     if (!Number.isFinite(tb)) return a as string;
     return ta >= tb ? (a as string) : (b as string);
   };
+  const lastDeliveredAt = toIsoUtc(newer(lastDeliveredInWindow?.p.attemptedAt ?? null, input.lastDeliveredAt ?? null));
+  const awaiting = awaitingConfirmationOf(rows, lastDeliveredAt);
   return {
     n_counted: counted.length,
     n_paid_undelivered: l1SettledNotDeliveredCount(input, now),
@@ -632,8 +668,11 @@ export function l1TimelineOf(input: L1Input, now: number = Date.now()): L1Timeli
     n_paid_result_unseen: rows.filter((x) => isPaidResultUnseen(x.v, x.p)).length,
     // 公開面は ISO8601 UTC（::text の "2026-09-16 00:00:10.94+00" をそのまま出さない）。
     latest_counted: latest ? { at: toIsoUtc(latest.p.attemptedAt) ?? latest.p.attemptedAt, delivered: latest.v.delivered } : null,
-    last_delivered_at: toIsoUtc(newer(lastDeliveredInWindow?.p.attemptedAt ?? null, input.lastDeliveredAt ?? null)),
+    last_delivered_at: lastDeliveredAt,
     last_signed_attempt_at: toIsoUtc(newer(rows[0]?.p.attemptedAt ?? null, input.lastSignedAttemptAt ?? null)),
+    awaiting_confirmation_in_window: awaiting.in_window,
+    awaiting_confirmation_since_last_delivery: awaiting.since_last_delivery,
+    newest_awaiting_confirmation_at: awaiting.newest_at,
   };
 }
 

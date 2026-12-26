@@ -11624,6 +11624,9 @@ components:
           waived_by_caller,
           fresh_within_days,
           stale_after_days,
+          awaiting_confirmation,
+          awaiting_confirmation_since_last_delivery,
+          newest_awaiting_confirmation_at,
           text,
         ]
       properties:
@@ -11639,6 +11642,17 @@ components:
         waived_by_caller: { type: boolean }
         fresh_within_days: { type: integer, description: "Day count through which delivery reads as fresh tier (7)." }
         stale_after_days: { type: integer, description: "Day count after which delivery reads as stale and caps at WARN (30)." }
+        awaiting_confirmation:
+          type: integer
+          description: Window attempts that are pending with a 2xx non-empty answer while on-chain confirmation is still outstanding, without changing delivery counts or the verdict.
+        awaiting_confirmation_since_last_delivery:
+          type: integer
+          description: The part of awaiting_confirmation newer than last_delivered_at in this answer, or all of awaiting_confirmation when last_delivered_at is null.
+        newest_awaiting_confirmation_at:
+          type: string
+          format: date-time
+          nullable: true
+          description: Newest window attempt in that state as ISO 8601 UTC, or null when awaiting_confirmation is zero.
         text:
           type: string
           description: One English sentence with the delivery date and days since.
