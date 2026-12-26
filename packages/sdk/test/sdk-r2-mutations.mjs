@@ -76,8 +76,8 @@ const MUTATIONS = [
   {
     id: "lock-other-host",
     file: join(sdkRoot, "src/pay-checked.ts"),
-    find: 'if (host !== null && host !== localHostname()) return "foreign";',
-    replace: "",
+    find: 'return typeof row.hostname === "string" && row.hostname.length > 0 ? row.hostname : null;',
+    replace: "return localHostname();",
     cwd: sdkRoot,
     test: join(sdkRoot, "test/p1-paychecked-safety-acceptance.test.mjs"),
     pattern: "安全 7b",
