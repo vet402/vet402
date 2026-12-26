@@ -2,6 +2,8 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { pageMetadata } from "@/lib/seo";
 import { NEAR_AI_INFERENCE_SDK_PIN } from "@/lib/nearai/live-probe";
+import { isRecordsUnread, readRecord } from "@/lib/public/records-read";
+import { PublicRecordsFailedPage } from "@/components/site/PublicRecordsFailedPage";
 import { getNearAiStore } from "@/lib/nearai/store";
 import { countStrictUpToDateMachines } from "@/lib/nearai/read-public";
 import type { NearAiProbeOutput } from "@/lib/nearai/probe-types";
@@ -24,9 +26,15 @@ function gpuCellLabel(modelId: string, gpuPass: boolean, output: NearAiProbeOutp
 }
 
 export default async function ObservatoryNearAiPage() {
-  const store = getNearAiStore();
-  const run = await store.getLatestRun();
-  const snapshot = run ? await store.getLatestPublicSnapshot() : null;
+  const read = await readRecord(async () => {
+    const store = getNearAiStore();
+    const latest = await store.getLatestRun();
+    return { run: latest, snapshot: latest ? await store.getLatestPublicSnapshot() : null };
+  });
+  if (isRecordsUnread(read)) {
+    return <PublicRecordsFailedPage title="NEAR AI TEE: vet402 re-verification record" />;
+  }
+  const { run, snapshot } = read;
   const machineCount = run ? countStrictUpToDateMachines(run.output) : 0;
   const probeOutput = run?.output ?? null;
 

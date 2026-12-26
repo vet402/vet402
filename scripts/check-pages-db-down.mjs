@@ -35,20 +35,19 @@ const FORBIDDEN = [
 ];
 
 /**
- * 主な台帳読みをせず、または読めなくても条件2を出さない（飾り・別の失敗の扱い）。
- * 関数名は呼び出し元の識別用。
+ * 台帳を読みに行くが、読めなくても 200 の画面を出してよいページ。理由は、実際に読む関数と、読めない時の画面。
+ * ここに無いページは、条件2・digest・制限の 503・「could not be read」のどれかが画面に要る。
  */
 const DECORATIVE_OK = new Map([
-  ["/memo", "home page: ledger sections use readRecord; unread omits sections (not empty-state copy)"],
-  ["/corrections", "readPublicRecords for table; getEndpointNames is readDecoration only"],
-  ["/status", "static operations copy; no ledger aggregate on this route"],
-  ["/impact", "static impact narrative"],
-  ["/stats", "redirect to observatory stats route"],
-  ["/usage/monthly", "static monthly usage explainer"],
-  ["/sellers/plan", "plan form; seller-plan-status is not public ledger board"],
-  ["/observatory/nearai", "getNearAiStore attestation runs; not vet402 purchase ledger"],
-  ["/rwa/0xc9c7b38c0942914fc8ea12063bc92dcd3b581670", "CDP token read via readDecoration; main RWA hub is static"],
+  ["/memo", "ledger sections use readRecord; the sections are left out when unread"],
+  ["/signup", "getCeloPublicExample only: one example line is left out"],
+  ["/tokyo", "live ENS steps; the page prints the step that failed"],
+  ["/usage/monthly", "loadMonthlyDecisionUsage runs only with a query"],
+  ["/sellers/plan", "readSellerPlanHostStatus runs only with a host in the query"],
+  ["/rwa/0xc9c7b38c0942914fc8ea12063bc92dcd3b581670", "consumeIpRateLimit only; the facts come from the chain route"],
 ]);
+/** ページの中の節ごとに「読めなかった」と書く画面。 */
+const SECTION_UNREAD = /could not be read/i;
 
 const PARAMS = {
   "[agentId]": "94639",
@@ -296,16 +295,19 @@ async function main() {
     } else {
       const needsUnreadUi = readsLedger && !justified;
       const hasUnreadUi = marker === "copy" || marker === "digest" || marker === "rate503";
-      const cachedGood =
-        needsUnreadUi && status >= 200 && status < 400 && !hasUnreadUi;
+      const sectionUnread =
+        needsUnreadUi && status >= 200 && status < 400 && !hasUnreadUi && SECTION_UNREAD.test(body);
+      // 前の良いページ: DB へつなぎに行かずに返った 200 だけ。
+      const cachedGood = needsUnreadUi && status === 200 && !hasUnreadUi && dbHits === 0;
       const bad404 = needsUnreadUi && status === 404;
-      const badUnread = needsUnreadUi && !hasUnreadUi && !cachedGood;
-      const badForb = forb.length > 0 && needsUnreadUi && !hasUnreadUi && !cachedGood;
+      const badUnread = needsUnreadUi && !hasUnreadUi && !cachedGood && !sectionUnread;
+      const badForb = forb.length > 0 && needsUnreadUi && !hasUnreadUi && !cachedGood && !sectionUnread;
       const bad = bad404 || badUnread || badForb;
       let note = "";
       if (justified) note += `decor:${decor}`;
       else if (readsLedger) note += "reads_db";
       if (cachedGood) note += " cached_ok";
+      if (sectionUnread) note += " section_unread";
       if (bad404) note += " status_404";
       if (badUnread) note += " missing_unread_ui";
       const line = `${path}\t${status}\t${dbHits}\t${marker || "-"}${note ? `\t${note}` : ""}`;
