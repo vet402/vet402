@@ -134,9 +134,6 @@ export async function openSendGate(params: SendGateParams): Promise<NextResponse
   if (!account) {
     return unreadableResponse(params);
   }
-  if (account.plan === "scale") return planBlockResponse(params, "scale");
-  if (compedProAccount(account)) return planBlockResponse(params, "pro");
-
   if (account.stripeCustomerId) {
     try {
       await params.readers.expireStripeCheckouts(account.stripeCustomerId);
@@ -145,6 +142,8 @@ export async function openSendGate(params: SendGateParams): Promise<NextResponse
       return unreadableResponse(params);
     }
   }
+  if (account.plan === "scale") return planBlockResponse(params, "scale");
+  if (compedProAccount(account)) return planBlockResponse(params, "pro");
 
   let outcome: UsdcStripeGuardResult;
   try {
@@ -177,12 +176,6 @@ export async function preflightCardRefusal(input: {
   attachChargedFalse: SendGateParams["attachChargedFalse"];
 }): Promise<NextResponse | null> {
   const { account, readers } = input;
-  if (account.plan === "scale") {
-    return input.attachChargedFalse(input.json({ error: "already_on_plan", plan: "scale" }, 409));
-  }
-  if (compedProAccount(account)) {
-    return input.attachChargedFalse(input.json({ error: "already_on_plan", plan: "pro" }, 409));
-  }
   if (account.stripeCustomerId) {
     try {
       await readers.expireStripeCheckouts(account.stripeCustomerId);
@@ -192,6 +185,12 @@ export async function preflightCardRefusal(input: {
       }
       return input.json({ error: "stripe_unreadable", charged: "unknown" }, 503, { "Retry-After": "2" });
     }
+  }
+  if (account.plan === "scale") {
+    return input.attachChargedFalse(input.json({ error: "already_on_plan", plan: "scale" }, 409));
+  }
+  if (compedProAccount(account)) {
+    return input.attachChargedFalse(input.json({ error: "already_on_plan", plan: "pro" }, 409));
   }
   const living = readers.stripeLivingCheck;
   let outcome: UsdcStripeGuardResult;

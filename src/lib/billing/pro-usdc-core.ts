@@ -53,7 +53,7 @@ import {
   effectivePlanForKey,
   PRO_USDC_CONFIRM_SEC,
 } from "./pro-usdc-plan";
-import { openSendGate, preflightCardRefusal, compedProAccount, type SendGateReaders } from "./pro-send-gate";
+import { openSendGate, preflightCardRefusal, type SendGateReaders } from "./pro-send-gate";
 import { uncharged } from "./pro-uncharged";
 
 export type ProAccount = {
@@ -443,8 +443,6 @@ export async function handleProUsdcUnsigned(c: Ctx): Promise<NextResponse> {
   if (swept) return answerGrant(c, swept);
   const held = await answerGate(c, decision);
   if (held) return held;
-  if (account.plan === "scale") return attachChargedFalse(json({ error: "already_on_plan", plan: "scale" }, 409), c.request);
-  if (compedProAccount(account)) return attachChargedFalse(json({ error: "already_on_plan", plan: "pro" }, 409), c.request);
   const stripeGate = await stripeProGate(c);
   if (stripeGate) return stripeGate;
   return payment402(c);

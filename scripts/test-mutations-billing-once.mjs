@@ -630,6 +630,27 @@ const MUTATIONS = [
     find: "    return tryAgain(c, intake);\n  }\n  const token",
     replace: "    return jsonUnknownKeyless(); /* MUTANT */\n  }\n  const token",
   },
+  {
+    id: "B89",
+    what: "関所: Scale と手付けの Pro を、画面を閉じる前に断る",
+    file: SEND_GATE,
+    find: "  if (account.stripeCustomerId) {\n    try {\n      await params.readers.expireStripeCheckouts(account.stripeCustomerId);\n    } catch (error) {\n      if (error instanceof CheckoutAlreadyCompleteError) return livingBlockResponse(params);\n      return unreadableResponse(params);\n    }\n  }\n  if (account.plan === \"scale\") return planBlockResponse(params, \"scale\");\n  if (compedProAccount(account)) return planBlockResponse(params, \"pro\");\n",
+    replace: "  /* MUTANT */\n  if (account.plan === \"scale\") return planBlockResponse(params, \"scale\");\n  if (compedProAccount(account)) return planBlockResponse(params, \"pro\");\n  if (account.stripeCustomerId) {\n    try {\n      await params.readers.expireStripeCheckouts(account.stripeCustomerId);\n    } catch (error) {\n      if (error instanceof CheckoutAlreadyCompleteError) return livingBlockResponse(params);\n      return unreadableResponse(params);\n    }\n  }\n",
+  },
+  {
+    id: "B90",
+    what: "先読み: Scale と手付けの Pro を、画面を閉じる前に断る",
+    file: SEND_GATE,
+    find: "  if (account.stripeCustomerId) {\n    try {\n      await readers.expireStripeCheckouts(account.stripeCustomerId);\n    } catch (error) {\n      if (error instanceof CheckoutAlreadyCompleteError) {\n        return input.attachChargedFalse(input.json({ error: \"stripe_subscription_active\", detail: STRIPE_PRO_ACTIVE_DETAIL }, 409));\n      }\n      return input.json({ error: \"stripe_unreadable\", charged: \"unknown\" }, 503, { \"Retry-After\": \"2\" });\n    }\n  }\n  if (account.plan === \"scale\") {\n    return input.attachChargedFalse(input.json({ error: \"already_on_plan\", plan: \"scale\" }, 409));\n  }\n  if (compedProAccount(account)) {\n    return input.attachChargedFalse(input.json({ error: \"already_on_plan\", plan: \"pro\" }, 409));\n  }\n",
+    replace: "  /* MUTANT */\n  if (account.plan === \"scale\") {\n    return input.attachChargedFalse(input.json({ error: \"already_on_plan\", plan: \"scale\" }, 409));\n  }\n  if (compedProAccount(account)) {\n    return input.attachChargedFalse(input.json({ error: \"already_on_plan\", plan: \"pro\" }, 409));\n  }\n  if (account.stripeCustomerId) {\n    try {\n      await readers.expireStripeCheckouts(account.stripeCustomerId);\n    } catch (error) {\n      if (error instanceof CheckoutAlreadyCompleteError) {\n        return input.attachChargedFalse(input.json({ error: \"stripe_subscription_active\", detail: STRIPE_PRO_ACTIVE_DETAIL }, 409));\n      }\n      return input.json({ error: \"stripe_unreadable\", charged: \"unknown\" }, 503, { \"Retry-After\": \"2\" });\n    }\n  }\n",
+  },
+  {
+    id: "B91",
+    what: "署名なし: Scale を、画面を閉じる前に断る",
+    file: CORE,
+    find: "  const stripeGate = await stripeProGate(c);\n  if (stripeGate) return stripeGate;\n  return payment402(c);",
+    replace: "  if (account.plan === \"scale\") return attachChargedFalse(json({ error: \"already_on_plan\", plan: \"scale\" }, 409), c.request); /* MUTANT */\n  const stripeGate = await stripeProGate(c);\n  if (stripeGate) return stripeGate;\n  return payment402(c);",
+  },
 ];
 
 async function readSources(files) {

@@ -1804,8 +1804,10 @@ test("USDC の新しい署名（鍵つき）: 先読みで断る間に received 
     }),
     header,
   );
+  const body = (await res.json()) as { charged?: unknown };
   assert.equal(settled, true);
   assert.equal(res.status, 200);
+  assert.notEqual(body.charged, false, JSON.stringify(body));
 });
 
 test("uncharged: charged:false のとき pending の行があれば continueRow する", async () => {
@@ -1923,8 +1925,10 @@ test("USDC の新しい署名（鍵なし）: 先読みで断る間に received 
       isOwnWallet: async () => false,
     },
   );
+  const body = (await res.json()) as { charged?: unknown };
   assert.equal(settled, true);
   assert.equal(res.status, 200);
+  assert.notEqual(body.charged, false, JSON.stringify(body));
 });
 
 test("同じ署名の2つの要求: Stripe を読む間にもう一方が払い終えた → 「課金していない」と言わず、その結果を返す", async () => {
@@ -2341,7 +2345,10 @@ for (const kind of ["keyed", "keyless"] as const) {
           const expectCharged = side.status === 409 ? false : "unknown";
           assert.equal(body.charged, expectCharged, where);
           assert.equal((await store.get(row as NewAuthorization))?.state, "released", where);
-        } else assert.equal(calls.openAtSettle, 0, `${where}: 開いた画面を閉じてから送る`);
+        } else {
+          assert.notEqual(body.charged, false, where);
+          assert.equal(calls.openAtSettle, 0, `${where}: 開いた画面を閉じてから送る`);
+        }
       }
     }
   });
@@ -2369,8 +2376,10 @@ for (const kind of ["keyed", "keyless"] as const) {
         return { blocked: true, kind: "stripe_pro_active" };
       },
     });
+    const body = (await res.json()) as { tx?: string; charged?: unknown };
     assert.equal(res.status, 200);
-    assert.equal(((await res.json()) as { tx?: string }).tx, TX);
+    assert.equal(body.tx, TX);
+    assert.notEqual(body.charged, false, JSON.stringify(body));
     assert.equal(calls.settle, 0);
   });
 
@@ -2392,22 +2401,85 @@ for (const kind of ["keyed", "keyless"] as const) {
     assert.equal(((await first.res.json()) as { charged?: unknown }).charged, "unknown");
     assert.equal(first.calls.settle, 0);
     const again = await resend(kind, header, store, side, side.state());
+    const againBody = (await again.res.json()) as { charged?: unknown };
     assert.equal(again.res.status, 200);
+    assert.notEqual(againBody.charged, false, JSON.stringify(againBody));
     assert.equal(again.calls.settle, 1);
   });
 }
 
-test("送り直し（鍵つき）: 手で付けた Pro と Scale の口座からは引かない", async () => {
-  for (const [plan, nonce] of [["pro", "65"], ["scale", "66"]] as const) {
-    const { header, fresh } = await settledRow(nonce);
-    const store = await storeWithRow("received", fresh);
-    const side = CARD_SIDES[4];
-    const { res, calls } = await resend("keyed", header, store, side, side.state(), {
-      account: { id: ACCOUNT_ID, plan, stripeSubscriptionId: null, stripeCustomerId: "cus_x", proUntil: null },
-    });
-    assert.equal(res.status, 409);
-    assert.equal(((await res.json()) as { error?: string }).error, "already_on_plan");
-    assert.equal(calls.settle, 0);
+test("送り直し: 手で付けた Pro と Scale は、鍵つきと鍵なしで画面を閉じて 409 charged:false。行は settling のままにしない", async () => {
+  for (const kind of ["keyed", "keyless"] as const) {
+    for (const [plan, nonce] of [
+      ["pro", kind === "keyed" ? "65" : "69"],
+      ["scale", kind === "keyed" ? "66" : "6a"],
+    ] as const) {
+      const where = `${kind} / ${plan}`;
+      const { header, fresh } = await settledRow(nonce);
+      const row = (kind === "keyless" ? { ...fresh, apiKeyId: null } : fresh) as NewAuthorization;
+      const store = await storeWithRow("received", row);
+      const state = freshState("cus_x");
+      state.sessions.push(openPage("cs_open", "pro", "cus_x"));
+      const account = { id: ACCOUNT_ID, plan, stripeSubscriptionId: null, stripeCustomerId: "cus_x", proUntil: null };
+      const { res, calls } = await resend(kind, header, store, CARD_SIDES[4]!, state, {
+        account,
+        loadAccount: async () => account,
+      });
+      const body = (await res.json()) as { error?: string; charged?: unknown };
+      assert.equal(res.status, 409, where);
+      assert.equal(body.error, "already_on_plan", where);
+      assert.equal(body.charged, false, where);
+      assert.equal(calls.settle, 0, where);
+      assert.equal(openCount(state), 0, where);
+      const after = (await store.get(row))?.state;
+      assert.ok(after === "released" || after === "received", `${where} ${after}`);
+    }
+  }
+});
+
+test("最初の要求: 手で付けた Pro と Scale は、署名の有無と鍵の有無によらず、開いた画面を先に閉じてから断る", async () => {
+  const outcomes = [
+    { name: "閉じられた", status: 409, error: "already_on_plan", charged: false, open: 0 },
+    { name: "払い終わっていた", status: 409, error: "stripe_subscription_active", charged: false, open: null },
+    { name: "読めない", status: 503, error: "stripe_unreadable", charged: "unknown", open: 1 },
+  ] as const;
+  let n = 0x70;
+  for (const way of ["unsigned", "keyed", "keyless"] as const) {
+    for (const plan of ["pro", "scale"] as const) {
+      for (const want of outcomes) {
+        const where = `${way} / ${plan} / ${want.name}`;
+        const state = freshState("cus_x");
+        state.sessions.push(openPage("cs_open", "pro", "cus_x"));
+        const account = { id: ACCOUNT_ID, plan, stripeSubscriptionId: null, stripeCustomerId: "cus_x", proUntil: null };
+        let settles = 0;
+        let expires = 0;
+        const reader = memReader(state);
+        const over = {
+          account,
+          loadAccount: async () => account,
+          expireStripeCheckouts: async (customerId: string) => {
+            expires++;
+            if (want.name === "払い終わっていた") throw new CheckoutAlreadyCompleteError();
+            if (want.name === "読めない") throw new StripeGuardUnreadableError();
+            await expireOpenSubscriptionCheckouts({ reader, customerId });
+          },
+          settlePayment: async () => {
+            settles++;
+            throw new Error("must not settle");
+          },
+        };
+        const { header } = await settledRow((n++).toString(16));
+        const res =
+          way === "unsigned"
+            ? await handleProUsdcUnsigned(keyedCtx(over as unknown as Partial<ProCoreDeps>))
+            : (await resend(way, header, createMemoryPaymentStore(), CARD_SIDES[4]!, state, over)).res;
+        const body = (await res.json()) as { error?: string; charged?: unknown };
+        assert.deepEqual([res.status, body.error, body.charged], [want.status, want.error, want.charged], where);
+        assert.equal(settles, 0, where);
+        assert.equal(expires, 1, where);
+        if (want.open !== null) assert.equal(openCount(state), want.open, where);
+      }
+    }
   }
 });
 
@@ -2656,8 +2728,10 @@ for (const kind of ["keyed", "keyless"] as const) {
       const body = (await res.json()) as { error?: string; charged?: unknown; detail?: string };
       assert.equal(claims, 2, JSON.stringify(body));
       assert.equal(calls.settle, 0);
-      if (paidInTheEnd) assert.equal(res.status, 200, JSON.stringify(body));
-      else {
+      if (paidInTheEnd) {
+        assert.equal(res.status, 200, JSON.stringify(body));
+        assert.notEqual(body.charged, false, JSON.stringify(body));
+      } else {
         assert.deepEqual([res.status, body.charged], [503, "unknown"], JSON.stringify(body));
         assert.match(body.detail ?? "", /Send the same PAYMENT-SIGNATURE/);
       }
@@ -2715,7 +2789,9 @@ for (const kind of ["keyed", "keyless"] as const) {
     const b = await resend(kind, two.header, late, CARD_SIDES[4]!, freshState("cus_x"), {
       verifyPayment: async () => { verified = true; return { isValid: false, invalidReason: "insufficient_funds" }; },
     });
-    assert.equal(b.res.status, 200, await b.res.clone().text());
+    const paidBody = (await b.res.json()) as { charged?: unknown };
+    assert.equal(b.res.status, 200, JSON.stringify(paidBody));
+    assert.notEqual(paidBody.charged, false, JSON.stringify(paidBody));
     assert.equal(b.calls.settle, 0);
   });
 
@@ -2727,7 +2803,9 @@ for (const kind of ["keyed", "keyless"] as const) {
     const { res, calls } = await resend(kind, header, store, CARD_SIDES[4]!, freshState("cus_x"), {
       stripeLivingCheck: async () => { gate++; return { blocked: false }; },
     });
+    const settledBody = (await res.json()) as { charged?: unknown };
     assert.equal(res.status, 200);
+    assert.notEqual(settledBody.charged, false, JSON.stringify(settledBody));
     assert.deepEqual([gate, calls.settle], [0, 0]);
   });
 }
@@ -2787,6 +2865,7 @@ test("webhook の契約番号: 一覧が空でも読む。口座に終わった�
   assert.deepEqual(await read("sub_old", "sub_old", [old]), { plan: "free", stripeSubscriptionId: null });
   // 片方でも読めなければ、分からないまま free にしない。
   await assert.rejects(() => read("sub_old", "sub_gone", [old]), StripeGuardUnreadableError);
+  await assert.rejects(() => read("sub_gone", "sub_new", [fresh]), StripeGuardUnreadableError);
   // 一覧に動いている契約があれば、それで決める（イベントの番号で置き換えない）。
   const live = sub("sub_live", "active");
   assert.deepEqual(await read("sub_live", "sub_new", [live, fresh], [live]), { plan: "pro", stripeSubscriptionId: "sub_live" });
