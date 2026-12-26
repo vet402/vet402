@@ -85,7 +85,7 @@
     "@phala/dcap-qvl": "^0.7.3",
     "@solana/web3.js": "^3.2.1",
     "@stellar/stellar-sdk": "16.3.1",
-    "@vet402/sdk": "file:vendor/vet402-sdk-0.14.0.tgz",
+    "@vet402/sdk": "file:vendor/vet402-sdk-0.15.0.tgz",
     "@x402/hedera": "2.33.0",
     "@x402/stellar": "2.33.0",
     "drizzle-orm": "^0.45.2",
@@ -109,6 +109,7 @@
     "@types/node": "^24.13.3",
     "@types/react": "^19",
     "@types/react-dom": "^19",
+    "@typescript/native": "npm:typescript@^7",
     "@x402/evm": "2.30.0",
     "axe-core": "^4.13.0",
     "drizzle-kit": "^0.31.10",
@@ -117,7 +118,6 @@
     "jsdom": "^30.0.1",
     "tailwindcss": "^4",
     "tsx": "^4.20.3",
-    "@typescript/native": "npm:typescript@^7",
     "typescript": "npm:@typescript/typescript6@^6.0.2"
   },
   "overrides": {

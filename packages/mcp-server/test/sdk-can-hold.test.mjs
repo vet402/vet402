@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { join } from "node:path";
 import { sdkCanHold, resetSdkCanHoldForTests } from "../dist/sdk-can-hold.js";
+import { sdk014Root } from "./helpers/sdk-0.14.0-root.mjs";
 
 test("sdkCanHold is true with the workspace-linked SDK", async () => {
   resetSdkCanHoldForTests();
@@ -12,7 +13,7 @@ test("sdkCanHold is true with the workspace-linked SDK", async () => {
 test("sdkCanHold is false when @vet402/sdk is 0.14.0 without ack exports", () => {
   const hook = join(import.meta.dirname, "helpers/hook-sdk-0.14.0.mjs");
   const probe = join(import.meta.dirname, "helpers/probe-sdk-can-hold.mjs");
-  const oldRoot = "/Users/takeshi/Takeshi_Automation/output/1226/audit/pkgs/sdk-0.14.0";
+  const oldRoot = sdk014Root();
   const out = spawnSync(
     process.execPath,
     ["--import", hook, probe],

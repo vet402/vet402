@@ -1,6 +1,6 @@
 {
   "name": "@vet402/mcp-server",
-  "version": "0.4.0",
+  "version": "0.5.0",
   "type": "module",
   "bin": {
     "vet402-mcp": "dist/index.js"
@@ -13,7 +13,7 @@
   },
   "dependencies": {
     "@modelcontextprotocol/sdk": "^1.32.1",
-    "@vet402/sdk": "file:../sdk",
+    "@vet402/sdk": "^0.15.0",
     "vet402": "^0.1.10",
     "zod": "^4.6.7"
   },
@@ -27,14 +27,14 @@
   },
   "overrides": {
     "@hono/node-server": "^2.1.8",
-    "hono": "^4.13.18",
+    "hono": "^4.13.26",
     "cross-spawn": "^7.1.2",
     "jayson": "^5.0.0",
     "ws": "^8.23.1"
   },
   "description": "MCP tools to check an x402 seller from vet402 purchase records before an agent pays. Hosted streamable HTTP at vet402.com/mcp or run locally with npx.",
   "license": "MIT",
-  "author": "vet402 Inc.",
+  "author": "vet402",
   "homepage": "https://vet402.com/docs/mcp",
   "repository": {
     "type": "git",

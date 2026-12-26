@@ -1,7 +1,14 @@
 # @vet402/sdk
 
-## Unreleased
+## 0.15.0
 
+- `acknowledgePayment` and `recordAnswerSavedPath` clear `answerPending` after the caller received the answer. `pay`, `payOrRefuse`, `safePay`, and `findAndPay` take optional `holdUntilAcknowledged`. When true, a settled payment stays held until acknowledgement. Default is off, so existing callers behave as before.
+- `createFilePaymentJournal` and `createFileSpendLedger` persist `answerPending` and clear it through the acknowledgement APIs.
+- USD ceilings compare amounts in micro units so string and number inputs match the same limit.
+- `safePay` and `vet402BeforePay` cap how many bytes of a seller response are read for declared output shape checks.
+- On one chain with one currency, quoted prices compare in that currency even when the asset is not USDC.
+- Seller lint treats a declaration with only `type` and `example` as missing output shape, not as a full body declaration.
+- `vet402BeforePaymentHook` and `vet402OnPaymentRequested` follow `onUnknown` for chains vet402 does not read instead of always blocking.
 - `vet402BeforePaymentHook` and `vet402OnPaymentRequested` accept optional `apiKey` and send `Authorization: Bearer …` on `POST /api/v1/check/presign` only. When `apiKey` is set and `selectedRequirements.network` is set, they add `selected_network` to the JSON body for usage counting only. The presign verdict is unchanged.
 - The payment hook now checks the option the client chose. Before, it checked the first option with the same payTo, so a seller with one address on many networks could be stopped or passed on the wrong option.
 - `safePay` reads the declared media type and output shape from the option that was paid when several options share one payTo. When that still leaves options with different declarations, it uses none of them. `readDeclaredOutput` takes an optional third argument, the network.

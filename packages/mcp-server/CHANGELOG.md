@@ -1,5 +1,11 @@
 # @vet402/mcp-server
 
+## 0.5.0
+
+- `safe_pay`, `pay_if_trusted`, and `find_and_pay` defer acknowledgement until the MCP client finished sending the tool result. The same request does not get a second signature until then. `allow_repeat_payment: true` still signs again on purpose once the earlier payment finished or can no longer settle.
+- Depends on `@vet402/sdk` ^0.15.0 for `acknowledgePayment`, `recordAnswerSavedPath`, and `holdUntilAcknowledged`.
+- Approval timeout text names when an approval hold ends, using the SDK hold duration.
+
 ## 0.4.0
 
 - When owner spend rules block `pay_if_trusted` or `safe_pay`, the server may request a browser approval link from the public vet402 MCP and return `approval` / `approval_error`. Env: `VET402_APPROVAL_LINK`, `VET402_APPROVAL_MCP_URL`.

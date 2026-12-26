@@ -120,12 +120,12 @@ five score and attest tools answer `missing_api_key`. To use all ten, get a key 
 Paying needs one more library next to the server. With npx, use these arguments and add `VOUCH_PAYER_PRIVATE_KEY` to `env`:
 
 ```json
-"args": ["-y", "-p", "viem", "-p", "@vet402/mcp-server@0.4.0", "vet402-mcp"]
+"args": ["-y", "-p", "viem", "-p", "@vet402/mcp-server@0.5.0", "vet402-mcp"]
 ```
 
 The version is named because earlier ones pay without returning the whole answer.
 
-For a Solana payee, add `"-p", "@solana/web3.js"` in the same way. With a global install, run `npm install -g @vet402/mcp-server@0.4.0 viem`.
+For a Solana payee, add `"-p", "@solana/web3.js"` in the same way. With a global install, run `npm install -g @vet402/mcp-server@0.5.0 viem`.
 
 ## Setup — Cursor
 

@@ -8,6 +8,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { after } from "node:test";
 import { callMcpToolSequence } from "./helpers/call-mcp-tool.mjs";
+import { sdk014Root } from "./helpers/sdk-0.14.0-root.mjs";
 import { resetSessionSpendForTests } from "../dist/policy-env.js";
 import { resetSpendLedgerEnvForTests } from "../dist/spend-ledger-env.js";
 import { PAYEE, RESOURCE, RESOURCE_ID } from "../../sdk/test/_spend-ledger-pay-harness.mjs";
@@ -233,11 +234,13 @@ function unpackPacked() {
     mkdirSync(vetDir, { recursive: true });
     execFileSync("mv", [join(u, "package"), join(vetDir, name)]);
   }
-  execFileSync("npm", ["install", "--omit=dev"], {
-    cwd: join(stage, "node_modules", "@vet402", "mcp-server"),
+  const mcpCwd = join(stage, "node_modules", "@vet402", "mcp-server");
+  // Packed package.json declares ^0.15.0 (not on npm in CI). Resolve the sibling unpacked SDK like a fresh install with a local tarball first.
+  execFileSync("npm", ["install", join(stage, sdkTgz), "--omit=dev"], {
+    cwd: mcpCwd,
     stdio: "ignore",
   });
-  return { stage, entry: join(stage, "node_modules", "@vet402", "mcp-server", "dist", "index.js") };
+  return { stage, entry: join(mcpCwd, "dist", "index.js") };
 }
 
 test("packed @vet402/mcp-server: same request after a full answer signs twice", async () => {
@@ -263,7 +266,7 @@ test("packed @vet402/mcp-server: same request after a full answer signs twice", 
 test("SDK 0.14.0 from dist: same request after a full answer signs twice", async () => {
   const home = mkdtempSync(join(tmpdir(), "sdk014-"));
   const env = journalEnv(home);
-  process.env.VET402_OLD_SDK_ROOT = SDK_ROOT;
+  process.env.VET402_OLD_SDK_ROOT = sdk014Root();
   try {
     const job = { name: "safe_pay", arguments: { maxUsd: 0.01 } };
     const seq = await callMcpToolSequence([job, job], env, {
