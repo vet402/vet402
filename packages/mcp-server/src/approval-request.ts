@@ -20,6 +20,8 @@ export const approvalRequestTestHooks = {
 function effectiveApprovalRequestTimeoutMs(): number {
   return approvalRequestTestHooks.timeoutMsOverride ?? APPROVAL_REQUEST_TIMEOUT_MS;
 }
+/** Same as `APPROVAL_HOLD_TTL_MS` in @vet402/sdk (approval holds on the spend ledger). */
+const APPROVAL_HOLD_TTL_MS = 25 * 60 * 1000;
 const BASE_MAINNET = "eip155:8453";
 /** Same value as BASE_USDC in @vet402/sdk (pinned by a test). */
 export const APPROVAL_BASE_USDC = "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913";
@@ -568,9 +570,10 @@ export async function offerApprovalOnSpendRefusal(input: OfferApprovalInput): Pr
     };
   }
 
+  const holdUntil = new Date(input.nowMs + APPROVAL_HOLD_TTL_MS).toISOString();
   const timeoutMsg =
     response.kind === "timeout"
-      ? "The approval server did not answer in time. The hold remains in case an approval was created."
+      ? `The approval server did not answer in time. The same request stays on hold until ${holdUntil}. After that, call this tool again.`
       : "The approval server closed before a full answer arrived. The hold remains in case an approval was created.";
   return {
     approval: null,

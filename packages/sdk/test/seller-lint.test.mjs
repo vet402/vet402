@@ -97,6 +97,22 @@ test("connection refused → unverified network, exit 2", async () => {
   assert.equal(r.failReason, "network");
 });
 
+test("402 body over cap without payment-required header → unverified body_over_cap", async () => {
+  const big = "x".repeat(70 * 1024);
+  const stream = new ReadableStream({
+    start(controller) {
+      controller.enqueue(new TextEncoder().encode(big));
+      controller.close();
+    },
+  });
+  const r = await sellerLint({
+    url: URL_,
+    fetch: async () => new Response(stream, { status: 402, headers: { "content-type": "application/json" } }),
+  });
+  assert.equal(r.verdict, "unverified");
+  assert.equal(r.failReason, "body_over_cap");
+});
+
 test("reason codes fit the public l0_unverified_<cause> pattern", async () => {
   // Same pattern as src/lib/decision/reason-codes.ts (l0_unverified_<cause>).
   const pattern = /^l0_unverified_[a-z0-9_]{1,40}$/;
@@ -108,7 +124,8 @@ test("reason codes fit the public l0_unverified_<cause> pattern", async () => {
 test("seller-lint module imports nothing, so it cannot reach a database or the ledger", async () => {
   const { readFileSync } = await import("node:fs");
   const src = readFileSync(new URL("../src/seller-lint.ts", import.meta.url), "utf8");
-  assert.doesNotMatch(src, /^\s*import\s/m);
+  const imports = src.match(/^\s*import\s.+$/gm) ?? [];
+  assert.deepEqual(imports, ['import { readPaidAnswer } from "./paid-answer.js";']);
   assert.doesNotMatch(src, /^\s*export\s[^;]*\sfrom\s/m);
   assert.doesNotMatch(src, /\brequire\(/);
   assert.doesNotMatch(src, /\bimport\(/);

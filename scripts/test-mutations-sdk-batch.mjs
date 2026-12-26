@@ -194,6 +194,57 @@ const MUTATIONS = [
     replace: "  /* MUTANT */ void extra.signal;",
     package: "mcp",
   },
+  {
+    id: "S22",
+    file: "packages/sdk/src/session-spend-reserve.ts",
+    test: "test/find-buy-ceiling.test.mjs",
+    what: "換算できない額を通す",
+    find: "      tryReserve() {\n        return false;\n      },\n      release() {},\n    };\n  }\n  let held = 0n;",
+    replace:
+      "      tryReserve() {\n        return true;\n      },\n      release() {},\n    };\n  }\n  let held = 0n;",
+  },
+  {
+    id: "S23",
+    file: "packages/sdk/src/find-buy-ceiling.ts",
+    test: "test/find-buy-ceiling.test.mjs",
+    what: "while を floor に戻す",
+    find: "  while ((m + 1) / USDC_MICRO <= usd) m += 1;\n  while (m > 0 && m / USDC_MICRO > usd) m -= 1;",
+    replace: "  /* MUTANT */ void usd;",
+  },
+  {
+    id: "S24",
+    file: "packages/sdk/src/terms-match.ts",
+    test: "test/verified-terms.test.mjs",
+    what: "stellar を戻す",
+    find: '  // Stellar USDC is not held to 6 on-chain decimals the way EVM USDC is; comparing a 7-digit 402 to a 6-digit ledger would lie.\n  "solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp":',
+    replace:
+      '  "stellar:pubnet": "CCW67TSZV3SSS2HXMBQ5JFGCKJNXKZM7UQUWUZPUTHXSTZLEO7SJMI75",\n  "solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp":',
+  },
+  {
+    id: "S25",
+    file: "packages/sdk/src/safe-pay-delivery.ts",
+    test: "test/safe-pay-receipt.test.mjs",
+    what: "包みの見分けを外す",
+    find: "  return isSchemaEnvelopeOnly(schema) ? null : schema;",
+    replace: "  return /* MUTANT */ schema;",
+  },
+  {
+    id: "S26",
+    file: "packages/sdk/src/seller-lint.ts",
+    test: "test/seller-lint.test.mjs",
+    what: "本文の上限を外す",
+    find: "maxBytes: SELLER_LINT_BODY_CAP_BYTES,",
+    replace: "maxBytes: /* MUTANT */ SELLER_LINT_BODY_CAP_BYTES * 1_000_000,",
+  },
+  {
+    id: "S27",
+    file: "packages/python-sdk/src/vet402/spend_guard.py",
+    test: "tests/test_spend_guard.py::test_daily_budget_micros_100_payments_of_001",
+    what: "Python を float に戻す",
+    find: "    while (m + 1) / _USD_MICRO <= usd:\n        m += 1\n    while m > 0 and m / _USD_MICRO > usd:\n        m -= 1",
+    replace: "    pass  # MUTANT",
+    python: true,
+  },
 ];
 
 function run(cmd, args, cwd) {
@@ -253,17 +304,24 @@ async function main() {
     await writeFile(join(ROOT, mut.file), orig.replace(mut.find, mut.replace), "utf8");
     try {
       const pkgRoot = mut.package === "mcp" ? MCP_ROOT : SDK_ROOT;
-      const b = await run("npm", ["run", "build"], pkgRoot);
-      if (mut.package === "mcp") {
-        const sb = await run("npm", ["run", "build"], SDK_ROOT);
-        if (sb !== 0) {
-          console.error(`BUILD_FAILED ${mut.id}: sdk build failed`);
-          failed += 1;
-          continue;
+      let b = 0;
+      if (!mut.python) {
+        b = await run("npm", ["run", "build"], pkgRoot);
+        if (mut.package === "mcp") {
+          const sb = await run("npm", ["run", "build"], SDK_ROOT);
+          if (sb !== 0) {
+            console.error(`BUILD_FAILED ${mut.id}: sdk build failed`);
+            failed += 1;
+            continue;
+          }
         }
       }
       const testCwd = mut.package === "mcp" ? MCP_ROOT : SDK_ROOT;
-      const t = b === 0 ? await run("node", ["--test", "--test-concurrency=2", mut.test], testCwd) : 1;
+      const t = mut.python
+        ? await run("python3", ["-m", "pytest", mut.test, "-q"], join(ROOT, "packages/python-sdk"))
+        : b === 0
+          ? await run("node", ["--test", "--test-concurrency=2", mut.test], testCwd)
+          : 1;
       if (b !== 0) {
         console.error(`BUILD_FAILED ${mut.id}: a mutant that does not build proves nothing`);
         failed += 1;

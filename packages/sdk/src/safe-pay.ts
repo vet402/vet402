@@ -36,6 +36,7 @@
  *   reports it in `confirmation`. 0 (default) reads nothing from the chain.
  */
 import { CHAIN_PROFILES } from "./chain-profile.js";
+import { usdToMicrosFloor } from "./find-buy-ceiling.js";
 import { DEFAULT_API_URL } from "./index.js";
 import { pay, type PayOptions, type PayResult, type PayStatus } from "./pay.js";
 import { DEFAULT_MAX_PER_TX_USD, spendLedgerRequestKey } from "./pay-or-refuse.js";
@@ -237,14 +238,6 @@ function isObject(v: unknown): v is Record<string, unknown> {
 
 function hashOf(v: unknown): string | null {
   return typeof v === "string" && v.trim() !== "" ? v : null;
-}
-
-/** The largest whole number of micro-USD whose USD value pay() would accept under `usd`. */
-function usdToMicrosFloor(usd: number): number {
-  let m = Math.floor(usd * USDC_UNITS);
-  while ((m + 1) / USDC_UNITS <= usd) m += 1;
-  while (m > 0 && m / USDC_UNITS > usd) m -= 1;
-  return m;
 }
 
 function microsOfAmount(amount: string | null | undefined): number | null {
@@ -512,7 +505,9 @@ function validateOptions(options: SafePayOptions): {
   if (!Number.isInteger(confirmationTimeoutMs) || confirmationTimeoutMs < 1 || confirmationTimeoutMs > 2_147_483_647) {
     throw new Error("invalid_confirmation_timeout_ms: pass an integer from 1 through 2147483647");
   }
-  return { maxMicros: usdToMicrosFloor(maxUsd), maxAttempts, checkTimeoutMs, confirmations, confirmationTimeoutMs };
+  const capMicros = usdToMicrosFloor(maxUsd);
+  if (capMicros === null) throw new Error("invalid_max_usd: pass a positive number");
+  return { maxMicros: Number(capMicros), maxAttempts, checkTimeoutMs, confirmations, confirmationTimeoutMs };
 }
 
 /** Writes the same record under two request keys (original URL vs alternative actually paid). A is always written first. */

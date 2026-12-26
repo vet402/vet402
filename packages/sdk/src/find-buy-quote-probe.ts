@@ -1,5 +1,6 @@
 import { CHAIN_PROFILES } from "./chain-profile.js";
-import { readChallengeHeader } from "./seller-request.js";
+import { readPaidAnswer } from "./paid-answer.js";
+import { MAX_CHALLENGE_BODY_BYTES, readChallengeHeader } from "./seller-request.js";
 import type { X402Accept } from "./pay-or-refuse.js";
 
 const BASE = CHAIN_PROFILES.base;
@@ -71,8 +72,12 @@ export async function probeSellerQuote402(
       signal: AbortSignal.timeout(timeoutMs),
     });
     if (response.status >= 200 && response.status < 300) {
-      const body = await response.text().catch(() => "");
-      const contentType = response.headers.get("content-type");
+      const capped = await readPaidAnswer(response, {
+        maxBytes: MAX_CHALLENGE_BODY_BYTES,
+        timeoutMs,
+      });
+      const body = await capped.response.text().catch(() => "");
+      const contentType = capped.response.headers.get("content-type");
       return {
         ok: false,
         reason: "no_payment",

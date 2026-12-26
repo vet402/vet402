@@ -239,6 +239,7 @@ What this covers:
 
 - Calls in one process, for 24 hours, with no setup.
 - Calls in other processes when you pass `paymentJournal` with storage that outlives the process. `createFilePaymentJournal("./payments")` keeps one owner-only file per request in that directory. Without a journal a restarted process knows nothing about the earlier payment and can pay again.
+- When you use a file journal alone, two processes that start the same request at the same instant can both sign. Pass a spend ledger (`spendLedger` / `createFileSpendLedger`) so only one reservation can succeed.
 - Two processes that start at the same moment can both read an empty journal and both pay. Run one writer at a time per job, or take a lock in your storage.
 - Solana payments are remembered in the process only. A Solana payment is reported as not paid only when the chain has passed the transaction's last valid block and shows no successful transaction with the same content. Failed transactions, and other transactions that carry the same memo, do not count. When the RPC cannot answer, the state stays `"may_have_paid"`.
 

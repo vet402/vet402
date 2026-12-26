@@ -170,6 +170,33 @@ test("readDeclaredOutput reads the accept of the paid network when accepts share
   assert.deepEqual(readDeclaredOutput(solana, "Abc").outputSchema, { type: "array" });
 });
 
+test("readDeclaredOutput ignores JSON Schema envelope wrappers", () => {
+  const envelope = {
+    type: "object",
+    properties: { type: { type: "string" }, example: { type: "object" } },
+    required: ["type", "example"],
+  };
+  const challenge = {
+    accepts: [
+      {
+        scheme: "exact",
+        network: "eip155:8453",
+        asset: "0x1",
+        amount: "1",
+        payTo: "0xa",
+        outputSchema: { output: envelope },
+      },
+    ],
+  };
+  assert.equal(readDeclaredOutput(challenge).outputSchema, null);
+  const body = (s) => new TextEncoder().encode(s);
+  const decl = readDeclaredOutput(challenge);
+  assert.deepEqual(
+    judgeDelivery({ status: 200, contentType: "application/json", body: body('{"type":"x"}') }, decl),
+    { delivered: true, shapeMatches: null, reason: "ok" },
+  );
+});
+
 test("readDeclaredOutput with no payTo filters by network on every accept row", () => {
   const row = (network, type) => ({ scheme: "exact", network, asset: "0x1", payTo: "0xa", outputSchema: { output: { type } } });
   const two = { accepts: [row("eip155:8453", "object"), row("eip155:42220", "array")] };

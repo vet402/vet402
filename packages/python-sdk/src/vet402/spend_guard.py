@@ -10,6 +10,7 @@ reason codes, same optimistic daily-budget reservation.
 from __future__ import annotations
 
 import re
+import math
 import threading
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
@@ -171,6 +172,29 @@ def _is_score_stale(
     return False
 
 
+_USD_MICRO = 1_000_000
+
+
+def _usd_to_micros_floor(usd: float) -> Optional[int]:
+    """Whole micro-dollars for a finite USD amount (same floor rule as the TS SDK)."""
+    if not _positive_number(usd) or usd <= 0:
+        return None
+    m = math.floor(usd * _USD_MICRO)
+    if not math.isfinite(m):
+        return None
+    while (m + 1) / _USD_MICRO <= usd:
+        m += 1
+    while m > 0 and m / _USD_MICRO > usd:
+        m -= 1
+    if m < 1:
+        return None
+    return int(m)
+
+
+def _micros_to_usd(micros: int) -> float:
+    return micros / _USD_MICRO
+
+
 def _positive_number(value: Any) -> bool:
     return (
         isinstance(value, (int, float))
@@ -252,7 +276,13 @@ class SpendGuard:
         self._block_on_recommendation = block_on_recommendation
         self._now = now
         self._lock = threading.Lock()
-        self._spent_today_usd: float = 0.0
+        self._spent_today_micros: int = 0
+        self._daily_budget_micros: Optional[int] = (
+            _usd_to_micros_floor(daily_budget_usd) if daily_budget_usd is not None else None
+        )
+        self._max_per_tx_micros: Optional[int] = (
+            _usd_to_micros_floor(max_per_tx_usd) if max_per_tx_usd is not None else None
+        )
         self._current_day: str = self._utc_day()
 
     def evaluate(self, payee: str, amount_usd: float) -> SpendDecision:
@@ -266,13 +296,17 @@ class SpendGuard:
         reasons: List[SpendDenyReason] = []
         reserved = False
 
+        amount_micros = _usd_to_micros_floor(amount_usd)
+        if amount_micros is None:
+            raise ValueError("invalid_amount_usd")
+
         with self._lock:
             self._roll_day_if_needed()
-            if self._max_per_tx_usd is not None and amount_usd > self._max_per_tx_usd:
+            if self._max_per_tx_micros is not None and amount_micros > self._max_per_tx_micros:
                 reasons.append("max_per_tx_exceeded")
             if (
-                self._daily_budget_usd is not None
-                and self._spent_today_usd + amount_usd > self._daily_budget_usd
+                self._daily_budget_micros is not None
+                and self._spent_today_micros + amount_micros > self._daily_budget_micros
             ):
                 reasons.append("daily_budget_exceeded")
             # Optimistic reservation: once the local rules pass, take the
@@ -282,7 +316,7 @@ class SpendGuard:
             # and jointly overshoot the budget (TOCTOU). A trust-rule deny
             # returns it below.
             if not reasons:
-                self._spent_today_usd += amount_usd
+                self._spent_today_micros += amount_micros
                 reserved = True
 
         payee_score: Optional[PayeeScoreResult] = None
@@ -312,8 +346,8 @@ class SpendGuard:
                 # the release must clamp at 0 instead of dragging the fresh
                 # day's counter negative.
                 self._roll_day_if_needed()
-                self._spent_today_usd = max(0.0, self._spent_today_usd - amount_usd)
-            spent_today = self._spent_today_usd
+                self._spent_today_micros = max(0, self._spent_today_micros - amount_micros)
+            spent_today = _micros_to_usd(self._spent_today_micros)
 
         return SpendDecision(
             allow=allow,
@@ -322,8 +356,8 @@ class SpendGuard:
             amount_usd=amount_usd,
             spent_today_usd=spent_today,
             remaining_daily_budget_usd=(
-                max(0.0, self._daily_budget_usd - spent_today)
-                if self._daily_budget_usd is not None
+                _micros_to_usd(max(0, self._daily_budget_micros - self._spent_today_micros))
+                if self._daily_budget_micros is not None
                 else None
             ),
             payee_score=payee_score,
@@ -388,21 +422,24 @@ class SpendGuard:
         allowed payment ultimately did not execute."""
         if not _positive_number(amount_usd) or amount_usd <= 0:
             raise ValueError("invalid_amount_usd")
+        micros = _usd_to_micros_floor(amount_usd)
+        if micros is None:
+            raise ValueError("invalid_amount_usd")
         with self._lock:
             self._roll_day_if_needed()
-            self._spent_today_usd = max(0.0, self._spent_today_usd - amount_usd)
+            self._spent_today_micros = max(0, self._spent_today_micros - micros)
 
     def state(self) -> Dict[str, Any]:
         """Current in-memory budget state (UTC day + reserved USD)."""
         with self._lock:
             self._roll_day_if_needed()
-            return {"day": self._current_day, "spent_today_usd": self._spent_today_usd}
+            return {"day": self._current_day, "spent_today_usd": _micros_to_usd(self._spent_today_micros)}
 
     def _roll_day_if_needed(self) -> None:
         day = self._utc_day()
         if day != self._current_day:
             self._current_day = day
-            self._spent_today_usd = 0.0
+            self._spent_today_micros = 0
 
     def _utc_day(self) -> str:
         return self._now().astimezone(timezone.utc).strftime("%Y-%m-%d")

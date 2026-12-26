@@ -16,6 +16,50 @@ const SCHEMA_KEYS = ["type", "properties", "items", "required", "enum"];
 function looksLikeJsonSchema(v) {
     return isObject(v) && SCHEMA_KEYS.some((k) => Object.hasOwn(v, k));
 }
+const ENVELOPE_PROPERTY_NAMES = new Set(["type", "example", "format"]);
+function isTypeDescriptionField(v) {
+    if (typeof v === "string")
+        return true;
+    if (!isObject(v))
+        return false;
+    if (typeof v.type === "string" && !Object.hasOwn(v, "properties"))
+        return true;
+    if (Object.hasOwn(v, "const"))
+        return true;
+    if (Array.isArray(v.enum) && v.enum.length === 1)
+        return true;
+    return false;
+}
+/**
+ * JSON Schema wrappers ({type, example, …}) describe an example shape, not the paid answer shape.
+ * When this cannot be told apart from a one-field real declaration, returns true (do not verify).
+ */
+export function isSchemaEnvelopeOnly(schema) {
+    if (!looksLikeJsonSchema(schema))
+        return false;
+    const props = schema.properties;
+    if (!isObject(props))
+        return false;
+    const names = Object.keys(props);
+    if (!names.every((n) => ENVELOPE_PROPERTY_NAMES.has(n)))
+        return false;
+    if (!Object.hasOwn(props, "type") || !isTypeDescriptionField(props.type))
+        return false;
+    if (Array.isArray(schema.required)) {
+        for (const key of schema.required) {
+            if (typeof key !== "string")
+                return false;
+            if (key !== "type" && key !== "example")
+                return false;
+        }
+    }
+    return true;
+}
+function outputSchemaForDelivery(schema) {
+    if (schema === null)
+        return null;
+    return isSchemaEnvelopeOnly(schema) ? null : schema;
+}
 /** Decode the base64 JSON of a `payment-required` header. Null when it does not parse. */
 export function decodePaymentRequired(raw) {
     if (!raw)
@@ -82,18 +126,18 @@ export function readDeclaredOutput(challenge, payTo = null, network = null) {
     let outputSchema = null;
     const v1 = paid && isObject(paid.outputSchema) ? paid.outputSchema.output : undefined;
     if (looksLikeJsonSchema(v1))
-        outputSchema = v1;
+        outputSchema = outputSchemaForDelivery(v1);
     const ext = isObject(challenge.extensions) ? challenge.extensions : null;
     const bazaar = ext && isObject(ext.bazaar) ? ext.bazaar : null;
     if (outputSchema === null && bazaar) {
         const schema = isObject(bazaar.schema) ? bazaar.schema : null;
         const fromSchema = schema && isObject(schema.properties) ? schema.properties.output : undefined;
         if (looksLikeJsonSchema(fromSchema))
-            outputSchema = fromSchema;
+            outputSchema = outputSchemaForDelivery(fromSchema);
         const info = isObject(bazaar.info) ? bazaar.info : null;
         const out = info && isObject(info.output) ? info.output : null;
         if (outputSchema === null && out && looksLikeJsonSchema(out.schema))
-            outputSchema = out.schema;
+            outputSchema = outputSchemaForDelivery(out.schema);
     }
     return { mimeType, outputSchema };
 }

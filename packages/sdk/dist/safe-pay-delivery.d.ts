@@ -16,6 +16,11 @@ export type DeclaredOutput = {
     /** Declared JSON Schema for the body. Null when the 402 declares none this SDK can read. */
     outputSchema: Record<string, unknown> | null;
 };
+/**
+ * JSON Schema wrappers ({type, example, …}) describe an example shape, not the paid answer shape.
+ * When this cannot be told apart from a one-field real declaration, returns true (do not verify).
+ */
+export declare function isSchemaEnvelopeOnly(schema: Record<string, unknown>): boolean;
 /** Decode the base64 JSON of a `payment-required` header. Null when it does not parse. */
 export declare function decodePaymentRequired(raw: string | null): Record<string, unknown> | null;
 /**

@@ -527,10 +527,13 @@ async function payIfTrustedCore(input: PayIfTrustedInput, notes: string[]): Prom
       const hostKnown = (body as { host_known?: unknown } | null)?.host_known;
       const hostSellers = (body as { host_sellers?: unknown } | null)?.host_sellers;
       if (hostKnown === true) {
+        const sellers =
+          typeof hostSellers === "number" && Number.isInteger(hostSellers) && hostSellers > 0 ? hostSellers : 1;
+        const who = sellers === 1 ? "one seller" : `${sellers} sellers`;
         return refuse(
           measure(body),
           ["resource_unresolved_host_known", "evidence_unavailable"],
-          "The decision answered 404, but vet402 has a live listing from one seller on this URL's host, so it may be another spelling of a listed URL. " +
+          `The decision answered 404, but vet402 has live listings from ${who} on this URL's host, so it may be another spelling of a listed URL. ` +
             "Not treated as an unlisted seller. Resolve the URL with /api/v1/resolve and pay the listed URL.",
         );
       } else if (hostKnown !== false || !resourceUnlisted) {

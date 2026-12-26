@@ -304,8 +304,13 @@ async function runSafePayToolCore(input: SafePayToolInput, deps: SafePayToolDeps
       prevSaved !== null && content !== null && content.saved_to === null
         ? { ...content, saved_to: prevSaved }
         : content;
+    const shapeNote =
+      (result.delivery as { shapeMatches?: boolean | null } | null)?.shapeMatches === false
+        ? "The answer arrived, but its shape differs from the one the seller declared. Read it before you use it."
+        : null;
     const lines = [
       summaryLead,
+      ...(shapeNote === null ? [] : [shapeNote]),
       `Signed ${spent} USD of ${maxUsd} USD in ${result.attempts.length} attempt(s).`,
       ...notes,
       ...spendExtra,
