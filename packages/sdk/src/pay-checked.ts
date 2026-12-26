@@ -23,6 +23,8 @@ import type { SafePayJournal } from "./safe-pay-journal.js";
 import type { SellerRequestBody } from "./seller-request.js";
 import { CHAIN_PROFILES } from "./chain-profile.js";
 import { clientIdentityHeaders } from "./user-agent.js";
+import { deliveryRateOf } from "./delivery-rate.js";
+import { hostname as localHostname } from "node:os";
 import {
   evaluateSpendRules,
   SPEND_RULE_REFUSALS,
@@ -201,28 +203,6 @@ function evidenceUrlOf(decision: unknown): string | null {
   return null;
 }
 
-/**
- * Delivery rate over conclusive attempts (`n_attempts − n_inconclusive`).
- * Inconclusive attempts are not the seller's misses. No usable counts → null,
- * which fails a written floor.
- */
-function deliveryRateOf(decision: unknown): number | null {
-  if (!isPlain(decision) || !isPlain(decision.facts) || !isPlain(decision.facts.l1)) return null;
-  const l1 = decision.facts.l1;
-  const delivered = l1.n_delivered;
-  const attempts = l1.n_attempts;
-  if (typeof delivered !== "number" || typeof attempts !== "number") return null;
-  if (!Number.isFinite(delivered) || !Number.isFinite(attempts) || delivered < 0 || attempts < 0) return null;
-  const rawInconclusive = l1.n_inconclusive;
-  const inconclusive =
-    typeof rawInconclusive === "number" && Number.isFinite(rawInconclusive) && rawInconclusive >= 0
-      ? rawInconclusive
-      : 0;
-  const conclusive = attempts - inconclusive;
-  if (!(conclusive > 0)) return null;
-  return delivered / conclusive;
-}
-
 function intentFromDecision(decision: unknown, payTo: string, host: string, resourceId: string, amountUsd: number): SpendIntent {
   const degraded = isPlain(decision) && decision.degraded === true;
   const recommendationRaw = isPlain(decision) ? decision.recommendation : null;
@@ -352,10 +332,11 @@ function pidAlive(pid: number): boolean {
   }
 }
 
-type LockOwner = "alive" | "dead" | "absent" | "unknown";
+type LockOwner = "alive" | "dead" | "absent" | "foreign" | "unknown";
 
-/** Alive wins over the timestamp. Only a dead pid may be removed. */
-function lockOwner(lockPath: string, fs: NodeFs): LockOwner {
+type LockRow = { pid?: unknown; hostname?: unknown };
+
+function readLockRow(lockPath: string, fs: NodeFs): LockRow | "absent" | "unknown" {
   let raw: string;
   try {
     raw = fs.readFileSync(lockPath, "utf8");
@@ -363,12 +344,26 @@ function lockOwner(lockPath: string, fs: NodeFs): LockOwner {
     return errnoCode(error) === "ENOENT" ? "absent" : "unknown";
   }
   try {
-    const row = JSON.parse(raw) as { pid?: unknown };
-    if (typeof row.pid === "number" && Number.isInteger(row.pid) && row.pid > 0) {
-      return pidAlive(row.pid) ? "alive" : "dead";
-    }
+    return JSON.parse(raw) as LockRow;
   } catch {
     return "unknown";
+  }
+}
+
+function lockHostname(row: LockRow | "absent" | "unknown"): string | null {
+  if (row === "absent" || row === "unknown") return null;
+  return typeof row.hostname === "string" && row.hostname.length > 0 ? row.hostname : null;
+}
+
+/** Alive pid on this host may hold. Foreign host locks are never reclaimed. */
+function lockOwner(lockPath: string, fs: NodeFs): LockOwner {
+  const row = readLockRow(lockPath, fs);
+  if (row === "absent") return "absent";
+  if (row === "unknown") return "unknown";
+  const host = lockHostname(row);
+  if (host !== null && host !== localHostname()) return "foreign";
+  if (typeof row.pid === "number" && Number.isInteger(row.pid) && row.pid > 0) {
+    return pidAlive(row.pid) ? "alive" : "dead";
   }
   return "unknown";
 }
@@ -379,6 +374,12 @@ function lockOwner(lockPath: string, fs: NodeFs): LockOwner {
  * back; the caller stops with store_unreadable.
  */
 function reclaimDeadLock(lockPath: string, fs: NodeFs): void {
+  const before = readLockRow(lockPath, fs);
+  if (before !== "absent" && before !== "unknown") {
+    const host = lockHostname(before);
+    if (host !== null && host !== localHostname()) throw new StoreLockError("store_unreadable");
+    if (host === null) throw new StoreLockError("store_unreadable");
+  }
   const dest = `${lockPath}.stale.${process.pid}.${Math.random().toString(16).slice(2)}`;
   try {
     fs.renameSync(lockPath, dest);
@@ -393,10 +394,18 @@ function reclaimDeadLock(lockPath: string, fs: NodeFs): void {
     throw new StoreLockError("store_unreadable");
   }
   let pid = Number.NaN;
+  let host: string | null = null;
   try {
-    const row = JSON.parse(raw) as { pid?: unknown };
+    const row = JSON.parse(raw) as LockRow;
     if (typeof row.pid === "number") pid = row.pid;
+    host = lockHostname(row);
   } catch {
+    throw new StoreLockError("store_unreadable");
+  }
+  if (host !== null && host !== localHostname()) {
+    throw new StoreLockError("store_unreadable");
+  }
+  if (host === null) {
     throw new StoreLockError("store_unreadable");
   }
   if (!Number.isInteger(pid) || pid <= 0 || pidAlive(pid)) {
@@ -419,7 +428,7 @@ function createLock(fs: NodeFs, lockPath: string): { ok: true; held: LockHeld } 
   }
   try {
     const token = `${process.pid}-${Date.now()}-${Math.random().toString(16).slice(2)}`;
-    fs.writeSync(fd, JSON.stringify({ pid: process.pid, at: Date.now(), token }));
+    fs.writeSync(fd, JSON.stringify({ pid: process.pid, hostname: localHostname(), at: Date.now(), token }));
     try {
       fs.fsyncSync(fd);
     } catch {
@@ -450,6 +459,7 @@ async function acquireStoreLock(store: string): Promise<LockHeld> {
     if (created.ok) return created.held;
     if (created.fatal) throw new StoreLockError(created.message);
     const owner = lockOwner(lockPath, fs);
+    if (owner === "foreign" || owner === "unknown") throw new StoreLockError("store_unreadable");
     if (owner === "dead") reclaimDeadLock(lockPath, fs);
     if (Date.now() - started >= LOCK_LIMIT_MS) throw new StoreLockError("store_unreadable");
     const remaining = LOCK_LIMIT_MS - (Date.now() - started);

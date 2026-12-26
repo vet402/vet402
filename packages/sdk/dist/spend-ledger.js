@@ -6,6 +6,7 @@
  */
 import { profileForCaip2 } from "./chain-profile.js";
 import { evaluateSpendRules, } from "./spend-rules.js";
+import { ledgerRowMatchesPaymentMark } from "./payment-mark.js";
 export const LEDGER_VERSION = 1;
 export const DAY_MS = 24 * 60 * 60 * 1000;
 export const HOUR_MS = 60 * 60 * 1000;
@@ -452,10 +453,23 @@ export function pruneSpendLedgerRows(rows, nowMs) {
         return false;
     });
 }
+/** When an approval hold ends. Unreadable expiry leans toward staying held; never longer than 25 minutes from `at`. */
+export function approvalHoldExpiresAtMs(row) {
+    const fallback = row.at + APPROVAL_HOLD_TTL_MS;
+    if (typeof row.approvalExpiresAt !== "string" || row.approvalExpiresAt.trim() === "")
+        return fallback;
+    const parsed = Date.parse(row.approvalExpiresAt);
+    if (!Number.isFinite(parsed))
+        return fallback;
+    return Math.min(parsed, fallback);
+}
+export function isApprovalHoldExpired(row, nowMs) {
+    return nowMs > approvalHoldExpiresAtMs(row);
+}
 export function isApprovalHoldActive(row, nowMs) {
     if (row.kind !== "approval_hold" || row.state !== "reserved")
         return false;
-    return nowMs - row.at <= APPROVAL_HOLD_TTL_MS;
+    return nowMs <= approvalHoldExpiresAtMs(row);
 }
 export function isSpendRowPending(row, nowMs) {
     if (row.kind === "approval_hold") {
@@ -806,7 +820,7 @@ export function finishPaymentIfUnchangedOnLedger(ledger, input) {
     return finishPaymentOnLedger(ledger, input);
 }
 export function acknowledgeAnswerOnLedger(ledger, nonce, nowMs) {
-    const index = ledger.rows.findIndex((row) => row.evm !== null && row.evm.nonce === nonce && row.answerPending === true);
+    const index = ledger.rows.findIndex((row) => ledgerRowMatchesPaymentMark(row, nonce));
     if (index < 0)
         return { ok: false, refusal: new SpendLedgerRefusal("spend_ledger_unreadable") };
     const row = ledger.rows[index];
@@ -816,7 +830,7 @@ export function acknowledgeAnswerOnLedger(ledger, nonce, nowMs) {
     return { ok: true, ledger: { ...ledger, rows } };
 }
 export function recordAnswerSavedPathOnLedger(ledger, nonce, path, nowMs) {
-    const index = ledger.rows.findIndex((row) => row.evm !== null && row.evm.nonce === nonce && row.answerPending === true);
+    const index = ledger.rows.findIndex((row) => ledgerRowMatchesPaymentMark(row, nonce));
     if (index < 0)
         return { ok: false, refusal: new SpendLedgerRefusal("spend_ledger_unreadable") };
     const row = ledger.rows[index];

@@ -88,6 +88,16 @@ test("#2 same q twice signs once total", async () => {
   assert.equal(w.signs.length, 1);
 });
 
+test("#3b default mode is quote (zero signatures)", async () => {
+  resetSessionSpendForTests();
+  const { env, spendSetup } = setup();
+  const w = findBuyWorld({ [SELLER_A]: basicSeller(0) });
+  const out = await runFindAndPayTool({ q: FIND_Q }, toolDeps(w, { env, spendSetup }));
+  assert.equal(out.mode_effective, "quote");
+  assert.equal(w.signs.length, 0);
+  assert.equal(out.next_action, "call_find_and_pay_buy_with_quote_id");
+});
+
 test("#4 mode=quote signs 0 and returns selected", async () => {
   resetSessionSpendForTests();
   const { env, spendSetup } = setup();

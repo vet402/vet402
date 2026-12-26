@@ -4,6 +4,7 @@
  */
 import { clientIdentityHeaders } from "./user-agent.js";
 import { hostFromUrl, primaryReasonCode, recordVet402SpanAttributes } from "./vet402-otel.js";
+import { isLocalHost } from "./local-host.js";
 const DEFAULT_API = "https://vet402.com/api/v1";
 const RESOURCE_ID_RE = /^[0-9a-f]{64}$/;
 function apiRoot(base) {
@@ -97,19 +98,7 @@ export function urlForVet402Lookup(resourceUrl) {
         return "";
     }
 }
-/** Loopback, private-range and local names. Calls to them (for example an OTLP collector) are never sent to vet402. */
-function isLocalHost(hostname) {
-    const h = hostname.replace(/^\[|\]$/g, "").toLowerCase();
-    if (h === "localhost" || h.endsWith(".localhost") || h.endsWith(".local") || h.endsWith(".internal"))
-        return true;
-    if (h.includes(":"))
-        return h === "::1" || h.startsWith("fe80:") || h.startsWith("fc") || h.startsWith("fd");
-    const m = /^(\d+)\.(\d+)\.(\d+)\.(\d+)$/.exec(h);
-    if (!m)
-        return false;
-    const [a, b] = [Number(m[1]), Number(m[2])];
-    return a === 127 || a === 10 || a === 0 || (a === 169 && b === 254) || (a === 172 && b >= 16 && b <= 31) || (a === 192 && b === 168);
-}
+export { isLocalHost };
 /** True when beforePay does not ask vet402 (local, non-HTTP, or vet402's own API). */
 export function vet402SkipsResourceLookup(resourceUrl, apiBase) {
     return shouldSkipUrl(resourceUrl, apiRoot(apiBase));

@@ -291,7 +291,7 @@ function buySummary(
 }
 
 export async function runFindAndPayTool(input: FindAndPayToolInput, deps: FindAndPayToolDeps): Promise<FindAndPayToolOutput> {
-  const mode: FindAndPayMode = input.mode ?? "buy";
+  const mode: FindAndPayMode = input.mode ?? "quote";
   const ceiling = resolveMaxPerTxUsd(input.maxUsd, deps.env[MAX_PER_TX_USD_ENV]);
   const maxUsd = ceiling.effective;
   const notes = ceilingNotes(ceiling);

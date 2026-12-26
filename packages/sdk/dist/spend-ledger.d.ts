@@ -100,6 +100,9 @@ export declare function microsToUsd(micros: bigint): number;
 /** Rows that should feed spend-rule windows. Future-dated rows still count when the clock moves back. */
 export declare function ledgerRowsToSpendRecords(rows: SpendLedgerRow[], nowMs: number): SpendRecord[];
 export declare function pruneSpendLedgerRows(rows: SpendLedgerRow[], nowMs: number): SpendLedgerRow[];
+/** When an approval hold ends. Unreadable expiry leans toward staying held; never longer than 25 minutes from `at`. */
+export declare function approvalHoldExpiresAtMs(row: SpendLedgerRow): number;
+export declare function isApprovalHoldExpired(row: SpendLedgerRow, nowMs: number): boolean;
 export declare function isApprovalHoldActive(row: SpendLedgerRow, nowMs: number): boolean;
 export declare function isSpendRowPending(row: SpendLedgerRow, nowMs: number): boolean;
 export declare function pendingCollisionRefusalCode(collision: SpendLedgerRow, allowRepeatPayment: boolean): "previous_payment_pending" | "previous_payment_settled";

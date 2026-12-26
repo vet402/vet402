@@ -1,5 +1,6 @@
 import { CHAIN_PROFILES } from "./chain-profile.js";
 import { readPaidAnswer } from "./paid-answer.js";
+import { canonicalListingNetwork } from "./terms-match.js";
 import { MAX_CHALLENGE_BODY_BYTES, readChallengeHeader } from "./seller-request.js";
 import type { X402Accept } from "./pay-or-refuse.js";
 
@@ -22,12 +23,18 @@ function parseAccept(row: unknown): X402Accept | null {
 }
 
 function selectBaseUsdc(accepts: unknown[]): X402Accept | null {
+  let fallback: X402Accept | null = null;
   for (const row of accepts) {
     const a = parseAccept(row);
     if (!a) continue;
-    if (a.network === BASE.network && a.asset.toLowerCase() === BASE.asset.toLowerCase()) return a;
+    const network = canonicalListingNetwork(a.network);
+    const onBase = network === BASE.network && a.asset.toLowerCase() === BASE.asset.toLowerCase();
+    if (!onBase) continue;
+    const picked = { ...a, network };
+    if (a.scheme === "exact") return picked;
+    if (fallback === null) fallback = picked;
   }
-  return null;
+  return fallback;
 }
 
 function decodeChallenge(raw: string): { accept: X402Accept } | null {
@@ -76,6 +83,19 @@ export async function probeSellerQuote402(
         maxBytes: MAX_CHALLENGE_BODY_BYTES,
         timeoutMs,
       });
+      if (capped.reading !== "complete" && capped.reading !== "empty") {
+        const body = await capped.response.text().catch(() => "");
+        const contentType = capped.response.headers.get("content-type");
+        return {
+          ok: false,
+          reason: "unreadable",
+          probeFreeSnapshot: {
+            status: response.status,
+            body,
+            ...(contentType === null || contentType === "" ? {} : { contentType }),
+          },
+        };
+      }
       const body = await capped.response.text().catch(() => "");
       const contentType = capped.response.headers.get("content-type");
       return {

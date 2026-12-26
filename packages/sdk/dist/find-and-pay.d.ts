@@ -73,6 +73,7 @@ export type FindAndPaySignedRecord = {
 export type FindAndPaySignatureStore = {
     get(key: string): FindAndPaySignedRecord | undefined;
     put(key: string, record: FindAndPaySignedRecord): void;
+    delete?(key: string): void;
 };
 export declare function createFindAndPaySignatureStore(): FindAndPaySignatureStore;
 /** A candidate that was paid and whose answer did not arrive. */

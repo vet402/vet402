@@ -59,6 +59,7 @@ import { DECISION_FRESHNESS_SKEW_MS, DEFAULT_MAX_SCORE_AGE_MS } from "./spend-gu
 import { keccak256Bytes } from "./keccak256.js";
 // 402 と判定の照合（2026-11-27 F7 に移した・中身は同じ）。import は verdict-shape と chain-profile だけ。
 import { matchDeclaredPayTerms, normalizeAccept as normalizeTermsAccept, sameAddress } from "./terms-match.js";
+import { deliveryRateOf } from "./delivery-rate.js";
 // 支払いチェーンの定数表（Tokyo B3）。import を持たない定数だけのモジュールなので静的 import でよい。
 import { CHAIN_PROFILES, profileFor, profileForCaip2 } from "./chain-profile.js";
 // vet402 の API へ名乗る User-Agent（0.7.1）。import を持たない定数だけのモジュールなので静的 import でよい。
@@ -819,8 +820,21 @@ async function decideAndPay(input, facts) {
             }
             if (response.status === 404 && isPlainObject(body) && body.error === "not_found") {
                 const hostKnown = body.host_known;
+                const hostSellers = body.host_sellers;
                 if (hostKnown === true) {
-                    return refuse(["resource_unresolved_host_known", "evidence_unavailable"], "decision");
+                    const sellers = typeof hostSellers === "number" && Number.isInteger(hostSellers) && hostSellers > 0 ? hostSellers : null;
+                    if (sellers === null) {
+                        return refuse(["resource_unresolved_host_known", "evidence_unavailable"], "decision");
+                    }
+                    if (sellers > 1) {
+                        if (!resourceUnlisted) {
+                            return refuse(["evidence_unavailable"], "decision");
+                        }
+                        uncatalogued = true;
+                    }
+                    else {
+                        return refuse(["resource_unresolved_host_known", "evidence_unavailable"], "decision");
+                    }
                 }
                 else if (hostKnown !== false || !resourceUnlisted) {
                     return refuse(["evidence_unavailable"], "decision");
@@ -1219,7 +1233,7 @@ async function decideAndPay(input, facts) {
                 host: ledgerHostFromResource(input.resource),
                 resourceId,
                 recommendation: decision?.recommendation ?? "ALLOW",
-                deliveryRate: deliveryRateFromDecision(decision),
+                deliveryRate: deliveryRateOf(decision),
             },
             ...(input.findBuy === undefined ? {} : { findBuy: input.findBuy }),
         };
@@ -1658,14 +1672,6 @@ function ledgerHostFromResource(resource) {
     catch {
         return "";
     }
-}
-function deliveryRateFromDecision(decision) {
-    const l1 = decision?.facts?.l1;
-    const delivered = typeof l1?.n_delivered === "number" ? l1.n_delivered : 0;
-    const attempts = typeof l1?.n_attempts === "number" ? l1.n_attempts : 0;
-    if (attempts <= 0)
-        return 1;
-    return delivered / attempts;
 }
 function isLedgerRefusalBox(v) {
     return (v !== null &&

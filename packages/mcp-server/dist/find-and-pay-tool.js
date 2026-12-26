@@ -142,7 +142,7 @@ function buySummary(result, maxUsd, signedUsd, notes, spendExtra) {
     return [answer, `Signed ${signedUsd} USD of ${maxUsd} USD.`, ...notes, ...spendExtra].filter(Boolean).join(" ");
 }
 export async function runFindAndPayTool(input, deps) {
-    const mode = input.mode ?? "buy";
+    const mode = input.mode ?? "quote";
     const ceiling = resolveMaxPerTxUsd(input.maxUsd, deps.env[MAX_PER_TX_USD_ENV]);
     const maxUsd = ceiling.effective;
     const notes = ceilingNotes(ceiling);

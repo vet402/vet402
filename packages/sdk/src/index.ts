@@ -128,6 +128,7 @@ export {
   type SpendLedgerFailureCode,
   type ApprovalHoldInput,
   APPROVAL_HOLD_TTL_MS,
+  approvalHoldExpiresAtMs,
   LEDGER_VERSION,
   ledgerRawTextImpliesRulesSeen,
   spendRulesAreActive,

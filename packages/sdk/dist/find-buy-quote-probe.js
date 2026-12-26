@@ -1,5 +1,6 @@
 import { CHAIN_PROFILES } from "./chain-profile.js";
 import { readPaidAnswer } from "./paid-answer.js";
+import { canonicalListingNetwork } from "./terms-match.js";
 import { MAX_CHALLENGE_BODY_BYTES, readChallengeHeader } from "./seller-request.js";
 const BASE = CHAIN_PROFILES.base;
 function isObject(v) {
@@ -20,14 +21,22 @@ function parseAccept(row) {
     return { scheme: String(row.scheme ?? "exact"), network, amount, asset, payTo, ...(extra === undefined ? {} : { extra }) };
 }
 function selectBaseUsdc(accepts) {
+    let fallback = null;
     for (const row of accepts) {
         const a = parseAccept(row);
         if (!a)
             continue;
-        if (a.network === BASE.network && a.asset.toLowerCase() === BASE.asset.toLowerCase())
-            return a;
+        const network = canonicalListingNetwork(a.network);
+        const onBase = network === BASE.network && a.asset.toLowerCase() === BASE.asset.toLowerCase();
+        if (!onBase)
+            continue;
+        const picked = { ...a, network };
+        if (a.scheme === "exact")
+            return picked;
+        if (fallback === null)
+            fallback = picked;
     }
-    return null;
+    return fallback;
 }
 function decodeChallenge(raw) {
     try {
@@ -64,6 +73,19 @@ export async function probeSellerQuote402(url, fetchFn, timeoutMs = 5000) {
                 maxBytes: MAX_CHALLENGE_BODY_BYTES,
                 timeoutMs,
             });
+            if (capped.reading !== "complete" && capped.reading !== "empty") {
+                const body = await capped.response.text().catch(() => "");
+                const contentType = capped.response.headers.get("content-type");
+                return {
+                    ok: false,
+                    reason: "unreadable",
+                    probeFreeSnapshot: {
+                        status: response.status,
+                        body,
+                        ...(contentType === null || contentType === "" ? {} : { contentType }),
+                    },
+                };
+            }
             const body = await capped.response.text().catch(() => "");
             const contentType = capped.response.headers.get("content-type");
             return {

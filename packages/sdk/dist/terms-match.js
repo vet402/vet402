@@ -18,7 +18,11 @@ const USDC_DECIMALS = 6;
 /** pay-or-refuse.ts の SOLANA_MAINNET と同じ値（tests が一致を確かめる）。 */
 export const SOLANA_MAINNET_NETWORK = "solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp";
 export function sameAddress(a, b) {
-    return typeof a === "string" && typeof b === "string" && a.toLowerCase() === b.toLowerCase();
+    if (typeof a !== "string" || typeof b !== "string")
+        return false;
+    if (/^0x/i.test(a) && /^0x/i.test(b))
+        return a.toLowerCase() === b.toLowerCase();
+    return a === b;
 }
 function caip10Parts(value) {
     const m = /^(.*):([^:]+)$/.exec(value);

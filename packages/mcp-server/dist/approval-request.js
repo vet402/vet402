@@ -167,6 +167,16 @@ export async function callPublicApprovalMcp(args, opts) {
             await transport.close().catch(() => undefined);
     }
 }
+const APPROVAL_HOLD_FALLBACK_MS = 25 * 60 * 1000;
+function approvalHoldExpiresAtMsForRow(row) {
+    const fallback = row.at + APPROVAL_HOLD_FALLBACK_MS;
+    if (typeof row.approvalExpiresAt !== "string" || row.approvalExpiresAt.trim() === "")
+        return fallback;
+    const parsed = Date.parse(row.approvalExpiresAt);
+    if (!Number.isFinite(parsed))
+        return fallback;
+    return Math.min(parsed, fallback);
+}
 function approvalUrlFromStoredRow(row) {
     if (row.approvalUrl === undefined)
         return null;
@@ -175,7 +185,7 @@ function approvalUrlFromStoredRow(row) {
     return {
         url: row.approvalUrl,
         id,
-        expires_at: row.approvalExpiresAt ?? new Date(row.at + 25 * 60 * 1000).toISOString(),
+        expires_at: new Date(approvalHoldExpiresAtMsForRow(row)).toISOString(),
         retrieval_token: null,
     };
 }

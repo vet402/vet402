@@ -44,6 +44,7 @@
 
 import { CHAIN_PROFILES, profileForCaip2, type ChainProfile } from "./chain-profile.js";
 import { readSellerError, sellerRequestInit, type SellerRequestBody } from "./seller-request.js";
+import { isLocalHost } from "./local-host.js";
 
 /** Base メインネットの CAIP-2。値は `chain-profile.ts` の `base` の行（2026-09-26 に移した・値は同じ）。 */
 export const BASE_CAIP2 = CHAIN_PROFILES.base.network;
@@ -403,7 +404,12 @@ export function assertHttpsSellerResource(resource: string): void {
   } catch {
     throw new Error("invalid_url: the seller URL must use https");
   }
-  if (url.protocol === "https:") return;
+  if (url.protocol === "https:") {
+    if (isLocalHost(url.hostname)) {
+      throw new Error("invalid_url: the seller URL must use https");
+    }
+    return;
+  }
   // A loopback http seller (a local test server) cannot be reached from another machine,
   // and redirect: "error" still stops the signed retry from following to any other origin.
   const loopback = url.hostname === "127.0.0.1" || url.hostname === "localhost" || url.hostname === "[::1]";

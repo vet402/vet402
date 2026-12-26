@@ -50,7 +50,9 @@ export type TermsAccept = {
 };
 
 export function sameAddress(a: unknown, b: unknown): boolean {
-  return typeof a === "string" && typeof b === "string" && a.toLowerCase() === b.toLowerCase();
+  if (typeof a !== "string" || typeof b !== "string") return false;
+  if (/^0x/i.test(a) && /^0x/i.test(b)) return a.toLowerCase() === b.toLowerCase();
+  return a === b;
 }
 
 function caip10Parts(value: string): { network: string | null; address: string } {

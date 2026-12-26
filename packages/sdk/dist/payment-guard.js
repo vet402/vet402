@@ -690,7 +690,10 @@ const NO_MEMORY = "";
 export function acknowledgeLiveByNonce(nonce) {
     let cleared = false;
     for (const [key, row] of live) {
-        if (row.record?.nonce !== nonce || row.record.answerPending !== true)
+        if (row.record?.answerPending !== true)
+            continue;
+        const mark = row.record.nonce;
+        if (mark !== nonce && row.svm?.memo !== nonce)
             continue;
         live.delete(key);
         cleared = true;

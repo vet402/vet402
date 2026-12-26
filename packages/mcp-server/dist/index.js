@@ -695,7 +695,7 @@ async function main() {
     ].join(" "), {
         q: z.string().min(3).max(80).optional().describe("Plain-word job for vet402 find (3 to 80 characters). Pass q or url, not both"),
         url: z.string().max(2048).optional().describe("Starting https URL for vet402 find. Pass q or url, not both"),
-        mode: z.enum(["quote", "buy"]).optional().describe("quote returns a quote with zero signatures. buy pays (default buy)"),
+        mode: z.enum(["quote", "buy"]).optional().describe("quote returns a quote with zero signatures (default quote). buy pays"),
         quote_id: z.string().uuid().optional().describe("Required for buy after mode=quote. UUID from the quote"),
         max_usd: z
             .number()
@@ -706,7 +706,7 @@ async function main() {
     }, async ({ q, url, mode, quote_id, max_usd, max_content_chars }, extra) => {
         try {
             const spendSetup = await getSpendLedgerSetup(process.env);
-            const modeEffective = mode ?? "buy";
+            const modeEffective = mode ?? "quote";
             if (modeEffective === "buy") {
                 const early = spendLedgerEarlyRefusal(spendSetup);
                 if (early !== null) {
