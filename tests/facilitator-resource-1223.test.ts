@@ -99,7 +99,7 @@ for (const [name, make] of DOORS) {
     });
   }
 
-  test(`${name}: when the facilitator gives no verdict, the 502 says nothing was charged and what to do next`, async () => {
+  test(`${name}: when the facilitator gives no verdict, the 502 says what is known about the charge and what to do next`, async () => {
     const down = (async () => new Response("bad gateway", { status: 502 })) as unknown as typeof fetch;
     const w = name === "Pro"
       ? await proWorld("settled", { verifyPayment: ((p, u, _f, r, m) => verifyPayment(p, u, down, r, m)) as typeof verifyPayment })
@@ -111,15 +111,19 @@ for (const [name, make] of DOORS) {
     const res = await w.pay(header);
     const body = await read(res);
     assert.equal(res.status, 502);
-    assert.equal(body.charged, false);
-    assert.match(body.detail ?? "", /^Nothing was charged\./);
-  // 案内どおりにすると本当に通るか。同じ署名をもう一度送ると、確かめに行く口は 502、行を閉じた口（売り手枠）は 402。
+  // 売り手枠は行を閉じてから答えるので「課金していない」と言える。Pro の2つの口は、同じ署名のもう1本が
+  // 後から送ることがあるので「不明」と言い、同じ署名でもう一度聞かせる（2026-12-26 二重課金の直し）。
     const closes = name === "seller plan";
-    assert.match(
-      body.detail ?? "",
-      closes ? /This signature is closed\. Sign again/ : /Send the same signature again while at least 36 seconds/,
-    );
-    if (closes) assert.doesNotMatch(body.detail ?? "", /same signature/i);
+    assert.equal(body.charged, closes ? false : "unknown");
+    if (closes) {
+      assert.match(body.detail ?? "", /^Nothing was charged\./);
+      assert.match(body.detail ?? "", /This signature is closed\. Sign again/);
+      assert.doesNotMatch(body.detail ?? "", /same signature/i);
+    } else {
+      assert.doesNotMatch(body.detail ?? "", /Nothing was charged/i);
+      assert.match(body.detail ?? "", /^Do not pay again\. Send the same PAYMENT-SIGNATURE to read the result/);
+    }
+  // 案内どおりにすると本当に通るか。同じ署名をもう一度送ると、確かめに行く口は 502、行を閉じた口（売り手枠）は 402。
     const resent = await w.pay(header);
     assert.equal(resent.status, closes ? 402 : 502);
     if (closes) {

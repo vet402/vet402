@@ -1,6 +1,7 @@
 // 鍵なし Pro を実 Postgres で払う。facilitator は偽物で、チェーンには出さない。
 // TEST_DATABASE_URL が要る。npm run test:db。
 import { test } from "node:test";
+import { NO_CARD_SIDE } from "./helpers/no-card-side";
 import assert from "node:assert/strict";
 import { randomBytes } from "node:crypto";
 import { execFileSync } from "node:child_process";
@@ -69,6 +70,7 @@ if (!TEST_DB) {
     const pay = facilitatorFor(chain, { mode: "settled", calls: settles, request: 0 });
     const deps = {
       store: createPgPaymentStore(db),
+      ...NO_CARD_SIDE,
       directory: createPgKeylessDirectory(db),
       verifyPayment: pay.verifyPayment,
       settlePayment: pay.settlePayment,

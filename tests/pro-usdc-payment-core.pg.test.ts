@@ -133,7 +133,7 @@ if (!TEST_DB) {
     return id;
   }
 
-  test("paid_check pending is not reclaimed by claim (only pro_usdc pending is)", async () => {
+  test("paid_check pending is not reclaimed by claim", async () => {
     const r = await rowPendingPaidCheck();
     assert.equal(await r.store.claim(r.key, r.row.authHash, randomUUID()), null, "paid_check pending must not re-enter settling");
     const row = await r.store.get(r.key);
@@ -141,13 +141,13 @@ if (!TEST_DB) {
     assert.equal(row?.product, "paid_check");
   });
 
-  test("pro_usdc pending is reclaimed by claim for 202 sweep", async () => {
+  test("pro_usdc pending is not reclaimed by claim: a signature that may have been sent is never sent again", async () => {
     const { db, sql, store } = await setup();
     const accountId = await ensureAccount(db, sql);
     const r = await rowPendingPro(accountId);
     const tok = randomUUID();
-    assert.ok(await r.store.claim(r.key, r.row.authHash, tok));
-    assert.equal((await r.store.get(r.key))?.state, "settling");
+    assert.equal(await r.store.claim(r.key, r.row.authHash, tok), null);
+    assert.equal((await r.store.get(r.key))?.state, "pending");
   });
 
   test("two concurrent claims with the same auth_hash: exactly one lease", async () => {
