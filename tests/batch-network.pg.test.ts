@@ -20,11 +20,13 @@ const CELO = "eip155:42220";
 const BATCH_KEY_ID = "11111111-1111-4111-8111-111111111111";
 const OWNER = "22222222-2222-4222-8222-222222222222";
 const PAY = "0x0000000000000000000000000000000000000abc";
+const CELO_PAY = "0x0000000000000000000000000000000000000ce1";
 const SOL_PAY = "5rB4P9yhYT4BfWKvdy2Duhv6XUwnpqBTe6aJ1uXf35Tg";
 
 const PAIR = "https://batch-network-pair.example/x";
 const SOLO_BASE = "https://batch-network-solo-base.example/x";
 
+const payToOf = (network: string) => (network === SOLANA_MAINNET_CAIP2 ? SOL_PAY : network === CELO ? CELO_PAY : PAY);
 const id = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
 
 function stripVolatile(body: Record<string, unknown>): Record<string, unknown> {
@@ -69,8 +71,8 @@ if (!TEST_DB) {
       resourceUrl: url,
       method: "GET",
       network,
-      payTo: network === SOLANA_MAINNET_CAIP2 ? SOL_PAY : PAY,
-      payeeId: network === SOLANA_MAINNET_CAIP2 ? `${network}:${SOL_PAY}` : `${network}:${PAY}`,
+      payTo: payToOf(network),
+      payeeId: `${network}:${payToOf(network)}`,
       priceAmount: "1000",
       status: "active" as const,
       canonicalUrl: url,
@@ -114,7 +116,8 @@ if (!TEST_DB) {
         body: JSON.stringify({ items }),
       }),
       { apiKeyId: BATCH_KEY_ID, plan: "pro" } as never,
-      await deps(),
+      // route と同じく、鍵を deps にも載せる（名簿はここの鍵で引く）。
+      { ...(await deps()), apiKeyId: BATCH_KEY_ID },
     );
     return { status: res.status, body: (await res.json()) as { items: Record<string, unknown>[] }, headers: res.headers };
   }
@@ -266,6 +269,30 @@ if (!TEST_DB) {
       ]);
       compareItemToGet(batch.body.items[0]!, getCaip.body, "sol caip");
       compareItemToGet(batch.body.items[1]!, getSlug.body, "sol slug");
+    });
+
+    await t.test("名簿の財布は、選んだチェーンの出品でだけ当たり、その出品の答えのまま BLOCK になる", async () => {
+      const { getDb } = await import("@/lib/db/client");
+      const schema = await import("@/lib/db/schema");
+      const { sql } = await import("drizzle-orm");
+      const celoRecord = (await getCheck(PAIR, "celo")).body.record_url;
+      const baseRecord = (await getCheck(PAIR, "base")).body.record_url;
+      assert.notEqual(celoRecord, baseRecord);
+      await getDb()!.insert(schema.customerLists).values({ apiKeyId: BATCH_KEY_ID, wallet: CELO_PAY, listType: "blacklist" });
+      try {
+        const batch = await postBatch([
+          { url: PAIR, network: "celo" },
+          { url: PAIR, network: "base" },
+        ]);
+        const [celo, base] = batch.body.items;
+        assert.equal(celo!.recommendation, "BLOCK");
+        assert.ok((celo!.reason_codes as string[]).includes("operator_blacklist"));
+        assert.equal(celo!.record_url, celoRecord, "通し直しも Celo の出品を読む");
+        assert.notEqual(base!.recommendation, "BLOCK");
+        assert.equal(base!.record_url, baseRecord);
+      } finally {
+        await getDb()!.execute(sql`DELETE FROM customer_lists WHERE api_key_id = ${BATCH_KEY_ID}::uuid`);
+      }
     });
 
     __setCheckSellerCacheForTests(null);
