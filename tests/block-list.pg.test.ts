@@ -1264,7 +1264,114 @@ if (!TEST_DB) {
     assert.equal(out.network_unmatched, true);
     const sib = out.same_resource_listings?.find((row) => row.network === "eip155:1");
     assert.equal(sib?.recommendation, "BLOCK");
+    assert.notEqual(out.recommendation, "BLOCK");
     __setCheckSellerCacheForTests(null);
+  });
+
+  test("a listed alternative drops for that caller only and keyless keeps it", async () => {
+    const db = (await import("@/lib/db/client")).getDb()!;
+    const schema = await import("@/lib/db/schema");
+    const { invalidateDecisionCache } = await import("@/lib/decision/decide");
+    const { mcpDeps } = await import("@/lib/mcp/deps");
+    const { checkSeller, safePayPlanOf } = await import("@/lib/mcp/tools");
+    const { ManualListLookupSession } = await import("@/lib/decision/manual-list-enforce");
+    const { __setCheckSellerCacheForTests, __resetCheckSellerLatencyHelpersForTests } = await import(
+      "@/lib/api/check-seller-cache"
+    );
+    const { sql } = await import("drizzle-orm");
+    const altPay = "0x0000000000000000000000000000000000000a11";
+    const keptPay = "0x0000000000000000000000000000000000000a77";
+    const solPay = "5rB4P9yhYT4BfWKvdy2Duhv6XUwnpqBTe6aJ1uXf35Tg";
+    const altUrl = "https://block-list-alt.example/only-alt";
+    const keptUrl = "https://block-list-kept.example/weather";
+    const solUrl = "https://block-list-sol.example/weather";
+    await seedListing(db);
+    const keyId = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
+    const owner = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
+    await db.execute(sql`DELETE FROM api_keys WHERE id = ${keyId}::uuid OR user_id = ${owner}::uuid`);
+    await db.execute(sql`DELETE FROM accounts WHERE id = ${owner}::uuid`);
+    await db.insert(schema.accounts).values({ id: owner, email: "onlyalt@example.com", plan: "free" });
+    await db.insert(schema.apiKeys).values({
+      id: keyId,
+      userId: owner,
+      keyHash: "onlyalt-hash",
+      plan: "free",
+      ownerRelation: "external",
+    });
+    await db.insert(schema.customerLists).values({ apiKeyId: keyId, wallet: altPay, listType: "blacklist" });
+    invalidateDecisionCache();
+    __resetCheckSellerLatencyHelpersForTests();
+    const store = new Map<string, unknown>();
+    const shared = ((fn: () => Promise<unknown>, keys?: string[]) => async () => {
+      const k = (keys ?? []).join("|");
+      const hit = store.get(k);
+      if (hit) return hit;
+      const value = await fn();
+      store.set(k, value);
+      return value;
+    }) as typeof passthroughCache;
+    __setCheckSellerCacheForTests(shared);
+    const row = (
+      endpointId: string,
+      host: string,
+      resourceUrl: string,
+      network: string,
+      deliveredCount: number,
+      payTo: string,
+    ) => ({
+      endpointId,
+      host,
+      resourceUrl,
+      network,
+      deliveredCount,
+      lastDeliveredAt: "2026-11-25T00:00:00.000Z",
+      recommendation: "ALLOW" as const,
+      schemaHash: null,
+      categoryKey: "weather",
+      inputShapeHash: null,
+      payTo,
+    });
+    const index = {
+      asOf: "2026-12-01T00:00:00.000Z",
+      windowDays: 30,
+      rows: [
+        row("00000000-0000-4000-8000-000000000211", "block-list-alt.example", altUrl, "eip155:8453", 9, altPay),
+        row("00000000-0000-4000-8000-000000000212", "block-list-kept.example", keptUrl, "eip155:1", 8, keptPay),
+        row("00000000-0000-4000-8000-000000000213", "block-list-sol.example", solUrl, "solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp", 7, solPay),
+      ],
+    };
+    const base = {
+      ...mcpDeps(),
+      captureUsageNetwork: () => {},
+      verdictAlternativesIndex: async () => index,
+      verdictAlternativesGate: { isConfirmed: () => true, request: () => {} },
+    };
+    const input = { url: URL, method: "GET" as const };
+    const urls = (seller: { alternatives?: Array<{ resourceUrl: string; network: string | null }> }) =>
+      (seller.alternatives ?? []).map((a) => `${a.resourceUrl}|${a.network}`).sort();
+    try {
+      const keylessFirst = await checkSeller({ ...base, manualListSession: new ManualListLookupSession() }, input);
+      assert.deepEqual(urls(keylessFirst), [
+        `${keptUrl}|eip155:1`,
+        `${altUrl}|eip155:8453`,
+        `${solUrl}|solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp`,
+      ].sort());
+      const keyed = await checkSeller(
+        { ...base, apiKeyId: keyId, manualListSession: new ManualListLookupSession() },
+        input,
+      );
+      assert.notEqual(keyed.recommendation, "BLOCK");
+      assert.deepEqual(urls(keyed), [
+        `${keptUrl}|eip155:1`,
+        `${solUrl}|solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp`,
+      ].sort());
+      const plan = safePayPlanOf(URL, keyed);
+      assert.equal(plan.alternatives.filter((row) => row.pay_automatically && row.resource_url === altUrl).length, 0);
+      const keylessSecond = await checkSeller({ ...base, manualListSession: new ManualListLookupSession() }, input);
+      assert.ok(urls(keylessSecond).includes(`${altUrl}|eip155:8453`));
+    } finally {
+      __setCheckSellerCacheForTests(null);
+    }
   });
 
   test("safe_pay_plan omits blocklisted alternatives from pay_automatically", async () => {

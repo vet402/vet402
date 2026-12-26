@@ -22,6 +22,7 @@ import {
   type AlternativeListWallet,
   type SiblingListWallet,
 } from "@/lib/api/check-seller-manual-list";
+import { ethereumWalletForManualList } from "@/lib/decision/manual-list-enforce";
 import { isNoDataCacheError } from "@/lib/observatory/state-reads";
 import { keepAliveUntilSettled } from "@/lib/util/after-response";
 import { logServerErrorSafe } from "@/lib/util/log-safe";
@@ -167,6 +168,15 @@ function payloadHasListWallets(payload: CheckSellerCachedPayload): boolean {
 /** 試験用: listWallets の無い古い控えを識別する。 */
 export function __payloadHasListWalletsForTests(payload: CheckSellerCachedPayload): boolean {
   return payloadHasListWallets(payload);
+}
+
+function listWalletsFromCachedSeller(out: CheckSellerOutput): string[] {
+  const wallets: string[] = [];
+  for (const row of out.pay_to_flags ?? []) {
+    const w = ethereumWalletForManualList(row?.pay_to ?? null);
+    if (w) wallets.push(w);
+  }
+  return wallets;
 }
 
 function neutralFromPayload(
@@ -440,10 +450,20 @@ export function makeGetCheckSellerCached(cache: CacheFn, keyRoot = "check-seller
 
     try {
       const cached = await read();
-      if (isCheckSellerCachedReadFresh(cached.cacheReadAt) && payloadHasListWallets(cached)) {
+      if (isCheckSellerCachedReadFresh(cached.cacheReadAt)) {
         markPath(timing, "fresh");
         scheduleCheckSellerPrefetch(deps, storeK, keyInput, cached.cacheReadAt, read);
-        return neutralFromPayload(deps, cached, input.url);
+        if (payloadHasListWallets(cached)) {
+          return neutralFromPayload(deps, cached, input.url);
+        }
+        const sellerOut = checkSellerForCaller(stripCheckSellerCachedPayload(cached), input.url);
+        if (cached.usageNetwork) deps.captureUsageNetwork?.(cached.usageNetwork);
+        return {
+          out: sellerOut,
+          listWallets: listWalletsFromCachedSeller(sellerOut),
+          siblingWallets: [],
+          alternativeListWallets: [],
+        };
       }
 
       const prefetched = await deliverPrefetchOrWait(deps, storeK, input.url, timing);
@@ -462,10 +482,18 @@ export function makeGetCheckSellerCached(cache: CacheFn, keyRoot = "check-seller
     })();
     if (timing) timing.listWallets = neutral.listWallets;
     if (deps.omitManualListOnCheck) return neutral.out;
-    return applyManualListToCheckSellerOutput(deps, input, neutral.out, neutral.listWallets, timing, {
-      siblingWallets: neutral.siblingWallets,
-      alternativeListWallets: neutral.alternativeListWallets,
-    });
+    return applyManualListToCheckSellerOutput(
+      deps,
+      input,
+      neutral.out,
+      neutral.listWallets,
+      timing,
+      checkSellerBundle,
+      {
+        siblingWallets: neutral.siblingWallets,
+        alternativeListWallets: neutral.alternativeListWallets,
+      },
+    );
   };
 }
 

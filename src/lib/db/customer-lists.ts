@@ -125,7 +125,7 @@ export async function lookupManualListPoliciesBatch(
 
   const db = getDb();
   if (!db) {
-    throw new Error("manual_list_unavailable");
+    return out;
   }
 
   let scope: ReturnType<typeof or> | ReturnType<typeof isNull>;
@@ -136,14 +136,19 @@ export async function lookupManualListPoliciesBatch(
     scope = isNull(customerLists.apiKeyId);
   }
 
-  const rows = await db
-    .select({
-      wallet: customerLists.wallet,
-      listType: customerLists.listType,
-      apiKeyId: customerLists.apiKeyId,
-    })
-    .from(customerLists)
-    .where(and(inArray(sql`lower(${customerLists.wallet})`, normalized), scope));
+  let rows;
+  try {
+    rows = await db
+      .select({
+        wallet: customerLists.wallet,
+        listType: customerLists.listType,
+        apiKeyId: customerLists.apiKeyId,
+      })
+      .from(customerLists)
+      .where(and(inArray(sql`lower(${customerLists.wallet})`, normalized), scope));
+  } catch {
+    throw new Error("manual_list_unavailable");
+  }
 
   const byWallet = new Map<string, typeof rows>();
   for (const row of rows) {

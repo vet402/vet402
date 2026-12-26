@@ -11,6 +11,11 @@ import {
 import type { DecisionResult } from "@/lib/decision/decide";
 import { checkSellerCacheKeyParts } from "@/lib/api/check-seller-cache";
 import { parseListCsvDetailed } from "@/lib/util/csv";
+import type { RerunCheckSellerForManualList } from "@/lib/api/check-seller-manual-list";
+
+const rerunNotExpected: RerunCheckSellerForManualList = async () => {
+  throw new Error("rerunForBlacklist should not run");
+};
 
 test("ManualListLookupSession: seeded policy is reused without a second lookup", async () => {
   const session = new ManualListLookupSession();
@@ -229,6 +234,7 @@ test("applyManualListToCheckSellerOutput: sibling listing recommendation becomes
     neutral as unknown as import("@/lib/mcp/schemas").CheckSellerOutput,
     [],
     undefined,
+    rerunNotExpected,
     { siblingWallets: [{ record_url: recordUrl, wallet: sibling }], alternativeListWallets: [] },
   );
   assert.equal(out.recommendation, "ALLOW");
@@ -269,14 +275,19 @@ test("applyManualListToCheckSellerOutput: drops blocklisted alternatives", async
     neutral as unknown as import("@/lib/mcp/schemas").CheckSellerOutput,
     [],
     undefined,
+    rerunNotExpected,
     { siblingWallets: [], alternativeListWallets: [{ resourceUrl: altUrl, network: null, wallet: altWallet }] },
   );
   assert.equal(out.alternatives?.length, 0);
 });
 
-test("decision route applies manual list filtering to alternatives", () => {
+test("decision route uses the filtered alternatives", () => {
   const src = readFileSync("src/app/api/v1/resources/[resourceId]/decision/route.ts", "utf8");
-  assert.match(src, /filterListedAlternatives\(manualListDeps, alternatives, walletsByKey, manualListSession\)/);
+  const call = "filterListedAlternatives(manualListDeps, alternatives, walletsByKey, manualListSession)";
+  const at = src.indexOf(call);
+  assert.ok(at > 0);
+  const line = src.slice(src.lastIndexOf("\n", at) + 1, at);
+  assert.match(line, /=\s*await\s*$/);
   assert.doesNotMatch(src, /dropListedAlternatives/);
   assert.doesNotMatch(src, /collectAlternativeListWallets/);
 });
@@ -463,6 +474,7 @@ test("applyManualListToCheckSellerOutput: same URL different network drops only 
     neutral as unknown as import("@/lib/mcp/schemas").CheckSellerOutput,
     [],
     undefined,
+    rerunNotExpected,
     {
       siblingWallets: [],
       alternativeListWallets: [
@@ -513,15 +525,26 @@ test("verdictAlternativePicksOf keeps payTo off the public alternative row", asy
   assert.ok(!("payTo" in picks[0]!.alternative));
 });
 
-test("lookupManualListPoliciesBatch throws when database client is missing", async () => {
+test("lookupManualListPoliciesBatch: null DB は名簿なし（NONE）、問い合わせ失敗は投げる", async () => {
   const { __setDbForTests } = await import("@/lib/db/client");
   const prior = process.env.DATABASE_URL;
   delete process.env.DATABASE_URL;
   __setDbForTests(null);
   try {
     const { lookupManualListPoliciesBatch } = await import("@/lib/db/customer-lists");
+    const wallet = "0x0000000000000000000000000000000000000001";
+    const none = await lookupManualListPoliciesBatch(undefined, [wallet]);
+    assert.equal(none.get(wallet.toLowerCase())?.effective, "none");
+
+    __setDbForTests({
+      select: () => ({
+        from: () => ({
+          where: () => Promise.reject(new Error("db read failed")),
+        }),
+      }),
+    } as never);
     await assert.rejects(
-      () => lookupManualListPoliciesBatch(undefined, ["0x0000000000000000000000000000000000000001"]),
+      () => lookupManualListPoliciesBatch(undefined, [wallet]),
       /manual_list_unavailable/,
     );
   } finally {
