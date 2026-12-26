@@ -4,8 +4,9 @@
  * `vet402BeforePaymentHook` returns the function those clients call with the 402 they already
  * parsed. `vet402OnPaymentRequested` returns false when the same check says not to sign.
  * Both post the 402 to `/api/v1/check/presign`. BLOCK aborts. When the caller names the accept
- * it will sign, the row is found by scheme, network, asset, amount and payTo together. It aborts if
- * `terms_match` is false, or if other rows were checked and that one is missing from the answer. `vet402OnPaymentRequested` does not
+ * it will sign, the row is found by payTo plus every other field named (scheme, network, asset and
+ * amount). It aborts if `terms_match` is false, or if other rows were checked and that one is missing
+ * from the answer. `vet402OnPaymentRequested` does not
  * learn which accept the MCP client will sign: the client chooses after the hook returns, and the
  * choice can be a custom selector. The hook returns true for terms only when every accept has
  * `terms_match: true`. A mix is false. Accepts that are all unknown follow `onUnknown`. A read
@@ -13,7 +14,7 @@
  * payment package, and nothing is signed.
  */
 import { beforePayMessage, BEFORE_PAY_MESSAGE_MAX } from "./before-pay.js";
-import { normalizeAccept, sameAddress, SOLANA_MAINNET_NETWORK, TERMS_BASE_NETWORK, } from "./terms-match.js";
+import { normalizeAccept, sameAddress, } from "./terms-match.js";
 import { vet402SkipsResourceLookup } from "./vet402-resource-check.js";
 import { clientIdentityHeaders } from "./user-agent.js";
 const DEFAULT_API = "https://vet402.com/api/v1";
@@ -50,14 +51,9 @@ function resourceUrlOf(paymentRequired) {
 function acceptsOf(body) {
     return Array.isArray(body.accepts) ? body.accepts.filter(isObject) : [];
 }
-function normalizeNetworkLabel(network) {
-    if (network === "base")
-        return TERMS_BASE_NETWORK;
-    if (network === "base-sepolia")
-        return "eip155:84532";
-    if (network === "solana")
-        return SOLANA_MAINNET_NETWORK;
-    return network;
+/** The same network names the SDK reads on a 402, so "base" and "eip155:8453" are one network here too. */
+function canonicalNetwork(network) {
+    return normalizeAccept({ scheme: "", asset: "", amount: "", payTo: "", network })?.network ?? network;
 }
 function evmHex(value) {
     return /^0x[a-fA-F0-9]+$/i.test(value);
@@ -65,67 +61,27 @@ function evmHex(value) {
 function addressEqual(a, b) {
     if (evmHex(a) && evmHex(b))
         return sameAddress(a, b);
-    return /* MUTANT */ a.toLowerCase() === b.toLowerCase();
+    return a === b;
 }
-function acceptsEqual(a, b) {
-    if (a.scheme !== b.scheme)
+function amountOf(raw) {
+    if (typeof raw.amount === "string")
+        return raw.amount;
+    return typeof raw.maxAmountRequired === "string" ? raw.maxAmountRequired : null;
+}
+/** Every field the caller named has to agree with the row. A field the caller left out is not compared. */
+function rowMatchesSelected(row, want) {
+    if (typeof want.payTo !== "string" || typeof row.pay_to !== "string" || !addressEqual(row.pay_to, want.payTo))
         return false;
-    if (normalizeNetworkLabel(a.network) !== normalizeNetworkLabel(b.network))
+    if (typeof want.scheme === "string" && row.scheme !== want.scheme)
         return false;
-    if (!addressEqual(a.asset, b.asset))
-        return false;
-    if (a.amount !== b.amount)
-        return false;
-    if (!addressEqual(a.payTo, b.payTo))
-        return false;
-    return true;
-}
-function selectedToRaw(selected) {
-    const raw = {};
-    if (typeof selected.scheme === "string")
-        raw.scheme = selected.scheme;
-    if (typeof selected.network === "string")
-        raw.network = selected.network;
-    if (typeof selected.asset === "string")
-        raw.asset = selected.asset;
-    if (typeof selected.amount === "string")
-        raw.amount = selected.amount;
-    if (typeof selected.maxAmountRequired === "string")
-        raw.maxAmountRequired = selected.maxAmountRequired;
-    if (typeof selected.payTo === "string")
-        raw.payTo = selected.payTo;
-    return raw;
-}
-function normalizeSelected(selected) {
-    return normalizeAccept(selectedToRaw(selected));
-}
-function presignRowToAccept(row) {
-    return normalizeAccept({
-        scheme: row.scheme,
-        network: row.network,
-        asset: row.asset,
-        amount: row.amount,
-        payTo: row.pay_to,
-    });
-}
-function presignRowMatches(row, want) {
-    const rowAccept = presignRowToAccept(row);
-    return rowAccept !== null && acceptsEqual(rowAccept, want);
-}
-function presignRowsByFields(accepts, want) {
-    return accepts.filter((row) => presignRowMatches(row, want));
-}
-function presignRowsForPayTo(presignAccepts, payTo, network) {
-    const filterNet = typeof network === "string" && network.trim() !== "" ? normalizeNetworkLabel(network.trim()) : null;
-    return presignAccepts.filter((row) => {
-        const rowPayTo = typeof row.pay_to === "string" ? row.pay_to : null;
-        if (rowPayTo === null || !addressEqual(rowPayTo, payTo))
+    if (typeof want.network === "string" && want.network.trim() !== "") {
+        if (typeof row.network !== "string" || canonicalNetwork(row.network) !== canonicalNetwork(want.network.trim()))
             return false;
-        if (filterNet === null)
-            return true;
-        const rowNet = typeof row.network === "string" ? normalizeNetworkLabel(row.network) : null;
-        return rowNet === filterNet;
-    });
+    }
+    if (typeof want.asset === "string" && (typeof row.asset !== "string" || !addressEqual(row.asset, want.asset)))
+        return false;
+    const amount = amountOf(want);
+    return amount === null || amountOf(row) === amount;
 }
 function decisionFromRows(rows) {
     if (rows.length === 0)
@@ -136,35 +92,24 @@ function decisionFromRows(rows) {
     }
     return rows.some((row) => row.terms_match === true) ? undefined : "continue";
 }
-function selectedRequirementsProvided(selected) {
-    return selected !== undefined && selected !== null && typeof selected === "object" && !Array.isArray(selected);
-}
-function decideSelectedRows(body, selected) {
-    const presignAccepts = acceptsOf(body);
-    const normalized = normalizeSelected(selected);
-    let rows = [];
-    if (normalized !== null) {
-        rows = presignRowsByFields(presignAccepts, normalized);
-    }
-    else if (typeof selected.payTo === "string") {
-        rows = presignRowsForPayTo(presignAccepts, selected.payTo, selected.network);
-    }
-    const fromRows = decisionFromRows(rows);
-    if (fromRows !== "continue")
-        return fromRows;
-    const decided = presignAccepts.some((row) => row.terms_match === true || row.terms_match === false);
-    if (decided) {
-        return { abort: true, reason: termsMessage("selected_option_not_checked") };
-    }
-    return "continue";
+function decideSelectedRows(accepts, selected, onUnknown) {
+    const rows = accepts.filter((row) => rowMatchesSelected(row, selected));
+    const found = decisionFromRows(rows);
+    if (found !== "continue")
+        return found;
+    // The chosen row is there but undecided. The caller's rule for unknown options applies to it.
+    if (rows.length > 0 && onUnknown === "allow")
+        return "continue";
+    const decided = accepts.some((row) => row.terms_match === true || row.terms_match === false);
+    return decided ? { abort: true, reason: termsMessage("selected_option_not_checked") } : "continue";
 }
 function decide(body, selected, onUnknown, onLookupError) {
     if (body.recommendation === "BLOCK") {
         return { abort: true, reason: beforePayMessage("BLOCK", firstCode(body.reason_codes, "block")) };
     }
     const accepts = acceptsOf(body);
-    if (selectedRequirementsProvided(selected)) {
-        const picked = decideSelectedRows(body, selected);
+    if (selected !== undefined && selected !== null) {
+        const picked = decideSelectedRows(accepts, selected, onUnknown);
         if (picked !== "continue")
             return picked;
     }

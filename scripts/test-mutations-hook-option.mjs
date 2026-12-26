@@ -18,37 +18,33 @@ const RUN_TIMEOUT_MS = 300_000;
 const MUTATIONS = [
   {
     id: "H01",
-    what: "選んだ物を scheme・network・asset・amount で結ばず payTo だけで presign の行を絞る",
-    find: "  if (normalized !== null) {",
-    replace: "  if (/* MUTANT */ false && normalized !== null) {",
+    what: "選んだ物を payTo だけで結ぶ",
+    find: "accepts.filter((row) => rowMatchesSelected(row, selected))",
+    replace: "accepts.filter((row) => /* MUTANT */ rowMatchesSelected(row, { payTo: selected.payTo }))",
   },
   {
     id: "H02",
     what: "network を比べない",
-    find: "  if (normalizeNetworkLabel(a.network) !== normalizeNetworkLabel(b.network)) return false;",
-    replace: "  if (/* MUTANT */ false && normalizeNetworkLabel(a.network) !== normalizeNetworkLabel(b.network)) return false;",
+    find: 'if (typeof want.network === "string" && want.network.trim() !== "") {',
+    replace: 'if (/* MUTANT */ false && typeof want.network === "string" && want.network.trim() !== "") {',
   },
   {
     id: "H03",
     what: "asset を比べない",
-    find: "  if (!addressEqual(a.asset, b.asset)) return false;",
-    replace: "  if (/* MUTANT */ false && !addressEqual(a.asset, b.asset)) return false;",
+    find: 'if (typeof want.asset === "string" && (',
+    replace: 'if (/* MUTANT */ false && typeof want.asset === "string" && (',
   },
   {
     id: "H04",
     what: "amount を比べない",
-    find: "  if (a.amount !== b.amount) return false;",
-    replace: "  if (/* MUTANT */ false && a.amount !== b.amount) return false;",
+    find: "return amount === null || amountOf(row) === amount;",
+    replace: "return /* MUTANT */ true || amount === null;",
   },
   {
     id: "H05",
     what: "行が無い時に selected_option_not_checked で止めず通す",
-    find: `  if (decided) {
-    return { abort: true, reason: termsMessage("selected_option_not_checked") };
-  }`,
-    replace: `  if (/* MUTANT */ false && decided) {
-    return { abort: true, reason: termsMessage("selected_option_not_checked") };
-  }`,
+    find: 'return decided ? { abort: true',
+    replace: 'return /* MUTANT */ false && decided ? { abort: true',
   },
   {
     id: "H06",
@@ -61,6 +57,12 @@ const MUTATIONS = [
   if (evmHex(a) && evmHex(b)) return sameAddress(a, b);
   return /* MUTANT */ a.toLowerCase() === b.toLowerCase();
 }`,
+  },
+  {
+    id: "H07",
+    what: "短い名前の network を正規形に直さない",
+    find: "return normalizeAccept({ scheme: \"\", asset: \"\", amount: \"\", payTo: \"\", network })?.network ?? network;",
+    replace: "return /* MUTANT */ network;",
   },
 ];
 

@@ -52,13 +52,31 @@ export function decodePaymentRequired(raw: string | null): Record<string, unknow
   }
 }
 
+function samePayee(a: unknown, b: string): boolean {
+  if (typeof a !== "string") return false;
+  return /^0x/i.test(a) && /^0x/i.test(b) ? a.toLowerCase() === b.toLowerCase() : a === b;
+}
+
+function paidAccept(
+  accepts: Record<string, unknown>[],
+  payTo: string | null,
+  network: string | null,
+): Record<string, unknown> | undefined {
+  if (payTo === null) return accepts[0];
+  const samePayTo = accepts.filter((a) => samePayee(a.payTo, payTo));
+  const onNetwork = network === null ? [] : samePayTo.filter((a) => normalizeAccept(a)?.network === network);
+  const fits = onNetwork.length > 0 ? onNetwork : samePayTo.length > 0 ? samePayTo : accepts;
+  const declared = (a: Record<string, unknown>) => JSON.stringify([a.mimeType ?? null, a.outputSchema ?? null]);
+  return fits.every((a) => declared(a) === declared(fits[0]!)) ? fits[0] : undefined;
+}
+
 /**
  * Read the declared media type and output shape from a decoded 402.
  * x402 v2 puts the type on `resource.mimeType`. v1 puts it on each accept as `mimeType` and the
  * shape on `outputSchema.output`. The Bazaar extension can carry the shape on
  * `extensions.bazaar.schema.properties.output` or `extensions.bazaar.info.output.schema`.
- * `payTo` picks the accept that was paid when there is more than one. `network` picks it among
- * accepts that share that payTo. A network that no such accept names falls back to payTo alone.
+ * `payTo` picks the accept that was paid when there is more than one, and `network` picks it among
+ * accepts that share that payTo. When several still fit and they declare different outputs, none is used.
  */
 export function readDeclaredOutput(
   challenge: Record<string, unknown> | null,
@@ -67,9 +85,7 @@ export function readDeclaredOutput(
 ): DeclaredOutput {
   if (challenge === null) return { mimeType: null, outputSchema: null };
   const accepts = Array.isArray(challenge.accepts) ? challenge.accepts.filter(isObject) : [];
-  const samePayTo =
-    payTo === null ? [] : accepts.filter((a) => typeof a.payTo === "string" && a.payTo.toLowerCase() === payTo.toLowerCase());
-  const paid = samePayTo.find((a) => network !== null && normalizeAccept(a)?.network === network) ?? samePayTo[0] ?? accepts[0];
+  const paid = paidAccept(accepts, payTo, network);
   let mimeType: string | null = null;
   const resource = challenge.resource;
   if (isObject(resource) && typeof resource.mimeType === "string" && resource.mimeType.trim() !== "") mimeType = resource.mimeType.trim();

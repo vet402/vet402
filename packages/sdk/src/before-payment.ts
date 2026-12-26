@@ -4,8 +4,9 @@
  * `vet402BeforePaymentHook` returns the function those clients call with the 402 they already
  * parsed. `vet402OnPaymentRequested` returns false when the same check says not to sign.
  * Both post the 402 to `/api/v1/check/presign`. BLOCK aborts. When the caller names the accept
- * it will sign, the row is found by scheme, network, asset, amount and payTo together. It aborts if
- * `terms_match` is false, or if other rows were checked and that one is missing from the answer. `vet402OnPaymentRequested` does not
+ * it will sign, the row is found by payTo plus every other field named (scheme, network, asset and
+ * amount). It aborts if `terms_match` is false, or if other rows were checked and that one is missing
+ * from the answer. `vet402OnPaymentRequested` does not
  * learn which accept the MCP client will sign: the client chooses after the hook returns, and the
  * choice can be a custom selector. The hook returns true for terms only when every accept has
  * `terms_match: true`. A mix is false. Accepts that are all unknown follow `onUnknown`. A read
@@ -16,9 +17,6 @@ import { beforePayMessage, BEFORE_PAY_MESSAGE_MAX } from "./before-pay.js";
 import {
   normalizeAccept,
   sameAddress,
-  SOLANA_MAINNET_NETWORK,
-  TERMS_BASE_NETWORK,
-  type TermsAccept,
 } from "./terms-match.js";
 import { vet402SkipsResourceLookup } from "./vet402-resource-check.js";
 import { clientIdentityHeaders } from "./user-agent.js";
@@ -94,11 +92,9 @@ function acceptsOf(body: Record<string, unknown>): Record<string, unknown>[] {
   return Array.isArray(body.accepts) ? body.accepts.filter(isObject) : [];
 }
 
-function normalizeNetworkLabel(network: string): string {
-  if (network === "base") return TERMS_BASE_NETWORK;
-  if (network === "base-sepolia") return "eip155:84532";
-  if (network === "solana") return SOLANA_MAINNET_NETWORK;
-  return network;
+/** The same network names the SDK reads on a 402, so "base" and "eip155:8453" are one network here too. */
+function canonicalNetwork(network: string): string {
+  return normalizeAccept({ scheme: "", asset: "", amount: "", payTo: "", network })?.network ?? network;
 }
 
 function evmHex(value: string): boolean {
@@ -110,63 +106,21 @@ function addressEqual(a: string, b: string): boolean {
   return a === b;
 }
 
-function acceptsEqual(a: TermsAccept, b: TermsAccept): boolean {
-  if (a.scheme !== b.scheme) return false;
-  if (normalizeNetworkLabel(a.network) !== normalizeNetworkLabel(b.network)) return false;
-  if (!addressEqual(a.asset, b.asset)) return false;
-  if (a.amount !== b.amount) return false;
-  if (!addressEqual(a.payTo, b.payTo)) return false;
-  return true;
+function amountOf(raw: Record<string, unknown>): string | null {
+  if (typeof raw.amount === "string") return raw.amount;
+  return typeof raw.maxAmountRequired === "string" ? raw.maxAmountRequired : null;
 }
 
-function selectedToRaw(selected: Vet402BeforePaymentSelectedRequirements): Record<string, unknown> {
-  const raw: Record<string, unknown> = {};
-  if (typeof selected.scheme === "string") raw.scheme = selected.scheme;
-  if (typeof selected.network === "string") raw.network = selected.network;
-  if (typeof selected.asset === "string") raw.asset = selected.asset;
-  if (typeof selected.amount === "string") raw.amount = selected.amount;
-  if (typeof selected.maxAmountRequired === "string") raw.maxAmountRequired = selected.maxAmountRequired;
-  if (typeof selected.payTo === "string") raw.payTo = selected.payTo;
-  return raw;
-}
-
-function normalizeSelected(selected: Vet402BeforePaymentSelectedRequirements): TermsAccept | null {
-  return normalizeAccept(selectedToRaw(selected));
-}
-
-function presignRowToAccept(row: Record<string, unknown>): TermsAccept | null {
-  return normalizeAccept({
-    scheme: row.scheme,
-    network: row.network,
-    asset: row.asset,
-    amount: row.amount,
-    payTo: row.pay_to,
-  });
-}
-
-function presignRowMatches(row: Record<string, unknown>, want: TermsAccept): boolean {
-  const rowAccept = presignRowToAccept(row);
-  return rowAccept !== null && acceptsEqual(rowAccept, want);
-}
-
-function presignRowsByFields(accepts: Record<string, unknown>[], want: TermsAccept): Record<string, unknown>[] {
-  return accepts.filter((row) => presignRowMatches(row, want));
-}
-
-function presignRowsForPayTo(
-  presignAccepts: Record<string, unknown>[],
-  payTo: string,
-  network: string | null | undefined,
-): Record<string, unknown>[] {
-  const filterNet =
-    typeof network === "string" && network.trim() !== "" ? normalizeNetworkLabel(network.trim()) : null;
-  return presignAccepts.filter((row) => {
-    const rowPayTo = typeof row.pay_to === "string" ? row.pay_to : null;
-    if (rowPayTo === null || !addressEqual(rowPayTo, payTo)) return false;
-    if (filterNet === null) return true;
-    const rowNet = typeof row.network === "string" ? normalizeNetworkLabel(row.network) : null;
-    return rowNet === filterNet;
-  });
+/** Every field the caller named has to agree with the row. A field the caller left out is not compared. */
+function rowMatchesSelected(row: Record<string, unknown>, want: Record<string, unknown>): boolean {
+  if (typeof want.payTo !== "string" || typeof row.pay_to !== "string" || !addressEqual(row.pay_to, want.payTo)) return false;
+  if (typeof want.scheme === "string" && row.scheme !== want.scheme) return false;
+  if (typeof want.network === "string" && want.network.trim() !== "") {
+    if (typeof row.network !== "string" || canonicalNetwork(row.network) !== canonicalNetwork(want.network.trim())) return false;
+  }
+  if (typeof want.asset === "string" && (typeof row.asset !== "string" || !addressEqual(row.asset, want.asset))) return false;
+  const amount = amountOf(want);
+  return amount === null || amountOf(row) === amount;
 }
 
 function decisionFromRows(rows: Record<string, unknown>[]): Vet402BeforePaymentDecision | undefined | "continue" {
@@ -178,32 +132,18 @@ function decisionFromRows(rows: Record<string, unknown>[]): Vet402BeforePaymentD
   return rows.some((row) => row.terms_match === true) ? undefined : "continue";
 }
 
-function selectedRequirementsProvided(selected: Vet402BeforePaymentSelectedRequirements | null | undefined): selected is Vet402BeforePaymentSelectedRequirements {
-  return selected !== undefined && selected !== null && typeof selected === "object" && !Array.isArray(selected);
-}
-
 function decideSelectedRows(
-  body: Record<string, unknown>,
-  selected: Vet402BeforePaymentSelectedRequirements,
+  accepts: Record<string, unknown>[],
+  selected: Record<string, unknown>,
+  onUnknown: Vet402PaymentPolicy,
 ): Vet402BeforePaymentDecision | undefined | "continue" {
-  const presignAccepts = acceptsOf(body);
-  const normalized = normalizeSelected(selected);
-
-  let rows: Record<string, unknown>[] = [];
-  if (normalized !== null) {
-    rows = presignRowsByFields(presignAccepts, normalized);
-  } else if (typeof selected.payTo === "string") {
-    rows = presignRowsForPayTo(presignAccepts, selected.payTo, selected.network);
-  }
-
-  const fromRows = decisionFromRows(rows);
-  if (fromRows !== "continue") return fromRows;
-
-  const decided = presignAccepts.some((row) => row.terms_match === true || row.terms_match === false);
-  if (decided) {
-    return { abort: true, reason: termsMessage("selected_option_not_checked") };
-  }
-  return "continue";
+  const rows = accepts.filter((row) => rowMatchesSelected(row, selected));
+  const found = decisionFromRows(rows);
+  if (found !== "continue") return found;
+  // The chosen row is there but undecided. The caller's rule for unknown options applies to it.
+  if (rows.length > 0 && onUnknown === "allow") return "continue";
+  const decided = accepts.some((row) => row.terms_match === true || row.terms_match === false);
+  return decided ? { abort: true, reason: termsMessage("selected_option_not_checked") } : "continue";
 }
 
 function decide(
@@ -216,8 +156,8 @@ function decide(
     return { abort: true, reason: beforePayMessage("BLOCK", firstCode(body.reason_codes, "block")) };
   }
   const accepts = acceptsOf(body);
-  if (selectedRequirementsProvided(selected)) {
-    const picked = decideSelectedRows(body, selected);
+  if (selected !== undefined && selected !== null) {
+    const picked = decideSelectedRows(accepts, selected as Record<string, unknown>, onUnknown);
     if (picked !== "continue") return picked;
   } else if (accepts.length > 0 && !accepts.every((row) => row.terms_match === true)) {
     const decided = accepts.some((row) => row.terms_match === true || row.terms_match === false);

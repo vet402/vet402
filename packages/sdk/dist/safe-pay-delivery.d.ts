@@ -23,8 +23,8 @@ export declare function decodePaymentRequired(raw: string | null): Record<string
  * x402 v2 puts the type on `resource.mimeType`. v1 puts it on each accept as `mimeType` and the
  * shape on `outputSchema.output`. The Bazaar extension can carry the shape on
  * `extensions.bazaar.schema.properties.output` or `extensions.bazaar.info.output.schema`.
- * `payTo` picks the accept that was paid when there is more than one. `network` picks it among
- * accepts that share that payTo. A network that no such accept names falls back to payTo alone.
+ * `payTo` picks the accept that was paid when there is more than one, and `network` picks it among
+ * accepts that share that payTo. When several still fit and they declare different outputs, none is used.
  */
 export declare function readDeclaredOutput(challenge: Record<string, unknown> | null, payTo?: string | null, network?: string | null): DeclaredOutput;
 /** True when the answer's Content-Type matches the declared type. `*` wildcards are honoured. */

@@ -4,7 +4,7 @@
 
 - `vet402BeforePaymentHook` and `vet402OnPaymentRequested` accept optional `apiKey` and send `Authorization: Bearer …` on `POST /api/v1/check/presign` only. When `apiKey` is set and `selectedRequirements.network` is set, they add `selected_network` to the JSON body for usage counting only. The presign verdict is unchanged.
 - The payment hook now checks the option the client chose. Before, it checked the first option with the same payTo, so a seller with one address on many networks could be stopped or passed on the wrong option.
-- `safePay` reads the declared media type and output shape from the option that was paid when several options share one payTo. `readDeclaredOutput` takes an optional third argument, the network.
+- `safePay` reads the declared media type and output shape from the option that was paid when several options share one payTo. When that still leaves options with different declarations, it uses none of them. `readDeclaredOutput` takes an optional third argument, the network.
 
 ## 0.14.0
 

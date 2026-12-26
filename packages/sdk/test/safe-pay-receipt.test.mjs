@@ -159,7 +159,15 @@ test("readDeclaredOutput reads the accept of the paid network when accepts share
   const two = { accepts: [row("eip155:8453", "object"), row("eip155:42220", "array")] };
   assert.deepEqual(readDeclaredOutput(two, "0xa", "eip155:42220").outputSchema, { type: "array" });
   assert.deepEqual(readDeclaredOutput(two, "0xa", "eip155:8453").outputSchema, { type: "object" });
-  assert.deepEqual(readDeclaredOutput(two, "0xa", "eip155:1").outputSchema, { type: "object" });
+  assert.equal(readDeclaredOutput(two, "0xa", "eip155:1").outputSchema, null, "none fits, so no other option's shape is used");
+  const same = { accepts: [row("eip155:8453", "object"), row("eip155:42220", "object")] };
+  assert.deepEqual(readDeclaredOutput(same, "0xa", "eip155:1").outputSchema, { type: "object" });
+  const twoTokens = { accepts: [row("eip155:42220", "object"), { ...row("eip155:42220", "array"), asset: "0x2" }] };
+  assert.equal(readDeclaredOutput(twoTokens, "0xa", "eip155:42220").outputSchema, null);
+  const v1Types = { accepts: [{ ...row("eip155:8453", "object"), mimeType: "text/csv" }, { ...row("eip155:42220", "object"), mimeType: "application/json" }] };
+  assert.equal(readDeclaredOutput(v1Types, "0xa", "eip155:1").mimeType, null);
+  const solana = { accepts: [{ ...row("solana", "object"), payTo: "AbC" }, { ...row("solana", "array"), payTo: "Abc" }] };
+  assert.deepEqual(readDeclaredOutput(solana, "Abc").outputSchema, { type: "array" });
 });
 
 test("D3 readDeclaredOutput reads v2 resource.mimeType, v1 accept fields and the Bazaar schema", () => {

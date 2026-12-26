@@ -683,3 +683,53 @@ test("hook-option: a wrong presign index falls back to fields and mismatched row
   });
   assert.equal(out?.abort, true);
 });
+
+function optionAnswer(accepts, extra = {}) {
+  return presign({ recommendation: "ALLOW", not_in_catalog: false, accepts, ...extra }).fetchImpl;
+}
+
+test("hook-option: a choice named by some fields is compared on every field it names", async () => {
+  const { vet402BeforePaymentHook } = await hooks();
+  const usdc = { scheme: "exact", network: CELO_NET, asset: USDC_CELO, amount: "10000", pay_to: PAY_TO, terms_match: true, reason_codes: [] };
+  const other = { ...usdc, asset: USDC_BASE, terms_match: false, reason_codes: ["price_unverified"] };
+  const ask = (accepts, selectedRequirements) =>
+    vet402BeforePaymentHook({ apiBase: API, fetch: optionAnswer(accepts) })({ paymentRequired: challenge(), selectedRequirements });
+  assert.equal(await ask([usdc, other], { payTo: PAY_TO, asset: USDC_CELO }), undefined);
+  assert.match((await ask([usdc], { payTo: PAY_TO, network: CELO_NET, asset: USDC_BASE, amount: "20000" })).reason, /selected_option_not_checked/);
+  assert.match((await ask([usdc], { payTo: PAY_TO, amount: "20000" })).reason, /selected_option_not_checked/);
+  assert.match((await ask([usdc], { payTo: PAY_TO, scheme: "upto" })).reason, /selected_option_not_checked/);
+});
+
+test("hook-option: a row that carries maxAmountRequired is the same option", async () => {
+  const { vet402BeforePaymentHook } = await hooks();
+  const row = { scheme: "exact", network: BASE_NET, asset: USDC_BASE, maxAmountRequired: "10000", pay_to: PAY_TO, terms_match: true, reason_codes: [] };
+  const out = await vet402BeforePaymentHook({ apiBase: API, fetch: optionAnswer([row]) })({
+    paymentRequired: challenge(),
+    selectedRequirements: { scheme: "exact", network: "base", asset: USDC_BASE, maxAmountRequired: "10000", payTo: PAY_TO },
+  });
+  assert.equal(out, undefined);
+});
+
+test("hook-option: an undecided choice follows onUnknown even when other rows were decided", async () => {
+  const { vet402BeforePaymentHook } = await hooks();
+  const rows = [
+    { scheme: "exact", network: BASE_NET, asset: USDC_BASE, amount: "10000", pay_to: PAY_TO, terms_match: false, reason_codes: ["payee_mismatch"] },
+    { scheme: "exact", network: CELO_NET, asset: USDC_CELO, amount: "10000", pay_to: PAY_TO, terms_match: null, reason_codes: [] },
+  ];
+  const ask = (onUnknown) =>
+    vet402BeforePaymentHook({ apiBase: API, fetch: optionAnswer(rows), onUnknown })({
+      paymentRequired: challenge(),
+      selectedRequirements: selectedAccept({ network: CELO_NET, asset: USDC_CELO, amount: "10000", payTo: PAY_TO }),
+    });
+  assert.equal(await ask("allow"), undefined);
+  assert.match((await ask("refuse")).reason, /selected_option_not_checked/);
+});
+
+test("hook-option: a choice that is not an object does not throw and is not passed", async () => {
+  const { vet402BeforePaymentHook } = await hooks();
+  const row = { scheme: "exact", network: BASE_NET, asset: USDC_BASE, amount: "10000", pay_to: PAY_TO, terms_match: true, reason_codes: [] };
+  for (const selectedRequirements of [1, [], {}, "x"]) {
+    const out = await vet402BeforePaymentHook({ apiBase: API, fetch: optionAnswer([row]) })({ paymentRequired: challenge(), selectedRequirements });
+    assert.match(out.reason, /selected_option_not_checked/);
+  }
+});
