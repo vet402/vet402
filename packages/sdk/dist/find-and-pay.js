@@ -29,30 +29,14 @@ import { clientIdentityHeaders } from "./user-agent.js";
 export const DEFAULT_FIND_AND_PAY_MAX_CANDIDATES = 2;
 const USDC_UNITS = 1_000_000;
 const MAX_CANDIDATES_CAP = 10;
-const JOB_IN_FLIGHT_URL = "\0find_and_pay_job_in_flight\0";
-function jobInFlightRecord() {
-    return {
-        url: JOB_IN_FLIGHT_URL,
-        nonce: null,
-        txHash: null,
-        outcome: "unknown",
-        responseStatus: null,
-        contentType: null,
-        deliveryReason: null,
-    };
-}
-function isJobInFlightRecord(record) {
-    return record.url === JOB_IN_FLIGHT_URL;
-}
+/** Jobs running now, per store. Kept in memory only, so a crash leaves nothing behind. */
+const jobsInFlight = new WeakMap();
 export function createFindAndPaySignatureStore() {
     const map = new Map();
     return {
         get: (key) => map.get(key),
         put: (key, record) => {
             map.set(key, record);
-        },
-        delete: (key) => {
-            map.delete(key);
         },
     };
 }
@@ -274,16 +258,12 @@ export async function findAndPay(source, init, options) {
     const open = store.get(job);
     if (open)
         return held(open, [], 0, []);
-    const jobFlightClaimable = typeof store.delete === "function";
-    if (jobFlightClaimable)
-        store.put(job, jobInFlightRecord());
-    const clearJobFlight = () => {
-        if (!jobFlightClaimable)
-            return;
-        const cur = store.get(job);
-        if (cur !== undefined && isJobInFlightRecord(cur))
-            store.delete(job);
-    };
+    // The same job started twice at once: the second call stops here and has signed nothing.
+    const running = jobsInFlight.get(store) ?? new Set();
+    if (running.has(job))
+        return blank("refused", ["same_job_in_progress"]);
+    running.add(job);
+    jobsInFlight.set(store, running);
     try {
         let found;
         try {
@@ -432,6 +412,6 @@ export async function findAndPay(source, init, options) {
         return { ...blank("refused", extra), spentUsd: spentMicros / USDC_UNITS };
     }
     finally {
-        clearJobFlight();
+        running.delete(job);
     }
 }

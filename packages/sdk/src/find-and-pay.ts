@@ -102,26 +102,10 @@ export type FindAndPaySignedRecord = {
 export type FindAndPaySignatureStore = {
   get(key: string): FindAndPaySignedRecord | undefined;
   put(key: string, record: FindAndPaySignedRecord): void;
-  delete?(key: string): void;
 };
 
-const JOB_IN_FLIGHT_URL = "\0find_and_pay_job_in_flight\0";
-
-function jobInFlightRecord(): FindAndPaySignedRecord {
-  return {
-    url: JOB_IN_FLIGHT_URL,
-    nonce: null,
-    txHash: null,
-    outcome: "unknown",
-    responseStatus: null,
-    contentType: null,
-    deliveryReason: null,
-  };
-}
-
-function isJobInFlightRecord(record: FindAndPaySignedRecord): boolean {
-  return record.url === JOB_IN_FLIGHT_URL;
-}
+/** Jobs running now, per store. Kept in memory only, so a crash leaves nothing behind. */
+const jobsInFlight = new WeakMap<FindAndPaySignatureStore, Set<string>>();
 
 export function createFindAndPaySignatureStore(): FindAndPaySignatureStore {
   const map = new Map<string, FindAndPaySignedRecord>();
@@ -129,9 +113,6 @@ export function createFindAndPaySignatureStore(): FindAndPaySignatureStore {
     get: (key) => map.get(key),
     put: (key, record) => {
       map.set(key, record);
-    },
-    delete: (key) => {
-      map.delete(key);
     },
   };
 }
@@ -420,13 +401,11 @@ export async function findAndPay(
   const open = store.get(job);
   if (open) return held(open, [], 0, []);
 
-  const jobFlightClaimable = typeof store.delete === "function";
-  if (jobFlightClaimable) store.put(job, jobInFlightRecord());
-  const clearJobFlight = (): void => {
-    if (!jobFlightClaimable) return;
-    const cur = store.get(job);
-    if (cur !== undefined && isJobInFlightRecord(cur)) store.delete!(job);
-  };
+  // The same job started twice at once: the second call stops here and has signed nothing.
+  const running = jobsInFlight.get(store) ?? new Set<string>();
+  if (running.has(job)) return blank("refused", ["same_job_in_progress"]);
+  running.add(job);
+  jobsInFlight.set(store, running);
   try {
   let found: Response;
   try {
@@ -573,6 +552,6 @@ export async function findAndPay(
   // A signature or an earlier payment returns inside the loop, so nothing was signed here.
   return { ...blank("refused", extra), spentUsd: spentMicros / USDC_UNITS };
   } finally {
-    clearJobFlight();
+    running.delete(job);
   }
 }

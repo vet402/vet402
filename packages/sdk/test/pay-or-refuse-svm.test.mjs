@@ -13,6 +13,9 @@ import "./_fresh-guard.mjs";
 import { resetPaymentGuardForTests } from "../dist/payment-guard.js";
 import test from "node:test";
 import assert from "node:assert/strict";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { Keypair, PublicKey, VersionedTransaction, TransactionMessage, ComputeBudgetProgram } from "@solana/web3.js";
 import { createSplTokenLite, TOKEN_PROGRAM_ADDRESS } from "../dist/spl-token-lite.js";
 import * as sdk from "../dist/index.js";
@@ -847,4 +850,54 @@ test("S39 Solana: 本文が切れた・空の答えは払った事を言い、�
     assert.equal((await payOrRefuse(svmInput(w, h))).status, "refused");
     assert.equal(state.sentTxs.length, 1);
   }
+});
+
+// ---------- S12: 答えを渡し終えるまで止め、渡したら次の購入ができる ----------
+for (const withLedger of [false, true]) {
+  test(`S12 holdUntilAcknowledged（台帳 ${withLedger ? "あり" : "なし"}）: 渡すまで 2 回目を止め、memo で確認したら払える`, async () => {
+    resetPaymentGuardForTests();
+    const dir = mkdtempSync(join(tmpdir(), "svm-ack-"));
+    try {
+      const w = watchedSvmAccount();
+      const h = harness({
+        rpc: async (_u, init) => {
+          const req = JSON.parse(init.body);
+          const result =
+            req.method === "getLatestBlockhash"
+              ? { context: { slot: 1 }, value: { blockhash: BLOCKHASH, lastValidBlockHeight: 100 } }
+              : null;
+          return { ok: true, status: 200, json: async () => ({ jsonrpc: "2.0", id: req.id, result }), headers: new Map() };
+        },
+      });
+      const spendLedger = withLedger ? sdk.createFileSpendLedger({ dir }) : undefined;
+      const pay = () => payOrRefuse(svmInput(w, h, { holdUntilAcknowledged: true, ...(spendLedger ? { spendLedger } : {}) }));
+      const first = await pay();
+      assert.equal(first.status, "paid", first.decision.reason_codes.join(","));
+      const second = await pay();
+      assert.equal(second.status, "refused", "渡す前の 2 回目");
+      assert.equal(w.signedTxs.length, 1);
+      assert.equal(await sdk.acknowledgePayment({ nonce: "another-memo", spendLedger }), false);
+      assert.equal((await pay()).status, "refused", "別の印では外れない");
+      assert.equal(await sdk.acknowledgePayment({ nonce: first.nonce, spendLedger }), true);
+      const third = await pay();
+      assert.equal(third.status, "paid", third.decision.reason_codes.join(","));
+      assert.equal(w.signedTxs.length, 2);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+      resetPaymentGuardForTests();
+    }
+  });
+}
+
+test("S12b 名前を付けた仕事は、渡した後も同じ名前で 2 回払わない", async () => {
+  resetPaymentGuardForTests();
+  const w = watchedSvmAccount();
+  const h = harness();
+  const pay = () => payOrRefuse(svmInput(w, h, { holdUntilAcknowledged: true, idempotencyKey: "order-1" }));
+  const first = await pay();
+  assert.equal(first.status, "paid", first.decision.reason_codes.join(","));
+  await sdk.acknowledgePayment({ nonce: first.nonce });
+  assert.notEqual((await pay()).status, "paid");
+  assert.equal(w.signedTxs.length, 1);
+  resetPaymentGuardForTests();
 });

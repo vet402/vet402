@@ -459,7 +459,6 @@ async function acquireStoreLock(store: string): Promise<LockHeld> {
     if (created.ok) return created.held;
     if (created.fatal) throw new StoreLockError(created.message);
     const owner = lockOwner(lockPath, fs);
-    if (owner === "foreign" || owner === "unknown") throw new StoreLockError("store_unreadable");
     if (owner === "dead") reclaimDeadLock(lockPath, fs);
     if (Date.now() - started >= LOCK_LIMIT_MS) throw new StoreLockError("store_unreadable");
     const remaining = LOCK_LIMIT_MS - (Date.now() - started);

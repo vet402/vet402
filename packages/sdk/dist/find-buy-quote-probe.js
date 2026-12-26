@@ -21,7 +21,6 @@ function parseAccept(row) {
     return { scheme: String(row.scheme ?? "exact"), network, amount, asset, payTo, ...(extra === undefined ? {} : { extra }) };
 }
 function selectBaseUsdc(accepts) {
-    let fallback = null;
     for (const row of accepts) {
         const a = parseAccept(row);
         if (!a)
@@ -30,13 +29,10 @@ function selectBaseUsdc(accepts) {
         const onBase = network === BASE.network && a.asset.toLowerCase() === BASE.asset.toLowerCase();
         if (!onBase)
             continue;
-        const picked = { ...a, network };
         if (a.scheme === "exact")
-            return picked;
-        if (fallback === null)
-            fallback = picked;
+            return { ...a, network };
     }
-    return fallback;
+    return null;
 }
 function decodeChallenge(raw) {
     try {

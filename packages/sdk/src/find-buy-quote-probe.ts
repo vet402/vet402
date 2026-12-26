@@ -23,18 +23,15 @@ function parseAccept(row: unknown): X402Accept | null {
 }
 
 function selectBaseUsdc(accepts: unknown[]): X402Accept | null {
-  let fallback: X402Accept | null = null;
   for (const row of accepts) {
     const a = parseAccept(row);
     if (!a) continue;
     const network = canonicalListingNetwork(a.network);
     const onBase = network === BASE.network && a.asset.toLowerCase() === BASE.asset.toLowerCase();
     if (!onBase) continue;
-    const picked = { ...a, network };
-    if (a.scheme === "exact") return picked;
-    if (fallback === null) fallback = picked;
+    if (a.scheme === "exact") return { ...a, network };
   }
-  return fallback;
+  return null;
 }
 
 function decodeChallenge(raw: string): { accept: X402Accept } | null {

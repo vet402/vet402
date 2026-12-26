@@ -81,6 +81,8 @@ type LiveRow = {
   atMs: number;
   record: SafePayJournalRecord | null;
   svm: SvmLive | null;
+  /** A delivered Solana payment that waits for {@link acknowledgeLiveByNonce}. Solana rows have no journal record to carry this. */
+  svmAnswerPending: boolean;
   settled: boolean;
   ledgerRowId: string | null;
   ledgerNotices: string[];
@@ -611,6 +613,7 @@ export async function claimPayment(ctx: GuardContext): Promise<{ earlier: Earlie
     atMs: Date.now(),
     record: null,
     svm: null,
+    svmAnswerPending: false,
     settled: false,
     ledgerRowId: null,
     ledgerNotices: [],
@@ -712,6 +715,8 @@ export async function claimPayment(ctx: GuardContext): Promise<{ earlier: Earlie
       );
       row.inFlight = false;
       row.settled = true;
+      // A named job stays remembered after the answer is delivered, so only an unnamed one waits to be cleared.
+      row.svmAnswerPending = holdAck && !ctx.named && row.svm !== null;
       if (!holdAck && !ctx.named) live.delete(memoryKey(ctx));
     },
     hold: async ({ settled, txHash }) => {
@@ -857,13 +862,13 @@ export function findEarlierPayment(query: EarlierPaymentQuery): Promise<EarlierP
 /** Not the key of any row in memory, so only the journal is read. */
 const NO_MEMORY = "";
 
-/** Clears in-process memory for a payment whose answer was acknowledged (by authorization nonce). */
+/** Clears in-process memory for a payment whose answer was acknowledged (by authorization nonce, or by memo on Solana). */
 export function acknowledgeLiveByNonce(nonce: string): boolean {
   let cleared = false;
   for (const [key, row] of live) {
-    if (row.record?.answerPending !== true) continue;
-    const mark = row.record.nonce;
-    if (mark !== nonce && row.svm?.memo !== nonce) continue;
+    const evm = row.record?.answerPending === true && row.record.nonce === nonce;
+    const svm = row.svmAnswerPending && row.svm?.memo === nonce;
+    if (!evm && !svm) continue;
     live.delete(key);
     cleared = true;
   }

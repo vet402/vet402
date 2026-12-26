@@ -820,21 +820,8 @@ async function decideAndPay(input, facts) {
             }
             if (response.status === 404 && isPlainObject(body) && body.error === "not_found") {
                 const hostKnown = body.host_known;
-                const hostSellers = body.host_sellers;
                 if (hostKnown === true) {
-                    const sellers = typeof hostSellers === "number" && Number.isInteger(hostSellers) && hostSellers > 0 ? hostSellers : null;
-                    if (sellers === null) {
-                        return refuse(["resource_unresolved_host_known", "evidence_unavailable"], "decision");
-                    }
-                    if (sellers > 1) {
-                        if (!resourceUnlisted) {
-                            return refuse(["evidence_unavailable"], "decision");
-                        }
-                        uncatalogued = true;
-                    }
-                    else {
-                        return refuse(["resource_unresolved_host_known", "evidence_unavailable"], "decision");
-                    }
+                    return refuse(["resource_unresolved_host_known", "evidence_unavailable"], "decision");
                 }
                 else if (hostKnown !== false || !resourceUnlisted) {
                     return refuse(["evidence_unavailable"], "decision");

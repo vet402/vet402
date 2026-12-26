@@ -305,27 +305,16 @@ async function payIfTrustedCore(input, notes) {
             // 2026-09-29 監査 7 周目＋独立レビュー: 404 の host_known は「同じホスト（サブドメインを含めない）に掲載中の
             // 出品がある」、host_sellers はその受取人の人数。
             //   - host_known: true・受取人 1 人以下 → その売り手の掲載の別の書き方かもしれない。払わない
-            //   - host_known: true・受取人 2 人以上（共有ホスト）→ resource_unresolved（判定なし）。既定はカタログ外と同じ
+            //   - host_known: true・受取人 2 人以上（共有ホスト）→ どの売り手の URL か分からない。払わない（SDK の payOrRefuse も同じ）
             //   - host_known: false → カタログ外（取り下げ済みの出品だけのホストもここ）
             //   - それ以外（理由の分からない 404・URL が掲載に結べたのに 404）→ 払わない
             const hostKnown = body?.host_known;
             const hostSellers = body?.host_sellers;
             if (hostKnown === true) {
-                const sellers = typeof hostSellers === "number" && Number.isInteger(hostSellers) && hostSellers > 0 ? hostSellers : null;
-                if (sellers === null) {
-                    return refuse(measure(body), ["resource_unresolved_host_known", "evidence_unavailable"], "The decision answered 404, but vet402 has live listings on this URL's host while the seller count was unknown, so this is not treated as unlisted.");
-                }
-                if (sellers > 1) {
-                    if (!resourceUnlisted) {
-                        return refuse(measure(body), ["evidence_unavailable"], "The decision answered 404 without saying why (host_known was not false, or the URL resolved to a listing), " +
-                            "so this cannot be told apart from a listed resource under another id — no answer is not an ALLOW.");
-                    }
-                    uncatalogued = true;
-                }
-                else {
-                    return refuse(measure(body), ["resource_unresolved_host_known", "evidence_unavailable"], "The decision answered 404, but vet402 has a live listing on this URL's host, so it may be another spelling of a listed URL. " +
-                        "Not treated as an unlisted seller. Resolve the URL with /api/v1/resolve and pay the listed URL.");
-                }
+                const sellers = typeof hostSellers === "number" && Number.isInteger(hostSellers) && hostSellers > 0 ? hostSellers : 1;
+                const who = sellers === 1 ? "one seller" : `${sellers} sellers`;
+                return refuse(measure(body), ["resource_unresolved_host_known", "evidence_unavailable"], `The decision answered 404, but vet402 has live listings from ${who} on this URL's host, so it may be another spelling of a listed URL. ` +
+                    "Not treated as an unlisted seller. Resolve the URL with /api/v1/resolve and pay the listed URL.");
             }
             else if (hostKnown !== false || !resourceUnlisted) {
                 return refuse(measure(body), ["evidence_unavailable"], "The decision answered 404 without saying why (host_known was not false, or the URL resolved to a listing), " +
@@ -428,14 +417,10 @@ async function payIfTrustedCore(input, notes) {
     let paid;
     try {
         const { payOrRefuse } = await import("@vet402/sdk");
-        const maxTxUsd = input.maxPerTxUsd ?? input.policy?.maxPerTxUsd;
-        const amountForSdk = typeof input.amountUsd === "number" && typeof maxTxUsd === "number"
-            ? Math.min(input.amountUsd, maxTxUsd)
-            : input.amountUsd;
         const payOrRefuseInput = {
             payee: input.payee,
             resource,
-            amountUsd: amountForSdk,
+            amountUsd: input.amountUsd,
             ...payer,
             fetch: fetchFn,
             method: input.method,

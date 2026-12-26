@@ -9,7 +9,6 @@ import {
   emptySpendLedgerFile,
 } from "../dist/spend-ledger.js";
 import { ledgerRowMatchesPaymentMark } from "../dist/payment-mark.js";
-import { acknowledgeLiveByNonce, resetPaymentGuardForTests } from "../dist/payment-guard.js";
 import { deliveryRateOf } from "../dist/delivery-rate.js";
 import { probeSellerQuote402 } from "../dist/find-buy-quote-probe.js";
 import { canonicalListingNetwork, sameAddress } from "../dist/terms-match.js";
@@ -100,6 +99,9 @@ test("Q2 quote probe prefers exact over non-exact accept on Base USDC", async ()
   const r = await probeSellerQuote402("https://seller.example/p", fetchFn, 2000);
   assert.equal(r.ok, true);
   if (r.ok) assert.equal(r.accept.scheme, "exact");
+  const only = Buffer.from(JSON.stringify({ accepts: [other] })).toString("base64");
+  const none = await probeSellerQuote402("https://seller.example/p", async () => new Response("", { status: 402, headers: { "payment-required": only } }), 2000);
+  assert.equal(none.ok, false);
 });
 
 test("H1 approval hold expires at server approvalExpiresAt capped at 25m", () => {
@@ -133,8 +135,15 @@ test("H1 approval hold expires at server approvalExpiresAt capped at 25m", () =>
   assert.equal(approvalHoldExpiresAtMs(row), at + 15 * 60 * 1000);
 });
 
-test("URL host check rejects https loopback sellers", () => {
-  assert.throws(() => assertHttpsSellerResource("https://127.0.0.1/path"), /invalid_url/);
+test("seller URL check: one rule for https and http hosts", () => {
+  for (const url of [
+    "https://10.0.0.5/p", "https://172.16.0.1/p", "https://192.168.1.2/p", "https://169.254.1.1/p", "https://0.0.0.0/p",
+    "https://printer.local/p", "https://api.internal/p", "https://[fd00::1]/p", "https://[fe80::1]/p", "http://10.0.0.5/p", "http://seller.example/p",
+  ]) assert.throws(() => assertHttpsSellerResource(url), /invalid_url/, url);
+  for (const url of [
+    "https://seller.example/p", "https://8.8.8.8/p", "https://172.32.0.1/p", "https://fdic.example/p",
+    "https://127.0.0.1:8443/p", "https://localhost/p", "http://localhost:3000/p", "http://127.0.0.1:3000/p",
+  ]) assert.doesNotThrow(() => assertHttpsSellerResource(url), url);
 });
 
 test("Solana payee addresses are case-sensitive in sameAddress", () => {
@@ -161,7 +170,7 @@ test("incomplete free probe body is not a complete seller answer", async () => {
   assert.equal(r.reason, "unreadable");
 });
 
-test("findAndPay concurrent same job: second call is held", async () => {
+test("findAndPay concurrent same job: the second call stops unsigned", async () => {
   const store = createFindAndPaySignatureStore();
   let findCalls = 0;
   const A = "https://a.example/v1/q";
@@ -180,13 +189,12 @@ test("findAndPay concurrent same job: second call is held", async () => {
   await new Promise((r) => setTimeout(r, 5));
   const p2 = findAndPay({ q: "sdk-r2-concurrent" }, undefined, opts);
   const [r1, r2] = await Promise.all([p1, p2]);
-  const held = [r1, r2].filter((r) => r.status === "paid_outcome_unknown");
-  assert.equal(held.length, 1, `expected one held, got ${r1.status} and ${r2.status}`);
+  assert.equal(r2.status, "refused");
+  assert.deepEqual(r2.reasonCodes, ["same_job_in_progress"]);
+  assert.equal(r2.paymentState, "not_paid");
+  assert.equal(r2.finalUrl, null);
+  assert.ok(!r1.reasonCodes.includes("same_job_in_progress"));
   assert.equal(findCalls, 1, "only one find list read");
-});
-
-test("acknowledgeLiveByNonce matches Solana memo on live journal row", () => {
-  resetPaymentGuardForTests();
-  const cleared = acknowledgeLiveByNonce("nope");
-  assert.equal(cleared, false);
+  await findAndPay({ q: "sdk-r2-concurrent" }, undefined, opts);
+  assert.equal(findCalls, 2, "the job is free again after the first call ends");
 });

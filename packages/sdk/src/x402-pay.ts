@@ -404,15 +404,15 @@ export function assertHttpsSellerResource(resource: string): void {
   } catch {
     throw new Error("invalid_url: the seller URL must use https");
   }
-  if (url.protocol === "https:") {
-    if (isLocalHost(url.hostname)) {
-      throw new Error("invalid_url: the seller URL must use https");
-    }
-    return;
-  }
   // A loopback http seller (a local test server) cannot be reached from another machine,
   // and redirect: "error" still stops the signed retry from following to any other origin.
   const loopback = url.hostname === "127.0.0.1" || url.hostname === "localhost" || url.hostname === "[::1]";
+  if (url.protocol === "https:") {
+    if (!loopback && isLocalHost(url.hostname)) {
+      throw new Error("invalid_url: the seller URL must be a public https URL");
+    }
+    return;
+  }
   if (url.protocol === "http:" && loopback) return;
   throw new Error("invalid_url: the seller URL must use https");
 }

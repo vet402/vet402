@@ -331,8 +331,6 @@ async function acquireStoreLock(store) {
         if (created.fatal)
             throw new StoreLockError(created.message);
         const owner = lockOwner(lockPath, fs);
-        if (owner === "foreign" || owner === "unknown")
-            throw new StoreLockError("store_unreadable");
         if (owner === "dead")
             reclaimDeadLock(lockPath, fs);
         if (Date.now() - started >= LOCK_LIMIT_MS)

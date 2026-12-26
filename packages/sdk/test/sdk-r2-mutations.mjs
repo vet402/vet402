@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-/** sdk-r2 design mutations (six kills). */
+/** sdk-r2 design mutations. */
 import { readFileSync, writeFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { dirname, join } from "node:path";
@@ -49,11 +49,47 @@ const MUTATIONS = [
   {
     id: "url-host-unify",
     file: join(sdkRoot, "src/x402-pay.ts"),
-    find: "if (isLocalHost(url.hostname)) {",
-    replace: "if (false && isLocalHost(url.hostname)) {",
+    find: "if (!loopback && isLocalHost(url.hostname)) {",
+    replace: "if (false) {",
     cwd: sdkRoot,
     test: join(sdkRoot, "test/sdk-r2-design.test.mjs"),
-    pattern: "URL host check rejects https loopback",
+    pattern: "seller URL check: one rule",
+  },
+  {
+    id: "solana-live",
+    file: join(sdkRoot, "src/payment-guard.ts"),
+    find: "row.svmAnswerPending = holdAck && !ctx.named && row.svm !== null;",
+    replace: "row.svmAnswerPending = false;",
+    cwd: sdkRoot,
+    test: join(sdkRoot, "test/pay-or-refuse-svm.test.mjs"),
+    pattern: "S12 holdUntilAcknowledged",
+  },
+  {
+    id: "solana-live-named",
+    file: join(sdkRoot, "src/payment-guard.ts"),
+    find: "row.svmAnswerPending = holdAck && !ctx.named && row.svm !== null;",
+    replace: "row.svmAnswerPending = holdAck && row.svm !== null;",
+    cwd: sdkRoot,
+    test: join(sdkRoot, "test/pay-or-refuse-svm.test.mjs"),
+    pattern: "S12b",
+  },
+  {
+    id: "lock-other-host",
+    file: join(sdkRoot, "src/pay-checked.ts"),
+    find: 'if (host !== null && host !== localHostname()) return "foreign";',
+    replace: "",
+    cwd: sdkRoot,
+    test: join(sdkRoot, "test/p1-paychecked-safety-acceptance.test.mjs"),
+    pattern: "安全 7b",
+  },
+  {
+    id: "job-in-progress",
+    file: join(sdkRoot, "src/find-and-pay.ts"),
+    find: "if (running.has(job))",
+    replace: "if (false)",
+    cwd: sdkRoot,
+    test: join(sdkRoot, "test/sdk-r2-design.test.mjs"),
+    pattern: "findAndPay concurrent same job",
   },
   {
     id: "find-pay-default",
