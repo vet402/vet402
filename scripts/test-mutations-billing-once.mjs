@@ -369,6 +369,48 @@ const MUTATIONS = [
     find: "    if (!checkoutAccountId) return null;",
     replace: "    return null; /* MUTANT */",
   },
+  {
+    id: "B49",
+    file: "src/lib/billing/pro-usdc-core.ts",
+    find: "    const refused = await cardSideRefusal(c);\n",
+    replace: "    const refused = null;\n",
+    what: "鍵つきの送り直しがカード側を読まない",
+  },
+  {
+    id: "B50",
+    file: "src/lib/billing/pro-keyless-core.ts",
+    find: "    const refused = await cardSideRefusal(c, accountId);\n",
+    replace: "    const refused = null;\n",
+    what: "鍵なしの送り直しがカード側を読まない",
+  },
+  {
+    id: "B51",
+    file: "src/lib/billing/pro-usdc-core.ts",
+    find: "    if (rowMovedOn(latest)) return continueRow(c, intake, latest);\n    if (refused)",
+    replace: "    if (refused)",
+    what: "読む間に払い終えた結果を返さない（鍵つき）",
+  },
+  {
+    id: "B52",
+    file: "src/lib/billing/pro-keyless-core.ts",
+    find: "    if (rowMovedOn(latest)) return continueRow(c, intake, latest);\n    if (refused)",
+    replace: "    if (refused)",
+    what: "読む間に払い終えた結果を返さない（鍵なし）",
+  },
+  {
+    id: "B53",
+    file: "src/lib/billing/pro-keyless-core.ts",
+    find: "  if (!account) return tryAgain();\n",
+    replace: "  if (!account) return null;\n",
+    what: "口座が読めなくても引く",
+  },
+  {
+    id: "B54",
+    file: "src/lib/billing/pro-usdc-core.ts",
+    find: "    if (c.now() - c.started > PRO_USDC_SETTLE_START_BY_MS) return json({ error: \"too_slow_retry\", charged: false }, 503, { \"Retry-After\": \"1\" });\n  }\n",
+    replace: "  }\n",
+    what: "遅れても送る（鍵つき）",
+  },
 ];
 
 async function readSources(files) {
@@ -425,6 +467,11 @@ async function main() {
 
   const files = [...new Set(runList.map((m) => m.file))];
   const originals = await readSources(files);
+  // 直していない元の形で通ることを先に確かめる。通らなければ、変異が落ちても捕まえた証拠にならない。
+  if ((await runTests()) !== 0) {
+    console.error("baseline: tests fail without any mutation");
+    process.exit(2);
+  }
   let failed = 0;
   for (const m of runList) {
     const base = originals.get(m.file);

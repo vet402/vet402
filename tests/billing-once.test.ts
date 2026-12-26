@@ -1837,3 +1837,163 @@ test("作った後: 別の画面の払い終わりを一度でも見たら、次
     assert.equal(openCount(state), 0);
   }
 });
+
+/** 行のある署名の送り直し。settle に入る道の全部で、カード側を先に読む（2026-12-26 独立点検 高1）。 */
+type StoredAs = "received" | "released" | "settling_never_sent";
+async function storeWithRow(as: StoredAs, fresh: NewAuthorization) {
+  const store = createMemoryPaymentStore();
+  await store.insertReceived(fresh);
+  if (as === "released") {
+    await store.claim(fresh, fresh.authHash, "tok");
+    await store.finishReleased(fresh, "tok", "insufficient_funds");
+  }
+  if (as !== "settling_never_sent") return store;
+  // リースを取った要求が、送る前に落ちた行。時計を進めずに「リース切れ・送った回数0」を見せる。
+  let taken = false;
+  return {
+    ...store,
+    get: async (key: Parameters<typeof store.get>[0]) => {
+      const row = await store.get(key);
+      return row && !taken ? { ...row, state: "settling" as const, leaseActive: false, settleCalls: 0 } : row;
+    },
+    claim: async (...args: Parameters<typeof store.claim>) => {
+      taken = true;
+      return store.claim(...args);
+    },
+  };
+}
+
+type CardSide = { name: string; state: () => MemState; unreadable?: true; status: number; error?: string; settles: number };
+const CARD_SIDES: CardSide[] = [
+  { name: "払い終わった画面", state: () => ({ ...freshState("cus_x"), sessions: [donePage("cs_paid")] }), status: 409, error: "stripe_subscription_active", settles: 0 },
+  {
+    name: "生きた契約",
+    state: () => ({ ...freshState("cus_x"), subscriptions: [{ id: "sub_live", status: "active", created: 1, items: { data: [{ price: { id: "price_pro_test" } }] } }] }),
+    status: 409, error: "stripe_subscription_active", settles: 0,
+  },
+  { name: "Stripe が読めない", state: () => freshState("cus_x"), unreadable: true, status: 503, error: "stripe_unreadable", settles: 0 },
+  { name: "開いた画面だけ", state: () => ({ ...freshState("cus_x"), sessions: [openPage("cs_open")] }), status: 200, settles: 1 },
+  { name: "何も無い", state: () => freshState("cus_x"), status: 200, settles: 1 },
+];
+
+function resend(kind: "keyed" | "keyless", header: string, store: unknown, side: CardSide, state: MemState, over: object = {}) {
+  const calls = { settle: 0, openAtSettle: -1 };
+  const reader = memReader(state);
+  const deps = {
+    store,
+    expireStripeCheckouts: async (customerId: string) => {
+      if (side.unreadable) throw new StripeGuardUnreadableError();
+      await expireOpenSubscriptionCheckouts({ reader, customerId });
+    },
+    stripeLivingCheck: () => usdcBlockedByLivingStripeSubscription({ reader, customerId: state.customerId }),
+    settlePayment: async () => {
+      calls.settle++;
+      calls.openAtSettle = openCount(state);
+      return { kind: "settled" as const, result: { success: true, transaction: TX, network: "eip155:8453" } };
+    },
+    ownWalletContext: null,
+    ...over,
+  };
+  const res =
+    kind === "keyed"
+      ? handleProUsdcSigned(keyedCtx(deps as unknown as Partial<ProCoreDeps>), header)
+      : handleProKeyless(new NextRequest(`http://test.local${PRO_KEYLESS_PATH}`, { headers: { "PAYMENT-SIGNATURE": header } }), {
+          directory: {
+            accountIdForPayer: async () => ACCOUNT_ID, ensure: async () => ({ accountId: ACCOUNT_ID }), hasPaid: async () => true,
+            issueFirstKey: async () => null, replaceKey: async () => null, claimRecovery: async () => true,
+          },
+          cdpConfigured: () => true,
+          verifyPayment: async () => ({ isValid: true }),
+          loadAccount: async () => ({ id: ACCOUNT_ID, plan: "free", stripeSubscriptionId: null, stripeCustomerId: "cus_x", proUntil: null }),
+          isOwnWallet: async () => false,
+          ...deps,
+        } as unknown as ProKeylessDeps);
+  return res.then((r) => ({ res: r, calls }));
+}
+
+for (const kind of ["keyed", "keyless"] as const) {
+  test(`送り直し（${kind}）: どの状態の行からでも、settle の前にカード側を読む`, async () => {
+    let n = 0x20;
+    for (const as of ["received", "released", "settling_never_sent"] as const) {
+      for (const side of CARD_SIDES) {
+        const where = `${kind} / ${as} / ${side.name}`;
+        const { header, fresh } = await settledRow((n++).toString(16));
+        const row = { ...fresh, apiKeyId: null };
+        const store = await storeWithRow(as, row as NewAuthorization);
+        const state = side.state();
+        const { res, calls } = await resend(kind, header, store, side, state);
+        const body = (await res.json()) as { error?: string; charged?: unknown };
+        assert.equal(calls.settle, side.settles, `${where}: settle`);
+        assert.equal(res.status, side.status, `${where}: ${JSON.stringify(body)}`);
+        if (side.settles === 0) {
+          assert.equal(body.error, side.error, where);
+          assert.equal(body.charged, false, where);
+        } else assert.equal(calls.openAtSettle, 0, `${where}: 開いた画面を閉じてから送る`);
+      }
+    }
+  });
+
+  test(`送り直し（${kind}）: カード側を読む間に別の要求が払い終えたら、断らずにその結果を返す`, async () => {
+    const { header, fresh } = await settledRow(kind === "keyed" ? "61" : "62");
+    const row = { ...fresh, apiKeyId: null } as NewAuthorization;
+    const store = await storeWithRow("received", row);
+    const side = CARD_SIDES[1];
+    const { res, calls } = await resend(kind, header, store, side, side.state(), {
+      stripeLivingCheck: async () => {
+        await store.claim(row, row.authHash, "other");
+        await store.markSending(row, "other");
+        await store.finishSettled(row, "other", { tx: TX, paymentResponse: "e30=", ledger: LEDGER });
+        return { blocked: true, kind: "stripe_pro_active" };
+      },
+    });
+    assert.equal(res.status, 200);
+    assert.equal(((await res.json()) as { tx?: string }).tx, TX);
+    assert.equal(calls.settle, 0);
+  });
+
+  test(`送り直し（${kind}）: カード側を読むのに時間がかかり過ぎたら送らない。同じ署名はまた送れる`, async () => {
+    const { header, fresh } = await settledRow(kind === "keyed" ? "63" : "64");
+    const store = await storeWithRow("received", { ...fresh, apiKeyId: null } as NewAuthorization);
+    let late = 0;
+    const clock = () => Date.now() + late;
+    const slow = {
+      clockMs: clock, nowMs: clock,
+      stripeLivingCheck: async () => {
+        late = 60_000;
+        return { blocked: false };
+      },
+    };
+    const side = CARD_SIDES[4];
+    const first = await resend(kind, header, store, side, side.state(), slow);
+    assert.equal(first.res.status, 503);
+    assert.equal(((await first.res.json()) as { charged?: unknown }).charged, false);
+    assert.equal(first.calls.settle, 0);
+    const again = await resend(kind, header, store, side, side.state());
+    assert.equal(again.res.status, 200);
+    assert.equal(again.calls.settle, 1);
+  });
+}
+
+test("送り直し（鍵つき）: 手で付けた Pro と Scale の口座からは引かない", async () => {
+  for (const [plan, nonce] of [["pro", "65"], ["scale", "66"]] as const) {
+    const { header, fresh } = await settledRow(nonce);
+    const store = await storeWithRow("received", fresh);
+    const side = CARD_SIDES[4];
+    const { res, calls } = await resend("keyed", header, store, side, side.state(), {
+      account: { id: ACCOUNT_ID, plan, stripeSubscriptionId: null, stripeCustomerId: "cus_x", proUntil: null },
+    });
+    assert.equal(res.status, 409);
+    assert.equal(((await res.json()) as { error?: string }).error, "already_on_plan");
+    assert.equal(calls.settle, 0);
+  }
+});
+
+test("送り直し（鍵なし）: 口座が読めない時は引かない", async () => {
+  const { header, fresh } = await settledRow("67");
+  const store = await storeWithRow("received", { ...fresh, apiKeyId: null } as NewAuthorization);
+  const side = CARD_SIDES[4];
+  const { res, calls } = await resend("keyless", header, store, side, side.state(), { loadAccount: async () => null });
+  assert.equal(res.status, 503);
+  assert.equal(((await res.json()) as { charged?: unknown }).charged, false);
+  assert.equal(calls.settle, 0);
+});

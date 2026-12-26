@@ -45,6 +45,7 @@ import {
   proSiblingGrant,
   proStripeExpireAndGate,
   releasedResendDeferred,
+  rowMovedOn,
   yieldToRivalPayment,
   type ProAccount,
 } from "./pro-usdc-core";
@@ -97,6 +98,8 @@ type Ctx = {
   deps: ProKeylessDeps;
   now: () => number;
   started: number;
+  /** この要求でカード側を読み、settle してよいと分かった。cardSideRefusal だけが立てる。 */
+  cardSideClear?: true;
 };
 
 /** チェーンを 1 行読むのに残しておく時間と、1 行に使ってよい時間（鍵つき Pro と同じ）。 */
@@ -377,7 +380,26 @@ async function failureOf(c: Ctx, key: AuthorizationKey): Promise<string> {
   return row?.failureReason ?? row?.releaseReason ?? "payment_released";
 }
 
+/** 鍵つき Pro と同じ関所。claimAndSettle は、この要求で一度も通っていなければここで通す。口座が読めない時は引かない。 */
+async function cardSideRefusal(c: Ctx, accountId: string): Promise<NextResponse | null> {
+  if (c.cardSideClear || !c.deps.loadAccount) return null;
+  const account = await c.deps.loadAccount(accountId);
+  if (!account) return tryAgain();
+  const gate = await proStripeExpireAndGate(c.request, account, c.deps);
+  if (!gate) c.cardSideClear = true;
+  return gate;
+}
+
 async function claimAndSettle(c: Ctx, intake: Intake, accountId: string): Promise<NextResponse> {
+  if (!c.cardSideClear) {
+    const refused = await cardSideRefusal(c, accountId);
+    const latest = await c.deps.store.get(intake.key);
+    if (rowMovedOn(latest)) return continueRow(c, intake, latest);
+    if (refused) return refused;
+    if (c.now() - c.started > PRO_USDC_SETTLE_START_BY_MS) {
+      return json({ error: "too_slow_retry", charged: false }, 503, { "Retry-After": "1" });
+    }
+  }
   const token = randomUUID();
   const validBefore = Number(intake.auth.validBefore);
   let claimed: PaymentRow | null;
@@ -527,14 +549,11 @@ export async function handleProKeyless(request: NextRequest, deps: ProKeylessDep
     );
   }
   // もう使われた署名は断らない。お金が動いたかもしれないので、下で鎖の答えを返す。
-  if (!usedNonce && known && deps.loadAccount) {
-    const account = await deps.loadAccount(known);
-    if (account) {
-      const stripeGate = await proStripeExpireAndGate(request, account, deps);
-      if (stripeGate) {
-        const raced = await deps.store.get(intake.key);
-        return raced ? continueRow(c, intake, raced) : stripeGate;
-      }
+  if (!usedNonce && known) {
+    const stripeGate = await cardSideRefusal(c, known);
+    if (stripeGate) {
+      const raced = await deps.store.get(intake.key);
+      return raced ? continueRow(c, intake, raced) : stripeGate;
     }
   }
   if (!usedNonce && now() - c.started > PRO_USDC_SETTLE_START_BY_MS) {

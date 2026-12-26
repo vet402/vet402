@@ -95,6 +95,8 @@ type Ctx = {
   now: () => number;
   req: ReturnType<typeof paymentRequirements>;
   merge: MergeOptions;
+  /** この要求でカード側を読み、settle してよいと分かった。cardSideRefusal だけが立てる。 */
+  cardSideClear?: true;
 };
 
 function msLeft(c: Ctx): number {
@@ -380,6 +382,25 @@ export async function proStripeExpireAndGate(
   return stripeLivingGateResponse(request, account, deps.stripeLivingCheck);
 }
 
+/**
+ * settle に入れない口座の理由。新しい署名も、行のある署名の送り直しも、同じ確認を通す。claimAndSettle は、
+ * この要求で一度も通っていなければここで通す（送り直しが Stripe を読まずに引いていた。2026-12-26 独立点検 高1）。
+ */
+async function cardSideRefusal(c: Ctx): Promise<NextResponse | null> {
+  if (c.cardSideClear) return null;
+  const { account } = c.deps;
+  if (account.plan === "scale") return attachChargedFalse(json({ error: "already_on_plan", plan: "scale" }, 409), c.request);
+  if (compedPro(account)) return attachChargedFalse(json({ error: "already_on_plan", plan: "pro" }, 409), c.request);
+  const gate = await proStripeExpireAndGate(c.request, account, c.deps);
+  if (!gate) c.cardSideClear = true;
+  return gate;
+}
+
+/** Stripe を読む間に、同じ署名の別の要求が送った・終えた行。まだ誰も送っていない行は含めない。 */
+export function rowMovedOn(row: PaymentRow | null): row is PaymentRow {
+  return !!row && (["settled", "failed", "pending"].includes(row.state) || (row.state === "settling" && row.leaseActive));
+}
+
 function grantedBody(input: { periodEnd: string | null; extended: boolean; tx: string; plan?: string }) {
   return {
     ok: true,
@@ -585,6 +606,13 @@ async function continueRow(c: Ctx, intake: ReturnType<typeof intakeOf>, row: Pay
 
 async function claimAndSettle(c: Ctx, intake: ReturnType<typeof intakeOf>): Promise<NextResponse> {
   const { store } = c.deps;
+  if (!c.cardSideClear) {
+    const refused = await cardSideRefusal(c);
+    const latest = await store.get(intake.key);
+    if (rowMovedOn(latest)) return continueRow(c, intake, latest);
+    if (refused) return refused;
+    if (c.now() - c.started > PRO_USDC_SETTLE_START_BY_MS) return json({ error: "too_slow_retry", charged: false }, 503, { "Retry-After": "1" });
+  }
   const token = randomUUID();
   let claimed: Awaited<ReturnType<PaymentStore["claim"]>> = null;
   try {
@@ -690,9 +718,7 @@ export async function handleProUsdcSigned(c: Ctx, header: string): Promise<NextR
     return refuse402(c, "valid_before_too_late");
   if (Number(intake.auth.validBefore) - Math.max(Number(intake.auth.validAfter), nowSec) > PRO_USDC_MAX_WINDOW_SEC)
     return refuse402(c, "authorization_window_too_long");
-  if (account.plan === "scale") return attachChargedFalse(json({ error: "already_on_plan", plan: "scale" }, 409), c.request);
-  if (compedPro(account)) return attachChargedFalse(json({ error: "already_on_plan", plan: "pro" }, 409), c.request);
-  const settleGate = await proStripeExpireAndGate(c.request, account, c.deps);
+  const settleGate = await cardSideRefusal(c);
   if (settleGate) {
     // Stripe を読む間に、同じ署名の別の要求が払い終えたかもしれない。行があれば、その結果を返す。
     const raced = await c.deps.store.get(intake.key);
