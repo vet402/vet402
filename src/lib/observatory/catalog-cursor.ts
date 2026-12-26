@@ -14,6 +14,8 @@
 import { randomUUID } from "node:crypto";
 import { sql } from "drizzle-orm";
 import { getDb } from "@/lib/db/client";
+import { readExternalJson, EXTERNAL_CATALOG_PAGE_MAX_BYTES } from "@/lib/net/read-external-response";
+import { createSafeFetchImpl } from "@/lib/net/safe-fetch";
 import { logServerErrorSafe } from "@/lib/util/log-safe";
 import { CATALOG_SOURCE, CATALOG_URL, isImportableResourceUrl, parseCatalogItem, retryAfterMs, type ParsedCatalogItem } from "./catalog-source";
 import { loadCursorCircleListing, upsertCatalogCursorPage } from "./catalog-sync";
@@ -150,7 +152,9 @@ function asDate(v: unknown): Date | null {
 
 /** 1 つの要求が関数の時間を食い尽くさないよう、既定の fetch はページごとに切る。 */
 const PAGE_TIMEOUT_MS = 25_000;
-const defaultFetch = (url: string) => fetch(url, { signal: AbortSignal.timeout(PAGE_TIMEOUT_MS) });
+const guardedCatalogFetch = createSafeFetchImpl();
+const defaultFetch = (url: string) =>
+  guardedCatalogFetch(url, { signal: AbortSignal.timeout(PAGE_TIMEOUT_MS), redirect: "manual" });
 const defaultSleep = (ms: number) => new Promise<void>((r) => setTimeout(r, Math.max(0, ms)));
 /** 429 の 1 回の一時停止の上限（Retry-After がもっと長くても）。 */
 const MAX_THROTTLE_PAUSE_MS = 30_000;
@@ -267,12 +271,11 @@ export async function runCatalogCursorCall(options: CatalogCursorCallOptions = {
           res = null; // 通信の失敗・時間切れは 5xx と同じに再試行する
         }
         if (res?.ok) {
-          try {
-            const body = (await res.json()) as { items?: unknown; pagination?: { total?: unknown } } | null;
+          const parsed = await readExternalJson(res, EXTERNAL_CATALOG_PAGE_MAX_BYTES);
+          if (parsed.ok) {
+            const body = parsed.value as { items?: unknown; pagination?: { total?: unknown } } | null;
             const total = typeof body?.pagination?.total === "number" && Number.isFinite(body.pagination.total) ? body.pagination.total : null;
             return { kind: "ok", items: Array.isArray(body?.items) ? body.items : [], total };
-          } catch {
-            // 本文が読めない: 失敗として再試行する
           }
         }
         if (res?.status === 429 && throttled < maxThrottle) {

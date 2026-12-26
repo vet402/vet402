@@ -63,7 +63,7 @@ if [[ -n "${CRON_SECRET:-}" ]]; then
   cat /tmp/vouch-monitor.json
   echo
   case "$code" in
-    200|503) ;;
+    200) ;;
     401|403)
       # fail-loud: a rejected CRON_SECRET means runDeepHealthChecks never runs,
       # so the deep probe is DOWN. Do not report this as OK — that was the

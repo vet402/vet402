@@ -19,6 +19,7 @@ import {
   type ParsedCatalogItem,
 } from "./catalog-source";
 import { syncCatalog, type SyncSummary } from "./catalog-sync";
+import { readExternalJson, EXTERNAL_CATALOG_PAGE_MAX_BYTES } from "@/lib/net/read-external-response";
 import { createSafeFetchImpl, isPublicHostUrl } from "@/lib/net/safe-fetch";
 import { catalogItemFrom402, probe402 } from "./seller-well-known";
 import { INDEX402_DISCOVERY_SOURCE, INDEX402_DISCOVERY_URL } from "./listing-sources";
@@ -128,7 +129,7 @@ export async function fetch402IndexDiscovery(
     now?: () => number;
   } = {},
 ): Promise<CatalogFetchResult> {
-  const pageFetch: FetchImpl = options.fetchImpl ?? ((u, i) => fetch(u, i));
+  const pageFetch: FetchImpl = options.fetchImpl ?? createSafeFetchImpl();
   /** 本番だけ SSRF 関門（L0 と同じ createSafeFetchImpl）。試験は fetchImpl を差し替えてプローブだけ叩く。 */
   const probeFetch: FetchImpl = options.fetchImpl ?? createSafeFetchImpl();
   const baseUrl = options.baseUrl ?? INDEX402_DISCOVERY_URL;
@@ -159,7 +160,8 @@ export async function fetch402IndexDiscovery(
         stoppedBecause = "page_failed";
         break;
       }
-      body = await res.json();
+      const parsed = await readExternalJson(res, EXTERNAL_CATALOG_PAGE_MAX_BYTES);
+      body = parsed.ok ? parsed.value : undefined;
     } catch {
       lastPageError = "network_or_timeout";
       stoppedBecause = "page_failed";

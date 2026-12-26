@@ -528,10 +528,9 @@ export async function recoverLateSettlements(
       byLane[lane.key] = none;
       continue;
     }
-    const budgetMs =
-      lane.key === "base"
-        ? laneBudgets.base
-        : Math.min(laneBudgets[lane.key], typeof options.deadlineAt === "number" ? options.deadlineAt - Date.now() : Infinity);
+    const remain =
+      typeof options.deadlineAt === "number" ? Math.max(0, options.deadlineAt - Date.now()) : Infinity;
+    const budgetMs = Math.min(laneBudgets[lane.key], remain);
     byLane[lane.key] = await linkFromChain(
       db,
       lane,

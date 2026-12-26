@@ -28,6 +28,12 @@ import { SELLER_WELL_KNOWN_SOURCE, SELLER_WELL_KNOWN_HOSTS } from "./listing-sou
 import { CDP_BAZAAR_L1_FRESH_HOURS } from "./l1-runner";
 import { SELLER_RETEST_REQUEST_SOURCE } from "./seller-retest-requests";
 import { safeFetch } from "@/lib/net/safe-fetch";
+import {
+  cancelResponseBody,
+  readExternalJson,
+  EXTERNAL_SELLER_402_MAX_BYTES,
+  EXTERNAL_WELL_KNOWN_MANIFEST_MAX_BYTES,
+} from "@/lib/net/read-external-response";
 import { getDb } from "@/lib/db/client";
 import { x402Endpoints } from "@/lib/db/schema";
 import { and, eq, inArray } from "drizzle-orm";
@@ -196,16 +202,27 @@ export async function paymentRequiredOf(res: Response): Promise<Record<string, u
     } catch {
       body = null;
     }
+    if (body) {
+      await cancelResponseBody(res);
+    }
   }
   if (!body) {
-    try {
-      body = asRecord(await res.json());
-    } catch {
-      body = null;
-    }
+    const parsed = await readExternalJson(res, EXTERNAL_SELLER_402_MAX_BYTES);
+    body = parsed.ok ? asRecord(parsed.value) : null;
   }
   if (!body || !Array.isArray(body.accepts) || body.accepts.length === 0) return null;
   return body;
+}
+
+/** 402 の resource URL が探した URL と同じホストか（http/https・大文字小文字は URL の規則どおり）。 */
+export function resourceUrlSameHostAsProbed(probedUrl: string, resourceUrl: string): boolean {
+  try {
+    const a = new URL(probedUrl);
+    const b = new URL(resourceUrl);
+    return a.hostname.toLowerCase() === b.hostname.toLowerCase() && a.protocol === b.protocol;
+  } catch {
+    return false;
+  }
 }
 
 export type HttpMethod402Class =
@@ -258,7 +275,8 @@ export function catalogItemFrom402(
 ): ParsedCatalogItem | null {
   const methodClass = classifyHttpMethodIn402(body);
   if (methodClass.kind === "rejected") return null;
-  const resourceUrl = typeof body.resource === "string" ? body.resource : (asRecord(body.resource)?.url as string | undefined) ?? url;
+  let resourceUrl = typeof body.resource === "string" ? body.resource : (asRecord(body.resource)?.url as string | undefined) ?? url;
+  if (resourceUrl !== url && !resourceUrlSameHostAsProbed(url, resourceUrl)) resourceUrl = url;
   const item = parseCatalogItem({ ...body, resource: resourceUrl, x402Version: body.x402Version ?? 2 });
   const fromBody = methodClass.kind === "declared" ? methodClass.method : null;
   if (fromBody && (probedMethod === null || probedMethod === undefined || probedMethod !== fromBody || !item.method || item.method !== fromBody)) {
@@ -402,7 +420,8 @@ export async function fetchSellerWellKnown(
         hostOk = false;
         totalCount += 1;
       } else {
-        const body = await res.json();
+        const parsed = await readExternalJson(res, EXTERNAL_WELL_KNOWN_MANIFEST_MAX_BYTES);
+        const body = parsed.ok ? parsed.value : null;
         const resourcesRaw = asRecord(body)?.resources;
         const resourcesNonEmpty = Array.isArray(resourcesRaw) && resourcesRaw.length > 0;
         const rejectedBefore = { ...rejectedByReason };

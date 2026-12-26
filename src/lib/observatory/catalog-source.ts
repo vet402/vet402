@@ -22,6 +22,9 @@
 import { declaredInputSummary, declaredQueryParamsForStore } from "./declared-input-rules";
 import type { DeclaredInputSummary } from "./declared-input-summary";
 import { isMainnet } from "./chains";
+import { truncateStoredDescription } from "./stored-description";
+import { createSafeFetchImpl } from "@/lib/net/safe-fetch";
+import { readExternalJson, EXTERNAL_CATALOG_PAGE_MAX_BYTES } from "@/lib/net/read-external-response";
 
 export const CATALOG_URL =
   "https://api.cdp.coinbase.com/platform/v2/x402/discovery/resources";
@@ -207,7 +210,7 @@ export function parseCatalogItem(item: unknown): ParsedCatalogItem {
     payTo: payToRaw ? (payToRaw.startsWith("0x") ? payToRaw.toLowerCase() : payToRaw) : null,
     priceAmount: asString(primary?.amount),
     priceAsset: asString(primary?.asset),
-    description: asString(rec.description) ?? (bazaar ? null : asString(metadata?.description)),
+    description: truncateStoredDescription(asString(rec.description) ?? (bazaar ? null : asString(metadata?.description))),
     declaredSchema,
     declaredInput: declaredInputSummary({ resourceUrl, document: rec }),
     declaredQueryParams: declaredQueryParamsForStore({ resourceUrl, document: rec }),
@@ -292,7 +295,9 @@ const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 /** A hung request must not eat the whole function budget; the default fetch gives up per page. */
 const PAGE_TIMEOUT_MS = 25_000;
-const defaultFetch = (url: string) => fetch(url, { signal: AbortSignal.timeout(PAGE_TIMEOUT_MS) });
+const guardedCatalogFetch = createSafeFetchImpl();
+const defaultFetch = (url: string) =>
+  guardedCatalogFetch(url, { signal: AbortSignal.timeout(PAGE_TIMEOUT_MS), redirect: "manual" });
 
 /**
  * Fetch the whole catalog, paging by offset until `pagination.total`.
@@ -351,11 +356,8 @@ export async function fetchFullCatalog(
       }
       let body: unknown = null;
       if (res?.ok) {
-        try {
-          body = await res.json();
-        } catch {
-          body = null;
-        }
+        const parsed = res ? await readExternalJson(res, EXTERNAL_CATALOG_PAGE_MAX_BYTES) : { ok: false as const, reason: "read_failed" as const, maxBytes: EXTERNAL_CATALOG_PAGE_MAX_BYTES };
+        body = parsed.ok ? parsed.value : null;
         if (body !== null) {
           const rec = asRecord(body);
           return {

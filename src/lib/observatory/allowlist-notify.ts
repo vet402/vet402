@@ -177,9 +177,14 @@ export async function notifyAllowlistChanges(
     let dispatched = 0;
     let undelivered = 0;
     let maxDeliveryLatencyMs: number | null = null;
+    let cursor = formatCursor(since.at, since.id);
     for (const ev of committed) {
       const hookType = webhookTypeForDelistingEvent(ev.eventType);
-      if (!hookType) continue;
+      if (!hookType) {
+        cursor = formatCursor(ev.createdAtText, ev.id);
+        await writeCheckpoint(cursor);
+        continue;
+      }
       const row: DelistingEventRow = {
         id: ev.id,
         endpointId: ev.endpointId,
@@ -192,7 +197,11 @@ export async function notifyAllowlistChanges(
         endpointStatus: ev.endpointStatus,
       };
       const payload = toPublicChange(row);
-      if (!payload) continue;
+      if (!payload) {
+        cursor = formatCursor(ev.createdAtText, ev.id);
+        await writeCheckpoint(cursor);
+        continue;
+      }
       const sellerHost = sellerHostOfResourceKey(ev.resourceKey);
 
       const watches = await db
@@ -239,12 +248,11 @@ export async function notifyAllowlistChanges(
           maxDeliveryLatencyMs = maxDeliveryLatencyMs === null ? lag : Math.max(maxDeliveryLatencyMs, lag);
         }
       }
+      cursor = formatCursor(ev.createdAtText, ev.id);
+      await writeCheckpoint(cursor);
     }
 
-    const last = committed[committed.length - 1]!;
-    const next = formatCursor(last.createdAtText, last.id);
-    await writeCheckpoint(next);
-    return { processed: committed.length, dispatched, cursor: next, maxDeliveryLatencyMs, undelivered };
+    return { processed: committed.length, dispatched, cursor, maxDeliveryLatencyMs, undelivered };
   } catch (error) {
     if (isMissingSchemaError(error)) return { processed: 0, dispatched: 0, cursor: null };
     throw error;

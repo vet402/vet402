@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { authorizeCron } from "@/lib/cron/auth";
+import { acquireLeaseFailClosed } from "@/lib/cron/lease-fail-closed";
 import { logServerErrorSafe } from "@/lib/util/log-safe";
 import { notifySubscribers } from "@/lib/observatory/record-subscriptions";
 import { exportDisallowedMethodHandlers, headFromGet } from "@/lib/api/method-not-allowed";
@@ -19,6 +20,13 @@ export async function GET(request: NextRequest) {
 
   // 2026-09-04 監査 D・P1: lib の throw が理由なしの Next 既定 500 になっていた。
   // 理由をログへ残し、{ ok:false, error } を 500 で返す（cron は CRON_SECRET 越しの運用面）。
+  const lease = await acquireLeaseFailClosed("notify-subscribers", 330);
+  if (!lease.acquired && lease.reason === "unverified") {
+    return NextResponse.json({ ok: false, error: "lease_unverified" }, { status: 503 });
+  }
+  if (!lease.acquired) {
+    return NextResponse.json({ ok: true, skipped: "lease_held" });
+  }
   try {
     const limit = Number(request.nextUrl.searchParams.get("limit") ?? 500);
     const result = await notifySubscribers(Math.min(5_000, Math.max(1, limit)));
@@ -29,6 +37,8 @@ export async function GET(request: NextRequest) {
       { ok: false, error: error instanceof Error ? error.message : String(error) },
       { status: 500 },
     );
+  } finally {
+    await lease.release();
   }
 }
 const __disallowed = exportDisallowedMethodHandlers(["GET"]);
