@@ -127,7 +127,7 @@ function cand(r: EndpointRef, accepts?: DeclaredAccept[]): AfterPayCandidate {
   return { ref: r, accepts: r.payee_id ? [accept(r.payee_id.slice(0, at), r.payee_id.slice(at + 1), USDC)] : [] };
 }
 
-function field(delivered: number, missed: number, observatoryId: string, lastAt: string | null, network = BASE): BazaarDeliveryField {
+function field(delivered: number, missed: number, observatoryId: string, lastAt: string | null, network: string | null = BASE): BazaarDeliveryField {
   return {
     paidAttempts30d: delivered + missed,
     delivered30d: delivered,
@@ -746,7 +746,7 @@ test("本番の Stellar の支払い（search-and-cite・tx e4d63cad…）: 記�
 test("Base で払った人に、他のチェーンを含む件数を on eip155:8453 と書かない", async () => {
   const w = realWorld();
   const c = REAL[0]!;
-  w.delivery.set(`${c.url}|${BASE}`, { field: field(5, 1, c.observatoryId, c.lastAt), purchase_networks: [BASE, XLM] });
+  w.delivery.set(`${c.url}|${BASE}`, { field: field(5, 1, c.observatoryId, c.lastAt, null), purchase_networks: [BASE, XLM] });
   const out = await check(w, { transaction: c.tx, url: c.url });
   assert.equal(out.delivery.counts_scope, "all_chains");
   assert.deepEqual(out.delivery.purchase_networks, [BASE, XLM]);
@@ -755,4 +755,49 @@ test("Base で払った人に、他のチェーンを含む件数を on eip155:8
   const only = await check(realWorld(), { transaction: c.tx, url: c.url });
   assert.equal(only.delivery.counts_scope, "paid_chain");
   assert.match(only.refund_basis.summary, /^Delivery record on eip155:8453: /m);
+});
+
+test("本物のフィード行（window に複数鎖）でも払った鎖の行の件数だけを paid_chain で返す", async () => {
+  const w = realWorld();
+  const c = REAL[0]!;
+  const { pickDeliveryRow } = await import("@/lib/after-pay/deps");
+  const { bazaarDeliveryFieldFromFeedRow } = await import("@/lib/delivery/bazaar-field");
+  const baseRow = {
+    endpoint_id: c.observatoryId,
+    url: c.url,
+    method: "GET",
+    network: BASE,
+    listing_network: BASE,
+    window_purchase_networks: [BASE, XLM],
+    paid_attempts_30d: 3,
+    delivered_30d: 2,
+    settled_not_delivered_30d: 1,
+    last_delivered_at_30d: c.lastAt,
+    last_attempt_at_30d: c.lastAt,
+    record_url: `https://vet402.com/observatory/e/${c.observatoryId}`,
+    delivery_rate_band_30d: null,
+    host: "example",
+    policy_allows: [],
+    listed_in: "bazaar",
+    price_usd: 0.01,
+    bazaar_payers_30d: 1,
+    last_delivered_pay_to_30d: null,
+    last_delivered_tx_30d: null,
+    last_delivered_network_30d: BASE,
+  } as never;
+  const stellarRow = { ...(baseRow as object), endpoint_id: "stellar-ep", network: XLM, paid_attempts_30d: 9 } as never;
+  const deps = await depsOf(w);
+  deps.delivery = async (q) => {
+    const r = pickDeliveryRow([baseRow, stellarRow], q);
+    return r ? { field: bazaarDeliveryFieldFromFeedRow(r), purchase_networks: r.window_purchase_networks } : null;
+  };
+  const { buildAfterPay } = await import("@/lib/after-pay/check");
+  const out = await buildAfterPay(
+    { network: BASE, transaction: c.tx, payer: null, url: c.url, method: null },
+    deps,
+  );
+  assert.equal(out.delivery.counts_scope, "paid_chain");
+  assert.deepEqual(out.delivery.purchase_networks, [BASE]);
+  assert.equal(out.delivery.paid_attempts_30d, 3);
+  assert.match(out.refund_basis.summary, /^Delivery record on eip155:8453: /m);
 });

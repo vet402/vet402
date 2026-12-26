@@ -16,7 +16,7 @@ export function offeredPayToFromProbeMeta(meta: unknown, catalogNetwork: string 
   const want = catalogNetwork ? (toCaip2(catalogNetwork) ?? catalogNetwork) : null;
   const row =
     want !== null
-      ? (offered.find((a) => (toCaip2(a.network ?? "") ?? a.network) === want) ?? offered[0])
+      ? (offered.find((a) => (toCaip2(a.network ?? "") ?? a.network) === want) ?? null)
       : offered[0];
   const pt = row?.payTo;
   return typeof pt === "string" && pt.trim() !== "" ? normPayTo(pt) : null;

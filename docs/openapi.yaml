@@ -5406,6 +5406,8 @@ paths:
         days. The feed covers listings that are active in the catalog.
         delivery.counts_scope is paid_chain when those counts are from the
         paid chain alone and all_chains when they are counted on any chain.
+        delivery.purchase_networks lists the chains those counts cover.
+        On sellers.json the network field is the chain vet402 paid on that row.
         refund_basis
         carries grounds and an English summary the payer can send the
         seller. vet402 does not see the response the payer received.
