@@ -14,7 +14,8 @@ import {
   SELLER_DISPUTES,
 } from "@/lib/observatory/seller-disputes";
 import { disputePaths, disputeReceiptSentence, disputeSinceSentence, getSellerDisputesCached } from "@/lib/observatory/seller-disputes-public";
-import { readPublicLedger } from "@/lib/public/records-read";
+import { isRecordsUnread, readRecord } from "@/lib/public/records-read";
+import { PublicRecordsFailedPage } from "@/components/site/PublicRecordsFailedPage";
 
 /**
  * /x402/seller-disputes（2026-12-06）: 売り手からの申し立て・vet402 の判定・判定の後に測定で何が変わったか。
@@ -38,7 +39,10 @@ function fmt(n: number): string {
 
 export default async function SellerDisputesPage() {
   const nonce = (await headers()).get("x-nonce") ?? undefined;
-  const { data: read, unread: readUnread } = await readPublicLedger(() => getSellerDisputesCached());
+  const read = await readRecord(() => getSellerDisputesCached());
+  if (isRecordsUnread(read)) {
+    return <PublicRecordsFailedPage title={DISPUTES_PAGE_TITLE} />;
+  }
   const readAt = read?.readAt ?? null;
   const disputes = read?.disputes ?? SELLER_DISPUTES.map((d) => ({ ...d, now: null }));
   const sumNow = (k: "listings" | "failing" | "passing" | "reprobed") =>

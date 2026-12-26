@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
-import { readPublicRecords } from "@/lib/public/records-read";
-import { RecordsUnreadNotice } from "@/components/site/RecordsUnreadNotice";
+import { isRecordsUnread, readRecord } from "@/lib/public/records-read";
+import { PublicRecordsFailedPage } from "@/components/site/PublicRecordsFailedPage";
 import Link from "next/link";
 import { headers } from "next/headers";
 import { CHAINS_HUB, GUIDE_UPDATED } from "@/components/site/x402-answers";
@@ -37,9 +37,12 @@ function rowFor(chain: string, rows: L1ChainStats[]): L1ChainStats | undefined {
 
 export default async function ChainsHubPage() {
   const nonce = (await headers()).get("x-nonce") ?? undefined;
-  const statsRead = await readPublicRecords(() => getObservatoryStatsCached());
-  const stats = statsRead.ok ? statsRead.value : null;
-  const rows = stats?.l1.byChain ?? [];
+  const statsRead = await readRecord(() => getObservatoryStatsCached());
+  if (isRecordsUnread(statsRead)) {
+    return <PublicRecordsFailedPage title={PAGE.h1} />;
+  }
+  const stats = statsRead;
+  const rows = stats.l1.byChain ?? [];
   const readable = rows.length > 0;
   const article = articleJsonLd({
     headline: PAGE.h1,
@@ -98,9 +101,7 @@ export default async function ChainsHubPage() {
           <span className="sec-no">1.</span>
           <span>Purchase lanes</span>
         </h2>
-        {!readable ? (
-          <RecordsUnreadNotice className="doc-p" />
-        ) : (
+        {readable ? (
           <TableScroll label="vet402 L1 purchases by chain" className="mt-4">
             <table className="fact-table">
               <caption className="sr-only">vet402 own L1 purchases by chain in this ledger read</caption>
@@ -132,7 +133,7 @@ export default async function ChainsHubPage() {
               </tbody>
             </table>
           </TableScroll>
-        )}
+        ) : null}
         <ul className="mt-4 space-y-4">
           {GUIDE_CHAINS.map((c) => {
             const row = readable ? rowFor(c.chain, rows) : undefined;

@@ -25,6 +25,7 @@ function generateNonce(): string {
 }
 
 export async function proxy(request: NextRequest) {
+  const screenAudit = process.env.VET402_SCREEN_AUDIT === "1";
   // /docs is HTML only when Accept includes text/html. Other clients keep the 308.
   // A 308 from this proxy drops the body (Next replaces it with the Location path).
   const docsPath = request.nextUrl.pathname;
@@ -49,17 +50,17 @@ export async function proxy(request: NextRequest) {
     });
   }
   // /sellers（鍵なしの公開面）: IP ごとの上限を超えたら頁を描かずに 429 を返す（src/lib/sellers/page-limit.ts）。
-  if (isSellersPath(request.nextUrl.pathname)) {
+  if (!screenAudit && isSellersPath(request.nextUrl.pathname)) {
     const limited = await sellersRateLimitResponse(request);
     if (limited) return limited;
   }
   // 鍵なしの /payee/*・/agent/* 採点頁: 10 回/分/IP（監査 R3 whitehat-01）。
-  if (isPublicScorePagePath(request.nextUrl.pathname)) {
+  if (!screenAudit && isPublicScorePagePath(request.nextUrl.pathname)) {
     const limited = await publicScoreRateLimitResponse(request);
     if (limited) return limited;
   }
   // /observatory/e/*: 300 回/時/IP（2026-12-22 費用。1 つの IP が 1 日に約 18,000 頁を読んだ）。
-  if (isRecordPagePath(request.nextUrl.pathname)) {
+  if (!screenAudit && isRecordPagePath(request.nextUrl.pathname)) {
     const limited = await recordPageRateLimitResponse(request);
     if (limited) return limited;
   }

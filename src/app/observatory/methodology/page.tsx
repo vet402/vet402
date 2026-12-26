@@ -114,7 +114,8 @@ const MAX_PER_PURCHASE_USD = Number(MAX_PER_PURCHASE_UNITS) / 1_000_000;
 
 import { METHODOLOGY_BLURB, METHODOLOGY_IN_60, METHODOLOGY_TITLE } from "@/lib/observatory/methodology-copy";
 import { METHODOLOGY_SEO_TITLE } from "@/lib/og/zero-click-1130-copy";
-import { readPublicLedger } from "@/lib/public/records-read";
+import { isRecordsUnread, readDecoration, readRecord } from "@/lib/public/records-read";
+import { PublicRecordsFailedPage } from "@/components/site/PublicRecordsFailedPage";
 
 export const metadata: Metadata = pageMetadata({
   // 2026-11-30 SEO: 15 impressions and 0 clicks (GSC 2026-10-31..11-27). The title says what the page explains.
@@ -131,7 +132,11 @@ export default async function ObservatoryMethodologyPage() {
   // 2026-09-04 外部監査 E・P1-8: §2 は「unverified の主因は method の未申告」と
   // 言い続けていたが、実測ではそれが 1 件で unverified は 12,305 件だった。
   // 順位を散文で書くとまた腐るので、実測を出す。
-  const { data: unverified, unread: unverifiedUnread } = await readPublicLedger(() => getUnverifiedBreakdownCached());
+  const unverifiedRead = await readRecord(() => getUnverifiedBreakdownCached());
+  if (isRecordsUnread(unverifiedRead)) {
+    return <PublicRecordsFailedPage title={METHODOLOGY_TITLE} />;
+  }
+  const unverified = unverifiedRead;
   // 2026-09-05 セキュリティ監査 S-4 / S-17: settled を 1 段で出していたので、nonce 束縛の
   // 前後で証拠の強さが違うことが読者に見えなかった。旧行は降格しない（持っていない証拠で
   // 無実の売り手を refuted にしない・2026-09-04 の決定）。強度のラベルと件数を足すだけで、
@@ -139,7 +144,8 @@ export default async function ObservatoryMethodologyPage() {
   // 生きた内訳を出す（頁は cached 読み）。
   // §6 の本文に "/files/*" があり、claims 抽出器はそこを行コメントの開始と読む。ここに
   // JSX ブロックコメントを置くとその偽コメントの終端になって走査範囲が動くので、置かない。
-  const { data: l1Tiers } = await readPublicLedger(() => getObservatoryStatsCached().then((st) => st.l1));
+  // Decorative: L1 settlement tier counts in §6.
+  const l1Tiers = await readDecoration(() => getObservatoryStatsCached().then((st) => st.l1), null);
   const nonce = (await headers()).get("x-nonce") ?? undefined;
   const breadcrumb = breadcrumbJsonLd([
     { name: "Home", path: "/" },

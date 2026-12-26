@@ -6,7 +6,8 @@ import { safeJsonLd } from "@/lib/util/json-ld";
 import { SITE_URL } from "@/lib/site-url";
 import { TableScroll } from "@/components/site/TableScroll";
 import { getBazaarPriceDriftCached } from "@/lib/observatory/cached-reads";
-import { readPublicLedger } from "@/lib/public/records-read";
+import { isRecordsUnread, readRecord } from "@/lib/public/records-read";
+import { PublicRecordsFailedPage } from "@/components/site/PublicRecordsFailedPage";
 import {
   DRIFT_CLASS_LABEL,
   DRIFT_WEEKS,
@@ -52,8 +53,12 @@ function shortPayTo(a: string): string {
 
 export default async function BazaarPriceDriftPage() {
   const nonce = (await headers()).get("x-nonce") ?? undefined;
-  const { data: drift, unread: driftUnread } = await readPublicLedger(() => getBazaarPriceDriftCached());
-  const live = drift !== null;
+  const driftRead = await readRecord(() => getBazaarPriceDriftCached());
+  if (isRecordsUnread(driftRead)) {
+    return <PublicRecordsFailedPage title={DRIFT_PAGE_TITLE} />;
+  }
+  const drift = driftRead;
+  const live = true;
   const readAt = drift?.readAt ?? null;
   const c = drift?.current ?? null;
 

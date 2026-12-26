@@ -1,5 +1,4 @@
 import Link from "next/link";
-import { readPublicRecords } from "@/lib/public/records-read";
 import TrackedLink from "@/components/site/TrackedLink";
 import { Mark402 } from "@/components/site/Mark402";
 import { PricingSection } from "@/components/site/PricingSection";
@@ -106,14 +105,11 @@ export default async function Memo() {
   // プローブはローリングで、7 日以内に測定済みは 37.6%）。§4 の文は実値で埋める。
   // 2026-10-22 オーナー決定（案 C）: 第 1 画面は check。台帳は同じ cached read。
   // 受領証は export.csv?days=1 と同じ窓をプロセス内で読む（home-example.ts）。
-  const [coverageRead, statsRead, exampleRead] = await Promise.all([
-    readPublicRecords(() => getCoverageShareCached()),
-    readPublicRecords(() => getObservatoryStatsCached()),
-    readPublicRecords(() => getHomeExampleCached()),
+  const [coverage, stats, example] = await Promise.all([
+    getCoverageShareCached().catch(() => null),
+    getObservatoryStatsCached().catch(() => null),
+    getHomeExampleCached().catch(() => null),
   ]);
-  const coverage = coverageRead.ok ? coverageRead.value : null;
-  const stats = statsRead.ok ? statsRead.value : null;
-  const example = exampleRead.ok ? exampleRead.value : null;
   const ledger = homeLedgerOf(stats);
   const latestPurchaseAt = example?.latest[0]?.attemptedAt ?? null;
   const readAt = stats?.readAt ?? null;

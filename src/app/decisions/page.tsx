@@ -11,8 +11,8 @@ import { WideColumn } from "@/components/site/WideColumn";
 import { explorerTxUrl } from "@/lib/observatory/chains";
 import { MetricGlossaryLink } from "@/components/observatory/MetricGlossaryLink";
 import { DECISIONS_TABLE_INITIAL_ROWS } from "@/lib/public-page-fold";
-import { readPublicRecords } from "@/lib/public/records-read";
-import { RecordsUnreadNotice } from "@/components/site/RecordsUnreadNotice";
+import { isRecordsUnread, readDecoration, readRecord } from "@/lib/public/records-read";
+import { PublicRecordsFailedPage } from "@/components/site/PublicRecordsFailedPage";
 
 /**
  * /decisions — 実資金の判定台帳（次波①・SPEC20 A4の実装形）。
@@ -60,21 +60,21 @@ export default async function DecisionsPage() {
     { name: "Decisions", path: "/decisions" },
   ]);
   const webPage = webPageJsonLd({ name: "Decisions", description: DECISIONS_OG_DESCRIPTION, path: "/decisions" });
-  const feedContainerRead = await readPublicRecords(() => getDecisionFeed30Cached());
-  const feedUnread = !feedContainerRead.ok;
-  const feed = feedContainerRead.ok ? withoutReadAt(feedContainerRead.value) : null;
-  const asOf = feedContainerRead.ok
-    ? feedContainerRead.value.readAt.slice(0, 16).replace("T", " ") + " UTC"
-    : "";
+  const feedContainerRead = await readRecord(() => getDecisionFeed30Cached());
+  if (isRecordsUnread(feedContainerRead)) {
+    return <PublicRecordsFailedPage title="Decisions" />;
+  }
+  const feed = withoutReadAt(feedContainerRead);
+  const asOf = feedContainerRead.readAt.slice(0, 16).replace("T", " ") + " UTC";
   // 見出しの 3 つに入らない判定（受領証なしと、未確定の決済の主張）。行から数えず合計から出す。
-  const otherDecisions = feed
-    ? Math.max(0, feed.totalDecisions - feed.totals.refused - feed.totals.paidSettled - feed.totals.paidNoSettlement)
-    : 0;
-  const backtestRead = await readPublicRecords(() => getSpendGuardBacktestCached().then(withoutReadAt));
-  const backtestUnread = !backtestRead.ok;
-  const backtest = backtestRead.ok ? backtestRead.value : null;
-  const decisionRowsInitial = feed?.rows.slice(0, DECISIONS_TABLE_INITIAL_ROWS) ?? [];
-  const decisionRowsFolded = feed ? feed.rows.slice(DECISIONS_TABLE_INITIAL_ROWS) : [];
+  const otherDecisions = Math.max(
+    0,
+    feed.totalDecisions - feed.totals.refused - feed.totals.paidSettled - feed.totals.paidNoSettlement,
+  );
+  // Decorative: spend-guard backtest paragraph in the abstract.
+  const backtest = await readDecoration(() => getSpendGuardBacktestCached().then(withoutReadAt), null);
+  const decisionRowsInitial = feed.rows.slice(0, DECISIONS_TABLE_INITIAL_ROWS);
+  const decisionRowsFolded = feed.rows.slice(DECISIONS_TABLE_INITIAL_ROWS);
 
   const renderDecisionRow = (r: (typeof decisionRowsInitial)[number] | (typeof decisionRowsFolded)[number], i: number) => (
     <tr key={`${r.at}-${i}`}>
@@ -125,8 +125,7 @@ export default async function DecisionsPage() {
             <span>Register: pay-or-refuse decisions (last {DECISION_WINDOW_DAYS} days)</span>
             {/* 2026-09-04 外部監査 E・P0-4: この 3 つの数は "last 30 days" と名乗りながら
                 LIMIT 200 で切ったあとの行を数えていた。合計は窓全体を SQL で数える。 */}
-            {feed ? (
-              <span>
+            <span>
                 <MetricGlossaryLink id="decisions-totals-refused" className="underline" />:{" "}
                 <span className="text-signal">{feed.totals.refused.toLocaleString()}</span> ·{" "}
                 <MetricGlossaryLink id="decisions-totals-paidSettled" className="underline" />:{" "}
@@ -134,7 +133,6 @@ export default async function DecisionsPage() {
                 <MetricGlossaryLink id="decisions-totals-paidNoSettlement" className="underline" />:{" "}
                 <span className="text-signal">{feed.totals.paidNoSettlement.toLocaleString()}</span>
               </span>
-            ) : null}
           </div>
           <div className="page-meta-col">
             <span>vet402</span>
@@ -152,11 +150,7 @@ export default async function DecisionsPage() {
         </div>
 
         <h1 className="page-title mt-8">Decisions</h1>
-        {feedUnread ? (
-          <RecordsUnreadNotice className="doc-p" />
-        ) : (
-          <p className="doc-p text-brand-lift">as of {asOf}</p>
-        )}
+        <p className="doc-p text-brand-lift">as of {asOf}</p>
         <div className="mt-8 flex flex-col gap-1 sm:flex-row sm:gap-0">
           <p className="shrink-0 text-brand-deep sm:w-[10ch]">Abstract</p>
           <p className="min-w-0 max-w-[62ch] text-brand">
@@ -166,7 +160,7 @@ export default async function DecisionsPage() {
             gates were paid, and the outcome (settled on-chain or not) is published with the
             same weight. An attempt that did not settle has no confirmed transfer on-chain, so its
             amount is what was put at stake, not money lost. Nothing here is simulated.
-            {backtestUnread ? null : backtest ? (
+            {backtest ? (
               <>
                 {" "}Across the whole ledger, {backtest.avoided.count.toLocaleString()} of{" "}
                 {backtest.attemptsTotal.toLocaleString()} signed attempts with a final outcome carried a
@@ -180,7 +174,6 @@ export default async function DecisionsPage() {
           </p>
         </div>
 
-        {feed ? (
         <>
         <h2 className="sec-head">
           <span className="sec-no">1.</span>
@@ -262,17 +255,14 @@ export default async function DecisionsPage() {
           </details>
         ) : null}
         </>
-        ) : null}
 
         <h2 className="sec-head">
           <span className="sec-no">2.</span>
           <span>Definitions</span>
         </h2>
-        {feedUnread ? <RecordsUnreadNotice className="doc-p" /> : feed ? <p className="doc-p">{feed.definition}</p> : null}
+        <p className="doc-p">{feed.definition}</p>
         {/* 2026-09-29 敵対的監査 4 周目: 本文の avoided / forgone の定義（分母の status）を頁に出す。 */}
-        {backtestUnread ? (
-          <RecordsUnreadNotice className="doc-p" />
-        ) : backtest ? (
+        {backtest ? (
           <p className="doc-p">
             Signal backtest (<code>/api/v1/observatory/backtest</code>): {backtest.definition}
           </p>

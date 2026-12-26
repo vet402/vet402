@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
-import { readPublicRecords } from "@/lib/public/records-read";
+import { isRecordsUnread, readDecoration, readRecord } from "@/lib/public/records-read";
+import { PublicRecordsFailedPage } from "@/components/site/PublicRecordsFailedPage";
 import { headers } from "next/headers";
 import Link from "next/link";
 import { SUPPORT_EMAIL, SUPPORT_MAILTO } from "@/lib/support";
@@ -45,13 +46,15 @@ export default async function AboutPage() {
     { name: "About", path: "/about" },
   ]);
 
-  const [statsRead, downloads, adoptionRead] = await Promise.all([
-    readPublicRecords(() => getObservatoryStatsCached()),
+  const statsRead = await readRecord(() => getObservatoryStatsCached());
+  if (isRecordsUnread(statsRead)) {
+    return <PublicRecordsFailedPage title="About vet402" />;
+  }
+  const stats = statsRead;
+  const [adoption, downloads] = await Promise.all([
+    readDecoration(() => readAdoption(), null),
     fetchSdkDownloads(),
-    readPublicRecords(() => readAdoption()),
   ]);
-  const stats = statsRead.ok ? statsRead.value : null;
-  const adoption = adoptionRead.ok ? adoptionRead.value : null;
   const outsideCalls = adoption?.keyedDecisionCalls ?? [];
   const leadStats = observatoryLeadSentence(stats);
 

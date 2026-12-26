@@ -9,8 +9,8 @@ import { safeJsonLd } from "@/lib/util/json-ld";
 import { SITE_URL } from "@/lib/site-url";
 import { WideColumn } from "@/components/site/WideColumn";
 import { PUBLIC_SCORE_DEPRECATED_NOTE } from "@/lib/scoring/public-score-ui-copy";
-import { readPublicRecords } from "@/lib/public/records-read";
-import { RecordsUnreadNotice } from "@/components/site/RecordsUnreadNotice";
+import { isRecordsUnread, readRecord } from "@/lib/public/records-read";
+import { PublicRecordsFailedPage } from "@/components/site/PublicRecordsFailedPage";
 
 // Claim leaderboard_score_deprecated_note: This 0 to 100 score was deprecated in September 2026. New integrations use GET /api/v1/check?url= and GET /api/v1/resources/{resourceId}/decision.
 
@@ -95,10 +95,12 @@ export default async function LeaderboardPage({
   const allParam = (await searchParams).all;
   const showAll = (Array.isArray(allParam) ? allParam[0] : allParam) === "1";
 
-  const boardRead = await readPublicRecords(() => fetchLeaderboard(MAX_ROWS));
-  const all = boardRead.ok ? boardRead.value : [];
-  const boardUnread = !boardRead.ok;
-  const total = boardRead.ok ? all.length : 0;
+  const boardRead = await readRecord(() => fetchLeaderboard(MAX_ROWS));
+  if (isRecordsUnread(boardRead)) {
+    return <PublicRecordsFailedPage title="Top-scored ERC-8004 agents and wallets" />;
+  }
+  const all = boardRead;
+  const total = all.length;
   const rows = showAll ? all : all.slice(0, DEFAULT_ROWS);
   const hidden = all.slice(rows.length);
   // 隠れている行の判定内訳。件数だけ書くと「下位が切れている」としか読めず、
@@ -219,11 +221,7 @@ export default async function LeaderboardPage({
           </p>
         ) : null}
 
-        {boardUnread ? (
-          <div className="dashbox mt-10 max-w-[64ch]">
-            <RecordsUnreadNotice />
-          </div>
-        ) : rows.length === 0 ? (
+        {rows.length === 0 ? (
           <div className="dashbox mt-10 max-w-[64ch]">
             <p className="doc-caption">Empty register</p>
             <p className="mt-3 text-brand">The board is warming up.</p>

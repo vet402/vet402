@@ -16,7 +16,8 @@ import {
 } from "@/lib/sellers/chain-roster";
 import { SELLER_INDEX_DELIVERY_WINDOW_DAYS } from "@/lib/sellers/seller-index";
 import { GUIDE_CHAINS } from "@/components/site/x402-guides";
-import { readPublicLedger } from "@/lib/public/records-read";
+import { isRecordsUnread, readRecord } from "@/lib/public/records-read";
+import { PublicRecordsFailedPage } from "@/components/site/PublicRecordsFailedPage";
 
 // 2026-11-29 SEO: each row links to /sellers/{host}, the page that follows the same I4 gate as this roster.
 // /x402/sellers/{host} exists only for a small reputation subset and answers 307 to /sellers/{host} for
@@ -39,8 +40,8 @@ export async function generateStaticParams() {
   const { getChainSellerRosterCached } = await import("@/lib/sellers/chain-roster");
   const slugs: { slug: string }[] = [];
   for (const chain of GUIDE_CHAINS) {
-    const { data: roster, unread: rosterUnread } = await readPublicLedger(() => getChainSellerRosterCached(chain.caip2));
-    if (roster && roster.rows.length > 0) slugs.push({ slug: chain.slug });
+    const rosterRead = await readRecord(() => getChainSellerRosterCached(chain.caip2));
+    if (!isRecordsUnread(rosterRead) && rosterRead.rows.length > 0) slugs.push({ slug: chain.slug });
   }
   return slugs;
 }
@@ -48,8 +49,9 @@ export async function generateStaticParams() {
 export async function generateMetadata({ params }: { params: Promise<Params> }): Promise<Metadata> {
   const chain = guideChainBySlug((await params).slug);
   if (!chain) return {};
-  const { data: roster, unread: rosterUnread } = await readPublicLedger(() => getChainSellerRosterForSlug(chain.slug));
-  if (!roster || roster.rows.length === 0) return {};
+  const rosterRead = await readRecord(() => getChainSellerRosterForSlug(chain.slug));
+  if (isRecordsUnread(rosterRead) || !rosterRead || rosterRead.rows.length === 0) return {};
+  const roster = rosterRead;
   const day = rosterAsOfDay(roster);
   const title = day
     ? `${chainSellersHeadline(chain.publicName)} as of ${day}`
@@ -64,8 +66,12 @@ export async function generateMetadata({ params }: { params: Promise<Params> }):
 export default async function ChainSellersPage({ params }: { params: Promise<Params> }) {
   const chain = guideChainBySlug((await params).slug);
   if (!chain) notFound();
-  const { data: roster, unread: rosterUnread } = await readPublicLedger(() => getChainSellerRosterForSlug(chain.slug));
-  if (!roster || roster.rows.length === 0) notFound();
+  const rosterRead = await readRecord(() => getChainSellerRosterForSlug(chain.slug));
+  if (isRecordsUnread(rosterRead)) {
+    return <PublicRecordsFailedPage title={chainSellersHeadline(chain.publicName)} />;
+  }
+  if (!rosterRead || rosterRead.rows.length === 0) notFound();
+  const roster = rosterRead;
 
   const nonce = (await headers()).get("x-nonce") ?? undefined;
   const path = chainSellersPath(chain.slug);

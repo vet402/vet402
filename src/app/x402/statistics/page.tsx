@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
-import { readPublicRecords } from "@/lib/public/records-read";
-import { RecordsUnreadNotice } from "@/components/site/RecordsUnreadNotice";
+import { isRecordsUnread, readRecord } from "@/lib/public/records-read";
+import { PublicRecordsFailedPage } from "@/components/site/PublicRecordsFailedPage";
 import Link from "next/link";
 import { headers } from "next/headers";
 import {
@@ -50,15 +50,17 @@ function fmt(n: number): string {
 
 export default async function X402StatisticsPage() {
   const nonce = (await headers()).get("x-nonce") ?? undefined;
-  const statsRead = await readPublicRecords(() => getObservatoryStatsCached());
-  const stats = statsRead.ok ? statsRead.value : null;
-  const live = statsRead.ok;
-  const readAt = stats?.readAt ?? null;
-  const rows = stats?.l1.byChain ?? [];
+  const statsRead = await readRecord(() => getObservatoryStatsCached());
+  if (isRecordsUnread(statsRead)) {
+    return <PublicRecordsFailedPage title="x402 purchase statistics" />;
+  }
+  const stats = statsRead;
+  const readAt = stats.readAt;
+  const rows = stats.l1.byChain ?? [];
 
-  const answerLead = live && stats && readAt ? statisticsHeadlineSentence(stats.l1, readAt) : null;
+  const answerLead = statisticsHeadlineSentence(stats.l1, readAt);
 
-  const dataset = live && readAt
+  const dataset = readAt
     ? datasetJsonLd({
         name: "x402 purchase statistics",
         citeName: "observatory",
@@ -103,35 +105,33 @@ export default async function X402StatisticsPage() {
     { name: "Statistics", path: PATH },
   ]);
 
-  const measures = live && stats
-    ? (
-        [
-          { key: "l1.attempts", value: stats.l1.attempts, definition: STATISTICS_DEFINITIONS.attempts },
-          { key: "l1.settled", value: stats.l1.settled, definition: STATISTICS_DEFINITIONS.settled },
-          { key: "l1.delivered", value: stats.l1.delivered, definition: STATISTICS_DEFINITIONS.delivered },
-          {
-            key: "l1.settledNotDelivered",
-            value: stats.l1.settledNotDelivered,
-            definition: STATISTICS_DEFINITIONS.settledNotDelivered,
-          },
-          {
-            key: "l1.endpointsAttempted",
-            value: stats.l1.endpointsAttempted,
-            definition: STATISTICS_DEFINITIONS.endpointsAttempted,
-          },
-          {
-            key: "l1.endpointsDelivered",
-            value: stats.l1.endpointsDelivered,
-            definition: STATISTICS_DEFINITIONS.endpointsDelivered,
-          },
-        ] as const
-      ).map((m) => ({
-        ...m,
-        label: metricByField(m.key)?.name ?? m.key,
-        glossaryId: metricByField(m.key)?.id,
-      }))
-    : [];
-  const faq = statisticsFaq(live, readAt, stats);
+  const measures = (
+    [
+      { key: "l1.attempts", value: stats.l1.attempts, definition: STATISTICS_DEFINITIONS.attempts },
+      { key: "l1.settled", value: stats.l1.settled, definition: STATISTICS_DEFINITIONS.settled },
+      { key: "l1.delivered", value: stats.l1.delivered, definition: STATISTICS_DEFINITIONS.delivered },
+      {
+        key: "l1.settledNotDelivered",
+        value: stats.l1.settledNotDelivered,
+        definition: STATISTICS_DEFINITIONS.settledNotDelivered,
+      },
+      {
+        key: "l1.endpointsAttempted",
+        value: stats.l1.endpointsAttempted,
+        definition: STATISTICS_DEFINITIONS.endpointsAttempted,
+      },
+      {
+        key: "l1.endpointsDelivered",
+        value: stats.l1.endpointsDelivered,
+        definition: STATISTICS_DEFINITIONS.endpointsDelivered,
+      },
+    ] as const
+  ).map((m) => ({
+    ...m,
+    label: metricByField(m.key)?.name ?? m.key,
+    glossaryId: metricByField(m.key)?.id,
+  }));
+  const faq = statisticsFaq(true, readAt, stats);
 
   return (
     <main className="px-4 pt-8 pb-4 sm:px-6 md:px-8 md:pt-12">
@@ -146,7 +146,7 @@ export default async function X402StatisticsPage() {
         <div className="page-meta">
           <div className="page-meta-col">
             <span>L1 ledger</span>
-            {live && readAt ? (
+            {readAt ? (
               <X402LedgerReadLabel readAt={readAt} />
             ) : (
               <span>Ledger unread</span>
@@ -166,11 +166,7 @@ export default async function X402StatisticsPage() {
         </div>
 
         <h1 className="page-title mt-8">x402 purchase statistics</h1>
-        {answerLead ? (
-          <p className="doc-p text-brand-deep font-medium">{answerLead}</p>
-        ) : (
-          <RecordsUnreadNotice className="doc-p" />
-        )}
+        <p className="doc-p text-brand-deep font-medium">{answerLead}</p>
         <p className="doc-p">
           vet402 buys from public x402 sellers with real money. For each paid request it records whether the transfer
           settled on-chain and whether the response counted as delivered. The same figures appear on{" "}
@@ -179,17 +175,14 @@ export default async function X402StatisticsPage() {
           </Link>
           .
         </p>
-        {live && stats?.catalogUsability && readAt ? (
+        {stats.catalogUsability ? (
           <CatalogUsabilityLine u={stats.catalogUsability} readDate={readAt.slice(0, 10)} />
         ) : null}
         <h2 className="sec-head">
           <span className="sec-no">1.</span>
           <span>Headline counts</span>
         </h2>
-        {!live ? (
-          <RecordsUnreadNotice className="doc-p" />
-        ) : (
-          <TableScroll label="x402 L1 purchase statistics">
+        <TableScroll label="x402 L1 purchase statistics">
             <table className="fact-table">
               <caption className="sr-only">x402 L1 purchase statistics from the observatory state</caption>
               <thead>
@@ -217,9 +210,8 @@ export default async function X402StatisticsPage() {
               </tbody>
             </table>
           </TableScroll>
-        )}
 
-        {live && readAt ? (
+        {readAt ? (
           <p className="doc-p mt-4 text-[0.8125rem] text-brand-lift">
             This page read the ledger at <time dateTime={readAt}>{readAt}</time>. The JSON at{" "}
             {/* eslint-disable-next-line @next/next/no-html-link-for-pages */}
@@ -236,7 +228,7 @@ export default async function X402StatisticsPage() {
         </h2>
         {/* l1.byChain covers every chain an L1 attempt ran on and sums to the l1 totals. */}
         <p className="doc-p">{STATISTICS_DEFINITIONS.byChain}</p>
-        {!live || rows.length === 0 ? (
+        {rows.length === 0 ? (
           <p className="doc-p">No chain rows in this read.</p>
         ) : (
           <TableScroll label="L1 purchases by chain">
@@ -307,7 +299,7 @@ export default async function X402StatisticsPage() {
             x402 seller disputes
           </Link>
           .{" "}
-          {live && readAt
+          {readAt
             ? citeAs("observatory", `${SITE_URL}/api/v1/observatory/state`, readAt)
             : citeAs("observatory", `${SITE_URL}/api/v1/observatory/state`)}
         </p>

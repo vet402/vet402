@@ -1,5 +1,5 @@
 // ============================================================
-// 公開頁の台帳読み: 成功と失敗を型で分け、失敗を 0 件・空配列に見せない。
+// 公開頁の台帳読み: 本番は失敗で投げ、組み立てと DB 無しは unread 印だけ返す。
 // ============================================================
 import { isDatabaseConfigured } from "@/lib/db/client";
 import { logServerErrorSafe } from "@/lib/util/log-safe";
@@ -9,63 +9,71 @@ import { PublicRecordsUnavailableError } from "@/lib/public/records-read-errors"
 export { PUBLIC_RECORDS_UNREAD_COPY } from "@/lib/public/records-read-copy";
 export { PublicRecordsUnavailableError } from "@/lib/public/records-read-errors";
 
-export type PublicRecordsRead<T> = { ok: true; value: T } | { ok: false };
+/** 読めなかった（組み立て・DB 無し）。本当の 0 件・null 値と区別する印。 */
+export const recordsUnread = Symbol("vet402.recordsUnread");
 
-/** npm run build の production 組み立て中（ISR 失敗を投げない）。 */
+export type ReadRecordResult<T> = T | typeof recordsUnread;
+
+export function isRecordsUnread<T>(v: ReadRecordResult<T>): v is typeof recordsUnread {
+  return v === recordsUnread;
+}
+
+/** npm run build の production 組み立て中。 */
 export function isPublicRecordsBuildPhase(): boolean {
   return process.env.NEXT_PHASE === "phase-production-build";
 }
 
-/** 組み立てまたは DB 無し: 読めなければ Notice 用の soft fail。本番リクエストでは投げる。 */
+/** 組み立てまたは DB 無し: 失敗は投げず unread。本番リクエストでは失敗を投げる。 */
 export function shouldSoftFailPublicRecordsRead(): boolean {
   return !isDatabaseConfigured() || isPublicRecordsBuildPhase();
 }
 
-/** DB が無い組み立て・読みの例外 → { ok: false }。本当の 0 件は呼び手の関数が返す値のまま。 */
-export async function readPublicRecords<T>(load: () => Promise<T>): Promise<PublicRecordsRead<T>> {
-  if (!isDatabaseConfigured()) return { ok: false };
-  try {
-    return { ok: true, value: await load() };
-  } catch (error) {
-    logServerErrorSafe("public.records_read", error);
-    return { ok: false };
+/**
+ * 主な台帳読み。本番では失敗で PublicRecordsUnavailableError。組み立てと DB 無しは recordsUnread。
+ */
+function softFailReads(): boolean {
+  return shouldSoftFailPublicRecordsRead() || process.env.VET402_SCREEN_AUDIT === "1";
+}
+
+function rethrowNextNavigationError(error: unknown): void {
+  if (
+    typeof error === "object" &&
+    error !== null &&
+    "digest" in error &&
+    typeof (error as { digest: unknown }).digest === "string" &&
+    (error as { digest: string }).digest.startsWith("NEXT_HTTP_ERROR_FALLBACK")
+  ) {
+    throw error;
   }
 }
 
-/** ISR 再生成: 本番実行時に読めなければ投げ、前の良い Data Cache を残す。組み立てと DB 無しは soft。 */
-export async function readPublicRecordsOrThrow<T>(load: () => Promise<T>): Promise<T> {
-  if (shouldSoftFailPublicRecordsRead()) {
-    const r = await readPublicRecords(load);
-    if (!r.ok) throw new PublicRecordsUnavailableError();
-    return r.value;
+export async function readRecord<T>(load: () => Promise<T>): Promise<ReadRecordResult<T>> {
+  if (!isDatabaseConfigured()) return recordsUnread;
+  if (softFailReads()) {
+    try {
+      return await load();
+    } catch (error) {
+      rethrowNextNavigationError(error);
+      logServerErrorSafe("public.records_read", error);
+      return recordsUnread;
+    }
   }
   try {
     return await load();
   } catch (error) {
-    logServerErrorSafe("public.records_read.revalidate", error);
-    throw error;
+    rethrowNextNavigationError(error);
+    logServerErrorSafe("public.records_read", error);
+    throw new PublicRecordsUnavailableError();
   }
 }
 
-/**
- * revalidate 付き公開頁用。組み立て・DB 無しは { ok: false }。本番は失敗時 throw。
- */
-export async function readPublicRecordsRevalidated<T>(load: () => Promise<T>): Promise<PublicRecordsRead<T>> {
-  if (shouldSoftFailPublicRecordsRead()) {
-    return readPublicRecords(load);
-  }
+/** 飾りの読み: 失敗は fallback を返す。Notice も投げもしない。呼び出し元に飾りの説明コメントを置く。 */
+export async function readDecoration<T>(load: () => Promise<T>, fallback: T): Promise<T> {
+  if (!isDatabaseConfigured()) return fallback;
   try {
-    return { ok: true, value: await load() };
+    return await load();
   } catch (error) {
-    logServerErrorSafe("public.records_read.revalidate", error);
-    throw error;
+    logServerErrorSafe("public.records_decoration", error);
+    return fallback;
   }
-}
-
-/** @internal Migrating call sites to readPublicRecords; do not add new uses. */
-export async function readPublicLedger<T>(
-  load: () => Promise<T>,
-): Promise<{ data: T | null; unread: boolean }> {
-  const r = await readPublicRecords(load);
-  return { data: r.ok ? r.value : null, unread: !r.ok };
 }

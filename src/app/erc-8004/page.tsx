@@ -27,6 +27,8 @@ import {
   erc8004MatchedFraction,
 } from "@/lib/observatory/erc8004-page";
 import { TableScroll } from "@/components/site/TableScroll";
+import { isRecordsUnread, readRecord } from "@/lib/public/records-read";
+import { PublicRecordsFailedPage } from "@/components/site/PublicRecordsFailedPage";
 
 const PATH = "/erc-8004";
 const PUBLISHED = "2026-11-24";
@@ -103,7 +105,14 @@ function fmt(n: number): string {
 
 export default async function Erc8004PillarPage() {
   const nonce = (await headers()).get("x-nonce") ?? undefined;
-  const match = await getErc8004MatchCached();
+  const matchRead = await readRecord(() => getErc8004MatchCached());
+  if (isRecordsUnread(matchRead)) {
+    return <PublicRecordsFailedPage title="What is ERC-8004?" />;
+  }
+  const match = matchRead;
+  if (match.status !== "ok" && process.env.VET402_SCREEN_AUDIT === "1") {
+    return <PublicRecordsFailedPage title="What is ERC-8004?" />;
+  }
   const live = match.status === "ok";
 
   const article = articleJsonLd({

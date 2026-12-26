@@ -7,7 +7,8 @@
 // 公開文: we/our/us・セミコロン・ダッシュを使わない。vet402 は資金を預からず、返金もしない。
 // ============================================================
 import type { Metadata } from "next";
-import { readPublicRecords } from "@/lib/public/records-read";
+import { isRecordsUnread, readRecord } from "@/lib/public/records-read";
+import { PublicRecordsFailedPage } from "@/components/site/PublicRecordsFailedPage";
 import Link from "next/link";
 import { headers } from "next/headers";
 import { articleJsonLd, breadcrumbJsonLd, pageMetadata } from "@/lib/seo";
@@ -51,9 +52,12 @@ export const revalidate = 300;
 
 export default async function RefundsPage() {
   const nonce = (await headers()).get("x-nonce") ?? undefined;
-  const statsRead = await readPublicRecords(() => getObservatoryStatsCached());
-  const stats = statsRead.ok ? statsRead.value : null;
-  const live = stats !== null && stats.l1.settled > 0 && stats.readAt;
+  const statsRead = await readRecord(() => getObservatoryStatsCached());
+  if (isRecordsUnread(statsRead)) {
+    return <PublicRecordsFailedPage title={REFUNDS_TITLE} />;
+  }
+  const stats = statsRead;
+  const live = stats.l1.settled > 0 && stats.readAt;
   const readAt = stats?.readAt ?? null;
   const faqNoContentAnswer = live
     ? refundStatsSentence(stats, readAt!)

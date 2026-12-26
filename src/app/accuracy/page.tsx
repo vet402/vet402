@@ -22,8 +22,8 @@ import {
 } from "@/lib/scoring/accuracy-cached-reads";
 import { sloRows, type SloRow } from "@/lib/scoring/l0-accuracy";
 import { ACCURACY_DESCRIPTION, ACCURACY_H1, ACCURACY_TITLE } from "@/lib/og/zero-click-1130-copy";
-import { readPublicRecords } from "@/lib/public/records-read";
-import { RecordsUnreadNotice } from "@/components/site/RecordsUnreadNotice";
+import { isRecordsUnread, readRecord } from "@/lib/public/records-read";
+import { PublicRecordsFailedPage } from "@/components/site/PublicRecordsFailedPage";
 
 /**
  * /accuracy — the page competitors cannot copy without doing the work.
@@ -125,22 +125,28 @@ function daysSince(iso: string, refMs: number): number {
 
 export default async function AccuracyPage() {
   const [accuracyR, benchmarkR, l0R, sloR, deliveredR] = await Promise.all([
-    readPublicRecords(() => getAccuracyReportCached()),
-    readPublicRecords(() => getBenchmarkReportCached()),
-    readPublicRecords(() => getL0AccuracyCached()),
-    readPublicRecords(() => getSloSnapshotCached()),
-    readPublicRecords(() => getDeliveredBenchmarkReportCached()),
+    readRecord(() => getAccuracyReportCached()),
+    readRecord(() => getBenchmarkReportCached()),
+    readRecord(() => getL0AccuracyCached()),
+    readRecord(() => getSloSnapshotCached()),
+    readRecord(() => getDeliveredBenchmarkReportCached()),
   ]);
-  const readAts: string[] = [];
-  for (const r of [accuracyR, benchmarkR, l0R, sloR, deliveredR]) {
-    if (r.ok) readAts.push(r.value.readAt);
+  if (
+    isRecordsUnread(accuracyR) ||
+    isRecordsUnread(benchmarkR) ||
+    isRecordsUnread(l0R) ||
+    isRecordsUnread(sloR) ||
+    isRecordsUnread(deliveredR)
+  ) {
+    return <PublicRecordsFailedPage title={ACCURACY_H1} />;
   }
+  const readAts = [accuracyR.readAt, benchmarkR.readAt, l0R.readAt, sloR.readAt, deliveredR.readAt];
   const fallbackReadAt = readAts[0] ?? new Date().toISOString();
-  const accuracyRead: AccuracyReportRead | null = accuracyR.ok ? accuracyR.value : null;
-  const benchmarkRead: BenchmarkReportRead | null = benchmarkR.ok ? benchmarkR.value : null;
-  const l0Read: L0AccuracyRead | null = l0R.ok ? l0R.value : null;
-  const sloRead: SloSnapshotRead | null = sloR.ok ? sloR.value : null;
-  const deliveredRead = deliveredR.ok ? deliveredR.value : null;
+  const accuracyRead: AccuracyReportRead = accuracyR;
+  const benchmarkRead: BenchmarkReportRead = benchmarkR;
+  const l0Read: L0AccuracyRead = l0R;
+  const sloRead: SloSnapshotRead = sloR;
+  const deliveredRead = deliveredR;
   const report = accuracyRead ? withoutReadAt(accuracyRead) : null;
   const benchmarkReadAt = benchmarkRead?.readAt ?? fallbackReadAt;
   const benchmark = benchmarkRead ? withoutReadAt(benchmarkRead) : null;
@@ -260,9 +266,7 @@ export default async function AccuracyPage() {
           </p>
         </div>
 
-        {!l0R.ok ? (
-          <RecordsUnreadNotice className="doc-p mt-8" />
-        ) : l0 ? (
+        {l0 ? (
           <>
             <p className="doc-caption mt-8">Observatory L0 measurement quality, last {l0.window_days} days</p>
             <TableScroll label="L0 false-fail and false-pass rates against their targets">
@@ -333,9 +337,7 @@ export default async function AccuracyPage() {
           </>
         ) : null}
 
-        {!sloR.ok ? (
-          <RecordsUnreadNotice className="doc-p mt-8" />
-        ) : slo ? (
+        {slo ? (
           <>
             <p className="doc-caption mt-8">Observatory operating targets</p>
             <TableScroll label="Observatory operating targets and current values">
@@ -459,9 +461,7 @@ export default async function AccuracyPage() {
           §2.
         </p>
 
-        {!accuracyR.ok ? (
-          <RecordsUnreadNotice className="doc-p" />
-        ) : report ? (
+        {report ? (
           <>
             <TableScroll label="Headline accuracy figures over the last 90 days">
               <table className="fact-table">
@@ -598,9 +598,7 @@ export default async function AccuracyPage() {
           completed run is printed below the table.
         </p>
 
-        {!benchmarkR.ok ? (
-          <RecordsUnreadNotice className="doc-p" />
-        ) : hasBenchmarkData && benchmark ? (
+        {hasBenchmarkData && benchmark ? (
           <>
             <TableScroll label="Operator benchmark results over the last 90 days">
               <table className="fact-table">
@@ -724,9 +722,7 @@ export default async function AccuracyPage() {
         {/* 2026-11-30 (TEN_OUT_OF_TEN A-X, decision (a)): the second known-good set, beside the
             first and never added to it. Rule: src/lib/benchmark/delivered-set.ts. */}
         <h3 className="doc-p mt-8 font-semibold">Second known-good set: sellers with L1 delivery records</h3>
-        {!deliveredR.ok ? (
-          <RecordsUnreadNotice className="doc-note mt-3 max-w-[70ch]" />
-        ) : delivered ? (
+        {delivered ? (
           <p className="doc-note mt-3 max-w-[70ch]">
             Sellers vet402 paid in the last {delivered.rule.windowDays} days that delivered at least{" "}
             {delivered.rule.minDelivered} times, on at least {delivered.rule.minDeliveredPctOfJudgedSettled}% of

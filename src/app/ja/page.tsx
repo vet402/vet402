@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
-import { readPublicRecords } from "@/lib/public/records-read";
-import { RecordsUnreadNotice } from "@/components/site/RecordsUnreadNotice";
+import { isRecordsUnread, readRecord } from "@/lib/public/records-read";
+import { PublicRecordsFailedPage } from "@/components/site/PublicRecordsFailedPage";
 import Link from "next/link";
 import { homeLedgerOf } from "@/components/site/HomeLedger";
 import { getObservatoryStatsCached } from "@/lib/observatory/cached-reads";
@@ -22,9 +22,11 @@ export const metadata: Metadata = pageMetadata({
 });
 
 export default async function JaPage() {
-  const statsRead = await readPublicRecords(() => getObservatoryStatsCached());
-  const statsUnread = !statsRead.ok;
-  const stats = statsRead.ok ? statsRead.value : null;
+  const statsRead = await readRecord(() => getObservatoryStatsCached());
+  if (isRecordsUnread(statsRead)) {
+    return <PublicRecordsFailedPage title="vet402 とは" />;
+  }
+  const stats = statsRead;
   const ledger = homeLedgerOf(stats);
   const readAt = stats?.readAt ?? null;
   const inconclusiveSettled = stats?.l1.inconclusiveSettled ?? 0;
@@ -48,7 +50,7 @@ export default async function JaPage() {
           <p>ここに載る数値は測定結果であり、支払いや配達を保証するものではありません。</p>
         </header>
 
-        {ledger && readAt ? (
+        {ledger && readAt && (
           <section aria-labelledby="ja-counts">
             <h2 id="ja-counts" className="font-[family-name:var(--font-display)] text-[1.25rem] font-semibold text-brand-deep">
               公開台帳（4 項目）
@@ -84,9 +86,7 @@ export default async function JaPage() {
               と同じ集計です。
             </p>
           </section>
-        ) : statsUnread ? (
-          <RecordsUnreadNotice />
-        ) : null}
+        )}
 
         <section aria-labelledby="ja-start">
           <h2 id="ja-start" className="font-[family-name:var(--font-display)] text-[1.25rem] font-semibold text-brand-deep">

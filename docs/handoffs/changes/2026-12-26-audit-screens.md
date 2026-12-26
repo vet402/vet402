@@ -1,6 +1,8 @@
-## 2026-12-26 audit-screens-r2
+## 2026-12-26 audit-screens-r3
 
-- `readPublicRecords` / `readPublicRecordsRevalidated` / `readPublicRecordsOrThrow` と `RecordsUnreadNotice` に統一。`logServerErrorSafe`、ルート `app/error.tsx`（条件2）、`DocErrorPanel` の台帳失敗モード。
-- `/agent`・`/payee`・`/decisions`・`/sellers/fix-first`・`/ja`・`/x402` ほか: 読めないとき「未登録」「0件」に見せず条件2。装飾の indexable 読みは除外表のまま。
-- 文9・10: `ASYNC_202_FINAL_FAILED_COUNTING_NOTE` を r2 固定文に。PasteCheck 503 は `Try again shortly.`（条件2文は使わない）。
-- `briefs/audit-screens.design.md` 削除。試験: `tests/audit-screens.test.ts`（HTML・catch・再検証 throw）、変異 1〜8。paste: `tests/home-paste-check-u1.test.ts` の 503 期待を戻した。
+- `readRecord` / `readDecoration` / `recordsUnread` に公開台帳読みを一本化。本番失敗は `PublicRecordsUnavailableError`（`VET402_SCREEN_AUDIT=1` と組み立て・DB 無しは soft fail）。`notFound()` は navigation エラーとして握りつぶさない。
+- 公開 `page.tsx` 等を機械的移行。主読み失敗は `PublicRecordsFailedPage`（`DocRouteFallback`）。`/memo` は `origin/main` の `.catch(() => null)` のまま。
+- `scripts/check-pages-db-down.mjs`: DB 落ちで 95 ルート（条件2・禁止語・404 回避）。`--db` + `createdb -T vouch_test vouch_screens` で条件2 が 0。本番検査時のみ `VET402_SCREEN_AUDIT` / `SKIP_CHAIN_READS`。
+- `/erc-8004`: 画面監査時だけ `status !== "ok"` を条件2。生きた DB では従来どおり unavailable 文をページ内に表示。
+- `proxy.ts`: 画面監査時に sellers/payee/agent/observatory 系のレート制限をスキップ。
+- 試験: `tests/audit-screens.test.ts`（除外表・動き）、変異 1–4（`scripts/test-mutations-audit-screens.mjs`）。

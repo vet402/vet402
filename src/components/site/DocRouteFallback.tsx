@@ -35,15 +35,30 @@ export function DocErrorPanel({
           {error.digest ? (
             <p className="mt-2 font-mono text-xs text-brand-lift">Ref: {error.digest}</p>
           ) : null}
-          {!recordsUnread ? (
-          <button
-            type="button"
-            onClick={reset}
-            className="mt-5 border border-current px-4 py-2 text-[0.8125rem] font-semibold uppercase tracking-wide hover:bg-white"
-          >
-            Try again
-          </button>
-          ) : null}
+          <p className="mt-5 flex flex-wrap gap-4 text-[0.8125rem]">
+            {recordsUnread ? (
+              <>
+                <button
+                  type="button"
+                  onClick={reset}
+                  className="font-semibold uppercase tracking-wide underline underline-offset-2"
+                >
+                  Reload
+                </button>
+                <a href="/" className="font-semibold uppercase tracking-wide underline underline-offset-2">
+                  Home
+                </a>
+              </>
+            ) : (
+              <button
+                type="button"
+                onClick={reset}
+                className="border border-current px-4 py-2 font-semibold uppercase tracking-wide hover:bg-white"
+              >
+                Try again
+              </button>
+            )}
+          </p>
         </div>
       </div>
     </main>

@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /**
- * audit-screens 変異（設計の確かめ方）。1本ずつ前景・timeout 付き。
- * 用法: node scripts/test-mutations-audit-screens.mjs <1-8>
+ * audit-screens r3 変異。1本ずつ前景・timeout 付き。
+ * 用法: node scripts/test-mutations-audit-screens.mjs <1-4>
  */
 import { spawnSync } from "node:child_process";
 import { readFileSync, writeFileSync } from "node:fs";
@@ -9,54 +9,39 @@ import { join } from "node:path";
 
 const ROOT = process.cwd();
 const testFile = "tests/audit-screens.test.ts";
+const checkScript = "scripts/check-pages-db-down.mjs";
 
 const MUTATIONS = {
   1: {
-    file: "src/app/leaderboard/page.tsx",
-    find: "const boardRead = await readPublicRecords(() => fetchLeaderboard(MAX_ROWS));",
-    replace: "const boardRead = { ok: false as const };",
+    file: "src/lib/public/records-read.ts",
+    find: "throw new PublicRecordsUnavailableError();",
+    replace: "return recordsUnread;",
+    test: "audit",
   },
   2: {
-    file: "src/app/approve/[id]/page.tsx",
-    find: "if (!db) {",
-    replace: "if (!db) notFound(); if (false) {",
+    file: "src/app/error.tsx",
+    find: "recordsUnread={recordsUnread}",
+    replace: "recordsUnread={false}",
+    test: "audit",
   },
   3: {
     file: "src/app/leaderboard/page.tsx",
-    find: "{boardUnread ? (",
-    replace: "{false && boardUnread ? (",
+    find: "if (isRecordsUnread(boardRead)) {",
+    replace: "if (false && isRecordsUnread(boardRead)) {",
+    test: "check",
   },
   4: {
-    file: "src/components/site/home/PasteCheck.tsx",
-    find: 'action="/check" method="get"',
-    replace: "",
-  },
-  5: {
     file: "src/lib/mcp/tools.ts",
     find: 'fitBudget(out, ["reasons", "l1_purchases"]);',
     replace: 'fitBudget(out, ["reasons", "reason_codes", "l1_purchases"]);',
-  },
-  6: {
-    file: "src/app/x402/page.tsx",
-    find: "readPublicRecordsRevalidated(() => getObservatoryStatsCached())",
-    replace: "readPublicRecords(() => getObservatoryStatsCached())",
-  },
-  7: {
-    file: "src/app/agent/[agentId]/page.tsx",
-    find: "{identityUnread ? (",
-    replace: "{false && identityUnread ? (",
-  },
-  8: {
-    file: "src/app/agent/[agentId]/page.tsx",
-    find: "if (!r.ok) return true;",
-    replace: "if (!r.ok) return false;",
+    test: "audit",
   },
 };
 
 const n = process.argv[2];
 const m = MUTATIONS[n];
 if (!m) {
-  console.error("usage: node scripts/test-mutations-audit-screens.mjs <1-8>");
+  console.error("usage: node scripts/test-mutations-audit-screens.mjs <1-4>");
   process.exit(2);
 }
 
@@ -69,11 +54,22 @@ if (!original.includes(m.find)) {
 writeFileSync(path, original.replace(m.find, m.replace));
 console.log(`mut${n}: applied to ${m.file}`);
 
-const r = spawnSync(
-  "npx",
-  ["tsx", "--test", "--test-concurrency=2", testFile],
-  { cwd: ROOT, encoding: "utf8", timeout: 120_000, env: { ...process.env, DATABASE_URL: undefined } },
-);
+let cmd;
+let args;
+if (m.test === "check") {
+  cmd = "node";
+  args = [checkScript];
+} else {
+  cmd = "npx";
+  args = ["tsx", "--test", "--test-concurrency=2", testFile];
+}
+
+const r = spawnSync(cmd, args, {
+  cwd: ROOT,
+  encoding: "utf8",
+  timeout: 600_000,
+  env: { ...process.env, DATABASE_URL: undefined },
+});
 writeFileSync(path, original);
 console.log(`mut${n}: reverted ${m.file}`);
 
@@ -82,4 +78,6 @@ if (r.status !== 0) {
   process.exit(0);
 }
 console.error(`mut${n}: expected test failure but passed`);
+if (r.stdout) console.error(r.stdout.slice(0, 2000));
+if (r.stderr) console.error(r.stderr.slice(0, 2000));
 process.exit(1);

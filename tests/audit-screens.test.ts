@@ -8,7 +8,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { ASYNC_202_FINAL_FAILED_COUNTING_NOTE } from "@/lib/observatory/async-result-public-copy";
 import {
   PUBLIC_RECORDS_UNREAD_COPY,
-  readPublicRecordsRevalidated,
+  readRecord,
   shouldSoftFailPublicRecordsRead,
 } from "@/lib/public/records-read";
 import { reasonCodeDocOf } from "@/lib/decision/reason-codes";
@@ -92,6 +92,11 @@ const CATCH_EMPTY_ALLOWLIST: { file: string; lineIncludes: string; reason: strin
     lineIncludes: "agent_score_timeout",
     reason: "score timeout race returns Score unavailable right now (unchanged copy)",
   },
+  {
+    file: "src/app/memo/page.tsx",
+    lineIncludes: ".catch(() => null)",
+    reason: "home-ledger.test.ts pins memo; unread draws neither ledger section (not empty-state copy)",
+  },
 ];
 
 function catchEmptyOffenders(src: string, rel: string): string[] {
@@ -167,13 +172,10 @@ test("MCP fitBudget: reason_codes を truncate 配列に入れない", () => {
   assert.match(read("src/lib/mcp/tools.ts"), /fitBudget\(out, \["reasons", "l1_purchases"\]\)/);
 });
 
-test("/leaderboard: 読めない時は RecordsUnreadNotice", () => {
+test("/leaderboard: 読めない時は PublicRecordsFailedPage", () => {
   const src = read("src/app/leaderboard/page.tsx");
-  assert.match(src, /readPublicRecords\(\(\) => fetchLeaderboard/);
-  assert.match(src, /boardUnread/);
-  assert.match(src, /\{boardUnread \? \(/);
-  assert.ok(!src.includes("{false && boardUnread"));
-  assert.match(src, /RecordsUnreadNotice/);
+  assert.match(src, /readRecord\(\(\) => fetchLeaderboard/);
+  assert.match(src, /PublicRecordsFailedPage/);
 });
 
 test("/approve: DB 無しは 404 にしない", () => {
@@ -182,42 +184,41 @@ test("/approve: DB 無しは 404 にしない", () => {
   assert.match(src, /RecordsUnreadNotice/);
 });
 
-test("/agent: 読めない時は has not registered を出さない", () => {
+test("/agent: 読めない時は PublicRecordsFailedPage", () => {
   const src = read("src/app/agent/[agentId]/page.tsx");
-  assert.match(src, /\{identityUnread \? \(/);
-  assert.ok(!src.includes("{false && identityUnread"));
-  assert.match(src, /RecordsUnreadNotice/);
-  const idxUnread = src.indexOf("identityUnread");
-  const idxReg = src.indexOf("has not registered");
-  assert.ok(idxUnread > 0 && idxReg > idxUnread, "unread branch before registered copy");
+  assert.match(src, /readRecord/);
+  assert.match(src, /PublicRecordsFailedPage/);
+  assert.ok(!src.includes("identityUnread"));
 });
 
-test("/payee: 読めない時は has not registered を出さない", () => {
+test("/payee: 読めない時は PublicRecordsFailedPage", () => {
   const src = read("src/app/payee/[address]/page.tsx");
-  assert.match(src, /identityUnread/);
-  assert.match(src, /RecordsUnreadNotice/);
+  assert.match(src, /PublicRecordsFailedPage/);
+  assert.ok(!src.includes("identityUnread"));
 });
 
 test("app/error.tsx: 台帳失敗は条件2の文", () => {
-  assert.match(read("src/app/error.tsx"), /PUBLIC_RECORDS_UNREAD_COPY|recordsUnread/);
+  const src = read("src/app/error.tsx");
+  assert.match(src, /isPublicRecordsUnavailableError/);
+  assert.match(src, /recordsUnread=\{recordsUnread\}/);
 });
 
-test("/x402: ISR 頁は readPublicRecordsRevalidated を使う", () => {
-  assert.match(read("src/app/x402/page.tsx"), /readPublicRecordsRevalidated\(\(\) => getObservatoryStatsCached\(\)\)/);
+test("/x402: ISR 頁は readRecord を使う", () => {
+  assert.match(read("src/app/x402/page.tsx"), /readRecord\(\(\) => getObservatoryStatsCached\(\)\)/);
 });
 
 test("agent noindex: 装飾読みの失敗で noindex に倒さない", () => {
-  assert.match(read("src/app/agent/[agentId]/page.tsx"), /if \(!r\.ok\) return true;/);
+  assert.match(read("src/app/agent/[agentId]/page.tsx"), /readDecoration\(/);
 });
 
-test("readPublicRecordsRevalidated: 本番は失敗で throw", async () => {
+test("readRecord: 本番は失敗で throw", async () => {
   const url = process.env.DATABASE_URL;
   process.env.DATABASE_URL = "postgres://placeholder";
   const phase = process.env.NEXT_PHASE;
   delete process.env.NEXT_PHASE;
   try {
     assert.equal(shouldSoftFailPublicRecordsRead(), false);
-    await assert.rejects(() => readPublicRecordsRevalidated(() => Promise.reject(new Error("fail"))));
+    await assert.rejects(() => readRecord(() => Promise.reject(new Error("fail"))));
   } finally {
     if (url === undefined) delete process.env.DATABASE_URL;
     else process.env.DATABASE_URL = url;

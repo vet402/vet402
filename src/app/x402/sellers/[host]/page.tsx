@@ -31,7 +31,8 @@ import { TableScroll } from "@/components/site/TableScroll";
 import { WatchSellersInterest } from "@/components/site/sellers/WatchSellersInterest";
 import { SellerPlanLine, type SellerPlanLineOffer } from "@/components/site/SellerPlanLine";
 import { readSellerPlanHostStatus } from "@/lib/sellers/seller-plan-status";
-import { readPublicLedger } from "@/lib/public/records-read";
+import { isRecordsUnread, readDecoration, readRecord } from "@/lib/public/records-read";
+import { PublicRecordsFailedPage } from "@/components/site/PublicRecordsFailedPage";
 
 type Props = { params: Promise<{ host: string }> };
 
@@ -44,13 +45,14 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const host = parseSellerHostParam(raw);
   if (!host) notFound();
   const [allowedLedger, indexHosts] = await Promise.all([
-    readPublicLedger(() => getReputationHostsCached()),
-    getIndexableSellerHostsCached().catch(() => [] as string[]),
+    readRecord(() => getReputationHostsCached()),
+    readDecoration(() => getIndexableSellerHostsCached(), [] as string[]),
   ]);
-  const allowed = allowedLedger.data;
-  if (!allowedLedger.unread && !allowed?.includes(host)) redirect(sellerPath(host));
+  const allowed = isRecordsUnread(allowedLedger) ? null : allowedLedger;
+  if (allowed && !allowed.includes(host)) redirect(sellerPath(host));
   const indexable = indexHosts.includes(host);
-  const { data: detail, unread: detailUnread } = await readPublicLedger(() => getSellerDetailCached(host));
+  const detailRead = await readRecord(() => getSellerDetailCached(host));
+  const detail = isRecordsUnread(detailRead) ? null : detailRead;
   // 2026-11-24 SEO: the stale headline ("... Latest delivery is older than 30 days") made titles of
   // 90+ characters that search engines cut. The H1 keeps the full sentence. The title keeps the
   // question and only the word "still" for the stale case.
@@ -201,15 +203,22 @@ export default async function ReputationSellerPage({ params }: Props) {
   const { host: raw } = await params;
   const host = parseSellerHostParam(raw);
   if (!host) notFound();
-  const { data: allowed, unread: allowedUnread } = await readPublicLedger(() => getReputationHostsCached());
-  if (!allowed?.includes(host)) redirect(sellerPath(host));
+  const allowedRead = await readRecord(() => getReputationHostsCached());
+  if (isRecordsUnread(allowedRead)) {
+    return <PublicRecordsFailedPage title={`Does ${host} deliver?`} />;
+  }
+  if (!allowedRead.includes(host)) redirect(sellerPath(host));
 
-  const { data: detail, unread: detailUnread } = await readPublicLedger(() => getSellerDetailCached(host));
-  if (!detail || !reputationPageEligible(detail)) redirect(sellerPath(host));
+  const detailRead = await readRecord(() => getSellerDetailCached(host));
+  if (isRecordsUnread(detailRead)) {
+    return <PublicRecordsFailedPage title={`Does ${host} deliver?`} />;
+  }
+  if (!detailRead || !reputationPageEligible(detailRead)) redirect(sellerPath(host));
+  const detail = detailRead;
 
   const [nonce, indexHosts] = await Promise.all([
     headers().then((h) => h.get("x-nonce") ?? undefined),
-    getIndexableSellerHostsCached().catch(() => [] as string[]),
+    readDecoration(() => getIndexableSellerHostsCached(), [] as string[]),
   ]);
   const indexable = indexHosts.includes(host);
   const planStatus = await readSellerPlanHostStatus(host, { buyable: false });
