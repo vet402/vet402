@@ -16,6 +16,7 @@ import { formatSpendEnvMisconfigNotices, getSpendLedgerSetup } from "./spend-led
 import { spendLedgerEarlyRefusal, spendLedgerPeekNoticeReasonCodes } from "./spend-ledger-notes.js";
 import { PAYMENT_RPC_URL_ENV, paymentNonceFromSdkResult, runSafePayTool, SAFE_PAY_BODY_PREVIEW_CHARS } from "./safe-pay-tool.js";
 import { dropPaymentAck, installPaymentAckOnStdioTransport, paymentNonceFromPayIfTrusted, answerAckPersistFieldsFromResponse, planPaymentAckAfterTool, } from "./payment-answer-ack.js";
+import { mcpHoldUntilAcknowledged } from "./sdk-can-hold.js";
 import { runFindAndPayTool } from "./find-and-pay-tool.js";
 import { resolveMaxPerTxUsd, ceilingNotes, MAX_PER_TX_USD_ENV, DEFAULT_MAX_PER_TX_USD } from "./ceiling.js";
 import { mergePolicyFromEnv, policyFromEnv, releaseSessionSpend, sessionCapUsd, sessionSpentTotal, tryReserveSessionSpend, } from "./policy-env.js";
@@ -563,6 +564,7 @@ async function main() {
                     };
                 }
             }
+            const holdUntilAcknowledged = await mcpHoldUntilAcknowledged();
             const reserved = typeof amountUsd !== "number" || tryReserveSessionSpend(amountUsd, cap);
             if (!reserved) {
                 const journal = paymentJournalFromEnv(process.env);
@@ -627,6 +629,7 @@ async function main() {
                 // payer が無いなら payee と amount を渡さないが、resource は前の支払いの照会に使う。
                 ...(typeof resource === "string" ? { resource, method } : {}),
                 ...(payerReady ? { payee, amountUsd, maxPerTxUsd: ceiling.effective, solanaRpcUrl: svmPayer?.rpcUrl } : {}),
+                ...(holdUntilAcknowledged ? { holdUntilAcknowledged: true } : {}),
             });
             reservedUsd = null;
             if (typeof amountUsd === "number") {
@@ -680,7 +683,6 @@ async function main() {
             return { content: [{ type: "text", text: JSON.stringify(enriched, null, 2) }] };
         }
         catch (error) {
-            dropPaymentAck(extra.requestId);
             if (reservedUsd !== null)
                 releaseSessionSpend(reservedUsd);
             return scoreToolFailure(error);
@@ -725,12 +727,14 @@ async function main() {
                 }
             }
             const signer = await resolvePayer();
+            const holdUntilAcknowledged = await mcpHoldUntilAcknowledged();
             const out = await runFindAndPayTool({ q, url, mode: modeEffective, quoteId: quote_id, maxUsd: max_usd, maxContentChars: max_content_chars }, {
                 env: process.env,
                 signer,
                 spendSetup,
                 fetch,
                 additionalSpendReasonCodes: spendLedgerPeekNoticeReasonCodes(spendSetup),
+                ...(holdUntilAcknowledged ? { holdUntilAcknowledged: true } : {}),
             });
             const payUrl = typeof out.final_url === "string"
                 ? out.final_url
@@ -832,6 +836,7 @@ async function main() {
                 };
             }
             const signer = await resolvePayer();
+            const holdUntilAcknowledged = await mcpHoldUntilAcknowledged();
             const out = await runSafePayTool({ url, method, body, contentType, headers, maxContentChars: max_content_chars, allowRepeatPayment: allow_repeat_payment, maxUsd, fallback, maxAttempts }, {
                 env: process.env,
                 signer,
@@ -839,6 +844,7 @@ async function main() {
                 paymentJournal: paymentJournalFromEnv(process.env),
                 spendLedger: spendSetup.ledger,
                 additionalSpendReasonCodes: spendLedgerPeekNoticeReasonCodes(spendSetup),
+                ...(holdUntilAcknowledged ? { holdUntilAcknowledged: true } : {}),
             });
             const resourceIdForHold = await resourceIdFromUrl(method ?? "GET", url);
             const acceptPayTo = out.x402_accept?.payTo;

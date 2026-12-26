@@ -6,7 +6,6 @@ import type { JSONRPCMessage } from "@modelcontextprotocol/sdk/types.js";
 import type { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import type { RequestId } from "@modelcontextprotocol/sdk/types.js";
 import type { SafePayJournal } from "@vet402/sdk";
-import { beginAnswerAckClearing } from "@vet402/sdk";
 import { loadAcknowledgeSdk } from "./sdk-can-hold.js";
 import { writeAnswerTextSnapshot } from "./paid-content.js";
 
@@ -184,7 +183,15 @@ export function installPaymentAckOnStdioTransport(transport: StdioServerTranspor
     const rpcId = responseId(message);
     const key = rpcId === undefined ? undefined : idKey(rpcId);
     const reg = key === undefined ? undefined : pendingByRequestId.get(key);
-    const endClearing = reg !== undefined ? beginAnswerAckClearing() : () => {};
+    let endClearing: () => void = () => {};
+    if (reg !== undefined) {
+      try {
+        const sdk = (await import("@vet402/sdk")) as { beginAnswerAckClearing?: () => () => void };
+        endClearing = typeof sdk.beginAnswerAckClearing === "function" ? sdk.beginAnswerAckClearing() : () => {};
+      } catch {
+        endClearing = () => {};
+      }
+    }
     try {
       await send(message);
       if (reg === undefined || key === undefined) return;

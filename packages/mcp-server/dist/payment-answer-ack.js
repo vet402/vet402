@@ -1,4 +1,3 @@
-import { beginAnswerAckClearing } from "@vet402/sdk";
 import { loadAcknowledgeSdk } from "./sdk-can-hold.js";
 import { writeAnswerTextSnapshot } from "./paid-content.js";
 export function paymentNonceFromPayIfTrusted(result) {
@@ -124,7 +123,16 @@ export function installPaymentAckOnStdioTransport(transport) {
         const rpcId = responseId(message);
         const key = rpcId === undefined ? undefined : idKey(rpcId);
         const reg = key === undefined ? undefined : pendingByRequestId.get(key);
-        const endClearing = reg !== undefined ? beginAnswerAckClearing() : () => { };
+        let endClearing = () => { };
+        if (reg !== undefined) {
+            try {
+                const sdk = (await import("@vet402/sdk"));
+                endClearing = typeof sdk.beginAnswerAckClearing === "function" ? sdk.beginAnswerAckClearing() : () => { };
+            }
+            catch {
+                endClearing = () => { };
+            }
+        }
         try {
             await send(message);
             if (reg === undefined || key === undefined)

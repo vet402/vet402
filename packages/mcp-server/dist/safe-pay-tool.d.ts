@@ -41,6 +41,8 @@ export type SafePayToolDeps = {
     paymentJournal?: unknown;
     spendLedger?: SpendLedger;
     additionalSpendReasonCodes?: string[];
+    /** Set only by MCP stdio handlers in index.ts when the installed SDK supports ack. */
+    holdUntilAcknowledged?: boolean;
 };
 export type SafePayToolOutput = {
     status: string;

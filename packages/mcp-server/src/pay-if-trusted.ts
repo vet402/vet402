@@ -243,6 +243,8 @@ export type PayIfTrustedInput = {
   svmPayerAddress?: string | null;
   /** 前の支払いが中身なしで済んでいる時に、もう一度買う。 */
   allowRepeatPayment?: boolean;
+  /** MCP stdio 入口だけが true を渡す。直接呼ぶ試験・組み込みは既定どおり繰り返し払える。 */
+  holdUntilAcknowledged?: boolean;
   /** Shared spend ledger (both payment tools use the same instance). */
   spendLedger?: SpendLedger;
   /** For spend-rule refusal summaries (which ceiling stopped). */
@@ -665,8 +667,6 @@ async function payIfTrustedCore(input: PayIfTrustedInput, notes: string[]): Prom
   let paid: Awaited<ReturnType<typeof import("@vet402/sdk").payOrRefuse>>;
   try {
   const { payOrRefuse } = await import("@vet402/sdk");
-  const { mcpHoldUntilAcknowledged } = await import("./sdk-can-hold.js");
-  const holdAck = await mcpHoldUntilAcknowledged();
   const payOrRefuseInput = {
     payee: input.payee,
     resource,
@@ -680,7 +680,7 @@ async function payIfTrustedCore(input: PayIfTrustedInput, notes: string[]): Prom
     ...(input.paymentJournal === undefined ? {} : { paymentJournal: input.paymentJournal }),
     ...(input.allowRepeatPayment === true ? { allowRepeatPayment: true } : {}),
     ...(input.spendLedger === undefined ? {} : { spendLedger: input.spendLedger }),
-    ...(holdAck ? { holdUntilAcknowledged: true as const } : {}),
+    ...(input.holdUntilAcknowledged === true ? { holdUntilAcknowledged: true as const } : {}),
     maxResponseBytes: MAX_CONTENT_BYTES,
     responseBodyTimeoutMs: READ_LIMIT_MS,
     // 1.8 で正規化した id（凍結中の SDK が生の URL から作る id を使わせない）。

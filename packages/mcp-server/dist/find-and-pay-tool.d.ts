@@ -17,6 +17,8 @@ export type FindAndPayToolDeps = {
     loadSdk?: () => Promise<Record<string, unknown>>;
     fetch?: typeof fetch;
     additionalSpendReasonCodes?: string[];
+    /** Set only by MCP stdio handlers in index.ts when the installed SDK supports ack. */
+    holdUntilAcknowledged?: boolean;
 };
 export type FindAndPayNextAction = "use_response" | "call_find_and_pay_buy_with_quote_id" | "rephrase_job_or_paste_url" | "get_a_new_quote" | "use_safe_pay" | "stop_or_ask_human";
 export type FindAndPayToolOutput = {
