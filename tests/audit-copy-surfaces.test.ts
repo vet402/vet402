@@ -15,7 +15,7 @@ test("current surfaces use the new WARN guards sentence, not the legacy one", ()
     "public/llms-full-prose.txt",
     "src/lib/decision/rules-text.ts",
   ];
-  const needle = "safePay, payOrRefuse and the middleware stop at a WARN";
+  const needle = "vet402BeforePay stops at a WARN only when you set refuseWarn";
   const legacy = LEGACY_VERDICT_WARN_PAYMENT_GUARDS_SENTENCE.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
   for (const p of withNewSentence) {
     const src = read(p);

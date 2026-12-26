@@ -15,6 +15,12 @@ import { signupUrlWithLimitRef, type LimitRefSource } from "./limit-ref";
  * 本文の最初の文。上限に当たった口の名前で言う（2026-12-14）。decision の 2 つの口は main と同じ文。
  * 数は config.ts の KEYLESS_DAILY_FREE_LIMIT だけ。
  */
+/** One sentence for /check when the daily cap blocks the page (same pool as decision + countable MCP tools). */
+export function keylessDailyCheckPageSharedPoolNote(): string {
+  const n = KEYLESS_DAILY_FREE_LIMIT;
+  return `Key-less decision calls and countable MCP tools share this ${n}-per-UTC-day pool per IP (check_x402_seller is not counted).`;
+}
+
 export function keylessDailyLimitLead(surface?: LimitRefSource): string {
   const n = KEYLESS_DAILY_FREE_LIMIT;
   if (surface === "c") {

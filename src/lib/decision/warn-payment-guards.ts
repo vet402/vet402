@@ -5,9 +5,20 @@
  */
 export type PaymentGuardAction = "continue" | "stop";
 
-export type Vet402AnswerKind = "allow" | "warn" | "block" | "unlisted" | "unreadable";
+export type Vet402AnswerKind =
+  | "allow"
+  | "warn"
+  | "block"
+  | "unlisted_base"
+  | "unlisted_solana"
+  | "unreadable"
+  | "terms_mismatch";
 
-export type PaymentGuardRowId = "pay_or_refuse" | "before_pay_hook" | "middleware_allow_only";
+export type PaymentGuardRowId =
+  | "pay_or_refuse"
+  | "before_pay"
+  | "before_payment_hook"
+  | "middleware_allow_only";
 
 /** Canonical table (tests fill any cell they measure). */
 export const WARN_PAYMENT_GUARD_TABLE: Readonly<
@@ -17,27 +28,45 @@ export const WARN_PAYMENT_GUARD_TABLE: Readonly<
     allow: "continue",
     warn: "stop",
     block: "stop",
-    unlisted: "stop",
+    unlisted_base: "stop",
+    unlisted_solana: "stop",
     unreadable: "stop",
+    terms_mismatch: "stop",
   },
-  before_pay_hook: {
+  before_pay: {
     allow: "continue",
     warn: "continue",
     block: "stop",
-    unlisted: "continue",
+    unlisted_base: "continue",
+    unlisted_solana: "continue",
     unreadable: "continue",
+    terms_mismatch: "continue",
+  },
+  before_payment_hook: {
+    allow: "continue",
+    warn: "continue",
+    block: "stop",
+    unlisted_base: "continue",
+    unlisted_solana: "continue",
+    unreadable: "continue",
+    terms_mismatch: "stop",
   },
   middleware_allow_only: {
     allow: "continue",
     warn: "stop",
     block: "stop",
-    unlisted: "stop",
+    unlisted_base: "stop",
+    unlisted_solana: "stop",
     unreadable: "stop",
+    terms_mismatch: "continue",
   },
 };
 
 export const VERDICT_WARN_PAYMENT_GUARDS_SENTENCE =
-  "safePay, payOrRefuse and the middleware stop at a WARN by default. The before-payment hooks stop at a BLOCK, and stop at a WARN when you set refuseWarn.";
+  "safePay, payOrRefuse and the middleware stop at a WARN by default. vet402BeforePay stops at a WARN only when you set refuseWarn. vet402BeforePaymentHook and vet402OnPaymentRequested have no WARN setting: a WARN goes ahead when the payment terms match.";
+
+/** Operator-benchmark note: default SDK and middleware policy, paired with WARN caveats. */
+export const VERDICT_SDK_DEFAULT_POLICY_SENTENCE = VERDICT_WARN_PAYMENT_GUARDS_SENTENCE;
 
 export const LEGACY_VERDICT_WARN_PAYMENT_GUARDS_SENTENCE =
   "The SDK and the middleware refuse a WARN unless you opt out.";
@@ -51,20 +80,32 @@ export function verdictWarnPaymentGuardsSentenceAt(at: Date = new Date()): strin
     : VERDICT_WARN_PAYMENT_GUARDS_SENTENCE;
 }
 
+const CELL_LABEL: Record<PaymentGuardAction, string> = {
+  continue: "Continues",
+  stop: "Stops",
+};
+
 export function paymentGuardTableRows(): readonly {
   id: PaymentGuardRowId;
   label: string;
   allow: string;
   warn: string;
   block: string;
-  unlisted: string;
+  unlistedBase: string;
+  unlistedSolana: string;
   unreadable: string;
+  termsMismatch: string;
 }[] {
-  const cell = (a: PaymentGuardAction) => (a === "continue" ? "Continues" : "Stops");
+  const cell = (a: PaymentGuardAction) => CELL_LABEL[a];
+  const payeeAllowNote = (a: PaymentGuardAction) =>
+    a === "stop"
+      ? "Stops (on Base, continues when the payee scores ALLOW)"
+      : CELL_LABEL[a];
   return (
     [
       ["pay_or_refuse", "safePay / payOrRefuse (default)"],
-      ["before_pay_hook", "vet402BeforePay / vet402BeforePaymentHook (default)"],
+      ["before_pay", "vet402BeforePay (default)"],
+      ["before_payment_hook", "vet402BeforePaymentHook / vet402OnPaymentRequested (default)"],
       ["middleware_allow_only", '@vet402/middleware request gate (default policy: "allow-only")'],
     ] as const
   ).map(([id, label]) => {
@@ -75,8 +116,10 @@ export function paymentGuardTableRows(): readonly {
       allow: cell(row.allow),
       warn: cell(row.warn),
       block: cell(row.block),
-      unlisted: cell(row.unlisted),
+      unlistedBase: id === "pay_or_refuse" ? payeeAllowNote(row.unlisted_base) : cell(row.unlisted_base),
+      unlistedSolana: cell(row.unlisted_solana),
       unreadable: cell(row.unreadable),
+      termsMismatch: cell(row.terms_mismatch),
     };
   });
 }

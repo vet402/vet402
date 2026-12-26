@@ -718,8 +718,9 @@ const DETECTION_FLOOR: Record<string, number> = {
   // 2026-09-29: 16 → 13。「Every score / Every verdict … becomes a watched event」（散文 1・JSON-LD 2 検出）を
   // 実装どおり「鍵付きの agent / wallet スコアだけが監視対象」に直して断定語が消えた。
   // 2026-11-30: 13 to 12. The lead "Most trust products ... The only number that matters" compared vet402 with other products and was removed on purpose (SEO zero-click, public copy rules).
-  "src/app/accuracy/page.tsx": 12,
-  "src/app/api/v1/accuracy/route.ts": 5,
+  // 2026-12-27 warn-text: accuracy known-bad note imports the shared guards sentence (one fewer scanned sentence on page + route).
+  "src/app/accuracy/page.tsx": 11,
+  "src/app/api/v1/accuracy/route.ts": 4,
   // 2026-11-02: 資産の列挙を表から差し込み、説明文が 3 片に分かれて検出が 6 になった。文言監査 M1。
   "src/app/api/v1/observatory/state/route.ts": 6,
   // 2026-11-29 U8d: OG 文は decisions-copy へ。床 5 は page 3 + copy 2 で元の検出数と同じ。
@@ -730,7 +731,8 @@ const DETECTION_FLOOR: Record<string, number> = {
   // 2026-12-03: the Integrity 1.3 text now takes its change date from the release, so the template splits and its sentences are scanned (7).
   "src/lib/integrity/integrity-copy.ts": 7,
   "src/app/docs/api/page.tsx": 0,
-  "src/components/docs/ApiDocsRest.tsx": 37,
+  // 2026-12-27 warn-text: ALLOW row and allow-only bullet import VERDICT_SDK_DEFAULT_POLICY_SENTENCE (fewer fragments).
+  "src/components/docs/ApiDocsRest.tsx": 36,
   "src/lib/docs/api-endpoints-data.tsx": 24,
   "src/lib/mcp/text.ts": 5,
   // 2026-11-29 U8d: OG 説明文は impact-copy へ。床 8 は page 7 + copy 1。

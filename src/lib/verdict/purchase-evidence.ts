@@ -6,7 +6,8 @@
  * The count is delivery.paid_attempts (signed rows in the window). The check
  * document has no all-time purchase total. The age is evidence_age.last_paid_test_at
  * (all-history last signed attempt) minus as_of. delivery.last_attempt_at is any
- * status, so it is not a purchase date.
+ * status, so it is not a purchase date. The stale flag uses
+ * evidence_age.days_since_last_delivery (last delivered purchase), same as l1_stale.
  */
 
 import { L1_FRESH_DAYS } from "@/lib/decision/rules";
@@ -49,6 +50,8 @@ export type PurchaseEvidenceInput = {
   purchaseCount: number | null;
   /** Days since the last signed purchase (last_paid_test_at). Null when that timestamp is absent. */
   daysSinceLastPurchase: number | null;
+  /** Days since the last delivered purchase (evidence_age.days_since_last_delivery). Null when absent. */
+  daysSinceLastDelivery?: number | null;
   /** The window the count belongs to. Null when the response names no window. */
   windowDays: number | null;
 };
@@ -81,11 +84,18 @@ export function thinPurchaseEvidence(data: PurchaseEvidenceInput): boolean {
   return days >= THIN_PURCHASE_DAYS;
 }
 
+/** Same threshold as l1_stale in decidePayer (strictly older than fresh_days). */
+export function stalePurchaseEvidence(data: PurchaseEvidenceInput): boolean {
+  const days = data.daysSinceLastDelivery ?? null;
+  if (days === null) return false;
+  return days > STALE_PURCHASE_DAYS;
+}
+
 /** One line for the verdict. The count names the window. The age is signed purchases only. */
 export function purchaseEvidenceLine(data: PurchaseEvidenceInput): string {
   const flags: string[] = [];
   if (thinPurchaseEvidence(data)) flags.push("thin evidence");
-  if (data.daysSinceLastPurchase != null && data.daysSinceLastPurchase >= STALE_PURCHASE_DAYS) flags.push("stale evidence");
+  if (stalePurchaseEvidence(data)) flags.push("stale evidence");
   const flag = flags.length > 0 ? ` (${flags.join(", ")})` : "";
   const age = data.daysSinceLastPurchase == null ? "no signed purchase on record" : agePhrase(data.daysSinceLastPurchase);
 
