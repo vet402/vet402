@@ -1630,7 +1630,15 @@ export const waitlistEntries = pgTable(
     note: text("note"),
     createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
   },
-  (t) => [uniqueIndex("waitlist_email_interest_unique").on(t.email, t.interest)],
+  // 2026-12-29: 同じ日・同じ host の二度押しだけを 1 行にまとめる。別の host と別の日の申し込みは残す。
+  (t) => [
+    uniqueIndex("waitlist_email_interest_host_day_unique").on(
+      t.email,
+      t.interest,
+      sql`(CASE WHEN ${t.note} LIKE 'host=%' THEN split_part(${t.note}, chr(10), 1) ELSE '' END)`,
+      sql`((${t.createdAt} AT TIME ZONE 'UTC')::date)`,
+    ),
+  ],
 );
 
 /**
