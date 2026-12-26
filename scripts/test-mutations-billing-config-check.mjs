@@ -115,6 +115,13 @@ const MUTATIONS = [
     replace: "  if (!recurring || recurring.interval !== \"month\") { /* MUTANT skip interval_count */",
   },
   {
+    id: "M26",
+    what: "サブスクの周期無し（1回払い）を合格",
+    file: CONFIG,
+    find: "  if (!recurring || recurring.interval !== \"month\" || (recurring.interval_count ?? 1) !== 1) {",
+    replace: "  if (recurring && (recurring.interval !== \"month\" || (recurring.interval_count ?? 1) !== 1)) { /* MUTANT */",
+  },
+  {
     id: "M14",
     what: "前払いの recurring 無しだけ見ない",
     file: CONFIG,

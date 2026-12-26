@@ -99,7 +99,8 @@ function stripeMock(opts: MockOpts): Stripe {
                 status: "enabled",
               } as Stripe.WebhookEndpoint,
             ],
-            has_more: true,
+            // Ends at page 60, so a missing page cap shows as a wrong answer and not as endless memory.
+            has_more: infinitePage < 60,
           };
         }
         const idx = pageIndexForCursor(params?.starting_after);
