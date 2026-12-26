@@ -1,14 +1,31 @@
 // ============================================================
-// getStripe、createCheckoutSession、SubscriptionNotChangeableError、changeSubscriptionPlan、createBillingPortalSession を export する。
-// 入口: getStripe、createCheckoutSession、SubscriptionNotChangeableError、changeSubscriptionPlan、createBillingPortalSession。
+// getStripe、SubscriptionNotChangeableError、changeSubscriptionPlan、createBillingPortalSession を export する。
+// 入口: getStripe、SubscriptionNotChangeableError、changeSubscriptionPlan、createBillingPortalSession。
 // ============================================================
 import Stripe from "stripe";
 import { BILLING_PLANS, type PaidPlan } from "./plans";
 import { checkoutDisposition } from "./subscription-status";
 
 let stripeClient: Stripe | null = null;
+let stripeClientForTests: Stripe | null | undefined;
+
+export function __setStripeForTests(client: Stripe | null): void {
+  stripeClientForTests = client;
+  stripeClient = client;
+}
+
+export function __clearStripeForTests(): void {
+  stripeClientForTests = undefined;
+  stripeClient = null;
+}
 
 export function getStripe(): Stripe {
+  if (stripeClientForTests !== undefined) {
+    if (!stripeClientForTests) {
+      throw new Error("STRIPE_SECRET_KEY is not configured");
+    }
+    return stripeClientForTests;
+  }
   const key = process.env.STRIPE_SECRET_KEY;
   if (!key) {
     throw new Error("STRIPE_SECRET_KEY is not configured");
@@ -19,48 +36,6 @@ export function getStripe(): Stripe {
   }
 
   return stripeClient;
-}
-
-export async function createCheckoutSession(params: {
-  accountId: string;
-  email: string;
-  plan: PaidPlan;
-  customerId?: string | null;
-}): Promise<{ url: string; customerId: string }> {
-  const stripe = getStripe();
-  const priceId = BILLING_PLANS[params.plan].stripePriceId();
-  if (!priceId) {
-    throw new Error("stripe_price_not_configured");
-  }
-
-  const appUrl = process.env.NEXT_PUBLIC_APP_URL ?? "http://localhost:3000";
-
-  let customerId = params.customerId ?? undefined;
-  if (!customerId) {
-    const customer = await stripe.customers.create({
-      email: params.email,
-      metadata: { accountId: params.accountId },
-    });
-    customerId = customer.id;
-  }
-
-  const session = await stripe.checkout.sessions.create({
-    mode: "subscription",
-    customer: customerId,
-    line_items: [{ price: priceId, quantity: 1 }],
-    success_url: `${appUrl}/dashboard/billing?checkout=success`,
-    cancel_url: `${appUrl}/dashboard/billing?checkout=cancelled`,
-    metadata: { accountId: params.accountId, plan: params.plan },
-    subscription_data: {
-      metadata: { accountId: params.accountId, plan: params.plan },
-    },
-  });
-
-  if (!session.url) {
-    throw new Error("stripe_checkout_failed");
-  }
-
-  return { url: session.url, customerId };
 }
 
 /**

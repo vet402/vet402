@@ -62,7 +62,10 @@ test("past_due unpaid incomplete and paused must use the portal — never a seco
 });
 
 test("checkout POST refuses a second session when Stripe says the old one is still living", () => {
-  const route = readFileSync(join(process.cwd(), "src/app/api/billing/checkout/route.ts"), "utf8");
+  // POST の中身は 2026-12-26 に checkout-handler.ts へ移した（route.ts は HTTP の口だけ）。両方を読む。
+  const route = ["src/app/api/billing/checkout/route.ts", "src/lib/billing/checkout-handler.ts"]
+    .map((p) => readFileSync(join(process.cwd(), p), "utf8"))
+    .join("\n");
   assert.match(route, /checkoutDisposition/);
   assert.match(route, /update_payment_method/);
   assert.match(

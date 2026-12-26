@@ -2,6 +2,7 @@
 // x402_overage_payments.is_own_wallet を書くこと。facilitator・チェーンは偽物。
 // TEST_DATABASE_URL が要る。npm run test:db。
 import { test } from "node:test";
+import { NO_CARD_SIDE } from "./helpers/no-card-side";
 import assert from "node:assert/strict";
 import { randomBytes, randomUUID } from "node:crypto";
 import { execFileSync } from "node:child_process";
@@ -71,6 +72,7 @@ if (!TEST_DB) {
     // isOwnWallet も ownWalletContext も渡さない = 本番の既定の経路（loadOwnWalletContext で読む）
     const keylessDeps = {
       store: createPgPaymentStore(db),
+      ...NO_CARD_SIDE,
       directory: createPgKeylessDirectory(db),
       verifyPayment: pay.verifyPayment,
       settlePayment: pay.settlePayment,
