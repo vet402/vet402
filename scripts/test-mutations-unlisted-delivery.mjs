@@ -45,6 +45,13 @@ const MUTATIONS = [
     replace: "/* MUTANT */ if (!payTo || !txHash || !observatoryId || !deliveredDate) return null;",
   },
   {
+    id: "U07",
+    what: "鍵つきの decision の recommendation を WARN にする",
+    file: "src/app/api/v1/resources/[resourceId]/decision/route.ts",
+    find: "recommendation: null,\n          network_unmatched: true,",
+    replace: "recommendation: /* MUTANT */ \"WARN\",\n          network_unmatched: true,",
+  },
+  {
     id: "U05",
     what: "recommendation を WARN にする",
     file: "src/lib/mcp/tools.ts",

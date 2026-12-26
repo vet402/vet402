@@ -266,9 +266,16 @@ if (!TEST_DB) {
         }),
         { params: Promise.resolve({ resourceId: rid }) },
       );
-      const decBody = (await decRes.json()) as { network_unmatched?: boolean; delivered_on_network?: unknown };
+      const decBody = (await decRes.json()) as {
+        network_unmatched?: boolean;
+        delivered_on_network?: unknown;
+        recommendation?: unknown;
+        reason_codes?: unknown;
+      };
       assert.equal(decRes.status, 200);
       assert.equal(decBody.network_unmatched, true);
+      assert.equal(decBody.recommendation, null);
+      assert.deepEqual(decBody.reason_codes, []);
       assert.deepEqual(decBody.delivered_on_network, checkOut.delivered_on_network);
     });
 
@@ -290,13 +297,12 @@ if (!TEST_DB) {
       assert.ok(delivered && !("read_unavailable" in delivered) && delivered.tx_hash);
     });
 
-    await t.test("EXPLAIN が endpoints と purchases の索引を使う", async () => {
+    await t.test("EXPLAIN が掲載を resource_id の索引で引く", async () => {
       await resetDb();
       const base = await mkEndpoint("e", { network: BASE });
       await mkSettled(base.id, { network: CELO });
       const plan = await explainDeliveredOnNetworkRead(db, ridFor("e", "POST"), CELO);
-      assert.match(plan, /x402_endpoints/i);
-      assert.match(plan, /x402_l1_purchases/i);
+      assert.match(plan, /Index (Only )?Scan using x402_endpoints_resource_id_idx|Bitmap Index Scan on x402_endpoints_resource_id_idx/);
     });
   });
 }

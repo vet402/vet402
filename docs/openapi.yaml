@@ -6373,7 +6373,8 @@ paths:
             chain. If the resource exists but that chain has no active listing, the
             body is recommendation null, network_unmatched true, degraded false,
             reason_codes [], and delivered_on_network with the newest delivered purchase
-            vet402 made there or null. An unrecognized value is 400 invalid_network. Omitted
+            vet402 made there, null when there is none, or read_unavailable true when
+            vet402 cannot read its records. An unrecognized value is 400 invalid_network. Omitted
             network prefers the active Base listing.
         - in: query
           name: allow_without_l1
@@ -11475,7 +11476,8 @@ components:
             - $ref: "#/components/schemas/DeliveredOnNetwork"
           description: >-
             Present on network_unmatched answers only, with null when vet402 has no
-            delivered purchase at this URL on the requested network.
+            delivered purchase at this URL on the requested network, and with
+            read_unavailable true when vet402 cannot read its records.
         reason_codes:
           type: array
           items: { type: string }
