@@ -230,8 +230,11 @@ test("触った目録系は readExternalJson を使う", () => {
     "src/lib/observatory/mpp-directory.ts",
     "src/lib/observatory/402index-discovery.ts",
     "src/lib/observatory/seller-well-known.ts",
+    "src/lib/observatory/usebuy-catalog.ts",
   ]) {
     const src = readFileSync(join(ROOT, f), "utf8");
     assert.match(src, /readExternalJson|readBodyCappedDetailed/, f);
+    // 除外表はファイル単位なので、直した後に足された別の無上限の読みはここで止める。
+    assert.equal(src.split("\n").filter((l) => FETCH_PATTERN.test(l) && !/^\s*(\/\/|\*)/.test(l)).length, 0, f);
   }
 });

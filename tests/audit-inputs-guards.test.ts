@@ -9,13 +9,14 @@ import { createSafeFetchImpl, UnsafeTargetError } from "@/lib/net/safe-fetch";
 import type { AddressResolver } from "@/lib/net/public-address";
 import {
   catalogItemFrom402,
+  fetchSellerWellKnown,
   paymentRequiredOf,
   resourceUrlSameHostAsProbed,
 } from "@/lib/observatory/seller-well-known";
 import { truncateStoredDescription, STORED_DESCRIPTION_MAX_CHARS } from "@/lib/observatory/stored-description";
 import { fetchFullCatalog } from "@/lib/observatory/catalog-source";
 import { fetch402IndexDiscovery } from "@/lib/observatory/402index-discovery";
-import { EXTERNAL_CATALOG_PAGE_MAX_BYTES } from "@/lib/net/read-external-response";
+import { EXTERNAL_CATALOG_PAGE_MAX_BYTES, EXTERNAL_WELL_KNOWN_MANIFEST_MAX_BYTES } from "@/lib/net/read-external-response";
 import { handleFind, type FindDeps } from "@/lib/find/find-handler";
 import type { FindListing } from "@/lib/find/reads";
 import { PLAIN_GET_CALL } from "@/lib/find/call-filter";
@@ -256,4 +257,18 @@ test("paymentRequiredOf は PAYMENT-REQUIRED が読めたら本文を読まな�
   assert.ok(out);
   assert.equal(bodyRead, false);
   assert.equal(cancelled, true);
+});
+
+test("売り手の manifest が上限超えなら、そのホストは未完了で、理由が残る（掲載を消す側に倒さない）", async () => {
+  const r = await fetchSellerWellKnown({
+    hosts: ["seller.example"],
+    fetchImpl: async () =>
+      new Response(JSON.stringify({ resources: ["https://seller.example/a"], pad: "x".repeat(EXTERNAL_WELL_KNOWN_MANIFEST_MAX_BYTES) }), {
+        headers: { "content-type": "application/json" },
+      }),
+  });
+  assert.equal(r.complete, false);
+  assert.deepEqual(r.incompleteHosts, ["seller.example"]);
+  assert.equal(r.lastPageError, "body_too_large");
+  assert.equal(r.items.length, 0);
 });

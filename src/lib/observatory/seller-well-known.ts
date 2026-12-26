@@ -422,6 +422,8 @@ export async function fetchSellerWellKnown(
       } else {
         const parsed = await readExternalJson(res, EXTERNAL_WELL_KNOWN_MANIFEST_MAX_BYTES);
         const body = parsed.ok ? parsed.value : null;
+        // 読めなかった manifest は「resources が空」と同じく未完了。理由だけを分けて残す。
+        if (!parsed.ok) lastPageError = parsed.reason === "too_large" ? "body_too_large" : "unreadable_body";
         const resourcesRaw = asRecord(body)?.resources;
         const resourcesNonEmpty = Array.isArray(resourcesRaw) && resourcesRaw.length > 0;
         const rejectedBefore = { ...rejectedByReason };
