@@ -238,3 +238,23 @@ test("触った目録系は readExternalJson を使う", () => {
     assert.equal(src.split("\n").filter((l) => FETCH_PATTERN.test(l) && !/^\s*(\/\/|\*)/.test(l)).length, 0, f);
   }
 });
+
+// 除外表はファイルと接頭辞の単位。その中に足された読みは表だけでは見えないので、ファイルごとの数を固定する（変数名では飛ばさない）。
+// 増やす時は、相手と本文の上限を確かめてから数を直す。
+const RAW_READ_COUNTS = join(ROOT, "tests/fixtures/audit-inputs-raw-reads.json");
+
+function rawReadCounts(): Record<string, number> {
+  const counts: Record<string, number> = {};
+  for (const f of listTsFiles(join(ROOT, "src"))) {
+    const n = readFileSync(f, "utf8").split("\n").filter((l) => !/^\s*(\/\/|\*)/.test(l) && FETCH_PATTERN.test(l.replace(/\s\/\/.*$/, ""))).length;
+    if (n > 0) counts[relative(ROOT, f).replaceAll("\\", "/")] = n;
+  }
+  return counts;
+}
+
+test("上限を付けずに本文を読む行の数は、ファイルごとに固定", () => {
+  const now = rawReadCounts();
+  const pinned = JSON.parse(readFileSync(RAW_READ_COUNTS, "utf8")) as Record<string, number>;
+  const changed = [...new Set([...Object.keys(now), ...Object.keys(pinned)])].filter((f) => now[f] !== pinned[f]);
+  assert.deepEqual(changed.map((f) => `${f}: ${pinned[f] ?? 0} -> ${now[f] ?? 0}`), []);
+});
