@@ -3040,8 +3040,11 @@ paths:
         The listing is found by `url`, else the 402's `resource.url`, else the first `accepts[].resource`.
         The 402's own resource URL can name an internal host, so pass `url` when you know the URL you called.
         `recommendation`, `reason_codes`, `verified_terms`, `verified_pay_to_by_network` and `rules_version`
-        come from the same cached read as `GET /api/v1/check`. When a payee is on the operator-wide block list, or on the
-        block list of the key's account, `recommendation` is BLOCK and `reason_codes` includes `operator_blacklist`.
+        come from the same cached read as `GET /api/v1/check` when the payee is on no list. When the payee is on the operator-wide
+        block list, or on the block list of the key's account, vet402 decides again with that block applied: `recommendation` is
+        BLOCK and `reason_codes` includes `operator_blacklist`. A payee on another account's list leaves this read unchanged.
+        For a URL not in the catalog, a readable accept `payTo` on either of those block lists is BLOCK with `operator_blacklist`,
+        and `not_in_catalog` stays true.
         `accepts[]` compares each accept with the terms vet402 paid and saw delivered, using the
         same function the vet402 SDK `payOrRefuse` runs before it signs (`packages/sdk/src/terms-match.ts`).
         The words are the SDK words: `payee_mismatch`, `price_above_declared`, `chain_or_asset_mismatch`,
