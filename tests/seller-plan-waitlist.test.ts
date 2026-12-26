@@ -1,4 +1,5 @@
 // Seller plan and risk-data reservations (2026-12-03). Count interest. Take no payment.
+import "./helpers/css-module-stub";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
@@ -8,7 +9,7 @@ import { NextRequest } from "next/server";
 import sitemap from "@/app/sitemap";
 import { SellerPlanArticle } from "@/app/sellers/plan/page";
 import { RiskDataArticle } from "@/app/data/risk/page";
-import { WatchArticle, watchHostFromQuery } from "@/app/watch/page";
+import { WatchArticle, watchAddCurl, watchHostFromQuery } from "@/app/watch/page";
 import { SellerPlanLine } from "@/components/site/SellerPlanLine";
 import { PricingSection } from "@/components/site/PricingSection";
 import { __setDbForTests } from "@/lib/db/client";
@@ -283,7 +284,7 @@ test("openapi and the docs card list the new interests and host", () => {
   assert.match(docs, /risk_data/);
 });
 
-test("/watch says alerts do not exist yet, fills the host from ?url=, and has no payment mouth", () => {
+test("/watch with seller watches closed says alerts do not exist yet, fills the host from ?url=, and has no payment mouth", () => {
   assert.equal(watchHostFromQuery({ url: "https://api.seller.example/v1/quote?x=1" }), "api.seller.example");
   assert.equal(watchHostFromQuery({ host: "api.seller.example" }), "api.seller.example");
   assert.equal(watchHostFromQuery({ url: "not a url at all" }), "");
@@ -294,6 +295,23 @@ test("/watch says alerts do not exist yet, fills the host from ?url=, and has no
   assert.doesNotMatch(html, PAYMENT_MOUTH);
   assert.match(read("src/app/watch/page.tsx"), /interest="seller_watch"/);
   assert.match(read("src/app/watch/page.tsx"), /noindex: true/);
+});
+
+test("/watch with seller watches open shows the add call for the host and no claim that alerts are missing", async () => {
+  const { FREE_PLAN_SELLER_CHANGE_ALERTS_LIMIT } = await import("@/lib/billing/seller-watch-limits");
+  const html = renderToStaticMarkup(createElement(WatchArticle, { initialHost: "api.seller.example", alertsOpen: true }));
+  assert.doesNotMatch(html, /does not send seller alerts yet|Tell me when alerts exist/);
+  assert.ok(html.includes(`watches up to ${FREE_PLAN_SELLER_CHANGE_ALERTS_LIMIT} seller hosts`));
+  assert.match(html, /href="\/signup"/);
+  assert.match(html, /&quot;target&quot;:&quot;api\.seller\.example&quot;/);
+  assert.doesNotMatch(html, PAYMENT_MOUTH);
+  assert.match(watchAddCurl("api.seller.example"), /"targetType":"seller","target":"api\.seller\.example"/);
+  assert.match(watchAddCurl(`x'; rm -rf ~ #`), /"target":"api\.example\.org"/);
+  const odd = renderToStaticMarkup(createElement(WatchArticle, { initialHost: "my_seller.example", alertsOpen: true }));
+  assert.match(odd, /Add a seller/);
+  assert.match(read("src/app/watch/page.tsx"), /DESCRIPTION_ON = "Get an email when a seller you watch changes/);
+  assert.match(watchAddCurl(""), /"target":"api\.example\.org"/);
+  assert.match(read("src/app/watch/page.tsx"), /alertsOpen=\{paidChangeNotifyEnabled\(\)\}/);
 });
 
 // 2026-12-07: utm_source (e.g. elizaos-plugin from the Eliza plugin's /watch link) is packed on the note header.

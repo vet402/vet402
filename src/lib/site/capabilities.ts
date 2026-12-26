@@ -119,7 +119,7 @@ export const SITE_CAPABILITIES: SiteCapability[] = [
     phase: "after",
     name: "Get an email when a seller changes",
     sentence: "A free API key watches up to 3 seller hosts for a new recipient or a changed delivery verdict.",
-    href: "/dashboard/lists",
+    href: "/watch",
   },
   {
     phase: "after",

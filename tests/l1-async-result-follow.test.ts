@@ -401,7 +401,7 @@ test("購入の判断（l1-runner.ts・retest-sellers-sql.ts）は deliveredPred
     assert.doesNotMatch(src, /async-result-follow/, f);
   }
   const runner = readFileSync(join(process.cwd(), "src/lib/observatory/l1-runner.ts"), "utf8");
-  assert.equal((runner.match(/deliveredHttpOnlyPredicate\(/g) ?? []).length, 3);
+  assert.equal((runner.match(/deliveredHttpOnlyPredicate\(/g) ?? []).length, 4); // 2026-12-26: own_chain の候補で 1 つ増えた
 });
 
 // ------------------------------------------------------------

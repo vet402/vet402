@@ -374,7 +374,10 @@ export function buildRequestAsSent(row: RequestAsSentRow, endpoint: RequestAsSen
   const sellerRequest = row.meta.selection === SELLER_REQUEST_SELECTION && sellerRequestId
     ? (opts.sellerRequests.find((r) => r.id === sellerRequestId) ?? null)
     : null;
-  const linked = sellerRequest !== null && sellerRequest.requestedBy !== "vet402";
+  const linked =
+    sellerRequest !== null &&
+    sellerRequest.requestedBy !== "vet402" &&
+    sellerRequest.requestedBy !== "exchange";
   if (!linked && !opts.any) {
     return refuse(
       "not_linked_to_seller_request",

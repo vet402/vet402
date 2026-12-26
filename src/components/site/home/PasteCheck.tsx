@@ -597,7 +597,7 @@ export function PasteCheck({
                 </pre>
                 <p className={s.pasteBlock}>diagnose reads the 402 now. It does not pay.</p>
                 {/* 2026-12-08 監査 P1-9 / r2 B−6: 行き止まりにしない。試験の依頼は無料の測り直しの受け口（seller_retest）、
-                    知らせは /watch（需要を数える受け皿。通知はまだ無いと /watch に書いてある）。どちらもメールを送らない。 */}
+                    知らせは /watch（売り手の見張りが開いている時は登録の手順、閉じている時は需要を数える受け皿）。 */}
                 <ul className={s.pasteBlock} data-testid="paste-none-next">
                   <li>
                     <Link

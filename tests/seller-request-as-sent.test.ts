@@ -45,6 +45,7 @@ test("通常の購入・vet402 自身の買い直し・盲検・標本の UA の
   assert.deepEqual(sellerRequestAsSentMeta({ ...base, sellerRequest: undefined }), {});
   assert.deepEqual(sellerRequestAsSentMeta({ ...base, sellerRequest: null }), {});
   assert.deepEqual(sellerRequestAsSentMeta({ ...base, sellerRequest: { requestedBy: "vet402" } }), {});
+  assert.deepEqual(sellerRequestAsSentMeta({ ...base, sellerRequest: { requestedBy: "exchange" } }), {});
   assert.deepEqual(sellerRequestAsSentMeta({ ...base, userAgentKind: "blind" }), {});
   assert.deepEqual(sellerRequestAsSentMeta({ ...base, userAgentKind: "browser_like" }), {});
 });
