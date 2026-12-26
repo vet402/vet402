@@ -164,7 +164,7 @@ test("A-14 fills cite from the response clock and marks the last history day unf
   const cite = registry.claims.find((c) => c.id === "method_every_number_moves_cite_with_retrieval_date");
   assert.ok(cite?.check);
   const filled =
-    "vet402 Inc. vet402 observatory. Dataset, retrieved 2026-10-21T04:35:00.000Z. https://vet402.com/api/v1/observatory/state";
+    "vet402 observatory. Dataset, retrieved 2026-10-21T04:35:00.000Z. https://vet402.com/api/v1/observatory/state";
   assert.equal(evaluateAssertion(cite.check.assert, { cite: filled }).ok, true);
   assert.equal(
     evaluateAssertion(cite.check.assert, { cite: filled.replace("2026-10-21T04:35:00.000Z", "{retrievedAt}") }).ok,
