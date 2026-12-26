@@ -72,7 +72,7 @@
   "src/app/reports/page.tsx": "2026-12-26",
   "src/app/research/paying-sellers/page.tsx": "2026-11-30",
   "src/app/rwa/[address]/page.tsx": "2026-12-18",
-  "src/app/rwa/page.tsx": "2026-11-26",
+  "src/app/rwa/page.tsx": "2026-12-26",
   "src/app/security/page.tsx": "2026-12-09",
   "src/app/sellers/[host]/page.tsx": "2026-12-26",
   "src/app/sellers/fix-first/page.tsx": "2026-12-26",
