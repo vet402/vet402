@@ -5484,7 +5484,7 @@ paths:
         undetermined, because vet402 did not see the response the payer received.
         listing_record is vet402's own paid requests to that listing in the last 30
         days and is not a verdict on the payment. vet402 keeps each payment with
-        its transaction for 30 days and counts without transactions for 45 days.
+        its transaction for 30 days and counts without transactions for 400 days.
         coverage says which days of the month that covers. Only public chain facts
         and records vet402 already publishes are returned, and wallets vet402 is
         using for blind purchases are left out until their blind window ends.
