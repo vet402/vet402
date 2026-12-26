@@ -11468,6 +11468,13 @@ components:
             Present and true when network named a chain vet402 recognizes and this URL
             has no active listing on that chain. recommendation is null. Other listings
             for the same URL and method are in same_resource_listings.
+        delivered_on_network:
+          nullable: true
+          allOf:
+            - $ref: "#/components/schemas/DeliveredOnNetwork"
+          description: >-
+            Present on network_unmatched answers only. The newest delivered purchase
+            vet402 made at this URL on the requested network, or null when none.
         reason_codes:
           type: array
           items: { type: string }
@@ -11582,6 +11589,26 @@ components:
             query and body field names, types, required, keys sorted). Compare it with
             inputShapeHash on each alternative. null outside the catalog or when the listing
             declares no readable input or no query/body field.
+
+    DeliveredOnNetwork:
+      description: >-
+        The newest delivered purchase that vet402 made at this URL on the requested
+        network, when vet402 has no listing there.
+      oneOf:
+        - type: object
+          required: [delivered_date, pay_to, tx_hash, record_url]
+          properties:
+            delivered_date:
+              type: string
+              pattern: "^\\d{4}-\\d{2}-\\d{2}$"
+            pay_to: { type: string }
+            tx_hash: { type: string }
+            explorer_url: { type: string, nullable: true }
+            record_url: { type: string }
+        - type: object
+          required: [read_unavailable]
+          properties:
+            read_unavailable: { type: boolean, enum: [true] }
 
     VerifiedPayTo:
       type: object

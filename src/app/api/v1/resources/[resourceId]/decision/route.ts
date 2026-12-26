@@ -15,6 +15,7 @@ import { ALTERNATIVE_CONFIRM_BUDGET_MS, productionAlternativeGate } from "@/lib/
 import { getDb } from "@/lib/db/client";
 import { evaluateCallerPolicy, parseCallerPolicy, type CallerPolicyInput } from "@/lib/decision/caller-policy";
 import { SHA256_HEX_RE, parsePartyId, payeeId as toPartyId } from "@/lib/ids/canonical";
+import { networkUnmatchedDeliveredFields, readDeliveredOnNetwork } from "@/lib/answer/delivered-on-network";
 import { parseListingNetworkQuery } from "@/lib/answer/network-query";
 import { getEndpointWithNetwork, getResource, getResourceWithNetwork, hostListingSummary } from "@/lib/resolve/lookup";
 import { recordRestHostLookup } from "@/lib/api/host-lookup";
@@ -375,9 +376,12 @@ async function executeResourceDecisionGet(
       if (networkParsed.pickOpts.network && (await getResource(resourceId))) {
         // 判定が無い 200（not_found と同じ）。保存しない。枠は毎回戻す。再送は計算し直す。
         refund(caller);
+        const namedChain = networkParsed.pickOpts.network ?? "";
+        const delivered = await networkUnmatchedDeliveredFields(resourceId, namedChain, readDeliveredOnNetwork);
         const unmatched = {
           recommendation: null,
           network_unmatched: true,
+          delivered_on_network: delivered.delivered_on_network,
           degraded: false,
           reason_codes: [],
           role: roleRaw,

@@ -17,6 +17,7 @@ import type { resolve as resolveFn, resolveForRoute as resolveForRouteFn, Resolv
 import type { EndpointRef } from "@/lib/resolve/lookup";
 import { alternateEndpointRowsForResourceId, getEndpointWithNetwork, takeResolveModuleCold } from "@/lib/resolve/lookup";
 import { runDbMissTimingPhase, sliceWithApp } from "@/lib/db/miss-timing";
+import { networkUnmatchedDeliveredFields, readDeliveredOnNetwork } from "@/lib/answer/delivered-on-network";
 import { usageChainOf } from "@/lib/api/decision-usage";
 import { canonicalUrl } from "@/lib/ids/canonical";
 import { pinnedListingMatches } from "@/lib/answer/identify";
@@ -640,9 +641,10 @@ export async function checkSellerBundle(
   const pack = (seller: CheckSellerOutput): CheckSellerBundle => ({ seller, catalogPayTo });
   const now = (deps.now ?? (() => new Date()))();
   const method = input.method ? input.method.toUpperCase() : undefined;
+  const namedChain = input.network ? usageChainOf(input.network) : "";
   const resolveOpts = {
     ...(method ? { method } : {}),
-    ...(input.network ? { network: input.network } : {}),
+    ...(namedChain ? { network: namedChain } : {}),
     skipDomainEndpointsOnResourceHit: true,
   } satisfies ResolveOpts;
   const miss = timing?.miss ?? (timing ? (timing.miss = {}) : undefined);
@@ -687,7 +689,7 @@ export async function checkSellerBundle(
   }
   const resource = resolved.resource;
   // 名乗った網に掲載中が無いとき、別の網の判定を主にしない。兄弟は same_resource_listings に残す。
-  if (!pinned && input.network && !resource) {
+  if (!pinned && namedChain && !resource) {
     const broadOpts = method ? { method } : {};
     const broad = deps.resolveForRoute
       ? (await deps.resolveForRoute(input.url, broadOpts)).result
@@ -698,6 +700,8 @@ export async function checkSellerBundle(
         resource_id: anchor.resource_id,
         observatory_id: "00000000-0000-0000-0000-000000000000",
       });
+      const deliveredReader = deps.deliveredOnNetwork ?? readDeliveredOnNetwork;
+      const delivered = await networkUnmatchedDeliveredFields(anchor.resource_id, input.network ?? "", deliveredReader);
       return pack(
         withWatchHint({
           ...fitBudget<CheckSellerOutput>(
@@ -708,6 +712,7 @@ export async function checkSellerBundle(
               not_in_catalog: false,
               recommendation: null,
               network_unmatched: true,
+              delivered_on_network: delivered.delivered_on_network,
             reason_codes: [],
             reasons: [],
             delivery: null,
@@ -722,7 +727,7 @@ export async function checkSellerBundle(
             same_host_listings: [],
             same_resource_listings: listings,
             listing_sources: listingSources(),
-            note: null,
+            note: delivered.note,
             record_url: null,
             method_url: METHOD_URL,
             diagnose_url: null,

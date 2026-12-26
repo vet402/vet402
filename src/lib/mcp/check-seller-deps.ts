@@ -10,7 +10,7 @@ import type {
 } from "@/lib/resolve/lookup";
 import type { AlternativeGate } from "@/lib/alternatives/confirm";
 import type { VerdictAlternativesIndex } from "@/lib/alternatives/types";
-import type { CheckSellerOutput, L1PurchaseOut } from "./schemas";
+import type { CheckSellerOutput, DeliveredOnNetwork, L1PurchaseOut } from "./schemas";
 
 /** ① check_x402_seller が読む読み手だけ（tests の最小 fake deps 用）。 */
 export type CheckSellerDeps = {
@@ -35,6 +35,8 @@ export type CheckSellerDeps = {
   loadProtectRegistryForSellers?: typeof import("@/lib/protect/seller-origins").loadProtectRegistryForSellers;
   /** MCP request scope: one registry read shared by check and safe_pay_plan in the same call. */
   sellerProtectRegistrationForRequest?: import("@/lib/protect/seller-registration").SellerProtectRegistration;
+  /** network_unmatched の delivered_on_network 読み（試験で差し替える。省略時は DB の readDeliveredOnNetwork）。 */
+  deliveredOnNetwork?: (resourceId: string, chainCaip: string) => Promise<DeliveredOnNetwork | null>;
 };
 
 export type CheckSellerFn = (
