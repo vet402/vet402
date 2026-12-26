@@ -18,12 +18,11 @@ test("one paid check 2 days ago is not thin: the last signed purchase is under 1
   assert.doesNotMatch(line, /thin evidence|stale evidence/);
 });
 
-test("last purchase 20 days ago with several paid checks: stale evidence, not thin", () => {
+test("last purchase 20 days ago with several paid checks: age only, not stale", () => {
   const line = windowed(4, 20);
   assert.match(line, /4 paid checks in 30 days/);
   assert.match(line, /last purchase 20 days ago/);
-  assert.match(line, /stale evidence/);
-  assert.doesNotMatch(line, /thin evidence/);
+  assert.doesNotMatch(line, /stale evidence|thin evidence/);
 });
 
 test("enough paid checks and a recent last purchase: count and age, no thin or stale label", () => {
@@ -32,13 +31,13 @@ test("enough paid checks and a recent last purchase: count and age, no thin or s
   assert.doesNotMatch(line, /thin evidence|stale evidence/);
 });
 
-test("one paid check and 14 or more days inside the window: both labels; 13.9 days is not stale", () => {
-  const both = windowed(1, 21.3);
-  assert.match(both, /1 paid check in 30 days, last purchase 21 days ago/);
-  assert.match(both, /thin evidence/);
-  assert.match(both, /stale evidence/);
-  assert.match(windowed(3, 14), /stale evidence/);
-  assert.doesNotMatch(windowed(3, 14), /thin evidence/);
+test("thin at 14+ days; stale only at 30+ days", () => {
+  const thinOnly = windowed(1, 21.3);
+  assert.match(thinOnly, /1 paid check in 30 days, last purchase 21 days ago/);
+  assert.match(thinOnly, /thin evidence/);
+  assert.doesNotMatch(thinOnly, /stale evidence/);
+  assert.match(windowed(3, 30), /stale evidence/);
+  assert.doesNotMatch(windowed(3, 14), /stale evidence/);
   assert.doesNotMatch(windowed(1, 13.9), /thin evidence|stale evidence/);
 });
 
@@ -79,7 +78,7 @@ test("days come from last_paid_test_at and as_of, not from days_since_last_deliv
     purchaseCount: data.paidAttempts,
     daysSinceLastPurchase: data.daysSinceLastPurchase,
     windowDays: data.windowDays,
-  }), "1 paid check in 30 days, last purchase 21 days ago (thin evidence, stale evidence)");
+  }), "1 paid check in 30 days, last purchase 21 days ago (thin evidence)");
 });
 
 test("missing last_paid_test_at does not use delivery.last_attempt_at", () => {

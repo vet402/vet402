@@ -251,7 +251,7 @@
   margin: 0;
   min-height: 48px;
   max-width: 100%;
-  padding: 12px 56px 12px 12px;
+  padding: 12px 52px 40px 12px;
   overflow-x: auto;
   overflow-y: hidden;
   border: 1px solid var(--line);
@@ -287,8 +287,8 @@
 
 .copy {
   position: absolute;
-  top: 1px;
-  right: 1px;
+  top: 4px;
+  right: 4px;
   z-index: 1;
   display: flex;
   align-items: center;

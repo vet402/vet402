@@ -3,6 +3,7 @@
 // ============================================================
 import { explorerTxUrl } from "@/lib/observatory/chains";
 import { reasonCodeDocOf } from "./reason-codes";
+import { l2MismatchMissingKeysDetail } from "./l2-mismatch-detail";
 import { L2_CONFORM_BINARY_READING_TEXT, reasonTextOf } from "./reason-text";
 import { withAsyncResultNote } from "./async-result-note";
 import { l0FailCauseOf, l0FailTextOf } from "@/lib/answer/causes";
@@ -335,7 +336,11 @@ export function explainReasons(input: {
       code === "l2_conform" && input.l2ConformBinaryMedia
         ? L2_CONFORM_BINARY_READING_TEXT
         : (reasonTextOf(code) ?? MISSING_TEXT);
-    const text = l0Cause ? l0FailTextOf(l0Cause) : withAsyncResultNote(code, baseText);
+    let text = l0Cause ? l0FailTextOf(l0Cause) : withAsyncResultNote(code, baseText);
+    if (code === "l2_mismatch") {
+      const detail = l2MismatchMissingKeysDetail(input.l2?.missing_keys ?? null);
+      if (detail) text = `${text} (${detail})`;
+    }
     const effect =
       input.role === "payer" ? effectForPayer(code, input.codes, input.basis) : effectForPayee(code);
     const evidence = input.role === "payee" ? [] : evidenceForCode(code, input);

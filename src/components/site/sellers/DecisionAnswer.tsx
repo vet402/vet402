@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import { keylessDecisionPerMinute } from "@/lib/api/keyless-limits";
+import { l2MismatchMissingKeysDetail } from "@/lib/decision/l2-mismatch-detail";
 import { reasonCodeDocOf } from "@/lib/decision/reason-codes";
 import { blockReasonCodes } from "@/lib/decision/rules";
 
@@ -210,8 +211,8 @@ export function codeExplanation(code: string, a: Pick<Answer, "reasonCodes" | "b
   if (code === "l1_never_delivered" && b?.nCounted != null) detail.push(plural(b.nCounted, "counted paid attempt", "counted paid attempts"));
   if (code === "l1_stale" && b?.daysSinceLastDelivery != null) detail.push(`last delivery ${Math.floor(b.daysSinceLastDelivery)} days ago`);
   if (code === "l2_mismatch") {
-    const keys = (a.l2MissingKeys ?? []).map((k) => safe(k)).filter((k) => k !== "");
-    if (keys.length > 0) detail.push(`missing: ${keys.slice(0, 5).join(", ")}${keys.length > 5 ? `, +${keys.length - 5} more` : ""}`);
+    const suffix = l2MismatchMissingKeysDetail(a.l2MissingKeys);
+    if (suffix) detail.push(suffix);
   }
   return detail.length > 0 ? `${doc.meaning} (${detail.join("; ")})` : doc.meaning;
 }

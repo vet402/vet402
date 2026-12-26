@@ -9,8 +9,13 @@
  * status, so it is not a purchase date.
  */
 
-/** A last signed purchase this many days ago, or older, is stale on the display. */
-export const STALE_PURCHASE_DAYS = 14;
+import { L1_FRESH_DAYS } from "@/lib/decision/rules";
+
+/** Thin evidence when the last signed purchase is at least this many days old (display only). */
+export const THIN_PURCHASE_DAYS = 14;
+
+/** Stale label uses the same window as l1_stale in the decision rules. */
+export const STALE_PURCHASE_DAYS = L1_FRESH_DAYS;
 
 const DAY_MS = 86_400_000;
 
@@ -73,7 +78,7 @@ export function thinPurchaseEvidence(data: PurchaseEvidenceInput): boolean {
   const windowDays = data.windowDays;
   if (days != null && windowDays != null && windowDays > 0 && days > windowDays) return false;
   if (days == null) return true;
-  return days >= STALE_PURCHASE_DAYS;
+  return days >= THIN_PURCHASE_DAYS;
 }
 
 /** One line for the verdict. The count names the window. The age is signed purchases only. */
