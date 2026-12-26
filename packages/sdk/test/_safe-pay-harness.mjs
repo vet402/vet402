@@ -125,6 +125,9 @@ export function world(sellers, { slowMs = 400 } = {}) {
       case "wrongType":
         seen.successfulPayments += 1;
         return new Response("<html>hi</html>", { status: 200, headers: { ...settle, "content-type": "text/html" } });
+      case "truncated":
+        seen.successfulPayments += 1;
+        return new Response('{"a":', { status: 200, headers: { ...settle, "content-type": "application/json" } });
       default:
         seen.successfulPayments += 1;
         return new Response(s.body ?? '{"answer":42}', { status: 200, headers: { ...settle, "content-type": "application/json" } });

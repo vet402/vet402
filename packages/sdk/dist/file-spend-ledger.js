@@ -2,7 +2,7 @@
  * File-backed spend ledger with hostname-scoped lock reclaim.
  */
 import { hostname } from "node:os";
-import { emptySpendLedgerFile, finishPaymentIfUnchangedOnLedger, finishPaymentOnLedger, isMaxPerDaySpendRule, ledgerInfraShouldBlockWhenRulesOptional, parseSpendLedgerFile, pickExpiredPendingForReconcile, reservePaymentOnLedger, spendRulesAreActive, SpendLedgerRefusal, } from "./spend-ledger.js";
+import { emptySpendLedgerFile, finishPaymentIfUnchangedOnLedger, finishPaymentOnLedger, isMaxPerDaySpendRule, ledgerInfraShouldBlockWhenRulesOptional, parseSpendLedgerFile, pickExpiredPendingForReconcile, beginApprovalHoldOnLedger, finalizeApprovalHoldOnLedger, reservePaymentOnLedger, spendRulesAreActive, SpendLedgerRefusal, } from "./spend-ledger.js";
 import { loadSpendRulesFile } from "./spend-rules-file.js";
 export const LEDGER_BASENAME = "ledger-v1.json";
 export const LOCK_BASENAME = "ledger.lock";
@@ -434,6 +434,58 @@ export function createFileSpendLedger(options) {
                         return result;
                     try {
                         await writeLedger(result.ledger, { finishing: true });
+                    }
+                    catch (error) {
+                        if (error instanceof SpendLedgerRefusal)
+                            throw error;
+                        throw new SpendLedgerRefusal("spend_ledger_unwritable");
+                    }
+                    return { ok: true };
+                });
+            }
+            catch (error) {
+                if (error instanceof SpendLedgerRefusal)
+                    return { ok: false, refusal: error };
+                return { ok: false, refusal: new SpendLedgerRefusal("spend_ledger_unwritable") };
+            }
+        },
+        beginApprovalHold: async (input) => {
+            try {
+                return await withLedgerLock(async () => {
+                    const ledger0 = await readLedgerOrThrow();
+                    const result = beginApprovalHoldOnLedger(ledger0, input);
+                    if (!result.ok)
+                        return { ok: false, refusal: await tagInfraRefusal(result.refusal) };
+                    try {
+                        await writeLedger(result.ledger);
+                    }
+                    catch (error) {
+                        if (error instanceof SpendLedgerRefusal)
+                            throw error;
+                        throw new SpendLedgerRefusal("spend_ledger_unwritable");
+                    }
+                    return { ok: true, rowId: result.rowId };
+                });
+            }
+            catch (error) {
+                if (error instanceof SpendLedgerRefusal) {
+                    return { ok: false, refusal: await tagInfraRefusal(error) };
+                }
+                return {
+                    ok: false,
+                    refusal: await tagInfraRefusal(new SpendLedgerRefusal("spend_ledger_unwritable")),
+                };
+            }
+        },
+        finalizeApprovalHold: async (input) => {
+            try {
+                return await withLedgerLock(async () => {
+                    const ledger0 = await readLedgerOrThrow();
+                    const result = finalizeApprovalHoldOnLedger(ledger0, input);
+                    if (!result.ok)
+                        return result;
+                    try {
+                        await writeLedger(result.ledger);
                     }
                     catch (error) {
                         if (error instanceof SpendLedgerRefusal)

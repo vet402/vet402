@@ -101,6 +101,7 @@ export type SpendLedgerGuardFacts = {
   jobKeys: string[];
   tool: string | null;
   intent: ReservePaymentRuleContext;
+  findBuy?: { jobKey: string; quoteIssuedAtMs?: number };
 };
 
 const live = new Map<string, LiveRow>();
@@ -553,6 +554,7 @@ async function reserveOnSpendLedger(
     tool: facts.tool,
     intent: facts.intent,
     allowRepeatPayment: ctx.allowRepeatPayment,
+    ...(facts.findBuy === undefined ? {} : { findBuy: facts.findBuy }),
   };
   const reconcileExpired = (row: SpendLedgerRow) => chainOutcomeForPendingRow(ctx, row);
   for (let attempt = 0; attempt < 2; attempt++) {

@@ -105,7 +105,7 @@ export declare const DEFAULT_MAX_PER_TX_USD = 1;
  *    $1 の 402 を上限内だからと払うのは、上限は守っても名乗りを破っている。サーバの
  *    `caller_policy` は 402 を見ないのでこの語を出せない（SDK だけの語・parity テストが固定）
  */
-export declare const PAY_REFUSE_REASONS: readonly ["price_above_ceiling", "price_above_declared", "payee_mismatch", "chain_or_asset_mismatch", "evidence_unavailable", "payee_recommendation_block", "payee_recommendation_not_allow", "insufficient_delivery_evidence", "insufficient_subgraph_evidence", "resource_uncatalogued", "resource_unresolved_host_known", "decision_stale", "subgraph_evidence_unavailable", "no_eligible_accept", "allowed_by_caller_policy", "insufficient_chain_evidence", "chain_evidence_unavailable", "ens_name_unresolved", "ens_offer_missing", "ens_offer_malformed", "ens_offer_mismatch", "ens_attestation_missing", "ens_attestation_malformed", "ens_attestation_signer_mismatch", "ens_attestation_stale", "ens_attester_unresolved", "ens_attester_unpinned", "ens_attester_anchor_changed", "ens_record_changed_after_attestation", "ens_evidence_unavailable", "insufficient_ens_attestations", "vet402_unreachable", "payee_unverified_on_rail", "price_unverified", "previous_payment_pending", "previous_payment_settled", "journal_unreadable", "spend_ledger_unreadable", "spend_ledger_unwritable", "spend_ledger_busy", "spend_rules_unreadable", "spend_rules_invalid", "spend_rules_missing", "spend_rule_refused"];
+export declare const PAY_REFUSE_REASONS: readonly ["price_above_ceiling", "price_above_declared", "payee_mismatch", "chain_or_asset_mismatch", "evidence_unavailable", "payee_recommendation_block", "payee_recommendation_not_allow", "insufficient_delivery_evidence", "insufficient_subgraph_evidence", "resource_uncatalogued", "resource_unresolved_host_known", "decision_stale", "subgraph_evidence_unavailable", "no_eligible_accept", "allowed_by_caller_policy", "insufficient_chain_evidence", "chain_evidence_unavailable", "ens_name_unresolved", "ens_offer_missing", "ens_offer_malformed", "ens_offer_mismatch", "ens_attestation_missing", "ens_attestation_malformed", "ens_attestation_signer_mismatch", "ens_attestation_stale", "ens_attester_unresolved", "ens_attester_unpinned", "ens_attester_anchor_changed", "ens_record_changed_after_attestation", "ens_evidence_unavailable", "insufficient_ens_attestations", "vet402_unreachable", "payee_unverified_on_rail", "price_unverified", "previous_payment_pending", "previous_payment_settled", "journal_unreadable", "spend_ledger_unreadable", "spend_ledger_unwritable", "spend_ledger_busy", "spend_rules_unreadable", "spend_rules_invalid", "spend_rules_missing", "spend_rule_refused", "approval_pending", "quote_stale", "quote_exceeded", "quote_expired", "quote_job_mismatch"];
 export type PayRefuseReason = (typeof PAY_REFUSE_REASONS)[number];
 /** 証拠源。`payOrRefuse` の判定が「誰の台帳を読んだか」を機械可読で残す。 */
 export type PayEvidenceSource = "vet402" | "subgraph" | "chain" | "ens";
@@ -401,6 +401,30 @@ export type PayOrRefuseBaseInput = {
     spendLedger?: SpendLedger;
     /** Linked job keys (sha256 hex). Used by `safePay` / `findAndPay` for cross-seller pending checks. */
     jobKeys?: string[];
+    /**
+     * When set, the chosen accept must match these bound terms (find-and-buy quote). Checked after
+     * the 402 accept is selected and before signing.
+     */
+    quotedAccept?: {
+        payTo?: string;
+        asset: string;
+        network: string;
+        maxAmountMicros: string;
+        expiresAtMs?: number;
+        /** find-and-buy: seller answered 200 on probe. Do not sign if pay later sees 402. */
+        sellerAnsweredFreeOnProbe?: boolean;
+        /** Body of the probe's 2xx response, for pay() to return instead of a later 402. */
+        probeFreeSnapshot?: {
+            status: number;
+            body: string;
+            contentType?: string;
+        };
+    };
+    /** When set, {@link reservePaymentOnLedger} blocks repeat buys for the same delivered job within 24h. */
+    findBuy?: {
+        jobKey: string;
+        quoteIssuedAtMs?: number;
+    };
 };
 /**
  * 支払いチェーンの受領を読む口（viem `PublicClient` の部分集合）。`getLogs` は ERC-20 `Transfer` を
@@ -527,6 +551,8 @@ export type PayOrRefuseResult = {
     response?: Response | null;
     /** 同じ要求への前の支払いの控え。`previous_payment_*` で断った時だけ入る（Solana・処理中は null）。 */
     previousPayment?: SafePayJournalRecord | null;
+    /** Facts for an approval hold when spend rules refused after the 402 was pinned. */
+    approval_hold_facts?: import("./spend-ledger.js").ApprovalHoldInput;
 };
 /**
  * **再試行の前に確かめるための控え。** SDK が既に持っていた値を載せるだけで、ここで新しい判定はしない。

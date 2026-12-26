@@ -10,17 +10,24 @@ import { assertMcpPayPolicy, payIfTrusted } from "./pay-if-trusted.js";
 import { payerConfiguredFor, resolveSvmPayer, SOLANA_INSTALL_HINT, UNCONFIGURED_SVM_SIGNER, VIEM_INSTALL_HINT } from "./payer.js";
 import { MAX_CONTENT_CHARS, PAID_CONTENT_DIR_ENV } from "./paid-content.js";
 import { paymentJournalFromEnv, PAYMENT_JOURNAL_ENV } from "./payment-journal.js";
+import { enrichEarlyRefusalPayload, enrichToolPayloadWithApproval } from "./approval-request.js";
+import { SOLANA_PAYEE_RE } from "./pay-if-trusted.js";
 import { formatSpendEnvMisconfigNotices, getSpendLedgerSetup } from "./spend-ledger-env.js";
 import { spendLedgerEarlyRefusal, spendLedgerPeekNoticeReasonCodes } from "./spend-ledger-notes.js";
 import { PAYMENT_RPC_URL_ENV, runSafePayTool, SAFE_PAY_BODY_PREVIEW_CHARS } from "./safe-pay-tool.js";
+import { runFindAndPayTool } from "./find-and-pay-tool.js";
 import { resolveMaxPerTxUsd, ceilingNotes, MAX_PER_TX_USD_ENV, DEFAULT_MAX_PER_TX_USD } from "./ceiling.js";
 import { mergePolicyFromEnv, policyFromEnv, releaseSessionSpend, sessionCapUsd, sessionSpentTotal, tryReserveSessionSpend, } from "./policy-env.js";
 import { decideFromScore, decideFromFailure, refusalReasonCodes } from "./decision.js";
 import { resourceDecision, verifiedTermsNote } from "./resource-decision.js";
 import { attestX402Payment, fetchAgentScore, fetchDiagnose, fetchPayeeScore, fetchWalletScore, resolveMcpBearerApiKey, } from "./api-client.js";
+async function resourceIdFromUrl(method, url) {
+    const digest = await globalThis.crypto.subtle.digest("SHA-256", new TextEncoder().encode(`${method} ${url}`));
+    return Array.from(new Uint8Array(digest), (b) => b.toString(16).padStart(2, "0")).join("");
+}
 const server = new McpServer({
     name: "vouch-trust",
-    version: "0.3.7",
+    version: "0.4.0",
 });
 /**
  * 2026-08-23 監査: MCP は判定を**型で**返す。
@@ -541,20 +548,16 @@ async function main() {
                         body,
                         payer: solanaPayee ? svmPayer?.signer.address : signer?.address,
                     });
+                    const refusal = enrichEarlyRefusalPayload({
+                        decision: "REFUSE",
+                        safe_to_pay: false,
+                        refuse_reasons: [early.reasonCode],
+                        signed: false,
+                        payment_state: earlier.payment_state,
+                        summary: earlier.summary ? `${early.summary} ${earlier.summary}` : early.summary,
+                    }, process.env, spendSetup);
                     return {
-                        content: [
-                            {
-                                type: "text",
-                                text: JSON.stringify({
-                                    decision: "REFUSE",
-                                    safe_to_pay: false,
-                                    refuse_reasons: [early.reasonCode],
-                                    signed: false,
-                                    payment_state: earlier.payment_state,
-                                    summary: earlier.summary ? `${early.summary} ${earlier.summary}` : early.summary,
-                                }, null, 2),
-                            },
-                        ],
+                        content: [{ type: "text", text: JSON.stringify(refusal, null, 2) }],
                     };
                 }
             }
@@ -651,12 +654,98 @@ async function main() {
             const notes = ceilingNotes(ceiling);
             if (notes.length > 0)
                 result.summary = [result.summary, ...notes].filter(Boolean).join(" ");
-            return { content: [{ type: "text", text: JSON.stringify(result, null, 2) }] };
+            const enriched = await enrichToolPayloadWithApproval(result, {
+                env: process.env,
+                setup: spendSetup,
+                url: typeof resource === "string" ? resource : "",
+                method: method ?? "GET",
+                resourceId,
+                payer: (solanaPayee ? svmPayer?.signer.address : signer?.address) ?? "",
+                ...(body === undefined ? {} : { body }),
+                ...(headers === undefined ? {} : { headers }),
+                solanaPayee,
+                ...(allow_repeat_payment === true ? { allowRepeatPayment: true } : {}),
+                fetch,
+            });
+            return { content: [{ type: "text", text: JSON.stringify(enriched, null, 2) }] };
         }
         catch (error) {
             if (reservedUsd !== null)
                 releaseSessionSpend(reservedUsd);
             return scoreToolFailure(error);
+        }
+    });
+    server.tool("find_and_pay", [
+        "Use find_and_pay when you have a job in plain words or a starting https URL and want vet402 to list sellers and pay within your cap.",
+        "Use safe_pay when you already hold the seller URL.",
+        "Use pay_if_trusted when you pay one catalogued resource only if vet402's ALLOW decision holds the signer closed on anything else.",
+    ].join(" "), {
+        q: z.string().min(3).max(80).optional().describe("Plain-word job for vet402 find (3 to 80 characters). Pass q or url, not both"),
+        url: z.string().max(2048).optional().describe("Starting https URL for vet402 find. Pass q or url, not both"),
+        mode: z.enum(["quote", "buy"]).optional().describe("quote returns a quote with zero signatures. buy pays (default buy)"),
+        quote_id: z.string().uuid().optional().describe("Required for buy after mode=quote. UUID from the quote"),
+        max_usd: z
+            .number()
+            .positive()
+            .optional()
+            .describe(`USD cap for this call. Capped by ${MAX_PER_TX_USD_ENV} and session total (default 1)`),
+        max_content_chars: CONTENT_CHARS,
+    }, async ({ q, url, mode, quote_id, max_usd, max_content_chars }) => {
+        try {
+            const spendSetup = await getSpendLedgerSetup(process.env);
+            const modeEffective = mode ?? "buy";
+            if (modeEffective === "buy") {
+                const early = spendLedgerEarlyRefusal(spendSetup);
+                if (early !== null) {
+                    const signer = await resolvePayer();
+                    const earlier = await earlierForEarlyRefusal({
+                        url,
+                        method: "GET",
+                        body: undefined,
+                        payer: signer?.address,
+                    });
+                    const refusal = enrichEarlyRefusalPayload({
+                        mode_effective: "buy",
+                        payment_state: earlier.payment_state,
+                        reason_codes: [early.reasonCode],
+                        summary: earlier.summary ? `${early.summary} ${earlier.summary}` : early.summary,
+                    }, process.env, spendSetup);
+                    return { content: [{ type: "text", text: JSON.stringify(refusal, null, 2) }] };
+                }
+            }
+            const signer = await resolvePayer();
+            const out = await runFindAndPayTool({ q, url, mode: modeEffective, quoteId: quote_id, maxUsd: max_usd, maxContentChars: max_content_chars }, {
+                env: process.env,
+                signer,
+                spendSetup,
+                fetch,
+                additionalSpendReasonCodes: spendLedgerPeekNoticeReasonCodes(spendSetup),
+            });
+            const payUrl = typeof out.final_url === "string"
+                ? out.final_url
+                : typeof out.selected === "object" && out.selected !== null && typeof out.selected.url === "string"
+                    ? out.selected.url
+                    : typeof url === "string"
+                        ? url
+                        : "";
+            const enriched = await enrichToolPayloadWithApproval(out, {
+                env: process.env,
+                setup: spendSetup,
+                url: payUrl,
+                method: "GET",
+                // Only a refusal can get an approval link. After a payment nothing here may stand between the buyer and the answer.
+                resourceId: out.payment_state === "not_paid" && payUrl !== "" ? await resourceIdFromUrl("GET", payUrl) : "",
+                payer: signer?.address ?? "",
+                solanaPayee: false,
+                fetch,
+            });
+            return { content: [{ type: "text", text: JSON.stringify(enriched, null, 2) }] };
+        }
+        catch (error) {
+            return {
+                content: [{ type: "text", text: sanitizeToolError(error) }],
+                isError: true,
+            };
         }
     });
     server.tool("safe_pay", [
@@ -707,19 +796,15 @@ async function main() {
             const early = spendLedgerEarlyRefusal(spendSetup);
             if (early !== null) {
                 const earlier = await earlierForEarlyRefusal({ url, method, body, payer: (await resolvePayer())?.address });
+                const refusal = enrichEarlyRefusalPayload({
+                    status: "refused",
+                    payment_state: earlier.payment_state,
+                    paid: false,
+                    reason_codes: [early.reasonCode],
+                    summary: earlier.summary ? `${early.summary} ${earlier.summary}` : early.summary,
+                }, process.env, spendSetup);
                 return {
-                    content: [
-                        {
-                            type: "text",
-                            text: JSON.stringify({
-                                status: "refused",
-                                payment_state: earlier.payment_state,
-                                paid: false,
-                                reason_codes: [early.reasonCode],
-                                summary: earlier.summary ? `${early.summary} ${earlier.summary}` : early.summary,
-                            }, null, 2),
-                        },
-                    ],
+                    content: [{ type: "text", text: JSON.stringify(refusal, null, 2) }],
                 };
             }
             const signer = await resolvePayer();
@@ -731,7 +816,23 @@ async function main() {
                 spendLedger: spendSetup.ledger,
                 additionalSpendReasonCodes: spendLedgerPeekNoticeReasonCodes(spendSetup),
             });
-            return { content: [{ type: "text", text: JSON.stringify(out, null, 2) }] };
+            const resourceIdForHold = await resourceIdFromUrl(method ?? "GET", url);
+            const acceptPayTo = out.x402_accept?.payTo;
+            const solanaPayeeFromAccept = typeof acceptPayTo === "string" && SOLANA_PAYEE_RE.test(acceptPayTo) && !acceptPayTo.startsWith("0x");
+            const enriched = await enrichToolPayloadWithApproval(out, {
+                env: process.env,
+                setup: spendSetup,
+                url,
+                method: method ?? "GET",
+                resourceId: resourceIdForHold,
+                payer: signer?.address ?? "",
+                ...(body === undefined ? {} : { body }),
+                ...(headers === undefined ? {} : { headers }),
+                solanaPayee: solanaPayeeFromAccept,
+                ...(allow_repeat_payment === true ? { allowRepeatPayment: true } : {}),
+                fetch,
+            });
+            return { content: [{ type: "text", text: JSON.stringify(enriched, null, 2) }] };
         }
         catch (error) {
             return {
