@@ -575,6 +575,12 @@ export default async function PrivacyPage() {
             deleted on the schedule above: a daily scheduled job deletes query logs that are no longer linked to an
             existing key once they are 90 days old.
           </p>
+          <p>
+            Deleted data can stay in the encrypted copies for a limited time: up to 7 days in the copy kept at GitHub
+            and up to 35 days in the copy kept in iCloud. Copies are deleted on that schedule and are not edited one
+            by one. If vet402 ever restores the database from a copy, it deletes again the accounts that were deleted
+            after that copy was made.
+          </p>
           {/* 2026-09-04 外部監査 E・P1-12: 上の 3 つに保持期間も削除経路も書かれていなかった。
               自動失効の仕組みは無いので、無い仕組みを在ると書かずに、人が消すと書く。 */}
           <p>
@@ -651,6 +657,9 @@ export default async function PrivacyPage() {
             vet402 uses the providers below to run the service. Each processes only the data its function
             needs, under its own data-processing terms. vet402 does not sell personal
             data and does not share it with anyone for their own marketing.
+          </p>
+          <p>
+            vet402 uses Resend to send you the result of a re-test you asked for and questions about that request.
           </p>
           <ul className="list-disc space-y-1 pl-5">
             <li>
@@ -859,7 +868,27 @@ export default async function PrivacyPage() {
             <li>
               <strong>GitHub</strong> (United States) — hosts vet402&apos;s public source code and
               issue tracker. If you open an issue or pull request there, it is published under your
-              GitHub account and GitHub&apos;s own terms apply.
+              GitHub account and GitHub&apos;s own terms apply. GitHub also stores a daily encrypted copy of
+              three tables: accounts, API keys (the keys themselves are stored only as hashes), and record
+              subscriptions. Record subscriptions hold the email addresses, and the other details saved with
+              them, of people who asked on the record page to be notified when a record changes and of people who
+              filed a dispute there. The copy is made in a private repository&apos;s workflow and encrypted there
+              before it is stored. GitHub does not have the key that opens it. Each copy is deleted after 7 days.
+              Data that you ask vet402 to delete can stay in these copies until then.
+            </li>
+            <li>
+              <strong>Apple (iCloud)</strong> — starting after this page is published, storage for a daily
+              encrypted copy, kept so that vet402 can restore the rows and table definitions in that copy after a
+              failure of the database. The copy contains the rows of accounts, keys, key entries, usage counts per
+              key, per day, and per month, records of notification emails, email addresses left on the waitlist,
+              purchase receipts, payments (Pro, seller plan, prepayment, overage, and refund transfers), payment-approval
+              requests, re-test requests, seller-plan applications and proofs, safepay reports, disputes,
+              corrections, Protect results and payers, webhooks, watchlists and their recipients, records of operator
+              actions, and settings. It also contains every table definition. It does not contain the rows of visit or
+              login sessions, IP rate limits, keyless-usage marks, or measurement records (the public ledger). The copy
+              is encrypted on the operator&apos;s computer before it is sent to Apple. The key that opens it is kept in
+              a password manager, and neither Apple nor that computer keeps it. Each copy is deleted once it is 35 days
+              old. Data that you ask vet402 to delete can stay in these copies until then.
             </li>
           </ul>
           <p>
@@ -907,7 +936,12 @@ export default async function PrivacyPage() {
               <strong>United States</strong> — the database (Neon, on AWS in the US East (Ohio)
               region), the application servers (Vercel, Washington, D.C. region; pages are also
               cached on Vercel&apos;s worldwide edge network), email delivery (Resend), billing
-              (Stripe), and source code hosting (GitHub).
+              (Stripe), and source code hosting and the encrypted copies described in the GitHub row above
+              (GitHub).
+            </li>
+            <li>
+              <strong>Apple (iCloud)</strong> — the encrypted copies described in the Apple row above. Apple chooses
+              where iCloud data is stored, and vet402 cannot name the country.
             </li>
             <li>
               <strong>Japan</strong> — the support inbox is read, and the service is operated, from
@@ -951,8 +985,9 @@ export default async function PrivacyPage() {
               by a scheduled job.
             </li>
             <li>
-              <strong>Facilities.</strong> vet402 runs no servers of its own; the data sits with the
-              providers named above, in the countries named above.
+              <strong>Facilities.</strong> vet402 runs no servers of its own. The data sits with the providers named
+              above. The daily encrypted copy for iCloud is made on the operator&apos;s computer in Japan, which does
+              not keep the key that opens it.
             </li>
           </ul>
         </section>

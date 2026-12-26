@@ -1450,11 +1450,11 @@ claims:
     verified_at: 2026-09-04
   - id: audit_e_partners_cannot_buy_cadence
     surface: src/app/partners/page.tsx
-    quote: "Being measured more often is not favorable treatment and is not for sale either"
-    means: "頻度の差は関係ではなくカタログ申告の呼出量で決まる、と partners 頁でも書く"
+    quote: "Being a partner does not make vet402 buy from a host more often"
+    means: "パートナーであることは購入の頻度を上げない。売り手プランは、直近 7 日の購入が公開の記録に無いあいだ、週におよそ 1 回の有料の試しを足す"
     check: null
     why_unverifiable: "編集方針の宣言であって、公開 GET が数値で返す種類の主張ではない"
-    verified_at: 2026-09-04
+    verified_at: 2026-12-27
   # 2026-09-19 独立レビュー C2: この登録は「照合器は Base と Solana の 2 つだけ」という
   # 主張を、`l1.settled >= 1452`（全チェーン合計の下限）で緑にしていた。**その主張を検査して
   # いない check** なので、Arc・Tempo・XRPL の照合器が増えても赤くならない。文を
@@ -2945,6 +2945,34 @@ claims:
     why_unverifiable: "src/lib/observatory/reader.ts の集計の SQL が数え方を固定する。独立の点検で照合済み（2026-11-26）"
     verified_at: 2026-11-26
   # 2026-11-27 F9: /integrity（Integrity Terms と失敗の帰属の一覧）。新しい約束は作らず、既存の実装と公開頁の要約。
+  - id: integrity_no_paid_results_judgment
+    surface: src/lib/integrity/integrity-page-terms.ts
+    quote: "No operator gets a different judgment, a suppressed result, or a softer word"
+    means: "Integrity Terms の no-paid-results 項。売り手プランは頻度だけで判定・公開は変わらない、と Trust・Partners と揃える"
+    check: null
+    why_unverifiable: "編集方針の宣言であって、公開 GET が数値で返す種類の主張ではない"
+    verified_at: 2026-12-27
+  - id: legal_notice_seller_plan_refund_blocks
+    surface: src/app/legal/notice/page.tsx
+    quote: "the dates of every other block stay as they are"
+    means: "特商法の売り手プラン返金：有効にならなかった支払いを全額返すとき、ほかの 30 日ブロックの日付は動かさない（余分な支払いは、返してその 30 日を取り下げる別の決まり）"
+    check: null
+    why_unverifiable: "契約文の宣言であって、公開 GET が数値で返す種類の主張ではない"
+    verified_at: 2026-12-27
+  - id: legal_terms_seller_plan_integrity_every_host
+    surface: src/app/legal/terms/page.tsx
+    quote: "apply to every host in the same way"
+    means: "売り手プランを買っても Integrity Terms はホストごとに同じ"
+    check: null
+    why_unverifiable: "契約文の宣言であって、公開 GET が数値で返す種類の主張ではない"
+    verified_at: 2026-12-27
+  - id: legal_privacy_icloud_daily_copy_facilities
+    surface: src/app/legal/privacy/page.tsx
+    quote: "The daily encrypted copy for iCloud is made on the operator"
+    means: "iCloud 用の日次暗号化コピーは日本の運営者 PC で作る、と Facilities に書く"
+    check: null
+    why_unverifiable: "プライバシー方針の事実宣言。公開 GET が数値で返す主張ではない"
+    verified_at: 2026-12-27
   - id: integrity_decision_carries_rules_version
     surface: src/lib/integrity/integrity-page-terms.ts
     quote: "Every decision carries rules_version"

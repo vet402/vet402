@@ -78,7 +78,7 @@ export const FAQS: FaqItem[] = [
   {
     question: "Does vet402 take custody of funds?",
     answer:
-      "No. vet402 never holds, moves, or has signing authority over customer funds: there is no wallet you deposit into, no balance vet402 holds for you, and no key of yours vet402 can sign with. vet402 does spend its own funds. The observatory's L1 layer buys from x402 endpoints with an operator wallet, which is the whole point of a settle-through record, so \"vet402 touches no money at all\" would be false. The SDK's SpendGuard module (non-custodial) helps an agent apply spend policy locally before it pays; the scoring API itself only returns scores and records settlement attestations after a payment has already happened on-chain.",
+      "No. vet402 never holds, moves, or has signing authority over customer funds: there is no wallet you deposit into, no balance vet402 holds for you, and no key of yours vet402 can sign with. vet402 does spend its own funds. The observatory's L1 layer buys from x402 endpoints with an operator wallet, which is the whole point of a settle-through record, so \"vet402 touches no money at all\" would be false. The SDK's SpendGuard module (non-custodial) helps an agent apply spend policy locally before it pays; the scoring API itself only returns scores and records settlement attestations after a payment has already happened on-chain. This describes the checks, the records, and the paid calls. It does not describe vet402 Protect, a separate product in which a payment waits in a smart contract until it is released or returned.",
   },
   {
     question: "Which chain does vet402 support?",

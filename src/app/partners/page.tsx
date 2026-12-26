@@ -62,9 +62,11 @@ export default function PartnersPage() {
           receipts included. There is no partner-only treatment of the record, because a
           verifier that sells favorable treatment is not a verifier. What partners shape is the
           <em> product</em> (APIs, integrations, definitions), never the <em>measurements</em>.
-          Being measured more often is not favorable treatment and is not for sale either: four
-          hosts are bought from on a shorter cadence. The list was picked in August 2026 from demand
-          reported by a third party, not from any relationship with vet402. It is named in{" "}
+          Being a partner does not make vet402 buy from a host more often. A seller plan is open to any
+          host at one price list. With it, vet402 queues a paid test about once a week while the public
+          record shows no purchase of that host from the last seven days. Separately, vet402 buys from
+          four hosts at short intervals. It chose them in August 2026 from third-party demand figures,
+          and none of them paid for it. The list is named in{" "}
           <Link href="/observatory/methodology" className="underline">
             the methodology
           </Link>
