@@ -185,9 +185,8 @@ export function matchDeclaredPayTerms(
       (typeof vtRaw.asset !== "string" || sameAddress(accept.asset, vtRaw.asset)) &&
       decimalsKnown;
     if (sameRail) {
-      const comparable =
-        isKnownUsdc6(vtNetwork ?? accept.network, vtRaw.asset) && isKnownUsdc6(accept.network, accept.asset);
-      if (!comparable) return ["price_unverified"];
+      // Same chain and same asset: both amounts are in that asset's own unit. Stellar is the exception (see KNOWN_USDC_6).
+      if (accept.network.startsWith("stellar:")) return ["price_unverified"];
       if (BigInt(accept.amount) > BigInt(amount)) return ["price_above_declared"];
     } else {
       return ["price_unverified"];

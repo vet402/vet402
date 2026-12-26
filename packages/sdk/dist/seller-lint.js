@@ -224,7 +224,7 @@ async function probeSellerUrl(url, method, declare, fetchImpl, timeoutMs) {
     try {
         const lintTimeoutMs = timeoutMs > 0 ? timeoutMs : SELLER_LINT_TIMEOUT_MS;
         const read = await readPaidAnswer(response, {
-            maxBytes: /* MUTANT */ SELLER_LINT_BODY_CAP_BYTES * 1_000_000,
+            maxBytes: SELLER_LINT_BODY_CAP_BYTES,
             timeoutMs: lintTimeoutMs,
         });
         bodyTruncated = read.reading === "too_large" || read.reading === "cut" || read.reading === "late";

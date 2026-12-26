@@ -97,7 +97,9 @@ function wireAbortBeforeSend(extra, input) {
             });
         }
     };
-    /* MUTANT */ void extra.signal;
+    extra.signal.addEventListener("abort", () => {
+        void onAbort();
+    }, { once: true });
     return onAbort;
 }
 export function registerPaymentAck(requestId, registration) {
