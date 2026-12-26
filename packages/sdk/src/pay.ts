@@ -628,8 +628,8 @@ export async function pay(url: string | URL, init: RequestInit | undefined, opti
 
   const decision = result.decision;
   const networkUnmatched =
-  decision.decision !== null &&
-  (decision.decision as { network_unmatched?: unknown }).network_unmatched === true;
+    decision.decision !== null &&
+    (decision.decision as { network_unmatched?: unknown }).network_unmatched === true;
   return {
     status: result.status,
     response: result.response ?? null,

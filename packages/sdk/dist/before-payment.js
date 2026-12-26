@@ -85,7 +85,7 @@ function optionOf(raw) {
     }
     const asset = readStringField(raw, "asset");
     let amount = readStringField(raw, "amount");
-    /* MUTANT */ if (false && amount.kind === "missing")
+    if (amount.kind === "missing")
         amount = readStringField(raw, "maxAmountRequired");
     return { scheme, network, asset, amount, payTo };
 }
@@ -221,6 +221,13 @@ export function vet402BeforePaymentHook(options = {}) {
             if (onLookupError === "refuse")
                 return { abort: true, reason: beforePayMessage("unavailable", "evidence_unavailable") };
             return undefined;
+        }
+        if (response.status === 400 && selectedNetwork !== undefined) {
+            // A chain vet402 does not read: it has no record for this payment, so onUnknown decides.
+            const refused = await response.json().catch(() => null);
+            if (isObject(refused) && refused.error === "invalid_network") {
+                return onUnknown === "refuse" ? { abort: true, reason: unknownMessage("invalid_network") } : undefined;
+            }
         }
         if (!response.ok) {
             if (onLookupError === "refuse")

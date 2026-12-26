@@ -779,9 +779,9 @@ test("hook-option: presign ?network= changes the verdict between Base and Solana
   const { vet402BeforePaymentHook } = await hooks();
   const fetchImpl = async (input) => {
     const network = new URL(String(input)).searchParams.get("network");
-  const body =
-    network === SOL_NET
-      ? { recommendation: "BLOCK", not_in_catalog: false, reason_codes: ["block"], accepts: [{ pay_to: PAY_TO, terms_match: false, reason_codes: ["block"] }] }
+    const body =
+      network === SOL_NET
+        ? { recommendation: "BLOCK", not_in_catalog: false, reason_codes: ["block"], accepts: [{ pay_to: PAY_TO, terms_match: false, reason_codes: ["block"] }] }
       : { recommendation: "ALLOW", not_in_catalog: false, accepts: [{ pay_to: PAY_TO, network: BASE_NET, terms_match: true, reason_codes: [] }] };
     return new Response(JSON.stringify(body), { status: 200, headers: { "content-type": "application/json" } });
   };
@@ -795,6 +795,22 @@ test("hook-option: presign ?network= changes the verdict between Base and Solana
     selectedRequirements: { payTo: PAY_TO, network: SOL_NET },
   });
   assert.equal(solStop?.abort, true);
+});
+
+test("hook-option: a chain vet402 does not read follows onUnknown, other 400s follow onLookupError", async () => {
+  const { vet402BeforePaymentHook } = await hooks();
+  const run = (error, options) =>
+    vet402BeforePaymentHook({
+      apiBase: API,
+      fetch: async () => new Response(JSON.stringify({ error }), { status: 400, headers: { "content-type": "application/json" } }),
+      ...options,
+    })({ paymentRequired: challenge(), selectedRequirements: { payTo: PAY_TO, network: "eip155:999999" } });
+  const refused = await run("invalid_network", { onUnknown: "refuse", onLookupError: "allow" });
+  assert.equal(refused?.abort, true);
+  assert.match(refused.reason, /invalid_network/);
+  assert.equal(await run("invalid_network", { onUnknown: "allow", onLookupError: "refuse" }), undefined);
+  assert.equal(await run("bad_request", { onUnknown: "refuse", onLookupError: "allow" }), undefined);
+  assert.equal((await run("bad_request", { onUnknown: "allow", onLookupError: "refuse" }))?.abort, true);
 });
 
 test("hook-option: network_unmatched follows onUnknown like an uncatalogued URL", async () => {

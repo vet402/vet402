@@ -203,12 +203,6 @@ export function matchDeclaredPayTerms(
   return ["price_unverified"];
 }
 
-/**
- * v1 の綴りを v2 の形へ揃える。実在する v1 の壁は `network: "base"` と
- * `maxAmountRequired` を使う（本番 `x402-payer.ts` の normalizeAccept と同じ規則）。
- * ここで揃えておかないと、金銭ゲートが v1 を丸ごと chain_or_asset_mismatch で落とし、
- * v1 の transport（X-PAYMENT）が届かない死んだ枝になる。
- */
 /** CAIP-2 ids and published slugs for listing networks (shared by normalizeAccept and presign hooks). */
 export function canonicalListingNetwork(network: string): string {
   if (network === "base") return TERMS_BASE_NETWORK;
@@ -218,6 +212,12 @@ export function canonicalListingNetwork(network: string): string {
   return network;
 }
 
+/**
+ * v1 の綴りを v2 の形へ揃える。実在する v1 の壁は `network: "base"` と
+ * `maxAmountRequired` を使う（本番 `x402-payer.ts` の normalizeAccept と同じ規則）。
+ * ここで揃えておかないと、金銭ゲートが v1 を丸ごと chain_or_asset_mismatch で落とし、
+ * v1 の transport（X-PAYMENT）が届かない死んだ枝になる。
+ */
 export function normalizeAccept(raw: unknown): TermsAccept | null {
   if (typeof raw !== "object" || raw === null) return null;
   const rec = raw as Record<string, unknown>;

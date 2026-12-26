@@ -27,8 +27,8 @@ const MUTATIONS = [
     file: "packages/sdk/src/before-payment.ts",
     test: "test/before-payment.test.mjs",
     what: "読めない欄があっても一致させる",
-    find: "if (want === \"unreadable\" || selectionHasUnreadable(want)) {",
-    replace: "if (/* MUTANT */ want === \"unreadable\" && selectionHasUnreadable(want)) {",
+    find: "if (typeof v !== \"string\") return { kind: \"unreadable\" };",
+    replace: "if (typeof v !== \"string\") return { kind: \"missing\" }; /* MUTANT */",
   },
   {
     id: "S03",
@@ -68,7 +68,15 @@ const MUTATIONS = [
     test: "test/before-payment.test.mjs",
     what: "optionOf の amount 欄を読まない",
     find: "if (amount.kind === \"missing\") amount = readStringField(raw, \"maxAmountRequired\");",
-    replace: "/* MUTANT */ if (false && amount.kind === \"missing\") amount = readStringField(raw, \"maxAmountRequired\");",
+    replace: "if (amount.kind === \"missing\") amount = readStringField(raw, \"amount\"); /* MUTANT */",
+  },
+  {
+    id: "S08",
+    what: "知らない網の 400 を onLookupError に流す",
+    file: "packages/sdk/src/before-payment.ts",
+    find: 'refused.error === "invalid_network"',
+    replace: 'refused.error === "never"',
+    test: "test/before-payment.test.mjs",
   },
 ];
 
@@ -130,7 +138,12 @@ async function main() {
     try {
       const b = await run("npm", ["run", "build"], SDK_ROOT);
       const t = b === 0 ? await run("node", ["--test", "--test-concurrency=2", mut.test], SDK_ROOT) : 1;
-      const survived = b === 0 && t === 0;
+      if (b !== 0) {
+        console.error(`BUILD_FAILED ${mut.id}: a mutant that does not build proves nothing`);
+        failed += 1;
+        continue;
+      }
+      const survived = t === 0;
       console.log(`${survived ? "SURVIVED" : "KILLED"} ${mut.id}: ${mut.what}`);
       if (survived) failed += 1;
     } finally {
