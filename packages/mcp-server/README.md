@@ -78,6 +78,8 @@ the API answers `missing_api_key`.
 | `diagnose_x402_url` | Read one unpaid 402 for an https URL before anyone pays. No key and no wallet. Pass `method` as GET or POST (default GET). vet402 fetches once and returns ALLOW, WARN, or BLOCK, the cheapest payable accept, and one fix line per check. This tool does not pay and does not sign. |
 | `audit_seller_code` | Static audit of seller x402 integration source on this machine. Pass `path` (directory root). Reads files under `path` only. Optional `live_url` adds the unpaid `npx vet402 lint` probe against that URL. Returns JSON with `findings` and `exit_code` 1 when any high-severity static finding is present. Not on the hosted stream at vet402.com/mcp |
 
+When spend rules are not active and the spend ledger file cannot be used, `pay_if_trusted` still signs. The response adds `spend_ledger_unreadable`, `spend_ledger_unwritable`, or `spend_ledger_busy` to `decision.reason_codes`. When spend rules are active, the same failure stops the payment before a signature. `find_and_pay` with `mode` `buy` still requires a working spend ledger.
+
 ### Reading a `check_payee_trust` result
 
 The tool returns the API body verbatim. Two of its fields **override

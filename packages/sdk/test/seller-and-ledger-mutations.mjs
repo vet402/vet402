@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-/** sdk-r2 design mutations. */
+/** Breaks one rule at a time and checks that its test fails. */
 import { readFileSync, writeFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { dirname, join } from "node:path";
@@ -16,7 +16,7 @@ const MUTATIONS = [
     find: "ledgerRowMatchesPaymentMark(row, nonce)",
     replace: "row.evm !== null && row.evm.nonce === nonce && row.answerPending === true",
     cwd: sdkRoot,
-    test: join(sdkRoot, "test/sdk-r2-design.test.mjs"),
+    test: join(sdkRoot, "test/seller-and-ledger-rules.test.mjs"),
     pattern: "S2 Solana ledger ack",
   },
   {
@@ -25,7 +25,7 @@ const MUTATIONS = [
     find: "if (!(conclusive > 0)) return null;",
     replace: "if (!(conclusive > 0)) return 1;",
     cwd: sdkRoot,
-    test: join(sdkRoot, "test/sdk-r2-design.test.mjs"),
+    test: join(sdkRoot, "test/seller-and-ledger-rules.test.mjs"),
     pattern: "D3 deliveryRate null",
   },
   {
@@ -34,7 +34,7 @@ const MUTATIONS = [
     find: "const network = canonicalListingNetwork(a.network);",
     replace: "const network = a.network;",
     cwd: sdkRoot,
-    test: join(sdkRoot, "test/sdk-r2-design.test.mjs"),
+    test: join(sdkRoot, "test/seller-and-ledger-rules.test.mjs"),
     pattern: "Q1 quote probe accepts network base",
   },
   {
@@ -43,7 +43,7 @@ const MUTATIONS = [
     find: "return nowMs <= approvalHoldExpiresAtMs(row);",
     replace: "return nowMs - row.at <= APPROVAL_HOLD_TTL_MS;",
     cwd: sdkRoot,
-    test: join(sdkRoot, "test/sdk-r2-design.test.mjs"),
+    test: join(sdkRoot, "test/seller-and-ledger-rules.test.mjs"),
     pattern: "H1 approval hold expires",
   },
   {
@@ -52,7 +52,7 @@ const MUTATIONS = [
     find: "if (!loopback && isLocalHost(url.hostname)) {",
     replace: "if (false) {",
     cwd: sdkRoot,
-    test: join(sdkRoot, "test/sdk-r2-design.test.mjs"),
+    test: join(sdkRoot, "test/seller-and-ledger-rules.test.mjs"),
     pattern: "seller URL check: one rule",
   },
   {
@@ -88,14 +88,14 @@ const MUTATIONS = [
     find: "if (running.has(job))",
     replace: "if (false)",
     cwd: sdkRoot,
-    test: join(sdkRoot, "test/sdk-r2-design.test.mjs"),
+    test: join(sdkRoot, "test/seller-and-ledger-rules.test.mjs"),
     pattern: "findAndPay concurrent same job",
   },
   {
     id: "find-pay-default",
     file: join(mcpRoot, "src/find-and-pay-tool.ts"),
-    find: 'const mode: FindAndPayMode = input.mode ?? "quote";',
-    replace: 'const mode: FindAndPayMode = input.mode ?? "buy";',
+    find: 'export const DEFAULT_FIND_AND_PAY_MODE: FindAndPayMode = "quote";',
+    replace: 'export const DEFAULT_FIND_AND_PAY_MODE: FindAndPayMode = "buy";',
     cwd: mcpRoot,
     test: join(mcpRoot, "test/find-and-pay-tool.test.mjs"),
     pattern: "#3b default mode is quote",

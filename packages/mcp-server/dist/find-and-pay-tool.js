@@ -13,6 +13,8 @@ import { spendSummaryExtras } from "./spend-ledger-notes.js";
 import { mcpSessionSpendBridge } from "./session-spend-bridge.js";
 import { VIEM_INSTALL_HINT } from "./payer.js";
 import { watchSignatures } from "./signature-watch.js";
+/** Used by the tool and by the server handler. A call without `mode` never signs. */
+export const DEFAULT_FIND_AND_PAY_MODE = "quote";
 function signedUsdFromWallet(walletSignedUsd, resultSpentUsd, maxUsd) {
     if (walletSignedUsd !== null && Number.isFinite(walletSignedUsd)) {
         return Math.min(maxUsd, walletSignedUsd);
@@ -142,7 +144,7 @@ function buySummary(result, maxUsd, signedUsd, notes, spendExtra) {
     return [answer, `Signed ${signedUsd} USD of ${maxUsd} USD.`, ...notes, ...spendExtra].filter(Boolean).join(" ");
 }
 export async function runFindAndPayTool(input, deps) {
-    const mode = input.mode ?? "quote";
+    const mode = input.mode ?? DEFAULT_FIND_AND_PAY_MODE;
     const ceiling = resolveMaxPerTxUsd(input.maxUsd, deps.env[MAX_PER_TX_USD_ENV]);
     const maxUsd = ceiling.effective;
     const notes = ceilingNotes(ceiling);

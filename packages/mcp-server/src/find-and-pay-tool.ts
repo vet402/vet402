@@ -25,6 +25,9 @@ import type { SpendLedger } from "@vet402/sdk";
 
 export type FindAndPayMode = "quote" | "buy";
 
+/** Used by the tool and by the server handler. A call without `mode` never signs. */
+export const DEFAULT_FIND_AND_PAY_MODE: FindAndPayMode = "quote";
+
 export type FindAndPayToolInput = {
   q?: string;
   url?: string;
@@ -291,7 +294,7 @@ function buySummary(
 }
 
 export async function runFindAndPayTool(input: FindAndPayToolInput, deps: FindAndPayToolDeps): Promise<FindAndPayToolOutput> {
-  const mode: FindAndPayMode = input.mode ?? "quote";
+  const mode: FindAndPayMode = input.mode ?? DEFAULT_FIND_AND_PAY_MODE;
   const ceiling = resolveMaxPerTxUsd(input.maxUsd, deps.env[MAX_PER_TX_USD_ENV]);
   const maxUsd = ceiling.effective;
   const notes = ceilingNotes(ceiling);

@@ -17,7 +17,7 @@ import { spendLedgerEarlyRefusal, spendLedgerPeekNoticeReasonCodes } from "./spe
 import { PAYMENT_RPC_URL_ENV, paymentNonceFromSdkResult, runSafePayTool, SAFE_PAY_BODY_PREVIEW_CHARS } from "./safe-pay-tool.js";
 import { dropPaymentAck, installPaymentAckOnStdioTransport, paymentNonceFromPayIfTrusted, answerAckPersistFieldsFromResponse, planPaymentAckAfterTool, } from "./payment-answer-ack.js";
 import { mcpHoldUntilAcknowledged } from "./sdk-can-hold.js";
-import { runFindAndPayTool } from "./find-and-pay-tool.js";
+import { runFindAndPayTool, DEFAULT_FIND_AND_PAY_MODE } from "./find-and-pay-tool.js";
 import { resolveMaxPerTxUsd, ceilingNotes, MAX_PER_TX_USD_ENV, DEFAULT_MAX_PER_TX_USD } from "./ceiling.js";
 import { mergePolicyFromEnv, policyFromEnv, releaseSessionSpend, sessionCapUsd, sessionSpentTotal, tryReserveSessionSpend, } from "./policy-env.js";
 import { decideFromScore, decideFromFailure, refusalReasonCodes } from "./decision.js";
@@ -706,7 +706,7 @@ async function main() {
     }, async ({ q, url, mode, quote_id, max_usd, max_content_chars }, extra) => {
         try {
             const spendSetup = await getSpendLedgerSetup(process.env);
-            const modeEffective = mode ?? "quote";
+            const modeEffective = mode ?? DEFAULT_FIND_AND_PAY_MODE;
             if (modeEffective === "buy") {
                 const early = spendLedgerEarlyRefusal(spendSetup);
                 if (early !== null) {

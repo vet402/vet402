@@ -488,7 +488,7 @@ export function pruneSpendLedgerRows(rows: SpendLedgerRow[], nowMs: number): Spe
   });
 }
 
-/** When an approval hold ends. Unreadable expiry leans toward staying held; never longer than 25 minutes from `at`. */
+/** When an approval hold ends. Unreadable expiry leans toward staying held. The hold is never longer than 25 minutes from `at`. */
 export function approvalHoldExpiresAtMs(row: SpendLedgerRow): number {
   const fallback = row.at + APPROVAL_HOLD_TTL_MS;
   if (typeof row.approvalExpiresAt !== "string" || row.approvalExpiresAt.trim() === "") return fallback;

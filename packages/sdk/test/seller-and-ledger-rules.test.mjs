@@ -1,4 +1,4 @@
-// sdk-r2 design table rows (audit round 2).
+// Quotes, seller URLs, delivery rates and the spend ledger: one test per rule.
 import "./_fresh-guard.mjs";
 import test from "node:test";
 import assert from "node:assert/strict";
@@ -7,6 +7,8 @@ import {
   approvalHoldExpiresAtMs,
   isApprovalHoldActive,
   emptySpendLedgerFile,
+  isSpendRowPending,
+  recordAnswerSavedPathOnLedger,
 } from "../dist/spend-ledger.js";
 import { ledgerRowMatchesPaymentMark } from "../dist/payment-mark.js";
 import { deliveryRateOf } from "../dist/delivery-rate.js";
@@ -48,6 +50,39 @@ test("S2 Solana ledger ack clears answerPending by memo", () => {
   const ok = acknowledgeAnswerOnLedger(ledger, "memo-1", NOW + 1);
   assert.equal(ok.ok, true);
   assert.equal(ok.ledger.rows[0].answerPending, false);
+});
+
+test("S3 a saved answer path keeps the payment held until it is acknowledged", () => {
+  const ledger = emptySpendLedgerFile();
+  ledger.rows.push({
+    id: "s1",
+    state: "settled",
+    kind: "payment",
+    at: NOW,
+    updatedAt: NOW,
+    amountMicros: "10000",
+    network: "solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp",
+    testnet: false,
+    payer: "p",
+    payTo: "pay",
+    asset: "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v",
+    host: "h",
+    resourceId: "r",
+    requestKey: "k",
+    named: false,
+    jobKeys: [],
+    evm: null,
+    svm: { memo: "memo-1", messageB64: "b", lastValidBlockHeight: 1, signedSlot: 1 },
+    txHash: null,
+    delivered: true,
+    answerPending: true,
+    tool: null,
+  });
+  const saved = recordAnswerSavedPathOnLedger(ledger, "memo-1", "/tmp/answer.json", NOW + 1);
+  assert.equal(saved.ok, true);
+  assert.equal(saved.ledger.rows[0].answerSavedPath, "/tmp/answer.json");
+  assert.equal(saved.ledger.rows[0].answerPending, true);
+  assert.equal(isSpendRowPending(saved.ledger.rows[0], NOW + 2), true);
 });
 
 test("D3 deliveryRate null at trial 0 fails minDeliveryRate when rules exist", () => {
@@ -185,9 +220,9 @@ test("findAndPay concurrent same job: the second call stops unsigned", async () 
   };
   const account = { address: "0x" + "3".repeat(40) };
   const opts = { account, fetch: fetchFn, maxUsd: 1, signatureStore: store, checkTimeoutMs: 5000 };
-  const p1 = findAndPay({ q: "sdk-r2-concurrent" }, undefined, opts);
+  const p1 = findAndPay({ q: "same-job-concurrent" }, undefined, opts);
   await new Promise((r) => setTimeout(r, 5));
-  const p2 = findAndPay({ q: "sdk-r2-concurrent" }, undefined, opts);
+  const p2 = findAndPay({ q: "same-job-concurrent" }, undefined, opts);
   const [r1, r2] = await Promise.all([p1, p2]);
   assert.equal(r2.status, "refused");
   assert.deepEqual(r2.reasonCodes, ["same_job_in_progress"]);
@@ -195,6 +230,6 @@ test("findAndPay concurrent same job: the second call stops unsigned", async () 
   assert.equal(r2.finalUrl, null);
   assert.ok(!r1.reasonCodes.includes("same_job_in_progress"));
   assert.equal(findCalls, 1, "only one find list read");
-  await findAndPay({ q: "sdk-r2-concurrent" }, undefined, opts);
+  await findAndPay({ q: "same-job-concurrent" }, undefined, opts);
   assert.equal(findCalls, 2, "the job is free again after the first call ends");
 });

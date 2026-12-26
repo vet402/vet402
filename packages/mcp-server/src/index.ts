@@ -24,7 +24,7 @@ import {
   planPaymentAckAfterTool,
 } from "./payment-answer-ack.js";
 import { mcpHoldUntilAcknowledged } from "./sdk-can-hold.js";
-import { runFindAndPayTool, FIND_AND_PAY_BODY_PREVIEW_CHARS } from "./find-and-pay-tool.js";
+import { runFindAndPayTool, DEFAULT_FIND_AND_PAY_MODE, FIND_AND_PAY_BODY_PREVIEW_CHARS } from "./find-and-pay-tool.js";
 import { resolveMaxPerTxUsd, ceilingNotes, MAX_PER_TX_USD_ENV, DEFAULT_MAX_PER_TX_USD } from "./ceiling.js";
 import {
   mergePolicyFromEnv,
@@ -798,7 +798,7 @@ server.tool(
   async ({ q, url, mode, quote_id, max_usd, max_content_chars }, extra) => {
     try {
       const spendSetup = await getSpendLedgerSetup(process.env);
-      const modeEffective = mode ?? "quote";
+      const modeEffective = mode ?? DEFAULT_FIND_AND_PAY_MODE;
       if (modeEffective === "buy") {
         const early = spendLedgerEarlyRefusal(spendSetup);
         if (early !== null) {
