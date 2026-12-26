@@ -8,13 +8,35 @@ export type SiteUpdate = {
   href: string;
 };
 
-const DIAGNOSE_DOCS_HREF = `/docs/api#${apiEndpointId(
-  "GET",
-  "/api/v1/diagnose?url=https%3A%2F%2Fseller.example%2Fpaid",
-)}`;
+const PRESIGN_DOCS_HREF = `/docs/api#${apiEndpointId("POST", "/api/v1/check/presign")}`;
+const MCP_PACKAGE_HREF = "https://www.npmjs.com/package/@vet402/mcp-server";
 
-/** Newest first. One row per user-visible release since 2026-12-10. */
+/** Newest first. The newest 14 user-visible releases. */
 export const SITE_UPDATES: SiteUpdate[] = [
+  {
+    date: "2026-12-26",
+    title: "Find a seller and buy in one tool",
+    body: "Name the job and a price limit in the local MCP server 0.4.0. You get a quote first. A buy call signs at most one payment, and only for an ALLOW seller.",
+    href: MCP_PACKAGE_HREF,
+  },
+  {
+    date: "2026-12-26",
+    title: "One 24-hour limit across payment tools",
+    body: "Write your limits in one file. The local MCP server 0.4.0 adds up what its payment tools spend in 24 hours and stops signing above your limit.",
+    href: MCP_PACKAGE_HREF,
+  },
+  {
+    date: "2026-12-26",
+    title: "Over your limit? Approve it yourself",
+    body: "When your own limit stops a payment, the tool can return a link. You see the seller and the amount, then sign in your wallet. Up to 5 USDC on Base.",
+    href: MCP_PACKAGE_HREF,
+  },
+  {
+    date: "2026-12-25",
+    title: "A warning when payment terms do not match",
+    body: "Send the 402 you received before you sign. If none of its terms match the record and the recipient differs, the answer says do not pay.",
+    href: PRESIGN_DOCS_HREF,
+  },
   {
     date: "2026-12-24",
     title: "Image and file sellers are checked by type",
@@ -74,24 +96,6 @@ export const SITE_UPDATES: SiteUpdate[] = [
     title: "Approve an agent's payment in your own wallet",
     body: "Your agent sends a link. You see the seller and the amount, then sign in your wallet.",
     href: "/docs/mcp#tools",
-  },
-  {
-    date: "2026-12-18",
-    title: "Read more kinds of payment requests",
-    body: "GET /api/v1/diagnose now reads requests in USDC on Polygon, and in JPYC on Polygon and Kaia. Nothing is paid.",
-    href: DIAGNOSE_DOCS_HREF,
-  },
-  {
-    date: "2026-12-16",
-    title: "Purchases per day and chain",
-    body: "The public state data lists settled purchases by UTC day and network.",
-    href: "/observatory/state",
-  },
-  {
-    date: "2026-12-13",
-    title: "Watch many sellers at once",
-    body: "One keyed call adds up to 100 seller hosts to a watchlist. A free API key gets alerts for 3 of them.",
-    href: "/dashboard/lists",
   },
 ];
 
