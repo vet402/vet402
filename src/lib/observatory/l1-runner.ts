@@ -482,6 +482,11 @@ export type L1BatchSummary = {
   refresh?: L1RefreshSummary;
   /** own_chain 枠（l1-own-chain.ts）の内訳。枠が無効の回は載せない。 */
   ownChain?: L1OwnChainSummary;
+  /**
+   * 専用の own_chain 回（onlyOwnChain）だけ。候補の読みが失敗したとき true（0 件と混ぜない）。
+   * 普段の回では載せない。
+   */
+  ownChainCandidatesReadFailed?: boolean;
   /** tier_agg 枠（l1-tier-agg.ts）の内訳。枠が無効の回は載せない。 */
   tierAgg?: L1TierAggSummary;
   /** 402 Index 未購入 host の優先枠（2026-12-16）。 */
@@ -3159,6 +3164,12 @@ export async function runL1Batch(
      * 盲検の標本には入れず、公開の User-Agent と主の財布で買う。
      */
     priorityRetestRequestId?: string;
+    /**
+     * 2026-12-26（ownchain-turn）: /api/cron/l1-purchase?lane=own_chain 専用回だけが渡す。
+     * own_chain の候補だけを買う（refresh の前に並べない）。onlyEndpointId / longWaitPaidTimeoutMs /
+     * priorityRetestRequestId と一緒では投げる。
+     */
+    onlyOwnChain?: boolean;
   } = {},
 ): Promise<L1BatchSummary> {
   const now = options.now ?? Date.now;
@@ -3178,7 +3189,16 @@ export async function runL1Batch(
     batchBudgetMs = L1_BATCH_BUDGET_MS,
     longWaitPaidTimeoutMs,
     priorityRetestRequestId,
+    onlyOwnChain = false,
   } = options;
+  if (
+    onlyOwnChain &&
+    (onlyEndpointId !== undefined || longWaitPaidTimeoutMs !== undefined || priorityRetestRequestId !== undefined)
+  ) {
+    throw new Error(
+      "onlyOwnChain cannot be combined with onlyEndpointId, longWaitPaidTimeoutMs or priorityRetestRequestId",
+    );
+  }
   if (longWaitPaidTimeoutMs !== undefined && !onlyEndpointId) {
     throw new Error("longWaitPaidTimeoutMs needs onlyEndpointId (the daily batch keeps its own waits)");
   }
@@ -3401,21 +3421,23 @@ export async function runL1Batch(
   const laneSelectable = new Map<CappedChain, boolean>();
   /** そのレーンの当日支出（バッチ開始時の台帳 + このバッチで署名した額）。別枠を使い切ったら優先を止める（レビュー C2）。 */
   const laneSpent = new Map<CappedChain, bigint>();
-  for (const lane of lanes) {
-    const read = await readLaneSelectable(db, lane.chain, lane.ready);
-    const selectable = read.selectable;
-    if (read.spent !== null) laneSpent.set(lane.chain, read.spent);
-    // レーンが無効（フラグ無し or 鍵が読めない）か別枠が尽きた間は、候補から SQL の段階で
-    // 外す——「試行して skip」の雑音でなく、最初から対象外。行も書かない。
-    laneSelectable.set(lane.chain, selectable);
-    // 旗 OFF の stellar:pubnet は origin/main と同じく候補 SQL から外さない。未知の network として主候補に残り、
-    // purchaseOne は EVM の selectAccept に落とす。旗 ON で準備が足りないときだけ外す。
-    // 旗 OFF の eip155:56 も同じ（2026-10-19・段B2）。旗 ON で BNB_RPC_URL が無いときだけ外す。
-    const flagOffKeepsCandidates =
-      (lane.chain === "stellar" && process.env.OBSERVATORY_STELLAR_L1_ENABLED !== "true") ||
-      (lane.chain === "bnb" && process.env.OBSERVATORY_BNB_L1_ENABLED !== "true");
-    if (!selectable && !flagOffKeepsCandidates) {
-      laneExclusionChains.push({ chain: lane.chain, clause: laneExclusionClause(lane.chain) });
+  if (!onlyOwnChain) {
+    for (const lane of lanes) {
+      const read = await readLaneSelectable(db, lane.chain, lane.ready);
+      const selectable = read.selectable;
+      if (read.spent !== null) laneSpent.set(lane.chain, read.spent);
+      // レーンが無効（フラグ無し or 鍵が読めない）か別枠が尽きた間は、候補から SQL の段階で
+      // 外す——「試行して skip」の雑音でなく、最初から対象外。行も書かない。
+      laneSelectable.set(lane.chain, selectable);
+      // 旗 OFF の stellar:pubnet は origin/main と同じく候補 SQL から外さない。未知の network として主候補に残り、
+      // purchaseOne は EVM の selectAccept に落とす。旗 ON で準備が足りないときだけ外す。
+      // 旗 OFF の eip155:56 も同じ（2026-10-19・段B2）。旗 ON で BNB_RPC_URL が無いときだけ外す。
+      const flagOffKeepsCandidates =
+        (lane.chain === "stellar" && process.env.OBSERVATORY_STELLAR_L1_ENABLED !== "true") ||
+        (lane.chain === "bnb" && process.env.OBSERVATORY_BNB_L1_ENABLED !== "true");
+      if (!selectable && !flagOffKeepsCandidates) {
+        laneExclusionChains.push({ chain: lane.chain, clause: laneExclusionClause(lane.chain) });
+      }
     }
   }
   // 主候補は従来どおり。Gateway の専用取得だけは、ネイティブ Arc が止まっていても eip155:5042 を隠さない
@@ -3440,7 +3462,7 @@ export async function runL1Batch(
     unprovenGate = await loadUnprovenGate(db);
     summary.unprovenPoolClosed = !unprovenGate.poolOpen;
     summary.overDimePoolClosed = !unprovenGate.overDimeOpen;
-    if (!onlyEndpointId) summary.unprovenPriceExcluded = await countUnprovenPriceExcluded(db, unprovenGate);
+    if (!onlyEndpointId && !onlyOwnChain) summary.unprovenPriceExcluded = await countUnprovenPriceExcluded(db, unprovenGate);
   } catch (error) {
     logServerErrorSafe("observatory.l1.unproven_gate_read", redactedError(error));
   }
@@ -3480,20 +3502,23 @@ export async function runL1Batch(
     // 定時の L0 が fail でないことを確かめる。
     ignoreLatestL0Verdict: priorityRetestRequestId !== undefined,
   });
-  const primaryStartedAt = now();
-  const rawTargets = await withDailyFallback(
-    async () => await db.execute(targetsSql(true, undefined, undefined, undefined, primaryExtra)),
-    async () => await db.execute(targetsSql(false, undefined, undefined, undefined, primaryExtra)),
-  );
-  summary.primaryFetchMs = now() - primaryStartedAt;
-  const targetList = (Array.isArray(rawTargets)
-    ? rawTargets
-    : (rawTargets as { rows?: unknown[] }).rows ?? []) as Record<string, unknown>[];
-  let candidates: Candidate[] = targetList.map(rowToCandidate);
+  let candidates: Candidate[] = [];
+  if (!onlyOwnChain) {
+    const primaryStartedAt = now();
+    const rawTargets = await withDailyFallback(
+      async () => await db.execute(targetsSql(true, undefined, undefined, undefined, primaryExtra)),
+      async () => await db.execute(targetsSql(false, undefined, undefined, undefined, primaryExtra)),
+    );
+    summary.primaryFetchMs = now() - primaryStartedAt;
+    const targetList = (Array.isArray(rawTargets)
+      ? rawTargets
+      : (rawTargets as { rows?: unknown[] }).rows ?? []) as Record<string, unknown>[];
+    candidates = targetList.map(rowToCandidate);
+  }
 
   // 旗 on で 1 件を名指ししたときだけ、Gateway 以外に署名できる accept が無い出品をレーンに戻す。
   // 旗 off ではこの問い合わせを出さない。主候補の SQL は origin/main のまま。
-  if (onlyEndpointId && isArcGatewayL1Enabled() && laneSelectable.get("arc_gateway") === true) {
+  if (!onlyOwnChain && onlyEndpointId && isArcGatewayL1Enabled() && laneSelectable.get("arc_gateway") === true) {
     const pinnedRaw = await withDailyFallback(
       async () => await db.execute(targetsSql(true, undefined, undefined, undefined, gatewayCandidateInclusionSql(), gatewayExclusions)),
       async () => await db.execute(targetsSql(false, undefined, undefined, undefined, gatewayCandidateInclusionSql(), gatewayExclusions)),
@@ -3505,7 +3530,7 @@ export async function runL1Batch(
       candidates = [pinned, ...candidates.filter((c) => c.id !== pinned.id)];
     }
   }
-  if (priorityRetestRequestId && onlyEndpointId) {
+  if (!onlyOwnChain && priorityRetestRequestId && onlyEndpointId) {
     candidates = candidates.map((c) => (c.id === onlyEndpointId ? { ...c, priorityRetestId: priorityRetestRequestId } : c));
   }
 
@@ -3515,7 +3540,9 @@ export async function runL1Batch(
   //     主候補の LIMIT は減らさない（Base の候補は毎回 20 件以上残す）。旗が off・別枠が尽きた
   //     レーンは laneExclusions が同じ WHERE で外すので、ここでも 0 行。playground の 1 件指定
   //     （onlyEndpointId）では枠を使わない。
-  const laneHead = await laneFloorCandidates({
+  const laneHead = onlyOwnChain
+    ? { head: [] as Candidate[], counts: {}, hostCapped: {}, fetchMs: {} }
+    : await laneFloorCandidates({
     lanes,
     now,
     floor: onlyEndpointId ? 0 : laneFloorPerRun(),
@@ -3541,7 +3568,7 @@ export async function runL1Batch(
   summary.laneFloor = laneHead.counts;
   summary.laneFloorHostCapped = laneHead.hostCapped;
   summary.laneFetchMs = laneHead.fetchMs;
-  if (!onlyEndpointId && laneSelectable.get("arc_gateway") === true && isArcGatewayL1Enabled()) {
+  if (!onlyOwnChain && !onlyEndpointId && laneSelectable.get("arc_gateway") === true && isArcGatewayL1Enabled()) {
     summary.gatewayPostBodyUnknownActive = await queryGatewayPostBodyUnknownActive(db);
   }
   // 3.6 売り手の census（2026-09-28・budget.ts CENSUS_PER_RUN）。L1 の購入行がまだ無い Base のホストを、
@@ -3554,7 +3581,7 @@ export async function runL1Batch(
   //     最新の行がこちらの側の理由で失敗している Base の売り手を、同じ規則（1 売り手 1 件・払う額の最安・
   //     $1 以下・主ネットワーク Base）で 1 件ずつ選ぶ。retest は購入行のある売り手、census は無い売り手なので
   //     本来重ならないが、ホスト名でも重複を外す（同じ売り手を 1 回のバッチで 2 度買わない）。
-  const censusOn = isCensusEnabled() && !onlyEndpointId;
+  const censusOn = isCensusEnabled() && !onlyEndpointId && !onlyOwnChain;
   const laneIds = new Set(laneHead.head.map((c) => c.id));
   const fetchCensusRows = async (censusLimit: number) =>
     await withDailyFallback(
@@ -3569,26 +3596,28 @@ export async function runL1Batch(
   const fairOn = censusOn && fairBudgetUnits > 0n;
   const retestParams = fairOn ? await readRetestSellers(db) : null;
   const l2StaleParams = fairOn ? await readRetestL2StaleListings(db) : null;
-  const plan = await planCensusAndRetest({
-    censusOn: fairOn,
-    maxPriceUnits: fairBudgetUnits,
-    retestOn: fairOn && retestParams !== null && retestParams.hostCount > 0,
-    l2StaleOn: fairOn && l2StaleParams !== null && l2StaleParams.hostCount > 0,
-    fetchL2Stale: async (limit) =>
-      await withDailyFallback(
-        async () => await db.execute(censusTargetsSql(true, limit, "retest", l2StaleParams ?? undefined)),
-        async () => await db.execute(censusTargetsSql(false, limit, "retest", l2StaleParams ?? undefined)),
-      ),
-    perRun: CENSUS_PER_RUN,
-    censusMin: censusOn ? censusMinPerRun() : 0,
-    excludeIds: laneIds,
-    fetchCensus: fetchCensusRows,
-    fetchRetest: async (limit) =>
-      await withDailyFallback(
-        async () => await db.execute(censusTargetsSql(true, limit, "retest", retestParams ?? undefined)),
-        async () => await db.execute(censusTargetsSql(false, limit, "retest", retestParams ?? undefined)),
-      ),
-  });
+  const plan = onlyOwnChain
+    ? { head: [] as Candidate[], retestCount: 0, censusCount: 0 }
+    : await planCensusAndRetest({
+        censusOn: fairOn,
+        maxPriceUnits: fairBudgetUnits,
+        retestOn: fairOn && retestParams !== null && retestParams.hostCount > 0,
+        l2StaleOn: fairOn && l2StaleParams !== null && l2StaleParams.hostCount > 0,
+        fetchL2Stale: async (limit) =>
+          await withDailyFallback(
+            async () => await db.execute(censusTargetsSql(true, limit, "retest", l2StaleParams ?? undefined)),
+            async () => await db.execute(censusTargetsSql(false, limit, "retest", l2StaleParams ?? undefined)),
+          ),
+        perRun: CENSUS_PER_RUN,
+        censusMin: censusOn ? censusMinPerRun() : 0,
+        excludeIds: laneIds,
+        fetchCensus: fetchCensusRows,
+        fetchRetest: async (limit) =>
+          await withDailyFallback(
+            async () => await db.execute(censusTargetsSql(true, limit, "retest", retestParams ?? undefined)),
+            async () => await db.execute(censusTargetsSql(false, limit, "retest", retestParams ?? undefined)),
+          ),
+      });
   summary.retestCandidates = plan.retestCount;
   summary.censusCandidates = plan.censusCount;
   const skipOptionalSetup = () =>
@@ -3610,7 +3639,7 @@ export async function runL1Batch(
   const refreshUsed: RefreshUsage = { paid: 0, spentUnits: 0n };
   let refreshClosed = false;
   let refreshHead: Candidate[] = [];
-  if (refreshLimits) {
+  if (refreshLimits && !onlyOwnChain) {
     const refreshSummary: L1RefreshSummary = {
       candidates: 0,
       paid: 0,
@@ -3656,7 +3685,17 @@ export async function runL1Batch(
   let ownChainPaid = 0;
   let ownChainClosed = false;
   let ownChainHead: Candidate[] = [];
-  if (!onlyEndpointId && ownChainLaneEnabled()) {
+  if ((onlyOwnChain || !onlyEndpointId) && ownChainLaneEnabled()) {
+    const dedicatedOwnChain = onlyOwnChain;
+    if (dedicatedOwnChain) {
+      summary.ownChain = {
+        candidates: 0,
+        paid: 0,
+        spentUnits: "0",
+        capSkipped: 0,
+        usedLifetimeUnits: "0",
+      };
+    }
     try {
       const usedRaw = await db.execute(sql`
         SELECT coalesce(sum(spent_units::numeric), 0)::text AS spent
@@ -3669,6 +3708,7 @@ export async function runL1Batch(
         throw new Error("l1 own_chain usage query returned no total");
       }
       const usedLifetime: OwnChainUsage = { spentUnits: BigInt(spentRaw.split(".")[0]) };
+      if (summary.ownChain) summary.ownChain.usedLifetimeUnits = String(usedLifetime.spentUnits);
       const left = ownChainRemaining(usedLifetime);
       if (left > 0n && DAILY_BUDGET_UNITS - spentToday > 0n && !skipOptionalSetup()) {
         const raw = await db.execute(ownChainTargetsSql(Math.min(OWN_CHAIN_MAX_PER_RUN, limit)));
@@ -3677,7 +3717,10 @@ export async function runL1Batch(
           selection: OWN_CHAIN_SELECTION,
           pinnedNetwork: BASE_CAIP2,
         }));
-        if (ownChainHead.length > 0) {
+        if (dedicatedOwnChain && summary.ownChain) {
+          summary.ownChain.candidates = ownChainHead.length;
+          ownChainLifetimeLeft = left;
+        } else if (ownChainHead.length > 0) {
           const ownChainSummary: L1OwnChainSummary = {
             candidates: ownChainHead.length,
             paid: 0,
@@ -3688,16 +3731,19 @@ export async function runL1Batch(
           summary.ownChain = ownChainSummary;
           ownChainLifetimeLeft = left;
         }
+      } else if (dedicatedOwnChain) {
+        ownChainLifetimeLeft = left > 0n ? left : 0n;
       }
     } catch (error) {
       logServerErrorSafe("observatory.l1.own_chain_read", redactedError(error));
       ownChainHead = [];
       ownChainLifetimeLeft = null;
+      if (dedicatedOwnChain) summary.ownChainCandidatesReadFailed = true;
     }
   }
   // 3.655 402 Index の未購入 host（2026-12-16）。レーン枠の直後・tier_agg の前。払う経路は purchaseOne のまま。
   let index402Head: Candidate[] = [];
-  if (!onlyEndpointId) {
+  if (!onlyEndpointId && !onlyOwnChain) {
     const index402Summary: L1Index402DiscoverySummary = {
       candidates: 0,
       paid: 0,
@@ -3735,7 +3781,7 @@ export async function runL1Batch(
   let tierAggClosed = false;
   let tierAggHead: Candidate[] = [];
   const tierAggMaxPrice = tierAggConfig ? tierAggMaxPriceUnits(tierAggConfig) : 0n;
-  if (tierAggConfig) {
+  if (tierAggConfig && !onlyOwnChain) {
     const tierAggSummary: L1TierAggSummary = {
       candidates: 0,
       paid: 0,
@@ -3786,59 +3832,63 @@ export async function runL1Batch(
   // その前に置かない。retest も census も 0 件の日（旗 OFF を含む）は従来の並びのまま（何も動かさない）。
   // census の最低枠（OBSERVATORY_L1_CENSUS_MIN_PER_RUN・2026-09-29）があれば、その分の census は retest より前
   // （planCensusAndRetest）。1 回のバッチが実際に回せるのは 50〜70 件なので、後ろに置くと枠があっても買われない。
-  const fairHead = plan.head;
-  // tier_agg（3.66）はレーンの直後・優先ホストの前。買い直し（3.65）は従来どおり優先の後。
-  const priorityForDedup = candidates.filter((c) => c.isPriority && !laneIds.has(c.id));
-  const priorityHead =
-    fairHead.length > 0 || refreshHead.length > 0 || ownChainHead.length > 0 || tierAggHead.length > 0 || index402Head.length > 0
-      ? priorityForDedup
-      : [];
-  const priorityIds = new Set(priorityHead.map((c) => c.id));
-  const index402Picked = pickIndex402Picked(index402Head, {
-    laneIds,
-    priorityIds,
-    otherHeads: [...laneHead.head, ...fairHead, ...refreshHead, ...ownChainHead, ...tierAggHead, ...priorityForDedup],
-  });
-  const index402Ids = new Set(index402Picked.map((c) => c.id));
-  const tierAggPicked = tierAggHead.filter((c) => !laneIds.has(c.id) && !priorityIds.has(c.id) && !index402Ids.has(c.id));
-  const tierAggIds = new Set(tierAggPicked.map((c) => c.id));
-  const refreshPicked = refreshHead.filter(
-    (c) => !laneIds.has(c.id) && !priorityIds.has(c.id) && !tierAggIds.has(c.id) && !index402Ids.has(c.id),
-  );
-  const refreshIds = new Set(refreshPicked.map((c) => c.id));
-  const ownChainPicked = ownChainHead.filter(
-    (c) =>
-      !laneIds.has(c.id) &&
-      !priorityIds.has(c.id) &&
-      !tierAggIds.has(c.id) &&
-      !index402Ids.has(c.id) &&
-      !refreshIds.has(c.id),
-  );
-  const ownChainIds = new Set(ownChainPicked.map((c) => c.id));
-  const head = [
-    ...laneHead.head,
-    ...index402Picked,
-    ...tierAggPicked,
-    ...priorityHead,
-    ...refreshPicked,
-    ...ownChainPicked,
-    ...fairHead.filter(
+  if (onlyOwnChain) {
+    candidates = ownChainHead;
+  } else {
+    const fairHead = plan.head;
+    // tier_agg（3.66）はレーンの直後・優先ホストの前。買い直し（3.65）は従来どおり優先の後。
+    const priorityForDedup = candidates.filter((c) => c.isPriority && !laneIds.has(c.id));
+    const priorityHead =
+      fairHead.length > 0 || refreshHead.length > 0 || ownChainHead.length > 0 || tierAggHead.length > 0 || index402Head.length > 0
+        ? priorityForDedup
+        : [];
+    const priorityIds = new Set(priorityHead.map((c) => c.id));
+    const index402Picked = pickIndex402Picked(index402Head, {
+      laneIds,
+      priorityIds,
+      otherHeads: [...laneHead.head, ...fairHead, ...refreshHead, ...ownChainHead, ...tierAggHead, ...priorityForDedup],
+    });
+    const index402Ids = new Set(index402Picked.map((c) => c.id));
+    const tierAggPicked = tierAggHead.filter((c) => !laneIds.has(c.id) && !priorityIds.has(c.id) && !index402Ids.has(c.id));
+    const tierAggIds = new Set(tierAggPicked.map((c) => c.id));
+    const refreshPicked = refreshHead.filter(
+      (c) => !laneIds.has(c.id) && !priorityIds.has(c.id) && !tierAggIds.has(c.id) && !index402Ids.has(c.id),
+    );
+    const refreshIds = new Set(refreshPicked.map((c) => c.id));
+    const ownChainPicked = ownChainHead.filter(
       (c) =>
+        !laneIds.has(c.id) &&
         !priorityIds.has(c.id) &&
-        !refreshIds.has(c.id) &&
-        !ownChainIds.has(c.id) &&
         !tierAggIds.has(c.id) &&
-        !index402Ids.has(c.id),
-    ),
-  ];
-  if (head.length > 0) {
-    // 主候補にも入っていた行は先頭へ移す（同じ売り手を 1 回のバッチで 2 度買わない）。
-    const headIds = new Set(head.map((c) => c.id));
-    candidates = [...head, ...candidates.filter((c) => !headIds.has(c.id))];
+        !index402Ids.has(c.id) &&
+        !refreshIds.has(c.id),
+    );
+    const ownChainIds = new Set(ownChainPicked.map((c) => c.id));
+    const head = [
+      ...laneHead.head,
+      ...index402Picked,
+      ...tierAggPicked,
+      ...priorityHead,
+      ...refreshPicked,
+      ...ownChainPicked,
+      ...fairHead.filter(
+        (c) =>
+          !priorityIds.has(c.id) &&
+          !refreshIds.has(c.id) &&
+          !ownChainIds.has(c.id) &&
+          !tierAggIds.has(c.id) &&
+          !index402Ids.has(c.id),
+      ),
+    ];
+    if (head.length > 0) {
+      // 主候補にも入っていた行は先頭へ移す（同じ売り手を 1 回のバッチで 2 度買わない）。
+      const headIds = new Set(head.map((c) => c.id));
+      candidates = [...head, ...candidates.filter((c) => !headIds.has(c.id))];
+    }
   }
 
   // 版管理された予約購入（pinned-purchases.ts）: 窓の内で settled が足りなければ先頭へ。上限・署名は変えない。
-  if (!onlyEndpointId) {
+  if (!onlyEndpointId && !onlyOwnChain) {
     try {
       const pinTargets = await loadActivePinnedPurchaseTargets(db, now());
       // network を書いた予約の窓のあいだ、同じホストのそのレーンの枠の候補は外す（予約が届いた後も・2026-11-27）。
@@ -4014,7 +4064,7 @@ export async function runL1Batch(
   // 払う経路は Celo レーンと同じ purchaseOne（selectAccept と signX402Payment）。Base 以外かつ Celo 以外は拒む。
   // 1 回の上限、日次の予算、payTo の上限、unproven の関門は Base の依頼と同じものを掛けたままにする。
   // BEGIN seller_request_lane
-  if (!onlyEndpointId && sellerRetestLaneEnabled()) {
+  if (!onlyEndpointId && !onlyOwnChain && sellerRetestLaneEnabled()) {
     const handSellerCatalog = options.sellerRetestCatalog ?? sellerRetestCatalogForBatch();
     const completedSeller = await completedSellerRequestIds(db);
     const attemptedToday = await sellerRequestIdsAttemptedToday(db);

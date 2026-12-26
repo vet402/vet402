@@ -12,11 +12,25 @@ import { exportDisallowedMethodHandlers, headFromGet } from "@/lib/api/method-no
 // endpoints not purchased in the last 6 days and stops at the budget line.
 // Dark-launch safe: with OBSERVATORY_L1_ENABLED unset or the wallet key
 // absent, the batch refuses before any network traffic (tested).
+// 2026-12-26 ownchain-turn: ?lane=own_chain で own_chain 枠だけを買う専用回（普段の回と同じ lease）。
 export const maxDuration = 300;
+
+/** cron の lane 引数。無しは普段の回。own_chain が 1 つだけなら専用回。それ以外は invalid。 */
+export function resolveL1PurchaseLane(searchParams: URLSearchParams): "daily" | "own_chain" | "invalid" {
+  const lanes = searchParams.getAll("lane");
+  if (lanes.length === 0) return "daily";
+  if (lanes.length === 1 && lanes[0] === "own_chain") return "own_chain";
+  return "invalid";
+}
 
 export async function GET(request: NextRequest) {
   if (!authorizeCron(request)) {
     return NextResponse.json({ error: "forbidden" }, { status: 403 });
+  }
+
+  const laneMode = resolveL1PurchaseLane(request.nextUrl.searchParams);
+  if (laneMode === "invalid") {
+    return NextResponse.json({ ok: false, error: "invalid_lane" }, { status: 400 });
   }
 
   // 2026-08-24 監査: バッチ全体の排他。予約SQLは単一文で原子的なので日次上限
@@ -37,7 +51,7 @@ export async function GET(request: NextRequest) {
   }
 
   try {
-    const summary = await runL1Batch();
+    const summary = await runL1Batch(laneMode === "own_chain" ? { onlyOwnChain: true } : {});
     return NextResponse.json({ ok: true, ...summary });
   } catch (error) {
     logServerErrorSafe("cron.l1-purchase", error);
