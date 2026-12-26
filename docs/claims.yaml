@@ -1489,11 +1489,11 @@ claims:
   - id: audit_e_method_undeclared_is_not_the_main_cause
     surface: src/app/observatory/page.tsx
     quote: "It is not a failure and is never counted as one"
-    means: "unverified は未プローブ、公開ゲート未達、path_template、上の 3 つの残りであり、失敗として数えない。残りには rate_limited、tls、request_shape、unsafe_target と、method_undeclared（2026-09-02 より前は要求を送っていない）、body_over_cap（402 が返り本文を読み切っていない）を名指しする。未宣言メソッドはその主因ではない。状態頁の methodUndeclared は 100 未満。"
+    means: "unverified は未プローブ、公開ゲート未達、path_template、上の 3 つの残りであり、失敗として数えない。残りには rate_limited、tls、request_shape、unsafe_target と、method_undeclared（2026-09-02 より前は要求を送っていない）、body_over_cap（402 が返り本文を読み切っていない）を名指しする。未宣言メソッドはその主因ではない。状態頁の methodUndeclared（判定にかかわらず、メソッドの宣言が無い出品の全部）は publishedUnverified の 1% 未満。2026-12-26 までは件数 100 未満で見ていたが、件数では目録が増えるだけで偽になり、主因かどうかを測らない。"
     check:
       url: https://vet402.com/api/v1/observatory/state
-      assert: "methodUndeclared < 100"
-    verified_at: 2026-10-21
+      assert: "methodUndeclared < 1% of publishedUnverified"
+    verified_at: 2026-12-26
   - id: audit_e_l2_vocabulary_has_one_canon
     surface: src/app/observatory/methodology/page.tsx
     quote: "Ledger words and decision words."
