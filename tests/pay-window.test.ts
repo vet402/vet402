@@ -6,7 +6,6 @@ import { payerFundsAtSigning } from "@/lib/observatory/payer-balance-history";
 import { buildAuthorization } from "@/lib/observatory/x402-payer";
 import { stellarAuthorizationWindow } from "@/lib/observatory/stellar402-payer";
 import { lastLedgerOffset, XRPL_LEDGER_INTERVAL_SECONDS } from "@/lib/observatory/xrpl402-payer";
-import { LATE_SETTLEMENT_WINDOW_MINUTES } from "@/lib/settlements/recover-late";
 
 const NOW = 1_760_000_000;
 const FROM = "0x1111111111111111111111111111111111111111";
@@ -61,19 +60,23 @@ describe("pay-window XRPL ledger", () => {
   });
 });
 
-describe("pay-window recover-late と残高", () => {
-  test("決まらなかった支払いが 280 秒後に決済しても 30 分窓に入る", () => {
-    assert.ok(280 / 60 < LATE_SETTLEMENT_WINDOW_MINUTES);
-  });
-
-  test("残高が署名の約 90 秒後に戻るとき short と言わない", () => {
-    const attemptedAt = "2026-09-15T23:10:00.000Z";
-    const verdict = payerFundsAtSigning({
+describe("pay-window 残高の履歴", () => {
+  // 実の履歴: このウォレットは 2026-09-13T00:00:53Z から 275、2026-09-15T23:11:29Z から 60000275（基本単位）。
+  const TOPPED_UP_AT = Date.parse("2026-09-15T23:11:29Z");
+  const fundsWhenSignedBefore = (seconds: number) =>
+    payerFundsAtSigning({
       network: "eip155:8453",
       payer: "0xc9c7b38c0942914fc8ea12063bc92dcd3b581670",
-      attemptedAt,
-      amountUnits: "50000000",
+      attemptedAt: new Date(TOPPED_UP_AT - seconds * 1000).toISOString(),
+      amountUnits: "10000",
     });
-    assert.equal(verdict, "unknown");
+
+  test("署名の 200 秒後・300 秒後に残高が戻ったら short と言わない", () => {
+    assert.equal(fundsWhenSignedBefore(200), "unknown");
+    assert.equal(fundsWhenSignedBefore(300), "unknown");
+  });
+
+  test("署名から 11 分たっても残高が戻らなければ short", () => {
+    assert.equal(fundsWhenSignedBefore(660), "short");
   });
 });

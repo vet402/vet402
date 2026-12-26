@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * pay-window 変異試験（4 本）。tests/pay-window.test.ts が落ちることを確かめる。
+ * pay-window 変異試験（5 本）。tests/pay-window.test.ts が落ちることを確かめる。
  *
  *   python3 /Users/takeshi/Takeshi_Automation/scripts/heavy_slot.py run -- node scripts/test-mutations-pay-window.mjs
  */
@@ -13,7 +13,8 @@ const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
 const PAYER = "src/lib/observatory/x402-payer.ts";
 const XRPL = "src/lib/observatory/xrpl402-payer.ts";
 const TEST = "tests/pay-window.test.ts";
-const SOURCES = [PAYER, XRPL];
+const HISTORY = "src/lib/observatory/payer-balance-history.ts";
+const SOURCES = [PAYER, XRPL, HISTORY];
 const TSX = join(ROOT, "node_modules/.bin/tsx");
 const TEST_TIMEOUT_MS = 120_000;
 
@@ -52,9 +53,17 @@ const MUTATIONS = [
     what: "XRPL の ledger 計算だけ 120 秒頭打ちのままにする",
     rule: "XRPL 300 は 300 秒ぶんの ledger",
     file: XRPL,
-    find: "  const window = Math.min(Math.max(requested, 60), MAX_AUTHORIZATION_WINDOW_SECONDS);",
+    find: "  const window = authorizationWindowSeconds(maxTimeoutSeconds);",
     replace:
-      "  const window = Math.min(Math.max(requested, 60), 120); /* MUTANT cap 120 */",
+      "  const window = Math.min(authorizationWindowSeconds(maxTimeoutSeconds), 120); /* MUTANT cap 120 */",
+  },
+  {
+    id: "PW05",
+    what: "残高が戻るのを待つ長さを 120 秒に縮める",
+    rule: "200 秒後に残高が戻ったら short と言わない",
+    file: HISTORY,
+    find: "const SHORT_AFTER_MS = 600_000;",
+    replace: "const SHORT_AFTER_MS = 120_000; /* MUTANT */",
   },
 ];
 

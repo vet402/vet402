@@ -107,6 +107,18 @@ if (!TEST_DB) {
     };
     const rowOf = async (id: string) => (await db.select().from(schema.x402L1Purchases).where(eq(schema.x402L1Purchases.id, id)))[0];
 
+    await t.test("署名の窓（最長 300 秒）の終わり際に着金しても、その購入の行に結び付ける。30 分を越えた着金は貼らない", async () => {
+      const attempted = Date.parse("2026-09-28T00:02:08.350Z");
+      for (const [seconds, recovered] of [[280, 1], [300, 1], [31 * 60, 0]] as const) {
+        await reset();
+        const id = await seedPurchase(await seedEndpoint("koan"), new Date(attempted).toISOString(), NONCE_KOAN);
+        await seedSettlement(TX_A, new Date(attempted + seconds * 1000).toISOString());
+        const s = await recoverLateSettlements();
+        assert.equal(s.recovered, recovered, `${seconds} 秒後`);
+        assert.equal((await rowOf(id)).txHash, recovered ? TX_A : null, `${seconds} 秒後`);
+      }
+    });
+
     await t.test("読み手なし: 従来どおりどちらにも貼らない", async () => {
       const { koan, tarot } = await seedPenny();
       const s = await recoverLateSettlements();
