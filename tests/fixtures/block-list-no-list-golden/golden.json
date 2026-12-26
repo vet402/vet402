@@ -1502,32 +1502,16 @@
               "canonical_url": "https://block-list-pair.example/x",
               "method": "GET",
               "not_in_catalog": false,
-              "recommendation": "WARN",
-              "reason_codes": [
-                "l0_unverified",
-                "l0_unverified_not_probed",
-                "l1_not_attempted",
-                "l2_undeclared"
-              ],
+              "recommendation": null,
+              "reason_codes": [],
               "verified_terms": null,
               "verified_pay_to_by_network": [],
               "pay_to_flags": [],
-              "evidence_age": {
-                "last_delivered_at": null,
-                "days_since_last_delivery": null,
-                "last_paid_test_at": null,
-                "tier": "none",
-                "max_recommendation": "WARN",
-                "waived_by_caller": false,
-                "fresh_within_days": 7,
-                "stale_after_days": 30,
-                "awaiting_confirmation": 0,
-                "awaiting_confirmation_since_last_delivery": 0,
-                "newest_awaiting_confirmation_at": null,
-                "text": "No paid test by vet402 has returned content from this URL so far."
-              },
+              "evidence_age": null,
               "rules_version": "2026-12-25.1",
-              "record_url": "https://vet402.com/observatory/e/00000000-0000-4000-8000-000000000002",
+              "record_url": null,
+              "network_unmatched": true,
+              "delivered_on_network": null,
               "terms_match": "evidence_unavailable",
               "terms_reason_codes": [
                 "evidence_unavailable"

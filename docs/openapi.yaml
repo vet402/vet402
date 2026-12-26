@@ -3175,7 +3175,12 @@ paths:
         Each answered element copies `canonical_url`, `method`, `not_in_catalog`,
         `recommendation`, `reason_codes`, `verified_terms`, `verified_pay_to_by_network`,
         `evidence_age`, `rules_version`, `as_of` and `record_url` from the same cached
-        read as `GET /api/v1/check`. Elements vet402 cannot read return `error` only and
+        read as `GET /api/v1/check`. Optional `network` on an item (or
+        `payment_requirements.network`) selects the listing the same way as
+        `GET /api/v1/check?network=`. When no listing is active on that chain,
+        `recommendation` is null and `network_unmatched` is true, with
+        `delivered_on_network` when vet402 has a settled purchase on that chain at the URL.
+        Elements vet402 cannot read return `error` only and
         do not consume quota.
         When payment fields or `payment_requirements` are present, `terms_match` is one of
         `match`, `payto_unverified`, `amount_above_verified`, `network_unverified`,
