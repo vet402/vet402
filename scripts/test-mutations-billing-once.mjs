@@ -588,6 +588,20 @@ const MUTATIONS = [
     find: "        if (account.stripeCustomerId) await closeQuietly(deps, account.stripeCustomerId);\n        return NextResponse.json({ error: \"stripe_unreadable\" }, { status: 503 });",
     replace: "        return NextResponse.json({ error: \"stripe_unreadable\" }, { status: 503 }); /* MUTANT */",
   },
+  {
+    id: "B83",
+    what: "業者の返事が無い支払いを、送っていない扱いに戻す（鍵つき）",
+    file: CORE,
+    find: "await store.finishPending(intake.key, token, signal.reason ?? \"settle_unknown\")",
+    replace: "await store.finishReleased(intake.key, token, signal.reason ?? \"settle_unknown\") /* MUTANT */",
+  },
+  {
+    id: "B84",
+    what: "業者の返事が無い支払いを、送っていない扱いに戻す（鍵なし）",
+    file: KEYLESS,
+    find: "await c.deps.store.finishPending(intake.key, token, signal.reason ?? \"settle_unknown\")",
+    replace: "await c.deps.store.finishReleased(intake.key, token, signal.reason ?? \"settle_unknown\") /* MUTANT */",
+  },
 ];
 
 async function readSources(files) {

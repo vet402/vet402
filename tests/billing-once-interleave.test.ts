@@ -165,6 +165,8 @@ function createWorld(seed: number, opts: { faults: boolean }) {
   const given = new Set<string>();
   const sends = new Map<string, number>();
   const charges = new Map<string, number>();
+  // 返事が無かった支払いは、チェーンに届いた物と、まだ届いていない物がある。届いた物だけ、verify が「もう使った」と言う。
+  const landed = new Set<string>();
   const answers: Answer[] = [];
 
   /** 順番を待つ。待つ間に時計が進むことがある（合計はリースの 62 秒より短い）。 */
@@ -240,7 +242,7 @@ function createWorld(seed: number, opts: { faults: boolean }) {
       ownWalletContext: null,
       verifyPayment: async () => {
         await step(actor);
-        if (charges.get(nonce)) return { isValid: false, invalidReason: "invalid_exact_evm_nonce_already_used" };
+        if (landed.has(nonce)) return { isValid: false, invalidReason: "invalid_exact_evm_nonce_already_used" };
         if (chance(0.05)) throw new Error("facilitator down");
         if (!funded) return { isValid: false, invalidReason: "insufficient_funds" };
         return { isValid: true };
@@ -256,7 +258,11 @@ function createWorld(seed: number, opts: { faults: boolean }) {
         // 送った後、返事が届くまでの間にも、ほかの役が動ける。
         await step(actor);
         if (refused) return { kind: "failed" as const, result: { success: false, errorReason: "insufficient_funds", transaction: "", network: "eip155:8453" } };
-        if (lost) return { kind: "unreachable" as const, detail: "timeout" };
+        if (lost) {
+          if (chance(0.5)) landed.add(nonce);
+          return { kind: "unreachable" as const, detail: "timeout" };
+        }
+        landed.add(nonce);
         return { kind: "settled" as const, result: { success: true, transaction: `0x${nonce.slice(2)}`, network: "eip155:8453" } };
       },
     };
@@ -409,7 +415,9 @@ for (const core of ["keyed", "keyless"] as const) {
       if (seed % 5 === 0) actors.c = () => w.checkout("c", "pro");
       if (seed % 2 === 0) actors.f = () => w.fund("f");
       const { failures, order } = await w.turns.run(actors);
-      assert.deepEqual(unplanned(failures), [], `seed ${seed}: ${order}`);
+      // 全部の答えを受け取った後に、案内どおり同じ署名をもう一度送る人。
+      const again = await w.turns.run({ d: () => w.usdc("d", core, one.signed, one.nonce) });
+      assert.deepEqual(unplanned([...failures, ...again.failures]), [], `seed ${seed}: ${order}`);
       orders.add(order);
       if (w.charged() > 1) doubleSettle++;
       if (w.charged() > 0) runsCharged++;
