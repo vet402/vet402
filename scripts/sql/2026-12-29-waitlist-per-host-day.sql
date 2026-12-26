@@ -10,8 +10,9 @@
 -- 本番で流す前に打つ確認（読むだけ）:
 --   SELECT indexname, indexdef FROM pg_indexes WHERE tablename = 'waitlist_entries';
 --   SELECT count(*) FROM waitlist_entries;
--- 戻し方: 同じメールと種類の行が 2 つ以上できる前なら
+-- 戻し方: 同じメールと種類の行が 2 つ以上できる前なら、この順で
 --   CREATE UNIQUE INDEX waitlist_email_interest_unique ON waitlist_entries (email, interest);
+--   DROP INDEX waitlist_email_interest_host_day_unique;
 
 BEGIN;
 SET LOCAL lock_timeout = '3s';
