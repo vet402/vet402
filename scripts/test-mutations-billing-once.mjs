@@ -261,8 +261,8 @@ const MUTATIONS = [
     id: "B33",
     what: "鍵なし: 断る前に行を読み直さない",
     file: KEYLESS,
-    find: "        return raced ? continueRow(c, intake, raced) : stripeGate;",
-    replace: "        return stripeGate; /* MUTANT */",
+    find: "      return raced ? continueRow(c, intake, raced) : stripeGate;",
+    replace: "      return stripeGate; /* MUTANT */",
   },
   {
     id: "B34",
