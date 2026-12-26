@@ -25,15 +25,15 @@ const checkoutSchema = z.object({
   plan: z.enum(["pro", "scale"]),
 });
 
-/** 試験と本番で同じ処理を通すための差し込み口。route.ts は何も渡さない。 */
+/** 試験と本番で同じ処理を通すための差し込み口。本番 route は ① proPaymentInFlight を渡す。 */
 export type BillingCheckoutDeps = {
   authorize?: typeof authorizeDashboardRequest;
   ownerUserId?: typeof ensureOwnerUserId;
   reader?: () => StripeGuardReader;
   changePlan?: typeof changeSubscriptionPlan;
   loadAccount?: typeof getAccountById;
-  /** ① USDC が動いているか。本番は PaymentStore.proPaymentInFlight を渡す。 */
-  proPaymentInFlight?: (accountId: string) => Promise<boolean>;
+  /** ① USDC が動いているか（settling・pending・付与前 settled）。読めないときは throw。 */
+  proPaymentInFlight: (accountId: string) => Promise<boolean>;
 };
 
 function planRefusal(
@@ -63,7 +63,12 @@ async function closeQuietly(deps: BillingCheckoutDeps, customerId: string, known
   }
 }
 
-export async function handleBillingCheckout(request: NextRequest, deps: BillingCheckoutDeps = {}): Promise<Response> {
+async function usdcInFlightUnreadable(deps: BillingCheckoutDeps, opened: { customerId: string; sessionId: string }): Promise<Response> {
+  await closeQuietly(deps, opened.customerId, [opened.sessionId]);
+  return NextResponse.json({ error: "stripe_unreadable" }, { status: 503 });
+}
+
+export async function handleBillingCheckout(request: NextRequest, deps: BillingCheckoutDeps): Promise<Response> {
   const auth = await (deps.authorize ?? authorizeDashboardRequest)(request);
   if (!auth.ok) return auth.error;
 
@@ -165,7 +170,13 @@ export async function handleBillingCheckout(request: NextRequest, deps: BillingC
       return NextResponse.json({ error: opened.error }, { status: opened.status });
     }
 
-    if (deps.proPaymentInFlight && (await deps.proPaymentInFlight(account.id))) {
+    let usdcFlying: boolean;
+    try {
+      usdcFlying = await deps.proPaymentInFlight(account.id);
+    } catch {
+      return usdcInFlightUnreadable(deps, opened);
+    }
+    if (usdcFlying) {
       await closeQuietly(deps, opened.customerId, [opened.sessionId]);
       return NextResponse.json(
         {
@@ -180,9 +191,8 @@ export async function handleBillingCheckout(request: NextRequest, deps: BillingC
     let after: Awaited<ReturnType<typeof getAccountById>>;
     try {
       after = await (deps.loadAccount ?? getAccountById)(userId);
-    } catch (error) {
-      await closeQuietly(deps, opened.customerId, [opened.sessionId]);
-      throw error;
+    } catch {
+      return usdcInFlightUnreadable(deps, opened);
     }
     const lateRefusal = after
       ? planRefusal(after, parsed.data.plan)
@@ -192,7 +202,23 @@ export async function handleBillingCheckout(request: NextRequest, deps: BillingC
       return lateRefusal;
     }
 
-    return NextResponse.json({ url: opened.url });
+    let session: { status: string | null; url: string | null };
+    try {
+      session = await reader.checkout.sessions.retrieve(opened.sessionId);
+    } catch {
+      return usdcInFlightUnreadable(deps, opened);
+    }
+    if (session.status === "open" && session.url) {
+      return NextResponse.json({ url: session.url });
+    }
+    await closeQuietly(deps, opened.customerId, [opened.sessionId]);
+    return NextResponse.json(
+      {
+        error: "checkout_changed_try_again",
+        detail: dashboardErrorMessage("checkout_changed_try_again"),
+      },
+      { status: 409 },
+    );
   } catch (error) {
     if (error instanceof StripeGuardUnreadableError) {
       return NextResponse.json({ error: "stripe_unreadable" }, { status: 503 });

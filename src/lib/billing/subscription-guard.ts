@@ -170,12 +170,7 @@ export function isCompedProAccount(account: {
   proUntil: Date | null;
   stripeCustomerId?: string | null;
 }): boolean {
-  return (
-    account.plan === "pro" &&
-    !account.stripeSubscriptionId &&
-    !account.proUntil &&
-    !account.stripeCustomerId
-  );
+  return account.plan === "pro" && !account.stripeSubscriptionId && !account.proUntil;
 }
 
 export type AccountBillingSnapshot = {
@@ -238,8 +233,13 @@ export function resolveAccountBillingFromStripeList(input: {
     if (isCompedProAccount(input.account)) {
       return { plan: "pro", stripeSubscriptionId: null };
     }
-    const plan: StoredPlan = usdcActive ? "pro" : "free";
-    return { plan, stripeSubscriptionId: null };
+    if (usdcActive) {
+      return { plan: "pro", stripeSubscriptionId: null };
+    }
+    if (input.account.stripeSubscriptionId) {
+      return { plan: input.account.plan as StoredPlan, stripeSubscriptionId: input.account.stripeSubscriptionId };
+    }
+    return { plan: "free", stripeSubscriptionId: null };
   }
 
   const { primary, alertTwo } = pickPrimaryLivingSubscription(living, input.account.stripeSubscriptionId);
@@ -679,6 +679,26 @@ export async function syncAccountBillingFromStripe(params: {
     subscriptions = await listAllSubscriptions(params.reader, params.account.stripeCustomerId);
   } catch {
     throw new StripeGuardUnreadableError();
+  }
+  const living = subscriptions.filter((s) => subscriptionIsLiving(s.status));
+  if (living.length === 0 && params.account.stripeSubscriptionId) {
+    let stored: GuardSubscription;
+    try {
+      stored = await params.reader.subscriptions.retrieve(params.account.stripeSubscriptionId);
+    } catch {
+      throw new StripeGuardUnreadableError();
+    }
+    if (subscriptionIsLiving(stored.status)) {
+      subscriptions = [...subscriptions, stored];
+    } else if (stored.status === "canceled" || stored.status === "incomplete_expired") {
+      const now = params.now ?? new Date();
+      const usdcActive =
+        params.account.proUntil !== null && params.account.proUntil.getTime() > now.getTime();
+      if (isCompedProAccount(params.account) || usdcActive) {
+        return { plan: "pro", stripeSubscriptionId: null };
+      }
+      return { plan: "free", stripeSubscriptionId: null };
+    }
   }
   return resolveAccountBillingFromStripeList({
     account: params.account,

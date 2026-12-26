@@ -14,7 +14,6 @@ function rowMovedOn(row: PaymentRow | null): row is PaymentRow {
  * charged:false を返してよい例外（それ以外は uncharged を通す）:
  * - 行を読んで決めた failed・released の答え（refuse402・answerReleasedPastValidity など）
  * - authorization_conflict、payment_already_used（行の内容から決まる 409）
- * - openSendGate が finishReleased に成功した直後の関所の拒否（既に released）
  * - previous_authorization_live（期限内の released で claim に失敗したとき）
  * - another_payment_in_progress（行を released に戻したあと）
  */
@@ -25,16 +24,17 @@ export async function uncharged(params: {
   key: AuthorizationKey;
   response: NextResponse;
   continueRow: UnchargedContinue;
-  /** finishReleased 直後で行が released になっているとき true */
-  afterGateRelease?: boolean;
+  jsonUnknown: () => NextResponse;
 }): Promise<NextResponse> {
-  if (params.afterGateRelease) return params.response;
   const body = await params.response.clone().json().catch(() => ({}));
   const charged = typeof body === "object" && body !== null ? (body as { charged?: unknown }).charged : undefined;
   if (charged !== false) return params.response;
-
-  const row = await params.store.get(params.key);
-  if (!row) return params.response;
+  let row: PaymentRow | null;
+  try {
+    row = await params.store.get(params.key);
+  } catch {
+    return params.jsonUnknown();
+  }
   if (rowMovedOn(row)) return params.continueRow(row);
   return params.response;
 }

@@ -61,7 +61,8 @@ async function releaseLease(
   }
 }
 
-async function refuseAfterRelease(
+/** 耐久する拒否: 未送信のときだけ charged:false（uncharged が決める）。 */
+async function refuseDurable(
   params: SendGateParams,
   releaseReason: string,
   body: unknown,
@@ -75,8 +76,20 @@ async function refuseAfterRelease(
   return params.attachChargedFalse(res, detail);
 }
 
+/** 一時的な拒否: finishReleased のあとも charged:"unknown"。 */
+async function refuseTransient(
+  params: SendGateParams,
+  releaseReason: string,
+  body: Record<string, unknown>,
+  status: number,
+  headers: Record<string, string> = {},
+): Promise<NextResponse> {
+  await releaseLease(params.store, params.key, params.token, releaseReason);
+  return params.json({ ...body, charged: "unknown" }, status, headers);
+}
+
 function livingBlockResponse(params: SendGateParams): Promise<NextResponse> {
-  return refuseAfterRelease(
+  return refuseDurable(
     params,
     "card_side_refused",
     { error: "stripe_subscription_active", detail: STRIPE_PRO_ACTIVE_DETAIL },
@@ -84,19 +97,26 @@ function livingBlockResponse(params: SendGateParams): Promise<NextResponse> {
   );
 }
 
-function unreadableResponse(params: SendGateParams, detail: string): Promise<NextResponse> {
-  return refuseAfterRelease(
+function unreadableResponse(params: SendGateParams): Promise<NextResponse> {
+  return refuseTransient(
     params,
     "card_side_unreadable",
     { error: "stripe_unreadable" },
     503,
     { "Retry-After": "2" },
-    detail,
   );
 }
 
 function planBlockResponse(params: SendGateParams, plan: string): Promise<NextResponse> {
-  return refuseAfterRelease(params, "card_side_refused", { error: "already_on_plan", plan }, 409);
+  return refuseDurable(params, "card_side_refused", { error: "already_on_plan", plan }, 409);
+}
+
+async function gateGet(params: SendGateParams): Promise<PaymentRow | null | "unreadable"> {
+  try {
+    return await params.store.get(params.key);
+  } catch {
+    return "unreadable";
+  }
 }
 
 /**
@@ -106,11 +126,16 @@ function planBlockResponse(params: SendGateParams, plan: string): Promise<NextRe
 export async function openSendGate(params: SendGateParams): Promise<NextResponse | null> {
   const load = params.readers.loadAccount;
   if (!load) {
-    return unreadableResponse(params, "The account could not be read just now. Try this payment again in a moment.");
+    return unreadableResponse(params);
   }
-  const account = await load(params.accountId);
+  let account: ProAccount | null;
+  try {
+    account = await load(params.accountId);
+  } catch {
+    return unreadableResponse(params);
+  }
   if (!account) {
-    return unreadableResponse(params, "The account could not be read just now. Try this payment again in a moment.");
+    return unreadableResponse(params);
   }
   if (account.plan === "scale") return planBlockResponse(params, "scale");
   if (compedProAccount(account)) return planBlockResponse(params, "pro");
@@ -120,23 +145,30 @@ export async function openSendGate(params: SendGateParams): Promise<NextResponse
       await params.readers.expireStripeCheckouts(account.stripeCustomerId);
     } catch (error) {
       if (error instanceof CheckoutAlreadyCompleteError) return livingBlockResponse(params);
-      return unreadableResponse(params, "Stripe could not be read just now. Try this payment again in a moment.");
+      return unreadableResponse(params);
     }
-    const afterExpire = await params.store.get(params.key);
+    const afterExpire = await gateGet(params);
+    if (afterExpire === "unreadable") return unreadableResponse(params);
     if (rowMovedOnDuringGate(afterExpire)) return params.answerRow();
   }
 
-  const check = params.readers.stripeLivingCheck;
-  const outcome = check ? await check(account) : ({ blocked: true, kind: "unreadable" } as const);
-  const afterLiving = await params.store.get(params.key);
+  let outcome: UsdcStripeGuardResult;
+  try {
+    const check = params.readers.stripeLivingCheck;
+    outcome = check ? await check(account) : ({ blocked: true, kind: "unreadable" } as const);
+  } catch {
+    return unreadableResponse(params);
+  }
+  const afterLiving = await gateGet(params);
+  if (afterLiving === "unreadable") return unreadableResponse(params);
   if (rowMovedOnDuringGate(afterLiving)) return params.answerRow();
   if (outcome.blocked && outcome.kind === "unreadable") {
-    return unreadableResponse(params, "Stripe could not be read just now. Try this payment again in a moment.");
+    return unreadableResponse(params);
   }
   if (outcome.blocked && outcome.kind === "stripe_pro_active") return livingBlockResponse(params);
 
   if (params.now() - params.started > PRO_USDC_SETTLE_START_BY_MS) {
-    return refuseAfterRelease(params, "too_slow", { error: "too_slow_retry" }, 503, { "Retry-After": "1" });
+    return refuseTransient(params, "too_slow", { error: "too_slow_retry" }, 503, { "Retry-After": "1" });
   }
 
   return null;
@@ -164,19 +196,18 @@ export async function preflightCardRefusal(input: {
       if (error instanceof CheckoutAlreadyCompleteError) {
         return input.attachChargedFalse(input.json({ error: "stripe_subscription_active", detail: STRIPE_PRO_ACTIVE_DETAIL }, 409));
       }
-      return input.attachChargedFalse(
-        input.json({ error: "stripe_unreadable" }, 503, { "Retry-After": "2" }),
-        "Stripe could not be read just now. Try this payment again in a moment.",
-      );
+      return input.json({ error: "stripe_unreadable", charged: "unknown" }, 503, { "Retry-After": "2" });
     }
   }
   const living = readers.stripeLivingCheck;
-  const outcome = living ? await living(account) : ({ blocked: true, kind: "unreadable" } as const);
+  let outcome: UsdcStripeGuardResult;
+  try {
+    outcome = living ? await living(account) : ({ blocked: true, kind: "unreadable" } as const);
+  } catch {
+    return input.json({ error: "stripe_unreadable", charged: "unknown" }, 503, { "Retry-After": "2" });
+  }
   if (outcome.blocked && outcome.kind === "unreadable") {
-    return input.attachChargedFalse(
-      input.json({ error: "stripe_unreadable" }, 503, { "Retry-After": "2" }),
-      "Stripe could not be read just now. Try this payment again in a moment.",
-    );
+    return input.json({ error: "stripe_unreadable", charged: "unknown" }, 503, { "Retry-After": "2" });
   }
   if (outcome.blocked && outcome.kind === "stripe_pro_active") {
     return input.attachChargedFalse(input.json({ error: "stripe_subscription_active", detail: STRIPE_PRO_ACTIVE_DETAIL }, 409));

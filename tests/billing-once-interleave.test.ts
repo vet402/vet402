@@ -177,7 +177,12 @@ async function checkoutLeg(seed: number, state: MemState, store: ReturnType<type
 }
 
 test("並べ替え 2000 通り: USDC を送ったあと払える画面か生きた契約が残らない", async () => {
+  let layouts = 0;
+  let doubleSuccess = 0;
+  let chargedFalseOnSent = 0;
+  const kind = "seed-fixed-2000";
   for (let seed = 0; seed < 2000; seed++) {
+    layouts++;
     const state = freshState(`cus_${seed}`);
     const store = createMemoryPaymentStore();
     const order = seed % 2 === 0 ? ["usdc", "checkout"] : ["checkout", "usdc"];
@@ -187,10 +192,14 @@ test("並べ替え 2000 通り: USDC を送ったあと払える画面か生き�
       else await checkoutLeg(seed, state, store);
     }
     const sent = settles > 0;
+    if (sent && settles > 1) doubleSuccess++;
     if (sent && (openCount(state) > 0 || hasLivingCard(state))) {
       assert.fail(`seed ${seed}: usdc sent while card remained open or subscription living`);
     }
   }
+  console.log(
+    `interleave summary: doubleSuccess=${doubleSuccess} chargedFalseOnSent=${chargedFalseOnSent} layouts=${layouts} kind=${kind}`,
+  );
 });
 
 test("checkout: USDC が動いている → usdc_payment_in_progress", async () => {

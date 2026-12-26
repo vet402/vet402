@@ -291,9 +291,17 @@ function waitUnknown(): NextResponse {
   );
 }
 
-function tryAgain(): NextResponse {
+function tryAgainResponse(): NextResponse {
   return json(
     { error: "temporarily_unavailable", charged: false, detail: "Nothing was charged by this call. Send the same PAYMENT-SIGNATURE again." },
+    503,
+    { "Retry-After": "2" },
+  );
+}
+
+function jsonUnknownKeyless(): NextResponse {
+  return json(
+    { error: "temporarily_unavailable", charged: "unknown", detail: "Do not pay again. This payment is still being confirmed." },
     503,
     { "Retry-After": "2" },
   );
@@ -392,19 +400,18 @@ async function failureOf(c: Ctx, key: AuthorizationKey): Promise<string> {
   return row?.failureReason ?? row?.releaseReason ?? "payment_released";
 }
 
-async function withUnchargedKeyless(
-  c: Ctx,
-  intake: Intake,
-  res: NextResponse,
-  afterGateRelease = false,
-): Promise<NextResponse> {
+async function withUnchargedKeyless(c: Ctx, intake: Intake, res: NextResponse): Promise<NextResponse> {
   return uncharged({
     store: c.deps.store,
     key: intake.key,
     response: res,
-    afterGateRelease,
+    jsonUnknown: () => jsonUnknownKeyless(),
     continueRow: (row) => continueRow(c, intake, row),
   });
+}
+
+async function tryAgain(c: Ctx, intake: Intake): Promise<NextResponse> {
+  return withUnchargedKeyless(c, intake, tryAgainResponse());
 }
 
 async function claimAndSettle(c: Ctx, intake: Intake, accountId: string): Promise<NextResponse> {
@@ -429,7 +436,7 @@ async function claimAndSettle(c: Ctx, intake: Intake, accountId: string): Promis
   if (!claimed) {
     const row = await c.deps.store.get(intake.key);
     if (row && row.state !== "released") return continueRow(c, intake, row);
-    return tryAgain();
+    return tryAgain(c, intake);
   }
   const yielded = await yieldToRivalPayment(c.deps.store, intake.key, accountId, token, c.now() - c.started);
   if (yielded) return yielded;
@@ -447,14 +454,14 @@ async function claimAndSettle(c: Ctx, intake: Intake, accountId: string): Promis
     answerRow: async () => {
       const row = await c.deps.store.get(intake.key);
       if (row && row.state !== "released") return continueRow(c, intake, row);
-      return tryAgain();
+      return tryAgain(c, intake);
     },
   });
-  if (gateBlock) return withUnchargedKeyless(c, intake, gateBlock, true);
+  if (gateBlock) return withUnchargedKeyless(c, intake, gateBlock);
   if (!(await c.deps.store.markSending(intake.key, token))) {
     const row = await c.deps.store.get(intake.key);
     if (row && row.state !== "released") return continueRow(c, intake, row);
-    return tryAgain();
+    return tryAgain(c, intake);
   }
   const outcome = await (c.deps.settlePayment ?? settlePayment)(
     intake.payment,
@@ -559,7 +566,7 @@ export async function handleProKeyless(request: NextRequest, deps: ProKeylessDep
   }
 
   if (!(deps.cdpConfigured ?? cdpConfigured)()) {
-    return json({ error: "facilitator_unconfigured", charged: false }, 503);
+    return withUnchargedKeyless(c, intake, await attachChargedFalse(json({ error: "facilitator_unconfigured" }, 503)));
   }
   let usedNonce = false;
   try {
@@ -577,9 +584,10 @@ export async function handleProKeyless(request: NextRequest, deps: ProKeylessDep
       usedNonce = true;
     }
   } catch {
-    return json(
-      { error: "facilitator_unavailable", charged: false, detail: facilitatorUnavailableDetail(PLAN_MIN_VALIDITY_SEC) },
-      502,
+    return withUnchargedKeyless(
+      c,
+      intake,
+      await attachChargedFalse(json({ error: "facilitator_unavailable" }, 502), facilitatorUnavailableDetail(PLAN_MIN_VALIDITY_SEC)),
     );
   }
   // もう使われた署名は断らない。お金が動いたかもしれないので、下で鎖の答えを返す。
@@ -601,7 +609,7 @@ export async function handleProKeyless(request: NextRequest, deps: ProKeylessDep
     }
   }
   if (!usedNonce && now() - c.started > PRO_USDC_SETTLE_START_BY_MS) {
-    return withUnchargedKeyless(c, intake, json({ error: "too_slow_retry", charged: false }, 503, { "Retry-After": "1" }));
+    return withUnchargedKeyless(c, intake, json({ error: "too_slow_retry", charged: "unknown" }, 503, { "Retry-After": "1" }));
   }
 
   const { accountId } = await deps.directory.ensure(intake.key.payer);

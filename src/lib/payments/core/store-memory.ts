@@ -156,9 +156,10 @@ export function createMemoryPaymentStore(opts: { now?: () => number } = {}): Mem
       const r = get(k);
       if (!r || r.authHash !== authHash) return null;
       const nowSec = Math.floor(now() / 1000);
+      if (["settled", "failed", "pending"].includes(r.state)) return null;
+      if (r.state === "settling" && ((r.leaseUntil ?? 0) > now() || r.settleCalls > 0)) return null;
       const ok =
         r.state === "received" ||
-        (r.state === "pending" && r.product === "pro_usdc") ||
         (r.state === "settling" && (r.leaseUntil ?? 0) <= now() && r.settleCalls === 0) ||
         (r.state === "released" && r.product === "pro_usdc" && r.validBefore > nowSec);
       if (!ok) return null;

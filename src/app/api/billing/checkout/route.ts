@@ -17,8 +17,8 @@ export async function POST(request: NextRequest) {
   return handleBillingCheckout(request, {
     proPaymentInFlight: async (accountId) => {
       const db = getDb();
-      if (!db) return false;
-      if (!(await proUsdcSchemaReady(db))) return false;
+      if (!db) throw new Error("pro_usdc_unreadable");
+      if (!(await proUsdcSchemaReady(db))) throw new Error("pro_usdc_unreadable");
       return createPgPaymentStore(db).proPaymentInFlight(accountId);
     },
   });

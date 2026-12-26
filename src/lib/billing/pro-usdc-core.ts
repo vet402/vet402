@@ -368,18 +368,25 @@ async function stripeProGate(c: Ctx): Promise<NextResponse | null> {
   });
 }
 
+function jsonUnknown(c: Ctx): NextResponse {
+  return json(
+    { error: "temporarily_unavailable", charged: "unknown", detail: "Do not pay again. This payment is still being confirmed." },
+    503,
+    { "Retry-After": "2" },
+  );
+}
+
 async function withUncharged(
   c: Ctx,
   key: AuthorizationKey,
   intake: ReturnType<typeof intakeOf>,
   res: NextResponse,
-  afterGateRelease = false,
 ): Promise<NextResponse> {
   return uncharged({
     store: c.deps.store,
     key,
     response: res,
-    afterGateRelease,
+    jsonUnknown: () => jsonUnknown(c),
     continueRow: (row) => continueRow(c, intake, row),
   });
 }
@@ -525,6 +532,13 @@ async function continueRow(c: Ctx, intake: ReturnType<typeof intakeOf>, row: Pay
   }
   if (row.state === "settled" && row.tx) return tryGrant(c, intake.key, row.tx);
   if (row.state === "failed") return refuse402(c, row.failureReason ?? "payment_failed");
+  if (row.state === "pending") {
+    return json(
+      { error: "pro_grant_pending", charged: "unknown", detail: "Do not pay again. This payment is still being confirmed." },
+      202,
+    );
+  }
+  if (row.state === "settling" && row.leaseActive) return settlingWait(c, row.validBefore);
   if (row.state === "released") {
     const paid = await paidBySibling(c, intake.key);
     if (paid) return paid;
@@ -533,54 +547,31 @@ async function continueRow(c: Ctx, intake: ReturnType<typeof intakeOf>, row: Pay
     }
     return answerReleasedPastValidity(c, intake.key);
   }
-  if (row.state === "settling" && row.leaseActive) return settlingWait(c, row.validBefore);
-  if (row.state === "pending" || row.state === "received" || row.state === "settling") {
-    const resolved = await resolveRow(c, row);
-    const latest = resolved ?? (await c.deps.store.get(intake.key));
-    if (latest?.state === "settled" && latest.tx) return tryGrant(c, intake.key, latest.tx);
-    if (latest?.state === "failed") return refuse402(c, latest.failureReason ?? "payment_failed");
-    if (latest?.state === "settling" && latest.leaseActive) return settlingWait(c, latest.validBefore);
-    if (latest?.state === "released") {
-      const paid = await paidBySibling(c, intake.key);
-      if (paid) return paid;
-      if (latest.releaseReason !== "answered_by_other_payment" && Math.floor(c.now() / 1000) < latest.validBefore) {
-        return claimAndSettle(c, intake);
-      }
-      return answerReleasedPastValidity(c, intake.key);
+  if (row.state === "received") {
+    if (row.releaseReason === AUTHORIZATION_USED_BEFORE_RECORDED) {
+      return json({ error: "payment_already_used", charged: "unknown", detail: USED_BEFORE_RECORDED_DETAIL }, 409);
     }
-    if (latest?.state === "pending" || latest?.state === "received") {
-      if (
-        latest.state === "received" &&
-        latest.releaseReason === AUTHORIZATION_USED_BEFORE_RECORDED
-      ) {
-        return json({ error: "payment_already_used", charged: "unknown", detail: USED_BEFORE_RECORDED_DETAIL }, 409);
-      }
-      if (
-        latest.state === "received" &&
-        latest.settleCalls === 0 &&
-        Math.floor(c.now() / 1000) < latest.validBefore
-      ) {
-        return claimAndSettle(c, intake);
-      }
-      return json(
-        { error: "pro_grant_pending", charged: "unknown", detail: "Do not pay again. This payment is still being confirmed." },
-        202,
-      );
-    }
-    if (latest?.state === "settling" && !latest.leaseActive) {
-      // settle_calls > 0 means a settle was already sent. claim() will not take
-      // the row, and calling claimAndSettle would read it and call continueRow again.
-      if (latest.settleCalls > 0) {
-        await c.deps.store.abandonExpired(intake.key, intake.hash).catch((error) => logServerErrorSafe("pro_abandon", error));
-        const abandoned = await c.deps.store.get(intake.key);
-        if (abandoned && abandoned.state !== "settling") return continueRow(c, intake, abandoned);
-        return json(
-          { error: "pro_grant_pending", charged: "unknown", detail: "Do not pay again. This payment is still being confirmed." },
-          202,
-        );
-      }
+    if (row.settleCalls === 0 && Math.floor(c.now() / 1000) < row.validBefore) {
       return claimAndSettle(c, intake);
     }
+    return json(
+      { error: "pro_grant_pending", charged: "unknown", detail: "Do not pay again. This payment is still being confirmed." },
+      202,
+    );
+  }
+  if (row.state === "settling" && !row.leaseActive && row.settleCalls === 0) {
+    return claimAndSettle(c, intake);
+  }
+  if (row.state === "settling" && row.settleCalls > 0) {
+    await c.deps.store.abandonExpired(intake.key, intake.hash).catch((error) => logServerErrorSafe("pro_abandon", error));
+    const abandoned = await c.deps.store.get(intake.key);
+    if (abandoned && !(abandoned.state === "settling" && abandoned.settleCalls > 0)) {
+      return continueRow(c, intake, abandoned);
+    }
+    return json(
+      { error: "pro_grant_pending", charged: "unknown", detail: "Do not pay again. This payment is still being confirmed." },
+      202,
+    );
   }
   return json(
     { error: "pro_grant_pending", charged: "unknown", detail: "Do not pay again. This payment is still being confirmed." },
@@ -614,7 +605,12 @@ async function claimAndSettle(c: Ctx, intake: ReturnType<typeof intakeOf>): Prom
       return answerReleasedPastValidity(c, intake.key);
     }
     if (row) return continueRow(c, intake, row);
-    return json({ error: "temporarily_unavailable", charged: false }, 503, { "Retry-After": "2" });
+    return withUncharged(
+      c,
+      intake.key,
+      intake,
+      await attachChargedFalse(json({ error: "temporarily_unavailable" }, 503, { "Retry-After": "2" }), c.request),
+    );
   }
   const yielded = await yieldToRivalPayment(store, intake.key, c.deps.account.id, token, c.now() - c.started);
   if (yielded) return yielded;
@@ -635,11 +631,16 @@ async function claimAndSettle(c: Ctx, intake: ReturnType<typeof intakeOf>): Prom
       return json({ error: "temporarily_unavailable", charged: "unknown" }, 503, { "Retry-After": "2" });
     },
   });
-  if (gateBlock) return withUncharged(c, intake.key, intake, gateBlock, true);
+  if (gateBlock) return withUncharged(c, intake.key, intake, gateBlock);
   if (!(await store.markSending(intake.key, token))) {
     const row = await store.get(intake.key);
     if (row) return continueRow(c, intake, row);
-    return json({ error: "temporarily_unavailable", charged: false }, 503, { "Retry-After": "2" });
+    return withUncharged(
+      c,
+      intake.key,
+      intake,
+      await attachChargedFalse(json({ error: "temporarily_unavailable" }, 503, { "Retry-After": "2" }), c.request),
+    );
   }
   const resourceUrl = `${c.request.nextUrl.origin}${PRO_USDC_PATH}`;
   const outcome = await (c.deps.settlePayment ?? settlePayment)(intake.payment, resourceUrl, fetch, c.req, c.merge);
@@ -737,7 +738,12 @@ export async function handleProUsdcSigned(c: Ctx, header: string): Promise<NextR
   }
   const cdpReady = (c.deps.cdpConfigured ?? cdpConfigured)();
   if (!cdpReady) {
-    return withUncharged(c, intake.key, intake, json({ error: "facilitator_unconfigured", charged: false }, 503));
+    return withUncharged(
+      c,
+      intake.key,
+      intake,
+      await attachChargedFalse(json({ error: "facilitator_unconfigured" }, 503), c.request),
+    );
   }
   const resourceUrl = `${c.request.nextUrl.origin}${PRO_USDC_PATH}`;
   try {
@@ -746,7 +752,7 @@ export async function handleProUsdcSigned(c: Ctx, header: string): Promise<NextR
       const row = await c.deps.store.get(intake.key);
       if (row) return continueRow(c, intake, row);
       if (nonceWasUsed(verified.invalidReason)) return usedBeforeRecorded();
-      return refuse402(c, verified.invalidReason ?? "payment_invalid");
+      return refuse402(c, verified.invalidReason ?? "payment_invalid", nextStepFor(verified.invalidReason ?? "payment_invalid"), intake);
     }
   } catch {
     return withUncharged(
@@ -765,7 +771,7 @@ export async function handleProUsdcSigned(c: Ctx, header: string): Promise<NextR
       c,
       intake.key,
       intake,
-      json({ error: "too_slow_retry", charged: false }, 503, { "Retry-After": "1" }),
+      json({ error: "too_slow_retry", charged: "unknown" }, 503, { "Retry-After": "1" }),
     );
   }
   const inserted = await c.deps.store.insertReceived(intake.fresh).catch(() => false);

@@ -110,7 +110,7 @@ export async function POST(request: NextRequest) {
   return NextResponse.json({ received: true });
 }
 
-const MAX_SYNC_TURNS = 3;
+const MAX_SYNC_READS = 4;
 
 /** 二重の支払いは、起きた後でも必ず人が気づけるように記録する。期間は書いた瞬間の行の値を使う。 */
 function reportPaidTwice(accountId: string, billing: AccountBillingSnapshot, proUntil: Date | null): void {
@@ -160,23 +160,26 @@ async function applyPlanFromStripeCustomer(
           stripeCustomerId,
         },
       });
-    // 知らせは同時に届く。先に読んだ古い一覧で後から上書きしないよう、書いた後にもう一度読み、同じになるまで続ける。
-    let update = await read(account);
-    for (let turn = 0; turn < MAX_SYNC_TURNS; turn++) {
-      const written = await applyAccountBilling(account.id, {
-        plan: update.plan,
-        stripeCustomerId,
-        stripeSubscriptionId: update.stripeSubscriptionId,
-      });
-      const again = await read({ ...written, stripeSubscriptionId: update.stripeSubscriptionId });
-      if (again.plan === update.plan && again.stripeSubscriptionId === update.stripeSubscriptionId) {
-        reportPaidTwice(account.id, again, written.proUntil);
-        return null;
+    // Stripe の読みが2回連続で同じになるまで書かない。途中で書くと USDC 期間中に free が入る。
+    let prev = await read(account);
+    let next = await read(account);
+    let reads = 2;
+    while (prev.plan !== next.plan || prev.stripeSubscriptionId !== next.stripeSubscriptionId) {
+      if (reads >= MAX_SYNC_READS) {
+        logServerErrorSafe("billing_webhook_not_settled", new Error(`account ${account.id}`));
+        return NextResponse.json({ error: "billing_changing" }, { status: 500 });
       }
-      update = again;
+      prev = next;
+      next = await read(account);
+      reads++;
     }
-    logServerErrorSafe("billing_webhook_not_settled", new Error(`account ${account.id}`));
-    return NextResponse.json({ error: "billing_changing" }, { status: 500 });
+    const written = await applyAccountBilling(account.id, {
+      plan: next.plan,
+      stripeCustomerId,
+      stripeSubscriptionId: next.stripeSubscriptionId,
+    });
+    reportPaidTwice(account.id, next, written.proUntil);
+    return null;
   } catch (error) {
     if (error instanceof UnknownStripePriceError) {
       // 払っている人の価格が読めない。権利は変えずに記録する。STRIPE_PRICE_*_PREVIOUS を直せば、Stripe の送り直しで付く。

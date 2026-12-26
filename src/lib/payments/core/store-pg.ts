@@ -104,8 +104,9 @@ export function createPgPaymentStore(db: Exec): PaymentStore {
         UPDATE payment_authorizations
         SET state = 'settling', lease_token = ${token}::uuid, lease_until = now() + make_interval(secs => ${LEASE_SECONDS})
         WHERE ${keyWhere(k)} AND auth_hash = ${authHash}
+          AND state NOT IN ('settled', 'failed', 'pending')
+          AND NOT (state = 'settling' AND (lease_until > now() OR settle_calls > 0))
           AND (state = 'received'
-            OR (state = 'pending' AND product = 'pro_usdc')
             OR (state = 'settling' AND lease_until <= now() AND settle_calls = 0)
             OR (state = 'released' AND product = 'pro_usdc' AND valid_before > extract(epoch FROM now())))
         RETURNING ${COLS}`),

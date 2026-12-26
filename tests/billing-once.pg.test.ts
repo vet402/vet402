@@ -318,6 +318,7 @@ if (!TEST_DB) {
       authorize: (async () => ({ ok: true, ctx: { apiKeyId: "k", plan: "free" } })) as never,
       ownerUserId: async () => userId,
       reader: () => stripeReaderFromClient(client),
+      proPaymentInFlight: async () => false,
     });
     return { status: res.status, body: (await res.json()) as { error?: string; url?: string; detail?: string } };
   }
