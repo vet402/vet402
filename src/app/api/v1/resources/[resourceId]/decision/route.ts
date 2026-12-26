@@ -35,6 +35,9 @@ import { exportDisallowedMethodHandlers, headFromGet } from "@/lib/api/method-no
 import { keylessDailyHttpGate } from "@/lib/keyless-daily/gate";
 import { OVERAGE_ROUTE_RESOURCE_DECISION, keylessDailyEnabled, overagePriceAtomic } from "@/lib/keyless-daily/config";
 import { isPaymentAuthorization } from "@/lib/keyless-daily/usage";
+import { mcpDeps } from "@/lib/mcp/deps";
+import { dropListedAlternatives } from "@/lib/api/check-seller-manual-list";
+import type { CheckSellerDeps } from "@/lib/mcp/check-seller-deps";
 
 export { DECISION_KEYLESS_LIMIT };
 
@@ -261,6 +264,8 @@ async function executeResourceDecisionGet(
   opts: { preview?: boolean; deferUsage?: (record: () => void) => void } = {},
 ): Promise<NextResponse> {
   const apiKeyId = caller.kind === "keyed" ? caller.ctx.apiKeyId : undefined;
+  const manualListSession = new ManualListLookupSession();
+  const manualListDeps: CheckSellerDeps = { ...mcpDeps(), apiKeyId, manualListSession };
 
   const { resourceId } = await context.params;
   if (!SHA256_HEX_RE.test(resourceId)) return fail(caller, 400, "invalid_resource_id");
@@ -311,6 +316,7 @@ async function executeResourceDecisionGet(
         logServerErrorSafe("decision.alternatives", error);
         alternatives = [];
       }
+      alternatives = await dropListedAlternatives(manualListDeps, alternatives, []);
     }
     // inputShapeHash: a decision stored before 2026-12-06 has no key. null, never missing.
     const body: DecisionResult = { ...result, alternatives, inputShapeHash: result.inputShapeHash ?? null };
@@ -406,8 +412,6 @@ async function executeResourceDecisionGet(
           ? (parsePartyId(ref.payee_id)?.address ?? null)
           : null
         : (parsePartyId(payerId!)?.address ?? null);
-    const manualListSession = new ManualListLookupSession();
-
     // 2026-09-29 監査 5 周目: 問い合わせは呼び手 × endpoint × UTC 日で 1 回だけ数える。6 周目: 数えるのは鍵ありの
     // 呼び手だけ・別サイトから（Sec-Fetch-Site: cross-site）と売り手頁の自動の呼び出しは数えない（lookup-caller.ts）。
     // 独立レビュー（中）: 数える単位は鍵ではなく鍵の持ち主（1 人が 10 本まで鍵を持てる）。

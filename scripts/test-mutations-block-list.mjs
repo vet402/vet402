@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * block-list 設計の変異 7 本。
+ * block-list 設計の変異。
  *
  *   TEST_DATABASE_URL=postgres://localhost/vouch_blk node scripts/test-mutations-block-list.mjs
  */
@@ -18,8 +18,11 @@ const MUTATIONS = [
     id: "BL01",
     what: "共有 check の外側の名簿適用を消す",
     file: "src/lib/api/check-seller-cache.ts",
-    find: "return applyManualListToCheckSellerOutput(deps, input, neutral.out, neutral.listWallets, timing);",
-    replace: "/* MUTANT */ return neutral.out;",
+    find: `    return applyManualListToCheckSellerOutput(deps, input, neutral.out, neutral.listWallets, timing, {
+      siblingWallets: neutral.siblingWallets,
+      alternativeListWallets: neutral.alternativeListWallets,
+    });`,
+    replace: "    /* MUTANT */ return neutral.out;",
   },
   {
     id: "BL02",
@@ -62,8 +65,59 @@ const MUTATIONS = [
     id: "BL07",
     what: "listWallets の無い古い控えを空として読む",
     file: "src/lib/api/check-seller-cache.ts",
-    find: "return payload.listWallets !== undefined;",
+    find: "return (\n    payload.listWallets !== undefined &&\n    payload.siblingWallets !== undefined &&\n    payload.alternativeListWallets !== undefined\n  );",
     replace: "return /* MUTANT */ true;",
+  },
+  {
+    id: "BL08",
+    what: "鍵なしの全体ブロック枝を無効にする",
+    file: "src/lib/db/customer-lists.ts",
+    find: "  } else {\n    scope = isNull(customerLists.apiKeyId);\n  }",
+    replace: "  } else {\n    /* MUTANT */ scope = sql`false`;\n  }",
+    replaceAll: true,
+  },
+  {
+    id: "BL09",
+    what: "兄弟出品への名簿パッチを外す",
+    file: "src/lib/api/check-seller-manual-list.ts",
+    find: "  let result = await patchSameResourceListings(deps, out, siblingWallets, session);",
+    replace: "  /* MUTANT */ let result = out;",
+  },
+  {
+    id: "BL10",
+    what: "代替候補の名簿フィルタを外す",
+    file: "src/lib/api/check-seller-manual-list.ts",
+    find: "  const alts = await dropListedAlternatives(deps, result.alternatives ?? [], alternativeListWallets, session);",
+    replace: "  /* MUTANT */ const alts = result.alternatives ?? [];",
+  },
+  {
+    id: "BL11",
+    what: "decision route の代替フィルタを外す",
+    file: "src/app/api/v1/resources/[resourceId]/decision/route.ts",
+    find: "      alternatives = await dropListedAlternatives(manualListDeps, alternatives, []);",
+    replace: "      /* MUTANT alternatives filter */",
+  },
+  {
+    id: "BL12",
+    what: "presign の extraManualListWallets を空にする",
+    file: "src/lib/api/presign-handler.ts",
+    find: "extraManualListWallets: extraWallets,",
+    replace: "extraManualListWallets: /* MUTANT */ [],",
+  },
+  {
+    id: "BL13",
+    what: "batch を件ごとの ensurePolicies に戻す",
+    file: "src/lib/api/check-batch-handler.ts",
+    find: "    await session.ensurePolicies(deps.apiKeyId, allWallets);",
+    replace:
+      "    /* MUTANT */ for (const w of allWallets) {\n      await session.ensurePolicies(deps.apiKeyId, [w]);\n    }",
+  },
+  {
+    id: "BL14",
+    what: "keyless route が handler に apiKeyId を渡さない",
+    file: "src/lib/api/keyless-check-route.ts",
+    find: "    apiKeyId: apiKeyId ?? undefined,",
+    replace: "    /* MUTANT apiKeyId */ apiKeyId: undefined,",
   },
 ];
 

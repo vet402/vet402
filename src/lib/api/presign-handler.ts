@@ -357,6 +357,7 @@ export async function handlePresign(request: Request, deps: CheckSellerDeps): Pr
       ...(out.network_unmatched === true ? { network_unmatched: true } : {}),
       recommendation: out.recommendation,
       reason_codes: out.reason_codes,
+      ...(out.recommendation === "BLOCK" ? { reasons: out.reasons } : {}),
       truncated: out.truncated,
       next_action: presignNextActionAfterTermsCheck(accepts, out.next_action, out.recommendation),
       spending_halted: out.spending_halted,

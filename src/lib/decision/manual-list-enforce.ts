@@ -217,37 +217,6 @@ export async function applyManualListAfterCache(
   return deps.decide({ ...decideReq, operatorBlacklist: true });
 }
 
-/** batch 用。中立な判定が揃ったあと、名簿を1回の ensure で引いてから通し直す。 */
-export async function redecideBlocked(
-  apiKeyId: string | undefined,
-  session: ManualListLookupSession,
-  items: ReadonlyArray<{
-    resource: Pick<EndpointRef, "payee_id">;
-    decideReq: DecideRequest;
-    decision: DecisionResult | null;
-  }>,
-  decide: (req: DecideRequest) => Promise<DecisionResult | null>,
-): Promise<Array<DecisionResult | null>> {
-  const perItem: string[][] = [];
-  const all: string[] = [];
-  for (const item of items) {
-    const wallets = item.decision ? sellerWalletsForManualList(item.resource, item.decision) : [];
-    perItem.push(wallets);
-    all.push(...wallets);
-  }
-  await session.ensurePolicies(apiKeyId, all);
-  const out: Array<DecisionResult | null> = [];
-  for (let i = 0; i < items.length; i++) {
-    const item = items[i]!;
-    if (!item.decision || !(await session.isSellerBlacklisted(apiKeyId, perItem[i]!))) {
-      out.push(item.decision);
-      continue;
-    }
-    out.push(await decide({ ...item.decideReq, operatorBlacklist: true }));
-  }
-  return out;
-}
-
 /** 単体 wallet の照合（presign の accept.pay_to など）。 */
 export async function isPayToOperatorBlacklisted(
   apiKeyId: string | undefined,

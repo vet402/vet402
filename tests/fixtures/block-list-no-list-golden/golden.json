@@ -93,7 +93,7 @@
         "networks_read": [
           "eip155:8453"
         ],
-        "read_through": "2026-11-02T00:00:01.000Z",
+        "read_through": null,
         "failures_counted": 0,
         "paid_units": "0",
         "refunded_units": "0",
@@ -235,7 +235,7 @@
         "networks_read": [
           "eip155:8453"
         ],
-        "read_through": "2026-11-02T00:00:01.000Z",
+        "read_through": null,
         "failures_counted": 0,
         "paid_units": "0",
         "refunded_units": "0",
@@ -528,7 +528,7 @@
         "networks_read": [
           "eip155:8453"
         ],
-        "read_through": "2026-11-02T00:00:01.000Z",
+        "read_through": null,
         "failures_counted": 0,
         "paid_units": "0",
         "refunded_units": "0",

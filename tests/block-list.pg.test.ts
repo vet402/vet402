@@ -1084,4 +1084,138 @@ if (!TEST_DB) {
       __setCheckSellerCacheForTests(null);
     }
   });
+
+  test("presign: not-in-catalog pay_to on global blacklist returns full BLOCK shape", async () => {
+    const { getDb } = await import("@/lib/db/client");
+    const schema = await import("@/lib/db/schema");
+    const { invalidateDecisionCache } = await import("@/lib/decision/decide");
+    const { mcpDeps } = await import("@/lib/mcp/deps");
+    const { handlePresign } = await import("@/lib/api/presign-handler");
+    const { ManualListLookupSession } = await import("@/lib/decision/manual-list-enforce");
+    const { sql } = await import("drizzle-orm");
+    const db = getDb()!;
+    const notListed = "https://not-listed.example/pay";
+    await db.execute(
+      sql`TRUNCATE x402_endpoints, customer_lists, decision_usage_daily, ip_rate_limits RESTART IDENTITY CASCADE`,
+    );
+    await db.insert(schema.customerLists).values({
+      apiKeyId: null,
+      wallet: PAY,
+      listType: "blacklist",
+    });
+    invalidateDecisionCache();
+    const challenge = {
+      x402Version: 2,
+      resource: { url: notListed, mimeType: "application/json" },
+      accepts: [
+        {
+          scheme: "exact",
+          network: "eip155:8453",
+          payTo: PAY,
+          asset: "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+          amount: "1000",
+        },
+      ],
+    };
+    const deps = { ...mcpDeps(), captureUsageNetwork: () => {}, manualListSession: new ManualListLookupSession() };
+    const res = await handlePresign(
+      new Request("https://vet402.com/api/v1/check/presign", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ challenge, url: notListed, method: "GET" }),
+      }),
+      deps,
+    );
+    const body = (await res.json()) as {
+      recommendation: string;
+      reason_codes: string[];
+      reasons: Array<{ code: string }>;
+      next_action: { action_kind: string; reason_code: string } | string;
+      not_in_catalog?: boolean;
+      spending_halted: boolean | null;
+    };
+    assert.equal(res.status, 200);
+    assert.equal(body.recommendation, "BLOCK");
+    assert.equal(body.reason_codes[0], "operator_blacklist");
+    assert.equal(body.reasons[0]?.code, "operator_blacklist");
+    const next = body.next_action;
+    assert.equal(typeof next === "object" ? next.action_kind : next, "abort");
+    assert.equal(typeof next === "object" ? next.reason_code : null, "score_blocked");
+    assert.equal(body.not_in_catalog, true);
+    assert.equal(body.spending_halted, null);
+  });
+
+  test("batch: three distinct payees batch manual list lookup once", async () => {
+    const { getDb } = await import("@/lib/db/client");
+    const schema = await import("@/lib/db/schema");
+    const { invalidateDecisionCache } = await import("@/lib/decision/decide");
+    const { mcpDeps } = await import("@/lib/mcp/deps");
+    const { handleCheckBatch } = await import("@/lib/api/check-batch-handler");
+    const { __setCheckSellerCacheForTests, __resetCheckSellerLatencyHelpersForTests } = await import(
+      "@/lib/api/check-seller-cache"
+    );
+    const { sql } = await import("drizzle-orm");
+    const { resourceId } = await import("@/lib/ids/canonical");
+    const db = getDb()!;
+    const pay1 = "0x0000000000000000000000000000000000000001";
+    const pay2 = "0x0000000000000000000000000000000000000002";
+    const pay3 = "0x0000000000000000000000000000000000000003";
+    const url1 = "https://batch-one.example/x";
+    const url2 = "https://batch-two.example/x";
+    const url3 = "https://batch-three.example/x";
+    await db.execute(
+      sql`TRUNCATE x402_endpoints, customer_lists, decision_usage_daily, ip_rate_limits RESTART IDENTITY CASCADE`,
+    );
+    await seedBatchKey(db);
+    const obs = ["00000000-0000-4000-8000-000000000101", "00000000-0000-4000-8000-000000000102", "00000000-0000-4000-8000-000000000103"];
+    const urls = [url1, url2, url3];
+    const pays = [pay1, pay2, pay3];
+    for (let i = 0; i < 3; i++) {
+      await db.insert(schema.x402Endpoints).values({
+        id: obs[i]!,
+        resourceKey: `GET ${urls[i]}`,
+        resourceUrl: urls[i]!,
+        method: "GET",
+        network: "eip155:8453",
+        payTo: pays[i]!,
+        payeeId: `eip155:8453:${pays[i]}`,
+        priceAmount: "1000",
+        status: "active",
+        canonicalUrl: urls[i]!,
+        resourceId: resourceId("GET", urls[i]!),
+      });
+    }
+    await db.insert(schema.customerLists).values({
+      apiKeyId: BATCH_KEY_ID,
+      wallet: pay1,
+      listType: "blacklist",
+    });
+    invalidateDecisionCache();
+    __resetCheckSellerLatencyHelpersForTests();
+    __setCheckSellerCacheForTests(passthroughCache);
+    let reads = 0;
+    const { __setManualListBatchReadCounterForTests } = await import("@/lib/db/customer-lists");
+    __setManualListBatchReadCounterForTests(() => {
+      reads += 1;
+    });
+    try {
+      const res = await handleCheckBatch(
+        new Request("https://vet402.com/api/v1/check/batch", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ items: [{ url: url1 }, { url: url2 }, { url: url3 }] }),
+        }),
+        { apiKeyId: BATCH_KEY_ID, plan: "pro" },
+        { ...mcpDeps(), apiKeyId: BATCH_KEY_ID, captureUsageNetwork: () => {} },
+      );
+      const batch = (await res.json()) as { items: Array<{ recommendation?: string }> };
+      assert.equal(reads, 1);
+      assert.equal(batch.items[0]?.recommendation, "BLOCK");
+      assert.notEqual(batch.items[1]?.recommendation, "BLOCK");
+      assert.notEqual(batch.items[2]?.recommendation, "BLOCK");
+    } finally {
+      __setManualListBatchReadCounterForTests(null);
+      __setCheckSellerCacheForTests(null);
+    }
+  });
 }

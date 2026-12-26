@@ -656,8 +656,8 @@ test("cached wrapper matches CHECK_SELLER_CACHE_SECONDS and has no catch inside 
   const inner = src.slice(src.indexOf("const read = cache("), src.indexOf("try {", src.indexOf("const read = cache(")));
   assert.match(src, new RegExp(`revalidate: CHECK_SELLER_CACHE_SECONDS`));
   assert.match(src, /\[keyRoot, urlKey, methodKey, networkKey, pinKey\]/);
-  // 2026-12-22: the API keeps v5. Only the record card passes another root (tests/record-page-check-1208.test.ts reads both keys).
-  assert.match(src, /keyRoot = "check-seller:v5"/);
+  // 2026-12-27: v6 adds embedded list wallets on the cache payload. Record card uses its own root (record-page-check-1208.test.ts).
+  assert.match(src, /keyRoot = "check-seller:v6"/);
   assert.doesNotMatch(src, /`\$\{c\.url\}\|\$\{m\}`/);
   assert.equal(CHECK_SELLER_CACHE_SECONDS, 60);
   assert.doesNotMatch(inner, /\bcatch\b/, "no catch inside unstable_cache");
@@ -780,6 +780,8 @@ test("prefetched payload is used when unstable_cache cacheReadAt is stale", asyn
     }),
     cacheReadAt: prefetchedAt,
     listWallets: [],
+    siblingWallets: [],
+    alternativeListWallets: [],
   });
   t.mock.timers.enable({ apis: ["Date"], now: Date.parse("2026-11-18T10:00:55.000Z") });
   const staleOnly = (() => async () => ({
@@ -838,7 +840,13 @@ test("an expired prefetched read is not returned; the call reads again", async (
   const asOf = "2026-11-18T10:00:00.000Z";
   const storeK = checkSellerCacheKey(URL_A)!;
   const old = await makeGetCheckSellerCached(((fn: () => Promise<unknown>) => fn) as never)(countingDeps("2026-11-18T09:00:00.000Z"), { url: URL_A });
-  prefetchedByStoreKeyForTests(storeK, { out: old, cacheReadAt: "2026-11-18T09:59:00.000Z", listWallets: [] });
+  prefetchedByStoreKeyForTests(storeK, {
+    out: old,
+    cacheReadAt: "2026-11-18T09:59:00.000Z",
+    listWallets: [],
+    siblingWallets: [],
+    alternativeListWallets: [],
+  });
   t.mock.timers.enable({ apis: ["Date"], now: Date.parse("2026-11-18T10:00:30.000Z") });
   const cache = staleCacheFor("2026-11-18T09:00:00.000Z");
   __setCheckSellerCacheForTests(cache);
@@ -961,6 +969,8 @@ test("stale cache waits for an in-flight prefetch before reading again", async (
     }),
     cacheReadAt: asOf,
     listWallets: [],
+    siblingWallets: [],
+    alternativeListWallets: [],
   });
   release();
   const body = await pending;

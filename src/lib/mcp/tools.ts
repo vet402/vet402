@@ -594,19 +594,27 @@ export const SAME_RESOURCE_LISTINGS_MAX = 5;
  * 他の出品の読み・判定が落ちても主の答えは落とさない（読めなければ空、判定だけ落ちれば recommendation: null）。
  * 判定の計時（missTiming）は主の判定だけに付ける。
  */
+type SameResourcePack = {
+  listings: CheckSellerOutput["same_resource_listings"];
+  siblingWallets: import("@/lib/api/check-seller-manual-list").SiblingListWallet[];
+};
+
 async function sameResourceListingsForCheck(
   deps: CheckSellerDeps,
   resource: { resource_id: string | null; observatory_id: string },
-): Promise<CheckSellerOutput["same_resource_listings"]> {
-  if (!resource.resource_id) return [];
+): Promise<SameResourcePack> {
+  const empty: SameResourcePack = { listings: [], siblingWallets: [] };
+  if (!resource.resource_id) return empty;
   let rows: { ref: EndpointRef; network: string | null }[];
   try {
     rows = await (deps.sameResourceListings ?? alternateEndpointRowsForResourceId)(resource.resource_id, resource.observatory_id);
   } catch (error) {
     logServerErrorSafe("check_same_resource_listings", error);
-    return [];
+    return empty;
   }
   const picked = rows.filter((r) => r.ref.observatory_id !== resource.observatory_id).slice(0, SAME_RESOURCE_LISTINGS_MAX);
+  const { siblingWalletOf } = await import("@/lib/api/check-seller-manual-list");
+  const siblingWallets: SameResourcePack["siblingWallets"] = [];
   const settled = await Promise.allSettled(
     picked.map((row) =>
       deps.decide({
@@ -618,7 +626,9 @@ async function sameResourceListingsForCheck(
       } satisfies DecideRequest & { observatoryId: string }),
     ),
   );
-  return picked.map((row, i) => {
+  const listings = picked.map((row, i) => {
+    const sw = siblingWalletOf(row);
+    if (sw) siblingWallets.push(sw);
     const s = settled[i];
     if (s?.status === "rejected") logServerErrorSafe("check_same_resource_decide", s.reason);
     return {
@@ -628,12 +638,15 @@ async function sameResourceListingsForCheck(
       record_url: recordUrlOf(row.ref.observatory_id),
     };
   });
+  return { listings, siblingWallets };
 }
 
 export type CheckSellerBundle = {
   seller: CheckSellerOutput;
   catalogPayTo: string | null;
   listWallets: readonly string[];
+  siblingWallets: readonly import("@/lib/api/check-seller-manual-list").SiblingListWallet[];
+  alternativeListWallets: readonly import("@/lib/api/check-seller-manual-list").AlternativeListWallet[];
 };
 
 export async function checkSellerBundle(
@@ -642,10 +655,17 @@ export async function checkSellerBundle(
   timing?: CheckSellerCacheTiming,
 ): Promise<CheckSellerBundle> {
   let catalogPayTo: string | null = null;
-  const pack = (seller: CheckSellerOutput, listWallets: readonly string[] = []): CheckSellerBundle => ({
+  const pack = (
+    seller: CheckSellerOutput,
+    listWallets: readonly string[] = [],
+    siblingWallets: CheckSellerBundle["siblingWallets"] = [],
+    alternativeListWallets: CheckSellerBundle["alternativeListWallets"] = [],
+  ): CheckSellerBundle => ({
     seller,
     catalogPayTo,
     listWallets,
+    siblingWallets,
+    alternativeListWallets,
   });
   const operatorBlacklist = deps.checkSellerOperatorBlacklist === true;
   const now = (deps.now ?? (() => new Date()))();
@@ -704,7 +724,7 @@ export async function checkSellerBundle(
       : await deps.resolve(input.url, broadOpts);
     const anchor = broad.resource;
     if (anchor?.resource_id) {
-      const listings = await sameResourceListingsForCheck(deps, {
+      const { listings } = await sameResourceListingsForCheck(deps, {
         resource_id: anchor.resource_id,
         observatory_id: "00000000-0000-0000-0000-000000000000",
       });
@@ -768,7 +788,7 @@ export async function checkSellerBundle(
   } satisfies DecideRequest & { observatoryId: string };
   let decision: Awaited<ReturnType<typeof decideFn>> = null;
   let purchases: L1PurchaseOut[] = [];
-  let sameResource: Promise<CheckSellerOutput["same_resource_listings"]> = Promise.resolve([]);
+  let sameResource: Promise<SameResourcePack> = Promise.resolve({ listings: [], siblingWallets: [] });
   if (resource) {
     decideReq.observatoryId = resource.observatory_id;
     // decide と l1Purchases は互いに依存しないので並列に読む。l1Purchases の失敗は、直列の時と同じく
@@ -971,7 +991,7 @@ export async function checkSellerBundle(
     freshness: { l0: decision.freshness.l0, l1: decision.freshness.l1, l2: decision.freshness.l2 },
     l1_purchases: purchases.slice(0, 5).map(copyPurchase),
     same_host_listings: [],
-    same_resource_listings: await sameResource,
+    same_resource_listings: (await sameResource).listings,
     listing_sources: [],
     note: null,
     record_url: recordUrlOf(resource.observatory_id),
@@ -1005,7 +1025,10 @@ export async function checkSellerBundle(
   }
   emitUsageNetwork(deps, usageNetworkFromSellerVerdict(vt, purchases, listingNetwork));
   const { listWalletsForCatalogSeller } = await import("@/lib/decision/manual-list-enforce");
+  const { collectAlternativeListWallets } = await import("@/lib/api/check-seller-manual-list");
   const listWallets = operatorBlacklist ? [] : listWalletsForCatalogSeller(resource, decision, out);
+  const siblingWallets = operatorBlacklist ? [] : (await sameResource).siblingWallets;
+  const alternativeListWallets = operatorBlacklist ? [] : await collectAlternativeListWallets(deps, out.alternatives ?? []);
   const skipProtectForList = decision.reason_codes.includes("operator_blacklist");
   let withProtect = out as unknown as CheckSellerOutput;
   if (!skipProtectForList) {
@@ -1034,7 +1057,7 @@ export async function checkSellerBundle(
     );
     withProtect = { ...out, protect_evidence: adjusted.protect_evidence } as unknown as CheckSellerOutput;
   }
-  return pack(withWatchHint(withProtect), listWallets);
+  return pack(withWatchHint(withProtect), listWallets, siblingWallets, alternativeListWallets);
 }
 
 export async function checkSeller(
@@ -1045,7 +1068,10 @@ export async function checkSeller(
   const bundle = await checkSellerBundle(deps, input, timing);
   if (deps.omitManualListOnCheck) return bundle.seller;
   const { applyManualListToCheckSellerOutput } = await import("@/lib/api/check-seller-manual-list");
-  return applyManualListToCheckSellerOutput(deps, input, bundle.seller, bundle.listWallets, timing);
+  return applyManualListToCheckSellerOutput(deps, input, bundle.seller, bundle.listWallets, timing, {
+    siblingWallets: bundle.siblingWallets,
+    alternativeListWallets: bundle.alternativeListWallets,
+  });
 }
 
 // ------------------------------------------------------------
@@ -2026,6 +2052,11 @@ export function registerVet402Tools(server: McpServer, deps: McpDeps, state: Mcp
           checkInput,
           neutral.seller,
           neutral.listWallets,
+          undefined,
+          {
+            siblingWallets: neutral.siblingWallets,
+            alternativeListWallets: neutral.alternativeListWallets,
+          },
         );
         if (!safePayPlanProtectEnabled()) {
           return ok(safePayPlanOf(args.url, seller));
