@@ -104,8 +104,9 @@ export function createPgPaymentStore(db: Exec): PaymentStore {
         UPDATE payment_authorizations
         SET state = 'settling', lease_token = ${token}::uuid, lease_until = now() + make_interval(secs => ${LEASE_SECONDS})
         WHERE ${keyWhere(k)} AND auth_hash = ${authHash}
+          AND state NOT IN ('settled', 'failed', 'pending')
+          AND NOT (state = 'settling' AND (lease_until > now() OR settle_calls > 0))
           AND (state = 'received'
-            OR (state = 'pending' AND product = 'pro_usdc')
             OR (state = 'settling' AND lease_until <= now() AND settle_calls = 0)
             OR (state = 'released' AND product = 'pro_usdc' AND valid_before > extract(epoch FROM now())))
         RETURNING ${COLS}`),
@@ -319,6 +320,18 @@ export function createPgPaymentStore(db: Exec): PaymentStore {
         if (granted) last = { ...granted, tx: String(row.tx) };
       }
       return last;
+    },
+
+    async proPaymentInFlight(accountId) {
+      return count(
+        await db.execute(sql`
+          SELECT count(*) AS n FROM payment_authorizations
+          WHERE product = 'pro_usdc' AND binding_kind = 'account' AND binding_value = ${accountId}
+            AND (
+              state IN ('settling', 'pending')
+              OR (state = 'settled' AND fulfilled_at IS NULL)
+            )`),
+      ) > 0;
     },
 
     // proRowNeedsChainRead と同じ。第三者の着金を拾うため、放送前に断った行も読む。

@@ -106,7 +106,10 @@ test("comped pro, stripe pro, and scale stay already_on_plan; a different stripe
 });
 
 test("checkout route uses the term decision and does not compare the stored plan", () => {
-  const route = readFileSync(join(process.cwd(), "src/app/api/billing/checkout/route.ts"), "utf8");
+  // POST の中身は 2026-12-26 に checkout-handler.ts へ移した（route.ts は HTTP の口だけ）。両方を読む。
+  const route = ["src/app/api/billing/checkout/route.ts", "src/lib/billing/checkout-handler.ts"]
+    .map((p) => readFileSync(join(process.cwd(), p), "utf8"))
+    .join("\n");
   assert.match(route, /checkoutPlanDecision/);
   assert.match(route, /effectivePlanForKey/);
   assert.doesNotMatch(route, /account\.plan === parsed\.data\.plan/);
