@@ -376,8 +376,6 @@ export async function proStripeExpireAndGate(
         "Stripe could not be read just now. Try this payment again in a moment.",
       );
     }
-    const afterExpire = await stripeLivingGateResponse(request, account, deps.stripeLivingCheck);
-    if (afterExpire) return afterExpire;
   }
   return stripeLivingGateResponse(request, account, deps.stripeLivingCheck);
 }

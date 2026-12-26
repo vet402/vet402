@@ -526,19 +526,19 @@ export async function handleProKeyless(request: NextRequest, deps: ProKeylessDep
       502,
     );
   }
-  if (!usedNonce && now() - c.started > PRO_USDC_SETTLE_START_BY_MS) {
-    return json({ error: "too_slow_retry", charged: false }, 503, { "Retry-After": "1" });
-  }
-
-  const { accountId } = await deps.directory.ensure(intake.key.payer);
-  const hadWalletBefore = known !== null;
-  if (hadWalletBefore && deps.loadAccount) {
-    const account = await deps.loadAccount(accountId);
+  // もう使われた署名は断らない。お金が動いたかもしれないので、下で鎖の答えを返す。
+  if (!usedNonce && known && deps.loadAccount) {
+    const account = await deps.loadAccount(known);
     if (account) {
       const stripeGate = await proStripeExpireAndGate(request, account, deps);
       if (stripeGate) return stripeGate;
     }
   }
+  if (!usedNonce && now() - c.started > PRO_USDC_SETTLE_START_BY_MS) {
+    return json({ error: "too_slow_retry", charged: false }, 503, { "Retry-After": "1" });
+  }
+
+  const { accountId } = await deps.directory.ensure(intake.key.payer);
   if (usedNonce) return answerUsedNonce(c, intake, accountId);
   if (!(await deps.store.insertReceived(freshRow(intake, accountId)))) {
     const row = await deps.store.get(intake.key);

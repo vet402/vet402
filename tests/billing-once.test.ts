@@ -361,6 +361,53 @@ test("鍵なし: 既存口座に Stripe active なら settle しない", async (
   assert.equal(settleCalls, 0);
 });
 
+test("鍵なし: もう使われた署名は Stripe の契約があっても断らず、行を残す", async () => {
+  const store = createMemoryPaymentStore();
+  const accountId = "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaab";
+  const nowSec = Math.floor(Date.now() / 1000);
+  const signed = await signAuthorization({
+    nonce: `0x${"ab".repeat(32)}` as Hex,
+    validAfter: nowSec - 60,
+    validBefore: nowSec + 600,
+  });
+  let stripeReads = 0;
+  const res = await handleProKeyless(
+    new NextRequest(`http://test.local${PRO_KEYLESS_PATH}`, { headers: { "PAYMENT-SIGNATURE": headerFor(signed) } }),
+    {
+      store,
+      directory: {
+        accountIdForPayer: async () => accountId,
+        ensure: async () => ({ accountId }),
+        hasPaid: async () => false,
+        issueFirstKey: async () => null,
+        replaceKey: async () => null,
+        claimRecovery: async () => true,
+      },
+      nowMs: () => Date.now(),
+      cdpConfigured: () => true,
+      verifyPayment: async () => ({ isValid: false, invalidReason: "invalid_exact_evm_nonce_already_used" }),
+      settlePayment: async () => {
+        throw new Error("must not settle");
+      },
+      loadAccount: async () => ({
+        id: accountId,
+        plan: "free",
+        stripeSubscriptionId: "sub_x",
+        stripeCustomerId: "cus_x",
+        proUntil: null,
+      }),
+      stripeLivingCheck: async () => {
+        stripeReads++;
+        return { blocked: true, kind: "stripe_pro_active" };
+      },
+    },
+  );
+  const body = (await res.json()) as { error?: string; charged?: unknown };
+  assert.notEqual(body.error, "stripe_subscription_active", JSON.stringify(body));
+  assert.notEqual(body.charged, false, "お金が動いたかもしれないのに、動いていないと言わない");
+  assert.equal(stripeReads, 0);
+});
+
 test("USDC: Stripe unreadable は 503", async () => {
   const account = {
     id: "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa",

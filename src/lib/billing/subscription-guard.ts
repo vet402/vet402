@@ -4,7 +4,7 @@
 import type Stripe from "stripe";
 import { BILLING_PLANS, planFromStripePriceId, type PaidPlan } from "./plans";
 import { checkoutDisposition, resolveAccountPlanFromStripe, type StoredPlan } from "./subscription-status";
-import { getStripe } from "./stripe";
+import { dashboardErrorMessage } from "@/lib/dashboard/errors";
 import { logServerErrorSafe } from "@/lib/util/log-safe";
 
 export type GuardSubscription = {
@@ -61,8 +61,6 @@ export class StripeGuardUnreadableError extends Error {
     super(message);
   }
 }
-
-import { dashboardErrorMessage } from "@/lib/dashboard/errors";
 
 export function subscriptionIsLiving(status: string | null | undefined): boolean {
   if (!status) return false;

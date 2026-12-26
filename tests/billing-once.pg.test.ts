@@ -4,6 +4,7 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { after, test } from "node:test";
+import { NextRequest } from "next/server";
 import Stripe from "stripe";
 import { assertTestDatabaseIsNotProduction } from "./helpers/pg-test-guard";
 import type { GuardCheckoutSession, GuardSubscription } from "@/lib/billing/subscription-guard";
@@ -105,9 +106,7 @@ if (!TEST_DB) {
 
   after(async () => {
     const { __clearStripeForTests } = await import("@/lib/billing/stripe");
-    const { __setBillingCheckoutRouteForTests } = await import("@/app/api/billing/checkout/route");
     __clearStripeForTests();
-    __setBillingCheckoutRouteForTests(null);
   });
 
   test("webhook checkout.session.completed で契約番号とプランが載る", async () => {
@@ -268,35 +267,74 @@ if (!TEST_DB) {
     __setStripeForTests(null);
   });
 
-  test("checkout POST: unpaid → 409 update_payment_method", async () => {
-    const { userId, customerId } = await seedAccount("free", null);
-    const mockState: MockBillingState = {
-      customerId,
-      subscriptions: [
-        {
-          id: "sub_u",
-          status: "unpaid",
-          created: 1,
-          items: { data: [{ price: { id: "price_pro_test" } }] },
-        },
-      ],
-      sessions: [],
-    };
+  async function postCheckout(userId: string, state: MockBillingState, plan = "pro", create?: () => GuardCheckoutSession) {
     const { stripeReaderFromClient } = await import("@/lib/billing/subscription-guard");
-    const { __setBillingCheckoutRouteForTests, POST } = await import("@/app/api/billing/checkout/route");
-    __setBillingCheckoutRouteForTests({
-      userId,
-      reader: stripeReaderFromClient(stripeMock(mockState)),
-    });
-    const req = new Request("http://localhost/api/billing/checkout", {
+    const { handleBillingCheckout } = await import("@/lib/billing/checkout-handler");
+    const client = stripeMock(state);
+    if (create) {
+      (client.checkout.sessions as unknown as { create: () => Promise<unknown> }).create = async () => {
+        const s = create();
+        state.sessions.push(s);
+        return s;
+      };
+    }
+    const req = new NextRequest("http://localhost/api/billing/checkout", {
       method: "POST",
       headers: { "content-type": "application/json" },
-      body: JSON.stringify({ plan: "pro" }),
+      body: JSON.stringify({ plan }),
     });
-    const res = await POST(req as never);
-    assert.equal(res.status, 409);
-    const body = (await res.json()) as { error: string };
-    assert.equal(body.error, "update_payment_method");
-    __setBillingCheckoutRouteForTests(null);
+    const res = await handleBillingCheckout(req, {
+      authorize: (async () => ({ ok: true, ctx: { apiKeyId: "k", plan: "free" } })) as never,
+      ownerUserId: async () => userId,
+      reader: () => stripeReaderFromClient(client),
+    });
+    return { status: res.status, body: (await res.json()) as { error?: string; url?: string; detail?: string } };
+  }
+
+  const sub = (id: string, status: string, created = 1): GuardSubscription =>
+    ({ id, status, created, items: { data: [{ price: { id: "price_pro_test" } }] } }) as GuardSubscription;
+
+  test("checkout POST: unpaid → 409 update_payment_method", async () => {
+    const { userId, customerId } = await seedAccount("free", null);
+    const out = await postCheckout(userId, { customerId, subscriptions: [sub("sub_u", "unpaid")], sessions: [] });
+    assert.equal(out.status, 409);
+    assert.equal(out.body.error, "update_payment_method");
+  });
+
+  test("checkout POST: 払い終えて DB がまだの契約 → 409 subscription_payment_pending", async () => {
+    const { userId, customerId } = await seedAccount("free", null);
+    const out = await postCheckout(userId, { customerId, subscriptions: [sub("sub_a", "active")], sessions: [] });
+    assert.equal(out.status, 409);
+    assert.equal(out.body.error, "subscription_payment_pending");
+    assert.match(out.body.detail ?? "", /You do not need to pay again/);
+  });
+
+  test("checkout POST: Stripe が読めない → 503 で画面を作らない", async () => {
+    const { userId, customerId } = await seedAccount("free", null);
+    let created = 0;
+    const out = await postCheckout(userId, { customerId, subscriptions: [], sessions: [], listThrows: true }, "pro", () => {
+      created++;
+      throw new Error("must not create");
+    });
+    assert.equal(out.status, 503);
+    assert.equal(out.body.error, "stripe_unreadable");
+    assert.equal(created, 0);
+  });
+
+  test("checkout POST: 契約なし → 200 で url", async () => {
+    const { userId, customerId } = await seedAccount("free", null);
+    const out = await postCheckout(userId, { customerId, subscriptions: [], sessions: [] }, "pro", () =>
+      ({
+        id: "cs_new",
+        mode: "subscription",
+        status: "open",
+        url: "https://checkout.stripe.test/cs_new",
+        created: 5,
+        subscription: null,
+        metadata: { accountId: userId, plan: "pro" },
+      }) as unknown as GuardCheckoutSession,
+    );
+    assert.equal(out.status, 200, JSON.stringify(out.body));
+    assert.equal(out.body.url, "https://checkout.stripe.test/cs_new");
   });
 }

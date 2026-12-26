@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * billing-once 変異試験（15 つ）。
+ * billing-once 変異試験（16 つ）。
  *   node scripts/test-mutations-billing-once.mjs [B01 ...]
  */
 import { readFile, writeFile } from "node:fs/promises";
@@ -134,6 +134,13 @@ const MUTATIONS = [
     find: "      const stripeGate = await proStripeExpireAndGate(request, account, deps);\n      if (stripeGate) return stripeGate;",
     replace:
       "      /* MUTANT keyless gate removed */\n      void proStripeExpireAndGate;\n      void account;\n      void deps;",
+  },
+  {
+    id: "B16",
+    what: "使われた署名も Stripe の契約で断る",
+    file: KEYLESS,
+    find: "  if (!usedNonce && known && deps.loadAccount) {",
+    replace: "  if (known && deps.loadAccount) { /* MUTANT */",
   },
 ];
 
