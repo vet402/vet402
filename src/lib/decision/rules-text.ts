@@ -18,6 +18,7 @@ import {
   DECISION_RULES_VERSION_SCHEDULE,
   INTEGRITY_1_3_RELEASE,
   L0_SIBLING_PROBE_RULES_ROW,
+  CROSS_NETWORK_PURCHASE_RULES_ROW,
   L2_BINARY_DECLARATION_RULES_ROW,
   L2_SIBLING_DELIVERY_RULES_ROW,
   rulesVersionAt,
@@ -88,6 +89,10 @@ export const L0_SIBLING_PROBE_RULE_TEXT =
 export const L2_BINARY_DECLARATION_RULE_TEXT =
   `Since rules ${L2_BINARY_DECLARATION_RULES_ROW.version}, when the live 402, or the catalog when the 402 names none, declares a binary output (contentMediaType such as image/png) and the paid body matches that declared kind, L2 records match and reads conform even when the listing's JSON output schema names nothing to check. vet402 compares declared media kind to leading bytes only, not whether the image content is correct. Rows that stayed no_declaration with a stored answerCheck binary_kind pass and exact read as match without rewriting l2_schema. An older mismatch without named missing keys gives way to the latest newer delivered purchase of the last 30 days on the same resource, pay_to and network when that latest one is such a binary match, including on a sibling listing. When the latest one is not, the mismatch stays. When this listing's catalog declares JSON output (a required key or an example property), a match on the media kind alone does not count for it: it reads neither as match nor as conform and replaces no older mismatch. `;
 
+/** 2026-12-25.1 で足す 1 文。発効より前の版の文には入れない。 */
+export const CROSS_NETWORK_PURCHASE_RULE_TEXT =
+  `Since rules ${CROSS_NETWORK_PURCHASE_RULES_ROW.version}, a delivered purchase that vet402 made on this listing's network to this listing's pay_to counts for this listing when it is recorded under a listing of the same resource on another network. L2 reads it the way it reads a sibling delivery, and the evidence names the listing that holds it. Purchases on another network or to another pay_to do not count this way. `;
+
 function rulesCoreText(rulesVersion: string): string {
   return (
   `Rules ${rulesVersion} (rules_version). ${PURCHASE_CLASSIFICATION_TEXT} ` +
@@ -100,6 +105,7 @@ function rulesCoreText(rulesVersion: string): string {
   (ruleRowIn(rulesVersion, L2_SIBLING_DELIVERY_RULES_ROW) ? L2_SIBLING_DELIVERY_RULE_TEXT : "") +
   (ruleRowIn(rulesVersion, L0_SIBLING_PROBE_RULES_ROW) ? L0_SIBLING_PROBE_RULE_TEXT : "") +
   (ruleRowIn(rulesVersion, L2_BINARY_DECLARATION_RULES_ROW) ? L2_BINARY_DECLARATION_RULE_TEXT : "") +
+  (ruleRowIn(rulesVersion, CROSS_NETWORK_PURCHASE_RULES_ROW) ? CROSS_NETWORK_PURCHASE_RULE_TEXT : "") +
   "A failure where no money moved is at most a WARN (l1_never_delivered when nothing was ever delivered). " +
   `When no result came back and it is not yet known whether money moved (an empty 2xx with no settlement linked, a receipt still awaiting on-chain verification, or a signed attempt that failed less than ${LATE_LINK_PENDING_MINUTES} minutes ago), ` +
   "l1_empty_2xx_settlement_unknown makes it a WARN, never an ALLOW, until it settles. " +

@@ -11646,7 +11646,7 @@ components:
     DecisionReasonCode:
       type: string
       description: >-
-        Since 2026-12-24.3. The reason codes of `DecisionResult.reason_codes`:
+        Since 2026-12-25.1. The reason codes of `DecisionResult.reason_codes`:
         the fixed words in `enum`, plus the families in `x-vet402-patterns`
         (l0_unverified_<cause>, <input>_unavailable). Meaning, effect on the
         verdict, what it means for the payer and whether the seller can fix
@@ -11689,7 +11689,7 @@ components:
             Machine-readable reasons. Every code, with its meaning, what it
             means for the payer and whether the seller can fix it, is in
             `DecisionReasonCode` and in the table at /docs/api#reason-codes.
-            Rules 2026-12-24.3 (rules_version). Each paid attempt (one L1
+            Rules 2026-12-25.1 (rules_version). Each paid attempt (one L1
             purchase row) is sorted by one function, the same one /sellers,
             /api/v1/sellers/export.csv and this decision read: whether money
             moved, whether it delivered, and whose side a failure is on.
@@ -11808,7 +11808,13 @@ components:
             declares JSON output (a required key or an example property), a
             match on the media kind alone does not count for it: it reads
             neither as match nor as conform and replaces no older mismatch.
-            A failure where no money moved is at most a WARN
+            Since rules 2026-12-25.1, a delivered purchase that vet402 made
+            on this listing's network to this listing's pay_to counts for
+            this listing when it is recorded under a listing of the same
+            resource on another network. L2 reads it the way it reads a
+            sibling delivery, and the evidence names the listing that holds
+            it. Purchases on another network or to another pay_to do not
+            count this way. A failure where no money moved is at most a WARN
             (l1_never_delivered when nothing was ever delivered). When no
             result came back and it is not yet known whether money moved (an
             empty 2xx with no settlement linked, a receipt still awaiting

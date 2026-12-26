@@ -13,10 +13,10 @@ import { getCheckSellerCached, getRecordCardCheckCached } from "@/lib/api/check-
 import { mcpDeps } from "@/lib/mcp/deps";
 import type { CheckSellerDeps } from "@/lib/mcp/tools";
 import { isPathTemplate } from "@/lib/observatory/path-template";
-import type { CheckJson } from "@/lib/verdict/fetch-check";
 import { logServerErrorSafe } from "@/lib/util/log-safe";
 import { withRecordCardPrefetch, type RecordCardPrefetch } from "@/lib/observatory/record-page-prefetch";
 import type { EndpointRef } from "@/lib/resolve/lookup";
+import type { CheckJson } from "@/lib/verdict/fetch-check";
 
 /** 記録頁の本体で読んだ値（record-page-cached-reads.ts の cardPrefetch）。2026-12-22 費用の第2段 P2。 */
 export type RecordPageCardPrefetch = RecordCardPrefetch & { endpointHit: { ref: EndpointRef; network: string | null } };
@@ -94,4 +94,40 @@ export async function readRecordPageCheck(
   } finally {
     if (timer) clearTimeout(timer);
   }
+}
+
+const PURCHASE_EVIDENCE_ENDPOINT_RE = /\/observatory\/(?:e|endpoints)\/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})/i;
+
+type SiblingPurchaseCheckInput = {
+  reasons?: readonly { evidence?: readonly { kind: string; id: string | null; url: string | null }[] }[];
+  same_resource_listings?: readonly { record_url: string }[];
+};
+
+function observatoryIdFromListingUrl(url: string): string | null {
+  const hit = PURCHASE_EVIDENCE_ENDPOINT_RE.exec(url);
+  return hit?.[1] ?? null;
+}
+
+/** 判定カードの購入根拠が別掲載を指すとき、その observatory id（DB を増やさない）。 */
+export function siblingPurchaseListingIdFromCheck(
+  check: SiblingPurchaseCheckInput | null,
+  ownObservatoryId: string,
+  network: string | null,
+): string | null {
+  if (!check || !network) return null;
+  const networkPrefix = `${network}:`;
+  const siblingListingIds = new Set(
+    (check.same_resource_listings ?? [])
+      .map((row) => observatoryIdFromListingUrl(row.record_url))
+      .filter((id): id is string => Boolean(id)),
+  );
+  if (siblingListingIds.size === 0) return null;
+  for (const reason of check.reasons ?? []) {
+    for (const ev of reason.evidence ?? []) {
+      if (ev.kind !== "purchase" || !ev.url || !ev.id?.startsWith(networkPrefix)) continue;
+      const listingId = observatoryIdFromListingUrl(ev.url);
+      if (listingId && listingId !== ownObservatoryId && siblingListingIds.has(listingId)) return listingId;
+    }
+  }
+  return null;
 }
