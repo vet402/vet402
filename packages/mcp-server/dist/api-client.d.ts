@@ -232,6 +232,8 @@ export type DecisionResult = {
     }[];
     /** sha256 of the checked listing's input shape alone (since 2026-12-06, SAFE_PAY A2). null for role=payee and for listings with no readable input. Older servers omit the key. */
     inputShapeHash?: string | null;
+    /** Present and true only when network named a chain on which this URL has no listing. recommendation is null. Omitted on every other answer. */
+    network_unmatched?: boolean;
 };
 /** Mirrors docs/openapi.yaml CallerPolicy (tests/openapi-schema-parity.test.ts). */
 export type CallerPolicy = {

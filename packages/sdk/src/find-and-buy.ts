@@ -107,6 +107,8 @@ export type FindAndBuyOptions = {
   apiKey?: string;
   allowWarn?: boolean;
   rpcUrl?: string | null;
+  /** When true, delivery keeps the job held until {@link acknowledgePayment} (callers like MCP pass this explicitly). */
+  holdUntilAcknowledged?: boolean;
 };
 
 export type FindAndBuyResult = {
@@ -851,6 +853,7 @@ export async function buyFindAndBuy(source: FindBuySource, options: FindAndBuyOp
     fetch: fetchFn,
     checkTimeoutMs,
     spendLedger: options.spendLedger,
+    ...(options.holdUntilAcknowledged === true ? { holdUntilAcknowledged: true } : {}),
     jobKeys: [jobKey],
     network: "base" as const,
     ...(options.apiUrl === undefined ? {} : { apiUrl: options.apiUrl }),

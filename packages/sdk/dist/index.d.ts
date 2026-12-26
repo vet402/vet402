@@ -9,6 +9,8 @@ export { createFilePaymentJournal } from "./file-payment-journal.js";
 export { createFileSpendLedger, type CreateFileSpendLedgerOptions } from "./file-spend-ledger.js";
 export { SpendLedgerRefusal, type SpendLedger, type SpendLedgerRow, type SpendLedgerFailureCode, type ApprovalHoldInput, APPROVAL_HOLD_TTL_MS, LEDGER_VERSION, ledgerRawTextImpliesRulesSeen, spendRulesAreActive, ledgerInfraShouldBlockWhenRulesOptional, classifyLedgerPeekWhenRulesOptional, type LedgerPeekWhenRulesOptional, ledgerTestnetForNetwork, } from "./spend-ledger.js";
 export { DEFAULT_PAYMENT_RPC_URLS, findEarlierPayment, paymentRequestKey, type EarlierPaymentQuery, type EarlierPaymentReport, type PaymentState, } from "./payment-guard.js";
+export { acknowledgePayment, recordAnswerSavedPath, type AcknowledgePaymentInput, type RecordAnswerSavedPathInput, } from "./acknowledge-payment.js";
+export { beginAnswerAckClearing, waitBeforeReadingPaymentStores } from "./answer-ack-clearing.js";
 export { type SellerRequestBody } from "./seller-request.js";
 export { createMemoryPaymentJournal, AUTHORIZATION_USED_TOPIC, AUTHORIZATION_STATE_SELECTOR, type SafePayJournal, type SafePayJournalRecord, type SafePayConfirmation, } from "./safe-pay-journal.js";
 export { signSafePayReceipt, verifySafePayReceipt, sha256Hex, SAFE_PAY_RECEIPT_DOMAIN, SAFE_PAY_RECEIPT_TYPES, SAFE_PAY_RECEIPT_PRIMARY_TYPE, ERC1271_MAGIC_VALUE, type SafePayReceipt, type SafePayReceiptMessage, type SafePayReceiptVerification, type VerifySafePayReceiptOptions, } from "./safe-pay-receipt.js";
@@ -519,6 +521,8 @@ export type DecisionResult = {
     }[];
     /** sha256 of the checked listing's input shape alone (since 2026-12-06, SAFE_PAY A2). null for role=payee and for listings with no readable input. Older servers omit the key. */
     inputShapeHash?: string | null;
+    /** True when the URL has listings on other networks but none on the network named in the query. */
+    network_unmatched?: boolean;
 };
 /**
  * `/decision` がサーバ側で当てた呼び手の policy。`applied` は何を当てたか、`verdict` と

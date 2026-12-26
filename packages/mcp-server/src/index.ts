@@ -15,7 +15,15 @@ import { enrichEarlyRefusalPayload, enrichToolPayloadWithApproval } from "./appr
 import { SOLANA_PAYEE_RE } from "./pay-if-trusted.js";
 import { formatSpendEnvMisconfigNotices, getSpendLedgerSetup } from "./spend-ledger-env.js";
 import { spendLedgerEarlyRefusal, spendLedgerPeekNoticeReasonCodes } from "./spend-ledger-notes.js";
-import { PAYMENT_RPC_URL_ENV, runSafePayTool, SAFE_PAY_BODY_PREVIEW_CHARS } from "./safe-pay-tool.js";
+import { PAYMENT_RPC_URL_ENV, paymentNonceFromSdkResult, runSafePayTool, SAFE_PAY_BODY_PREVIEW_CHARS } from "./safe-pay-tool.js";
+import {
+  dropPaymentAck,
+  installPaymentAckOnStdioTransport,
+  paymentNonceFromPayIfTrusted,
+  answerAckPersistFieldsFromResponse,
+  planPaymentAckAfterTool,
+} from "./payment-answer-ack.js";
+import { mcpHoldUntilAcknowledged } from "./sdk-can-hold.js";
 import { runFindAndPayTool, FIND_AND_PAY_BODY_PREVIEW_CHARS } from "./find-and-pay-tool.js";
 import { resolveMaxPerTxUsd, ceilingNotes, MAX_PER_TX_USD_ENV, DEFAULT_MAX_PER_TX_USD } from "./ceiling.js";
 import {
@@ -47,7 +55,7 @@ async function resourceIdFromUrl(method: string, url: string): Promise<string> {
 
 const server = new McpServer({
   name: "vouch-trust",
-    version: "0.4.0",
+    version: "0.5.0",
 });
 
 
@@ -350,7 +358,8 @@ server.tool(
     "or with resourceId (sha256), not both. No API key is needed (key-less at 10/min per IP).",
     "A URL or id that is not in vet402's catalog returns decision REFUSE with not_in_catalog true and",
     "refuse_reasons [resource_uncatalogued], plus up to 5 catalogued endpoints on the same host.",
-    "Decide on decision (ALLOW_PAY | REFUSE) and safe_to_pay (boolean); pay only on ALLOW_PAY.",
+    "Decide on decision (ALLOW_PAY | REFUSE) and safe_to_pay (boolean). This tool does not pay: it never loads the payment module.",
+    "pay_if_trusted is the tool that pays, and it loads the signer only on ALLOW (unless VOUCH_ALLOW_WAIVE_VET402 changes the WARN rule).",
     "WARN and BLOCK are both REFUSE under the default allow-only policy. An error is REFUSE too.",
     "refuse_reasons lists only what refused (never l0_pass, l1_delivered or other passing codes); the",
     "full reason_codes stay in measurement. A bad input (url not https, malformed id) is REFUSE with",
@@ -588,7 +597,7 @@ server.tool(
       .optional()
       .describe("Caller's own rule, merged with the server env (floors take the larger value, waiver only if the env allows it, a source that differs from the env becomes both). The Graph key is NOT an input - set GRAPH_API_KEY in the server env."),
   },
-  async ({ resourceId, resource, payee, amountUsd, method, body, headers, max_content_chars, allow_repeat_payment, maxPerTxUsd, policy, onUnresolved }) => {
+  async ({ resourceId, resource, payee, amountUsd, method, body, headers, max_content_chars, allow_repeat_payment, maxPerTxUsd, policy, onUnresolved }, extra) => {
     let reservedUsd: number | null = null;
     try {
       // 2026-09-07: VOUCH_API_KEY is optional — /decision answers key-less
@@ -640,6 +649,7 @@ server.tool(
           };
         }
       }
+      const holdUntilAcknowledged = await mcpHoldUntilAcknowledged();
       const reserved =
         typeof amountUsd !== "number" || tryReserveSessionSpend(amountUsd, cap);
       if (!reserved) {
@@ -709,6 +719,7 @@ server.tool(
         // payer が無いなら payee と amount を渡さないが、resource は前の支払いの照会に使う。
         ...(typeof resource === "string" ? { resource, method } : {}),
         ...(payerReady ? { payee, amountUsd, maxPerTxUsd: ceiling.effective, solanaRpcUrl: svmPayer?.rpcUrl } : {}),
+        ...(holdUntilAcknowledged ? { holdUntilAcknowledged: true as const } : {}),
       });
       reservedUsd = null;
       if (typeof amountUsd === "number") {
@@ -749,6 +760,14 @@ server.tool(
         ...(allow_repeat_payment === true ? { allowRepeatPayment: true } : {}),
         fetch,
       });
+      const pitPaid = result.decision === "PAID" && result.signed === true;
+      await planPaymentAckAfterTool(extra, {
+        nonce: paymentNonceFromPayIfTrusted(result),
+        paid: pitPaid,
+        ...answerAckPersistFieldsFromResponse(enriched.response, process.env[PAID_CONTENT_DIR_ENV]),
+        paymentJournal,
+        spendLedger: spendSetup.ledger as { acknowledgeAnswer?(input: { nonce: string }): Promise<boolean> },
+      });
       return { content: [{ type: "text" as const, text: JSON.stringify(enriched, null, 2) }] };
     } catch (error) {
       if (reservedUsd !== null) releaseSessionSpend(reservedUsd);
@@ -776,7 +795,7 @@ server.tool(
       .describe(`USD cap for this call. Capped by ${MAX_PER_TX_USD_ENV} and session total (default 1)`),
     max_content_chars: CONTENT_CHARS,
   },
-  async ({ q, url, mode, quote_id, max_usd, max_content_chars }) => {
+  async ({ q, url, mode, quote_id, max_usd, max_content_chars }, extra) => {
     try {
       const spendSetup = await getSpendLedgerSetup(process.env);
       const modeEffective = mode ?? "buy";
@@ -804,6 +823,7 @@ server.tool(
         }
       }
       const signer = await resolvePayer();
+      const holdUntilAcknowledged = await mcpHoldUntilAcknowledged();
       const out = await runFindAndPayTool(
         { q, url, mode: modeEffective, quoteId: quote_id, maxUsd: max_usd, maxContentChars: max_content_chars },
         {
@@ -812,6 +832,7 @@ server.tool(
           spendSetup,
           fetch,
           additionalSpendReasonCodes: spendLedgerPeekNoticeReasonCodes(spendSetup),
+          ...(holdUntilAcknowledged ? { holdUntilAcknowledged: true as const } : {}),
         },
       );
       const payUrl =
@@ -833,8 +854,20 @@ server.tool(
         solanaPayee: false,
         fetch,
       });
+      const fapPaid = out.payment_state === "paid" && out.status === "paid";
+      await planPaymentAckAfterTool(extra, {
+        nonce: paymentNonceFromSdkResult({
+          attempts: Array.isArray(out.attempts) ? out.attempts : [],
+          previousPayment: null,
+        }),
+        paid: fapPaid,
+        ...answerAckPersistFieldsFromResponse(enriched.response, process.env[PAID_CONTENT_DIR_ENV]),
+        paymentJournal: paymentJournalFromEnv(process.env),
+        spendLedger: spendSetup.ledger as { acknowledgeAnswer?(input: { nonce: string }): Promise<boolean> },
+      });
       return { content: [{ type: "text" as const, text: JSON.stringify(enriched, null, 2) }] };
     } catch (error) {
+      dropPaymentAck(extra.requestId);
       return {
         content: [{ type: "text" as const, text: sanitizeToolError(error) }],
         isError: true,
@@ -858,8 +891,10 @@ server.tool(
     "paid: true means the money moved and the answer arrived. status is paid | no_payment_required | refused | failed |",
     "degraded | already_paid | authorization_pending. degraded means vet402 could not be read in time. already_paid and",
     "authorization_pending mean an earlier call for the same request signed a payment, so this call signed nothing.",
-    "Calling again with the same request is safe: the chain is read first and nothing is signed until the earlier",
-    "payment is resolved. That memory lasts 24 hours and is also kept on disk, so it holds after a restart. attempts lists every URL tried, its verdict, signed,",
+    "Calling again with the same request signs nothing while an earlier payment for it is unresolved, or while its answer has not reached you,",
+    "unless you set allow_repeat_payment: true, which signs a new payment.",
+    "After an answer reached you, the same request is a new purchase. That memory lasts 24 hours and is kept on disk unless it is turned off.",
+    "attempts lists every URL tried, its verdict, signed,",
     "txHash and amountUsd. spent_usd is the total signed in this call and never exceeds max_usd.",
     "",
     "After a payment, delivery says whether the answer arrived (2xx, a body, and the declared content type),",
@@ -889,7 +924,7 @@ server.tool(
     fallback: z.enum(["same-use", "off"]).optional().describe("same-use (default) tries vet402's alternatives with the same input shape. off makes one attempt"),
     maxAttempts: z.number().int().min(1).max(5).optional().describe("URLs tried in this call, the original included. Default 3"),
   },
-  async ({ url, method, body, contentType, headers, max_content_chars, allow_repeat_payment, maxUsd, fallback, maxAttempts }) => {
+  async ({ url, method, body, contentType, headers, max_content_chars, allow_repeat_payment, maxUsd, fallback, maxAttempts }, extra) => {
     try {
       const spendSetup = await getSpendLedgerSetup(process.env);
       const early = spendLedgerEarlyRefusal(spendSetup);
@@ -911,6 +946,7 @@ server.tool(
         };
       }
       const signer = await resolvePayer();
+      const holdUntilAcknowledged = await mcpHoldUntilAcknowledged();
       const out = await runSafePayTool(
         { url, method, body, contentType, headers, maxContentChars: max_content_chars, allowRepeatPayment: allow_repeat_payment, maxUsd, fallback, maxAttempts },
         {
@@ -920,6 +956,7 @@ server.tool(
           paymentJournal: paymentJournalFromEnv(process.env),
           spendLedger: spendSetup.ledger,
           additionalSpendReasonCodes: spendLedgerPeekNoticeReasonCodes(spendSetup),
+          ...(holdUntilAcknowledged ? { holdUntilAcknowledged: true as const } : {}),
         },
       );
       const resourceIdForHold = await resourceIdFromUrl(method ?? "GET", url);
@@ -939,8 +976,19 @@ server.tool(
         ...(allow_repeat_payment === true ? { allowRepeatPayment: true } : {}),
         fetch,
       });
+      await planPaymentAckAfterTool(extra, {
+        nonce: paymentNonceFromSdkResult({
+          attempts: Array.isArray(out.attempts) ? out.attempts : [],
+          previousPayment: out.previous_payment,
+        }),
+        paid: out.paid === true,
+        ...answerAckPersistFieldsFromResponse(out.response, process.env[PAID_CONTENT_DIR_ENV]),
+        paymentJournal: paymentJournalFromEnv(process.env),
+        spendLedger: spendSetup.ledger as { acknowledgeAnswer?(input: { nonce: string }): Promise<boolean> },
+      });
       return { content: [{ type: "text" as const, text: JSON.stringify(enriched, null, 2) }] };
     } catch (error) {
+      dropPaymentAck(extra.requestId);
       return {
         content: [{ type: "text" as const, text: sanitizeToolError(error) }],
         isError: true,
@@ -950,6 +998,7 @@ server.tool(
 );
 
 const transport = new StdioServerTransport();
+installPaymentAckOnStdioTransport(transport);
   await server.connect(transport);
 }
 

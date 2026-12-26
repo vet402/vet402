@@ -24,6 +24,7 @@ import { AUTHORIZATION_USED_TOPIC, checkJournalRecord, HOLD_UNNAMED_MS, recordIs
 import { sellerBodyBytes } from "./seller-request.js";
 import { SpendLedgerRefusal, } from "./spend-ledger.js";
 import { SOLANA_MAINNET_NETWORK } from "./terms-match.js";
+import { waitBeforeReadingPaymentStores } from "./answer-ack-clearing.js";
 export { SpendLedgerRefusal };
 /** Public JSON-RPC endpoints of the chain operator, read only after a payment whose result is unclear. */
 export const DEFAULT_PAYMENT_RPC_URLS = {
@@ -182,6 +183,11 @@ async function checkSvmPayment(row, fetchFn) {
         return unread;
     }
 }
+function settledDetail(record) {
+    if (record?.answerPending === true)
+        return "journal_authorization_used:answer_not_delivered";
+    return "journal_authorization_used";
+}
 function isJournalRecord(v) {
     return recordIsWellFormed(v);
 }
@@ -205,6 +211,7 @@ export function forgetPayment(ctx) {
 }
 /** Looks at one earlier payment. Never signs, never reserves. */
 export async function readEarlierPayment(ctx) {
+    await waitBeforeReadingPaymentStores();
     const own = memoryKey(ctx);
     const alias = aliases.get(own);
     if (alias !== undefined && !live.has(own)) {
@@ -224,8 +231,9 @@ async function readRow(ctx, memory) {
         if (row.inFlight)
             return { ok: false, reason: "previous_payment_pending", detail: "in_progress", record: row.record };
         if (row.settled) {
-            if (!ctx.allowRepeatPayment)
-                return { ok: false, reason: "previous_payment_settled", detail: "journal_authorization_used", record: row.record };
+            if (!ctx.allowRepeatPayment) {
+                return { ok: false, reason: "previous_payment_settled", detail: settledDetail(row.record), record: row.record };
+            }
             live.delete(memory);
             return { ok: true, clearedExpired: false };
         }
@@ -261,8 +269,16 @@ async function readRow(ctx, memory) {
     if (record !== null && !ctx.named && Date.now() - Date.parse(record.recordedAt) > KEEP_MS && Number(record.validBefore) * 1000 < Date.now()) {
         return { ok: true, clearedExpired: false };
     }
-    if (record !== null && record.state === "paid" && record.delivered === true && !ctx.named)
+    if (record !== null &&
+        record.state === "paid" &&
+        record.delivered === true &&
+        record.answerPending !== true &&
+        !ctx.named) {
         return { ok: true, clearedExpired: false };
+    }
+    if (record !== null && record.state === "paid" && record.delivered === true && record.answerPending === true && !ctx.allowRepeatPayment) {
+        return { ok: false, reason: "previous_payment_settled", detail: settledDetail(record), record };
+    }
     const check = record === null ? { kind: "unverified", reason: "journal_record_invalid" }
         : await checkEvmPayment({ record, profile: ctx.profile, rpcUrl: ctx.rpcUrl, fetch: ctx.fetch });
     return judge(check, record, ctx, null);
@@ -274,7 +290,7 @@ function judge(check, record, ctx, svmDeadMs) {
         if (ctx.allowRepeatPayment)
             return { ok: true, clearedExpired: false };
         const seen = record === null || check.txHash === null ? record : { ...record, txHash: check.txHash };
-        return { ok: false, reason: "previous_payment_settled", detail: "journal_authorization_used", record: seen };
+        return { ok: false, reason: "previous_payment_settled", detail: settledDetail(seen), record: seen };
     }
     if (check.kind === "unexpired_unused")
         return { ok: false, reason: "previous_payment_pending", detail: "journal_authorization_unexpired", record };
@@ -547,13 +563,17 @@ export async function claimPayment(ctx) {
             }
         },
         complete: async (txHash) => {
-            await save({ state: "paid", delivered: true, ...(txHash === null ? {} : { txHash }) });
-            await finishLedgerRow(ctx, row, { kind: "settled", delivered: true });
-            if (ctx.named) {
-                row.inFlight = false;
-                row.settled = true;
-            }
-            else
+            const holdAck = ctx.holdUntilAcknowledged === true;
+            await save({
+                state: "paid",
+                delivered: true,
+                ...(holdAck ? { answerPending: true } : { answerPending: false }),
+                ...(txHash === null ? {} : { txHash }),
+            });
+            await finishLedgerRow(ctx, row, holdAck ? { kind: "settled", delivered: true, answerPending: true } : { kind: "settled", delivered: true });
+            row.inFlight = false;
+            row.settled = true;
+            if (!holdAck && !ctx.named)
                 live.delete(memoryKey(ctx));
         },
         hold: async ({ settled, txHash }) => {
@@ -666,6 +686,17 @@ export function findEarlierPayment(query) {
 }
 /** Not the key of any row in memory, so only the journal is read. */
 const NO_MEMORY = "";
+/** Clears in-process memory for a payment whose answer was acknowledged (by authorization nonce). */
+export function acknowledgeLiveByNonce(nonce) {
+    let cleared = false;
+    for (const [key, row] of live) {
+        if (row.record?.nonce !== nonce || row.record.answerPending !== true)
+            continue;
+        live.delete(key);
+        cleared = true;
+    }
+    return cleared;
+}
 function sameUrl(wanted) {
     const plain = (raw) => {
         const u = new URL(raw);

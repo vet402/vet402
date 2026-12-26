@@ -41,6 +41,8 @@ export type SafePayToolDeps = {
     paymentJournal?: unknown;
     spendLedger?: SpendLedger;
     additionalSpendReasonCodes?: string[];
+    /** Set only by MCP stdio handlers in index.ts when the installed SDK supports ack. */
+    holdUntilAcknowledged?: boolean;
 };
 export type SafePayToolOutput = {
     status: string;
@@ -72,4 +74,8 @@ export type SafePayToolOutput = {
     };
     approval_hold_facts?: Record<string, unknown>;
 };
+export declare function paymentNonceFromSdkResult(result: {
+    attempts: unknown[];
+    previousPayment?: unknown;
+}): string | null;
 export declare function runSafePayTool(input: SafePayToolInput, deps: SafePayToolDeps): Promise<SafePayToolOutput>;

@@ -1,13 +1,3 @@
-/**
- * Did the paid answer arrive? (safePay B1)
- *
- * "Delivered" means: an HTTP 2xx status, a body with at least one byte, and a Content-Type that
- * matches the type the seller declared in its 402. When the 402 also declares the shape of the
- * output (a JSON Schema), the body is checked against that shape and the answer goes in
- * `shapeMatches`. A shape that does not match does not change `delivered`.
- *
- * Pure functions. No network, no clock.
- */
 export type SafePayDelivery = {
     /** 2xx, a body, and a Content-Type that matches the declared type. */
     delivered: boolean;
@@ -26,6 +16,12 @@ export type DeclaredOutput = {
     /** Declared JSON Schema for the body. Null when the 402 declares none this SDK can read. */
     outputSchema: Record<string, unknown> | null;
 };
+/**
+ * JSON Schema wrappers ({type, example, …}) describe an example shape, not the paid answer shape.
+ * A wrapper names `type` and `example`, with `format` at most. A real body with the same two field names
+ * cannot be told apart from it, so that one is not verified either.
+ */
+export declare function isSchemaEnvelopeOnly(schema: Record<string, unknown>): boolean;
 /** Decode the base64 JSON of a `payment-required` header. Null when it does not parse. */
 export declare function decodePaymentRequired(raw: string | null): Record<string, unknown> | null;
 /**
@@ -33,9 +29,10 @@ export declare function decodePaymentRequired(raw: string | null): Record<string
  * x402 v2 puts the type on `resource.mimeType`. v1 puts it on each accept as `mimeType` and the
  * shape on `outputSchema.output`. The Bazaar extension can carry the shape on
  * `extensions.bazaar.schema.properties.output` or `extensions.bazaar.info.output.schema`.
- * `payTo` picks the accept that was paid when there is more than one.
+ * `payTo` picks the accept that was paid when there is more than one, and `network` picks it among
+ * accepts that share that payTo. When several still fit and they declare different outputs, none is used.
  */
-export declare function readDeclaredOutput(challenge: Record<string, unknown> | null, payTo?: string | null): DeclaredOutput;
+export declare function readDeclaredOutput(challenge: Record<string, unknown> | null, payTo?: string | null, network?: string | null): DeclaredOutput;
 /** True when the answer's Content-Type matches the declared type. `*` wildcards are honoured. */
 export declare function contentTypeMatches(declared: string | null, actual: string | null): boolean;
 /**

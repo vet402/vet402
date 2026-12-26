@@ -20,6 +20,7 @@ import { resolveMcpBearerApiKey } from "./api-client.js";
 import { releaseSessionSpend, sessionCapUsd, tryReserveSessionSpend } from "./policy-env.js";
 import {
   answerKind,
+  answerNotDeliveredSummary,
   DEFAULT_CONTENT_CHARS,
   MAX_CONTENT_BYTES,
   moneySummary,
@@ -103,6 +104,8 @@ export type SafePayToolDeps = {
   paymentJournal?: unknown;
   spendLedger?: SpendLedger;
   additionalSpendReasonCodes?: string[];
+  /** Set only by MCP stdio handlers in index.ts when the installed SDK supports ack. */
+  holdUntilAcknowledged?: boolean;
 };
 
 export type SafePayToolOutput = {
@@ -166,6 +169,18 @@ function earlierLookup(input: SafePayToolInput, deps: SafePayToolDeps): Paramete
 async function finishSafePayRefusal(output: SafePayToolOutput, lookup: ReturnType<typeof earlierLookup>): Promise<SafePayToolOutput> {
   if (output.paid || output.payment_state !== "not_paid") return output;
   return applyEarlierPayment({ ...output, signed: false }, lookup);
+}
+
+export function paymentNonceFromSdkResult(result: {
+  attempts: unknown[];
+  previousPayment?: unknown;
+}): string | null {
+  for (let i = result.attempts.length - 1; i >= 0; i -= 1) {
+    const nonce = (result.attempts[i] as { nonce?: unknown } | null)?.nonce;
+    if (typeof nonce === "string" && nonce.length > 0) return nonce;
+  }
+  const prev = result.previousPayment as { nonce?: unknown } | null | undefined;
+  return typeof prev?.nonce === "string" && prev.nonce.length > 0 ? prev.nonce : null;
 }
 
 export async function runSafePayTool(input: SafePayToolInput, deps: SafePayToolDeps): Promise<SafePayToolOutput> {
@@ -238,6 +253,7 @@ async function runSafePayToolCore(input: SafePayToolInput, deps: SafePayToolDeps
       ...(deps.paymentJournal ? { paymentJournal: deps.paymentJournal } : {}),
       ...(deps.spendLedger === undefined ? {} : { spendLedger: deps.spendLedger }),
       ...(input.allowRepeatPayment === true ? { allowRepeatPayment: true } : {}),
+      ...(deps.holdUntilAcknowledged === true ? { holdUntilAcknowledged: true as const } : {}),
     });
     spent = Math.min(maxUsd, Math.max(Number.isFinite(result.spentUsd) ? result.spentUsd : maxUsd, wallet.signedUsd() ?? maxUsd));
     const signed = result.attempts.some((a) => (a as { signed?: unknown } | null)?.signed === true);
@@ -268,10 +284,34 @@ async function runSafePayToolCore(input: SafePayToolInput, deps: SafePayToolDeps
       busyFiles,
       toolCapFieldName: "maxUsd",
     });
-    const lines = [
+    const urlForSummary = result.finalUrl ?? input.url;
+    const prevRecord = result.previousPayment as { answerSavedPath?: string } | null;
+    const prevSaved = typeof prevRecord?.answerSavedPath === "string" ? prevRecord.answerSavedPath : null;
+    const undelivered = result.reasonCodes.some((c) => String(c).includes("answer_not_delivered"));
+    const summaryLead =
       result.status === "no_payment_required"
         ? "The seller answered without asking for a payment."
-        : moneySummary({ state, answer, url: result.finalUrl ?? input.url, earlier: !signed, status: result.status, reasonCodes: result.reasonCodes }),
+        : undelivered && result.status === "already_paid"
+          ? answerNotDeliveredSummary(urlForSummary, prevSaved ?? content?.saved_to)
+          : moneySummary({
+              state,
+              answer,
+              url: urlForSummary,
+              earlier: !signed,
+              status: result.status,
+              reasonCodes: result.reasonCodes,
+            });
+    const responseOut =
+      prevSaved !== null && content !== null && content.saved_to === null
+        ? { ...content, saved_to: prevSaved }
+        : content;
+    const shapeNote =
+      (result.delivery as { shapeMatches?: boolean | null } | null)?.shapeMatches === false
+        ? "The answer arrived, but its shape differs from the one the seller declared. Read it before you use it."
+        : null;
+    const lines = [
+      summaryLead,
+      ...(shapeNote === null ? [] : [shapeNote]),
       `Signed ${spent} USD of ${maxUsd} USD in ${result.attempts.length} attempt(s).`,
       ...notes,
       ...spendExtra,
@@ -291,7 +331,7 @@ async function runSafePayToolCore(input: SafePayToolInput, deps: SafePayToolDeps
       refund_request: result.refundRequest,
       reason_codes: [...result.reasonCodes, ...(deps.additionalSpendReasonCodes ?? [])],
       previous_payment: result.previousPayment ?? null,
-      response: content,
+      response: responseOut,
       summary: lines.join(" "),
       ...(spendRule !== undefined ? { spend_rule: spendRule } : {}),
       ...(spendRuleCapUsd !== undefined ? { spend_rule_cap_usd: spendRuleCapUsd } : {}),

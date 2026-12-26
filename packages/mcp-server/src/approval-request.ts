@@ -568,9 +568,12 @@ export async function offerApprovalOnSpendRefusal(input: OfferApprovalInput): Pr
     };
   }
 
+  // The hold was written by this SDK, so the time it lasts is this SDK's.
+  const { APPROVAL_HOLD_TTL_MS } = await import("@vet402/sdk");
+  const holdUntil = new Date(input.nowMs + APPROVAL_HOLD_TTL_MS).toISOString();
   const timeoutMsg =
     response.kind === "timeout"
-      ? "The approval server did not answer in time. The hold remains in case an approval was created."
+      ? `The approval server did not answer in time. The same request stays on hold until ${holdUntil}. After that, call this tool again.`
       : "The approval server closed before a full answer arrived. The hold remains in case an approval was created.";
   return {
     approval: null,

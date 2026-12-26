@@ -22,6 +22,8 @@ import { assertAnswerLimits } from "./paid-answer.js";
 import { assertSellerRequest, readChallengeHeader } from "./seller-request.js";
 import { sameAddress } from "./terms-match.js";
 const USDC_UNITS = 1_000_000;
+/** Appended to `summary` on {@link PayResult} when vet402 answered `network_unmatched` (reason codes stay unchanged). */
+export const PAY_NETWORK_UNMATCHED_SUMMARY = "vet402 has a listing for this URL on another network, and none on the one you are paying on.";
 const WALLET_RE = /^0x[a-fA-F0-9]{40}$/;
 const AMOUNT_RE = /^[1-9][0-9]*$/;
 const PAYMENT_HEADERS = ["payment-signature", "x-payment"];
@@ -518,6 +520,7 @@ export async function pay(url, init, options) {
         ...(options.idempotencyKey === undefined ? {} : { idempotencyKey: options.idempotencyKey }),
         ...(options.paymentJournal === undefined ? {} : { paymentJournal: options.paymentJournal }),
         ...(options.allowRepeatPayment === undefined ? {} : { allowRepeatPayment: options.allowRepeatPayment }),
+        ...(options.holdUntilAcknowledged === undefined ? {} : { holdUntilAcknowledged: options.holdUntilAcknowledged }),
         ...(options.journalScope === undefined ? {} : { journalScope: options.journalScope }),
         ...(options.apiKey === undefined ? {} : { apiKey: options.apiKey }),
         ...(options.apiUrl === undefined ? {} : { apiUrl: options.apiUrl }),
@@ -528,11 +531,14 @@ export async function pay(url, init, options) {
         ...(options.findBuy === undefined ? {} : { findBuy: options.findBuy }),
     });
     const decision = result.decision;
+    const networkUnmatched = decision.decision !== null &&
+        decision.decision.network_unmatched === true;
     return {
         status: result.status,
         response: result.response ?? null,
         recommendation: typeof decision.decision?.recommendation === "string" ? decision.decision.recommendation : null,
         reasonCodes: decision.reason_codes,
+        ...(networkUnmatched && result.status === "refused" ? { summary: PAY_NETWORK_UNMATCHED_SUMMARY } : {}),
         signed: result.signed,
         txHash: result.txHash,
         receipt: result.receipt ?? null,

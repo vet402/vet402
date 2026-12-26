@@ -1,3 +1,4 @@
+import { readPaidAnswer } from "./paid-answer.js";
 /**
  * Seller-side L0 lint: one unpaid request to the seller URL. No payment, no call to vet402, no ledger write.
  * Mirrors observatory L0 probe rules closely enough for pre-deploy CI (packages/sdk seller CI).
@@ -219,18 +220,24 @@ async function probeSellerUrl(url, method, declare, fetchImpl, timeoutMs) {
         };
     }
     let bodyText = "";
+    let bodyTruncated = false;
     try {
-        bodyText = await response.text();
-    }
-    catch {
-        bodyText = "";
+        const lintTimeoutMs = timeoutMs > 0 ? timeoutMs : SELLER_LINT_TIMEOUT_MS;
+        const read = await readPaidAnswer(response, {
+            maxBytes: SELLER_LINT_BODY_CAP_BYTES,
+            timeoutMs: lintTimeoutMs,
+        });
+        bodyTruncated = read.reading === "too_large" || read.reading === "cut" || read.reading === "late";
+        try {
+            bodyText = await read.response.text();
+        }
+        catch {
+            bodyText = "";
+        }
     }
     finally {
         clearTimeout(timer);
     }
-    const bodyTruncated = Buffer.byteLength(bodyText, "utf8") > SELLER_LINT_BODY_CAP_BYTES;
-    if (bodyTruncated)
-        bodyText = bodyText.slice(0, SELLER_LINT_BODY_CAP_BYTES);
     if (response.status === 429) {
         return {
             verdict: "unverified",

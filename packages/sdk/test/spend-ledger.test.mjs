@@ -313,6 +313,24 @@ test("bigint sum does not use float for micro-dollars", () => {
   assert.equal(sumLedgerMicrosInDay(rows, NOW), 9007199254740993n);
 });
 
+test("settled delivered with answerPending blocks reserve on the same requestKey", () => {
+  const key = rk("undelivered-answer");
+  const ledger = emptySpendLedgerFile();
+  ledger.rows = [
+    row({
+      state: "settled",
+      requestKey: key,
+      delivered: true,
+      answerPending: true,
+      updatedAt: NOW - 1_000,
+      evm: { nonce: `0x${"a".repeat(64)}`, validAfter: "0", validBefore: "9999999999" },
+    }),
+  ];
+  const denied = reservePaymentOnLedger(ledger, reserveInput({ requestKey: key }));
+  assert.equal(denied.ok, false);
+  assert.equal(denied.refusal.code, "previous_payment_settled");
+});
+
 test("§10 high1 settled delivered false blocks repeat find-buy without quote", () => {
   const jobKey = rk("job-weather");
   const ledger = emptySpendLedgerFile();

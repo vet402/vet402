@@ -50,7 +50,18 @@ async function sign(answer: () => Response, options: Vet402BeforePaymentHookOpti
   }
 }
 
-const accept = (terms_match: boolean | null, reason_codes: string[] = []) => [{ pay_to: PAY_TO, terms_match, reason_codes }];
+const accept = (terms_match: boolean | null, reason_codes: string[] = []) => [
+  {
+    index: 0,
+    pay_to: PAY_TO,
+    network: CELO,
+    scheme: "exact",
+    asset: "0xcebA9300f2b948710d2653dD7B07f33A8B32118C",
+    amount: "1000",
+    terms_match,
+    reason_codes,
+  },
+];
 const verdict = (recommendation: string | null, accepts: unknown, over: object = {}) => () =>
   Response.json({ recommendation, reason_codes: [], accepts, ...over });
 
@@ -58,7 +69,8 @@ test("ALLOW and WARN with matching terms sign, after one presign read", async ()
   for (const word of ["ALLOW", "WARN"]) {
     const r = await sign(verdict(word, accept(true)));
     assert.equal(r.signed, 1, `${word}: ${r.stopped}`);
-    assert.deepEqual(r.asked, ["https://vet402.com/api/v1/check/presign"]);
+    // Since SDK 0.15.0 the hook names the chain the client selected.
+    assert.deepEqual(r.asked, ["https://vet402.com/api/v1/check/presign?network=eip155%3A42220"]);
   }
 });
 
@@ -148,13 +160,32 @@ test("price_unverified on the chosen option stops before signing, as the page sa
   assert.match(celo.CONNECT_CELO_STOPS, /price_unverified/);
 });
 
-test("with two rows for the same payTo, only the first decides, as the page says", async () => {
+test("with two rows for the same payTo, the chosen option decides, as the page says", async () => {
+  const usdcBase = "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913";
   const twoRows = [
-    { pay_to: PAY_TO, terms_match: true, reason_codes: [] },
-    { pay_to: PAY_TO, terms_match: false, reason_codes: ["price_above_declared"] },
+    {
+      index: 0,
+      pay_to: PAY_TO,
+      network: "eip155:8453",
+      scheme: "exact",
+      asset: usdcBase,
+      amount: "1000",
+      terms_match: false,
+      reason_codes: ["price_above_declared"],
+    },
+    {
+      index: 1,
+      pay_to: PAY_TO,
+      network: CELO,
+      scheme: "exact",
+      asset: "0xcebA9300f2b948710d2653dD7B07f33A8B32118C",
+      amount: "1000",
+      terms_match: true,
+      reason_codes: [],
+    },
   ];
   assert.equal((await sign(verdict("ALLOW", twoRows))).signed, 1);
-  assert.match(celo.CONNECT_CELO_STOPS, /checks the first of them only/);
+  assert.match(celo.CONNECT_CELO_STOPS, /checks the option your client chose/);
 });
 
 test("the keyless step strings are unchanged", () => {

@@ -114,6 +114,8 @@ export type GuardContext = {
     /** The caller named the job, so a payment that was made and answered still counts. */
     named: boolean;
     allowRepeatPayment: boolean;
+    /** When true, `complete` keeps the request held until {@link acknowledgePayment} clears `answerPending`. */
+    holdUntilAcknowledged?: boolean;
     spendLedger: SpendLedger | null;
     ledgerFacts: SpendLedgerGuardFacts | null;
 };
@@ -192,5 +194,7 @@ export type EarlierPaymentQuery = {
  * Say what this returns instead of "not paid". Never throws, never signs.
  */
 export declare function findEarlierPayment(query: EarlierPaymentQuery): Promise<EarlierPaymentReport>;
+/** Clears in-process memory for a payment whose answer was acknowledged (by authorization nonce). */
+export declare function acknowledgeLiveByNonce(nonce: string): boolean;
 /** For tests: forget every payment this process remembers. */
 export declare function resetPaymentGuardForTests(): void;

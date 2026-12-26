@@ -4,7 +4,9 @@
  * `vet402BeforePaymentHook` returns the function those clients call with the 402 they already
  * parsed. `vet402OnPaymentRequested` returns false when the same check says not to sign.
  * Both post the 402 to `/api/v1/check/presign`. BLOCK aborts. When the caller names the accept
- * it will sign, that accept aborts if `terms_match` is false. `vet402OnPaymentRequested` does not
+ * it will sign, the row is found by payTo plus every other field named (scheme, network, asset and
+ * amount). It aborts if `terms_match` is false, or if other rows were checked and that one is missing
+ * from the answer. `vet402OnPaymentRequested` does not
  * learn which accept the MCP client will sign: the client chooses after the hook returns, and the
  * choice can be a custom selector. The hook returns true for terms only when every accept has
  * `terms_match: true`. A mix is false. Accepts that are all unknown follow `onUnknown`. A read
@@ -12,6 +14,10 @@
  * payment package, and nothing is signed.
  */
 import { beforePayMessage, BEFORE_PAY_MESSAGE_MAX } from "./before-pay.js";
+import {
+  canonicalListingNetwork,
+  sameAddress,
+} from "./terms-match.js";
 import { vet402SkipsResourceLookup } from "./vet402-resource-check.js";
 import { clientIdentityHeaders } from "./user-agent.js";
 
@@ -33,12 +39,31 @@ export type Vet402BeforePaymentHookOptions = {
   signal?: AbortSignal;
 };
 
+export type Vet402BeforePaymentSelectedRequirements = {
+  payTo?: string | null;
+  network?: string | null;
+  scheme?: string | null;
+  asset?: string | null;
+  amount?: string | null;
+  maxAmountRequired?: string | null;
+};
+
 export type Vet402BeforePaymentContext = {
   paymentRequired?: unknown;
-  selectedRequirements?: { payTo?: string | null; network?: string | null } | null;
+  selectedRequirements?: Vet402BeforePaymentSelectedRequirements | null;
 };
 
 export type Vet402BeforePaymentDecision = { abort: true; reason: string };
+
+type OptionField = { kind: "missing" } | { kind: "value"; value: string } | { kind: "unreadable" };
+
+type ParsedOption = {
+  scheme: OptionField;
+  network: OptionField;
+  asset: OptionField;
+  amount: OptionField;
+  payTo: OptionField;
+};
 
 function isObject(v: unknown): v is Record<string, unknown> {
   return typeof v === "object" && v !== null && !Array.isArray(v);
@@ -77,21 +102,96 @@ function acceptsOf(body: Record<string, unknown>): Record<string, unknown>[] {
   return Array.isArray(body.accepts) ? body.accepts.filter(isObject) : [];
 }
 
-function rowFor(accepts: Record<string, unknown>[], payTo: string | null | undefined): Record<string, unknown> | null {
-  if (!payTo) return null;
-  const want = payTo.toLowerCase();
-  return (
-    accepts.find((row) => {
-      const payee = row.pay_to;
-      if (typeof payee !== "string") return false;
-      return payee === payTo || (want.startsWith("0x") && payee.toLowerCase() === want);
-    }) ?? null
-  );
+function evmHex(value: string): boolean {
+  return /^0x[a-fA-F0-9]+$/i.test(value);
+}
+
+function addressEqual(a: string, b: string): boolean {
+  if (evmHex(a) && evmHex(b)) return sameAddress(a, b);
+  return a === b;
+}
+
+function readStringField(raw: Record<string, unknown>, ...keys: string[]): OptionField {
+  for (const key of keys) {
+    if (!Object.hasOwn(raw, key)) continue;
+    const v = raw[key];
+    if (v === null || v === undefined) return { kind: "missing" };
+    if (typeof v !== "string") return { kind: "unreadable" };
+    return { kind: "value", value: v };
+  }
+  return { kind: "missing" };
+}
+
+/** Normalize a presign row or the caller's selection to comparable payment fields. */
+function optionOf(raw: unknown): ParsedOption | "unreadable" {
+  if (!isObject(raw)) return "unreadable";
+  const payTo = readStringField(raw, "payTo", "pay_to");
+  const scheme = readStringField(raw, "scheme");
+  let network = readStringField(raw, "network");
+  if (network.kind === "value") {
+    const trimmed = network.value.trim();
+    network = trimmed === "" ? { kind: "missing" } : { kind: "value", value: canonicalListingNetwork(trimmed) };
+  }
+  const asset = readStringField(raw, "asset");
+  let amount = readStringField(raw, "amount");
+  if (amount.kind === "missing") amount = readStringField(raw, "maxAmountRequired");
+  return { scheme, network, asset, amount, payTo };
+}
+
+function selectionHasUnreadable(want: ParsedOption): boolean {
+  return [want.scheme, want.network, want.asset, want.amount, want.payTo].some((f) => f.kind === "unreadable");
+}
+
+function compareNamedField(want: OptionField, row: OptionField, addresses: boolean): boolean {
+  if (want.kind === "missing") return true;
+  if (want.kind === "unreadable" || row.kind === "unreadable" || row.kind === "missing") return false;
+  if (addresses) return addressEqual(want.value, row.value);
+  return want.value === row.value;
+}
+
+function optionsMatch(want: ParsedOption, row: ParsedOption): boolean {
+  if (selectionHasUnreadable(want)) return false;
+  if (want.payTo.kind !== "value" || row.payTo.kind !== "value") return false;
+  if (!addressEqual(want.payTo.value, row.payTo.value)) return false;
+  if (!compareNamedField(want.scheme, row.scheme, false)) return false;
+  if (!compareNamedField(want.network, row.network, false)) return false;
+  if (!compareNamedField(want.asset, row.asset, true)) return false;
+  return compareNamedField(want.amount, row.amount, false);
+}
+
+function decisionFromRows(rows: Record<string, unknown>[]): Vet402BeforePaymentDecision | undefined | "continue" {
+  if (rows.length === 0) return "continue";
+  if (rows.some((row) => row.terms_match === false)) {
+    const bad = rows.find((row) => row.terms_match === false);
+    return { abort: true, reason: termsMessage(firstCode(bad?.reason_codes, "terms_mismatch")) };
+  }
+  return rows.every((row) => row.terms_match === true) ? undefined : "continue";
+}
+
+function decideSelectedRows(
+  accepts: Record<string, unknown>[],
+  selected: unknown,
+  onUnknown: Vet402PaymentPolicy,
+): Vet402BeforePaymentDecision | undefined | "continue" {
+  const want = optionOf(selected);
+  if (want === "unreadable" || selectionHasUnreadable(want)) {
+    const decided = accepts.some((row) => row.terms_match === true || row.terms_match === false);
+    return decided ? { abort: true, reason: termsMessage("selected_option_not_checked") } : "continue";
+  }
+  const rows = accepts.filter((row) => {
+    const parsed = optionOf(row);
+    return parsed !== "unreadable" && optionsMatch(want, parsed);
+  });
+  const found = decisionFromRows(rows);
+  if (found !== "continue") return found;
+  if (rows.length > 0 && onUnknown === "allow") return "continue";
+  const decided = accepts.some((row) => row.terms_match === true || row.terms_match === false);
+  return decided ? { abort: true, reason: termsMessage("selected_option_not_checked") } : "continue";
 }
 
 function decide(
   body: Record<string, unknown>,
-  payTo: string | null | undefined,
+  selected: Vet402BeforePaymentSelectedRequirements | null | undefined,
   onUnknown: Vet402PaymentPolicy,
   onLookupError: Vet402PaymentPolicy,
 ): Vet402BeforePaymentDecision | undefined {
@@ -99,16 +199,19 @@ function decide(
     return { abort: true, reason: beforePayMessage("BLOCK", firstCode(body.reason_codes, "block")) };
   }
   const accepts = acceptsOf(body);
-  const selected = rowFor(accepts, payTo);
-  if (selected?.terms_match === false) {
-    return { abort: true, reason: termsMessage(firstCode(selected.reason_codes, "terms_mismatch")) };
-  }
-  if (!payTo && accepts.length > 0 && !accepts.every((row) => row.terms_match === true)) {
+  if (selected !== undefined && selected !== null) {
+    const picked = decideSelectedRows(accepts, selected, onUnknown);
+    if (picked !== "continue") return picked;
+  } else if (accepts.length > 0 && !accepts.every((row) => row.terms_match === true)) {
     const decided = accepts.some((row) => row.terms_match === true || row.terms_match === false);
     if (decided) {
       const mismatched = accepts.find((row) => row.terms_match === false);
       return { abort: true, reason: termsMessage(firstCode(mismatched?.reason_codes, "terms_mismatch")) };
     }
+  }
+  if (body.network_unmatched === true) {
+    if (onUnknown === "refuse") return { abort: true, reason: unknownMessage(firstCode(body.reason_codes, "network_unmatched")) };
+    return undefined;
   }
   if (body.not_in_catalog === true) {
     if (onUnknown === "refuse") return { abort: true, reason: unknownMessage(firstCode(body.reason_codes, "resource_uncatalogued")) };
@@ -137,7 +240,6 @@ export function vet402BeforePaymentHook(
     const paymentRequired = ctx.paymentRequired;
     const url = resourceUrlOf(paymentRequired);
     if (url !== null && vet402SkipsResourceLookup(url, apiBase)) return undefined;
-    const presignUrl = `${apiBase}/check/presign`;
     const headers: Record<string, string> = {
       "content-type": "application/json",
       accept: "application/json",
@@ -146,11 +248,14 @@ export function vet402BeforePaymentHook(
     };
     const networkRaw = ctx.selectedRequirements?.network;
     const selectedNetwork =
-      apiKey && typeof networkRaw === "string" && networkRaw.trim() !== "" ? networkRaw.trim() : undefined;
+      typeof networkRaw === "string" && networkRaw.trim() !== "" ? networkRaw.trim() : undefined;
+    const presignUrl =
+      selectedNetwork === undefined
+        ? `${apiBase}/check/presign`
+        : `${apiBase}/check/presign?${new URLSearchParams({ network: selectedNetwork }).toString()}`;
     const payload =
       url === null ? { challenge: paymentRequired } : { challenge: paymentRequired, url };
-    const body =
-      selectedNetwork === undefined ? payload : { ...payload, selected_network: selectedNetwork };
+    const body = payload;
     let response: Response;
     try {
       response = await fetchImpl(presignUrl, {
@@ -164,6 +269,13 @@ export function vet402BeforePaymentHook(
       if (options.signal?.aborted) throw options.signal.reason ?? error;
       if (onLookupError === "refuse") return { abort: true, reason: beforePayMessage("unavailable", "evidence_unavailable") };
       return undefined;
+    }
+    if (response.status === 400 && selectedNetwork !== undefined) {
+      // A chain vet402 does not read: it has no record for this payment, so onUnknown decides.
+      const refused: unknown = await response.json().catch(() => null);
+      if (isObject(refused) && refused.error === "invalid_network") {
+        return onUnknown === "refuse" ? { abort: true, reason: unknownMessage("invalid_network") } : undefined;
+      }
     }
     if (!response.ok) {
       if (onLookupError === "refuse") return { abort: true, reason: beforePayMessage("unavailable", "evidence_unavailable") };
@@ -181,7 +293,7 @@ export function vet402BeforePaymentHook(
       if (onLookupError === "refuse") return { abort: true, reason: beforePayMessage("unavailable", "evidence_unavailable") };
       return undefined;
     }
-    return decide(parsed, ctx.selectedRequirements?.payTo, onUnknown, onLookupError);
+    return decide(parsed, ctx.selectedRequirements, onUnknown, onLookupError);
   };
 }
 

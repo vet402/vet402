@@ -55,7 +55,7 @@ const KNOWN_USDC_6 = {
     "eip155:42220": "0xceba9300f2b948710d2653dd7b07f33a8b32118c",
     "eip155:43114": "0xb97ef9ef8734c71904d8002f8b6bc66dd9c48a6e",
     "eip155:5042": "0x3600000000000000000000000000000000000000",
-    "stellar:pubnet": "CCW67TSZV3SSS2HXMBQ5JFGCKJNXKZM7UQUWUZPUTHXSTZLEO7SJMI75",
+    // Stellar USDC is not held to 6 on-chain decimals the way EVM USDC is; comparing a 7-digit 402 to a 6-digit ledger would lie.
     "solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp": "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v",
 };
 export function isKnownUsdc6(network, asset) {
@@ -156,6 +156,9 @@ export function matchDeclaredPayTerms(decision, accept, profile, requireVet402Al
             (typeof vtRaw.asset !== "string" || sameAddress(accept.asset, vtRaw.asset)) &&
             decimalsKnown;
         if (sameRail) {
+            // Same chain and same asset: both amounts are in that asset's own unit. Stellar is the exception (see KNOWN_USDC_6).
+            if (accept.network.startsWith("stellar:"))
+                return ["price_unverified"];
             if (BigInt(accept.amount) > BigInt(amount))
                 return ["price_above_declared"];
         }
@@ -176,6 +179,17 @@ export function matchDeclaredPayTerms(decision, accept, profile, requireVet402Al
         return payeeErr;
     return ["price_unverified"];
 }
+/** CAIP-2 ids and published slugs for listing networks (shared by normalizeAccept and presign hooks). */
+export function canonicalListingNetwork(network) {
+    if (network === "base")
+        return TERMS_BASE_NETWORK;
+    if (network === "base-sepolia")
+        return "eip155:84532";
+    // v1 Solana slug (same as production `x402-payer.ts` normalizeAccept).
+    if (network === "solana")
+        return SOLANA_MAINNET_NETWORK;
+    return network;
+}
 /**
  * v1 の綴りを v2 の形へ揃える。実在する v1 の壁は `network: "base"` と
  * `maxAmountRequired` を使う（本番 `x402-payer.ts` の normalizeAccept と同じ規則）。
@@ -194,13 +208,7 @@ export function normalizeAccept(raw) {
         return null;
     if (typeof rec.scheme !== "string" || typeof rec.asset !== "string")
         return null;
-    const network = rec.network === "base" ? TERMS_BASE_NETWORK
-        : rec.network === "base-sepolia" ? "eip155:84532"
-            // v1 の Solana スラグ（本番 `x402-payer.ts` の normalizeAccept と同じ）。v1 の壁は Solana では払わない
-            // （SVM の選別が x402 v2 を要求する）が、「何を提示されたか」は正規形で残す。
-            : rec.network === "solana" ? SOLANA_MAINNET_NETWORK
-                : typeof rec.network === "string" ? rec.network
-                    : "";
+    const network = typeof rec.network === "string" ? canonicalListingNetwork(rec.network) : "";
     return {
         scheme: rec.scheme,
         network,

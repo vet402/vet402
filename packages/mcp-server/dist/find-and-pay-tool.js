@@ -237,6 +237,7 @@ export async function runFindAndPayTool(input, deps) {
             spendLedger: ledger,
             sessionSpend,
             ...(input.quoteId !== undefined ? { quoteId: input.quoteId } : {}),
+            ...(deps.holdUntilAcknowledged === true ? { holdUntilAcknowledged: true } : {}),
         });
         const walletSigned = wallet.signedUsd();
         signedUsdForReturn =

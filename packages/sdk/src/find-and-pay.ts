@@ -21,6 +21,7 @@
  * `maxCandidates` is how many rows may be tried. Defaults are 1 USD and 2 rows.
  */
 import { DEFAULT_API_URL } from "./index.js";
+import { usdToMicrosFloor } from "./find-buy-ceiling.js";
 import { DEFAULT_MAX_PER_TX_USD, spendJobKeySha256 } from "./pay-or-refuse.js";
 import type { SpendLedger } from "./spend-ledger.js";
 import { DEFAULT_SAFE_PAY_CHECK_TIMEOUT_MS, safePay, type SafePayAttempt, type SafePayOptions, type SafePayResult } from "./safe-pay.js";
@@ -178,14 +179,6 @@ function isObject(v: unknown): v is Record<string, unknown> {
   return typeof v === "object" && v !== null && !Array.isArray(v);
 }
 
-/** The largest whole number of micro-USD that still fits under `usd`. Same rule as `safePay`. */
-function usdToMicrosFloor(usd: number): number {
-  let m = Math.floor(usd * USDC_UNITS);
-  while ((m + 1) / USDC_UNITS <= usd) m += 1;
-  while (m > 0 && m / USDC_UNITS > usd) m -= 1;
-  return m;
-}
-
 /** https URL with the fragment removed, so a second copy of the same row is not paid. */
 function candidateKey(raw: string): string | null {
   let parsed: URL;
@@ -238,7 +231,9 @@ function validate(options: FindAndPayOptions): { maxMicros: number; maxCandidate
   if (!Number.isInteger(checkTimeoutMs) || checkTimeoutMs < 1 || checkTimeoutMs > 2_147_483_647) {
     throw new Error("invalid_check_timeout_ms: pass an integer from 1 through 2147483647");
   }
-  return { maxMicros: usdToMicrosFloor(maxUsd), maxCandidates, checkTimeoutMs };
+  const capMicros = usdToMicrosFloor(maxUsd);
+  if (capMicros === null) throw new Error("invalid_max_usd: pass a positive number");
+  return { maxMicros: Number(capMicros), maxCandidates, checkTimeoutMs };
 }
 
 function blank(status: FindAndPayStatus, reasonCodes: string[]): FindAndPayResult {

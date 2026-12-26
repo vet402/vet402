@@ -122,6 +122,8 @@ const SURFACES: Surface[] = [
       "inputShapeHash",
       // 2026-12-24.2: この掲載に L0 が無く、同じ URL の別の掲載の読み取りを使った時の1文。それ以外は null。
       "l0_sibling_reading_note",
+      // 2026-12-26: network で名指しされたチェーンに出品が無い 200 だけが持つ（SDK 0.15.0 が読む）。
+      "network_unmatched",
     ],
     pendingImpl: {
       "packages/sdk/src/index.ts": {

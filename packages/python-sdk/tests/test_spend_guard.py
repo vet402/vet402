@@ -128,6 +128,17 @@ def test_max_per_tx_denies_without_burning_lookup_quota(make_client) -> None:
     assert recorder.requests == []  # local deny skips the API call
 
 
+def test_daily_budget_micros_100_payments_of_001(make_client) -> None:
+    client, _ = make_client(lambda request: httpx.Response(200, json=make_payee_score()))
+    guard = client.create_spend_guard(daily_budget_usd=1, max_per_tx_usd=1)
+    for i in range(100):
+        decision = guard.evaluate(PAYEE, 0.01)
+        assert decision.allow is True, f"payment {i + 1}"
+    blocked = guard.evaluate(PAYEE, 0.01)
+    assert blocked.allow is False
+    assert "daily_budget_exceeded" in blocked.reasons
+
+
 def test_daily_budget_exceeded_denies_and_counter_persists(make_client) -> None:
     client, _ = make_client(
         lambda request: httpx.Response(200, json=make_payee_score())

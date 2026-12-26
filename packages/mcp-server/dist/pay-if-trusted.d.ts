@@ -186,6 +186,8 @@ export type PayIfTrustedInput = {
     svmPayerAddress?: string | null;
     /** 前の支払いが中身なしで済んでいる時に、もう一度買う。 */
     allowRepeatPayment?: boolean;
+    /** MCP stdio 入口だけが true を渡す。直接呼ぶ試験・組み込みは既定どおり繰り返し払える。 */
+    holdUntilAcknowledged?: boolean;
     /** Shared spend ledger (both payment tools use the same instance). */
     spendLedger?: SpendLedger;
     /** For spend-rule refusal summaries (which ceiling stopped). */

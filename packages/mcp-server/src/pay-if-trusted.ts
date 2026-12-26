@@ -243,6 +243,8 @@ export type PayIfTrustedInput = {
   svmPayerAddress?: string | null;
   /** 前の支払いが中身なしで済んでいる時に、もう一度買う。 */
   allowRepeatPayment?: boolean;
+  /** MCP stdio 入口だけが true を渡す。直接呼ぶ試験・組み込みは既定どおり繰り返し払える。 */
+  holdUntilAcknowledged?: boolean;
   /** Shared spend ledger (both payment tools use the same instance). */
   spendLedger?: SpendLedger;
   /** For spend-rule refusal summaries (which ceiling stopped). */
@@ -527,10 +529,13 @@ async function payIfTrustedCore(input: PayIfTrustedInput, notes: string[]): Prom
       const hostKnown = (body as { host_known?: unknown } | null)?.host_known;
       const hostSellers = (body as { host_sellers?: unknown } | null)?.host_sellers;
       if (hostKnown === true) {
+        const sellers =
+          typeof hostSellers === "number" && Number.isInteger(hostSellers) && hostSellers > 0 ? hostSellers : 1;
+        const who = sellers === 1 ? "one seller" : `${sellers} sellers`;
         return refuse(
           measure(body),
           ["resource_unresolved_host_known", "evidence_unavailable"],
-          "The decision answered 404, but vet402 has a live listing from one seller on this URL's host, so it may be another spelling of a listed URL. " +
+          `The decision answered 404, but vet402 has live listings from ${who} on this URL's host, so it may be another spelling of a listed URL. ` +
             "Not treated as an unlisted seller. Resolve the URL with /api/v1/resolve and pay the listed URL.",
         );
       } else if (hostKnown !== false || !resourceUnlisted) {
@@ -662,7 +667,7 @@ async function payIfTrustedCore(input: PayIfTrustedInput, notes: string[]): Prom
   let paid: Awaited<ReturnType<typeof import("@vet402/sdk").payOrRefuse>>;
   try {
   const { payOrRefuse } = await import("@vet402/sdk");
-  paid = await payOrRefuse({
+  const payOrRefuseInput = {
     payee: input.payee,
     resource,
     amountUsd: input.amountUsd,
@@ -675,6 +680,7 @@ async function payIfTrustedCore(input: PayIfTrustedInput, notes: string[]): Prom
     ...(input.paymentJournal === undefined ? {} : { paymentJournal: input.paymentJournal }),
     ...(input.allowRepeatPayment === true ? { allowRepeatPayment: true } : {}),
     ...(input.spendLedger === undefined ? {} : { spendLedger: input.spendLedger }),
+    ...(input.holdUntilAcknowledged === true ? { holdUntilAcknowledged: true as const } : {}),
     maxResponseBytes: MAX_CONTENT_BYTES,
     responseBodyTimeoutMs: READ_LIMIT_MS,
     // 1.8 で正規化した id（凍結中の SDK が生の URL から作る id を使わせない）。
@@ -690,7 +696,8 @@ async function payIfTrustedCore(input: PayIfTrustedInput, notes: string[]): Prom
         ? { evidence: { ...input.policy.evidence, ...(input.graphApiKey ? { graphApiKey: input.graphApiKey } : {}) } }
         : {}),
     },
-  });
+  } as unknown as Parameters<typeof payOrRefuse>[0];
+  paid = await payOrRefuse(payOrRefuseInput);
   } catch (error) {
     if (wallet.signed()) {
       // SDK は署名の後に投げない。それでも投げた時は、お金が動いたかもしれないので、上限に数える結果として返す。

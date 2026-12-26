@@ -54,6 +54,8 @@ const ROW_ALLOWED = new Set([
     "evm",
     "svm",
     "delivered",
+    "answerPending",
+    "answerSavedPath",
     "sent",
     "approvalUrl",
     "approvalExpiresAt",
@@ -220,6 +222,10 @@ export function validateSpendLedgerRow(raw) {
         return null;
     if (raw.delivered !== undefined && raw.delivered !== null && typeof raw.delivered !== "boolean")
         return null;
+    if (raw.answerPending !== undefined && typeof raw.answerPending !== "boolean")
+        return null;
+    if (raw.answerSavedPath !== undefined && typeof raw.answerSavedPath !== "string")
+        return null;
     if (raw.sent !== undefined && typeof raw.sent !== "boolean")
         return null;
     if (raw.approvalUrl !== undefined && typeof raw.approvalUrl !== "string")
@@ -260,6 +266,8 @@ export function validateSpendLedgerRow(raw) {
         svm: raw.svm === undefined ? null : svm,
         txHash: (raw.txHash ?? null),
         delivered: raw.delivered === undefined ? null : raw.delivered,
+        ...(raw.answerPending !== undefined ? { answerPending: raw.answerPending } : {}),
+        ...(raw.answerSavedPath !== undefined ? { answerSavedPath: raw.answerSavedPath } : {}),
         tool: (raw.tool ?? null),
         ...(raw.sent !== undefined ? { sent: raw.sent } : {}),
         ...(raw.approvalUrl !== undefined ? { approvalUrl: raw.approvalUrl } : {}),
@@ -460,6 +468,9 @@ export function isSpendRowPending(row, nowMs) {
     if (row.state === "settled" && row.delivered === false) {
         return inRollingDay(row.at, nowMs) || inRollingDay(row.updatedAt, nowMs);
     }
+    if (row.state === "settled" && row.delivered === true && row.answerPending === true) {
+        return inRollingDay(row.at, nowMs) || inRollingDay(row.updatedAt, nowMs);
+    }
     return false;
 }
 function keysForCollision(row) {
@@ -468,6 +479,9 @@ function keysForCollision(row) {
 }
 export function pendingCollisionRefusalCode(collision, allowRepeatPayment) {
     if (collision.state === "settled" && collision.delivered === false && !allowRepeatPayment) {
+        return "previous_payment_settled";
+    }
+    if (collision.state === "settled" && collision.delivered === true && collision.answerPending === true && !allowRepeatPayment) {
         return "previous_payment_settled";
     }
     return "previous_payment_pending";
@@ -791,6 +805,26 @@ export function finishPaymentIfUnchangedOnLedger(ledger, input) {
     }
     return finishPaymentOnLedger(ledger, input);
 }
+export function acknowledgeAnswerOnLedger(ledger, nonce, nowMs) {
+    const index = ledger.rows.findIndex((row) => row.evm !== null && row.evm.nonce === nonce && row.answerPending === true);
+    if (index < 0)
+        return { ok: false, refusal: new SpendLedgerRefusal("spend_ledger_unreadable") };
+    const row = ledger.rows[index];
+    const next = { ...row, answerPending: false, updatedAt: nowMs };
+    const rows = [...ledger.rows];
+    rows[index] = next;
+    return { ok: true, ledger: { ...ledger, rows } };
+}
+export function recordAnswerSavedPathOnLedger(ledger, nonce, path, nowMs) {
+    const index = ledger.rows.findIndex((row) => row.evm !== null && row.evm.nonce === nonce && row.answerPending === true);
+    if (index < 0)
+        return { ok: false, refusal: new SpendLedgerRefusal("spend_ledger_unreadable") };
+    const row = ledger.rows[index];
+    const next = { ...row, answerSavedPath: path, updatedAt: nowMs };
+    const rows = [...ledger.rows];
+    rows[index] = next;
+    return { ok: true, ledger: { ...ledger, rows } };
+}
 export function finishPaymentOnLedger(ledger, input) {
     const index = ledger.rows.findIndex((r) => r.id === input.rowId);
     if (index < 0)
@@ -816,6 +850,11 @@ export function finishPaymentOnLedger(ledger, input) {
             ...row,
             state: "settled",
             delivered: input.outcome.delivered,
+            ...(input.outcome.answerPending === true
+                ? { answerPending: true }
+                : input.outcome.answerPending === false
+                    ? { answerPending: false }
+                    : {}),
             updatedAt: input.nowMs,
         };
     }

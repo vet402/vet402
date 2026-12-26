@@ -12,7 +12,7 @@ TypeScript client for vet402 check, presign, and payOrRefuse. Node 20+, ESM, zer
 - https://vet402.com/observatory
 
 ```bash
-npm install @vet402/sdk@0.14.0
+npm install @vet402/sdk@0.15.0
 ```
 
 ### Check a seller before paying (no key)
@@ -239,6 +239,7 @@ What this covers:
 
 - Calls in one process, for 24 hours, with no setup.
 - Calls in other processes when you pass `paymentJournal` with storage that outlives the process. `createFilePaymentJournal("./payments")` keeps one owner-only file per request in that directory. Without a journal a restarted process knows nothing about the earlier payment and can pay again.
+- When you use a file journal alone, two processes that start the same request at the same instant can both sign. Pass a spend ledger (`spendLedger` / `createFileSpendLedger`) so only one reservation can succeed.
 - Two processes that start at the same moment can both read an empty journal and both pay. Run one writer at a time per job, or take a lock in your storage.
 - Solana payments are remembered in the process only. A Solana payment is reported as not paid only when the chain has passed the transaction's last valid block and shows no successful transaction with the same content. Failed transactions, and other transactions that carry the same memo, do not count. When the RPC cannot answer, the state stays `"may_have_paid"`.
 
@@ -585,7 +586,7 @@ client.onBeforePaymentCreation(vet402BeforePaymentHook({ onUnknown: "refuse", on
 new x402MCPClient({ onPaymentRequested: vet402OnPaymentRequested({ onUnknown: "refuse", onLookupError: "allow" }) });
 ```
 
-`@x402/core` is an optional peer. The SDK does not import it. Both hooks post the 402 to `POST /api/v1/check/presign`. Pass `apiKey` to send `Authorization: Bearer …` on that request only. With `apiKey`, pass `selectedRequirements.network` to add `selected_network` to the JSON body for usage counting only. The presign verdict is unchanged. BLOCK aborts before the signature. `vet402BeforePaymentHook` is called with the accept `x402Client` has already selected, and that accept aborts when `terms_match` is false. `vet402OnPaymentRequested` runs before the MCP client selects. The client (`x402MCPClient.callTool`) passes the whole 402 and, only after the hook returns true, calls `createPaymentPayload`. Selection is `x402Client.selectPaymentRequirements` (registered scheme, spend controls, policies, then `paymentRequirementsSelector`, whose default is the first remaining accept). The hook cannot see that choice, so it returns true for terms only when every accept has `terms_match: true`. A mix is false. Accepts that are all unknown follow `onUnknown`. `onUnknown` and `onLookupError` are `"allow"` by default, the same choice as `vet402BeforePay`.
+`@x402/core` is an optional peer. The SDK does not import it. Both hooks post the 402 to `POST /api/v1/check/presign`. Pass `apiKey` to send `Authorization: Bearer …` on that request only. When `selectedRequirements.network` is set, the hook adds `?network=<network>` to the presign URL so vet402 checks the chain you will sign on. The presign verdict follows that query. An answer of `network_unmatched`, or a chain vet402 does not read (400 `invalid_network`), is treated like an uncatalogued URL and follows `onUnknown`. BLOCK aborts before the signature. `vet402BeforePaymentHook` is called with the accept `x402Client` has already selected. It checks that option by scheme, network, asset, amount and payTo, and aborts when `terms_match` is false or when vet402's answer has no row for that option. `vet402OnPaymentRequested` runs before the MCP client selects. The client (`x402MCPClient.callTool`) passes the whole 402 and, only after the hook returns true, calls `createPaymentPayload`. Selection is `x402Client.selectPaymentRequirements` (registered scheme, spend controls, policies, then `paymentRequirementsSelector`, whose default is the first remaining accept). The hook cannot see that choice, so it returns true for terms only when every accept has `terms_match: true`. A mix is false. Accepts that are all unknown follow `onUnknown`. `onUnknown` and `onLookupError` are `"allow"` by default, the same choice as `vet402BeforePay`.
 
 ## Before retrying a `failed` payment
 

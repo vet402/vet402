@@ -41,6 +41,8 @@ export type FindAndPayToolDeps = {
   loadSdk?: () => Promise<Record<string, unknown>>;
   fetch?: typeof fetch;
   additionalSpendReasonCodes?: string[];
+  /** Set only by MCP stdio handlers in index.ts when the installed SDK supports ack. */
+  holdUntilAcknowledged?: boolean;
 };
 
 export type FindAndPayNextAction =
@@ -412,6 +414,7 @@ export async function runFindAndPayTool(input: FindAndPayToolInput, deps: FindAn
       spendLedger: ledger,
       sessionSpend,
       ...(input.quoteId !== undefined ? { quoteId: input.quoteId } : {}),
+      ...(deps.holdUntilAcknowledged === true ? { holdUntilAcknowledged: true as const } : {}),
     });
     const walletSigned = wallet.signedUsd();
     signedUsdForReturn =

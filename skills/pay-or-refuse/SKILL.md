@@ -242,7 +242,7 @@ a verifier that re-reads the chain may say "settled".
 Install as a Claude Code plugin from a clone of the repository (the manifest is
 `.claude-plugin/plugin.json`; it registers this skill, and the MCP server `vet402` from the
 `.claude-plugin/mcp.json`). The server's `dist/` is committed, but its `node_modules` are not, and
-`@vet402/sdk` is declared as `^0.14.0` and resolved by this repo's lockfile to the local
+`@vet402/sdk` is declared as `^0.15.0` and resolved by this repo's lockfile to the local
 `packages/sdk` — so install in the same order as the root `SKILL.md`'s **Build order** before
 starting Claude Code:
 

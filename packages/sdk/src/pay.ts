@@ -33,6 +33,10 @@ import { assertSellerRequest, readChallengeHeader, type SellerRequestBody } from
 import { sameAddress } from "./terms-match.js";
 
 const USDC_UNITS = 1_000_000;
+
+/** Appended to `summary` on {@link PayResult} when vet402 answered `network_unmatched` (reason codes stay unchanged). */
+export const PAY_NETWORK_UNMATCHED_SUMMARY =
+  "vet402 has a listing for this URL on another network, and none on the one you are paying on.";
 const WALLET_RE = /^0x[a-fA-F0-9]{40}$/;
 const AMOUNT_RE = /^[1-9][0-9]*$/;
 const PAYMENT_HEADERS = ["payment-signature", "x-payment"] as const;
@@ -103,6 +107,7 @@ export type PayOptions = {
    * for every purchase after the first.
    */
   allowRepeatPayment?: boolean;
+  holdUntilAcknowledged?: boolean;
   /** Used by safePay to name the journal it writes itself. */
   journalScope?: object;
   /** Optional shared spend ledger (see `createFileSpendLedger`). */
@@ -148,6 +153,8 @@ export type PayResult = {
   /** Pinned 402 accept when the seller was read before a refusal. */
   x402_accept?: { network: string; amount: string; payTo: string; asset: string };
   approval_hold_facts?: import("./spend-ledger.js").ApprovalHoldInput;
+  /** Extra English context when vet402 had no listing on the paying network. */
+  summary?: string;
 };
 
 type Offer = { payTo: string; amountUsd: number; amount: string; network: string; asset: string };
@@ -608,6 +615,7 @@ export async function pay(url: string | URL, init: RequestInit | undefined, opti
     ...(options.idempotencyKey === undefined ? {} : { idempotencyKey: options.idempotencyKey }),
     ...(options.paymentJournal === undefined ? {} : { paymentJournal: options.paymentJournal }),
     ...(options.allowRepeatPayment === undefined ? {} : { allowRepeatPayment: options.allowRepeatPayment }),
+    ...(options.holdUntilAcknowledged === undefined ? {} : { holdUntilAcknowledged: options.holdUntilAcknowledged }),
     ...(options.journalScope === undefined ? {} : { journalScope: options.journalScope }),
     ...(options.apiKey === undefined ? {} : { apiKey: options.apiKey }),
     ...(options.apiUrl === undefined ? {} : { apiUrl: options.apiUrl }),
@@ -619,11 +627,15 @@ export async function pay(url: string | URL, init: RequestInit | undefined, opti
   });
 
   const decision = result.decision;
+  const networkUnmatched =
+    decision.decision !== null &&
+    (decision.decision as { network_unmatched?: unknown }).network_unmatched === true;
   return {
     status: result.status,
     response: result.response ?? null,
     recommendation: typeof decision.decision?.recommendation === "string" ? decision.decision.recommendation : null,
     reasonCodes: decision.reason_codes,
+    ...(networkUnmatched && result.status === "refused" ? { summary: PAY_NETWORK_UNMATCHED_SUMMARY } : {}),
     signed: result.signed,
     txHash: result.txHash,
     receipt: result.receipt ?? null,

@@ -49,7 +49,8 @@ The hosted endpoint has its own read-only tools. `check_x402_seller` and
 | `safe_pay_plan` | The plan `safe_pay` would follow for one x402 URL, without a key: vet402's verdict, the payee and price vet402 last saw delivered, the alternatives with whether their input shape equals this listing's, and the USD cap. Your own wallet signs. Read-only, no API key |
 
 The hosted endpoint does not pay and holds no signer. `pay_if_trusted` and `safe_pay` stay
-in this stdio package only. Limits: 120 requests per minute per IP, plus 30 per
+in this stdio package only. Payments you approve in the browser are signed by you. They do not count toward the daily limit for unattended payments.
+Limits: 120 requests per minute per IP, plus 30 per
 minute for `find_x402_sellers` and 30 per minute for `check_my_x402_endpoint`.
 `check_payment_proof` shares 20 requests a minute per IP with `POST /api/v1/payment-proof`. `check_8004_agent` shares 30 requests a minute per IP with `GET /api/v1/erc8004/check`. `check_github_repo` takes 6 requests a minute per IP. The OpenAPI spec documents the hosted server as `/api/mcp`.
 
@@ -119,12 +120,12 @@ five score and attest tools answer `missing_api_key`. To use all ten, get a key 
 Paying needs one more library next to the server. With npx, use these arguments and add `VOUCH_PAYER_PRIVATE_KEY` to `env`:
 
 ```json
-"args": ["-y", "-p", "viem", "-p", "@vet402/mcp-server@0.4.0", "vet402-mcp"]
+"args": ["-y", "-p", "viem", "-p", "@vet402/mcp-server@0.5.0", "vet402-mcp"]
 ```
 
-The version is named because earlier ones pay without returning the whole answer.
+The version is named because the payment behavior differs by version. 0.5.0 waits until the tool result has been sent before it marks the answer as delivered, and does not sign the same request again until then. With `allow_repeat_payment: true` it still signs again on purpose, once the earlier payment finished or can no longer settle. Versions before 0.4.0 pay without returning the whole answer.
 
-For a Solana payee, add `"-p", "@solana/web3.js"` in the same way. With a global install, run `npm install -g @vet402/mcp-server@0.4.0 viem`.
+For a Solana payee, add `"-p", "@solana/web3.js"` in the same way. With a global install, run `npm install -g @vet402/mcp-server@0.5.0 viem`.
 
 ## Setup — Cursor
 
@@ -159,7 +160,8 @@ A `serverInfo` line comes back on stdout. The package also installs a
 
 | Variable | Default | Description |
 |---|---|---|
-| `VOUCH_API_KEY` | — | Optional since 2026-09-07: `check_resource_decision` and `pay_if_trusted` read `/decision` key-less (10/min per IP, then 429 `rate_limited`). The score and attest tools still need one (the API answers `missing_api_key`). [Create one here](https://vet402.com/dashboard/keys). |
+| `VET402_API_KEY` | — | API key for vet402 (preferred name). When set, it overrides `VOUCH_API_KEY` for the same value. |
+| `VOUCH_API_KEY` | — | Older name for the same key. Optional since 2026-09-07: `check_resource_decision` and `pay_if_trusted` read `/decision` key-less (10/min per IP, then 429 `rate_limited`). The score and attest tools still need one (the API answers `missing_api_key`). [Create one here](https://vet402.com/dashboard/keys). |
 | `VOUCH_API_URL` | `https://vet402.com/api/v1` | API base URL. Override only to point at another deployment. |
 | `VOUCH_SOLANA_PAYER_SECRET_KEY` | — | Solana payer for `pay_if_trusted` when `payee` is a base58 address (2026-09-15). `solana-keygen` JSON array or base64 of the 64-byte secret key. Needs `SOLANA_RPC_URL` and `@solana/web3.js` installed next to the server; without them a base58 payee refuses with `payer_not_configured`. The Base payer (`VOUCH_PAYER_PRIVATE_KEY`) is never used for a Solana payee, or the reverse. Never commit or print a real value. |
 | `SOLANA_RPC_URL` | — | Solana RPC the payer reads one `getLatestBlockhash` from, only after an `ALLOW` (2026-09-15). |

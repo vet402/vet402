@@ -8,12 +8,37 @@
  *
  * Pure functions. No network, no clock.
  */
+import { canonicalListingNetwork, sameAddress } from "./terms-match.js";
 function isObject(v) {
     return typeof v === "object" && v !== null && !Array.isArray(v);
 }
 const SCHEMA_KEYS = ["type", "properties", "items", "required", "enum"];
 function looksLikeJsonSchema(v) {
     return isObject(v) && SCHEMA_KEYS.some((k) => Object.hasOwn(v, k));
+}
+const ENVELOPE_PROPERTY_NAMES = new Set(["type", "example", "format"]);
+/**
+ * JSON Schema wrappers ({type, example, …}) describe an example shape, not the paid answer shape.
+ * A wrapper names `type` and `example`, with `format` at most. A real body with the same two field names
+ * cannot be told apart from it, so that one is not verified either.
+ */
+export function isSchemaEnvelopeOnly(schema) {
+    if (!looksLikeJsonSchema(schema))
+        return false;
+    const props = schema.properties;
+    if (!isObject(props))
+        return false;
+    const names = Object.keys(props);
+    if (!names.every((n) => ENVELOPE_PROPERTY_NAMES.has(n)))
+        return false;
+    if (!Object.hasOwn(props, "type") || !Object.hasOwn(props, "example"))
+        return false;
+    return !Array.isArray(schema.required) || schema.required.every((k) => typeof k === "string" && ENVELOPE_PROPERTY_NAMES.has(k));
+}
+function outputSchemaForDelivery(schema) {
+    if (schema === null)
+        return null;
+    return isSchemaEnvelopeOnly(schema) ? null : schema;
 }
 /** Decode the base64 JSON of a `payment-required` header. Null when it does not parse. */
 export function decodePaymentRequired(raw) {
@@ -28,19 +53,50 @@ export function decodePaymentRequired(raw) {
         return null;
     }
 }
+function samePayee(a, b) {
+    if (typeof a !== "string")
+        return false;
+    return /^0x/i.test(a) && /^0x/i.test(b) ? sameAddress(a, b) : a === b;
+}
+function rowNetwork(a) {
+    return typeof a.network === "string" ? canonicalListingNetwork(a.network) : null;
+}
+function paidAccept(accepts, payTo, network) {
+    const netCanon = network === null ? null : canonicalListingNetwork(network);
+    let fits;
+    if (payTo === null) {
+        fits = accepts;
+        if (netCanon !== null)
+            fits = accepts.filter((a) => rowNetwork(a) === netCanon);
+    }
+    else {
+        const samePayTo = accepts.filter((a) => samePayee(a.payTo, payTo));
+        if (netCanon !== null) {
+            const onNetwork = samePayTo.filter((a) => rowNetwork(a) === netCanon);
+            fits = onNetwork.length > 0 ? onNetwork : samePayTo;
+        }
+        else {
+            fits = samePayTo.length > 0 ? samePayTo : accepts;
+        }
+    }
+    if (fits.length === 0)
+        return undefined;
+    const declared = (a) => JSON.stringify([a.mimeType ?? null, a.outputSchema ?? null]);
+    return fits.every((a) => declared(a) === declared(fits[0])) ? fits[0] : undefined;
+}
 /**
  * Read the declared media type and output shape from a decoded 402.
  * x402 v2 puts the type on `resource.mimeType`. v1 puts it on each accept as `mimeType` and the
  * shape on `outputSchema.output`. The Bazaar extension can carry the shape on
  * `extensions.bazaar.schema.properties.output` or `extensions.bazaar.info.output.schema`.
- * `payTo` picks the accept that was paid when there is more than one.
+ * `payTo` picks the accept that was paid when there is more than one, and `network` picks it among
+ * accepts that share that payTo. When several still fit and they declare different outputs, none is used.
  */
-export function readDeclaredOutput(challenge, payTo = null) {
+export function readDeclaredOutput(challenge, payTo = null, network = null) {
     if (challenge === null)
         return { mimeType: null, outputSchema: null };
     const accepts = Array.isArray(challenge.accepts) ? challenge.accepts.filter(isObject) : [];
-    const paid = (payTo === null ? undefined : accepts.find((a) => typeof a.payTo === "string" && a.payTo.toLowerCase() === payTo.toLowerCase())) ??
-        accepts[0];
+    const paid = paidAccept(accepts, payTo, network);
     let mimeType = null;
     const resource = challenge.resource;
     if (isObject(resource) && typeof resource.mimeType === "string" && resource.mimeType.trim() !== "")
@@ -50,18 +106,18 @@ export function readDeclaredOutput(challenge, payTo = null) {
     let outputSchema = null;
     const v1 = paid && isObject(paid.outputSchema) ? paid.outputSchema.output : undefined;
     if (looksLikeJsonSchema(v1))
-        outputSchema = v1;
+        outputSchema = outputSchemaForDelivery(v1);
     const ext = isObject(challenge.extensions) ? challenge.extensions : null;
     const bazaar = ext && isObject(ext.bazaar) ? ext.bazaar : null;
     if (outputSchema === null && bazaar) {
         const schema = isObject(bazaar.schema) ? bazaar.schema : null;
         const fromSchema = schema && isObject(schema.properties) ? schema.properties.output : undefined;
         if (looksLikeJsonSchema(fromSchema))
-            outputSchema = fromSchema;
+            outputSchema = outputSchemaForDelivery(fromSchema);
         const info = isObject(bazaar.info) ? bazaar.info : null;
         const out = info && isObject(info.output) ? info.output : null;
         if (outputSchema === null && out && looksLikeJsonSchema(out.schema))
-            outputSchema = out.schema;
+            outputSchema = outputSchemaForDelivery(out.schema);
     }
     return { mimeType, outputSchema };
 }

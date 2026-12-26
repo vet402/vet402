@@ -18,6 +18,11 @@ Drop-in x402 transaction gate for Express, Next.js, and Hono. Fail-closed by def
 > downstream) is now the explicit opt-out `policy: "block-only"`; custom
 > `blockOn`/`warnOn` banding requires `policy: "custom"`.
 
+The `allow-only` policy above applies to the Express, Next.js, and Hono route
+gates in this package. The `withVet402` facilitator wrapper is separate: its
+default `mode: "observe"` does not stop payments, and `mode: "enforce"` refuses
+only `BLOCK` unless you change `blockOn`.
+
 This is the productized form of the `facilitator-gate` and `x402-trust-gate`
 reference adapters. The x402 payment gate stays your beacon; this middleware
 reads Vouch before it settles.
@@ -26,7 +31,7 @@ reads Vouch before it settles.
 npm install @vet402/middleware
 ```
 
-The gate reads a wallet or payee score from vet402, which needs an API key. Get a free key at [vet402.com/signup](https://vet402.com/signup) (Free includes 3,000 lookups a month) and export it as `VOUCH_API_KEY`. Without a key, creating the gate throws `missing_api_key` before any request is made.
+The gate reads a wallet or payee score from vet402, which needs an API key. Get a free key at [vet402.com/signup](https://vet402.com/signup) (Free includes 3,000 lookups a month) and export it as `VET402_API_KEY` (`VOUCH_API_KEY` is the older name and still works). Without a key, creating the gate throws `missing_api_key` before any request is made.
 
 > **Which default do you have?** Check with `npm ls @vet402/middleware`.
 > **0.1.0** ships the old lenient default (a `WARN` passes downstream) and has

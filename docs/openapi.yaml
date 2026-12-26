@@ -12046,6 +12046,11 @@ components:
             (method, query and body field names, types, required, keys sorted). Compare it
             with inputShapeHash on each alternative. null for role=payee or when the listing
             declares no readable input or no query/body field.
+        network_unmatched:
+          type: boolean
+          description: >-
+            Present and true only when network named a chain on which this URL has no listing.
+            recommendation is null. Omitted on every other answer.
     CallerPolicy:
       type: object
       description: >-

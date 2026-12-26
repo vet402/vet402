@@ -144,6 +144,13 @@ export {
   type EarlierPaymentReport,
   type PaymentState,
 } from "./payment-guard.js";
+export {
+  acknowledgePayment,
+  recordAnswerSavedPath,
+  type AcknowledgePaymentInput,
+  type RecordAnswerSavedPathInput,
+} from "./acknowledge-payment.js";
+export { beginAnswerAckClearing, waitBeforeReadingPaymentStores } from "./answer-ack-clearing.js";
 export { type SellerRequestBody } from "./seller-request.js";
 export {
   createMemoryPaymentJournal,
@@ -713,6 +720,8 @@ export type DecisionResult = {
   }[];
   /** sha256 of the checked listing's input shape alone (since 2026-12-06, SAFE_PAY A2). null for role=payee and for listings with no readable input. Older servers omit the key. */
   inputShapeHash?: string | null;
+  /** True when the URL has listings on other networks but none on the network named in the query. */
+  network_unmatched?: boolean;
 };
 
 /**
