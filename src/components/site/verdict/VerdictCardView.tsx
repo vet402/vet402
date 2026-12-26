@@ -1,6 +1,6 @@
 import type { ReactNode } from "react";
 import { VerdictShapeMark } from "@/components/site/VerdictShapeMark";
-import { evidenceLine, lastDeliveredLabel, type VerdictCardData } from "@/lib/verdict/card-data";
+import { deliveredCallsLabel, evidenceLine, lastDeliveredLabel, type VerdictCardData } from "@/lib/verdict/card-data";
 import { purchaseEvidenceLine } from "@/lib/verdict/purchase-evidence";
 import type { BeforePaySnippet } from "@/lib/find/snippets";
 import { MonochromeLayerMark } from "./MonochromeLayerMark";
@@ -49,10 +49,7 @@ export function VerdictCardView({
   showListing?: boolean;
 }) {
   const rec = data.recommendation;
-  const deliveredLine =
-    data.paidAttempts !== null && data.delivered !== null
-      ? `${data.delivered}/${data.paidAttempts} paid calls, last ${data.windowDays ?? 30} days`
-      : "No paid test yet";
+  const deliveredLine = deliveredCallsLabel(data);
 
   return (
     <section className="w-full border border-hair bg-ground p-3 sm:p-4" aria-label="Verdict card" data-testid="verdict-card">
@@ -117,6 +114,8 @@ export function VerdictCardView({
               </a>
             ) : data.lastDeliveredAt ? (
               <span className="font-sans">In the purchase record below</span>
+            ) : data.awaitingConfirmation > 0 ? (
+              "Awaiting confirmation"
             ) : (
               "None"
             )}

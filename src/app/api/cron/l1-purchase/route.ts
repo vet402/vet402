@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { authorizeCron } from "@/lib/cron/auth";
 // 2026-09-29 会計監査 7 周目（低）: acquireLease は取得の例外で「取れた」を返す。取れたと確かめられたときだけ走る。
 import { acquireLeaseFailClosed } from "@/lib/cron/lease-fail-closed";
+import { resolveL1PurchaseLane } from "@/lib/observatory/l1-purchase-lane";
 import { runL1Batch } from "@/lib/observatory/l1-runner";
 import { logServerErrorSafe } from "@/lib/util/log-safe";
 import { exportDisallowedMethodHandlers, headFromGet } from "@/lib/api/method-not-allowed";
@@ -12,11 +13,17 @@ import { exportDisallowedMethodHandlers, headFromGet } from "@/lib/api/method-no
 // endpoints not purchased in the last 6 days and stops at the budget line.
 // Dark-launch safe: with OBSERVATORY_L1_ENABLED unset or the wallet key
 // absent, the batch refuses before any network traffic (tested).
+// 2026-12-26 ownchain-turn: ?lane=own_chain で own_chain 枠だけを買う専用回（普段の回と同じ lease）。
 export const maxDuration = 300;
 
 export async function GET(request: NextRequest) {
   if (!authorizeCron(request)) {
     return NextResponse.json({ error: "forbidden" }, { status: 403 });
+  }
+
+  const laneMode = resolveL1PurchaseLane(request.nextUrl.searchParams);
+  if (laneMode === "invalid") {
+    return NextResponse.json({ ok: false, error: "invalid_lane" }, { status: 400 });
   }
 
   // 2026-08-24 監査: バッチ全体の排他。予約SQLは単一文で原子的なので日次上限
@@ -37,7 +44,7 @@ export async function GET(request: NextRequest) {
   }
 
   try {
-    const summary = await runL1Batch();
+    const summary = await runL1Batch(laneMode === "own_chain" ? { onlyOwnChain: true } : {});
     return NextResponse.json({ ok: true, ...summary });
   } catch (error) {
     logServerErrorSafe("cron.l1-purchase", error);

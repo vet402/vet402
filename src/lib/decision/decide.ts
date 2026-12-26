@@ -273,7 +273,16 @@ export function buildDecision(input: BuildInput): DecisionResult {
     // 配る直前に 1 回だけ検査する（源を名乗らない行・合算した行を外へ出さない）。
     assertEvidenceContract(evidence);
     const l1_basis = l1BasisOf(f, options);
-    const evidence_age = evidenceAgeOf(l1_basis, { reason_codes: d.reason_codes });
+    const timeline = options.l1Timeline;
+    const evidence_age = evidenceAgeOf(
+      l1_basis,
+      { reason_codes: d.reason_codes },
+      {
+        in_window: timeline?.awaiting_confirmation_in_window ?? 0,
+        since_last_delivery: timeline?.awaiting_confirmation_since_last_delivery ?? 0,
+        newest_at: timeline?.newest_awaiting_confirmation_at ?? null,
+      },
+    );
     const reasons = explainReasons({
       codes: d.reason_codes,
       role: "payer",
