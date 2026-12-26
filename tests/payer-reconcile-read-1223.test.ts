@@ -45,6 +45,7 @@ const NOW = new Date("2026-12-23T14:30:00.000Z");
 const WINDOW_TO = new Date(NOW.getTime() - 24 * HOUR);
 const WINDOW_FROM = new Date(WINDOW_TO.getTime() - 48 * HOUR);
 const noOwn: OwnWalletContext = { byNetwork: new Map() };
+const emptyReconcileHistory = async () => ({ ok: true as const, items: [] });
 const B58 = "123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz";
 
 /** 88 桁の base58 の署名を番号から作る。 */
@@ -282,6 +283,8 @@ async function runBacklog(opts: {
   process.env[env] = "http://127.0.0.1:9";
   try {
     const result = await runPayerReconcile({
+      loadHistory: emptyReconcileHistory,
+
       now: NOW,
       deadlineAt: opts.deadlineAt ?? Date.now() + 60_000,
       persistRun: async () => {},
@@ -633,6 +636,8 @@ async function runBigWallet(opts: { bookmark: Date; budgetMs: number; txMs: numb
         return inner(u as string, init);
       }) as typeof fetch;
       return runPayerReconcile({
+        loadHistory: emptyReconcileHistory,
+
         now: NOW,
         deadlineAt: Date.now() + opts.budgetMs,
         persistRun: async () => {},
@@ -695,6 +700,8 @@ test("2 区切り目の読みが締切まで答えなくても、1 区切り目�
   let reads = 0;
   try {
     const r = await runPayerReconcile({
+      loadHistory: emptyReconcileHistory,
+
       now: NOW,
       deadlineAt: Date.now() + 500,
       persistRun: async () => {},
@@ -728,6 +735,8 @@ test("同じチェーンの先の払い手が時間を使い切っても、後�
   process.env.BNB_RPC_URL = "http://127.0.0.1:9";
   try {
     const r = await runPayerReconcile({
+      loadHistory: emptyReconcileHistory,
+
       now: NOW,
       deadlineAt: Date.now() + 1_200,
       persistRun: async () => {},

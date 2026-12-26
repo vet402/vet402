@@ -22,6 +22,8 @@ import { SOLANA_MAINNET_CAIP2 } from "@/lib/observatory/sol402-payer";
 import { ROBINHOOD_CAIP2 } from "@/lib/observatory/evm-lane-ingest";
 import { VET402_ROBINHOOD_L1_PAYER } from "@/lib/kpi/own-payers";
 
+const emptyReconcileHistory = async () => ({ ok: true as const, items: [] });
+
 const SOL = SOLANA_MAINNET_CAIP2;
 // 本番は SOLANA_RPC_URL があり Solana を照合する（無いと not_configured）。読み手は偽物なので値は使わない。
 process.env.SOLANA_RPC_URL ||= "https://solana-rpc.test.invalid";
@@ -108,6 +110,8 @@ test("externalLedgerDays: UTC の窓に前後 1 日を足す", () => {
 test("9VaAP… の送金で vet402-solana の台帳にあるものは未記録にならない（records 由来・売り手 500 とも）", async () => {
   const { fetchImpl, urls } = fakeFetch(FILES);
   const result = await runPayerReconcile({
+    loadHistory: emptyReconcileHistory,
+
     now: NOW,
     loadRecoverLateLastSuccess: async () => RECOVER,
     persistRun: async () => {},
@@ -136,6 +140,8 @@ test("9VaAP… の送金でどちらの台帳にも無いものは未記録に�
   const alerts: string[] = [];
   const { fetchImpl } = fakeFetch(FILES);
   const result = await runPayerReconcile({
+    loadHistory: emptyReconcileHistory,
+
     now: NOW,
     loadRecoverLateLastSuccess: async () => RECOVER,
     persistRun: async () => {},
@@ -161,6 +167,8 @@ test("9VaAP… の送金でどちらの台帳にも無いものは未記録に�
 test("34CM…（vouch の払い手）の照合は今までどおり: 別の台帳を読まず、DB に無ければ未記録", async () => {
   const { fetchImpl, urls } = fakeFetch(FILES);
   const result = await runPayerReconcile({
+    loadHistory: emptyReconcileHistory,
+
     now: NOW,
     loadRecoverLateLastSuccess: async () => RECOVER,
     persistRun: async () => {},
@@ -189,6 +197,8 @@ test("別の台帳が読めない（HTTP 500）→ unavailable・ok false（未�
   const unavailable: string[] = [];
   const { fetchImpl } = fakeFetch(FILES, { "solana-2026-12-04.json": 500 });
   const result = await runPayerReconcile({
+    loadHistory: emptyReconcileHistory,
+
     now: NOW,
     loadRecoverLateLastSuccess: async () => RECOVER,
     persistRun: async () => {},

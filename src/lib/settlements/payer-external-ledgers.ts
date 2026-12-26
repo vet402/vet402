@@ -176,17 +176,30 @@ async function loadRobinhoodRootsTxHashes(
 }
 
 /** 窓を覆う remeasure の各日を読み、tx の集合を返す。1 日でも読めなければ ok: false。 */
+export type ExternalLedgerDayCache = Map<string, Set<string>>;
+
+function dayCacheKey(ledger: PayerExternalLedger, date: string): string {
+  return `${ledger.ledger}:${ledger.chain}:${date}`;
+}
+
 export async function loadExternalLedgerTxHashes(
   ledger: PayerExternalLedger,
   window: { from: Date; to: Date },
-  opts: { deadlineAt: number; fetchImpl?: ExternalLedgerFetch },
+  opts: { deadlineAt: number; fetchImpl?: ExternalLedgerFetch; dayCache?: ExternalLedgerDayCache },
 ): Promise<ExternalLedgerLoad> {
   if (ledger.ledger === VET402_DELIVERY_ROBINHOOD_LEDGER) return loadRobinhoodRootsTxHashes(ledger, opts);
   const doFetch = opts.fetchImpl ?? defaultFetch;
   const days = externalLedgerDays(window.from, window.to);
   const txHashes = new Set<string>();
   const missingDays: string[] = [];
+  const dayCache = opts.dayCache;
   for (const date of days) {
+    const cacheKey = dayCache ? dayCacheKey(ledger, date) : null;
+    const cached = cacheKey ? dayCache!.get(cacheKey) : undefined;
+    if (cached) {
+      for (const tx of cached) txHashes.add(tx);
+      continue;
+    }
     const remaining = opts.deadlineAt - Date.now();
     if (remaining <= 0) return { ok: false, ledger: ledger.ledger, detail: `budget before ${date}` };
     const url = `${ledger.baseUrl}/${ledger.chain}-${date}.json`;
@@ -199,6 +212,7 @@ export async function loadExternalLedgerTxHashes(
       status = res.status;
       if (status === 404) {
         missingDays.push(date);
+        if (cacheKey) dayCache!.set(cacheKey, new Set());
         continue;
       }
       if (status !== 200) return { ok: false, ledger: ledger.ledger, detail: `${date}: HTTP ${status}` };
@@ -210,7 +224,13 @@ export async function loadExternalLedgerTxHashes(
     const parsed = remeasureDayTxs(body, ledger, date);
     if (!parsed.ok) return { ok: false, ledger: ledger.ledger, detail: parsed.detail };
     const solana = ledger.network.startsWith("solana:");
-    for (const tx of parsed.txs) txHashes.add(solana ? tx : tx.toLowerCase());
+    const dayTxs = new Set<string>();
+    for (const tx of parsed.txs) {
+      const norm = solana ? tx : tx.toLowerCase();
+      txHashes.add(norm);
+      dayTxs.add(norm);
+    }
+    if (cacheKey) dayCache!.set(cacheKey, dayTxs);
   }
   return { ok: true, ledger: ledger.ledger, txHashes, days, missingDays };
 }
