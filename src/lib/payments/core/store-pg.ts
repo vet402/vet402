@@ -321,6 +321,18 @@ export function createPgPaymentStore(db: Exec): PaymentStore {
       return last;
     },
 
+    async proPaymentInFlight(accountId) {
+      return count(
+        await db.execute(sql`
+          SELECT count(*) AS n FROM payment_authorizations
+          WHERE product = 'pro_usdc' AND binding_kind = 'account' AND binding_value = ${accountId}
+            AND (
+              state IN ('settling', 'pending')
+              OR (state = 'settled' AND fulfilled_at IS NULL)
+            )`),
+      ) > 0;
+    },
+
     // proRowNeedsChainRead と同じ。第三者の着金を拾うため、放送前に断った行も読む。
     listProRowsToResolve: (limit) =>
       many(sql`

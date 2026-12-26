@@ -638,7 +638,7 @@ export async function usdcBlockedByLivingStripeSubscription(params: {
   reader: StripeGuardReader | null;
   customerId: string | null;
 }): Promise<UsdcStripeGuardResult> {
-  if (!params.reader || !params.customerId) return { blocked: false };
+  if (!params.reader || !params.customerId) return { blocked: true, kind: "unreadable" };
   try {
     const subs = await listAllSubscriptions(params.reader, params.customerId);
     if (subs.some((s) => subscriptionIsLiving(s.status))) {

@@ -32,6 +32,8 @@ export type BillingCheckoutDeps = {
   reader?: () => StripeGuardReader;
   changePlan?: typeof changeSubscriptionPlan;
   loadAccount?: typeof getAccountById;
+  /** ① USDC が動いているか。本番は PaymentStore.proPaymentInFlight を渡す。 */
+  proPaymentInFlight?: (accountId: string) => Promise<boolean>;
 };
 
 function planRefusal(
@@ -161,6 +163,17 @@ export async function handleBillingCheckout(request: NextRequest, deps: BillingC
         );
       }
       return NextResponse.json({ error: opened.error }, { status: opened.status });
+    }
+
+    if (deps.proPaymentInFlight && (await deps.proPaymentInFlight(account.id))) {
+      await closeQuietly(deps, opened.customerId, [opened.sessionId]);
+      return NextResponse.json(
+        {
+          error: "usdc_payment_in_progress",
+          detail: dashboardErrorMessage("usdc_payment_in_progress"),
+        },
+        { status: 409 },
+      );
     }
 
     // 画面を作る間に USDC の期間が付いたかもしれない。渡す直前に読み直し、付いていれば閉じて断る。

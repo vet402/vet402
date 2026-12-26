@@ -12,11 +12,13 @@ const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
 const GUARD = "src/lib/billing/subscription-guard.ts";
 const CORE = "src/lib/billing/pro-usdc-core.ts";
 const KEYLESS = "src/lib/billing/pro-keyless-core.ts";
+const SEND_GATE = "src/lib/billing/pro-send-gate.ts";
+const UNCHARGED = "src/lib/billing/pro-uncharged.ts";
 const SWEEP = "src/lib/billing/pro-open-sweep.ts";
 const WEBHOOK = "src/app/api/billing/webhook/route.ts";
 const CHECKOUT = "src/lib/billing/checkout-handler.ts";
 
-const UNIT_TESTS = ["tests/billing-once.test.ts"];
+const UNIT_TESTS = ["tests/billing-once.test.ts", "tests/billing-once-interleave.test.ts"];
 if (process.env.TEST_DATABASE_URL) {
   UNIT_TESTS.push("tests/billing-once.pg.test.ts");
 }
@@ -40,14 +42,14 @@ const MUTATIONS = [
   {
     id: "B03",
     what: "USDC settle 前の expire を外す",
-    file: CORE,
-    find: "  if (deps.expireStripeCheckouts && account.stripeCustomerId) {",
-    replace: "  if (false && deps.expireStripeCheckouts && account.stripeCustomerId) { /* MUTANT */",
+    file: SEND_GATE,
+    find: "  if (account.stripeCustomerId) {\n    try {\n      await params.readers.expireStripeCheckouts(account.stripeCustomerId);",
+    replace: "  if (false && account.stripeCustomerId) { /* MUTANT */\n    try {\n      await params.readers.expireStripeCheckouts(account.stripeCustomerId);",
   },
   {
     id: "B04",
     what: "Stripe が読めない時に USDC を進める",
-    file: CORE,
+    file: SEND_GATE,
     find: '  if (outcome.blocked && outcome.kind === "unreadable") {',
     replace: '  if (false && outcome.blocked && outcome.kind === "unreadable") { /* MUTANT */',
   },
@@ -135,10 +137,10 @@ const MUTATIONS = [
   },
   {
     id: "B15",
-    what: "鍵なし Pro の新しい署名で Stripe の関門を外す",
+    what: "鍵なし Pro の新しい署名で Stripe の先読みを外す",
     file: KEYLESS,
-    find: "    const stripeGate = await cardSideRefusal(c, known);\n",
-    replace: "    const stripeGate = null as NextResponse | null; /* MUTANT */\n    c.cardSideClear = true;\n",
+    find: "      const stripeGate = await preflightCardRefusal({\n",
+    replace: "      const stripeGate = null; /* MUTANT */\n      if (false) await preflightCardRefusal({\n",
   },
   {
     id: "B16",
@@ -253,22 +255,22 @@ const MUTATIONS = [
     id: "B32",
     what: "鍵つき: 断る前に行を読み直さない",
     file: CORE,
-    find: "    return raced ? continueRow(c, intake, raced) : settleGate;",
-    replace: "    return settleGate; /* MUTANT */",
+    find: "    if (raced) return continueRow(c, intake, raced);\n    return withUncharged(c, intake.key, intake, settleGate);",
+    replace: "    return withUncharged(c, intake.key, intake, settleGate); /* MUTANT */",
   },
   {
     id: "B33",
     what: "鍵なし: 断る前に行を読み直さない",
     file: KEYLESS,
-    find: "      return raced ? continueRow(c, intake, raced) : stripeGate;",
-    replace: "      return stripeGate; /* MUTANT */",
+    find: "        if (raced) return continueRow(c, intake, raced);\n        return withUnchargedKeyless(c, intake, stripeGate);",
+    replace: "        return withUnchargedKeyless(c, intake, stripeGate); /* MUTANT */",
   },
   {
     id: "B34",
     what: "USDC の 402 で断る時に画面を閉じない",
-    file: CORE,
-    find: "    if (account.stripeCustomerId) await c.deps.expireStripeCheckouts?.(account.stripeCustomerId).catch(() => undefined);",
-    replace: "    /* MUTANT */",
+    file: SEND_GATE,
+    find: "  if (account.stripeCustomerId) {\n    try {\n      await readers.expireStripeCheckouts(account.stripeCustomerId);",
+    replace: "  if (false && account.stripeCustomerId) { /* MUTANT */\n    try {\n      await readers.expireStripeCheckouts(account.stripeCustomerId);",
   },
   {
     id: "B35",
@@ -370,73 +372,73 @@ const MUTATIONS = [
   },
   {
     id: "B49",
-    file: "src/lib/billing/pro-usdc-core.ts",
-    find: "    const refused = await cardSideRefusal(c);\n",
-    replace: "    const refused = null;\n",
-    what: "鍵つきの送り直しがカード側を読まない",
+    file: CORE,
+    find: "  const gateBlock = await openSendGate({\n",
+    replace: "  const gateBlock = null; /* MUTANT */\n  if (false) await openSendGate({\n",
+    what: "鍵つきの送り直しが関所を通らない",
   },
   {
     id: "B50",
-    file: "src/lib/billing/pro-keyless-core.ts",
-    find: "    const refused = await cardSideRefusal(c, accountId);\n",
-    replace: "    const refused = null;\n",
-    what: "鍵なしの送り直しがカード側を読まない",
+    file: KEYLESS,
+    find: "  const gateBlock = await openSendGate({\n",
+    replace: "  const gateBlock = null; /* MUTANT */\n  if (false) await openSendGate({\n",
+    what: "鍵なしの送り直しが関所を通らない",
   },
   {
     id: "B51",
-    file: "src/lib/billing/pro-usdc-core.ts",
-    find: "    if (rowMovedOn(latest)) return continueRow(c, intake, latest);\n    if (refused)",
-    replace: "    if (refused)",
-    what: "読む間に払い終えた結果を返さない（鍵つき）",
+    file: SEND_GATE,
+    find: "  if (rowMovedOnDuringGate(afterLiving)) return params.answerRow();\n",
+    replace: "  /* MUTANT */",
+    what: "読む間に払い終えた結果を返さない（関所）",
   },
   {
     id: "B52",
-    file: "src/lib/billing/pro-keyless-core.ts",
-    find: "    if (rowMovedOn(latest)) return continueRow(c, intake, latest);\n    if (refused)",
-    replace: "    if (refused)",
-    what: "読む間に払い終えた結果を返さない（鍵なし）",
+    file: SEND_GATE,
+    find: "  if (!account) {\n    return unreadableResponse(params, \"The account could not be read just now. Try this payment again in a moment.\");\n  }",
+    replace: "  if (!account) {\n    return null; /* MUTANT */\n  }",
+    what: "読み直した口座が無い時も送る",
   },
   {
     id: "B53",
-    file: "src/lib/billing/pro-keyless-core.ts",
-    find: "  if (!account) return tryAgain();\n",
-    replace: "  if (!account) return null;\n",
-    what: "口座が読めなくても引く",
+    file: SEND_GATE,
+    find: "  const released = await releaseLease(params.store, params.key, params.token, releaseReason);\n",
+    replace: "  const released = false; /* MUTANT */\n  if (false) await releaseLease(params.store, params.key, params.token, releaseReason);\n",
+    what: "released に戻す前に答える",
   },
   {
     id: "B54",
-    file: "src/lib/billing/pro-usdc-core.ts",
-    find: "    if (c.now() - c.started > PRO_USDC_SETTLE_START_BY_MS) return json({ error: \"too_slow_retry\", charged: false }, 503, { \"Retry-After\": \"1\" });\n  }\n",
-    replace: "  }\n",
-    what: "遅れても送る（鍵つき）",
+    file: SEND_GATE,
+    find: "  if (params.now() - params.started > PRO_USDC_SETTLE_START_BY_MS) {\n",
+    replace: "  if (false && params.now() - params.started > PRO_USDC_SETTLE_START_BY_MS) { /* MUTANT */\n",
+    what: "遅れても送る（関所）",
   },
   {
     id: "B55",
-    file: CORE,
-    find: '{ blocked: true, kind: "unreadable" };\n  if (outcome.blocked',
-    replace: '{ blocked: false };\n  if (outcome.blocked',
-    what: "契約を読む手段が無くても引く",
+    file: SEND_GATE,
+    find: "  if (!load) {\n",
+    replace: "  if (false && !load) { /* MUTANT */\n",
+    what: "口座を読む手段が無くても引く",
   },
   {
     id: "B56",
-    file: KEYLESS,
-    find: "  if (c.cardSideClear) return null;\n",
-    replace: "  if (c.cardSideClear || !c.deps.loadAccount) return null;\n",
+    file: SEND_GATE,
+    find: "  const load = params.readers.loadAccount;\n",
+    replace: "  const load = undefined; /* MUTANT */\n",
     what: "口座を読む手段が無くても引く（鍵なし）",
   },
   {
     id: "B57",
-    file: CORE,
-    find: "(row.leaseActive || row.settleCalls > 0)",
-    replace: "row.leaseActive",
+    file: SEND_GATE,
+    find: "  if (row.state === \"settling\") return !row.leaseActive;",
+    replace: "  if (row.state === \"settling\") return false; /* MUTANT */",
     what: "送ってから落ちた行に「課金していない」と言う",
   },
   {
     id: "B58",
-    file: KEYLESS,
-    find: "    if (c.now() - c.started > PRO_USDC_SETTLE_START_BY_MS) {\n      return json({ error: \"too_slow_retry\", charged: false }, 503, { \"Retry-After\": \"1\" });\n    }\n  }\n  const token",
-    replace: "  }\n  const token",
-    what: "遅れても送る（鍵なし）",
+    file: UNCHARGED,
+    find: "  if (rowMovedOn(row)) return params.continueRow(row);\n",
+    replace: "  /* MUTANT */\n",
+    what: "uncharged の行の読みを消す",
   },
   {
     id: "B59",
@@ -448,9 +450,31 @@ const MUTATIONS = [
   {
     id: "B60",
     file: "src/lib/billing/plans.ts",
-    find: "  if (previousPriceIds(process.env.STRIPE_PRICE_PRO_PREVIOUS).includes(priceId)) return \"pro\";\n",
-    replace: "",
+    find: "  if (previousPriceIds(process.env.STRIPE_PRICE_PRO_PREVIOUS).includes(priceId)) matches.push(\"pro\");\n",
+    replace: "  /* MUTANT */\n",
     what: "前の Pro の価格を読まない",
+  },
+  {
+    id: "B61",
+    file: CHECKOUT,
+    find: "    if (deps.proPaymentInFlight && (await deps.proPaymentInFlight(account.id))) {\n",
+    replace: "    if (false && deps.proPaymentInFlight && (await deps.proPaymentInFlight(account.id))) { /* MUTANT */\n",
+    what: "カードの側の USDC ① を消す",
+  },
+  {
+    id: "B62",
+    file: CHECKOUT,
+    find: "    if (deps.proPaymentInFlight && (await deps.proPaymentInFlight(account.id))) {\n      await closeQuietly(deps, opened.customerId, [opened.sessionId]);\n      return NextResponse.json(\n        {\n          error: \"usdc_payment_in_progress\",\n          detail: dashboardErrorMessage(\"usdc_payment_in_progress\"),\n        },\n        { status: 409 },\n      );\n    }\n\n    // 画面を作る間に USDC の期間が付いたかもしれない。",
+    replace:
+      "    // 画面を作る間に USDC の期間が付いたかもしれない。 /* MUTANT ①と②を逆 */",
+    what: "カードの側で ①より先に期間だけ読む",
+  },
+  {
+    id: "B63",
+    file: CORE,
+    find: "  if (gateBlock) return withUncharged(c, intake.key, intake, gateBlock, true);\n",
+    replace: "  /* MUTANT */\n",
+    what: "鍵つき関所を通しても進める",
   },
 ];
 

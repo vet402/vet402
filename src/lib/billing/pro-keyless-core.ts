@@ -43,12 +43,12 @@ import {
   answerHold,
   isReleasedToSettlingRefused,
   proSiblingGrant,
-  proStripeExpireAndGate,
   releasedResendDeferred,
-  rowMovedOn,
   yieldToRivalPayment,
   type ProAccount,
 } from "./pro-usdc-core";
+import { openSendGate, preflightCardRefusal, type SendGateReaders } from "./pro-send-gate";
+import { uncharged } from "./pro-uncharged";
 import type { UsdcStripeGuardResult } from "./subscription-guard";
 import {
   PRO_KEYLESS_PATH,
@@ -91,7 +91,7 @@ export type ProKeylessDeps = {
   /** Stripe の側を確かめるのに要る。必須にして、渡し忘れたまま引き落とす道を型でも止める。 */
   loadAccount: (accountId: string) => Promise<ProAccount | null>;
   stripeLivingCheck: (account: ProAccount) => Promise<UsdcStripeGuardResult>;
-  expireStripeCheckouts?: (customerId: string) => Promise<void>;
+  expireStripeCheckouts: (customerId: string) => Promise<void>;
 };
 
 type Ctx = {
@@ -99,9 +99,16 @@ type Ctx = {
   deps: ProKeylessDeps;
   now: () => number;
   started: number;
-  /** この要求でカード側を読み、settle してよいと分かった。cardSideRefusal だけが立てる。 */
-  cardSideClear?: true;
+  claimAttempts?: number;
 };
+
+function sendReaders(deps: ProKeylessDeps): SendGateReaders {
+  return {
+    loadAccount: deps.loadAccount,
+    expireStripeCheckouts: deps.expireStripeCheckouts,
+    stripeLivingCheck: deps.stripeLivingCheck,
+  };
+}
 
 /** チェーンを 1 行読むのに残しておく時間と、1 行に使ってよい時間（鍵つき Pro と同じ）。 */
 const MIN_RESOLVE_MS = 3_000;
@@ -163,13 +170,17 @@ function payment402(error?: string): NextResponse {
   return json(body, 402, { "Access-Control-Expose-Headers": EXPOSE, "PAYMENT-REQUIRED": b64json(body) });
 }
 
-async function refuse402(request: NextRequest, reason: string, detail: string | null = nextStepFor(reason)): Promise<NextResponse> {
-  const res = payment402(reason);
-  const body = await res.clone().json();
+async function attachChargedFalse(res: Response, detail: string | null = null): Promise<NextResponse> {
+  const body = await res.clone().json().catch(() => ({}));
+  const merged = { ...(typeof body === "object" && body !== null ? body : {}), charged: false, ...(detail ? { detail } : {}) };
   const headers = new Headers(res.headers);
   headers.set("Cache-Control", "no-store");
   headers.delete("content-length");
-  return NextResponse.json({ ...body, charged: false, ...(detail ? { detail } : {}) }, { status: 402, headers });
+  return NextResponse.json(merged, { status: res.status, headers });
+}
+
+async function refuse402(request: NextRequest, reason: string, detail: string | null = nextStepFor(reason)): Promise<NextResponse> {
+  return attachChargedFalse(payment402(reason), detail);
 }
 
 function resourceUrl(request: NextRequest): string {
@@ -381,25 +392,29 @@ async function failureOf(c: Ctx, key: AuthorizationKey): Promise<string> {
   return row?.failureReason ?? row?.releaseReason ?? "payment_released";
 }
 
-/** 鍵つき Pro と同じ関所。claimAndSettle は、この要求で一度も通っていなければここで通す。口座が読めない時は引かない。 */
-async function cardSideRefusal(c: Ctx, accountId: string): Promise<NextResponse | null> {
-  if (c.cardSideClear) return null;
-  const account = await c.deps.loadAccount?.(accountId);
-  if (!account) return tryAgain();
-  const gate = await proStripeExpireAndGate(c.request, account, c.deps);
-  if (!gate) c.cardSideClear = true;
-  return gate;
+async function withUnchargedKeyless(
+  c: Ctx,
+  intake: Intake,
+  res: NextResponse,
+  afterGateRelease = false,
+): Promise<NextResponse> {
+  return uncharged({
+    store: c.deps.store,
+    key: intake.key,
+    response: res,
+    afterGateRelease,
+    continueRow: (row) => continueRow(c, intake, row),
+  });
 }
 
 async function claimAndSettle(c: Ctx, intake: Intake, accountId: string): Promise<NextResponse> {
-  if (!c.cardSideClear) {
-    const refused = await cardSideRefusal(c, accountId);
-    const latest = await c.deps.store.get(intake.key);
-    if (rowMovedOn(latest)) return continueRow(c, intake, latest);
-    if (refused) return refused;
-    if (c.now() - c.started > PRO_USDC_SETTLE_START_BY_MS) {
-      return json({ error: "too_slow_retry", charged: false }, 503, { "Retry-After": "1" });
-    }
+  c.claimAttempts = (c.claimAttempts ?? 0) + 1;
+  if (c.claimAttempts > 2) {
+    return json(
+      { error: "temporarily_unavailable", charged: "unknown", detail: "Do not pay again. This payment is still being confirmed." },
+      503,
+      { "Retry-After": "2" },
+    );
   }
   const token = randomUUID();
   const validBefore = Number(intake.auth.validBefore);
@@ -418,6 +433,24 @@ async function claimAndSettle(c: Ctx, intake: Intake, accountId: string): Promis
   }
   const yielded = await yieldToRivalPayment(c.deps.store, intake.key, accountId, token, c.now() - c.started);
   if (yielded) return yielded;
+  const gateBlock = await openSendGate({
+    request: c.request,
+    store: c.deps.store,
+    key: intake.key,
+    token,
+    accountId,
+    started: c.started,
+    now: c.now,
+    readers: sendReaders(c.deps),
+    json,
+    attachChargedFalse,
+    answerRow: async () => {
+      const row = await c.deps.store.get(intake.key);
+      if (row && row.state !== "released") return continueRow(c, intake, row);
+      return tryAgain();
+    },
+  });
+  if (gateBlock) return withUnchargedKeyless(c, intake, gateBlock, true);
   if (!(await c.deps.store.markSending(intake.key, token))) {
     const row = await c.deps.store.get(intake.key);
     if (row && row.state !== "released") return continueRow(c, intake, row);
@@ -551,14 +584,24 @@ export async function handleProKeyless(request: NextRequest, deps: ProKeylessDep
   }
   // もう使われた署名は断らない。お金が動いたかもしれないので、下で鎖の答えを返す。
   if (!usedNonce && known) {
-    const stripeGate = await cardSideRefusal(c, known);
-    if (stripeGate) {
-      const raced = await deps.store.get(intake.key);
-      return raced ? continueRow(c, intake, raced) : stripeGate;
+    const account = await deps.loadAccount(known);
+    if (account) {
+      const stripeGate = await preflightCardRefusal({
+        request: c.request,
+        account,
+        readers: sendReaders(deps),
+        json,
+        attachChargedFalse,
+      });
+      if (stripeGate) {
+        const raced = await deps.store.get(intake.key);
+        if (raced) return continueRow(c, intake, raced);
+        return withUnchargedKeyless(c, intake, stripeGate);
+      }
     }
   }
   if (!usedNonce && now() - c.started > PRO_USDC_SETTLE_START_BY_MS) {
-    return json({ error: "too_slow_retry", charged: false }, 503, { "Retry-After": "1" });
+    return withUnchargedKeyless(c, intake, json({ error: "too_slow_retry", charged: false }, 503, { "Retry-After": "1" }));
   }
 
   const { accountId } = await deps.directory.ensure(intake.key.payer);

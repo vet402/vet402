@@ -2,7 +2,7 @@
 // Run: env -u DATABASE_URL npx tsx --test --test-concurrency=2 tests/billing-once.test.ts
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { NextRequest } from "next/server";
+import { NextRequest, NextResponse } from "next/server";
 import { createMemoryPaymentStore } from "@/lib/payments/core/store-memory";
 import {
   buildProCtx,
@@ -17,12 +17,14 @@ import { sweepProOpenRows } from "@/lib/billing/pro-open-sweep";
 import { closeCheckoutsOfAccount, closingCheckoutsAfterGrant } from "@/lib/billing/pro-grant-store";
 import { handleBillingCheckout } from "@/lib/billing/checkout-handler";
 import { handleProUsdcUnsigned } from "@/lib/billing/pro-usdc-core";
+import { uncharged } from "@/lib/billing/pro-uncharged";
 import { authHash, authorizationKey } from "@/lib/payments/core/identity";
 import type { NewAuthorization } from "@/lib/payments/core/store";
 import type { Hex } from "viem";
 import { signAuthorization, headerFor } from "./helpers/pro-usdc-fakes";
 import { PRO_USDC_PAY_TO, PRO_USDC_PRICE_ATOMIC } from "@/lib/billing/pro-usdc-plan";
 import type { PaymentState } from "@/lib/payments/core/machine";
+import { planFromStripePriceId } from "@/lib/billing/plans";
 import {
   UnknownStripePriceError,
   CheckoutAlreadyCompleteError,
@@ -446,6 +448,7 @@ test("鍵なし: 既存口座に Stripe active なら settle しない", async (
       proUntil: null,
     }),
     stripeLivingCheck: async () => ({ blocked: true, kind: "stripe_pro_active" }),
+    expireStripeCheckouts: async () => {},
   };
   const req = new NextRequest(`http://test.local${PRO_KEYLESS_PATH}`, {
     headers: { "PAYMENT-SIGNATURE": header },
@@ -494,6 +497,7 @@ test("鍵なし: もう使われた署名は Stripe の契約があっても断�
         stripeReads++;
         return { blocked: true, kind: "stripe_pro_active" };
       },
+      expireStripeCheckouts: async () => {},
     },
   );
   const body = (await res.json()) as { error?: string; charged?: unknown };
@@ -513,6 +517,7 @@ test("USDC: Stripe unreadable は 503", async () => {
   const req = new NextRequest("http://test.local/api/v1/billing/pro/usdc");
   const res = await proStripeExpireAndGate(req, account, {
     stripeLivingCheck: async () => ({ blocked: true, kind: "unreadable" }),
+    expireStripeCheckouts: async () => {},
   });
   assert.equal(res?.status, 503);
 });
@@ -1078,9 +1083,19 @@ test("USDC: 生きた Stripe 契約 → blocked", async () => {
   assert.deepEqual(r, { blocked: true, kind: "stripe_pro_active" });
 });
 
-test("USDC: customer なし → Stripe を読まず通す", async () => {
+test("planFromStripePriceId: 同じ id が Pro と Scale に当たる → null", () => {
+  const prevPro = process.env.STRIPE_PRICE_PRO;
+  const prevScale = process.env.STRIPE_PRICE_SCALE;
+  process.env.STRIPE_PRICE_PRO = "price_ambiguous";
+  process.env.STRIPE_PRICE_SCALE = "price_ambiguous";
+  assert.equal(planFromStripePriceId("price_ambiguous"), null);
+  process.env.STRIPE_PRICE_PRO = prevPro;
+  process.env.STRIPE_PRICE_SCALE = prevScale;
+});
+
+test("USDC: customer なし → unreadable（呼び元が番号無しのときは自分で決める）", async () => {
   const r = await usdcBlockedByLivingStripeSubscription({ reader: null, customerId: null });
-  assert.deepEqual(r, { blocked: false });
+  assert.deepEqual(r, { blocked: true, kind: "unreadable" });
 });
 
 test("webhook: USDC 期間中に契約が全部終わっても pro のまま", () => {
@@ -1509,10 +1524,15 @@ test("付与の後の片付け: 画面を閉じる・Stripe が答えなくて�
 });
 
 function keyedCtx(over: Partial<ProCoreDeps>) {
+  const account =
+    over.account ?? { id: ACCOUNT_ID, plan: "free", stripeSubscriptionId: null, stripeCustomerId: "cus_x", proUntil: null };
   return buildProCtx(new NextRequest("http://test.local/api/v1/billing/pro/usdc"), {
     store: createMemoryPaymentStore(),
-    account: { id: ACCOUNT_ID, plan: "free", stripeSubscriptionId: null, stripeCustomerId: "cus_x", proUntil: null },
-    apiKeyId: null,
+    account,
+    apiKeyId: "test-key",
+    loadAccount: async (id) => ({ ...account, id }),
+    expireStripeCheckouts: async () => {},
+    stripeLivingCheck: async () => ({ blocked: false }),
     resolver: null,
     cdpConfigured: () => true,
     verifyPayment: async () => ({ isValid: true }),
@@ -1520,8 +1540,11 @@ function keyedCtx(over: Partial<ProCoreDeps>) {
   } as ProCoreDeps);
 }
 
-test("USDC の 402: 生きた契約があれば断り、開いた画面も閉じる。閉じられなくても断る答えは同じ", async () => {
-  for (const fails of [false, true]) {
+test("USDC の 402: 生きた契約があれば断り、開いた画面も閉じる。閉じ損ねは unreadable と同じ 503", async () => {
+  for (const [fails, status] of [
+    [false, 409],
+    [true, 503],
+  ] as const) {
     const closed: string[] = [];
     const res = await handleProUsdcUnsigned(
       keyedCtx({
@@ -1532,7 +1555,7 @@ test("USDC の 402: 生きた契約があれば断り、開いた画面も閉じ
         },
       }),
     );
-    assert.equal(res.status, 409);
+    assert.equal(res.status, status);
     assert.deepEqual(closed, ["cus_x"]);
   }
 });
@@ -1567,6 +1590,112 @@ test("USDC の署名: 生きた契約・払い終わった画面・読めない 
   }
 });
 
+test("USDC の新しい署名（鍵つき）: 先読みで断る間に received ができたら settle まで進む", async () => {
+  const { header, fresh } = await settledRow("f1");
+  const store = createMemoryPaymentStore();
+  let settled = false;
+  let stripeReads = 0;
+  const res = await handleProUsdcSigned(
+    keyedCtx({
+      store,
+      stripeLivingCheck: async () => {
+        stripeReads++;
+        if (stripeReads === 1) {
+          await store.insertReceived(fresh);
+          return { blocked: true, kind: "stripe_pro_active" };
+        }
+        return { blocked: false };
+      },
+      settlePayment: async () => {
+        settled = true;
+        return { kind: "settled" as const, result: { success: true, transaction: TX, network: "eip155:8453" } };
+      },
+    }),
+    header,
+  );
+  assert.equal(settled, true);
+  assert.equal(res.status, 200);
+});
+
+test("uncharged: charged:false のとき pending の行があれば continueRow する", async () => {
+  const store = createMemoryPaymentStore();
+  const { fresh } = await settledRow("f4");
+  await store.insertReceived(fresh);
+  const tok = "uncharged-tok";
+  await store.claim(fresh, fresh.authHash, tok);
+  await store.finishPending(fresh, tok, "chain_lag");
+  let continued = false;
+  const res = NextResponse.json({ error: "stripe_subscription_active", charged: false }, { status: 409 });
+  const out = await uncharged({
+    store,
+    key: fresh,
+    response: res,
+    continueRow: async () => {
+      continued = true;
+      return NextResponse.json({ ok: true }, { status: 200 });
+    },
+  });
+  assert.equal(continued, true);
+  assert.equal(out.status, 200);
+});
+
+test("USDC の新しい署名（鍵つき）: 先読みの charged:false は pending の行があれば bare 409 にしない", async () => {
+  const { header, fresh } = await settledRow("f3");
+  const store = createMemoryPaymentStore();
+  await store.insertReceived(fresh);
+  const tok = "tok-pend";
+  await store.claim(fresh, fresh.authHash, tok);
+  await store.finishPending(fresh, tok, "chain_lag");
+  const res = await handleProUsdcSigned(
+    keyedCtx({
+      store,
+      stripeLivingCheck: async () => ({ blocked: true, kind: "stripe_pro_active" }),
+    }),
+    header,
+  );
+  assert.notEqual(((await res.json()) as { error?: string }).error, "stripe_subscription_active");
+});
+
+test("USDC の新しい署名（鍵なし）: 先読みで断る間に received ができたら settle まで進む", async () => {
+  const { header, fresh } = await settledRow("f2");
+  const store = createMemoryPaymentStore();
+  let settled = false;
+  let stripeReads = 0;
+  const res = await handleProKeyless(
+    new NextRequest(`http://test.local${PRO_KEYLESS_PATH}`, { headers: { "PAYMENT-SIGNATURE": header } }),
+    {
+      store,
+      directory: {
+        accountIdForPayer: async () => ACCOUNT_ID,
+        ensure: async () => ({ accountId: ACCOUNT_ID }),
+        hasPaid: async () => true,
+        issueFirstKey: async () => null,
+        replaceKey: async () => null,
+        claimRecovery: async () => true,
+      },
+      cdpConfigured: () => true,
+      verifyPayment: async () => ({ isValid: true }),
+      loadAccount: async () => ({ id: ACCOUNT_ID, plan: "free", stripeSubscriptionId: null, stripeCustomerId: "cus_x", proUntil: null }),
+      stripeLivingCheck: async () => {
+        stripeReads++;
+        if (stripeReads === 1) {
+          await store.insertReceived(fresh);
+          return { blocked: true, kind: "stripe_pro_active" };
+        }
+        return { blocked: false };
+      },
+      expireStripeCheckouts: async () => {},
+      settlePayment: async () => {
+        settled = true;
+        return { kind: "settled" as const, result: { success: true, transaction: TX, network: "eip155:8453" } };
+      },
+      isOwnWallet: async () => false,
+    },
+  );
+  assert.equal(settled, true);
+  assert.equal(res.status, 200);
+});
+
 test("同じ署名の2つの要求: Stripe を読む間にもう一方が払い終えた → 「課金していない」と言わず、その結果を返す", async () => {
   const { header, fresh } = await settledRow("d4");
   const store = createMemoryPaymentStore();
@@ -1595,6 +1724,7 @@ test("同じ署名の2つの要求: Stripe を読む間にもう一方が払い�
         await keylessStore.insertFirstSightSettled(two.fresh, { tx: TX, ledger: LEDGER });
         return { blocked: true, kind: "stripe_pro_active" };
       },
+      expireStripeCheckouts: async () => {},
     },
   );
   assert.notEqual(((await res.json()) as { charged?: unknown }).charged, false);
@@ -1831,7 +1961,7 @@ test("見回り: 払われたのに付いていない行は、何時の回でも
 test("checkout の route は、試験した handleBillingCheckout をそのまま呼ぶ", async () => {
   const { readFileSync } = await import("node:fs");
   const route = readFileSync("src/app/api/billing/checkout/route.ts", "utf8");
-  assert.match(route, /return handleBillingCheckout\(request\);/);
+  assert.match(route, /return handleBillingCheckout\(request/);
 });
 
 test("作った後: 別の画面の払い終わりを一度でも見たら、次の一覧で契約番号が付いていても画面を返さない", async () => {
@@ -1957,13 +2087,23 @@ for (const kind of ["keyed", "keyless"] as const) {
   test(`送り直し（${kind}）: カード側を読む間に別の要求が払い終えたら、断らずにその結果を返す`, async () => {
     const { header, fresh } = await settledRow(kind === "keyed" ? "61" : "62");
     const row = { ...fresh, apiKeyId: null } as NewAuthorization;
-    const store = await storeWithRow("received", row);
+    const inner = await storeWithRow("received", row);
+    let leaseToken = "";
+    const store = {
+      ...inner,
+      claim: async (...args: Parameters<typeof inner.claim>) => {
+        const out = await inner.claim(...args);
+        leaseToken = String(args[2]);
+        return out;
+      },
+    };
     const side = CARD_SIDES[1];
     const { res, calls } = await resend(kind, header, store, side, side.state(), {
       stripeLivingCheck: async () => {
-        await store.claim(row, row.authHash, "other");
-        await store.markSending(row, "other");
-        await store.finishSettled(row, "other", { tx: TX, paymentResponse: "e30=", ledger: LEDGER });
+        if (leaseToken) {
+          await inner.markSending(row, leaseToken);
+          await inner.finishSettled(row, leaseToken, { tx: TX, paymentResponse: "e30=", ledger: LEDGER });
+        }
         return { blocked: true, kind: "stripe_pro_active" };
       },
     });

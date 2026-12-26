@@ -112,6 +112,7 @@ export async function handleProUsdc(request: NextRequest, deps: ProUsdcDeps = {}
     const account = await (deps.loadAccount ?? getAccountById)(ownerId);
     if (!account) return NextResponse.json({ error: "invalid_api_key" }, { status: 401, headers: noStore });
 
+    const loadAccount = deps.loadAccount ?? getAccountById;
     const coreDeps: ProCoreDeps = {
       store,
       account: {
@@ -120,6 +121,17 @@ export async function handleProUsdc(request: NextRequest, deps: ProUsdcDeps = {}
         stripeSubscriptionId: account.stripeSubscriptionId,
         stripeCustomerId: account.stripeCustomerId,
         proUntil: account.proUntil ?? null,
+      },
+      loadAccount: async (accountId) => {
+        const row = await loadAccount(accountId);
+        if (!row) return null;
+        return {
+          id: row.id,
+          plan: row.plan,
+          stripeSubscriptionId: row.stripeSubscriptionId,
+          stripeCustomerId: row.stripeCustomerId,
+          proUntil: row.proUntil ?? null,
+        };
       },
       ...buildProStripeGuardDeps(),
       apiKeyId: auth.ctx.apiKeyId,

@@ -51,11 +51,11 @@ import {
   PRO_USDC_PRICE_ATOMIC,
   PRO_USDC_ROUTE,
   PRO_USDC_SETTLE_START_BY_MS,
-  STRIPE_PRO_ACTIVE_DETAIL,
   effectivePlanForKey,
   PRO_USDC_CONFIRM_SEC,
 } from "./pro-usdc-plan";
-import { CheckoutAlreadyCompleteError, type UsdcStripeGuardResult } from "./subscription-guard";
+import { openSendGate, preflightCardRefusal, compedProAccount, type SendGateReaders } from "./pro-send-gate";
+import { uncharged } from "./pro-uncharged";
 
 export type ProAccount = {
   id: string;
@@ -81,8 +81,9 @@ export type ProCoreDeps = {
   settlePayment?: typeof settlePayment;
   sleep?: (ms: number) => Promise<void>;
   clockMs?: () => number;
-  stripeLivingCheck: (account: ProAccount) => Promise<UsdcStripeGuardResult>;
-  expireStripeCheckouts?: (customerId: string) => Promise<void>;
+  loadAccount: (accountId: string) => Promise<ProAccount | null>;
+  stripeLivingCheck: SendGateReaders["stripeLivingCheck"];
+  expireStripeCheckouts: (customerId: string) => Promise<void>;
 };
 
 /** 時計だけを持つ形。鍵なし Pro も同じ答えを使う。 */
@@ -95,9 +96,16 @@ type Ctx = {
   now: () => number;
   req: ReturnType<typeof paymentRequirements>;
   merge: MergeOptions;
-  /** この要求でカード側を読み、settle してよいと分かった。cardSideRefusal だけが立てる。 */
-  cardSideClear?: true;
+  claimAttempts?: number;
 };
+
+function sendReaders(deps: ProCoreDeps): SendGateReaders {
+  return {
+    loadAccount: deps.loadAccount,
+    expireStripeCheckouts: deps.expireStripeCheckouts,
+    stripeLivingCheck: deps.stripeLivingCheck,
+  };
+}
 
 function msLeft(c: Ctx): number {
   return PRO_USDC_DEADLINE_MS - (c.now() - c.started);
@@ -307,9 +315,15 @@ function payment402(c: Ctx, error?: string): NextResponse {
   return json(body, 402, { "Access-Control-Expose-Headers": EXPOSE, "PAYMENT-REQUIRED": b64json(body) });
 }
 
-async function refuse402(c: Ctx, reason: string, detail: string | null = nextStepFor(reason)): Promise<NextResponse> {
-  const res = payment402(c, reason);
-  return attachChargedFalse(res, c.request, detail);
+async function refuse402(
+  c: Ctx,
+  reason: string,
+  detail: string | null = nextStepFor(reason),
+  intake?: ReturnType<typeof intakeOf>,
+): Promise<NextResponse> {
+  const res = await attachChargedFalse(payment402(c, reason), c.request, detail);
+  if (intake) return withUncharged(c, intake.key, intake, res);
+  return res;
 }
 
 async function attachChargedFalse(res: Response, request: Request, detail: string | null = null): Promise<NextResponse> {
@@ -325,75 +339,49 @@ async function attachChargedFalse(res: Response, request: Request, detail: strin
   return NextResponse.json(merged, { status: res.status, headers });
 }
 
-function compedPro(account: ProAccount): boolean {
-  return account.plan === "pro" && !account.stripeSubscriptionId && !account.proUntil;
-}
-
-async function stripeLivingGateResponse(
-  request: NextRequest,
-  account: ProAccount,
-  check: ProCoreDeps["stripeLivingCheck"],
-): Promise<NextResponse | null> {
-  // 読む手段が渡されていない時も「読めない」と同じ。確かめずに引き落とす道を残さない。
-  const outcome: UsdcStripeGuardResult = check ? await check(account) : { blocked: true, kind: "unreadable" };
-  if (outcome.blocked && outcome.kind === "unreadable") {
-    return attachChargedFalse(
-      json({ error: "stripe_unreadable" }, 503, { "Retry-After": "2" }),
-      request,
-      "Stripe could not be read just now. Try this payment again in a moment.",
-    );
-  }
-  if (outcome.blocked && outcome.kind === "stripe_pro_active") {
-    return attachChargedFalse(
-      json({ error: "stripe_subscription_active", detail: STRIPE_PRO_ACTIVE_DETAIL }, 409),
-      request,
-    );
-  }
-  return null;
-}
-
-async function stripeProGate(c: Ctx): Promise<NextResponse | null> {
-  return stripeLivingGateResponse(c.request, c.deps.account, c.deps.stripeLivingCheck);
-}
-
-/** settle の前: Checkout を閉じてから生きた Stripe 契約を読む（鍵つき・鍵なし Pro 共通）。 */
+/** 試験と先読み: 要求の始めに読んだ口座でカード側だけを見る（設計 E）。 */
 export async function proStripeExpireAndGate(
   request: NextRequest,
   account: ProAccount,
   deps: Pick<ProCoreDeps, "stripeLivingCheck" | "expireStripeCheckouts">,
 ): Promise<NextResponse | null> {
-  if (deps.expireStripeCheckouts && account.stripeCustomerId) {
-    try {
-      await deps.expireStripeCheckouts(account.stripeCustomerId);
-    } catch (error) {
-      if (error instanceof CheckoutAlreadyCompleteError) {
-        return attachChargedFalse(
-          json({ error: "stripe_subscription_active", detail: STRIPE_PRO_ACTIVE_DETAIL }, 409),
-          request,
-        );
-      }
-      return attachChargedFalse(
-        json({ error: "stripe_unreadable" }, 503, { "Retry-After": "2" }),
-        request,
-        "Stripe could not be read just now. Try this payment again in a moment.",
-      );
-    }
-  }
-  return stripeLivingGateResponse(request, account, deps.stripeLivingCheck);
+  return preflightCardRefusal({
+    request,
+    account,
+    readers: {
+      loadAccount: async () => account,
+      expireStripeCheckouts: deps.expireStripeCheckouts,
+      stripeLivingCheck: deps.stripeLivingCheck,
+    },
+    json,
+    attachChargedFalse: (res, detail) => attachChargedFalse(res, request, detail),
+  });
 }
 
-/**
- * settle に入れない口座の理由。新しい署名も、行のある署名の送り直しも、同じ確認を通す。claimAndSettle は、
- * この要求で一度も通っていなければここで通す（送り直しが Stripe を読まずに引いていた。2026-12-26 独立点検 高1）。
- */
-async function cardSideRefusal(c: Ctx): Promise<NextResponse | null> {
-  if (c.cardSideClear) return null;
-  const { account } = c.deps;
-  if (account.plan === "scale") return attachChargedFalse(json({ error: "already_on_plan", plan: "scale" }, 409), c.request);
-  if (compedPro(account)) return attachChargedFalse(json({ error: "already_on_plan", plan: "pro" }, 409), c.request);
-  const gate = await proStripeExpireAndGate(c.request, account, c.deps);
-  if (!gate) c.cardSideClear = true;
-  return gate;
+async function stripeProGate(c: Ctx): Promise<NextResponse | null> {
+  return preflightCardRefusal({
+    request: c.request,
+    account: c.deps.account,
+    readers: sendReaders(c.deps),
+    json,
+    attachChargedFalse: (res, detail) => attachChargedFalse(res, c.request, detail),
+  });
+}
+
+async function withUncharged(
+  c: Ctx,
+  key: AuthorizationKey,
+  intake: ReturnType<typeof intakeOf>,
+  res: NextResponse,
+  afterGateRelease = false,
+): Promise<NextResponse> {
+  return uncharged({
+    store: c.deps.store,
+    key,
+    response: res,
+    afterGateRelease,
+    continueRow: (row) => continueRow(c, intake, row),
+  });
 }
 
 /** Stripe を読む間に、同じ署名の別の要求が送った・送ったかもしれない・終えた行。まだ誰も送っていない行は含めない。 */
@@ -450,13 +438,9 @@ export async function handleProUsdcUnsigned(c: Ctx): Promise<NextResponse> {
   const held = await answerGate(c, decision);
   if (held) return held;
   if (account.plan === "scale") return attachChargedFalse(json({ error: "already_on_plan", plan: "scale" }, 409), c.request);
-  if (compedPro(account)) return attachChargedFalse(json({ error: "already_on_plan", plan: "pro" }, 409), c.request);
+  if (compedProAccount(account)) return attachChargedFalse(json({ error: "already_on_plan", plan: "pro" }, 409), c.request);
   const stripeGate = await stripeProGate(c);
-  if (stripeGate) {
-    // 断る答えは、払える画面を残さない。閉じ損ねは closeOpenSubscriptionSessions が記録する。
-    if (account.stripeCustomerId) await c.deps.expireStripeCheckouts?.(account.stripeCustomerId).catch(() => undefined);
-    return stripeGate;
-  }
+  if (stripeGate) return stripeGate;
   return payment402(c);
 }
 
@@ -606,12 +590,13 @@ async function continueRow(c: Ctx, intake: ReturnType<typeof intakeOf>, row: Pay
 
 async function claimAndSettle(c: Ctx, intake: ReturnType<typeof intakeOf>): Promise<NextResponse> {
   const { store } = c.deps;
-  if (!c.cardSideClear) {
-    const refused = await cardSideRefusal(c);
-    const latest = await store.get(intake.key);
-    if (rowMovedOn(latest)) return continueRow(c, intake, latest);
-    if (refused) return refused;
-    if (c.now() - c.started > PRO_USDC_SETTLE_START_BY_MS) return json({ error: "too_slow_retry", charged: false }, 503, { "Retry-After": "1" });
+  c.claimAttempts = (c.claimAttempts ?? 0) + 1;
+  if (c.claimAttempts > 2) {
+    return json(
+      { error: "temporarily_unavailable", charged: "unknown", detail: "Do not pay again. This payment is still being confirmed." },
+      503,
+      { "Retry-After": "2" },
+    );
   }
   const token = randomUUID();
   let claimed: Awaited<ReturnType<PaymentStore["claim"]>> = null;
@@ -633,6 +618,24 @@ async function claimAndSettle(c: Ctx, intake: ReturnType<typeof intakeOf>): Prom
   }
   const yielded = await yieldToRivalPayment(store, intake.key, c.deps.account.id, token, c.now() - c.started);
   if (yielded) return yielded;
+  const gateBlock = await openSendGate({
+    request: c.request,
+    store,
+    key: intake.key,
+    token,
+    accountId: c.deps.account.id,
+    started: c.started,
+    now: c.now,
+    readers: sendReaders(c.deps),
+    json,
+    attachChargedFalse: (res, detail) => attachChargedFalse(res, c.request, detail),
+    answerRow: async () => {
+      const row = await store.get(intake.key);
+      if (row) return continueRow(c, intake, row);
+      return json({ error: "temporarily_unavailable", charged: "unknown" }, 503, { "Retry-After": "2" });
+    },
+  });
+  if (gateBlock) return withUncharged(c, intake.key, intake, gateBlock, true);
   if (!(await store.markSending(intake.key, token))) {
     const row = await store.get(intake.key);
     if (row) return continueRow(c, intake, row);
@@ -713,19 +716,29 @@ export async function handleProUsdcSigned(c: Ctx, header: string): Promise<NextR
   const clock = paymentClockRefusal(payment, nowSec, PLAN_MIN_VALIDITY_SEC);
   const blocked = await answerNewSignature(c, intake, clock === null);
   if (blocked) return blocked;
-  if (clock) return refuse402(c, clock);
-  if (intake.auth.validBefore && Number(intake.auth.validBefore) > nowSec + PRO_USDC_MAX_VALID_BEFORE_AHEAD_SEC)
-    return refuse402(c, "valid_before_too_late");
-  if (Number(intake.auth.validBefore) - Math.max(Number(intake.auth.validAfter), nowSec) > PRO_USDC_MAX_WINDOW_SEC)
-    return refuse402(c, "authorization_window_too_long");
-  const settleGate = await cardSideRefusal(c);
+  if (clock) return refuse402(c, clock, nextStepFor(clock), intake);
+  if (intake.auth.validBefore && Number(intake.auth.validBefore) > nowSec + PRO_USDC_MAX_VALID_BEFORE_AHEAD_SEC) {
+    return refuse402(c, "valid_before_too_late", null, intake);
+  }
+  if (Number(intake.auth.validBefore) - Math.max(Number(intake.auth.validAfter), nowSec) > PRO_USDC_MAX_WINDOW_SEC) {
+    return refuse402(c, "authorization_window_too_long", null, intake);
+  }
+  const settleGate = await preflightCardRefusal({
+    request: c.request,
+    account: c.deps.account,
+    readers: sendReaders(c.deps),
+    json,
+    attachChargedFalse: (res, detail) => attachChargedFalse(res, c.request, detail),
+  });
   if (settleGate) {
-    // Stripe を読む間に、同じ署名の別の要求が払い終えたかもしれない。行があれば、その結果を返す。
     const raced = await c.deps.store.get(intake.key);
-    return raced ? continueRow(c, intake, raced) : settleGate;
+    if (raced) return continueRow(c, intake, raced);
+    return withUncharged(c, intake.key, intake, settleGate);
   }
   const cdpReady = (c.deps.cdpConfigured ?? cdpConfigured)();
-  if (!cdpReady) return json({ error: "facilitator_unconfigured", charged: false }, 503);
+  if (!cdpReady) {
+    return withUncharged(c, intake.key, intake, json({ error: "facilitator_unconfigured", charged: false }, 503));
+  }
   const resourceUrl = `${c.request.nextUrl.origin}${PRO_USDC_PATH}`;
   try {
     const verified = await (c.deps.verifyPayment ?? verifyPayment)(payment, resourceUrl, fetch, c.req, c.merge);
@@ -736,13 +749,25 @@ export async function handleProUsdcSigned(c: Ctx, header: string): Promise<NextR
       return refuse402(c, verified.invalidReason ?? "payment_invalid");
     }
   } catch {
-    return attachChargedFalse(
-      json({ error: "facilitator_unavailable" }, 502),
-      c.request,
-      facilitatorUnavailableDetail(PLAN_MIN_VALIDITY_SEC),
+    return withUncharged(
+      c,
+      intake.key,
+      intake,
+      await attachChargedFalse(
+        json({ error: "facilitator_unavailable" }, 502),
+        c.request,
+        facilitatorUnavailableDetail(PLAN_MIN_VALIDITY_SEC),
+      ),
     );
   }
-  if (c.now() - c.started > PRO_USDC_SETTLE_START_BY_MS) return json({ error: "too_slow_retry", charged: false }, 503, { "Retry-After": "1" });
+  if (c.now() - c.started > PRO_USDC_SETTLE_START_BY_MS) {
+    return withUncharged(
+      c,
+      intake.key,
+      intake,
+      json({ error: "too_slow_retry", charged: false }, 503, { "Retry-After": "1" }),
+    );
+  }
   const inserted = await c.deps.store.insertReceived(intake.fresh).catch(() => false);
   if (!inserted) {
     const row = await c.deps.store.get(intake.key);

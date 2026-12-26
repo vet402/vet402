@@ -76,11 +76,13 @@ function previousPriceIds(raw: string | undefined): string[] {
 }
 
 export function planFromStripePriceId(priceId: string): PaidPlan | null {
-  if (priceId === process.env.STRIPE_PRICE_PRO) return "pro";
-  if (priceId === process.env.STRIPE_PRICE_SCALE) return "scale";
-  if (previousPriceIds(process.env.STRIPE_PRICE_PRO_PREVIOUS).includes(priceId)) return "pro";
-  if (previousPriceIds(process.env.STRIPE_PRICE_SCALE_PREVIOUS).includes(priceId)) return "scale";
-  return null;
+  const matches: PaidPlan[] = [];
+  if (priceId === process.env.STRIPE_PRICE_PRO) matches.push("pro");
+  if (priceId === process.env.STRIPE_PRICE_SCALE) matches.push("scale");
+  if (previousPriceIds(process.env.STRIPE_PRICE_PRO_PREVIOUS).includes(priceId)) matches.push("pro");
+  if (previousPriceIds(process.env.STRIPE_PRICE_SCALE_PREVIOUS).includes(priceId)) matches.push("scale");
+  if (matches.length !== 1) return null;
+  return matches[0]!;
 }
 
 // A Stripe key carries its own mode in its prefix. Production selling is gated

@@ -1,5 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { handleBillingCheckout } from "@/lib/billing/checkout-handler";
+import { getDb } from "@/lib/db/client";
+import { createPgPaymentStore, proUsdcSchemaReady } from "@/lib/payments/core/store-pg";
 import { createBillingPortalSession, getStripe } from "@/lib/billing/stripe";
 import { BILLING_PLANS, isStripeConfigured, planFromStripePriceId, prepaidConfigured } from "@/lib/billing/plans";
 import { getPrepaidSummary } from "@/lib/db/prepaid";
@@ -12,7 +14,14 @@ import { logServerErrorSafe } from "@/lib/util/log-safe";
 import { exportDisallowedMethodHandlers, headFromGet } from "@/lib/api/method-not-allowed";
 
 export async function POST(request: NextRequest) {
-  return handleBillingCheckout(request);
+  return handleBillingCheckout(request, {
+    proPaymentInFlight: async (accountId) => {
+      const db = getDb();
+      if (!db) return false;
+      if (!(await proUsdcSchemaReady(db))) return false;
+      return createPgPaymentStore(db).proPaymentInFlight(accountId);
+    },
+  });
 }
 
 export async function GET(request: NextRequest) {
