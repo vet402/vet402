@@ -42,6 +42,10 @@ export type CheckSellerDeps = {
   apiKeyId?: string;
   /** 1 要求内での名簿照合の合流・batch 照合。 */
   manualListSession?: ManualListLookupSession;
+  /** presign の challenge accept.pay_to など、キャッシュの外で足す財布。 */
+  extraManualListWallets?: readonly string[];
+  /** batch が redecideBlocked でまとめて当てるとき、check の戻りでは名簿を当てない。 */
+  omitManualListOnCheck?: boolean;
 };
 
 export type CheckSellerFn = (

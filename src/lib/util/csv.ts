@@ -9,16 +9,13 @@ export type ParsedListCsv = {
 };
 
 export function parseListCsvDetailed(csv: string): ParsedListCsv {
-  const lines = csv.trim().split(/\r?\n/);
+  const lines = csv.split(/\r?\n/);
   const entries: ParsedListCsv["entries"] = [];
   const skippedLines: number[] = [];
 
   for (const [index, line] of lines.entries()) {
     const lineNo = index + 1;
-    if (!line.trim()) {
-      skippedLines.push(lineNo);
-      continue;
-    }
+    if (!line.trim()) continue;
 
     const parts = splitCsvLine(line);
     if (index === 0 && parts[0]?.toLowerCase() === "wallet") continue;

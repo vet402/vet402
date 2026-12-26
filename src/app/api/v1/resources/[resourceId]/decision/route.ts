@@ -441,6 +441,7 @@ async function executeResourceDecisionGet(
             {
               apiKeyId,
               payerWallet: listSubject && listSubject.startsWith("0x") ? listSubject : null,
+              resource: ref,
               session: manualListSession,
             },
           );

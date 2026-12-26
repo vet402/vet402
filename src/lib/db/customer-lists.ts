@@ -116,7 +116,9 @@ export async function lookupManualListPoliciesBatch(
   if (normalized.length === 0) return out;
 
   const db = getDb();
-  if (!db) return out;
+  if (!db) {
+    throw new Error("manual_list_unavailable");
+  }
 
   let scope: ReturnType<typeof or> | ReturnType<typeof isNull>;
   if (apiKeyId && apiKeyId !== "dev") {

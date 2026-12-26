@@ -31,10 +31,6 @@ import { diagnoseUrlFor } from "@/lib/api/diagnose-url";
 import { withWatchHint } from "@/lib/api/check-seller-watch-hint";
 import type { CheckSellerCacheTiming } from "@/lib/api/check-seller-miss-timing";
 import type { DecideRequest } from "@/lib/decision/decide";
-import {
-  ManualListLookupSession,
-  sellerWalletsForManualList,
-} from "@/lib/decision/manual-list-enforce";
 import { settledVerdictAlternativesOf, verdictAlternativesOf, wantsVerdictAlternatives } from "@/lib/alternatives/pick";
 import { ALTERNATIVE_CONFIRM_BUDGET_MS, type AlternativeGate } from "@/lib/alternatives/confirm";
 import type { VerdictAlternativesIndex } from "@/lib/alternatives/types";
@@ -779,13 +775,6 @@ export async function checkSellerBundle(
     // 同じ resource_id の他の出品は主の判定と並列に読む（直列に足さない。失敗は sameResourceListingsForCheck の中で握る）。
     sameResource = sameResourceListingsForCheck(deps, resource);
     decision = await deps.decide(decideReq);
-    if (decision) {
-      const listSession = deps.manualListSession ?? new ManualListLookupSession();
-      const listWallets = sellerWalletsForManualList(resource, decision);
-      if (await listSession.isSellerBlacklisted(deps.apiKeyId, listWallets)) {
-        decision = await deps.decide({ ...decideReq, operatorBlacklist: true });
-      }
-    }
     const l1 = await l1Settled;
     if (decision) {
       catalogPayTo = decision.catalog_pay_to ?? null;
@@ -1038,7 +1027,8 @@ export async function checkSeller(
   input: { url: string; method?: string; observatoryId?: string; network?: string },
   timing?: CheckSellerCacheTiming,
 ): Promise<CheckSellerOutput> {
-  return (await checkSellerBundle(deps, input, timing)).seller;
+  const { getCheckSellerCached } = await import("@/lib/api/check-seller-cache");
+  return getCheckSellerCached(deps, input, timing);
 }
 
 // ------------------------------------------------------------
@@ -2010,10 +2000,12 @@ export function registerVet402Tools(server: McpServer, deps: McpDeps, state: Mcp
           sellerRegistration !== undefined
             ? { ...deps, sellerProtectRegistrationForRequest: sellerRegistration }
             : deps;
-        const { seller, catalogPayTo } = await checkSellerBundle(planDeps, {
+        const { seller: neutralSeller, catalogPayTo } = await checkSellerBundle(planDeps, {
           url: args.url,
           method: args.method,
         });
+        const { applyManualListToCheckSellerOutput } = await import("@/lib/api/check-seller-manual-list");
+        const seller = await applyManualListToCheckSellerOutput(planDeps, neutralSeller);
         if (!safePayPlanProtectEnabled()) {
           return ok(safePayPlanOf(args.url, seller));
         }

@@ -162,24 +162,77 @@ export async function decidePayerWithManualList(
   return result;
 }
 
-/** payee role 用。listSubject は買い手の 0x 住所。 */
+/** payee role 用。売り手の受取先と買い手の財布の両方を見る。 */
 export async function decidePayeeWithManualList(
   decide: (req: DecideRequest) => Promise<DecisionResult | null>,
   req: PayeeDecideInput,
   listContext: {
     apiKeyId: string | undefined;
     payerWallet: string | null;
+    resource: Pick<EndpointRef, "payee_id">;
     session?: ManualListLookupSession;
   },
 ): Promise<DecisionResult | null> {
   const withoutList: Extract<DecideRequest, { role: "payee" }> = { ...req, operatorBlacklist: false };
   const result = await decide(withoutList);
   if (!result) return null;
-  const payerWallet = ethereumWalletForManualList(listContext.payerWallet);
-  if (!payerWallet) return result;
   const session = listContext.session ?? new ManualListLookupSession();
-  if (!(await session.isSellerBlacklisted(listContext.apiKeyId, [payerWallet]))) return result;
+  const wallets = sellerWalletsForManualList(listContext.resource, result);
+  const payerWallet = ethereumWalletForManualList(listContext.payerWallet);
+  if (payerWallet) wallets.push(payerWallet);
+  if (!(await session.isSellerBlacklisted(listContext.apiKeyId, wallets))) return result;
   return decide({ ...withoutList, operatorBlacklist: true });
+}
+
+/** 共有キャッシュの戻りに対して、当たったときだけ operatorBlacklist: true で decide を通し直す。 */
+export async function applyManualListAfterCache(
+  deps: { decide: (req: DecideRequest) => Promise<DecisionResult | null>; apiKeyId?: string; manualListSession?: ManualListLookupSession },
+  resource: Pick<EndpointRef, "payee_id">,
+  decideReq: DecideRequest,
+  decision: DecisionResult | null,
+  session?: ManualListLookupSession,
+  extraWallets: readonly string[] = [],
+  walletsOverride?: readonly string[],
+): Promise<DecisionResult | null> {
+  if (!decision) return decision;
+  const listSession = session ?? deps.manualListSession ?? new ManualListLookupSession();
+  const wallets =
+    walletsOverride !== undefined
+      ? [...walletsOverride]
+      : [...sellerWalletsForManualList(resource, decision), ...extraWallets];
+  if (!(await listSession.isSellerBlacklisted(deps.apiKeyId, wallets))) return decision;
+  return deps.decide({ ...decideReq, operatorBlacklist: true });
+}
+
+/** batch 用。中立な判定が揃ったあと、名簿を1回の ensure で引いてから通し直す。 */
+export async function redecideBlocked(
+  apiKeyId: string | undefined,
+  session: ManualListLookupSession,
+  items: ReadonlyArray<{
+    resource: Pick<EndpointRef, "payee_id">;
+    decideReq: DecideRequest;
+    decision: DecisionResult | null;
+  }>,
+  decide: (req: DecideRequest) => Promise<DecisionResult | null>,
+): Promise<Array<DecisionResult | null>> {
+  const perItem: string[][] = [];
+  const all: string[] = [];
+  for (const item of items) {
+    const wallets = item.decision ? sellerWalletsForManualList(item.resource, item.decision) : [];
+    perItem.push(wallets);
+    all.push(...wallets);
+  }
+  await session.ensurePolicies(apiKeyId, all);
+  const out: Array<DecisionResult | null> = [];
+  for (let i = 0; i < items.length; i++) {
+    const item = items[i]!;
+    if (!item.decision || !(await session.isSellerBlacklisted(apiKeyId, perItem[i]!))) {
+      out.push(item.decision);
+      continue;
+    }
+    out.push(await decide({ ...item.decideReq, operatorBlacklist: true }));
+  }
+  return out;
 }
 
 /** 単体 wallet の照合（presign の accept.pay_to など）。 */

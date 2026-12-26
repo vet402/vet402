@@ -19,10 +19,6 @@ import { withNoindex } from "@/lib/api/public-read-robots";
 import { isHttpsAbsoluteUrl } from "@/lib/mcp/schemas";
 import { ERROR_TEXT } from "@/lib/mcp/text";
 import type { CheckSellerDeps } from "@/lib/mcp/tools";
-import {
-  ManualListLookupSession,
-  isPayToOperatorBlacklisted,
-} from "@/lib/decision/manual-list-enforce";
 import type { Recommendation } from "@/lib/decision/rules";
 import type { CheckSellerOutput, NextActionV1Out } from "@/lib/mcp/schemas";
 import { signedJson } from "@/lib/signing/response-signature";
@@ -323,10 +319,20 @@ export async function handlePresign(request: Request, deps: CheckSellerDeps): Pr
   }
 
   try {
+    const challengeAccepts = (parsed.challenge.accepts ?? []) as Array<{ pay_to?: unknown }>;
+    const extraWallets: string[] = [];
+    for (const accept of challengeAccepts) {
+      const payTo = accept?.pay_to ?? (accept as { payTo?: unknown }).payTo;
+      if (typeof payTo === "string") extraWallets.push(payTo);
+    }
+    const listDeps: CheckSellerDeps = {
+      ...deps,
+      extraManualListWallets: extraWallets,
+    };
     const cacheTiming: CheckSellerCacheTiming = {};
     const tCache = performance.now();
     const out: CheckSellerOutput = await getCheckSellerCached(
-      deps,
+      listDeps,
       {
         url,
         method: parsed.method ?? undefined,
@@ -339,17 +345,14 @@ export async function handlePresign(request: Request, deps: CheckSellerDeps): Pr
     const tTerms = performance.now();
     const decision = await termsDecisionForCheckOutput(deps, url, parsed.method, out, cacheTiming);
     const accepts = compareAccepts(parsed.challenge.accepts as unknown[], decision);
-    const listSession = deps.manualListSession ?? new ManualListLookupSession();
-    let recommendation: Recommendation | null = out.recommendation;
-    let reasonCodes = [...out.reason_codes];
-    for (const accept of accepts) {
-      if (!accept.pay_to) continue;
-      if (await isPayToOperatorBlacklisted(deps.apiKeyId, accept.pay_to, listSession)) {
-        recommendation = "BLOCK";
-        if (!reasonCodes.includes("operator_blacklist")) reasonCodes = [...reasonCodes, "operator_blacklist"];
-        break;
-      }
-    }
+    const recommendation: Recommendation | null = out.recommendation;
+    const reasonCodes = [...out.reason_codes];
+    const spendingHalted =
+      recommendation === "BLOCK" && reasonCodes.includes("operator_blacklist") ? true : out.spending_halted;
+    const verifiedPayToByNetwork =
+      out.not_in_catalog && recommendation === "BLOCK" && reasonCodes.includes("operator_blacklist")
+        ? []
+        : out.verified_pay_to_by_network;
     const termsMs = performance.now() - tTerms;
     const innerTiming = formatPresignCheckTiming(cacheMs, cachePath, termsMs, cacheTiming.miss);
     const version = parsed.challenge.x402Version;
@@ -364,9 +367,9 @@ export async function handlePresign(request: Request, deps: CheckSellerDeps): Pr
       reason_codes: reasonCodes,
       truncated: out.truncated,
       next_action: presignNextActionAfterTermsCheck(accepts, out.next_action, recommendation),
-      spending_halted: out.spending_halted,
+      spending_halted: spendingHalted,
       verified_terms: out.verified_terms,
-      verified_pay_to_by_network: out.verified_pay_to_by_network,
+      verified_pay_to_by_network: verifiedPayToByNetwork,
       x402_version: version === 1 || version === 2 ? version : null,
       accepts,
       matching_accepts: accepts.filter((a) => a.terms_match === true).map((a) => a.index),

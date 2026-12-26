@@ -1,4 +1,5 @@
-// ブロック名簿を判定の口へ効かせる（設計 2026-12-27）。変異 3 つは本ファイル末尾のコメントを壊して確かめる。
+// ブロック名簿を判定の口へ効かせる（設計 2026-12-27）。変異試験は mouths / shared cache / pg の口ごと試験で落ちる。
+import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
@@ -93,6 +94,32 @@ test("parseListCsvDetailed: reports skipped line numbers", () => {
   assert.ok(parsed.skippedLines.includes(4));
 });
 
-// 変異 1: checkSellerBundle 内で operatorBlacklist: true への通し直しを外す → decidePayerWithManualList / pg 試験が落ちる
-// 変異 2: checkSellerCacheKey に apiKeyId を足す → 「cache key: list context」試験が落ちる
-// 変異 3: lookupManualListPoliciesBatch の scope を鍵なしでも customer scoped にする → pg の鍵なし全体ブロック試験が落ちる
+test("parseListCsvDetailed: leading blank line does not shift later line numbers", () => {
+  const parsed = parseListCsvDetailed("wallet,list_type\n\nbad-row,not-a-list\n");
+  assert.deepEqual(parsed.skippedLines, [3]);
+});
+
+test("presign route file passes the caller key into deps", () => {
+  const src = readFileSync("src/app/api/v1/check/presign/route.ts", "utf8");
+  assert.match(src, /handleKeylessCheckRoute/);
+  const keyless = readFileSync("src/lib/api/keyless-check-route.ts", "utf8");
+  assert.match(keyless, /apiKeyId/);
+  assert.match(keyless, /manualListSession/);
+});
+
+test("lookupManualListPoliciesBatch throws when database client is missing", async () => {
+  const { __setDbForTests } = await import("@/lib/db/client");
+  const prior = process.env.DATABASE_URL;
+  delete process.env.DATABASE_URL;
+  __setDbForTests(null);
+  try {
+    const { lookupManualListPoliciesBatch } = await import("@/lib/db/customer-lists");
+    await assert.rejects(
+      () => lookupManualListPoliciesBatch(undefined, ["0x0000000000000000000000000000000000000001"]),
+      /manual_list_unavailable/,
+    );
+  } finally {
+    if (prior !== undefined) process.env.DATABASE_URL = prior;
+    __setDbForTests(null);
+  }
+});

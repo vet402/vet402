@@ -102,7 +102,11 @@ export async function PUT(request: NextRequest) {
     entries.push(entry);
   }
   if (entries.length === 0) {
-    return NextResponse.json({ error: "no_valid_entries" }, { status: 400 });
+    const skipped_lines = [...new Set(skippedLines)].sort((a, b) => a - b);
+    return NextResponse.json(
+      { error: "no_valid_entries", skipped: skipped_lines.length, skipped_lines },
+      { status: 400 },
+    );
   }
 
   if (entries.length > MAX_CSV_ENTRIES) {

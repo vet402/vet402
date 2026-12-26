@@ -374,6 +374,17 @@ test("buildJudgment: operator blacklist uses key-less list lookup and decide sha
   assert.equal(payerReq.skipScore, true);
   assert.equal("callerMaterial" in payerReq, false);
   assert.equal(doc?.recommendation, "BLOCK");
+  const { sellerWalletsForManualList } = await import("@/lib/decision/manual-list-enforce");
+  const listWallet = sellerWalletsForManualList(
+    { payee_id: payee },
+    {
+      catalog_pay_to: null,
+      verified_terms: { pay_to: "0x00000000000000000000000000000000000000dd" },
+      verified_pay_to_by_network: [],
+      facts: { payees: [] },
+    } as unknown as DecisionResult,
+  );
+  assert.equal(listWallet[0], "0x00000000000000000000000000000000000000dd");
 });
 // 2026-11-15 依頼主の指摘 3: 入れ子も許可リスト。DecisionResult の型に無い鍵は、名前に関わらず落ちる。
 test("toPublicJudgment: nested allowlist drops keys the DecisionResult types do not have", () => {

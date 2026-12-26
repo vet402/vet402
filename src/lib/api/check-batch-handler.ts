@@ -22,6 +22,14 @@ import { signedJson } from "@/lib/signing/response-signature";
 import { mapWithConcurrency } from "@/lib/util/concurrency";
 import { decisionUsageChainOfFresh200, recordBatchDecisionUsage } from "@/lib/api/decision-usage";
 import { logServerErrorSafe } from "@/lib/util/log-safe";
+import {
+  decisionStubFromCheckOutput,
+  observatoryIdFromRecordUrl,
+  patchOutputFromDecision,
+  payeeIdFromCheckOutput,
+} from "@/lib/api/check-seller-manual-list";
+import { ManualListLookupSession, redecideBlocked } from "@/lib/decision/manual-list-enforce";
+import type { DecideRequest } from "@/lib/decision/decide";
 
 export const CHECK_BATCH_DOCS = "https://vet402.com/docs/api#endpoints";
 export const CHECK_BATCH_MAX_ITEMS = 100;
@@ -206,6 +214,7 @@ async function loadCheckEntry(
     let usageNetwork: string | undefined;
     const wrappedDeps: CheckSellerDeps = {
       ...deps,
+      omitManualListOnCheck: true,
       captureUsageNetwork: (network) => {
         usageNetwork = network;
         deps.captureUsageNetwork?.(network);
@@ -267,6 +276,70 @@ export function batchDecisionUsageCounts(
   return counts;
 }
 
+async function applyBatchManualList(
+  deps: CheckSellerDeps,
+  uniqueEntries: ReadonlyArray<[string, { url: string; method: string | null; needsTerms: boolean }]>,
+  loadedByKey: Map<string, LoadedCheck>,
+): Promise<void> {
+  const session = deps.manualListSession ?? new ManualListLookupSession();
+  const batchItems: Array<{
+    key: string;
+    url: string;
+    method: string | null;
+    resource: { payee_id: string | null };
+    decideReq: DecideRequest & { observatoryId: string };
+    decision: NonNullable<ReturnType<typeof decisionStubFromCheckOutput>>;
+  }> = [];
+
+  for (const [key, { url, method }] of uniqueEntries) {
+    const loaded = loadedByKey.get(key);
+    if (!loaded || loaded.kind === "fail") continue;
+    const out = loaded.out;
+    if (out.not_in_catalog) continue;
+    const observatoryId = observatoryIdFromRecordUrl(out.record_url);
+    if (!observatoryId) continue;
+    const stub = decisionStubFromCheckOutput(out);
+    batchItems.push({
+      key,
+      url,
+      method,
+      resource: { payee_id: payeeIdFromCheckOutput(out) },
+      decideReq: {
+        role: "payer",
+        observatoryId,
+        operatorBlacklist: false,
+        callerMaterial: null,
+        skipScore: true,
+      },
+      decision: stub,
+    });
+  }
+
+  if (batchItems.length === 0) return;
+
+  const redone = await redecideBlocked(
+    deps.apiKeyId,
+    session,
+    batchItems.map(({ resource, decideReq, decision }) => ({ resource, decideReq, decision })),
+    deps.decide,
+  );
+
+  for (let i = 0; i < batchItems.length; i++) {
+    const item = batchItems[i]!;
+    const next = redone[i];
+    if (!next || next === item.decision) continue;
+    const loaded = loadedByKey.get(item.key);
+    if (!loaded || loaded.kind === "fail") continue;
+    loaded.out = await patchOutputFromDecision(deps, loaded.out, next);
+    const verdict = receiptVerdictOf(loaded.out.recommendation);
+    const body = await attachVerdictReceipt(
+      loaded.out,
+      verdict ? { canonicalInput: checkCanonicalInput(item.url, item.method), verdict, asOf: loaded.out.as_of } : null,
+    );
+    loaded.fields = pickCheckBatchAnswerFields(body as Record<string, unknown>);
+  }
+}
+
 export async function handleCheckBatch(
   request: Request,
   ctx: AuthenticatedContext,
@@ -319,6 +392,8 @@ export async function handleCheckBatch(
   await mapWithConcurrency(uniqueEntries, CHECK_BATCH_CONCURRENCY, async ([key, { url, method, needsTerms }]) => {
     loadedByKey.set(key, await loadCheckEntry(deps, url, method, needsTerms));
   });
+
+  await applyBatchManualList(deps, uniqueEntries, loadedByKey);
 
   let refundUnits = 0;
   const items: CheckBatchItemResult[] = parsed.map((p) => {

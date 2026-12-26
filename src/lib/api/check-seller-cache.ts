@@ -16,7 +16,8 @@ import { canonicalUrl } from "@/lib/ids/canonical";
 import { classifyQuery } from "@/lib/resolve/classify";
 import type { CheckSellerOutput } from "@/lib/mcp/schemas";
 import { withWatchHint } from "@/lib/api/check-seller-watch-hint";
-import { CheckEndpointMismatchError, checkSeller, type CheckSellerDeps } from "@/lib/mcp/tools";
+import { CheckEndpointMismatchError, checkSellerBundle, type CheckSellerDeps } from "@/lib/mcp/tools";
+import { applyManualListToCheckSellerOutput } from "@/lib/api/check-seller-manual-list";
 import { isNoDataCacheError } from "@/lib/observatory/state-reads";
 import { keepAliveUntilSettled } from "@/lib/util/after-response";
 import { logServerErrorSafe } from "@/lib/util/log-safe";
@@ -190,8 +191,17 @@ async function readCheckSellerFresh(
       usageNetwork = network;
     },
   };
-  const out = checkSellerFreezeForCache(await checkSeller(wrapped, input, timing));
+  const out = checkSellerFreezeForCache((await checkSellerBundle(wrapped, input, timing)).seller);
   return { out, usageNetwork };
+}
+
+async function deliverWithManualList(
+  deps: CheckSellerDeps,
+  input: CheckReadInput,
+  out: CheckSellerOutput,
+  timing?: CheckSellerCacheTiming,
+): Promise<CheckSellerOutput> {
+  return applyManualListToCheckSellerOutput(deps, out, timing);
 }
 
 function finishFreshRead(deps: CheckSellerDeps, fresh: Awaited<ReturnType<typeof readCheckSellerFresh>>): CheckSellerOutput {
@@ -332,6 +342,7 @@ async function deliverPrefetchOrWait(
 /** keyRoot: 本文の形が違う読み（記録ページのカード）は別の名前を渡し、API の本文と同じ鍵に載せない。 */
 export function makeGetCheckSellerCached(cache: CacheFn, keyRoot = "check-seller:v5"): GetCheckSellerCached {
   return async (deps, input, timing) => {
+    const neutral = await (async (): Promise<CheckSellerOutput> => {
     const parts = checkSellerCacheKeyParts(input.url, input.method, input.network);
     // 正規化で伸びて照会の上限を超える URL は、正規化した形では引けないのでキャッシュを通さない。
     if (parts === null || classifyQuery(parts[0]).kind !== "url") {
@@ -380,6 +391,9 @@ export function makeGetCheckSellerCached(cache: CacheFn, keyRoot = "check-seller
       logServerErrorSafe("check_seller_cache", error);
       throw error;
     }
+    })();
+    if (deps.omitManualListOnCheck) return neutral;
+    return deliverWithManualList(deps, input, neutral, timing);
   };
 }
 
