@@ -105,6 +105,24 @@ export function __setManualListBatchReadCounterForTests(counter: (() => void) | 
   manualListBatchReadCounter = counter;
 }
 
+/** どれかの受取先が、誰かの名簿か運営の全体の名簿に載っているか。無ければ、呼び手の鍵を待たずに「名簿なし」と言える。 */
+export async function anyManualListRow(wallets: readonly string[]): Promise<boolean> {
+  const normalized = [...new Set(wallets.map((w) => w.toLowerCase()).filter((w) => w.startsWith("0x")))];
+  if (normalized.length === 0) return false;
+  const db = getDb();
+  if (!db) return false;
+  try {
+    const rows = await db
+      .select({ id: customerLists.id })
+      .from(customerLists)
+      .where(inArray(sql`lower(${customerLists.wallet})`, normalized))
+      .limit(1);
+    return rows.length > 0;
+  } catch {
+    throw new Error("manual_list_unavailable");
+  }
+}
+
 /** 複数の受取先を1回の SELECT で引く（同一要求内の batch 用）。 */
 export async function lookupManualListPoliciesBatch(
   apiKeyId: string | undefined,

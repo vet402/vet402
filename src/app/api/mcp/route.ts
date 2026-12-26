@@ -46,7 +46,7 @@ import { CHECK_GITHUB_REPO_PER_MIN } from "@/lib/mcp/check-github-repo";
 import { SERVER_INSTRUCTIONS } from "@/lib/mcp/text";
 import { MCP_SERVER_INFO } from "@/lib/mcp/server-info";
 import { ManualListLookupSession } from "@/lib/decision/manual-list-enforce";
-import { keylessDailyMcpGate, resolveValidApiKeyId } from "@/lib/keyless-daily/gate";
+import { keylessDailyMcpGate, resolveCallerKey, resolveValidApiKeyId } from "@/lib/keyless-daily/gate";
 import { scheduleFunnelEvent } from "@/lib/kpi/funnel-events";
 import { recordKeyedClientUsageAfterAuth } from "@/lib/api/client-usage-keyed";
 import { keyedRequestResult, markKeyedRequest } from "@/lib/api/keyed-request";
@@ -269,9 +269,12 @@ async function handlePost(request: NextRequest): Promise<Response> {
 
   const knownKey = keyedRequestResult(request);
   let apiKeyId: string | undefined;
+  let keyStoreUnread = false;
   if (typeof tool === "string") {
     if (knownKey === undefined) {
-      apiKeyId = (await resolveValidApiKeyId(request)) ?? undefined;
+      const callerKey = await resolveCallerKey(request);
+      apiKeyId = callerKey.apiKeyId ?? undefined;
+      keyStoreUnread = callerKey.storeUnread;
       markKeyedRequest(request, apiKeyId ?? null);
     } else {
       apiKeyId = knownKey ?? undefined;
@@ -294,7 +297,10 @@ async function handlePost(request: NextRequest): Promise<Response> {
   const deps = {
     ...mcpDeps(),
     apiKeyId: apiKeyId ?? undefined,
-    manualListSession: new ManualListLookupSession(),
+    // 鍵の表が読めない時は、その鍵の名簿を見ていない。受取先が誰かの名簿に載っていれば答えない。
+    manualListSession: new ManualListLookupSession(
+      keyStoreUnread ? () => Promise.reject(new Error("manual_list_unavailable")) : undefined,
+    ),
     // 利用者が接続の URL で下げた承認の上限（J2 #8）。下げるだけで、5 USDC より上には上がらない。
     approvalUserCap: userApprovalCapFromUrl(request.url),
     captureUsageNetwork: (network: string) => {

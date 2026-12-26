@@ -171,19 +171,19 @@ test("presign route file passes the caller key into deps", () => {
   const src = readFileSync("src/app/api/v1/check/presign/route.ts", "utf8");
   assert.match(src, /handleKeylessCheckRoute\(request, "rest:presign", handlePresign\)/);
   const keyless = readFileSync("src/lib/api/keyless-check-route.ts", "utf8");
-  const depsAt = keyless.indexOf("const deps: CheckSellerDeps");
+  const depsAt = keyless.indexOf("const manualListSession = new ManualListLookupSession(");
   const depsEnd = keyless.indexOf("const keyHint", depsAt);
   const depsBlock = keyless.slice(depsAt, depsEnd);
-  assert.match(depsBlock, /apiKeyId: apiKeyId \?\? undefined/);
+  assert.match(depsBlock, /manualListKeyIdOf\(await loadKeyAttempt\(\)\)/);
   assert.match(depsBlock, /manualListSession,/);
 });
 
-test("presign keyless route passes resolved api key into handler deps", async () => {
+test("presign route gives the list lookup the resolved api key of the caller", async () => {
   const { handleKeylessCheckRoute, setResolveApiKeyAttemptOverrideForTest } = await import(
     "@/lib/api/keyless-check-route"
   );
   const fakeKey = "eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee";
-  let seenKey: string | undefined;
+  let seenKey: string | null | undefined;
   setResolveApiKeyAttemptOverrideForTest(async () => ({
     kind: "valid",
     ctx: { apiKeyId: fakeKey, plan: "free" },
@@ -193,12 +193,13 @@ test("presign keyless route passes resolved api key into handler deps", async ()
     const res = await handleKeylessCheckRoute(
       new NextRequest("https://vet402.com/api/v1/check/presign", {
         method: "POST",
-        headers: { "content-type": "application/json" },
+        headers: { "content-type": "application/json", authorization: "Bearer vouch_live_test" },
         body: "{}",
       }),
       "rest:presign",
       async (_request, deps) => {
-        seenKey = deps.apiKeyId;
+        const session = deps.manualListSession as unknown as { loadCallerKeyId?: () => Promise<string | null> };
+        seenKey = await session.loadCallerKeyId?.();
         return new Response("{}", { status: 200 });
       },
     );
@@ -316,7 +317,8 @@ test("cache payload without listWallets is not treated as reusable", async () =>
 test("mcp POST handler resolves caller api key once and does not use requestHasValidApiKey", () => {
   const src = readFileSync("src/app/api/mcp/route.ts", "utf8");
   const handlePost = src.slice(src.indexOf("async function handlePost"));
-  assert.equal((handlePost.match(/resolveValidApiKeyId\(/g) ?? []).length, 1);
+  assert.equal((handlePost.match(/resolveCallerKey\(/g) ?? []).length, 1);
+  assert.doesNotMatch(handlePost, /resolveValidApiKeyId\(/);
   assert.doesNotMatch(src, /requestHasValidApiKey/);
 });
 

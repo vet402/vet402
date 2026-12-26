@@ -8,6 +8,7 @@ import type { EndpointRef } from "@/lib/resolve/lookup";
 import type { SellerFacts } from "@/lib/decision/types";
 import { parsePartyId } from "@/lib/ids/canonical";
 import {
+  anyManualListRow,
   lookupManualListPoliciesBatch,
   lookupManualListPolicy,
   type ManualListPolicy,
@@ -76,6 +77,13 @@ export function listWalletsForCatalogSeller(
 
 export class ManualListLookupSession {
   private readonly cached = new Map<string, ManualListPolicy>();
+  private readonly loadCallerKeyId: (() => Promise<string | null>) | undefined;
+
+  /** loadCallerKeyId: 鍵の照合を答えと重ねて走らせる口が渡す。待つのは、受取先が誰かの名簿に載っている時だけ。
+   *  照合の結果を確かめられない時は投げる（自分の名簿を見ていないのに見たふりをしない）。 */
+  constructor(loadCallerKeyId?: () => Promise<string | null>) {
+    this.loadCallerKeyId = loadCallerKeyId;
+  }
 
   private cacheKey(apiKeyId: string | undefined, wallet: string): string {
     return `${apiKeyId ?? "-"}\0${wallet}`;
@@ -91,7 +99,15 @@ export class ManualListLookupSession {
       if (!this.cached.has(k)) pending.push(w);
     }
     if (pending.length === 0) return;
-    const batch = await lookupManualListPoliciesBatch(apiKeyId, pending);
+    let keyId = apiKeyId;
+    if (keyId === undefined && this.loadCallerKeyId) {
+      if (!(await anyManualListRow(pending))) {
+        for (const w of pending) this.cached.set(this.cacheKey(apiKeyId, w), NONE);
+        return;
+      }
+      keyId = (await this.loadCallerKeyId()) ?? undefined;
+    }
+    const batch = await lookupManualListPoliciesBatch(keyId, pending);
     for (const w of pending) {
       const k = this.cacheKey(apiKeyId, w);
       this.cached.set(k, batch.get(w) ?? NONE);

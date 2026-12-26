@@ -46,10 +46,14 @@ const MUTATIONS = [
     file: "src/lib/db/customer-lists.ts",
     find: `  } catch {
     throw new Error("manual_list_unavailable");
-  }`,
+  }
+
+  const byWallet`,
     replace: `  } catch {
     /* MUTANT */ return out;
-  }`,
+  }
+
+  const byWallet`,
   },
   {
     id: "BL04",
@@ -126,10 +130,10 @@ const MUTATIONS = [
   },
   {
     id: "BL14",
-    what: "keyless route が handler に apiKeyId を渡さない",
+    what: "keyless route が名簿の引き手に鍵の照合を渡さない",
     file: "src/lib/api/keyless-check-route.ts",
-    find: "    apiKeyId: apiKeyId ?? undefined,",
-    replace: "    /* MUTANT apiKeyId */ apiKeyId: undefined,",
+    find: "keyless ? undefined : async () =>",
+    replace: "/* MUTANT */ keyless || !keyless ? undefined : async () =>",
   },
   {
     id: "BL15",
@@ -209,6 +213,48 @@ const MUTATIONS = [
     replace:
       "/* MUTANT */ await session.ensurePolicies(deps.apiKeyId, warmupWallets.slice(0, Math.max(1, Math.ceil(warmupWallets.length / 2)))); await session.ensurePolicies(deps.apiKeyId, warmupWallets.slice(Math.max(1, Math.ceil(warmupWallets.length / 2))));",
     replaceAll: true,
+  },
+  {
+    id: "BL21",
+    what: "どの名簿にも無いことにして鍵を待たない",
+    file: "src/lib/db/customer-lists.ts",
+    find: "    return rows.length > 0;",
+    replace: "    /* MUTANT */ return rows.length < 0;",
+  },
+  {
+    id: "BL22",
+    what: "名簿に無い受取先でも鍵の照合を待つ",
+    file: "src/lib/decision/manual-list-enforce.ts",
+    find: "      if (!(await anyManualListRow(pending))) {",
+    replace: "      /* MUTANT */ await this.loadCallerKeyId();\n      if (!(await anyManualListRow(pending))) {",
+  },
+  {
+    id: "BL23",
+    what: "鍵の表が読めない時に、鍵なしとして答える",
+    file: "src/lib/keyless-daily/gate.ts",
+    find: "if (attempt.kind === \"unavailable\" && attempt.storeUnread) throw new Error(\"manual_list_unavailable\");",
+    replace: "/* MUTANT */",
+  },
+  {
+    id: "BL24",
+    what: "違う鍵の送りすぎ（429）を、鍵の表が読めないことにする",
+    file: "src/lib/keyless-daily/gate.ts",
+    find: "storeUnread: status !== 429",
+    replace: "/* MUTANT */ storeUnread: true",
+  },
+  {
+    id: "BL25",
+    what: "MCP が、鍵の表を読めなかったことを名簿に伝えない",
+    file: "src/app/api/mcp/route.ts",
+    find: "      keyStoreUnread = callerKey.storeUnread;",
+    replace: "      /* MUTANT */ keyStoreUnread = false;",
+  },
+  {
+    id: "BL26",
+    what: "名簿の有無の問い合わせが落ちた時に、無いことにする",
+    file: "src/lib/db/customer-lists.ts",
+    find: "    return rows.length > 0;\n  } catch {\n    throw new Error(\"manual_list_unavailable\");",
+    replace: "    return rows.length > 0;\n  } catch {\n    /* MUTANT */ return false;",
   },
 ];
 

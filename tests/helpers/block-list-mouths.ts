@@ -21,6 +21,8 @@ async function seed() {
   const { invalidateDecisionCache } = await import("@/lib/decision/decide");
   const db = getDb()!;
   await db.execute(sql`TRUNCATE x402_endpoints, customer_lists, decision_usage_daily, ip_rate_limits RESTART IDENTITY CASCADE`);
+  // 返金の読みの到達点は、前の試験ファイルの値が残っていると答えの refunds に出る。
+  await db.execute(sql`DELETE FROM indexer_checkpoints WHERE scope = 'payer_refunds:eip155:8453'`);
   await db.execute(sql`DELETE FROM api_keys WHERE id = ${NO_LIST_BATCH_KEY_ID}::uuid OR user_id = ${OWNER}::uuid`);
   await db.execute(sql`DELETE FROM accounts WHERE id = ${OWNER}::uuid`);
   await db.insert(schema.accounts).values({ id: OWNER, email: "batch@example.com", plan: "pro" });
