@@ -14,6 +14,8 @@ import {
 } from "@/lib/observatory/seller-well-known";
 import { truncateStoredDescription, STORED_DESCRIPTION_MAX_CHARS } from "@/lib/observatory/stored-description";
 import { fetchFullCatalog } from "@/lib/observatory/catalog-source";
+import { fetch402IndexDiscovery } from "@/lib/observatory/402index-discovery";
+import { EXTERNAL_CATALOG_PAGE_MAX_BYTES } from "@/lib/net/read-external-response";
 import { handleFind, type FindDeps } from "@/lib/find/find-handler";
 import type { FindListing } from "@/lib/find/reads";
 import { PLAIN_GET_CALL } from "@/lib/find/call-filter";
@@ -60,10 +62,9 @@ test("本文が終わらないサーバーは締切でやめる", async () => {
   const port = (server.address() as { port: number }).port;
   try {
     const ac = new AbortController();
-    const timer = setTimeout(() => ac.abort(), 200);
-    const res = await fetch(`http://127.0.0.1:${port}/`, { signal: ac.signal }).catch(() => null);
+    const timer = setTimeout(() => ac.abort(), 800);
+    const res = await fetch(`http://127.0.0.1:${port}/`, { signal: ac.signal });
     clearTimeout(timer);
-    if (!res) return;
     const got = await readExternalJson(res, 4096);
     assert.equal(got.ok, false);
   } finally {
@@ -140,7 +141,7 @@ test("resource のポートが違えば別ホスト扱い", () => {
 test("4000字以下の説明文は空白も含めて変えない", () => {
   const raw = "  line1\n\n  line2  ";
   assert.equal(truncateStoredDescription(raw), raw);
-  assert.equal(truncateStoredDescription(""), null);
+  assert.equal(truncateStoredDescription(""), "");
 });
 
 test("長い説明文は切る（印なし）", () => {
@@ -209,6 +210,28 @@ test("handleFind は危険な説明文を伏せる", async () => {
   const body = (await res.json()) as { alternatives?: { seller_description?: string | null }[] };
   const desc = body.alternatives?.[0]?.seller_description ?? "";
   assert.match(desc, /\[redacted\]/i);
+});
+
+test("402index: 2ページ目が上限超えなら page_failed で1ページ目は残す", async () => {
+  const big = "x".repeat(EXTERNAL_CATALOG_PAGE_MAX_BYTES + 50);
+  const r = await fetch402IndexDiscovery({
+    maxPages: 2,
+    maxProbes: 0,
+    fetchImpl: async (url) => {
+      const offset = Number(new URL(url).searchParams.get("offset") ?? "0");
+      if (offset === 0) {
+        const services = Array.from({ length: 200 }, (_, i) => ({ url: `https://a.example/r${i}`, protocol: "x402" }));
+        return new Response(JSON.stringify({ services, total: 400 }), {
+          headers: { "content-type": "application/json" },
+        });
+      }
+      return new Response(big, { status: 200, headers: { "content-type": "application/json" } });
+    },
+  });
+  assert.equal(r.complete, false);
+  assert.equal(r.stoppedBecause, "page_failed");
+  assert.equal(r.lastPageError, "body_too_large");
+  assert.ok(r.items.length >= 1);
 });
 
 test("paymentRequiredOf は PAYMENT-REQUIRED が読めたら本文を読まない", async () => {

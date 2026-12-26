@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * audit-inputs 変異 6 つ（設計 r2 #18）。
+ * audit-inputs 変異 10 つ（設計 r2 #18 + r3）。
  *
  *   TEST_DATABASE_URL=postgres://localhost/vouch_inputs node scripts/test-mutations-audit-inputs.mjs
  */
@@ -63,13 +63,46 @@ const MUTATIONS = [
     find: "if (rows.length === 0) return { acquired: false, reason: \"held\" };",
     replace: "if (rows.length === 0) return { acquired: true, release: async () => {} }; /* MUTANT */",
   },
+  {
+    id: "AI07",
+    what: "種類の比較を外す",
+    file: "scripts/uptime-cron.sh",
+    find: "  elif [[ \"$current_kind\" == public ]]; then",
+    replace: "  elif false; then /* MUTANT */",
+  },
+  {
+    id: "AI08",
+    what: "FAILED_CHECKS を無視する",
+    file: "scripts/uptime-cron.sh",
+    find: "  if [[ -n \"$checks\" && \"$checks\" == \"monitor-health\" ]]; then\n    current_kind=monitor",
+    replace: "  if false; then /* MUTANT */\n    current_kind=monitor",
+  },
+  {
+    id: "AI09",
+    what: "402index の !ok を空ページにする",
+    file: "src/lib/observatory/402index-discovery.ts",
+    find: `      if (!parsed.ok) {
+        lastPageError = parsed.reason === "too_large" ? "body_too_large" : "unreadable_body";
+        stoppedBecause = "page_failed";
+        break;
+      }
+      body = parsed.value;`,
+    replace: "      body = parsed.ok ? parsed.value : undefined; /* MUTANT */",
+  },
+  {
+    id: "AI10",
+    what: "Base の締切を外す",
+    file: "src/lib/settlements/recover-late.ts",
+    find: "      typeof options.deadlineAt === \"number\" ? Math.max(0, options.deadlineAt - Date.now()) : Infinity;",
+    replace: "      Infinity; /* MUTANT deadline ignored */",
+  },
 ];
 
 function runTests() {
   return new Promise((resolve) => {
     const child = spawn(
       "npx",
-      ["tsx", "--test", "--test-force-exit", "--test-concurrency=2", "--test-timeout=120000", ...TEST_FILES],
+      ["tsx", "--test", "--test-force-exit", "--test-concurrency=1", "--test-timeout=120000", ...TEST_FILES],
       { cwd: ROOT, env: { ...process.env }, stdio: ["ignore", "pipe", "pipe"] },
     );
     let out = "";

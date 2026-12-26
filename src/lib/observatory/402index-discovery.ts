@@ -161,7 +161,12 @@ export async function fetch402IndexDiscovery(
         break;
       }
       const parsed = await readExternalJson(res, EXTERNAL_CATALOG_PAGE_MAX_BYTES);
-      body = parsed.ok ? parsed.value : undefined;
+      if (!parsed.ok) {
+        lastPageError = parsed.reason === "too_large" ? "body_too_large" : "unreadable_body";
+        stoppedBecause = "page_failed";
+        break;
+      }
+      body = parsed.value;
     } catch {
       lastPageError = "network_or_timeout";
       stoppedBecause = "page_failed";

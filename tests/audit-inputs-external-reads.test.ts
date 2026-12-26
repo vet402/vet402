@@ -60,8 +60,10 @@ const EXEMPT_FETCH: Readonly<Record<string, string>> = {
   "src/lib/nearai/verify-gpu.ts": "相手: Near JWKS（別上限）。",
   "src/lib/net/read-capped.ts": "上限読みの実装本体。",
   "src/lib/observatory/402index-discovery.ts": "readExternalJson + safe-fetch（直した）。",
-  "src/lib/observatory/arc-gateway-verify.ts": "同上。",
-  "src/lib/observatory/arc-gateway.ts": "gatewayRead 経由が正規（legacy 直読）。",
+  "src/lib/observatory/arc-gateway-verify.ts":
+    "相手: Circle Gateway API（gateway-api.circle.com）。検証用 GET は legacy で res.json() 直読。本番の読みは gatewayRead（最大 256KiB）。",
+  "src/lib/observatory/arc-gateway.ts":
+    "相手: Circle Gateway API（gateway-api.circle.com）。残る legacy 直読は残高 GET のみ（最大 GATEWAY_RESOURCE_MAX_BYTES = 4096 バイト）。",
   "src/lib/observatory/arkiv-ruling-gate.ts": "相手: Arkiv JSON-RPC（決まった RPC）。",
   "src/lib/observatory/catalog-cursor.ts": "readExternalJson + safe-fetch（直した）。",
   "src/lib/observatory/catalog-source.ts": "readExternalJson + safe-fetch（直した）。",

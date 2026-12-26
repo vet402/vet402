@@ -19,7 +19,16 @@ set -euo pipefail
 PROD_URL="${PROD_URL:-https://vet402.com}"
 EXPECTED_HOST="${EXPECTED_HOST:-$(printf '%s' "$PROD_URL" | sed -E 's#^https?://##; s#/.*$##')}"
 
-fail() { echo "FAIL: $*" >&2; exit 1; }
+FAILED_CHECKS=()
+
+smoke_fail() {
+  local check="$1"
+  local msg="$2"
+  FAILED_CHECKS+=("$check")
+  printf 'FAILED_CHECKS: %s\n' "${FAILED_CHECKS[*]}" >&2
+  echo "FAIL: $msg" >&2
+  exit 1
+}
 
 # 転送先が期待ホストから動いていないことを先に確かめる。`-L` で追った上で、
 # 最終URLのホストが EXPECTED_HOST と一致しなければ失敗（ドメイン移転や
@@ -30,7 +39,7 @@ assert_no_domain_drift() {
   local host
   host=$(printf '%s' "$final" | sed -E 's#^https?://##; s#/.*$##')
   if [[ "$host" != "$EXPECTED_HOST" ]]; then
-    fail "domain drift on $path: expected host $EXPECTED_HOST, landed on $host ($final).
+    smoke_fail "domain" "domain drift on $path: expected host $EXPECTED_HOST, landed on $host ($final).
       監視が別のドメインを測り始めている。PROD_URL/EXPECTED_HOST を実態に合わせるか、転送を直すこと。"
   fi
 }
@@ -40,10 +49,13 @@ assert_no_domain_drift "/api/health"
 
 echo "==> health"
 health_code=$(curl -sSL -o /tmp/vouch-health.json -w '%{http_code}' "$PROD_URL/api/health")
-[[ "$health_code" == "200" ]] || fail "health http $health_code (body: $(head -c 200 /tmp/vouch-health.json))"
+if [[ "$health_code" != "200" ]]; then
+  smoke_fail "health" "health http $health_code (body: $(head -c 200 /tmp/vouch-health.json))"
+fi
 # 中身がJSONであることまで見る。308の "Redirecting..." を合格にしていたのが今回の欠陥。
-python3 -c 'import json,sys; json.load(open("/tmp/vouch-health.json"))' 2>/dev/null \
-  || fail "health returned non-JSON (body: $(head -c 200 /tmp/vouch-health.json))"
+if ! python3 -c 'import json,sys; json.load(open("/tmp/vouch-health.json"))' 2>/dev/null; then
+  smoke_fail "health" "health returned non-JSON (body: $(head -c 200 /tmp/vouch-health.json))"
+fi
 cat /tmp/vouch-health.json
 echo
 echo "ok ($health_code)"
@@ -51,7 +63,9 @@ echo "ok ($health_code)"
 echo "==> docs/api"
 assert_no_domain_drift "/docs/api"
 code=$(curl -sSL -o /dev/null -w "%{http_code}" "$PROD_URL/docs/api")
-[[ "$code" == "200" ]] || fail "docs/api http $code"
+if [[ "$code" != "200" ]]; then
+  smoke_fail "docs" "docs/api http $code"
+fi
 echo "ok ($code)"
 
 if [[ -n "${CRON_SECRET:-}" ]]; then
@@ -65,13 +79,10 @@ if [[ -n "${CRON_SECRET:-}" ]]; then
   case "$code" in
     200) ;;
     401|403)
-      # fail-loud: a rejected CRON_SECRET means runDeepHealthChecks never runs,
-      # so the deep probe is DOWN. Do not report this as OK — that was the
-      # 2026-07-29 "fake OK" bug where a mismatched secret masked real outages.
-      fail "monitor-health rejected CRON_SECRET (http $code) — deep health checks are NOT running"
+      smoke_fail "monitor-health" "monitor-health rejected CRON_SECRET (http $code) — deep health checks are NOT running"
       ;;
     *)
-      fail "unexpected monitor-health status: $code"
+      smoke_fail "monitor-health" "unexpected monitor-health status: $code"
       ;;
   esac
 else

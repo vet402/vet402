@@ -16,7 +16,6 @@ CRON_SECRET=$(grep -m1 '^CRON_SECRET=' .env.production.local | cut -d= -f2-)
 
 LOG="logs/uptime-cron.log"
 FAIL_MARKER="logs/uptime-cron.FAIL"
-DEGRADED_MONITOR_MARKER="logs/uptime-cron.DEGRADED_MONITOR"
 ALERTS="${VET402_ALERTS_FILE:-$HOME/Takeshi_Automation/state/ALERTS.md}"
 REALERT_SECONDS=21600   # 6h
 ts="$(TZ=Asia/Tokyo date '+%Y-%m-%d %H:%M:%S %Z')"
@@ -109,7 +108,7 @@ if OUT=$(./scripts/smoke-production.sh 2>&1); then
     # 復旧も記録する（鳴りっぱなしと復旧を区別できるように）。
     [[ -f "$ALERTS" ]] && printf '\n## [%s] vet402 本番監視が復旧 (uptime-cron)\n\n直前の失敗は解消。\n' "$ts" >>"$ALERTS"
   fi
-  rm -f "$FAIL_MARKER" "$DEGRADED_MONITOR_MARKER"
+  rm -f "$FAIL_MARKER"
 else
   printf '%s\n[%s] FAIL (see %s)\n' "$OUT" "$ts" "$LOG" >>"$LOG"
   now=$(date +%s)
@@ -121,19 +120,30 @@ else
   first=""
   [[ -f "$FAIL_MARKER" ]] && first=$(sed -n '3p' "$FAIL_MARKER" 2>/dev/null || echo "")
   [[ "$first" =~ ^[0-9]+$ ]] || first=$(( last > 0 ? last : now ))
-  # /api/health は 200 だが monitor-health だけ 503 のとき、公開面は動いている。同じ deep 失敗を 6 時間ごとに重ねない。
-  health_ok=false
-  printf '%s' "$OUT" | grep -q '==> health' && printf '%s' "$OUT" | grep -q 'ok (200)' && health_ok=true
-  monitor_only=false
-  if $health_ok && printf '%s' "$OUT" | grep -q 'unexpected monitor-health status: 503'; then
-    monitor_only=true
+  prev_kind=""
+  [[ -f "$FAIL_MARKER" ]] && prev_kind=$(sed -n '4p' "$FAIL_MARKER" 2>/dev/null || echo "")
+  failed_line=$(printf '%s' "$OUT" | grep -m1 '^FAILED_CHECKS:' || true)
+  current_kind=public
+  if [[ -n "$failed_line" ]]; then
+    checks="${failed_line#FAILED_CHECKS:}"
+    checks="${checks#"${checks%%[![:space:]]*}"}"
+  else
+    checks=""
   fi
-  if $monitor_only && [[ -f "$DEGRADED_MONITOR_MARKER" ]]; then
-    printf '%s\n%s\n' "$ts" "$now" >"$DEGRADED_MONITOR_MARKER"
-    printf '%s\n%s\n%s\n' "$ts" "$last" "$first" >"$FAIL_MARKER"
-    exit 0
+  if [[ -n "$checks" && "$checks" == "monitor-health" ]]; then
+    current_kind=monitor
   fi
-  if (( last == 0 || now - last >= REALERT_SECONDS )); then
+  should_alert=false
+  if (( last == 0 )); then
+    should_alert=true
+  elif [[ "$current_kind" == public ]]; then
+    if [[ "$prev_kind" == monitor ]]; then
+      should_alert=true
+    elif (( now - last >= REALERT_SECONDS )); then
+      should_alert=true
+    fi
+  fi
+  if $should_alert; then
     reason="$(printf '%s' "$OUT" | grep -m1 '^FAIL:' || echo 'smoke-production.sh が非ゼロ終了')"
     hours=$(( (now - first) / 3600 ))
     if (( hours >= 1 )); then
@@ -163,15 +173,10 @@ Vercel がデプロイを止めている（$verr）。コードの不具合で�
       esac
     fi
     note_alert "$reason"
-    if $monitor_only; then
-      printf '%s\n' "$ts" >"$DEGRADED_MONITOR_MARKER"
-    else
-      rm -f "$DEGRADED_MONITOR_MARKER"
-    fi
-    printf '%s\n%s\n%s\n' "$ts" "$now" "$first" >"$FAIL_MARKER"
+    printf '%s\n%s\n%s\n%s\n' "$ts" "$now" "$first" "$current_kind" >"$FAIL_MARKER"
   else
     # マーカーは維持したまま最終アラート時刻を保つ（連投しない）。
-    printf '%s\n%s\n%s\n' "$ts" "$last" "$first" >"$FAIL_MARKER"
+    printf '%s\n%s\n%s\n%s\n' "$ts" "$last" "$first" "$current_kind" >"$FAIL_MARKER"
   fi
 fi
 
