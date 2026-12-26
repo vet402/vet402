@@ -114,20 +114,10 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
   // 2026-11-27 I4: index only when delivered in the last 30 days or the payee wallet claimed.
   const indexable = await sellerIndexGateForHost(host);
   // <title>（日付だけ）・h1（日付とチェーン）・description（チェーンだけ）は sellerLastBoughtHeadline の同じ1件から取る。detail が無くても extra の settled は渡す。
-  const detailForTitleRead = await readRecord(() => getSellerDetailCached(host));
-  if (isRecordsUnread(detailForTitleRead)) {
-    const title = host;
-    const description = sellerDescription(host, null);
-    const signal = await loadSellerOgSignal(host);
-    const meta = applySellerShareMeta(
-      pageMetadata({ title, description, path: `/sellers/${host}`, noindex: !indexable, perRouteOgImage: true }),
-      { host, latestCountedDelivered: signal.latestCountedDelivered, title, description },
-    );
-    return { ...meta, title: { absolute: sellerPageTitle(host, null) } };
-  }
-  const detailForTitle = detailForTitleRead;
+  // Decorative: 題名の日付だけ。読めなければ日付の無い題名にする（本文は下で「読めなかった」と出す）。
+  const detailForTitle = await readDecoration(() => getSellerDetailCached(host), null);
   const otherMeta = await readDecoration(() => getSellerOtherChainsCached(host), null);
-  const extraForMeta = otherMeta ? sellerNonBaseListings(otherMeta) : undefined;
+  const extraForMeta = sellerNonBaseListings(otherMeta);
   const boughtHeadForMeta = sellerLastBoughtHeadline(detailForTitle ?? { listings: [] }, extraForMeta);
   const title = sellerHeading(host, boughtHeadForMeta.at, boughtHeadForMeta.chain);
   const description = sellerDescription(host, boughtHeadForMeta.chain);
@@ -193,7 +183,7 @@ export default async function SellerPage({ params, searchParams }: Props) {
   // 2026-12-12: Base の出品がある host でも、Base 以外のチェーンにだけある出品を頁に出す（読めなければ節を出さない）。
   // Decorative: Base-only hosts with purchases on other chains.
   const otherChains = await readDecoration(() => getSellerOtherChainsCached(detail.host), null);
-  const nonBaseListings = otherChains ? sellerNonBaseListings(otherChains) : undefined;
+  const nonBaseListings = sellerNonBaseListings(otherChains);
   const lastBoughtHeadline = sellerLastBoughtHeadline(detail, nonBaseListings);
   const head = sellerHeadline(detail);
   const indexable = await sellerIndexGateForHost(detail.host);
@@ -288,7 +278,7 @@ export default async function SellerPage({ params, searchParams }: Props) {
                 .
               </p>
             ) : null}
-            <SellerNonBaseListingsSection host={detail.host} listings={nonBaseListings ?? []} />
+            <SellerNonBaseListingsSection host={detail.host} listings={nonBaseListings} />
             <SellerCalledVsDeliveredSection host={detail.host} />
             <SellerRefundSection host={detail.host} />
             <SellerErc8004Section host={detail.host} />

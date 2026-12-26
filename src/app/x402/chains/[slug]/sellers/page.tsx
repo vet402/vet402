@@ -70,8 +70,8 @@ export default async function ChainSellersPage({ params }: { params: Promise<Par
   if (isRecordsUnread(rosterRead)) {
     return <PublicRecordsFailedPage title={chainSellersHeadline(chain.publicName)} />;
   }
-  if (!rosterRead || rosterRead.rows.length === 0) notFound();
   const roster = rosterRead;
+  if (!roster || roster.rows.length === 0) notFound();
 
   const nonce = (await headers()).get("x-nonce") ?? undefined;
   const path = chainSellersPath(chain.slug);

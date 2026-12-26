@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { PUBLIC_RECORDS_UNREAD_COPY } from "@/lib/public/records-read-copy";
 
 /**
@@ -45,9 +46,9 @@ export function DocErrorPanel({
                 >
                   Reload
                 </button>
-                <a href="/" className="font-semibold uppercase tracking-wide underline underline-offset-2">
+                <Link href="/" prefetch={false} className="font-semibold uppercase tracking-wide underline underline-offset-2">
                   Home
-                </a>
+                </Link>
               </>
             ) : (
               <button

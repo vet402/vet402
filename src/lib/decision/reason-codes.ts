@@ -8,7 +8,6 @@
 //
 // 公開面のコピー（英語）。tests/claims-registry.test.ts の走査範囲に入れてある（断定語を使わない）。
 // ============================================================
-import { ASYNC_202_FINAL_FAILED_COUNTING_NOTE } from "@/lib/observatory/async-result-public-copy";
 
 export type ReasonRole = "payer" | "payee" | "both";
 /** その語が単独で出す判定。none は判定を動かさない（説明・内訳）。 */
@@ -187,7 +186,7 @@ export const REASON_CODES: readonly ReasonCodeDoc[] = [
     role: "payer",
     effect: "none",
     meaning: "Attempts left out because vet402 cannot show the failure was not its own (shown as not sorted on /sellers).",
-    forPayer: `They do not count against the seller. ${ASYNC_202_FINAL_FAILED_COUNTING_NOTE} If money moved, l1_paid_not_delivered (or, for a 202 Accepted or a paid request with no HTTP answer, l1_paid_result_unseen) is also there and the answer is a WARN.`,
+    forPayer: "They do not count against the seller. A 202 whose result URL vet402 fetched and found finally failed stays in this count. It counts against the seller once vet402 has seen seller-side failures on two different UTC days (since rules 2026-12-09.1). If money moved, l1_paid_not_delivered (or, for a 202 Accepted or a paid request with no HTTP answer, l1_paid_result_unseen) is also there and the answer is a WARN.",
     sellerCanFix: "no",
   },
   {
