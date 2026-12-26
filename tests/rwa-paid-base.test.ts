@@ -227,12 +227,19 @@ test("valid signed payment + injected fetch: verify ok → settle ok → 200 wit
 });
 
 test("legacy paid route still answers 402 with eip155:4663 and USDG", async () => {
+  const saved = process.env.RWA_USDG_LANE;
+  process.env.RWA_USDG_LANE = "open";
+  try {
   const res = await callLegacy();
   assert.equal(res.status, 402);
   const body = await res.json();
   assert.equal(body.accepts[0].network, "eip155:4663");
   assert.equal(body.accepts[0].asset.toLowerCase(), USDG.toLowerCase());
   assert.equal(body.accepts[0].extra.assetTransferMethod, "permit2");
+  } finally {
+    if (saved === undefined) delete process.env.RWA_USDG_LANE;
+    else process.env.RWA_USDG_LANE = saved;
+  }
 });
 
 test("bazaar schema is pinned JSON Schema 2020-12", () => {

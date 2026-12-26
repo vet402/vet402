@@ -59,8 +59,9 @@ held. It does not trade, hold funds, issue a token, or give advice. Specificatio
    [`fixtures/rwa/anchors/rwa-recon-0.3-76177721.json`](../../fixtures/rwa/anchors/rwa-recon-0.3-76177721.json)
    (the wallet in step 1, as of block 76177362). Details in
    [Verify it yourself in five minutes](#verify-it-yourself-in-five-minutes).
-6. The same record, bought by an agent: 0.01 USDG over x402 on Robinhood Chain.
-   The first settlement was a test I paid myself, settled through Dexter in tx
+6. The same record, bought by an agent in September 2026: 0.01 USDG over x402 on Robinhood Chain.
+   That lane has been closed since 2026-12-26. The record is sold in USDC on Base now.
+   The first settlement was a test I paid myself, settled in tx
    [`0xeb26d1b5…3760`](https://robinhoodchain.blockscout.com/tx/0xeb26d1b5b0b1a12056ec8abd99640fcbb00860552b4c5a44d3e1b67b3da73760)
    ([`fixtures/rwa/paid-receipt.json`](../../fixtures/rwa/paid-receipt.json)). The free JSON stays free.
 
@@ -82,7 +83,7 @@ held. It does not trade, hold funds, issue a token, or give advice. Specificatio
 |---|---|
 | Page | `https://vet402.com/rwa/<address>` |
 | Facts JSON | `GET https://vet402.com/api/v1/rwa/facts/<address>?chain=4663` (no key; 10/min/IP across instances; 5-minute cache and one reconstruction at a time per instance). It answers within 20 seconds. A slower read keeps running and the retry joins it. |
-| Paid facts JSON | `GET https://vet402.com/api/v1/rwa/paid/facts/<address>` over x402 v2: 0.01 USDG on Robinhood Chain (`exact`, Permit2, facilitator Dexter), same JSON, 60/min/IP (not prioritised over the free route). Verified, then built, then settled: a 404, 422 or 503 is never charged, and once settle is sent the record is returned. The receipt is in `PAYMENT-RESPONSE`; `X-Payment-Status` says `settled` or `unknown`. Payers sign with a plain key (EOA); smart-contract wallets are not accepted yet. |
+| Paid facts JSON | `GET https://vet402.com/api/v1/rwa/paid/base/facts/<address>?chain=4663` over x402 v2 in USDC on Base, same JSON. The USDG lane at `/api/v1/rwa/paid/facts/<address>` has been closed since 2026-12-26 and answers 503 `payment_lane_closed`. |
 | Anchor | `RwaAnchor` `0x1955137e7773f2459eb75fb88842026c6517c22d` on Robinhood Chain. The 0.1 record is `fixtures/rwa/anchor.json`, later records are `fixtures/rwa/anchors/<method_version>-<block>.json` |
 | Hash header | Both facts routes send `X-Facts-Hash`: the v2 anchor hash of the JSON body. The body is unchanged |
 
@@ -222,9 +223,9 @@ and how to narrow each one.
   answered "historical state … is not available". So past balances and past
   anchors are rebuilt from logs, not read at a block. To avoid trusting these
   endpoints, run the checker with `--rpc <your node>`.
-- **The paid lane depends on one facilitator, Dexter.** If Dexter does not answer
-  at verify, the paid route returns 502 and charges nothing. The free route does
-  not use it.
+- **The USDG lane is closed.** It depended on one facilitator. Since 2026-12-26 the
+  route answers 503 and charges nothing. The same record is sold in USDC on Base,
+  and the free route needs no payment.
 - **What the decoder does not understand is counted, not dropped.** It appears as
   `other_unparsed` and keeps the record `partial`. The demo wallet's anchored
   0.3 record (as_of 2026-09-30T03:00:07Z) has 42 `other_unparsed` events next to

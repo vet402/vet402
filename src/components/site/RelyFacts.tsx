@@ -9,8 +9,8 @@ import TrackedLink from "@/components/site/TrackedLink";
  */
 export const RELY_FACTS = [
   {
-    title: "One bad call is not a BLOCK",
-    body: "A paid call that returned nothing turns into BLOCK only when it happens twice since the seller's last delivery. Failures on vet402's side are not counted.",
+    title: "One failed delivery is not a BLOCK",
+    body: "A paid call that returned nothing turns into BLOCK only when it happens twice since the seller's last delivery. Failures on vet402's side are not counted. An answer that lacks keys the seller declared is a BLOCK the first time.",
     href: "/how-verdicts-work",
     linkLabel: "How verdicts work",
   },

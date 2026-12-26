@@ -228,5 +228,5 @@ test("capabilities grid and sections open with less padding", () => {
 });
 
 test("the live counts still say what delivered means (2026-11-10, kept when the middle became three entries)", () => {
-  assert.match(page, /Delivered means a non-empty 2xx\. A 4xx is inconclusive, because it can come from the shape of/);
+  assert.match(page, /Delivered means a non-empty 2xx other than 202 Accepted\. A 4xx is inconclusive, because it can come from the shape of/);
 });

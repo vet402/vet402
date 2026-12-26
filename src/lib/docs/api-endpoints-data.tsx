@@ -14,6 +14,7 @@ import {
 import { KEYLESS_DAILY_FREE_LIMIT } from "@/lib/keyless-daily/config";
 import { proUsdcClientCapNote } from "@/lib/billing/pro-usdc-copy";
 import { sellerPlanClientCapNote, sellerPlanClientCapSnippet } from "@/lib/billing/seller-plan-copy";
+import { rwaUsdgLaneClosedNote, rwaUsdgLaneOpen } from "@/lib/rwa-usdg-lane";
 import { rwaUsdgApproveSnippet, rwaUsdgClientNote, rwaUsdgClientSnippet } from "@/lib/rwa-paid-copy";
 import { EOA_ONLY_NOTE } from "@/lib/x402/next-step";
 import { decisionRulesTextAt, methodLimitText } from "@/lib/decision/rules-text";
@@ -1039,13 +1040,28 @@ allow:
     note: "Stock Token track record of one address on Robinhood Chain (eip155:4663), rebuilt from public chain data. The response field scope states what was scanned. Key-less.",
     response: `HTTP 200. Facts JSON. scope states the scan. gaps names what was not scanned.`,
   },
-  {
-    method: "GET",
-    path: "/api/v1/rwa/paid/facts/:address",
-    note: "The same JSON as GET /api/v1/rwa/facts/:address, paid per call over x402 v2 in USDG on Robinhood Chain (eip155:4663). Without a PAYMENT-SIGNATURE header the answer is 402. Asset 0x5fc5360D0400a0Fd4f2af552ADD042D716F1d168, amount 10000 base units (0.01 USDG), payTo 0x6777E11fB0A7917b8110B7dab9188AA3F6D23986, facilitator Dexter. Key-less aside from that payment header. If the answer did not arrive, send the same signature again: it is settled at most once and returns the record, until 24 hours after the signature expires and up to 10 times for each caller IP." + " " + rwaUsdgClientNote() + " " + EOA_ONLY_NOTE,
-    request: `${rwaUsdgApproveSnippet()}\n\n${rwaUsdgClientSnippet()}`,
-    response: `HTTP 200 with the facts JSON after a valid payment. HTTP 402 with PAYMENT-REQUIRED when the header is absent.`,
-  },
+  rwaUsdgLaneOpen()
+    ? {
+        method: "GET",
+        path: "/api/v1/rwa/paid/facts/:address",
+        note:
+          "The same JSON as GET /api/v1/rwa/facts/:address, paid per call over x402 v2 in USDG on Robinhood Chain (eip155:4663). Without a PAYMENT-SIGNATURE header the answer is 402. Asset 0x5fc5360D0400a0Fd4f2af552ADD042D716F1d168, amount 10000 base units (0.01 USDG), payTo 0x6777E11fB0A7917b8110B7dab9188AA3F6D23986, facilitator Dexter. Key-less aside from that payment header. If the answer did not arrive, send the same signature again: it is settled at most once and returns the record, until 24 hours after the signature expires and up to 10 times for each caller IP." +
+          " " +
+          rwaUsdgClientNote() +
+          " " +
+          EOA_ONLY_NOTE,
+        request: `${rwaUsdgApproveSnippet()}\n\n${rwaUsdgClientSnippet()}`,
+        response: `HTTP 200 with the facts JSON after a valid payment. HTTP 402 with PAYMENT-REQUIRED when the header is absent.`,
+      }
+    : {
+        method: "GET",
+        path: "/api/v1/rwa/paid/facts/:address",
+        note:
+          "The same JSON as GET /api/v1/rwa/facts/:address on Robinhood Chain. The USDG payment lane has been closed since 2026-12-26. Each request answers HTTP 503 with payment_lane_closed, charged false, pay_instead pointing at GET /api/v1/rwa/paid/base/facts/:address with chain=4663, and a detail sentence. No 402 and no PAYMENT-REQUIRED. Key-less. " +
+          rwaUsdgLaneClosedNote(),
+        response:
+          "HTTP 503 payment_lane_closed with charged false and pay_instead (Base USDC lane for the same address). HTTP 400 invalid_address unchanged.",
+      },
   {
     method: "GET",
     path: "/api/v1/rwa/paid/base/facts/:address",
