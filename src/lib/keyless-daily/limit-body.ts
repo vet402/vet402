@@ -18,7 +18,7 @@ import { signupUrlWithLimitRef, type LimitRefSource } from "./limit-ref";
 /** One sentence for /check when the daily cap blocks the page (same pool as decision + countable MCP tools). */
 export function keylessDailyCheckPageSharedPoolNote(): string {
   const n = KEYLESS_DAILY_FREE_LIMIT;
-  return `Key-less decision calls and countable MCP tools share this ${n}-per-UTC-day pool per IP (check_x402_seller is not counted).`;
+  return `Key-less decision calls and MCP tool calls from the same IP count toward these ${n} per UTC day. The MCP tool check_x402_seller is not counted.`;
 }
 
 export function keylessDailyLimitLead(surface?: LimitRefSource): string {
