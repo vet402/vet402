@@ -75,7 +75,21 @@ type UsebuyCapability = {
   title?: string | null;
   description?: string | null;
   price?: { atomic?: string; usd?: string };
+  /** 量や時間で値段が変わる口。price が無く、選べる値段だけが並ぶ。 */
+  priceOptions?: { atomic?: string }[] | null;
 };
+
+/** 出品の値段。price が無い口は、選べる値段のうち一番安い物（何も選ばない時の 402 が名乗る額）。 */
+function capabilityAmount(cap: UsebuyCapability): string | null {
+  const single = typeof cap.price?.atomic === "string" ? cap.price.atomic : "";
+  if (AMOUNT.test(single)) return single;
+  if (!Array.isArray(cap.priceOptions)) return null;
+  const amounts = cap.priceOptions
+    .map((option) => (typeof option?.atomic === "string" ? option.atomic : ""))
+    .filter((atomic) => AMOUNT.test(atomic));
+  if (amounts.length === 0) return null;
+  return amounts.reduce((low, atomic) => (BigInt(atomic) < BigInt(low) ? atomic : low));
+}
 
 function parseCapability(cap: UsebuyCapability, payment: UsebuyPaymentBlock): ParsedCatalogItem | null {
   if (cap.available !== true) return null;
@@ -96,8 +110,8 @@ function parseCapability(cap: UsebuyCapability, payment: UsebuyPaymentBlock): Pa
   if (!EVM_ADDRESS.test(payTo)) return null;
   const asset = payment.tokens?.find((t) => typeof t?.asset === "string" && EVM_ADDRESS.test(t.asset))?.asset;
   if (!asset || !EVM_ADDRESS.test(asset)) return null;
-  const amount = typeof cap.price?.atomic === "string" ? cap.price.atomic : "";
-  if (!AMOUNT.test(amount)) return null;
+  const amount = capabilityAmount(cap);
+  if (!amount) return null;
   const scheme = typeof payment.scheme === "string" && payment.scheme !== "" ? payment.scheme : "exact";
   const accept = {
     scheme,
@@ -143,13 +157,32 @@ export function parseUsebuyCatalogCapabilities(body: unknown): ParsedCatalogItem
   const seen = new Set<string>();
   const out: ParsedCatalogItem[] = [];
   for (const raw of caps) {
-    const item = parseCapability(raw as UsebuyCapability, payment);
+    const item = asRecord(raw) ? parseCapability(raw as UsebuyCapability, payment) : null;
     if (!item) continue;
     if (seen.has(item.resourceKey)) continue;
     seen.add(item.resourceKey);
     out.push(item);
   }
   return out.sort((a, b) => a.resourceKey.localeCompare(b.resourceKey));
+}
+
+/**
+ * 売り手が available と書いた gateway の URL 全部の鍵。値段などが読めずに取り込めない口も入る。
+ * 閉じる判断はこの集合で行う（読めない口を「売り手が載せていない」と扱わない。2026-12-26）。
+ */
+export function usebuyAvailableKeys(body: unknown): string[] {
+  const caps = asRecord(body)?.capabilities;
+  if (!Array.isArray(caps)) return [];
+  const keys = new Set<string>();
+  for (const raw of caps) {
+    const cap = asRecord(raw);
+    if (cap?.available !== true || typeof cap.url !== "string") continue;
+    const url = cap.url.trim();
+    if (!isImportableResourceUrl(url)) continue;
+    if (new URL(url).hostname.toLowerCase() !== USEBUY_GATEWAY_HOST) continue;
+    keys.add(normalizeResourceKey(url));
+  }
+  return [...keys].sort();
 }
 
 /** payment と capabilities[] が揃っているか。欠けた 200 は「完全な一覧」と見なさない。 */
@@ -177,7 +210,7 @@ export function finishUsebuyCatalogFetch(body: unknown): CatalogFetchResult {
   if (n === 0) {
     return { items, totalCount: 0, fetchedCount: 0, complete: false, stoppedBecause: "page_shape" };
   }
-  return { items, totalCount: n, fetchedCount: n, complete: true };
+  return { items, totalCount: n, fetchedCount: n, complete: true, retainKeys: usebuyAvailableKeys(body) };
 }
 
 export async function fetchUsebuyCatalog(
@@ -285,7 +318,7 @@ export async function syncUsebuyCatalog(
   const summary = await syncCatalog({ fetchResult, today, source: USEBUY_CATALOG_SOURCE });
   let ghostDelisted = 0;
   if (fetchResult.complete) {
-    const keys = new Set(fetchResult.items.map((i) => i.resourceKey));
+    const keys = new Set([...fetchResult.items.map((i) => i.resourceKey), ...(fetchResult.retainKeys ?? [])]);
     ghostDelisted = await reconcileGatewayUsebuyGhostListings(db, keys, today);
   }
   return { ...summary, ghostDelisted };
