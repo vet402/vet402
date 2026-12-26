@@ -120,6 +120,7 @@ test("the monthly count and the verdict words come from their sources", () => {
   assert.ok(VERDICT_DOCS.WARN.endsWith(guardTail), "WARN doc changed: recheck the Celo section");
   assert.ok(celo.CONNECT_CELO_VERDICTS.includes(VERDICT_DOCS.WARN.replace(guardTail, "")));
   assert.doesNotMatch(celo.CONNECT_CELO_VERDICTS, /refuse a WARN/);
+  assert.equal(celo.CONNECT_CELO_VERDICTS.includes(VERDICT_WARN_PAYMENT_GUARDS_SENTENCE), false);
   assert.match(celo.CONNECT_CELO_VERDICTS, /lets a WARN pay only when vet402 has delivered terms that match the chosen option\./);
   assert.match(celo.CONNECT_CELO_PASSES, /onUnknown: "refuse" or onLookupError: "refuse"/);
 });

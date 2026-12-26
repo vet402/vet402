@@ -37,7 +37,7 @@ test("thin at 14+ days; stale only at 30+ days", () => {
   assert.match(thinOnly, /thin evidence/);
   assert.doesNotMatch(thinOnly, /stale evidence/);
   assert.match(windowed(3, 30), /stale evidence/);
-  assert.doesNotMatch(windowed(3, 14), /stale evidence/);
+  assert.doesNotMatch(windowed(3, 14), /thin evidence|stale evidence/);
   assert.doesNotMatch(windowed(1, 13.9), /thin evidence|stale evidence/);
 });
 

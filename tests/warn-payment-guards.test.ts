@@ -73,43 +73,65 @@ test("vet402BeforePaymentHook matches the before_pay_hook row", async () => {
   expect("before_pay_hook", "block", "stop");
   assert.equal(await run({ not_in_catalog: true, recommendation: null, accepts: [] }), undefined);
   expect("before_pay_hook", "unlisted", "continue");
-  assert.ok((await run({ recommendation: null, reason_codes: ["evidence_unavailable"], accepts: [] })) === undefined);
+  assert.equal(await run({ recommendation: null, reason_codes: ["evidence_unavailable"], accepts: [] }), undefined);
+  for (const down of [async () => new Response("busy", { status: 503 }), async () => { throw new Error("down"); }]) {
+    const h = vet402BeforePaymentHook({ apiBase: API, fetch: down as unknown as typeof fetch });
+    assert.equal(await h({ paymentRequired: { resource: { url: URL } } }), undefined);
+  }
   expect("before_pay_hook", "unreadable", "continue");
 });
 
-test("pay() refuses on WARN, BLOCK, unlisted and unreadable (pay_or_refuse row)", async () => {
+test("pay() goes on to pay on ALLOW and stops unpaid on every other answer (pay_or_refuse row)", async () => {
+  const USDC = "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913";
+  const challenge = {
+    x402Version: 2,
+    resource: { url: URL },
+    accepts: [{ scheme: "exact", network: "eip155:8453", asset: USDC, amount: "1000", payTo: PAY, maxTimeoutSeconds: 60, extra: { name: "USD Coin", version: "2" } }],
+  };
   const verdict = (recommendation: string) => ({
     recommendation,
     reason_codes: [],
+    evidence: [],
+    degraded: false,
+    scoredAt: new Date().toISOString(),
+    cacheExpiresAt: new Date(Date.now() + 300_000).toISOString(),
     facts: { l0: { status: "pass" }, l1: { n_delivered: 1 }, l2: { status: "conform" } },
-    verified_terms: {
-      pay_to: PAY,
-      network: "eip155:8453",
-      asset: "0x833589fcd6edb6e08f4c7c32d4e71b98f18502",
-      amount: "1000",
-      scheme: "exact",
-    },
+    verified_terms: { pay_to: PAY, network: "eip155:8453", asset: USDC, amount: "1000", scheme: "exact" },
   });
-  const tryPay = async (decisionFn: () => Response | Promise<Response>) => {
-    let signatures = 0;
-    const fetchImpl = async (input: RequestInfo | URL) => {
-      const url = String(input);
-      if (url.includes("/resources/") && url.includes("/decision")) return decisionFn();
-      if (url.includes("/resolve")) return Response.json({ resource: { resource_id: RID } });
-      signatures++;
-      throw new Error(`unexpected ${url}`);
+  // A seller that works: the same 402 every time, so only vet402's answer can stop the payment.
+  const run = async (decisionFn: () => Response) => {
+    let paidRequests = 0;
+    const fetchImpl = async (input: RequestInfo | globalThis.URL, init?: RequestInit) => {
+      const req = new Request(input, init);
+      if (req.url.includes("/decision")) return decisionFn();
+      if (req.url.includes("/resolve")) return Response.json({ resource: { resource_id: RID } });
+      if (!req.url.startsWith("https://seller.test/")) return Response.json({}, { status: 404 });
+      if (req.headers.has("payment-signature") || req.headers.has("x-payment")) {
+        paidRequests++;
+        return Response.json({ ok: true });
+      }
+      return new Response(JSON.stringify(challenge), {
+        status: 402,
+        headers: { "payment-required": Buffer.from(JSON.stringify(challenge)).toString("base64") },
+      });
     };
-    return pay(URL, undefined, { account, fetch: fetchImpl as unknown as typeof fetch, maxUsd: 1 });
+    const r = await pay(URL, undefined, { account, fetch: fetchImpl as unknown as typeof fetch, maxUsd: 1 });
+    return { status: r.status, reasons: r.reasonCodes ?? [], paidRequests };
   };
-  for (const [kind, fn] of [
-    ["warn", () => Response.json(verdict("WARN"))],
-    ["block", () => Response.json(verdict("BLOCK"))],
-    ["unlisted", () => Response.json({ error: "not_found" }, { status: 404 })],
-    ["unreadable", () => new Response("x", { status: 500 })],
-  ] as const) {
-    const r = await tryPay(fn);
-    assert.equal(r.status, "refused", kind);
-    expect("pay_or_refuse", kind, "stop");
+  const cases: Record<Vet402AnswerKind, { answer: () => Response; reason: string | null }> = {
+    allow: { answer: () => Response.json(verdict("ALLOW")), reason: null },
+    warn: { answer: () => Response.json(verdict("WARN")), reason: "payee_recommendation_not_allow" },
+    block: { answer: () => Response.json(verdict("BLOCK")), reason: "payee_recommendation_block" },
+    unlisted: { answer: () => Response.json({ error: "not_found" }, { status: 404 }), reason: "evidence_unavailable" },
+    unreadable: { answer: () => new Response("x", { status: 500 }), reason: "evidence_unavailable" },
+  };
+  for (const [kind, c] of Object.entries(cases) as [Vet402AnswerKind, (typeof cases)[Vet402AnswerKind]][]) {
+    const r = await run(c.answer);
+    expect("pay_or_refuse", kind, r.paidRequests > 0 ? "continue" : "stop");
+    if (c.reason !== null) {
+      assert.equal(r.status, "refused", kind);
+      assert.ok(r.reasons.includes(c.reason), `${kind}: ${r.reasons.join(",")}`);
+    }
   }
 });
 
@@ -141,6 +163,8 @@ test("middleware allow-only matches the middleware_allow_only row", async () => 
     json: async () => ({ recommendation: "ALLOW", ...fresh() }),
   });
   assert.equal((await createTrustGate({ ...cfg, fetch: fetchNoFacts as never }).evaluate(PAY)).action, "block");
+  const fetch404 = async () => ({ ok: false, status: 404, json: async () => ({ error: "not_found" }) });
+  assert.equal((await createTrustGate({ ...cfg, fetch: fetch404 as never }).evaluate(PAY)).action, "block");
   expect("middleware_allow_only", "unlisted", "stop");
 
   const fetchDown = async () => {

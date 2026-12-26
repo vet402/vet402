@@ -2,7 +2,7 @@
 // 理由コードの効き目・根拠・配達の鮮度（純関数・DB なし・2026-11-15）。
 // ============================================================
 import { explorerTxUrl } from "@/lib/observatory/chains";
-import { l2MismatchMissingKeysDetail, reasonCodeDocOf } from "./reason-codes";
+import { l2MismatchMissingKeysCount, reasonCodeDocOf } from "./reason-codes";
 import { L2_CONFORM_BINARY_READING_TEXT, reasonTextOf } from "./reason-text";
 import { withAsyncResultNote } from "./async-result-note";
 import { l0FailCauseOf, l0FailTextOf } from "@/lib/answer/causes";
@@ -337,8 +337,8 @@ export function explainReasons(input: {
         : (reasonTextOf(code) ?? MISSING_TEXT);
     let text = l0Cause ? l0FailTextOf(l0Cause) : withAsyncResultNote(code, baseText);
     if (code === "l2_mismatch") {
-      const detail = l2MismatchMissingKeysDetail(input.l2?.missing_keys ?? null);
-      if (detail) text = `${text} (${detail})`;
+      const detail = l2MismatchMissingKeysCount(input.l2?.missing_keys ?? null);
+      if (detail) text = `${text} (${detail}, named in facts.l2.missing_keys)`;
     }
     const effect =
       input.role === "payer" ? effectForPayer(code, input.codes, input.basis) : effectForPayee(code);

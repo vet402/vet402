@@ -69,7 +69,7 @@ function countPhrase(n: number, windowDays: number | null): string {
  * Thin when the window holds at most one signed purchase and the all-history
  * last signed purchase is missing or at least 14 days old.
  * A last signed purchase older than the window is not thin: the window count
- * being 0 or 1 does not erase that purchase. Stale is separate (14 days).
+ * being 0 or 1 does not erase that purchase. Stale is separate (STALE_PURCHASE_DAYS).
  */
 export function thinPurchaseEvidence(data: PurchaseEvidenceInput): boolean {
   const n = data.purchaseCount;
