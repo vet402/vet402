@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * server-batch 設計の変異 5 本。
+ * server-batch 設計の変異 8 本。
  *   node scripts/test-mutations-server-batch.mjs
  */
 import { readFile, writeFile } from "node:fs/promises";
@@ -48,6 +48,27 @@ const MUTATIONS = [
     file: "src/lib/observatory/kill-switch.ts",
     find: 'reason: "halt_flag_unreadable",',
     replace: '/* MUTANT */ reason: `halt_flag_unreadable: ${probe.detail}`,',
+  },
+  {
+    id: "S06",
+    what: "側の読みの失敗を飲み込み、売り手の分母のまま配る",
+    file: "src/app/api/badge/endpoint/[id]/route.ts",
+    find: "const sides = db ? await readRecordSides(db, clean) : null;",
+    replace: "/* MUTANT */ const sides = db ? await readRecordSides(db, clean).catch(() => null) : null;",
+  },
+  {
+    id: "S07",
+    what: "枠の置き場が落ちた時に印を返さない",
+    file: "src/app/api/badge/endpoint/[id]/route.ts",
+    find: "if (limited.unavailable) return unreadReceiptBadgeResponse();",
+    replace: "/* MUTANT */",
+  },
+  {
+    id: "S08",
+    what: "緊急停止の読みの失敗をログに残さない",
+    file: "src/lib/observatory/kill-switch.ts",
+    find: 'logServerErrorSafe("observatory.halt_flag_read", error);',
+    replace: "/* MUTANT halt log */",
   },
 ];
 

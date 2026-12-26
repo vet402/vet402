@@ -3,6 +3,8 @@ import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { NextRequest } from "next/server";
+import { __setDbForTests } from "@/lib/db/client";
 import {
   endpointReceiptBadge,
   endpointReceiptBadgeUnread,
@@ -11,7 +13,7 @@ import {
 } from "@/lib/badge/receipt-badge";
 import { unreadReceiptBadgeResponse } from "@/lib/badge/unread-badge-response";
 import { CRON_FAILURE_SYMBOL, cronFailure } from "@/lib/cron/failure";
-import { decideHalt } from "@/lib/observatory/kill-switch";
+import { decideHalt, isSpendingHalted } from "@/lib/observatory/kill-switch";
 import { DIAGNOSE_ALLOW_DOC, publicEnglishFaults } from "@/lib/diagnose/copy";
 import { VERDICT_DOCS } from "@/lib/decision/rules-text";
 import { apiDocsPageText } from "./lib/api-docs-source";
@@ -39,12 +41,95 @@ test("unread badge HTTP response is 200 SVG with no-store", async () => {
   assert.ok(svg.includes(renderReceiptBadgeSvg(endpointReceiptBadgeUnread()).slice(0, 40)));
 });
 
-test("listing and endpoint badge routes use unread badge on read failure", () => {
-  for (const rel of ["src/app/api/badge/listing/route.ts", "src/app/api/badge/endpoint/[id]/route.ts"]) {
-    const src = read(rel);
-    assert.match(src, /unreadReceiptBadgeResponse\(\)/, rel);
-    assert.doesNotMatch(src, /catch[\s\S]{0,400}not yet measured/, rel);
+type Row = Record<string, unknown>;
+
+/** A chainable stand-in for the query builder: every read ends in `end()`. */
+function fakeDb(end: () => Promise<Row[]>, limiterUp = true) {
+  const chainTo = (last: () => Promise<Row[]>) => {
+    const chain: unknown = new Proxy(() => undefined, {
+      get: (_t, key) => {
+        if (key === "then") {
+          const p = last();
+          return p.then.bind(p);
+        }
+        return () => chain;
+      },
+    });
+    return () => chain;
+  };
+  const read = chainTo(end);
+  const count = chainTo(limiterUp ? async () => [] : dbDown);
+  return { select: read, selectDistinctOn: read, insert: count, execute: async () => ({ rows: await end() }) };
+}
+
+async function withDb<T>(end: () => Promise<Row[]>, run: () => Promise<T>, limiterUp = true): Promise<T> {
+  process.env.DATABASE_URL ??= "postgres://unused";
+  __setDbForTests(fakeDb(end, limiterUp) as never);
+  const orig = console.error;
+  console.error = () => undefined;
+  try {
+    return await run();
+  } finally {
+    console.error = orig;
+    __setDbForTests(null as never);
   }
+}
+
+const dbDown = () => Promise.reject(new Error("ECONNREFUSED 127.0.0.1:5432"));
+const ENDPOINT = "0ffe0f45-ea26-46b5-8400-a1cde67b4dc0";
+
+async function endpointBadge(end: () => Promise<Row[]>, limiterUp = true): Promise<Response> {
+  const { GET } = await import("@/app/api/badge/endpoint/[id]/route");
+  return withDb(end, () =>
+    GET(new NextRequest(`http://localhost/api/badge/endpoint/${ENDPOINT}.svg`), {
+      params: Promise.resolve({ id: `${ENDPOINT}.svg` }),
+    }),
+    limiterUp,
+  );
+}
+
+async function assertUnread(res: Response) {
+  assert.equal(res.status, 200);
+  assert.equal(res.headers.get("cache-control"), "no-store");
+  const svg = await res.text();
+  assert.match(svg, /record unavailable/);
+  assert.doesNotMatch(svg, /not yet measured/i);
+}
+
+test("endpoint badge: the database is down, so it says unavailable and is not stored", async () => {
+  await assertUnread(await endpointBadge(dbDown));
+  await assertUnread(await endpointBadge(dbDown, false));
+});
+
+test("endpoint badge: an endpoint vet402 does not know keeps the not-yet-measured image", async () => {
+  const res = await endpointBadge(async () => []);
+  assert.equal(res.headers.get("cache-control"), "public, max-age=60");
+  assert.match(await res.text(), /not yet measured/i);
+});
+
+test("listing badge: the database is down, so the image says unavailable and to=record answers 503", async () => {
+  const { GET } = await import("@/app/api/badge/listing/route");
+  const at = (q: string) => new NextRequest(`http://localhost/api/badge/listing?url=https%3A%2F%2Fexample.com%2Fpaid${q}`);
+  await assertUnread(await withDb(dbDown, () => GET(at(""))));
+  const record = await withDb(dbDown, () => GET(at("&to=record")));
+  assert.equal(record.status, 503);
+  await assertUnread(await withDb(dbDown, () => GET(at("")), false));
+  assert.equal((await withDb(dbDown, () => GET(at("&to=record")), false)).status, 503);
+});
+
+test("the halt read keeps the driver's text in the log, and out of the verdict", async () => {
+  process.env.DATABASE_URL ??= "postgres://unused";
+  const logged: string[] = [];
+  const orig = console.error;
+  console.error = (...args: unknown[]) => void logged.push(args.map(String).join(" "));
+  try {
+    const v = await isSpendingHalted(fakeDb(dbDown) as never);
+    assert.equal(v.halted, true);
+    assert.equal(v.reason, "halt_flag_unreadable");
+  } finally {
+    console.error = orig;
+  }
+  assert.ok(logged.some((l) => l.includes("ECONNREFUSED")), logged.join(" | "));
 });
 
 test("cronFailure returns cron_failed and never puts the raw error in JSON", async () => {
@@ -99,4 +184,34 @@ test("ApiDocsRest middleware section mentions facilitator wrapper", () => {
   const docs = apiDocsPageText();
   assert.match(docs, /facilitator wrapper is separate/);
   assert.match(docs, /refuses only a BLOCK/);
+});
+
+test("endpoint badge: wherever the reads stop, it never blames the seller or says not measured", async () => {
+  // One listing, three paid attempts. From the nth read on, the database is gone.
+  const row = {
+    id: ENDPOINT, resourceKey: "k", resourceUrl: "https://example.com/paid", network: "eip155:8453", status: "active", declaredSchema: null,
+    attempts: 3, settled: 3, delivered: 3, inconclusive: 0,
+  };
+  const upTo = (stop: number) => {
+    let n = 0;
+    return endpointBadge(async () => {
+      n += 1;
+      if (n >= stop) throw new Error("ECONNREFUSED 127.0.0.1:5432");
+      return n === 1 || n >= 3 ? [row] : [];
+    });
+  };
+  const healthy = await (await upTo(Infinity)).text();
+  assert.doesNotMatch(healthy, /record unavailable|not yet measured/i);
+  let unread = 0;
+  for (let stop = 1; stop <= 8; stop++) {
+    const res = await upTo(stop);
+    if (res.headers.get("cache-control") === "no-store") {
+      await assertUnread(res);
+      unread += 1;
+    } else {
+      // Every read the image needs had answered: it is the healthy image, to the byte.
+      assert.equal(await res.text(), healthy, `stopped at read ${stop}`);
+    }
+  }
+  assert.ok(unread >= 4, `unread ${unread}`);
 });

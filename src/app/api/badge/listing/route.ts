@@ -49,6 +49,11 @@ function redirectTo(request: NextRequest, path: string, cache: string): NextResp
 export async function GET(request: NextRequest) {
   const ip = getClientIp(request) ?? "unknown";
   const limited = await consumeIpRateLimit(`badge-listing:${ip}`, BADGE_LIMIT, BADGE_WINDOW_MS);
+  if (limited.unavailable) {
+    // The shared store did not answer: this is vet402's outage. The embed says so in place of a broken image.
+    if (request.nextUrl.searchParams.get("to") !== "record") return unreadReceiptBadgeResponse();
+    return NextResponse.json({ error: "temporarily_unavailable" }, { status: 503, headers: ipRateLimitHeaders(limited) });
+  }
   if (!limited.allowed) {
     return NextResponse.json({ error: "rate_limited" }, { status: 429, headers: ipRateLimitHeaders(limited) });
   }
