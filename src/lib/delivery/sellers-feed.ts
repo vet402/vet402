@@ -14,6 +14,7 @@ import {
 } from "@/lib/decision/l1-window-purchases";
 import { toCaip2, networkFilterIds } from "@/lib/observatory/chains";
 import { buildRecordSides } from "@/lib/sellers/board";
+import { toIsoUtc } from "@/lib/util/iso-utc";
 import { listingDeclaredSchemaMinSql, toRowFacts } from "@/lib/sellers/reader";
 import { feedListedIn, type FeedListedIn } from "./listed-in";
 import { feedPriceUsd } from "./feed-price";
@@ -43,6 +44,9 @@ export const DELIVERY_FEED_PUBLIC_ROW_KEYS = [
   "settled_not_delivered_30d",
   "last_attempt_at_30d",
   "last_delivered_at_30d",
+  "last_delivered_network_30d",
+  "last_delivered_pay_to_30d",
+  "last_delivered_tx_30d",
   "delivery_rate_lower_bps_30d",
   "delivery_rate_band_30d",
   "record_url",
@@ -61,6 +65,10 @@ export type DeliveryFeedRow = {
   settled_not_delivered_30d: number;
   last_attempt_at_30d: string | null;
   last_delivered_at_30d: string | null;
+  /** last_delivered_at_30d と同じ 1 件の購入の、払ったチェーン・払った payTo・取引。無ければ 3 つとも null。 */
+  last_delivered_network_30d: string | null;
+  last_delivered_pay_to_30d: string | null;
+  last_delivered_tx_30d: string | null;
   record_url: string;
   /** 絞り込み用。公開 JSON には出さない。 */
   window_purchase_networks: string[];
@@ -199,6 +207,35 @@ export function groupFeedWindowRows(flat: Record<string, unknown>[]): {
   return { byEp, sidesMap };
 }
 
+/**
+ * last_delivered_at_30d が指す購入そのものから、払ったチェーン・payTo・取引を読む（別の購入の値と混ぜない）。
+ * 時刻の一致する届いた行が無い、または 3 つのどれかが欠ける時は 3 つとも null。一覧の network は掲載のチェーンで、
+ * 払ったチェーンと違うことがあるので、チェーンも一緒に出す。
+ */
+export function lastDeliveredPurchaseOf(
+  pRows: readonly Record<string, unknown>[],
+  lastDeliveredAt: string | null,
+): Pick<DeliveryFeedRow, "last_delivered_network_30d" | "last_delivered_pay_to_30d" | "last_delivered_tx_30d"> {
+  const none = { last_delivered_network_30d: null, last_delivered_pay_to_30d: null, last_delivered_tx_30d: null };
+  if (lastDeliveredAt === null) return none;
+  const at = Date.parse(lastDeliveredAt);
+  for (const r of pRows) {
+    if (!isDeliveredPurchaseRow(r)) continue;
+    const iso = toIsoUtc(str(r.attempted_at));
+    if (iso === null || Date.parse(iso) !== at) continue;
+    const network = str(r.purchase_network);
+    const payTo = str(r.pay_to);
+    const tx = str(r.tx_hash);
+    if (network === null || payTo === null || tx === null) return none;
+    return {
+      last_delivered_network_30d: toCaip2(network) ?? network,
+      last_delivered_pay_to_30d: payTo,
+      last_delivered_tx_30d: tx,
+    };
+  }
+  return none;
+}
+
 function windowSignedPurchaseNetworks(pRows: Record<string, unknown>[]): string[] {
   const nets = new Set<string>();
   for (const r of pRows) {
@@ -293,6 +330,7 @@ export async function readDeliverySellersFeedSnapshot(db: Db): Promise<DeliveryF
       settled_not_delivered_30d: counts.settled_not_delivered,
       last_attempt_at_30d: counts.last_attempt_at_in_window,
       last_delivered_at_30d: counts.last_delivered_at,
+      ...lastDeliveredPurchaseOf(pRows, counts.last_delivered_at),
       record_url: `https://vet402.com/observatory/e/${endpointId}`,
       window_purchase_networks: windowSignedPurchaseNetworks(pRows),
       host: hostFromListingUrl(resourceUrl),
