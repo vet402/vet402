@@ -22,8 +22,11 @@ test("parseBatchItem: 読めない network は invalid_network", () => {
   const foo = parseBatchItem({ ...base, network: "foo" }, 0);
   assert.equal(foo.ok, false);
   if (!foo.ok) assert.equal(foo.error, "invalid_network");
-  assert.equal(parseBatchItem({ ...base, network: 123 }, 1).ok, false);
-  assert.equal(parseBatchItem({ ...base, network: null }, 2).ok, false);
+  for (const network of [123, null]) {
+    const parsed = parseBatchItem({ ...base, network }, 1);
+    assert.equal(parsed.ok, false);
+    if (!parsed.ok) assert.equal(parsed.error, "invalid_network");
+  }
   const empty = parseBatchItem({ ...base, network: "" }, 3);
   assert.equal(empty.ok, true);
   if (empty.ok) assert.equal(empty.listingNetwork, undefined);
@@ -51,4 +54,13 @@ test("parseBatchItem: 同じ URL で網が違えば dedupeKey が分かれる", 
   assert.equal(base.ok, true);
   assert.equal(celo.ok, true);
   if (base.ok && celo.ok) assert.notEqual(base.dedupeKey, celo.dedupeKey);
+});
+
+test("parseBatchItem: base と eip155:8453 は同じ dedupeKey", () => {
+  const url = "https://api.example.com/pair";
+  const short = parseBatchItem({ url, network: "base" }, 0);
+  const caip = parseBatchItem({ url, network: "eip155:8453" }, 1);
+  assert.equal(short.ok, true);
+  assert.equal(caip.ok, true);
+  if (short.ok && caip.ok) assert.equal(short.dedupeKey, caip.dedupeKey);
 });
