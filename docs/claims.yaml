@@ -256,6 +256,20 @@ claims:
     check: null
     why_unverifiable: "この文が述べているのは編集方針・設計上の性質であって、公開 GET が数値で返す種類の主張ではない"
     verified_at: 2026-09-04
+  - id: corrections_delivery_feed_one_row_per_listing
+    surface: src/app/corrections/page.tsx
+    quote: "Before this date the delivery feed listed one row per active listing in the 30-day window."
+    means: "2026-12-28 以前は sellers.json が 30 日窓で掲載中出品 1 件につき 1 行だった（訂正記事が引用する当時の形）"
+    check: null
+    why_unverifiable: "直した後の挙動は GET /api/v1/delivery/sellers.json がチェーンごとの行を返す。当時の形は訂正ログにだけ残す"
+    verified_at: 2026-12-28
+  - id: corrections_delivery_feed_per_paid_chain
+    surface: src/app/corrections/page.tsx
+    quote: "Since 2026-12-28 the feed lists one row per URL, method and chain vet402 paid on in the window."
+    means: "2026-12-28 以降 sellers.json は URL・method・払ったチェーンごとに 1 行を出す"
+    check: null
+    why_unverifiable: "行の分け方は GET /api/v1/delivery/sellers.json のスナップショット組み立てで決まり、1 件の数値だけでは足りない。tests/delivery-sellers-chain-counts.pg.test.ts が固定する"
+    verified_at: 2026-12-28
   - id: corrections_every_settled_purchase_not_2xx
     surface: src/app/corrections/page.tsx
     quote: "Every settled purchase whose paid response was not 2xx was published as settled-and-not-delivered"
@@ -982,6 +996,13 @@ claims:
       url: https://vet402.com/api/v1/observatory/decisions
       assert: "rows.0.at != null"
     verified_at: 2026-09-04
+  - id: record_l1_full_history_vs_verdict_window
+    surface: src/app/observatory/e/[id]/page.tsx
+    quote: "full history on this listing, not only the last"
+    means: "記録頁の L1 購入表と settled/delivered の文は全期間・全チェーン。直上の判定カードは直近 window_days 日の有料呼び出し数"
+    check: null
+    why_unverifiable: "窓の長さは /api/v1/check の delivery.window_days と同一だが、記録頁本文はその数値を毎行引用しない。挙動は tests/sellers-r5.test.ts と sellers-feed の分離が固定する"
+    verified_at: 2026-12-28
   - id: record_measurer_is_not_a_neutral
     surface: src/app/observatory/e/[id]/page.tsx
     quote: "measurer is not a neutral third party in its own numbers, and the L1 buyer never"

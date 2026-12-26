@@ -192,7 +192,7 @@ export async function readVerdictAlternativesIndex(db: FeedDb): Promise<VerdictA
     const declaredSchema = meta.declared_schema_min ?? null;
     const method = str(meta.method);
     const declaredInput = meta.declared_input ?? null;
-    // Same counts as GET /api/v1/delivery/sellers.json (delivered_30d, last_delivered_at_30d).
+    // Same all-chain counts as a sellers.json row would use before per-chain split (delivered_30d, last_delivered_at_30d).
     const counts = l1CountsOf(purchases, {
       declaredSchema: asRecord(declaredSchema),
       method,
