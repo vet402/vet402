@@ -104,8 +104,7 @@ export default async function TrustPage() {
           </h2>
           <p className="text-brand">{TRUST_NEUTRALITY_BODY}</p>
           <p className="text-brand">
-            ALLOW, WARN and BLOCK follow the published decision rules ({rulesVersion}), which is separate from the
-            methodology version above.
+            ALLOW, WARN and BLOCK follow the published decision rules ({rulesVersion}).
           </p>
         </section>
 

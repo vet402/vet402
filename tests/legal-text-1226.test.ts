@@ -11,6 +11,7 @@ import { LEGAL_TEXT_INTEGRITY_NO_PAID_RESULTS_EFFECTIVE_MS } from "@/lib/legal/d
 
 const AFTER_LEGAL_TEXT = new Date(LEGAL_TEXT_INTEGRITY_NO_PAID_RESULTS_EFFECTIVE_MS);
 import { FAQS } from "@/components/site/faq-data";
+import { SUPPORT_EMAIL } from "@/lib/support";
 
 const ROOT = process.cwd();
 const read = (rel: string) => readFileSync(join(ROOT, rel), "utf8");
@@ -20,6 +21,7 @@ const stripTags = (s: string) =>
     s
       .replace(/<[^>]+>/g, " ")
       .replace(/\{\s*"[^"]*"\s*\}/g, " ")
+      .replace(/\{SUPPORT_EMAIL\}/g, SUPPORT_EMAIL)
       .replace(/&apos;|&#x27;|&#39;/g, "'")
       .replace(/\s+([.,:;])/g, "$1"),
   );
@@ -179,6 +181,44 @@ test("retired legal wording is absent from src, public, and docs/openapi.yaml", 
   for (const bad of RETIRED) {
     assert.doesNotMatch(corpus, new RegExp(bad.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")));
   }
+});
+
+const EXACT_PHRASES: Record<string, string[]> = {
+  notice: [
+    "Pro paid in USDC: 49 USDC for 30 days.",
+    "neither renews by itself, so there is nothing to cancel.",
+    "the dates of every other block stay as they are.",
+    "vet402 returns each extra payment and takes back its block of 30 days.",
+    "with any fraction below 0.000001 USDC dropped.",
+    "sends the refund within 14 days of your email, in USDC on Base, to the wallet that paid.",
+    "send the same signed request again: it returns the answer and is not charged a second time.",
+    "email support@vet402.com with the transaction signature, and vet402 returns the payment.",
+  ],
+  privacy: [
+    "Each copy is deleted once it is 35 days old.",
+    "Each copy is deleted after 7 days.",
+    "The daily encrypted copy for iCloud is made on the operator's computer in Japan, which does not keep the key that opens it.",
+    "up to 7 days in the copy kept at GitHub and up to 35 days in the copy kept in iCloud.",
+    "It does not contain the rows of visit or login sessions, IP rate limits, keyless-usage marks, or measurement records (the public ledger).",
+  ],
+  "seller-plan-pay": ["Price, start date and refunds are on the Legal Notice."],
+};
+
+for (const [label, phrases] of Object.entries(EXACT_PHRASES)) {
+  test(`refund, copy and period wording on surface: ${label}`, async () => {
+    const hay = squash(await SURFACES.find((s) => s.label === label)!.haystack());
+    for (const p of phrases) assert.ok(hay.includes(p), `${label}: ${p}`);
+  });
+}
+
+test("the integrity item keeps its earlier wording until the switch, and only then", () => {
+  const at = (ms: number) => integrityTermsAt(new Date(ms)).find((t) => t.id === "no-paid-results")!.text;
+  const ms = LEGAL_TEXT_INTEGRITY_NO_PAID_RESULTS_EFFECTIVE_MS;
+  assert.equal(
+    at(ms - 1),
+    "No operator gets a different measurement, a suppressed result, or a softer word for the same finding. Partners are told this is not for sale, and being bought from more often is not for sale either. A decision is computed from the recorded measurements and the published rules.",
+  );
+  assert.equal(at(ms), DRAFT_PARAGRAPHS.find((p) => p.label === "Integrity no-paid-results")!.text);
 });
 
 test("seller plan 402 description links to Terms and Refunds", () => {
