@@ -1251,6 +1251,20 @@ test("expire は open だけ消す", async () => {
   assert.equal(state.sessions[0]!.status, "expired");
 });
 
+test("USDC の関所: 昔の払い終わった画面の契約が一覧に出ていれば、番号で読み直さず、払い終わりにも数えない", async () => {
+  for (const status of ["canceled", "active"]) {
+    const state = freshState();
+    state.subscriptions.push({ id: "sub_known", status, created: 1, items: { data: [{ price: { id: "price_pro_test" } }] } });
+    state.sessions.push({ ...openPage("cs_done", "pro"), status: "complete", url: null, subscription: "sub_known" });
+    const reader = memReader(state);
+    // 読み直すと、昔の1件が読めないだけで USDC の支払いが止まる。生きている契約は、次の契約の一覧が断る。
+    reader.subscriptions.retrieve = async () => { throw new Error("stripe down"); };
+    await expireOpenSubscriptionCheckouts({ reader, customerId: state.customerId });
+    const living = await usdcBlockedByLivingStripeSubscription({ reader, customerId: state.customerId });
+    assert.equal(living.blocked, status === "active", status);
+  }
+});
+
 test("pickCanonicalOpenSession は created が古い方", () => {
   const a: GuardCheckoutSession = {
     id: "b",
@@ -2535,6 +2549,18 @@ for (const kind of ["keyed", "keyless"] as const) {
     assert.deepEqual([body.error, body.charged], ["facilitator_unavailable", "unknown"]);
     assert.match(body.detail ?? "", /Send the same PAYMENT-SIGNATURE/);
     assert.equal(a.calls.settle, 0);
+
+    // 業者を待つ間に、同じ署名の別の要求が払い終えた。その結果を答える。
+    const during = await settledRow(kind === "keyed" ? "e7" : "e8");
+    const paid = createMemoryPaymentStore();
+    const c = await resend(kind, during.header, paid, CARD_SIDES[4]!, freshState("cus_x"), {
+      verifyPayment: async () => {
+        await paid.insertFirstSightSettled(during.fresh, { tx: TX, ledger: LEDGER });
+        throw new Error("down");
+      },
+    });
+    assert.equal(c.res.status, 200, await c.res.clone().text());
+    assert.equal(c.calls.settle, 0);
 
     // verify が断った後、行を読むたびに別の要求が進む。最後の読みで settled を見る。
     const two = await settledRow(kind === "keyed" ? "e3" : "e4");
