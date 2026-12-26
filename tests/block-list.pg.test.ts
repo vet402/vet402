@@ -7,7 +7,7 @@ import { join } from "node:path";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { assertTestDatabaseIsNotProduction } from "./helpers/pg-test-guard";
-import { stableJson } from "./helpers/block-list-golden";
+import { goldenMouthExpected, stableJson } from "./helpers/block-list-golden";
 import { captureNoListMouths } from "./helpers/block-list-mouths";
 
 const TEST_DB = process.env.TEST_DATABASE_URL;
@@ -609,7 +609,7 @@ if (!TEST_DB) {
     // 場面ごとに比べる。まとめて比べると、どの場面が違うのか読めない。
     assert.deepEqual(Object.keys(mouths).sort(), Object.keys(golden.mouths).sort());
     for (const name of Object.keys(golden.mouths)) {
-      assert.equal(stableJson(mouths[name]), stableJson(golden.mouths[name]), name);
+      assert.equal(stableJson(mouths[name]), stableJson(goldenMouthExpected(name, golden.mouths[name])), name);
     }
     const alternatives = (mouths.alternatives as { check_x402_seller: { alternatives: unknown[] } }).check_x402_seller.alternatives;
     assert.equal(alternatives.length, 3, "a Solana address and a missing address both stay");

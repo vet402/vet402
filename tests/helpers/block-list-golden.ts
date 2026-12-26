@@ -29,3 +29,42 @@ export function stripBlockListGoldenValue(value: unknown): unknown {
 export function stableJson(value: unknown): string {
   return JSON.stringify(stripBlockListGoldenValue(value));
 }
+
+/**
+ * network_unmatched 場面の `batch` だけ block-list golden と batch-network の意図差。
+ * golden.json は block-list のまま。試験名: network_unmatched_batch_network_selection.
+ */
+export const BLOCK_LIST_GOLDEN_NETWORK_UNMATCHED_BATCH = {
+  status: 200,
+  body: {
+    items: [
+      {
+        index: 0,
+        canonical_url: "https://block-list-pair.example/x",
+        method: "GET",
+        not_in_catalog: false,
+        recommendation: null,
+        reason_codes: [],
+        verified_terms: null,
+        verified_pay_to_by_network: [],
+        pay_to_flags: [],
+        evidence_age: null,
+        rules_version: "2026-12-25.1",
+        record_url: null,
+        network_unmatched: true,
+        delivered_on_network: null,
+        terms_match: "evidence_unavailable",
+        terms_reason_codes: ["evidence_unavailable"],
+      },
+    ],
+    count: 1,
+    rules_version: "2026-12-25.1",
+    documentation: "https://vet402.com/docs/api#endpoints",
+  },
+} as const;
+
+export function goldenMouthExpected(scene: string, goldenMouth: unknown): unknown {
+  if (scene !== "network_unmatched") return goldenMouth;
+  if (typeof goldenMouth !== "object" || goldenMouth === null) return goldenMouth;
+  return { ...(goldenMouth as Record<string, unknown>), batch: BLOCK_LIST_GOLDEN_NETWORK_UNMATCHED_BATCH };
+}

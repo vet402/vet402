@@ -1,4 +1,4 @@
-# batch-network（一括 check の出品選択）
+## 2026-12-27 batch-network（一括 check の出品選択）
 
 ## 変えたもの
 

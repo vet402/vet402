@@ -12,9 +12,11 @@ import {
 import { __setCheckSellerCacheForTests, __resetCheckSellerLatencyHelpersForTests } from "@/lib/api/check-seller-cache";
 import { SOLANA_MAINNET_CAIP2 } from "@/lib/observatory/sol402-payer";
 import { CHAIN_PROFILES } from "../packages/sdk/src/chain-profile.js";
+import { currentUsagePeriod } from "@/lib/api/rate-limit";
 
 const TEST_DB = process.env.TEST_DATABASE_URL;
 const BASE = CHAIN_PROFILES.base.network;
+const CELO = "eip155:42220";
 const BATCH_KEY_ID = "11111111-1111-4111-8111-111111111111";
 const OWNER = "22222222-2222-4222-8222-222222222222";
 const PAY = "0x0000000000000000000000000000000000000abc";
@@ -68,7 +70,7 @@ if (!TEST_DB) {
       method: "GET",
       network,
       payTo: network === SOLANA_MAINNET_CAIP2 ? SOL_PAY : PAY,
-      payeeId: network === SOLANA_MAINNET_CAIP2 ? `${network}:${SOL_PAY}` : `eip155:8453:${PAY}`,
+      payeeId: network === SOLANA_MAINNET_CAIP2 ? `${network}:${SOL_PAY}` : `${network}:${PAY}`,
       priceAmount: "1000",
       status: "active" as const,
       canonicalUrl: url,
@@ -77,6 +79,7 @@ if (!TEST_DB) {
     await db.insert(schema.x402Endpoints).values([
       row(1, PAIR, BASE),
       row(2, `${PAIR}?chain=solana`, SOLANA_MAINNET_CAIP2),
+      row(4, `${PAIR}?chain=celo`, CELO),
       {
         ...row(3, SOLO_BASE, BASE),
         resourceId: resourceId("GET", SOLO_BASE),
@@ -113,7 +116,21 @@ if (!TEST_DB) {
       { apiKeyId: BATCH_KEY_ID, plan: "pro" } as never,
       await deps(),
     );
-    return { status: res.status, body: (await res.json()) as { items: Record<string, unknown>[] } };
+    return { status: res.status, body: (await res.json()) as { items: Record<string, unknown>[] }, headers: res.headers };
+  }
+
+  async function apiUsageTotal(): Promise<number> {
+    const { getDb } = await import("@/lib/db/client");
+    const { sql } = await import("drizzle-orm");
+    const db = getDb()!;
+    const period = currentUsagePeriod();
+    const raw = await db.execute(
+      sql`SELECT coalesce(sum(count), 0)::int AS n FROM api_usage WHERE api_key_id = ${BATCH_KEY_ID}::uuid AND period = ${period}`,
+    );
+    const row = [
+      ...((Array.isArray(raw) ? raw : ((raw as { rows?: unknown[] }).rows ?? [])) as { n: number }[]),
+    ][0];
+    return row?.n ?? 0;
   }
 
   function compareItemToGet(
@@ -140,12 +157,12 @@ if (!TEST_DB) {
       compareItemToGet(batch.body.items[0]!, get.body, "no network");
     });
 
-    await t.test("network=celo は Celo 名乗り（無ければ network_unmatched）", async () => {
-      const get = await getCheck(PAIR, "eip155:42220");
+    await t.test("network=celo は Celo 出品を読む", async () => {
+      const get = await getCheck(PAIR, CELO);
       assert.equal(get.status, 200);
-      const batch = await postBatch([{ url: PAIR, network: "eip155:42220" }]);
+      assert.notEqual(get.body.network_unmatched, true);
+      const batch = await postBatch([{ url: PAIR, network: CELO }]);
       compareItemToGet(batch.body.items[0]!, get.body, "celo caip");
-      assert.equal(get.body.network_unmatched, true);
     });
 
     await t.test("network=celo 短い名前は同じ答え", async () => {
@@ -190,11 +207,31 @@ if (!TEST_DB) {
     });
 
     await t.test("Base だけの URL で network=celo → unmatched・枠戻し", async () => {
-      const get = await getCheck(SOLO_BASE, "eip155:42220");
+      const get = await getCheck(SOLO_BASE, CELO);
       assert.equal(get.body.network_unmatched, true);
       assert.equal(get.body.recommendation, null);
-      const batch = await postBatch([{ url: SOLO_BASE, network: "eip155:42220" }]);
+      const before = await apiUsageTotal();
+      const batch = await postBatch([
+        { url: SOLO_BASE, network: CELO },
+        { url: PAIR, network: "base" },
+      ]);
       compareItemToGet(batch.body.items[0]!, get.body, "solo unmatched");
+      compareItemToGet(
+        batch.body.items[1]!,
+        (await getCheck(PAIR, "base")).body,
+        "solo batch paired verdict",
+      );
+      const after = await apiUsageTotal();
+      assert.equal(after - before, 1, "network_unmatched の要素は api_usage に残さず、判定のある1件だけ課金");
+    });
+
+    await t.test("invalid_network は枠を取らず、読めた要素だけ api_usage に残る", async () => {
+      const before = await apiUsageTotal();
+      const batch = await postBatch([{ url: PAIR, network: "foo" }, { url: PAIR }]);
+      assert.equal(batch.body.items[0]?.error, "invalid_network");
+      assert.equal(batch.body.items[1]?.recommendation, "WARN");
+      const after = await apiUsageTotal();
+      assert.equal(after - before, 1, "invalid_network は課金対象外");
     });
 
     await t.test("network=foo は invalid_network", async () => {
@@ -202,16 +239,22 @@ if (!TEST_DB) {
       assert.equal(batch.body.items[0]?.error, "invalid_network");
     });
 
-    await t.test("同じ URL で Base と Celo を1要求に → 別の判定", async () => {
+    await t.test("Base・Celo・Solana の3出品で network ごとに答えが違う", async () => {
       const getBase = await getCheck(PAIR, "base");
       const getCelo = await getCheck(PAIR, "celo");
+      const getSol = await getCheck(PAIR, "solana");
       const batch = await postBatch([
         { url: PAIR, network: "base" },
         { url: PAIR, network: "celo" },
+        { url: PAIR, network: "solana" },
       ]);
-      compareItemToGet(batch.body.items[0]!, getBase.body, "mixed base");
-      compareItemToGet(batch.body.items[1]!, getCelo.body, "mixed celo");
-      assert.notEqual(batch.body.items[0]?.recommendation, batch.body.items[1]?.recommendation);
+      compareItemToGet(batch.body.items[0]!, getBase.body, "triple base");
+      compareItemToGet(batch.body.items[1]!, getCelo.body, "triple celo");
+      compareItemToGet(batch.body.items[2]!, getSol.body, "triple sol");
+      const urls = batch.body.items.map((i) => i.record_url);
+      assert.equal(new Set(urls).size, 3, "出品ごとに別 record_url");
+      const noNet = await postBatch([{ url: PAIR }]);
+      compareItemToGet(noNet.body.items[0]!, getBase.body, "omit network stays base");
     });
 
     await t.test("Solana CAIP-2 と短い名前は同じ出品", async () => {
