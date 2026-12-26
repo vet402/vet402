@@ -87,7 +87,7 @@ test("publishMonthlyRelations exposes decision and hook call counts separately",
     { relation: "unclassified", owners: 4, calls: 0, hook_calls: 0 },
   ]);
   const external = rows.find((r) => r.owner_relation === "external");
-  assert.deepEqual(external, { owner_relation: "external", owners: 4, calls: 10, hook_calls: 3 });
+  assert.deepEqual(external, { owner_relation: "external", owners: 4, calls: 10, hook_calls: 3, batch_calls: 0 });
   const unclassified = rows.find((r) => r.owner_relation === null);
   assert.deepEqual(unclassified, { owner_relation: null, owners: 4 });
 });

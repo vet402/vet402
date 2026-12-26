@@ -367,7 +367,7 @@ export default async function PrivacyPage() {
             <li>
               <strong>Keyed decision counts</strong> (<code>decision_usage_daily</code>): for decision
               answers made with an API key, a count per key, per UTC day and per chain of the listing
-              looked up. Seller checks made with an API key on <code>GET /api/v1/check</code> and <code>GET /api/v1/decision</code> are counted in the same table, per key, per UTC day and per chain. The row holds no email address and no name, and it is kept apart from the
+              looked up. Seller checks made with an API key on <code>GET /api/v1/check</code> and <code>GET /api/v1/decision</code> are counted in the same table, per key, per UTC day and per chain. Since 2026-12-29 the same row also holds the number of URLs in <code>POST /api/v1/check/batch</code> that got an ALLOW, WARN or BLOCK verdict. No URL is stored. The row holds no email address and no name, and it is kept apart from the
               usage meter for billing. An operator may label a key by hand as <code>self</code>,{" "}
               <code>related</code>, <code>external</code> or <code>prezenti_grantee</code>{" "}
               (<code>api_keys.owner_relation</code>) to tell calls by vet402 and people close to it from
@@ -409,11 +409,11 @@ export default async function PrivacyPage() {
               the figures, and later reads return that stored copy. The relations are{" "}
               <code>self</code>, <code>related</code>, <code>external</code>,{" "}
               <code>prezenti_grantee</code>, and unclassified. A
-              labeled relation shows the number of owners and both call counts. An owner with both kinds
-              of answers counts once. A labeled relation
-              with fewer than 3 owners shows {"<3"} and leaves both call counts out. An unclassified
-              relation shows the number of owners and leaves both call counts out. Fewer than 3
-              unclassified owners shows {"<3"}. This table lists keyed decision answers and keyed payment hook answers. Key-less
+              labeled relation shows the number of owners and the three counts. An owner across the three
+              uses counts once. A labeled relation
+              with fewer than 3 owners shows {"<3"} and leaves the three counts out. An unclassified
+              relation shows the number of owners and leaves the three counts out. Fewer than 3
+              unclassified owners shows {"<3"}. This table lists keyed decision answers, keyed payment hook answers and keyed batch check answers. Key-less
               call counts by network are kept in <code>client_usage_daily_network</code> and are not
               listed here. The table leaves out the key, the email address, and the name.
             </li>

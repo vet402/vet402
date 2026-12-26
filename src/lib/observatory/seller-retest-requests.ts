@@ -1516,6 +1516,18 @@ export const SELLER_RETEST_REQUESTS: readonly SellerRetestRequest[] = [
     amountUnits: "20000",
     sendDeclaredQuery: false,
   },
+  // 売り手の申し込み（2026-12-25 19:25 UTC）。402 は 2026-12-26 11:18 UTC に読んで Base の USDC の accept（2000）を照合。
+  {
+    id: "402comtr-2026-12-25-base-block",
+    requestedOn: "2026-12-25",
+    sellerDomain: "402.com.tr",
+    url: "https://402.com.tr/api/x402/base-block",
+    method: "GET",
+    network: BASE_CAIP2,
+    payTo: "0x973a31858f4d2125f48c880542da11a2796f12d6",
+    expiresOn: "2027-01-25",
+    amountUnits: "2000",
+  },
 ];
 
 /** テスト専用の短いリスト（本番依頼と同じ規則・模擬ホスト・9 件）。 */

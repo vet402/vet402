@@ -551,7 +551,8 @@ export async function loadWeeklyClientUsage(
           WHERE k.owner_relation IS DISTINCT FROM 'self'
             AND (
               EXISTS (SELECT 1 FROM decision_usage_daily du
-                      WHERE du.api_key_id = e.api_key_id AND du.day >= ${start}::date AND du.day < ${end}::date)
+                      WHERE du.api_key_id = e.api_key_id AND du.count > 0
+                        AND du.day >= ${start}::date AND du.day < ${end}::date)
               OR ((k.first_used_at AT TIME ZONE 'UTC')::date >= ${start}::date AND (k.first_used_at AT TIME ZONE 'UTC')::date < ${end}::date)
               OR (e.first_day >= ${start}::date AND e.first_day < ${end}::date)
             )

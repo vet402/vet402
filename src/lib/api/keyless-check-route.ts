@@ -18,7 +18,7 @@ import { publicRateLimit } from "@/lib/api/public-route";
 import { mcpDeps } from "@/lib/mcp/deps";
 import type { CheckSellerDeps } from "@/lib/mcp/tools";
 import { warmResponseSigningKey } from "@/lib/signing/response-signature";
-import { recordDecisionUsage, usageChainOf } from "@/lib/api/decision-usage";
+import { decisionUsageChainOfFresh200, recordDecisionUsage } from "@/lib/api/decision-usage";
 import { hookUsageChainOf, hookUsageNetworkForCount, persistHookUsage } from "@/lib/api/hook-usage";
 import { isNoVerdictAnswer } from "@/lib/api/no-verdict-answer";
 import { recordKeyedClientUsage, recordPaidClientUsage } from "@/lib/api/client-usage-keyed";
@@ -95,20 +95,6 @@ export function keyStatusHeaderValue(attempt: ApiKeyAttempt): "valid" | "invalid
     default:
       return "ignored";
   }
-}
-
-const FRESH_RECOMMENDATIONS = new Set(["ALLOW", "WARN", "BLOCK"]);
-
-/** 新鮮な判定の 200 だけ。replay・判定なし・network 無しは空文字。 */
-function freshDecisionChain(status: number, replay: boolean, body: unknown, network: string | undefined): string {
-  if (status !== 200 || replay) return "";
-  const chain = usageChainOf(network ?? "");
-  if (!chain) return "";
-  if (typeof body !== "object" || body === null) return "";
-  const row = body as { recommendation?: unknown; not_in_catalog?: unknown };
-  if (row.not_in_catalog === true) return "";
-  if (typeof row.recommendation !== "string" || !FRESH_RECOMMENDATIONS.has(row.recommendation)) return "";
-  return chain;
 }
 
 function jsonBody(raw: string): unknown {
@@ -336,7 +322,14 @@ export async function handleKeylessCheckRoute(
     if (apiKeyId) {
       // 2026-12-07: 鍵つきの 200 を、鍵なしと同じ client の名前で client_usage_keyed_daily に足す（鍵の入口も初回だけ）。
       recordKeyedClientUsage(request.headers, usageRoute as "rest:check" | "rest:decision", apiKeyId);
-      const chain = freshDecisionChain(res.status, res.headers.get("Idempotent-Replay") === "true", parsedBody, usage.network);
+      const chain =
+        res.status === 200
+          ? decisionUsageChainOfFresh200(
+              parsedBody,
+              usage.network,
+              res.headers.get("Idempotent-Replay") === "true",
+            )
+          : "";
       if (chain) recordDecisionUsage(apiKeyId, chain);
     }
   }

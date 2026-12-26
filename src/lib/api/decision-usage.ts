@@ -183,6 +183,27 @@ export function monthlyUsageErrorMessage(error: MonthlyUsageError): string {
   return USAGE_MONTHLY_MONTH_NOT_PUBLISHED_YET_MESSAGE;
 }
 
+const FRESH_DECISION_RECOMMENDATIONS = new Set(["ALLOW", "WARN", "BLOCK"]);
+
+/**
+ * 鍵つきの新鮮な判定 200 のチェーン。GET /api/v1/check の recordDecisionUsage と同じ規則。
+ * replay・判定なし・network 無しは空文字。
+ */
+export function decisionUsageChainOfFresh200(
+  body: unknown,
+  network: string | undefined,
+  replay = false,
+): string {
+  if (replay) return "";
+  const chain = usageChainOf(network ?? "");
+  if (!chain) return "";
+  if (typeof body !== "object" || body === null) return "";
+  const row = body as { recommendation?: unknown; not_in_catalog?: unknown };
+  if (row.not_in_catalog === true) return "";
+  if (typeof row.recommendation !== "string" || !FRESH_DECISION_RECOMMENDATIONS.has(row.recommendation)) return "";
+  return chain;
+}
+
 async function upsertDecisionUsage(apiKeyId: string, chain: string, day: string): Promise<void> {
   let db: ReturnType<typeof getDb>;
   try {
@@ -216,6 +237,59 @@ export function recordDecisionUsage(apiKeyId: string, chain: string, now: Date =
   }
 }
 
+async function upsertBatchDecisionUsage(
+  apiKeyId: string,
+  day: string,
+  countsByChain: ReadonlyMap<string, number>,
+): Promise<void> {
+  if (countsByChain.size === 0) return;
+  let db: ReturnType<typeof getDb>;
+  try {
+    db = getDb();
+  } catch (error) {
+    logAndSwallowSafe("decision_usage.batch_record")(error);
+    return;
+  }
+  if (!db) return;
+  if (!UUID_RE.test(apiKeyId)) return;
+  try {
+    const schema = await monthlyUsageSchema(db);
+    if (!schema.batchCountColumn) {
+      logAndSwallowSafe("decision_usage.batch_record_column_missing")(new Error("batch_count column missing"));
+      return;
+    }
+    const entries = [...countsByChain.entries()].filter(([, n]) => n > 0);
+    if (entries.length === 0) return;
+    const rowValues = sql.join(
+      entries.map(([chain, n]) => sql`(${day}::date, ${apiKeyId}::uuid, ${chain}, 0::bigint, ${n}::bigint)`),
+      sql`, `,
+    );
+    await db.execute(sql`
+      INSERT INTO decision_usage_daily (day, api_key_id, chain, count, batch_count)
+      VALUES ${rowValues}
+      ON CONFLICT (day, api_key_id, chain)
+      DO UPDATE SET batch_count = decision_usage_daily.batch_count + EXCLUDED.batch_count
+    `);
+  } catch (error) {
+    logAndSwallowSafe("decision_usage.batch_record")(error);
+  }
+}
+
+/** 鍵あり batch 200 のうち数える要素をチェーンごとに足す。応答の後。失敗しても投げない。 */
+export function recordBatchDecisionUsage(
+  apiKeyId: string,
+  countsByChain: ReadonlyMap<string, number>,
+  now: Date = new Date(),
+): void {
+  try {
+    if (countsByChain.size === 0) return;
+    const day = now.toISOString().slice(0, 10);
+    runAfterResponse(() => upsertBatchDecisionUsage(apiKeyId, day, countsByChain));
+  } catch (error) {
+    logAndSwallowSafe("decision_usage.batch_schedule")(error);
+  }
+}
+
 export type MonthlyRelationUsage = {
   owner_relation: UsageRelation | null;
   owners: number | "<3";
@@ -223,6 +297,8 @@ export type MonthlyRelationUsage = {
   calls?: number;
   /** 支払い前 hook（POST presign）の件数。 */
   hook_calls?: number;
+  /** 一括 check（POST /api/v1/check/batch）の件数。 */
+  batch_calls?: number;
 };
 
 export type MonthlyDecisionUsage = {
@@ -237,7 +313,13 @@ function asRelation(value: string | null): UsageRelation | null {
   return (USAGE_RELATIONS as readonly string[]).includes(value ?? "") ? (value as UsageRelation) : null;
 }
 
-type PublishedRow = { relation: string; owners: number | string; calls: number | string; hook_calls: number | string };
+type PublishedRow = {
+  relation: string;
+  owners: number | string;
+  calls: number | string;
+  hook_calls?: number | string;
+  batch_calls?: number | string;
+};
 
 type AppDb = NonNullable<ReturnType<typeof getDb>>;
 
@@ -247,6 +329,7 @@ export function publishMonthlyRelations(stored: PublishedRow[]): MonthlyRelation
     const owners = Number(row.owners);
     const calls = Number(row.calls);
     const hookCalls = Number(row.hook_calls ?? 0);
+    const batchCalls = Number(row.batch_calls ?? 0);
     if (!Number.isFinite(owners) || owners <= 0) continue;
     const owner_relation = row.relation === "unclassified" ? null : asRelation(row.relation);
     if (row.relation !== "unclassified" && owner_relation === null) continue;
@@ -256,16 +339,21 @@ export function publishMonthlyRelations(stored: PublishedRow[]): MonthlyRelation
       relations.push({ owner_relation, owners: below ? "<3" : owners });
       continue;
     }
-    relations.push({ owner_relation, owners, calls, hook_calls: hookCalls });
+    relations.push({ owner_relation, owners, calls, hook_calls: hookCalls, batch_calls: batchCalls });
   }
   relations.sort((a, b) => (RELATION_ORDER[a.owner_relation ?? ""] ?? 4) - (RELATION_ORDER[b.owner_relation ?? ""] ?? 4));
   return relations;
 }
 
-type MonthlyHookSchema = { hookDaily: boolean; hookCallsColumn: boolean };
+type MonthlyUsageSchema = { hookDaily: boolean; hookCallsColumn: boolean; batchCountColumn: boolean; batchCallsColumn: boolean };
 
-async function monthlyHookSchema(db: AppDb): Promise<MonthlyHookSchema> {
-  const row = rowsOf<{ hook_daily: boolean; hook_calls: boolean }>(
+async function monthlyUsageSchema(db: AppDb): Promise<MonthlyUsageSchema> {
+  const row = rowsOf<{
+    hook_daily: boolean;
+    hook_calls: boolean;
+    batch_count: boolean;
+    batch_calls: boolean;
+  }>(
     await db.execute(sql`
       SELECT to_regclass('public.hook_usage_daily') IS NOT NULL AS hook_daily,
              EXISTS (
@@ -273,18 +361,55 @@ async function monthlyHookSchema(db: AppDb): Promise<MonthlyHookSchema> {
                WHERE table_schema = 'public'
                  AND table_name = 'decision_usage_monthly_published'
                  AND column_name = 'hook_calls'
-             ) AS hook_calls
+             ) AS hook_calls,
+             EXISTS (
+               SELECT 1 FROM information_schema.columns
+               WHERE table_schema = 'public'
+                 AND table_name = 'decision_usage_daily'
+                 AND column_name = 'batch_count'
+             ) AS batch_count,
+             EXISTS (
+               SELECT 1 FROM information_schema.columns
+               WHERE table_schema = 'public'
+                 AND table_name = 'decision_usage_monthly_published'
+                 AND column_name = 'batch_calls'
+             ) AS batch_calls
     `),
   )[0];
-  return { hookDaily: row?.hook_daily === true, hookCallsColumn: row?.hook_calls === true };
+  return {
+    hookDaily: row?.hook_daily === true,
+    hookCallsColumn: row?.hook_calls === true,
+    batchCountColumn: row?.batch_count === true,
+    batchCallsColumn: row?.batch_calls === true,
+  };
 }
 
 async function readPublished(db: AppDb, query: Extract<MonthlyUsageQuery, { ok: true }>): Promise<PublishedRow[]> {
-  const schema = await monthlyHookSchema(db);
+  const schema = await monthlyUsageSchema(db);
+  if (schema.hookCallsColumn && schema.batchCallsColumn) {
+    return rowsOf<PublishedRow>(
+      await db.execute(sql`
+        SELECT relation, owners, calls,
+               COALESCE(hook_calls, 0)::bigint AS hook_calls,
+               COALESCE(batch_calls, 0)::bigint AS batch_calls
+        FROM decision_usage_monthly_published
+        WHERE month = ${query.start}::date AND chain = ${query.chain}
+      `),
+    );
+  }
   if (schema.hookCallsColumn) {
     return rowsOf<PublishedRow>(
       await db.execute(sql`
-        SELECT relation, owners, calls, COALESCE(hook_calls, 0)::bigint AS hook_calls
+        SELECT relation, owners, calls, COALESCE(hook_calls, 0)::bigint AS hook_calls, 0::bigint AS batch_calls
+        FROM decision_usage_monthly_published
+        WHERE month = ${query.start}::date AND chain = ${query.chain}
+      `),
+    );
+  }
+  if (schema.batchCallsColumn) {
+    return rowsOf<PublishedRow>(
+      await db.execute(sql`
+        SELECT relation, owners, calls, 0::bigint AS hook_calls, COALESCE(batch_calls, 0)::bigint AS batch_calls
         FROM decision_usage_monthly_published
         WHERE month = ${query.start}::date AND chain = ${query.chain}
       `),
@@ -292,7 +417,7 @@ async function readPublished(db: AppDb, query: Extract<MonthlyUsageQuery, { ok: 
   }
   return rowsOf<PublishedRow>(
     await db.execute(sql`
-      SELECT relation, owners, calls, 0::bigint AS hook_calls
+      SELECT relation, owners, calls, 0::bigint AS hook_calls, 0::bigint AS batch_calls
       FROM decision_usage_monthly_published
       WHERE month = ${query.start}::date AND chain = ${query.chain}
     `),
@@ -301,7 +426,13 @@ async function readPublished(db: AppDb, query: Extract<MonthlyUsageQuery, { ok: 
 
 const monthlyRelationBuckets = sql`(VALUES ('self'::text), ('related'::text), ('external'::text), ('prezenti_grantee'::text), ('unclassified'::text)) AS bucket(relation)`;
 
-function monthlyDecisionDailyAggSql(query: Extract<MonthlyUsageQuery, { ok: true }>): SQL {
+function monthlyDecisionDailyAggSql(
+  query: Extract<MonthlyUsageQuery, { ok: true }>,
+  schema: MonthlyUsageSchema,
+): SQL {
+  const batchSum = schema.batchCountColumn
+    ? sql`COALESCE(sum(d.batch_count), 0)::bigint`
+    : sql`0::bigint`;
   return sql`
     SELECT CASE
              WHEN COALESCE(k.owner_relation, d.relation_snapshot) IN ('self', 'related', 'external', 'prezenti_grantee')
@@ -309,7 +440,8 @@ function monthlyDecisionDailyAggSql(query: Extract<MonthlyUsageQuery, { ok: true
              ELSE 'unclassified'
            END AS relation,
            count(DISTINCT COALESCE(k.user_id, d.owner_snapshot, k.id, d.api_key_id))::int AS owners,
-           COALESCE(sum(d.count), 0)::bigint AS calls
+           COALESCE(sum(d.count), 0)::bigint AS calls,
+           ${batchSum} AS batch_calls
     FROM decision_usage_daily d
     LEFT JOIN api_keys k ON k.id = d.api_key_id
     WHERE d.chain = ${query.chain}
@@ -319,12 +451,19 @@ function monthlyDecisionDailyAggSql(query: Extract<MonthlyUsageQuery, { ok: true
   `;
 }
 
-function monthlyDecisionAndHookAggSql(query: Extract<MonthlyUsageQuery, { ok: true }>): SQL {
+function monthlyDecisionAndHookAggSql(
+  query: Extract<MonthlyUsageQuery, { ok: true }>,
+  schema: MonthlyUsageSchema,
+): SQL {
+  const batchExpr = schema.batchCountColumn
+    ? sql`COALESCE(d.batch_count, 0)::bigint`
+    : sql`0::bigint`;
   return sql`
     SELECT relation,
            count(DISTINCT owner_id)::int AS owners,
            COALESCE(sum(decision_calls), 0)::bigint AS calls,
-           COALESCE(sum(hook_calls), 0)::bigint AS hook_calls
+           COALESCE(sum(hook_calls), 0)::bigint AS hook_calls,
+           COALESCE(sum(batch_calls), 0)::bigint AS batch_calls
     FROM (
       SELECT CASE
                WHEN COALESCE(k.owner_relation, d.relation_snapshot) IN ('self', 'related', 'external', 'prezenti_grantee')
@@ -333,7 +472,8 @@ function monthlyDecisionAndHookAggSql(query: Extract<MonthlyUsageQuery, { ok: tr
              END AS relation,
              COALESCE(k.user_id, d.owner_snapshot, k.id, d.api_key_id) AS owner_id,
              d.count::bigint AS decision_calls,
-             0::bigint AS hook_calls
+             0::bigint AS hook_calls,
+             ${batchExpr} AS batch_calls
       FROM decision_usage_daily d
       LEFT JOIN api_keys k ON k.id = d.api_key_id
       WHERE d.chain = ${query.chain}
@@ -347,7 +487,8 @@ function monthlyDecisionAndHookAggSql(query: Extract<MonthlyUsageQuery, { ok: tr
              END AS relation,
              COALESCE(k.user_id, h.owner_snapshot, k.id, h.api_key_id) AS owner_id,
              0::bigint AS decision_calls,
-             h.count::bigint AS hook_calls
+             h.count::bigint AS hook_calls,
+             0::bigint AS batch_calls
       FROM hook_usage_daily h
       LEFT JOIN api_keys k ON k.id = h.api_key_id
       WHERE h.chain = ${query.chain}
@@ -369,38 +510,53 @@ async function freezeMonthlyDecisionUsageLegacy(db: AppDb, query: Extract<Monthl
            COALESCE(agg.owners, 0)::int,
            COALESCE(agg.calls, 0)::bigint
     FROM ${monthlyRelationBuckets}
-    LEFT JOIN (${monthlyDecisionDailyAggSql(query)}) AS agg ON agg.relation = bucket.relation
+    LEFT JOIN (${monthlyDecisionDailyAggSql(query, { hookDaily: false, hookCallsColumn: false, batchCountColumn: false, batchCallsColumn: false })}) AS agg ON agg.relation = bucket.relation
     ON CONFLICT (month, chain, relation) DO NOTHING
   `);
 }
 
 async function freezeMonthlyDecisionUsage(db: AppDb, query: Extract<MonthlyUsageQuery, { ok: true }>): Promise<void> {
-  const schema = await monthlyHookSchema(db);
-  if (!schema.hookCallsColumn) {
+  const schema = await monthlyUsageSchema(db);
+  if (!schema.hookCallsColumn && !schema.batchCallsColumn) {
     await freezeMonthlyDecisionUsageLegacy(db, query);
+    return;
+  }
+  if (!schema.hookCallsColumn && schema.batchCallsColumn) {
+    await db.execute(sql`
+      INSERT INTO decision_usage_monthly_published (month, chain, relation, owners, calls, batch_calls)
+      SELECT ${query.start}::date, ${query.chain}, bucket.relation,
+             COALESCE(agg.owners, 0)::int,
+             COALESCE(agg.calls, 0)::bigint,
+             COALESCE(agg.batch_calls, 0)::bigint
+      FROM ${monthlyRelationBuckets}
+      LEFT JOIN (${monthlyDecisionDailyAggSql(query, schema)}) AS agg ON agg.relation = bucket.relation
+      ON CONFLICT (month, chain, relation) DO NOTHING
+    `);
     return;
   }
   if (!schema.hookDaily) {
     await db.execute(sql`
-      INSERT INTO decision_usage_monthly_published (month, chain, relation, owners, calls, hook_calls)
+      INSERT INTO decision_usage_monthly_published (month, chain, relation, owners, calls, hook_calls${schema.batchCallsColumn ? sql`, batch_calls` : sql``})
       SELECT ${query.start}::date, ${query.chain}, bucket.relation,
              COALESCE(agg.owners, 0)::int,
              COALESCE(agg.calls, 0)::bigint,
              0::bigint
+             ${schema.batchCallsColumn ? sql`, COALESCE(agg.batch_calls, 0)::bigint` : sql``}
       FROM ${monthlyRelationBuckets}
-      LEFT JOIN (${monthlyDecisionDailyAggSql(query)}) AS agg ON agg.relation = bucket.relation
+      LEFT JOIN (${monthlyDecisionDailyAggSql(query, schema)}) AS agg ON agg.relation = bucket.relation
       ON CONFLICT (month, chain, relation) DO NOTHING
     `);
     return;
   }
   await db.execute(sql`
-    INSERT INTO decision_usage_monthly_published (month, chain, relation, owners, calls, hook_calls)
+    INSERT INTO decision_usage_monthly_published (month, chain, relation, owners, calls, hook_calls${schema.batchCallsColumn ? sql`, batch_calls` : sql``})
     SELECT ${query.start}::date, ${query.chain}, bucket.relation,
            COALESCE(agg.owners, 0)::int,
            COALESCE(agg.calls, 0)::bigint,
            COALESCE(agg.hook_calls, 0)::bigint
+           ${schema.batchCallsColumn ? sql`, COALESCE(agg.batch_calls, 0)::bigint` : sql``}
     FROM ${monthlyRelationBuckets}
-    LEFT JOIN (${monthlyDecisionAndHookAggSql(query)}) AS agg ON agg.relation = bucket.relation
+    LEFT JOIN (${monthlyDecisionAndHookAggSql(query, schema)}) AS agg ON agg.relation = bucket.relation
     ON CONFLICT (month, chain, relation) DO NOTHING
   `);
 }

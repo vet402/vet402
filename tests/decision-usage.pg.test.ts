@@ -295,7 +295,7 @@ if (!TEST_DB) {
     assert.equal("keyless" in body, false);
     assert.deepEqual(
       body.relations.find((row) => row.owner_relation === "external"),
-      { owner_relation: "external", owners: 3, calls: 3, hook_calls: 0 },
+      { owner_relation: "external", owners: 3, calls: 3, hook_calls: 0, batch_calls: 0 },
     );
     const selfRow = body.relations.find((row) => row.owner_relation === "self");
     assert.deepEqual(selfRow, { owner_relation: "self", owners: "<3" });
@@ -346,7 +346,7 @@ if (!TEST_DB) {
     const shiftedBody = (await shifted.json()) as { relations: RelationRow[] };
     assert.deepEqual(
       shiftedBody.relations.find((row) => row.owner_relation === "external"),
-      { owner_relation: "external", owners: 3, calls: 3, hook_calls: 0 },
+      { owner_relation: "external", owners: 3, calls: 3, hook_calls: 0, batch_calls: 0 },
     );
     assert.equal(shiftedBody.relations.some((row) => row.owner_relation === "related"), false);
     const publishedAfter = rows(
@@ -433,7 +433,7 @@ if (!TEST_DB) {
     const afterBody = (await afterDelete.json()) as { relations: RelationRow[] };
     assert.deepEqual(
       afterBody.relations.find((row) => row.owner_relation === "external"),
-      { owner_relation: "external", owners: 3, calls: 3, hook_calls: 0 },
+      { owner_relation: "external", owners: 3, calls: 3, hook_calls: 0, batch_calls: 0 },
     );
     const selfAfter = afterBody.relations.find((row) => row.owner_relation === "self");
     assert.deepEqual(selfAfter, { owner_relation: "self", owners: "<3" });
@@ -657,7 +657,7 @@ if (!TEST_DB) {
       await insertDaily(early, oldMonth, 9);
       const oldRes = await loadUsage(`?chain=eip155:42220&month=${oldMonth}`);
       assert.equal(oldRes.status, 200);
-      assert.deepEqual(((await oldRes.json()) as { relations: RelationRow[] }).relations, [{ owner_relation: "external", owners: 4, calls: 10, hook_calls: 0 }]);
+      assert.deepEqual(((await oldRes.json()) as { relations: RelationRow[] }).relations, [{ owner_relation: "external", owners: 4, calls: 10, hook_calls: 0, batch_calls: 0 }]);
       const oldAfter = rows(
         await db.execute(sql`SELECT relation, owners::int AS owners, calls::int AS calls, published_at::text AS published_at
                              FROM decision_usage_monthly_published WHERE month = ${`${oldMonth}-01`}::date ORDER BY relation`),
@@ -668,7 +668,7 @@ if (!TEST_DB) {
       assert.equal(smallRes.status, 200);
       const smallBody = (await smallRes.json()) as { relations: RelationRow[] };
       assert.deepEqual(smallBody.relations, [
-        { owner_relation: "external", owners: 3, calls: 6, hook_calls: 0 },
+        { owner_relation: "external", owners: 3, calls: 6, hook_calls: 0, batch_calls: 0 },
         { owner_relation: "prezenti_grantee", owners: "<3" },
       ]);
       const storedSmall = rows(
@@ -686,7 +686,7 @@ if (!TEST_DB) {
       const largeRes = await loadUsage(`?chain=eip155:42220&month=${large}`);
       assert.equal(largeRes.status, 200);
       assert.deepEqual(((await largeRes.json()) as { relations: RelationRow[] }).relations, [
-        { owner_relation: "prezenti_grantee", owners: 3, calls: 12, hook_calls: 0 },
+        { owner_relation: "prezenti_grantee", owners: 3, calls: 12, hook_calls: 0, batch_calls: 0 },
       ]);
       const page = renderToStaticMarkup(await pageMod.default({ searchParams: Promise.resolve({ chain: "eip155:42220", month: large }) }));
       assert.match(page, /<td>prezenti_grantee<\/td><td>3<\/td><td>12<\/td><td>0<\/td>/);

@@ -2162,7 +2162,8 @@ export const hostLookupDaily = pgTable(
 );
 
 /**
- * decision_usage_daily — 鍵ありの判定 API が 200 で答えた件数。日・鍵・チェーン。
+ * decision_usage_daily — 鍵ありの判定 API が 200 で答えた件数（count）と、一括 check で判定が付いた URL の数（batch_count）。日・鍵・チェーン。
+ * 一括だけの日は count = 0 の行になる。判定 API の利用者を数える読み手は count > 0 で絞る。
  * api_usage の課金・上限とは別の表（あちらは触らない）。鍵を消しても残るよう外部キーは置かない。
  * 公開するときは鍵 id を出さない。公開値は decision_usage_monthly_published に一度固定する。
  * relation_snapshot は、アカウントや鍵を消すときにその時点の区分を残す。生きている鍵は NULL のまま、
@@ -2176,6 +2177,7 @@ export const decisionUsageDaily = pgTable(
     apiKeyId: uuid("api_key_id").notNull(),
     chain: text("chain").notNull(),
     count: bigint("count", { mode: "number" }).notNull(),
+    batchCount: bigint("batch_count", { mode: "number" }).notNull().default(0),
     /** 鍵を消した時点の owner_relation。生きている鍵の行は NULL。 */
     relationSnapshot: text("relation_snapshot"),
     /** 鍵を消したあとの持ち主。鍵 1 本だけ消したときは user_id、アカウントを消したときはそのアカウントだけの新しい uuid。 */
@@ -2207,6 +2209,7 @@ export const decisionUsageMonthlyPublished = pgTable(
     owners: integer("owners").notNull(),
     calls: bigint("calls", { mode: "number" }).notNull(),
     hookCalls: bigint("hook_calls", { mode: "number" }).notNull().default(0),
+    batchCalls: bigint("batch_calls", { mode: "number" }).notNull().default(0),
     publishedAt: timestamp("published_at", { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [
