@@ -170,3 +170,10 @@ test("the page prose has no we, semicolons, dashes or revenue, and states what i
   assert.match(src, /Not established \(delivery column\)/);
   assert.match(src, /Settled excluding inconclusive 4xx/);
 });
+
+test("the two count tables are keyboard-scrollable regions", () => {
+  const src = read(PAGE);
+  assert.match(src, /function CountsTable[\s\S]*<TableScroll label=\{label\}>/);
+  assert.match(src, /CountsTable label="November 2026 on Solana"/);
+  assert.match(src, /CountsTable label="Running totals on Solana"/);
+});

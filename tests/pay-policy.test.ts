@@ -42,6 +42,7 @@ function snapshotFixture(): DeliveryFeedSnapshot {
         last_delivered_pay_to_30d: null,
         last_delivered_tx_30d: null,
         record_url: "https://vet402.com/observatory/e/ep-delivered",
+        listing_network: "eip155:8453",
         window_purchase_networks: ["eip155:8453"],
         host: "good.example",
         policy_allows: [
@@ -65,6 +66,7 @@ function snapshotFixture(): DeliveryFeedSnapshot {
         last_delivered_pay_to_30d: null,
         last_delivered_tx_30d: null,
         record_url: "https://vet402.com/observatory/e/ep-failed-only",
+        listing_network: "eip155:8453",
         window_purchase_networks: ["eip155:8453"],
         host: "bad-only.example",
         policy_allows: [],
@@ -86,6 +88,7 @@ function snapshotFixture(): DeliveryFeedSnapshot {
         last_delivered_pay_to_30d: null,
         last_delivered_tx_30d: null,
         record_url: "https://vet402.com/observatory/e/ep-other-chain",
+        listing_network: "eip155:8453",
         window_purchase_networks: ["solana:5eykt4usfv8p8njdtrepy1vzqkqzkvdp"],
         host: "sol.example",
         policy_allows: [
@@ -145,6 +148,18 @@ test("buildPayPolicy: failed-only seller host is omitted", () => {
   assert.ok(hosts.includes("good.example"));
   assert.ok(hosts.includes("sol.example"));
   assert.equal(hosts.some((h) => h.includes("bad-only")), false);
+});
+
+test("buildPayPolicy: policy_allows on each row stay on that paid chain", () => {
+  const snap = snapshotFixture();
+  const solRow = snap.rows.find((r) => r.host === "sol.example")!;
+  const baseRows = snap.rows.filter((r) => r.host === "good.example");
+  assert.equal(solRow.policy_allows.length, 1);
+  assert.match(solRow.policy_allows[0]!.network, /solana/);
+  assert.equal(baseRows.every((r) => r.policy_allows.every((a) => a.network === "eip155:8453")), true);
+  const solOnly = buildPayPolicyIntent(snap, { network: "solana", minDelivered: null, maxAmountUsd: null });
+  assert.equal(solOnly.allow_count, 1);
+  assert.match(solOnly.allow[0]!.pay_to, /7xKX/);
 });
 
 test("buildPayPolicy: min_delivered and network filters", () => {
