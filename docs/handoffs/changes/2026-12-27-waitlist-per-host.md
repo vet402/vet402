@@ -1,5 +1,5 @@
-## 2026-12-27 申し込みフォームの受け取りの文を、実際に残る物に合わせる
-- waitlist_entries は (email, interest) で1行。2通目は書かれないのに「Recorded」と答えていた。
-- 答えの文を「Received. 1つのメールにつき、種類ごとに1件を残す。2通目は足さない。もう一度頼む・別の host は support@vet402.com へ」に変えた。文は src/lib/waitlist/copy.ts の1か所。
-- 1通目と2通目で答えを分けない。分けると、他人のメールが載っているかを誰でも試せる。
-- 残り: 一意の索引を host まで含める変更は、本番 DB の変更なので別に決める。
+## 2026-12-27 申し込みを、host ごと・日ごとに残す
+- waitlist_entries は (email, interest) で1行だった。同じメールの2通目は、別の host でも次の月でも書かれず、答えは 201 Recorded だった。
+- 一意を (email, interest, host, UTC の日) に変えた。同じ日に同じ host を2回送った時だけ1行にまとめる。
+- route は変えていない（ON CONFLICT DO NOTHING は索引を名指ししていない）。答えの Recorded が、いつも本当になる。
+- 当てる順: scripts/sql/2026-12-29-waitlist-per-host-day.sql を先に、デプロイを後に（required.json が求める）。
