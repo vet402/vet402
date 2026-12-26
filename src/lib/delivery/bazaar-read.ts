@@ -51,7 +51,18 @@ function pickFeedRow(candidates: readonly DeliveryFeedRow[], networkHint: string
     const match = candidates.find((r) => networkMatches(r.network, networkHint));
     if (match) return match;
   }
-  return [...candidates].sort((a, b) => compareFeedRows(a, b))[0]!;
+  const listing = candidates[0]!.listing_network;
+  if (listing) {
+    const catalogRow = candidates.find((r) => networkMatches(r.network, listing));
+    if (catalogRow) return catalogRow;
+  }
+  return [...candidates].sort((a, b) => {
+    const at = a.last_attempt_at_30d ?? "";
+    const bt = b.last_attempt_at_30d ?? "";
+    const t = bt.localeCompare(at);
+    if (t !== 0) return t;
+    return compareFeedRows(a, b);
+  })[0]!;
 }
 
 function lookupInIndex(

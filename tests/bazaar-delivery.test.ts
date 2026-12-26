@@ -41,6 +41,7 @@ function mockFeedRow(partial: Partial<DeliveryFeedRow> & Pick<DeliveryFeedRow, "
     last_delivered_pay_to_30d: null,
     last_delivered_tx_30d: null,
     record_url: `https://vet402.com/observatory/e/${partial.endpoint_id}`,
+    listing_network: partial.listing_network ?? partial.network ?? "eip155:8453",
     window_purchase_networks: ["eip155:8453"],
     host: "example.com",
     policy_allows: [],

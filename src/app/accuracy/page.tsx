@@ -22,6 +22,7 @@ import {
 } from "@/lib/scoring/accuracy-cached-reads";
 import { sloRows, type SloRow } from "@/lib/scoring/l0-accuracy";
 import { ACCURACY_DESCRIPTION, ACCURACY_H1, ACCURACY_TITLE } from "@/lib/og/zero-click-1130-copy";
+import { VERDICT_SDK_DEFAULT_POLICY_SENTENCE } from "@/lib/decision/warn-payment-guards";
 import { isRecordsUnread, readRecord } from "@/lib/public/records-read";
 import { PublicRecordsFailedPage } from "@/components/site/PublicRecordsFailedPage";
 
@@ -669,8 +670,8 @@ export default async function AccuracyPage() {
                 known-bad addresses{" "}
                 {benchmark.knownBad.warned === 1 ? "scores" : "score"} WARN rather than BLOCK, so
                 an integration that lets WARN through would pay{" "}
-                {benchmark.knownBad.warned === 1 ? "it" : "them"}. The SDK and the middleware
-                default to allow-only, which is why that default exists.
+                {benchmark.knownBad.warned === 1 ? "it" : "them"}.{" "}
+                {VERDICT_SDK_DEFAULT_POLICY_SENTENCE}
               </p>
             ) : null}
             {benchmark.knownGood.total > 0 && benchmark.knownGood.allowed === 0 ? (

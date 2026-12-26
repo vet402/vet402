@@ -60,6 +60,14 @@ type Correction = {
  */
 const CORRECTIONS: Correction[] = [
   {
+    date: "2026-12-28",
+    subject: "GET /api/v1/delivery/sellers.json row split by paid chain",
+    wrong:
+      "Before this date the delivery feed listed one row per active listing in the 30-day window. Counts on that row mixed signed purchases on every chain vet402 paid on for the URL and method, and price_usd always showed the catalog price even when the row was read for another chain.",
+    action:
+      "Since 2026-12-28 the feed lists one row per URL, method and chain vet402 paid on in the window. Counts, delivery rates, last_delivered_* and pay-policy hints on a row use only purchases on that chain. price_usd is the catalog listed price on the listing chain row and null on other paid-chain rows. Bazaar annotate, by-resource and after-pay read the same rows.",
+  },
+  {
     date: "2026-12-08",
     subject: "The same 202 Accepted and no-answer payments still counted as not delivered in other published numbers",
     wrong:

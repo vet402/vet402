@@ -34,6 +34,7 @@ import { OPERATOR_LISTINGS_FILE, OPERATOR_LISTINGS_URL, OPERATOR_SOURCE, OPERATO
 import { l0ProbeScheduleLabel } from "@/lib/observatory/l0-schedule";
 import { purchaseShownAsWithdrawn, WITHDRAWN_FROM_CATALOG, withdrawnFromCatalogSentence, withdrawnL0FailNote } from "@/lib/observatory/l0-verdict";
 import { metricNameById } from "@/lib/observatory/metrics-glossary";
+import { L1_WINDOW_DAYS } from "@/lib/decision/rules";
 import { L2_MATCH_NO_REQUIRED_KEYS_GLOSS } from "@/lib/observatory/l2-check";
 import { STAGE_DEFINITIONS, type PurchaseStageKey } from "@/lib/observatory/purchase-stage";
 import {
@@ -479,6 +480,16 @@ export default async function ObservatoryEndpointPage({ params, searchParams }: 
             {/* 2026-09-04 外部監査 E・P0-3: この行は settled だけを出していた。
                 settled は転送の確認、delivered は応答の到着で、別の事実である。
                 api.exa.ai/search は settled 10 件のうち 2xx が 0 件だった。 */}
+            <p className="doc-p">
+              <strong>All chains</strong>, full history on this listing, not only the last {L1_WINDOW_DAYS} days and not
+              one chain. The verdict card above counts paid calls in the last {L1_WINDOW_DAYS} days on all chains. The
+              purchase table below is full history on all chains, one line per purchase. The settled and delivered
+              sentence after this paragraph uses the same full history as the table.{" "}
+              <a href="/api/v1/delivery/sellers.json" className="underline">
+                sellers.json
+              </a>{" "}
+              is the last {L1_WINDOW_DAYS} days, one row per chain vet402 paid on.
+            </p>
             <p className="doc-p">
               {/* 2026-09-29 第6巡: 「receipt」は売り手の受領証（PAYMENT-RESPONSE）の意味だけにする。settled の行には
                   売り手が受領証を返さず vet402 の索引で見つけた tx の行もあるので「settled on-chain」と書く。 */}

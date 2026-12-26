@@ -154,7 +154,7 @@ Full machine-readable schema (OpenAPI 3.1, covering every public endpoint listed
 
 ### Packages
 
-The unscoped `vet402` package on npm bundles `@vet402/sdk` and `@vet402/middleware` for one install (`npm install vet402`, with buyer exports under `vet402/buyer` and seller under `vet402/seller`). To install pieces separately, use `@vet402/sdk` (spend guard), `@vet402/middleware` (x402 request gate), or `@vet402/mcp-server` (local MCP tool). All come from the same repository. safePay, payOrRefuse and the middleware stop at a WARN by default. The before-payment hooks stop at a BLOCK, and stop at a WARN when you set refuseWarn.
+The unscoped `vet402` package on npm bundles `@vet402/sdk` and `@vet402/middleware` for one install (`npm install vet402`, with buyer exports under `vet402/buyer` and seller under `vet402/seller`). To install pieces separately, use `@vet402/sdk` (spend guard), `@vet402/middleware` (x402 request gate), or `@vet402/mcp-server` (local MCP tool). All come from the same repository. safePay, payOrRefuse and the middleware stop at a WARN by default. vet402BeforePay stops at a WARN only when you set refuseWarn. vet402BeforePaymentHook and vet402OnPaymentRequested have no WARN setting: a WARN goes ahead when the payment terms match.
 
 ### Implemented and live
 
