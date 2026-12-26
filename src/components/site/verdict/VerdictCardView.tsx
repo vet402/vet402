@@ -114,6 +114,8 @@ export function VerdictCardView({
               </a>
             ) : data.lastDeliveredAt ? (
               <span className="font-sans">In the purchase record below</span>
+            ) : data.awaitingConfirmation > 0 ? (
+              "Awaiting confirmation"
             ) : (
               "None"
             )}

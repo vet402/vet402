@@ -11647,7 +11647,7 @@ components:
           description: Window attempts that are pending with a 2xx non-empty answer while on-chain confirmation is still outstanding, without changing delivery counts or the verdict.
         awaiting_confirmation_since_last_delivery:
           type: integer
-          description: The part of awaiting_confirmation newer than the last counted delivery in the window.
+          description: The part of awaiting_confirmation newer than last_delivered_at in this answer, which can be older than the window. Equal to awaiting_confirmation when last_delivered_at is null.
         newest_awaiting_confirmation_at:
           type: string
           format: date-time

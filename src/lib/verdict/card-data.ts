@@ -270,10 +270,12 @@ export function evidenceLine(
 export function deliveredCallsLabel(
   data: Pick<VerdictCardData, "delivered" | "paidAttempts" | "windowDays" | "awaitingConfirmation">,
 ): string {
-  if (data.paidAttempts === null || data.delivered === null) return "No paid test yet";
+  const awaiting = data.awaitingConfirmation ?? 0;
+  if (data.paidAttempts === null || data.delivered === null) {
+    return awaiting > 0 ? `${awaiting} awaiting confirmation` : "No paid test yet";
+  }
   const w = data.windowDays ?? 30;
   let line = `${data.delivered}/${data.paidAttempts} paid calls, last ${w} days`;
-  const awaiting = data.awaitingConfirmation ?? 0;
   if (awaiting > 0) line += `, ${awaiting} awaiting confirmation`;
   return line;
 }

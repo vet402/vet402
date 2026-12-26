@@ -32,11 +32,11 @@ export type EvidenceAge = {
   waived_by_caller: boolean;
   fresh_within_days: 7;
   stale_after_days: number;
-  /** 窓の中で pending かつ 2xx で中身あり。0 のとき公開の文は従来どおり。 */
+  /** 窓の中の確認待ち（pending かつ 2xx で中身あり）の件数。0 のとき文もカードも従来どおり。 */
   awaiting_confirmation: number;
-  /** 最後の配達より新しい確認待ちの件数。0 のときカードは従来どおり。 */
+  /** そのうち last_delivered_at より新しい件数。0 のとき、文とカードの証拠の行に追記しない。 */
   awaiting_confirmation_since_last_delivery: number;
-  /** 最後の配達より新しい確認待ちのうち、いちばん新しい試行（ISO8601 UTC）。awaiting_confirmation が 0 なら null。 */
+  /** 窓の中の確認待ちでいちばん新しい試行（ISO8601 UTC）。awaiting_confirmation が 0 なら null。 */
   newest_awaiting_confirmation_at: string | null;
   text: string;
 };

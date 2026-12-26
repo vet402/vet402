@@ -308,3 +308,21 @@ test("確認待ちの欄を外しても判定と l1_basis は同じ（判定は�
   assert.deepEqual(decidePayer(facts, options), d);
   assert.deepEqual(l1BasisOf(facts, options), basis);
 });
+
+test("配達の数が読めない時も、確認待ちがあれば「No paid test yet」と書かない", () => {
+  const base = { paidAttempts: null, delivered: null, windowDays: null };
+  assert.equal(deliveredCallsLabel({ ...base, awaitingConfirmation: 1 }), "1 awaiting confirmation");
+  assert.equal(deliveredCallsLabel({ ...base, awaitingConfirmation: 0 }), "No paid test yet");
+});
+
+test("前の配達より新しい確認待ちが2件なら、文もカードも2件と書く", () => {
+  const { out } = decideWithPurchases(
+    [purchaseFromFacts(pendingContentRow(day(0))), purchaseFromFacts(pendingContentRow(day(1)))],
+    day(5),
+  );
+  assert.match(out.evidence_age?.text ?? "", / 2 newer paid tests returned content and are awaiting confirmation on chain\.$/);
+  assert.equal(
+    evidenceLine({ paidAttempts: 2, windowDays: 30, daysSinceLastDelivery: 5, evidenceTier: "fresh", awaitingConfirmation: 2, awaitingConfirmationSinceLastDelivery: 2 }),
+    "2 paid tests in the last 30 days, last delivery 5 days ago (fresh). 2 newer tests are awaiting confirmation on chain",
+  );
+});
