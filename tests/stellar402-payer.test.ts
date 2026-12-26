@@ -262,7 +262,7 @@ test("10 stroops の倍数でない額は no_eligible_accept / unbuildable。123
   });
 });
 
-test("maxTimeoutSeconds の 0・負・非整数は予約の前に unbuildable。窓は 60〜120 秒", () => {
+test("maxTimeoutSeconds の 0・負・非整数は予約の前に unbuildable。窓は 60〜300 秒", () => {
   withEnv("OBSERVATORY_STELLAR_L1_ENABLED", "true", () => {
     for (const bad of [0, -1, -30, 1.5, Number.NaN]) {
       const sel = selectStellarAccept([{ ...SAC_ACCEPT, maxTimeoutSeconds: bad }], {
@@ -277,8 +277,10 @@ test("maxTimeoutSeconds の 0・負・非整数は予約の前に unbuildable。
       declaredAmount: null,
       declaredPayTo: null,
     });
-    assert.equal(long.reason, null, "120 秒を超える正の整数は落とさず、署名時に頭打ちする");
-    assert.equal(stellarAuthorizationWindow(300), 120);
+    assert.equal(long.reason, null, "300 秒を超える正の整数は落とさず、署名時に頭打ちする");
+    assert.equal(stellarAuthorizationWindow(300), 300);
+    assert.equal(stellarAuthorizationWindow(301), 300);
+    assert.equal(stellarAuthorizationWindow(1800), 300);
     assert.equal(stellarAuthorizationWindow(90), 90);
     assert.equal(stellarAuthorizationWindow(30), 60);
     assert.equal(stellarAuthorizationWindow(60), 60);
@@ -287,7 +289,7 @@ test("maxTimeoutSeconds の 0・負・非整数は予約の前に unbuildable。
   });
 });
 
-test("署名器に渡す有効期限は頭打ちした値。売り手の 10 億秒は 120 秒、30 秒は 60 秒で渡る", async () => {
+test("署名器に渡す有効期限は頭打ちした値。売り手の 10 億秒は 300 秒、30 秒は 60 秒で渡る", async () => {
   const seen: unknown[] = [];
   const fake = async (_v: number, req: { maxTimeoutSeconds?: unknown }) => {
     seen.push(req.maxTimeoutSeconds);
@@ -311,7 +313,7 @@ test("署名器に渡す有効期限は頭打ちした値。売り手の 10 億�
       });
       assert.equal(out.transaction, "AAAA");
     }
-    assert.deepEqual(seen, [120, 60]);
+    assert.deepEqual(seen, [300, 60]);
   } finally {
     stub.mock.restore();
     if (saved.s === undefined) delete process.env.STELLAR_PAYER_SECRET; else process.env.STELLAR_PAYER_SECRET = saved.s;

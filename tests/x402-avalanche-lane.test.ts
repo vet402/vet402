@@ -509,7 +509,7 @@ test("signX402Payment signs an Avalanche accept under the pinned Avalanche domai
     assert.equal(await under({ name: "USD Coin", version: "2", chainId: 43114, verifyingContract: AVALANCHE_USDC_E }), false, "not valid for USDC.e");
     assert.equal(authorization.to, AGENT402_PAYTO);
     assert.equal(authorization.value, "1000");
-    assert.equal(Number(authorization.validBefore) - 1_760_000_000, 120);
+    assert.equal(Number(authorization.validBefore) - 1_760_000_000, 300);
   });
 });
 

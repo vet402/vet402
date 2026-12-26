@@ -217,7 +217,8 @@ if (!TEST_DB) {
         assert.equal(tx.TransactionType, "Payment");
         assert.equal(tx.Account, xrplWallet.classicAddress);
         assert.equal(tx.Sequence, 7);
-        assert.equal(tx.LastLedgerSequence, 99_000_032);
+        // maxTimeoutSeconds 300 → validated 99_000_000 + ceil(300/4)+2 = 99_000_077
+        assert.equal(tx.LastLedgerSequence, 99_000_077);
         assert.equal(tx.SourceTag, 804681468);
         assert.deepEqual(tx.Amount, { currency: RLUSD, issuer: ISSUER, value: "0.01" });
         assert.equal(typeof tx.TxnSignature, "string");

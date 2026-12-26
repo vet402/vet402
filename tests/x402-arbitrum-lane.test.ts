@@ -480,7 +480,7 @@ test("signX402Payment signs an Arbitrum accept under the pinned Arbitrum domain 
     assert.equal(await under({ name: "USD Coin", version: "2", chainId: 42161, verifyingContract: ARBITRUM_USDC_E }), false, "not valid for USDC.e");
     assert.equal(authorization.to, AGENT402_PAYTO);
     assert.equal(authorization.value, "1000");
-    assert.equal(Number(authorization.validBefore) - 1_760_000_000, 120);
+    assert.equal(Number(authorization.validBefore) - 1_760_000_000, 300);
   });
 });
 

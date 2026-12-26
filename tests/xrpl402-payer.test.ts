@@ -160,7 +160,7 @@ test("selectXrplAccept: payTo → 価格 → 上限の順で断る（EVM / Solan
   assert.equal(selectXrplAccept([RLUSD_ACCEPT], { declaredAmount: "ten", declaredPayTo: null }).reason, "price_mismatch");
 });
 
-test("buildXrplPayment: 正本の Payment の形・決定的・LastLedgerSequence は 120 秒で頭打ち", () => {
+test("buildXrplPayment: 正本の Payment の形・決定的・LastLedgerSequence は 300 秒で頭打ち", () => {
   const tx = buildXrplPayment({ account: WALLET.classicAddress, accept: RLUSD_ACCEPT, sequence: 42, validatedLedgerIndex: 100_000 });
   assert.equal(tx.TransactionType, "Payment");
   assert.equal(tx.Account, WALLET.classicAddress);
@@ -177,10 +177,12 @@ test("buildXrplPayment: 正本の Payment の形・決定的・LastLedgerSequenc
   assert.equal(tx.InvoiceID, invoiceIdField("9ACC8E92BFAA468E8E02F67F82FFBEDB"));
   assert.equal("DestinationTag" in tx, false);
   assert.equal("NetworkID" in tx, false, "xrpl:0 には NetworkID を付けない");
-  // maxTimeoutSeconds 300 でも窓は 120 秒 → ceil(120/4)+2 = 32 ledger
-  assert.equal(lastLedgerOffset(300), 32);
-  assert.equal(tx.LastLedgerSequence, 100_032);
-  assert.equal(lastLedgerOffset(undefined), 32);
+  // maxTimeoutSeconds 300 → ceil(300/4)+2 = 77 ledger
+  assert.equal(lastLedgerOffset(300), 77);
+  assert.equal(lastLedgerOffset(1800), 77);
+  assert.equal(lastLedgerOffset(301), 77);
+  assert.equal(tx.LastLedgerSequence, 100_077);
+  assert.equal(lastLedgerOffset(undefined), Math.ceil(120 / 4) + 2);
   assert.equal(lastLedgerOffset(10), Math.ceil(60 / 4) + 2);
   // destinationTag は uint32 のときだけ載る
   const withDt = buildXrplPayment({ account: WALLET.classicAddress, accept: { ...RLUSD_ACCEPT, extra: { ...RLUSD_ACCEPT.extra, destinationTag: 7 } }, sequence: 1, validatedLedgerIndex: 1 });
@@ -206,7 +208,7 @@ test("signXrplPayment: blob を decode すると同じ tx、hash は blob から
   assert.deepEqual(decoded.Amount, tx.Amount);
   assert.equal(decoded.InvoiceID, tx.InvoiceID);
   assert.equal(decoded.SourceTag, 804681468);
-  assert.equal(decoded.LastLedgerSequence, 100_032);
+  assert.equal(decoded.LastLedgerSequence, 100_077);
   assert.equal(typeof decoded.TxnSignature, "string");
   assert.equal(decoded.SigningPubKey, WALLET.publicKey);
 });
@@ -282,7 +284,7 @@ test("t54 の facilitator の形（2026-09-19）: 本番で invalid_payload だ�
   assert.deepEqual(decoded.Amount, { currency: RLUSD_CURRENCY_HEX, issuer: RLUSD_ISSUER, value: "0.1" });
   assert.deepEqual(decoded.SendMax, decoded.Amount);
   assert.equal(decoded.Flags, 0);
-  assert.equal(decoded.LastLedgerSequence, 100_032);
+  assert.equal(decoded.LastLedgerSequence, 100_077);
   assert.equal(decoded.Memos, undefined);
   assert.equal(decoded.NetworkID, undefined, "xrpl:0 には NetworkID を付けない");
 });
