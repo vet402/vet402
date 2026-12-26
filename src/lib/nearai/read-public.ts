@@ -2,6 +2,7 @@
 // NearAiPublicModel、NearAiPublicSnapshot、buildPublicSnapshot、countStrictUpToDateMachines を export する。
 // 入口: NearAiPublicModel、NearAiPublicSnapshot、buildPublicSnapshot、countStrictUpToDateMachines。
 // ============================================================
+import { operatorCiteLead } from "@/lib/operator";
 import type { NearAiPublicStatus } from "./publication";
 import type { NearAiProbeOutput } from "./probe-types";
 
@@ -34,8 +35,8 @@ export type NearAiPublicSnapshot = {
   cite: string;
 };
 
-const CITE =
-  "vet402 Inc. vet402 NEAR AI TEE attestation observatory. Dataset. https://vet402.com/api/v1/observatory/nearai";
+const nearAiCite = () =>
+  `${operatorCiteLead()} NEAR AI TEE attestation observatory. Dataset. https://vet402.com/api/v1/observatory/nearai`;
 
 export function buildPublicSnapshot(
   output: NearAiProbeOutput,
@@ -62,7 +63,7 @@ export function buildPublicSnapshot(
     models,
     license: "CC BY 4.0",
     licenseUrl: "https://creativecommons.org/licenses/by/4.0/",
-    cite: CITE,
+    cite: nearAiCite(),
   };
 }
 

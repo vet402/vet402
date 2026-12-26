@@ -10,7 +10,7 @@
  * see legal_requirements.md #4). Mode B withholds the operator's *personal*
  * identifiers (legal name, address, phone) — those stay disclosure-on-request.
  * It does not withhold the trade name: per brand.md (2026-07-31 Takeshi ruling,
- * which postdates legal_requirements.md), every product carries vet402 Inc.
+ * which postdates legal_requirements.md), every product names vet402 as publisher until registration.
  * as the maker. Vouch has no locale switching — it is English throughout — so
  * it follows Banto's English-locale page, which renders the credit in ASCII
  * parens. Contact remains email-only. Paid plans are billed from the

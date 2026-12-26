@@ -24,7 +24,6 @@ export type AboutCredentials = {
   revision: string;
   builder: {
     builderName: string;
-    publisher: string;
   };
   credentials: Credential[];
 };
@@ -131,16 +130,17 @@ function validateCredentials(data: unknown): AboutCredentials {
   if ("publicName" in b) {
     throw new Error("credentials.json: builder.publicName is not published on vet402 surfaces");
   }
-  for (const key of ["builderName", "publisher"] as const) {
-    if (typeof b[key] !== "string" || !b[key]) {
-      throw new Error(`credentials.json: builder.${key} must be a non-empty string`);
-    }
+  // 2026-12-26: the operator's name lives only in src/lib/operator.ts, so it cannot be written here.
+  if ("publisher" in b) {
+    throw new Error("credentials.json: builder.publisher is not allowed in this file, the name lives in src/lib/operator.ts");
+  }
+  if (typeof b.builderName !== "string" || !b.builderName) {
+    throw new Error("credentials.json: builder.builderName must be a non-empty string");
   }
   return {
     revision,
     builder: {
       builderName: b.builderName as string,
-      publisher: b.publisher as string,
     },
     credentials,
   };

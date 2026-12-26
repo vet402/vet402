@@ -10,6 +10,7 @@ import { createHash } from "node:crypto";
 import { mkdirSync, readFileSync, readdirSync, statSync, writeFileSync } from "node:fs";
 import { basename, join, relative, sep } from "node:path";
 import { pathToFileURL } from "node:url";
+import { operatorCiteLead } from "../src/lib/operator";
 import { EXPORT_CSV_COLUMNS } from "../src/lib/observatory/export-columns";
 
 const ORIGIN = "https://vet402.com";
@@ -105,7 +106,7 @@ export function bundleReadme(retrievedDay: string | null): string {
 
 This directory is a keyless copy of public vet402 observatory files for one retrieval. The measurements are CC BY 4.0. See LICENSE-DATA in the vet402 repository. Full terms: https://creativecommons.org/licenses/by/4.0/
 
-Attribute the source as: vet402 Inc. vet402 observatory. Dataset, retrieved ${day}. https://vet402.com/api/v1/observatory/export.csv
+Attribute the source as: ${operatorCiteLead()} observatory. Dataset, retrieved ${day}. https://vet402.com/api/v1/observatory/export.csv
 
 ## Files
 

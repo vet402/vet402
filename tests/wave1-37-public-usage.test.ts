@@ -118,6 +118,6 @@ test("[guard] 3.7-6: state keeps CC BY 4.0, operator cite, and publicApiUsage ke
   const { res, body } = await stateGet();
   assert.equal(res.status, 200);
   assert.equal(body.license, "CC-BY-4.0");
-  assert.match(body.cite, /vet402 Inc./);
+  assert.match(body.cite, /^vet402 observatory\. Dataset, retrieved /);
   assert.match(body.publicApiUsage.retrievedAt, /^\d{4}-\d{2}-\d{2}T/);
 });
