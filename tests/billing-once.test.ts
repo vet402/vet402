@@ -27,15 +27,18 @@ import {
   type GuardCheckoutSession,
   type GuardSubscription,
   type StripeGuardReader,
+  StripeGuardUnreadableError,
   resolveAccountBillingFromStripeList,
   completedSessionsAwaitingSubscription,
   usdcBlockedByLivingStripeSubscription,
+  closeOpenSubscriptionSessions,
   expireOpenSubscriptionCheckouts,
   subscriptionCheckoutUrls,
 } from "@/lib/billing/subscription-guard";
 
 process.env.STRIPE_PRICE_PRO = "price_pro_test";
 process.env.STRIPE_PRICE_SCALE = "price_scale_test";
+process.env.STRIPE_SECRET_KEY = "sk_test_billing_once";
 process.env.NEXT_PUBLIC_APP_URL = "http://test.local";
 
 type MemState = {
@@ -153,6 +156,90 @@ test("2タブ同時・同じプラン → 開いた画面は1つ・URL は同じ
   assert.equal(r2.ok, true);
   if (r1.ok && r2.ok) assert.equal(r1.url, r2.url);
   assert.equal(state.sessions.filter((s) => s.status === "open").length, 1);
+});
+
+test("作った後に生きた契約が見つかる → 作った画面も閉じて pending", async () => {
+  const state = freshState();
+  let subLists = 0;
+  const reader = memReader(state, {
+    afterListSubscriptions: () => {
+      subLists++;
+      if (subLists === 2) {
+        state.subscriptions.push({
+          id: "sub_live",
+          status: "active",
+          created: 1,
+          items: { data: [{ price: { id: "price_pro_test" } }] },
+        });
+      }
+    },
+  });
+  const r = await openSubscriptionCheckout({
+    reader,
+    accountId: "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa",
+    email: "a@example.com",
+    plan: "pro",
+    customerId: state.customerId,
+    storedSubscriptionId: null,
+  });
+  assert.equal(r.ok, false);
+  if (!r.ok) assert.equal(r.error, "subscription_payment_pending");
+  assert.equal(state.sessions.filter((s) => s.status === "open").length, 0);
+});
+
+test("complete が混ざっても閉じる輪は最後まで回し pending で開いた画面0", async () => {
+  const state = freshState();
+  state.subscriptions.push({
+    id: "sub_u",
+    status: "unpaid",
+    created: 1,
+    items: { data: [{ price: { id: "price_pro_test" } }] },
+  });
+  state.sessions.push(
+    {
+      id: "cs_a",
+      url: "https://checkout.test/a",
+      status: "open",
+      mode: "subscription",
+      created: 1,
+      customer: state.customerId,
+      subscription: null,
+      metadata: { plan: "pro" },
+    },
+    {
+      id: "cs_b",
+      url: "https://checkout.test/b",
+      status: "open",
+      mode: "subscription",
+      created: 2,
+      customer: state.customerId,
+      subscription: null,
+      metadata: { plan: "pro" },
+    },
+  );
+  const reader = memReader(state);
+  let n = 0;
+  reader.checkout.sessions.expire = async (id) => {
+    n++;
+    const s = state.sessions.find((x) => x.id === id)!;
+    if (n === 1) {
+      s.status = "complete";
+      throw new Error("already complete");
+    }
+    s.status = "expired";
+    return s;
+  };
+  const r = await openSubscriptionCheckout({
+    reader,
+    accountId: "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa",
+    email: "a@example.com",
+    plan: "pro",
+    customerId: state.customerId,
+    storedSubscriptionId: "sub_u",
+  });
+  assert.equal(r.ok, false);
+  if (!r.ok) assert.equal(r.error, "subscription_payment_pending");
+  assert.equal(state.sessions.filter((s) => s.status === "open").length, 0);
 });
 
 test("画面一覧の直後に契約だけ生えると新しい画面を作らない", async () => {
@@ -441,37 +528,310 @@ test("USDC: expire が complete なら 409", async () => {
   assert.equal(res?.status, 409);
 });
 
-test("USDC: 生きた契約では expire して settle しない", async () => {
+test("USDC: settle より前に閉じ、settle は0回", async () => {
   const order: string[] = [];
-  const store = createMemoryPaymentStore();
-  const deps: ProCoreDeps = {
-    store,
-    apiKeyId: "key",
-    account: {
-      id: "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa",
-      plan: "free",
-      stripeSubscriptionId: null,
-      stripeCustomerId: "cus_x",
-      proUntil: null,
-    },
-    stripeLivingCheck: async () => ({ blocked: true, kind: "stripe_pro_active" }),
+  const account = {
+    id: "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa",
+    plan: "free",
+    stripeSubscriptionId: null,
+    stripeCustomerId: "cus_x",
+    proUntil: null,
+  };
+  const req = new NextRequest("http://test.local/api/v1/billing/pro/usdc");
+  const res = await proStripeExpireAndGate(req, account, {
     expireStripeCheckouts: async () => {
       order.push("expire");
     },
-    settlePayment: async () => {
-      order.push("settle");
-      throw new Error("must not settle");
-    },
-    cdpConfigured: () => true,
-    verifyPayment: async () => ({ isValid: true }),
-  };
-  const req = new NextRequest("http://test.local/api/v1/billing/pro/usdc", {
-    headers: { "PAYMENT-SIGNATURE": Buffer.from("{}").toString("base64") },
+    stripeLivingCheck: async () => ({ blocked: true, kind: "stripe_pro_active" }),
   });
-  const ctx = buildProCtx(req, deps);
-  const res = await handleProUsdcSigned(ctx, Buffer.from("{}").toString("base64"));
-  assert.equal(res.status, 409);
-  assert.deepEqual(order, []);
+  assert.equal(res?.status, 409);
+  assert.deepEqual(order, ["expire"]);
+});
+
+test("拒否: 生きた契約と開いた画面2枚 → 開いた画面0・409", async () => {
+  const state = freshState();
+  state.subscriptions.push({
+    id: "sub_live",
+    status: "active",
+    created: 1,
+    items: { data: [{ price: { id: "price_pro_test" } }] },
+  });
+  state.sessions.push(
+    {
+      id: "cs_a",
+      url: "https://checkout.test/a",
+      status: "open",
+      mode: "subscription",
+      created: 1,
+      customer: state.customerId,
+      subscription: null,
+      metadata: { plan: "pro" },
+    },
+    {
+      id: "cs_b",
+      url: "https://checkout.test/b",
+      status: "open",
+      mode: "subscription",
+      created: 2,
+      customer: state.customerId,
+      subscription: null,
+      metadata: { plan: "pro" },
+    },
+  );
+  const r = await openSubscriptionCheckout({
+    reader: memReader(state),
+    accountId: "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa",
+    email: "a@example.com",
+    plan: "pro",
+    customerId: state.customerId,
+    storedSubscriptionId: "sub_live",
+  });
+  assert.equal(r.ok, false);
+  if (!r.ok) assert.equal(r.error, "update_payment_method");
+  assert.equal(state.sessions.filter((s) => s.status === "open").length, 0);
+});
+
+test("拒否: 届いた支払い待ちと開いた画面1枚 → 開いた画面0・pending", async () => {
+  const state = freshState();
+  state.sessions.push(
+    {
+      id: "cs_paid",
+      url: null,
+      status: "complete",
+      mode: "subscription",
+      created: 1,
+      customer: state.customerId,
+      subscription: null,
+      metadata: { plan: "pro" },
+    },
+    {
+      id: "cs_open",
+      url: "https://checkout.test/o",
+      status: "open",
+      mode: "subscription",
+      created: 2,
+      customer: state.customerId,
+      subscription: null,
+      metadata: { plan: "pro" },
+    },
+  );
+  const r = await openSubscriptionCheckout({
+    reader: memReader(state),
+    accountId: "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa",
+    email: "a@example.com",
+    plan: "pro",
+    customerId: state.customerId,
+  });
+  assert.equal(r.ok, false);
+  if (!r.ok) assert.equal(r.error, "subscription_payment_pending");
+  assert.equal(state.sessions.filter((s) => s.status === "open").length, 0);
+});
+
+test("守る条件1〜3: 開いた画面枚数と閉じた結果の組み合わせ", async () => {
+  type CloseResult = "expired" | "complete" | "unreadable";
+  const cases: {
+    openCount: number;
+    closeResults: CloseResult[];
+    living: boolean;
+    expectOpen: number;
+    expectError?: string;
+    expect503?: boolean;
+    expectOk?: boolean;
+  }[] = [
+    { openCount: 0, closeResults: [], living: true, expectOpen: 0, expectError: "update_payment_method" },
+    { openCount: 2, closeResults: ["expired", "expired"], living: false, expectOpen: 1, expectOk: true },
+    { openCount: 2, closeResults: ["complete", "expired"], living: false, expectOpen: 0, expectError: "subscription_payment_pending" },
+    { openCount: 1, closeResults: ["unreadable"], living: true, expectOpen: 1, expect503: true },
+  ];
+
+  for (const c of cases) {
+    const state = freshState();
+    if (c.living) {
+      state.subscriptions.push({
+        id: "sub_live",
+        status: "unpaid",
+        created: 1,
+        items: { data: [{ price: { id: "price_pro_test" } }] },
+      });
+    }
+    for (let i = 0; i < c.openCount; i++) {
+      state.sessions.push({
+        id: `cs_${i}`,
+        url: `https://checkout.test/${i}`,
+        status: "open",
+        mode: "subscription",
+        created: i + 1,
+        customer: state.customerId,
+        subscription: null,
+        metadata: { plan: "pro" },
+      });
+    }
+    const reader = memReader(state);
+    let expireIdx = 0;
+    const origExpire = reader.checkout.sessions.expire.bind(reader.checkout.sessions);
+    reader.checkout.sessions.expire = async (id) => {
+      const mode = c.closeResults[expireIdx++] ?? "expired";
+      if (mode === "complete") {
+        const s = state.sessions.find((x) => x.id === id);
+        if (s) s.status = "complete";
+        throw new Error("already complete");
+      }
+      if (mode === "unreadable") throw new Error("unreadable");
+      return origExpire(id);
+    };
+    reader.checkout.sessions.retrieve = async (id) => {
+      if (c.closeResults.includes("unreadable")) throw new Error("unreadable");
+      const s = state.sessions.find((x) => x.id === id);
+      if (!s) throw new Error("missing");
+      return s;
+    };
+
+    try {
+      if (c.expect503) {
+        await assert.rejects(
+          () =>
+            openSubscriptionCheckout({
+              reader,
+              accountId: "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa",
+              email: "a@example.com",
+              plan: "pro",
+              customerId: state.customerId,
+              storedSubscriptionId: c.living ? "sub_live" : null,
+            }),
+          (err: unknown) => err instanceof StripeGuardUnreadableError,
+        );
+      } else {
+        const r = await openSubscriptionCheckout({
+          reader,
+          accountId: "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa",
+          email: "a@example.com",
+          plan: "pro",
+          customerId: state.customerId,
+          storedSubscriptionId: c.living ? "sub_live" : null,
+        });
+        if (c.expectOk) {
+          assert.equal(r.ok, true, JSON.stringify(c));
+        } else {
+          assert.equal(r.ok, false, JSON.stringify(c));
+          if (!r.ok && c.expectError) assert.equal(r.error, c.expectError, JSON.stringify(c));
+        }
+      }
+      assert.equal(
+        state.sessions.filter((s) => s.mode === "subscription" && s.status === "open").length,
+        c.expectOpen,
+        JSON.stringify(c),
+      );
+    } catch (e) {
+      throw new Error(`${JSON.stringify(c)}: ${e instanceof Error ? e.message : e}`);
+    }
+  }
+});
+
+test("checkout: 契約番号ありで Checkout が閉じられない → 503 でプラン変更しない", async () => {
+  const state = freshState();
+  state.sessions.push({
+    id: "cs_open",
+    url: "https://checkout.test/o",
+    status: "open",
+    mode: "subscription",
+    created: 1,
+    customer: state.customerId,
+    subscription: null,
+    metadata: { plan: "pro" },
+  });
+  const reader = memReader(state);
+  reader.checkout.sessions.expire = async () => {
+    throw new Error("stripe_expire_fail");
+  };
+  reader.checkout.sessions.retrieve = async () => {
+    throw new Error("stripe_retrieve_fail");
+  };
+  const accountId = "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa";
+  let changeCalled = false;
+  const { handleBillingCheckout } = await import("@/lib/billing/checkout-handler");
+  const req = new NextRequest("http://localhost/api/billing/checkout", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ plan: "scale" }),
+  });
+  const res = await handleBillingCheckout(req, {
+    authorize: (async () => ({ ok: true, ctx: { apiKeyId: "k", plan: "pro" } })) as never,
+    ownerUserId: async () => accountId,
+    loadAccount: async () =>
+      ({
+        id: accountId,
+        email: "a@example.com",
+        plan: "pro",
+        stripeCustomerId: state.customerId,
+        stripeSubscriptionId: "sub_live",
+        proUntil: null,
+      }) as never,
+    changePlan: async () => {
+      changeCalled = true;
+      return { subscriptionId: "sub_live" };
+    },
+    reader: () => reader,
+  });
+  const body = (await res.json()) as { error?: string };
+  assert.equal(res.status, 503);
+  assert.equal(body.error, "stripe_unreadable");
+  assert.equal(changeCalled, false);
+});
+
+test("checkout POST: 本番 handler で認証なしは断る", async () => {
+  const { handleBillingCheckout } = await import("@/lib/billing/checkout-handler");
+  const req = new NextRequest("http://localhost/api/billing/checkout", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ plan: "pro" }),
+  });
+  const res = await handleBillingCheckout(req, {
+    authorize: (async () => ({
+      ok: false,
+      error: new Response(JSON.stringify({ error: "unauthorized" }), { status: 401 }),
+    })) as never,
+  });
+  assert.equal(res.status, 401);
+});
+
+test("closeOpenSubscriptionSessions は keep 以外を閉じ complete を集約", async () => {
+  const state = freshState();
+  state.sessions.push(
+    {
+      id: "cs_keep",
+      url: "https://x/k",
+      status: "open",
+      mode: "subscription",
+      created: 1,
+      customer: state.customerId,
+      subscription: null,
+      metadata: { plan: "pro" },
+    },
+    {
+      id: "cs_done",
+      url: "https://x/d",
+      status: "open",
+      mode: "subscription",
+      created: 2,
+      customer: state.customerId,
+      subscription: null,
+      metadata: { plan: "pro" },
+    },
+  );
+  const reader = memReader(state);
+  reader.checkout.sessions.expire = async (id) => {
+    const s = state.sessions.find((x) => x.id === id)!;
+    if (id === "cs_done") {
+      s.status = "complete";
+      throw new Error("already complete");
+    }
+    s.status = "expired";
+    return s;
+  };
+  const closed = await closeOpenSubscriptionSessions(reader, state.customerId, "cs_keep");
+  assert.equal(closed.complete, true);
+  assert.equal(state.sessions.find((s) => s.id === "cs_keep")?.status, "open");
+  assert.equal(state.sessions.find((s) => s.id === "cs_done")?.status, "complete");
 });
 
 test("生きた active 契約があると画面を増やさない", async () => {
@@ -772,13 +1132,14 @@ test("戻り先 URL に kind=subscription / prepaid", () => {
   assert.match(subscriptionCheckoutUrls("prepaid").success, /kind=prepaid/);
 });
 
-test("見回りのずらしは 0〜8", () => {
+test("見回りのずらしは候補件数を法にする", () => {
   const offsets = new Set<number>();
-  for (let h = 0; h < 24; h++) {
-    offsets.add(proOpenSweepRowOffset(h * 3_600_000));
+  const n = 9;
+  for (let h = 0; h < n * 2; h++) {
+    offsets.add(proOpenSweepRowOffset(h * 3_600_000, n));
   }
   assert.ok(offsets.size > 1);
-  for (const o of offsets) assert.ok(o >= 0 && o <= 8);
+  for (const o of offsets) assert.ok(o >= 0 && o < n);
 });
 
 test("expire は open だけ消す", async () => {

@@ -220,10 +220,41 @@ if (!TEST_DB) {
     };
     const { res } = await postWebhook(session);
     assert.equal(res.status, 500);
-    const after = rowsOf<{ plan: string }>(
-      await db.execute(sql`SELECT plan FROM accounts WHERE id = ${userId}::uuid`),
+    const after = rowsOf<{ plan: string; stripe_subscription_id: string | null }>(
+      await db.execute(sql`SELECT plan, stripe_subscription_id FROM accounts WHERE id = ${userId}::uuid`),
     )[0];
     assert.deepEqual(after, before);
+    __setStripeForTests(null);
+  });
+
+  test("webhook: 一覧が読めないとき stripe_subscription_id は前と同じ", async () => {
+    const { db, sql, userId, customerId } = await seedAccount("pro", "sub_keep");
+    const before = rowsOf<{ stripe_subscription_id: string | null }>(
+      await db.execute(sql`SELECT stripe_subscription_id FROM accounts WHERE id = ${userId}::uuid`),
+    )[0];
+    const mockState: MockBillingState = {
+      customerId,
+      subscriptions: [{ id: "sub_keep", status: "active", created: 1, items: { data: [{ price: { id: "price_pro_test" } }] } }],
+      sessions: [],
+      listThrows: true,
+    };
+    const { __setStripeForTests } = await import("@/lib/billing/stripe");
+    __setStripeForTests(stripeMock(mockState));
+    const session = {
+      id: `cs_${randomUUID()}`,
+      object: "checkout.session",
+      mode: "subscription",
+      payment_status: "paid",
+      customer: customerId,
+      subscription: "sub_other",
+      metadata: { accountId: userId, plan: "pro" },
+    };
+    const { res } = await postWebhook(session);
+    assert.equal(res.status, 500);
+    const after = rowsOf<{ stripe_subscription_id: string | null }>(
+      await db.execute(sql`SELECT stripe_subscription_id FROM accounts WHERE id = ${userId}::uuid`),
+    )[0];
+    assert.equal(after?.stripe_subscription_id, before?.stripe_subscription_id);
     __setStripeForTests(null);
   });
 

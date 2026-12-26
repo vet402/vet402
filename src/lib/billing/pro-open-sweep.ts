@@ -94,10 +94,10 @@ export async function sweepProOpenRows(deps: ProOpenSweepDeps): Promise<ProOpenS
   const room = maxRows - result.examined;
   if (room <= 0 || left() <= 0) return result;
 
-  const rawOffset = proOpenSweepRowOffset(started);
-  const fetchLimit = room + rawOffset;
+  const fetchLimit = room * 2;
   const allRows = await deps.store.listProRowsToResolve(fetchLimit);
-  const offset = allRows.length > room ? rawOffset : 0;
+  const offset =
+    allRows.length > room ? proOpenSweepRowOffset(started, allRows.length) : 0;
   const rows = allRows.slice(offset, offset + room);
   for (let i = 0; i < rows.length; i++) {
     if (left() <= 0) {

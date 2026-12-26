@@ -251,17 +251,15 @@ export default function DashboardBillingPage() {
         <p className="dash-alert dash-alert-ok">Your plan is active.</p>
       )}
 
-      {checkoutStatus === "success" && checkoutKind !== "prepaid" && info.plan === "free" && !subscriptionPending && (
-        <p className="dash-alert dash-alert-ok">
-          Payment received. Your plan updates here in a moment.
+      {checkoutStatus === "success" && checkoutKind !== "prepaid" && info.plan === "free" && subscriptionPending && (
+        <p className="dash-alert dash-alert-muted">
+          {`The payment is still being recorded. Reload this page in a few minutes. You will not need to pay again. Billing questions: ${SUPPORT_EMAIL}.`}
         </p>
       )}
 
-      {checkoutStatus === "success" && checkoutKind !== "prepaid" && info.plan === "free" && (
-        <p className="dash-alert dash-alert-muted">
-          {subscriptionPending
-            ? `The payment is still being recorded. Reload this page in a few minutes. You will not need to pay again. Billing questions: ${SUPPORT_EMAIL}.`
-            : "Waiting for Stripe to confirm the subscription. Upgrade buttons stay hidden until the plan updates."}
+      {checkoutStatus === "success" && checkoutKind !== "prepaid" && info.plan === "free" && !subscriptionPending && (
+        <p className="dash-alert dash-alert-ok">
+          Payment received. Your plan updates here in a moment.
         </p>
       )}
 

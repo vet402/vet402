@@ -685,11 +685,6 @@ async function answerNewSignature(c: Ctx, intake: ReturnType<typeof intakeOf>, u
 }
 
 export async function handleProUsdcSigned(c: Ctx, header: string): Promise<NextResponse> {
-  const existingEarly = await existingProAuthorization(c, header);
-  if (!existingEarly) {
-    const stripeGate = await stripeProGate(c);
-    if (stripeGate) return stripeGate;
-  }
   const { account } = c.deps;
   const nowSec = Math.floor(c.now() / 1000);
   let payment: BasePaymentPayload;

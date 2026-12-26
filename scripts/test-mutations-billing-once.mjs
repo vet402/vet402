@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * billing-once 変異試験（16 つ）。
+ * billing-once 変異試験（20 つ）。
  *   node scripts/test-mutations-billing-once.mjs [B01 ...]
  */
 import { readFile, writeFile } from "node:fs/promises";
@@ -14,6 +14,7 @@ const CORE = "src/lib/billing/pro-usdc-core.ts";
 const KEYLESS = "src/lib/billing/pro-keyless-core.ts";
 const SWEEP = "src/lib/billing/pro-open-sweep.ts";
 const WEBHOOK = "src/app/api/billing/webhook/route.ts";
+const CHECKOUT = "src/lib/billing/checkout-handler.ts";
 
 const UNIT_TESTS = ["tests/billing-once.test.ts"];
 if (process.env.TEST_DATABASE_URL) {
@@ -26,9 +27,8 @@ const MUTATIONS = [
     id: "B01",
     what: "余りを expire する輪を外す",
     file: GUARD,
-    find: "  let expiredExtra = false;\n  for (const session of planOpen) {\n    if (session.id === canonical.id) continue;\n    expiredExtra = true;",
-    replace:
-      "  let expiredExtra = false;\n  for (const session of planOpen) {\n    continue; /* MUTANT skip expire loop */\n    if (session.id === canonical.id) continue;\n    expiredExtra = true;",
+    find: "  const verifyKeep =\n    decision.verifyKeepAfterClose ?? (closed.closedOthers && keepId !== null);",
+    replace: "  const verifyKeep = false; /* MUTANT */",
   },
   {
     id: "B02",
@@ -77,8 +77,8 @@ const MUTATIONS = [
     id: "B08",
     what: "見回りのずらしを外す",
     file: SWEEP,
-    find: "  const offset = allRows.length > room ? rawOffset : 0;",
-    replace: "  const offset = 0; /* MUTANT */",
+    find: "    allRows.length > room ? proOpenSweepRowOffset(started, allRows.length) : 0;",
+    replace: "0; /* MUTANT */",
   },
   {
     id: "B09",
@@ -123,9 +123,9 @@ const MUTATIONS = [
     id: "B14",
     what: "expire 後の retrieve を外す",
     file: GUARD,
-    find: "  if (expiredExtra) {\n    const verified = await params.reader.checkout.sessions.retrieve(canonical.id);",
+    find: "  if (verifyKeep && keepId) {\n    const verified = await reader.checkout.sessions.retrieve(keepId);",
     replace:
-      "  if (false && expiredExtra) {\n    const verified = await params.reader.checkout.sessions.retrieve(canonical.id); /* MUTANT */",
+      "  if (false && verifyKeep && keepId) {\n    const verified = await reader.checkout.sessions.retrieve(keepId); /* MUTANT */",
   },
   {
     id: "B15",
@@ -141,6 +141,38 @@ const MUTATIONS = [
     file: KEYLESS,
     find: "  if (!usedNonce && known && deps.loadAccount) {",
     replace: "  if (known && deps.loadAccount) { /* MUTANT */",
+  },
+  {
+    id: "B17",
+    what: "断る時に閉じない",
+    file: GUARD,
+    find: "    return finishSubscriptionCheckout(params.reader, customerId, { keepId: null, result: livingBlock });",
+    replace: "    return livingBlock; /* MUTANT */",
+  },
+  {
+    id: "B18",
+    what: "complete で輪を止める",
+    file: GUARD,
+    find: '    if (outcome === "complete") complete = true;',
+    replace: '    if (outcome === "complete") { complete = true; break; } /* MUTANT */',
+  },
+  {
+    id: "B19",
+    what: "作った後の一覧の失敗で閉じない",
+    file: GUARD,
+    find: "    return finishSubscriptionCheckout(params.reader, customerId, { keepId: null, result: livingAfterBlock });",
+    replace: "    return livingAfterBlock; /* MUTANT */",
+  },
+  {
+    id: "B20",
+    what: "閉じられない時も変更を進める",
+    file: CHECKOUT,
+    find: `        if (closed.unreadable) {
+          return NextResponse.json({ error: "stripe_unreadable" }, { status: 503 });
+        }`,
+    replace: `        if (false && closed.unreadable) { /* MUTANT */
+          return NextResponse.json({ error: "stripe_unreadable" }, { status: 503 });
+        }`,
   },
 ];
 

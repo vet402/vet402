@@ -6,11 +6,13 @@ import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { changeSubscriptionPlan, getStripe, SubscriptionNotChangeableError } from "@/lib/billing/stripe";
 import {
+  closeOpenSubscriptionSessions,
   openSubscriptionCheckout,
   StripeGuardUnreadableError,
   stripeReaderFromClient,
   type StripeGuardReader,
 } from "@/lib/billing/subscription-guard";
+import { dashboardErrorMessage } from "@/lib/dashboard/errors";
 import { isStripeConfigured, type PaidPlan } from "@/lib/billing/plans";
 import { checkoutDisposition } from "@/lib/billing/subscription-status";
 import { checkoutPlanDecision } from "@/lib/billing/pro-usdc-plan";
@@ -28,6 +30,8 @@ export type BillingCheckoutDeps = {
   authorize?: typeof authorizeDashboardRequest;
   ownerUserId?: typeof ensureOwnerUserId;
   reader?: () => StripeGuardReader;
+  changePlan?: typeof changeSubscriptionPlan;
+  loadAccount?: typeof getAccountById;
 };
 
 export async function handleBillingCheckout(request: NextRequest, deps: BillingCheckoutDeps = {}): Promise<Response> {
@@ -45,7 +49,7 @@ export async function handleBillingCheckout(request: NextRequest, deps: BillingC
   }
 
   const userId = await (deps.ownerUserId ?? ensureOwnerUserId)(auth.ctx.apiKeyId);
-  const account = await getAccountById(userId);
+  const account = await (deps.loadAccount ?? getAccountById)(userId);
   if (!account) {
     return NextResponse.json({ error: "account_not_found" }, { status: 404 });
   }
@@ -70,8 +74,28 @@ export async function handleBillingCheckout(request: NextRequest, deps: BillingC
     // subscription here would double-bill the customer while the old one is
     // still running.
     if (account.stripeSubscriptionId) {
+      const readerForClose = deps.reader ? deps.reader() : stripeReaderFromClient(getStripe());
+      if (account.stripeCustomerId) {
+        const closed = await closeOpenSubscriptionSessions(
+          readerForClose,
+          account.stripeCustomerId,
+          null,
+        );
+        if (closed.complete) {
+          return NextResponse.json(
+            {
+              error: "subscription_payment_pending",
+              detail: dashboardErrorMessage("subscription_payment_pending"),
+            },
+            { status: 409 },
+          );
+        }
+        if (closed.unreadable) {
+          return NextResponse.json({ error: "stripe_unreadable" }, { status: 503 });
+        }
+      }
       try {
-        await changeSubscriptionPlan({
+        await (deps.changePlan ?? changeSubscriptionPlan)({
           subscriptionId: account.stripeSubscriptionId,
           plan: parsed.data.plan as PaidPlan,
         });
