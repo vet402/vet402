@@ -341,6 +341,14 @@ export default async function Home({ searchParams }: HomeProps) {
                   <CopyPromptButton text={AGENT_SETUP_PROMPT} label="Copy setup prompt" className={s.btnQuiet} fallbackClassName={s.manualCopy} />
                   <Link href="/connect">Python, Express, and more ways</Link>
                 </div>
+                <p className={s.small}>Plugins that check before your agent pays:</p>
+                <p className={s.links}>
+                  {LP_PLUGINS.map((p) => (
+                    <a key={p.repo} href={`https://github.com/vet402/${p.repo}`}>
+                      {p.name}
+                    </a>
+                  ))}
+                </p>
                 <div className={s.scope}>
                   {LP_CODE_NOTES.map((line) => (
                     <p key={line}>{line}</p>
@@ -512,7 +520,6 @@ export default async function Home({ searchParams }: HomeProps) {
             </details>
             <details className={s.fold}>
               <summary>Integrations</summary>
-              <p>{LP_PLUGINS}</p>
               <p>{LP_PACKAGES}</p>
               <p className={s.links}>
                 <Link href="/for/agent-developers">Agent developers</Link>

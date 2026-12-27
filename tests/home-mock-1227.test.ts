@@ -652,7 +652,9 @@ test("numbers written in the copy are the numbers the code uses", async () => {
   assert.ok(LP_CHECKS.find((c) => c.name === "Human approval")!.text.includes(limit));
   assert.ok(LP_CHECKS.find((c) => c.name.includes("check/batch"))!.text.includes(`up to ${CHECK_BATCH_MAX_ITEMS} items`));
   assert.ok(readFileSync("src/app/page.tsx", "utf8").includes(`Pro also takes USDC, for ${PRO_USDC_PERIOD_DAYS} days`));
-  for (const name of LP_PLUGINS.replace("Plugins: ", "").replace(/\.$/, "").split(", ")) {
+  assert.equal(LP_PLUGINS.length, 9);
+  for (const { name, repo } of LP_PLUGINS) {
+    assert.match(repo, /^(vet402-[a-z-]+|n8n-nodes-vet402)$/);
     assert.ok((DISTRIBUTED_CLIENTS as readonly string[]).includes(`vet402-${name.toLowerCase().replaceAll(" ", "-")}`), name);
   }
 });

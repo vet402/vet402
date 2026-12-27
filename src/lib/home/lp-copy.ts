@@ -69,5 +69,16 @@ export const LP_FAQ = [
   { q: "Can sellers pay for better verdicts?", a: "No. Sellers on paid plans are judged by the same rules." },
 ] as const;
 
-export const LP_PLUGINS = "Plugins: Codex, n8n, OpenCode, OpenClaw, Solana Agent Kit, CrewAI, Copilot, Cline, GOAT.";
+/** Each repository's README opens with its install command. */
+export const LP_PLUGINS = [
+  { name: "Codex", repo: "vet402-codex" },
+  { name: "Copilot", repo: "vet402-copilot" },
+  { name: "Cline", repo: "vet402-cline" },
+  { name: "OpenCode", repo: "vet402-opencode" },
+  { name: "OpenClaw", repo: "vet402-openclaw" },
+  { name: "n8n", repo: "n8n-nodes-vet402" },
+  { name: "CrewAI", repo: "vet402-crewai" },
+  { name: "GOAT", repo: "vet402-goat" },
+  { name: "Solana Agent Kit", repo: "vet402-solana-agent-kit" },
+] as const;
 export const LP_PACKAGES = "Hosted MCP (14 tools, never signs a payment) · @vet402/mcp-server 0.4.0 · @vet402/sdk 0.14.0 · vet402 CLI 0.1.12";
