@@ -1031,6 +1031,12 @@ allow:
   },
   {
     method: "GET",
+    path: "/api/v1/track-record",
+    note: "How often vet402's next purchase at a URL was delivered, by the result of its previous purchase there (delivered, without a delivery, or none). Same URL, HTTP method and payment chain, purchases settled on chain, last 60 days. delivered uses the same rule as l1.delivered on GET /api/v1/observatory/state. onePerUrl and onePerSellerHost give each URL and each seller host one vote. misses lists the purchases where the result changed, each with its record link. limits says what the numbers do not show. The page /track-record is drawn from the same function. No API key. 30 requests per minute per IP. CC-BY-4.0.",
+    response: `HTTP 200. answer, retrievedAt, windowDays, since, afterDelivered, afterNotDelivered, firstPurchase, misses { deliveredThenNot, notDeliveredThenDelivered }, limits, license and cite. HTTP 503 observatory_unavailable when the records cannot be read, with no numbers.`,
+  },
+  {
+    method: "GET",
     path: "/api/v1/observatory/traceable-by-chain",
     note: "For each of ten chains (Base, Solana, Tempo, XRPL, Celo, Arc, Stellar, BNB Chain, Arbitrum One and Avalanche C-Chain), the latest settled purchase in the same fields as the home page example, with its tx and a public explorer link. nonce_bound and amount_payee_only are separate lists, and each row names its settledTier. A Circle Gateway row inside a shared batch transaction is not listed. A chain with no such purchase is named in chainsWithoutExample. No API key. 30 requests per minute per IP. CC-BY-4.0.",
     response: `HTTP 200. chains, lists.nonce_bound, lists.amount_payee_only, chainsWithoutExample, home, moreThanHomeAlone, license and cite.`,

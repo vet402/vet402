@@ -82,6 +82,7 @@
   "src/app/stats/page.tsx": "2026-12-09",
   "src/app/status/page.tsx": "2026-12-09",
   "src/app/tokyo/page.tsx": "2026-09-26",
+  "src/app/track-record/page.tsx": "2026-12-28",
   "src/app/trust/page.tsx": "2026-12-26",
   "src/app/updates/page.tsx": "2026-12-25",
   "src/app/usage/monthly/page.tsx": "2026-12-26",

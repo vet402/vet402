@@ -106,6 +106,11 @@ export const PUBLIC_FRESHNESS: readonly FreshnessRow[] = [
     "public, s-maxage=300, stale-while-revalidate=600",
   ),
   cc(
+    "`GET /api/v1/track-record`",
+    ["src/app/api/v1/track-record/route.ts"],
+    "public, s-maxage=300, stale-while-revalidate=600",
+  ),
+  cc(
     "`GET /api/v1/observatory/purchases-by-day`",
     ["src/app/api/v1/observatory/purchases-by-day/route.ts"],
     "public, s-maxage=600, stale-while-revalidate=1200",

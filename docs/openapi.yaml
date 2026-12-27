@@ -2577,6 +2577,34 @@ paths:
         "503":
           description: Observatory unavailable
 
+  /api/v1/track-record:
+    get:
+      operationId: getTrackRecord
+      tags: [Observatory]
+      summary: How often the next purchase was delivered, by the result of the previous one
+      description: |
+        Lines up vet402's own settled purchases by URL, HTTP method and payment
+        chain, and counts the result of each purchase in the last 60 days by the
+        result of the one before it: delivered, without a delivery, or none (a
+        first purchase). `delivered` uses the same rule as l1.delivered on
+        GET /api/v1/observatory/state. `withoutDelivery` splits the rest into
+        HTTP 4xx after payment, a result vet402 did not see, and not delivered.
+        `onePerUrl` and `onePerSellerHost` give each URL and each seller host one
+        vote. `misses` lists the purchases where the result changed, each with
+        `recordUrl`. `answer` is one sentence to quote and `limits` says what the
+        numbers do not show. It does not grade ALLOW, WARN or BLOCK.
+
+        No API key. 30 requests per minute per IP. Responses may be cached at
+        the edge (`s-maxage=300`). CC-BY-4.0.
+      security: []
+      responses:
+        "200":
+          description: Counts by previous result, one vote rates, the misses and the limits
+        "429":
+          description: Rate limited
+        "503":
+          description: observatory_unavailable. The records could not be read and no numbers are returned
+
   /api/v1/observatory/traceable-by-chain:
     get:
       operationId: getTraceablePurchasesByChain

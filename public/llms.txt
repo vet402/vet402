@@ -93,6 +93,7 @@ Each page below carries FAQPage JSON-LD. A page that prints counts also prints t
 - [x402 purchase statistics](https://vet402.com/x402/statistics): paid purchase attempts, settled on-chain, delivered, and counts by chain from `GET /api/v1/observatory/state`.
 - [CDP Bazaar listed price vs live x402 price](https://vet402.com/x402/bazaar-price-drift): the listed amount compared with the amount in each listing's live 402, from vet402's latest unpaid check. JSON: https://vet402.com/x402/bazaar-price-drift.json (`retrievedAt` is the time to cite).
 - [x402 seller disputes and vet402 decisions](https://vet402.com/x402/seller-disputes): each dispute a seller raised about a measurement, vet402's decision, and how many of the disputed listings pass or still fail after the decision. JSON: https://vet402.com/x402/seller-disputes.json (`retrievedAt` is the time to cite).
+- [Does the last delivery predict the next one?](https://vet402.com/track-record): how often vet402's next purchase at a URL was delivered after a delivered one, after one without a delivery, and on a first purchase, with each miss linked to its record. JSON: https://vet402.com/api/v1/track-record (`retrievedAt` is the time to cite).
 - [L1 reliability (30 days)](https://vet402.com/reliability): aggregate L1 purchase counts for the trailing 30 days (same predicates as observatory state `l1`). JSON: `GET /api/v1/reliability` (`computedAt` is the time to cite). HTML: https://vet402.com/reliability
 
 ## Source and packages
@@ -112,6 +113,7 @@ Markdown versions of key pages. Lists, terms, definitions and live counts come f
 - https://vet402.com/x402/glossary.md: x402 and ERC-8004 terms
 - https://vet402.com/integrity.md: integrity terms and failure attribution
 - https://vet402.com/x402/statistics.md: paid purchase counts from the observatory state
+- https://vet402.com/track-record.md: how often the next purchase was delivered, by the result of the previous one
 - https://vet402.com/erc-8004.md: ERC-8004 and payTo match counts
 
 ## Pro
@@ -148,6 +150,7 @@ Every number on this site moves, so it is published with the schedule that moves
   - `GET /api/v1/kys`: `Cache-Control: public, s-maxage=900, stale-while-revalidate=1800`. A copy can be up to 45 minutes old.
   - `GET /api/v1/accuracy`: `Cache-Control: public, s-maxage=600, stale-while-revalidate=1200`. A copy can be up to 30 minutes old.
   - `GET /api/v1/observatory/endpoints/{id}/purchases`: `Cache-Control: public, s-maxage=600, stale-while-revalidate=1200`. A copy can be up to 30 minutes old.
+  - `GET /api/v1/track-record`: `Cache-Control: public, s-maxage=300, stale-while-revalidate=600`. A copy can be up to 15 minutes old.
   - `GET /api/v1/observatory/purchases-by-day`: `Cache-Control: public, s-maxage=600, stale-while-revalidate=1200`. A copy can be up to 30 minutes old.
   - `GET /api/v1/observatory/delivery.csv`: `Cache-Control: public, s-maxage=3600, stale-while-revalidate=7200`. A copy can be up to 3 hours old.
   - `GET /api/v1/observatory/delivery-feed`: `Cache-Control: public, s-maxage=300, stale-while-revalidate=600`. A copy can be up to 15 minutes old.
