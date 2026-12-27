@@ -311,7 +311,7 @@ export default async function PrivacyPage() {
               opened from a link that has a <code>utm_source</code> tag, the source group of the home page view (
               <code>lp_view</code>) is the name in that tag if it is one of <code>x</code>, <code>github</code>,{" "}
               <code>npm</code>, <code>linkedin</code>, <code>discord</code>, <code>telegram</code>,{" "}
-              <code>newsletter</code>, <code>docs</code> or <code>youtube</code>. Another value in that tag is not sent or
+              <code>newsletter</code>, <code>docs</code> or <code>youtube</code>. On every other visit, the source group of that view is <code>internal</code>. Another value in that tag is not sent or
               stored with this count. The browser reports this to vet402.com itself. vet402 reads
               the User-Agent and origin headers only to skip bots and requests from other sites, and
               stores no IP address, User-Agent text, full URL, query, cookie or identifier with these

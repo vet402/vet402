@@ -3019,6 +3019,13 @@ claims:
     check: null
     why_unverifiable: "プライバシー方針の事実宣言。公開 GET が数値で返す主張ではない"
     verified_at: 2026-12-27
+  - id: legal_privacy_home_view_source_internal_on_every_other_visit
+    surface: src/app/legal/privacy/page.tsx
+    quote: "On every other visit, the source group of that view is"
+    means: "表にある utm_source の名前が無いホームの表示は、lp_view の source が internal になる"
+    check: null
+    why_unverifiable: "サーバの中の記録の記述で公開 GET では確かめられない。根拠は src/lib/analytics.ts の track と src/app/api/v1/site-events/route.ts。tests/site-events.test.ts が固定する"
+    verified_at: 2026-12-28
   - id: integrity_decision_carries_rules_version
     surface: src/lib/integrity/integrity-page-terms.ts
     quote: "Every decision carries rules_version"

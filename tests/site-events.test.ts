@@ -384,3 +384,10 @@ test("privacy page: names each utm_source label that can be stored", () => {
   assert.ok(m, "utm_source sentence");
   for (const name of UTM_SOURCES) assert.ok(m[0].includes(`<code>${name}</code>`), name);
 });
+
+test("the home page sends the utm_source tag with its lp_view", () => {
+  const home = readFileSync("src/app/page.tsx", "utf8");
+  assert.match(home, /<TrackView event="lp_view" withUtmSource \/>/);
+  const trackView = readFileSync("src/components/site/TrackView.tsx", "utf8");
+  assert.match(trackView, /if \(withUtmSource\) \{\s*extra\.source =\s*new URLSearchParams\(window\.location\.search\)\.get\("utm_source"\)/);
+});
