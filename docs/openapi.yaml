@@ -2596,7 +2596,7 @@ paths:
         after payment and a result vet402 did not see. `onePerUrl` and
         `onePerSellerHost` give each URL and each seller host one vote. A share
         over fewer than 30 is null. `leftOut` counts the attempts that are not in
-        these numbers. `misses` lists the pairs of settled purchases where one
+        these numbers. `misses` lists the pairs of judged purchases where one
         was delivered and the other was not, with `failedHttpStatus`,
         `refundTx`, `recordUrl` and `previousRecordUrl`. A pair does not say
         whose side the failure was on. Quote `answer` together with `scope`.

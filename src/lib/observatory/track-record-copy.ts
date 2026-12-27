@@ -18,14 +18,14 @@ export const TRACK_RECORD_SCOPE =
 
 /** 結果が変わった購入の一覧のすぐ上に置く。 */
 export const TRACK_RECORD_CHANGES_NOTE =
-  "Each row is two payments in sequence at one URL. Both settled, one was delivered and one was not delivered. A row does not say whose side the failure was on. The linked record does, and it needs failures on two different UTC days before it names the seller's side. Payments with no settled payment found, and results vet402 could not judge, are counted in the table above and are not listed here.";
+  "Each row is two payments in sequence at one URL. Both settled, one was delivered and one was not delivered. A row does not say whose side the failure was on. The linked record names the seller's side only after failures on two different UTC days. Payments with no settled payment found, and results vet402 could not judge, are counted in the table above and are not listed here.";
 
 export const TRACK_RECORD_UNREAD =
   "vet402 could not read its purchase records just now, so no numbers are shown.";
 
 /** 数え方と限界。頁の箇条書き・.md・JSON の limits が同じ配列を読む。 */
 export const TRACK_RECORD_LIMITS: readonly string[] = [
-  "A payment counts here once vet402 has signed it, sent it to the seller and finished checking it. Attempts that ended before vet402 sent a payment, such as a price over vet402's cap or a listing without an HTTP 402 answer, are left out.",
+  "A payment counts here once vet402 has signed it, sent it to the seller and recorded a result. Attempts that ended before vet402 sent a payment, such as a price over vet402's cap or a listing without an HTTP 402 answer, are left out.",
   "Content came back means the paid request answered with a 2xx other than 202 and the body was not recorded as empty. A 202 counts when the payment settled and vet402 later fetched the result and found it complete. When the payment also settled, this is l1.delivered on GET /api/v1/observatory/state. That endpoint does not count content whose payment vet402 could not confirm.",
   "These shares differ from l1Rates on GET /api/v1/observatory/state. They cover this window only, count content without a confirmed payment, and keep results vet402 did not see in the total.",
   "No settled payment found means vet402 sent a signed payment, got no content back, and has no settled payment on record for it. That is not proof that no money moved, because for some of these rows vet402 has not finished a direct read of the chain. The seller may have refused the payment, the settlement may have failed, or vet402 may have formed the request in a way the seller did not accept. If vet402 later finds the payment on chain, the row moves to another column.",

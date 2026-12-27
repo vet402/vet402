@@ -89,7 +89,7 @@ export function TrackRecordBody({ record }: { record: TrackRecord }) {
           <span>One vote per URL and per seller host</span>
         </h2>
         <p className="doc-p">
-          A few sellers that vet402 pays often could set the share above. Here each URL, and then each seller host, counts
+          A few sellers that vet402 pays often could drive the share above. Here each URL, and then each seller host, counts
           once with its own share.
         </p>
         <CountTable caption="Shares with one vote per URL and per seller host" head={TRACK_RECORD_VOTE_HEAD} rows={trackRecordVoteRows(record)} />
