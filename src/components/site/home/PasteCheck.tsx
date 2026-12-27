@@ -629,7 +629,11 @@ export function PasteCheck({
               <VerdictCardView
                 data={verdictCardDataFromCheck(check as CheckJson, submittedUrl, checkApiUrl(submittedUrl))}
                 recordHref={recordHref}
-                nextStep={verdict === "ALLOW" || verdict === "WARN" || verdict === "BLOCK" ? verdictNextStep(verdict) : null}
+                nextStep={
+                  verdict === "ALLOW" || verdict === "WARN" || verdict === "BLOCK"
+                    ? verdictNextStep(verdict, check.reason_codes)
+                    : null
+                }
                 onCopy={(tab) => {
                   track("home_snippet_copy", { r: "internal" });
                   track("home_cta", { target: tab === "mcp" ? "copy_mcp_prompt" : "copy_curl" });

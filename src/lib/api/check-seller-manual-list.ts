@@ -47,7 +47,7 @@ export function alternativeListWalletsFromPicks(
   return out;
 }
 
-function blockOutputWithoutDecide(out: CheckSellerOutput): CheckSellerOutput {
+export function blockOutputWithoutDecide(out: CheckSellerOutput): CheckSellerOutput {
   const reason_codes = [
     "operator_blacklist",
     ...out.reason_codes.filter((code) => code !== "operator_blacklist"),
