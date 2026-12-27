@@ -31,6 +31,7 @@ test("hero keeps try-job and connect CTAs without a third hero buyer link", () =
   assert.match(hero, /HOME_CONNECT_BUTTON/);
   assert.match(hero, /CopyPromptButton/);
   assert.deepEqual([...hero.matchAll(/href="\/[^"]+"/g)].map((m) => m[0]).sort(), ['href="/connect"'].sort());
+  assert.equal((hero.match(/href=\{/g) ?? []).length, 0);
   assert.match(tryJob, /id="lp-paste-url"/);
   assert.equal((page.match(/<h1\b/g) ?? []).length, 1);
 });

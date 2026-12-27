@@ -93,7 +93,8 @@ function recordHref(url: string | null | undefined): string | null {
     if (u.protocol !== "https:" || u.hostname !== "vet402.com" || u.username || u.password) return null;
     const path = u.pathname;
     if (path[0] !== "/" || path[1] === "/" || path.includes("\\") || path.includes("//")) return null;
-    if (path.startsWith("/api/") || path.endsWith(".csv")) return null;
+    const folded = path.toLowerCase();
+    if (folded === "/api" || folded.startsWith("/api/") || folded.endsWith(".csv") || folded.includes(".csv/")) return null;
     return path + u.search;
   } catch {
     return null;
@@ -112,10 +113,22 @@ function httpsWithoutUserinfo(raw: string): string | null {
   }
 }
 
+function looksLikeUserinfoUrl(raw: string): boolean {
+  const v = withHttpsScheme(raw);
+  if (!/^[a-z][a-z0-9+.-]*:\/\//i.test(v)) return false;
+  try {
+    const u = new URL(v);
+    return Boolean(u.username || u.password);
+  } catch {
+    return v.includes("@");
+  }
+}
+
 /** A user name and password typed with the URL are kept out of the request. The query stays, because it can be part of the listing. */
 function urlOf(text: string): URL | null {
   const v = withHttpsScheme(text);
   if (!/^[a-z][a-z0-9+.-]*:\/\//i.test(v)) return null;
+  if (/\s/.test(v)) return null;
   try {
     const u = new URL(v);
     u.username = "";
@@ -167,9 +180,10 @@ export function HomeTryJob({
     }
     let first: Shown | null = null;
     for (const alt of list.slice(0, MAX_CHECKS)) {
+      const safeUrl = httpsWithoutUserinfo(alt.url);
       const check = await checkUrl(alt.url, alt.call_with?.method, signal);
-      if (!check) continue;
-      const shown: Shown = { url: alt.url, priceUsd: alt.price_usd ?? null, check };
+      if (!check || !safeUrl) continue;
+      const shown: Shown = { url: safeUrl, priceUsd: alt.price_usd ?? null, check };
       first ??= shown;
       if (check.recommendation === "ALLOW") {
         first = shown;
@@ -178,7 +192,14 @@ export function HomeTryJob({
     }
     if (!first) throw new Stop(UNREADABLE, "other");
     const picked = first;
-    return { at: "found", shown: picked, others: list.filter((a) => a.url !== picked.url).slice(0, 4) };
+    const others = list
+      .flatMap((a) => {
+        const safeUrl = httpsWithoutUserinfo(a.url);
+        if (!safeUrl || safeUrl === picked.url) return [];
+        return [{ ...a, url: safeUrl }];
+      })
+      .slice(0, 4);
+    return { at: "found", shown: picked, others };
   }
 
   async function start(raw: string, maxUsd = limit) {
@@ -187,6 +208,10 @@ export function HomeTryJob({
     run.current = null;
     if (value.length < 3) {
       setState({ at: "message", text: "Name a job, for example web search." });
+      return;
+    }
+    if (urlOf(value) === null && looksLikeUserinfoUrl(value)) {
+      setState({ at: "message", text: "That URL can't be checked. Paste the full https URL." });
       return;
     }
     const ac = new AbortController();
@@ -316,9 +341,11 @@ function Result({ shown, others, s }: { shown: Shown; others: Alternative[]; s: 
       </p>
       <p className={s.fact}>
         {verdict === "NONE"
-          ? check.not_in_catalog
-            ? "This URL is not in the vet402 catalog."
-            : "vet402 has not paid this one yet."
+          ? check.recommendation != null && check.recommendation !== ""
+            ? "This answer did not include ALLOW, WARN, or BLOCK."
+            : check.not_in_catalog
+              ? "This URL is not in the vet402 catalog."
+              : "vet402 has not paid this one yet."
           : hasDelivery
             ? `Delivered ${delivery.delivered} of ${delivery.paid_attempts} paid tests${delivery.window_days ? ` in ${delivery.window_days} days` : ""}.`
             : "The verdict is in. The paid-test count was not in the answer."}

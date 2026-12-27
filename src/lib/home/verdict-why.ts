@@ -23,12 +23,9 @@ export function verdictWhy(row: Pick<HomeVerdictSampleRow, "topReason" | "delive
       return "not tested yet";
   }
   if (row.attempts <= 0) return "";
-  // An unnamed reason, or counts that disagree, would make a bare "N of N" read as a clean delivery.
-  if (row.counted < row.attempts) {
-    return row.delivered <= row.counted && row.counted > 0
-      ? `${row.delivered} of ${row.counted} counted tests delivered`
-      : "see the record";
+  if (row.counted < row.attempts || row.delivered > row.attempts) return "see the record";
+  if ((row.topReason == null || !CLEAN.has(row.topReason)) && row.delivered >= row.attempts) {
+    return "see the record";
   }
-  if (row.topReason != null && !CLEAN.has(row.topReason) && row.delivered >= row.attempts) return "see the record";
   return `${row.delivered} of ${row.attempts} delivered`;
 }

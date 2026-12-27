@@ -3,6 +3,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
+import { HOME_FAQ } from "@/lib/home/lp-fold-copy";
 
 const ROOT = join(import.meta.dirname, "..");
 const read = (rel: string) => readFileSync(join(ROOT, rel), "utf8");
@@ -22,10 +23,8 @@ test("home lower sections: headings, body copy, and clear CTAs", () => {
 });
 
 test("home lower public English in FAQ folds avoids we, em dash, and semicolon", () => {
-  const page = read("src/app/page.tsx");
-  const tail = page.slice(page.indexOf("HOME_FAQ.map"));
-  const userFacing = [...tail.matchAll(/>\s*([^<{][^<{\n]{8,})</g)].map((m) => m[1].trim());
-  const bad = userFacing.filter((s) => FORBIDDEN_PUBLIC_ENGLISH.test(s));
+  const spoken = HOME_FAQ.flatMap((row) => [row.q, row.a]);
+  const bad = spoken.filter((s) => FORBIDDEN_PUBLIC_ENGLISH.test(s));
   assert.deepEqual(bad, []);
 });
 

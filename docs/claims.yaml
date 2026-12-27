@@ -2870,9 +2870,8 @@ claims:
     surface: src/app/page.tsx
     quote: "result not seen"
     means: "証拠セクションの内訳は l1.delivered・settledNotDelivered・settledResultUnseen・inconclusiveSettled をそのまま出し、和が settled になる（l1PartitionSumsToSettled）"
-    check:
-      url: https://vet402.com/api/v1/observatory/state
-      assert: "l1.settled >= 0"
+    check: null
+    why_unverifiable: "和の一致は tests/home-lp.test.ts の breakdown が、10=7+1+1+1 で true、10 と 7+1+1+0 で false を固定する"
     verified_at: 2026-12-27
   - id: ux6_seller_delivery_calendar_legend
     surface: src/components/site/sellers/SellerDeliveryCalendar.tsx

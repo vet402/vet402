@@ -11,6 +11,7 @@ import {
 } from "@/lib/og/home-copy";
 import { isPublicExplorerTxUrl } from "@/lib/observatory/chains";
 import { l1PartitionSumsToSettled } from "@/lib/home/evidence-partition";
+import { assertHeroColumnAt960 } from "./helpers/assert-home-try-input-sizing";
 
 const HOME_MAIN_SECTION_MAX = 6;
 
@@ -56,8 +57,7 @@ test("try-job anchors and explorer links match the shipped components", () => {
 });
 
 test("hero is two columns until 960px, then one column", () => {
-  assert.match(css, /\.hero\s*\{[^}]*grid-template-columns:\s*minmax\(0,\s*1\.2fr\) minmax\(0,\s*1fr\)/);
-  assert.match(css, /@media \(max-width: 960px\)[\s\S]*\.hero[\s\S]*grid-template-columns:\s*minmax\(0,\s*1fr\)/);
+  assertHeroColumnAt960();
 });
 
 test("breakdown is hidden unless the four L1 buckets sum to settled", () => {

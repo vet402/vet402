@@ -2,6 +2,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
+import { assertReducedMotionStopsSpin } from "./helpers/assert-home-try-input-sizing";
 
 const read = (p: string) => readFileSync(p, "utf8");
 
@@ -69,11 +70,7 @@ test("P2-2: seller delivery calendar", () => {
 test("P2-3: dither and paste card rise", () => {
   const css = read("src/app/home-lp.module.css");
   assert.match(css, /\.try\s*\{/);
-  const at = css.indexOf("@media (prefers-reduced-motion: reduce)");
-  assert.ok(at >= 0);
-  const next = css.indexOf("@media", at + 10);
-  const block = css.slice(at, next === -1 ? css.length : next);
-  assert.match(block, /\.spin\b[\s\S]*animation:\s*none/);
+  assertReducedMotionStopsSpin();
 });
 
 test("P2-5: DESIGN.md documents /signup world", () => {

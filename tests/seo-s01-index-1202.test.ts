@@ -71,10 +71,8 @@ test("home, API docs, and /x402 link to the four previously unindexed answer pag
     assert.ok(home.includes(HOME_FOOT_LABELS[href] ?? label), `home missing footer label for ${href}`);
   }
   const homeLinks = UNINDEXED_FOUR.reduce((n, { href }) => {
-    let c = n;
-    if (home.includes(`href: "${href}"`)) c += 1;
-    if (home.includes(`href="${href}"`)) c += 1;
-    return c;
+    const forms = [`href: "${href}"`, `href="${href}"`];
+    return n + forms.reduce((c, form) => c + home.split(form).length - 1, 0);
   }, 0);
   assert.ok(homeLinks <= 4, "home has more than four links to the four answer pages");
 });

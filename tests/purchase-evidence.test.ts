@@ -162,13 +162,30 @@ test("verdictWhy does not call a partial count a complete delivery", () => {
     verdictWhy({ topReason: "other", delivered: 2, attempts: 2, counted: 2 }),
     "see the record",
   );
-  assert.equal(verdictWhy({ topReason: null, delivered: 2, attempts: 2, counted: 2 }), "2 of 2 delivered");
+  assert.equal(verdictWhy({ topReason: null, delivered: 2, attempts: 2, counted: 2 }), "see the record");
   for (const topReason of ["l1_delivered", "l2_conform", "l2_conform_no_required_keys", "l0_pass"]) {
     assert.equal(verdictWhy({ topReason, delivered: 5, attempts: 5, counted: 5 }), "5 of 5 delivered", `ALLOW headed by ${topReason}`);
   }
+  for (const topReason of ["l1_delivered", "l2_conform", "l2_conform_no_required_keys", "l0_pass"] as const) {
+    assert.equal(
+      verdictWhy({ topReason, delivered: 2, attempts: 2, counted: 0 }),
+      "see the record",
+      `partial count headed by ${topReason}`,
+    );
+  }
+  assert.equal(verdictWhy({ topReason: null, delivered: 2, attempts: 2, counted: 0 }), "see the record");
+  assert.equal(
+    verdictWhy({ topReason: "l2_mismatch_unexplained", delivered: 2, attempts: 2, counted: 0 }),
+    "answer did not match its spec",
+  );
   assert.equal(verdictWhy({ topReason: null, delivered: 1, attempts: 2, counted: 2 }), "1 of 2 delivered");
-  assert.equal(verdictWhy({ topReason: "other", delivered: 1, attempts: 3, counted: 2 }), "1 of 2 counted tests delivered");
+  assert.equal(verdictWhy({ topReason: "other", delivered: 1, attempts: 3, counted: 2 }), "see the record");
   assert.equal(verdictWhy({ topReason: null, delivered: 2, attempts: 3, counted: 1 }), "see the record");
+  assert.equal(verdictWhy({ topReason: null, delivered: 3, attempts: 3, counted: 3 }), "see the record");
+  assert.equal(
+    verdictWhy({ topReason: "l1_delivered", delivered: 2, attempts: 4, counted: 2 }),
+    "see the record",
+  );
   assert.equal(
     verdictWhy({ topReason: null, delivered: 0, attempts: 0, counted: 0 }),
     "",

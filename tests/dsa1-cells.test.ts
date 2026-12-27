@@ -74,8 +74,9 @@ test("cell 3: the home lede does not promise a question find or a paid find", ()
   assert.match(tryJob, /res\.status === 402 \|\| \(res\.status === 429 && body\?\.error === "keyless_daily_limit"\)/);
   assert.match(
     tryJob,
-    /const check = await checkUrl\(alt\.url, alt\.call_with\?\.method, signal\);\s*if \(!check\) continue;/,
+    /const safeUrl = httpsWithoutUserinfo\(alt\.url\);\s*const check = await checkUrl\(alt\.url, alt\.call_with\?\.method, signal\);\s*if \(!check \|\| !safeUrl\) continue;/,
   );
+  assert.match(tryJob, /looksLikeUserinfoUrl/);
   assert.doesNotMatch(tryJob, /useEffect\(/);
   assert.doesNotMatch(tryJob, /\/api\/v1\/paid\/|VOUCH_PAYER|requestPayment/i);
   assert.equal(HOME_TRY_LINE, "Live x402 sellers. No key, no wallet, no payment.");

@@ -12,6 +12,7 @@ import {
 } from "@/lib/health/banner-message";
 import { cardDeliveredLabel, sellerRecordParts } from "@/lib/observatory/home-example";
 import { explorerTxUrl, isPublicExplorerTxUrl } from "@/lib/observatory/chains";
+import { assertHeroColumnAt960, assertReducedMotionStopsSpin } from "./helpers/assert-home-try-input-sizing";
 
 const css = readFileSync("src/app/home-lp.module.css", "utf8");
 const tryJob = readFileSync("src/components/site/home/HomeTryJob.tsx", "utf8");
@@ -70,13 +71,9 @@ test("the home route does not paint the strip, and other routes keep a linked qu
 test("the first screen is a two-column grid that stacks on small viewports", () => {
   const hero = css.slice(css.indexOf(".hero {"), css.indexOf(".h1 {"));
   assert.match(hero, /grid-template-columns:\s*minmax\(0,\s*1\.2fr\) minmax\(0,\s*1fr\)/);
-  assert.match(css, /@media \(max-width: 960px\)[\s\S]*\.hero[\s\S]*grid-template-columns:\s*minmax\(0,\s*1fr\)/);
+  assertHeroColumnAt960();
+  assertReducedMotionStopsSpin();
   assert.match(css, /\.h1\s*\{[^}]*letter-spacing:\s*-0\.038em/);
-  const at = css.indexOf("@media (prefers-reduced-motion: reduce)");
-  assert.ok(at >= 0);
-  const next = css.indexOf("@media", at + 10);
-  const block = css.slice(at, next === -1 ? css.length : next);
-  assert.match(block, /\.spin\b[\s\S]*animation:\s*none/);
   const textAt = page.indexOf("className={s.heroText}");
   const tryAt = page.indexOf("className={s.heroTry}");
   assert.ok(textAt >= 0 && textAt < tryAt, "source order is hero text, then try job");
