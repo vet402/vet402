@@ -24,7 +24,7 @@ import {
   type ParsedCatalogItem,
 } from "./catalog-source";
 import { syncCatalog, type SyncSummary } from "./catalog-sync";
-import { SELLER_WELL_KNOWN_SOURCE, SELLER_WELL_KNOWN_HOSTS } from "./listing-sources";
+import { SELLER_WELL_KNOWN_SOURCE, SELLER_WELL_KNOWN_HOSTS, sellerWellKnownPublicUrl } from "./listing-sources";
 import { CDP_BAZAAR_L1_FRESH_HOURS } from "./l1-runner";
 import { SELLER_RETEST_REQUEST_SOURCE } from "./seller-retest-requests";
 import { safeFetch } from "@/lib/net/safe-fetch";
@@ -81,7 +81,9 @@ function rawResourceUrl(raw: unknown): string | null {
   const resource = rec?.resource;
   if (typeof resource === "string") return resource;
   const nested = asRecord(resource)?.url;
-  return typeof nested === "string" ? nested : null;
+  if (typeof nested === "string") return nested;
+  const url = rec?.url;
+  return typeof url === "string" ? url : null;
 }
 
 function authorityOf(raw: string): string | null {
@@ -414,7 +416,7 @@ export async function fetchSellerWellKnown(
     let manifestRead = false;
     let entries: WellKnownResourceEntry[] = [];
     try {
-      const res = await timed(fetchImpl, `https://${host}/.well-known/x402`, budget);
+      const res = await timed(fetchImpl, sellerWellKnownPublicUrl(host), budget);
       if (!res.ok) {
         lastPageError = String(res.status);
         hostOk = false;
