@@ -717,6 +717,7 @@
 
 .cardActions {
   display: flex;
+  flex-wrap: wrap;
   gap: 8px;
   margin-top: 12px;
 }
@@ -1719,7 +1720,6 @@ button.sampleRow:hover {
 
   .legend dt {
     font-size: 0.8125rem;
-    white-space: nowrap;
   }
 }
 

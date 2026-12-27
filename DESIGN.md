@@ -32,8 +32,8 @@ Geist carries every word. JetBrains Mono is for code, hosts, counts, prices and 
 ### Front page rules
 
 - Counts come from the ledger read. When it cannot be read, the page shows no number. The outcome bar appears only when its four parts add up to the settled total.
-- The box opens with a live search result the server read, and only when that result is ALLOW and at most six hours old. Otherwise it opens with the latest delivered purchase.
-- The browser calls the API only after a press, and the page never pays.
+- The box opens with a live search result the server read, and only when that result is ALLOW and at most one hour old. Otherwise it opens with the latest delivered purchase.
+- The browser calls the API after a press, or when the address carries a job. The page never pays.
 - The card shows one short reason. The sentences of the API sit in the fold under it, unshortened.
 - A BLOCK row shows a shortened seller id, without its host.
 - The footer always carries "If a check cannot be verified, do not pay." with the status link.

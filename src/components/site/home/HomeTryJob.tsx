@@ -48,6 +48,7 @@ type Check = {
   reasons?: Array<{ code: string; text: string; max_recommendation?: string }>;
   delivery?: { paid_attempts?: number; delivered?: number; window_days?: number };
   not_in_catalog?: boolean;
+  same_host_listings?: Array<{ url: string; method?: string | null; record_url?: string | null }>;
   record_url?: string | null;
 };
 type Shown = { url: string; priceUsd: number | null; check: Check; method: string | null; maxUsd: string | null };
@@ -147,7 +148,7 @@ export type FirstAnswer = { shown: Shown; caption: string };
 function noVerdictLine(check: Check): string {
   return check.recommendation != null && check.recommendation !== ""
     ? "This answer did not include ALLOW, WARN, or BLOCK."
-    : "vet402 has no record of this seller.";
+    : "vet402 has no record of this URL.";
 }
 
 export function HomeTryJob({
@@ -174,6 +175,10 @@ export function HomeTryJob({
   const input = useRef<HTMLInputElement | null>(null);
   /** The last row asked for from the public record, so Try again repeats that and does not start a search. */
   const asked = useRef<WorkbenchAsk | null>(null);
+  /** What is being asked right now. The same press again would spend another free check for the same answer. */
+  const busy = useRef<string | null>(null);
+  /** True once the visitor types or presses. A job in the address must not replace their own search. */
+  const acted = useRef(false);
 
   async function checkUrl(url: string, method: string | undefined, signal: AbortSignal): Promise<Check | null> {
     const checkTarget = httpsWithoutUserinfo(url);
@@ -202,7 +207,14 @@ export function HomeTryJob({
     let first: Shown | null = null;
     for (const alt of list.slice(0, MAX_CHECKS)) {
       const safeUrl = httpsWithoutUserinfo(alt.url);
-      const check = await checkUrl(alt.url, alt.call_with?.method, signal);
+      let check: Check | null;
+      try {
+        check = await checkUrl(alt.url, alt.call_with?.method, signal);
+      } catch (e) {
+        // One seller was read already. That answer is worth more than the error of the next one.
+        if (first) break;
+        throw e;
+      }
       if (!check || !safeUrl) continue;
       const shown: Shown = { url: safeUrl, priceUsd: alt.price_usd ?? null, check, method: alt.call_with?.method?.toUpperCase() ?? null, maxUsd };
       first ??= shown;
@@ -225,6 +237,9 @@ export function HomeTryJob({
 
   async function start(raw: string, maxUsd = limit) {
     const value = raw.trim();
+    const key = `${value}|${maxUsd}`;
+    if (busy.current === key) return;
+    busy.current = null;
     asked.current = null;
     run.current?.abort();
     run.current = null;
@@ -246,8 +261,13 @@ export function HomeTryJob({
     const ac = new AbortController();
     run.current = ac;
     const timer = setTimeout(() => ac.abort(), TIMEOUT_MS);
-    if (url && value.includes("@")) setText(url.href);
-    else if (!url && job !== value) setText(job);
+    busy.current = key;
+    const clean = url ? url.href : job;
+    if (clean !== (url ? new URL(withHttpsScheme(value)).href : value)) {
+      setText(clean);
+      // The address may carry the same text. It must not travel on to the next page.
+      if (new URLSearchParams(window.location.search).has("q")) window.history.replaceState(null, "", window.location.pathname);
+    }
     track("home_paste_submit", { r: "internal" });
     setState({ at: "loading", text: "Checking the public record…" });
     let next: State;
@@ -266,12 +286,17 @@ export function HomeTryJob({
       clearTimeout(timer);
     }
     // A newer search replaced this one. Its answer is the one on screen.
-    if (run.current === ac) setState(next);
+    if (run.current !== ac) return;
+    busy.current = null;
+    setState(next);
   }
 
   useEffect(() => {
     async function onAsk(e: Event) {
       const { path, subject } = (e as CustomEvent<WorkbenchAsk>).detail;
+      if (busy.current === path) return;
+      busy.current = path;
+      acted.current = true;
       asked.current = { path, subject };
       run.current?.abort();
       const ac = new AbortController();
@@ -290,29 +315,29 @@ export function HomeTryJob({
       } finally {
         clearTimeout(timer);
       }
-      if (run.current === ac) setState(next);
+      if (run.current !== ac) return;
+      busy.current = null;
+      setState(next);
     }
     window.addEventListener(WORKBENCH_ASK, onAsk);
     return () => window.removeEventListener(WORKBENCH_ASK, onAsk);
   }, []);
 
-  const sent = useRef<string | null>(null);
   // A link that carries a job, /?q=weather, is a request to search for it.
   const begin = useRef(start);
   useEffect(() => {
-    if (initialNeed.trim().length >= 3) void begin.current(initialNeed);
+    if (!acted.current && initialNeed.trim().length >= 3) void begin.current(initialNeed);
   }, [initialNeed]);
 
   function onSubmit(e: FormEvent) {
     e.preventDefault();
-    // A second press on the same text would spend another free check for the same answer.
-    if (state.at === "loading" && sent.current === text.trim()) return;
-    sent.current = text.trim();
+    acted.current = true;
     setListOpen(false);
     void start(text);
   }
 
   function pick(job: string) {
+    acted.current = true;
     track("home_cta", { target: "try_example" });
     setText(job);
     setListOpen(false);
@@ -345,7 +370,10 @@ export function HomeTryJob({
             spellCheck={false}
             maxLength={2048}
             list={names.length > 0 ? "lp-jobs" : undefined}
-            onChange={(e) => setText(e.target.value)}
+            onChange={(e) => {
+              acted.current = true;
+              setText(e.target.value);
+            }}
           />
           <button type="submit" className={s.btn}>
             Find
@@ -476,6 +504,10 @@ function Card({
   const subject = first ? `${first.host}${first.path === "/" ? "" : first.path}` : shown ? shown.url : "";
   const prompt = tone === "ALLOW" && shown?.maxUsd ? buyPrompt({ url: shown.url, method: shown.method, maxUsd: shown.maxUsd }) : null;
   const record = shown ? recordHref(shown.check.record_url) : null;
+  const sameHost = (shown?.check.not_in_catalog ? (shown.check.same_host_listings ?? []) : []).flatMap((row) => {
+    const href = recordHref(row.record_url);
+    return href ? [{ href, url: row.url, method: row.method ?? null }] : [];
+  });
 
   return (
     <div className={s.result} data-tone={tone} onPointerMove={tilt} onPointerLeave={untilt}>
@@ -503,6 +535,21 @@ function Card({
             </p>
           </div>
         </div>
+      ) : null}
+      {sameHost.length > 0 ? (
+        <>
+          <p className={s.offer}>On record at the same host:</p>
+          <ul className={s.reasons}>
+            {sameHost.map((row) => (
+              <li key={row.href}>
+                <Link href={row.href} prefetch={false}>
+                  {row.method ? `${row.method} ` : ""}
+                  {row.url}
+                </Link>
+              </li>
+            ))}
+          </ul>
+        </>
       ) : null}
       <div className={s.cardActions}>
         {tone === "ALLOW" ? (

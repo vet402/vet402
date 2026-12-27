@@ -12,6 +12,7 @@ import {
   HOME_COPY_PROMPT_BUTTON,
   HOME_H1_LINES,
   HOME_H1_UNDERLINE,
+  HOME_LEDE,
   HOME_LEDE_LINES,
   HOME_OG_TITLE,
 } from "@/lib/og/home-copy";
@@ -183,7 +184,7 @@ export default async function Home({ searchParams }: HomeProps) {
     name: "vet402",
     alternateName: ORG_ALTERNATE_NAME,
     url: SITE_URL,
-    description: "Independent verification of x402 payments for AI agents.",
+    description: `${HOME_LEDE} Independent verification of x402 payments for AI agents.`,
     publisher: publisherOrg(),
     inLanguage: "en",
     sameAs: organization.sameAs,
@@ -320,7 +321,7 @@ export default async function Home({ searchParams }: HomeProps) {
             </div>
             <noscript>
               <p className={s.sub}>
-                Search, tabs, and copy buttons need JavaScript. <a href="/connect">Connect</a> and <a href="/docs">Docs</a> work without it.
+                Search, sample rows, tabs, and copy buttons need JavaScript. <a href="/connect">Connect</a> and <a href="/docs">Docs</a> work without it.
               </p>
             </noscript>
             <HomeTryJob s={s} first={first} latest={latest} jobs={jobs} initialNeed={withoutCredentials(findQuery ?? "")} />
@@ -452,7 +453,7 @@ export default async function Home({ searchParams }: HomeProps) {
             </h2>
             <p className={s.sub}>
               {keylessDailyEnabled()
-                ? `Check URLs without a key, up to ${KEYLESS_DAILY_FREE_LIMIT} times a day. One search on this page uses up to 3. ${paidCheckRails().base !== null ? `After that, a verdict costs ${overagePriceUsdcLabel()} USDC on Base.` : "The count starts again at 00:00 UTC."}`
+                ? `Check URLs without a key, up to ${KEYLESS_DAILY_FREE_LIMIT} times a day. One search on this page uses up to 3, and hosted MCP searches count too. ${paidCheckRails().base !== null ? `Past ${KEYLESS_DAILY_FREE_LIMIT}, a verdict costs ${overagePriceUsdcLabel()} USDC on Base.` : "The count starts again at 00:00 UTC."}`
                 : "Check URLs without a key."}
             </p>
             <ul className={s.plans}>
@@ -464,14 +465,14 @@ export default async function Home({ searchParams }: HomeProps) {
                     {id === "free" ? null : <small> a month</small>}
                   </p>
                   <p>{BILLING_PLANS[id].monthlyLimit.toLocaleString("en-US")} keyed calls a month</p>
-                  <p>{sellerChangeAlertsLimitFor(id)} sellers watched</p>
+                  {paidChangeNotifyEnabled() ? <p>{sellerChangeAlertsLimitFor(id)} sellers watched</p> : null}
                 </li>
               ))}
             </ul>
             <div className={s.scope}>
               {isStripeConfigured() ? <p>Pay for Pro or Scale by card. Pro also takes USDC, for 30 days without auto-renewal.</p> : null}
               {paidChangeNotifyEnabled() ? <p>Watched sellers: <Link href="/watch">get an email</Link> when a payee or a verdict changes.</p> : null}
-              <p>Move to Pro or Scale when you need more keyed calls or more watched sellers.</p>
+              <p>Move to Pro or Scale when you need more keyed calls{paidChangeNotifyEnabled() ? " or more watched sellers" : ""}.</p>
               <p>API purchases are paid separately, from your own wallet to the seller.</p>
             </div>
             <p className={s.actions}>

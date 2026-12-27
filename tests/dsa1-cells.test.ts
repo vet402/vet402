@@ -75,7 +75,7 @@ test("cell 3: the home lede does not promise a question find or a paid find", ()
   assert.match(tryJob, /res\.status === 402 \|\| \(res\.status === 429 && body\?\.error === "keyless_daily_limit"\)/);
   assert.match(
     tryJob,
-    /const safeUrl = httpsWithoutUserinfo\(alt\.url\);\s*const check = await checkUrl\(alt\.url, alt\.call_with\?\.method, signal\);\s*if \(!check \|\| !safeUrl\) continue;/,
+    /const safeUrl = httpsWithoutUserinfo\(alt\.url\);\s*let check: Check \| null;\s*try \{\s*check = await checkUrl\(alt\.url, alt\.call_with\?\.method, signal\);[\s\S]{0,260}?if \(!check \|\| !safeUrl\) continue;/,
   );
   assert.match(tryJob, /looksLikeUserinfoUrl/);
   // Two effects: the row picked from the public record, and a link that already carries a job (/?q=weather).

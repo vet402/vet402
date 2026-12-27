@@ -12,7 +12,7 @@ export const LP_STAGES_TITLE = "One integration, from search to proof.";
 export const LP_STAGES = [
   { stage: "Find", own: "Browse a directory and test each API.", vet: "Name a task and a limit. Get APIs that delivered when vet402 paid." },
   { stage: "Check", own: "Trust the seller or run a small test.", vet: "Get ALLOW, WARN, or BLOCK with a reason. Payment terms are checked before signing." },
-  { stage: "Set limits", own: "Write your own spending tracker.", vet: "Set per-payment, session, and 24-hour limits. Approve a larger payment from your wallet." },
+  { stage: "Set limits", own: "Write your own spending tracker.", vet: "Set per-payment, session, and 24-hour limits. Approve a larger plain GET payment from your wallet." },
   { stage: "Pay", own: "Build signing and retry logic for each chain.", vet: "Estimate and buy with one tool. No second signature while the first payment may still settle." },
   { stage: "Prove", own: "Read transactions and keep your own records.", vet: "Check who received the money. Verify signed receipts for vet402's own purchases." },
   { stage: "If not delivered", own: "Write to the seller yourself.", vet: "safe_pay returns a refund request to send to the seller." },
@@ -26,7 +26,7 @@ export const LP_STEPS = [
 ] as const;
 export const LP_CODE_NOTES = [
   'Shared 24-hour cap: save {"version":1,"rules":{"maxPerDayUsd":1}} as ~/.vet402/spend-rules.json.',
-  "With that file, a payment over the per-payment or 24-hour limit returns a link to approve from your own wallet. Base only, up to 5 USDC, valid for 15 minutes.",
+  "With that file, a plain GET over the per-payment or 24-hour limit returns a link to approve from your own wallet. Base USDC only, up to 5 USDC, valid for 15 minutes.",
 ] as const;
 
 export const LP_FLOW = [
@@ -57,7 +57,7 @@ export const LP_CHECKS = [
   { name: "check_8004_agent", code: true, text: "Check on chain whether an ERC-8004 review is tied to a real payment." },
   { name: "gateway_pay_plan", code: true, text: "View Circle Gateway balance and fees without moving funds." },
   { name: "MetaMask", text: "The approval page accepts wallets delegated to MetaMask's own contract and stops unknown ones." },
-  { name: "Human approval", text: "Over the per-payment or 24-hour limit, get a link to review the seller and amount and sign with your own wallet. Base only, up to 5 USDC, valid for 15 minutes." },
+  { name: "Human approval", text: "A plain GET over the per-payment or 24-hour limit returns a link to review the seller and amount and sign with your own wallet. Base USDC only, up to 5 USDC, valid for 15 minutes." },
   { name: "Payment result", text: "Each payment returns paid, possibly paid, or not paid." },
   { name: "check_after_payment", code: true, text: "Read the transaction on chain and compare the recipient with the seller's listing." },
   { name: "Signed receipts", text: "Verify receipts for vet402 purchases recorded since Dec 1, 2026 against the public daily record." },

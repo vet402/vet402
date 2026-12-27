@@ -23,8 +23,9 @@ async function ask(path: string): Promise<Answer> {
     const body: unknown = JSON.parse(await readBodyCapped(res, MAX_ANSWER_BYTES));
     if (res.status === 400) {
       // The API names the part it refused, for example an unknown network.
-      const why = (body as { reason?: unknown } | null)?.reason;
-      return { at: "error", text: typeof why === "string" ? `Not accepted: ${why.replaceAll("_", " ")}.` : NOT_READ };
+      const { reason, message } = (body ?? {}) as { reason?: unknown; message?: unknown };
+      if (typeof reason === "string") return { at: "error", text: `Not accepted: ${reason.replaceAll("_", " ")}.` };
+      return { at: "error", text: typeof message === "string" ? message : NOT_READ };
     }
     if (res.status === 429) return { at: "error", text: (body as { error?: string } | null)?.error === "keyless_daily_limit" ? LIMITED : BUSY };
     if (!res.ok) return { at: "error", text: FAILED };
@@ -59,6 +60,7 @@ export function HomeDeveloper({ s, children }: { s: Record<string, string>; chil
   const sent = useRef("");
   const [tab, setTab] = useState<"check" | "find">("check");
   const [url, setUrl] = useState("");
+  const [plain, setPlain] = useState(true);
   const [answer, setAnswer] = useState<Answer>({ at: "idle" });
   const [found, setFound] = useState<Answer>({ at: "idle" });
 
@@ -107,9 +109,12 @@ export function HomeDeveloper({ s, children }: { s: Record<string, string>; chil
       q: searchText(job),
       pay_network: String(f.get("network")),
       pay_asset: String(f.get("asset")),
-      max_usd: String(f.get("max")),
     });
-    if (f.get("plain")) q.set("call", "plain_get");
+    // The API reads a price limit together with plain GET only.
+    if (plain) {
+      q.set("call", "plain_get");
+      q.set("max_usd", String(f.get("max")));
+    }
     if (found.at === "loading" && sent.current === q.toString()) return;
     sent.current = q.toString();
     const mine = ++findRun.current;
@@ -164,10 +169,10 @@ export function HomeDeveloper({ s, children }: { s: Record<string, string>; chil
               </label>
               <label>
                 Max price (USD)
-                <input className={s.input} name="max" defaultValue="0.05" inputMode="decimal" required />
+                <input className={s.input} name="max" defaultValue="0.05" inputMode="decimal" required disabled={!plain} />
               </label>
               <label className={s.tick}>
-                <input type="checkbox" name="plain" defaultChecked /> Plain GET only
+                <input type="checkbox" checked={plain} onChange={(e) => setPlain(e.target.checked)} /> Plain GET only (needed for a max price)
               </label>
               <button type="submit" className={s.btnQuiet}>
                 Find

@@ -1,6 +1,6 @@
 // 2026-12-27 owner-approved home mock: behavior tests for first-answer, copy layout, and try-job idle reads.
 import "./helpers/css-module-stub";
-import { searchText } from "@/lib/home/typed-url";
+import { searchText, urlOf } from "@/lib/home/typed-url";
 import { isPlainListingUrl } from "@/lib/ids/volatile-query";
 import { buyPrompt } from "@/lib/home/buy-prompt";
 import { test, before, beforeEach } from "node:test";
@@ -338,7 +338,7 @@ test("an unknown seller and an answer without a verdict are told apart", async (
   };
   const none = await card({ recommendation: null });
   assert.equal(none.text, "No record");
-  assert.match(none.body, /vet402 has no record of this seller\./);
+  assert.match(none.body, /vet402 has no record of this URL\./);
   assert.match(none.tone, /tNone/);
   assert.doesNotMatch(none.tone, /tAllow|ALLOW/);
   const other = await card({ recommendation: "UNVERIFIED" });
@@ -735,9 +735,15 @@ test("a page opened without a job asks nothing, and a link with a job searches o
 });
 
 test("a search never carries a password, a key or a cut-off job", async () => {
-  assert.equal(searchText("token price https://a:b@api.example.com/v1?api_key=SECRET&q=eth#x"), "token price https://api.example.com/v1?q=eth");
+  assert.equal(searchText("token price https://a:b@api.example.com/v1?api_key=SECRET&q=eth#x"), "token price https://api.example.com/v1");
   assert.equal(searchText("pay user:secret@api.example.com"), "pay api.example.com");
-  for (const plain of ["web search", "price at 10:30", "btc:usd price"]) assert.equal(searchText(plain), plain);
+  for (const [typed, sent] of [
+    ["use https://a.example/x?password=sekrit", "use https://a.example/x"],
+    ["use a.example/x?access_token=sekrit now", "use a.example/x now"],
+    ["use https:/user:sekrit@a.example/x", "use https:/a.example/x"],
+  ] as const) assert.equal(searchText(typed), sent);
+  assert.equal(urlOf("https://a:b@a.example/x?password=p&secret=s&api_key=k&q=eth#frag")!.href, "https://a.example/x?q=eth");
+  for (const plain of ["web search", "price at 10:30", "btc:usd price", "what is the weather?", "email bob@example.com"]) assert.equal(searchText(plain), plain);
   assert.equal(isPlainListingUrl("https://seller.example/v1?q=weather"), true);
   for (const bad of ["https://a:b@seller.example/v1", "https://seller.example/v1?api_key=S", "no url"]) assert.equal(isPlainListingUrl(bad), false, bad);
 
@@ -756,4 +762,78 @@ test("a search never carries a password, a key or a cut-off job", async () => {
   } finally {
     globalThis.fetch = real;
   }
+});
+
+/** Answers each API path from a table and counts what was asked. */
+async function withApi(answer: (url: string) => Response | Promise<Response>, run: (seen: string[]) => Promise<void>) {
+  const seen: string[] = [];
+  const real = globalThis.fetch;
+  globalThis.fetch = (async (input: RequestInfo | URL) => {
+    const url = String(input);
+    if (url.includes("/api/v1/site-events")) return Response.json({});
+    seen.push(url);
+    return answer(url);
+  }) as typeof fetch;
+  try {
+    await run(seen);
+  } finally {
+    globalThis.fetch = real;
+  }
+}
+const settle = () => act(async () => { await new Promise((r) => setTimeout(r, 40)); });
+const press = (el: Element) => act(async () => { (el as HTMLElement).click(); });
+const buttonOf = (box: Element, label: string) => [...box.querySelectorAll("button")].find((b) => b.textContent === label)!;
+
+test("when the second seller cannot be read, the first answer stays on screen", async () => {
+  let checks = 0;
+  await withApi(
+    (url) =>
+      url.includes("/find?")
+        ? Response.json({ alternatives: ["a", "b"].map((h) => ({ url: `https://${h}.example/x`, delivered_30d: 2, paid_attempts_30d: 2, call_with: { method: "GET" } })) })
+        : ++checks === 1
+          ? Response.json({ recommendation: "WARN", reasons: [] })
+          : Response.json({ error: "x402" }, { status: 402 }),
+    async () => {
+      const m = await mount(React.createElement(HomeTryJob, { s: css, first: null, latest: LATEST }));
+      await press(buttonOf(m.box, "news"));
+      await settle();
+      assert.equal(m.box.querySelector(".stamp b")!.textContent, "WARN");
+      assert.doesNotMatch(m.box.textContent!, /Free keyless limit/);
+      await m.done();
+    },
+  );
+});
+
+test("pressing the same example twice asks once", async () => {
+  await withApi(
+    async () => { await new Promise((r) => setTimeout(r, 20)); return Response.json({ alternatives: [] }); },
+    async (seen) => {
+      const m = await mount(React.createElement(HomeTryJob, { s: css, first: null, latest: LATEST }));
+      await press(buttonOf(m.box, "news"));
+      await press(buttonOf(m.box, "news"));
+      await settle();
+      assert.equal(seen.length, 1);
+      await press(buttonOf(m.box, "news"));
+      await settle();
+      assert.equal(seen.length, 2, "a finished search can be asked again");
+      await m.done();
+    },
+  );
+});
+
+test("an unknown URL names the listings of the same host, and links only vet402 records", async () => {
+  await withApi(
+    () => Response.json({ recommendation: null, not_in_catalog: true, same_host_listings: [
+      { url: "https://a.example/one", method: "GET", record_url: "https://vet402.com/observatory/e/1" },
+      { url: "https://a.example/two", method: "GET", record_url: "https://evil.example/e/2" },
+    ] }),
+    async () => {
+      const m = await mount(React.createElement(HomeTryJob, { s: css, first: null, latest: LATEST, initialNeed: "https://a.example/none?password=sekrit" }));
+      await settle();
+      assert.match(m.box.textContent!, /On record at the same host:/);
+      assert.ok(m.box.querySelector('a[href="/observatory/e/1"]'));
+      assert.doesNotMatch(m.box.innerHTML, /evil\.example|sekrit/);
+      await m.done();
+    },
+  );
 });

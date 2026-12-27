@@ -26,7 +26,7 @@ export const HOME_ROADMAP_NEXT = [
 export const HOME_ROADMAP_LATER = [
   "Check that the numbers quoted in an answer match their source.",
   "Ask another agent for a job by name, inside a budget.",
-  "Payment proofs that can be withdrawn.",
+  "A proof of your own agent's payment that others can check without asking vet402.",
   "Protect on Celo and Arc.",
 ] as const;
 

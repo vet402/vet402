@@ -1,4 +1,5 @@
 import { VOLATILE_QUERY_KEYS } from "@/lib/ids/volatile-query";
+import { withoutUrlSecrets } from "@/lib/ids/url-text";
 import { withHttpsScheme } from "@/components/site/home/PasteCheck";
 
 /** Takes a user name and password out of any URL inside a sentence. */
@@ -6,17 +7,11 @@ export function withoutCredentials(text: string): string {
   return text.replace(/([a-z][a-z0-9+.-]*:\/\/)[^\s/?#]*@/gi, "$1");
 }
 
-/** What the search route may see: no user name or password, no key or signature from a URL's query, no fragment. */
-export function searchText(text: string): string {
-  return withoutCredentials(text)
-    .replace(/(^|\s)[^\s/:@]+:[^\s/@]+@(?=[^\s/]+\.[^\s/])/g, "$1")
-    .replace(/[a-z][a-z0-9+.-]*:\/\/\S+/gi, (raw) => {
-      const u = urlOf(raw);
-      if (!u) return raw;
-      u.hash = "";
-      return u.href;
-    });
-}
+/** What the search route may see: a URL inside the sentence keeps its site and path only. */
+export const searchText = withoutUrlSecrets;
+
+/** Query names that hold a secret and are not part of a listing. */
+const SECRET_QUERY_KEYS = new Set(["access_token", "auth", "authorization", "bearer", "password", "passwd", "pwd", "secret", "api-key", "x-api-key"]);
 
 /**
  * A user name, a password, and a key or signature in the query are kept out of the request.
@@ -30,7 +25,11 @@ export function urlOf(text: string): URL | null {
     const u = new URL(v);
     u.username = "";
     u.password = "";
-    for (const name of [...u.searchParams.keys()]) if (VOLATILE_QUERY_KEYS.has(name.toLowerCase())) u.searchParams.delete(name);
+    u.hash = "";
+    for (const name of [...u.searchParams.keys()]) {
+      const key = name.toLowerCase();
+      if (VOLATILE_QUERY_KEYS.has(key) || SECRET_QUERY_KEYS.has(key)) u.searchParams.delete(name);
+    }
     return u;
   } catch {
     return null;
