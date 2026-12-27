@@ -36,12 +36,14 @@ import { ALTERNATIVE_CONFIRM_BUDGET_MS, type AlternativeGate } from "@/lib/alter
 import type { VerdictAlternativesIndex } from "@/lib/alternatives/types";
 import { logServerErrorSafe } from "@/lib/util/log-safe";
 import type { FindListing } from "@/lib/find/reads";
-import { likesOfTerms, listingsForLikes } from "@/lib/find/pool";
+import { listingFit } from "@/lib/find/fit";
+import { listingsForLikes, readPlanOfJob } from "@/lib/find/pool";
+import { KNOWN_JOBS } from "@/lib/find/topics";
 import {
   mcpFindDiscoveryBlendEnabled,
   mcpFindDiscoveryFilterActive,
 } from "@/lib/find/find-discovery-query";
-import { jobOf } from "@/lib/find/terms";
+import { jobOf, redactFindInput } from "@/lib/find/terms";
 import {
   rankPayable,
   parsePayWith,
@@ -68,7 +70,7 @@ import { buildSellerAttestation } from "@/lib/seller-attestation/build";
 import { sellerAttestationApiEnabled } from "@/lib/seller-attestation/config";
 import { parseSellerAttestationOrigin } from "@/lib/seller-attestation/origin";
 import { SELLER_ATTESTATION_SIGNING_UNAVAILABLE_MESSAGE } from "@/lib/seller-attestation/unavailable";
-import type { FoundListing, HostExtras } from "./reads";
+import { FIND_UNTESTED_MAX, type FoundListing, type HostExtras } from "./reads";
 import {
   FIND_DISCOVERY_FILTER_REASON_CODE,
   p14FindDiscoveryFiltersEnabled,
@@ -1495,13 +1497,15 @@ export async function findSellers(
     };
   }
   if (!query) return "invalid_query";
+  // 住所に入った利用者名と合言葉は、答えに写さない（REST の find と同じ）。
+  const shown = redactFindInput(query);
   const job = jobOf(query);
   const terms = job.terms;
   if (terms.length === 0) {
     const asOf = (deps.now?.() ?? new Date()).toISOString();
-    return emptyBase(asOf, query);
+    return { ...emptyBase(asOf, shown), known_jobs: [...KNOWN_JOBS] };
   }
-  const likes = likesOfTerms(terms);
+  const { likes, pathRegex } = readPlanOfJob(job);
   if (likes.length === 0) return "invalid_query";
   const limit = Math.min(Math.max(input.limit ?? 5, 1), 10);
   const includeSellerText = input.include_seller_text !== false;
@@ -1512,9 +1516,10 @@ export async function findSellers(
         discoveryFilterActive: filterActive,
         // 払える出品に絞るときは、用途の語ごとに PAY_WITH_POOL_SIZE 件まで読む（pool.ts）。
         ...(payWith ? { payWithActive: true } : {}),
+        ...(pathRegex ? { pathRegex } : {}),
       } as const)
-    : payWith
-      ? ({ payWithActive: true } as const)
+    : payWith || pathRegex
+      ? { ...(payWith ? { payWithActive: true } : {}), ...(pathRegex ? { pathRegex } : {}) }
       : undefined;
   const sellerRegistration = blendOn
     ? await loadSellerProtectRegistration(protectRegistryLoader(deps))
@@ -1565,6 +1570,7 @@ export async function findSellers(
   const seenUrl = new Set<string>();
   let untestedPool = untestedLists.flat().filter((row) => {
     if (seenUrl.has(row.url)) return false;
+    if (pathRegex && listingFit(row, job).kind !== "full") return false;
     seenUrl.add(row.url);
     return true;
   });
@@ -1577,7 +1583,8 @@ export async function findSellers(
     );
   }
   // 払える案内は配達の実績がある出品だけを返す（未購入の出品は accepts を照合しても実績が無い）。
-  const untested = payWith ? [] : untestedPool;
+  // 用途の仕事は広く読んで判定を通すので、件数はここで切る。
+  const untested = payWith ? [] : pathRegex ? untestedPool.slice(0, FIND_UNTESTED_MAX) : untestedPool;
 
   const mapSeller = (s: FindListing) => {
     const wilson = wilsonLower(s.delivered30d, findJudgedAttempts(s));
@@ -1609,7 +1616,7 @@ export async function findSellers(
   const sellers = ranked!.alternatives.map(mapSeller);
   return fitBudget<FindSellersOutput>(
     {
-      query,
+      query: shown,
       sellers,
       untested: untested.map((s) => ({
         url: s.url,
@@ -1629,7 +1636,7 @@ export async function findSellers(
         ? {
             next_action: nextAfterFind({
               hasSellers: sellers.length > 0,
-              query,
+              query: shown,
               topSellerUrl: sellers[0]?.url ?? null,
             }),
           }

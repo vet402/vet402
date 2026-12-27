@@ -3550,7 +3550,8 @@ paths:
         Wilson 95% lower bound, then by deliveries, then by the latest paid test. One find-only
         store read per use word aggregates paid attempts, applies the 80% delivered cutoff,
         matches that use word on those listings, orders by Wilson lower bound, and LIMITs the pool
-        before that ranking. MCP `find_x402_sellers`
+        before that ranking. A job that names a listed use, such as news or exchange rate, takes one
+        read instead, on the URL path, of up to 500 listings. MCP `find_x402_sellers`
         uses the same `readFindAlternatives` pool and `rankFindAlternatives` ordering (up to the
         tool `limit`). Exactly one of `url` or `q` is required. Unknown or
         duplicate query names are 400 `invalid_query` with `allowed`. Bad `url` is 400
@@ -3657,6 +3658,11 @@ paths:
                   query_terms:
                     type: array
                     items: { type: string }
+                  known_jobs:
+                    type: array
+                    items: { type: string }
+                    description: |
+                      The actions, objects and uses a job can name. Present only when query_terms is empty.
                   alternatives:
                     type: array
                     items:
