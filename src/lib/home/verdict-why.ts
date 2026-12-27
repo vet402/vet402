@@ -18,7 +18,21 @@ export function verdictWhy(row: Pick<HomeVerdictSampleRow, "topReason" | "delive
       return "last test is old";
     case "l1_not_attempted":
       return "not tested yet";
+    case null:
+    case undefined:
+      break;
+    default:
+      break;
   }
-  if (row.delivered < row.attempts && row.counted < row.attempts) return `${row.delivered} of ${row.counted} counted tests delivered`;
+  if (row.attempts <= 0) return "";
+  if (row.counted < row.attempts) return `${row.delivered} of ${row.counted} counted tests delivered`;
+  if (
+    row.topReason != null &&
+    row.delivered === row.attempts &&
+    row.counted >= row.attempts &&
+    row.attempts > 2
+  ) {
+    return "see the record";
+  }
   return `${row.delivered} of ${row.attempts} delivered`;
 }

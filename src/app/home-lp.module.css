@@ -207,6 +207,7 @@
   background: var(--bg);
   color: var(--ink);
   font: inherit;
+  font-size: 1rem;
 }
 
 .tryInput::placeholder {
@@ -402,6 +403,12 @@
   white-space: nowrap;
 }
 
+.pill svg {
+  width: 16px;
+  height: 16px;
+  flex-shrink: 0;
+}
+
 .pillAllow {
   background: var(--verdict-allow-bg);
   color: var(--verdict-allow);
@@ -588,6 +595,7 @@
   margin: 0;
   overflow: auto;
   font: 0.875rem/1.65 var(--mono);
+  white-space: pre-wrap;
 }
 
 .bar {

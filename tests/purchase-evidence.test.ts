@@ -7,6 +7,7 @@ import { daysSinceIso, purchaseEvidenceLine, stalePurchaseEvidence } from "@/lib
 import { verdictCardDataFromCheck } from "@/lib/verdict/card-data";
 import type { CheckJson } from "@/lib/verdict/fetch-check";
 import { L1_FRESH_DAYS } from "@/lib/decision/rules";
+import { verdictWhy } from "@/lib/home/verdict-why";
 
 const read = (p: string) => readFileSync(p, "utf8");
 
@@ -138,6 +139,35 @@ test("the three verdict surfaces call the same display function", () => {
   assert.match(read("src/components/site/verdict/SellerVerdictCard.tsx"), /<VerdictCardView\b/);
   assert.doesNotMatch(card, /\b(we|our|us)\b/i);
   assert.doesNotMatch(read("src/components/site/home/VerdictPill.tsx"), /\b(we|our|us)\b/i);
+});
+
+test("verdictWhy does not call a partial count a complete delivery", () => {
+  assert.equal(
+    verdictWhy({ topReason: "l2_mismatch", delivered: 2, attempts: 2, counted: 0 }),
+    "answer did not match its spec",
+  );
+  assert.equal(
+    verdictWhy({ topReason: "l1_inconclusive", delivered: 2, attempts: 2, counted: 0 }),
+    "paid, result inconclusive",
+  );
+  assert.equal(
+    verdictWhy({ topReason: "l1_paid_result_unseen", delivered: 0, attempts: 2, counted: 0 }),
+    "paid, result not seen",
+  );
+  assert.equal(
+    verdictWhy({ topReason: "other", delivered: 2, attempts: 2, counted: 0 }),
+    "2 of 0 counted tests delivered",
+  );
+  assert.equal(
+    verdictWhy({ topReason: "other", delivered: 2, attempts: 2, counted: 2 }),
+    "2 of 2 delivered",
+  );
+  assert.equal(
+    verdictWhy({ topReason: "some_other_code", delivered: 3, attempts: 3, counted: 3 }),
+    "see the record",
+  );
+  const src = read("src/lib/home/verdict-why.ts");
+  assert.equal(/\b(we|our|us)\b/i.test(src), false);
 });
 
 test("the stale flag names the delivery age when the last signed purchase is recent", () => {

@@ -112,8 +112,8 @@ function assertHomePaidPricesOnlyInPricingSection(pageSource: string): void {
 }
 
 function assertHomeJsonLdOfferPrices(pageSource: string): void {
-  assert.match(pageSource, new RegExp(`price: "${BILLING_PLANS.pro.monthlyUsd}"`));
-  assert.match(pageSource, new RegExp(`price: "${BILLING_PLANS.scale.monthlyUsd}"`));
+  assert.match(pageSource, /price: String\(BILLING_PLANS\.pro\.monthlyUsd\)/);
+  assert.match(pageSource, /price: String\(BILLING_PLANS\.scale\.monthlyUsd\)/);
   if (String(BILLING_PLANS.pro.monthlyUsd) !== "49") {
     throw new Error("pro monthlyUsd must be 49");
   }
@@ -201,5 +201,7 @@ test("[guard] mutated page.tsx fails hero and JSON-LD guards", () => {
     "{`Pro is ${BILLING_PLANS.pro.monthlyUsd} a month. ${HOME_TRY_LINE}`}",
   );
   assert.throws(() => assertHomeHeroPricingCopy(withHeroPaid));
-  assert.throws(() => assertHomeJsonLdOfferPrices(page.replace('price: "49"', 'price: "59"')));
+  assert.throws(() =>
+    assertHomeJsonLdOfferPrices(page.replace("price: String(BILLING_PLANS.pro.monthlyUsd)", 'price: "59"')),
+  );
 });

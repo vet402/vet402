@@ -4,6 +4,8 @@ import assert from "node:assert/strict";
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 
+import { assertHomeTryInputSizing } from "./helpers/assert-home-try-input-sizing";
+
 const read = (rel: string) => readFileSync(join(process.cwd(), rel), "utf8");
 
 test("home skip to paste link does not use RFC buttonClass", () => {
@@ -14,8 +16,7 @@ test("home skip to paste link does not use RFC buttonClass", () => {
 });
 
 test("home paste URL field stays at least 16px on narrow widths", () => {
-  const css = read("src/app/home-lp.module.css");
-  assert.match(css, /\.tryInput\s*\{[^}]*font: inherit/);
+  assertHomeTryInputSizing();
 });
 
 test("docs F4 forecast note marks Japanese scope phrase with lang=ja", () => {

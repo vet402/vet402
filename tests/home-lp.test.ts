@@ -60,16 +60,33 @@ test("hero is two columns until 960px, then one column", () => {
   assert.match(css, /@media \(max-width: 960px\)[\s\S]*\.hero[\s\S]*grid-template-columns:\s*minmax\(0,\s*1fr\)/);
 });
 
-test("ledger partition on page matches state API identity", async () => {
-  const { GET } = await import("@/app/api/v1/observatory/state/route");
-  const { NextRequest } = await import("next/server");
-  const res = await GET(new NextRequest("http://localhost/api/v1/observatory/state"));
-  if (res.status !== 200) return;
-  const body = await res.json();
-  assert.equal(l1PartitionSumsToSettled(body.l1), true);
-  assert.match(page, /stats\.l1\.settledNotDelivered/);
-  assert.match(page, /stats\.l1\.settledResultUnseen/);
-  assert.match(page, /stats\.l1\.inconclusiveSettled/);
+test("breakdown is hidden unless the four L1 buckets sum to settled", () => {
+  const asL1 = (over: Record<string, number>) =>
+    ({
+      settled: 0,
+      delivered: 0,
+      settledNotDelivered: 0,
+      settledResultUnseen: 0,
+      inconclusiveSettled: 0,
+      ...over,
+    }) as Parameters<typeof l1PartitionSumsToSettled>[0];
+  assert.equal(
+    l1PartitionSumsToSettled(
+      asL1({ settled: 10, delivered: 7, settledNotDelivered: 1, settledResultUnseen: 1, inconclusiveSettled: 1 }),
+    ),
+    true,
+  );
+  assert.equal(
+    l1PartitionSumsToSettled(
+      asL1({ settled: 10, delivered: 7, settledNotDelivered: 1, settledResultUnseen: 1, inconclusiveSettled: 0 }),
+    ),
+    false,
+  );
+  assert.match(page, /const partitionOk = stats \? l1PartitionSumsToSettled\(stats\.l1\) : false;/);
+  assert.match(page, /stats && partitionOk && stats\.l1\.settled > 0/);
+  assert.match(page, /notDelivered: stats\.l1\.settledNotDelivered/);
+  assert.match(page, /unseen: stats\.l1\.settledResultUnseen/);
+  assert.match(page, /requestError: stats\.l1\.inconclusiveSettled/);
 });
 
 test("footer groups link /for routes, /memo, /check, and four learn pages", () => {

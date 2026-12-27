@@ -72,7 +72,11 @@ test("the first screen is a two-column grid that stacks on small viewports", () 
   assert.match(hero, /grid-template-columns:\s*minmax\(0,\s*1\.2fr\) minmax\(0,\s*1fr\)/);
   assert.match(css, /@media \(max-width: 960px\)[\s\S]*\.hero[\s\S]*grid-template-columns:\s*minmax\(0,\s*1fr\)/);
   assert.match(css, /\.h1\s*\{[^}]*letter-spacing:\s*-0\.038em/);
-  assert.match(css, /@media \(prefers-reduced-motion: reduce\)[\s\S]*animation:\s*none/);
+  const at = css.indexOf("@media (prefers-reduced-motion: reduce)");
+  assert.ok(at >= 0);
+  const next = css.indexOf("@media", at + 10);
+  const block = css.slice(at, next === -1 ? css.length : next);
+  assert.match(block, /\.spin\b[\s\S]*animation:\s*none/);
   const textAt = page.indexOf("className={s.heroText}");
   const tryAt = page.indexOf("className={s.heroTry}");
   assert.ok(textAt >= 0 && textAt < tryAt, "source order is hero text, then try job");
@@ -146,8 +150,8 @@ test("the machine-readable description matches the page metadata, and paid price
   assert.doesNotMatch(page, /Pro is \$\{BILLING_PLANS\.pro\.monthlyUsd\} a month/);
   assert.doesNotMatch(page, /<PricingSection/);
   assert.match(page, /isStripeConfigured\(\)/);
-  assert.match(page, /price: "49"/);
-  assert.match(page, /price: "199"/);
+  assert.match(page, /BILLING_PLANS\.pro\.monthlyUsd/);
+  assert.match(page, /BILLING_PLANS\.scale\.monthlyUsd/);
 });
 
 test("CC BY links to the license, and the home page uses its own footer", () => {

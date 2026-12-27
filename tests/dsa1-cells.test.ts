@@ -12,6 +12,7 @@ import {
   homeBodyForSettledCount,
 } from "@/lib/og/home-copy";
 import { SITE_URL } from "@/lib/site-url";
+import { HOME_TRY_LINE } from "@/lib/og/home-copy";
 
 const read = (p: string) => readFileSync(p, "utf8");
 
@@ -59,6 +60,25 @@ test("cell 3: the home lede does not promise a question find or a paid find", ()
   }
   const tryJob = read("src/components/site/home/HomeTryJob.tsx");
   assert.match(tryJob, /\/api\/v1\/find\?/);
+  assert.equal((tryJob.match(/\bfetch\(/g) ?? []).length, 1);
+  assert.equal((tryJob.match(/\/api\/v1\/find\?/g) ?? []).length, 1);
+  assert.equal((tryJob.match(/\/api\/v1\/check\?/g) ?? []).length, 1);
+  assert.equal((tryJob.match(/type="submit"/g) ?? []).length, 1);
+  assert.match(tryJob, /if \(value\.length < 3\) \{/);
+  assert.match(tryJob, /value\.slice\(0, 80\)/);
+  assert.match(
+    tryJob,
+    /new URLSearchParams\(\{ q: job, call: "plain_get", max_usd: maxUsd, pay_network: "base", pay_asset: "USDC" \}\)/,
+  );
+  assert.match(tryJob, /u\.username = "";\s*u\.password = "";/);
+  assert.match(tryJob, /res\.status === 402 \|\| \(res\.status === 429 && body\?\.error === "keyless_daily_limit"\)/);
+  assert.match(
+    tryJob,
+    /const check = await checkUrl\(alt\.url, alt\.call_with\?\.method, signal\);\s*if \(!check\) continue;/,
+  );
+  assert.doesNotMatch(tryJob, /useEffect\(/);
+  assert.doesNotMatch(tryJob, /\/api\/v1\/paid\/|VOUCH_PAYER|requestPayment/i);
+  assert.equal(HOME_TRY_LINE, "Live x402 sellers. No key, no wallet, no payment.");
   assert.doesNotMatch(JSON.stringify(agentCardForSettled(null)), /\/api\/v1\/paid\/find/);
 });
 

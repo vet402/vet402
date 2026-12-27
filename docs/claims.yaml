@@ -1363,7 +1363,7 @@ claims:
     verified_at: 2026-11-16
   - id: home_hero_settled_inconclusive_4xx
     surface: src/app/page.tsx
-    quote: "request error after payment"
+    quote: "inconclusive"
     means: "トップの件数は l1.inconclusiveSettled（state の l1-inconclusiveSettled と同じ分子）"
     check:
       url: https://vet402.com/api/v1/observatory/state

@@ -4,6 +4,8 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
+import { assertHomeTryInputSizing } from "./helpers/assert-home-try-input-sizing";
+
 const read = (p: string) => readFileSync(p, "utf8");
 
 const SAFE_RE = /\bsafe(ly)?\b/i;
@@ -146,8 +148,7 @@ test("E-1: SiteHeader has six fixed entries, full-width mobile panel, and menu a
 test("E-1b: 375px width uses late hero rules so H1, primary button, and URL field stay reachable", () => {
   const css = read("src/app/home-lp.module.css");
   assert.match(css, /@media \(max-width: 960px\)/);
-  assert.match(css, /\.btn,\s*\n\.btnQuiet\s*\{[^}]*min-height:\s*48px/);
-  assert.match(css, /\.tryInput\s*\{[^}]*min-height:\s*48px/);
+  assertHomeTryInputSizing();
 });
 
 test("E-2: 404 h1 names 404, not Status report", () => {

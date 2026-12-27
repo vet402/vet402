@@ -40,7 +40,7 @@ test("home hero: not delivered, result not seen and inconclusive settled partiti
   // 2026-12-08.1: 未配達は l1.settledNotDelivered（202・HTTP なしを外した数）。結果未確認は別の行。
   assert.match(page, /stats!?\.l1\.settledNotDelivered/);
   assert.match(page, /stats!?\.l1\.settledResultUnseen/);
-  assert.match(page, /inconclusiveSettled/);
+  assert.match(page, /requestError:\s*stats\.l1\.inconclusiveSettled/);
 
   const { GET } = await import("@/app/api/v1/observatory/state/route");
   const res = await GET(new NextRequest("http://localhost/api/v1/observatory/state"));

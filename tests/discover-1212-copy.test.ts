@@ -18,6 +18,7 @@ import {
   HOME_H1,
   HOME_H1_LINES,
   HOME_OG_TITLE,
+  HOME_TRY_LINE,
   homeBodyForSettledCount,
 } from "@/lib/og/home-copy";
 import { settledFromPublicState } from "@/lib/observatory/public-settled-count";
@@ -33,7 +34,15 @@ test("HOME sentences are the approved lines, and the title fits 60", () => {
   assert.equal(HOME_FIND_BUTTON, "Find a seller");
   assert.equal(HOME_CHECK_BUTTON, "Check a seller");
   assert.notEqual(HOME_BODY_WITH_COUNT, HOME_BODY_WITHOUT_COUNT);
-  assert.ok(HOME_BODY_WITH_COUNT.includes("17,000+"));
+  assert.equal(HOME_TRY_LINE, "Live x402 sellers. No key, no wallet, no payment.");
+  assert.equal(
+    HOME_BODY_WITH_COUNT,
+    "Find an API that delivers, pay from your own wallet, keep the receipt. vet402 has bought from x402 sellers 17,000+ times with its own money.",
+  );
+  assert.equal(
+    homeBodyForSettledCount(18_160),
+    "Find an API that delivers, pay from your own wallet, keep the receipt. vet402 has bought from x402 sellers 18,000+ times with its own money.",
+  );
   assert.ok(HOME_BODY_WITH_COUNT.length <= 155, String(HOME_BODY_WITH_COUNT.length));
   assert.ok(HOME_BODY_WITHOUT_COUNT.length <= 155, String(HOME_BODY_WITHOUT_COUNT.length));
   assert.equal(/\b(we|our|us)\b/i.test(`${HOME_H1} ${HOME_BODY_WITH_COUNT} ${HOME_BODY_WITHOUT_COUNT}`), false);
@@ -42,7 +51,6 @@ test("HOME sentences are the approved lines, and the title fits 60", () => {
 test("meta description uses the lede without a thousands claim", () => {
   assert.equal(homeBodyForSettledCount(17_000), HOME_BODY_WITH_COUNT);
   assert.equal(homeBodyForSettledCount(17_381), HOME_BODY_WITH_COUNT);
-  assert.match(homeBodyForSettledCount(18_160), /18,000\+/);
   assert.equal(homeBodyForSettledCount(16_999), HOME_BODY_WITHOUT_COUNT);
   assert.equal(homeBodyForSettledCount(0), HOME_BODY_WITHOUT_COUNT);
   assert.equal(homeBodyForSettledCount(null), HOME_BODY_WITHOUT_COUNT);

@@ -33,8 +33,8 @@ test("P1-6: 16px verdict marks and code wrap", () => {
   assert.match(read("src/components/site/Figures.tsx"), /size = 16/);
   assert.match(read("src/components/site/VerdictBadge.tsx"), /VerdictShapeMark/);
   const css = read("src/app/home-lp.module.css");
-  assert.match(css, /\.pill\s*\{/);
-  assert.match(css, /\.codeBody pre/);
+  assert.match(css, /\.pill\s*\{[^}]*min-width:\s*16px|width:\s*16px/);
+  assert.match(css, /\.codeBody pre\s*\{[^}]*white-space:\s*pre-wrap/);
 });
 
 test("P1-7: home funnel events in allowlist", () => {
@@ -53,9 +53,12 @@ test("P1-7: home funnel events in allowlist", () => {
 });
 
 test("P2-1: home evidence bar uses partitioned l1 counts", () => {
-  assert.match(read("src/app/page.tsx"), /l1PartitionSumsToSettled/);
-  assert.match(read("src/app/page.tsx"), /data-kind=\{o\.key\}/);
-  assert.doesNotMatch(read("src/app/page.tsx"), /HomePurchaseSparkline/);
+  const page = read("src/app/page.tsx");
+  assert.match(page, /l1PartitionSumsToSettled/);
+  assert.match(page, /data-kind=\{o\.key\}/);
+  assert.doesNotMatch(page, /HomePurchaseSparkline/);
+  assert.match(page, /const partitionOk = stats \? l1PartitionSumsToSettled\(stats\.l1\) : false;/);
+  assert.match(page, /stats && partitionOk && stats\.l1\.settled > 0/);
 });
 
 test("P2-2: seller delivery calendar", () => {
@@ -66,7 +69,11 @@ test("P2-2: seller delivery calendar", () => {
 test("P2-3: dither and paste card rise", () => {
   const css = read("src/app/home-lp.module.css");
   assert.match(css, /\.try\s*\{/);
-  assert.match(css, /@media \(prefers-reduced-motion: reduce\)[\s\S]*animation:\s*none/);
+  const at = css.indexOf("@media (prefers-reduced-motion: reduce)");
+  assert.ok(at >= 0);
+  const next = css.indexOf("@media", at + 10);
+  const block = css.slice(at, next === -1 ? css.length : next);
+  assert.match(block, /\.spin\b[\s\S]*animation:\s*none/);
 });
 
 test("P2-5: DESIGN.md documents /signup world", () => {

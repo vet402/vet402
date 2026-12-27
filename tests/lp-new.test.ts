@@ -5,7 +5,6 @@ import { BILLING_PLANS } from "@/lib/billing/plans";
 import { sellerChangeAlertsLimitFor } from "@/lib/billing/plans";
 import { HOME_H1, HOME_LEDE } from "@/lib/og/home-copy";
 import { HOME_PROTECT_LABEL, HOME_PROTECT_LIMITS } from "@/lib/home/lp-fold-copy";
-import { l1PartitionSumsToSettled } from "@/lib/home/evidence-partition";
 
 const page = readFileSync("src/app/page.tsx", "utf8");
 const css = readFileSync("src/app/home-lp.module.css", "utf8");
@@ -19,29 +18,36 @@ test("hero uses approved H1 and lede", () => {
   assert.ok(HOME_LEDE.length > 20);
 });
 
-test("Protect stays inside a closed details block with the testing label", () => {
-  const protect = page.slice(page.indexOf("vet402 Protect"));
-  assert.match(protect, /details/);
-  assert.match(page, /HOME_PROTECT_LABEL/);
-  assert.doesNotMatch(page, /How Protect works/);
+test("Protect stays in a closed details block and does not invite or make an unconditional custody claim", () => {
+  const start = page.indexOf("<summary>vet402 Protect</summary>");
+  assert.ok(start > 0);
+  const open = page.lastIndexOf("<details", start);
+  assert.ok(open >= 0 && open < start);
+  const end = page.indexOf("</details>", start);
+  const block = page.slice(open, end);
+  assert.doesNotMatch(block, /\sopen(?:\s|=|>)/);
+  const copy = readFileSync("src/lib/home/lp-fold-copy.ts", "utf8");
+  assert.match(copy, /export const HOME_PROTECT_LABEL/);
+  assert.doesNotMatch(copy, /How Protect works|request access|join the beta|now open to/i);
+  assert.doesNotMatch(copy, /we do not hold funds|we never hold funds|資金を預からない/i);
+  const literals = [...copy.matchAll(/"([^"\\]|\\.)*"/g)].map((m) => m[0]);
+  const bad = literals.filter((s) => /\b(we|our|us)\b|—|–|;/.test(s));
+  assert.deepEqual(bad, []);
   assert.match(page, /HOME_PROTECT_LIMITS/);
 });
 
 test("pricing tiers read limits from BILLING_PLANS and seller host watches", () => {
   assert.match(page, /BILLING_PLANS\.free\.monthlyLimit\.toLocaleString/);
-  assert.match(page, /sellerChangeAlertsLimitFor\(p\.id\)/);
+  assert.match(page, /sellerChangeAlertsLimitFor\(id\)/);
   assert.match(page, /keyed calls a month/);
   assert.equal(BILLING_PLANS.free.monthlyLimit, 3000);
   assert.equal(sellerChangeAlertsLimitFor("free"), 3);
-});
-
-test("partition helper matches state API identity when DB is present", async () => {
-  const { GET } = await import("@/app/api/v1/observatory/state/route");
-  const { NextRequest } = await import("next/server");
-  const res = await GET(new NextRequest("http://localhost/api/v1/observatory/state"));
-  if (res.status !== 200) return;
-  const body = await res.json();
-  assert.equal(l1PartitionSumsToSettled(body.l1), true);
+  assert.equal(BILLING_PLANS.free.monthlyUsd, 0);
+  assert.equal(BILLING_PLANS.pro.monthlyUsd, 49);
+  assert.equal(BILLING_PLANS.scale.monthlyUsd, 199);
+  assert.match(page, /BILLING_PLANS\[id\]\.monthlyUsd/);
+  assert.match(page, /BILLING_PLANS\.pro\.monthlyUsd/);
+  assert.doesNotMatch(page, /price:\s*"\$?(?:49|199)"/);
 });
 
 test("forbidden demo strings are absent from page source", () => {

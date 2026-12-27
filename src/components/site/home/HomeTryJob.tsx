@@ -20,7 +20,7 @@ const TIMEOUT_MS = 12_000;
 
 const TIMED_OUT = "This took too long and was stopped. Try again.";
 const OFFLINE = "Couldn't reach vet402. Check your connection, then try again.";
-const DAILY_LIMIT = "Today's free checks for this network are used up. They return at 00:00 UTC, or get a free key.";
+const DAILY_LIMIT = "Today's free checks are used up. They return at 00:00 UTC, or get a free key.";
 const BUSY = "Too many tries. Wait a minute, then try again.";
 const UNREADABLE = "vet402 couldn't read this right now. Try again shortly.";
 
@@ -90,7 +90,23 @@ function splitUrl(url: string): { host: string; path: string } {
 function recordHref(url: string | null | undefined): string | null {
   try {
     const u = new URL(url ?? "");
-    return u.protocol === "https:" && u.hostname === "vet402.com" && !u.username && !u.password ? u.pathname + u.search : null;
+    if (u.protocol !== "https:" || u.hostname !== "vet402.com" || u.username || u.password) return null;
+    const path = u.pathname;
+    if (path[0] !== "/" || path[1] === "/" || path.includes("\\") || path.includes("//")) return null;
+    if (path.startsWith("/api/") || path.endsWith(".csv")) return null;
+    return path + u.search;
+  } catch {
+    return null;
+  }
+}
+
+function httpsWithoutUserinfo(raw: string): string | null {
+  try {
+    const u = new URL(raw);
+    if (u.protocol !== "https:") return null;
+    u.username = "";
+    u.password = "";
+    return u.href;
   } catch {
     return null;
   }
@@ -126,7 +142,9 @@ export function HomeTryJob({
   const run = useRef<AbortController | null>(null);
 
   async function checkUrl(url: string, method: string | undefined, signal: AbortSignal): Promise<Check | null> {
-    const q = `url=${encodeURIComponent(url)}${method ? `&method=${encodeURIComponent(method)}` : ""}`;
+    const checkTarget = httpsWithoutUserinfo(url);
+    if (!checkTarget) return null;
+    const q = `url=${encodeURIComponent(checkTarget)}${method ? `&method=${encodeURIComponent(method)}` : ""}`;
     return (await readJson<Check>(`/api/v1/check?${q}`, signal)).body;
   }
 
@@ -140,6 +158,9 @@ export function HomeTryJob({
   async function byJob(job: string, maxUsd: string, signal: AbortSignal): Promise<State> {
     const q = new URLSearchParams({ q: job, call: "plain_get", max_usd: maxUsd, pay_network: "base", pay_asset: "USDC" });
     const found = await readJson<{ alternatives?: Alternative[] }>(`/api/v1/find?${q}`, signal);
+    if (found.status === 400) {
+      return { at: "message", text: "That search could not be read. Use 3 to 80 characters, or paste an https URL." };
+    }
     const list = found.body?.alternatives ?? [];
     if (list.length === 0) {
       return { at: "message", text: `Nothing delivered for "${job}" at $${maxUsd} or less. Try a job below, or raise the limit.` };
@@ -163,6 +184,7 @@ export function HomeTryJob({
   async function start(raw: string, maxUsd = limit) {
     const value = raw.trim();
     run.current?.abort();
+    run.current = null;
     if (value.length < 3) {
       setState({ at: "message", text: "Name a job, for example web search." });
       return;
@@ -194,7 +216,7 @@ export function HomeTryJob({
 
   function onSubmit(e: FormEvent) {
     e.preventDefault();
-    if (state.at !== "loading") void start(text);
+    void start(text);
   }
 
   const loading = state.at === "loading";
@@ -218,7 +240,7 @@ export function HomeTryJob({
             maxLength={2048}
             onChange={(e) => setText(e.target.value)}
           />
-          <button type="submit" className={s.tryGo} aria-disabled={loading}>
+          <button type="submit" className={s.tryGo}>
             Find
           </button>
         </div>
@@ -273,9 +295,9 @@ function Result({ shown, others, s }: { shown: Shown; others: Alternative[]; s: 
   const verdict = pillOf(check);
   const { host, path } = splitUrl(url);
   const record = recordHref(check.record_url);
-  const paid = check.delivery?.paid_attempts ?? 0;
-  const delivered = check.delivery?.delivered ?? 0;
-  const days = check.delivery?.window_days;
+  const delivery = check.delivery;
+  const hasDelivery =
+    typeof delivery?.paid_attempts === "number" && typeof delivery?.delivered === "number";
   // An ALLOW needs no list of reasons here. The record page has them.
   const reasons = verdict === "ALLOW" ? [] : (check.reasons ?? []).slice(0, 3);
   return (
@@ -294,8 +316,12 @@ function Result({ shown, others, s }: { shown: Shown; others: Alternative[]; s: 
       </p>
       <p className={s.fact}>
         {verdict === "NONE"
-          ? "vet402 has not paid this one yet."
-          : `Delivered ${delivered} of ${paid} paid tests${days ? ` in ${days} days` : ""}.`}
+          ? check.not_in_catalog
+            ? "This URL is not in the vet402 catalog."
+            : "vet402 has not paid this one yet."
+          : hasDelivery
+            ? `Delivered ${delivery.delivered} of ${delivery.paid_attempts} paid tests${delivery.window_days ? ` in ${delivery.window_days} days` : ""}.`
+            : "The verdict is in. The paid-test count was not in the answer."}
       </p>
       {verdict === "WARN" || verdict === "BLOCK" ? <p className={s.fact}>{verdictNextStep(verdict, check.reason_codes)}</p> : null}
       <p className={s.cardLinks}>

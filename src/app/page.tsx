@@ -128,14 +128,10 @@ const OUTCOMES = [
   { key: "delivered", label: "delivered" },
   { key: "notDelivered", label: "not delivered" },
   { key: "unseen", label: "result not seen" },
-  { key: "requestError", label: "request error after payment" },
+  { key: "requestError", label: "inconclusive" },
 ] as const;
 
-const PLANS = [
-  { id: "free", name: "Free", price: "$0" },
-  { id: "pro", name: "Pro", price: "$49" },
-  { id: "scale", name: "Scale", price: "$199" },
-] as const;
+const PLAN_IDS = ["free", "pro", "scale"] as const;
 
 export default async function Home({ searchParams }: HomeProps) {
   const nonce = (await headers()).get("x-nonce") ?? undefined;
@@ -151,7 +147,7 @@ export default async function Home({ searchParams }: HomeProps) {
   ]);
   const ledger = homeLedgerOf(stats);
   const readAt = stats?.readAt ?? null;
-  const endpointsDelivered = stats && stats.l1.endpointsDelivered > 0 ? stats.l1.endpointsDelivered : null;
+  const endpointsDelivered = stats ? stats.l1.endpointsDelivered : null;
   const chainCount = ledger?.chains.length ?? 0;
   const partitionOk = stats ? l1PartitionSumsToSettled(stats.l1) : false;
   const outcomes =
@@ -191,7 +187,7 @@ export default async function Home({ searchParams }: HomeProps) {
       {
         "@type": "Offer",
         name: BILLING_PLANS.free.name,
-        price: "0",
+        price: String(BILLING_PLANS.free.monthlyUsd),
         priceCurrency: "USD",
         description: `${BILLING_PLANS.free.monthlyLimit.toLocaleString()} keyed calls / month`,
       },
@@ -200,14 +196,14 @@ export default async function Home({ searchParams }: HomeProps) {
             {
               "@type": "Offer",
               name: BILLING_PLANS.pro.name,
-              price: "49",
+              price: String(BILLING_PLANS.pro.monthlyUsd),
               priceCurrency: "USD",
               description: `${BILLING_PLANS.pro.monthlyLimit.toLocaleString()} keyed calls / month`,
             },
             {
               "@type": "Offer",
               name: BILLING_PLANS.scale.name,
-              price: "199",
+              price: String(BILLING_PLANS.scale.monthlyUsd),
               priceCurrency: "USD",
               description: `${BILLING_PLANS.scale.monthlyLimit.toLocaleString()} keyed calls / month`,
             },
@@ -216,7 +212,7 @@ export default async function Home({ searchParams }: HomeProps) {
     ],
   };
 
-  const latest = receipt ? (
+  const latest = receipt?.delivered ? (
     <div className={s.card}>
       <div className={s.cardTop}>
         <VerdictPill verdict="DELIVERED" s={s} />
@@ -377,15 +373,15 @@ export default async function Home({ searchParams }: HomeProps) {
               Start free.
             </h2>
             <ul className={s.plans}>
-              {PLANS.map((p) => (
-                <li key={p.id}>
-                  <h3>{p.name}</h3>
+              {PLAN_IDS.map((id) => (
+                <li key={id}>
+                  <h3>{BILLING_PLANS[id].name}</h3>
                   <p className={s.planPrice}>
-                    {p.price}
-                    {p.id === "free" ? null : <small> a month</small>}
+                    ${BILLING_PLANS[id].monthlyUsd}
+                    {id === "free" ? null : <small> a month</small>}
                   </p>
-                  <p>{BILLING_PLANS[p.id].monthlyLimit.toLocaleString("en-US")} keyed calls a month</p>
-                  <p>{sellerChangeAlertsLimitFor(p.id)} sellers watched</p>
+                  <p>{BILLING_PLANS[id].monthlyLimit.toLocaleString("en-US")} keyed calls a month</p>
+                  <p>{sellerChangeAlertsLimitFor(id)} sellers watched</p>
                 </li>
               ))}
             </ul>

@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { track } from "@/lib/analytics";
 
 /** Copies `text`. When the browser refuses the clipboard, the text opens in a box to select by hand. */
@@ -16,6 +16,7 @@ export function CopyPromptButton({
   fallbackClassName?: string;
 }) {
   const [state, setState] = useState<"idle" | "copied" | "manual">("idle");
+  const manualRef = useRef<HTMLTextAreaElement | null>(null);
 
   useEffect(() => {
     if (state !== "copied") return;
@@ -30,6 +31,7 @@ export function CopyPromptButton({
       setState("copied");
     } catch {
       setState("manual");
+      queueMicrotask(() => manualRef.current?.focus());
     }
   }
 
@@ -50,6 +52,7 @@ export function CopyPromptButton({
       </button>
       {state === "manual" ? (
         <textarea
+          ref={manualRef}
           className={fallbackClassName}
           readOnly
           rows={6}
