@@ -124,6 +124,14 @@ function symbolAssets(network: string, symbol: string): string[] | null {
   return one ? [one] : null;
 }
 
+/** その網で受ける支払い資産（記号と綴り）。上の表と chains.ts から引くだけで、別の表は持たない。 */
+export function payableAssetsOnNetwork(network: string): { symbol: (typeof PAY_WITH_SYMBOLS)[number]; ids: string[] }[] {
+  return PAY_WITH_SYMBOLS.flatMap((symbol) => {
+    const ids = symbolAssets(network, symbol);
+    return ids ? [{ symbol, ids }] : [];
+  });
+}
+
 /** 記号・表の綴り・1 つの id を、同じ資産の綴り一覧に直す（ERC-8004 の token 照合で使う）。 */
 export function assetSpellingsOnNetwork(network: string, asset: string): string[] | null {
   const a = asset.trim();

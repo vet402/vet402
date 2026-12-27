@@ -19,6 +19,7 @@ const ERROR_MESSAGES: Record<string, string> = {
   cannot_revoke_active_session_key:
     "Sign out first, then revoke this key from another active session or create a new key.",
   duplicate_list_entry: "This wallet is already on your list.",
+  list_entry_not_saved: "The change was not saved. An earlier entry for this wallet stays as it was. Try again shortly.",
   import_failed: "CSV import failed. Check the format and try again.",
   no_valid_entries: "No valid wallet addresses found in the CSV.",
   csv_too_large: "CSV exceeds the maximum number of entries.",
