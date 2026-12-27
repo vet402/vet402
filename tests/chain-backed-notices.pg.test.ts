@@ -59,9 +59,9 @@ if (!TEST_DB) {
       assert.equal((r.rawResponseMeta as { matched?: { payTo?: string } }).matched?.payTo, payTo);
       await insertProbeWithTransition(db, { endpointId: ep!.id, method: "GET", verdict: r.verdict, rawResponseMeta: r.rawResponseMeta });
     };
-    const buy = (payTo: string, n: number) =>
+    const buy = (payTo: string, n: number, network = NET) =>
       db.insert(schema.x402L1Purchases).values({
-        endpointId: ep!.id, method: "GET", network: NET, status: "settled", amountUnits: "1000", asset: USDC, payTo,
+        endpointId: ep!.id, method: "GET", network, status: "settled", amountUnits: "1000", asset: USDC, payTo,
         payer: `0x${"9".repeat(40)}`, txHash: `0x${String(n).padStart(64, "0")}`, httpStatusPaid: 200, payloadNonEmpty: true,
         settlementVerifiedAt: new Date(), attemptedAt: new Date(Date.now() - 60_000 + n),
       } as never);
@@ -102,6 +102,11 @@ if (!TEST_DB) {
     await db.update(schema.x402Endpoints).set({ payTo: A }).where(eq(schema.x402Endpoints.id, ep!.id));
     await db.execute(sql`DELETE FROM x402_l0_probes`);
     assert.equal((await loadSellerFacts(ep!.id))!.paytoChange!.unverified, false);
+
+    // Newer deliveries on another network leave the comparison on this network in place.
+    for (let i = 0; i < 25; i++) await buy(other(i + 101), 1_000 + i, "eip155:137");
+    await db.update(schema.x402Endpoints).set({ payTo: `0x${"c".repeat(40)}` }).where(eq(schema.x402Endpoints.id, ep!.id));
+    assert.equal((await loadSellerFacts(ep!.id))!.paytoChange!.unverified, true);
   });
 
   test("the order of a seller's accepts is not a change", async () => {
@@ -311,6 +316,9 @@ if (!TEST_DB) {
       calls = 0;
       assert.equal(await mailWithRetry(async () => (calls++, { sent: false, error: "resend_http_422" }), message), false);
       assert.equal(calls, 1);
+      calls = 0;
+      assert.equal(await mailWithRetry(async () => (++calls === 1 ? { sent: false, error: "resend_http_409" } : { sent: true, id: "1" }), message), true);
+      assert.equal(calls, 2);
       assert.equal(await mailWithRetry(async () => ({ skipped: "mail_unset" }), message), true);
     } finally {
       setNotifySleepForTests(null);
@@ -409,6 +417,8 @@ if (!TEST_DB) {
     };
     assert.deepEqual(await events(A, [accept(A, "500"), accept(A, "700")], [accept(A, "700"), accept(A, "500")]), []);
     assert.deepEqual(await events(null, [accept(A, "500"), accept(B, "500")], [accept(B, "500"), accept(A, "500")]), []);
+    assert.deepEqual(await events(A, [accept(A, "700")], [accept(A, "500"), accept(A, "700")]), []);
+    assert.deepEqual(await events(A, [accept(A, "500"), accept(A, "700")], [accept(A, "700")]), []);
     assert.deepEqual(await events(A, [accept(A, "500")], [accept(A, "700")]), ["price_changed"]);
     assert.deepEqual(await events(null, [accept(A, "500")], [accept(B, "500")]), ["payto_changed"]);
   });
@@ -477,6 +487,15 @@ if (!TEST_DB) {
     let asked = 0;
     assert.equal(await readHomeVerdictSamples(async () => (asked++, "BLOCK")), null);
     assert.equal(asked, 24);
+    let first = true;
+    const once = async () => {
+      if (first) {
+        first = false;
+        throw new Error("unreadable");
+      }
+      return "ALLOW" as const;
+    };
+    assert.deepEqual((await readHomeVerdictSamples(once))?.rows.map((r) => r.recommendation), ["ALLOW"]);
   });
 
   test("the listed pay_to sentence is in the text of rules 2026-12-27.2 and not in 2026-12-27.1", () => {

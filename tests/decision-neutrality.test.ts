@@ -393,6 +393,8 @@ const NETWORK_LINES: readonly NetworkLine[] = [
   { file: SELLER_FACTS, line: "tx_hash, pay_to, network, attempted_at::text AS attempted_at, attempted_at AS attempted_ts", kind: "shown", why: "same SQL" },
   { file: SELLER_FACTS, line: "AND pay_to IS NOT NULL AND network IS NOT NULL", kind: "shown", why: "same SQL" },
   { file: SELLER_FACTS, line: "ORDER BY network, CASE WHEN pay_to ~* '^0x' THEN lower(pay_to) ELSE pay_to END, attempted_at DESC", kind: "shown", why: "same SQL" },
+  { file: SELLER_FACTS, line: "(network IN (${ep.network}::text, ${toCaip2(ep.network) ?? ep.network}::text)", kind: "shape", why: "keeps the newest delivery on the listing's own network inside the row limit; equality only, the same on every network" },
+  { file: SELLER_FACTS, line: "AND row_number() OVER (PARTITION BY network ORDER BY attempted_ts DESC) = 1) IS TRUE DESC,", kind: "shape", why: "the same ordering, one row per network" },
   { file: SELLER_FACTS, line: "const verifiedPayToByNetwork = verifiedPayToByNetworkOf(rowsOf<Record<string, unknown>>(verifiedPayToRows));", kind: "shown", why: "builds the shown field" },
   { file: SELLER_FACTS, line: "verifiedPayToByNetwork,", kind: "shown", why: "returns the shown field" },
   // 2026-12-24.3: 古い不一致の置き換えは、この掲載と同じ network の購入だけ（等しいかだけを見る。どの鎖でも同じ規則・分岐なし）。
