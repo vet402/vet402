@@ -204,7 +204,7 @@ test("row9 the public documents say what an unknown result and an unanswered pay
   const start = yaml.indexOf("operationId: checkX402SellerPaid");
   const op = yaml.slice(start, yaml.indexOf("\n  /api/", start)).replace(/\s+/g, " ");
   assert.match(op, /On `unknown`, send the same PAYMENT-SIGNATURE or Authorization again to read the result, and do not sign a new payment until then/);
-  assert.match(op, /When the MPP refund row is open, the body adds `already_paid: true`, `detail` and `prepaid`/);
+  assert.match(op, /When an in-window MPP payment returns no check and the refund row is open, the body adds `already_paid: true`, `detail` and `prepaid`/);
   assert.match(op, /`unused_prepaid`, or `not_settled`/);
   assert.match(op, /`not_used_retry_same_payment`/);
   const listing = readFileSync("data/listings/openapi.json", "utf8");
@@ -219,6 +219,10 @@ test("row9 the public documents say what an unknown result and an unanswered pay
     assert.match(text, /When the signature is already used,.{0,80}already_used/);
   }
   for (const text of [op, listed]) {
+    assert.match(text, /When an in-window MPP payment returns no check and the refund row is open/);
+    assert.match(text, /Until the refund, that same Authorization header can ask about another URL for 24 hours after the challenge expires/);
+    assert.match(text, /A `payment_landed_late` signature cannot fetch a check/);
+    assert.match(text, /The same Authorization header cannot fetch a check on this URL or another URL/);
     assert.match(text, /cannot tell whether it was stored, the body keeps `already_paid: true`/);
     assert.match(text, /`temporarily_unavailable` with `charged: "unknown"` and no `already_paid`/);
   }

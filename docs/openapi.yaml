@@ -2796,10 +2796,12 @@ paths:
         returned with `charged: false`. When paid/check has no payment table and the
         block list cannot be read, that 503 is `temporarily_unavailable` with
         `charged: "unknown"` and no `already_paid`. Send the same header again in a few
-        seconds. Do not sign a new payment. Over x402 nothing is settled then. When the MPP
-        refund row is open, the body adds `already_paid: true`, `detail` and `prepaid`
-        with `refund: on_request`, and `X-Payment-Status` is `unused_prepaid`. Do not pay
-        again. Until the refund, the same Authorization header can ask about another URL.
+        seconds. Do not sign a new payment. Over x402 nothing is settled then. When an
+        in-window MPP payment returns no check and the refund row is open, the body adds
+        `already_paid: true`, `detail` and `prepaid` with `refund: on_request`, and
+        `X-Payment-Status` is `unused_prepaid`. Do not pay again. Until the refund, that
+        same Authorization header can ask about another URL for 24 hours after the
+        challenge expires. A `payment_landed_late` signature cannot fetch a check.
         When the refund row was not written and the signature is still free,
         `X-Payment-Status` is `not_settled` and `prepaid.status` is
         `not_used_retry_same_payment`: send the same Authorization header again. When
@@ -2827,7 +2829,8 @@ paths:
         challenge expired. After that the answers are the same 410, 429 and 409, with no
         new payment terms. A correct payment that landed later is 409 `payment_landed_late`:
         do not pay again, send the transaction signature to support@vet402.com. Its
-        body names the transaction, with `prepaid` when a refund is open. When the refund
+        body names the transaction, with `prepaid` when a refund is open. The same
+        Authorization header cannot fetch a check on this URL or another URL. When the refund
         row was not written and the signature is still free, `prepaid.status` is
         `not_used_retry_same_payment`: send the same Authorization header again. When that
         write fails and vet402 cannot tell whether it was stored, the body keeps
