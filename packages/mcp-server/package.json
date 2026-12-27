@@ -32,7 +32,7 @@
     "jayson": "^5.0.0",
     "ws": "^8.23.1"
   },
-  "description": "MCP tools to check an x402 seller from vet402 purchase records before an agent pays. Hosted streamable HTTP at vet402.com/mcp or run locally with npx.",
+  "description": "MCP server to check an x402 seller before paying: verify its reputation from vet402's own purchases. Hosted at vet402.com/mcp or run locally with npx.",
   "license": "MIT",
   "author": "vet402",
   "homepage": "https://vet402.com/docs/mcp",
@@ -60,7 +60,11 @@
     "seller-reputation",
     "trust",
     "guard",
-    "payment-guard"
+    "payment-guard",
+    "verify",
+    "verify-seller",
+    "check-before-paying",
+    "x402-seller"
   ],
   "files": [
     "dist",

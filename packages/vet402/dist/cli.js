@@ -2,10 +2,13 @@
 // npx vet402 check <url> [--json]   read vet402's purchase record (calls vet402.com)
 // npx vet402 lint <url> [options]   unpaid L0 probe of your own URL (no vet402 call, no ledger write)
 // npx vet402 audit <path> [--live <url>] [--json]   static scan of local seller code (no network unless --live or --advisories)
+// npx vet402 init [--yes | --dry-run] [--file <path>] [--remove] | --mcp   leave a note for AI agents in this project (no network)
 //   lint exit: 0 pass, 1 fail, 2 unverified, 3 usage error
 //   audit exit: 0 no high findings, 1 high or (with --advisories) a published advisory, 3 usage error
 //   check: Exit code: 0 ALLOW, 1 BLOCK, 2 WARN or UNKNOWN, 3 usage or network error.
+//   init exit: 0 written, nothing to change or --dry-run, 2 not written because nobody agreed, 3 refused, usage or file error
 import { check } from "./check.js";
+import { INIT_USAGE, runInit } from "./init.js";
 const CHECK_USAGE = "usage: npx vet402 check <url> [--json]";
 const DAILY_LIMIT_HELP = "keyless_daily_limit: the free checks without a key are used up for today on this IP. They come back at 00:00 UTC.\n" +
     "To go on now, create a free key at https://vet402.com/signup and set it as VET402_API_KEY.";
@@ -213,7 +216,9 @@ export async function main(argv, out = process.stdout, err = process.stderr) {
         return runLint(argv, out, err, json);
     if (cmd === "audit")
         return runAudit(argv.slice(1), out, err, json);
-    err.write(`${CHECK_USAGE}\n${LINT_USAGE}\n${AUDIT_USAGE}\n`);
+    if (cmd === "init")
+        return runInit(argv.slice(1), out, err);
+    err.write(`${CHECK_USAGE}\n${LINT_USAGE}\n${AUDIT_USAGE}\n${INIT_USAGE}\n`);
     return 3;
 }
 const invokedDirectly = (() => {

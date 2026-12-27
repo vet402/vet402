@@ -2,7 +2,9 @@
 
 Check an x402 seller before your agent pays: read vet402 purchase records and an ALLOW, WARN, or BLOCK recommendation from purchases vet402 makes with its own funds.
 
-TypeScript client for vet402 check, presign, and payOrRefuse. Node 20+, ESM, zero runtime dependencies.
+To verify an x402 seller and read its reputation before paying, call `resolve` and `getDecision` without a key, or let `payOrRefuse` pay after every check passes.
+
+TypeScript, Node 20+, ESM, one runtime dependency (`@x402/evm`).
 
 ## Answer pages
 

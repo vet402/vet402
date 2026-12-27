@@ -34,7 +34,7 @@
     "@types/node": "^22.20.1",
     "typescript": "^7"
   },
-  "description": "Check x402 sellers and gate payments from one npm package: buyer checks, payOrRefuse, and seller middleware and lint.",
+  "description": "Verify an x402 seller before paying: check its reputation from real purchases. CLI, payOrRefuse for buyers, middleware and lint for sellers.",
   "license": "MIT",
   "author": "vet402",
   "homepage": "https://vet402.com/connect",
@@ -59,7 +59,11 @@
     "seller-reputation",
     "trust",
     "guard",
-    "payment-guard"
+    "payment-guard",
+    "verify",
+    "verify-seller",
+    "check-before-paying",
+    "x402-seller"
   ],
   "files": [
     "dist",

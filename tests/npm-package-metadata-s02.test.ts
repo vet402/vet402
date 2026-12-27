@@ -39,7 +39,7 @@ const PACKAGES: PkgSpec[] = [
     dir: "packages/sdk",
     version: "0.15.1",
     description:
-      "Independent checks for x402 sellers. Read a measured decision before a payment, or let payOrRefuse pay on a supported chain only after every check passes.",
+      "Check an x402 seller before paying: independent trust and reputation records. payOrRefuse pays on a supported chain only after every check passes.",
     homepage: "https://vet402.com",
     keywordsMustNot: ["trust-score"],
   },
@@ -47,14 +47,14 @@ const PACKAGES: PkgSpec[] = [
     dir: "packages/vet402",
     version: "0.1.13",
     description:
-      "Check x402 sellers and gate payments from one npm package: buyer checks, payOrRefuse, and seller middleware and lint.",
+      "Verify an x402 seller before paying: check its reputation from real purchases. CLI, payOrRefuse for buyers, middleware and lint for sellers.",
     homepage: "https://vet402.com/connect",
   },
   {
     dir: "packages/mcp-server",
     version: "0.5.1",
     description:
-      "MCP tools to check an x402 seller from vet402 purchase records before an agent pays. Hosted streamable HTTP at vet402.com/mcp or run locally with npx.",
+      "MCP server to check an x402 seller before paying: verify its reputation from vet402's own purchases. Hosted at vet402.com/mcp or run locally with npx.",
     homepage: "https://vet402.com/docs/mcp",
     opening: MCP_OPENING,
     keywordsMustNot: ["trust-score"],

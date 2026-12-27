@@ -2,7 +2,9 @@
 
 Check an x402 seller before your agent pays: read vet402 purchase records and an ALLOW, WARN, or BLOCK recommendation from purchases vet402 makes with its own funds.
 
-One npm package for buyer checks and seller-side x402 middleware. The buyer side is
+To verify an x402 seller and read its reputation before paying, run `npx vet402 check <url>`: no key, no wallet, nothing is paid.
+
+This one npm package covers buyer checks and seller-side x402 middleware. The buyer side is
 [`@vet402/sdk`](https://www.npmjs.com/package/@vet402/sdk) and the seller side is
 [`@vet402/middleware`](https://www.npmjs.com/package/@vet402/middleware), under one name.
 
@@ -28,6 +30,24 @@ npx vet402 check https://specfleet.kopachelli.workers.dev/propublica-nonprofits/
 ```
 
 Prints `ALLOW`, `WARN`, `BLOCK` or `UNKNOWN` with the reasons and the public record. Exit code 0 ALLOW, 1 BLOCK, 2 WARN or UNKNOWN, 3 usage or network error. `--json` prints the full result. No key, no wallet, nothing is paid.
+
+## Leave a note for your AI agent
+
+```bash
+npx vet402 init
+```
+
+An AI agent forgets vet402 when the conversation ends. `init` adds a note of six lines to the instruction files of the current project, so that the next conversation starts with it: check an x402 URL before paying it, how to read the answer, and how to remove the note.
+
+It shows the full change first and writes after you answer `y`. When no terminal is attached, as when an agent runs it, it prints the change, writes nothing and exits with code 2. The agent shows you the change, and runs `npx vet402 init --yes` once you agree.
+
+- **Files:** `AGENTS.md`, `CLAUDE.md` (or `.claude/CLAUDE.md`), `GEMINI.md` and `.github/copilot-instructions.md` where they exist, and `.cursor/rules/vet402.mdc` in a project with Cursor rules and no `AGENTS.md`. With none of these it proposes a new `AGENTS.md`. `--file <path>` names one file inside the project.
+- **What it touches:** the lines between `<!-- vet402:start -->` and `<!-- vet402:end -->`. The rest of the file keeps its bytes. A second run adds nothing, and a later version updates the note in place.
+- **Remove it:** `npx vet402 init --remove`. A file that holds nothing but the note is deleted.
+- **Other flags:** `--dry-run` shows the change. `--mcp` prints a sample of the MCP settings and writes no settings file.
+- **Network:** `init` makes no request. An agent that follows the note sends the URL it is about to pay to vet402.com.
+
+Exit code 0 written, nothing to change or `--dry-run`, 2 not written because nobody agreed, 3 refused, usage or file error. It refuses a file that leads outside the project, a file without write permission and broken markers.
 
 ## Seller: lint your own URL in CI
 

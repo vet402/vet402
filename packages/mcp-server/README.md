@@ -2,6 +2,8 @@
 
 Check an x402 seller before your agent pays: read vet402 purchase records and an ALLOW, WARN, or BLOCK recommendation from vet402's own paid purchases.
 
+To verify an x402 seller and read its reputation before paying, call `check_x402_seller` on the hosted server or `check_resource_decision` on the local one.
+
 MCP tools for Claude Desktop, Cursor, or any MCP client. Published on npm. Use the hosted server at https://vet402.com/mcp or launch locally with npx.
 
 ## Answer pages
