@@ -71,17 +71,18 @@ test("cell 3: the home lede does not promise a question find or a paid find", ()
     tryJob,
     /new URLSearchParams\(\{ q: job, call: "plain_get", max_usd: maxUsd, pay_network: "base", pay_asset: "USDC" \}\)/,
   );
-  assert.match(tryJob, /u\.username = "";\s*u\.password = "";/);
+  assert.match(readFileSync("src/lib/home/typed-url.ts", "utf8"), /u\.username = "";\s*u\.password = "";/);
+  assert.match(tryJob, /const u = urlOf\(raw\);\s*return u\?\.protocol === "https:" \? u\.href : null;/);
   assert.match(tryJob, /res\.status === 402 \|\| \(res\.status === 429 && body\?\.error === "keyless_daily_limit"\)/);
   assert.match(
     tryJob,
-    /const safeUrl = httpsWithoutUserinfo\(alt\.url\);\s*let check: Check \| null;\s*try \{\s*check = await checkUrl\(alt\.url, alt\.call_with\?\.method, signal\);[\s\S]{0,260}?if \(!check \|\| !safeUrl\) continue;/,
+    /const safeUrl = listedUrl\(alt\.url\);\s*let check: Check \| null;\s*try \{\s*check = await checkUrl\(alt\.url, alt\.call_with\?\.method, signal\);[\s\S]{0,260}?if \(!check \|\| !safeUrl\) continue;/,
   );
   assert.match(tryJob, /looksLikeUserinfoUrl/);
   // Two effects: the row picked from the public record, and a link that already carries a job (/?q=weather).
   // A page opened without a job asks nothing (tests/home-mock-1227.test.ts counts the requests).
   assert.equal((tryJob.match(/useEffect\(/g) ?? []).length, 2);
-  assert.match(tryJob, /if \(!acted\.current && initialNeed\.trim\(\)\.length >= 3\) void begin\.current\(initialNeed\);/);
+  assert.match(tryJob, /if \(!acted\.current && initialNeed\.trim\(\)\.length >= 3\) void begin\.current\(initialNeed, limitNow\.current\);/);
   assert.match(tryJob, /WORKBENCH_ASK/);
   assert.match(tryJob, /addEventListener\(WORKBENCH_ASK/);
   assert.doesNotMatch(tryJob, /\/api\/v1\/paid\/|VOUCH_PAYER|requestPayment/i);

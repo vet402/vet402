@@ -752,11 +752,13 @@ test("a search never carries a password, a key or a cut-off job", async () => {
   ] as const) assert.equal(searchText(typed), sent);
   assert.equal(typedNeed(" https://a.example/x?api_key=sekrit&q=eth "), "https://a.example/x?q=eth");
   assert.equal(typedNeed("use https://a.example/x?password=sekrit"), "use https://a.example/x");
+  for (const name of ["X-Amz-Signature", "X-Goog-Credential", "client_secret", "AWSAccessKeyId", "GoogleAccessId", "refresh_token"])
+    assert.equal(urlOf(`https://a.example/x?${name}=sekrit&q=eth`)!.href, "https://a.example/x?q=eth", name);
   assert.equal(typedNeed("weather"), "weather");
   assert.equal(urlOf("https://a:b@a.example/x?password=p&secret=s&api_key=k&q=eth#frag")!.href, "https://a.example/x?q=eth");
   for (const plain of ["web search", "price at 10:30", "btc:usd price", "what is the weather?", "email bob@example.com"]) assert.equal(searchText(plain), plain);
   assert.equal(isPlainListingUrl("https://seller.example/v1?q=weather"), true);
-  for (const bad of ["https://a:b@seller.example/v1", "https://seller.example/v1?api_key=S", "no url"]) assert.equal(isPlainListingUrl(bad), false, bad);
+  for (const bad of ["https://a:b@seller.example/v1", "https://seller.example/v1?api_key=S", "https://seller.example/v1?password=S", "https://seller.example/v1?X-Goog-Signature=S", "no url"]) assert.equal(isPlainListingUrl(bad), false, bad);
 
   const seen: string[] = [];
   const real = globalThis.fetch;
@@ -857,4 +859,21 @@ test("the phone menu closes when the keyboard moves past it", async () => {
   await act(async () => (m.box.querySelector("#after") as HTMLElement).focus());
   assert.equal(m.box.querySelector("#lp-menu"), null);
   await m.done();
+});
+
+test("a row of the public record keeps the chosen limit and its method in the buy prompt", async () => {
+  await withApi(() => Response.json({ recommendation: "ALLOW", reasons: [] }), async () => {
+    const m = await mount(React.createElement(HomeTryJob, { s: css, first: null, latest: null }));
+    let copied = "";
+    Object.defineProperty(globalThis.navigator, "clipboard", { configurable: true, value: { writeText: async (t: string) => void (copied = t) } });
+    await press(buttonOf(m.box, "$0.01"));
+    await act(async () => {
+      window.dispatchEvent(new window.CustomEvent("lp-workbench-ask", { detail: { path: "/api/v1/check?url=https%3A%2F%2Fa.example%2Fx&method=POST", subject: "https://a.example/x" } }));
+      await new Promise((r) => setTimeout(r, 20));
+    });
+    await press(buttonOf(m.box, "Copy buy prompt"));
+    assert.match(copied, /Most I will pay: 0\.01 USDC/);
+    assert.match(copied, /Method: POST/);
+    await m.done();
+  });
 });

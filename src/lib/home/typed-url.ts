@@ -1,12 +1,9 @@
-import { VOLATILE_QUERY_KEYS } from "@/lib/ids/volatile-query";
+import { isSecretQueryName } from "@/lib/ids/volatile-query";
 import { withoutUrlSecrets } from "@/lib/ids/url-text";
 import { withHttpsScheme } from "@/components/site/home/PasteCheck";
 
 /** What the search route may see: a URL inside the sentence keeps its site and path only. */
 export const searchText = withoutUrlSecrets;
-
-/** Query names that hold a secret and are not part of a listing. */
-const SECRET_QUERY_KEYS = new Set(["access_token", "auth", "authorization", "bearer", "password", "passwd", "pwd", "secret", "api-key", "x-api-key"]);
 
 /**
  * A user name, a password, and a key or signature in the query are kept out of the request.
@@ -22,8 +19,7 @@ export function urlOf(text: string): URL | null {
     u.password = "";
     u.hash = "";
     for (const name of [...u.searchParams.keys()]) {
-      const key = name.toLowerCase();
-      if (VOLATILE_QUERY_KEYS.has(key) || SECRET_QUERY_KEYS.has(key)) u.searchParams.delete(name);
+      if (isSecretQueryName(name)) u.searchParams.delete(name);
     }
     return u;
   } catch {

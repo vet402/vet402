@@ -321,7 +321,7 @@ export default async function Home({ searchParams }: HomeProps) {
             </div>
             <noscript>
               <p className={s.sub}>
-                Search, sample rows, tabs, and copy buttons need JavaScript. <a href="/connect">Connect</a> and <a href="/docs">Docs</a> work without it.
+                Search, checks, sample rows, tabs, and copy buttons need JavaScript. <a href="/connect">Connect</a> and <a href="/docs">Docs</a> work without it.
               </p>
             </noscript>
             <HomeTryJob s={s} first={first} latest={latest} jobs={jobs} initialNeed={typedNeed(findQuery ?? "")} />
@@ -391,7 +391,7 @@ export default async function Home({ searchParams }: HomeProps) {
               <div className={s.tile}>
                 {outcomes ? (
                   <>
-                    <h3 className={s.h3}>{rate} of paid purchases delivered content</h3>
+                    <h3 className={s.h3}>{rate} of paid purchases returned content</h3>
                     <div className={s.meter} aria-hidden="true">
                       {OUTCOMES.map((o) => (
                         <span key={o.key} data-kind={o.key} style={{ flexGrow: outcomes[o.key] }} />
@@ -435,7 +435,7 @@ export default async function Home({ searchParams }: HomeProps) {
                 request.
               </p>
               <p>
-                Delivery rate = delivered purchases / all paid purchases.
+                This share = delivered purchases / all paid purchases. The delivery rate in Methodology leaves out purchases without a clear result.
                 {numbers ? ` Records cover ${numbers.chains} chains. Payment tools do not pay on every chain.` : ""}
               </p>
               <p className={s.links}>
@@ -453,7 +453,7 @@ export default async function Home({ searchParams }: HomeProps) {
             </h2>
             <p className={s.sub}>
               {keylessDailyEnabled()
-                ? `Check URLs without a key, up to ${KEYLESS_DAILY_FREE_LIMIT} times a day. One search on this page uses up to 3, and hosted MCP searches count too. ${paidCheckRails().base !== null ? `Past ${KEYLESS_DAILY_FREE_LIMIT}, a verdict costs ${overagePriceUsdcLabel()} USDC on Base.` : "The count starts again at 00:00 UTC."}`
+                ? `Check URLs without a key, up to ${KEYLESS_DAILY_FREE_LIMIT} times a day. One search on this page uses up to 3, and hosted MCP searches count too. ${paidCheckRails().base !== null ? `Past ${KEYLESS_DAILY_FREE_LIMIT}, a check over HTTP costs ${overagePriceUsdcLabel()} USDC on Base, and hosted MCP asks for an API key.` : "The count starts again at 00:00 UTC."}`
                 : "Check URLs without a key."}
             </p>
             <ul className={s.plans}>

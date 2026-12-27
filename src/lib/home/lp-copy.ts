@@ -35,7 +35,7 @@ export const LP_FLOW = [
   { label: "Pay", text: "find_and_pay signs once at most. Your key stays with you." },
   { label: "Proof", text: "check_after_payment on the hosted MCP checks who received the money." },
 ] as const;
-export const LP_FLOW_SCOPE = "find_and_pay: Base USDC, plain GET APIs.";
+export const LP_FLOW_SCOPE = "find_and_pay: Base USDC, plain GET APIs. POST APIs: safe_pay.";
 
 export const LP_TRUST = [
   "Public CSV, daily record fingerprints, and signed receipts let you check vet402's records yourself.",
@@ -52,7 +52,7 @@ export const LP_CHECKS = [
   { name: "Payment request", text: "Read the price, currency, and recipient without paying." },
   { name: "POST /api/v1/check/batch", code: true, text: "Check up to 100 items at once, with a chain for each item. API key required." },
   { name: "/api/v1/lookalike", code: true, text: "See earlier listings that look like the one you checked but pay a different wallet." },
-  { name: "Custom blocklist", text: "Attach a blocklist to your API key to BLOCK payments to wallets you list." },
+  { name: "Custom blocklist", text: "Attach a blocklist to your API key to BLOCK the wallets you list. Set that key as VET402_API_KEY on the local MCP server so payments use the list." },
   { name: "check_github_repo", code: true, text: "Look for known mistakes in a seller's public GitHub code, and compare its x402 SDK versions with public vulnerability data." },
   { name: "check_8004_agent", code: true, text: "Check on chain whether an ERC-8004 review is tied to a real payment." },
   { name: "gateway_pay_plan", code: true, text: "View Circle Gateway balance and fees without moving funds." },

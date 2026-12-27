@@ -2892,7 +2892,7 @@ claims:
     verified_at: 2026-12-27
   - id: home_counted_delivery_rate_definition
     surface: src/app/page.tsx
-    quote: "Delivery rate = delivered purchases / all paid purchases."
+    quote: "This share = delivered purchases / all paid purchases."
     means: "How this is counted の配達率。分子は l1.delivered、分母は l1.settled（支払った購入の全部）。試行回数を分母にしない。"
     check: null
     why_unverifiable: "文と、証拠節が stats.l1.delivered と stats.l1.settled を読むことは tests/home-lp.test.ts が固定する。l1.delivered >= 0 は、分母が settled であることを確かめない。"

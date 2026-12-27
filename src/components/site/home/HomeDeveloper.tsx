@@ -137,7 +137,7 @@ export function HomeDeveloper({ s, children }: { s: Record<string, string>; chil
         <div className={s.devGrid} hidden={tab !== "check"}>
             <div>
               <form className={s.askRow} onSubmit={onCheck}>
-                <input className={s.input} aria-label="API URL" placeholder="API URL" value={url} onChange={(e) => setUrl(e.target.value)} autoCapitalize="none" spellCheck={false} />
+                <input className={s.input} aria-label="API URL" placeholder="API URL" maxLength={2048} value={url} onChange={(e) => setUrl(e.target.value)} autoCapitalize="none" spellCheck={false} />
                 <button type="submit" className={s.btnQuiet}>
                   Check
                 </button>

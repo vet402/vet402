@@ -1,7 +1,10 @@
+/** This page sends no API key, so the only list that can stop a seller here is vet402's own. */
+export const OWN_LIST_LINE = "This wallet is on vet402's block list.";
+
 /** One short line for the card. The API's own sentences are one click down, unchanged. */
 const SHORT: Readonly<Record<string, string>> = {
-  l0_fail: "The payment request could not be read.",
-  l1_not_attempted: "vet402 has not paid this seller yet.",
+  l0_fail: "Two checks of the payment request failed in a row.",
+  l1_not_attempted: "vet402 has not paid this URL yet.",
   l1_stale: "The last paid test is old.",
   l1_inconclusive: "vet402 paid. The result was inconclusive.",
   l1_never_delivered: "vet402 paid. Nothing came back.",
@@ -11,7 +14,7 @@ const SHORT: Readonly<Record<string, string>> = {
   l2_mismatch: "The answer did not match its spec.",
   l2_mismatch_unexplained: "The answer did not match its spec.",
   payto_changed_unverified: "The payment address changed.",
-  operator_blacklist: "This wallet is on vet402's block list.",
+  operator_blacklist: OWN_LIST_LINE,
 };
 
 type Reason = { code: string; max_recommendation?: string };

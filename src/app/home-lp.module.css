@@ -1796,8 +1796,9 @@ button.sampleRow:hover {
 .devGrid[hidden] {
   display: none;
 }
-.try:focus {
-  outline: none;
+.try:focus-visible {
+  outline: 2px solid var(--ink);
+  outline-offset: 2px;
 }
 
 /* Without script nothing opens the phone menu or the comparison, so both are open from the start. */

@@ -18,9 +18,35 @@ export const VOLATILE_QUERY_KEYS: ReadonlySet<string> = new Set([
   "exp",
 ]);
 
+/** More names that hold a secret. They stay out of requests and out of printed URLs, and do not change a listing's id. */
+const SECRET_QUERY_KEYS: ReadonlySet<string> = new Set([
+  "access_token",
+  "refresh_token",
+  "id_token",
+  "auth",
+  "authorization",
+  "bearer",
+  "password",
+  "passwd",
+  "pwd",
+  "secret",
+  "client_secret",
+  "api-key",
+  "x-api-key",
+  "awsaccesskeyid",
+  "googleaccessid",
+]);
+/** Signed storage links (S3, GCS) carry their credentials in these families. */
+const SECRET_QUERY_PREFIXES = ["x-amz-", "x-goog-"];
+
+export function isSecretQueryName(name: string): boolean {
+  const key = name.toLowerCase();
+  return VOLATILE_QUERY_KEYS.has(key) || SECRET_QUERY_KEYS.has(key) || SECRET_QUERY_PREFIXES.some((p) => key.startsWith(p));
+}
+
 /** True when a listed URL carries no user name, password, key or signature, so it can be printed as it is. */
 export function isPlainListingUrl(raw: string): boolean {
   if (!URL.canParse(raw)) return false;
   const u = new URL(raw);
-  return !u.username && !u.password && ![...u.searchParams.keys()].some((k) => VOLATILE_QUERY_KEYS.has(k.toLowerCase()));
+  return !u.username && !u.password && ![...u.searchParams.keys()].some(isSecretQueryName);
 }

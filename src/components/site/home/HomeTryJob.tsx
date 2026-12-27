@@ -9,7 +9,7 @@ import { PaymentGate, StampSeal, toneClass, type GateTone } from "@/components/s
 import { LP_FLOW, LP_FLOW_SCOPE } from "@/lib/home/lp-copy";
 import { WORKBENCH_ASK, type WorkbenchAsk } from "@/lib/home/lp-events";
 import { HOME_TRY_LINE } from "@/lib/og/home-copy";
-import { shortReason } from "@/lib/home/short-reason";
+import { OWN_LIST_LINE, shortReason } from "@/lib/home/short-reason";
 import { searchText, urlOf } from "@/lib/home/typed-url";
 import { buyPrompt } from "@/lib/home/buy-prompt";
 import { CopyPromptButton } from "@/components/site/home/CopyPromptButton";
@@ -109,16 +109,10 @@ function recordHref(url: string | null | undefined): string | null {
   }
 }
 
-function httpsWithoutUserinfo(raw: string): string | null {
-  try {
-    const u = new URL(raw);
-    if (u.protocol !== "https:") return null;
-    u.username = "";
-    u.password = "";
-    return u.href;
-  } catch {
-    return null;
-  }
+/** A listed URL as it is shown and checked: https, without a user name, a password or a key. */
+function listedUrl(raw: string): string | null {
+  const u = urlOf(raw);
+  return u?.protocol === "https:" ? u.href : null;
 }
 
 function looksLikeUserinfoUrl(raw: string): boolean {
@@ -143,6 +137,12 @@ const FALLBACK: Partial<Record<GateTone, string>> = {
 
 /** The search result the server read before the visitor asked for anything. */
 export type FirstAnswer = { shown: Shown; caption: string };
+
+/** The method a row of the public record was asked with. The API reads GET when the address names none. */
+function methodAsked(path: string): string | null {
+  const u = new URL(path, "https://vet402.com");
+  return u.pathname === "/api/v1/check" ? (u.searchParams.get("method") ?? "GET").toUpperCase() : null;
+}
 
 /** An answer without one of the three verdicts is not the same as a seller vet402 has never seen. */
 function noVerdictLine(check: Check): string {
@@ -177,11 +177,13 @@ export function HomeTryJob({
   const asked = useRef<WorkbenchAsk | null>(null);
   /** What is being asked right now. The same press again would spend another free check for the same answer. */
   const busy = useRef<string | null>(null);
+  /** The limit chosen now, for the listener that was set up once. */
+  const limitNow = useRef(limit);
   /** True once the visitor types or presses. A job in the address must not replace their own search. */
   const acted = useRef(false);
 
   async function checkUrl(url: string, method: string | undefined, signal: AbortSignal): Promise<Check | null> {
-    const checkTarget = httpsWithoutUserinfo(url);
+    const checkTarget = listedUrl(url);
     if (!checkTarget) return null;
     const q = `url=${encodeURIComponent(checkTarget)}${method ? `&method=${encodeURIComponent(method)}` : ""}`;
     return (await readJson<Check>(`/api/v1/check?${q}`, signal)).body;
@@ -206,7 +208,7 @@ export function HomeTryJob({
     }
     let first: Shown | null = null;
     for (const alt of list.slice(0, MAX_CHECKS)) {
-      const safeUrl = httpsWithoutUserinfo(alt.url);
+      const safeUrl = listedUrl(alt.url);
       let check: Check | null;
       try {
         check = await checkUrl(alt.url, alt.call_with?.method, signal);
@@ -227,7 +229,7 @@ export function HomeTryJob({
     const picked = first;
     const others = list
       .flatMap((a) => {
-        const safeUrl = httpsWithoutUserinfo(a.url);
+        const safeUrl = listedUrl(a.url);
         if (!safeUrl || safeUrl === picked.url) return [];
         return [{ ...a, url: safeUrl }];
       })
@@ -307,7 +309,7 @@ export function HomeTryJob({
       try {
         if (!path.startsWith("/api/v1/")) throw new Stop(UNREADABLE, "other");
         const check = (await readJson<Check>(path, ac.signal)).body;
-        next = check ? { at: "found", shown: { url: subject, priceUsd: null, check, method: null, maxUsd: "0.05" }, others: [] } : { at: "message", text: UNREADABLE };
+        next = check ? { at: "found", shown: { url: subject, priceUsd: null, check, method: methodAsked(path), maxUsd: limitNow.current }, others: [] } : { at: "message", text: UNREADABLE };
       } catch (err) {
         next = stopped(err instanceof Stop ? err.message : UNREADABLE);
       } finally {
@@ -327,8 +329,13 @@ export function HomeTryJob({
     // What the server took out of the text must not travel on in the address.
     const q = new URLSearchParams(window.location.search).get("q");
     if (q && q.trim() !== initialNeed) window.history.replaceState(null, "", window.location.pathname);
-    if (!acted.current && initialNeed.trim().length >= 3) void begin.current(initialNeed);
+    if (!acted.current && initialNeed.trim().length >= 3) void begin.current(initialNeed, limitNow.current);
   }, [initialNeed]);
+
+  function chooseLimit(l: string) {
+    limitNow.current = l;
+    setLimit(l);
+  }
 
   function onSubmit(e: FormEvent) {
     e.preventDefault();
@@ -349,7 +356,7 @@ export function HomeTryJob({
   const names = jobsWithin(jobs, limit);
   const offered = state.at === "message" && state.empty ? names.filter((name) => name !== text.trim().toLowerCase()).slice(0, MAX_OFFERED) : [];
   return (
-    <div className={`${s.panel} ${s.try}`} id="lp-check" tabIndex={-1}>
+    <div className={`${s.panel} ${s.try}`} id="lp-check" tabIndex={-1} role="region" aria-label="Seller check">
       <form onSubmit={onSubmit} noValidate role="search">
         <div className={s.tryHead}>
           <label htmlFor="lp-paste-url" className={s.tryLabel}>
@@ -401,7 +408,7 @@ export function HomeTryJob({
           <span className={s.limits} role="group" aria-label="Max">
             <span>Max</span>
             {HOME_LIMITS.map((l) => (
-              <button key={l} type="button" className={s.pillBtn} aria-pressed={limit === l} onClick={() => setLimit(l)}>
+              <button key={l} type="button" className={s.pillBtn} aria-pressed={limit === l} onClick={() => chooseLimit(l)}>
                 ${l}
               </button>
             ))}
@@ -598,7 +605,7 @@ function Card({
           {shown?.check.reasons?.length ? (
             <ul className={s.reasons}>
               {shown.check.reasons.map((x) => (
-                <li key={x.code}>{x.text}</li>
+                <li key={x.code}>{x.code === "operator_blacklist" ? OWN_LIST_LINE : x.text}</li>
               ))}
             </ul>
           ) : null}
