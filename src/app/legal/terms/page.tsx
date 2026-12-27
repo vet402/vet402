@@ -239,7 +239,9 @@ export default async function TermsPage() {
             decision was made by the business you were transacting with, applying its own policy.
             Section 2 puts that responsibility on vet402&apos;s customers in so many words, and vet402 is
             repeating it here so that it is legible to someone who is not vet402&apos;s customer and never
-            agreed to these terms.
+            agreed to these terms. This describes the checks, the records, and the paid calls. It does not
+            describe vet402 Protect, a separate product in which a payment waits in a smart contract until it
+            is released or returned.
           </p>
           <p>
             vet402&apos;s methodology is published at{" "}
@@ -262,8 +264,9 @@ export default async function TermsPage() {
             <span>No third-party beneficiaries, and no duty to non-customers</span>
           </h2>
           <p>
-            These terms are an agreement between vet402 and the customer who holds the API key. Nobody
-            else acquires rights under them. In particular, a person or business that is
+            These terms are an agreement between vet402 and its customer. A customer is the person or
+            business that holds an API key, or that paid vet402 for a seller plan, for Pro, or for a single
+            call, with or without an API key. Nobody else acquires rights under them. In particular, a person or business that is
             <em> scored</em> by vet402, or that is on the other side of a transaction where
             vet402&apos;s customer used vet402, is not a party to this agreement and is not an intended third-party
             beneficiary of it. vet402&apos;s customers cannot promise, on vet402&apos;s behalf, that a score is accurate,
@@ -367,7 +370,9 @@ export default async function TermsPage() {
             the greater of (a) the amount you paid vet402 for the service in the twelve months before
             the claim and (b) US$100 (or its equivalent in Japanese yen). On the Free plan (a) is
             zero, so the US$100 floor is what applies. On Pro that ceiling is at most US$588, and on
-            Scale at most US$2,388.
+            Scale at most US$2,388. For a seller plan, and for a single paid call made without an API key,
+            (a) is counted in the same way: what you paid vet402 for that service in the twelve months before
+            the claim.
           </p>
           <p>
             vet402 would rather state that plainly than bury it. vet402 is run by one person and priced
@@ -653,6 +658,23 @@ export default async function TermsPage() {
             remove it, you will do so within 5 business days. Continuing to display a badge after
             the permission behind it has ended is use of vet402&apos;s mark without a license, and section
             10 applies to claims that arise from a badge displayed in breach of this section.
+          </p>
+        </section>
+
+        <section id="seller-plan-pro-usdc" className="scroll-mt-24 space-y-2">
+          <h2 className="sec-head">Seller plan and Pro paid in USDC</h2>
+          <p>
+            Each payment buys one block of 30 days for one host or one Pro key. They do not renew by
+            themselves. What each one includes, its price, payment, when each block starts and refunds are on
+            the{" "}
+            <a className="doc-link" href="/legal/notice#commercial-transactions">
+              Legal Notice
+            </a>
+            . Buying a seller plan does not buy a verdict: the{" "}
+            <a className="doc-link" href="/integrity#no-paid-results">
+              Integrity Terms
+            </a>{" "}
+            apply to every host in the same way.
           </p>
         </section>
 
