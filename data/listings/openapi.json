@@ -7344,7 +7344,7 @@
     },
     "/api/v1/after-pay": {
       "post": {
-        "description": "Keyless. No wallet. The body is network plus transaction, or\npaymentResponse, with optional url (the https URL that was paid),\nmethod and payer (the wallet that paid). vet402 reads the\ntransaction with the same chain reader as /api/v1/payment-proof,\ncompares the chain, asset and recipient with each payTo its catalog\nlists for that URL and method (each listing row, one per chain, and\neach entry of its accepts). It is a match when one of them fits and\na mismatch when no recipient fits. When the recipient fits but the\nasset differs from the listing, or is written differently, the\nstatus is payee_match_asset_unverified and it is not a refund\nground. Without url it reads the listing its\nsettlement index ties to the transaction, or the listings that name\nthe recipient. It reads the delivery feed row of that listing the\nsame way /api/v1/delivery/sellers.json filters by network (the\nchain of the listing or a chain vet402 paid it on in the window), and adds\nthe counts of its own paid requests to that listing in the last 30\ndays. The feed covers listings that are active in the catalog.\ndelivery.counts_scope is paid_chain when those counts are from the\npaid chain alone and all_chains when they are counted on any chain.\ndelivery.purchase_networks lists the chains those counts cover.\nOn sellers.json the network field is the chain vet402 paid on that row.\nrefund_basis\ncarries grounds and an English summary the payer can send the\nseller. vet402 does not see the response the payer received.\n20 requests a minute per IP, shared with the MCP tool\ncheck_after_payment. This route does not pay and does not sign.\n",
+        "description": "Keyless. No wallet. The body is network plus transaction, or\npaymentResponse, with optional url (the https URL that was paid),\nmethod and payer (the wallet that paid). vet402 reads the\ntransaction with the same chain reader as /api/v1/payment-proof,\ncompares the chain, asset and recipient with each payTo its catalog\nlists for that URL and method (each listing row, one per chain, and\neach entry of its accepts). It is a match when one of them fits and\na mismatch when no recipient fits. When the recipient fits but the\nasset differs from the listing, or is written differently, the\nstatus is payee_match_asset_unverified and it is not a refund\nground.\nWhen the transaction pays more than one recipient,\npayment.ambiguous is true, payee.status is not_checked and no\nrecipient is compared. When the recipient is not in the current\nlisting but purchases vet402 made of that listing settled to it\non that chain, the status is past_payee_match,\npayee.past_payments counts them, and it is not a refund ground.\npayment.status not_found means not found yet, so check again\nlater.\nWithout url it reads the listing its\nsettlement index ties to the transaction, or the listings that name\nthe recipient. It reads the delivery feed row of that listing the\nsame way /api/v1/delivery/sellers.json filters by network (the\nchain of the listing or a chain vet402 paid it on in the window), and adds\nthe counts of its own paid requests to that listing in the last 30\ndays. The feed covers listings that are active in the catalog.\ndelivery.counts_scope is paid_chain when those counts are from the\npaid chain alone and all_chains when they are counted on any chain.\ndelivery.purchase_networks lists the chains those counts cover.\nOn sellers.json the network field is the chain vet402 paid on that row.\nrefund_basis\ncarries grounds and an English summary the payer can send the\nseller. vet402 does not see the response the payer received.\n20 requests a minute per IP, shared with the MCP tool\ncheck_after_payment. This route does not pay and does not sign.\n",
         "operationId": "checkAfterPayment",
         "requestBody": {
           "content": {
@@ -7475,10 +7475,25 @@
                           "nullable": true,
                           "type": "string"
                         },
+                        "past_payments": {
+                          "description": "Set with past_payee_match. The settled purchases vet402 made of this listing to this recipient on this chain.",
+                          "nullable": true,
+                          "properties": {
+                            "last_settled_at": {
+                              "nullable": true,
+                              "type": "string"
+                            },
+                            "settled_payments": {
+                              "type": "integer"
+                            }
+                          },
+                          "type": "object"
+                        },
                         "status": {
                           "enum": [
                             "match",
                             "payee_match_asset_unverified",
+                            "past_payee_match",
                             "mismatch",
                             "no_listing",
                             "no_declaration",
@@ -7654,6 +7669,9 @@
                     },
                     "payment": {
                       "properties": {
+                        "ambiguous": {
+                          "type": "boolean"
+                        },
                         "amount": {
                           "nullable": true,
                           "type": "string"
@@ -7661,6 +7679,12 @@
                         "asset": {
                           "nullable": true,
                           "type": "string"
+                        },
+                        "assets_read": {
+                          "items": {
+                            "type": "string"
+                          },
+                          "type": "array"
                         },
                         "block": {
                           "nullable": true,
@@ -7676,6 +7700,10 @@
                         "payer": {
                           "nullable": true,
                           "type": "string"
+                        },
+                        "payer_found": {
+                          "nullable": true,
+                          "type": "boolean"
                         },
                         "status": {
                           "type": "string"
@@ -16150,7 +16178,7 @@
     },
     "/api/v1/payment-proof": {
       "post": {
-        "description": "Keyless read of one payment receipt. No wallet. The body is\npaymentResponse (the seller PAYMENT-RESPONSE header, base64 JSON)\nor network plus transaction. vet402 reads the transaction on Base,\nCelo, Arbitrum One, Avalanche C-Chain, BNB Chain, Solana, Arc,\nTempo, XRPL and Stellar, the chains it reads again after a purchase.\nThe answer carries found, network, tx, block, from, to, asset,\namount in atomic units, status, explorer and as_of. status is\nconfirmed, failed, not_found or unsupported_network. A chain outside\nthat set comes back as unsupported_network. 20 requests a minute\nper IP. The chain read stops at 8 seconds. This route does not pay\nand does not sign.\n",
+        "description": "Keyless read of one payment receipt. No wallet. The body is\npaymentResponse (the seller PAYMENT-RESPONSE header, base64 JSON)\nor network plus transaction. vet402 reads the transaction on Base,\nCelo, Arbitrum One, Avalanche C-Chain, BNB Chain, Solana, Arc,\nTempo, XRPL and Stellar, the chains it reads again after a purchase.\nThe answer carries found, network, tx, block, from, to, asset,\namount in atomic units, status, explorer and as_of. status is\nconfirmed, failed, not_found or unsupported_network. A chain outside\nthat set comes back as unsupported_network. On an EVM chain it\nreads transfers of USDC and EURC where vet402 accepts them, and\nUSD1 on BNB Chain. assets_read names the assets read on that\nchain. ambiguous is true when the transfers pay more than one\nrecipient, and to is then the largest one or null. payer_found\nis false when readable transfers exist and none comes from the\npayer, and null when vet402 cannot tell. not_found means not\nfound yet, so check again later.\n20 requests a minute per IP. The chain read stops at 8 seconds. This route does not pay\nand does not sign.\n",
         "operationId": "readPaymentProof",
         "requestBody": {
           "content": {
@@ -16182,6 +16210,10 @@
               "application/json": {
                 "schema": {
                   "properties": {
+                    "ambiguous": {
+                      "description": "The transfers read pay more than one recipient.",
+                      "type": "boolean"
+                    },
                     "amount": {
                       "description": "Atomic units.",
                       "nullable": true,
@@ -16194,6 +16226,13 @@
                     "asset": {
                       "nullable": true,
                       "type": "string"
+                    },
+                    "assets_read": {
+                      "description": "Names of the assets whose transfers vet402 reads on this chain.",
+                      "items": {
+                        "type": "string"
+                      },
+                      "type": "array"
                     },
                     "block": {
                       "nullable": true,
@@ -16212,6 +16251,11 @@
                     },
                     "network": {
                       "type": "string"
+                    },
+                    "payer_found": {
+                      "description": "Whether a transfer from the payer was read. null when no payer was given or vet402 cannot tell.",
+                      "nullable": true,
+                      "type": "boolean"
                     },
                     "status": {
                       "enum": [
@@ -16572,7 +16616,7 @@
     },
     "/api/v1/price-reference": {
       "get": {
-        "description": "Behind PRICE_REFERENCE_ENABLED. Default off. While the flag is off the path answers 404 like an unknown API route.\nKey-less read of price_reference.v1 for one of the 16 capability use_bucket values.\nAggregates active listings and vet402 L1 settled purchases in the last 30 days.\nWhen listings_n is below 3 or distinct_settled_30d is below 10, status is insufficient_sample\nand price_usd, effective_price_median_usd, and delivered_per_dollar are null.\nWhen settled purchases exist, status stays insufficient_sample unless at least 1 listing has a USD-readable price and USD-settled endpoints are at least 10.\ndelivered_rate_30d, effective_price_median_usd, and delivered_per_dollar stay null unless at least 10 settled USD purchases in the bucket have payload_non_empty recorded (unknown payload rows are excluded from the rate).\nMCP get_price_reference is listed only when PRICE_REFERENCE_ENABLED is on and returns the same JSON shape.\n",
+        "description": "Behind PRICE_REFERENCE_ENABLED. Default off. While the flag is off the path answers 404 like an unknown API route.\nKey-less read of price_reference.v1 for one of the 16 capability use_bucket values.\nAggregates active listings and vet402 L1 settled purchases in the last 30 days.\nWhen listings_n is below 3 or distinct_settled_30d is below 10, status is insufficient_sample\nand price_usd, effective_price_median_usd, and delivered_per_dollar are null.\nWhen settled purchases exist, status stays insufficient_sample unless at least 1 listing has a USD-readable price and USD-settled endpoints are at least 10.\ndelivered_rate_30d, effective_price_median_usd, and delivered_per_dollar stay null unless at least 10 settled USD purchases in the bucket have payload_non_empty recorded (rows with an unknown payload, a 202 whose result vet402 has not seen and a paid 4xx are excluded from the rate, and a 202 whose result vet402 fetched later counts as delivered).\nMCP get_price_reference is listed only when PRICE_REFERENCE_ENABLED is on and returns the same JSON shape.\n",
         "operationId": "getPriceReference",
         "parameters": [
           {
@@ -18034,7 +18078,7 @@
     },
     "/api/v1/resources/{resourceId}/decision": {
       "get": {
-        "description": "When VET402_RECEIPT_SIGNER_KEY is set, the body also carries receipt.\nPOST /api/v1/receipts/verify checks that signature with no API key.\nWhen the variable is unset, receipt is omitted and the rest of the body stays as it is.\nProduct spec §8.3 / §9.1. `role=payer` (default) answers \"what did\"\nvet402 record when it paid this URL in the last 30 days?\" from L0\nliveness, L1 settle-through and L2 conformance. An ALLOW can carry\n`l2_undeclared`: the listing declared no output to compare with.\n`role=payee` answers \"should this\nseller serve this payer?\" and requires `payer`. The response carries\n`facts` and `recommendation` together. The transitional 0–100 `score`\nis left out unless `include_score=1` (since 2026-09-29.3); when\nreturned it carries `superseded_by: \"recommendation\"` and is not the\nbasis of the recommendation. Every reason code is listed in\n`DecisionReasonCode` and in the table at /docs/api#reason-codes.\n`caller_dialect` (v1|v2) lets the engine WARN on a wall that speaks a\ndifferent x402 dialect than your client. `allow_without_l1=true` is\nthe operator's explicit opt-in to ALLOW a resource vet402 has not yet\npurchased from, or whose last delivery is older than 30 days. Send `Idempotency-Key` to retry without spending a\nsecond rate-limit unit. 1 unit per call.\nKey-less reads (AQ-053, 2026-09-07): with no `Authorization` header\nthe same body is returned under a per-IP window of 60/min\n(since 2026-11-15, 10/min before). Without a key the transitional\n`score` is not read, so `include_score=1` returns `score: null`\n(since 2026-11-15). The recommendation does not use it.\n(`rate_limited` on 429, `RateLimit-*` headers on the wire);\n`Idempotency-Key` and customer allow/block lists apply only to keyed\ncalls. A present-but-invalid key is still 401, never anonymous.\n`DECISION_KEYLESS_READ=0` restores key-only access.\nWithout an API key, the first 100 calls per IP each UTC day are free, counted together with\n`GET /api/v1/check` (and the /check page), `GET /api/v1/decision` and the MCP tools except check_x402_seller.\nAfter that the call answers 402 `keyless_daily_limit`, or 429 when no payment rail is configured, for a resource vet402 has a verdict for.\nA resource with no verdict still gets the free answer with `get_key_url`, and no payment is asked.\nCaller policy (2026-09-07, role=payer only): send `amount_usd` (what the\n402 asks), `max_per_tx_usd` (your ceiling, default 1) and/or\n`min_l1_deliveries` (floor on vet402's delivered L1 purchases) and/or\n`require_vet402_allow` (default `true`, the SDK's `requireVet402Allow`)\nand the same document gains `caller_policy` — the caller's own rule\napplied server-side, in the SDK's words (`price_above_ceiling`,\n`evidence_unavailable`, `payee_recommendation_block`,\n`payee_recommendation_not_allow`, `insufficient_delivery_evidence`).\nWith `require_vet402_allow=true` a WARN refuses with\n`payee_recommendation_not_allow`, exactly as the SDK's default does;\n`false` waives the WARN and needs `min_l1_deliveries` ≥ 1 or the call\nis 400 `invalid_policy` (waive the verdict, put a floor in its place).\nIt sits beside `recommendation` and never rewrites it; BLOCK and\ndegraded are never lifted by a floor or a waiver; without these queries\nthe body is byte-identical to before. A bad value is 400 with the SDK's\nown word (`invalid_amount_usd`, `invalid_policy`,\n`invalid_evidence_policy`); a policy query with role=payee is 400\n`invalid_policy`. An unknown resource stays 404 (the SDK judges those\nfrom the 402's payTo and the payee score).\n",
+        "description": "When VET402_RECEIPT_SIGNER_KEY is set, the body also carries receipt.\nPOST /api/v1/receipts/verify checks that signature with no API key.\nWhen the variable is unset, receipt is omitted and the rest of the body stays as it is.\nProduct spec §8.3 / §9.1. `role=payer` (default) answers \"what did\"\nvet402 record when it paid this URL in the last 30 days?\" from L0\nliveness, L1 settle-through and L2 conformance. An ALLOW can carry\n`l2_undeclared`: the listing declared no output to compare with.\n`role=payee` answers \"should this\nseller serve this payer?\" and requires `payer`. The response carries\n`facts` and `recommendation` together. The transitional 0–100 `score`\nis left out unless `include_score=1` (since 2026-09-29.3); when\nreturned it carries `superseded_by: \"recommendation\"` and is not the\nbasis of the recommendation. Every reason code is listed in\n`DecisionReasonCode` and in the table at /docs/api#reason-codes.\n`caller_dialect` (v1|v2) lets the engine WARN on a wall that speaks a\ndifferent x402 dialect than your client. `allow_without_l1=true` is\nthe operator's explicit opt-in to ALLOW a resource vet402 has not yet\npurchased from, or whose last delivery is older than 30 days. Send `Idempotency-Key` to retry without spending a\nsecond rate-limit unit.\nA retry returns the saved answer when it names the same\narguments and the allow and block lists still give the same\nresult. Otherwise the decision is computed again. Answers to\nkeyed calls carry `Cache-Control: private, no-store`.\n1 unit per call.\nKey-less reads (AQ-053, 2026-09-07): with no `Authorization` header\nthe same body is returned under a per-IP window of 60/min\n(since 2026-11-15, 10/min before). Without a key the transitional\n`score` is not read, so `include_score=1` returns `score: null`\n(since 2026-11-15). The recommendation does not use it.\n(`rate_limited` on 429, `RateLimit-*` headers on the wire);\n`Idempotency-Key` and customer allow/block lists apply only to keyed\ncalls. A present-but-invalid key is still 401, never anonymous.\n`DECISION_KEYLESS_READ=0` restores key-only access.\nWithout an API key, the first 100 calls per IP each UTC day are free, counted together with\n`GET /api/v1/check` (and the /check page), `GET /api/v1/decision` and the MCP tools except check_x402_seller.\nAfter that the call answers 402 `keyless_daily_limit`, or 429 when no payment rail is configured, for a resource vet402 has a verdict for.\nA resource with no verdict still gets the free answer with `get_key_url`, and no payment is asked.\nCaller policy (2026-09-07, role=payer only): send `amount_usd` (what the\n402 asks), `max_per_tx_usd` (your ceiling, default 1) and/or\n`min_l1_deliveries` (floor on vet402's delivered L1 purchases) and/or\n`require_vet402_allow` (default `true`, the SDK's `requireVet402Allow`)\nand the same document gains `caller_policy` — the caller's own rule\napplied server-side, in the SDK's words (`price_above_ceiling`,\n`evidence_unavailable`, `payee_recommendation_block`,\n`payee_recommendation_not_allow`, `insufficient_delivery_evidence`).\nWith `require_vet402_allow=true` a WARN refuses with\n`payee_recommendation_not_allow`, exactly as the SDK's default does;\n`false` waives the WARN and needs `min_l1_deliveries` ≥ 1 or the call\nis 400 `invalid_policy` (waive the verdict, put a floor in its place).\nIt sits beside `recommendation` and never rewrites it; BLOCK and\ndegraded are never lifted by a floor or a waiver; without these queries\nthe body is byte-identical to before. A bad value is 400 with the SDK's\nown word (`invalid_amount_usd`, `invalid_policy`,\n`invalid_evidence_policy`); a policy query with role=payee is 400\n`invalid_policy`. An unknown resource stays 404 (the SDK judges those\nfrom the 402's payTo and the payee score).\n",
         "operationId": "getResourceDecision",
         "parameters": [
           {

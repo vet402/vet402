@@ -7,6 +7,7 @@ import { isValidAddress } from "@/lib/chain/client";
 import { addCustomerListEntry, removeGlobalBlacklistEntry } from "@/lib/db/customer-lists";
 import { invalidateScoreCacheForListChange } from "@/lib/scoring/cache-invalidation";
 import { exportDisallowedMethodHandlers } from "@/lib/api/method-not-allowed";
+import { logServerErrorSafe } from "@/lib/util/log-safe";
 import { recordAdminAction } from "@/lib/admin/admin-actions";
 
 const bodySchema = z.object({
@@ -74,13 +75,22 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ error: "invalid_request" }, { status: 400 });
   }
 
-  const entry = await addCustomerListEntry({
-    apiKeyId: null,
-    wallet: parsed.data.wallet,
-    listType: "blacklist",
-    global: true,
-    reason: parsed.data.reason,
-  });
+  let entry: Awaited<ReturnType<typeof addCustomerListEntry>>;
+  try {
+    entry = await addCustomerListEntry({
+      apiKeyId: null,
+      wallet: parsed.data.wallet,
+      listType: "blacklist",
+      global: true,
+      reason: parsed.data.reason,
+    });
+  } catch (error) {
+    logServerErrorSafe("admin.global_lists.add", error);
+    return NextResponse.json(
+      { error: "list_entry_not_saved", message: "The entry or its public log line was not saved. Send the same request again." },
+      { status: 503, headers: { "Retry-After": "30" } },
+    );
+  }
 
   await invalidateScoreCacheForListChange(parsed.data.wallet);
 

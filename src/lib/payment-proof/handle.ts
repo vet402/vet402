@@ -9,6 +9,7 @@ import {
 import { publicRateLimit, type PublicGate } from "@/lib/api/public-route";
 import { explorerTxUrl } from "@/lib/observatory/chains";
 import {
+  assetsReadOn,
   classifyPaymentNetwork,
   isReadableTx,
   readPaymentOnChain,
@@ -41,6 +42,12 @@ export type PaymentProof = {
   status: PaymentProofStatus;
   explorer: string | null;
   as_of: string;
+  /** その網で送金を読む資産の名前。読まない資産の送金は答えに出ない。 */
+  assets_read?: string[];
+  /** 宛先の違う送金が 2 つ以上あり、どれが支払いか決まらない。to は一番大きい送金の宛先（Solana では null のこともある）。 */
+  ambiguous?: boolean;
+  /** payer から出た送金を読めたか。null = payer なし、または言えない。 */
+  payer_found?: boolean | null;
 };
 
 export type PaymentProofDeps = {
@@ -138,10 +145,13 @@ async function buildProof(input: ParsedPayment, deps: PaymentProofDeps | undefin
       status: "unsupported_network",
       explorer: null,
       as_of: asOf,
+      assets_read: [],
     });
   }
   if (!isReadableTx(input.transaction, classified.network)) throw new ProofInputError("invalid_transaction");
-  const read = await readPaymentOnChain(classified.network, input.transaction.trim(), input.payer, deps?.readers);
+  const read = await readPaymentOnChain(classified.network, input.transaction.trim(), input.payer, deps?.readers, {
+    allAcceptedAssets: true,
+  });
   if (read.state === "unavailable") throw new Error("payment_proof_unavailable");
   const status: PaymentProofStatus = read.state;
   return proof({
@@ -156,6 +166,9 @@ async function buildProof(input: ParsedPayment, deps: PaymentProofDeps | undefin
     status,
     explorer: explorerTxUrl(classified.network.caip, input.transaction.trim()),
     as_of: asOf,
+    assets_read: assetsReadOn(classified.network),
+    ambiguous: read.recipientUndecided === true,
+    payer_found: read.payerFound ?? null,
   });
 }
 
@@ -172,6 +185,9 @@ function proof(value: PaymentProof): PaymentProof {
     status: value.status,
     explorer: value.explorer,
     as_of: value.as_of,
+    assets_read: value.assets_read ?? [],
+    ambiguous: value.ambiguous ?? false,
+    payer_found: value.payer_found ?? null,
   };
 }
 

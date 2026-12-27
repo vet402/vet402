@@ -1,0 +1,11 @@
+## 2026-12-28 払った後の照合・名簿の保存・判定の再送・価格の参照
+
+- `POST /api/v1/payment-proof` and `POST /api/v1/after-pay` read transfers of each stablecoin vet402 accepts on an EVM chain (`payableAssetsOnNetwork` in `src/lib/find/pay-with.ts`, for example USDC and EURC on Base). `assets_read` names them, `ambiguous` says the transfers pay more than one recipient, and `payer_found` says whether a transfer from the payer was read. The refund-basis payment carries the same three fields.
+- The wider read is opt-in (`allAcceptedAssets` in `src/lib/payment-proof/chain.ts`). The ERC-8004 check and the safepay reports keep reading the one settlement asset of the chain.
+- When a transaction pays more than one recipient, `payee.status` is `not_checked` and the summary carries no ground and no request.
+- `payee.status` can be `past_payee_match`: the current listing names another recipient, and purchases vet402 made of that listing settled to this one on the same chain (`pastPayees` in `src/lib/after-pay/deps.ts`, public rows with a verified settlement). `payee.past_payments` counts them. It is not a refund ground.
+- `payer_not_in_transaction` is a ground when readable transfers exist and none comes from the payer. `not_found` reads as not found yet, check again later.
+- Adding a list entry is one SQL statement. If it cannot be saved the earlier entry stays and the dashboard route and the admin global list answer 503 `list_entry_not_saved`. 409 `duplicate_list_entry` is for a unique index conflict. CSV import adds `not_saved` and `not_saved_lines`, and those lines are also in `skipped_lines` as before.
+- The decision `Idempotency-Key` covers `allow_without_l1` and `caller_dialect`. A saved answer is returned when the caller's list and the global list still give the same result, otherwise the decision is computed again. If the lists cannot be read the answer is 503. Keyed answers carry `Cache-Control: private, no-store`.
+- `delivered_rate_30d` in the price reference uses the predicates of `src/lib/observatory/delivery.ts`: a 202 whose result was fetched later counts as delivered, and a 202 with no result seen yet, a paid request with no HTTP answer and a paid 4xx stay out of the rate.
+- No schema change. `packages/sdk` types do not name the new fields and the new status yet.

@@ -10,10 +10,13 @@ import { bazaarCatalogProbeMethod, bazaarDeliveryFieldFromFeedRow } from "@/lib/
 import { getDeliveryFeedSnapshotCached } from "@/lib/delivery/sellers-feed-cache";
 import { rowMatchesNetwork, type DeliveryFeedRow } from "@/lib/delivery/sellers-feed";
 import { canonicalUrl, resourceId as toResourceId } from "@/lib/ids/canonical";
+import { publicPurchaseVisible } from "@/lib/observatory/blind";
+import { networkFilterIds } from "@/lib/observatory/chains";
+import { uuidArray } from "@/lib/find/pay-with";
 import { readPaymentProof } from "@/lib/payment-proof/handle";
 import { resolve, type EndpointRef } from "@/lib/resolve/lookup";
 import { rowsOf } from "@/lib/settlements/upsert";
-import { declaredFromAccept, sameNetwork, type AfterPayCandidate, type AfterPayDeliveryQuery, type AfterPayDeps } from "./check";
+import { declaredFromAccept, sameNetwork, type AfterPayCandidate, type AfterPayDeliveryQuery, type AfterPayDeps, type PastPayee } from "./check";
 
 const ROWS_MAX = 50;
 
@@ -98,6 +101,34 @@ async function listingsByPayee(payeeId: string): Promise<AfterPayCandidate[]> {
 }
 
 /**
+ * この出品（掲載の行）へ同じ網で vet402 自身が払い、チェーンで着金を確かめた受取先。
+ * 掲載の履歴は持たないので、受取先が後から替わった支払いの照合に使う。公開してよい行だけ。
+ */
+export async function pastPayees(q: { endpointIds: string[]; network: string }): Promise<PastPayee[]> {
+  const db = getDb();
+  if (!db || q.endpointIds.length === 0) return [];
+  const networks = sql.join(
+    networkFilterIds(q.network).map((id) => sql`${id}`),
+    sql`, `,
+  );
+  return rowsOf<PastPayee>(
+    await timedDbExecute(() =>
+      db.execute(sql`
+        SELECT p.endpoint_id::text AS endpoint_id,
+               CASE WHEN p.pay_to ILIKE '0x%' THEN lower(p.pay_to) ELSE p.pay_to END AS pay_to, count(*)::int AS settled_payments,
+               to_char(max(p.attempted_at) AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') AS last_settled_at
+        FROM x402_l1_purchases p
+        WHERE p.endpoint_id = ANY(${uuidArray(q.endpointIds)})
+          AND p.network IN (${networks})
+          AND p.pay_to IS NOT NULL
+          AND p.status = 'settled' AND p.settlement_verified IS TRUE
+          AND ${sql.raw(publicPurchaseVisible("p"))}
+        GROUP BY 1, 2`),
+    ),
+  );
+}
+
+/**
  * sellers.json と同じ絞り方（rowMatchesNetwork: 行の払ったチェーン）で、同じ URL・method の行を選ぶ。
  * 払ったチェーンが一致する行だけを候補にし、その中で endpointId が一致する行を返す。無ければそのチェーンの先頭。どれも無ければ null。
  */
@@ -124,6 +155,7 @@ export function productionAfterPayDeps(): AfterPayDeps | null {
     listingsByUrl,
     listingsByTx,
     listingsByPayee,
+    pastPayees,
     delivery: async (q) => {
       const snapshot = await getDeliveryFeedSnapshotCached(db);
       const row = pickDeliveryRow(snapshot.rows, q);

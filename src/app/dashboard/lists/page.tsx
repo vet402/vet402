@@ -70,6 +70,8 @@ export default function DashboardListsPage() {
         imported: number;
         skipped: number;
         skipped_lines?: number[];
+        not_saved?: number;
+        not_saved_lines?: number[];
       }>("/api/dashboard/lists", {
         method: "PUT",
         body: JSON.stringify({ csv }),
@@ -85,6 +87,10 @@ export default function DashboardListsPage() {
           ? `Imported ${result.imported}. Skipped ${result.skipped} (already listed or invalid).${lines}`
           : `Imported ${result.imported}.`,
       );
+      if (result.not_saved) {
+        const at = result.not_saved_lines?.length ? ` Lines: ${result.not_saved_lines.join(", ")}.` : "";
+        setError(`Not saved: ${result.not_saved}.${at} Import those lines again.`);
+      }
       setTimeout(() => setImportMessage(null), 6000);
     } catch (err) {
       setError(err instanceof Error ? err.message : "import_failed");

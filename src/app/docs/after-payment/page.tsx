@@ -60,7 +60,11 @@ export default async function AfterPaymentPage() {
             Read <code>payment.status</code>, <code>payee.status</code>, and <code>delivery</code>.{" "}
             <code>match</code> means the recipient fits a payTo the catalog lists for that URL and method.{" "}
             <code>mismatch</code> means no recipient fits. <code>payee_match_asset_unverified</code> means the recipient
-            fits and the asset was not confirmed. That status is not a ground for a refund from vet402.
+            fits and the asset was not confirmed. That status is not a ground for a refund from vet402.{" "}
+            <code>past_payee_match</code> means the current listing names another recipient and purchases
+            vet402 made of that listing settled to this one. When one transaction pays more than one recipient,{" "}
+            <code>payment.ambiguous</code> is true and <code>payee.status</code> is <code>not_checked</code>.{" "}
+            <code>not_found</code> means not found yet, so check again later.
           </li>
           <li>
             <code>refund_basis.summary</code> is an English statement you can send the seller.{" "}

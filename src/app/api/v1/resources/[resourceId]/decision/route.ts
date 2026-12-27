@@ -10,6 +10,7 @@ import {
   ManualListLookupSession,
   decidePayeeWithManualList,
   decidePayerWithManualList,
+  sellerWalletsForManualList,
 } from "@/lib/decision/manual-list-enforce";
 import { decide, presentDecision, type DecisionResult } from "@/lib/decision/decide";
 import type { SellerFacts } from "@/lib/decision/types";
@@ -84,6 +85,8 @@ const IDEMPOTENCY_TTL_MS = 10 * 60_000;
 /**
  * 冪等の材料。network は名乗ったときだけ足す。省略の再送は、network を材料に入れる前に
  * 保存したハッシュのまま 10 分間ヒットする（デプロイを跨いでも二重に枠を使わない）。
+ * allow_without_l1 と caller_dialect も同じく、渡したときだけ名前つきで足す。
+ * 材料に入れない引数: include_score（配る直前に当てる）と url（404 の本文だけに使い、404 は保存しない）。
  */
 export function decisionIdempotencyParts(input: {
   apiKeyId: string;
@@ -92,6 +95,9 @@ export function decisionIdempotencyParts(input: {
   payerId: string | null;
   callerPolicy: CallerPolicyInput | null;
   namedNetwork: string | null;
+  /** 判定を変える引数。既定（false・省略）は材料に足さない。 */
+  allowWithoutL1?: boolean;
+  callerDialect?: string | null;
   idemKey: string;
 }): string[] {
   const parts = [
@@ -102,6 +108,8 @@ export function decisionIdempotencyParts(input: {
     input.callerPolicy ? JSON.stringify(input.callerPolicy) : "-",
   ];
   if (input.namedNetwork) parts.push(input.namedNetwork);
+  if (input.allowWithoutL1) parts.push("allow_without_l1=true");
+  if (input.callerDialect) parts.push(`caller_dialect=${input.callerDialect}`);
   parts.push(input.idemKey.slice(0, 128));
   return parts;
 }
@@ -144,7 +152,10 @@ async function admit(request: NextRequest): Promise<{ ok: true; caller: Caller }
     return { ok: true, caller: { kind: "keyless", headers: gate.headers, bucketKey: gate.bucketKey } };
   }
   const auth = await authorizeApiRequest(request, 1);
-  if (!auth.ok) return { ok: false, error: auth.error };
+  if (!auth.ok) {
+    auth.error.headers.set("Cache-Control", "private, no-store");
+    return { ok: false, error: auth.error };
+  }
   return { ok: true, caller: { kind: "keyed", ctx: auth.ctx } };
 }
 
@@ -153,9 +164,12 @@ function refund(caller: Caller): void {
   else void refundIpRateLimit(caller.bucketKey);
 }
 
-/** 判定応答の Cache-Control は従来どおり付けない（鍵ありと同じ）。枠のヘッダだけ経路ごとに変える。 */
+/** 鍵ありの答えは持ち主の名簿を含むので、共有キャッシュに置かせない。鍵なしの判定応答には Cache-Control を付けない。 */
 function finish(caller: Caller, res: NextResponse): NextResponse {
-  if (caller.kind === "keyed") return withRateLimitHeaders(res, caller.ctx.rateLimit);
+  if (caller.kind === "keyed") {
+    res.headers.set("Cache-Control", "private, no-store");
+    return withRateLimitHeaders(res, caller.ctx.rateLimit);
+  }
   for (const [k, v] of Object.entries(caller.headers)) res.headers.set(k, v);
   return res;
 }
@@ -343,48 +357,48 @@ async function executeResourceDecisionGet(
   if (!networkParsed.ok) return fail(caller, 400, "invalid_network");
 
   const idemKey = request.headers.get("idempotency-key");
+  const idemParts = { resourceId, role: roleRaw, payerId, callerPolicy, allowWithoutL1, callerDialect: dialectRaw };
+  /**
+   * 保存した判定が、いまの名簿（自分の名簿と運営の全体の名簿）でも同じ扱いか。判定の本線と同じ受取先・支払元を見る。
+   * 違えば再送せず計算し直す。名簿か出品を読めなければ投げる（呼び出し側が 503 にする）。
+   */
+  const savedMatchesManualLists = async (saved: DecisionResult): Promise<boolean> => {
+    const loaded = await getResourceWithNetwork(resourceId, networkParsed.pickOpts);
+    if (!loaded) return false;
+    const wallets = sellerWalletsForManualList(loaded.ref, saved);
+    const payerWallet = payerId ? (parsePartyId(payerId)?.address ?? null) : null;
+    if (payerWallet) wallets.push(payerWallet);
+    const listed = await manualListSession.isSellerBlacklisted(apiKeyId, wallets);
+    return listed === saved.reason_codes.includes("operator_blacklist");
+  };
   const idemHash =
     idemKey && apiKeyId
       ? idempotencyKeyHash(
           decisionIdempotencyParts({
+            ...idemParts,
             apiKeyId,
-            resourceId,
-            role: roleRaw,
-            payerId,
-            callerPolicy,
             namedNetwork: networkParsed.pickOpts.network ?? null,
             idemKey,
           }),
         )
       : null;
   if (idemHash && apiKeyId && idemKey) {
-    const saved = await getIdempotentResponse(idemHash);
-    if (saved !== null) {
-      refund(caller);
-      const res = finish(caller, await jsonDecision(saved as DecisionResult));
-      res.headers.set("Idempotent-Replay", "true");
-      return res;
-    }
-    const named = networkParsed.pickOpts.network ?? null;
-    if (named) {
-      const legacyHash = idempotencyKeyHash(
-        decisionIdempotencyParts({
-          apiKeyId,
-          resourceId,
-          role: roleRaw,
-          payerId,
-          callerPolicy,
-          namedNetwork: null,
-          idemKey,
-        }),
-      );
-      const legacy = await getIdempotentResponse(legacyHash);
-      if (legacy !== null && (await savedPrimaryMatchesNamedNetwork(legacy, named))) {
+    try {
+      const named = networkParsed.pickOpts.network ?? null;
+      let saved = await getIdempotentResponse(idemHash);
+      if (saved === null && named) {
+        const legacy = await getIdempotentResponse(idempotencyKeyHash(decisionIdempotencyParts({ ...idemParts, apiKeyId, namedNetwork: null, idemKey })));
+        if (legacy !== null && (await savedPrimaryMatchesNamedNetwork(legacy, named))) saved = legacy;
+      }
+      if (saved !== null && (await savedMatchesManualLists(saved as DecisionResult))) {
+        const res = finish(caller, await jsonDecision(saved as DecisionResult));
         refund(caller);
-        const res = finish(caller, await jsonDecision(legacy as DecisionResult));
         res.headers.set("Idempotent-Replay", "true");
         return res;
       }
+    } catch (error) {
+      logServerErrorSafe("decision.replay", error);
+      return fail(caller, 503, "decision_unavailable");
     }
   }
 

@@ -1,10 +1,12 @@
 // 支払い証明のチェーン読み。購入の照合（verifyL1Settlement）は期待額を要求するので呼ばない。
 // 同じ RPC の作りと、レシート / 残高差分 / Horizon の読み方だけを使い回す。
 // 確定数（32 / 64）は待たない。成功したレシートがあれば confirmed。
+import { BNB_CAIP2 } from "@/lib/chain/bnb";
+import { payableAssetsOnNetwork } from "@/lib/find/pay-with";
 import { canonicalNetworkId } from "@/lib/observatory/chains";
 import { TEMPO_CHAIN_ID, TEMPO_USDC_E } from "@/lib/observatory/mpp-payer";
 import { evmVerifyClientFor, receiptMissing, type EvmVerifyClient } from "@/lib/observatory/settlement-verify";
-import { usdcOwnerDelta, createSolanaVerifyRpc, type SolanaVerifyRpc } from "@/lib/observatory/settlement-verify-solana";
+import { usdcOwnerDelta, createSolanaVerifyRpc, type SolanaTokenBalance, type SolanaVerifyRpc } from "@/lib/observatory/settlement-verify-solana";
 import {
   readStellarSettlementMovement,
   type StellarHorizonReader,
@@ -45,6 +47,21 @@ export type ChainMovement = {
   amount: string | null;
   /** 複数の送金候補があり、宛先・金額・token を fail にできない。 */
   ambiguous?: boolean;
+  /** 読んだ送金の宛先が 2 つ以上あり、どれが支払いの相手か決まらない。同じ宛先への 2 本は決まる。 */
+  recipientUndecided?: boolean;
+  /**
+   * payer を渡したとき: その財布から出た送金を読めたか。true = 読めた / false = 読める送金はあるが、その財布からの物が無い /
+   * null = 言えない（payer なし、読める送金が無い、その財布が読まない資産を動かしている）。
+   */
+  payerFound?: boolean | null;
+};
+
+export type ReadPaymentOptions = {
+  /**
+   * true なら、その網で vet402 が受ける資産（pay-with の表）の送金を全部読み、recipientUndecided と payerFound も返す。
+   * 既定は網ごとの決済資産 1 つで、答えの欄も従来のまま（ERC-8004 の照合と safepay の報告が使う）。
+   */
+  allAcceptedAssets?: boolean;
 };
 
 type Supported =
@@ -84,13 +101,42 @@ export function isReadableTx(tx: string, network: Supported): boolean {
   return isWellFormedSettlementTx(tx, settlementChainOf(network));
 }
 
+/** その網で読む資産の名前。readPaymentOnChain を allAcceptedAssets で呼んだときの範囲。 */
+export function assetsReadOn(network: Supported): string[] {
+  if (network.kind === "tempo") return ["USDC.e"];
+  if (network.kind === "xrpl") return ["XRP", "issued currencies such as RLUSD"];
+  if (network.kind === "stellar") return ["USDC", "other assets moved by payment operations"];
+  const accepted = payableAssetsOnNetwork(network.caip).map((a) => a.symbol as string);
+  return network.caip === BNB_CAIP2 ? ["USD1", ...accepted] : accepted;
+}
+
+function evmAssetsOf(chain: EvmPayChain, options: ReadPaymentOptions | undefined): string[] {
+  if (!options?.allAcceptedAssets) return [chain.usdc];
+  return [chain.usdc, ...payableAssetsOnNetwork(chain.caip2).flatMap((a) => a.ids)];
+}
+
 export async function readPaymentOnChain(
   network: Supported,
   tx: string,
   payer: string | null,
   readers: PaymentProofReaders | undefined,
+  options?: ReadPaymentOptions,
 ): Promise<ChainMovement> {
-  if (network.kind === "evm") return readEvm(network.chain, tx, payer, readers?.evm);
+  const read = await readMovement(network, tx, payer, readers, options);
+  if (options?.allAcceptedAssets) return read;
+  delete read.recipientUndecided;
+  delete read.payerFound;
+  return read;
+}
+
+async function readMovement(
+  network: Supported,
+  tx: string,
+  payer: string | null,
+  readers: PaymentProofReaders | undefined,
+  options: ReadPaymentOptions | undefined,
+): Promise<ChainMovement> {
+  if (network.kind === "evm") return readEvm(network.chain, evmAssetsOf(network.chain, options), tx, payer, readers?.evm);
   if (network.kind === "tempo") return readTempo(tx, payer, readers?.tempo);
   if (network.kind === "solana") return readSolana(network.caip, tx, payer, readers?.solana);
   if (network.kind === "xrpl") return readXrpl(tx, payer, readers?.xrpl);
@@ -132,7 +178,7 @@ function pickLeg(
   legs: Leg[],
   payer: string | null,
   normalize: (s: string) => string,
-): { leg: Leg | null; ambiguous: boolean } {
+): { leg: Leg | null; ambiguous: boolean; candidates: number; recipients: number } {
   const positive = legs.filter((leg) => leg.amount > 0n);
   // Celo で手数料を USDC で払うと、burn（宛先 0x0）と mint（送り元 0x0）が Transfer になる。支払いではない。
   const candidates = positive.filter(
@@ -143,7 +189,19 @@ function pickLeg(
   for (const leg of pool) {
     if (!best || leg.amount > best.amount) best = leg;
   }
-  return { leg: best, ambiguous: pool.length >= 2 };
+  return {
+    leg: best,
+    ambiguous: pool.length >= 2,
+    candidates: candidates.length,
+    recipients: new Set(pool.map((leg) => normalize(leg.to))).size,
+  };
+}
+
+/** payer の送金を読めたか。payer が読まない資産を動かしている取引では、無いと言わない。 */
+function payerFoundOf(payer: string | null, legFound: boolean, readable: number, movedUnread: boolean): boolean | null {
+  if (payer === null) return null;
+  if (legFound) return true;
+  return readable > 0 && !movedUnread ? false : null;
 }
 
 type ReceiptLike = {
@@ -154,7 +212,7 @@ type ReceiptLike = {
 
 async function readEvmLike(
   expectedChainId: number,
-  asset: string,
+  assets: readonly string[],
   topics: readonly string[],
   tx: string,
   payer: string | null,
@@ -178,16 +236,21 @@ async function readEvmLike(
   if (!receipt) return empty("unavailable");
   const block = decimal(receipt.blockNumber);
   if (receipt.status !== "success") return empty("failed", block);
-  const assetLower = asset.toLowerCase();
+  const assetSet = new Set(assets.map((asset) => asset.toLowerCase()));
   const topicSet = new Set(topics.map((topic) => topic.toLowerCase()));
   const legs: Leg[] = [];
+  let payerMovedUnread = false;
   for (const log of receipt.logs ?? []) {
-    if (log.address?.toLowerCase() !== assetLower) continue;
     const topic0 = log.topics?.[0]?.toLowerCase();
     if (!topic0 || !topicSet.has(topic0)) continue;
     const fromTopic = log.topics?.[1];
     const toTopic = log.topics?.[2];
     if (!fromTopic || !toTopic || !log.data) continue;
+    const assetLower = log.address?.toLowerCase();
+    if (!assetLower || !assetSet.has(assetLower)) {
+      if (payer !== null && topicToAddress(fromTopic) === payer.toLowerCase()) payerMovedUnread = true;
+      continue;
+    }
     let amount: bigint;
     try {
       amount = BigInt(log.data);
@@ -197,24 +260,29 @@ async function readEvmLike(
     legs.push({ from: topicToAddress(fromTopic), to: topicToAddress(toTopic), asset: assetLower, amount });
   }
   const picked = pickLeg(legs, payer, (s) => s.toLowerCase());
-  return fromLeg("confirmed", block, picked.leg, picked.ambiguous);
+  return {
+    ...fromLeg("confirmed", block, picked.leg, picked.ambiguous),
+    recipientUndecided: picked.recipients >= 2,
+    payerFound: payerFoundOf(payer, picked.leg !== null, picked.candidates, payerMovedUnread),
+  };
 }
 
 async function readEvm(
   chain: EvmPayChain,
+  assets: readonly string[],
   tx: string,
   payer: string | null,
   reader: PaymentProofReaders["evm"],
 ): Promise<ChainMovement> {
   const client = await callReader(() => (reader ? reader(chain) : evmVerifyClientFor(chain)));
   if (!client) return empty("unavailable");
-  return readEvmLike(chain.chainId, chain.usdc, [TRANSFER_TOPIC], tx, payer, client);
+  return readEvmLike(chain.chainId, assets, [TRANSFER_TOPIC], tx, payer, client);
 }
 
 async function readTempo(tx: string, payer: string | null, reader: PaymentProofReaders["tempo"]): Promise<ChainMovement> {
   const client = await callReader(() => (reader ? reader() : defaultTempoVerifyClient()));
   if (!client) return empty("unavailable");
-  return readEvmLike(TEMPO_CHAIN_ID, TEMPO_USDC_E, [TEMPO_TRANSFER_TOPIC, TEMPO_TRANSFER_WITH_MEMO_TOPIC], tx, payer, client);
+  return readEvmLike(TEMPO_CHAIN_ID, [TEMPO_USDC_E], [TEMPO_TRANSFER_TOPIC, TEMPO_TRANSFER_WITH_MEMO_TOPIC], tx, payer, client);
 }
 
 async function readSolana(
@@ -275,7 +343,8 @@ async function readSolana(
     }
   }
   const sent = pickLeg(legs, payer, (s) => s);
-  if (!sent.leg) return empty("confirmed", block);
+  const payerFound = payerFoundOf(payer, sent.leg !== null, sent.candidates, payer !== null && sentOtherMint(pre, post, payer));
+  if (!sent.leg) return { ...empty("confirmed", block), payerFound };
   // 残高の増減だけでは、送り手も受け手も2人以上の時に誰が誰へ払ったか決まらない。別人への支払いを宛先と言わない。
   const paired = legs.length === 1 || receivers === 1;
   const to = paired && bestReceived && bestReceived.owner !== sent.leg.from ? bestReceived.owner : null;
@@ -287,7 +356,15 @@ async function readSolana(
     asset: SOLANA_USDC_MINT,
     amount: sent.leg.amount.toString(),
     ...(sent.ambiguous ? { ambiguous: true } : {}),
+    recipientUndecided: receivers >= 2,
+    payerFound,
   };
+}
+
+/** その持ち主の USDC 以外の残高が減っているか（読まない資産を動かしたか）。 */
+function sentOtherMint(pre: readonly SolanaTokenBalance[], post: readonly SolanaTokenBalance[], owner: string): boolean {
+  const mints = new Set(pre.filter((row) => row.owner === owner && row.mint !== SOLANA_USDC_MINT).map((row) => row.mint));
+  return [...mints].some((mint) => usdcOwnerDelta(pre, post, owner, mint).sent > 0n);
 }
 
 async function readXrpl(tx: string, payer: string | null, reader: PaymentProofReaders["xrpl"]): Promise<ChainMovement> {
@@ -318,16 +395,17 @@ async function readXrpl(tx: string, payer: string | null, reader: PaymentProofRe
 
   const account = typeof parsed.tx.Account === "string" ? parsed.tx.Account : null;
   const destination = typeof parsed.tx.Destination === "string" ? parsed.tx.Destination : null;
-  if (payer && account !== payer) return empty("confirmed", block);
+  if (payer && account !== payer) return { ...empty("confirmed", block), payerFound: account === null ? null : false };
+  const payerFound = payer ? true : null;
   const delivered = parsed.meta.delivered_amount ?? parsed.meta.DeliveredAmount;
   if (typeof delivered === "string" && /^\d+$/.test(delivered) && account && destination) {
-    return { state: "confirmed", block, from: account, to: destination, asset: "XRP", amount: delivered };
+    return { state: "confirmed", block, from: account, to: destination, asset: "XRP", amount: delivered, payerFound };
   }
   const iou = asRec(delivered);
-  if (!iou || !account || !destination) return empty("confirmed", block);
+  if (!iou || !account || !destination) return { ...empty("confirmed", block), payerFound };
   const currency = typeof iou.currency === "string" ? iou.currency : null;
   const issuer = typeof iou.issuer === "string" ? iou.issuer : null;
-  if (!currency) return empty("confirmed", block);
+  if (!currency) return { ...empty("confirmed", block), payerFound };
   // 発行者が読めない IOU に正規の発行者を補わない（どの資産か決まらないので null）。
   const asset = !issuer ? null : isRlusdAsset(currency) ? `RLUSD:${issuer}` : `${currency}:${issuer}`;
   let amount: string | null = null;
@@ -335,7 +413,7 @@ async function readXrpl(tx: string, payer: string | null, reader: PaymentProofRe
     const units = rlusdToUnitsFloor(iou.value);
     amount = units === null ? null : units.toString();
   }
-  return { state: "confirmed", block, from: account, to: destination, asset, amount };
+  return { state: "confirmed", block, from: account, to: destination, asset, amount, payerFound };
 }
 
 async function readStellar(
@@ -354,6 +432,8 @@ async function readStellar(
       to: read.to,
       asset: read.asset,
       amount: read.amount,
+      recipientUndecided: read.recipientUndecided,
+      payerFound: read.payerFound,
     };
   }
   if (read.state === "failed") return empty("failed", read.block);
