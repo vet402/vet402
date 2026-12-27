@@ -37,12 +37,16 @@ if (!TEST_DB) {
     assert.ok(db);
     const signature = `sig-paynotes-pg3-${randomBytes(4).toString("hex")}`;
     const t0 = Date.now();
-    const requestB64 = Buffer.from(
-      JSON.stringify({ amount: "2000", currency: SOLANA_USDC_MINT, recipient: process.env.PAID_CHECK_SOLANA_RECIPIENT, methodDetails: { supportedModes: ["push"] } }),
-    ).toString("base64url");
-    const expires = new Date(t0 + PAID_CHECK_CHALLENGE_TTL_MS).toISOString();
-    const id = createHmac("sha256", process.env.MPP_SECRET_KEY!).update(["vet402.com", "solana", "charge", requestB64, expires].join("|")).digest("base64url");
-    const header = `Payment ${Buffer.from(JSON.stringify({ challenge: { id, realm: "vet402.com", method: "solana", intent: "charge", request: requestB64, expires }, payload: { type: "signature", signature } })).toString("base64url")}`;
+    const credentialFor = (sig: string) => {
+      const requestB64 = Buffer.from(
+        JSON.stringify({ amount: "2000", currency: SOLANA_USDC_MINT, recipient: process.env.PAID_CHECK_SOLANA_RECIPIENT, methodDetails: { supportedModes: ["push"] } }),
+      ).toString("base64url");
+      const expires = new Date(t0 + PAID_CHECK_CHALLENGE_TTL_MS).toISOString();
+      const id = createHmac("sha256", process.env.MPP_SECRET_KEY!).update(["vet402.com", "solana", "charge", requestB64, expires].join("|")).digest("base64url");
+      const header = `Payment ${Buffer.from(JSON.stringify({ challenge: { id, realm: "vet402.com", method: "solana", intent: "charge", request: requestB64, expires }, payload: { type: "signature", signature: sig } })).toString("base64url")}`;
+      return { signature: sig, header };
+    };
+    const { header } = credentialFor(signature);
     const rpc = {
       getGenesisHash: async () => "x",
       getSignatureStatus: async () => ({ contextSlot: 1, value: { err: null, confirmationStatus: "finalized", slot: 1 } }),
@@ -62,10 +66,8 @@ if (!TEST_DB) {
     };
     const urlA = "https://example.com/a";
     const urlB = "https://example.com/b";
-    let pass = 0;
     const answer = (target: string) =>
       (async () => {
-        pass += 1;
         return new Response(JSON.stringify({ recommendation: "ALLOW", target }), { status: 200 });
       }) as never;
     const deps = {
@@ -92,8 +94,32 @@ if (!TEST_DB) {
     });
     const second = await handlePaidCheck(reqB, { ...deps, handleCheck: answer(urlB) });
     assert.equal(second.status, 200);
-    const rows = rowsOf(await db.execute(sql`SELECT 1 FROM mpp_unused_prepaid WHERE signature = ${signature}`)).length;
-    assert.equal(rows, 0);
-    await db.execute(sql`UPDATE mpp_unused_prepaid SET refunded_at = now() WHERE signature = ${signature}`);
+    const openRows = async (sig: string) => rowsOf(await db.execute(sql`SELECT 1 FROM mpp_unused_prepaid WHERE signature = ${sig} AND refunded_at IS NULL`)).length;
+    const secondBody = await second.json();
+    assert.equal(secondBody.recommendation, "ALLOW");
+    assert.equal(secondBody.prepaid, undefined);
+    assert.equal(await openRows(signature), 0);
+
+    // Refunded: the same payment gives no verdict any more.
+    const refunded = credentialFor(`sig-paynotes-pg3r-${randomBytes(4).toString("hex")}`);
+    const ask = (url: string, authorization: string, from: string) =>
+      new NextRequest(`https://vet402.com/api/v1/paid/check?url=${encodeURIComponent(url)}`, { headers: { authorization, "x-real-ip": from } });
+    await handlePaidCheck(ask(urlA, refunded.header, ip), { ...deps, handleCheck: noVerdict });
+    assert.equal(await openRows(refunded.signature), 1);
+    await db.execute(sql`UPDATE mpp_unused_prepaid SET refunded_at = now() WHERE signature = ${refunded.signature}`);
+    const after = await (await handlePaidCheck(ask(urlB, refunded.header, ip), { ...deps, handleCheck: answer(urlB) })).json();
+    assert.equal(after.recommendation, undefined);
+    assert.equal(after.prepaid?.refund, undefined);
+
+    // At the same time: a verdict and an open refund never both stay.
+    for (let round = 0; round < 10; round += 1) {
+      const both = credentialFor(`sig-paynotes-pg3c-${round}-${randomBytes(4).toString("hex")}`);
+      const bodies = await Promise.all([
+        handlePaidCheck(ask(urlA, both.header, "203.0.113.51"), { ...deps, handleCheck: noVerdict }).then((r) => r.json()),
+        handlePaidCheck(ask(urlB, both.header, "203.0.113.52"), { ...deps, handleCheck: answer(urlB) }).then((r) => r.json()),
+      ]);
+      const verdicts = bodies.filter((x) => x.recommendation === "ALLOW").length;
+      assert.equal(verdicts + (await openRows(both.signature)), 1, JSON.stringify(bodies));
+    }
   });
 }

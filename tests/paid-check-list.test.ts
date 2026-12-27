@@ -320,6 +320,7 @@ test("unreadable already-paid resend is 503 already_paid and does not burn the r
       assert.equal(body.error, "temporarily_unavailable");
       assert.equal(body.charged, false);
       assert.equal(body.already_paid, true);
+      assert.equal(body.message, "Send the same header again in a few seconds. Do not sign a new payment.");
       assert.equal(again.headers.get("Retry-After"), "2");
     }
     const after = await handlePaidCheck(paidReq(sig), {

@@ -285,7 +285,7 @@ function manualListUnavailablePaid(c: Ctx, row: PaymentRow | null): NextResponse
     {
       error: "temporarily_unavailable",
       charged: false,
-      ...(paid ? { already_paid: true } : {}),
+      ...(paid ? { already_paid: true, message: "Send the same header again in a few seconds. Do not sign a new payment." } : {}),
     },
     503,
     c.r.exposeHeaders({ "Retry-After": "2" }),

@@ -3,6 +3,10 @@ import { execSync } from "node:child_process";
 import { readFileSync, writeFileSync } from "node:fs";
 
 const ROOT = new URL("..", import.meta.url).pathname;
+if (!process.env.TEST_DATABASE_URL) {
+  console.error("TEST_DATABASE_URL is required: two of the three checks read a database");
+  process.exit(1);
+}
 const targets = [
   {
     file: "src/lib/paid-check/handler.ts",
@@ -17,7 +21,6 @@ const targets = [
     replace: "// mutation: ensure guard removed",
     test: "env -u DATABASE_URL npx tsx --test --test-force-exit tests/acct-guard.pg.test.ts",
     expectFail: /Missing expected rejection|keyless_wallet_missing|KeylessEnsureRefusedError/,
-    skip: !process.env.TEST_DATABASE_URL,
   },
   {
     file: "src/lib/billing/pro-keyless-directory.ts",
@@ -25,7 +28,6 @@ const targets = [
     replace: "const rebound = null as string | null; await this.accountIdForPayer(payer);",
     test: "env -u DATABASE_URL npx tsx --test --test-force-exit tests/acct-guard.pg.test.ts",
     expectFail: /KeylessEnsureRefusedError|keyless_ensure_refused/,
-    skip: !process.env.TEST_DATABASE_URL,
   },
 ];
 
@@ -39,7 +41,6 @@ function run(cmd) {
 
 let killed = 0;
 for (const t of targets) {
-  if (t.skip) continue;
   const path = `${ROOT}/${t.file}`;
   const orig = readFileSync(path, "utf8");
   if (!orig.includes(t.find)) {
@@ -57,4 +58,4 @@ for (const t of targets) {
   killed += 1;
   console.log(`killed ${t.file}`);
 }
-console.log(`mutations killed ${killed}/${targets.filter((x) => !x.skip).length}`);
+console.log(`mutations killed ${killed}/${targets.length}`);

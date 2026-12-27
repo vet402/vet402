@@ -98,16 +98,17 @@ export async function landedLatePrepaidAnswer(
   kept: KeptPrepaid,
   extraHeaders: Record<string, string>,
 ): Promise<NextResponse> {
-  const refund = refundsOnRequest(kept);
-  const detail =
-    `This transaction landed after its challenge expired, so it returns no answer. This request took no payment. Do not pay again and ${SUPPORT}. ` +
-    `Transaction: ${verified.signature}.`;
+  const lead = "This transaction landed after its challenge expired, so it returns no answer. This request took no payment. Do not pay again";
+  // The refund row could not be written, and the transaction is still free: the same header writes it.
+  const next = kept === "not_recorded" ? "Send the same Authorization header again so that the refund is recorded" : null;
   const body = {
     error: "payment_landed_late",
     charged: false as const,
     already_paid: true,
-    detail,
-    ...(refund ? { prepaid: prepaidField(verified, kept) } : {}),
+    detail: next
+      ? `${lead}. ${next}. If it keeps failing, ${SUPPORT}. Transaction: ${verified.signature}.`
+      : `${lead} and ${SUPPORT}. Transaction: ${verified.signature}.`,
+    ...(kept === "already_used" ? {} : { prepaid: prepaidField(verified, kept) }),
   };
   return NextResponse.json(body, {
     status: 409,

@@ -179,9 +179,17 @@ test("row7 keyless overage unused prepaid adds already_paid and detail", async (
   assert.equal(body.detail, MPP_UNUSED_PREPAID_DETAIL);
 });
 
-test("row9 openapi documents unknown resend without a new signature", () => {
+test("row9 the public documents say what an unknown result and an unanswered payment mean", () => {
   const yaml = readFileSync("docs/openapi.yaml", "utf8");
-  assert.match(yaml, /X-Payment-Status is `settled`.*do not sign a new payment/);
+  const start = yaml.indexOf("operationId: checkX402SellerPaid");
+  const op = yaml.slice(start, yaml.indexOf("\n  /api/", start)).replace(/\s+/g, " ");
+  assert.match(op, /On `unknown`, send the same PAYMENT-SIGNATURE or Authorization again to read the result, and do not sign a new payment until then/);
+  assert.match(op, /stays refundable: the body adds `already_paid: true`, `detail` and `prepaid`/);
+  const listing = readFileSync("data/listings/openapi.json", "utf8");
+  assert.match(listing, /do not sign a new payment until then/);
+  const page = readFileSync("src/lib/docs/api-endpoints-data.tsx", "utf8");
+  assert.match(page, /do not sign a new payment until then/);
+  assert.match(page, /stays refundable: the body carries already_paid, detail and prepaid/);
 });
 
 test("a used transaction that landed late gets no refund offer", async () => {
@@ -191,4 +199,34 @@ test("a used transaction that landed late gets no refund offer", async () => {
   assert.equal("prepaid" in body, false);
   const kept = await (await landedLatePrepaidAnswer(verified, "recorded", {})).json();
   assert.equal(kept.prepaid.refund, "on_request");
+});
+
+test("a late landing whose refund row could not be written asks for the same header", async () => {
+  const verified = { signature: "sig-late-nr", payer: "p", amount: "2000", recipient: RECIPIENT, network: "solana:mainnet" };
+  const body = await (await landedLatePrepaidAnswer(verified, "not_recorded", {})).json();
+  assert.equal(body.already_paid, true);
+  assert.equal(body.prepaid.status, "not_used_retry_same_payment");
+  assert.match(body.detail, /Do not pay again\. Send the same Authorization header again/);
+  assert.match(body.detail, /sig-late-nr/);
+});
+
+test("paid/check push that runs out of time keeps the refund and does not invite a retry", async () => {
+  const sig = `sig-paynotes-slow-${++serial}`;
+  const unused = new Map<string, "open">();
+  let at = Date.now();
+  const req = new NextRequest(`https://vet402.com/api/v1/paid/check?url=${encodeURIComponent(TARGET)}`, {
+    headers: { authorization: await cred(sig), "x-real-ip": IP },
+  });
+  const res = await handlePaidCheck(req, {
+    handleCheck: (async () => {
+      at += 60_000;
+      return new Response(JSON.stringify({ recommendation: "ALLOW", not_in_catalog: false }), { status: 200 });
+    }) as never,
+    ...prepaidDeps(unused, new Set<string>()),
+  }, { nowMs: () => at });
+  const body = await res.json();
+  assert.equal(body.error, "too_slow");
+  assert.equal(body.prepaid.refund, "on_request");
+  assert.equal(res.headers.get("Retry-After"), null);
+  assert.equal(unused.has(sig), true);
 });
