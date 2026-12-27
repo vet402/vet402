@@ -230,7 +230,7 @@ const MUTATIONS = [
     rule: "読めていない分を無いと言わない（S36）",
     file: "src/payment-guard.ts",
     find: "if (oldest === undefined || !beforeSigning(oldest)) return unread;",
-    replace: "if (/* MUTANT */ false && (oldest === undefined || !beforeSigning(oldest))) return unread;",
+    replace: "if (/* MUTANT */ rows.length < 0) return unread;",
   },
   {
     id: "V25G",
