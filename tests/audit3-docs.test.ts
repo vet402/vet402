@@ -11,6 +11,7 @@ import { MCP_DOCS_INTRO } from "@/lib/docs/mcp-page-text";
 import { PAY_FUNCTION } from "@/lib/docs/safe-pay-page-text";
 import { KEYLESS_DAILY_FREE_LIMIT, keylessDailyEnabled } from "@/lib/keyless-daily/config";
 import { AGENT_PAYMENT_SAFETY_PAGE } from "@/lib/x402/agent-payment-safety-sections";
+import type { createFilePaymentJournal, safePay } from "@vet402/sdk";
 import { GET as signupGet } from "@/app/api/signup/route";
 
 function endpointNote(path: string): string {
@@ -36,6 +37,7 @@ test("MCP docs intro: no payment signing; keyless daily cap", () => {
   assert.match(MCP_DOCS_INTRO, /does not sign payments/);
   assert.match(MCP_DOCS_INTRO, new RegExp(String(KEYLESS_DAILY_FREE_LIMIT)));
   assert.match(MCP_DOCS_INTRO, /check_x402_seller/);
+  assert.match(MCP_DOCS_INTRO, /need an API key/);
 });
 
 test("agent-payment-safety record section mentions per-minute and daily cap when enabled", () => {
@@ -43,6 +45,8 @@ test("agent-payment-safety record section mentions per-minute and daily cap when
   assert.match(body, /requests a minute per IP/);
   if (keylessDailyEnabled()) {
     assert.match(body, new RegExp(String(KEYLESS_DAILY_FREE_LIMIT)));
+    assert.match(body, /USDC on Base/);
+    assert.match(body, /asks for an API key/);
   }
 });
 
@@ -59,15 +63,21 @@ test("10/min in docs matches code limits where still 10", () => {
     openapi.indexOf("  /api/v1/resources/{resourceId}/decision:"),
     openapi.indexOf("  /api/v1/census/summary:"),
   );
-  assert.match(decision, /60\/min/);
-  assert.doesNotMatch(decision, /per-IP window of 10\/min[^/]/);
+  assert.match(decision, new RegExp(`${n}/min`));
+  // The history note says what the limit was before 2026-11-15.
+  assert.doesNotMatch(decision, /10\/min(?! before)/);
+  for (const file of ["examples/ethonline-2026-demo/src/render.ts", "examples/ethonline-2026-demo/src/run.ts"]) {
+    const text = readFileSync(file, "utf8");
+    assert.match(text, new RegExp(`keyless: ${n}/min per IP|key-less \\(${n}/min per IP\\)`), file);
+    assert.doesNotMatch(text, /10\/min/, file);
+  }
   const rwa = openapi.slice(
     openapi.indexOf("  /api/v1/rwa/facts/{address}:"),
     openapi.indexOf("  /api/v1/rwa/paid/facts/{address}:"),
   );
   assert.match(rwa, /10\/min/);
   const mcpSetup = readFileSync("docs/mcp-setup.md", "utf8");
-  assert.match(mcpSetup, /60\/min per IP/);
+  assert.match(mcpSetup, new RegExp(`${n}/min per IP`));
   assert.doesNotMatch(mcpSetup, /10\/min per IP/);
 });
 
@@ -76,8 +86,9 @@ test("PENTEST_SCOPE free quota and cron defs match BILLING_PLANS and vercel.json
   assert.match(pentest, new RegExp(`free ${BILLING_PLANS.free.monthlyLimit.toLocaleString("en-US").replace(/,/g, "[, ]?")}`));
   const vercel = JSON.parse(readFileSync("vercel.json", "utf8")) as { crons: { path: string }[] };
   const unique = new Set(vercel.crons.map((c) => c.path));
-  assert.match(pentest, new RegExp(`${unique.size} route`));
-  assert.match(pentest, new RegExp(`${vercel.crons.length} schedule`));
+  assert.match(pentest, new RegExp(`\\b${unique.size} route\\s+handlers\\b`));
+  assert.match(pentest, new RegExp(`\\b${vercel.crons.length} scheduled invocations\\b`));
+  assert.match(pentest, new RegExp(`\\b${vercel.crons.length} schedules\\b`));
 });
 
 test("GET /api/signup lists only the plan signup creates", async () => {
@@ -86,7 +97,15 @@ test("GET /api/signup lists only the plan signup creates", async () => {
   assert.deepEqual((await res.json()).plans, ["free"]);
 });
 
+// The sample's option names are checked against the SDK types by tsc.
+type SafePayOptions = NonNullable<Parameters<typeof safePay>[2]>;
+const sampleOptions = (journal: ReturnType<typeof createFilePaymentJournal>): Pick<SafePayOptions, "idempotencyKey" | "paymentJournal"> => ({
+  idempotencyKey: "job-1",
+  paymentJournal: journal,
+});
+
 test("safe-pay PAY_FUNCTION sample uses idempotencyKey and paymentJournal", () => {
+  assert.equal(typeof sampleOptions, "function");
   assert.match(PAY_FUNCTION, /createFilePaymentJournal/);
   assert.match(PAY_FUNCTION, /idempotencyKey/);
   assert.match(PAY_FUNCTION, /paymentJournal/);
@@ -97,18 +116,22 @@ test("GET /api/v1/check docs: invalid key is keyless for block list; x-vet402-ke
   assert.match(note, /invalid Bearer key is treated as keyless/);
   assert.match(note, /block list does not apply/);
   assert.match(note, /x-vet402-key: invalid/);
+  assert.doesNotMatch(note, /key was ignored/);
+  const openapi = readFileSync("docs/openapi.yaml", "utf8");
+  const from = openapi.indexOf("  /api/v1/check:");
+  const check = openapi.slice(from, openapi.indexOf("\n  /api/", from + 1));
+  assert.match(check, /invalid Bearer key is treated as keyless/);
+  assert.match(check, /block list does not apply/);
+  assert.match(check, /x-vet402-key: invalid/);
 });
 
 test("home inline body links use 44px bodyLink at narrow widths", () => {
   const css = readFileSync("src/app/home-lp.module.css", "utf8");
-  assert.match(css, /\.bodyLink\s*\{[^}]*min-height:\s*44px/);
+  assert.match(css, /\.bodyLink::after,\s*\.statusLink::after\s*\{[^}]*inset:\s*-15px 0/);
   const page = readFileSync("src/app/page.tsx", "utf8");
-  assert.ok(page.includes("Public record") && page.includes("bodyLink"));
-  assert.ok(page.includes("get an email") && page.includes("bodyLink"));
+  for (const words of ["Public record", "CC BY 4\\.0", "get an email"]) assert.match(page, new RegExp(`className=\\{s\\.bodyLink\\}>\\s*${words}`), words);
   const tryJob = readFileSync("src/components/site/home/HomeTryJob.tsx", "utf8");
-  assert.match(tryJob, /See the record/);
-  assert.match(tryJob, /bodyLink/);
-  assert.match(css, /\.statusLink\s*\{[^}]*min-height:\s*44px/);
+  assert.match(tryJob, /className=\{s\.bodyLink\}>\s*See the record/);
 });
 
 test("api-keys type comment states insert only below MAX_KEYS_PER_OWNER", () => {

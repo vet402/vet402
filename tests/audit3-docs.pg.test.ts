@@ -23,7 +23,7 @@ if (!TEST_DB) {
       const { NextRequest } = await import("next/server");
       const route = await import("@/app/api/v1/reports/csv/[month]/route");
       const res = await route.GET(
-        new NextRequest("https://vet402.com/api/v1/reports/2026-01.csv", { headers: { "x-real-ip": "203.0.113.88" } }),
+        new NextRequest("https://vet402.com/api/v1/reports/csv/2026-01", { headers: { "x-real-ip": "203.0.113.88" } }),
         { params: Promise.resolve({ month: "2026-01" }) },
       );
       assert.equal(res.status, 503);
