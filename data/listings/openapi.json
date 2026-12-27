@@ -1,5 +1,187 @@
 {
   "components": {
+    "examples": {
+      "CheckSellerAllow": {
+        "summary": "A URL vet402 paid, with an ALLOW answer (example.com values)",
+        "value": {
+          "alternatives": [],
+          "as_of": "2026-12-28T00:00:00.000Z",
+          "canonical_url": "https://api.example.com/v1/weather",
+          "delivery": {
+            "delivered": 3,
+            "last_attempt_at": "2026-12-27T06:30:00.000Z",
+            "paid_attempts": 3,
+            "result_unseen": 0,
+            "settled_not_delivered": 0,
+            "window_days": 30
+          },
+          "diagnose_url": null,
+          "evidence_age": {
+            "awaiting_confirmation": 0,
+            "awaiting_confirmation_since_last_delivery": 0,
+            "days_since_last_delivery": 0,
+            "fresh_within_days": 7,
+            "last_delivered_at": "2026-12-27T06:30:00.000Z",
+            "last_paid_test_at": "2026-12-27T06:30:00.000Z",
+            "max_recommendation": "ALLOW",
+            "newest_awaiting_confirmation_at": null,
+            "stale_after_days": 30,
+            "text": "vet402 last saw content come back from a paid test on 2026-12-27.",
+            "tier": "fresh",
+            "waived_by_caller": false
+          },
+          "freshness": {
+            "l0": "2026-12-28T00:00:00.000Z",
+            "l1": "2026-12-27T06:30:00.000Z",
+            "l2": null
+          },
+          "inputShapeHash": null,
+          "l0_sibling_reading_note": null,
+          "l0_status": "pass",
+          "l1_purchases": [
+            {
+              "attempted_at": "2026-12-27T06:30:00.000Z",
+              "explorer_url": "https://basescan.org/tx/0xabababababababababababababababababababababababababababababababab",
+              "network": "eip155:8453",
+              "status": "settled",
+              "tx_hash": "0xabababababababababababababababababababababababababababababababab"
+            }
+          ],
+          "listing_sources": [],
+          "method": "GET",
+          "method_url": "https://vet402.com/observatory/methodology",
+          "next_action": "Pay only if what you are about to send matches this record: same recipient, network, and amount. Payment can still fail after you pay.",
+          "not_in_catalog": false,
+          "note": null,
+          "pay_to_flags": [],
+          "protect_evidence": null,
+          "reason_codes": [
+            "l0_pass",
+            "l1_delivered"
+          ],
+          "reasons": [],
+          "recommendation": "ALLOW",
+          "record_url": "https://vet402.com/observatory/e/00000000-0000-4000-8000-000000000001",
+          "refunds": null,
+          "rules_version": "2026-12-24.2",
+          "same_host_listings": [],
+          "same_resource_listings": [],
+          "spending_halted": false,
+          "truncated": false,
+          "verified_pay_to_by_network": [
+            {
+              "network": "eip155:8453",
+              "pay_to": "0x2222222222222222222222222222222222222222",
+              "purchase_id": "eip155:8453:0xabababababababababababababababababababababababababababababababab",
+              "verified_at": "2026-12-27T06:30:00.000Z"
+            }
+          ],
+          "verified_terms": {
+            "amount": "10000",
+            "asset": "0x833589fcd6edb6e08f4c7c32d4f71b54bda02913",
+            "decimals": 6,
+            "network": "eip155:8453",
+            "pay_to": "0x2222222222222222222222222222222222222222",
+            "protocol": "x402",
+            "purchase_id": "eip155:8453:0xabababababababababababababababababababababababababababababababab",
+            "scheme": "exact",
+            "verified_at": "2026-12-27T06:30:00.000Z"
+          }
+        }
+      },
+      "CheckSellerAllowNoKey": {
+        "summary": "The same answer from GET /api/v1/check without a key, with api_key (example.com values)",
+        "value": {
+          "alternatives": [],
+          "api_key": {
+            "adds": "This seller check needs no key. A free key adds payee and wallet scores (3,000 lookups a month), a watchlist and webhooks.",
+            "get": "https://vet402.com/signup"
+          },
+          "as_of": "2026-12-28T00:00:00.000Z",
+          "canonical_url": "https://api.example.com/v1/weather",
+          "delivery": {
+            "delivered": 3,
+            "last_attempt_at": "2026-12-27T06:30:00.000Z",
+            "paid_attempts": 3,
+            "result_unseen": 0,
+            "settled_not_delivered": 0,
+            "window_days": 30
+          },
+          "diagnose_url": null,
+          "evidence_age": {
+            "awaiting_confirmation": 0,
+            "awaiting_confirmation_since_last_delivery": 0,
+            "days_since_last_delivery": 0,
+            "fresh_within_days": 7,
+            "last_delivered_at": "2026-12-27T06:30:00.000Z",
+            "last_paid_test_at": "2026-12-27T06:30:00.000Z",
+            "max_recommendation": "ALLOW",
+            "newest_awaiting_confirmation_at": null,
+            "stale_after_days": 30,
+            "text": "vet402 last saw content come back from a paid test on 2026-12-27.",
+            "tier": "fresh",
+            "waived_by_caller": false
+          },
+          "freshness": {
+            "l0": "2026-12-28T00:00:00.000Z",
+            "l1": "2026-12-27T06:30:00.000Z",
+            "l2": null
+          },
+          "inputShapeHash": null,
+          "l0_sibling_reading_note": null,
+          "l0_status": "pass",
+          "l1_purchases": [
+            {
+              "attempted_at": "2026-12-27T06:30:00.000Z",
+              "explorer_url": "https://basescan.org/tx/0xabababababababababababababababababababababababababababababababab",
+              "network": "eip155:8453",
+              "status": "settled",
+              "tx_hash": "0xabababababababababababababababababababababababababababababababab"
+            }
+          ],
+          "listing_sources": [],
+          "method": "GET",
+          "method_url": "https://vet402.com/observatory/methodology",
+          "next_action": "Pay only if what you are about to send matches this record: same recipient, network, and amount. Payment can still fail after you pay.",
+          "not_in_catalog": false,
+          "note": null,
+          "pay_to_flags": [],
+          "protect_evidence": null,
+          "reason_codes": [
+            "l0_pass",
+            "l1_delivered"
+          ],
+          "reasons": [],
+          "recommendation": "ALLOW",
+          "record_url": "https://vet402.com/observatory/e/00000000-0000-4000-8000-000000000001",
+          "refunds": null,
+          "rules_version": "2026-12-24.2",
+          "same_host_listings": [],
+          "same_resource_listings": [],
+          "spending_halted": false,
+          "truncated": false,
+          "verified_pay_to_by_network": [
+            {
+              "network": "eip155:8453",
+              "pay_to": "0x2222222222222222222222222222222222222222",
+              "purchase_id": "eip155:8453:0xabababababababababababababababababababababababababababababababab",
+              "verified_at": "2026-12-27T06:30:00.000Z"
+            }
+          ],
+          "verified_terms": {
+            "amount": "10000",
+            "asset": "0x833589fcd6edb6e08f4c7c32d4f71b54bda02913",
+            "decimals": 6,
+            "network": "eip155:8453",
+            "pay_to": "0x2222222222222222222222222222222222222222",
+            "protocol": "x402",
+            "purchase_id": "eip155:8453:0xabababababababababababababababababababababababababababababababab",
+            "scheme": "exact",
+            "verified_at": "2026-12-27T06:30:00.000Z"
+          }
+        }
+      }
+    },
     "headers": {
       "ScoreDeprecation": {
         "description": "RFC 9745 deprecation date of the 0–100 score (2026-09-02T00:00:00Z).",
@@ -1398,6 +1580,11 @@
               "$ref": "#/components/schemas/VerdictAlternative"
             },
             "type": "array"
+          },
+          "api_key": {
+            "additionalProperties": true,
+            "description": "On GET /api/v1/check only. Without a key it says where to get one. With a refused key it carries status invalid and used false.",
+            "type": "object"
           },
           "as_of": {
             "format": "date-time",
@@ -7349,6 +7536,13 @@
         "requestBody": {
           "content": {
             "application/json": {
+              "example": {
+                "method": "GET",
+                "network": "eip155:8453",
+                "payer": "0x1111111111111111111111111111111111111111",
+                "transaction": "0xabababababababababababababababababababababababababababababababab",
+                "url": "https://api.example.com/v1/weather"
+              },
               "schema": {
                 "properties": {
                   "method": {
@@ -7387,6 +7581,68 @@
           "200": {
             "content": {
               "application/json": {
+                "example": {
+                  "as_of": "2026-12-28T00:00:00.000Z",
+                  "delivery": {
+                    "counts_scope": "paid_chain",
+                    "delivered_30d": 12,
+                    "delivery_rate_band_30d": "provisional",
+                    "last_delivered_at_30d": "2026-12-27T06:30:00.000Z",
+                    "network": "eip155:8453",
+                    "note": null,
+                    "paid_attempts_30d": 12,
+                    "purchase_networks": [
+                      "eip155:8453"
+                    ],
+                    "record_url": "https://vet402.com/observatory/e/00000000-0000-4000-8000-000000000001",
+                    "settled_not_delivered_30d": 0,
+                    "status": "delivered",
+                    "window_days": 30
+                  },
+                  "documentation": "https://vet402.com/docs/api",
+                  "payee": {
+                    "declared_pay_tos": [
+                      "eip155:8453:0x2222222222222222222222222222222222222222"
+                    ],
+                    "declared_pay_tos_total": 1,
+                    "listing": {
+                      "catalog_status": "listed",
+                      "declared_pay_to": "eip155:8453:0x2222222222222222222222222222222222222222",
+                      "matched_by": "url",
+                      "method": "GET",
+                      "url": "https://api.example.com/v1/weather"
+                    },
+                    "listings_checked": 1,
+                    "listings_declaring_paid_to": null,
+                    "paid_to": "0x2222222222222222222222222222222222222222",
+                    "past_payments": null,
+                    "status": "match"
+                  },
+                  "payment": {
+                    "ambiguous": false,
+                    "amount": "10000",
+                    "as_of": "2026-12-28T00:00:00.000Z",
+                    "asset": "0x833589fcd6edb6e08f4c7c32d4f71b54bda02913",
+                    "assets_read": [
+                      "USDC",
+                      "EURC"
+                    ],
+                    "block": "68000000",
+                    "explorer": "https://basescan.org/tx/0xabababababababababababababababababababababababababababababababab",
+                    "found": true,
+                    "from": "0x1111111111111111111111111111111111111111",
+                    "network": "eip155:8453",
+                    "payer_found": true,
+                    "status": "confirmed",
+                    "to": "0x2222222222222222222222222222222222222222",
+                    "tx": "0xabababababababababababababababababababababababababababababababab"
+                  },
+                  "refund_basis": {
+                    "grounds": [],
+                    "summary": "Payment: transaction 0xabababababababababababababababababababababababababababababababab on eip155:8453, confirmed in block 68000000, moved 10000 atomic units of 0x833589fcd6edb6e08f4c7c32d4f71b54bda02913 from 0x1111111111111111111111111111111111111111 to 0x2222222222222222222222222222222222222222. Explorer: https://basescan.org/tx/0xabababababababababababababababababababababababababababababababab\nRecipient: eip155:8453:0x2222222222222222222222222222222222222222 is one of the 1 payTo entries the vet402 catalog lists for GET https://api.example.com/v1/weather across 1 listing rows.\nDelivery record on eip155:8453: in the last 30 days vet402 made 12 paid requests to this listing itself. Delivered with a non-empty 2xx: 12. Paid without that: 0. Record: https://vet402.com/observatory/e/00000000-0000-4000-8000-000000000001\nChecked by vet402 at 2026-12-28T00:00:00.000Z. vet402 read the chain and its own purchase records; it did not see the response this payer received."
+                  },
+                  "type": "after_pay.v1"
+                },
                 "schema": {
                   "properties": {
                     "as_of": {
@@ -8931,11 +9187,12 @@
     },
     "/api/v1/check": {
       "get": {
-        "description": "Key-less REST twin of the hosted MCP tool `check_x402_seller`. Returns the\nsame JSON document the tool returns (`recommendation`, `delivery`, the five\nlatest purchases with explorer links, `verified_terms`,\n`verified_pay_to_by_network`, `listing_sources`).\nUses the same cached readers as `POST /mcp` tools/call. Counts against the\nsame per-IP rate limit as `GET /api/v1/resolve`.\nWithout an API key, the first 100 calls per IP each UTC day are free, counted together across `GET /api/v1/check` (and the /check page), `GET /api/v1/decision`, `GET /api/v1/resources/{resourceId}/decision` and the MCP tools except check_x402_seller. `POST /api/v1/check/presign` and `GET /api/v1/resolve` are not counted.\nAfter that the call answers 402 `keyless_daily_limit` with x402 payment terms ($0.002 in USDC on Base, no MPP on this route), or 429 `keyless_daily_limit` when no Base payment rail is configured, for a URL vet402 has a verdict for. The 402 carries no part of the verdict. A URL vet402 has no verdict for (not in the catalog, or no listing on the named network) still gets the free answer with `get_key_url`, and no payment is asked. `get_key_url` carries a `ref`. A call with a valid API key is not counted. A paid call is settled only when it answers 200 with a verdict.\nResponses are not shared\nacross callers (`Cache-Control: private, no-store`) because\n`RateLimit-Remaining` is per IP.\nEach 200 answer adds 1 to a count per UTC day, host name of `url` and caller kind in\n`host_lookup_daily`, with no IP address, URL path, query or API key.\n`url` must be an absolute https URL (up to 2048 characters), like MCP\n`check_x402_seller`.\nOptional `method` is an HTTP method name (1–10 letters), like `/resolve`.\nOptional `network` is a CAIP-2 id or a published slug (`base`, `solana`).\nWhen several catalog listings share the same URL and method (siblings), vet402\npicks one primary listing: if `network` is set, the primary is the first-listed\n**active** row on that chain (`status = 'active'`, then oldest `first_seen_at`,\nthen `id`). If that chain has no active listing, `recommendation` is null,\n`network_unmatched` is true, and the other listings are in `same_resource_listings`.\nWhen `network` is omitted, the primary prefers an **active** listing on the SDK\ndefault chain (Base, `eip155:8453`) before the same pick order across all siblings.\nA pinned `endpoint` id (keyless `GET /api/v1/check` only) always answers that listing,\nregardless of `network`.\nNo query parameters other than `url`, `method`, `network`, and (keyless check\nonly) `endpoint`; duplicates or unknown names are 400 `invalid_query` with\n`allowed`. Bad `url` is 400 `invalid_url`; bad `method` is 400\n`invalid_method`; bad `network` is 400 `invalid_network`. Store read errors\nare 503 `temporarily_unavailable` (`Cache-Control: no-store`).\nWhen VET402_RECEIPT_SIGNER_KEY is set, the body also carries receipt\n(input_sha256, verdict, as_of, signer, signature). POST\n/api/v1/receipts/verify checks that signature with no API key. When\nthe variable is unset, receipt is omitted and the rest of the body\nstays as it is.\nNo API key is needed. An invalid Bearer key is treated as keyless: the\naccount block list does not apply and the response carries\n`x-vet402-key: invalid`. Only a valid key applies the account block\nlist, which can return BLOCK. A request that sends an Authorization\nheader gets `x-vet402-key` back: `valid`, `invalid` (a Bearer key vet402\nchecked and refused), `ignored` (not a Bearer key) or `unchecked` (the\nkey store could not be read). An invalid key is not a 401 here: the\nanswer is still returned, and the 200 body carries `api_key` with\n`status: \"invalid\"`, `used: false`, a `message` and links to manage or\nget a key. Keyed routes such as `GET /api/v1/decision` answer 401\n`invalid_api_key` for the same key.\nA request with no Authorization header gets no `x-vet402-key`, and its\n200 body carries `api_key` with `get` and `adds` (where a free key helps).\n",
+        "description": "Key-less REST twin of the hosted MCP tool `check_x402_seller`. Returns the\nsame JSON document the tool returns (`recommendation`, `delivery`, the five\nlatest purchases with explorer links, `verified_terms`,\n`verified_pay_to_by_network`, `listing_sources`).\nUses the same cached readers as `POST /mcp` tools/call. Counts against the\nsame per-IP rate limit as `GET /api/v1/resolve`.\nWithout an API key, the first 100 calls per IP each UTC day are free, counted together across `GET /api/v1/check` (and the /check page), `GET /api/v1/decision`, `GET /api/v1/resources/{resourceId}/decision` and the MCP tools except check_x402_seller. `POST /api/v1/check/presign` and `GET /api/v1/resolve` are not counted.\nAfter that the call answers 402 `keyless_daily_limit` with x402 payment terms ($0.002 in USDC on Base, no MPP on this route), or 429 `keyless_daily_limit` when no Base payment rail is configured, for a URL vet402 has a verdict for. The 402 carries no part of the verdict. A URL vet402 has no verdict for (not in the catalog, or no listing on the named network) still gets the free answer with `get_key_url`, and no payment is asked. `get_key_url` carries a `ref`. A call with a valid API key is not counted. A paid call is settled only when it answers 200 with a verdict.\nResponses are not shared\nacross callers (`Cache-Control: private, no-store`) because\n`RateLimit-Remaining` is per IP.\nEach 200 answer adds 1 to a count per UTC day, host name of `url` and caller kind in\n`host_lookup_daily`, with no IP address, URL path, query or API key.\n`url` is an https URL (up to 2048 characters), like MCP `check_x402_seller`. Without\n`https://`, a domain name and path such as `api.exa.ai/search` is read as https, and the\nanswer names the https URL. `http://`, localhost, an IP address, a port without `https://`,\nan internationalized domain name (non-ASCII or `xn--`) without `https://`, `user:pass@host` and `//host`\nare 400 `invalid_url`.\nOptional `method` is an HTTP method name (1–10 letters), like `/resolve`.\nOptional `network` is a CAIP-2 id or a published slug (`base`, `solana`).\nWhen several catalog listings share the same URL and method (siblings), vet402\npicks one primary listing: if `network` is set, the primary is the first-listed\n**active** row on that chain (`status = 'active'`, then oldest `first_seen_at`,\nthen `id`). If that chain has no active listing, `recommendation` is null,\n`network_unmatched` is true, and the other listings are in `same_resource_listings`.\nWhen `network` is omitted, the primary prefers an **active** listing on the SDK\ndefault chain (Base, `eip155:8453`) before the same pick order across all siblings.\nA pinned `endpoint` id (keyless `GET /api/v1/check` only) always answers that listing,\nregardless of `network`.\nNo query parameters other than `url`, `method`, `network`, and (keyless check\nonly) `endpoint`; duplicates or unknown names are 400 `invalid_query` with\n`allowed`. Bad `url` is 400 `invalid_url`; bad `method` is 400\n`invalid_method`; bad `network` is 400 `invalid_network`. Store read errors\nare 503 `temporarily_unavailable` (`Cache-Control: no-store`).\nWhen VET402_RECEIPT_SIGNER_KEY is set, the body also carries receipt\n(input_sha256, verdict, as_of, signer, signature). POST\n/api/v1/receipts/verify checks that signature with no API key. When\nthe variable is unset, receipt is omitted and the rest of the body\nstays as it is.\nNo API key is needed. An invalid Bearer key is treated as keyless: the\naccount block list does not apply and the response carries\n`x-vet402-key: invalid`. Only a valid key applies the account block\nlist, which can return BLOCK. A request that sends an Authorization\nheader gets `x-vet402-key` back: `valid`, `invalid` (a Bearer key vet402\nchecked and refused), `ignored` (not a Bearer key) or `unchecked` (the\nkey store could not be read). An invalid key is not a 401 here: the\nanswer is still returned, and the 200 body carries `api_key` with\n`status: \"invalid\"`, `used: false`, a `message` and links to manage or\nget a key. Keyed routes such as `GET /api/v1/decision` answer 401\n`invalid_api_key` for the same key.\nA request with no Authorization header gets no `x-vet402-key`, and its\n200 body carries `api_key` with `get` and `adds` (where a free key helps).\n",
         "operationId": "checkX402Seller",
         "parameters": [
           {
-            "description": "The x402 URL to look up.",
+            "description": "The x402 URL to look up. A domain name and path without https:// is read as https.",
+            "example": "https://api.example.com/v1/weather",
             "in": "query",
             "name": "url",
             "required": true,
@@ -8946,6 +9203,7 @@
           },
           {
             "description": "HTTP method to use when resolving the URL (default GET).",
+            "example": "GET",
             "in": "query",
             "name": "method",
             "required": false,
@@ -8956,6 +9214,7 @@
           },
           {
             "description": "Optional CAIP-2 or slug. When several listings share this URL and method, picks the active row on that chain. If that chain has no active listing, recommendation is null, network_unmatched is true, and the other listings are in same_resource_listings. When omitted, prefers active Base (SDK default, eip155:8453) before the sibling pick order. Ignored when endpoint pins one listing id. An unrecognized value is 400 invalid_network.",
+            "example": "eip155:8453",
             "in": "query",
             "name": "network",
             "required": false,
@@ -8969,6 +9228,11 @@
           "200": {
             "content": {
               "application/json": {
+                "examples": {
+                  "allow": {
+                    "$ref": "#/components/examples/CheckSellerAllowNoKey"
+                  }
+                },
                 "schema": {
                   "$ref": "#/components/schemas/CheckSellerDocument"
                 }
@@ -9081,11 +9345,24 @@
     },
     "/api/v1/check/batch": {
       "post": {
-        "description": "Facilitator batch read of seller records vet402 already has. Requires an API key.\nSend `{ \"items\": [ … ] }` with 1 to 100 entries. Each entry is either\n`{ \"url\", \"method\"?, \"pay_to\"?, \"amount\"?, \"asset\"?, \"network\"?, \"scheme\"? }`\nor `{ \"url\"?, \"method\"?, \"payment_requirements\": <one x402 accept> }`.\n`url` must be https when present. v1 and v2 accept shapes are normalized like\n`POST /api/v1/check/presign`.\nEach answered element copies `canonical_url`, `method`, `not_in_catalog`,\n`recommendation`, `reason_codes`, `verified_terms`, `verified_pay_to_by_network`,\n`evidence_age`, `rules_version`, `as_of` and `record_url` from the same cached\nread as `GET /api/v1/check`. Optional `network` on an item (or\n`payment_requirements.network`) selects the listing the same way as\n`GET /api/v1/check?network=`. When no listing is active on that chain,\n`recommendation` is null and `network_unmatched` is true, with\n`delivered_on_network` naming the newest delivered purchase vet402 made there, or\nnull when there is none.\nAn unrecognized `network` or `payment_requirements.network` on an item answers\n`error: invalid_network` on that index, the same rule as `GET /api/v1/check?network=`\nfor an unknown chain. Those elements do not consume quota.\nElements vet402 cannot read return `error` only and\ndo not consume quota.\nWhen payment fields or `payment_requirements` are present, `terms_match` is one of\n`match`, `payto_unverified`, `amount_above_verified`, `network_unverified`,\n`evidence_unavailable` or `resource_uncatalogued`, with `terms_reason_codes` from\nthe same function the vet402 SDK `payOrRefuse` runs before it signs.\nWhen an API key is present, each element's declared pay_to or payment_requirements.payTo\nis checked against that key's manual list the same way as `POST /api/v1/check/presign`.\nDuplicate `url`, `method` and listing network tuples are read once. Billing counts\none monthly unit per readable element, duplicates included. vet402 refunds one unit\nper element that returned temporarily_unavailable, and one unit per element whose\nrecommendation is null. An element whose recommendation is BLOCK, ALLOW, or WARN is not\nrefunded, including when not_in_catalog or network_unmatched is true. Body limit 256 KB.\nResponse carries `Vet402-Signature`\nand `X-RateLimit-*` headers. `GET /api/v1/check` stays keyless and unchanged.\n",
+        "description": "Facilitator batch read of seller records vet402 already has. Requires an API key.\nSend `{ \"items\": [ … ] }` with 1 to 100 entries. Each entry is either\n`{ \"url\", \"method\"?, \"pay_to\"?, \"amount\"?, \"asset\"?, \"network\"?, \"scheme\"? }`\nor `{ \"url\"?, \"method\"?, \"payment_requirements\": <one x402 accept> }`.\n`url` must be https when present. A domain name and path without `https://` is read as https\nwhen `payment_requirements` names no https resource. v1 and v2 accept shapes are normalized like\n`POST /api/v1/check/presign`.\nEach answered element copies `canonical_url`, `method`, `not_in_catalog`,\n`recommendation`, `reason_codes`, `verified_terms`, `verified_pay_to_by_network`,\n`evidence_age`, `rules_version`, `as_of` and `record_url` from the same cached\nread as `GET /api/v1/check`. Optional `network` on an item (or\n`payment_requirements.network`) selects the listing the same way as\n`GET /api/v1/check?network=`. When no listing is active on that chain,\n`recommendation` is null and `network_unmatched` is true, with\n`delivered_on_network` naming the newest delivered purchase vet402 made there, or\nnull when there is none.\nAn unrecognized `network` or `payment_requirements.network` on an item answers\n`error: invalid_network` on that index, the same rule as `GET /api/v1/check?network=`\nfor an unknown chain. Those elements do not consume quota.\nElements vet402 cannot read return `error` only and\ndo not consume quota.\nWhen payment fields or `payment_requirements` are present, `terms_match` is one of\n`match`, `payto_unverified`, `amount_above_verified`, `network_unverified`,\n`evidence_unavailable` or `resource_uncatalogued`, with `terms_reason_codes` from\nthe same function the vet402 SDK `payOrRefuse` runs before it signs.\nWhen an API key is present, each element's declared pay_to or payment_requirements.payTo\nis checked against that key's manual list the same way as `POST /api/v1/check/presign`.\nDuplicate `url`, `method` and listing network tuples are read once. Billing counts\none monthly unit per readable element, duplicates included. vet402 refunds one unit\nper element that returned temporarily_unavailable, and one unit per element whose\nrecommendation is null. An element whose recommendation is BLOCK, ALLOW, or WARN is not\nrefunded, including when not_in_catalog or network_unmatched is true. Body limit 256 KB.\nResponse carries `Vet402-Signature`\nand `X-RateLimit-*` headers. `GET /api/v1/check` stays keyless and unchanged.\n",
         "operationId": "batchCheckX402Seller",
         "requestBody": {
           "content": {
             "application/json": {
+              "example": {
+                "items": [
+                  {
+                    "amount": "10000",
+                    "asset": "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+                    "method": "GET",
+                    "network": "eip155:8453",
+                    "pay_to": "0x2222222222222222222222222222222222222222",
+                    "scheme": "exact",
+                    "url": "https://api.example.com/v1/weather"
+                  }
+                ]
+              },
               "schema": {
                 "properties": {
                   "items": {
@@ -9161,6 +9438,64 @@
           "200": {
             "content": {
               "application/json": {
+                "example": {
+                  "count": 1,
+                  "documentation": "https://vet402.com/docs/api#endpoints",
+                  "items": [
+                    {
+                      "as_of": "2026-12-28T00:00:00.000Z",
+                      "canonical_url": "https://api.example.com/v1/weather",
+                      "evidence_age": {
+                        "awaiting_confirmation": 0,
+                        "awaiting_confirmation_since_last_delivery": 0,
+                        "days_since_last_delivery": 0,
+                        "fresh_within_days": 7,
+                        "last_delivered_at": "2026-12-27T06:30:00.000Z",
+                        "last_paid_test_at": "2026-12-27T06:30:00.000Z",
+                        "max_recommendation": "ALLOW",
+                        "newest_awaiting_confirmation_at": null,
+                        "stale_after_days": 30,
+                        "text": "vet402 last saw content come back from a paid test on 2026-12-27.",
+                        "tier": "fresh",
+                        "waived_by_caller": false
+                      },
+                      "index": 0,
+                      "method": "GET",
+                      "not_in_catalog": false,
+                      "pay_to_flags": [],
+                      "reason_codes": [
+                        "l0_pass",
+                        "l1_delivered"
+                      ],
+                      "recommendation": "ALLOW",
+                      "record_url": "https://vet402.com/observatory/e/00000000-0000-4000-8000-000000000001",
+                      "rules_version": "2026-12-24.2",
+                      "terms_match": "match",
+                      "terms_reason_codes": [],
+                      "verified_pay_to_by_network": [
+                        {
+                          "network": "eip155:8453",
+                          "pay_to": "0x2222222222222222222222222222222222222222",
+                          "purchase_id": "eip155:8453:0xabababababababababababababababababababababababababababababababab",
+                          "verified_at": "2026-12-27T06:30:00.000Z"
+                        }
+                      ],
+                      "verified_terms": {
+                        "amount": "10000",
+                        "asset": "0x833589fcd6edb6e08f4c7c32d4f71b54bda02913",
+                        "decimals": 6,
+                        "network": "eip155:8453",
+                        "pay_to": "0x2222222222222222222222222222222222222222",
+                        "protocol": "x402",
+                        "purchase_id": "eip155:8453:0xabababababababababababababababababababababababababababababababab",
+                        "scheme": "exact",
+                        "verified_at": "2026-12-27T06:30:00.000Z"
+                      }
+                    }
+                  ],
+                  "retrieved_at": "2026-12-28T00:00:00.000Z",
+                  "rules_version": "2026-12-24.2"
+                },
                 "schema": {
                   "properties": {
                     "count": {
@@ -9189,7 +9524,8 @@
                               }
                             },
                             "required": [
-                              "index"
+                              "index",
+                              "error"
                             ],
                             "type": "object"
                           },
@@ -9277,6 +9613,10 @@
                                 "type": "object"
                               }
                             },
+                            "required": [
+                              "index",
+                              "recommendation"
+                            ],
                             "type": "object"
                           }
                         ]
@@ -9344,6 +9684,26 @@
         "requestBody": {
           "content": {
             "application/json": {
+              "example": {
+                "challenge": {
+                  "accepts": [
+                    {
+                      "amount": "10000",
+                      "asset": "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+                      "maxTimeoutSeconds": 300,
+                      "network": "eip155:8453",
+                      "payTo": "0x2222222222222222222222222222222222222222",
+                      "scheme": "exact"
+                    }
+                  ],
+                  "resource": {
+                    "url": "https://api.example.com/v1/weather"
+                  },
+                  "x402Version": 2
+                },
+                "method": "GET",
+                "url": "https://api.example.com/v1/weather"
+              },
               "schema": {
                 "oneOf": [
                   {
@@ -9411,6 +9771,64 @@
           "200": {
             "content": {
               "application/json": {
+                "example": {
+                  "accepts": [
+                    {
+                      "amount": "10000",
+                      "asset": "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+                      "index": 0,
+                      "network": "eip155:8453",
+                      "pay_to": "0x2222222222222222222222222222222222222222",
+                      "readable": true,
+                      "reason_codes": [],
+                      "scheme": "exact",
+                      "terms_match": true
+                    }
+                  ],
+                  "alternatives": [],
+                  "as_of": "2026-12-28T00:00:00.000Z",
+                  "canonical_url": "https://api.example.com/v1/weather",
+                  "check_url": "https://vet402.com/api/v1/check?url=https%3A%2F%2Fapi.example.com%2Fv1%2Fweather&method=GET",
+                  "diagnose_url": null,
+                  "matching_accepts": [
+                    0
+                  ],
+                  "method": "GET",
+                  "next_action": "Pay only if what you are about to send matches this record: same recipient, network, and amount. Payment can still fail after you pay.",
+                  "not_in_catalog": false,
+                  "reason_codes": [
+                    "l0_pass",
+                    "l1_delivered"
+                  ],
+                  "recommendation": "ALLOW",
+                  "record_url": "https://vet402.com/observatory/e/00000000-0000-4000-8000-000000000001",
+                  "resource_url": "https://api.example.com/v1/weather",
+                  "resource_url_source": "body",
+                  "rules_version": "2026-12-24.2",
+                  "spending_halted": false,
+                  "terms_note": "terms_match compares each accept in the 402 with the terms vet402 paid and saw delivered (verified_terms, verified_pay_to_by_network, facts.payees). It uses the same function the vet402 SDK payOrRefuse runs before it signs. It does not change recommendation. It does not apply your own limits such as a per-transaction ceiling. terms_match true on a network does not mean the SDK pays on that network. An accept with no readable amount, payTo, scheme or asset is evidence_unavailable.",
+                  "truncated": false,
+                  "verified_pay_to_by_network": [
+                    {
+                      "network": "eip155:8453",
+                      "pay_to": "0x2222222222222222222222222222222222222222",
+                      "purchase_id": "eip155:8453:0xabababababababababababababababababababababababababababababababab",
+                      "verified_at": "2026-12-27T06:30:00.000Z"
+                    }
+                  ],
+                  "verified_terms": {
+                    "amount": "10000",
+                    "asset": "0x833589fcd6edb6e08f4c7c32d4f71b54bda02913",
+                    "decimals": 6,
+                    "network": "eip155:8453",
+                    "pay_to": "0x2222222222222222222222222222222222222222",
+                    "protocol": "x402",
+                    "purchase_id": "eip155:8453:0xabababababababababababababababababababababababababababababababab",
+                    "scheme": "exact",
+                    "verified_at": "2026-12-27T06:30:00.000Z"
+                  },
+                  "x402_version": 2
+                },
                 "schema": {
                   "properties": {
                     "accepts": {
@@ -9737,7 +10155,8 @@
         "operationId": "decisionX402Seller",
         "parameters": [
           {
-            "description": "The x402 URL to look up.",
+            "description": "The x402 URL to look up. A domain name and path without https:// is read as https.",
+            "example": "https://api.example.com/v1/weather",
             "in": "query",
             "name": "url",
             "required": true,
@@ -9748,6 +10167,7 @@
           },
           {
             "description": "HTTP method to use when resolving the URL (default GET).",
+            "example": "GET",
             "in": "query",
             "name": "method",
             "required": false,
@@ -9758,6 +10178,7 @@
           },
           {
             "description": "Same as GET /api/v1/check. An unrecognized value is 400 invalid_network.",
+            "example": "eip155:8453",
             "in": "query",
             "name": "network",
             "required": false,
@@ -9771,6 +10192,11 @@
           "200": {
             "content": {
               "application/json": {
+                "examples": {
+                  "allow": {
+                    "$ref": "#/components/examples/CheckSellerAllow"
+                  }
+                },
                 "schema": {
                   "$ref": "#/components/schemas/CheckSellerDocument"
                 }
@@ -10016,6 +10442,7 @@
         "parameters": [
           {
             "description": "CAIP-2 chain id vet402 recognizes (for example `eip155:8453`). Keeps rows whose `network` is that chain (the chain vet402 paid on for the row). An unrecognized value is 400 invalid_network.",
+            "example": "eip155:8453",
             "in": "query",
             "name": "network",
             "schema": {
@@ -10023,6 +10450,7 @@
             }
           },
           {
+            "example": 1,
             "in": "query",
             "name": "min_delivered",
             "schema": {
@@ -10058,6 +10486,38 @@
           "200": {
             "content": {
               "application/json": {
+                "example": {
+                  "as_of": "2026-12-28T00:00:00.000Z",
+                  "license": "CC-BY-4.0",
+                  "license_url": "https://creativecommons.org/licenses/by/4.0/",
+                  "method_url": "https://vet402.com/observatory/methodology",
+                  "next_cursor": null,
+                  "rate_formula": "v1.1-wilson95",
+                  "row_count": 1,
+                  "rows": [
+                    {
+                      "bazaar_payers_30d": 4,
+                      "delivered_30d": 12,
+                      "delivery_rate_band_30d": "provisional",
+                      "delivery_rate_lower_bps_30d": 7574,
+                      "last_attempt_at_30d": "2026-12-27T06:30:00.000Z",
+                      "last_delivered_at_30d": "2026-12-27T06:30:00.000Z",
+                      "last_delivered_network_30d": "eip155:8453",
+                      "last_delivered_pay_to_30d": "0x2222222222222222222222222222222222222222",
+                      "last_delivered_tx_30d": "0xabababababababababababababababababababababababababababababababab",
+                      "listed_in": "bazaar",
+                      "method": "GET",
+                      "network": "eip155:8453",
+                      "paid_attempts_30d": 12,
+                      "price_usd": 0.01,
+                      "record_url": "https://vet402.com/observatory/e/00000000-0000-4000-8000-000000000001",
+                      "settled_not_delivered_30d": 0,
+                      "url": "https://api.example.com/v1/weather"
+                    }
+                  ],
+                  "total_rows": 1,
+                  "window_days": 30
+                },
                 "schema": {
                   "properties": {
                     "as_of": {
@@ -10588,6 +11048,7 @@
         "parameters": [
           {
             "description": "Only eip155:8453 (Base) today.",
+            "example": "eip155:8453",
             "in": "query",
             "name": "chain",
             "schema": {
@@ -10596,6 +11057,7 @@
             }
           },
           {
+            "example": "1",
             "in": "query",
             "name": "agentId",
             "required": true,
@@ -10604,6 +11066,7 @@
             }
           },
           {
+            "example": "0x1111111111111111111111111111111111111111",
             "in": "query",
             "name": "client",
             "schema": {
@@ -10612,6 +11075,7 @@
             }
           },
           {
+            "example": "1",
             "in": "query",
             "name": "feedbackIndex",
             "schema": {
@@ -10624,6 +11088,54 @@
           "200": {
             "content": {
               "application/json": {
+                "example": {
+                  "agentId": "1",
+                  "as_of": "2026-12-28T00:00:00.000Z",
+                  "chain": "eip155:8453",
+                  "checks": {
+                    "amount": "unknown",
+                    "block_time": "pass",
+                    "feedback_hash": "pass",
+                    "from_matches_client": "pass",
+                    "proof_source": "proofOfPayment",
+                    "to_matches_agent_payTo_or_wallet": "pass",
+                    "token": "pass",
+                    "tx_exists": "pass"
+                  },
+                  "clientAddress": "0x1111111111111111111111111111111111111111",
+                  "feedback": {
+                    "endpoint": "https://api.example.com/v1/weather",
+                    "feedbackHash": "0xcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd",
+                    "feedbackURI": "https://api.example.com/feedback/1.json",
+                    "isRevoked": false,
+                    "tag1": "x402",
+                    "tag2": "delivered",
+                    "value": "100",
+                    "valueDecimals": 0
+                  },
+                  "feedbackIndex": "1",
+                  "proofOfPayment": {
+                    "chainId": "8453",
+                    "fromAddress": "0x1111111111111111111111111111111111111111",
+                    "toAddress": "0x2222222222222222222222222222222222222222",
+                    "txHash": "0xabababababababababababababababababababababababababababababababab"
+                  },
+                  "sources": [
+                    {
+                      "detail": "eip155:8453",
+                      "kind": "reputation_registry"
+                    },
+                    {
+                      "detail": "https://api.example.com/feedback/1.json",
+                      "kind": "feedback_uri"
+                    },
+                    {
+                      "detail": "eip155:8453",
+                      "kind": "payment_chain"
+                    }
+                  ],
+                  "verdict": "verified"
+                },
                 "schema": {
                   "properties": {
                     "as_of": {
@@ -10873,11 +11385,11 @@
     },
     "/api/v1/find": {
       "get": {
-        "description": "Key-less REST read of alternative listings for the same use as a pasted https URL\nor a job in plain words. Returns up to three sellers that passed the delivery rule.\nThe handler keeps listings that fit the job and orders them by that fit, then by the\nWilson 95% lower bound, then by deliveries, then by the latest paid test. One find-only\nstore read per use word aggregates paid attempts, applies the 80% delivered cutoff,\nmatches that use word on those listings, orders by Wilson lower bound, and LIMITs the pool\nbefore that ranking. A job that names a listed use, such as news or exchange rate, takes one\nread instead, on the URL path, of up to 500 listings. MCP `find_x402_sellers`\nuses the same `readFindAlternatives` pool and `rankFindAlternatives` ordering (up to the\ntool `limit`). Exactly one of `url` or `q` is required. Unknown or\nduplicate query names are 400 `invalid_query` with `allowed`. Bad `url` is 400\n`invalid_url`. `q` must be 3 to 80 characters after trim. Missing store or read errors are\n503 `temporarily_unavailable` (`Cache-Control: no-store`). Successful reads use the same\ncache headers as `GET /api/v1/check`. Listings with no vet402 paid test in the window do not\nappear as alternatives.\n",
+        "description": "Key-less REST read of alternative listings for the same use as a pasted https URL\nor a job in plain words. Returns up to three sellers that passed the delivery rule, or up to\n`limit` (1 to 10) when it is sent.\nThe handler keeps listings that fit the job and orders them by that fit, then by the\nWilson 95% lower bound, then by deliveries, then by the latest paid test. One find-only\nstore read per use word aggregates paid attempts, applies the 80% delivered cutoff,\nmatches that use word on those listings, orders by Wilson lower bound, and LIMITs the pool\nbefore that ranking. A job that names a listed use, such as news or exchange rate, takes one\nread instead, on the URL path, of up to 500 listings. MCP `find_x402_sellers`\nuses the same `readFindAlternatives` pool and `rankFindAlternatives` ordering (up to the\ntool `limit`). Exactly one of `url` or `q` is required. Unknown or\nduplicate query names are 400 `invalid_query` with `allowed`. Bad `url` is 400\n`invalid_url`. `q` must be 3 to 80 characters after trim. Missing store or read errors are\n503 `temporarily_unavailable` (`Cache-Control: no-store`). Successful reads use the same\ncache headers as `GET /api/v1/check`. Listings with no vet402 paid test in the window do not\nappear as alternatives.\n",
         "operationId": "findX402Alternatives",
         "parameters": [
           {
-            "description": "The https x402 URL to match (terms taken from its path).",
+            "description": "The https x402 URL to match (terms taken from its path). A domain name and path without https:// is read as https.",
             "in": "query",
             "name": "url",
             "required": false,
@@ -10888,6 +11400,7 @@
           },
           {
             "description": "A job in plain words, or one word (3 to 80 characters).",
+            "example": "weather",
             "in": "query",
             "name": "q",
             "required": false,
@@ -10895,6 +11408,18 @@
               "maxLength": 80,
               "minLength": 3,
               "type": "string"
+            }
+          },
+          {
+            "description": "The most sellers to return, a whole number from 1 to 10. Left out, up to three come back. The order does\nnot depend on limit, so limit=1 is the first row of the answer without it. When sent, the answer repeats\nit in limit. A value outside 1 to 10, a decimal, an empty value or limit sent twice is 400 invalid_query\nwith expected limit and a message. MCP find_x402_sellers takes the same limit.\n",
+            "example": 2,
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "maximum": 10,
+              "minimum": 1,
+              "type": "integer"
             }
           },
           {
@@ -10962,6 +11487,69 @@
           "200": {
             "content": {
               "application/json": {
+                "example": {
+                  "alternatives": [
+                    {
+                      "call_with": {
+                        "body": null,
+                        "method": "GET",
+                        "query": null,
+                        "reason": "example_not_stored. The catalog row keeps the HTTP method. A purchase row keeps a hash of the query and body vet402 sent.",
+                        "source": null,
+                        "url": "https://api.example.com/v1/weather"
+                      },
+                      "delivered_30d": 11,
+                      "delivered_rate_pct": 100,
+                      "last_paid_test_at": "2026-12-27T06:30:00.000Z",
+                      "network": "eip155:8453",
+                      "next": 2,
+                      "paid_attempts_30d": 11,
+                      "price_usd": 0.01,
+                      "rank": 1,
+                      "record_url": "https://vet402.com/observatory/e/00000000-0000-4000-8000-000000000001",
+                      "result_unseen_30d": 0,
+                      "seller_description": "Current weather for a city.",
+                      "text_source": "seller",
+                      "url": "https://api.example.com/v1/weather"
+                    },
+                    {
+                      "call_with": {
+                        "body": null,
+                        "method": "GET",
+                        "query": null,
+                        "reason": "example_not_stored. The catalog row keeps the HTTP method. A purchase row keeps a hash of the query and body vet402 sent.",
+                        "source": null,
+                        "url": "https://data.example.org/weather/current"
+                      },
+                      "delivered_30d": 10,
+                      "delivered_rate_pct": 100,
+                      "last_paid_test_at": "2026-12-27T06:30:00.000Z",
+                      "network": "eip155:8453",
+                      "next": null,
+                      "paid_attempts_30d": 10,
+                      "price_usd": 0.01,
+                      "rank": 2,
+                      "record_url": "https://vet402.com/observatory/e/00000000-0000-4000-8000-000000000002",
+                      "result_unseen_30d": 0,
+                      "seller_description": "Current weather for a city.",
+                      "text_source": "seller",
+                      "url": "https://data.example.org/weather/current"
+                    }
+                  ],
+                  "as_of": "2026-12-28T00:00:00.000Z",
+                  "basis": "q",
+                  "input": "weather",
+                  "license": "CC-BY-4.0",
+                  "limit": 2,
+                  "method_url": "https://vet402.com/observatory/methodology#find-ranking",
+                  "query_terms": [
+                    "weather"
+                  ],
+                  "rate_formula": "v1.1-wilson95",
+                  "rule": "A pasted URL and a job in plain words use the same match. Use words come from the job, or from the path of the pasted URL. query_terms lists those words in the order they appear. A query of one word is read the same way. A job names an action, an object, or both. Actions are search, convert, translate, scrape, draw and generate. draw and generate are the same action. Objects are image, weather, and the phrase token price. article and text count only when the job also names an action. png, webp, jpg, jpeg, gif, svg and avif count as image. searching counts as search. converting and converter count as convert. translating, translator and translated count as translate. scraping and scraper count as scrape. drawing counts as draw. generating and generator count as generate. articles count as article. texts count as text. Other words are left out unless they name a listed use. A listing matches an action when that word is a path segment, or when the description uses it as a verb or names that action. A past participle placed before a noun, such as scraped pages, does not count. Words inside double quotes do not count. A listing matches an object when that word is a path segment, or when the description uses it as a noun. When the job names an action and an object, a listing must match both. A listing that matches only one is left out. When the job names only an action or only an object, a listing must match that one. A job can also name one of these uses: bitcoin price, chat model, company, crypto price, cve, dns, domain, email check, ethereum price, exchange rate, flight status, funding rate, gas price, geocode, holiday, iban, instagram, ip address, jobs, markdown, news, nft, pdf, phone number, prediction market, qr code, real estate, reddit, sanctions, screenshot, sec filing, sentiment, speech, stock price, summarize, time zone, token risk, tweet, vat, wallet, yield, youtube. A listing matches a use only when its URL path names it and its description does too. When a job asks to send, book, buy, order, create or update something, also as sending or booking, the uses are left out unless the action is the use itself, as in create a qr code or convert currency. A verb right after a use is read as a noun, as in reddit post. A use right after not, no, without, except, never or non is left out. With two uses, the main one must match: the last one named before the first preposition, the last one named when none is before it, or summarize when it comes first. The others only raise the order. Order is that fit, then the 95% Wilson lower bound on the delivered share, then deliveries, then the latest paid test. A path match ranks above a description-only match. Each needs at least one vet402 paid test in the last 30 days and a delivered rate of at least 80%. The delivered rate is delivered_30d over paid_attempts_30d minus result_unseen_30d (settled paid requests that answered 202 Accepted or gave no HTTP answer, so vet402 did not see the result). The pasted URL is left out. This request set limit to 2, so at most 2 are returned. rank is that order, starting at 1. next is the rank to call when the one before it does not deliver, and is null on the last. call_with names the HTTP method and URL, and an example query or body when one is recorded.",
+                  "rules_version": "2026-12-27.2",
+                  "window_days": 30
+                },
                 "schema": {
                   "properties": {
                     "alternatives": {
@@ -11236,6 +11824,12 @@
                     "license": {
                       "type": "string"
                     },
+                    "limit": {
+                      "description": "The limit applied. Present only when limit was sent.",
+                      "maximum": 10,
+                      "minimum": 1,
+                      "type": "integer"
+                    },
                     "max_usd": {
                       "description": "Echoed max_usd from the request when call=plain_get was sent.",
                       "type": "string"
@@ -11340,6 +11934,13 @@
                         },
                         "documentation": {
                           "format": "uri",
+                          "type": "string"
+                        },
+                        "expected": {
+                          "description": "Present when limit is the value to fix.",
+                          "enum": [
+                            "limit"
+                          ],
                           "type": "string"
                         },
                         "message": {
@@ -14130,6 +14731,52 @@
           "200": {
             "content": {
               "application/json": {
+                "example": {
+                  "activeEndpoints": 1000,
+                  "cdpBazaarIngestStale": false,
+                  "cdpBazaarLastStrongPassAt": "2026-12-27T20:00:00.000Z",
+                  "cite": "vet402, State of x402, retrieved 2026-12-28, https://vet402.com/observatory/state",
+                  "coverage7d": {
+                    "activeEndpoints": 1000,
+                    "measuredLast7d": 400,
+                    "pct": 40
+                  },
+                  "delistedEndpoints": 100,
+                  "humanReadable": "https://vet402.com/observatory/state",
+                  "l1": {
+                    "attempts": 300,
+                    "delivered": 200,
+                    "inconclusive": 70,
+                    "settled": 220
+                  },
+                  "license": "CC-BY-4.0",
+                  "licenseUrl": "https://creativecommons.org/licenses/by/4.0/",
+                  "measurementAge": {
+                    "l0": {
+                      "activeEndpoints": 1000,
+                      "never": 10,
+                      "older": 90,
+                      "p50Hours": 210.5,
+                      "p90Hours": 640,
+                      "within24h": 100,
+                      "within30d": 900,
+                      "within7d": 400
+                    },
+                    "l1": {
+                      "p50Days": 18.2,
+                      "p90Days": 61,
+                      "purchasedWithin30d": 120,
+                      "resourceKeysWithPurchase": 200
+                    },
+                    "retrievedAt": "2026-12-28T00:00:00.000Z"
+                  },
+                  "methodology": "https://vet402.com/observatory/methodology",
+                  "publishedFail": 150,
+                  "publishedPass": 600,
+                  "publishedUnverified": 350,
+                  "retrievedAt": "2026-12-28T00:00:00.000Z",
+                  "totalEndpoints": 1100
+                },
                 "schema": {
                   "properties": {
                     "activeEndpoints": {
@@ -16183,6 +16830,10 @@
         "requestBody": {
           "content": {
             "application/json": {
+              "example": {
+                "network": "eip155:8453",
+                "transaction": "0xabababababababababababababababababababababababababababababababab"
+              },
               "schema": {
                 "properties": {
                   "network": {
@@ -16208,6 +16859,25 @@
           "200": {
             "content": {
               "application/json": {
+                "example": {
+                  "ambiguous": false,
+                  "amount": "10000",
+                  "as_of": "2026-12-28T00:00:00.000Z",
+                  "asset": "0x833589fcd6edb6e08f4c7c32d4f71b54bda02913",
+                  "assets_read": [
+                    "USDC",
+                    "EURC"
+                  ],
+                  "block": "68000000",
+                  "explorer": "https://basescan.org/tx/0xabababababababababababababababababababababababababababababababab",
+                  "found": true,
+                  "from": "0x1111111111111111111111111111111111111111",
+                  "network": "eip155:8453",
+                  "payer_found": null,
+                  "status": "confirmed",
+                  "to": "0x2222222222222222222222222222222222222222",
+                  "tx": "0xabababababababababababababababababababababababababababababababab"
+                },
                 "schema": {
                   "properties": {
                     "ambiguous": {

@@ -18,7 +18,7 @@ import { formatPresignCheckTiming } from "@/lib/api/check-seller-miss-timing";
 import { rejectUnknownQuery } from "@/lib/api/export-guard";
 import { withNoindex } from "@/lib/api/public-read-robots";
 import { isHttpsAbsoluteUrl } from "@/lib/mcp/schemas";
-import { ERROR_TEXT } from "@/lib/mcp/text";
+import { ABSOLUTE_URL_ERROR } from "@/lib/mcp/text";
 import type { CheckSellerDeps } from "@/lib/mcp/tools";
 import type { Recommendation } from "@/lib/decision/rules";
 import type { CheckSellerOutput, NextActionV1Out } from "@/lib/mcp/schemas";
@@ -157,7 +157,7 @@ export function parsePresignBody(text: string): Parsed {
     return bad("invalid_challenge", `accepts must have 1 to ${PRESIGN_MAX_ACCEPTS} entries.`);
   }
   if (url !== null && (typeof url !== "string" || !isHttpsAbsoluteUrl(url))) {
-    return bad("invalid_url", ERROR_TEXT.invalid_url);
+    return bad("invalid_url", ABSOLUTE_URL_ERROR);
   }
   if (method !== null && (typeof method !== "string" || !/^[A-Za-z]{1,10}$/.test(method))) {
     return bad("invalid_method", "method must be an HTTP method name such as GET or POST.", { expected: "method" });

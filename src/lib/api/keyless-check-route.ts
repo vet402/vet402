@@ -264,10 +264,12 @@ export async function handleKeylessCheckRoute(
   const keyNotice = usageRoute === "rest:check" && !keyless;
   const runHandler = () =>
     keyHint
-      ? handleCheck(request, deps, { keyHint: true, allowEndpointPin: true })
+      ? handleCheck(request, deps, { keyHint: true, allowEndpointPin: true, completeUrl: true })
       : keyNotice && handler === handleCheck
-        ? handleCheck(request, deps, { invalidKey: loadKeyAttempt().then((a) => a.kind === "rejected"), allowEndpointPin: true })
-        : handler(request, deps);
+        ? handleCheck(request, deps, { invalidKey: loadKeyAttempt().then((a) => a.kind === "rejected"), allowEndpointPin: true, completeUrl: true })
+        : handler === handleCheck
+          ? handleCheck(request, deps, { completeUrl: true })
+          : handler(request, deps);
   // 監査5 L1: 上限の先の判定なしの記録なし 200 も、下の handler の後の 200 と同じに数える（client_usage_daily・network・週の呼び手）。
   // 2 か所は同じ 3 行（keyless・usage.network・check と decision だけ週に入れる）。片方を変えたら両方を変える（#20 が一致を確かめる）。
   const recordKeylessFreeUsage = () => {
@@ -304,7 +306,7 @@ export async function handleKeylessCheckRoute(
     // 日次枠が鍵を先に見ない経路でも、handler と重ねて 1 回だけ引く（失敗は応答に使わない）。
     void loadKeyAttempt().catch((error) => logAndSwallowSafe("presign.key_lookup.prefetch")(error));
   }
-  const res = keyHint || (keyNotice && handler === handleCheck) ? await runHandler() : await handler(request, deps);
+  const res = handler === handleCheck ? await runHandler() : await handler(request, deps);
   const rawBody = await res.text();
   const parsedBody = jsonBody(rawBody);
   if (res.status === 200 && keyless) {

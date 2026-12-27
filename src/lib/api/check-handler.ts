@@ -4,7 +4,8 @@
 import { rejectUnknownQuery } from "@/lib/api/export-guard";
 import { withNoindex } from "@/lib/api/public-read-robots";
 import { httpsUrlValidationError } from "@/lib/mcp/schemas";
-import { ERROR_TEXT } from "@/lib/mcp/text";
+import { ABSOLUTE_URL_ERROR, ERROR_TEXT } from "@/lib/mcp/text";
+import { completeHttpsUrl } from "@/lib/ids/url-text";
 import { getCheckSellerCached } from "@/lib/api/check-seller-cache";
 import { CheckEndpointMismatchError, type CheckSellerDeps } from "@/lib/mcp/tools";
 import { UUID_RE } from "@/lib/validation/uuid";
@@ -47,6 +48,11 @@ export type CheckHandlerOptions = {
    * （今までどおり未知のクエリとして 400）。
    */
   allowEndpointPin?: boolean;
+  /**
+   * api.exa.ai/search を https://api.exa.ai/search として読む（無料の check と decision?url= だけ）。
+   * 有料の check は渡さない。払う前に見える 400 と 402 の結び付きを変えないため。
+   */
+  completeUrl?: boolean;
 };
 
 const ALLOWED_QUERY = ["url", "method", "network"] as const;
@@ -93,15 +99,17 @@ export async function handleCheck(request: Request, deps: CheckSellerDeps, optio
     return json(request, 400, { ...body, documentation: CHECK_DOCS }, baseHeaders);
   }
 
-  const urlRaw = url.searchParams.get("url");
-  const urlErr = urlRaw ? httpsUrlValidationError(urlRaw) : ERROR_TEXT.invalid_url;
+  const urlSent = url.searchParams.get("url");
+  const urlRaw = urlSent && options.completeUrl ? completeHttpsUrl(urlSent) : urlSent;
+  const urlFault = urlRaw ? httpsUrlValidationError(urlRaw) : ABSOLUTE_URL_ERROR;
+  const urlErr = urlFault === ABSOLUTE_URL_ERROR && options.completeUrl ? ERROR_TEXT.invalid_url : urlFault;
   if (!urlRaw || urlErr) {
     return json(
       request,
       400,
       {
         error: "invalid_url",
-        message: urlErr ?? ERROR_TEXT.invalid_url,
+        message: urlErr,
         documentation: CHECK_DOCS,
       },
       baseHeaders,

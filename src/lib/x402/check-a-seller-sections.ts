@@ -3,7 +3,7 @@
 // 入口: CHECK_SELLER_SECTIONS。
 // ============================================================
 import { KEYLESS_DAILY_FREE_LIMIT, keylessDailyEnabled } from "@/lib/keyless-daily/config";
-import { KEYLESS_READ_STOP, keylessDecisionPerMinute } from "@/lib/api/keyless-limits";
+import { KEYLESS_READ_STOP, keylessDailyNote, keylessDecisionPerMinute } from "@/lib/api/keyless-limits";
 import { SITE_URL } from "@/lib/site-url";
 
 /** The daily free count, next to the per-minute limit. Empty while the daily limit is off. */
@@ -24,7 +24,7 @@ export const CHECK_SELLER_SECTIONS = {
   },
   readDecision: {
     title: "Read the decision",
-    body: `When you already hold a resource_id, GET /api/v1/resources/{resourceId}/decision returns the L0, L1, and L2 facts for that resource, with an ALLOW, WARN, or BLOCK recommendation. While keyless reads are on, the route answers with no API key, at ${keylessDecisionPerMinute()} requests a minute per IP. Reason codes and verified_terms travel in the same document.`,
+    body: `When you already hold a resource_id, GET /api/v1/resources/{resourceId}/decision returns the L0, L1, and L2 facts for that resource, with an ALLOW, WARN, or BLOCK recommendation. While keyless reads are on, the route answers with no API key, at ${keylessDecisionPerMinute()} requests a minute per IP.${keylessDailyNote()} Reason codes and verified_terms travel in the same document.`,
   },
   purchaseRecord: {
     title: "Read a purchase record",

@@ -1,3 +1,4 @@
+import { KEYLESS_DAILY_FREE_LIMIT } from "@/lib/keyless-daily/config";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { headers } from "next/headers";
@@ -90,7 +91,7 @@ export default async function CatalogsPage() {
           <Link href="/docs/api" className="doc-link">
             GET /api/v1/check
           </Link>
-          . Without a key it answers up to 100 checks a day per caller.
+          . Without a key it answers up to {KEYLESS_DAILY_FREE_LIMIT} checks per IP each UTC day.
         </p>
         <CodeBlock label="JSON" code={JSON_READ} />
 

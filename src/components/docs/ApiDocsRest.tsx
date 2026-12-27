@@ -1,3 +1,4 @@
+import { keylessDailyNote } from "@/lib/api/keyless-limits";
 import Link from "next/link";
 import ApiEndpointsSection from "@/components/docs/ApiEndpointsSectionLazy";
 import TrackedLink from "@/components/site/TrackedLink";
@@ -40,7 +41,7 @@ import {
   LocalToolNames,
 } from "@/components/docs/local-mcp-tools";
 import { SELLER_GATE_DEFAULT_SENTENCE } from "@/lib/connect/snippets";
-import { KEYLESS_DAILY_FREE_LIMIT } from "@/lib/keyless-daily/config";
+import { KEYLESS_DAILY_FREE_LIMIT, MCP_TOOL_DAILY_NOTE } from "@/lib/keyless-daily/config";
 
 const SELLER_FIX_LABEL: Record<SellerCanFix, string> = { yes: "Yes", partly: "Partly", no: "No", "n/a": "n/a" };
 
@@ -65,7 +66,7 @@ export default function ApiDocsRest({ inviteRequired }: { inviteRequired: boolea
           </p>
           <CodeBlock label="Cursor mcp.json" code={MCP_DOCS_CONNECT_CURSOR} />
           <p className="mt-1 text-[0.8125rem] text-brand-lift">
-            Same URL for Claude Code, Claude Desktop, and any MCP client that speaks Streamable HTTP. Setup and example
+            {MCP_TOOL_DAILY_NOTE} check_x402_seller is not in that count. Same URL for Claude Code, Claude Desktop, and any MCP client that speaks Streamable HTTP. Setup and example
             chat prompts live on{" "}
             <Link href="/docs/mcp" className="doc-link">
               /docs/mcp
@@ -110,7 +111,7 @@ curl "${SITE_URL}/api/v1/resources/baad6a17bfaf57b11c0c1d8cfb0b38d3d01f09736b7d8
             </a>
             ) and the L0-L2 facts behind them. Without a key,{" "}
             <code className="text-brand-deep">/decision</code> answers {keylessDecisionPerMinute()} requests per minute per IP
-            and <code className="text-brand-deep">/resolve</code> {keylessResolvePerMinute()}. Past that you get 429{" "}
+            and <code className="text-brand-deep">/resolve</code> {keylessResolvePerMinute()}.{keylessDailyNote()} /resolve is not in that count. Past the per-minute rate you get 429{" "}
             <code>rate_limited</code> with a <code>Retry-After</code> under 60 seconds. A URL that
             is not in the catalog comes back from <code>/resolve</code> with no{" "}
             <code>resource</code> (and, when nothing on its host is on record either, an empty{" "}

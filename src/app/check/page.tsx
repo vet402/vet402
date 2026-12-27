@@ -1,3 +1,4 @@
+import { keylessDailyNote } from "@/lib/api/keyless-limits";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { headers } from "next/headers";
@@ -150,7 +151,7 @@ export default async function CheckPage({ searchParams }: Props) {
           <a href={apiUrl} className="underline break-all" rel="nofollow">
             GET /api/v1/check
           </a>
-          . No key needed.
+          . No key needed.{keylessDailyNote()}
         </p>
       </article>
     </main>

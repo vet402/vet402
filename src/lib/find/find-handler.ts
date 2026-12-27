@@ -6,12 +6,13 @@ import { rejectUnknownQuery } from "@/lib/api/export-guard";
 import { withNoindex } from "@/lib/api/public-read-robots";
 import { isHttpsAbsoluteUrl } from "@/lib/mcp/schemas";
 import { priceUsdOf, redactSellerInstructions, sanitizeSellerText } from "@/lib/mcp/tools";
-import { ERROR_TEXT, recordUrlOf } from "@/lib/mcp/text";
+import { ABSOLUTE_URL_ERROR, ERROR_TEXT, recordUrlOf } from "@/lib/mcp/text";
+import { completeHttpsUrl } from "@/lib/ids/url-text";
 import { CapabilityTagsTableMissingError, type FindAlternativesReadContext, type FindListing } from "@/lib/find/reads";
 import { pct1 } from "@/lib/util/pct";
 import { logServerErrorSafe } from "@/lib/util/log-safe";
 import { signedJson } from "@/lib/signing/response-signature";
-import { FIND_MAX_ALTERNATIVES, FIND_WINDOW_DAYS, findJudgedAttempts, rankFindAlternatives, wilsonLower } from "./rank";
+import { FIND_LIMIT_MAX, FIND_MAX_ALTERNATIVES, FIND_WINDOW_DAYS, findJudgedAttempts, rankFindAlternatives, wilsonLower } from "./rank";
 import {
   parseCallFilter,
   emptyLeftOut,
@@ -80,10 +81,39 @@ export type FindDeps = {
 export const FIND_USES_RULE =
   `A job can also name one of these uses: ${Object.keys(USE_TOPICS).sort((a, b) => a.localeCompare(b)).join(", ")}. A listing matches a use only when its URL path names it and its description does too. When a job asks to send, book, buy, order, create or update something, also as sending or booking, the uses are left out unless the action is the use itself, as in create a qr code or convert currency. A verb right after a use is read as a noun, as in reddit post. A use right after not, no, without, except, never or non is left out. With two uses, the main one must match: the last one named before the first preposition, the last one named when none is before it, or summarize when it comes first. The others only raise the order.`;
 
+const FIND_RULE_COUNT = "At most three are returned.";
+
 export const FIND_RULE =
   "A pasted URL and a job in plain words use the same match. Use words come from the job, or from the path of the pasted URL. query_terms lists those words in the order they appear. A query of one word is read the same way. A job names an action, an object, or both. Actions are search, convert, translate, scrape, draw and generate. draw and generate are the same action. Objects are image, weather, and the phrase token price. article and text count only when the job also names an action. png, webp, jpg, jpeg, gif, svg and avif count as image. searching counts as search. converting and converter count as convert. translating, translator and translated count as translate. scraping and scraper count as scrape. drawing counts as draw. generating and generator count as generate. articles count as article. texts count as text. Other words are left out unless they name a listed use. A listing matches an action when that word is a path segment, or when the description uses it as a verb or names that action. A past participle placed before a noun, such as scraped pages, does not count. Words inside double quotes do not count. A listing matches an object when that word is a path segment, or when the description uses it as a noun. When the job names an action and an object, a listing must match both. A listing that matches only one is left out. When the job names only an action or only an object, a listing must match that one. " +
   FIND_USES_RULE +
-  " Order is that fit, then the 95% Wilson lower bound on the delivered share, then deliveries, then the latest paid test. A path match ranks above a description-only match. Each needs at least one vet402 paid test in the last 30 days and a delivered rate of at least 80%. The delivered rate is delivered_30d over paid_attempts_30d minus result_unseen_30d (settled paid requests that answered 202 Accepted or gave no HTTP answer, so vet402 did not see the result). The pasted URL is left out. At most three are returned. rank is that order, starting at 1. next is the rank to call when the one before it does not deliver, and is null on the last. call_with names the HTTP method and URL, and an example query or body when one is recorded.";
+  " Order is that fit, then the 95% Wilson lower bound on the delivered share, then deliveries, then the latest paid test. A path match ranks above a description-only match. Each needs at least one vet402 paid test in the last 30 days and a delivered rate of at least 80%. The delivered rate is delivered_30d over paid_attempts_30d minus result_unseen_30d (settled paid requests that answered 202 Accepted or gave no HTTP answer, so vet402 did not see the result). The pasted URL is left out. " +
+  FIND_RULE_COUNT +
+  " rank is that order, starting at 1. next is the rank to call when the one before it does not deliver, and is null on the last. call_with names the HTTP method and URL, and an example query or body when one is recorded.";
+
+/** The rule of one answer. With limit it names the number that was applied. */
+function findRuleFor(limit: number | null): string {
+  if (limit === null) return FIND_RULE;
+  return FIND_RULE.replace(FIND_RULE_COUNT, `This request set limit to ${limit}, so at most ${limit} ${limit === 1 ? "is" : "are"} returned.`);
+}
+
+/** GET /api/v1/find だけが渡す。有料の検索（/api/v1/paid/find）は渡さず、受ける入力も答えも今までどおり。 */
+export type FindHandlerOptions = {
+  /** limit（1 から FIND_LIMIT_MAX）を受ける。 */
+  allowLimit?: boolean;
+  /** api.exa.ai/search を https://api.exa.ai/search として読む。 */
+  completeUrl?: boolean;
+};
+
+const FIND_LIMIT_ERROR = `limit must be sent once, as a whole number from 1 to ${FIND_LIMIT_MAX}, for example limit=5. Leave it out to get up to ${FIND_MAX_ALTERNATIVES} sellers.`;
+
+/** null: 送られていない。"invalid": 範囲外・小数・空・重複。 */
+function parseFindLimit(searchParams: URLSearchParams): number | null | "invalid" {
+  const sent = searchParams.getAll("limit");
+  if (sent.length === 0) return null;
+  if (sent.length > 1 || !/^[1-9]\d?$/.test(sent[0]!)) return "invalid";
+  const n = Number(sent[0]);
+  return n <= FIND_LIMIT_MAX ? n : "invalid";
+}
 
 function json(
   request: Request,
@@ -139,11 +169,25 @@ async function prepareFindListings(
   return { listings: pool, protectMeta };
 }
 
-export async function handleFind(request: Request, deps: FindDeps): Promise<Response> {
+export async function handleFind(request: Request, deps: FindDeps, options: FindHandlerOptions = {}): Promise<Response> {
   const url = new URL(request.url);
   const baseHeaders: Record<string, string> = {};
 
-  const allowedQuery = allowedFindQueryKeys(url.searchParams);
+  const limit = options.allowLimit ? parseFindLimit(url.searchParams) : null;
+  if (limit === "invalid") {
+    return json(
+      request,
+      400,
+      { error: "invalid_query", expected: "limit", message: FIND_LIMIT_ERROR, documentation: FIND_DOCS },
+      baseHeaders,
+    );
+  }
+  // 送られた時だけ答えに載せる。省略した答えは欄も文も変えない。
+  const limitField = limit === null ? {} : { limit };
+  const rule = findRuleFor(limit);
+  const cap = limit ?? FIND_MAX_ALTERNATIVES;
+
+  const allowedQuery = [...allowedFindQueryKeys(url.searchParams), ...(options.allowLimit ? ["limit"] : [])];
   const badQuery = rejectUnknownQuery(url.searchParams, allowedQuery, baseHeaders);
   if (badQuery) {
     const body = await badQuery.json();
@@ -208,7 +252,8 @@ export async function handleFind(request: Request, deps: FindDeps): Promise<Resp
     : {};
   const emptyPayWith = payWith ? { pay_with: payWithSummary(payWith, 0, 0) } : {};
 
-  const urlRaw = url.searchParams.get("url");
+  const urlSent = url.searchParams.get("url");
+  const urlRaw = urlSent !== null && options.completeUrl ? completeHttpsUrl(urlSent) : urlSent;
   const qRaw = url.searchParams.get("q");
   const hasUrl = urlRaw !== null;
   const hasQ = qRaw !== null;
@@ -231,7 +276,7 @@ export async function handleFind(request: Request, deps: FindDeps): Promise<Resp
       return json(
         request,
         400,
-        { error: "invalid_url", message: ERROR_TEXT.invalid_url, documentation: FIND_DOCS },
+        { error: "invalid_url", message: options.completeUrl ? ERROR_TEXT.invalid_url : ABSOLUTE_URL_ERROR, documentation: FIND_DOCS },
         baseHeaders,
       );
     }
@@ -266,13 +311,14 @@ export async function handleFind(request: Request, deps: FindDeps): Promise<Resp
         query_terms: [],
         known_jobs: [...KNOWN_JOBS],
         alternatives: [],
-        rule: FIND_RULE,
+        rule,
         method_url: FIND_METHOD_URL,
         window_days: FIND_WINDOW_DAYS,
         rate_formula: FIND_RATE_FORMULA,
         rules_version: publicRulesVersion(new Date(asOf)),
         as_of: asOf,
         license: FIND_LICENSE,
+        ...limitField,
         ...emptyPayWith,
         ...emptyCallFilter,
       },
@@ -291,13 +337,14 @@ export async function handleFind(request: Request, deps: FindDeps): Promise<Resp
           input,
           query_terms: queryTerms,
           alternatives: [],
-          rule: FIND_RULE,
+          rule,
           method_url: FIND_METHOD_URL,
           window_days: FIND_WINDOW_DAYS,
           rate_formula: FIND_RATE_FORMULA,
           rules_version: publicRulesVersion(new Date(asOf)),
           as_of: asOf,
           license: FIND_LICENSE,
+          ...limitField,
           ...emptyPayWith,
           ...emptyCallFilter,
         },
@@ -349,7 +396,7 @@ export async function handleFind(request: Request, deps: FindDeps): Promise<Resp
       : protectMeta
         ? protectFindRankingFromMeta(protectMeta)
         : await protectFindRankingForListings(pool);
-    let ranked = payWith ? null : rankFindAlternatives(pool, excludeUrl, undefined, job, protectRanking);
+    let ranked = payWith ? null : rankFindAlternatives(pool, excludeUrl, cap, job, protectRanking);
     let payRecords: ReadonlyMap<string, PayWithRecord> | null = null;
     let payWithTop: Record<string, unknown> = {};
     let callFilterTop: Record<string, unknown> = emptyCallFilter;
@@ -378,7 +425,7 @@ export async function handleFind(request: Request, deps: FindDeps): Promise<Resp
         excludeUrl,
         job,
         protectRanking,
-        cap: FIND_MAX_ALTERNATIVES,
+        cap,
         payWith,
         reader,
         plainGet: plainGetOpt,
@@ -429,13 +476,14 @@ export async function handleFind(request: Request, deps: FindDeps): Promise<Resp
             ...capabilityTagsPublicFields(s),
           };
         }),
-        rule: FIND_RULE,
+        rule,
         method_url: FIND_METHOD_URL,
         window_days: FIND_WINDOW_DAYS,
         rate_formula: FIND_RATE_FORMULA,
         rules_version: publicRulesVersion(new Date(asOf)),
         as_of: asOf,
         license: FIND_LICENSE,
+        ...limitField,
         ...payWithTop,
         ...callFilterTop,
       },

@@ -7,6 +7,8 @@ import { listingFit, type JobRoles } from "@/lib/find/fit";
 
 export const FIND_MIN_DELIVERED_RATE = 0.8;
 export const FIND_MAX_ALTERNATIVES = 3;
+/** GET /api/v1/find?limit= と MCP find_x402_sellers の limit の上限。 */
+export const FIND_LIMIT_MAX = 10;
 export const FIND_POOL_SIZE = 25;
 export const FIND_WINDOW_DAYS = 30;
 
