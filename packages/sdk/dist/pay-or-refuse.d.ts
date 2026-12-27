@@ -1,6 +1,6 @@
 import type { DecisionResult, PayeeScoreResult } from "./index.js";
 import type { Eip3009Authorization, PayerAccount, X402Accept, X402Settlement } from "./x402-pay.js";
-import { type ChainProfileName } from "./chain-profile.js";
+import { type ChainProfile, type ChainProfileName } from "./chain-profile.js";
 import { type SellerRequestBody } from "./seller-request.js";
 import { type PaymentState } from "./payment-guard.js";
 import { type SafePayJournal, type SafePayJournalRecord } from "./safe-pay-journal.js";
@@ -471,7 +471,7 @@ export declare const CHAIN_LOGS_SPAN = 1000n;
 export declare const MAX_CHAIN_SCAN_BLOCKS = 100000n;
 /** `payOrRefuse` が出した1件の決定。拒否でも通過でも同じ形で残る。 */
 export type PayDecisionRecord = {
-    recommendation: "ALLOW" | "REFUSE";
+    recommendation: "ALLOW" | "REFUSE" | "WARN" | "BLOCK" | "unknown";
     reason_codes: string[];
     /**
      * 判定を何から出したか。404 経路は "payee_score"。
@@ -616,6 +616,15 @@ export declare function isDecisionStale(body: {
     scoredAt?: unknown;
     cacheExpiresAt?: unknown;
 }, nowMs: number, maxAgeMs: number, skewMs?: number): boolean;
+/** 売り手の並びで最初のプロトコル適格 accept の micros。`pay()` が select より高い額で署名しないために使う。 */
+export declare function firstProtocolEligibleAmountMicros(raw: string, rail?: PayRail, profile?: ChainProfile): bigint | null;
+/** チャレンジは **transport のバージョンごと**読む——答える側のヘッダ名がそれで決まる。 */
+export declare function decodeChallenge(raw: string, rail?: PayRail, profile?: ChainProfile, authCaptureOn?: boolean): {
+    x402Version: 1 | 2;
+    accept: X402Accept;
+    rawAccept: Record<string, unknown> | null;
+    eligible: boolean;
+} | null;
 /**
  * 判定を引き、全部の条件を通ったときにだけ払う。結果は `decisionStore` を渡したときだけ
  * 1本の JSONL へ追記される（下の {@link appendDecision}）。

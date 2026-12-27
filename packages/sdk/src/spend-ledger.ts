@@ -5,6 +5,7 @@
  * Rolling windows match {@link evaluateSpendRules} in spend-rules.ts.
  */
 import { profileForCaip2 } from "./chain-profile.js";
+import { SOLANA_DEVNET_NETWORK } from "./solana-network-ids.js";
 import {
   evaluateSpendRules,
   type SpendIntent,
@@ -383,7 +384,7 @@ export function classifyLedgerPeekWhenRulesOptional(rawText: string): LedgerPeek
   return "allow_with_notice";
 }
 
-export const SOLANA_DEVNET_NETWORK = "solana:EtWTRABZaYq6iMfeYKouRu166VU2xqa1";
+export { SOLANA_DEVNET_NETWORK };
 
 /** Whether a new ledger row for this CAIP-2 network should be marked testnet (§2.2). */
 const MAX_PER_DAY_SPEND_RULES = new Set<SpendRuleRefusal>([

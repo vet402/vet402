@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 import { DECISION_RULES_TEXT } from "./rules-text.generated.js";
+import { KEYLESS_DECISION_PER_MINUTE } from "./keyless-copy.js";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import { z } from "zod";
@@ -355,7 +356,7 @@ server.tool(
   [
     "Pre-payment decision for an x402 resource (role=payer) or pre-service decision for a payer (role=payee).",
     "Name the resource with url (the URL that answers 402; this tool resolves it through /api/v1/resolve)",
-    "or with resourceId (sha256), not both. No API key is needed (key-less at 10/min per IP).",
+    `or with resourceId (sha256). Do not pass both. No API key is needed (key-less at ${KEYLESS_DECISION_PER_MINUTE}/min per IP).`,
     "A URL or id that is not in vet402's catalog returns decision REFUSE with not_in_catalog true and",
     "refuse_reasons [resource_uncatalogued], plus up to 5 catalogued endpoints on the same host.",
     "Decide on decision (ALLOW_PAY | REFUSE) and safe_to_pay (boolean). This tool does not pay: it never loads the payment module.",
@@ -601,7 +602,7 @@ server.tool(
     let reservedUsd: number | null = null;
     try {
       // 2026-09-07: VOUCH_API_KEY is optional — /decision answers key-less
-      // (10/min per IP). Unset or blank → no Authorization header; the server's
+      // (KEYLESS_DECISION_PER_MINUTE per IP). Unset or blank → no Authorization header; the server's
       // own 401/429 words come back through the usual failure shape.
       // D-2: VET402_API_KEY wins. VOUCH_API_KEY stays as the fallback.
       const apiKey = resolveMcpBearerApiKey(process.env);

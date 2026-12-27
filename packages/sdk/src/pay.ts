@@ -17,7 +17,9 @@
 import { CHAIN_PROFILES, type ChainProfileName } from "./chain-profile.js";
 import { DEFAULT_API_URL, DEFAULT_REQUEST_TIMEOUT_MS } from "./index.js";
 import {
+  decodeChallenge,
   DEFAULT_MAX_PER_TX_USD,
+  firstProtocolEligibleAmountMicros,
   payOrRefuse,
   type PayOrRefuseBaseInput,
   type PayOrRefuseResult,
@@ -201,27 +203,18 @@ function assertReplayableBody(body: unknown): void {
   if (!ok) throw new Error("invalid_body: pass a string, URLSearchParams or bytes, because the request is sent more than once");
 }
 
-/** Micros string of the first payable USDC offer, or null when none can be read. */
+/** Micros of the accept `payOrRefuse` would choose, or null when none can be read. */
 function readOfferMicros(raw: string | null, network: ChainProfileName): bigint | null {
   if (!raw) return null;
   const profile = CHAIN_PROFILES[network];
+  const selected = decodeChallenge(raw, "evm", profile, false);
+  if (!selected || !selected.eligible) return null;
+  const amount = selected.accept.amount;
+  if (typeof amount !== "string" || !AMOUNT_RE.test(amount)) return null;
   try {
-    const parsed = JSON.parse(new TextDecoder().decode(Uint8Array.from(atob(raw), (c) => c.charCodeAt(0)))) as { accepts?: unknown };
-    if (!Array.isArray(parsed.accepts)) return null;
-    for (const item of parsed.accepts) {
-      if (typeof item !== "object" || item === null) continue;
-      const accept = item as Record<string, unknown>;
-      const amount = accept.amount ?? accept.maxAmountRequired;
-      if (accept.scheme !== "exact") continue;
-      if (accept.network !== profile.network && accept.network !== profile.v1Slug) continue;
-      if (typeof accept.asset !== "string" || accept.asset.toLowerCase() !== profile.asset.toLowerCase()) continue;
-      const extra = accept.extra as { assetTransferMethod?: unknown } | null | undefined;
-      if (extra?.assetTransferMethod !== undefined && extra.assetTransferMethod !== "eip3009") continue;
-      if (typeof accept.payTo !== "string" || !WALLET_RE.test(accept.payTo)) continue;
-      if (typeof amount !== "string" || !AMOUNT_RE.test(amount)) continue;
-      return BigInt(amount);
-    }
-    return null;
+    const micros = BigInt(amount);
+    if (micros <= 0n) return null;
+    return micros;
   } catch {
     return null;
   }
@@ -273,37 +266,27 @@ function quotedAcceptEarlyRefusal(
   return null;
 }
 
-/** The first payable USDC offer on this chain, in the seller's order. Null when none can be read. */
+/** The offer `payOrRefuse` would choose on this chain. Null when none can be read. */
 function readOffer(raw: string | null, network: ChainProfileName): Offer | null {
   if (!raw) return null;
   const profile = CHAIN_PROFILES[network];
+  const selected = decodeChallenge(raw, "evm", profile, false);
+  if (!selected || !selected.eligible) return null;
+  if (!WALLET_RE.test(selected.accept.payTo)) return null;
+  const amount = selected.accept.amount;
+  if (typeof amount !== "string" || !AMOUNT_RE.test(amount)) return null;
   try {
-    const parsed = JSON.parse(new TextDecoder().decode(Uint8Array.from(atob(raw), (c) => c.charCodeAt(0)))) as { accepts?: unknown };
-    if (!Array.isArray(parsed.accepts)) return null;
-    for (const item of parsed.accepts) {
-      if (typeof item !== "object" || item === null) continue;
-      const accept = item as Record<string, unknown>;
-      const amount = accept.amount ?? accept.maxAmountRequired;
-      if (accept.scheme !== "exact") continue;
-      if (accept.network !== profile.network && accept.network !== profile.v1Slug) continue;
-      if (typeof accept.asset !== "string" || accept.asset.toLowerCase() !== profile.asset.toLowerCase()) continue;
-      const extra = accept.extra as { assetTransferMethod?: unknown } | null | undefined;
-      if (extra?.assetTransferMethod !== undefined && extra.assetTransferMethod !== "eip3009") continue;
-      if (typeof accept.payTo !== "string" || !WALLET_RE.test(accept.payTo)) continue;
-      if (typeof amount !== "string" || !AMOUNT_RE.test(amount)) continue;
-      const net = typeof accept.network === "string" ? accept.network : profile.network;
-      return {
-        payTo: accept.payTo,
-        amountUsd: Number(amount) / USDC_UNITS,
-        amount,
-        network: net === profile.v1Slug ? profile.network : net,
-        asset: accept.asset,
-      };
-    }
-    return null;
+    if (BigInt(amount) <= 0n) return null;
   } catch {
     return null;
   }
+  return {
+    payTo: selected.accept.payTo,
+    amountUsd: Number(amount) / USDC_UNITS,
+    amount,
+    network: selected.accept.network,
+    asset: selected.accept.asset,
+  };
 }
 
 export async function pay(url: string | URL, init: RequestInit | undefined, options: PayOptions): Promise<PayResult> {
@@ -565,6 +548,20 @@ export async function pay(url: string | URL, init: RequestInit | undefined, opti
     return await unsigned(refused(reason));
   }
   const paymentRequired = first.headers.get("payment-required");
+  const profile = CHAIN_PROFILES[network];
+  if (paymentRequired !== null) {
+    const picked = decodeChallenge(paymentRequired, "evm", profile, false);
+    const firstMicros = firstProtocolEligibleAmountMicros(paymentRequired, "evm", profile);
+    if (
+      picked !== null &&
+      picked.eligible &&
+      firstMicros !== null &&
+      AMOUNT_RE.test(picked.accept.amount) &&
+      BigInt(picked.accept.amount) > firstMicros
+    ) {
+      return await refusedEarly("price_above_declared");
+    }
+  }
   const offer = readOffer(paymentRequired, network);
   const quoted = options.quotedAccept;
   if (offer === null) {

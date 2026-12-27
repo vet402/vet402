@@ -1,5 +1,10 @@
 # @vet402/mcp-server
 
+## Unreleased (0.5.1)
+
+- Tool and client copy match the hosted API key-less `/decision` cap (60 a minute per IP).
+- README lists every hosted read-only tool, including `check_after_payment`, and drops stale unreleased notes.
+
 ## 0.5.0
 
 - `find_and_pay` quote summaries name when the keyless daily limit blocked policy checks, and point to `VET402_API_KEY`.
