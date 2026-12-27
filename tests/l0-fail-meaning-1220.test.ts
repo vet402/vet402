@@ -44,6 +44,11 @@ const FAIL_REASON_ROWS: readonly {
   { code: "metadata_mismatch", got402: true, fact: "The 402 payTo or network differs from the listing." },
   { code: "no_mpp_challenge", got402: true, fact: "The 402 carried no Payment challenge an MPP client can pay." },
   { code: "body_over_cap", got402: true, fact: "The 402 body was larger than vet402 reads, so the envelope was not read in full." },
+  {
+    code: "body_read_error",
+    got402: true,
+    fact: "The 402 body read stopped before the envelope was read in full.",
+  },
   { code: "stale_declaration", got402: true, fact: "The 402 payTo or network differs from a stale catalog declaration." },
 ];
 
