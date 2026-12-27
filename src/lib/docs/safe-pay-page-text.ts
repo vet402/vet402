@@ -33,12 +33,22 @@ export const SAFE_PAY_KEEPS: readonly string[] = [
 ];
 
 /** Run as written by tests/connect-snippet-runs-1223.test.ts against an official x402 seller. */
-export const PAY_FUNCTION = `import { safePay } from "@vet402/sdk";
+export const PAY_FUNCTION = `import { createFilePaymentJournal, safePay } from "@vet402/sdk";
 
 // The one place your runtime pays an x402 URL for a user or an agent.
 // account is the payer's own signer (any object with address and signTypedData).
-export async function payX402(job: { url: string; init?: RequestInit; maxUsd: number }, account) {
-  const result = await safePay(job.url, job.init, { account, maxUsd: job.maxUsd });
+const paymentJournal = createFilePaymentJournal("./payments");
+
+export async function payX402(
+  job: { url: string; init?: RequestInit; maxUsd: number; idempotencyKey: string },
+  account,
+) {
+  const result = await safePay(job.url, job.init, {
+    account,
+    maxUsd: job.maxUsd,
+    idempotencyKey: job.idempotencyKey,
+    paymentJournal,
+  });
 
   if (result.status === "paid" || result.status === "no_payment_required") {
     // finalUrl may be another seller with the same input shape.

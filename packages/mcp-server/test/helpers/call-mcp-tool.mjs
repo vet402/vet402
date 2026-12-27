@@ -323,7 +323,7 @@ export function callMcpTool(
         } catch {
           payload = null;
         }
-        resolve({
+        const result = {
           text,
           stderr: err,
           payload,
@@ -332,7 +332,11 @@ export function callMcpTool(
           capturedPaymentHeader,
           sellerStats: { ...sellerStats },
           apiCalls: [...apiCalls],
-        });
+        };
+        // Answer after the server process is gone. A caller that blocks this thread next (spawnSync) would keep a
+        // stopped process listed as running, and the spend ledger would wait for the lock it held.
+        if (child.exitCode !== null || child.signalCode !== null) resolve(result);
+        else child.once("exit", () => resolve(result));
       };
       child.stdout.on("data", () => {
         for (const line of out.split("\n")) {

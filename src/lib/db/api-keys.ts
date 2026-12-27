@@ -18,8 +18,9 @@ export type ApiKeyRecord = {
   plan: string;
   name: string | null;
   /**
-   * 鍵の持ち主（api_keys.user_id・無ければ鍵 id そのもの——ensureOwnerUserId と同じ規則）。1 人が最大
-   * MAX_KEYS_PER_OWNER 本の鍵を持てるので、「別々の呼び手」を数えるのはこの単位（lookup-caller.ts・2026-09-29）。
+   * 鍵の持ち主（api_keys.user_id・無ければ鍵 id そのもの——ensureOwnerUserId と同じ規則）。createApiKey は
+   * 失効していない鍵が MAX_KEYS_PER_OWNER 未満のときだけ挿れる（9 本ある口座で 2 本同時 → 成功 1・合計 10）。
+   * 「別々の呼び手」を数えるのはこの単位（lookup-caller.ts・2026-09-29）。
    */
   ownerId: string;
 };
