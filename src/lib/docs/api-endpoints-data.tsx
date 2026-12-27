@@ -323,7 +323,7 @@ export function apiDocEndpoints(at: Date = new Date()): ApiDocEndpoint[] {
   {
     method: "GET",
     path: "/api/v1/paid/check?url=https%3A%2F%2Fapi.example.com%2Fx402",
-    note: "Did this x402 seller deliver when vet402 paid it? ALLOW, WARN or BLOCK before your agent pays, from purchases vet402 made with its own money, transaction linked where one exists. No per-IP cap, unlike the free check. 0.002 USDC on Base, no account. Not charged when vet402 has no record of the URL.",
+    note: "Did this x402 seller deliver when vet402 paid it? ALLOW, WARN or BLOCK before your agent pays, from purchases vet402 made with its own money, transaction linked where one exists. No cap per day, unlike the free check. 0.002 USDC on Base, no account. Not charged when vet402 has no record of the URL.",
     response: `HTTP 200 with the check document, history, and X-Payment-Status after a settled payment. history: { changes: [{ at, from, to, reason, evidenceUrl? }], window, asOf }. HTTP 402 with PAYMENT-REQUIRED when the header is absent or refused.`,
   },
   {
@@ -411,7 +411,7 @@ export function apiDocEndpoints(at: Date = new Date()): ApiDocEndpoint[] {
     method: "GET",
     path: "/api/v1/paid/find?q=weather",
     note: "Which x402 API will actually deliver for this task? Ask in plain words and get up to 3 APIs vet402 paid for with its own money in the last 30 days, each 80%+ delivered, ranked by delivery, with price, network and how to call it. No match, no charge. 0.002 USDC on Base. No account, no API key.",
-    response: `HTTP 200 with the find document and X-Payment-Status settled after payment, or already_settled when the same authorization is sent again. HTTP 200 with charged false when alternatives is empty. HTTP 402 with PAYMENT-REQUIRED when the header is absent or refused before settle. A resend works until 24 hours after the signature expires (then HTTP 410 resend_window_over) and up to 10 times for each caller IP (then HTTP 429 resend_limit_reached). HTTP 409 payment_bound_to_another_request when the same authorization is sent with a different q or url. HTTP 503 answer_unavailable (charged unknown, no new payment terms) when the answer could not be written after settle. Send the same header again. Optional pay_network and pay_asset work as on GET /api/v1/find, and the payment is bound to the whole query string including them.`,
+    response: `HTTP 200 with the find document and X-Payment-Status settled after payment, already_settled when the same authorization is sent again, or unknown when the payment service did not answer in time (send the same header again and do not sign a new one). HTTP 200 with charged false when alternatives is empty. HTTP 402 with PAYMENT-REQUIRED when the header is absent or refused before settle. A resend works until 24 hours after the signature expires (then HTTP 410 resend_window_over) and up to 10 times for each caller IP (then HTTP 429 resend_limit_reached). HTTP 409 payment_bound_to_another_request when the same authorization is sent with a different q or url. HTTP 503 answer_unavailable (charged unknown, no new payment terms) when the answer could not be written after settle. Send the same header again. Optional pay_network and pay_asset work as on GET /api/v1/find, and the payment is bound to the whole query string including them.`,
   },
   {
     method: "GET",
