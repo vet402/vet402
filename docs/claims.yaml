@@ -215,7 +215,7 @@ claims:
     quote: "Every check answer names its reason, how many paid calls it rests on, and the date of the last one."
     means: "/api/v1/check の答えは reason_codes・delivery.paid_attempts・delivery.last_attempt_at を返す"
     check:
-      url: https://vet402.com/api/v1/check?url=https://horizonpulse.dev/api/market/quote
+      url: https://vet402.com/api/v1/check?url=https://api.webintel-api.workers.dev/api/search/reuters-articles
       assert: "delivery.paid_attempts >= 0"
     verified_at: 2026-12-09
   - id: home_list_receipts_since_dec1
