@@ -135,6 +135,17 @@ const nextConfig: NextConfig = {
       // Missing Accept, star-slash-star, and application/json stay a 308 from src/proxy.ts.
       // The redirect is not in this list: config redirects run before the proxy and would
       // send browsers to /docs/api as well. /agent stays unguessed.
+      // 2026-12-27: Short legal and contact paths readers guess. 308 (permanent:true); query
+      // strings pass through per Next.js redirect defaults.
+      { source: "/terms", destination: "/legal/terms", permanent: true },
+      { source: "/privacy", destination: "/legal/privacy", permanent: true },
+      { source: "/legal", destination: "/legal/notice", permanent: true },
+      {
+        source: "/tokushoho",
+        destination: "/legal/notice#commercial-transactions",
+        permanent: true,
+      },
+      { source: "/contact", destination: "/legal/notice#contact", permanent: true },
       // 2026-11-27 SEO: /erc8004 (no hyphen) is how the standard is often typed and it returned 404.
       // The canonical page is /erc-8004 and will not move, so 308.
       { source: "/erc8004", destination: "/erc-8004", permanent: true },
