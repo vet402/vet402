@@ -4,6 +4,7 @@ import { after, before, test } from "node:test";
 import assert from "node:assert/strict";
 import { createRequire } from "node:module";
 import { NextRequest } from "next/server";
+import { CHECK_API_KEY_HINT, CHECK_INVALID_KEY_NOTICE } from "@/lib/api/check-handler";
 import { __setCheckSellerCacheForTests } from "@/lib/api/check-seller-cache";
 import { loadOpenApiFromRepo } from "@/lib/listings/load-openapi";
 import { check8004AgentOutput, checkAfterPaymentOutput, checkPaymentProofOutput, checkSellerOutput } from "@/lib/mcp/schemas";
@@ -117,27 +118,48 @@ for (const key of OPERATIONS) {
   });
 }
 
+async function answerToExample(key: string): Promise<Json> {
+  const [method, path] = key.split(" ") as [string, string];
+  const query = new URLSearchParams(
+    (operation(key).parameters ?? []).filter((p) => p.in === "query" && p.example !== undefined).map((p) => [p.name, String(p.example)]),
+  );
+  const request =
+    method === "get"
+      ? new NextRequest(`https://vet402.com${path}?${query}`)
+      : new NextRequest(`https://vet402.com${path}`, {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify(exampleOf(requestMedia(key))),
+        });
+  return (await OPENAPI_EXAMPLE_RUNS[key]!(request)) as Json;
+}
+
 for (const key of Object.keys(OPENAPI_EXAMPLE_RUNS)) {
   test(`${key}: the example has the fields and types of the answer to its request`, async () => {
-    const [method, path] = key.split(" ") as [string, string];
-    const query = new URLSearchParams(
-      (operation(key).parameters ?? []).filter((p) => p.in === "query" && p.example !== undefined).map((p) => [p.name, String(p.example)]),
-    );
-    const request =
-      method === "get"
-        ? new NextRequest(`https://vet402.com${path}?${query}`)
-        : new NextRequest(`https://vet402.com${path}`, {
-            method: "POST",
-            headers: { "content-type": "application/json" },
-            body: JSON.stringify(exampleOf(requestMedia(key))),
-          });
-    const answer = (await OPENAPI_EXAMPLE_RUNS[key]!(request)) as Json;
-    assert.deepEqual(shape(exampleOf(responseMedia(key))), shape(answer));
+    assert.deepEqual(shape(exampleOf(responseMedia(key))), shape(await answerToExample(key)));
   });
 }
 
+test("the find example carries the whole rule text of the answer to its request", async () => {
+  const example = exampleOf(responseMedia("get /api/v1/find")) as Obj;
+  assert.equal(example.rule, ((await answerToExample("get /api/v1/find")) as Obj).rule);
+});
+
+test("api_key is documented, in the keyless check example and not in the decision example", () => {
+  const example = exampleOf(responseMedia("get /api/v1/check")) as Obj;
+  assert.deepEqual(example.api_key, CHECK_API_KEY_HINT);
+  const { api_key: _, ...rest } = example;
+  assert.deepEqual(exampleOf(responseMedia("get /api/v1/decision")), rest);
+  const schema = (atRef("#/components/schemas/CheckSellerDocument") as { properties: Obj }).properties.api_key as Obj;
+  assert.equal(schema?.type, "object");
+  const check = validator(responseMedia("get /api/v1/check")!.schema);
+  assert.ok(check({ ...example, api_key: { ...CHECK_INVALID_KEY_NOTICE } }));
+  assert.equal(check({ ...example, api_key: "x" }), false);
+});
+
 test("the check, payment and ERC-8004 examples pass the MCP output schemas", () => {
-  checkSellerOutput.parse(exampleOf(responseMedia("get /api/v1/check")));
+  // The MCP document has no api_key, so this is the decision example. The test above ties it to the check example.
+  checkSellerOutput.parse(exampleOf(responseMedia("get /api/v1/decision")));
   checkPaymentProofOutput.parse(exampleOf(responseMedia("post /api/v1/payment-proof")));
   checkAfterPaymentOutput.parse(exampleOf(responseMedia("post /api/v1/after-pay")));
   check8004AgentOutput.parse(exampleOf(responseMedia("get /api/v1/erc8004/check")));
