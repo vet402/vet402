@@ -10859,7 +10859,10 @@ components:
             response_sha256: { type: string, nullable: true }
             response_bytes: { type: integer, nullable: true }
             response_basis: { type: string, enum: [full_body, truncated, partial, not_read] }
-            content_type_match: { type: boolean, nullable: true }
+            content_type_match:
+              type: boolean
+              nullable: true
+              description: Whether the Content-Type header of the paid response contained "json". It does not compare the header with the listing. null means vet402 did not compute it.
             http_status: { type: integer, nullable: true }
             outcome: { type: string, description: The status column of export.csv }
             delivery: { type: string, nullable: true, enum: [delivered, no_body_observed, not_established] }
