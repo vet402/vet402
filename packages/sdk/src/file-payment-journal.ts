@@ -61,7 +61,11 @@ export function createFilePaymentJournal(dir: string): SafePayJournal {
         if (code !== "ENOENT") throw error;
       }
       const path = await fileOf(dir, key);
-      const answered = record.state === "paid" && record.delivered === true && key.startsWith(REQUEST_KEY_PREFIX);
+      const answered =
+        record.state === "paid" &&
+        record.delivered === true &&
+        record.answerPending !== true &&
+        key.startsWith(REQUEST_KEY_PREFIX);
       if (answered || record.state === "unsigned") {
         await rm(path, { force: true });
         return;

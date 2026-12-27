@@ -1,4 +1,11 @@
 import Link from "next/link";
+import type { Metadata } from "next";
+
+export const metadata: Metadata = {
+  title: "404 Not Found",
+  robots: { index: false, follow: true },
+  alternates: { canonical: null },
+};
 
 // What /rwa/[address] shows for an input that is not a wallet address (2026-09-30 audit).
 // page.tsx calls notFound() for it, so the answer stays HTTP 404. It says why,

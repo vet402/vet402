@@ -234,8 +234,8 @@ const MUTATIONS = [
     what: "402 の amount 上限（金銭ゲート）を 1000 倍に緩める",
     rule: "金銭ゲートは署名の前・402 の金額で当てる",
     file: PAY,
-    find: "  if (units / 10 ** USDC_DECIMALS > maxPerTxUsd) return [\"price_above_ceiling\"];",
-    replace: "  if (/* MUTANT */ units / 10 ** USDC_DECIMALS > maxPerTxUsd * 1000) return [\"price_above_ceiling\"];",
+    find: "  if (amountMicros > ceilingMicros) return [\"price_above_ceiling\"];",
+    replace: "  if (/* MUTANT */ amountMicros > ceilingMicros * 1000n) return [\"price_above_ceiling\"];",
   },
   {
     id: "M31",
@@ -247,11 +247,11 @@ const MUTATIONS = [
   },
   {
     id: "M45",
-    what: '金銭ゲートの units <= 0 を units < 0 に（402 の額 "0" が $0 認可の署名へ進む）',
+    what: '金銭ゲートの amountMicros <= 0n を amountMicros < 0n に（402 の額 "0" が $0 認可の署名へ進む）',
     rule: "額 0 の accept は署名の前に落とす（2026-09-09 監査 A9 NEW2: 表に文字列 \"0\" が無く生き残った）",
     file: PAY,
-    find: '  if (!Number.isFinite(units) || units <= 0) return ["chain_or_asset_mismatch"];',
-    replace: '  if (/* MUTANT */ !Number.isFinite(units) || units < 0) return ["chain_or_asset_mismatch"];',
+    find: '  if (amountMicros <= 0n) return ["chain_or_asset_mismatch"];',
+    replace: '  if (/* MUTANT */ amountMicros < 0n) return ["chain_or_asset_mismatch"];',
   },
   {
     id: "M32",
@@ -524,8 +524,8 @@ const MUTATIONS = [
     what: "sameRail でなくても price_above_declared だけ見る",
     rule: "price_unverified on cross-asset",
     file: TERMS,
-    find: '    if (sameRail) {\n      if (BigInt(accept.amount) > BigInt(amount)) return ["price_above_declared"];\n    } else {\n      return ["price_unverified"];\n    }',
-    replace: '    if (sameRail) {\n      if (BigInt(accept.amount) > BigInt(amount)) return ["price_above_declared"];\n    } else {\n      /* MUTANT */ if (BigInt(accept.amount) > BigInt(amount)) return ["price_above_declared"];\n    }',
+    find: '    if (sameRail) {\n      // Same chain and same asset: both amounts are in that asset\'s own unit. Stellar is the exception (see KNOWN_USDC_6).\n      if (accept.network.startsWith("stellar:")) return ["price_unverified"];\n      if (BigInt(accept.amount) > BigInt(amount)) return ["price_above_declared"];\n    } else {\n      return ["price_unverified"];\n    }',
+    replace: '    if (sameRail) {\n      // Same chain and same asset: both amounts are in that asset\'s own unit. Stellar is the exception (see KNOWN_USDC_6).\n      if (accept.network.startsWith("stellar:")) return ["price_unverified"];\n      if (BigInt(accept.amount) > BigInt(amount)) return ["price_above_declared"];\n    } else {\n      /* MUTANT */ if (BigInt(accept.amount) > BigInt(amount)) return ["price_above_declared"];\n    }',
   },
   {
     id: "M58",
@@ -695,6 +695,7 @@ if (leftover !== 0) {
 const after = await buildAndTest();
 if (after.code !== 0) {
   console.error(`RESTORE FAILED — the tree is not green after restoring (stage ${after.stage}, fail ${after.fail}).`);
+  for (const name of after.failed) console.error(`  ✖ ${name}`);
   process.exit(3);
 }
 const secs = ((Date.now() - t0) / 1000).toFixed(1);

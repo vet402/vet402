@@ -240,6 +240,16 @@ export async function callPublicApprovalMcp(
   }
 }
 
+const APPROVAL_HOLD_FALLBACK_MS = 25 * 60 * 1000;
+
+function approvalHoldExpiresAtMsForRow(row: SpendLedgerRow): number {
+  const fallback = row.at + APPROVAL_HOLD_FALLBACK_MS;
+  if (typeof row.approvalExpiresAt !== "string" || row.approvalExpiresAt.trim() === "") return fallback;
+  const parsed = Date.parse(row.approvalExpiresAt);
+  if (!Number.isFinite(parsed)) return fallback;
+  return Math.min(parsed, fallback);
+}
+
 function approvalUrlFromStoredRow(row: SpendLedgerRow): ApprovalPayload | null {
   if (row.approvalUrl === undefined) return null;
   const idMatch = /\/approve\/([^/?#]+)/.exec(row.approvalUrl);
@@ -247,7 +257,7 @@ function approvalUrlFromStoredRow(row: SpendLedgerRow): ApprovalPayload | null {
   return {
     url: row.approvalUrl,
     id,
-    expires_at: row.approvalExpiresAt ?? new Date(row.at + 25 * 60 * 1000).toISOString(),
+    expires_at: new Date(approvalHoldExpiresAtMsForRow(row)).toISOString(),
     retrieval_token: null,
   };
 }
@@ -568,9 +578,12 @@ export async function offerApprovalOnSpendRefusal(input: OfferApprovalInput): Pr
     };
   }
 
+  // The hold was written by this SDK, so the time it lasts is this SDK's.
+  const { APPROVAL_HOLD_TTL_MS } = await import("@vet402/sdk");
+  const holdUntil = new Date(input.nowMs + APPROVAL_HOLD_TTL_MS).toISOString();
   const timeoutMsg =
     response.kind === "timeout"
-      ? "The approval server did not answer in time. The hold remains in case an approval was created."
+      ? `The approval server did not answer in time. The same request stays on hold until ${holdUntil}. After that, call this tool again.`
       : "The approval server closed before a full answer arrived. The hold remains in case an approval was created.";
   return {
     approval: null,

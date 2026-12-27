@@ -713,6 +713,24 @@ export async function probeEndpoint(
     learnedPayTo = matched ? matched.payTo.toLowerCase() : null;
   }
 
+  // 一致した accept の受取先と額を残す。次の pass と比べて、受取先と価格の変化を知らせる（endpoint-events.ts）。
+  // 掲載と同じ額の accept を先に見る。候補が2通り以上あるときは、並び順で選ばず、控えない。
+  const onListing = accepts.filter(
+    (a) =>
+      priceMatches(a) &&
+      (target.payTo === null || payToEqual(target.payTo, a.payTo)) &&
+      (declaredNetwork === null || toCaip2(a.network) === declaredNetwork),
+  );
+  const exact = onListing.filter(priceExact);
+  const candidates = exact.length > 0 ? exact : onListing;
+  const sameTerms = (a: (typeof accepts)[number], b: (typeof accepts)[number]): boolean =>
+    payToEqual(a.payTo, b.payTo) &&
+    lower(a.asset) === lower(b.asset) &&
+    String(a.amount) === String(b.amount) &&
+    toCaip2(a.network) === toCaip2(b.network);
+  const matchedAccept = candidates[0];
+  if (matchedAccept) meta.matched = candidates.every((a) => sameTerms(a, matchedAccept)) ? offeredSummary([matchedAccept])[0] : null;
+
   return {
     method,
     verdict: "pass",

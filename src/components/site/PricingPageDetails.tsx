@@ -36,6 +36,9 @@ export function PricingPageDetails() {
             <code>POST /api/v1/watchlist</code> when adding a target. Listing the watchlist does not spend a unit.
           </li>
           <li>
+            <code>POST /api/v1/watchlist/sellers</code>: one unit per host
+          </li>
+          <li>
             <code>GET /api/v1/agents/{"{agentId}"}/history</code> on Pro or Scale
           </li>
           <li>

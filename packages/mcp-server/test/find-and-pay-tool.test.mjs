@@ -21,7 +21,7 @@ import {
   basicSeller,
 } from "../../sdk/test/_find-and-buy-harness.mjs";
 import { world, payToOf } from "../../sdk/test/_safe-pay-harness.mjs";
-import { API } from "../../sdk/test/_safe-pay-harness.mjs";
+import { API, json } from "../../sdk/test/_safe-pay-harness.mjs";
 
 const PKG = join(dirname(fileURLToPath(import.meta.url)), "..");
 const FIND_Q = "weather";
@@ -86,6 +86,16 @@ test("#2 same q twice signs once total", async () => {
   await runFindAndPayTool({ q: FIND_Q, mode: "buy" }, d);
   await runFindAndPayTool({ q: FIND_Q, mode: "buy" }, d);
   assert.equal(w.signs.length, 1);
+});
+
+test("#3b default mode is quote (zero signatures)", async () => {
+  resetSessionSpendForTests();
+  const { env, spendSetup } = setup();
+  const w = findBuyWorld({ [SELLER_A]: basicSeller(0) });
+  const out = await runFindAndPayTool({ q: FIND_Q }, toolDeps(w, { env, spendSetup }));
+  assert.equal(out.mode_effective, "quote");
+  assert.equal(w.signs.length, 0);
+  assert.equal(out.next_action, "call_find_and_pay_buy_with_quote_id");
 });
 
 test("#4 mode=quote signs 0 and returns selected", async () => {
@@ -481,4 +491,22 @@ test("buy maps spend_rule from SDK when rules refuse", async () => {
   assert.deepEqual(out.reason_codes, ["spend_rule_refused"]);
   assert.equal(out.spend_rule, "max_per_day");
   assert.equal(out.spend_rule_cap_usd, 0.05);
+});
+
+test("quote-key find_and_pay quote summary names keyless daily limit", async () => {
+  resetSessionSpendForTests();
+  const { env, spendSetup } = setup();
+  const w = findBuyWorld({ [SELLER_A]: basicSeller(0) }, { findUrls: [SELLER_A] });
+  const inner = w.fetch;
+  const fetch = async (input, init) => {
+    const url = String(input instanceof Request ? input.url : input);
+    if (url.startsWith(`${API}/resources/`)) {
+      return json(429, { error: "keyless_daily_limit", limit: 100 });
+    }
+    return inner(input, init);
+  };
+  const out = await runFindAndPayTool({ q: FIND_Q, mode: "quote" }, { ...toolDeps(w, { env, spendSetup }), fetch });
+  assert.match(out.summary, /free keyless limit for today is used up/);
+  assert.match(out.summary, /VET402_API_KEY/);
+  assert.match(out.summary, /vet402\.com\/signup/);
 });

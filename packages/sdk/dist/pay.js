@@ -16,12 +16,14 @@
  */
 import { CHAIN_PROFILES } from "./chain-profile.js";
 import { DEFAULT_API_URL, DEFAULT_REQUEST_TIMEOUT_MS } from "./index.js";
-import { DEFAULT_MAX_PER_TX_USD, payOrRefuse, } from "./pay-or-refuse.js";
+import { decodeChallenge, DEFAULT_MAX_PER_TX_USD, firstProtocolEligibleAmountMicros, payOrRefuse, } from "./pay-or-refuse.js";
 import { DEFAULT_PAYMENT_RPC_URLS, paymentRequestKey, reportEarlierPayment } from "./payment-guard.js";
 import { assertAnswerLimits } from "./paid-answer.js";
 import { assertSellerRequest, readChallengeHeader } from "./seller-request.js";
 import { sameAddress } from "./terms-match.js";
 const USDC_UNITS = 1_000_000;
+/** Appended to `summary` on {@link PayResult} when vet402 answered `network_unmatched` (reason codes stay unchanged). */
+export const PAY_NETWORK_UNMATCHED_SUMMARY = "vet402 has a listing for this URL on another network, and none on the one you are paying on.";
 const WALLET_RE = /^0x[a-fA-F0-9]{40}$/;
 const AMOUNT_RE = /^[1-9][0-9]*$/;
 const PAYMENT_HEADERS = ["payment-signature", "x-payment"];
@@ -73,36 +75,22 @@ function assertReplayableBody(body) {
     if (!ok)
         throw new Error("invalid_body: pass a string, URLSearchParams or bytes, because the request is sent more than once");
 }
-/** Micros string of the first payable USDC offer, or null when none can be read. */
+/** Micros of the accept `payOrRefuse` would choose, or null when none can be read. */
 function readOfferMicros(raw, network) {
     if (!raw)
         return null;
     const profile = CHAIN_PROFILES[network];
-    try {
-        const parsed = JSON.parse(new TextDecoder().decode(Uint8Array.from(atob(raw), (c) => c.charCodeAt(0))));
-        if (!Array.isArray(parsed.accepts))
-            return null;
-        for (const item of parsed.accepts) {
-            if (typeof item !== "object" || item === null)
-                continue;
-            const accept = item;
-            const amount = accept.amount ?? accept.maxAmountRequired;
-            if (accept.scheme !== "exact")
-                continue;
-            if (accept.network !== profile.network && accept.network !== profile.v1Slug)
-                continue;
-            if (typeof accept.asset !== "string" || accept.asset.toLowerCase() !== profile.asset.toLowerCase())
-                continue;
-            const extra = accept.extra;
-            if (extra?.assetTransferMethod !== undefined && extra.assetTransferMethod !== "eip3009")
-                continue;
-            if (typeof accept.payTo !== "string" || !WALLET_RE.test(accept.payTo))
-                continue;
-            if (typeof amount !== "string" || !AMOUNT_RE.test(amount))
-                continue;
-            return BigInt(amount);
-        }
+    const selected = decodeChallenge(raw, "evm", profile, false);
+    if (!selected || !selected.eligible)
         return null;
+    const amount = selected.accept.amount;
+    if (typeof amount !== "string" || !AMOUNT_RE.test(amount))
+        return null;
+    try {
+        const micros = BigInt(amount);
+        if (micros <= 0n)
+            return null;
+        return micros;
     }
     catch {
         return null;
@@ -157,47 +145,33 @@ function quotedAcceptEarlyRefusal(raw, bound) {
         return "quote_stale";
     return null;
 }
-/** The first payable USDC offer on this chain, in the seller's order. Null when none can be read. */
+/** The offer `payOrRefuse` would choose on this chain. Null when none can be read. */
 function readOffer(raw, network) {
     if (!raw)
         return null;
     const profile = CHAIN_PROFILES[network];
-    try {
-        const parsed = JSON.parse(new TextDecoder().decode(Uint8Array.from(atob(raw), (c) => c.charCodeAt(0))));
-        if (!Array.isArray(parsed.accepts))
-            return null;
-        for (const item of parsed.accepts) {
-            if (typeof item !== "object" || item === null)
-                continue;
-            const accept = item;
-            const amount = accept.amount ?? accept.maxAmountRequired;
-            if (accept.scheme !== "exact")
-                continue;
-            if (accept.network !== profile.network && accept.network !== profile.v1Slug)
-                continue;
-            if (typeof accept.asset !== "string" || accept.asset.toLowerCase() !== profile.asset.toLowerCase())
-                continue;
-            const extra = accept.extra;
-            if (extra?.assetTransferMethod !== undefined && extra.assetTransferMethod !== "eip3009")
-                continue;
-            if (typeof accept.payTo !== "string" || !WALLET_RE.test(accept.payTo))
-                continue;
-            if (typeof amount !== "string" || !AMOUNT_RE.test(amount))
-                continue;
-            const net = typeof accept.network === "string" ? accept.network : profile.network;
-            return {
-                payTo: accept.payTo,
-                amountUsd: Number(amount) / USDC_UNITS,
-                amount,
-                network: net === profile.v1Slug ? profile.network : net,
-                asset: accept.asset,
-            };
-        }
+    const selected = decodeChallenge(raw, "evm", profile, false);
+    if (!selected || !selected.eligible)
         return null;
+    if (!WALLET_RE.test(selected.accept.payTo))
+        return null;
+    const amount = selected.accept.amount;
+    if (typeof amount !== "string" || !AMOUNT_RE.test(amount))
+        return null;
+    try {
+        if (BigInt(amount) <= 0n)
+            return null;
     }
     catch {
         return null;
     }
+    return {
+        payTo: selected.accept.payTo,
+        amountUsd: Number(amount) / USDC_UNITS,
+        amount,
+        network: selected.accept.network,
+        asset: selected.accept.asset,
+    };
 }
 export async function pay(url, init, options) {
     if (typeof url !== "string" && !(url instanceof URL)) {
@@ -469,6 +443,18 @@ export async function pay(url, init, options) {
         return await unsigned(refused(reason));
     }
     const paymentRequired = first.headers.get("payment-required");
+    const profile = CHAIN_PROFILES[network];
+    if (paymentRequired !== null) {
+        const picked = decodeChallenge(paymentRequired, "evm", profile, false);
+        const firstMicros = firstProtocolEligibleAmountMicros(paymentRequired, "evm", profile);
+        if (picked !== null &&
+            picked.eligible &&
+            firstMicros !== null &&
+            AMOUNT_RE.test(picked.accept.amount) &&
+            BigInt(picked.accept.amount) > firstMicros) {
+            return await refusedEarly("price_above_declared");
+        }
+    }
     const offer = readOffer(paymentRequired, network);
     const quoted = options.quotedAccept;
     if (offer === null) {
@@ -518,6 +504,7 @@ export async function pay(url, init, options) {
         ...(options.idempotencyKey === undefined ? {} : { idempotencyKey: options.idempotencyKey }),
         ...(options.paymentJournal === undefined ? {} : { paymentJournal: options.paymentJournal }),
         ...(options.allowRepeatPayment === undefined ? {} : { allowRepeatPayment: options.allowRepeatPayment }),
+        ...(options.holdUntilAcknowledged === undefined ? {} : { holdUntilAcknowledged: options.holdUntilAcknowledged }),
         ...(options.journalScope === undefined ? {} : { journalScope: options.journalScope }),
         ...(options.apiKey === undefined ? {} : { apiKey: options.apiKey }),
         ...(options.apiUrl === undefined ? {} : { apiUrl: options.apiUrl }),
@@ -528,11 +515,14 @@ export async function pay(url, init, options) {
         ...(options.findBuy === undefined ? {} : { findBuy: options.findBuy }),
     });
     const decision = result.decision;
+    const networkUnmatched = decision.decision !== null &&
+        decision.decision.network_unmatched === true;
     return {
         status: result.status,
         response: result.response ?? null,
         recommendation: typeof decision.decision?.recommendation === "string" ? decision.decision.recommendation : null,
         reasonCodes: decision.reason_codes,
+        ...(networkUnmatched && result.status === "refused" ? { summary: PAY_NETWORK_UNMATCHED_SUMMARY } : {}),
         signed: result.signed,
         txHash: result.txHash,
         receipt: result.receipt ?? null,

@@ -20,6 +20,7 @@ export default function DashboardListsPage() {
   const [csv, setCsv] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [importMessage, setImportMessage] = useState<string | null>(null);
+  const [notSavedMessage, setNotSavedMessage] = useState<string | null>(null);
 
   async function load() {
     const result = await dashboardFetch<{ entries: Entry[] }>("/api/dashboard/lists");
@@ -64,27 +65,33 @@ export default function DashboardListsPage() {
     event.preventDefault();
     setError(null);
     setImportMessage(null);
+    setNotSavedMessage(null);
 
     try {
       const result = await dashboardFetch<{
         imported: number;
         skipped: number;
         skipped_lines?: number[];
+        not_saved?: number;
+        not_saved_lines?: number[];
       }>("/api/dashboard/lists", {
         method: "PUT",
         body: JSON.stringify({ csv }),
       });
-      setCsv("");
-      await load();
-      const lines =
-        result.skipped_lines && result.skipped_lines.length > 0
-          ? ` Lines: ${result.skipped_lines.join(", ")}.`
-          : "";
+      const notSavedLines = new Set(result.not_saved_lines ?? []);
+      const skippedLines = (result.skipped_lines ?? []).filter((line) => !notSavedLines.has(line));
+      // 保存できなかった行があるときは CSV を残す。その行だけ、もう一度取り込める。
+      if (result.not_saved) {
+        setNotSavedMessage(`Not saved: ${result.not_saved}. Lines: ${[...notSavedLines].join(", ")}. Import those lines again.`);
+      } else {
+        setCsv("");
+      }
       setImportMessage(
-        result.skipped > 0
-          ? `Imported ${result.imported}. Skipped ${result.skipped} (already listed or invalid).${lines}`
+        skippedLines.length > 0
+          ? `Imported ${result.imported}. Skipped ${skippedLines.length} (invalid). Lines: ${skippedLines.join(", ")}.`
           : `Imported ${result.imported}.`,
       );
+      await load();
       setTimeout(() => setImportMessage(null), 6000);
     } catch (err) {
       setError(err instanceof Error ? err.message : "import_failed");
@@ -168,6 +175,11 @@ export default function DashboardListsPage() {
         <button type="submit" className={buttonClass({ variant: "secondary" })}>
           Import CSV
         </button>
+        {notSavedMessage && (
+          <p role="alert" aria-live="assertive" className="dash-alert dash-alert-error">
+            {notSavedMessage}
+          </p>
+        )}
         {importMessage && <p className="text-[0.8125rem] text-emerald-700">{importMessage}</p>}
       </form>
 

@@ -305,13 +305,15 @@ async function payIfTrustedCore(input, notes) {
             // 2026-09-29 監査 7 周目＋独立レビュー: 404 の host_known は「同じホスト（サブドメインを含めない）に掲載中の
             // 出品がある」、host_sellers はその受取人の人数。
             //   - host_known: true・受取人 1 人以下 → その売り手の掲載の別の書き方かもしれない。払わない
-            //   - host_known: true・受取人 2 人以上（共有ホスト）→ resource_unresolved（判定なし）。既定はカタログ外と同じ
+            //   - host_known: true・受取人 2 人以上（共有ホスト）→ どの売り手の URL か分からない。払わない（SDK の payOrRefuse も同じ）
             //   - host_known: false → カタログ外（取り下げ済みの出品だけのホストもここ）
             //   - それ以外（理由の分からない 404・URL が掲載に結べたのに 404）→ 払わない
             const hostKnown = body?.host_known;
             const hostSellers = body?.host_sellers;
             if (hostKnown === true) {
-                return refuse(measure(body), ["resource_unresolved_host_known", "evidence_unavailable"], "The decision answered 404, but vet402 has a live listing from one seller on this URL's host, so it may be another spelling of a listed URL. " +
+                const sellers = typeof hostSellers === "number" && Number.isInteger(hostSellers) && hostSellers > 0 ? hostSellers : 1;
+                const who = sellers === 1 ? "one seller" : `${sellers} sellers`;
+                return refuse(measure(body), ["resource_unresolved_host_known", "evidence_unavailable"], `The decision answered 404, but vet402 has live listings from ${who} on this URL's host, so it may be another spelling of a listed URL. ` +
                     "Not treated as an unlisted seller. Resolve the URL with /api/v1/resolve and pay the listed URL.");
             }
             else if (hostKnown !== false || !resourceUnlisted) {
@@ -415,7 +417,7 @@ async function payIfTrustedCore(input, notes) {
     let paid;
     try {
         const { payOrRefuse } = await import("@vet402/sdk");
-        paid = await payOrRefuse({
+        const payOrRefuseInput = {
             payee: input.payee,
             resource,
             amountUsd: input.amountUsd,
@@ -428,6 +430,7 @@ async function payIfTrustedCore(input, notes) {
             ...(input.paymentJournal === undefined ? {} : { paymentJournal: input.paymentJournal }),
             ...(input.allowRepeatPayment === true ? { allowRepeatPayment: true } : {}),
             ...(input.spendLedger === undefined ? {} : { spendLedger: input.spendLedger }),
+            ...(input.holdUntilAcknowledged === true ? { holdUntilAcknowledged: true } : {}),
             maxResponseBytes: MAX_CONTENT_BYTES,
             responseBodyTimeoutMs: READ_LIMIT_MS,
             // 1.8 で正規化した id（凍結中の SDK が生の URL から作る id を使わせない）。
@@ -443,7 +446,8 @@ async function payIfTrustedCore(input, notes) {
                     ? { evidence: { ...input.policy.evidence, ...(input.graphApiKey ? { graphApiKey: input.graphApiKey } : {}) } }
                     : {}),
             },
-        });
+        };
+        paid = await payOrRefuse(payOrRefuseInput);
     }
     catch (error) {
         if (wallet.signed()) {

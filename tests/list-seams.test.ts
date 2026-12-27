@@ -198,7 +198,7 @@ const CHECK_SELLER_BUNDLE_ALLOW: ReadonlyArray<{ file: string; sites: number; re
 const OPERATOR_BLACKLIST_FALSE_ALLOW: ReadonlyArray<{ file: string; sites: number; reason: string }> = [
   { file: "src/lib/decision/manual-list-enforce.ts", sites: 2, reason: "neutral decide before list hit" },
   { file: "src/lib/mcp/tools.ts", sites: 1, reason: "sibling listing previews inside checkSellerBundle" },
-  { file: "src/lib/observatory/home-verdict-samples.ts", sites: 1, reason: "observatory sample cards, not a payment mouth" },
+  { file: "src/lib/observatory/home-verdict-samples.ts", sites: 2, reason: "sample cards and the decision that confirms each card, not a payment mouth" },
   { file: "src/lib/approve/vet402-record.ts", sites: 1, reason: "internal payee record read" },
   { file: "src/lib/api/presign-handler.ts", sites: 1, reason: "payees read for terms match, not final verdict" },
   { file: "src/lib/alternatives/index-read.ts", sites: 1, reason: "alternatives index build" },

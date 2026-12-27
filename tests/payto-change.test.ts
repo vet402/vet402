@@ -97,3 +97,23 @@ test("one payTo for the whole window is not a change", () => {
   const probes = [probe("2026-11-30T18:00:00.000Z", A), probe("2026-11-30T12:00:00.000Z", A)];
   assert.equal(paytoChangeSignalsOf(probes, [], new Set(), NET).unverified, false);
 });
+
+const deliveredTo = (payTo: string, network = NET, at = "2026-12-20T00:00:00.000Z") => ({ network, pay_to: payTo, purchase_id: "p", verified_at: at });
+
+test("the listed payTo differs from every delivered payTo on its chain: the signal fires without any probe terms", () => {
+  const s = paytoChangeSignalsOf([], [deliveredTo(A)], new Set(), NET, B);
+  assert.deepEqual(s, { unverified: true, declared: false, previousPayTo: A, currentPayTo: B, network: NET });
+  assert.equal(paytoChangeSignalsOf([], [deliveredTo(A)], new Set([B]), NET, B).declared, true);
+});
+
+test("the listed payTo has a delivery on its chain, in any case and among others: no signal", () => {
+  assert.equal(paytoChangeSignalsOf([], [deliveredTo(A)], new Set(), NET, A.toUpperCase().replace("0X", "0x")).unverified, false);
+  assert.equal(paytoChangeSignalsOf([], [deliveredTo(B), deliveredTo(A)], new Set(), "base", A).unverified, false);
+});
+
+test("a delivery on another chain, no delivery, or no listed payTo is not a change", () => {
+  assert.equal(paytoChangeSignalsOf([], [deliveredTo(A, "eip155:42220")], new Set(), NET, B).unverified, false);
+  assert.equal(paytoChangeSignalsOf([], [], new Set(), NET, B).unverified, false);
+  assert.equal(paytoChangeSignalsOf([], [deliveredTo(A)], new Set(), NET, null).unverified, false);
+  assert.equal(paytoChangeSignalsOf([], [deliveredTo(A)], new Set(), null, B).unverified, false);
+});

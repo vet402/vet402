@@ -228,6 +228,22 @@ test("202 と空の本文は、払えても delivered ではない", async () =>
   assert.equal(createdResult.delivered, true);
 });
 
+test("pending journal keeps WARN when the decision is degraded, and says unknown when there is no word", async () => {
+  for (const [change, want] of [[{ recommendation: "WARN", degraded: true }, "WARN"], [{ recommendation: undefined }, "unknown"]]) {
+    const h = harness({}, { decision: () => ({ status: 200, body: { ...decisionBody(), ...change } }) });
+    await call(h, { rules: { maxPerTxUsd: 1 } });
+    const first = JSON.parse(readFileSync(h.store, "utf8").trim().split("\n")[0]);
+    assert.equal(first.recommendation, want);
+  }
+});
+
+test("pending journal row keeps vet402 WARN before signing", async () => {
+  const h = harness({}, { decision: () => ({ status: 200, body: { ...decisionBody(), recommendation: "WARN" } }) });
+  await call(h, { rules: { maxPerTxUsd: 1 } });
+  const first = JSON.parse(readFileSync(h.store, "utf8").trim().split("\n")[0]);
+  assert.equal(first.recommendation, "WARN");
+});
+
 test("同じ呼び出しを冪等の鍵つきで 2 回しても、払うのは 1 回", async () => {
   const h = harness();
   const first = await call(h, { idempotencyKey: "purchase-1" });

@@ -3,11 +3,14 @@
 // 入口: ApiKeyRecord、MAX_KEYS_PER_OWNER、hashApiKey、generateApiKey、normalizePlan、verifyApiKey、touchApiKeyUsage、createApiKey、getApiKeyById、revokeApiKey、rotateApiKey、ensureOwnerUserId、ほか 3 個。
 // ============================================================
 import { createHash, createHmac, randomBytes } from "node:crypto";
-import { and, count, desc, eq, isNull, or, sql } from "drizzle-orm";
+import { and, count, desc, eq, isNull, or, sql, type SQL } from "drizzle-orm";
+import type { NeonHttpDatabase } from "drizzle-orm/neon-http";
+import type { PostgresJsDatabase } from "drizzle-orm/postgres-js";
 import { isProduction } from "@/lib/config/env";
 import { logServerErrorSafe } from "@/lib/util/log-safe";
 import { secureCompare } from "@/lib/util/secure-compare";
 import { getDb } from "./client";
+import * as schema from "./schema";
 import { apiKeys } from "./schema";
 
 export type ApiKeyRecord = {
@@ -15,8 +18,9 @@ export type ApiKeyRecord = {
   plan: string;
   name: string | null;
   /**
-   * 鍵の持ち主（api_keys.user_id・無ければ鍵 id そのもの——ensureOwnerUserId と同じ規則）。1 人が最大
-   * MAX_KEYS_PER_OWNER 本の鍵を持てるので、「別々の呼び手」を数えるのはこの単位（lookup-caller.ts・2026-09-29）。
+   * 鍵の持ち主（api_keys.user_id・無ければ鍵 id そのもの——ensureOwnerUserId と同じ規則）。createApiKey は
+   * 失効していない鍵が MAX_KEYS_PER_OWNER 未満のときだけ挿れる（9 本ある口座で 2 本同時 → 成功 1・合計 10）。
+   * 「別々の呼び手」を数えるのはこの単位（lookup-caller.ts・2026-09-29）。
    */
   ownerId: string;
 };
@@ -151,15 +155,20 @@ export async function createApiKey(params: {
     throw new Error("invalid_owner_relation");
   }
 
-  if (params.userId) {
-    const active = await countActiveKeysForOwner(params.userId);
-    if (active >= MAX_KEYS_PER_OWNER) {
-      throw new Error("key_limit_reached");
-    }
-  }
-
   const key = generateApiKey();
   const plan = normalizePlan(params.plan ?? "free");
+
+  if (params.userId) {
+    const row = await insertKeyWithinLimit(db, {
+      userId: params.userId,
+      keyHash: hashApiKey(key),
+      plan,
+      name: params.name ?? null,
+      ownerRelation: params.ownerRelation ?? inheritedOwnerRelationSql(params.userId),
+    });
+    if (!row) throw new Error("key_limit_reached");
+    return { id: row.id, key, plan: normalizePlan(row.plan) };
+  }
 
   const [row] = await db
     .insert(apiKeys)
@@ -167,13 +176,44 @@ export async function createApiKey(params: {
       keyHash: hashApiKey(key),
       plan,
       name: params.name ?? null,
-      userId: params.userId ?? null,
-      ownerRelation:
-        params.ownerRelation ?? (params.userId ? inheritedOwnerRelationSql(params.userId) : null),
+      userId: null,
+      ownerRelation: params.ownerRelation ?? null,
     })
     .returning();
 
   return { id: row.id, key, plan: normalizePlan(row.plan) };
+}
+
+/**
+ * Adds one key when the account holds fewer than MAX_KEYS_PER_OWNER active keys, and returns null otherwise.
+ * Creations for one account take turns: the lock is the first statement of the transaction, so the count in the
+ * second statement sees every key committed before it. Production uses the Neon HTTP driver, which runs db.batch()
+ * as one transaction. postgres-js (tests, local) has no batch and uses .transaction().
+ */
+async function insertKeyWithinLimit(
+  db: NonNullable<ReturnType<typeof getDb>>,
+  row: { userId: string; keyHash: string; plan: string; name: string | null; ownerRelation: string | SQL },
+): Promise<{ id: string; plan: string } | null> {
+  const lock = sql`SELECT pg_advisory_xact_lock(hashtextextended(${`api_keys:${row.userId}`}, 0))`;
+  const insert = sql`
+    INSERT INTO api_keys (key_hash, plan, name, user_id, owner_relation)
+    SELECT ${row.keyHash}::text, ${row.plan}::text, ${row.name}::text, ${row.userId}::uuid, ${row.ownerRelation}
+    WHERE (
+      SELECT count(*) FROM api_keys WHERE user_id = ${row.userId}::uuid AND revoked_at IS NULL
+    ) < ${MAX_KEYS_PER_OWNER}
+    RETURNING id, plan`;
+  let result: unknown;
+  if (typeof (db as { batch?: unknown }).batch === "function") {
+    const neon = db as NeonHttpDatabase<typeof schema>;
+    [, result] = await neon.batch([neon.execute(lock), neon.execute(insert)]);
+  } else {
+    result = await (db as PostgresJsDatabase<typeof schema>).transaction(async (tx) => {
+      await tx.execute(lock);
+      return await tx.execute(insert);
+    });
+  }
+  const rows = (Array.isArray(result) ? result : (result as { rows: unknown[] }).rows) as { id: string; plan: string }[];
+  return rows[0] ?? null;
 }
 
 /**

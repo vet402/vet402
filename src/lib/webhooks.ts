@@ -1,7 +1,7 @@
 import { createHmac, createCipheriv, createDecipheriv, createHash, randomBytes, timingSafeEqual } from "node:crypto";
 import https from "node:https";
 import { checkServerIdentity as tlsCheckServerIdentity } from "node:tls";
-import { and, eq, sql } from "drizzle-orm";
+import { and, eq, isNull, sql } from "drizzle-orm";
 import {
   isPublicUnicastIp,
   resolvePublicTarget,
@@ -9,7 +9,7 @@ import {
 } from "./net/public-address";
 import { getDb } from "./db/client";
 import { isMissingSchemaError } from "./db/pg-errors";
-import { webhooks } from "./db/schema";
+import { apiKeys, webhooks } from "./db/schema";
 import { logServerErrorSafe } from "@/lib/util/log-safe";
 import { webhookLimitFor, type BillingPlanId } from "@/lib/billing/plans";
 
@@ -103,7 +103,7 @@ export function webhookCreateLimitReached(existingCount: number, plan: BillingPl
   return existingCount >= webhookLimitFor(plan);
 }
 export const DISABLE_AFTER_FAILURES = 20;
-const DELIVERY_TIMEOUT_MS = 5_000;
+export const DELIVERY_TIMEOUT_MS = 5_000;
 
 // ---- pure helpers (unit-tested without a database) -------------------------
 
@@ -443,13 +443,19 @@ function postPinned(
 ): Promise<boolean> {
   return new Promise<boolean>((resolve) => {
     let settled = false;
+    let req: ReturnType<typeof https.request> | undefined;
+    // The socket timeout below counts idle time only. This one ends the whole request.
+    const hard = setTimeout(() => {
+      req?.destroy();
+      finish(false);
+    }, DELIVERY_TIMEOUT_MS);
     const finish = (ok: boolean) => {
       if (settled) return;
       settled = true;
       resolve(ok);
     };
     try {
-      const req = https.request(
+      req = https.request(
         {
           host: ip, // connect to the verified address, not the name
           servername: url.hostname, // SNI stays the real host
@@ -468,15 +474,33 @@ function postPinned(
         },
       );
       req.on("error", () => finish(false));
+      // The limit also covers an answer whose body never ends: it stays set until the socket is done with.
+      req.on("close", () => clearTimeout(hard));
       req.on("timeout", () => {
-        req.destroy();
+        req?.destroy();
         finish(false);
       });
       req.end(body);
     } catch {
+      clearTimeout(hard);
       finish(false);
     }
   });
+}
+
+/** Null when `work` does not answer within the delivery timeout (a resolver can hang). */
+async function withinDeliveryTimeout<T>(work: Promise<T | null>): Promise<T | null> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    return await Promise.race([
+      work,
+      new Promise<null>((resolve) => {
+        timer = setTimeout(() => resolve(null), DELIVERY_TIMEOUT_MS);
+      }),
+    ]);
+  } finally {
+    clearTimeout(timer);
+  }
 }
 
 async function recordDeliveryFailure(id: string): Promise<void> {
@@ -522,7 +546,9 @@ async function deliverOne(
   // public, and connect to that verified IP literal below. A hostname whose
   // record flipped to a private/metadata IP is dropped here, before any socket
   // opens. This is the invariant enforcement, not a best-effort narrowing.
-  const target = await resolveDeliveryTarget(url.hostname, webhookDeliveryForTests?.resolve ?? undefined);
+  const target = await withinDeliveryTimeout(
+    resolveDeliveryTarget(url.hostname, webhookDeliveryForTests?.resolve ?? undefined),
+  );
   if (!target) {
     return { ok: false, latencyMs: Date.now() - started, eventId: evtId };
   }
@@ -594,10 +620,11 @@ export async function dispatchWebhookEvent(
   let rows: WebhookRow[];
   try {
     const found = await db
-      .select()
+      .select({ hook: webhooks })
       .from(webhooks)
-      .where(and(eq(webhooks.apiKeyId, apiKeyId), eq(webhooks.active, true)));
-    rows = found.map((r) => ({
+      .innerJoin(apiKeys, eq(apiKeys.id, webhooks.apiKeyId))
+      .where(and(eq(webhooks.apiKeyId, apiKeyId), eq(webhooks.active, true), isNull(apiKeys.revokedAt)));
+    rows = found.map(({ hook: r }) => ({
       id: r.id,
       apiKeyId: r.apiKeyId,
       url: r.url,

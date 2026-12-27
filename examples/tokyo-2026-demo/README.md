@@ -51,7 +51,7 @@ These set up and maintain the Sepolia names. They need the owners' keys and are 
 - `toxicScore 0` with no traits is printed as `(no risk record)`, not as clean: a fresh address gets the same answer. For the payTo the demo then asks `check-activity`. `hasActivity: false` makes the payTo `unknown` (an unknown counterparty).
 - An unknown payTo: `pay` goes on only when the offer asks at most 0.01 USDC, and pays only when the ENS attestation is `VALID` (the `[U]` line gives that reason). Above 0.01 USDC it stops with `payee_unknown_needs_human`. `attester` does not buy from an unknown payTo unless `--allow-unknown` is given.
 - `src/attester.ts` uses the same module at its gate (3), before `payOrRefuse`, in every run (dry run included). `--no-screen` (dry run only) skips it, so the same command can be run without screening ("before") and with it ("after").
-- Answers (pass, block, unknown) are kept for 10 minutes on disk in `out/screening-cache.json`, shared by `pay` and `attester`, so repeated runs do not spend the 1,000-call quota. A line served from it ends with `(cached, asked HH:MM:SS UTC)`. Unavailable answers are not kept.
+- Answers (pass, block, unknown) are kept for 10 minutes on disk in `out/screening-cache.json`, shared by `pay` and `attester`, so repeated runs do not spend the 3,000-call quota. A line served from it ends with `(cached, asked HH:MM:SS UTC)`. Unavailable answers are not kept.
 - The `/tokyo` page and its API routes do not call Intercepta (`tests/tokyo-mutate.test.ts` checks this).
 - The payments here are on Base Sepolia. quick-scan takes no chain parameter, so the demo sends the same address, and the answer does not say which chain's history it used.
 

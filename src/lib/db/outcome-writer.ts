@@ -2,10 +2,10 @@
 // AutoOutcomeType、PartnerOutcomeType、TERMINAL_ACTIVITY_OUTCOME_TYPES、TrustEventRow、collectWatchedTrustEvents、recordAutoOutcome、getTrustEventById、WalletOutcomeRow、ほか 5 個 を export する。
 // 入口: AutoOutcomeType、PartnerOutcomeType、TERMINAL_ACTIVITY_OUTCOME_TYPES、TrustEventRow、collectWatchedTrustEvents、recordAutoOutcome、getTrustEventById、WalletOutcomeRow、NegativeReporterCorroboration、getOutcomesForWallet、getNegativeReporterCorroboration、RecordPartnerOutcomeInput、ほか 1 個。
 // ============================================================
-import { and, desc, eq, gte, inArray, isNotNull, notInArray, sql } from "drizzle-orm";
+import { and, desc, eq, gte, inArray, isNotNull, notInArray, sql, type SQL } from "drizzle-orm";
 import { getDb } from "./client";
 import { isMissingSchemaError } from "./pg-errors";
-import { apiKeys, trustEvents, verdictOutcomes, x402Payments } from "./schema";
+import { trustEvents, verdictOutcomes, x402Payments } from "./schema";
 import { BASE_USDC_ADDRESS } from "@/lib/chain/config";
 import { dispatchWebhookEvent } from "@/lib/webhooks";
 import { logServerErrorSafe } from "@/lib/util/log-safe";
@@ -268,10 +268,8 @@ export type WalletOutcomeRow = {
   /**
    * The reporting partner key for source='partner:{id}' rows, null for auto
    * rows. Carried so the payee scorer can ask whether that reporter is a
-   * verified counterparty of the subject wallet, and collapse many keys of one
-   * account to a single voice — see getNegativeReporterCorroboration and
-   * src/lib/scoring/outcome-adjustment.ts. Without it a lone unverified fraud
-   * report could BLOCK any wallet (vet402 2026-08-13, negative-poison).
+   * verified counterparty of the subject wallet (see
+   * getNegativeReporterCorroboration and src/lib/scoring/outcome-adjustment.ts).
    */
   apiKeyId: string | null;
   detectedAt: Date;
@@ -279,19 +277,23 @@ export type WalletOutcomeRow = {
 };
 
 /**
- * The corroboration facts the payee scorer needs to decide whether a NEGATIVE
- * partner report is allowed to move a public score. Two independent bindings:
- *
- *  - verifiedCounterparties: reporter keys shown to control a wallet that
- *    actually settled a score-eligible x402 payment TO the subject wallet. A
- *    single such report is trusted — it is not self-attested.
- *  - accountByReporter: reporter key → owning account (userId). Collapses the
- *    independent-reporter count so one actor's many keys count once.
+ * What the payee scorer needs to decide whether a NEGATIVE partner report may
+ * move a public score: the reporter keys shown to control a wallet that settled
+ * a score-eligible x402 payment TO the subject wallet.
  */
 export type NegativeReporterCorroboration = {
   verifiedCounterparties: Set<string>;
-  accountByReporter: Map<string, string | null>;
 };
+
+/** A settled USDC payment to `wallet` whose amount and paying wallet vet402 verified. */
+function verifiedPaymentTo(wallet: string): SQL | undefined {
+  return and(
+    sql`lower(${x402Payments.payee}) = ${wallet.toLowerCase()}`,
+    eq(x402Payments.token, BASE_USDC_ADDRESS.toLowerCase()),
+    eq(x402Payments.amountVerified, true),
+    eq(x402Payments.ownershipVerified, true),
+  );
+}
 
 /**
  * Outcome history for a wallet named as `relatedWallet` on any verdict —
@@ -313,36 +315,59 @@ export type NegativeReporterCorroboration = {
  */
 export async function getOutcomesForWallet(
   wallet: string,
-  limit = 20,
+  limit = 200,
 ): Promise<WalletOutcomeRow[]> {
   const db = getDb();
   if (!db) return [];
 
   try {
-    const rows = await db
-      .select({
-        outcomeType: verdictOutcomes.outcomeType,
-        source: verdictOutcomes.source,
-        apiKeyId: verdictOutcomes.apiKeyId,
-        detectedAt: verdictOutcomes.detectedAt,
-        evidence: verdictOutcomes.evidence,
-      })
-      .from(verdictOutcomes)
-      // relatedWallet is not consistently lowercased at write time (it can
-      // come from a checksummed on-chain address), so compare case-insensitively.
-      // Operator-benchmark rows (2026-08-06) are excluded: this feed steers
-      // the payee scoring engine, and a benchmark must observe production
-      // scoring, never steer it — otherwise the benchmark changes the very
-      // thing it measures, and operator-written labels would leak into
-      // customer-facing verdicts through the back door.
-      .where(
-        and(
-          sql`lower(${verdictOutcomes.relatedWallet}) = ${wallet.toLowerCase()}`,
-          sql`${verdictOutcomes.source} <> 'operator_benchmark'`,
-        ),
-      )
-      .orderBy(desc(verdictOutcomes.detectedAt))
-      .limit(limit);
+    const columns = {
+      outcomeType: verdictOutcomes.outcomeType,
+      source: verdictOutcomes.source,
+      apiKeyId: verdictOutcomes.apiKeyId,
+      detectedAt: verdictOutcomes.detectedAt,
+      evidence: verdictOutcomes.evidence,
+    };
+    // relatedWallet is not consistently lowercased at write time (it can
+    // come from a checksummed on-chain address), so compare case-insensitively.
+    // Operator-benchmark rows (2026-08-06) are excluded: this feed steers
+    // the payee scoring engine, and a benchmark must observe production
+    // scoring, never steer it — otherwise the benchmark changes the very
+    // thing it measures, and operator-written labels would leak into
+    // customer-facing verdicts through the back door.
+    const onWallet = and(
+      sql`lower(${verdictOutcomes.relatedWallet}) = ${wallet.toLowerCase()}`,
+      sql`${verdictOutcomes.source} <> 'operator_benchmark'`,
+    );
+    // Rows that can move the score come first and have the row limit to themselves: the chain-observed ones, then one
+    // per outcome type and reporter that paid this wallet. Every other report only names its outcome type, so one row
+    // per type stands for all of them and their number changes nothing.
+    const payers = db
+      .select({ id: x402Payments.apiKeyId })
+      .from(x402Payments)
+      .where(and(isNotNull(x402Payments.apiKeyId), verifiedPaymentTo(wallet)));
+    const readScoring = (scoring: SQL | undefined) =>
+      db
+        .selectDistinctOn([verdictOutcomes.outcomeType, verdictOutcomes.source], columns)
+        .from(verdictOutcomes)
+        .where(and(onWallet, scoring))
+        .orderBy(verdictOutcomes.outcomeType, verdictOutcomes.source, desc(verdictOutcomes.detectedAt))
+        .limit(limit);
+    const [observed, fromPayers, disclosed] = await Promise.all([
+      readScoring(eq(verdictOutcomes.source, "auto")),
+      readScoring(and(sql`${verdictOutcomes.source} <> 'auto'`, inArray(verdictOutcomes.apiKeyId, payers))).catch((err) => {
+        // No payments table yet: no reporter is a verified payer (getNegativeReporterCorroboration reads it the same way).
+        if (isMissingSchemaError(err)) return [];
+        throw err;
+      }),
+      db
+        .selectDistinctOn([verdictOutcomes.outcomeType], columns)
+        .from(verdictOutcomes)
+        .where(and(onWallet, sql`${verdictOutcomes.source} <> 'auto'`))
+        .orderBy(verdictOutcomes.outcomeType, desc(verdictOutcomes.detectedAt)),
+    ]);
+    const kept = new Set([...observed, ...fromPayers].map((r) => `${r.outcomeType}|${r.source}`));
+    const rows = [...observed, ...fromPayers, ...disclosed.filter((r) => !kept.has(`${r.outcomeType}|${r.source}`))];
 
     return rows;
   } catch (err) {
@@ -359,20 +384,14 @@ export async function getOutcomesForWallet(
 }
 
 /**
- * For a set of reporter keys that filed a NEGATIVE outcome on `wallet`, gather
- * the two facts the scorer needs to decide whether those reports may move the
- * public score (vet402 2026-08-13, negative-poison):
- *
- *   1. Which reporters are VERIFIED COUNTERPARTIES — they control a wallet that
- *      actually settled a score-eligible x402 payment TO the subject. Read from
- *      x402_payments: payee = wallet, api_key_id = reporter, and the same
- *      score-eligibility gate (USDC + amount- + ownership-verified) the payee
- *      stats already use. ownership_verified is the load-bearing column: it
- *      proves the reporter controls the PAYING wallet, so posting a stranger's
- *      real transfer records a row but does not make that stranger a
- *      counterparty of anyone.
- *   2. Which ACCOUNT each reporter belongs to, so the multi-reporter path can
- *      collapse one actor's many keys to a single voice.
+ * For a set of reporter keys that filed a NEGATIVE outcome on `wallet`, find
+ * which ones are VERIFIED COUNTERPARTIES: they control a wallet that settled a
+ * score-eligible x402 payment TO the subject. Read from x402_payments: payee =
+ * wallet, api_key_id = reporter, and the same score-eligibility gate (USDC +
+ * amount- + ownership-verified) the payee stats already use. ownership_verified
+ * is the load-bearing column: it proves the reporter controls the PAYING wallet,
+ * so posting a stranger's real transfer records a row but does not make that
+ * stranger a counterparty of anyone.
  *
  * FAILURE DIRECTION. This is a NEW, dependent read on the scoring path. A
  * missing table/column (migration lag) reads as "no corroboration available" —
@@ -388,7 +407,6 @@ export async function getNegativeReporterCorroboration(
 ): Promise<NegativeReporterCorroboration> {
   const empty: NegativeReporterCorroboration = {
     verifiedCounterparties: new Set(),
-    accountByReporter: new Map(),
   };
   const db = getDb();
   if (!db || reporterKeyIds.length === 0) return empty;
@@ -401,11 +419,8 @@ export async function getNegativeReporterCorroboration(
       .from(x402Payments)
       .where(
         and(
-          sql`lower(${x402Payments.payee}) = ${wallet.toLowerCase()}`,
+          verifiedPaymentTo(wallet),
           inArray(x402Payments.apiKeyId, uniqueKeyIds),
-          eq(x402Payments.token, BASE_USDC_ADDRESS.toLowerCase()),
-          eq(x402Payments.amountVerified, true),
-          eq(x402Payments.ownershipVerified, true),
         ),
       );
 
@@ -414,17 +429,7 @@ export async function getNegativeReporterCorroboration(
       if (row.apiKeyId != null) verifiedCounterparties.add(row.apiKeyId);
     }
 
-    const keyRows = await db
-      .select({ id: apiKeys.id, userId: apiKeys.userId })
-      .from(apiKeys)
-      .where(inArray(apiKeys.id, uniqueKeyIds));
-
-    const accountByReporter = new Map<string, string | null>();
-    for (const row of keyRows) {
-      accountByReporter.set(row.id, row.userId ?? null);
-    }
-
-    return { verifiedCounterparties, accountByReporter };
+    return { verifiedCounterparties };
   } catch (err) {
     if (isMissingSchemaError(err)) {
       logServerErrorSafe(

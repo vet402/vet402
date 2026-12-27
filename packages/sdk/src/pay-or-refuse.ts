@@ -48,6 +48,7 @@
  * 冒頭に一次根拠）。2026-09-05 まで、ここは買い手から `x402.org/facilitator/settle` を
  * 叩いていた。その形のまま 09-08 に実支払いをすれば、金は動かず理由も残らなかった。
  */
+import { usdToMicrosFloor } from "./usd-micros.js";
 import { DEFAULT_API_URL } from "./index.js";
 import { hostFromUrl, primaryReasonCode, recordVet402SpanAttributes } from "./vet402-otel.js";
 import type { DecisionResult, SellerFacts, PayeeScoreResult } from "./index.js";
@@ -61,6 +62,7 @@ import { DECISION_FRESHNESS_SKEW_MS, DEFAULT_MAX_SCORE_AGE_MS } from "./spend-gu
 import { keccak256Bytes } from "./keccak256.js";
 // 402 と判定の照合（2026-11-27 F7 に移した・中身は同じ）。import は verdict-shape と chain-profile だけ。
 import { matchDeclaredPayTerms, normalizeAccept as normalizeTermsAccept, sameAddress } from "./terms-match.js";
+import { deliveryRateOf } from "./delivery-rate.js";
 // 支払いチェーンの定数表（Tokyo B3）。import を持たない定数だけのモジュールなので静的 import でよい。
 import { CHAIN_PROFILES, profileFor, profileForCaip2, type ChainProfile, type ChainProfileName } from "./chain-profile.js";
 // vet402 の API へ名乗る User-Agent（0.7.1）。import を持たない定数だけのモジュールなので静的 import でよい。
@@ -565,6 +567,8 @@ export type PayOrRefuseBaseInput = {
   paymentJournal?: SafePayJournal;
   /** 前の支払いが済んでいる時に、もう一度買う。前の署名がまだ決済され得る間は、true でも新しく署名しない。 */
   allowRepeatPayment?: boolean;
+  /** When true, a complete answer keeps the request held until {@link acknowledgePayment} clears `answerPending`. */
+  holdUntilAcknowledged?: boolean;
   /**
    * 払った後の本文を持つ上限（0.13.0・既定 100 MiB）と、本文を待つ上限（既定 120000 ms）。支払いは、本文が最後まで
    * 届いてから「答えが来た」と数える。超えた時は届いた分を返し、`answer_incomplete` を付け、同じ要求を止めたままにする。
@@ -632,7 +636,7 @@ export const MAX_CHAIN_SCAN_BLOCKS = 100_000n;
 
 /** `payOrRefuse` が出した1件の決定。拒否でも通過でも同じ形で残る。 */
 export type PayDecisionRecord = {
-  recommendation: "ALLOW" | "REFUSE";
+  recommendation: "ALLOW" | "REFUSE" | "WARN" | "BLOCK" | "unknown";
   reason_codes: string[];
   /**
    * 判定を何から出したか。404 経路は "payee_score"。
@@ -997,8 +1001,36 @@ function selectAccept(
   return { accept: eligible.find((a) => hasCanonicalUsdcDomain(a, profile)) ?? eligible[0], eligible: true };
 }
 
+/** 売り手の並びで最初のプロトコル適格 accept の micros。`pay()` が select より高い額で署名しないために使う。 */
+export function firstProtocolEligibleAmountMicros(
+  raw: string,
+  rail: PayRail = "evm",
+  profile: ChainProfile = CHAIN_PROFILES.base,
+): bigint | null {
+  try {
+    const json = JSON.parse(new TextDecoder().decode(Uint8Array.from(atob(raw), (c) => c.charCodeAt(0))));
+    const accepts = (json as { accepts?: unknown[] }).accepts;
+    if (!Array.isArray(accepts)) return null;
+    const version: 1 | 2 = (json as { x402Version?: unknown }).x402Version === 1 ? 1 : 2;
+    for (const item of accepts) {
+      const a = normalizeAccept(item);
+      if (a === null) continue;
+      const ok = rail === "svm" ? isSvmProtocolEligible(a, version) : isProtocolEligible(a, profile);
+      if (!ok || !isDecimalUnits(a.amount)) continue;
+      try {
+        return BigInt(a.amount);
+      } catch {
+        continue;
+      }
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+
 /** チャレンジは **transport のバージョンごと**読む——答える側のヘッダ名がそれで決まる。 */
-function decodeChallenge(
+export function decodeChallenge(
   raw: string,
   rail: PayRail = "evm",
   profile: ChainProfile = CHAIN_PROFILES.base,
@@ -1885,7 +1917,7 @@ async function decideAndPay(input: DecideInput, facts: ReceiptFacts): Promise<Pa
             host: ledgerHostFromResource(input.resource),
             resourceId,
             recommendation: decision?.recommendation ?? "ALLOW",
-            deliveryRate: deliveryRateFromDecision(decision),
+            deliveryRate: deliveryRateOf(decision),
           },
           ...(input.findBuy === undefined ? {} : { findBuy: input.findBuy }),
         };
@@ -1898,6 +1930,7 @@ async function decideAndPay(input: DecideInput, facts: ReceiptFacts): Promise<Pa
     scope: input.journalScope ?? null,
     named: input.idempotencyKey !== undefined,
     allowRepeatPayment: input.allowRepeatPayment === true,
+    holdUntilAcknowledged: input.holdUntilAcknowledged === true,
     spendLedger,
     ledgerFacts,
   };
@@ -2349,14 +2382,6 @@ function ledgerHostFromResource(resource: string): string {
   }
 }
 
-function deliveryRateFromDecision(decision: DecisionResult | null): number {
-  const l1 = (decision?.facts as { l1?: { n_delivered?: number; n_attempts?: number } } | undefined)?.l1;
-  const delivered = typeof l1?.n_delivered === "number" ? l1.n_delivered : 0;
-  const attempts = typeof l1?.n_attempts === "number" ? l1.n_attempts : 0;
-  if (attempts <= 0) return 1;
-  return delivered / attempts;
-}
-
 function isLedgerRefusalBox(v: unknown): v is { ledgerRefusal: SpendLedgerRefusal } {
   return (
     v !== null &&
@@ -2547,9 +2572,17 @@ function evaluateMoneyGate(
   // "0x10" / "1e4" / "20000.5" / " 20000 " を上限内の数に読むが、署名に載るのは**生文字列**なので、
   // 関門が見た額と署名した額が食い違う。読めない額は「いくら払うのか分からない」＝402 が読めないのと同じ語。
   if (!isDecimalUnits(accept.amount)) return ["evidence_unavailable"];
-  const units = Number(accept.amount);
-  if (!Number.isFinite(units) || units <= 0) return ["chain_or_asset_mismatch"];
-  if (units / 10 ** USDC_DECIMALS > maxPerTxUsd) return ["price_above_ceiling"];
+  let amountMicros: bigint;
+  try {
+    amountMicros = BigInt(accept.amount);
+  } catch {
+    return ["chain_or_asset_mismatch"];
+  }
+  if (amountMicros <= 0n) return ["chain_or_asset_mismatch"];
+  // The largest whole micro at or under the cap. A cap past the safe integer range (about $9 billion) counts as that range.
+  const ceilingMicros =
+    maxPerTxUsd * 10 ** USDC_DECIMALS > Number.MAX_SAFE_INTEGER ? BigInt(Number.MAX_SAFE_INTEGER) : (usdToMicrosFloor(maxPerTxUsd) ?? 0n);
+  if (amountMicros > ceilingMicros) return ["price_above_ceiling"];
   return null;
 }
 

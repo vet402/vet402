@@ -37,6 +37,8 @@ const SECRET_PATTERNS: Array<[RegExp, string]> = [
   ],
   [/\b(Bearer|Basic)\s+[A-Za-z0-9._~+/-]+=*/g, "$1 <redacted>"],
   [/\b(?:sk|rk|pk)_(?:live|test)_[A-Za-z0-9]{8,}/g, "<redacted>"],
+  // vet402 の API 鍵（src/lib/db/api-keys.ts の generateApiKey）。
+  [/vouch_live_[A-Za-z0-9]{8,}/g, "<redacted>"],
   [/\bwhsec_[A-Za-z0-9+/=]{8,}/g, "<redacted>"],
   [/\bre_[A-Za-z0-9_]{16,}/g, "<redacted>"],
   [/\bgh[pousr]_[A-Za-z0-9]{20,}/g, "<redacted>"],

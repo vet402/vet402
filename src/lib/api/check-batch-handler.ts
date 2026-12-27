@@ -264,7 +264,7 @@ async function loadCheckEntry(
     );
     const fields = pickCheckBatchAnswerFields(body as Record<string, unknown>);
     // 支払い条件を渡した要素がある URL だけ照合の材料を読む（照合を求めない要素に余分な読みと失敗の筋を足さない）。
-    const decision = needsTerms ? await termsDecisionForCheckOutput(deps, url, method, out, cacheTiming) : null;
+    const decision = needsTerms ? await termsDecisionForCheckOutput(deps, url, method, out, cacheTiming, listingNetwork) : null;
     return {
       kind: "ok",
       fields,

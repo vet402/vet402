@@ -651,8 +651,10 @@ paths:
         `outcomeType` again for the same event returns the existing row (`200`)
         instead of creating a duplicate.
 
-        This feeds the public accuracy ledger at `GET /api/v1/accuracy`; it does
-        not affect the reported agent's live trust score.
+        This feeds the public accuracy ledger at `GET /api/v1/accuracy`. A negative
+        report also lowers the reported wallet's payee score when the reporting key
+        has a verified x402 payment to that wallet. Without such a payment the
+        report is kept and the score stays as measured.
 
         You may only report outcomes on **your own** verdicts. A `trustEventId`
         belonging to another API key is refused as `404` — the same answer as an
@@ -2781,7 +2783,7 @@ paths:
       tags: [Observatory]
       summary: Did this x402 seller deliver when vet402 paid it
       description: |
-        Did this x402 seller deliver when vet402 paid it? ALLOW, WARN or BLOCK before your agent pays, from purchases vet402 made with its own money, transaction linked where one exists. No per-IP cap, unlike the free check. 0.002 USDC on Base, no account. Not charged when vet402 has no record of the URL.
+        Did this x402 seller deliver when vet402 paid it? ALLOW, WARN or BLOCK before your agent pays, from purchases vet402 made with its own money, transaction linked where one exists. No cap per day, unlike the free check. 0.002 USDC on Base, no account. Not charged when vet402 has no record of the URL.
         Send your API key in the Authorization header to apply your own block list, the same way as GET /api/v1/check. This works when you pay with x402. A payment sent in the Authorization header (MPP) leaves no room for a key, so your own block list is not applied.
         The same fields as `GET /api/v1/check` for one seller URL, plus `history`
         (published verdict transitions and correction rows for that seller host,
@@ -2915,15 +2917,17 @@ paths:
         /api/v1/receipts/verify checks that signature with no API key. When
         the variable is unset, receipt is omitted and the rest of the body
         stays as it is.
-        No API key is needed. A key changes the answer only for wallets on the block
-        list of its account, which return BLOCK. A request that
-        sends an Authorization header gets `x-vet402-key` back: `valid`,
-        `invalid` (a Bearer key vet402 checked and refused), `ignored` (not a
-        Bearer key) or `unchecked` (the key store could not be read). An invalid
-        key is not a 401 here: the answer is still returned, and the 200 body
-        carries `api_key` with `status: "invalid"`, `used: false`, a `message`
-        and links to manage or get a key. Keyed routes such as
-        `GET /api/v1/decision` answer 401 `invalid_api_key` for the same key.
+        No API key is needed. An invalid Bearer key is treated as keyless: the
+        account block list does not apply and the response carries
+        `x-vet402-key: invalid`. Only a valid key applies the account block
+        list, which can return BLOCK. A request that sends an Authorization
+        header gets `x-vet402-key` back: `valid`, `invalid` (a Bearer key vet402
+        checked and refused), `ignored` (not a Bearer key) or `unchecked` (the
+        key store could not be read). An invalid key is not a 401 here: the
+        answer is still returned, and the 200 body carries `api_key` with
+        `status: "invalid"`, `used: false`, a `message` and links to manage or
+        get a key. Keyed routes such as `GET /api/v1/decision` answer 401
+        `invalid_api_key` for the same key.
         A request with no Authorization header gets no `x-vet402-key`, and its
         200 body carries `api_key` with `get` and `adds` (where a free key helps).
       security: []
@@ -3881,7 +3885,7 @@ paths:
           description: base64 JSON PaymentPayload (x402 v2, EIP-3009).
       responses:
         "200":
-          description: The find document. X-Payment-Status is settled when a payment was just taken, or already_settled when the same authorization is sent again. charged false when no seller matched and nothing was settled.
+          description: The find document. X-Payment-Status is settled when a payment was just taken, already_settled when the same authorization is sent again, or unknown when the payment service did not answer in time (send the same header again and do not sign a new one). charged false when no seller matched and nothing was settled.
         "400":
           description: invalid_query or invalid_url. Nothing was settled.
         "402":
@@ -4617,7 +4621,7 @@ paths:
         When listings_n is below 3 or distinct_settled_30d is below 10, status is insufficient_sample
         and price_usd, effective_price_median_usd, and delivered_per_dollar are null.
         When settled purchases exist, status stays insufficient_sample unless at least 1 listing has a USD-readable price and USD-settled endpoints are at least 10.
-        delivered_rate_30d, effective_price_median_usd, and delivered_per_dollar stay null unless at least 10 settled USD purchases in the bucket have payload_non_empty recorded (unknown payload rows are excluded from the rate).
+        delivered_rate_30d, effective_price_median_usd, and delivered_per_dollar stay null unless at least 10 settled USD purchases in the bucket have payload_non_empty recorded (rows with an unknown payload, a 202 whose result vet402 has not seen, a paid request with no HTTP answer and a paid 4xx are excluded from the rate, and a 202 whose result vet402 fetched later counts as delivered).
         MCP get_price_reference is listed only when PRICE_REFERENCE_ENABLED is on and returns the same JSON shape.
       security: []
       parameters:
@@ -5392,8 +5396,17 @@ paths:
         The answer carries found, network, tx, block, from, to, asset,
         amount in atomic units, status, explorer and as_of. status is
         confirmed, failed, not_found or unsupported_network. A chain outside
-        that set comes back as unsupported_network. 20 requests a minute
-        per IP. The chain read stops at 8 seconds. This route does not pay
+        that set comes back as unsupported_network. On an EVM chain it
+        reads transfers of USDC and EURC where vet402 accepts them,
+        USD1 on BNB Chain and USDC.e on Tempo. assets_read names the
+        assets read on that chain. ambiguous is true when the transfers pay more than one
+        recipient, and to is then the largest one or null. When several
+        transfers go to the same recipient, asset and amount are those
+        of the largest one. payer_found is false when readable transfers exist, none comes from the
+        payer and the payer is not seen paying another way, and null when vet402 cannot tell,
+        for example when the payer sent the transaction itself. not_found means not
+        found yet, so check again later.
+        20 requests a minute per IP. The chain read stops at 8 seconds. This route does not pay
         and does not sign.
       security: []
       requestBody:
@@ -5434,6 +5447,9 @@ paths:
                     enum: [confirmed, failed, not_found, unsupported_network]
                   explorer: { type: string, nullable: true }
                   as_of: { type: string, format: date-time }
+                  assets_read: { type: array, items: { type: string }, description: Names of the assets whose transfers vet402 reads on this chain. }
+                  ambiguous: { type: boolean, description: The transfers read pay more than one recipient. }
+                  payer_found: { type: boolean, nullable: true, description: Whether a transfer from the payer was read. null when no payer was given or vet402 cannot tell. }
         "400":
           description: invalid_payment_response, invalid_body, or invalid_transaction.
           content:
@@ -5458,7 +5474,16 @@ paths:
         a mismatch when no recipient fits. When the recipient fits but the
         asset differs from the listing, or is written differently, the
         status is payee_match_asset_unverified and it is not a refund
-        ground. Without url it reads the listing its
+        ground.
+        When the transaction pays more than one recipient,
+        payment.ambiguous is true, payee.status is not_checked and no
+        recipient is compared. When the recipient is not in the current
+        listing but purchases vet402 made of that listing settled to it
+        on that chain, the status is past_payee_match,
+        payee.past_payments counts them, and it is not a refund ground.
+        payment.status not_found means not found yet, so check again
+        later.
+        Without url it reads the listing its
         settlement index ties to the transaction, or the listings that name
         the recipient. It reads the delivery feed row of that listing the
         same way /api/v1/delivery/sellers.json filters by network (the
@@ -5502,13 +5527,14 @@ paths:
                   payee:
                     type: object
                     properties:
-                      status: { type: string, enum: [match, payee_match_asset_unverified, mismatch, no_listing, no_declaration, not_checked] }
+                      status: { type: string, enum: [match, payee_match_asset_unverified, past_payee_match, mismatch, no_listing, no_declaration, not_checked] }
                       paid_to: { type: string, nullable: true }
                       listing: { type: object, nullable: true }
                       listings_checked: { type: integer }
                       declared_pay_tos: { type: array, items: { type: string } }
                       declared_pay_tos_total: { type: integer }
                       listings_declaring_paid_to: { type: integer, nullable: true }
+                      past_payments: { type: object, nullable: true, description: "Set with past_payee_match. The settled purchases vet402 made of this listing to this recipient on this chain.", properties: { settled_payments: { type: integer }, last_settled_at: { type: string, nullable: true } } }
                   delivery:
                     type: object
                     properties:
@@ -5669,7 +5695,7 @@ paths:
                 required: [type, payment, listing, this_payment, listing_record, grounds, evidence, statement, as_of, documentation]
                 properties:
                   type: { type: string, enum: [refund_basis.v1] }
-                  payment: { type: object, properties: { status: { type: string }, network: { type: string }, tx: { type: string }, block: { type: string, nullable: true }, payer: { type: string, nullable: true }, paid_to: { type: string, nullable: true }, asset: { type: string, nullable: true }, amount: { type: string, nullable: true } } }
+                  payment: { type: object, properties: { status: { type: string }, network: { type: string }, tx: { type: string }, block: { type: string, nullable: true }, payer: { type: string, nullable: true }, paid_to: { type: string, nullable: true }, asset: { type: string, nullable: true }, amount: { type: string, nullable: true }, assets_read: { type: array, items: { type: string } }, ambiguous: { type: boolean }, payer_found: { type: boolean, nullable: true } } }
                   listing: { type: object, properties: { url: { type: string, nullable: true }, method: { type: string, nullable: true }, payee_status: { type: string }, declared_pay_to: { type: string, nullable: true } } }
                   this_payment:
                     type: object
@@ -6326,7 +6352,12 @@ paths:
         different x402 dialect than your client. `allow_without_l1=true` is
         the operator's explicit opt-in to ALLOW a resource vet402 has not yet
         purchased from, or whose last delivery is older than 30 days. Send `Idempotency-Key` to retry without spending a
-        second rate-limit unit. 1 unit per call.
+        second rate-limit unit.
+        A retry returns the saved answer when it names the same
+        arguments and the allow and block lists still give the same
+        result. Otherwise the decision is computed again. Answers to
+        keyed calls carry `Cache-Control: private, no-store`.
+        1 unit per call.
         Key-less reads (AQ-053, 2026-09-07): with no `Authorization` header
         the same body is returned under a per-IP window of 60/min
         (since 2026-11-15, 10/min before). Without a key the transitional
@@ -8952,7 +8983,7 @@ paths:
         "404":
           description: Not frozen yet
         "503":
-          description: Store unavailable (`unavailable`)
+          description: Store unavailable (`unavailable`), or another CSV export is running (`export_busy`, with Retry-After)
 
   /api/v1/usage/monthly:
     get:
@@ -11191,11 +11222,11 @@ components:
         manual whitelist/blacklist changed. Scores themselves are not pushed.
         The seller.* and endpoint.* events are listed only when seller change
         alerts are on (Pro and Scale, watched seller hosts). endpoint.payto_changed
-        = an L0 probe read a payTo that differs from the one in the previous
-        passing probe. endpoint.down = the given number of failing L0 probes in a
+        = the payTo that matches the listing in a passing L0 probe differs from
+        the one in the earlier passing probe. endpoint.down = the given number of failing L0 probes in a
         row (default 3). endpoint.recovered = a passing probe after endpoint.down.
-        endpoint.price_changed = the amount read by a passing probe differs from
-        the previous passing probe. They are written when the probe runs and
+        endpoint.price_changed = the amount that matches the listing in a passing
+        probe differs from the one in the earlier passing probe, in the same asset. They are written when the probe runs and
         sent by the job that runs every 5 minutes.
 
     Webhook:
@@ -11715,7 +11746,7 @@ components:
     DecisionReasonCode:
       type: string
       description: >-
-        Since 2026-12-27.1. The reason codes of `DecisionResult.reason_codes`:
+        Since 2026-12-27.2. The reason codes of `DecisionResult.reason_codes`:
         the fixed words in `enum`, plus the families in `x-vet402-patterns`
         (l0_unverified_<cause>, <input>_unavailable). Meaning, effect on the
         verdict, what it means for the payer and whether the seller can fix
@@ -11758,7 +11789,7 @@ components:
             Machine-readable reasons. Every code, with its meaning, what it
             means for the payer and whether the seller can fix it, is in
             `DecisionReasonCode` and in the table at /docs/api#reason-codes.
-            Rules 2026-12-27.1 (rules_version). Each paid attempt (one L1
+            Rules 2026-12-27.2 (rules_version). Each paid attempt (one L1
             purchase row) is sorted by one function, the same one /sellers,
             /api/v1/sellers/export.csv and this decision read: whether money
             moved, whether it delivered, and whose side a failure is on.
@@ -11883,13 +11914,19 @@ components:
             resource on another network. L2 reads it the way it reads a
             sibling delivery, and the evidence names the listing that holds
             it. Purchases on another network or to another pay_to do not
-            count this way. A failure where no money moved is at most a WARN
-            (l1_never_delivered when nothing was ever delivered). When no
-            result came back and it is not yet known whether money moved (an
-            empty 2xx with no settlement linked, a receipt still awaiting
-            on-chain verification, or a signed attempt that failed less than
-            90 minutes ago), l1_empty_2xx_settlement_unknown makes it a
-            WARN, never an ALLOW, until it settles. l1_latest_failed
+            count this way. Since rules 2026-12-27.2, when this listing's
+            pay_to differs from each pay_to that vet402 has a delivered
+            purchase to on this listing's network, the decision carries
+            payto_changed_unverified, a WARN, until a purchase delivers to
+            the pay_to in use now. A delivery on another network does not
+            count, and a listing with no delivery on its network is not
+            compared this way. A failure where no money moved is at most a
+            WARN (l1_never_delivered when nothing was ever delivered). When
+            no result came back and it is not yet known whether money moved
+            (an empty 2xx with no settlement linked, a receipt still
+            awaiting on-chain verification, or a signed attempt that failed
+            less than 90 minutes ago), l1_empty_2xx_settlement_unknown makes
+            it a WARN, never an ALLOW, until it settles. l1_latest_failed
             (something delivered, but the latest counted attempt did not) is
             a WARN. ALLOW needs a delivery within 30 days
             (l1_basis.fresh_days); otherwise l1_stale and a WARN, also the
@@ -12123,6 +12160,11 @@ components:
             (method, query and body field names, types, required, keys sorted). Compare it
             with inputShapeHash on each alternative. null for role=payee or when the listing
             declares no readable input or no query/body field.
+        network_unmatched:
+          type: boolean
+          description: >-
+            Present and true only when network named a chain on which this URL has no listing.
+            recommendation is null. Omitted on every other answer.
     CallerPolicy:
       type: object
       description: >-
@@ -13584,8 +13626,9 @@ components:
     RateLimited:
       description: |
         Rate limit exceeded. On authenticated paths this means the monthly quota
-        is spent (`rate_limit_exceeded`); on key-less paths it is the per-IP
-        window (`rate_limited`).
+        is spent (`rate_limit_exceeded`). On key-less paths, and after repeated
+        calls with an API key vet402 does not accept, it is the per-IP window
+        (`rate_limited`).
       headers:
         Retry-After:
           description: Seconds until the window resets.
