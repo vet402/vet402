@@ -10,7 +10,9 @@ import { ERC8004_NO_PROOF_REASONS, ERC8004_UNREADABLE_REASONS } from "@/lib/erc8
 import { SAFE_PAY_PROTECT_REASON_CODES } from "@/lib/protect/protect-reason-codes";
 import { LOST_SALES_WINDOW_DAYS, SELLER_LOST_KINDS } from "@/lib/sellers/lost-sales";
 import { CAPABILITY_TAGS_MAX, CAPABILITY_TAGS_V1 } from "@/lib/discovery/capability-tags";
-import { INPUT_TEXT } from "./text";
+import { ABSOLUTE_URL_ERROR, INPUT_TEXT } from "./text";
+import { listRequired } from "./required-args";
+import { FIND_LIMIT_MAX } from "@/lib/find/rank";
 import { mandateV1Schema, verifyMandateReasonCodeSchema } from "@/lib/mandate/types";
 
 /** Public protect.reason_code list: spec §3.3(e) eight values plus decision-table SPEC_GAP values. */
@@ -22,16 +24,16 @@ export const SELLER_TEXT_MAX_CHARS = 200;
 
 /** Non-null when the string is not an acceptable https absolute URL (length checked first). */
 export function httpsUrlValidationError(raw: string): string | null {
-  if (raw.length === 0) return "url must start with https:// (up to 2048 characters). Example: https://api.exa.ai/search. Bare paths such as api.exa.ai/search are rejected.";
+  if (raw.length === 0) return ABSOLUTE_URL_ERROR;
   if (raw.length > MAX_URL_CHARS) return `url is longer than ${MAX_URL_CHARS} characters.`;
   let u: URL;
   try {
     u = new URL(raw);
   } catch {
-    return "url must start with https:// (up to 2048 characters). Example: https://api.exa.ai/search. Bare paths such as api.exa.ai/search are rejected.";
+    return ABSOLUTE_URL_ERROR;
   }
   if (u.protocol !== "https:" || u.hostname.length === 0 || u.username !== "" || u.password !== "") {
-    return "url must start with https:// (up to 2048 characters). Example: https://api.exa.ai/search. Bare paths such as api.exa.ai/search are rejected.";
+    return ABSOLUTE_URL_ERROR;
   }
   return null;
 }
@@ -56,11 +58,11 @@ export const checkSellerInput = z.object({
     .optional()
     .describe(INPUT_TEXT.method),
   network: z.string().max(128).optional().describe(INPUT_TEXT.listing_network),
-});
+}).meta(listRequired("url"));
 
 export const checkEndpointInput = z.object({
   url: z.string().optional().describe(INPUT_TEXT.sellerUrl),
-});
+}).meta(listRequired("url"));
 
 export const nextActionV1Schema = z
   .object({
@@ -98,7 +100,7 @@ export type NextActionV1Out = z.infer<typeof nextActionV1Schema>;
 
 export const findSellersInput = z.object({
   query: z.string().max(MAX_QUERY_CHARS, "invalid_query").optional().describe(INPUT_TEXT.query),
-  limit: z.number().int().min(1).max(10).optional().describe(INPUT_TEXT.limit),
+  limit: z.number().int().min(1).max(FIND_LIMIT_MAX).optional().describe(INPUT_TEXT.limit),
   // 省略時は true。既定は findSellers が undefined を true として扱う（limit と同じ）。
   include_seller_text: z.boolean().optional(),
   protect_supported: z
@@ -163,11 +165,11 @@ export const check8004AgentInput = z.object({
     .optional()
     .transform((v) => (v === undefined ? undefined : String(v)))
     .describe(INPUT_TEXT.erc8004_feedback_index),
-});
+}).meta(listRequired("agentId"));
 
 export const checkConcordiumAgentInput = z.object({
   agent: z.string().max(64).optional().describe(INPUT_TEXT.concordium_agent),
-});
+}).meta(listRequired("agent"));
 
 export const checkNearAiAttestationInput = z.object({}).strict();
 
@@ -400,7 +402,7 @@ export const safePayPlanInputLegacy = z.object({
     .regex(/^[A-Za-z]{1,10}$/, "invalid_method")
     .optional()
     .describe(INPUT_TEXT.method),
-});
+}).meta(listRequired("url"));
 
 /** Protect-enabled deployments may pass amount_usd when suggested_max_usd is absent. */
 export const safePayPlanInput = safePayPlanInputLegacy.extend({
@@ -410,7 +412,7 @@ export const safePayPlanInput = safePayPlanInputLegacy.extend({
     .max(1_000_000_000)
     .nullish()
     .describe("Optional planned order amount in USD. Used only when suggested_max_usd is unavailable."),
-});
+}).meta(listRequired("url"));
 
 const SAFE_PAY_NEXT_ACTION_MCP_TOOLS_BASE = [
   "find_x402_sellers",
@@ -556,7 +558,8 @@ export const getPriceReferenceInput = z
     use_bucket: z.string().optional().describe(INPUT_TEXT.use_bucket),
     network: z.string().optional().describe(INPUT_TEXT.price_reference_network),
   })
-  .strict();
+  .strict()
+  .meta(listRequired("use_bucket"));
 
 export const getPriceReferenceOutput = z
   .object({
@@ -645,7 +648,7 @@ export const requestPaymentApprovalOutput = z
 export const getPaymentApprovalInput = z.object({
   id: z.string().max(64).optional().describe(INPUT_TEXT.approval_id),
   retrieval_token: z.string().max(128).optional().describe(INPUT_TEXT.approval_retrieval_token),
-});
+}).meta(listRequired("id"));
 
 export const getPaymentApprovalOutput = z
   .object({

@@ -1826,6 +1826,7 @@ paths:
       parameters:
         - in: query
           name: network
+          example: "eip155:8453"
           schema: { type: string }
           description: >-
             CAIP-2 chain id vet402 recognizes (for example `eip155:8453`). Keeps rows whose
@@ -1833,6 +1834,7 @@ paths:
             400 invalid_network.
         - in: query
           name: min_delivered
+          example: 1
           schema: { type: integer, minimum: 0, maximum: 100000 }
         - in: query
           name: listed_in
@@ -1849,6 +1851,34 @@ paths:
               $ref: "#/components/headers/Vet402Signature"
           content:
             application/json:
+              example:
+                as_of: '2026-12-28T00:00:00.000Z'
+                window_days: 30
+                method_url: https://vet402.com/observatory/methodology
+                license: CC-BY-4.0
+                license_url: https://creativecommons.org/licenses/by/4.0/
+                rate_formula: v1.1-wilson95
+                row_count: 1
+                total_rows: 1
+                next_cursor: null
+                rows:
+                  - url: https://api.example.com/v1/weather
+                    method: GET
+                    network: eip155:8453
+                    price_usd: 0.01
+                    listed_in: bazaar
+                    bazaar_payers_30d: 4
+                    paid_attempts_30d: 12
+                    delivered_30d: 12
+                    settled_not_delivered_30d: 0
+                    last_attempt_at_30d: '2026-12-27T06:30:00.000Z'
+                    last_delivered_at_30d: '2026-12-27T06:30:00.000Z'
+                    last_delivered_network_30d: eip155:8453
+                    last_delivered_pay_to_30d: '0x2222222222222222222222222222222222222222'
+                    last_delivered_tx_30d: '0xabababababababababababababababababababababababababababababababab'
+                    delivery_rate_lower_bps_30d: 7574
+                    delivery_rate_band_30d: provisional
+                    record_url: https://vet402.com/observatory/e/00000000-0000-4000-8000-000000000001
               schema:
                 type: object
                 required: [as_of, window_days, method_url, license, license_url, row_count, total_rows, next_cursor, rows]
@@ -2908,8 +2938,11 @@ paths:
         `RateLimit-Remaining` is per IP.
         Each 200 answer adds 1 to a count per UTC day, host name of `url` and caller kind in
         `host_lookup_daily`, with no IP address, URL path, query or API key.
-        `url` must be an absolute https URL (up to 2048 characters), like MCP
-        `check_x402_seller`.
+        `url` is an https URL (up to 2048 characters), like MCP `check_x402_seller`. Without
+        `https://`, a domain name and path such as `api.exa.ai/search` is read as https, and the
+        answer names the https URL. `http://`, localhost, an IP address, a port without `https://`,
+        an internationalized domain name (non-ASCII or `xn--`) without `https://`, `user:pass@host` and `//host`
+        are 400 `invalid_url`.
         Optional `method` is an HTTP method name (1–10 letters), like `/resolve`.
         Optional `network` is a CAIP-2 id or a published slug (`base`, `solana`).
         When several catalog listings share the same URL and method (siblings), vet402
@@ -2948,16 +2981,19 @@ paths:
       parameters:
         - in: query
           name: url
+          example: "https://api.example.com/v1/weather"
           required: true
           schema: { type: string, maxLength: 2048 }
-          description: The x402 URL to look up.
+          description: The x402 URL to look up. A domain name and path without https:// is read as https.
         - in: query
           name: method
+          example: "GET"
           required: false
           schema: { type: string, pattern: "^[A-Za-z]{1,10}$" }
           description: HTTP method to use when resolving the URL (default GET).
         - in: query
           name: network
+          example: "eip155:8453"
           required: false
           schema: { type: string, maxLength: 128 }
           description: >-
@@ -2982,6 +3018,9 @@ paths:
               schema: { type: string, enum: [valid, invalid, ignored, unchecked] }
           content:
             application/json:
+              examples:
+                allow:
+                  $ref: "#/components/examples/CheckSellerAllowNoKey"
               schema:
                 $ref: "#/components/schemas/CheckSellerDocument"
         "400":
@@ -3040,16 +3079,19 @@ paths:
       parameters:
         - in: query
           name: url
+          example: "https://api.example.com/v1/weather"
           required: true
           schema: { type: string, maxLength: 2048 }
-          description: The x402 URL to look up.
+          description: The x402 URL to look up. A domain name and path without https:// is read as https.
         - in: query
           name: method
+          example: "GET"
           required: false
           schema: { type: string, pattern: "^[A-Za-z]{1,10}$" }
           description: HTTP method to use when resolving the URL (default GET).
         - in: query
           name: network
+          example: "eip155:8453"
           required: false
           schema: { type: string, maxLength: 128 }
           description: Same as GET /api/v1/check. An unrecognized value is 400 invalid_network.
@@ -3061,6 +3103,9 @@ paths:
               $ref: "#/components/headers/Vet402Signature"
           content:
             application/json:
+              examples:
+                allow:
+                  $ref: "#/components/examples/CheckSellerAllow"
               schema:
                 $ref: "#/components/schemas/CheckSellerDocument"
         "400":
@@ -3123,6 +3168,20 @@ paths:
         required: true
         content:
           application/json:
+            example:
+              challenge:
+                x402Version: 2
+                resource:
+                  url: https://api.example.com/v1/weather
+                accepts:
+                  - scheme: exact
+                    network: eip155:8453
+                    amount: '10000'
+                    asset: '0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913'
+                    payTo: '0x2222222222222222222222222222222222222222'
+                    maxTimeoutSeconds: 300
+              url: https://api.example.com/v1/weather
+              method: GET
             schema:
               oneOf:
                 - type: object
@@ -3157,6 +3216,61 @@ paths:
               $ref: "#/components/headers/Vet402Signature"
           content:
             application/json:
+              example:
+                resource_url: https://api.example.com/v1/weather
+                resource_url_source: body
+                canonical_url: https://api.example.com/v1/weather
+                method: GET
+                not_in_catalog: false
+                recommendation: ALLOW
+                reason_codes:
+                  - l0_pass
+                  - l1_delivered
+                truncated: false
+                next_action: >-
+                  Pay only if what you are about to send matches this record: same recipient, network, and amount. Payment
+                  can still fail after you pay.
+                spending_halted: false
+                verified_terms:
+                  purchase_id: eip155:8453:0xabababababababababababababababababababababababababababababababab
+                  pay_to: '0x2222222222222222222222222222222222222222'
+                  asset: '0x833589fcd6edb6e08f4c7c32d4f71b54bda02913'
+                  amount: '10000'
+                  decimals: 6
+                  network: eip155:8453
+                  scheme: exact
+                  protocol: x402
+                  verified_at: '2026-12-27T06:30:00.000Z'
+                verified_pay_to_by_network:
+                  - network: eip155:8453
+                    pay_to: '0x2222222222222222222222222222222222222222'
+                    purchase_id: eip155:8453:0xabababababababababababababababababababababababababababababababab
+                    verified_at: '2026-12-27T06:30:00.000Z'
+                x402_version: 2
+                accepts:
+                  - index: 0
+                    readable: true
+                    scheme: exact
+                    network: eip155:8453
+                    asset: '0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913'
+                    amount: '10000'
+                    pay_to: '0x2222222222222222222222222222222222222222'
+                    terms_match: true
+                    reason_codes: []
+                matching_accepts:
+                  - 0
+                terms_note: >-
+                  terms_match compares each accept in the 402 with the terms vet402 paid and saw delivered (verified_terms,
+                  verified_pay_to_by_network, facts.payees). It uses the same function the vet402 SDK payOrRefuse runs
+                  before it signs. It does not change recommendation. It does not apply your own limits such as a
+                  per-transaction ceiling. terms_match true on a network does not mean the SDK pays on that network. An
+                  accept with no readable amount, payTo, scheme or asset is evidence_unavailable.
+                record_url: https://vet402.com/observatory/e/00000000-0000-4000-8000-000000000001
+                diagnose_url: null
+                check_url: https://vet402.com/api/v1/check?url=https%3A%2F%2Fapi.example.com%2Fv1%2Fweather&method=GET
+                rules_version: 2026-12-24.2
+                as_of: '2026-12-28T00:00:00.000Z'
+                alternatives: []
               schema:
                 type: object
                 properties:
@@ -3222,7 +3336,8 @@ paths:
         Send `{ "items": [ … ] }` with 1 to 100 entries. Each entry is either
         `{ "url", "method"?, "pay_to"?, "amount"?, "asset"?, "network"?, "scheme"? }`
         or `{ "url"?, "method"?, "payment_requirements": <one x402 accept> }`.
-        `url` must be https when present. v1 and v2 accept shapes are normalized like
+        `url` must be https when present. A domain name and path without `https://` is read as https
+        when `payment_requirements` names no https resource. v1 and v2 accept shapes are normalized like
         `POST /api/v1/check/presign`.
         Each answered element copies `canonical_url`, `method`, `not_in_catalog`,
         `recommendation`, `reason_codes`, `verified_terms`, `verified_pay_to_by_network`,
@@ -3257,6 +3372,15 @@ paths:
         required: true
         content:
           application/json:
+            example:
+              items:
+                - url: https://api.example.com/v1/weather
+                  method: GET
+                  pay_to: '0x2222222222222222222222222222222222222222'
+                  amount: '10000'
+                  asset: '0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913'
+                  network: eip155:8453
+                  scheme: exact
             schema:
               type: object
               required: [items]
@@ -3291,6 +3415,54 @@ paths:
               $ref: "#/components/headers/Vet402Signature"
           content:
             application/json:
+              example:
+                items:
+                  - index: 0
+                    canonical_url: https://api.example.com/v1/weather
+                    method: GET
+                    not_in_catalog: false
+                    recommendation: ALLOW
+                    reason_codes:
+                      - l0_pass
+                      - l1_delivered
+                    verified_terms:
+                      purchase_id: eip155:8453:0xabababababababababababababababababababababababababababababababab
+                      pay_to: '0x2222222222222222222222222222222222222222'
+                      asset: '0x833589fcd6edb6e08f4c7c32d4f71b54bda02913'
+                      amount: '10000'
+                      decimals: 6
+                      network: eip155:8453
+                      scheme: exact
+                      protocol: x402
+                      verified_at: '2026-12-27T06:30:00.000Z'
+                    verified_pay_to_by_network:
+                      - network: eip155:8453
+                        pay_to: '0x2222222222222222222222222222222222222222'
+                        purchase_id: eip155:8453:0xabababababababababababababababababababababababababababababababab
+                        verified_at: '2026-12-27T06:30:00.000Z'
+                    pay_to_flags: []
+                    evidence_age:
+                      last_delivered_at: '2026-12-27T06:30:00.000Z'
+                      days_since_last_delivery: 0
+                      last_paid_test_at: '2026-12-27T06:30:00.000Z'
+                      tier: fresh
+                      max_recommendation: ALLOW
+                      waived_by_caller: false
+                      fresh_within_days: 7
+                      stale_after_days: 30
+                      awaiting_confirmation: 0
+                      awaiting_confirmation_since_last_delivery: 0
+                      newest_awaiting_confirmation_at: null
+                      text: vet402 last saw content come back from a paid test on 2026-12-27.
+                    rules_version: 2026-12-24.2
+                    as_of: '2026-12-28T00:00:00.000Z'
+                    record_url: https://vet402.com/observatory/e/00000000-0000-4000-8000-000000000001
+                    terms_match: match
+                    terms_reason_codes: []
+                count: 1
+                retrieved_at: '2026-12-28T00:00:00.000Z'
+                rules_version: 2026-12-24.2
+                documentation: https://vet402.com/docs/api#endpoints
               schema:
                 type: object
                 properties:
@@ -3299,13 +3471,14 @@ paths:
                     items:
                       oneOf:
                         - type: object
-                          required: [index]
+                          required: [index, error]
                           properties:
                             index: { type: integer }
                             error:
                               type: string
                               enum: [invalid_item, invalid_method, invalid_url, invalid_network, temporarily_unavailable]
                         - type: object
+                          required: [index, recommendation]
                           properties:
                             index: { type: integer }
                             canonical_url: { type: string, nullable: true }
@@ -3586,7 +3759,8 @@ paths:
       summary: Same-use x402 listings that delivered more often in the last 30 days
       description: |
         Key-less REST read of alternative listings for the same use as a pasted https URL
-        or a job in plain words. Returns up to three sellers that passed the delivery rule.
+        or a job in plain words. Returns up to three sellers that passed the delivery rule, or up to
+        `limit` (1 to 10) when it is sent.
         The handler keeps listings that fit the job and orders them by that fit, then by the
         Wilson 95% lower bound, then by deliveries, then by the latest paid test. One find-only
         store read per use word aggregates paid attempts, applies the 80% delivered cutoff,
@@ -3606,12 +3780,23 @@ paths:
           name: url
           required: false
           schema: { type: string, maxLength: 2048 }
-          description: The https x402 URL to match (terms taken from its path).
+          description: The https x402 URL to match (terms taken from its path). A domain name and path without https:// is read as https.
         - in: query
           name: q
+          example: "weather"
           required: false
           schema: { type: string, minLength: 3, maxLength: 80 }
           description: A job in plain words, or one word (3 to 80 characters).
+        - in: query
+          name: limit
+          example: 2
+          required: false
+          schema: { type: integer, minimum: 1, maximum: 10 }
+          description: |
+            The most sellers to return, a whole number from 1 to 10. Left out, up to three come back. The order does
+            not depend on limit, so limit=1 is the first row of the answer without it. When sent, the answer repeats
+            it in limit. A value outside 1 to 10, a decimal, an empty value or limit sent twice is 400 invalid_query
+            with expected limit and a message. MCP find_x402_sellers takes the same limit.
         - in: query
           name: protect_supported
           required: false
@@ -3679,6 +3864,96 @@ paths:
               $ref: "#/components/headers/Vet402Signature"
           content:
             application/json:
+              example:
+                basis: q
+                input: weather
+                query_terms:
+                  - weather
+                alternatives:
+                  - url: https://api.example.com/v1/weather
+                    seller_description: Current weather for a city.
+                    text_source: seller
+                    price_usd: 0.01
+                    network: eip155:8453
+                    delivered_30d: 11
+                    paid_attempts_30d: 11
+                    result_unseen_30d: 0
+                    delivered_rate_pct: 100
+                    last_paid_test_at: '2026-12-27T06:30:00.000Z'
+                    record_url: https://vet402.com/observatory/e/00000000-0000-4000-8000-000000000001
+                    rank: 1
+                    next: 2
+                    call_with:
+                      method: GET
+                      url: https://api.example.com/v1/weather
+                      query: null
+                      body: null
+                      source: null
+                      reason: >-
+                        example_not_stored. The catalog row keeps the HTTP method. A purchase row keeps a hash of the query
+                        and body vet402 sent.
+                  - url: https://data.example.org/weather/current
+                    seller_description: Current weather for a city.
+                    text_source: seller
+                    price_usd: 0.01
+                    network: eip155:8453
+                    delivered_30d: 10
+                    paid_attempts_30d: 10
+                    result_unseen_30d: 0
+                    delivered_rate_pct: 100
+                    last_paid_test_at: '2026-12-27T06:30:00.000Z'
+                    record_url: https://vet402.com/observatory/e/00000000-0000-4000-8000-000000000002
+                    rank: 2
+                    next: null
+                    call_with:
+                      method: GET
+                      url: https://data.example.org/weather/current
+                      query: null
+                      body: null
+                      source: null
+                      reason: >-
+                        example_not_stored. The catalog row keeps the HTTP method. A purchase row keeps a hash of the query
+                        and body vet402 sent.
+                rule: >-
+                  A pasted URL and a job in plain words use the same match. Use words come from the job, or from the path
+                  of the pasted URL. query_terms lists those words in the order they appear. A query of one word is read
+                  the same way. A job names an action, an object, or both. Actions are search, convert, translate, scrape,
+                  draw and generate. draw and generate are the same action. Objects are image, weather, and the phrase
+                  token price. article and text count only when the job also names an action. png, webp, jpg, jpeg, gif,
+                  svg and avif count as image. searching counts as search. converting and converter count as convert.
+                  translating, translator and translated count as translate. scraping and scraper count as scrape. drawing
+                  counts as draw. generating and generator count as generate. articles count as article. texts count as
+                  text. Other words are left out unless they name a listed use. A listing matches an action when that word
+                  is a path segment, or when the description uses it as a verb or names that action. A past participle
+                  placed before a noun, such as scraped pages, does not count. Words inside double quotes do not count. A
+                  listing matches an object when that word is a path segment, or when the description uses it as a noun.
+                  When the job names an action and an object, a listing must match both. A listing that matches only one
+                  is left out. When the job names only an action or only an object, a listing must match that one. A job
+                  can also name one of these uses: bitcoin price, chat model, company, crypto price, cve, dns, domain,
+                  email check, ethereum price, exchange rate, flight status, funding rate, gas price, geocode, holiday,
+                  iban, instagram, ip address, jobs, markdown, news, nft, pdf, phone number, prediction market, qr code,
+                  real estate, reddit, sanctions, screenshot, sec filing, sentiment, speech, stock price, summarize, time
+                  zone, token risk, tweet, vat, wallet, yield, youtube. A listing matches a use only when its URL path
+                  names it and its description does too. When a job asks to send, book, buy, order, create or update
+                  something, also as sending or booking, the uses are left out unless the action is the use itself, as in
+                  create a qr code or convert currency. A verb right after a use is read as a noun, as in reddit post. A
+                  use right after not, no, without, except, never or non is left out. With two uses, the main one must
+                  match: the last one named before the first preposition, the last one named when none is before it, or
+                  summarize when it comes first. The others only raise the order. Order is that fit, then the 95% Wilson
+                  lower bound on the delivered share, then deliveries, then the latest paid test. A path match ranks above
+                  a description-only match. Each needs at least one vet402 paid test in the last 30 days and a delivered
+                  rate of at least 80%. The delivered rate is delivered_30d over paid_attempts_30d minus result_unseen_30d
+                  (settled paid requests that answered 202 Accepted or gave no HTTP answer, so vet402 did not see the
+                  result). The pasted URL is left out. This request set limit to 2, so at most 2 are returned. rank is
+                  that order, starting at 1. next is the rank to call when the one before it does not deliver, and is null
+                  on the last. call_with names the HTTP method and URL, and an example query or body when one is recorded.
+                method_url: https://vet402.com/observatory/methodology#find-ranking
+                window_days: 30
+                rate_formula: v1.1-wilson95
+                rules_version: 2026-12-27.2
+                as_of: '2026-12-28T00:00:00.000Z'
+                license: CC-BY-4.0
+                limit: 2
               schema:
                 type: object
                 required:
@@ -3798,6 +4073,7 @@ paths:
                     description: "Decision rules version (DECISION_RULES_VERSION) for the ranking cutoff."
                   as_of: { type: string, format: date-time }
                   license: { type: string }
+                  limit: { type: integer, minimum: 1, maximum: 10, description: The limit applied. Present only when limit was sent. }
                   pay_with:
                     type: object
                     description: Present when pay_network and pay_asset are sent. payable counts listings that fit the job, meet the delivered bar and accept that asset. not_payable counts the ones that fit the job and meet the delivered bar but do not accept that asset on that chain.
@@ -3838,6 +4114,7 @@ paths:
                       allowed:
                         type: array
                         items: { type: string }
+                      expected: { type: string, enum: [limit], description: Present when limit is the value to fix. }
                       message: { type: string }
                       reason:
                         type: string
@@ -5304,22 +5581,26 @@ paths:
       security: []
       parameters:
         - name: chain
+          example: "eip155:8453"
           in: query
           schema:
             type: string
             default: eip155:8453
           description: Only eip155:8453 (Base) today.
         - name: agentId
+          example: "1"
           in: query
           required: true
           schema:
             type: string
         - name: client
+          example: "0x1111111111111111111111111111111111111111"
           in: query
           schema:
             type: string
             description: Feedback writer address. Use with or instead of feedbackIndex.
         - name: feedbackIndex
+          example: "1"
           in: query
           schema:
             type: string
@@ -5329,6 +5610,43 @@ paths:
           description: Check result
           content:
             application/json:
+              example:
+                verdict: verified
+                chain: eip155:8453
+                agentId: '1'
+                clientAddress: '0x1111111111111111111111111111111111111111'
+                feedbackIndex: '1'
+                feedback:
+                  value: '100'
+                  valueDecimals: 0
+                  tag1: x402
+                  tag2: delivered
+                  endpoint: https://api.example.com/v1/weather
+                  feedbackURI: https://api.example.com/feedback/1.json
+                  feedbackHash: '0xcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd'
+                  isRevoked: false
+                proofOfPayment:
+                  fromAddress: '0x1111111111111111111111111111111111111111'
+                  toAddress: '0x2222222222222222222222222222222222222222'
+                  chainId: '8453'
+                  txHash: '0xabababababababababababababababababababababababababababababababab'
+                checks:
+                  tx_exists: pass
+                  to_matches_agent_payTo_or_wallet: pass
+                  from_matches_client: pass
+                  amount: unknown
+                  token: pass
+                  block_time: pass
+                  feedback_hash: pass
+                  proof_source: proofOfPayment
+                sources:
+                  - kind: reputation_registry
+                    detail: eip155:8453
+                  - kind: feedback_uri
+                    detail: https://api.example.com/feedback/1.json
+                  - kind: payment_chain
+                    detail: eip155:8453
+                as_of: '2026-12-28T00:00:00.000Z'
               schema:
                 type: object
                 required: [verdict, checks, sources, as_of]
@@ -5427,6 +5745,9 @@ paths:
         required: true
         content:
           application/json:
+            example:
+              network: eip155:8453
+              transaction: '0xabababababababababababababababababababababababababababababababab'
             schema:
               type: object
               properties:
@@ -5444,6 +5765,23 @@ paths:
           description: Chain read. found is false for not_found and unsupported_network.
           content:
             application/json:
+              example:
+                found: true
+                network: eip155:8453
+                tx: '0xabababababababababababababababababababababababababababababababab'
+                block: '68000000'
+                from: '0x1111111111111111111111111111111111111111'
+                to: '0x2222222222222222222222222222222222222222'
+                asset: '0x833589fcd6edb6e08f4c7c32d4f71b54bda02913'
+                amount: '10000'
+                status: confirmed
+                explorer: https://basescan.org/tx/0xabababababababababababababababababababababababababababababababab
+                as_of: '2026-12-28T00:00:00.000Z'
+                assets_read:
+                  - USDC
+                  - EURC
+                ambiguous: false
+                payer_found: null
               schema:
                 type: object
                 required: [found, network, tx, block, from, to, asset, amount, status, explorer, as_of]
@@ -5518,6 +5856,12 @@ paths:
         required: true
         content:
           application/json:
+            example:
+              network: eip155:8453
+              transaction: '0xabababababababababababababababababababababababababababababababab'
+              url: https://api.example.com/v1/weather
+              method: GET
+              payer: '0x1111111111111111111111111111111111111111'
             schema:
               type: object
               properties:
@@ -5532,6 +5876,73 @@ paths:
           description: The payment, the recipient check, the delivery record and the refund basis.
           content:
             application/json:
+              example:
+                type: after_pay.v1
+                payment:
+                  found: true
+                  network: eip155:8453
+                  tx: '0xabababababababababababababababababababababababababababababababab'
+                  block: '68000000'
+                  from: '0x1111111111111111111111111111111111111111'
+                  to: '0x2222222222222222222222222222222222222222'
+                  asset: '0x833589fcd6edb6e08f4c7c32d4f71b54bda02913'
+                  amount: '10000'
+                  status: confirmed
+                  explorer: https://basescan.org/tx/0xabababababababababababababababababababababababababababababababab
+                  as_of: '2026-12-28T00:00:00.000Z'
+                  assets_read:
+                    - USDC
+                    - EURC
+                  ambiguous: false
+                  payer_found: true
+                payee:
+                  status: match
+                  paid_to: '0x2222222222222222222222222222222222222222'
+                  listing:
+                    url: https://api.example.com/v1/weather
+                    method: GET
+                    declared_pay_to: eip155:8453:0x2222222222222222222222222222222222222222
+                    catalog_status: listed
+                    matched_by: url
+                  listings_checked: 1
+                  declared_pay_tos:
+                    - eip155:8453:0x2222222222222222222222222222222222222222
+                  declared_pay_tos_total: 1
+                  listings_declaring_paid_to: null
+                  past_payments: null
+                delivery:
+                  status: delivered
+                  window_days: 30
+                  network: eip155:8453
+                  counts_scope: paid_chain
+                  purchase_networks:
+                    - eip155:8453
+                  paid_attempts_30d: 12
+                  delivered_30d: 12
+                  settled_not_delivered_30d: 0
+                  delivery_rate_band_30d: provisional
+                  last_delivered_at_30d: '2026-12-27T06:30:00.000Z'
+                  record_url: https://vet402.com/observatory/e/00000000-0000-4000-8000-000000000001
+                  note: null
+                refund_basis:
+                  grounds: []
+                  summary: >-
+                    Payment: transaction 0xabababababababababababababababababababababababababababababababab on eip155:8453,
+                    confirmed in block 68000000, moved 10000 atomic units of 0x833589fcd6edb6e08f4c7c32d4f71b54bda02913 from
+                    0x1111111111111111111111111111111111111111 to 0x2222222222222222222222222222222222222222. Explorer:
+                    https://basescan.org/tx/0xabababababababababababababababababababababababababababababababab
+
+                    Recipient: eip155:8453:0x2222222222222222222222222222222222222222 is one of the 1 payTo entries the
+                    vet402 catalog lists for GET https://api.example.com/v1/weather across 1 listing rows.
+
+                    Delivery record on eip155:8453: in the last 30 days vet402 made 12 paid requests to this listing itself.
+                    Delivered with a non-empty 2xx: 12. Paid without that: 0. Record:
+                    https://vet402.com/observatory/e/00000000-0000-4000-8000-000000000001
+
+                    Checked by vet402 at 2026-12-28T00:00:00.000Z. vet402 read the chain and its own purchase records; it
+                    did not see the response this payer received.
+                as_of: '2026-12-28T00:00:00.000Z'
+                documentation: https://vet402.com/docs/api
               schema:
                 type: object
                 required: [type, payment, payee, delivery, refund_basis, as_of, documentation]
@@ -7515,6 +7926,46 @@ paths:
               $ref: "#/components/headers/Vet402Signature"
           content:
             application/json:
+              example:
+                coverage7d:
+                  activeEndpoints: 1000
+                  measuredLast7d: 400
+                  pct: 40
+                measurementAge:
+                  retrievedAt: '2026-12-28T00:00:00.000Z'
+                  l0:
+                    activeEndpoints: 1000
+                    within24h: 100
+                    within7d: 400
+                    within30d: 900
+                    older: 90
+                    never: 10
+                    p50Hours: 210.5
+                    p90Hours: 640
+                  l1:
+                    resourceKeysWithPurchase: 200
+                    purchasedWithin30d: 120
+                    p50Days: 18.2
+                    p90Days: 61
+                cdpBazaarIngestStale: false
+                cdpBazaarLastStrongPassAt: '2026-12-27T20:00:00.000Z'
+                totalEndpoints: 1100
+                activeEndpoints: 1000
+                delistedEndpoints: 100
+                publishedPass: 600
+                publishedFail: 150
+                publishedUnverified: 350
+                l1:
+                  attempts: 300
+                  settled: 220
+                  delivered: 200
+                  inconclusive: 70
+                retrievedAt: '2026-12-28T00:00:00.000Z'
+                license: CC-BY-4.0
+                licenseUrl: https://creativecommons.org/licenses/by/4.0/
+                cite: vet402, State of x402, retrieved 2026-12-28, https://vet402.com/observatory/state
+                humanReadable: https://vet402.com/observatory/state
+                methodology: https://vet402.com/observatory/methodology
               schema:
                 type: object
                 properties:
@@ -10163,6 +10614,166 @@ paths:
         "503":
           description: seller_plan_not_ready when the seller-plan tables are absent.
 components:
+  examples:
+    CheckSellerAllow:
+      summary: A URL vet402 paid, with an ALLOW answer (example.com values)
+      value:
+        evidence_age:
+          last_delivered_at: '2026-12-27T06:30:00.000Z'
+          days_since_last_delivery: 0
+          last_paid_test_at: '2026-12-27T06:30:00.000Z'
+          tier: fresh
+          max_recommendation: ALLOW
+          waived_by_caller: false
+          fresh_within_days: 7
+          stale_after_days: 30
+          awaiting_confirmation: 0
+          awaiting_confirmation_since_last_delivery: 0
+          newest_awaiting_confirmation_at: null
+          text: vet402 last saw content come back from a paid test on 2026-12-27.
+        canonical_url: https://api.example.com/v1/weather
+        method: GET
+        not_in_catalog: false
+        recommendation: ALLOW
+        reason_codes:
+          - l0_pass
+          - l1_delivered
+        reasons: []
+        delivery:
+          paid_attempts: 3
+          delivered: 3
+          settled_not_delivered: 0
+          result_unseen: 0
+          last_attempt_at: '2026-12-27T06:30:00.000Z'
+          window_days: 30
+        l0_status: pass
+        l0_sibling_reading_note: null
+        verified_terms:
+          purchase_id: eip155:8453:0xabababababababababababababababababababababababababababababababab
+          pay_to: '0x2222222222222222222222222222222222222222'
+          asset: '0x833589fcd6edb6e08f4c7c32d4f71b54bda02913'
+          amount: '10000'
+          decimals: 6
+          network: eip155:8453
+          scheme: exact
+          protocol: x402
+          verified_at: '2026-12-27T06:30:00.000Z'
+        verified_pay_to_by_network:
+          - network: eip155:8453
+            pay_to: '0x2222222222222222222222222222222222222222'
+            purchase_id: eip155:8453:0xabababababababababababababababababababababababababababababababab
+            verified_at: '2026-12-27T06:30:00.000Z'
+        pay_to_flags: []
+        spending_halted: false
+        refunds: null
+        freshness:
+          l0: '2026-12-28T00:00:00.000Z'
+          l1: '2026-12-27T06:30:00.000Z'
+          l2: null
+        l1_purchases:
+          - attempted_at: '2026-12-27T06:30:00.000Z'
+            network: eip155:8453
+            status: settled
+            tx_hash: '0xabababababababababababababababababababababababababababababababab'
+            explorer_url: https://basescan.org/tx/0xabababababababababababababababababababababababababababababababab
+        same_host_listings: []
+        same_resource_listings: []
+        listing_sources: []
+        note: null
+        record_url: https://vet402.com/observatory/e/00000000-0000-4000-8000-000000000001
+        diagnose_url: null
+        method_url: https://vet402.com/observatory/methodology
+        as_of: '2026-12-28T00:00:00.000Z'
+        truncated: false
+        next_action: >-
+          Pay only if what you are about to send matches this record: same recipient, network, and amount. Payment
+          can still fail after you pay.
+        rules_version: 2026-12-24.2
+        alternatives: []
+        inputShapeHash: null
+        protect_evidence: null
+    CheckSellerAllowNoKey:
+      summary: The same answer from GET /api/v1/check without a key, with api_key (example.com values)
+      value:
+        evidence_age:
+          last_delivered_at: '2026-12-27T06:30:00.000Z'
+          days_since_last_delivery: 0
+          last_paid_test_at: '2026-12-27T06:30:00.000Z'
+          tier: fresh
+          max_recommendation: ALLOW
+          waived_by_caller: false
+          fresh_within_days: 7
+          stale_after_days: 30
+          awaiting_confirmation: 0
+          awaiting_confirmation_since_last_delivery: 0
+          newest_awaiting_confirmation_at: null
+          text: vet402 last saw content come back from a paid test on 2026-12-27.
+        canonical_url: https://api.example.com/v1/weather
+        method: GET
+        not_in_catalog: false
+        recommendation: ALLOW
+        reason_codes:
+          - l0_pass
+          - l1_delivered
+        reasons: []
+        delivery:
+          paid_attempts: 3
+          delivered: 3
+          settled_not_delivered: 0
+          result_unseen: 0
+          last_attempt_at: '2026-12-27T06:30:00.000Z'
+          window_days: 30
+        l0_status: pass
+        l0_sibling_reading_note: null
+        verified_terms:
+          purchase_id: eip155:8453:0xabababababababababababababababababababababababababababababababab
+          pay_to: '0x2222222222222222222222222222222222222222'
+          asset: '0x833589fcd6edb6e08f4c7c32d4f71b54bda02913'
+          amount: '10000'
+          decimals: 6
+          network: eip155:8453
+          scheme: exact
+          protocol: x402
+          verified_at: '2026-12-27T06:30:00.000Z'
+        verified_pay_to_by_network:
+          - network: eip155:8453
+            pay_to: '0x2222222222222222222222222222222222222222'
+            purchase_id: eip155:8453:0xabababababababababababababababababababababababababababababababab
+            verified_at: '2026-12-27T06:30:00.000Z'
+        pay_to_flags: []
+        spending_halted: false
+        refunds: null
+        freshness:
+          l0: '2026-12-28T00:00:00.000Z'
+          l1: '2026-12-27T06:30:00.000Z'
+          l2: null
+        l1_purchases:
+          - attempted_at: '2026-12-27T06:30:00.000Z'
+            network: eip155:8453
+            status: settled
+            tx_hash: '0xabababababababababababababababababababababababababababababababab'
+            explorer_url: https://basescan.org/tx/0xabababababababababababababababababababababababababababababababab
+        same_host_listings: []
+        same_resource_listings: []
+        listing_sources: []
+        note: null
+        record_url: https://vet402.com/observatory/e/00000000-0000-4000-8000-000000000001
+        diagnose_url: null
+        method_url: https://vet402.com/observatory/methodology
+        as_of: '2026-12-28T00:00:00.000Z'
+        truncated: false
+        next_action: >-
+          Pay only if what you are about to send matches this record: same recipient, network, and amount. Payment
+          can still fail after you pay.
+        rules_version: 2026-12-24.2
+        alternatives: []
+        inputShapeHash: null
+        protect_evidence: null
+        api_key:
+          get: https://vet402.com/signup
+          adds: >-
+            This seller check needs no key. A free key adds payee and wallet scores (3,000 lookups a month), a
+            watchlist and webhooks.
   headers:
     Vet402Signature:
       description: >-
@@ -11661,6 +12272,12 @@ components:
             query and body field names, types, required, keys sorted). Compare it with
             inputShapeHash on each alternative. null outside the catalog or when the listing
             declares no readable input or no query/body field.
+        api_key:
+          type: object
+          additionalProperties: true
+          description: >-
+            On GET /api/v1/check only. Without a key it says where to get one. With a refused key it
+            carries status invalid and used false.
 
     DeliveredOnNetwork:
       description: >-

@@ -11,7 +11,7 @@ An x402 seller can take the payment and return nothing. vet402 pays sellers with
 
 ## Try in 30 seconds
 
-No API key. No wallet. Nothing is paid.
+No API key. No wallet. Nothing is paid. Without a key, the first 100 calls per IP each UTC day are free.
 
 ```bash
 npx vet402 check https://llm.gedx402.com/v1/chat/code

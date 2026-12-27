@@ -1,3 +1,4 @@
+import { keylessDailyNote } from "@/lib/api/keyless-limits";
 import type { Metadata } from "next";
 import { isRecordsUnread, readRecord } from "@/lib/public/records-read";
 import { PublicRecordsFailedPage } from "@/components/site/PublicRecordsFailedPage";
@@ -134,7 +135,7 @@ export default async function TrustScorePage() {
         </h2>
         <p className="doc-p">
           GET /api/v1/check returns the delivery facts and recommendation vet402 publishes instead of a 0 to 100
-          score. The example URL is a delivered listing vet402 uses on the home paste form.
+          score. The example URL is a delivered listing vet402 uses on the home paste form.{keylessDailyNote()}
         </p>
         <CodeBlock label="GET /api/v1/check" code={AEO_CHECK_CURL_GEDX402} />
         <p className="doc-p mt-4">Illustrative JSON shape (not a live read):</p>

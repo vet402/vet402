@@ -59,7 +59,9 @@ import {
   findJudgedAttempts,
   rankFindAlternatives,
   wilsonLower,
+  FIND_LIMIT_MAX,
 } from "@/lib/find/rank";
+import { completeHttpsUrl } from "@/lib/ids/url-text";
 import { publicRulesVersion } from "@/lib/decision/rules-version-public";
 import { FIND_RATE_FORMULA } from "@/lib/delivery/delivery-rate";
 import type { Erc8004CheckInput, Erc8004CheckDeps, Erc8004CheckError } from "@/lib/erc8004-check/run-check";
@@ -1507,7 +1509,7 @@ export async function findSellers(
   }
   const { likes, pathRegex } = readPlanOfJob(job);
   if (likes.length === 0) return "invalid_query";
-  const limit = Math.min(Math.max(input.limit ?? 5, 1), 10);
+  const limit = Math.min(Math.max(input.limit ?? 5, 1), FIND_LIMIT_MAX);
   const includeSellerText = input.include_seller_text !== false;
   const readCtx = blendOn
     ? ({
@@ -1776,13 +1778,14 @@ export function registerVet402Tools(server: McpServer, deps: McpDeps, state: Mcp
     async (args) =>
       guarded(state, TOOL_NAMES.checkSeller, async () => {
         if (!args.url?.trim()) return fail("missing_x402_url");
-        if (!isHttpsAbsoluteUrl(args.url)) return fail("invalid_url");
+        const url = completeHttpsUrl(args.url);
+        if (!isHttpsAbsoluteUrl(url)) return fail("invalid_url");
         const { parseListingNetworkQuery } = await import("@/lib/answer/network-query");
         const parsedNet = parseListingNetworkQuery(args.network ?? null);
         if (!parsedNet.ok) return fail("invalid_network");
         return ok(
           await checkSeller(deps, {
-            url: args.url,
+            url,
             method: args.method,
             ...(parsedNet.pickOpts.network ? { network: parsedNet.pickOpts.network } : {}),
           }),
@@ -1904,8 +1907,9 @@ export function registerVet402Tools(server: McpServer, deps: McpDeps, state: Mcp
         if (!args.url?.trim()) {
           return fail("missing_endpoint_url");
         }
-        if (!isHttpsAbsoluteUrl(args.url)) return fail("invalid_url");
-        const out = await checkEndpoint(deps, { url: args.url });
+        const url = completeHttpsUrl(args.url);
+        if (!isHttpsAbsoluteUrl(url)) return fail("invalid_url");
+        const out = await checkEndpoint(deps, { url });
         return out === "invalid_host" ? fail("invalid_host") : ok(out);
       }),
   );
@@ -1940,8 +1944,9 @@ export function registerVet402Tools(server: McpServer, deps: McpDeps, state: Mcp
       outputSchema: checkAfterPaymentOutput,
       annotations: { title: TOOL_TEXT.check_after_payment.title, ...CHAIN_READ_ANNOTATIONS },
     },
-    async (args) =>
+    async (sent) =>
       guarded(state, TOOL_NAMES.checkAfterPayment, async () => {
+        const args = sent.url === undefined ? sent : { ...sent, url: completeHttpsUrl(sent.url) };
         const parsed = parseAfterPayMcpArgs(args);
         if (!parsed.ok) return fail(parsed.error);
         const afterPayDeps = (deps.afterPay ?? productionAfterPayDeps)();
@@ -2025,7 +2030,7 @@ export function registerVet402Tools(server: McpServer, deps: McpDeps, state: Mcp
     },
     async (args) =>
       guarded(state, TOOL_NAMES.getReceipts, async () => {
-        const url = args.url?.trim() ?? "";
+        const url = completeHttpsUrl(args.url?.trim() ?? "");
         const purchaseId = args.purchase_id?.trim() ?? "";
         if ((url === "") === (purchaseId === "")) return fail("missing_receipt_target");
         if (url !== "" && !isHttpsAbsoluteUrl(url)) return fail("invalid_url");
@@ -2070,7 +2075,8 @@ export function registerVet402Tools(server: McpServer, deps: McpDeps, state: Mcp
     async (args) =>
       guarded(state, TOOL_NAMES.safePayPlan, async () => {
         if (!args.url?.trim()) return fail("missing_x402_url");
-        if (!isHttpsAbsoluteUrl(args.url)) return fail("invalid_url");
+        const url = completeHttpsUrl(args.url);
+        if (!isHttpsAbsoluteUrl(url)) return fail("invalid_url");
         const sellerRegistration = safePayPlanProtectEnabled()
           ? await loadSellerProtectRegistration(protectRegistryLoader(deps))
           : undefined;
@@ -2078,7 +2084,7 @@ export function registerVet402Tools(server: McpServer, deps: McpDeps, state: Mcp
           sellerRegistration !== undefined
             ? { ...deps, sellerProtectRegistrationForRequest: sellerRegistration }
             : deps;
-        const checkInput = { url: args.url, method: args.method };
+        const checkInput = { url, method: args.method };
         const neutral = await checkSellerBundle(planDeps, checkInput);
         const catalogPayTo = neutral.catalogPayTo;
         const { applyManualListToCheckSellerOutput } = await import("@/lib/api/check-seller-manual-list");
@@ -2095,12 +2101,12 @@ export function registerVet402Tools(server: McpServer, deps: McpDeps, state: Mcp
           },
         );
         if (!safePayPlanProtectEnabled()) {
-          return ok(safePayPlanOf(args.url, seller));
+          return ok(safePayPlanOf(url, seller));
         }
         const amountCheck = validateSafePayPlanAmountUsd((args as { amount_usd?: unknown }).amount_usd);
         if (amountCheck !== "ok") return fail(amountCheck);
         const registrationMaterial = listingRegistrationMaterialForCheck({
-          inputUrl: args.url,
+          inputUrl: url,
           canonicalUrl: seller.canonical_url,
           verifiedTermsPayTo: seller.verified_terms?.pay_to,
           catalogPayTo,
@@ -2109,7 +2115,7 @@ export function registerVet402Tools(server: McpServer, deps: McpDeps, state: Mcp
           sellerRegistration !== undefined
             ? listingProtectRegistrationStatus(sellerRegistration, registrationMaterial)
             : undefined;
-        const built = await buildSafePayPlan(args.url, seller, {
+        const built = await buildSafePayPlan(url, seller, {
           amount_usd: (args as { amount_usd?: number | null }).amount_usd,
           sellerRegistration,
           listingRegistrationStatus,
@@ -2120,7 +2126,7 @@ export function registerVet402Tools(server: McpServer, deps: McpDeps, state: Mcp
         if (!("next_action" in built) || !("protect" in built)) {
           return ok(built);
         }
-        const planUrl = seller.canonical_url ?? args.url;
+        const planUrl = seller.canonical_url ?? url;
         const next_action = nextActionV1FromProtectNext(
           (built as { next_action: SafePayNextAction }).next_action,
           planUrl,
@@ -2145,7 +2151,7 @@ export function registerVet402Tools(server: McpServer, deps: McpDeps, state: Mcp
     },
     async (args) =>
       guarded(state, TOOL_NAMES.requestPaymentApproval, async () => {
-        const url = args.url?.trim() ?? "";
+        const url = completeHttpsUrl(args.url?.trim() ?? "");
         const query = args.query?.trim() ?? "";
         if (url && query) return fail("approval_url_or_query");
         if (!url && args.query !== undefined && !query) return fail("invalid_query");

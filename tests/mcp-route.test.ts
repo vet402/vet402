@@ -174,9 +174,10 @@ test("#2 2026-07-28 の server/discover は 200 で、版の一覧に 2026-07-28
   assert.ok(((l.json.result as { tools: unknown[] }).tools.length) >= 2);
 });
 
+// 2026-12-28: https:// の無い名前と path は https として読むようになったので、ここから外した（tests/find-limit-url-1228.test.ts が見る）。
 test("#5 http://・javascript:・2049 字の URL は入力エラー（isError true・invalid_url）", async () => {
   for (const tool of ["check_x402_seller", "check_my_x402_endpoint"]) {
-    for (const url of ["http://api.example.com/x", "javascript:alert(1)", `https://a.example/${"x".repeat(2049 - "https://a.example/".length)}`, "api.example.com/x", "https://user:pw@a.example/x"]) {
+    for (const url of ["http://api.example.com/x", "javascript:alert(1)", `https://a.example/${"x".repeat(2049 - "https://a.example/".length)}`, "api.example.com:8443/x", "//api.example.com/x", "https://user:pw@a.example/x"]) {
       const r = await post(call(tool, { url }), V2025);
       assert.equal(r.res.status, 200, `${tool} ${url.slice(0, 40)}`);
       const result = r.json.result as { isError?: boolean; content: { text: string }[] };

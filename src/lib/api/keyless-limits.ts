@@ -91,6 +91,22 @@ export function keylessDailySentence(): string | null {
     " The presign scan, /api/v1/resolve and check_x402_seller are not counted.";
 }
 
+/**
+ * 「鍵は要らない」と書いた文のすぐ後ろに置く上限（先頭の空白つき）。数えるのは /api/v1/check・decision の 2 つの口・
+ * check_x402_seller 以外の MCP の道具。find・resolve・presign は数えないので、その文には付けない。
+ * 旗が閉じている間は空にする（掛かっていない上限を書かない）。
+ */
+export function keylessDailyNote(): string {
+  return keylessDailyEnabled() ? ` Without a key, the first ${KEYLESS_DAILY_FREE_LIMIT} calls per IP each UTC day are free.` : "";
+}
+
+/** 同じ上限を、MCP の接続先を案内する文の後ろに置く形で。 */
+export function keylessMcpDailyNote(): string {
+  return keylessDailyEnabled()
+    ? ` Without a key, calls to tools other than check_x402_seller count toward the first ${KEYLESS_DAILY_FREE_LIMIT} free calls per IP each UTC day.`
+    : "";
+}
+
 /** Short signup copy when the daily free tier is enforced (KEYLESS_DAILY_X402 on). */
 export function signupKeylessDailyLine(): string | null {
   if (!keylessDailyEnabled()) return null;

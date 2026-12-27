@@ -10,4 +10,4 @@
 - [Hosted MCP reference](https://vet402.com/docs/mcp)
 - [@vet402/mcp-server package README](../../packages/mcp-server/README.md)
 
-Hosted endpoint (no API key): `https://vet402.com/mcp`
+Hosted endpoint (no API key): `https://vet402.com/mcp`. Without a key, calls to tools other than `check_x402_seller` count toward the first 100 free calls per IP each UTC day.

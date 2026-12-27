@@ -1,6 +1,6 @@
 # Quickstart
 
-Check an x402 seller before paying. No API key and no wallet are required for the check. Nothing on this page is paid. A result is a measurement of purchases vet402 made. It is not a guarantee that the next call will deliver.
+Check an x402 seller before paying. No API key and no wallet are required for the check. Without a key, the first 100 calls per IP each UTC day are free. Nothing on this page is paid. A result is a measurement of purchases vet402 made. It is not a guarantee that the next call will deliver.
 
 ## 1. Check with curl
 
@@ -32,7 +32,7 @@ if (r.recommendation === "BLOCK") throw new Error("vet402: seller did not delive
 { "mcpServers": { "vet402": { "url": "https://vet402.com/mcp" } } }
 ```
 
-No API key. `tools/list` returns these tools, in this order:
+No API key. Without a key, calls to tools other than `check_x402_seller` count toward the first 100 free calls per IP each UTC day. `tools/list` returns these tools, in this order:
 
 1. `find_x402_sellers`
 2. `gateway_pay_plan`

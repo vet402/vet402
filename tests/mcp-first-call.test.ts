@@ -112,7 +112,7 @@ type FirstFailCase = {
 const FIRST_FAILS: FirstFailCase[] = [
   { tool: "check_x402_seller", args: {}, code: "missing_x402_url", hint: /api\.exa\.ai\/search/ },
   { tool: "check_x402_seller", args: { url: "" }, code: "missing_x402_url", hint: /api\.exa\.ai\/search/ },
-  { tool: "check_x402_seller", args: { url: "api.exa.ai/search" }, code: "invalid_url", hint: /https:\/\/api\.exa\.ai\/search/ },
+  { tool: "check_x402_seller", args: { url: "http://api.exa.ai/search" }, code: "invalid_url", hint: /https:\/\/api\.exa\.ai\/search/ },
   { tool: "check_my_x402_endpoint", args: {}, code: "missing_endpoint_url", hint: /https:\/\// },
   { tool: "find_x402_sellers", args: { query: "" }, code: "invalid_query", hint: /weather/ },
   { tool: "check_payment_proof", args: {}, code: "invalid_body", hint: /eip155:8453/ },
