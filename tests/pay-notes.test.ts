@@ -5,8 +5,7 @@ import { readFileSync } from "node:fs";
 import { NextRequest, NextResponse } from "next/server";
 import { handlePaidCheck } from "@/lib/paid-check/handler";
 import { handleKeylessDailyOveragePayment } from "@/lib/keyless-daily/overage-payment";
-import { MPP_UNUSED_PREPAID_DETAIL, unusedPrepaidAnswer } from "@/lib/paid-check/mpp-unused-prepaid";
-import { mppRefusal } from "@/lib/paid-check/mpp-replay";
+import { MPP_UNUSED_PREPAID_DETAIL, landedLatePrepaidAnswer, unusedPrepaidAnswer } from "@/lib/paid-check/mpp-unused-prepaid";
 
 const RECIPIENT = "EwWqGE4ZFKLofuestmU4LDdK7XM1N4ALgdZccwYugwGd";
 const SECRET = "test-mpp-secret-key-32bytes!!!!!";
@@ -180,22 +179,16 @@ test("row7 keyless overage unused prepaid adds already_paid and detail", async (
   assert.equal(body.detail, MPP_UNUSED_PREPAID_DETAIL);
 });
 
-test("row8 manual list unavailable is covered by paid-check-list.test.ts", () => {
-  assert.match(readFileSync("tests/paid-check-list.test.ts", "utf8"), /manual list unreadable/);
-});
-
 test("row9 openapi documents unknown resend without a new signature", () => {
   const yaml = readFileSync("docs/openapi.yaml", "utf8");
   assert.match(yaml, /X-Payment-Status is `settled`.*do not sign a new payment/);
 });
 
-test("row10 ensure guard is tested in acct-guard.pg.test.ts", () => {
-  const src = readFileSync("tests/acct-guard.pg.test.ts", "utf8");
-  assert.match(src, /KeylessEnsureRefusedError/);
-  assert.match(src, /boundAfterRace/);
-});
-
-test("row11 MPP refusal still sets already_paid when charged is false", () => {
-  const res = mppRefusal("payment_landed_late", {});
-  assert.equal((res as NextResponse).status, 409);
+test("a used transaction that landed late gets no refund offer", async () => {
+  const verified = { signature: "sig-used-late", payer: "p", amount: "2000", recipient: RECIPIENT, network: "solana:mainnet" };
+  const body = await (await landedLatePrepaidAnswer(verified, "already_used", {})).json();
+  assert.equal(body.error, "payment_landed_late");
+  assert.equal("prepaid" in body, false);
+  const kept = await (await landedLatePrepaidAnswer(verified, "recorded", {})).json();
+  assert.equal(kept.prepaid.refund, "on_request");
 });

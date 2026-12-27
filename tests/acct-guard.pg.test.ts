@@ -118,10 +118,21 @@ if (!TEST_DB) {
       assert.equal((e as Error).name, "KeylessEnsureRefusedError");
       return true;
     });
-    await db.execute(sql`
-      INSERT INTO pro_keyless_wallets (payer, account_id) VALUES (${conflictAddr}, ${conflictAcc.id}::uuid)
-    `);
-    const boundAfterRace = await directory.ensure(conflictAddr);
+    // Another request binds the wallet after the first read and before the keys are counted.
+    let reads = 0;
+    const racing = createPgKeylessDirectory({
+      execute: async (query: Parameters<typeof db.execute>[0]) => {
+        reads += 1;
+        if (reads === 3) {
+          await db.execute(sql`
+            INSERT INTO pro_keyless_wallets (payer, account_id) VALUES (${conflictAddr}, ${conflictAcc.id}::uuid)
+          `);
+        }
+        return db.execute(query);
+      },
+    } as Parameters<typeof createPgKeylessDirectory>[0]);
+    const boundAfterRace = await racing.ensure(conflictAddr);
+    assert.ok(reads >= 4);
     assert.equal(boundAfterRace.accountId, conflictAcc.id);
 
     const raceAddr = payerAccount(`0x${randomBytes(32).toString("hex")}`).address.toLowerCase();

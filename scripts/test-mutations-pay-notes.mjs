@@ -9,22 +9,22 @@ const targets = [
     find: "keepUnusedOnFailure: true",
     replace: "keepUnusedOnFailure: false",
     test: "env -u DATABASE_URL npx tsx --test --test-concurrency=2 tests/pay-notes.test.ts",
-    expectFail: /row1/,
+    expectFail: /not ok \d+ - row1|✖ row1/,
   },
   {
     file: "src/lib/billing/pro-keyless-directory.ts",
     find: "throw new KeylessEnsureRefusedError();",
     replace: "// mutation: ensure guard removed",
-    test: "env -u DATABASE_URL npx tsx --test --test-concurrency=2 tests/acct-guard.pg.test.ts",
-    expectFail: /KeylessEnsureRefusedError/,
+    test: "env -u DATABASE_URL npx tsx --test --test-force-exit tests/acct-guard.pg.test.ts",
+    expectFail: /Missing expected rejection|keyless_wallet_missing|KeylessEnsureRefusedError/,
     skip: !process.env.TEST_DATABASE_URL,
   },
   {
     file: "src/lib/billing/pro-keyless-directory.ts",
     find: "const rebound = await this.accountIdForPayer(payer);",
     replace: "const rebound = null as string | null; await this.accountIdForPayer(payer);",
-    test: "env -u DATABASE_URL npx tsx --test --test-concurrency=2 tests/acct-guard.pg.test.ts",
-    expectFail: /boundAfterRace/,
+    test: "env -u DATABASE_URL npx tsx --test --test-force-exit tests/acct-guard.pg.test.ts",
+    expectFail: /KeylessEnsureRefusedError|keyless_ensure_refused/,
     skip: !process.env.TEST_DATABASE_URL,
   },
 ];
@@ -49,7 +49,8 @@ for (const t of targets) {
   writeFileSync(path, orig.replace(t.find, t.replace));
   const r = run(t.test);
   writeFileSync(path, orig);
-  if (r.code === 0 && !t.expectFail.test(r.out)) {
+  // A run that passes, or that dies before the named test ran, does not count.
+  if (r.code === 0 || !t.expectFail.test(r.out)) {
     console.error(`mutation survived: ${t.file}`);
     process.exit(1);
   }
