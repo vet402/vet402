@@ -7,6 +7,7 @@ import { daysSinceIso, purchaseEvidenceLine, stalePurchaseEvidence } from "@/lib
 import { verdictCardDataFromCheck } from "@/lib/verdict/card-data";
 import type { CheckJson } from "@/lib/verdict/fetch-check";
 import { L1_FRESH_DAYS } from "@/lib/decision/rules";
+import { verdictWhy } from "@/lib/home/verdict-why";
 
 const read = (p: string) => readFileSync(p, "utf8");
 
@@ -129,16 +130,71 @@ test("missing last_paid_test_at does not use delivery.last_attempt_at", () => {
 
 test("the three verdict surfaces call the same display function", () => {
   const card = read("src/components/site/verdict/VerdictCardView.tsx");
-  const home = read("src/components/site/home/HomeVerdictSamples.tsx");
   assert.match(card, /data-testid="verdict-purchase-evidence"/);
   assert.match(card, /purchaseEvidenceLine\(/);
-  assert.match(home, /data-testid="home-verdict-purchase-evidence"/);
-  assert.match(home, /purchaseEvidenceLine\(/);
+  assert.match(read("src/components/site/home/HomeSamples.tsx"), /verdictWhy\(row\)/);
   assert.match(read("src/app/check/page.tsx"), /<SellerVerdictCard\b/);
   assert.match(read("src/app/observatory/e/[id]/page.tsx"), /<SellerVerdictCard\b/);
   assert.match(read("src/components/site/verdict/SellerVerdictCard.tsx"), /<VerdictCardView\b/);
   assert.doesNotMatch(card, /\b(we|our|us)\b/i);
-  assert.doesNotMatch(home, /\b(we|our|us)\b/i);
+  assert.doesNotMatch(read("src/components/site/home/VerdictPill.tsx"), /\b(we|our|us)\b/i);
+});
+
+test("verdictWhy does not call a partial count a complete delivery", () => {
+  assert.equal(
+    verdictWhy({ topReason: "l2_mismatch", delivered: 2, attempts: 2, counted: 0 }),
+    "answer did not match its spec",
+  );
+  assert.equal(
+    verdictWhy({ topReason: "l1_inconclusive", delivered: 2, attempts: 2, counted: 0 }),
+    "tried to buy, result inconclusive",
+  );
+  assert.equal(
+    verdictWhy({ topReason: "l1_paid_result_unseen", delivered: 0, attempts: 2, counted: 0 }),
+    "paid, result not seen",
+  );
+  assert.equal(
+    verdictWhy({ topReason: "other", delivered: 2, attempts: 2, counted: 0 }),
+    "see the record",
+  );
+  assert.equal(
+    verdictWhy({ topReason: "other", delivered: 2, attempts: 2, counted: 2 }),
+    "see the record",
+  );
+  assert.equal(verdictWhy({ topReason: null, delivered: 2, attempts: 2, counted: 2 }), "see the record");
+  for (const topReason of ["l1_delivered", "l2_conform", "l2_conform_no_required_keys", "l0_pass"]) {
+    assert.equal(verdictWhy({ topReason, delivered: 5, attempts: 5, counted: 5 }), "5 of 5 delivered", `ALLOW headed by ${topReason}`);
+  }
+  for (const topReason of ["l1_delivered", "l2_conform", "l2_conform_no_required_keys", "l0_pass"] as const) {
+    assert.equal(
+      verdictWhy({ topReason, delivered: 2, attempts: 2, counted: 0 }),
+      "see the record",
+      `partial count headed by ${topReason}`,
+    );
+  }
+  assert.equal(verdictWhy({ topReason: null, delivered: 2, attempts: 2, counted: 0 }), "see the record");
+  assert.equal(
+    verdictWhy({ topReason: "l2_mismatch_unexplained", delivered: 2, attempts: 2, counted: 0 }),
+    "answer did not match its spec",
+  );
+  assert.equal(verdictWhy({ topReason: null, delivered: 1, attempts: 2, counted: 2 }), "1 of 2 delivered");
+  assert.equal(verdictWhy({ topReason: "other", delivered: 1, attempts: 3, counted: 2 }), "see the record");
+  assert.equal(verdictWhy({ topReason: null, delivered: 2, attempts: 3, counted: 1 }), "see the record");
+  assert.equal(verdictWhy({ topReason: null, delivered: 3, attempts: 3, counted: 3 }), "see the record");
+  assert.equal(
+    verdictWhy({ topReason: "l1_delivered", delivered: 2, attempts: 4, counted: 2 }),
+    "see the record",
+  );
+  assert.equal(
+    verdictWhy({ topReason: null, delivered: 0, attempts: 0, counted: 0 }),
+    "",
+  );
+  assert.equal(
+    verdictWhy({ topReason: "some_other_code", delivered: 3, attempts: 3, counted: 3 }),
+    "see the record",
+  );
+  const src = read("src/lib/home/verdict-why.ts");
+  assert.equal(/\b(we|our|us)\b/i.test(src), false);
 });
 
 test("the stale flag names the delivery age when the last signed purchase is recent", () => {

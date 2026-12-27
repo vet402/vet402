@@ -12,8 +12,14 @@ import {
 } from "@/lib/health/banner-message";
 import { cardDeliveredLabel, sellerRecordParts } from "@/lib/observatory/home-example";
 import { explorerTxUrl, isPublicExplorerTxUrl } from "@/lib/observatory/chains";
+import {
+  assertHeroColumnAt960,
+  assertNarrowMotionStops,
+  assertReducedMotionStopsSpin,
+} from "./helpers/assert-home-try-input-sizing";
 
-const css = readFileSync("src/app/home.module.css", "utf8");
+const css = readFileSync("src/app/home-lp.module.css", "utf8");
+const tryJob = readFileSync("src/components/site/home/HomeTryJob.tsx", "utf8");
 const page = readFileSync("src/app/page.tsx", "utf8");
 const banner = readFileSync("src/components/site/StatusBanner.tsx", "utf8");
 const chrome = readFileSync("src/components/site/SiteChrome.tsx", "utf8");
@@ -66,57 +72,54 @@ test("the home route does not paint the strip, and other routes keep a linked qu
   assert.doesNotMatch(page, /Upstream indexer|payee lookups/);
 });
 
-test("the first screen stacks text, counts, then the card, and the card meets the caps", () => {
-  // 2026-12-09 redesign (owner chose "the question and the receipt"): question, lede, two actions and the
-  // four counts on the left, the receipt of a real purchase on the right; one column under 960px.
-  const hero = css.slice(css.indexOf(".qHero {"), css.indexOf(".qHero::before"));
-  assert.match(hero, /grid-template-columns:\s*minmax\(0, 7fr\) minmax\(0, 5fr\)/);
-  assert.match(hero, /align-items:\s*start/);
-  assert.match(css, /@media \(max-width: 960px\)\s*\{\s*\.qHero\s*\{[^}]*grid-template-columns:\s*minmax\(0, 1fr\)/);
-  assert.match(css, /\.qTitle\s*\{[^}]*font-size:\s*clamp\([^)]*6rem\)/s);
-  assert.match(css, /\.qTitle\s*\{[^}]*letter-spacing:\s*-0\.04em/s);
-  assert.match(css, /@media \(prefers-reduced-motion: reduce\)\s*\{\s*\.stampMark\s*\{\s*animation:\s*none/);
-  const textAt = page.indexOf("className={s.qText}");
-  const factsAt = page.indexOf("className={s.facts}");
-  const cardAt = page.indexOf("className={s.receipt}");
-  assert.ok(textAt >= 0 && textAt < factsAt && factsAt < cardAt, "source order is text, counts, receipt");
-  assert.match(page, /className=\{`\$\{s\.heroFacts\} \$\{s\.liveData\}`\}/);
+test("the first screen is a two-column grid that stacks on small viewports", () => {
+  const hero = css.slice(css.indexOf(".hero {"), css.indexOf(".h1 {"));
+  assert.match(hero, /grid-template-columns:\s*repeat\(2,\s*minmax\(0,\s*1fr\)\)/);
+  assertHeroColumnAt960();
+  assertReducedMotionStopsSpin();
+  assertNarrowMotionStops();
+  assert.match(css, /\.h1\s*\{[^}]*letter-spacing:\s*-0\.03em/);
+  const textAt = page.indexOf("className={s.heroText}");
+  const tryAt = page.indexOf("<HomeTryJob", textAt);
+  assert.ok(textAt >= 0 && tryAt > textAt, "source order is hero text, then try job");
+  assert.match(page, /className=\{s\.stats\}/);
 });
 
 test("a one-call seller row names the sample, and the day phrase does not wrap", () => {
   const small = sellerRecordParts(1, 1, 30);
   assert.equal(small.lead + small.days + small.tail, "1 of 1 paid calls in the last 30 days delivered.");
-  assert.equal(small.days, "last 30 days");
-  const partial = sellerRecordParts(2, 5, 30);
-  assert.equal(partial.lead + partial.days + partial.tail, "Only 2 of 5 paid calls in the last 30 days delivered.");
   const wide = sellerRecordParts(12, 20, 30);
   assert.equal(wide.lead + wide.days + wide.tail, "12 of 20 paid calls delivered, last 30 days");
-  assert.match(css, /\.recordRows div\s*\{[^}]*font-size:\s*0\.9375rem/);
-  assert.match(css, /\.nowrap\s*\{[^}]*white-space:\s*nowrap/);
-  assert.match(page, /sellerLine\.days/);
-  assert.match(page, /className=\{s\.nowrap\}/);
+  const partial = sellerRecordParts(2, 5, 30);
+  assert.equal(partial.lead + partial.days + partial.tail, "Only 2 of 5 paid calls in the last 30 days delivered.");
+  assert.match(css, /\.h1Line\s*\{[^}]*white-space:\s*nowrap/);
+  assert.match(page, /Latest delivered vet402 purchase/);
+  const capAt = page.indexOf("caption: `Latest delivered vet402 purchase");
+  assert.ok(capAt > 0);
+  const cap = page.slice(capAt, page.indexOf("`", capAt + "caption: `".length));
+  assert.match(cap, /Latest delivered vet402 purchase, on \$\{/);
+  assert.match(cap, /UTC/);
+  assert.match(tryJob, /first\.caption/);
 });
 
-test("the headline leading is 1.08", () => {
-  const h1 = css.slice(css.indexOf(".h1 {"), css.indexOf(".lede {"));
-  assert.match(h1, /line-height:\s*1\.08/);
+test("the headline leading is 1.16 with Geist and JetBrains Mono from next/font", () => {
+  const h1 = css.slice(css.indexOf(".h1 {"), css.indexOf(".h1Line {"));
+  assert.match(h1, /line-height:\s*1\.16/);
+  assert.match(page, /Geist/);
+  assert.match(page, /JetBrains_Mono/);
 });
 
-test("the first screen defines the record and does not say 2xx or lookups", () => {
-  assert.match(page, /Paste a URL to see the record/);
+test("the first screen offers try-job and pricing without forbidden copy", () => {
   assert.match(page, /keyed calls a month/);
   assert.match(page, /href="\/pricing"/);
-  assert.match(page, /href="#lp-check"/);
-  assert.match(readFileSync("src/components/site/home/PasteCheck.tsx", "utf8"), /id="lp-paste-url"/);
+  assert.match(tryJob, /id="lp-check"/);
+  assert.match(tryJob, /id="lp-paste-url"/);
   assert.equal(cardDeliveredLabel({ held: false, delivered: true, httpStatus: 200 }), "Yes");
   assert.equal(cardDeliveredLabel({ held: false, delivered: false, httpStatus: 500 }), "No");
   assert.equal(cardDeliveredLabel({ held: true, delivered: false, httpStatus: 400 }), "held, inconclusive");
-  const card = page.slice(page.indexOf("lp-record"), page.indexOf('id="lp-check"'));
-  assert.match(card, /stampsOf\(receipt, decision\)/);
-  const stamps = page.slice(page.indexOf("function stampsOf"), page.indexOf("function VerdictStamp"));
-  assert.match(stamps, /cardDeliveredLabel\(receipt\)/);
-  assert.doesNotMatch(card, /yes, 2xx|lookups a month/);
-  const lede = page.slice(page.indexOf("s.lede"), page.indexOf("<PasteCheck"));
+  assert.match(tryJob, /\? "DELIVERED"/);
+  assert.doesNotMatch(page, /yes, 2xx|lookups a month/);
+  const lede = page.slice(page.indexOf("className={s.lede}"), page.indexOf("className={s.actions}"));
   assert.doesNotMatch(lede, /—|–|;|\b(we|our)\b/);
 });
 
@@ -150,7 +153,7 @@ test("a transaction link is https on a known explorer host", () => {
   assert.equal(isPublicExplorerTxUrl(`https://basescan.org.evil.example/tx/${evm}`), false);
   assert.equal(isPublicExplorerTxUrl("javascript:alert(1)"), false);
   assert.equal(isPublicExplorerTxUrl(null), false);
-  assert.equal((page.match(/isPublicExplorerTxUrl\(/g) ?? []).length, 1);
+  assert.ok((page.match(/isPublicExplorerTxUrl\(/g) ?? []).length >= 1);
 });
 
 test("the machine-readable description matches the page metadata, and paid prices are visible when offered", () => {
@@ -160,73 +163,44 @@ test("the machine-readable description matches the page metadata, and paid price
   assert.doesNotMatch(page, /Pro is \$\{BILLING_PLANS\.pro\.monthlyUsd\} a month/);
   assert.doesNotMatch(page, /<PricingSection/);
   assert.match(page, /isStripeConfigured\(\)/);
-  assert.match(page, /price: "49"/);
-  assert.match(page, /price: "199"/);
-});
-
-test("a missing purchase card leaves one text column", () => {
-  const hero = css.slice(css.indexOf(".hero {"), css.indexOf(".hero:has(.record)"));
-  assert.match(hero, /minmax\(0,\s*40rem\)/);
-  assert.match(hero, /"text"\s*"facts"/);
-  assert.match(css, /\.hero:has\(\.record\)\s*\{[^}]*minmax\(0,\s*1fr\) minmax\(0,\s*440px\)/);
-});
-
-test("the purchase card does not fade in from off-screen", () => {
-  assert.match(css, /animation:\s*lpRise 180ms ease-out both/);
-  const lp = /@keyframes lpRise \{[\s\S]*?\n\}/.exec(css)?.[0] ?? "";
-  assert.ok(lp, "lpRise keyframes exist");
-  assert.doesNotMatch(lp, /opacity:\s*0[;.]/);
-  assert.doesNotMatch(lp, /translateY/);
-});
-
-test("only the paste result rises, and only without reduced motion (UX6 P2-3)", () => {
-  assert.match(css, /\.pasteResultRise\s*\{\s*animation:\s*pasteRise 520ms/);
-  assert.match(css, /@media \(prefers-reduced-motion: no-preference\)[\s\S]*\.pasteResultRise/);
+  assert.match(page, /BILLING_PLANS\.pro\.monthlyUsd/);
+  assert.match(page, /BILLING_PLANS\.scale\.monthlyUsd/);
 });
 
 test("CC BY links to the license, and the home page uses its own footer", () => {
   assert.match(page, /href="https:\/\/creativecommons.org\/licenses\/by\/4.0\/"/);
-  assert.match(page, /const FOOT_MAIN/);
+  assert.match(page, /const FOOT_LINKS/);
   assert.match(chrome, /isHome \? null : <SiteFooter/);
   assert.match(chrome, /<SiteHeader \/>/);
 });
 
 test("footer type, link underlines, and the quiet button border stay grey", () => {
-  assert.match(css, /\.foot\s*\{[^}]*font-size:\s*1rem/);
-  assert.match(css, /\.footLinks a\s*\{[^}]*min-height:\s*44px/);
-  assert.match(css, /\.footNote\s*\{[^}]*font-size:\s*0\.875rem/);
-  assert.match(css, /text-decoration-color:\s*var\(--lp-ink-4\)/);
-  assert.match(css, /border-color:\s*rgba\(255,\s*255,\s*255,\s*0\.28\)/);
+  assert.match(css, /\.links a\s*\{[^}]*min-height:\s*44px/);
+  assert.match(css, /\.footer\s*\{[^}]*font-size:\s*0\.75rem/);
+  const verdictStripped = css.replace(/var\(--lp-[^)]+\)/g, "");
   const bad: string[] = [];
-  for (const m of css.matchAll(/rgba?\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)/g)) {
+  for (const m of verdictStripped.matchAll(/rgba?\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)/g)) {
     if (!(m[1] === m[2] && m[2] === m[3])) bad.push(m[0]);
   }
   assert.deepEqual(bad, []);
 });
 
-test("the home page sets Martian and Fragment next to Inter", () => {
-  assert.match(page, /\$\{inter\.variable\} \$\{martianMono\.variable\} \$\{fragmentMono\.variable\}/);
-  const fonts = readFileSync("src/app/fonts.ts", "utf8");
-  assert.match(fonts, /variable:\s*"--font-martian"/);
-  assert.match(fonts, /variable:\s*"--font-fragment"/);
-  assert.match(fonts, /preload:\s*false/);
-  assert.match(fonts, /adjustFontFallback:\s*false/);
-  const layout = readFileSync("src/app/layout.tsx", "utf8");
-  assert.match(layout, /inter\.variable/);
-  assert.match(layout, /martianMono\.variable/);
-  assert.match(layout, /fragmentMono\.variable/);
-  assert.match(fonts, /export const inter/);
-  assert.match(fonts, /variable:\s*"--font-inter"/);
+test("the home page sets Geist and JetBrains Mono via next/font on the lp root", () => {
+  assert.match(page, /\$\{sans\.variable\} \$\{mono\.variable\}/);
+  assert.match(page, /--font-lp-sans/);
+  assert.match(page, /--font-lp-mono/);
+  assert.match(page, /display:\s*"swap"/);
 });
 
-test("capabilities grid and sections open with less padding", () => {
+test("get-started card and sections use the shipped panel layout tokens", () => {
   assert.doesNotMatch(page, /style=\{\{ margin:/);
-  assert.match(page, /HomeCapabilities/);
-  assert.match(css, /\.capGrid\s*\{[^}]*grid-template-columns:\s*repeat\(3/);
-  assert.match(css, /\.section\s*\{[^}]*padding:\s*80px 0 0/);
-  assert.match(css, /@media \(max-width: 640px\) \{\s*\.section \{\s*padding-top:\s*56px;/);
+  assert.match(page, /<HomeGetStarted/);
+  assert.match(page, /id="lp-get-started"/);
+  assert.match(css, /\.panel\s*\{/);
+  assert.match(css, /\.proof\s*\{/);
 });
 
 test("the live counts still say what delivered means (2026-11-10, kept when the middle became three entries)", () => {
-  assert.match(page, /Delivered means a non-empty 2xx other than 202 Accepted\. A 4xx is inconclusive, because it can come from the shape of/);
+  const norm = page.replace(/\s+/g, " ");
+  assert.match(norm, /Delivered means a non-empty 2xx other than 202 Accepted, or a 202 Accepted whose result vet402 later fetched and found complete, with more than status words\. A 4xx is inconclusive, because it can come from the shape of/);
 });

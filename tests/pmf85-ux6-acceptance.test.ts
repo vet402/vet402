@@ -2,6 +2,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
+import { assertNarrowMotionStops, assertReducedMotionStopsSpin } from "./helpers/assert-home-try-input-sizing";
 
 const read = (p: string) => readFileSync(p, "utf8");
 
@@ -29,12 +30,12 @@ test("P1-5: playground loads catalog on open and labels probe as no payment", ()
   assert.match(page, /Candidates load when you open this page/);
 });
 
-test("P1-6: 16px verdict marks and code wrap", () => {
+test("P1-6: 16px verdict marks, and code scrolls instead of breaking a token", () => {
   assert.match(read("src/components/site/Figures.tsx"), /size = 16/);
   assert.match(read("src/components/site/VerdictBadge.tsx"), /VerdictShapeMark/);
-  const css = read("src/app/home.module.css");
-  assert.match(css, /\.pasteVerdictMarkAllow[\s\S]*width: 16px/);
-  assert.match(css, /\.pasteCode pre[\s\S]*white-space: pre-wrap/);
+  const css = read("src/app/home-lp.module.css");
+  assert.match(read("src/components/site/home/LpMark.tsx"), /StampSeal[\s\S]*width="36"/);
+  assert.match(css, /\.codeBody\s*\{[^}]*overflow:\s*auto;[^}]*white-space:\s*pre;/);
 });
 
 test("P1-7: home funnel events in allowlist", () => {
@@ -52,9 +53,13 @@ test("P1-7: home funnel events in allowlist", () => {
   assert.match(read("src/components/site/SiteHeader.tsx"), /nav_check_click/);
 });
 
-test("P2-1: home sparkline from daily metrics", () => {
-  assert.match(read("src/components/site/home/HomePurchaseSparkline.tsx"), /getDailyMetricsHistory/);
-  assert.match(read("src/app/page.tsx"), /HomePurchaseSparkline/);
+test("P2-1: home evidence bar uses partitioned l1 counts", () => {
+  const page = read("src/app/page.tsx");
+  assert.match(page, /l1PartitionSumsToSettled/);
+  assert.match(page, /data-kind=\{o\.key\}/);
+  assert.doesNotMatch(page, /HomePurchaseSparkline/);
+  assert.match(page, /const partitionOk = stats \? l1PartitionSumsToSettled\(stats\.l1\) : false;/);
+  assert.match(page, /stats && partitionOk && stats\.l1\.settled > 0/);
 });
 
 test("P2-2: seller delivery calendar", () => {
@@ -63,10 +68,10 @@ test("P2-2: seller delivery calendar", () => {
 });
 
 test("P2-3: dither and paste card rise", () => {
-  const css = read("src/app/home.module.css");
-  assert.match(css, /radial-gradient\(circle at 1px 1px/);
-  assert.match(css, /\.pasteResultRise/);
-  assert.match(css, /translateY\(6px\)/);
+  const css = read("src/app/home-lp.module.css");
+  assert.match(css, /\.try\s*\{/);
+  assertReducedMotionStopsSpin();
+  assertNarrowMotionStops();
 });
 
 test("P2-5: DESIGN.md documents /signup world", () => {

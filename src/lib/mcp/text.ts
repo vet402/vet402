@@ -32,7 +32,8 @@ export const SERVER_INSTRUCTIONS =
 
 export const TOOL_EMPTY_HINT = {
   check_my_x402_endpoint: "Pass url: any https URL on your host, such as https://api.exa.ai/search.",
-  find_x402_sellers: "Pass query: words to match listing URLs and descriptions, such as weather.",
+  find_x402_sellers:
+    "Pass query: a job in plain words, such as weather or news. When it knows none of the words, the tool returns known_jobs, the names it knows. The matching rule is at https://vet402.com/observatory/methodology#find-ranking.",
   check_concordium_agent: "Pass agent: a Concordium CIS-8004 agent token id, such as 1350, or the Concordium account that owns it.",
   check_8004_agent:
     "Pass agentId: the ERC-8004 token id. Add client and feedbackIndex when the person names them.",

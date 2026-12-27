@@ -81,7 +81,7 @@ export function agentCardForSettled(settled: number | null) {
 
   return {
     name: "vet402",
-    description: `${HOME_H1} ${homeBodyForSettledCount(settled)}`,
+    description: `${HOME_H1}. ${homeBodyForSettledCount(settled)}`,
     version,
     documentationUrl: `${site}/docs`,
     provider: {

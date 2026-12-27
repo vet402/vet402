@@ -3550,7 +3550,8 @@ paths:
         Wilson 95% lower bound, then by deliveries, then by the latest paid test. One find-only
         store read per use word aggregates paid attempts, applies the 80% delivered cutoff,
         matches that use word on those listings, orders by Wilson lower bound, and LIMITs the pool
-        before that ranking. MCP `find_x402_sellers`
+        before that ranking. A job that names a listed use, such as news or exchange rate, takes one
+        read instead, on the URL path, of up to 500 listings. MCP `find_x402_sellers`
         uses the same `readFindAlternatives` pool and `rankFindAlternatives` ordering (up to the
         tool `limit`). Exactly one of `url` or `q` is required. Unknown or
         duplicate query names are 400 `invalid_query` with `allowed`. Bad `url` is 400
@@ -3657,6 +3658,11 @@ paths:
                   query_terms:
                     type: array
                     items: { type: string }
+                  known_jobs:
+                    type: array
+                    items: { type: string }
+                    description: |
+                      The actions, objects and uses a job can name. Present only when query_terms is empty.
                   alternatives:
                     type: array
                     items:
@@ -11686,7 +11692,7 @@ components:
     DecisionReasonCode:
       type: string
       description: >-
-        Since 2026-12-25.1. The reason codes of `DecisionResult.reason_codes`:
+        Since 2026-12-27.1. The reason codes of `DecisionResult.reason_codes`:
         the fixed words in `enum`, plus the families in `x-vet402-patterns`
         (l0_unverified_<cause>, <input>_unavailable). Meaning, effect on the
         verdict, what it means for the payer and whether the seller can fix
@@ -11729,7 +11735,7 @@ components:
             Machine-readable reasons. Every code, with its meaning, what it
             means for the payer and whether the seller can fix it, is in
             `DecisionReasonCode` and in the table at /docs/api#reason-codes.
-            Rules 2026-12-25.1 (rules_version). Each paid attempt (one L1
+            Rules 2026-12-27.1 (rules_version). Each paid attempt (one L1
             purchase row) is sorted by one function, the same one /sellers,
             /api/v1/sellers/export.csv and this decision read: whether money
             moved, whether it delivered, and whose side a failure is on.

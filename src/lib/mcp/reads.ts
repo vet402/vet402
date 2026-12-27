@@ -21,6 +21,7 @@ import {
   isMissingCapabilityTagsTable,
   type FindAlternativesReadContext,
 } from "@/lib/find/reads";
+import { PAY_WITH_POOL_SIZE } from "@/lib/find/pool";
 import { protectRankingBlendEnabled } from "@/lib/protect/config";
 
 export type Db = NonNullable<ReturnType<typeof getDb>>;
@@ -127,11 +128,15 @@ export type FoundListing = {
 
 export const FIND_UNTESTED_MAX = 3;
 
-function findHitsSql(like: string) {
+function findHitsSql(like: string, pathRegex?: string) {
+  // 用途の名指しなら path の式で読む（reads.ts findAlternativesSql と同じ）。
+  const matches = pathRegex
+    ? sql`e.resource_key ~* ${pathRegex}::text`
+    : sql`(e.resource_key ILIKE ${like} OR e.description ILIKE ${like})`;
   return sql`
     SELECT e.id, e.resource_url, e.description, e.price_amount, e.pay_to, e.network
     FROM x402_endpoints e
-    WHERE e.status = 'active' AND (e.resource_key ILIKE ${like} OR e.description ILIKE ${like})`;
+    WHERE e.status = 'active' AND ${matches}`;
 }
 
 export function foundListingFromRow(r: Record<string, unknown>): FoundListing {
@@ -149,8 +154,8 @@ export function foundListingFromRow(r: Record<string, unknown>): FoundListing {
   };
 }
 
-export function findUntestedSql(like: string) {
-  const hits = findHitsSql(like);
+export function findUntestedSql(like: string, pathRegex?: string) {
+  const hits = findHitsSql(like, pathRegex);
   return sql`
     WITH hits AS (${hits})
     SELECT h.id::text AS id, h.resource_url, left(h.description, 2000) AS description, h.price_amount, h.pay_to, h.network,
@@ -162,21 +167,21 @@ export function findUntestedSql(like: string) {
     FROM hits h
     WHERE NOT EXISTS (SELECT 1 FROM x402_l1_purchases pu WHERE pu.endpoint_id = h.id AND pu.status IN (${PAID_LIST}) AND ${sql.raw(publicPurchaseVisible("pu"))})
     ORDER BY h.id
-    LIMIT ${FIND_UNTESTED_MAX}`;
+    LIMIT ${pathRegex ? PAY_WITH_POOL_SIZE : FIND_UNTESTED_MAX}`;
 }
 
-function findUntestedSqlWithoutTags(like: string) {
-  const hits = findHitsSql(like);
+function findUntestedSqlWithoutTags(like: string, pathRegex?: string) {
+  const hits = findHitsSql(like, pathRegex);
   return sql`
     WITH hits AS (${hits})
     SELECT h.id::text AS id, h.resource_url, left(h.description, 2000) AS description, h.price_amount, h.pay_to, h.network
     FROM hits h
     WHERE NOT EXISTS (SELECT 1 FROM x402_l1_purchases pu WHERE pu.endpoint_id = h.id AND pu.status IN (${PAID_LIST}) AND ${sql.raw(publicPurchaseVisible("pu"))})
     ORDER BY h.id
-    LIMIT ${FIND_UNTESTED_MAX}`;
+    LIMIT ${pathRegex ? PAY_WITH_POOL_SIZE : FIND_UNTESTED_MAX}`;
 }
 
-/** vet402 が一度も払っていない掲載中の出品（最大 FIND_UNTESTED_MAX 件、id 順）。 */
+/** vet402 が一度も払っていない掲載中の出品（id 順。最大 FIND_UNTESTED_MAX 件、用途の仕事は判定の前に PAY_WITH_POOL_SIZE 件まで）。 */
 export async function readFindUntested(
   db: Db,
   like: string,
@@ -184,13 +189,13 @@ export async function readFindUntested(
 ): Promise<FoundListing[]> {
   const includeCapabilityTags = protectRankingBlendEnabled();
   try {
-    const untestedRaw = await db.execute(includeCapabilityTags ? findUntestedSql(like) : findUntestedSqlWithoutTags(like));
+    const untestedRaw = await db.execute(includeCapabilityTags ? findUntestedSql(like, ctx?.pathRegex) : findUntestedSqlWithoutTags(like, ctx?.pathRegex));
     return rowsOf(untestedRaw).map(foundListingFromRow);
   } catch (error) {
     if (!isMissingCapabilityTagsTable(error)) throw error;
     if (ctx?.requireCapabilityTagsTable) throw new CapabilityTagsTableMissingError();
     if (!includeCapabilityTags) throw error;
-    const untestedRaw = await db.execute(findUntestedSqlWithoutTags(like));
+    const untestedRaw = await db.execute(findUntestedSqlWithoutTags(like, ctx?.pathRegex));
     return rowsOf(untestedRaw).map(foundListingFromRow);
   }
 }
