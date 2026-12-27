@@ -6,7 +6,7 @@ Do not mix them. A methodology page that looks like a dashboard card grid, or Op
 
 The page tells a developer whose agent buys APIs what vet402 does, and lets them try it at once. The first screen holds a two-line heading, one sentence, three counts, two buttons, and a box that searches real sellers. Everything longer is one press down.
 
-Applies to: `/` only, which draws its own bar and footer. Implementation: `src/app/page.tsx`, `src/app/home-lp.module.css`, `src/components/site/home/*`, copy in `src/lib/home/lp-copy.ts` and `src/lib/og/home-copy.ts`. `src/app/home.module.css` now serves only the paste check embedded on `/x402/check-a-seller`. This replaces the 2026-12-09 question and receipt page.
+Applies to: `/` only, which draws its own bar and footer. Implementation: `src/app/page.tsx`, `src/app/home-lp.module.css`, `src/components/site/home/*`, copy in `src/lib/home/lp-copy.ts` and `src/lib/og/home-copy.ts`. `src/app/home.module.css` now serves only the paste check embedded on `/x402/check-a-seller`. This replaces the 2026-12-09 question and receipt page, which had replaced the 2026-11-21 first screen that was paste-and-check only.
 
 ### Order
 

@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
-import { withHttpsScheme } from "@/components/site/home/PasteCheck";
+import { urlOf } from "@/lib/home/typed-url";
 import { LP_CHECKS } from "@/lib/home/lp-copy";
 import { readBodyCapped } from "@/lib/net/read-capped";
 
@@ -9,14 +9,18 @@ type Answer = { at: "idle" } | { at: "loading" } | { at: "error"; text: string }
 const FAILED = "Could not load the public record. Try again.";
 const MAX_ANSWER_BYTES = 1_000_000;
 const LIMITED = "Free keyless limit reached. See pricing for more checks.";
+const BUSY = "Too many tries. Wait a minute, then try again.";
+const NOT_READ = "That could not be read. Paste a full https URL, or search with 3 to 80 characters.";
 
 /** Reads one public route and shows its answer as it came. Nothing is filled in when it fails. */
 async function ask(path: string): Promise<Answer> {
   try {
     const res = await fetch(path, { signal: AbortSignal.timeout(12_000) });
-    if (res.status === 402 || res.status === 429) return { at: "error", text: LIMITED };
-    if (!res.ok) return { at: "error", text: FAILED };
+    if (res.status === 402) return { at: "error", text: LIMITED };
+    if (res.status === 400) return { at: "error", text: NOT_READ };
     const body: unknown = JSON.parse(await readBodyCapped(res, MAX_ANSWER_BYTES));
+    if (res.status === 429) return { at: "error", text: (body as { error?: string } | null)?.error === "keyless_daily_limit" ? LIMITED : BUSY };
+    if (!res.ok) return { at: "error", text: FAILED };
     return { at: "json", text: JSON.stringify(body, null, 2) };
   } catch {
     return { at: "error", text: FAILED };
@@ -38,6 +42,8 @@ function Inspector({ answer, s }: { answer: Answer; s: Record<string, string> })
 
 export function HomeDeveloper({ s, children }: { s: Record<string, string>; children: ReactNode }) {
   const box = useRef<HTMLDetailsElement | null>(null);
+  const checkRun = useRef(0);
+  const findRun = useRef(0);
   const [tab, setTab] = useState<"check" | "find">("check");
   const [url, setUrl] = useState("");
   const [answer, setAnswer] = useState<Answer>({ at: "idle" });
@@ -54,9 +60,16 @@ export function HomeDeveloper({ s, children }: { s: Record<string, string>; chil
 
   async function onCheck(e: FormEvent) {
     e.preventDefault();
-    if (!url.trim()) return;
+    const target = urlOf(url);
+    if (!target) {
+      setAnswer({ at: "error", text: NOT_READ });
+      return;
+    }
+    const mine = ++checkRun.current;
     setAnswer({ at: "loading" });
-    setAnswer(await ask(`/api/v1/check?url=${encodeURIComponent(withHttpsScheme(url.trim()))}`));
+    const next = await ask(`/api/v1/check?url=${encodeURIComponent(target.href)}`);
+    // A newer request replaced this one. Its answer is the one on screen.
+    if (checkRun.current === mine) setAnswer(next);
   }
 
   async function onFind(e: FormEvent<HTMLFormElement>) {
@@ -69,17 +82,19 @@ export function HomeDeveloper({ s, children }: { s: Record<string, string>; chil
       max_usd: String(f.get("max")),
     });
     if (f.get("plain")) q.set("call", "plain_get");
+    const mine = ++findRun.current;
     setFound({ at: "loading" });
-    setFound(await ask(`/api/v1/find?${q}`));
+    const next = await ask(`/api/v1/find?${q}`);
+    if (findRun.current === mine) setFound(next);
   }
 
   return (
     <details ref={box} id="lp-developers" className={`${s.panel} ${s.dev}`}>
       <summary>Developer details</summary>
       <div className={s.devBody}>
-        <div className={s.tabs} role="tablist" aria-label="Developer details">
+        <div className={s.tabs} role="group" aria-label="Developer details">
           {(["check", "find"] as const).map((t) => (
-            <button key={t} type="button" role="tab" aria-selected={tab === t} className={s.tab} onClick={() => setTab(t)}>
+            <button key={t} type="button" aria-pressed={tab === t} className={s.tab} onClick={() => setTab(t)}>
               {t === "check" ? "Check details" : "Find an API"}
             </button>
           ))}

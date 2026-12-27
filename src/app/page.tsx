@@ -93,8 +93,19 @@ const FOOT_LINKS = [
   { label: "Trust", href: "/trust" },
   { label: "Reliability", href: "/reliability" },
   { label: "Paying wallets", href: "/wallets" },
+  { label: "Records", href: "/observatory" },
+  { label: "Docs", href: "/docs/api" },
+  { label: "Blog", href: "/blog" },
   { label: "Updates", href: "/updates" },
+] as const;
+/** What a reader has to be able to find before paying: who runs this, on what terms, and how to reach them. */
+const FOOT_LEGAL = [
+  { label: "About", href: "/about" },
+  { label: "Terms", href: "/legal/terms" },
   { label: "Privacy", href: "/legal/privacy" },
+  { label: "Commercial disclosure", href: "/legal/notice#commercial-transactions" },
+  { label: "Contact", href: "/legal/notice#contact" },
+  { label: "Corrections", href: "/corrections" },
 ] as const;
 const FOOT_SELLERS = [
   { label: "Sell an API", href: "/sellers" },
@@ -437,6 +448,9 @@ export default async function Home({ searchParams }: HomeProps) {
               <p>API purchases are paid separately, from your own wallet to the seller.</p>
             </div>
             <p className={s.actions}>
+              <Link href="/signup" className={s.btnQuiet}>
+                Get a free API key
+              </Link>
               <Link href="/pricing" className={s.btnQuiet}>
                 See pricing
               </Link>
@@ -524,6 +538,19 @@ export default async function Home({ searchParams }: HomeProps) {
                   {f.label}
                 </Link>
               ))}
+            </nav>
+            <nav aria-label="Company" className={s.links}>
+              {FOOT_LEGAL.map((f) => (
+                <Link key={f.href} href={f.href}>
+                  {f.label}
+                </Link>
+              ))}
+              <a href="https://github.com/vet402/vet402" rel="noopener">
+                GitHub
+              </a>
+              <a href="https://x.com/vet402_com" rel="noopener">
+                X
+              </a>
             </nav>
             <p>Paid seller plans do not change verdicts.</p>
             <p>{operatorRunByLine()}Figures on this page are measurements, shown with the time they were read.</p>

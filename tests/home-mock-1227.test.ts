@@ -343,3 +343,51 @@ test("phone layout: three figures in one row, four tabs in one row, code scrolls
   assert.doesNotMatch(code, /overflow-wrap|word-break/);
   assert.match(sheet, /\.compareBtn::after\s*\{[^}]*content:\s*"\+"/);
 });
+
+test("the home page leads to sign-in, sign-up, docs, terms, the commercial disclosure and contact", () => {
+  for (const href of ["/signup", "/docs/api", "/legal/terms", "/legal/privacy", "/legal/notice#commercial-transactions", "/legal/notice#contact"]) {
+    assert.ok(page.includes(`"${href}"`), href);
+  }
+  assert.match(readFileSync("src/lib/home/lp-copy.ts", "utf8"), /label: "Sign in", href: "\/dashboard\/login"/);
+});
+
+test("the page only sends a reader to a tool on the server that has it", async () => {
+  const { LOCAL_MCP_JSON, GET_STARTED_TABS } = await import("@/lib/home/get-started-snippets");
+  const { LP_STEPS, LP_FLOW } = await import("@/lib/home/lp-copy");
+  const local = Object.keys((JSON.parse(LOCAL_MCP_JSON) as { mcpServers: object }).mcpServers);
+  const hosted = Object.keys((JSON.parse(GET_STARTED_TABS.find((t) => t.id === "search")!.code) as { mcpServers: object }).mcpServers);
+  assert.equal(new Set([...local, ...hosted]).size, 2, "both servers can sit in one file");
+  for (const line of [...LP_STEPS, ...LP_FLOW.map((f) => f.text)]) {
+    if (line.includes("check_after_payment")) assert.match(line, /hosted MCP/);
+  }
+});
+
+test("the developer check keeps a typed user name and password out of the request, and a slow answer never replaces a newer one", async () => {
+  const { HomeDeveloper } = await import("@/components/site/home/HomeDeveloper");
+  const asked: string[] = [];
+  const answers: Array<(r: Response) => void> = [];
+  g.fetch = ((path: string) => {
+    asked.push(path);
+    return new Promise<Response>((resolve) => answers.push(resolve));
+  }) as unknown as typeof fetch;
+  const { box, done } = await mount(React.createElement(HomeDeveloper, { s: css, children: null }));
+  const input = box.querySelector("input")!;
+  const form = box.querySelector("form")!;
+  const type = async (value: string) => {
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(dom.window.HTMLInputElement.prototype, "value")!.set!.call(input, value);
+      input.dispatchEvent(new dom.window.Event("input", { bubbles: true }));
+    });
+    await act(async () => void form.dispatchEvent(new dom.window.Event("submit", { bubbles: true, cancelable: true })));
+  };
+  await type("https://alice:hunter2@one.example/x");
+  await type("https://two.example/y");
+  assert.equal(asked.length, 2);
+  assert.doesNotMatch(asked.join(" "), /alice|hunter2/);
+  await act(async () => answers[1]!(Response.json({ answer: "second" })));
+  await act(async () => answers[0]!(Response.json({ answer: "first" })));
+  const out = box.querySelector("pre")!.textContent!;
+  assert.match(out, /second/);
+  assert.doesNotMatch(out, /first/);
+  await done();
+});

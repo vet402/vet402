@@ -5,6 +5,7 @@ export const LP_NAV = [
   { label: "Public record", href: "#lp-evidence" },
   { label: "Pricing", href: "#home-pricing" },
   { label: "Developers", href: "#lp-developers" },
+  { label: "Sign in", href: "/dashboard/login" },
 ] as const;
 
 export const LP_STAGES_TITLE = "One integration, from search to proof.";
@@ -21,7 +22,7 @@ export const LP_SCOPE = "x402 APIs only. find_and_pay: Base USDC, plain GET. POS
 export const LP_STEPS = [
   "Add the local MCP server and set your spending limits.",
   "Ask your agent to use find_and_pay with a task and a budget.",
-  "Use check_after_payment to see who received the money.",
+  "Add the hosted MCP too. Its check_after_payment shows who received the money.",
 ] as const;
 export const LP_CODE_NOTES = [
   "Set a shared 24-hour cap for local MCP payments in one file. See /connect.",
@@ -32,7 +33,7 @@ export const LP_FLOW = [
   { label: "Estimate", text: "find_and_pay estimates first and buys only from ALLOW sellers." },
   { label: "Cap", text: "Per-payment, per-session, and shared 24-hour limits." },
   { label: "Pay", text: "find_and_pay signs once at most. Your key stays with you." },
-  { label: "Proof", text: "check_after_payment checks who received the money." },
+  { label: "Proof", text: "check_after_payment on the hosted MCP checks who received the money." },
 ] as const;
 export const LP_FLOW_SCOPE = "find_and_pay: Base USDC, plain GET APIs.";
 

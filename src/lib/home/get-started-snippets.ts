@@ -3,10 +3,10 @@ import { MCP_DOCS_CONNECT_CURSOR } from "@/lib/docs/mcp-connect-cursor-json";
 
 export type GetStartedTab = { id: "pay" | "search" | "sdk" | "rest"; label: string; hint: string; lang: string; code: string };
 
-/** Local MCP. viem is the library that signs, so it is installed next to the server. The two caps are the owner's. */
+/** Local MCP. Its name differs from the hosted one, so a reader can add both to one file. viem is the library that signs, so it is installed next to the server. The two caps are the owner's. */
 export const LOCAL_MCP_JSON = `{
   "mcpServers": {
-    "vet402": {
+    "vet402-pay": {
       "command": "npx",
       "args": ["-y", "-p", "viem", "-p", "@vet402/mcp-server@0.4.0", "vet402-mcp"],
       "env": {

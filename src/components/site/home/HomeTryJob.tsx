@@ -10,6 +10,7 @@ import { LP_FLOW, LP_FLOW_SCOPE } from "@/lib/home/lp-copy";
 import { WORKBENCH_ASK, type WorkbenchAsk } from "@/lib/home/lp-events";
 import { HOME_TRY_LINE } from "@/lib/og/home-copy";
 import { shortReason } from "@/lib/home/short-reason";
+import { urlOf } from "@/lib/home/typed-url";
 import { SplitUrl } from "@/components/site/home/SplitUrl";
 
 /**
@@ -117,21 +118,6 @@ function looksLikeUserinfoUrl(raw: string): boolean {
     return Boolean(u.username || u.password);
   } catch {
     return v.includes("@");
-  }
-}
-
-/** A user name and password typed with the URL are kept out of the request. The query stays, because it can be part of the listing. */
-function urlOf(text: string): URL | null {
-  const v = withHttpsScheme(text);
-  if (!/^[a-z][a-z0-9+.-]*:\/\//i.test(v)) return null;
-  if (/\s/.test(v)) return null;
-  try {
-    const u = new URL(v);
-    u.username = "";
-    u.password = "";
-    return u;
-  } catch {
-    return null;
   }
 }
 
