@@ -3,6 +3,7 @@
 import type { HomeVerdictSampleRow } from "@/lib/observatory/home-verdict-samples";
 import { verdictWhy } from "@/lib/home/verdict-why";
 import { askWorkbench } from "@/lib/home/lp-events";
+import { SplitUrl } from "@/components/site/home/SplitUrl";
 
 const VERDICTS = ["ALLOW", "WARN", "BLOCK"] as const;
 
@@ -24,7 +25,9 @@ export function HomeSamples({ rows, s }: { rows: HomeVerdictSampleRow[]; s: Reco
         return (
           <button key={v} type="button" className={s.sampleRow} onClick={() => askWorkbench({ path: row.href, subject: row.subjectLabel })}>
             {pill}
-            <span className={s.sampleSubject}>{row.subjectLabel}</span>
+            <span className={s.sampleSubject}>
+              {row.recommendation === "BLOCK" ? `Seller ${row.subjectLabel.slice(0, 10)}…` : <SplitUrl url={row.subjectLabel} s={s} />}
+            </span>
             <span className={s.sampleWhy}>{verdictWhy(row)}</span>
           </button>
         );

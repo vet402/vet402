@@ -9,6 +9,8 @@ import { PaymentGate, StampSeal, toneClass, type GateTone } from "@/components/s
 import { LP_FLOW, LP_FLOW_SCOPE } from "@/lib/home/lp-copy";
 import { WORKBENCH_ASK, type WorkbenchAsk } from "@/lib/home/lp-events";
 import { HOME_TRY_LINE } from "@/lib/og/home-copy";
+import { shortReason } from "@/lib/home/short-reason";
+import { SplitUrl } from "@/components/site/home/SplitUrl";
 
 /**
  * The working box of the first screen: a job in plain words, or one x402 URL.
@@ -139,23 +141,28 @@ const FALLBACK: Partial<Record<GateTone, string>> = {
   ALLOW: "Payment terms are checked before your agent signs.",
   WARN: "Stop and review this seller before paying.",
   BLOCK: "Your agent stops before paying this seller.",
-  NONE: "vet402 has no record of this seller.",
 };
 
-/** The one reason worth a headline: what delivery said for an ALLOW, the first limiting reason otherwise. */
-function headlineReason(check: Check, tone: GateTone): string | null {
-  const rows = check.reasons ?? [];
-  const row = tone === "ALLOW" ? rows.find((x) => x.code === "l1_delivered") : rows.find((x) => x.max_recommendation === tone);
-  return (row ?? rows[0])?.text ?? null;
+/** The search result the server read before the visitor asked for anything. */
+export type FirstAnswer = { shown: Shown; caption: string };
+
+/** An answer without one of the three verdicts is not the same as a seller vet402 has never seen. */
+function noVerdictLine(check: Check): string {
+  return check.recommendation != null && check.recommendation !== ""
+    ? "This answer did not include ALLOW, WARN, or BLOCK."
+    : "vet402 has no record of this seller.";
 }
 
 export function HomeTryJob({
   s,
+  first = null,
   latest,
   initialNeed = "",
 }: {
   s: Record<string, string>;
-  /** The newest delivered purchase, read by the server. Shown until the visitor asks for something. */
+  /** A live search result with an ALLOW. Shown until the visitor asks for something. */
+  first?: FirstAnswer | null;
+  /** The newest delivered purchase. Shown first when the search has no ALLOW to show. */
   latest: LatestPurchase | null;
   initialNeed?: string;
 }) {
@@ -338,6 +345,7 @@ export function HomeTryJob({
         <Card
           key={state.at === "found" ? state.shown.url : state.at}
           state={state}
+          answer={first}
           latest={latest}
           s={s}
           onRetry={() => void start(text)}
@@ -372,25 +380,28 @@ function untilt(e: PointerEvent<HTMLDivElement>) {
 
 function Card({
   state,
+  answer,
   latest,
   s,
   onRetry,
   onAnother,
 }: {
   state: State;
+  answer: FirstAnswer | null;
   latest: LatestPurchase | null;
   s: Record<string, string>;
   onRetry: () => void;
   onAnother: () => void;
 }) {
   const [open, setOpen] = useState(false);
-  const shown = state.at === "found" ? state.shown : null;
-  const first = state.at === "idle" ? latest : null;
+  const opening = state.at === "idle" ? answer : null;
+  const shown = state.at === "found" ? state.shown : (opening?.shown ?? null);
+  const first = state.at === "idle" && !opening ? latest : null;
   const tone: GateTone = shown ? pillOf(shown.check) : first ? "DELIVERED" : "WAIT";
-  const reason = shown && tone !== "NONE" ? headlineReason(shown.check, tone) : null;
-  const caption = first ? first.caption : state.at === "loading" || state.at === "message" ? state.text : (FALLBACK[tone] ?? "");
+  const reason = shown && (tone === "ALLOW" || tone === "WARN" || tone === "BLOCK") ? shortReason(tone, shown.check.reasons) : null;
+  const caption = first ? first.caption : state.at === "loading" || state.at === "message" ? state.text : opening ? opening.caption : shown && tone === "NONE" ? noVerdictLine(shown.check) : (FALLBACK[tone] ?? "");
   const price = first ? `${first.amount} ${first.asset}` : shown?.priceUsd != null ? formatPriceUsd(shown.priceUsd) : null;
-  const subject = first ? `${first.host}${first.path === "/" ? "" : first.path}` : shown ? shown.url.replace(/^https:\/\//, "") : null;
+  const subject = first ? `${first.host}${first.path === "/" ? "" : first.path}` : shown ? shown.url : "";
   const record = shown ? recordHref(shown.check.record_url) : null;
 
   return (
@@ -402,13 +413,15 @@ function Card({
           <div className={`${s.stamp} ${toneClass(tone, s)}`}>
             <StampSeal tone={tone} s={s} />
             <span>
-              <b>{tone === "NONE" ? "No record" : tone}</b>
+              <b>{tone === "NONE" ? (shown?.check.recommendation ? "No verdict" : "No record") : tone}</b>
               {price ? <small>{price}</small> : null}
             </span>
           </div>
           <div className={s.verdictText}>
             {reason ? <p className={s.reason}>{reason}</p> : null}
-            <p className={s.subject}>{subject}</p>
+            <p className={s.subject}>
+              <SplitUrl url={subject} s={s} />
+            </p>
           </div>
         </div>
       ) : null}
@@ -467,7 +480,7 @@ function Card({
             {LP_FLOW_SCOPE}{" "}
             {record ? (
               <Link href={record} prefetch={false}>
-                Public record
+                See the record
               </Link>
             ) : null}
           </p>

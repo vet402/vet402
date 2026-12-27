@@ -16,10 +16,7 @@ export const LP_STAGES = [
   { stage: "Prove", own: "Read transactions and keep your own records.", vet: "Check who received the money. Verify signed receipts for vet402's own purchases." },
   { stage: "If not delivered", own: "Write to the seller yourself.", vet: "Generate a refund request to send to the seller." },
 ] as const;
-export const LP_SCOPE = [
-  "x402 APIs only. find_and_pay: Base USDC and plain GET. For POST APIs, specify the URL with safe_pay.",
-  "Your keys and money stay in your wallet, except for Protect orders (in testing), where a smart contract holds USDC until a verdict. vet402 does not issue refunds.",
-] as const;
+export const LP_SCOPE = "x402 APIs only. find_and_pay: Base USDC, plain GET. POST APIs: safe_pay.";
 
 export const LP_STEPS = [
   "Add the local MCP server and set your spending limits.",
@@ -66,10 +63,8 @@ export const LP_CHECKS = [
 ] as const;
 
 export const LP_FAQ = [
-  { q: "Does vet402 hold my money?", a: "Outside Protect, no. Your agent pays the seller from your own wallet. Protect is in testing and not open to outside users; there, USDC waits in a smart contract until vet402's judge decides." },
   { q: "Which APIs can my agent buy?", a: "APIs sold through x402. find_and_pay supports Base USDC and plain GET APIs. For POST APIs, specify the URL with safe_pay." },
   { q: "What if a seller has no record?", a: "vet402 says so. You decide whether your agent may pay." },
-  { q: "Can I get a refund through vet402?", a: "Outside Protect, no. A payment that reached a seller is between you and the seller. vet402 gives you a statement to send them." },
   { q: "Can sellers pay for better verdicts?", a: "No. Sellers on paid plans are judged by the same rules." },
 ] as const;
 

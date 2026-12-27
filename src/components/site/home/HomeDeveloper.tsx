@@ -3,9 +3,11 @@
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { withHttpsScheme } from "@/components/site/home/PasteCheck";
 import { LP_CHECKS } from "@/lib/home/lp-copy";
+import { readBodyCapped } from "@/lib/net/read-capped";
 
 type Answer = { at: "idle" } | { at: "loading" } | { at: "error"; text: string } | { at: "json"; text: string };
 const FAILED = "Could not load the public record. Try again.";
+const MAX_ANSWER_BYTES = 1_000_000;
 const LIMITED = "Free keyless limit reached. See pricing for more checks.";
 
 /** Reads one public route and shows its answer as it came. Nothing is filled in when it fails. */
@@ -13,8 +15,9 @@ async function ask(path: string): Promise<Answer> {
   try {
     const res = await fetch(path, { signal: AbortSignal.timeout(12_000) });
     if (res.status === 402 || res.status === 429) return { at: "error", text: LIMITED };
-    const body: unknown = await res.json();
-    return res.ok ? { at: "json", text: JSON.stringify(body, null, 2) } : { at: "error", text: FAILED };
+    if (!res.ok) return { at: "error", text: FAILED };
+    const body: unknown = JSON.parse(await readBodyCapped(res, MAX_ANSWER_BYTES));
+    return { at: "json", text: JSON.stringify(body, null, 2) };
   } catch {
     return { at: "error", text: FAILED };
   }

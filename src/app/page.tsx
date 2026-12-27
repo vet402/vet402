@@ -44,12 +44,12 @@ import {
   LP_PACKAGES,
   LP_PLUGINS,
   LP_SCOPE,
-  LP_STAGES,
   LP_STAGES_TITLE,
   LP_STEPS,
   LP_TRUST,
 } from "@/lib/home/lp-copy";
 import { LpHeader } from "@/components/site/home/LpHeader";
+import { HomeStages } from "@/components/site/home/HomeStages";
 import { HomeSamples } from "@/components/site/home/HomeSamples";
 import { HomeDeveloper } from "@/components/site/home/HomeDeveloper";
 import { AGENT_SETUP_PROMPT } from "@/lib/home/agent-prompt";
@@ -57,6 +57,9 @@ import { GET_STARTED_TABS } from "@/lib/home/get-started-snippets";
 import { CopyPromptButton } from "@/components/site/home/CopyPromptButton";
 import { KEYLESS_DAILY_FREE_LIMIT, overagePriceUsdcLabel } from "@/lib/keyless-daily/config";
 import { HomeTryJob } from "@/components/site/home/HomeTryJob";
+import { getHomeFirstAnswerCached, HOME_FIRST_JOB, HOME_FIRST_MAX_USD } from "@/lib/observatory/home-first-answer";
+import { formatPct1 } from "@/lib/util/pct";
+import { operatorRunByLine } from "@/lib/operator";
 import s from "./home-lp.module.css";
 
 export async function generateMetadata(): Promise<Metadata> {
@@ -99,6 +102,16 @@ const FOOT_SELLERS = [
   { label: "Seller disputes", href: "/x402/seller-disputes" },
 ] as const;
 
+const LEARN_LINKS = [
+  { label: "Check a seller", href: "/check" },
+  { label: "Methodology", href: "/observatory/methodology" },
+  { label: "Seller reputation API", href: "/x402/seller-reputation-api" },
+  { label: "x402 trust score", href: "/x402/trust-score" },
+  { label: "ERC-8004", href: "/erc-8004" },
+  { label: "Do sellers deliver?", href: "/blog/do-x402-sellers-deliver-after-payment-2026-11" },
+  { label: "The memo", href: "/memo" },
+] as const;
+
 type HomeProps = { searchParams: Promise<Record<string, string | string[] | undefined>> };
 
 function oneParam(v: string | string[] | undefined): string | null {
@@ -123,9 +136,10 @@ export default async function Home({ searchParams }: HomeProps) {
     return <PublicRecordsFailedPage title={HOME_OG_TITLE} />;
   }
   const stats = statsRead;
-  const [example, verdictSamples] = await Promise.all([
+  const [example, verdictSamples, firstAnswer] = await Promise.all([
     readDecoration(() => getHomeExampleCached(), null),
     readDecoration(() => getHomeVerdictSamplesCached(), null),
+    readDecoration(() => getHomeFirstAnswerCached(), null),
   ]);
   const ledger = homeLedgerOf(stats);
   const readAt = stats?.readAt ?? null;
@@ -194,6 +208,12 @@ export default async function Home({ searchParams }: HomeProps) {
     ],
   };
 
+  const first = firstAnswer
+    ? {
+        shown: { url: firstAnswer.url, priceUsd: firstAnswer.priceUsd, check: firstAnswer.check },
+        caption: `Search: ${HOME_FIRST_JOB}, up to $${HOME_FIRST_MAX_USD}. Read ${utc(firstAnswer.readAt, false)} UTC.`,
+      }
+    : null;
   const latest = receipt?.delivered
     ? {
         host: receipt.host,
@@ -206,7 +226,7 @@ export default async function Home({ searchParams }: HomeProps) {
     : null;
   const read = readAt ? `${utc(readAt, false)} UTC` : null;
   const numbers = outcomes && ledger && endpointsDelivered !== null ? { paid: fmt(ledger.settled), delivered: fmt(outcomes.delivered), apis: fmt(endpointsDelivered), chains: fmt(chainCount) } : null;
-  const rate = outcomes && ledger ? `${((outcomes.delivered / ledger.settled) * 100).toFixed(1)}%` : null;
+  const rate = outcomes && ledger ? formatPct1(outcomes.delivered, ledger.settled) : null;
   const flow = numbers
     ? [
         { title: "vet402 pays", text: `${numbers.paid} purchases with vet402's own money` },
@@ -264,7 +284,11 @@ export default async function Home({ searchParams }: HomeProps) {
                     </div>
                   </dl>
                   <p className={s.meta}>
-                    Bought by vet402 since Aug 14, 2026. Read {read}. <a href={`${SITE_URL}/api/v1/observatory/state`}>Public record</a> · CC BY 4.0
+                    Bought by vet402 since Aug 14, 2026. Read {readAt ? <time dateTime={readAt}>{read}</time> : null}.{" "}
+                    <a href={`${SITE_URL}/api/v1/observatory/state`}>Public record</a> ·{" "}
+                    <a href="https://creativecommons.org/licenses/by/4.0/" rel="noopener">
+                      CC BY 4.0
+                    </a>
                   </p>
                 </>
               ) : (
@@ -277,36 +301,15 @@ export default async function Home({ searchParams }: HomeProps) {
                 <CopyPromptButton text={AGENT_SETUP_PROMPT} label={HOME_COPY_PROMPT_BUTTON} className={s.btnQuiet} fallbackClassName={s.manualCopy} />
               </div>
             </div>
-            <HomeTryJob s={s} latest={latest} initialNeed={findQuery ?? ""} />
+            <HomeTryJob s={s} first={first} latest={latest} initialNeed={findQuery ?? ""} />
           </section>
 
           <section id="lp-get-started" aria-labelledby="lp-get-started-title" className={`${s.panel} ${s.block}`}>
             <h2 id="lp-get-started-title" className={s.h2}>
               {LP_STAGES_TITLE}
             </h2>
-            <div className={s.table} role="table" aria-labelledby="lp-get-started-title">
-              <div role="row" className={s.tableHead}>
-                <span role="columnheader">Stage</span>
-                <span role="columnheader">On your own</span>
-                <span role="columnheader">With vet402</span>
-              </div>
-              {LP_STAGES.map((row) => (
-                <div role="row" key={row.stage}>
-                  <span role="cell">{row.stage}</span>
-                  <span role="cell" data-label="On your own">
-                    {row.own}
-                  </span>
-                  <span role="cell" data-label="With vet402">
-                    {row.vet}
-                  </span>
-                </div>
-              ))}
-            </div>
-            <div className={s.scope}>
-              {LP_SCOPE.map((line) => (
-                <p key={line}>{line}</p>
-              ))}
-            </div>
+            <HomeStages s={s} labelledBy="lp-get-started-title" />
+            <p className={s.scope}>{LP_SCOPE}</p>
             <div className={s.connect} id="lp-connect">
               <div>
                 <h3 className={s.h3}>Connect your agent</h3>
@@ -331,20 +334,6 @@ export default async function Home({ searchParams }: HomeProps) {
             </h2>
             <p className={s.sub}>Every vet402 purchase is public, including those that did not deliver.</p>
             {numbers && outcomes ? (
-              <>
-                <dl className={s.kpis}>
-                  {[
-                    [numbers.paid, "paid purchases"],
-                    [numbers.delivered, "delivered purchases"],
-                    [numbers.apis, "APIs delivered"],
-                    [numbers.chains, "chains recorded"],
-                  ].map(([value, label]) => (
-                    <div key={label} className={s.tile}>
-                      <dt>{label}</dt>
-                      <dd>{value}</dd>
-                    </div>
-                  ))}
-                </dl>
                 <ol className={`${s.tile} ${s.flow}`}>
                   {flow.map((f) => (
                     <li key={f.title}>
@@ -353,7 +342,6 @@ export default async function Home({ searchParams }: HomeProps) {
                     </li>
                   ))}
                 </ol>
-              </>
             ) : (
               <p className={s.tile}>Data unavailable</p>
             )}
@@ -405,8 +393,10 @@ export default async function Home({ searchParams }: HomeProps) {
             <details className={`${s.tile} ${s.fold}`}>
               <summary>How this is counted</summary>
               <p>Since Aug 14, 2026. {read ? `Read ${read}. ` : ""}Counts cover purchases paid by vet402.</p>
-              <p>Delivered means content came back. vet402 also checks delivery for 202 Accepted responses and files such as images.</p>
-              <p>A 4xx after payment is inconclusive, because it can come from the shape of vet402&apos;s own request.</p>
+              <p>
+                Delivered means a non-empty 2xx other than 202 Accepted. A 4xx is inconclusive, because it can come from the shape of vet402&apos;s own
+                request.
+              </p>
               <p>
                 Delivery rate = delivered purchases / all paid purchases.
                 {numbers ? ` Records cover ${numbers.chains} chains; payment tools do not pay on every chain.` : ""}
@@ -437,11 +427,11 @@ export default async function Home({ searchParams }: HomeProps) {
                   </p>
                   <p>{BILLING_PLANS[id].monthlyLimit.toLocaleString("en-US")} keyed calls a month</p>
                   <p>{sellerChangeAlertsLimitFor(id)} sellers watched</p>
-                  {id === "pro" ? <p>Pay by card, or with USDC for 30 days without auto-renewal.</p> : null}
                 </li>
               ))}
             </ul>
             <div className={s.scope}>
+              <p>Pay for Pro or Scale by card. Pro also takes USDC, for 30 days without auto-renewal.</p>
               <p>Watched sellers: get an email when a payee or a verdict changes.</p>
               <p>Move to Pro or Scale when you need more keyed calls or more watched sellers.</p>
               <p>API purchases are paid separately, from your own wallet to the seller.</p>
@@ -501,13 +491,20 @@ export default async function Home({ searchParams }: HomeProps) {
                 <Link href="/connect">Connect</Link>
                 <Link href="/updates">Updates</Link>
               </p>
+              <p className={s.links}>
+                {LEARN_LINKS.map((l) => (
+                  <Link key={l.href} href={l.href}>
+                    {l.label}
+                  </Link>
+                ))}
+              </p>
             </details>
           </HomeDeveloper>
         </main>
 
         <footer className={s.footer}>
           <div>
-            <p>vet402 — All-in-one API buying for AI agents</p>
+            <p>vet402: All-in-one API buying for AI agents</p>
             <p>© 2026 vet402</p>
             <HomeLivenessNote />
           </div>
@@ -527,6 +524,7 @@ export default async function Home({ searchParams }: HomeProps) {
               ))}
             </nav>
             <p>Paid seller plans do not change verdicts.</p>
+            <p>{operatorRunByLine()}Figures on this page are measurements, shown with the time they were read.</p>
           </div>
         </footer>
       </div>

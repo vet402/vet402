@@ -1163,19 +1163,25 @@ a:hover {
 :root {
   --lp-allow: #0a7d4b;
   --lp-allow-bg: #e6f7ee;
+  --lp-allow-line: rgba(10, 125, 75, 0.35);
   --lp-warn: #94560a;
   --lp-warn-bg: #fdf0dc;
+  --lp-warn-line: rgba(148, 86, 10, 0.35);
   --lp-block: #c0203c;
   --lp-block-bg: #ffe6ea;
+  --lp-block-line: rgba(192, 32, 60, 0.35);
 }
 
 @media (prefers-color-scheme: dark) {
   :root {
     --lp-allow: #34d391;
     --lp-allow-bg: #123727;
+    --lp-allow-line: rgba(52, 211, 145, 0.35);
     --lp-warn: #ffae42;
     --lp-warn-bg: #3c2a12;
+    --lp-warn-line: rgba(255, 174, 66, 0.35);
     --lp-block: #ff6474;
     --lp-block-bg: #3c1820;
+    --lp-block-line: rgba(255, 100, 116, 0.35);
   }
 }

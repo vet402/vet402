@@ -293,8 +293,7 @@
   margin-top: 12px;
 }
 
-.stats div,
-.kpis div {
+.stats div {
   display: flex;
   flex-direction: column-reverse;
 }
@@ -465,16 +464,19 @@
 .tAllow {
   --tone: var(--lp-allow);
   --tone-bg: var(--lp-allow-bg);
+  --tone-line: var(--lp-allow-line);
 }
 
 .tWarn {
   --tone: var(--lp-warn);
   --tone-bg: var(--lp-warn-bg);
+  --tone-line: var(--lp-warn-line);
 }
 
 .tBlock {
   --tone: var(--lp-block);
   --tone-bg: var(--lp-block-bg);
+  --tone-line: var(--lp-block-line);
 }
 
 .tNone {
@@ -669,10 +671,6 @@
 }
 
 .reason {
-  display: -webkit-box;
-  overflow: hidden;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 2;
   font-size: 0.875rem;
   font-weight: 600;
   line-height: 1.4;
@@ -680,8 +678,19 @@
 
 .subject {
   color: var(--ink-2);
-  font: 0.75rem/1.4 var(--mono);
-  overflow-wrap: anywhere;
+  font: 0.75rem/1.5 var(--mono);
+}
+
+.url {
+  display: block;
+  min-width: 0;
+}
+
+.url > span {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .cardActions {
@@ -830,6 +839,10 @@
   font-weight: 700;
 }
 
+.compareBtn {
+  display: none;
+}
+
 .lp .scope {
   display: grid;
   gap: 4px;
@@ -962,21 +975,6 @@
   margin: -10px 0 8px;
 }
 
-.kpis {
-  display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 12px;
-}
-
-.kpis dd {
-  font: 600 1.75rem/1.3 var(--mono);
-  letter-spacing: -0.02em;
-}
-
-.kpis dt {
-  font-weight: 500;
-}
-
 .flow {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
@@ -1077,7 +1075,7 @@ button.sampleRow:hover {
 .pill {
   justify-self: start;
   padding: 6px 8px;
-  border: 1px solid color-mix(in srgb, var(--tone) 35%, transparent);
+  border: 1px solid var(--tone-line);
   border-radius: 99px;
   background: var(--tone-bg);
   color: var(--tone);
@@ -1096,8 +1094,8 @@ button.sampleRow:hover {
 }
 
 .sampleSubject {
+  min-width: 0;
   font: 0.75rem/1.45 var(--mono);
-  overflow-wrap: anywhere;
 }
 
 .sampleWhy {
@@ -1539,18 +1537,33 @@ button.sampleRow:hover {
     order: 2;
   }
 
-  .table span[data-label]::before {
+  .table[data-compare="off"] > div > span:nth-child(2),
+  .table[data-compare="off"] span[data-label]::before {
+    display: none;
+  }
+
+  .compareBtn {
+    display: block;
+    width: 100%;
+    min-height: 44px;
+    margin-top: 8px;
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    background: var(--field);
+    color: var(--ink);
+    font: inherit;
+    font-size: 0.8125rem;
+    font-weight: 600;
+    cursor: pointer;
+  }
+
+  .table[data-compare="on"] span[data-label]::before {
     content: attr(data-label);
     display: block;
     color: var(--ink-2);
     font: 0.6875rem/1.6 var(--mono);
   }
 
-  .kpis {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-
-  .kpis dd,
   .stats dd {
     font-size: 1.5rem;
   }
