@@ -542,11 +542,12 @@ export function sellerPlanPayRefusalMessage(body: SellerPlanPayPostBody): string
     return `${head} The wallet does not hold enough USDC on Base for this plan. Add USDC on Base and sign again.`;
   }
   if (code === "seller_plan_payment_open") {
+    const openHead = "This signature was not charged.";
     const when = typeof body.retry_at === "string" ? ` after ${body.retry_at.replace(/(\.\d{3})?Z$/, "").replace("T", " ")} UTC` : " in a few minutes";
     if (body.earlier_payment === "checking") {
-      return `${head} An earlier payment for this host is still being checked. If it is yours, send that same PAYMENT-SIGNATURE again to read its result. Otherwise sign a new authorization${when}. This signature will not be charged.`;
+      return `${openHead} An earlier payment for this host is still being checked. If it is yours, send that same PAYMENT-SIGNATURE again to read its result. Otherwise sign a new authorization${when}. This signature will not be charged.`;
     }
-    return `${head} An earlier payment for this host is not finished yet. If it is yours, send that same PAYMENT-SIGNATURE again to read its result. Otherwise sign a new authorization${when}. This signature will not be charged.`;
+    return `${openHead} An earlier payment for this host is not finished yet. If it is yours, send that same PAYMENT-SIGNATURE again to read its result. Otherwise sign a new authorization${when}. This signature will not be charged.`;
   }
   if (code === "contract_wallet_not_supported") return SELLER_PLAN_CONTRACT_WALLET_MESSAGE;
   if (code === "valid_before_too_soon" || code === "expired_unused" || code === "invalid_exact_evm_payload_authorization_valid_before") {

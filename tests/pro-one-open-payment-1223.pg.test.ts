@@ -2,6 +2,7 @@
 // DB の一意の索引がある時（移行の後）と無い時（移行の前）の両方で確かめる。facilitator とチェーンは偽物。
 // TEST_DATABASE_URL が要る。npm run test:db。
 import { after, before, test } from "node:test";
+import { NO_CARD_SIDE } from "./helpers/no-card-side";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { randomBytes, randomUUID } from "node:crypto";
@@ -64,6 +65,7 @@ if (!TEST_DB) {
     };
     const deps = {
       store: createPgPaymentStore(db),
+      ...NO_CARD_SIDE,
       directory: createPgKeylessDirectory(db),
       verifyPayment: (async (...a: Parameters<NonNullable<typeof f.verifyPayment>>) => {
         const v = await f.verifyPayment!(...a);

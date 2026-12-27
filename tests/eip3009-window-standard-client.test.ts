@@ -9,6 +9,7 @@
 // Run: env -u DATABASE_URL npx tsx --test tests/eip3009-window-standard-client.test.ts
 //      2.27 で: X402_STANDARD_CLIENT_DIR=~/vet402-solana/node_modules/@x402 env -u DATABASE_URL npx tsx --test tests/eip3009-window-standard-client.test.ts
 import { test, before, after } from "node:test";
+import { NO_CARD_SIDE } from "./helpers/no-card-side";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { NextRequest } from "next/server";
@@ -233,6 +234,7 @@ const DOORS: Door[] = [
       const settles: SettleCall[] = [];
       const f = facilitatorFor(chain, { mode, calls: settles, request: 0 });
       const deps: ProKeylessDeps = {
+        ...NO_CARD_SIDE,
         store: payments,
         directory,
         nowMs: () => Date.now(),

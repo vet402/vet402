@@ -1800,14 +1800,14 @@ paths:
     get:
       operationId: getDeliverySellersFeed
       tags: [Observatory]
-      summary: "Delivery feed: one row per active listing vet402 paid in the last 30 days (JSON)"
+      summary: "Delivery feed: one row per URL, method and chain vet402 paid on (JSON)"
       description: |
         Key-less JSON feed of active listings with at least one signed purchase attempt in
-        the last 30 days. Rows sort by url, method and network ascending. Up to 2,000 rows
-        per page; use next_cursor to continue. License CC-BY-4.0 (`x-vet402-license`, `Link`
-        rel=license and rel=describedby). Filters: `network` (chain id vet402 recognizes;
-        keeps rows whose catalog network matches or vet402 signed a purchase on that chain
-        in the window), `min_delivered` (0 to 100000), `listed_in` (`bazaar`, `circle`, `mpp`,
+        the last 30 days. One row per URL, method and chain vet402 paid on in the window.
+        Rows sort by url, method and network ascending. Up to 2,000 rows per page; use
+        next_cursor to continue. License CC-BY-4.0 (`x-vet402-license`, `Link` rel=license
+        and rel=describedby). Filters: `network` (chain id vet402 recognizes; keeps rows whose
+        `network` is that paid chain), `min_delivered` (0 to 100000), `listed_in` (`bazaar`, `circle`, `mpp`,
         `operator`) and `cursor`. Besides the catalogs it reads, vet402 also measures a short
         checked-in list of sellers it adds itself (src/lib/observatory/operator-listings.ts in the
         vet402 repository, `listed_in` `operator`); each entry names its reason and date, and
@@ -1821,8 +1821,7 @@ paths:
           schema: { type: string }
           description: >-
             CAIP-2 chain id vet402 recognizes (for example `eip155:8453`). Keeps rows whose
-            catalog network matches or vet402 signed a purchase on that chain in the window.
-            Row `network` is still the catalog listing network. An unrecognized value is
+            `network` is that chain (the chain vet402 paid on for the row). An unrecognized value is
             400 invalid_network.
         - in: query
           name: min_delivered
@@ -1868,8 +1867,11 @@ paths:
                         network:
                           type: string
                           nullable: true
-                          description: CAIP-2 catalog listing network, not the payment chain vet402 used.
-                        price_usd: { type: number, nullable: true }
+                          description: CAIP-2 chain vet402 paid on for this row. Counts on the row use only purchases on this chain.
+                        price_usd:
+                          type: number
+                          nullable: true
+                          description: Catalog listed price in USD. null on a row for a paid chain other than the listing chain.
                         listed_in: { type: string, nullable: true }
                         bazaar_payers_30d: { type: integer, nullable: true }
                         paid_attempts_30d: { type: integer }
@@ -1880,7 +1882,7 @@ paths:
                         last_delivered_network_30d:
                           type: string
                           nullable: true
-                          description: CAIP-2 chain on which vet402 paid the purchase named by last_delivered_at_30d. It can differ from network, which is the chain of the catalog listing. Null when that row has no delivery, or when the chain, recipient or transaction of that purchase is missing.
+                          description: CAIP-2 chain on which vet402 paid the purchase named by last_delivered_at_30d. It matches `network` when that purchase exists. Null when that row has no delivery, or when the chain, recipient or transaction of that purchase is missing.
                         last_delivered_pay_to_30d:
                           type: string
                           nullable: true
@@ -3640,7 +3642,10 @@ paths:
                         url: { type: string, format: uri }
                         seller_description: { type: string, nullable: true }
                         text_source: { type: string, enum: [seller] }
-                        price_usd: { type: number, nullable: true }
+                        price_usd:
+                          type: number
+                          nullable: true
+                          description: Catalog listed price in USD. null on a row for a paid chain other than the listing chain.
                         network: { type: string, nullable: true }
                         delivered_30d: { type: integer }
                         paid_attempts_30d: { type: integer }
@@ -8890,15 +8895,15 @@ paths:
     get:
       operationId: getMonthlyDecisionUsage
       tags: [Usage]
-      summary: Keyed decision and payment hook call counts for one published chain and one closed UTC month
+      summary: Keyed decision, payment hook and batch check call counts for one published chain and one closed UTC month
       description: |
-        Counts of keyed decision API answers and payment hook calls, for one
+        Counts of keyed decision API answers, payment hook calls and batch check answers, for one
         published chain and one closed UTC month. The first read after 00:00 UTC
         on the 3rd day of the next month stores the figures, and later reads
         return that stored copy. Answers are summed by relation. Owner counts
-        cover both kinds of keyed use. A labeled relation shows the number of
-        owners. Fewer than 3 owners shows <3 and leaves both call counts out.
-        An unclassified relation leaves both call counts out. Key-less calls
+        cover keyed decision, payment hook and batch use together. A labeled relation shows the number of
+        owners. Fewer than 3 owners shows <3 and leaves the three counts out.
+        An unclassified relation leaves the three counts out. Key-less calls
         with a known network are counted in client_usage_daily_network by UTC
         day, client, route and network. Those counts are not in this response.
         The response leaves out the key, the email address, and the name.
@@ -8952,6 +8957,11 @@ paths:
                           description: >
                             Payment hook call count. Present under the same rules as calls. Zero when the month was
                             frozen before hook counts were stored.
+                        batch_calls:
+                          type: integer
+                          description: >
+                            Batch check answer count. Present under the same rules as calls. Zero when the month was
+                            frozen before batch counts were stored.
         "400":
           description: |
             `chain_required` when `chain` is missing. `chain_invalid` when
@@ -9614,11 +9624,12 @@ paths:
         "409":
           description: already_on_plan (Scale, or comped Pro), stripe_subscription_active (a new USDC payment while Stripe Pro is still active; verify and settle are not called; null and empty stripe_subscription_id are not this; an authorization that already has a row is granted or confirmed instead, pro_until is extended, the grant is recorded, and the Stripe id stays), or payment_already_used (the authorization is bound to another account, or conflicts with another stored authorization; nothing settled for this account). It also covers an authorization that was already used on chain before vet402 had a record of it. Then charged is unknown, no term is granted, and `detail` says to write to support@vet402.com with the transaction
         "502":
-          description: facilitator_unavailable (not charged)
+          description: "facilitator_unavailable. Send the same signature again to read the result (`charged: \"unknown\"`)."
         "503":
           description: >
-            facilitator_unconfigured or too_slow_retry (`charged: false`, settle
-            was not started). `settlement_unknown` (`charged: "unknown"`) means
+            facilitator_unconfigured (`charged: false`, settle was not started).
+            too_slow_retry and stripe_unreadable (`charged: "unknown"`): send the
+            same signature again to read the result. `settlement_unknown` (`charged: "unknown"`) means
             the settle result was not known on this request. The row stays
             open and later requests return 202 until the chain decides,
             without a second settle. `pro_grant_pending` (`charged: true`)
@@ -9715,9 +9726,9 @@ paths:
         "409":
           description: payment_already_used when the authorization was sent with an API key or is bound to another account. Nothing is settled by this call.
         "502":
-          description: facilitator_unavailable (not charged).
+          description: "facilitator_unavailable. Send the same signature again to read the result (`charged: \"unknown\"`)."
         "503":
-          description: pro_keyless_not_ready, facilitator_unconfigured, settlement_unknown, or pro_grant_pending.
+          description: "pro_keyless_not_ready, facilitator_unconfigured, settlement_unknown, pro_grant_pending, or temporarily_unavailable. Also `stripe_unreadable` and `too_slow_retry`, both with `charged: \"unknown\"`: send the same signature again after `Retry-After`."
 
   /api/v1/billing/pro/keyless/recover:
     post:

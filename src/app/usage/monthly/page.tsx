@@ -15,9 +15,9 @@ import {
 export const dynamic = "force-dynamic";
 
 export const metadata: Metadata = pageMetadata({
-  title: "Decision and payment hook call counts",
+  title: "Decision, payment hook and batch check call counts",
   description:
-    "Counts of keyed decision API answers and payment hook calls, for one published chain and one closed UTC month. Payment hook calls count fresh presign answers whose recommendation is ALLOW, WARN or BLOCK and not_in_catalog is not true. The figures are stored on the first read after 00:00 UTC on the 3rd day of the next month. Answers are summed by relation. Owner counts cover both kinds of keyed use. A labeled relation shows the number of owners. Fewer than 3 owners shows <3 and leaves both call counts out. An unclassified relation leaves both call counts out. This table lists keyed decision answers and keyed payment hook calls. Key-less call counts by network are kept in client_usage_daily_network and are not listed on this page. The page leaves out the key, the email address, and the name.",
+    "Counts of keyed decision API answers, payment hook calls and batch check answers, for one published chain and one closed UTC month. Payment hook calls count fresh presign answers whose recommendation is ALLOW, WARN or BLOCK and not_in_catalog is not true. Batch check answers count URLs in POST /api/v1/check/batch that got ALLOW, WARN or BLOCK. The figures are stored on the first read after 00:00 UTC on the 3rd day of the next month. Answers are summed by relation. Owner counts cover keyed decision, payment hook and batch use together. A labeled relation shows the number of owners. Fewer than 3 owners shows <3 and leaves the three counts out. An unclassified relation leaves the three counts out. This table lists keyed decision answers, keyed payment hook calls and keyed batch check answers. Key-less call counts by network are kept in client_usage_daily_network and are not listed on this page. The page leaves out the key, the email address, and the name.",
   path: "/usage/monthly",
   noindex: true,
 });
@@ -33,7 +33,11 @@ function CountTable({
   rows,
 }: {
   label: string;
-  headers: [string, string, string, string] | [string, string, string] | [string, string];
+  headers:
+    | [string, string, string, string, string]
+    | [string, string, string, string]
+    | [string, string, string]
+    | [string, string];
   rows: string[][];
 }) {
   return (
@@ -75,18 +79,19 @@ function Figures({ data }: { data: MonthlyDecisionUsage }) {
       {empty ? <p>{USAGE_MONTHLY_EMPTY_MESSAGE}</p> : null}
       <h2>Calls by relation</h2>
       <p>
-        A labeled relation with fewer than 3 owners shows &lt;3 and leaves both call counts off this page. An
-        unclassified relation leaves both call counts off this page. Older frozen months show zero payment hook calls
-        when that column was not stored yet.
+        A labeled relation with fewer than 3 owners shows &lt;3 and leaves the three counts off this page. An
+        unclassified relation leaves the three counts off this page. Older frozen months show zero in a column that was
+        not stored yet.
       </p>
       <CountTable
-        label="Keyed decision and payment hook calls by relation"
-        headers={["Relation", "Owners", "Decision API calls", "Payment hook calls"]}
+        label="Keyed decision, payment hook and batch check calls by relation"
+        headers={["Relation", "Owners", "Decision API calls", "Payment hook calls", "Batch check answers"]}
         rows={data.relations.map((row) => [
           row.owner_relation ?? "unclassified",
           row.owners === "<3" ? "<3" : String(row.owners),
           row.calls === undefined ? "withheld" : String(row.calls),
           row.hook_calls === undefined ? "withheld" : String(row.hook_calls),
+          row.batch_calls === undefined ? "withheld" : String(row.batch_calls),
         ])}
       />
       <p>
@@ -129,13 +134,16 @@ export default async function UsageMonthlyPage({
   return (
     <main className="px-4 pt-8 pb-4 sm:px-6 md:px-8 md:pt-12">
       <article className="sheet">
-        <h1 className="page-title mt-8">Decision and payment hook call counts</h1>
+        <h1 className="page-title mt-8">Decision, payment hook and batch check call counts</h1>
         <p className="doc-p">
-          This page sums decision API answers and payment hook answers made with a key, each in its own column, for one published chain and one closed UTC month. The
-          figures are stored on the first read after 00:00 UTC on the 3rd day of the next month, and later reads return
-          that stored copy. Answers are grouped by relation. A labeled relation shows the number of owners and
-          both call counts. An owner with both kinds of answers counts once. Payment hook answers are counted since 2026-12-24. Fewer than 3 owners shows &lt;3 and leaves both call counts off this page. An unclassified
-          relation leaves both call counts off this page. This table lists keyed decision answers and keyed payment hook answers. Key-less call
+          This page sums decision API answers, payment hook answers and batch check answers made with a key, each in its
+          own column, for one published chain and one closed UTC month. The figures are stored on the first read after
+          00:00 UTC on the 3rd day of the next month, and later reads return that stored copy. Answers are grouped by
+          relation. A labeled relation shows the number of owners and the three counts. An owner across the three uses
+          counts once. Payment hook answers are counted since 2026-12-24. Batch check answers are counted since
+          2026-12-29. Fewer than 3 owners shows &lt;3 and leaves the three counts off this page. An unclassified relation
+          leaves the three counts off this page. This table lists keyed decision answers, keyed payment hook answers and
+          keyed batch check answers. Key-less call
           counts by network are kept in client_usage_daily_network and are not listed on this page. Relation is
           a label an operator sets by hand. A new key of the same account takes the label its other keys already
           share, revoked keys included. This table leaves no relation out. Keys labeled self and related have their own

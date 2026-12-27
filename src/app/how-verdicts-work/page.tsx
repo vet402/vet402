@@ -208,8 +208,10 @@ export default async function HowVerdictsWorkPage() {
                   <th scope="col">ALLOW</th>
                   <th scope="col">WARN</th>
                   <th scope="col">BLOCK</th>
-                  <th scope="col">No record</th>
+                  <th scope="col">No record (Base)</th>
+                  <th scope="col">No record (Solana)</th>
                   <th scope="col">Unreadable</th>
+                  <th scope="col">Terms mismatch</th>
                 </tr>
               </thead>
               <tbody>
@@ -219,8 +221,10 @@ export default async function HowVerdictsWorkPage() {
                     <td>{row.allow}</td>
                     <td>{row.warn}</td>
                     <td>{row.block}</td>
-                    <td>{row.unlisted}</td>
+                    <td>{row.unlistedBase}</td>
+                    <td>{row.unlistedSolana}</td>
                     <td>{row.unreadable}</td>
+                    <td>{row.termsMismatch}</td>
                   </tr>
                 ))}
               </tbody>

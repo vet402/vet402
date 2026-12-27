@@ -13,6 +13,7 @@ import { checkApiUrl } from "@/lib/verdict/fetch-check";
 import { NO_RECORD_NEXT } from "@/lib/decision/verdict-next-step";
 import { checkPageHeading, checkPageSubject } from "@/lib/verdict/check-page";
 import { keylessDailyCheckPageGate } from "@/lib/keyless-daily/gate";
+import { keylessDailyCheckPageSharedPoolNote } from "@/lib/keyless-daily/limit-body";
 import { recordRestHostLookup } from "@/lib/api/host-lookup";
 
 /**
@@ -112,7 +113,7 @@ export default async function CheckPage({ searchParams }: Props) {
           <div className="mt-6 w-full max-w-[34rem]" data-testid="check-page-daily-limit" role="status">
             <p className="doc-p">
               <strong>Today&apos;s free checks from this network are used up.</strong> This network has used today&apos;s{" "}
-              {daily.fields.limit} free checks without a key.
+              {daily.fields.limit} free checks without a key. {keylessDailyCheckPageSharedPoolNote()}
             </p>
             <p className="doc-p">
               The count starts again at 00:00 UTC.{" "}

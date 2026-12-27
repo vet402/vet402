@@ -205,6 +205,14 @@
         { "kind": "column", "table": "decision_usage_monthly_published", "column": "hook_calls" }
       ],
       "when": "always"
+    },
+    {
+      "file": "scripts/sql/2026-12-29-batch-usage-count.sql",
+      "needs": [
+        { "kind": "column", "table": "decision_usage_daily", "column": "batch_count" },
+        { "kind": "column", "table": "decision_usage_monthly_published", "column": "batch_calls" }
+      ],
+      "when": "always"
     }
   ]
 }

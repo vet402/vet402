@@ -212,11 +212,12 @@ test("2026-10-28 の SQL は 3 つの CHECK に prezenti_grantee を足すだけ
 });
 
 test("公開の月次ページは noindex で、ポリシーは鍵なしを元の文に戻し、鍵ありの合計と削除を書く", () => {
-  const page = readFileSync("src/app/usage/monthly/page.tsx", "utf8");
+  const page = readFileSync("src/app/usage/monthly/page.tsx", "utf8").replace(/\s+/g, " ");
   const privacy = readFileSync("src/app/legal/privacy/page.tsx", "utf8").replace(/\s+/g, " ");
   assert.match(page, /noindex:\s*true/);
-  assert.match(page, /This table lists keyed decision answers and keyed payment hook answers/);
-  assert.match(page, /An owner with both kinds of answers counts once/);
+  assert.match(page, /This table lists keyed decision answers, keyed payment hook answers and keyed batch check answers/);
+  assert.match(page, /An owner across the three uses counts once/);
+  assert.match(page, /Batch check answers/);
   assert.match(page, /client_usage_daily_network/);
   assert.match(privacy, /made without an API key, a count per UTC day, client name and API route/);
   assert.match(privacy, /<code>client_usage_daily_network<\/code>/);
@@ -225,13 +226,17 @@ test("公開の月次ページは noindex で、ポリシーは鍵なしを元�
   assert.doesNotMatch(privacy, /A resolve row stores an empty chain/);
   assert.doesNotMatch(privacy, /Decision answers made without a key stay/);
   assert.doesNotMatch(privacy, /Calls made without a key are not counted per chain/);
-  assert.match(privacy, /This table lists keyed decision answers and keyed payment hook answers/);
-  assert.match(privacy, /An owner with both kinds of answers counts once/);
+  assert.match(privacy, /This table lists keyed decision answers, keyed payment hook answers and keyed batch check answers/);
+  assert.match(privacy, /An owner across the three uses counts once/);
   assert.match(privacy, /hook_usage_daily<\/code>, since 2026-12-24/);
   assert.match(privacy, /Keyed payment hook counts are kept in the same way/);
   assert.match(privacy, /Key-less call counts by network are kept in <code>client_usage_daily_network<\/code> and are not listed here/);
   assert.match(privacy, /A labeled relation with fewer than 3 owners shows/);
-  assert.match(privacy, /An unclassified relation shows the number of owners and leaves both call counts out/);
+  assert.match(privacy, /An unclassified relation shows the number of owners and leaves the three counts out/);
+  assert.match(
+    privacy,
+    /Since 2026-12-29 the same row also holds the number of URLs in <code>POST \/api\/v1\/check\/batch<\/code> that got an ALLOW, WARN or BLOCK verdict/,
+  );
   assert.match(privacy, /The first read at or after 00:00 UTC on the 3rd day of the next month stores the figures/);
   assert.match(privacy, /The table leaves out the key, the email address, and the name/);
   assert.match(privacy, /replaces the key id on these rows with a new random id/);

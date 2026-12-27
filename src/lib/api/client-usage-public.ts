@@ -145,6 +145,7 @@ export async function readWeeklyCallers(db: Db, windowStart: string): Promise<Pu
                      FROM decision_usage_daily du
                      LEFT JOIN api_keys ak ON ak.id = du.api_key_id
                      WHERE du.day >= ${windowStart}::date
+                       AND du.count > 0
                        AND COALESCE(ak.owner_relation, du.relation_snapshot) IS DISTINCT FROM 'self'
                      GROUP BY 1`),
     )) ?? [];

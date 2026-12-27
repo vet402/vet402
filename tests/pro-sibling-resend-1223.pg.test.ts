@@ -1,5 +1,6 @@
 // P が付与済みのあと Q の再送は Postgres でも settle しない（Pro と鍵なし Pro）。
 import { after, before, test } from "node:test";
+import { NO_CARD_SIDE } from "./helpers/no-card-side";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { join } from "node:path";
@@ -154,6 +155,7 @@ if (!TEST_DB) {
       handleProKeylessHttp(
         new NextRequest(`https://vet402.com${PRO_KEYLESS_PATH}`, { method: "POST", headers: { "PAYMENT-SIGNATURE": header } }),
         {
+          ...NO_CARD_SIDE,
           store: createPgPaymentStore(db),
           directory: createPgKeylessDirectory(db),
           verifyPayment: f.verifyPayment,

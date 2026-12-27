@@ -17,7 +17,10 @@ import {
   keylessResolvePerMinute,
 } from "@/lib/api/keyless-limits";
 import { publishedDecisionRulesVersion, VERDICT_DOCS } from "@/lib/decision/rules-text";
-import { VERDICT_WARN_PAYMENT_GUARDS_SENTENCE } from "@/lib/decision/warn-payment-guards";
+import {
+  VERDICT_SDK_DEFAULT_POLICY_SENTENCE,
+  VERDICT_WARN_PAYMENT_GUARDS_SENTENCE,
+} from "@/lib/decision/warn-payment-guards";
 import { REASON_CODES, EFFECT_LABEL, type SellerCanFix } from "@/lib/decision/reason-codes";
 import { withAsyncResultNote } from "@/lib/decision/async-result-note";
 import { DELIVERY_VALUE_DEFINITIONS } from "@/lib/observatory/delivery-values";
@@ -591,7 +594,7 @@ app.use("/api/paid", createExpressGate({
                   Every check completed and nothing adverse was found.
                 </td>
                 <td className="font-[family-name:var(--font-sans)] font-normal whitespace-normal text-brand">
-                  Proceed. This is the only band the SDK and the middleware pass by default.
+                  Proceed. {VERDICT_SDK_DEFAULT_POLICY_SENTENCE}
                 </td>
               </tr>
               <tr>
@@ -630,11 +633,9 @@ app.use("/api/paid", createExpressGate({
             cost money.
           </li>
           <li>
-            <strong>The default is allow-only, and that is the point.</strong>{" "}
-            <code>@vet402/sdk</code> and <code>@vet402/middleware</code> deny everything
-            that is not <code>ALLOW</code> unless you opt out explicitly. The asymmetry is
-            deliberate: declining a good payee costs a retry, paying a bad one is final under x402&apos;s exact
-            scheme.
+            <strong>WARN is a separate switch on each component.</strong>{" "}
+            {VERDICT_SDK_DEFAULT_POLICY_SENTENCE}{" "}
+            Declining a good payee costs a retry. Paying a bad one is final under x402&apos;s exact scheme.
           </li>
           <li>
             <strong>WARN is where your policy lives, not vet402&apos;s.</strong> vet402 publishes the band and the

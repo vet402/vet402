@@ -20,6 +20,7 @@ import { attachVerdictReceipt, checkCanonicalInput, receiptVerdictOf } from "@/l
 import { isNoVerdictAnswer } from "@/lib/api/no-verdict-answer";
 import { signedJson } from "@/lib/signing/response-signature";
 import { mapWithConcurrency } from "@/lib/util/concurrency";
+import { decisionUsageChainOfFresh200, recordBatchDecisionUsage } from "@/lib/api/decision-usage";
 import { logServerErrorSafe } from "@/lib/util/log-safe";
 
 export const CHECK_BATCH_DOCS = "https://vet402.com/docs/api#endpoints";
@@ -190,6 +191,7 @@ type LoadedCheck = {
   kind: "ok";
   fields: CheckBatchAnswerFields;
   out: CheckSellerOutput;
+  usageNetwork?: string;
   decision: Awaited<ReturnType<typeof termsDecisionForCheckOutput>>;
 } | { kind: "fail"; error: "temporarily_unavailable" };
 
@@ -201,7 +203,15 @@ async function loadCheckEntry(
 ): Promise<LoadedCheck> {
   try {
     const cacheTiming: CheckSellerCacheTiming = {};
-    const out = await getCheckSellerCached(deps, { url, method: method ?? undefined }, cacheTiming);
+    let usageNetwork: string | undefined;
+    const wrappedDeps: CheckSellerDeps = {
+      ...deps,
+      captureUsageNetwork: (network) => {
+        usageNetwork = network;
+        deps.captureUsageNetwork?.(network);
+      },
+    };
+    const out = await getCheckSellerCached(wrappedDeps, { url, method: method ?? undefined }, cacheTiming);
     const verdict = receiptVerdictOf(out.recommendation);
     const body = await attachVerdictReceipt(
       out,
@@ -210,7 +220,7 @@ async function loadCheckEntry(
     const fields = pickCheckBatchAnswerFields(body as Record<string, unknown>);
     // 支払い条件を渡した要素がある URL だけ照合の材料を読む（照合を求めない要素に余分な読みと失敗の筋を足さない）。
     const decision = needsTerms ? await termsDecisionForCheckOutput(deps, url, method, out, cacheTiming) : null;
-    return { kind: "ok", fields, out, decision };
+    return { kind: "ok", fields, out, usageNetwork, decision };
   } catch (error) {
     logServerErrorSafe("check_batch", error);
     return { kind: "fail", error: "temporarily_unavailable" };
@@ -234,6 +244,27 @@ function itemFromLoaded(
     return { ...row, terms_match: terms.terms_match, terms_reason_codes: terms.terms_reason_codes };
   }
   return row;
+}
+
+/** 1 要求のうち、初出の URL+method だけを、数えるチェーンごとに数える。 */
+export function batchDecisionUsageCounts(
+  parsed: ParsedBatchItem[],
+  loadedByKey: Map<string, LoadedCheck>,
+): Map<string, number> {
+  const seen = new Set<string>();
+  const counts = new Map<string, number>();
+  for (const p of parsed) {
+    if (!p.ok) continue;
+    if (seen.has(p.dedupeKey)) continue;
+    seen.add(p.dedupeKey);
+    const loaded = loadedByKey.get(p.dedupeKey);
+    if (!loaded || loaded.kind === "fail") continue;
+    if (isNoVerdictAnswer(loaded.out)) continue;
+    const chain = decisionUsageChainOfFresh200(loaded.fields, loaded.usageNetwork);
+    if (!chain) continue;
+    counts.set(chain, (counts.get(chain) ?? 0) + 1);
+  }
+  return counts;
 }
 
 export async function handleCheckBatch(
@@ -321,6 +352,8 @@ export async function handleCheckBatch(
     rules_version: rulesVersion ?? "",
     documentation: CHECK_BATCH_DOCS,
   };
+
+  recordBatchDecisionUsage(ctx.apiKeyId, batchDecisionUsageCounts(parsed, loadedByKey));
 
   let res = signedJson(request, body, {
     headers: withNoindex({ "Cache-Control": "private, no-store" }),

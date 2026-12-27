@@ -17,7 +17,6 @@ import {
   AUTHORIZATION_USED_BEFORE_RECORDED,
   EOA_ONLY_SHORT,
   USED_BEFORE_RECORDED_DETAIL,
-  facilitatorUnavailableDetail,
   nextStepAfterSettleRefusal,
   nextStepFor,
   nonceWasUsed,
@@ -44,8 +43,13 @@ import {
   isReleasedToSettlingRefused,
   proSiblingGrant,
   releasedResendDeferred,
+  rowMovedOn,
   yieldToRivalPayment,
+  type ProAccount,
 } from "./pro-usdc-core";
+import { openSendGate, preflightCardRefusal, type SendGateReaders } from "./pro-send-gate";
+import { uncharged } from "./pro-uncharged";
+import type { UsdcStripeGuardResult } from "./subscription-guard";
 import {
   PRO_KEYLESS_PATH,
   PRO_KEYLESS_RECOVER_PATH,
@@ -84,6 +88,10 @@ export type ProKeylessDeps = {
   ownWalletContext?: OwnWalletContext | null;
   /** settle の結果が DB に残る前に応答が落ちたとき、チェーンを読む。無ければ再 settle はしない。 */
   resolver?: ChainResolver | null;
+  /** Stripe の側を確かめるのに要る。必須にして、渡し忘れたまま引き落とす道を型でも止める。 */
+  loadAccount: (accountId: string) => Promise<ProAccount | null>;
+  stripeLivingCheck: (account: ProAccount) => Promise<UsdcStripeGuardResult>;
+  expireStripeCheckouts: (customerId: string) => Promise<void>;
 };
 
 type Ctx = {
@@ -91,7 +99,16 @@ type Ctx = {
   deps: ProKeylessDeps;
   now: () => number;
   started: number;
+  claimAttempts?: number;
 };
+
+function sendReaders(deps: ProKeylessDeps): SendGateReaders {
+  return {
+    loadAccount: deps.loadAccount,
+    expireStripeCheckouts: deps.expireStripeCheckouts,
+    stripeLivingCheck: deps.stripeLivingCheck,
+  };
+}
 
 /** チェーンを 1 行読むのに残しておく時間と、1 行に使ってよい時間（鍵つき Pro と同じ）。 */
 const MIN_RESOLVE_MS = 3_000;
@@ -153,13 +170,17 @@ function payment402(error?: string): NextResponse {
   return json(body, 402, { "Access-Control-Expose-Headers": EXPOSE, "PAYMENT-REQUIRED": b64json(body) });
 }
 
-async function refuse402(request: NextRequest, reason: string, detail: string | null = nextStepFor(reason)): Promise<NextResponse> {
-  const res = payment402(reason);
-  const body = await res.clone().json();
+async function attachChargedFalse(res: Response, detail: string | null = null): Promise<NextResponse> {
+  const body = await res.clone().json().catch(() => ({}));
+  const merged = { ...(typeof body === "object" && body !== null ? body : {}), charged: false, ...(detail ? { detail } : {}) };
   const headers = new Headers(res.headers);
   headers.set("Cache-Control", "no-store");
   headers.delete("content-length");
-  return NextResponse.json({ ...body, charged: false, ...(detail ? { detail } : {}) }, { status: 402, headers });
+  return NextResponse.json(merged, { status: res.status, headers });
+}
+
+async function refuse402(request: NextRequest, reason: string, detail: string | null = nextStepFor(reason)): Promise<NextResponse> {
+  return attachChargedFalse(payment402(reason), detail);
 }
 
 function resourceUrl(request: NextRequest): string {
@@ -270,9 +291,9 @@ function waitUnknown(): NextResponse {
   );
 }
 
-function tryAgain(): NextResponse {
+function jsonUnknownKeyless(): NextResponse {
   return json(
-    { error: "temporarily_unavailable", charged: false, detail: "Nothing was charged by this call. Send the same PAYMENT-SIGNATURE again." },
+    { error: "temporarily_unavailable", charged: "unknown", detail: SAME_SIGNATURE_DETAIL, key_recovery: KEY_RECOVERY },
     503,
     { "Retry-After": "2" },
   );
@@ -371,7 +392,32 @@ async function failureOf(c: Ctx, key: AuthorizationKey): Promise<string> {
   return row?.failureReason ?? row?.releaseReason ?? "payment_released";
 }
 
+async function withUnchargedKeyless(c: Ctx, intake: Intake, res: NextResponse): Promise<NextResponse> {
+  return uncharged({
+    store: c.deps.store,
+    key: intake.key,
+    response: res,
+    jsonUnknown: () => jsonUnknownKeyless(),
+    continueRow: (row) => continueRow(c, intake, row),
+  });
+}
+
+/** nonce が分かった後に断る 402。答える直前に行を読み直す（設計 D）。 */
+async function refuseUnsent(c: Ctx, intake: Intake, reason: string, detail: string | null = nextStepFor(reason)): Promise<NextResponse> {
+  return withUnchargedKeyless(c, intake, await refuse402(c.request, reason, detail));
+}
+
+/** 送る権利を取れず、行も released のまま。同じ署名のもう一方が次に取りうるので、「課金していない」とは言わない。 */
+async function tryAgain(c: Ctx, intake: Intake): Promise<NextResponse> {
+  const row = await c.deps.store.get(intake.key).catch(() => null);
+  return rowMovedOn(row) ? continueRow(c, intake, row) : jsonUnknownKeyless();
+}
+
 async function claimAndSettle(c: Ctx, intake: Intake, accountId: string): Promise<NextResponse> {
+  c.claimAttempts = (c.claimAttempts ?? 0) + 1;
+  if (c.claimAttempts > 2) {
+    return tryAgain(c, intake);
+  }
   const token = randomUUID();
   const validBefore = Number(intake.auth.validBefore);
   let claimed: PaymentRow | null;
@@ -385,14 +431,32 @@ async function claimAndSettle(c: Ctx, intake: Intake, accountId: string): Promis
   if (!claimed) {
     const row = await c.deps.store.get(intake.key);
     if (row && row.state !== "released") return continueRow(c, intake, row);
-    return tryAgain();
+    return tryAgain(c, intake);
   }
   const yielded = await yieldToRivalPayment(c.deps.store, intake.key, accountId, token, c.now() - c.started);
   if (yielded) return yielded;
+  const gateBlock = await openSendGate({
+    request: c.request,
+    store: c.deps.store,
+    key: intake.key,
+    token,
+    accountId,
+    started: c.started,
+    now: c.now,
+    readers: sendReaders(c.deps),
+    json,
+    attachChargedFalse,
+    answerRow: async () => {
+      const row = await c.deps.store.get(intake.key);
+      if (row && row.state !== "released") return continueRow(c, intake, row);
+      return tryAgain(c, intake);
+    },
+  });
+  if (gateBlock) return withUnchargedKeyless(c, intake, gateBlock);
   if (!(await c.deps.store.markSending(intake.key, token))) {
     const row = await c.deps.store.get(intake.key);
     if (row && row.state !== "released") return continueRow(c, intake, row);
-    return tryAgain();
+    return tryAgain(c, intake);
   }
   const outcome = await (c.deps.settlePayment ?? settlePayment)(
     intake.payment,
@@ -404,7 +468,7 @@ async function claimAndSettle(c: Ctx, intake: Intake, accountId: string): Promis
   const signal = classifyCdpSettle(outcome);
   if (signal.kind === "rejected_pre_record") {
     await c.deps.store.finishReleased(intake.key, token, signal.reason).catch((error) => logServerErrorSafe("keyless_finish", error));
-    return refuse402(c.request, signal.reason, nextStepAfterSettleRefusal(signal.reason, validBefore, Math.floor(c.now() / 1000), true));
+    return refuseUnsent(c, intake, signal.reason, nextStepAfterSettleRefusal(signal.reason, validBefore, Math.floor(c.now() / 1000), true));
   }
   if (signal.kind === "unknown") {
     await c.deps.store.finishPending(intake.key, token, signal.reason ?? "settle_unknown").catch((error) => logServerErrorSafe("keyless_finish", error));
@@ -488,16 +552,16 @@ export async function handleProKeyless(request: NextRequest, deps: ProKeylessDep
     if (earlier) return earlier;
   }
 
-  if (clock) return refuse402(request, clock);
+  if (clock) return refuseUnsent(c, intake, clock);
   if (Number(auth.validBefore) > nowSec + PRO_USDC_MAX_VALID_BEFORE_AHEAD_SEC) {
-    return refuse402(request, "valid_before_too_late");
+    return refuseUnsent(c, intake, "valid_before_too_late");
   }
   if (Number(auth.validBefore) - Math.max(Number(auth.validAfter), nowSec) > PRO_USDC_MAX_WINDOW_SEC) {
-    return refuse402(request, "authorization_window_too_long");
+    return refuseUnsent(c, intake, "authorization_window_too_long");
   }
 
   if (!(deps.cdpConfigured ?? cdpConfigured)()) {
-    return json({ error: "facilitator_unconfigured", charged: false }, 503);
+    return withUnchargedKeyless(c, intake, await attachChargedFalse(json({ error: "facilitator_unconfigured" }, 503)));
   }
   let usedNonce = false;
   try {
@@ -511,17 +575,40 @@ export async function handleProKeyless(request: NextRequest, deps: ProKeylessDep
     if (!verified.isValid) {
       const raced = await deps.store.get(intake.key);
       if (raced) return continueRow(c, intake, raced);
-      if (!nonceWasUsed(verified.invalidReason)) return refuse402(request, verified.invalidReason ?? "payment_invalid");
+      if (!nonceWasUsed(verified.invalidReason)) return refuseUnsent(c, intake, verified.invalidReason ?? "payment_invalid");
       usedNonce = true;
     }
   } catch {
-    return json(
-      { error: "facilitator_unavailable", charged: false, detail: facilitatorUnavailableDetail(PLAN_MIN_VALIDITY_SEC) },
-      502,
+    return withUnchargedKeyless(
+      c,
+      intake,
+      json(
+        { error: "facilitator_unavailable", charged: "unknown", detail: SAME_SIGNATURE_DETAIL, key_recovery: KEY_RECOVERY },
+        502,
+        { "Retry-After": "2" },
+      ),
     );
   }
+  // もう使われた署名は断らない。お金が動いたかもしれないので、下で鎖の答えを返す。
+  if (!usedNonce && known) {
+    const account = await deps.loadAccount(known);
+    if (account) {
+      const stripeGate = await preflightCardRefusal({
+        request: c.request,
+        account,
+        readers: sendReaders(deps),
+        json,
+        attachChargedFalse,
+      });
+      if (stripeGate) {
+        const raced = await deps.store.get(intake.key);
+        if (raced) return continueRow(c, intake, raced);
+        return withUnchargedKeyless(c, intake, stripeGate);
+      }
+    }
+  }
   if (!usedNonce && now() - c.started > PRO_USDC_SETTLE_START_BY_MS) {
-    return json({ error: "too_slow_retry", charged: false }, 503, { "Retry-After": "1" });
+    return withUnchargedKeyless(c, intake, json({ error: "too_slow_retry", charged: "unknown" }, 503, { "Retry-After": "1" }));
   }
 
   const { accountId } = await deps.directory.ensure(intake.key.payer);
