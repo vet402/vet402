@@ -1,5 +1,10 @@
 import { getDb } from "@/lib/db/client";
-import { decide } from "@/lib/decision/decide";
+import { decide, type DecideRequest } from "@/lib/decision/decide";
+import type { DecisionResult } from "@/lib/decision/decide";
+import {
+  ManualListLookupSession,
+  sellerWalletsForManualList,
+} from "@/lib/decision/manual-list-enforce";
 import { findJudgedAttempts, wilsonLower } from "@/lib/find/rank";
 import { endpointsByDomain, endpointsByPayee } from "@/lib/resolve/lookup";
 import { payeeId } from "@/lib/ids/canonical";
@@ -40,6 +45,11 @@ export type AgentTrustListing = {
   protect_adjusted_lower_bound: number;
 };
 
+export type AgentTrustProfileOpts = {
+  decide?: (req: DecideRequest) => Promise<DecisionResult | null>;
+  manualListSession?: ManualListLookupSession;
+};
+
 function worstVerdict(a: Recommendation | "UNKNOWN", b: Recommendation | "UNKNOWN"): Recommendation | "UNKNOWN" {
   const rank = (v: Recommendation | "UNKNOWN") =>
     v === "BLOCK" ? 3 : v === "WARN" ? 2 : v === "ALLOW" ? 1 : 0;
@@ -59,6 +69,7 @@ const EMPTY_ERC8004_FEEDBACK = {
 
 export async function buildAgentTrustProfile(
   query: AgentTrustQuery,
+  opts?: AgentTrustProfileOpts,
 ): Promise<Record<string, unknown> | { error: string }> {
   if (!agentTrustProfileEnabled()) {
     return { error: "agent_trust_profile_disabled" };
@@ -110,7 +121,39 @@ export async function buildAgentTrustProfile(
     }
   }
 
+  const decideFn = opts?.decide ?? decide;
+  const session = opts?.manualListSession ?? new ManualListLookupSession();
+
   const seenUrl = new Set<string>();
+  const listingCandidates: Array<{
+    ep: (typeof endpointRefs)[number];
+  }> = [];
+  for (const ep of endpointRefs) {
+    if (seenUrl.has(ep.canonical_url)) continue;
+    seenUrl.add(ep.canonical_url);
+    if (listingCandidates.length >= 100) break;
+    listingCandidates.push({ ep });
+  }
+
+  const neutralByObs = new Map<string, DecisionResult | null>();
+  const walletsForBatch = new Set<string>();
+  for (const { ep } of listingCandidates) {
+    const neutral = await decideFn({
+      role: "payer",
+      observatoryId: ep.observatory_id,
+      operatorBlacklist: false,
+      skipScore: true,
+      callerMaterial: null,
+    });
+    neutralByObs.set(ep.observatory_id, neutral);
+    if (neutral) {
+      for (const w of sellerWalletsForManualList(ep, neutral)) walletsForBatch.add(w);
+    }
+  }
+  if (walletsForBatch.size > 0) {
+    await session.ensurePolicies(undefined, [...walletsForBatch]);
+  }
+
   const listings: AgentTrustListing[] = [];
   let overall: Recommendation | "UNKNOWN" = "UNKNOWN";
   let deliveredSum = 0;
@@ -118,17 +161,18 @@ export async function buildAgentTrustProfile(
   let protectQualified = 0;
   let anyProtectSupportedListing = false;
 
-  for (const ep of endpointRefs) {
-    if (seenUrl.has(ep.canonical_url)) continue;
-    seenUrl.add(ep.canonical_url);
-    if (listings.length >= 100) break;
-    const decision = await decide({
-      role: "payer",
-      observatoryId: ep.observatory_id,
-      operatorBlacklist: false,
-      skipScore: true,
-      callerMaterial: null,
-    });
+  for (const { ep } of listingCandidates) {
+    const neutral = neutralByObs.get(ep.observatory_id) ?? null;
+    let decision = neutral;
+    if (neutral && (await session.isSellerBlacklisted(undefined, sellerWalletsForManualList(ep, neutral)))) {
+      decision = await decideFn({
+        role: "payer",
+        observatoryId: ep.observatory_id,
+        operatorBlacklist: true,
+        skipScore: true,
+        callerMaterial: null,
+      });
+    }
     if (!decision) {
       listings.push({
         url: ep.canonical_url,
