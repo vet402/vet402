@@ -18,7 +18,6 @@ import {
   EOA_ONLY_SHORT,
   AUTHORIZATION_USED_BEFORE_RECORDED,
   USED_BEFORE_RECORDED_DETAIL,
-  facilitatorUnavailableDetail,
   nextStepAfterSettleRefusal,
   nextStepFor,
   nonceWasUsed,
@@ -51,13 +50,19 @@ import {
   PRO_USDC_PRICE_ATOMIC,
   PRO_USDC_ROUTE,
   PRO_USDC_SETTLE_START_BY_MS,
-  STRIPE_PRO_ACTIVE_DETAIL,
   effectivePlanForKey,
-  usdcBlockedByStripePro,
   PRO_USDC_CONFIRM_SEC,
 } from "./pro-usdc-plan";
+import { openSendGate, preflightCardRefusal, type SendGateReaders } from "./pro-send-gate";
+import { uncharged } from "./pro-uncharged";
 
-export type ProAccount = { id: string; plan: string; stripeSubscriptionId: string | null; proUntil: Date | null };
+export type ProAccount = {
+  id: string;
+  plan: string;
+  stripeSubscriptionId: string | null;
+  stripeCustomerId?: string | null;
+  proUntil: Date | null;
+};
 
 const EXPOSE = "WWW-Authenticate, PAYMENT-REQUIRED, PAYMENT-RESPONSE, X-Payment-Status";
 const MIN_RESOLVE_MS = 3_000;
@@ -75,6 +80,9 @@ export type ProCoreDeps = {
   settlePayment?: typeof settlePayment;
   sleep?: (ms: number) => Promise<void>;
   clockMs?: () => number;
+  loadAccount: (accountId: string) => Promise<ProAccount | null>;
+  stripeLivingCheck: SendGateReaders["stripeLivingCheck"];
+  expireStripeCheckouts: (customerId: string) => Promise<void>;
 };
 
 /** 時計だけを持つ形。鍵なし Pro も同じ答えを使う。 */
@@ -87,7 +95,16 @@ type Ctx = {
   now: () => number;
   req: ReturnType<typeof paymentRequirements>;
   merge: MergeOptions;
+  claimAttempts?: number;
 };
+
+function sendReaders(deps: ProCoreDeps): SendGateReaders {
+  return {
+    loadAccount: deps.loadAccount,
+    expireStripeCheckouts: deps.expireStripeCheckouts,
+    stripeLivingCheck: deps.stripeLivingCheck,
+  };
+}
 
 function msLeft(c: Ctx): number {
   return PRO_USDC_DEADLINE_MS - (c.now() - c.started);
@@ -297,9 +314,15 @@ function payment402(c: Ctx, error?: string): NextResponse {
   return json(body, 402, { "Access-Control-Expose-Headers": EXPOSE, "PAYMENT-REQUIRED": b64json(body) });
 }
 
-async function refuse402(c: Ctx, reason: string, detail: string | null = nextStepFor(reason)): Promise<NextResponse> {
-  const res = payment402(c, reason);
-  return attachChargedFalse(res, c.request, detail);
+async function refuse402(
+  c: Ctx,
+  reason: string,
+  detail: string | null = nextStepFor(reason),
+  intake?: ReturnType<typeof intakeOf>,
+): Promise<NextResponse> {
+  const res = await attachChargedFalse(payment402(c, reason), c.request, detail);
+  if (intake) return withUncharged(c, intake.key, intake, res);
+  return res;
 }
 
 async function attachChargedFalse(res: Response, request: Request, detail: string | null = null): Promise<NextResponse> {
@@ -315,38 +338,61 @@ async function attachChargedFalse(res: Response, request: Request, detail: strin
   return NextResponse.json(merged, { status: res.status, headers });
 }
 
-function compedPro(account: ProAccount): boolean {
-  return account.plan === "pro" && !account.stripeSubscriptionId && !account.proUntil;
+/** 試験と先読み: 要求の始めに読んだ口座でカード側だけを見る（設計 E）。 */
+export async function proStripeExpireAndGate(
+  request: NextRequest,
+  account: ProAccount,
+  deps: Pick<ProCoreDeps, "stripeLivingCheck" | "expireStripeCheckouts">,
+): Promise<NextResponse | null> {
+  return preflightCardRefusal({
+    request,
+    account,
+    readers: {
+      loadAccount: async () => account,
+      expireStripeCheckouts: deps.expireStripeCheckouts,
+      stripeLivingCheck: deps.stripeLivingCheck,
+    },
+    json,
+    attachChargedFalse: (res, detail) => attachChargedFalse(res, request, detail),
+  });
 }
 
-function refuseStripePro(c: Ctx): Promise<NextResponse> {
-  return attachChargedFalse(
-    json({ error: "stripe_subscription_active", detail: STRIPE_PRO_ACTIVE_DETAIL }, 409),
-    c.request,
+async function stripeProGate(c: Ctx): Promise<NextResponse | null> {
+  return preflightCardRefusal({
+    request: c.request,
+    account: c.deps.account,
+    readers: sendReaders(c.deps),
+    json,
+    attachChargedFalse: (res, detail) => attachChargedFalse(res, c.request, detail),
+  });
+}
+
+function jsonUnknown(): NextResponse {
+  return json(
+    { error: "temporarily_unavailable", charged: "unknown", detail: SAME_PRO_SIGNATURE_DETAIL },
+    503,
+    { "Retry-After": "2" },
   );
 }
 
-/** from and nonce only. Does not verify or settle. A header that does not name an authorization is null, so a new payment still gets 409. */
-function authorizationIdentity(header: string): { from: string; nonce: string } | null {
-  let parsed: unknown;
-  try {
-    parsed = JSON.parse(Buffer.from(header, "base64").toString("utf8"));
-  } catch {
-    return null;
-  }
-  const auth = (parsed as { payload?: { authorization?: { from?: unknown; nonce?: unknown } } } | null)?.payload
-    ?.authorization;
-  if (!auth || typeof auth.from !== "string" || typeof auth.nonce !== "string") return null;
-  if (!/^0x[0-9a-fA-F]{40}$/.test(auth.from) || !/^0x[0-9a-fA-F]{64}$/.test(auth.nonce)) return null;
-  return { from: auth.from, nonce: auth.nonce };
+async function withUncharged(
+  c: Ctx,
+  key: AuthorizationKey,
+  intake: ReturnType<typeof intakeOf>,
+  res: NextResponse,
+): Promise<NextResponse> {
+  return uncharged({
+    store: c.deps.store,
+    key,
+    response: res,
+    jsonUnknown: () => jsonUnknown(),
+    continueRow: (row) => continueRow(c, intake, row),
+  });
 }
 
-async function existingProAuthorization(c: Ctx, header: string): Promise<PaymentRow | null> {
-  const auth = authorizationIdentity(header);
-  if (!auth) return null;
-  const row = await c.deps.store.get(authorizationKey(PRO_USDC_NETWORK, auth));
-  if (!row || row.product !== "pro_usdc") return null;
-  return row;
+/** Stripe を読む間に、同じ署名の別の要求が送った・送ったかもしれない・終えた行。まだ誰も送っていない行は含めない。 */
+export function rowMovedOn(row: PaymentRow | null): row is PaymentRow {
+  return !!row && (["settled", "failed", "pending"].includes(row.state) || (row.state === "settling" && (row.leaseActive || row.settleCalls > 0)));
 }
 
 function grantedBody(input: { periodEnd: string | null; extended: boolean; tx: string; plan?: string }) {
@@ -397,9 +443,8 @@ export async function handleProUsdcUnsigned(c: Ctx): Promise<NextResponse> {
   if (swept) return answerGrant(c, swept);
   const held = await answerGate(c, decision);
   if (held) return held;
-  if (account.plan === "scale") return attachChargedFalse(json({ error: "already_on_plan", plan: "scale" }, 409), c.request);
-  if (compedPro(account)) return attachChargedFalse(json({ error: "already_on_plan", plan: "pro" }, 409), c.request);
-  if (usdcBlockedByStripePro(account)) return refuseStripePro(c);
+  const stripeGate = await stripeProGate(c);
+  if (stripeGate) return stripeGate;
   return payment402(c);
 }
 
@@ -549,6 +594,10 @@ async function continueRow(c: Ctx, intake: ReturnType<typeof intakeOf>, row: Pay
 
 async function claimAndSettle(c: Ctx, intake: ReturnType<typeof intakeOf>): Promise<NextResponse> {
   const { store } = c.deps;
+  c.claimAttempts = (c.claimAttempts ?? 0) + 1;
+  if (c.claimAttempts > 2) {
+    return withUncharged(c, intake.key, intake, jsonUnknown());
+  }
   const token = randomUUID();
   let claimed: Awaited<ReturnType<PaymentStore["claim"]>> = null;
   try {
@@ -565,14 +614,42 @@ async function claimAndSettle(c: Ctx, intake: ReturnType<typeof intakeOf>): Prom
       return answerReleasedPastValidity(c, intake.key);
     }
     if (row) return continueRow(c, intake, row);
-    return json({ error: "temporarily_unavailable", charged: false }, 503, { "Retry-After": "2" });
+    return withUncharged(
+      c,
+      intake.key,
+      intake,
+      await attachChargedFalse(json({ error: "temporarily_unavailable" }, 503, { "Retry-After": "2" }), c.request),
+    );
   }
   const yielded = await yieldToRivalPayment(store, intake.key, c.deps.account.id, token, c.now() - c.started);
   if (yielded) return yielded;
+  const gateBlock = await openSendGate({
+    request: c.request,
+    store,
+    key: intake.key,
+    token,
+    accountId: c.deps.account.id,
+    started: c.started,
+    now: c.now,
+    readers: sendReaders(c.deps),
+    json,
+    attachChargedFalse: (res, detail) => attachChargedFalse(res, c.request, detail),
+    answerRow: async () => {
+      const row = await store.get(intake.key);
+      if (row) return continueRow(c, intake, row);
+      return json({ error: "temporarily_unavailable", charged: "unknown" }, 503, { "Retry-After": "2" });
+    },
+  });
+  if (gateBlock) return withUncharged(c, intake.key, intake, gateBlock);
   if (!(await store.markSending(intake.key, token))) {
     const row = await store.get(intake.key);
     if (row) return continueRow(c, intake, row);
-    return json({ error: "temporarily_unavailable", charged: false }, 503, { "Retry-After": "2" });
+    return withUncharged(
+      c,
+      intake.key,
+      intake,
+      await attachChargedFalse(json({ error: "temporarily_unavailable" }, 503, { "Retry-After": "2" }), c.request),
+    );
   }
   const resourceUrl = `${c.request.nextUrl.origin}${PRO_USDC_PATH}`;
   const outcome = await (c.deps.settlePayment ?? settlePayment)(intake.payment, resourceUrl, fetch, c.req, c.merge);
@@ -583,6 +660,7 @@ async function claimAndSettle(c: Ctx, intake: ReturnType<typeof intakeOf>): Prom
       c,
       signal.reason,
       nextStepAfterSettleRefusal(signal.reason, Number(intake.auth.validBefore), Math.floor(c.now() / 1000), true),
+      intake,
     );
   }
   if (signal.kind === "unknown") {
@@ -630,11 +708,6 @@ async function answerNewSignature(c: Ctx, intake: ReturnType<typeof intakeOf>, u
 }
 
 export async function handleProUsdcSigned(c: Ctx, header: string): Promise<NextResponse> {
-  // 409 refuses a new payment only. A row for this authorization is granted or confirmed, including after a Stripe id appears.
-  if (usdcBlockedByStripePro(c.deps.account)) {
-    const existing = await existingProAuthorization(c, header);
-    if (!existing) return refuseStripePro(c);
-  }
   const { account } = c.deps;
   const nowSec = Math.floor(c.now() / 1000);
   let payment: BasePaymentPayload;
@@ -654,15 +727,34 @@ export async function handleProUsdcSigned(c: Ctx, header: string): Promise<NextR
   const clock = paymentClockRefusal(payment, nowSec, PLAN_MIN_VALIDITY_SEC);
   const blocked = await answerNewSignature(c, intake, clock === null);
   if (blocked) return blocked;
-  if (clock) return refuse402(c, clock);
-  if (intake.auth.validBefore && Number(intake.auth.validBefore) > nowSec + PRO_USDC_MAX_VALID_BEFORE_AHEAD_SEC)
-    return refuse402(c, "valid_before_too_late");
-  if (Number(intake.auth.validBefore) - Math.max(Number(intake.auth.validAfter), nowSec) > PRO_USDC_MAX_WINDOW_SEC)
-    return refuse402(c, "authorization_window_too_long");
-  if (account.plan === "scale") return attachChargedFalse(json({ error: "already_on_plan", plan: "scale" }, 409), c.request);
-  if (compedPro(account)) return attachChargedFalse(json({ error: "already_on_plan", plan: "pro" }, 409), c.request);
+  if (clock) return refuse402(c, clock, nextStepFor(clock), intake);
+  if (intake.auth.validBefore && Number(intake.auth.validBefore) > nowSec + PRO_USDC_MAX_VALID_BEFORE_AHEAD_SEC) {
+    return refuse402(c, "valid_before_too_late", null, intake);
+  }
+  if (Number(intake.auth.validBefore) - Math.max(Number(intake.auth.validAfter), nowSec) > PRO_USDC_MAX_WINDOW_SEC) {
+    return refuse402(c, "authorization_window_too_long", null, intake);
+  }
+  const settleGate = await preflightCardRefusal({
+    request: c.request,
+    account: c.deps.account,
+    readers: sendReaders(c.deps),
+    json,
+    attachChargedFalse: (res, detail) => attachChargedFalse(res, c.request, detail),
+  });
+  if (settleGate) {
+    const raced = await c.deps.store.get(intake.key);
+    if (raced) return continueRow(c, intake, raced);
+    return withUncharged(c, intake.key, intake, settleGate);
+  }
   const cdpReady = (c.deps.cdpConfigured ?? cdpConfigured)();
-  if (!cdpReady) return json({ error: "facilitator_unconfigured", charged: false }, 503);
+  if (!cdpReady) {
+    return withUncharged(
+      c,
+      intake.key,
+      intake,
+      await attachChargedFalse(json({ error: "facilitator_unconfigured" }, 503), c.request),
+    );
+  }
   const resourceUrl = `${c.request.nextUrl.origin}${PRO_USDC_PATH}`;
   try {
     const verified = await (c.deps.verifyPayment ?? verifyPayment)(payment, resourceUrl, fetch, c.req, c.merge);
@@ -670,16 +762,24 @@ export async function handleProUsdcSigned(c: Ctx, header: string): Promise<NextR
       const row = await c.deps.store.get(intake.key);
       if (row) return continueRow(c, intake, row);
       if (nonceWasUsed(verified.invalidReason)) return usedBeforeRecorded();
-      return refuse402(c, verified.invalidReason ?? "payment_invalid");
+      return refuse402(c, verified.invalidReason ?? "payment_invalid", nextStepFor(verified.invalidReason ?? "payment_invalid"), intake);
     }
   } catch {
-    return attachChargedFalse(
-      json({ error: "facilitator_unavailable" }, 502),
-      c.request,
-      facilitatorUnavailableDetail(PLAN_MIN_VALIDITY_SEC),
+    return withUncharged(
+      c,
+      intake.key,
+      intake,
+      json({ error: "facilitator_unavailable", charged: "unknown", detail: SAME_PRO_SIGNATURE_DETAIL }, 502, { "Retry-After": "2" }),
     );
   }
-  if (c.now() - c.started > PRO_USDC_SETTLE_START_BY_MS) return json({ error: "too_slow_retry", charged: false }, 503, { "Retry-After": "1" });
+  if (c.now() - c.started > PRO_USDC_SETTLE_START_BY_MS) {
+    return withUncharged(
+      c,
+      intake.key,
+      intake,
+      json({ error: "too_slow_retry", charged: "unknown" }, 503, { "Retry-After": "1" }),
+    );
+  }
   const inserted = await c.deps.store.insertReceived(intake.fresh).catch(() => false);
   if (!inserted) {
     const row = await c.deps.store.get(intake.key);

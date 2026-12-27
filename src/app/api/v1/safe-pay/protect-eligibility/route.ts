@@ -81,6 +81,12 @@ export async function POST(request: NextRequest) {
     );
   } catch (error) {
     logServerErrorSafe("safe-pay.protect-eligibility", error);
+    if (error instanceof Error && error.message === "manual_list_unavailable") {
+      return Response.json(
+        { code: "E_UNAVAILABLE", message: "This check cannot be answered right now. Try again in a minute." },
+        { status: 503, headers: { "Cache-Control": "no-store" } },
+      );
+    }
     return Response.json(
       { code: "E_INTERNAL", message: "Protect eligibility check failed." },
       { status: 500, headers: { "Cache-Control": "no-store" } },

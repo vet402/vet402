@@ -8,6 +8,7 @@ import {
   x402Endpoints,
   x402L1Purchases,
 } from "@/lib/db/schema";
+import { asyncResultDeliveredPredicate } from "@/lib/observatory/delivery";
 import { listingExistedInWindow } from "@/lib/price-reference/bucket-membership";
 import { buildBucketAggregate } from "@/lib/price-reference/aggregate";
 import {
@@ -122,6 +123,7 @@ export async function loadBucketAggregate(
         status: x402L1Purchases.status,
         httpStatusPaid: x402L1Purchases.httpStatusPaid,
         payloadNonEmpty: x402L1Purchases.payloadNonEmpty,
+        asyncResultDelivered: sql<boolean | null>`${sql.raw(asyncResultDeliveredPredicate("x402_l1_purchases"))}`,
         amountUnits: x402L1Purchases.amountUnits,
         network: x402L1Purchases.network,
         asset: x402L1Purchases.asset,
@@ -137,7 +139,7 @@ export async function loadBucketAggregate(
         ),
       );
     purchaseRows = rawPurchases.filter(
-      (r): r is RawPurchaseSnapshotRow =>
+      (r): r is RawPurchaseSnapshotRow & { asyncResultDelivered: boolean | null } =>
         r.amountUnits != null &&
         r.network != null &&
         r.asset != null &&

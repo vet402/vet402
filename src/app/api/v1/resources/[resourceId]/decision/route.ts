@@ -6,11 +6,16 @@ import { DECISION_KEYLESS_LIMIT, DECISION_KEYLESS_WINDOW_MS, keylessDecisionPerM
 import { keylessDecisionNextStep } from "@/lib/api/next-step";
 import { isDecisionKeylessReadEnabled } from "@/lib/config/env";
 import { getIdempotentResponse, idempotencyKeyHash, saveIdempotentResponse } from "@/lib/api/idempotency";
-import { lookupManualList } from "@/lib/db/customer-lists";
+import {
+  ManualListLookupSession,
+  decidePayeeWithManualList,
+  decidePayerWithManualList,
+  sellerWalletsForManualList,
+} from "@/lib/decision/manual-list-enforce";
 import { decide, presentDecision, type DecisionResult } from "@/lib/decision/decide";
 import type { SellerFacts } from "@/lib/decision/types";
 import { getVerdictAlternativesIndexCached } from "@/lib/alternatives/cache";
-import { settledVerdictAlternativesOf, wantsVerdictAlternatives } from "@/lib/alternatives/pick";
+import { settledVerdictAlternativePicksOf, walletByAlternativeKey, wantsVerdictAlternatives } from "@/lib/alternatives/pick";
 import { ALTERNATIVE_CONFIRM_BUDGET_MS, productionAlternativeGate } from "@/lib/alternatives/confirm";
 import { getDb } from "@/lib/db/client";
 import { evaluateCallerPolicy, parseCallerPolicy, type CallerPolicyInput } from "@/lib/decision/caller-policy";
@@ -31,6 +36,9 @@ import { exportDisallowedMethodHandlers, headFromGet } from "@/lib/api/method-no
 import { keylessDailyHttpGate } from "@/lib/keyless-daily/gate";
 import { OVERAGE_ROUTE_RESOURCE_DECISION, keylessDailyEnabled, overagePriceAtomic } from "@/lib/keyless-daily/config";
 import { isPaymentAuthorization } from "@/lib/keyless-daily/usage";
+import { mcpDeps } from "@/lib/mcp/deps";
+import { filterListedAlternatives } from "@/lib/api/check-seller-manual-list";
+import type { CheckSellerDeps } from "@/lib/mcp/check-seller-deps";
 
 export { DECISION_KEYLESS_LIMIT };
 
@@ -77,6 +85,8 @@ const IDEMPOTENCY_TTL_MS = 10 * 60_000;
 /**
  * 冪等の材料。network は名乗ったときだけ足す。省略の再送は、network を材料に入れる前に
  * 保存したハッシュのまま 10 分間ヒットする（デプロイを跨いでも二重に枠を使わない）。
+ * allow_without_l1 と caller_dialect も同じく、渡したときだけ名前つきで足す。
+ * 材料に入れない引数: include_score（配る直前に当てる）と url（404 の本文だけに使い、404 は保存しない）。
  */
 export function decisionIdempotencyParts(input: {
   apiKeyId: string;
@@ -85,6 +95,9 @@ export function decisionIdempotencyParts(input: {
   payerId: string | null;
   callerPolicy: CallerPolicyInput | null;
   namedNetwork: string | null;
+  /** 判定を変える引数。既定（false・省略）は材料に足さない。 */
+  allowWithoutL1?: boolean;
+  callerDialect?: string | null;
   idemKey: string;
 }): string[] {
   const parts = [
@@ -95,6 +108,8 @@ export function decisionIdempotencyParts(input: {
     input.callerPolicy ? JSON.stringify(input.callerPolicy) : "-",
   ];
   if (input.namedNetwork) parts.push(input.namedNetwork);
+  if (input.allowWithoutL1) parts.push("allow_without_l1=true");
+  if (input.callerDialect) parts.push(`caller_dialect=${input.callerDialect}`);
   parts.push(input.idemKey.slice(0, 128));
   return parts;
 }
@@ -137,7 +152,10 @@ async function admit(request: NextRequest): Promise<{ ok: true; caller: Caller }
     return { ok: true, caller: { kind: "keyless", headers: gate.headers, bucketKey: gate.bucketKey } };
   }
   const auth = await authorizeApiRequest(request, 1);
-  if (!auth.ok) return { ok: false, error: auth.error };
+  if (!auth.ok) {
+    auth.error.headers.set("Cache-Control", "private, no-store");
+    return { ok: false, error: auth.error };
+  }
   return { ok: true, caller: { kind: "keyed", ctx: auth.ctx } };
 }
 
@@ -146,9 +164,12 @@ function refund(caller: Caller): void {
   else void refundIpRateLimit(caller.bucketKey);
 }
 
-/** 判定応答の Cache-Control は従来どおり付けない（鍵ありと同じ）。枠のヘッダだけ経路ごとに変える。 */
+/** 鍵ありの答えは持ち主の名簿を含むので、共有キャッシュに置かせない。鍵なしの判定応答には Cache-Control を付けない。 */
 function finish(caller: Caller, res: NextResponse): NextResponse {
-  if (caller.kind === "keyed") return withRateLimitHeaders(res, caller.ctx.rateLimit);
+  if (caller.kind === "keyed") {
+    res.headers.set("Cache-Control", "private, no-store");
+    return withRateLimitHeaders(res, caller.ctx.rateLimit);
+  }
   for (const [k, v] of Object.entries(caller.headers)) res.headers.set(k, v);
   return res;
 }
@@ -257,6 +278,8 @@ async function executeResourceDecisionGet(
   opts: { preview?: boolean; deferUsage?: (record: () => void) => void } = {},
 ): Promise<NextResponse> {
   const apiKeyId = caller.kind === "keyed" ? caller.ctx.apiKeyId : undefined;
+  const manualListSession = new ManualListLookupSession();
+  const manualListDeps: CheckSellerDeps = { ...mcpDeps(), apiKeyId, manualListSession };
 
   const { resourceId } = await context.params;
   if (!SHA256_HEX_RE.test(resourceId)) return fail(caller, 400, "invalid_resource_id");
@@ -292,7 +315,7 @@ async function executeResourceDecisionGet(
       try {
         const facts = result.facts as SellerFacts | undefined;
         const index = await getVerdictAlternativesIndexCached(getDb());
-        alternatives = await settledVerdictAlternativesOf(
+        const picks = await settledVerdictAlternativePicksOf(
           {
             recommendation: result.recommendation,
             observatoryId: result.subject?.observatory_id ?? null,
@@ -303,6 +326,15 @@ async function executeResourceDecisionGet(
           productionAlternativeGate,
           ALTERNATIVE_CONFIRM_BUDGET_MS,
         );
+        alternatives = picks.map((pick) => pick.alternative);
+        const walletsByKey = walletByAlternativeKey(picks);
+        if (alternatives.length > 0) {
+          await manualListSession.ensurePolicies(
+            apiKeyId,
+            [...new Set(walletsByKey.values())],
+          );
+        }
+        alternatives = await filterListedAlternatives(manualListDeps, alternatives, walletsByKey, manualListSession);
       } catch (error) {
         logServerErrorSafe("decision.alternatives", error);
         alternatives = [];
@@ -325,48 +357,50 @@ async function executeResourceDecisionGet(
   if (!networkParsed.ok) return fail(caller, 400, "invalid_network");
 
   const idemKey = request.headers.get("idempotency-key");
+  const idemParts = { resourceId, role: roleRaw, payerId, callerPolicy, allowWithoutL1, callerDialect: dialectRaw };
+  /**
+   * 保存した判定が、いまの名簿（自分の名簿と運営の全体の名簿）でも同じ扱いか。判定の本線と同じ受取先・支払元を見る。
+   * 違えば再送せず計算し直す。名簿か出品を読めなければ投げる（呼び出し側が 503 にする）。
+   */
+  const savedMatchesManualLists = async (saved: DecisionResult): Promise<boolean> => {
+    const loaded = await getResourceWithNetwork(resourceId, networkParsed.pickOpts);
+    if (!loaded) return false;
+    const wallets = sellerWalletsForManualList(loaded.ref, saved);
+    const payerWallet = payerId ? (parsePartyId(payerId)?.address ?? null) : null;
+    if (payerWallet) wallets.push(payerWallet);
+    const listed = await manualListSession.isSellerBlacklisted(apiKeyId, wallets);
+    return listed === saved.reason_codes.includes("operator_blacklist");
+  };
   const idemHash =
     idemKey && apiKeyId
       ? idempotencyKeyHash(
           decisionIdempotencyParts({
+            ...idemParts,
             apiKeyId,
-            resourceId,
-            role: roleRaw,
-            payerId,
-            callerPolicy,
             namedNetwork: networkParsed.pickOpts.network ?? null,
             idemKey,
           }),
         )
       : null;
+  let replaceSaved = false;
   if (idemHash && apiKeyId && idemKey) {
-    const saved = await getIdempotentResponse(idemHash);
-    if (saved !== null) {
-      refund(caller);
-      const res = finish(caller, await jsonDecision(saved as DecisionResult));
-      res.headers.set("Idempotent-Replay", "true");
-      return res;
-    }
-    const named = networkParsed.pickOpts.network ?? null;
-    if (named) {
-      const legacyHash = idempotencyKeyHash(
-        decisionIdempotencyParts({
-          apiKeyId,
-          resourceId,
-          role: roleRaw,
-          payerId,
-          callerPolicy,
-          namedNetwork: null,
-          idemKey,
-        }),
-      );
-      const legacy = await getIdempotentResponse(legacyHash);
-      if (legacy !== null && (await savedPrimaryMatchesNamedNetwork(legacy, named))) {
+    try {
+      const named = networkParsed.pickOpts.network ?? null;
+      let saved = await getIdempotentResponse(idemHash);
+      if (saved === null && named) {
+        const legacy = await getIdempotentResponse(idempotencyKeyHash(decisionIdempotencyParts({ ...idemParts, apiKeyId, namedNetwork: null, idemKey })));
+        if (legacy !== null && (await savedPrimaryMatchesNamedNetwork(legacy, named))) saved = legacy;
+      }
+      if (saved !== null && (await savedMatchesManualLists(saved as DecisionResult))) {
+        const res = finish(caller, await jsonDecision(saved as DecisionResult));
         refund(caller);
-        const res = finish(caller, await jsonDecision(legacy as DecisionResult));
         res.headers.set("Idempotent-Replay", "true");
         return res;
       }
+      replaceSaved = saved !== null;
+    } catch (error) {
+      logServerErrorSafe("decision.replay", error);
+      return fail(caller, 503, "decision_unavailable");
     }
   }
 
@@ -396,10 +430,12 @@ async function executeResourceDecisionGet(
     }
     // 顧客の WL/BL は私的ポリシー（§13）。判定に効かせるが facts には混ぜない。
     const ref = loaded.ref;
-    const listSubject = roleRaw === "payer" ? ref.payee_id ? parsePartyId(ref.payee_id)?.address ?? null : null : parsePartyId(payerId!)?.address ?? null;
-    const list = await lookupManualList(apiKeyId, listSubject && listSubject.startsWith("0x") ? listSubject : null);
-    const operatorBlacklist = list === "blacklist";
-
+    const listSubject =
+      roleRaw === "payer"
+        ? ref.payee_id
+          ? (parsePartyId(ref.payee_id)?.address ?? null)
+          : null
+        : (parsePartyId(payerId!)?.address ?? null);
     // 2026-09-29 監査 5 周目: 問い合わせは呼び手 × endpoint × UTC 日で 1 回だけ数える。6 周目: 数えるのは鍵ありの
     // 呼び手だけ・別サイトから（Sec-Fetch-Site: cross-site）と売り手頁の自動の呼び出しは数えない（lookup-caller.ts）。
     // 独立レビュー（中）: 数える単位は鍵ではなく鍵の持ち主（1 人が 10 本まで鍵を持てる）。
@@ -410,21 +446,38 @@ async function executeResourceDecisionGet(
     // 鍵ありは従来どおり（skipScore を渡さない）。
     const result =
       roleRaw === "payer"
-        ? await decide({
-            role: "payer",
-            observatoryId: ref.observatory_id,
-            callerDialect: dialectRaw ?? undefined,
-            allowWithoutL1,
-            operatorBlacklist,
-            callerMaterial,
-            ...(caller.kind === "keyless" ? { skipScore: true } : {}),
-          })
-        : await decide({ role: "payee", observatoryId: ref.observatory_id, payerId: payerId!, operatorBlacklist, callerMaterial });
+        ? await decidePayerWithManualList(
+            decide,
+            {
+              role: "payer",
+              observatoryId: ref.observatory_id,
+              callerDialect: dialectRaw ?? undefined,
+              allowWithoutL1,
+              callerMaterial,
+              ...(caller.kind === "keyless" ? { skipScore: true } : {}),
+            },
+            { apiKeyId, resource: ref, session: manualListSession },
+          )
+        : await decidePayeeWithManualList(
+            decide,
+            {
+              role: "payee",
+              observatoryId: ref.observatory_id,
+              payerId: payerId!,
+              callerMaterial,
+            },
+            {
+              apiKeyId,
+              payerWallet: listSubject && listSubject.startsWith("0x") ? listSubject : null,
+              resource: ref,
+              session: manualListSession,
+            },
+          );
     if (!result) return fail(caller, 404, "not_found");
     // 2026-09-02: §12 の SLO（p95 < 200ms・キャッシュヒット）はサーバ内時間で測る。東京からの
     // 壁時計（0.44–0.77s）では往復が混ざるので、計算時間を Server-Timing で返す。
     // 成功応答だけ保存する（404/503 は再送で再計算してよい——直った可能性がある）。
-    if (idemHash && !opts.preview) await saveIdempotentResponse(idemHash, result, IDEMPOTENCY_TTL_MS);
+    if (idemHash && !opts.preview) await saveIdempotentResponse(idemHash, result, IDEMPOTENCY_TTL_MS, replaceSaved);
     // 2026-10-07 / 10-11: 鍵なしの呼び出しを、決まった client の名前に寄せて日別の件数で数える（応答の後・失敗しても
     // 応答は変わらない）。2026-11-26: network が分かるときだけ client_usage_daily_network にも足す。調べた URL やクエリは保存しない。
     // 2026-10-26: 鍵ありだけ、api_usage の課金を変えず、decision_usage_daily に鍵・日・チェーンで足す。

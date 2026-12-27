@@ -45,10 +45,11 @@ import { APPROVE_GET_PER_MIN, APPROVE_REQUEST_PER_MIN } from "@/lib/approve/rate
 import { CHECK_GITHUB_REPO_PER_MIN } from "@/lib/mcp/check-github-repo";
 import { SERVER_INSTRUCTIONS } from "@/lib/mcp/text";
 import { MCP_SERVER_INFO } from "@/lib/mcp/server-info";
-import { keylessDailyMcpGate, requestHasValidApiKey, resolveValidApiKeyId } from "@/lib/keyless-daily/gate";
+import { ManualListLookupSession } from "@/lib/decision/manual-list-enforce";
+import { keylessDailyMcpGate, resolveCallerKey, resolveValidApiKeyId } from "@/lib/keyless-daily/gate";
 import { scheduleFunnelEvent } from "@/lib/kpi/funnel-events";
 import { recordKeyedClientUsageAfterAuth } from "@/lib/api/client-usage-keyed";
-import { keyedRequestResult } from "@/lib/api/keyed-request";
+import { keyedRequestResult, markKeyedRequest } from "@/lib/api/keyed-request";
 import { keylessDailyEnabled } from "@/lib/keyless-daily/config";
 
 export { MCP_SERVER_INFO };
@@ -266,8 +267,22 @@ async function handlePost(request: NextRequest): Promise<Response> {
     if (!more.ok) return rateLimitedOrUnavailable(more.response, id, tool, extra.bucket);
   }
 
+  const knownKey = keyedRequestResult(request);
+  let apiKeyId: string | undefined;
+  let keyStoreUnread = false;
+  if (typeof tool === "string") {
+    if (knownKey === undefined) {
+      const callerKey = await resolveCallerKey(request);
+      apiKeyId = callerKey.apiKeyId ?? undefined;
+      keyStoreUnread = callerKey.storeUnread;
+      markKeyedRequest(request, apiKeyId ?? null);
+    } else {
+      apiKeyId = knownKey ?? undefined;
+    }
+  }
+
   if (typeof tool === "string" && keylessDailyEnabled()) {
-    const dailyBlocked = await keylessDailyMcpGate(request, tool, { hasValidKey: await requestHasValidApiKey(request) });
+    const dailyBlocked = await keylessDailyMcpGate(request, tool, { hasValidKey: apiKeyId !== undefined });
     if (dailyBlocked) {
       const headers: Record<string, string> = {};
       for (const [k, v] of Object.entries(gate.headers)) headers[k] = v;
@@ -281,6 +296,11 @@ async function handlePost(request: NextRequest): Promise<Response> {
   const state: McpRequestState = { unavailable: false };
   const deps = {
     ...mcpDeps(),
+    apiKeyId: apiKeyId ?? undefined,
+    // 鍵の表が読めない時は、その鍵の名簿を見ていない。受取先が誰かの名簿に載っていれば答えない。
+    manualListSession: new ManualListLookupSession(
+      keyStoreUnread ? () => Promise.reject(new Error("manual_list_unavailable")) : undefined,
+    ),
     // 利用者が接続の URL で下げた承認の上限（J2 #8）。下げるだけで、5 USDC より上には上がらない。
     approvalUserCap: userApprovalCapFromUrl(request.url),
     captureUsageNetwork: (network: string) => {

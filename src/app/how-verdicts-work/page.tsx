@@ -208,8 +208,10 @@ export default async function HowVerdictsWorkPage() {
                   <th scope="col">ALLOW</th>
                   <th scope="col">WARN</th>
                   <th scope="col">BLOCK</th>
-                  <th scope="col">No record</th>
+                  <th scope="col">No record (Base)</th>
+                  <th scope="col">No record (Solana)</th>
                   <th scope="col">Unreadable</th>
+                  <th scope="col">Terms mismatch</th>
                 </tr>
               </thead>
               <tbody>
@@ -219,8 +221,10 @@ export default async function HowVerdictsWorkPage() {
                     <td>{row.allow}</td>
                     <td>{row.warn}</td>
                     <td>{row.block}</td>
-                    <td>{row.unlisted}</td>
+                    <td>{row.unlistedBase}</td>
+                    <td>{row.unlistedSolana}</td>
                     <td>{row.unreadable}</td>
+                    <td>{row.termsMismatch}</td>
                   </tr>
                 ))}
               </tbody>
@@ -244,12 +248,12 @@ export default async function HowVerdictsWorkPage() {
 
           <h2 className="sec-head">Which delivered share to read first</h2>
           <p className="doc-p">
-            The home page and{" "}
             <Link href="/observatory/state" className="doc-link">
               /observatory/state
             </Link>{" "}
-            show three delivered shares from <code>l1Rates</code> on{" "}
-            <code>GET /api/v1/observatory/state</code>. They share one numerator, <code>l1.delivered</code>. Read{" "}
+            shows three delivered shares from <code>l1Rates</code> on{" "}
+            <code>GET /api/v1/observatory/state</code>. They share one numerator, <code>l1.delivered</code>. The home
+            page shows <code>l1.delivered</code> over <code>l1.settled</code> instead. Of the three, read{" "}
             <strong>{wideShare.heading}</strong> first. Its denominator keeps held attempts and attempts awaiting an
             on-chain re-read, and takes out settled rows whose result vet402 did not see. Read{" "}
             <strong>{finalShare.heading}</strong> second. That denominator also takes out held attempts and attempts

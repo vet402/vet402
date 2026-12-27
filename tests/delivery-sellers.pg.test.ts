@@ -109,7 +109,7 @@ if (!TEST_DB) {
 
     const arcUrl = "https://feed-arc.example/api";
     const arcId = await mkEp(arcUrl, { source: CIRCLE_DISCOVERY_SOURCE, network: "eip155:5042", quality: 5 });
-    await mkPurchase(arcId, { status: "settled", http: 200, payload: true, at: daysAgo(3) });
+    await mkPurchase(arcId, { status: "settled", http: 200, payload: true, at: daysAgo(3), network: "eip155:5042" });
 
     const baseCircleUrl = "https://feed-base-circle.example/api";
     const baseCircleId = await mkEp(baseCircleUrl, { source: CIRCLE_DISCOVERY_SOURCE, network: "eip155:8453" });
@@ -227,15 +227,18 @@ if (!TEST_DB) {
     });
     assert.ok(stellarFiltered.rows.some((r) => r.url === stellarLaneUrl), "?network=stellar:pubnet matches purchase chain");
     const stellarRow = stellarFiltered.rows.find((r) => r.url === stellarLaneUrl)!;
-    assert.equal(stellarRow.network, "eip155:8453", "row network stays catalog");
-    assert.equal(stellarRow.last_delivered_network_30d, "stellar:pubnet", "the paid chain is stated next to the transaction");
+    assert.equal(stellarRow.network, "stellar:pubnet", "row network is the chain vet402 paid on");
+    assert.equal(stellarRow.last_delivered_network_30d, "stellar:pubnet", "last_delivered matches that purchase");
     const baseFiltered = await readDeliverySellersFeed(db, {
       network: "eip155:8453",
       minDelivered: null,
       listedIn: null,
       cursor: null,
     });
-    assert.ok(baseFiltered.rows.some((r) => r.url === stellarLaneUrl), "?network=eip155:8453 matches catalog network");
+    assert.ok(
+      !baseFiltered.rows.some((r) => r.url === stellarLaneUrl),
+      "listing on Base with only Stellar purchases has no Base-paid row",
+    );
 
     await db.execute(sql`TRUNCATE x402_endpoints, x402_l1_purchases`);
     const t0 = performance.now();

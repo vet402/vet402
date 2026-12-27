@@ -1,3 +1,4 @@
+import { KEYLESS_DECISION_PER_MINUTE } from "./keyless-copy.js";
 import { SpendGuard } from "./spend-guard.js";
 import { clientIdentityHeaders } from "./user-agent.js";
 import { hostFromUrl, primaryReasonCode, recordVet402SpanAttributes } from "./vet402-otel.js";
@@ -18,8 +19,10 @@ export { findAndPay, createFindAndPaySignatureStore, DEFAULT_FIND_AND_PAY_MAX_CA
 export { quoteFindAndBuy, buyFindAndBuy, createFindBuyQuoteStore, createSessionSpendReserve, resolveMaxPerTxUsd, shouldTryNextFindBuyCandidate, } from "./find-and-buy.js";
 export { createFilePaymentJournal } from "./file-payment-journal.js";
 export { createFileSpendLedger } from "./file-spend-ledger.js";
-export { SpendLedgerRefusal, APPROVAL_HOLD_TTL_MS, LEDGER_VERSION, ledgerRawTextImpliesRulesSeen, spendRulesAreActive, ledgerInfraShouldBlockWhenRulesOptional, classifyLedgerPeekWhenRulesOptional, ledgerTestnetForNetwork, } from "./spend-ledger.js";
+export { SpendLedgerRefusal, APPROVAL_HOLD_TTL_MS, approvalHoldExpiresAtMs, LEDGER_VERSION, ledgerRawTextImpliesRulesSeen, spendRulesAreActive, ledgerInfraShouldBlockWhenRulesOptional, classifyLedgerPeekWhenRulesOptional, ledgerTestnetForNetwork, } from "./spend-ledger.js";
 export { DEFAULT_PAYMENT_RPC_URLS, findEarlierPayment, paymentRequestKey, } from "./payment-guard.js";
+export { acknowledgePayment, recordAnswerSavedPath, } from "./acknowledge-payment.js";
+export { beginAnswerAckClearing, waitBeforeReadingPaymentStores } from "./answer-ack-clearing.js";
 export { createMemoryPaymentJournal, AUTHORIZATION_USED_TOPIC, AUTHORIZATION_STATE_SELECTOR, } from "./safe-pay-journal.js";
 export { signSafePayReceipt, verifySafePayReceipt, sha256Hex, SAFE_PAY_RECEIPT_DOMAIN, SAFE_PAY_RECEIPT_TYPES, SAFE_PAY_RECEIPT_PRIMARY_TYPE, ERC1271_MAGIC_VALUE, } from "./safe-pay-receipt.js";
 export { judgeDelivery, readDeclaredOutput, decodePaymentRequired, contentTypeMatches, shapeMismatch, } from "./safe-pay-delivery.js";
@@ -124,7 +127,7 @@ export class VouchClient {
                 `(e.g. "${DEFAULT_API_URL}") — omit it to use the hosted API`);
         }
         if (options.apiKey !== undefined && typeof options.apiKey !== "string") {
-            throw new Error("invalid_api_key: apiKey must be a string when given — create one at https://vet402.com/dashboard/keys, or omit it to read /decision key-less (10/min per IP)");
+            throw new Error(`invalid_api_key: apiKey must be a string when given. Create one at https://vet402.com/dashboard/keys, or omit it to read /decision key-less (${KEYLESS_DECISION_PER_MINUTE}/min per IP)`);
         }
         const timeoutMs = options.timeoutMs ?? DEFAULT_REQUEST_TIMEOUT_MS;
         if (!Number.isFinite(timeoutMs) || timeoutMs <= 0) {

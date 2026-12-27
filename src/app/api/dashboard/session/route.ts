@@ -26,8 +26,14 @@ export async function POST(request: NextRequest) {
   const limited = await consumeIpRateLimit(`dash_login:${ip}`, 20, 60_000);
   if (!limited.allowed) {
     return NextResponse.json(
-      { error: "rate_limit_exceeded", retryAfter: limited.retryAfter },
-      { status: 429 },
+      {
+        error: limited.unavailable ? "database_unavailable" : "rate_limited",
+        retryAfter: limited.retryAfter,
+      },
+      {
+        status: limited.unavailable ? 503 : 429,
+        headers: { "Retry-After": String(limited.retryAfter ?? 60) },
+      },
     );
   }
 

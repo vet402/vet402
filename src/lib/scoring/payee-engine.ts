@@ -762,8 +762,8 @@ export async function scorePayeeWallet(address: string): Promise<PayeeScoreResul
   );
 
   // A NEGATIVE partner report may cap this public score only if it is trusted:
-  // the reporter actually paid this wallet, or enough independent accounts
-  // agree (src/lib/scoring/outcome-adjustment.ts). Gathering those facts is a
+  // the reporter actually paid this wallet
+  // (src/lib/scoring/outcome-adjustment.ts). Gathering that fact is a
   // dependent DB read, so it runs only when a partner negative is actually
   // present — the common path (no negatives, or auto-only) pays nothing. A
   // failed corroboration read is an unread input: flagged `*_unavailable` so

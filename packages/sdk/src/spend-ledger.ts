@@ -5,6 +5,7 @@
  * Rolling windows match {@link evaluateSpendRules} in spend-rules.ts.
  */
 import { profileForCaip2 } from "./chain-profile.js";
+import { SOLANA_DEVNET_NETWORK } from "./solana-network-ids.js";
 import {
   evaluateSpendRules,
   type SpendIntent,
@@ -12,6 +13,7 @@ import {
   type SpendRuleRefusal,
   type SpendRules,
 } from "./spend-rules.js";
+import { ledgerRowMatchesPaymentMark } from "./payment-mark.js";
 
 export const LEDGER_VERSION = 1 as const;
 export const DAY_MS = 24 * 60 * 60 * 1000;
@@ -76,6 +78,10 @@ export type SpendLedgerRow = {
   svm: SpendLedgerSvmFacts | null;
   txHash: string | null;
   delivered: boolean | null;
+  /** True while the answer is not acknowledged by the caller (optional, forward-compatible). */
+  answerPending?: boolean;
+  /** Path on disk when the answer was saved but not delivered to the caller (optional). */
+  answerSavedPath?: string;
   tool: string | null;
   sent?: boolean;
   approvalUrl?: string;
@@ -114,6 +120,8 @@ const ROW_ALLOWED = new Set([
   "evm",
   "svm",
   "delivered",
+  "answerPending",
+  "answerSavedPath",
   "sent",
   "approvalUrl",
   "approvalExpiresAt",
@@ -259,6 +267,8 @@ export function validateSpendLedgerRow(raw: unknown): SpendLedgerRow | null {
   const svm = parseSvm(raw.svm);
   if (raw.svm !== undefined && raw.svm !== null && svm === null) return null;
   if (raw.delivered !== undefined && raw.delivered !== null && typeof raw.delivered !== "boolean") return null;
+  if (raw.answerPending !== undefined && typeof raw.answerPending !== "boolean") return null;
+  if (raw.answerSavedPath !== undefined && typeof raw.answerSavedPath !== "string") return null;
   if (raw.sent !== undefined && typeof raw.sent !== "boolean") return null;
   if (raw.approvalUrl !== undefined && typeof raw.approvalUrl !== "string") return null;
 
@@ -296,6 +306,8 @@ export function validateSpendLedgerRow(raw: unknown): SpendLedgerRow | null {
     svm: raw.svm === undefined ? null : svm,
     txHash: (raw.txHash ?? null) as string | null,
     delivered: raw.delivered === undefined ? null : (raw.delivered as boolean | null),
+    ...(raw.answerPending !== undefined ? { answerPending: raw.answerPending } : {}),
+    ...(raw.answerSavedPath !== undefined ? { answerSavedPath: raw.answerSavedPath } : {}),
     tool: (raw.tool ?? null) as string | null,
     ...(raw.sent !== undefined ? { sent: raw.sent } : {}),
     ...(raw.approvalUrl !== undefined ? { approvalUrl: raw.approvalUrl } : {}),
@@ -372,7 +384,7 @@ export function classifyLedgerPeekWhenRulesOptional(rawText: string): LedgerPeek
   return "allow_with_notice";
 }
 
-export const SOLANA_DEVNET_NETWORK = "solana:EtWTRABZaYq6iMfeYKouRu166VU2xqa1";
+export { SOLANA_DEVNET_NETWORK };
 
 /** Whether a new ledger row for this CAIP-2 network should be marked testnet (§2.2). */
 const MAX_PER_DAY_SPEND_RULES = new Set<SpendRuleRefusal>([
@@ -477,9 +489,22 @@ export function pruneSpendLedgerRows(rows: SpendLedgerRow[], nowMs: number): Spe
   });
 }
 
+/** When an approval hold ends. Unreadable expiry leans toward staying held. The hold is never longer than 25 minutes from `at`. */
+export function approvalHoldExpiresAtMs(row: SpendLedgerRow): number {
+  const fallback = row.at + APPROVAL_HOLD_TTL_MS;
+  if (typeof row.approvalExpiresAt !== "string" || row.approvalExpiresAt.trim() === "") return fallback;
+  const parsed = Date.parse(row.approvalExpiresAt);
+  if (!Number.isFinite(parsed)) return fallback;
+  return Math.min(parsed, fallback);
+}
+
+export function isApprovalHoldExpired(row: SpendLedgerRow, nowMs: number): boolean {
+  return nowMs > approvalHoldExpiresAtMs(row);
+}
+
 export function isApprovalHoldActive(row: SpendLedgerRow, nowMs: number): boolean {
   if (row.kind !== "approval_hold" || row.state !== "reserved") return false;
-  return nowMs - row.at <= APPROVAL_HOLD_TTL_MS;
+  return nowMs <= approvalHoldExpiresAtMs(row);
 }
 
 export function isSpendRowPending(row: SpendLedgerRow, nowMs: number): boolean {
@@ -489,6 +514,9 @@ export function isSpendRowPending(row: SpendLedgerRow, nowMs: number): boolean {
   if (row.state === "unknown" && row.sent === false) return false;
   if (row.state === "reserved" || row.state === "unknown") return true;
   if (row.state === "settled" && row.delivered === false) {
+    return inRollingDay(row.at, nowMs) || inRollingDay(row.updatedAt, nowMs);
+  }
+  if (row.state === "settled" && row.delivered === true && row.answerPending === true) {
     return inRollingDay(row.at, nowMs) || inRollingDay(row.updatedAt, nowMs);
   }
   return false;
@@ -504,6 +532,9 @@ export function pendingCollisionRefusalCode(
   allowRepeatPayment: boolean,
 ): "previous_payment_pending" | "previous_payment_settled" {
   if (collision.state === "settled" && collision.delivered === false && !allowRepeatPayment) {
+    return "previous_payment_settled";
+  }
+  if (collision.state === "settled" && collision.delivered === true && collision.answerPending === true && !allowRepeatPayment) {
     return "previous_payment_settled";
   }
   return "previous_payment_pending";
@@ -880,7 +911,7 @@ export type FinishPaymentInput = {
   outcome:
     | "released"
     | "unknown"
-    | { kind: "settled"; delivered: boolean }
+    | { kind: "settled"; delivered: boolean; answerPending?: boolean }
     | { kind: "hold_unknown"; sent?: boolean };
 };
 
@@ -906,6 +937,31 @@ export function finishPaymentIfUnchangedOnLedger(
   return finishPaymentOnLedger(ledger, input);
 }
 
+export function acknowledgeAnswerOnLedger(ledger: SpendLedgerFile, nonce: string, nowMs: number): FinishPaymentResult {
+  const index = ledger.rows.findIndex((row) => ledgerRowMatchesPaymentMark(row, nonce));
+  if (index < 0) return { ok: false, refusal: new SpendLedgerRefusal("spend_ledger_unreadable") };
+  const row = ledger.rows[index]!;
+  const next = { ...row, answerPending: false, updatedAt: nowMs };
+  const rows = [...ledger.rows];
+  rows[index] = next;
+  return { ok: true, ledger: { ...ledger, rows } };
+}
+
+export function recordAnswerSavedPathOnLedger(
+  ledger: SpendLedgerFile,
+  nonce: string,
+  path: string,
+  nowMs: number,
+): FinishPaymentResult {
+  const index = ledger.rows.findIndex((row) => ledgerRowMatchesPaymentMark(row, nonce));
+  if (index < 0) return { ok: false, refusal: new SpendLedgerRefusal("spend_ledger_unreadable") };
+  const row = ledger.rows[index]!;
+  const next = { ...row, answerSavedPath: path, updatedAt: nowMs };
+  const rows = [...ledger.rows];
+  rows[index] = next;
+  return { ok: true, ledger: { ...ledger, rows } };
+}
+
 export function finishPaymentOnLedger(ledger: SpendLedgerFile, input: FinishPaymentInput): FinishPaymentResult {
   const index = ledger.rows.findIndex((r) => r.id === input.rowId);
   if (index < 0) return { ok: false, refusal: new SpendLedgerRefusal("spend_ledger_unreadable") };
@@ -927,6 +983,11 @@ export function finishPaymentOnLedger(ledger: SpendLedgerFile, input: FinishPaym
       ...row,
       state: "settled",
       delivered: input.outcome.delivered,
+      ...(input.outcome.answerPending === true
+        ? { answerPending: true }
+        : input.outcome.answerPending === false
+          ? { answerPending: false }
+          : {}),
       updatedAt: input.nowMs,
     };
   }
@@ -1121,4 +1182,6 @@ export type SpendLedger = {
     input: ApprovalHoldInput,
   ): Promise<{ ok: true; rowId: string } | { ok: false; refusal: SpendLedgerRefusal }>;
   finalizeApprovalHold(input: FinalizeApprovalHoldInput): Promise<{ ok: true } | { ok: false; refusal: SpendLedgerRefusal }>;
+  acknowledgeAnswer(input: { nonce: string; nowMs?: number }): Promise<boolean>;
+  recordAnswerSavedPath?(input: { nonce: string; path: string; nowMs?: number }): Promise<boolean>;
 };

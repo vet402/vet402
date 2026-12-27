@@ -1,5 +1,7 @@
 import { CHAIN_PROFILES } from "./chain-profile.js";
-import { readChallengeHeader } from "./seller-request.js";
+import { readPaidAnswer } from "./paid-answer.js";
+import { canonicalListingNetwork } from "./terms-match.js";
+import { MAX_CHALLENGE_BODY_BYTES, readChallengeHeader } from "./seller-request.js";
 const BASE = CHAIN_PROFILES.base;
 function isObject(v) {
     return typeof v === "object" && v !== null && !Array.isArray(v);
@@ -23,8 +25,12 @@ function selectBaseUsdc(accepts) {
         const a = parseAccept(row);
         if (!a)
             continue;
-        if (a.network === BASE.network && a.asset.toLowerCase() === BASE.asset.toLowerCase())
-            return a;
+        const network = canonicalListingNetwork(a.network);
+        const onBase = network === BASE.network && a.asset.toLowerCase() === BASE.asset.toLowerCase();
+        if (!onBase)
+            continue;
+        if (a.scheme === "exact")
+            return { ...a, network };
     }
     return null;
 }
@@ -59,8 +65,25 @@ export async function probeSellerQuote402(url, fetchFn, timeoutMs = 5000) {
             signal: AbortSignal.timeout(timeoutMs),
         });
         if (response.status >= 200 && response.status < 300) {
-            const body = await response.text().catch(() => "");
-            const contentType = response.headers.get("content-type");
+            const capped = await readPaidAnswer(response, {
+                maxBytes: MAX_CHALLENGE_BODY_BYTES,
+                timeoutMs,
+            });
+            if (capped.reading !== "complete" && capped.reading !== "empty") {
+                const body = await capped.response.text().catch(() => "");
+                const contentType = capped.response.headers.get("content-type");
+                return {
+                    ok: false,
+                    reason: "unreadable",
+                    probeFreeSnapshot: {
+                        status: response.status,
+                        body,
+                        ...(contentType === null || contentType === "" ? {} : { contentType }),
+                    },
+                };
+            }
+            const body = await capped.response.text().catch(() => "");
+            const contentType = capped.response.headers.get("content-type");
             return {
                 ok: false,
                 reason: "no_payment",

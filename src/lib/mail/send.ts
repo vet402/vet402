@@ -17,6 +17,8 @@ export type MailInput = {
   replyTo?: string;
   /** 追加ヘッダ（List-Unsubscribe 等）。2026-09-28 監査: 通知メールに配信停止ヘッダを付けるため。 */
   headers?: Record<string, string>;
+  /** Resend は同じ値の要求を24時間は1通にまとめる（https://resend.com/docs/dashboard/emails/idempotency-keys）。送り直す呼び手が渡す。 */
+  idempotencyKey?: string;
 };
 export type SendResult = { sent: true; id: string } | { sent: false; error: string } | { skipped: "mail_unset" };
 
@@ -41,7 +43,11 @@ export async function sendMail(input: MailInput, opts: { timeoutMs?: number } = 
     const res = await fetch(RESEND_ENDPOINT, {
       method: "POST",
       signal: timeoutSignal(opts.timeoutMs ?? MAIL_SEND_TIMEOUT_MS),
-      headers: { Authorization: `Bearer ${key}`, "Content-Type": "application/json" },
+      headers: {
+        Authorization: `Bearer ${key}`,
+        "Content-Type": "application/json",
+        ...(input.idempotencyKey ? { "Idempotency-Key": input.idempotencyKey } : {}),
+      },
       body: JSON.stringify({
         from,
         to: [input.to],

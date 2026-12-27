@@ -651,8 +651,10 @@ paths:
         `outcomeType` again for the same event returns the existing row (`200`)
         instead of creating a duplicate.
 
-        This feeds the public accuracy ledger at `GET /api/v1/accuracy`; it does
-        not affect the reported agent's live trust score.
+        This feeds the public accuracy ledger at `GET /api/v1/accuracy`. A negative
+        report also lowers the reported wallet's payee score when the reporting key
+        has a verified x402 payment to that wallet. Without such a payment the
+        report is kept and the score stays as measured.
 
         You may only report outcomes on **your own** verdicts. A `trustEventId`
         belonging to another API key is refused as `404` — the same answer as an
@@ -1564,6 +1566,9 @@ paths:
 
         Every row is a purchase vet402 made with its own wallets, so the
         rates describe vet402's own purchases, not every buyer of the seller.
+        Purchases copied from the public delivery ledger are left out of this file.
+        `last_delivered_tx_30d` on `GET /api/v1/delivery/sellers.json` can name one of
+        those, so a transaction shown there can be missing here.
         Response headers since 2026-11-16: `x-vet402-buyer` (always `vet402`),
         `x-vet402-as-of` (the latest `attempted_at` among the rows in the
         file, in UTC, blank when the file has no rows) and
@@ -1800,20 +1805,23 @@ paths:
     get:
       operationId: getDeliverySellersFeed
       tags: [Observatory]
-      summary: "Delivery feed: one row per active listing vet402 paid in the last 30 days (JSON)"
+      summary: "Delivery feed: one row per URL, method and chain vet402 paid on (JSON)"
       description: |
         Key-less JSON feed of active listings with at least one signed purchase attempt in
-        the last 30 days. Rows sort by url, method and network ascending. Up to 2,000 rows
-        per page; use next_cursor to continue. License CC-BY-4.0 (`x-vet402-license`, `Link`
-        rel=license and rel=describedby). Filters: `network` (chain id vet402 recognizes;
-        keeps rows whose catalog network matches or vet402 signed a purchase on that chain
-        in the window), `min_delivered` (0 to 100000), `listed_in` (`bazaar`, `circle`, `mpp`,
+        the last 30 days. One row per URL, method and chain vet402 paid on in the window.
+        Rows sort by url, method and network ascending. Up to 2,000 rows per page; use
+        next_cursor to continue. License CC-BY-4.0 (`x-vet402-license`, `Link` rel=license
+        and rel=describedby). Filters: `network` (chain id vet402 recognizes; keeps rows whose
+        `network` is that paid chain), `min_delivered` (0 to 100000), `listed_in` (`bazaar`, `circle`, `mpp`,
         `operator`) and `cursor`. Besides the catalogs it reads, vet402 also measures a short
         checked-in list of sellers it adds itself (src/lib/observatory/operator-listings.ts in the
         vet402 repository, `listed_in` `operator`); each entry names its reason and date, and
         sellers cannot pay or ask to be added.
         Any other query returns 400. 30 requests per minute per IP. Process cache 300 seconds.
         CDN `Cache-Control`: `public, s-maxage=300, stale-while-revalidate=600`.
+        `last_delivered_tx_30d` on a row can name a purchase copied from the public delivery
+        ledger. `GET /api/v1/observatory/delivery.csv` leaves those purchases out, so a
+        transaction shown here can be missing there.
       security: []
       parameters:
         - in: query
@@ -1821,8 +1829,7 @@ paths:
           schema: { type: string }
           description: >-
             CAIP-2 chain id vet402 recognizes (for example `eip155:8453`). Keeps rows whose
-            catalog network matches or vet402 signed a purchase on that chain in the window.
-            Row `network` is still the catalog listing network. An unrecognized value is
+            `network` is that chain (the chain vet402 paid on for the row). An unrecognized value is
             400 invalid_network.
         - in: query
           name: min_delivered
@@ -1868,8 +1875,11 @@ paths:
                         network:
                           type: string
                           nullable: true
-                          description: CAIP-2 catalog listing network, not the payment chain vet402 used.
-                        price_usd: { type: number, nullable: true }
+                          description: CAIP-2 chain vet402 paid on for this row. Counts on the row use only purchases on this chain.
+                        price_usd:
+                          type: number
+                          nullable: true
+                          description: Catalog listed price in USD. null on a row for a paid chain other than the listing chain.
                         listed_in: { type: string, nullable: true }
                         bazaar_payers_30d: { type: integer, nullable: true }
                         paid_attempts_30d: { type: integer }
@@ -1880,7 +1890,7 @@ paths:
                         last_delivered_network_30d:
                           type: string
                           nullable: true
-                          description: CAIP-2 chain on which vet402 paid the purchase named by last_delivered_at_30d. It can differ from network, which is the chain of the catalog listing. Null when that row has no delivery, or when the chain, recipient or transaction of that purchase is missing.
+                          description: CAIP-2 chain on which vet402 paid the purchase named by last_delivered_at_30d. It matches `network` when that purchase exists. Null when that row has no delivery, or when the chain, recipient or transaction of that purchase is missing.
                         last_delivered_pay_to_30d:
                           type: string
                           nullable: true
@@ -2773,7 +2783,7 @@ paths:
       tags: [Observatory]
       summary: Did this x402 seller deliver when vet402 paid it
       description: |
-        Did this x402 seller deliver when vet402 paid it? ALLOW, WARN or BLOCK before your agent pays, from purchases vet402 made with its own money, transaction linked where one exists. No per-IP cap, unlike the free check. 0.002 USDC on Base, no account. Not charged when vet402 has no record of the URL.
+        Did this x402 seller deliver when vet402 paid it? ALLOW, WARN or BLOCK before your agent pays, from purchases vet402 made with its own money, transaction linked where one exists. No cap per day, unlike the free check. 0.002 USDC on Base, no account. Not charged when vet402 has no record of the URL.
         The same fields as `GET /api/v1/check` for one seller URL, plus `history`
         (published verdict transitions and correction rows for that seller host,
         newest first).
@@ -2884,14 +2894,17 @@ paths:
         /api/v1/receipts/verify checks that signature with no API key. When
         the variable is unset, receipt is omitted and the rest of the body
         stays as it is.
-        No API key is needed and a key does not change the answer. A request that
-        sends an Authorization header gets `x-vet402-key` back: `valid`,
-        `invalid` (a Bearer key vet402 checked and refused), `ignored` (not a
-        Bearer key) or `unchecked` (the key store could not be read). An invalid
-        key is not a 401 here: the answer is still returned, and the 200 body
-        carries `api_key` with `status: "invalid"`, `used: false`, a `message`
-        and links to manage or get a key. Keyed routes such as
-        `GET /api/v1/decision` answer 401 `invalid_api_key` for the same key.
+        No API key is needed. An invalid Bearer key is treated as keyless: the
+        account block list does not apply and the response carries
+        `x-vet402-key: invalid`. Only a valid key applies the account block
+        list, which can return BLOCK. A request that sends an Authorization
+        header gets `x-vet402-key` back: `valid`, `invalid` (a Bearer key vet402
+        checked and refused), `ignored` (not a Bearer key) or `unchecked` (the
+        key store could not be read). An invalid key is not a 401 here: the
+        answer is still returned, and the 200 body carries `api_key` with
+        `status: "invalid"`, `used: false`, a `message` and links to manage or
+        get a key. Keyed routes such as `GET /api/v1/decision` answer 401
+        `invalid_api_key` for the same key.
         A request with no Authorization header gets no `x-vet402-key`, and its
         200 body carries `api_key` with `get` and `adds` (where a free key helps).
       security: []
@@ -2928,7 +2941,7 @@ paths:
             x-vet402-key:
               description: >-
                 Only when the request sent an Authorization header. valid,
-                invalid, ignored or unchecked. The answer is the same in every case.
+                invalid, ignored or unchecked.
               schema: { type: string, enum: [valid, invalid, ignored, unchecked] }
           content:
             application/json:
@@ -3029,7 +3042,7 @@ paths:
       summary: Scan a 402 challenge before you sign — same verdict as GET /api/v1/check, plus per-accept terms
       description: |
         Send the 402 an x402 seller returned, before you sign a payment. An API key is optional.
-        The same verdict is returned with or without a key. A missing, invalid or revoked key does not answer 401.
+        The same verdict is returned with or without a key, except that a wallet on the block list of the key's account returns BLOCK. A missing, invalid or revoked key does not answer 401.
         A valid key is counted separately for usage (not in `api_usage` or the keyless daily cap).
         The body is the 402 JSON body itself (with `accepts`), or
         `{ "challenge": <402 body or the base64 PAYMENT-REQUIRED header value>, "url"?: string, "method"?: string }`.
@@ -3037,7 +3050,11 @@ paths:
         The listing is found by `url`, else the 402's `resource.url`, else the first `accepts[].resource`.
         The 402's own resource URL can name an internal host, so pass `url` when you know the URL you called.
         `recommendation`, `reason_codes`, `verified_terms`, `verified_pay_to_by_network` and `rules_version`
-        come from the same cached read as `GET /api/v1/check` and are not changed.
+        come from the same cached read as `GET /api/v1/check` when the payee is on no list. When the payee is on the operator-wide
+        block list, or on the block list of the key's account, vet402 decides again with that block applied: `recommendation` is
+        BLOCK and `reason_codes` includes `operator_blacklist`. A payee on another account's list leaves this read unchanged.
+        For a URL not in the catalog, a readable accept `payTo` on either of those block lists is BLOCK with `operator_blacklist`,
+        and `not_in_catalog` stays true.
         `accepts[]` compares each accept with the terms vet402 paid and saw delivered, using the
         same function the vet402 SDK `payOrRefuse` runs before it signs (`packages/sdk/src/terms-match.ts`).
         The words are the SDK words: `payee_mismatch`, `price_above_declared`, `chain_or_asset_mismatch`,
@@ -3173,15 +3190,29 @@ paths:
         Each answered element copies `canonical_url`, `method`, `not_in_catalog`,
         `recommendation`, `reason_codes`, `verified_terms`, `verified_pay_to_by_network`,
         `evidence_age`, `rules_version`, `as_of` and `record_url` from the same cached
-        read as `GET /api/v1/check`. Elements vet402 cannot read return `error` only and
+        read as `GET /api/v1/check`. Optional `network` on an item (or
+        `payment_requirements.network`) selects the listing the same way as
+        `GET /api/v1/check?network=`. When no listing is active on that chain,
+        `recommendation` is null and `network_unmatched` is true, with
+        `delivered_on_network` naming the newest delivered purchase vet402 made there, or
+        null when there is none.
+        An unrecognized `network` or `payment_requirements.network` on an item answers
+        `error: invalid_network` on that index, the same rule as `GET /api/v1/check?network=`
+        for an unknown chain. Those elements do not consume quota.
+        Elements vet402 cannot read return `error` only and
         do not consume quota.
         When payment fields or `payment_requirements` are present, `terms_match` is one of
         `match`, `payto_unverified`, `amount_above_verified`, `network_unverified`,
         `evidence_unavailable` or `resource_uncatalogued`, with `terms_reason_codes` from
         the same function the vet402 SDK `payOrRefuse` runs before it signs.
-        Duplicate `url` and `method` pairs are read once. Billing counts one monthly unit
-        per readable element, duplicates included. vet402 refunds one unit per element that returned
-        `temporarily_unavailable`. Body limit 256 KB. Response carries `Vet402-Signature`
+        When an API key is present, each element's declared pay_to or payment_requirements.payTo
+        is checked against that key's manual list the same way as `POST /api/v1/check/presign`.
+        Duplicate `url`, `method` and listing network tuples are read once. Billing counts
+        one monthly unit per readable element, duplicates included. vet402 refunds one unit
+        per element that returned temporarily_unavailable, and one unit per element whose
+        recommendation is null. An element whose recommendation is BLOCK, ALLOW, or WARN is not
+        refunded, including when not_in_catalog or network_unmatched is true. Body limit 256 KB.
+        Response carries `Vet402-Signature`
         and `X-RateLimit-*` headers. `GET /api/v1/check` stays keyless and unchanged.
       security:
         - ApiKeyAuth: []
@@ -3234,7 +3265,9 @@ paths:
                           required: [index]
                           properties:
                             index: { type: integer }
-                            error: { type: string }
+                            error:
+                              type: string
+                              enum: [invalid_item, invalid_method, invalid_url, invalid_network, temporarily_unavailable]
                         - type: object
                           properties:
                             index: { type: integer }
@@ -3249,6 +3282,11 @@ paths:
                             rules_version: { type: string }
                             as_of: { type: string }
                             record_url: { type: string, nullable: true }
+                            network_unmatched: { type: boolean }
+                            delivered_on_network:
+                              nullable: true
+                              allOf:
+                                - $ref: "#/components/schemas/DeliveredOnNetwork"
                             terms_match:
                               type: string
                               enum: [match, payto_unverified, amount_above_verified, network_unverified, evidence_unavailable, resource_uncatalogued]
@@ -3516,7 +3554,8 @@ paths:
         Wilson 95% lower bound, then by deliveries, then by the latest paid test. One find-only
         store read per use word aggregates paid attempts, applies the 80% delivered cutoff,
         matches that use word on those listings, orders by Wilson lower bound, and LIMITs the pool
-        before that ranking. MCP `find_x402_sellers`
+        before that ranking. A job that names a listed use, such as news or exchange rate, takes one
+        read instead, on the URL path, of up to 500 listings. MCP `find_x402_sellers`
         uses the same `readFindAlternatives` pool and `rankFindAlternatives` ordering (up to the
         tool `limit`). Exactly one of `url` or `q` is required. Unknown or
         duplicate query names are 400 `invalid_query` with `allowed`. Bad `url` is 400
@@ -3623,6 +3662,11 @@ paths:
                   query_terms:
                     type: array
                     items: { type: string }
+                  known_jobs:
+                    type: array
+                    items: { type: string }
+                    description: |
+                      The actions, objects and uses a job can name. Present only when query_terms is empty.
                   alternatives:
                     type: array
                     items:
@@ -3640,7 +3684,10 @@ paths:
                         url: { type: string, format: uri }
                         seller_description: { type: string, nullable: true }
                         text_source: { type: string, enum: [seller] }
-                        price_usd: { type: number, nullable: true }
+                        price_usd:
+                          type: number
+                          nullable: true
+                          description: Catalog listed price in USD. null on a row for a paid chain other than the listing chain.
                         network: { type: string, nullable: true }
                         delivered_30d: { type: integer }
                         paid_attempts_30d: { type: integer }
@@ -3815,7 +3862,7 @@ paths:
           description: base64 JSON PaymentPayload (x402 v2, EIP-3009).
       responses:
         "200":
-          description: The find document. X-Payment-Status is settled when a payment was just taken, or already_settled when the same authorization is sent again. charged false when no seller matched and nothing was settled.
+          description: The find document. X-Payment-Status is settled when a payment was just taken, already_settled when the same authorization is sent again, or unknown when the payment service did not answer in time (send the same header again and do not sign a new one). charged false when no seller matched and nothing was settled.
         "400":
           description: invalid_query or invalid_url. Nothing was settled.
         "402":
@@ -4551,7 +4598,7 @@ paths:
         When listings_n is below 3 or distinct_settled_30d is below 10, status is insufficient_sample
         and price_usd, effective_price_median_usd, and delivered_per_dollar are null.
         When settled purchases exist, status stays insufficient_sample unless at least 1 listing has a USD-readable price and USD-settled endpoints are at least 10.
-        delivered_rate_30d, effective_price_median_usd, and delivered_per_dollar stay null unless at least 10 settled USD purchases in the bucket have payload_non_empty recorded (unknown payload rows are excluded from the rate).
+        delivered_rate_30d, effective_price_median_usd, and delivered_per_dollar stay null unless at least 10 settled USD purchases in the bucket have payload_non_empty recorded (rows with an unknown payload, a 202 whose result vet402 has not seen, a paid request with no HTTP answer and a paid 4xx are excluded from the rate, and a 202 whose result vet402 fetched later counts as delivered).
         MCP get_price_reference is listed only when PRICE_REFERENCE_ENABLED is on and returns the same JSON shape.
       security: []
       parameters:
@@ -5326,8 +5373,17 @@ paths:
         The answer carries found, network, tx, block, from, to, asset,
         amount in atomic units, status, explorer and as_of. status is
         confirmed, failed, not_found or unsupported_network. A chain outside
-        that set comes back as unsupported_network. 20 requests a minute
-        per IP. The chain read stops at 8 seconds. This route does not pay
+        that set comes back as unsupported_network. On an EVM chain it
+        reads transfers of USDC and EURC where vet402 accepts them,
+        USD1 on BNB Chain and USDC.e on Tempo. assets_read names the
+        assets read on that chain. ambiguous is true when the transfers pay more than one
+        recipient, and to is then the largest one or null. When several
+        transfers go to the same recipient, asset and amount are those
+        of the largest one. payer_found is false when readable transfers exist, none comes from the
+        payer and the payer is not seen paying another way, and null when vet402 cannot tell,
+        for example when the payer sent the transaction itself. not_found means not
+        found yet, so check again later.
+        20 requests a minute per IP. The chain read stops at 8 seconds. This route does not pay
         and does not sign.
       security: []
       requestBody:
@@ -5368,6 +5424,9 @@ paths:
                     enum: [confirmed, failed, not_found, unsupported_network]
                   explorer: { type: string, nullable: true }
                   as_of: { type: string, format: date-time }
+                  assets_read: { type: array, items: { type: string }, description: Names of the assets whose transfers vet402 reads on this chain. }
+                  ambiguous: { type: boolean, description: The transfers read pay more than one recipient. }
+                  payer_found: { type: boolean, nullable: true, description: Whether a transfer from the payer was read. null when no payer was given or vet402 cannot tell. }
         "400":
           description: invalid_payment_response, invalid_body, or invalid_transaction.
           content:
@@ -5392,7 +5451,16 @@ paths:
         a mismatch when no recipient fits. When the recipient fits but the
         asset differs from the listing, or is written differently, the
         status is payee_match_asset_unverified and it is not a refund
-        ground. Without url it reads the listing its
+        ground.
+        When the transaction pays more than one recipient,
+        payment.ambiguous is true, payee.status is not_checked and no
+        recipient is compared. When the recipient is not in the current
+        listing but purchases vet402 made of that listing settled to it
+        on that chain, the status is past_payee_match,
+        payee.past_payments counts them, and it is not a refund ground.
+        payment.status not_found means not found yet, so check again
+        later.
+        Without url it reads the listing its
         settlement index ties to the transaction, or the listings that name
         the recipient. It reads the delivery feed row of that listing the
         same way /api/v1/delivery/sellers.json filters by network (the
@@ -5401,6 +5469,8 @@ paths:
         days. The feed covers listings that are active in the catalog.
         delivery.counts_scope is paid_chain when those counts are from the
         paid chain alone and all_chains when they are counted on any chain.
+        delivery.purchase_networks lists the chains those counts cover.
+        On sellers.json the network field is the chain vet402 paid on that row.
         refund_basis
         carries grounds and an English summary the payer can send the
         seller. vet402 does not see the response the payer received.
@@ -5434,13 +5504,14 @@ paths:
                   payee:
                     type: object
                     properties:
-                      status: { type: string, enum: [match, payee_match_asset_unverified, mismatch, no_listing, no_declaration, not_checked] }
+                      status: { type: string, enum: [match, payee_match_asset_unverified, past_payee_match, mismatch, no_listing, no_declaration, not_checked] }
                       paid_to: { type: string, nullable: true }
                       listing: { type: object, nullable: true }
                       listings_checked: { type: integer }
                       declared_pay_tos: { type: array, items: { type: string } }
                       declared_pay_tos_total: { type: integer }
                       listings_declaring_paid_to: { type: integer, nullable: true }
+                      past_payments: { type: object, nullable: true, description: "Set with past_payee_match. The settled purchases vet402 made of this listing to this recipient on this chain.", properties: { settled_payments: { type: integer }, last_settled_at: { type: string, nullable: true } } }
                   delivery:
                     type: object
                     properties:
@@ -5601,7 +5672,7 @@ paths:
                 required: [type, payment, listing, this_payment, listing_record, grounds, evidence, statement, as_of, documentation]
                 properties:
                   type: { type: string, enum: [refund_basis.v1] }
-                  payment: { type: object, properties: { status: { type: string }, network: { type: string }, tx: { type: string }, block: { type: string, nullable: true }, payer: { type: string, nullable: true }, paid_to: { type: string, nullable: true }, asset: { type: string, nullable: true }, amount: { type: string, nullable: true } } }
+                  payment: { type: object, properties: { status: { type: string }, network: { type: string }, tx: { type: string }, block: { type: string, nullable: true }, payer: { type: string, nullable: true }, paid_to: { type: string, nullable: true }, asset: { type: string, nullable: true }, amount: { type: string, nullable: true }, assets_read: { type: array, items: { type: string } }, ambiguous: { type: boolean }, payer_found: { type: boolean, nullable: true } } }
                   listing: { type: object, properties: { url: { type: string, nullable: true }, method: { type: string, nullable: true }, payee_status: { type: string }, declared_pay_to: { type: string, nullable: true } } }
                   this_payment:
                     type: object
@@ -6258,7 +6329,12 @@ paths:
         different x402 dialect than your client. `allow_without_l1=true` is
         the operator's explicit opt-in to ALLOW a resource vet402 has not yet
         purchased from, or whose last delivery is older than 30 days. Send `Idempotency-Key` to retry without spending a
-        second rate-limit unit. 1 unit per call.
+        second rate-limit unit.
+        A retry returns the saved answer when it names the same
+        arguments and the allow and block lists still give the same
+        result. Otherwise the decision is computed again. Answers to
+        keyed calls carry `Cache-Control: private, no-store`.
+        1 unit per call.
         Key-less reads (AQ-053, 2026-09-07): with no `Authorization` header
         the same body is returned under a per-IP window of 60/min
         (since 2026-11-15, 10/min before). Without a key the transitional
@@ -8884,7 +8960,7 @@ paths:
         "404":
           description: Not frozen yet
         "503":
-          description: Store unavailable (`unavailable`)
+          description: Store unavailable (`unavailable`), or another CSV export is running (`export_busy`, with Retry-After)
 
   /api/v1/usage/monthly:
     get:
@@ -9619,11 +9695,12 @@ paths:
         "409":
           description: already_on_plan (Scale, or comped Pro), stripe_subscription_active (a new USDC payment while Stripe Pro is still active; verify and settle are not called; null and empty stripe_subscription_id are not this; an authorization that already has a row is granted or confirmed instead, pro_until is extended, the grant is recorded, and the Stripe id stays), or payment_already_used (the authorization is bound to another account, or conflicts with another stored authorization; nothing settled for this account). It also covers an authorization that was already used on chain before vet402 had a record of it. Then charged is unknown, no term is granted, and `detail` says to write to support@vet402.com with the transaction
         "502":
-          description: facilitator_unavailable (not charged)
+          description: "facilitator_unavailable. Send the same signature again to read the result (`charged: \"unknown\"`)."
         "503":
           description: >
-            facilitator_unconfigured or too_slow_retry (`charged: false`, settle
-            was not started). `settlement_unknown` (`charged: "unknown"`) means
+            facilitator_unconfigured (`charged: false`, settle was not started).
+            too_slow_retry and stripe_unreadable (`charged: "unknown"`): send the
+            same signature again to read the result. `settlement_unknown` (`charged: "unknown"`) means
             the settle result was not known on this request. The row stays
             open and later requests return 202 until the chain decides,
             without a second settle. `pro_grant_pending` (`charged: true`)
@@ -9720,9 +9797,9 @@ paths:
         "409":
           description: payment_already_used when the authorization was sent with an API key or is bound to another account. Nothing is settled by this call.
         "502":
-          description: facilitator_unavailable (not charged).
+          description: "facilitator_unavailable. Send the same signature again to read the result (`charged: \"unknown\"`)."
         "503":
-          description: pro_keyless_not_ready, facilitator_unconfigured, settlement_unknown, or pro_grant_pending.
+          description: "pro_keyless_not_ready, facilitator_unconfigured, settlement_unknown, pro_grant_pending, or temporarily_unavailable. Also `stripe_unreadable` and `too_slow_retry`, both with `charged: \"unknown\"`: send the same signature again after `Retry-After`."
 
   /api/v1/billing/pro/keyless/recover:
     post:
@@ -10821,7 +10898,10 @@ components:
             response_sha256: { type: string, nullable: true }
             response_bytes: { type: integer, nullable: true }
             response_basis: { type: string, enum: [full_body, truncated, partial, not_read] }
-            content_type_match: { type: boolean, nullable: true }
+            content_type_match:
+              type: boolean
+              nullable: true
+              description: Whether the Content-Type header of the paid response contained "json". It does not compare the header with the listing. null means vet402 did not compute it.
             http_status: { type: integer, nullable: true }
             outcome: { type: string, description: The status column of export.csv }
             delivery: { type: string, nullable: true, enum: [delivered, no_body_observed, not_established] }
@@ -11119,11 +11199,11 @@ components:
         manual whitelist/blacklist changed. Scores themselves are not pushed.
         The seller.* and endpoint.* events are listed only when seller change
         alerts are on (Pro and Scale, watched seller hosts). endpoint.payto_changed
-        = an L0 probe read a payTo that differs from the one in the previous
-        passing probe. endpoint.down = the given number of failing L0 probes in a
+        = the payTo that matches the listing in a passing L0 probe differs from
+        the one in the earlier passing probe. endpoint.down = the given number of failing L0 probes in a
         row (default 3). endpoint.recovered = a passing probe after endpoint.down.
-        endpoint.price_changed = the amount read by a passing probe differs from
-        the previous passing probe. They are written when the probe runs and
+        endpoint.price_changed = the amount that matches the listing in a passing
+        probe differs from the one in the earlier passing probe, in the same asset. They are written when the probe runs and
         sent by the job that runs every 5 minutes.
 
     Webhook:
@@ -11643,7 +11723,7 @@ components:
     DecisionReasonCode:
       type: string
       description: >-
-        Since 2026-12-25.1. The reason codes of `DecisionResult.reason_codes`:
+        Since 2026-12-27.2. The reason codes of `DecisionResult.reason_codes`:
         the fixed words in `enum`, plus the families in `x-vet402-patterns`
         (l0_unverified_<cause>, <input>_unavailable). Meaning, effect on the
         verdict, what it means for the payer and whether the seller can fix
@@ -11686,7 +11766,7 @@ components:
             Machine-readable reasons. Every code, with its meaning, what it
             means for the payer and whether the seller can fix it, is in
             `DecisionReasonCode` and in the table at /docs/api#reason-codes.
-            Rules 2026-12-25.1 (rules_version). Each paid attempt (one L1
+            Rules 2026-12-27.2 (rules_version). Each paid attempt (one L1
             purchase row) is sorted by one function, the same one /sellers,
             /api/v1/sellers/export.csv and this decision read: whether money
             moved, whether it delivered, and whose side a failure is on.
@@ -11811,13 +11891,19 @@ components:
             resource on another network. L2 reads it the way it reads a
             sibling delivery, and the evidence names the listing that holds
             it. Purchases on another network or to another pay_to do not
-            count this way. A failure where no money moved is at most a WARN
-            (l1_never_delivered when nothing was ever delivered). When no
-            result came back and it is not yet known whether money moved (an
-            empty 2xx with no settlement linked, a receipt still awaiting
-            on-chain verification, or a signed attempt that failed less than
-            90 minutes ago), l1_empty_2xx_settlement_unknown makes it a
-            WARN, never an ALLOW, until it settles. l1_latest_failed
+            count this way. Since rules 2026-12-27.2, when this listing's
+            pay_to differs from each pay_to that vet402 has a delivered
+            purchase to on this listing's network, the decision carries
+            payto_changed_unverified, a WARN, until a purchase delivers to
+            the pay_to in use now. A delivery on another network does not
+            count, and a listing with no delivery on its network is not
+            compared this way. A failure where no money moved is at most a
+            WARN (l1_never_delivered when nothing was ever delivered). When
+            no result came back and it is not yet known whether money moved
+            (an empty 2xx with no settlement linked, a receipt still
+            awaiting on-chain verification, or a signed attempt that failed
+            less than 90 minutes ago), l1_empty_2xx_settlement_unknown makes
+            it a WARN, never an ALLOW, until it settles. l1_latest_failed
             (something delivered, but the latest counted attempt did not) is
             a WARN. ALLOW needs a delivery within 30 days
             (l1_basis.fresh_days); otherwise l1_stale and a WARN, also the
@@ -12051,6 +12137,11 @@ components:
             (method, query and body field names, types, required, keys sorted). Compare it
             with inputShapeHash on each alternative. null for role=payee or when the listing
             declares no readable input or no query/body field.
+        network_unmatched:
+          type: boolean
+          description: >-
+            Present and true only when network named a chain on which this URL has no listing.
+            recommendation is null. Omitted on every other answer.
     CallerPolicy:
       type: object
       description: >-
@@ -13512,8 +13603,9 @@ components:
     RateLimited:
       description: |
         Rate limit exceeded. On authenticated paths this means the monthly quota
-        is spent (`rate_limit_exceeded`); on key-less paths it is the per-IP
-        window (`rate_limited`).
+        is spent (`rate_limit_exceeded`). On key-less paths, and after repeated
+        calls with an API key vet402 does not accept, it is the per-IP window
+        (`rate_limited`).
       headers:
         Retry-After:
           description: Seconds until the window resets.

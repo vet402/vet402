@@ -21,12 +21,12 @@ test("l1-delivered-rates-copy has three rows in API field order", () => {
 });
 
 test("public pages render the shared table component and deliveredRates", () => {
-  const home = read("src/app/page.tsx");
   const state = read("src/app/observatory/state/page.tsx");
-  for (const src of [home, state]) {
-    assert.match(src, /L1DeliveredRatesTable/);
-    assert.match(src, /deliveredRates\(/);
-  }
+  assert.match(state, /L1DeliveredRatesTable/);
+  assert.match(state, /deliveredRates\(/);
+  const home = read("src/app/page.tsx");
+  assert.doesNotMatch(home, /L1DeliveredRatesTable/);
+  assert.match(home, /l1PartitionSumsToSettled/);
 });
 
 test("the table component imports row copy only from l1-delivered-rates-copy", () => {

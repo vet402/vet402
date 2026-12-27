@@ -253,10 +253,10 @@ function subgraphColumn(view: RefuseView): string[] {
 
 /**
  * 画の `env` 行。**鍵なしは「欠けている」ではなく「鍵なし枠で読んだ」**（2026-09-07・本番 `/decision`
- * は Authorization 無しでも IP ごと 10/分で答える）。だから `VOUCH_API_KEY` だけは MISSING と言わず、
+ * は Authorization 無しでも IP ごと 60/分で答える）。だから `VOUCH_API_KEY` だけは MISSING と言わず、
  * 枠の名前を出す——審査員が「鍵が無いから落ちたのか」と読まないように。他の鍵の MISSING は従来どおり。
  */
-export const KEYLESS_LABEL = "unset (keyless: 10/min per IP)";
+export const KEYLESS_LABEL = "unset (keyless: 60/min per IP)";
 
 export function envLines(envReady: Record<string, boolean>): string[] {
   const env = Object.entries(envReady)

@@ -25,7 +25,7 @@
 // condition): see publishedVerdict().
 // ============================================================
 
-import { readBodyCapped } from "@/lib/net/read-capped";
+import { readBodyCappedDetailed } from "@/lib/net/read-capped";
 import { UnsafeTargetError, createSafeFetchImpl } from "@/lib/net/safe-fetch";
 import { redactCredentials } from "./redact";
 import { parseChallenge, type ChallengeAccept as EnvelopeAccept } from "./x402-payer";
@@ -65,6 +65,8 @@ export const L0_LEGACY_BODY_CAP_BYTES = 4_000;
  * 区別できないので unverified（売り手の不備として数えない）。
  */
 export const BODY_OVER_CAP_REASON = "body_over_cap" as const;
+/** 402 の本文の読み取りが途中で切れた（ヘッダから封筒が読めないとき）。売り手の fail にしない。 */
+export const BODY_READ_ERROR_REASON = "body_read_error" as const;
 /**
  * CDP Bazaar の宣言が古く、402 の payTo/network をカタログ宣言と照合できない（unverified・fail ではない）。
  * 価格の不一致だけは古い宣言では照合しない（2026-12-10）。
@@ -274,6 +276,12 @@ function offeredSummary(accepts: readonly EnvelopeAccept[]) {
 
 const lower = (v: unknown): string | null => (typeof v === "string" && v !== "" ? v.toLowerCase() : null);
 
+/** EVM の 0x だけ大小を無視する。Solana・Stellar など base58 は字のまま比べる。 */
+function payToEqual(declared: string, offered: string): boolean {
+  if (/^0x/i.test(declared) && /^0x/i.test(offered)) return declared.toLowerCase() === offered.toLowerCase();
+  return declared === offered;
+}
+
 export async function probeEndpoint(
   target: ProbeTarget,
   options: ProbeOptions = {},
@@ -378,18 +386,21 @@ export async function probeEndpoint(
   // slice すると上限が何も守らない）。abort タイマーも本文読み取りが
   // 終わるまで張ったままにする——AbortController はヘッダまでしか効かない
   // ので、先に解除すると遅いボディ送出を無制限に待てる（l1-runner と同じ欠陥）。
-  // 上限＋1 バイトまで読み、上限を超えたか（封筒を読み切れなかったか）を知る。UTF-8 の途中で
-  // 切れた末尾は U+FFFD（3 バイト）に置き換わるので、切れたときの byteLength は必ず上限を超える。
-  let bodyText = "";
+  // 上限＋1 バイトまで読む。切れたかは次のどちらか。生バイトが上限を超える、または
+  // 復号後の UTF-8 長が上限を超える（欠けた末尾は U+FFFD の 3 バイトになる）。
+  // 後者は、読み切れた不正な末尾を以前から unverified にしていた道で、ここは変えない。
+  let bodyRead;
   try {
-    bodyText = await readBodyCapped(response, L0_BODY_CAP_BYTES + 1);
-  } catch {
-    bodyText = "";
+    bodyRead = await readBodyCappedDetailed(response, L0_BODY_CAP_BYTES + 1);
   } finally {
     clearTimeout(timer);
   }
-  const bodyTruncated = Buffer.byteLength(bodyText, "utf8") > L0_BODY_CAP_BYTES;
-  if (bodyTruncated) bodyText = bodyText.slice(0, L0_BODY_CAP_BYTES);
+  const bodyReadError = bodyRead.error !== null;
+  const bodyTruncated =
+    bodyRead.bytes > L0_BODY_CAP_BYTES ||
+    Buffer.byteLength(bodyRead.text, "utf8") > L0_BODY_CAP_BYTES;
+  const bodyText = bodyRead.text.slice(0, L0_BODY_CAP_BYTES);
+  const bodyEnvelopeIncomplete = bodyTruncated || bodyReadError;
   const meta: Record<string, unknown> = {
     status: response.status,
     contentType: response.headers.get("content-type"),
@@ -398,8 +409,9 @@ export async function probeEndpoint(
     // 判定は本文全部で行う。
     bodyHead: redactCredentials(bodyText).slice(0, 500),
     // 2026-09-29: 読んだ本文の大きさ（上限で切ったかどうか）。accepts_invalid の説明に使う。
-    bodyBytes: Math.min(Buffer.byteLength(bodyText, "utf8"), L0_BODY_CAP_BYTES),
+    bodyBytes: Math.min(bodyRead.bytes, L0_BODY_CAP_BYTES),
     ...(bodyTruncated ? { bodyTruncated: true } : {}),
+    ...(bodyReadError ? { bodyReadError: true } : {}),
     client: UA,
     method,
     ...(operatorExample !== null ? { requestBody: "operator_example" } : {}),
@@ -534,7 +546,8 @@ export async function probeEndpoint(
     if (!x402Only && envelope.dialect !== "mpp") meta.envelope = diagnoseEnvelope(response.headers, bodyText);
     // 2026-09-29: 本文が上限を超えて切れ、封筒がどこからも読めなかった。壊れているのか読み切って
     // いないのかを区別できないので、売り手の fail にしない。
-    if (bodyTruncated && !x402Only && envelope.dialect !== "mpp") {
+    if (bodyEnvelopeIncomplete && !x402Only && envelope.dialect !== "mpp") {
+      const failReason = bodyReadError ? BODY_READ_ERROR_REASON : BODY_OVER_CAP_REASON;
       return {
         method,
         verdict: "unverified",
@@ -545,10 +558,12 @@ export async function probeEndpoint(
         priceConsistent: null,
         metadataConsistent: null,
         latencyMs,
-        failReason: BODY_OVER_CAP_REASON,
+        failReason,
         rawResponseMeta: {
           ...meta,
-          detail: `the 402 body is larger than the ${L0_BODY_CAP_BYTES} bytes vet402 reads and no PAYMENT-REQUIRED header was readable, so the envelope was not read in full`,
+          detail: bodyReadError
+            ? "the 402 body read stopped before the envelope was read in full and no PAYMENT-REQUIRED header was readable, so the envelope was not measured"
+            : `the 402 body is larger than the ${L0_BODY_CAP_BYTES} bytes vet402 reads and no PAYMENT-REQUIRED header was readable, so the envelope was not read in full`,
         },
       };
     }
@@ -614,7 +629,7 @@ export async function probeEndpoint(
           // 大文字小文字はここでは同一性の情報として使わない——payTo の
           // 「どの口座か」は base58 の文字列全体が既に一意に定める。
           // network は両辺を CAIP-2 に寄せて比べる（カタログに v1 スラグが残る）。
-          (target.payTo === null || lower(a.payTo) === lower(target.payTo)) &&
+          (target.payTo === null || payToEqual(target.payTo, a.payTo)) &&
           (declaredNetwork === null || toCaip2(a.network) === declaredNetwork),
       )
     : null;
@@ -697,6 +712,24 @@ export async function probeEndpoint(
     );
     learnedPayTo = matched ? matched.payTo.toLowerCase() : null;
   }
+
+  // 一致した accept の受取先と額を残す。次の pass と比べて、受取先と価格の変化を知らせる（endpoint-events.ts）。
+  // 掲載と同じ額の accept を先に見る。候補が2通り以上あるときは、並び順で選ばず、控えない。
+  const onListing = accepts.filter(
+    (a) =>
+      priceMatches(a) &&
+      (target.payTo === null || payToEqual(target.payTo, a.payTo)) &&
+      (declaredNetwork === null || toCaip2(a.network) === declaredNetwork),
+  );
+  const exact = onListing.filter(priceExact);
+  const candidates = exact.length > 0 ? exact : onListing;
+  const sameTerms = (a: (typeof accepts)[number], b: (typeof accepts)[number]): boolean =>
+    payToEqual(a.payTo, b.payTo) &&
+    lower(a.asset) === lower(b.asset) &&
+    String(a.amount) === String(b.amount) &&
+    toCaip2(a.network) === toCaip2(b.network);
+  const matchedAccept = candidates[0];
+  if (matchedAccept) meta.matched = candidates.every((a) => sameTerms(a, matchedAccept)) ? offeredSummary([matchedAccept])[0] : null;
 
   return {
     method,

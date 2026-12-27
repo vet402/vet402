@@ -1,0 +1,37 @@
+// ============================================================
+// uncharged を export する。nonce が分かった後の charged:false は原則ここだけ（設計 D）。
+// ============================================================
+import { NextResponse } from "next/server";
+import type { PaymentRow, PaymentStore } from "@/lib/payments/core/store";
+import type { AuthorizationKey } from "@/lib/payments/core/identity";
+
+/** pro-usdc-core の rowMovedOn と同じ判定（循環 import を避ける）。 */
+function rowMovedOn(row: PaymentRow | null): row is PaymentRow {
+  return !!row && (["settled", "failed", "pending"].includes(row.state) || (row.state === "settling" && (row.leaseActive || row.settleCalls > 0)));
+}
+
+/**
+ * charged:false を返してよい例外（それ以外は uncharged を通す）:
+ * - 行を読んで決めた failed・released の答え（refuse402・answerReleasedPastValidity など）
+ * - authorization_conflict、payment_already_used（行の内容から決まる 409）
+ * - previous_authorization_live（期限内の released で claim に失敗したとき）
+ * - another_payment_in_progress（行を released に戻したあと）
+ */
+export type UnchargedContinue = (row: PaymentRow) => Promise<NextResponse>;
+
+export async function uncharged(params: {
+  store: PaymentStore;
+  key: AuthorizationKey;
+  response: NextResponse;
+  continueRow: UnchargedContinue;
+  jsonUnknown: () => NextResponse;
+}): Promise<NextResponse> {
+  let row: PaymentRow | null;
+  try {
+    row = await params.store.get(params.key);
+  } catch {
+    return params.jsonUnknown();
+  }
+  if (rowMovedOn(row)) return params.continueRow(row);
+  return params.response;
+}

@@ -11,6 +11,9 @@ import { sql } from "drizzle-orm";
 import { createProUsdcChainResolver } from "./pro-usdc-chain-resolver";
 import { SAME_PRO_SIGNATURE_DETAIL } from "./pro-usdc-core";
 import { createPgKeylessDirectory } from "./pro-keyless-directory";
+import { getAccountById } from "@/lib/db/accounts";
+import { buildProStripeGuardDeps } from "./pro-usdc-handler";
+import { closingCheckoutsAfterGrant } from "./pro-grant-store";
 import { handleProKeyless, handleProKeylessRecovery, type ProKeylessDeps } from "./pro-keyless-core";
 
 const noStore = { "Cache-Control": "no-store" } as const;
@@ -50,10 +53,23 @@ async function proKeylessSchemaReady(nowMs: number): Promise<boolean> {
 async function defaultDeps(nowMs: number): Promise<ProKeylessDeps | null> {
   const db = getDb();
   if (!db || !(await proKeylessSchemaReady(nowMs))) return null;
+  const stripeGuard = buildProStripeGuardDeps();
   return {
-    store: createPgPaymentStore(db),
+    store: closingCheckoutsAfterGrant(createPgPaymentStore(db)),
     directory: createPgKeylessDirectory(db),
     resolver: createProUsdcChainResolver(),
+    loadAccount: async (accountId) => {
+      const account = await getAccountById(accountId);
+      if (!account) return null;
+      return {
+        id: account.id,
+        plan: account.plan,
+        stripeSubscriptionId: account.stripeSubscriptionId,
+        stripeCustomerId: account.stripeCustomerId,
+        proUntil: account.proUntil ?? null,
+      };
+    },
+    ...stripeGuard,
   };
 }
 

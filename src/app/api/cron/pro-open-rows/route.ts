@@ -5,6 +5,7 @@ import { getDb } from "@/lib/db/client";
 import { createPgPaymentStore, proUsdcSchemaReady } from "@/lib/payments/core/store-pg";
 import type { LedgerEntry, PaymentRow, PaymentStore } from "@/lib/payments/core/store";
 import type { ChainResolver } from "@/lib/payments/core/resolve";
+import { closingCheckoutsAfterGrant } from "@/lib/billing/pro-grant-store";
 import { createProUsdcChainResolver } from "@/lib/billing/pro-usdc-chain-resolver";
 import { PRO_OPEN_SWEEP_BUDGET_MS, proOpenCronResponse, sweepProOpenRows } from "@/lib/billing/pro-open-sweep";
 import { PRO_KEYLESS_ROUTE } from "@/lib/billing/pro-keyless-plan";
@@ -37,7 +38,7 @@ async function defaultStore(): Promise<PaymentStore | null> {
   const db = getDb();
   if (!db) return null;
   if (!(await proUsdcSchemaReady(db))) return null;
-  return createPgPaymentStore(db);
+  return closingCheckoutsAfterGrant(createPgPaymentStore(db));
 }
 
 /**

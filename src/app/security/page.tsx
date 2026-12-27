@@ -124,7 +124,7 @@ export default async function SecurityPage() {
               {SUPPORT_EMAIL}
             </a>{" "}
             for operator contact. Security researchers can use{" "}
-            <Link href="/.well-known/security.txt" className="doc-link">
+            <Link href="/.well-known/security.txt" className="doc-link" prefetch={false}>
               /.well-known/security.txt
             </Link>{" "}
             and the{" "}

@@ -32,7 +32,7 @@ import {
   SELLER_B,
   basicSeller,
 } from "./_find-and-buy-harness.mjs";
-import { USDC, b64, json } from "./_safe-pay-harness.mjs";
+import { USDC, b64, json, API } from "./_safe-pay-harness.mjs";
 
 const dirs = [];
 const here = dirname(fileURLToPath(import.meta.url));
@@ -1671,4 +1671,73 @@ test("low5 quote file write failure returns spend_ledger_unreadable", async () =
   });
   assert.equal(q.selected, null);
   assert.ok(q.reasonCodes.includes("spend_ledger_unreadable"), JSON.stringify(q.reasonCodes));
+});
+
+test("quote-key quoteFindAndBuy surfaces keyless_daily_limit on decision", async () => {
+  const root = fresh();
+  const w = findBuyWorld({ [SELLER_A]: basicSeller(0) }, { findUrls: [SELLER_A] });
+  const inner = w.fetch;
+  const fetch = async (input, init) => {
+    const url = String(input instanceof Request ? input.url : input);
+    if (url.startsWith(`${API}/resources/`)) {
+      return json(429, { error: "keyless_daily_limit", limit: 100 });
+    }
+    return inner(input, init);
+  };
+  const q = await quoteFindAndBuy({ q: FIND_JOB }, {
+    account: w.account, spendDir: ledgerDir(root), fetch, maxUsd: 1,
+  });
+  assert.equal(q.selected, null);
+  assert.equal(q.alternatives[0]?.quoteStatus, "keyless_daily_limit");
+});
+
+test("quote-key seller requests never get Authorization from quote", async () => {
+  const root = fresh();
+  const w = findBuyWorld({ [SELLER_A]: basicSeller(0) }, { findUrls: [SELLER_A] });
+  const vet402Auth = [];
+  const fetch = async (input, init) => {
+    const url = String(input instanceof Request ? input.url : input);
+    if (url.includes("/resolve?q=") || url.includes("/resources/")) {
+      vet402Auth.push(new Headers(init?.headers).get("authorization"));
+    } else if (!url.includes("/find")) {
+      const sellerAuth = new Headers(init?.headers).get("authorization");
+      assert.equal(sellerAuth, null, `seller must not get Bearer: ${url}`);
+    }
+    return w.fetch(input, init);
+  };
+  const q = await quoteFindAndBuy({ q: FIND_JOB }, {
+    account: w.account,
+    spendDir: ledgerDir(root),
+    fetch,
+    maxUsd: 1,
+    apiKey: "quote-test-key",
+  });
+  assert.ok(q.selected);
+  assert.equal(w.seen.seller.length, 1);
+  assert.ok(vet402Auth.length >= 2);
+  assert.ok(vet402Auth.every((a) => a === "Bearer quote-test-key"));
+});
+
+test("quote-key first seller daily limit, second ALLOW is selected", async () => {
+  const root = fresh();
+  const w = findBuyWorld(
+    { [SELLER_A]: basicSeller(0), [SELLER_B]: basicSeller(1) },
+    { findUrls: [SELLER_A, SELLER_B] },
+  );
+  const inner = w.fetch;
+  const fetch = async (input, init) => {
+    const url = String(input instanceof Request ? input.url : input);
+    if (url.startsWith(`${API}/resources/`)) {
+      const target = new URL(url).searchParams.get("url");
+      if (target === SELLER_A) {
+        return json(429, { error: "keyless_daily_limit", limit: 100 });
+      }
+    }
+    return inner(input, init);
+  };
+  const q = await quoteFindAndBuy({ q: FIND_JOB }, {
+    account: w.account, spendDir: ledgerDir(root), fetch, maxUsd: 1, maxCandidates: 2,
+  });
+  assert.equal(q.selected?.url, SELLER_B);
+  assert.equal(q.alternatives[0]?.quoteStatus, "keyless_daily_limit");
 });

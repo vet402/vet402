@@ -52,7 +52,7 @@ Schema: `docs/schemas/policy-intent.schema.json`.
 
 Key-less, 30 requests per minute per IP (`delivery-policy` bucket). CDN `Cache-Control`: `public, s-maxage=300, stale-while-revalidate=600`. License CC-BY-4.0 (`x-vet402-license`).
 
-Unknown query keys return `400`. Same `network` matching rules as the delivery feed (catalog network or signed purchase network in the window).
+Unknown query keys return `400`. Same `network` matching rules as the delivery feed (keeps rows whose `network` is that paid chain).
 
 ## Methodology
 

@@ -67,16 +67,13 @@ function LivenessSentence({ message, linkClassName }: { message: string; linkCla
   );
 }
 
-/** Second sentence under the ledger time. Renders nothing until a real failure is known. */
+/** What the home footer says while nothing is failing. The outage lines carry the same rule, so only one of them is shown. */
+export const HOME_FAIL_CLOSED_LINE = "If a check cannot be verified, do not pay. See status.";
+
+/** The rule for a check that cannot be verified, on every width. A known outage replaces it with the fuller line. */
 export function HomeLivenessNote({ linkClassName }: { linkClassName?: string }) {
-  const message = useLivenessMessage();
-  if (!message) return null;
-  return (
-    <>
-      {" "}
-      <LivenessSentence message={message} linkClassName={linkClassName} />
-    </>
-  );
+  const message = useLivenessMessage() ?? HOME_FAIL_CLOSED_LINE;
+  return <LivenessSentence message={message} linkClassName={linkClassName} />;
 }
 
 function subscribeLiveness(onChange: () => void): () => void {

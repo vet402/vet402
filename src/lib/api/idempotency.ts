@@ -58,12 +58,15 @@ export async function getIdempotentResponse(keyHash: string): Promise<unknown | 
   }
 }
 
-/** 応答を TTL 付きで保存する。既にあれば触らない（先勝ち）。失敗しても投げない。 */
-export async function saveIdempotentResponse(keyHash: string, body: unknown, ttlMs: number): Promise<void> {
+/**
+ * 応答を TTL 付きで保存する。既にあれば触らない（先勝ち）。失敗しても投げない。
+ * replace: 保存した答えが今の名簿と合わず計算し直したとき。新しい答えに置き換え、次の再送はそれを返す。
+ */
+export async function saveIdempotentResponse(keyHash: string, body: unknown, ttlMs: number, replace = false): Promise<void> {
   const expiresAt = new Date(Date.now() + ttlMs);
   const db = getDb();
   if (!db) {
-    if (!memory.has(keyHash)) memory.set(keyHash, { body, expiresAt: expiresAt.getTime() });
+    if (replace || !memory.has(keyHash)) memory.set(keyHash, { body, expiresAt: expiresAt.getTime() });
     if (memory.size > 10_000) {
       const now = Date.now();
       for (const [k, v] of memory) if (v.expiresAt <= now) memory.delete(k);
@@ -71,6 +74,15 @@ export async function saveIdempotentResponse(keyHash: string, body: unknown, ttl
     return;
   }
   try {
+    if (replace) {
+      // gc と同じ行に触らないよう、期限切れの掃除は保存だけの文に任せる。
+      await db.execute(sql`
+        INSERT INTO decision_idempotency (key_hash, body, expires_at)
+        VALUES (${keyHash}, ${JSON.stringify(body)}::jsonb, ${expiresAt.toISOString()}::timestamptz)
+        ON CONFLICT (key_hash) DO UPDATE SET body = EXCLUDED.body, expires_at = EXCLUDED.expires_at
+      `);
+      return;
+    }
     await db.execute(sql`
       WITH gc AS (DELETE FROM decision_idempotency WHERE expires_at <= now())
       INSERT INTO decision_idempotency (key_hash, body, expires_at)

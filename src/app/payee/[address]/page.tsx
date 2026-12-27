@@ -198,7 +198,7 @@ export default async function PayeePage({
             "A check could not be completed, so callers receive a fail-closed hold. This is not a finding against the wallet.",
         }
       : score.recommendation === "ALLOW"
-        ? { word: "Go", verdict: "ALLOW", gloss: "Every check cleared. Clear to pay." }
+        ? { word: "Go", verdict: "ALLOW", gloss: "Every check on this wallet cleared." }
         : score.recommendation === "WARN"
           ? {
               word: "Caution",
@@ -312,6 +312,13 @@ export default async function PayeePage({
             ) : null}
           </p>
           <p className="doc-note mt-3 max-w-[60ch]">{decision.gloss}</p>
+          <p className="doc-note mt-2 max-w-[60ch]">
+            This is a score for the wallet. Before paying an x402 URL, read the verdict for that URL on{" "}
+            <Link href="/check" className="doc-link">
+              /check
+            </Link>
+            .
+          </p>
         </section>
 
         {entry ? (

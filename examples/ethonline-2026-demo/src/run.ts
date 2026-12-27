@@ -46,7 +46,7 @@ export const USAGE = [
   "   --color                        add ANSI emphasis (meaning never depends on it)",
   "",
   " env  GRAPH_API_KEY                  (refuse, pay; judge only with --policy subgraph|both)",
-  "      VOUCH_API_KEY                  optional: without it /decision is read key-less (10/min per IP)",
+  "      VOUCH_API_KEY                  optional: without it /decision is read key-less (60/min per IP)",
   "      DEMO_PAYER_PRIVATE_KEY         (pay --live only)",
   " Values are never printed.",
   "",

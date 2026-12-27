@@ -31,7 +31,7 @@ import { publicPurchaseVisible } from "@/lib/observatory/blind";
 import { notDeliveryLedgerPurchaseSql } from "@/lib/observatory/l1-public-aggregate";
 import { confirmedUnitsSql } from "@/lib/observatory/export-columns";
 import { l2ReadingColumnsSql, l2ReadingOf } from "@/lib/observatory/l2-check";
-import { PUBLIC_READ_REVALIDATE } from "@/lib/observatory/public-read-revalidate";
+import { HOME_FIRST_ANSWER_MAX_AGE_MS, PUBLIC_READ_REVALIDATE } from "@/lib/observatory/public-read-revalidate";
 import { settlementSourceSql } from "@/lib/observatory/settlement-source";
 import { rowsOf } from "@/lib/settlements/upsert";
 import { logServerErrorSafe } from "@/lib/util/log-safe";
@@ -418,7 +418,7 @@ export async function readHomeExample(): Promise<HomeExample | null> {
   return { receipt: loaded.receipt, decision, latest: loaded.latest };
 }
 
-const readHomeExampleCached = unstable_cache(readHomeExample, ["home:example:v3"], {
+const readHomeExampleCached = unstable_cache(async () => ({ example: await readHomeExample(), readAt: Date.now() }), ["home:example:v4"], {
   revalidate: PUBLIC_READ_REVALIDATE,
   tags: ["observatory"],
 });
@@ -426,7 +426,9 @@ const readHomeExampleCached = unstable_cache(readHomeExample, ["home:example:v3"
 /** Same window as the other public HTML reads. A thrown read is not cached. This catch turns it into null. */
 export async function getHomeExampleCached(): Promise<HomeExample | null> {
   try {
-    return await readHomeExampleCached();
+    const { example, readAt } = await readHomeExampleCached();
+    // While refreshes keep failing the cache hands out its last good row, and "latest" stops being true.
+    return Date.now() - readAt <= HOME_FIRST_ANSWER_MAX_AGE_MS ? example : null;
   } catch (error) {
     logServerErrorSafe("home_example_decision", error);
     return null;

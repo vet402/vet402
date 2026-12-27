@@ -76,6 +76,7 @@ export function VerdictCardView({
             {purchaseEvidenceLine({
               purchaseCount: data.paidAttempts,
               daysSinceLastPurchase: data.daysSinceLastPurchase,
+              daysSinceLastDelivery: data.daysSinceLastDelivery,
               windowDays: data.windowDays,
             })}
           </dd>

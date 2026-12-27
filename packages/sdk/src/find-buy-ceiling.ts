@@ -1,4 +1,8 @@
 import { DEFAULT_MAX_PER_TX_USD } from "./pay-or-refuse.js";
+import { usdToMicrosFloor } from "./usd-micros.js";
+
+export { usdToMicrosFloor } from "./usd-micros.js";
+
 
 export type MaxPerTxUsdResolution = {
   effective: number;
@@ -44,16 +48,6 @@ export function maxUsdForMicrosCap(maxMicros: bigint): number {
   if (back === maxMicros) return usd;
   if (maxMicros <= 0n) return 0;
   return Number(maxMicros - 1n) / 1_000_000;
-}
-
-/** Whole micro-dollars for a finite USD amount, or null when conversion is unsafe. */
-export function usdToMicrosFloor(usd: number): bigint | null {
-  if (!Number.isFinite(usd) || usd <= 0) return null;
-  const micros = usd * 1_000_000;
-  if (!Number.isFinite(micros) || micros > Number.MAX_SAFE_INTEGER) return null;
-  const m = Math.floor(micros);
-  if (m < 1) return null;
-  return BigInt(m);
 }
 
 /** Micros implied by SDK `amountUsd` (micros / 1e6). Inverse of display rounding. */

@@ -28,7 +28,10 @@ test("a job sentence keeps the use words in the order they appear", () => {
 test("a sentence with no use word is empty, so it cannot match an unrelated listing", () => {
   assert.deepEqual(termsOfJob("tell me a joke"), []);
   assert.deepEqual(termsOfJob("book a flight to Osaka"), []);
-  assert.deepEqual(termsOfJob("summarize this pdf into bullet points"), []);
+});
+
+test("summarize and pdf name listed uses (2026-12-27 find-words)", () => {
+  assert.deepEqual(termsOfJob("summarize this pdf into bullet points"), ["summarize", "pdf"]);
 });
 
 test("one word is read the same way as a sentence, and a spelling of a use word folds", () => {

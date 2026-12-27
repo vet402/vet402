@@ -1,3 +1,4 @@
+import { ACCEPTED_NOT_DONE_HTTP, isDelivered, isInconclusive, isUnwatchedPaidAnswer } from "@/lib/observatory/delivery";
 import { round6 } from "@/lib/protect/evidence";
 import { medianMicro, usdPercentiles } from "@/lib/price-reference/percentile";
 import { microToUsd6 } from "@/lib/price-reference/ledger-usd";
@@ -14,6 +15,8 @@ export type PurchaseRow = {
   status: string;
   httpStatusPaid: number | null;
   payloadNonEmpty?: boolean | null;
+  /** 202 の後に結果を取りに行き、届いたと確かめた（delivery.ts asyncResultDeliveredPredicate）。 */
+  asyncResultDelivered?: boolean | null;
   amountMicro: bigint | null;
   eurcMicro: bigint | null;
 };
@@ -41,23 +44,23 @@ function divRoundHalfUp(numer: bigint, denom: bigint): bigint {
   return r * 2n >= denom ? q + 1n : q;
 }
 
-function isDeliveredRow(row: PurchaseRow): boolean {
-  if (row.status !== "settled") return false;
-  const code = row.httpStatusPaid;
-  if (typeof code !== "number" || code < 200 || code > 299 || code === 202) return false;
-  return row.payloadNonEmpty === true;
-}
-
-/** Settled USD row where delivery can be judged (payload_non_empty was recorded). */
+/**
+ * Settled USD row where delivery can be judged, with the ledger rules of observatory/delivery.ts:
+ * a 202 whose result vet402 has not seen and a held row (paid 4xx) stay out of the rate.
+ * A row without a payload_non_empty record stays out too, unless a later fetch confirmed the result.
+ */
 function isDeliveryJudgeableRow(row: PurchaseRow): boolean {
   if (row.amountMicro === null || row.amountMicro <= 0n) return false;
   if (!isSettled(row.status)) return false;
+  if (row.httpStatusPaid === ACCEPTED_NOT_DONE_HTTP) return isDelivered(row);
+  if (isUnwatchedPaidAnswer(row.httpStatusPaid)) return false;
+  if (isInconclusive({ status: row.status, httpStatusPaid: row.httpStatusPaid, txHash: null, attemptedAt: null, network: null })) return false;
   return row.payloadNonEmpty != null;
 }
 
 /**
  * 配送実績補正（spec P2-2）:
- *   delivered_rate_30d = delivered / judgeable（判定できる settled USD のみ。payload_non_empty 未記録は除外）
+ *   delivered_rate_30d = delivered / judgeable（判定できる settled USD のみ。payload_non_empty 未記録・結果を見ていない 202・保留の 4xx は除外）
  *   effective_price_median_usd = median(price) / delivered_rate（配送成功あたりの期待支払い）
  *   delivered_per_dollar = delivered_rate / median(price)
  *
@@ -68,7 +71,7 @@ export function buildBucketAggregate(body: BucketAggregateInput): Omit<PriceRefe
 
   const usdSettledRows = settledRows.filter((p) => p.amountMicro !== null && p.amountMicro > 0n);
   const judgeableUsdRows = usdSettledRows.filter(isDeliveryJudgeableRow);
-  const delivered = judgeableUsdRows.filter(isDeliveredRow).length;
+  const delivered = judgeableUsdRows.filter((row) => isDelivered(row)).length;
   const judgeableUsd = judgeableUsdRows.length;
   const settledUsd = usdSettledRows.length;
 

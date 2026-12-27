@@ -70,6 +70,9 @@ export function callMcpTool(
     carryRequestQuery = false,
     decisionProfile,
     sellerAccept,
+    mcpEntry,
+    mcpCwd,
+    keepToolUrl = false,
   } = {},
 ) {
   const signs = [];
@@ -78,6 +81,7 @@ export function callMcpTool(
   let capturedPaymentHeader = null;
   const flowPay = payFlow || findPayFlow;
   const activeArgs = { ...toolArgs, ...(sellerUsd != null ? { __sellerUsd: sellerUsd } : {}) };
+  const mcpScript = typeof mcpEntry === "string" ? mcpEntry : join(PKG, "dist/index.js");
   return new Promise((resolve, reject) => {
     let sellerUrl = "";
     let apiServer;
@@ -249,9 +253,17 @@ export function callMcpTool(
           : sellerUrl;
       const resolvedArgs =
         payFlow && toolName === "pay_if_trusted"
-          ? { ...toolArgs, resource: pitResource, resourceId: toolArgs.resourceId ?? RESOURCE_ID }
+          ? {
+              ...toolArgs,
+              resource: keepToolUrl && typeof toolArgs.resource === "string" ? toolArgs.resource : pitResource,
+              resourceId: toolArgs.resourceId ?? RESOURCE_ID,
+            }
           : payFlow && toolName === "safe_pay"
-            ? { ...toolArgs, url: spUrl, maxUsd: toolArgs.maxUsd ?? 1 }
+            ? {
+                ...toolArgs,
+                url: keepToolUrl && typeof toolArgs.url === "string" ? toolArgs.url : spUrl,
+                maxUsd: toolArgs.maxUsd ?? 1,
+              }
             : toolArgs;
       Object.assign(activeArgs, resolvedArgs);
       const env = {
@@ -278,9 +290,10 @@ export function callMcpTool(
         { jsonrpc: "2.0", method: "notifications/initialized" },
         { jsonrpc: "2.0", id: 2, method: "tools/call", params: { name: toolName, arguments: resolvedArgs } },
       ];
-      const child = spawn(process.execPath, [...findPayNodeArgs, ...nodeArgs, join(PKG, "dist/index.js")], {
+      const child = spawn(process.execPath, [...findPayNodeArgs, ...nodeArgs, mcpScript], {
         env,
         stdio: ["pipe", "pipe", "pipe"],
+        ...(typeof mcpCwd === "string" ? { cwd: mcpCwd } : {}),
       });
       let out = "";
       let err = "";
@@ -310,7 +323,7 @@ export function callMcpTool(
         } catch {
           payload = null;
         }
-        resolve({
+        const result = {
           text,
           stderr: err,
           payload,
@@ -319,7 +332,11 @@ export function callMcpTool(
           capturedPaymentHeader,
           sellerStats: { ...sellerStats },
           apiCalls: [...apiCalls],
-        });
+        };
+        // Answer after the server process is gone. A caller that blocks this thread next (spawnSync) would keep a
+        // stopped process listed as running, and the spend ledger would wait for the lock it held.
+        if (child.exitCode !== null || child.signalCode !== null) resolve(result);
+        else child.once("exit", () => resolve(result));
       };
       child.stdout.on("data", () => {
         for (const line of out.split("\n")) {
@@ -388,6 +405,9 @@ export function callMcpToolSequence(
     sellerAccept,
     // Send each call only after the answer to the one before. By default all are sent at once.
     oneAtATime = false,
+    mcpEntry,
+    mcpCwd,
+    keepToolUrl = false,
   } = {},
 ) {
   const signs = [];
@@ -396,6 +416,7 @@ export function callMcpToolSequence(
   let capturedPaymentHeader = null;
   const flowPay = payFlow || findPayFlow;
   const activeArgs = { ...(sellerUsd != null ? { __sellerUsd: sellerUsd } : {}) };
+  const mcpScript = typeof mcpEntry === "string" ? mcpEntry : join(PKG, "dist/index.js");
   return new Promise((resolve, reject) => {
     let sellerUrl = "";
     let apiServer;
@@ -556,10 +577,18 @@ export function callMcpToolSequence(
 
     const resolveArgs = (name, toolArgs) => {
       if (payFlow && name === "pay_if_trusted") {
-        return { ...toolArgs, resource: sellerUrl, resourceId: toolArgs.resourceId ?? RESOURCE_ID };
+        return {
+          ...toolArgs,
+          resource: keepToolUrl && typeof toolArgs.resource === "string" ? toolArgs.resource : sellerUrl,
+          resourceId: toolArgs.resourceId ?? RESOURCE_ID,
+        };
       }
       if (payFlow && name === "safe_pay") {
-        return { ...toolArgs, url: sellerUrl, maxUsd: toolArgs.maxUsd ?? 1 };
+        return {
+          ...toolArgs,
+          url: keepToolUrl && typeof toolArgs.url === "string" ? toolArgs.url : sellerUrl,
+          maxUsd: toolArgs.maxUsd ?? 1,
+        };
       }
       return toolArgs;
     };
@@ -605,9 +634,10 @@ export function callMcpToolSequence(
           params: { name: c.name, arguments: c.arguments },
         })),
       ];
-      const child = spawn(process.execPath, [...findPayNodeArgs, ...nodeArgs, join(PKG, "dist/index.js")], {
+      const child = spawn(process.execPath, [...findPayNodeArgs, ...nodeArgs, mcpScript], {
         env,
         stdio: ["pipe", "pipe", "pipe"],
+        ...(typeof mcpCwd === "string" ? { cwd: mcpCwd } : {}),
       });
       let out = "";
       let err = "";

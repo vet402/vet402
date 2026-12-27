@@ -1,0 +1,132 @@
+{
+  "jobs": [
+    {
+      "q": "web search for an AI agent",
+      "urls": [
+        "https://aws-bedrock.grok.me/api/v1/search",
+        "https://api.exa.ai/search",
+        "https://api.jobsproperty-api.workers.dev/api/realestate/hemnet"
+      ]
+    },
+    {
+      "q": "get the current weather in Tokyo",
+      "urls": [
+        "https://orbit-geo.orbit-builder.workers.dev/v1/weather",
+        "https://api.healthtravel-api.workers.dev/api/travel/aviationweather-metar-taf",
+        "https://buy.fizzl.eu/v1/find-and-buy-api"
+      ]
+    },
+    {
+      "q": "convert this png to webp",
+      "urls": []
+    },
+    {
+      "q": "search the web for recent papers",
+      "urls": [
+        "https://aws-bedrock.grok.me/api/v1/search",
+        "https://api.exa.ai/search",
+        "https://api.jobsproperty-api.workers.dev/api/realestate/hemnet"
+      ]
+    },
+    {
+      "q": "what is the token price right now",
+      "urls": [
+        "https://www.toknwrks.com/api/agent/price",
+        "https://mcp.hassan-bot.com/api/price-feed",
+        "https://coord.taifoon.dev/v1/x402/class/market.price"
+      ]
+    },
+    {
+      "q": "translate this paragraph into Japanese",
+      "urls": [
+        "https://x402.ochinimus.app/api/translate",
+        "https://leetspeak-translator.underscoredone.com/translate",
+        "https://medien.halowerk.com/v1/msds-extract"
+      ]
+    },
+    {
+      "q": "scrape the article text from this page",
+      "urls": [
+        "https://api.vextorium.com/v1/text-diff"
+      ]
+    },
+    {
+      "q": "draw an image from this description",
+      "urls": []
+    },
+    {
+      "q": "get a weather forecast for tomorrow",
+      "urls": [
+        "https://orbit-geo.orbit-builder.workers.dev/v1/weather",
+        "https://api.healthtravel-api.workers.dev/api/travel/aviationweather-metar-taf",
+        "https://buy.fizzl.eu/v1/find-and-buy-api"
+      ]
+    },
+    {
+      "q": "tell me a joke",
+      "urls": []
+    },
+    {
+      "q": "generate an image of a red bicycle",
+      "urls": []
+    },
+    {
+      "q": "convert this jpeg to png",
+      "urls": []
+    },
+    {
+      "q": "search the web for x402 documentation",
+      "urls": [
+        "https://aws-bedrock.grok.me/api/v1/search",
+        "https://api.exa.ai/search",
+        "https://api.jobsproperty-api.workers.dev/api/realestate/hemnet"
+      ]
+    },
+    {
+      "q": "translate this sentence into French",
+      "urls": [
+        "https://x402.ochinimus.app/api/translate",
+        "https://leetspeak-translator.underscoredone.com/translate",
+        "https://medien.halowerk.com/v1/msds-extract"
+      ]
+    },
+    {
+      "q": "scrape the readable text from this page",
+      "urls": [
+        "https://api.vextorium.com/v1/text-diff"
+      ]
+    },
+    {
+      "q": "what is the token price of ETH",
+      "urls": [
+        "https://www.toknwrks.com/api/agent/price",
+        "https://mcp.hassan-bot.com/api/price-feed",
+        "https://coord.taifoon.dev/v1/x402/class/market.price"
+      ]
+    },
+    {
+      "q": "get the weather in Osaka right now",
+      "urls": [
+        "https://orbit-geo.orbit-builder.workers.dev/v1/weather",
+        "https://api.healthtravel-api.workers.dev/api/travel/aviationweather-metar-taf",
+        "https://buy.fizzl.eu/v1/find-and-buy-api"
+      ]
+    },
+    {
+      "q": "draw a logo for this product",
+      "urls": []
+    },
+    {
+      "q": "summarize this article into bullet points",
+      "urls": []
+    },
+    {
+      "q": "search for recent papers on the web",
+      "urls": [
+        "https://aws-bedrock.grok.me/api/v1/search",
+        "https://api.exa.ai/search",
+        "https://api.jobsproperty-api.workers.dev/api/realestate/hemnet"
+      ]
+    }
+  ]
+}
