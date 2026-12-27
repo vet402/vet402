@@ -136,7 +136,13 @@ export default async function CheckPage({ searchParams }: Props) {
           </div>
         ) : (
           <div className="mt-6 w-full max-w-[34rem]" data-testid="check-page-verdict-card">
-            <SellerVerdictCard key={`${method ?? ""} ${url}`} host={host} listingUrl={url} initial={initial} />
+            <SellerVerdictCard
+              key={`${method ?? ""} ${url}`}
+              host={host}
+              listingUrl={url}
+              initial={initial}
+              showPurchaseTableBelow={false}
+            />
           </div>
         )}
         <p className="doc-p mt-6 text-[0.8125rem]">
