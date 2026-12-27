@@ -92,7 +92,7 @@ export const FIND_WORDS_RULES_ROW = { version: "2026-12-27.1", effectiveAtUtc: "
  * 2026-12-27.2  今の掲載の payTo が、同じ網で配達を確かめた購入のどの payTo とも違うとき、payto_changed_unverified（WARN）。
  * その payTo への配達を確かめると消える。L0 の pass どうしの比較は今までどおり併せて読む。
  */
-export const LISTED_PAYTO_RULES_ROW = { version: "2026-12-27.2", effectiveAtUtc: "2026-12-27T20:00:00.000Z" } as const;
+export const LISTED_PAYTO_RULES_ROW = { version: "2026-12-27.2", effectiveAtUtc: "2026-12-27T18:30:00.000Z" } as const;
 
 export const LATER_RULES_ROWS: readonly { version: string; effectiveAtUtc: string }[] = [
   { version: "2026-12-08.1", effectiveAtUtc: "2026-12-08T00:00:00.000Z" },

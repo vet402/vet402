@@ -45,7 +45,8 @@ import { keylessDecisionPerMinute } from "@/lib/api/keyless-limits";
 import { KEYLESS_DAILY_FREE_LIMIT } from "@/lib/keyless-daily/config";
 
 const SAMPLE_URL = HOME_PASTE_EXAMPLE_URL;
-const KEYLESS_LIMITS = `${keylessDecisionPerMinute()} requests a minute and ${KEYLESS_DAILY_FREE_LIMIT} a day per IP`;
+const KEYLESS_DECISION = keylessDecisionPerMinute();
+const KEYLESS_LIMITS = `${KEYLESS_DECISION} requests a minute and ${KEYLESS_DAILY_FREE_LIMIT} a day per IP`;
 
 /** What the seller gate does with its default policy. Shown next to every seller snippet. */
 export const SELLER_GATE_DEFAULT_SENTENCE =

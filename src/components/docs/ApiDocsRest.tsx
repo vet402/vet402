@@ -474,12 +474,13 @@ app.use("/api/paid", createExpressGate({
         {/* 道具の名前と数は local-mcp-tools.ts。packages/mcp-server/src/index.ts の登録と一致することを試験が固定する。 */}
         <p className="text-[0.8125rem] text-brand">
           The server has {LOCAL_MCP_TOOLS.length} tools. These can sign and pay when a payer key is configured:{" "}
-          <LocalToolNames names={LOCAL_MCP_PAYING_TOOLS} />. These read and never sign:{" "}
+          <LocalToolNames names={LOCAL_MCP_PAYING_TOOLS} />. These read and do not sign:{" "}
           <LocalToolNames names={LOCAL_MCP_READING_TOOLS} />. These need an API key from <code>/dashboard/keys</code> and
           answer <code>missing_api_key</code> without one: <LocalToolNames names={LOCAL_MCP_KEYED_TOOLS} />.{" "}
           <code>VOUCH_API_KEY</code> is optional for the rest: verdicts are free without a key at{" "}
           {keylessDecisionPerMinute()}/min and {KEYLESS_DAILY_FREE_LIMIT}/day per IP. <code>VOUCH_API_URL</code> is optional
-          and defaults to the hosted API. Treat anything but <code>ALLOW</code> as &ldquo;do not pay yet&rdquo;.
+          and defaults to the hosted API. Since 0.3.1 on npm, <code>check_resource_decision</code> accepts the sha256{" "}
+          <code>resourceId</code> from <code>/api/v1/resolve</code> or the URL itself. Treat anything but <code>ALLOW</code> as &ldquo;do not pay yet&rdquo;.
         </p>
       </DocBodySection>
 
