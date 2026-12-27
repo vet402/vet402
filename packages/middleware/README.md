@@ -265,5 +265,3 @@ A 4xx hold is not scored as a seller miss.
 An external `replay` store passed into `createSellerEdge` must implement `addIfAbsent` for atomic reservation. Without it, `createSellerEdge` throws at startup (pass `allowUnsafeReplayStore: true` only in tests).
 
 vet402 publishes that overhead sentence on `GET /api/v1/observatory/state` as `sellerEdgeOverhead.statement`.
-
-Not yet published to npm.
