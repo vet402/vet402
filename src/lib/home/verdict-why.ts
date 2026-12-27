@@ -1,5 +1,8 @@
 import type { HomeVerdictSampleRow } from "@/lib/observatory/home-verdict-samples";
 
+/** The reasons an ALLOW is headed by. Beside these, "N of N delivered" is the plain truth. */
+const CLEAN: ReadonlySet<string> = new Set(["l1_delivered", "l2_conform", "l2_conform_no_required_keys", "l0_pass"]);
+
 /**
  * The short reason beside a sample verdict. A bare count misleads here: a BLOCK for missing fields can
  * have every purchase delivered, and a WARN for a 4xx can have a count that says nothing about the seller.
@@ -18,21 +21,14 @@ export function verdictWhy(row: Pick<HomeVerdictSampleRow, "topReason" | "delive
       return "last test is old";
     case "l1_not_attempted":
       return "not tested yet";
-    case null:
-    case undefined:
-      break;
-    default:
-      break;
   }
   if (row.attempts <= 0) return "";
-  if (row.counted < row.attempts) return `${row.delivered} of ${row.counted} counted tests delivered`;
-  if (
-    row.topReason != null &&
-    row.delivered === row.attempts &&
-    row.counted >= row.attempts &&
-    row.attempts > 2
-  ) {
-    return "see the record";
+  // An unnamed reason, or counts that disagree, would make a bare "N of N" read as a clean delivery.
+  if (row.counted < row.attempts) {
+    return row.delivered <= row.counted && row.counted > 0
+      ? `${row.delivered} of ${row.counted} counted tests delivered`
+      : "see the record";
   }
+  if (row.topReason != null && !CLEAN.has(row.topReason) && row.delivered >= row.attempts) return "see the record";
   return `${row.delivered} of ${row.attempts} delivered`;
 }

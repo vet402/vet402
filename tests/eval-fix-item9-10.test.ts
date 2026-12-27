@@ -72,6 +72,7 @@ test("trial feedback 2026-12-07 item 5: samples say paid and counted, not a bare
   assert.ok(row);
   assert.equal(row.attempts, 2);
   assert.equal(row.counted, 0);
+  assert.match(read("src/app/page.tsx"), /verdictWhy\(row\)/);
   const lib = read("src/lib/observatory/home-verdict-samples.ts");
   assert.match(lib, /l1CountsOf\(purchases, endpoint\)/);
   assert.match(lib, /l1NotCountedOf\(\{ purchases, \.\.\.endpoint \}\)\.total/);
