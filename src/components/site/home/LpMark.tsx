@@ -2,12 +2,6 @@ export type GateTone = "ALLOW" | "WARN" | "BLOCK" | "NONE" | "DELIVERED" | "WAIT
 
 type Sign = "ok" | "warn" | "stop" | "none";
 const SIGN_OF: Record<GateTone, Sign> = { ALLOW: "ok", DELIVERED: "ok", WARN: "warn", BLOCK: "stop", NONE: "none", WAIT: "none" };
-const SEAL_SIGN: Record<Sign, string> = {
-  ok: "M11.6 13.1L13.3 14.8L16.7 11.4",
-  warn: "M14 10.4V13.6M14 15.6H14.01",
-  stop: "M11.8 10.8L16.2 15.2M16.2 10.8L11.8 15.2",
-  none: "M11.6 13H16.4",
-};
 const STAMP_SIGN: Record<Sign, string> = {
   ok: "M14.8 17.2L17.1 19.5L21.5 14.8",
   warn: "M18 13.5V17.8M18 20.4H18.01",
@@ -15,18 +9,24 @@ const STAMP_SIGN: Record<Sign, string> = {
   none: "M14.8 17H21.2",
 };
 
-/** The brand seal: a torn receipt with a dashed stamp. */
-export function ReceiptSeal({ tone, size, s }: { tone: GateTone; size: number; s: Record<string, string> }) {
+/** The approved vet402 mark, same shapes as public/brand/mark.svg. It takes the text colour, so it follows light and dark. */
+export function BrandMark({ size, className }: { size: number; className?: string }) {
   return (
-    <svg aria-hidden="true" width={size} height={size} viewBox="0 0 28 28" fill="none" className={s.seal} strokeLinecap="round" strokeLinejoin="round">
-      <path d="M5 3.5H23V24.5L20 22.5L17 24.5L14 22.5L11 24.5L8 22.5L5 24.5V3.5Z" className={s.sealPaper} strokeWidth="1.4" />
-      <circle cx="14" cy="13" r="5.5" stroke="currentColor" strokeWidth="1.5" strokeDasharray="2 1.5" />
-      <path d={SEAL_SIGN[SIGN_OF[tone]]} stroke="currentColor" strokeWidth="1.7" />
+    <svg aria-hidden="true" width={size} height={size} viewBox="23 23 466 466" fill="none" className={className}>
+      <g stroke="currentColor" strokeWidth="18">
+        <path d="M32 64H96M64 32V96M416 64H480M448 32V96M32 448H96M64 416V480M416 448H480M448 416V480" />
+        <path d="M118 64H394M118 448H394M64 118V394M448 118V394" strokeDasharray="38 21.5" />
+      </g>
+      <g fill="currentColor">
+        <path transform="translate(109.00 312.00) scale(0.140000 -0.140000)" d="M560 800V361H680V202H560V0H393V202H36V418L270 800ZM185 379V361H393V753H420Z" />
+        <path transform="translate(207.00 312.00) scale(0.140000 -0.140000)" d="M350 -19Q195 -19 115.0 87.0Q35 193 35 400Q35 607 115.0 713.0Q195 819 350 819Q505 819 585.0 713.0Q665 607 665 400Q665 193 585.0 87.0Q505 -19 350 -19ZM350 135Q424 135 460.0 200.5Q496 266 496 400Q496 534 460.0 599.5Q424 665 350 665Q276 665 240.0 599.5Q204 534 204 400Q204 266 240.0 200.5Q276 135 350 135ZM153 329 572 646V471L153 154Z" />
+        <path transform="translate(305.00 312.00) scale(0.140000 -0.140000)" d="M88 237 383 419Q428 447 449.5 480.0Q471 513 471 554Q471 607 442.0 636.0Q413 665 359 665Q308 665 274.0 633.5Q240 602 228 541H68Q73 629 110.0 691.5Q147 754 210.5 786.5Q274 819 359 819Q446 819 509.0 787.0Q572 755 606.0 695.5Q640 636 640 554Q640 470 595.5 405.0Q551 340 458 287L271 178V160H622V0H88Z" />
+      </g>
     </svg>
   );
 }
 
-/** The larger seal on the verdict stamp. */
+/** The torn receipt with a seal, on the verdict stamp. */
 export function StampSeal({ tone, s }: { tone: GateTone; s: Record<string, string> }) {
   return (
     <svg aria-hidden="true" width="36" height="36" viewBox="0 0 36 36" fill="none" className={s.seal} strokeLinecap="round" strokeLinejoin="round" stroke="currentColor">

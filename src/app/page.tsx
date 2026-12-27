@@ -33,6 +33,7 @@ import {
   HOME_PROTECT_LABEL,
   HOME_PROTECT_LIMITS,
   HOME_PROTECT_PROOF,
+  HOME_PROTECT_PROOF_TX,
   HOME_PROTECT_STEPS,
   HOME_ROADMAP_FOOTER,
   HOME_ROADMAP_LATER,
@@ -508,7 +509,9 @@ export default async function Home({ searchParams }: HomeProps) {
                 <p>{HOME_PROTECT_LABEL}</p>
                 <p>{HOME_PROTECT_BODY}</p>
                 <p>{HOME_PROTECT_STEPS}</p>
-                <p>{HOME_PROTECT_PROOF}</p>
+                <p>
+                  {HOME_PROTECT_PROOF} <a href={HOME_PROTECT_PROOF_TX}>See the refund on Base</a>.
+                </p>
                 <p>{HOME_PROTECT_LIMITS}</p>
               </details>
             </details>
