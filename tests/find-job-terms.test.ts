@@ -28,7 +28,10 @@ test("a job sentence keeps the use words in the order they appear", () => {
 test("a sentence with no use word is empty, so it cannot match an unrelated listing", () => {
   assert.deepEqual(termsOfJob("tell me a joke"), []);
   assert.deepEqual(termsOfJob("book a flight to Osaka"), []);
-  assert.deepEqual(termsOfJob("summarize this pdf into bullet points"), []);
+});
+
+test("summarize and pdf name listed uses (2026-12-27 find-words)", () => {
+  assert.deepEqual(termsOfJob("summarize this pdf into bullet points"), ["summarize", "pdf"]);
 });
 
 test("one word is read the same way as a sentence, and a spelling of a use word folds", () => {
@@ -172,7 +175,7 @@ test("ten job sentences on the 2026-12-12 public pools: before was 0, after foll
     assert.deepEqual(body.query_terms, job.terms, job.q);
     assert.equal(body.alternatives.length, job.after, job.q);
     assert.equal(calls, job.terms.length, job.q);
-    assert.equal(body.rules_version, job.terms.length === 0 ? rulesVersionAt(new Date()) : "2026-12-12.2", job.q);
+    assert.equal(body.rules_version, rulesVersionAt(new Date(body.as_of as string)), job.q);
     if (job.after === 0) {
       assert.deepEqual(body.alternatives, []);
       continue;

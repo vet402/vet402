@@ -1,0 +1,5 @@
+{
+  "https://vendor.example/v1/news": "news-feed",
+  "https://vendor.example/v1/company": null,
+  "https://vendor.example/v1/gas": null
+}

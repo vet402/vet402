@@ -1,5 +1,5 @@
 import type { CapabilityTag } from "@/lib/discovery/capability-tags";
-import { jobOfPath, pathWords, termsOfUrl } from "@/lib/find/terms";
+import { legacyJobOfPath, pathWords, termsOfUrl } from "@/lib/find/terms";
 
 type Rule = { tag: CapabilityTag; any: readonly string[]; all?: readonly string[] };
 

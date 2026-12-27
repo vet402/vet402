@@ -12,12 +12,14 @@ export const FIND_DISCOVERY_FILTER_POOL_SIZE = 100;
  * その 239 件の照合（payWithSql・主キーの索引）は 40ms。公開の文書と PAY_WITH_RULE にこの数を書く。
  */
 export const PAY_WITH_POOL_SIZE = 500;
+import { isUseTopic, usePathLikeToken } from "@/lib/find/topics";
 import { searchLikePattern } from "@/lib/observatory/reader";
 
 export function likesOfTerms(terms: string[]): string[] {
   const likes: string[] = [];
   for (const term of terms) {
-    const like = searchLikePattern(term);
+    const raw = isUseTopic(term) ? usePathLikeToken(term) : term;
+    const like = searchLikePattern(raw);
     if (like) likes.push(like);
   }
   return likes;

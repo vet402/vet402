@@ -3657,6 +3657,12 @@ paths:
                   query_terms:
                     type: array
                     items: { type: string }
+                  known_jobs:
+                    type: array
+                    items: { type: string }
+                    description: |
+                      When query_terms is empty, lists every legacy action or object and every listed use name
+                      a job may name. Omitted when query_terms is non-empty.
                   alternatives:
                     type: array
                     items:
