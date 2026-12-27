@@ -63,6 +63,20 @@ const USES_OF_ACTION: Readonly<Record<string, readonly string[]>> = {
   translate: [],
   draw: [],
 };
+/**
+ * 動作の ing 形と、動作としてしか読めない過去形を、元の形で読む（sending an email、bought bitcoin）。
+ * scheduled・paid・updated などの過去形は、用途を飾る語（scheduled flight status）なので入れない。
+ */
+const DOUBLED = new Set(["swap", "transfer"]);
+const ACTION_FORMS = new Map<string, string>([
+  ["sent", "send"], ["bought", "buy"], ["booked", "book"], ["created", "create"], ["generated", "generate"],
+  ["converted", "convert"], ["scraped", "scrape"], ["wrote", "write"], ["hired", "hire"], ["transferred", "transfer"], ["cancelling", "cancel"],
+]);
+for (const verb of [...JOB_VERBS, ...Object.keys(USES_OF_ACTION)]) {
+  ACTION_FORMS.set(`${DOUBLED.has(verb) ? verb + verb.at(-1) : verb.replace(/e$/, "")}ing`, verb);
+}
+const verbOf = (token: string): string => ACTION_FORMS.get(token) ?? token;
+
 /** 1語だけで用途を指す語。ほかの用途・対象・動作が文に無いときだけ読む（bitcoin news は news のまま）。 */
 const LONE_WORDS: Readonly<Record<string, string>> = {
   bitcoin: "bitcoin price",
@@ -263,10 +277,10 @@ function consumedOf(spans: UseSpan[]): Set<number> {
 function actionLeavesUsesOut(tokens: string[], consumed: Set<number>, spans: UseSpan[]): boolean {
   return tokens.some((token, i) => {
     if (consumed.has(i)) return false;
-    const action = foldToken(token);
+    const action = foldToken(verbOf(token));
     const own = Object.prototype.hasOwnProperty.call(USES_OF_ACTION, action) ? USES_OF_ACTION[action] : undefined;
     if (own) return !spans.every((s) => own.includes(s.key));
-    return JOB_VERBS.has(token) && !consumed.has(i - 1);
+    return JOB_VERBS.has(verbOf(token)) && !consumed.has(i - 1);
   });
 }
 
@@ -364,7 +378,7 @@ function parseTokens(tokens: string[], loneWords: boolean): ParsedJob {
   if (spans.length === 0) {
     const onlySearch = legacy.objects.length === 0 && legacy.actions.every((a) => a === "search");
     const at = tokens.findIndex((t) => Object.prototype.hasOwnProperty.call(LONE_WORDS, t));
-    if (!loneWords || !onlySearch || at < 0 || tokens.some((t) => JOB_VERBS.has(t) || NEGATIONS.has(t))) return legacy;
+    if (!loneWords || !onlySearch || at < 0 || tokens.some((t) => JOB_VERBS.has(verbOf(t)) || NEGATIONS.has(t))) return legacy;
     const key = LONE_WORDS[tokens[at]!]!;
     return { terms: [key], actions: [], objects: [], uses: [{ key, required: true }] };
   }
