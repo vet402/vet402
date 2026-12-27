@@ -243,7 +243,8 @@ export default async function ApiDocsPage() {
           </p>
           {/* 2026-12-08 監査 r2 B: 偽の鍵でも黙って 200 だった。答えは変えず、x-vet402-key と本文の api_key で知らせる。 */}
           <p className="mt-1 text-[0.8125rem] text-brand-lift">
-            A key is not needed here and does not change the answer. If you send{" "}
+            A key is not needed here. It changes the answer only for wallets on the block list of its account, which return
+            BLOCK. If you send{" "}
             <code>Authorization</code>, the response has <code>x-vet402-key</code>: <code>valid</code>,{" "}
             <code>invalid</code>, <code>ignored</code> (not a Bearer key) or <code>unchecked</code>. For an invalid key
             the answer still comes back, and the body has <code>api_key.status: &quot;invalid&quot;</code>. Keyed routes

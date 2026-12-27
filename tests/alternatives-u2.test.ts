@@ -37,6 +37,7 @@ function row(endpointId: string, resourceUrl: string, host: string, deliveredCou
     schemaHash,
     categoryKey,
     inputShapeHash: null,
+    payTo: null,
   };
 }
 
