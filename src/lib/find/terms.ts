@@ -1,4 +1,5 @@
 // FIND_ACTIONS、FIND_STANDALONE_OBJECTS、FIND_PAIRED_OBJECTS、foldUseToken、ParsedJob、jobOf、termsOfJob、pathWords、jobOfPath、termsOfUrl。
+import { withoutUrlSecrets } from "@/lib/ids/url-text";
 import { USE_TOPICS } from "@/lib/find/topics";
 
 const STOP = new Set([
@@ -448,10 +449,8 @@ export function legacyJobOfPath(url: string): Pick<ParsedJob, "terms" | "actions
   return { terms: j.terms, actions: j.actions, objects: j.objects };
 }
 
-/** 仕事の文に住所が入っていれば、その利用者名と合言葉を消す。 */
-export function redactFindInput(text: string): string {
-  return text.replace(/(https?:\/\/)[^/?#\s]*@/gi, "$1");
-}
+/** 仕事の文に住所が入っていれば、url= の答えと同じく、サイトと道だけを写す。 */
+export const redactFindInput = withoutUrlSecrets;
 
 /** Up to two use terms from an https URL path (then host labels). */
 export function termsOfUrl(url: string): string[] {
