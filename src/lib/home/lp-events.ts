@@ -5,5 +5,8 @@ export const WORKBENCH_ASK = "lp-workbench-ask";
 export function askWorkbench(detail: WorkbenchAsk): void {
   window.dispatchEvent(new CustomEvent<WorkbenchAsk>(WORKBENCH_ASK, { detail }));
   const still = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-  document.getElementById("lp-check")?.scrollIntoView({ behavior: still ? "auto" : "smooth", block: "start" });
+  const box = document.getElementById("lp-check");
+  box?.scrollIntoView({ behavior: still ? "auto" : "smooth", block: "start" });
+  // The answer appears up there, so the keyboard goes there too.
+  box?.focus({ preventScroll: true });
 }

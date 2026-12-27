@@ -10,7 +10,7 @@ import { LP_FLOW, LP_FLOW_SCOPE } from "@/lib/home/lp-copy";
 import { WORKBENCH_ASK, type WorkbenchAsk } from "@/lib/home/lp-events";
 import { HOME_TRY_LINE } from "@/lib/og/home-copy";
 import { shortReason } from "@/lib/home/short-reason";
-import { urlOf, withoutCredentials } from "@/lib/home/typed-url";
+import { searchText, urlOf } from "@/lib/home/typed-url";
 import { buyPrompt } from "@/lib/home/buy-prompt";
 import { CopyPromptButton } from "@/components/site/home/CopyPromptButton";
 import { SplitUrl } from "@/components/site/home/SplitUrl";
@@ -230,19 +230,23 @@ export function HomeTryJob({
       setState({ at: "message", text: "That URL can't be checked. Paste the full https URL." });
       return;
     }
+    const url = urlOf(value);
+    // A user name and password leave the box as well as the request.
+    const job = url ? value : searchText(value);
+    if (!url && job.length > 80) {
+      setState({ at: "message", text: "Use 3 to 80 characters, or paste an https URL." });
+      return;
+    }
     const ac = new AbortController();
     run.current = ac;
     const timer = setTimeout(() => ac.abort(), TIMEOUT_MS);
-    const url = urlOf(value);
-    // A user name and password leave the box as well as the request.
-    const job = withoutCredentials(value);
     if (url && value.includes("@")) setText(url.href);
     else if (!url && job !== value) setText(job);
     track("home_paste_submit", { r: "internal" });
     setState({ at: "loading", text: "Checking the public record…" });
     let next: State;
     try {
-      next = url ? await byUrl(url, maxUsd, ac.signal) : await byJob(job.slice(0, 80), maxUsd, ac.signal);
+      next = url ? await byUrl(url, maxUsd, ac.signal) : await byJob(job, maxUsd, ac.signal);
       if (next.at === "found") {
         const v = pillOf(next.shown.check);
         track("home_result_state", { r: v === "NONE" ? "none" : "record" });
@@ -286,6 +290,7 @@ export function HomeTryJob({
     return () => window.removeEventListener(WORKBENCH_ASK, onAsk);
   }, []);
 
+  const sent = useRef<string | null>(null);
   // A link that carries a job, /?q=weather, is a request to search for it.
   const begin = useRef(start);
   useEffect(() => {
@@ -294,12 +299,15 @@ export function HomeTryJob({
 
   function onSubmit(e: FormEvent) {
     e.preventDefault();
+    // A second press on the same text would spend another free check for the same answer.
+    if (state.at === "loading" && sent.current === text.trim()) return;
+    sent.current = text.trim();
     void start(text);
   }
 
   const loading = state.at === "loading";
   return (
-    <div className={`${s.panel} ${s.try}`} id="lp-check">
+    <div className={`${s.panel} ${s.try}`} id="lp-check" tabIndex={-1}>
       <form onSubmit={onSubmit} noValidate role="search">
         <div className={s.tryHead}>
           <label htmlFor="lp-paste-url" className={s.tryLabel}>

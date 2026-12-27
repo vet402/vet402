@@ -8,6 +8,7 @@ import { mcpDeps } from "@/lib/mcp/deps";
 import { getDb } from "@/lib/db/client";
 import { readFindAlternatives } from "@/lib/find/reads";
 import { FIND_MIN_DELIVERED_RATE, FIND_WINDOW_DAYS } from "@/lib/find/rank";
+import { isPlainListingUrl } from "@/lib/ids/volatile-query";
 import { PUBLIC_READ_REVALIDATE } from "@/lib/observatory/public-read-revalidate";
 import { SITE_URL } from "@/lib/site-url";
 import { logServerErrorSafe } from "@/lib/util/log-safe";
@@ -46,7 +47,7 @@ export async function readHomeFirstAnswer(deps: HomeFirstAnswerDeps): Promise<Ho
   const rows = (await deps.find()).filter((row) => {
     if (!URL.canParse(row.url)) return false;
     const url = new URL(row.url);
-    return url.protocol === "https:" && !url.username && !url.password;
+    return isPlainListingUrl(row.url) && url.protocol === "https:";
   });
   for (const row of rows.slice(0, 3)) {
     const out = await deps.check({ url: row.url, method: row.call_with?.method });

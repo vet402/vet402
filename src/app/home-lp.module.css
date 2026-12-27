@@ -1538,6 +1538,11 @@ button.sampleRow:hover {
     clip-path: inset(50%);
   }
 
+  /* Two cells a row are left while the comparison is folded, so three column names would not fit them. */
+  .table[data-compare="off"] .tableHead {
+    display: none;
+  }
+
   .table > div {
     grid-template-columns: minmax(0, 1fr);
     padding: 12px;
@@ -1702,6 +1707,14 @@ button.sampleRow:hover {
 }
 
 @media (max-width: 360px) {
+  .bar {
+    flex-wrap: wrap;
+  }
+
+  .menuBtn {
+    margin-left: auto;
+  }
+
   .tab {
     padding: 0 2px;
     font-size: 0.6875rem;
@@ -1761,4 +1774,35 @@ button.sampleRow:hover {
   display: inline-flex;
   align-items: center;
   min-height: 44px;
+}
+
+.devGrid[hidden] {
+  display: none;
+}
+.try:focus {
+  outline: none;
+}
+
+/* Without script nothing opens the phone menu or the comparison, so both are open from the start. */
+@media (scripting: none) and (max-width: 768px) {
+  .bar {
+    flex-wrap: wrap;
+  }
+  .nav {
+    display: flex;
+    flex-wrap: wrap;
+  }
+  .menuBtn,
+  .compareBtn {
+    display: none;
+  }
+  .table[data-compare="off"] > div:not(.tableHead) > span:nth-child(2),
+  .table[data-compare="off"] span[data-label]::before {
+    display: block;
+  }
+  .table[data-compare="off"] span[data-label]::before {
+    content: attr(data-label);
+    color: var(--ink-2);
+    font: 0.6875rem/1.6 var(--mono);
+  }
 }

@@ -355,7 +355,7 @@ export default async function Home({ searchParams }: HomeProps) {
             <h2 id="lp-evidence-title" className={s.h2}>
               vet402 buys first. <span className={s.h2Break}>Your agent buys next.</span>
             </h2>
-            <p className={s.sub}>Every vet402 purchase is public, including those that did not deliver.</p>
+            <p className={s.sub}>The public record includes purchases that did not deliver.</p>
             {numbers && outcomes ? (
                 <ol className={`${s.tile} ${s.flow}`}>
                   {flow.map((f) => (
@@ -441,7 +441,7 @@ export default async function Home({ searchParams }: HomeProps) {
             </h2>
             <p className={s.sub}>
               {keylessDailyEnabled()
-                ? `Check URLs without a key, up to ${KEYLESS_DAILY_FREE_LIMIT} times a day. One search on this page uses up to 3. ${paidCheckRails().base !== null ? `Beyond that, pay ${overagePriceUsdcLabel()} USDC per call on Base.` : "The count starts again at 00:00 UTC."}`
+                ? `Check URLs without a key, up to ${KEYLESS_DAILY_FREE_LIMIT} times a day. One search on this page uses up to 3. ${paidCheckRails().base !== null ? `After that, a verdict from GET /api/v1/check costs ${overagePriceUsdcLabel()} USDC on Base.` : "The count starts again at 00:00 UTC."}`
                 : "Check URLs without a key."}
             </p>
             <ul className={s.plans}>
@@ -453,14 +453,14 @@ export default async function Home({ searchParams }: HomeProps) {
                     {id === "free" ? null : <small> a month</small>}
                   </p>
                   <p>{BILLING_PLANS[id].monthlyLimit.toLocaleString("en-US")} keyed calls a month</p>
-                  <p>{sellerChangeAlertsLimitFor(id)} sellers watched</p>
+                  <p>{sellerChangeAlertsLimitFor(id)} seller hosts watched</p>
                 </li>
               ))}
             </ul>
             <div className={s.scope}>
               {isStripeConfigured() ? <p>Pay for Pro or Scale by card. Pro also takes USDC, for 30 days without auto-renewal.</p> : null}
               {paidChangeNotifyEnabled() ? <p>Watched sellers: <Link href="/watch">get an email</Link> when a payee or a verdict changes.</p> : null}
-              <p>Move to Pro or Scale when you need more keyed calls or more watched sellers.</p>
+              <p>Move to Pro or Scale when you need more keyed calls or more watched seller hosts.</p>
               <p>API purchases are paid separately, from your own wallet to the seller.</p>
             </div>
             <p className={s.actions}>
@@ -568,7 +568,7 @@ export default async function Home({ searchParams }: HomeProps) {
                 X
               </a>
             </nav>
-            <p>Paid seller plans do not change verdicts.</p>
+            <p>Paid seller plans use the same verdict rules.</p>
             <p>{operatorRunByLine()}Figures on this page are measurements by vet402.</p>
           </div>
         </footer>

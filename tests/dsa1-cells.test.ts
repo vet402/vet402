@@ -65,7 +65,8 @@ test("cell 3: the home lede does not promise a question find or a paid find", ()
   assert.equal((tryJob.match(/\/api\/v1\/check\?/g) ?? []).length, 1);
   assert.equal((tryJob.match(/type="submit"/g) ?? []).length, 1);
   assert.match(tryJob, /if \(value\.length < 3\) \{/);
-  assert.match(tryJob, /job\.slice\(0, 80\)/);
+  // More than 80 characters is said, never cut in silence (tests/home-mock-1227.test.ts presses it).
+  assert.match(tryJob, /if \(!url && job\.length > 80\) \{/);
   assert.match(
     tryJob,
     /new URLSearchParams\(\{ q: job, call: "plain_get", max_usd: maxUsd, pay_network: "base", pay_asset: "USDC" \}\)/,

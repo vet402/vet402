@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import Link from "next/link";
-import { urlOf, withoutCredentials } from "@/lib/home/typed-url";
+import { searchText, urlOf } from "@/lib/home/typed-url";
 import { LP_CHECKS } from "@/lib/home/lp-copy";
 import { readBodyCapped } from "@/lib/net/read-capped";
 
@@ -10,6 +10,7 @@ type Answer = { at: "idle" } | { at: "loading" } | { at: "error"; text: string }
 const FAILED = "Could not load the public record. Try again.";
 const MAX_ANSWER_BYTES = 1_000_000;
 const LIMITED = "Free keyless limit reached. See pricing for more checks.";
+const OFFLINE = "Couldn't reach vet402. Check your connection, then try again.";
 const TIMED_OUT = "This took too long and was stopped. Try again.";
 const BUSY = "Too many tries. Wait a minute, then try again.";
 const NOT_READ = "That could not be read. Paste a full https URL, or search with 3 to 80 characters.";
@@ -29,7 +30,8 @@ async function ask(path: string): Promise<Answer> {
     if (!res.ok) return { at: "error", text: FAILED };
     return { at: "json", text: JSON.stringify(body, null, 2) };
   } catch (e) {
-    return { at: "error", text: (e as { name?: string } | null)?.name === "TimeoutError" ? TIMED_OUT : FAILED };
+    if ((e as { name?: string } | null)?.name === "TimeoutError") return { at: "error", text: TIMED_OUT };
+    return { at: "error", text: e instanceof TypeError ? OFFLINE : FAILED };
   }
 }
 
@@ -40,9 +42,12 @@ function Inspector({ answer, s }: { answer: Answer; s: Record<string, string> })
         <span>Response JSON</span>
         {answer.at === "error" && answer.text === LIMITED ? <Link href="/pricing">See pricing</Link> : null}
       </div>
-      <pre className={s.codeBody} tabIndex={0} aria-live="polite">
-        {answer.at === "json" ? answer.text : answer.at === "error" ? answer.text : answer.at === "loading" ? "Checking the public record…" : ""}
+      <pre className={s.codeBody} tabIndex={0}>
+        {answer.at === "json" || answer.at === "error" ? answer.text : answer.at === "loading" ? "Checking the public record…" : ""}
       </pre>
+      <p className="sr-only" aria-live="polite">
+        {answer.at === "json" ? "Response loaded." : answer.at === "error" ? answer.text : answer.at === "loading" ? "Checking the public record…" : ""}
+      </p>
     </div>
   );
 }
@@ -51,6 +56,7 @@ export function HomeDeveloper({ s, children }: { s: Record<string, string>; chil
   const box = useRef<HTMLDetailsElement | null>(null);
   const checkRun = useRef(0);
   const findRun = useRef(0);
+  const sent = useRef("");
   const [tab, setTab] = useState<"check" | "find">("check");
   const [url, setUrl] = useState("");
   const [answer, setAnswer] = useState<Answer>({ at: "idle" });
@@ -83,6 +89,9 @@ export function HomeDeveloper({ s, children }: { s: Record<string, string>; chil
       setAnswer({ at: "error", text: NOT_READ });
       return;
     }
+    // A second press on the same request would spend another free check for the same answer.
+    if (answer.at === "loading" && sent.current === target.href) return;
+    sent.current = target.href;
     const mine = ++checkRun.current;
     setAnswer({ at: "loading" });
     const next = await ask(`/api/v1/check?url=${encodeURIComponent(target.href)}`);
@@ -95,12 +104,14 @@ export function HomeDeveloper({ s, children }: { s: Record<string, string>; chil
     const f = new FormData(e.currentTarget);
     const job = String(f.get("q")).trim();
     const q = new URLSearchParams({
-      q: urlOf(job)?.href ?? withoutCredentials(job),
+      q: searchText(job),
       pay_network: String(f.get("network")),
       pay_asset: String(f.get("asset")),
       max_usd: String(f.get("max")),
     });
     if (f.get("plain")) q.set("call", "plain_get");
+    if (found.at === "loading" && sent.current === q.toString()) return;
+    sent.current = q.toString();
     const mine = ++findRun.current;
     setFound({ at: "loading" });
     const next = await ask(`/api/v1/find?${q}`);
@@ -118,8 +129,7 @@ export function HomeDeveloper({ s, children }: { s: Record<string, string>; chil
             </button>
           ))}
         </div>
-        {tab === "check" ? (
-          <div className={s.devGrid}>
+        <div className={s.devGrid} hidden={tab !== "check"}>
             <div>
               <form className={s.askRow} onSubmit={onCheck}>
                 <input className={s.input} aria-label="API URL" placeholder="API URL" value={url} onChange={(e) => setUrl(e.target.value)} autoCapitalize="none" spellCheck={false} />
@@ -137,9 +147,8 @@ export function HomeDeveloper({ s, children }: { s: Record<string, string>; chil
               </dl>
             </div>
             <Inspector answer={answer} s={s} />
-          </div>
-        ) : (
-          <div className={s.devGrid}>
+        </div>
+        <div className={s.devGrid} hidden={tab !== "find"}>
             <form className={s.filters} onSubmit={onFind}>
               <label>
                 What does your agent need?
@@ -165,8 +174,7 @@ export function HomeDeveloper({ s, children }: { s: Record<string, string>; chil
               </button>
             </form>
             <Inspector answer={found} s={s} />
-          </div>
-        )}
+        </div>
         {children}
       </div>
     </details>

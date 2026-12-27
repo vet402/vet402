@@ -1,6 +1,8 @@
 // 2026-12-27 owner-approved home mock: behavior tests for first-answer, copy layout, and try-job idle reads.
-import { buyPrompt } from "@/lib/home/buy-prompt";
 import "./helpers/css-module-stub";
+import { searchText } from "@/lib/home/typed-url";
+import { isPlainListingUrl } from "@/lib/ids/volatile-query";
+import { buyPrompt } from "@/lib/home/buy-prompt";
 import { test, before, beforeEach } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
@@ -725,6 +727,30 @@ test("a page opened without a job asks nothing, and a link with a job searches o
     assert.equal(seen.length, 1);
     assert.match(seen[0]!, /^\/api\/v1\/find\?q=weather&/);
     await linked.done();
+  } finally {
+    globalThis.fetch = real;
+  }
+});
+
+test("a search never carries a password, a key or a cut-off job", async () => {
+  assert.equal(searchText("token price https://a:b@api.example.com/v1?api_key=SECRET&q=eth#x"), "token price https://api.example.com/v1?q=eth");
+  assert.equal(searchText("pay user:secret@api.example.com"), "pay api.example.com");
+  for (const plain of ["web search", "price at 10:30", "btc:usd price"]) assert.equal(searchText(plain), plain);
+  assert.equal(isPlainListingUrl("https://seller.example/v1?q=weather"), true);
+  for (const bad of ["https://a:b@seller.example/v1", "https://seller.example/v1?api_key=S", "no url"]) assert.equal(isPlainListingUrl(bad), false, bad);
+
+  const seen: string[] = [];
+  const real = globalThis.fetch;
+  globalThis.fetch = (async (input: RequestInfo | URL) => {
+    if (!String(input).includes("/api/v1/site-events")) seen.push(String(input));
+    return Response.json({ alternatives: [] });
+  }) as typeof fetch;
+  try {
+    const { box, done } = await mount(React.createElement(HomeTryJob, { s: css, first: null, latest: LATEST, initialNeed: "a".repeat(81) }));
+    await act(async () => { await new Promise((r) => setTimeout(r, 30)); });
+    assert.deepEqual(seen, []);
+    assert.match(box.textContent!, /Use 3 to 80 characters, or paste an https URL\./);
+    await done();
   } finally {
     globalThis.fetch = real;
   }

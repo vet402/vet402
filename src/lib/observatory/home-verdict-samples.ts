@@ -17,6 +17,7 @@ import { decidePayer, l1BasisOf, L1_WINDOW_DAYS, type PayerOptions, type Recomme
 import { purchaseInputFromL1WindowRow } from "@/lib/decision/l1-window-purchases";
 import { groupFeedWindowRows, loadFeedWindowRows } from "@/lib/delivery/sellers-feed";
 import { canonicalUrl, resourceId as toResourceId } from "@/lib/ids/canonical";
+import { isPlainListingUrl } from "@/lib/ids/volatile-query";
 import { PUBLIC_READ_REVALIDATE } from "@/lib/observatory/public-read-revalidate";
 import { logServerErrorSafe } from "@/lib/util/log-safe";
 
@@ -167,6 +168,8 @@ export function sampleRow(
       windowDays,
     };
   }
+  // This URL is printed on the page for everyone.
+  if (!isPlainListingUrl(resourceUrl)) return null;
   return {
     recommendation,
     subjectLabel: resourceUrl,

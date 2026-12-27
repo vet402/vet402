@@ -2885,8 +2885,8 @@ claims:
     verified_at: 2026-12-10
   - id: home_evidence_every_purchase_public
     surface: src/app/page.tsx
-    quote: "Every vet402 purchase is public, including those that did not deliver."
-    means: "証拠節の導入。未配達の購入も公開の内訳に残る。内訳を隠したエクスポートは、この文の根拠にしない。"
+    quote: "The public record includes purchases that did not deliver."
+    means: "証拠節の導入。未配達の購入も公開の内訳に残る。使用中の財布の購入は引退まで記録に出ないので「全部」とは書かない（/integrity）。内訳を隠したエクスポートは、この文の根拠にしない。"
     check: null
     why_unverifiable: "文の存在は tests/home-lp.test.ts が固定する。未配達を別欄に出すことは同ファイルの partition（10 = 7+1+1+1）が固定する。state の l1.settled >= 0 は、未配達が公開に含まれることを確かめない。"
     verified_at: 2026-12-27
