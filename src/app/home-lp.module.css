@@ -155,8 +155,8 @@
   letter-spacing: -0.02em;
 }
 
-.brand .seal {
-  color: var(--lp-allow);
+.brand svg {
+  flex: none;
 }
 
 .nav {
@@ -639,11 +639,6 @@
 .seal {
   display: block;
   flex: none;
-}
-
-.sealPaper {
-  fill: var(--l1);
-  stroke: var(--line-strong);
 }
 
 .stampPaper {
