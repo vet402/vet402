@@ -118,6 +118,12 @@ function findEmptyDetail(left) {
     ];
     return parts.length > 0 ? parts.join(" ") : undefined;
 }
+const KEYLESS_DAILY_QUOTE_HINT = "The free keyless limit for today is used up. Set VET402_API_KEY (free at https://vet402.com/signup) and try again.";
+function quoteHasKeylessDailyLimit(result) {
+    if (result.alternatives.some((a) => a.quoteStatus === "keyless_daily_limit"))
+        return true;
+    return result.reasonCodes.includes("keyless_daily_limit");
+}
 function quoteSummary(result, maxUsd, notes) {
     if (result.selected) {
         return [
@@ -128,7 +134,8 @@ function quoteSummary(result, maxUsd, notes) {
     const emptyHint = result.reasonCodes.includes("find_empty") ? findEmptyDetail(result.leftOut) : undefined;
     const lead = emptyHint ??
         `No payable seller in this find list (${result.reasonCodes.join(", ") || "no match"}).`;
-    return [lead, ...notes].join(" ");
+    const limitHint = quoteHasKeylessDailyLimit(result) ? KEYLESS_DAILY_QUOTE_HINT : undefined;
+    return [lead, limitHint, ...notes].filter(Boolean).join(" ");
 }
 function buySummary(result, maxUsd, signedUsd, notes, spendExtra) {
     const answer = result.status === "no_payment_required"

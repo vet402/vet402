@@ -2,6 +2,7 @@
 
 ## 0.15.0
 
+- `checkVet402Resource` accepts optional `apiKey` and sends it on `/resolve` and `/resources/{id}/decision` only. `quoteFindAndBuy` passes `apiKey` through to that check and surfaces `keyless_daily_limit` and `rate_limited` as quote statuses instead of `evidence_unavailable`.
 - `acknowledgePayment` and `recordAnswerSavedPath` clear `answerPending` after the caller received the answer. `pay`, `payOrRefuse`, `safePay`, and `findAndPay` take optional `holdUntilAcknowledged`. When true, a settled payment stays held until acknowledgement. Default is off, so existing callers behave as before.
 - `createFilePaymentJournal` and `createFileSpendLedger` persist `answerPending` and clear it through the acknowledgement APIs.
 - USD ceilings compare amounts in micro units so string and number inputs match the same limit.

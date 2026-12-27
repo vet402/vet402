@@ -258,6 +258,14 @@ function findEmptyDetail(left: SdkQuoteResult["leftOut"]): string | undefined {
   return parts.length > 0 ? parts.join(" ") : undefined;
 }
 
+const KEYLESS_DAILY_QUOTE_HINT =
+  "The free keyless limit for today is used up. Set VET402_API_KEY (free at https://vet402.com/signup) and try again.";
+
+function quoteHasKeylessDailyLimit(result: SdkQuoteResult): boolean {
+  if (result.alternatives.some((a) => a.quoteStatus === "keyless_daily_limit")) return true;
+  return result.reasonCodes.includes("keyless_daily_limit");
+}
+
 function quoteSummary(result: SdkQuoteResult, maxUsd: number, notes: string[]): string {
   if (result.selected) {
     return [
@@ -269,7 +277,8 @@ function quoteSummary(result: SdkQuoteResult, maxUsd: number, notes: string[]): 
   const lead =
     emptyHint ??
     `No payable seller in this find list (${result.reasonCodes.join(", ") || "no match"}).`;
-  return [lead, ...notes].join(" ");
+  const limitHint = quoteHasKeylessDailyLimit(result) ? KEYLESS_DAILY_QUOTE_HINT : undefined;
+  return [lead, limitHint, ...notes].filter(Boolean).join(" ");
 }
 
 function buySummary(

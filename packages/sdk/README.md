@@ -32,6 +32,8 @@ if (resourceId) {
 }
 ```
 
+Optional `VET402_API_KEY` (or the same value as `VOUCH_API_KEY` where your app reads it) is sent on vet402 `/resolve` and resource `decision` reads, including `quoteFindAndBuy` policy checks, so keyed callers are not counted against the keyless daily cap.
+
 Without a key, `getDecision` answers 60 requests a minute per IP (429 `rate_limited` beyond that). Without an API key, the first 100 calls per IP each UTC day are free, counted together across `/api/v1/check` (and the /check page), `/api/v1/decision`, `/api/v1/resources/{id}/decision` and the hosted MCP tools except `check_x402_seller`. `/api/v1/check/presign`, `/api/v1/resolve` and `check_x402_seller` are not counted. So `resolve` followed by `getDecision` uses one, and the presign scan of `vet402BeforePaymentHook` uses none. Past that a counted call answers 402 `keyless_daily_limit` for a URL vet402 has a verdict for (a URL with no verdict still gets the free answer), and a call with a valid API key is not counted. To pay only when the check passes, see [Check, then pay](#check-then-pay).
 
 ### With a key: scores and attest

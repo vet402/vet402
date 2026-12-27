@@ -3,6 +3,8 @@ import { isLocalHost } from "./local-host.js";
 export type Vet402ResourceCheckOptions = {
     fetch?: typeof fetch;
     apiBase?: string;
+    /** Sent as Authorization: Bearer on resolve and decision only (same trimming as safePay / beforePay). */
+    apiKey?: string;
     method?: string;
     recordSpan?: boolean;
     /** Stops the two vet402 reads (resolve, decision) when it fires. */

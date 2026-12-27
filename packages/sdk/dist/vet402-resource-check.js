@@ -23,6 +23,38 @@ async function readJson(response) {
         return null;
     }
 }
+function vet402BearerApiKey(options) {
+    const raw = options.apiKey;
+    if (raw === undefined || typeof raw !== "string")
+        return undefined;
+    const trimmed = raw.trim();
+    return trimmed !== "" ? trimmed : undefined;
+}
+/** Server quota errors on resolve/decision (429 always; keyless_daily_limit may be 402 when x402 overage is offered). */
+function vet402LimitReasonCode(status, body) {
+    if (!isPlainObject(body))
+        return null;
+    const err = body.error;
+    if (err === "keyless_daily_limit" && (status === 429 || status === 402))
+        return "keyless_daily_limit";
+    if (err === "rate_limited" && status === 429)
+        return "rate_limited";
+    return null;
+}
+async function unavailableRecord(started, host, reasonCode, options) {
+    const record = {
+        verdict: "unavailable",
+        host,
+        reasonCode,
+        latencyMs: Math.round(performance.now() - started),
+        recommendation: null,
+        degraded: false,
+        blockedByPolicy: true,
+    };
+    if (options.recordSpan !== false)
+        await recordVet402SpanAttributes(record);
+    return record;
+}
 function resourceIdOf(resolved) {
     if (!isPlainObject(resolved))
         return null;
@@ -171,7 +203,12 @@ export async function checkVet402Resource(resourceUrl, options = {}) {
             await recordVet402SpanAttributes(record);
         return record;
     }
-    const headers = { accept: "application/json", ...clientIdentityHeaders() };
+    const apiKey = vet402BearerApiKey(options);
+    const headers = {
+        accept: "application/json",
+        ...clientIdentityHeaders(),
+        ...(apiKey ? { Authorization: `Bearer ${apiKey}` } : {}),
+    };
     let recommendation = null;
     let degraded = false;
     let reasonCodes = [];
@@ -180,6 +217,10 @@ export async function checkVet402Resource(resourceUrl, options = {}) {
         const resolveUrl = `${root}/resolve?q=${encodeURIComponent(lookupUrl)}&method=${encodeURIComponent(method)}`;
         const resolveRes = await fetchImpl(resolveUrl, { headers, signal: options.signal ?? undefined });
         const resolved = await readJson(resolveRes);
+        const resolveLimit = vet402LimitReasonCode(resolveRes.status, resolved);
+        if (resolveLimit !== null) {
+            return unavailableRecord(started, host, resolveLimit, options);
+        }
         const resourceId = resolveRes.ok ? resourceIdOf(resolved) : null;
         if (!resourceId) {
             // resolve answered but vet402 has no listing for this URL (an LLM API, a trace exporter, any
@@ -204,20 +245,12 @@ export async function checkVet402Resource(resourceUrl, options = {}) {
         const decisionUrl = `${root}/resources/${resourceId}/decision?role=payer&url=${encodeURIComponent(lookupUrl)}`;
         const decisionRes = await fetchImpl(decisionUrl, { headers, signal: options.signal ?? undefined });
         const body = await readJson(decisionRes);
+        const decisionLimit = vet402LimitReasonCode(decisionRes.status, body);
+        if (decisionLimit !== null) {
+            return unavailableRecord(started, host, decisionLimit, options);
+        }
         if (!decisionRes.ok || !isPlainObject(body)) {
-            const latencyMs = Math.round(performance.now() - started);
-            const record = {
-                verdict: "unavailable",
-                host,
-                reasonCode: "evidence_unavailable",
-                latencyMs,
-                recommendation: null,
-                degraded: false,
-                blockedByPolicy: true,
-            };
-            if (options.recordSpan !== false)
-                await recordVet402SpanAttributes(record);
-            return record;
+            return unavailableRecord(started, host, "evidence_unavailable", options);
         }
         const rec = body.recommendation;
         recommendation = typeof rec === "string" ? rec : null;

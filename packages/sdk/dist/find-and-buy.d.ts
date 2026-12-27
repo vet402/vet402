@@ -14,6 +14,7 @@ export type FindAndBuyQuoteOptions = {
     apiUrl?: string;
     fetch?: typeof fetch;
     checkTimeoutMs?: number;
+    apiKey?: string;
     allowWarn?: boolean;
     allowUnknown?: boolean;
 };
