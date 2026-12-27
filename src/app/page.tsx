@@ -238,7 +238,7 @@ export default async function Home({ searchParams }: HomeProps) {
         path: receipt.path,
         amount: receipt.amount,
         asset: receipt.asset,
-        caption: `Latest vet402 purchase, on ${receipt.chain}, ${utc(receipt.attemptedAt, false)} UTC`,
+        caption: `Latest delivered vet402 purchase, on ${receipt.chain}, ${utc(receipt.attemptedAt, false)} UTC`,
         txUrl: isPublicExplorerTxUrl(receipt.txUrl) ? receipt.txUrl : null,
       }
     : null;

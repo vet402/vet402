@@ -93,11 +93,11 @@ test("a one-call seller row names the sample, and the day phrase does not wrap",
   const partial = sellerRecordParts(2, 5, 30);
   assert.equal(partial.lead + partial.days + partial.tail, "Only 2 of 5 paid calls in the last 30 days delivered.");
   assert.match(css, /\.h1Line\s*\{[^}]*white-space:\s*nowrap/);
-  assert.match(page, /Latest vet402 purchase/);
-  const capAt = page.indexOf("caption: `Latest vet402 purchase");
+  assert.match(page, /Latest delivered vet402 purchase/);
+  const capAt = page.indexOf("caption: `Latest delivered vet402 purchase");
   assert.ok(capAt > 0);
   const cap = page.slice(capAt, page.indexOf("`", capAt + "caption: `".length));
-  assert.match(cap, /Latest vet402 purchase, on \$\{/);
+  assert.match(cap, /Latest delivered vet402 purchase, on \$\{/);
   assert.match(cap, /UTC/);
   assert.match(tryJob, /first\.caption/);
 });

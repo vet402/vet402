@@ -245,7 +245,7 @@ test("HomeTryJob does not fetch on first paint", async () => {
           path: "/v1",
           amount: "0.01",
           asset: "USDC",
-          caption: "Latest vet402 purchase, on base, 2026-12-27 00:00 UTC",
+          caption: "Latest delivered vet402 purchase, on base, 2026-12-27 00:00 UTC",
           txUrl: null,
         },
       }),
@@ -276,7 +276,7 @@ const FIRST = {
   },
   caption: "Search: web search, up to $0.05. Read 2026-12-27 04:55 UTC.",
 };
-const LATEST = { host: "latest.example", path: "/v1", amount: "0.01", asset: "USDC", caption: "Latest vet402 purchase, on Base, 2026-12-27 00:00 UTC", txUrl: null };
+const LATEST = { host: "latest.example", path: "/v1", amount: "0.01", asset: "USDC", caption: "Latest delivered vet402 purchase, on Base, 2026-12-27 00:00 UTC", txUrl: null };
 
 async function mount(node: import("react").ReactElement): Promise<{ box: HTMLElement; done: () => Promise<void> }> {
   const box = dom.window.document.createElement("div");
