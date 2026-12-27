@@ -276,13 +276,98 @@ test("aemb.pro は /.well-known/x402.json だけを読み拡張子なしは試�
   assert.ok(!calls.some((c) => c.endsWith("/.well-known/x402") && !c.includes(".json")));
 });
 
-test("aemb.pro で manifest が 404 なら不完全", async () => {
+test("aemb.pro で manifest が 404 なら不完全で、拡張子なしは取らない", async () => {
+  const calls: string[] = [];
   const r = await fetchSellerWellKnown({
     hosts: ["aemb.pro"],
-    fetchImpl: async () => new Response("x", { status: 404 }),
+    fetchImpl: async (url, init) => {
+      calls.push(`${init?.method ?? "GET"} ${url}`);
+      return new Response("x", { status: 404 });
+    },
   });
-  assert.equal(r.hostComplete?.["aemb.pro"], false);
+  assert.deepEqual(calls, ["GET https://aemb.pro/.well-known/x402.json"]);
+  assert.equal(r.hostComplete["aemb.pro"], false);
   assert.equal(r.items.length, 0);
+});
+
+test("aemb.pro の manifest が壊れた JSON なら不完全で、拡張子なしは取らない", async () => {
+  const calls: string[] = [];
+  const r = await fetchSellerWellKnown({
+    hosts: ["aemb.pro"],
+    fetchImpl: async (url, init) => {
+      calls.push(`${init?.method ?? "GET"} ${url}`);
+      return new Response("{", { status: 200, headers: { "content-type": "application/json" } });
+    },
+  });
+  assert.deepEqual(calls, ["GET https://aemb.pro/.well-known/x402.json"]);
+  assert.equal(r.hostComplete["aemb.pro"], false);
+  assert.equal(r.items.length, 0);
+});
+
+test("aemb.pro の resources が空なら不完全で、拡張子なしは取らない", async () => {
+  const calls: string[] = [];
+  const r = await fetchSellerWellKnown({
+    hosts: ["aemb.pro"],
+    fetchImpl: async (url, init) => {
+      calls.push(`${init?.method ?? "GET"} ${url}`);
+      return new Response(JSON.stringify({ resources: [] }), { status: 200 });
+    },
+  });
+  assert.deepEqual(calls, ["GET https://aemb.pro/.well-known/x402.json"]);
+  assert.equal(r.hostComplete["aemb.pro"], false);
+  assert.equal(r.items.length, 0);
+});
+
+test("aemb.pro の url が1件でも別ホストなら不完全で、良い URL だけ残る", async () => {
+  const ok = "https://aemb.pro/v1/ok";
+  const r = await fetchSellerWellKnown({
+    hosts: ["aemb.pro"],
+    fetchImpl: async (url) => {
+      if (url === "https://aemb.pro/.well-known/x402.json") {
+        return new Response(
+          JSON.stringify({
+            resources: [{ url: "https://evil.example/v1/bad" }, { url: ok }],
+          }),
+          { status: 200 },
+        );
+      }
+      return live402(url, "1000");
+    },
+  });
+  assert.equal(r.rejectedByReason.host, 1);
+  assert.equal(r.hostComplete["aemb.pro"], false);
+  assert.equal(r.items.length, 1);
+});
+
+test("aemb.pro が 404 でも agents.aigora.org は従来の URL のまま完全", async () => {
+  const calls: string[] = [];
+  const aigoraUrl = "https://agents.aigora.org/v1/keep";
+  const r = await fetchSellerWellKnown({
+    hosts: ["agents.aigora.org", "aemb.pro"],
+    fetchImpl: async (url, init) => {
+      calls.push(`${init?.method ?? "GET"} ${url}`);
+      if (url === "https://agents.aigora.org/.well-known/x402") {
+        return new Response(
+          JSON.stringify({ resources: [{ resource: aigoraUrl }] }),
+          { status: 200 },
+        );
+      }
+      if (url === aigoraUrl) return live402(url, "1000");
+      return new Response("no", { status: 404 });
+    },
+  });
+  assert.deepEqual(
+    calls.filter((c) => c.includes("/.well-known/")),
+    [
+      "GET https://agents.aigora.org/.well-known/x402",
+      "GET https://aemb.pro/.well-known/x402.json",
+    ],
+  );
+  assert.equal(r.hostComplete["agents.aigora.org"], true);
+  assert.equal(r.hostComplete["aemb.pro"], false);
+  assert.equal(r.incompleteHosts.includes("agents.aigora.org"), false);
+  assert.equal(r.incompleteHosts.includes("aemb.pro"), true);
+  assert.equal(r.items.length, 1);
 });
 
 test("priorseal fixture は GET の 402 を1件取り込める", async () => {

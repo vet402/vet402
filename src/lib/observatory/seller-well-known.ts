@@ -5,7 +5,7 @@
 // ことがある。2026-12-10 実測: agents.aigora.org（Celo のエージェント市場）は 6 件を並べ、各 URL は
 // POST で 402 を返し、PAYMENT-REQUIRED に accepts と extensions.bazaar（method）を持つ。
 //
-//   https://<host>/.well-known/x402 → resources[] → 各 URL の 402 → x402_endpoints（source = seller_well_known）
+//   sellerWellKnownPublicUrl(host)（aemb.pro は /.well-known/x402.json、ほかは /.well-known/x402） → resources[] → 各 URL の 402 → x402_endpoints（source = seller_well_known）
 //
 // 読むホストは SELLER_WELL_KNOWN_HOSTS に手で足す。同期の前に、別の出どころに載っている active 行が
 // あれば新規の二重出品は入れない（自分の seller_well_known 行が既にあるキーは更新する）。
