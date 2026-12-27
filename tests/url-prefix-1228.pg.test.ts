@@ -222,7 +222,7 @@ if (!TEST_DB) {
       const full = await (await check(new NextRequest(`https://vet402.com/api/v1/check?url=${encodeURIComponent("https://urlprefix-q.example/x?type=b")}`, { headers: { "x-real-ip": "198.51.100.40" } }))).json();
       assert.deepEqual([full.not_in_catalog, full.delivery?.paid_attempts, full.delivery?.delivered], [false, 2, 2], "前提: 完全な URL には記録がある");
       const cut = await prefixed("/https:/urlprefix-q.example/x?type=b");
-      assert.equal(cut[0], "NO RECORD. vet402 has no record for the address without the part that was dropped. It did not look up the full URL.");
+      assert.equal(cut[0], "CHECK THE FULL URL. vet402 has no record for the address without the part that was dropped. It did not look up the full URL.");
       assert.ok(cut.some((l) => l.startsWith(`Next: ${URL_PREFIX_FULL_URL_NEXT} `)));
       assert.doesNotMatch(cut.join("\n"), /not paid it|type=b|No paid test/);
       // 2. 出品はクエリの無い方だけ。その判定は、クエリつきの URL の判定ではない
@@ -231,7 +231,7 @@ if (!TEST_DB) {
       const other = await prefixed("/https:/urlprefix-r.example/x?type=b");
       const word = bare[0]!.split(".")[0]!;
       assert.match(word, /^(?:ALLOW|WARN|BLOCK)$/);
-      assert.ok(other[0]!.startsWith(`${word}. This is for the address without the part that was dropped. `), other[0]);
+      assert.ok(other[0]!.startsWith(`CHECK THE FULL URL. vet402 did not look up the full URL. For the address without the part that was dropped, the answer is ${word}: `), other[0]);
       assert.doesNotMatch(bare.join("\n"), /dropped|full URL/);
     } finally {
       await clean();

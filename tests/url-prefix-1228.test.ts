@@ -224,7 +224,8 @@ test("文字の答え: 固定の順・20行以内・売り手の文と理由の�
     assert.ok(!body.includes("IGNORE"), body);
     assert.ok(body.trimEnd().split("\n").length <= 20);
     const word = c.not_in_catalog ? "NO RECORD" : (c.recommendation ?? "NO VERDICT");
-    assert.ok(body.startsWith(`${word}. `), body);
+    assert.ok(body.startsWith("CHECK THE FULL URL. "), body);
+    assert.ok(urlPrefixAnswerText(c, "https://a.example/x", false).startsWith(`${word}. `));
   }
   const idle = { ...check().delivery!, paid_attempts: 0, delivered: 0 };
   assert.match(urlPrefixAnswerText(check({ delivery: idle }), "https://a.example/x", false), /^Paid tests: 0 in the last 30 days$/m);
@@ -246,16 +247,27 @@ test("捨てた時: 1行目で断り、次にする事の最初に完全な URL 
   for (const c of cases) {
     const word = c.recommendation ?? "NO VERDICT";
     const [first, ...rest] = urlPrefixAnswerText(c, "https://a.example/x", true).split("\n");
-    assert.ok(first!.startsWith(`${word}. This is for the address without the part that was dropped. `), first);
+    const reason = urlPrefixAnswerText(c, "https://a.example/x", false).split("\n")[0]!.slice(`${word}. `.length);
+    assert.equal(first, `CHECK THE FULL URL. vet402 did not look up the full URL. For the address without the part that was dropped, the answer is ${word}: ${reason}`);
     assert.ok(rest.find((l) => l.startsWith("Next: "))!.startsWith(`Next: ${URL_PREFIX_FULL_URL_NEXT} `));
     assert.doesNotMatch(urlPrefixAnswerText(c, "https://a.example/x", false), /dropped|full URL/);
   }
   const none = urlPrefixAnswerText(check(NONE), "https://a.example/x", true).split("\n");
-  assert.equal(none[0], "NO RECORD. vet402 has no record for the address without the part that was dropped. It did not look up the full URL.");
+  assert.equal(none[0], "CHECK THE FULL URL. vet402 has no record for the address without the part that was dropped. It did not look up the full URL.");
   assert.doesNotMatch(none.join("\n"), /not paid it|No paid test yet/);
   assert.ok(none.find((l) => l.startsWith("Next: "))!.startsWith(`Next: ${URL_PREFIX_FULL_URL_NEXT} `));
   // 確かめ方は、送る前に鍵・ログイン・個人の文字列を外すことを先に言う
   assert.match(URL_PREFIX_FULL_URL_NEXT, /^To check the full URL, first take out any key, login or personal text\. Then /);
+});
+
+test("判定の語で始まるのは、何も捨てていない時だけ", () => {
+  const VERDICT_FIRST = /^(?:ALLOW|WARN|BLOCK|NO RECORD|NO VERDICT)\b/;
+  for (const recommendation of ["ALLOW", "WARN", "BLOCK", null] as const) {
+    for (const over of [{ recommendation }, { recommendation, reason_codes: [] }, { recommendation, pay_to_flags: [{}] as never }, NONE]) {
+      assert.match(urlPrefixAnswerText(check(over), "https://a.example/x", false), VERDICT_FIRST);
+      assert.doesNotMatch(urlPrefixAnswerText(check(over), "https://a.example/x", true), VERDICT_FIRST);
+    }
+  }
 });
 
 test("捨てた時の /check の頁: 確かめ方を出し、「まだ払っていない」と言わない", () => {

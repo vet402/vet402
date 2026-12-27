@@ -16,12 +16,17 @@ import { checkApiUrl, type CheckJson } from "@/lib/verdict/fetch-check";
 const ADDRESS_RE = /^[A-Za-z0-9:._-]{1,128}$/;
 
 const NO_RECORD_LINE = "vet402 has no paid test of this URL to show. This is neither an ALLOW nor a BLOCK.";
-/** 出品はクエリつきで別の物として数える。捨てた後の住所の判定を、完全な URL の判定に見せない。 */
-const DROPPED_SCOPE = "This is for the address without the part that was dropped.";
+/**
+ * 出品はクエリつきで別の物として数える。何かを捨てた時は判定の語で始めない:
+ * 先頭の語だけを読む機械が、捨てた後の住所の判定を完全な URL の判定と取り違える。
+ */
+const DROPPED_LEAD = "CHECK THE FULL URL.";
+const DROPPED_SCOPE = "vet402 did not look up the full URL. For the address without the part that was dropped, the answer is";
 
 function verdictLine(check: CheckJson, dropped: boolean): string {
-  if (check.not_in_catalog) return `NO RECORD. ${dropped ? URL_PREFIX_NO_RECORD_DROPPED : NO_RECORD_LINE}`;
-  return `${check.recommendation ?? "NO VERDICT"}. ${dropped ? `${DROPPED_SCOPE} ` : ""}${verdictReason(check)}`;
+  if (check.not_in_catalog) return dropped ? `${DROPPED_LEAD} ${URL_PREFIX_NO_RECORD_DROPPED}` : `NO RECORD. ${NO_RECORD_LINE}`;
+  const word = check.recommendation ?? "NO VERDICT";
+  return dropped ? `${DROPPED_LEAD} ${DROPPED_SCOPE} ${word}: ${verdictReason(check)}` : `${word}. ${verdictReason(check)}`;
 }
 
 function verdictReason(check: CheckJson): string {
