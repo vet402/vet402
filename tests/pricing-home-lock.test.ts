@@ -196,10 +196,7 @@ test("[guard] mutated pricing table html fails assertHomePricingTable", async ()
 
 test("[guard] mutated page.tsx fails hero and JSON-LD guards", () => {
   const page = read("src/app/page.tsx");
-  const withHeroPaid = page.replace(
-    "{HOME_TRY_LINE}",
-    "{`Pro is ${BILLING_PLANS.pro.monthlyUsd} a month. ${HOME_TRY_LINE}`}",
-  );
+  const withHeroPaid = page.replace("{HOME_CONNECT_BUTTON}", "{`Pro is ${BILLING_PLANS.pro.monthlyUsd} a month. ${HOME_CONNECT_BUTTON}`}");
   assert.throws(() => assertHomeHeroPricingCopy(withHeroPaid));
   assert.throws(() =>
     assertHomeJsonLdOfferPrices(page.replace("price: String(BILLING_PLANS.pro.monthlyUsd)", 'price: "59"')),

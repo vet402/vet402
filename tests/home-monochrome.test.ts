@@ -7,10 +7,10 @@ const css = readFileSync("src/app/home-lp.module.css", "utf8").replace(/\/\*[\s\
 const page = readFileSync("src/app/page.tsx", "utf8");
 const tryJob = readFileSync("src/components/site/home/HomeTryJob.tsx", "utf8");
 
-const VERDICT_TOKEN = /--verdict-/;
+const LP_TOKEN = /var\(--lp-/;
 
-test("colour literals outside verdict tokens are neutral grey (R = G = B)", () => {
-  const stripped = css.replace(/--verdict-[^;]+;/g, "");
+test("colour literals outside lp verdict tokens are neutral grey (R = G = B)", () => {
+  const stripped = css.replace(/var\(--lp-[^)]+\)/g, "");
   const bad: string[] = [];
   for (const m of stripped.matchAll(/#([0-9a-f]{3}|[0-9a-f]{6})\b/gi)) {
     const h = m[1].length === 3 ? [...m[1]].map((c) => c + c).join("") : m[1];
@@ -22,21 +22,22 @@ test("colour literals outside verdict tokens are neutral grey (R = G = B)", () =
   }
   assert.deepEqual(bad, []);
   assert.doesNotMatch(stripped, /hsl\(|oklch\(|color-mix\(/);
-  assert.match(css, VERDICT_TOKEN);
+  assert.match(readFileSync("src/app/globals.css", "utf8"), /--lp-allow/);
+  assert.match(css, LP_TOKEN);
 });
 
 test("hero keeps try-job and connect CTAs without a third hero buyer link", () => {
-  const hero = page.slice(page.indexOf("className={s.heroText}"), page.indexOf("className={s.heroTry}"));
-  assert.match(hero, /href="\/connect"/);
+  const heroEnd = page.indexOf("<HomeTryJob", page.indexOf("className={s.heroText}"));
+  const hero = page.slice(page.indexOf("className={s.heroText}"), heroEnd > 0 ? heroEnd : undefined);
   assert.match(hero, /HOME_CONNECT_BUTTON/);
   assert.match(hero, /CopyPromptButton/);
-  assert.deepEqual([...hero.matchAll(/href="\/[^"]+"/g)].map((m) => m[0]).sort(), ['href="/connect"'].sort());
-  assert.equal((hero.match(/href=\{/g) ?? []).length, 0);
+  const pills = [...hero.matchAll(/className=\{s\.(btn|btnQuiet)\}/g)];
+  assert.equal(pills.length, 2);
   assert.match(tryJob, /id="lp-paste-url"/);
   assert.equal((page.match(/<h1\b/g) ?? []).length, 1);
 });
 
 test("read time is stamped and the memo route stays in the footer list", () => {
   assert.match(page, /<time dateTime=\{readAt\}>/);
-  assert.match(page, /label: "The memo", href: "\/memo"/);
+  assert.match(page, /label: "The memo", href: "\/memo"/, "LEARN_LINKS includes memo");
 });

@@ -89,15 +89,20 @@ test("breakdown is hidden unless the four L1 buckets sum to settled", () => {
   assert.match(page, /requestError: stats\.l1\.inconclusiveSettled/);
 });
 
-test("footer groups link /for routes, /memo, /check, and four learn pages", () => {
-  assert.match(page, /const FOOT_GROUPS/);
+test("footer and Integrations link /for routes, /memo, /check, and learn pages", () => {
+  assert.match(page, /const FOOT_LINKS/);
+  assert.match(page, /const LEARN_LINKS/);
   for (const href of ["/for/agent-developers", "/for/wallets", "/for/operators", "/memo", "/check", "/erc-8004"]) {
     assert.match(page, new RegExp(href.replaceAll("/", "\\/")));
   }
 });
 
-test("verdict colours are tokens outside neutral greys", () => {
-  const stripped = css.replace(/--verdict-[^;]+;/g, "").replace(/\/\*[\s\S]*?\*\//g, "");
+test("verdict colours use globals lp tokens; other literals are neutral grey", () => {
+  const globals = readFileSync("src/app/globals.css", "utf8");
+  assert.match(globals, /--lp-allow/);
+  assert.match(globals, /--lp-warn/);
+  assert.match(globals, /--lp-block/);
+  const stripped = css.replace(/var\(--lp-[^)]+\)/g, "").replace(/\/\*[\s\S]*?\*\//g, "");
   const bad: string[] = [];
   for (const m of stripped.matchAll(/#([0-9a-f]{3}|[0-9a-f]{6})\b/gi)) {
     const h = m[1].length === 3 ? [...m[1]].map((c) => c + c).join("") : m[1];
@@ -105,8 +110,8 @@ test("verdict colours are tokens outside neutral greys", () => {
     if (!(r === g && g === b)) bad.push(m[0]);
   }
   assert.deepEqual(bad, []);
-  assert.match(css, /--verdict-allow/);
-  assert.match(css, /\.pillAllow/);
+  assert.match(css, /var\(--lp-allow\)/);
+  assert.match(css, /\.tAllow/);
 });
 
 test("delivered definition and read timestamp stay in the evidence fold", () => {
@@ -119,5 +124,5 @@ test("delivered definition and read timestamp stay in the evidence fold", () => 
 });
 
 test("BLOCK sample row hides seller hostname on the home list", () => {
-  assert.match(page, /row\.recommendation === "BLOCK" \? `Seller \$\{row\.subjectLabel\.slice\(0, 10\)\}…`/);
+  assert.match(readFileSync("src/components/site/home/HomeSamples.tsx", "utf8"), /Seller \$\{row\.subjectLabel\.slice\(0, 10\)\}…/);
 });

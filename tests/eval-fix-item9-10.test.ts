@@ -13,10 +13,12 @@ const read = (p: string) => readFileSync(p, "utf8");
 test("item 9: home shows verdict samples and shorter paste placeholder", () => {
   const page = read("src/app/page.tsx");
   assert.match(page, /getHomeVerdictSamplesCached/);
-  assert.match(page, /verdictSamples\.rows\.map/);
-  assert.match(page, /row\.recommendation === "BLOCK"/);
+  assert.match(page, /<HomeSamples rows=\{verdictSamples/);
+  const samples = read("src/components/site/home/HomeSamples.tsx");
+  assert.match(samples, /verdictWhy\(row\)/);
+  assert.match(samples, /row\.recommendation === "BLOCK"/);
   const tryJob = read("src/components/site/home/HomeTryJob.tsx");
-  assert.match(tryJob, /placeholder="A job or an API URL"/);
+  assert.match(tryJob, /placeholder="web search"/);
   assert.match(HOME_PASTE_PLACEHOLDER, /^https:\/\/[^/]+\/.+/);
   assert.notEqual(HOME_PASTE_PLACEHOLDER, "https://llm.gedx402.com/v1/chat");
   assert.match(read("src/components/site/home/PasteCheck.tsx"), /HOME_PASTE_PLACEHOLDER/);
@@ -72,7 +74,7 @@ test("trial feedback 2026-12-07 item 5: samples say paid and counted, not a bare
   assert.ok(row);
   assert.equal(row.attempts, 2);
   assert.equal(row.counted, 0);
-  assert.match(read("src/app/page.tsx"), /verdictWhy\(row\)/);
+  assert.match(read("src/components/site/home/HomeSamples.tsx"), /verdictWhy\(row\)/);
   const lib = read("src/lib/observatory/home-verdict-samples.ts");
   assert.match(lib, /l1CountsOf\(purchases, endpoint\)/);
   assert.match(lib, /l1NotCountedOf\(\{ purchases, \.\.\.endpoint \}\)\.total/);

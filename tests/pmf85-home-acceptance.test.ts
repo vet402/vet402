@@ -59,7 +59,7 @@ test("A-2/G-1: home H1, sub, connect lead, and no safe/safely on key surfaces", 
   assert.match(page, /HOME_H1_LINES/);
   assert.match(page, /HOME_LEDE/);
   assert.match(copy, /All-in-one API buying for AI agents/);
-  assert.match(copy, /Find an API that delivers/);
+  assert.match(copy, /Pass a task and a budget/);
   assert.match(page, /<HomeTryJob/);
   assert.match(read("src/lib/connect/snippets.ts"), /Both sides read the same purchase records\./);
   assert.doesNotMatch(read("src/app/signup/layout.tsx"), SAFE_RE);
@@ -107,7 +107,7 @@ test("item 3: hero lede is the approved body and has no extra link in the hero c
   // 2026-12-09 redesign: the hero column is s.qText and ends where the receipt starts.
   // 2026-12-12: the approved HOME body replaces the old "not a guarantee" lede.
   const heroStart = page.indexOf("className={s.heroText}");
-  const heroEnd = page.indexOf("className={s.heroTry}", heroStart);
+  const heroEnd = page.indexOf("<HomeTryJob", heroStart);
   assert.ok(heroStart >= 0 && heroEnd > heroStart);
   const hero = page.slice(heroStart, heroEnd);
   assert.match(hero, /HOME_LEDE/);
@@ -147,7 +147,7 @@ test("E-1: SiteHeader has six fixed entries, full-width mobile panel, and menu a
 
 test("E-1b: 375px width uses late hero rules so H1, primary button, and URL field stay reachable", () => {
   const css = read("src/app/home-lp.module.css");
-  assert.match(css, /@media \(max-width: 960px\)/);
+  assert.match(css, /@media \(max-width: 768px\)/);
   assertHomeTryInputSizing();
 });
 

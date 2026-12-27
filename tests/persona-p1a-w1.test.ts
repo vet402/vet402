@@ -82,6 +82,9 @@ test("G1-001: same-host paste lists every returned listing and prompts for a ful
 });
 
 test("C1-004: no-record paste shows NONE verdict mark", () => {
-  assert.match(read("src/components/site/home/PasteCheck.tsx"), /verdict="NONE"/);
-  assert.match(read("src/app/home-lp.module.css"), /\.pillNone/);
+  const tryJob = read("src/components/site/home/HomeTryJob.tsx");
+  assert.match(tryJob, /No record/);
+  assert.match(tryJob, /vet402 has no record of this seller/);
+  assert.match(tryJob, /No verdict/);
+  assert.match(read("src/app/home-lp.module.css"), /\.tNone/);
 });

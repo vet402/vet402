@@ -34,8 +34,8 @@ test("P1-6: 16px verdict marks and code wrap", () => {
   assert.match(read("src/components/site/Figures.tsx"), /size = 16/);
   assert.match(read("src/components/site/VerdictBadge.tsx"), /VerdictShapeMark/);
   const css = read("src/app/home-lp.module.css");
-  assert.match(css, /\.pill svg\s*\{[^}]*width:\s*16px/);
-  assert.match(css, /\.codeBody pre\s*\{[^}]*white-space:\s*pre-wrap/);
+  assert.match(read("src/components/site/home/LpMark.tsx"), /StampSeal[\s\S]*width="36"/);
+  assert.match(css, /\.codeBody\s*\{[^}]*white-space:\s*pre-wrap/);
 });
 
 test("P1-7: home funnel events in allowlist", () => {

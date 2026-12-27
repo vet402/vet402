@@ -2866,6 +2866,36 @@ claims:
     check: null
     why_unverifiable: "製品仕様の宣言。tests/watch-free-seller.test.ts が hint 文言と欄の存在を固定する"
     verified_at: 2026-12-10
+  - id: home_evidence_every_purchase_public
+    surface: src/app/page.tsx
+    quote: "Every vet402 purchase is public, including those that did not deliver."
+    means: "証拠セクションの導入。未配達の購入も公開記録に載る"
+    check:
+      url: https://vet402.com/api/v1/observatory/state
+      assert: "l1.settled >= 0"
+    verified_at: 2026-12-27
+  - id: home_counted_delivery_rate_definition
+    surface: src/app/page.tsx
+    quote: "Delivery rate = delivered purchases / all paid purchases."
+    means: "How this is counted 内の配達率定義（l1.delivered / l1.settled）"
+    check:
+      url: https://vet402.com/api/v1/observatory/state
+      assert: "l1.delivered >= 0"
+    verified_at: 2026-12-27
+  - id: home_delivery_rate_chain_coverage
+    surface: src/app/page.tsx
+    quote: "Records cover ${numbers.chains} chains; payment tools do not pay on every chain."
+    means: "配達率の注釈。numbers.chains は観測所のチェーン数で、全チェーンで支払える意味ではない"
+    check: null
+    why_unverifiable: "範囲の限定説明。tests/home-mock-1227.test.ts が pricing まわりと併せて固定する"
+    verified_at: 2026-12-27
+  - id: home_developer_find_plain_get_only
+    surface: src/components/site/home/HomeDeveloper.tsx
+    quote: "Plain GET only"
+    means: "Developer details の find 試行 UI。plain_get のチェックボックスラベル"
+    check: null
+    why_unverifiable: "UI ラベル。tests/home-mock-1227.test.ts の Developer まわりが固定する"
+    verified_at: 2026-12-27
   - id: home_evidence_outcome_labels
     surface: src/app/page.tsx
     quote: "result not seen"

@@ -70,13 +70,13 @@ test("the home route does not paint the strip, and other routes keep a linked qu
 
 test("the first screen is a two-column grid that stacks on small viewports", () => {
   const hero = css.slice(css.indexOf(".hero {"), css.indexOf(".h1 {"));
-  assert.match(hero, /grid-template-columns:\s*minmax\(0,\s*1\.2fr\) minmax\(0,\s*1fr\)/);
+  assert.match(hero, /grid-template-columns:\s*repeat\(2,\s*minmax\(0,\s*1fr\)\)/);
   assertHeroColumnAt960();
   assertReducedMotionStopsSpin();
-  assert.match(css, /\.h1\s*\{[^}]*letter-spacing:\s*-0\.038em/);
+  assert.match(css, /\.h1\s*\{[^}]*letter-spacing:\s*-0\.03em/);
   const textAt = page.indexOf("className={s.heroText}");
-  const tryAt = page.indexOf("className={s.heroTry}");
-  assert.ok(textAt >= 0 && textAt < tryAt, "source order is hero text, then try job");
+  const tryAt = page.indexOf("<HomeTryJob", textAt);
+  assert.ok(textAt >= 0 && tryAt > textAt, "source order is hero text, then try job");
   assert.match(page, /className=\{s\.stats\}/);
 });
 
@@ -87,12 +87,15 @@ test("a one-call seller row names the sample, and the day phrase does not wrap",
   assert.equal(wide.lead + wide.days + wide.tail, "12 of 20 paid calls delivered, last 30 days");
   assert.match(css, /\.h1Line\s*\{[^}]*white-space:\s*nowrap/);
   assert.match(page, /Latest vet402 purchase/);
-  assert.match(page, /<time dateTime=\{receipt\.attemptedAt\}>/);
+  assert.match(page, /caption: `Latest vet402 purchase/);
+  assert.match(tryJob, /first\.caption/);
 });
 
-test("the headline leading is 1.06", () => {
+test("the headline leading is 1.16 with Geist and JetBrains Mono from next/font", () => {
   const h1 = css.slice(css.indexOf(".h1 {"), css.indexOf(".h1Line {"));
-  assert.match(h1, /line-height:\s*1\.06/);
+  assert.match(h1, /line-height:\s*1\.16/);
+  assert.match(page, /Geist/);
+  assert.match(page, /JetBrains_Mono/);
 });
 
 test("the first screen offers try-job and pricing without forbidden copy", () => {
@@ -101,9 +104,9 @@ test("the first screen offers try-job and pricing without forbidden copy", () =>
   assert.match(tryJob, /id="lp-check"/);
   assert.match(tryJob, /id="lp-paste-url"/);
   assert.equal(cardDeliveredLabel({ held: false, delivered: true, httpStatus: 200 }), "Yes");
-  assert.match(page, /VerdictPill verdict="DELIVERED"/);
+  assert.match(tryJob, /\? "DELIVERED"/);
   assert.doesNotMatch(page, /yes, 2xx|lookups a month/);
-  const lede = page.slice(page.indexOf("className={s.lede}"), page.indexOf("<div className={s.actions}>"));
+  const lede = page.slice(page.indexOf("className={s.lede}"), page.indexOf("className={s.actions}"));
   assert.doesNotMatch(lede, /—|–|;|\b(we|our)\b/);
 });
 
@@ -153,15 +156,15 @@ test("the machine-readable description matches the page metadata, and paid price
 
 test("CC BY links to the license, and the home page uses its own footer", () => {
   assert.match(page, /href="https:\/\/creativecommons.org\/licenses\/by\/4.0\/"/);
-  assert.match(page, /const FOOT_GROUPS/);
+  assert.match(page, /const FOOT_LINKS/);
   assert.match(chrome, /isHome \? null : <SiteFooter/);
   assert.match(chrome, /<SiteHeader \/>/);
 });
 
 test("footer type, link underlines, and the quiet button border stay grey", () => {
-  assert.match(css, /\.footLinks a\s*\{[^}]*min-height:\s*44px/);
-  assert.match(css, /\.footNote\s*\{[^}]*font-size:\s*0\.875rem/);
-  const verdictStripped = css.replace(/--verdict-[^;]+;/g, "");
+  assert.match(css, /\.links a\s*\{[^}]*min-height:\s*44px/);
+  assert.match(css, /\.footer\s*\{[^}]*font-size:\s*0\.75rem/);
+  const verdictStripped = css.replace(/var\(--lp-[^)]+\)/g, "");
   const bad: string[] = [];
   for (const m of verdictStripped.matchAll(/rgba?\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)/g)) {
     if (!(m[1] === m[2] && m[2] === m[3])) bad.push(m[0]);
@@ -169,27 +172,19 @@ test("footer type, link underlines, and the quiet button border stay grey", () =
   assert.deepEqual(bad, []);
 });
 
-test("the home page sets Martian and Fragment next to Inter", () => {
-  assert.match(page, /\$\{inter\.variable\} \$\{martianMono\.variable\} \$\{fragmentMono\.variable\}/);
-  const fonts = readFileSync("src/app/fonts.ts", "utf8");
-  assert.match(fonts, /variable:\s*"--font-martian"/);
-  assert.match(fonts, /variable:\s*"--font-fragment"/);
-  assert.match(fonts, /preload:\s*false/);
-  assert.match(fonts, /adjustFontFallback:\s*false/);
-  const layout = readFileSync("src/app/layout.tsx", "utf8");
-  assert.match(layout, /inter\.variable/);
-  assert.match(layout, /martianMono\.variable/);
-  assert.match(layout, /fragmentMono\.variable/);
-  assert.match(fonts, /export const inter/);
-  assert.match(fonts, /variable:\s*"--font-inter"/);
+test("the home page sets Geist and JetBrains Mono via next/font on the lp root", () => {
+  assert.match(page, /\$\{sans\.variable\} \$\{mono\.variable\}/);
+  assert.match(page, /--font-lp-sans/);
+  assert.match(page, /--font-lp-mono/);
+  assert.match(page, /display:\s*"swap"/);
 });
 
-test("get-started card and sections use the lp-new layout tokens", () => {
+test("get-started card and sections use the shipped panel layout tokens", () => {
   assert.doesNotMatch(page, /style=\{\{ margin:/);
   assert.match(page, /<HomeGetStarted/);
   assert.match(page, /id="lp-get-started"/);
-  assert.match(css, /\.band\s*\{/);
-  assert.match(css, /\.section,\s*\n\.band/);
+  assert.match(css, /\.panel\s*\{/);
+  assert.match(css, /\.proof\s*\{/);
 });
 
 test("the live counts still say what delivered means (2026-11-10, kept when the middle became three entries)", () => {

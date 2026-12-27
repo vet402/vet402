@@ -70,9 +70,12 @@ test("home links to the three /for routes in one row under the hero", () => {
   assert.match(home, /Agent developers/);
   assert.match(home, /Wallets/);
   assert.match(home, /Operators/);
-  const footer = home.indexOf("const FOOT_GROUPS");
+  const devFold = home.indexOf('summary>Integrations</summary>');
   const forLink = home.indexOf("/for/agent-developers");
-  assert.ok(footer > 0 && forLink > footer, "for links live in the footer groups");
+  assert.ok(devFold > 0 && forLink > devFold, "for links live in Developer details Integrations");
+  for (const href of ["/check", "/memo", "/erc-8004"]) {
+    assert.match(home, new RegExp(href.replaceAll("/", "\\/")));
+  }
 });
 
 test("wallets snippet is GET /api/v1/check and operators snippet is sellers.json", () => {

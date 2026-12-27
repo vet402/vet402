@@ -130,10 +130,9 @@ test("missing last_paid_test_at does not use delivery.last_attempt_at", () => {
 
 test("the three verdict surfaces call the same display function", () => {
   const card = read("src/components/site/verdict/VerdictCardView.tsx");
-  const home = read("src/app/page.tsx");
   assert.match(card, /data-testid="verdict-purchase-evidence"/);
   assert.match(card, /purchaseEvidenceLine\(/);
-  assert.match(home, /verdictWhy\(row\)/);
+  assert.match(read("src/components/site/home/HomeSamples.tsx"), /verdictWhy\(row\)/);
   assert.match(read("src/app/check/page.tsx"), /<SellerVerdictCard\b/);
   assert.match(read("src/app/observatory/e/[id]/page.tsx"), /<SellerVerdictCard\b/);
   assert.match(read("src/components/site/verdict/SellerVerdictCard.tsx"), /<VerdictCardView\b/);

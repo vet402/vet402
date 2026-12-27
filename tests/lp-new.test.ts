@@ -54,8 +54,9 @@ test("forbidden demo strings are absent from page source", () => {
   assert.doesNotMatch(page, FORBIDDEN);
 });
 
-test("verdict colours are named tokens and scoped to paste marks", () => {
-  assert.match(css, /--verdict-allow-bg/);
-  assert.match(css, /--verdict-block/);
-  assert.match(css, /\.pillAllow/);
+test("verdict colours are named lp tokens from globals", () => {
+  const globals = readFileSync("src/app/globals.css", "utf8");
+  assert.match(globals, /--lp-allow-bg/);
+  assert.match(globals, /--lp-block/);
+  assert.match(css, /\.tAllow/);
 });
