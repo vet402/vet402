@@ -1,6 +1,4 @@
 // English copy for /trust from U11_TRUST_DRAFT.md (2026-11-29). tests/trust-page.test.ts locks it.
-import { methodologyVersionLine } from "@/lib/observatory/methodology-document-version";
-
 const REPO = "https://github.com/vet402/vet402/blob/main";
 
 export const TRUST_PATH = "/trust";
@@ -56,12 +54,8 @@ export const TRUST_LICENSE_MIT_HREF = `${REPO}/LICENSE`;
 export const TRUST_LICENSE_DATA_HREF = `${REPO}/LICENSE-DATA`;
 
 export const TRUST_NEUTRALITY_TITLE = "Neutrality";
-export const TRUST_NEUTRALITY_BULLETS = [
-  "Every verdict, every failure and every correction is free and key-less, published at the same time for everyone.",
-  "Paid plans sell a higher monthly lookup quota, higher webhook and watchlist caps, and score history. They never sell an answer the public pages lack, or an early look at one.",
-  "Sellers cannot pay to be measured, to be measured more often, or to hide a result.",
-  `The methodology carries a version number and the date it last changed (${methodologyVersionLine()}).`,
-] as const;
+export const TRUST_NEUTRALITY_BODY =
+  "Sellers cannot pay to hide a result, to change a verdict, or to be left out. Any host can be measured without paying. A seller plan buys two things. That host's re-test requests are read first. And while the public record shows no purchase of that host from the last seven days, vet402 queues a paid test of it about once a week. The rules and the way results are published stay the same, and a failed test is published too.";
 
 export const TRUST_CONTACT_TITLE = "Contact";
 export const TRUST_CONTACT_HREF = "/legal/notice#contact";
