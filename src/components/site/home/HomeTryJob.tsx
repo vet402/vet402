@@ -315,6 +315,7 @@ export function HomeTryJob({
       const timer = setTimeout(() => ac.abort(), TIMEOUT_MS);
       // A masked seller is not something a reader can search for, so it stays out of the box.
       setText(urlOf(subject) ? subject : "");
+      setListOpen(false);
       setState({ at: "loading", text: "Checking the public record…" });
       let next: State;
       try {
@@ -339,7 +340,7 @@ export function HomeTryJob({
   useEffect(() => {
     // The server never sees what follows #, so a key there is taken out of the address here.
     const { pathname, search, hash } = window.location;
-    if (hash.includes("=")) window.history.replaceState(null, "", pathname + search);
+    if (hash.includes("=") || searchText(hash) !== hash) window.history.replaceState(null, "", pathname + search);
     if (!acted.current && initialNeed.trim().length >= 3) void begin.current(initialNeed, limitNow.current);
   }, [initialNeed]);
 

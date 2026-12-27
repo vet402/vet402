@@ -147,7 +147,7 @@ test("verdictWhy does not call a partial count a complete delivery", () => {
   );
   assert.equal(
     verdictWhy({ topReason: "l1_inconclusive", delivered: 2, attempts: 2, counted: 0 }),
-    "paid, result inconclusive",
+    "tried to buy, result inconclusive",
   );
   assert.equal(
     verdictWhy({ topReason: "l1_paid_result_unseen", delivered: 0, attempts: 2, counted: 0 }),

@@ -14,7 +14,7 @@ export function verdictWhy(row: Pick<HomeVerdictSampleRow, "topReason" | "delive
     case "l2_mismatch_unexplained":
       return "answer did not match its spec";
     case "l1_inconclusive":
-      return "paid, result inconclusive";
+      return "tried to buy, result inconclusive";
     case "l1_paid_result_unseen":
       return "paid, result not seen";
     case "l1_stale":

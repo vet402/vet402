@@ -1035,3 +1035,25 @@ test("the developer check shows what it sent, and a refused entry is not replace
     },
   );
 });
+
+test("the card says paid only for a reason that means money moved", async () => {
+  const { shortReason } = await import("@/lib/home/short-reason");
+  const { verdictWhy } = await import("@/lib/home/verdict-why");
+  const say = (...codes: string[]) => shortReason("WARN", codes.map((code) => ({ code, max_recommendation: "WARN" })));
+  // Both codes can stand for attempts where the wallet was never charged.
+  for (const code of ["l1_never_delivered", "l1_inconclusive"]) assert.doesNotMatch(say(code), /\bpaid\b/, code);
+  assert.doesNotMatch(verdictWhy({ topReason: "l1_inconclusive", delivered: 0, attempts: 1, counted: 0 }), /\bpaid\b/);
+  assert.equal(say("l1_never_delivered", "l1_paid_not_delivered"), "vet402 paid. Nothing came back.");
+});
+
+test("a sample row closes the open job list, so its answer is not left below it", () => {
+  const src = readFileSync("src/components/site/home/HomeTryJob.tsx", "utf8");
+  const to = src.indexOf("window.addEventListener(WORKBENCH_ASK");
+  const onAsk = src.slice(src.lastIndexOf("useEffect(", to), to);
+  assert.match(onAsk, /setListOpen\(false\)/);
+});
+
+test("the latest purchase is not called latest once its cached read is over an hour old", () => {
+  const src = readFileSync("src/lib/observatory/home-example.ts", "utf8");
+  assert.match(src, /Date\.now\(\) - readAt <= HOME_FIRST_ANSWER_MAX_AGE_MS \? example : null/);
+});

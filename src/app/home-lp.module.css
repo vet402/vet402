@@ -68,6 +68,11 @@
   outline-offset: 2px;
 }
 
+/* Their boxes clip what is outside, so the ring sits inside. */
+.lp :is(.sampleRow, .codeBody):focus-visible {
+  outline-offset: -2px;
+}
+
 .wrap {
   position: relative;
   box-sizing: border-box;
