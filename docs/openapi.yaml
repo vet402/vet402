@@ -2607,6 +2607,43 @@ paths:
         "503":
           description: Observatory unavailable
 
+  /api/v1/track-record:
+    get:
+      operationId: getTrackRecord
+      tags: [Observatory]
+      summary: How often content came back when vet402 sent a payment, by the previous result
+      description: |
+        Lines up the payments vet402 signed and sent by URL, HTTP method and
+        payment chain, and counts the result of each payment in the last 60 days
+        by the result of the one before it: `afterContentCameBack`,
+        `afterNoContent`, or `noPreviousPayment` (no earlier payment counted in
+        that line). Payments with no settled payment found on chain are counted.
+        `contentCameBackPct` is contentCameBack over paymentsSent.
+        `contentCameBack` is a 2xx answer with content and includes
+        `contentCameBackPaymentNotConfirmed`, where vet402 could not confirm the
+        payment on chain, so it can be higher than l1.delivered on
+        GET /api/v1/observatory/state. `settledNotJudged` counts an HTTP 4xx
+        after payment and a result vet402 did not see. `onePerUrl` and
+        `onePerSellerHost` give each URL and each seller host one vote. A share
+        over fewer than 30 is null. `leftOut` counts the attempts that are not in
+        these numbers. `misses` lists the pairs of judged purchases where one
+        was delivered and the other was not, with `failedHttpStatus`,
+        `refundTx`, `recordUrl` and `previousRecordUrl`. A pair does not say
+        whose side the failure was on. Quote `answer` together with `scope`.
+        `limits` says what the numbers do not show. It does not grade ALLOW,
+        WARN or BLOCK.
+
+        No API key. 30 requests per minute per IP. Responses may be cached at
+        the edge (`s-maxage=300`). CC-BY-4.0.
+      security: []
+      responses:
+        "200":
+          description: Counts by previous result, one vote shares, the changed pairs, scope and limits
+        "429":
+          description: Rate limited
+        "503":
+          description: observatory_unavailable. The records could not be read and no numbers are returned
+
   /api/v1/observatory/traceable-by-chain:
     get:
       operationId: getTraceablePurchasesByChain

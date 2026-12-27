@@ -40,7 +40,7 @@ const cc = (surface: string, sources: readonly string[], cacheControl: string): 
 
 export const PUBLIC_FRESHNESS: readonly FreshnessRow[] = [
   {
-    surface: "HTML pages that print observatory or /sellers aggregates (/, /observatory, /observatory/state, /sellers)",
+    surface: "HTML pages that print observatory or /sellers aggregates (/, /observatory, /observatory/state, /sellers, /track-record)",
     sources: ["src/lib/observatory/public-read-revalidate.ts"],
     cacheControl: null,
     maxStaleSec: 300,
@@ -103,6 +103,11 @@ export const PUBLIC_FRESHNESS: readonly FreshnessRow[] = [
   cc(
     "`GET /api/v1/observatory/delivery-feed`",
     ["src/app/api/v1/observatory/delivery-feed/route.ts"],
+    "public, s-maxage=300, stale-while-revalidate=600",
+  ),
+  cc(
+    "`GET /api/v1/track-record`",
+    ["src/app/api/v1/track-record/route.ts"],
     "public, s-maxage=300, stale-while-revalidate=600",
   ),
   cc(
