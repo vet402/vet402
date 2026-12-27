@@ -14,12 +14,14 @@ export function searchText(text: string): string {
       const u = urlOf(raw);
       if (!u) return raw;
       u.hash = "";
-      for (const name of [...u.searchParams.keys()]) if (VOLATILE_QUERY_KEYS.has(name.toLowerCase())) u.searchParams.delete(name);
       return u.href;
     });
 }
 
-/** A user name and password typed with the URL are kept out of the request. The query stays, because it can be part of the listing. */
+/**
+ * A user name, a password, and a key or signature in the query are kept out of the request.
+ * The rest of the query stays, because it can be part of the listing.
+ */
 export function urlOf(text: string): URL | null {
   const v = withHttpsScheme(text);
   if (!/^[a-z][a-z0-9+.-]*:\/\//i.test(v)) return null;
@@ -28,6 +30,7 @@ export function urlOf(text: string): URL | null {
     const u = new URL(v);
     u.username = "";
     u.password = "";
+    for (const name of [...u.searchParams.keys()]) if (VOLATILE_QUERY_KEYS.has(name.toLowerCase())) u.searchParams.delete(name);
     return u;
   } catch {
     return null;

@@ -21,7 +21,7 @@ export const LP_SCOPE = "x402 APIs only. find_and_pay: Base USDC, plain GET. POS
 
 export const LP_STEPS = [
   "Add the local MCP server and set your spending limits.",
-  "Ask your agent to use find_and_pay with a task and a budget.",
+  "Ask your agent for a find_and_pay quote with a task and a budget. Buy when you like the price.",
   "Add the hosted MCP too. Its check_after_payment shows who received the money.",
 ] as const;
 export const LP_CODE_NOTES = [

@@ -121,6 +121,7 @@ const FOOT_SELLERS = [
 ] as const;
 
 const LEARN_LINKS = [
+  { label: "What is x402?", href: "/x402" },
   { label: "Check a seller", href: "/check" },
   { label: "Methodology", href: "/observatory/methodology" },
   { label: "Seller reputation API", href: "/x402/seller-reputation-api" },

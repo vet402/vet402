@@ -85,7 +85,7 @@ export function HomeDeveloper({ s, children }: { s: Record<string, string>; chil
   async function onCheck(e: FormEvent) {
     e.preventDefault();
     const target = urlOf(url);
-    if (!target) {
+    if (!target || target.protocol !== "https:") {
       setAnswer({ at: "error", text: NOT_READ });
       return;
     }

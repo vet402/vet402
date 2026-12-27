@@ -19,8 +19,15 @@ export function LpHeader({ s }: { s: Record<string, string> }) {
       setOpen(false);
       button.current?.focus();
     };
+    const outside = (e: PointerEvent) => {
+      if (!(e.target as Element).closest("header")) setOpen(false);
+    };
     window.addEventListener("keydown", close);
-    return () => window.removeEventListener("keydown", close);
+    window.addEventListener("pointerdown", outside);
+    return () => {
+      window.removeEventListener("keydown", close);
+      window.removeEventListener("pointerdown", outside);
+    };
   }, [open]);
 
   const links = LP_NAV.map((n) => (

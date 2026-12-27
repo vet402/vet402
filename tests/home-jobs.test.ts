@@ -105,3 +105,16 @@ test("a search with no result offers jobs to press, not a dead end", () => {
   assert.match(src, /text: "No delivered API found for this job and limit\.", empty: true/);
   assert.match(src, /<JobChips names=\{offered\} onPick=\{onPick\}/);
 });
+
+test("a key or signature in a pasted URL never reaches a request, the rest of the query does", async () => {
+  const { urlOf, searchText } = await import("@/lib/home/typed-url");
+  const typed = "https://a.example/v1?q=weather&api_key=SECRET&Token=SECRET&sig=SECRET#x";
+  assert.equal(urlOf(typed)?.search, "?q=weather");
+  assert.doesNotMatch(searchText(`news from ${typed}`), /SECRET|#x/);
+  assert.equal(urlOf("https://a.example/v1?q=a%20b")?.href, "https://a.example/v1?q=a%20b");
+});
+
+test("the setup steps ask for a quote before a purchase", async () => {
+  const { LP_STEPS } = await import("@/lib/home/lp-copy");
+  assert.match(LP_STEPS[1], /quote.*Buy when/);
+});
