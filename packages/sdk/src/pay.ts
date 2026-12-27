@@ -378,6 +378,12 @@ export async function pay(url: string | URL, init: RequestInit | undefined, opti
     };
   };
 
+  /**
+   * True once a signed request went to the seller. Until then an abort of the caller ends every read at once, and a
+   * chain read that was cut leaves an earlier payment at "may_have_paid". After it, the chain is read to the end.
+   */
+  let paymentLeft = false;
+
   const guardedFetch: typeof fetch = async (input, callInit) => {
     const target = input instanceof Request ? input.url : String(input);
     const signal = callInit?.signal ?? init?.signal ?? undefined;
@@ -400,7 +406,8 @@ export async function pay(url: string | URL, init: RequestInit | undefined, opti
           throw err;
         }
       }
-      const gate = headerCloseGate(signal, requestTimeoutMs);
+      const ends = [callInit?.signal, ...(paymentLeft ? [] : [init?.signal])].filter((s): s is AbortSignal => s != null);
+      const gate = headerCloseGate(ends.length === 0 ? signal : combineAbortSignals(ends), requestTimeoutMs);
       if (gate.waitSignal?.aborted) throw gate.waitSignal.reason ?? new DOMException("The operation was aborted", "AbortError");
       try {
         const res = await raceAbort(baseFetch(input, { ...callInit, signal: gate.fetchSignal }), gate.waitSignal);
@@ -426,6 +433,7 @@ export async function pay(url: string | URL, init: RequestInit | undefined, opti
     // listener is removed so the body is not cut.
     if (signal?.aborted) throw signal.reason ?? new DOMException("The operation was aborted", "AbortError");
     if (isPaid) {
+      paymentLeft = true;
       const paidController = new AbortController();
       const paidFetchInit: RequestInit = {
         ...init,
@@ -494,7 +502,6 @@ export async function pay(url: string | URL, init: RequestInit | undefined, opti
   const unsigned = (result: PayResult): Promise<PayResult> =>
     reportEarlierPayment(result, {
       journal: options.paymentJournal ?? null, spendLedger: options.spendLedger ?? null, jobKeys: options.jobKeys ?? [],
-      allowRepeatPayment: options.allowRepeatPayment === true,
     }, async () => ({
       network: CHAIN_PROFILES[network].network,
       payer: String(options.account.address),
@@ -507,7 +514,7 @@ export async function pay(url: string | URL, init: RequestInit | undefined, opti
       }),
       profile: CHAIN_PROFILES[network],
       rpcUrl: options.rpcUrl === undefined ? DEFAULT_PAYMENT_RPC_URLS[network] : options.rpcUrl,
-      fetch: baseFetch,
+      fetch: guardedFetch,
       journal: options.paymentJournal ?? null,
       scope: options.journalScope ?? null,
       named: options.idempotencyKey !== undefined,

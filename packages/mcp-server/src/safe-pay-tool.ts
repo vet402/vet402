@@ -162,7 +162,6 @@ function earlierLookup(input: SafePayToolInput, deps: SafePayToolDeps): Paramete
     payer: deps.signer?.address ?? null,
     paymentJournal: deps.paymentJournal as SafePayJournal | undefined,
     ...(deps.spendLedger === undefined ? {} : { spendLedger: deps.spendLedger }),
-    ...(input.allowRepeatPayment === true ? { allowRepeatPayment: true } : {}),
     ...(deps.env[PAYMENT_RPC_URL_ENV] ? { rpcUrl: deps.env[PAYMENT_RPC_URL_ENV] } : {}),
     ...(deps.fetch ? { fetch: deps.fetch } : {}),
   };

@@ -21,8 +21,6 @@ export type EarlierPaymentLookup = {
     };
     paymentJournal?: SafePayJournal;
     spendLedger?: SpendLedger;
-    /** The call asks for another payment for the same request. */
-    allowRepeatPayment?: boolean;
     rpcUrl?: string;
     svmRpcUrl?: string;
     fetch?: typeof fetch;

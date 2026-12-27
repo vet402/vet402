@@ -55,7 +55,6 @@ function earlierLookup(input, deps) {
         payer: deps.signer?.address ?? null,
         paymentJournal: deps.paymentJournal,
         ...(deps.spendLedger === undefined ? {} : { spendLedger: deps.spendLedger }),
-        ...(input.allowRepeatPayment === true ? { allowRepeatPayment: true } : {}),
         ...(deps.env[PAYMENT_RPC_URL_ENV] ? { rpcUrl: deps.env[PAYMENT_RPC_URL_ENV] } : {}),
         ...(deps.fetch ? { fetch: deps.fetch } : {}),
     };

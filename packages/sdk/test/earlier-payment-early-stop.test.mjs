@@ -5,21 +5,29 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { createFindAndPaySignatureStore, findAndPay, findEarlierPayment, pay, payChecked, payOrRefuse, safePay } from "../dist/index.js";
+import { createFindAndPaySignatureStore, createVet402Fetch, findAndPay, findEarlierPayment, pay, payChecked, payOrRefuse, safePay } from "../dist/index.js";
 import { buyFindAndBuy, quoteFindAndBuy } from "../dist/find-and-buy.js";
 import { createFileSpendLedger } from "../dist/file-spend-ledger.js";
 import { resetPaymentGuardForTests } from "../dist/payment-guard.js";
-import { CHAIN_STATES, earlierPaymentWorld, ledgerRows, tempFolder, URL_A } from "./_earlier-payment-world.mjs";
+import { CHAIN_STATES, earlierPaymentWorld, EVM_RPC, ledgerRows, tempFolder, URL_A } from "./_earlier-payment-world.mjs";
 
 const JOB = { q: "weather" };
 const open = (folder) => createFileSpendLedger({ dir: folder.spend, rulesPath: null });
-const common = (c) => ({ fetch: c.w.fetch, chainCheckMs: 0, spendLedger: c.ledger });
+const common = (c) => ({ fetch: c.w.fetch, chainCheckMs: 0, spendLedger: c.ledger, ...(c.repeat ? { allowRepeatPayment: true } : {}) });
 const buyer = (c) => ({ account: c.w.account, fetch: c.w.fetch, spendDir: c.folder.spend, spendLedger: c.ledger, maxUsd: 0.05 });
 
 const ENTRIES = {
   payOrRefuse: { rails: ["evm", "svm"], call: (c) => payOrRefuse({ payee: c.w.payee, resource: URL_A, amountUsd: 0.01, ...c.w.payer, ...common(c) }) },
   pay: { rails: ["evm"], call: (c) => pay(URL_A, undefined, { account: c.w.account, maxUsd: 0.05, ...common(c) }) },
   safePay: { rails: ["evm"], call: (c) => safePay(URL_A, undefined, { account: c.w.account, maxUsd: 0.05, ...common(c) }) },
+  createVet402Fetch: {
+    rails: ["evm"],
+    call: async (c) => {
+      let result;
+      await createVet402Fetch({ account: c.w.account, maxUsd: 0.05, ...common(c) })(URL_A).catch((err) => { result = err.result; });
+      return result ?? { paymentState: "paid", reasonCodes: [] };
+    },
+  },
   payChecked: { rails: ["evm", "svm"], call: (c) => payChecked({ url: URL_A, amountUsd: 0.01, rules: { requireAllow: true }, ...c.w.payer, store: c.folder.store, ...common(c) }) },
   findAndPay: { rails: ["evm"], call: (c) => findAndPay(JOB, undefined, { account: c.w.account, signatureStore: createFindAndPaySignatureStore(), ...common(c) }) },
   buyFindAndBuy: { rails: ["evm"], call: (c) => buyFindAndBuy(JOB, buyer(c)) },
@@ -81,6 +89,114 @@ for (const [name, entry] of Object.entries(ENTRIES)) {
       assert.deepEqual([c.w.signs, next.paymentState], [1, "paid"], JSON.stringify(reasonsOf(next)));
     });
   }
+}
+
+// The same stop, for a call that asks to buy again. What the ledger remembers is still told.
+const REPEATABLE = ["payOrRefuse", "pay", "safePay", "createVet402Fetch", "payChecked"];
+const ledgerPathOf = (c) => join(c.folder.spend, "ledger-v1.json");
+function editRows(c, edit) {
+  const file = JSON.parse(readFileSync(ledgerPathOf(c), "utf8"));
+  file.rows = edit(file.rows);
+  writeFileSync(ledgerPathOf(c), JSON.stringify(file), { mode: 0o600 });
+}
+
+for (const name of REPEATABLE) {
+  const entry = ENTRIES[name];
+  for (const rail of entry.rails) {
+    for (const stop of ["sellerDown", "decisionDown"]) {
+      for (const chain of CHAIN_STATES) {
+        test(`${name}, ${rail}, ${stop}, allowRepeatPayment, earlier payment ${chain} after a restart: ${STATE[chain]}`, async (t) => {
+          const c = await unclear(t, entry, rail);
+          Object.assign(c.w, { chain, [stop]: true });
+          c.repeat = true;
+          const r = await entry.call(c);
+          assert.deepEqual({ signs: c.w.signs, state: r.paymentState }, { signs: 1, state: STATE[chain] }, JSON.stringify(reasonsOf(r)));
+        });
+      }
+      test(`${name}, ${rail}, ${stop}, allowRepeatPayment, the ledger row is settled without an answer: paid`, async (t) => {
+        const c = await unclear(t, entry, rail);
+        editRows(c, (rows) => rows.map((row) => ({ ...row, state: "settled", delivered: false })));
+        Object.assign(c.w, { chain: "used", [stop]: true });
+        c.repeat = true;
+        const r = await entry.call(c);
+        assert.deepEqual([c.w.signs, r.paymentState], [1, "paid"], JSON.stringify(reasonsOf(r)));
+      });
+    }
+    test(`${name}, ${rail}: allowRepeatPayment buys again after a payment that went through`, async (t) => {
+      const c = await unclear(t, entry, rail);
+      Object.assign(c.w, { chain: "used", seller: "ok" });
+      c.repeat = true;
+      const r = await entry.call(c);
+      assert.deepEqual([c.w.signs, r.paymentState], [2, "paid"], JSON.stringify(reasonsOf(r)));
+    });
+  }
+}
+
+test("a ledger that holds only an approval request is not_paid", async (t) => {
+  const c = await unclear(t, ENTRIES.payOrRefuse, "evm");
+  editRows(c, ([row]) => [{ ...row, id: crypto.randomUUID(), kind: "approval_hold", state: "reserved", amountMicros: "0", evm: null }]);
+  c.w.sellerDown = true;
+  const r = await ENTRIES.payOrRefuse.call(c);
+  assert.deepEqual([r.paymentState, c.w.signs], ["not_paid", 1], JSON.stringify(reasonsOf(r)));
+});
+
+test("an open payment past the number of rows one call reads stays may_have_paid", async (t) => {
+  const c = await unclear(t, ENTRIES.payOrRefuse, "evm");
+  const copies = (n) => (rows) => Array.from({ length: n }, (_, i) => ({
+    ...rows[0], id: crypto.randomUUID(), at: rows[0].at - i, evm: { ...rows[0].evm, nonce: `0x${String(i + 1).repeat(64)}` },
+  }));
+  Object.assign(c.w, { chain: "expired", sellerDown: true });
+  for (const [n, state] of [[5, "not_paid"], [6, "may_have_paid"]]) {
+    editRows(c, copies(n));
+    const r = await ENTRIES.payOrRefuse.call(c);
+    assert.equal(r.paymentState, state, `${n} rows: ${JSON.stringify(reasonsOf(r))}`);
+  }
+});
+
+test("several open payments are read on the chain side by side", async (t) => {
+  const c = await unclear(t, ENTRIES.payOrRefuse, "evm");
+  editRows(c, (rows) => [1, 2, 3, 4, 5].map((i) => ({ ...rows[0], id: crypto.randomUUID(), evm: { ...rows[0].evm, nonce: `0x${String(i).repeat(64)}` } })));
+  Object.assign(c.w, { chain: "expired", sellerDown: true });
+  const { fetch } = c.w;
+  let open = 0;
+  let most = 0;
+  c.w.fetch = async (url, init) => {
+    if (String(url) !== EVM_RPC) return fetch(url, init);
+    most = Math.max(most, (open += 1));
+    await new Promise((r) => setTimeout(r, 5));
+    open -= 1;
+    return fetch(url, init);
+  };
+  assert.equal((await ENTRIES.payOrRefuse.call(c)).paymentState, "not_paid");
+  assert.equal(most, 5);
+});
+
+/** A request that nobody answers. It ends only through its own signal, as with a real fetch. */
+const unanswered = (signal) => new Promise((_, reject) => {
+  if (signal?.aborted) reject(signal.reason);
+  signal?.addEventListener("abort", () => reject(signal.reason), { once: true });
+});
+
+/** The parts of a request that never end, and when the caller gives up. */
+for (const [where, silent] of Object.entries({
+  "the seller and the chain are silent": (url) => url === URL_A || url === EVM_RPC,
+  "vet402 and the chain are silent": (url) => url.includes("/resources/") || url === EVM_RPC,
+  "only the chain is silent": (url) => url === EVM_RPC,
+})) {
+  test(`createVet402Fetch returns when the caller aborts: ${where}`, async (t) => {
+    const c = await unclear(t, ENTRIES.pay, "evm");
+    if (where.startsWith("only")) c.w.sellerDown = true;
+    const { fetch } = c.w;
+    c.w.fetch = (input, init) => (silent(String(input)) ? unanswered(init?.signal) : fetch(input, init));
+    const controller = new AbortController();
+    const started = performance.now();
+    setTimeout(() => controller.abort(), 50);
+    const err = await createVet402Fetch({ account: c.w.account, maxUsd: 0.05, ...common(c) })(URL_A, { signal: controller.signal }).catch((e) => e);
+    assert.equal(err.name, "AbortError");
+    assert.equal(err.vet402PayResult.paymentState, "may_have_paid", JSON.stringify(err.vet402PayResult.reasonCodes));
+    assert.equal(c.w.signs, 1);
+    assert.ok(performance.now() - started < 1_000, `${Math.round(performance.now() - started)} ms`);
+  });
 }
 
 test("a quote that cannot be used any more says what happened to an earlier payment for the job", async (t) => {

@@ -353,7 +353,6 @@ function earlierLookup(input: PayIfTrustedInput): Parameters<typeof applyEarlier
     payer: (solanaPayee ? input.svmPayerAddress : input.payerAddress) ?? null,
     paymentJournal: input.paymentJournal,
     ...(input.spendLedger === undefined ? {} : { spendLedger: input.spendLedger }),
-    ...(input.allowRepeatPayment === true ? { allowRepeatPayment: true } : {}),
     ...(input.paymentRpcUrl ? { rpcUrl: input.paymentRpcUrl } : {}),
     ...(input.solanaRpcUrl ? { svmRpcUrl: input.solanaRpcUrl } : {}),
     fetch: input.fetch,

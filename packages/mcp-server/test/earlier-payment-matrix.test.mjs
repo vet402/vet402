@@ -3,7 +3,7 @@
 import "../../sdk/test/_fresh-guard.mjs";
 import test from "node:test";
 import assert from "node:assert/strict";
-import { writeFileSync } from "node:fs";
+import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { runFindAndPayTool } from "../dist/find-and-pay-tool.js";
 import { payIfTrusted } from "../dist/pay-if-trusted.js";
@@ -25,7 +25,7 @@ const findDeps = (c) => ({
 });
 const trusted = (c) => payIfTrusted({
   resourceId: "d".repeat(64), signer: c.w.account, fetch: c.w.fetch, resource: URL_A, payee: c.w.payee, amountUsd: 0.01, maxPerTxUsd: 1,
-  payerAddress: c.w.account.address,
+  payerAddress: c.w.account.address, ...(c.repeat ? { allowRepeatPayment: true } : {}),
   ...(c.rail === "svm" ? { svmSigner: c.w.svm.account, solanaRpcUrl: SOL_RPC, svmPayerAddress: c.w.svm.account.address } : {}),
   ...(c.ledger === undefined ? {} : { spendLedger: c.ledger }),
 });
@@ -34,7 +34,7 @@ const TOOLS = {
   pay_if_trusted: { rails: ["evm", "svm"], call: trusted },
   safe_pay: {
     rails: ["evm"],
-    call: (c) => runSafePayTool({ url: URL_A, maxUsd: 0.05 }, { env: { VOUCH_SESSION_MAX_USD: "10" }, signer: c.w.account, fetch: c.w.fetch, ...(c.ledger === undefined ? {} : { spendLedger: c.ledger }) }),
+    call: (c) => runSafePayTool({ url: URL_A, maxUsd: 0.05, ...(c.repeat ? { allowRepeatPayment: true } : {}) }, { env: { VOUCH_SESSION_MAX_USD: "10" }, signer: c.w.account, fetch: c.w.fetch, ...(c.ledger === undefined ? {} : { spendLedger: c.ledger }) }),
   },
   "find_and_pay without a quote": { rails: ["evm"], ledgerOnly: true, call: (c) => runFindAndPayTool({ q: Q, mode: "buy", maxUsd: 0.05 }, findDeps(c)) },
   "find_and_pay with a quote": {
@@ -148,6 +148,52 @@ for (const [name, tool] of Object.entries(EARLY_TOOLS)) {
     });
   }
 }
+
+// The same stop, for a call that asks to buy again.
+for (const name of ["pay_if_trusted", "safe_pay"]) {
+  const tool = TOOLS[name];
+  for (const rail of tool.rails) {
+    for (const stop of ["sellerDown", "decisionDown"]) {
+      for (const chain of [...CHAIN_STATES, "settled"]) {
+        const want = chain === "settled" ? "paid" : EARLY_STATE[chain];
+        test(`${name}, ${rail}, ${stop}, allow_repeat_payment, earlier payment ${chain} after a restart: ${want}`, async (t) => {
+          const c = await unclear(t, tool, rail);
+          if (chain === "settled") {
+            const path = join(c.folder.spend, "ledger-v1.json");
+            const file = JSON.parse(readFileSync(path, "utf8"));
+            for (const row of file.rows) Object.assign(row, { state: "settled", delivered: false });
+            writeFileSync(path, JSON.stringify(file), { mode: 0o600 });
+          }
+          Object.assign(c.w, { chain: chain === "settled" ? "used" : chain, [stop]: true });
+          c.repeat = true;
+          const out = await tool.call(c);
+          assert.deepEqual({ signs: c.w.signs, state: out.payment_state }, { signs: 1, state: want }, out.summary);
+          if (want !== "not_paid") assert.doesNotMatch(out.summary, /No money moved/);
+        });
+      }
+    }
+    test(`${name}, ${rail}: allow_repeat_payment buys again after a payment that went through`, async (t) => {
+      const c = await unclear(t, tool, rail);
+      Object.assign(c.w, { chain: "used", seller: "ok" });
+      c.repeat = true;
+      const out = await tool.call(c);
+      assert.deepEqual([c.w.signs, out.payment_state], [2, "paid"], out.summary);
+    });
+  }
+}
+
+test("pay_if_trusted: a Solana payment that stays unclear names the way out, and a new spend folder frees the request", async (t) => {
+  const c = await unclear(t, TOOLS.pay_if_trusted, "svm");
+  Object.assign(c.w, { chain: "expired", seller: "ok" });
+  c.w.sol.older = false;
+  const held = await trusted(c);
+  assert.deepEqual([held.payment_state, c.w.signs], ["may_have_paid", 1], held.summary);
+  assert.match(held.summary, /ask the owner to check the wallet on the chain and to read "A payment that stays unclear" in the @vet402\/mcp-server README/);
+  resetPaymentGuardForTests();
+  c.ledger = openLedger(tempFolder(t));
+  const next = await trusted(c);
+  assert.deepEqual([next.payment_state, c.w.signs], ["paid", 2], next.summary);
+});
 
 test("a tool without a wallet still finds a payment for its URL on the spend ledger", async (t) => {
   for (const [first, call] of [

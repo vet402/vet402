@@ -266,6 +266,9 @@ function reasonMentionsAnswerNotDelivered(codes: readonly string[]): boolean {
 export const WALLET_ERROR_SUMMARY =
   "Not paid by this server. The wallet returned an error, so no signature reached this SDK. If your signer can submit on its own, check the chain before calling again.";
 
+const STAYS_UNCLEAR_HINT =
+  'If the answer stays the same, ask the owner to check the wallet on the chain and to read "A payment that stays unclear" in the @vet402/mcp-server README.';
+
 /** One wording for what happened to the money, used by safe_pay and pay_if_trusted. */
 export function moneySummary(input: {
   state: ToolPaymentState;
@@ -324,7 +327,8 @@ export function moneySummary(input: {
   if (state === "may_have_paid") {
     return (
       `${earlier ? "An earlier call signed" : "This call signed"} a payment for ${url} and it is not known yet whether it went through. ` +
-      "Do not pay another seller for the same job. Calling again later with the same request is safe: it reads the chain first and signs nothing until this payment is resolved."
+      "Do not pay another seller for the same job. Calling again later with the same request is safe: it reads the chain first and signs nothing until this payment is resolved." +
+      (earlier ? ` ${STAYS_UNCLEAR_HINT}` : "")
     );
   }
   const notPaid = `Not paid (${status}). No money moved.`;

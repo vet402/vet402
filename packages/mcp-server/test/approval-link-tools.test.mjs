@@ -720,6 +720,28 @@ test("allow_repeat_payment with settled undelivered prior can still offer approv
   }
 });
 
+for (const [tool, args] of [["pay_if_trusted", () => PIT_ARGS], ["safe_pay", () => ({ url: SHARED_URL, maxUsd: 0.06 })]]) {
+  test(`${tool}: allow_repeat_payment above the server's own ceiling offers an approval link and says the earlier payment is paid`, async () => {
+    const seller = await startPinnedSeller();
+    const { spendDir, rulesPath } = spendLayout();
+    const mock = await startMockPublicApprovalMcp(async () => okApprovalBody(mock, "repeat_over_cap"));
+    try {
+      const env = { ...baseEnv(spendDir, rulesPath, mock), VOUCH_TEST_CANONICAL_SELLER_URL: seller.sellerUrl };
+      const ledgerPath = await bootstrapPaidPaymentRow(spendDir, env, tool, args());
+      mutateLedgerPaymentRow(ledgerPath, (row) => {
+        row.delivered = false;
+      });
+      const out = await callMcpTool(tool, { ...args(), allow_repeat_payment: true }, { ...env, ...OVER_CAP }, { payFlow: true });
+      assert.deepEqual([out.signCount, out.payload.payment_state, mock.state.calls], [0, "paid", 1], JSON.stringify(out.payload));
+      assert.equal(out.payload.approval?.url, mock.approveId("repeat_over_cap"));
+      assert.match(out.payload.summary, /An earlier call paid \S+, and its answer did not reach you\. This call signed nothing\./);
+    } finally {
+      await seller.close();
+      await mock.close();
+    }
+  });
+}
+
 test("#37 allow_repeat_payment stays approval_pending; expired hold allows a new request", async () => {
   const { spendDir, rulesPath } = spendLayout();
   const seller = await startPinnedSeller();

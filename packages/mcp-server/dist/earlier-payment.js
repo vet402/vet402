@@ -8,7 +8,6 @@ async function report(lookup) {
             method,
             body: body ?? null,
             payer,
-            ...(lookup.allowRepeatPayment === true ? { allowRepeatPayment: true } : {}),
             ...(rpcUrl === undefined ? {} : { rpcUrl }),
             ...(svmRpcUrl === undefined ? {} : { svmRpcUrl }),
             ...(fetch === undefined ? {} : { fetch }),

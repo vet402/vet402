@@ -19,8 +19,6 @@ export type EarlierPaymentLookup = {
   job?: { q: string } | { url: string };
   paymentJournal?: SafePayJournal;
   spendLedger?: SpendLedger;
-  /** The call asks for another payment for the same request. */
-  allowRepeatPayment?: boolean;
   rpcUrl?: string;
   svmRpcUrl?: string;
   fetch?: typeof fetch;
@@ -36,7 +34,6 @@ async function report(lookup: EarlierPaymentLookup): Promise<EarlierPaymentRepor
       method,
       body: body ?? null,
       payer,
-      ...(lookup.allowRepeatPayment === true ? { allowRepeatPayment: true } : {}),
       ...(rpcUrl === undefined ? {} : { rpcUrl }),
       ...(svmRpcUrl === undefined ? {} : { svmRpcUrl }),
       ...(fetch === undefined ? {} : { fetch }),

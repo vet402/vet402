@@ -611,7 +611,9 @@ export function enrichEarlyRefusalPayload(payload, env, setup) {
 export async function enrichToolPayloadWithApproval(payload, options) {
     const signed = payload.signed === true;
     const state = payload.payment_state;
-    if (signed || (state !== "not_paid" && state !== undefined && payload.decision !== "REFUSE")) {
+    // With allowRepeatPayment, "paid" names an earlier payment, and this call asks for a new one.
+    const refusedRepeat = options.allowRepeatPayment === true && state === "paid" && options.setup.rulesActive;
+    if (signed || (state !== "not_paid" && state !== undefined && payload.decision !== "REFUSE" && !refusedRepeat)) {
         return stripInternalApprovalFields(payload);
     }
     if (!approvalLinkFeatureEnabled(options.env, options.setup)) {

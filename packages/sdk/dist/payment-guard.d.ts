@@ -116,11 +116,13 @@ export declare function checkEvmPayment(args: {
  * - Not paid: the finalized chain is past the last block the blockhash was good for, and the payer's history, read
  *   from a node at least that far along, holds no such transaction. The history must reach back past the signature:
  *   nodes drop old records, and one that dropped them answers with an empty list. So the same answer must show an
- *   older transaction of the payer, because a second request can be served by another node. After it, the RPC must
- *   name the chain of the payment and still hold the block it was signed at.
- * A failed transaction says nothing. Anything unreadable is unverified, which holds the next payment.
+ *   older transaction of the payer, because a second request can be served by another node. A long history is read in
+ *   pages, each one starting where the page before it ended. After it, the RPC must name the chain of the payment and
+ *   still hold the block it was signed at.
+ * A failed transaction says nothing. Anything unreadable, and a lookup that takes longer than `totalMs`, is
+ * unverified, which holds the next payment.
  */
-export declare function checkSvmPayment(row: SvmLive, fetchFn: typeof fetch): Promise<PaymentCheck>;
+export declare function checkSvmPayment(row: SvmLive, fetchFn: typeof fetch, totalMs?: number): Promise<PaymentCheck>;
 /**
  * Reads the chain for a signed Solana transaction that was written down, for example in a receipt. Unverified when the
  * record does not say when the transaction stops being valid and the chain does not hold it.
@@ -252,7 +254,6 @@ export declare function reportEarlierPayment<T extends {
     journal: SafePayJournal | null;
     spendLedger: SpendLedger | null;
     jobKeys: readonly string[];
-    allowRepeatPayment: boolean;
 }, context: () => Promise<EarlyStopContext>, explain: (result: T, reasons: string[]) => T): Promise<T>;
 export type EarlierPaymentQuery = {
     /** The request, as it was or would be given to the paying function. A function matches URLs instead, whatever the method, body and wallet. */
@@ -275,8 +276,6 @@ export type EarlierPaymentQuery = {
     spendLedger?: SpendLedger;
     /** Other keys of the payment on the spend ledger, for example from `findBuyJobKeySha256`. */
     jobKeys?: readonly string[];
-    /** The request asks for another payment, so one on the spend ledger that went through is not reported. */
-    allowRepeatPayment?: boolean;
     rpcUrl?: string | null;
     /** The Solana RPC. A Solana payment on the spend ledger is read there and nowhere else. */
     svmRpcUrl?: string | null;

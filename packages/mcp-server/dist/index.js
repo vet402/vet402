@@ -677,7 +677,8 @@ async function main() {
             // Above the ceiling this tool stops before it reads the seller's price, and an approval link names that price.
             // The refusal stands. Only a seller vet402 allows is asked, once and without a payment.
             const offer = payerReady && !solanaPayee && typeof resource === "string" && payee !== undefined
-                && result.decision === "REFUSE" && result.payment_state === "not_paid"
+                && result.decision === "REFUSE"
+                && (result.payment_state === "not_paid" || (result.payment_state === "paid" && !result.signed && allow_repeat_payment === true))
                 && refusedOnlyByCeiling(result) && !effectivePolicy?.evidence?.minSubgraphReceipts
                 && body === undefined && headers === undefined && approvalLinkFeatureEnabled(process.env, spendSetup)
                 ? await readSellerOffer({ url: resource, method: method ?? "GET", payee, ceilingUsd: ceiling.effective, fetch })

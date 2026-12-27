@@ -10,7 +10,7 @@
 // ATA(payTo)・memo が nonce）を機械で見る。@solana/spl-token は正解の役（devDependency）。
 // ============================================================
 import "./_fresh-guard.mjs";
-import { resetPaymentGuardForTests } from "../dist/payment-guard.js";
+import { checkSvmPayment, resetPaymentGuardForTests } from "../dist/payment-guard.js";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { mkdtempSync, rmSync } from "node:fs";
@@ -754,6 +754,89 @@ test("S36 Solana: 履歴が署名の時まで遡れない時（1000 件で埋め
   assert.equal(sent(), 1);
   state.history[999] = rowOf("old", "x", { slot: 39 });
   await call();
+  assert.equal(sent(), 2);
+});
+
+/** `before` に従って履歴を頁に分けて返す。`rows` は新しい順。 */
+const paged = (rows) => (req) => {
+  const { before, limit } = req.params[1];
+  const from = before === undefined ? 0 : rows.findIndex((r) => r.signature === before) + 1;
+  return rows.slice(from, from + limit);
+};
+const busy = (n) => Array.from({ length: n }, (_, i) => rowOf(`spam${i}`, "x", { slot: 60 }));
+const historyReads = (state) => state.calls.filter((c) => c.method === "getSignaturesForAddress");
+
+test("S36b Solana: 署名の後に 1000 件を超える取引がある財布でも、続きを読んで前の支払いを見つける", async () => {
+  const { state, call, first, sent } = await lostSvmPayment();
+  state.height = LAST_VALID + 1;
+  state.txs.set("mine", state.sentTxs[0]);
+  state.answer.getSignaturesForAddress = paged([...busy(2500), rowOf("mine", first.nonce), rowOf("older", "x", { slot: 39 })]);
+  const r = await call();
+  assert.equal(r.paymentState, "paid");
+  assert.equal(sent(), 1);
+  assert.deepEqual(historyReads(state).map((c) => c.params[1].before), [undefined, "spam999", "spam1999"]);
+  assert.ok(historyReads(state).every((c) => c.params[1].minContextSlot === LAST_VALID + 11), "続きの頁も、高さを読んだ所より遅れた節から読まない");
+});
+
+test("S36c Solana: 続きの頁が署名の前まで届けば、期限切れの支払いは払い直せる。署名の前に届いたらそこで止める", async () => {
+  const { state, call, sent } = await lostSvmPayment();
+  state.height = LAST_VALID + 1;
+  state.answer.getSignaturesForAddress = paged([...busy(1500), ...Array.from({ length: 5000 }, (_, i) => rowOf(`old${i}`, "x", { slot: 39 }))]);
+  await call();
+  assert.equal(sent(), 2);
+  assert.equal(historyReads(state).length, 2);
+});
+
+test("S36d Solana: 10 頁で届かない時と、続きの頁が読めない時は、払わない", async () => {
+  const { state, call, sent } = await lostSvmPayment();
+  state.height = LAST_VALID + 1;
+  state.answer.getSignaturesForAddress = paged([...busy(10_000), rowOf("older", "x", { slot: 39 })]);
+  assert.equal((await call()).paymentState, "may_have_paid");
+  assert.equal(historyReads(state).length, 10);
+  const pages = paged([...busy(1500), rowOf("older", "x", { slot: 39 })]);
+  for (const second of [null, []]) {
+    state.answer.getSignaturesForAddress = (req) => (req.params[1].before === undefined ? pages(req) : second);
+    assert.equal((await call()).paymentState, "may_have_paid");
+  }
+  state.answer.getSignaturesForAddress = () => busy(1000).map(({ signature: _s, ...row }) => row);
+  assert.equal((await call()).paymentState, "may_have_paid");
+  assert.equal(sent(), 1);
+});
+
+test("S36e Solana: 1つの支払いの確認は合計 20 秒で止まり、払わない", async (t) => {
+  const { state, call, sent } = await lostSvmPayment();
+  state.height = LAST_VALID + 1;
+  const pages = paged([...busy(9_500), rowOf("older", "x", { slot: 39 })]);
+  const real = performance.now.bind(performance);
+  let ahead = 0;
+  t.mock.method(performance, "now", () => real() + ahead);
+  state.answer.getSignaturesForAddress = (req) => {
+    ahead += 4_500;
+    return pages(req);
+  };
+  assert.equal((await call()).paymentState, "may_have_paid");
+  assert.equal(sent(), 1);
+  assert.equal(historyReads(state).length, 5);
+  ahead = 0;
+  state.answer.getSignaturesForAddress = pages;
+  await call();
+  assert.equal(sent(), 2, "時間の内に読み切れれば払い直せる");
+});
+
+test("S36f Solana: 答えない RPC でも、確認は時間の上限で返る", async () => {
+  const row = { resource: "", network: "solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp", memo: "m", messageB64: "AA==", lastValidBlockHeight: 1, signedSlot: 1, payer: "p", rpcUrl: "https://rpc.solana.example/", signedAtMs: 0 };
+  const started = performance.now();
+  assert.equal((await checkSvmPayment(row, () => new Promise(() => {}), 50)).kind, "unverified");
+  assert.ok(performance.now() - started < 1_000);
+});
+
+test("S36g Solana: 最初の取引がこの支払いの財布は「払ったかもしれない」のまま。新しい idempotencyKey なら払える", async () => {
+  const { state, call, sent } = await lostSvmPayment();
+  state.height = LAST_VALID + 1;
+  state.onlyHistory = true;
+  assert.equal((await call()).paymentState, "may_have_paid");
+  assert.equal(sent(), 1);
+  await call({ idempotencyKey: "checked-by-hand-1" });
   assert.equal(sent(), 2);
 });
 

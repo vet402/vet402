@@ -523,7 +523,6 @@ export async function payOrRefuse(input) {
         journal: first.rail === "evm" ? input.paymentJournal ?? null : null,
         spendLedger: input.spendLedger ?? null,
         jobKeys: input.jobKeys ?? [],
-        allowRepeatPayment: input.allowRepeatPayment === true,
     };
     const decided = await reportEarlierPayment(first, kept, async () => {
         const profile = CHAIN_PROFILES[input.network ?? "base"];
