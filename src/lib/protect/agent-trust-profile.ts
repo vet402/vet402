@@ -133,8 +133,6 @@ export async function buildAgentTrustProfile(
     seenUrl.add(ep.canonical_url);
     if (listingCandidates.length >= 100) break;
     listingCandidates.push({ ep });
-    const host = protectOriginKeyFromUrl(ep.canonical_url);
-    if (host) hostKeys.add(host);
   }
 
   const neutralByObs = new Map<string, DecisionResult | null>();
@@ -239,6 +237,8 @@ export async function buildAgentTrustProfile(
       protect_supported: ctx?.protectSupported ?? false,
       protect_adjusted_lower_bound: lowerBoundNumber(lb),
     });
+    const host = protectOriginKeyFromUrl(ep.canonical_url);
+    if (host) hostKeys.add(host);
   }
 
   const identities: AgentTrustIdentity[] = [];
