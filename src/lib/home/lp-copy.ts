@@ -30,7 +30,7 @@ export const LP_CODE_NOTES = [
 ] as const;
 
 export const LP_FLOW = [
-  { label: "Estimate", text: "Mode quote shows the price and pays nothing. Without it, find_and_pay buys, from ALLOW sellers only." },
+  { label: "Estimate", text: "find_and_pay shows the price first and pays nothing. Mode buy pays, from ALLOW sellers only." },
   { label: "Cap", text: "Per-payment, per-session, and shared 24-hour limits." },
   { label: "Pay", text: "find_and_pay signs at most once per call. Your key stays with you." },
   { label: "Proof", text: "check_after_payment on the hosted MCP checks who received the money." },
@@ -81,4 +81,4 @@ export const LP_PLUGINS = [
   { name: "GOAT", repo: "vet402-goat" },
   { name: "Solana Agent Kit", repo: "vet402-solana-agent-kit" },
 ] as const;
-export const LP_PACKAGES = "Hosted MCP (14 tools, never signs a payment) · @vet402/mcp-server 0.4.0 · @vet402/sdk 0.14.0 · vet402 CLI 0.1.12";
+export const LP_PACKAGES = "Hosted MCP (14 tools, never signs a payment) · @vet402/mcp-server 0.5.0 · @vet402/sdk 0.15.0 · vet402 CLI 0.1.12";

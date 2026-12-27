@@ -25,6 +25,9 @@ import type { SpendLedger } from "@vet402/sdk";
 
 export type FindAndPayMode = "quote" | "buy";
 
+/** Used by the tool and by the server handler. A call without `mode` never signs. */
+export const DEFAULT_FIND_AND_PAY_MODE: FindAndPayMode = "quote";
+
 export type FindAndPayToolInput = {
   q?: string;
   url?: string;
@@ -41,6 +44,8 @@ export type FindAndPayToolDeps = {
   loadSdk?: () => Promise<Record<string, unknown>>;
   fetch?: typeof fetch;
   additionalSpendReasonCodes?: string[];
+  /** Set only by MCP stdio handlers in index.ts when the installed SDK supports ack. */
+  holdUntilAcknowledged?: boolean;
 };
 
 export type FindAndPayNextAction =
@@ -253,6 +258,14 @@ function findEmptyDetail(left: SdkQuoteResult["leftOut"]): string | undefined {
   return parts.length > 0 ? parts.join(" ") : undefined;
 }
 
+const KEYLESS_DAILY_QUOTE_HINT =
+  "The free keyless limit for today is used up. Set VET402_API_KEY (free at https://vet402.com/signup) and try again.";
+
+function quoteHasKeylessDailyLimit(result: SdkQuoteResult): boolean {
+  if (result.alternatives.some((a) => a.quoteStatus === "keyless_daily_limit")) return true;
+  return result.reasonCodes.includes("keyless_daily_limit");
+}
+
 function quoteSummary(result: SdkQuoteResult, maxUsd: number, notes: string[]): string {
   if (result.selected) {
     return [
@@ -264,7 +277,8 @@ function quoteSummary(result: SdkQuoteResult, maxUsd: number, notes: string[]): 
   const lead =
     emptyHint ??
     `No payable seller in this find list (${result.reasonCodes.join(", ") || "no match"}).`;
-  return [lead, ...notes].join(" ");
+  const limitHint = quoteHasKeylessDailyLimit(result) ? KEYLESS_DAILY_QUOTE_HINT : undefined;
+  return [lead, limitHint, ...notes].filter(Boolean).join(" ");
 }
 
 function buySummary(
@@ -289,7 +303,7 @@ function buySummary(
 }
 
 export async function runFindAndPayTool(input: FindAndPayToolInput, deps: FindAndPayToolDeps): Promise<FindAndPayToolOutput> {
-  const mode: FindAndPayMode = input.mode ?? "buy";
+  const mode: FindAndPayMode = input.mode ?? DEFAULT_FIND_AND_PAY_MODE;
   const ceiling = resolveMaxPerTxUsd(input.maxUsd, deps.env[MAX_PER_TX_USD_ENV]);
   const maxUsd = ceiling.effective;
   const notes = ceilingNotes(ceiling);
@@ -412,6 +426,7 @@ export async function runFindAndPayTool(input: FindAndPayToolInput, deps: FindAn
       spendLedger: ledger,
       sessionSpend,
       ...(input.quoteId !== undefined ? { quoteId: input.quoteId } : {}),
+      ...(deps.holdUntilAcknowledged === true ? { holdUntilAcknowledged: true as const } : {}),
     });
     const walletSigned = wallet.signedUsd();
     signedUsdForReturn =

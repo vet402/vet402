@@ -553,6 +553,7 @@ const NETWORK_LINES: readonly NetworkLine[] = [
     kind: "shown",
     why: "copies the shown field into the payer response",
   },
+  { file: DECIDE, line: "network_unmatched?: boolean;", kind: "shown", why: "response type. The /decision route sets it on an answer with no verdict, and decide() never does" },
   { file: DECIDE, line: "verified_pay_to_by_network: [],", kind: "shown", why: "payee response" },
   { file: DECIDE, line: "verifiedPayToByNetwork: loaded.verifiedPayToByNetwork ?? [],", kind: "shown", why: "passes the shown field through" },
 ];

@@ -33,15 +33,22 @@ export function maxUsdForMicrosCap(maxMicros) {
         return 0;
     return Number(maxMicros - 1n) / 1_000_000;
 }
-/** Whole micro-dollars for a finite USD amount, or null when conversion is unsafe. */
+const USDC_MICRO = 1_000_000;
+/**
+ * The largest whole number of micro-USD that still fits under `usd` (same rule as safePay / findAndPay).
+ * Returns null when the amount is not usable as a cap (non-finite, non-positive, or unsafe to convert).
+ */
 export function usdToMicrosFloor(usd) {
     if (!Number.isFinite(usd) || usd <= 0)
         return null;
-    const micros = usd * 1_000_000;
-    if (!Number.isFinite(micros) || micros > Number.MAX_SAFE_INTEGER)
+    let m = Math.floor(usd * USDC_MICRO);
+    if (!Number.isFinite(m) || !Number.isSafeInteger(m))
         return null;
-    const m = Math.floor(micros);
-    if (m < 1)
+    while ((m + 1) / USDC_MICRO <= usd)
+        m += 1;
+    while (m > 0 && m / USDC_MICRO > usd)
+        m -= 1;
+    if (m < 1 || !Number.isSafeInteger(m))
         return null;
     return BigInt(m);
 }

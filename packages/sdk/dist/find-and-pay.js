@@ -21,6 +21,7 @@
  * `maxCandidates` is how many rows may be tried. Defaults are 1 USD and 2 rows.
  */
 import { DEFAULT_API_URL } from "./index.js";
+import { usdToMicrosFloor } from "./find-buy-ceiling.js";
 import { DEFAULT_MAX_PER_TX_USD, spendJobKeySha256 } from "./pay-or-refuse.js";
 import { DEFAULT_SAFE_PAY_CHECK_TIMEOUT_MS, safePay } from "./safe-pay.js";
 import { clientIdentityHeaders } from "./user-agent.js";
@@ -28,6 +29,8 @@ import { clientIdentityHeaders } from "./user-agent.js";
 export const DEFAULT_FIND_AND_PAY_MAX_CANDIDATES = 2;
 const USDC_UNITS = 1_000_000;
 const MAX_CANDIDATES_CAP = 10;
+/** Jobs running now, per store. Kept in memory only, so a crash leaves nothing behind. */
+const jobsInFlight = new WeakMap();
 export function createFindAndPaySignatureStore() {
     const map = new Map();
     return {
@@ -40,15 +43,6 @@ export function createFindAndPaySignatureStore() {
 const defaultSignatureStore = createFindAndPaySignatureStore();
 function isObject(v) {
     return typeof v === "object" && v !== null && !Array.isArray(v);
-}
-/** The largest whole number of micro-USD that still fits under `usd`. Same rule as `safePay`. */
-function usdToMicrosFloor(usd) {
-    let m = Math.floor(usd * USDC_UNITS);
-    while ((m + 1) / USDC_UNITS <= usd)
-        m += 1;
-    while (m > 0 && m / USDC_UNITS > usd)
-        m -= 1;
-    return m;
 }
 /** https URL with the fragment removed, so a second copy of the same row is not paid. */
 function candidateKey(raw) {
@@ -111,7 +105,10 @@ function validate(options) {
     if (!Number.isInteger(checkTimeoutMs) || checkTimeoutMs < 1 || checkTimeoutMs > 2_147_483_647) {
         throw new Error("invalid_check_timeout_ms: pass an integer from 1 through 2147483647");
     }
-    return { maxMicros: usdToMicrosFloor(maxUsd), maxCandidates, checkTimeoutMs };
+    const capMicros = usdToMicrosFloor(maxUsd);
+    if (capMicros === null)
+        throw new Error("invalid_max_usd: pass a positive number");
+    return { maxMicros: Number(capMicros), maxCandidates, checkTimeoutMs };
 }
 function blank(status, reasonCodes) {
     return {
@@ -261,149 +258,160 @@ export async function findAndPay(source, init, options) {
     const open = store.get(job);
     if (open)
         return held(open, [], 0, []);
-    let found;
+    // The same job started twice at once: the second call stops here and has signed nothing.
+    const running = jobsInFlight.get(store) ?? new Set();
+    if (running.has(job))
+        return blank("refused", ["same_job_in_progress"]);
+    running.add(job);
+    jobsInFlight.set(store, running);
     try {
-        found = await fetchFn(`${apiBase}/find?${params.toString()}`, {
-            method: "GET",
-            headers: clientIdentityHeaders(),
-            signal: AbortSignal.timeout(checkTimeoutMs),
-        });
-    }
-    catch {
-        return blank("refused", ["find_unavailable"]);
-    }
-    if (!found.ok)
-        return blank("refused", ["find_unavailable"]);
-    let parsed;
-    try {
-        parsed = await found.json();
-    }
-    catch {
-        return blank("refused", ["find_unavailable"]);
-    }
-    if (!isObject(parsed))
-        return blank("refused", ["find_unavailable"]);
-    const rows = rowsOf(parsed);
-    if (rows === null)
-        return blank("refused", ["find_unavailable"]);
-    if (rows.length === 0)
-        return blank("refused", ["find_empty"]);
-    const extra = [];
-    if (rows.length > maxCandidates)
-        extra.push("max_candidates");
-    const selected = rows.slice(0, maxCandidates);
-    const undelivered = [];
-    let spentMicros = 0;
-    const payThrough = {
-        ...(options.network === undefined ? {} : { network: options.network }),
-        ...(options.allowWarn === undefined ? {} : { allowWarn: options.allowWarn }),
-        ...(options.allowUnknown === undefined ? {} : { allowUnknown: options.allowUnknown }),
-        ...(options.apiKey === undefined ? {} : { apiKey: options.apiKey }),
-        ...(options.apiUrl === undefined ? {} : { apiUrl: options.apiUrl }),
-        ...(options.decisionStore === undefined ? {} : { decisionStore: options.decisionStore }),
-        ...(options.requestTimeoutMs === undefined ? {} : { requestTimeoutMs: options.requestTimeoutMs }),
-        ...(options.paidResponseTimeoutMs === undefined ? {} : { paidResponseTimeoutMs: options.paidResponseTimeoutMs }),
-        ...(options.receiptStore === undefined ? {} : { receiptStore: options.receiptStore }),
-        ...(options.onUndelivered === undefined ? {} : { onUndelivered: options.onUndelivered }),
-        ...(options.rpcUrl === undefined ? {} : { rpcUrl: options.rpcUrl }),
-        ...(options.chainCheckMs === undefined ? {} : { chainCheckMs: options.chainCheckMs }),
-        ...(options.maxResponseBytes === undefined ? {} : { maxResponseBytes: options.maxResponseBytes }),
-        ...(options.responseBodyTimeoutMs === undefined ? {} : { responseBodyTimeoutMs: options.responseBodyTimeoutMs }),
-        // A store the caller made is a fresh job, so what this process remembers for other jobs does not hold it.
-        ...(options.signatureStore === undefined ? {} : { journalScope: options.signatureStore }),
-        ...(options.spendLedger === undefined ? {} : { spendLedger: options.spendLedger }),
-        ...(jobKeyHex === null ? {} : { jobKeys: [jobKeyHex] }),
-        fetch: fetchFn,
-        checkTimeoutMs,
-    };
-    for (const url of selected) {
-        if (spentMicros >= maxMicros) {
-            extra.push("budget_exhausted");
-            break;
-        }
-        const key = signatureKey(url, init);
-        const prior = store.get(key);
-        if (prior) {
-            if (prior.outcome !== "paid") {
-                store.put(job, prior);
-                return held(prior, undelivered, spentMicros, extra);
-            }
-            continue;
-        }
-        const remaining = maxMicros - spentMicros;
-        const result = await safePay(url, init, {
-            ...payThrough,
-            account: options.account,
-            maxUsd: remaining / USDC_UNITS,
-            maxAttempts: 1,
-            fallback: "off",
-        });
-        const added = signedMicrosOf(result);
-        if (added > 0)
-            spentMicros += added;
-        const signed = signedAttempt(result);
-        const bodyArrived = result.delivery?.delivered === true && result.response !== null;
-        if (signed && spentMicros >= maxMicros)
-            extra.push("budget_exhausted");
-        if (bodyArrived && (result.status === "no_payment_required" || result.status === "paid" || signed)) {
-            if (signed)
-                remember(store, key, job, url, result, result.status === "paid" ? "paid" : "unknown");
-            const status = result.status === "no_payment_required" ? "no_payment_required"
-                : result.status === "paid" ? "paid"
-                    : "failed";
-            return {
-                status,
-                finalUrl: result.finalUrl ?? url,
-                response: result.response,
-                receipt: result.receipt,
-                undelivered,
-                spentUsd: spentMicros / USDC_UNITS,
-                reasonCodes: status === "failed" ? [...result.reasonCodes, ...extra] : extra,
-                evidence: signed ? evidenceOf(url, result) : null,
-                paymentState: result.paymentState,
-            };
-        }
-        if (signed) {
-            const kind = stopKind(result);
-            remember(store, key, job, url, result, kind === "paid_delivered_unexpected" ? "unexpected" : "unknown");
-            undelivered.push({
-                url,
-                txHash: signed.txHash ?? result.refundRequest?.txHash ?? null,
-                response: result.response,
-                receipt: result.receipt,
-                amountUsd: added / USDC_UNITS,
-                reason: result.delivery?.reason ?? "undelivered",
+        let found;
+        try {
+            found = await fetchFn(`${apiBase}/find?${params.toString()}`, {
+                method: "GET",
+                headers: clientIdentityHeaders(),
+                signal: AbortSignal.timeout(checkTimeoutMs),
             });
-            const reasonCodes = [...result.reasonCodes, ...extra];
-            const deliveryReason = result.delivery?.reason;
-            if (deliveryReason && !reasonCodes.includes(deliveryReason))
-                reasonCodes.push(deliveryReason);
-            return {
-                status: kind,
-                finalUrl: url,
-                response: result.response,
-                receipt: result.receipt,
-                undelivered,
-                spentUsd: spentMicros / USDC_UNITS,
-                reasonCodes,
-                evidence: evidenceOf(url, result),
-                paymentState: result.paymentState,
-            };
         }
-        // safePay stopped because this request already has a payment. Trying another seller could pay for the job twice.
-        if (result.status === "authorization_pending" || result.status === "already_paid") {
-            const earlier = result.previousPayment;
-            const record = {
-                url, nonce: earlier?.nonce ?? null, txHash: earlier?.txHash ?? null, outcome: "unknown",
-                responseStatus: null, contentType: null, deliveryReason: null,
-            };
-            store.put(job, record);
-            return {
-                ...held(record, undelivered, spentMicros, [...result.reasonCodes, ...extra]),
-                paymentState: result.paymentState,
-            };
+        catch {
+            return blank("refused", ["find_unavailable"]);
         }
+        if (!found.ok)
+            return blank("refused", ["find_unavailable"]);
+        let parsed;
+        try {
+            parsed = await found.json();
+        }
+        catch {
+            return blank("refused", ["find_unavailable"]);
+        }
+        if (!isObject(parsed))
+            return blank("refused", ["find_unavailable"]);
+        const rows = rowsOf(parsed);
+        if (rows === null)
+            return blank("refused", ["find_unavailable"]);
+        if (rows.length === 0)
+            return blank("refused", ["find_empty"]);
+        const extra = [];
+        if (rows.length > maxCandidates)
+            extra.push("max_candidates");
+        const selected = rows.slice(0, maxCandidates);
+        const undelivered = [];
+        let spentMicros = 0;
+        const payThrough = {
+            ...(options.network === undefined ? {} : { network: options.network }),
+            ...(options.allowWarn === undefined ? {} : { allowWarn: options.allowWarn }),
+            ...(options.allowUnknown === undefined ? {} : { allowUnknown: options.allowUnknown }),
+            ...(options.apiKey === undefined ? {} : { apiKey: options.apiKey }),
+            ...(options.apiUrl === undefined ? {} : { apiUrl: options.apiUrl }),
+            ...(options.decisionStore === undefined ? {} : { decisionStore: options.decisionStore }),
+            ...(options.requestTimeoutMs === undefined ? {} : { requestTimeoutMs: options.requestTimeoutMs }),
+            ...(options.paidResponseTimeoutMs === undefined ? {} : { paidResponseTimeoutMs: options.paidResponseTimeoutMs }),
+            ...(options.receiptStore === undefined ? {} : { receiptStore: options.receiptStore }),
+            ...(options.onUndelivered === undefined ? {} : { onUndelivered: options.onUndelivered }),
+            ...(options.rpcUrl === undefined ? {} : { rpcUrl: options.rpcUrl }),
+            ...(options.chainCheckMs === undefined ? {} : { chainCheckMs: options.chainCheckMs }),
+            ...(options.maxResponseBytes === undefined ? {} : { maxResponseBytes: options.maxResponseBytes }),
+            ...(options.responseBodyTimeoutMs === undefined ? {} : { responseBodyTimeoutMs: options.responseBodyTimeoutMs }),
+            // A store the caller made is a fresh job, so what this process remembers for other jobs does not hold it.
+            ...(options.signatureStore === undefined ? {} : { journalScope: options.signatureStore }),
+            ...(options.spendLedger === undefined ? {} : { spendLedger: options.spendLedger }),
+            ...(jobKeyHex === null ? {} : { jobKeys: [jobKeyHex] }),
+            fetch: fetchFn,
+            checkTimeoutMs,
+        };
+        for (const url of selected) {
+            if (spentMicros >= maxMicros) {
+                extra.push("budget_exhausted");
+                break;
+            }
+            const key = signatureKey(url, init);
+            const prior = store.get(key);
+            if (prior) {
+                if (prior.outcome !== "paid") {
+                    store.put(job, prior);
+                    return held(prior, undelivered, spentMicros, extra);
+                }
+                continue;
+            }
+            const remaining = maxMicros - spentMicros;
+            const result = await safePay(url, init, {
+                ...payThrough,
+                account: options.account,
+                maxUsd: remaining / USDC_UNITS,
+                maxAttempts: 1,
+                fallback: "off",
+            });
+            const added = signedMicrosOf(result);
+            if (added > 0)
+                spentMicros += added;
+            const signed = signedAttempt(result);
+            const bodyArrived = result.delivery?.delivered === true && result.response !== null;
+            if (signed && spentMicros >= maxMicros)
+                extra.push("budget_exhausted");
+            if (bodyArrived && (result.status === "no_payment_required" || result.status === "paid" || signed)) {
+                if (signed)
+                    remember(store, key, job, url, result, result.status === "paid" ? "paid" : "unknown");
+                const status = result.status === "no_payment_required" ? "no_payment_required"
+                    : result.status === "paid" ? "paid"
+                        : "failed";
+                return {
+                    status,
+                    finalUrl: result.finalUrl ?? url,
+                    response: result.response,
+                    receipt: result.receipt,
+                    undelivered,
+                    spentUsd: spentMicros / USDC_UNITS,
+                    reasonCodes: status === "failed" ? [...result.reasonCodes, ...extra] : extra,
+                    evidence: signed ? evidenceOf(url, result) : null,
+                    paymentState: result.paymentState,
+                };
+            }
+            if (signed) {
+                const kind = stopKind(result);
+                remember(store, key, job, url, result, kind === "paid_delivered_unexpected" ? "unexpected" : "unknown");
+                undelivered.push({
+                    url,
+                    txHash: signed.txHash ?? result.refundRequest?.txHash ?? null,
+                    response: result.response,
+                    receipt: result.receipt,
+                    amountUsd: added / USDC_UNITS,
+                    reason: result.delivery?.reason ?? "undelivered",
+                });
+                const reasonCodes = [...result.reasonCodes, ...extra];
+                const deliveryReason = result.delivery?.reason;
+                if (deliveryReason && !reasonCodes.includes(deliveryReason))
+                    reasonCodes.push(deliveryReason);
+                return {
+                    status: kind,
+                    finalUrl: url,
+                    response: result.response,
+                    receipt: result.receipt,
+                    undelivered,
+                    spentUsd: spentMicros / USDC_UNITS,
+                    reasonCodes,
+                    evidence: evidenceOf(url, result),
+                    paymentState: result.paymentState,
+                };
+            }
+            // safePay stopped because this request already has a payment. Trying another seller could pay for the job twice.
+            if (result.status === "authorization_pending" || result.status === "already_paid") {
+                const earlier = result.previousPayment;
+                const record = {
+                    url, nonce: earlier?.nonce ?? null, txHash: earlier?.txHash ?? null, outcome: "unknown",
+                    responseStatus: null, contentType: null, deliveryReason: null,
+                };
+                store.put(job, record);
+                return {
+                    ...held(record, undelivered, spentMicros, [...result.reasonCodes, ...extra]),
+                    paymentState: result.paymentState,
+                };
+            }
+        }
+        // A signature or an earlier payment returns inside the loop, so nothing was signed here.
+        return { ...blank("refused", extra), spentUsd: spentMicros / USDC_UNITS };
     }
-    // A signature or an earlier payment returns inside the loop, so nothing was signed here.
-    return { ...blank("refused", extra), spentUsd: spentMicros / USDC_UNITS };
+    finally {
+        running.delete(job);
+    }
 }

@@ -61,6 +61,7 @@ import { DECISION_FRESHNESS_SKEW_MS, DEFAULT_MAX_SCORE_AGE_MS } from "./spend-gu
 import { keccak256Bytes } from "./keccak256.js";
 // 402 と判定の照合（2026-11-27 F7 に移した・中身は同じ）。import は verdict-shape と chain-profile だけ。
 import { matchDeclaredPayTerms, normalizeAccept as normalizeTermsAccept, sameAddress } from "./terms-match.js";
+import { deliveryRateOf } from "./delivery-rate.js";
 // 支払いチェーンの定数表（Tokyo B3）。import を持たない定数だけのモジュールなので静的 import でよい。
 import { CHAIN_PROFILES, profileFor, profileForCaip2, type ChainProfile, type ChainProfileName } from "./chain-profile.js";
 // vet402 の API へ名乗る User-Agent（0.7.1）。import を持たない定数だけのモジュールなので静的 import でよい。
@@ -565,6 +566,8 @@ export type PayOrRefuseBaseInput = {
   paymentJournal?: SafePayJournal;
   /** 前の支払いが済んでいる時に、もう一度買う。前の署名がまだ決済され得る間は、true でも新しく署名しない。 */
   allowRepeatPayment?: boolean;
+  /** When true, a complete answer keeps the request held until {@link acknowledgePayment} clears `answerPending`. */
+  holdUntilAcknowledged?: boolean;
   /**
    * 払った後の本文を持つ上限（0.13.0・既定 100 MiB）と、本文を待つ上限（既定 120000 ms）。支払いは、本文が最後まで
    * 届いてから「答えが来た」と数える。超えた時は届いた分を返し、`answer_incomplete` を付け、同じ要求を止めたままにする。
@@ -1885,7 +1888,7 @@ async function decideAndPay(input: DecideInput, facts: ReceiptFacts): Promise<Pa
             host: ledgerHostFromResource(input.resource),
             resourceId,
             recommendation: decision?.recommendation ?? "ALLOW",
-            deliveryRate: deliveryRateFromDecision(decision),
+            deliveryRate: deliveryRateOf(decision),
           },
           ...(input.findBuy === undefined ? {} : { findBuy: input.findBuy }),
         };
@@ -1898,6 +1901,7 @@ async function decideAndPay(input: DecideInput, facts: ReceiptFacts): Promise<Pa
     scope: input.journalScope ?? null,
     named: input.idempotencyKey !== undefined,
     allowRepeatPayment: input.allowRepeatPayment === true,
+    holdUntilAcknowledged: input.holdUntilAcknowledged === true,
     spendLedger,
     ledgerFacts,
   };
@@ -2347,14 +2351,6 @@ function ledgerHostFromResource(resource: string): string {
   } catch {
     return "";
   }
-}
-
-function deliveryRateFromDecision(decision: DecisionResult | null): number {
-  const l1 = (decision?.facts as { l1?: { n_delivered?: number; n_attempts?: number } } | undefined)?.l1;
-  const delivered = typeof l1?.n_delivered === "number" ? l1.n_delivered : 0;
-  const attempts = typeof l1?.n_attempts === "number" ? l1.n_attempts : 0;
-  if (attempts <= 0) return 1;
-  return delivered / attempts;
 }
 
 function isLedgerRefusalBox(v: unknown): v is { ledgerRefusal: SpendLedgerRefusal } {

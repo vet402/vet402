@@ -12,7 +12,7 @@ TypeScript client for vet402 check, presign, and payOrRefuse. Node 20+, ESM, zer
 - https://vet402.com/observatory
 
 ```bash
-npm install @vet402/sdk@0.14.0
+npm install @vet402/sdk@0.15.0
 ```
 
 ### Check a seller before paying (no key)
@@ -31,6 +31,8 @@ if (resourceId) {
   console.log(d.recommendation, d.reason_codes); // ALLOW | WARN | BLOCK, from vet402's own purchases. Live values, they move.
 }
 ```
+
+Optional `VET402_API_KEY` (or the same value as `VOUCH_API_KEY` where your app reads it) is sent on vet402 `/resolve` and resource `decision` reads, including `quoteFindAndBuy` policy checks, so keyed callers are not counted against the keyless daily cap.
 
 Without a key, `getDecision` answers 60 requests a minute per IP (429 `rate_limited` beyond that). Without an API key, the first 100 calls per IP each UTC day are free, counted together across `/api/v1/check` (and the /check page), `/api/v1/decision`, `/api/v1/resources/{id}/decision` and the hosted MCP tools except `check_x402_seller`. `/api/v1/check/presign`, `/api/v1/resolve` and `check_x402_seller` are not counted. So `resolve` followed by `getDecision` uses one, and the presign scan of `vet402BeforePaymentHook` uses none. Past that a counted call answers 402 `keyless_daily_limit` for a URL vet402 has a verdict for (a URL with no verdict still gets the free answer), and a call with a valid API key is not counted. To pay only when the check passes, see [Check, then pay](#check-then-pay).
 
@@ -239,6 +241,9 @@ What this covers:
 
 - Calls in one process, for 24 hours, with no setup.
 - Calls in other processes when you pass `paymentJournal` with storage that outlives the process. `createFilePaymentJournal("./payments")` keeps one owner-only file per request in that directory. Without a journal a restarted process knows nothing about the earlier payment and can pay again.
+- When you use a file journal alone, two processes that start the same request at the same instant can both sign. Pass a spend ledger (`spendLedger` / `createFileSpendLedger`) so only one reservation can succeed.
+- When spend rules are not active and the spend ledger file cannot be used, the payment still goes ahead and the reason (`spend_ledger_unreadable`, `spend_ledger_unwritable` or `spend_ledger_busy`) is added to `decision.reason_codes`. When spend rules are active, the same failure stops the payment before a signature.
+- The MCP tool `find_and_pay` returns a quote only when `mode` is omitted. That call does not sign. To pay, call it again with `mode` set to `buy` and the `quote_id` from the quote.
 - Two processes that start at the same moment can both read an empty journal and both pay. Run one writer at a time per job, or take a lock in your storage.
 - Solana payments are remembered in the process only. A Solana payment is reported as not paid only when the chain has passed the transaction's last valid block and shows no successful transaction with the same content. Failed transactions, and other transactions that carry the same memo, do not count. When the RPC cannot answer, the state stays `"may_have_paid"`.
 
@@ -585,7 +590,7 @@ client.onBeforePaymentCreation(vet402BeforePaymentHook({ onUnknown: "refuse", on
 new x402MCPClient({ onPaymentRequested: vet402OnPaymentRequested({ onUnknown: "refuse", onLookupError: "allow" }) });
 ```
 
-`@x402/core` is an optional peer. The SDK does not import it. Both hooks post the 402 to `POST /api/v1/check/presign`. Pass `apiKey` to send `Authorization: Bearer …` on that request only. With `apiKey`, pass `selectedRequirements.network` to add `selected_network` to the JSON body for usage counting only. The presign verdict is unchanged. BLOCK aborts before the signature. `vet402BeforePaymentHook` is called with the accept `x402Client` has already selected, and that accept aborts when `terms_match` is false. `vet402OnPaymentRequested` runs before the MCP client selects. The client (`x402MCPClient.callTool`) passes the whole 402 and, only after the hook returns true, calls `createPaymentPayload`. Selection is `x402Client.selectPaymentRequirements` (registered scheme, spend controls, policies, then `paymentRequirementsSelector`, whose default is the first remaining accept). The hook cannot see that choice, so it returns true for terms only when every accept has `terms_match: true`. A mix is false. Accepts that are all unknown follow `onUnknown`. `onUnknown` and `onLookupError` are `"allow"` by default, the same choice as `vet402BeforePay`.
+`@x402/core` is an optional peer. The SDK does not import it. Both hooks post the 402 to `POST /api/v1/check/presign`. Pass `apiKey` to send `Authorization: Bearer …` on that request only. When `selectedRequirements.network` is set, the hook adds `?network=<network>` to the presign URL so vet402 checks the chain you will sign on. The presign verdict follows that query. An answer of `network_unmatched`, or a chain vet402 does not read (400 `invalid_network`), is treated like an uncatalogued URL and follows `onUnknown`. BLOCK aborts before the signature. `vet402BeforePaymentHook` is called with the accept `x402Client` has already selected. It checks that option by scheme, network, asset, amount and payTo, and aborts when `terms_match` is false or when vet402's answer has no row for that option. `vet402OnPaymentRequested` runs before the MCP client selects. The client (`x402MCPClient.callTool`) passes the whole 402 and, only after the hook returns true, calls `createPaymentPayload`. Selection is `x402Client.selectPaymentRequirements` (registered scheme, spend controls, policies, then `paymentRequirementsSelector`, whose default is the first remaining accept). The hook cannot see that choice, so it returns true for terms only when every accept has `terms_match: true`. A mix is false. Accepts that are all unknown follow `onUnknown`. `onUnknown` and `onLookupError` are `"allow"` by default, the same choice as `vet402BeforePay`.
 
 ## Before retrying a `failed` payment
 
